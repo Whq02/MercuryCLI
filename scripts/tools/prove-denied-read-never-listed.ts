@@ -4,6 +4,7 @@ process.env.NODE_ENV = 'test'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { accountLinks, LINK_PRIVILEGE } from '../lib/cloneRoad.ts'
 
 const launch = process.cwd()
 const world = realpathSync(mkdtempSync(join(existsSync('/private/tmp/mw') ? '/private/tmp/mw' : tmpdir(), 'denied-read-')))
@@ -44,6 +45,7 @@ setOriginalCwd(project)
 
 let failures = 0
 let checks = 0
+let skipped = 0
 const check = (label: string, cond: boolean, detail = ''): void => {
   checks++
   console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${!cond && detail ? ' — ' + detail : ''}`)
@@ -177,14 +179,20 @@ console.log('letter case, a link into the denied folder, and .. in the path: the
   } else {
     console.log('  [SKIP] this file system keeps letter case apart: a folder named in another case does not exist')
   }
-  symlinkSync(join(project, 'src/secret'), join(project, 'src/link'))
-  symlinkSync(join(project, 'src/secret/keys.ts'), join(project, 'src/alias.ts'))
-  const linked = await Promise.all(TOOLS.map(([, run]) => run(undefined, permission)))
-  check('a link to the denied folder and a link to a file in it: a direct Read through either is denied, and no answer follows them', directRead(join(project, 'src/link/keys.ts'), permission) === 'deny' && directRead(join(project, 'src/alias.ts'), permission) === 'deny' && linked.every(answer => !/needle in the denied|needle deeper/.test(answer) && !shows(answer, 'link/keys.ts') && !shows(answer, 'alias.ts')), `${linked.join('\n---\n')}\n— ${searchHint}; a link must be judged by its resolved path`)
+  symlinkSync(join(project, 'src/secret'), join(project, 'src/link'), 'junction')
+  const fileLinks = accountLinks(world)
+  if (fileLinks) {
+    symlinkSync(join(project, 'src/secret/keys.ts'), join(project, 'src/alias.ts'))
+    const linked = await Promise.all(TOOLS.map(([, run]) => run(undefined, permission)))
+    check('a link to the denied folder and a link to a file in it: a direct Read through either is denied, and no answer follows them', directRead(join(project, 'src/link/keys.ts'), permission) === 'deny' && directRead(join(project, 'src/alias.ts'), permission) === 'deny' && linked.every(answer => !/needle in the denied|needle deeper/.test(answer) && !shows(answer, 'link/keys.ts') && !shows(answer, 'alias.ts')), `${linked.join('\n---\n')}\n— ${searchHint}; a link must be judged by its resolved path`)
+  } else {
+    skipped++
+    console.log(`  [SKIP] a link to the denied folder and a link to a file in it: a direct Read through either is denied, and no answer follows them: ${LINK_PRIVILEGE}`)
+  }
   const throughLink = await Promise.all(TOOLS.map(([, run]) => run('src/link', permission).catch((error: unknown) => `refused: ${String(error)}`)))
   check('the link named as the folder to search: nothing of the denied folder is in any answer', throughLink.every(answer => !/needle in the denied|needle deeper/.test(answer) && !shows(answer, 'keys.ts') && !shows(answer, 'more.ts')), `${throughLink.join('\n---\n')}\n— a search started at a link into the denied folder must resolve it first; ${searchHint}`)
   rmSync(join(project, 'src/link'))
-  rmSync(join(project, 'src/alias.ts'))
+  if (fileLinks) rmSync(join(project, 'src/alias.ts'))
   const dotted = await Promise.all(TOOLS.map(([, run]) => run('src/secret/../../src', permission)))
   check('.. in the path searched: the same answer as the plain path', dotted.every(answer => DENIED.every(file => !shows(answer, file)) && NEIGHBOURS.every(file => shows(answer, file))), `${dotted.join('\n---\n')}\n— the search path must be normalised before the denial filter runs; ${searchHint}`)
 }
@@ -331,7 +339,7 @@ console.log('the globs: ripgrep is kept out of a denied folder wherever the sear
 process.chdir(launch)
 rmSync(world, { recursive: true, force: true })
 if (failures > 0) {
-  console.error(`\nprove-denied-read-never-listed: ${failures} of ${checks} FAILED`)
+  console.error(`\nprove-denied-read-never-listed: ${failures} of ${checks} FAILED${skipped ? `, ${skipped} skipped` : ''}`)
   process.exit(1)
 }
-console.log(`\nprove-denied-read-never-listed: all ${checks} green`)
+console.log(`\nprove-denied-read-never-listed: all ${checks} green${skipped ? `, ${skipped} skipped` : ''}`)

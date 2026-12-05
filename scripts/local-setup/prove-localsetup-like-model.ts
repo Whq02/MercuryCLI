@@ -871,20 +871,27 @@ try {
     chmodSync(path, 0o755)
     return path
   }
+  const linked = join(proofHome, 'other-drive/llama.cpp-184f6536/bin')
+  const clearOwnFolder = (): void => {
+    rmSync(join(proofHome, '.local'), { recursive: true, force: true })
+    rmSync(join(proofHome, 'other-drive'), { recursive: true, force: true })
+  }
+  const ownFolder = (): { own: string; below: string } => {
+    clearOwnFolder()
+    const own = ownBuild(join(linked, 'llama-server'), 'Apple clang 17.0.0 for arm64-apple-darwin25')
+    const folder = join(proofHome, '.local/share/mercury-host/runtime/llama.cpp/build/bin')
+    mkdirSync(join(folder, '..'), { recursive: true })
+    symlinkSync(linked, folder)
+    return { own, below: engineScript(join(tools, 'below-floor/llama-server'), '11146') }
+  }
+  const fetchFirst = (ask: Ask): Answer => (ask.line === 'engine' ? { value: ask.choices[0]!.value } : keep(ask))
   await point('33 · the fetch never destroys a llama-server that stands in Mercury\'s own folder: a b1 build there, through a link to another drive as on the owner\'s Mac, is named in the fetch\'s note before ↵ as kept as llama-server.b1-184f653, and after the fetch stands under that name beside the release with the bytes and mode it had; a second fetch over a rebuilt b1 keeps that one as llama-server.b1-184f653-2 and leaves the first as it is', 'keptLlamaServer and the keep before the unpack in fetchLlamaRelease, and the note of llamaFetchChoice (src/models/local-setup/llamaEngine.ts)', async () => {
     rmSync(capture, { force: true })
     const { asset, close } = await servedRelease()
-    const linked = join(proofHome, 'other-drive/llama.cpp-184f6536/bin')
-    const folder = join(proofHome, '.local/share/mercury-host/runtime/llama.cpp/build/bin')
     const holds = (): string => readdirSync(linked).sort().join(', ')
     const noteOf = (run: Drive): string => run.asks.find(ask => ask.line === 'engine')?.choices[0]?.note ?? ''
-    const fetchFirst = (ask: Ask): Answer => (ask.line === 'engine' ? { value: ask.choices[0]!.value } : keep(ask))
     try {
-      rmSync(join(proofHome, '.local'), { recursive: true, force: true })
-      const own = ownBuild(join(linked, 'llama-server'), 'Apple clang 17.0.0 for arm64-apple-darwin25')
-      mkdirSync(join(folder, '..'), { recursive: true })
-      symlinkSync(linked, folder)
-      const below = engineScript(join(tools, 'below-floor/llama-server'), '11146')
+      const { own, below } = ownFolder()
       const engines = { serverCommand: undefined, serverArgs: undefined, which: async () => below, asset }
       const was = { bytes: readFileSync(own), mode: statSync(own).mode }
       const first = await drive({ kind: 'bank', recipe: plain }, fetchFirst, seam(await free(), engines))
@@ -903,8 +910,46 @@ try {
       expect(second.done?.reason === 'finished', `after the second fetch the checklist ended ${second.done?.reason}: ${second.done?.words}`)
     } finally {
       await stopServers()
-      rmSync(join(proofHome, '.local'), { recursive: true, force: true })
-      rmSync(join(proofHome, 'other-drive'), { recursive: true, force: true })
+      clearOwnFolder()
+      await close()
+    }
+  })
+
+  const fetchedWords = "llama.cpp b12977 (Mercury's own folder) · new enough for this model"
+  await point('34 · 80×24: after a fetch that kept the llama-server standing in Mercury\'s folder, the engine\'s finished line says the one that was there is kept and its name, whole on screen where the fetch\'s note could not stand', 'the engine\'s done line in runGgufChecklist (src/models/local-setup/ggufRoad.ts), from the name fetchLlamaRelease (src/models/local-setup/llamaEngine.ts) kept', async () => {
+    rmSync(capture, { force: true })
+    const { asset, close } = await servedRelease()
+    try {
+      const { below } = ownFolder()
+      const m = await screenAt(80, 24, { serverCommand: undefined, serverArgs: undefined, which: async () => below, asset })
+      try {
+        expect(await walkTo(m, 'Small · Q6_K'), `the cursor never reached the plain model's row: ${cursorLine(m).trim()}`)
+        m.push(KEY.enter)
+        expect(await waitFor(() => m.screen().includes('use a llama-server I name'), 20000), `the engine question never came: ${unboxed(m).filter(Boolean).slice(0, 12).join(' | ')}`)
+        m.push(KEY.enter)
+        expect(await waitFor(() => m.screen().includes('ready · local/Small-Q6_K'), 30000), `the setup did not finish after ↵ on the fetch: ${unboxed(m).filter(Boolean).join(' / ')}`)
+        expect(whole(m, `${fetchedWords} · the one that was there is kept as llama-server.b1-184f653`), `the finished checklist reads: ${unboxed(m).filter(Boolean).join(' / ')}`)
+      } finally {
+        await closeScreen(m)
+        await stopServers()
+      }
+    } finally {
+      clearOwnFolder()
+      await close()
+    }
+  })
+
+  await point(`35 · after a fetch with no llama-server standing in Mercury's folder, the engine's finished line is what it was, "${fetchedWords}"`, 'the engine\'s done line in runGgufChecklist (src/models/local-setup/ggufRoad.ts) adds the kept name only when the fetch kept one', async () => {
+    rmSync(capture, { force: true })
+    const { asset, close } = await servedRelease()
+    try {
+      clearOwnFolder()
+      const below = engineScript(join(tools, 'below-floor/llama-server'), '11146')
+      const run = await drive({ kind: 'bank', recipe: plain }, fetchFirst, seam(await free(), { serverCommand: undefined, serverArgs: undefined, which: async () => below, asset }))
+      expect(run.done?.reason === 'finished' && run.lines.engine?.words === fetchedWords, `the engine line reads "${run.lines.engine?.words}" and the checklist ended ${run.done?.reason}: ${run.done?.words}`)
+    } finally {
+      await stopServers()
+      clearOwnFolder()
       await close()
     }
   })

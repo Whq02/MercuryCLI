@@ -45,7 +45,7 @@ for (const leg of legs) {
     req => {
       if (req.ask.trim() !== ASK) return [{ type: 'text', text: 'ok' }]
       if (req.step === 0) {
-        return [{ type: 'tool_use', name: 'Bash', input: { description: 'the fixture dev server', command: `echo $$ > "${pidFile}"; exec tail -f "${bgLog}"`, run_in_background: true } }]
+        return [{ type: 'tool_use', name: 'Bash', input: { description: 'the fixture dev server', command: process.platform === 'win32' ? `tail -f "${bgLog.replaceAll('\\', '/')}" & cat /proc/$!/winpid > "${pidFile.replaceAll('\\', '/')}"; wait` : `echo $$ > "${pidFile}"; exec tail -f "${bgLog}"`, run_in_background: true } }]
       }
       return [{ type: 'text', text: 'the server is started' }]
     },

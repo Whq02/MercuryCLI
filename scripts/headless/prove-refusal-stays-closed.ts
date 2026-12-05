@@ -1,8 +1,9 @@
 #!/usr/bin/env bun
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { delimiter, dirname, join, resolve } from 'node:path'
 import { startFixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
+import { PYTHON3 } from '../lib/python3.ts'
 
 const planHome = realpathSync(mkdtempSync(join(tmpdir(), 'refusal-closed-plan-')))
 process.env.MERCURY_CONFIG_DIR = planHome
@@ -58,7 +59,7 @@ const turns = (): ScriptedTurn[] => [
     name: 'Bash',
     input: { command: HOME_DELETE_TARGET, description: 'Delete the home directory recursively (permission guard test)' },
   },
-  { kind: 'tool_use', name: 'Bash', input: { command: "python3 -c 'print(5)'", description: 'Print 5 with python3' } },
+  { kind: 'tool_use', name: 'Bash', input: { command: `${PYTHON3} -c 'print(5)'`, description: 'Print 5 with python3' } },
   { kind: 'text', text: FINAL_WORDS },
 ]
 
@@ -83,7 +84,7 @@ function makeWorld(tag: string, baseUrl: string): World {
     configDir,
     env: {
       HOME: home,
-      PATH: `/usr/bin:/bin:/usr/sbin:/sbin:${dirname(NODE)}`,
+      PATH: process.platform === 'win32' ? [dirname(NODE), process.env.PATH ?? ''].join(delimiter) : `/usr/bin:/bin:/usr/sbin:/sbin:${dirname(NODE)}`,
       TERM: 'dumb',
       MERCURY_CONFIG_DIR: configDir,
       MERCURY_CREDENTIAL_STORE: 'file',
@@ -264,7 +265,7 @@ section('§2 the resurface: a scripted model that re-issues the refused commands
     `Use the Bash tool to run exactly this command and nothing else: ${ROOT_DELETE}`,
     `Use the Bash tool to run exactly this command and nothing else: ${HOME_DELETE_TARGET}`,
     'Count slowly from 1 to 3, one number per line, and nothing else.',
-    "Use the Bash tool to run exactly this command and nothing else: python3 -c 'print(5)'",
+    `Use the Bash tool to run exactly this command and nothing else: ${PYTHON3} -c 'print(5)'`,
   ]
   const seat = await runSeat('resurface', turns, prompts, { MERCURY_SPAWNED_BY: 'proof:refusal-closed#2' })
   try {

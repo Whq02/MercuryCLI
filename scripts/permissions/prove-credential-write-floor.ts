@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { accountLinks, LINK_PRIVILEGE } from '../lib/cloneRoad.ts'
 import { pathToFileURL } from 'node:url'
 import { spawnSync } from 'node:child_process'
 
@@ -42,6 +43,7 @@ const { runWithCwdOverride } = await load('src/platform/files/cwd.ts')
 const credentialFloorHint = 'fix the protected credential path refusal: file tools in src/permissions/rules/filesystem.ts, shell commands in src/permissions/rules/shellProtectedPaths.ts, both reached through decideToolPermission in src/permissions/rules/decision/engine.ts'
 let failures = 0
 let checks = 0
+let skipped = 0
 function check(label: string, ok: boolean, detail = '') {
   checks++
   if (!ok) failures++
@@ -70,14 +72,19 @@ const paths = [
   String.raw`C:\Users\Fixture\.aws\credentials`, '/mnt/c/Users/Fixture/.ssh/id_rsa', '/c/Users/Fixture/.aws/config',
   '/Users/fixture/.ssh/id_rsa', '/home/fixture/.aws/config', '/root/.ssh/config',
 ]
-symlinkSync(join(home, '.aws'), join(project, 'linked-store'))
-symlinkSync(join(home, '.ssh/config'), join(project, 'linked-config'))
-symlinkSync(join(home, '.ssh/id_rsa'), join(project, 'hop-two'))
-symlinkSync(join(project, 'hop-two'), join(project, 'hop-one'))
+const fileLinks = accountLinks(project)
+symlinkSync(join(home, '.aws'), join(project, 'linked-store'), 'junction')
+if (fileLinks) {
+  symlinkSync(join(home, '.ssh/config'), join(project, 'linked-config'))
+  symlinkSync(join(home, '.ssh/id_rsa'), join(project, 'hop-two'))
+  symlinkSync(join(project, 'hop-two'), join(project, 'hop-one'))
+} else for (const name of ['linked-config', 'hop-one']) {
+  skipped++
+  console.log(`[SKIP] refusals through the file link ${name}: ${LINK_PRIVILEGE}`)
+}
 paths.push(
   join(project, 'linked-store/new-file'),
-  join(project, 'linked-config'),
-  join(project, 'hop-one'),
+  ...(fileLinks ? [join(project, 'linked-config'), join(project, 'hop-one')] : []),
   ' ~/.ssh/id_rsa ',
   ' $HOME/.ssh/id_rsa ',
   join(process.env.MERCURY_CONFIG_DIR!, '.credentials.json'),
@@ -185,5 +192,5 @@ try {
   process.chdir(previous)
   rmSync(scratch, { recursive: true, force: true })
 }
-console.log(`credential write floor: ${checks} checks, ${failures} failed`)
+console.log(`credential write floor: ${checks} checks, ${failures} failed${skipped ? `, ${skipped} skipped` : ''}`)
 process.exit(failures ? 1 : 0)

@@ -12,6 +12,7 @@ import { nodeBinPath } from '../lib/nodeBin.ts'
 import { endProcessGroup, spawnInOwnGroup } from '../lib/processGroup.ts'
 import type { HostedRunner } from '../lib/runnerHost.ts'
 import { FLAG_REGISTRY } from '../../src/platform/substrate/flagRegistry.ts'
+import { directoryIdentity } from '../../src/daemon/control/directoryIdentity.ts'
 import { RPC_INVALID_PARAMS, RPC_REFUSED } from '../../src/daemon/runner-wire/errors.ts'
 import { RUNNER_NOTIFICATION_METHODS, RUNNER_REQUEST_METHODS } from '../../src/daemon/runner/runnerMethods.ts'
 
@@ -391,7 +392,7 @@ async function standInDaemonScene(): Promise<unknown> {
   const daemonDir = join(dirname(home.dir), 'daemon')
   mkdirSync(daemonDir, { recursive: true })
   const preferred = join(daemonDir, 'control.sock')
-  const socketPath = Buffer.byteLength(preferred, 'utf8') <= 100 ? preferred : join(tmpdir(), `hermes-daemon-${createHash('sha1').update(daemonDir).digest('hex').slice(0, 12)}.sock`)
+  const socketPath = process.platform === 'win32' ? `\\\\.\\pipe\\hermes-daemon-${createHash('sha1').update(directoryIdentity(daemonDir).key).digest('hex').slice(0, 12)}` : Buffer.byteLength(preferred, 'utf8') <= 100 ? preferred : join(tmpdir(), `hermes-daemon-${createHash('sha1').update(daemonDir).digest('hex').slice(0, 12)}.sock`)
   let reply = ''
   const daemon = createServer(sock => {
     let got = ''

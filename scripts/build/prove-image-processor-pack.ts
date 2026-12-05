@@ -97,7 +97,7 @@ const node = nodeBinPath()
   const without = healthRow(node, join(payload, 'mercury.mjs'), home)
   check('/health carries the Image processor row', without !== null, 'row missing — the iface-image-processor entry in src/platform/health/sections/interface.ts did not appear in health --json; see the health output printed above')
   check('the row names the JavaScript image road, as warn (an image that road cannot size is left out of the request)', without?.status === 'warn' && /JavaScript image road/.test(without.evidence ?? ''), `${without?.status}: ${without?.evidence} — describeImageProcessor in src/platform/images/imageProcessor.ts must report a warn line naming the JavaScript image road when the pack is absent`)
-  check('…and says what the road still shrinks, what happens to an image it cannot size, and where the pack would sit', /PNG and BMP/.test(without?.detail ?? '') && /left out of the request/.test(without?.detail ?? '') && (without?.detail ?? '').includes(IMAGE_PACK_PATH), `${without?.detail ?? ''} — the detail built by describeImageProcessor in src/platform/images/imageProcessor.ts must carry all three statements`)
+  check('…and says what the road still shrinks, what happens to an image it cannot size, and where the pack would sit', /PNG and BMP/.test(without?.detail ?? '') && /left out of the request/.test(without?.detail ?? '') && (without?.detail ?? '').includes(join(IMAGE_PACK_PATH)), `${without?.detail ?? ''} — the detail built by describeImageProcessor in src/platform/images/imageProcessor.ts must carry all three statements`)
 
   if (row?.vendored === true && packPresent) {
     section('(3) the isolated artifact with the pack beside it takes the native road')

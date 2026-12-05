@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 ;(globalThis as Record<string, unknown>)['MACRO'] = { VERSION: '1.0.0' }
-import { chmodSync, mkdirSync, mkdtempSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -19,15 +19,15 @@ function section(t: string): void {
 const { retainItems, _resetMemoryVerbSessionStateForTesting } = await import('../../src/sessions/mneme/memoryVerbs.js')
 const { RetainTool } = await import('../../src/tools/memory/MemoryTools.js')
 const { mnemeLibraryDir } = await import('../../src/sessions/mneme/mnemeGates.js')
+const { currentBufferPath } = await import('../../src/sessions/mneme/mnemeBuffer.js')
 
-section('a read-only library dir: the failure surfaces PER ITEM')
+section('a library whose buffer file cannot be written: the failure surfaces PER ITEM')
 const lockedDir = join(scratch, 'locked-lib')
-mkdirSync(lockedDir, { recursive: true })
-chmodSync(lockedDir, 0o555)
+mkdirSync(currentBufferPath(lockedDir), { recursive: true })
 const locked = retainItems([{ content: 'this cannot land' }], { session: 'honesty' }, lockedDir)
 check('outcome is a typed per-item refusal', locked[0]?.status === 'refused', JSON.stringify(locked), 'a write failure in retainItems in src/sessions/mneme/memoryVerbs.ts must come back as a refused outcome for that item, not a throw or a stored status')
 check('the reason says the fact was NOT stored', locked[0]?.status === 'refused' && locked[0].reason.includes('NOT stored'), JSON.stringify(locked), 'the refusal reason built in retainItems in src/sessions/mneme/memoryVerbs.ts must say the fact was NOT stored')
-chmodSync(lockedDir, 0o755)
+rmSync(lockedDir, { recursive: true })
 
 section('mixed batch: healthy items store while the broken one refuses')
 _resetMemoryVerbSessionStateForTesting()

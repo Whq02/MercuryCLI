@@ -51,7 +51,12 @@ check "a pid-less claim is never taken over" "$(grep -q '^rc=1$' "$scratch/out4"
 printf 'not-a-pid\n' >"$SCREEN_SLOTS_DIR/slot-2/pid"
 ( . "$root/scripts/lib/screen-slot.sh"; screen_slot_take 2 >"$scratch/out5" 2>&1; echo "rc=$?" >>"$scratch/out5" )
 check "a claim whose pid file is not a number is left alone" "$(grep -q '^rc=1$' "$scratch/out5" && [ "$(cat "$SCREEN_SLOTS_DIR/slot-2/pid")" = not-a-pid ] && echo 0 || echo 1)" "$(cat "$scratch/out5")"
-check "a pid of 1 (init, always alive) is respected" "$(printf '1\n' >"$SCREEN_SLOTS_DIR/slot-2/pid"; ( . "$root/scripts/lib/screen-slot.sh"; screen_slot_take 2 >/dev/null 2>&1 ); [ "$?" = 1 ] && [ "$(cat "$SCREEN_SLOTS_DIR/slot-2/pid")" = 1 ] && echo 0 || echo 1)"
+case "$(uname -s)" in
+  (MINGW* | MSYS* | CYGWIN*) sleep 600 & keeper=$!; keeper_words="a live foreign pid (MSYS has no init at pid 1)" ;;
+  (*) keeper=1; keeper_words="a pid of 1 (init, always alive)" ;;
+esac
+check "$keeper_words is respected" "$(printf '%s\n' "$keeper" >"$SCREEN_SLOTS_DIR/slot-2/pid"; ( . "$root/scripts/lib/screen-slot.sh"; screen_slot_take 2 >/dev/null 2>&1 ); [ "$?" = 1 ] && [ "$(cat "$SCREEN_SLOTS_DIR/slot-2/pid")" = "$keeper" ] && echo 0 || echo 1)"
+[ "$keeper" = 1 ] || { kill "$keeper" 2>/dev/null; wait "$keeper" 2>/dev/null; }
 
 echo "── §5 release"
 screen_slot_free

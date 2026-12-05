@@ -157,10 +157,10 @@ function scanText(file: string, text: string, law: string, needles: Array<[strin
 function scanTree(): Hit[] {
   const hits: Hit[] = []
   const docs = docsPages()
-  const MATRIX = join('docs', 'CAPABILITY-GRADUATION-MATRIX.md')
+  const MATRIX = 'docs/CAPABILITY-GRADUATION-MATRIX.md'
   const s1Surfaces = [...ROOT_SURFACES, ...docs]
   const s2Surfaces = [...ROOT_SURFACES.filter(f => f !== 'THIRD_PARTY_NOTICES.md'), ...docs.filter(f => f !== MATRIX)]
-  const s3Surfaces = docs.filter(f => f !== join('docs', 'COMPATIBILITY.md') && f !== MATRIX)
+  const s3Surfaces = docs.filter(f => f !== 'docs/COMPATIBILITY.md' && f !== MATRIX)
   const read = (rel: string): string | null => {
     try {
       return readFileSync(join(ROOT, rel), 'utf8')

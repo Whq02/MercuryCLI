@@ -3,10 +3,10 @@ import { spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { SYSTEM_PYTHON3 } from '../lib/python3.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const CENSUS = join(ROOT, 'scripts', 'gate', 'skip-census.py')
-const PYTHON = '/usr/bin/python3'
 const { FIXTURE_API_KEY } = await import('../lib/firstRunSeed.ts')
 
 let failures = 0
@@ -23,7 +23,7 @@ const cleanup = (): void => rmSync(work, { recursive: true, force: true })
 const row = (dom: string, cls: string, rc: number, secs: number, retryRc: string, retrySecs: string): string =>
   `${dom}\t${cls}\t${rc}\t${secs}\t${retryRc}\t${retrySecs}\n`
 const census = (args: string[], env: NodeJS.ProcessEnv = {}) =>
-  spawnSync(PYTHON, [CENSUS, ...args], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, ...env }, timeout: 30_000 })
+  spawnSync(SYSTEM_PYTHON3, [CENSUS, ...args], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, ...env }, timeout: 30_000 })
 const readRows = (path: string): string[][] =>
   readFileSync(path, 'utf8').split('\n').filter(Boolean).map(l => l.split('\t'))
 

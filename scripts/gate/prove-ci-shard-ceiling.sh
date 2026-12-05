@@ -2,6 +2,8 @@
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
+. "$repo/scripts/lib/python3.sh"
+py=$(python3_door) || { echo "  [FAIL] no Python 3 runs on this host"; exit 1; }
 fail=0
 work=$(mktemp -d "${TMPDIR:-/tmp}/ci-shard-ceiling-proof.XXXXXX")
 trap 'rm -rf "$work"' EXIT
@@ -213,10 +215,10 @@ esac
 mkdir -p "$work/verdictD/results"
 cp -R "$work/suites" "$work/verdictD/scripts"
 cp -R "$work/outD" "$work/verdictD/results/s0"
-( cd "$work/verdictD" && unset GITHUB_STEP_SUMMARY && /usr/bin/env python3 "$here/ci-verdict.py" results --scope release ) >"$work/verdictD/out.txt" 2>&1; rcV=$?
-if [ "$rcV" = "0" ] && /usr/bin/env python3 -c "import json,sys; v=json.load(open('$work/verdictD/ci-verdict.json')); f=v['flakes']; sys.exit(0 if v['ok'] and len(f)==1 and f[0]['suite']=='h1' and f[0]['pooledRc']==5 and f[0]['soloRc']==0 and f[0]['pooledMembers']==['scripts/h1/prove-loses-the-clock.sh'] and f[0]['soloMembers']==[] and f[0]['homeSuitesBefore']==1 else 1)"; then
+( cd "$work/verdictD" && unset GITHUB_STEP_SUMMARY && "$py" "$here/ci-verdict.py" results --scope release ) >"$work/verdictD/out.txt" 2>&1; rcV=$?
+if [ "$rcV" = "0" ] && "$py" -c "import json,sys; v=json.load(open('$work/verdictD/ci-verdict.json')); f=v['flakes']; sys.exit(0 if v['ok'] and len(f)==1 and f[0]['suite']=='h1' and f[0]['pooledRc']==5 and f[0]['soloRc']==0 and f[0]['pooledMembers']==['scripts/h1/prove-loses-the-clock.sh'] and f[0]['soloMembers']==[] and f[0]['homeSuitesBefore']==1 else 1)"; then
   echo "  ✓ verdict row: the flake names the member red in the first attempt and the one suite that had used the shard's home before it"
 else
-  echo "  ✗ verdict row: rc=$rcV flakes=$(/usr/bin/env python3 -c "import json; print(json.load(open('$work/verdictD/ci-verdict.json')).get('flakes'))" 2>&1 | head -3) — scripts/gate/ci-verdict.py reads the members from <suite>.out beside results.tsv"; fail=1
+  echo "  ✗ verdict row: rc=$rcV flakes=$("$py" -c "import json; print(json.load(open('$work/verdictD/ci-verdict.json')).get('flakes'))" 2>&1 | head -3) — scripts/gate/ci-verdict.py reads the members from <suite>.out beside results.tsv"; fail=1
 fi
 exit "$fail"

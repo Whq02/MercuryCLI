@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { removeScratch } from '../lib/removeScratch.ts'
 
 const SCRATCH = realpathSync(mkdtempSync(join(tmpdir(), 'control-character-paths-')))
 const PROJ = join(SCRATCH, 'proj')
@@ -134,6 +135,6 @@ console.log('[4] a clean path still passes the same check in each tool')
   check('Bash accepts the clean cwd', bash.verdict?.result === true, j(bash))
 }
 
-rmSync(SCRATCH, { recursive: true, force: true })
+removeScratch(SCRATCH)
 console.log(failures === 0 ? '\nprove-control-character-paths: ALL LAWS HOLD' : `\nprove-control-character-paths: ${failures} FAILURE(S)`)
 process.exit(failures === 0 ? 0 : 1)

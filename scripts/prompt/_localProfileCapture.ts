@@ -91,7 +91,7 @@ export function scratchHome(prefix: string): { home: string; cwd: string } {
 export function runEnv(home: string, extra: Record<string, string>, distPath: string = dist): Record<string, string> {
   return {
     HOME: join(home, 'user-home'),
-    PATH: [dirname(nodeFor(distPath)), '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(process.platform === 'win32' ? ';' : ':'),
+    PATH: [dirname(nodeFor(distPath)), ...(process.platform === 'win32' ? [dirname(Bun.which('git') ?? 'git')] : []), '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(process.platform === 'win32' ? ';' : ':'),
     TERM: 'dumb', NO_COLOR: '1', LANG: 'en_US.UTF-8',
     MERCURY_CONFIG_DIR: home, MERCURY_CREDENTIAL_STORE: 'file',
     MERCURY_DAEMON_DIR: join(home, 'daemon'),
@@ -114,9 +114,13 @@ export function runMercury(args: string[], cwd: string, env: Record<string, stri
 
 function normalizerFor(home: string, cwd: string): (value: string) => string {
   const key = mnemeProjectKeyFor(cwd)
+  const escaped = (path: string): string => JSON.stringify(path).slice(1, -1)
   return (value: string) => value
     .replaceAll(home, '<home>')
     .replaceAll(cwd, '<project>')
+    .replace(/(<home>|<project>)((?:\\[\w.-]+)+)/g, (_path, folder: string, rest: string) => folder + rest.replaceAll('\\', '/'))
+    .replaceAll(escaped(home), '<home>')
+    .replaceAll(escaped(cwd), '<project>')
     .replaceAll(key, '<project-key>')
     .replace(/Scratchpad directory: \S+/g, 'Scratchpad directory: <scratchpad>')
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '<uuid>')

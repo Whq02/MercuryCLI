@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { readdirSync, readFileSync } from 'node:fs'
-import { join, relative, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
+import { relativeSlashed } from '../lib/platformPath.ts'
 import { FILE_TOOL_SPELLINGS } from './forbidden-file-tool.ts'
 
 const root = resolve(import.meta.dir, '../..')
@@ -10,7 +11,7 @@ function walk(dir: string): void {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (entry.name.startsWith('.') || entry.name === 'node_modules' || entry.name === 'dist') continue
     const path = join(dir, entry.name)
-    const rel = relative(root, path)
+    const rel = relativeSlashed(root, path)
     if (rel === 'scripts/identity/forbidden-file-tool.ts') continue
     const pathHasName = [...forbidden].some(name => rel.toLowerCase().includes(name))
     if (entry.isDirectory()) {

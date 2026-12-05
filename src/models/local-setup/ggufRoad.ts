@@ -16,7 +16,7 @@ import { GGUF_RECOVERY_PAUSES_MS, ggufGaveUpWords, ggufRestartedWords, ggufResta
 import { ggufComputeFault, ggufGpuMemorySaid } from './ggufRecover.js'
 import { availableGgufMemory, GGUF_IDLE_SECONDS, ggufServerPlan, startGgufServer, stopGgufServer, type GgufServerIo } from './ggufServer.js'
 import { ggufServiceOf } from './ggufServers.js'
-import { fetchLlamaRelease, LLAMA_SLEEP_FLAG, llamaEngineCandidates, llamaEngineFor, llamaEngineWords, llamaFetchChoice, llamaFetchWords, llamaPinLoads, llamaReleaseAsset, nameLlamaServer, type LlamaEngine, type LlamaReleaseAsset } from './llamaEngine.js'
+import { fetchLlamaRelease, LLAMA_SLEEP_FLAG, llamaEngineCandidates, llamaEngineFor, llamaEngineWords, llamaFetchChoice, llamaFetchWords, llamaPinLoads, llamaReleaseAsset, nameLlamaServer, type LlamaFetched, type LlamaReleaseAsset } from './llamaEngine.js'
 import { resolveSetupIo } from './setupIo.js'
 import { pickAndProve } from './setupProve.js'
 import { streamed } from './setupRoad.js'
@@ -134,6 +134,7 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
     let engines = await llamaEngineCandidates(seam)
     let choice = llamaEngineFor(engines, headers)
     let said = ''
+    let keptAs = ''
     let engine = choice.known?.engine
     let verdict = choice.known?.verdict.words
     while (engine === undefined) {
@@ -160,8 +161,9 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
       try {
         if (answer.value === SETUP_FETCH_VALUE && asset !== undefined) {
           yield line('engine', 'running', llamaFetchWords(asset, io.home))
-          const fetched = yield* streamed<ChecklistEvent, LlamaEngine>(emit => fetchLlamaRelease(asset, { ...seam, signal, onLine: words => emit(line('engine', 'running', words)) }))
-          engines = [fetched, ...engines.filter(row => row.path !== fetched.path)]
+          const fetched = yield* streamed<ChecklistEvent, LlamaFetched>(emit => fetchLlamaRelease(asset, { ...seam, signal, onLine: words => emit(line('engine', 'running', words)) }))
+          engines = [fetched.engine, ...engines.filter(row => row.path !== fetched.engine.path)]
+          keptAs = fetched.kept ?? ''
         } else if (answer.value === SETUP_NAME_VALUE) {
           const named = await nameLlamaServer(answer.text ?? '', seam)
           engines = [named, ...engines.filter(row => row.path !== named.path)]
@@ -175,7 +177,8 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
       engine = choice.known?.engine
       verdict = choice.known?.verdict.words
     }
-    yield line('engine', 'done', choice.known?.engine === engine ? `${llamaEngineWords(engine)} · new enough for this model` : `${llamaEngineWords(engine)} · ${verdict}`)
+    const engineWords = choice.known?.engine === engine ? `${llamaEngineWords(engine)} · new enough for this model` : `${llamaEngineWords(engine)} · ${verdict}`
+    yield line('engine', 'done', keptAs === '' ? engineWords : `${engineWords} · the one that was there is kept as ${keptAs}`)
     const port = seam.port ?? 8080
     const sleeps = engine.flags.has(LLAMA_SLEEP_FLAG)
     yield line('start', 'waiting', `serves on 127.0.0.1:${port}${sleeps ? ', ' + idleWords : ''}`)

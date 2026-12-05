@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve, sep } from 'node:path'
 import { startFixtureApi, handoffTurn, isHandoffRequest, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { hostRunner, scratchHome } from '../lib/runnerHost.ts'
@@ -199,11 +199,11 @@ try {
     const systems = asked.map(request => ((request.body ?? {}) as { system?: Array<{ text?: string }> }).system?.map(block => block.text ?? '').at(-1) ?? '')
     check('the runner door rode the brief on each of its three turns', systems.length === 3 && systems.every(system => system.includes(BRIEF)), `${systems.length} requests`)
     const files: string[] = []
-    const visit = (folder: string): void => { for (const entry of readdirSync(folder, { withFileTypes: true })) { const path = join(folder, entry.name); if (entry.isDirectory()) visit(path); else if (entry.name.endsWith('.jsonl') && path.includes('/projects/') && !path.includes('/lineage/')) files.push(path) } }
+    const visit = (folder: string): void => { for (const entry of readdirSync(folder, { withFileTypes: true })) { const path = join(folder, entry.name); if (entry.isDirectory()) visit(path); else if (entry.name.endsWith('.jsonl') && path.includes(`${sep}projects${sep}`) && !path.includes(`${sep}lineage${sep}`)) files.push(path) } }
     visit(scratch.home)
     const stored = files.flatMap(file => readFileSync(file, 'utf8').split('\n').filter(line => line.includes('"metaKind":"session-brief"')))
     check('its record holds the brief in one row after three turns', files.length === 1 && stored.length === 1, `${files.length} record(s) · ${stored.length} row(s)`)
-    const session = files.length === 1 ? files[0]!.split('/').at(-1)!.replace(/\.jsonl$/, '') : ''
+    const session = files.length === 1 ? basename(files[0]!).replace(/\.jsonl$/, '') : ''
     const again = await startFixtureApi([{ kind: 'text', text: 'FOUR' }, handoffTurn(), handoffTurn()])
     const loaded = hostRunner({ dist, node: node ?? 'node', cwd: scratch.cwd, home: scratch.home, env: { ...scratch.env, TMPDIR: join(scratch.home, 'tmp'), MERCURY_TMPDIR: join(scratch.home, 'tmp'), ANTHROPIC_BASE_URL: again.url, ANTHROPIC_API_KEY: FIXTURE_API_KEY }, argv: ['--model', 'claude-opus-4-8', '--resume', session] })
     try {

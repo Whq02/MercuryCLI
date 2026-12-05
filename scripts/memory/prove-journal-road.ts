@@ -11,6 +11,7 @@ import { createPeer } from '../../src/daemon/runner-wire/peer.ts'
 import { findOnPath } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { startFixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
+import { slashed } from '../lib/platformPath.ts'
 import { isOutcome, parseFrame } from '../lib/rows.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
@@ -156,8 +157,8 @@ section('§1 the hosted road with memory.journal on: the session answers, leaves
   check('the Journal tool is on the wire in full for the closing ask', on.bodies[1] !== undefined && toolNamesOf(on.bodies[1]).includes('Journal'), 'the closing ask must offer the Journal tool: see the tools list returned by journalAsk in src/sessions/mneme/journal.ts and the tool in src/tools/journal/JournalTool.ts')
   const resultText = on.bodies[2] ? lastUserText(on.bodies[2]) : ''
   check('the tool result says the entry is staged for the session end', resultText.includes('journal entry staged') && resultText.includes('when this session ends'), `the Journal tool result text is built in src/tools/journal/JournalTool.ts · ${resultText.slice(0, 300)}`)
-  const journals = walk(on.home).filter(p => p.endsWith(`${'journal'}/journal.md`))
-  check('one journal file stands in the home under the project records', journals.length === 1 && /\/projects\/[^/]+\/journal\/journal\.md$/.test(journals[0] ?? ''), `the entry is written at session end to journalPath in src/sessions/mneme/journal.ts (appendJournalEntry) · found: ${journals.join(', ')}`)
+  const journals = walk(on.home).filter(p => slashed(p).endsWith(`${'journal'}/journal.md`))
+  check('one journal file stands in the home under the project records', journals.length === 1 && /\/projects\/[^/]+\/journal\/journal\.md$/.test(slashed(journals[0] ?? '')), `the entry is written at session end to journalPath in src/sessions/mneme/journal.ts (appendJournalEntry) · found: ${journals.join(', ')}`)
   const file = journals[0] ? readFileSync(journals[0], 'utf8') : ''
   check('the entry is the model\'s words, under a dated heading from the clock', /^## \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\n\n/.test(file) && file.includes(ENTRY), `heading and entry text come from serializeJournalEntry and appendJournalEntry in src/sessions/mneme/journal.ts · ${file.slice(0, 200)}`)
   const stamp = /^## (\S+)/.exec(file)?.[1] ?? ''

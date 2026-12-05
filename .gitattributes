@@ -17,6 +17,7 @@ src/integrations/extensions/bundled/mercury-media/server/THIRD_PARTY_NOTICES tex
 *.txt  text eol=lf
 *.rs   text eol=lf
 *.toml text eol=lf
+*.yml  text eol=lf
 Cargo.lock text eol=lf
 scripts/vendor/patches/*.patch text eol=lf
 vendor/document-licences/** -text

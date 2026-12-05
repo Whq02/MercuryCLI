@@ -3,6 +3,7 @@ import { strict as assert } from 'node:assert'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { accountLinks, LINK_PRIVILEGE } from '../lib/cloneRoad.ts'
 import { canonicalReviewerReceipt, restrictReviewerTools, reviewerRefusal } from '../../src/tools/crewmate/reviewerPolicy.ts'
 import type { Tool, ToolUseContext } from '../../src/tools/kit/tool.ts'
 
@@ -24,6 +25,8 @@ const tools = restrictReviewerTools([EditTool, BashTool] as Tool[], canonical, f
 const edit = tools.find(tool => tool.name === 'Edit')!
 const shell = tools.find(tool => tool.name === 'Bash')!
 let checks = 0
+let skipped = 0
+const skip = (label: string): void => { skipped++; console.log(`SKIP ${label}: ${LINK_PRIVILEGE}`) }
 const check = (label: string, ok: unknown): void => { assert(ok, label + ' — to fix: the reviewer gate is canonicalReviewerReceipt, reviewerRefusal and restrictReviewerTools in src/tools/crewmate/reviewerPolicy.ts; change the rule this label names there, not this test'); checks++; console.log(`PASS ${label}`) }
 const context = (): ToolUseContext => ({
   readFileState: new Map([[report, { content: readFileSync(report, 'utf8'), timestamp: Date.now() + 60000 }]]),
@@ -76,10 +79,13 @@ try {
     assert.equal(readFileSync(other, 'utf8'), 'protected\n', 'a file outside the receipt changed; reviewerRefusal in src/tools/crewmate/reviewerPolicy.ts must refuse every path but the declared receipt')
   }
   check('all alternate write targets and section escapes are refused before mutation', true)
-  const alias = join(scratch, 'alias.md')
-  symlinkSync(other, alias)
-  await assert.rejects(() => edit.call({ file_path: alias, section: '## Review', new_string: '## Review\nchanged\n' }, context()), /declared receipt/)
-  check('a symlink cannot redirect the allowed write', readFileSync(other, 'utf8') === 'protected\n')
+  const fileLinks = accountLinks(scratch)
+  if (fileLinks) {
+    const alias = join(scratch, 'alias.md')
+    symlinkSync(other, alias)
+    await assert.rejects(() => edit.call({ file_path: alias, section: '## Review', new_string: '## Review\nchanged\n' }, context()), /declared receipt/)
+    check('a symlink cannot redirect the allowed write', readFileSync(other, 'utf8') === 'protected\n')
+  } else skip('a symlink cannot redirect the allowed write')
   for (const command of [`printf changed > '${other}'`, `git -C '${frozen}' add .`, 'bun run arbitrary.ts']) {
     await assert.rejects(() => shell.call({ command }, context()), /read-only/)
   }
@@ -127,8 +133,9 @@ try {
     await assert.rejects(() => shell.call({ command: commands[0] }, shellContext), /confinement/)
     console.log('NOT RUN: runtime confinement cases on this platform; refusal verified')
   }
-  symlinkSync(source, join(frozen, 'scripts', 'checks', 'prove-link.ts'))
-  for (const command of ['bun -e "1"', 'bun install', `bun "${source}"`, 'bun scripts/checks/prove-link.ts', `bash -c "printf changed > '${other}'"`, `bash -c "bun scripts/checks/prove-read.ts"`, `cd "${scratch}" && bun scripts/checks/prove-read.ts`, 'bun scripts/checks/prove-read.ts > output.txt', `bash "${lock}" check bash -c "true"`, `bun scripts/checks/prove-read.ts && printf changed > '${other}'`]) {
+  if (fileLinks) symlinkSync(source, join(frozen, 'scripts', 'checks', 'prove-link.ts'))
+  else skip('a linked script outside the frozen tree refuses')
+  for (const command of ['bun -e "1"', 'bun install', `bun "${source}"`, ...(fileLinks ? ['bun scripts/checks/prove-link.ts'] : []), `bash -c "printf changed > '${other}'"`, `bash -c "bun scripts/checks/prove-read.ts"`, `cd "${scratch}" && bun scripts/checks/prove-read.ts`, 'bun scripts/checks/prove-read.ts > output.txt', `bash "${lock}" check bash -c "true"`, `bun scripts/checks/prove-read.ts && printf changed > '${other}'`]) {
     check('inline programs, installs, outside scripts, redirects and wrapper escapes refuse', await reviewerRefusal(BashTool as Tool, { command }, canonical, frozen) !== null)
   }
   check('a bash -c script is judged as its inner command: a read-only script is admitted exactly as the bare command is', await reviewerRefusal(BashTool as Tool, { command: 'bash -c "true"' }, canonical, frozen) === await reviewerRefusal(BashTool as Tool, { command: 'true' }, canonical, frozen))
@@ -136,7 +143,7 @@ try {
   writeFileSync(report, '# Report\n\n## Scope\nuntouched\n')
   await edit.call({ file_path: report, append: '## Review\n\n- Initial review.\n' }, context())
   check('a missing Review section can be created once', readFileSync(report, 'utf8').endsWith('## Review\n\n- Initial review.\n'))
-  console.log(`Reviewer write scope: ${checks} checks passed`)
+  console.log(`Reviewer write scope: ${checks} checks passed${skipped ? `, ${skipped} skipped` : ''}`)
 } finally {
   rmSync(scratch, { recursive: true, force: true })
 }

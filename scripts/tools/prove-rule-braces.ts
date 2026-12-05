@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { removeScratch } from '../lib/removeScratch.ts'
 
 const launch = process.cwd()
 const world = realpathSync(mkdtempSync(join(existsSync('/private/tmp/mw') ? '/private/tmp/mw' : tmpdir(), 'rule-braces-')))
@@ -224,7 +225,7 @@ console.log('validation never removes protection: a deny or ask rule the matcher
   check('a wildcard is judged in each alternative: one that begins a name in its alternative is accepted, one inside a name is refused as before', alternatives[0]!.valid === true && alternatives[1]!.valid === false, JSON.stringify(alternatives))
 }
 
-rmSync(world, { recursive: true, force: true })
+removeScratch(world)
 if (failures > 0) {
   console.error(`\nprove-rule-braces: ${failures} of ${checks} FAILED`)
   process.exit(1)

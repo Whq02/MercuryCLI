@@ -30,16 +30,17 @@ async function run(prompt: string | undefined, input: string) {
   clearTimeout(timeout)
   return { code, out, err, bodies: JSON.stringify(api.messageRequests().slice(before).map(request => request.body)) }
 }
+const spelled = (text: string): string => JSON.stringify(text).slice(1, -1)
 const evidence = (result: Awaited<ReturnType<typeof run>>) => JSON.stringify({ code: result.code, out: result.out, err: result.err, requests: JSON.parse(result.bodies).length, expandedFile: result.bodies.includes(marker) })
 try {
   for (const prompt of ['-', undefined]) {
     for (const input of ['/help', `@${note}`, `/help\n@${note}`]) {
       const result = await run(prompt, input)
-      check('stdin prompt text does not invoke a command or expand a path', result.code === 0 && result.out.trim() === 'The literal input answered.' && result.bodies.includes(input.split('\n')[0]!) && !result.bodies.includes(marker), evidence(result))
+      check('stdin prompt text does not invoke a command or expand a path', result.code === 0 && result.out.trim() === 'The literal input answered.' && result.bodies.includes(spelled(input.split('\n')[0]!)) && !result.bodies.includes(marker), evidence(result))
     }
   }
   const context = await run('summarize this input', `@${note}`)
-  check('piped context stays literal beside an argument', context.code === 0 && context.bodies.includes(note) && !context.bodies.includes(marker), evidence(context))
+  check('piped context stays literal beside an argument', context.code === 0 && context.bodies.includes(spelled(note)) && !context.bodies.includes(marker), evidence(context))
   const argument = await run(`summarize @${note}`, '')
   check('a path in the prompt argument still expands', argument.code === 0 && argument.bodies.includes(marker), evidence(argument))
   const command = await run('/help', `@${note}`)

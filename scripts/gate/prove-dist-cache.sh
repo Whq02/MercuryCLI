@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
+. "$here/../lib/python3.sh"
+py=$(python3_door) || { echo "  [FAIL] no Python 3 runs on this host"; exit 1; }
 check="$here/dist-cache-check.sh"
 fail=0
 work=$(mktemp -d "${TMPDIR:-/tmp}/dist-cache-proof.XXXXXX")
@@ -28,7 +30,7 @@ content_tree() {
   printf '%s' "$t"
 }
 stamp() {
-  python3 - "$repo/dist/manifest.json" "$1" "$2" <<'PY'
+  "$py" - "$repo/dist/manifest.json" "$1" "$2" <<'PY'
 import json, sys
 tree = None if sys.argv[2] == 'null' else sys.argv[2]
 json.dump({'schema': 1, 'buildTree': tree, 'degraded': json.loads(sys.argv[3])},

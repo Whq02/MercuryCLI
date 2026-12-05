@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { bashDecision, check, finish, note, RUN_ROOT, said, section, type BashDecision, type Rules } from './denyRulesKit.ts'
+import { bashDecision, check, FILE_LINKS, finish, note, RUN_ROOT, said, section, skip, type BashDecision, type Rules } from './denyRulesKit.ts'
 
 const r = String.raw
 const PATCH = `-${'p'}`
@@ -198,6 +198,10 @@ for (const group of GROUPS) {
   let controlsOk = 0
   for (const row of group.controls) {
     const command = fill(row.c)
+    if (!FILE_LINKS && command.includes('link-to-k')) {
+      skip(`control · ${shown(command)} · ${group.want} in ${group.modes.join(', ')}`)
+      continue
+    }
     const verdicts = await verdictsOf(command, group)
     const ok = verdicts.every(([, decision]) => group.refuses(decision.behavior))
     if (ok) controlsOk += 1

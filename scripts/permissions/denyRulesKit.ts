@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod/v4'
+import { accountLinks, LINK_PRIVILEGE } from '../lib/cloneRoad.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'deny-rules-')))
 export const RUN_ROOT = join(scratch, 'run')
@@ -12,12 +13,9 @@ mkdirSync(join(scratch, 'home'), { recursive: true })
 writeFileSync(join(RUN_ROOT, 'x'), 'x\n')
 writeFileSync(join(RUN_ROOT, 'notes.txt'), 'notes\n')
 writeFileSync(join(RUN_ROOT, 'secrets', 'k.txt'), 'K\n')
-try {
-  symlinkSync(join(RUN_ROOT, 'secrets', 'k.txt'), join(RUN_ROOT, 'link-to-k'))
-  symlinkSync(join(RUN_ROOT, 'secrets'), join(RUN_ROOT, 'link-to-dir'))
-} catch (error) {
-  if (process.platform !== 'win32' || (error as NodeJS.ErrnoException).code !== 'EPERM') throw error
-}
+export const FILE_LINKS = accountLinks(scratch)
+if (FILE_LINKS) symlinkSync(join(RUN_ROOT, 'secrets', 'k.txt'), join(RUN_ROOT, 'link-to-k'))
+symlinkSync(join(RUN_ROOT, 'secrets'), join(RUN_ROOT, 'link-to-dir'), 'junction')
 const previousCwd = process.cwd()
 process.chdir(RUN_ROOT)
 process.env.MERCURY_CONFIG_DIR = join(scratch, 'home')
@@ -66,11 +64,17 @@ export const said = (decision: BashDecision): string => `${decision.behavior}${d
 
 let failures = 0
 let checks = 0
+let skipped = 0
 
 export function check(label: string, ok: boolean, detail = ''): void {
   checks += 1
   if (!ok) failures += 1
   console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${!ok && detail ? ` — ${detail.slice(0, 900)}` : ''}`)
+}
+
+export function skip(label: string): void {
+  skipped += 1
+  console.log(`  [SKIP] ${label}: ${LINK_PRIVILEGE}`)
 }
 
 export function section(title: string): void {
@@ -82,7 +86,7 @@ export function note(text: string): void {
 }
 
 export function finish(name: string): never {
-  console.log(`\n${name}: ${checks} checks, ${failures} failed`)
+  console.log(`\n${name}: ${checks} checks, ${failures} failed${skipped ? `, ${skipped} skipped` : ''}`)
   process.chdir(previousCwd)
   removeScratch(scratch)
   process.exit(failures === 0 ? 0 : 1)

@@ -86,7 +86,7 @@ export function uncPathRisk(input: string, opts: { command?: boolean; powershell
     if (marked.escapes.slice(run, match.index + match[0].length - rawHost.length).filter(escape => !escape).length < 2) continue
     return { risky: true, host, form: /@|DavWWWRoot/i.test(match[0] + text.slice(match.index + match[0].length)) ? 'webdav' : 'unc', line: lineAt(input, text, match.index) }
   }
-  const marker = /([^\s/;|<>()]*)(?:@SSL@\d+|@\d+@SSL)/i.exec(text)
+  const marker = /([^\s/;|<>()]{0,255})(?:@SSL@\d+|@\d+@SSL)/i.exec(text)
   if (marker) return { risky: true, host: marker[1] || '(unspecified)', form: 'webdav-marker', line: lineAt(input, text, marker.index) }
   const dav = /DavWWWRoot/i.exec(text)
   if (dav) return { risky: true, host: '(unspecified)', form: 'webdav-marker', line: lineAt(input, text, dav.index) }

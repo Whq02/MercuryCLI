@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs'
-import { join, relative } from 'node:path'
+import { join } from 'node:path'
+import { relativeSlashed } from '../lib/platformPath.ts'
 const root = join(import.meta.dir, '../..')
 const self = 'scripts/identity/prove-second-sign-in-words-gone.ts'
 const everywhere = [
@@ -25,7 +26,7 @@ const everywhere = [
 ]
 const docsOnly = [/\bpockets?\b/i, /\bsecond sign-in\b/i, /\bsign-in slot\b/i]
 const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? walk(join(dir, entry.name)) : /\.(tsx?|mjs|md|txt|json|sh)$/.test(entry.name) ? [join(dir, entry.name)] : [])
-const read = (area: string) => walk(join(root, area)).map(path => [relative(root, path), readFileSync(path, 'utf8')] as const).filter(([rel]) => rel !== self)
+const read = (area: string) => walk(join(root, area)).map(path => [relativeSlashed(root, path), readFileSync(path, 'utf8')] as const).filter(([rel]) => rel !== self)
 const sources = [...read('src'), ...read('docs'), ...read('scripts'), ['README.md', readFileSync(join(root, 'README.md'), 'utf8')] as const]
 const docs = sources.filter(([rel]) => rel.startsWith('docs/') || rel === 'README.md')
 let failures = 0

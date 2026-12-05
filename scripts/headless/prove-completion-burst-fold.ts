@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DIST, MODEL, NODE, childEnv, makeTally, sleep } from '../daemon/dupline-world.ts'
 import { hostRunner } from '../lib/runnerHost.ts'
+import { slashed } from '../lib/platformPath.ts'
 import { seedScratchHome, startScriptedFixture, type ScriptedFixture, type WireBlock } from '../lib/scriptedTurn.ts'
 import { vshotBudgetMs } from '../lib/captureDriver.ts'
 import { POLL_INTERVAL_MS } from '../../src/engine/task-framework/taskRegistry.ts'
@@ -106,7 +107,7 @@ async function scenario(label: string, count: number, sleepsSeconds: number[], w
       if (req.ask.trim().startsWith(WORDS) || req.ask.trim() === WORDS_AGAIN) return req.step === 0 ? [{ type: 'tool_use', name: 'Bash', input: { command: 'true', description: 'a quick look' } }] : [{ type: 'text', text: WORDS_ANSWERED }]
       if (req.ask.trim() !== LAUNCH_ASK) return [{ type: 'text', text: 'ok' }]
       if (req.step === 0) {
-        return sleepsSeconds.slice(0, count).map((s, i): WireBlock => ({ type: 'tool_use', name: 'Bash', input: { command: `sleep ${s}; echo burst-done-${i + 1}; touch ${stamps}/done-${i + 1}`, run_in_background: true, description: `burst command ${i + 1}` } }))
+        return sleepsSeconds.slice(0, count).map((s, i): WireBlock => ({ type: 'tool_use', name: 'Bash', input: { command: `sleep ${s}; echo burst-done-${i + 1}; touch ${slashed(stamps)}/done-${i + 1}`, run_in_background: true, description: `burst command ${i + 1}` } }))
       }
       if (req.step === 1 && holdSeconds > 0) return [{ type: 'tool_use', name: 'Bash', input: { command: `${JSON.stringify(NODE)} ${JSON.stringify(outcomeWaiter)}`, description: 'wait for recorded background outcomes' } }]
       if (req.step === 2 && secondHoldSeconds > 0) return [{ type: 'tool_use', name: 'Bash', input: { command: `sleep ${secondHoldSeconds}`, description: 'hold the turn again' } }]

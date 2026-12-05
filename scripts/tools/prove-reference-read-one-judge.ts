@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { removeScratch } from '../lib/removeScratch.ts'
 
 const launch = process.cwd()
 const world = realpathSync(mkdtempSync(join(existsSync('/private/tmp/mw') ? '/private/tmp/mw' : tmpdir(), 'reference-read-')))
@@ -238,7 +239,7 @@ console.log('with folder and reference targets switched off, Read is what it was
   check('the reference is taken for a file name, judged as one, and no file of that name is found', JSON.stringify(verdict) === JSON.stringify(old) && !CONTENTS.test(ran.text) && (ran.behavior !== 'allow' || ran.text.includes('There is no file at that path')), `${verdict.behavior} ${ran.behavior} ${ran.text.slice(0, 100)} | hint: with MERCURY_READ_TARGETS=0 checkPermissions in src/tools/read/ReadTool.ts must skip referenceReadDecision (readTargetsEnabled) and judge the reference as a file name`)
 }
 
-rmSync(world, { recursive: true, force: true })
+removeScratch(world)
 if (failures > 0) {
   console.error(`\nprove-reference-read-one-judge: ${failures} of ${checks} FAILED`)
   process.exit(1)

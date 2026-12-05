@@ -261,6 +261,7 @@ interface Captured {
   kind: Kind
   sessionId: string
   world: string
+  cwd: string
   requests: Array<{ path: string; headers: Record<string, string>; body: unknown }>
   rows: Frame[]
   asks: PermissionRequestParams[]
@@ -301,7 +302,7 @@ async function runConversation(kind: Kind, world: World, turns: ScriptedTurn[]):
   host.peer.close('the probe ended')
   const requests = fixture.messageRequests().map(r => ({ path: r.path, headers: r.headers, body: r.body }))
   await fixture.close()
-  return { kind, sessionId, world: basename(world.home), requests, rows: [...host.rows], asks, code, stderr: host.stderr() }
+  return { kind, sessionId, world: basename(world.home), cwd: world.cwd, requests, rows: [...host.rows], asks, code, stderr: host.stderr() }
 }
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g
@@ -362,6 +363,7 @@ await guarded(async () => {
     let postureDiffers = false
     let firstLineDiff = ''
     const { computeHarnessMapLines } = await import('../../src/screen/cockpit-gauges/harnessMap.ts')
+    const { projectTempName } = await import('../../src/permissions/rules/filesystem.ts')
     const DEBUG_WITHHELD = '- The Debug tool is withheld'
     const steadyMap = computeHarnessMapLines().filter(line => !line.startsWith(DEBUG_WITHHELD))
     let mapOnTheScreenAlone = a.requests.length > 0
@@ -380,8 +382,8 @@ await guarded(async () => {
         break
       }
       for (let n = 0; n < left.length; n++) {
-        const l = left[n]!.split(a.world).join('<world>').replace(UUID, '<uuid>')
-        const r = right[n]!.split(b.world).join('<world>').replace(UUID, '<uuid>')
+        const l = left[n]!.split(projectTempName(a.cwd)).join('<project-temp>').split(a.world).join('<world>').replace(UUID, '<uuid>')
+        const r = right[n]!.split(projectTempName(b.cwd)).join('<project-temp>').split(b.world).join('<world>').replace(UUID, '<uuid>')
         if (l === r) continue
         if (isPostureLine(l) && isPostureLine(r)) {
           postureDiffers = true

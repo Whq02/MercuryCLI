@@ -114,14 +114,21 @@ for (const heading of ['## Authorisation and completion', '## Stop and resume', 
 
 console.log('\n── §5 the skill listing census: every 1.0.0 skill name and its routing words survive ──')
 const tipReminders = reminderTextsOf(first.requests[0]!).map(text => normalizeText(first.normalize(text)))
-const tipSkills = tipReminders.find(text => text.includes('## Skills')) ?? ''
-const baseSkills = baseReminders.find(text => text.includes('## Skills')) ?? ''
+const listingOf = (reminder: string): string => {
+  const lines = reminder.slice(Math.max(0, reminder.indexOf('## Skills'))).split('\n')
+  const start = lines.findIndex(line => line.startsWith('- '))
+  const end = start < 0 ? -1 : lines.findIndex((line, at) => at > start && !line.startsWith('- '))
+  return lines.slice(0, end < 0 ? lines.length : end).join('\n')
+}
+const listingWords = (text: string): Set<string> => new Set([...words(text)].flatMap(word => [word, ...word.replace(/\.$/, '').split('-')]).filter(word => word.length >= 3 && !STOP.has(word)))
+const tipSkills = listingOf(tipReminders.find(text => text.includes('## Skills')) ?? '')
+const baseSkills = listingOf(baseReminders.find(text => text.includes('## Skills')) ?? '')
 const skillLines = baseSkills.split('\n').filter(line => line.startsWith('- '))
-const tipSkillWords = words(tipSkills)
+const tipSkillWords = listingWords(tipSkills)
 const lostSkills: string[] = []
 for (const line of skillLines) {
   const name = line.slice(2).split(':')[0]!
-  const need = words(line.slice(name.length + 3))
+  const need = listingWords(line.slice(name.length + 3))
   const have = [...need].filter(word => tipSkillWords.has(word)).length
   if (!tipSkills.includes(`- ${name}:`)) lostSkills.push(`${name} (name missing)`)
   else if (have / need.size < 0.5) lostSkills.push(`${name} (${have}/${need.size} routing words)`)

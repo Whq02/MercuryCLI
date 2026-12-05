@@ -25,6 +25,11 @@ const check = (label: string, ok: boolean, detail = ''): void => {
   if (!ok) failures++
   console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${!ok && detail ? ` — ${detail.slice(0, 700)}` : ''}${!ok && fixHintNow ? ` — fix: ${fixHintNow}` : ''}`)
 }
+let skipped = 0
+const skip = (label: string): void => {
+  skipped++
+  console.log(`  [SKIP] ${label}`)
+}
 const section = (title: string): void => console.log(`\n${'─'.repeat(76)}\n${title}`)
 const ROOT = resolve(import.meta.dir, '..', '..')
 const source = (relative: string): string => readFileSync(join(ROOT, relative), 'utf8')
@@ -71,7 +76,8 @@ function harness(options: { interactive?: boolean; answer?: boolean; exitCode?: 
 const text = (lines: string[]): string => lines.join('\n')
 
 section('§1 lsp list prints the whole catalogue: every row installed (with its binary) or absent (with its remedy)')
-{
+if (process.platform === 'win32') skip('§1 drives the POSIX world (shell-script tools, the Mac remedies); on win32, §4 is the Windows door')
+else {
   fixHintNow = 'lspListCli in src/commands/verbs/lspVerb.ts prints the list lines; SERVER_CATALOGUE and probeCatalogueEntry in src/integrations/lsp/serverCatalogue.ts hold the rows and the probe'
   usePath(scratchPath())
   const marksman = fakeBinary('marksman')
@@ -89,7 +95,8 @@ section('§1 lsp list prints the whole catalogue: every row installed (with its 
 }
 
 section('§2 lsp install shows the remedy, asks, runs exactly it, and reports where the binary landed')
-{
+if (process.platform === 'win32') skip('§2 drives the POSIX world (a shell-script brew, the Mac remedies); on win32, §4 is the Windows door')
+else {
   fixHintNow = 'lspInstallCli in src/commands/verbs/lspVerb.ts must show the remedy, ask once, run the remedy as argv and report where the binary landed'
   usePath(scratchPath())
   const brewLog = join(HOME, 'brew.log')
@@ -120,7 +127,8 @@ section('§2 lsp install shows the remedy, asks, runs exactly it, and reports wh
 }
 
 section('§3 refusals: an unknown server (with the roster), a failing remedy, a remedy whose tool is absent, a remedy that is words, a remedy that lands nothing')
-{
+if (process.platform === 'win32') skip('§3 drives the POSIX world (a shell-script brew, the Mac remedies); on win32, §4 is the Windows door')
+else {
   fixHintNow = 'lspInstallCli and installCommandOf in src/commands/verbs/lspVerb.ts own these refusals, messages and exit codes'
   usePath(scratchPath())
   const unknown = harness()
@@ -205,10 +213,11 @@ section('§4 the win32 scene: an npm delivered as npm.cmd beside the extensionle
   const plan = planner ? planner.spawnPlanOf(['npm', 'i', '-g', 'dockerfile-language-server-nodejs'], win32) : null
   check('the plan resolves npm to npm.cmd (PATHEXT), never the extensionless script', plan !== null && 'file' in plan && plan.file === win32.comSpec, JSON.stringify(plan))
   check('a .cmd rides cmd.exe /d /s /v:off /c with the whole line quoted once and every word in its own quotes (the batch composer\'s line; scripts/lsp/prove-spawn-plan-cmd-line.ts holds the table)', plan !== null && 'file' in plan && JSON.stringify(plan.args) === JSON.stringify(['/d', '/s', '/v:off', '/c', `""${join(WINBIN, 'npm.cmd')}" "i" "-g" "dockerfile-language-server-nodejs""`]) && plan.windowsVerbatimArguments === true, JSON.stringify(plan))
-  const docker = harness({ onRun: () => { fakeBinary('docker-langserver') } })
+  const landed = process.platform === 'win32' ? 'docker-langserver.cmd' : 'docker-langserver'
+  const docker = harness({ onRun: () => { fakeBinary(landed) } })
   const code = verb ? await verb.lspInstallCli('docker-langserver', { yes: true, world: win32 } as never, docker.io) : -1
   check('the door installs the npm server on the win32 world: the remedy shown, the plan run once, the binary reported', code === 0 && docker.out[0] === 'Install Dockerfile LS (dockerfile) by running:' && docker.out[1] === '  npm i -g dockerfile-language-server-nodejs' && docker.plans.length === 1 && docker.plans[0]!.file === win32.comSpec && docker.out[2]?.startsWith('Installed Dockerfile LS: ') === true, `${code} ${text(docker.out)}\n${text(docker.err)}`)
-  rmSync(join(BIN, 'docker-langserver'), { force: true })
+  rmSync(join(BIN, landed), { force: true })
   writeFileSync(join(WINBIN, 'go.exe'), '')
   const goPlan = planner ? planner.spawnPlanOf(['go', 'install', 'golang.org/x/tools/gopls@latest'], win32) : null
   check('a .exe tool is spawned directly by its resolved path, with its own argv and no cmd.exe', goPlan !== null && 'file' in goPlan && goPlan.file === join(WINBIN, 'go.exe') && JSON.stringify(goPlan.args) === JSON.stringify(['install', 'golang.org/x/tools/gopls@latest']) && goPlan.windowsVerbatimArguments === false, JSON.stringify(goPlan))
@@ -218,6 +227,7 @@ section('§4 the win32 scene: an npm delivered as npm.cmd beside the extensionle
   const bareOnly = planner ? planner.spawnPlanOf(['npm', 'i', '-g', 'x'], win32) : null
   check('with only the extensionless npm present the walk answers that file and no cmd.exe ride is invented', bareOnly !== null && 'file' in bareOnly && bareOnly.file === join(WINBIN, 'npm') && bareOnly.windowsVerbatimArguments === false, JSON.stringify(bareOnly))
   writeFileSync(join(WINBIN, 'npm.cmd'), '')
+  rmSync(join(WINBIN, 'npm'))
   const posix = planner ? planner.spawnPlanOf(['npm', 'i', '-g', 'x'], { platform: 'darwin', path: WINBIN }) : null
   check('off win32 a .cmd is never a spelling: the same PATH answers not-on-PATH', posix !== null && 'refused' in posix && posix.missing === 'npm', JSON.stringify(posix))
   console.log('refusals')
@@ -279,4 +289,4 @@ if (failures > 0) {
   console.log(`${failures} check(s) failed`)
   process.exit(1)
 }
-console.log('all checks passed')
+console.log(`all checks passed${skipped > 0 ? `, ${skipped} skipped` : ''}`)

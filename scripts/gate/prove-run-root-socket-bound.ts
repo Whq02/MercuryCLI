@@ -91,7 +91,7 @@ if (process.platform === 'darwin') {
 } else {
   const shaped = join(world, 'private', 'var', 'folders', 'xx', 'y'.repeat(30), 'T')
   mkdirSync(shaped, { recursive: true })
-  symlinkSync(join(world, 'private', 'var'), join(world, 'var'))
+  symlinkSync(join(world, 'private', 'var'), join(world, 'var'), 'junction')
   legs.push({ name: 'default', base: `${join(world, 'var', 'folders', 'xx', 'y'.repeat(30), 'T')}/`, words: 'a temp dir shaped like the macOS default (a trailing slash, spelled through a symlink)' })
 }
 const deepParent = join(world, 'deep')

@@ -19,7 +19,7 @@ const root = realpathSync(mkdtempSync(join(tmpdir(), 'glob-link-')))
 mkdirSync(join(root, 'junc-target'))
 writeFileSync(join(root, 'junc-target', 'inside.txt'), 'x')
 mkdirSync(join(root, 'junc-target', 'deep'))
-symlinkSync(join(root, 'junc-target'), join(root, 'junc-link'))
+symlinkSync(join(root, 'junc-target'), join(root, 'junc-link'), 'junction')
 mkdirSync(join(root, 'plain'))
 writeFileSync(join(root, 'plain', 'p.txt'), 'x')
 

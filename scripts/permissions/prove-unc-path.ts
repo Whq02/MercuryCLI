@@ -228,6 +228,13 @@ if (!process.argv.includes('--file-roads')) {
     ['NT object prefix', String.raw`\\??\share`],
   ] as const
   for (const [form, input] of inherited) check(`old check refused ${form}, still refused`, windowsPathNeedsPermission(input))
+  const { spawnSync } = await import('node:child_process')
+  const { pathToFileURL } = await import('node:url')
+  const moduleUrl = (path: string): string => JSON.stringify(pathToFileURL(join(import.meta.dir, path)).href)
+  const timed = spawnSync(process.execPath, ['-e', `globalThis.MACRO = { VERSION: '1.0.0' }; const { getPlatform } = await import(${moduleUrl('../../src/platform/environment/platform.ts')}); getPlatform.cache.set(undefined, 'windows'); const { uncPathRisk } = await import(${moduleUrl('../../src/permissions/rules/uncPath.ts')}); const started = performance.now(); const risk = uncPathRisk('C:/work/' + 'a'.repeat(1_000_000) + '.txt'); console.log(JSON.stringify({ risky: risk.risky, ms: Math.round(performance.now() - started) }))`], { encoding: 'utf8', timeout: 20_000 })
+  const reading = /\{"risky".*\}/.exec(timed.stdout ?? '')?.[0]
+  console.log(`  a megabyte path, read in a child with 20 s to answer: ${reading ?? `no answer (${timed.signal ?? `exit ${timed.status}`}) ${(timed.stderr ?? '').trim().split('\n').pop() ?? ''}`}`)
+  check('a megabyte path that names no share is read in time, not held by the marker search', reading !== undefined && JSON.parse(reading).risky === false)
   for (const platform of ['macos', 'linux', 'wsl'] as const) { getPlatform.cache.set(undefined, platform); for (const [form, input] of forms) check(`${platform} does not apply ${form}`, !uncPathRisk(input).risky) }
 }
 setFsImplementation(fs)

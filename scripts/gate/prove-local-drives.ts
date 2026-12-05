@@ -14,7 +14,7 @@ function check(label: string, ok: boolean, detail = '', hint = ''): void {
 try {
   const scripts = join(work, 'project/scripts')
   mkdirSync(scripts, { recursive: true })
-  for (const dir of ['gate', 'lib']) symlinkSync(join(root, 'scripts', dir), join(scripts, dir))
+  for (const dir of ['gate', 'lib']) symlinkSync(join(root, 'scripts', dir), join(scripts, dir), 'junction')
   const ref = process.argv.indexOf('--ref')
   const runner = ref < 0 ? readFileSync(join(root, 'scripts/run-all-suites.sh'), 'utf8') : spawnSync('git', ['show', `${process.argv[ref + 1]}:scripts/run-all-suites.sh`], { cwd: root, encoding: 'utf8' }).stdout
   writeFileSync(join(scripts, 'run-all-suites.sh'), runner)

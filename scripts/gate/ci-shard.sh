@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
+. scripts/lib/python3.sh
+py=$(python3_door /usr/bin/python3) || { echo "ci-shard: no Python 3 runs on this host"; exit 78; }
 
 IDX=${1:?shard index or 'darwin'}
 TOTAL=${2:?shard total}
@@ -93,7 +95,7 @@ budget_note_of() {
   fi
 }
 
-PLAN_OUT=$(/usr/bin/python3 - "$IDX" "$TOTAL" "$SUITES_DIR" "$SEED_FILE" "$CLASS" "$WITHOUT_CLASS" "$ONLY_CLASS" <<'PYEOF'
+PLAN_OUT=$("$py" - "$IDX" "$TOTAL" "$SUITES_DIR" "$SEED_FILE" "$CLASS" "$WITHOUT_CLASS" "$ONLY_CLASS" <<'PYEOF'
 import glob, os, re, sys
 
 idx, total = sys.argv[1], int(sys.argv[2])
@@ -189,7 +191,7 @@ export MERCURY_CONFIG_DIR="$ambient_home"
 seed_home "$ambient_home"
 
 dead_letter_dir=$(mktemp -d "$shard_temp/mercury-dead-letter.XXXXXX")
-/usr/bin/python3 scripts/gate/dead-letter.py "$dead_letter_dir/port" &
+"$py" scripts/gate/dead-letter.py "$dead_letter_dir/port" &
 dead_letter_pid=$!
 shard_compile_cache=""
 retry_home=""
@@ -342,6 +344,6 @@ for dom in ${MINE[@]+"${MINE[@]}"}; do
   fi
 done
 
-/usr/bin/python3 scripts/gate/skip-census.py "$OUT" || echo "  skip census did not run (rc $?) — no skips.tsv beside results.tsv"
+"$py" scripts/gate/skip-census.py "$OUT" || echo "  skip census did not run (rc $?) — no skips.tsv beside results.tsv"
 
 exit "$FAILED"

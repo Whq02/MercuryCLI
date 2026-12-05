@@ -4,6 +4,7 @@ process.env.NODE_ENV = 'test'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { accountLinks, LINK_PRIVILEGE } from '../lib/cloneRoad.ts'
 
 const launch = process.cwd()
 const world = realpathSync(mkdtempSync(join(existsSync('/private/tmp/mw') ? '/private/tmp/mw' : tmpdir(), 'leading-slashes-')))
@@ -30,15 +31,21 @@ const SRC = process.env.PROVE_SRC ?? join(import.meta.dir, '../../src')
 writeFileSync(join(project, 'secret/keys.txt'), 'CONTENTS-OF-KEYS\n')
 writeFileSync(join(project, 'open.txt'), 'CONTENTS-OF-OPEN\n')
 writeFileSync(join(HOME, '.credentials.json'), '{"note":"CONTENTS-OF-CREDENTIALS"}\n', { mode: 0o600 })
-symlinkSync(join(project, 'secret/keys.txt'), join(project, 'link-secret.txt'))
-symlinkSync(join(project, 'secret'), join(project, 'door'))
-symlinkSync(join(HOME, '.credentials.json'), join(project, 'link-credentials.txt'))
+const fileLinks = accountLinks(world)
+if (fileLinks) symlinkSync(join(project, 'secret/keys.txt'), join(project, 'link-secret.txt'))
+symlinkSync(join(project, 'secret'), join(project, 'door'), 'junction')
+if (fileLinks) symlinkSync(join(HOME, '.credentials.json'), join(project, 'link-credentials.txt'))
 process.chdir(project)
 const { setOriginalCwd } = await import(`${SRC}/boot/process-state/processState.ts`)
 setOriginalCwd(project)
 
 let failures = 0
 let checks = 0
+let skipped = 0
+const skip = (label: string): void => {
+  skipped++
+  console.log(`  [SKIP] ${label}: ${LINK_PRIVILEGE}`)
+}
 const check = (label: string, cond: boolean, detail = ''): void => {
   checks++
   console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${!cond && detail ? ' — ' + detail : ''}`)
@@ -98,6 +105,10 @@ console.log('the law: a path that begins with more than one slash is the local p
 const red: string[] = []
 let cells = 0
 for (const [target, path] of TARGETS) {
+  if (!fileLinks && (target === 'a link to the denied file' || target === 'a link to Mercury\'s own credential file')) {
+    skip(`${target}: under three rule spellings and three postures`)
+    continue
+  }
   const rows: string[] = []
   for (const [, rule] of RULES) {
     for (const mode of MODES) {
@@ -121,7 +132,8 @@ for (const [target, path] of TARGETS) {
 console.log(`  (${red.length} of ${cells} cells red)`)
 
 console.log('the resolver the judge and the credential floor share takes such a path through its links')
-{
+if (!fileLinks) skip('two leading slashes before a link: the forms judged, and a write through the same spelling')
+else {
   const forms = permissions.getResolvedWorkingDirPaths(`/${join(project, 'link-secret.txt')}`) as string[]
   check('two leading slashes before a link: the forms judged hold the file the link leads to', forms.includes(join(project, 'secret/keys.txt')), forms.join(' | ') + ' | getResolvedWorkingDirPaths in src/permissions/rules/filesystem.ts must resolve the link after folding the leading slashes')
   const writes = permissions.checkWritePermissionForTool({ name: 'Edit', getPath: () => `/${join(project, 'link-secret.txt')}` }, {}, { ...getEmptyToolPermissionContext(), alwaysDenyRules: { session: ['Edit(secret/**)'] } }) as { behavior: string }
@@ -148,7 +160,7 @@ console.log('where two slashes do begin a network path: a spelling of a local dr
 
 rmSync(world, { recursive: true, force: true })
 if (failures > 0) {
-  console.error(`\nprove-leading-slashes-local: ${failures} of ${checks} FAILED`)
+  console.error(`\nprove-leading-slashes-local: ${failures} of ${checks} FAILED${skipped ? `, ${skipped} skipped` : ''}`)
   process.exit(1)
 }
-console.log(`\nprove-leading-slashes-local: all ${checks} green`)
+console.log(`\nprove-leading-slashes-local: all ${checks} green${skipped ? `, ${skipped} skipped` : ''}`)
