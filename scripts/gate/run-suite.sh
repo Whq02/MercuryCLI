@@ -33,10 +33,32 @@ export MERCURY_PROOF="${MERCURY_PROOF:-1}"
 export MERCURY_PROCESS_LEDGER_DIR="$MERCURY_SUITE_TMPDIR/process-ledger"
 mkdir -p "$MERCURY_PROCESS_LEDGER_DIR"
 
+case "$(uname -s)" in (MINGW* | MSYS* | CYGWIN*) proc_host=1; proc_hz=$(getconf CLK_TCK 2>/dev/null || echo 1000) ;; (*) proc_host=0 ;; esac
+children_of() {
+  if [ "$proc_host" = 1 ]; then
+    local d parent
+    for d in /proc/[0-9]*; do
+      { read -r parent <"$d/ppid"; } 2>/dev/null && [ "$parent" = "$1" ] && printf '%s\n' "${d#/proc/}"
+    done
+  else
+    pgrep -P "$1" 2>/dev/null
+  fi
+}
+cputime_of() {
+  if [ "$proc_host" = 1 ]; then
+    local stat ticks
+    { read -r stat <"/proc/$1/stat"; } 2>/dev/null || return 1
+    set -- ${stat#*) }
+    ticks=$(( ${12} + ${13} ))
+    printf '0:%d.%03d\n' "$(( ticks / proc_hz ))" "$(( ticks % proc_hz * 1000 / proc_hz ))"
+  else
+    ps -o cputime= -p "$1" 2>/dev/null
+  fi
+}
 kill_tree() {
   local p=$1 c
   kill -STOP "$p" 2>/dev/null
-  for c in $(pgrep -P "$p" 2>/dev/null); do kill_tree "$c"; done
+  for c in $(children_of "$p"); do kill_tree "$c"; done
   kill -9 "$p" 2>/dev/null
 }
 
@@ -94,10 +116,10 @@ end_suite_tree() {
 }
 suite_tree_cpu() {
   local p=$1 c value children
-  value=$(ps -o cputime= -p "$p" 2>/dev/null) || return 1
+  value=$(cputime_of "$p") || return 1
   [ -n "$value" ] || return 1
   printf '%s\n' "$value"
-  children=$(pgrep -P "$p" 2>/dev/null)
+  children=$(children_of "$p")
   for c in $children; do suite_tree_cpu "$c" || return 1; done
 }
 (

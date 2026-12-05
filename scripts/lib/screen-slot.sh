@@ -5,7 +5,10 @@ SCREEN_SLOT=""
 SCREEN_SLOT_DIR=""
 
 screen_slot_proc() {
-  ps -p "$1" -o lstart=,comm= 2>/dev/null
+  case "$(uname -s)" in
+    (MINGW* | MSYS* | CYGWIN*) ps -p "$1" 2>/dev/null | awk 'NR == 2 { $1 = $2 = $3 = $4 = $5 = $6 = ""; sub(/^ +/, ""); print }' ;;
+    (*) ps -p "$1" -o lstart=,comm= 2>/dev/null ;;
+  esac
 }
 
 screen_slot_write() {
