@@ -149,6 +149,34 @@ export default {
         }
       },
     },
+    'no-unused-imports': {
+      createOnce(context) {
+        let imported
+        let used
+        return {
+          before() {
+            imported = []
+            used = new Set()
+            return /\.(?:ts|tsx|mts|cts)$/.test(context.filename) && context.sourceCode.text.includes('import')
+          },
+          ImportDeclaration(node) {
+            for (const specifier of node.specifiers) imported.push(specifier.local)
+          },
+          Identifier(node) {
+            const owner = node.parent?.type
+            if (owner !== 'ImportSpecifier' && owner !== 'ImportDefaultSpecifier' && owner !== 'ImportNamespaceSpecifier') used.add(node.name)
+          },
+          JSXIdentifier(node) {
+            used.add(node.name)
+          },
+          'Program:exit'() {
+            for (const local of imported) {
+              if (!used.has(local.name)) context.report({ node: local, message: `${local.name} is imported and never used: delete it from the import.` })
+            }
+          },
+        }
+      },
+    },
     'no-code-comments': {
       createOnce(context) {
         return {

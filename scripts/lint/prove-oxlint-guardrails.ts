@@ -89,6 +89,7 @@ try {
         "import { render } from 'ink'",
         "import { setTimeout as delay } from 'node:timers/promises'",
         "import { createRequire } from 'node:module'",
+        "import { neverRead } from './nowhere.ts'",
         'const env: Record<string, string | undefined> = {}',
         'export const termDot = env.TERM_PROGRAM',
         "export const termIdx = env['WT_SESSION']",
@@ -121,6 +122,7 @@ try {
     check('bans ts-ignore via typescript(ban-ts-comment)', (codes.get('typescript(ban-ts-comment)') ?? 0) >= 1, summary)
     check('bans debugger via eslint(no-debugger)', (codes.get('eslint(no-debugger)') ?? 0) >= 1, summary)
     check('bans eval via eslint(no-eval)', (codes.get('eslint(no-eval)') ?? 0) >= 1, summary)
+    check('bans an import nothing reads via mercury(no-unused-imports)', (codes.get('mercury(no-unused-imports)') ?? 0) === 1, `${summary} — the rule is no-unused-imports in scripts/lint/mercury-plugin.mjs`)
 
     const cleanFile = join(work, 'clean.ts')
     writeFileSync(
@@ -129,7 +131,9 @@ try {
         '#!/usr/bin/env bun',
         '/// <reference types="node" />',
         "import { createRequire } from 'node:module'",
+        "import type { Stats } from 'node:fs'",
         'const req = createRequire(import.meta.url)',
+        'export const none: Stats | null = null',
         "export const sqlite = req('node:sqlite')",
         "export const bunSqlite = req('bun:sqlite')",
         "export const localMod = req('./local.js')",
