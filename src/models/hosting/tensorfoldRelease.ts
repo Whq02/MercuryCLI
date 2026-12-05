@@ -8,14 +8,15 @@ const TENSORFOLD_HOST_IMAGE_SOURCE = 'https://hub.docker.com/layers/nvidia/cuda/
 export const TENSORFOLD_RELEASE_PUBLIC_KEY = 'MCowBQYDK2VwAyEA80FFo6a9/NXHNX9zBV3/2tM9AbC//mShbseG74mkkGw='
 export const TENSORFOLD_RELEASE_SIGNED_PREFIX = 'tensorfold-native-checksum-v1\n'
 export const TENSORFOLD_RELEASE_ARCHIVES = {
-  x86_64: { platform: 'linux-x86_64', sha256: '8336d2866cef7929ac8c68a44801956aa43c3cc24e3eeac003f4f6b4d87614f1', bytes: 57732933 },
-  aarch64: { platform: 'linux-aarch64', sha256: '02566a5297dd67db9b0b834737fe73e192907454896ee7d097d3a0dfca303937', bytes: 57183010 },
+  x86_64: { platform: 'linux-x86_64', sha256: 'ee871ee2438b4e4c6a46fcc04fb99f614d72629693906985836c22c2a8c6e483', bytes: 82933611 },
+  aarch64: { platform: 'linux-aarch64', sha256: '7273f32282456f31ae7fc0c5300dde14aedb1c15b28137a98084ad698f77bb1f', bytes: 82271756 },
 } as const
 export const TENSORFOLD_HOST_PORT = 8080
 const TENSORFOLD_HOST_VOLUME = '/workspace'
 const TENSORFOLD_HOST_KEY_LABEL = 'mercury[inference]'
 const TENSORFOLD_HOST_EFFORTS: readonly string[] = ['low', 'medium', 'high', 'xhigh', 'max']
 const TENSORFOLD_HOST_CAPABILITIES: readonly string[] = ['8.0', '8.6', '8.9', '12.0', '12.1']
+const TENSORFOLD_ARCHIVE_MACHINE_CODE: readonly string[] = ['sm_80', 'sm_86', 'sm_110', 'sm_120', 'sm_121']
 const TENSORFOLD_HOST_DRIVER_FLOOR = 580
 const TENSORFOLD_HOST_WINDOWS: readonly number[] = [32768, 65536, 131072, 262144]
 
@@ -28,9 +29,9 @@ export const TENSORFOLD_CARDS: readonly TensorFoldCard[] = [
   { gpu: 'A100', vramGb: 80, capability: '8.0', class: 'supported', evidence: 'sm_80 kernels ship; kernel checks only, no served-model receipt yet' },
   { gpu: 'RTX A6000', vramGb: 48, capability: '8.6', class: 'supported', evidence: 'Nemotron Lightning qualified by TensorFold on compute capability 8.6' },
   { gpu: 'RTX 3090', vramGb: 24, capability: '8.6', class: 'supported', evidence: 'Nemotron Lightning qualified by TensorFold on compute capability 8.6' },
-  { gpu: 'RTX 4090', vramGb: 24, capability: '8.9', class: 'unqualified', evidence: 'sm_89 kernels ship; unqualified by TensorFold' },
-  { gpu: 'L40S', vramGb: 48, capability: '8.9', class: 'unqualified', evidence: 'sm_89 kernels ship; unqualified by TensorFold' },
-  { gpu: 'L4', vramGb: 24, capability: '8.9', class: 'unqualified', evidence: 'sm_89 kernels ship; unqualified by TensorFold' },
+  { gpu: 'RTX 4090', vramGb: 24, capability: '8.9', class: 'unqualified', evidence: 'sm_86 kernels run on sm_89; unqualified by TensorFold' },
+  { gpu: 'L40S', vramGb: 48, capability: '8.9', class: 'unqualified', evidence: 'sm_86 kernels run on sm_89; unqualified by TensorFold' },
+  { gpu: 'L4', vramGb: 24, capability: '8.9', class: 'unqualified', evidence: 'sm_86 kernels run on sm_89; unqualified by TensorFold' },
   { gpu: 'H100', vramGb: 80, capability: '9.0', class: 'refused', evidence: 'the ' + TENSORFOLD_HOST_VERSION + ' archive holds no sm_90 machine code and no PTX' },
   { gpu: 'H200', vramGb: 141, capability: '9.0', class: 'refused', evidence: 'the ' + TENSORFOLD_HOST_VERSION + ' archive holds no sm_90 machine code and no PTX' },
   { gpu: 'B200', vramGb: 180, capability: '10.0', class: 'refused', evidence: 'the ' + TENSORFOLD_HOST_VERSION + ' archive holds no sm_100 machine code and no PTX' },
@@ -118,7 +119,7 @@ export function tensorFoldEngineScript(recipe: HostRecipe, dir: string, options:
     'case "$driver" in [0-9]*) ;; *) echo \'no NVIDIA driver answered nvidia-smi; TensorFold ' + TENSORFOLD_HOST_VERSION + ' needs driver R' + TENSORFOLD_HOST_DRIVER_FLOOR + ' or newer (CUDA 13.0)\'; exit 1;; esac',
     'if [ "${driver%%.*}" -lt ' + TENSORFOLD_HOST_DRIVER_FLOOR + ' ]; then echo "NVIDIA driver $driver is older than R' + TENSORFOLD_HOST_DRIVER_FLOOR + ' (CUDA 13.0), which TensorFold ' + TENSORFOLD_HOST_VERSION + ' needs; choose a machine with a newer driver"; exit 1; fi',
     'capability="$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | head -n 1 | tr -d \' \')"',
-    'case "$capability" in ' + TENSORFOLD_HOST_CAPABILITIES.join('|') + ') ;; *) echo "TensorFold ' + TENSORFOLD_HOST_VERSION + ' ships no CUDA kernels for compute capability $capability (its archive holds sm_80, sm_86, sm_89, sm_120 and sm_121 machine code and no PTX); choose another GPU"; exit 1;; esac',
+    'case "$capability" in ' + TENSORFOLD_HOST_CAPABILITIES.join('|') + ') ;; *) echo "TensorFold ' + TENSORFOLD_HOST_VERSION + ' ships no CUDA kernels for compute capability $capability (its archive holds ' + TENSORFOLD_ARCHIVE_MACHINE_CODE.slice(0, -1).join(', ') + ' and ' + TENSORFOLD_ARCHIVE_MACHINE_CODE.at(-1) + ' machine code and no PTX); choose another GPU"; exit 1;; esac',
     'echo "MERCURY_STEP driver $driver · compute capability $capability"',
     'missing=""',
     'for tool in curl openssl sha256sum tar; do command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"; done',
