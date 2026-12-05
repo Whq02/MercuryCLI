@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { useCallback, useRef, useState } from 'react'
 import { useLayoutClaim, useLayoutPublish, useLoad } from '../../screen/effects/effects.js'
-import { Box, Text, useInput } from '../../screen/themedRenderer.js'
+import { Box, Text, useInput, wrapText } from '../../screen/themedRenderer.js'
 import { truncateToWidth } from '../../platform/text/truncate.js'
 import { useMercuryTokens } from '../../screen/widgets/useMercuryTokens.js'
 import { useOpenEventGate } from '../../screen/widgets/useOpenEventGate.js'
@@ -56,7 +56,7 @@ function checklistRows(state: ChecklistState, width: number): ChecklistRow[] {
     } else for (const [index, choice] of choices.entries()) rows.push({ text: truncateToWidth(`${pad}${index === state.cursor ? '❯ ' : '  '}${choice.words}`, width), tone: index === state.cursor ? 'primary' : 'secondary', bold: index === state.cursor })
   }
   const note = state.ask?.choices[state.cursor]?.note ?? state.note
-  if (note !== undefined) rows.push({ text: '', tone: 'muted' }, { text: truncateToWidth(note, width), tone: 'muted' })
+  if (note !== undefined) rows.push({ text: '', tone: 'muted' }, ...wrapText(note, Math.max(1, width), 'wrap').split('\n').map((text): ChecklistRow => ({ text, tone: 'muted' })))
   if (state.done !== undefined && state.done.words !== '') rows.push({ text: '', tone: 'muted' }, { text: truncateToWidth(state.done.words, width), tone: state.done.reason === 'finished' ? 'success' : 'warning', bold: true })
   return rows
 }
