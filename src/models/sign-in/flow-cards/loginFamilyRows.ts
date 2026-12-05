@@ -217,7 +217,7 @@ export function keyPageLine(family: KeyFamilyValue): string {
 }
 
 export function loginFamilyFocusFor(defaultProvider: string | undefined): LoginFamilyRow['value'] | undefined {
-  if (defaultProvider?.startsWith('compat/') && configuredCompatEndpoints().some(endpoint => `compat/${endpoint.name}` === defaultProvider)) return defaultProvider as `compat/${string}`
+  if (defaultProvider?.startsWith('compat/') && (keyHostById(defaultProvider.slice('compat/'.length)) !== undefined || configuredCompatEndpoints().some(endpoint => `compat/${endpoint.name}` === defaultProvider))) return defaultProvider as `compat/${string}`
   switch (defaultProvider) {
     case 'anthropic':
     case 'openai':
