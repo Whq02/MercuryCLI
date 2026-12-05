@@ -139,7 +139,7 @@ try {
   check('a model with no stock now stands dimmed under both vendors whose stock was read', watched('host:runpod') && watched('host:vast'))
   await pick('pods'); await step('paid-pods')
   await capture('120x40-machines')
-  check('Machines I’m paying for lists the lost-record Runpod pod and the Vast.ai instance, both running', question!.rows!.some(row => row.value === 'fixture-orphan' && row.label.includes('Orphan machine') && row.label.includes('running')) && question!.rows!.some(row => row.value === 'vast:7001' && row.label.includes('running')) && question!.found.includes('Runpod: 2 pods') && question!.found.includes('Vast.ai: 1 instances'))
+  check('Machines I’m paying for lists the lost-record Runpod pod and the Vast.ai instance, both running', question!.rows!.some(row => row.value === 'fixture-orphan' && row.label.includes('Orphan machine') && row.label.includes('running')) && question!.rows!.some(row => row.value === 'vast:7001' && row.label.includes('running')) && question!.found.includes('Runpod: 2 pods') && /Vast\.ai: 1 instance(?!s)/.test(question!.found))
   await choose('fixture-orphan'); await step('pod-controls')
   check('the lost-record pod reaches the existing machine controls, with Stop and Terminate', question!.rows!.some(row => row.value === 'stop') && question!.rows!.some(row => row.value === 'terminate'))
   await close()
