@@ -1033,6 +1033,90 @@ try {
     check('with it unset the rows are "<label> — <how>", sorted, and the health report has no such line', plain.every(label => !label.includes('stand-in')) && JSON.stringify(plain) === JSON.stringify(shaped.filter(signIn => signIn.into === undefined).map(signIn => `${signIn.label} — ${signIn.how}`).toSorted((a, b) => a.localeCompare(b))) && !(await authChecks()).some((each: { id: string }) => each.id === 'sign-in-stand-in'), plain.join(' | '))
     process.env.MERCURY_SIGN_IN_STAND_IN = standIns.origin
   }
+  {
+    const { signInIo } = await import(`${slotDir}/io.ts`)
+    const { SignInSocketRefused, SignInStopped } = await import(`${slotDir}/signIn.ts`)
+    const SECRET = 'walker-socket-secret-0001-zz'
+    const echo: NonNullable<StandIn['socket']> = () => async peer => {
+      for await (const frame of peer.frames) peer.send(typeof frame === 'string' ? `echo ${frame}` : frame)
+    }
+    let behaviour: NonNullable<StandIn['socket']> = echo
+    standIns.serve({ ...ownStandIn, socket: (seen, state, tools) => behaviour(seen, state, tools) })
+    const signingIn = (signal?: AbortSignal) => signInIo(ownSignIn, { fields: () => ({}), hold: () => undefined, ...(signal !== undefined ? { signal } : {}) })
+    const caught = (opening: Promise<unknown>): Promise<unknown> => opening.then(() => undefined, (error: unknown) => error)
+    const said = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+    const read = async (socket: { frames: AsyncIterable<string | Uint8Array> }): Promise<{ frames: (string | Uint8Array)[]; error?: string }> => {
+      const frames: (string | Uint8Array)[] = []
+      try {
+        for await (const frame of socket.frames) frames.push(frame)
+        return { frames }
+      } catch (error) {
+        return { frames, error: said(error) }
+      }
+    }
+    const at = `wss://${API}/socket`
+    const before = standIns.log.length
+    const plain = said(await caught(signingIn().socket(`ws://${API}/socket`)))
+    const astray = said(await caught(signingIn().socket('wss://elsewhere.walker.invalid/socket')))
+    const learning = signingIn()
+    learning.field('region', 'eu')
+    const regional = await learning.socket(`wss://${EU}/socket`)
+    regional.close()
+    check('io.socket goes only to wss on a host the sign-in names, with what io.field learned: ws and an unnamed host are refused in the guard\'s words, and nothing is sent', plain.startsWith(`Walker Provider would have been sent to ws://${API}, which is not wss`) && astray.startsWith('Walker Provider would have been sent to elsewhere.walker.invalid,') && standIns.log.length === before + 1 && standIns.log.at(-1)?.host === EU, `${plain} · ${astray} · ${standIns.log.slice(before).map(seen => seen.host).join(', ')} — signInSocket and addressRefusal in ${AT}/reach.ts`)
+    behaviour = () => new Response(null, { status: 302, headers: { location: `${standIns.origin.replace(/^http/, 'ws')}/elsewhere.walker.invalid/socket` } })
+    const pointed = said(await caught(signingIn().socket(at)))
+    check('a handshake answered with a redirect is not followed: the refusal names where it pointed, and nothing goes there', pointed.includes('HTTP 302 pointing to ws://127.0.0.1') && pointed.endsWith('/elsewhere.walker.invalid/socket; no redirect is followed, and nothing was sent there.') && !standIns.log.some(seen => seen.host === 'elsewhere.walker.invalid'), `${pointed} — the unexpected-response branch of signInSocket in ${AT}/reach.ts`)
+    behaviour = () => new Response(`{"message":"401 Unauthorized for ${SECRET}"}`, { status: 401 })
+    const refused = await caught(signingIn().socket(at))
+    behaviour = echo
+    const opened = await signingIn().socket(at, { headers: { authorization: `Bearer ${SECRET}` }, protocols: ['walker.v1'] })
+    const handshake = standIns.log.at(-1)
+    opened.send('hello')
+    const first = await opened.frames[Symbol.asyncIterator]().next()
+    opened.close()
+    check('it resolves once the handshake is done, with the headers and protocol asked; a refused handshake rejects with its status, and no part of its body is in the words', refused instanceof SignInSocketRefused && (refused as { status?: unknown }).status === 401 && !said(refused).includes(SECRET) && first.value === 'echo hello' && handshake?.headers.get('authorization') === `Bearer ${SECRET}` && handshake.headers.get('sec-websocket-protocol') === 'walker.v1' && handshake.headers.get('user-agent') !== null, `${said(refused)} · ${String(first.value)} — signInSocket in ${AT}/reach.ts`)
+    const turn = new AbortController()
+    const turning = await signInIo(ownSignIn, { fields: () => ({}), hold: () => undefined, turn: true, signal: turn.signal }).socket(at)
+    turn.abort(new Error('the turn was cancelled'))
+    const cancelled = await read(turning)
+    const cancelledClose = await turning.closed
+    behaviour = () => new Promise(() => undefined)
+    const stalled = await caught(signingIn(AbortSignal.timeout(200)).socket(at))
+    check('it ends with its run: a turn\'s signal closes it and its frames throw, and a sign-in stopped during the handshake rejects as stopped', cancelled.error === 'the turn was cancelled' && cancelledClose.code === 1000 && stalled instanceof SignInStopped, `${cancelled.error} · ${cancelledClose.code} · ${said(stalled)} — the signals in signInSocket (${AT}/reach.ts) and io.socket (${AT}/io.ts)`)
+    behaviour = () => peer => {
+      peer.send('one')
+      peer.send(new Uint8Array([1, 2, 3]))
+      peer.close(1000, 'done')
+    }
+    const clean = await signingIn().socket(at)
+    const cleanRead = await read(clean)
+    const cleanClose = await clean.closed
+    behaviour = () => peer => {
+      peer.send('two')
+      peer.close(4401, 'workflow unauthorized')
+    }
+    const codedRead = await read(await signingIn().socket(at))
+    behaviour = () => peer => peer.drop()
+    const droppedRead = await read(await signingIn().socket(at))
+    behaviour = echo
+    const asking = await signingIn().socket(at)
+    asking.close(4000, 'finished here')
+    const askedRead = await read(asking)
+    behaviour = () => peer => peer.send(new Uint8Array(16 * 1024 * 1024 + 1))
+    const largeRead = await read(await signingIn().socket(at))
+    behaviour = () => peer => {
+      for (let part = 0; part < 3; part++) peer.send(new Uint8Array(6 * 1024 * 1024))
+    }
+    const flooded = await signingIn().socket(at)
+    await flooded.closed
+    const floodedRead = await read(flooded)
+    const binary = cleanRead.frames[1]
+    check('frames end when it closes cleanly or with the code the module asked, and throw on 1006, on a code nobody asked, on a frame over 16 MiB and on 16 MiB left unread', cleanRead.error === undefined && cleanRead.frames[0] === 'one' && binary instanceof Uint8Array && [...binary].join() === '1,2,3' && cleanClose.code === 1000 && cleanClose.reason === 'done' && codedRead.frames[0] === 'two' && codedRead.error?.endsWith('closed with 4401 (workflow unauthorized).') === true && droppedRead.error?.includes('closed with 1006') === true && askedRead.error === undefined && largeRead.error?.includes('Max payload size exceeded') === true && floodedRead.error?.includes('held more than 16 MiB') === true, `${JSON.stringify({ clean: cleanRead.error, coded: codedRead.error, dropped: droppedRead.error, asked: askedRead.error, large: largeRead.error, flooded: floodedRead.error })} — frames in signInSocket, ${AT}/reach.ts`)
+    standIns.serve(ownStandIn)
+    const bare = await caught(signingIn().socket(at))
+    const rootedAt = standIns.log.at(-1)
+    check('under the stand-in it is rooted there as a request is, and a stand-in with no socket answers 404', bare instanceof SignInSocketRefused && (bare as { status?: unknown }).status === 404 && rootedAt?.host === API && rootedAt.path === '/socket' && rootedAt.headers.get('upgrade')?.toLowerCase() === 'websocket', `${said(bare)} · ${rootedAt?.host}${rootedAt?.path}`)
+  }
 } catch (error) {
   check('the slot was walked to its end', false, error instanceof Error ? `${error.message}\n${error.stack}` : String(error))
 }
