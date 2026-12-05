@@ -59,7 +59,7 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
   const [result, setResult] = useState<LlmHostResult | null>(null)
   const [value, setValue] = useState('')
   const [offset, setOffset] = useState(0)
-  const [cursor, setCursor] = useState<number | null>(null)
+  const [chosen, setChosen] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const queryRef = useRef('')
   const selectedRef = useRef<string | null>(null)
@@ -89,10 +89,10 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
       const visible = visibleRowsOf(plan, nextQuery)
       const again = shownRef.current === plan.step + '\n' + plan.title
       if (!again) movedRef.current = false
-      const kept = plan.search && searchingRef.current || again && movedRef.current ? visible.findIndex(row => row.value === selectedRef.current) : -1
-      const initialRow = plan.initial !== undefined ? visible.findIndex(row => row.value === plan.initial) : -1
+      const kept = plan.search && searchingRef.current || again && movedRef.current ? visible.find(row => row.value === selectedRef.current) : undefined
+      const initialRow = plan.initial !== undefined ? visible.find(row => row.value === plan.initial) : undefined
       setQuery(nextQuery)
-      setCursor(kept >= 0 ? kept : initialRow >= 0 ? initialRow : plan.search && nextQuery && visible.length ? 0 : null)
+      choose((kept ?? initialRow ?? (plan.search && nextQuery ? visible[0] : undefined))?.value ?? null)
       setQuestion(plan)
       return new Promise(resolve => { answerRef.current = resolve })
     }, event => {
@@ -103,12 +103,6 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
         setQuestion(current => {
           if (current?.step !== 'pod-controls') return current
           const rows = [...(event.host?.canTune ? [{ value: 'tune', label: 'Tune · quality, conversations × context, thinking' }] : []), ...(event.host?.canResume ? [{ value: 'resume', label: event.host.resumeLabel ?? (event.host.managed ? 'Resume endpoint' : 'Resume setup') }] : []), ...(current.rows ?? []).filter(row => row.value !== 'resume' && row.value !== 'tune')]
-          setCursor(selected => {
-            if (selected === null) return null
-            const value = current.rows?.[selected]?.value
-            const index = rows.findIndex(row => row.value === value)
-            return index < 0 ? null : index
-          })
           return { ...current, rows }
         })
       }
@@ -135,12 +129,15 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
     answerRef.current = null
     resolve?.(next)
   }
+  const choose = (next: string | null): void => {
+    selectedRef.current = next
+    setChosen(next)
+  }
   const retarget = (nextQuery: string): void => {
     queryRef.current = nextQuery
     setQuery(nextQuery)
     const visible = visibleRowsOf(question, nextQuery)
-    const at = visible.findIndex(row => row.value === selectedRef.current)
-    setCursor(at >= 0 ? at : visible.length ? 0 : null)
+    choose((visible.find(row => row.value === selectedRef.current) ?? visible[0])?.value ?? null)
   }
   useTimer(() => {
     if (!question?.search) return
@@ -165,7 +162,8 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
   const rows = visibleRowsOf(question, query)
   queryRef.current = query
   searchingRef.current = Boolean(question?.search)
-  selectedRef.current = cursor !== null ? rows[cursor]?.value ?? null : null
+  const chosenAt = rows.findIndex(row => row.value === chosen)
+  const cursor = chosenAt < 0 ? null : chosenAt
   shownRef.current = question ? question.step + '\n' + question.title : null
   const searchLines = question?.search ? 1 + (question.search.note ? 1 : 0) : 0
   const titleLines = onLine || !question ? [] : wrapPlain(question.title, width)
@@ -221,7 +219,7 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
     if ((key.pageUp || key.pageDown) && choicesPage) {
       event.stopImmediatePropagation()
       const target = popupListMotion(input, key, cursor ?? 0, rows.length, Math.max(1, window.end - window.start))
-      if (target !== null) { movedRef.current = true; setCursor(target) }
+      if (target !== null) { movedRef.current = true; choose(rows[target]?.value ?? null) }
       return
     }
     if (key.pageUp || key.pageDown) {
@@ -238,7 +236,7 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
       event.stopImmediatePropagation()
       const down = key.downArrow || key.wheelDown
       movedRef.current = true
-      setCursor(current => current === null ? down ? 0 : rows.length - 1 : Math.max(0, Math.min(rows.length - 1, current + (down ? 1 : -1))))
+      choose(rows[cursor === null ? down ? 0 : rows.length - 1 : Math.max(0, Math.min(rows.length - 1, cursor + (down ? 1 : -1)))]?.value ?? null)
     } else if (key.return) {
       event.stopImmediatePropagation()
       if (pastOpenEvent() && detailsFit && cursor !== null && rows[cursor]) answer(rows[cursor]!.value)
