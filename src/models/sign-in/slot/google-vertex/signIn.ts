@@ -62,8 +62,8 @@ export const signIn: SignIn = {
     return [...new Set([GLOBAL, GOOGLE_TOKEN_HOST, IAM_CREDENTIALS, ...(api === undefined ? [] : [api]), ...tokenHost])]
   },
   env: ['GOOGLE_CLOUD_API_KEY', 'GOOGLE_CLOUD_ACCESS_TOKEN'],
-  sharedEnv: ['GOOGLE_APPLICATION_CREDENTIALS', 'CLOUDSDK_AUTH_ACCESS_TOKEN'],
-  plainEnv: [...PROJECT_NAMES, ...LOCATION_NAMES, 'APPDATA'],
+  sharedEnv: ['CLOUDSDK_AUTH_ACCESS_TOKEN'],
+  plainEnv: [...PROJECT_NAMES, ...LOCATION_NAMES, 'APPDATA', 'GOOGLE_APPLICATION_CREDENTIALS'],
   borrows: { whose: 'gcloud', paths: ({ env, home }) => adcPaths(env, home) },
   sources: [
     { url: 'https://docs.cloud.google.com/docs/authentication/application-default-credentials', read: '2026-12-04' },

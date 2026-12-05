@@ -70,6 +70,9 @@ const accounts = await import(`${root}/src/models/roads/openaicompat/compatAccou
 const catalogue = await import(`${root}/src/models/roads/openaicompat/compatCatalogue.ts`)
 const { hostRequestFacts, hostNeedsReasoningBack } = await import(`${root}/src/models/roads/openaicompat/hostRequest.ts`)
 const { deriveFamilySlotGroups } = await import(`${root}/src/models/roads/accountSlots.ts`)
+const { evaluateComputedDefault, gatherComputedDefaultFacts, resetComputedDefaultMemo } = await import(`${root}/src/models/catalogue/computedDefault.ts`)
+const { anyProviderSignedIn, namedOnlyFamilies } = await import(`${root}/src/models/roads/providerUsage.ts`)
+const { resetProviderSnapshotMemo } = await import(`${root}/src/models/roads/modelRegistry.ts`)
 const { executeSlotRemoval, signOutEveryEngineCredential } = await import(`${root}/src/models/roads/account-slots/removal.ts`)
 const { readSignInRefusal } = await import(`${root}/src/models/roads/signInRefusal.ts`)
 const { PROVIDER_ID_SPACES } = await import(`${root}/src/models/roads/idSpaces.ts`)
@@ -208,6 +211,12 @@ const today = new Date().toISOString().slice(0, 10)
 const hostPattern = /^(?:\*\.(?=[^.]+\.))?(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*$/
 const ROAD_FIELDS = new Set(['model', 'messages', 'tools', 'tool_choice', 'parallel_tool_calls', 'stream', 'stream_options', 'max_tokens', 'max_completion_tokens', 'max_output_tokens', 'reasoning_effort', 'reasoning', 'thinking', 'chat_template_kwargs', 'prompt_cache_key', 'input', 'instructions', 'include', 'store'])
 const httpsPage = (value: string): boolean => URL.canParse(value) && new URL(value).protocol === 'https:' && new URL(value).username === ''
+function secretName(signIn: SignIn, name: string): boolean {
+  if (/(?:KEY|TOKEN|PAT|SECRET|PASSWORD)$/.test(name)) return true
+  if (!/CREDENTIALS?$/.test(name)) return false
+  const probe = '/walker/a-credentials-file.json'
+  return signIn.borrows?.paths({ env: { [name]: probe }, home: '/walker/home' }).includes(probe) !== true
+}
 function shapeFaults(signIn: SignIn, others: readonly SignIn[]): string[] {
   const env = signIn.env ?? []
   const shared = signIn.sharedEnv ?? []
@@ -223,7 +232,7 @@ function shapeFaults(signIn: SignIn, others: readonly SignIn[]): string[] {
     signIn.hosts({}).every(host => hostPattern.test(host)) ? '' : `hosts({}) holds a name that is not a lower-case host or *.<two labels or more> (${signIn.hosts({}).filter(host => !hostPattern.test(host)).join(', ')})`,
     [...env, ...shared, ...plain].every(name => /^[A-Z][A-Z0-9_]*$/.test(name) && !name.startsWith('MERCURY_')) ? '' : 'env, sharedEnv and plainEnv hold upper-case environment names that do not start with MERCURY_',
     env.every(name => /_(?:KEY|TOKEN|PAT)$/.test(name)) ? '' : `env names end _KEY, _TOKEN or _PAT; a name another tool reads belongs in sharedEnv (${env.filter(name => !/_(?:KEY|TOKEN|PAT)$/.test(name)).join(', ')})`,
-    plain.every(name => !/(?:KEY|TOKEN|PAT|SECRET|PASSWORD|CREDENTIALS?)$/.test(name) && !env.includes(name) && !shared.includes(name) && !firstClassEnv.has(name) && !hostEnvNames.has(name)) ? '' : `plainEnv holds names that carry no secret (an address, an account, a region), and none that env or sharedEnv holds (${plain.filter(name => /(?:KEY|TOKEN|PAT|SECRET|PASSWORD|CREDENTIALS?)$/.test(name) || env.includes(name) || shared.includes(name)).join(', ')})`,
+    plain.every(name => !secretName(signIn, name) && !env.includes(name) && !shared.includes(name) && !firstClassEnv.has(name) && !hostEnvNames.has(name)) ? '' : `plainEnv holds names that carry no secret (an address, an account, a region, the path of a file the sign-in borrows), and none that env or sharedEnv holds (${plain.filter(name => secretName(signIn, name) || env.includes(name) || shared.includes(name)).join(', ')})`,
     env.every(name => !firstClassEnv.has(name) && !hostEnvNames.has(name)) ? '' : `env names a variable a provider or a key host of Mercury already reads (${env.filter(name => firstClassEnv.has(name) || hostEnvNames.has(name)).join(', ')})`,
     taken.every(other => [...(other.env ?? []), ...(other.sharedEnv ?? [])].every(name => !env.includes(name)) && (other.env ?? []).every(name => !shared.includes(name))) ? '' : 'an env name is also another sign-in\'s: one token would sign both in, or be withheld for one and not the other',
     env.every(name => !shared.includes(name)) ? '' : 'a name is in both env and sharedEnv',
@@ -1116,6 +1125,40 @@ for (const signIn of shaped) {
     const afterSignOut = await signInNow()
     signOutEveryEngineCredential()
     check(`${id}: signing out of everything removes it too`, afterSignOut.ok && !existsSync(storeFile(id)) && store.standingSignIn(signIn).state === 'absent')
+    const sharedName = signIn.sharedEnv?.[0]
+    if (sharedName !== undefined) {
+      const keyed = keyHosts().find((host: { models: readonly unknown[]; liveList: boolean; addressIsYours?: boolean }) => host.models.length > 0 && !host.liveList && host.addressIsYours !== true) as { id: string; keyEnv: readonly string[] }
+      const sharedValues: Readonly<Record<string, string>> = standIn.shared ?? { [sharedName]: `walker-${id}-shared-token-zz` }
+      const defaultNow = (): string => {
+        resetProviderSnapshotMemo()
+        resetComputedDefaultMemo()
+        return String(evaluateComputedDefault(gatherComputedDefaultFacts()).setting)
+      }
+      for (const [name, value] of Object.entries(sharedValues)) process.env[name] = value
+      try {
+        const onVariable = store.standingSignIn(signIn)
+        const alone = accounts.compatOnSharedVariable()
+        const chosen = defaultNow()
+        const signedInNow: boolean = anyProviderSignedIn()
+        const namedOnly: ReadonlySet<string> = namedOnlyFamilies()
+        process.env[keyed.keyEnv[0]!] = 'walker-keyed-host-key-0001-zz'
+        const besideHost = accounts.compatOnSharedVariable()
+        const chosenBesideHost = defaultNow()
+        await catalogue.refreshCompatCatalogues()
+        delete process.env[keyed.keyEnv[0]!]
+        check(`${id}: on ${sharedName} alone it stands as its endpoint and is no sign-in: the default stays choose-a-model and first-run keeps its sign-in step; beside a keyed host the default is that host's row`, onVariable.state === 'signed-in' && onVariable.source === 'env' && onVariable.envName === sharedName && endpointOf(id) !== undefined && alone.alone && alone.holds(model) && chosen === 'choose-a-model' && !signedInNow && namedOnly.has('openai-compat') && !besideHost.alone && besideHost.holds(model) && !besideHost.holds(`compat/${keyed.id}/any`) && chosenBesideHost.startsWith(`compat/${keyed.id}/`), `${onVariable.state} · alone ${alone.alone} · default ${chosen} · signed in ${signedInNow} · beside ${keyed.id}: ${chosenBesideHost} — ${STAND_INS}/${id}.ts gives in env the plain names ${sharedName} needs to stand, and in shared the values it stands on; compatOnSharedVariable in src/models/roads/openaicompat/compatAccounts.ts`)
+        if (standIn.shared !== undefined) {
+          await catalogue.refreshCompatCatalogues({ name: id, force: true })
+          const listedOnVariable: string[] = catalogue.compatEndpointModelIds(endpointOf(id))
+          const namedByHand = await ask(model, `walker-${id}-shared`)
+          check(`${id}: on ${sharedName} alone its rows are listed and a model named by hand runs its turn`, listedOnVariable.length > 0 && echoed(namedByHand.rows), `${listedOnVariable.length} rows · ${wordsOf(namedByHand.rows, true)}`)
+        }
+      } finally {
+        for (const name of Object.keys(sharedValues)) delete process.env[name]
+        resetProviderSnapshotMemo()
+        resetComputedDefaultMemo()
+      }
+    }
   } catch (error) {
     check(`${id}: walked to its end`, false, error instanceof Error ? `${error.message}\n${error.stack}` : String(error))
   } finally {
