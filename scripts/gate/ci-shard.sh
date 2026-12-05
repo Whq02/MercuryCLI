@@ -97,6 +97,7 @@ budget_note_of() {
 
 PLAN_OUT=$("$py" - "$IDX" "$TOTAL" "$SUITES_DIR" "$SEED_FILE" "$CLASS" "$WITHOUT_CLASS" "$ONLY_CLASS" <<'PYEOF'
 import glob, os, re, sys
+sys.stdout.reconfigure(newline="")
 
 idx, total = sys.argv[1], int(sys.argv[2])
 suites_dir, seed_file, wanted = sys.argv[3], sys.argv[4], sys.argv[5]
