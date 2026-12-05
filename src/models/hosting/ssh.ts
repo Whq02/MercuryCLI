@@ -18,7 +18,7 @@ import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 import { endProcessTree } from '../../platform/processes/processGroup.js'
 export interface SshTarget { host: string; user?: string; key?: string; port?: number }
 export interface HostRunner {
-  run(command: string, args: string[], signal: AbortSignal, timeoutMs?: number, env?: Record<string, string>, onStop?: () => void): Promise<string>
+  run(command: string, args: string[], signal: AbortSignal, timeoutMs?: number, env?: Record<string, string | undefined>, onStop?: () => void): Promise<string>
   tunnel(args: string[]): { stop(): void; failed(): string | undefined }
 }
 const tunnels = new Map<string, ReturnType<HostRunner['tunnel']>>()
@@ -216,26 +216,10 @@ export async function startHostEngine(target: SshTarget, recipe: HostRecipe, run
     const transport = ['ssh', ...args.slice(0, -1)].map(quote).join(' ')
     await runner.run('rsync', ['-a', '-e', transport, '--', local + '/', remote], signal, 12 * 3600_000)
   }
-  for (const [file, content] of Object.entries(recipe.files ?? {})) await runner.run('ssh', [...args, 'printf %s ' + quote(content) + ' > ' + quote(dir + '/' + file)], signal)
+  for (const write of hostRecipeFileWrites(recipe, dir)) await runner.run('ssh', [...args, write], signal)
   const probe = 'if command -v llama-server >/dev/null 2>&1; then echo MERCURY_PREBUILT_ENGINE yes; fi'
   const prebuilt = recipe.engine === 'llamacpp' && /^MERCURY_PREBUILT_ENGINE yes$/m.test(await runner.run('ssh', [...args, docker && !pod ? 'docker run --rm --entrypoint bash ' + quote(recipe.image) + ' -c ' + quote(probe) : probe], signal, 300_000))
-  const localWeights = Boolean(bank || keptWeights || recipe.weightsGb || cluster)
-  const model = keptWeights ?? (localWeights ? dir + '/weights' : recipe.model)
-  const distributed = cluster ? recipe.engine === 'vllm'
-    ? ['--nnodes', String(cluster.nodes), '--node-rank', String(cluster.rank), '--master-addr', cluster.head, ...(cluster.rank > 0 ? ['--headless'] : [])]
-    : ['--nnodes', String(cluster.nodes), '--node-rank', String(cluster.rank), '--dist-init-addr', cluster.head + ':20000'] : []
-  const engine = (recipe.engine === 'llamacpp'
-    ? [prebuilt ? 'llama-server' : '/workspace/mercury-host/llama.cpp/build/bin/llama-server', '--model', (keptWeights ?? dir + '/weights') + '/' + recipe.weightFile, ...(recipe.mmproj ? ['--mmproj', (keptWeights ?? dir + '/weights') + '/' + recipe.mmproj] : []), ...(recipe.chatTemplateFile ? ['--jinja', '--chat-template-file', (keptWeights ?? dir + '/weights') + '/' + recipe.chatTemplateFile] : []), '--alias', recipe.model + ':' + posix.dirname(recipe.weightFile!), ...recipe.flags, '--host', '127.0.0.1', '--port', '30000']
-    : [...(recipe.engine === 'vllm' ? ['vllm', 'serve', model] : ['sglang', 'serve', '--model-path', model]), ...(localWeights ? ['--served-model-name', recipe.model] : []), ...recipe.flags, ...distributed, '--host', '127.0.0.1', '--port', '30000']).map(quote).join(' ')
-  const download = keptWeights ? "echo 'MERCURY_STEP weights kept · verified · download skipped'" : bank ? 'true' : recipe.engine === 'llamacpp' ? (prebuilt ? 'hf download ' : '/workspace/mercury-host/hf/bin/hf download ') + quote(recipe.model) + ' --include ' + [recipe.include!, ...(recipe.mmproj ? [recipe.mmproj] : []), ...(recipe.chatTemplateFile ? [recipe.chatTemplateFile] : [])].map(quote).join(' ') + ' --local-dir ' + quote(dir + '/weights') : 'hf download ' + quote(recipe.model) + (localWeights ? ' --local-dir ' + quote(dir + '/weights') : '')
-  const guardedDownload = bank || keptWeights ? download : 'python3 -c ' + quote(hostDownloadScript(download, dir + '/weights', recipe))
-  const install = prebuilt ? undefined : recipe.install?.replace(' && cmake ', " && echo 'MERCURY_STEP building llama.cpp' && cmake ")
-  const imagePath = pod ? 'if test -r /proc/1/environ; then image_path="$(tr \'\\0\' \'\\n\' < /proc/1/environ | sed -n \'s/^PATH=//p\')"; if test -n "$image_path"; then export PATH="$image_path:$PATH"; fi; fi\n' : ''
-  let script = recipe.engine === 'tensorfold' ? tensorFoldEngineScript(recipe, dir) : 'set -e\n' + imagePath + 'export PATH=/usr/local/cuda/bin:$PATH CUDACXX=/usr/local/cuda/bin/nvcc\nexport HF_HOME=/workspace/huggingface\n' + (engineCache ? engineCacheExports(engineCache) : '') + Object.entries(recipe.environment ?? {}).map(([name, value]) => 'export ' + name + '=' + quote(value) + '\n').join('') + (prebuilt ? "echo 'MERCURY_STEP using prebuilt engine'\n" : "echo 'MERCURY_STEP installing'\n") + (install ? '( ' + install + ' )\n' : '') + "echo 'MERCURY_STEP downloading weights'\n" + guardedDownload + '\n' + "echo 'MERCURY_STEP starting engine'\n" + engine + '\nwait\n'
-  if (cluster) {
-    const network = 'export SGLANG_HOST_IP=' + quote(cluster.address) + '\nexport VLLM_HOST_IP=' + quote(cluster.address) + '\n' + 'export NCCL_SOCKET_IFNAME="$(ip -o -4 addr show | grep -F ' + quote(' ' + cluster.address + '/') + ' | awk ' + quote('{split($2,a,"@"); print a[1]; exit}') + ')"\ntest -n "$NCCL_SOCKET_IFNAME"\nexport GLOO_SOCKET_IFNAME="$NCCL_SOCKET_IFNAME"\n'
-    script = 'set -e\n' + network + script
-  }
+  let script = hostEngineScript(recipe, dir, { prebuilt, pod, host: '127.0.0.1', bank, keptWeights, cluster, engineCache })
   if (docker && !pod) script = 'docker run --rm --gpus all --ipc=host --network=host -v /workspace:/workspace -e HF_HOME=/workspace/huggingface --entrypoint bash ' + quote(recipe.image) + ' -c ' + quote(script) + '\nwait\n'
   else if (!pod && recipe.engine !== 'tensorfold') script = 'set -e\n' + recipe.pythonInstall + '\nexport PATH=/workspace/mercury-host/venv/bin:$PATH\n' + script
   const scriptPath = quote(dir + '/engine.sh')
@@ -243,6 +227,26 @@ export async function startHostEngine(target: SshTarget, recipe: HostRecipe, run
   const match = quote('[b]ash ' + dir + '/engine.sh')
   const remote = 'mkdir -p ' + quote(dir) + ' || exit 1; exec 2>>' + launchLog + '; set -e; trap ' + quote('cat ' + launchLog) + ' EXIT; if test -s ' + pidPath + ' && kill -0 "$(cat ' + pidPath + ')" 2>/dev/null && pgrep -f -- ' + match + ' >/dev/null; then echo "Engine job already running"; exit 0; fi; printf %s ' + quote(script) + ' > ' + scriptPath + '; nohup setsid bash ' + scriptPath + ' > ' + quote(dir + '/engine.log') + ' 2>&1 < /dev/null & echo $! > ' + pidPath + '; sleep 5; if ! kill -0 "$(cat ' + pidPath + ')" 2>/dev/null || ! pgrep -f -- ' + match + ' >/dev/null; then echo "Engine launch failed; launch.log:"; cat ' + launchLog + '; tail -n 20 ' + quote(dir + '/engine.log') + '; exit 1; fi'
   try { await runner.run('ssh', [...args, remote], signal) } catch (error) { throw engineFailure(String(error), recipe, String(error).includes('Engine launch failed')) ?? new Error('launch.log: ' + String(error)) }
+}
+export const hostRecipeFileWrites = (recipe: HostRecipe, dir: string): string[] => Object.entries(recipe.files ?? {}).map(([file, content]) => 'printf %s ' + quote(content) + ' > ' + quote(dir + '/' + file))
+export function hostEngineScript(recipe: HostRecipe, dir: string, run: { prebuilt: boolean; pod: boolean; host: string; bank?: string; keptWeights?: string; cluster?: { nodes: number; rank: number; head: string; address: string }; engineCache?: string }): string {
+  const { prebuilt, pod, host, bank, keptWeights, cluster, engineCache } = run
+  const localWeights = Boolean(bank || keptWeights || recipe.weightsGb || cluster)
+  const model = keptWeights ?? (localWeights ? dir + '/weights' : recipe.model)
+  const distributed = cluster ? recipe.engine === 'vllm'
+    ? ['--nnodes', String(cluster.nodes), '--node-rank', String(cluster.rank), '--master-addr', cluster.head, ...(cluster.rank > 0 ? ['--headless'] : [])]
+    : ['--nnodes', String(cluster.nodes), '--node-rank', String(cluster.rank), '--dist-init-addr', cluster.head + ':20000'] : []
+  const engine = (recipe.engine === 'llamacpp'
+    ? [prebuilt ? 'llama-server' : '/workspace/mercury-host/llama.cpp/build/bin/llama-server', '--model', (keptWeights ?? dir + '/weights') + '/' + recipe.weightFile, ...(recipe.mmproj ? ['--mmproj', (keptWeights ?? dir + '/weights') + '/' + recipe.mmproj] : []), ...(recipe.chatTemplateFile ? ['--jinja', '--chat-template-file', (keptWeights ?? dir + '/weights') + '/' + recipe.chatTemplateFile] : []), '--alias', recipe.model + ':' + posix.dirname(recipe.weightFile!), ...recipe.flags, '--host', host, '--port', '30000']
+    : [...(recipe.engine === 'vllm' ? ['vllm', 'serve', model] : ['sglang', 'serve', '--model-path', model]), ...(localWeights ? ['--served-model-name', recipe.model] : []), ...recipe.flags, ...distributed, '--host', host, '--port', '30000']).map(quote).join(' ')
+  const download = keptWeights ? "echo 'MERCURY_STEP weights kept · verified · download skipped'" : bank ? 'true' : recipe.engine === 'llamacpp' ? (prebuilt ? 'hf download ' : '/workspace/mercury-host/hf/bin/hf download ') + quote(recipe.model) + ' --include ' + [recipe.include!, ...(recipe.mmproj ? [recipe.mmproj] : []), ...(recipe.chatTemplateFile ? [recipe.chatTemplateFile] : [])].map(quote).join(' ') + ' --local-dir ' + quote(dir + '/weights') : 'hf download ' + quote(recipe.model) + (localWeights ? ' --local-dir ' + quote(dir + '/weights') : '')
+  const guardedDownload = bank || keptWeights ? download : 'python3 -c ' + quote(hostDownloadScript(download, dir + '/weights', recipe))
+  const install = prebuilt ? undefined : recipe.install?.replace(' && cmake ', " && echo 'MERCURY_STEP building llama.cpp' && cmake ")
+  const imagePath = pod ? 'if test -r /proc/1/environ; then image_path="$(tr \'\\0\' \'\\n\' < /proc/1/environ | sed -n \'s/^PATH=//p\')"; if test -n "$image_path"; then export PATH="$image_path:$PATH"; fi; fi\n' : ''
+  const script = recipe.engine === 'tensorfold' ? tensorFoldEngineScript(recipe, dir) : 'set -e\n' + imagePath + 'export PATH=/usr/local/cuda/bin:$PATH CUDACXX=/usr/local/cuda/bin/nvcc\nexport HF_HOME=/workspace/huggingface\n' + (engineCache ? engineCacheExports(engineCache) : '') + Object.entries(recipe.environment ?? {}).map(([name, value]) => 'export ' + name + '=' + quote(value) + '\n').join('') + (prebuilt ? "echo 'MERCURY_STEP using prebuilt engine'\n" : "echo 'MERCURY_STEP installing'\n") + (install ? '( ' + install + ' )\n' : '') + "echo 'MERCURY_STEP downloading weights'\n" + guardedDownload + '\n' + "echo 'MERCURY_STEP starting engine'\n" + engine + '\nwait\n'
+  if (!cluster) return script
+  const network = 'export SGLANG_HOST_IP=' + quote(cluster.address) + '\nexport VLLM_HOST_IP=' + quote(cluster.address) + '\n' + 'export NCCL_SOCKET_IFNAME="$(ip -o -4 addr show | grep -F ' + quote(' ' + cluster.address + '/') + ' | awk ' + quote('{split($2,a,"@"); print a[1]; exit}') + ')"\ntest -n "$NCCL_SOCKET_IFNAME"\nexport GLOO_SOCKET_IFNAME="$NCCL_SOCKET_IFNAME"\n'
+  return 'set -e\n' + network + script
 }
 const ENGINE_PROGRESS_GRACE_MS = 10 * 60_000
 function enginePollCommand(dir: string): string {
