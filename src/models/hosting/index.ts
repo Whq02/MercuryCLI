@@ -3,9 +3,9 @@ import { createBoxRoad } from './boxRoad.js'
 import { pollUntil } from '../../platform/async/deadline.js'
 import { hostHuggingfaceScopeWords, hostPaidPodWords, LLM_HOST_WORDS as words } from '../../commands/llmhost/words.js'
 import { runLlmHost, type LlmHostRoad, type LlmHostResult } from '../llm-host/index.js'
-import { HOST_VENDORS, vendorClient, vendorKey, vendorLabel, saveVendorKey, vendorStorage, vendorKeyNotice, runpodOnly, type HostVendorId } from './vendors/client.js'
+import { HOST_VENDORS, vendorClient, vendorKey, vendorLabel, saveVendorKey, vendorResourceWord, vendorStorage, vendorKeyNotice, runpodOnly, type HostVendorId } from './vendors/client.js'
 import { HOST_VENDOR_INFO, type HostVendor } from './vendors/vendor.js'
-import { askVendorKey, manageVendorKey, setupVendorTool } from './vendorKeys.js'
+import { askVendorKey, checkVendorKey, manageVendorKey, setupVendorTool } from './vendorKeys.js'
 import { formatHostOfferLabel, hostRecipeVerificationWord, type HostRecipe } from './recipes.js'
 import { currentHostRecipes } from './recipesFile.js'
 import { choosePrivateRecipesFile, privateRecipesRow, PRIVATE_RECIPES_ROW } from './privateRecipes.js'
@@ -36,12 +36,12 @@ const decoratedQuestions = new WeakSet<object>()
 type HostOptions = { apiBaseUrl?: string; vendorApiBaseUrls?: Partial<Record<HostVendorId, string>>; runner?: HostRunner; pauseMs?: number; readyTimeoutMs?: number; screenReadMs?: number; startJob?: (record: HostRecord) => void; sessionId?: string; rental?: { client: HostVendor; offer: HostOffer } }
 type VendorPod = HostPod & { vendor: HostVendorId }
 const paidValue = (pod: VendorPod): string => pod.vendor === 'runpod' ? pod.id : pod.vendor + ':' + pod.id
-const paidWords = (pod: VendorPod): string => pod.vendor === 'huggingface' ? 'HF endpoint ' + pod.id + ' · ' + pod.name + ' · ' + (pod.status === 'PROVISIONING' ? 'starting · ' + Math.max(0, Math.floor((Date.now() - Date.parse(pod.createdAt)) / 60_000)) + ' min' : pod.status) + ' · ' + price(pod.cost) : pod.family ? 'Runpod cluster ' + pod.id + ' · ' + hostResourceLabel(pod) + ' · ' + pod.status + ' · ' + price(pod.cost) : hostPaidPodWords(pod, readHostRecord(pod.id))
+const paidWords = (pod: VendorPod): string => pod.vendor === 'huggingface' ? vendorResourceWord(pod.vendor) + ' ' + pod.id + ' · ' + pod.name + ' · ' + (pod.status === 'PROVISIONING' ? 'starting · ' + Math.max(0, Math.floor((Date.now() - Date.parse(pod.createdAt)) / 60_000)) + ' min' : pod.status) + ' · ' + price(pod.cost) : pod.family ? 'Runpod cluster ' + pod.id + ' · ' + hostResourceLabel(pod) + ' · ' + pod.status + ' · ' + price(pod.cost) : hostPaidPodWords(pod, readHostRecord(pod.id))
 const price = (amount: number): string => '$' + amount.toFixed(2) + '/hr'
 const shape = hostShape
 const modelTitle = (recipe: HostRecipe): string => recipe.label.split(' · ')[0]!
 const verifiedRank = (recipe: HostRecipe): number => ['measured', 'documented', 'community', 'unverified'].indexOf(hostRecipeVerificationWord(recipe))
-const keepWords = (pod: HostPod, vendor: HostVendorId): string => pod.id + ' · ' + (vendor === 'huggingface' ? 'HF endpoint · ' + (pod.status === 'EXITED' ? 'Paused · no compute bills' : pod.status === 'RUNNING' ? 'running · ' + price(pod.cost) + ' until Pause or Terminate' : pod.status + ' · may still bill') + ' · /llmhost → Machines I’m paying for' : pod.family ? 'cluster still billable · /llmhost → Machines I’m paying for → Terminate' : pod.status === 'EXITED' ? words.stoppedDisk : pod.status !== 'RUNNING' ? pod.status + ' · may still bill · /llmhost → Machines I’m paying for → Terminate' : 'machine still running · /llmhost → Machines I’m paying for → ' + (vendor === 'lambda' ? 'Terminate (Lambda has no Stop)' : 'Stop or Terminate'))
+const keepWords = (pod: HostPod, vendor: HostVendorId): string => pod.id + ' · ' + (vendor === 'huggingface' ? vendorResourceWord(vendor) + ' · ' + (pod.status === 'EXITED' ? 'Paused · no compute bills' : pod.status === 'RUNNING' ? 'running · ' + price(pod.cost) + ' until Pause or Terminate' : pod.status + ' · may still bill') + ' · /llmhost → Machines I’m paying for' : pod.family ? 'cluster still billable · /llmhost → Machines I’m paying for → Terminate' : pod.status === 'EXITED' ? words.stoppedDisk : pod.status !== 'RUNNING' ? pod.status + ' · may still bill · /llmhost → Machines I’m paying for → Terminate' : 'machine still running · /llmhost → Machines I’m paying for → ' + (vendor === 'lambda' ? 'Terminate (Lambda has no Stop)' : 'Stop or Terminate'))
 
 async function forgetEndedPods(live: readonly HostPod[]): Promise<string[]> {
   const { configuredCompatEndpoints } = await import('../roads/openaicompat/compatAccounts.js')
@@ -92,13 +92,15 @@ export function createHostRoad(options: HostOptions = {}): LlmHostRoad {
         ...(options.screenReadMs === undefined ? {} : { readMs: options.screenReadMs }),
         stock: async (id, readSignal) => {
           const client = clientFor(id)
-          const offers = await readVendor(id, () => client.offers(readSignal), 'stock')
+          const offers = await readVendor(id, async () => { await client.checkKey?.(readSignal); return client.offers(readSignal) }, 'stock')
           return { offers, shapes: client.shapes() }
         },
         machines: async (id, readSignal) => {
           let complete = true
-          const pods = await readVendor(id, () => listHostResources(clientFor(id), readSignal, detail => { complete = false; failedRead(id, detail) }))
-          return { pods, complete }
+          const client = clientFor(id)
+          const [pods, volumes] = await Promise.all([readVendor(id, () => listHostResources(client, readSignal, detail => { complete = false; failedRead(id, detail) })), client.keptVolumes?.(readSignal).catch(passedOverAs(undefined))])
+          const spent = await Promise.all(pods.map(pod => client.spend?.(pod.id, readSignal).catch(passedOverAs(undefined))))
+          return { pods: pods.map((pod, at) => ({ ...pod, stateWords: client.stateWords?.(pod), spent: spent[at] })), complete, volumes }
         },
         forgetEnded: async pods => hostRecords().every(row => vendorKey(row.vendor ?? 'runpod')) ? forgetEndedPods(pods) : [],
         get vendors() { return HOST_VENDORS.filter(id => id !== 'runpod' && vendorKey(id)).map(id => { const client = clientFor(id); return new Proxy(client, { get(target, property) { if (property === 'offers') return (abort: AbortSignal) => readVendor(id, () => target.offers(abort), 'stock'); const value = Reflect.get(target, property); return typeof value === 'function' ? value.bind(target) : value } }) }) },
@@ -268,7 +270,7 @@ export function createHostRoad(options: HostOptions = {}): LlmHostRoad {
           }
           const sourceDecor = (row: HostOffer, source: WeightsSource, context: WeightsSourceContext): { willRun: string; lines?: string[]; confirmLabel: string } => {
             const consent = 'Billing starts now and continues after closing. Setup failures pause; Resume or Terminate.'
-            if (context.managed) return { willRun: vendorKeyNotice(run.vendor) + '. ' + consent, lines: [vendorStorage(run.vendor)], confirmLabel: 'Confirm ' + price(row.price) + ' · create this HF endpoint' }
+            if (context.managed) return { willRun: vendorKeyNotice(run.vendor) + '. ' + consent, lines: [...(client.priceLines?.(row.price) ?? []), vendorStorage(run.vendor)], confirmLabel: 'Confirm ' + price(row.price) + ' · create this ' + vendorResourceWord(run.vendor) }
             const kept = source.kind === 'volume' ? context.volume : undefined
             const privateWords = source.kind === 'private-repo' ? 'The machine downloads ' + source.repo + ' with your Hugging Face sign-in. ' : ''
             if (run.vendor === 'runpod') return {
@@ -295,11 +297,11 @@ export function createHostRoad(options: HostOptions = {}): LlmHostRoad {
           if (source.kind === 'volume' && !volume) throw new Error('The chosen weights volume ' + source.volumeId + ' can no longer be read; no ' + hostResourceKind(offer.recipe) + ' was created.')
           if (!options.startJob) await requireHostJobOwner()
           recipe = offer.recipe
-          emit({ title: run.api.capabilities.managed ? 'HF endpoint' : words.publicKey, words: vendorKeyNotice(run.vendor) })
+          emit({ title: run.api.capabilities.managed ? vendorResourceWord(run.vendor) : words.publicKey, words: vendorKeyNotice(run.vendor) })
           const sshKey = run.api.capabilities.managed ? undefined : await ensureHostKey(runner, signal)
           signal.throwIfAborted()
           run.pendingName = 'mercury-' + randomUUID().slice(0, 12)
-          emit({ title: run.api.capabilities.managed ? 'Creating the HF endpoint' : words.creating, words: run.pendingName + ' · ' + price(offer.price) + (run.api.capabilities.managed ? '' : ' + storage') + ' · closing does not cancel billing' })
+          emit({ title: run.api.capabilities.managed ? 'Creating the ' + vendorResourceWord(run.vendor) : words.creating, words: run.pendingName + ' · ' + price(offer.price) + (run.api.capabilities.managed ? '' : ' + storage') + ' · closing does not cancel billing' })
           try {
             const vast = run.api instanceof VastClient ? run.api : undefined
             if (vast) {
@@ -515,8 +517,11 @@ function hostRoadControls(run: HostRoadRun, { options, ask, emit, lifetimeSignal
       return true
     }
     if (!await setupVendorTool(id, question, emit, signal)) return false
-    const entered = await askVendorKey(id, question, signal, { ...(baseFor(id) ? { apiBaseUrl: baseFor(id) } : {}), willRun: '', failed: ' · nothing was saved' })
-    if (!entered) return false
+    const saved = vendorKey(id)
+    const held = saved ? await checkVendorKey(id, saved, baseFor(id), signal) : undefined
+    if (held !== undefined && typeof held !== 'string') return true
+    const entered = await askVendorKey(id, question, signal, { ...(baseFor(id) ? { apiBaseUrl: baseFor(id) } : {}), willRun: '', failed: ' · nothing was saved', ...(held ? { found: held + ' · nothing was saved' } : {}) })
+    if (!entered) return saved !== undefined
     saveVendorKey(id, entered.key); clients.set(id, entered.client)
     if (id === run.vendor) { run.key = entered.key; run.api = entered.client }
     return true
@@ -546,7 +551,7 @@ function hostRoadControls(run: HostRoadRun, { options, ask, emit, lifetimeSignal
   const mark = (): void => {
     if (!run.pod) return
     const resume = canResume()
-    emit({ title: words.manage, words: run.record?.error ?? '', host: { id: run.pod.id, managed: run.api?.capabilities.managed, price: run.pod.cost, startedAt: run.pod.startedAt ?? run.pod.createdAt, status: run.pod.status, canResume: resume, canTune: Boolean(run.vendor === 'runpod' && run.record?.provider && run.record.target && run.pod.status === 'RUNNING' && !run.pod.family), step: run.record?.jobState === 'paused' ? resume ? 'paused · Resume or Terminate' : 'paused · Terminate' : run.record?.step === 'ready' ? 'ready' : run.record && ['queued', 'starting', 'running'].includes(run.record.jobState ?? '') ? run.record.step : undefined } })
+    emit({ title: words.manage, words: run.record?.error ?? '', host: { id: run.pod.id, managed: run.api?.capabilities.managed, stateWords: run.api?.stateWords?.(run.pod), price: run.pod.cost, startedAt: run.pod.startedAt ?? run.pod.createdAt, status: run.pod.status, canResume: resume, canTune: Boolean(run.vendor === 'runpod' && run.record?.provider && run.record.target && run.pod.status === 'RUNNING' && !run.pod.family), step: run.record?.jobState === 'paused' ? resume ? 'paused · Resume or Terminate' : 'paused · Terminate' : run.record?.step === 'ready' ? 'ready' : run.record && ['queued', 'starting', 'running'].includes(run.record.jobState ?? '') ? run.record.step : undefined } })
   }
   const finish = async (): Promise<LlmHostResult> => {
     if (!run.pod || !run.api) return run.saved ?? stopped()
@@ -577,7 +582,7 @@ function hostRoadControls(run: HostRoadRun, { options, ask, emit, lifetimeSignal
       if (action === 'resume') {
         if (!canResume()) continue
         if (run.api.capabilities.managed && run.api.resume && run.pod.status === 'EXITED') {
-          const confirmed = await question({ step: 'hf-resume', title: 'Resume HF endpoint', found: run.pod.name, willRun: 'HF resumes compute billing at the current hardware rate. No new endpoint is created.', rows: [{ value: 'resume', label: 'Confirm resume' }, { value: 'cancel', label: words.cancel }] })
+          const confirmed = await question({ step: 'hf-resume', title: 'Resume ' + vendorResourceWord(run.vendor), found: run.pod.name, willRun: 'HF resumes compute billing at the current hardware rate. No new endpoint is created.', rows: [{ value: 'resume', label: 'Confirm resume' }, { value: 'cancel', label: words.cancel }] })
           if (confirmed !== 'resume') continue
           run.pod = await run.api.resume(run.pod.id)
         }
@@ -589,7 +594,7 @@ function hostRoadControls(run: HostRoadRun, { options, ask, emit, lifetimeSignal
         continue
       }
       if (!['stop', 'terminate'].includes(action) || action === 'stop' && (run.pod.family || !run.api.capabilities.stop)) continue
-      const confirm = await question({ step: 'pod-confirm', title: run.api.capabilities.managed ? action === 'stop' ? 'Pause HF endpoint' : 'Terminate HF endpoint' : action === 'stop' ? words.stopPod : words.terminatePod, found: run.pod.name + ' · ' + run.pod.id, willRun: run.api.capabilities.managed ? action === 'stop' ? 'End compute billing. No disk bills.' : 'Permanently delete this HF endpoint.' : action === 'stop' ? words.stoppedDisk : run.pod.family ? 'Permanently delete this cluster, all ' + run.pod.family.compute.podCount + ' nodes and everything on their disks.' : run.pod.mounts?.network?.length || run.pod.mounts?.global?.length ? 'Delete this pod. Attached weights disks bill separately; choose keep or delete next.' : run.vendor === 'runpod' ? 'Permanently delete this pod and everything on its volume disk.' : 'Permanently delete this ' + run.api.label + ' instance and everything on its disk.', rows: [{ value: action, label: 'Confirm ' + action }, { value: 'cancel', label: words.cancel }] })
+      const confirm = await question({ step: 'pod-confirm', title: run.api.capabilities.managed ? (action === 'stop' ? 'Pause ' : 'Terminate ') + vendorResourceWord(run.vendor) : action === 'stop' ? words.stopPod : words.terminatePod, found: run.pod.name + ' · ' + run.pod.id, willRun: run.api.capabilities.managed ? action === 'stop' ? 'End compute billing. No disk bills.' : 'Permanently delete this ' + vendorResourceWord(run.vendor) + '.' : action === 'stop' ? words.stoppedDisk : run.pod.family ? 'Permanently delete this cluster, all ' + run.pod.family.compute.podCount + ' nodes and everything on their disks.' : run.pod.mounts?.network?.length || run.pod.mounts?.global?.length ? 'Delete this pod. Attached weights disks bill separately; choose keep or delete next.' : run.vendor === 'runpod' ? 'Permanently delete this pod and everything on its volume disk.' : 'Permanently delete this ' + run.api.label + ' instance and everything on its disk.', rows: [{ value: action, label: 'Confirm ' + action }, { value: 'cancel', label: words.cancel }] })
       if (confirm !== action || lifetimeSignal.aborted) continue
       const volumeId = keptDiskForPod(run.pod, run.record)
       const weightsChoice = action === 'terminate' ? await terminateVolumeChoice(volumeId, question, signal) : 'keep'
@@ -632,8 +637,8 @@ function hostRoadControls(run: HostRoadRun, { options, ask, emit, lifetimeSignal
           }
         }
         const spent = hostSpendSoFar([{ status: 'RUNNING', cost: run.pod.cost, startedAt: run.pod.startedAt, createdAt: run.pod.createdAt }])
-        const endedWords = (run.api.capabilities.managed ? 'HF endpoint terminated · no compute bills.' : words.terminatedPod.replace(/\.$/, '') + ' · ~$' + spent.toFixed(2) + ' + storage.') + restoreNote + unregisterNote
-        emit({ title: words.manage, words: endedWords, host: { id: run.pod.id, managed: run.api.capabilities.managed, price: 0, startedAt: run.pod.createdAt, status: 'TERMINATED' } })
+        const endedWords = (run.api.capabilities.managed ? vendorResourceWord(run.vendor) + ' terminated · no compute bills.' : words.terminatedPod.replace(/\.$/, '') + ' · ~$' + spent.toFixed(2) + ' + storage.') + restoreNote + unregisterNote
+        emit({ title: words.manage, words: endedWords, host: { id: run.pod.id, managed: run.api.capabilities.managed, stateWords: run.api.stateWords?.({ ...run.pod, status: 'TERMINATED' }), price: 0, startedAt: run.pod.createdAt, status: 'TERMINATED' } })
         return { ...(run.saved ?? { ok: true }), words: endedWords }
       }
       progress('stopping')

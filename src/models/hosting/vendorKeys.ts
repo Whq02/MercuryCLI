@@ -16,9 +16,9 @@ export async function checkVendorKey(vendor: HostVendorId, key: string, apiBaseU
   } catch (error) { return errorMessage(error).split(key).join('[redacted]') }
   return client
 }
-export async function askVendorKey(vendor: HostVendorId, ask: Ask, signal: AbortSignal, card: { apiBaseUrl?: string; willRun: string; failed: string }): Promise<{ key: string; client: HostVendor } | undefined> {
+export async function askVendorKey(vendor: HostVendorId, ask: Ask, signal: AbortSignal, card: { apiBaseUrl?: string; willRun: string; failed: string; found?: string }): Promise<{ key: string; client: HostVendor } | undefined> {
   const info = HOST_VENDOR_INFO[vendor]
-  let found = info.keyHelp
+  let found = card.found ?? info.keyHelp
   let kept: string | undefined
   for (;;) {
     const entered = await ask({ step: vendor + '-key', title: vendorLabel(vendor) + ' ' + info.keyWord, found, willRun: card.willRun, secret: true })

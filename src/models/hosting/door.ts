@@ -2,7 +2,7 @@ import type { LlmHostQuestion, LlmHostResult, LlmHostRoad } from '../llm-host/in
 import { keptVolumes } from './volumes.js'
 import { hostShape } from './cluster.js'
 import { heavyWeights, hostShortStorageWords } from './costs.js'
-import { HOST_VENDORS, vendorKey, vendorLabel, vendorStorage, vendorKeyNotice, type HostVendorId } from './vendors/client.js'
+import { HOST_VENDORS, vendorKey, vendorLabel, vendorSetup, vendorStorage, vendorKeyNotice, type HostVendorId } from './vendors/client.js'
 import { vendorKeyRows } from './vendorKeys.js'
 import { bankRowWords, bankState, weightsLine } from './bank.js'
 import { BANK_KEYS, type BankActionKind } from './fastLoad.js'
@@ -22,7 +22,7 @@ import { activeHostWatches } from './jobs.js'
 import { BOX_RECIPES } from './boxRecipes.js'
 import { HOST_SCREEN_READ_MS, doorList, doorTitle, doorVendorGroup, searchNote, type DoorBox, type DoorMachines, type DoorPod, type DoorRead, type DoorSearch } from './doorList.js'
 import { errorMessage } from '../../platform/errors/errors.js'
-import { passedOver } from '../../platform/errors/passedOver.js'
+import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
@@ -34,7 +34,7 @@ interface DoorVendor extends Pick<RunpodClient, 'offers' | 'watchOffer' | 'creat
 }
 interface ModelDoorDeps {
   stock: (vendor: HostVendorId, signal: AbortSignal) => Promise<{ offers: readonly HostOffer[]; shapes: readonly HostOffer[] }>
-  machines?: (vendor: HostVendorId, signal: AbortSignal) => Promise<{ pods: readonly HostPod[]; complete: boolean }>
+  machines?: (vendor: HostVendorId, signal: AbortSignal) => Promise<{ pods: readonly Omit<DoorPod, 'vendor'>[]; complete: boolean; volumes?: DoorMachines['volumes'] }>
   forgetEnded?: (pods: readonly DoorPod[]) => Promise<readonly string[]>
   readMs?: number
   records: () => readonly HostRecord[]
@@ -284,43 +284,49 @@ function doorReads(deps: ModelDoorDeps, signal: AbortSignal) {
     reads.clear()
     machines.clear()
     notices = []
-    const keyed = HOST_VENDORS.filter(id => vendorKey(id))
     const found: DoorPod[] = []
     let complete = true
-    const stock = keyed.map(id => {
+    const stock = (id: HostVendorId): Promise<void> => timed(vendorLabel(id) + ' stock', read => deps.stock(id, read), abort).then(outcome => {
+      if (current.signal.aborted) return
+      reads.set(id, outcome.state === 'answered'
+        ? { state: 'answered', ...outcome.value }
+        : outcome.state === 'silent'
+          ? { state: 'silent', offers: [], shapes: [], detail: vendorLabel(id) + ' did not answer its stock read in ' + seconds(readMs) + '. The other vendors are shown; nothing was rented.' }
+          : { state: 'failed', offers: [], shapes: [], status: statusOf(outcome.error), detail: scrubbed(id, outcome.error) })
+      bump()
+    })
+    const listed = (id: HostVendorId): Promise<void> => deps.machines === undefined ? Promise.resolve() : timed(vendorLabel(id) + ' machines', read => deps.machines!(id, read), abort).then(outcome => {
+      if (current.signal.aborted) return
+      if (outcome.state === 'answered') {
+        const pods = outcome.value.pods.map(pod => ({ ...pod, vendor: id }))
+        found.push(...pods)
+        complete &&= outcome.value.complete
+        machines.set(id, { state: 'answered', pods, volumes: outcome.value.volumes })
+      } else {
+        complete = false
+        machines.set(id, { state: outcome.state, pods: [] })
+      }
+      bump()
+    })
+    const vendors = HOST_VENDORS.filter(id => vendorKey(id)).map(async id => {
       reads.set(id, { state: 'reading', offers: [], shapes: [] })
-      return timed(vendorLabel(id) + ' stock', read => deps.stock(id, read), abort).then(outcome => {
-        if (current.signal.aborted) return
-        reads.set(id, outcome.state === 'answered'
-          ? { state: 'answered', ...outcome.value }
-          : outcome.state === 'silent'
-            ? { state: 'silent', offers: [], shapes: [], detail: vendorLabel(id) + ' did not answer its stock read in ' + seconds(readMs) + '. The other vendors are shown; nothing was rented.' }
-            : { state: 'failed', offers: [], shapes: [], status: statusOf(outcome.error), detail: scrubbed(id, outcome.error) })
+      if (deps.machines) machines.set(id, { state: 'reading', pods: [] })
+      const missing = await vendorSetup(id, abort).then(Boolean, passedOverAs(true))
+      if (current.signal.aborted) return
+      if (missing) {
+        complete = false
+        reads.set(id, { state: 'setup', offers: [], shapes: [] })
+        if (deps.machines) machines.set(id, { state: 'failed', pods: [] })
         bump()
-      })
+        return
+      }
+      await Promise.all([stock(id), listed(id)])
     })
-    const listed = deps.machines === undefined ? [] : keyed.map(id => {
-      machines.set(id, { state: 'reading', pods: [] })
-      return timed(vendorLabel(id) + ' machines', read => deps.machines!(id, read), abort).then(outcome => {
-        if (current.signal.aborted) return
-        if (outcome.state === 'answered') {
-          const pods = outcome.value.pods.map(pod => ({ ...pod, vendor: id }))
-          found.push(...pods)
-          complete &&= outcome.value.complete
-          machines.set(id, { state: 'answered', pods })
-        } else {
-          complete = false
-          machines.set(id, { state: outcome.state, pods: [] })
-        }
-        bump()
-      })
-    })
-    const swept = Promise.all(listed).then(async () => {
+    pending = Promise.all(vendors).then(async () => {
       if (current.signal.aborted || !complete || deps.forgetEnded === undefined) return
       const lines = await deps.forgetEnded(found)
       if (lines.length && !current.signal.aborted) { notices = lines; bump() }
     }).catch(passedOver)
-    pending = Promise.all([...stock, swept])
   }
   return { start, stop: (): void => run?.abort(), reads, machines, notices: () => notices, changed: () => changed, settled: () => pending }
 }
