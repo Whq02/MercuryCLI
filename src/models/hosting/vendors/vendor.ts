@@ -4,7 +4,8 @@ import type { HostRecord } from '../store.js'
 
 export type { HostOffer, HostPod } from '../runpod.js'
 type HostKeyJoin = { readonly key: string } | { readonly kept: string; readonly words: string }
-type HostVendorInfo = { readonly label: string; readonly keyHelp: string; readonly keyWord: string; readonly resourceWord: string; readonly heading?: string; readonly sleepsAfterMinutes?: number; readonly joinKey?: (paste: string, kept: string | undefined) => HostKeyJoin }
+type HostVendorSignIn = { readonly missing: string; readonly act: string; readonly connected: string; readonly refused: string; readonly keys: string; readonly manage: string }
+type HostVendorInfo = { readonly label: string; readonly keyHelp: string; readonly keyWord: string; readonly resourceWord: string; readonly group?: string; readonly none?: string; readonly signIn?: HostVendorSignIn; readonly heading?: string; readonly sleepsAfterMinutes?: number; readonly joinKey?: (paste: string, kept: string | undefined) => HostKeyJoin }
 const MODAL_SLEEPS_AFTER_MINUTES = 15
 const tokenPart = (text: string | undefined, prefix: 'ak' | 'as'): string | undefined => text === undefined ? undefined : new RegExp('(?:^|[^A-Za-z0-9_-])(' + prefix + '-[A-Za-z0-9_-]+)').exec(text)?.[1]
 function joinModalToken(paste: string, kept: string | undefined): HostKeyJoin {
@@ -16,9 +17,9 @@ function joinModalToken(paste: string, kept: string | undefined): HostKeyJoin {
 }
 export const HOST_VENDOR_INFO: Readonly<Record<'runpod' | 'vast' | 'lambda' | 'huggingface' | 'hyperstack' | 'verda' | 'digitalocean' | 'modal', HostVendorInfo>> = {
   runpod: { label: 'Runpod', keyHelp: 'Create a Runpod API key at https://console.runpod.io/user/credentials (Credentials → API Keys).', keyWord: 'API key', resourceWord: 'Runpod pod' },
-  vast: { label: 'Vast.ai', keyHelp: 'Create a Vast.ai API key at https://cloud.vast.ai/manage-keys/.', keyWord: 'API key', resourceWord: 'Vast.ai instance' },
-  lambda: { label: 'Lambda', keyHelp: 'Create a Lambda Cloud API key at https://cloud.lambda.ai/api-keys.', keyWord: 'API key', resourceWord: 'Lambda instance' },
-  huggingface: { label: 'Hugging Face', keyHelp: 'Use the Hugging Face account saved by /logins huggingface, with Inference Endpoints management permission.', keyWord: 'API key', resourceWord: 'HF endpoint' },
+  vast: { label: 'Vast.ai', keyHelp: 'Create a Vast.ai API key at https://cloud.vast.ai/manage-keys/.', keyWord: 'API key', resourceWord: 'Vast.ai instance', none: 'no instances' },
+  lambda: { label: 'Lambda', keyHelp: 'Create a Lambda Cloud API key at https://cloud.lambda.ai/api-keys.', keyWord: 'API key', resourceWord: 'Lambda instance', none: 'no instances' },
+  huggingface: { label: 'Hugging Face', keyHelp: 'Use the Hugging Face account saved by /logins huggingface, with Inference Endpoints management permission.', keyWord: 'API key', resourceWord: 'HF endpoint', group: 'HUGGING FACE ENDPOINTS', none: 'no endpoints', signIn: { missing: 'not signed in — ↵ signs in', act: 'sign in', connected: 'signed in', refused: 'sign-in refused (HTTP 401) — sign in again with /logins huggingface', keys: 'Sign out with /logins huggingface', manage: 'Sign out with /logins huggingface. Existing endpoints keep billing until paused or deleted.' } },
   hyperstack: { label: 'Hyperstack', keyHelp: 'Create a key at https://console.hyperstack.cloud/api-keys.', keyWord: 'API key', resourceWord: 'Hyperstack instance' },
   verda: { label: 'Verda', keyHelp: 'API Credentials at https://console.verda.com · paste Client ID:Client Secret.', keyWord: 'API key', resourceWord: 'Verda instance' },
   digitalocean: { label: 'DigitalOcean', keyHelp: 'Create a token at https://cloud.digitalocean.com/account/api/tokens with Droplet, size, image, region and SSH-key access.', keyWord: 'API key', resourceWord: 'DigitalOcean instance' },
@@ -45,6 +46,8 @@ export interface HostVendor extends Pick<RunpodClient, 'offers' | 'watchOffer' |
   deleteKeptVolume?(name: string, signal?: AbortSignal): Promise<void>
   resume?(id: string): Promise<import('../runpod.js').HostPod>
   offersNote(): string
+  paidRow?(pod: Pick<import('../runpod.js').HostPod, 'id' | 'name' | 'status' | 'cost' | 'createdAt'>): string
+  keptWords?(pod: Pick<import('../runpod.js').HostPod, 'status' | 'cost'>): string
 }
 
 export function runpodVendor(client: RunpodClient): HostVendor {

@@ -4,6 +4,7 @@ import { hostShape } from './cluster.js'
 import { heavyWeights, hostShortStorageWords } from './costs.js'
 import { HOST_VENDORS, vendorKey, vendorLabel, vendorSetup, vendorStorage, vendorKeyNotice, type HostVendorId } from './vendors/client.js'
 import { vendorKeyRows } from './vendorKeys.js'
+import { HOST_VENDOR_INFO } from './vendors/vendor.js'
 import { bankRowWords, bankState, weightsLine } from './bank.js'
 import { BANK_KEYS, type BankActionKind } from './fastLoad.js'
 import { LLM_HOST_SEARCH_MIN_CHARS, LLM_HOST_WORDS } from '../../commands/llmhost/words.js'
@@ -407,7 +408,7 @@ async function modelDoor(ask: Ask, emit: Emit, signal: AbortSignal, deps: ModelD
           landing = 'heading:host:more'
           const picked = await ask({ step: 'door-keys', title: 'Vendor keys', found: '', willRun: '', rows: [
             ...vendorKeyRows(),
-            ...HOST_VENDORS.filter(id => id !== 'huggingface' && !vendorKey(id) && (id === 'runpod' ? deps.connect : deps.connectVendor)).map(id => ({ value: 'connect:' + id, label: 'Connect ' + vendorLabel(id) + ' →' })),
+            ...HOST_VENDORS.filter(id => !HOST_VENDOR_INFO[id].signIn && !vendorKey(id) && (id === 'runpod' ? deps.connect : deps.connectVendor)).map(id => ({ value: 'connect:' + id, label: 'Connect ' + vendorLabel(id) + ' →' })),
             { value: 'back', label: 'Back to models' },
           ] })
           if (!picked || signal.aborted) return stopped()

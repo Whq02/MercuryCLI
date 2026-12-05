@@ -120,16 +120,16 @@ function vendorRows(vendor: HostVendorId, read: DoorRead, facts: DoorListFacts):
 
 function vendorGroup(vendor: HostVendorId, facts: DoorListFacts): LlmHostListGroup {
   const id = groupOf(vendor)
-  const name = vendor === 'huggingface' ? 'HUGGING FACE ENDPOINTS' : vendorLabel(vendor).toUpperCase()
-  const signIn = vendor === 'huggingface'
   const info = HOST_VENDOR_INFO[vendor]
+  const name = info.group ?? vendorLabel(vendor).toUpperCase()
+  const signIn = info.signIn
   const credential = info.keyWord.endsWith('key') ? 'key' : info.keyWord
   const read = facts.reads.get(vendor)
   if (read === undefined) {
-    const status = signIn ? 'not signed in — ↵ signs in' : 'no ' + credential + ' — ↵ attaches one'
-    return { id, name, status, act: { value: 'connect:' + vendor, words: signIn ? 'sign in' : 'attach a ' + credential }, folded: true, rows: [] }
+    const status = signIn ? signIn.missing : 'no ' + credential + ' — ↵ attaches one'
+    return { id, name, status, act: { value: 'connect:' + vendor, words: signIn ? signIn.act : 'attach a ' + credential }, folded: true, rows: [] }
   }
-  const connected = signIn ? 'signed in' : credential + ' connected'
+  const connected = signIn ? signIn.connected : credential + ' connected'
   const reading = connected + ' · reading stock and prices…'
   const refresh = { value: 'refresh', words: LLM_HOST_WORDS.listRefresh }
   if (read.state === 'setup') return { id, name, status: connected + ' · ' + vendorLabel(vendor) + '’s tool is not installed — ↵ installs it', act: { value: 'connect:' + vendor, words: 'install its tool' }, rows: [] }
@@ -138,7 +138,7 @@ function vendorGroup(vendor: HostVendorId, facts: DoorListFacts): LlmHostListGro
   if (read.state === 'failed') {
     const refused = read.status === 401 || read.status === 403
     if (refused && !signIn) return { id, name, status: credential + ' refused (HTTP ' + read.status + ') — ↵ replaces it', act: { value: 'key:' + vendor, words: 'replace the ' + credential }, rows: [] }
-    const what = refused ? (read.status === 401 ? 'sign-in refused (HTTP 401) — sign in again with /logins huggingface' : 'permission refused (HTTP ' + read.status + ')') : 'could not be read' + (read.status ? ' (HTTP ' + read.status + ') — ' + retry : ' — ' + retry)
+    const what = refused && signIn ? (read.status === 401 ? signIn.refused : 'permission refused (HTTP ' + read.status + ')') : 'could not be read' + (read.status ? ' (HTTP ' + read.status + ') — ' + retry : ' — ' + retry)
     return { id, name, status: what + ' · ↵ shows why', act: { value: 'why:' + vendor, words: 'show why' }, rows: [] }
   }
   const { rows, stock } = vendorRows(vendor, read, facts)
@@ -233,7 +233,7 @@ function privateGroup(facts: DoorListFacts): LlmHostListGroup {
 
 function moreGroup(facts: DoorListFacts): LlmHostListGroup {
   const fault = (vendor: HostVendorId): 'key' | 'read' | undefined => { const read = facts.reads.get(vendor); return read?.state === 'failed' && (read.status === 401 || read.status === 403) ? 'key' : read?.state === 'failed' || read?.state === 'silent' ? 'read' : undefined }
-  const keys = hostVendorKeysWords(HOST_VENDORS.filter(id => id !== 'huggingface').map(id => ({ label: vendorLabel(id), connected: Boolean(vendorKey(id)), fault: fault(id) })))
+  const keys = hostVendorKeysWords(HOST_VENDORS.filter(id => !HOST_VENDOR_INFO[id].signIn).map(id => ({ label: vendorLabel(id), connected: Boolean(vendorKey(id)), fault: fault(id) })))
   return { id: 'host:more', name: 'MORE', status: 'vendor keys · rent with a budget · a GPU box over SSH · a server already running', folded: true, rows: [
     action('keys', 'Vendor keys →', keys, 'replace, remove or attach a key'),
     action('other', 'More options →', 'Rent a GPU with a budget · a box I can reach by SSH · a server that’s already running · one of my computers · the Bank · private recipes · machines I’m paying for', 'open more options'),

@@ -172,6 +172,8 @@ export class HuggingfaceClient implements HostVendor {
     return { ok: response.ok, why: 'HTTP ' + response.status + ' from the endpoint' }
   }
   stateWords(pod: Pick<HostPod, 'status' | 'cost'>): { state: string; words: string } { return pod.status === 'TERMINATED' ? { state: 'terminated', words: 'HF endpoint terminated' } : pod.status === 'EXITED' ? { state: 'paused', words: 'HF endpoint · paused · no compute bills' } : { state: pod.status === 'RUNNING' ? 'running' : pod.status === 'ERROR' ? 'failed' : 'starting', words: 'HF endpoint · $' + pod.cost.toFixed(2) + '/hr until Pause or Terminate' } }
+  paidRow(pod: Pick<HostPod, 'id' | 'name' | 'status' | 'cost' | 'createdAt'>): string { return HOST_VENDOR_INFO.huggingface.resourceWord + ' ' + pod.id + ' · ' + pod.name + ' · ' + (pod.status === 'PROVISIONING' ? 'starting · ' + Math.max(0, Math.floor((Date.now() - Date.parse(pod.createdAt)) / 60_000)) + ' min' : pod.status) + ' · $' + pod.cost.toFixed(2) + '/hr' }
+  keptWords(pod: Pick<HostPod, 'status' | 'cost'>): string { return HOST_VENDOR_INFO.huggingface.resourceWord + ' · ' + (pod.status === 'EXITED' ? 'Paused · no compute bills' : pod.status === 'RUNNING' ? 'running · $' + pod.cost.toFixed(2) + '/hr until Pause or Terminate' : pod.status + ' · may still bill') }
   async create(offer: HostOffer, _publicKey: string, name: string): Promise<HostPod> {
     const placement = this.placements.get(offer)
     if (!placement || placement.fingerprint !== JSON.stringify(offer)) throw new Error('Choose an unchanged offer returned by this Hugging Face client before renting.')

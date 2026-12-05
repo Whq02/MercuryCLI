@@ -20,6 +20,7 @@ export type HostVendorId = HostVendor['vendor']
 export const HOST_VENDORS: readonly HostVendorId[] = ['runpod', 'vast', 'lambda', 'huggingface', 'hyperstack', 'verda', 'digitalocean', 'modal']
 export const vendorLabel = (vendor: HostVendorId): string => HOST_VENDOR_INFO[vendor].label
 export const vendorResourceWord = (vendor: HostVendorId): string => HOST_VENDOR_INFO[vendor].resourceWord
+export const vendorNoneWords = (vendor: HostVendorId): string => HOST_VENDOR_INFO[vendor].none ?? 'none'
 export const vendorKey = (vendor: HostVendorId): string | undefined => vendor === 'huggingface' ? resolveHuggingfaceApiKey()?.key : ({ runpod: readStoredRunpodApiKey, vast: readStoredVastApiKey, lambda: readStoredLambdaApiKey, hyperstack: readStoredHyperstackApiKey, verda: readStoredVerdaApiKey, digitalocean: readStoredDigitaloceanApiKey, modal: readStoredModalToken })[vendor]()
 export const saveVendorKey = (vendor: HostVendorId, key: string | null): void => {
   if (vendor === 'huggingface') throw new Error('Hugging Face uses the existing /logins huggingface sign-in.')
