@@ -18,7 +18,7 @@ import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 import { endProcessTree } from '../../platform/processes/processGroup.js'
 export interface SshTarget { host: string; user?: string; key?: string; port?: number }
 export interface HostRunner {
-  run(command: string, args: string[], signal: AbortSignal, timeoutMs?: number, env?: Record<string, string | undefined>, onStop?: () => void): Promise<string>
+  run(command: string, args: string[], signal: AbortSignal, timeoutMs?: number, env?: Record<string, string | undefined>, onStop?: () => void, outputChars?: number): Promise<string>
   tunnel(args: string[]): { stop(): void; failed(): string | undefined }
 }
 const tunnels = new Map<string, ReturnType<HostRunner['tunnel']>>()
@@ -42,7 +42,7 @@ function powershellErrorWords(output: string): string {
 }
 process.once('exit', () => { for (const child of children) child.kill() })
 export const hostRunner: HostRunner = {
-  run(command, args, signal, timeoutMs = 30_000, env, onStop) {
+  run(command, args, signal, timeoutMs = 30_000, env, onStop, outputChars = 12000) {
     return new Promise((resolve, reject) => {
       if (signal.aborted) { reject(new Error('Stopped')); return }
       const childEnv: NodeJS.ProcessEnv = { ...subprocessEnv(), ...env }
@@ -59,8 +59,8 @@ export const hostRunner: HostRunner = {
       const abort = (): void => stop(new Error('Stopped'))
       const timer = startTimeout(() => stop(new Error(command + ' timed out. ' + powershellErrorWords(output).slice(-2000))), timeoutMs)
       signal.addEventListener('abort', abort, { once: true })
-      child.stdout.on('data', data => { output = (output + String(data)).slice(-12000) })
-      child.stderr.on('data', data => { output = (output + String(data)).slice(-12000) })
+      child.stdout.on('data', data => { output = (output + String(data)).slice(-outputChars) })
+      child.stderr.on('data', data => { output = (output + String(data)).slice(-outputChars) })
       child.on('error', error => finish(error))
       child.on('close', ended)
       child.on('exit', code => { void sleep(EXIT_OUTPUT_GRACE_MS, grace.signal).then(() => { if (settled) return; logForDebugging(command + ' exited and its output had not ended after ' + EXIT_OUTPUT_GRACE_MS + ' ms (a process it started holds the pipe) · settled with what was read'); ended(code) }) })
