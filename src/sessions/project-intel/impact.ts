@@ -2,6 +2,7 @@
 import { statSync } from 'node:fs'
 import { join, normalize } from 'node:path'
 import { git } from '../../platform/git-graph/observe.js'
+import { standsInside } from '../../platform/host-os/paths.js'
 import { collectCodeFiles, importNeighbours, pathTokens, SCAN_FILE_CAP } from './capsule.js'
 export { collectCodeFiles } from './capsule.js'
 import { getProjectSnapshot } from './snapshot.js'
@@ -68,8 +69,7 @@ export function projectImpact(workspace: string, target: string): ImpactProjecti
   if (targets.length !== 1) return null
   target = targets[0]!
   const abs = normalize(join(workspace, target))
-  const prefix = workspace.endsWith('/') ? workspace : `${workspace}/`
-  if (!abs.startsWith(prefix)) return null
+  if (!standsInside(workspace, abs)) return null
   try {
     if (!statSync(abs).isFile()) return null
   } catch (error) {

@@ -6,7 +6,7 @@
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 import { mkdtempSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 
 const scratch = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), 'helper-rows-words-')))
 process.env['MERCURY_CONFIG_DIR'] = join(scratch, 'home')
@@ -48,7 +48,7 @@ console.log('— CRW-13 the task’s ended row names its output file —')
   state.setIsInteractive(was)
   const ended = rows.find(r => r.type === 'task' && r.state === 'ended')
   check('an ended row with no file named carries the task’s own output path, never an empty string', ended !== undefined && ended.output_file === getTaskOutputPath('atah91cr9') && ended.output_file !== '', JSON.stringify(ended) + ' — emitTaskEnded in src/daemon/runner/sdkEventQueue.ts must fill output_file with getTaskOutputPath(taskId) when none is named')
-  check('the path is the one the progress rows and the launch receipt name (<tasks dir>/<task id>.output)', (ended?.output_file ?? '').endsWith('/atah91cr9.output'), String(ended?.output_file) + ' — emitTaskEnded in src/daemon/runner/sdkEventQueue.ts must use the <tasks dir>/<task id>.output path')
+  check('the path is the one the progress rows and the launch receipt name (<tasks dir>/<task id>.output)', (ended?.output_file ?? '').endsWith(`${sep}atah91cr9.output`), String(ended?.output_file) + ' — emitTaskEnded in src/daemon/runner/sdkEventQueue.ts must use the <tasks dir>/<task id>.output path')
 }
 
 console.log('— CRW-14 the landed toggle’s row says what the command’s receipt could not —')

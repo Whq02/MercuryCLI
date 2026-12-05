@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { makeWorld, bootLead, toolResultOf, userTextsOf } from './crew-world.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
@@ -56,7 +56,7 @@ try {
     console.log(`PASS TaskStop then ResumeCrewmate ${round}: alternating wire roles, signed reasoning, max effort and output ceiling preserved`)
   }
   await lead.waitFor('the resumed child completes', () => userTextsOf(world).some(text => text.includes('<result>CHILD-RESUMED</result>')))
-  const path = files(world.config).find(path => path.endsWith(`/agent-${stopInput.task_id}.jsonl`))
+  const path = files(world.config).find(path => path.endsWith(`${sep}agent-${stopInput.task_id}.jsonl`))
   assert.ok(path, `agent transcript file agent-${stopInput.task_id}.jsonl not found under world.config in src/utils/sessionStorage/`)
   const records = readFileSync(path, 'utf8').trim().split('\n').map(line => JSON.parse(line))
   const inputs = records.filter(record => record.payload?.kind === 'input')

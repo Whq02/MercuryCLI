@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { zipSync, strToU8 } from 'fflate'
 import { pdfFixture, textPage } from './fixtures.ts'
+import { accountLinks, LINK_PRIVILEGE } from '../lib/cloneRoad.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 const home = mkdtempSync(join(tmpdir(), 'grep-documents-'))
@@ -44,13 +45,16 @@ try {
   assert.match(code.data.filenames[0]!, /source.ts$/)
   const look = await search({ glob: '*.xlsx', pattern: '(?<=Mercury )cell', output_mode: 'content' })
   assert.match(look.text, /Mercury cell/)
-  const outside = join(home, 'outside.pdf')
-  writeFileSync(outside, pdfFixture([textPage('Mercury outside')]))
-  symlinkSync(outside, join(root, 'link.pdf'))
-  const symlinkText = (await search({ output_mode: 'content' })).text
-  assert.ok(!symlinkText.includes('Mercury outside'), 'GrepTool followed symlink outside root to outside.pdf in src/tools/grep/GrepTool.ts')
+  const links = accountLinks(home)
+  if (links) {
+    const outside = join(home, 'outside.pdf')
+    writeFileSync(outside, pdfFixture([textPage('Mercury outside')]))
+    symlinkSync(outside, join(root, 'link.pdf'))
+    const symlinkText = (await search({ output_mode: 'content' })).text
+    assert.ok(!symlinkText.includes('Mercury outside'), 'GrepTool followed symlink outside root to outside.pdf in src/tools/grep/GrepTool.ts')
+  } else console.log(`SKIP a link in the root to a document outside it is not followed: ${LINK_PRIVILEGE}`)
   for (let i = 0; i < 30; i++) writeFileSync(join(root, `many-${i}.pdf`), pdfFixture([textPage(`Mercury ${i}`)]))
   assert.match((await search({ glob: 'many-*.pdf' })).text, /Document search covered 20 of 30 files; narrow path or glob/)
   assert.match((await search({ path: join(root, 'many-29.pdf'), output_mode: 'content' })).text, /Mercury 29/)
-  console.log('PASS Grep document text, page/sheet locations, PCRE2, type/glob, counts, ignores, Read denial, symlinks and twenty-document bound')
+  console.log(links ? 'PASS Grep document text, page/sheet locations, PCRE2, type/glob, counts, ignores, Read denial, symlinks and twenty-document bound' : 'PASS Grep document text, page/sheet locations, PCRE2, type/glob, counts, ignores, Read denial and twenty-document bound · 1 SKIPPED: symlinks')
 } finally { rmSync(home, { recursive: true, force: true }) }

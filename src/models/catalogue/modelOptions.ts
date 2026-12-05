@@ -408,7 +408,7 @@ function providerOfModelOption(opt: ModelOption): string | undefined {
   if (opt.group === XAI_MODEL_GROUP) return 'xai'
   if (opt.group === META_MODEL_GROUP) return 'meta'
   if (opt.group === MISTRAL_MODEL_GROUP) return 'mistral'
-  if (opt.group === COMPAT_MODEL_GROUP || opt.group?.startsWith('Custom endpoint · ')) return 'openai-compat'
+  if (opt.group === COMPAT_MODEL_GROUP || opt.value.startsWith('compat/')) return 'openai-compat'
   if (opt.group === ZEN_MODEL_GROUP) return 'zen'
   if (opt.group === MINIMAX_MODEL_GROUP) return 'minimax'
   if (opt.group === TOGETHER_MODEL_GROUP) return 'together'

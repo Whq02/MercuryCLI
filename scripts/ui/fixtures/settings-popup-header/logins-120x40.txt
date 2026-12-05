@@ -30,7 +30,7 @@ usage                   │ │ Choose a provider to sign in.                   
                         │ │   Groq — API key                                                                         │ │
                         │ │   Melious AI — API key                                                                 ↓ │ │
                         │ │                                                                                          │ │
-                        │ │ ↑↓ move · pgup/pgdn page · ↵ select · esc back · click outside closes                    │ │
+                        │ │ ↑↓ move · pgup/pgdn page · / find · ↵ select · esc back · click outside closes           │ │
                         │ ╰──────────────────────────────────────────────────────────────────────────────────────────╯ │
                         │                                                                                              │
                         ╰──────────────────────────────────────────────────────────────────────────────────────────────╯
