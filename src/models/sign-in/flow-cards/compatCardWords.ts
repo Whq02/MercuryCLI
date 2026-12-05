@@ -250,9 +250,9 @@ export function hostAddressRows(host: KeyHost): Array<{ label: string; value: st
 
 function hostAddressWrite(host: KeyHost, address: string, key: string): 'write' | 'remove' | null {
   const settings = userCompatEndpointSettings(host.id)
-  if (host.addressIsYours) return address === host.baseUrl && key ? (settings === undefined ? null : 'remove') : 'write'
-  if (address !== host.baseUrl) return settings?.baseUrl === address ? null : 'write'
-  return settings !== undefined && Object.keys(settings).every(field => field === 'baseUrl') ? 'remove' : null
+  const bare = settings !== undefined && Object.keys(settings).every(field => field === 'baseUrl')
+  if (address === host.baseUrl && (key || !host.addressIsYours)) return bare ? 'remove' : settings === undefined || settings.baseUrl === address ? null : 'write'
+  return settings?.baseUrl === address ? null : 'write'
 }
 
 export type HostCardStep = 'address' | 'key' | 'confirm' | 'storing'
@@ -349,7 +349,7 @@ export async function hostCardRun(state: HostCardState): Promise<HostCardMove> {
   try {
     const write = hostAddressWrite(host, state.address, state.key)
     const existing = configuredCompatEndpoints().find(endpoint => endpoint.name === host.id)
-    if (write === 'write') writeEndpoint(host.id, { baseUrl: state.address }, existing)
+    if (write === 'write') writeEndpoint(host.id, { ...userCompatEndpointSettings(host.id), baseUrl: state.address }, existing)
     if (write === 'remove') writeEndpoint(host.id, undefined, existing)
   } catch (error) {
     return { state: { ...state, step: 'key', note: errorMessage(error) }, draft: '' }
