@@ -35,6 +35,7 @@ const {
   loginsRowStateOf,
 } = await import('../../src/screen/boot-face/BootLoginsScreen.js')
 const { createSplashCore } = await import('../../assets/splash/splash-core.mjs')
+const { loginFamilySectionOf } = await import('../../src/models/sign-in/flow-cards/loginFamilyRows.js')
 const { storeZaiApiKeyLogin } = await import('../../src/models/roads/zai/zaiLogin.js')
 
 let failures = 0
@@ -126,7 +127,7 @@ try {
     'translate group.family.reason in loginsRowStateOf (src/screen/boot-face/logins/facts.ts)',
   )
 
-  const missingLabels = arms.filter(arm => !frame120.includes(arm.row.label)).map(arm => arm.row.label)
+  const missingLabels = arms.filter(arm => loginFamilySectionOf(arm.row) === 'provider' && !frame120.includes(arm.row.label)).map(arm => arm.row.label)
   check(
     '120-column rendered BootLoginsScreen paints every provider label whole',
     missingLabels.length === 0,
@@ -243,6 +244,7 @@ try {
         if (idx < 0) continue
         const labelPart = line.slice(idx).split(/\s{2,}/)[0] ?? ''
         if (!labelPart.includes('…')) continue
+        if (arms.some(other => other !== arm && other.row.label.length > arm.row.label.length && other.row.label.startsWith(prefix) && cutBetweenWords(other.row.label, labelPart))) continue
         if (!cutBetweenWords(arm.row.label, labelPart)) {
           midWordCuts.push(`${cols}col: ${labelPart}`)
         }

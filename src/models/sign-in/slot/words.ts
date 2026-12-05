@@ -16,8 +16,8 @@ export function endedWords(signIn: Pick<SignIn, 'id' | 'label'>, reason?: string
   return `${signIn.label} ended this sign-in${reason ? ` (${reason})` : ''}: ${signInDoor(signIn.id)} signs in again.`
 }
 
-export function offWords(signIn: Pick<SignIn, 'label' | 'offUnless'>): string {
-  return `${signIn.label} is off. To turn it on at your own risk, set ${signIn.offUnless} to true in ${join(displayConfigHome(), 'settings.json')}.`
+export function offWords(signIn: Pick<SignIn, 'label' | 'offUnless' | 'offNote'>): string {
+  return `${signIn.label} is off.${signIn.offNote === undefined ? '' : ` ${signIn.offNote}`} To turn it on at your own risk, set ${signIn.offUnless} to true in ${join(displayConfigHome(), 'settings.json')}.`
 }
 
 export function neededWords(signIn: SignIn, model: string): string {

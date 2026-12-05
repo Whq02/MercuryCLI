@@ -128,7 +128,7 @@ export function namedCompatModelOptions(): import('../../catalogue/modelOptions.
   void refreshCompatCatalogues()
   return endpoints.flatMap(endpoint => {
     const models = compatEndpointModelIds(endpoint)
-    const group = `Custom endpoint · ${endpoint.label} (${endpoint.name})`
+    const group = endpoint.builtIn ? endpoint.label : `Custom endpoint · ${endpoint.label} (${endpoint.name})`
     const snapshot = cachedCompatCatalogue(endpoint)
     const credentialed = isCompatEndpointCredentialed(endpoint)
     const boxNotice = boxEndpointNotice(endpoint.name, endpoint.baseUrl, Boolean(snapshot?.error))

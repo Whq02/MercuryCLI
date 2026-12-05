@@ -4,7 +4,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { bootRunner, bound, childEnv, DIST, exportWorld, isOutcome, isSession, j, makeTally, removeWorld, SCRATCH_ROOT, seedHome, sleep, type Runner } from '../daemon/dupline-world.ts'
 import { PeerDeadline } from '../../src/daemon/runner-wire/peer.ts'
-import { LEAD_ASK_HELD, LEAD_ASK_SLEEPER, SEAT_NAME, SEAT_SLEEP_SECONDS, startCrewStopFixture, type Fixture } from './crew-stop-fixture.ts'
+import { LEAD_ASK_HELD, LEAD_ASK_SLEEPER, SEAT_NAME, seatSleepPids, startCrewStopFixture, type Fixture } from './crew-stop-fixture.ts'
 
 const { check, section, finish, failed } = makeTally('prove-operator-line-before-a-finished-turn')
 const ONLY = process.argv.find(a => a.startsWith('--only='))?.slice('--only='.length)
@@ -75,13 +75,10 @@ async function waitRow(runner: Runner, label: string, test: (r: Row) => boolean,
   }
 }
 
-const sleepPids = (): string[] =>
-  (spawnSync('pgrep', ['-f', `sleep ${SEAT_SLEEP_SECONDS}`], { encoding: 'utf8' }).stdout ?? '').split('\n').map(s => s.trim()).filter(s => s !== '')
-
 async function waitSleepChildren(present: boolean, known: readonly string[], timeoutMs: number): Promise<string[]> {
   const until = Date.now() + timeoutMs
   for (;;) {
-    const mine = sleepPids().filter(pid => !known.includes(pid))
+    const mine = (await seatSleepPids()).filter(pid => !known.includes(pid))
     if ((mine.length > 0) === present || Date.now() >= until) return mine
     await sleep(250)
   }
@@ -97,7 +94,7 @@ if (!existsSync(DIST)) {
   if (runs('running')) {
     section('A a line to a crewmate that runs inside the session\'s first turn is queued for it (no turn has ended in this process)')
     const w = await openWorld('running', [])
-    const stale = sleepPids()
+    const stale = await seatSleepPids()
     void w.runner.prompt(LEAD_ASK_HELD, U1)
     const init = await w.runner.waitFor('the session row', isSession, bound(90_000))
     check('A the runner is up', init !== null, w.runner.stderr().split('\n').slice(-5).join(' | '))
@@ -121,7 +118,7 @@ if (!existsSync(DIST)) {
   if (runs('reopened')) {
     section('B a line to a stopped crewmate of a session reopened and not yet prompted resumes it with the operator\'s words')
     const first = await openWorld('reopened', ['--session-id', SID])
-    const stale = sleepPids()
+    const stale = await seatSleepPids()
     void first.runner.prompt(LEAD_ASK_SLEEPER, U2)
     const row = await waitRow(first.runner, 'the crewmate\'s row', r => r.kind === 'agent' && r.name === SEAT_NAME && r.status === 'running', bound(90_000))
     check('B the first process launched the crewmate', row !== null, j(first.fx.hits.map(h => h.route)))
@@ -163,7 +160,7 @@ if (!existsSync(DIST)) {
   if (runs('starting')) {
     section('C a line the host has stopped waiting for is not handed to the crewmate behind its back (the session\'s servers are still starting)')
     const first = await openWorld('starting', ['--session-id', SID])
-    const stale = sleepPids()
+    const stale = await seatSleepPids()
     void first.runner.prompt(LEAD_ASK_SLEEPER, U2)
     const row = await waitRow(first.runner, 'the crewmate\'s row', r => r.kind === 'agent' && r.name === SEAT_NAME && r.status === 'running', bound(90_000))
     check('C the first process launched the crewmate', row !== null, j(first.fx.hits.map(h => h.route)))

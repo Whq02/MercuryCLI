@@ -39,6 +39,11 @@ export function toPosixSeparators(filePath: string, platform: NodeJS.Platform = 
   return platform === 'win32' ? filePath.replace(/\\/g, '/') : filePath
 }
 
+export function standsInside(folder: string, path: string): boolean {
+  const climb = hostPath.relative(folder, path)
+  return climb !== '' && climb !== '..' && !climb.startsWith(`..${hostPath.sep}`) && !hostPath.isAbsolute(climb)
+}
+
 export function toNativeSeparators(filePath: string, platform: NodeJS.Platform = process.platform): string {
   return platform === 'win32' ? filePath.replace(/\//g, '\\') : filePath
 }

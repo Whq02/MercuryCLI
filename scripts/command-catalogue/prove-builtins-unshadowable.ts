@@ -2,6 +2,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { removeScratch } from '../lib/removeScratch.ts'
 
 const HOME = realpathSync(mkdtempSync(join(tmpdir(), 'unshadow-home-')))
 const PROJ = realpathSync(mkdtempSync(join(tmpdir(), 'unshadow-proj-')))
@@ -74,7 +75,7 @@ section('§3 CONTROL')
 }
 
 rmSync(HOME, { recursive: true, force: true })
-rmSync(PROJ, { recursive: true, force: true })
+removeScratch(PROJ)
 if (failures > 0) {
   console.error(`\nprove-builtins-unshadowable: ${failures} FAILURE(S)`)
   process.exit(1)

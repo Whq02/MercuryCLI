@@ -15,16 +15,17 @@ function check(label: string, cond: boolean, detail = ''): void {
   console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${!cond && detail ? ` — ${detail}` : ''}`)
 }
 
-const { connectableLoginFamilyCount, loginFamilyInitialFocus, loginFamilyRows } = await import('../../src/models/sign-in/flow-cards/loginFamilyRows.ts')
+const { connectableLoginFamilyCount, firstRunLoginFamilyRows, loginFamilyInitialFocus, loginFamilyRows } = await import('../../src/models/sign-in/flow-cards/loginFamilyRows.ts')
 const { SIGN_IN_WORDS } = await import('../../src/boot/first-run/Onboarding.tsx')
 
 try {
   const intro = SIGN_IN_WORDS.intro
   const rows = loginFamilyRows({ engineLegs: true })
-  const connect = rows.filter(row => row.value !== 'openai' && row.value !== 'anthropic')
+  const firstRun = firstRunLoginFamilyRows(rows)
+  const connect = firstRun.filter(row => row.value !== 'openai' && row.value !== 'anthropic')
   console.log(`  intro: ${intro}`)
   check('the opening sentence says how many other providers the list below it carries, counted from the list itself', intro === `Use a Claude or OpenAI subscription, usage-based billing, or connect one of the ${connect.length} other providers listed below.`, `${intro} — make the sign-in intro (signInIntro in src/boot/first-run/Onboarding.tsx) say connectableLoginFamilyCount from src/models/sign-in/flow-cards/loginFamilyRows.ts`)
-  check('the count is every row of the list but the OpenAI and Anthropic rows the sentence names first', connectableLoginFamilyCount() === rows.length - 2 && rows.some(row => row.value === 'openai') && rows.some(row => row.value === 'anthropic'), `${connectableLoginFamilyCount()} of ${rows.length} — count the rows of loginFamilyRows in connectableLoginFamilyCount (src/models/sign-in/flow-cards/loginFamilyRows.ts)`)
+  check('the count is every row of the first-run list but the OpenAI and Anthropic rows the sentence names first', connectableLoginFamilyCount() === firstRun.length - 2 && firstRun.some(row => row.value === 'openai') && firstRun.some(row => row.value === 'anthropic'), `${connectableLoginFamilyCount()} of ${firstRun.length} — count the rows of firstRunLoginFamilyRows in connectableLoginFamilyCount (src/models/sign-in/flow-cards/loginFamilyRows.ts)`)
   check('the sentence names no family of the list, so it stays one sentence however long the list grows', connect.every(row => !intro.includes(row.label.split(' — ')[0]!)), `${intro} — signInIntro in src/boot/first-run/Onboarding.tsx must not list the family names`)
   const LAST = 'loginFamilyRows in src/models/sign-in/flow-cards/loginFamilyRows.ts puts the TensorFold row behind every provider row, whatever its kind'
   const plain = rows.map(row => row.value).join('|')

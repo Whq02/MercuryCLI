@@ -80,7 +80,8 @@ t.section('§1 — ONE OWNER: the family-row owner spells every key page once; t
     pages === undefined ? 'no KEY_PAGES export' : JSON.stringify(pages),
   )
   const rows = (owner['loginFamilyRows'] as (o: { engineLegs: boolean }) => Array<{ value: string }>)({ engineLegs: true })
-  const keyRows = rows.map(r => r.value).filter(v => v !== 'anthropic' && v !== 'devin').sort()
+  const familyRows = rows.filter(r => (owner['loginFamilySectionOf'] as (row: { value: string }) => string)(r) === 'provider')
+  const keyRows = familyRows.map(r => r.value).filter(v => v !== 'anthropic' && v !== 'devin').sort()
   const families = owner['KEY_FAMILIES'] as string[] | undefined
   t.check(
     'KEY_FAMILIES is the catalogue minus the Anthropic and Devin rows, which have no key page (no key family invented, none forgotten)',

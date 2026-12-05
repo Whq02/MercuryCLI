@@ -2673,6 +2673,10 @@ src/models/sign-in/credentials/credentialEnvSpellings.ts	REPOSITORY_HOST_TOKEN_S
 src/models/sign-in/credentials/useApiKeyVerification.ts	MISSING	process	module	Load-time table with no local writer
 src/models/sign-in/credentials/useApiKeyVerification.ts	VALID	process	module	Load-time table with no local writer
 src/models/sign-in/flow-cards/SignInFlow.tsx	KNOWN_ENGINE_LEGS	process	module	load-time lookup; no local writer
+src/models/sign-in/flow-cards/compatCardWords.ts	ADD_ENDPOINT_START	process	module	load-time data; no local writer
+src/models/sign-in/flow-cards/compatCardWords.ts	ENDPOINT_ACTION_ROWS	process	module	load-time data; no local writer
+src/models/sign-in/flow-cards/compatCardWords.ts	ENDPOINT_REMOVE_ROWS	process	module	load-time data; no local writer
+src/models/sign-in/flow-cards/compatCardWords.ts	UNNAMED_CONFIRM_ROWS	process	module	load-time data; no local writer
 src/models/sign-in/flow-cards/loginFamilyRows.ts	KEY_FAMILIES	process	module	Derived collection initialized at load
 src/models/sign-in/flow-cards/loginFamilyRows.ts	KEY_PAGES	process	module	Load-time table with no local writer
 src/models/sign-in/flow-cards/loginFamilyRows.ts	SIGN_IN_LATER_ROW	process	module	Load-time table with no local writer
@@ -2743,6 +2747,8 @@ src/models/sign-in/slot/list.ts	storeNames	process	module	load-time lookup; no l
 src/models/sign-in/slot/otari/signIn.ts	BASE	process	module	load-time data; no local writer
 src/models/sign-in/slot/otari/signIn.ts	REGION_WORDS	process	module	load-time data; no local writer
 src/models/sign-in/slot/otari/signIn.ts	signIn	process	module	load-time data; no local writer
+src/models/sign-in/slot/perplexity/signIn.ts	SESSION_COOKIES	process	module	load-time data; no local writer
+src/models/sign-in/slot/perplexity/signIn.ts	signIn	process	module	load-time data; no local writer
 src/models/sign-in/slot/qwen-portal/signIn.ts	signIn	process	module	load-time data; no local writer
 src/models/sign-in/slot/reach.ts	BODY_HEADERS	process	module	load-time data; no local writer
 src/models/sign-in/slot/reach.ts	CARRIED_TO_ANOTHER_ORIGIN	process	module	load-time lookup; no local writer
@@ -3962,6 +3968,8 @@ src/screen/boot-face/bootCardFacts.ts	catalogGeneration	process	module	monotonic
 src/screen/boot-face/bootCardFacts.ts	catalogListeners	process	module	single-terminal UI subscriber set for currentProject changes, bounded by caller unsubscribe
 src/screen/boot-face/bootCardFacts.ts	catalogedGroundCache	process	module	2s TTL cache of project catalog ground checks keyed by canonicalDir and catalogGeneration
 src/screen/boot-face/bootCardFacts.ts	currentCache	process	module	2s TTL single-slot memo of currentProject() checked against cwd and catalogGeneration
+src/screen/boot-face/logins/facts.ts	SECTION_ORDER	process	module	load-time data; no local writer
+src/screen/boot-face/logins/facts.ts	SECTION_TITLES	process	module	load-time data; no local writer
 src/screen/boot-face/logins/facts.ts	UNAVAILABLE_REASON_WORDS	process	module	load-time data; no local writer
 src/screen/boot-face/saturn/actions.ts	clearFormRowOf	reset-export
 src/screen/boot-face/settings/menuModel.ts	settingsEditors	process	module	load-time data; no local writer
@@ -5447,6 +5455,7 @@ src/tools/engines/web-search/brave.ts	BRAVE_PACING	process	module	Load-time tabl
 src/tools/engines/web-search/duckduckgo.ts	DDG_RATE_POLICY	process	module	Load-time table with no local writer
 src/tools/engines/web-search/htmlText.ts	NAMED_ENTITIES	process	module	Load-time table with no local writer
 src/tools/engines/web-search/nativeSearchRequest.ts	NATIVE_SEARCH_FAMILIES	process	module	Load-time list with no local writer
+src/tools/engines/web-search/perplexity.ts	PACING	process	module	load-time data; no local writer
 src/tools/engines/web-search/searchContract.ts	SEARCH_BACKEND_IDS	process	module	Load-time list with no local writer
 src/tools/engines/web-search/searchContract.ts	SEARCH_BACKEND_LABELS	process	module	Load-time table with no local writer
 src/tools/engines/web-search/searchContract.ts	SEARCH_SOURCE_TYPES	process	module	Load-time list with no local writer

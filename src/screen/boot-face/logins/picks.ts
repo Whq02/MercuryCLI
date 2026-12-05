@@ -4,15 +4,36 @@ import { activateGeminiSource } from '../../../models/roads/gemini/geminiLogin.j
 import { GEMINI_API_KEY_PAGE, geminiGuideOpeningStep, liveGeminiConnectFacts, geminiConnectRowAction } from '../../../models/sign-in/gemini-connect/geminiConnectGuide.js';
 import { openBrowser } from '../../../platform/host-os/browser.js';
 import type { LoginsArmV1 } from './facts.js';
+import { ADD_ENDPOINT_ROW_VALUE } from '../../../models/sign-in/flow-cards/loginFamilyRows.js';
+import { ADD_ENDPOINT_START, compatCardHostOf, hostAddressRows, hostCardStart } from '../../../models/sign-in/flow-cards/compatCardWords.js';
 import type { LoginsPickId } from './pickLines.js';
 import type { LoginsFlowContext } from './context.js';
+import { offeredSignIn } from '../../../models/sign-in/slot/rows.js';
+import { startSignInCardOf } from './runs.js';
 
 export function openFlowOf(ctx: LoginsFlowContext, arm: LoginsArmV1): void {
   const { xaiApiReceipt, mistralApiReceipt, setFlow, setNotice, setDraft, openPick } = ctx;
   setDraft('');
   setNotice(null);
+  if (arm.row.value === ADD_ENDPOINT_ROW_VALUE) {
+    setFlow({ kind: 'add', add: ADD_ENDPOINT_START, confirmSel: 0 });
+    return;
+  }
+  const signIn = offeredSignIn(arm.row.value);
+  if (signIn !== undefined) {
+    startSignInCardOf(ctx, signIn);
+    return;
+  }
   if (arm.row.value.startsWith('compat/')) {
-    setFlow({ kind: 'key', leg: arm.row.value as `compat/${string}`, note: null, storing: false });
+    const name = arm.row.value.slice('compat/'.length);
+    const host = compatCardHostOf(name);
+    if (host === undefined) {
+      setFlow({ kind: 'endpoint', name, step: 'action', sel: 0 });
+      return;
+    }
+    const start = hostCardStart(host);
+    setDraft(start.draft);
+    setFlow({ kind: 'host', host: start.state, sel: Math.max(0, hostAddressRows(host).findIndex(row => row.value === start.state.address)) });
     return;
   }
   switch (arm.row.value) {
@@ -88,6 +109,11 @@ export function openFlowOf(ctx: LoginsFlowContext, arm: LoginsArmV1): void {
 export function resolvePickOf(ctx: LoginsFlowContext, pick: LoginsPickId, value: string): void {
   const { setFlow, setDraft, startDeviceRun, openGuideStep, startHandlesRun, model, openPick } = ctx;
   setDraft('');
+  const kept = offeredSignIn(value);
+  if (kept !== undefined) {
+    startSignInCardOf(ctx, kept);
+    return;
+  }
   switch (pick) {
     case 'anthropic':
       if (value === 'key') {

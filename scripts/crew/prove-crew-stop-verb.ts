@@ -1,5 +1,4 @@
 #!/usr/bin/env bun
-import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { bootRunner, bound, childEnv, DIST, exportWorld, isOutcome, isSession, j, makeTally, removeWorld, SCRATCH_ROOT, seedHome, sleep, type Frame, type Runner } from '../daemon/dupline-world.ts'
@@ -8,7 +7,7 @@ import {
   LEAD_ASK_HELD,
   LEAD_ASK_SLEEPER,
   SEAT_NAME,
-  SEAT_SLEEP_SECONDS,
+  seatSleepPids,
   startCrewStopFixture,
   type Fixture,
 } from './crew-stop-fixture.ts'
@@ -90,15 +89,10 @@ async function waitRow(w: World, label: string, test: (r: Row) => boolean, timeo
   }
 }
 
-function sleepPids(): string[] {
-  const out = spawnSync('pgrep', ['-f', `sleep ${SEAT_SLEEP_SECONDS}`], { encoding: 'utf8' })
-  return (out.stdout ?? '').split('\n').map(s => s.trim()).filter(s => s !== '')
-}
-
 async function waitSleepChild(present: boolean, timeoutMs: number): Promise<string[]> {
   const until = Date.now() + timeoutMs
   for (;;) {
-    const pids = sleepPids()
+    const pids = await seatSleepPids()
     if ((pids.length > 0) === present) return pids
     if (Date.now() >= until) return pids
     await sleep(250)
@@ -108,7 +102,7 @@ async function waitSleepChild(present: boolean, timeoutMs: number): Promise<stri
 async function waitPidsGone(pids: readonly string[], timeoutMs: number): Promise<string[]> {
   const until = Date.now() + timeoutMs
   for (;;) {
-    const alive = sleepPids().filter(pid => pids.includes(pid))
+    const alive = (await seatSleepPids()).filter(pid => pids.includes(pid))
     if (alive.length === 0) return alive
     if (Date.now() >= until) return alive
     await sleep(250)
@@ -127,7 +121,7 @@ if (!existsSync(DIST)) {
   if (runs('sleeper')) {
     section('S2 the operator stops a dispatched sub-agent inside a shell tool: its shell child dies, its record settles with the reason, the notice says so')
     const w = await openWorld('sleeper')
-    const stale = sleepPids()
+    const stale = await seatSleepPids()
     check('S2 no stray sleep child of this length runs on the box before the scene', stale.length === 0, j(stale))
     void w.runner.prompt(LEAD_ASK_SLEEPER, U2)
     const row = await waitRow(w, 'the sub-agent row', r => r.kind === 'agent' && r.name === SEAT_NAME && r.status === 'running', bound(60_000))
@@ -163,7 +157,7 @@ if (!existsSync(DIST)) {
     section('S4 the operator stops a sub-agent the chat\'s turn waits on: the seat ends, the turn goes on and settles')
     const w = await openWorld('held')
     const before = w.runner.frames.length
-    const stale = sleepPids()
+    const stale = await seatSleepPids()
     if (stale.length > 0) console.log(`  [record] S4 sleep children of this length alive before the scene (an earlier world's, still being reaped): ${j(stale)}`)
     void w.runner.prompt(LEAD_ASK_HELD, U3)
     const row = await waitRow(w, 'the held sub-agent row', r => r.kind === 'agent' && r.name === SEAT_NAME && r.status === 'running', bound(60_000))

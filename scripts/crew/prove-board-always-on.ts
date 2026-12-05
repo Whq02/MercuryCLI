@@ -242,10 +242,11 @@ tally.section('§6 crew-board.mjs missing beside the bundle: a launch says so in
   ])
   const bundle = join(world.dir, 'bundle')
   mkdirSync(bundle)
-  for (const entry of readdirSync(dirname(DIST))) {
-    if (entry === 'crew-board.mjs') continue
-    if (entry === basename(DIST)) copyFileSync(DIST, join(bundle, entry))
-    else symlinkSync(join(dirname(DIST), entry), join(bundle, entry))
+  for (const entry of readdirSync(dirname(DIST), { withFileTypes: true })) {
+    if (entry.name === 'crew-board.mjs') continue
+    const from = join(dirname(DIST), entry.name)
+    if (entry.name === basename(DIST) || (process.platform === 'win32' && !entry.isDirectory())) copyFileSync(from, join(bundle, entry.name))
+    else symlinkSync(from, join(bundle, entry.name), 'junction')
   }
   const session = bootLead(world, ['--sovereign'], TOOLS, join(bundle, basename(DIST)))
   try {

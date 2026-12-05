@@ -21,10 +21,10 @@ const { AppStateProvider } = await import('../../src/screen/app-state/AppState.j
 const { KeybindingSetup } = await import('../../src/screen/keys/KeybindingProviderSetup.js')
 const { Onboarding } = await import('../../src/boot/first-run/Onboarding.js')
 const { BootSplashScreen } = await import('../../src/screen/boot-face/BootSplashScreen.js')
-const { loginFamilyRows, SIGN_IN_LATER_ROW } = await import('../../src/models/sign-in/flow-cards/loginFamilyRows.js')
+const { firstRunLoginFamilyRows, loginFamilyRows, SIGN_IN_LATER_ROW } = await import('../../src/models/sign-in/flow-cards/loginFamilyRows.js')
 const { stringWidth } = await import('../../src/screen/renderer/stringWidth.js')
 const h = React.createElement
-const options = [...loginFamilyRows({ engineLegs: true }), SIGN_IN_LATER_ROW]
+const options = [...firstRunLoginFamilyRows(loginFamilyRows({ engineLegs: true })), SIGN_IN_LATER_ROW]
 const framesAt = process.argv.indexOf('--frames')
 const frames = framesAt < 0 ? undefined : process.argv[framesAt + 1]
 if (frames) mkdirSync(frames, { recursive: true })
@@ -51,7 +51,7 @@ for (const [cols, rows] of [[80, 24], [64, 20]]) {
     sends: [
       { data: '\r', awaitText: 'Choose your theme', requireAwait: true, awaitSettleTicks: 2 },
       { data: '\x1b[H', awaitText: 'sign in · 2/', requireAwait: true, awaitSettleTicks: 2, mark: 'list' },
-      { data: '\x1b[F', afterPrevTicks: 5, requireAwait: true, awaitText: '↑↓ move · ↵ choose · s skip · esc back', awaitSettleTicks: 2 },
+      { data: '\x1b[F', afterPrevTicks: 5, requireAwait: true, awaitText: '↑↓ move · / find · ↵ choose · s skip · esc back', awaitSettleTicks: 2 },
     ],
     resizes: [{ afterMark: 'list', afterMs: 0, cols, rows }],
     readyText: '❯ Sign in later', readySettleTicks: 2,
