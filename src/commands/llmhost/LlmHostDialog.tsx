@@ -1,8 +1,7 @@
 import * as React from 'react'
 import { useRef, useState } from 'react'
 import { Box, Text, useInput, wrapText } from '../../screen/themedRenderer.js'
-import { useClaim, useLayoutClaim, useLayoutPublish, useLayoutSubscription, useLoad, useTimer } from '../../screen/effects/effects.js'
-import { ScreenInstanceContext } from '../../screen/renderer/elements/ScreenInstanceContext.js'
+import { useClaim, useLayoutClaim, useLayoutPublish, useLoad, useTimer } from '../../screen/effects/effects.js'
 import { useRegisterOverlay } from '../../screen/overlays/overlayHooks.js'
 import TextInput from '../../screen/composer/text-input/TextInput.js'
 import { HuggingfaceConnect } from '../../models/sign-in/flow-cards/HuggingfaceConnect.js'
@@ -66,10 +65,6 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
   const selectedRef = useRef<string | null>(null)
   const searchingRef = useRef(false)
   const shownRef = useRef<string | null>(null)
-  const movedRef = useRef(false)
-  const instance = React.useContext(ScreenInstanceContext)
-  const committedRef = useRef<{ screen: string; value: string | null } | null>(null)
-  const seenRef = useRef<{ screen: string; value: string | null } | null>(null)
   const [logOffset, setLogOffset] = useState(0)
   const [host, setHost] = useState<LlmHostEvent['host']>()
   const [now, setNow] = useState(Date.now())
@@ -92,8 +87,7 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
       const nextQuery = !plan.search ? '' : searchingRef.current ? queryRef.current : plan.search.query
       const visible = visibleRowsOf(plan, nextQuery)
       const again = shownRef.current === plan.step + '\n' + plan.title
-      if (!again) movedRef.current = false
-      const kept = plan.search && searchingRef.current || again && movedRef.current ? visible.find(row => row.value === selectedRef.current) : undefined
+      const kept = plan.search && searchingRef.current || again ? visible.find(row => row.value === selectedRef.current) : undefined
       const initialRow = plan.initial !== undefined ? visible.find(row => row.value === plan.initial) : undefined
       setQuery(nextQuery)
       choose((kept ?? initialRow ?? (plan.search && nextQuery ? visible[0] : undefined))?.value ?? null)
@@ -168,10 +162,7 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
   searchingRef.current = Boolean(question?.search)
   const chosenAt = rows.findIndex(row => row.value === chosen)
   const cursor = chosenAt < 0 ? null : chosenAt
-  const screenKey = question ? question.step + '\n' + question.title : null
-  shownRef.current = screenKey
-  useLayoutPublish(() => { committedRef.current = screenKey === null ? null : { screen: screenKey, value: chosen } }, [screenKey, chosen])
-  useLayoutSubscription(() => instance?.subscribeFrame(() => { seenRef.current = committedRef.current }), [instance])
+  shownRef.current = question ? question.step + '\n' + question.title : null
   const searchLines = question?.search ? 1 + (question.search.note ? 1 : 0) : 0
   const titleLines = onLine || !question ? [] : wrapPlain(question.title, width)
   const modelDoor = question?.step.startsWith('door-') === true
@@ -216,24 +207,17 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
   useInput((input, key, event) => {
     if (question?.list || question?.step === 'huggingface-login') return
     if (key.escape) { event.stopImmediatePropagation(); if (question?.step === 'pod-logs') { answer(null); return } if (question?.search && query) { retarget(''); return } stop(); return }
-    const seenAt = screenKey !== null && seenRef.current?.screen === screenKey ? rows.findIndex(row => row.value === seenRef.current?.value) : -1
-    const from = seenAt >= 0 ? seenAt : cursor
-    const press = (next: string | null): void => {
-      movedRef.current = true
-      if (screenKey !== null) seenRef.current = { screen: screenKey, value: next }
-      choose(next)
-    }
     const action = keyActions.length && !key.ctrl && !key.meta && input.length === 1 ? keyActions.find(row => row.key === input) : undefined
     if (action) {
       event.stopImmediatePropagation()
-      const target = question?.step === 'door-model' ? rows.find(row => row.value === 'bank') : from !== null ? rows[from] : undefined
+      const target = question?.step === 'door-model' ? rows.find(row => row.value === 'bank') : cursor !== null ? rows[cursor] : undefined
       if (pastOpenEvent() && detailsFit && target) answer(action.value + ':' + target.value)
       return
     }
     if ((key.pageUp || key.pageDown) && choicesPage) {
       event.stopImmediatePropagation()
-      const target = popupListMotion(input, key, from ?? 0, rows.length, Math.max(1, window.end - window.start))
-      if (target !== null) press(rows[target]?.value ?? null)
+      const target = popupListMotion(input, key, cursor ?? 0, rows.length, Math.max(1, window.end - window.start))
+      if (target !== null) choose(rows[target]?.value ?? null)
       return
     }
     if (key.pageUp || key.pageDown) {
@@ -249,10 +233,10 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
     if (key.upArrow || key.downArrow || key.wheelUp || key.wheelDown) {
       event.stopImmediatePropagation()
       const down = key.downArrow || key.wheelDown
-      press(rows[from === null ? down ? 0 : rows.length - 1 : Math.max(0, Math.min(rows.length - 1, from + (down ? 1 : -1)))]?.value ?? null)
+      choose(rows[cursor === null ? down ? 0 : rows.length - 1 : Math.max(0, Math.min(rows.length - 1, cursor + (down ? 1 : -1)))]?.value ?? null)
     } else if (key.return) {
       event.stopImmediatePropagation()
-      if (pastOpenEvent() && detailsFit && from !== null && rows[from]) answer(rows[from]!.value)
+      if (pastOpenEvent() && detailsFit && cursor !== null && rows[cursor]) answer(rows[cursor]!.value)
     }
   })
   if (question?.step === 'huggingface-login') return <HuggingfaceConnect onResult={outcome => { setHistory(rows => [...rows, { title: 'Hugging Face sign-in', words: outcome.receipt }]); answer(outcome.ok ? 'connected' : 'cancel') }} />
