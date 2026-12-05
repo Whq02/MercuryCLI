@@ -39,7 +39,8 @@ try {
   const { HOST_VENDOR_INFO } = await import(f.root + '/src/models/hosting/vendors/vendor.ts')
   const join2 = HOST_VENDOR_INFO.modal.joinKey!
   const { hostDirectory, hostRecords } = await import(f.root + '/src/models/hosting/store.ts')
-  const modalHome = join(hostDirectory(), 'modal')
+  const modalHome = join(home, '.local', 'share', 'mercury-host', 'modal')
+  const proxyKey = (id: string) => join(hostDirectory(), 'modal-proxy', id + '.key')
 
   check('the two export lines pasted together are one token', (join2(exportLines, undefined) as any).key === modal.key)
   check('modal token set and a pair split by a space read the same', (join2('modal token set --token-id ' + modal.tokenId + ' --token-secret ' + modal.tokenSecret, undefined) as any).key === modal.key && (join2(modal.tokenId + ' ' + modal.tokenSecret, undefined) as any).key === modal.key)
@@ -135,18 +136,18 @@ try {
   const script = cmd.replace(/^-c '/, '').replace(/'$/, '').replaceAll("'\\''", "'")
   check('the Server is deployed from the recipe’s own image and engine on 0.0.0.0:30000 as one argument list', deploy.set['--image'] === 'docker.io/lmsysorg/sglang:latest' && deploy.set['--port'] === '30000' && deploy.set['--entrypoint'] === 'bash' && cmd.startsWith("-c '") && cmd.endsWith("'") && script.includes("'sglang' 'serve' '--model-path' '/workspace/mercury-host/qwen38-27b-h200/weights'") && script.includes("'--host' '0.0.0.0' '--port' '30000'") && deploy.args.includes('-y'))
   check('it sleeps after 15 min idle on one container, on the recipe’s GPU, with its weights on a Volume named for the model', deploy.set['--gpu'] === 'H200:1' && deploy.set['--target-concurrency'] === 'none' && deploy.set['--scaledown-window'] === '900' && deploy.set['--volume'] === 'mercury-qwen-qwen3.8-27b-fp8:/workspace/mercury-host/qwen38-27b-h200' && deploy.set['--app-name'] === record.id && Number(deploy.set['--startup-timeout']) >= 5400)
-  const bearer = readFileSync(join(modalHome, 'proxy', record.id + '.key'), 'utf8').trim()
-  check('the endpoint is reached only with its own proxy token, kept owner-only', modal.state.tokens.size === 1 && ownerOnlyFile(join(modalHome, 'proxy', record.id + '.key')) && bearer.startsWith([...modal.state.tokens.keys()][0] + '.') && modal.state.coldStarts === 1 && configuredCompatEndpoints().some((row: any) => row.name === record.provider && row.baseUrl === modal.proxyOrigin + '/v1'))
+  const bearer = readFileSync(proxyKey(record.id), 'utf8').trim()
+  check('the endpoint is reached only with its own proxy token, kept owner-only', modal.state.tokens.size === 1 && ownerOnlyFile(proxyKey(record.id)) && bearer.startsWith([...modal.state.tokens.keys()][0] + '.') && modal.state.coldStarts === 1 && configuredCompatEndpoints().some((row: any) => row.name === record.provider && row.baseUrl === modal.proxyOrigin + '/v1'))
   const before = modal.state.serverRequests.length
   const settled = await Promise.race([Promise.all(jobs).then(() => true), new Promise(resolve => setTimeout(() => resolve(false), 1500))])
   check('after ready the worker never polls the Server, so it can sleep', settled && modal.state.serverRequests.length === before)
   const awake = await client.get(record.id, signal)
-  check('awake, the row bills the GPU list price and says until when', awake.status === 'RUNNING' && awake.cost === record.price && client.stateWords(awake) === 'awake · $4.99/hr until 15 min after the last request')
+  check('awake, the row bills the GPU list price and says until when', awake.status === 'RUNNING' && awake.cost === record.price && client.stateWords(awake) === 'Modal server · awake · $4.99/hr until 15 min after the last request')
   modal.sleep(record.id)
   const asleep = (await client.pods(signal)).find((row: any) => row.id === record.id)
-  check('asleep, the row costs $0 now and the user’s own apps are not Mercury’s', asleep?.status === 'EXITED' && asleep.cost === 0 && client.stateWords(asleep) === 'asleep · $0 now · the next request wakes it' && !(await client.pods(signal)).some((row: any) => row.name === 'my-own-app'))
+  check('asleep, the row costs $0 now and the user’s own apps are not Mercury’s', asleep?.status === 'EXITED' && asleep.cost === 0 && client.stateWords(asleep) === 'Modal server · asleep · $0 now · the next request wakes it' && !(await client.pods(signal)).some((row: any) => row.name === 'my-own-app'))
   const waking = await client.resume(record.id)
-  check('picking a sleeping model wakes it', waking.status === 'PROVISIONING' && client.stateWords(waking) === 'waking · billed from now' && modal.state.coldStarts === 2 && await waitFor(() => false, 80) === false && (await client.resume(record.id)).status === 'RUNNING')
+  check('picking a sleeping model wakes it', waking.status === 'PROVISIONING' && client.stateWords(waking) === 'Modal server · waking · billed from now' && modal.state.coldStarts === 2 && await waitFor(() => false, 80) === false && (await client.resume(record.id)).status === 'RUNNING')
   const app = modal.appNamed(record.id)
   const hour = new Date(Math.floor(Date.parse(record.startedAt) / 3600_000) * 3600_000).toISOString().slice(0, 19)
   const next = new Date(Date.parse(hour + 'Z') + 3600_000).toISOString().slice(0, 19)
@@ -156,7 +157,7 @@ try {
 
   await choose('Terminate'); await until('Confirm terminate'); await choose('Confirm terminate'); await until('terminated')
   seen()
-  check('ending stops the app, deletes its proxy token and reads both back before saying nothing bills', app.state === 'stopped' && modal.state.tokens.size === 0 && !existsSync(join(modalHome, 'proxy', record.id + '.key')) && !hostRecords().some((row: any) => row.id === record.id) && !configuredCompatEndpoints().some((row: any) => row.name === record.provider) && mounted.screen().includes('no compute bills'))
+  check('ending stops the app, deletes its proxy token and reads both back before saying nothing bills', app.state === 'stopped' && modal.state.tokens.size === 0 && !existsSync(proxyKey(record.id)) && !hostRecords().some((row: any) => row.id === record.id) && !configuredCompatEndpoints().some((row: any) => row.name === record.provider) && mounted.screen().includes('no compute bills'))
   const volume = 'mercury-qwen-qwen3.8-27b-fp8'
   modal.state.volumes.get(volume).files.push({ filename: 'model-00001-of-00002.safetensors', size: 20_000_000_000 }, { filename: 'model-00002-of-00002.safetensors', size: 10_890_049_597 })
   const kept = await client.keptVolumes(signal)

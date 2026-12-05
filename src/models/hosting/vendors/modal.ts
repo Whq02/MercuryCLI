@@ -5,6 +5,7 @@ import { pollUntil } from '../../../platform/async/deadline.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { publishAtomicSync } from '../../../platform/substrate/fileStore.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
+import { userHomeDir } from '../../../platform/host-os/files.js'
 import { shQuote } from '../boxExecution.js'
 import { hostSetupTimeout } from '../costs.js'
 import { recipeFits, type HostRecipe } from '../recipes.js'
@@ -41,15 +42,15 @@ export function modalToken(paste: string): string {
   throw new Error(joined.words)
 }
 
-const modalDirectory = (): string => { const dir = join(hostDirectory(), 'modal'); mkdirSync(dir, { recursive: true, mode: 0o700 }); return dir }
-const venvDirectory = (): string => join(modalDirectory(), 'venv')
+const toolDirectory = (): string => { const dir = join(userHomeDir(), '.local', 'share', 'mercury-host', 'modal'); mkdirSync(dir, { recursive: true, mode: 0o700 }); return dir }
+const venvDirectory = (): string => join(toolDirectory(), 'venv')
 const venvPython = (): string => join(venvDirectory(), process.platform === 'win32' ? 'Scripts' : 'bin', process.platform === 'win32' ? 'python.exe' : 'python')
 const markerPath = (): string => join(venvDirectory(), '.mercury-modal')
 const installed = (): boolean => existsSync(venvPython()) && existsSync(markerPath()) && readFileSync(markerPath(), 'utf8').trim() === MODAL_CLI_VERSION
-const configPath = (): string => { const path = join(modalDirectory(), 'modal.toml'); if (!existsSync(path)) publishAtomicSync(path, '', { mode: 0o600 }); return path }
+const configPath = (): string => { const path = join(toolDirectory(), 'modal.toml'); if (!existsSync(path)) publishAtomicSync(path, '', { mode: 0o600 }); return path }
 const proxyPath = (id: string): string => {
   if (!APP_NAME.test(id)) throw new Error('Modal rentals carry one of Mercury’s app names; ' + id + ' is not one.')
-  const dir = join(modalDirectory(), 'proxy')
+  const dir = join(hostDirectory(), 'modal-proxy')
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   return join(dir, id + '.key')
 }
@@ -98,7 +99,7 @@ async function installModalCli(runner: HostRunner, python: { path: string; versi
   try {
     progress('making a private Python ' + python.version + ' environment in ' + venv)
     await runner.run(python.path, ['-I', '-m', 'venv', venv], signal, 120_000)
-    const constraints = join(modalDirectory(), 'constraints.txt')
+    const constraints = join(toolDirectory(), 'constraints.txt')
     publishAtomicSync(constraints, MODAL_CLI_PINS.join('\n') + '\n', { mode: 0o600 })
     progress('installing modal ' + MODAL_CLI_VERSION + ' and its ' + (MODAL_CLI_PINS.length - 1) + ' pinned packages with pip')
     await runner.run(venvPython(), ['-I', '-m', 'pip', 'install', '--disable-pip-version-check', '--no-input', '-c', constraints, 'modal==' + MODAL_CLI_VERSION], signal, 15 * 60_000)
@@ -290,7 +291,7 @@ export class ModalClient implements HostVendor {
   async stop(_id: string): Promise<HostPod> { throw new Error('Modal has no Stop: the Server sleeps by itself after 15 min idle and costs $0 asleep. Terminate ends it.') }
   async resume(id: string): Promise<HostPod> { return this.record(id, await this.knock(id) === 200 ? 'RUNNING' : 'PROVISIONING') }
   priceLines(price: number): string[] { return ['$' + price.toFixed(2) + '/hr: the GPU list price of 4 Dec 2026, billed by the second, + CPU and memory as used', 'After the last request it stays up 15 min (about $' + (price * IDLE_SECONDS / 3600).toFixed(2) + '), then sleeps at $0; the next request wakes it'] }
-  stateWords(pod: HostPod): string { return pod.status === 'RUNNING' ? 'awake · $' + pod.cost.toFixed(2) + '/hr until 15 min after the last request' : pod.status === 'EXITED' ? 'asleep · $0 now · the next request wakes it' : pod.status === 'PROVISIONING' ? 'waking · billed from now' : pod.status === 'ERROR' ? 'its engine failed to start · Logs shows why · Terminate ends it' : pod.status.toLowerCase() + ' · may still bill' }
+  stateWords(pod: HostPod): string { return pod.status === 'TERMINATED' ? 'Modal server terminated · no compute bills' : 'Modal server · ' + (pod.status === 'RUNNING' ? 'awake · $' + pod.cost.toFixed(2) + '/hr until 15 min after the last request' : pod.status === 'EXITED' ? 'asleep · $0 now · the next request wakes it' : pod.status === 'PROVISIONING' ? 'waking · billed from now' : pod.status === 'ERROR' ? 'its engine failed to start · Logs shows why · Terminate ends it' : pod.status.toLowerCase() + ' · may still bill') }
   private async weightBytes(name: string, signal?: AbortSignal): Promise<number> {
     try { return this.read(await this.call(['volume', 'ls', name, '/weights', '--json'], 'list the weights in ' + name, signal, undefined, 4_000_000), z.array(fileSchema), 'volume ls').reduce((sum, file) => sum + file.size, 0) } catch (error) { if (error instanceof HostVendorHttpError && error.status === 404) return 0; throw error }
   }
