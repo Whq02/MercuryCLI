@@ -7,6 +7,7 @@ import { runpodFixture, fakeSshRunner, liveCatalogue } from './runpodFixture.mjs
 import { hfFixture } from './hfFixture.mjs'
 import { gridToPng } from '../ui/gridToPng.ts'
 import type { LlmHostQuestion, LlmHostRoad } from '../../src/models/llm-host/index.ts'
+import { cursorLine, hostListFocus, hostListHeading, hostListPick, hostListRow, hostListSettled, hostListType, lineShows, modelScreenSettled } from './hostList.ts'
 
 if (!process.env.MERCURY_CONFIG_DIR) throw new Error('A scratch MERCURY_CONFIG_DIR is required')
 const baseline = Boolean(pinSourceRef())
@@ -62,7 +63,9 @@ try {
   const screen = () => mounted!.screen()
   const plainWordsHint = 'Fix the screen text in the host road (createHostRoad, src/models/hosting/index.ts) or the /llmhost popup (llmHostPopupRequest, src/commands/llmhost/llmhost.tsx); rerun this drive with --frames <dir> to save the screens.'
   const check = (name: string, truth: unknown) => { assert.ok(truth, name + '\n' + plainWordsHint + '\n' + screen()); checks++; console.log('PASS ' + name) }
-  const step = async (name: string) => assert.ok(await waitFor(() => question?.step === name && screen().includes(question.title.slice(0, 24)), 15000), 'question reaches ' + name + '\n' + plainWordsHint + '\n' + screen())
+  const step = async (name: string) => assert.ok(await waitFor(() => question?.step === name && (name === 'door-models' ? hostListSettled(question.list) && cursorLine(mounted!) !== '' : name === 'door-model' ? modelScreenSettled(question) && screen().includes(question.title.slice(0, 24)) : screen().includes(question.title.slice(0, 24))), 15000), 'question reaches ' + name + '\n' + plainWordsHint + '\n' + screen())
+  const list = () => question?.step === 'door-models' ? question.list : undefined
+  const listPick = async (value: string) => assert.ok(await hostListPick(mounted!, list, value), 'the list offers ' + value + '\n' + plainWordsHint + '\n' + screen())
   const selected = () => mounted!.lines().find(line => line.includes('› ')) ?? ''
   let tracked: { plan: LlmHostQuestion; at: number | null } | undefined
   const select = async (value: string) => {
@@ -85,7 +88,7 @@ try {
   const capture = async (name: string) => {
     check(name + ' renders with an exit and no credentials', screen().includes('esc') && screen().includes('╰') && !screen().includes('RENDER ERROR') && !screen().includes(rp.key))
     const plan = question!
-    const text = [plan.title, plan.found, plan.willRun, ...(plan.lines ?? []), ...(plan.rows ?? []).map(row => row.label)].join('\n')
+    const text = [plan.title, plan.found, plan.willRun, ...(plan.lines ?? []), ...(plan.rows ?? []).map(row => row.label), ...(plan.list?.groups ?? []).flatMap(group => [group.status, ...group.rows.map(row => row.line)])].join('\n')
     if (!baseline) check(name + ' omits developer stamps and routine narration', !/\b(?:measured|documented|unverified)\b|community recipe|not booted|cannot promise|RECIPE ·|verified \d{4}|not yet proven|header checked|header unread/i.test(text))
     if (!frames) return
     writeFileSync(join(frames, name + '.txt'), screen())
@@ -110,29 +113,29 @@ try {
     width = columns!; height = rows!
     mounted = await mountOffscreen(React.createElement(AppStateProvider, { children: React.createElement(ThemeProvider, {}, React.createElement(Box, { flexDirection: 'column', width, height }, React.createElement(SettingsPopupSlot))) }), width, height)
     await open()
-    const order = question!.rows!.map(row => row.value)
+    const order = list()!.groups.flatMap(group => group.rows.map(row => row.value))
     if (firstOrder) assert.deepEqual(order, firstOrder)
     firstOrder = order
     await capture(width + '-models')
-    await choose('Qwen3.8-27B'); await step('door-model'); await capture(width + '-model')
-    await choose('rent:0'); await step('rent-confirm'); await capture(width + '-confirm')
+    await listPick(list()!.groups.find(group => group.id === 'host:runpod')!.rows.find(row => row.name === 'Qwen3.8-27B')!.value); await step('door-model'); await capture(width + '-model')
+    await choose('rent:runpod:0'); await step('rent-confirm'); await capture(width + '-confirm')
     check('rental has shape, exact rate, disk consequence and unselected consent', question!.found.includes('RTX PRO 6000') && question!.found.includes('$2.49/hr') && /disk|storage/.test(question!.willRun + question!.rows!.map(row => row.label).join(' ')) && !selected())
     await choose('weights-source'); await step('weights-source'); await capture(width + '-sources')
     assert.deepEqual(question!.rows!.map(row => row.value), ['huggingface', 'private-repo', 'bank', 'volume', 'back'])
     await choose('huggingface'); await step('rent-confirm'); await choose('cancel'); await close()
-    await open(); await choose('bank'); await step('door-bank'); await capture(width + '-bank')
+    await open(); assert.ok(await hostListHeading(mounted!, list, 'host:bank'), 'BANK\'s heading opens the Bank\n' + screen()); await step('door-bank'); await capture(width + '-bank')
     const bankPlan = question
     await choose(tiny.id)
     assert.ok(await waitFor(() => question !== bankPlan && question?.step === 'door-bank' && screen().includes('MODEL'), 5000), 'Bank detail settles before capture')
     if (!baseline || width === 120) assert.ok(await waitFor(() => screen().includes('hash differs'), 5000), 'Bank detail retains the hash failure\n' + plainWordsHint + '\n' + screen())
     await capture(width + '-bank-error'); await close()
-    await open(); await choose('pods'); await step('paid-pods'); await capture(width + '-machines')
+    await open(); await listPick('pods'); await step('paid-pods'); await capture(width + '-machines')
     await choose('fixture-paused'); await step('pod-controls'); await capture(width + '-paused')
     check('paused machine retains billing and Resume/Terminate controls', screen().includes('$2.49/hr') && question!.rows!.some(row => row.value === 'resume') && question!.rows!.some(row => row.value === 'terminate') && readHostRecord('fixture-paused')?.jobState === 'paused')
     await close()
-    await open(); for (const char of 'deepseek') mounted!.push(char)
-    assert.ok(await waitFor(() => question?.rows?.some(row => row.value === 'hf:unsloth/DeepSeek-V4.1-Flash-GGUF') === true, 15000), 'search results arrive')
-    await select('hf:unsloth/DeepSeek-V4.1-Flash-GGUF'); await capture(width + '-search')
+    await open(); assert.ok(await hostListType(mounted!, 'deepseek'), 'the search shows deepseek\n' + screen())
+    assert.ok(await waitFor(() => hostListRow(list(), 'hf:unsloth/DeepSeek-V4.1-Flash-GGUF') !== undefined, 15000), 'search results arrive')
+    assert.ok(await hostListFocus(mounted!, () => lineShows(mounted!, hostListRow(list(), 'hf:unsloth/DeepSeek-V4.1-Flash-GGUF')?.line ?? '\u0000')), 'the cursor reaches the search result\n' + screen()); await capture(width + '-search')
     mounted!.push(KEY.enter); await step('door-model'); await capture(width + '-derived-model')
     check('derived model preserves hardware and price', question!.rows!.some(row => row.value.startsWith('rent:') && row.label.includes('2× H100') && row.label.includes('$7.98/hr')))
     await close(); mounted.unmount(); mounted = undefined
