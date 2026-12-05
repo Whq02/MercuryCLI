@@ -43,4 +43,4 @@ scripts/ui/fixtures/sovereign-menu/*.txt	bun scripts/ui/sovereign-menu-stills.ts
 assets/host/llamacpp-engine.json	bun scripts/host/export-llamacpp-engine.ts	bun scripts/host/export-llamacpp-engine.ts --check	src/models/hosting/recipes.ts scripts/host/Dockerfile.llamacpp .github/workflows/engine-image.yml scripts/host/export-llamacpp-engine.ts	build
 src/integrations/extensions/bundled/content.generated.ts	bun scripts/extensions/gen-bundled.ts	bun scripts/extensions/gen-bundled.ts --check	src/integrations/extensions/bundled/*/mercury-extension.json src/integrations/extensions/bundled/*/server/** src/integrations/extensions/bundled/shared/**	build
 scripts/gate/module-state.tsv	bun scripts/gate/prove-module-state.ts --write	bun scripts/gate/prove-module-state.ts	src/** scripts/gate/prove-module-state.ts
-docs/ENGINES.md	bun scripts/docs/key-host-table.ts --write	bun scripts/docs/key-host-table.ts	src/models/hosts/**	build
+docs/ENGINES.md	bun scripts/docs/key-host-table.ts --write	bun scripts/docs/key-host-table.ts	src/models/hosts/** src/models/sign-in/slot/**	build
