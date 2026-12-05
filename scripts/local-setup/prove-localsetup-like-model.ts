@@ -178,9 +178,9 @@ try {
   const popup = await import('../../src/screen/cockpit/settingsPopup.ts')
   const command = await import('../../src/commands/localsetup/localsetup.tsx')
   const slot = React.createElement(AppStateProvider as never, {}, React.createElement(ThemeProvider as never, {}, React.createElement(SettingsPopupSlot, { overlay: true })))
-  const screenAt = async (columns: number, rows: number): Promise<Mounted> => {
+  const screenAt = async (columns: number, rows: number, over: Record<string, unknown> = {}): Promise<Mounted> => {
     const m = await mountOffscreen(slot, columns, rows)
-    popup.openSettingsPopup(command.localSetupPopupRequest(undefined, { seam: seam(await free()) } as never))
+    popup.openSettingsPopup(command.localSetupPopupRequest(undefined, { seam: seam(await free(), over) } as never))
     await waitFor(() => m.screen().includes('Qwen4-35B-A3B · UD') && !m.screen().includes('reading'), 20000)
     await settle(400)
     return m
@@ -191,6 +191,17 @@ try {
     await settle(150)
   }
   const GROUPS = ['RUNNING HERE', 'BANK', 'HUGGING FACE', 'OLLAMA', 'TENSORFOLD', 'A SERVER ALREADY RUNNING']
+  const cursorLine = (m: Mounted): string => m.lines().find(line => /^\s*│?\s*❯ /.test(line)) ?? ''
+  const walkTo = async (m: Mounted, words: string): Promise<boolean> => {
+    for (const key of [KEY.down, KEY.up]) {
+      for (let step = 0; step < 40; step++) {
+        if (cursorLine(m).includes(words)) return true
+        m.push(key)
+        await settle(120)
+      }
+    }
+    return false
+  }
 
   await point('0 · /localsetup opens the shared popup and returns skip', 'call and localSetupPopupRequest in src/commands/localsetup/localsetup.tsx', async () => {
     const result = await command.call('', {} as never)
@@ -225,10 +236,7 @@ try {
     try {
       const big = m.lines().find(line => line.includes('Big · Q4_K_M'))
       expect(big?.includes('does not fit · needs') === true, `the Big row reads "${big?.trim()}"`)
-      m.push(KEY.down)
-      await settle(200)
-      m.push(KEY.down)
-      await settle(200)
+      expect(await walkTo(m, 'Big · Q4_K_M'), `the cursor never reached the Big row: ${cursorLine(m).trim()}`)
       m.push(KEY.enter)
       await settle(500)
       const lines = m.lines()
@@ -240,6 +248,7 @@ try {
     const before = downloads
     const m = await screenAt(120, 40)
     try {
+      expect(await walkTo(m, 'Qwen4-35B-A3B · UD'), `the cursor never reached the Qwen 4 row: ${cursorLine(m).trim()}`)
       m.push(KEY.enter)
       expect(await waitFor(() => m.screen().includes('↵ keeps it'), 20000), `the checklist never asked the window: ${m.lines().slice(1, 12).join(' | ')}`)
       const screen = m.screen()
@@ -248,6 +257,15 @@ try {
       expect(await waitFor(() => m.screen().includes('BANK ·') && !m.screen().includes('the window'), 15000), 'esc did not go back to the list')
     } finally { await closeScreen(m) }
   })
+
+  for (const [current, row] of [['local/old', 'RUNNING HERE ·'], ['local/Small-Q6_K', 'Small · Q6_K']] as const) {
+    await point(`22 · with ${current} as the session's model the list opens on ${row === 'RUNNING HERE ·' ? 'the top, RUNNING HERE' : 'that model\'s row'}, never where the reads happened to finish`, 'the landing of SetupList in src/commands/localsetup/SetupList.tsx and the rows\' selects in src/models/local-setup/setupList.ts', async () => {
+      const m = await screenAt(80, 24, { currentModel: () => current })
+      try {
+        expect(await waitFor(() => cursorLine(m).includes(row), 5000), `the list opened with the cursor on "${cursorLine(m).trim()}"`)
+      } finally { await closeScreen(m) }
+    })
+  }
 
   await point('4 · a letter types into the search, never skips; esc clears it, and esc again closes and keeps the model', 'the frame keys of MercuryModelPicker as SetupList draws it', async () => {
     const m = await screenAt(120, 40)
