@@ -2,7 +2,7 @@ import engineTable from '../../../assets/host/llamacpp-engine.json' with { type:
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 type GgufValue = string | number | boolean | Array<number | boolean>
-interface GgufHeader { version: number; tensorCount: number; architecture?: string; kv: Record<string, GgufValue>; tensors: string[]; types?: number[]; headerBytes: number }
+interface GgufHeader { version: number; tensorCount: number; architecture?: string; kv: Record<string, GgufValue>; tensors: string[]; types?: number[]; offsets?: number[]; headerBytes: number }
 interface EngineTable { llamacpp: string; architectures: string[]; tensors: string[]; types: Record<string, number>; typeCount: number }
 type GgufParse = { state: 'ok'; header: GgufHeader } | { state: 'more' } | { state: 'bad'; reason: string }
 type GgufHeaderRead = { ok: true; header: GgufHeader; bytes: number } | { ok: false; status?: number; words: string; bad?: boolean }
@@ -92,18 +92,19 @@ export function parseGgufHeader(bytes: Uint8Array): GgufParse {
     }
     const tensors: string[] = []
     const types: number[] = []
+    const offsets: number[] = []
     for (let i = 0; i < tensorCount; i++) {
       const name = cursor.string()
       const dims = cursor.u32()
       if (dims > GGML_MAX_DIMS) return { state: 'bad', reason: 'tensor ' + name + ' claims ' + dims + ' dimensions; llama.cpp reads at most ' + GGML_MAX_DIMS }
       for (let d = 0; d < dims; d++) cursor.u64()
       const type = cursor.u32()
-      cursor.u64()
+      offsets.push(cursor.u64())
       tensors.push(name)
       types.push(type)
     }
     const architecture = typeof kv['general.architecture'] === 'string' ? kv['general.architecture'] : undefined
-    return { state: 'ok', header: { version, tensorCount, ...(architecture ? { architecture } : {}), kv, tensors, types, headerBytes: cursor.pos } }
+    return { state: 'ok', header: { version, tensorCount, ...(architecture ? { architecture } : {}), kv, tensors, types, offsets, headerBytes: cursor.pos } }
   } catch (error) {
     if (error instanceof NeedMore) return { state: 'more' }
     return { state: 'bad', reason: error instanceof Error ? error.message : String(error) }
