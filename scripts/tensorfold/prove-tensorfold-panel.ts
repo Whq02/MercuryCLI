@@ -144,7 +144,7 @@ section('the panel through the harness: the two groups, TENSORFOLD unfolded, the
   check('↵ served the 2B on the remembered port and the footer says serving qwen3.5-2b on 127.0.0.1:<port>', served && record.length === 1 && record[0]!.name === 'qwen3.5-2b' && record[0]!.port === port && after.some(line => line.includes(`serving qwen3.5-2b on 127.0.0.1:${port}`)), after.filter(line => line.includes('serving')).join(' | '))
   check('the heading now says 1 serving and the served row is first, current', after.some(line => line.includes('· 1 serving')) && after.some(line => line.includes('Qwen3.5 2B') && line.includes('current')), after.filter(line => line.includes('Qwen3.5 2B') || line.includes('serving')).join(' | '))
   check('the session switched through pickAndProve to local/qwen3.5-2b with a reply from the server', switched === 'local/qwen3.5-2b', switched)
-  check("the feed got ● TensorFold serves qwen3.5-2b · 256k on 127.0.0.1:<port> · this session's model", seen.some(r => r.text.startsWith('● TensorFold serves qwen3.5-2b · 256k on 127.0.0.1:') && r.text.endsWith("· this session's model")), JSON.stringify(seen.map(r => r.text)))
+  check("the feed got TensorFold serves qwen3.5-2b · 256k on 127.0.0.1:<port> · this session's model", seen.some(r => r.text.startsWith('TensorFold serves qwen3.5-2b · 256k on 127.0.0.1:') && r.text.endsWith("· this session's model")), JSON.stringify(seen.map(r => r.text)))
   m.push(KEY.esc)
   await settle(300)
   check('esc closes the panel with the live line as its words, and the server keeps serving', closed !== undefined && closed.startsWith('serving qwen3.5-2b on 127.0.0.1:') && serve.servedTensorFold({ servedFile }).length === 1, String(closed))

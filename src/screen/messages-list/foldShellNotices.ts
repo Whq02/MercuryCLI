@@ -95,6 +95,15 @@ export function foldedSummary(run: readonly ShellNotice[]): string {
   return parts.join(' · ') + (named.length > 0 ? ` — ${named.join(', ')}` : '')
 }
 
+const FOLDED_WORD_STATUS: Record<string, ShellOutcome> = { done: 'completed', completed: 'completed', failed: 'failed', stopped: 'killed' }
+
+export function foldedSummaryRuns(summary: string): Array<{ text: string; status: ShellOutcome | null }> {
+  const cut = summary.indexOf(' — ')
+  const head = cut < 0 ? summary : summary.slice(0, cut)
+  const runs = head.split(/(\d+ (?:done|failed|stopped)|completed$)/).filter(text => text !== '').map(text => ({ text, status: FOLDED_WORD_STATUS[text.replace(/^\d+ /, '')] ?? null }))
+  return cut < 0 ? runs : [...runs, { text: summary.slice(cut), status: null }]
+}
+
 function foldedRow(run: readonly ShellNotice[]): RenderableMessage {
   const first = run[0]!
   const status: ShellOutcome = run.some(n => n.status === 'failed')

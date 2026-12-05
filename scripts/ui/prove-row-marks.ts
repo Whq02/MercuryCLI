@@ -17,9 +17,11 @@ const FALLBACK = process.argv.includes('--fallback')
 for (const name of ['WT_SESSION', 'TERMINUS_SUBLIME', 'ConEmuTask', 'TERM_PROGRAM', 'TERMINAL_EMULATOR']) delete process.env[name]
 process.env.TERM = FALLBACK ? 'linux' : 'xterm-256color'
 const CHECK = FALLBACK ? '√' : '✓'
-const CARD_FIX = 'the success mark of a tool card is decided in cardTone and cardToneOf in src/screen/widgets/toolCardGrammar.ts (glyph, tone, marker); src/tools/kit/InlineChangeView.tsx draws ToolCardMarker only when the tone asks for it'
-const NOTICE_FIX = 'the notice row is drawn by src/screen/messages/UserNoticeMessage.tsx from taskNoticeBlock in src/engine/message-shapes/noticeRows.ts (plate and outcome), with the outcome colour chosen in src/screen/messages/UserCrewmateNotificationMessage.tsx'
+const CARD_FIX = 'a tool card leads with the one mark cardTone and cardToneOf in src/screen/widgets/toolCardGrammar.ts give its state, drawn by src/tools/kit/InlineChangeView.tsx or the row under WithCardTone, and nothing before it'
+const NOTICE_FIX = 'the notice row is drawn by src/screen/messages/UserNoticeMessage.tsx with no dot, its plate runs coloured in src/screen/messages/UserCrewmateNotificationMessage.tsx from taskNoticeBlock in src/engine/message-shapes/noticeRows.ts and foldedSummaryRuns in src/screen/messages-list/foldShellNotices.ts'
 const WRITE_FIX = 'the Write result row is CreateResult in src/tools/write/rows.tsx'
+const ROW_FIX = 'a tool result row starts with its words: no ToolCardMarker or other dot before them in the tool\'s rows file under src/tools'
+const SYSTEM_FIX = 'the system notice rows are drawn in src/screen/messages/SystemTextMessage.tsx, the compaction rows in src/screen/messages/MercuryFoldSummary.tsx and FoldSummary.tsx: no dot before their words'
 
 let failures = 0
 const check = (label: string, ok: boolean, detail: string, fix: string): void => {
@@ -96,6 +98,20 @@ const changeSetRows = await import(join(ROOT, 'src/tools/change-set/rows.tsx'))
 const writeRows = await import(join(ROOT, 'src/tools/write/rows.tsx'))
 const { EditUpdatedMessage } = await import(join(ROOT, 'src/tools/edit/EditUpdatedMessage.tsx'))
 const { UserTextMessage } = await import(join(ROOT, 'src/screen/messages/UserTextMessage.tsx'))
+const { UserNoticeMessage } = await import(join(ROOT, 'src/screen/messages/UserNoticeMessage.tsx'))
+const { SystemTextMessage } = await import(join(ROOT, 'src/screen/messages/SystemTextMessage.tsx'))
+const { MercuryFoldSummary } = await import(join(ROOT, 'src/screen/messages/MercuryFoldSummary.tsx'))
+const { FoldSummary } = await import(join(ROOT, 'src/screen/messages/FoldSummary.tsx'))
+const { default: BashToolResultMessage } = await import(join(ROOT, 'src/tools/shell/BashToolResultMessage.tsx'))
+const powershellRows = await import(join(ROOT, 'src/tools/powershell/rows.tsx'))
+const { SearchResultSummary } = await import(join(ROOT, 'src/tools/grep/rows.tsx'))
+const webSearchRows = await import(join(ROOT, 'src/tools/web-search/rows.tsx'))
+const webFetchRows = await import(join(ROOT, 'src/tools/web-fetch/rows.tsx'))
+const readMcpRows = await import(join(ROOT, 'src/tools/read-mcp-resource/rows.tsx'))
+const listMcpRows = await import(join(ROOT, 'src/tools/list-mcp-resources/rows.tsx'))
+const exitWorktreeRows = await import(join(ROOT, 'src/tools/exit-worktree/rows.tsx'))
+const { AskUserQuestionTool } = await import(join(ROOT, 'src/tools/ask-question/AskUserQuestionTool.tsx'))
+const { FEED } = await import(join(ROOT, 'src/commands/tensorfold/scene.ts'))
 
 const STAMP = '2026-06-19T12:00:07.000Z'
 const clock = ((): string => {
@@ -181,13 +197,15 @@ for (const state of SUCCESS_STATES) {
   check(`WithCardTone "${state}": one mark, ${CHECK}, success colour`, marks.length === 1 && marks[0]!.ch === CHECK && marks[0]!.fg === colour.success, row ? say(marks) : 'no row', CARD_FIX)
 }
 
-section('§3 a state that is not success draws what it drew before: the transcript mark beside its own glyph and colour')
+section('§3 a state that is not success leads with its own one glyph in its own colour, nothing before it')
 const INLINE_KEYS: Record<string, string> = { proposed: 'queued', prepared: 'queued', stale: 'expired', failed: 'failed', indeterminate: 'indeterminate', discarded: 'cancelled', expired: 'expired' }
 for (const [state, key] of Object.entries(INLINE_KEYS)) {
   const [glyph, role] = BASE_TONE[key]!
-  const row = rowWith(await paint(inlineRow(state, false), 120), `changeset ${state}`)
-  const marks = row ? marksBefore(row, `changeset ${state}`) : []
-  check(`InlineChangeView "${state}": ● in the success colour, then ${glyph} in ${role}`, marks.length === 2 && marks[0]!.ch === '●' && marks[0]!.fg === colour['key:success'] && marks[1]!.ch === glyph && marks[1]!.fg === colour[role], row ? say(marks) : 'no row', CARD_FIX)
+  for (const verbose of [false, true]) {
+    const row = rowWith(await paint(inlineRow(state, verbose), 120), `changeset ${state}`)
+    const marks = row ? marksBefore(row, `changeset ${state}`) : []
+    check(`InlineChangeView "${state}"${verbose ? ' expanded' : ''}: one mark, ${glyph} in ${role}`, marks.length === 1 && marks[0]!.ch === glyph && marks[0]!.fg === colour[role], row ? say(marks) : 'no row', CARD_FIX)
+  }
 }
 for (const [state, [glyph, role]] of Object.entries(BASE_TONE)) {
   const row = rowWith(await paint(cardRow(state), 120), 'changeset apply')
@@ -223,11 +241,29 @@ for (const [status, summary, words, word, tone] of NOTICES) {
 {
   const plain = rowWith(await paint(h(UserTextMessage as never, { addMargin: false, param: { type: 'text', text: '<monitor task="bk1" name="wave comms">\nevent-1\n</monitor>' }, verbose: false }), 100), clock)
   check('a monitor notice keeps its row: no dot, as before', plain !== undefined && textOf(plain).includes(`${clock} [Monitor] wave comms · 1 line ›`), plain ? textOf(plain).trim() : 'no row', NOTICE_FIX)
-  const other = await notice(taskNotice('completed', 'Rented GLM-5.3-Flash · setting up', 'ready'))
-  check('a task notice whose plate is its summary keeps its dot', other !== undefined && textOf(other).includes(`${clock} ● Rented GLM-5.3-Flash · setting up`), other ? textOf(other).trim() : 'no row', NOTICE_FIX)
+}
+const runsOf = (row: Cell[] | undefined, words: string): Cell[] => {
+  if (row === undefined) return []
+  const at = textOf(row).indexOf(words)
+  return at < 0 ? [] : row.slice(at, at + words.length)
+}
+const paintedIn = (cells: Cell[], tone: string): boolean => cells.length > 0 && cells.every(c => c.ch === ' ' || c.fg === colour[tone])
+{
+  const plain = rowWith(await paint(h(UserNoticeMessage as never, { blocks: [{ kind: 'notice', lines: ['Stop hook blocking error from command "lint": 3 errors'] }], fold: true }), 100), clock)
+  check('a plain notice reads <time> notice · 1 line ›, no dot, dim', plain !== undefined && textOf(plain).trim() === `${clock} notice · 1 line ›` && paintedIn(runsOf(plain, 'notice'), 'dim'), plain ? `${textOf(plain).trim()} ${say(runsOf(plain, 'notice'))}` : 'no row', NOTICE_FIX)
+  const folded = (status: string, summary: string): string => `<task-notification><status>${status}</status><summary>${summary}</summary><folded>3</folded><result>a\nb\nc</result></task-notification>`
+  const mixed = await notice(folded('failed', '3 background commands · 1 done · 1 failed · 1 stopped — "lint" (exit code 1)'))
+  check('the folded background row reads <time> 3 background commands…, no dot', mixed !== undefined && textOf(mixed).trim().startsWith(`${clock} 3 background commands · 1 done · 1 failed · 1 stopped — "lint" (exit code 1) · 3 lines ›`), mixed ? textOf(mixed).trim() : 'no row', NOTICE_FIX)
+  check('…"1 done" in success, "1 failed" in error, "1 stopped" dim, the count and the names dim', paintedIn(runsOf(mixed, '1 done'), 'key:success') && paintedIn(runsOf(mixed, '1 failed'), 'key:error') && paintedIn(runsOf(mixed, '1 stopped'), 'dim') && paintedIn(runsOf(mixed, '3 background commands'), 'dim') && paintedIn(runsOf(mixed, '"lint" (exit code 1)'), 'dim'), [say(runsOf(mixed, '1 done')), say(runsOf(mixed, '1 failed')), say(runsOf(mixed, '1 stopped'))].join(' '), NOTICE_FIX)
+  const done = await notice(folded('completed', '3 background commands completed'))
+  check('a folded row of passes reads its count dim and "completed" in success, no dot', done !== undefined && textOf(done).trim().startsWith(`${clock} 3 background commands completed`) && paintedIn(runsOf(done, 'completed'), 'key:success') && paintedIn(runsOf(done, '3 background commands'), 'dim'), done ? `${textOf(done).trim()} ${say(runsOf(done, 'completed'))}` : 'no row', NOTICE_FIX)
+  const failedSummary = await notice(taskNotice('failed', 'GLM-5.3-Flash · setup could not finish · no stock left', 'no stock left'))
+  check('a task notice whose plate is its summary and whose status is failed: no dot, the summary in error', failedSummary !== undefined && textOf(failedSummary).trim().startsWith(`${clock} GLM-5.3-Flash · setup could not finish · no stock left`) && paintedIn(runsOf(failedSummary, 'GLM-5.3-Flash · setup could not finish · no stock left'), 'key:error'), failedSummary ? `${textOf(failedSummary).trim()} ${say(runsOf(failedSummary, 'GLM'))}` : 'no row', NOTICE_FIX)
+  const readySummary = await notice(taskNotice('completed', 'Rented GLM-5.3-Flash · setting up', 'ready'))
+  check('a task notice whose plate is its summary and whose status is not failed: no dot, the summary dim', readySummary !== undefined && textOf(readySummary).trim().startsWith(`${clock} Rented GLM-5.3-Flash · setting up`) && paintedIn(runsOf(readySummary, 'Rented GLM-5.3-Flash · setting up'), 'dim'), readySummary ? textOf(readySummary).trim() : 'no row', NOTICE_FIX)
 }
 
-section('§5 the Write result row: no dot, "Wrote" in failureText; Edit keeps its row')
+section('§5 the Write result row: no dot, "Wrote" in failureText; the Edit row starts with its words')
 const body = Array.from({ length: 12 }, (_, i) => `line ${i + 1}`).join('\n') + '\n'
 for (const style of ['default', 'condensed'] as const) {
   const output = { type: 'create', filePath: join(process.cwd(), 'notes', 'plan.md'), content: body, structuredPatch: [], originalFile: null }
@@ -242,11 +278,53 @@ for (const style of ['default', 'condensed'] as const) {
 {
   const row = rowWith(await paint(h(EditUpdatedMessage as never, { filePath: join(process.cwd(), 'a.ts'), structuredPatch: [{ oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, lines: ['-a', '+b'] }], firstLine: null, verbose: false }), 120), 'Added')
   const marks = row ? marksBefore(row, 'Added') : []
-  check("Edit's result row keeps its one ● in the success colour", marks.length === 1 && marks[0]!.ch === '●' && marks[0]!.fg === colour['key:success'], row ? say(marks) : 'no row', 'src/tools/edit/EditUpdatedMessage.tsx is not changed by this law')
+  check("Edit's result row reads └ Added 1 line, removed 1 line with no mark", marks.length === 0 && row !== undefined && /^└\s+Added 1 line, removed 1 line$/.test(textOf(row).trim()), row ? `${JSON.stringify(textOf(row).trim())} ${say(marks)}` : 'no row', ROW_FIX)
+}
+
+section('§6 every other tool result row starts with its words')
+const toolRows: [string, React.ReactElement, string][] = [
+  ['Bash with no output', h(BashToolResultMessage as never, { content: { stdout: '', stderr: '', noOutputExpected: true }, verbose: false }), 'Done'],
+  ['PowerShell with no output', powershellRows.renderToolResultMessage({ stdout: '', stderr: '' }, [], { verbose: false }) as React.ReactElement, '(No output)'],
+  ['Grep', h(SearchResultSummary as never, { count: 3, label: 'lines', verbose: false }), 'Found 3 lines'],
+  ['WebSearch', webSearchRows.renderToolResultMessage({ query: 'q', results: [{ tool_use_id: 's1', content: [{ title: 't', url: 'https://example.com' }] }], durationSeconds: 1.2 }) as React.ReactElement, 'Did 1 search'],
+  ['WebFetch', webFetchRows.renderToolResultMessage({ bytes: 2048, code: 200, codeText: 'OK', result: 'body', durationMs: 300, url: 'https://example.com' }, [], { verbose: false }) as React.ReactElement, 'Received'],
+  ['ReadMcpResource', readMcpRows.renderToolResultMessage({ contents: [{ uri: 'x://a', text: 'a' }] }, [], { verbose: false }) as React.ReactElement, 'Read 1'],
+  ['ListMcpResources', listMcpRows.renderToolResultMessage([{ uri: 'x://a', name: 'a', server: 's' }], [], { verbose: false }) as React.ReactElement, 'Found 1 resource'],
+  ['ExitWorktree', exitWorktreeRows.renderToolResultMessage({ action: 'keep', originalCwd: '/w', worktreePath: '/w/t', worktreeBranch: 'b1' }, [], {}) as React.ReactElement, 'Kept worktree'],
+  ['AskUserQuestion answered', AskUserQuestionTool.renderToolResultMessage({ questions: [{ question: 'Which road?', header: 'Road', options: [], multiSelect: false }], answers: { 'Which road?': 'the short one' } }) as React.ReactElement, "User answered Mercury's questions:"],
+]
+for (const [name, node, words] of toolRows) {
+  const row = rowWith(await paint(node, 120), words)
+  const marks = row ? marksBefore(row, words) : []
+  check(`${name}: the row starts with "${words}", no mark before it`, row !== undefined && marks.length === 0, row ? `${JSON.stringify(textOf(row).trim())} ${say(marks)}` : 'no row', ROW_FIX)
+}
+
+section('§7 the system notice rows and the compaction rows start with their words')
+const sys = (message: Record<string, unknown>): React.ReactElement => h(SystemTextMessage as never, { message: { type: 'system', timestamp: STAMP, uuid: '00000000-0000-4000-8000-000000000001', ...message }, addMargin: false })
+const systemRows: [string, React.ReactElement, string, string | null][] = [
+  ['memories saved', sys({ subtype: 'memory_saved', writtenPaths: [join(process.cwd(), 'a.md'), join(process.cwd(), 'b.md')] }), 'Saved 2 memories', 'dim'],
+  ['crewmates stopped', sys({ subtype: 'agents_killed' }), 'All background crewmates stopped.', 'dim'],
+  ['an error note', sys({ subtype: 'informational', content: 'the stop hook could not run', level: 'error' }), 'the stop hook could not run', 'failureText'],
+  ['compacted', h(MercuryFoldSummary as never, { summary: 'the summary', pct: 45, messagesSummarized: 12 }), 'Compacted', null],
+  ['compacted, transcript', h(MercuryFoldSummary as never, { summary: 'the summary', transcript: true }), 'Compacted', null],
+  ['compact summary', h(FoldSummary as never, { message: { type: 'user', uuid: '00000000-0000-4000-8000-000000000002', timestamp: STAMP, message: { role: 'user', content: 'the summary' } }, screen: 'prompt' }), 'Compact summary', null],
+]
+for (const [name, node, words, tone] of systemRows) {
+  const row = rowWith(await paint(node, 120), words)
+  const marks = row ? marksBefore(row, words) : []
+  check(`${name}: the row starts with "${words}", no mark before it${tone === null ? '' : `, in ${tone}`}`, row !== undefined && marks.length === 0 && (tone === null || paintedIn(runsOf(row, words), tone)), row ? `${JSON.stringify(textOf(row).trim())} ${say(marks)}` : 'no row', SYSTEM_FIX)
+}
+
+for (const [name, line, words] of [
+  ['serves', FEED.serves('qwen3.5-2b', 262_144, 8080), 'TensorFold serves qwen3.5-2b'],
+  ['serves elsewhere', FEED.servesElsewhere('qwen3.5-2b', 8081, 8080, 262_144), 'TensorFold serves qwen3.5-2b on 127.0.0.1:8081'],
+  ['pulled', FEED.pulled('Qwen3.8 27B', 19_930_634_001), 'TensorFold pulled Qwen3.8 27B'],
+] as const) {
+  check(`the TensorFold feed receipt "${name}" starts with its words`, line.startsWith(words), JSON.stringify(line), 'the feed receipts are FEED in src/commands/tensorfold/scene.ts: no dot before their words')
 }
 
 if (!FALLBACK) {
-  section('§6 the same card rows under the door\'s fallback set')
+  section('§8 the same rows under the door\'s fallback set')
   const child = spawnSync(process.execPath, [import.meta.path, '--fallback'], { encoding: 'utf8' })
   process.stdout.write((child.stdout ?? '').split('\n').map(line => `  ${line}`).join('\n'))
   check('the fallback half is green', child.status === 0, `exit ${child.status}${child.stderr ? ` · ${child.stderr.slice(-400)}` : ''}`, CARD_FIX)

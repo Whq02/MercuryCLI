@@ -2,7 +2,7 @@ import * as React from 'react'
 
 import { Box, Text } from '../../screen/themedRenderer.js'
 import { MessageResponse } from '../kit/MessageResponse.js'
-import { ToolCardMarker, ToolCardMeta, toolCardCountColor } from '../../screen/widgets/toolCardMeta.js'
+import { ToolCardMeta, toolCardCountColor } from '../../screen/widgets/toolCardMeta.js'
 import { useMercuryTokens } from '../../screen/widgets/useMercuryTokens.js'
 import { TOOL_SUMMARY_MAX_LENGTH } from '../kit/toolLimits.js'
 import { viaChip } from '../engines/web-search/searchContract.js'
@@ -72,7 +72,6 @@ function SearchResultLine({ output }: { output: Output }): React.ReactElement {
   const summary = (
     <MessageResponse height={1}>
       <Text>
-        <ToolCardMarker />
         Did{' '}
         <Text bold color={toolCardCountColor()}>
           {searchCount}

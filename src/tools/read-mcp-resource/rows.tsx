@@ -2,7 +2,7 @@ import * as React from 'react'
 
 import { MessageResponse } from '../kit/MessageResponse.js'
 import { OutputLine } from '../../screen/shell-output/OutputLine.js'
-import { ToolCardMarker, toolCardCountColor } from '../../screen/widgets/toolCardMeta.js'
+import { toolCardCountColor } from '../../screen/widgets/toolCardMeta.js'
 import { Box, Text } from '../../screen/themedRenderer.js'
 import { plural } from '../../platform/text/strings.js'
 import type { Output } from './ReadMcpResourceTool.js'
@@ -33,7 +33,6 @@ export function renderToolResultMessage(
     <Box flexDirection="column">
       <MessageResponse>
         <Text>
-          <ToolCardMarker />
           Read{' '}
           <Text bold color={toolCardCountColor()}>
             {count}

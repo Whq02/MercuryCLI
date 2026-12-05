@@ -4,7 +4,7 @@ import { FAINT } from '../../screen/theme/mercuryPalette.js'
 import { MessageResponse } from '../kit/MessageResponse.js'
 import { OutputLine } from '../../screen/shell-output/OutputLine.js'
 import { ShellTimeDisplay } from '../../screen/shell-output/ShellTimeDisplay.js'
-import { ToolCardMarker, ToolCardMeta } from '../../screen/widgets/toolCardMeta.js'
+import { ToolCardMeta } from '../../screen/widgets/toolCardMeta.js'
 import { formatFileSize } from '../../platform/text/format.js'
 
 export type BashResultContent = {
@@ -82,7 +82,6 @@ function EmptyRow({ content }: { content: BashResultContent }): React.ReactNode 
   return (
     <MessageResponse height={1}>
       <Text>
-        <ToolCardMarker />
         <Text color={FAINT} dimColor>
           {note}
         </Text>

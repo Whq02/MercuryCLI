@@ -9,7 +9,7 @@ import { MessageResponse } from './MessageResponse.js';
 import { StructuredDiffList } from '../../screen/structured-diff/StructuredDiffList.js';
 import { cardToneOf } from '../../screen/widgets/toolCardGrammar.js';
 import { useMercuryTokens } from '../../screen/widgets/useMercuryTokens.js';
-import { ToolCardMarker, toolCardCountColor } from '../../screen/widgets/toolCardMeta.js';
+import { toolCardCountColor } from '../../screen/widgets/toolCardMeta.js';
 
 
 export interface InlineChangeViewData {
@@ -85,7 +85,7 @@ export function InlineChangeView({
     0,
   );
   const countColor = toolCardCountColor();
-  const { glyph, tone, marker } = cardToneOf(t, STATE_TONE_KEY[data.state]);
+  const { glyph, tone } = cardToneOf(t, STATE_TONE_KEY[data.state]);
   const diag = diagnosticsText(data.diagnostics);
   const noChangeCount = data.noChangePaths?.length ?? 0;
 
@@ -121,7 +121,6 @@ export function InlineChangeView({
     return (
       <Box flexDirection="column">
         <Text>
-          {marker ? <ToolCardMarker /> : null}
           {summary}
           <Text dimColor> (ctrl+o expands)</Text>
         </Text>
@@ -140,10 +139,7 @@ export function InlineChangeView({
   return (
     <MessageResponse>
       <Box flexDirection="column">
-        <Text>
-          {marker ? <ToolCardMarker /> : null}
-          {summary}
-        </Text>
+        {summary}
         {data.files.filter(f => f.hunks.length > 0).map(f => (
           <Box key={f.file} flexDirection="column">
             {railed ? (

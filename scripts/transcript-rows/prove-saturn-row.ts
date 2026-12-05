@@ -335,11 +335,11 @@ section("§2 the neighbours are byte-identical (a guard, green on both trees): t
   const line = await paintText({ param: { type: 'text', text: OPERATOR_LINE } }, { type: 'user', timestamp: ROW_AT })
   check("the operator's typed line keeps the handle and the caret exactly", line === `${clock(ROW_AT)} ${HANDLE} ${CARET} ${OPERATOR_LINE}`, line)
   const notice = await paintText({ param: { type: 'text', text: 'Stop hook blocking error from command "lint": 3 errors' }, notice: true }, { type: 'user', timestamp: ROW_AT })
-  check("a held notice keeps its dot and its plate exactly", notice === `${clock(ROW_AT)} ${DOT} notice · 1 line ⌄ Stop hook blocking error from command "lint": 3 errors`, notice)
+  check("a held notice keeps its plate exactly, with no dot", notice === `${clock(ROW_AT)} notice · 1 line ⌄ Stop hook blocking error from command "lint": 3 errors`, notice)
   const monitor = await paintText({ param: { type: 'text', text: '<monitor task="bk1" name="the build watch">\nbuilt\n</monitor>' } }, { type: 'user', timestamp: ROW_AT })
   check('a monitor notice is the muted [Monitor] row with its watch exactly', monitor === `${clock(ROW_AT)} [Monitor] the build watch · 1 line ⌄ built`, monitor)
   const delivered = await paintText({ param: { type: 'text', text: 'the saved work is ready' }, notice: true, noticeSentAt: HELD_SINCE, noticeDeliveredAt: ROW_AT }, { type: 'user', timestamp: ROW_AT })
-  check('a delivered notice leads with its delivery clock and preserves its earlier arrival', delivered === `${clock(ROW_AT)} ${DOT} notice · 1 line · arrived ${clock(HELD_SINCE)} ⌄ the saved work is ready`, delivered)
+  check('a delivered notice leads with its delivery clock and preserves its earlier arrival', delivered === `${clock(ROW_AT)} notice · 1 line · arrived ${clock(HELD_SINCE)} ⌄ the saved work is ready`, delivered)
 }
 for (const [columns, rowCount] of SIZES) {
   const frame = await paintChat([userRow(OPERATOR_LINE, U1, ROW_AT), replyRow(LATE_ROW_AT)], columns, rowCount)

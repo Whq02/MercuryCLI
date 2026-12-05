@@ -149,7 +149,6 @@ section('§0 the words: the plate, the first line, the guard, the note stripped 
   const stripped = rows.advisorPromptLines(wrapped)
   check("a mid-turn drained note paints its own words alone: the framing head and tail are stripped", JSON.stringify(stripped) === JSON.stringify(NOTE.split('\n')), `advisorPromptLines in src/engine/message-shapes/noticeRows.ts must strip the head and tail that wrapCommandText in src/engine/message-shapes/text.ts adds — ${JSON.stringify(stripped)}`)
   check('a bare note is kept whole', JSON.stringify(rows.advisorPromptLines(NOTE)) === JSON.stringify(NOTE.split('\n')), 'advisorPromptLines in src/engine/message-shapes/noticeRows.ts must return an unwrapped note unchanged, line by line')
-  check('the muted-row law names saturn, advisor and monitor, never a plain notice', rows.isMutedNoticeBlock(block) && rows.isMutedNoticeBlock({ kind: 'saturn', origin: { kind: 'saturn', fire: 'wake', firedAt: NOTE_AT }, lines: [] } as never) && !rows.isMutedNoticeBlock({ kind: 'notice', lines: [] } as never) && rows.isMutedNoticeBlock({ kind: 'monitor', taskId: 't', name: 'n', lines: [] } as never), 'isMutedNoticeBlock in src/engine/message-shapes/noticeRows.ts must be true for the saturn, advisor and monitor blocks and false for a notice block')
   check("the held rows' plates are untouched", rows.noticePlate({ kind: 'notice', lines: [] } as never) === 'notice' && rows.noticePlate({ kind: 'monitor', taskId: 't', name: 'the build watch', lines: [] } as never) === '[Monitor] the build watch', 'noticePlate in src/engine/message-shapes/noticeRows.ts must keep the plain notice and monitor plates unchanged')
 }
 
@@ -184,7 +183,7 @@ section("§2 the neighbours are byte-identical (a guard, green on both trees): t
   const saturn = await paintText({ param: { type: 'text', text: 'Check the build log.' }, origin: { kind: 'saturn', fire: 'wake', firedAt: NOTE_AT, spelling: 'in ~900s' } }, { type: 'user', timestamp: ROW_AT })
   check('the Saturn row keeps its own plate and no dot', saturn.includes(`${clock(ROW_AT)} [Saturn] · self-paced wake · fifteen-minute cadence`) && !saturn.includes(DOT), saturn)
   const notice = await paintText({ param: { type: 'text', text: 'Stop hook blocking error from command "lint": 3 errors' }, notice: true }, { type: 'user', timestamp: ROW_AT })
-  check('a held notice keeps its dot and its plate exactly', notice === `${clock(ROW_AT)} ${DOT} notice · 1 line ›`, notice)
+  check('a held notice keeps its plate exactly, with no dot', notice === `${clock(ROW_AT)} notice · 1 line ›`, notice)
   const monitor = await paintText({ param: { type: 'text', text: '<monitor task="bk1" name="the build watch">\nbuilt\n</monitor>' } }, { type: 'user', timestamp: ROW_AT })
   check('a monitor notice is the muted [Monitor] row with its watch exactly', monitor === `${clock(ROW_AT)} [Monitor] the build watch · 1 line ›`, monitor)
 }
