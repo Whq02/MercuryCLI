@@ -13,7 +13,7 @@ function text(value: unknown): string | undefined {
 export const signIn: SignIn = {
   id: 'gitlab-duo-agent',
   label: 'GitLab Duo Agent',
-  how: 'browser sign-in, finished by pasting the vscode:// address',
+  how: 'browser sign-in and a pasted address',
   hosts: () => ['gitlab.com', '*.runway.gitlab.net'],
   plainEnv: ['GITLAB_DUO_NAMESPACE_ID', 'GITLAB_DUO_PROJECT_ID'],
   note: 'turns on GitLab Duo Agent Platform settings in your GitLab group',

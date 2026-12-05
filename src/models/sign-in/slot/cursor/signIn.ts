@@ -47,7 +47,7 @@ async function pkce(): Promise<{ verifier: string; challenge: string }> {
 export const signIn: SignIn = {
   id: 'cursor',
   label: 'Cursor',
-  how: 'your Cursor account (now Grok Build), approved in the browser',
+  how: 'your Cursor account (now Grok Build), in a browser',
   hosts: () => ['cursor.com', 'api2.cursor.sh'],
   env: ['CURSOR_ACCESS_TOKEN'],
   sources: [

@@ -82,7 +82,7 @@ async function profileLogin(ui: SignInUi, io: SignInIo): Promise<Login> {
 export const signIn: SignIn = {
   id: 'bedrock-mantle',
   label: 'Amazon Bedrock Mantle',
-  how: 'Amazon Bedrock API key or AWS credentials, and a Region',
+  how: 'Bedrock API key or AWS credentials',
   note: 'a short-term key lasts up to 12 hours and works only in its own Region',
   hosts: fields => {
     const region = regionOf(fields.region)
