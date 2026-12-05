@@ -42,7 +42,7 @@ function expect(cond: boolean, words: string): asserts cond {
 }
 
 type Event = { type: string; line?: string; state?: string; words?: string; reason?: string; ready?: { model: string; toolCalled: boolean; ok: boolean } }
-type Ask = { line: string; words: string; choices: { value: string; words: string; short?: string; input?: string }[] }
+type Ask = { line: string; words: string; choices: { value: string; words: string; short?: string; input?: string; note?: string }[] }
 type Answer = { value: string; text?: string } | 'stop'
 interface Drive { events: Event[]; asks: Ask[]; lines: Record<string, Event>; done?: Event; notes: string[] }
 
@@ -187,9 +187,9 @@ try {
   const { SettingsPopupSlot } = await import('../../src/screen/overlays/SettingsPopupSlot.tsx')
   const popup = await import('../../src/screen/cockpit/settingsPopup.ts')
   const command = await import('../../src/commands/localsetup/localsetup.tsx')
-  const slot = React.createElement(AppStateProvider as never, {}, React.createElement(ThemeProvider as never, {}, React.createElement(SettingsPopupSlot, { overlay: true })))
-  const screenAt = async (columns: number, rows: number, over: Record<string, unknown> = {}): Promise<Mounted> => {
-    const m = await mountOffscreen(slot, columns, rows)
+  const slotIn = (host?: Record<string, unknown>) => React.createElement(AppStateProvider as never, {}, React.createElement(ThemeProvider as never, {}, React.createElement(SettingsPopupSlot, { overlay: true, ...(host !== undefined ? { host: host as never } : {}) })))
+  const screenAt = async (columns: number, rows: number, over: Record<string, unknown> = {}, host?: Record<string, unknown>): Promise<Mounted> => {
+    const m = await mountOffscreen(slotIn(host), columns, rows)
     popup.openSettingsPopup(command.localSetupPopupRequest(undefined, { seam: seam(await free(), over) } as never))
     await waitFor(() => m.screen().includes('Qwen4-35B-A3B · UD') && !m.screen().includes('reading'), 20000)
     await settle(400)
@@ -660,6 +660,59 @@ try {
     expect(later.run.lines.engine?.words?.includes('b12990') === true, `the engine line reads "${later.run.lines.engine?.words}"`)
     expect(later.run.done?.reason === 'finished' && flagValue(argsOf(), '--ctx-size') === '1048576' && flagValue(argsOf(), '--cache-type-k') === 'q4_0', `the checklist ended ${later.run.done?.reason}: ${later.run.done?.words} · started with ${argsOf().join(' ')}`)
   })
+
+  const { bankedHostRecipes } = await import('../../src/models/hosting/bank.ts')
+  const plain = bankedHostRecipes(bank).find(recipe => recipe.id === 'planted-small')!
+  await point('27 · the window line says only what the start does: a file with no draft head and no worked-out windows reads "131,072 tokens at full precision", as its row does, and starts with no draft head; Qwen 4, which carries one beside its worked-out windows, keeps "with the draft head, as before"', 'windowChoiceWords in src/models/local-setup/ggufRoad.ts, and ggufCarriesDraftHead in src/models/local-setup/ggufModels.ts, the one test ggufServerPlan reads for --spec-type', async () => {
+    rmSync(capture, { force: true })
+    const run = await drive({ kind: 'bank', recipe: plain }, keep, seam(await free()))
+    expect(run.lines.window?.words === '131,072 tokens at full precision' && !run.asks.some(ask => ask.line === 'window'), `the plain model's window line reads "${run.lines.window?.words}"${run.asks.some(ask => ask.line === 'window') ? ' after a question' : ''}`)
+    expect(run.done?.reason === 'finished' && !argsOf().includes('--spec-type'), `the checklist ended ${run.done?.reason}: ${run.done?.words} · started with ${argsOf().join(' ')}`)
+    await stopServers()
+    const qwen = await drive({ kind: 'bank', recipe: qwenRecipe }, ask => (ask.line === 'window' ? 'stop' : keep(ask)), seam(await free()))
+    const last = qwen.asks.find(ask => ask.line === 'window')?.choices.at(-1)
+    expect(last?.words === '65,536 tokens at full precision with the draft head, as before' && last.short === '65,536 as before', `Qwen 4's last window choice reads "${last?.words}" (short "${last?.short}")`)
+  })
+  await stopServers()
+
+  const unboxed = (m: Mounted): string[] => m.lines().map(line => line.replace(/^\s*│/, '').replace(/│\s*$/, '').trim())
+  const noteRows = (m: Mounted): string[] => {
+    const lines = unboxed(m)
+    const at = lines.findIndex(line => line.startsWith('It takes about'))
+    const rows: string[] = []
+    for (let i = at; at >= 0 && i < lines.length && lines[i] !== ''; i++) rows.push(lines[i]!)
+    return rows
+  }
+  const titlesShown = (m: Mounted): boolean => ['the model', 'the engine', 'the window', 'start it', 'prove it'].every(title => unboxed(m).some(line => line.includes(title)))
+  const qwenNote = (await drive({ kind: 'bank', recipe: qwenRecipe }, ask => (ask.line === 'window' ? 'stop' : keep(ask)), seam(await free()))).asks.find(ask => ask.line === 'window')?.choices[0]?.note ?? ''
+  await stopServers()
+  rmSync(capture, { force: true })
+  const plainNote = (await drive({ kind: 'bank', recipe: plain }, keep, seam(await free()))).notes[0] ?? ''
+  await stopServers()
+  const appHost = { left: 25, top: 1, columns: 94, rows: 38, band: null, bandRows: 0, outerRows: undefined }
+  for (const [columns, rows, host] of [[80, 24, undefined], [120, 40, appHost]] as const) {
+    const size = `${columns}×${rows}${host !== undefined ? ' as the app lays it out beside the workbench' : ''}`
+    await point(`28 · ${size}: the note under the lines is shown whole, wrapped, for Qwen 4's first window and for a plain model's start, and every line above keeps its row`, 'checklistRows in src/commands/localsetup/SetupChecklist.tsx wraps the note inside the row budget', async () => {
+      const asked = await screenAt(columns, rows, {}, host)
+      try {
+        expect(await walkTo(asked, 'Qwen4-35B-A3B · UD'), `the cursor never reached the Qwen 4 row: ${cursorLine(asked).trim()}`)
+        asked.push(KEY.enter)
+        expect(await waitFor(() => asked.screen().includes('↵ keeps it'), 20000), `the checklist never asked the window: ${unboxed(asked).filter(Boolean).slice(0, 12).join(' | ')}`)
+        expect(qwenNote !== '' && noteRows(asked).join(' ') === qwenNote && titlesShown(asked) && asked.screen().includes('1,048,576 tokens with a 4-bit cache'), `at the window ask the note reads "${noteRows(asked).join(' / ')}", not "${qwenNote}"`)
+      } finally { await closeScreen(asked) }
+      rmSync(capture, { force: true })
+      const done = await screenAt(columns, rows, {}, host)
+      try {
+        expect(await walkTo(done, 'Small · Q6_K'), `the cursor never reached the plain model's row: ${cursorLine(done).trim()}`)
+        done.push(KEY.enter)
+        expect(await waitFor(() => done.screen().includes('ready · local/Small-Q6_K'), 20000), `the plain model's setup did not finish: ${unboxed(done).filter(Boolean).slice(-6).join(' | ')}`)
+        expect(plainNote !== '' && noteRows(done).join(' ') === plainNote && titlesShown(done), `after the start the note reads "${noteRows(done).join(' / ')}", not "${plainNote}"`)
+      } finally {
+        await closeScreen(done)
+        await stopServers()
+      }
+    })
+  }
 } finally {
   await stopServers()
   await new Promise<void>(resolve => hub.close(() => resolve()))
