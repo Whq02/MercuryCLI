@@ -38,6 +38,7 @@ export interface SignInUi {
 export interface SignInIo {
   fetch: typeof fetch
   env: SignInEnv
+  home: string
   now(): number
   sleep(ms: number): Promise<void>
   readFile(path: string): string | undefined
