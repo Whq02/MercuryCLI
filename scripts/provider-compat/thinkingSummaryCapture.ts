@@ -32,6 +32,7 @@ const INTERRUPTED = 'This part of the response was interrupted before it finishe
 const SIGNED = ['EosnCkYICxIMMb3LzNrMu-one==', 'Es8CCkYICxIM-two==', 'EqMBCkYICxIM-three==', 'EpQBCkYICxIM-four==', 'ErUBCkYICxIM-five==']
 const REFUSAL = 'thinking.adaptive.display: Extra inputs are not permitted'
 const OPUS = 'claude-opus-5-5'
+const RIDERS = ['side_question', 'prompt_suggestion', 'compact', 'session_memory', 'web_search_tool', 'eval_completion', 'hook_agent', 'verification_agent']
 
 type Step = { turn: ScriptedTurn; summary: string; signature: string }
 const STEPS: Record<'lookup' | 'answer' | 'again' | 'more' | 'other', Step> = {
@@ -59,7 +60,7 @@ const standIn = createServer((req, res) => {
     if (!req.url?.startsWith('/v1/messages')) return void res.writeHead(200, { 'content-type': 'application/json' }).end('{}')
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { model?: string; thinking?: Thinking; messages?: Array<{ role?: string; content?: unknown }> }
     const summarized = body.thinking?.display === 'summarized'
-    const refusal = owed.length > 0 ? owed.shift() : arm === 'refused' && summarized ? REFUSAL : undefined
+    const refusal = owed.length > 0 ? owed.shift() : (arm === 'refused' || arm === 'refused-rider') && summarized ? REFUSAL : undefined
     if (refusal !== undefined) {
       return void res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: refusal } }))
     }
@@ -199,7 +200,7 @@ try {
   type Turn = { requests: Sent[]; threw: string | null; thinking: Array<{ thinking: string; signature: string }>; said: string[]; notes: string[]; errors: string[]; gauge: number; estimate: number }
   const allow = async (_tool: unknown, input: Record<string, unknown>) => ({ behavior: 'allow', updatedInput: input, decisionReason: { type: 'other', reason: 'rig' } }) as never
   let history: Message[] = []
-  const turn = async (words: string, display?: string): Promise<Turn> => {
+  const turn = async (words: string, display?: string, source = 'sdk'): Promise<Turn> => {
     const from = sent.length
     setSwitch(display)
     history = [...history, createUserMessage({ content: words }) as Message]
@@ -210,7 +211,7 @@ try {
     try {
       const run = turnDoor({
         messages: history as never, systemPrompt: ['fixture system prompt'] as never, userContext: {}, systemContext: {},
-        canUseTool: allow as never, toolUseContext: ctx as never, querySource: 'sdk' as never, deps: productionDeps(),
+        canUseTool: allow as never, toolUseContext: ctx as never, querySource: source as never, deps: productionDeps(),
       })
       for (let step = await run.next(); !step.done; step = await run.next()) rows.push(step.value as Row)
     } catch (error) {
@@ -219,7 +220,7 @@ try {
       setSwitch(undefined)
     }
     await new Promise(resolve => setTimeout(resolve, 5))
-    history = [...history, ...(rows.filter(row => row.type === 'user' || row.type === 'assistant' || row.type === 'attachment' || row.type === 'system') as unknown as Message[])]
+    history = source === 'sdk' ? [...history, ...(rows.filter(row => row.type === 'user' || row.type === 'assistant' || row.type === 'attachment' || row.type === 'system') as unknown as Message[])] : history.slice(0, -1)
     const blocks = rows.filter(row => row.type === 'assistant' && row.isApiErrorMessage !== true).flatMap(row => ((row.message as { content?: Array<Record<string, unknown>> }).content ?? []))
     return {
       requests: sent.slice(from),
@@ -248,8 +249,10 @@ try {
     out.unknownValue = await ask(OPUS, { display: 'summarised' })
     out.thinkingOff = await ask(OPUS, { thinking: 'disabled' })
     out.betweenTools = await ask('claude-sonnet-5-5', { thinking: 'disabled' })
-    out.fold = await ask(OPUS, { source: 'compact' })
     out.crewmate = await ask(OPUS, { source: 'agent:custom' })
+    const riders: Record<string, { asked: unknown; off: unknown }> = {}
+    for (const source of RIDERS) riders[source] = { asked: (await ask(OPUS, { source })).thinking, off: (await ask(OPUS, { source, display: 'off' })).thinking }
+    out.riders = riders
     out.gateway = await ask(OPUS, { base: STAND_IN })
     out.gatewayAsked = await ask(OPUS, { base: STAND_IN, display: 'summarized' })
     out.gatewayUpdates = await ask(OPUS, { base: STAND_IN, display: 'updates' })
@@ -280,6 +283,10 @@ try {
     out.shownAgain = await turn('And once more.', 'off')
   }
   if (arm === 'subscription') out.first = await turn('What is the greatest common divisor of 1071 and 462? Use Lookup.')
+  if (arm === 'refused-rider') {
+    out.first = await turn('Say it again.', undefined, 'side_question')
+    out.second = await turn('And once more.')
+  }
   if (arm === 'refused' || arm === 'refused-twice' || arm === 'other-400') {
     out.first = await turn('What is the greatest common divisor of 1071 and 462? Use Lookup.')
     out.second = await turn('Say it again.')

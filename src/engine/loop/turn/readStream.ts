@@ -140,7 +140,7 @@ export async function* settleReply(run: RunCtx, iter: IterationState, emit: Even
       }),
     })
   }
-  const summaryNotice = takeThinkingSummaryNotice()
+  const summaryNotice = isTurnOwningQuerySource(run.querySource) ? takeThinkingSummaryNotice() : null
   if (summaryNotice !== null) yield emit({ kind: 'notice', message: createSystemMessage(summaryNotice, 'warning') })
   stampReply(message, iter.replyTo)
   if (yieldMessage !== message && message.inReplyTo !== undefined) yieldMessage.inReplyTo = message.inReplyTo
