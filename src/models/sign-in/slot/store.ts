@@ -7,8 +7,8 @@ import type { CompatEndpoint } from '../../../platform/settings/compatEndpoints.
 import { isDurableTempName } from '../../../platform/substrate/durablePublish.js'
 import { refuseProofWriteIntoAccountStore } from '../../roads/proofHomeGuard.js'
 import { probeCredentialJson, publishAuthScopedJson } from '../account-ledger/providerSecrets.js'
-import { noteCredentialChange } from '../account-ledger/signInLedger.js'
-import { signInOf, signInStoreName } from './list.js'
+import { noteCredentialChange, signInLedgerEpoch } from '../account-ledger/signInLedger.js'
+import { signInOf, signInStoreName, signIns } from './list.js'
 import type { Login, SignIn, SignInEnv, SignInWire } from './signIn.js'
 import { signInOn } from './switch.js'
 
@@ -61,13 +61,50 @@ export function loginOf(value: unknown): Login | undefined {
   }
 }
 
-export function storedSignIn(id: string): StoredSignIn | undefined {
-  const path = signInStorePath(id)
-  if (statSync(path, { throwIfNoEntry: false }) === undefined) return undefined
+interface Present {
+  home: string
+  epoch: number
+  mtimeMs: number
+  names: ReadonlySet<string>
+  read: Map<string, { mtimeMs: number; size: number; stored: StoredSignIn | undefined }>
+}
+
+const seen: { present?: Present } = {}
+
+function presentStores(): Present {
+  const home = getAuthConfigHomeDir()
+  const epoch = signInLedgerEpoch()
+  const mtimeMs = statSync(home, { throwIfNoEntry: false })?.mtimeMs ?? -1
+  const held = seen.present
+  if (held !== undefined && held.home === home && held.epoch === epoch && held.mtimeMs === mtimeMs) return held
+  let names: string[] = []
+  try {
+    names = mtimeMs === -1 ? [] : readdirSync(home).filter(entry => entry.startsWith('.signin-') && entry.endsWith('-auth.json'))
+  } catch (error) {
+    if (!isENOENT(error)) throw error
+  }
+  const present: Present = { home, epoch, mtimeMs, names: new Set(names), read: new Map() }
+  seen.present = present
+  return present
+}
+
+function storedOf(id: string, present: Present): StoredSignIn | undefined {
+  const name = signInStoreName(id)
+  if (!present.names.has(name)) return undefined
+  const path = join(present.home, name)
+  const stat = statSync(path, { throwIfNoEntry: false })
+  if (stat === undefined) return undefined
+  const known = present.read.get(name)
+  if (known !== undefined && known.mtimeMs === stat.mtimeMs && known.size === stat.size) return known.stored
   const probe = probeCredentialJson(path)
-  if (probe.state !== 'ok') return undefined
-  const login = loginOf(probe.file.login)
-  return login === undefined ? undefined : { login, borrowed: probe.file.borrowed === true, since: typeof probe.file.since === 'number' ? probe.file.since : 0 }
+  const login = probe.state === 'ok' ? loginOf(probe.file.login) : undefined
+  const stored = probe.state !== 'ok' || login === undefined ? undefined : { login, borrowed: probe.file.borrowed === true, since: typeof probe.file.since === 'number' ? probe.file.since : 0 }
+  present.read.set(name, { mtimeMs: stat.mtimeMs, size: stat.size, stored })
+  return stored
+}
+
+export function storedSignIn(id: string): StoredSignIn | undefined {
+  return storedOf(id, presentStores())
 }
 
 export function writeSignIn(id: string, login: Login, signedIn?: { borrowed: boolean }): void {
@@ -114,7 +151,14 @@ export function declaredEnv(signIn: Pick<SignIn, 'env' | 'sharedEnv' | 'plainEnv
   return declared
 }
 
+function tokenNamed(signIn: SignIn, env: SignInEnv): boolean {
+  for (const name of signIn.env ?? []) if (env[name]) return true
+  for (const name of signIn.sharedEnv ?? []) if (env[name]) return true
+  return false
+}
+
 function ambientSignIn(signIn: SignIn, env: SignInEnv): { login: Login; envName: string } | Unused | undefined {
+  if (!tokenNamed(signIn, env)) return undefined
   const declared = declaredEnv(signIn, env)
   if (signIn.ambient !== undefined) return signIn.ambient(declared)
   for (const envName of [...(signIn.env ?? []), ...(signIn.sharedEnv ?? [])]) {
@@ -124,19 +168,27 @@ function ambientSignIn(signIn: SignIn, env: SignInEnv): { login: Login; envName:
   return undefined
 }
 
-export function storedStanding(signIn: SignIn, now: number = Date.now()): StoredStanding {
-  const stored = signInOn(signIn) ? storedSignIn(signIn.id) : undefined
+function storedStandingOf(signIn: SignIn, now: number, present: Present): StoredStanding {
+  const stored = signInOn(signIn) ? storedOf(signIn.id, present) : undefined
   if (stored === undefined) return { state: 'absent' }
   const spent = stored.login.refreshToken === '' || (signIn.refresh === undefined && stored.login.expiresAtMs !== undefined && stored.login.expiresAtMs <= now)
   return { state: spent ? 'ended' : 'signed-in', source: 'stored', ...stored }
 }
 
-export function standingSignIn(signIn: SignIn, env: SignInEnv = hostEnv(), now: number = Date.now()): StandingSignIn {
+export function storedStanding(signIn: SignIn, now: number = Date.now()): StoredStanding {
+  return storedStandingOf(signIn, now, presentStores())
+}
+
+function standingOf(signIn: SignIn, env: SignInEnv, now: number, present: Present): StandingSignIn {
   if (!signInOn(signIn)) return { state: 'absent' }
   const ambient = ambientSignIn(signIn, env)
   if (ambient !== undefined && 'login' in ambient) return { state: 'signed-in', source: 'env', login: ambient.login, envName: ambient.envName, borrowed: false }
-  const stored = storedStanding(signIn, now)
+  const stored = storedStandingOf(signIn, now, present)
   return ambient === undefined ? stored : { ...stored, unused: ambient }
+}
+
+export function standingSignIn(signIn: SignIn, env: SignInEnv = hostEnv(), now: number = Date.now()): StandingSignIn {
+  return standingOf(signIn, env, now, presentStores())
 }
 
 export function signedInWords(signIn: Pick<SignIn, 'borrows'>, standing: { login: Login; borrowed: boolean }): string {
@@ -144,19 +196,30 @@ export function signedInWords(signIn: Pick<SignIn, 'borrows'>, standing: { login
   return standing.login.who === undefined ? 'signed in' : `signed in as ${standing.login.who}`
 }
 
-function wireOf(signIn: SignIn, env: SignInEnv): SignInWire | undefined {
+function wireOf(signIn: SignIn, env: SignInEnv, present: Present): SignInWire | undefined {
   if (signIn.wire === undefined || signIn.into !== undefined) return undefined
-  const standing = standingSignIn(signIn, env)
+  const standing = standingOf(signIn, env, Date.now(), present)
   return standing.state === 'absent' ? undefined : signIn.wire(standing.login)
 }
 
 export function standingWire(id: string, env: SignInEnv = hostEnv()): SignInWire | undefined {
   const signIn = signInOf(id)
-  return signIn === undefined ? undefined : wireOf(signIn, env)
+  return signIn === undefined ? undefined : wireOf(signIn, env, presentStores())
 }
 
-export function signInEndpoint(signIn: SignIn, env: SignInEnv): CompatEndpoint | undefined {
-  const wire = wireOf(signIn, env)
+function endpointOf(signIn: SignIn, env: SignInEnv, present: Present): CompatEndpoint | undefined {
+  const wire = wireOf(signIn, env, present)
   if (wire === undefined) return undefined
   return { name: signIn.id, named: true, builtIn: true, baseUrl: wire.baseUrl, label: signIn.label, models: [], dialect: wire.dialect, ...(wire.headers ? { headers: { ...wire.headers } } : {}) }
+}
+
+export function signInEndpoints(env: SignInEnv, taken: (id: string) => boolean): CompatEndpoint[] {
+  const present = presentStores()
+  const endpoints: CompatEndpoint[] = []
+  for (const signIn of signIns()) {
+    if (!present.names.has(signInStoreName(signIn.id)) && !tokenNamed(signIn, env)) continue
+    const endpoint = taken(signIn.id) ? undefined : endpointOf(signIn, env, present)
+    if (endpoint !== undefined) endpoints.push(endpoint)
+  }
+  return endpoints
 }

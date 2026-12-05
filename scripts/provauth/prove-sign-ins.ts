@@ -730,6 +730,11 @@ try {
     const copies = readdirSync(proofHome).filter(entry => entry.startsWith('.signin-walker-own.corrupt.'))
     store.forgetSignIn('walker-own')
     check('writing over a damaged file keeps it aside, and a clear removes that copy too', copies.length === 1 && !readdirSync(proofHome).some(entry => entry.startsWith('.signin-walker-own')), readdirSync(proofHome).join(', '))
+    writeFileSync(storeFile('walker-own'), JSON.stringify({ version: 1, since: 1, login: { accessToken: 'walker-elsewhere-0001-zz' } }), { mode: 0o600 })
+    const adopted = store.standingSignIn(ownSignIn)
+    rmSync(storeFile('walker-own'))
+    const departed = store.standingSignIn(ownSignIn)
+    check('a login another Mercury wrote or removed is seen at the next reading, with no word from this process', adopted.state === 'signed-in' && adopted.login.accessToken === 'walker-elsewhere-0001-zz' && departed.state === 'absent', `${adopted.state} · ${departed.state} — presentStores in src/models/sign-in/slot/store.ts reads the auth home again when the folder's time moves`)
     const left = filesHolding([...standIns.secrets, ownTyped.passphrase])
     check('after the clears no file under the home holds a secret the stand-in minted or a person typed', left.length === 0, left.join(', '))
   }
