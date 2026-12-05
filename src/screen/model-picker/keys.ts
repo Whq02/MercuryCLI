@@ -73,7 +73,7 @@ export type PickerKeys = Pick<ReturnType<typeof pickerCursor>, 'selectRow' | 'se
   }
 
 export function frameChordKeys(input: string, key: InputKey, event: InputEvent, { frameChords, pastOpenEvent, onSelect }: PickerKeys): boolean {
-  const act = key.ctrl && !key.meta ? frameChords?.[input] : undefined
+  const act = key.ctrl && !key.meta ? frameChords?.['ctrl+' + input] : undefined
   if (act === undefined) return false
   event.stopImmediatePropagation()
   if (pastOpenEvent()) onSelect?.(act.value)

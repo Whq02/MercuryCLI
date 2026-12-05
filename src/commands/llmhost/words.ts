@@ -84,7 +84,7 @@ export const LLM_HOST_WORDS = {
   listRefresh: 'refresh stock and prices',
 } as const
 
-export const HOST_REFRESH_CHORD = 'u'
+export const HOST_REFRESH_CHORD = 'ctrl+u'
 
 export const hostHuggingfaceScopeWords = (knownScope: boolean): string => knownScope
   ? 'Hugging Face: this sign-in lacks Inference Endpoints management (HTTP 403) · sign in again with /logins huggingface.'

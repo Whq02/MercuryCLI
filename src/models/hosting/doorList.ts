@@ -63,7 +63,7 @@ const groupOf = (vendor: HostVendorId): string => 'host:' + vendor
 const row = (value: string, name: string, line: string, enter: string, cells: Partial<Pick<LlmHostListRow, 'needs' | 'weights' | 'ctx' | 'price'>> = {}): LlmHostListRow => ({ value, name, needs: cells.needs ?? '', weights: cells.weights ?? '', ctx: cells.ctx ?? '', price: cells.price ?? '', line, enter })
 const shown = (rows: readonly LlmHostListRow[]): LlmHostListRow[] => rows.length > ROWS_SHOWN + 1 ? rows.map((entry, at) => at < ROWS_SHOWN ? entry : { ...entry, rest: true }) : [...rows]
 const action = (value: string, name: string, line: string, enter: string): LlmHostListRow => ({ ...row(value, name, line, enter), action: true })
-const retry = 'ctrl+' + HOST_REFRESH_CHORD + ' tries again'
+const retry = HOST_REFRESH_CHORD + ' tries again'
 
 const doorVendorOrder = (): HostVendorId[] => [...HOST_VENDORS].sort((a, b) => rank(a) - rank(b))
 export const doorVendorGroup = groupOf
@@ -111,7 +111,7 @@ function vendorRows(vendor: HostVendorId, read: DoorRead, facts: DoorListFacts):
     }
     const known = read.shapes.filter(item => doorTitle(item.recipe) === name).sort((a, b) => a.price - b.price)[0]?.recipe ?? (vendor === 'vast' ? facts.recipes.find(recipe => doorTitle(recipe) === name && vastCarries(recipe)) : vendor === 'runpod' ? facts.recipes.find(recipe => doorTitle(recipe) === name && doorListed(recipe)) : undefined)
     if (!known) continue
-    outOfStock.push({ ...row('watch:' + vendor + ':' + known.id, name, [name + ' on ' + label, ...ownRecipe(facts, known), ...tokens(window(known)), 'out of stock now', 'a watch rents it at your price ceiling when stock appears', needs(known)].join(' · '), 'open the model', { needs: needs(known), weights: 'out of stock', ctx: ctx(window(known)) }), dim: true })
+    outOfStock.push({ ...row('watch:' + vendor + ':' + known.id, name, [name + ' on ' + label, ...ownRecipe(facts, known), ...tokens(window(known)), 'out of stock now', 'its screen offers a watch that rents it at your price ceiling', needs(known)].join(' · '), 'open the model', { needs: needs(known), weights: 'out of stock', ctx: ctx(window(known)) }), dim: true })
   }
   inStock.sort((a, b) => a.offer.price - b.offer.price || byTier(facts)(a.entry, b.entry))
   return { rows: shown([...inStock.map(item => item.entry), ...outOfStock.sort(byTier(facts))]), stock: inStock.length }
@@ -225,7 +225,7 @@ function bankGroup(facts: DoorListFacts): LlmHostListGroup {
 
 function privateGroup(facts: DoorListFacts): LlmHostListGroup {
   const path = facts.privateFile.recipes.length ? facts.privateFile.path : undefined
-  return { id: 'host:private', name: 'PRIVATE RECIPES', status: path ? shortFolder(path) + ' · ' + plural(facts.privateFile.recipes.length, 'row') + ' — ↵ changes the file' : 'none — ↵ chooses a file', act: { value: PRIVATE_RECIPES_ROW, words: path ? 'change the file' : 'choose a file' }, folded: true, rows: [] }
+  return { id: 'host:private', name: 'PRIVATE RECIPES', status: path ? shortFolder(path) + ' · ' + plural(facts.privateFile.recipes.length, 'recipe') + ' — ↵ changes the file' : 'none — ↵ chooses a file', act: { value: PRIVATE_RECIPES_ROW, words: path ? 'change the file' : 'choose a file' }, folded: true, rows: [] }
 }
 
 function moreGroup(facts: DoorListFacts): LlmHostListGroup {

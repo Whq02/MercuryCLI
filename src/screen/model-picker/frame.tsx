@@ -57,7 +57,7 @@ export function useFramePublish({ frame, focusedLine, headings, filterFocus, fil
     ...(focusedLine?.kind === 'more' ? { more: true } : {}),
     filterFocus,
     filtering,
-    chords: Object.entries(frame.chords ?? {}).map(([letter, chord]) => `ctrl+${letter} ${chord.words}`),
+    chords: Object.entries(frame.chords ?? {}).map(([chord, answer]) => chord + ' ' + answer.words),
   })
   const line = frame === undefined || focusedLine === undefined
     ? ''
