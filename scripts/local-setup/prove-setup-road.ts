@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { loopbackFetch } from './fixtures/loopbackFetch.ts'
 import '../lib/hermetic.ts'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
@@ -275,7 +276,7 @@ function machineIo(m: Machine, fx: Fixture | undefined, extra: Partial<setup.Set
     platform: m.platform,
     home: '/fixture/home',
     configHome: proofHome,
-    fetchImpl: globalThis.fetch,
+    fetchImpl: loopbackFetch,
     timeoutMs: 400,
     startWaitMs: 3_000,
     installWaitMs: 3_000,

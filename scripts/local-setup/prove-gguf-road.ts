@@ -1,3 +1,4 @@
+import { loopbackFetch } from './fixtures/loopbackFetch.ts'
 import { proofHome } from '../lib/hermetic.ts'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
@@ -26,7 +27,7 @@ type ChecklistEvent = import('../../src/models/local-setup/ggufRoad.ts').Checkli
 const GiB = 1024 ** 3
 const repo = 'fixture/Any-GGUF'
 const revision = 'b'.repeat(40)
-const bytes = ggufHeaderBytes({ architecture: 'qwen35moe', kv: { 'qwen35moe.block_count': 41, 'qwen35moe.nextn_predict_layers': 1, 'qwen35moe.context_length': 131072, 'qwen35moe.attention.head_count': 16, 'qwen35moe.attention.head_count_kv': 2, 'qwen35moe.embedding_length': 2048, 'qwen35moe.full_attention_interval': 4 }, tensors: ['blk.0.attn_norm.weight', 'blk.40.nextn.eh_proj.weight'] })
+const bytes = Buffer.concat([ggufHeaderBytes({ architecture: 'qwen35moe', kv: { 'qwen35moe.block_count': 41, 'qwen35moe.nextn_predict_layers': 1, 'qwen35moe.context_length': 131072, 'qwen35moe.attention.head_count': 16, 'qwen35moe.attention.head_count_kv': 2, 'qwen35moe.embedding_length': 2048, 'qwen35moe.full_attention_interval': 4 }, tensors: ['blk.0.attn_norm.weight', 'blk.40.nextn.eh_proj.weight'] }), Buffer.alloc(64, 7)])
 const projector = Buffer.from('projector fixture')
 const files = [
   { path: 'Any-Q6_K.gguf', data: bytes, size: bytes.length },
@@ -80,9 +81,14 @@ const bankRunner: GgufSetupIo['bankRunner'] = {
     return ''
   },
 }
-const io: GgufSetupIo = { hubBase, bankRunner, home: proofHome, configHome: proofHome, cwd: proofHome, platform: 'darwin', totalMemoryBytes: 48 * GiB, machine: { limitBytes: 36 * GiB, source: 'the proof' }, availableMemory: async () => 40 * GiB, serverCommand: process.execPath, serverArgs: [join(import.meta.dir, 'fixtures/gguf-server.mjs'), '--capture', capture], port, startWaitMs: 5000, currentModel: () => 'local/old', focusedConnector: () => ({ carrier: 'daemon', setModel: async setting => { switched = setting!; return { state: 'applied' } } }), persist: () => ({ sentence: 'saved' }), writeWindow: () => {} }
+const io: GgufSetupIo = { fetchImpl: loopbackFetch, hubBase, bankRunner, home: proofHome, configHome: proofHome, cwd: proofHome, platform: 'darwin', totalMemoryBytes: 48 * GiB, machine: { limitBytes: 36 * GiB, source: 'the proof' }, availableMemory: async () => 40 * GiB, serverCommand: process.execPath, serverArgs: [join(import.meta.dir, 'fixtures/gguf-server.mjs'), '--capture', capture], port, startWaitMs: 5000, currentModel: () => 'local/old', focusedConnector: () => ({ carrier: 'daemon', setModel: async setting => { switched = setting!; return { state: 'applied' } } }), persist: () => ({ sentence: 'saved' }), writeWindow: () => {} }
 interface Run { done: Extract<ChecklistEvent, { type: 'done' }>; lines: Record<string, { state: string; words: string }>; asks: SetupAsk[] }
-const keep = (ask: SetupAsk): SetupAnswer => ({ value: ask.choices[0]!.value })
+const engineAsked: string[] = []
+const keep = (ask: SetupAsk): SetupAnswer => {
+  if (ask.line !== 'engine') return { value: ask.choices[0]!.value }
+  engineAsked.push(ask.words)
+  return 'stop'
+}
 async function run(pick: GgufPick, answer: (ask: SetupAsk) => SetupAnswer = keep, overrides: Partial<GgufSetupIo> = {}, abortAt?: (event: ChecklistEvent) => boolean): Promise<Run> {
   const controller = new AbortController()
   const lines: Run['lines'] = {}
@@ -171,7 +177,7 @@ try {
   assert.ok(!fromBank.asks.some(ask => ask.choices.some(choice => choice.value === 'pull')), `src/models/local-setup/ggufRoad.ts asked to pull a banked model: ${JSON.stringify(fromBank.asks)}`)
   assert.equal(downloads, 2)
   const original = Buffer.from(readFileSync(join(destination, 'Any-Q6_K.gguf')))
-  const corrupt = Buffer.from(original); corrupt[corrupt.indexOf('attn_norm')] ^= 1
+  const corrupt = Buffer.from(original); corrupt[corrupt.length - 1] ^= 1
   writeFileSync(join(destination, 'Any-Q6_K.gguf'), corrupt)
   const mismatched = await run({ kind: 'bank', recipe: banked })
   assert.equal(mismatched.done.reason, 'ended')
@@ -189,6 +195,8 @@ try {
   await assert.rejects(listGgufModels(repo, { base: hubBase, machineBytes: io.totalMemoryBytes!, platform: 'darwin' }))
   await assert.rejects(listGgufModels('../escape', { base: hubBase, machineBytes: io.totalMemoryBytes!, platform: 'darwin' }), /repository id/)
   console.log('PASS failed server, gated repository, unsafe pagination and invalid repository refuse')
+  assert.deepEqual(engineAsked, [], `src/models/local-setup/ggufRoad.ts asked the engine line here, which this proof never answers: ${engineAsked.join(' | ')}`)
+  console.log('PASS no run asked the engine line, so no download was answered')
 } finally {
   await stopService(proofHome, 'local-gguf')
   await new Promise<void>(resolve => hub.close(() => resolve()))

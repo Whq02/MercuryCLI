@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import './fixtures/loopbackFetch.ts'
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
 import { createServer } from 'node:net'

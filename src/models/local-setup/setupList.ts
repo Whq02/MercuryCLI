@@ -16,7 +16,7 @@ import { tensorFoldHasNativeEngine } from '../../platform/host-os/tensorfold.js'
 import { isCopyeditModel } from '../../tools/copyedit/engines/table.js'
 import { GGUF_CACHE_WORDS, ggufFitRowWords, ggufWindowWords, readGgufMachine, type GgufMachine } from './ggufFit.js'
 import { foundGgufs, GGUF_FOUND_WORDS } from './ggufFound.js'
-import { folderGgufModel, ggufLocalRecipe, ggufPlanOf, ggufRowName, hubGgufModel, listGgufModels, localGgufHeader, type GgufModel, type GgufSizing } from './ggufModels.js'
+import { folderGgufModel, ggufLocalRecipe, ggufPlanOf, ggufRowName, hubGgufModel, listGgufModels, localGgufHeaders, type GgufModel, type GgufSizing } from './ggufModels.js'
 import type { GgufPick, GgufSetupIo } from './ggufRoad.js'
 import { availableGgufMemory, GGUF_IDLE_SECONDS } from './ggufServer.js'
 import { ggufServiceOf, rememberedServers, rememberServerAddress } from './ggufServers.js'
@@ -47,7 +47,6 @@ interface SetupHeading { group: SetupGroup; status: string; act?: { value: strin
 export interface SetupGroupRead { heading: SetupHeading; rows: SetupRow[] }
 export interface SetupMachine { line: string; machine: GgufMachine; engines: LlamaEngine[]; ollama: boolean }
 
-const pinnedBuild = Number(LLAMACPP_RELEASE.build.slice(1))
 const place = (platform: NodeJS.Platform): string => (platform === 'darwin' ? 'THIS MAC' : platform === 'win32' ? 'THIS PC' : 'THIS MACHINE')
 const hostOf = (root: string): string => root.replace(/^https?:\/\//, '')
 const sum = (rows: readonly { recipe: HostRecipe }[]): number => rows.reduce((total, row) => total + row.recipe.weightsGb * 1e9, 0)
@@ -64,9 +63,9 @@ export async function readSetupMachine(seam: GgufSetupIo = {}): Promise<SetupMac
   return { line, machine, engines, ollama: ollama.found !== 'none' }
 }
 
-function sizing(header: GgufModel['header'], setup: SetupMachine, io: { totalMemoryBytes: number; platform: NodeJS.Platform }): GgufSizing {
-  const known = header === undefined ? undefined : llamaEngineFor(setup.engines, [header]).known
-  const build = known?.engine.build ?? (llamaReleaseAsset(io.platform, process.arch) !== undefined ? pinnedBuild : undefined)
+function sizing(headers: GgufModel['headers'], setup: SetupMachine, io: { totalMemoryBytes: number; platform: NodeJS.Platform }): GgufSizing {
+  const known = headers === undefined || headers.length === 0 ? undefined : llamaEngineFor(setup.engines, headers).known
+  const build = known?.engine.build ?? (llamaReleaseAsset(io.platform, process.arch) !== undefined ? Number(LLAMACPP_RELEASE.build.slice(1)) : undefined)
   return { machineBytes: io.totalMemoryBytes, platform: io.platform, machine: setup.machine, ...(build !== undefined ? { build } : {}) }
 }
 
@@ -108,7 +107,7 @@ export async function readSetupBank(setup: SetupMachine, seam: GgufSetupIo = {})
   if (folder === undefined) return { heading: { group: 'bank', status: `no Bank folder · ${join(io.home, 'mercury-model-bank')} is made on the first pull` }, rows: [folderRow] }
   const sized = async (recipe: HostRecipe, directory: string): Promise<GgufModel> => {
     try {
-      return await folderGgufModel(recipe, directory, sizing(await localGgufHeader(join(directory, recipe.weightFile!), io.signal), setup, io), io.signal)
+      return await folderGgufModel(recipe, directory, sizing(await localGgufHeaders(directory, recipe.weightFile!, io.signal), setup, io), io.signal)
     } catch (error) {
       io.signal?.throwIfAborted()
       return failedModel(recipe, error)
@@ -139,7 +138,7 @@ async function pinnedSuggestions(setup: SetupMachine, seam: GgufSetupIo): Promis
   let said: string | undefined
   const sized = async (repo: string, revision: string, recipe: HostRecipe): Promise<GgufModel> => {
     const first = await hubGgufModel(repo, revision, recipe, { ...options, machineBytes: io.totalMemoryBytes, platform: io.platform })
-    return first.header === undefined ? first : hubGgufModel(repo, revision, recipe, { ...options, ...sizing(first.header, setup, io) })
+    return first.headers === undefined ? first : hubGgufModel(repo, revision, recipe, { ...options, ...sizing(first.headers, setup, io) })
   }
   for (const recipe of HOST_RECIPES.filter(row => row.engine === 'llamacpp' && row.weightFile !== undefined && row.weightManifest !== undefined && row.weightsGb * 1e9 < setup.machine.limitBytes)) models.push(await sized(recipe.model, recipe.weightManifest!.revision, recipe))
   for (const pin of BOX_RECIPES.filter(row => row.engine === 'llamacpp' && row.files !== undefined && row.downloadGb * 1e9 < setup.machine.limitBytes)) {
@@ -178,8 +177,8 @@ export async function searchSetupHub(query: string, setup: SetupMachine, seam: G
   if (/^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(text)) {
     try {
       const first = await listGgufModels(text, { ...options, machineBytes: io.totalMemoryBytes, platform: io.platform })
-      const header = first.models.find(model => model.header !== undefined)?.header
-      const listing = header === undefined ? first : await listGgufModels(text, { ...options, ...sizing(header, setup, io) })
+      const headers = first.models.find(model => model.headers !== undefined)?.headers
+      const listing = headers === undefined ? first : await listGgufModels(text, { ...options, ...sizing(headers, setup, io) })
       const rows = listing.models.map(model => ggufRow(`hub:${model.recipe.id}`, 'hub', model, { kind: 'gguf', pick: { kind: 'hub', repo: text, revision: listing.revision, model, projectors: listing.projectors } }, 'pull', io.totalMemoryBytes, io.platform))
       return { heading: { group: 'hub', status: `${text} · ${rows.length} GGUF file${rows.length === 1 ? '' : 's'}` }, rows }
     } catch (error) {

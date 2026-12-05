@@ -1,10 +1,11 @@
+import { LOOPBACK_REFUSAL, loopbackFetch, plantOutsideFetch } from './fixtures/loopbackFetch.ts'
 import { proofHome } from '../lib/hermetic.ts'
 import { pinRecorderTerminal } from '../lib/proofHome.ts'
 import { KEY, mountOffscreen, settle, waitFor, type Mounted } from '../lib/settingsPopupHarness.ts'
 import stringWidth from 'string-width'
 import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { ggufBytes, plainModelHeader, qwen4Header } from './fixtures/ggufFixture.mjs'
@@ -106,6 +107,7 @@ let downloads = 0
 let windowWrites = 0
 let switched = ''
 const seam = (port: number, over: Record<string, unknown> = {}): Record<string, unknown> => ({
+  fetchImpl: loopbackFetch,
   home: proofHome,
   configHome: proofHome,
   cwd: proofHome,
@@ -132,6 +134,7 @@ const seam = (port: number, over: Record<string, unknown> = {}): Record<string, 
 async function drive(pick: unknown, answer: (ask: Ask) => Answer, io: Record<string, unknown>): Promise<Drive> {
   const { runGgufChecklist } = await import('../../src/models/local-setup/ggufRoad.ts')
   const run: Drive = { events: [], asks: [], lines: {}, notes: [] }
+  const asked = engineAsked.length
   for await (const event of runGgufChecklist(pick as never, async ask => { run.asks.push(ask as Ask); return answer(ask as Ask) }, io as never)) {
     const row = event as Event
     run.events.push(row)
@@ -139,9 +142,15 @@ async function drive(pick: unknown, answer: (ask: Ask) => Answer, io: Record<str
     if (row.type === 'note') run.notes.push(row.words!)
     if (row.type === 'done') run.done = row
   }
+  if (engineAsked.length > asked) throw new Error(`the engine line asked "${engineAsked.slice(asked).join(' | ')}", which a proof never answers on its own`)
   return run
 }
-const keep = (ask: Ask): Answer => ({ value: ask.choices[0]!.value })
+const engineAsked: string[] = []
+const keep = (ask: Ask): Answer => {
+  if (ask.line !== 'engine') return { value: ask.choices[0]!.value }
+  engineAsked.push(ask.words)
+  return 'stop'
+}
 async function stopServers(): Promise<void> {
   const { stopService } = await import('../../src/tools/engines/project-services/serviceManager.ts')
   await stopService(proofHome, 'local-gguf').catch(() => undefined)
@@ -492,6 +501,51 @@ try {
     forgetGgufServer('http://192.168.1.20:11434')
     expect(!localProbeTargets({}).some(target => target.root === 'http://192.168.1.20:11434'), 'the forgotten address is still probed')
   })
+  await point('18 · a road that turns to the pinned fetch inside a proof is refused in words before anything leaves this machine, and nothing is installed', 'loopbackFetch in scripts/local-setup/fixtures/loopbackFetch.ts, the fetchImpl every local-setup proof hands the road, and fetchLlamaRelease in src/models/local-setup/llamaEngine.ts', async () => {
+    rmSync(capture, { force: true })
+    port = await free()
+    const { LLAMACPP_RELEASE_ASSETS } = await import('../../src/models/tensorfold/adapter/identity.ts')
+    const pinned = LLAMACPP_RELEASE_ASSETS['darwin-arm64']!
+    const asset = { ...pinned, url: 'https://llamacpp.example.invalid/' + pinned.name }
+    const old = engineScript(join(tools, 'brew/llama-server'), '12774')
+    const runtime = join(proofHome, '.local/share/mercury-host/runtime/llama.cpp')
+    plantOutsideFetch(asset.url)
+    try {
+      let fetches = 0
+      const run = await drive({ kind: 'bank', recipe: qwenRecipe }, ask => {
+        if (ask.line !== 'engine') return keep(ask)
+        fetches++
+        return fetches === 1 ? { value: 'fetch' } : 'stop'
+      }, seam(port, { serverCommand: undefined, serverArgs: undefined, which: async () => old, asset }))
+      const refused = run.asks[1]?.words ?? ''
+      expect(refused.includes(`${LOOPBACK_REFUSAL} GET https://llamacpp.example.invalid/${pinned.name}`) && refused.includes('nothing was installed'), `after the fetch the engine line says "${refused}"`)
+      expect(run.done?.reason === 'stopped' && !existsSync(runtime), `the checklist ended ${run.done?.reason}, and ${existsSync(runtime) ? runtime + ' was made' : 'nothing was installed'}`)
+    } finally {
+      rmSync(old, { force: true })
+    }
+  })
+  await point('19 · a split file with a part missing ends on the model line, naming that part and why; no verdict on the engine and no fetch is asked', 'localGgufHeaders in src/models/local-setup/ggufModels.ts, and the engine line of runGgufChecklist (src/models/local-setup/ggufRoad.ts), which offers the fetch only after a real refusal', async () => {
+    const second = join(qwenDir, 'UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf')
+    renameSync(second, second + '.aside')
+    try {
+      const run = await drive({ kind: 'bank', recipe: qwenRecipe }, keep, seam(await free()))
+      const words = run.lines.model?.words ?? ''
+      expect(run.lines.model?.state === 'failed' && words.includes('part 2 of 2 (Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf) was not read: it is not in'), `the model line reads "${words}"`)
+      expect(run.asks.length === 0 && run.done?.reason === 'ended' && !(run.done.words ?? '').includes('engine cannot load'), `the checklist asked "${run.asks.map(ask => ask.words).join(' | ')}" and ended ${run.done?.reason}: ${run.done?.words}`)
+    } finally {
+      renameSync(second + '.aside', second)
+    }
+  })
+
+  for (const build of ['12977', '12969']) {
+    await point(`20 · the engine line judges both parts of the two-part Qwen 4 at llama.cpp b${build}, ${build === '12977' ? 'the pinned build' : 'a build that is not the pin'}, and takes it`, 'localGgufHeaders in src/models/local-setup/ggufModels.ts, handing every part to llamaEngineFor in src/models/local-setup/llamaEngine.ts', async () => {
+      rmSync(capture, { force: true })
+      port = await free()
+      const run = await drive({ kind: 'bank', recipe: qwenRecipe }, ask => (ask.line === 'window' ? 'stop' : keep(ask)), seam(port, { serverArgs: [standIn, '--capture', capture, '--stand-in-build', build] }))
+      expect(run.lines.engine?.state === 'done' && run.lines.engine.words?.includes(`b${build}`) === true, `the engine line reads "${run.lines.engine?.words}"`)
+    })
+    await stopServers()
+  }
 } finally {
   await stopServers()
   await new Promise<void>(resolve => hub.close(() => resolve()))
