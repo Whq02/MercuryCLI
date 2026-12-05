@@ -399,7 +399,8 @@ entry, and posts
 its monthly charge instead). The sweep looks every 5 minutes; nothing
 terminates earlier than two hours. An unanswered pause after setup names its
 cause: `the engine died and the pause went unanswered for 2 hours` or
-`the link dropped and the pause went unanswered for 2 hours`.
+`the link dropped and the pause went unanswered for 2 hours`. The sweep never ends a
+Modal server: asleep it bills nothing, so ending it is yours, with Terminate.
 
 If the vendor's instance list cannot be read to confirm deletion, Mercury never
 claims the pod is gone; it posts
