@@ -222,8 +222,9 @@ function privateGroup(facts: DoorListFacts): LlmHostListGroup {
   return { id: 'host:private', name: 'PRIVATE RECIPES', status: path ? shortFolder(path) + ' · ' + plural(facts.privateFile.recipes.length, 'row') + ' — ↵ changes the file' : 'none — ↵ chooses a file', act: { value: PRIVATE_RECIPES_ROW, words: path ? 'change the file' : 'choose a file' }, folded: true, rows: [] }
 }
 
-function moreGroup(): LlmHostListGroup {
-  const keys = hostVendorKeysWords(HOST_VENDORS.filter(id => id !== 'huggingface').map(id => ({ label: vendorLabel(id), connected: Boolean(vendorKey(id)) })))
+function moreGroup(facts: DoorListFacts): LlmHostListGroup {
+  const fault = (vendor: HostVendorId): 'key' | 'read' | undefined => { const read = facts.reads.get(vendor); return read?.state === 'failed' && (read.status === 401 || read.status === 403) ? 'key' : read?.state === 'failed' || read?.state === 'silent' ? 'read' : undefined }
+  const keys = hostVendorKeysWords(HOST_VENDORS.filter(id => id !== 'huggingface').map(id => ({ label: vendorLabel(id), connected: Boolean(vendorKey(id)), fault: fault(id) })))
   return { id: 'host:more', name: 'MORE', status: 'vendor keys · rent with a budget · a GPU box over SSH · a server already running', folded: true, rows: [
     action('keys', 'Vendor keys →', keys, 'replace, remove or attach a key'),
     action('other', 'More options →', 'Rent a GPU with a budget · a box I can reach by SSH · a server that’s already running · one of my computers · the Bank · private recipes · machines I’m paying for', 'open more options'),
@@ -268,7 +269,7 @@ export function doorList(facts: DoorListFacts): LlmHostList {
     computersGroup(facts),
     bankGroup(facts),
     privateGroup(facts),
-    moreGroup(),
+    moreGroup(facts),
     ...(found ? [found] : []),
   ]
   return { groups, ...(facts.landing ? { landing: facts.landing } : {}) }

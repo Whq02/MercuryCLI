@@ -129,8 +129,8 @@ export function hostSetupEstimate(recipe: { engine?: string; pythonInstall?: str
   return `${engine} · ${weights} · loads ~${loadMinutes} min · ~${total} min total`
 }
 
-export const hostVendorKeysWords = (vendors: readonly { label: string; connected: boolean }[]): string =>
-  'Vendor keys · ' + vendors.map(row => row.label + (row.connected ? ' ✓' : '')).join(' · ')
+export const hostVendorKeysWords = (vendors: readonly { label: string; connected: boolean; fault?: 'key' | 'read' }[]): string =>
+  'Vendor keys · ' + vendors.map(row => row.label + (row.fault === 'key' ? ' · replace key' : row.fault === 'read' ? ' · retry' : row.connected ? ' ✓' : '')).join(' · ')
 
 export const hostMachineName = (vendor: keyof typeof HOST_VENDOR_INFO, id: string): string => HOST_VENDOR_INFO[vendor].resourceWord + ' ' + id
 
