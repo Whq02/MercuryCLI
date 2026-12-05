@@ -189,7 +189,7 @@ section('§3 the wire laws: thinking always on, no forced tool choice, the four 
   check("the receipt names the row as a writer the other way", receiptToOpus5 !== null && receiptToOpus5.text.includes('1 thinking block written by Opus 5.5 stays out of the requests to Opus 5 (the conversation switched models); the model re-plans without it.'), show(receiptToOpus5))
 }
 
-section('§4 thinking.display and its beta ride only when explicitly requested', 'fix applyThinkingDisplay and resolveThinkingDisplaySetting in src/models/roads/anthropic/thinkingDisplay.ts, or modelNarratesInThinkingBlocks in src/models/facts/capabilities.ts')
+section('§4 thinking.display: the summary rides by default on the first-party host; updates and its beta ride only when asked for', 'fix applyThinkingDisplay and resolveThinkingDisplaySetting in src/models/roads/anthropic/thinkingDisplay.ts, or modelNarratesInThinkingBlocks and modelThinkingDisplayDefaultsOmitted in src/models/facts/capabilities.ts')
 {
   const caps = await import('../../src/models/facts/capabilities.ts')
   const { applyThinkingDisplay, resolveThinkingDisplaySetting } = await import('../../src/models/roads/anthropic/thinkingDisplay.ts')
@@ -199,31 +199,34 @@ section('§4 thinking.display and its beta ride only when explicitly requested',
 
   check('the beta token is the vendor\'s', THINKING_DISPLAY_UPDATES_BETA_HEADER === HEADER)
   check('the row narrates in thinking blocks, as Fable 5.1 does (the vendor names both among the seven that write progress updates); Opus 5 and a carrier row do not', caps.modelNarratesInThinkingBlocks(ID) && caps.modelNarratesInThinkingBlocks(`${ID}[1m]`) && !caps.modelNarratesInThinkingBlocks(PREVIOUS) && caps.modelNarratesInThinkingBlocks('claude-fable-5-1') && !caps.modelNarratesInThinkingBlocks('openrouter/anthropic/claude-opus-5-5'))
-  check('unset and blank omit the field; explicit updates and the existing off/unknown spellings keep their behavior', [undefined, '', '  '].every(raw => show(resolveThinkingDisplaySetting(raw)) === show({ display: null, explicit: false })) && show(resolveThinkingDisplaySetting('updates')) === show({ display: 'updates', explicit: true }) && resolveThinkingDisplaySetting('off').display === null && resolveThinkingDisplaySetting('0').display === null && resolveThinkingDisplaySetting('omitted').display === null && show(resolveThinkingDisplaySetting('purple')) === show({ display: 'updates', explicit: true }))
+  check('unset, blank and an unknown value read as the default, summarized; summarized and updates read as asked for; the off spellings keep their meaning', [undefined, '', '  ', 'purple'].every(raw => show(resolveThinkingDisplaySetting(raw)) === show({ display: 'summarized', explicit: false })) && show(resolveThinkingDisplaySetting('summarized')) === show({ display: 'summarized', explicit: true }) && ['updates', '1', 'true'].every(raw => show(resolveThinkingDisplaySetting(raw)) === show({ display: 'updates', explicit: true })) && ['off', '0', 'false', 'none', 'omitted'].every(raw => show(resolveThinkingDisplaySetting(raw)) === show({ display: null, explicit: true })))
+  check('the row hides its thinking text by default, as its [1m] twin and Opus 5 do; Opus 4.6, an undeclared generation and a carrier row do not', caps.modelThinkingDisplayDefaultsOmitted(ID) && caps.modelThinkingDisplayDefaultsOmitted(`${ID}[1m]`) && caps.modelThinkingDisplayDefaultsOmitted(PREVIOUS) && !caps.modelThinkingDisplayDefaultsOmitted('claude-opus-4-6') && !caps.modelThinkingDisplayDefaultsOmitted('claude-opus-5-7') && !caps.modelThinkingDisplayDefaultsOmitted('openrouter/anthropic/claude-opus-5-5'))
   const adaptive = { type: 'adaptive' as const }
   const firstParty = { firstParty: () => true, env: undefined }
   const gateway = { firstParty: () => false, env: undefined }
   let betas: string[] = []
-  const onRow = applyThinkingDisplay(ID, adaptive, betas, firstParty)
-  check('unset on the first-party host emits neither field nor header', onRow === adaptive && betas.length === 0, show({ onRow, betas }))
+  const SUMMARIZED = show({ type: 'adaptive', display: 'summarized' })
+  const onRow = applyThinkingDisplay(ID, adaptive, betas, true, firstParty)
+  check('unset on the first-party host asks for the summary and adds no header', show(onRow) === SUMMARIZED && betas.length === 0, show({ onRow, betas }))
+  check('unset on the first-party host, a request whose reply no one reads: nothing rides', applyThinkingDisplay(ID, adaptive, betas, false, firstParty) === adaptive && betas.length === 0)
+  check('unset on a gateway host: nothing rides (the field may be refused there)', applyThinkingDisplay(ID, adaptive, betas, true, gateway) === adaptive && betas.length === 0)
+  check("an explicit 'summarized' rides every host, with no header", show(applyThinkingDisplay(ID, adaptive, betas, true, { firstParty: () => false, env: 'summarized' })) === SUMMARIZED && betas.length === 0)
+  check('Opus 4.6 returns its summary by default, so nothing is added to its request', applyThinkingDisplay('claude-opus-4-6', adaptive, betas, true, firstParty) === adaptive && applyThinkingDisplay('claude-opus-4-6', adaptive, betas, true, { firstParty: () => true, env: 'summarized' }) === adaptive && betas.length === 0)
+  check("an explicit 'updates' rides every host", show(applyThinkingDisplay(ID, adaptive, betas, true, { firstParty: () => false, env: 'updates' })) === show({ type: 'adaptive', display: 'updates' }) && betas.includes(HEADER))
   betas = []
-  check('unset on a gateway host: nothing rides (the beta may be refused there)', applyThinkingDisplay(ID, adaptive, betas, gateway) === adaptive && betas.length === 0)
-  betas = []
-  check("an explicit 'updates' rides every host", show(applyThinkingDisplay(ID, adaptive, betas, { firstParty: () => false, env: 'updates' })) === show({ type: 'adaptive', display: 'updates' }) && betas.includes(HEADER))
-  betas = []
-  check("an explicit 'off' rides nowhere", applyThinkingDisplay(ID, adaptive, betas, { firstParty: () => true, env: 'off' }) === adaptive && betas.length === 0)
+  check("an explicit 'off' rides nowhere", applyThinkingDisplay(ID, adaptive, betas, true, { firstParty: () => true, env: 'off' }) === adaptive && betas.length === 0)
   const firstPartyUpdates = { firstParty: () => true, env: 'updates' }
   betas = []
-  check('explicit updates emits the field and header on the first-party host', show(applyThinkingDisplay(ID, adaptive, betas, firstPartyUpdates)) === show({ type: 'adaptive', display: 'updates' }) && betas.includes(HEADER))
+  check('explicit updates emits the field and header on the first-party host', show(applyThinkingDisplay(ID, adaptive, betas, true, firstPartyUpdates)) === show({ type: 'adaptive', display: 'updates' }) && betas.includes(HEADER))
   betas = []
-  check('Opus 5 still omits the field under explicit updates', applyThinkingDisplay(PREVIOUS, adaptive, betas, firstPartyUpdates) === adaptive && betas.length === 0)
+  check('Opus 5 still omits the field under explicit updates', applyThinkingDisplay(PREVIOUS, adaptive, betas, true, firstPartyUpdates) === adaptive && betas.length === 0)
   betas = []
-  check('absent or disabled thinking emits no display field under explicit updates', applyThinkingDisplay(ID, undefined, betas, firstPartyUpdates) === undefined && show(applyThinkingDisplay(ID, { type: 'disabled' }, betas, firstPartyUpdates)) === show({ type: 'disabled' }) && betas.length === 0)
+  check('absent or disabled thinking emits no display field, asked for or by default', applyThinkingDisplay(ID, undefined, betas, true, firstPartyUpdates) === undefined && show(applyThinkingDisplay(ID, { type: 'disabled' }, betas, true, firstPartyUpdates)) === show({ type: 'disabled' }) && applyThinkingDisplay(ID, undefined, betas, true, firstParty) === undefined && show(applyThinkingDisplay(ID, { type: 'disabled' }, betas, true, firstParty)) === show({ type: 'disabled' }) && betas.length === 0)
   betas = [HEADER]
-  applyThinkingDisplay(ID, adaptive, betas, firstPartyUpdates)
+  applyThinkingDisplay(ID, adaptive, betas, true, firstPartyUpdates)
   check('explicit updates admits the header once', betas.filter(b => b === HEADER).length === 1)
   betas = []
-  check('an unset request after explicit updates has no remembered field or beta', applyThinkingDisplay(ID, adaptive, betas, firstParty) === adaptive && betas.length === 0)
+  check('an unset request after explicit updates carries the summary and no remembered beta', show(applyThinkingDisplay(ID, adaptive, betas, true, firstParty)) === SUMMARIZED && betas.length === 0)
   check('the fold never mutates the caller\'s thinking object', show(adaptive) === show({ type: 'adaptive' }))
 }
 

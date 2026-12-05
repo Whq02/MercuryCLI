@@ -44,10 +44,10 @@ section('§1 MERCURY_THINKING_DISPLAY=updates, a thinking request per model on t
   check('every other id carries neither: Mythos 5, Opus 5, Sonnet 5, Haiku 5.5, Opus 4.8, Opus 4.6, Sonnet 4.6, Haiku 4.5', OTHERS.every(id => on.rows.some(r => r.asked === id && asksNothing(r))), `${shown(on.rows.filter(row => OTHERS.includes(row.asked) && !asksNothing(row)))} — these ids must not be asked for updates: change modelNarratesInThinkingBlocks in src/models/facts/capabilities.ts`)
 }
 
-section('§2 the switch off: nothing set, and MERCURY_THINKING_DISPLAY=off')
+section('§2 no updates unasked: nothing set on the stand-in\'s base address, which is not first-party, and MERCURY_THINKING_DISPLAY=off')
 {
   const unset = wire(SEVEN, {})
-  check('nothing set: none of the seven carries the display value or the header', unset.failed === '' && unset.rows.length === SEVEN.length && unset.rows.every(row => row.error === '' && asksNothing(row)), unset.failed || `${shown(unset.rows)} — an unset MERCURY_THINKING_DISPLAY must add no display field or header: change resolveThinkingDisplaySetting in src/models/roads/anthropic/thinkingDisplay.ts`)
+  check('nothing set: none of the seven carries a display value or the header', unset.failed === '' && unset.rows.length === SEVEN.length && unset.rows.every(row => row.error === '' && asksNothing(row)), unset.failed || `${shown(unset.rows)} — off the first-party base an unset MERCURY_THINKING_DISPLAY must add no display field or header: change applyThinkingDisplay in src/models/roads/anthropic/thinkingDisplay.ts`)
   const off = wire(SEVEN, { MERCURY_THINKING_DISPLAY: 'off' })
   check('off: none of the seven carries the display value or the header', off.failed === '' && off.rows.length === SEVEN.length && off.rows.every(row => row.error === '' && asksNothing(row)), off.failed || `${shown(off.rows)} — MERCURY_THINKING_DISPLAY=off must add no display field or header: change resolveThinkingDisplaySetting in src/models/roads/anthropic/thinkingDisplay.ts`)
 }
