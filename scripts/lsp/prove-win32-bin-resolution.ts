@@ -76,13 +76,15 @@ section('§3 the project-local probe picks the .cmd sibling under win32')
     rootMarkers: ['package.json'],
     remedy: 'npm i -g svelte-language-server',
   }
-  const live = probeCatalogueEntry(entry, root, ['package.json'], 'always')
-  check(
-    'the live platform (POSIX) keeps the bare shim — it IS the executable there',
-    live.binarySource === 'project-local' && (live.binaryPath ?? '').endsWith('/svelteserver'),
-    `${live.binaryPath ?? 'undefined'} — probeCatalogueEntry in src/integrations/lsp/serverCatalogue.ts must resolve the project-local node_modules/.bin/svelteserver bare name off win32`,
-  )
   const desc = Object.getOwnPropertyDescriptor(process, 'platform')!
+  Object.defineProperty(process, 'platform', { value: 'linux', configurable: true })
+  const posix = probeCatalogueEntry(entry, root, ['package.json'], 'always')
+  Object.defineProperty(process, 'platform', desc)
+  check(
+    'forced POSIX keeps the bare shim — it IS the executable there',
+    posix.binarySource === 'project-local' && /[\\/]svelteserver$/.test(posix.binaryPath ?? ''),
+    `${posix.binaryPath ?? 'undefined'} — probeCatalogueEntry in src/integrations/lsp/serverCatalogue.ts must resolve the project-local node_modules/.bin/svelteserver bare name off win32`,
+  )
   Object.defineProperty(process, 'platform', { value: 'win32', configurable: true })
   try {
     const forced = probeCatalogueEntry(entry, root, ['package.json'], 'always')
@@ -95,7 +97,7 @@ section('§3 the project-local probe picks the .cmd sibling under win32')
     const shimOnly = probeCatalogueEntry(entry, root, ['package.json'], 'always')
     check(
       'forced win32 with only the shim present: the bare name stays the last resort (unchanged)',
-      shimOnly.binarySource === 'project-local' && (shimOnly.binaryPath ?? '').endsWith('/svelteserver'),
+      shimOnly.binarySource === 'project-local' && /[\\/]svelteserver$/.test(shimOnly.binaryPath ?? ''),
       `${shimOnly.binaryPath ?? 'undefined'} — probeCatalogueEntry in src/integrations/lsp/serverCatalogue.ts must still resolve the bare svelteserver when no .cmd sibling exists`,
     )
   } finally {
