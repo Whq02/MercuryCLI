@@ -8,7 +8,7 @@ import { createServer as createNetServer } from 'node:net'
 import { join } from 'node:path'
 import { zipSync } from 'fflate'
 import { FAKE_BIN, FIXTURES, GIB, WIN_16, fakeWorld } from './fixtures/world.ts'
-import { FAKE_LLAMA_REPLY, FAKE_LLAMA_TIMINGS } from './fixtures/fake-llama-server.ts'
+import { FAKE_LLAMA_REPLY, FAKE_LLAMA_TIMINGS, fakeLlamaEnv } from './fixtures/fake-llama-server.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.6' }
 delete process.env.MERCURY_LOCAL_API_KEY
@@ -90,7 +90,7 @@ const QWEN_2B = models.QWEN_2B_GGUF
 const QWEN_4B = models.QWEN_4B_GGUF
 
 function worldWithLlama(prefix: string, opts: { pinned?: boolean; gguf?: boolean; env?: Record<string, string> } = {}): ReturnType<typeof fakeWorld> & { runtimeBin: string; llamaLog: string } {
-  const world = fakeWorld(prefix, { seeds: [], ggufSeeds: opts.gguf === false ? [] : [QWEN_2B.gguf], env: { FAKE_LLAMA_SCRIPT, FAKE_LLAMA_LOG: '', FAKE_TENSORFOLD_BUN: NODE!, ...opts.env } })
+  const world = fakeWorld(prefix, { seeds: [], ggufSeeds: opts.gguf === false ? [] : [QWEN_2B.gguf], env: { FAKE_LLAMA_SCRIPT, FAKE_LLAMA_LOG: '', FAKE_TENSORFOLD_BUN: NODE!, ...fakeLlamaEnv(identity.LLAMACPP_RELEASE), ...opts.env } })
   const runtimeBin = adapterLlama.llamaRuntimeBin(world.home)
   mkdirSync(runtimeBin, { recursive: true })
   if (opts.pinned !== false) copyFileSync(join(FAKE_BIN, 'llama-server'), join(runtimeBin, 'llama-server'))
