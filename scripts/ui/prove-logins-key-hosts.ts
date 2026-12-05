@@ -158,6 +158,17 @@ try {
   check('beside an unnamed endpoint the card says the host is not offered and what lifts it', limited.includes('Beside your unnamed custom endpoint, SambaNova is not offered. Name that endpoint in settings (compatProvider.<name>) to offer it.'), limited.join(' | '))
   check('nothing left loopback but the host lists asked for', strayAddresses.every(address => address.startsWith('https://api.novita.ai/') || address.startsWith(keyHostById('litellm')!.baseUrl)), strayAddresses.join(', '))
 
+  const { writeHostRecord, removeHostRecord } = await import('../../src/models/hosting/store.js')
+  const plainRemove = 'Remove lab: its settings block and its stored key. Environment keys and the server are untouched.'
+  const labBlock = settingsBlock('lab')
+  check('the remove line of an endpoint of your own says what goes and what stays', words.endpointRemoveLine('lab') === plainRemove, words.endpointRemoveLine('lab'))
+  writeEndpoint('lab', { ...labBlock, hostPodId: 'pod-lab' }, configuredCompatEndpoints().find(endpoint => endpoint.name === 'lab'))
+  writeHostRecord({ id: 'pod-lab', name: 'lab', recipe: 'gpt-oss-120b-h100', price: 1, startedAt: new Date().toISOString(), status: 'RUNNING', provider: 'lab' })
+  check('for a server /llmhost started it adds that the server is not ended and where to end it', words.endpointRemoveLine('lab') === `${plainRemove} Its server was started in /llmhost and is not ended by this: end it there.`, words.endpointRemoveLine('lab'))
+  removeHostRecord('pod-lab')
+  check('and once that server is ended the line is the plain one again', words.endpointRemoveLine('lab') === plainRemove, words.endpointRemoveLine('lab'))
+  writeEndpoint('lab', labBlock, configuredCompatEndpoints().find(endpoint => endpoint.name === 'lab'))
+
   console.log("\n3 · in /model a built-in host's group is headed by its label")
   const { namedCompatModelOptions } = await import('../../src/models/roads/openaicompat/compatCatalogue.js')
   const { headingWords } = await import('../../src/models/facts/modelPickerGroups.js')

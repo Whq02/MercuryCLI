@@ -1,5 +1,5 @@
 import { compatKeyEnvName, configuredCompatEndpoints } from '../../roads/openaicompat/compatAccounts.js'
-import { cachedCompatCatalogue, compatEndpointModelIds, refreshCompatCatalogues } from '../../roads/openaicompat/compatCatalogue.js'
+import { cachedCompatCatalogue, compatEndpointModelIds, compatEndpointPodTerminated, refreshCompatCatalogues } from '../../roads/openaicompat/compatCatalogue.js'
 import { storeCompatApiKeyLogin } from '../../roads/openaicompat/compatLogin.js'
 import { CompatProbeError, compatServerBase, inspectCompatServer } from '../../roads/openaicompat/compatProbe.js'
 import { keyHostById, keyHosts, type KeyHost } from '../../hosts/keyHost.js'
@@ -383,7 +383,9 @@ export const ENDPOINT_REMOVE_ROWS = [
 ] as const
 
 export function endpointRemoveLine(name: string): string {
-  return `Remove ${name}: its settings block and its stored key. Environment keys and the server are untouched.`
+  const endpoint = configuredCompatEndpoints().find(entry => entry.name === name)
+  const rented = endpoint?.hostPodId !== undefined && !compatEndpointPodTerminated(endpoint)
+  return `Remove ${name}: its settings block and its stored key. Environment keys and the server are untouched.${rented ? ' Its server was started in /llmhost and is not ended by this: end it there.' : ''}`
 }
 
 export async function removeEndpoint(name: string): Promise<{ ok: boolean; receipt: string }> {
