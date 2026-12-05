@@ -1,7 +1,7 @@
 import type { Message } from '../../../../engine/message-shapes/message.js'
 import { startTimeout, stopTimeout } from '../../../../platform/async/timers.js'
 import { passedOverAs } from '../../../../platform/errors/passedOver.js'
-import type { CompatCompletedToolCall, CompatFault, CompatStreamEvent, CompatStreamOptions, CompatUsage } from '../../../roads/openaicompat/compatChatClient.js'
+import { settledFinishReason, type CompatCompletedToolCall, type CompatFault, type CompatStreamEvent, type CompatStreamOptions, type CompatUsage } from '../../../roads/openaicompat/compatChatClient.js'
 import type { Login, SignInIo } from '../signIn.js'
 import { runtimeBase } from './addresses.js'
 import { FrameError, frames, type Frame } from './eventStream.js'
@@ -256,6 +256,6 @@ export async function* kiroTurn(login: Login, region: string, options: CompatStr
     yield { type: 'stream-fault', fault: { kind: 'truncated-stream', code: 'no-output', message: 'Kiro ended the reply with nothing in it', retryable: !billed } }
     return
   }
-  const reason = filtered ? 'content_filter' : truncated ? 'length' : calls.length > 0 ? 'tool_calls' : 'stop'
+  const reason = filtered ? 'content_filter' : truncated ? 'length' : settledFinishReason(calls.length)
   yield { type: 'finish', reason, rawReason: stopReason ?? reason, toolCalls: calls }
 }
