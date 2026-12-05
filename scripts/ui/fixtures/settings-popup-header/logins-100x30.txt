@@ -7,19 +7,19 @@ next                │ │ Mercury · logins                                   
 files · orchard     │ │ Sign in                                                                  │ │
   ↵ browse          │ │                                                                          │ │
                     │ │ Choose a provider to sign in.                                            │ │
-usage               │ │                                                                          │ │
-  spend —           │ │   OpenAI — ChatGPT subscription or API key                               │ │
-  ctx — · —         │ │ ❯ Anthropic — Claude subscription or Console sign-in / API key           │ │
-  health — run…     │ │     ANTHROPIC_API_KEY (env) …-key                                        │ │
+usage               │ │ / type to search by name or id                                           │ │
+  spend —           │ │                                                                          │ │
+  ctx — · —         │ │   OpenAI — ChatGPT subscription or API key                               │ │
+  health — run…     │ │ ❯ Anthropic — Claude subscription or Console sign-in / API key           │ │
+                    │ │     ANTHROPIC_API_KEY (env) …-key                                        │ │
                     │ │   OpenRouter — browser sign-in or API key                                │ │
                     │ │   Google Gemini — Google sign-in, API key                                │ │
                     │ │   Hugging Face — sign-in or Hub token                                    │ │
                     │ │   Kimi (Moonshot) — device-code sign-in or API key                       │ │
                     │ │   GLM (Z.AI) — API key (general or GLM Coding Plan)                      │ │
-                    │ │   DeepSeek — API key                                                     │ │
-                    │ │   xAI — Grok subscription sign-in or API key                           ↓ │ │
+                    │ │   DeepSeek — API key                                                   ↓ │ │
                     │ │                                                                          │ │
-                    │ │ ↑↓ move · pgup/pgdn page · / find · ↵ select · esc back                  │ │
+                    │ │ ↑↓ select · pgup/pgdn page · ↵ sign in · tab to search · esc back        │ │
                     │ │ click outside closes                                                     │ │
                     │ ╰──────────────────────────────────────────────────────────────────────────╯ │
                     │                                                                              │
