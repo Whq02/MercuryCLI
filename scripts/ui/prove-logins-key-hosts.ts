@@ -464,18 +464,9 @@ try {
   const pageAddress = (id: keyof typeof KEY_PAGES | 'xai-management'): string => id === 'xai-management' ? 'https://console.x.ai/team/default/management-keys' : `https://${KEY_PAGES[id]}`
   const { loginsPickOptions } = await import('../../src/screen/boot-face/BootLoginsScreen.js')
   type LegWalk = { family: string; pick?: string; row?: string; page: keyof typeof KEY_PAGES }
-  const legs: LegWalk[] = [
-    ...(['deepseek', 'mistral', 'zen', 'minimax', 'together', 'cohere', 'groq', 'melious', 'cerebras', 'fireworks', 'qwen', 'bedrock'] as const).map(family => ({ family, page: family })),
-    { family: 'openai', pick: 'openai', row: 'key', page: 'openai' },
-    { family: 'xai', pick: 'xai', row: 'key', page: 'xai' },
-    { family: 'nous', pick: 'nous', row: 'key', page: 'nous' },
-    { family: 'orcarouter', pick: 'orcarouter', row: 'key', page: 'orcarouter' },
-    { family: 'meta', pick: 'meta', row: 'key', page: 'meta' },
-    { family: 'zai', pick: 'zai', row: 'general', page: 'zai' },
-    { family: 'moonshot', pick: 'moonshot', row: 'key', page: 'moonshot' },
-    { family: 'huggingface', pick: 'huggingface', row: 'token', page: 'huggingface' },
-    { family: 'openrouter', pick: 'openrouter', row: 'key', page: 'openrouter' },
-  ]
+  const { KEY_FAMILIES } = await import('../../src/models/sign-in/flow-cards/loginFamilyRows.js')
+  const pickFirst: Record<string, string> = { openai: 'key', xai: 'key', nous: 'key', orcarouter: 'key', meta: 'key', zai: 'general', moonshot: 'key', huggingface: 'token', openrouter: 'key' }
+  const legs: LegWalk[] = KEY_FAMILIES.filter(family => family !== 'gemini').map(family => pickFirst[family] === undefined ? { family, page: family } : { family, pick: family, row: pickFirst[family], page: family })
   const openOn = async (faceName: 'chat popup' | 'boot face', focus: string) => faceName === 'chat popup' ? await chatOn(focus) : await mountOffscreen(shell(React.createElement(BootLoginsScreen as never, { onClose: () => {}, family: focus, fullScene: { columns: 120, rows: 40 } })), 120, 40)
   const closeOn = (faceName: 'chat popup' | 'boot face', mounted: { unmount: () => void }) => { if (faceName === 'chat popup') popupStore.closeSettingsPopup(); mounted.unmount() }
   const toKeyStep = async (mounted: { push: (data: string) => void }, leg: LegWalk) => {
@@ -533,7 +524,7 @@ try {
         if (doorAsked.join() !== pageAddress(leg.page)) wrong.push(`${leg.family}: ${doorAsked.join(', ') || 'nothing'}`)
       } finally { closeOn(faceName, mounted) }
     }
-    check(`${faceName}: each of the ${legs.length} legs that names a key page asked the door once, for exactly its page`, wrong.length === 0, wrong.join(' · '))
+    check(`${faceName}: each of the ${legs.length} legs that names a key page (every KEY_PAGES family but Gemini's, which opens its own) asked the door once, for exactly its page`, wrong.length === 0, `${wrong.join(' · ')} — a leg's key step takes its line from useKeyPageLine (chat) or showKeyLeg (boot face) in src/models/sign-in/flow-cards/keyPage.ts and src/screen/boot-face/logins/keyLegs.ts`)
     doorAsked.length = 0
     const management = await openOn(faceName, 'xai')
     try {
