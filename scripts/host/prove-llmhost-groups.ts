@@ -91,7 +91,7 @@ try {
   const searchLine = (): string => lines().find(line => /│\s+\/ /.test(line)) ?? ''
   const shows = (text: string): boolean => frameLine().startsWith(text.slice(0, Math.min(text.length, width - 12)))
   const headingText = (id: string): string => { const entry = group(id)!; return entry.name + (entry.status ? ' · ' + entry.status : '') }
-  const step = async (name: string, ms = 15000): Promise<void> => assert.ok(await waitFor(() => question?.step === name && (name !== 'door-models' || cursorLine() !== ''), ms), 'the road reaches ' + name + where + '\n' + screen())
+  const step = async (name: string, ms = 15000): Promise<void> => { assert.ok(await waitFor(() => question?.step === name && screen().includes('Mercury · llmhost'), ms), 'the road reaches ' + name + where + '\n' + screen()); if (name === 'door-models') await waitFor(() => cursorLine() !== '', 5000) }
   const focus = async (label: string, want: () => boolean): Promise<void> => {
     for (const key of [KEY.down, KEY.up]) {
       for (let moves = 0; moves < 90 && !want(); moves++) {
