@@ -2,7 +2,7 @@ import { crc32 } from 'node:zlib'
 import type { Seen, StandIn } from '../../lib/signInStandIn.ts'
 
 const OIDC = 'oidc.eu-west-1.amazonaws.com'
-const DEVICE_PAGE = 'device.sso.eu-west-1.amazonaws.com'
+const PORTAL = 'walker.awsapps.com'
 const PROFILE_US = 'arn:aws:codewhisperer:us-east-1:123456789012:profile/WALKERUS1'
 const PROFILE_EU = 'arn:aws:codewhisperer:eu-central-1:123456789012:profile/WALKEREU1'
 const USER_CODE = 'WALK-KIRO'
@@ -98,9 +98,9 @@ export const standIn: StandIn = {
     if (seen.host === OIDC && seen.method === 'POST' && seen.path === '/device_authorization') {
       if (body.clientSecret !== clientSecret || body.startUrl !== 'https://walker.awsapps.com/start') return Response.json({ error: 'invalid_client' }, { status: 401 })
       deviceCode = tools.mint('device')
-      return Response.json({ deviceCode, userCode: USER_CODE, verificationUri: `https://${DEVICE_PAGE}/`, verificationUriComplete: `https://${DEVICE_PAGE}/?user_code=${USER_CODE}`, interval: 1, expiresIn: 600 })
+      return Response.json({ deviceCode, userCode: USER_CODE, verificationUri: `https://${PORTAL}/start/#/device`, verificationUriComplete: `https://${PORTAL}/start/#/device?user_code=${USER_CODE}`, interval: 1, expiresIn: 600 })
     }
-    if (seen.host === DEVICE_PAGE && seen.method === 'GET' && seen.query.get('user_code') === USER_CODE) {
+    if (seen.host === PORTAL && seen.method === 'GET' && seen.path === '/start/') {
       state.approved = true
       return new Response('the AWS page that takes the code')
     }

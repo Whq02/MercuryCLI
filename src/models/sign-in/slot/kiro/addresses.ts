@@ -32,14 +32,25 @@ export function managementUrl(region: string): string {
   return `https://management.${region}.kiro.dev/`
 }
 
+export function portalHost(startUrl: string | undefined): string | undefined {
+  if (startUrl === undefined || !URL.canParse(startUrl)) return undefined
+  const url = new URL(startUrl)
+  const plain = url.protocol === 'https:' && url.username === '' && url.password === '' && url.port === ''
+  return plain && (url.hostname.endsWith('.awsapps.com') || url.hostname.endsWith('.app.aws')) ? url.hostname : undefined
+}
+
 export function kiroHosts(fields: Readonly<Record<string, string>>): readonly string[] {
   const regions = new Set([...BOOTSTRAP_REGIONS, ...GOVCLOUD_REGIONS])
   const oidcRegions = new Set([BUILDER_ID_REGION])
+  const portals = new Set([new URL(BUILDER_ID_START_URL).hostname])
   if (isRegion(fields.region)) regions.add(fields.region)
   if (isRegion(fields.oidcRegion)) oidcRegions.add(fields.oidcRegion)
+  const portal = portalHost(fields.startUrl)
+  if (portal !== undefined) portals.add(portal)
   return [
     new URL(SOCIAL_AUTH).hostname,
     'app.kiro.dev',
+    ...portals,
     ...[...oidcRegions].flatMap(region => [`oidc.${region}.amazonaws.com`, `device.sso.${region}.amazonaws.com`]),
     ...[...regions].flatMap(region => [`management.${region}.kiro.dev`, `runtime.${region}.kiro.dev`]),
   ]

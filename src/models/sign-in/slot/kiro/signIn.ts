@@ -1,5 +1,5 @@
 import { SignInEnded, type GrantPoll, type Login, type SignIn, type SignInFlows, type SignInIo, type SignInUi } from '../signIn.js'
-import { API_KEY_PREFIX, BOOTSTRAP_REGIONS, BUILDER_ID_REGION, BUILDER_ID_START_URL, SOCIAL_AUTH, isRegion, kiroHosts, oidcBase, profileRegion, profileRegions, runtimeBase } from './addresses.js'
+import { API_KEY_PREFIX, BOOTSTRAP_REGIONS, BUILDER_ID_REGION, BUILDER_ID_START_URL, SOCIAL_AUTH, isRegion, kiroHosts, oidcBase, portalHost, profileRegion, profileRegions, runtimeBase } from './addresses.js'
 import { SOCIAL_HEADERS, oidcHeaders } from './identity.js'
 import type { KiroProfile } from './management.js'
 
@@ -180,7 +180,7 @@ export const signIn: SignIn = {
     if (method === 'google' || method === 'github') return socialLogin(ui, io, flows, method)
     if (method === 'builder') return awsLogin(ui, io, flows, 'builder', BUILDER_ID_START_URL, BUILDER_ID_REGION)
     const startUrl = await ui.ask({ name: 'startUrl', label: "Your AWS access portal's Start URL", hint: 'https://…awsapps.com/start' })
-    if (!URL.canParse(startUrl) || new URL(startUrl).protocol !== 'https:') throw new Error(`${startUrl} is not the https address of an AWS access portal; nothing was stored.`)
+    if (portalHost(startUrl) === undefined) throw new Error(`${startUrl} is not the https address of an AWS access portal (….awsapps.com or ….app.aws); nothing was stored.`)
     const oidcRegion = await ui.ask({ name: 'oidcRegion', label: 'The AWS Region of your Identity Center', hint: 'such as us-east-1' })
     if (!isRegion(oidcRegion)) throw new Error(`${oidcRegion} is not an AWS Region; nothing was stored.`)
     return awsLogin(ui, io, flows, 'idc', startUrl, oidcRegion)
