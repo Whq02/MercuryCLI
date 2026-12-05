@@ -11,6 +11,7 @@ import { hyperstackFixture } from './hyperstackFixture.mjs'
 import { verdaFixture } from './verdaFixture.mjs'
 import { digitaloceanFixture } from './digitaloceanFixture.mjs'
 import { gridToPng } from '../ui/gridToPng.ts'
+import { hostListAction, hostListOpen, hostListShown } from './hostList.ts'
 
 if (!process.env.MERCURY_CONFIG_DIR) throw new Error('A scratch MERCURY_CONFIG_DIR is required')
 const option = (name: string) => { const at = process.argv.indexOf(name); return at < 0 ? undefined : process.argv[at + 1] }
@@ -78,16 +79,20 @@ try {
   const until = async (needle: string) => assert.ok(await waitFor(() => mounted!.screen().includes(needle), 30000), 'screen reaches ' + needle + '\n' + mounted!.screen())
   const selected = () => mounted!.lines().find(line => line.includes('› ')) ?? ''
   const select = async (needle: string, key: string = KEY.down) => {
-    for (let n = 0; n < 50; n++) {
-      const before = selected()
-      if (before.includes(needle)) return
-      mounted!.push(key)
-      assert.ok(await waitFor(() => selected() !== before, 3000), 'selection reaches ' + needle + '\n' + mounted!.screen())
+    for (const way of [key, key === KEY.down ? KEY.up : KEY.down]) {
+      for (let n = 0; n < 50 && !selected().includes(needle); n++) {
+        const before = selected()
+        mounted!.push(way)
+        if (!await waitFor(() => selected() !== before, 3000)) break
+      }
     }
-    throw new Error('Choice not found: ' + needle)
+    assert.ok(selected().includes(needle), 'selection reaches ' + needle + '\n' + mounted!.screen())
   }
   const choose = async (needle: string, key: string = KEY.down) => { await select(needle, key); mounted!.push(KEY.enter) }
   const close = async () => { mounted!.push(KEY.esc); assert.ok(await waitFor(() => !popup.isSettingsPopupOpen(), 5000), 'vendor-road settings popup did not close within 5000ms after Esc; check popup close') }
+  const shown = async () => assert.ok(await hostListShown(mounted!), 'the grouped list opens\n' + mounted!.screen())
+  const model = async () => { await shown(); assert.ok(await hostListOpen(mounted!, 'Qwen3.8-27B'), 'the list opens Qwen3.8-27B\n' + mounted!.screen()); await until('WEIGHTS') }
+  const paid = async () => { await shown(); assert.ok(await hostListAction(mounted!, 'RUNNING', 'Machines I’m paying for →'), 'RUNNING offers Machines I’m paying for →\n' + mounted!.screen()) }
   const capture = async (name: string) => {
     if (!frames) return
     writeFileSync(join(frames, name + '.txt'), mounted!.screen())
@@ -96,12 +101,12 @@ try {
     writeFileSync(path, JSON.stringify({ grid, cols: width, rows: 44 }))
     await gridToPng(path, join(frames, name + '.png'))
   }
-  open(); await mount(120); await until('Which model?'); await choose('Qwen3.8-27B'); await until('WEIGHTS')
+  open(); await mount(120); await model()
   check('WHERE offers all seven disconnected vendors', ['Connect Runpod', 'Connect Vast.ai', 'Connect Lambda', 'Connect Hugging Face', 'Connect Hyperstack', 'Connect Verda', 'Connect DigitalOcean'].every(label => mounted!.screen().includes(label)))
   const { vendorClient, runpodOnly } = await import('../../src/models/hosting/vendors/client.ts')
   await capture('120-three-vendors')
   await close(); mounted!.unmount(); await mount(80)
-  open(); await until('Which model?'); await choose('Qwen3.8-27B'); await until('WEIGHTS'); await capture('80-three-vendors')
+  open(); await model(); await capture('80-three-vendors')
   for (const [vendor, label, fixture] of [['vast', 'Vast.ai', vast], ['lambda', 'Lambda', lambda], ['hyperstack', 'Hyperstack', hyperstack], ['verda', 'Verda', verda], ['digitalocean', 'DigitalOcean', digitalocean]] as const) {
     await choose('Connect ' + label); await until(label + ' API key'); mounted!.push(fixture.key); await until('********'); mounted!.push(KEY.enter)
     await until('WEIGHTS'); await select('Rent · ' + label); check(label + ' offers appear after key validation', mounted!.lines().some(line => line.includes('Rent · ' + label) && /\$[\d.]+\/hr/.test(line)))
@@ -136,11 +141,11 @@ try {
       await choose('Stop ·'); await until('Confirm stop'); await choose('Confirm stop'); await until('Stopped · compute ended')
       check('Vast Stop retains the instance and verifies stopped state', vast.state.stops === 1 && vast.state.pods.size === 1 && readHostRecord(record.id)?.status === 'EXITED')
     }
-    await close(); open(); await until('Which model?'); await choose('Machines I’m paying for', KEY.up); await until(record.id)
+    await close(); open(); await paid(); await until(record.id)
     check('Paid machines use the vendor’s own noun for ' + label, mounted!.screen().includes(label + ' instance ' + record.id))
     await choose(record.id); await until('Machine controls'); await choose('Terminate'); await until('Confirm terminate'); await choose('Confirm terminate'); await until('Machine terminated')
     check(label + ' termination uses the right client and verifies absence', fixture.state.deletes === 1 && fixture.state.pods.size === 0 && !readHostRecord(record.id))
-    await close(); open(); await until('Which model?'); await choose('Qwen3.8-27B'); await until('WEIGHTS')
+    await close(); open(); await model()
   }
   await choose('Connect Hugging Face'); await until('Use saved sign-in')
   check('HF reuses the existing login door without a new token dialog', mounted!.screen().includes('Hugging Face sign-in') && mounted!.screen().includes('Sign in') && !mounted!.screen().includes('Hugging Face API key'))
@@ -166,7 +171,7 @@ try {
   check('HF resume uses the endpoint API', await waitFor(() => hf.state.resumes === 1, 5000))
   await choose('Terminate'); await until('Confirm terminate'); await choose('Confirm terminate'); await until('HF endpoint terminated')
   check('HF terminate verifies absence through its own listing', hf.state.deletes === 1 && hf.state.pods.size === 0 && !readHostRecord(hfRecord.id))
-  await close(); open(); await until('Which model?'); await choose('Qwen3.8-27B'); await until('WEIGHTS')
+  await close(); open(); await model()
   fail = true
   await choose('Rent · Vast.ai'); await until('Confirm the hourly price'); await choose('Confirm $')
   check('Failed Vast setup pauses with the instance still billing', await waitFor(() => hostRecords().some(row => row.vendor === 'vast' && row.jobState === 'paused'), 15000) && vast.state.deletes === 1 && vast.state.pods.size === 1)
@@ -174,25 +179,25 @@ try {
   check('Failed Vast setup names the cause, bill and both choices', hostRecords().some(row => row.vendor === 'vast' && row.jobState === 'paused' && row.error?.includes('fixture setup failure') && row.error.includes('/hr still billing') && row.error.includes('Resume or Terminate in /llmhost')))
   await choose('Terminate'); await until('Confirm terminate'); await choose('Confirm terminate'); await until('Machine terminated')
   check('the explicit Terminate deletes the paused Vast instance', vast.state.deletes === 2 && vast.state.pods.size === 0)
-  await close(); open(); await until('Which model?'); await choose('Qwen3.8-27B'); await until('WEIGHTS')
+  await close(); open(); await model()
   await choose('Connect Runpod'); await until('Runpod API key'); mounted!.push(rp.key); await until('********'); mounted!.push(KEY.enter)
   await until('Rent · Vast.ai'); await select('Rent · Runpod')
   for (const label of ['Rent · Runpod', 'Rent · Vast.ai', 'Rent · Lambda', 'Rent · Hugging Face', 'Rent · Hyperstack', 'Rent · Verda', 'Rent · DigitalOcean']) {
-    await close(); open(); await until('Which model?'); await choose('Qwen3.8-27B'); await until('WEIGHTS'); await select(label)
+    await close(); open(); await model(); await select(label)
     check(label + ' has a selectable WHERE rental row', selected().includes(label))
   }
   await capture('80-connected-three-vendors')
   await close(); mounted!.unmount(); await mount(120)
-  open(); await until('Which model?'); await choose('Qwen3.8-27B'); await until('Rent · Runpod'); await capture('120-connected-three-vendors')
+  open(); await model(); await until('Rent · Runpod'); await capture('120-connected-three-vendors')
   await close(); denyVastStock = true
-  open(); await until('Which model?'); await until('Vast.ai: stock unread'); await choose('Qwen3.8-27B'); await until('WEIGHTS')
+  open(); await until('VAST.AI · could not be read'); await model()
   check('Unreadable Vast stock keeps the other rental rows', ['Rent · Runpod', 'Rent · Lambda'].every(label => mounted!.screen().includes(label)))
   await close(); denyVastStock = false; denyVastPods = true
-  open(); await until('Which model?'); await until('Vast.ai: could not be read')
-  await choose('Machines I’m paying for', KEY.up); await until('Vast.ai: unread')
+  open(); await until('Vast.ai unread')
+  await paid(); await until('Vast.ai: unread')
   check('Unreadable paid list is named, not presented as a complete zero', mounted!.screen().includes('Vast.ai: unread'))
   await close(); denyVastPods = false
-  open(); await until('Which model?'); await choose('More options'); await until('Where should the model run?'); await choose('Rent a GPU'); await until('Rent from which vendor?')
+  open(); await shown(); assert.ok(await hostListAction(mounted!, 'MORE', 'More options →'), 'MORE offers More options →\n' + mounted!.screen()); await until('Where should the model run?'); await choose('Rent a GPU'); await until('Rent from which vendor?')
   check('Other options offer all seven vendors', ['Runpod', 'Vast.ai', 'Lambda', 'Hugging Face', 'Hyperstack', 'Verda', 'DigitalOcean'].every(label => mounted!.screen().includes(label)))
   await choose('Lambda'); await until('Optional spending budget'); mounted!.push(KEY.enter); await until('live Lambda stock')
   check('Where-first Lambda stock is never labelled Runpod or Secure Cloud', !mounted!.screen().includes('Secure Cloud') && !mounted!.screen().includes('live Runpod stock'))
