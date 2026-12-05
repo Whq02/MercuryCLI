@@ -674,7 +674,7 @@ async function hostJobServe(run: HostJobRun, { id, initial, options, signal, run
   const switched = await switchRentingSession(record, result.model)
   hostNotice(record, 'ready', hostReadyWords(recipe.label, result.model, record, switched))
   if (switched && modelBefore && modelBefore !== result.model && !record.sessionModelBefore) patchHostRecord(id, { sessionModelBefore: modelBefore, sessionModel: result.model })
-  if (options.keepAlive !== false) {
+  if (options.keepAlive !== false && !api.capabilities.sleeps) {
     const reconnects = 5
     const reconnect = async (why: string): Promise<void> => {
       if (api.capabilities.managed || !target || port === undefined) throw new Error('The ' + vendorResourceWord(vendor) + ' no longer answers: ' + why)
