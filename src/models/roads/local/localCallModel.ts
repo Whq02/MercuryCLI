@@ -255,6 +255,7 @@ export function localLaneProfileFor(record: LocalModelRecord): CompatLaneProfile
     engine: record.server,
     keepsReasoningOnContinuations: () => true,
     toolDeclarationRow: toolDeclarationRowInResult,
+    ...(record.server === 'llamacpp' && record.preservesReasoning === true ? { keepsReasoningHistory: () => true } : {}),
     ...(record.server === 'tensorfold'
       ? {
           keepsReasoningHistory: () => true,

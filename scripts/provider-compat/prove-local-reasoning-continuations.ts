@@ -128,5 +128,36 @@ section('5 · an assistant turn with no text, no kept reasoning and no call neve
   check('the words name what happened', ASSISTANT_THINKING_ONLY_ROW === '(thinking)', 'ASSISTANT_THINKING_ONLY_ROW in src/models/roads/zai/zaiCodec.ts must read (thinking)')
 }
 
+section('6 · a llama.cpp server whose template keeps reasoning through the history gets every turn\'s reasoning back, so the next turn\'s prompt begins as the prompt the server holds')
+{
+  const { probeLlamaCpp } = await import('../../src/models/roads/local/localDiscovery.ts')
+  const { localLaneProfileFor } = await import('../../src/models/roads/local/localCallModel.ts')
+  const QWEN4 = 'Qwen4-35B-A3B-UD-Q4_K_XL'
+  const standIn = (caps: Record<string, unknown> | undefined): typeof fetch =>
+    (async (input: RequestInfo | URL): Promise<Response> => {
+      const url = String(input)
+      const body = url.endsWith('/v1/models')
+        ? { object: 'list', data: [{ id: QWEN4, object: 'model', owned_by: 'llamacpp', meta: { n_ctx_train: 1048576 } }] }
+        : url.endsWith('/props')
+          ? { default_generation_settings: { n_ctx: 1048576 }, build_info: 'b12977-1579b0254', total_slots: 1, ...(caps !== undefined ? { chat_template_caps: caps } : {}) }
+          : undefined
+      return body === undefined ? new Response('{}', { status: 404 }) : new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
+    }) as typeof fetch
+  const wireOf = async (caps: Record<string, unknown> | undefined): Promise<ZaiMessage[]> => {
+    const server = await probeLlamaCpp('http://127.0.0.1:9', { fetchImpl: standIn(caps), env: {} })
+    const record = server?.models.find(row => row.id === QWEN4)
+    if (record === undefined) return []
+    const profile = localLaneProfileFor(record)
+    return assistants(mapMessagesToZai('sys', history, { keepReasoningHistory: profile.keepsReasoningHistory?.(record.id) ?? false, keepReasoningAfterLastUser: profile.keepsReasoningOnContinuations?.(record.id) ?? false }))
+  }
+  const preserving = await wireOf({ supports_preserve_reasoning: true, reasoning_effort_levels: ['low', 'high', 'xhigh'] })
+  check('the server states supports_preserve_reasoning: the turn before the last user question keeps its reasoning', preserving.length === 3 && preserving[0]?.reasoning_content === 'old thought', `${JSON.stringify(preserving.map(row => row.reasoning_content ?? null))} · probeLlamaCpp in src/models/roads/local/localDiscovery.ts must read chat_template_caps.supports_preserve_reasoning onto the record, and localLaneProfileFor in src/models/roads/local/localCallModel.ts must answer keepsReasoningHistory from it`)
+  check('the active turn keeps its reasoning beside it', preserving[1]?.reasoning_content === 'I should read it first' && preserving[2]?.reasoning_content === 'now the edit', `${JSON.stringify(preserving.map(row => row.reasoning_content ?? null))} · keepsReasoningOnContinuations in localLaneProfileFor (src/models/roads/local/localCallModel.ts) must stay on`)
+  const dropping = await wireOf({ supports_preserve_reasoning: false })
+  check('the server states its template does not keep it: only the active turn carries reasoning', dropping.length === 3 && !('reasoning_content' in dropping[0]!) && dropping[2]?.reasoning_content === 'now the edit', `${JSON.stringify(dropping.map(row => row.reasoning_content ?? null))} · localLaneProfileFor in src/models/roads/local/localCallModel.ts must keep the whole history only when the server states supports_preserve_reasoning`)
+  const silent = await wireOf(undefined)
+  check('a server that states no template capabilities: only the active turn carries reasoning', silent.length === 3 && !('reasoning_content' in silent[0]!) && silent[2]?.reasoning_content === 'now the edit', `${JSON.stringify(silent.map(row => row.reasoning_content ?? null))} · localLaneProfileFor in src/models/roads/local/localCallModel.ts must keep the whole history only when the server states supports_preserve_reasoning`)
+}
+
 console.log(failures === 0 ? '\nprove-local-reasoning-continuations: ALL GREEN' : `\nprove-local-reasoning-continuations: ${failures} FAILURE(S)`)
 process.exit(failures === 0 ? 0 : 1)
