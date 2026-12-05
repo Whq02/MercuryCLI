@@ -7,7 +7,6 @@ import { MessageResponse } from '../kit/MessageResponse.js'
 import { ShellProgressMessage } from '../../screen/shell-output/ShellProgressMessage.js'
 import { ShellTimeDisplay } from '../../screen/shell-output/ShellTimeDisplay.js'
 import { OutputLine } from '../../screen/shell-output/OutputLine.js'
-import { ToolCardMarker } from '../../screen/widgets/toolCardMeta.js'
 import type { ProgressMessage } from '../../engine/message-shapes/message.js'
 import type { PowerShellProgress } from '../kit/toolProgress.js'
 import type { ToolResultBlockParam } from '../../engine/message-shapes/wire.js'
@@ -96,11 +95,8 @@ function EmptyRow({ content }: { content: PSResult }): React.ReactNode {
   }
   return (
     <MessageResponse height={1}>
-      <Text>
-        <ToolCardMarker />
-        <Text color={FAINT} dimColor>
-          {content.returnCodeInterpretation ?? '(No output)'}
-        </Text>
+      <Text color={FAINT} dimColor>
+        {content.returnCodeInterpretation ?? '(No output)'}
       </Text>
     </MessageResponse>
   )

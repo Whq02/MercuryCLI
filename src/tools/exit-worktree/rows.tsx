@@ -1,9 +1,6 @@
 import * as React from 'react'
 
-import {
-  ToolCardMarker,
-  toolCardCountColor,
-} from '../../screen/widgets/toolCardMeta.js'
+import { toolCardCountColor } from '../../screen/widgets/toolCardMeta.js'
 import { Box, Text } from '../../screen/themedRenderer.js'
 import type { Output } from './ExitWorktreeTool.js'
 
@@ -16,7 +13,6 @@ function ExitWorktreeResultCard({ output }: { output: Output }): React.ReactNode
   return (
     <Box flexDirection="column">
       <Text>
-        <ToolCardMarker />
         {output.action === 'keep' ? 'Kept worktree' : output.action === 'remove' ? 'Removed worktree' : output.verdict?.status === 'landed' ? 'Folded worktree' : output.verdict?.status === 'merge_blocked' ? 'Fold blocked' : 'Fold set aside'}
         {output.worktreeBranch ? (
           <>

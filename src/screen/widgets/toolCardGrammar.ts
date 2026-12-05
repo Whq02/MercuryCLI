@@ -11,7 +11,6 @@ import type { MercuryThemeTokens } from '../theme/mercuryTokens.js'
 interface CardTone {
   glyph: string
   tone: string
-  marker: boolean
 }
 
 const SUCCESS_MARK = figures === fallbackSymbols ? fallbackSymbols.tick : GLYPH.check
@@ -38,19 +37,19 @@ const CARD_TO_SPINE: Record<string, SnapshotState> = {
 }
 
 export function cardTone(state: string | undefined): CardTone {
-  if (state === 'indeterminate') return { glyph: '?', tone: SECOND, marker: true }
+  if (state === 'indeterminate') return { glyph: '?', tone: SECOND }
   const spine = state !== undefined ? CARD_TO_SPINE[state] : undefined
-  if (spine === undefined) return { glyph: '·', tone: FAINT, marker: true }
+  if (spine === undefined) return { glyph: '·', tone: FAINT }
   const s = STATE_STYLE[spine]
-  return spine === 'ready' ? { glyph: SUCCESS_MARK, tone: s.color, marker: false } : { glyph: s.glyph, tone: s.color, marker: true }
+  return { glyph: spine === 'ready' ? SUCCESS_MARK : s.glyph, tone: s.color }
 }
 
 export function cardToneOf(t: MercuryThemeTokens, state: string | undefined): CardTone {
-  if (state === 'indeterminate') return { glyph: '?', tone: t.textSecondary, marker: true }
+  if (state === 'indeterminate') return { glyph: '?', tone: t.textSecondary }
   const spine = state !== undefined ? CARD_TO_SPINE[state] : undefined
-  if (spine === undefined) return { glyph: '·', tone: t.textMuted, marker: true }
+  if (spine === undefined) return { glyph: '·', tone: t.textMuted }
   const s = stateStyleOf(t, spine)
-  return spine === 'ready' ? { glyph: SUCCESS_MARK, tone: s.color, marker: false } : { glyph: s.glyph, tone: s.color, marker: true }
+  return { glyph: spine === 'ready' ? SUCCESS_MARK : s.glyph, tone: s.color }
 }
 
 export function WithCardTone({
