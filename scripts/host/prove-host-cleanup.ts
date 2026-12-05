@@ -1,6 +1,7 @@
 import './loopbackOnly.ts'
 import assert from 'node:assert/strict'
-import { pinSourceRef } from '../lib/settingsPopupHarness.ts'
+import { pinSourceRef, waitFor } from '../lib/settingsPopupHarness.ts'
+import { hostListRow, hostListSettled, unsettled } from './hostList.ts'
 import { llmhostFixture } from '../providers/lib/llmhostFixture.ts'
 import { runpodFixture, fakeSshRunner } from './runpodFixture.mjs'
 
@@ -40,12 +41,12 @@ try {
     if (loseRecord) removeHostRecord(record.id)
     let billed = false
     const result = await road(async q => {
-      if (q.step === 'door-models') { billed = q.rows?.some(row => row.value === 'pods' && row.label.includes('· 1 ')) ?? false; return 'pods' }
+      if (q.step === 'door-models') { if (!hostListSettled(q.list)) return unsettled(); billed = hostListRow(q.list, 'pod:' + record.id) !== undefined && q.list.groups.find(group => group.id === 'host:running')!.status.startsWith('1 model'); return 'pods' }
       if (q.step === 'paid-pods') { assert.ok(q.rows?.some(row => row.value === record.id && row.label.includes(record.id)), `paid-pods rows missing live pod ${record.id} (loseRecord=${loseRecord}); check paid-pods listing`); return record.id }
       if (q.step === 'pod-controls' || q.step === 'pod-confirm') return 'terminate'
       return null
     }, () => {}, new AbortController().signal)
-    check('paid list names the live billed pod' + (loseRecord ? ' without a local record' : ''), billed)
+    check('RUNNING names the live billed pod' + (loseRecord ? ' without a local record' : ''), billed)
     check('termination verifies absence and removes its provider' + (loseRecord ? ' without a local record' : ''), result.ok && !rp.state.pods.has(record.id) && gone(record.id, record.provider))
   }
   for (const loseRecord of [false, true]) {
@@ -53,7 +54,7 @@ try {
     if (loseRecord) removeHostRecord(record.id)
     await api.terminate(record.id)
     let count = false
-    await road(async q => { if (q.step === 'door-models') count = q.rows?.some(row => row.value === 'pods' && row.label.includes('· 0 ')) ?? false; return null }, () => {}, new AbortController().signal)
+    await road(async q => { if (q.step !== 'door-models') return null; if (!hostListSettled(q.list)) return unsettled(); count = !q.list.groups.some(group => group.id === 'host:running'); await waitFor(() => gone(record.id, record.provider), 5000); return null }, () => {}, new AbortController().signal)
     check('reopening after vendor-side termination removes the ghost endpoint' + (loseRecord ? ' without a local record' : ''), count && gone(record.id, record.provider))
   }
   check('cleanup leaves no fixture pods or local records', rp.state.pods.size === 0 && hostRecords().length === 0)

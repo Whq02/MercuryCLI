@@ -7,6 +7,7 @@ import { runpodFixture, fakeSshRunner, liveCatalogue } from './runpodFixture.mjs
 import { vastFixture } from './vastFixture.mjs'
 import { lambdaFixture } from './lambdaFixture.mjs'
 import { gridToPng } from '../ui/gridToPng.ts'
+import { cursorLine, hostListFocus, hostListRow, hostListSettled, lineShows } from './hostList.ts'
 import type { LlmHostQuestion, LlmHostRoad } from '../../src/models/llm-host/index.ts'
 
 if (!process.env.MERCURY_CONFIG_DIR) throw new Error('A scratch MERCURY_CONFIG_DIR is required')
@@ -63,8 +64,13 @@ try {
   let width = 120, height = 40
   const screen = () => mounted?.screen() ?? ''
   const normal = () => screen().replace(/[│\s]+/g, ' ')
-  const check = (name: string, truth: unknown) => { assert.ok(truth, name + ' (change the first-screen rows in llmHostPopupRequest in src/commands/llmhost/llmhost.tsx or the road in createHostRoad in src/models/hosting/index.ts so this holds)\n' + screen()); checks++; console.log('PASS ' + name) }
-  const step = async (name: string) => assert.ok(await waitFor(() => question?.step === name && screen().includes(question.title.slice(0, 28)), 15000), 'question reaches ' + name + '\n' + screen())
+  const check = (name: string, truth: unknown) => { assert.ok(truth, name + ' (change the groups in doorList in src/models/hosting/doorList.ts, the road in runModelDoor in src/models/hosting/door.ts or createHostRoad in src/models/hosting/index.ts so this holds)\n' + screen()); checks++; console.log('PASS ' + name) }
+  const list = () => question?.step === 'door-models' ? question.list : undefined
+  const group = (id: string) => list()?.groups.find(entry => entry.id === id)
+  const row = (value: string) => hostListRow(list(), value)
+  const headingText = (id: string) => { const entry = group(id)!; return entry.name + (entry.status ? ' · ' + entry.status : '') }
+  const step = async (name: string) => assert.ok(await waitFor(() => question?.step === name && (name === 'door-models' ? cursorLine(mounted!) !== '' : screen().includes(question.title.slice(0, 28))), 15000), 'question reaches ' + name + '\n' + screen())
+  const settled = async () => assert.ok(await waitFor(() => hostListSettled(list()), 15000), 'every vendor answers\n' + screen())
   const selected = () => mounted!.lines().find(line => line.includes('› ')) ?? ''
   const rowText = (row: NonNullable<LlmHostQuestion['rows']>[number]) => row.label.replace(/^─[^\n]*\n/, '').split('\n')[0]!.split(' · ')[0]!.trim()
   let tracked: { plan: LlmHostQuestion; at: number | null } | undefined
@@ -84,6 +90,17 @@ try {
     assert.ok(selected().includes(rowText(rows[target]!)), 'the cursor rests on ' + value + '\n' + screen())
   }
   const choose = async (value: string) => { await select(value); mounted!.push(KEY.enter) }
+  const pick = async (value: string) => {
+    const owner = list()?.groups.find(entry => entry.rows.some(item => item.value === value))
+    assert.ok(owner, 'the list offers ' + value + '\n' + screen())
+    const on = () => lineShows(mounted!, row(value)?.line ?? '\u0000')
+    if (!await hostListFocus(mounted!, on)) {
+      assert.ok(await hostListFocus(mounted!, () => lineShows(mounted!, headingText(owner.id))), 'the cursor reaches ' + owner.name + '\n' + screen())
+      mounted!.push(KEY.right)
+      assert.ok(await hostListFocus(mounted!, on), 'the cursor reaches ' + value + '\n' + screen())
+    }
+    mounted!.push(KEY.enter)
+  }
   const typeSecret = async (secret: string) => { mounted!.push(secret); assert.ok(await waitFor(() => screen().includes('*'.repeat(Math.min(8, secret.length))), 5000), 'the key field masks the entry\n' + screen()); mounted!.push(KEY.enter) }
   const capture = async (name: string) => {
     check(name + ' has intact borders, no render error and no credential', screen().includes('╰') && !screen().includes('RENDER ERROR') && [rp.key, vast.key, lambda.key, 'fixture-stale-vast-key'].every(key => !screen().includes(key)))
@@ -97,25 +114,25 @@ try {
   const open = async () => { question = undefined; popup.openSettingsPopup(llmHostPopupRequest(road)); await step('door-models') }
   const close = async () => { mounted!.push(KEY.esc); assert.ok(await waitFor(() => !popup.isSettingsPopupOpen(), 5000), 'Escape closes\n' + screen()) }
   const mount = async (columns: number, rows: number) => { width = columns; height = rows; mounted = await mountOffscreen(React.createElement(AppStateProvider, {}, React.createElement(ThemeProvider, {}, React.createElement(Box, { flexDirection: 'column', width, height }, React.createElement(SettingsPopupSlot)))), width, height) }
-  const firstRecipe = () => question!.rows!.find(row => row.section === 'MODELS')!
-  const aboveRecipes = (needle: string) => { const text = normal(); const at = text.indexOf(needle); const recipe = text.indexOf(rowText(firstRecipe()) + ' ·'); return at >= 0 && recipe >= 0 && at < recipe }
-  const keysRow = () => question!.rows!.find(row => row.value === 'keys')
-  const podsRow = () => question!.rows!.find(row => row.value === 'pods')!
-  const noStockRows = () => question!.rows!.filter(row => row.section === 'MODELS' && row.label.includes('no stock'))
+  const pods = /fixture-orphan|fixture-unlinked|7001/
+  const outsideRunning = () => list()!.groups.filter(entry => entry.id !== 'host:running').flatMap(entry => entry.rows)
+  const watched = (id: string) => group(id)!.rows.some(entry => entry.dim === true && entry.weights === 'out of stock · ↵ watches')
+  const running = (count: number) => waitFor(() => group('host:running')?.status.startsWith(count + ' models') === true, 15000)
 
   await mount(120, 40)
   await open()
+  await settled()
   await capture('120x40-first-screen')
-  check('the first screen opens on the model list with no key pressed', question!.step === 'door-models' && selected().length > 0)
-  check('key controls name connected vendors and the action for a refused key', keysRow() !== undefined && normal().includes('Vendor keys · Runpod ✓ · Vast.ai · replace key') && aboveRecipes('Vendor keys ·'))
-  check('an incomplete paid count leads to details without a partial total on the row', podsRow().label === 'Machines I’m paying for →' && aboveRecipes('Machines I’m paying for →') && hostRecords().every(record => record.id !== 'fixture-orphan'))
-  check('lost-record and de-registered pods are not promoted to model rows', !question!.rows!.some(row => row.section === 'MODELS' && row.label.includes('running on Runpod pod')))
-  check('the refused Vast.ai key keeps its one-line notice and its detail row', normal().includes('Vast.ai: could not be read (HTTP 401) · replace the key to reconnect') && question!.rows!.some(row => row.value === 'vendor-error:vast'))
-  check('a no-stock model names the shapes and the vendors whose stock was read, never the bare words', noStockRows().length > 0 && noStockRows().every(row => row.label.includes('no stock on Runpod · watch →')) && !question!.rows!.some(row => row.label.includes('no stock · watch →')))
-  check('a running machine is never counted as stock', !question!.rows!.some(row => row.section === 'MODELS' && row.label.includes('in stock') && /fixture-orphan|fixture-unlinked|7001/.test(row.label)))
+  check('the first screen opens on the grouped list with the cursor on a row and no key pressed', question!.step === 'door-models' && cursorLine(mounted!) !== '')
+  check('the refused Vast.ai key says so in its heading, and ↵ there replaces it', group('host:vast')?.status === 'key refused (HTTP 401) — ↵ replaces it' && normal().includes('VAST.AI · key refused (HTTP 401) — ↵ replaces it'))
+  check('the key controls under MORE name the connected vendors and the action for the refused key', row('keys')?.line.startsWith('Vendor keys · Runpod ✓ · Vast.ai · replace key · Lambda') === true)
+  check('an incomplete account list names the unread vendor straight after RUNNING’s count, before any figure', group('host:running')?.status.startsWith('2 models · Vast.ai unread') === true && hostRecords().every(record => record.id !== 'fixture-orphan'))
+  check('lost-record and de-registered pods stand only under RUNNING, never as a model row', outsideRunning().every(entry => !entry.value.startsWith('pod:') && !pods.test(entry.line)) && ['pod:fixture-orphan', 'pod:fixture-unlinked'].every(value => group('host:running')!.rows.some(entry => entry.value === value)))
+  check('a model with no stock stands dimmed under the vendor whose stock was read, and ↵ watches it', watched('host:runpod'))
+  check('a running machine is never counted as stock', !group('host:runpod')!.rows.some(entry => entry.dim !== true && pods.test(entry.line)))
   check('opening the first screen rents nothing', rp.state.creates === 0 && vast.state.creates === 0 && lambda.state.creates === 0 && queued.length === 0)
 
-  await choose('keys'); await step('door-keys')
+  await pick('keys'); await step('door-keys')
   await capture('120x40-vendor-keys')
   check('the vendor-keys row opens the existing key controls: one row per saved key, a connect row for the rest, no Hugging Face row without a sign-in', question!.rows!.some(row => row.value === 'key:vast' && row.label === 'Vast.ai · Replace key / Remove key') && question!.rows!.some(row => row.value === 'key:runpod' && row.label === 'Runpod · Replace key / Remove key') && question!.rows!.some(row => row.value === 'connect:lambda' && row.label === 'Connect Lambda →') && !question!.rows!.some(row => row.value === 'key:huggingface'))
   await choose('key:vast'); await step('host-key-manage')
@@ -125,43 +142,44 @@ try {
   check('the replacement is checked before the saved key changes', question!.willRun.includes('checked before replacing') && question!.secret === true)
   await typeSecret(vast.key)
   await step('door-models')
-  assert.ok(await waitFor(() => normal().includes('Vast.ai ✓'), 15000), 'the first screen reopens with Vast.ai connected\n' + screen())
+  assert.ok(await waitFor(() => group('host:vast')?.status.startsWith('key connected') === true, 15000), 'the first screen reopens with Vast.ai connected\n' + screen())
+  await settled()
   await capture('120x40-first-screen-reconnected')
-  check('the replaced key is saved and the notice disappears', vendorKey('vast') === vast.key && normal().includes('Vendor keys · Runpod ✓ · Vast.ai ✓') && !normal().includes('could not be read') && !question!.rows!.some(row => row.value === 'vendor-error:vast'))
-  check('the reconnected vendor joins the live machine count', /Machines I’m paying for · 3 · 3 running/.test(normal()) && !hostRecords().some(record => record.id === '7001'))
-  check('the no-stock words now name both vendors whose stock was read', noStockRows().length > 0 && noStockRows().every(row => row.label.includes('no stock on Runpod, Vast.ai · watch →')))
-  await choose('pods'); await step('paid-pods')
+  check('the replaced key is saved and the refusal is gone', vendorKey('vast') === vast.key && row('keys')?.line.startsWith('Vendor keys · Runpod ✓ · Vast.ai ✓') === true && !normal().includes('refused'))
+  check('the reconnected vendor joins the live machine count', await running(3) && !hostRecords().some(record => record.id === '7001'))
+  check('a model with no stock now stands dimmed under both vendors whose stock was read', watched('host:runpod') && watched('host:vast'))
+  await pick('pods'); await step('paid-pods')
   await capture('120x40-machines')
   check('Machines I’m paying for lists the lost-record Runpod pod and the Vast.ai instance, both running', question!.rows!.some(row => row.value === 'fixture-orphan' && row.label.includes('Orphan machine') && row.label.includes('running')) && question!.rows!.some(row => row.value === 'vast:7001' && row.label.includes('running')) && question!.found.includes('Runpod: 2 pods') && question!.found.includes('Vast.ai: 1 instances'))
   await choose('fixture-orphan'); await step('pod-controls')
   check('the lost-record pod reaches the existing machine controls, with Stop and Terminate', question!.rows!.some(row => row.value === 'stop') && question!.rows!.some(row => row.value === 'terminate'))
   await close()
 
-  await open(); await choose('keys'); await step('door-keys'); await choose('key:vast'); await step('host-key-manage'); await choose('remove'); await step('host-key-remove')
+  await open(); await settled(); await pick('keys'); await step('door-keys'); await choose('key:vast'); await step('host-key-manage'); await choose('remove'); await step('host-key-remove')
   check('removal asks once more and says what keeps billing', question!.found.includes('Rented machines and disks keep billing') && question!.rows!.some(row => row.value === 'remove'))
   await choose('remove'); await step('door-models')
-  assert.ok(await waitFor(() => normal().includes('Vast.ai · Lambda'), 15000), 'the first screen reopens with Vast.ai disconnected\n' + screen())
-  check('removing the key stops account reads without changing vendor resources', vendorKey('vast') === undefined && normal().includes('Vendor keys · Runpod ✓ · Vast.ai · Lambda') && /Machines I’m paying for · 2 · 2 running/.test(normal()) && vast.state.deletes === 0 && vast.state.stops === 0)
-  await choose('keys'); await step('door-keys')
+  assert.ok(await waitFor(() => group('host:vast')?.status === 'no key — ↵ attaches one', 15000), 'the first screen reopens with Vast.ai disconnected\n' + screen())
+  check('removing the key stops account reads without changing vendor resources', vendorKey('vast') === undefined && row('keys')?.line.startsWith('Vendor keys · Runpod ✓ · Vast.ai · Lambda') === true && await running(2) && vast.state.deletes === 0 && vast.state.stops === 0)
+  await pick('keys'); await step('door-keys')
   check('a disconnected vendor is offered a connect row in the key controls', question!.rows!.some(row => row.value === 'connect:vast' && row.label === 'Connect Vast.ai →') && !question!.rows!.some(row => row.value === 'key:vast'))
   await choose('connect:vast'); await step('vast-key')
   await typeSecret(vast.key)
   await step('door-models')
-  assert.ok(await waitFor(() => normal().includes('Vast.ai ✓'), 15000), 'the first screen reopens with Vast.ai reconnected\n' + screen())
-  check('connecting saves the checked key and reads the account again', vendorKey('vast') === vast.key && /Machines I’m paying for · 3 · 3 running/.test(normal()))
+  check('connecting saves the checked key and reads the account again', vendorKey('vast') === vast.key && await running(3))
   await close()
   mounted!.unmount(); mounted = undefined
 
   await mount(80, 24)
   await open()
+  await settled()
   await capture('80x24-first-screen')
-  check('80×24 keeps account actions above the recipes', aboveRecipes('Machines I’m paying for ·') && aboveRecipes('Vendor keys ·') && /Machines I’m paying for · 3 · 3 running/.test(normal()) && normal().includes('Vendor keys · Runpod ✓ · Vast.ai ✓'))
-  check('at 80×24 the cursor still starts on the first recipe, not on the account rows', selected().includes(rowText(firstRecipe())))
-  await choose('keys'); await step('door-keys')
+  check('80×24 opens with RUNNING first and the machines billed now', list()!.groups[0]?.id === 'host:running' && await running(3) && normal().includes('RUNNING · 3 models'))
+  check('at 80×24 the cursor starts on the first row of the first group', cursorLine(mounted!).includes(group('host:running')!.rows[0]!.name.slice(0, 10)))
+  await pick('keys'); await step('door-keys')
   await capture('80x24-vendor-keys')
   check('at 80×24 the key controls open from the first screen', question!.rows!.some(row => row.value === 'key:vast'))
   await choose('back'); await step('door-models')
-  check('Back returns to the model list without re-reading or renting', question!.step === 'door-models' && rp.state.creates === 0 && vast.state.creates === 0)
+  check('Back returns to the model list without renting', question!.step === 'door-models' && rp.state.creates === 0 && vast.state.creates === 0)
   await close()
   mounted!.unmount(); mounted = undefined
 

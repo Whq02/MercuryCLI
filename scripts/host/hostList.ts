@@ -1,4 +1,10 @@
 import { KEY, waitFor, type Mounted } from '../lib/settingsPopupHarness.ts'
+import type { LlmHostList, LlmHostListRow } from '../../src/models/llm-host/index.ts'
+
+export const hostListSettled = (list: LlmHostList | undefined): list is LlmHostList => list !== undefined && list.groups.every(group => !/\breading\b/.test(group.status))
+export const hostListRow = (list: LlmHostList | undefined, value: string): LlmHostListRow | undefined => list?.groups.flatMap(group => group.rows).find(row => row.value === value)
+export const unsettled = (): Promise<never> => new Promise(() => {})
+export const modelScreenSettled = (plan: { found: string }): boolean => !/^reading .*…$/m.test(plan.found)
 
 export const cursorLine = (mounted: Mounted): string => mounted.lines().find(line => line.includes('❯')) ?? ''
 export const searchLine = (mounted: Mounted): string => mounted.lines().find(line => /│\s+\/ /.test(line)) ?? ''
