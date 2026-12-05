@@ -4,6 +4,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
+import { relativeSlashed } from '../lib/platformPath.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 const J = (...parts: string[]): string => parts.join('')
@@ -42,7 +43,7 @@ const productFiles = (dir: string): string[] =>
   })
 const PUBLISHED_HISTORY = 'src/commands/update-notes/changelogArchive.ts'
 const files = productFiles(join(REPO, 'src'))
-const sources = new Map(files.map(path => [relative(REPO, path), readFileSync(path, 'utf8')]).filter(([rel]) => rel !== PUBLISHED_HISTORY))
+const sources = new Map(files.map(path => [relativeSlashed(REPO, path), readFileSync(path, 'utf8')]).filter(([rel]) => rel !== PUBLISHED_HISTORY))
 
 section('§1 the two env names left the registry and no source file spells them')
 {

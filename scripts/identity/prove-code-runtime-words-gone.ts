@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
-import { join, relative, resolve, sep } from 'node:path'
+import { join, resolve } from 'node:path'
+import { relativeSlashed } from '../lib/platformPath.ts'
 import { CODE_TOOL_SPELLINGS } from './forbidden-code-tool.js'
 
 const root = resolve(import.meta.dir, '../..')
@@ -9,7 +10,7 @@ const hits: string[] = []
 const walked: string[] = []
 const files: string[] = []
 function walk(path: string): void {
-  const rel = relative(root, path)
+  const rel = relativeSlashed(root, path)
   if (rel === 'src/commands/update-notes/changelogArchive.ts' || rel === 'scripts/identity/forbidden-code-tool.ts') return
   if (rel) walked.push(rel)
   if (statSync(path).isDirectory()) {
@@ -21,7 +22,7 @@ function walk(path: string): void {
 for (const path of process.argv.slice(2).length ? process.argv.slice(2) : ['src', 'scripts', 'docs', 'design-system']) walk(resolve(root, path))
 const asked = spawnSync('git', ['-C', root, 'check-ignore', '-z', '--stdin'], { input: walked.join('\0'), encoding: 'utf8', maxBuffer: 1 << 28 })
 const ignored = new Set(asked.status === 0 ? asked.stdout.split('\0') : [])
-const underIgnored = (rel: string): boolean => rel.split(sep).some((_, at, parts) => ignored.has(parts.slice(0, at + 1).join(sep)))
+const underIgnored = (rel: string): boolean => rel.split('/').some((_, at, parts) => ignored.has(parts.slice(0, at + 1).join('/')))
 for (const rel of files) {
   if (underIgnored(rel)) continue
   const text = readFileSync(join(root, rel), 'utf8').toLowerCase()

@@ -119,7 +119,7 @@ console.log('entering a provider key has one home: /logins')
       resolveBraveSearchApiKey({} as NodeJS.ProcessEnv)?.key === 'brave-stored-key-0014' &&
       resolveTavilyApiKey({} as NodeJS.ProcessEnv)?.key === 'tavily-stored-key-0015'
     const shaAfter = createHash('sha256').update(readFileSync(secretsFile)).digest('hex')
-    check('a key written in the base store format for every key-leg family and all four env-road FORK lanes is read byte for byte with sha256 unchanged', allMatch && shaBefore === shaAfter && (statSync(secretsFile).mode & 0o777) === 0o600, 'fix the stored-key readers in src/models/sign-in/account-ledger/providerSecrets.ts (or the resolve*ApiKey readers under src/models/roads and src/tools/engines/web-search) so every seeded key reads back unchanged and the file is never rewritten')
+    check('a key written in the base store format for every key-leg family and all four env-road FORK lanes is read byte for byte with sha256 unchanged', allMatch && shaBefore === shaAfter && (process.platform === 'win32' || (statSync(secretsFile).mode & 0o777) === 0o600), 'fix the stored-key readers in src/models/sign-in/account-ledger/providerSecrets.ts (or the resolve*ApiKey readers under src/models/roads and src/tools/engines/web-search) so every seeded key reads back unchanged and the file is never rewritten')
     rmSync(secretsFile, { force: true })
 
     const registry = await import(movedRegistryPath)

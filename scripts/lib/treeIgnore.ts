@@ -2,10 +2,11 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { slashed } from './platformPath.ts'
 
 export function hermeticGitEnv(scratch: string, env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const config = join(scratch, 'git-config')
-  writeFileSync(config, `[core]\n\texcludesFile = ${join(scratch, 'no-ignore-file')}\n`)
+  writeFileSync(config, `[core]\n\texcludesFile = ${slashed(join(scratch, 'no-ignore-file'))}\n`)
   return { ...env, GIT_CONFIG_GLOBAL: config, GIT_CONFIG_NOSYSTEM: '1' }
 }
 

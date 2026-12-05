@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { readdirSync, readFileSync, statSync } from 'node:fs'
-import { join, relative } from 'node:path'
+import { join } from 'node:path'
+import { relativeSlashed } from '../lib/platformPath.ts'
 import ts from 'typescript'
 
 const ROOT = join(import.meta.dir, '..', '..')
@@ -367,7 +368,7 @@ console.log('============================================================')
 }
 
 const files = collectFiles()
-const allSentences = files.flatMap(abs => extractSentencesFromSource(relative(ROOT, abs), readFileSync(abs, 'utf8')))
+const allSentences = files.flatMap(abs => extractSentencesFromSource(relativeSlashed(ROOT, abs), readFileSync(abs, 'utf8')))
 check(
   `§1 scanned ${files.length} files (${allSentences.length} user-visible sentences)`,
   files.length >= 30 && allSentences.length >= 400,
