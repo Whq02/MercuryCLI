@@ -269,15 +269,28 @@ try {
   }
 
   await mount(120, 40)
-  const race = (rows: string[], initial: string): LlmHostQuestion => ({ step: 'door-model', title: 'Race fixture', found: '', willRun: '', initial, rows: rows.map(value => ({ value, label: value + ' row' })) })
+  const { default: screens } = await import('../../src/screen/renderer/instances.ts')
+  const paints = (): { holdForSettle(): void; releaseSettleHold(flush: boolean): void } => ([...screens.values()].at(-1) as unknown as { scheduler: { holdForSettle(): void; releaseSettleHold(flush: boolean): void } }).scheduler
+  const race = (title: string, rows: string[], initial: string): LlmHostQuestion => ({ step: 'door-model', title, found: '', willRun: '', initial, rows: rows.map(value => ({ value, label: value + ' row' })) })
   let reask: ((question: LlmHostQuestion) => Promise<string | null>) | undefined
-  popup.openSettingsPopup(llmHostPopupRequest(async ask => { reask = ask; await ask(race(['alpha', 'bravo', 'charlie'], 'alpha')); return { ok: true, words: 'done' } }))
+  popup.openSettingsPopup(llmHostPopupRequest(async ask => { reask = ask; await ask(race('Race fixture', ['alpha', 'bravo', 'charlie'], 'alpha')); return { ok: true, words: 'done' } }))
   const chosen = (): string => lines().find(line => line.includes('› ')) ?? ''
+  const pause = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
   assert.ok(await waitFor(() => chosen().includes('alpha row'), 5000), 'the race fixture opens on alpha row\n' + screen())
-  void reask!(race(['zulu', 'alpha', 'bravo', 'charlie'], 'zulu')); mounted!.push(KEY.down)
-  const repainted = await waitFor(() => screen().includes('zulu row'), 3000)
-  await new Promise(resolve => setTimeout(resolve, 200))
-  check('a key pressed while a re-asked screen is still unpainted moves from the row the user saw', repainted && chosen().includes('bravo row'))
+  void reask!(race('Race fixture', ['zulu', 'alpha', 'bravo', 'charlie'], 'zulu')); mounted!.push(KEY.down)
+  const unrendered = await waitFor(() => screen().includes('zulu row'), 3000)
+  await pause(200)
+  check('a key pressed while a re-asked screen is still unrendered moves from the row the user saw', unrendered && chosen().includes('bravo row'))
+  void reask!(race('Race fixture two', ['alpha', 'bravo', 'charlie'], 'alpha'))
+  assert.ok(await waitFor(() => screen().includes('Race fixture two') && chosen().includes('alpha row'), 3000), 'the second race fixture opens on alpha row\n' + screen())
+  paints().holdForSettle()
+  void reask!(race('Race fixture two', ['zulu', 'alpha', 'bravo', 'charlie'], 'zulu'))
+  await pause(100)
+  mounted!.push(KEY.down)
+  paints().releaseSettleHold(true)
+  const unpainted = await waitFor(() => screen().includes('zulu row'), 3000)
+  await pause(200)
+  check('a key pressed while a re-asked screen is rendered but not yet painted moves from the row the user saw', unpainted && chosen().includes('bravo row'))
   await close()
   mounted!.unmount(); mounted = undefined
 
