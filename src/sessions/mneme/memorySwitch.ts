@@ -13,8 +13,8 @@ export type MemorySwitchOutcome =
   | { kind: 'overruled'; inForce: MemoryInForce }
   | { kind: 'failed'; error: Error }
 
-const MEMORY_OFF_RECEIPT = 'Memory is off. From your next message nothing is recalled or saved and the memory tools are not offered; what this chat already holds stays. /memory on turns it back on.'
-const MEMORY_ON_RECEIPT = 'Memory is on. From your next message the memory page, your pinned rules and the memory tools are back.'
+const MEMORY_OFF_RECEIPT = 'Memory is off. From your next message nothing is recalled or saved and the memory tools are not offered.\nWhat this chat already holds stays. /memory on turns it back on.'
+const MEMORY_ON_RECEIPT = 'Memory is on. From your next message the memory page, your pinned rules and the memory tools are back.\n/memory off turns it off again.'
 const MEMORY_ON_STEP = '/memory on turns it on'
 
 const word = (on: boolean): string => (on ? 'on' : 'off')
@@ -81,7 +81,7 @@ export function memorySwitchReceipt(outcome: MemorySwitchOutcome): string {
     case 'already':
       return `Memory is already ${word(outcome.on)}.`
     case 'overruled':
-      return `Memory stays ${word(outcome.inForce.on)}: ${outcome.inForce.decidedBy}.`
+      return `Memory stays ${word(outcome.inForce.on)}.\n${outcome.inForce.decidedBy.charAt(0).toUpperCase()}${outcome.inForce.decidedBy.slice(1)}.`
     case 'failed':
       return outcome.error.message
   }

@@ -224,6 +224,8 @@ const storedCount = (result: { data?: unknown }): number => (result.data as { st
 const recall = () => invoke(RecallTool as never, { query: 'garnet ledger view' }, [])
 const pointerCount = (result: { data?: unknown }): number => ((result.data as { pointers?: unknown[] } | undefined)?.pointers ?? []).length
 const saysOffAndOn = (words: string | null | undefined): boolean => typeof words === 'string' && /memory is off/i.test(words) && words.includes('/memory on') && !/\n/.test(words.trim())
+const shown = (receipt: string | undefined): string => (receipt ?? '(no receipt)').split('\n').map(line => `    │ ${line}`).join('\n')
+const twoLines = (words: string): boolean => words.split('\n').length === 2 && words.split('\n').every(line => line.trim() !== '')
 const lookup = (): string[] => lookupFacts('garnet ledger view rendered').map(hit => hit.text)
 
 try {
@@ -243,9 +245,9 @@ try {
 
   section('row 1 · /memory off through the command\'s own call')
   const off = await say('off')
-  console.log(`    │ ${off.receipt ?? '(no receipt)'}`)
+  console.log(shown(off.receipt))
   check('/memory off writes memory.enabled false to the user settings and opens nothing', rawUser().memory?.enabled === false && !off.popup, `${j(rawUser().memory)} · popup ${off.popup}`, FIX_WORDS)
-  check('the receipt says memory is off, from the next message, nothing recalled or saved, the tools not offered, what the chat holds stays, and /memory on', typeof off.receipt === 'string' && off.receipt.startsWith('Memory is off.') && /next message/.test(off.receipt) && /nothing is recalled or saved/.test(off.receipt) && /memory tools are not offered/.test(off.receipt) && /what this chat already holds stays/.test(off.receipt) && off.receipt.includes('/memory on'), String(off.receipt), FIX_WORDS)
+  check('the receipt says memory is off, from the next message, nothing recalled or saved, the tools not offered, what the chat holds stays, and /memory on, on two lines so the screen paints it whole in the chat', typeof off.receipt === 'string' && off.receipt.startsWith('Memory is off.') && /next message/.test(off.receipt) && /nothing is recalled or saved/.test(off.receipt) && /memory tools are not offered/.test(off.receipt) && /What this chat already holds stays/.test(off.receipt) && off.receipt.includes('/memory on') && twoLines(off.receipt), String(off.receipt), FIX_WORDS)
   const offFile = readFileSync(USER_FILE, 'utf8')
   const offAgain = await say('off')
   check('a second /memory off says it is already off and writes nothing', offAgain.receipt === 'Memory is already off.' && readFileSync(USER_FILE, 'utf8') === offFile && !offAgain.popup, String(offAgain.receipt), FIX_WORDS)
@@ -268,14 +270,14 @@ try {
   const journal = (await JournalTool.call({ entry: 'The operator switched memory off.' } as never)).data as { staged: boolean; reason?: string }
   check('Journal refuses and its refusal says memory is off and /memory on turns it on', journal.staged === false && saysOffAndOn(journal.reason), j(journal), FIX_TOOLS)
   const centreOff = (await buildCentreRows('overview', ''))[0]?.overview
-  check('the Memory Centre\'s off row keeps its place and its sentence and gains the next step, /memory on', centreOff?.id === 'facts' && centreOff.state === 'off' && centreOff.detail === `${CENTRE_OFF_SENTENCE} · /memory on turns it on`, j(centreOff), FIX_CENTRE)
+  check('the Memory Centre\'s off row keeps its place and its sentence and opens on the next step, /memory on', centreOff?.id === 'facts' && centreOff.state === 'off' && centreOff.detail === `/memory on turns it on · ${CENTRE_OFF_SENTENCE}`, j(centreOff), FIX_CENTRE)
   await settle(600)
   check('the library\'s bytes are unchanged by all of it', movedSince(before).length === 0, `moved: ${movedSince(before).join(', ')}`)
 
   section('row 1 · /memory on through the command\'s own call')
   const on = await say('on')
-  console.log(`    │ ${on.receipt ?? '(no receipt)'}`)
-  check('/memory on writes memory.enabled true and its receipt names the memory page, the pinned rules and the tools from the next message', rawUser().memory?.enabled === true && typeof on.receipt === 'string' && on.receipt.startsWith('Memory is on.') && /next message/.test(on.receipt) && /memory page/.test(on.receipt) && /pinned rules/.test(on.receipt) && /memory tools/.test(on.receipt), `${j(rawUser().memory)} · ${String(on.receipt)}`, FIX_WORDS)
+  console.log(shown(on.receipt))
+  check('/memory on writes memory.enabled true and its receipt names the memory page, the pinned rules and the tools from the next message', rawUser().memory?.enabled === true && typeof on.receipt === 'string' && on.receipt.startsWith('Memory is on.') && /next message/.test(on.receipt) && /memory page/.test(on.receipt) && /pinned rules/.test(on.receipt) && /memory tools/.test(on.receipt) && on.receipt.includes('/memory off') && twoLines(on.receipt), `${j(rawUser().memory)} · ${String(on.receipt)}`, FIX_WORDS)
   const onAgain = await say('on')
   check('a second /memory on says it is already on', onAgain.receipt === 'Memory is already on.' && !onAgain.popup, String(onAgain.receipt), FIX_WORDS)
 
@@ -351,24 +353,24 @@ try {
   writeFileSync(PROJECT_FILE, `${JSON.stringify({ memory: { enabled: true } })}\n`)
   resetSettingsCache()
   const overruled = await say('off')
-  console.log(`    │ ${overruled.receipt ?? '(no receipt)'}`)
-  check('with the project\'s settings setting memory.enabled true, /memory off lands in the user settings, memory stays on, and the receipt names the project\'s settings', rawUser().memory?.enabled === false && isMnemeEnabled() && typeof overruled.receipt === 'string' && overruled.receipt.startsWith('Memory stays on: the project\'s settings') && overruled.receipt.includes('memory.enabled') && /outrank yours/.test(overruled.receipt), `${j(rawUser().memory)} · ${String(overruled.receipt)}`, FIX_WORDS)
+  console.log(shown(overruled.receipt))
+  check('with the project\'s settings setting memory.enabled true, /memory off lands in the user settings, memory stays on, and the receipt names the project\'s settings', rawUser().memory?.enabled === false && isMnemeEnabled() && typeof overruled.receipt === 'string' && overruled.receipt === 'Memory stays on.\nThe project\'s settings (.mercury/settings.json) set memory.enabled to true, and they outrank yours.', `${j(rawUser().memory)} · ${String(overruled.receipt)}`, FIX_WORDS)
   rmSync(PROJECT_FILE)
   writeFileSync(LOCAL_FILE, `${JSON.stringify({ memory: { enabled: false } })}\n`)
   resetSettingsCache()
   const localOverruled = await say('on')
-  console.log(`    │ ${localOverruled.receipt ?? '(no receipt)'}`)
-  check('with the project\'s local settings setting it false, /memory on lands, memory stays off, and the receipt names them', rawUser().memory?.enabled === true && !isMnemeEnabled() && typeof localOverruled.receipt === 'string' && localOverruled.receipt.startsWith('Memory stays off: the project\'s local settings') && /outrank yours/.test(localOverruled.receipt), `${j(rawUser().memory)} · ${String(localOverruled.receipt)}`, FIX_WORDS)
+  console.log(shown(localOverruled.receipt))
+  check('with the project\'s local settings setting it false, /memory on lands, memory stays off, and the receipt names them', rawUser().memory?.enabled === true && !isMnemeEnabled() && typeof localOverruled.receipt === 'string' && localOverruled.receipt === 'Memory stays off.\nThe project\'s local settings (.mercury/settings.local.json) set memory.enabled to false, and they outrank yours.', `${j(rawUser().memory)} · ${String(localOverruled.receipt)}`, FIX_WORDS)
   const overruledRetain = await retain('the kestrel box sits in rack two')
   check('a memory tool called while a project setting keeps memory off names what decides and offers no /memory on', typeof overruledRetain.refused === 'string' && /memory is off/i.test(overruledRetain.refused) && overruledRetain.refused.includes('the project\'s local settings') && !overruledRetain.refused.includes('/memory on'), j(overruledRetain), FIX_TOOLS)
   const centreOverruled = (await buildCentreRows('overview', ''))[0]?.overview
-  check('the Memory Centre\'s off row then names what decides and offers no /memory on', centreOverruled?.detail === `${CENTRE_OFF_SENTENCE} · the project's local settings decide`, j(centreOverruled), FIX_CENTRE)
+  check('the Memory Centre\'s off row then names what decides and offers no /memory on', centreOverruled?.detail === `the project's local settings decide · ${CENTRE_OFF_SENTENCE}`, j(centreOverruled), FIX_CENTRE)
   rmSync(LOCAL_FILE)
   resetSettingsCache()
   process.env.MERCURY_BARE = '1'
   const lean = await say('on')
-  console.log(`    │ ${lean.receipt ?? '(no receipt)'}`)
-  check('in a session started with --lean, /memory on says memory stays off and names --lean, never the environment variable', !isMnemeEnabled() && typeof lean.receipt === 'string' && lean.receipt.startsWith('Memory stays off: ') && lean.receipt.includes('--lean') && !lean.receipt.includes('MERCURY_BARE'), String(lean.receipt), FIX_WORDS)
+  console.log(shown(lean.receipt))
+  check('in a session started with --lean, /memory on says memory stays off and names --lean, never the environment variable', !isMnemeEnabled() && typeof lean.receipt === 'string' && lean.receipt.startsWith('Memory stays off.\n') && lean.receipt.includes('--lean') && !lean.receipt.includes('MERCURY_BARE'), String(lean.receipt), FIX_WORDS)
   const leanOff = await say('off')
   check('…and /memory off there says it is already off', leanOff.receipt === 'Memory is already off.', String(leanOff.receipt), FIX_WORDS)
   delete process.env.MERCURY_BARE
@@ -377,7 +379,7 @@ try {
   writeFileSync(USER_FILE, '{ "memory": ')
   resetSettingsCache()
   const failed = await say('off')
-  console.log(`    │ ${failed.receipt ?? '(no receipt)'}`)
+  console.log(shown(failed.receipt))
   check('a settings file that cannot be written answers with the settings error\'s own words and claims nothing', typeof failed.receipt === 'string' && failed.receipt.includes(USER_FILE) && /refusing to overwrite/.test(failed.receipt) && !/^Memory is (on|off)\./.test(failed.receipt) && readFileSync(USER_FILE, 'utf8') === '{ "memory": ', String(failed.receipt), FIX_WORDS)
   writeFileSync(USER_FILE, kept)
   resetSettingsCache()
@@ -440,7 +442,7 @@ try {
   }
   const screen = (word: string): string => {
     const ran = spawnSync(process.execPath, [SELF, AS_SCREEN, word], { cwd: PROJECT, env: process.env, encoding: 'utf8' })
-    return `${ran.stdout}`.trim().split('\n').pop() ?? ''
+    return `${ran.stdout}`.trim()
   }
   const chatR = startChat()
   const conversationR = [user('the first message of the chat')] as never
@@ -449,7 +451,7 @@ try {
   const crewBefore = await wireOf(crewOwner, conversationR, turnTools(chatR))
   check('a turn before the switch assembles the five memory tools, and the request planned from them carries the five on a Claude id and a GPT id', j(memoryToolsIn(first.names)) === j(MEMORY_TOOLS) && says(first.wire, MEMORY_TOOLS) && says(crewBefore, MEMORY_TOOLS), j([memoryToolsIn(first.names), first.wire]))
   const screenOff = screen('off')
-  console.log(`    │ the screen's process: ${screenOff}`)
+  console.log(shown(screenOff))
   check('the screen, another process, answers /memory off with its receipt and the user settings read false', screenOff.startsWith('Memory is off.') && rawUser().memory?.enabled === false, screenOff, FIX_WORDS)
   check('no watcher runs here: the runner\'s own cached reading is still on', isMnemeEnabled())
   const next = await runnerTurn(chatR, conversationR)

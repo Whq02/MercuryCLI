@@ -153,7 +153,7 @@ export function factsRow(facts: Pick<OverviewFacts, 'enabled' | 'offStep' | 'ent
       count: NO_DATE,
       newest: NO_DATE,
       state: 'off',
-      detail: `memory is disabled in settings (memory.enabled) — nothing is loaded, saved or looked up · ${facts.offStep}`,
+      detail: `${facts.offStep} · memory is disabled in settings (memory.enabled) — nothing is loaded, saved or looked up`,
       action: null,
     }
   }
