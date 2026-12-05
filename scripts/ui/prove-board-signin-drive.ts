@@ -146,13 +146,13 @@ try {
       const sends: Send[] = kind === 'face' || kind === 'roster' ? [] : [faceGate(SHIFT_RIGHT), gate('+ new · n', kind === 'session' ? 'n' : 'm')]
       if (kind === 'session') sends.push(gate('← back', SHIFT_LEFT), gate('status & title', 'm'))
       if (kind === 'roster') {
-        sends.push({ ...faceGate(click, 'face'), targetText: 'Logins/Keys' }, after(4, '\r'), { ...gate('↵ sign in · esc back', click, 'landed'), targetText: geminiRow }, after(4, '\r'), ...keyLeg)
+        sends.push({ ...faceGate(click, 'face'), targetText: 'Logins/Keys' }, after(4, '\r'), { ...gate('↵ sign in · tab to search · esc back', click, 'landed'), targetText: geminiRow }, after(4, '\r'), ...keyLeg)
       } else {
         if (kind === 'face') sends.push(faceGate('m'))
         sends.push({ ...gate(row, click, 'picker'), targetText: row })
         sends.push(after(4, '\r', 'selected'), after(12, '', 'landed'))
-        if (kind === 'signin') sends.push(gate('↵ sign in · esc back', '\r'), ...keyLeg)
-        else sends.push(gate('↵ sign in · esc back', ESC), after(10, '', 'returned'))
+        if (kind === 'signin') sends.push(gate('↵ sign in · tab to search · esc back', '\r'), ...keyLeg)
+        else sends.push(gate('↵ sign in · tab to search · esc back', ESC), after(10, '', 'returned'))
       }
       const out = join(ROOT, `${id}.json`)
       const cfg = join(ROOT, `${id}.cfg.json`)
