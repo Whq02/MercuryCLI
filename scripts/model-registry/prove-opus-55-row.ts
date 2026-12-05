@@ -208,7 +208,7 @@ section('§4 thinking.display: the summary rides by default on the first-party h
   const SUMMARIZED = show({ type: 'adaptive', display: 'summarized' })
   const onRow = applyThinkingDisplay(ID, adaptive, betas, true, firstParty)
   check('unset on the first-party host asks for the summary and adds no header', show(onRow) === SUMMARIZED && betas.length === 0, show({ onRow, betas }))
-  check('unset on the first-party host, a request whose reply no one reads: nothing rides', applyThinkingDisplay(ID, adaptive, betas, false, firstParty) === adaptive && betas.length === 0)
+  check('unset on the first-party host, the one resend after the field was refused: nothing rides', applyThinkingDisplay(ID, adaptive, betas, false, firstParty) === adaptive && betas.length === 0)
   check('unset on a gateway host: nothing rides (the field may be refused there)', applyThinkingDisplay(ID, adaptive, betas, true, gateway) === adaptive && betas.length === 0)
   check("an explicit 'summarized' rides every host, with no header", show(applyThinkingDisplay(ID, adaptive, betas, true, { firstParty: () => false, env: 'summarized' })) === SUMMARIZED && betas.length === 0)
   check('Opus 4.6 returns its summary by default, so nothing is added to its request', applyThinkingDisplay('claude-opus-4-6', adaptive, betas, true, firstParty) === adaptive && applyThinkingDisplay('claude-opus-4-6', adaptive, betas, true, { firstParty: () => true, env: 'summarized' }) === adaptive && betas.length === 0)
