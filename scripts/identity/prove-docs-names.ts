@@ -200,8 +200,8 @@ function git(args: string[]): string {
   return execFileSync('git', ['-C', ROOT, ...args], { encoding: 'utf8', maxBuffer: 1 << 28 })
 }
 
-const DEV_DOC_ROOTS = ['BUILD-NOTES.md', 'CONTRIBUTING.md', 'assets', 'mercury-skills']
-const devDoc = (p: string): boolean => p === 'BUILD-NOTES.md' || p === 'CONTRIBUTING.md' || /^assets\/.+\/README\.md$/.test(p) || /^mercury-skills\/.+\.md$/.test(p)
+const DEV_DOC_ROOTS = ['AGENTS.md', 'BUILD-NOTES.md', 'CONTRIBUTING.md', 'assets', 'mercury-skills']
+const devDoc = (p: string): boolean => p === 'AGENTS.md' || p === 'BUILD-NOTES.md' || p === 'CONTRIBUTING.md' || /^assets\/.+\/README\.md$/.test(p) || /^mercury-skills\/.+\.md$/.test(p)
 
 function docPaths(): string[] {
   if (ONLY_FILE !== null) return [ONLY_FILE]
