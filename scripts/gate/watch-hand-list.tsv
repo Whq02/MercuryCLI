@@ -94,7 +94,6 @@ host	24	bundle,deep,unseen
 host-2	50	deep,lazy,unseen
 host-drives	58	bundle,deep,lazy,unseen
 ide	12	bundle,deep,future,lazy,unseen
-ide-drives	43	deep,lazy,unseen
 identity	7	deep,unseen
 idiom	18	bundle,deep,lazy
 ink-runtime	1	unseen
