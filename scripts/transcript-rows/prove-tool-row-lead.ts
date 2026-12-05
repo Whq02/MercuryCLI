@@ -486,5 +486,5 @@ section('§6 expanded collapsed_read_search group keeps column-2 timestamp and m
   check('expanded group on transcript screen keeps its 2-cell left pad', transcriptHead.startsWith('  Expanded group ('), JSON.stringify({ transcriptHead }))
 }
 
-console.log(failures === 0 ? '\n✅ TOOL ROW LEAD LAW HOLDS (bold name leads pending/done; ✕ leads error/denied; notices keep their dot)' : `\n❌ ${failures} TOOL ROW LEAD CHECK(S) FAILED`)
+console.log(failures === 0 ? '\n✅ TOOL ROW LEAD LAW HOLDS (bold name leads pending/done; ✕ leads error/denied; a notice leads with its clock)' : `\n❌ ${failures} TOOL ROW LEAD CHECK(S) FAILED`)
 process.exit(failures === 0 ? 0 : 1)
