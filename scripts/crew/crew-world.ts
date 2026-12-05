@@ -1,11 +1,12 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { startFixtureApi, type FixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { seedFirstRun, FIXTURE_API_KEY } from '../lib/firstRunSeed.ts'
 import { LineReader, type Frame } from '../lib/rows.ts'
 import { hostRunner, type HostedRunner } from '../lib/runnerHost.ts'
+import { removeScratch } from '../lib/removeScratch.ts'
 
 export const ROOT = resolve(import.meta.dir, '../..')
 
@@ -335,7 +336,7 @@ export function makeTally(name: string): { check: (label: string, cond: boolean,
 
 export async function closeWorld(world: World): Promise<void> {
   await world.fixture.close()
-  rmSync(world.dir, { recursive: true, force: true })
+  removeScratch(world.dir)
 }
 
 export const sleep = (ms: number): Promise<void> => new Promise(r => setTimeout(r, ms))
