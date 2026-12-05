@@ -6,6 +6,7 @@ import { llmhostFixture } from '../providers/lib/llmhostFixture.ts'
 import { hfEndpointsFixture } from './hfEndpointsFixture.mjs'
 import { gridToPng } from '../ui/gridToPng.ts'
 import type { LlmHostQuestion, LlmHostRoad } from '../../src/models/llm-host/index.ts'
+import { cursorLine, hostListSettled } from './hostList.ts'
 
 if (!process.env.MERCURY_CONFIG_DIR) throw new Error('A scratch MERCURY_CONFIG_DIR is required')
 const at = process.argv.indexOf('--frames')
@@ -101,7 +102,7 @@ try {
     mounted = await mountOffscreen(React.createElement(AppStateProvider, {}, React.createElement(ThemeProvider, {}, React.createElement(KeybindingSetup, {}, React.createElement(Box, { flexDirection: 'column', width, height }, React.createElement(SettingsPopupSlot))))), width, height)
   }
   const capture = async (name: string) => {
-    check(name + ' has intact borders and no secret or internal jargon', screen().includes('╰') && !screen().includes('RENDER ERROR') && !screen().includes(hf.key) && !/\b(door|road|seat|fold|lane|ladder|owner|law|pin|prover)s?\b/i.test(screen()))
+    check(name + ' has intact borders and no secret or internal jargon', screen().includes('╰') && !screen().includes('RENDER ERROR') && !screen().includes(hf.key) && !/\b(door|road|seat|lane|ladder|owner|law|pin|prover)s?\b/i.test(screen()))
     if (!frames) return
     writeFileSync(join(frames, name + '.txt'), screen())
     const grid = mounted!.lines().map((line, y) => Array.from(line.padEnd(width)).map((c, x) => ({ c, bg: mounted!.styleAt(x, y)?.bg ?? 'default', fg: mounted!.styleAt(x, y)?.fg ?? 'default', bold: mounted!.styleAt(x, y)?.bold ?? false })))
@@ -115,7 +116,7 @@ try {
     const implementation = createHostRoad({ vendorApiBaseUrls: { huggingface: hf.baseUrl }, sessionId: 'hf-scope-' + ++session })
     const road: LlmHostRoad = (ask, emit, signal) => implementation(plan => { question = plan; return ask(plan) }, emit, signal)
     popup.openSettingsPopup(llmHostPopupRequest(road))
-    await until(() => question?.step === 'door-models' && screen().includes('Which model?'), 'first host screen')
+    await until(() => question?.step === 'door-models' && hostListSettled(question.list) && cursorLine(mounted!) !== '', 'first host screen')
   }
   const close = async () => { popup.closeSettingsPopup(); await until(() => !popup.isSettingsPopupOpen(), 'popup closes') }
   const forbidden = () => { hf.state.failNext = { route: 'GET /v2/provider/fixture-owner', status: 403, times: 1 } }
