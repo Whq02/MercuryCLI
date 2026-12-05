@@ -13,6 +13,7 @@ import { keepHeadersWithinOrigin } from './compatRedirect.js'
 import { withoutSentSecrets } from './compatRefusalText.js'
 import { signInTurn, wiredSignIn } from '../../sign-in/slot/road.js'
 import { withdrawnChoiceWords, withdrawnRequestFamily } from '../providerUsage.js'
+import { defaultProviderWord } from '../../facts/defaultProviderRung.js'
 import { assignLlamacppSlot, invalidateLlamacppTotalSlots, readSelfHostedLiveness, resolveLlamacppTotalSlots } from './compatProbe.js'
 import { readCompatPrefillSpeed } from './compatPrefill.js'
 import { buildHostedExtras, buildLocalExtras, buildMoonshotExtras } from './compatWire.js'
@@ -98,7 +99,7 @@ export async function* compatCallModel(params: CallModelParams): CallModelStream
   }
   const withdrawn = withdrawnRequestFamily(params.options.model)
   if (withdrawn !== undefined) {
-    yield createAssistantAPIErrorMessage({ content: `${withdrawnChoiceWords(params.options.model, params.options.model)}: /model or /defaultprovider ${withdrawn} picks it again (--model on a headless run).`, error: 'invalid_request' })
+    yield createAssistantAPIErrorMessage({ content: `${withdrawnChoiceWords(params.options.model, params.options.model)}: /model or /defaultprovider ${defaultProviderWord(withdrawn)} picks it again (--model on a headless run).`, error: 'invalid_request' })
     return
   }
   const { endpoint, wireId } = resolved

@@ -3,6 +3,7 @@ import { getEngineModel, getUserSpecifiedModelSetting, parseUserSpecifiedModel, 
 import { describeFrontierDecision, frontierOperatorDecision } from '../../../../models/catalogue/frontierPolicy.js'
 import { CHOOSE_A_MODEL_WORDS, computedDefault, describeComputedDefault, isChooseAModel } from '../../../../models/catalogue/computedDefault.js'
 import { declaredRouteOf, providerDisplayName } from '../../../../models/roads/routeLaw.js'
+import { defaultProviderWord } from '../../../../models/facts/defaultProviderRung.js'
 import { passedOverDefaultWords, savedDefaultWithdrawn } from '../../../../models/roads/providerUsage.js'
 import { getSettingsWithAllErrors } from '../../../settings-faults/allErrors.js'
 import { recognizeModelId, unrecognisedModelIdReason } from '../../../../models/roads/idSpaces.js'
@@ -37,7 +38,7 @@ export function modelCheck(): CheckSpec {
         return {
           status: 'info',
           evidence: `session model ${isChooseAModel(session) ? CHOOSE_A_MODEL_WORDS : session} · settings pin ${pin} is passed over: ${passedOverDefaultWords(pin)}`,
-          detail: `/model or /defaultprovider ${passedOverFamily} picks it again.`,
+          detail: `/model or /defaultprovider ${defaultProviderWord(passedOverFamily)} picks it again.`,
         }
       }
       if (pinResolved === session) {

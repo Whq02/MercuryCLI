@@ -854,7 +854,7 @@ environment row in `/accounts`. It withdraws a model of that sign-in a session
 ran on before it, and one saved as the default with `/model` before it. While the sign-in stands on the variable alone, no request goes out for a
 model chosen before the sign-out: it is refused with the sign-in and the
 variable named and
-`/model or /defaultprovider openai-compat picks it again (--model on a headless run)`.
+`/model or /defaultprovider compat picks it again (--model on a headless run)`.
 A model named again after the sign-out runs on the variable. The sign-out also
 withdraws an earlier `/defaultprovider compat`, and one made after it stands
 again. A sign-in stored with `/logins compat/<id>` is a sign-in beside the
