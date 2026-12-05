@@ -74,6 +74,7 @@ export const signIn: SignIn = {
     return ['api.otari.ai', 'eu.api.otari.ai', 'otari.ai', ...(gateway === undefined ? [] : [new URL(gateway).hostname])]
   },
   env: ['OTARI_API_KEY'],
+  plainEnv: ['OTARI_BASE_URL'],
   sources: [
     { url: 'https://docs.otari.ai/reference/api-reference.md', read: '2026-12-04' },
     { url: 'https://docs.otari.ai/reference/gateway/models.md', read: '2026-12-04' },
