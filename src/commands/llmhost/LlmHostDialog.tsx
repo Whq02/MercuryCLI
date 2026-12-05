@@ -102,7 +102,7 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
         setHost(event.host)
         setQuestion(current => {
           if (current?.step !== 'pod-controls') return current
-          const rows = [...(event.host?.canTune ? [{ value: 'tune', label: 'Tune · quality, conversations × context, thinking' }] : []), ...(event.host?.canResume ? [{ value: 'resume', label: event.host.managed ? 'Resume endpoint' : 'Resume setup' }] : []), ...(current.rows ?? []).filter(row => row.value !== 'resume' && row.value !== 'tune')]
+          const rows = [...(event.host?.canTune ? [{ value: 'tune', label: 'Tune · quality, conversations × context, thinking' }] : []), ...(event.host?.canResume ? [{ value: 'resume', label: event.host.resumeLabel ?? (event.host.managed ? 'Resume endpoint' : 'Resume setup') }] : []), ...(current.rows ?? []).filter(row => row.value !== 'resume' && row.value !== 'tune')]
           setCursor(selected => {
             if (selected === null) return null
             const value = current.rows?.[selected]?.value
