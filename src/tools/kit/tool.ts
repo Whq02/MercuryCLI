@@ -195,13 +195,6 @@ export type SearchOrReadClassification = {
   isList?: boolean
 }
 
-export type SettledToolUseHead = {
-  verb: string
-  count?: number
-  words?: string
-  note?: string
-}
-
 type MaybePromise<T> = T | Promise<T>
 
 export type AgentDefinitionsState = {
@@ -362,7 +355,6 @@ interface ToolMembers<TInput, TOutput, TProgress extends ToolProgressData> {
   renderToolResultMessage?(output?: any, progressMessages?: any, options?: any): React.ReactNode
   renderGroupedToolUse?(...args: any[]): React.ReactNode
   renderToolUseTag?(input?: any, options?: any): React.ReactNode | string | null
-  settledToolUseHead?(input?: any, output?: any): SettledToolUseHead | null
   renderCompactSummary?(...args: any[]): React.ReactNode
   isMcp?: boolean
   mcpInfo?: McpToolInfo

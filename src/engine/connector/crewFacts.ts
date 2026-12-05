@@ -236,7 +236,7 @@ export function crewPhaseWords(facts: CrewmateFacts, nowMs: number): string | nu
   return facts.wait ?? crewmateWaitWords(facts.phase, nowMs) ?? facts.activity
 }
 
-export const CREW_ASK_WAIT_WORDS = 'waiting for an answer'
+export const CREW_ASK_WAIT_WORDS = 'waiting for your answer'
 
 export function crewStatusWords(facts: CrewmateFacts, nowMs: number): string {
   if (facts.running && facts.pendingAsks > 0) return CREW_ASK_WAIT_WORDS

@@ -16,7 +16,6 @@ import {
   renderToolUseErrorMessage,
   renderToolUseMessage,
   renderToolUseRejectedMessage,
-  settledToolUseHead,
   userFacingName,
 } from './rows.js'
 import { HUNK_SPAN_ELISION, type Output, type FarHeld, hasText, editMode } from './call/fileFacts.js'
@@ -62,7 +61,6 @@ export const EditTool = buildTool({
     return input?.file_path ? `Editing ${input.file_path}` : 'Editing a file'
   },
   renderToolUseMessage,
-  settledToolUseHead,
   renderToolUseRejectedMessage,
   renderToolUseErrorMessage,
   renderToolResultMessage,

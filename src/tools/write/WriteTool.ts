@@ -28,7 +28,6 @@ import {
   renderToolUseErrorMessage,
   renderToolUseMessage,
   renderToolUseRejectedMessage,
-  settledToolUseHead,
   userFacingName,
 } from './rows.js'
 import { writeFileCall } from './call/call.js'
@@ -60,7 +59,6 @@ export const WriteTool = buildTool({
   },
   isResultTruncated,
   renderToolUseMessage,
-  settledToolUseHead,
   renderToolResultMessage,
   renderToolUseRejectedMessage,
   renderToolUseErrorMessage,
