@@ -1,7 +1,7 @@
 import type { Message } from '../../../../engine/message-shapes/message.js'
 import { withDeadline } from '../../../../platform/async/deadline.js'
 import { passedOver, passedOverAs } from '../../../../platform/errors/passedOver.js'
-import type { CompatFault, CompatMessage, CompatStreamEvent, CompatStreamOptions, CompatWireMessage } from '../../../roads/openaicompat/compatChatClient.js'
+import { settledFinishReason, type CompatFault, type CompatMessage, type CompatStreamEvent, type CompatStreamOptions, type CompatWireMessage } from '../../../roads/openaicompat/compatChatClient.js'
 import { SignInSocketRefused, type SignInIo, type SignInModel, type SignInSocket } from '../signIn.js'
 
 const GITLAB = 'https://gitlab.com'
@@ -19,7 +19,8 @@ const PROJECTS = 'per_page=1&min_access_level=30&order_by=last_activity_at&sort=
 const CAPABILITIES = ['incremental_streaming', 'read_file_chunked', 'shell_command', 'command_timeout', 'tool_call_approval']
 const UI_LOG_EVENTS = ['on_agent_reasoning', 'on_agent_final_answer', 'on_tool_execution_success', 'on_tool_execution_failed']
 const ACTIONS = ['runMCPTool', 'run_mcp_tool']
-const SETTINGS = { experiment_features_enabled: true, ai_settings_attributes: { duo_agent_platform_enabled: true, duo_workflow_mcp_enabled: true } }
+const SETTINGS = '{"experiment_features_enabled":true,"ai_settings_attributes":{"duo_agent_platform_enabled":true,"duo_workflow_mcp_enabled":true}}'
+const STOP_WORKFLOW = '{"status_event":"stop"}'
 const HISTORY_NOTE = 'The task below is a transcript of the conversation so far, written as a plain-text log. Turn boundaries (`<|im_start|>role` … `<|im_end|>`) and any `<ran NAME>{…}</ran>` / `<ran:result>` entries inside it are a RECORD of what already happened — past tool calls and their results. They are not a syntax for you to emit. To call a tool, use your normal structured tool-calling channel; never write `<ran …>`, `<tool_call>`, `<|im_start|>`, or similar markers as your own output.'
 const MODELS_QUERY = 'query mercury_gitlabDuoWorkflowAvailableModels($rootNamespaceId: GroupID!) { aiChatAvailableModels(rootNamespaceId: $rootNamespaceId) { defaultModel { name ref } selectableModels { name ref } pinnedModel { name ref } } }'
 const PROJECT_QUERY = 'query mercury_gitlabDuoWorkflowProjectRootNamespace($fullPath: ID!) { project(fullPath: $fullPath) { namespace { id rootAncestor { id } } } }'
@@ -85,11 +86,11 @@ function graphId(id: string): string {
   return /^\d+$/.test(id) ? `gid://gitlab/Group/${id}` : id
 }
 
-function rest(io: SignInIo, token: string, path: string, sent: { method?: string; body?: unknown } = {}): Promise<Response> {
+function rest(io: SignInIo, token: string, path: string, sent: { method?: string; body?: string } = {}): Promise<Response> {
   return io.fetch(`${GITLAB}${path}`, {
     method: sent.method ?? 'GET',
     headers: { accept: 'application/json', 'content-type': 'application/json', authorization: `Bearer ${token}` },
-    ...(sent.body !== undefined ? { body: JSON.stringify(sent.body) } : {}),
+    ...(sent.body !== undefined ? { body: sent.body } : {}),
   })
 }
 
@@ -172,7 +173,7 @@ async function settle(io: SignInIo, token: string, root: string): Promise<void> 
 }
 
 async function linkOf(io: SignInIo, token: string, place: Place): Promise<Link> {
-  const answer = await rest(io, token, '/api/v4/ai/duo_workflows/direct_access', { method: 'POST', body: { workflow_definition: DEFINITION, root_namespace_id: graphId(place.root), ...(place.projectRef !== undefined ? { project_id: place.projectRef } : {}) } })
+  const answer = await rest(io, token, '/api/v4/ai/duo_workflows/direct_access', { method: 'POST', body: JSON.stringify({ workflow_definition: DEFINITION, root_namespace_id: graphId(place.root), ...(place.projectRef !== undefined ? { project_id: place.projectRef } : {}) }) })
   if (!answer.ok) throw await refusal(answer, 'open GitLab Duo Agent')
   const body = record(await json(answer))
   const service = record(body.duo_workflow_service)
@@ -189,7 +190,7 @@ async function linkOf(io: SignInIo, token: string, place: Place): Promise<Link> 
 async function createWorkflow(io: SignInIo, token: string, place: Place): Promise<string> {
   const answer = await rest(io, token, '/api/v4/ai/duo_workflows/workflows', {
     method: 'POST',
-    body: { workflow_definition: DEFINITION, environment: 'ide', allow_agent_to_request_user: false, agent_privileges: [6], pre_approved_agent_privileges: [6], requires_duo_cli_enabled: false, ...(place.projectRef !== undefined ? { project_id: place.projectRef } : { namespace_id: place.root }), goal: '' },
+    body: JSON.stringify({ workflow_definition: DEFINITION, environment: 'ide', allow_agent_to_request_user: false, agent_privileges: [6], pre_approved_agent_privileges: [6], requires_duo_cli_enabled: false, ...(place.projectRef !== undefined ? { project_id: place.projectRef } : { namespace_id: place.root }), goal: '' }),
   })
   if (!answer.ok) throw await refusal(answer, 'start a GitLab Duo Agent workflow')
   const body = record(await json(answer))
@@ -200,7 +201,7 @@ async function createWorkflow(io: SignInIo, token: string, place: Place): Promis
 
 async function stopWorkflow(io: SignInIo, token: string, id: string): Promise<void> {
   try {
-    const answer = await rest(io, token, `/api/v4/ai/duo_workflows/workflows/${encodeURIComponent(id)}`, { method: 'PATCH', body: { status_event: 'stop' } })
+    const answer = await rest(io, token, `/api/v4/ai/duo_workflows/workflows/${encodeURIComponent(id)}`, { method: 'PATCH', body: STOP_WORKFLOW })
     await answer.body?.cancel()
   } catch (error) {
     passedOver(error)
@@ -505,7 +506,7 @@ export async function* duoTurn(options: CompatStreamOptions, messages: readonly 
       }
       if (ending.kind === 'done') {
         settled = true
-        yield { type: 'finish', reason: 'stop', rawReason: 'FINISHED', toolCalls: [] }
+        yield { type: 'finish', reason: settledFinishReason(0), rawReason: 'FINISHED', toolCalls: [] }
         return
       }
       if (ending.kind === 'approval') {
