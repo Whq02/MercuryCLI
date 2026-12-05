@@ -205,10 +205,10 @@ try {
       check(`chat popup ${columns}x${rows}: a letter alone starts no find`, !chat.screen().includes('find: ') && chat.screen().includes('OpenAI — ChatGPT'), chat.screen())
       await type(chat, '/sili')
       check(`chat popup ${columns}x${rows}: / then sili leaves the two SiliconFlow rows under the find line`, chat.screen().includes(findLine) && chat.screen().includes('SiliconFlow — API key') && chat.screen().includes('SiliconFlow (China) — API key') && !chat.screen().includes('OpenAI — ChatGPT'), chat.screen())
-      chat.push(KEY.esc); await painted(80)
-      check(`chat popup ${columns}x${rows}: esc clears the find and keeps the popup`, popupStore.isSettingsPopupOpen() && !chat.screen().includes('find: ') && chat.screen().includes('OpenAI — ChatGPT'), chat.screen())
-      chat.push(KEY.esc); await painted(80)
-      check(`chat popup ${columns}x${rows}: a second esc leaves`, !popupStore.isSettingsPopupOpen())
+      chat.push(KEY.esc)
+      check(`chat popup ${columns}x${rows}: esc clears the find and keeps the popup`, await waitFor(() => popupStore.isSettingsPopupOpen() && !chat.screen().includes('find: ') && chat.screen().includes('OpenAI — ChatGPT'), 3000), chat.screen())
+      chat.push(KEY.esc)
+      check(`chat popup ${columns}x${rows}: a second esc leaves`, await waitFor(() => !popupStore.isSettingsPopupOpen(), 3000))
     } finally { popupStore.closeSettingsPopup(); chat.unmount() }
 
     let closed = 0
@@ -217,10 +217,10 @@ try {
       await waitFor(() => face.screen().includes('/ find'), 3000)
       await type(face, '/sili')
       check(`boot face ${columns}x${rows}: / then sili leaves the two SiliconFlow rows and the find in the legend`, face.screen().includes(findLine) && face.screen().includes('SiliconFlow — API key') && face.screen().includes('SiliconFlow (China) — API key') && !face.screen().includes('OpenAI — ChatGPT'), face.screen())
-      face.push(KEY.esc); await painted(80)
-      check(`boot face ${columns}x${rows}: esc clears the find and stays`, closed === 0 && !face.screen().includes('find: ') && face.screen().includes('OpenAI — ChatGPT'), face.screen())
-      face.push(KEY.esc); await painted(80)
-      check(`boot face ${columns}x${rows}: a second esc leaves`, closed === 1, `closed ${closed}`)
+      face.push(KEY.esc)
+      check(`boot face ${columns}x${rows}: esc clears the find and stays`, await waitFor(() => !face.screen().includes('find: ') && face.screen().includes('OpenAI — ChatGPT'), 3000) && closed === 0, `closed ${closed} · ${face.screen()}`)
+      face.push(KEY.esc)
+      check(`boot face ${columns}x${rows}: a second esc leaves`, await waitFor(() => closed === 1, 3000), `closed ${closed}`)
     } finally { face.unmount() }
   }
 } finally {
