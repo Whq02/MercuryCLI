@@ -74,9 +74,14 @@ function namesItself(row: LoginFamilyRow): boolean {
   return section === 'host' || section === 'sign-in';
 }
 
+function armSignedIn(arm: LoginsArmV1, groups: readonly FamilySlotGroup[]): boolean {
+  return loginsArmSlots(arm, groups.find(g => g.family.id === arm.familyId)).some(s => s.signedIn);
+}
+
 export function loginsFamilyCounts(groups: readonly FamilySlotGroup[]): { familyIds: ProviderId[]; signed: number } {
-  const familyIds = [...new Set(loginsCatalogue().filter(a => a.row.value !== ADD_ENDPOINT_ROW_VALUE && !namesItself(a.row)).map(a => a.familyId))];
-  const signed = familyIds.filter(id => (groups.find(g => g.family.id === id)?.slots ?? []).some(s => s.signedIn)).length;
+  const arms = loginsCatalogue().filter(a => a.row.value !== ADD_ENDPOINT_ROW_VALUE && !namesItself(a.row));
+  const familyIds = [...new Set(arms.map(a => a.familyId))];
+  const signed = familyIds.filter(id => arms.some(a => a.familyId === id && armSignedIn(a, groups))).length;
   return { familyIds, signed };
 }
 
@@ -88,7 +93,10 @@ export function loginsGlance(groups: readonly FamilySlotGroup[]): string {
   const expired = loginsExpiredFamilies(groups);
   if (expired.length > 0) return `${providerDisplayName(expired[0]!)} sign-in expired — sign in again`;
   const { familyIds, signed } = loginsFamilyCounts(groups);
-  return signed > 0 ? `${signed} of ${familyIds.length} signed in` : 'not signed in — sign in to providers';
+  const others = loginsCatalogue().filter(a => namesItself(a.row) && armSignedIn(a, groups));
+  const named = others.length === 0 ? null : others.length === 1 ? loginFamilyNameOf(others[0]!.row) : `${loginFamilyNameOf(others[0]!.row)} and ${others.length - 1} more`;
+  if (signed === 0) return named === null ? 'not signed in — sign in to providers' : `${named} signed in`;
+  return `${signed} of ${familyIds.length} signed in${named === null ? '' : ` · ${named}`}`;
 }
 
 export function loginsArmSlots(arm: LoginsArmV1, group: FamilySlotGroup | undefined): AccountSlot[] {

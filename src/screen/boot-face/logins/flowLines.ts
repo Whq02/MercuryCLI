@@ -430,9 +430,7 @@ export function loginsAddressRows(rows: readonly string[], address: string): Rea
 export function loginsFlowNoticeOf(pane: LoginsFlowPaneV1): string | null {
   if (pane.kind === 'signin') return signInCardNotice(pane.signin, pane.draft);
   if (pane.kind === 'receipt' && pane.whole === true) return pane.receipt;
-  return pane.kind === 'anthropic' || pane.kind === 'device' || pane.kind === 'handles' || pane.kind === 'opdevice'
-    ? loginsFlowPaneLines(pane, Number.MAX_SAFE_INTEGER).filter(Boolean).join(' ')
-    : null;
+  return pane.kind === 'pick' || pane.kind === 'client' ? null : loginsFlowPaneLines(pane, Number.MAX_SAFE_INTEGER).filter(Boolean).join(' ');
 }
 
 export function loginsFlowPaneLines(pane: LoginsFlowPaneV1, width = DETAIL_W): string[] {
