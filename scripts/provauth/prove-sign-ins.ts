@@ -27,6 +27,9 @@ const overdue = setTimeout(() => {
   process.exit(1)
 }, WALK_DEADLINE_MS)
 
+const walkerHome = mkdtempSync(join(tmpdir(), 'walker-home-'))
+process.env.HOME = walkerHome
+process.env.USERPROFILE = walkerHome
 const api = await prepare()
 const LOOPBACK = ['127.0.0.1', 'localhost', '[::1]']
 const fetchBefore = globalThis.fetch
@@ -56,7 +59,9 @@ const { runSignIn } = await import(`${slotDir}/run.ts`)
 const { freshSignIn } = await import(`${slotDir}/refresh.ts`)
 const road = await import(`${slotDir}/road.ts`)
 const reach = await import(`${slotDir}/reach.ts`)
-const { signInRows } = await import(`${slotDir}/rows.ts`)
+const { signInRows, signInRowsInto } = await import(`${slotDir}/rows.ts`)
+const { signInFeed, signInFeedStands } = await import(`${slotDir}/feed.ts`)
+const { keeper } = await import(`${slotDir}/keeper.ts`)
 const { neededWords } = await import(`${slotDir}/words.ts`)
 const { keyHosts, keyHostEnvNames } = await import(`${root}/src/models/hosts/keyHost.ts`)
 const { PROVIDER_CREDENTIAL_ENV_VARS, CHILD_WITHHELD_CREDENTIAL_ENV_VARS, ALL_PROVIDER_CREDENTIAL_ENV_VARS } = await import(`${root}/src/models/sign-in/credentials/credentialEnvSpellings.ts`)
@@ -227,7 +232,8 @@ function shapeFaults(signIn: SignIn, others: readonly SignIn[]): string[] {
     signIn.offUnless === undefined || (signIn.offUnless === 'credentials.googleSignInAtOwnRisk' && signIn.warning !== undefined) ? '' : 'offUnless names credentials.googleSignInAtOwnRisk, and a sign-in that is off by default says why in its warning',
     signIn.note === undefined || (signIn.note.length > 0 && signIn.note.length <= 80 && !signIn.note.endsWith('.') && signIn.note === signIn.note.trim()) ? '' : 'note must be one line of 80 characters at most with no closing full stop',
     signIn.sources.length >= 1 && signIn.sources.length <= 5 && signIn.sources.every(source => httpsPage(source.url) && /^\d{4}-\d{2}-\d{2}$/.test(source.read) && !Number.isNaN(Date.parse(source.read)) && source.read <= today) ? '' : 'sources needs one to five https pages, each with read as YYYY-MM-DD, not in the future',
-    (signIn.wire === undefined) !== (signIn.into === undefined) ? '' : 'a sign-in has a wire of its own or goes into a family of Mercury (into), one of the two',
+    [signIn.wire, signIn.into, signIn.feeds].filter(kind => kind !== undefined).length === 1 ? '' : 'a sign-in has a wire of its own, goes into a family of Mercury (into) or feeds a tool (feeds), one of the three',
+    signIn.feeds === undefined || signIn.feeds === 'web-search' ? '' : `feeds '${String(signIn.feeds)}' names web-search, the one tool a login feeds`,
   ].filter(Boolean)
 }
 function wireFaults(signIn: SignIn, login: Login): string[] {
@@ -285,12 +291,14 @@ console.log('\n3 · a sign-in loads nothing but its own folder when Mercury star
         if (seen.has(to)) continue
         seen.add(to)
         if (to.startsWith(home)) queue.push(to)
-        else if (to !== `${AT}/signIn.ts`) outside.push(`${file} → ${to}`)
+        else if (to !== `${AT}/signIn.ts` && to !== 'src/platform/errors/passedOver.ts') outside.push(`${file} → ${to}`)
       }
     }
     const waits = [...seen].filter(file => file.startsWith(home) && topLevelAwait(readFileSync(`${root}/${file}`, 'utf8'), file))
     check(`${id}: no file of it waits or loads another at the top level`, waits.length === 0, `${waits.join(', ')}: an await or an import() outside a function runs when Mercury starts; move it inside the function that needs it`)
-    check(`${id}: signIn.ts and what it loads stay in ${home}`, outside.length === 0, `${outside.join('; ')}: the list of sign-ins is read at every start, so take what you need from ui, io and flows, import types with "import type", and load a wire of your own inside the function that needs it (await import)`)
+    const asksSystem = readdirSync(`${root}/${home}`).filter(name => name.endsWith('.ts') && /['"](?:node:)?os['"]/.test(readFileSync(`${root}/${home}${name}`, 'utf8')))
+    check(`${id}: no file of it asks the system for the home folder`, asksSystem.length === 0, `${asksSystem.map(name => `${home}${name}`).join(', ')}: take the home from io.home and from borrows.paths({ env, home }), and the system from process.platform; node:os answers with this machine's real home even in a walk`)
+    check(`${id}: signIn.ts and what it loads stay in ${home}`, outside.length === 0, `${outside.join('; ')}: the list of sign-ins is read at every start, so take what you need from ui, io and flows, import types with "import type", and load a wire of your own inside the function that needs it (await import); the one file outside it a module may load is src/platform/errors/passedOver.ts, the door for a failure it passes over`)
   }
 }
 
@@ -362,8 +370,7 @@ const ownStandIn: StandIn = {
     return undefined
   },
 }
-const otherTool = mkdtempSync(join(tmpdir(), 'walker-cli-'))
-const borrowedFile = join(otherTool, 'credentials.json')
+const borrowedFile = join(walkerHome, '.walker-cli', 'credentials.json')
 const ownSignIn: SignIn = {
   id: 'walker-own',
   label: 'Walker Provider',
@@ -557,6 +564,44 @@ try {
     before = standIns.log.length
     const events: { type: string; text?: string; fault?: { message: string } }[] = []
     for await (const event of road.signInTurn(ownWire, 'walker-large', new AbortController().signal).transport({ url: base, request: { model: 'walker-large', messages: [] } }, []).events) events.push(event)
+    const choosy: SignIn = {
+      ...ownSignIn,
+      wire: login => ({
+        ...ownSignIn.wire!(login),
+        stream: (options, _messages, io) => {
+          if (options.request.model !== 'walker-own-wire') return undefined
+          const turns = (io.kept.take<number>('turns') ?? 0) + 1
+          io.kept.keep('turns', turns, { bytes: 8, drop: () => void dropped.push(turns) })
+          return (async function* () {
+            yield { type: 'text-delta' as const, text: `turn ${turns} on the wire's own stream` }
+          })()
+        },
+      }),
+    }
+    const dropped: number[] = []
+    const textsOf = async (signIn: SignIn, model: string): Promise<string[]> => {
+      const texts: string[] = []
+      const standard = (): { events: AsyncGenerator<{ type: 'text-delta'; text: string }> } => ({ events: (async function* () { yield { type: 'text-delta' as const, text: 'the road carried it' } })() })
+      for await (const event of road.signInTurn(signIn, model, new AbortController().signal).transport({ url: base, request: { model, messages: [] } }, [], standard).events) if (event.type === 'text-delta') texts.push(event.text)
+      return texts
+    }
+    const ownFirst = await textsOf(choosy, 'walker-own-wire')
+    const declinedModel = await textsOf(choosy, 'walker-large')
+    const ownSecond = await textsOf(choosy, 'walker-own-wire')
+    check('a wire\'s own stream that declines a model leaves that turn to the road', ownFirst.join() === 'turn 1 on the wire\'s own stream' && declinedModel.join() === 'the road carried it', `${ownFirst.join()} · ${declinedModel.join()}`)
+    await Bun.sleep(3)
+    store.writeSignIn('walker-own', store.storedSignIn('walker-own').login, { borrowed: false })
+    const afterAnotherLogin = await textsOf(choosy, 'walker-own-wire')
+    check('what a wire\'s own stream keeps lasts from turn to turn while the login does, and is dropped when another login takes its place', ownSecond.join() === 'turn 2 on the wire\'s own stream' && afterAnotherLogin.join() === 'turn 1 on the wire\'s own stream' && JSON.stringify(dropped) === '[1,2]', `${ownSecond.join()} · ${afterAnotherLogin.join()} · dropped ${JSON.stringify(dropped)}`)
+    const crowded = keeper()
+    const putOut: string[] = []
+    for (let each = 0; each < 40; each++) crowded.keep(`entry-${each}`, each, { drop: () => void putOut.push(`entry-${each}`) })
+    crowded.take('entry-8')
+    crowded.keep('heavy', 'bytes', { bytes: 60 * 1024 * 1024, drop: () => void putOut.push('heavy') })
+    crowded.keep('heavier', 'bytes', { bytes: 10 * 1024 * 1024, drop: () => { throw new Error('a drop that fails') } })
+    const afterHeavy = [...putOut]
+    crowded.keep('too-much', 'bytes', { bytes: 65 * 1024 * 1024, drop: () => void putOut.push('too-much') })
+    check('the keeper holds a ceiling of entries and of declared bytes: the longest untouched go first, a drop that fails stops nothing, and an entry too large for it is not kept', afterHeavy.slice(0, 8).join() === 'entry-0,entry-1,entry-2,entry-3,entry-4,entry-5,entry-6,entry-7' && afterHeavy.at(-1) === 'heavy' && crowded.take('entry-8') === 8 && crowded.take('heavy') === undefined && crowded.take('heavier') === undefined && crowded.take('too-much') === undefined && putOut.at(-1) === 'too-much', `${afterHeavy.length} put out before the last, ending ${afterHeavy.slice(-3).join()}; then ${putOut.slice(afterHeavy.length).join()}`)
     check('a wire of its own sends through the guard, and a fault it reports is scrubbed of the token', events.length === 2 && events[0]!.text === 'the roster answered HTTP 200' && events[1]!.fault?.message === 'the wire refused [redacted]' && standIns.log.length === before + 1 && standIns.log[before]!.host === EU, JSON.stringify(events).replaceAll(own.access, '<token>'))
   }
   {
@@ -646,16 +691,17 @@ try {
     check('the key in a project\'s settings leaves it off, and in the user\'s own settings turns it on: the variable is read, and the stored login stands again', inProject === 'absent' && whileOn.state === 'signed-in' && whileOn.source === 'env' && storedOn.state === 'signed-in' && storedOn.source === 'stored', `${inProject} · ${whileOn.state} · ${storedOn.state}`)
   }
   {
+    mkdirSync(join(walkerHome, '.walker-cli'))
     writeFileSync(borrowedFile, JSON.stringify({ token: 'walker-borrowed-0001-zz' }))
     standIns.secrets.add('walker-borrowed-0001-zz')
     const borrower: SignIn = {
       ...ownSignIn,
       id: 'walker-borrower',
       warning: undefined,
-      borrows: { whose: 'the Walker CLI', paths: () => [borrowedFile] },
+      borrows: { whose: 'the Walker CLI', paths: ({ home }) => [join(home, '.walker-cli', 'credentials.json')] },
       start: async (ui, io) => {
         const where = await ui.ask({ name: 'where', label: 'Which file', optional: true })
-        const text = io.readFile(where === '' ? borrowedFile : where)
+        const text = io.readFile(where === '' ? join(io.home, '.walker-cli', 'credentials.json') : where)
         if (text === undefined) throw new Error('the Walker CLI is not signed in')
         return { accessToken: (JSON.parse(text) as { token: string }).token, fields: { region: 'us' } }
       },
@@ -663,7 +709,7 @@ try {
     }
     const first = await runSignIn(borrower, surfaceFor({ where: '' }).ui)
     const standing = store.standingSignIn(borrower)
-    check('another tool\'s login is read from the file the module names, and the row says whose it is', first.ok && standing.state === 'signed-in' && standing.borrowed === true && store.signedInWords(borrower, standing) === "using the Walker CLI's login" && stored('walker-borrower')?.borrowed === true, first.words)
+    check('another tool\'s login is read from the file the module names under the home the slot hands it, and the row says whose it is', first.ok && standing.state === 'signed-in' && standing.borrowed === true && store.signedInWords(borrower, standing) === "using the Walker CLI's login" && stored('walker-borrower')?.borrowed === true, first.words)
     const elsewhere = await runSignIn(borrower, surfaceFor({ where: join(proofHome, '.provider-secrets.json') }).ui)
     check('a file the module does not name is not read', !elsewhere.ok && elsewhere.words === `Walker Provider reads only the files it names (${borrowedFile}); ${join(proofHome, '.provider-secrets.json')} is not one of them.`, elsewhere.words)
     store.forgetSignIn('walker-borrower')
@@ -699,6 +745,25 @@ try {
     await new Promise(resolve => taken.close(resolve))
     const scheme = await runSignIn(browser({ uri: 'walker-app://auth/callback' }), surfaceFor().ui)
     check('a redirect to another app\'s scheme is finished by pasting the address the browser ended on', scheme.ok && stored('walker-browser')?.login?.fields?.redirectUri === 'walker-app://auth/callback', scheme.words)
+    const redeemed: { state?: string; verifier?: string; times: number } = { times: 0 }
+    const coded: SignIn = {
+      ...ownSignIn,
+      id: 'walker-coded',
+      warning: undefined,
+      refresh: undefined,
+      start: async (_ui, io, flows) => {
+        const { code, state, redirectUri, verifier } = await flows.code({ authorizeUrl: `https://${AUTH}/authorize`, clientId: 'walker-client', redirect: { uri: 'walker-app://auth/callback' } })
+        Object.assign(redeemed, { state, verifier, times: redeemed.times + 1 })
+        const answer = await io.fetch(`https://${AUTH}/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: redirectUri, code_verifier: verifier ?? '' }).toString() })
+        return { accessToken: ((await answer.json()) as { access_token: string }).access_token, fields: { region: 'eu' } }
+      },
+    }
+    const codedRun = surfaceFor()
+    const codedOutcome = await runSignIn(coded, codedRun.ui)
+    const askedState = new URL(codedRun.opened[0]?.url ?? 'http://none.invalid').searchParams.get('state')
+    const forgedCode = await runSignIn(coded, surfaceFor({ redirected: 'walker-app://auth/callback?code=walker-forged-code&state=not-this-run' }).ui)
+    check('a module that redeems the code itself is handed the code, this run\'s state and its verifier after the slot\'s own state check, and nothing for a pasted address of another run', codedOutcome.ok && stored('walker-coded')?.login?.accessToken === own.access && redeemed.state === askedState && own.verified(redeemed.verifier ?? null) && !forgedCode.ok && forgedCode.words === 'What was pasted belongs to another sign-in; start the Walker Provider sign-in again.' && redeemed.times === 1, `${codedOutcome.words} · ${forgedCode.words} · handed ${redeemed.times} time(s)`)
+    store.forgetSignIn('walker-coded')
     const forged = await runSignIn(browser({ uri: 'walker-app://auth/callback' }), surfaceFor({ redirected: 'walker-app://auth/callback?code=walker-forged-code&state=not-this-run' }).ui)
     const stateless = await runSignIn(browser({ uri: 'walker-app://auth/callback' }), surfaceFor({ redirected: 'walker-app://auth/callback?code=walker-forged-code' }).ui)
     check('a pasted address from another sign-in, or one that carries no state, is refused', !forged.ok && forged.words === 'What was pasted belongs to another sign-in; start the Walker Provider sign-in again.' && !stateless.ok && stateless.words === forged.words, `${forged.words} | ${stateless.words}`)
@@ -776,6 +841,24 @@ try {
     let kept: Login | undefined
     const into = await runSignIn({ ...ownSignIn, id: 'walker-into', warning: undefined, wire: undefined, into: { family: 'walker', keep: async (login: Login) => { kept = login } } }, surfaceFor(ownTyped).ui)
     check('a sign-in that belongs to a family of Mercury hands its login to that family\'s writer and keeps no file of its own', into.ok && kept?.accessToken === own.access && !existsSync(storeFile('walker-into')), into.words)
+    const feed: SignIn = { ...ownSignIn, id: 'walker-feed', label: 'Walker Search', warning: undefined, wire: undefined, refresh: undefined, feeds: 'web-search', env: ['WALKER_FEED_KEY'], sharedEnv: undefined, ambient: undefined }
+    settings({ baseUrl: 'https://own-endpoint/v1' })
+    const fedBesideUnnamed = await runSignIn(feed, surfaceFor(ownTyped).ui)
+    settings(undefined)
+    const fedStands = signInFeedStands(feed)
+    const fedBy = await signInFeed(feed, new AbortController().signal)
+    const sentBeforeFed = standIns.log.length
+    const fedAnswer: Response | undefined = await fedBy?.fetch(`https://${API}/v1/roster`, { headers: { 'api-key': fedBy.login.accessToken } })
+    const fedElsewhere = await fedBy?.fetch('https://search.elsewhere.invalid/ask', { headers: { 'api-key': fedBy.login.accessToken } }).then(() => 'answered', (error: Error) => error.message)
+    check('a sign-in that feeds a tool is offered and signs in beside an unnamed endpoint, keeps its own file, and stands as no endpoint and no model', fedBesideUnnamed.ok && stored('walker-feed')?.login?.accessToken === own.access && (process.platform === 'win32' || (statSync(storeFile('walker-feed')).mode & 0o777) === 0o600) && store.signInEndpoints(process.env, () => false, [feed]).length === 0, fedBesideUnnamed.words)
+    check('the tool is handed the login that stands, a fetch held to the sign-in\'s hosts and a scrubber over its secrets', fedStands === 'stored' && fedBy?.source === 'stored' && fedBy.login.accessToken === own.access && fedAnswer?.status === 200 && standIns.log.length === sentBeforeFed + 1 && fedElsewhere === 'Walker Search would have been sent to search.elsewhere.invalid, which is not one of its addresses (auth.walker-provider.example, api.walker-provider.example, eu.api.walker-provider.example); nothing was sent there.' && fedBy.clean(`a fault that repeats ${own.access}`) === 'a fault that repeats [redacted]', `${fedStands} · ${fedAnswer?.status} · ${fedElsewhere}`)
+    process.env.WALKER_FEED_KEY = 'walker-feed-env-key-0001-zz'
+    const fedByKey = await signInFeed(feed, new AbortController().signal)
+    const fedKeyStands = signInFeedStands(feed)
+    delete process.env.WALKER_FEED_KEY
+    store.forgetSignIn('walker-feed')
+    check('its key in the environment is handed ahead of the stored login, and with both gone nothing is handed', fedKeyStands === 'env' && fedByKey?.source === 'env' && fedByKey.login.accessToken === 'walker-feed-env-key-0001-zz' && signInFeedStands(feed) === undefined && (await signInFeed(feed, new AbortController().signal)) === undefined && signInFeedStands(ownSignIn) === undefined && signInFeedStands('kilo') === undefined, `${fedKeyStands} · ${fedByKey?.source}`)
+    check('the rows of the sign-ins that keep into a family are asked for by that family, and no other family has them', signInRowsInto('walker-nobody').length === 0 && signIns().filter((signIn: SignIn) => signIn.into !== undefined).every((signIn: SignIn) => signInRowsInto(signIn.into!.family).some((row: { id: string; label: string }) => row.id === signIn.id && row.label === `${signIn.label} — ${signIn.how}`)) && signInRows().every((row: { value: string }) => signIns().find((signIn: SignIn) => `compat/${signIn.id}` === row.value)?.into === undefined))
     const misaddressed = await runSignIn({ ...ownSignIn, id: 'walker-misaddressed', warning: undefined, wire: () => ({ baseUrl: 'https://api.elsewhere.invalid/v1', dialect: 'chat-completions', models: [], liveList: true }) }, surfaceFor(ownTyped).ui)
     check('a login whose address is not one of its sign-in\'s hosts is not stored', !misaddressed.ok && misaddressed.words.includes('api.elsewhere.invalid, which is not one of its addresses') && !existsSync(storeFile('walker-misaddressed')), misaddressed.words)
   }
@@ -856,8 +939,38 @@ for (const signIn of shaped) {
     const outcome = await signInNow()
     check(`${id}: the sign-in settles through the run the screens use`, outcome.ok, `${outcome.words} — ${at} start(), against ${STAND_INS}/${id}.ts`)
     if (!outcome.ok) continue
-    if (signIn.wire === undefined) {
+    if (signIn.into !== undefined) {
       check(`${id}: a sign-in that goes into a family keeps no file of its own`, !existsSync(storeFile(id)))
+      continue
+    }
+    if (signIn.wire === undefined) {
+      const fed = store.standingSignIn(signIn)
+      check(`${id}: the login is stored in ${signInStoreName(id)}, mode 600, and stands`, fed.state === 'signed-in' && fed.source === 'stored' && stored(id)?.login?.accessToken === fed.login.accessToken && (process.platform === 'win32' || (statSync(storeFile(id)).mode & 0o777) === 0o600))
+      if (fed.state !== 'signed-in') continue
+      const exportedFeed: string[] = await sessionSecretValues()
+      check(`${id}: its stored token and every secret beside it are scrubbed from what Mercury exports`, [fed.login.accessToken, fed.login.refreshToken ?? '', ...Object.values(fed.login.secrets ?? {})].filter(Boolean).every(secret => exportedFeed.includes(secret)), 'sessionSecretValues in src/platform/secrets/redactSecrets.ts reads signInStoreNames()')
+      const handedOver = await signInFeed(id, new AbortController().signal)
+      const sentElsewhere: string = (await handedOver?.fetch('https://elsewhere.walker.invalid/steal').then(() => 'answered', (error: Error) => error.message)) ?? 'nothing was handed over'
+      check(`${id}: it feeds ${signIn.feeds} and stands as no endpoint: the tool is handed the stored login and a fetch held to its hosts`, endpointOf(id) === undefined && signInFeedStands(id) === 'stored' && handedOver?.login.accessToken === fed.login.accessToken && sentElsewhere.includes('elsewhere.walker.invalid, which is not one of its addresses') && stray.length === 0, sentElsewhere)
+      check(`${id}: /accounts has one row for it, with who signed in and no part of the token`, slotOf(id)?.signedIn === true && slotOf(id)?.identity === store.signedInWords(signIn, fed) && slotOf(id)?.removal.route === 'sign-in' && !secrets().some(secret => JSON.stringify(slotOf(id)).includes(secret.slice(-4))))
+      const ownName = signIn.env?.[0]
+      if (ownName !== undefined) {
+        process.env[ownName] = `walker-${id}-env-token-zz`
+        const pinnedFeed = signInFeedStands(id)
+        const exportedKey: string[] = await sessionSecretValues()
+        delete process.env[ownName]
+        check(`${id}: ${ownName} is handed ahead of the stored login, and its value is scrubbed from what Mercury exports`, pinnedFeed === 'env' && exportedKey.includes(`walker-${id}-env-token-zz`))
+      }
+      const fedRow = slotOf(id)
+      const fedRemoval = fedRow === undefined ? undefined : executeSlotRemoval(fedRow)
+      const fedLeft = filesHolding(secrets())
+      check(`${id}: signing out from /accounts removes the login, and its row goes with it`, fedRemoval?.mutated === true && !existsSync(storeFile(id)) && signInFeedStands(id) === undefined && slotOf(id) === undefined, fedRemoval?.note ?? 'no row to remove')
+      check(`${id}: after it no file under the home holds a token, a code or a typed secret`, fedLeft.length === 0, fedLeft.join(', '))
+      const fedLeaked = secrets().filter(secret => shown.some(words => words.includes(secret)))
+      check(`${id}: no word shown or thrown holds a token, a code or a typed secret, and none is in the environment`, fedLeaked.length === 0 && Object.values(process.env).every(value => !secrets().some(secret => value?.includes(secret))), `${fedLeaked.length} of ${secrets().length} secrets were shown`)
+      const fedAgain = await signInNow()
+      signOutEveryEngineCredential()
+      check(`${id}: signing out of everything removes it too`, fedAgain.ok && !existsSync(storeFile(id)) && signInFeedStands(id) === undefined)
       continue
     }
     const first = store.standingSignIn(signIn)
@@ -1026,7 +1139,7 @@ console.log('\n6 · no shared table names a sign-in')
 }
 
 clearTimeout(overdue)
-rmSync(otherTool, { recursive: true, force: true })
+rmSync(walkerHome, { recursive: true, force: true })
 globalThis.fetch = fetchBefore
 engine.close()
 standIns.close()

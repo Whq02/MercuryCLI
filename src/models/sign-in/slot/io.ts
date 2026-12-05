@@ -4,8 +4,9 @@ import { sleep } from '../../../platform/async/sleep.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { isENOENT } from '../../../platform/errors/errors.js'
 import { deadlineBreachLine, isDeadlineBreach } from '../../roads/fetchDeadline.js'
+import { keeper } from './keeper.js'
 import { signInFetch, standInWords } from './reach.js'
-import { SignInStopped, type SignIn, type SignInIo } from './signIn.js'
+import { SignInStopped, type SignIn, type SignInIo, type SignInKeeper } from './signIn.js'
 import { declaredEnv } from './store.js'
 
 const REQUEST_DEADLINE_MS = 15_000
@@ -13,13 +14,16 @@ const STAND_IN_WAIT_MS = 50
 
 export function signInIo(
   signIn: SignIn,
-  run: { fields(): Readonly<Record<string, string>>; hold(value: string): void; borrowed?(): void; signal?: AbortSignal; turn?: true },
+  run: { fields(): Readonly<Record<string, string>>; hold(value: string): void; borrowed?(): void; signal?: AbortSignal; turn?: true; kept?: SignInKeeper },
 ): SignInIo {
   const guarded = signInFetch(signIn, run.fields)
   const env = declaredEnv(signIn, hostEnv())
+  const home = (process.platform === 'win32' ? hostEnv().USERPROFILE : hostEnv().HOME) || homedir()
   const longestWait = standInWords() === undefined ? Number.POSITIVE_INFINITY : STAND_IN_WAIT_MS
   return {
     env,
+    home,
+    kept: run.kept ?? keeper(),
     now: () => Date.now(),
     sleep: ms => sleep(Math.min(ms, longestWait), run.signal, run.turn === true ? { throwOnAbort: true } : { abortError: () => new SignInStopped() }),
     secret: run.hold,
@@ -35,7 +39,7 @@ export function signInIo(
       }
     }) as typeof fetch,
     readFile: path => {
-      const named = signIn.borrows?.paths({ env, home: homedir() }) ?? []
+      const named = signIn.borrows?.paths({ env, home }) ?? []
       if (!named.includes(path)) throw new Error(`${signIn.label} reads only the files it names (${named.join(', ') || 'none'}); ${path} is not one of them.`)
       try {
         const text = readFileSync(path, 'utf8')

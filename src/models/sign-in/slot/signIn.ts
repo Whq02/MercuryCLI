@@ -35,9 +35,17 @@ export interface SignInUi {
   signal: AbortSignal
 }
 
+export interface SignInKeeper {
+  take<T>(key: string): T | undefined
+  keep(key: string, value: unknown, held?: { bytes?: number; drop?(): void }): void
+  drop(key: string): void
+}
+
 export interface SignInIo {
   fetch: typeof fetch
   env: SignInEnv
+  home: string
+  kept: SignInKeeper
   now(): number
   sleep(ms: number): Promise<void>
   readFile(path: string): string | undefined
@@ -80,6 +88,15 @@ export interface BrowserGrant {
   tokenBody?: 'json'
 }
 
+export type CodeGrant = Omit<BrowserGrant, 'tokenUrl' | 'tokenParams' | 'tokenBody'>
+
+export interface GrantCode {
+  code: string
+  state: string
+  redirectUri: string
+  verifier?: string
+}
+
 export interface RefreshGrant {
   tokenUrl: string
   clientId: string
@@ -102,6 +119,7 @@ export interface SignInRenewals {
 export interface SignInFlows extends SignInRenewals {
   device(grant: DeviceGrant): Promise<GrantAnswer>
   browser(grant: BrowserGrant): Promise<GrantAnswer & { redirectUri: string }>
+  code(grant: CodeGrant): Promise<GrantCode>
 }
 
 export type SignInDialect = 'chat-completions' | 'responses'
@@ -124,7 +142,7 @@ export interface SignInWire extends Pick<KeyHost, 'replyCapField' | 'needsReplyC
   sign?(request: SignInRequest): Readonly<Record<string, string>>
   wrap?(send: typeof fetch, remembered: Map<string, string>): typeof fetch
   list?(io: SignInIo): Promise<readonly SignInModel[]>
-  stream?(options: CompatStreamOptions, messages: readonly Message[], io: SignInIo): AsyncGenerator<CompatStreamEvent>
+  stream?(options: CompatStreamOptions, messages: readonly Message[], io: SignInIo): AsyncGenerator<CompatStreamEvent> | undefined
 }
 
 export interface SignIn {
@@ -145,6 +163,7 @@ export interface SignIn {
   refresh?(login: Login, io: SignInIo, flows: SignInRenewals): Promise<Login>
   wire?(login: Login): SignInWire
   into?: { family: string; keep(login: Login): Promise<void> }
+  feeds?: 'web-search'
 }
 
 export class SignInEnded extends Error {
