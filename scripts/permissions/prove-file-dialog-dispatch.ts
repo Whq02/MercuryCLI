@@ -3,6 +3,7 @@ import { EventEmitter as NodeEventEmitter } from 'node:events'
 import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { accountLinks, LINK_PRIVILEGE } from '../lib/cloneRoad.ts'
 import { PassThrough } from 'node:stream'
 import React from 'react'
 
@@ -16,6 +17,7 @@ process.env.NODE_ENV = 'test'
 process.chdir(PROJ)
 
 let failures = 0
+let skipped = 0
 const fileDialogHint = 'change the dialog hook useFilePermissionDialog in src/permissions/cards/file-dialog/useFilePermissionDialog.ts (options, input modes, the confirm:cycleMode chord, onChange dispatch) or, for the symlink and card checks, FilePermissionDialog in src/permissions/cards/file-dialog/FilePermissionDialog.tsx'
 const check = (label: string, ok: boolean, detail = ''): void => {
   console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ' — ' + fileDialogHint + (detail ? ' — ' + detail : '')}`)
@@ -167,10 +169,15 @@ const links = [
   { path: join(PROJ, 'outside-link.txt'), target: outside, warning: `This operation will modify ${outside} — outside the working directory via a symlink` },
   { path: join(PROJ, 'dangling.txt'), target: missing, warning: `Symlink target: ${missing}` },
 ]
-for (const link of links) symlinkSync(link.target, link.path)
+const fileLinks = accountLinks(PROJ)
+if (fileLinks) for (const link of links) symlinkSync(link.target, link.path)
+else for (const link of links) {
+  skipped++
+  console.log(`  [SKIP] read and write: ${link.path} shows its symlink warning: ${LINK_PRIVILEGE}`)
+}
 const compact = (text: string): string => text.replace(/[│\s]+/g, '')
 for (const operationType of ['write', 'read'] as const) {
-  for (const entry of [...links, ...[inside, null].map(path => ({ path, target: '', warning: '' }))]) {
+  for (const entry of [...(fileLinks ? links : []), ...[inside, null].map(path => ({ path, target: '', warning: '' }))]) {
     const card = React.createElement(FilePermissionDialog, {
       toolUseConfirm: { ...toolUseConfirm, input: { file_path: entry.path }, permissionResult: { behavior: 'ask' } } as never,
       onDone,
@@ -199,5 +206,5 @@ process.chdir(tmpdir())
 rmSync(HOME, { recursive: true, force: true })
 rmSync(PROJ, { recursive: true, force: true })
 
-console.log(failures === 0 ? '\nPASS file dialog dispatch' : `\nFAIL ${failures} check(s)`)
+console.log(`${failures === 0 ? '\nPASS file dialog dispatch' : `\nFAIL ${failures} check(s)`}${skipped ? `, ${skipped} skipped` : ''}`)
 process.exit(failures === 0 ? 0 : 1)

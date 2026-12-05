@@ -4,6 +4,7 @@ process.env.NODE_ENV = 'test'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { accountLinks, LINK_PRIVILEGE } from '../lib/cloneRoad.ts'
 
 const launch = process.cwd()
 const world = realpathSync(mkdtempSync(join(existsSync('/private/tmp/mw') ? '/private/tmp/mw' : tmpdir(), 'read-listing-')))
@@ -46,6 +47,7 @@ setOriginalCwd(project)
 
 let failures = 0
 let checks = 0
+let skipped = 0
 const check = (label: string, cond: boolean, detail = ''): void => {
   checks++
   console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${!cond && detail ? ' — ' + detail : ''}${cond ? '' : ' — Hint: a folder listing (renderDirectoryTarget in src/tools/read/readTarget.ts) must name an entry exactly when its direct Read is not denied (checkReadPermissionForTool in src/permissions/rules/filesystem.ts), and count only what it names.'}`)
@@ -94,7 +96,8 @@ const SPELLINGS: Array<[string, string]> = [
 ]
 const insensitive = existsSync(join(project, 'SRC', 'OPEN.TS'))
 const DOOR = join(world, 'door')
-symlinkSync(project, DOOR)
+symlinkSync(project, DOOR, 'junction')
+const fileLinks = accountLinks(world)
 const EIGHT: Array<[string, string]> = [
   ['src', 'src'],
   ['src/', 'src/'],
@@ -181,7 +184,7 @@ console.log('what a Read would only ask about is named as before: a name is not 
 }
 
 console.log('links: an entry that leads into a denied folder is not named either')
-{
+if (fileLinks) {
   symlinkSync(join(project, 'src/secret/keys.ts'), join(project, 'src/alias.ts'))
   symlinkSync(join(project, 'src/secret'), join(project, 'src/link'))
   symlinkSync(join(project, 'src/open.ts'), join(project, 'src/secret/via'))
@@ -195,6 +198,9 @@ console.log('links: an entry that leads into a denied folder is not named either
   check('a link to an open file and a link to nothing stay named', linked.names.includes('fine.ts') && linked.names.includes('gone') && directRead(join(project, 'src/fine.ts'), permission) !== 'deny', linked.text)
   const throughDoor = await read(join(world, 'door', 'src'), permission)
   check('the folder reached through a link to the project: the same entries are left out', JSON.stringify(throughDoor.names) === JSON.stringify(linked.names), throughDoor.text)
+} else {
+  skipped++
+  console.log(`  [SKIP] a link to a denied file, through the denied folder, to an open file and to nothing: ${LINK_PRIVILEGE}`)
 }
 
 console.log('one decision: an entry is named exactly when its direct Read is not denied')
@@ -225,8 +231,8 @@ console.log('one decision: an entry is named exactly when its direct Read is not
       }
     }
   }
-  check(`${contexts.length} sets of rules, ${folders.length} folders, links among their entries (${entries} entries read): the listing agrees with the direct Read every time`, apart.length === 0, apart.join(' | '))
-  for (const name of ['alias.ts', 'link', 'hop', 'fine.ts', 'gone', 'secret/via']) rmSync(join(project, 'src', name))
+  check(`${contexts.length} sets of rules, ${folders.length} folders${fileLinks ? ', links among their entries' : ''} (${entries} entries read): the listing agrees with the direct Read every time`, apart.length === 0, apart.join(' | '))
+  if (fileLinks) for (const name of ['alias.ts', 'link', 'hop', 'fine.ts', 'gone', 'secret/via']) rmSync(join(project, 'src', name))
   settle()
 }
 
@@ -256,7 +262,11 @@ console.log('the same folders by reference: Inspect of mercury://file/<folder>, 
     ['an allow rule beside a deny rule', withRules('alwaysAllowRules', 'session', ['Read(src/**)'], deny('Read(src/secret/**)'))],
     ['tools narrowed to the source folder, with a deny rule inside', withRules('alwaysAllowRules', 'toolsNarrowing', ['Read(src/**)'], deny('Read(src/secret/**)'))],
   ]
-  symlinkSync(join(project, 'src/secret/keys.ts'), join(project, 'src/alias.ts'))
+  if (fileLinks) symlinkSync(join(project, 'src/secret/keys.ts'), join(project, 'src/alias.ts'))
+  else {
+    skipped++
+    console.log(`  [SKIP] a link to a denied file among the entries both doors read and count: ${LINK_PRIVILEGE}`)
+  }
   settle()
   const apart: string[] = []
   let entries = 0
@@ -270,10 +280,10 @@ console.log('the same folders by reference: Inspect of mercury://file/<folder>, 
       }
     }
   }
-  check(`${contexts.length} sets of rules, four folders, a link among their entries (${entries} entries read): both doors name an entry exactly when its direct Read is not denied`, apart.length === 0, apart.join(' | '))
+  check(`${contexts.length} sets of rules, four folders${fileLinks ? ', a link among their entries' : ''} (${entries} entries read): both doors name an entry exactly when its direct Read is not denied`, apart.length === 0, apart.join(' | '))
   const counted = await byInspect(src, deny('Read(src/secret/**)'))
   check('the count is of what is named', counted.text.includes('directory · 4 entries') && !counted.names.includes('secret') && !counted.names.includes('alias.ts'), counted.text)
-  rmSync(join(project, 'src/alias.ts'))
+  if (fileLinks) rmSync(join(project, 'src/alias.ts'))
   settle()
 }
 
@@ -307,7 +317,7 @@ console.log('what stays as it was')
 
 rmSync(world, { recursive: true, force: true })
 if (failures > 0) {
-  console.error(`\nprove-read-listing-hides-denied: ${failures} of ${checks} FAILED`)
+  console.error(`\nprove-read-listing-hides-denied: ${failures} of ${checks} FAILED${skipped ? `, ${skipped} skipped` : ''}`)
   process.exit(1)
 }
-console.log(`\nprove-read-listing-hides-denied: all ${checks} green`)
+console.log(`\nprove-read-listing-hides-denied: all ${checks} green${skipped ? `, ${skipped} skipped` : ''}`)

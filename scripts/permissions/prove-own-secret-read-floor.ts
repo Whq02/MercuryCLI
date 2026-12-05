@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { accountLinks, LINK_PRIVILEGE } from '../lib/cloneRoad.ts'
 import { pathToFileURL } from 'node:url'
 import { execFileSync } from 'node:child_process'
 
@@ -34,6 +35,11 @@ const { plainTextStorage } = await load('src/platform/secure-storage/plainTextSt
 const providerSecrets = await load('src/models/sign-in/account-ledger/providerSecrets.ts')
 let failures = 0
 let checks = 0
+let skipped = 0
+function skip(label: string): void {
+  skipped++
+  console.log(`[SKIP] ${label}: ${LINK_PRIVILEGE}`)
+}
 function check(label: string, ok: boolean, detail = '', hint = '') {
   checks++
   if (!ok) failures++
@@ -50,10 +56,13 @@ const modes = ['default', 'implement', 'sovereign']
 const names = ['.credentials.json', '.provider-secrets.json', '.openai-auth.json', '.openrouter-auth.json', '.gemini-auth.json', '.huggingface-auth.json', '.moonshot-auth.json', '.xai-auth.json', '.meta-auth.json', '.nous-auth.json', '.future-auth.json', 'browser-secrets.json', '.credentials.json.corrupt.1']
 const needle = 'fixture-private-value-not-a-real-token'
 for (const name of names) writeFileSync(join(config, name), JSON.stringify({ value: needle }) + '\n', { mode: 0o600 })
-symlinkSync(join(config, '.credentials.json'), join(project, 'alias.txt'))
-symlinkSync(join(project, 'alias.txt'), join(project, 'alias-hop.txt'))
-symlinkSync(config, join(project, 'linked-config'))
-const secretPaths = [String.raw`C:\Users\Fixture\.mercury\.credentials.json`, '/mnt/c/Users/Fixture/.mercury/.provider-secrets.json', '/c/Users/Fixture/.mercury/.openai-auth.json', ...names.map(name => join(config, name)), join(project, 'alias.txt'), join(project, 'alias-hop.txt'), join(project, 'linked-config/.provider-secrets.json'), join(config, '../config/.credentials.json'), join(config, '.credentials.json:1-2'), join(config, '.credentials.json:1-'), join(config, '.credentials.json:1,-1'), ` ${join(config, '.credentials.json')} `, 'mercury://file/' + join(config, '.credentials.json'), ' mercury://file/' + join(config, '.credentials.json'), 'mercury://file//%ZZ/..' + join(config, '.credentials.json')]
+const fileLinks = accountLinks(project)
+if (fileLinks) {
+  symlinkSync(join(config, '.credentials.json'), join(project, 'alias.txt'))
+  symlinkSync(join(project, 'alias.txt'), join(project, 'alias-hop.txt'))
+} else for (const name of ['alias.txt', 'alias-hop.txt']) skip(`every refusal of ${name}, a file link to the credentials`)
+symlinkSync(config, join(project, 'linked-config'), 'junction')
+const secretPaths = [String.raw`C:\Users\Fixture\.mercury\.credentials.json`, '/mnt/c/Users/Fixture/.mercury/.provider-secrets.json', '/c/Users/Fixture/.mercury/.openai-auth.json', ...names.map(name => join(config, name)), ...(fileLinks ? [join(project, 'alias.txt'), join(project, 'alias-hop.txt')] : []), join(project, 'linked-config/.provider-secrets.json'), join(config, '../config/.credentials.json'), join(config, '.credentials.json:1-2'), join(config, '.credentials.json:1-'), join(config, '.credentials.json:1,-1'), ` ${join(config, '.credentials.json')} `, 'mercury://file/' + join(config, '.credentials.json'), ' mercury://file/' + join(config, '.credentials.json'), 'mercury://file//%ZZ/..' + join(config, '.credentials.json')]
 try {
   console.log('refusals')
   for (const mode of modes) for (const path of secretPaths) {
@@ -84,7 +93,7 @@ try {
       [BashTool, `xxd '${config}/.openai-auth.json'`],
       [BashTool, `cat < '${config}/.credentials.json'`],
       [BashTool, `cp '${config}/.credentials.json' copy.txt`],
-      [BashTool, `cat '${project}/alias.txt'`],
+      ...(fileLinks ? [[BashTool, `cat '${project}/alias.txt'`]] : []),
       [BashTool, `node -e 'require("fs").readFileSync("${config}/.credentials.json")'`],
       [PowerShellTool, `[IO.File]::ReadAllText('${config}/.credentials.json')`],
       [BashTool, 'cat "$MERCURY_CONFIG_DIR/.credentials.json"'],
@@ -204,5 +213,5 @@ try {
   process.chdir(before)
   rmSync(scratch, { recursive: true, force: true })
 }
-console.log(`own secret read floor: ${checks} checks, ${failures} failed`)
+console.log(`own secret read floor: ${checks} checks, ${failures} failed${skipped ? `, ${skipped} skipped` : ''}`)
 process.exit(failures ? 1 : 0)

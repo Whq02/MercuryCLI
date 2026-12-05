@@ -118,7 +118,7 @@ try {
     const parent = await channel(WriteTool, { file_path: join(root, 'parent.txt'), content: 'x' }, 'implement')
     check('the child does not inherit its parent as a second root', parent.asks === 1, `asks=${parent.asks}`, ASK_HINT + ', with the override folder as the only root (runWithCwdOverride in src/platform/files/cwd.ts)')
   })
-  symlinkSync(sibling, join(root, 'escape'))
+  symlinkSync(sibling, join(root, 'escape'), 'junction')
   const escaped = await channel(WriteTool, { file_path: join(root, 'escape', 'file.txt'), content: 'x' }, 'implement')
   check('an outside symlink target raises an ordinary ask', escaped.asks === 1 && escaped.decision.behavior === 'allow', '', ASK_HINT + ', and a symlink out of the folder must ask once')
   const sensitive = await channel(WriteTool, { file_path: join(root, '.mercury.json'), content: '{}' }, 'implement')

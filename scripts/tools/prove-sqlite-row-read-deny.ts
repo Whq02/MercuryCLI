@@ -1,6 +1,7 @@
 import { Database } from 'bun:sqlite'
 import { mkdirSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
+import { accountLinks, LINK_PRIVILEGE } from '../lib/cloneRoad.ts'
 import { isolatedHome, readViewKit } from './readViewKit.js'
 import { readViewMcp } from './readViewMcp.js'
 
@@ -12,11 +13,13 @@ const database = (file: string) => { const db = new Database(file); db.run("CREA
 const rows = (file: string): string => { const db = new Database(file, { readonly: true }); try { return JSON.stringify(db.query('SELECT * FROM ledger ORDER BY id').all()) } finally { db.close() } }
 const kept = join(home, 'kept.sqlite'), far = join(outside, 'far.sqlite'), open = join(home, 'open.sqlite')
 for (const file of [kept, far, open]) database(file)
-symlinkSync(far, join(home, 'link.sqlite'))
+const fileLinks = accountLinks(home)
+if (fileLinks) symlinkSync(far, join(home, 'link.sqlite'))
+else kit.skip('a link to a database a Read rule names: its deletions and row writes', LINK_PRIVILEGE)
 const before = rows(kept)
 const client = await readViewMcp(home, [`Read(/${kept})`, `Read(/${far})`])
 try {
-  for (const [label, file, sentence] of [['a database a Read rule names', kept, `Reading ${kept} is denied by a rule`], ['a link to a database a Read rule names', join(home, 'link.sqlite'), `Reading ${join(home, 'link.sqlite')} is denied by a rule`]] as const) {
+  for (const [label, file, sentence] of ([['a database a Read rule names', kept, `Reading ${kept} is denied by a rule`], ['a link to a database a Read rule names', join(home, 'link.sqlite'), `Reading ${join(home, 'link.sqlite')} is denied by a rule`]] as const).filter(([, file]) => fileLinks || file === kept)) {
     const answers: [string, string][] = [
       ['deletion of a row', await client.call('Write', { file_path: `${file}:ledger/1#delete`, content: 'DELETE' })],
       ['deletion by a column that does not exist', await client.call('Write', { file_path: `${file}:ledger/nothing=1#delete`, content: 'DELETE' })],

@@ -37,7 +37,7 @@ export async function readViewKit(home: string) {
     dynamicSkillDirTriggers: new Set<string>(), nestedMemoryAttachmentTriggers: new Set<string>(),
     abortController: new AbortController(), messages: [], getAppState: () => ({ toolPermissionContext: rules }),
   }
-  let passed = 0, failed = 0
+  let passed = 0, failed = 0, skipped = 0
   return {
     src, context, ReadTool,
     deny(pattern: string) { rules = { ...rules, alwaysDenyRules: { session: [pattern] } } },
@@ -53,7 +53,8 @@ export async function readViewKit(home: string) {
       } catch (error) { return String(error) }
     },
     check(name: string, ok: boolean, detail = '') { ok ? passed++ : failed++; console.log(`[${ok ? 'PASS' : 'FAIL'}] ${name}${ok ? '' : ` ${detail}`}`) },
-    finish() { console.log(`${passed}/${passed + failed} checks`); process.exitCode = failed ? 1 : 0 },
+    skip(name: string, why: string) { skipped++; console.log(`[SKIP] ${name}: ${why}`) },
+    finish() { console.log(`${passed}/${passed + failed} checks${skipped ? `, ${skipped} skipped` : ''}`); process.exitCode = failed ? 1 : 0 },
   }
 }
 

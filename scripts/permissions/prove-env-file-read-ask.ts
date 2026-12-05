@@ -3,6 +3,7 @@ import '../lib/hermetic.ts'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { accountLinks, LINK_PRIVILEGE } from '../lib/cloneRoad.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 process.env.NODE_ENV = 'test'
@@ -31,13 +32,19 @@ file('environment.ts', 'export const API_KEY = "in-code"\n')
 file('notes.txt', 'API_KEY is read from the environment\n')
 file('api/.env', 'API_KEY=sk-api-fixture-0004\n')
 file('setup.sh', 'export PATH=$PATH\n')
-symlinkSync(join(PROJ, '.env'), join(PROJ, 'link-to-env'))
-symlinkSync(join(PROJ, 'api'), join(PROJ, 'linkdir'))
+const fileLinks = accountLinks(PROJ)
+if (fileLinks) symlinkSync(join(PROJ, '.env'), join(PROJ, 'link-to-env'))
+symlinkSync(join(PROJ, 'api'), join(PROJ, 'linkdir'), 'junction')
 writeFileSync(join(OUTSIDE, '.env'), 'API_KEY=sk-outside-fixture-0005\n')
 writeFileSync(join(OUTSIDE, 'notes.txt'), 'API_KEY outside\n')
 
 let failures = 0
 let checks = 0
+let skipped = 0
+const skip = (label: string): void => {
+  skipped++
+  console.log(`  [SKIP] ${label}: ${LINK_PRIVILEGE}`)
+}
 let whereToLook = ''
 const check = (label: string, ok: boolean, detail = ''): void => {
   checks++
@@ -143,7 +150,8 @@ section('§1 the file tools: Read of the project .env asks with the reason in de
   }
   check('a relative spelling asks the same', isEnvAsk(readVerdict('.env')), j(readVerdict('.env')))
   check('a ./ spelling asks the same', isEnvAsk(readVerdict('./.env')), j(readVerdict('./.env')))
-  check('a symlink to .env asks (the real target decides)', isEnvAsk(readVerdict(join(PROJ, 'link-to-env'))), j(readVerdict(join(PROJ, 'link-to-env'))))
+  if (fileLinks) check('a symlink to .env asks (the real target decides)', isEnvAsk(readVerdict(join(PROJ, 'link-to-env'))), j(readVerdict(join(PROJ, 'link-to-env'))))
+  else skip('a symlink to .env asks (the real target decides)')
   check('.env through a symlinked folder asks', isEnvAsk(readVerdict(join(PROJ, 'linkdir', '.env'))), j(readVerdict(join(PROJ, 'linkdir', '.env'))))
   check('a traversal spelling that lands on .env asks', isEnvAsk(readVerdict(join(PROJ, 'api', '..', '.env'))), j(readVerdict(join(PROJ, 'api', '..', '.env'))))
   for (const relative of ['.env.example', '.env.sample', '.env.template', '.env.production.example', '.envrc', 'env/config.ts', 'environment.ts', 'notes.txt']) {
@@ -329,13 +337,14 @@ section('§5 the Bash road: a command that cats, pipes, sources or copies the pr
   whereToLook = 'the Bash path check is checkPathConstraints in src/tools/shell/pathValidation.ts (envFileReadAsk, envFileBeneath, the file-name filters); the whole decision is bashToolHasPermission in src/tools/shell/bashPermissions.ts'
   const bashPath = async (command: string, mode: Mode = 'default', rules: Rules = {}): Promise<Decision> =>
     (await checkParsedPaths({ command }, PROJ, permissionOf(mode, rules) as never)) as unknown as Decision
+  if (!fileLinks) skip('default and implement: cat link-to-env asks with the .env reason')
   const asks = [
     'cat .env', 'cat ./.env', `cat ${join(PROJ, '.env')}`, 'cat api/.env', 'cat link-to-env', 'cat linkdir/.env', 'cat api/../.env',
     'head -n 3 .env', 'tail .env', 'grep API .env', 'rg API .env', "awk '{print}' .env", 'sed -n p .env', 'cut -d= -f2 .env', 'sort .env',
     'base64 .env', 'strings .env', 'nl .env', 'od -c .env', 'hexdump .env', 'diff .env .env.example', 'cat .env.local', 'cat .env.production',
     'cat < .env', 'source .env', '. .env', '. ./.env', 'source api/.env',
     'rg -g .env API', 'rg --glob .env API', "rg -g '**/.env' API", 'grep -r --include=.env API .', 'grep -r --include .env API .', "rg --glob=.env* API",
-  ]
+  ].filter(command => fileLinks || command !== 'cat link-to-env')
   for (const mode of ['default', 'implement'] as Mode[]) {
     for (const command of asks) {
       const verdict = await bashPath(command, mode)
@@ -439,7 +448,7 @@ section('§6 the Windows twin: the PowerShell content cmdlets ask for the projec
 }
 
 for (const dir of [HOME, PROJ, OUTSIDE]) rmSync(dir, { recursive: true, force: true })
-console.log(`\n${checks - failures}/${checks} checks passed`)
+console.log(`\n${checks - failures}/${checks} checks passed${skipped ? `, ${skipped} skipped` : ''}`)
 if (failures > 0) {
   console.log(`${failures} check(s) failed`)
   process.exit(1)
