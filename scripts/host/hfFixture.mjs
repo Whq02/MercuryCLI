@@ -89,7 +89,7 @@ export function ggufFixtureShards(variant = 'ok') {
   const extra = variant === 'unknown-family' ? ['blk.N.ffn_gate_router_fancy'] : []
   const chatTemplate = 'x'.repeat(700 * 1024)
   const tokens = Array.from({ length: 2000 }, (_, i) => 'tok' + i)
-  const first = ggufHeaderBytes({ architecture, kv: { 'general.name': 'fixture', 'deepseek2.block_count': 61, 'split.no': 0, 'split.count': 4, 'split.tensors.count': 3 + 18 * 60, 'tokenizer.ggml.tokens': tokens, 'tokenizer.chat_template': chatTemplate }, tensors: ['token_embd.weight', 'output_norm.weight', 'output.weight'] })
+  const first = ggufHeaderBytes({ architecture, kv: { 'general.name': 'fixture', 'deepseek2.block_count': 61, 'split.no': 0, 'split.count': 4, 'split.tensors.count': 3 + 18 * 60, 'tokenizer.ggml.tokens': tokens, 'tokenizer.chat_template': chatTemplate, ...(variant === 'unknown-pre' ? { 'tokenizer.ggml.model': 'gpt2', 'tokenizer.ggml.pre': 'mystery-pre' } : {}) }, tensors: ['token_embd.weight', 'output_norm.weight', 'output.weight'] })
   const rest = [[0, 19], [20, 39], [40, 59]].map(([a, b], i) => ggufHeaderBytes({ kv: { 'split.no': i + 1, 'split.count': 4, 'split.tensors.count': 3 + 18 * 60 }, tensors: ggufTensorNames(a, b, extra) }))
   return [first, ...rest]
 }

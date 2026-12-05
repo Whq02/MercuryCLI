@@ -11,6 +11,7 @@ import {
   type FoldState,
   type PickerGroup,
   type PickerLine,
+  type ProviderHeading,
 } from '../../models/facts/modelPickerGroups.js'
 import type { TensorFoldAct, TensorFoldTyping } from '../tensorfold/tensorfoldRows.js'
 import { parseGptModelId, withGptServedWindowSuffix } from '../../models/roads/openai/openaiCatalogue.js'
@@ -88,9 +89,10 @@ type ActsArgs = Pick<CursorArgs, 'setCtxNotice' | 'setTfTyping' | 'setTfConfirm'
     filtering: boolean
     context1m: boolean
     focusedGptToggle: boolean
+    headings: Record<string, ProviderHeading> | undefined
   }
 
-export function pickerActs({ setTfWindows, setTfConfirm, setTfTyping, onSelect, onTensorFold, lines, i, filtering, setFold, setCtxNotice, context1m, focusedGptToggle }: ActsArgs) {
+export function pickerActs({ setTfWindows, setTfConfirm, setTfTyping, onSelect, onTensorFold, lines, i, filtering, setFold, setCtxNotice, context1m, focusedGptToggle, headings }: ActsArgs) {
   const stepWindow = (window: { rungs: readonly number[]; at: number; repo: string }, step: 1 | -1): void => {
     const at = window.rungs.indexOf(window.at)
     const next = window.rungs[Math.max(0, Math.min(window.rungs.length - 1, (at < 0 ? 0 : at) + step))]
@@ -113,6 +115,11 @@ export function pickerActs({ setTfWindows, setTfConfirm, setTfTyping, onSelect, 
     const line = lines[i]
     if (!line) return
     if (line.kind === 'heading') {
+      const act = headings?.[line.group]?.act
+      if (act !== undefined) {
+        onSelect?.(act.value)
+        return
+      }
       if (filtering) return
       setFold(line.group, line.fold === 'folded' ? 'top' : 'folded')
       return

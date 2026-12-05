@@ -10,6 +10,7 @@ import type { LoginsPickId } from './pickLines.js';
 import type { LoginsFlowContext } from './context.js';
 import { offeredSignIn } from '../../../models/sign-in/slot/rows.js';
 import { startSignInCardOf } from './runs.js';
+import { showHostCard } from './flowKeys.js';
 
 export function openFlowOf(ctx: LoginsFlowContext, arm: LoginsArmV1): void {
   const { xaiApiReceipt, mistralApiReceipt, setFlow, setNotice, setDraft, openPick } = ctx;
@@ -33,7 +34,7 @@ export function openFlowOf(ctx: LoginsFlowContext, arm: LoginsArmV1): void {
     }
     const start = hostCardStart(host);
     setDraft(start.draft);
-    setFlow({ kind: 'host', host: start.state, sel: Math.max(0, hostAddressRows(host).findIndex(row => row.value === start.state.address)) });
+    showHostCard(ctx, start.state, Math.max(0, hostAddressRows(host).findIndex(row => row.value === start.state.address)));
     return;
   }
   switch (arm.row.value) {

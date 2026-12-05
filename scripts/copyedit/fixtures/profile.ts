@@ -395,15 +395,9 @@ for (const step of JSON.parse(process.argv[2]!) as Step[]) {
     } catch {}
   }
   if (step.op === 'localsetup') {
-    const { runLocalSetupRoad } = await import('../../../src/models/local-setup/ggufRoad.ts')
-    const offered: string[] = []
-    let ending = ''
-    for await (const event of runLocalSetupRoad(async plan => {
-      if (plan.label === '1') return { pick: 'Bank' }
-      offered.push(...(plan.rows ?? []).map(choice => choice.tag))
-      return 'stop'
-    }, { home: homedir(), cwd: homedir(), totalMemoryBytes: 48 * 1024 ** 3 })) if (event.type === 'done') ending = `${event.summary.reason}: ${event.summary.words ?? ''}`
-    out.push({ offered, ending })
+    const { readSetupBank } = await import('../../../src/models/local-setup/setupList.ts')
+    const read = await readSetupBank({ line: '', machine: { limitBytes: 36 * 1024 ** 3, source: 'the proof' }, engines: [], ollama: false }, { home: homedir(), cwd: homedir(), totalMemoryBytes: 48 * 1024 ** 3 })
+    out.push({ offered: read.rows.filter(row => row.action !== true).map(row => row.tag), ending: read.heading.status })
   }
   if (step.op === 'planted') {
     const project = join(homedir(), 'project')

@@ -1,6 +1,8 @@
 import * as React from 'react'
 import { useState } from 'react'
 import { Box, Text, useInput } from '../../../screen/themedRenderer.js'
+import { useLoad } from '../../../screen/effects/effects.js'
+import { openBrowser } from '../../../platform/host-os/browser.js'
 import TextInput from '../../../screen/composer/text-input/TextInput.js'
 import { Select } from '../../../screen/select/index.js'
 import { useMercuryTokens } from '../../../screen/widgets/useMercuryTokens.js'
@@ -18,6 +20,7 @@ import {
   hostAddressRows,
   hostCardBack,
   hostCardChoose,
+  hostCardKeyPage,
   hostCardConfirm,
   hostCardLines,
   hostCardPicksAddress,
@@ -61,6 +64,14 @@ function HostKeyCard({ host, onResult, onBack }: { host: KeyHost; onResult: (res
     setCursor(move.draft.length)
     if (move.next !== undefined) void hostCardRun(move.state).then(apply)
   }
+  useLoad(signal => {
+    const page = hostCardKeyPage(state)
+    if (page === null) return
+    setState(current => ({ ...current, page: 'asked' }))
+    void openBrowser(page).then(opened => {
+      if (opened && !signal.aborted) setState(current => current.page === 'asked' ? { ...current, page: 'opened' } : current)
+    })
+  }, [state.step])
   useInput((_input, key) => {
     if (key.escape && state.step !== 'storing' && !hostCardPicksAddress(state) && state.step !== 'confirm') apply(hostCardBack(state))
   })

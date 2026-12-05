@@ -4,6 +4,29 @@ type ModelPickerFooterHeading = { fold: 'folded' | 'open' }
 
 export type ModelPickerFooterKeys = { action?: string; window: boolean; stop?: string; share?: string; terminate?: string; support: boolean; legend?: readonly string[] }
 
+export function framedPickerLegend(opts: {
+  words: { open: string; exit: string }
+  enter?: string
+  heading?: { fold: 'folded' | 'open'; act?: string }
+  more?: boolean
+  filterFocus: boolean
+  filtering: boolean
+  chords: readonly string[]
+}): string {
+  const fold = opts.heading?.fold === 'folded' ? 'unfold' : 'fold'
+  const enter = opts.heading !== undefined ? opts.heading.act ?? (opts.filtering ? undefined : fold) : opts.more === true ? 'unfold' : opts.enter ?? opts.words.open
+  return [
+    '↑↓ select',
+    ...(opts.filterFocus ? ['type to search'] : []),
+    ...(enter !== undefined ? ['↵ ' + enter] : []),
+    ...(opts.filtering ? [] : ['→ ← fold']),
+    opts.filterFocus ? 'tab back to the rows' : 'tab to search',
+    ...opts.chords,
+    opts.filtering ? 'esc clears the search' : opts.words.exit,
+    'pgup/pgdn page',
+  ].join(' · ')
+}
+
 export const MODEL_PICKER_EXIT_WORDS = 'esc or click outside closes'
 const MODEL_PICKER_SHORT_EXIT_WORDS = 'esc closes'
 const MODEL_PICKER_WINDOW_WORDS = '←→ window'

@@ -105,7 +105,7 @@ const VOICE_CENSUS_NEEDLES: Array<[string, RegExp]> = [
 function stripQuotedProductAndCodeSpans(text: string): string {
   const preserveNewlines = (match: string): string => '\n'.repeat((match.match(/\n/g) ?? []).length)
   const withoutGenerated = text.replace(
-    /<!--\s*(contract|key-hosts):begin[\s\S]*?<!--\s*\1:end\s*-->/g,
+    /<!--\s*(contract|key-hosts|sign-ins):begin[\s\S]*?<!--\s*\1:end\s*-->/g,
     preserveNewlines,
   )
   const lines = withoutGenerated.split('\n')
@@ -261,6 +261,7 @@ function selfTest(): void {
     'The row reads `"held: sign-in expired — /logins"` and `` "Run `brew` — [y/N]" ``.',
     ...CENSUS_EXEMPT_LINES.map(ex => `- ${ex.fragment}: enters the build posture.`),
     '<!-- key-hosts:begin; generated -->\n| Host | takes a key from A' + J(', ', 'not ') + 'B |\n<!-- key-hosts:end -->',
+    '<!-- sign-ins:begin; generated -->\n| Sign-in | each name ' + J('stands ', 'as') + ' a model id |\n<!-- sign-ins:end -->',
     'The strip reads "held: sign-in expired ' + J('—', ' /logins') + '" and “done ' + J('—', ' 3 files”') + ' on its row.',
   ]
   const cleanHits = [

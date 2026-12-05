@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import './fixtures/loopbackFetch.ts'
 import { proofHome } from '../lib/hermetic.ts'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'

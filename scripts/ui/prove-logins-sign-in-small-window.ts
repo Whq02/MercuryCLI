@@ -353,19 +353,20 @@ try {
       joined(frame(80, 24, loginsMenuModelOf(facts, { selIdx: 0, environment, flow: waiting, notice: late }))).includes(OPENAI_URL) &&
         words(frame(80, 24, loginsMenuModelOf(facts, { selIdx: 0, environment, notice: late }))).includes(late),
     )
-    const others: Array<[string, LoginsFlowPaneV1]> = [
-      ['a pick', { kind: 'pick', pick: 'openai', pickSel: 0 }],
-      ['a key prompt', { kind: 'key', leg: 'gemini-key', note: null, draftLen: 0, storing: false }],
-      ['a provider receipt', { kind: 'receipt', receipt: 'fixture receipt', ok: false }],
-    ]
     const handed = (flow: LoginsFlowPaneV1): unknown => {
       const model = loginsMenuModelOf(facts, { selIdx: 0, environment, flow }) as { noticeLine?: unknown; detailOverrideWhole?: unknown; detailOverrideConfirms?: unknown }
       return model.noticeLine ?? model.detailOverrideWhole ?? model.detailOverrideConfirms ?? null
     }
+    const pickFlow: LoginsFlowPaneV1 = { kind: 'pick', pick: 'openai', pickSel: 0 }
+    check('a pick hands the block nothing and is not marked: its rows are the list', handed(pickFlow) === null, String(handed(pickFlow)))
+    const drawn: Array<[string, LoginsFlowPaneV1, string]> = [
+      ['a key prompt', { kind: 'key', leg: 'gemini-key', note: null, draftLen: 0, storing: false }, 'key: ▌'],
+      ['a provider receipt', { kind: 'receipt', receipt: 'fixture receipt', ok: false }, 'fixture receipt'],
+    ]
     check(
-      'a pick, a key prompt and a provider receipt hand the block nothing and are not marked: they paint as before',
-      others.every(([, flow]) => handed(flow) === null),
-      others.map(([name, flow]) => `${name}: ${String(handed(flow))}`).join(' / '),
+      'a key prompt and a provider receipt hand the block their words, so at 80x24 the user reads what he types into',
+      drawn.every(([, flow, needle]) => words(frame(80, 24, loginsMenuModelOf(facts, { selIdx: 0, environment, flow }))).includes(needle)),
+      drawn.map(([name, flow]) => `${name}: ${words(frame(80, 24, loginsMenuModelOf(facts, { selIdx: 0, environment, flow })))}`).join(' / '),
     )
   }
   const bootHosted = (columns: number, rows: number): React.ReactElement =>

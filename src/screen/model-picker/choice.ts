@@ -1,5 +1,23 @@
-import type { CatalogueDoorFacet } from '../../models/facts/modelPickerGroups.js'
-import type { TensorFoldChoice } from '../tensorfold/tensorfoldRows.js'
+import type { CatalogueDoorFacet, PickerColumns } from '../../models/facts/modelPickerGroups.js'
+import type { TensorFoldChoice, TensorFoldTone } from '../tensorfold/tensorfoldRows.js'
+
+export type PickerCell = { text: string; tone?: TensorFoldTone }
+type PickerCells = { id: PickerCell; state: PickerCell; tail: PickerCell; dim?: boolean }
+export type PickerAct = { value: string; words: string }
+export type PickerFrame = {
+  width: number
+  rows: number
+  words: { search: string; searching: string; open: string; exit: string }
+  columns: (rowWidth: number) => PickerColumns
+  groups: readonly string[]
+  folded?: readonly string[]
+  landing?: string
+  note?: string
+  chords?: Readonly<Record<string, PickerAct>>
+  onLegend: (legend: string) => void
+  onLine?: (line: string) => void
+  onFilter?: (text: string) => void
+}
 
 export const fmtCtx = (n: number, local = false): string =>
   local && n > 0 && n % 1_048_576 === 0
@@ -29,4 +47,6 @@ export type ModelChoice = {
   rest?: boolean
   key?: string
   tensorfold?: TensorFoldChoice
+  cells?: PickerCells
+  enter?: string
 }

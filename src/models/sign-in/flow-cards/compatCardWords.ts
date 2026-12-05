@@ -263,6 +263,7 @@ export interface HostCardState {
   address: string
   key: string
   note: string | null
+  page?: 'asked' | 'opened'
 }
 
 export interface HostCardMove {
@@ -287,6 +288,10 @@ export function hostCardStart(host: KeyHost): HostCardMove {
   return { state: { step: hostAsksAddress(host) ? 'address' : 'key', id: host.id, address, key: '', note: null }, draft: host.addressIsYours ? address : '' }
 }
 
+export function hostCardKeyPage(state: HostCardState): string | null {
+  return state.step === 'key' && state.page === undefined ? hostOf(state).keyPage : null
+}
+
 export function hostCardPicksAddress(state: HostCardState): boolean {
   return state.step === 'address' && !hostOf(state).addressIsYours
 }
@@ -307,7 +312,7 @@ export function hostCardLines(state: HostCardState): string[] {
   return [
     title,
     ...(host.note === undefined ? [] : [`${host.label} — ${host.note}`]),
-    `Make a key at ${host.keyPage}, then paste it here.`,
+    state.page === 'opened' ? `${host.keyPage} is open in your browser: make a key there, then paste the key here.` : `Make a key at ${host.keyPage}, then paste it here.`,
     ...(limit === null ? [] : [limit]),
     `The key is stored for compat/${host.id} (auth-scoped, mode 600); ${hostKeyEnvWords(host)}, when set, wins over it.`,
   ]

@@ -4,6 +4,7 @@ import { execSync, spawnSync } from 'node:child_process'
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { BUN, PYTHON, resolvePython } from './runtime.ts'
 
 const root = resolve(import.meta.dir, '../..')
@@ -102,13 +103,13 @@ try {
   const retryableDoc = /\/\*\* ([^\n]*)\*\/\nexport declare const isRetryableOutcome\b/.exec(readFileSync(join(scratch, 'sdk/dist/parse.d.ts'), 'utf8'))
   assert(retryableDoc, 'parse.d.ts carries JSDoc on isRetryableOutcome')
   const documentedClasses = /\(([^)]*)\)/.exec(retryableDoc[1]!)?.[1]?.split(/,\s*|\s+or\s+/).map(word => word.trim()).filter(Boolean).sort() ?? []
-  const retryableClasses = command('node', ['--input-type=module', '-e', `import {isRetryableOutcome,ERROR_CLASSES} from ${JSON.stringify(join(scratch, 'sdk/dist/index.js'))}; console.log(JSON.stringify(ERROR_CLASSES.filter(c => isRetryableOutcome({ type: 'outcome', status: 'failed', error: { message: 'x', class: c } })).sort()))`], scratch).trim()
+  const retryableClasses = command('node', ['--input-type=module', '-e', `import {isRetryableOutcome,ERROR_CLASSES} from ${JSON.stringify(pathToFileURL(join(scratch, 'sdk/dist/index.js')).href)}; console.log(JSON.stringify(ERROR_CLASSES.filter(c => isRetryableOutcome({ type: 'outcome', status: 'failed', error: { message: 'x', class: c } })).sort()))`], scratch).trim()
   assert.deepEqual(documentedClasses, JSON.parse(retryableClasses), `the JSDoc on isRetryableOutcome names the classes the built function treats as retryable: ${retryableDoc[1]}`)
   const pythonRetryable = command(PYTHON, ['-c', `import sys; sys.path.insert(0, ${JSON.stringify(join(scratch, 'sdk-py/src'))}); import json, mercury_cli_sdk as s; from mercury_cli_sdk.parse import is_retryable_outcome; print(json.dumps(sorted(c for c in s.ERROR_CLASSES if is_retryable_outcome({'type': 'outcome', 'status': 'failed', 'error': {'message': 'x', 'class': c}})), separators=(',', ':')), (is_retryable_outcome.__doc__ or '').replace(chr(10), ' '))`], scratch, { ...process.env, PYTHONDONTWRITEBYTECODE: '1' }).trim()
   assert.equal(pythonRetryable.split(' ', 1)[0], retryableClasses, 'the Python package treats the same classes as retryable')
   const pythonDocClasses = /\(([^)]*)\)/.exec(pythonRetryable.slice(retryableClasses.length))?.[1]?.split(/,\s*|\s+or\s+/).map(word => word.trim()).filter(Boolean).sort() ?? []
   assert.deepEqual(pythonDocClasses, JSON.parse(retryableClasses), `the is_retryable_outcome docstring names the same classes: ${pythonRetryable}`)
-  const loaded = command('node', ['--input-type=module', '-e', `import {run,connect,ROW_TYPES} from ${JSON.stringify(join(scratch, 'sdk/dist/index.js'))}; if(typeof run!=='function'||typeof connect!=='function'||!ROW_TYPES.length)process.exit(1)`], scratch)
+  const loaded = command('node', ['--input-type=module', '-e', `import {run,connect,ROW_TYPES} from ${JSON.stringify(pathToFileURL(join(scratch, 'sdk/dist/index.js')).href)}; if(typeof run!=='function'||typeof connect!=='function'||!ROW_TYPES.length)process.exit(1)`], scratch)
   for (const name of readdirSync(join(scratch, 'sdk/src')).filter(n => n.endsWith('.ts'))) {
     assert(readdirSync(join(scratch, 'sdk/dist')).includes(name.replace('.ts', '.d.ts')), `sdk/dist missing declaration file for sdk/src/${name}`)
     const declaration = ts.createSourceFile(name, readFileSync(join(scratch, 'sdk/dist', name.replace('.ts', '.d.ts')), 'utf8'), ts.ScriptTarget.Latest, true)
