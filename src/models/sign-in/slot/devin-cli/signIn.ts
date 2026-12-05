@@ -1,4 +1,3 @@
-import { homedir } from 'node:os'
 import type { SignIn } from '../signIn.js'
 import { DEVIN_API_HOSTS, credentialPaths, topLevelStrings } from './credentials.js'
 
@@ -15,7 +14,7 @@ export const signIn: SignIn = {
     { url: 'https://docs.devin.ai/cli/reference/commands', read: '2026-12-04' },
   ],
   start: async (_ui, io) => {
-    const paths = credentialPaths(io.env, homedir())
+    const paths = credentialPaths(io.env, io.home)
     for (const file of paths) {
       let text: string | undefined
       try {

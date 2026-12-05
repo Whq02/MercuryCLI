@@ -3,17 +3,12 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-const CHILD = 'PROVE_DEVIN_CLI_HOME'
-if (process.env[CHILD] === undefined) {
-  const home = mkdtempSync(join(tmpdir(), 'prove-devin-cli-home-'))
-  const child = Bun.spawnSync([process.execPath, import.meta.path], { env: { ...process.env, HOME: home, USERPROFILE: home, [CHILD]: home }, stdout: 'inherit', stderr: 'inherit' })
-  rmSync(home, { recursive: true, force: true })
-  process.exit(child.exitCode ?? 1)
-}
-
+const home = mkdtempSync(join(tmpdir(), 'prove-devin-cli-home-'))
+process.env.HOME = home
+process.env.USERPROFILE = home
+process.on('exit', () => rmSync(home, { recursive: true, force: true }))
 const { proofHome } = await import('../lib/hermetic.ts')
 for (const name of ['WINDSURF_API_KEY', 'DEVIN_API_KEY', 'XDG_DATA_HOME', 'APPDATA']) delete process.env[name]
-const home = process.env[CHILD]!
 const AT = 'src/models/sign-in/slot/devin-cli'
 const KEY = 'walker-devin-cli-key-0001-zz'
 let failures = 0
