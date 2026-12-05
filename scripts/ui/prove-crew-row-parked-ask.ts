@@ -153,14 +153,15 @@ section('§4 the crew view paints the sentence on the row')
     asks: () => asks,
     subscribeAsks: () => () => {},
   }
-  setFocusedSessionConnector(new Proxy(base, {
+  const focus = (answers: Record<string, unknown>): void => setFocusedSessionConnector(new Proxy(base, {
     get(target, key) {
-      if (typeof key === 'string' && key in overrides) return overrides[key]
+      if (typeof key === 'string' && key in answers) return answers[key]
       const value = Reflect.get(target, key, target)
       return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value
     },
   }) as never)
-  const paint = async (columns: number): Promise<string> => {
+  focus(overrides)
+  const frameAt = async (columns: number): Promise<string[]> => {
     let written = ''
     const stdout = Object.assign(
       new Writable({ write(chunk: Buffer, _enc, cb) { written += chunk.toString(); cb() } }),
@@ -172,7 +173,11 @@ section('§4 the crew view paints the sentence on the row')
     const frame = strip(instance.lastFrame())
     instance.unmount?.()
     await settle(30)
-    return frame.split('\n').find(l => l.includes('fjord')) ?? frame
+    return frame.split('\n')
+  }
+  const paint = async (columns: number): Promise<string> => {
+    const lines = await frameAt(columns)
+    return lines.find(l => l.includes('fjord')) ?? lines.join('\n')
   }
   const wide = await paint(220)
   const narrow = await paint(160)
@@ -182,6 +187,38 @@ section('§4 the crew view paints the sentence on the row')
   check("…and the clock in the row's own grammar", /refused by itself at \d\d:\d\d \(in \d+m\)/.test(wide), `${wide} · the row must carry the clock words from askClockWords in src/permissions/rules/askWords.ts`)
   check('the ask sits on the tail after the elapsed time', wide.indexOf('asks to run Read') > wide.indexOf('waiting for your answer'), `${wide} · the ask sentence goes after the status cell on the row in src/screen/widgets/faces/CrewView.tsx`)
   check('at 160 columns the words still stand and the tail sheds the clock last', narrow.includes('asks to run Read — allow?'), `${narrow} · at 160 columns the row in src/screen/widgets/faces/CrewView.tsx must shed the clock before the ask words`)
+
+  section('§5 a seat parked on the board keeps one row, and the usage keeps one column')
+  const WAIT_NOTE = 'Your seq 654 is read and kept, in a note an older board stored under the wait.'
+  const crew = {
+    rows: [
+      { id: 'agent-fjord', agentId: 'agent-fjord', kind: 'agent', name: 'fjord', status: 'running', startTime: now - 298_000, model: 'claude-fable-5-2', contextTokens: 89_900, inputTokens: 44, outputTokens: 20_900, cacheReadTokens: 1_000_000 },
+      { id: 'agent-reef', agentId: 'agent-reef', kind: 'agent', name: 'reef', status: 'completed', startTime: now - 700_000, endTime: now - 42_000, model: 'claude-fable-5-2', contextTokens: 495_500, inputTokens: 14, outputTokens: 8_500, cacheReadTokens: 2_400_000 },
+      { id: 'agent-tarn', agentId: 'agent-tarn', kind: 'agent', name: 'tarn', status: 'completed', startTime: now - 900_000, endTime: now - 242_000, model: 'claude-opus-5-5', contextTokens: 370_300, inputTokens: 56, outputTokens: 37_400, cacheReadTokens: 8_600_000 },
+    ],
+    mission: { items: [] },
+    samples: [],
+  }
+  const seats = [
+    { agent: 'agent-fjord', name: 'fjord', state: 'running' },
+    { agent: 'agent-reef', name: 'reef', state: 'parked', wait: { eventId: 'wait-1', seq: 1, version: 1, standing: false, predicate: { kind: 'about', subject: `lead113\n\n${WAIT_NOTE}` } } },
+    { agent: 'agent-tarn', name: 'tarn' },
+  ]
+  const noAsks: unknown[] = []
+  const board = { on: true, seats, events: [] }
+  focus({ sessionId: () => 'sess-crew-rows', workRoster: () => crew, subscribeWork: () => () => {}, asks: () => noAsks, subscribeAsks: () => () => {}, swarmBoard: () => board })
+  const drawn = await frameAt(122)
+  const roomy = await frameAt(186)
+  _resetFocusedSessionConnectorForTesting()
+  const rowsOf = (frame: readonly string[], name: string): string[] => frame.filter(line => new RegExp(`\\b${name}\\b`).test(line))
+  const usageAt = (line: string | undefined): number => /\d[\d.]*[km]? context/.exec(line ?? '')?.index ?? -1
+  const reef = rowsOf(drawn, 'reef')[0] ?? ''
+  const reefRoomy = rowsOf(roomy, 'reef')[0] ?? ''
+  const rowHint = 'CrewmateRow and crewRowStatus in src/screen/widgets/faces/CrewView.tsx draw the row; boardWaitWords in src/crew/board/waits.ts words the wait'
+  check('each crewmate is one row, and no row spills onto a line of its own', rowsOf(drawn, 'fjord').length === 1 && rowsOf(drawn, 'reef').length === 1 && rowsOf(drawn, 'tarn').length === 1 && !drawn.some(line => /^[│\s]*…/.test(line)), `${drawn.join('\n')} · ${rowHint}`)
+  check("at 116 columns the parked row keeps its state and its usage whole, and a wait with no room is left out, not cut to a stub", /\bparked\s+495\.5k context/.test(reef) && reef.includes('2.4m cached') && !reef.includes('wait'), `${reef} · ${rowHint}`)
+  check('with room the wait follows the usage, as one line of its subject alone', reefRoomy.includes('2.4m cached') && reefRoomy.indexOf('waiting on about lead113') > reefRoomy.indexOf('cached') && !reefRoomy.includes('Your seq'), `${reefRoomy} · ${rowHint}`)
+  check('the usage starts in one column on every row', usageAt(reef) > 0 && usageAt(reef) === usageAt(rowsOf(drawn, 'fjord')[0]) && usageAt(reef) === usageAt(rowsOf(drawn, 'tarn')[0]), `${drawn.filter(line => /context/.test(line)).join('\n')} · crewRowWidths in src/screen/widgets/faces/CrewView.tsx gives one status width to the rows in view`)
 }
 
 console.log(`\n${'═'.repeat(76)}`)

@@ -1,6 +1,7 @@
 import { posix } from 'node:path'
 import { boardLabelKey, type BoardEvent, type BoardPost, type BoardSeat } from './contracts.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { firstLineOf } from '../../platform/text/strings.js'
 
 type PublicKind = 'ask' | 'answer' | 'blocker' | 'result' | 'correction'
 export type BoardWaitPredicate =
@@ -36,7 +37,7 @@ export function parseBoardWait(post: Pick<BoardPost, 'kind' | 'text'>, own: Boar
   const kind = match[1]!
   const value = match[2]!
   if (kind === 'about') {
-    const subject = value.trim()
+    const subject = firstLineOf(value).trim()
     if (!subject) return invalid()
     return { kind, subject }
   }
@@ -57,7 +58,7 @@ export function parseBoardWait(post: Pick<BoardPost, 'kind' | 'text'>, own: Boar
 
 export function boardWaitWords(predicate: BoardWaitPredicate): string {
   if (predicate.kind === 'seat') return `seat ${quoted(predicate.name)} posts`
-  if (predicate.kind === 'about') return `about ${predicate.subject}`
+  if (predicate.kind === 'about') return `about ${firstLineOf(predicate.subject).trim()}`
   if (predicate.kind === 'kind') return `kind ${predicate.value}`
   return `team ${quoted(predicate.team)} posts`
 }
