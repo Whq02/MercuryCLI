@@ -6,6 +6,8 @@ const PORTAL = 'walker.awsapps.com'
 const PROFILE_US = 'arn:aws:codewhisperer:us-east-1:123456789012:profile/WALKERUS1'
 const PROFILE_EU = 'arn:aws:codewhisperer:eu-central-1:123456789012:profile/WALKEREU1'
 const USER_CODE = 'WALK-KIRO'
+const KEY = 'ksk_walker-kiro-key-0001-zz'
+const LISTED = ['claude-sonnet-5.5', 'qwen3-coder-next']
 const UTF8 = new TextEncoder()
 
 let clientSecret: string | undefined
@@ -73,12 +75,12 @@ function tokens(state: { shortLived: boolean }, mint: (kind: string) => string, 
   return Response.json({ accessToken, refreshToken, expiresIn: state.shortLived ? 60 : 3600, tokenType: 'Bearer' })
 }
 
-function turnFault(seen: Seen): string | undefined {
+function turnFault(seen: Seen, profileArn: string | undefined): string | undefined {
   const body = json(seen)
   const current = body.conversationState?.currentMessage?.userInputMessage
   if (seen.headers.get('x-amz-target') !== 'AmazonCodeWhispererStreamingService.GenerateAssistantResponse' || seen.headers.get('content-type') !== 'application/x-amz-json-1.0') return 'the request is not GenerateAssistantResponse in AWS JSON 1.0'
-  if (body.profileArn !== PROFILE_EU) return `profileArn is ${String(body.profileArn)}, not the profile picked`
-  if (current?.origin !== 'KIRO_CLI' || current.modelId !== 'claude-sonnet-5.5' || typeof body.conversationState?.conversationId !== 'string') return 'the current message lacks its origin, model or conversation'
+  if (body.profileArn !== profileArn) return `profileArn is ${String(body.profileArn)}, not ${profileArn ?? 'absent, as a key has no profile'}`
+  if (current?.origin !== 'KIRO_CLI' || !LISTED.includes(current.modelId) || typeof body.conversationState?.conversationId !== 'string') return 'the current message lacks its origin, a listed model or the conversation'
   if (!(current.userInputMessageContext?.tools ?? []).some((tool: any) => tool.toolSpecification?.name === 'WarmthEcho' && typeof tool.toolSpecification.inputSchema?.json === 'object')) return 'the WarmthEcho tool is not declared'
   if (typeof current.content !== 'string' || !current.content.includes('Call the echo tool with hello.')) return 'the user words are not in the current message'
   return undefined
@@ -87,6 +89,7 @@ function turnFault(seen: Seen): string | undefined {
 export const standIn: StandIn = {
   id: 'kiro',
   typed: { method: 'idc', startUrl: 'https://walker.awsapps.com/start', oidcRegion: 'eu-west-1', profile: PROFILE_EU },
+  shared: { KIRO_API_KEY: KEY, KIRO_API_REGION: 'eu-central-1' },
   isTurn: seen => seen.method === 'POST' && seen.host.startsWith('runtime.'),
   answer(seen, state, tools) {
     const body = json(seen)
@@ -118,13 +121,15 @@ export const standIn: StandIn = {
       return Response.json({ error: 'unsupported_grant_type' }, { status: 400 })
     }
     const bearer = tools.bearer(seen)
+    const keyed = bearer === KEY && seen.headers.get('tokentype') === 'API_KEY' && !state.rejected.has(KEY)
+    const signedIn = bearer !== undefined && access.has(bearer) && !state.rejected.has(bearer) && seen.headers.get('tokentype') === null
     const refused = (): Response => Response.json({ __type: 'com.amazon.aws.codewhisperer#UnauthorizedException', message: 'The bearer token is not valid.' }, { status: 401 })
     const management = /^management\.(us-east-1|eu-central-1)\.kiro\.dev$/.exec(seen.host)?.[1]
     if (management !== undefined && seen.method === 'POST' && seen.path === '/') {
-      if (bearer === undefined || !access.has(bearer) || state.rejected.has(bearer)) return refused()
+      if (!keyed && !signedIn) return refused()
       const target = seen.headers.get('x-amz-target')
-      if (target === 'AmazonCodeWhispererService.ListAvailableProfiles') return Response.json({ profiles: [management === 'us-east-1' ? { arn: PROFILE_US, profileName: 'Walker US' } : { arn: PROFILE_EU, profileName: 'Walker EU' }] })
-      if (target === 'KiroControlPlaneBearerService.ListAvailableModels' && management === 'eu-central-1' && body.profileArn === PROFILE_EU && body.origin === 'KIRO_CLI') {
+      if (target === 'AmazonCodeWhispererService.ListAvailableProfiles' && signedIn) return Response.json({ profiles: [management === 'us-east-1' ? { arn: PROFILE_US, profileName: 'Walker US' } : { arn: PROFILE_EU, profileName: 'Walker EU' }] })
+      if (target === 'KiroControlPlaneBearerService.ListAvailableModels' && management === 'eu-central-1' && body.profileArn === (keyed ? undefined : PROFILE_EU) && body.origin === 'KIRO_CLI') {
         if (body.nextToken === undefined) {
           return Response.json({
             models: [{ modelId: 'claude-sonnet-5.5', modelName: 'Claude Sonnet 5.5', tokenLimits: { maxInputTokens: 1000000, maxOutputTokens: 64000 }, supportedInputTypes: ['TEXT', 'IMAGE'], additionalModelRequestFieldsSchema: { type: 'object', properties: { thinking: { type: 'object', properties: { type: { type: 'string', enum: ['adaptive', 'disabled'] } } }, output_config: { type: 'object', properties: { effort: { type: 'string', enum: ['low', 'medium', 'high', 'max'], default: 'high' } } } } }, rateUnit: 'Credit', rateMultiplier: 1.3 }],
@@ -136,8 +141,8 @@ export const standIn: StandIn = {
       return Response.json({ __type: 'ValidationException', message: `the stand-in has no answer for ${String(target)} in ${management}` }, { status: 400 })
     }
     if (seen.host === 'runtime.eu-central-1.kiro.dev' && seen.method === 'POST' && seen.path === '/') {
-      if (bearer === undefined || !access.has(bearer) || state.rejected.has(bearer)) return refused()
-      const fault = turnFault(seen)
+      if (!keyed && !signedIn) return refused()
+      const fault = turnFault(seen, keyed ? undefined : PROFILE_EU)
       if (fault !== undefined) return Response.json({ __type: 'com.amazon.aws.codewhisperer#ValidationException', message: fault }, { status: 400 })
       return streamed(
         Buffer.concat([

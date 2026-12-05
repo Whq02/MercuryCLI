@@ -1,4 +1,6 @@
 import type { Message } from '../../../../engine/message-shapes/message.js'
+import { startTimeout, stopTimeout } from '../../../../platform/async/timers.js'
+import { passedOverAs } from '../../../../platform/errors/passedOver.js'
 import type { CompatCompletedToolCall, CompatFault, CompatStreamEvent, CompatStreamOptions, CompatUsage } from '../../../roads/openaicompat/compatChatClient.js'
 import type { Login, SignInIo } from '../signIn.js'
 import { runtimeBase } from './addresses.js'
@@ -39,8 +41,9 @@ function words(value: unknown): string | undefined {
 function payloadOf(bytes: Uint8Array): Record<string, unknown> | undefined {
   try {
     return record(JSON.parse(PAYLOAD.decode(bytes)))
-  } catch {
-    return undefined
+  } catch (error) {
+    if (error instanceof SyntaxError || error instanceof TypeError) return undefined
+    throw error
   }
 }
 
@@ -58,11 +61,12 @@ function retryAfterMs(headers: Headers): number | undefined {
 }
 
 async function httpFault(response: Response): Promise<CompatFault> {
-  const text = (await response.text().catch(() => '')).slice(0, ERROR_BODY_BYTES)
+  const text = (await response.text().catch(passedOverAs(''))).slice(0, ERROR_BODY_BYTES)
   let body: Record<string, unknown> | undefined
   try {
     body = record(JSON.parse(text))
-  } catch {
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error
     body = undefined
   }
   const code = codeOf(body?.__type) ?? codeOf(body?.code)
@@ -109,7 +113,8 @@ function completed(tool: PendingTool): CompatCompletedToolCall {
   try {
     const parsed: unknown = JSON.parse(raw.trim() === '' ? '{}' : raw)
     return record(parsed) !== undefined ? { index: tool.index, id: tool.id, name: tool.name, argumentsRaw: raw, arguments: parsed, malformed: false } : { index: tool.index, id: tool.id, name: tool.name, argumentsRaw: raw, malformed: true }
-  } catch {
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error
     return { index: tool.index, id: tool.id, name: tool.name, argumentsRaw: raw, malformed: true }
   }
 }
@@ -124,12 +129,12 @@ export async function* kiroTurn(login: Login, region: string, options: CompatStr
   }
   const quiet = new AbortController()
   const idleMs = options.idleTimeoutMs
-  let idle: ReturnType<typeof setTimeout> | undefined
+  let idle: ReturnType<typeof startTimeout> | undefined
   let silent = false
   const watch = (): void => {
-    if (idle !== undefined) clearTimeout(idle)
+    if (idle !== undefined) stopTimeout(idle)
     if (idleMs === undefined || idleMs <= 0) return
-    idle = setTimeout(() => {
+    idle = startTimeout(() => {
       silent = true
       quiet.abort()
     }, idleMs)
@@ -241,7 +246,7 @@ export async function* kiroTurn(login: Login, region: string, options: CompatStr
     }
     return
   } finally {
-    if (idle !== undefined) clearTimeout(idle)
+    if (idle !== undefined) stopTimeout(idle)
   }
   if (tokens !== undefined) yield { type: 'usage', usage: usageOf(tokens) }
   const filtered = stopReason === 'CONTENT_FILTERED' || refused

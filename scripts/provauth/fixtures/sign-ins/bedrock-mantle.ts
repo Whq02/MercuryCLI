@@ -9,6 +9,7 @@ export const standIn: StandIn = {
   id: 'bedrock-mantle',
   typed: { region: ' US-East-1 ', key: KEY },
   env: { AWS_REGION: 'us-east-1' },
+  shared: { AWS_BEARER_TOKEN_BEDROCK: KEY },
   isTurn: seen => seen.method === 'POST' && seen.path === '/openai/v1/responses',
   answer(seen, state, tools) {
     if (seen.host === 'console.aws.amazon.com') return new Response('<title>Amazon Bedrock</title>', { headers: { 'content-type': 'text/html' } })

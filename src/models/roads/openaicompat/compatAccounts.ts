@@ -8,7 +8,7 @@ import { keyHostAlsoAt, keyHostById, keyHosts, type KeyHost } from '../../hosts/
 import { signInOf } from '../../sign-in/slot/list.js'
 import type { SignIn } from '../../sign-in/slot/signIn.js'
 import { neededWords } from '../../sign-in/slot/words.js'
-import { signInEndpoints, signedInWords, standingSignIn } from '../../sign-in/slot/store.js'
+import { signInEndpoints, signedInWords, standingSignIn, standsOnSharedVariableAlone } from '../../sign-in/slot/store.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
@@ -140,6 +140,24 @@ export function resolveCompatAccount(env: NodeJS.ProcessEnv = hostEnv(), name?: 
     if (account) return account
   }
   return undefined
+}
+
+export function compatOnSharedVariable(env: NodeJS.ProcessEnv = hostEnv()): { alone: boolean; holds(model: string): boolean } {
+  const endpoints = configuredCompatEndpoints(env)
+  const shared = new Set<string>()
+  let others = 0
+  for (const endpoint of endpoints) {
+    const signIn = endpoint.builtIn ? builtInSignIn(endpoint.name, env) : undefined
+    if (signIn !== undefined && standsOnSharedVariableAlone(signIn, env)) shared.add(endpoint.name)
+    else if (compatEndpointAccount(endpoint, env) !== undefined) others++
+  }
+  return {
+    alone: shared.size > 0 && others === 0,
+    holds: model => {
+      const found = shared.size === 0 ? undefined : compatModelEndpoint(model, env, endpoints)
+      return found !== undefined && shared.has(found.endpoint.name)
+    },
+  }
 }
 
 export function isCompatEndpointCredentialed(endpoint: CompatEndpoint, env: NodeJS.ProcessEnv = hostEnv()): boolean {
