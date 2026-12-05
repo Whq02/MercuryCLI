@@ -6,7 +6,7 @@
 # gate-watch: src/commands/model/picker/MercuryModelPicker.tsx src/daemon/control/main.ts src/daemon/runner/runHeadless.ts src/engine/message-shapes/message.ts
 # gate-watch: assets/host/recipes.json assets/host/weights.json package.json
 # gate-watch: scripts/host/vastFixture.mjs scripts/host/lambdaFixture.mjs scripts/host/prove-vendors.ts src/engine/messages/wirePairing.ts
-# gate-watch: scripts/host/hfEndpointsFixture.mjs scripts/host/prove-hf-endpoints.ts src/models/facts/modelPickerGroups.ts src/models/hosting/** src/models/roads/huggingface/**
+# gate-watch: scripts/host/hfEndpointsFixture.mjs scripts/host/prove-hf-endpoints.ts src/models/hosting/** src/models/roads/huggingface/**
 # gate-watch: scripts/host/prove-door-drive.ts src/models/roads/openaicompat/** src/models/sign-in/flow-cards/HuggingfaceConnect.tsx
 # gate-watch: scripts/host/prove-vendor-road-drive.ts
 # gate-watch: scripts/host/boxFixture.mjs scripts/host/boxDaemonProof.ts src/models/tensorfold/contracts.ts

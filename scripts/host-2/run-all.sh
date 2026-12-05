@@ -7,7 +7,7 @@
 # gate-watch: src/commands/model/picker/MercuryModelPicker.tsx src/daemon/control/main.ts src/daemon/runner/runHeadless.ts src/engine/message-shapes/message.ts
 # gate-watch: assets/host/weights.json package.json
 # gate-watch: src/engine/messages/wirePairing.ts
-# gate-watch: scripts/host/prove-hf-endpoints.ts src/models/facts/modelPickerGroups.ts src/models/hosting/** src/models/roads/huggingface/**
+# gate-watch: scripts/host/prove-hf-endpoints.ts src/models/hosting/** src/models/roads/huggingface/**
 # gate-watch: scripts/host/prove-door-drive.ts src/models/roads/openaicompat/** src/models/sign-in/flow-cards/HuggingfaceConnect.tsx
 # gate-watch: scripts/host/prove-vendor-road-drive.ts
 # gate-watch: scripts/host/boxDaemonProof.ts src/models/tensorfold/contracts.ts

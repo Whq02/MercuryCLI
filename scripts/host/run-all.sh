@@ -5,7 +5,7 @@
 # gate-watch: src/commands/model/picker/MercuryModelPicker.tsx src/daemon/control/main.ts src/daemon/runner/* src/engine/message-shapes/message.ts
 # gate-watch: scripts/lib/captureDriver.ts
 # gate-watch: src/engine/messages/wirePairing.ts
-# gate-watch: src/models/facts/modelPickerGroups.ts src/models/hosting/** src/models/roads/huggingface/**
+# gate-watch: src/models/hosting/** src/models/roads/huggingface/**
 # gate-watch: src/models/roads/openaicompat/** src/models/sign-in/flow-cards/HuggingfaceConnect.tsx
 # gate-watch: src/models/tensorfold/contracts.ts
 # gate-watch: src/platform/settings/modelFacts.ts src/screen/keys/**

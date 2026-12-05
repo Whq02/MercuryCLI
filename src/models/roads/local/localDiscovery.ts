@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import { bumpCatalogueEpoch } from '../catalogueEpoch.js'
-import { fetchWithProviderDeadline, isDeadlineBreach } from '../fetchDeadline.js'
+import { fetchWithProviderDeadline } from '../fetchDeadline.js'
 import { localFetch } from './localFetch.js'
 import { getUserAgent } from '../requestHeaders.js'
 import type { LocalServerKind } from '../openaicompat/compatWire.js'
@@ -85,7 +85,6 @@ export interface LocalDiscoverySnapshot {
   servers: LocalServerRecord[]
   probedAtMs: number
   targetCount: number
-  deadlineMet?: true
 }
 
 export interface LocalDiscoveryIo {
@@ -611,43 +610,21 @@ export async function discoverLocalServers(io: LocalDiscoveryIo = {}): Promise<L
   const env = io.env ?? hostEnv()
   const targets = localProbeTargets(env)
   let targetCount = targets.length
-  let deadlineMet = false
   const results = await Promise.all(targets.map(async target => {
-    const watch = deadlineWatched(io)
-    const record = await (async (): Promise<LocalServerRecord | undefined> => {
-      if (target.kind !== 'llamacpp' || target.root !== 'http://127.0.0.1:8080' || flagEnv('MERCURY_LOCAL_PROBE_TARGETS', env)?.trim()) return probeTarget(target, watch.io)
-      let answered = false
-      const fetchImpl = watch.io.fetchImpl!
-      const first = await probeLlamaCpp(target.root, { ...watch.io, fetchImpl: (async (...args: Parameters<typeof fetch>) => {
-        const response = await fetchImpl(...args)
-        answered = true
-        return response
-      }) as typeof fetch })
-      if (first || answered || io.signal?.aborted) return first
-      targetCount++
-      return probeLlamaCpp('http://127.0.0.1:9931', watch.io)
-    })().catch(passedOverAs(undefined))
-    if (record === undefined && watch.met()) deadlineMet = true
-    return record
-  }))
+    if (target.kind !== 'llamacpp' || target.root !== 'http://127.0.0.1:8080' || flagEnv('MERCURY_LOCAL_PROBE_TARGETS', env)?.trim()) return probeTarget(target, io).catch(passedOverAs(undefined))
+    let answered = false
+    const fetchImpl = io.fetchImpl ?? localFetch
+    const first = await probeLlamaCpp(target.root, { ...io, fetchImpl: (async (...args: Parameters<typeof fetch>) => {
+      const response = await fetchImpl(...args)
+      answered = true
+      return response
+    }) as typeof fetch })
+    if (first || answered || io.signal?.aborted) return first
+    targetCount++
+    return probeLlamaCpp('http://127.0.0.1:9931', io)
+  }).map(probe => probe.catch(passedOverAs(undefined))))
   const servers = results.filter((s): s is LocalServerRecord => s !== undefined)
-  return { servers, probedAtMs: io.now?.() ?? Date.now(), targetCount, ...(deadlineMet ? { deadlineMet: true as const } : {}) }
-}
-
-function deadlineWatched(io: LocalDiscoveryIo): { io: LocalDiscoveryIo; met: () => boolean } {
-  let met = false
-  const fetchImpl = io.fetchImpl ?? localFetch
-  return {
-    io: { ...io, fetchImpl: (async (...args: Parameters<typeof fetch>) => {
-      try {
-        return await fetchImpl(...args)
-      } catch (error) {
-        if (isDeadlineBreach(error) && !(io.signal?.aborted ?? false)) met = true
-        throw error
-      }
-    }) as typeof fetch },
-    met: () => met,
-  }
+  return { servers, probedAtMs: io.now?.() ?? Date.now(), targetCount }
 }
 
 
@@ -655,7 +632,6 @@ export const LOCAL_DISCOVERY_TTL_MS = 60_000
 
 let cached: LocalDiscoverySnapshot | null = null
 let inFlight: Promise<LocalDiscoverySnapshot> | null = null
-let secondLookOwed = false
 
 export function getCachedLocalDiscovery(): LocalDiscoverySnapshot | null {
   return cached
@@ -670,9 +646,6 @@ export function refreshLocalDiscovery(opts?: LocalDiscoveryIo & { force?: boolea
     try {
       const before = cached
       const snapshot = await discoverLocalServers(io)
-      const firstLook = snapshot.deadlineMet === true && !secondLookOwed
-      secondLookOwed = firstLook
-      if (firstLook) return snapshot
       cached = snapshot
       if (before === null || before.targetCount !== snapshot.targetCount || !isDeepStrictEqual(before.servers, snapshot.servers)) {
         bumpCatalogueEpoch()
@@ -817,5 +790,4 @@ export function residentServedWindow(record: LocalModelRecord): number | undefin
 export function __resetLocalDiscoveryForTest(): void {
   cached = null
   inFlight = null
-  secondLookOwed = false
 }
