@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import stripAnsi from 'strip-ansi'
+import { removeScratch } from '../lib/removeScratch.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 const HOME = mkdtempSync(join(tmpdir(), 'crew-view-enter-'))
@@ -401,6 +402,6 @@ for (const [cols, rows, zen] of [[80, 24, false], [100, 30, true]] as Array<[num
 clearTimeout(hardLimit)
 check('no render fault', faults.length === 0, faults.join(' | ').slice(0, 300))
 rmSync(HOME, { recursive: true, force: true })
-rmSync(CWD, { recursive: true, force: true })
+removeScratch(CWD)
 console.log(`\n${failures === 0 ? '✅' : '❌'} crew-view-enter-compact — ${checks} checks, ${failures} failed`)
 process.exit(failures === 0 ? 0 : 1)

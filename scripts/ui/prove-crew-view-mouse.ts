@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import stripAnsi from 'strip-ansi'
+import { removeScratch } from '../lib/removeScratch.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 const HOME = mkdtempSync(join(tmpdir(), 'crew-view-mouse-'))
@@ -389,6 +390,6 @@ console.error = originalError
 clearTimeout(hardLimit)
 check('no render or hook-order fault occurred', !faults.some(line => /render fault|Rendered (?:more|fewer) hooks|Minified React error|RENDER ERROR/.test(line)), `${faults.join('\n').slice(0, 600)} · fix the component the logged fault names, the crew list is src/screen/widgets/faces/CrewView.tsx`)
 rmSync(HOME, { recursive: true, force: true })
-rmSync(CWD, { recursive: true, force: true })
+removeScratch(CWD)
 console.log(`\n${failures === 0 ? '✅' : '❌'} crew-view-mouse — ${checks} checks, ${failures} failed`)
 process.exit(failures === 0 ? 0 : 1)

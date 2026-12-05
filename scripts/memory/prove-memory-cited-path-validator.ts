@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { removeScratch } from '../lib/removeScratch.ts'
 
 process.env.NODE_ENV = 'test'
 process.env.MERCURY_ENTRYPOINT = 'headless'
@@ -204,7 +205,7 @@ const PK = mnemeProjectKey()
   check('pinned, the gone-path fact leaves the knapsack for the pinned shelf: it is no candidate any more and no mark is written anywhere', pinnedPage !== null && pinnedStatus !== null && pinnedStatus.facts === 3 && readPins(dir).some(p => p.seq === goneSeq) && !pinnedPage.includes(`<seq=${goneSeq}>`) && !pinnedPage.includes('cited path moved'), pinnedPage ?? 'null')
 }
 
-rmSync(repo, { recursive: true, force: true })
+removeScratch(repo)
 rmSync(HOME, { recursive: true, force: true })
 console.log('\n' + '═'.repeat(76))
 console.log(`${failures === 0 ? 'PASS' : 'FAIL'} — prove-memory-cited-path-validator (${checks} checks, ${failures} failures)`)

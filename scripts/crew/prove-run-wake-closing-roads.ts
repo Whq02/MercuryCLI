@@ -83,6 +83,8 @@ async function counted(): Promise<void> {
   const isSeat = (req: ScriptedRequest): boolean => seats.some(name => opens(name)(req))
   const woken = (req: ScriptedRequest): boolean => req.allTexts.some(words => words.includes('POSTER-RESULT'))
   let launched = false
+  let seatsParked!: () => void
+  const parked = new Promise<void>(resolve => { seatsParked = resolve })
   const fixture = await startScriptedFixture(req => {
     if (isPoster(req)) return req.step === 0 ? tool('CrewBoard', { op: 'post', clientOpId: 'poster-result', kind: 'result', text: '@main POSTER-RESULT' }) : text('POSTER-DONE')
     if (isSeat(req)) {
@@ -91,12 +93,18 @@ async function counted(): Promise<void> {
     }
     if (!launched) { launched = true; return [...launch('poster'), ...seats.flatMap((name, at) => launch(name, { team: `wave-${at % 3}` }))] }
     return text('LEAD-WAITING')
-  }, { answerDelayMs: req => isPoster(req) ? (req.step === 0 ? 7000 : 3000) : isSeat(req) && woken(req) ? 3000 : 0 })
+  }, { answerAfter: req => (isPoster(req) && req.step === 0 ? parked : undefined), answerDelayMs: req => (isPoster(req) && req.step > 0) || (isSeat(req) && woken(req)) ? 3000 : 0 })
   try {
     const child = spawnInOwnGroup(NODE, [DIST, 'run', '--model', MODEL, '--sovereign', '--format', 'rows', '-'], { cwd, env: { ...childEnv(home, Number(new URL(fixture.base).port)), HOME: home, USERPROFILE: home }, stdio: ['pipe', 'pipe', 'pipe'] })
     let stdout = '', stderr = '', expired = false
     const timer = setTimeout(() => { expired = true; endProcessGroup(child) }, bound(90_000))
-    child.stdout!.on('data', chunk => { stdout += chunk })
+    let unread = ''
+    child.stdout!.on('data', chunk => {
+      stdout += chunk
+      const lines = (unread + chunk).split('\n')
+      unread = lines.pop() ?? ''
+      if (lines.some(line => { try { const row = JSON.parse(line) as { type?: string; state?: string; agents?: number }; return row.type === 'turn' && row.state === 'waiting' && row.agents === 1 } catch { return false } })) seatsParked()
+    })
     child.stderr!.on('data', chunk => { stderr += chunk })
     child.stdin!.end('CLOSING-main')
     const code = await new Promise<number | null>((resolve, reject) => { child.on('close', resolve); child.on('error', reject) })
