@@ -9,6 +9,7 @@ import { refuseProofWriteIntoAccountStore } from '../../roads/proofHomeGuard.js'
 import { probeCredentialJson, publishAuthScopedJson } from '../account-ledger/providerSecrets.js'
 import { noteCredentialChange, signInLedgerEpoch } from '../account-ledger/signInLedger.js'
 import { signInOf, signInStoreName, signIns } from './list.js'
+import { addressRefusal } from './reach.js'
 import type { Login, SignIn, SignInEnv, SignInWire } from './signIn.js'
 import { signInOn } from './switch.js'
 
@@ -199,7 +200,9 @@ export function signedInWords(signIn: Pick<SignIn, 'borrows'>, standing: { login
 function wireOf(signIn: SignIn, env: SignInEnv, present: Present): SignInWire | undefined {
   if (signIn.wire === undefined || signIn.into !== undefined) return undefined
   const standing = standingOf(signIn, env, Date.now(), present)
-  return standing.state === 'absent' ? undefined : signIn.wire(standing.login)
+  if (standing.state === 'absent') return undefined
+  const wire = signIn.wire(standing.login)
+  return addressRefusal(signIn, standing.login.fields ?? {}, wire.baseUrl) === undefined ? wire : undefined
 }
 
 export function standingWire(id: string, env: SignInEnv = hostEnv()): SignInWire | undefined {
@@ -213,10 +216,10 @@ function endpointOf(signIn: SignIn, env: SignInEnv, present: Present): CompatEnd
   return { name: signIn.id, named: true, builtIn: true, baseUrl: wire.baseUrl, label: signIn.label, models: [], dialect: wire.dialect, ...(wire.headers ? { headers: { ...wire.headers } } : {}) }
 }
 
-export function signInEndpoints(env: SignInEnv, taken: (id: string) => boolean): CompatEndpoint[] {
+export function signInEndpoints(env: SignInEnv, taken: (id: string) => boolean, among: readonly SignIn[] = signIns()): CompatEndpoint[] {
   const present = presentStores()
   const endpoints: CompatEndpoint[] = []
-  for (const signIn of signIns()) {
+  for (const signIn of among) {
     if (!present.names.has(signInStoreName(signIn.id)) && !tokenNamed(signIn, env)) continue
     const endpoint = taken(signIn.id) ? undefined : endpointOf(signIn, env, present)
     if (endpoint !== undefined) endpoints.push(endpoint)

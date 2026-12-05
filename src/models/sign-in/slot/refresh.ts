@@ -50,8 +50,10 @@ export async function freshSignIn(signIn: SignIn, opts: { force?: boolean; signa
       secrets.holdLogin(before)
       const io = signInIo(signIn, { fields: () => before.fields ?? {}, hold: secrets.hold, ...(opts.signal !== undefined ? { signal: opts.signal } : {}) })
       try {
-        const renewed = loginOf(await exchange(before, io, signInRenewals({ label: signIn.label, io })))
-        if (renewed === undefined) throw new Error(`${signIn.label} answered with no token`)
+        const answered = loginOf(await exchange(before, io, signInRenewals({ label: signIn.label, io })))
+        if (answered === undefined) throw new Error(`${signIn.label} answered with no token`)
+        const { expiresAtMs: _outlived, ...stood } = before
+        const renewed: Login = { ...stood, ...answered }
         secrets.holdLogin(renewed)
         return { state: 'refreshed', pair: pairOf(renewed) }
       } catch (error) {
