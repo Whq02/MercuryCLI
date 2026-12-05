@@ -6,6 +6,7 @@ import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { publishAtomicSync } from '../../../platform/substrate/fileStore.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
 import { userHomeDir } from '../../../platform/host-os/files.js'
+import { venvPythonPath } from '../../../platform/host-os/programs.js'
 import { shQuote } from '../boxExecution.js'
 import { hostSetupTimeout } from '../costs.js'
 import { recipeFits, type HostRecipe } from '../recipes.js'
@@ -45,7 +46,7 @@ export function modalToken(paste: string): string {
 
 const toolDirectory = (): string => { const dir = join(userHomeDir(), '.local', 'share', 'mercury-host', 'modal'); mkdirSync(dir, { recursive: true, mode: 0o700 }); return dir }
 const venvDirectory = (): string => join(toolDirectory(), 'venv')
-const venvPython = (): string => join(venvDirectory(), process.platform === 'win32' ? 'Scripts' : 'bin', process.platform === 'win32' ? 'python.exe' : 'python')
+const venvPython = (): string => venvPythonPath(venvDirectory())
 const markerPath = (): string => join(venvDirectory(), '.mercury-modal')
 const installed = (): boolean => existsSync(venvPython()) && existsSync(markerPath()) && readFileSync(markerPath(), 'utf8').trim() === MODAL_CLI_VERSION
 const configPath = (): string => { const path = join(toolDirectory(), 'modal.toml'); if (!existsSync(path)) publishAtomicSync(path, '', { mode: 0o600 }); return path }
@@ -60,7 +61,7 @@ const forgetProxyBearer = (id: string): void => { try { unlinkSync(proxyPath(id)
 const lastLine = (text: string): string => text.split('\n').map(line => line.trim()).filter(Boolean).at(-1) ?? ''
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error)
 const modalVolume = (recipe: HostRecipe): string => ('mercury-' + recipe.model.toLowerCase().replace(/[^a-z0-9._-]+/g, '-')).slice(0, 64)
-const registryImage = (image: string): string => { const [host = '', ...rest] = image.split('/'); return rest.length && (host.includes('.') || host.includes(':') || host === 'localhost') ? image : 'docker.io/' + image }
+const registryImage = (image: string): string => { const slash = image.indexOf('/'); const host = image.slice(0, Math.max(slash, 0)); return slash >= 0 && (host.includes('.') || host.includes(':') || host === 'localhost') ? image : 'docker.io/' + image }
 const isoOf = (value: string | null | undefined): string => { const ms = Date.parse((value ?? '').replace(' ', 'T')); return new Date(Number.isFinite(ms) ? ms : Date.now()).toISOString() }
 const utcOf = (value: string): number => Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(value) ? value : value + 'Z')
 function serverOrigin(value: string): string {

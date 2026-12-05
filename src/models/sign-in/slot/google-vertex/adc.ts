@@ -15,7 +15,7 @@ type Minted = { accessToken: string; expiresAtMs: number; tokenHost?: string; ro
 const text = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined)
 
 export function readAdcFile(io: SignInIo): { path: string; file: AdcFile } | undefined {
-  for (const path of adcPaths(io.env, io.home)) {
+  for (const path of adcPaths(io.env, io.home, io.windows)) {
     const read = io.readFile(path)
     if (read === undefined) continue
     let file: unknown

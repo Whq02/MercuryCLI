@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { sleep } from '../../../platform/async/sleep.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { isENOENT } from '../../../platform/errors/errors.js'
+import { userHomeDir } from '../../../platform/host-os/files.js'
+import { hostOsFamily } from '../../../platform/host-os/programs.js'
 import { deadlineBreachLine, isDeadlineBreach } from '../../roads/fetchDeadline.js'
 import { keeper } from './keeper.js'
 import { signInFetch, signInSocket, standInWords } from './reach.js'
@@ -20,11 +21,13 @@ export function signInIo(
   const fields = run.learn === undefined ? () => ({ ...run.fields(), ...learned }) : run.fields
   const guarded = signInFetch(signIn, fields)
   const env = declaredEnv(signIn, hostEnv())
-  const home = (process.platform === 'win32' ? hostEnv().USERPROFILE : hostEnv().HOME) || homedir()
+  const home = userHomeDir()
+  const windows = hostOsFamily() === 'windows'
   const longestWait = standInWords() === undefined ? Number.POSITIVE_INFINITY : STAND_IN_WAIT_MS
   return {
     env,
     home,
+    windows,
     kept: run.kept ?? keeper(),
     now: () => Date.now(),
     sleep: ms => sleep(Math.min(ms, longestWait), run.signal, run.turn === true ? { throwOnAbort: true } : { abortError: () => new SignInStopped() }),
@@ -55,7 +58,7 @@ export function signInIo(
       }
     },
     readFile: path => {
-      const named = signIn.borrows?.paths({ env, home, fields: fields() }) ?? []
+      const named = signIn.borrows?.paths({ env, home, windows, fields: fields() }) ?? []
       if (!named.includes(path)) throw new Error(`${signIn.label} reads only the files it names (${named.join(', ') || 'none'}); ${path} is not one of them.`)
       try {
         const text = readFileSync(path, 'utf8')

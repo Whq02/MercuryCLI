@@ -54,21 +54,21 @@ console.log('\nwhere the Devin CLI keeps its login')
 const posixHome = '/home/walker'
 check(
   "the files are looked for in OMP's order: XDG_DATA_HOME, ~/.local/share, then ~/Library/Application Support, each with devin/credentials.toml",
-  JSON.stringify(credentialPaths({ XDG_DATA_HOME: '/xdg' }, posixHome, 'darwin')) === JSON.stringify(['/xdg/devin/credentials.toml', '/home/walker/.local/share/devin/credentials.toml', '/home/walker/Library/Application Support/devin/credentials.toml']) &&
-    JSON.stringify(credentialPaths({}, posixHome, 'linux')) === JSON.stringify(['/home/walker/.local/share/devin/credentials.toml', '/home/walker/Library/Application Support/devin/credentials.toml']),
+  JSON.stringify(credentialPaths({ XDG_DATA_HOME: '/xdg' }, posixHome, false)) === JSON.stringify(['/xdg/devin/credentials.toml', '/home/walker/.local/share/devin/credentials.toml', '/home/walker/Library/Application Support/devin/credentials.toml']) &&
+    JSON.stringify(credentialPaths({}, posixHome, false)) === JSON.stringify(['/home/walker/.local/share/devin/credentials.toml', '/home/walker/Library/Application Support/devin/credentials.toml']),
   `credentialPaths in ${AT}/credentials.ts`,
 )
 check(
   'on Windows the planted APPDATA comes first, ~/Library is not looked in, and the path is written as Windows writes it',
-  JSON.stringify(credentialPaths({ APPDATA: 'C:\\Users\\walker\\AppData\\Roaming', XDG_DATA_HOME: '' }, 'C:\\Users\\walker', 'win32')) === JSON.stringify(['C:\\Users\\walker\\AppData\\Roaming\\devin\\credentials.toml', 'C:\\Users\\walker\\.local\\share\\devin\\credentials.toml']),
-  `credentialPaths in ${AT}/credentials.ts reads APPDATA on win32 only`,
+  JSON.stringify(credentialPaths({ APPDATA: 'C:\\Users\\walker\\AppData\\Roaming', XDG_DATA_HOME: '' }, 'C:\\Users\\walker', true)) === JSON.stringify(['C:\\Users\\walker\\AppData\\Roaming\\devin\\credentials.toml', 'C:\\Users\\walker\\.local\\share\\devin\\credentials.toml']),
+  `credentialPaths in ${AT}/credentials.ts reads APPDATA on Windows only`,
 )
 check(
   'APPDATA is not read off Windows, and a folder named twice is looked in once',
-  JSON.stringify(credentialPaths({ APPDATA: '/planted', XDG_DATA_HOME: '/home/walker/.local/share' }, posixHome, 'linux')) === JSON.stringify(['/home/walker/.local/share/devin/credentials.toml', '/home/walker/Library/Application Support/devin/credentials.toml']),
+  JSON.stringify(credentialPaths({ APPDATA: '/planted', XDG_DATA_HOME: '/home/walker/.local/share' }, posixHome, false)) === JSON.stringify(['/home/walker/.local/share/devin/credentials.toml', '/home/walker/Library/Application Support/devin/credentials.toml']),
   `credentialPaths in ${AT}/credentials.ts`,
 )
-check('the files it may read are the files it looks in', JSON.stringify(signIn.borrows?.paths({ env: { XDG_DATA_HOME: '/xdg' }, home })) === JSON.stringify(credentialPaths({ XDG_DATA_HOME: '/xdg' }, home)), `borrows.paths in ${AT}/signIn.ts`)
+check('the files it may read are the files it looks in', JSON.stringify(signIn.borrows?.paths({ env: { XDG_DATA_HOME: '/xdg' }, home, windows: false, fields: {} })) === JSON.stringify(credentialPaths({ XDG_DATA_HOME: '/xdg' }, home, false)), `borrows.paths in ${AT}/signIn.ts`)
 
 console.log('\nthe refusals, word for word, and nothing stored by any of them')
 const empty = join(scratch, 'empty')
@@ -76,7 +76,7 @@ mkdirSync(empty, { recursive: true })
 writeStoredDevinApiKey(null)
 process.env.XDG_DATA_HOME = empty
 const none = await runSignIn(signIn, surface)
-const looked = credentialPaths({ XDG_DATA_HOME: empty }, home)
+const looked = credentialPaths({ XDG_DATA_HOME: empty }, home, false)
 check('no file: the words name every file looked in and the command that writes one', !none.ok && none.words === `Mercury found no Devin CLI login in ${looked.join(', ')}: run \`devin auth login\`, then choose this again.` && readStoredDevinApiKey() === undefined, none.words)
 const unreadable = await adopt(join(scratch, 'unreadable'), undefined)
 check('a file that cannot be read: the words name it and why', !unreadable.ok && unreadable.words.startsWith(`Mercury cannot read the Devin CLI's login at ${unreadable.file} (`) && unreadable.words.endsWith(').') && readStoredDevinApiKey() === undefined, unreadable.words)

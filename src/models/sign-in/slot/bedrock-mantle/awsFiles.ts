@@ -1,3 +1,4 @@
+import { join } from 'node:path'
 import type { SignInEnv, SignInIo } from '../signIn.js'
 import type { AwsKeys } from './sigv4.js'
 import { SSO_CACHE, ssoCacheName, ssoCredentials, type Sso } from './sso.js'
@@ -16,13 +17,12 @@ interface AwsFiles {
   config: ReadonlyMap<string, Section>
 }
 
-const at = (home: string, ...parts: string[]): string => [home, ...parts].join(process.platform === 'win32' ? '\\' : '/')
-const filesOf = (env: SignInEnv, home: string): [string, string] => [env.AWS_SHARED_CREDENTIALS_FILE?.trim() || at(home, '.aws', 'credentials'), env.AWS_CONFIG_FILE?.trim() || at(home, '.aws', 'config')]
+const filesOf = (env: SignInEnv, home: string): [string, string] => [env.AWS_SHARED_CREDENTIALS_FILE?.trim() || join(home, '.aws', 'credentials'), env.AWS_CONFIG_FILE?.trim() || join(home, '.aws', 'config')]
 
 export function awsFilePaths(env: SignInEnv, home: string, fields: Readonly<Record<string, string>>): string[] {
   const token = env.AWS_WEB_IDENTITY_TOKEN_FILE?.trim()
   const cache = fields.ssoCache
-  return [...filesOf(env, home), ...(token ? [token] : []), ...(cache !== undefined && SSO_CACHE.test(cache) ? [at(home, '.aws', 'sso', 'cache', cache)] : [])]
+  return [...filesOf(env, home), ...(token ? [token] : []), ...(cache !== undefined && SSO_CACHE.test(cache) ? [join(home, '.aws', 'sso', 'cache', cache)] : [])]
 }
 
 function sectionsOf(text: string | undefined): Map<string, Section> {
@@ -123,5 +123,5 @@ export async function awsCredentials(plan: Plan, io: SignInIo, region: string, n
   }
   if (plan.kind === 'role') return assumeRole(io, region, await awsCredentials(plan.source, io, region, name), plan, name)
   if (plan.kind === 'web-identity') return assumeRoleWithWebIdentity(io, region, plan)
-  return ssoCredentials(io, plan, at(io.home, '.aws', 'sso', 'cache', plan.cache), name)
+  return ssoCredentials(io, plan, join(io.home, '.aws', 'sso', 'cache', plan.cache), name)
 }

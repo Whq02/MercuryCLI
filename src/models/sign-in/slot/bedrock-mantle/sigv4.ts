@@ -19,7 +19,7 @@ function canonicalQuery(query: URLSearchParams): string {
   return pairs.sort(byNameThenValue).map(([name, value]) => `${name}=${value}`).join('&')
 }
 
-const canonicalPath = (path: string): string => path.split('/').map(uriEncode).join('/') || '/'
+const canonicalPath = (path: string): string => path.replace(/[^/]+/g, segment => uriEncode(segment)) || '/'
 
 export function signedHeaders(request: SignInRequest & { contentType?: string }, keys: AwsKeys, scope: { region: string; service: string }, nowMs: number): Record<string, string> {
   const url = new URL(request.url)

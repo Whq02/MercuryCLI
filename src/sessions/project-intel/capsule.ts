@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { basename, dirname, join, normalize, relative, resolve } from 'node:path'
 import { standsInside, toPosixSeparators } from '../../platform/host-os/paths.js'
+import { hostOsFamily } from '../../platform/host-os/programs.js'
 import { safeParseJSONC } from '../../platform/storage/json.js'
 import { loadTs, resolveStructureTypescript } from '../../tools/engines/structure/tsFacility.js'
 import { getProjectSnapshot } from './snapshot.js'
@@ -148,7 +149,7 @@ function resolveSpecifier(workspace: string, spec: string, from = ''): string | 
 export function pathTokens(task: string, workspace: string): string[] {
   const seen = new Set<string>()
   const basenames = new Set<string>()
-  if (process.platform === 'win32') {
+  if (hostOsFamily() === 'windows') {
     for (const [raw] of task.matchAll(WINDOWS_ABSOLUTE_RE)) {
       let end = raw.length
       while (end > 0 && raw[end - 1] === '.') end--

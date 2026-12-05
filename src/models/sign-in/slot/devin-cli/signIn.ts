@@ -7,14 +7,14 @@ export const signIn: SignIn = {
   how: 'the login in its credentials.toml',
   hosts: () => [],
   plainEnv: ['APPDATA', 'XDG_DATA_HOME'],
-  borrows: { whose: 'the Devin CLI', paths: ({ env, home }) => credentialPaths(env, home) },
+  borrows: { whose: 'the Devin CLI', paths: ({ env, home, windows }) => credentialPaths(env, home, windows) },
   sources: [
     { url: 'https://docs.devin.ai/cli/enterprise/devin-auth.md', read: '2026-12-04' },
     { url: 'https://docs.devin.ai/cli/enterprise/windsurf-auth.md', read: '2026-12-04' },
     { url: 'https://docs.devin.ai/cli/reference/commands', read: '2026-12-04' },
   ],
   start: async (_ui, io) => {
-    const paths = credentialPaths(io.env, io.home)
+    const paths = credentialPaths(io.env, io.home, io.windows)
     for (const file of paths) {
       let text: string | undefined
       try {

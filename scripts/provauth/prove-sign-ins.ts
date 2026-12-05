@@ -224,7 +224,7 @@ function secretName(signIn: SignIn, name: string): boolean {
   if (/(?:KEY|TOKEN|PAT|SECRET|PASSWORD)$/.test(name)) return true
   if (!/CREDENTIALS?$/.test(name)) return false
   const probe = '/walker/a-credentials-file.json'
-  return signIn.borrows?.paths({ env: { [name]: probe }, home: '/walker/home', fields: {} }).includes(probe) !== true
+  return signIn.borrows?.paths({ env: { [name]: probe }, home: '/walker/home', windows: false, fields: {} }).includes(probe) !== true
 }
 function shapeFaults(signIn: SignIn, others: readonly SignIn[]): string[] {
   const env = signIn.env ?? []
