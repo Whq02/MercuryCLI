@@ -1,7 +1,8 @@
 import * as React from 'react'
 import { useRef, useState } from 'react'
 import { Box, Text, useInput, wrapText } from '../../screen/themedRenderer.js'
-import { useClaim, useLayoutClaim, useLayoutPublish, useLoad, useTimer } from '../../screen/effects/effects.js'
+import { useClaim, useLayoutClaim, useLayoutPublish, useLayoutSubscription, useLoad, useTimer } from '../../screen/effects/effects.js'
+import { ScreenInstanceContext } from '../../screen/renderer/elements/ScreenInstanceContext.js'
 import { useRegisterOverlay } from '../../screen/overlays/overlayHooks.js'
 import TextInput from '../../screen/composer/text-input/TextInput.js'
 import { HuggingfaceConnect } from '../../models/sign-in/flow-cards/HuggingfaceConnect.js'
@@ -59,13 +60,16 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
   const [result, setResult] = useState<LlmHostResult | null>(null)
   const [value, setValue] = useState('')
   const [offset, setOffset] = useState(0)
-  const [cursor, setCursor] = useState<number | null>(null)
+  const [chosen, setChosen] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const queryRef = useRef('')
   const selectedRef = useRef<string | null>(null)
   const searchingRef = useRef(false)
   const shownRef = useRef<string | null>(null)
   const movedRef = useRef(false)
+  const instance = React.useContext(ScreenInstanceContext)
+  const committedRef = useRef<{ screen: string; value: string | null } | null>(null)
+  const seenRef = useRef<{ screen: string; value: string | null } | null>(null)
   const [logOffset, setLogOffset] = useState(0)
   const [host, setHost] = useState<LlmHostEvent['host']>()
   const [now, setNow] = useState(Date.now())
@@ -89,10 +93,10 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
       const visible = visibleRowsOf(plan, nextQuery)
       const again = shownRef.current === plan.step + '\n' + plan.title
       if (!again) movedRef.current = false
-      const kept = plan.search && searchingRef.current || again && movedRef.current ? visible.findIndex(row => row.value === selectedRef.current) : -1
-      const initialRow = plan.initial !== undefined ? visible.findIndex(row => row.value === plan.initial) : -1
+      const kept = plan.search && searchingRef.current || again && movedRef.current ? visible.find(row => row.value === selectedRef.current) : undefined
+      const initialRow = plan.initial !== undefined ? visible.find(row => row.value === plan.initial) : undefined
       setQuery(nextQuery)
-      setCursor(kept >= 0 ? kept : initialRow >= 0 ? initialRow : plan.search && nextQuery && visible.length ? 0 : null)
+      choose((kept ?? initialRow ?? (plan.search && nextQuery ? visible[0] : undefined))?.value ?? null)
       setQuestion(plan)
       return new Promise(resolve => { answerRef.current = resolve })
     }, event => {
@@ -103,12 +107,6 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
         setQuestion(current => {
           if (current?.step !== 'pod-controls') return current
           const rows = [...(event.host?.canTune ? [{ value: 'tune', label: 'Tune · quality, conversations × context, thinking' }] : []), ...(event.host?.canResume ? [{ value: 'resume', label: event.host.resumeLabel ?? (event.host.managed ? 'Resume endpoint' : 'Resume setup') }] : []), ...(current.rows ?? []).filter(row => row.value !== 'resume' && row.value !== 'tune')]
-          setCursor(selected => {
-            if (selected === null) return null
-            const value = current.rows?.[selected]?.value
-            const index = rows.findIndex(row => row.value === value)
-            return index < 0 ? null : index
-          })
           return { ...current, rows }
         })
       }
@@ -135,12 +133,15 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
     answerRef.current = null
     resolve?.(next)
   }
+  const choose = (next: string | null): void => {
+    selectedRef.current = next
+    setChosen(next)
+  }
   const retarget = (nextQuery: string): void => {
     queryRef.current = nextQuery
     setQuery(nextQuery)
     const visible = visibleRowsOf(question, nextQuery)
-    const at = visible.findIndex(row => row.value === selectedRef.current)
-    setCursor(at >= 0 ? at : visible.length ? 0 : null)
+    choose((visible.find(row => row.value === selectedRef.current) ?? visible[0])?.value ?? null)
   }
   useTimer(() => {
     if (!question?.search) return
@@ -165,8 +166,12 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
   const rows = visibleRowsOf(question, query)
   queryRef.current = query
   searchingRef.current = Boolean(question?.search)
-  selectedRef.current = cursor !== null ? rows[cursor]?.value ?? null : null
-  shownRef.current = question ? question.step + '\n' + question.title : null
+  const chosenAt = rows.findIndex(row => row.value === chosen)
+  const cursor = chosenAt < 0 ? null : chosenAt
+  const screenKey = question ? question.step + '\n' + question.title : null
+  shownRef.current = screenKey
+  useLayoutPublish(() => { committedRef.current = screenKey === null ? null : { screen: screenKey, value: chosen } }, [screenKey, chosen])
+  useLayoutSubscription(() => instance?.subscribeFrame(() => { seenRef.current = committedRef.current }), [instance])
   const searchLines = question?.search ? 1 + (question.search.note ? 1 : 0) : 0
   const titleLines = onLine || !question ? [] : wrapPlain(question.title, width)
   const modelDoor = question?.step.startsWith('door-') === true
@@ -211,17 +216,24 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
   useInput((input, key, event) => {
     if (question?.list || question?.step === 'huggingface-login') return
     if (key.escape) { event.stopImmediatePropagation(); if (question?.step === 'pod-logs') { answer(null); return } if (question?.search && query) { retarget(''); return } stop(); return }
+    const seenAt = screenKey !== null && seenRef.current?.screen === screenKey ? rows.findIndex(row => row.value === seenRef.current?.value) : -1
+    const from = seenAt >= 0 ? seenAt : cursor
+    const press = (next: string | null): void => {
+      movedRef.current = true
+      if (screenKey !== null) seenRef.current = { screen: screenKey, value: next }
+      choose(next)
+    }
     const action = keyActions.length && !key.ctrl && !key.meta && input.length === 1 ? keyActions.find(row => row.key === input) : undefined
     if (action) {
       event.stopImmediatePropagation()
-      const target = question?.step === 'door-model' ? rows.find(row => row.value === 'bank') : cursor !== null ? rows[cursor] : undefined
+      const target = question?.step === 'door-model' ? rows.find(row => row.value === 'bank') : from !== null ? rows[from] : undefined
       if (pastOpenEvent() && detailsFit && target) answer(action.value + ':' + target.value)
       return
     }
     if ((key.pageUp || key.pageDown) && choicesPage) {
       event.stopImmediatePropagation()
-      const target = popupListMotion(input, key, cursor ?? 0, rows.length, Math.max(1, window.end - window.start))
-      if (target !== null) { movedRef.current = true; setCursor(target) }
+      const target = popupListMotion(input, key, from ?? 0, rows.length, Math.max(1, window.end - window.start))
+      if (target !== null) press(rows[target]?.value ?? null)
       return
     }
     if (key.pageUp || key.pageDown) {
@@ -237,11 +249,10 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
     if (key.upArrow || key.downArrow || key.wheelUp || key.wheelDown) {
       event.stopImmediatePropagation()
       const down = key.downArrow || key.wheelDown
-      movedRef.current = true
-      setCursor(current => current === null ? down ? 0 : rows.length - 1 : Math.max(0, Math.min(rows.length - 1, current + (down ? 1 : -1))))
+      press(rows[from === null ? down ? 0 : rows.length - 1 : Math.max(0, Math.min(rows.length - 1, from + (down ? 1 : -1)))]?.value ?? null)
     } else if (key.return) {
       event.stopImmediatePropagation()
-      if (pastOpenEvent() && detailsFit && cursor !== null && rows[cursor]) answer(rows[cursor]!.value)
+      if (pastOpenEvent() && detailsFit && from !== null && rows[from]) answer(rows[from]!.value)
     }
   })
   if (question?.step === 'huggingface-login') return <HuggingfaceConnect onResult={outcome => { setHistory(rows => [...rows, { title: 'Hugging Face sign-in', words: outcome.receipt }]); answer(outcome.ok ? 'connected' : 'cancel') }} />
