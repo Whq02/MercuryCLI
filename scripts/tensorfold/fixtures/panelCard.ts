@@ -1,9 +1,11 @@
 import figures from 'figures'
-import { rmSync, writeFileSync } from 'node:fs'
+import { writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { delimiter, join } from 'node:path'
+import { removeScratch } from '../../lib/removeScratch.ts'
 import { KEY, mountOffscreen, settle, waitFor, type Mounted } from '../../lib/settingsPopupHarness.ts'
 import { ADAPTER_ENTRY, FIXTURES, MAC_48, SEALED_ENV, WIN_16, fakeWorld, placeStandIn, type FakeWorld, type StandIn } from './world.ts'
+import { fakeLlamaEnv } from './fake-llama-server.ts'
 
 export const CARD_COLUMNS = 120
 export const CARD_ROWS = 40
@@ -85,8 +87,9 @@ export async function openPanelCard(opts: { road: PanelRoad; label: string; pref
   if (adapter) {
     const models = await import('../../../src/models/tensorfold/adapter/models.ts')
     const llama = await import('../../../src/models/tensorfold/adapter/llama.ts')
+    const { LLAMACPP_RELEASE } = await import('../../../src/models/tensorfold/adapter/identity.ts')
     const script = join(FIXTURES, 'fake-llama-server.ts')
-    world = fakeWorld(opts.prefix, { seeds: [], ggufSeeds: [models.QWEN_4B_GGUF.gguf, models.QWEN_2B_GGUF.gguf], env: { FAKE_LLAMA_SCRIPT: script, FAKE_TENSORFOLD_BUN: process.execPath, ...SEALED_ENV }, ...(opts.standIn !== undefined ? { standIn: opts.standIn } : {}) })
+    world = fakeWorld(opts.prefix, { seeds: [], ggufSeeds: [models.QWEN_4B_GGUF.gguf, models.QWEN_2B_GGUF.gguf], env: { FAKE_LLAMA_SCRIPT: script, FAKE_TENSORFOLD_BUN: process.execPath, ...fakeLlamaEnv(LLAMACPP_RELEASE), ...SEALED_ENV }, ...(opts.standIn !== undefined ? { standIn: opts.standIn } : {}) })
     if (missing) {
       world.env.PATH = ['/usr/bin', '/bin'].join(delimiter)
       world.serviceEnv.PATH = world.env.PATH
@@ -199,7 +202,7 @@ export async function openPanelCard(opts: { road: PanelRoad; label: string; pref
     close: async () => {
       mounted.unmount()
       for (const served of serve.servedTensorFold({ servedFile })) await serve.stopTensorFold(served.name, { servedFile }).catch(() => undefined)
-      rmSync(world.root, { recursive: true, force: true })
+      removeScratch(world.root)
     },
   }
 }

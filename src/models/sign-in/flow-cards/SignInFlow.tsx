@@ -21,7 +21,8 @@ import { useNotifications } from '../../../screen/notifications/notifications.js
 import { useInput } from '../../../screen/themedRenderer.js'
 import { useAnthropicLoginModel } from '../../../screen/widgets/faces/anthropicLoginModel.js'
 import { CompatConnect } from './CompatConnect.js'
-import { localRoadOpen, loginFamilyRows, SIGN_IN_LATER_ROW, TENSORFOLD_FAMILY_VALUE, type LoginFamilyValue, type TensorFoldOffer } from './loginFamilyRows.js'
+import { CompatAddConnect } from './CompatAddConnect.js'
+import { ADD_ENDPOINT_ROW_VALUE, firstRunLoginFamilyRows, localRoadOpen, loginFamilyRows, loginFindAfterKey, SIGN_IN_LATER_ROW, TENSORFOLD_FAMILY_VALUE, type LoginFamilyValue, type TensorFoldOffer } from './loginFamilyRows.js'
 import { showSignInAddressLine } from '../../../screen/boot-face/logins/lentTerminal.js'
 import { localDiscoverySummary } from '../../roads/local/localCatalogue.js'
 import { refreshLocalDiscovery } from '../../roads/local/localDiscovery.js'
@@ -105,6 +106,8 @@ export function ConsoleOAuthFlow({
   )
 
   const [leg, setLeg] = useState<EngineLeg | null>(null)
+  const [adding, setAdding] = useState(false)
+  const [find, setFind] = useState<string | null>(null)
   const [accountFamily, setAccountFamily] = useState<LoginFamilyValue | null>(null)
   const [code, setCodeState] = useState('')
   const codeRef = useRef('')
@@ -117,11 +120,11 @@ export function ConsoleOAuthFlow({
   const [rosterVisibleTo, setRosterVisibleTo] = useState<number | null>(null)
 
   const engineLegs = onOpenaiDone !== undefined && !setupToken
-  const familyRows = loginFamilyRows({ engineLegs, tensorfold })
+  const familyRows = hasSkip ? firstRunLoginFamilyRows(loginFamilyRows({ engineLegs, tensorfold })) : loginFamilyRows({ engineLegs, tensorfold })
   const totalMenuRows = familyRows.length + (hasSkip ? 1 : 0)
-  const onIdleMenu = accountFamily === null && leg === null && model.flow.name === 'idle'
+  const onIdleMenu = accountFamily === null && leg === null && !adding && model.flow.name === 'idle'
   const showingSelectionList =
-    model.flow.name === 'idle' && (leg === null || leg === 'anthropic' || leg === 'openai')
+    model.flow.name === 'idle' && !adding && (leg === null || leg === 'anthropic' || leg === 'openai')
 
   useLayoutClaim(() => {
     if (!settingsPopup) return
@@ -129,7 +132,7 @@ export function ConsoleOAuthFlow({
       settingsPopup.setHint(null)
       return
     }
-    settingsPopup.setHint('↑↓ move · pgup/pgdn page · ↵ select · esc back · click outside closes')
+    settingsPopup.setHint('↑↓ move · pgup/pgdn page · / find · ↵ select · esc back · click outside closes')
     return () => {
       settingsPopup.setHint(null)
     }
@@ -175,6 +178,10 @@ export function ConsoleOAuthFlow({
         return
       }
       disarmTensorFoldDeepLink()
+      if (value === ADD_ENDPOINT_ROW_VALUE) {
+        setAdding(true)
+        return
+      }
       const nextLeg = toEngineLeg(value)
       if (nextLeg !== null) setLeg(nextLeg)
     },
@@ -182,6 +189,14 @@ export function ConsoleOAuthFlow({
   )
 
   useInput((input, key, event) => {
+    if (onIdleMenu && !(find !== null && key.escape && popup && escapeFromOutsidePress())) {
+      const next = loginFindAfterKey(find, input, key)
+      if (next !== undefined) {
+        event.stopImmediatePropagation()
+        setFind(next)
+      }
+      if (next !== undefined || find !== null) return
+    }
     if (key.escape && popup && escapeFromOutsidePress()) {
       event.stopImmediatePropagation()
       if (model.flow.name === 'success') onDone()
@@ -267,6 +282,18 @@ export function ConsoleOAuthFlow({
     )
   }
 
+  if (adding) {
+    return frame(
+      <CompatAddConnect
+        onResult={result => {
+          setAdding(false)
+          settleLeg(result)
+        }}
+        onBack={() => setAdding(false)}
+      />,
+    )
+  }
+
   if (leg !== null) {
     if (leg.startsWith('compat/')) {
       return frame(
@@ -294,7 +321,7 @@ export function ConsoleOAuthFlow({
       return idleCard({
         frame, compact, familyRows, onSkip, localRoad, initialFocus, popup, setupBody,
         startingMessage, columns, rows, popupFrame, menuFocus, rosterVisibleTo, tensorfold,
-        setMenuFocus, setRosterVisibleTo, setAccountFamily, startFamily, onCancel,
+        setMenuFocus, setRosterVisibleTo, setAccountFamily, startFamily, onCancel, find,
       })
     case 'ready':
       return frame(<Text dimColor>Opening your browser…</Text>)

@@ -42,7 +42,7 @@ async function withServer(
 try {
   {
     const { chooseWeightsSource } = await import('../../src/models/hosting/weightsSource.ts')
-    const { runLocalSetupRoad } = await import('../../src/models/local-setup/ggufRoad.ts')
+    const { searchSetupHub } = await import('../../src/models/local-setup/setupList.ts')
     const { runModelDoor } = await import('../../src/models/hosting/door.ts')
     const { HOST_RECIPES } = await import('../../src/models/hosting/recipes.ts')
     const recipe = HOST_RECIPES.find(row => row.engine === 'llamacpp')!
@@ -113,20 +113,16 @@ try {
           return { status: 403, body: JSON.stringify({ error: 'gated' }) }
         },
         async baseUrl => {
-          let ggufEnded = ''
-          for await (const event of runLocalSetupRoad(async () => 'stop', {
-            repo: 'org/gated-chat',
+          const listed = await searchSetupHub('org/gated-chat', { line: '', machine: { limitBytes: 48 * 1024 ** 3, source: 'the proof' }, engines: [], ollama: false }, {
             hubBase: baseUrl,
             home,
             platform: 'darwin',
             totalMemoryBytes: 64 * 1024 ** 3,
-          })) {
-            if (event.type === 'done') ggufEnded = event.summary.words
-          }
+          })
           check(
-            'w04-1 ggufRoad appends unreadable HF key note on failed repo lookup',
-            ggufEnded.includes('the Hugging Face key could not be read (') && ggufEnded.includes('so this went out without it'),
-            ggufEnded,
+            "w04-1 /localsetup's Hugging Face search appends unreadable HF key note on failed repo lookup",
+            listed.heading.status.includes('the Hugging Face key could not be read (') && listed.heading.status.includes('so this went out without it'),
+            listed.heading.status,
           )
 
           const prevBase = process.env.MERCURY_HOST_HF_API_BASE

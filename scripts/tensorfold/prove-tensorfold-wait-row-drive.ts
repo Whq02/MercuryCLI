@@ -9,6 +9,7 @@ import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { untilAsync } from '../lib/untilAsync.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
 import { FAKE_BIN, FIXTURES, fakeWorld } from './fixtures/world.ts'
+import { fakeLlamaEnv } from './fixtures/fake-llama-server.ts'
 import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
@@ -75,7 +76,7 @@ const answers = async (port: number): Promise<boolean> => fetch(`http://127.0.0.
 
 const scale = vshotBudgetScale()
 const holdMs = Math.round(HOLD_S * 1000 * scale)
-const world = fakeWorld('tfw-engine', { seeds: [], ggufSeeds: [models.QWEN_2B_GGUF.gguf], env: { FAKE_LLAMA_SCRIPT: join(FIXTURES, 'fake-llama-server.ts'), FAKE_TENSORFOLD_BUN: process.execPath, FAKE_LLAMA_INGEST_MS: String(holdMs), FAKE_LLAMA_PING_MS: String(PING_S * 1000) } })
+const world = fakeWorld('tfw-engine', { seeds: [], ggufSeeds: [models.QWEN_2B_GGUF.gguf], env: { FAKE_LLAMA_SCRIPT: join(FIXTURES, 'fake-llama-server.ts'), FAKE_TENSORFOLD_BUN: process.execPath, ...fakeLlamaEnv(identity.LLAMACPP_RELEASE), FAKE_LLAMA_INGEST_MS: String(holdMs), FAKE_LLAMA_PING_MS: String(PING_S * 1000) } })
 const runtime = join(world.home, ...identity.LLAMACPP_RUNTIME_BIN)
 mkdirSync(runtime, { recursive: true })
 copyFileSync(join(FAKE_BIN, 'llama-server'), join(runtime, 'llama-server'))

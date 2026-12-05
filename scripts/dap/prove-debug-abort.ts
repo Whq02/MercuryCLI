@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
-import { mkdtempSync, mkdirSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { removeScratch } from '../lib/removeScratch.ts'
 
 if (!process.env.MERCURY_CONFIG_DIR) throw new Error('Run with a scratch MERCURY_CONFIG_DIR')
 delete process.env.MERCURY_HOME
@@ -75,7 +76,7 @@ try {
 } finally {
   delete process.env.MOCK_DAP_STALL_INITIALIZED
   await removeDapSession(owner, 'main')
-  rmSync(scratch, { recursive: true, force: true })
+  removeScratch(scratch)
 }
 console.log(`${failures} failures`)
 process.exit(failures ? 1 : 0)

@@ -148,13 +148,13 @@ function buildVerdict(header: GgufHeader | undefined, build: number, table: Engi
   const at = 'llama.cpp b' + build
   if (!Number.isInteger(build) || build <= 1) return { state: 'unchecked', words: 'not checked: this llama-server does not say its build' }
   if (!header?.architecture) return { state: 'unknown', words: 'engine cannot load this file: its header names no architecture' }
-  if (build < floor) return { state: 'unchecked', words: 'not checked: ' + at + ' is older than b' + floor + ', the oldest build Mercury has read' }
   const names = engineNames(header, header.architecture, table)
   const unread = names.find(name => name.first === undefined)
   if (unread) return build > through ? { state: 'unchecked', words: 'not checked: its ' + unread.kind + ' "' + unread.name + '" is newer than llama.cpp b' + through + ', the newest build Mercury has read' } : { state: 'unknown', words: 'engine cannot load this file: its ' + unread.kind + ' "' + unread.name + '" is not known to ' + at + ' · a newer llama.cpp is needed' }
   const firstBuild = firstBuildOf(names)!
-  const late = names.find(name => name.first! > build)
+  const late = names.find(name => name.first! > Math.max(build, floor))
   if (late) return { state: 'unknown', words: 'engine cannot load this file: its ' + late.kind + ' "' + late.name + '" is not known to ' + at + ' · llama.cpp b' + firstBuild + ' or newer knows it', firstBuild }
+  if (build < floor) return { state: 'unchecked', words: 'not checked: ' + at + ' is older than b' + floor + ', the oldest build Mercury has read' }
   return { state: 'known', words: 'header read · ' + names.map(name => name.kind + ' ' + name.name).join(' · ') + ' · known to ' + at, firstBuild }
 }
 
@@ -178,13 +178,14 @@ function shardFault(headers: readonly GgufHeader[]): string | undefined {
   for (const header of headers) for (const name of header.tensors) { if (seen.has(name)) return "tensor '" + name + "' appears twice"; seen.add(name) }
   const count = Number(headers[0]?.kv['split.count'] ?? 1)
   if (!(count > 1)) return undefined
-  if (headers.length !== count) return 'split.count names ' + count + ' shards but ' + headers.length + ' header' + (headers.length === 1 ? ' was' : 's were') + ' read'
+  if (headers.length > count) return 'split.count names ' + count + ' shards but ' + headers.length + ' headers were read'
   for (const [index, header] of headers.entries()) {
     const no = header.kv['split.no']
     if (no !== index) return 'shard ' + (index + 1) + ' of ' + count + ' carries split.no ' + (no === undefined ? 'nothing' : String(no)) + ' · llama.cpp expects ' + index
   }
   const declared = headers[0]!.kv['split.tensors.count']
   if (typeof declared !== 'number') return 'the first shard names no split.tensors.count'
+  if (headers.length < count) return undefined
   if (declared !== seen.size) return 'split.tensors.count names ' + declared + ' tensors but the ' + count + ' shards carry ' + seen.size
   return undefined
 }
@@ -206,6 +207,8 @@ export function compareGgufWithEngine(headers: readonly GgufHeader[], build?: nu
   if (type) return refused(type)
   const shard = shardFault(headers)
   if (shard) return refused(shard)
+  const count = Number(headers[0]!.kv['split.count'] ?? 1)
+  if (count > headers.length) return { state: 'unchecked', words: 'not checked: ' + (count - headers.length === 1 ? 'shard ' + count + ' of ' + count + ' was' : 'shards ' + (headers.length + 1) + ' to ' + count + ' of ' + count + ' were') + ' not read' }
   return { state: 'known', words: 'header read · architecture ' + headers[0]!.architecture + ' · ' + names.length + ' tensors in ' + families.length + ' families, all known to ' + engine, ...(firstBuild === undefined ? {} : { firstBuild }) }
 }
 
@@ -292,6 +295,7 @@ export async function checkGgufAgainstEngine(base: string, repo: string, revisio
   const named = /-00001-of-(\d{5})\.gguf$/i.exec(weightFile)
   const sharded = named !== null
   if (named && Number(named[1]) !== splits) return { state: 'unknown', words: 'engine cannot load this file: its name says ' + Number(named[1]) + ' shards but ' + (first.header.kv['split.count'] === undefined ? 'its header names no split.count' : 'split.count says ' + splits) }
+  if (!sharded && splits > 1) return { state: 'unknown', words: 'engine cannot load this file: its header names ' + splits + ' shards but its name is not the first of a split set' }
   if (sharded && Number.isInteger(splits) && splits > 1) {
     for (let index = 2; index <= splits; index++) {
       const shard = await readGgufHeader(hubFileUrl(base, repo, revision, shardPath(weightFile, index)), options)
@@ -303,5 +307,5 @@ export async function checkGgufAgainstEngine(base: string, repo: string, revisio
     }
   }
   const verdict = compareGgufWithEngine(headers, undefined, table)
-  return { state: verdict.state === 'known' ? 'known' : 'unknown', words: verdict.words }
+  return verdict.state === 'unchecked' ? unread(verdict.words) : { state: verdict.state, words: verdict.words }
 }

@@ -1,3 +1,4 @@
+import { loopbackFetch } from './fixtures/loopbackFetch.ts'
 import { proofHome } from '../lib/hermetic.ts'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
@@ -10,7 +11,7 @@ import { boxScriptText } from '../host/bankDownloadFixture.ts'
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
 delete process.env.MERCURY_LOCAL_BASE_URL
-const { runLocalSetupRoad } = await import('../../src/models/local-setup/ggufRoad.ts')
+const { runGgufChecklist } = await import('../../src/models/local-setup/ggufRoad.ts')
 const { listGgufModels } = await import('../../src/models/local-setup/ggufModels.ts')
 const { bankState, bankedHostRecipes, rememberBankFolder } = await import('../../src/models/hosting/bank.ts')
 const { reconcileRecord, stopService } = await import('../../src/tools/engines/project-services/serviceManager.ts')
@@ -18,15 +19,15 @@ const { discoverLocalServers } = await import('../../src/models/roads/local/loca
 const { ggufServerRoots } = await import('../../src/models/local-setup/ggufServers.ts')
 const { enableConfigs } = await import('../../src/platform/settings/config.ts')
 enableConfigs()
-const { setupSummaryOf } = await import('../../src/commands/localsetup/localsetup.tsx')
-const { localSetupSummaryRows } = await import('../../src/commands/localsetup/LocalSetupDialog.tsx')
-type SetupStepPlan = import('../../src/models/local-setup/setupTypes.ts').SetupStepPlan
-type SetupConsent = import('../../src/models/local-setup/setupTypes.ts').SetupConsent
-type SetupSummary = import('../../src/models/local-setup/setupTypes.ts').SetupSummary
 type GgufSetupIo = import('../../src/models/local-setup/ggufRoad.ts').GgufSetupIo
+type GgufPick = import('../../src/models/local-setup/ggufRoad.ts').GgufPick
+type SetupAsk = import('../../src/models/local-setup/ggufRoad.ts').SetupAsk
+type SetupAnswer = import('../../src/models/local-setup/ggufRoad.ts').SetupAnswer
+type ChecklistEvent = import('../../src/models/local-setup/ggufRoad.ts').ChecklistEvent
+const GiB = 1024 ** 3
 const repo = 'fixture/Any-GGUF'
 const revision = 'b'.repeat(40)
-const bytes = ggufHeaderBytes({ architecture: 'qwen35moe', kv: { 'qwen35moe.block_count': 41, 'qwen35moe.nextn_predict_layers': 1, 'qwen35moe.context_length': 131072, 'qwen35moe.attention.head_count': 16, 'qwen35moe.attention.head_count_kv': 2, 'qwen35moe.embedding_length': 2048, 'qwen35moe.full_attention_interval': 4 }, tensors: ['blk.0.attn_norm.weight', 'blk.40.nextn.eh_proj.weight'] })
+const bytes = Buffer.concat([ggufHeaderBytes({ architecture: 'qwen35moe', kv: { 'qwen35moe.block_count': 41, 'qwen35moe.nextn_predict_layers': 1, 'qwen35moe.context_length': 131072, 'qwen35moe.attention.head_count': 16, 'qwen35moe.attention.head_count_kv': 2, 'qwen35moe.embedding_length': 2048, 'qwen35moe.full_attention_interval': 4 }, tensors: ['blk.0.attn_norm.weight', 'blk.40.nextn.eh_proj.weight'] }), Buffer.alloc(64, 7)])
 const projector = Buffer.from('projector fixture')
 const files = [
   { path: 'Any-Q6_K.gguf', data: bytes, size: bytes.length },
@@ -80,113 +81,112 @@ const bankRunner: GgufSetupIo['bankRunner'] = {
     return ''
   },
 }
-const io: GgufSetupIo = { repo, hubBase, bankRunner, home: proofHome, configHome: proofHome, cwd: proofHome, totalMemoryBytes: 48 * 1024 ** 3, availableMemory: async () => 40 * 1024 ** 3, serverCommand: process.execPath, serverArgs: [join(import.meta.dir, 'fixtures/gguf-server.mjs'), '--capture', capture], port, startWaitMs: 5000, currentModel: () => 'local/old', focusedConnector: () => ({ carrier: 'daemon', setModel: async setting => { switched = setting!; return { state: 'applied' } } }), persist: () => ({ sentence: 'saved' }), writeWindow: () => {} }
-const choose = (row: SetupStepPlan): SetupConsent => row.rows ? { pick: row.rows.find(row => row.tag === 'Any-Q6_K.gguf')?.tag ?? row.rows[0]!.tag } : 'run'
-async function run(consent = choose, overrides: Partial<GgufSetupIo> = {}): Promise<SetupSummary> {
-  let summary: SetupSummary | undefined
-  for await (const event of runLocalSetupRoad(consent, { ...io, ...overrides })) if (event.type === 'done') summary = event.summary
-  assert.ok(summary, 'src/models/local-setup/ggufRoad.ts runLocalSetupRoad ended without emitting a done summary')
-  return summary
+const io: GgufSetupIo = { fetchImpl: loopbackFetch, hubBase, bankRunner, home: proofHome, configHome: proofHome, cwd: proofHome, platform: 'darwin', totalMemoryBytes: 48 * GiB, machine: { limitBytes: 36 * GiB, source: 'the proof' }, availableMemory: async () => 40 * GiB, serverCommand: process.execPath, serverArgs: [join(import.meta.dir, 'fixtures/gguf-server.mjs'), '--capture', capture], port, startWaitMs: 5000, currentModel: () => 'local/old', focusedConnector: () => ({ carrier: 'daemon', setModel: async setting => { switched = setting!; return { state: 'applied' } } }), persist: () => ({ sentence: 'saved' }), writeWindow: () => {} }
+interface Run { done: Extract<ChecklistEvent, { type: 'done' }>; lines: Record<string, { state: string; words: string }>; asks: SetupAsk[] }
+const engineAsked: string[] = []
+const keep = (ask: SetupAsk): SetupAnswer => {
+  if (ask.line !== 'engine') return { value: ask.choices[0]!.value }
+  engineAsked.push(ask.words)
+  return 'stop'
 }
+async function run(pick: GgufPick, answer: (ask: SetupAsk) => SetupAnswer = keep, overrides: Partial<GgufSetupIo> = {}, abortAt?: (event: ChecklistEvent) => boolean): Promise<Run> {
+  const controller = new AbortController()
+  const lines: Run['lines'] = {}
+  const asks: SetupAsk[] = []
+  let done: Run['done'] | undefined
+  for await (const event of runGgufChecklist(pick, async ask => { asks.push(ask); return answer(ask) }, { ...io, ...overrides, signal: controller.signal })) {
+    if (event.type === 'line') lines[event.line] = { state: event.state, words: event.words }
+    if (event.type === 'done') done = event
+    if (abortAt?.(event) === true) controller.abort()
+  }
+  assert.ok(done, 'src/models/local-setup/ggufRoad.ts runGgufChecklist ended without a done event')
+  return { done, lines, asks }
+}
+const finalStates = (row: Run): string => ['model', 'engine', 'window', 'start', 'prove'].map(line => `${line}:${row.lines[line]?.state}`).join(' ')
 try {
   const listing = await listGgufModels(repo, { base: hubBase, machineBytes: io.totalMemoryBytes!, platform: 'darwin' })
   assert.equal(listing.models.length, 2)
+  assert.equal(listing.revision, revision)
   const selected = listing.models.find(model => model.recipe.weightFile === 'Any-Q6_K.gguf')!
+  const tooBig = listing.models.find(model => model.recipe.weightFile === 'Any-BF16.gguf')!
   assert.equal(selected.recipe.mmproj, 'mmproj-BF16.gguf')
   assert.equal(selected.recipe.weightManifest!.files.length, 2)
   assert.ok(selected.fit?.fits, `src/models/local-setup/ggufModels.ts expected Any-Q6_K.gguf to fit 48GB, got ${JSON.stringify(selected.fit)}`)
-  assert.equal(listing.models[0]!.fit?.fits, false)
+  assert.equal(tooBig.fit?.fits, false)
   assert.ok(hits.every(hit => !hit.includes('/resolve/main/')), `src/models/local-setup/ggufModels.ts hit unpinned /resolve/main/: ${hits.join(', ')}`)
   console.log('PASS pinned repository tree, all GGUF sizes, fit and projector')
-  const emptyBank = await run(row => row.label === '1' ? { pick: 'Bank' } : 'run', { repo: undefined })
-  assert.equal(emptyBank.reason, 'ended')
-  const emptyView = setupSummaryOf(emptyBank)
-  assert.deepEqual(emptyView.done, ['1'])
-  assert.deepEqual(emptyView.notDone, [])
-  const emptyRows = localSetupSummaryRows(emptyView, { '1': 'Local models' })
-  assert.equal(emptyRows.filter(row => row.includes('1 Local models')).length, 1)
-  assert.ok(emptyRows.includes('done: 1 Local models'), `src/commands/localsetup/LocalSetupDialog.tsx localSetupSummaryRows missing 'done: 1 Local models': ${emptyRows.join(' | ')}`)
-  assert.ok(emptyRows.includes('not done: nothing'), `src/commands/localsetup/LocalSetupDialog.tsx localSetupSummaryRows missing 'not done: nothing': ${emptyRows.join(' | ')}`)
-  console.log('PASS empty Bank lists Local models in exactly one summary section')
-  const skippedEvents: string[] = []
-  let skippedSummary: SetupSummary | undefined
-  for await (const event of runLocalSetupRoad(row => row.label === '1' ? 'skip' : 'stop', { ...io, repo: undefined })) {
-    skippedEvents.push(event.type === 'step' ? `step ${event.plan.label}` : event.type === 'result' ? `result ${event.result.label} ${event.result.outcome}` : event.type === 'done' ? `done ${event.summary.reason}` : event.type)
-    if (event.type === 'done') skippedSummary = event.summary
-  }
-  assert.deepEqual(skippedEvents, ['step 1', 'result 1 skipped', 'step 2', 'done stopped'])
-  assert.deepEqual(skippedSummary!.skipped, ['1'])
-  assert.deepEqual(skippedSummary!.ran, [])
-  const skippedRows = localSetupSummaryRows(setupSummaryOf(skippedSummary!), { '1': 'Local models', '2': 'Hugging Face' })
-  assert.ok(skippedRows.includes('skipped: 1 Local models'), skippedRows.join(' | '))
-  assert.ok(skippedRows.includes('done: nothing'), skippedRows.join(' | '))
-  console.log('PASS s on the source choice skips to the Hugging Face road, step 2 asks for the repository id, and the summary lists step 1 as skipped')
-  const denied = await run(() => 'stop')
-  assert.equal(denied.reason, 'stopped')
+  const pick: GgufPick = { kind: 'hub', repo, revision: listing.revision, model: selected, projectors: listing.projectors }
+  const denied = await run(pick, () => 'stop')
+  assert.equal(denied.done.reason, 'stopped')
+  assert.ok(denied.asks.some(ask => ask.line === 'model' && ask.choices.some(choice => choice.value === 'pull')), `src/models/local-setup/ggufRoad.ts asked no consent before the pull: ${JSON.stringify(denied.asks)}`)
   assert.equal(downloads, 0)
   assert.equal(switched, '')
-  const notFit = await run(row => row.rows ? { pick: 'Any-BF16.gguf' } : 'run')
-  assert.equal(notFit.reason, 'ended')
+  const notFit = await run({ ...pick, model: tooBig })
+  assert.equal(notFit.done.reason, 'ended')
+  assert.equal(notFit.lines.model?.state, 'failed', `src/models/local-setup/ggufRoad.ts let a file that does not fit past the model line: ${finalStates(notFit)}`)
+  assert.equal(notFit.asks.length, 0, `src/models/local-setup/ggufRoad.ts asked before saying the file does not fit: ${JSON.stringify(notFit.asks)}`)
   assert.equal(downloads, 0)
   console.log('PASS consent and memory fit precede download and launch')
-  const broken = await run()
-  assert.equal(broken.reason, 'ended')
+  const broken = await run(pick)
+  assert.equal(broken.done.reason, 'ended')
+  assert.equal(broken.lines.model?.state, 'failed')
   assert.ok(existsSync(join(destination, '.partial')), `src/models/local-setup/ggufRoad.ts interrupted pull did not retain ${join(destination, '.partial')}`)
   assert.equal(bankState(selected.recipe, folder).banked, false)
   assert.equal(switched, '')
-  const ready = await run()
-  assert.equal(ready.reason, 'finished', ready.words)
-  assert.equal(ready.model, 'local/Any-Q6_K')
-  assert.equal(switched, ready.model)
+  const ready = await run(pick)
+  assert.equal(ready.done.reason, 'finished', ready.done.words)
+  assert.equal(finalStates(ready), 'model:done engine:done window:done start:done prove:done')
+  assert.equal(ready.done.ready?.model, 'local/Any-Q6_K')
+  assert.equal(switched, ready.done.ready?.model)
   assert.equal(downloads, 2)
   assert.equal(bankState(selected.recipe, folder).check, 'manifest')
   const bankedRecipes = bankedHostRecipes(folder)
   assert.ok(bankedRecipes.some(recipe => recipe.weightFile === 'Any-Q6_K.gguf'), `src/models/hosting/bank.ts bankedHostRecipes missing Any-Q6_K.gguf: ${bankedRecipes.map(r => r.weightFile).join(', ')}`)
   const captured = readFileSync(capture, 'utf8').trim().split('\n').map(line => JSON.parse(line))
-  assert.ok(captured[0].args.includes('--mmproj'), `src/models/local-setup/ggufRoad.ts server args missing --mmproj: ${JSON.stringify(captured[0].args).slice(0, 140)}`)
-  assert.ok(captured[0].args.includes('draft-mtp'), `src/models/local-setup/ggufRoad.ts server args missing draft-mtp: ${JSON.stringify(captured[0].args).slice(0, 140)}`)
+  const args: string[] = captured.find(row => row.args)!.args
+  assert.ok(args.includes('--mmproj'), `src/models/local-setup/ggufServer.ts server args missing --mmproj: ${JSON.stringify(args).slice(0, 140)}`)
+  assert.ok(args.includes('draft-mtp'), `src/models/local-setup/ggufServer.ts server args missing draft-mtp: ${JSON.stringify(args).slice(0, 140)}`)
   assert.equal(selected.fit!.geometry.attentionLayers, 11)
   assert.equal(selected.fit!.geometry.kvHeads, 22)
-  assert.ok(captured[0].args.includes('131072'), `src/models/local-setup/ggufRoad.ts server args missing context 131072: ${JSON.stringify(captured[0].args).slice(0, 140)}`)
-  assert.equal(captured[1].request.model, 'Any-Q6_K')
-  assert.equal(captured[1].request.messages[0].content, 'reply with the single word ready')
+  assert.ok(args.includes('131072'), `src/models/local-setup/ggufServer.ts server args missing context 131072: ${JSON.stringify(args).slice(0, 140)}`)
+  const proving = captured.find(row => row.request?.tools?.length > 0)?.request
+  assert.equal(proving?.model, 'Any-Q6_K')
+  assert.equal(proving?.tools[0].function.name, 'read_file')
   const serverRoots = ggufServerRoots()
   assert.ok(serverRoots.includes('http://127.0.0.1:' + port), `src/models/local-setup/ggufServers.ts ggufServerRoots missing http://127.0.0.1:${port}: ${serverRoots.join(', ')}`)
   const found = await discoverLocalServers({ env: { MERCURY_LOCAL_PROBE_TARGETS: 'llamacpp=http://127.0.0.1:' + port } })
   assert.equal(found.servers[0]!.models[0]!.id, 'Any-Q6_K')
   console.log('PASS interrupted pull retained, retry sealed, real fixture server served selected context and local model')
-  const occupied = await run()
-  assert.equal(occupied.reason, 'ended')
-  assert.ok(occupied.words.includes('in use'), `src/models/local-setup/ggufRoad.ts occupied port message missing 'in use': ${occupied.words.slice(0, 140)}`)
+  const occupied = await run(pick)
+  assert.equal(occupied.done.reason, 'ended')
+  assert.ok(occupied.done.words.includes('in use'), `src/models/local-setup/ggufServer.ts occupied port message missing 'in use': ${occupied.done.words.slice(0, 140)}`)
   const occupiedState = reconcileRecord(proofHome, 'local-gguf')!.state
   assert.ok(['ready', 'running'].includes(occupiedState), `src/tools/engines/project-services/serviceManager.ts expected local-gguf ready/running while occupied, got ${occupiedState}`)
   console.log('PASS existing server untouched')
   await stopService(proofHome, 'local-gguf')
-  const lowMemory = await run(choose, { availableMemory: async () => 1 })
-  assert.equal(lowMemory.reason, 'ended')
-  assert.ok(lowMemory.words.includes('available'), `src/models/local-setup/ggufRoad.ts low-memory message missing 'available': ${lowMemory.words.slice(0, 140)}`)
-  const cancelled = await run(row => row.label === '6' ? 'stop' : choose(row))
-  assert.equal(cancelled.reason, 'stopped')
+  const lowMemory = await run(pick, keep, { availableMemory: async () => 1 })
+  assert.equal(lowMemory.done.reason, 'ended')
+  assert.ok(lowMemory.done.words.includes('available'), `src/models/local-setup/ggufServer.ts low-memory message missing 'available': ${lowMemory.done.words.slice(0, 140)}`)
+  const cancelled = await run(pick, keep, {}, event => event.type === 'line' && event.line === 'start' && event.state === 'done')
+  assert.equal(cancelled.done.reason, 'stopped', `src/models/local-setup/ggufRoad.ts ended a run stopped during the proof as ${JSON.stringify(cancelled.done)}`)
   assert.equal(reconcileRecord(proofHome, 'local-gguf')!.state, 'stopped')
   console.log('PASS fresh free-memory check and owned-server cleanup on stop')
-  const bank = await run(row => row.label === '1' ? { pick: 'Bank' } : row.rows ? { pick: row.rows[0]!.tag } : row.label === '5' ? 'stop' : 'run', { repo: undefined })
-  assert.equal(bank.reason, 'stopped')
-  const bankView = setupSummaryOf(bank)
-  const bankListed = [...bankView.done, ...(bankView.skipped ?? []), ...bankView.notDone]
-  assert.equal(new Set(bankListed).size, bankListed.length)
-  assert.equal(bankView.notDone.filter(step => bankView.done.includes(step)).length, 0)
+  const banked = bankedRecipes.find(recipe => recipe.weightFile === 'Any-Q6_K.gguf')!
+  const fromBank = await run({ kind: 'bank', recipe: banked }, keep, {}, event => event.type === 'line' && event.line === 'model' && event.state === 'done')
+  assert.equal(fromBank.done.reason, 'stopped')
+  assert.ok(!fromBank.asks.some(ask => ask.choices.some(choice => choice.value === 'pull')), `src/models/local-setup/ggufRoad.ts asked to pull a banked model: ${JSON.stringify(fromBank.asks)}`)
   assert.equal(downloads, 2)
   const original = Buffer.from(readFileSync(join(destination, 'Any-Q6_K.gguf')))
   const corrupt = Buffer.from(original); corrupt[corrupt.length - 1] ^= 1
   writeFileSync(join(destination, 'Any-Q6_K.gguf'), corrupt)
-  const mismatched = await run()
-  assert.equal(mismatched.reason, 'ended')
-  assert.ok(mismatched.words.includes('hash differs'), `src/models/local-setup/ggufRoad.ts corrupt weight message missing 'hash differs': ${mismatched.words.slice(0, 140)}`)
+  const mismatched = await run({ kind: 'bank', recipe: banked })
+  assert.equal(mismatched.done.reason, 'ended')
+  assert.ok(mismatched.done.words.includes('hash differs'), `src/models/local-setup/ggufRoad.ts corrupt weight message missing 'hash differs': ${mismatched.done.words.slice(0, 140)}`)
   assert.equal(reconcileRecord(proofHome, 'local-gguf')!.state, 'stopped')
   writeFileSync(join(destination, 'Any-Q6_K.gguf'), original)
   console.log('PASS Bank selection needs no download; changed bytes never reach server')
-  const failed = await run(choose, { serverArgs: [...io.serverArgs!, '--fail'] })
-  assert.equal(failed.reason, 'ended')
+  const failed = await run(pick, keep, { serverArgs: [...io.serverArgs!, '--fail'] })
+  assert.equal(failed.done.reason, 'ended')
   const failedState = reconcileRecord(proofHome, 'local-gguf')!.state
   assert.ok(['failed', 'stopped'].includes(failedState), `src/tools/engines/project-services/serviceManager.ts expected local-gguf failed/stopped after --fail server, got ${failedState}`)
   gated = true
@@ -195,6 +195,8 @@ try {
   await assert.rejects(listGgufModels(repo, { base: hubBase, machineBytes: io.totalMemoryBytes!, platform: 'darwin' }))
   await assert.rejects(listGgufModels('../escape', { base: hubBase, machineBytes: io.totalMemoryBytes!, platform: 'darwin' }), /repository id/)
   console.log('PASS failed server, gated repository, unsafe pagination and invalid repository refuse')
+  assert.deepEqual(engineAsked, [], `src/models/local-setup/ggufRoad.ts asked the engine line here, which this proof never answers: ${engineAsked.join(' | ')}`)
+  console.log('PASS no run asked the engine line, so no download was answered')
 } finally {
   await stopService(proofHome, 'local-gguf')
   await new Promise<void>(resolve => hub.close(() => resolve()))

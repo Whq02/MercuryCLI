@@ -136,7 +136,7 @@ await check('the census resolves symlinked bundle spellings before it compares t
     const builds = join(scratch, 'builds', 'abc')
     mkdirSync(builds, { recursive: true })
     writeFileSync(join(builds, 'mercury.mjs'), '')
-    symlinkSync(builds, join(scratch, 'current'))
+    symlinkSync(builds, join(scratch, 'current'), 'junction')
     const viaLink = join(scratch, 'current', 'mercury.mjs')
     const own = ownBundlePath(viaLink)
     assert.equal(own, join(builds, 'mercury.mjs'))

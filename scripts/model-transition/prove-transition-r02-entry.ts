@@ -18,7 +18,7 @@ function section(t: string): void {
 
 section('§A the ONE provider station — the /logins card mounted in the walk')
 {
-  const { loginFamilyRows, SIGN_IN_LATER_ROW } = await import('../../src/models/sign-in/flow-cards/loginFamilyRows.ts')
+  const { loginFamilyRows, loginFamilySectionOf, ADD_ENDPOINT_ROW_VALUE, SIGN_IN_LATER_ROW } = await import('../../src/models/sign-in/flow-cards/loginFamilyRows.ts')
   const { parseFamilyFocus } = await import('../../src/commands/logins/login.tsx')
 
   const { enableConfigs } = await import('../../src/platform/settings/config.ts')
@@ -27,14 +27,14 @@ section('§A the ONE provider station — the /logins card mounted in the walk')
   const configured = updateSettingsForSource('userSettings', () => ({ compatProvider: { entryfixture: { baseUrl: 'http://127.0.0.1:1/v1', models: ['Fixture'] } } }))
   if (configured.error) throw configured.error
   const families = loginFamilyRows({ engineLegs: true })
-  const providerRows = families.filter(row => !row.value.startsWith('compat/'))
+  const providerRows = families.filter(row => loginFamilySectionOf(row) === 'provider')
   const { configuredCompatEndpoints } = await import('../../src/models/roads/openaicompat/compatAccounts.ts')
   const endpointRows = configuredCompatEndpoints().filter(endpoint => endpoint.named).map(endpoint => `compat/${endpoint.name}`)
   check('the owner carries exactly twenty-four provider sign-in rows (one Anthropic row, its two roads behind the arm pick)', providerRows.length === 24 && families.filter(row => row.value === 'anthropic').length === 1 && ['xai', 'meta', 'mistral', 'nous', 'zen', 'minimax', 'together', 'cohere', 'groq', 'melious', 'orcarouter', 'cerebras', 'fireworks', 'qwen', 'devin', 'bedrock'].every(id => families.some(row => row.value === id)), `providers=${providerRows.length} — change loginFamilyRows in src/models/sign-in/flow-cards/loginFamilyRows.ts so the owner list holds twenty-four provider rows with one anthropic row`)
-  check('the named endpoints each add exactly their own sign-in row, including the fixture endpoint', endpointRows.includes('compat/entryfixture') && JSON.stringify(families.filter(row => row.value.startsWith('compat/')).map(row => row.value)) === JSON.stringify(endpointRows), JSON.stringify(endpointRows) + ' — change loginFamilyRows in src/models/sign-in/flow-cards/loginFamilyRows.ts so each named compat endpoint from configuredCompatEndpoints adds exactly one compat/<name> row')
+  check('the named endpoints each add exactly their own sign-in row, including the fixture endpoint', endpointRows.includes('compat/entryfixture') && JSON.stringify(families.filter(row => row.value !== ADD_ENDPOINT_ROW_VALUE && loginFamilySectionOf(row) === 'endpoint').map(row => row.value)) === JSON.stringify(endpointRows), JSON.stringify(endpointRows) + ' — change loginFamilyRows in src/models/sign-in/flow-cards/loginFamilyRows.ts so each named compat endpoint from configuredCompatEndpoints adds exactly one compat/<name> row')
   check(
-    'every owner family is nameable — /logins <family> resolves each row value',
-    families.every(row => parseFamilyFocus(row.value) === row.value),
+    'every owner family and every key host is nameable — /logins <name> resolves each row value but the add row',
+    families.filter(row => row.value !== ADD_ENDPOINT_ROW_VALUE).every(row => parseFamilyFocus(row.value) === row.value),
     JSON.stringify(families.map(row => [row.value, parseFamilyFocus(row.value)])) +
       ' — change parseFamilyFocus in src/commands/logins/login.tsx so it resolves every row value from loginFamilyRows',
   )

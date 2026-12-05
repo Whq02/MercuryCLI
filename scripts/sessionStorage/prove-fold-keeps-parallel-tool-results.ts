@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path'
 import type { AssistantMessage, Message, PartialFoldDirection, UserMessage } from '../../src/engine/message-shapes/message.ts'
 import type { FoldResult } from '../../src/engine/compaction/fold/foldResult.ts'
 import { startFixtureApi } from '../lib/fixtureApi.ts'
+import { removeScratch } from '../lib/removeScratch.ts'
 
 const home = realpathSync(mkdtempSync(join(tmpdir(), 'parallel-fold-')))
 const exchange = process.argv[2] && resolve(process.argv[2])
@@ -723,7 +724,7 @@ try {
   }
 } finally {
   await api.close()
-  rmSync(home, { force: true, recursive: true })
+  removeScratch(home)
 }
 console.log(`${counts.checks - counts.failures}/${counts.checks} passed`)
 process.exit(counts.failures ? 1 : 0)

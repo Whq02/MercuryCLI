@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { basename, dirname, join, normalize, relative, resolve } from 'node:path'
+import { standsInside, toPosixSeparators } from '../../platform/host-os/paths.js'
 import { safeParseJSONC } from '../../platform/storage/json.js'
 import { loadTs, resolveStructureTypescript } from '../../tools/engines/structure/tsFacility.js'
 import { getProjectSnapshot } from './snapshot.js'
@@ -66,6 +67,7 @@ export const RECENTLY_OBSERVED_REASON = 'recently observed this session'
 
 const TEST_PATH_RE = /(^|\/)((tests?|__tests__|spec)\/|test_[^/]+\.py$)|\.(test|spec)\.[a-z]+$/
 const PATHISH_RE = /[A-Za-z0-9_@./-]+/g
+const WINDOWS_ABSOLUTE_RE = /(?<![A-Za-z0-9_])[A-Za-z]:[\\/][A-Za-z0-9_@.~\\/-]*/g
 
 function fileRef(path: string): string {
   return `mercury://file/${path}`
@@ -79,7 +81,7 @@ function existsFile(workspace: string, rel: string): boolean {
   try {
     const root = realpathSync(workspace)
     const target = realpathSync(resolve(workspace, rel))
-    return target.startsWith(root + '/') && statSync(target).isFile()
+    return standsInside(root, target) && statSync(target).isFile()
   } catch (error) {
     passedOver(error)
     return false
@@ -112,10 +114,10 @@ export function collectCodeFiles(workspace: string): { files: string[]; capped: 
 }
 
 function resolveSpecifier(workspace: string, spec: string, from = ''): string | undefined {
-  const bases = spec.startsWith('.') ? [join(dirname(from), spec)] : from && !spec.startsWith('/') ? [] : [spec]
+  const bases = spec.startsWith('.') ? [toPosixSeparators(join(dirname(from), spec))] : from && !spec.startsWith('/') ? [] : [spec]
   if (!spec.startsWith('.') && !spec.startsWith('/')) {
     let directory = dirname(resolve(workspace, from || 'index.ts'))
-    for (let depth = 0; depth <= 5 && (directory === resolve(workspace) || directory.startsWith(resolve(workspace) + '/')); depth++, directory = dirname(directory)) {
+    for (let depth = 0; depth <= 5 && (directory === resolve(workspace) || standsInside(workspace, directory)); depth++, directory = dirname(directory)) {
       const file = join(directory, 'tsconfig.json')
       try {
         if (statSync(file).size > 65536) break
@@ -128,17 +130,17 @@ function resolveSpecifier(workspace: string, spec: string, from = ''): string | 
           const matches = star < 0 ? spec === pattern : spec.startsWith(pattern.slice(0, star)) && spec.endsWith(pattern.slice(star + 1))
           if (!matches || !Array.isArray(targets)) continue
           const captured = star < 0 ? '' : spec.slice(star, spec.length - (pattern.length - star - 1))
-          bases.unshift(...targets.filter((target): target is string => typeof target === 'string').map(target => relative(workspace, resolve(base, target.replace('*', captured)))))
+          bases.unshift(...targets.filter((target): target is string => typeof target === 'string').map(target => toPosixSeparators(relative(workspace, resolve(base, target.replace('*', captured))))))
           break
         }
-        if (options?.baseUrl) bases.push(relative(workspace, resolve(base, spec)))
+        if (options?.baseUrl) bases.push(toPosixSeparators(relative(workspace, resolve(base, spec))))
         break
       } catch (error) { passedOver(error) }
     }
   }
   for (const base of bases) {
     const candidates = [base, `${base}.ts`, `${base}.tsx`, `${base}.js`, base.replace(/\.js$/, '.ts'), `${base}/index.ts`, `${base}/index.tsx`, `${base}/index.js`]
-    for (const candidate of candidates) if (existsFile(workspace, candidate)) return relative(workspace, resolve(workspace, candidate))
+    for (const candidate of candidates) if (existsFile(workspace, candidate)) return toPosixSeparators(relative(workspace, resolve(workspace, candidate)))
   }
   return undefined
 }
@@ -146,12 +148,22 @@ function resolveSpecifier(workspace: string, spec: string, from = ''): string | 
 export function pathTokens(task: string, workspace: string): string[] {
   const seen = new Set<string>()
   const basenames = new Set<string>()
+  if (process.platform === 'win32') {
+    for (const [raw] of task.matchAll(WINDOWS_ABSOLUTE_RE)) {
+      let end = raw.length
+      while (end > 0 && raw[end - 1] === '.') end--
+      const named = raw.slice(0, end)
+      if (!standsInside(workspace, named)) continue
+      const resolved = resolveSpecifier(workspace, toPosixSeparators(relative(workspace, named)))
+      if (resolved) seen.add(resolved)
+    }
+  }
   for (const [raw] of task.matchAll(PATHISH_RE)) {
     const separator = raw.search(/[/.]/)
     if (separator < 0 || separator === raw.length - 1) continue
     let end = raw.length
     while (end > 0 && raw[end - 1] === '.') end--
-    let cleaned = normalize(raw.slice(0, end)).replace(/^\.\//, '')
+    let cleaned = toPosixSeparators(normalize(raw.slice(0, end))).replace(/^\.\//, '')
     if (!cleaned || cleaned.startsWith('..')) continue
     if (cleaned.startsWith('/')) {
       const prefix = workspace.endsWith('/') ? workspace : `${workspace}/`
@@ -233,12 +245,12 @@ export function importNeighbours(workspace: string, rel: string): string[] {
     const modulePath = m[2]
     if (modulePath) {
       const parts = modulePath.split('.')
-      const target = join(baseDir, ...parts)
-      if (!addIfExists(`${target}.py`)) addIfExists(join(target, '__init__.py'))
+      const target = toPosixSeparators(join(baseDir, ...parts))
+      if (!addIfExists(`${target}.py`)) addIfExists(toPosixSeparators(join(target, '__init__.py')))
     } else {
       const imported = m[3]!
-      if (!addIfExists(join(baseDir, `${imported}.py`))) {
-        addIfExists(join(baseDir, imported, '__init__.py'))
+      if (!addIfExists(toPosixSeparators(join(baseDir, `${imported}.py`)))) {
+        addIfExists(toPosixSeparators(join(baseDir, imported, '__init__.py')))
       }
     }
   }

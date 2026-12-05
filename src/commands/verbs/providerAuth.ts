@@ -1,6 +1,6 @@
 import { writeSync } from 'node:fs'
 import { createInterface, type Interface } from 'node:readline'
-import { loginFamilyRows, keyPageLine, type KeyFamilyValue } from '../../models/sign-in/flow-cards/loginFamilyRows.js'
+import { ADD_ENDPOINT_ROW_VALUE, loginFamilyRows, loginFamilySectionOf, keyPageLine, type KeyFamilyValue } from '../../models/sign-in/flow-cards/loginFamilyRows.js'
 import { deriveFamilySlotGroups, executeSlotRemoval, signOutAccountFileNoSlotReads, type AccountSlot } from '../../models/roads/accountSlots.js'
 import { readCatalogueIfPending } from '../../models/roads/catalogueOnDemand.js'
 import { recordSignOutAndAnnounce } from '../../models/sign-in/account-ledger/signInLedger.js'
@@ -321,9 +321,11 @@ function refusalWordsOf(family: string): string | undefined {
 export async function providerAuthList(opts: { json?: boolean } = {}, io: ProviderAuthIo = {}): Promise<{ code: number; rows: Array<{ id: string; name: string; label: string; signedIn: boolean; source: string; refused?: string }> }> {
   const out = io.writeOut ?? defaultWriteOut
   const slots = allAccountSlots()
-  const rows = loginFamilyRows({ engineLegs: true }).map(row => {
+  const menuRows = loginFamilyRows({ engineLegs: true }).filter(row => row.value !== ADD_ENDPOINT_ROW_VALUE)
+  const hostRowIds = new Set<string>(menuRows.filter(row => loginFamilySectionOf(row) === 'host').map(row => row.value))
+  const rows = menuRows.map(row => {
     const familyId = row.value.startsWith('compat/') ? 'openai-compat' : row.value
-    const familySlots = slots.filter(slot => slot.family === familyId && (row.value.startsWith('compat/') ? slot.id.includes(row.value.slice('compat/'.length)) : true))
+    const familySlots = slots.filter(slot => slot.family === familyId && (row.value.startsWith('compat/') ? slot.id.startsWith(`openai-compat:${row.value.slice('compat/'.length)}:`) : true))
     const signedIn = familySlots.some(slot => slot.signedIn)
     const active = familySlots.find(slot => slot.active && slot.signedIn) ?? familySlots.find(slot => slot.signedIn)
     const refused = signedIn ? refusalWordsOf(refusalFamilyOf(familyId, row.value)) : undefined
@@ -335,7 +337,7 @@ export async function providerAuthList(opts: { json?: boolean } = {}, io: Provid
       source: active ? `${active.kindLabel} (${active.identity})` : 'not signed in',
       ...(refused !== undefined ? { refused } : {}),
     }
-  }).filter((row, index, all) => all.findIndex(other => other.id === row.id) === index)
+  }).filter((row, index, all) => all.findIndex(other => other.id === row.id) === index && (row.signedIn || !hostRowIds.has(row.id)))
 
   if (opts.json) {
     out(`${jsonStringify({ families: rows }, undefined, 2)}\n`)

@@ -63,6 +63,12 @@ check('a retired type id (Q4_0_4_4 = 31, block size 0 in the engine) is refused 
 const familyFirst = compareGgufWithEngine([header('llama', {}, [{ name: 'blk.0.ffn_gate_router_fancy.weight', type: table.typeCount }])])
 check('an unknown tensor family is still named before the type', familyFirst.state === 'unknown' && familyFirst.words.includes('(e.g. blk.N.ffn_gate_router_fancy)'))
 check('a header built without types (older callers) still compares on names alone', compareGgufWithEngine([{ version: 3, tensorCount: 1, architecture: 'llama', kv: {}, tensors: ['token_embd.weight'], headerBytes: 0 }]).state === 'known')
+const qwen4File = header('qwen4exp', { 'tokenizer.ggml.model': 'gpt2', 'tokenizer.ggml.pre': 'qwen4' }, [quant[0]!])
+const floorNames = header('qwen2', { 'tokenizer.ggml.model': 'gpt2', 'tokenizer.ggml.pre': 'qwen2' }, [quant[0]!])
+const qwen4First = table.builds.preTokenizers.qwen4!
+const underFloor = compareGgufWithEngine([qwen4File], 11146)
+const underFloorOld = compareGgufWithEngine([floorNames], 11146)
+check('a build under the oldest Mercury has read cannot load a file whose name first came above it, and the words name the build that first loads it (Homebrew\'s b11146 and Qwen 4); a file whose every name was there at the oldest build is not judged; at that first build the file passes', qwen4First > table.builds.floor && table.builds.preTokenizers.qwen2 === table.builds.floor && underFloor.state === 'unknown' && underFloor.firstBuild === qwen4First && underFloor.words === 'engine cannot load this file: its pre-tokenizer "qwen4" is not known to llama.cpp b11146 · llama.cpp b' + qwen4First + ' or newer knows it' && underFloorOld.state === 'unchecked' && underFloorOld.words === 'not checked: llama.cpp b11146 is older than b' + table.builds.floor + ', the oldest build Mercury has read' && compareGgufWithEngine([qwen4File], qwen4First).state === 'known')
 
 const log: { file: string; range?: string }[] = []
 const hub = (files: Record<string, Uint8Array>): typeof fetch => (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -107,6 +113,12 @@ const lateType = await read(shardSet({ third: [...blocks(10, 19), { name: 'blk.1
 check('an unknown tensor type in the last shard is refused after all three headers were read', lateType.state === 'unknown' && lateType.words.startsWith('engine cannot load this file: tensor type ' + (table.typeCount + 3) + ' is unknown to llama.cpp ' + short + ' (e.g. blk.19.ffn_down.weight)') && new Set(log.map(row => row.file)).size === 3)
 const pointer = await read({ ...shardSet(), 'm-00002-of-00003.gguf': new Uint8Array(Buffer.from('version https://git-lfs.github.com/spec/v1\noid sha256:' + 'ab'.repeat(32) + '\nsize 12\n')) })
 check('a shard that is an LFS pointer is still refused with the shard named', pointer.state === 'unknown' && pointer.words === 'engine cannot load this file: shard 2 of 3 · the file does not start with GGUF')
+const firstShard = header('llama', { 'split.no': 0, 'split.count': 3, 'split.tensors.count': total }, stem)
+const shortOne = compareGgufWithEngine([firstShard], table.build)
+const shortTwo = compareGgufWithEngine([firstShard, header(undefined, { 'split.no': 1, 'split.count': 3 }, blocks(0, 9))])
+check('a short read is no verdict on the engine: on the user\'s own llama-server at the pinned build and on Mercury\'s engine it names the shards it did not read and never says the engine cannot load the file', shortOne.state === 'unchecked' && shortOne.words === 'not checked: shards 2 to 3 of 3 were not read' && shortTwo.state === 'unchecked' && shortTwo.words === 'not checked: shard 3 of 3 was not read')
+const misnamed = await read({ 'm.gguf': gguf('llama', { 'split.no': 0, 'split.count': 2, 'split.tensors.count': 2 }, [quant[0]!, quant[3]!]) }, 'm.gguf')
+check('a file whose header names two shards but whose name is not the first of a split set is refused, as llama.cpp finds the others by name (llama-model-loader.cpp:84-99, 606-615 at 1579b025)', misnamed.state === 'unknown' && misnamed.words === 'engine cannot load this file: its header names 2 shards but its name is not the first of a split set' && log.every(row => row.file === 'm.gguf'))
 
 const tree = { asset, sha: LLAMACPP_ENGINE_SHA, build: LLAMACPP_RELEASE.build, image: LLAMACPP_ENGINE_IMAGE, dockerfile, workflow }
 check('the checked-in table, identity.ts, recipes.ts, the Dockerfile, the workflow and the served image agree', LLAMACPP_ENGINE_SHA === LLAMACPP_RELEASE.commit && engineProblems(tree).length === 0)

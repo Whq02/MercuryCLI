@@ -40,7 +40,9 @@ try {
     try {
       check(`${columns} columns: the requested endpoint is in view and focused`, await waitFor(() => mounted.screen().includes('east (east)'), 3000), 'hint: the login call with compat/east must focus the east row of the logins list (src/commands/logins/login.tsx, src/models/sign-in/flow-cards/loginFamilyRows.ts); screen: ' + mounted.screen())
       mounted.push(KEY.enter)
-      check(`${columns} columns: Enter opens the endpoint key field`, await waitFor(() => mounted.screen().includes('Endpoint east — API key') && mounted.screen().includes('Key:'), 3000), 'hint: Enter on the endpoint row must open the key field drawn by src/models/sign-in/flow-cards/CompatConnect.tsx; screen: ' + mounted.screen())
+      check(`${columns} columns: Enter on the endpoint row offers to change its key or remove it`, await waitFor(() => mounted.screen().includes('Change the key') && mounted.screen().includes('Remove this endpoint'), 3000), 'hint: Enter on the endpoint row must open the change-or-remove pick drawn by src/models/sign-in/flow-cards/CompatConnect.tsx; screen: ' + mounted.screen())
+      mounted.push(KEY.enter)
+      check(`${columns} columns: Change the key opens the endpoint key field`, await waitFor(() => mounted.screen().includes('Endpoint east — API key') && mounted.screen().includes('Key:'), 3000), 'hint: Change the key must open the key field drawn by src/models/sign-in/flow-cards/CompatConnect.tsx; screen: ' + mounted.screen())
       const fixture = 'proof-key-east-login-fixture-not-a-real-key'
       mounted.push(fixture)
       check(`${columns} columns: key entry is masked`, await waitFor(() => /Key: \*+/.test(mounted.screen()), 3000) && !mounted.screen().includes(fixture), 'hint: the key field in src/models/sign-in/flow-cards/CompatConnect.tsx must show asterisks, never the typed key; screen: ' + mounted.screen())
