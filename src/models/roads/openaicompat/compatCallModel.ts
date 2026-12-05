@@ -123,7 +123,7 @@ export async function* compatCallModel(params: CallModelParams): CallModelStream
     providerLabel: endpoint.label,
     keepsReasoningHistory: () => preservedReasoning,
     keepsReasoningOnContinuations: () => preservedReasoning,
-    ...(endpoint.named ? { authRemedy: signedIn?.remedy ?? `/logins compat/${endpoint.name} replaces this endpoint's key; ${compatKeyEnvName(endpoint.name)} takes precedence when set.` } : {}),
+    ...(endpoint.named ? { authRemedy: signedIn?.remedy ?? `/logins compat/${endpoint.name} replaces this endpoint's key; ${compatKeyEnvName(endpoint.name)} takes precedence when set.`, reconnectDoor: `/logins compat/${endpoint.name}` } : {}),
     resolveCredential: async () => {
       const key = signedIn === undefined ? resolveCompatApiKey(hostEnv(), endpoint.name) : await signedIn.token().then(token => (token === undefined ? undefined : { key: token }))
       if (!key && (signedIn !== undefined || providerKeyCommandFailure(`compat:${endpoint.name}`))) return undefined

@@ -1292,6 +1292,11 @@ for (const signIn of shaped) {
       await catalogue.refreshCompatCatalogues({ name: id, force: true })
     } else {
       check(`${id}: a refused token is renewed once and the turn comes back whole on the new one`, echoed(afterRefusal.rows) && store.standingSignIn(signIn).login.accessToken !== refusedToken, wordsOf(afterRefusal.rows, true))
+      standIns.state.rejected.has = () => true
+      const stillRefused = wordsOf((await ask(model, `walker-${id}-still-refused`)).rows, true)
+      Reflect.deleteProperty(standIns.state.rejected, 'has')
+      check(`${id}: a login its provider goes on refusing after the renewal ends the turn on the sign-in's own name and door`, stillRefused.includes(`${signIn.label} sign-in expired`) && stillRefused.includes(`reconnect (/logins compat/${id})`) && !stillRefused.includes('Custom endpoint') && !stillRefused.includes('MERCURY_COMPAT'), `${stillRefused} — the wall branch of src/models/roads/openaicompat/compatChatCallModel.ts hands credentialWallLine (src/models/roads/credentialWall.ts) the endpoint's label and the reconnectDoor that compatCallModel.ts gives a named endpoint`)
+      shown.push(stillRefused)
     }
     standIns.state.rejected.clear()
 

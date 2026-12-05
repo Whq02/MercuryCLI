@@ -47,10 +47,10 @@ function displayNameOf(route: string): string {
 export function credentialWallLine(
   route: string,
   cause: CredentialWallCause,
-  opts?: { nonInteractive?: boolean },
+  opts?: { nonInteractive?: boolean; name?: string; door?: string },
 ): string {
-  const name = displayNameOf(route)
-  const door = reconnectDoorFor(route)
+  const name = opts?.name ?? displayNameOf(route)
+  const door = opts?.door ?? reconnectDoorFor(route)
   const state = cause === 'sign-in' ? 'sign-in expired' : 'key limit reached'
   const reconnect = cause === 'sign-in' ? 'reconnect' : 'connect another key'
   if (opts?.nonInteractive === true) {
