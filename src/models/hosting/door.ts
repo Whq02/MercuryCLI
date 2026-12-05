@@ -254,7 +254,7 @@ function scrubbed(vendor: HostVendorId, error: unknown): string {
   return key ? text.split(key).join('[redacted]') : text
 }
 
-function doorReads(deps: ModelDoorDeps, signal: AbortSignal) {
+function doorReads(deps: ModelDoorDeps, signal: AbortSignal, emit: Emit) {
   const readMs = deps.readMs ?? HOST_SCREEN_READ_MS
   const reads = new Map<HostVendorId, ScreenRead>()
   const machines = new Map<HostVendorId, DoorMachines>()
@@ -325,14 +325,17 @@ function doorReads(deps: ModelDoorDeps, signal: AbortSignal) {
     pending = Promise.all(vendors).then(async () => {
       if (current.signal.aborted || !complete || deps.forgetEnded === undefined) return
       const lines = await deps.forgetEnded(found)
-      if (lines.length && !current.signal.aborted) { notices = lines; bump() }
+      if (!lines.length || current.signal.aborted) return
+      for (const line of lines) emit({ title: LLM_HOST_WORDS.paid, words: line })
+      notices = lines
+      bump()
     }).catch(passedOver)
   }
   return { start, stop: (): void => run?.abort(), reads, machines, notices: () => notices, changed: () => changed, settled: () => pending }
 }
 
 export async function runModelDoor(ask: Ask, emit: Emit, signal: AbortSignal, deps: ModelDoorDeps): Promise<LlmHostResult> {
-  const screen = doorReads(deps, signal)
+  const screen = doorReads(deps, signal, emit)
   try { return await modelDoor(ask, emit, signal, deps, screen) } finally { screen.stop() }
 }
 
