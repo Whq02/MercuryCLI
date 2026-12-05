@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
-import { ADAPTER_VERSION, LLAMACPP_RELEASE, LLAMACPP_RUNTIME_BIN, LLAMACPP_WINDOWS_CPU_ASSET } from './identity.js'
+import { ADAPTER_VERSION, LLAMACPP_RELEASE, LLAMACPP_RELEASE_ASSETS, LLAMACPP_RUNTIME_BIN } from './identity.js'
 import { executable } from '../engine.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { envPathDirs, executableName } from '../../../platform/host-os/programs.js'
@@ -106,7 +106,7 @@ export async function installLlamaServer(io: LlamaInstallIo = {}): Promise<Llama
   const platform = io.platform ?? process.platform
   const arch = io.arch ?? process.arch
   if (platform !== 'win32' || arch !== 'x64') throw new LlamaInstallError(`the adapter installs llama.cpp's Windows x64 build only; on ${platform} ${arch} install llama.cpp yourself (brew install llama.cpp on macOS)`)
-  const asset = io.asset ?? LLAMACPP_WINDOWS_CPU_ASSET
+  const asset = io.asset ?? LLAMACPP_RELEASE_ASSETS['win32-x64']
   const fetchImpl = io.fetchImpl ?? fetch
   const say = io.onLine ?? (() => undefined)
   say(`downloading ${asset.name} (${(asset.bytes / 1e6).toFixed(1)} MB) from ${asset.url}`)

@@ -1,0 +1,571 @@
+import { LOOPBACK_REFUSAL, loopbackFetch, plantOutsideFetch } from './fixtures/loopbackFetch.ts'
+import { proofHome } from '../lib/hermetic.ts'
+import { pinRecorderTerminal } from '../lib/proofHome.ts'
+import { KEY, mountOffscreen, settle, waitFor, type Mounted } from '../lib/settingsPopupHarness.ts'
+import stringWidth from 'string-width'
+import { createHash } from 'node:crypto'
+import { createServer } from 'node:http'
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { join } from 'node:path'
+import { ggufBytes, plainModelHeader, qwen4Header } from './fixtures/ggufFixture.mjs'
+
+;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
+pinRecorderTerminal()
+for (const name of ['MERCURY_CRITTER_IDLE', 'MERCURY_CRITTER_GAZE', 'MERCURY_CRITTER_SLEEP', 'MERCURY_LIVE_CLOCK', 'MERCURY_LIVE_GLYPHS', 'MERCURY_RECESS']) process.env[name] = '0'
+process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
+delete process.env.MERCURY_LOCAL_BASE_URL
+const { enableConfigs } = await import('../../src/platform/settings/config.ts')
+enableConfigs()
+
+const MiB = 1024 ** 2
+const GiB = 1024 ** 3
+const METAL = 38_338 * MiB
+const MACHINE = 48 * GiB
+const RECEIPT = { weights: 22_724 * MiB, caches: 7_200 * MiB, recurrent: 63 * MiB, compute: 4_479 * MiB }
+const MEASURED_WAKE_MS = 16_000
+const standIn = join(import.meta.dir, 'fixtures/gguf-server.mjs')
+const results: { label: string; ok: boolean; detail: string }[] = []
+async function point(label: string, fix: string, run: () => Promise<void>): Promise<void> {
+  try {
+    await run()
+    results.push({ label, ok: true, detail: '' })
+    console.log(`  [PASS] ${label}`)
+  } catch (error) {
+    const detail = (error instanceof Error ? error.message : String(error)).split('\n')[0]!.slice(0, 400)
+    results.push({ label, ok: false, detail })
+    console.log(`  [FAIL] ${label} — ${detail} — fix: ${fix}`)
+  }
+}
+function expect(cond: boolean, words: string): asserts cond {
+  if (!cond) throw new Error(words)
+}
+
+type Event = { type: string; line?: string; state?: string; words?: string; reason?: string; ready?: { model: string; toolCalled: boolean; ok: boolean } }
+type Ask = { line: string; words: string; choices: { value: string; words: string; short?: string; input?: string }[] }
+type Answer = { value: string; text?: string } | 'stop'
+interface Drive { events: Event[]; asks: Ask[]; lines: Record<string, Event>; done?: Event; notes: string[] }
+
+const free = async (): Promise<number> => {
+  const probe = createServer()
+  await new Promise<void>(resolve => probe.listen(0, '127.0.0.1', resolve))
+  const port = (probe.address() as { port: number }).port
+  await new Promise<void>(resolve => probe.close(() => resolve()))
+  return port
+}
+
+const bank = join(proofHome, 'bank')
+const qwenDir = join(bank, 'unsloth--Qwen4-35B-A3B-GGUF')
+const qwenFirst = 'UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf'
+const qwenFiles: [string, Buffer][] = [[qwenFirst, ggufBytes(qwen4Header.shards[0])], ['UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf', ggufBytes(qwen4Header.shards[1])], ['mmproj-F16.gguf', ggufBytes(qwen4Header.projector)]]
+const smallHeader = plainModelHeader({ architecture: 'llama', window: 131072, layers: 32, embedding: 4096, vocab: 128256, kvHeads: 8, ffn: 14336 })
+const bigHeader = plainModelHeader({ architecture: 'llama', window: 131072, layers: 80, embedding: 8192, vocab: 128256, kvHeads: 8, ffn: 28672 })
+const plant = (dir: string, files: [string, Buffer][]): void => {
+  for (const [path, data] of files) {
+    mkdirSync(join(dir, path, '..'), { recursive: true })
+    writeFileSync(join(dir, path), data)
+  }
+}
+plant(qwenDir, qwenFiles)
+plant(join(bank, 'fixture--Small-GGUF'), [['Small-Q6_K.gguf', ggufBytes(smallHeader)]])
+plant(join(bank, 'fixture--Big-GGUF'), [['Big-Q4_K_M.gguf', ggufBytes(bigHeader)]])
+const diskDir = join(bank, 'fixture-Disk-GGUF')
+const diskFiles: [string, Buffer][] = [['Q8_0/Disk-Q8_0.gguf', ggufBytes(smallHeader)]]
+plant(diskDir, diskFiles)
+
+const hubRepo = 'fixture/Disk-GGUF'
+const hubRevision = 'c'.repeat(40)
+const hubHits: string[] = []
+const weightsAsked = (): string[] => hubHits.filter(hit => hit.includes('/resolve/'))
+const hub = createServer((req, res) => {
+  hubHits.push(req.url!)
+  const url = new URL(req.url!, 'http://127.0.0.1')
+  const json = (data: unknown): void => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(data)) }
+  if (url.pathname === '/api/models/' + hubRepo) return json({ sha: hubRevision })
+  if (url.pathname === '/api/models/' + hubRepo + '/tree/' + hubRevision) return json(diskFiles.map(([path, data]) => ({ type: 'file', path, size: data.length, lfs: { size: data.length, oid: createHash('sha256').update(data).digest('hex') } })))
+  const file = diskFiles.find(([path]) => url.pathname === '/' + hubRepo + '/resolve/' + hubRevision + '/' + path)
+  if (file) { res.writeHead(206); res.end(file[1]); return }
+  res.writeHead(404).end()
+})
+await new Promise<void>(resolve => hub.listen(0, '127.0.0.1', resolve))
+const hubBase = 'http://127.0.0.1:' + (hub.address() as { port: number }).port
+
+const tools = join(proofHome, 'tools')
+mkdirSync(tools, { recursive: true })
+const engineScript = (path: string, build: string, extra: string[] = []): string => {
+  mkdirSync(join(path, '..'), { recursive: true })
+  writeFileSync(path, `#!/bin/sh\nexec "${process.execPath}" "${standIn}" --stand-in-build ${build} ${extra.join(' ')} "$@"\n`)
+  chmodSync(path, 0o755)
+  return path
+}
+const capture = join(proofHome, 'server.jsonl')
+const captured = (): { args?: string[]; request?: { messages: { role: string; content: unknown }[]; tools?: unknown[]; model: string }; asleep?: boolean; broken?: boolean }[] => (existsSync(capture) ? readFileSync(capture, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line)) : [])
+const argsOf = (rows = captured()): string[] => rows.filter(row => row.args).at(-1)?.args ?? []
+const flagValue = (args: string[], flag: string): string | undefined => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined)
+
+let downloads = 0
+let windowWrites = 0
+let switched = ''
+const seam = (port: number, over: Record<string, unknown> = {}): Record<string, unknown> => ({
+  fetchImpl: loopbackFetch,
+  home: proofHome,
+  configHome: proofHome,
+  cwd: proofHome,
+  platform: 'darwin',
+  totalMemoryBytes: MACHINE,
+  availableMemory: async () => 40 * GiB,
+  machine: { limitBytes: METAL, source: "Metal's working set" },
+  serverCommand: process.execPath,
+  serverArgs: [standIn, '--capture', capture],
+  port,
+  startWaitMs: 8000,
+  sleep: async () => {},
+  exists: (path: string) => path.startsWith(proofHome) || path === process.execPath,
+  which: async () => undefined,
+  currentModel: () => 'local/old',
+  focusedConnector: () => ({ carrier: 'daemon', setModel: async (setting: string | null) => { switched = setting ?? ''; return { state: 'applied' } } }),
+  persist: () => ({ sentence: 'saved' }),
+  writeWindow: () => { windowWrites++ },
+  bankRunner: { tunnel() { throw new Error('no tunnel') }, async run() { downloads++; throw new Error('the Bank downloader was called') } },
+  hubBase,
+  ...over,
+})
+
+async function drive(pick: unknown, answer: (ask: Ask) => Answer, io: Record<string, unknown>): Promise<Drive> {
+  const { runGgufChecklist } = await import('../../src/models/local-setup/ggufRoad.ts')
+  const run: Drive = { events: [], asks: [], lines: {}, notes: [] }
+  const asked = engineAsked.length
+  for await (const event of runGgufChecklist(pick as never, async ask => { run.asks.push(ask as Ask); return answer(ask as Ask) }, io as never)) {
+    const row = event as Event
+    run.events.push(row)
+    if (row.type === 'line') run.lines[row.line!] = row
+    if (row.type === 'note') run.notes.push(row.words!)
+    if (row.type === 'done') run.done = row
+  }
+  if (engineAsked.length > asked) throw new Error(`the engine line asked "${engineAsked.slice(asked).join(' | ')}", which a proof never answers on its own`)
+  return run
+}
+const engineAsked: string[] = []
+const keep = (ask: Ask): Answer => {
+  if (ask.line !== 'engine') return { value: ask.choices[0]!.value }
+  engineAsked.push(ask.words)
+  return 'stop'
+}
+async function stopServers(): Promise<void> {
+  const { stopService } = await import('../../src/tools/engines/project-services/serviceManager.ts')
+  await stopService(proofHome, 'local-gguf').catch(() => undefined)
+}
+async function bankRecipe(): Promise<unknown> {
+  const { rememberBankFolder, sealBank, bankedHostRecipes } = await import('../../src/models/hosting/bank.ts')
+  const { HOST_RECIPES } = await import('../../src/models/hosting/recipes.ts')
+  const { hostRecipeSchema } = await import('../../src/models/hosting/recipesFile.ts')
+  rememberBankFolder(bank)
+  const template = HOST_RECIPES.find(recipe => recipe.engine === 'llamacpp')!
+  const row = (id: string, model: string, weightFile: string, quant: string, weightsGb: number, mmproj?: string) => hostRecipeSchema.parse({ image: template.image, cuda: template.cuda, install: template.install, engine: 'llamacpp', gpu: 'local', count: 1, vramGb: weightsGb, diskGb: weightsGb, id, label: model + ' · ' + quant, model, weightFile, ...(mmproj ? { mmproj } : {}), include: weightFile, weightsGb, source: 'https://huggingface.co/' + model, verification: 'planted for the proof', verified: { by: 'unverified', source: 'https://huggingface.co/' + model }, flags: [] })
+  const recipes = [row('planted-qwen4', 'unsloth/Qwen4-35B-A3B-GGUF', qwenFirst, 'UD-Q4_K_XL', 37.14, 'mmproj-F16.gguf'), row('planted-small', 'fixture/Small-GGUF', 'Small-Q6_K.gguf', 'Q6_K', 6.6), row('planted-big', 'fixture/Big-GGUF', 'Big-Q4_K_M.gguf', 'Q4_K_M', 44)]
+  for (const recipe of recipes) if (!bankedHostRecipes(bank).some(known => known.id === recipe.id)) await sealBank(recipe, bank, new AbortController().signal)
+  return recipes[0]
+}
+
+try {
+  const qwenRecipe = await bankRecipe().catch(error => { console.log(`  planting the Bank failed: ${error instanceof Error ? error.message : String(error)}`); return undefined })
+
+
+  const React = await import('react')
+  const { AppStateProvider } = await import('../../src/screen/app-state/AppState.tsx')
+  const { ThemeProvider } = await import('../../src/screen/theme/ThemeProvider.tsx')
+  const { SettingsPopupSlot } = await import('../../src/screen/overlays/SettingsPopupSlot.tsx')
+  const popup = await import('../../src/screen/cockpit/settingsPopup.ts')
+  const command = await import('../../src/commands/localsetup/localsetup.tsx')
+  const slot = React.createElement(AppStateProvider as never, {}, React.createElement(ThemeProvider as never, {}, React.createElement(SettingsPopupSlot, { overlay: true })))
+  const screenAt = async (columns: number, rows: number): Promise<Mounted> => {
+    const m = await mountOffscreen(slot, columns, rows)
+    popup.openSettingsPopup(command.localSetupPopupRequest(undefined, { seam: seam(await free()) } as never))
+    await waitFor(() => m.screen().includes('Qwen4-35B-A3B · UD') && !m.screen().includes('reading'), 20000)
+    await settle(400)
+    return m
+  }
+  const closeScreen = async (m: Mounted): Promise<void> => {
+    m.unmount()
+    popup.closeSettingsPopup()
+    await settle(150)
+  }
+  const GROUPS = ['RUNNING HERE', 'BANK', 'HUGGING FACE', 'OLLAMA', 'TENSORFOLD', 'A SERVER ALREADY RUNNING']
+
+  await point('0 · /localsetup opens the shared popup and returns skip', 'call and localSetupPopupRequest in src/commands/localsetup/localsetup.tsx', async () => {
+    const result = await command.call('', {} as never)
+    expect(result.type === 'skip' && popup.settingsPopupRequest()?.view === 'localsetup', `the command answered ${result.type} and the popup is ${popup.settingsPopupRequest()?.view}`)
+    popup.closeSettingsPopup()
+  })
+
+  for (const [columns, rows] of [[80, 24], [120, 40]] as const) {
+    await point(`1 · ${columns}×${rows}: the first screen opens on the models, grouped by where they come from, under the machine's own line, every row inside the width`, 'SetupList in src/commands/localsetup/SetupList.tsx and the readers in src/models/local-setup/setupList.ts', async () => {
+      const m = await screenAt(columns, rows)
+      try {
+        const screen = m.screen()
+        expect(screen.includes('THIS MAC · 48.0 GiB · 37.4 GiB for models'), 'the machine line is not drawn')
+        const qwen = m.lines().find(line => line.includes('Qwen4-35B-A3B · UD'))
+        expect(qwen?.includes('fits · 1M ctx with a 4-bit cache') === true, `the Qwen 4 row reads "${qwen?.trim()}"`)
+        expect(m.lines().length <= rows && m.lines().every(line => stringWidth(line) <= columns) && !screen.includes('RENDER ERROR'), `${m.lines().length} lines, widest ${Math.max(...m.lines().map(line => stringWidth(line)))}`)
+        const seen = GROUPS.map(group => screen.indexOf(group + ' ·'))
+        const drawn = seen.filter(index => index >= 0)
+        for (let page = 0; page < 3 && seen.some(index => index < 0); page++) {
+          m.push('\x1b[6~')
+          await settle(300)
+          GROUPS.forEach((group, i) => { if (seen[i]! < 0 && m.screen().includes(group + ' ·')) seen[i] = Number.MAX_SAFE_INTEGER - (GROUPS.length - i) })
+        }
+        expect(seen.every(index => index >= 0) && drawn.every((index, i) => i === 0 || index > drawn[i - 1]!), `the groups stand at ${seen.join(', ')} of ${GROUPS.join(', ')}`)
+        expect(!['s skip', '↵ run', '↑↓ scroll', 'esc stop', 'step 1 of 6'].some(words => screen.includes(words)), 'a key of the old steps is still drawn')
+      } finally { await closeScreen(m) }
+    })
+  }
+
+  await point('2 · a model that does not fit stays on the list, dimmed, with what it needs; ↵ on it says so and the list stays', 'ggufRow in src/models/local-setup/setupList.ts and the none act in src/commands/localsetup/localsetup.tsx', async () => {
+    const m = await screenAt(120, 40)
+    try {
+      const big = m.lines().find(line => line.includes('Big · Q4_K_M'))
+      expect(big?.includes('does not fit · needs') === true, `the Big row reads "${big?.trim()}"`)
+      m.push(KEY.down)
+      await settle(200)
+      m.push(KEY.down)
+      await settle(200)
+      m.push(KEY.enter)
+      await settle(500)
+      const lines = m.lines()
+      expect(lines.some(line => line.includes('Big · Q4_K_M: does not fit · needs')) && lines.some(line => line.includes('BANK ·')) && !m.screen().includes('the window'), `after ↵ the screen reads: ${lines.filter(line => line.trim() !== '').slice(0, 4).join(' | ')}`)
+    } finally { await closeScreen(m) }
+  })
+
+  await point('3 · ↵ on a Bank row reaches the checklist with no download; esc goes back to the list', 'the checklist phase of LocalSetupPopupBody (src/commands/localsetup/localsetup.tsx) and SetupChecklist', async () => {
+    const before = downloads
+    const m = await screenAt(120, 40)
+    try {
+      m.push(KEY.enter)
+      expect(await waitFor(() => m.screen().includes('↵ keeps it'), 20000), `the checklist never asked the window: ${m.lines().slice(1, 12).join(' | ')}`)
+      const screen = m.screen()
+      expect(screen.includes('✓ the model') && screen.includes('on this drive, checked') && screen.includes('1,048,576 tokens with a 4-bit cache · ↵ keeps it') && downloads === before && weightsAsked().length === 0, `the checklist reads: ${m.lines().filter(line => line.trim() !== '').slice(0, 12).join(' | ')} · ${downloads - before} downloads · ${weightsAsked().length} weight requests`)
+      m.push(KEY.esc)
+      expect(await waitFor(() => m.screen().includes('BANK ·') && !m.screen().includes('the window'), 15000), 'esc did not go back to the list')
+    } finally { await closeScreen(m) }
+  })
+
+  await point('4 · a letter types into the search, never skips; esc clears it, and esc again closes and keeps the model', 'the frame keys of MercuryModelPicker as SetupList draws it', async () => {
+    const m = await screenAt(120, 40)
+    try {
+      m.push('s')
+      await settle(300)
+      expect(m.lines().some(line => /\/ s\b|^\s*│\s*s\s/.test(line) || line.includes('/ s')) && m.screen().includes('BANK'), `after s: ${m.lines().slice(3, 6).join(' | ')}`)
+      m.push(KEY.esc)
+      await settle(300)
+      expect(popup.settingsPopupRequest() !== null, 'the first esc closed the popup instead of clearing the search')
+      m.push(KEY.esc)
+      expect(await waitFor(() => popup.settingsPopupRequest() === null, 5000) && switched === '', 'the second esc did not close the popup, or the model changed')
+    } finally { await closeScreen(m) }
+  })
+
+  await point('5 · the fit: a 1,048,576-token GGUF on a 48 GB Mac fits at its trained window with the 4-bit cache, offers 524,288 at 8-bit and 262,144 at full precision, and its parts agree with the receipts', 'ggufDerivedFit and qwen4expCompute in src/models/local-setup/ggufFit.ts, ggufModelRow in src/models/local-setup/ggufModels.ts', async () => {
+    const { bankGgufModel } = await import('../../src/models/local-setup/ggufModels.ts')
+    const model = await (bankGgufModel as (...args: unknown[]) => Promise<Record<string, any>>)(qwenRecipe, bank, MACHINE, 'darwin', { machine: { limitBytes: METAL, source: "Metal's working set" }, build: 12977 })
+    expect(String(model.words).includes('fits · 1M ctx with a 4-bit cache'), `the row reads "${model.words}"`)
+    const options = (model.derived?.options ?? []).map((option: { window: number; cache: string }) => `${option.window}:${option.cache}`)
+    expect(options.join(' ') === '1048576:q4_0 524288:q8_0 262144:f16', `the window choices are ${options.join(' ') || 'none'}`)
+    const parts = model.derived.chosen.parts
+    for (const [name, receipt] of Object.entries(RECEIPT)) expect(Math.abs(parts[name] - receipt) <= receipt * 0.01, `${name} is ${(parts[name] / MiB).toFixed(0)} MiB, the receipt ${(receipt / MiB).toFixed(0)} MiB`)
+  })
+
+  let port = await free()
+  await point('6 · ↵ on a Bank row reaches the checklist with no download, starts the 1M model at its full window with the 4-bit cache, idle unload, the file\'s sampling and the table on the CPU, no draft head, and proves it with a tool call', 'runGgufChecklist in src/models/local-setup/ggufRoad.ts and ggufServerPlan in src/models/local-setup/ggufServer.ts', async () => {
+    rmSync(capture, { force: true })
+    const run = await drive({ kind: 'bank', recipe: qwenRecipe }, keep, seam(port))
+    expect(run.done?.reason === 'finished', `the checklist ended ${run.done?.reason}: ${run.done?.words}`)
+    expect(downloads === 0 && weightsAsked().length === 0, `weights were requested: ${downloads} downloads, ${weightsAsked().join(', ')}`)
+    const windowAsk = run.asks.find(ask => ask.line === 'window')
+    expect(windowAsk !== undefined, 'the window step did not offer its choices')
+    expect(windowAsk.choices[0]!.words.startsWith('1,048,576 tokens with a 4-bit cache'), `the first window choice reads "${windowAsk.choices[0]!.words}"`)
+    const args = argsOf()
+    const expected: [string, string][] = [['--ctx-size', '1048576'], ['--cache-type-k', 'q4_0'], ['--cache-type-v', 'q4_0'], ['--sleep-idle-seconds', '900'], ['--temp', '1'], ['--top-p', '0.95'], ['--top-k', '20'], ['--override-tensor', 'per_layer_token_embd=CPU'], ['--load-mode', 'mmap'], ['--lazy-mode', 'on']]
+    for (const [flag, value] of expected) expect(flagValue(args, flag) === value, `${flag} is ${flagValue(args, flag)} in ${args.join(' ')}`)
+    expect(!args.includes('--spec-type') && !args.includes('--min-p'), `the start passed the draft head or a min_p the file does not give: ${args.join(' ')}`)
+    expect(windowWrites === 0, 'the GGUF start wrote a Local model window setting')
+    expect(/^MAGPIE-\d{4} · local\/Qwen4-35B-A3B-UD-Q4_K_XL · 1024k window \(served\) · reply in [\d.]+ s · read notes\.txt with a tool$/.test(run.lines.prove?.words ?? ''), `the proof line reads "${run.lines.prove?.words}"`)
+    expect(switched === 'local/Qwen4-35B-A3B-UD-Q4_K_XL', `the session model became "${switched}"`)
+  })
+  await stopServers()
+
+  await point('7 · today\'s start stays as the last choice, never the default, and picking it starts with exactly the arguments the base starts this model with', 'ggufChoices and ggufTodayOffered in src/models/local-setup/ggufModels.ts, the asBefore arguments in ggufServerPlan (src/models/local-setup/ggufServer.ts)', async () => {
+    rmSync(capture, { force: true })
+    port = await free()
+    const run = await drive({ kind: 'bank', recipe: qwenRecipe }, ask => (ask.line === 'window' ? { value: ask.choices.at(-1)!.value } : keep(ask)), seam(port))
+    const choices = run.asks.find(ask => ask.line === 'window')?.choices ?? []
+    expect(choices.at(-1)?.words === '65,536 tokens at full precision with the draft head, as before', `the last window choice reads "${choices.at(-1)?.words}"`)
+    expect(run.done?.reason === 'finished', `the checklist ended ${run.done?.reason}: ${run.done?.words}`)
+    const base = ['--model', join(qwenDir, qwenFirst), '--mmproj', join(qwenDir, 'mmproj-F16.gguf'), '--alias', 'Qwen4-35B-A3B-UD-Q4_K_XL', '--host', '127.0.0.1', '--port', String(port), '--jinja', '--spec-type', 'draft-mtp', '--n-gpu-layers', 'all', '--ctx-size', '65536', '--parallel', '1', '--flash-attn', 'on', '--cache-type-k', 'f16', '--cache-type-v', 'f16']
+    const args = argsOf().slice(2)
+    const at = base.findIndex((arg, index) => args[index] !== arg)
+    expect(at < 0 && args.length === base.length, `today's start differs from the base's at argument ${at}: ${args.slice(Math.max(0, at - 2)).join(' ')}`)
+  })
+  await stopServers()
+
+  await point('8 · the fit\'s reach: a file of another architecture keeps today\'s fit and its row names the reach; Qwen 4 on a build nobody read the graph of gets no larger window', 'GGUF_DERIVED_ARCHITECTURES, GGUF_DERIVED_BUILDS and GGUF_FIT_REACH_WORDS in src/models/local-setup/ggufFit.ts, ggufReaches in src/models/local-setup/ggufModels.ts', async () => {
+    const { bankGgufModel } = await import('../../src/models/local-setup/ggufModels.ts')
+    const { bankedHostRecipes } = await import('../../src/models/hosting/bank.ts')
+    const small = bankedHostRecipes(bank).find(recipe => recipe.id === 'planted-small')!
+    const machine = { limitBytes: METAL, source: "Metal's working set" }
+    const other = await (bankGgufModel as (...args: unknown[]) => Promise<Record<string, any>>)(small, bank, MACHINE, 'darwin', { machine, build: 12977 })
+    expect(other.derived === undefined && String(other.words).includes('larger windows are worked out for qwen4exp on llama.cpp b12977 only'), `the other architecture's row reads "${other.words}"`)
+    const later = await (bankGgufModel as (...args: unknown[]) => Promise<Record<string, any>>)(qwenRecipe, bank, MACHINE, 'darwin', { machine, build: 12990 })
+    expect(later.derived === undefined, 'Qwen 4 on b12990 got the derived fit')
+  })
+
+  await point('9 · the engine: the first llama.cpp that loads the file is chosen, not the first found', 'llamaEngineFor in src/models/local-setup/llamaEngine.ts and the engine line of runGgufChecklist (src/models/local-setup/ggufRoad.ts)', async () => {
+    rmSync(capture, { force: true })
+    port = await free()
+    const old = engineScript(join(proofHome, '.local/share/mercury-host/runtime/llama.cpp/build/bin/llama-server'), '12774')
+    const good = engineScript(join(tools, 'path/llama-server'), '12977')
+    const run = await drive({ kind: 'bank', recipe: qwenRecipe }, keep, seam(port, { serverCommand: undefined, serverArgs: undefined, which: async () => good }))
+    rmSync(old, { force: true })
+    expect(run.lines.engine?.words?.includes('b12977') === true, `the engine line reads "${run.lines.engine?.words}"`)
+    expect(run.done?.reason === 'finished', `the checklist ended ${run.done?.reason}: ${run.done?.words}`)
+  })
+  await stopServers()
+
+  await point('10 · no llama.cpp here loads the file: the engine line offers the pinned release with its size, refuses an archive whose sha256 differs and installs nothing, then fetches the right one into Mercury\'s folder and goes on', 'fetchLlamaRelease and llamaFetchWords in src/models/local-setup/llamaEngine.ts, the engine line of runGgufChecklist', async () => {
+    rmSync(capture, { force: true })
+    port = await free()
+    const stage = join(proofHome, 'release/llama-b12977')
+    engineScript(join(stage, 'llama-server'), '12977')
+    const archive = join(proofHome, 'release/llama-b12977-bin-macos-arm64.tar.gz')
+    const packed = spawnSync('tar', ['-czf', archive, '-C', join(proofHome, 'release'), 'llama-b12977'])
+    expect(packed.status === 0, `tar could not pack the stand-in release: ${packed.stderr}`)
+    const bytes = readFileSync(archive)
+    let served = bytes
+    const release = createServer((_req, res) => { res.writeHead(200); res.end(served) })
+    await new Promise<void>(resolve => release.listen(0, '127.0.0.1', resolve))
+    const asset = { name: 'llama-b12977-bin-macos-arm64.tar.gz', url: 'http://127.0.0.1:' + (release.address() as { port: number }).port + '/llama-b12977-bin-macos-arm64.tar.gz', bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }
+    const old = engineScript(join(tools, 'brew/llama-server'), '12774')
+    const runtime = join(proofHome, '.local/share/mercury-host/runtime/llama.cpp/build/bin/llama-server')
+    try {
+      served = Buffer.concat([bytes.subarray(0, bytes.length - 1), Buffer.from([bytes[bytes.length - 1]! ^ 1])])
+      let fetches = 0
+      const run = await drive({ kind: 'bank', recipe: qwenRecipe }, ask => {
+        if (ask.line !== 'engine') return keep(ask)
+        fetches++
+        if (fetches === 2) served = bytes
+        return fetches <= 2 ? { value: 'fetch' } : 'stop'
+      }, seam(port, { serverCommand: undefined, serverArgs: undefined, which: async () => old, asset }))
+      const first = run.asks.find(ask => ask.line === 'engine')
+      expect(first?.choices[0]?.words.includes('llama-b12977-bin-macos-arm64.tar.gz') === true && first.choices[0]!.words.includes('sha256'), `the engine line offers "${first?.choices[0]?.words}"`)
+      expect(first.words.includes('b12969 or newer'), `the engine line says "${first.words}"`)
+      const refused = run.asks[1]
+      expect(refused?.words.includes('does not match its published sha256') === true && refused.words.includes('nothing was installed'), `after a bad archive the engine line says "${refused?.words}"`)
+      expect(existsSync(runtime), `the fetched llama-server is not in ${runtime}`)
+      expect(run.lines.engine?.words?.includes('b12977') === true && run.done?.reason === 'finished', `the engine line reads "${run.lines.engine?.words}" and the checklist ended ${run.done?.reason}: ${run.done?.words}`)
+    } finally {
+      rmSync(old, { force: true })
+      rmSync(join(proofHome, '.local'), { recursive: true, force: true })
+      await new Promise<void>(resolve => release.close(() => resolve()))
+    }
+  })
+  await stopServers()
+
+  await point('11 · a llama-server the user names is checked with --version before it is remembered, then shown and forgettable', 'nameLlamaServer, namedLlamaServer and forgetLlamaServer in src/models/local-setup/llamaEngine.ts', async () => {
+    const { nameLlamaServer, namedLlamaServer, forgetLlamaServer } = await import('../../src/models/local-setup/llamaEngine.ts')
+    const notAServer = join(tools, 'not-a-server')
+    writeFileSync(notAServer, '#!/bin/sh\necho hello\n')
+    chmodSync(notAServer, 0o755)
+    let refused = ''
+    await nameLlamaServer(notAServer, seam(0) as never).catch((error: Error) => { refused = error.message })
+    expect(refused.includes('did not answer --version') && namedLlamaServer() === undefined, `a file that is no llama-server was ${refused ? 'refused with: ' + refused : 'remembered'}`)
+    const named = engineScript(join(tools, 'named/llama-server'), '12977')
+    const engine = await nameLlamaServer(named, seam(0) as never)
+    expect(engine.build === 12977 && namedLlamaServer() === named, `the named llama-server read as ${engine.build} and is remembered as ${namedLlamaServer()}`)
+    forgetLlamaServer()
+    expect(namedLlamaServer() === undefined, 'the named llama-server was not forgotten')
+  })
+
+  await point('12 · "Compute error." at the start is recovered with words, and four in a row end with what to do', 'the start loop of runGgufChecklist (src/models/local-setup/ggufRoad.ts), ggufComputeFault in src/models/local-setup/ggufRecover.ts, the words in src/models/local-setup/ggufFault.ts', async () => {
+    const broken = join(proofHome, 'broken-lives')
+    rmSync(capture, { force: true })
+    port = await free()
+    writeFileSync(broken, '1')
+    const once = await drive({ kind: 'bank', recipe: qwenRecipe }, keep, seam(port, { serverArgs: [standIn, '--capture', capture, '--stand-in-broken', broken] }))
+    const said = once.events.filter(event => event.type === 'line' && event.line === 'start').map(event => event.words).join(' | ')
+    expect(said.includes('llama.cpp could not get its GPU memory · starting it again in 20 s (1 of 3)'), `the start line said: ${said}`)
+    expect(once.done?.reason === 'finished' && once.lines.start?.words?.includes('started again once after it could not get its GPU memory') === true, `the start ended "${once.lines.start?.words}"`)
+    await stopServers()
+    port = await free()
+    writeFileSync(broken, '4')
+    const four = await drive({ kind: 'bank', recipe: qwenRecipe }, keep, seam(port, { serverArgs: [standIn, '--capture', capture, '--stand-in-broken', broken] }))
+    expect(four.done?.reason === 'ended' && four.done.words!.includes('could not get its GPU memory 4 times in a row') && four.done.words!.includes('524,288 with an 8-bit cache'), `four broken starts ended "${four.done?.words}"`)
+  })
+  await stopServers()
+
+  const turn = async (model: string): Promise<{ rows: Record<string, any>[]; ms: number }> => {
+    const { localCallModel } = await import('../../src/models/roads/local/localCallModel.ts')
+    const { refreshLocalDiscovery } = await import('../../src/models/roads/local/localDiscovery.ts')
+    const { createUserMessage } = await import('../../src/engine/messages/messages.ts')
+    await refreshLocalDiscovery({ force: true })
+    const started = Date.now()
+    const rows: Record<string, any>[] = []
+    for await (const row of localCallModel({ messages: [createUserMessage({ content: 'say ready' })] as never, systemPrompt: ['You are a fixture session.'] as never, thinkingConfig: { type: 'disabled' } as never, tools: [] as never, signal: new AbortController().signal, options: { model, querySource: 'user', getToolPermissionContext: async () => ({ mode: 'default' }) as never } as never })) rows.push(row as Record<string, any>)
+    return { rows, ms: Date.now() - started }
+  }
+  const textOf = (rows: Record<string, any>[]): string => rows.filter(row => row.type === 'assistant').flatMap(row => (row.message?.content ?? []).map((block: { text?: string }) => block.text ?? '')).join('')
+
+  await point('13 · "Compute error." on a later turn: a server Mercury started is started again once and the turn is sent again; a server it did not start gets words and is left alone', 'llamaCppTurn in src/models/roads/local/localCallModel.ts and restartGgufServer in src/models/local-setup/ggufRecover.ts', async () => {
+    rmSync(capture, { force: true })
+    port = await free()
+    const broken = join(proofHome, 'broken-lives')
+    writeFileSync(broken, '0')
+    const ready = await drive({ kind: 'bank', recipe: qwenRecipe }, keep, seam(port, { serverArgs: [standIn, '--capture', capture, '--stand-in-broken', broken] }))
+    expect(ready.done?.reason === 'finished', `the setup ended ${ready.done?.reason}: ${ready.done?.words}`)
+    process.env.MERCURY_LOCAL_PROBE_TARGETS = 'llamacpp=http://127.0.0.1:' + port
+    writeFileSync(broken + '.now', '')
+    const lives = captured().filter(row => row.args).length
+    const mine = await turn('local/Qwen4-35B-A3B-UD-Q4_K_XL')
+    const notice = mine.rows.find(row => row.type === 'system' && String(row.error?.message ?? '').includes('Mercury starts the server it started at http://127.0.0.1:' + port + ' again in 20 s and sends the turn once more'))
+    expect(notice !== undefined, `no restart notice; rows: ${mine.rows.map(row => row.type + (row.isApiErrorMessage ? '!' : '')).join(' ')}`)
+    expect(captured().filter(row => row.args).length === lives + 1, 'the server was not started again')
+    expect(textOf(mine.rows).includes('ready') && !mine.rows.some(row => row.isApiErrorMessage === true), `the resent turn answered "${textOf(mine.rows)}"`)
+    await stopServers()
+    const foreignPort = await free()
+    writeFileSync(broken, '1')
+    const foreign = Bun.spawn([process.execPath, standIn, '--model', join(qwenDir, qwenFirst), '--alias', 'Foreign', '--port', String(foreignPort), '--ctx-size', '8192', '--stand-in-broken', broken])
+    try {
+      await new Promise(resolve => setTimeout(resolve, 600))
+      process.env.MERCURY_LOCAL_PROBE_TARGETS = 'llamacpp=http://127.0.0.1:' + foreignPort
+      const theirs = await turn('local/Foreign')
+      const error = theirs.rows.find(row => row.isApiErrorMessage === true)
+      expect(error !== undefined && textOf([error]).includes('Mercury did not start the server at http://127.0.0.1:' + foreignPort + ', so it restarts nothing'), `the foreign server's turn said "${error ? textOf([error]) : 'nothing'}"`)
+    } finally {
+      foreign.kill()
+      process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
+    }
+  })
+  await stopServers()
+
+  await point(`14 · a turn after the server slept waits for the load (${MEASURED_WAKE_MS / 1000} s, as measured) and completes`, 'the local first-byte law (localStreamLawFor in src/models/roads/localLiveness.ts) and --sleep-idle-seconds in ggufServerPlan', async () => {
+    rmSync(capture, { force: true })
+    port = await free()
+    const run = await drive({ kind: 'bank', recipe: qwenRecipe }, keep, seam(port, { serverArgs: [standIn, '--capture', capture, '--stand-in-sleep-after-ms', '300', '--stand-in-wake-ms', String(MEASURED_WAKE_MS)] }))
+    expect(flagValue(argsOf(), '--sleep-idle-seconds') === '900', `the server was started without idle unload: ${argsOf().join(' ')}`)
+    expect(run.done?.reason === 'finished', `the setup ended ${run.done?.reason}: ${run.done?.words}`)
+    await new Promise(resolve => setTimeout(resolve, 500))
+    process.env.MERCURY_LOCAL_PROBE_TARGETS = 'llamacpp=http://127.0.0.1:' + port
+    try {
+      const woke = await turn('local/Qwen4-35B-A3B-UD-Q4_K_XL')
+      expect(captured().some(row => row.asleep === true), 'the stand-in never slept')
+      expect(woke.ms >= MEASURED_WAKE_MS && textOf(woke.rows).includes('ready') && !woke.rows.some(row => row.isApiErrorMessage === true), `after ${woke.ms} ms the turn answered "${textOf(woke.rows)}"`)
+    } finally { process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none' }
+  })
+  await stopServers()
+
+  await point('15 · a Hugging Face pick whose weights already sit under the Bank folder is not downloaded: it is checked against the repository\'s sha256, sealed, and served from where it lies', 'ggufOnDisk and adoptGgufOnDisk in src/models/local-setup/ggufFound.ts, the model line of runGgufChecklist', async () => {
+    rmSync(capture, { force: true })
+    port = await free()
+    const { listGgufModels } = await import('../../src/models/local-setup/ggufModels.ts')
+    const { bankState } = await import('../../src/models/hosting/bank.ts')
+    const listing = await listGgufModels(hubRepo, { base: hubBase, machineBytes: MACHINE, platform: 'darwin' })
+    const model = listing.models[0]!
+    const before = downloads
+    const run = await drive({ kind: 'hub', repo: hubRepo, revision: hubRevision, model, projectors: listing.projectors }, keep, seam(port))
+    expect(downloads === before, `the Bank downloader ran ${downloads - before} times`)
+    expect(run.lines.model?.words?.includes('not downloaded again') === true, `the model line reads "${run.lines.model?.words}"`)
+    expect(bankState(model.recipe, bank).banked && bankState(model.recipe, bank).check === 'manifest', `the Bank state is ${JSON.stringify(bankState(model.recipe, bank))}`)
+    expect(flagValue(argsOf(), '--model') === join(diskDir, 'Q8_0/Disk-Q8_0.gguf'), `the server was given ${flagValue(argsOf(), '--model')}`)
+  })
+  await stopServers()
+
+  await point('16 · a model that answers but does not call the tool finishes the setup, stays selected, and is told plainly', 'pickAndProve in src/models/local-setup/setupProve.ts', async () => {
+    rmSync(capture, { force: true })
+    port = await free()
+    switched = ''
+    const run = await drive({ kind: 'bank', recipe: qwenRecipe }, keep, seam(port, { serverArgs: [standIn, '--capture', capture, '--stand-in-no-tools'] }))
+    expect(run.done?.reason === 'finished', `the setup ended ${run.done?.reason}: ${run.done?.words}`)
+    expect(run.lines.prove?.words?.includes("answers, but did not call the tool: Mercury's tools may not work with this model") === true, `the proof line reads "${run.lines.prove?.words}"`)
+    expect(switched === 'local/Qwen4-35B-A3B-UD-Q4_K_XL', `the session model became "${switched}"`)
+  })
+  await stopServers()
+
+  await point('17 · a server typed by its address is remembered with no credential, probed by discovery, and forgotten', 'rememberServerAddress and forgetGgufServer in src/models/local-setup/ggufServers.ts, localProbeTargets in src/models/roads/local/localDiscovery.ts', async () => {
+    const { rememberServerAddress, forgetGgufServer } = await import('../../src/models/local-setup/ggufServers.ts')
+    const { localProbeTargets } = await import('../../src/models/roads/local/localDiscovery.ts')
+    let refused = ''
+    try { rememberServerAddress('http://user:secret@192.168.1.20:8080', 'ollama') } catch (error) { refused = (error as Error).message }
+    expect(refused.includes('Type an address such as'), `an address with a credential was ${refused ? 'refused with: ' + refused : 'kept'}`)
+    rememberServerAddress('http://192.168.1.20:11434', 'ollama')
+    const stored = readFileSync(join(proofHome, 'local-setup', 'gguf-servers.json'), 'utf8')
+    expect(!stored.includes('secret'), 'the remembered file holds a credential')
+    const targets = localProbeTargets({})
+    expect(targets.some(target => target.kind === 'ollama' && target.root === 'http://192.168.1.20:11434'), `discovery probes ${targets.map(target => target.kind + '=' + target.root).join(', ')}`)
+    forgetGgufServer('http://192.168.1.20:11434')
+    expect(!localProbeTargets({}).some(target => target.root === 'http://192.168.1.20:11434'), 'the forgotten address is still probed')
+  })
+  await point('18 · a road that turns to the pinned fetch inside a proof is refused in words before anything leaves this machine, and nothing is installed', 'loopbackFetch in scripts/local-setup/fixtures/loopbackFetch.ts, the fetchImpl every local-setup proof hands the road, and fetchLlamaRelease in src/models/local-setup/llamaEngine.ts', async () => {
+    rmSync(capture, { force: true })
+    port = await free()
+    const { LLAMACPP_RELEASE_ASSETS } = await import('../../src/models/tensorfold/adapter/identity.ts')
+    const pinned = LLAMACPP_RELEASE_ASSETS['darwin-arm64']!
+    const asset = { ...pinned, url: 'https://llamacpp.example.invalid/' + pinned.name }
+    const old = engineScript(join(tools, 'brew/llama-server'), '12774')
+    const runtime = join(proofHome, '.local/share/mercury-host/runtime/llama.cpp')
+    plantOutsideFetch(asset.url)
+    try {
+      let fetches = 0
+      const run = await drive({ kind: 'bank', recipe: qwenRecipe }, ask => {
+        if (ask.line !== 'engine') return keep(ask)
+        fetches++
+        return fetches === 1 ? { value: 'fetch' } : 'stop'
+      }, seam(port, { serverCommand: undefined, serverArgs: undefined, which: async () => old, asset }))
+      const refused = run.asks[1]?.words ?? ''
+      expect(refused.includes(`${LOOPBACK_REFUSAL} GET https://llamacpp.example.invalid/${pinned.name}`) && refused.includes('nothing was installed'), `after the fetch the engine line says "${refused}"`)
+      expect(run.done?.reason === 'stopped' && !existsSync(runtime), `the checklist ended ${run.done?.reason}, and ${existsSync(runtime) ? runtime + ' was made' : 'nothing was installed'}`)
+    } finally {
+      rmSync(old, { force: true })
+    }
+  })
+  await point('19 · a split file with a part missing ends on the model line, naming that part and why; no verdict on the engine and no fetch is asked', 'localGgufHeaders in src/models/local-setup/ggufModels.ts, and the engine line of runGgufChecklist (src/models/local-setup/ggufRoad.ts), which offers the fetch only after a real refusal', async () => {
+    const second = join(qwenDir, 'UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf')
+    renameSync(second, second + '.aside')
+    try {
+      const run = await drive({ kind: 'bank', recipe: qwenRecipe }, keep, seam(await free()))
+      const words = run.lines.model?.words ?? ''
+      expect(run.lines.model?.state === 'failed' && words.includes('part 2 of 2 (Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf) was not read: it is not in'), `the model line reads "${words}"`)
+      expect(run.asks.length === 0 && run.done?.reason === 'ended' && !(run.done.words ?? '').includes('engine cannot load'), `the checklist asked "${run.asks.map(ask => ask.words).join(' | ')}" and ended ${run.done?.reason}: ${run.done?.words}`)
+    } finally {
+      renameSync(second + '.aside', second)
+    }
+  })
+
+  for (const build of ['12977', '12969']) {
+    await point(`20 · the engine line judges both parts of the two-part Qwen 4 at llama.cpp b${build}, ${build === '12977' ? 'the pinned build' : 'a build that is not the pin'}, and takes it`, 'localGgufHeaders in src/models/local-setup/ggufModels.ts, handing every part to llamaEngineFor in src/models/local-setup/llamaEngine.ts', async () => {
+      rmSync(capture, { force: true })
+      port = await free()
+      const run = await drive({ kind: 'bank', recipe: qwenRecipe }, ask => (ask.line === 'window' ? 'stop' : keep(ask)), seam(port, { serverArgs: [standIn, '--capture', capture, '--stand-in-build', build] }))
+      expect(run.lines.engine?.state === 'done' && run.lines.engine.words?.includes(`b${build}`) === true, `the engine line reads "${run.lines.engine?.words}"`)
+    })
+    await stopServers()
+  }
+
+  await point('21 · a llama-server older than the first build that loads the file is refused with both builds named, and the pinned fetch is offered', 'buildVerdict in src/models/hosting/ggufHeader.ts and the engine line of runGgufChecklist (src/models/local-setup/ggufRoad.ts)', async () => {
+    const { LLAMACPP_RELEASE_ASSETS } = await import('../../src/models/tensorfold/adapter/identity.ts')
+    const pinned = LLAMACPP_RELEASE_ASSETS['darwin-arm64']!
+    const asset = { ...pinned, url: 'https://llamacpp.example.invalid/' + pinned.name }
+    const old = engineScript(join(tools, 'brew/llama-server'), '11146')
+    try {
+      const run = await drive({ kind: 'bank', recipe: qwenRecipe }, ask => (ask.line === 'engine' ? 'stop' : keep(ask)), seam(await free(), { serverCommand: undefined, serverArgs: undefined, which: async () => old, asset }))
+      const asked = run.asks.find(ask => ask.line === 'engine')
+      expect(asked !== undefined && asked.words.includes('b11146') && asked.words.includes('b12969'), `the engine line says "${asked?.words}"`)
+      expect(asked.choices[0]?.value === 'fetch' && asked.choices[0].words.includes(pinned.name), `the engine line offers "${asked.choices.map(choice => choice.words).join(' | ')}"`)
+    } finally {
+      rmSync(old, { force: true })
+    }
+  })
+} finally {
+  await stopServers()
+  await new Promise<void>(resolve => hub.close(() => resolve()))
+}
+
+const red = results.filter(result => !result.ok)
+console.log(red.length === 0 ? `LOCALSETUP LIKE MODEL GREEN — ${results.length} points` : `LOCALSETUP LIKE MODEL RED — ${red.length} of ${results.length} points fail`)
+process.exit(red.length === 0 ? 0 : 1)

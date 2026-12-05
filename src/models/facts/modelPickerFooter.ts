@@ -4,11 +4,35 @@ type ModelPickerFooterHeading = { fold: 'folded' | 'open' }
 
 export type ModelPickerFooterKeys = { action?: string; window: boolean; stop?: string; share?: string; terminate?: string; support: boolean; legend?: readonly string[] }
 
+export const SEARCH_WORDS = { select: '↑↓ select', typing: 'type to search', toSearch: 'tab to search', toRows: 'tab back to the rows', clears: 'esc clears the search' } as const
+
+export function framedPickerLegend(opts: {
+  words: { open: string; exit: string }
+  enter?: string
+  heading?: { fold: 'folded' | 'open'; act?: string }
+  more?: boolean
+  filterFocus: boolean
+  filtering: boolean
+  chords: readonly string[]
+}): string {
+  const fold = opts.heading?.fold === 'folded' ? 'unfold' : 'fold'
+  const enter = opts.heading !== undefined ? opts.heading.act ?? (opts.filtering ? undefined : fold) : opts.more === true ? 'unfold' : opts.enter ?? opts.words.open
+  return [
+    SEARCH_WORDS.select,
+    ...(opts.filterFocus ? [SEARCH_WORDS.typing] : []),
+    ...(enter !== undefined ? ['↵ ' + enter] : []),
+    ...(opts.filtering ? [] : ['→ ← fold']),
+    opts.filterFocus ? SEARCH_WORDS.toRows : SEARCH_WORDS.toSearch,
+    ...opts.chords,
+    opts.filtering ? SEARCH_WORDS.clears : opts.words.exit,
+    'pgup/pgdn page',
+  ].join(' · ')
+}
+
 export const MODEL_PICKER_EXIT_WORDS = 'esc or click outside closes'
 const MODEL_PICKER_SHORT_EXIT_WORDS = 'esc closes'
 const MODEL_PICKER_WINDOW_WORDS = '←→ window'
 const MODEL_PICKER_SUPPORT_WORDS = 'c copies the support line'
-export const SEARCH_WORDS = { select: '↑↓ select', typing: 'type to search', toSearch: 'tab to search', toRows: 'tab back to the rows', clears: 'esc clears the search' } as const
 
 export function modelPickerFooter(
   opts: {

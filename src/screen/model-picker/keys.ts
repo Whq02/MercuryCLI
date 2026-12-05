@@ -23,7 +23,7 @@ import {
 import type { TensorFoldAct, TensorFoldTyping } from '../tensorfold/tensorfoldRows.js'
 import { isLocalModelId, localPickerWindowNotice, type localRecordFor } from '../../models/roads/local/localCatalogue.js'
 import { LOCAL_WINDOW_CHOICES, localWindowSettingOf, nextLocalWindowSetting, parseLocalWindowSetting, writeLocalWindowSetting } from '../../models/roads/local/localWindow.js'
-import { fmtCtx, type ModelChoice } from './choice.js'
+import { fmtCtx, type ModelChoice, type PickerAct } from './choice.js'
 import type { pickerActs, pickerCursor } from './moves.js'
 
 type InputArgs = Parameters<Parameters<typeof useInput>[0]>
@@ -68,9 +68,19 @@ export type PickerKeys = Pick<ReturnType<typeof pickerCursor>, 'selectRow' | 'se
     onEffort: ((e: string) => void) | undefined
     efforts: string[] | undefined
     ei: number
+    frameChords: Readonly<Record<string, PickerAct>> | undefined
+    onSelect: ((id: string, door?: string) => void) | undefined
   }
 
 type SearchKeys = Pick<PickerKeys, 'rowAxis' | 'filter' | 'setFilterText' | 'filterFocus' | 'setFilterFocus' | 'pastOpenEvent'>
+
+export function frameChordKeys(input: string, key: InputKey, event: InputEvent, { frameChords, pastOpenEvent, onSelect }: PickerKeys): boolean {
+  const act = key.ctrl && !key.meta ? frameChords?.[input] : undefined
+  if (act === undefined) return false
+  event.stopImmediatePropagation()
+  if (pastOpenEvent()) onSelect?.(act.value)
+  return true
+}
 
 export function tensorFoldKeys(input: string, key: InputKey, event: InputEvent, { rowAxis, tfTyping, setTfTyping, listed, onTensorFold, tfConfirm, setTfConfirm, focusedTf, filtering, stepWindow, filterFocus, pastOpenEvent }: PickerKeys): boolean {
   if (tfTyping !== null) {
