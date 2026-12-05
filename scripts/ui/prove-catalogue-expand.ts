@@ -339,7 +339,7 @@ function familySends(spec: FamilySpec, settle: { atTick: number; settleTicks: nu
       { afterPrevTicks: 3, data: walkTo(spec.door) },
       { afterPrevTicks: 4, mark: 'walked', data: '' },
       { requireAwait: true, awaitText: spec.fold === 'folded' ? '↵ unfold' : '↵ fold', awaitStableTicks: 2, mark: 'door', data: spec.fold === 'folded' ? '\x1b[C' : '' },
-      { requireAwait: true, awaitText: spec.firstLabel, awaitStableTicks: 2, mark: 'expanded', data: DOWN.repeat(spec.listedRows) },
+      { requireAwait: true, awaitText: spec.firstLabel, awaitPattern: rowPattern(spec.firstLabel, spec.firstRow).source, awaitStableTicks: 2, mark: 'expanded', data: DOWN.repeat(spec.listedRows) },
       { requireAwait: true, awaitText: '↵ unfolds the rest', awaitStableTicks: 2, mark: 'listed-tail', data: UP.repeat(spec.listedRows) },
       { afterPrevTicks: 3, data: '\x1b[C' },
       { afterPrevTicks: 5, mark: 'unfolded', data: '\t' },
@@ -353,7 +353,7 @@ function familySends(spec: FamilySpec, settle: { atTick: number; settleTicks: nu
       { requireAwait: true, awaitText: 'Mercury · model', awaitStableTicks: 3, data: '\t' },
       { requireAwait: true, awaitText: 'type to search', awaitStableTicks: 2, data: NEEDLE_FILTER },
       { requireAwait: true, awaitText: `/ ${NEEDLE_FILTER}`, awaitStableTicks: 2, mark: 'refiltered', data: DOWN.repeat(spec.needleDowns) },
-      { requireAwait: true, awaitText: `│ ❯ ${spec.needleLabel}`, awaitStableTicks: 2, mark: 'targeted', data: '\r' },
+      { requireAwait: true, awaitText: `│ ❯ ${spec.needleLabel}`, awaitPattern: focusedRowPattern(spec.needleLabel, spec.needleId).source, awaitStableTicks: 2, mark: 'targeted', data: '\r' },
       { requireAwait: true, awaitText: 'Set model to', awaitStableTicks: 3, mark: 'selected', data: '' },
       { afterPrevTicks: 6, data: '/model' },
       { requireAwait: true, awaitText: '❯ /model', awaitStableTicks: 2, data: '' },
@@ -436,9 +436,9 @@ familyDrive({
   fold: composed.hfFold === 'top' ? 'top' : 'folded',
   needleDowns: Math.max(0, composed.hfNeedleDowns ?? 0),
   needleId: HF_NEEDLE_ID,
-  needleLabel: 'needle-model',
+  needleLabel: 'Needle Model',
   firstRow: 'huggingface/fixture-org/expand-model-0',
-  firstLabel: 'expand-model-0',
+  firstLabel: 'Expand Model 0',
 })
 
 const served = existsSync(ledger) ? readFileSync(ledger, 'utf8').split('\n').filter(l => l.includes('/models')) : []
