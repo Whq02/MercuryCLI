@@ -88,7 +88,7 @@ try {
         await assert.rejects(fetch(config.url))
       } finally { await task.close(); await fixture.close() }
     }
-    const failed = sdk.run({ tools: [echo, echo] })
+    const failed = sdk.run({ mercury: ['node', join(root, 'dist/mercury.mjs')], tools: [echo, echo] })
     await assert.rejects(failed.outcome, /duplicate tool name/)
     await assert.rejects(failed.ready, /duplicate tool name/)
     await failed.close()
