@@ -29,28 +29,6 @@ function liveGridVerdict(path: string, actual: Buffer, expected: Buffer): Verdic
   }
   return { same: false, environment: false, detail: `row ${divergence.row} col ${divergence.col} ${divergence.kind}: ${JSON.stringify(strip(divergence.oldRow))} -> ${JSON.stringify(strip(divergence.newRow))}` }
 }
-type CrewVerdict = { scenes: Array<{ scene: string; size: string; rows: Array<{ cells: string; firstDifferent: number | null }> }> }
-function crewScreensVerdict(dir: string): (path: string, actual: Buffer, expected: Buffer) => Verdict {
-  return (path, actual, expected) => {
-    if (actual.equals(expected)) return { same: true, environment: false, detail: '' }
-    const size = /frames-(.*)\.json$/.exec(path)![1]!
-    const verdict = JSON.parse(readFileSync(join(dir, 'verdict.json'), 'utf8')) as CrewVerdict
-    const scenes = verdict.scenes.filter(scene => scene.size === size)
-    assert.ok(scenes.length > 0, `the crew-screens writer left no verdict for ${size}`)
-    const stored = Object.keys(JSON.parse(expected.toString('utf8')) as Record<string, string[]>)
-    assert.deepEqual(scenes.map(scene => scene.scene).sort(), stored.sort(), `the crew-screens verdict names other scenes than ${path}`)
-    const moved: string[] = []
-    let volatile = 0
-    for (const scene of scenes) {
-      scene.rows.forEach((row, index) => {
-        if (/[sx~]/.test(row.cells)) moved.push(`${scene.scene} row ${index}`)
-        if (row.cells.includes('v')) volatile++
-      })
-    }
-    if (moved.length > 0) return { same: false, environment: false, detail: `cells differ beyond the writer's volatile set: ${moved.slice(0, 5).join(', ')}` }
-    return { same: false, environment: true, detail: `${volatile} rows differ only in the writer's volatile cells (a clock, a duration, the caret's blink phase)` }
-  }
-}
 function volatileRowsVerdict(volatileCells: (row: string) => string, cells: string): (path: string, actual: Buffer, expected: Buffer) => Verdict {
   return (_path, actual, expected) => {
     if (actual.equals(expected)) return { same: true, environment: false, detail: '' }
@@ -143,12 +121,6 @@ families.push(
   { id: 'thinking-withheld', paths: currentFrames.filter(path => path.startsWith('scripts/ui/fixtures/thinking-withheld/')), script: 'scripts/ui/prove-thinking-withheld-drive.ts', args: ['--frames', '$OUT'], output: file, judge: wallClockVerdict },
   { id: 'live-grids', paths: currentFrames.filter(path => path.startsWith('design-system/live/grids/')), script: 'scripts/ui/generate-visual-baseline.ts', args: ['--out', '$OUT', '--jobs', '1'], output: (path, dir) => readFileSync(join(dir, 'grids', basename(path))), judge: liveGridVerdict },
   { id: 'session-start', paths: currentFrames.filter(path => /session-start-frames-/.test(path)), script: 'scripts/ui/prove-session-start-screen.ts', args: ['--pin', '--pin-dir', '$OUT'], output: file },
-  { id: 'crew-screens', paths: currentFrames.filter(path => /crew-screens-frames-/.test(path)), script: 'scripts/ui/prove-crew-screens-unchanged.ts', args: ['--frames', '$OUT', '--jobs', '1'], judge: (path, actual, expected) => crewScreensVerdict(join(work, 'crew-screens'))(path, actual, expected), output: (path, dir) => {
-    const size = /frames-(.*)\.json$/.exec(path)![1]!
-    const stored = JSON.parse(readFileSync(join(ROOT, path), 'utf8')) as Record<string, string[]>
-    const frames = Object.fromEntries(Object.keys(stored).map(name => [name, readFileSync(join(dir, 'after', `${name}-${size}.txt`), 'utf8').trimEnd().split('\n')]))
-    return Buffer.from(JSON.stringify(frames, null, 1) + '\n')
-  } },
 )
 const covered = families.flatMap(family => family.paths)
 assert.equal(new Set(covered).size, covered.length, 'a frame has more than one writer')

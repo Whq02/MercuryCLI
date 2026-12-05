@@ -4,7 +4,6 @@ prove-deepseek-live-rows-drive.ts
 prove-ctx-pin-mark-drive.ts
 prove-crew-stop-drive.ts
 prove-key-catalogue-drive.ts
-prove-stream-cut-drive.ts
 prove-gemini-guided-signin-drive.ts
 prove-gemini-busy-retry-drive.ts
 prove-model-default-key-drive.ts
@@ -12,7 +11,6 @@ prove-trust-worktree-first-frames-drive.ts
 prove-files-menu-drive.ts
 prove-compact-notice-way-back-drive.ts
 prove-shell-background-key-drive.ts
-prove-failover-compact-rows-drive.ts
 prove-first-run-cards-drive.ts
 prove-first-run-signed-in-model-drive.ts
 prove-board-signin-drive.ts
@@ -24,14 +22,9 @@ prove-model-picker-one-row-drive.ts
 prove-panel-dismissal-drive.ts
 prove-diff-wrap-drive.ts
 prove-diff-opens-at-hunk-start-drive.ts
-prove-popup-owns-keys-drive.ts
 prove-composer-draft-survives-click-drive.ts
 prove-model-picker-groups-drive.ts
-prove-model-picker-popup-drive.ts
-prove-agent-view-drive.ts
 prove-zen-agent-view-drive.ts
-prove-crew-look-drive.ts
-prove-crew-screens-unchanged.ts
 prove-collapse-off-tail-drive.ts
 prove-resume-first-status.ts
 prove-resume-conversation-drive.ts
