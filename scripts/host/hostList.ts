@@ -62,7 +62,7 @@ export async function hostListHeading(mounted: Mounted, list: () => LlmHostList 
 
 export async function hostListOpen(mounted: Mounted, title: string): Promise<boolean> {
   if (!await hostListType(mounted, title)) return false
-  if (!await waitFor(() => frameLine(mounted).startsWith(title) || cursorLine(mounted).includes(title), 5000)) return false
+  if (!await hostListFocus(mounted, () => frameLine(mounted).startsWith(title) || cursorLine(mounted).includes(title))) return false
   mounted.push(KEY.enter)
   return true
 }
