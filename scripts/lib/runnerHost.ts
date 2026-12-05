@@ -8,6 +8,8 @@ import type { Capabilities, ElicitationRequestParams, InitializeResult, ParamsOf
 import type { Frame } from './rows.ts'
 import { silentSeatReport } from './seatForensics.ts'
 
+const PROMPT_DEADLINE_MS = process.platform === 'win32' ? 27_000 : 10_000
+
 export type HostVerb = 'session/claim' | 'session/facts' | 'session/set_model' | 'session/set_effort' | 'session/set_mode' | 'session/set_spawn_switch' | 'session/set_kit' | 'session/rewind' | 'session/pause_gate' | 'session/quiesce' | 'queue/add' | 'queue/withdraw' | 'turn/interrupt' | 'agent/stop' | 'agent/resume' | 'shell/background' | 'session/send_now' | 'session/board_post' | 'schedule/roster'
 
 export type HostedRunner = {
@@ -171,7 +173,7 @@ export function hostRunner(opts: HostOptions): HostedRunner {
       const sent = peer.send(method, params as never, deadlineMs === undefined ? {} : { deadlineMs })
       return { id: Number(sent.id), answer: sent.answer as never }
     },
-    prompt: (content, extra = {}) => onDeadline(peer.request('queue/add', { type: 'prompt', content, ...extra } as never, { deadlineMs: 10_000 })),
+    prompt: (content, extra = {}) => onDeadline(peer.request('queue/add', { type: 'prompt', content, ...extra } as never, { deadlineMs: PROMPT_DEADLINE_MS })),
     waitFor: (label, pred, timeoutMs = 60_000) =>
       new Promise<Frame>((resolve, reject) => {
         const hit = rows.find(pred)

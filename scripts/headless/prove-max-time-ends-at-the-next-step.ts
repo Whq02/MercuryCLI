@@ -53,8 +53,9 @@ async function mercuryRun(args: string[], turns: ScriptedTurn[], reuse?: { home:
   }
 }
 
-const readNote: ScriptedTurn = { kind: 'paced_tool_use', preDeltas: Array.from({ length: 40 }, () => 'Reading the note. '), gapMs: 50, tools: [{ name: 'Read', input: { file_path: 'note.txt' } }] }
-const sleepTwo: ScriptedTurn = { kind: 'tool_use', name: 'Bash', input: { command: 'sleep 2' } }
+const LIMIT_SECONDS = process.platform === 'win32' ? 15 : 1
+const readNote: ScriptedTurn = { kind: 'paced_tool_use', preDeltas: Array.from({ length: (LIMIT_SECONDS + 1) * 20 }, () => 'Reading the note. '), gapMs: 50, tools: [{ name: 'Read', input: { file_path: 'note.txt' } }] }
+const sleepPastLimit: ScriptedTurn = { kind: 'tool_use', name: 'Bash', input: { command: `sleep ${LIMIT_SECONDS + 1}` } }
 const answer: ScriptedTurn = { kind: 'text', text: 'The note says hello.' }
 const timeLimitSentence = (ms: number): string => OUTCOME_SENTENCES.time_limit({ maxTimeMs: ms })
 
@@ -87,9 +88,9 @@ console.log('§3 the door: --max-time is in the run grammar and junk is a usage 
 
 console.log('§4 the limit cuts a reply streaming past the deadline: the stream ends at the deadline, the tool call it was composing never arrives, no tool runs')
 {
-  const run = await mercuryRun(['read note.txt', '--format', 'rows', '--max-time', '1s', '--allowed-tools', 'Read'], [readNote, answer, handoffTurn()])
+  const run = await mercuryRun(['read note.txt', '--format', 'rows', '--max-time', `${LIMIT_SECONDS}s`, '--allowed-tools', 'Read'], [readNote, answer, handoffTurn()])
   check('the outcome is time_limit', run.outcome?.status === 'time_limit', `${j(run.outcome)} — ${maxTimeWhere}`)
-  check('the error class is time_limit and the message states the limit', run.outcome?.error?.class === 'time_limit' && run.outcome?.error?.message === timeLimitSentence(1_000), `${j(run.outcome?.error)} — ${maxTimeWhere}`)
+  check('the error class is time_limit and the message states the limit', run.outcome?.error?.class === 'time_limit' && run.outcome?.error?.message === timeLimitSentence(LIMIT_SECONDS * 1000), `${j(run.outcome?.error)} — ${maxTimeWhere}`)
   check('one step was taken', run.outcome?.steps === 1, `${j(run.outcome?.steps)} — ${maxTimeWhere}`)
   check('the stream was cut before the tool call arrived: no tool_call row, no tool_result row', !run.rows.some(row => row.type === 'tool_call') && !run.rows.some(row => row.type === 'tool_result'), `${j(run.rows.map(row => row.type))} — the deadline must end the stream before the tool call is emitted; ${maxTimeWhere}`)
   check('no second model call was made', run.modelCalls === 1, `${String(run.modelCalls)} — the turn must end at the deadline; ${maxTimeWhere}`)
@@ -98,19 +99,19 @@ console.log('§4 the limit cuts a reply streaming past the deadline: the stream 
 
 console.log('§5 the limit cuts a tool running past the deadline: the shell is stopped at the deadline, its result row is the cut, no second model call')
 {
-  const run = await mercuryRun(['wait two seconds', '--format', 'rows', '--max-time', '1s', '--allowed-tools', 'Bash(sleep *)'], [sleepTwo, answer, handoffTurn()])
+  const run = await mercuryRun(['wait two seconds', '--format', 'rows', '--max-time', `${LIMIT_SECONDS}s`, '--allowed-tools', 'Bash(sleep *)'], [sleepPastLimit, answer, handoffTurn()])
   check('the outcome is time_limit', run.outcome?.status === 'time_limit', `${j(run.outcome)} — ${maxTimeWhere}`)
-  check('the message states the limit', run.outcome?.error?.message === timeLimitSentence(1_000), `${j(run.outcome?.error)} — ${maxTimeWhere}`)
+  check('the message states the limit', run.outcome?.error?.message === timeLimitSentence(LIMIT_SECONDS * 1000), `${j(run.outcome?.error)} — ${maxTimeWhere}`)
   const result = run.rows.find(row => row.type === 'tool_result') as { status?: string; output?: string } | undefined
-  check('the tool was stopped at the deadline: its result row is an error, the two-second sleep never finished (the turn ended under two seconds)', result?.status === 'error' && typeof run.outcome?.wall_ms === 'number' && (run.outcome.wall_ms as number) < 2_000, `${j({ result, wall: run.outcome?.wall_ms })} — the deadline must stop the running shell; ${maxTimeWhere}`)
+  check(`the tool was stopped at the deadline: its result row is an error, the ${LIMIT_SECONDS + 1}-second sleep never finished (the turn ended under ${LIMIT_SECONDS + 1} seconds)`, result?.status === 'error' && typeof run.outcome?.wall_ms === 'number' && (run.outcome.wall_ms as number) < (LIMIT_SECONDS + 1) * 1000, `${j({ result, wall: run.outcome?.wall_ms })} — the deadline must stop the running shell; ${maxTimeWhere}`)
   check('no second model call was made', run.modelCalls === 1, `${String(run.modelCalls)} — the turn must end at the deadline; ${maxTimeWhere}`)
   check('the run exits 1', run.code === 1, `${String(run.code)} — a time_limit outcome must exit 1; ${maxTimeWhere}`)
 }
 
 console.log('§6 the text format says the reason on stderr')
 {
-  const run = await mercuryRun(['read note.txt', '--format', 'text', '--max-time', '1s', '--allowed-tools', 'Read'], [readNote, answer, handoffTurn()])
-  check('stderr carries the sentence', run.err.includes(timeLimitSentence(1_000)), `${j(run.err)} — the text format must print the time_limit message on stderr; see src/daemon/runner/runnerRunEnd.ts`)
+  const run = await mercuryRun(['read note.txt', '--format', 'text', '--max-time', `${LIMIT_SECONDS}s`, '--allowed-tools', 'Read'], [readNote, answer, handoffTurn()])
+  check('stderr carries the sentence', run.err.includes(timeLimitSentence(LIMIT_SECONDS * 1000)), `${j(run.err)} — the text format must print the time_limit message on stderr; see src/daemon/runner/runnerRunEnd.ts`)
   check('stdout carries no answer', run.out.trim() === '', `${j(run.out)} — a time_limit run must print no answer; see src/daemon/runner/runnerRunEnd.ts`)
   check('the run exits 1', run.code === 1, `${String(run.code)} — a time_limit outcome must exit 1; ${maxTimeWhere}`)
 }
@@ -140,9 +141,9 @@ console.log('refusals: the limit never reaches the model, it holds in every perm
     const needle = ['--max-time', 'time_limit'].find(word => whole.includes(word))
     check('the limit never appears in the request', needle === undefined, needle === undefined ? '' : `${JSON.stringify(whole.slice(Math.max(0, whole.indexOf(needle) - 200), whole.indexOf(needle) + 100))} — the limit must stay out of the model request; see where src/boot/main/runLaunch.ts passes maxTimeMs`)
   }
-  const sovereign = await mercuryRun(['read note.txt', '--format', 'rows', '--max-time', '1s', '--mode', 'sovereign'], [readNote, answer, handoffTurn()])
+  const sovereign = await mercuryRun(['read note.txt', '--format', 'rows', '--max-time', `${LIMIT_SECONDS}s`, '--mode', 'sovereign'], [readNote, answer, handoffTurn()])
   check('the limit holds in sovereign mode (no ask, no exemption): time_limit, one model call, exit 1', sovereign.outcome?.status === 'time_limit' && sovereign.modelCalls === 1 && sovereign.code === 1, `${j(sovereign.outcome)} — ${maxTimeWhere}`)
-  const implement = await mercuryRun(['read note.txt', '--format', 'rows', '--max-time', '1s', '--mode', 'implement'], [readNote, answer, handoffTurn()])
+  const implement = await mercuryRun(['read note.txt', '--format', 'rows', '--max-time', `${LIMIT_SECONDS}s`, '--mode', 'implement'], [readNote, answer, handoffTurn()])
   check('and in implement mode', implement.outcome?.status === 'time_limit' && implement.code === 1, `${j(implement.outcome)} — ${maxTimeWhere}`)
   const home2 = realpathSync(mkdtempSync(join(tmpdir(), 'max-time-door-2-')))
   const env2 = { HOME: home2, PATH: process.env.PATH ?? '', TMPDIR: tmpdir(), MERCURY_CONFIG_DIR: home2, MERCURY_HOME: home2, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none', MERCURY_DAEMON_DIR: join(home2, 'daemon') }

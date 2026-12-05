@@ -7,7 +7,9 @@ import { slashed } from '../lib/platformPath.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { SHELL_PID_COMMAND, shellTreeRows, shellTreeWords } from '../lib/toolShellTree.ts'
 
-const SLEEPER_SECONDS = 30
+const MAX_TIME_SECONDS = process.platform === 'win32' ? 24 : 4
+const WELL_BEFORE_SECONDS = process.platform === 'win32' ? 61 : 20
+const SLEEPER_SECONDS = WELL_BEFORE_SECONDS * 3 / 2
 const pidWritten = (file: string): boolean => existsSync(file) && /^\d+\s*$/.test(readFileSync(file, 'utf8'))
 let failures = 0
 for (const background of [false, true]) {
@@ -15,9 +17,9 @@ for (const background of [false, true]) {
   const pidFile = join(paths.root, 'sleeper.pid')
   try {
     const result = await runDoor(paths, {
-      args: ['--mode', 'sovereign', '--max-time', '4s'],
+      args: ['--mode', 'sovereign', '--max-time', `${MAX_TIME_SECONDS}s`],
       hooks: {},
-      timeoutMs: 40_000,
+      timeoutMs: (SLEEPER_SECONDS + 10) * 1000,
       turns: [
         { kind: 'tool_use', name: 'Crewmate', id: 'crew', input: { description: 'sleeper', prompt: 'run the sleeper', crewmate_type: 'mercury-crew', run_in_background: background } },
         { kind: 'tool_use', name: 'Bash', id: 'child-shell', input: { command: `${SHELL_PID_COMMAND} > ${quote(slashed(pidFile))}; exec sleep ${SLEEPER_SECONDS}` } },
