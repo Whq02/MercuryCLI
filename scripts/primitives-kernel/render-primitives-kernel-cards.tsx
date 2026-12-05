@@ -97,12 +97,12 @@ if (process.env.AXIOM_CARDS_CHILD) {
   console.log('============================================================')
 
   const GLYPH_FOR: Record<string, string> = {
-    'exec-queued': '◐', 'exec-starting': '◐', 'exec-ready': '●', 'exec-running': '◐',
-    'exec-waiting': '◐', 'exec-stopping': '◐', 'exec-stopped': '○', 'exec-succeeded': '●',
+    'exec-queued': '◐', 'exec-starting': '◐', 'exec-ready': '✓', 'exec-running': '◐',
+    'exec-waiting': '◐', 'exec-stopping': '◐', 'exec-stopped': '○', 'exec-succeeded': '✓',
     'exec-failed': '✕', 'exec-cancelled': '⦿', 'exec-unavailable': '—', 'exec-indeterminate': '?',
     'txn-created': '◐', 'txn-prepared': '◐', 'txn-proposed': '◐', 'txn-authorised': '◐',
-    'txn-applying': '◐', 'txn-applied': '◐', 'txn-checking': '◐', 'txn-verified': '●',
-    'txn-settled': '●', 'txn-failed': '✕', 'txn-cancelled': '⦿', 'txn-stale': '↻',
+    'txn-applying': '◐', 'txn-applied': '◐', 'txn-checking': '◐', 'txn-verified': '✓',
+    'txn-settled': '✓', 'txn-failed': '✕', 'txn-cancelled': '⦿', 'txn-stale': '↻',
     'deg-absent': '✕', 'deg-expired': '↻', 'deg-busy': '⦿', 'deg-unavailable': '—',
   }
 

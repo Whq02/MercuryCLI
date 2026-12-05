@@ -111,7 +111,7 @@ if (process.env.VANGUARD_CARDS_CHILD) {
   for (const cols of [120, 80]) {
     console.log(`\n  ── cards @ ${cols} ──`)
     const grid = capture(cols)
-    check(`@${cols}: the Inspect card header renders on the grammar (● + title)`, /●.*INSPECTCARD/.test(grid), '', 'check renderToolResultMessage in src/tools/inspect/rows.tsx and the card glyphs in src/screen/widgets/toolCardGrammar.ts')
+    check(`@${cols}: the Inspect card header renders on the grammar (✓ + title)`, /✓.*INSPECTCARD/.test(grid), '', 'check renderToolResultMessage in src/tools/inspect/rows.tsx and the card glyphs in src/screen/widgets/toolCardGrammar.ts')
     check(`@${cols}: the Service card reads IN-MOTION for running (◐)`, /◐.*SERVICECARD|◐.*describe/.test(grid), '', 'check renderToolResultMessage in src/tools/service/rows.tsx and the running-state glyph in src/screen/widgets/toolCardGrammar.ts')
     check(`@${cols}: the Debug card reads indeterminate (?)`, /\?.*stack|\? *stack/.test(grid), '', 'check renderToolResultMessage in src/tools/debug/rows.tsx and the indeterminate glyph in src/screen/widgets/toolCardGrammar.ts')
     check(`@${cols}: hostile long tokens TRUNCATE inside the width (no ENDMARK)`, !grid.includes('ENDMARK'), '', 'a card line is no longer truncated; check the wrap="truncate-end" lines in renderToolResultMessage of src/tools/inspect/rows.tsx, ServiceTool/UI.tsx and DebugTool/UI.tsx')

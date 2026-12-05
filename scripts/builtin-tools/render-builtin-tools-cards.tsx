@@ -126,16 +126,16 @@ if (process.env.ARSENAL_CARDS_CHILD) {
     check(`@${cols}: cards mounted`, grid.includes('ARSENALCARDS') && grid.includes('ARSENALCARDSEND'))
     check(
       `@${cols}: structural PREVIEW reads proposed (in-motion), APPLY reads applied (settled-good) — never identical`,
-      /◐ structure preview proposed/.test(grid) && /● structure apply applied/.test(grid),
+      /◐ structure preview proposed/.test(grid) && /✓ structure apply applied/.test(grid),
     )
     check(`@${cols}: a refused apply reads settled-bad ✕`, /✕ structure apply failed/.test(grid))
     check(
-      `@${cols}: git PLAN proposed ◐ vs applied ● distinct`,
-      /◐ git plan proposed/.test(grid) && /● git apply applied/.test(grid),
+      `@${cols}: git PLAN proposed ◐ vs applied ✓ distinct`,
+      /◐ git plan proposed/.test(grid) && /✓ git apply applied/.test(grid),
     )
     check(
-      `@${cols}: the journey VERDICT wins — failed ✕, cancelled ⦿, succeeded ●`,
-      /✕ journey run failed/.test(grid) && /⦿ journey run cancelled/.test(grid) && /● journey run succeeded/.test(grid),
+      `@${cols}: the journey VERDICT wins — failed ✕, cancelled ⦿, succeeded ✓`,
+      /✕ journey run failed/.test(grid) && /⦿ journey run cancelled/.test(grid) && /✓ journey run succeeded/.test(grid),
     )
     check(`@${cols}: no emoji`, !EMOJI.test(grid))
   }
