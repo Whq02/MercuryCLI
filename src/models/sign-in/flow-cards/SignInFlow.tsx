@@ -22,7 +22,7 @@ import { useInput } from '../../../screen/themedRenderer.js'
 import { useAnthropicLoginModel } from '../../../screen/widgets/faces/anthropicLoginModel.js'
 import { CompatConnect } from './CompatConnect.js'
 import { CompatAddConnect } from './CompatAddConnect.js'
-import { ADD_ENDPOINT_ROW_VALUE, localRoadOpen, loginFamilyRows, SIGN_IN_LATER_ROW, TENSORFOLD_FAMILY_VALUE, type LoginFamilyValue, type TensorFoldOffer } from './loginFamilyRows.js'
+import { ADD_ENDPOINT_ROW_VALUE, firstRunLoginFamilyRows, localRoadOpen, loginFamilyRows, SIGN_IN_LATER_ROW, TENSORFOLD_FAMILY_VALUE, type LoginFamilyValue, type TensorFoldOffer } from './loginFamilyRows.js'
 import { showSignInAddressLine } from '../../../screen/boot-face/logins/lentTerminal.js'
 import { localDiscoverySummary } from '../../roads/local/localCatalogue.js'
 import { refreshLocalDiscovery } from '../../roads/local/localDiscovery.js'
@@ -120,7 +120,7 @@ export function ConsoleOAuthFlow({
   const [rosterVisibleTo, setRosterVisibleTo] = useState<number | null>(null)
 
   const engineLegs = onOpenaiDone !== undefined && !setupToken
-  const familyRows = loginFamilyRows({ engineLegs, tensorfold })
+  const familyRows = hasSkip ? firstRunLoginFamilyRows(loginFamilyRows({ engineLegs, tensorfold })) : loginFamilyRows({ engineLegs, tensorfold })
   const totalMenuRows = familyRows.length + (hasSkip ? 1 : 0)
   const onIdleMenu = accountFamily === null && leg === null && !adding && model.flow.name === 'idle'
   const showingSelectionList =

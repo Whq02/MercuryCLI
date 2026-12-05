@@ -265,6 +265,10 @@ export function loginFamilyNameOf(row: LoginFamilyRow): string {
   return row.label.split(' — ')[0]!
 }
 
+export function firstRunLoginFamilyRows(rows: LoginFamilyRow[]): LoginFamilyRow[] {
+  return rows.filter(row => row.value !== ADD_ENDPOINT_ROW_VALUE && loginFamilySectionOf(row) !== 'host')
+}
+
 export function connectableLoginFamilyCount(tensorfold = false): number {
-  return loginFamilyRows({ engineLegs: true }).filter(row => row.value !== 'openai' && row.value !== 'anthropic' && row.value !== ADD_ENDPOINT_ROW_VALUE).length + (tensorfold ? 1 : 0)
+  return firstRunLoginFamilyRows(loginFamilyRows({ engineLegs: true })).filter(row => row.value !== 'openai' && row.value !== 'anthropic').length + (tensorfold ? 1 : 0)
 }
