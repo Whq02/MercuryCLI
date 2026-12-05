@@ -17,9 +17,11 @@ export function signInIo(
 ): SignInIo {
   const guarded = signInFetch(signIn, run.fields)
   const env = declaredEnv(signIn, hostEnv())
+  const home = (process.platform === 'win32' ? hostEnv().USERPROFILE : hostEnv().HOME) || homedir()
   const longestWait = standInWords() === undefined ? Number.POSITIVE_INFINITY : STAND_IN_WAIT_MS
   return {
     env,
+    home,
     now: () => Date.now(),
     sleep: ms => sleep(Math.min(ms, longestWait), run.signal, run.turn === true ? { throwOnAbort: true } : { abortError: () => new SignInStopped() }),
     secret: run.hold,
@@ -35,7 +37,7 @@ export function signInIo(
       }
     }) as typeof fetch,
     readFile: path => {
-      const named = signIn.borrows?.paths({ env, home: homedir() }) ?? []
+      const named = signIn.borrows?.paths({ env, home }) ?? []
       if (!named.includes(path)) throw new Error(`${signIn.label} reads only the files it names (${named.join(', ') || 'none'}); ${path} is not one of them.`)
       try {
         const text = readFileSync(path, 'utf8')
