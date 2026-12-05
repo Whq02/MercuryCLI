@@ -53,7 +53,7 @@ failHint = 'change the function the check names (humanStamp, overviewRows, pinne
     { ordinal: 3, sessionId: 'me', startedAt: '2026-10-11T01:00:00.000Z', endedAt: null, engines: [{ model: 'claude-fable-5-1', at: '2026-10-11T01:00:00.000Z' }], rulings: [], retained: [], corrected: [], files: [], outcome: null, handoff: null },
   ]
   const rows = layout.overviewRows({
-    enabled: true, entryCount: 12, recent: 2, historyCount: 3, topicCount: 4, newestFact: '2026-10-11T01:13:00.000Z',
+    enabled: true, offStep: '/memory on turns it on', entryCount: 12, recent: 2, historyCount: 3, topicCount: 4, newestFact: '2026-10-11T01:13:00.000Z',
     pinned: { pinned: 1, used: 300, limit: 8000, over: false }, pinnedLimit: 8000, newestPin: '2026-10-10T20:00:00.000Z', newestTopic: '2026-10-11T01:13:00.000Z',
     ledger, sessionId: 'me',
     journal: { enabled: true, entries: [{ at: '2026-10-11T02:15:00.000Z', text: 'one' }, { at: '2026-10-11T03:40:00.000Z', text: 'two' }] },
@@ -70,8 +70,8 @@ failHint = 'change the function the check names (humanStamp, overviewRows, pinne
   check('maintenance reads due with the reason in its detail, counts its runs and offers run now', cell('maintenance').state === 'due' && cell('maintenance').count === '1 run' && cell('maintenance').detail.startsWith('due — 2 rows waiting') && cell('maintenance').action === 'run now', JSON.stringify(cell('maintenance')))
   check('the instruction files row counts the files and reads the profile as its state', cell('files').count === '2 files' && cell('files').state === 'auto' && cell('files').action === 'open the picker', JSON.stringify(cell('files')))
   check('the one-word states are one word each, save the honest "no note"', rows.every(r => r.state === 'no note' || !/\s/.test(r.state)), rows.map(r => r.state).join(' · '))
-  const off = layout.overviewRows({ enabled: false, entryCount: 0, recent: 0, historyCount: 0, topicCount: 0, newestFact: null, pinned: null, pinnedLimit: 8000, newestPin: null, newestTopic: null, ledger: [], sessionId: 'me', journal: { enabled: false, entries: [] }, intake: null, maintenance: { due: false, dueReason: null, running: false, degraded: [], lastConsolidatedAt: null, receipts: [] }, files: { count: 1, profile: 'native' } })
-  check('memory off: the facts row reads off and names the setting; only the instruction files row stays beside it', off.length === 2 && off[0]!.state === 'off' && off[0]!.detail.includes('memory.enabled') && off[1]!.id === 'files' && off[1]!.state === 'native', JSON.stringify(off.map(r => [r.id, r.state])))
+  const off = layout.overviewRows({ enabled: false, offStep: '/memory on turns it on', entryCount: 0, recent: 0, historyCount: 0, topicCount: 0, newestFact: null, pinned: null, pinnedLimit: 8000, newestPin: null, newestTopic: null, ledger: [], sessionId: 'me', journal: { enabled: false, entries: [] }, intake: null, maintenance: { due: false, dueReason: null, running: false, degraded: [], lastConsolidatedAt: null, receipts: [] }, files: { count: 1, profile: 'native' } })
+  check('memory off: the facts row reads off, names the setting and ends on the next step it was handed; only the instruction files row stays beside it', off.length === 2 && off[0]!.state === 'off' && off[0]!.detail === 'memory is disabled in settings (memory.enabled) — nothing is loaded, saved or looked up · /memory on turns it on' && off[1]!.id === 'files' && off[1]!.state === 'native', JSON.stringify(off.map(r => [r.id, r.state, r.detail])))
   const over = layout.pinnedRow({ pinned: 23, used: 60200, limit: 8000, over: true }, 8000, '2026-10-11T00:00:00.000Z')
   check('a shelf over its limit reads over, all still loaded, with the fill', over.state === 'over' && over.count === '23 · 60k of 8k' && over.detail.includes('all still loaded'), JSON.stringify(over))
   const sessions = layout.lineageRows(ledger, 'me')

@@ -120,6 +120,7 @@ export interface OverviewRow {
 
 export interface OverviewFacts {
   enabled: boolean
+  offStep: string
   entryCount: number
   recent: number
   historyCount: number
@@ -144,7 +145,7 @@ export interface OverviewFacts {
   files: { count: number; profile: string } | null
 }
 
-export function factsRow(facts: Pick<OverviewFacts, 'enabled' | 'entryCount' | 'recent' | 'historyCount' | 'topicCount' | 'newestFact'>): OverviewRow {
+export function factsRow(facts: Pick<OverviewFacts, 'enabled' | 'offStep' | 'entryCount' | 'recent' | 'historyCount' | 'topicCount' | 'newestFact'>): OverviewRow {
   if (!facts.enabled) {
     return {
       id: 'facts',
@@ -152,7 +153,7 @@ export function factsRow(facts: Pick<OverviewFacts, 'enabled' | 'entryCount' | '
       count: NO_DATE,
       newest: NO_DATE,
       state: 'off',
-      detail: 'memory is disabled in settings (memory.enabled) — nothing is loaded, saved or looked up',
+      detail: `memory is disabled in settings (memory.enabled) — nothing is loaded, saved or looked up · ${facts.offStep}`,
       action: null,
     }
   }
