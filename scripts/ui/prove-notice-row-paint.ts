@@ -142,11 +142,11 @@ async function paint(body: React.ReactElement, meta: { type: string; timestamp?:
 {
   const body = h(AttachmentMessage as never, { attachment: { type: 'queued_command', prompt: taskNotice('Background command "the build" completed (exit code 0)'), commandMode: 'task-notification' }, addMargin: false, verbose: false })
   const held = await paint(body, { type: 'attachment', timestamp: STAMP, queued: true })
-  check('RED on the base: a held task completion names the same arrival clock', held.includes(`held since ${clockOf(STAMP)} ● [Background] the build`), held)
+  check('RED on the base: a held task completion names the same arrival clock', held.includes(`held since ${clockOf(STAMP)} [Background] the build`), held)
   const taken = await paint(body, { type: 'attachment', timestamp: STAMP })
-  check('a taken task completion keeps its own clock with no held plate', taken.includes(`${clockOf(STAMP)} ● [Background] the build`) && !taken.includes('held') && !taken.includes('queued'), taken)
+  check('a taken task completion keeps its own clock with no held plate', taken.includes(`${clockOf(STAMP)} [Background] the build`) && !taken.includes('held') && !taken.includes('queued'), taken)
   const compacting = await paint(body, { type: 'attachment', timestamp: STAMP, queued: true, heldFor: 'compaction' })
-  check('the compaction plate stays unchanged', compacting.includes('held ● [Background] the build') && !compacting.includes('since'), compacting)
+  check('the compaction plate stays unchanged', compacting.includes('held [Background] the build') && !compacting.includes('since'), compacting)
 }
 {
   const frame = await paint(h(AttachmentMessage as never, { attachment: { type: 'queued_command', prompt: 'Stop hook blocking error from command "lint": 3 errors', commandMode: 'task-notification' }, addMargin: false, verbose: false }), { type: 'attachment', timestamp: STAMP })
@@ -176,7 +176,7 @@ async function paint(body: React.ReactElement, meta: { type: string; timestamp?:
 }
 {
   const frame = await paint(h(AttachmentMessage as never, { attachment: { type: 'queued_command', prompt: taskNotice('Agent "the errand" completed'), commandMode: 'task-notification' }, addMargin: false, verbose: false }), { type: 'attachment', timestamp: STAMP })
-  check('a task notification keeps its own row: the dot and the summary, no notice plate', frame.includes('● [Crewmate] the errand · completed · 1 line ›') && !frame.includes('● notice'), frame.slice(0, 160))
+  check('a task notification keeps its own row: its plate and summary after the clock with no dot, no notice plate', frame.includes(`${clockOf(STAMP)} [Crewmate] the errand · completed · 1 line ›`) && !frame.includes('● notice'), frame.slice(0, 160))
 }
 {
   const frame = await paint(h(AttachmentMessage as never, { attachment: { type: 'queued_command', prompt: 'a queued line of yours', commandMode: 'prompt' }, addMargin: false, verbose: false }), { type: 'attachment', timestamp: STAMP, queued: true })
@@ -221,7 +221,7 @@ for (const prompt of noticeCases) {
   const crew = prompt.startsWith('<task-notification') && prompt.includes('Agent "')
   const before = await paint(body(), { type: 'attachment', timestamp: STAMP })
   const delayed = await paint(body(sixMinutesLater), { type: 'attachment', timestamp: STAMP })
-  const mark = prompt.startsWith('<monitor') ? '[Monitor]' : '●'
+  const mark = prompt.startsWith('<monitor') ? '[Monitor]' : crew ? '[Crewmate]' : prompt.includes('Background command "') ? '[Background]' : '●'
   const nearbyAt = new Date(Date.parse(STAMP) + 2000).toISOString()
   const nearby = await paint(body(nearbyAt), { type: 'attachment', timestamp: STAMP })
   const boundary = await paint(body(new Date(Date.parse(STAMP) + 60_000).toISOString()), { type: 'attachment', timestamp: STAMP })
