@@ -16,7 +16,9 @@ type SignInOutcome = { ok: true; words: string } | { ok: false; stopped: boolean
 function ownEndpointRefusal(signIn: SignIn): string | undefined {
   if (signIn.into !== undefined) return undefined
   try {
-    return configuredCompatEndpoints().some(endpoint => endpoint.name === signIn.id)
+    const endpoints = configuredCompatEndpoints()
+    if (endpoints.some(endpoint => !endpoint.named)) return `${signIn.label} is not offered beside a custom endpoint that has no name. Give that endpoint a name in your settings (compatProvider.<name>), then sign in to ${signIn.label}.`
+    return endpoints.some(endpoint => endpoint.name === signIn.id)
       ? `compatProvider.${signIn.id} in your settings is an endpoint of your own under this name, so ${signIn.label} is not offered. Rename that block to sign in to ${signIn.label}.`
       : undefined
   } catch (error) {
