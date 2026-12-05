@@ -1,7 +1,7 @@
 import { keyHostById, type KeyHost } from '../../hosts/keyHost.js'
 import type { CompatEndpoint } from './compatAccounts.js'
 
-export type HostRequestFacts = Pick<KeyHost, 'models' | 'replyCapField' | 'needsReplyCap' | 'alwaysSend' | 'neverSend' | 'needsReasoningBack'>
+type HostRequestFacts = Pick<KeyHost, 'models' | 'replyCapField' | 'needsReplyCap' | 'alwaysSend' | 'neverSend' | 'needsReasoningBack'>
 
 export function hostRequestFacts(endpoint: CompatEndpoint): HostRequestFacts | undefined {
   return endpoint.builtIn ? keyHostById(endpoint.name) : undefined

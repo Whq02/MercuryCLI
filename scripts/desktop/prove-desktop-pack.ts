@@ -64,21 +64,35 @@ async function healthRow(): Promise<{ evidence: string; status: string; section:
 
 type Front = { name: string; identity: string; pid: number | null; title: string | null; bounds: { x: number; y: number; width: number; height: number } | null }
 type OwnWindow = { skip: string | null; at: { x: number; y: number }; awayFrom: () => Promise<string | null>; close: () => void }
+type ScratchFacts = { spawned: number | undefined; seen: Front | null; before: ReadonlySet<number> }
+type ScratchDecision = { act: boolean; end: number[]; skip: string | null }
 const OWN_MARK = 'acts-scratch'
+const ours = (app: Front | null): boolean => app !== null && /notepad/i.test(app.identity) && (app.title ?? '').includes(OWN_MARK)
+const said = (app: Front | null): string => (app === null ? 'unknown' : `${app.name}${app.title ? ` · ${app.title}` : ''}`)
+function scratchDecision({ spawned, seen, before }: ScratchFacts): ScratchDecision {
+  const startedHere = (pid: number | null | undefined): pid is number => typeof pid === 'number' && pid > 0 && !before.has(pid)
+  const end = [...new Set([spawned, ...(ours(seen) ? [seen?.pid] : [])].filter(startedHere))]
+  if (!ours(seen)) return { act: false, end, skip: `the scratch Notepad did not come to the front (front: ${said(seen)}) — the desktop belongs to the operator; the acts are skipped` }
+  if (typeof seen?.pid === 'number' && before.has(seen.pid)) return { act: false, end: [], skip: `the scratch file opened in a Notepad already running before the proof (pid ${seen.pid}), as Windows 11 opens a file in a tab of an open Notepad — that Notepad is the operator's; the acts are skipped, nothing is ended, and its scratch tab stays open there` }
+  return { act: true, end, skip: null }
+}
+function notepadsRunning(): Set<number> {
+  const listed = spawnSync('tasklist', ['/FI', 'IMAGENAME eq notepad.exe', '/FO', 'CSV', '/NH'], { encoding: 'utf8', windowsHide: true })
+  return new Set([...(listed.stdout ?? '').matchAll(/^"notepad\.exe","(\d+)"/gim)].map(m => Number(m[1])))
+}
 async function scratchNotepadInFront(front: () => Promise<Front | null>): Promise<OwnWindow> {
   const file = join(SCRATCH, `${OWN_MARK}.txt`)
   writeFileSync(file, '')
+  const before = notepadsRunning()
   const notepad = spawn(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'notepad.exe'), [file], { stdio: 'ignore' })
-  const ours = (app: Front | null): boolean => app !== null && /notepad/i.test(app.identity) && (app.title ?? '').includes(OWN_MARK)
-  const said = (app: Front | null): string => (app === null ? 'unknown' : `${app.name}${app.title ? ` · ${app.title}` : ''}`)
   let seen: Front | null = null
   for (let i = 0; i < 20 && !ours(seen); i++) {
     await new Promise(done => setTimeout(done, 250))
     seen = await front()
   }
-  const started = [notepad.pid, ...(ours(seen) ? [seen?.pid] : [])].filter((pid): pid is number => typeof pid === 'number' && pid > 0)
+  const decided = scratchDecision({ spawned: notepad.pid, seen, before })
   const close = (): void => {
-    for (const pid of new Set(started)) {
+    for (const pid of new Set(decided.end)) {
       try {
         process.kill(pid)
       } catch {
@@ -87,7 +101,7 @@ async function scratchNotepadInFront(front: () => Promise<Front | null>): Promis
     }
   }
   const idle = { at: { x: 0, y: 0 }, awayFrom: async (): Promise<string | null> => null, close }
-  if (!ours(seen)) return { ...idle, skip: `the scratch Notepad did not come to the front (front: ${said(seen)}) — the desktop belongs to the operator; the acts are skipped` }
+  if (!decided.act) return { ...idle, skip: decided.skip }
   const bounds = seen?.bounds ?? null
   if (bounds === null) return { ...idle, skip: 'the scratch Notepad is in front but its window bounds were not read — the acts are skipped' }
   return {
@@ -99,6 +113,20 @@ async function scratchNotepadInFront(front: () => Promise<Front | null>): Promis
     },
     close,
   }
+}
+
+console.log('\n[0] the scratch Notepad of the acts leg: which window the acts may use, and what the proof ends (planted values)')
+{
+  const notepadOf = (pid: number, title: string): Front => ({ name: 'Notepad', identity: 'notepad.exe', pid, title, bounds: { x: 100, y: 100, width: 800, height: 600 } })
+  const before = new Set([1111])
+  const tab = scratchDecision({ spawned: 4242, seen: notepadOf(1111, `${OWN_MARK}.txt - Notepad`), before })
+  const own = scratchDecision({ spawned: 4242, seen: notepadOf(4242, `${OWN_MARK}.txt - Notepad`), before })
+  const foreign = scratchDecision({ spawned: 4242, seen: notepadOf(1111, 'notes.txt - Notepad'), before })
+  check(
+    'the scratch file shown in a Notepad already running (as Windows 11 opens a file in a tab) skips the acts with a WARN that says so and ends nothing; its own new Notepad takes the acts and is ended; a foreign window in front skips them and only the spawned Notepad is ended',
+    !tab.act && /already running/.test(tab.skip ?? '') && tab.end.length === 0 && own.act && JSON.stringify(own.end) === JSON.stringify([4242]) && !foreign.act && JSON.stringify(foreign.end) === JSON.stringify([4242]),
+    `record the Notepad processes running before the spawn and pass them to scratchDecision in scripts/desktop/prove-desktop-pack.ts; ${JSON.stringify({ tab, own, foreign })}`,
+  )
 }
 
 console.log('\n[1] the vendor build')
