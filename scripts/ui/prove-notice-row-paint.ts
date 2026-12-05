@@ -150,7 +150,7 @@ async function paint(body: React.ReactElement, meta: { type: string; timestamp?:
 }
 {
   const frame = await paint(h(AttachmentMessage as never, { attachment: { type: 'queued_command', prompt: 'Stop hook blocking error from command "lint": 3 errors', commandMode: 'task-notification' }, addMargin: false, verbose: false }), { type: 'attachment', timestamp: STAMP })
-  check('free text drained on the notification lane paints as a plain notice', frame.includes('● notice · 1 line ›') && !frame.includes('Stop hook blocking error from command "lint": 3 errors') && !frame.includes('❯'), frame.slice(0, 200))
+  check('free text drained on the notification lane paints as a plain notice', frame.includes(`${clockOf(STAMP)} notice · 1 line ›`) && !frame.includes('Stop hook blocking error from command "lint": 3 errors') && !frame.includes('❯'), frame.slice(0, 200))
 }
 {
   const { BOARD_PACKET_RULE } = await import(join(ROOT, 'src/crew/board/contracts.ts'))
@@ -163,12 +163,12 @@ async function paint(body: React.ReactElement, meta: { type: string; timestamp?:
   check('…and stands in the transcript view', (await transcript(wake)).includes('notice'), (await transcript(wake)).slice(0, 200))
   check('a swarm boundary packet follows the same law: nothing in the chat, the words in the transcript view', !(await chat(packet)).includes('a board packet') && (await transcript(packet)).includes('a board packet'), `${(await chat(packet)).slice(0, 120)} | ${(await transcript(packet)).slice(0, 120)}`)
   const plain = await chat({ type: 'queued_command', prompt: 'Stop hook blocking error from command "lint": 3 errors', commandMode: 'task-notification' })
-  check('a notification the operator is owed, not meta, keeps its row', plain.includes('● notice · 1 line ›'), plain.slice(0, 200))
+  check('a notification the operator is owed, not meta, keeps its row', plain.includes(`${clockOf(STAMP)} notice · 1 line ›`), plain.slice(0, 200))
 }
 {
   const frame = await paint(h(UserTextMessage as never, { addMargin: false, param: { type: 'text', text: 'carried to the owner, waiting' }, verbose: false }), { type: 'user', timestamp: STAMP })
   check("the operator's own line keeps its caret and handle", frame.includes('[sam]') && frame.includes('❯ carried to the owner, waiting'), frame.slice(0, 160))
-  check('…and wears no notice plate', !frame.includes('● notice') && !frame.includes('[Monitor]'), frame.slice(0, 160))
+  check('…and wears no notice plate', !frame.includes('notice ·') && !frame.includes('[Monitor]'), frame.slice(0, 160))
 }
 {
   const frame = await paint(h(UserTextMessage as never, { addMargin: false, param: { type: 'text', text: '<p>hello there' }, verbose: false }), { type: 'user', timestamp: STAMP })
@@ -176,20 +176,20 @@ async function paint(body: React.ReactElement, meta: { type: string; timestamp?:
 }
 {
   const frame = await paint(h(AttachmentMessage as never, { attachment: { type: 'queued_command', prompt: taskNotice('Agent "the errand" completed'), commandMode: 'task-notification' }, addMargin: false, verbose: false }), { type: 'attachment', timestamp: STAMP })
-  check('a task notification keeps its own row: its plate and summary after the clock with no dot, no notice plate', frame.includes(`${clockOf(STAMP)} [Crewmate] the errand · completed · 1 line ›`) && !frame.includes('● notice'), frame.slice(0, 160))
+  check('a task notification keeps its own row: its plate and summary after the clock with no dot, no notice plate', frame.includes(`${clockOf(STAMP)} [Crewmate] the errand · completed · 1 line ›`) && !frame.includes('notice ·'), frame.slice(0, 160))
 }
 {
   const frame = await paint(h(AttachmentMessage as never, { attachment: { type: 'queued_command', prompt: 'a queued line of yours', commandMode: 'prompt' }, addMargin: false, verbose: false }), { type: 'attachment', timestamp: STAMP, queued: true })
-  check("a queued line of the operator's keeps the caret", frame.includes('❯ a queued line of yours') && !frame.includes('● notice'), frame.slice(0, 160))
+  check("a queued line of the operator's keeps the caret", frame.includes('❯ a queued line of yours') && !frame.includes('notice ·'), frame.slice(0, 160))
 }
 
 section('§3 the advisor row: the [advisor] plate with the model and the cadence, no dot, dim lines, never the caret (red on the base: the operator\'s line)')
 {
-  const { advisorBlockOf, advisorPromptLines, isAdvisorOrigin, isMutedNoticeBlock, ADVISOR_PLATE_NAME } = await import(join(ROOT, 'src/engine/message-shapes/noticeRows.ts'))
+  const { advisorBlockOf, advisorPromptLines, isAdvisorOrigin, ADVISOR_PLATE_NAME } = await import(join(ROOT, 'src/engine/message-shapes/noticeRows.ts'))
   const { wrapCommandText, ADVISOR_NOTE_HEAD, ADVISOR_NOTE_TAIL } = await import(join(ROOT, 'src/engine/message-shapes/text.ts'))
   const origin = { kind: 'advisor', model: 'claude-opus-4-8', minutes: 10, at: STAMP }
   const note = 'Verify the pin on the base before you cut.\nThe seam is print.ts, not the driver.'
-  check('the guard admits the origin; the block is muted; the plate is the lowercase word', isAdvisorOrigin(origin) && isMutedNoticeBlock(advisorBlockOf(origin as never, note)) && ADVISOR_PLATE_NAME === 'advisor')
+  check('the guard admits the origin; the plate is the lowercase word', isAdvisorOrigin(origin) && ADVISOR_PLATE_NAME === 'advisor')
   check('the plate reads [advisor] · <model> · every <minutes> minutes (red on the base: turns)', noticePlate(advisorBlockOf(origin as never, note)) === '[advisor] · claude-opus-4-8 · every 10 minutes', noticePlate(advisorBlockOf(origin as never, note)))
   const old = { kind: 'advisor', model: 'claude-opus-4-8', seats: 10, at: STAMP }
   check('a row written under the turn clock (seats, no minutes) is not an advisor row: the guard refuses it', !isAdvisorOrigin(old))
@@ -221,7 +221,7 @@ for (const prompt of noticeCases) {
   const crew = prompt.startsWith('<task-notification') && prompt.includes('Agent "')
   const before = await paint(body(), { type: 'attachment', timestamp: STAMP })
   const delayed = await paint(body(sixMinutesLater), { type: 'attachment', timestamp: STAMP })
-  const mark = prompt.startsWith('<monitor') ? '[Monitor]' : crew ? '[Crewmate]' : prompt.includes('Background command "') ? '[Background]' : '●'
+  const mark = prompt.startsWith('<monitor') ? '[Monitor]' : crew ? '[Crewmate]' : prompt.includes('Background command "') ? '[Background]' : 'notice'
   const nearbyAt = new Date(Date.parse(STAMP) + 2000).toISOString()
   const nearby = await paint(body(nearbyAt), { type: 'attachment', timestamp: STAMP })
   const boundary = await paint(body(new Date(Date.parse(STAMP) + 60_000).toISOString()), { type: 'attachment', timestamp: STAMP })
@@ -258,12 +258,11 @@ const monitorBodies = [
   ['memory', '<user-memory-input>keep this memory text</user-memory-input>'],
   ['channel', '<channel source="local">keep this channel text</channel>'],
 ] as const
-const { isMutedNoticeBlock } = await import(join(ROOT, 'src/engine/message-shapes/noticeRows.ts'))
 for (const band of [{ columns: 178, rows: 51 }, { columns: 80, rows: 21 }, { columns: 120, rows: 40 }]) {
   for (const [name, content] of monitorBodies) {
     const text = monitorBlock('watch', 'the transcript watch', content)
     const blocks = wrappedNoticeBlocks(text)
-    check(`${name}: a monitor is a muted notice`, blocks !== null && blocks.length === 1 && isMutedNoticeBlock(blocks[0]!))
+    check(`${name}: a monitor is one monitor notice`, blocks !== null && blocks.length === 1 && blocks[0]!.kind === 'monitor')
     for (const queued of [false, true]) {
       const body = queued
         ? h(AttachmentMessage as never, { attachment: { type: 'queued_command', prompt: text, commandMode: 'task-notification' }, addMargin: false, verbose: false })
@@ -280,7 +279,7 @@ section('markup delivered on the task lane remains inside its notice fold')
 for (const [name, content] of monitorBodies.filter(([name]) => name !== 'task')) {
   const body = h(AttachmentMessage as never, { attachment: { type: 'queued_command', prompt: content, commandMode: 'task-notification' }, addMargin: false, verbose: false })
   const folded = await paint(body, { type: 'attachment', timestamp: STAMP })
-  check(`${name}: task-lane markup cannot become an operator, command or resource row`, folded.includes('● notice ·') && folded.includes(' ›') && !folded.includes(content.split('\n')[0]!) && !folded.includes('❯'), folded)
+  check(`${name}: task-lane markup cannot become an operator, command or resource row`, folded.includes('notice ·') && folded.includes(' ›') && !folded.includes(content.split('\n')[0]!) && !folded.includes('❯'), folded)
   const open = await paint(React.cloneElement(body, { verbose: true } as never), { type: 'attachment', timestamp: STAMP })
   check(`${name}: opening the notice preserves the literal task payload`, open.includes(' ⌄') && open.includes(content.split('\n')[0]!), open)
 }

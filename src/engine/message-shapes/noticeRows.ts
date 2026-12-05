@@ -144,10 +144,6 @@ export function saturnBlockOf(origin: SaturnOrigin, text: string): NoticeBlock {
   return { kind: 'saturn', origin, lines: saturnPromptLines(text) }
 }
 
-export function isMutedNoticeBlock(block: NoticeBlock): boolean {
-  return block.kind === 'saturn' || block.kind === 'advisor' || block.kind === 'monitor' || block.kind === 'outside-report' || block.kind === 'crew-board'
-}
-
 export function noticeCarriesOwnClock(block: NoticeBlock): boolean {
   return block.kind === 'saturn' || block.kind === 'advisor'
 }
@@ -258,7 +254,7 @@ export function isNotificationLaneRow(row: { type?: string; attachment?: { type?
   return row.type === 'attachment' && row.attachment?.type === 'queued_command' && row.attachment.commandMode === 'task-notification'
 }
 
-export function taskNoticeBlock(text: string): NoticeBlock | null {
+export function taskNoticeBlock(text: string): Extract<NoticeBlock, { kind: 'task' }> | null {
   const tag = (name: string): string | null => new RegExp(`<${name}>([\\s\\S]*?)<\\/${name}>`).exec(text)?.[1]?.trim() ?? null
   const summary = tag('summary')
   if (!summary) return null

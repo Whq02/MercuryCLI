@@ -172,7 +172,7 @@ try {
       { ...gate('Gemini — sign in', click, 'picker'), targetText: 'Gemini — sign in' },
       gate('Gemini — sign in', '\r', 'selected'),
       witness(`❯ ${GEMINI_ROW}`, 'landed'),
-      gate('↵ sign in · esc back', '\r'),
+      gate('↵ sign in · tab to search · esc back', '\r'),
       witness("your plan's quota", 'card'),
       gate("your plan's quota", '\r'),
       gate('If nothing opened, visit:', 'c', 'wait'),

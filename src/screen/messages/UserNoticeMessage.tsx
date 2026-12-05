@@ -1,8 +1,7 @@
 import React from 'react'
 import { Box, Text } from '../themedRenderer.js'
 import type { NoticeBlock } from '../../engine/message-shapes/noticeRows.js'
-import { isMutedNoticeBlock, noticeCarriesOwnClock, noticePlate } from '../../engine/message-shapes/noticeRows.js'
-import { useSessionAccent } from '../widgets/sessionAccent.js'
+import { noticeCarriesOwnClock, noticePlate } from '../../engine/message-shapes/noticeRows.js'
 import { NameplateClock, useMessageMeta } from './TranscriptNameplate.js'
 
 const CLOCK_COLUMN = ' '.repeat(9)
@@ -14,8 +13,7 @@ export function UserNoticeMessage({
   deliveredAt,
   expanded = false,
   fold = false,
-  dotColor,
-  outcomeColor,
+  plateRuns,
 }: {
   addMargin?: boolean
   blocks: NoticeBlock[]
@@ -23,19 +21,17 @@ export function UserNoticeMessage({
   deliveredAt?: string | null
   expanded?: boolean
   fold?: boolean
-  dotColor?: string
-  outcomeColor?: string
+  plateRuns?: ReadonlyArray<{ text: string; color: string | undefined }>
 }): React.ReactNode {
-  const { accent } = useSessionAccent()
   const meta = useMessageMeta()
   return (
     <Box marginTop={addMargin ? 1 : 0} flexDirection="column">
       {blocks.map((block, index) => {
         const clock = block.kind === 'outside-report' ? null : index === 0 ? <NameplateClock /> : <Text>{CLOCK_COLUMN}</Text>
-        const outcome = block.kind === 'task' && block.outcome !== undefined ? { head: block.plate, word: block.outcome } : null
-        const dot = isMutedNoticeBlock(block) || outcome !== null ? null : <Text color={dotColor ?? accent}>● </Text>
         const plate = noticePlate(block, meta?.timestamp)
-        const plateText = outcome === null ? <Text dimColor>{plate}</Text> : <><Text dimColor>{outcome.head} · </Text><Text color={outcomeColor} dimColor={outcomeColor === undefined}>{outcome.word}</Text></>
+        const plateText = index === 0 && plateRuns !== undefined
+          ? plateRuns.map((run, at) => <Text key={at} color={run.color} dimColor={run.color === undefined}>{run.text}</Text>)
+          : <Text dimColor>{plate}</Text>
         if (block.kind === 'crew-board') return <Text key={index} dimColor wrap="truncate-end">{clock}{plate}</Text>
         const arrival = index === 0 && !noticeCarriesOwnClock(block) && arrivedAt ? ` · arrived ${arrivedAt}` : ''
         const delivery = index === 0 && !noticeCarriesOwnClock(block) && deliveredAt ? ` · delivered ${deliveredAt}` : ''
@@ -52,7 +48,7 @@ export function UserNoticeMessage({
           <Box key={index} flexDirection="column">
             {fold && !expanded ? (
               <Box flexDirection="row">
-                <Box flexShrink={0}><Text>{clock}{dot}</Text></Box>
+                <Box flexShrink={0}><Text>{clock}</Text></Box>
                 <Box flexShrink={1} minWidth={0}><Text wrap="truncate-end">{plateText}</Text></Box>
                 <Box flexShrink={0}><Text dimColor>{counted}</Text></Box>
                 {last !== '' ? (
@@ -62,7 +58,7 @@ export function UserNoticeMessage({
                 ) : null}
                 <Box flexShrink={0}><Text dimColor>{tail}</Text></Box>
               </Box>
-            ) : <Text>{clock}{dot}{plateText}<Text dimColor>{suffix}</Text></Text>}
+            ) : <Text>{clock}{plateText}<Text dimColor>{suffix}</Text></Text>}
             {(!fold || expanded) && block.lines.map((line, at) => (
               <Text key={at} dimColor wrap="wrap">{'  '}{line}</Text>
             ))}

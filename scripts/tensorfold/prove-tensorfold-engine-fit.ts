@@ -235,9 +235,9 @@ section('the refusal reader: the last stderr line, AddressInUse, the memory line
 
 section('the feed lines: one line each, the next move last, the support line on error receipts')
 {
-  check('serves', scene.FEED.serves('qwen3.5-2b', 262_144, 8080) === "● TensorFold serves qwen3.5-2b · 256k on 127.0.0.1:8080 · this session's model")
-  check('serves on the next port', scene.FEED.servesElsewhere('qwen3.5-2b', 8081, 8080, 262_144) === '● TensorFold serves qwen3.5-2b on 127.0.0.1:8081 · 8080 was in use · 256k')
-  check('pulled', scene.FEED.pulled('Qwen3.8 27B', 19_930_634_001) === '● TensorFold pulled Qwen3.8 27B · 20 GB · starting it', scene.FEED.pulled('Qwen3.8 27B', 19_930_634_001))
+  check('serves', scene.FEED.serves('qwen3.5-2b', 262_144, 8080) === "TensorFold serves qwen3.5-2b · 256k on 127.0.0.1:8080 · this session's model")
+  check('serves on the next port', scene.FEED.servesElsewhere('qwen3.5-2b', 8081, 8080, 262_144) === 'TensorFold serves qwen3.5-2b on 127.0.0.1:8081 · 8080 was in use · 256k')
+  check('pulled', scene.FEED.pulled('Qwen3.8 27B', 19_930_634_001) === 'TensorFold pulled Qwen3.8 27B · 20 GB · starting it', scene.FEED.pulled('Qwen3.8 27B', 19_930_634_001))
   check('stopped', scene.FEED.stopped('qwen3.5-2b') === '◌ TensorFold stopped qwen3.5-2b · /tensorfold serves it again')
   const refused = refusal.readTensorFoldRefusal("tensorfold: one stream's 262144-token window of KV pages (16.0 GiB) does not fit the 12.5 GiB left under the load limit; lower --context")
   check('refused, ending with c copies the support line', scene.FEED.refused('qwen3.8-27b', 262_144, refused) === '▲ TensorFold refused qwen3.8-27b at 256k (needs 16.0 GiB, 12.5 GiB left) · /tensorfold · c copies the support line', scene.FEED.refused('qwen3.8-27b', 262_144, refused))

@@ -1,9 +1,8 @@
 import * as React from 'react'
-import { BLACK_CIRCLE } from '../theme/rowGlyphs.js'
 import { Box, Text } from '../themedRenderer.js'
 import { ConfigurableShortcutHint } from '../keys/ConfigurableShortcutHint.js'
 import { formatTokens } from '../../platform/text/format.js'
-import { FAINT, IVORY, SECOND, TEAL } from '../theme/mercuryPalette.js'
+import { FAINT, IVORY, SECOND } from '../theme/mercuryPalette.js'
 import { MessageResponse } from '../../tools/kit/MessageResponse.js'
 import { ProgressBar } from '../widgets/components.js'
 import { GLYPH } from '../theme/glyphs.js'
@@ -33,16 +32,9 @@ export function MercuryFoldSummary({
   if (transcript) {
     return (
       <Box flexDirection="column" marginTop={1}>
-        <Box flexDirection="row">
-          <Box minWidth={2}>
-            <Text color={TEAL}>{BLACK_CIRCLE}</Text>
-          </Box>
-          <Box flexDirection="column">
-            <Text bold color={IVORY}>
-              Compacted
-            </Text>
-          </Box>
-        </Box>
+        <Text bold color={IVORY}>
+          Compacted
+        </Text>
         <MessageResponse>
           <Text color={SECOND}>{summary}</Text>
         </MessageResponse>
@@ -54,9 +46,6 @@ export function MercuryFoldSummary({
   return (
     <Box flexDirection="column" marginTop={1}>
       <Box flexDirection="row">
-        <Box minWidth={2}>
-          <Text color={TEAL}>{BLACK_CIRCLE}</Text>
-        </Box>
         <Box flexDirection="column">
           <Text>
             <Text bold color={IVORY}>

@@ -4,7 +4,7 @@ import { useTerminalSize } from '../../screen/fullscreen-layout/useTerminalSize.
 import { Box, Text } from '../../screen/themedRenderer.js';
 import { count } from '../../platform/primitives/array.js';
 import { MessageResponse } from '../kit/MessageResponse.js';
-import { ToolCardMarker, toolCardCountColor } from '../../screen/widgets/toolCardMeta.js';
+import { toolCardCountColor } from '../../screen/widgets/toolCardMeta.js';
 import { StructuredDiffList } from '../../screen/structured-diff/StructuredDiffList.js';
 import { isSqliteRowTarget } from '../write/structuredTargets.js';
 import { basename } from 'node:path';
@@ -78,10 +78,7 @@ export function EditUpdatedMessage({
   return (
     <MessageResponse>
       <Box flexDirection="column">
-        <Text>
-          <ToolCardMarker />
-          {summary}
-        </Text>
+        {summary}
         {hasChanges ? (
           railed ? (
             <Box

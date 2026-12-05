@@ -2,7 +2,7 @@ import * as React from 'react'
 
 import { MessageResponse } from '../kit/MessageResponse.js'
 import { OutputLine } from '../../screen/shell-output/OutputLine.js'
-import { ToolCardMarker, toolCardCountColor } from '../../screen/widgets/toolCardMeta.js'
+import { toolCardCountColor } from '../../screen/widgets/toolCardMeta.js'
 import { useMercuryTokens } from '../../screen/widgets/useMercuryTokens.js'
 import { Box, Text } from '../../screen/themedRenderer.js'
 import { plural } from '../../platform/text/strings.js'
@@ -32,7 +32,6 @@ function ResourceListCard({
     <MessageResponse>
       <Box flexDirection="column">
         <Text>
-          <ToolCardMarker />
           Found <Text bold color={toolCardCountColor()}>{output.length}</Text>{' '}
           {plural(output.length, 'resource')}
         </Text>

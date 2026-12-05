@@ -156,7 +156,7 @@ try {
     const sends: Send[] = [
       { ...faceGate(click, 'face'), targetText: 'Logins/Keys' },
       gate('❯ Logins/Keys', '\r'),
-      { ...gate('↵ sign in · esc back', click, 'landed'), targetText: GEMINI_ROW },
+      { ...gate('↵ sign in · tab to search · esc back', click, 'landed'), targetText: GEMINI_ROW },
       gate(`❯ ${GEMINI_ROW}`, '\r'),
       gate(PLAN_ROW, '\r', 'card'),
       witness(answerNeedle, 'answer'),

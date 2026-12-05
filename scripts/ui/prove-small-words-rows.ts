@@ -111,7 +111,7 @@ section(
   check('a crewmate notice keeps its count', crew.includes('[Crewmate] the errand · completed · 1 line ›'), crew)
 
   const plain = await paint(h(UserNoticeMessage as never, { blocks: [{ kind: 'notice', lines: ['first', 'second'] }], fold: true }))
-  check('a plain notice keeps its count', plain.includes('● notice · 2 lines ›'), plain)
+  check('a plain notice keeps its count', plain.includes('notice · 2 lines ›') && !plain.includes('●'), plain)
 
   const monitor = await paint(h(UserNoticeMessage as never, { blocks: [{ kind: 'monitor', taskId: 'm1', name: 'watch', lines: ['a', 'b'] }], fold: true }))
   check('a monitor notice keeps its count', monitor.includes('[Monitor] watch · 2 lines ›'), monitor)

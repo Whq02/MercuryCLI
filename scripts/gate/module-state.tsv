@@ -4476,6 +4476,7 @@ src/screen/memory/memoryCentreLayout.ts	LINEAGE_COLUMNS	process	module	Load-time
 src/screen/memory/memoryCentreLayout.ts	MONTHS	process	module	Load-time list with no local writer
 src/screen/memory/memoryCentreLayout.ts	OVERVIEW_COLUMNS	process	module	Load-time list with no local writer
 src/screen/memory/memoryCentreLayout.ts	VIEW_LEGEND	process	module	Load-time table with no local writer
+src/screen/messages-list/foldShellNotices.ts	FOLDED_WORD_STATUS	process	module	load-time data; no local writer
 src/screen/messages-list/streamToScreen.ts	openingModes	process	module	Load-time table with no local writer
 src/screen/messages-list/transcript.ts	EMPTY_COMPOSITION	process	module	Load-time table with no local writer
 src/screen/messages-list/transcript.ts	EMPTY_NORMALIZED	process	module	Load-time list with no local writer

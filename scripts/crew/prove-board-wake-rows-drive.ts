@@ -23,7 +23,7 @@ const WAITING = 'Lead is waiting.'
 const JOB_NOTED = 'JOB-NOTED.'
 const AFTER = 'AFTER-FOLD-REPLY.'
 const BOUNDARY = 'Conversation compacted'
-const PLAIN_NOTICE = /● notice · \d+ lines? [›⌄]/
+const PLAIN_NOTICE = /\d{2}:\d{2}:\d{2} notice · \d+ lines? [›⌄]/
 const SCENE = 'read the frames this drive printed above; the capture is a hosted --chat window with the swarm on, driven through the capture engine, so an exit other than 0 means the window or the engine failed before the checks below (the tail of its log is in this line)'
 const WAKES = 'a crew-board wake must paint the seat\'s own row and its answer in order, and no plain notice row (the parent paints one per wake); a finished background job keeps its own notice row'
 const FOLD = 'after /compact the transcript rows stay in order below the compact boundary and no plain notice row remains; read the frames printed above to see which row is wrong'
@@ -223,7 +223,7 @@ check('…nor does one stand once the job has finished', lineOf(job, JOB_NOTED) 
 
 section('§2 a notice that is not a wake keeps its row: the finished job')
 const jobRow = job.find(line => line.includes(`[Background] ${JOB}`)) ?? ''
-check('the finished job paints its own notice row, the clock, the dot, the plate and the fold mark', /\d{2}:\d{2}:\d{2} ● \[Background\] Hold a seat busy · done ›/.test(jobRow), jobRow || job.filter(line => line.includes('Background') || line.includes('notice')).join(' | ') + `; the finished job must paint one notice row: clock, dot, [Background] description, done and the fold mark`)
+check('the finished job paints its own notice row, the clock, the plate and the fold mark', /\d{2}:\d{2}:\d{2} \[Background\] Hold a seat busy · done ›/.test(jobRow), jobRow || job.filter(line => line.includes('Background') || line.includes('notice')).join(' | ') + `; the finished job must paint one notice row: clock, dot, [Background] description, done and the fold mark`)
 check('…and it is answered', lineOf(job, JOB_NOTED) > lineOf(job, `[Background] ${JOB}`), job.filter(line => line.includes('Background') || line.includes(JOB_NOTED)).join(' | ') + '; the lead must answer the finished job with its next turn, below the notice row')
 
 section('§3 after the fold: no notice row is left standing above the boundary')

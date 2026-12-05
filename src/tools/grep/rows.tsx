@@ -4,7 +4,7 @@ import { CtrlOToExpand } from '../../screen/messages/CtrlOToExpand.js'
 import { FallbackToolUseErrorMessage, ShortErrorLine } from '../kit/FallbackToolUseErrorMessage.js'
 import { isDenialResultText } from '../../engine/message-shapes/rejectionText.js'
 import { MessageResponse } from '../kit/MessageResponse.js'
-import { ToolCardMarker, ToolCardMeta, toolCardCountColor } from '../../screen/widgets/toolCardMeta.js'
+import { ToolCardMeta, toolCardCountColor } from '../../screen/widgets/toolCardMeta.js'
 import { useMercuryTokens } from '../../screen/widgets/useMercuryTokens.js'
 import { TOOL_SUMMARY_MAX_LENGTH } from '../kit/toolLimits.js'
 import { Box, Text } from '../../screen/themedRenderer.js'
@@ -58,7 +58,6 @@ export function SearchResultSummary({
 
   const summary = (
     <Text>
-      <ToolCardMarker />
       Found{' '}
       <Text bold color={toolCardCountColor()}>
         {count}

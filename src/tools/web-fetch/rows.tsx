@@ -2,7 +2,7 @@ import * as React from 'react'
 
 import { Box, Text } from '../../screen/themedRenderer.js'
 import { MessageResponse } from '../kit/MessageResponse.js'
-import { ToolCardMarker, ToolCardMeta, toolCardCountColor } from '../../screen/widgets/toolCardMeta.js'
+import { ToolCardMeta, toolCardCountColor } from '../../screen/widgets/toolCardMeta.js'
 import { TOOL_SUMMARY_MAX_LENGTH } from '../kit/toolLimits.js'
 import { formatFileSize, truncate } from '../../platform/text/format.js'
 import type { Output } from './WebFetchTool.js'
@@ -36,7 +36,6 @@ export function renderToolResultMessage(
   const summary = (
     <MessageResponse>
       <Text>
-        <ToolCardMarker />
         Received{' '}
         <Text bold color={toolCardCountColor()}>
           {formatFileSize(output.bytes)}

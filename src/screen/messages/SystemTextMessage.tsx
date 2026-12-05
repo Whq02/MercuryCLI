@@ -108,11 +108,8 @@ function MemorySavedRow({
   const count = message.writtenPaths.length
   return (
     <Box flexDirection="column" marginTop={addMargin ? 1 : 0} backgroundColor={bg}>
-      <Text>
-        <Text color="remember">● </Text>
-        <Text dimColor>
-          {verb} {count} {plural(count, 'memory', 'memories')}
-        </Text>
+      <Text dimColor>
+        {verb} {count} {plural(count, 'memory', 'memories')}
       </Text>
       {message.writtenPaths.map(filePath => {
         const label = basename(filePath)
@@ -163,12 +160,12 @@ function renderFallbackSystemRow({
   const level = row.level ?? 'info'
   const content = row.content
   if ((level === 'info' && !verbose) || typeof content !== 'string') return null
-  const glyph =
+  const lead =
     level === 'warning' || level === 'warn'
-      ? GLYPH.warn
+      ? `${GLYPH.warn} `
       : level === 'info'
-        ? GLYPH.idle
-        : GLYPH.done
+        ? `${GLYPH.idle} `
+        : ''
   const color =
     level === 'warning' || level === 'warn'
       ? warningColor
@@ -182,7 +179,7 @@ function renderFallbackSystemRow({
       backgroundColor={bg}
     >
       <Text color={color} dimColor={level === 'info'} wrap="wrap">
-        {glyph} {content.trim()}
+        {lead}{content.trim()}
       </Text>
     </Box>
   )
@@ -255,12 +252,7 @@ export function SystemTextMessage({
       return <Text dimColor>※ {message.content}</Text>
 
     case 'agents_killed':
-      return (
-        <Text>
-          <Text color="error">● </Text>
-          <Text dimColor>All background crewmates stopped.</Text>
-        </Text>
-      )
+      return <Text dimColor>All background crewmates stopped.</Text>
 
     case 'thinking':
     case 'thinking_note':

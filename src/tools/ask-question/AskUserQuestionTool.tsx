@@ -5,11 +5,6 @@ import { semanticBoolean } from '../kit/semanticBoolean.js'
 import { getQuestionPreviewFormat } from '../../boot/process-state/processState.js'
 import { Box, Text } from '../../screen/themedRenderer.js'
 import { MessageResponse } from '../kit/MessageResponse.js'
-import { useAppState } from '../../screen/app-state/AppState.js'
-import {
-  getModeColor,
-  type PermissionMode,
-} from '../../permissions/rules/permissionMode.js'
 import type { Theme } from '../../screen/theme/theme.js'
 import { buildTool } from '../kit/tool.js'
 import { REJECT_MESSAGE, REJECT_MESSAGE_WITH_REASON_PREFIX, CREWMATE_REJECT_MESSAGE, CREWMATE_REJECT_MESSAGE_WITH_REASON_PREFIX, unwrapToolUseError } from '../../engine/message-shapes/rejectionText.js'
@@ -347,15 +342,9 @@ function AnsweredQuestionsCard({
 }: {
   entries: Array<[string, string]>
 }): React.ReactElement {
-  const mode = useAppState(state => state.toolPermissionContext.mode)
   return (
     <Box flexDirection="column" marginTop={1}>
-      <Text>
-        <Text color={getModeColor(mode as PermissionMode) as keyof Theme}>
-          ●
-        </Text>{' '}
-        User answered Mercury&apos;s questions:
-      </Text>
+      <Text>User answered Mercury&apos;s questions:</Text>
       <MessageResponse>
         <Box flexDirection="column">
           {entries.map(([question, answer]) => (

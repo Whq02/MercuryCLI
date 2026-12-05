@@ -183,7 +183,7 @@ try {
     const sends: Send[] = [
       faceGate(`${ESC}[B`, 'face'),
       gate('❯ Logins/Keys', '\r'),
-      { ...gate('↵ sign in · esc back', click, 'landed'), targetText: BEDROCK_ROW },
+      { ...gate('↵ sign in · tab to search · esc back', click, 'landed'), targetText: BEDROCK_ROW },
       gate(`❯ ${BEDROCK_ROW}`, '\r'),
       gate('↵ stores it · esc back', CARD_KEY, 'card'),
       gate('key: •', '\r'),
