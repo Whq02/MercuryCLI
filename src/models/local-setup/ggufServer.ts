@@ -9,7 +9,7 @@ import type { ServiceSpec } from '../../tools/engines/project-services/contracts
 import { probeLlamaCpp } from '../roads/local/localDiscovery.js'
 import type { OwnerKey } from '../../engine/run-owner/ownerKey.js'
 import { GGUF_LAZY_TENSOR } from './ggufFit.js'
-import { ggufDefaultChoice, ggufModelName, ggufPlanOf, type GgufChoice, type GgufModel } from './ggufModels.js'
+import { ggufCarriesDraftHead, ggufDefaultChoice, ggufModelName, ggufPlanOf, type GgufChoice, type GgufModel } from './ggufModels.js'
 import { forgetGgufServer, ggufServiceOf, rememberGgufServer } from './ggufServers.js'
 import { llamaEngineCandidates, llamaServerPaths, type LlamaEngine } from './llamaEngine.js'
 import { resolveSetupIo } from './setupIo.js'
@@ -58,7 +58,7 @@ export async function ggufServerPlan(model: GgufModel, folder: string, seam: Ggu
   const { command, flags } = await engineOf(seam)
   const asBefore = model.derived !== undefined && choice?.kind === 'today'
   const derived = model.derived !== undefined && choice?.kind === 'derived'
-  const draft = !derived && model.header?.tensors.some(name => /\.nextn\.eh_proj\.weight$/.test(name)) === true
+  const draft = !derived && ggufCarriesDraftHead(model)
   const lazy = derived && model.derived!.lazyTable && flags.has('--override-tensor')
   return {
     name: 'local-gguf',
