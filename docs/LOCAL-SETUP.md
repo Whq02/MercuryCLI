@@ -55,11 +55,12 @@ there is a real choice:
 - **the engine**: the first llama.cpp that knows the file's architecture and
   pre-tokenizer, looked for in this order: a `llama-server` you named, Mercury's
   own folder (`~/.local/share/mercury-host/runtime/llama.cpp`), `PATH`, then
-  Homebrew. If none is new enough, the line says which build is needed and
-  asks whether to fetch llama.cpp's pinned release (macOS on Apple silicon, Windows
-  x64) into Mercury's own folder, checked by size and sha256 before it is used,
-  to take a `llama-server` you name (checked with `--version` first), or to use
-  one Mercury cannot check. On Linux it says which build to install for your
+  Homebrew. If none of them is known to load the file, because it is too old or
+  does not say its build, the line says what it found and asks. The first choice
+  fetches llama.cpp's pinned release (macOS on Apple silicon, Windows x64) into
+  Mercury's own folder, checked by size and sha256 before it is used; the others
+  take a `llama-server` you name (checked with `--version` first) or use one
+  Mercury cannot check. On Linux it says which build to install for your
   GPU. The build named is the first tagged llama.cpp release that holds the
   name; a build made between two release tags is judged by the later one, so it
   can be called too old when it already knows the name.
