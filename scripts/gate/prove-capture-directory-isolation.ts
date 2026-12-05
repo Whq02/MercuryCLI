@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import ts from 'typescript'
 import { visit } from './sourceCensus.ts'
+import { isInside } from '../lib/platformPath.ts'
 
 const ROOT = resolve(import.meta.dir, '../..')
 const scratch = mkdtempSync(join(tmpdir(), 'capture-directory-law-'))
@@ -20,7 +21,7 @@ try {
     const second = select({ env: {} }, join, () => scratch, mkdtempSync)
     assert.notEqual(first, second, `${file}: concurrent copies must not share the capture configuration or result path`)
     for (const dir of [first, second]) {
-      assert.ok(dir.startsWith(scratch + '/'), `${file}: default CAPTURE_DIR must stay inside scratch tmpdir (${scratch}), got ${dir}`)
+      assert.ok(isInside(dir, scratch), `${file}: default CAPTURE_DIR must stay inside scratch tmpdir (${scratch}), got ${dir}`)
       mkdirSync(dir, { recursive: true })
       writeFileSync(join(dir, 'same-tag.grid.json'), JSON.stringify({ dir }))
       roots.push(dir)

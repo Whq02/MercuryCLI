@@ -4,6 +4,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { isInside } from '../lib/platformPath.ts'
 
 const ROOT = resolve(import.meta.dir, '../..')
 const scratch = mkdtempSync(join(tmpdir(), 'proof-account-law-'))
@@ -24,10 +25,10 @@ writeFileSync(join(home, 'fixture-write'), 'only in the child home')
 console.log(JSON.stringify({home}))
 process.exit(7)
 `)
-  const result = spawnSync(process.execPath, [script], { encoding: 'utf8', env: { ...process.env, HOME: invokingHome, USERPROFILE: invokingHome, TMPDIR: ownedTmp } })
+  const result = spawnSync(process.execPath, [script], { encoding: 'utf8', env: { ...process.env, HOME: invokingHome, USERPROFILE: invokingHome, TMPDIR: ownedTmp, TEMP: ownedTmp, TMP: ownedTmp } })
   assert.equal(result.status, 7, result.stderr)
   const { home } = JSON.parse(result.stdout.trim()) as { home: string }
-  assert.ok(home.startsWith(realpathSync(ownedTmp) + '/') && home !== realpathSync(invokingHome), `scripts/lib/proofAccountHome.ts must allocate synthetic home inside TMPDIR (${ownedTmp}) and distinct from invoking home, got ${home}`)
+  assert.ok(isInside(home, realpathSync(ownedTmp)) && home !== realpathSync(invokingHome), `scripts/lib/proofAccountHome.ts must allocate synthetic home inside TMPDIR (${ownedTmp}) and distinct from invoking home, got ${home}`)
   assert.equal(existsSync(home), false, 'the parent removes the synthetic account after failure too')
   assert.deepEqual(readdirSync(invokingHome), before)
   assert.equal(readFileSync(join(invokingHome, 'canary'), 'utf8'), 'unchanged')

@@ -4,6 +4,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync, appendFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { isInside } from '../lib/platformPath.ts'
 
 const REPO = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim()
 const LEDGER_CLI = join(REPO, 'scripts/gate/ledger.ts')
@@ -26,7 +27,7 @@ function section(title: string): void {
 
 function write(rel: string, body: string): void {
   const full = join(SCRATCH, rel)
-  if (!full.startsWith(`${SCRATCH}/`)) throw new Error(`refused write outside scratch: ${full}`)
+  if (!isInside(full, SCRATCH)) throw new Error(`refused write outside scratch: ${full}`)
   mkdirSync(dirname(full), { recursive: true })
   writeFileSync(full, body)
 }
