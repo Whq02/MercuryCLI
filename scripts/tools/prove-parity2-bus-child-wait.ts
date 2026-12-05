@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { slashed } from '../lib/platformPath.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const PROOF = join(ROOT, 'scripts', 'tools', 'prove-parity2-bus.ts')
@@ -23,9 +24,9 @@ writeFileSync(
   holdScript,
   `
 import { writeSync } from 'node:fs'
-const main = String(Bun.main ?? '')
+const main = String(Bun.main ?? '').replaceAll('\\\\', '/')
 const mode = process.env.PARITY2_PIN_CHILD ?? ''
-if (mode !== '' && main.startsWith(${JSON.stringify(CHILD_ROOT + '/')}) && main.endsWith('/child.ts')) {
+if (mode !== '' && main.startsWith(${JSON.stringify(slashed(CHILD_ROOT) + '/')}) && main.endsWith('/child.ts')) {
   if (mode === 'exit') process.exit(0)
   if (mode === 'flood') {
     const chunk = Buffer.alloc(65536, 101)

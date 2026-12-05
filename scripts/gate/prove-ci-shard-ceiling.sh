@@ -216,9 +216,9 @@ mkdir -p "$work/verdictD/results"
 cp -R "$work/suites" "$work/verdictD/scripts"
 cp -R "$work/outD" "$work/verdictD/results/s0"
 ( cd "$work/verdictD" && unset GITHUB_STEP_SUMMARY && "$py" "$here/ci-verdict.py" results --scope release ) >"$work/verdictD/out.txt" 2>&1; rcV=$?
-if [ "$rcV" = "0" ] && "$py" -c "import json,sys; v=json.load(open('$work/verdictD/ci-verdict.json')); f=v['flakes']; sys.exit(0 if v['ok'] and len(f)==1 and f[0]['suite']=='h1' and f[0]['pooledRc']==5 and f[0]['soloRc']==0 and f[0]['pooledMembers']==['scripts/h1/prove-loses-the-clock.sh'] and f[0]['soloMembers']==[] and f[0]['homeSuitesBefore']==1 else 1)"; then
+if [ "$rcV" = "0" ] && "$py" -c "import json,sys; v=json.load(open(sys.argv[1])); f=v['flakes']; sys.exit(0 if v['ok'] and len(f)==1 and f[0]['suite']=='h1' and f[0]['pooledRc']==5 and f[0]['soloRc']==0 and f[0]['pooledMembers']==['scripts/h1/prove-loses-the-clock.sh'] and f[0]['soloMembers']==[] and f[0]['homeSuitesBefore']==1 else 1)" "$work/verdictD/ci-verdict.json"; then
   echo "  ✓ verdict row: the flake names the member red in the first attempt and the one suite that had used the shard's home before it"
 else
-  echo "  ✗ verdict row: rc=$rcV flakes=$("$py" -c "import json; print(json.load(open('$work/verdictD/ci-verdict.json')).get('flakes'))" 2>&1 | head -3) — scripts/gate/ci-verdict.py reads the members from <suite>.out beside results.tsv"; fail=1
+  echo "  ✗ verdict row: rc=$rcV flakes=$("$py" -c "import json,sys; print(json.load(open(sys.argv[1])).get('flakes'))" "$work/verdictD/ci-verdict.json" 2>&1 | head -3) — scripts/gate/ci-verdict.py reads the members from <suite>.out beside results.tsv"; fail=1
 fi
 exit "$fail"

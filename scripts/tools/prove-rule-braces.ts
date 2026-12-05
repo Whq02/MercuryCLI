@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
+import { ruleRoot } from '../lib/platformPath.ts'
 
 const launch = process.cwd()
 const world = realpathSync(mkdtempSync(join(existsSync('/private/tmp/mw') ? '/private/tmp/mw' : tmpdir(), 'rule-braces-')))
@@ -116,10 +117,10 @@ console.log('every kind of rule that takes a path: its alternatives are all in f
   const kinds: Array<[string, boolean, string]> = [
     ['a Read deny rule denies a Read of both folders and of no other', reads(FIRST, withRules('alwaysDenyRules', ['Read(src/{secret,vault}/**)'])).behavior === 'deny' && reads(SECOND, withRules('alwaysDenyRules', ['Read(src/{secret,vault}/**)'])).behavior === 'deny' && reads(OPEN, withRules('alwaysDenyRules', ['Read(src/{secret,vault}/**)'])).behavior === 'allow', ''],
     ['a Read ask rule asks about both', reads(FIRST, withRules('alwaysAskRules', ['Read(src/{secret,vault}/**)'])).behavior === 'ask' && reads(SECOND, withRules('alwaysAskRules', ['Read(src/{secret,vault}/**)'])).behavior === 'ask' && reads(OPEN, withRules('alwaysAskRules', ['Read(src/{secret,vault}/**)'])).behavior === 'allow', ''],
-    ['a Read allow rule allows both of two folders outside the starting folder, and still asks about a third', reads(outside('a'), withRules('alwaysAllowRules', [`Read(//${world.replace(/^\/+/, '')}/outside/{a,b}/**)`])).behavior === 'allow' && reads(outside('b'), withRules('alwaysAllowRules', [`Read(//${world.replace(/^\/+/, '')}/outside/{a,b}/**)`])).behavior === 'allow' && reads(outside('c'), withRules('alwaysAllowRules', [`Read(//${world.replace(/^\/+/, '')}/outside/{a,b}/**)`])).behavior === 'ask', ''],
+    ['a Read allow rule allows both of two folders outside the starting folder, and still asks about a third', reads(outside('a'), withRules('alwaysAllowRules', [`Read(${ruleRoot(world)}/outside/{a,b}/**)`])).behavior === 'allow' && reads(outside('b'), withRules('alwaysAllowRules', [`Read(${ruleRoot(world)}/outside/{a,b}/**)`])).behavior === 'allow' && reads(outside('c'), withRules('alwaysAllowRules', [`Read(${ruleRoot(world)}/outside/{a,b}/**)`])).behavior === 'ask', ''],
     ['an Edit deny rule denies a write to both', writes(FIRST, withRules('alwaysDenyRules', ['Edit(src/{secret,vault}/**)'])) === 'deny' && writes(SECOND, withRules('alwaysDenyRules', ['Edit(src/{secret,vault}/**)'])) === 'deny' && writes(OPEN, withRules('alwaysDenyRules', ['Edit(src/{secret,vault}/**)'])) !== 'deny', ''],
     ['a Write deny rule the same', writes(FIRST, withRules('alwaysDenyRules', ['Write(src/{secret,vault}/**)'])) === 'deny' && writes(SECOND, withRules('alwaysDenyRules', ['Write(src/{secret,vault}/**)'])) === 'deny', ''],
-    ['an Edit allow rule allows a write to both of two folders outside, and not to a third', writes(outside('a'), withRules('alwaysAllowRules', [`Edit(//${world.replace(/^\/+/, '')}/outside/{a,b}/**)`])) === 'allow' && writes(outside('b'), withRules('alwaysAllowRules', [`Edit(//${world.replace(/^\/+/, '')}/outside/{a,b}/**)`])) === 'allow' && writes(outside('c'), withRules('alwaysAllowRules', [`Edit(//${world.replace(/^\/+/, '')}/outside/{a,b}/**)`])) !== 'allow', ''],
+    ['an Edit allow rule allows a write to both of two folders outside, and not to a third', writes(outside('a'), withRules('alwaysAllowRules', [`Edit(${ruleRoot(world)}/outside/{a,b}/**)`])) === 'allow' && writes(outside('b'), withRules('alwaysAllowRules', [`Edit(${ruleRoot(world)}/outside/{a,b}/**)`])) === 'allow' && writes(outside('c'), withRules('alwaysAllowRules', [`Edit(${ruleRoot(world)}/outside/{a,b}/**)`])) !== 'allow', ''],
   ]
   for (const [label, ok] of kinds) check(label, ok)
   const refused = reads(FIRST, withRules('alwaysDenyRules', ['Read(src/{secret,vault}/**)']))
@@ -162,7 +163,7 @@ let cells = 0
   const SPELLINGS: Array<[string, string]> = [
     ['relative', 'Read(src/{secret,vault}/**)'],
     ['from the root', 'Read(/src/{secret,vault}/**)'],
-    ['absolute', `Read(//${here}/src/{secret,vault}/**)`],
+    ['absolute', `Read(${ruleRoot(project)}/src/{secret,vault}/**)`],
     ['home', 'Read(~/project/src/{secret,vault}/**)'],
   ]
   for (const [spelling, rule] of SPELLINGS) {
@@ -216,7 +217,7 @@ console.log('validation never removes protection: a deny or ask rule the matcher
   mkdirSync(join(project, 'src/a0/a1/a2/a3/a4/a5/a6/a7'), { recursive: true })
   writeFileSync(join(project, 'src/a0/a1/a2/a3/a4/a5/a6/a7/a8'), 'x')
   check('with the deny rules that stayed in force: the file under the star inside a name is refused, and so is a path the rule past the bound was written for', reads(FIRST, withRules('alwaysDenyRules', ['Read(src/sec*ret/keys.ts)'])).behavior === 'deny' && reads(join(project, 'src/a0/a1/a2/a3/a4/a5/a6/a7/a8'), withRules('alwaysDenyRules', [nine])).behavior === 'deny' && reads(OPEN, inSession).behavior === 'allow', `${reads(FIRST, withRules('alwaysDenyRules', ['Read(src/sec*ret/keys.ts)'])).behavior} ${reads(join(project, 'src/a0/a1/a2/a3/a4/a5/a6/a7/a8'), withRules('alwaysDenyRules', [nine])).behavior}`)
-  check('an allow rule past the bound allows nothing it did not allow before', reads(outside('a'), withRules('alwaysAllowRules', [`Read(//${world.replace(/^\/+/, '')}/outside/${wide})`])).behavior === 'ask')
+  check('an allow rule past the bound allows nothing it did not allow before', reads(outside('a'), withRules('alwaysAllowRules', [`Read(${ruleRoot(world)}/outside/${wide})`])).behavior === 'ask')
   const verdict = validatePermissionRule(nine) as { valid: boolean; error?: string }
   check('the validator says of a rule past the bound why it is in doubt', verdict.valid === false && String(verdict.error).includes('expand to more than 256 patterns'), JSON.stringify(verdict))
   const judgedAsBefore = [validatePermissionRule('Read(src/**)'), validatePermissionRule('Read(src/sec*ret)'), validatePermissionRule('Read(*.ts)'), validatePermissionRule('Bash(git *)')] as Array<{ valid: boolean }>
