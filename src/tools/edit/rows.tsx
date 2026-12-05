@@ -6,11 +6,12 @@ import { isDenialResultText } from '../../engine/message-shapes/rejectionText.js
 import { FallbackToolUseRejectedMessage } from '../kit/FallbackToolUseRejectedMessage.js'
 import { EditDiff } from './EditDiff.js'
 import { consentContentWidth } from '../../permissions/cards/consentBodyBudget.js'
-import { EditUpdatedMessage } from './EditUpdatedMessage.js'
+import { EditUpdatedMessage, updatedHead } from './EditUpdatedMessage.js'
 import { FilePathLink } from '../kit/FilePathLink.js'
 import { HighlightedCode } from '../../screen/highlighted-code/HighlightedCode.js'
 import { MessageResponse } from '../kit/MessageResponse.js'
 import { useMercuryTokens } from '../../screen/widgets/useMercuryTokens.js'
+import type { SettledToolUseHead } from '../kit/tool.js'
 import { TOOL_SUMMARY_MAX_LENGTH } from '../kit/toolLimits.js'
 import { Text } from '../../screen/themedRenderer.js'
 import type { ToolResultBlockParam } from '../../engine/message-shapes/wire.js'
@@ -41,6 +42,14 @@ export function renderToolUseMessage(
   )
 }
 
+export function settledToolUseHead(
+  input: Partial<FileEditInput> | undefined,
+  output: FileEditOutput,
+): SettledToolUseHead | null {
+  if (output.noChange) return null
+  return updatedHead(input?.old_string === '' ? 'Created' : 'Updated', output.filePath, output.structuredPatch)
+}
+
 function NoChangeMessage({ filePath }: { filePath: string }): React.ReactNode {
   const tokens = useMercuryTokens()
   return (
@@ -55,7 +64,7 @@ function NoChangeMessage({ filePath }: { filePath: string }): React.ReactNode {
 export function renderToolResultMessage(
   output: FileEditOutput,
   _progressMessages: unknown,
-  { verbose, style }: { verbose: boolean; style?: 'condensed' | 'default' },
+  { verbose, style, isTranscriptMode }: { verbose: boolean; style?: 'condensed' | 'default'; isTranscriptMode?: boolean },
 ): React.ReactNode {
   if (output.noChange) {
     return <NoChangeMessage filePath={output.filePath} />
@@ -68,6 +77,7 @@ export function renderToolResultMessage(
       fileContent={output.originalFile}
       verbose={verbose}
       style={style === 'condensed' ? 'condensed' : undefined}
+      headSettles={!verbose && isTranscriptMode !== true}
     />
   )
 }
