@@ -736,6 +736,26 @@ try {
     const elsewhere = await runSignIn(borrower, surfaceFor({ where: join(proofHome, '.provider-secrets.json') }).ui)
     check('a file the module does not name is not read', !elsewhere.ok && elsewhere.words === `Walker Provider reads only the files it names (${borrowedFile}); ${join(proofHome, '.provider-secrets.json')} is not one of them.`, elsewhere.words)
     store.forgetSignIn('walker-borrower')
+    const cacheFile = join(walkerHome, '.walker-cli', 'cache', 'a1b2c3.json')
+    mkdirSync(join(walkerHome, '.walker-cli', 'cache'))
+    writeFileSync(cacheFile, JSON.stringify({ token: 'walker-cached-0001-zz' }))
+    standIns.secrets.add('walker-cached-0001-zz')
+    const learner = (learnt: string | undefined): SignIn => ({
+      ...borrower,
+      id: 'walker-cache',
+      borrows: { whose: 'the Walker CLI', paths: ({ home, fields }) => (/^[0-9a-f]{6}\.json$/.test(fields.cache ?? '') ? [join(home, '.walker-cli', 'cache', fields.cache!)] : []) },
+      start: async (_ui, io) => {
+        if (learnt !== undefined) io.field('cache', learnt)
+        const text = io.readFile(join(io.home, '.walker-cli', 'cache', 'a1b2c3.json'))
+        if (text === undefined) throw new Error('the Walker CLI keeps no cache')
+        return { accessToken: (JSON.parse(text) as { token: string }).token, fields: { region: 'us' } }
+      },
+    })
+    const unlearnt = await runSignIn(learner(undefined), surfaceFor().ui)
+    const misfit = await runSignIn(learner('../credentials.json'), surfaceFor().ui)
+    const learntRun = await runSignIn(learner('a1b2c3.json'), surfaceFor().ui)
+    check('a file whose name a module learns is read only once io.field has named it, and a name that does not fit the module\'s own pattern names no file', !unlearnt.ok && unlearnt.words === `Walker Provider reads only the files it names (none); ${cacheFile} is not one of them.` && !misfit.ok && misfit.words === unlearnt.words && learntRun.ok && stored('walker-cache')?.login?.accessToken === 'walker-cached-0001-zz', `${unlearnt.words} · ${misfit.words} · ${learntRun.words} — readFile in src/models/sign-in/slot/io.ts hands borrows.paths the fields the guard reads`)
+    store.forgetSignIn('walker-cache')
   }
   {
     const port = await new Promise<number>(resolve => {
