@@ -11,7 +11,7 @@ import type { LocalServerKind } from '../roads/local/localDiscovery.js'
 import { gibWords, tokensWords } from '../local-server/localServerMemory.js'
 import { GGUF_CACHE_WORDS, ggufOptionWords, readGgufMachine, type GgufMachine } from './ggufFit.js'
 import { adoptGgufOnDisk, GGUF_FOUND_WORDS, ggufOnDisk, type FoundGguf } from './ggufFound.js'
-import { bankGgufModel, folderGgufModel, ggufChoices, ggufModelName, ggufPlanOf, ggufRowName, localGgufHeaders, withProjector, type GgufChoice, type GgufModel, type GgufSizing } from './ggufModels.js'
+import { bankGgufModel, folderGgufModel, ggufCarriesDraftHead, ggufChoices, ggufModelName, ggufPlanOf, ggufRowName, localGgufHeaders, withProjector, type GgufChoice, type GgufModel, type GgufSizing } from './ggufModels.js'
 import { GGUF_RECOVERY_PAUSES_MS, ggufGaveUpWords, ggufRestartedWords, ggufRestartWords } from './ggufFault.js'
 import { ggufComputeFault, ggufGpuMemorySaid } from './ggufRecover.js'
 import { availableGgufMemory, GGUF_IDLE_SECONDS, ggufServerPlan, startGgufServer, stopGgufServer, type GgufServerIo } from './ggufServer.js'
@@ -58,7 +58,9 @@ const waiting: Readonly<Record<SetupLine, string>> = { model: 'reading the file'
 function windowChoiceWords(model: GgufModel, choice: GgufChoice): { words: string; short: string } {
   if (choice.kind === 'derived') return { words: `${choice.option.window.toLocaleString('en-US')} tokens ${GGUF_CACHE_WORDS[choice.option.cache]}`, short: ggufOptionWords(choice.option) }
   const window = model.fit!.window.toLocaleString('en-US')
-  return { words: `${window} tokens at full precision with the draft head, as before`, short: `${window} as before` }
+  const head = ggufCarriesDraftHead(model) ? ' with the draft head' : ''
+  if (model.derived === undefined) return { words: `${window} tokens ${GGUF_CACHE_WORDS.f16}${head}`, short: `${window} ${GGUF_CACHE_WORDS.f16}${head}` }
+  return { words: `${window} tokens ${GGUF_CACHE_WORDS.f16}${head}, as before`, short: `${window} as before` }
 }
 
 function choiceValue(choice: GgufChoice): string {
