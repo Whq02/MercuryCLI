@@ -1,10 +1,12 @@
 import * as all from './all.js'
 import type { SignIn } from './signIn.js'
 
-const byId: ReadonlyMap<string, SignIn> = new Map(Object.values(all).map(signIn => [signIn.id, signIn]))
+const listed: readonly SignIn[] = Object.values(all)
+const byId: ReadonlyMap<string, SignIn> = new Map(listed.map(signIn => [signIn.id, signIn]))
+const storeNames: ReadonlyMap<string, string> = new Map(listed.map(signIn => [signIn.id, `.signin-${signIn.id}-auth.json`]))
 
 export function signIns(): readonly SignIn[] {
-  return [...byId.values()]
+  return listed
 }
 
 export function signInOf(id: string): SignIn | undefined {
@@ -20,7 +22,7 @@ export function signInSharedEnvNames(): readonly string[] {
 }
 
 export function signInStoreName(id: string): string {
-  return `.signin-${id}-auth.json`
+  return storeNames.get(id) ?? `.signin-${id}-auth.json`
 }
 
 export function signInStoreIds(): readonly string[] {

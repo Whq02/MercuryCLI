@@ -111,11 +111,13 @@ async function listenForCode(run: Flow, redirect: Loopback, state: string, arriv
   return { port, end: () => answers.end() }
 }
 
-function codeOf(pasted: string, state: string, label: string): string {
+function codeOf(pasted: string, state: string, label: string, pkce: boolean): string {
   const text = pasted.trim()
-  const url = /:\/\/|\?/.test(text) && URL.canParse(text) ? new URL(text) : undefined
+  const query = !text.includes('://') && /(?:^|[?&])(?:code|error)=/.test(text) ? text.replace(/^\?/, '') : undefined
+  const url = query !== undefined ? new URL(`https://pasted.invalid/?${query}`) : /:\/\/|\?/.test(text) && URL.canParse(text) ? new URL(text) : undefined
   const refused = url?.searchParams.get('error')
   if (refused) throw new Error(`${label} refused the sign-in in the browser (${refused}); start it again.`)
+  if (url === undefined && !pkce && !text.includes('#')) throw new Error(`Paste the whole address the browser ended on: a code alone does not say which sign-in it belongs to. Start the ${label} sign-in again.`)
   const code = url === undefined ? text.split('#')[0]! : url.searchParams.get('code') ?? ''
   const echoed = url === undefined ? text.split('#')[1] ?? state : url.searchParams.get('state')
   if (code === '') throw new Error(`No code was found in what was pasted; start the ${label} sign-in again.`)
@@ -151,7 +153,7 @@ async function browserGrant(run: Flow, grant: BrowserGrant): Promise<GrantAnswer
     ui
       .ask({ name: 'redirected', label: listener === undefined ? 'Paste the address the browser ended on, or its code' : 'If the browser cannot return here, paste the address it ended on', secret: true, optional: listener !== undefined }, withdrawn.signal)
       .then(text => {
-        if (text.trim() !== '') arrives.take(codeOf(text, state, label))
+        if (text.trim() !== '') arrives.take(codeOf(text, state, label, verifier !== undefined))
       })
       .catch(arrives.fail)
     const code = await withDeadline(arrives.code, Number.POSITIVE_INFINITY, stopped, { signal: ui.signal, onAbort: stopped })

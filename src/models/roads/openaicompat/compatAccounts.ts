@@ -5,10 +5,10 @@ import { readStoredCompatApiKey, storedCompatKeyNames } from '../../sign-in/acco
 import { configuredProviderKeyCommand, resolveProviderKeyCommand } from '../providerKeyCommand.js'
 import { COMPAT_MODEL_PREFIX } from '../idSpaces.js'
 import { keyHostAlsoAt, keyHostById, keyHosts, type KeyHost } from '../../hosts/keyHost.js'
-import { signInOf, signIns } from '../../sign-in/slot/list.js'
+import { signInOf } from '../../sign-in/slot/list.js'
 import type { SignIn } from '../../sign-in/slot/signIn.js'
 import { neededWords } from '../../sign-in/slot/words.js'
-import { signInEndpoint, signedInWords, standingSignIn } from '../../sign-in/slot/store.js'
+import { signInEndpoints, signedInWords, standingSignIn } from '../../sign-in/slot/store.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
@@ -62,7 +62,7 @@ export function configuredCompatEndpoints(env: NodeJS.ProcessEnv = hostEnv()): C
     if (!stored.includes(host.id) && keyHostEnvKey(host, env) === undefined && !env[compatKeyEnvName(host.id)]?.trim()) continue
     hosts.push({ name: host.id, named: true, builtIn: true, baseUrl: address ?? host.baseUrl, label: host.label, models: [], dialect: host.dialect, ...(host.headers ? { headers: { ...host.headers } } : {}), ...(host.sessionAffinityHeader ? { sessionAffinityHeader: host.sessionAffinityHeader } : {}) })
   }
-  const signedIn = signIns().flatMap(signIn => (configured.some(endpoint => endpoint.name === signIn.id) ? [] : signInEndpoint(signIn, env) ?? []))
+  const signedIn = signInEndpoints(env, id => configured.some(endpoint => endpoint.name === id))
   return hosts.length === 0 && chosen.size === 0 && signedIn.length === 0 ? configured : [...configured.filter(endpoint => !chosen.has(endpoint.name)), ...hosts, ...signedIn]
 }
 

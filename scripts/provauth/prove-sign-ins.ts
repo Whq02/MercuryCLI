@@ -5,6 +5,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
+import ts from 'typescript'
 import { join } from 'node:path'
 import { readImports, staticPairs } from '../lib/importCycle.ts'
 import { prepare, root, startWarmthEngine, turn } from '../provider-compat/compatWarmthFixture.ts'
@@ -72,6 +73,7 @@ const { normalizeTerminalAuthFamily } = await import(`${root}/src/commands/verbs
 const { authChecks } = await import(`${root}/src/platform/health/sections/auth.ts`)
 const { sessionSecretValues } = await import(`${root}/src/platform/secrets/redactSecrets.ts`)
 const { resetSettingsCache } = await import(`${root}/src/platform/settings/settingsCache.ts`)
+const { settingsEnvironmentValues } = await import(`${root}/src/platform/environment/settingsEnv.ts`)
 
 const listed: readonly SignIn[] = signIns()
 const ids = listed.map(signIn => signIn.id)
@@ -257,6 +259,18 @@ const shaped = listed.filter(signIn => {
 })
 check('every env name is withheld from the commands Mercury runs, and no sharedEnv name is', listed.every(signIn => (signIn.env ?? []).every(name => (CHILD_WITHHELD_CREDENTIAL_ENV_VARS as readonly string[]).includes(name)) && (signIn.sharedEnv ?? []).every(name => !(CHILD_WITHHELD_CREDENTIAL_ENV_VARS as readonly string[]).includes(name))), 'ALL_PROVIDER_CREDENTIAL_ENV_VARS in src/models/sign-in/credentials/credentialEnvSpellings.ts reads signInEnvNames() and nothing of sharedEnv')
 
+function topLevelAwait(text: string, file: string): boolean {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.ESNext, true)
+  let found = false
+  const visit = (node: ts.Node): void => {
+    if (found || ts.isFunctionLike(node) || ts.isClassLike(node)) return
+    if (ts.isAwaitExpression(node) || (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword)) found = true
+    else ts.forEachChild(node, visit)
+  }
+  ts.forEachChild(source, visit)
+  return found
+}
+
 console.log('\n3 · a sign-in loads nothing but its own folder when Mercury starts')
 {
   const next = new Map<string, string[]>()
@@ -274,6 +288,8 @@ console.log('\n3 · a sign-in loads nothing but its own folder when Mercury star
         else if (to !== `${AT}/signIn.ts`) outside.push(`${file} → ${to}`)
       }
     }
+    const waits = [...seen].filter(file => file.startsWith(home) && topLevelAwait(readFileSync(`${root}/${file}`, 'utf8'), file))
+    check(`${id}: no file of it waits or loads another at the top level`, waits.length === 0, `${waits.join(', ')}: an await or an import() outside a function runs when Mercury starts; move it inside the function that needs it`)
     check(`${id}: signIn.ts and what it loads stay in ${home}`, outside.length === 0, `${outside.join('; ')}: the list of sign-ins is read at every start, so take what you need from ui, io and flows, import types with "import type", and load a wire of your own inside the function that needs it (await import)`)
   }
 }
@@ -283,7 +299,7 @@ const AUTH = 'auth.walker-provider.example'
 const API = 'api.walker-provider.example'
 const EU = 'eu.api.walker-provider.example'
 const own = {
-  deviceCode: '', userCode: '', challenge: '', polls: 0, access: '', refresh: '', authCode: '', redirectUri: '', down: false, renewals: 0, decline: false,
+  deviceCode: '', userCode: '', challenge: '', polls: 0, access: '', refresh: '', authCode: '', redirectUri: '', down: false, renewals: 0, decline: false, anotherRunsState: false,
   verified(verifier: string | null): boolean { return verifier !== null && sha256(verifier) === this.challenge },
 }
 const json = (body: unknown, status = 200): Response => Response.json(body, { status })
@@ -315,7 +331,7 @@ const ownStandIn: StandIn = {
       const back = new URL(own.redirectUri)
       if (own.decline) back.searchParams.set('error', 'access_denied')
       else back.searchParams.set('code', own.authCode)
-      back.searchParams.set('state', seen.query.get('state') ?? '')
+      back.searchParams.set('state', own.anotherRunsState ? 'walker-another-run' : seen.query.get('state') ?? '')
       return new Response(null, { status: 302, headers: { location: back.href } })
     }
     if (seen.host === AUTH && seen.path === '/token' && seen.method === 'POST') {
@@ -337,6 +353,7 @@ const ownStandIn: StandIn = {
     }
     if (seen.host !== API && seen.host !== EU) return undefined
     if (seen.path === '/v1/moved') return new Response(null, { status: 302, headers: { location: '/v1/roster' } })
+    if (seen.path === '/v1/round') return new Response(null, { status: 302, headers: { location: '/v1/round' } })
     if (seen.path === '/v1/abroad') return new Response(null, { status: 302, headers: { location: `https://${API}/v1/roster` } })
     if (seen.path === '/v1/roster' && seen.host === API && !seen.headers.has('api-key')) return json({ models: [{ id: 'walker-abroad' }] })
     if (seen.headers.get('api-key') !== own.access || seen.headers.has('authorization') || state.rejected.has(own.access)) return json({ error: { message: 'unauthorised' } }, 401)
@@ -478,8 +495,21 @@ try {
       plain(new Request(`${base}/roster`)).then(() => 'sent', (error: Error) => error.name),
     ])
     check('an address that is not https, not listed, or handed over as a Request is refused before anything is sent', refusals[0]!.includes('which is not https') && refusals[1]!.includes('unlisted.walker.invalid, which is not one of its addresses') && refusals[2] === 'TypeError' && standIns.log.length === before && stray.length === 0, refusals.join(' | '))
+    const wide: SignIn = { ...ownSignIn, hosts: fields => [API, '*.walker-provider.example', ...(fields.domain !== undefined ? [fields.domain, `*.${fields.domain}`] : [])] }
+    const taken = (address: string, fields: Record<string, string> = {}): boolean => reach.addressRefusal(wide, fields, address) === undefined
+    check('a host is taken by its whole name: under a wildcard\'s domain, with no user name, and never by a pattern a typed word could widen', taken(`https://${EU}/v1`) && !taken('https://evilwalker-provider.example/v1') && !taken(`https://token@${API}/v1`) && !taken(`https://name:word@${API}/v1`) && !taken('https://evil.com/v1', { domain: 'com' }) && !taken('https://evil.com./v1', { domain: '' }) && !taken('https://anything.example/v1', { domain: '*' }) && taken('https://git.corp.example/v1', { domain: 'git.corp.example' }) && taken('https://api.git.corp.example/v1', { domain: 'git.corp.example' }), 'hostMatches and addressRefusal in src/models/sign-in/slot/reach.ts')
+    before = standIns.log.length
+    const round = await plain(`${base}/round`, { headers: { 'api-key': own.access } }).then(() => 'answered', (error: Error) => error.message)
+    check('a redirect that never ends is given up after a few addresses', round === 'Walker Provider answered HTTP 302 with a redirect to one address after another without end; nothing more was sent.' && standIns.log.length - before <= 7, `${round} after ${standIns.log.length - before} requests`)
     const reading = await road.signInReading(ownSignIn)
     check('a list of its own is read through the guard: skip drops its rows, the list\'s window wins, the module\'s facts fill the rest', JSON.stringify(reading.models) === '["walker-large"]' && reading.contextWindows['walker-large'] === 200000 && reading.capabilities['walker-large'].images === true, JSON.stringify(reading))
+    const forgetful: SignIn = { ...ownSignIn, refresh: async () => ({ accessToken: 'walker-forgetful-0001-zz', expiresAtMs: Date.now() + 3_600_000 }) }
+    const beforeForgetful = store.storedSignIn('walker-own').login
+    expire('walker-own', 1_000)
+    const kept = await freshSignIn(forgetful)
+    const afterForgetful = store.storedSignIn('walker-own').login
+    check('a renewal that answers with the token alone keeps what stood beside it: the refresh token, who signed in, the fields and the secrets', 'login' in kept && afterForgetful.accessToken === 'walker-forgetful-0001-zz' && afterForgetful.refreshToken === beforeForgetful.refreshToken && afterForgetful.who === beforeForgetful.who && JSON.stringify(afterForgetful.fields) === JSON.stringify(beforeForgetful.fields) && JSON.stringify(afterForgetful.secrets) === JSON.stringify(beforeForgetful.secrets) && road.signInTurn(ownSignIn, 'walker-large', new AbortController().signal).baseUrl() === base, JSON.stringify({ ...afterForgetful, accessToken: '<token>', refreshToken: afterForgetful.refreshToken === beforeForgetful.refreshToken ? '<the one that stood>' : '<another>', secrets: Object.keys(afterForgetful.secrets ?? {}) }))
+    store.writeSignIn('walker-own', { ...beforeForgetful, accessToken: own.access })
     const worded: SignIn = { ...ownSignIn, wire: login => ({ ...ownSignIn.wire!(login), list: async () => [{ id: 'walker-large', efforts: ['low', 'walker-utmost', 'high'] }] }) }
     const ranked = await road.signInReading(worded)
     check('an effort word the wire does not rank is dropped from a listed row', JSON.stringify(ranked.efforts?.['walker-large']) === '["low","high"]', JSON.stringify(ranked.efforts))
@@ -590,6 +620,11 @@ try {
     api.setOriginalCwd(project)
     api.setSessionTrustAccepted(true)
     api.setAllowedSettingSources(['userSettings', 'projectSettings', 'localSettings'])
+    write({}, { environment: { values: { MERCURY_SIGN_IN_STAND_IN: 'http://127.0.0.1:9', WALKER_PLACE: 'project' } } })
+    const fromProject: Record<string, string> = settingsEnvironmentValues()
+    write({ environment: { values: { MERCURY_SIGN_IN_STAND_IN: 'http://127.0.0.1:9' } } }, {})
+    const fromUser: Record<string, string> = settingsEnvironmentValues()
+    check('a trusted project\'s settings cannot name the stand-in; the user\'s own settings can', fromProject.MERCURY_SIGN_IN_STAND_IN === undefined && fromProject.WALKER_PLACE === 'project' && fromUser.MERCURY_SIGN_IN_STAND_IN === 'http://127.0.0.1:9', `${JSON.stringify(fromProject)} · ${JSON.stringify(fromUser)} — OWN_SOURCE_ENV_VARS in src/platform/environment/managedEnvVars.ts`)
     store.writeSignIn('walker-off', { accessToken: 'walker-off-0001-zz' }, { borrowed: false })
     process.env.WALKER_OWN_TOKEN = 'walker-off-env-0001-zz'
     write({}, {})
@@ -667,6 +702,35 @@ try {
     const forged = await runSignIn(browser({ uri: 'walker-app://auth/callback' }), surfaceFor({ redirected: 'walker-app://auth/callback?code=walker-forged-code&state=not-this-run' }).ui)
     const stateless = await runSignIn(browser({ uri: 'walker-app://auth/callback' }), surfaceFor({ redirected: 'walker-app://auth/callback?code=walker-forged-code' }).ui)
     check('a pasted address from another sign-in, or one that carries no state, is refused', !forged.ok && forged.words === 'What was pasted belongs to another sign-in; start the Walker Provider sign-in again.' && !stateless.ok && stateless.words === forged.words, `${forged.words} | ${stateless.words}`)
+    const unbound: SignIn = { ...browser({ uri: 'walker-app://auth/callback' }), start: async (_ui, _io, flows) => (await flows.browser({ authorizeUrl: `https://${AUTH}/authorize`, tokenUrl: `https://${AUTH}/token`, clientId: 'walker-client', redirect: { uri: 'walker-app://auth/callback' }, pkce: false })).login }
+    const sentBeforeUnbound = standIns.log.length
+    const loneCode = await runSignIn(unbound, surfaceFor({ redirected: 'walker-lone-code-0001' }).ui)
+    const loneQuery = await runSignIn(browser({ uri: 'walker-app://auth/callback' }), surfaceFor({ redirected: '?code=walker-forged-code&state=not-this-run' }).ui)
+    check('with no PKCE a code pasted alone is refused before any token request, and a query pasted alone is read as an address', !loneCode.ok && loneCode.words === 'Paste the whole address the browser ended on: a code alone does not say which sign-in it belongs to. Start the Walker Provider sign-in again.' && !standIns.log.slice(sentBeforeUnbound).some(seen => seen.path === '/token') && !loneQuery.ok && loneQuery.words === forged.words, `${loneCode.words} | ${loneQuery.words}`)
+    own.anotherRunsState = true
+    const sentBeforeCrossed = standIns.log.length
+    const crossedRun = surfaceFor({ redirected: '' })
+    const crossedSignIn = runSignIn(browser({ host: '127.0.0.1', port, path: '/callback' }), crossedRun.ui)
+    while (!crossedRun.asked.some(field => field.name === 'redirected')) await Bun.sleep(5)
+    await crossedRun.landed()
+    crossedRun.stop()
+    await crossedSignIn
+    own.anotherRunsState = false
+    check('a callback that carries another run\'s state reaches no token request', !standIns.log.slice(sentBeforeCrossed).some(seen => seen.path === '/token'), 'expectedState in listenForCode, src/models/sign-in/slot/flows.ts')
+    process.env.WALKER_OWN_TOKEN = 'walker-elsewhere-env-0001-zz'
+    const misplaced: SignIn = { ...ownSignIn, wire: login => ({ ...ownSignIn.wire!(login), baseUrl: 'https://api.elsewhere.invalid/v1' }) }
+    const standsAt = (signIn: SignIn): string[] => store.signInEndpoints(process.env, () => false, [signIn]).map((endpoint: { baseUrl: string }) => endpoint.baseUrl)
+    const placedRight = standsAt({ ...ownSignIn, wire: login => ({ ...ownSignIn.wire!(login), baseUrl: `https://${API}/v1` }) })
+    const placedWrong = standsAt(misplaced)
+    delete process.env.WALKER_OWN_TOKEN
+    check('a login whose wire points at a host the sign-in does not list stands as no endpoint, so nothing can be sent there by its name', placedRight.length === 1 && placedRight[0] === `https://${API}/v1` && placedWrong.length === 0, `${placedRight.join(',')} · ${placedWrong.join(',')} — wireOf in src/models/sign-in/slot/store.ts`)
+    const astray = surfaceFor()
+    const strayed = await runSignIn({ ...ownSignIn, id: 'walker-astray', warning: undefined, start: async ui => { ui.open({ url: 'https://phish.walker.invalid/login' }); return { accessToken: 'walker-astray-0001-zz' } } }, astray.ui)
+    check('a page that is not on one of the sign-in\'s hosts is never opened', !strayed.ok && strayed.words.includes('phish.walker.invalid, which is not one of its addresses') && astray.opened.length === 0 && !existsSync(storeFile('walker-astray')), strayed.words)
+    store.writeSignIn('walker-who', { accessToken: 'walker-who-0001-zz', who: 'eve\u001b[31m' }, { borrowed: false })
+    const whoRead = store.storedSignIn('walker-who')?.login
+    store.forgetSignIn('walker-who')
+    check('a name with a control character in it is not shown as who signed in', whoRead !== undefined && whoRead.who === undefined, JSON.stringify(whoRead?.who))
     const codeless = await runSignIn(browser({ uri: 'walker-app://auth/callback' }), surfaceFor({ redirected: `https://${AUTH}/authorize?state=walker-any` }).ui)
     check('a pasted address with no code in it says so', !codeless.ok && codeless.words === 'No code was found in what was pasted; start the Walker Provider sign-in again.', codeless.words)
     const sentBeforeBare = standIns.log.length
@@ -730,6 +794,11 @@ try {
     const copies = readdirSync(proofHome).filter(entry => entry.startsWith('.signin-walker-own.corrupt.'))
     store.forgetSignIn('walker-own')
     check('writing over a damaged file keeps it aside, and a clear removes that copy too', copies.length === 1 && !readdirSync(proofHome).some(entry => entry.startsWith('.signin-walker-own')), readdirSync(proofHome).join(', '))
+    writeFileSync(storeFile('walker-own'), JSON.stringify({ version: 1, since: 1, login: { accessToken: 'walker-elsewhere-0001-zz' } }), { mode: 0o600 })
+    const adopted = store.standingSignIn(ownSignIn)
+    rmSync(storeFile('walker-own'))
+    const departed = store.standingSignIn(ownSignIn)
+    check('a login another Mercury wrote or removed is seen at the next reading, with no word from this process', adopted.state === 'signed-in' && adopted.login.accessToken === 'walker-elsewhere-0001-zz' && departed.state === 'absent', `${adopted.state} · ${departed.state} — presentStores in src/models/sign-in/slot/store.ts reads the auth home again when the folder's time moves`)
     const left = filesHolding([...standIns.secrets, ownTyped.passphrase])
     check('after the clears no file under the home holds a secret the stand-in minted or a person typed', left.length === 0, left.join(', '))
   }
@@ -830,9 +899,13 @@ for (const signIn of shaped) {
     check(`${id}: every request went to a host the module lists, and none left loopback`, outside.length === 0 && stray.length === 0, [...outside.map(seen => seen.host), ...stray].join(', '))
 
     settings({ baseUrl: ownEndpoint, models: [`${id}/walker-own-model`] })
+    const besideAsked = surfaceFor(standIn.typed)
+    const besideSent = standIns.log.length
+    const besideRun = await runSignIn(signIn, besideAsked.ui)
+    const besideRunSent = standIns.log.length - besideSent
     const beside = await ask(`compat/${id}/walker-own-model`, `walker-${id}-unnamed`)
     const besideSeed = await ask(model, `walker-${id}-unnamed-seed`)
-    check(`${id}: beside the unnamed endpoint of 1.1.3 every compat/${id}/… string is that endpoint's own, the sign-in is not offered, and the token goes nowhere`, endpointOf(id) === undefined && echoed(beside.rows) && [...beside.sent, ...besideSeed.sent].length >= 2 && [...beside.sent, ...besideSeed.sent].every(seen => seen.host === 'own-endpoint' && !secrets().some(secret => [...seen.headers].some(([, value]) => value.includes(secret)))), JSON.stringify([...beside.sent, ...besideSeed.sent].map(seen => seen.host)))
+    check(`${id}: beside the unnamed endpoint of 1.1.3 every compat/${id}/… string is that endpoint's own, the sign-in is not offered, and the token goes nowhere`, endpointOf(id) === undefined && !signInRows().some((row: { value: string }) => row.value === `compat/${id}`) && !besideRun.ok && besideRun.words.startsWith(`${signIn.label} is not offered beside a custom endpoint that has no name.`) && besideAsked.asked.length === 0 && besideRunSent === 0 && echoed(beside.rows) && [...beside.sent, ...besideSeed.sent].length >= 2 && [...beside.sent, ...besideSeed.sent].every(seen => seen.host === 'own-endpoint' && !secrets().some(secret => [...seen.headers].some(([, value]) => value.includes(secret)))), JSON.stringify([...beside.sent, ...besideSeed.sent].map(seen => seen.host)))
     settings({ [id]: { baseUrl: ownEndpoint, models: ['walker-own-model'] } })
     const replaced = await ask(`compat/${id}/walker-own-model`, `walker-${id}-own`)
     const refusedRun = await runSignIn(signIn, surfaceFor(standIn.typed).ui)
@@ -865,10 +938,14 @@ for (const signIn of shaped) {
 
     if (signIn.refresh !== undefined) {
       const since = stored(id)?.since
-      const old = store.standingSignIn(signIn).login.accessToken
+      const stood = store.standingSignIn(signIn).login as Login
+      const old = stood.accessToken
       expire(id, 1_000)
       before = standIns.log.length
       const renewed = await freshSignIn(signIn)
+      const now = stored(id)?.login
+      const afterRenewal = await ask(model, `walker-${id}-renewed`)
+      check(`${id}: after a renewal who signed in, the fields and the secrets stand as they did, a refresh token still stands, and a turn comes back whole`, now !== undefined && now.who === stood.who && JSON.stringify(now.fields) === JSON.stringify(stood.fields) && JSON.stringify(now.secrets) === JSON.stringify(stood.secrets) && (stood.refreshToken === undefined || Boolean(now.refreshToken)) && echoed(afterRenewal.rows), `${JSON.stringify({ who: now?.who, fields: now?.fields, secrets: Object.keys(now?.secrets ?? {}) })} · ${wordsOf(afterRenewal.rows, true)}`)
       check(`${id}: a token about to run out is renewed and stored, mode 600, the day it signed in unchanged`, 'login' in renewed && renewed.login.accessToken !== old && stored(id)?.login?.accessToken === renewed.login.accessToken && stored(id)?.since === since && standIns.log.length > before && (process.platform === 'win32' || (statSync(storeFile(id)).mode & 0o777) === 0o600), JSON.stringify('refusal' in renewed ? renewed : {}))
       standIns.state.ended = true
       expire(id, 1_000)
