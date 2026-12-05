@@ -731,4 +731,20 @@ async def item9_property_names_and_interrupt_fold():
 
 
 asyncio.run(check('item 9 propertyNames validation and reasoning_output_tokens fold', item9_property_names_and_interrupt_fold))
+
+
+async def minimal_environment():
+    with tempfile.TemporaryDirectory(prefix='sdk-minimal-env-') as directory:
+        entry = Path(directory).resolve() / 'entry.mjs'
+        entry.write_text('console.log(' + repr(json.dumps(session_row)) + '); console.log(' + repr(json.dumps(outcome)) + ')')
+        node = shutil.which('node'); assert node, 'node on PATH'
+        task = await sdk.run('x', mercury=[node, str(entry)], env={'PATH': str(Path(node).parent)})
+        assert (await task.outcome)['status'] == 'completed'
+    from mercury_cli_sdk.client import child_env
+    assert child_env({'PATH': 'p', 'SYSTEMROOT': 'D:\\Win'}, 'win32') == {'PATH': 'p', 'SYSTEMROOT': 'D:\\Win'}, 'a value the caller set is kept, whatever its case'
+    assert child_env({'PATH': 'p'}, 'linux') == {'PATH': 'p'} and child_env(None, 'win32') is None, 'nothing changes off Windows, nor for a caller who gives no env'
+    if 'SystemRoot' in os.environ: assert child_env({'PATH': 'p'}, 'win32') == {'PATH': 'p', 'SystemRoot': os.environ['SystemRoot']}
+
+
+asyncio.run(check('a caller env that names no SystemRoot still starts the CLI on Windows: the SDK carries its own SystemRoot to the child, keeps a value the caller set, and changes nothing off Windows', minimal_environment))
 if failures: raise SystemExit(1)

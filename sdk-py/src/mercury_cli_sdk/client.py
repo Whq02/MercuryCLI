@@ -209,7 +209,8 @@ def _end_live_children() -> None:
 
 
 atexit.register(_end_live_children)
-if hasattr(os, 'register_at_fork'): os.register_at_fork(after_in_child=_reset_after_fork)
+_register_at_fork = getattr(os, 'register_at_fork', None)
+if _register_at_fork is not None: _register_at_fork(after_in_child=_reset_after_fork)
 
 
 def track(child: asyncio.subprocess.Process) -> None:
@@ -279,10 +280,17 @@ async def end_child(child: asyncio.subprocess.Process) -> int:
         return await child.wait()
 
 
+def child_env(env: dict[str, str] | None, platform: str | None = None) -> dict[str, str] | None:
+    win = WINDOWS if platform is None else platform == 'win32'
+    if env is None or not win or any(key.upper() == 'SYSTEMROOT' for key in env): return env
+    root = os.environ.get('SystemRoot')
+    return env if root is None else {**env, 'SystemRoot': root}
+
+
 async def spawn(args: list[str], options: RunOptions) -> asyncio.subprocess.Process:
     if options.cwd is not None and not os.path.isdir(options.cwd): raise MercurySpawnError(args[0], f'the working directory does not exist: {options.cwd}')
     try:
-        child = await asyncio.create_subprocess_exec(*args, cwd=options.cwd, env=options.env, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, limit=MAX_LINE_BYTES)
+        child = await asyncio.create_subprocess_exec(*args, cwd=options.cwd, env=child_env(options.env), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, limit=MAX_LINE_BYTES)
     except OSError as error:
         raise MercurySpawnError(args[0], error) from error
     track(child)
