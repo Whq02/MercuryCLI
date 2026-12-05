@@ -12,16 +12,17 @@ import type { HostRetune, HostTunePreferences } from './tune.js'
 import { releaseHostHuggingfaceCredential, type HostHuggingfaceCredential } from './jobCredentials.js'
 import type { WeightsSource } from './weightsSource.js'
 import type { HostEngineDeathFacts } from '../../commands/llmhost/words.js'
+import type { HostVendorId } from './vendors/client.js'
 
 export interface HostRecord {
-  vendor?: 'runpod' | 'vast' | 'lambda' | 'huggingface' | 'hyperstack' | 'verda' | 'digitalocean'
+  vendor?: HostVendorId
   id: string; name: string; recipe: string; price: number; startedAt: string; status: string
   machineId?: string
   externalJob?: string
   target?: SshTarget; localPort?: number; provider?: string
   sessionId?: string; workspace?: string; sshKey?: string; apiBaseUrl?: string; spendUSD?: number; stopRequestedAt?: number
   jobKind?: 'setup' | 'watch' | 'bank'; maxPrice?: number; pollIntervalMs?: number; pollWindowMs?: number; rateLimit?: string; watchedFrom?: string; creating?: string
-  watchVendors?: ('runpod' | 'vast' | 'lambda' | 'huggingface' | 'hyperstack' | 'verda' | 'digitalocean')[]
+  watchVendors?: HostVendorId[]
   bankTask?: 'bank' | 'verify'; bankFolder?: string
   huggingfaceCredential?: HostHuggingfaceCredential
   jobState?: 'queued' | 'starting' | 'running' | 'ready' | 'paused' | 'failed' | 'stopped'

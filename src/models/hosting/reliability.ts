@@ -6,8 +6,9 @@ import { hostMachineName } from '../../commands/llmhost/words.js'
 import { hostDirectory } from './store.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import type { HostOffer } from './runpod.js'
-import type { HostVendor } from './vendors/vendor.js'
+import { HOST_VENDOR_INFO, type HostVendor } from './vendors/vendor.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { keysOf } from '../../platform/primitives/entriesOf.js'
 
 
 type HostVendorId = HostVendor['vendor']
@@ -21,7 +22,7 @@ export interface HostMachineTrouble { rank: 0 | 1; words: string; drops: number;
 const idPattern = /^[a-zA-Z0-9_-]+$/
 const outageSchema = z.object({ at: z.string(), closedAt: z.string().optional(), reconnects: z.number().int().nonnegative(), outcome: z.enum(['reconnecting', 'recovered', 'lost']), why: z.string() })
 const observationSchema = z.object({
-  vendor: z.enum(['runpod', 'vast', 'lambda', 'huggingface', 'hyperstack', 'verda', 'digitalocean']), rental: z.string().regex(idPattern), name: z.string().optional(), machineId: z.string().min(1).optional(),
+  vendor: z.enum(keysOf(HOST_VENDOR_INFO)), rental: z.string().regex(idPattern), name: z.string().optional(), machineId: z.string().min(1).optional(),
   outages: z.array(outageSchema),
 })
 export type HostLinkOutage = z.infer<typeof outageSchema>

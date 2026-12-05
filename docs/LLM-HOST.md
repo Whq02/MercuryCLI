@@ -1,6 +1,6 @@
 # Run or connect a model: `/llmhost` and `mercury host`
 
-<!-- answers: Search Hugging Face or pick a shipped recipe in `/llmhost`, bank weights and mirror Runpod volumes, rent a GPU (Runpod, Vast.ai, Lambda, Hugging Face, Hyperstack, Verda or DigitalOcean), run `mercury host`, or connect a running server. -->
+<!-- answers: Search Hugging Face or pick a shipped recipe in `/llmhost`, bank weights and mirror Runpod volumes, rent a GPU (Runpod, Vast.ai, Lambda, Hugging Face, Hyperstack, Verda, DigitalOcean or Modal), run `mercury host`, or connect a running server. -->
 
 Run `/llmhost` in the foreground chat. **Which model?** lists 35 models across
 102 recipes alongside Hugging Face search. Rows show the model, where it can run
@@ -19,7 +19,7 @@ session, while `s` stops the pod and `t` terminates it; see
 
 Alongside the models, **Which model?** includes **Machines I’m paying for**, **My
 computers**, `Bank · your weights`, **Refresh stock and prices**, and the
-`More options →` menu (`Rent a GPU (Runpod, Vast.ai, Lambda, Hugging Face, Hyperstack, Verda, DigitalOcean)`, `A box I can reach by SSH`,
+`More options →` menu (`Rent a GPU (Runpod, Vast.ai, Lambda, Hugging Face, Hyperstack, Verda, DigitalOcean, Modal)`, `A box I can reach by SSH`,
 `A server that’s already running`, `One of my computers`,
 `Bank · your weights`, and `Private recipes · none · choose a file →`). Each connection path reads the server's model list and context
 windows, runs a reply check, and registers the provider in `/model` and
@@ -226,7 +226,7 @@ still billing. Terminating a rental that uses the volume asks whether to keep
 or delete it. A Vast.ai volume never attaches to a Runpod pod and a Runpod
 disk never attaches to a Vast.ai instance.
 
-## Rent a GPU (Runpod, Vast.ai, Lambda, Hugging Face, Hyperstack, Verda and DigitalOcean)
+## Rent a GPU (Runpod, Vast.ai, Lambda, Hugging Face, Hyperstack, Verda, DigitalOcean and Modal)
 
 1. **Connect a GPU provider.** Paste a Runpod, Vast.ai, Lambda, Hyperstack or DigitalOcean API key (Verda uses `client_id:client_secret`) into
    the masked field; Hugging Face uses the sign-in `/logins huggingface` saved
@@ -245,6 +245,7 @@ disk never attaches to a Vast.ai instance.
    Hyperstack registers the SSH public key in the selected environment; Verda
    and DigitalOcean register it on the account.
    Hyperstack bills per minute, including a public IP charge; `/workspace` uses local storage that is deleted on termination. Verda prepays ten-minute compute increments with unused time refunded, charges separately for its root disk, and does not publish an egress price here; termination permanently deletes that root disk and verifies its absence. DigitalOcean bills per second with a five-minute minimum and includes local disk; Mercury lists its on-demand H100/H200 sizes; B200 and the spot/contract-only B300 are left out. Powering off these instances does not end compute billing.
+   Modal rents no machine: it runs the recipe as a Modal Server that starts on a request and sleeps when idle. Choosing Modal first offers to install Modal’s own command-line tool (`modal` 1.7.0 and the 28 packages it needs, each pinned, about 60 MB) into Mercury’s folder, made with a Python 3.11 to 3.15 found on this computer; with none, it says what to install and installs nothing. Then paste the workspace token from https://modal.com/settings/tokens: its ID (`ak-…`) and secret (`as-…`) together, or one after the other. The token reaches the tool in its environment only, and no file of Modal’s on this computer is read. A rental deploys the recipe’s own image and engine on one container, reached only with a proxy token of its own. The first request starts it, it sleeps after 15 minutes idle at $0, and the next request wakes it. A turn sent while it sleeps waits on `loading <model> (<size>) · waking on Modal · billed from now` and is sent once the model answers; Esc ends the wait and sends nothing. While it sleeps, nothing but your turns and Wake in `/llmhost` reaches its address, so its row in `/model` comes from the recipe. Prices are the GPU list prices of 4 December 2026, billed by the second, plus CPU and memory as used; the cost so far is Modal’s own billing report, which runs to the last full hour. The weights stay on a Modal Volume named for the model, kept across wakes and free under 1 TiB a month, until you delete it. Terminate stops the Server and deletes its proxy token, then reads both back. Modal is not offered for B300 (it needs CUDA 13.1), B200 or RTX PRO 6000 (no Modal page states their memory), several machines, or TensorFold recipes.
 2. **Choose a model and GPU shape.** Mercury reads live stock and hourly prices
    for the full shape (every GPU and node in the recipe) across the 35 shipped
    models (102 recipes in `assets/host/recipes.json` version 2, including
@@ -288,8 +289,8 @@ From a model screen, choose **Watch stock** or **No stock · watch**. Then
 select **Watch for stock and
 rent at this price or less** (or choose **Set a lower price ceiling** / **Set a
 price ceiling**). A background worker polls every connected provider (Runpod,
-Vast.ai, Lambda, Hugging Face, Hyperstack, Verda and DigitalOcean) once every 5 seconds (12 stock checks per minute each)
-for up to 12 hours. As soon as a fitting shape appears at or below your
+Vast.ai, Lambda, Hugging Face, Hyperstack, Verda, DigitalOcean and Modal) once every 5 seconds (12 stock checks per minute each)
+for up to 12 hours. Modal has no stock figure, so a watch rents there once its price is at or below the ceiling. As soon as a fitting shape appears at or below your
 ceiling, the first provider with stock rents it (or the cheapest shape when
 several providers answer in the same round) and starts setup. Active watches
 are listed under **Machines I’m paying for** with `$0.00 billed while watching` and
@@ -412,7 +413,7 @@ counts only live machines returned by the vendors; failed local records,
 volumes and watches are left out of that count. Each vendor says how many machines it returned, `none`,
 `no instances`, `no endpoints` or `unread`; an unread vendor adds `+?` to the
 count instead of claiming a complete zero. Rows use the vendor's own name:
-`Runpod pod`, `HF endpoint`, or `<Vendor> instance` (Vast.ai, Lambda, Hyperstack, Verda, DigitalOcean).
+`Runpod pod`, `HF endpoint`, `Modal server`, or `<Vendor> instance` (Vast.ai, Lambda, Hyperstack, Verda, DigitalOcean).
 Vendor read errors appear once at the top, with their HTTP status and details
 behind the vendor row. A rejected credential stays parked until it changes.
 Each machine row shows its state, hourly rate and available spend estimate.
@@ -429,7 +430,7 @@ times, and the detail row names the failed request and cause and shows **Retry**
   the previous launch script.
 - **Stop (Runpod and Vast.ai pods):** stops GPU compute billing while keeping
   the pod or container disk. Storage continues to bill while stopped. Lambda,
-  Hyperstack, Verda and DigitalOcean instances and Runpod clusters cannot be stopped and bill until terminated.
+  Hyperstack, Verda and DigitalOcean instances and Runpod clusters cannot be stopped and bill until terminated. A Modal server has no Stop: it sleeps by itself after 15 minutes idle and costs $0 asleep.
 - **Terminate:** deletes the pod, cluster or instance after confirmation and
   checks the vendor's instance list to confirm it is gone. On Runpod pods with
   an attached fast-load volume, Mercury asks whether to keep or delete the
