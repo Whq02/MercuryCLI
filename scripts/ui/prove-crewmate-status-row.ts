@@ -242,7 +242,7 @@ const rosterRows = [
     outputTokens: 700,
     totalTokens: 8_700,
     contextTokens: 8_000,
-    wait: 'waiting for your answer',
+    wait: 'waiting for an answer',
     pendingAsks: 1,
   },
   {
@@ -554,7 +554,7 @@ try {
       }
 
       const waitAndIdleCases: Array<[string, string, string, string, RegExp, string]> = [
-        ['a-ivy', 'ivy output', 'waiting-ivy', '○ waiting for your answer', /5m \d+s/, '↓ 700'],
+        ['a-ivy', 'ivy output', 'waiting-ivy', '○ waiting for an answer', /5m \d+s/, '↓ 700'],
         ['a-jade', 'jade output', 'idle-jade', '○ idle', /15m \d+s/, '↓ 400'],
         ['a-kite', 'kite output', 'retry-kite', '○ retrying in 30 s', /3m 2\ds|3m 3\ds/, '↓ 350'],
       ]

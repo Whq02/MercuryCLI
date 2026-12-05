@@ -123,7 +123,7 @@ for (const [cols, rows] of NARROW) {
   const dump = Object.entries(painted).map(([k, v]) => `${k}=[${v}]`).join(' ')
   check(`${cols} columns: no NOW column heads the list`, !painted.header.includes('now') && painted.header.includes('project') && painted.header.endsWith('last used'), painted.header)
   check(`${cols} columns: the crashed row says its reason where its project and age stood`, /crashed — ended/.test(painted.crash) && !painted.crash.includes('Moodle') && !painted.crash.includes('04m'), painted.crash)
-  check(`${cols} columns: the asking row says it waits for an answer`, /waiting for your/.test(painted.ask) && !painted.ask.includes('02m'), painted.ask)
+  check(`${cols} columns: the asking row says it waits for an answer`, /waiting for an/.test(painted.ask) && !painted.ask.includes('02m'), painted.ask)
   check(`${cols} columns: a headless asker leads with its kind and no workflows lead crowds the cell out`, /headless · wait/.test(painted.headless) && !painted.headless.includes('workflows'), painted.headless)
   check(`${cols} columns: the refused park says so`, /park refused — a/.test(painted.refused) && !painted.refused.includes('07m'), painted.refused)
   check(`${cols} columns: a park in flight and a live activity line stay off the row — project and age as before`, !painted.parking.includes('parking') && painted.parking.includes('18m') && /orchard/.test(painted.parking) && !painted.plain.includes('Bash') && painted.plain.includes('03m') && painted.ready.includes('12m') && painted.ready.includes('Moodle'), `${painted.parking} | ${painted.plain} | ${painted.ready}`)
@@ -136,7 +136,7 @@ section('§3 a list wide enough for the NOW column is as it was: every row keeps
 for (const [cols, rows] of [[214, 50], [96, 64]] as Array<[number, number]>) {
   const painted = await rowsAt(cols, rows, 'operator')
   check(`${cols} columns: the NOW column heads the list between PROJECT and LAST USED`, /project\s+now\s+last used$/.test(painted.header), painted.header)
-  check(`${cols} columns: the crashed, asking and refused rows keep project and age beside their words`, /Moodle\s+crashed — /.test(painted.crash) && painted.crash.includes('04m') && /waiting for your/.test(painted.ask) && painted.ask.includes('02m') && /park refused/.test(painted.refused) && painted.refused.includes('07m'), `${painted.crash} | ${painted.ask} | ${painted.refused}`)
+  check(`${cols} columns: the crashed, asking and refused rows keep project and age beside their words`, /Moodle\s+crashed — /.test(painted.crash) && painted.crash.includes('04m') && /waiting for an/.test(painted.ask) && painted.ask.includes('02m') && /park refused/.test(painted.refused) && painted.refused.includes('07m'), `${painted.crash} | ${painted.ask} | ${painted.refused}`)
   check(`${cols} columns: the column still carries a park in flight and the activity line`, /parking — /.test(painted.parking) && /Bash · bun/.test(painted.plain), `${painted.parking} | ${painted.plain}`)
 }
 
