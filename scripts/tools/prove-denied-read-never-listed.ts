@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, 
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { accountLinks, LINK_PRIVILEGE } from '../lib/cloneRoad.ts'
+import { ruleRoot } from '../lib/platformPath.ts'
 
 const launch = process.cwd()
 const world = realpathSync(mkdtempSync(join(existsSync('/private/tmp/mw') ? '/private/tmp/mw' : tmpdir(), 'denied-read-')))
@@ -81,7 +82,7 @@ const STARTS: Array<[string, string | undefined]> = [
 const SPELLINGS: Array<[string, string]> = [
   ['relative', 'Read(src/secret/**)'],
   ['from the root', 'Read(/src/secret/**)'],
-  ['absolute', `Read(//${project.replace(/^\/+/, '')}/src/secret/**)`],
+  ['absolute', `Read(${ruleRoot(project)}/src/secret/**)`],
   ['home', 'Read(~/project/src/secret/**)'],
 ]
 const DENIED = ['secret/keys.ts', 'secret/deep/more.ts']
@@ -202,7 +203,7 @@ const strangeRed: string[] = []
 const STRANGE: Array<[string, string, string | null]> = [
   ['braces, from the root', 'Read(/src/{secret,open}/**)', '{secret,open}/keys.ts'],
   ['braces, relative', 'Read(src/{secret,open}/**)', '{secret,open}/keys.ts'],
-  ['braces, absolute', `Read(//${project.replace(/^\/+/, '')}/src/{secret,open}/**)`, '{secret,open}/keys.ts'],
+  ['braces, absolute', `Read(${ruleRoot(project)}/src/{secret,open}/**)`, '{secret,open}/keys.ts'],
   ['braces, home', 'Read(~/project/src/{secret,open}/**)', '{secret,open}/keys.ts'],
   ['a brace never closed', 'Read(/src/{vault/**)', '{vault/keys.ts'],
   ['a brace never closed, relative', 'Read(src/{vault/**)', '{vault/keys.ts'],
@@ -283,6 +284,7 @@ console.log('the globs: ripgrep is kept out of a denied folder wherever the sear
   type Normalise = (patterns: Map<string | null, string[]>, start: string) => string[]
   const normalise = (permissions as { normalizePatternsToPath: Normalise }).normalizePatternsToPath
   const globs = (root: string | null, pattern: string, start: string): string => JSON.stringify(normalise(new Map([[root, [pattern]]]), start).sort())
+  const absolute = permissions.rootForPattern(`${ruleRoot(project)}/src/secret/**`, 'session') as { root: string; relative: string }
   const cases: Array<[string, string | null, string, string, string[]]> = [
     ['a rule from the root, searched from the root', project, '/src/secret/**', project, ['/src/secret', '/src/secret/**']],
     ['searched from the folder above the denied one', project, '/src/secret/**', join(project, 'src'), ['/secret', '/secret/**']],
@@ -291,8 +293,8 @@ console.log('the globs: ripgrep is kept out of a denied folder wherever the sear
     ['searched from a sibling folder', project, '/src/secret/**', join(project, 'docs'), []],
     ['searched from above the rule\'s root', project, '/src/secret/**', world, ['/project/src/secret', '/project/src/secret/**']],
     ['searched from a folder that is no kin of the root', project, '/src/secret/**', HOME, []],
-    ['an absolute rule, searched from the project', '/', `/${project.replace(/^\/+/, '')}/src/secret/**`, project, ['/src/secret', '/src/secret/**']],
-    ['an absolute rule, searched from the folder above the denied one', '/', `/${project.replace(/^\/+/, '')}/src/secret/**`, join(project, 'src'), ['/secret', '/secret/**']],
+    ['an absolute rule, searched from the project', absolute.root, absolute.relative, project, ['/src/secret', '/src/secret/**']],
+    ['an absolute rule, searched from the folder above the denied one', absolute.root, absolute.relative, join(project, 'src'), ['/secret', '/secret/**']],
     ['a home rule, searched from the folder above the denied one', world, '/project/src/secret/**', join(project, 'src'), ['/secret', '/secret/**']],
     ['one file', project, '/src/secret/keys.ts', join(project, 'src'), ['/secret/keys.ts', '/secret/keys.ts/**']],
     ['a wildcard folder, searched from below it', project, '/src/*/keys.ts', join(project, 'src/secret'), ['/keys.ts', '/keys.ts/**']],

@@ -12,8 +12,8 @@ import { z } from 'zod/v4'
 const { decideToolPermission, decideRuleBasedPermissions, defaultDecisionPorts } =
   await import('../../src/permissions/rules/decision/engine.ts')
 const DECISION_STAGE_ORDER: Record<'full' | 'ruleSubset', readonly string[]> = {
-  full: ['killSwitch', 'toolDenyRule', 'toolAskRule', 'toolVerdict', 'toolVerdictDeny', 'userInteractionAsk', 'toolAskRuleCarried', 'contentAskRule', 'orgAskCeiling', 'safetyCheckAsk', 'bypassPosture', 'toolAllowRule', 'resolution'],
-  ruleSubset: ['toolDenyRule', 'toolAskRule', 'toolVerdict', 'toolVerdictDeny', 'toolAskRuleCarried', 'contentAskRule', 'orgAskCeiling', 'safetyCheckAsk'],
+  full: ['killSwitch', 'toolDenyRule', 'toolAskRule', 'toolVerdict', 'toolVerdictDeny', 'uncheckedAsk', 'userInteractionAsk', 'toolAskRuleCarried', 'contentAskRule', 'orgAskCeiling', 'safetyCheckAsk', 'bypassPosture', 'toolAllowRule', 'resolution'],
+  ruleSubset: ['toolDenyRule', 'toolAskRule', 'toolVerdict', 'toolVerdictDeny', 'uncheckedAsk', 'toolAskRuleCarried', 'contentAskRule', 'orgAskCeiling', 'safetyCheckAsk'],
 }
 const { hasPermissionsToUseTool } = await import(
   '../../src/permissions/rules/permissionDoor.ts'
@@ -279,13 +279,16 @@ section('DecisionPorts are honored')
       throw new Error('port exploded')
     },
   }
-  r = await full(makeTool({ verdict: { behavior: 'allow' } }), makeContext({}), failPorts)
-  const verdictRecord = r.trace.stages.find(s => s.stage === 'toolVerdict')
-  check(
-    'verdict-resolution failure degrades to passthrough → ask (never allow)',
-    r.decision.behavior === 'ask' && (verdictRecord?.note ?? '').includes('failed'),
-    `${j({ behavior: r.decision.behavior, note: verdictRecord?.note })} — when ports.resolveToolVerdict throws, decideToolPermission in src/permissions/rules/decision/engine.ts must record a 'failed' note on the toolVerdict stage and fall back to passthrough, which resolves to ask`,
-  )
+  for (const [posture, context] of [['default', makeContext({})], ['default, the tool allowed by rule', makeContext({ allow: ['FakeTool'] })], ['sovereign', makeContext({ mode: 'sovereign' })]] as const) {
+    r = await full(makeTool({ verdict: { behavior: 'allow' } }), context, failPorts)
+    const verdictRecord = r.trace.stages.find(s => s.stage === 'toolVerdict')
+    check(
+      `verdict-resolution failure is the unchecked ask, never an allow (${posture})`,
+      r.decision.behavior === 'ask' && r.trace.decidedBy === 'uncheckedAsk' && (verdictRecord?.note ?? '').includes('failed'),
+      `${j({ behavior: r.decision.behavior, decidedBy: r.trace.decidedBy, note: verdictRecord?.note })} — when ports.resolveToolVerdict throws on an input its schema accepts, decideToolPermission in src/permissions/rules/decision/engine.ts must record a 'failed' note on the toolVerdict stage and decide the unchecked ask at the uncheckedAsk stage, which no rule and no posture answers`,
+    )
+    checkPrefixLaw(`verdict-resolution failure (${posture})`, r.trace)
+  }
 
   const abortPorts = {
     ...defaultDecisionPorts,

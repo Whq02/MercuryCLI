@@ -16,8 +16,8 @@ let failures = 0
 let checks = 0
 const zeroCardsWhereBySection: Record<string, string> = {
   '§0': 'fix modeBypassesPermissions in src/permissions/rules/permissionMode.ts',
-  '§1': 'under sovereign the decideToolPermission stages in src/permissions/rules/decision/engine.ts must allow every ask (the wrapper is src/permissions/rules/decision/wrapper.ts)',
-  '§2': 'under sovereign the share-path ask must be allowed by the engine in src/permissions/rules/decision/engine.ts, and in default mode the tool must still ask with the SMB/WebDAV sentence',
+  '§1': 'under sovereign the decideToolPermission stages in src/permissions/rules/decision/engine.ts must allow every ask but the unchecked one, which they hold at the uncheckedAsk stage (the wrapper is src/permissions/rules/decision/wrapper.ts)',
+  '§2': 'under sovereign the share-path ask must be allowed by the engine in src/permissions/rules/decision/engine.ts, and in default mode the tool must still ask with the SMB/WebDAV sentence; a PowerShell command its parser cannot read is the unchecked ask in src/tools/powershell/powershellPermissions.ts, held under sovereign too',
   '§3': 'fix resolveComputerAccess in src/platform/substrate/startupMenu.ts, or the ask stages of decideToolPermission in src/permissions/rules/decision/engine.ts',
   '§4': 'fix resolveHookPermissionDecision in src/engine/tool-dispatch/toolHooks.ts',
   '§5': 'fix createRunnerAsks in src/daemon/runner/runnerAsks.ts, or AsksPart in src/engine/connector/daemon/asks.ts',
@@ -53,6 +53,7 @@ const { GrepTool } = await import('../../src/tools/grep/GrepTool.ts')
 const { ChangeSetTool } = await import('../../src/tools/change-set/ChangeSetTool.ts')
 const { BashTool } = await import('../../src/tools/shell/BashTool.tsx')
 const { PowerShellTool } = await import('../../src/tools/powershell/PowerShellTool.tsx')
+const { parsePowerShellCommand } = await import('../../src/platform/shell/powershell/parser.ts')
 const { ComputerTool } = await import('../../src/tools/computer/ComputerTool.ts')
 const { resetDesktopDriverForTest } = await import('../../src/integrations/desktop/resolveDriver.ts')
 const desktop = await import('../../src/integrations/desktop/desktopSession.ts')
@@ -95,6 +96,7 @@ const decide = (tool: unknown, input: Record<string, unknown>, context: unknown)
   decideToolPermission(tool as never, input, context as never) as unknown as Promise<Outcome>
 
 const SHARE = String.raw`\\fileserver\projects\notes.txt`
+const parserReads = (command: string): Promise<boolean> => parsePowerShellCommand(command).then(parsed => parsed.valid, () => false)
 const assistant = { message: { id: 'zero-cards' } } as never
 
 section('§0 the law in source: one posture predicate, one card road')
@@ -120,6 +122,9 @@ section('§1 the roads that already stand down: every plain ask verdict is ALLOW
     const outside = await decide(tool, { op: 'x' }, contextOf('default'))
     check(`${label}: still asks in default mode`, outside.decision.behavior === 'ask', JSON.stringify(outside.decision))
   }
+  const unread = 'The command could not be checked: fixture'
+  const unchecked = await decide(stubTool('Stub', { behavior: 'ask', message: unread, decisionReason: { type: 'safetyCheck', reason: unread, operatorOnly: true, unchecked: true } }), { op: 'x' }, contextOf('sovereign'))
+  check('the one ask the posture does not answer: a check that could not read the call is the unchecked ask, held under sovereign', unchecked.decision.behavior === 'ask' && unchecked.trace.decidedBy === 'uncheckedAsk', JSON.stringify({ decidedBy: unchecked.trace.decidedBy, decision: unchecked.decision }))
   const askRule = stubTool('Stub', { behavior: 'allow', updatedInput: {} })
   const carried = await decide(askRule, {}, contextOf('sovereign', { ask: ['Stub'] }))
   check('a whole-tool ask rule is carried past the verdict and allowed (the carry is the road)', carried.decision.behavior === 'allow' && carried.trace.decidedBy === 'toolAskRuleCarried' && carried.decision.decisionReason?.type === 'bypassedAsk', JSON.stringify(carried))
@@ -159,7 +164,11 @@ section('§2 the Windows share road (A2): a UNC path asks on Windows and never o
     const outside = await decide(tool, input, contextOf('default'))
     check(`${name} ${SHARE}: asks in default mode on Windows with the share sentence (unchanged)`, outside.decision.behavior === 'ask' && (outside.decision.message ?? '').includes('SMB/WebDAV'), JSON.stringify(outside.decision))
     const under = await decide(tool, input, contextOf('sovereign'))
-    check(`${name} ${SHARE}: ALLOWED under sovereign — the share sentence rides the allowance, no card`, under.decision.behavior === 'allow' && under.decision.decisionReason?.type === 'bypassedAsk' && under.decision.decisionReason.road === 'safetyCheckAsk', JSON.stringify({ decidedBy: under.trace.decidedBy, decision: under.decision }))
+    if (tool === PowerShellTool && !(await parserReads(String(input.command)))) {
+      check(`${name} ${SHARE}: this machine's PowerShell parser cannot read it, so under sovereign it is the unchecked ask, the share sentence first`, under.decision.behavior === 'ask' && under.trace.decidedBy === 'uncheckedAsk' && (under.decision.message ?? '').includes('SMB/WebDAV'), JSON.stringify({ decidedBy: under.trace.decidedBy, decision: under.decision }))
+    } else {
+      check(`${name} ${SHARE}: ALLOWED under sovereign — the share sentence rides the allowance, no card`, under.decision.behavior === 'allow' && under.decision.decisionReason?.type === 'bypassedAsk' && under.decision.decisionReason.road === 'safetyCheckAsk', JSON.stringify({ decidedBy: under.trace.decidedBy, decision: under.decision }))
+    }
   }
   const shareSpellings: Array<[string, string]> = [
     ['forward-slash UNC', '//fileserver/projects/notes.txt'],
@@ -174,8 +183,10 @@ section('§2 the Windows share road (A2): a UNC path asks on Windows and never o
     check(`Read ${label} ${spelling}: asks in default mode on Windows with the share sentence`, outside.decision.behavior === 'ask' && (outside.decision.message ?? '').includes('SMB/WebDAV'), JSON.stringify(outside.decision))
     const under = await decide(ReadTool, { file_path: spelling }, contextOf('sovereign'))
     check(`Read ${label}: ALLOWED under sovereign, the share sentence on the allowance`, under.decision.behavior === 'allow' && under.decision.decisionReason?.type === 'bypassedAsk' && under.decision.decisionReason.road === 'safetyCheckAsk', JSON.stringify(under.decision))
-    const shell = await decide(PowerShellTool, { command: `Get-Content ${spelling}` }, contextOf('sovereign'))
-    check(`PowerShell Get-Content ${label}: no card under sovereign`, shell.decision.behavior === 'allow', JSON.stringify(shell.decision))
+    const command = `Get-Content ${spelling}`
+    const shell = await decide(PowerShellTool, { command }, contextOf('sovereign'))
+    if (await parserReads(command)) check(`PowerShell Get-Content ${label}: no card under sovereign`, shell.decision.behavior === 'allow', JSON.stringify(shell.decision))
+    else check(`PowerShell Get-Content ${label}: this machine's PowerShell parser cannot read it, so under sovereign it is the unchecked ask`, shell.decision.behavior === 'ask' && shell.trace.decidedBy === 'uncheckedAsk', JSON.stringify(shell.decision))
   }
   for (const [label, spelling] of [['a mapped drive, forward slashes', 'Z:/proj/notes.txt'], ['a local path with forward slashes', 'C:/Users/Alice/proj/notes.txt']] as const) {
     const read = await decide(ReadTool, { file_path: spelling }, contextOf('sovereign'))

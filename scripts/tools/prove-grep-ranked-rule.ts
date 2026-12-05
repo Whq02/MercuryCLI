@@ -4,6 +4,7 @@ process.env.NODE_ENV = 'test'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { slashed } from '../lib/platformPath.ts'
 import { RANKED_FIXTURE_DESCRIPTION, writeRankedFixture } from './rankedFixture.ts'
 
 const HOME = mkdtempSync(join(realpathSync(tmpdir()), 'grep-ranked-rule-home-'))
@@ -43,7 +44,7 @@ const real = async (args: string[], target: string): Promise<Pass> => {
   calls.push({ args, target })
   return ripGrepAnswer(args, target, new AbortController().signal, { cwd: root })
 }
-const short = (file: string): string => file.slice(root.length + 1)
+const short = (file: string): string => slashed(file.slice(root.length + 1))
 
 console.log('the fixture tree: a description of a behaviour finds the file that implements it, with its line range')
 {

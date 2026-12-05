@@ -5,6 +5,7 @@ import { mock } from 'bun:test'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { ruleRoot, slashed } from '../lib/platformPath.ts'
 import { RANKED_FIXTURE_DESCRIPTION, writeRankedFixture } from './rankedFixture.ts'
 
 const world = realpathSync(mkdtempSync(join(existsSync('/private/tmp/mw') ? '/private/tmp/mw' : tmpdir(), 'grep-ranked-mode-')))
@@ -61,7 +62,7 @@ const call = async (input: Record<string, unknown>, permission: Permission = ope
   ((await runWithCwdOverride(cwd, () => GrepTool.call({ pattern: RANKED_FIXTURE_DESCRIPTION, output_mode: 'ranked', ...input } as never, context(permission)))) as { data: Data }).data
 const said = (data: Data): string => GrepTool.mapToolResultToToolResultBlockParam(data as never, 'id').content as string
 const ask = async (input: Record<string, unknown>, permission: Permission = open, cwd = project): Promise<string> => said(await call(input, permission, cwd))
-const named = (text: string): string[] => text.split('\n').slice(1).filter(line => /:\d/.test(line)).map(line => line.slice(0, line.indexOf(':')))
+const named = (text: string): string[] => text.split('\n').slice(1).filter(line => /:\d/.test(line)).map(line => slashed(line.slice(0, line.indexOf(':'))))
 const deny = (...rules: string[]): Permission => ({ ...open, alwaysDenyRules: { session: rules } })
 const fixedStringsOf = (args: string[]): string[] => args.flatMap((arg, index) => (arg === '-e' ? [args[index + 1]!] : []))
 const counts = (pass: Call): boolean => pass.args.includes('-c')
@@ -85,11 +86,11 @@ console.log('the mode, with the switch set: a description finds the implementing
   const text = said(data)
   const files = named(text)
   check('the implementing file is the first of the files named, eight at most', files[0] === 'src/net/uploadQueue.ts' && files.length <= 8, files.join(' | ') + ' — the ranking in src/tools/grep/rankedSearch.ts must put the densest file first and name eight files at most')
-  const range = /^src\/net\/uploadQueue\.ts:(\d+)-(\d+)/.exec(text.split('\n')[1] ?? '')
+  const range = /^src\/net\/uploadQueue\.ts:(\d+)-(\d+)/.exec(slashed(text.split('\n')[1] ?? ''))
   check('with its line range, inside the function that retries', range !== null && Number(range[1]) >= fixture.signature && Number(range[2]) <= fixture.signature + 13 && Number(range[1]) <= fixture.failure && Number(range[2]) >= fixture.failure, text.split('\n')[1] + ' — the line range chosen in src/tools/grep/rankedSearch.ts must sit inside the retrying function')
   check('the answer opens by saying it ranked by words, how many files hold each and how many it searched', /^Ranked by words, not by meaning: 8 of 14 files holding retry \(6 files\), fail \(12\), upload \(6\), among 43 searched\.$/.test(text.split('\n')[0]!), text.split('\n')[0] + ' — the opening sentence of the answer comes from src/tools/grep/rankedSearch.ts')
   check('and closes by saying what a word ranking cannot find', text.endsWith('\nA file that says it in other words is not listed: add the names it may go by to pattern.'), text.split('\n').at(-1) + ' — the closing sentence of the answer comes from src/tools/grep/rankedSearch.ts')
-  check('what the screen is given: a count of files and their rows, as a files listing has them', data.mode === undefined && data.numFiles === 8 && data.filenames[0] === 'src/net/uploadQueue.ts:31-38, 8' && GrepTool.outputSchema!.safeParse(data).success, JSON.stringify(data.filenames) + ' — the ranked branch of call in src/tools/grep/GrepTool.ts must return numFiles and filenames rows without a mode')
+  check('what the screen is given: a count of files and their rows, as a files listing has them', data.mode === undefined && data.numFiles === 8 && slashed(data.filenames[0] ?? '') === 'src/net/uploadQueue.ts:31-38, 8' && GrepTool.outputSchema!.safeParse(data).success, JSON.stringify(data.filenames) + ' — the ranked branch of call in src/tools/grep/GrepTool.ts must return numFiles and filenames rows without a mode')
   check('the same question gives the same bytes', (await ask({})) === text)
   check('the folder may be named: the answer is the same', (await ask({ path: project })) === text, 'naming the searched folder as path must not change the ranked answer in src/tools/grep/GrepTool.ts')
   check('type narrows it as it narrows Grep', named(await ask({ type: 'md' })).join('|') === 'docs/CHANGELOG.md', 'the ranked branch in src/tools/grep/GrepTool.ts must pass the type filter to ripgrep')
@@ -157,10 +158,10 @@ console.log('it shows nothing Grep would not')
     ['relative', 'Read(private/**)'],
     ['by file name', 'Read(**/keys.ts)'],
     ['from the root', 'Read(/private/**)'],
-    ['absolute', `Read(//${project.replace(/^\/+/, '')}/private/**)`],
+    ['absolute', `Read(${ruleRoot(project)}/private/**)`],
     ['under the home folder', 'Read(~/private/**)'],
   ] as const) {
-    const listed = ((await runWithCwdOverride(project, () => GrepTool.call({ pattern: 'retry|retrie|fail|upload', '-i': true, output_mode: 'files_with_matches', head_limit: 0 } as never, context(deny(rule))))) as { data: Data }).data.filenames
+    const listed = ((await runWithCwdOverride(project, () => GrepTool.call({ pattern: 'retry|retrie|fail|upload', '-i': true, output_mode: 'files_with_matches', head_limit: 0 } as never, context(deny(rule))))) as { data: Data }).data.filenames.map(file => slashed(file))
     const ranked = named(await ask({}, deny(rule)))
     check(`whatever the spelling of the rule (${label}): it names the file only if Grep's own listing names it, and every file it names is in that listing`, ranked.includes('private/keys.ts') === listed.includes('private/keys.ts') && ranked.every(file => listed.includes(file)), JSON.stringify({ ranked: ranked.includes('private/keys.ts'), grep: listed.includes('private/keys.ts') }) + ' — ranked mode in src/tools/grep/GrepTool.ts must apply the same deny rule matching as files_with_matches')
   }

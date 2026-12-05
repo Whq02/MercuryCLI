@@ -33,6 +33,14 @@ export function AUTO_REJECT_MESSAGE(toolName: string): string {
     DENIAL_WORKAROUND_GUIDANCE
   )
 }
+export function UNCHECKED_REJECT_MESSAGE(toolName: string, reason: string): string {
+  const said = reason.trim()
+  return (
+    `Permission to use ${toolName} has been denied. ${/[.!?]$/.test(said) ? said : `${said}.`} ` +
+    `No permission rule or mode answers a call that could not be checked, and this session cannot show the operator a consent card, so the action was not run. ` +
+    DENIAL_WORKAROUND_GUIDANCE
+  )
+}
 export function DONT_ASK_REJECT_MESSAGE(toolName: string): string {
   return `Permission to use ${toolName} has been denied because Mercury is running in don't ask mode: nothing that needs approval runs in this mode. ${DENIAL_WORKAROUND_GUIDANCE}`
 }

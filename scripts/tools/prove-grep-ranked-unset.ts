@@ -158,7 +158,11 @@ console.log(`the standing corpus of ${corpusCount} definitions: green unset, and
 {
   const corpusProof = join(ROOT, 'scripts', 'tool-economy', 'prove-definition-corpus-parity.ts')
   const off = child('corpus-off', corpusProof, [], undefined)
-  check(`unset: the corpus proof passes, ${corpusCount} definitions identical`, off.status === 0 && off.out.includes(`PASS CORPUS ${corpusCount} definitions identical`), `${String(off.status)} ${off.out.slice(-200)} ${off.err.slice(-300)} — run scripts/tool-economy/prove-definition-corpus-parity.ts on its own to see which definition moved`)
+  const corpusIdentical = (out: string): number => {
+    const line = /PASS CORPUS (\d+) definitions identical(?:, and all of (.+?) but the description)?;/.exec(out)
+    return line === null ? -1 : Number(line[1]) + (line[2]?.split(', ').length ?? 0)
+  }
+  check(`unset: the corpus proof passes, ${corpusCount} definitions identical`, off.status === 0 && corpusIdentical(off.out) === corpusCount, `${String(off.status)} ${off.out.slice(-200)} ${off.err.slice(-300)} — run scripts/tool-economy/prove-definition-corpus-parity.ts on its own to see which definition moved`)
   const on = child('corpus-on', corpusProof, [], '1')
   const moved = /^AssertionError: a definition moved since the recording at [0-9a-f]+ — re-record with --record and list the diff: ([^\n]*)$/m.exec(`${on.out}\n${on.err}`)
   check(`set: it fails naming Grep and no other tool, so the other ${corpusCount - 1} definitions are unchanged`, on.status !== 0 && moved !== null && moved[1]!.trim() === 'Grep', `${String(on.status)} ${moved?.[1] ?? on.err.slice(-300)} — with ${SWITCH}=1 only Grep may differ from scripts/tool-economy/fixtures/definition-corpus.json; another tool definition read the switch`)

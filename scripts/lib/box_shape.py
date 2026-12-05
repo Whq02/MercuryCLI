@@ -1,3 +1,4 @@
+import getpass
 import json
 import math
 import os
@@ -6,6 +7,7 @@ import tempfile
 import time
 
 DEFAULT_PTY_MAX = 3
+WINDOWS_LOAD_SOURCE = 'GetSystemTimes busy share x cores over 0.5 s'
 
 
 def positive_int(value, fallback):
@@ -29,10 +31,40 @@ def capture_slots(env=None):
         return DEFAULT_PTY_MAX
 
 
+def account():
+    return str(os.getuid()) if hasattr(os, 'getuid') else getpass.getuser()
+
+
 def capture_slot_dir(env=None):
     env = os.environ if env is None else env
     root = os.path.realpath('/tmp') if env.get('MERCURY_GATE_PTY_MAX') else tempfile.gettempdir()
-    return os.path.join(root, 'mercury-vshot-slots-%s' % os.getuid())
+    return os.path.join(root, 'mercury-vshot-slots-%s' % account())
+
+
+def windows_busy_cores(window=0.5):
+    import ctypes
+    from ctypes import wintypes
+
+    def system_times():
+        idle, kernel, user = wintypes.FILETIME(), wintypes.FILETIME(), wintypes.FILETIME()
+        ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user))
+        return [(t.dwHighDateTime << 32) | t.dwLowDateTime for t in (idle, kernel, user)]
+
+    idle0, kernel0, user0 = system_times()
+    time.sleep(window)
+    idle1, kernel1, user1 = system_times()
+    total = (kernel1 - kernel0) + (user1 - user0)
+    busy = total - (idle1 - idle0)
+    return round(busy / total * (os.cpu_count() or 1), 2) if total > 0 else 0.0
+
+
+def load_reading():
+    if hasattr(os, 'getloadavg'):
+        try:
+            return os.getloadavg()[0], 'os.getloadavg'
+        except OSError:
+            return None, 'os.getloadavg'
+    return windows_busy_cores(), WINDOWS_LOAD_SOURCE
 
 
 def adaptive_scale(pace, load, cores):
@@ -43,10 +75,7 @@ def adaptive_scale(pace, load, cores):
 def start_reading(budget, env=None, resource='pure', wall_mode='adaptive'):
     env = os.environ if env is None else env
     cores, pty_max = shape(env)
-    try:
-        load = os.getloadavg()[0]
-    except (AttributeError, OSError):
-        load = None
+    load, load_source = load_reading()
     try:
         pace = float(env.get('MERCURY_VSHOT_BUDGET_SCALE', '1'))
     except (ValueError, TypeError):
@@ -56,7 +85,7 @@ def start_reading(budget, env=None, resource='pure', wall_mode='adaptive'):
     capture = resource in ('pty', 'undeclared')
     scale = adaptive_scale(pace, load, cores) if capture else pace
     wall = max(budget, math.ceil(budget * scale / pace)) if capture and wall_mode != 'fixed' else budget
-    return dict(startedAt=time.time(), cores=cores, load1=load, ptyMax=pty_max,
+    return dict(startedAt=time.time(), cores=cores, load1=load, loadSource=load_source, ptyMax=pty_max,
                 vshotSlots=capture_slots(env), paceKnob=pace, budgetScale=scale,
                 authoredBudgetS=budget, budgetS=wall, wallMode=wall_mode, resource=resource)
 

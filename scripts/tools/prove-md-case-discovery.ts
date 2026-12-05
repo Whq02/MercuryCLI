@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 
 const HOME = realpathSync(mkdtempSync(join(tmpdir(), 'mdcase-home-')))
 const PROJ = realpathSync(mkdtempSync(join(tmpdir(), 'mdcase-proj-')))
@@ -29,7 +29,7 @@ section('§1 BOTH SPELLINGS DISCOVERED')
 {
   const { loadMarkdownFilesForSubdir } = await import('../../src/platform/settings/markdownConfigLoader.js')
   const files = await loadMarkdownFilesForSubdir('agents', PROJ)
-  const names = files.map(f => f.filePath.split('/').pop())
+  const names = files.map(f => basename(f.filePath))
   check('lower.md is discovered', names.includes('lower.md'), names.join(', ') + (names.includes('lower.md') ? '' : ' | fix: loadMarkdownFilesForSubdir in src/platform/settings/markdownConfigLoader.ts must discover .md files'))
   check('Upper.MD is discovered too', names.includes('Upper.MD'), names.join(', ') + (names.includes('Upper.MD') ? '' : ' | fix: loadMarkdownFilesForSubdir in src/platform/settings/markdownConfigLoader.ts must match the .md extension case-insensitively (its directory walk lowercases the name before endsWith)'))
 }

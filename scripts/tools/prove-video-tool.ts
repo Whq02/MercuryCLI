@@ -132,7 +132,7 @@ try {
   check('frame is a PNG when ffmpeg is installed, otherwise absence is named', ffmpeg ? !!success.data.framePath && readFileSync(success.data.framePath).subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) : success.data.result.includes('ffmpeg is not installed'))
   check('effects name exactly the files created', success.effect.changedPaths.includes(success.data.path) && success.effect.outcome === 'succeeded')
   const mapped = VideoTool.mapToolResultToToolResultBlockParam(success.data, 'video-output')
-  check('the model receives paths, not MP4 bytes', JSON.stringify(mapped).includes(success.data.path) && !JSON.stringify(mapped).includes(videoBytes.toString('base64')))
+  check('the model receives paths, not MP4 bytes', JSON.stringify(mapped).includes(JSON.stringify(success.data.path).slice(1, -1)) && !JSON.stringify(mapped).includes(videoBytes.toString('base64')))
   const reference = await call({ prompt: 'animate the reference', duration: 5, references: [{ path: 'reference.png', role: 'first_frame' }], outputDir: 'renders' })
   check('reference-image generation completes', reference.data.outcome === 'succeeded')
   check('the documented content array carries project image bytes and first_frame', fixture.requests[1].content[1].type === 'image_url' && fixture.requests[1].content[1].role === 'first_frame' && fixture.requests[1].content[1].image_url.url === `data:image/png;base64,${image().toString('base64')}`)

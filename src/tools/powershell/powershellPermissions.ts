@@ -3,6 +3,7 @@ import type {
   PermissionResult,
   PermissionDecisionReason,
 } from '../../permissions/rules/permissionResult.js'
+import { uncheckedAsk } from '../../permissions/rules/permissionResult.js'
 import type { ShellPermissionRule } from '../../permissions/rules/shellRuleMatching.js'
 import {
   parsePermissionRule,
@@ -233,15 +234,8 @@ async function decidePowerShellPermission(
   if (!parsed.valid) {
     const fragDeny = fragmentDenyScan(trimmed, context)
     if (fragDeny) return fragDeny
-    if (slot === null && exact.behavior === 'allow') {
-      const firstWord = trimmed.split(/\s+/)[0] ?? ''
-      if (pinnedCommandAnalysis.classifyCommandName(firstWord) !== 'application') {
-        return exact
-      }
-    }
-    if (slot) return slot
-    const errMsg = parsed.errors[0]?.message ?? 'unknown error'
-    return { behavior: 'ask', message: `The command has malformed syntax that cannot be parsed: ${errMsg}` }
+    const unread = `The command could not be checked: ${parsed.errors[0]?.message ?? 'unknown error'}`
+    return uncheckedAsk(unread, slot?.behavior === 'ask' ? `${slot.message} ${unread}` : unread)
   }
 
   const allCommands = getAllCommands(parsed)

@@ -58,7 +58,7 @@ def shard(out_dir):
         count, first = count_skips(attempt)
         rows.append((dom, str(count), first if count else "-"))
     target = os.path.join(out_dir, "skips.tsv")
-    with open(target, "w", encoding="utf-8") as fh:
+    with open(target, "w", encoding="utf-8", newline="") as fh:
         for r in rows:
             fh.write("\t".join(r) + "\n")
     skipped = [r for r in rows if r[1] not in ("-", "0")]
@@ -109,7 +109,7 @@ def aggregate(results_dir):
     print(out)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
-        with open(summary, "a", encoding="utf-8") as fh:
+        with open(summary, "a", encoding="utf-8", newline="") as fh:
             fh.write(out)
 
 

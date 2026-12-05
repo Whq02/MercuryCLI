@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { subprocessEnv } from '../../processes/subprocessEnv.js'
 import { memoizeWithLRU } from '../../async/memoize.js'
 import { logForDebugging } from '../../logs/debugLog.js'
-import { errorMessage } from '../../errors/errors.js'
+import { errorMessage, toError } from '../../errors/errors.js'
 import { isRecord } from '../../primitives/isRecord.js'
 import { getCachedPowerShellPath } from '../powershellDetection.js'
 import { commandByteBudget } from '../../host-os/spawn.js'
@@ -468,23 +468,27 @@ async function runAnalysis(
 
   const attempt = (): Promise<{ code: number | null; stdout: string; stderr: string; timedOut: boolean; spawnError?: Error }> =>
     new Promise(resolve => {
-      execFile(pwshPath, args, { windowsHide: true, timeout: parseTimeoutMs(), maxBuffer: 16 * 1024 * 1024, env: { ...subprocessEnv() } }, (error, stdout, stderr) => {
-        if (error) {
-          const timedOut = (error as { killed?: boolean; signal?: string }).killed === true
-          if (timedOut) {
-            resolve({ code: null, stdout, stderr, timedOut: true })
+      try {
+        execFile(pwshPath, args, { windowsHide: true, timeout: parseTimeoutMs(), maxBuffer: 16 * 1024 * 1024, env: { ...subprocessEnv() } }, (error, stdout, stderr) => {
+          if (error) {
+            const timedOut = (error as { killed?: boolean; signal?: string }).killed === true
+            if (timedOut) {
+              resolve({ code: null, stdout, stderr, timedOut: true })
+              return
+            }
+            const code = typeof (error as { code?: unknown }).code === 'number' ? ((error as { code: number }).code) : 1
+            if ((error as { code?: unknown }).code !== undefined && typeof (error as { code: unknown }).code !== 'number') {
+              resolve({ code: 1, stdout, stderr, timedOut: false, spawnError: error })
+              return
+            }
+            resolve({ code, stdout, stderr, timedOut: false })
             return
           }
-          const code = typeof (error as { code?: unknown }).code === 'number' ? ((error as { code: number }).code) : 1
-          if ((error as { code?: unknown }).code !== undefined && typeof (error as { code: unknown }).code !== 'number') {
-            resolve({ code: 1, stdout, stderr, timedOut: false, spawnError: error })
-            return
-          }
-          resolve({ code, stdout, stderr, timedOut: false })
-          return
-        }
-        resolve({ code: 0, stdout, stderr, timedOut: false })
-      })
+          resolve({ code: 0, stdout, stderr, timedOut: false })
+        })
+      } catch (error) {
+        resolve({ code: 1, stdout: '', stderr: '', timedOut: false, spawnError: toError(error) })
+      }
     })
 
   let result = await attempt()
