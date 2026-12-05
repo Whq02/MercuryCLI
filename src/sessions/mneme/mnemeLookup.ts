@@ -11,6 +11,7 @@ import { noteMemoryOffered, noteMemoryScores } from './mnemeSignal.js'
 import { fuseSignalRanking } from './mnemeSignalRanking.js'
 import { embedIndexEngineStatus, readEmbedIndex, searchEmbedIndex } from './mnemeIndex.js'
 import { escapeRegExp } from '../../platform/text/strings.js'
+import { toPosixSeparators } from '../../platform/host-os/paths.js'
 
 const LOOKUP_LIMIT = 5
 const MAX_QUERY_TOKENS = 16
@@ -327,7 +328,7 @@ function taskConstraint(text: string, query: string, files: readonly string[]): 
     const clauses = sentence.split(/\s*[;:]\s*/)
     return clauses.some((clause, index) => (RULE_WORDS.test(clause) || RULE_WORDS.test(clauses[index + 1] ?? '')) && citedPaths(clause).some(path => {
       const matcher = new RegExp(`(?:^|/)${escapeRegExp(path).replace(/\\\*/g, '[^/]*')}$`)
-      return files.some(file => matcher.test(file)) || query.includes(path)
+      return files.some(file => matcher.test(toPosixSeparators(file))) || query.includes(path)
     }))
   })
 }

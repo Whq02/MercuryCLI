@@ -8,6 +8,7 @@ import { useMercuryTokens } from '../../screen/widgets/useMercuryTokens.js'
 import { providerDisplayName } from '../../models/roads/routeLaw.js'
 import { presenceIdentityWords, presenceSignedIn, providerFamilyPresences, type ProviderFamilyPresence } from '../../models/roads/providerUsage.js'
 import {
+  defaultProviderWord,
   knownDefaultProviderFamilies,
   switchDefaultProvider,
 } from '../../models/facts/defaultProviderRung.js'
@@ -97,12 +98,8 @@ export function parseDefaultProviderWord(token: string | undefined): string | un
   }
 }
 
-function loginsWord(family: string): string {
-  return family === 'openai-compat' ? 'compat' : family
-}
-
 export function defaultProviderRowWords(id: string, presence: ProviderFamilyPresence | undefined): string {
-  if (presence?.credentialed !== true) return `not connected — /logins ${loginsWord(id)} signs it in first`
+  if (presence?.credentialed !== true) return `not connected — /logins ${defaultProviderWord(id)} signs it in first`
   if (!presenceSignedIn(presence)) return `${presence.credentialLabel ?? 'a key'} is set, not a sign-in until you pick it here`
   return presenceIdentityWords(presence) ?? 'signed in'
 }
@@ -124,7 +121,7 @@ function switchReceipt(family: string, recorded: boolean): string {
   }
   const considered = decision.considered.find(c => c.family === family)
   if (considered === undefined) {
-    return `Default provider set to ${name} — it holds no credential yet, so the default stays ${standing(decision)}; /logins ${loginsWord(family)} signs it in and the switch takes effect then. Recorded in the sign-in ledger.`
+    return `Default provider set to ${name} — it holds no credential yet, so the default stays ${standing(decision)}; /logins ${defaultProviderWord(family)} signs it in and the switch takes effect then. Recorded in the sign-in ledger.`
   }
   const why = considered.verdict.usable ? 'its row was not chosen' : considered.verdict.why
   return `Default provider set to ${name} — it offers no usable row yet (${why}), so the default stays ${standing(decision)}. Recorded in the sign-in ledger.`

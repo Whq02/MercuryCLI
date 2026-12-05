@@ -4,6 +4,7 @@ import { runpodFixture } from './runpodFixture.mjs'
 import { hfEndpointsFixture } from './hfEndpointsFixture.mjs'
 import { KEY, mountOffscreen, waitFor } from '../lib/settingsPopupHarness.ts'
 import type { LlmHostQuestion, LlmHostRoad } from '../../src/models/llm-host/index.ts'
+import { modelScreenSettled, unsettled } from './hostList.ts'
 
 assert.ok(process.env.MERCURY_CONFIG_DIR, 'prove-rental-screen-values requires a scratch MERCURY_CONFIG_DIR; run via bin/proof or set scratch home')
 const f = await llmhostFixture()
@@ -27,7 +28,7 @@ try {
   await createHostRoad({ apiBaseUrl: rp.baseUrl, vendorApiBaseUrls: { huggingface: hf.baseUrl }, sessionId: 'screen-values' })(async plan => {
     questions.push(plan)
     if (plan.step === 'door-models') return 'Qwen3.8-27B'
-    if (plan.step === 'door-model') return plan.rows!.find(row => row.value.startsWith('rent:'))?.value ?? null
+    if (plan.step === 'door-model') return plan.rows!.find(row => row.value.startsWith('rent:'))?.value ?? (modelScreenSettled(plan) ? null : unsettled())
     return null
   }, () => {}, new AbortController().signal)
   const model = questions.find(row => row.step === 'door-model')!

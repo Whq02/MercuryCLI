@@ -1,15 +1,19 @@
 # Local models: `/localsetup`
 
 `/localsetup` opens on the models you can run here, grouped by where they come
-from, the way `/model` lists models by provider. Arrow keys move, Enter acts on
-the row under the cursor, `→` and `←` fold a group, and typing searches. Escape
-clears a search, then keeps your current model and closes.
+from, the way `/model` lists models by provider. The cursor opens on the row of
+the model you are using when the list holds it, and at the top otherwise. Arrow
+keys move, Enter acts on the row under the cursor, `→` and `←` fold a group, and
+typing searches. Escape clears a search, then keeps your current model and
+closes.
 
 The line above the groups is this machine: its memory, the share models may use
-(on a Mac, Metal's working-set limit), what is free now, the newest llama.cpp
-found and whether Ollama is installed. A fit Mercury works out from the file is
-measured against that share; the other fits keep three quarters of the memory,
-as before, and a row that does not fit says what it was measured against.
+(on a Mac, Metal's working-set limit; on Linux with an NVIDIA GPU, that GPU's
+memory; elsewhere, all of it), what is free now, the newest llama.cpp found and
+whether Ollama is installed. A fit Mercury works out from the file is measured
+against that share; the other fits keep the share they had before (three
+quarters of a Mac's memory). What is free at the moment never changes a fit,
+and a row that does not fit says what it was measured against.
 
 - **RUNNING HERE**: models a server on this machine is serving now. Enter on a
   row proves it with one turn and selects it; on a server `/localsetup` started,
@@ -35,7 +39,9 @@ as before, and a row that does not fit says what it was measured against.
   address that stops answering says so on its row; Enter on it forgets it.
 
 A model that does not fit stays in the list, dimmed, with what it needs; Enter
-on it says so and the list stays.
+on it says so and the list stays. A file that holds only a model's draft head,
+and none of the model's own layers, is not listed, in the Bank or on Hugging
+Face: llama.cpp serves it only beside its model.
 
 ## After Enter on a GGUF row
 
@@ -57,22 +63,26 @@ there is a real choice:
   GPU. The build named is the first tagged llama.cpp release that holds the
   name; a build made between two release tags is judged by the later one, so it
   can be called too old when it already knows the name.
-- **the window**: for `qwen4exp` files on llama.cpp b12977, Mercury works the
-  fit out from the file itself: the weights, both attention caches, the
-  recurrent state, the compute buffer and the vision projector, with 1 GiB to
-  spare. The model gets the window it was trained for when the machine can hold
-  it, with an 8-bit or 4-bit cache where full precision does not fit, and the
-  line says which; smaller windows are offered beside it. Other files keep the
-  largest fitting 32k, 64k or 128k rung (256k only when you pin it in
+- **the window**: for `qwen4exp` files, on whichever llama.cpp loads them,
+  Mercury works the fit out from the file itself: the weights, both attention
+  caches, the recurrent state, the compute buffer and the vision projector, with
+  1 GiB to spare. The model gets the window it was trained for when the machine
+  can hold it, with an 8-bit or 4-bit cache where full precision does not fit,
+  and the line says which; smaller windows are offered beside it. Other files
+  keep the largest fitting 32k, 64k or 128k rung (256k only when you pin it in
   `/config`), and the row says the larger windows are worked out for `qwen4exp`
-  on b12977 only.
+  only.
 - **start it**: the server listens only on `127.0.0.1:8080`, and an occupied
-  port is not replaced. Available memory is checked again just before loading.
-  When the engine's `--help` lists the flags, the server sleeps after 15
-  minutes idle and gives its memory back, and starts with the sampling the
-  file's own keys give. A model's draft head is loaded only where the fit holds
-  it. If llama.cpp answers "Compute error", Mercury stops the server it started
-  and starts it again after 20, 40 and 60 seconds, then names a smaller window.
+  port is not replaced. When less memory is free than the window needs, the
+  line says how much it needs and how much is free, and the start goes on while
+  the system makes room from other apps. When the engine's `--help` lists the
+  flags, the server sleeps after 15 minutes idle and gives its memory back, and
+  starts with the sampling the file's own keys give. A model's draft head is
+  loaded only where the fit holds it. If llama.cpp answers "Compute error",
+  Mercury stops the server it started and starts it again after 20, 40 and 60
+  seconds. If it still fails, the line says what the window you picked needs
+  and that memory must be freed for it, and names the next smaller window for
+  you to choose; nothing starts a smaller window on its own.
 - **prove it**: one turn that reads `notes.txt` with a tool. A model that
   answers without calling the tool stays selectable, and the line says Mercury's
   tools may not work with it. The model is then selected as

@@ -72,6 +72,7 @@ export type ChecklistRoad = (ask: (ask: SetupAsk) => Promise<SetupAnswer>, signa
 export function SetupChecklist({ road, title, width, rowBudget, onLine, onHint, onBack, onClose }: { road: ChecklistRoad; title: string; width: number; rowBudget: number; onLine?: (line: string) => void; onHint?: (hint: string | null) => void; onBack: () => void; onClose: (summary?: string) => void }): React.ReactNode {
   const tokens = useMercuryTokens()
   const pastOpenEvent = useOpenEventGate()
+  const [openedRoad] = useState(() => road)
   const [state, setState] = useState<ChecklistState>(CHECKLIST_INITIAL)
   const [input, setInput] = useState<string | undefined>(undefined)
   const [inputCursor, setInputCursor] = useState(0)
@@ -87,7 +88,7 @@ export function SetupChecklist({ road, title, width, rowBudget, onLine, onHint, 
     controllerRef.current = controller
     void (async () => {
       try {
-        for await (const event of road(ask => new Promise(resolve => { if (!signal.aborted) dispatch({ type: 'ask', ask }); answerRef.current = resolve }), controller.signal)) {
+        for await (const event of openedRoad(ask => new Promise(resolve => { if (!signal.aborted) dispatch({ type: 'ask', ask }); answerRef.current = resolve }), controller.signal)) {
           if (signal.aborted) break
           dispatch(event)
         }
@@ -100,7 +101,7 @@ export function SetupChecklist({ road, title, width, rowBudget, onLine, onHint, 
       answerRef.current?.(SETUP_STOP)
       answerRef.current = null
     }
-  }, [road, dispatch])
+  }, [openedRoad, dispatch])
   const answer = (value: SetupAnswer): void => {
     const resolve = answerRef.current
     if (resolve === null) return

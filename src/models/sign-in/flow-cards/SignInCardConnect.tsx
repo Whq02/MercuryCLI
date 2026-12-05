@@ -64,10 +64,12 @@ export function SignInCardConnect({ signIn, room, onResult, onBack }: {
   const width = Math.max(1, columns - (compact ? 0 : 2))
   const tall = (words: string): number => wrapText(words, width, 'wrap').split('\n').length
   const whole = signInCardLines(view)
-  const filled = (titled ? 1 : 0) + whole.reduce((rows, line) => rows + tall(line), 0) + (asking !== undefined ? tall(asking.label) + 1 : 0) + 2
-  const brief = waits && (compact || (room !== undefined && filled > room))
+  const parts = [...(titled ? [1] : []), ...whole.map(tall), ...(asking === undefined ? [] : [tall(asking.label), asking.choices?.length ?? 1, ...(asking.hint === undefined ? [] : [tall(asking.hint)])]), 1]
+  const packed = parts.reduce((rows, part) => rows + part, 0)
+  const brief = waits && (compact || (room !== undefined && packed + 1 > room))
+  const tight = compact || waits || (room !== undefined && packed + parts.length - 1 > room)
   return (
-    <Box flexDirection="column" gap={compact || waits ? 0 : 1} paddingX={compact ? 0 : 1}>
+    <Box flexDirection="column" gap={tight ? 0 : 1} paddingX={compact ? 0 : 1}>
       {titled ? <Text bold color={tokens.accent} wrap="truncate-end">{view.title}</Text> : null}
       {(brief ? signInCardLines(view, true) : whole).map((line, index) => (
         <Text key={index} wrap={brief && line === view.page?.url && copying.copyNote === null ? 'truncate-end' : 'wrap'} {...(line === view.page?.url ? { color: tokens.info } : {})}>{line}</Text>

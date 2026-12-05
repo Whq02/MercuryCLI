@@ -12,15 +12,35 @@ import { wrapPlain } from '../../screen/boot-face/BootHealthScreen.js'
 import { truncateToWidth } from '../../screen/theme/glyphs.js'
 import { POPUP_PAGE_HINT, PopupListViewport, popupListMotion } from '../../screen/select/popup-list.js'
 import { MenuFilterLine } from '../../screen/widgets/menuFold.js'
-import { LLM_HOST_SEARCH_MIN_CHARS, LLM_HOST_SEARCH_SETTLE_MS, LLM_HOST_WORDS as words } from './words.js'
-import { isSearchCharacter } from '../../models/facts/modelPickerGroups.js'
+import { HOST_REFRESH_CHORD, LLM_HOST_SEARCH_MIN_CHARS, LLM_HOST_SEARCH_SETTLE_MS, LLM_HOST_WORDS as words } from './words.js'
+import { isSearchCharacter, type PickerColumns, type ProviderHeading } from '../../models/facts/modelPickerGroups.js'
 import { formatDuration } from '../../platform/text/format.js'
-import { runLlmHost, type LlmHostEvent, type LlmHostQuestion, type LlmHostResult, type LlmHostRoad } from '../../models/llm-host/index.js'
+import { runLlmHost, type LlmHostEvent, type LlmHostList, type LlmHostQuestion, type LlmHostResult, type LlmHostRoad } from '../../models/llm-host/index.js'
 import { startInterval, startTimeout, stopInterval, stopTimeout } from '../../platform/async/timers.js'
+import { MercuryModelPicker, type ModelChoice } from '../model/picker/MercuryModelPicker.js'
 
 type QuestionRow = NonNullable<LlmHostQuestion['rows']>[number]
 const rowMatches = (row: QuestionRow, query: string): boolean => row.label.replace(/^─+\n/, '').split(' · ')[0]!.toLowerCase().includes(query.toLowerCase())
 const visibleRowsOf = (plan: LlmHostQuestion | null, query: string): QuestionRow[] => !plan?.rows ? [] : plan.search && query ? plan.rows.filter(row => rowMatches(row, query)) : [...plan.rows]
+const LIST_CTX_FROM = 100
+const LIST_CTX = 11
+const LIST_PRICE = 11
+function hostListColumns(rowWidth: number): PickerColumns {
+  const ctx = rowWidth >= LIST_CTX_FROM ? LIST_CTX : 0
+  const rest = Math.max(0, rowWidth - LIST_PRICE - ctx)
+  const state = Math.min(26, Math.round(rest * 0.4))
+  const id = Math.min(25, Math.round(rest * 0.28))
+  return { alias: rest - state - id, id, state, ctx, tail: LIST_PRICE }
+}
+function hostListRows(list: LlmHostList, searching: boolean): { models: ModelChoice[]; headings: Record<string, ProviderHeading>; groups: string[]; folded: string[] } {
+  const models = list.groups.flatMap(group => group.rows.map((row): ModelChoice => ({
+    id: row.value, name: row.name, tag: row.line, ctx: row.ctx, group: group.id, rest: row.rest === true,
+    ...(row.enter ? { enter: row.enter } : {}),
+    ...(row.action ? { action: true, searchableAction: true } : { cells: { id: { text: row.needs }, state: { text: row.weights }, tail: { text: row.price }, ...(row.dim ? { dim: true } : {}) } }),
+  })))
+  const headings = Object.fromEntries(list.groups.map(group => [group.id, { name: group.name, doors: [], status: searching ? '' : group.status, ...(group.act ? { act: group.act } : {}) }]))
+  return { models, headings, groups: list.groups.map(group => group.id), folded: list.groups.filter(group => group.folded).map(group => group.id) }
+}
 
 export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onHint, onOwnsEscape, onClose }: {
   width: number
@@ -39,14 +59,19 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
   const [result, setResult] = useState<LlmHostResult | null>(null)
   const [value, setValue] = useState('')
   const [offset, setOffset] = useState(0)
-  const [cursor, setCursor] = useState<number | null>(null)
+  const [chosen, setChosen] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const queryRef = useRef('')
   const selectedRef = useRef<string | null>(null)
   const searchingRef = useRef(false)
+  const shownRef = useRef<string | null>(null)
   const [logOffset, setLogOffset] = useState(0)
   const [host, setHost] = useState<LlmHostEvent['host']>()
   const [now, setNow] = useState(Date.now())
+  const [listLine, setListLine] = useState('')
+  const [listLegend, setListLegend] = useState('')
+  const listSearching = query.trim() !== ''
+  const listRows = React.useMemo(() => question?.list ? hostListRows(question.list, listSearching) : undefined, [question?.list, listSearching])
   useTimer(() => { if (!host || question?.step === 'pod-logs') return; const timer = startInterval(() => setNow(Date.now()), 1000); return () => stopInterval(timer) }, [host, question?.step])
   const answerRef = useRef<((value: string | null) => void) | null>(null)
   const controllerRef = useRef<AbortController | null>(null)
@@ -61,10 +86,11 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
       setLogOffset(0)
       const nextQuery = !plan.search ? '' : searchingRef.current ? queryRef.current : plan.search.query
       const visible = visibleRowsOf(plan, nextQuery)
-      const kept = plan.search && searchingRef.current ? visible.findIndex(row => row.value === selectedRef.current) : -1
-      const initialRow = plan.initial !== undefined ? visible.findIndex(row => row.value === plan.initial) : -1
+      const again = shownRef.current === plan.step + '\n' + plan.title
+      const kept = plan.search && searchingRef.current || again ? visible.find(row => row.value === selectedRef.current) : undefined
+      const initialRow = plan.initial !== undefined ? visible.find(row => row.value === plan.initial) : undefined
       setQuery(nextQuery)
-      setCursor(kept >= 0 ? kept : initialRow >= 0 ? initialRow : plan.search && nextQuery && visible.length ? 0 : null)
+      choose((kept ?? initialRow ?? (plan.search && nextQuery ? visible[0] : undefined))?.value ?? null)
       setQuestion(plan)
       return new Promise(resolve => { answerRef.current = resolve })
     }, event => {
@@ -74,13 +100,7 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
         setHost(event.host)
         setQuestion(current => {
           if (current?.step !== 'pod-controls') return current
-          const rows = [...(event.host?.canTune ? [{ value: 'tune', label: 'Tune · quality, conversations × context, thinking' }] : []), ...(event.host?.canResume ? [{ value: 'resume', label: event.host.managed ? 'Resume endpoint' : 'Resume setup' }] : []), ...(current.rows ?? []).filter(row => row.value !== 'resume' && row.value !== 'tune')]
-          setCursor(selected => {
-            if (selected === null) return null
-            const value = current.rows?.[selected]?.value
-            const index = rows.findIndex(row => row.value === value)
-            return index < 0 ? null : index
-          })
+          const rows = [...(event.host?.canTune ? [{ value: 'tune', label: 'Tune · quality, conversations × context, thinking' }] : []), ...(event.host?.canResume ? [{ value: 'resume', label: event.host.resumeLabel ?? (event.host.managed ? 'Resume endpoint' : 'Resume setup') }] : []), ...(current.rows ?? []).filter(row => row.value !== 'resume' && row.value !== 'tune')]
           return { ...current, rows }
         })
       }
@@ -92,7 +112,7 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
     return () => { controller.abort(); answerRef.current?.(null); answerRef.current = null }
   }, [road])
   const pending = history.length === 0 ? 'Reading models and prices…' : words.running
-  const line = result ? words.ended : question?.title ?? pending
+  const line = result ? words.ended : question?.list ? listLine : question?.title ?? pending
   useLayoutPublish(() => { onLine?.(line) }, [line, onLine])
   useClaim(() => { onOwnsEscape?.(true); return () => onOwnsEscape?.(false) }, [onOwnsEscape])
   const answer = (next: string | null): void => {
@@ -102,12 +122,20 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
     setQuestion(null)
     resolve?.(next)
   }
+  const keepAnswer = (next: string): void => {
+    const resolve = answerRef.current
+    answerRef.current = null
+    resolve?.(next)
+  }
+  const choose = (next: string | null): void => {
+    selectedRef.current = next
+    setChosen(next)
+  }
   const retarget = (nextQuery: string): void => {
     queryRef.current = nextQuery
     setQuery(nextQuery)
     const visible = visibleRowsOf(question, nextQuery)
-    const at = visible.findIndex(row => row.value === selectedRef.current)
-    setCursor(at >= 0 ? at : visible.length ? 0 : null)
+    choose((visible.find(row => row.value === selectedRef.current) ?? visible[0])?.value ?? null)
   }
   useTimer(() => {
     if (!question?.search) return
@@ -132,7 +160,9 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
   const rows = visibleRowsOf(question, query)
   queryRef.current = query
   searchingRef.current = Boolean(question?.search)
-  selectedRef.current = cursor !== null ? rows[cursor]?.value ?? null : null
+  const chosenAt = rows.findIndex(row => row.value === chosen)
+  const cursor = chosenAt < 0 ? null : chosenAt
+  shownRef.current = question ? question.step + '\n' + question.title : null
   const searchLines = question?.search ? 1 + (question.search.note ? 1 : 0) : 0
   const titleLines = onLine || !question ? [] : wrapPlain(question.title, width)
   const modelDoor = question?.step.startsWith('door-') === true
@@ -141,7 +171,7 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
   const disclosure = question?.step !== 'rent-confirm' ? [] : (question.lines ?? []).flatMap(text => wrapPlain(text, width))
   const choiceHint = question?.rows ? cursor !== null && rows[cursor] ? words.suggested : words.choose : words.input
   const hours = host ? Math.max(0, now - Date.parse(host.startedAt)) / 3600_000 : 0
-  const meter = !host ? '' : host.managed ? host.status === 'TERMINATED' ? 'HF endpoint terminated' : host.status === 'EXITED' ? 'HF endpoint · paused · no compute bills' : 'HF endpoint · $' + host.price.toFixed(2) + '/hr until Pause or Terminate' : host.status === 'TERMINATED' ? words.terminatedPod : host.status === 'EXITED' ? words.stoppedDisk : host.status === 'WATCHING' ? 'Watching ≤ $' + host.price.toFixed(2) + '/hr · $0.00 while watching' : '$' + host.price.toFixed(2) + '/hr · ' + (Number.isFinite(hours) ? formatDuration(hours * 3600_000) + ' elapsed · ~$' + (host.price * hours).toFixed(2) + ' so far + storage' : 'elapsed time unknown')
+  const meter = !host ? '' : host.stateWords ?? (host.status === 'TERMINATED' ? words.terminatedPod : host.status === 'EXITED' ? words.stoppedDisk : host.status === 'WATCHING' ? 'Watching ≤ $' + host.price.toFixed(2) + '/hr · $0.00 while watching' : '$' + host.price.toFixed(2) + '/hr · ' + (Number.isFinite(hours) ? formatDuration(hours * 3600_000) + ' elapsed · ~$' + (host.price * hours).toFixed(2) + ' so far + storage' : 'elapsed time unknown'))
   const hostLines = compact || result && host?.status === 'TERMINATED' ? [] : [...wrapPlain(meter, width), ...(host?.step && host.status !== 'TERMINATED' ? wrapPlain(host.step, width) : [])].filter(Boolean)
   const labelDividers = rows.map(row => modelDoor && row.label.startsWith('─') ? row.label.split('\n')[0]! : undefined)
   const sectioned = Boolean(question?.search && query)
@@ -172,10 +202,10 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
   const exit = activeHost ? host.status === 'WATCHING' ? 'esc closes · watch continues' : 'esc closes · billing continues' : 'esc closes'
   const choicesPage = Boolean(question?.rows) && detailsFit && !scrollDetails && window.end - window.start < rows.length
   const keyActions = question?.rows && !question.search && question.keys?.length ? question.keys : []
-  const hint = (question?.rows?.length ? '↑↓ choose · ' + (choicesPage ? POPUP_PAGE_HINT + ' · ' : '') + '↵ continue · ' : '') + keyActions.map(action => action.key + ' ' + (action.label ?? action.value) + ' · ').join('') + (question?.search ? 'type to search · ' : '') + (question?.search && query ? 'esc clears the search' : exit) + (scrollDetails ? ' · pgup/pgdn details' : !choicesPage && maxLogOffset > 0 && historyBudget ? ' · pgup/pgdn log' : '')
+  const hint = question?.list ? listLegend : (question?.rows?.length ? '↑↓ choose · ' + (choicesPage ? POPUP_PAGE_HINT + ' · ' : '') + '↵ continue · ' : '') + keyActions.map(action => action.key + ' ' + (action.label ?? action.value) + ' · ').join('') + (question?.search ? 'type to search · ' : '') + (question?.search && query ? 'esc clears the search' : exit) + (scrollDetails ? ' · pgup/pgdn details' : !choicesPage && maxLogOffset > 0 && historyBudget ? ' · pgup/pgdn log' : '')
   useLayoutClaim(() => { onHint?.(hint); return () => onHint?.(null) }, [hint, onHint])
   useInput((input, key, event) => {
-    if (question?.step === 'huggingface-login') return
+    if (question?.list || question?.step === 'huggingface-login') return
     if (key.escape) { event.stopImmediatePropagation(); if (question?.step === 'pod-logs') { answer(null); return } if (question?.search && query) { retarget(''); return } stop(); return }
     const action = keyActions.length && !key.ctrl && !key.meta && input.length === 1 ? keyActions.find(row => row.key === input) : undefined
     if (action) {
@@ -187,7 +217,7 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
     if ((key.pageUp || key.pageDown) && choicesPage) {
       event.stopImmediatePropagation()
       const target = popupListMotion(input, key, cursor ?? 0, rows.length, Math.max(1, window.end - window.start))
-      if (target !== null) setCursor(target)
+      if (target !== null) choose(rows[target]?.value ?? null)
       return
     }
     if (key.pageUp || key.pageDown) {
@@ -203,13 +233,30 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
     if (key.upArrow || key.downArrow || key.wheelUp || key.wheelDown) {
       event.stopImmediatePropagation()
       const down = key.downArrow || key.wheelDown
-      setCursor(current => current === null ? down ? 0 : rows.length - 1 : Math.max(0, Math.min(rows.length - 1, current + (down ? 1 : -1))))
+      choose(rows[cursor === null ? down ? 0 : rows.length - 1 : Math.max(0, Math.min(rows.length - 1, cursor + (down ? 1 : -1)))]?.value ?? null)
     } else if (key.return) {
       event.stopImmediatePropagation()
       if (pastOpenEvent() && detailsFit && cursor !== null && rows[cursor]) answer(rows[cursor]!.value)
     }
   })
   if (question?.step === 'huggingface-login') return <HuggingfaceConnect onResult={outcome => { setHistory(rows => [...rows, { title: 'Hugging Face sign-in', words: outcome.receipt }]); answer(outcome.ok ? 'connected' : 'cancel') }} />
+  const listNote = [question?.found.replaceAll('\n', ' · '), question?.search?.note].filter(Boolean).join(' · ')
+  if (question?.list && listRows) return <Box flexDirection="column" width={width} flexShrink={0} height={rowBudget} overflow="hidden">
+    <MercuryModelPicker key={question.step} models={listRows.models} headings={listRows.headings} initialFilter={query} onClose={stop} onSelect={next => { if (next === 'refresh') keepAnswer(next); else answer(next) }} frame={{
+      width,
+      rows: budget,
+      columns: hostListColumns,
+      groups: listRows.groups,
+      folded: listRows.folded,
+      ...(question.list.landing ? { landing: question.list.landing } : {}),
+      ...(listNote ? { note: listNote } : {}),
+      words: { search: question.search?.placeholder ?? words.listSearch, searching: words.listSearching, open: words.listOpen, exit },
+      chords: { [HOST_REFRESH_CHORD]: { value: 'refresh', words: words.listRefresh } },
+      onLegend: setListLegend,
+      onLine: setListLine,
+      onFilter: setQuery,
+    }} />
+  </Box>
   return <Box flexDirection="column" width={width} flexShrink={0} height={rowBudget} overflow="hidden">
     {shownHistory.map((text, index) => <Text key={'log-' + index} color={tokens.textMuted}>{text}</Text>)}
     {question ? <>

@@ -9,7 +9,6 @@ import { hostRecipeSchema, hostWeightManifestSchema, hostWeightPathSchema, remem
 import { checkGgufAgainstEngine, type GgufEngineCheck } from './ggufHeader.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-export const HF_SEARCH_PLACEHOLDER = 'model name — e.g. deepseek, qwen, glm'
 export const HF_SEARCH_LIMIT = 20
 export const HF_OFFLINE_WORDS = 'Hugging Face is unreachable'
 export const HF_PROOF_WORDS = 'Hugging Face search is off in this environment'
@@ -257,11 +256,6 @@ export function hfRowLabel(model: HfModel, width = 0): string {
   const head = model.id.padEnd(width)
   if (!chat.ok) return head + ' · ' + HF_NOT_CHAT_WORDS + ' (' + chat.reason + ') · ↓ ' + shortCount(model.downloads)
   return [head, ...(model.params ? [hfParamWords(model.params)] : []), hfFormatWords(model), '↓ ' + shortCount(model.downloads), ...(model.license ? [model.license] : []), ...(model.gated ? ['gated'] : []), ...(model.private ? ['private'] : [])].join(' · ')
-}
-export function hfRecipeSourceWords(recipe: HostRecipe): string | undefined {
-  if (recipe.verified.by !== 'unverified' || !recipe.id.startsWith('hf-') && !/derived from the repo/.test(recipe.verification + ' ' + (recipe.verified.note ?? ''))) return
-  const format = recipe.label.split(' · ').slice(1).filter(word => word !== 'found on Hugging Face' && word !== 'not booted by Mercury').join(' · ')
-  return format || 'Hugging Face'
 }
 const smallestShape = (needGb: number): { gpu: string; vramGb: number; count: number } | undefined => HF_SHAPES.flatMap(shape => HF_COUNTS.map(count => ({ ...shape, count }))).filter(shape => shape.vramGb * shape.count >= needGb).sort((a, b) => a.vramGb * a.count - b.vramGb * b.count || a.count - b.count)[0]
 const diskFor = (weightsGb: number): number => Math.max(50, Math.ceil((weightsGb * 1.25 + 40) / 50) * 50)

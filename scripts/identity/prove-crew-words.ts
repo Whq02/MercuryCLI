@@ -38,6 +38,7 @@ const ALLOW: Row[] = [
     ['src/models/roads/xai/xaiLogin.ts', 'team usage confirmed'],
     ['src/models/roads/xai/xaiLogin.ts', '/usage reads the team meter'],
     ['src/models/roads/xai/xaiUsageState.ts', "console.x.ai's settings page unlocks the team usage meter"],
+    ['src/models/sign-in/flow-cards/keyPage.ts', 'an optional management key from there unlocks the team usage meter'],
     ['src/models/roads/xai/xaiUsageState.ts', 'API key team lookup'],
     ['src/models/roads/xai/xaiUsageState.ts', 'check the key and its team permissions; /logins xai'],
     [REGISTRY, 'xAI Management API base for team billing reads'],

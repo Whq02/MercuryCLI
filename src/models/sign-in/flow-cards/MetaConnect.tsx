@@ -19,7 +19,7 @@ import {
   type MetaDeviceLoginEvent,
 } from '../../roads/meta/metaLogin.js'
 import { keyPasteGuardNote } from '../../../screen/widgets/faces/keyPasteGuards.js'
-import { keyPageLine } from './loginFamilyRows.js'
+import { useKeyPageLine } from './keyPage.js'
 import { KeyCardTitle } from './KeyCardTitle.js'
 import { usePopupCompact } from '../../../screen/overlays/popupFormContext.js'
 
@@ -31,6 +31,7 @@ export function MetaConnect({ onResult, onBack }: {
   const tokens = useMercuryTokens()
   const { compact } = usePopupCompact()
   const [step, setStep] = useState<'choice' | 'device' | 'key'>('choice')
+  const pageLine = useKeyPageLine(step === 'key' ? 'meta' : null)
   const [event, setEvent] = useState<MetaDeviceLoginEvent>({ phase: 'starting' })
   const copying = useSignInCopy()
   const cancelled = useRef(false)
@@ -146,7 +147,7 @@ export function MetaConnect({ onResult, onBack }: {
   return (
     <Box flexDirection="column" gap={compact ? 0 : 1} paddingX={compact ? 0 : 1}>
       <KeyCardTitle family="meta" short="Meta key">Connect Meta — API key</KeyCardTitle>
-      {compact ? null : <Text>{keyPageLine('meta')}</Text>}
+      {compact ? null : <Text>{pageLine}</Text>}
       {compact ? null : <Text>Use a pay-as-you-go Model API key. For a Muse Code subscription, press esc and choose Sign in with Meta.</Text>}
       {compact ? null : <Text>Stored auth-scoped (mode 600), never logged. MODEL_API_KEY, then META_API_KEY, wins over the store.</Text>}
       <Box>

@@ -9,6 +9,7 @@ import stripAnsi from 'strip-ansi'
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 const HOME = mkdtempSync(join(tmpdir(), 'modal-routes-reach-'))
 process.env.MERCURY_CONFIG_DIR = HOME
+process.env.MERCURY_HEALTH_STATE_DIR = join(HOME, 'health-state')
 delete process.env.MERCURY_HOME
 process.env.MERCURY_CREDENTIAL_STORE = 'file'
 process.env.MERCURY_FULLSCREEN = '1'

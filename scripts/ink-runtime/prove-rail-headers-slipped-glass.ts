@@ -64,7 +64,7 @@ function Cockpit({ asked, spinner }: Turn): React.ReactElement {
           h(Box, { flexDirection: 'column', flexGrow: 1, minWidth: 0, justifyContent: 'center' },
             spinner === null ? h(Text, null, ' ') : h(Box, { borderStyle: 'round', paddingX: 1 }, h(Text, null, spinner)))),
         h(Text, null, ' '),
-        asked ? h(Text, null, ' 17:24:02 [WHQ] ❯ read ledger.py and tell me in three sentences what it does') : h(Text, null, '  ✶ Mercury'),
+        asked ? h(Text, null, ' 17:24:02 [Sam] ❯ read ledger.py and tell me in three sentences what it does') : h(Text, null, '  ✶ Mercury'),
         asked ? h(Text, null, ' │ 17:24:09 [Mercury] ▤ Read 1 file ⌄') : h(Text, null, '  ● ready · type a prompt, or / for commands'))),
     h(Box, { flexDirection: 'column', flexShrink: 0 },
       h(Text, null, ' ⊠ sovereign mode on — all tool calls auto-approved'),

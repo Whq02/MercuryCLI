@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { closeSync, ftruncateSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join, sep } from 'node:path'
+import { hostListAction, hostListOpen, hostListShown } from './hostList.ts'
 
 if (!process.env.MERCURY_CONFIG_DIR) throw new Error('A scratch MERCURY_CONFIG_DIR is required')
 const home = join(process.env.MERCURY_CONFIG_DIR, 'home')
@@ -197,7 +198,7 @@ try {
   const close = async () => { mounted!.push(KEY.esc); assert.ok(await waitFor(() => !popup.isSettingsPopupOpen(), 5000), 'fast-load-private settings popup did not close within 5000ms after Esc; check host popup close handler') }
   const row = (title: string) => mounted!.lines().find(line => line.includes(title)) ?? ''
   const noKeys = (name: string) => check(name + ' renders without errors or keys', !screen().includes('RENDER ERROR') && !screen().includes(rp.key))
-  const openModel = async () => { open(); await heading('Which model?'); await choose('DeepSeek-V4.1-Flash UNCENSORED'); await heading('DeepSeek-V4.1-Flash UNCENSORED'); await until('WEIGHTS') }
+  const openModel = async () => { open(); assert.ok(await hostListShown(mounted!), 'the grouped list opens\n' + mounted!.screen()); assert.ok(await hostListOpen(mounted!, 'DeepSeek-V4.1-Flash UNCENSORED'), 'the list opens DeepSeek-V4.1-Flash UNCENSORED\n' + mounted!.screen()); await heading('DeepSeek-V4.1-Flash UNCENSORED'); await until('WEIGHTS') }
   await openModel()
   check('the private model shows the banked folder and weight size with m mirror in the action keys', flat().includes('Bank · banked on ' + TILDE_BANK) && flat().includes('m mirror') && flat().includes('WEIGHTS · 510 GB · banked on ' + TILDE_BANK) && !flat().includes('mirroring unavailable'))
   noKeys('the private model screen')
@@ -223,7 +224,7 @@ try {
   check('after the mirror the Bank row names the kept disk while the weights line names the local folder', flat().includes('Bank · banked on ' + TILDE_BANK + ' · ' + kept.id + ' · kept') && flat().includes('WEIGHTS · 510 GB · banked on ' + TILDE_BANK))
   noKeys('the model screen after the mirror')
   await close()
-  open(); await heading('Which model?'); await choose('More options'); await heading('Where should the model run?'); await choose('Bank · your weights'); await heading('Bank'); await select('DeepSeek-V4.1-Flash UNCENSORE'); await until('✓ EU-NL-1')
+  open(); assert.ok(await hostListShown(mounted!), 'the grouped list opens\n' + mounted!.screen()); assert.ok(await hostListAction(mounted!, 'MORE', 'More options →'), 'MORE offers More options →\n' + mounted!.screen()); await heading('Where should the model run?'); await choose('Bank · your weights'); await heading('Bank'); await select('DeepSeek-V4.1-Flash UNCENSORE'); await until('✓ EU-NL-1')
   check('the Bank screen shows the private row banked with its volume, boot estimate and monthly total', row('DeepSeek-V4.1-Flash UNCENSORE').includes('✓ ~') && /✓ EU-NL-1 · boots ~\d+ min/.test(row('DeepSeek-V4.1-Flash UNCENSORE')) && flat().includes('volumes: 1 · 510 GB · $45.50/month'))
   await close()
   rmSync(driveBank, { recursive: true, force: true })

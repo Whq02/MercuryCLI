@@ -4,7 +4,6 @@ import { join } from 'node:path'
 import { getSessionId } from '../../boot/process-state/processState.js'
 import { getCwd } from '../../platform/files/cwd.js'
 import { bankModelPath } from '../hosting/bank.js'
-import { gibWords } from '../local-server/localServerMemory.js'
 import { startService, stopService, waitForReady } from '../../tools/engines/project-services/serviceManager.js'
 import type { ServiceSpec } from '../../tools/engines/project-services/contracts.js'
 import { probeLlamaCpp } from '../roads/local/localDiscovery.js'
@@ -103,8 +102,6 @@ export async function startGgufServer(model: GgufModel, spec: ServiceSpec, seam:
   io.signal?.throwIfAborted()
   const plan = ggufPlanOf(model, choice)
   if (plan === undefined) throw new Error(model.error ?? 'This model does not fit. Choose another file or free memory.')
-  const available = await availableGgufMemory(seam)
-  if (available < plan.needBytes) throw new Error(gibWords(plan.needBytes) + ' needed · ' + gibWords(available) + ' available. Free memory, then retry.')
   const port = Number(spec.args[spec.args.indexOf('--port') + 1])
   await requireFreePort(port)
   io.signal?.throwIfAborted()

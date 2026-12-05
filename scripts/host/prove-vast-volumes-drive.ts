@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { closeSync, ftruncateSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { hostListAction, hostListOpen, hostListShown } from './hostList.ts'
 
 if (!process.env.MERCURY_CONFIG_DIR) throw new Error('A scratch MERCURY_CONFIG_DIR is required')
 const home = join(process.env.MERCURY_CONFIG_DIR, 'home')
@@ -114,7 +115,7 @@ try {
   const press = async (needle: string, key: string) => { await select(needle); mounted!.push(key) }
   const close = async () => { mounted!.push(KEY.esc); assert.ok(await waitFor(() => !popup.isSettingsPopupOpen(), 5000), 'vast-volumes settings popup did not close within 5000ms after Esc; check popup close') }
   const noKeys = (name: string) => check(name + ' renders without errors or keys', !screen().includes('RENDER ERROR') && !screen().includes(vast.key))
-  const openModel = async () => { open(); await heading('Which model?'); await choose('DeepSeek-V4.1-Flash UNCENSORED'); await heading('DeepSeek-V4.1-Flash UNCENSORED'); await until('WEIGHTS') }
+  const openModel = async () => { open(); assert.ok(await hostListShown(mounted!), 'the grouped list opens\n' + mounted!.screen()); assert.ok(await hostListOpen(mounted!, 'DeepSeek-V4.1-Flash UNCENSORED'), 'the list opens DeepSeek-V4.1-Flash UNCENSORED\n' + mounted!.screen()); await heading('DeepSeek-V4.1-Flash UNCENSORED'); await until('WEIGHTS') }
   await openModel()
   await choose('Connect Vast.ai'); await heading('Vast.ai API key'); mounted!.push(vast.key); await until('********'); mounted!.push(KEY.enter)
   await until('Rent · Vast.ai 4× B200')
@@ -155,19 +156,19 @@ try {
   check('the built launch command keeps all engine cache exports and promises reuse without claiming graph capture is skipped', engineScript.includes("SGLANG_CACHE_DIR='/workspace/mercury-weights/engine-cache/sglang'") && engineScript.includes("SGLANG_DG_CACHE_DIR='/workspace/mercury-weights/engine-cache/sglang/deep_gemm'") && engineScript.includes("DG_JIT_CACHE_DIR='/workspace/mercury-weights/engine-cache/deep_gemm'") && engineScript.includes("FLASHINFER_WORKSPACE_BASE='/workspace/mercury-weights/engine-cache'") && engineScript.includes("TORCHINDUCTOR_CACHE_DIR='/workspace/mercury-weights/engine-cache/inductor'") && engineScript.includes("TRITON_CACHE_DIR='/workspace/mercury-weights/engine-cache/triton'") && engineScript.includes("VLLM_CACHE_ROOT='/workspace/mercury-weights/engine-cache/vllm'") && engineScript.includes("mkdir -p '/workspace/mercury-weights/engine-cache'") && engineScript.includes('--model-path') && engineScript.includes('/workspace/mercury-weights/') && engineScript.includes('compiled kernels can be reused on later boots; graph capture still runs') && !engineScript.includes('skips the kernel tuning'))
   await close()
   await mount(80)
-  open(); await heading('Which model?'); await choose('More options'); await heading('Where should the model run?'); await until('I’m paying for'); await choose('I’m paying for'); await heading('I’m paying for'); await until('Vast.ai volume ' + kept.id)
+  open(); assert.ok(await hostListShown(mounted!), 'the grouped list opens\n' + mounted!.screen()); assert.ok(await hostListAction(mounted!, 'MORE', 'More options →'), 'MORE offers More options →\n' + mounted!.screen()); await heading('Where should the model run?'); await until('I’m paying for'); await choose('I’m paying for'); await heading('I’m paying for'); await until('Vast.ai volume ' + kept.id)
   check('at 80 columns Machines I’m paying for lists the Vast.ai volume with its machine, hosting tag, bill, stock and delete and watch keys', flat().includes('Vast.ai volume ' + kept.id + ' · Vast.ai machine 9103 · datacenter · $111.20/month for its 556 GB ($0.20/GB-month, the machine’s rate), with or without an instance · weights') && flat().includes('4× B200 in stock on that machine at $9.3') && flat().includes('d delete') && flat().includes('w watch stock'))
   noKeys('the paid-machines screen at 80 columns')
   await press('Vast.ai volume ' + kept.id, 'w'); await heading('Confirm the hourly price')
   check('w on a Vast.ai volume names its machine, storage bill and current ceiling before another rental', flat().includes('Watch for stock and rent at this price or less') && flat().includes('Watch only Vast.ai machine 9103') && flat().includes('other machines are not rented') && flat().includes('$111.20/month') && !flat().includes('no stock now') && vast.state.creates === 2)
   await close()
-  open(); await heading('Which model?'); await choose('More options'); await heading('Where should the model run?'); await choose('I’m paying for'); await heading('I’m paying for'); await until('Vast.ai volume ' + kept.id)
+  open(); assert.ok(await hostListShown(mounted!), 'the grouped list opens\n' + mounted!.screen()); assert.ok(await hostListAction(mounted!, 'MORE', 'More options →'), 'MORE offers More options →\n' + mounted!.screen()); await heading('Where should the model run?'); await choose('I’m paying for'); await heading('I’m paying for'); await until('Vast.ai volume ' + kept.id)
   await press('Vast.ai volume ' + kept.id, 'd'); await heading('Delete Vast.ai volume?')
   check('d opens the delete confirm with the machine, the billing and Vast’s rule that a used volume cannot be deleted', flat().includes(kept.id + ' · Vast.ai machine 9103 · $111.20/month for its 556 GB') && flat().includes('Vast.ai refuses to delete a volume while an instance still uses it; terminate that instance first'))
   await choose('Confirm Delete Vast.ai volume'); await until('returned HTTP 400')
   check('with the rental still using the volume Vast refuses; Mercury says the deletion is unconfirmed and the volume still bills, and nothing was deleted', flat().includes('did not confirm the deletion of volume ' + kept.id) && flat().includes('still uses it; terminate that instance first') && flat().includes('It may still bill $111.20/month') && vast.state.volumes.size === 1 && volumes.readKeptVolume(kept.id)?.state === 'kept')
   await close()
-  open(); await heading('Which model?'); await choose('More options'); await heading('Where should the model run?'); await until(rental.id); await choose(rental.id); await heading('controls'); await choose('Terminate ·'); await heading('Terminate'); await choose('Confirm terminate'); await heading('Keep the weights disk or delete it?')
+  open(); assert.ok(await hostListShown(mounted!), 'the grouped list opens\n' + mounted!.screen()); assert.ok(await hostListAction(mounted!, 'MORE', 'More options →'), 'MORE offers More options →\n' + mounted!.screen()); await heading('Where should the model run?'); await until(rental.id); await choose(rental.id); await heading('controls'); await choose('Terminate ·'); await heading('Terminate'); await choose('Confirm terminate'); await heading('Keep the weights disk or delete it?')
   check('terminating the rental asks whether to keep the volume and names its monthly amount', flat().includes('$111.20/month'))
   await choose('Delete the weights disk too'); await until('terminated')
   await Promise.all(jobs.splice(0))

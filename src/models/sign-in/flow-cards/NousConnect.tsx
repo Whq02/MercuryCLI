@@ -9,7 +9,7 @@ import TextInput from '../../../screen/composer/text-input/TextInput.js'
 import { useMercuryTokens } from '../../../screen/widgets/useMercuryTokens.js'
 import { NOUS_CONNECT_ROWS, NOUS_CONNECT_STOPPED_RECEIPT, runNousDeviceLogin, storeNousApiKeyLogin, type NousDeviceLoginEvent } from '../../roads/nous/nousLogin.js'
 import { keyPasteGuardNote } from '../../../screen/widgets/faces/keyPasteGuards.js'
-import { keyPageLine } from './loginFamilyRows.js'
+import { useKeyPageLine } from './keyPage.js'
 import { KeyCardTitle } from './KeyCardTitle.js'
 import { usePopupCompact } from '../../../screen/overlays/popupFormContext.js'
 
@@ -20,6 +20,7 @@ export function NousConnect({ onResult, onBack }: {
   const tokens = useMercuryTokens()
   const { compact } = usePopupCompact()
   const [step, setStep] = useState<'choice' | 'device' | 'key'>('choice')
+  const pageLine = useKeyPageLine(step === 'key' ? 'nous' : null)
   const [event, setEvent] = useState<NousDeviceLoginEvent>({ phase: 'starting' })
   const cancelled = useRef(false)
   useLoad(signal => {
@@ -82,7 +83,7 @@ export function NousConnect({ onResult, onBack }: {
   return (
     <Box flexDirection="column" gap={compact ? 0 : 1} paddingX={compact ? 0 : 1}>
       <KeyCardTitle family="nous" short="Nous Portal key">Connect Nous Portal — API key</KeyCardTitle>
-      {compact ? null : <Text>{keyPageLine('nous')}</Text>}
+      {compact ? null : <Text>{pageLine}</Text>}
       {compact ? null : <Text>The key bills the Portal credits or subscription behind it; the Portal's model gateway lists the models.</Text>}
       {compact ? null : <Text>Stored auth-scoped (mode 600), never logged. NOUS_API_KEY wins over the store.</Text>}
       <Box>

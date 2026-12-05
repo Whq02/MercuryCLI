@@ -1,6 +1,6 @@
 import { errorMessageWithCause } from '../../../platform/errors/errors.js'
 import { writeStoredOpenaiApiKey } from '../../sign-in/account-ledger/providerSecrets.js'
-import type { OpenaiAccountRef } from './openaiAccounts.js'
+import { beginOpenaiDeviceConnect, type OpenaiAccountRef } from './openaiAccounts.js'
 import { refreshOpenaiCatalogue } from './openaiCatalogue.js'
 import { passedOverAs } from '../../../platform/errors/passedOver.js'
 
@@ -63,6 +63,16 @@ export function openaiConnectFailedReceipt(error: unknown, leg: 'browser' | 'dev
   return leg === 'device'
     ? `OpenAI device connect failed: ${errorMessageWithCause(error)}`
     : `OpenAI connect failed: ${errorMessageWithCause(error)}. Retry from /logins (OpenAI: ChatGPT subscription or API key, the subscription arm; press d while waiting to use a device code).`
+}
+
+export async function runOpenaiDeviceLogin(onStart: (words: string) => void): Promise<{ ok: boolean; receipt: string }> {
+  try {
+    const start = await beginOpenaiDeviceConnect()
+    onStart(`${start.verifyHint}\nDevice code login must be on in ChatGPT's security settings; a workspace's admin turns it on in the workspace's permissions.`)
+    return await finishOpenaiSubscriptionConnect(await start.result)
+  } catch (error) {
+    return { ok: false, receipt: openaiConnectFailedReceipt(error, 'device') }
+  }
 }
 
 export const OPENAI_DEVICE_STOPPED_RECEIPT =

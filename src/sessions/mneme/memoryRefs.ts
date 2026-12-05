@@ -3,6 +3,7 @@ import { existsSync, statSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { memoryGrade, recordGrade } from './memoryEvidence.js'
 import { isAbsolute, join, resolve, sep } from 'node:path'
+import { toPosixSeparators } from '../../platform/host-os/paths.js'
 import { mnemeEnabled, mnemeLibraryDir } from './mnemeGates.js'
 import { lookupTokens } from './mnemeLookup.js'
 import { escapeRegExp } from '../../platform/text/strings.js'
@@ -76,7 +77,7 @@ export function citedPathTokens(text: string): string[] {
   const out: string[] = []
   for (const raw of text.match(CITATION_TOKEN) ?? []) {
     const token = raw.replace(CITATION_LEAD, '').replace(CITATION_TRAIL, '').replace(CITATION_LINE_REF, '')
-    if (!token.includes('/') || CITATION_SCHEME.test(token) || /[*?{}|]/.test(token) || token.includes('//')) continue
+    if (!toPosixSeparators(token).includes('/') || CITATION_SCHEME.test(token) || /[*?{}|]/.test(token) || token.includes('//')) continue
     if (!out.includes(token)) out.push(token)
   }
   return out
@@ -89,7 +90,9 @@ export function validateCitedPaths(text: string, projectRoot: string | null): Ci
   for (const token of citedPathTokens(text)) {
     let relative: string | null = null
     if (isAbsolute(token)) {
-      relative = token === root ? '.' : token.startsWith(`${root}${sep}`) ? token.slice(root.length + 1) : null
+      const spelled = toPosixSeparators(token)
+      const rootSpelled = toPosixSeparators(root)
+      relative = spelled === rootSpelled ? '.' : spelled.startsWith(`${rootSpelled}/`) ? spelled.slice(rootSpelled.length + 1) : null
     } else if (token.startsWith('~')) {
       relative = null
     } else if (token.startsWith('./')) {

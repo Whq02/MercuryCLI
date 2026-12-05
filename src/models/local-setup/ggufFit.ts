@@ -21,8 +21,7 @@ const GGUF_CACHE_TYPES = ['f16', 'q8_0', 'q4_0'] as const
 type GgufCacheType = (typeof GGUF_CACHE_TYPES)[number]
 export const GGUF_CACHE_WORDS: Readonly<Record<GgufCacheType, string>> = { f16: 'at full precision', q8_0: 'with an 8-bit cache', q4_0: 'with a 4-bit cache' }
 export const GGUF_DERIVED_ARCHITECTURES: readonly string[] = ['qwen4exp']
-export const GGUF_DERIVED_BUILDS: readonly number[] = [12977]
-export const GGUF_FIT_REACH_WORDS = `larger windows are worked out for ${GGUF_DERIVED_ARCHITECTURES.join(', ')} on llama.cpp ${GGUF_DERIVED_BUILDS.map(build => 'b' + build).join(', ')} only`
+export const GGUF_FIT_REACH_WORDS = `larger windows are worked out for ${GGUF_DERIVED_ARCHITECTURES.join(', ')} only`
 const GGUF_INPUT_TENSORS: readonly string[] = ['token_embd.', 'per_layer_token_embd.']
 export const GGUF_LAZY_TENSOR = 'per_layer_token_embd'
 
@@ -198,13 +197,14 @@ export function ggufFitRowWords(fit: GgufFit): string {
   return `fits at ${window} ${GGUF_CACHE_WORDS[fit.chosen.cache]} · ${ggufWindowWords(fit.next.window)} needs ${gibWords(fit.next.needBytes - fit.limitBytes)} more`
 }
 
-export async function readGgufMachine(platform: NodeJS.Platform, totalBytes: number, availableBytes: number, io: MachineIo = {}): Promise<GgufMachine> {
+export async function readGgufMachine(platform: NodeJS.Platform, totalBytes: number, io: MachineIo = {}): Promise<GgufMachine> {
   if (platform === 'darwin' || platform === 'linux') {
     const truth = await readTensorFoldMachineTruth({ ...io, platform, ramBytes: totalBytes })
     if (truth.usableSource === 'metal') return { limitBytes: truth.usableBytes, source: "Metal's working set" }
     if (truth.usableSource === 'wired-limit') return { limitBytes: truth.usableBytes, source: 'iogpu.wired_limit_mb' }
     if (truth.usableSource === 'cuda') return { limitBytes: truth.usableBytes, source: `${truth.chip}'s memory` }
   }
-  const today = defaultMachineTruth(platform, totalBytes, availableBytes)
+  if (platform !== 'darwin') return { limitBytes: totalBytes, source: 'total memory (no GPU reading)' }
+  const today = defaultMachineTruth(platform, totalBytes)
   return { limitBytes: today.usableMemoryBytes, source: today.usableSource }
 }

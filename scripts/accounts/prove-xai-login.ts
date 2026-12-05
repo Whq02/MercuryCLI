@@ -89,7 +89,7 @@ try {
     const unreachable = await storeXaiManagementKeyLogin(XAI_FIXTURE_MANAGEMENT_KEY, { ...io, fetchImpl: network })
     check('unreachable management check stores unverified without leaking either key', unreachable.stored && unreachable.receipt.includes('UNVERIFIED') && !unreachable.receipt.includes(key) && !unreachable.receipt.includes(XAI_FIXTURE_MANAGEMENT_KEY))
     const face = await import('../../src/screen/boot-face/BootLoginsScreen.tsx')
-    const pane = face.keyPromptPaneLines('xai-management', null, 0, false).join(' ')
+    const pane = face.keyPromptPaneLines('xai-management', null, 0, false, undefined, 'asked').join(' ')
     check('the optional face key step names the console settings and leaves an explicit skip road', pane.includes('settings page') && pane.includes('usage meter') && pane.includes('API key stays'))
   } finally { fixture.stop(); writeStoredXaiManagementApiKey(null) }
   check('at-rest store contains the key only under its own slot', JSON.parse(readFileSync(providerSecretsPathForDisplay(), 'utf8')).xaiApiKey === key)

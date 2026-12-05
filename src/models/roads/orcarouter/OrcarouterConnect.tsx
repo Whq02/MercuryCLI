@@ -5,7 +5,7 @@ import { Box, Text, useInput } from '../../../screen/themedRenderer.js'
 import { Select } from '../../../screen/select/index.js'
 import TextInput from '../../../screen/composer/text-input/TextInput.js'
 import { KeyCardTitle } from '../../sign-in/flow-cards/KeyCardTitle.js'
-import { keyPageLine } from '../../sign-in/flow-cards/loginFamilyRows.js'
+import { useKeyPageLine } from '../../sign-in/flow-cards/keyPage.js'
 import { keyPasteGuardNote } from '../../../screen/widgets/faces/keyPasteGuards.js'
 import { useMercuryTokens } from '../../../screen/widgets/useMercuryTokens.js'
 import { usePopupCompact } from '../../../screen/overlays/popupFormContext.js'
@@ -20,6 +20,7 @@ export function OrcarouterConnect({ onResult, onBack }: {
   const tokens = useMercuryTokens()
   const { compact } = usePopupCompact()
   const [step, setStep] = useState<'choice' | 'device' | 'key'>('choice')
+  const pageLine = useKeyPageLine(step === 'key' ? 'orcarouter' : null)
   const [event, setEvent] = useState<OrcarouterDeviceLoginEvent>({ phase: 'starting' })
   const cancelled = useRef(false)
   const [value, setValue] = useState('')
@@ -72,7 +73,7 @@ export function OrcarouterConnect({ onResult, onBack }: {
   </Box>
   return <Box flexDirection="column" gap={compact ? 0 : 1} paddingX={compact ? 0 : 1}>
     <KeyCardTitle family="orcarouter" short="OrcaRouter key">Connect OrcaRouter — API key</KeyCardTitle>
-    {compact ? null : <Text>{keyPageLine('orcarouter')}</Text>}
+    {compact ? null : <Text>{pageLine}</Text>}
     <Box><Text>Key: </Text><TextInput value={value} onChange={setValue} onSubmit={submit} mask="*" columns={48} cursorOffset={cursor} onChangeCursorOffset={setCursor} /></Box>
     {note !== null ? <Text color={tokens.warning}>{note}</Text> : null}
     {compact ? null : <Text dimColor>esc back</Text>}

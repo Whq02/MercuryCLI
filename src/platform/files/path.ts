@@ -1,5 +1,5 @@
 import { homedir } from 'node:os'
-import { dirname, isAbsolute, join, normalize, relative, resolve } from 'node:path'
+import { dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
 
 import { getCwd } from './cwd.js'
 import { getFsImplementation } from './fsOperations.js'
@@ -62,7 +62,7 @@ export function toRelativePath(absolutePath: string): string {
 
 export function toTildePath(absolutePath: string): string {
   const rel = relative(homedir(), absolutePath)
-  return rel && !rel.startsWith('..') && !isAbsolute(rel) ? `~/${rel}` : absolutePath
+  return rel && !rel.startsWith('..') && !isAbsolute(rel) ? `~${sep}${rel}` : absolutePath
 }
 
 export function getDirectoryForPath(path: string): string {

@@ -1,9 +1,10 @@
 #!/usr/bin/env bun
 import { readFileSync, readdirSync, statSync } from 'node:fs'
-import { basename, join, relative, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
+import { relativeSlashed, slashed } from '../lib/platformPath.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
-const SELF = relative(ROOT, import.meta.path)
+const SELF = relativeSlashed(ROOT, import.meta.path)
 let failures = 0
 let checks = 0
 const SENDS_FIX_HINT = 'fix: the Boot face pattern and its pass-through live in paintsBootFaceReady and arenaBootFacePass in scripts/lib/bootFace.ts; a line or file named above is the one to change in the script or stored frame it names'
@@ -28,7 +29,7 @@ function filesUnder(dir: string, keep: (path: string) => boolean, out: string[] 
     if (name === 'node_modules' || name.startsWith('.')) continue
     const path = join(dir, name)
     if (statSync(path).isDirectory()) filesUnder(path, keep, out)
-    else if (keep(path)) out.push(path)
+    else if (keep(slashed(path))) out.push(path)
   }
   return out
 }
@@ -89,7 +90,7 @@ console.log('\n§2 every stored frame and every legend in the tree')
     ...filesUnder(join(ROOT, 'design-system', 'live', 'grids'), path => path.endsWith('.json')),
     ...filesUnder(join(ROOT, 'scripts'), path => /\.(?:txt|json|ans)$/.test(path) && (path.includes('/fixtures/') || /frames[^/]*\.json$/.test(path))),
   ]
-  const stored = frames.flatMap(path => rowsOf(path).filter(line => STORED_NEEDLE.test(line)).map(line => ({ path: relative(ROOT, path), line })))
+  const stored = frames.flatMap(path => rowsOf(path).filter(line => STORED_NEEDLE.test(line)).map(line => ({ path: relativeSlashed(ROOT, path), line })))
   const face = stored.filter(row => isBootFaceLine(row.line))
   const other = stored.filter(row => !isBootFaceLine(row.line))
   check(`the stored frames hold both kinds of line, so the next two checks have something to read (${face.length} Boot face, ${other.length} other, ${frames.length} files)`, face.length >= 5 && other.length >= 5, `${face.length} / ${other.length}`)
@@ -97,14 +98,14 @@ console.log('\n§2 every stored frame and every legend in the tree')
   check('every stored Boot face ready line with its card up is one the helper fires on', missed.length === 0, missed.map(row => `${row.path}: ${row.line.trim()}`).join(' · '))
   const strays = other.filter(row => fires(row.line))
   check('no other stored line fires it: a board legend, a permission card, a commit card', strays.length === 0, strays.map(row => `${row.path}: ${row.line.trim()}`).join(' · '))
-  const legends = filesUnder(join(ROOT, 'src'), path => /\.tsx?$/.test(path)).flatMap(path => readFileSync(path, 'utf8').split('\n').filter(line => line.includes(NEEDLE)).map(line => ({ path: relative(ROOT, path), line })))
+  const legends = filesUnder(join(ROOT, 'src'), path => /\.tsx?$/.test(path)).flatMap(path => readFileSync(path, 'utf8').split('\n').filter(line => line.includes(NEEDLE)).map(line => ({ path: relativeSlashed(ROOT, path), line })))
   const firing = legends.filter(row => fires(row.line))
   check(`no legend written in src fires it (${legends.length} lines spell ${NEEDLE})`, legends.length >= 8 && firing.length === 0, firing.map(row => `${row.path}: ${row.line.trim()}`).join(' · '))
 }
 
 console.log('\n§3 the harnesses under scripts')
 {
-  const scripts = filesUnder(join(ROOT, 'scripts'), path => /\.(?:ts|tsx|mjs|py|sh)$/.test(path) && !path.includes('/fixtures/')).map(path => ({ rel: relative(ROOT, path), text: readFileSync(path, 'utf8') })).filter(file => file.rel !== SELF)
+  const scripts = filesUnder(join(ROOT, 'scripts'), path => /\.(?:ts|tsx|mjs|py|sh)$/.test(path) && !path.includes('/fixtures/')).map(path => ({ rel: relativeSlashed(ROOT, path), text: readFileSync(path, 'utf8') })).filter(file => file.rel !== SELF)
   const typescript = scripts.filter(file => /\.tsx?$/.test(file.rel))
   const isProof = (rel: string): boolean => /^(?:prove|drive|bench|measure|probe|capture)-/.test(basename(rel))
   const harnesses = typescript.filter(file => !isProof(file.rel) && file.text.includes('ptydrive.py') && file.text.includes("'--send'"))

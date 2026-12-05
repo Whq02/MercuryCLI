@@ -52,13 +52,13 @@ section('§2b on Windows the project’s part of the temp path is bounded, so th
     while (at.length < length) at = `${at}\\${'a-folder-of-a-deep-project-tree'.slice(0, Math.max(1, Math.min(30, length - at.length - 1)))}`
     return at
   }
-  const short = 'C:\\Users\\WHQ\\Developer\\mercury'
+  const short = 'C:\\Users\\Sam\\Developer\\mercury'
   const at48 = fill('C:\\src', 48)
   const at49 = fill('C:\\src', 49)
   const deep = fill('C:\\Users\\firstname.lastname01\\source\\repos', 140)
   const twin = `D${deep.slice(1)}`
   const bounded = named(deep, 'windows')
-  check('a project path of 48 characters or fewer keeps its whole name there (holds on the parent too)', named(short, 'windows') === 'C--Users-WHQ-Developer-mercury' && at48.length === 48 && named(at48, 'windows') === plain(at48), 'projectTempName in src/permissions/rules/filesystem.ts must keep a Windows path of 48 characters or fewer whole; ' + `${named(short, 'windows')} | ${named(at48, 'windows')}`)
+  check('a project path of 48 characters or fewer keeps its whole name there (holds on the parent too)', named(short, 'windows') === 'C--Users-Sam-Developer-mercury' && at48.length === 48 && named(at48, 'windows') === plain(at48), 'projectTempName in src/permissions/rules/filesystem.ts must keep a Windows path of 48 characters or fewer whole; ' + `${named(short, 'windows')} | ${named(at48, 'windows')}`)
   check(
     'a longer one is named by its last 39 characters, a hyphen and the first 8 hex of the SHA-256 of the path: 48 characters, whatever the path',
     at49.length === 49 && named(at49, 'windows').length === 48 && deep.length === 140 && bounded === `${plain(deep).slice(-39)}-${createHash('sha256').update(deep).digest('hex').slice(0, 8)}` && bounded.length === 48 && /^[A-Za-z0-9-]+$/.test(bounded),

@@ -7,6 +7,7 @@ import { createServer } from 'node:net'
 import { KEY, mountOffscreen, waitFor, type Mounted } from '../lib/settingsPopupHarness.ts'
 import { boxFixture } from './boxFixture.mjs'
 import { gridToPng } from '../ui/gridToPng.ts'
+import { hostListAction, hostListOpen, hostListShown } from './hostList.ts'
 
 if (!process.env.MERCURY_CONFIG_DIR) throw new Error('A scratch MERCURY_CONFIG_DIR is required')
 const windows = process.platform === 'win32'
@@ -61,7 +62,7 @@ try {
   const flat = () => m.screen().replace(/[│╭╮╰╯─]/g, ' ').replace(/\s+/g, ' ')
   const until = async (text: string) => assert.ok(await waitFor(() => flat().includes(text), 20000), 'screen reaches ' + text + '\n' + m.screen())
   const heading = async (text: string) => {
-    if (text.startsWith('Where should the model run')) { await until('Which model?'); await choose('More options →') }
+    if (text.startsWith('Where should the model run')) { assert.ok(await hostListShown(mounted!), 'the grouped list opens\n' + mounted!.screen()); assert.ok(await hostListAction(mounted!, 'MORE', 'More options →'), 'MORE offers More options →\n' + mounted!.screen()) }
     assert.ok(await waitFor(() => m.lines().slice(0, 4).join(' ').includes(text), 20000), 'heading reaches ' + text + '\n' + m.screen())
   }
   const capture = (name: string, cols = 140, rows = 44) => {

@@ -5,6 +5,7 @@ import { llmhostFixture } from '../providers/lib/llmhostFixture.ts'
 import { runpodFixture } from './runpodFixture.mjs'
 import { vastFixture } from './vastFixture.mjs'
 import { hfEndpointsFixture } from './hfEndpointsFixture.mjs'
+import { hostListSettled, unsettled } from './hostList.ts'
 import type { LlmHostQuestion } from '../../src/models/llm-host/index.ts'
 
 if (!process.env.MERCURY_CONFIG_DIR) throw new Error('A scratch MERCURY_CONFIG_DIR is required')
@@ -37,25 +38,27 @@ try {
   const road = createHostRoad({ vendorApiBaseUrls: { runpod: rp.baseUrl, vast: vast.baseUrl, huggingface: hf.baseUrl }, sessionId: 'paid-count' })
   const inspect = async (paid = false) => {
     const questions: LlmHostQuestion[] = []
-    await road(async question => { questions.push(question); return paid && question.step === 'door-models' ? 'pods' : null }, () => {}, new AbortController().signal)
+    await road(async question => { if (question.step === 'door-models' && !hostListSettled(question.list)) return unsettled(); questions.push(question); return paid && question.step === 'door-models' ? 'pods' : null }, () => {}, new AbortController().signal)
     return questions
   }
-  const count = (questions: LlmHostQuestion[]) => questions.find(row => row.step === 'door-models')!.rows!.find(row => row.value === 'pods')!.label
-  assert.equal(count(await inspect()), 'Machines I’m paying for · 0 · ~$0.00 so far + storage', 'two never-confirmed local records leave the live count and cost at zero')
+  const running = (questions: LlmHostQuestion[]) => questions.find(row => row.step === 'door-models')!.list!.groups.find(group => group.id === 'host:running')
+  assert.equal(running(await inspect()), undefined, 'two never-confirmed local records leave nothing under RUNNING, so no count and no cost')
   const paid = (await inspect(true)).find(row => row.step === 'paid-pods')!
   assert.ok(paid.found.includes('Vast.ai: no instances') && paid.found.includes('Runpod: none'), paid.found)
   assert.equal(paid.rows!.filter(row => !row.value.startsWith('vendor-error:')).length, 0)
   secrets.writeStoredHuggingfaceApiKey('fixture-rejected-count')
-  assert.equal(count(await inspect()), 'Machines I’m paying for →', 'an incomplete account list offers the details, not an invented total')
+  assert.equal(running(await inspect())?.status, 'nothing running · Hugging Face unread', 'an incomplete account list names the unread vendor, not an invented total')
   const unread = (await inspect(true)).find(row => row.step === 'paid-pods')!
   assert.ok(unread.found.includes('Vast.ai: no instances') && unread.found.includes('Runpod: none') && unread.found.includes('Hugging Face: unread'), unread.found)
-  const countText = count(await inspect())
-  assert.ok(!countText.includes('last known'), `paid machine count label unexpectedly included 'last known' (got=${countText}); check runModelDoor paid-pods label`)
+  const countText = running(await inspect())!.status
+  assert.ok(!countText.includes('last known'), `RUNNING's heading unexpectedly included 'last known' (got=${countText}); check runningGroup in src/models/hosting/doorList.ts`)
   rp.state.pods.set('live-one', { id: 'live-one', name: 'Live machine', status: 'RUNNING', cost: 2, createdAt: record.startedAt, startedAt: record.startedAt })
-  assert.equal(count(await inspect()), 'Machines I’m paying for →')
+  const live = running(await inspect())!
+  assert.ok(live.status.startsWith('1 model · Hugging Face unread · $2.00/hr now') && live.rows.some(row => row.value === 'pod:live-one'), 'the live machine is counted, and the unread vendor is named before any figure: ' + live.status)
   const fallback: LlmHostQuestion[] = []
-  await runModelDoor(async question => { fallback.push(question); return null }, () => {}, new AbortController().signal, { offers: async () => [], pods: async () => { throw new Error('offline') }, records: () => [{ ...record, id: 'old-record' }], road })
-  assert.equal(count(fallback), 'Machines I’m paying for →', 'a failed list never falls back to local records')
+  await runModelDoor(async question => { if (!hostListSettled(question.list)) return unsettled(); fallback.push(question); return null }, () => {}, new AbortController().signal, { stock: async () => ({ offers: [], shapes: [] }), machines: async () => { throw new Error('offline') }, records: () => [{ ...record, id: 'old-record' }], road })
+  const failed = running(fallback)!
+  assert.ok(failed.status.startsWith('nothing running · Runpod unread') && !failed.rows.some(row => row.value.includes('old-record')), 'a failed list never falls back to local records: ' + failed.status)
   assert.deepEqual(escaped, [])
   console.log('PAID MACHINE COUNT GREEN — only live lists count; rejected vendors stay unknown; empty lists name each connected vendor')
 } finally { await rp.close(); await vast.close(); await hf.close(); f.close(); globalThis.fetch = nativeFetch }

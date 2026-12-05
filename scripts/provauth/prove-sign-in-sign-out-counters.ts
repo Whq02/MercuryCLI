@@ -52,6 +52,7 @@ const { deriveFamilySlotGroups, executeSlotRemoval } = await import('../../src/m
 const usage = await import('../../src/models/roads/providerUsage.js')
 const { switchDefaultProvider } = await import('../../src/models/facts/defaultProviderRung.js')
 const { signOutCount, defaultPickCount } = await import('../../src/models/sign-in/account-ledger/signInLedger.js')
+const { modelCheck } = await import('../../src/platform/health/sections/settings/model.js')
 
 const VARIABLE = 'COPILOT_GITHUB_TOKEN'
 const MODEL = 'compat/github-copilot/gpt-6.1-sol'
@@ -101,6 +102,8 @@ try {
   check(`after it the resume of that session continues on the neutral default with the note, and not on the Copilot row (base: ${MODEL} with no note, so the next prompt runs on the variable)`, resumed.ok && resumed.modelId !== MODEL && (resumed.note ?? '').startsWith(`GitHub Copilot was signed out after the session's model ${MODEL} was chosen, and ${VARIABLE} is set, not a sign-in — it continues on `) && (resumed.note ?? '').includes('(the neutral default); /model chooses'), `${said(resumed)} — ${AT}`)
   const unnamed = await admit({ workspaceDir: project })
   check(`the default saved with /model before the sign-out does not outlive it: an unnamed launch is not born on the Copilot row (base: ${MODEL})`, unnamed.ok && unnamed.modelId !== MODEL && getEngineModel() !== MODEL && usage.savedDefaultWithdrawn(MODEL) && usage.passedOverDefaultWords(MODEL) === `${VARIABLE} is set, not a sign-in, and no pick of GitHub Copilot is recorded since it was signed out`, `${said(unnamed)} · getEngineModel ${getEngineModel()} · ${usage.passedOverDefaultWords(MODEL)} — savedDefaultWithdrawn in src/models/roads/providerUsage.ts`)
+  const pins = await modelCheck().run()
+  check('/health\'s model pins row says the saved default is passed over and names the word /defaultprovider takes', pins.status === 'info' && (pins.evidence ?? '').endsWith(`settings pin ${MODEL} is passed over: ${VARIABLE} is set, not a sign-in, and no pick of GitHub Copilot is recorded since it was signed out`) && pins.detail === '/model or /defaultprovider compat picks it again.', `${pins.status} · ${pins.evidence} · ${pins.detail} — modelCheck in src/platform/health/sections/settings/model.ts, defaultProviderWord in src/models/facts/defaultProviderRung.ts`)
   const stale = usage.runWithModelChoice(MODEL, 0, () => usage.withdrawnRequestFamily(MODEL))
   const current = usage.runWithModelChoice(MODEL, usage.choiceSignOuts(MODEL), () => usage.withdrawnRequestFamily(MODEL))
   check('a request under the choice made before the sign-out is withdrawn, and one under a choice made after it is not', stale === 'openai-compat' && current === undefined && usage.withdrawnChoiceWords(MODEL, MODEL) === `GitHub Copilot was signed out after ${MODEL} was chosen, and ${VARIABLE} is set, not a sign-in`, `${String(stale)} · ${String(current)} · ${usage.withdrawnChoiceWords(MODEL, MODEL)} — withdrawnRequestFamily in src/models/roads/providerUsage.ts, asked by compatCallModel in src/models/roads/openaicompat/compatCallModel.ts before any request`)

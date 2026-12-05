@@ -46,6 +46,9 @@ const server = Bun.serve({
         interval: 0.01,
       })
     }
+    if (path === '/openai-auth/api/accounts/deviceauth/usercode') return Response.json({ device_auth_id: 'deviceauth_fixture0001', user_code: 'ABCD-1234', interval: '1' })
+    if (path === '/openai-auth/api/accounts/deviceauth/token') return Response.json({ authorization_code: 'code-1', code_verifier: 'ver-1' })
+    if (path === '/openai-auth/oauth/token') return Response.json({ id_token: '', access_token: `h.${Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url')}.s`, refresh_token: 'rt-device' })
     if (path.endsWith('/api/oauth/token')) {
       return Response.json({
         access_token: 'kimi-access-token',
@@ -66,6 +69,9 @@ process.env.MERCURY_MISTRAL_API_BASE = `${origin}/mistral`
 process.env.MERCURY_MOONSHOT_OAUTH_BASE = `${origin}/kimi`
 process.env.MERCURY_MOONSHOT_CODING_BASE = `${origin}/kimi`
 process.env.MERCURY_OPENROUTER_API_BASE = `${origin}/openrouter`
+process.env.MERCURY_OPENAI_AUTH_BASE = `${origin}/openai-auth`
+process.env.MERCURY_OPENAI_CHATGPT_BASE = `${origin}/chatgpt`
+process.env.MERCURY_OPENAI_API_BASE = `${origin}/openai-api`
 const nativeFetch = globalThis.fetch
 globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
   const url = new URL(input instanceof Request ? input.url : String(input))
@@ -198,6 +204,12 @@ try {
   const refusedKey = await providerAuth?.providerAuthLogin('deepseek', {}, io({ promptKey: async () => 'sk-bad-deepseek' }))
   check('mercury auth login deepseek refuses an HTTP 401 key without storing', refusedKey?.ok === false && secrets.readStoredDeepseekApiKey() === undefined && errBuf.includes('HTTP 401'))
   balanceStatus = 200
+
+  console.log('the ChatGPT sign-in by device code')
+  outBuf = ''
+  errBuf = ''
+  const chatgptDevice = await providerAuth?.providerAuthLogin('openai', { device: true }, io({ promptKey: async () => '' }))
+  check('mercury auth login openai --device runs the ChatGPT device flow: it prints the page and the code, names the ChatGPT setting the flow needs, and connects the subscription', chatgptDevice?.ok === true && outBuf.includes(`${origin}/openai-auth/codex/device`) && outBuf.includes('ABCD-1234') && outBuf.includes("Device code login must be on in ChatGPT's security settings") && outBuf.includes('OpenAI connected'), `${outBuf} ${errBuf} — runOpenaiDeviceLogin in src/models/roads/openai/openaiLogin.ts, called by the device block of providerAuthLogin`)
 
   console.log(`${failures ? 'TERMINAL PROVIDER AUTH RED' : 'TERMINAL PROVIDER AUTH GREEN'} (${checks} checks, ${failures} failures; loopback only)`)
 } finally {

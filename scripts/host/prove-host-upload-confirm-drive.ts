@@ -7,6 +7,7 @@ import { llmhostFixture } from '../providers/lib/llmhostFixture.ts'
 import { vastFixture } from './vastFixture.mjs'
 import { lambdaFixture } from './lambdaFixture.mjs'
 import type { LlmHostQuestion } from '../../src/models/llm-host/index.ts'
+import { cursorLine, hostListOpen, hostListSettled, modelScreenSettled } from './hostList.ts'
 
 if (!process.env.MERCURY_CONFIG_DIR) throw new Error('A scratch MERCURY_CONFIG_DIR is required')
 const f = await llmhostFixture()
@@ -56,7 +57,7 @@ try {
     const height = width === 80 ? 24 : 40
     mounted = await mountOffscreen(React.createElement(AppStateProvider, {}, React.createElement(ThemeProvider, {}, React.createElement(Box, { flexDirection: 'column', width, height }, React.createElement(SettingsPopupSlot)))), width, height)
     const screen = () => mounted!.screen()
-    const step = async (name: string) => assert.ok(await waitFor(() => question?.step === name && screen().includes(question.title.slice(0, 20)), 15000), name + '\n' + screen())
+    const step = async (name: string) => assert.ok(await waitFor(() => question?.step === name && (name === 'door-models' ? hostListSettled(question.list) && cursorLine(mounted!) !== '' : (name !== 'door-model' || modelScreenSettled(question)) && screen().includes(question.title.slice(0, 20))), 15000), name + '\n' + screen())
     const selected = () => mounted!.lines().find(line => line.includes('› ')) ?? ''
     const choose = async (value: string) => {
       const row = question!.rows!.find(row => row.value === value)
@@ -66,7 +67,7 @@ try {
       assert.ok(selected().includes(title), value + '\n' + screen())
       mounted!.push(KEY.enter)
     }
-    const open = async () => { popup.openSettingsPopup(llmHostPopupRequest((ask, emit, signal) => road(plan => { question = plan; return ask(plan) }, emit, signal))); await step('door-models'); await choose('Upload fixture'); await step('door-model') }
+    const open = async () => { popup.openSettingsPopup(llmHostPopupRequest((ask, emit, signal) => road(plan => { question = plan; return ask(plan) }, emit, signal))); await step('door-models'); assert.ok(await hostListOpen(mounted!, 'Upload fixture'), 'the list opens Upload fixture\n' + screen()); await step('door-model') }
     const close = async () => { mounted!.push(KEY.esc); assert.ok(await waitFor(() => !popup.isSettingsPopupOpen(), 5000), 'upload-confirm settings popup did not close within 5000ms after Esc; check host popup close handler') }
     await open()
     mounted!.push('k'); await step('bank-keep-safe')

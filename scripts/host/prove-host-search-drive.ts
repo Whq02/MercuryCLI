@@ -6,6 +6,7 @@ import { KEY, mountOffscreen, waitFor, type Mounted } from '../lib/settingsPopup
 import { runpodFixture, liveCatalogue } from './runpodFixture.mjs'
 import { hfFixture } from './hfFixture.mjs'
 import { gridToPng } from '../ui/gridToPng.ts'
+import { cursorLine, hostListPick, hostListSettled, hostListType, searchLine } from './hostList.ts'
 
 if (!process.env.MERCURY_CONFIG_DIR) throw new Error('A scratch MERCURY_CONFIG_DIR is required')
 mkdirSync(process.env.MERCURY_CONFIG_DIR, { recursive: true })
@@ -45,17 +46,23 @@ try {
   const { llmHostPopupRequest } = await import('../../src/commands/llmhost/llmhost.tsx')
   const { createHostRoad } = await import('../../src/models/hosting/index.ts')
   const { writeStoredRunpodApiKey } = await import('../../src/models/sign-in/account-ledger/providerSecrets.ts')
-  const { currentHostRecipes } = await import('../../src/models/hosting/recipesFile.ts')
-  const { HF_SEARCH_PLACEHOLDER, HF_OFFLINE_WORDS, HF_GATED_WORDS, HF_NOT_CHAT_WORDS } = await import('../../src/models/hosting/hfRecipes.ts')
+  const { HF_OFFLINE_WORDS, HF_GATED_WORDS, HF_NOT_CHAT_WORDS } = await import('../../src/models/hosting/hfRecipes.ts')
+  const { LLM_HOST_WORDS } = await import('../../src/commands/llmhost/words.ts')
   writeStoredRunpodApiKey(rp.key)
-  const names = [...new Set(currentHostRecipes().map(recipe => recipe.label.split(' · ')[0]!))]
   const h100 = liveCatalogue.gpus.find((row: any) => row.id === 'NVIDIA H100 80GB HBM3')!
   const b200 = liveCatalogue.gpus.find((row: any) => row.id === 'NVIDIA B200')!
   rp.state.customGpus = [{ ...h100, availability: 'HIGH', dataCenters: [{ id: 'EU-NL-1', availability: 'HIGH' }] }, { ...b200, availability: 'HIGH', dataCenters: [{ id: 'EU-NL-1', availability: 'HIGH' }] }]
   const queued: string[] = []
   const road = createHostRoad({ apiBaseUrl: rp.baseUrl, sessionId: 'search-proof', startJob: record => { queued.push(record.id) } })
+  let question: import('../../src/models/llm-host/index.ts').LlmHostQuestion | undefined
   let width = 120
-  const open = () => popup.openSettingsPopup(llmHostPopupRequest(road))
+  const open = () => { question = undefined; popup.openSettingsPopup(llmHostPopupRequest((ask, emit, signal) => road(plan => { question = plan; return ask(plan) }, emit, signal))) }
+  const list = () => question?.step === 'door-models' ? question.list : undefined
+  const group = (id: string) => list()?.groups.find(entry => entry.id === id)
+  const listShown = async () => assert.ok(await waitFor(() => hostListSettled(list()) && cursorLine(mounted!) !== '', 15000), 'the grouped list opens and Runpod answers\n' + screen())
+  const pick = async (value: string) => assert.ok(await hostListPick(mounted!, list, value), 'the cursor reaches ' + value + ' and ↵ takes it\n' + screen())
+  const search = async (text: string) => assert.ok(await hostListType(mounted!, text), 'the search shows ' + text + '\n' + screen())
+  const onList = () => question?.step === 'door-models'
   const mount = async (columns: number) => {
     width = columns
     mounted = await mountOffscreen(React.createElement(AppStateProvider, {}, React.createElement(ThemeProvider, {}, React.createElement(Box, { flexDirection: 'column', width: columns, height: 44 }, React.createElement(SettingsPopupSlot)))), columns, 44)
@@ -74,7 +81,6 @@ try {
     }
     throw new Error('Choice not found: ' + needle)
   }
-  const type = (text: string) => { for (const char of text) mounted!.push(char) }
   const close = async () => { mounted!.push(KEY.esc); assert.ok(await waitFor(() => !popup.isSettingsPopupOpen(), 5000), 'the popup closes\n' + screen()) }
   const capture = async (name: string) => {
     const shot = screen()
@@ -87,61 +93,34 @@ try {
     await gridToPng(path, join(frames, name + '.png'))
   }
   const ggufRow = 'DeepSeek-V4.1-Flash-GGUF'
-  const hfHeading = 'HUGGING FACE · 4 results'
+  const hfHeading = 'HUGGING FACE · 4 of 4'
 
   open(); await mount(120)
-  await heading('Which model?')
-  const pages = [screen()]
-  const first = selected()
-  const below = names.length - 1 + 4
-  for (let index = 0; index < below; index++) {
-    const before = selected()
-    mounted!.push(KEY.down)
-    assert.ok(await waitFor(() => selected() !== before, 3000), 'every model and utility row is reachable\n' + screen())
-    pages.push(screen())
-  }
-  assert.ok(selected().includes('More options'), 'More options is the last row\n' + screen())
-  for (let index = 0; index < below; index++) {
-    const before = selected()
-    mounted!.push(KEY.up)
-    assert.ok(await waitFor(() => selected() !== before, 3000), 'return to the suggested model\n' + screen())
-  }
-  assert.equal(selected(), first, 'the cursor did not return to the first row; check the row order in llmHostPopupRequest in src/commands/llmhost/llmhost.tsx')
-  const account = ['Vendor keys', 'Machines I’m paying for']
-  for (const row of account) {
-    const before = selected()
-    mounted!.push(KEY.up)
-    assert.ok(await waitFor(() => selected() !== before && selected().includes(row), 3000), 'the account rows sit above the models: ' + row + '\n' + screen())
-    pages.push(screen())
-  }
-  for (let index = 0; index < account.length; index++) {
-    const before = selected()
-    mounted!.push(KEY.down)
-    assert.ok(await waitFor(() => selected() !== before, 3000), 'back down to the suggested model\n' + screen())
-  }
-  assert.equal(selected(), first, 'the cursor did not return to the first row; check the row order in llmHostPopupRequest in src/commands/llmhost/llmhost.tsx')
-  const plain = pages.join('\n')
-  const hourlyPrices = (plain.match(/\$\d+\.\d\d\/hr/g) ?? []).map(word => Number(word.slice(1, -3)))
-  check('without a query the popup is today’s popup plus the search line and the Bank row', plain.includes(HF_SEARCH_PLACEHOLDER) && plain.includes('Bank · your weights') && names.every(name => plain.includes(name)) && plain.includes('Machines I’m paying for') && plain.includes('My computers') && plain.includes('Refresh stock and prices') && plain.includes('More options') && !plain.includes('HUGGING FACE') && !plain.includes('VERIFIED RECIPES'))
-  check('the cursor starts on the cheapest in-stock model and no row carries a tier stamp', !/ · (measured|documented|community|unverified)\b/.test(plain) && hourlyPrices.length > 0 && first.includes('$' + Math.min(...hourlyPrices).toFixed(2) + '/hr') && first.includes('in stock'))
+  await listShown()
+  const first = cursorLine(mounted!)
+  const inStock = group('host:runpod')!.rows.filter(row => row.dim !== true)
+  const cheapest = Math.min(...inStock.map(row => Number(row.price.slice(1, -3))))
+  const plain = screen()
+  check('without a query the list holds the search line, every vendor, the computers, the Bank and MORE, and no Hugging Face results', plain.includes(LLM_HOST_WORDS.listSearch) && ['host:runpod', 'host:vast', 'host:huggingface', 'host:computers', 'host:bank', 'host:private', 'host:more'].every(id => group(id) !== undefined) && group('host:hf') === undefined && !plain.includes('HUGGING FACE ·'))
+  check('the cursor starts on the cheapest in-stock model and no row carries a tier stamp', !/ · (measured|documented|community|unverified)\b/.test(plain) && inStock.length > 0 && inStock[0]!.price === '$' + cheapest.toFixed(2) + '/hr' && first.includes(inStock[0]!.name.slice(0, 12)))
   check('opening the door never creates a pod or reaches Hugging Face', rp.state.creates === 0 && hf.state.searches === 0)
   hf.state.delayMs = 1500
-  type('deepseek')
-  assert.ok(await waitFor(() => !screen().includes('GLM-5.3-Flash') && screen().includes('DeepSeek-V4.1-Flash-1017'), 400), 'the verified rows narrow at once\n' + screen())
-  const narrowed = screen()
-  check('typing filters models by name', narrowed.includes('MODELS') && narrowed.includes('DeepSeek-V4-Pro-0813') && !narrowed.includes('Qwen3.8-27B') && !narrowed.includes('Machines I’m paying for') && narrowed.includes('/ deepseek'))
-  await until('HUGGING FACE · fetching…', 3000)
-  assert.ok(await waitFor(() => hf.state.searches > 0, 3000), 'the search reaches Hugging Face while the section says fetching\n' + screen())
-  check('the Hugging Face section says fetching while the request runs and the verified rows stand', screen().includes('HUGGING FACE · fetching…') && screen().includes('DeepSeek-V4.1-Flash-1017') && hf.state.searches === 1)
+  await search('deepseek')
+  assert.ok(await waitFor(() => !screen().includes('GLM-5.3-Flash') && screen().includes('DeepSeek-V4.1-Flash-1017'), 1000), 'the verified rows narrow at once\n' + screen())
+  check('typing filters models by name across the groups', /RUNPOD · \d+ of \d+/.test(screen()) && screen().includes('DeepSeek-V4-Pro-0813') && !screen().includes('Qwen3.8') && searchLine(mounted!).includes('/ deepseek'))
+  await until('Hugging Face · searching for “deepseek”…', 3000)
+  assert.ok(await waitFor(() => hf.state.searches > 0, 3000), 'the search reaches Hugging Face while the note says it is searching\n' + screen())
+  check('the note says Hugging Face is being searched while the request runs, and the verified rows stand', screen().includes('Hugging Face · searching for “deepseek”…') && screen().includes('DeepSeek-V4.1-Flash-1017') && hf.state.searches === 1)
   hf.state.delayMs = 300
   await until(hfHeading)
-  const results = screen().replace(/[│\s]+/g, ' ')
-  check('search retains model facts and access without provenance', results.includes('deepseek-ai/DeepSeek-V4.1-Flash-1017') && results.includes('284B · safetensors FP8 · ↓ 3.4M · MIT') && results.includes('unsloth/' + ggufRow) && results.includes('284B · GGUF Q4_K_M · ↓ 412k · MIT') && results.includes('mercury-bounties/deepseek-coder-v4-bounty') && results.includes('gated') && results.includes(HF_NOT_CHAT_WORDS) && !results.includes('unverified'))
+  const results = group('host:hf')!.rows
+  const line = (id: string) => results.find(row => row.value === 'hf:' + id)?.line ?? ''
+  check('search retains model facts and access without provenance', line('deepseek-ai/DeepSeek-V4.1-Flash-1017').includes('284B · safetensors FP8 · ↓ 3.4M · MIT') && line('unsloth/' + ggufRow).includes('284B · GGUF Q4_K_M · ↓ 412k · MIT') && line('mercury-bounties/deepseek-coder-v4-bounty').includes('gated') && results.some(row => row.line.includes(HF_NOT_CHAT_WORDS) && row.dim === true) && results.every(row => !row.line.includes('unverified')))
   check('the search fired once for the settled query, with the fields the rows need', hf.state.searches === 1 && hf.state.lastSearch?.query === 'deepseek' && hf.state.lastSearch!.params.includes('pipeline_tag=text-generation') && hf.state.lastSearch!.params.includes('sort=downloads'))
-  check('the hint says what esc does while a query stands', screen().includes('esc clears the search'))
+  check('the legend says what esc does while a query stands', screen().includes('esc clear'))
   await capture('120-search')
-  await choose(ggufRow)
-  await heading('unsloth/' + ggufRow); await until('WEIGHTS')
+  await pick('hf:unsloth/' + ggufRow)
+  await heading('unsloth/' + ggufRow); await until('Rent · Runpod')
   const model = screen().replace(/[│\s]+/g, ' ')
   check('model detail omits the provenance paragraph and false guard promise', !/RECIPE ·|not booted|terminated automatically/.test(model) && model.includes('120 GB'))
   check('the derived recipe keeps its hardware and live price', model.includes('2× H100') && model.includes('Rent · Runpod 2× H100 · $7.98/hr') && hf.state.trees === 1 && hf.state.configs === 0)
@@ -157,51 +136,46 @@ try {
   check('refusing the price creates nothing and queues nothing', rp.state.creates === 0 && queued.length === 0)
   await close()
 
-  open(); await heading('Which model?')
-  type('deepseek'); await until(hfHeading)
+  open(); await listShown()
+  await search('deepseek'); await until(hfHeading)
   check('a new popup fetches afresh', hf.state.searches === 2)
   mounted!.push(KEY.esc)
-  await gone('HUGGING FACE'); await until('GLM-5.3-Flash')
-  const cleared = screen()
-  for (let index = 0; index < names.length && !screen().includes('Machines I’m paying for'); index++) {
-    const before = selected()
-    mounted!.push(KEY.down)
-    assert.ok(await waitFor(() => selected() !== before, 3000), 'cleared search restores the utility rows\n' + screen())
-  }
-  check('esc with a query clears it: the full verified list and the placeholder return, nothing closes', popup.isSettingsPopupOpen() && cleared.includes(HF_SEARCH_PLACEHOLDER) && screen().includes('Machines I’m paying for') && hf.state.searches === 2)
-  type('deepseek'); await until(hfHeading)
+  await gone(hfHeading); await until(LLM_HOST_WORDS.listSearching)
+  check('esc with a query clears it: the full list and the placeholder return, nothing closes', popup.isSettingsPopupOpen() && group('host:hf') === undefined && screen().includes('RUNPOD · key connected') && hf.state.searches === 2)
+  await search('deepseek'); await until(hfHeading)
   check('the same query in the same popup never refetches', hf.state.searches === 2)
-  await choose('mercury-bounties/deepseek-coder-v4-bounty')
+  await pick('hf:mercury-bounties/deepseek-coder-v4-bounty')
   await until(HF_GATED_WORDS)
-  check('a gated repo without a sign-in says sign in with /logins huggingface and stays on the list', mounted!.lines().slice(0, 4).join(' ').includes('Which model?') && screen().includes('mercury-bounties/deepseek-coder-v4-bounty · ' + HF_GATED_WORDS) && hf.state.trees === 1)
-  await choose('DeepSeek-OCR-2')
-  await until('DeepSeek-OCR-2 · ' + HF_NOT_CHAT_WORDS)
-  check('a vision repo cannot be picked', mounted!.lines().slice(0, 4).join(' ').includes('Which model?') && hf.state.trees === 1)
-  await choose(ggufRow)
+  check('a gated repo without a sign-in says sign in with /logins huggingface and stays on the list', onList() && screen().includes(HF_GATED_WORDS) && hf.state.trees === 1)
+  const ocr = group('host:hf')!.rows.find(row => row.line.includes(HF_NOT_CHAT_WORDS))!
+  await pick(ocr.value)
+  await until(HF_NOT_CHAT_WORDS)
+  check('a vision repo cannot be picked', onList() && hf.state.trees === 1)
+  await pick('hf:unsloth/' + ggufRow)
   await heading('unsloth/' + ggufRow); await until('QUALITY')
   check('a repo picked before opens again without a second derivation', hf.state.trees === 1)
-  await choose('Back to models'); await heading('Which model?'); await until(hfHeading)
-  check('back to models keeps the query and its results without a refetch', screen().includes('/ deepseek') && screen().includes('unsloth/' + ggufRow) && !screen().includes('GLM-5.3-Flash') && hf.state.searches === 2)
-  mounted!.push(KEY.esc); await until(HF_SEARCH_PLACEHOLDER)
+  await choose('Back to models'); await until(hfHeading)
+  check('back to models keeps the query and its results without a refetch', onList() && searchLine(mounted!).includes('/ deepseek') && group('host:hf')!.rows.some(row => row.value === 'hf:unsloth/' + ggufRow) && !screen().includes('GLM-5.3-Flash') && hf.state.searches === 2)
+  mounted!.push(KEY.esc); await until(LLM_HOST_WORDS.listSearching)
   await close()
 
   hf.state.down = true
-  open(); await heading('Which model?')
-  type('deepseek'); await until(HF_OFFLINE_WORDS)
+  open(); await listShown()
+  await search('deepseek'); await until(HF_OFFLINE_WORDS)
   const offline = screen()
-  check('with Hugging Face down the verified list stands and the section says so, never an error popup', offline.includes('HUGGING FACE · ' + HF_OFFLINE_WORDS) && offline.includes('DeepSeek-V4.1-Flash-1017') && offline.includes('DeepSeek-V4-Pro-0813') && !offline.includes('RENDER ERROR') && mounted!.lines().slice(0, 4).join(' ').includes('Which model?'))
+  check('with Hugging Face down the verified rows stand and the note says so, never an error popup', offline.includes(HF_OFFLINE_WORDS) && offline.includes('DeepSeek-V4.1-Flash-1017') && offline.includes('DeepSeek-V4-Pro-0813') && !offline.includes('RENDER ERROR') && onList() && group('host:hf') === undefined)
   await capture('120-offline')
-  mounted!.push(KEY.esc); await until(HF_SEARCH_PLACEHOLDER); await gone('HUGGING FACE')
-  check('esc clears the query even when Hugging Face was down', popup.isSettingsPopupOpen() && !screen().includes('HUGGING FACE'))
+  mounted!.push(KEY.esc); await until(LLM_HOST_WORDS.listSearching)
+  check('esc clears the query even when Hugging Face was down', popup.isSettingsPopupOpen() && !screen().includes(HF_OFFLINE_WORDS))
   await close()
   hf.state.down = false
   mounted!.unmount(); mounted = undefined
 
-  open(); await mount(80); await heading('Which model?')
-  type('deepseek'); await until(hfHeading)
-  check('80 columns: the search, the narrowed verified rows and the Hugging Face rows all fit', screen().includes('/ deepseek') && screen().includes('unsloth/' + ggufRow) && !screen().includes('GLM-5.3-Flash'))
+  open(); await mount(80); await listShown()
+  await search('deepseek'); await until(hfHeading)
+  check('80 columns: the search, the narrowed verified rows and the Hugging Face rows all fit', searchLine(mounted!).includes('/ deepseek') && screen().includes(hfHeading) && !screen().includes('GLM-5.3-Flash'))
   await capture('80-search')
-  await choose(ggufRow)
+  await pick('hf:unsloth/' + ggufRow)
   await heading('unsloth/' + ggufRow)
   await until('QUALITY')
   check('80 columns opens on model values rather than a provenance paragraph', screen().includes('QUALITY') && !screen().includes('RECIPE ·'))

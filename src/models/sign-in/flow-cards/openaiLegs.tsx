@@ -8,7 +8,7 @@ import { OpenaiConnect } from './OpenaiConnect.js'
 import { KeyCardTitle } from './KeyCardTitle.js'
 import { storeOpenaiApiKeyLogin } from '../../roads/openai/openaiLogin.js'
 import { keyPasteGuardNote } from '../../../screen/widgets/faces/keyPasteGuards.js'
-import { keyPageLine } from './loginFamilyRows.js'
+import { useKeyPageLine } from './keyPage.js'
 
 export function OpenaiSubscriptionLeg({
   onOpenaiDone,
@@ -35,6 +35,7 @@ export function OpenaiKeyLeg({
   onBack: () => void
 }): React.ReactNode {
   const tokens = useMercuryTokens()
+  const pageLine = useKeyPageLine('openai')
   const [key, setKey] = useState('')
   const [cursor, setCursor] = useState(0)
   const [note, setNote] = useState<string | null>(null)
@@ -65,7 +66,7 @@ export function OpenaiKeyLeg({
   const { compact } = usePopupCompact()
   return (
     <Box flexDirection="column" gap={compact ? 0 : 1}>
-      {compact ? <KeyCardTitle family="openai">OpenAI key</KeyCardTitle> : <Text>{keyPageLine('openai')}</Text>}
+      {compact ? <KeyCardTitle family="openai">OpenAI key</KeyCardTitle> : <Text>{pageLine}</Text>}
       {compact ? null : <Text>Paste your OpenAI API key. Stored auth-scoped (mode 600), never logged; an OPENAI_API_KEY env var always wins over the store.</Text>}
       <Box>
         <Text>Key: </Text>

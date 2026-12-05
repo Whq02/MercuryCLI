@@ -6,6 +6,7 @@ import { KEY, mountOffscreen, waitFor, type Mounted } from '../lib/settingsPopup
 import { llmhostFixture } from '../providers/lib/llmhostFixture.ts'
 import { runpodFixture, fakeSshRunner } from './runpodFixture.mjs'
 import { gridToPng } from '../ui/gridToPng.ts'
+import { hostListAction, hostListOpen, hostListShown } from './hostList.ts'
 
 if (!process.env.MERCURY_CONFIG_DIR) throw new Error('A scratch MERCURY_CONFIG_DIR is required')
 const option = (name: string) => { const at = process.argv.indexOf(name); return at < 0 ? undefined : process.argv[at + 1] }
@@ -111,7 +112,7 @@ try {
     await gridToPng(path, join(frames, name + '.png'))
   }
   const openBank = async () => {
-    open(); await heading('Which model?'); await choose('More options'); await heading('Where should the model run?'); await choose('Bank · your weights')
+    open(); assert.ok(await hostListShown(mounted!), 'the grouped list opens\n' + mounted!.screen()); assert.ok(await hostListAction(mounted!, 'MORE', 'More options →'), 'MORE offers More options →\n' + mounted!.screen()); await heading('Where should the model run?'); await choose('Bank · your weights')
     assert.ok(await waitFor(() => screen().includes('Where should the bank live?') || screen().includes('MODEL'), 20000), 'the Bank road opens\n' + screen())
     if (screen().includes('Where should the bank live?')) mounted!.push(KEY.enter)
     assert.ok(await waitFor(() => screen().includes('MODEL') && screen().includes('↑↓ choose'), 20000), 'the Bank table paints its key rail\n' + screen())

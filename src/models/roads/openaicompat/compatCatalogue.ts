@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { boxEndpointNotice } from '../../hosting/boxService.js'
 import { readHostRecord } from '../../hosting/store.js'
+import { sleepingHostReading } from '../../hosting/wake.js'
 import { bumpCatalogueEpoch } from '../catalogueEpoch.js'
 import { catalogueTrafficVerdict } from '../catalogueGate.js'
 import { configuredCompatEndpoints, compatModelEndpoint, isCompatEndpointCredentialed, resolveCompatApiKey, type CompatEndpoint } from './compatAccounts.js'
@@ -75,6 +76,8 @@ export async function refreshCompatCatalogues(opts: { force?: boolean; env?: Nod
   await Promise.all(configuredCompatEndpoints(env).map(async endpoint => {
     if (!endpoint.named || (opts.name !== undefined && endpoint.name !== opts.name) || !catalogueTrafficVerdict('openai-compat', env).allowed) return
     const id = identity(endpoint, env)
+    const fromRecipe = sleepingHostReading(endpoint)
+    if (fromRecipe) { if (!cache.has(id)) { cache.set(id, { ...fromRecipe, fetchedAtMs: Date.now(), attemptedAtMs: Date.now() }); bumpCatalogueEpoch() } return }
     const cached = cache.get(id)
     if (!opts.force && cached && Date.now() - cached.attemptedAtMs < 300_000) return
     const pending = inFlight.get(id)
