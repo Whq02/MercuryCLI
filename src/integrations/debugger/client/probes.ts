@@ -5,7 +5,8 @@ import { execFileNoThrow } from '../../../platform/processes/execFileNoThrow.js'
 import { subprocessEnv } from '../../../platform/processes/subprocessEnv.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
-import { executableSuffixes, isExecutablePath } from '../../../platform/host-os/programs.js'
+import { isExecutablePath } from '../../../platform/host-os/programs.js'
+import { spawnableSpellings } from '../../../platform/processes/which.js'
 import { gdbInstallHintWords } from '../../../platform/host-os/words.js'
 
 export const GDB_DAP_MIN_MAJOR = 14
@@ -22,10 +23,9 @@ const GDB_PROBE_TTL_MS = 30_000
 
 export function findOnPathLocal(name: string): string | undefined {
   const dirs = (hostEnv().PATH ?? '').split(path.delimiter).filter(Boolean)
-  const suffixes = executableSuffixes(['.exe', ''])
   for (const dir of dirs) {
-    for (const suffix of suffixes) {
-      const candidate = path.join(dir, name + suffix)
+    for (const spelling of spawnableSpellings(name)) {
+      const candidate = path.join(dir, spelling)
       if (isExecutablePath(candidate)) return candidate
     }
   }
