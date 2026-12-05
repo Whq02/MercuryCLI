@@ -5,7 +5,7 @@ import { clearScopeIdentitySnapshot, forgetScopeIdentity } from '../../sign-in/a
 import { removeApiKeySync } from '../../sign-in/credentials/auth.js'
 import { dropCredentialMemos } from '../../sign-in/lifecycle/oauthLifecycle.js'
 import { noteCredentialChange, recordSignOut, recordSignOutAndAnnounce } from '../../sign-in/account-ledger/signInLedger.js'
-import { PROVIDER_CREDENTIAL_ENV_VARS } from '../../sign-in/credentials/credentialEnvSpellings.js'
+import { PROVIDER_CREDENTIAL_ENV_VARS, endpointSignOutName } from '../../sign-in/credentials/credentialEnvSpellings.js'
 import { resetUserCache } from '../../../platform/environment/user.js'
 import { revokeOAuthToken } from '../../sign-in/oauth/client.js'
 import type { AccountSlot, SlotRemovalOwners, AccountSlotKind } from './shapes.js'
@@ -19,7 +19,7 @@ import { disconnectMetaMuseCode, metaAuthPathForDisplay } from '../meta/metaAcco
 import { clearStoredXaiSubscription, xaiAuthPathForDisplay } from '../xai/xaiOauth.js'
 import { clearStoredNousSignin, nousAuthPathForDisplay } from '../nous/nousOauth.js'
 import { disconnectHuggingfaceOauth, huggingfaceAuthPathForDisplay } from '../huggingface/huggingfaceAccounts.js'
-import { signInOf, signInStoreIds } from '../../sign-in/slot/list.js'
+import { signInOf, signInStoreIds, signIns } from '../../sign-in/slot/list.js'
 import { forgetSignIn } from '../../sign-in/slot/store.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 
@@ -152,8 +152,12 @@ export function familiesRefusedIn(notes: readonly string[]): string[] | null {
   return families
 }
 
+function signOutNameOf(slot: AccountSlot): string {
+  return slot.family === 'openai-compat' ? endpointSignOutName(slot.name) : slot.family
+}
+
 function afterCredentialLeft(slot: AccountSlot): void {
-  recordSignOut([slot.family])
+  recordSignOut([signOutNameOf(slot)])
   forgetFamilyObservations(slot.family, slot.kind)
   try {
     const { clearCapHandoffForFamily } = require('../capFailover.js') as typeof import('../capFailover.js')
@@ -209,7 +213,7 @@ function routeSlotRemoval(
     case 'settings':
       return { note: removal.note, mutated: false }
     case 'env':
-      recordSignOutAndAnnounce(slot.family)
+      recordSignOutAndAnnounce(signOutNameOf(slot))
       return {
         note: `${removal.envVar} is set in your shell — unset it in your shell to remove; Mercury never edits your environment`,
         mutated: false,
@@ -438,6 +442,6 @@ export function signOutEveryEngineCredential(owners: SlotRemovalOwners = {}): st
   ] as const) {
     forgetFamilyObservations(family, kind)
   }
-  recordSignOut(Object.keys(PROVIDER_CREDENTIAL_ENV_VARS))
+  recordSignOut([...Object.keys(PROVIDER_CREDENTIAL_ENV_VARS), ...signIns().map(signIn => endpointSignOutName(signIn.id))])
   return refused
 }

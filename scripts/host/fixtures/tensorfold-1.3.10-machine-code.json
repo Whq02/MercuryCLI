@@ -1,0 +1,23 @@
+{
+  "release": "1.3.10",
+  "archives": {
+    "x86_64": {
+      "archive": "tensorfold-1.3.10-linux-x86_64.tar.gz",
+      "bytes": 82933611,
+      "sha256": "ee871ee2438b4e4c6a46fcc04fb99f614d72629693906985836c22c2a8c6e483",
+      "containers": {
+        "sm_80 sm_86 sm_110 sm_120 sm_121": 177,
+        "sm_80 sm_86 sm_110 sm_120a sm_121a": 2
+      }
+    },
+    "aarch64": {
+      "archive": "tensorfold-1.3.10-linux-aarch64.tar.gz",
+      "bytes": 82271756,
+      "sha256": "7273f32282456f31ae7fc0c5300dde14aedb1c15b28137a98084ad698f77bb1f",
+      "containers": {
+        "sm_80 sm_86 sm_110 sm_120 sm_121": 177,
+        "sm_80 sm_86 sm_110 sm_120a sm_121a": 2
+      }
+    }
+  }
+}

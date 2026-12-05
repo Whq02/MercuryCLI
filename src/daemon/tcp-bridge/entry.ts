@@ -133,7 +133,7 @@ export async function runTcpBridgeEntry(argv: string[]): Promise<never> {
   return new Promise<never>(() => {})
 }
 
-const directArg = process.argv[1] ?? ''
+const directArg = (process.argv[1] ?? '').replaceAll('\\', '/')
 if (
   directArg.endsWith('tcp-bridge/entry.ts') ||
   directArg.endsWith('tcp-bridge/entry.js')

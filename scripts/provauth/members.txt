@@ -1,7 +1,10 @@
 prove-auth-flow-matrix.ts
+prove-bedrock-mantle-sigv4.ts
 prove-credential-scoped-snapshots.ts
+prove-cursor-turns.ts
 prove-devin-cli-adopt.ts
 prove-devin-sign-in.ts
+prove-factory-droid-turns.ts
 prove-fixture-key-guard.ts
 prove-gemini-active-source.ts
 prove-gemini-auth.ts
@@ -11,6 +14,7 @@ prove-gemini-locked-refresh.ts
 prove-gemini-plan-quota-open-read.ts
 prove-gemini-plan-rail-meter.ts
 prove-gemini-plan-signin.ts
+prove-gitlab-duo-agent-turns.ts
 prove-google-sign-in-off.ts
 prove-locked-refresh.ts
 prove-meta-active-source.ts
@@ -26,6 +30,7 @@ prove-refresh-beside-released-build.ts
 prove-refresh-legs-user-agent.ts
 prove-road-locked-refresh.ts
 prove-sign-in-refusal-wire.ts
+prove-sign-in-sign-out-counters.ts
 prove-sign-ins.ts
 prove-signin-roads-pinned.ts
 prove-status-config-neutrality.ts
