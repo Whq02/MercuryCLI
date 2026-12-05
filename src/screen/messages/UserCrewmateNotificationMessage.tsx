@@ -54,13 +54,11 @@ export function UserCrewmateNotificationMessage({
     said === null ? undefined : crewmate ? statusColor(said, accent) : said === 'completed' ? 'success' : said === 'failed' ? 'error' : undefined
   const runs = extractTag(param.text, FOLDED_COUNT_TAG) !== null
     ? foldedSummaryRuns(block.plate)
-    : block.outcome !== undefined
-      ? [{ text: `${block.plate} · `, status: null }, { text: block.outcome, status }]
-      : [{ text: block.plate, status: status === 'failed' ? status : null }]
+    : [{ text: block.plate, status: block.outcome === undefined && status === 'failed' ? status : null }]
   const useCompletion = crewmate && completedAt !== undefined && Number.isFinite(Date.parse(completedAt))
   const deliveryGap = useCompletion ? Date.parse(deliveredAt ?? '') - Date.parse(completedAt) : Number.NaN
   const deliveredClock = !meta?.queued && Number.isFinite(deliveryGap) && deliveryGap >= ROW_SECOND_CLOCK_GAP_MS ? formatClock(deliveredAt) : null
-  const body = <UserNoticeMessage addMargin={addMargin} blocks={[{ ...block, lines }]} arrivedAt={useCompletion ? null : arrivedAt} deliveredAt={deliveredClock} expanded={expanded} fold plateRuns={runs.map(run => ({ text: run.text, color: runColor(run.status) }))} />
+  const body = <UserNoticeMessage addMargin={addMargin} blocks={[{ ...block, lines }]} arrivedAt={useCompletion ? null : arrivedAt} deliveredAt={deliveredClock} expanded={expanded} fold plateRuns={runs.map(run => ({ text: run.text, color: runColor(run.status) }))} outcomeColor={runColor(status)} />
   return useCompletion ? (
     <MessageMetaProvider message={{ type: 'user', timestamp: completedAt, ...(meta?.queued ? { queued: true, heldFor: meta.heldFor } : {}) }}>
       {body}
