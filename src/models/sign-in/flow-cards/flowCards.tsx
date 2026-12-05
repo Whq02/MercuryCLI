@@ -106,7 +106,7 @@ export function idleCard({
   const refusalText = rosterCompact && focusedState?.refusal ? focusedState.chip : null
   const refusalRows = refusalText ? wrapText(refusalText, Math.max(1, popupFrame ? popupFrame.width - 4 : columns), 'wrap').split('\n').length : 0
   const singleLineRows = !rosterCompact && setupBody !== null && fit.roster < rowHeight
-  const rosterWindow = rosterCompact ? Math.max(1, Math.min(rows - refusalRows, idleRows.length)) : Math.max(1, Math.floor(fit.roster / (singleLineRows ? 1 : rowHeight)))
+  const rosterWindow = rosterCompact ? Math.max(1, Math.min(rows - refusalRows - (searchLine ? 1 : 0), idleRows.length)) : Math.max(1, Math.floor(fit.roster / (singleLineRows ? 1 : rowHeight)))
   const rosterHidden = Math.max(0, idleRows.length - (rosterVisibleTo ?? Math.min(idleRows.length, rosterWindow)))
   const renderMenu = refusalLayout ? (children: React.ReactNode) => children : frame
   return renderMenu(
