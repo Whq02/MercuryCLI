@@ -65,6 +65,7 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
   const selectedRef = useRef<string | null>(null)
   const searchingRef = useRef(false)
   const shownRef = useRef<string | null>(null)
+  const movedRef = useRef(false)
   const [logOffset, setLogOffset] = useState(0)
   const [host, setHost] = useState<LlmHostEvent['host']>()
   const [now, setNow] = useState(Date.now())
@@ -86,7 +87,9 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
       setLogOffset(0)
       const nextQuery = !plan.search ? '' : searchingRef.current ? queryRef.current : plan.search.query
       const visible = visibleRowsOf(plan, nextQuery)
-      const kept = plan.search && searchingRef.current || shownRef.current === plan.step + '\n' + plan.title ? visible.findIndex(row => row.value === selectedRef.current) : -1
+      const again = shownRef.current === plan.step + '\n' + plan.title
+      if (!again) movedRef.current = false
+      const kept = plan.search && searchingRef.current || again && movedRef.current ? visible.findIndex(row => row.value === selectedRef.current) : -1
       const initialRow = plan.initial !== undefined ? visible.findIndex(row => row.value === plan.initial) : -1
       setQuery(nextQuery)
       setCursor(kept >= 0 ? kept : initialRow >= 0 ? initialRow : plan.search && nextQuery && visible.length ? 0 : null)
@@ -218,7 +221,7 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
     if ((key.pageUp || key.pageDown) && choicesPage) {
       event.stopImmediatePropagation()
       const target = popupListMotion(input, key, cursor ?? 0, rows.length, Math.max(1, window.end - window.start))
-      if (target !== null) setCursor(target)
+      if (target !== null) { movedRef.current = true; setCursor(target) }
       return
     }
     if (key.pageUp || key.pageDown) {
@@ -234,6 +237,7 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
     if (key.upArrow || key.downArrow || key.wheelUp || key.wheelDown) {
       event.stopImmediatePropagation()
       const down = key.downArrow || key.wheelDown
+      movedRef.current = true
       setCursor(current => current === null ? down ? 0 : rows.length - 1 : Math.max(0, Math.min(rows.length - 1, current + (down ? 1 : -1))))
     } else if (key.return) {
       event.stopImmediatePropagation()
