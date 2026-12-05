@@ -315,7 +315,7 @@ section("F a cut is a failure for hooks: tool.after fires once for a cut call on
       f((ctx.getAppState as () => unknown)())
     }
     ctx.setAppState = setAppState
-    addSessionHooks(setAppState as never, { sessionId: String(getSessionId()) }, { 'tool.after': [{ name: 'recorder', match: tool.name as string, run: `cat >> ${recorder(tool.name as string)}; echo >> ${recorder(tool.name as string)}` }] } as never, { kind: 'agent', type: 'cancel-rig' })
+    addSessionHooks(setAppState as never, { sessionId: String(getSessionId()) }, { 'tool.after': [{ name: 'recorder', match: tool.name as string, run: `cat >> '${recorder(tool.name as string)}'; echo >> '${recorder(tool.name as string)}'` }] } as never, { kind: 'agent', type: 'cancel-rig' })
     return ctx
   }
   const RED_ABANDON = 'RED WHERE THE ABANDON ROAD SKIPS THE HOOKS'
