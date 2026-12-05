@@ -164,19 +164,19 @@ try {
       'ns = {"__name__": "proof"}',
       'exec(open(sys.argv[1]).read(), ns)',
       'BS = chr(92)',
-      'root = "C:" + BS + "Users" + BS + "WHQ" + BS + "AppData" + BS + "Local" + BS + "Temp" + BS + "mercury" + BS + "scratchpad" + BS + "repo"',
-      'files = {root + BS + "test_wordcount.py", root + BS + "tests" + BS + "__init__.py", root + BS + "tests" + BS + "test_more.py", "C:" + BS + "Users" + BS + "WHQ" + BS + "Desktop" + BS + "other" + BS + "test_other.py", "D:" + BS + "elsewhere" + BS + "test_d.py", root + BS + ".mercury" + BS + "wave" + BS + "test_timing.py"}',
+      'root = "C:" + BS + "Users" + BS + "Sam" + BS + "AppData" + BS + "Local" + BS + "Temp" + BS + "mercury" + BS + "scratchpad" + BS + "repo"',
+      'files = {root + BS + "test_wordcount.py", root + BS + "tests" + BS + "__init__.py", root + BS + "tests" + BS + "test_more.py", "C:" + BS + "Users" + BS + "Sam" + BS + "Desktop" + BS + "other" + BS + "test_other.py", "D:" + BS + "elsewhere" + BS + "test_d.py", root + BS + ".mercury" + BS + "wave" + BS + "test_timing.py"}',
       'dirs = {root, root + BS + "tests", root + BS + "plain"}',
       'norm = lambda p: ntpath.normcase(ntpath.normpath(p))',
       'isfile = lambda p: norm(p) in {norm(f) for f in files}',
       'isdir = lambda p: norm(p) in {norm(d) for d in dirs}',
-      'items = [root + BS + "test_wordcount.py", root.replace(BS, "/") + "/test_wordcount.py", root.lower() + BS + "test_wordcount.py", root, root + BS + "tests", root + BS + "plain", root + BS + "tests" + BS + "test_more.py", "C:" + BS + "Users" + BS + "WHQ" + BS + "Desktop" + BS + "other" + BS + "test_other.py", "D:" + BS + "elsewhere" + BS + "test_d.py", "test_wordcount.TestWordcount.test_count", root + BS + ".mercury" + BS + "wave" + BS + "test_timing.py"]',
+      'items = [root + BS + "test_wordcount.py", root.replace(BS, "/") + "/test_wordcount.py", root.lower() + BS + "test_wordcount.py", root, root + BS + "tests", root + BS + "plain", root + BS + "tests" + BS + "test_more.py", "C:" + BS + "Users" + BS + "Sam" + BS + "Desktop" + BS + "other" + BS + "test_other.py", "D:" + BS + "elsewhere" + BS + "test_d.py", "test_wordcount.TestWordcount.test_count", root + BS + ".mercury" + BS + "wave" + BS + "test_timing.py"]',
       'print(json.dumps(ns["selection_plan"](root, items, osp=ntpath, isfile=isfile, isdir=isdir)))',
     ].join('\n')
     const r = spawnSync(SYS_PY, ['-c', harness, runnerPath], { encoding: 'utf8' })
     check('the plan harness runs', r.status === 0, r.stderr.slice(0, 300))
     const plan = r.status === 0 ? (JSON.parse(r.stdout) as Array<{ kind: string; name?: string; start?: string; top?: string; pattern?: string }>) : []
-    const root = 'C:\\Users\\WHQ\\AppData\\Local\\Temp\\mercury\\scratchpad\\repo'
+    const root = 'C:\\Users\\Sam\\AppData\\Local\\Temp\\mercury\\scratchpad\\repo'
     check('the backslash spelling of the root-level file is the module test_wordcount', plan[0]?.kind === 'name' && plan[0].name === 'test_wordcount', j(plan[0]))
     check('the slash spelling of the same file is the same module', plan[1]?.kind === 'name' && plan[1].name === 'test_wordcount', j(plan[1]))
     check('the lower-case drive spelling is the same module', plan[2]?.kind === 'name' && plan[2].name === 'test_wordcount', j(plan[2]))
@@ -184,7 +184,7 @@ try {
     check('a package folder under the root discovers with the root as the top', plan[4]?.kind === 'folder' && plan[4].start === `${root}\\tests` && plan[4].top === root, j(plan[4]))
     check('a plain folder under the root discovers from itself', plan[5]?.kind === 'folder' && plan[5].start === `${root}\\plain` && plan[5].top === `${root}\\plain`, j(plan[5]))
     check('a file in a package is the dotted module tests.test_more', plan[6]?.kind === 'name' && plan[6].name === 'tests.test_more', j(plan[6]))
-    check('a file outside the root runs through unittest\'s file road from its own folder', plan[7]?.kind === 'file' && plan[7].start === 'C:\\Users\\WHQ\\Desktop\\other' && plan[7].top === plan[7].start && plan[7].pattern === 'test_other.py', j(plan[7]))
+    check('a file outside the root runs through unittest\'s file road from its own folder', plan[7]?.kind === 'file' && plan[7].start === 'C:\\Users\\Sam\\Desktop\\other' && plan[7].top === plan[7].start && plan[7].pattern === 'test_other.py', j(plan[7]))
     check('a file on another drive takes the same road (no relpath error)', plan[8]?.kind === 'file' && plan[8].start === 'D:\\elsewhere' && plan[8].pattern === 'test_d.py', j(plan[8]))
     check('a node id passes through as a name', plan[9]?.kind === 'name' && plan[9].name === 'test_wordcount.TestWordcount.test_count', j(plan[9]))
     check('a file under a hidden folder is the module wave.test_timing with that folder as the top', plan[10]?.kind === 'name' && plan[10].name === 'wave.test_timing' && plan[10].top === `${root}\\.mercury`, j(plan[10]))

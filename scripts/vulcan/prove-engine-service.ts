@@ -41,7 +41,7 @@ console.log('============================================================')
 
 section('1. the argument vectors are the runner\'s, byte for byte')
 {
-  const root = 'C:\\Users\\WHQ\\Documents\\voxel-atheltide'
+  const root = 'C:\\Users\\Sam\\Documents\\voxel-atheltide'
   const m = manifestMod.parseEngineManifest(
     JSON.stringify({
       version: 1,
@@ -144,8 +144,8 @@ section('4. tree specs, the user directory per platform, the tree kill and the c
   check('darwin and linux user data paths', userDirMod.engineUserDataPath('/u', 'G', 'darwin') === '/u/Library/Application Support/Godot/app_userdata/G' && userDirMod.engineUserDataPath('/u', 'G', 'linux') === '/u/godot/app_userdata/G')
   const tk = groupMod.win32TaskkillCommand(7400)
   check('the Windows tree kill is System32\\taskkill.exe /PID <wrapper> /T /F through an argv array', tk.file.endsWith('\\System32\\taskkill.exe') && tk.args.join(' ') === '/PID 7400 /T /F', tk.file)
-  const exe = 'C:/Users/WHQ/AppData/Local/Programs/Godot/Godot_v4.7.2-stable_mono_win64.exe'
-  const consoleExe = 'C:/Users/WHQ/AppData/Local/Programs/Godot/Godot_v4.7.2-stable_mono_win64_console.exe'
+  const exe = 'C:/Users/Sam/AppData/Local/Programs/Godot/Godot_v4.7.2-stable_mono_win64.exe'
+  const consoleExe = 'C:/Users/Sam/AppData/Local/Programs/Godot/Godot_v4.7.2-stable_mono_win64_console.exe'
   check('on win32 the console wrapper beside the engine carries the output', argvMod.engineConsoleSibling(exe, 'win32', (p: string) => p === consoleExe) === consoleExe && argvMod.engineConsoleSibling(exe, 'win32', () => false) === exe && argvMod.engineConsoleSibling(consoleExe, 'win32', () => true) === consoleExe && argvMod.engineConsoleSibling('/opt/homebrew/bin/godot', 'darwin', () => true) === '/opt/homebrew/bin/godot')
   const w = serviceMod.engineWorkerCount()
   check('MERCURY_GODOT_WORKERS=2 is the worker count, named as the flag', w.count === 2 && w.source === 'flag')

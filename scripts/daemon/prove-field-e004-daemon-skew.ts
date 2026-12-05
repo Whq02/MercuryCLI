@@ -392,7 +392,7 @@ section('§D2 a daemon of an older build whose restart re-executes its own bundl
     tree: OLD_TREE.slice(0, 12),
     restart: () => ({ state: 'restarting', live: 0 }),
     onRestart: () => {
-      void startFixture({ pid: 222, tree: OLD_TREE.slice(0, 12), restart: () => ({ state: 'refused', live: 0, detail: 'came back unchanged 1s ago (still v1.0.0-beta.23, protocol 12): the bundle at C:\\Users\\WHQ\\.mercury\\versions\\1.0.0-beta.23\\mercury.mjs is what a restart runs — deploy the new build first' }) }).then(f => {
+      void startFixture({ pid: 222, tree: OLD_TREE.slice(0, 12), restart: () => ({ state: 'refused', live: 0, detail: 'came back unchanged 1s ago (still v1.0.0-beta.23, protocol 12): the bundle at C:\\Users\\Sam\\.mercury\\versions\\1.0.0-beta.23\\mercury.mjs is what a restart runs — deploy the new build first' }) }).then(f => {
         successorFixture = f
       })
     },

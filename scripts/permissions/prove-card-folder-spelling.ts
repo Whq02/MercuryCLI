@@ -48,8 +48,8 @@ const { TerminalSizeContext } = await import('../../src/screen/renderer/elements
 const { default: StdinContext } = await import('../../src/screen/renderer/elements/StdinContext.js')
 const { Box, EventEmitter, Text, render, flushPendingSyncWork } = await import('../../src/screen/themedRenderer.js')
 
-const BOX_DIR = 'C:\\Users\\WHQ\\AppData\\Local\\Temp\\mercury\\C--Users-WHQ-Desktop-windowsbox\\f611f98b-d1c2-4f19-ad5b-379bf07e586e\\scratchpad\\f5'
-const BOX_DISPLAY = 'C:\\Users\\WHQ\\AppData\\Lo…f07e586e\\scratchpad\\f5'
+const BOX_DIR = 'C:\\Users\\Sam\\AppData\\Local\\Temp\\mercury\\C--Users-Sam-Desktop-windowsbox\\f611f98b-d1c2-4f19-ad5b-379bf07e586e\\scratchpad\\f5'
+const BOX_DISPLAY = 'C:\\Users\\Sam\\AppData\\Lo…f07e586e\\scratchpad\\f5'
 const MAC_DIR = '/home/sam/orchard/tools/f5'
 
 const ruleContentOf = (update: ReturnType<typeof createEditRuleSuggestion>): string => {
@@ -104,8 +104,8 @@ try {
     const readCleaned = readContent.replace('/**', '')
     check("on Windows the Edit rule's folder reads as the box's shell spells it — no Git Bash prefix, no trailing separator", displayFolderOfRule(editCleaned, 'windows') === BOX_DIR, displayFolderOfRule(editCleaned, 'windows'))
     check("on Windows the Read rule's folder reads the same (the root-anchored // folded)", displayFolderOfRule(readCleaned, 'windows') === BOX_DIR, displayFolderOfRule(readCleaned, 'windows'))
-    check('a trailing slash in the rule never leaves a trailing backslash', displayFolderOfRule('/C/Users/WHQ/f5/', 'windows') === 'C:\\Users\\WHQ\\f5', displayFolderOfRule('/C/Users/WHQ/f5/', 'windows'))
-    check('a lower-case drive letter reads upper-case, the way the shell prints it', displayFolderOfRule('/c/Users/WHQ/f5', 'windows') === 'C:\\Users\\WHQ\\f5', displayFolderOfRule('/c/Users/WHQ/f5', 'windows'))
+    check('a trailing slash in the rule never leaves a trailing backslash', displayFolderOfRule('/C/Users/Sam/f5/', 'windows') === 'C:\\Users\\Sam\\f5', displayFolderOfRule('/C/Users/Sam/f5/', 'windows'))
+    check('a lower-case drive letter reads upper-case, the way the shell prints it', displayFolderOfRule('/c/Users/Sam/f5', 'windows') === 'C:\\Users\\Sam\\f5', displayFolderOfRule('/c/Users/Sam/f5', 'windows'))
     check('the Windows card appends no separator; the POSIX card keeps its trailing one', folderSeparator('windows') === '' && folderSeparator('posix') === '/')
     const macEdit = ruleContentOf(createEditRuleSuggestion(MAC_DIR, 'localSettings')!).replace(/\/\*\*$/, '').replace(/^\/\//, '/')
     const macRead = ruleContentOf(createReadRuleSuggestion(MAC_DIR)!).replace('/**', '')
@@ -131,11 +131,11 @@ try {
   section("§3 the card rendered on the Windows box: the box's folder spelling, middle-truncated, no trailing separator (the box read …/scratchpad/f5\\)")
   {
     platform = 'windows'
-    setCwdState('C:\\Users\\WHQ')
+    setCwdState('C:\\Users\\Sam')
     const text = await renderLabel(generateShellSuggestionsLabel([createEditRuleSuggestion(BOX_DIR, 'localSettings')!], 'Bash'))
     check('the single-folder choice reads the Windows spelling, truncated in the middle, with no separator after f5', text === `Yes, and allow file edits in ${BOX_DISPLAY} in this project`, text)
     check('no Git Bash spelling (/C/Users) and no trailing backslash on the card', !text.includes('/C/Users') && !/f5\\ in this project/.test(text), text)
-    const two = await renderLabel(generateShellSuggestionsLabel([createEditRuleSuggestion(BOX_DIR, 'localSettings')!, createReadRuleSuggestion('C:\\Users\\WHQ\\Desktop\\docs')!], 'Bash'))
+    const two = await renderLabel(generateShellSuggestionsLabel([createEditRuleSuggestion(BOX_DIR, 'localSettings')!, createReadRuleSuggestion('C:\\Users\\Sam\\Desktop\\docs')!], 'Bash'))
     check('an edit folder and a read folder read by their names with no separator, each under its own grant', two === 'Yes, and allow file edits in f5 and reading from docs in this project', two)
     setCwdState('C:\\src\\fl1012\\u25-m2\\P')
     const outside = await renderLabel(generateShellSuggestionsLabel([createEditRuleSuggestion('C:\\src\\fl1012\\t22-outside', 'localSettings')!], 'Bash'))

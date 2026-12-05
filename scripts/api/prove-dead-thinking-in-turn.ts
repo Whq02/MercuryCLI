@@ -56,7 +56,7 @@ function withoutCacheControl(value: unknown): unknown {
 
 const WINDOWS_INPUT = {
   timeout: 120000,
-  command: 'type "C:\\Users\\WHQ\\Documents\\notes.txt" && echo done\r\n',
+  command: 'type "C:\\Users\\Sam\\Documents\\notes.txt" && echo done\r\n',
   description: '',
   run_in_background: false,
 }
@@ -209,7 +209,7 @@ if (!existsSync(DIST)) {
     section('§2 the wire — Windows-shaped tool rounds in one process, then a resume: nothing moves, nothing drops')
     {
       const turns: ScriptedTurn[] = [
-        { kind: 'tool_use', name: 'Bash', input: { command: 'printf "%s" "C:\\\\Users\\\\WHQ\\\\Documents\\\\notes.txt" && printf "line one\\r\\nline two\\r\\n"', description: 'Print a Windows path and CRLF lines' }, thinking: 'plan: run the shell', model: MODEL },
+        { kind: 'tool_use', name: 'Bash', input: { command: 'printf "%s" "C:\\\\Users\\\\Sam\\\\Documents\\\\notes.txt" && printf "line one\\r\\nline two\\r\\n"', description: 'Print a Windows path and CRLF lines' }, thinking: 'plan: run the shell', model: MODEL },
         { kind: 'tool_use', name: 'Write', input: {}, thinking: 'plan: write the file', model: MODEL },
         { kind: 'tool_use', name: 'Read', input: {}, thinking: 'plan: read the file back', model: MODEL },
         { kind: 'tool_use', name: 'Edit', input: {}, thinking: 'plan: edit one line', model: MODEL },
@@ -222,7 +222,7 @@ if (!existsSync(DIST)) {
       const fixture = await startFixtureApi([handoffTurn(), ...turns], { bindingCheck: true })
       const arena = makeArena(fixture)
       const filePath = join(arena.cwd, 'win-notes.txt')
-      ;(turns[1] as Extract<ScriptedTurn, { kind: 'tool_use' }>).input = { file_path: filePath, content: 'alpha  \r\nbeta\t\r\nC:\\Users\\WHQ\\x\r\n' }
+      ;(turns[1] as Extract<ScriptedTurn, { kind: 'tool_use' }>).input = { file_path: filePath, content: 'alpha  \r\nbeta\t\r\nC:\\Users\\Sam\\x\r\n' }
       ;(turns[2] as Extract<ScriptedTurn, { kind: 'tool_use' }>).input = { file_path: filePath }
       ;(turns[3] as Extract<ScriptedTurn, { kind: 'tool_use' }>).input = { file_path: filePath, old_string: 'beta', new_string: 'gamma  ', replace_all: false }
       const SID = 'c0ffee00-0000-4000-8000-00000000dead'
@@ -246,8 +246,8 @@ if (!existsSync(DIST)) {
       const settledInputs = (((reqs[reqs.length - 1]!.body as Body).messages ?? []) as Array<{ role: string; content: unknown }>)
         .flatMap(m => (m.role === 'assistant' && Array.isArray(m.content) ? (m.content as Array<{ type: string; input?: unknown }>).filter(b => b.type === 'tool_use').map(b => j(b.input)) : []))
       check('§2 the resumed request replays every settled tool row with the bytes the first send carried (the backslash path and the CRLF as decoded once, the empty optional kept, the decoded key order)', j(settledInputs) === j([
-        j({ command: 'printf "%s" "C:\\\\Users\\\\WHQ\\\\Documents\\\\notes.txt" && printf "line one\\r\\nline two\\r\\n"', description: 'Print a Windows path and CRLF lines' }),
-        j({ file_path: filePath, content: 'alpha\r\nbeta\r\nC:\\Users\\WHQ\\x\r\n' }),
+        j({ command: 'printf "%s" "C:\\\\Users\\\\Sam\\\\Documents\\\\notes.txt" && printf "line one\\r\\nline two\\r\\n"', description: 'Print a Windows path and CRLF lines' }),
+        j({ file_path: filePath, content: 'alpha\r\nbeta\r\nC:\\Users\\Sam\\x\r\n' }),
         j({ file_path: filePath }),
         j({ file_path: filePath, old_string: 'beta', new_string: 'gamma', replace_all: false }),
         j({ command: 'echo second', description: '', timeout: 5000, run_in_background: false }),

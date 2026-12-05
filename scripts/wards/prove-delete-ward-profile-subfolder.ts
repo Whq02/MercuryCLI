@@ -89,11 +89,11 @@ try {
   pinPlatform('win32')
   section('§ win32 read — a delete inside the spawned session\'s own project under a profile passes once the resolver places it inside the project')
   const inside = (root: string): PendingToolCall['resolvePath'] => (path: string) => ({ path: path.replace(/\\/g, '/'), root })
-  const own = 'rm -rf C:\\Users\\WHQ\\code\\m35-play\\scratch'
+  const own = 'rm -rf C:\\Users\\Sam\\code\\m35-play\\scratch'
   check('the string road alone wards it (no resolver: the home shape is enough)', wardedByHome(autonomous(own)), wordsOf(autonomous(own)))
-  check('resolved inside the project the delete passes to the card', autonomous(own, inside('C:\\Users\\WHQ\\code\\m35-play')).allow, wordsOf(autonomous(own, inside('C:\\Users\\WHQ\\code\\m35-play'))))
-  check('the quoted and forward-slash spellings pass the same way', autonomous("Remove-Item -Recurse -Force 'C:\\Users\\WHQ\\code\\m35-play\\scratch'", inside('C:/Users/WHQ/code/m35-play')).allow && autonomous('rm -rf /c/Users/WHQ/code/m35-play/scratch', inside('/c/Users/WHQ/code/m35-play')).allow)
-  const elsewhere = autonomous("rm -rf 'C:\\Users\\Public\\m35-x'", inside('C:\\Users\\WHQ\\code\\m35-play'))
+  check('resolved inside the project the delete passes to the card', autonomous(own, inside('C:\\Users\\Sam\\code\\m35-play')).allow, wordsOf(autonomous(own, inside('C:\\Users\\Sam\\code\\m35-play'))))
+  check('the quoted and forward-slash spellings pass the same way', autonomous("Remove-Item -Recurse -Force 'C:\\Users\\Sam\\code\\m35-play\\scratch'", inside('C:/Users/Sam/code/m35-play')).allow && autonomous('rm -rf /c/Users/Sam/code/m35-play/scratch', inside('/c/Users/Sam/code/m35-play')).allow)
+  const elsewhere = autonomous("rm -rf 'C:\\Users\\Public\\m35-x'", inside('C:\\Users\\Sam\\code\\m35-play'))
   check('another user\'s folder resolved outside the project stays warded', wardedByHome(elsewhere), wordsOf(elsewhere))
   restorePlatform()
 
