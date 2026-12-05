@@ -107,6 +107,7 @@ startInterval	src/models/hosting/keepSafe.ts	1	heartbeat 1
 startInterval	src/models/hosting/notices.ts	1	periodic 1
 startInterval	src/models/hosting/store.ts	1	periodic 1
 startInterval	src/models/roads/local/localWarm.ts	1	heartbeat 1
+startInterval	src/models/sign-in/slot/cursor/turn.ts	1	heartbeat 1
 startInterval	src/models/tensorfold/pull.ts	1	clock 1
 startInterval	src/permissions/cards/PermissionExplanation.tsx	1	clock 1
 startInterval	src/platform/host-os/preventSleep.ts	1	periodic 1
