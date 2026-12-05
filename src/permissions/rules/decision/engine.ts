@@ -24,7 +24,7 @@ import {
   getDenyRuleForTool,
   toolAlwaysAllowedRule,
 } from './rules.js'
-import { passedOverAs } from '../../../platform/errors/passedOver.js'
+import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
 
 type DecisionPorts = {
   isToolKilled: (tool: Tool, agentType?: string) => boolean
@@ -397,7 +397,8 @@ async function runDecisionChain(
 function inputRejected(tool: Tool, input: Record<string, unknown>): boolean {
   try {
     return !tool.inputSchema.safeParse(input).success
-  } catch {
+  } catch (error) {
+    passedOver(error)
     return false
   }
 }
