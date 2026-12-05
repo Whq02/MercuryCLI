@@ -109,13 +109,15 @@ try {
   mounted = await mountOffscreen(React.createElement(AppStateProvider, {}, React.createElement(ThemeProvider, {}, React.createElement(KeybindingSetup, {}, React.createElement(Box, { flexDirection: 'column', width: 120, height: 44 }, React.createElement(SettingsPopupSlot))))), 120, 44)
   const until = async (needle: string) => assert.ok(await waitFor(() => mounted!.screen().includes(needle), 20000), 'screen reaches ' + needle + '\n' + mounted!.screen())
   const choose = async (needle: string) => {
-    for (let n = 0; n < 100; n++) {
-      const selected = mounted!.lines().find(line => line.includes('› ')) ?? ''
-      if (selected.includes(needle)) { mounted!.push(KEY.enter); return }
-      mounted!.push(KEY.down)
-      assert.ok(await waitFor(() => (mounted!.lines().find(line => line.includes('› ')) ?? '') !== selected, 3000), 'selection advances to ' + needle + '\n' + mounted!.screen())
+    for (const key of [KEY.down, KEY.up]) {
+      for (let n = 0; n < 100; n++) {
+        const selected = mounted!.lines().find(line => line.includes('› ')) ?? ''
+        if (selected.includes(needle)) { mounted!.push(KEY.enter); return }
+        mounted!.push(key)
+        if (!await waitFor(() => (mounted!.lines().find(line => line.includes('› ')) ?? '') !== selected, 3000)) break
+      }
     }
-    throw new Error('Choice not found: ' + needle)
+    throw new Error('Choice not found: ' + needle + '\n' + mounted!.screen())
   }
   const screens: string[] = []
   const seen = () => { screens.push(mounted!.screen()); return mounted!.screen().replace(/[│\s]+/g, ' ') }
