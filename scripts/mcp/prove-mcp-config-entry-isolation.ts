@@ -30,6 +30,7 @@ const document = {
   },
 }
 const { parseMcpConfig } = await import('../../src/integrations/mcp/serverConfigs.ts')
+const { normalizePathForConfigKey } = await import('../../src/platform/files/path.ts')
 
 console.log('[1] the pure parse: one bad entry never voids its neighbours')
 {
@@ -68,7 +69,7 @@ if (existsSync(DIST)) {
       lastOnboardingVersion: '99.0.0',
       numStartups: 10,
       theme: 'dark',
-      projects: { [bundleCwd]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } },
+      projects: { [normalizePathForConfigKey(bundleCwd)]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } },
     }),
   )
   writeFileSync(join(bundleHome, 'settings.json'), JSON.stringify({ kit: { trustProjectServers: true } }))

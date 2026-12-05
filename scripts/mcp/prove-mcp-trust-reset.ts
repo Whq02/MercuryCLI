@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { nodeBinPath } from '../lib/nodeBin.ts'
+import { removeScratch } from '../lib/removeScratch.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const DIST = process.env.MERCURY_PROOF_DIST ?? join(ROOT, 'dist', 'mercury.mjs')
@@ -13,6 +14,7 @@ const NODE = nodeBinPath()
 const SCRATCH = realpathSync(mkdtempSync(join(tmpdir(), 'mcp-trust-reset-')))
 const SERVER = join(SCRATCH, 'server.cjs')
 const RESET_LINE = 'All project-scoped MCP server approvals and rejections were reset.'
+const { normalizePathForConfigKey } = await import('../../src/platform/files/path.ts')
 
 let checks = 0
 let failures = 0
@@ -59,7 +61,7 @@ function makeWorld(name: string, serverName: string, localSettings?: Record<stri
       numStartups: 10,
       theme: 'dark',
       projects: {
-        [realProject]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true },
+        [normalizePathForConfigKey(realProject)]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true },
       },
     }),
   )
@@ -171,7 +173,7 @@ try {
     check('fresh project: mcp list skips fresh as not approved and starts nothing', after.rc === 0 && after.out.includes('MCP server fresh (project) skipped: not approved · open Mercury in this folder to approve it') && !existsSync(w.marker), after.out.slice(0, 400))
   }
 } finally {
-  rmSync(SCRATCH, { recursive: true, force: true })
+  removeScratch(SCRATCH)
 }
 
 console.log(`\n${failures === 0 ? 'PASS' : 'FAIL'} — prove-mcp-trust-reset (${checks} checks, ${failures} failures)`)
