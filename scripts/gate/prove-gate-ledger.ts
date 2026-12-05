@@ -13,7 +13,7 @@ const SCRATCH = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), 'keel-ledg
 const OUTBOX = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), 'keel-ledger-out-')))
 
 const LEDGER_FAIL_HINT =
-  'change scripts/gate/ledger.ts (the record and check commands, findVerdict, rowFromVerdict, computeCodeTree and the exclusion lists); for the release bind change readLedgerRows in scripts/release/verifyReceiptBind.mjs'
+  'change scripts/gate/ledger.ts (the record and check commands, findVerdict, rowFromVerdict, computeCodeTree, the exclusion lists and RELEASE_STAMPS); for the release bind change readLedgerRows in scripts/release/verifyReceiptBind.mjs'
 
 let failures = 0
 function check(label: string, cond: boolean, detail = ''): void {
@@ -209,8 +209,8 @@ section('§9 — the codeTree exclusions are the ledger and the release pages, n
     mod.CODE_TREE_EXCLUDED_PREFIXES.length === 1 && mod.CODE_TREE_EXCLUDED_PREFIXES[0] === 'docs/releases/',
     `[${mod.CODE_TREE_EXCLUDED_PREFIXES.join(', ')}]`,
   )
-  check('the schema is 2 and a schema-1 tree still differs from a schema-2 tree only by the release pages',
-    mod.LEDGER_SCHEMA === 2 && typeof mod.computeCodeTree('HEAD', 1) === 'string' && mod.computeCodeTree('HEAD', 1) !== mod.computeCodeTree('HEAD', 2))
+  check('the schema is 3, and at HEAD the trees of schemas 1, 2 and 3 differ (the release pages, then the release stamps)',
+    mod.LEDGER_SCHEMA === 3 && new Set(([1, 2, 3] as const).map(schema => mod.computeCodeTree('HEAD', schema))).size === 3)
   check(
     'the ledger lives at a committed, non-ignored path',
     spawnSync('git', ['check-ignore', '-q', mod.LEDGER_PATH], { cwd: REPO }).status !== 0,
@@ -294,6 +294,76 @@ section('§10 — a drives-scope verdict reports and never verifies; a release-s
     'ADVISORY_KINDS is exactly [hosted-drives] and isAdvisoryKind agrees',
     mod.ADVISORY_KINDS.length === 1 && mod.ADVISORY_KINDS[0] === 'hosted-drives' && mod.isAdvisoryKind('hosted-drives') && !mod.isAdvisoryKind('hosted'),
   )
+}
+
+section('§11 — a verdict on the fold carries across the release commit, a restamp and the docs commit; nothing else in their files does')
+{
+  const notice = (version: string): string =>
+    `# Third-party notices\n\nGenerated from package.json and bun.lock for Mercury ${version}. Regenerate after any dependency change.\n\n## Bundled runtime packages\n`
+  const docsIndex = (sentence: string): string =>
+    `# Docs\n\n- Releases: [releases/README.md](releases/README.md) lists the release pages,\n  each naming what was added and fixed. ${sentence}\n  \`/update-notes\` shows the running release's notes.\n`
+  const pkg = (version: string, semver = '7.7.2'): string =>
+    `{\n  "name": "mercury",\n  "version": "${version}",\n  "dependencies": {\n    "semver": "${semver}"\n  }\n}\n`
+  const anthropic = (asOf: string, version = '2.1.336'): string =>
+    `export const ANTHROPIC_CLIENT_CONTRACT_VERSION = '${version}'\nexport const ANTHROPIC_CLIENT_CONTRACT_AS_OF = '${asOf}'\n`
+  const nous = (asOf: string): string =>
+    `export const NOUS_CLIENT_CONTRACT_RELEASE = '0.23.6'\nexport const NOUS_CLIENT_CONTRACT_AS_OF = '${asOf}'\n`
+  const antigravity = (asOf: string, os = 'darwin'): string =>
+    `export const ANTIGRAVITY_CLIENT_CONTRACT_VERSION = '2.38.0'\nexport const ANTIGRAVITY_CLIENT_CONTRACT_AS_OF = '${asOf}'\nexport const ANTIGRAVITY_CLIENT_OS = '${os}'\n`
+  const stamp = (asOf: string): void => {
+    write('src/models/sign-in/oauth/oauth.ts', anthropic(asOf))
+    write('src/models/roads/nous/nousClientContract.ts', nous(asOf))
+    write('src/models/roads/gemini/antigravityClientContract.ts', antigravity(asOf))
+  }
+
+  write('package.json', pkg('1.1.3'))
+  write('THIRD_PARTY_NOTICES.md', notice('1.1.3'))
+  write('docs/README.md', docsIndex('[1.1.3](releases/1.1.3.md)\n  is the newest tag; [1.1.4](releases/1.1.4.md) is queued.'))
+  write('docs/releases/1.1.4.md', '# 1.1.4 — queued\n')
+  stamp('2026-12-04')
+  const fold = commitAll('the last fold')
+  const rec = ledger('record', '--kind', 'hosted', '--run-id', '900020', '--verdict', verdictFile(fold))
+  check('the fold\'s hosted verdict records', rec.code === 0, rec.out.trim())
+  commitAll('gate: record the fold\'s verdict')
+  const foldTree = ledger('code-tree', '--rev', fold).out.trim()
+
+  write('package.json', pkg('1.1.4'))
+  write('THIRD_PARTY_NOTICES.md', notice('1.1.4'))
+  write('docs/README.md', docsIndex('[1.1.3](releases/1.1.3.md)\n  is the newest tag; [1.1.4](releases/1.1.4.md) is ready for\n  the tag; [1.1.5](releases/1.1.5.md) is queued.'))
+  write('docs/releases/1.1.4.md', '# 1.1.4 — ready for the tag\n')
+  write('docs/releases/1.1.5.md', '# 1.1.5 — queued\n')
+  stamp('2026-12-06')
+  commitAll('release 1.1.4')
+  const release = ledger('check', '--kind', 'hosted', '--require-toolchain')
+  check('the release commit is verified by the fold\'s hosted verdict', release.code === 0, release.out.trim())
+  check('the release commit\'s code tree is the fold\'s', ledger('code-tree').out.trim() === foldTree, foldTree.slice(0, 12))
+
+  stamp('2026-12-07')
+  commitAll('restamp the three client-contract clocks')
+  const restamp = ledger('check', '--kind', 'hosted', '--require-toolchain')
+  check('a restamp on a later tag day is verified by the same verdict', restamp.code === 0, restamp.out.trim())
+
+  write('docs/README.md', docsIndex('[1.1.4](releases/1.1.4.md)\n  is the newest tag; [1.1.5](releases/1.1.5.md) is queued.'))
+  write('docs/releases/1.1.4.md', '# 1.1.4 — published 2026-12-07\n')
+  commitAll('the 1.1.4 page in its published form')
+  const docs = ledger('check', '--kind', 'hosted', '--require-toolchain')
+  check('the docs commit after the tag is verified by the same verdict', docs.code === 0, docs.out.trim())
+
+  for (const [label, rel, changed, restored] of [
+    ['a client-contract version that moved', 'src/models/sign-in/oauth/oauth.ts', anthropic('2026-12-07', '2.1.337'), anthropic('2026-12-07')],
+    ['a dependency in package.json', 'package.json', pkg('1.1.4', '7.7.3'), pkg('1.1.4')],
+    ['a code line beside a stamp', 'src/models/roads/gemini/antigravityClientContract.ts', antigravity('2026-12-07', 'linux'), antigravity('2026-12-07')],
+    ['other prose in docs/README.md', 'docs/README.md', `${docsIndex('[1.1.4](releases/1.1.4.md)\n  is the newest tag; [1.1.5](releases/1.1.5.md) is queued.')}- Guides: one more line.\n`, docsIndex('[1.1.4](releases/1.1.4.md)\n  is the newest tag; [1.1.5](releases/1.1.5.md) is queued.')],
+    ['other prose in THIRD_PARTY_NOTICES.md', 'THIRD_PARTY_NOTICES.md', `${notice('1.1.4')}\n- semver 7.7.2 (ISC)\n`, notice('1.1.4')],
+  ] as const) {
+    write(rel, changed)
+    commitAll(label)
+    const moved = ledger('check', '--kind', 'hosted')
+    check(`${label} is unverified`, moved.code === 1, moved.out.trim())
+    write(rel, restored)
+    commitAll(`${label}: revert`)
+  }
+  check('every control reverted, the tree is verified again', ledger('check', '--kind', 'hosted', '--require-toolchain').code === 0)
 }
 
 console.log(
