@@ -41,6 +41,7 @@ export function loginsMenuModelOf(
     title: count === null ? 'logins' : `logins · ${count}`,
     ...(pick === null && opts.flow === undefined ? { search: { text: search.filter, placeholder: loginsSearchPlaceholder(search.filterFocus), focused: search.filterFocus } } : {}),
     fitLabels: true,
+    steadyLeft: true,
     summaryRows: loginsSummaryRows(facts, opts.notice ?? null),
     noticeLine: opts.notice ?? null,
     environment: opts.environment,

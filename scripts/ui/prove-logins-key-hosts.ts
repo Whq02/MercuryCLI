@@ -432,6 +432,24 @@ try {
   for (const endpoint of configuredCompatEndpoints().filter(entry => entry.named && keyHostById(entry.name) === undefined)) await words.removeEndpoint(endpoint.name)
   const glance = loginsGlance(deriveFamilySlotGroups())
   check('signed in to key hosts alone, the glance names them and never says not signed in', glance !== 'not signed in — sign in to providers' && glance.startsWith('DeepInfra and ') && glance.endsWith(' signed in'), glance)
+
+  console.log("\n10 · the boot face's Logins list keeps its left edge")
+  const edgeFace = await mountOffscreen(shell(React.createElement(BootLoginsScreen as never, { onClose: () => {}, fullScene: { columns: 64, rows: 20 } })), 64, 20)
+  try {
+    const edge = (): number => edgeFace.screen().split('\n').find(line => line.includes('MERCURY · logins'))?.indexOf('MERCURY') ?? -1
+    await waitFor(() => edge() >= 0 && edgeFace.screen().includes('OpenAI'), 3000)
+    const edges: Array<[string, number]> = [['at rest', edge()]]
+    edgeFace.push('\x1b[6~')
+    await painted(200)
+    edges.push(['after pgdn', edge()])
+    await type(edgeFace, 'sam')
+    await painted(200)
+    edges.push(['while sam is found', edge()])
+    edgeFace.push(KEY.esc)
+    await painted(200)
+    edges.push(['after esc', edge()])
+    check('64x20: the left edge is one column at rest, after pgdn, while sam is found and after esc', edges.every(([, at]) => at === edges[0]![1] && at >= 0), edges.map(([when, at]) => `${when} ${at}`).join(' · '))
+  } finally { edgeFace.unmount() }
 } finally {
   globalThis.fetch = fetchBefore
   server.stop(true)

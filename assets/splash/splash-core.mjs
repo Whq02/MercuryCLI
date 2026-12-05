@@ -1233,7 +1233,7 @@ function composeBootMenuClassic(cols, rowsAvail, m) {
   )
   lines.push(...footLines)
   const blockW = Math.max(...lines.map(vis))
-  const left = Math.max(0, Math.floor((cols - blockW) / 2))
+  const left = m.steadyLeft ? 0 : Math.max(0, Math.floor((cols - blockW) / 2))
   const legendAt = lines.length - footLines.length
   const centered = lines.map((l, i) => {
     const padded = ' '.repeat(left) + l
