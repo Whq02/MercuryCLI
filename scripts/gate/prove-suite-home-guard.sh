@@ -7,6 +7,10 @@ pass() { echo "  [PASS] $1"; }
 red() { echo "  [FAIL] $1${2:+ — $2}"; fail=1; }
 check() { if [ "$2" = 0 ]; then pass "$1"; else red "$1" "${3:-}"; fi; }
 
+case "$(uname -s)" in
+  (MINGW* | MSYS* | CYGWIN*) native() { cygpath -m "$1"; }; posix() { cygpath -u "$1"; } ;;
+  (*) native() { printf '%s' "$1"; }; posix() { printf '%s' "$1"; } ;;
+esac
 temp="${TMPDIR:-/tmp}"
 scratch="$(mktemp -d "${temp%/}/suite-home-guard.XXXXXX")"
 trap 'rm -rf "$scratch"' EXIT
@@ -18,14 +22,15 @@ if [ "${MERCURY_PROOF_POISON_GUARD:-}" = "1" ]; then
   guard="$scratch/lib/suite-env.sh"
   for f in process-ledger.sh proofScratch.cjs proofBrowser.cjs; do cp "$root/scripts/lib/$f" "$scratch/lib/$f"; done
 fi
-clean() { env -i PATH="$PATH" HOME="$scratch/home" TMPDIR="$scratch/tmp" "$@"; }
+clean() { env -i PATH="$PATH" HOME="$scratch/home" TMPDIR="$scratch/tmp" TEMP="$scratch/tmp" TMP="$scratch/tmp" "$@"; }
+clean_profile() { clean USERPROFILE="$(native "$scratch/home")" "$@"; }
 probe='. "$1" || exit 78; suite_env_guard "$2"; printf "%s\n" "${MERCURY_CONFIG_DIR:-}"; [ -d "${MERCURY_CONFIG_DIR:-/nonexistent}" ] && echo present; [ -f "${MERCURY_CONFIG_DIR:-/nonexistent}/.mercury.json" ] && echo seeded; grep -qF "\"$3\"" "${MERCURY_CONFIG_DIR:-/nonexistent}/.mercury.json" 2>/dev/null && echo trusts-root; printf "store=%s\n" "${MERCURY_CREDENTIAL_STORE:-}"'
 probe_runner() {
   local r="$1"
   shift
-  clean "$@" bash -c "$probe" _ "$guard" "$r" "$root" >"$scratch/out" 2>"$scratch/err"
+  clean "$@" bash -c "$probe" _ "$guard" "$r" "$(native "$root")" >"$scratch/out" 2>"$scratch/err"
 }
-first() { sed -n 1p "$scratch/out"; }
+first() { local line; line="$(sed -n 1p "$scratch/out")"; [ -z "$line" ] || posix "$line"; }
 under_temp() { case "$1" in "$scratch/tmp/"*) return 0 ;; *) return 1 ;; esac; }
 under_own() { case "$1" in "$scratch/home/.mercury"|"$scratch/home/.mercury/"*) return 0 ;; *) return 1 ;; esac; }
 own_empty() { [ -z "$(ls -A "$scratch/home/.mercury")" ]; }
@@ -87,7 +92,10 @@ account="$(env -u HOME bash -c 'printf %s ~')"
 pin_probe='. "$1" || exit 78; suite_env_guard "$2"; printf "%s\n" "${MERCURY_CONFIG_DIR:-}"'
 probe_pin() { clean BUN=/usr/bin/false MERCURY_CONFIG_DIR="$1" bash -c "$pin_probe" _ "$guard" "$wards" >"$scratch/out" 2>"$scratch/err"; }
 shown() { case "$1" in "$account"*) printf "<the account's home>%s" "${1#"$account"}" ;; *) printf '%s' "${1#"$scratch"}" ;; esac; }
-ln -s "$account/.mercury2" "$scratch/to-a-profile"
+case "$(uname -s)" in
+  (MINGW* | MSYS* | CYGWIN*) "$bun" -e "require('fs').symlinkSync(process.argv[1], process.argv[2], 'junction')" "$account/.mercury2" "$scratch/to-a-profile" ;;
+  (*) ln -s "$account/.mercury2" "$scratch/to-a-profile" ;;
+esac
 for spelling in "$account/.mercury" "$account/.mercury2" "$account/.mercury2/sessions" "$account/absent/../.MERCURY2" "$scratch/to-a-profile"; do
   probe_pin "$spelling"; rc=$?
   home="$(first)"
@@ -121,8 +129,8 @@ check "…removed at its exit" "$([ -z "$(ls -d "$scratch"/tmp/mercury-suite-hom
 check "…and nothing under \$HOME/.mercury" "$(own_empty && echo 0 || echo 1)" "$(ls -A "$scratch/home/.mercury" | tr '\n' ' ')"
 
 echo "── the single-proof road: the shared capture driver pins a home at import"
-printf "import '%s/scripts/lib/captureDriver.ts'\nconsole.log(process.env.MERCURY_CONFIG_DIR ?? '')\nconsole.log(process.env.MERCURY_CREDENTIAL_STORE ?? '')\n" "$root" >"$scratch/belt.ts"
-belt() { (cd "$root" && clean "$@" "$bun" run "$scratch/belt.ts" >"$scratch/out" 2>"$scratch/err"); }
+printf "import '%s/scripts/lib/captureDriver.ts'\nconsole.log(process.env.MERCURY_CONFIG_DIR ?? '')\nconsole.log(process.env.MERCURY_CREDENTIAL_STORE ?? '')\n" "$(native "$root")" >"$scratch/belt.ts"
+belt() { (cd "$root" && clean_profile "$@" "$bun" run "$scratch/belt.ts" >"$scratch/out" 2>"$scratch/err"); }
 belt; rc=$?
 home="$(first)"
 check "a proof with no home pinned gets a scratch home under the temp root" "$([ "$rc" = 0 ] && under_temp "$home" && echo 0 || echo 1)" "rc=$rc home=$home $(cat "$scratch/err" | tr '\n' ' ')"
@@ -156,7 +164,7 @@ case "$run_root" in (*/mercury-proof-run.??????) rm -rf "$run_root" ;; esac
 
 echo "── the single-proof road: the bunfig preload"
 check "bunfig.toml names the proof guard first, then the proof-home preload" "$(grep -qx 'preload = \["./scripts/lib/proofGuard.cjs", "./scripts/lib/proofHomePreload.ts"\]' "$root/bunfig.toml" && echo 0 || echo 1)"
-from_root() { (cd "$root" && clean "$@" >"$scratch/out" 2>"$scratch/err"); }
+from_root() { (cd "$root" && clean_profile "$@" >"$scratch/out" 2>"$scratch/err"); }
 from_root "$bun" scripts/lib/proofHomePreload.ts; rc=$?
 home="$(first)"
 check "a scripts/ entry with no home pinned sees a scratch home under the temp root (or in a run root under the system temp root, where the caller's root is too long for the daemon socket)" "$([ "$rc" = 0 ] && scratch_home "$home" && echo 0 || echo 1)" "rc=$rc home=$home $(tr '\n' ' ' <"$scratch/err")"
@@ -177,7 +185,7 @@ mkdir -p "$estate/scripts/lib" "$estate/scripts/vendor" "$estate/scripts/gate" "
 for f in proofHomePreload.ts loginDriverGuard.ts proofHome.ts removeScratch.ts firstRunSeed.ts proofGuard.cjs proofScratch.cjs proofBrowser.cjs; do cp "$root/scripts/lib/$f" "$estate/scripts/lib/$f"; done
 cp "$root/bunfig.toml" "$estate/bunfig.toml"
 for e in scripts/gate/prove-x.ts scripts/vendor/fetch-x.ts build.ts src/y.ts; do printf "console.log(process.env.MERCURY_CONFIG_DIR ?? '')\n" >"$estate/$e"; done
-in_estate() { (cd "$estate" && clean "$bun" "$1" >"$scratch/out" 2>"$scratch/err"); }
+in_estate() { (cd "$estate" && clean_profile "$bun" "$1" >"$scratch/out" 2>"$scratch/err"); }
 in_estate scripts/gate/prove-x.ts; rc=$?
 check "in an estate: a proof under scripts/ takes a scratch home" "$([ "$rc" = 0 ] && under_temp "$(first)" && echo 0 || echo 1)" "rc=$rc home=$(first) $(tr '\n' ' ' <"$scratch/err")"
 in_estate scripts/vendor/fetch-x.ts; rc=$?
