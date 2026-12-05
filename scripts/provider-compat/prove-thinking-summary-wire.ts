@@ -109,7 +109,7 @@ check('with the switch off the next turn asks for nothing and still sends both s
 check('that turn\'s block arrives signed and empty', j(hiddenTurn?.thinking) === j([{ thinking: '', signature: s3 }]), j(hiddenTurn?.thinking), HINTS.keep)
 check('summaries on again: the request asks, and carries the two summaries and the empty block unchanged', again !== undefined && again.threw === null && again.requests.length === 1 && j(again.requests[0]!.thinking) === SUMMARIZED && j(again.requests[0]!.blocks) === j([block(one, s1), block(two, s2), block('', s3)]), j(again?.requests.map(sent => [sent.thinking, sent.blocks])), HINTS.keep)
 check('and its own block arrives with text', j(again?.thinking) === j([{ thinking: two, signature: s4 }]), j(again?.thinking), HINTS.keep)
-check('no line about summaries was written on a route that takes the field', noted(first).length === 0 && noted(hiddenTurn).length === 0 && noted(again).length === 0, j([first?.notes, hiddenTurn?.notes, again?.notes]), HINTS.line)
+check('no note was written on a route that takes the field: none about summaries, none about rewritten history', [first, hiddenTurn, again].every(turn => turn !== undefined && turn.notes.length === 0 && turn.errors.length === 0), j([first?.notes, hiddenTurn?.notes, again?.notes]), HINTS.line)
 
 section('§7 a route that answers 400 naming display')
 const refused = capture('refused')

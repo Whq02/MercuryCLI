@@ -89,6 +89,22 @@ the API refuses that setting, or on a request that asks for JSON output, so
 adaptive thinking runs there) and a forced tool choice becomes `auto`, the
 prompt naming the tool.
 
+On Anthropic's own API a turn's request to a Claude model that returns its
+thinking blocks empty unless asked (Fable 5.2, 5.1 and 5 with their Mythos
+counterparts, Opus 5.5, 5, 4.8 and 4.7, Sonnet 5.5 and 5, and Haiku 5.5) asks
+for the summary of that thinking (`thinking.display` `summarized`), under an
+API key and under a subscription sign-in alike. The main thread's turns and a
+crewmate's ask; a side request whose reply no one reads (the fold's summary, a
+title, a token count) does not, and neither does a turn with thinking switched
+off. Each block is stored and sent back exactly as it arrived, with its text
+and its signature, and a conversation may change between asking and not asking
+from one turn to the next. Behind `ANTHROPIC_BASE_URL` nothing is asked unless
+`MERCURY_THINKING_DISPLAY=summarized` is set; `off` asks nowhere, and `updates`
+asks for the notes between tool calls alone on the models that write them. A
+400 that names `display` in answer sends the request once more without the
+field and keeps it off that base address and sign-in kind until Mercury
+restarts; [SESSIONS.md](SESSIONS.md) has the row and the line the chat shows.
+
 `fable` means Fable 5.2 (`claude-fable-5-2`); `fable52` names that generation
 explicitly and `fable51` still names Fable 5.1. Fable 5.1 and Fable 5 keep
 their own picker rows, and a saved full id stays on that generation. Fable 5.2
