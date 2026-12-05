@@ -286,6 +286,7 @@ type StoredKeyField =
   | 'hyperstackApiKey'
   | 'verdaApiKey'
   | 'digitaloceanApiKey'
+  | 'modalToken'
   | 'mistralApiKey'
   | 'minimaxApiKey'
   | 'togetherApiKey'
@@ -690,3 +691,5 @@ export const readStoredVerdaApiKey = (): string | undefined => readStoredKey('ve
 export const writeStoredVerdaApiKey = (key: string | null): void => writeStoredKey('verdaApiKey', key)
 export const readStoredDigitaloceanApiKey = (): string | undefined => readStoredKey('digitaloceanApiKey')
 export const writeStoredDigitaloceanApiKey = (key: string | null): void => writeStoredKey('digitaloceanApiKey', key)
+export const readStoredModalToken = (): string | undefined => readStoredKey('modalToken')
+export const writeStoredModalToken = (key: string | null): void => writeStoredKey('modalToken', key)

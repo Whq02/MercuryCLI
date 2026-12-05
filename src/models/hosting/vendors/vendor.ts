@@ -4,8 +4,17 @@ import type { HostRecord } from '../store.js'
 
 export type { HostOffer, HostPod } from '../runpod.js'
 type HostKeyJoin = { readonly key: string } | { readonly kept: string; readonly words: string }
-type HostVendorInfo = { readonly label: string; readonly keyHelp: string; readonly keyWord: string; readonly resourceWord: string; readonly heading?: string; readonly joinKey?: (paste: string, kept: string | undefined) => HostKeyJoin }
-export const HOST_VENDOR_INFO: Readonly<Record<'runpod' | 'vast' | 'lambda' | 'huggingface' | 'hyperstack' | 'verda' | 'digitalocean', HostVendorInfo>> = {
+type HostVendorInfo = { readonly label: string; readonly keyHelp: string; readonly keyWord: string; readonly resourceWord: string; readonly heading?: string; readonly sleepsAfterMinutes?: number; readonly joinKey?: (paste: string, kept: string | undefined) => HostKeyJoin }
+const MODAL_SLEEPS_AFTER_MINUTES = 15
+const tokenPart = (text: string | undefined, prefix: 'ak' | 'as'): string | undefined => text === undefined ? undefined : new RegExp('(?:^|[^A-Za-z0-9_-])(' + prefix + '-[A-Za-z0-9_-]+)').exec(text)?.[1]
+function joinModalToken(paste: string, kept: string | undefined): HostKeyJoin {
+  const id = tokenPart(paste, 'ak') ?? tokenPart(kept, 'ak'), secret = tokenPart(paste, 'as') ?? tokenPart(kept, 'as')
+  if (id && secret) return { key: id + ':' + secret }
+  if (id) return { kept: id, words: 'That is the token ID. Paste the secret (as-…) to go with it.' }
+  if (secret) return { kept: secret, words: 'That is the token secret. Paste the ID (ak-…) to go with it.' }
+  return { kept: '', words: 'Create a token at https://modal.com/settings/tokens. Paste its ID (ak-…) and secret (as-…) together; Modal shows the secret once.' }
+}
+export const HOST_VENDOR_INFO: Readonly<Record<'runpod' | 'vast' | 'lambda' | 'huggingface' | 'hyperstack' | 'verda' | 'digitalocean' | 'modal', HostVendorInfo>> = {
   runpod: { label: 'Runpod', keyHelp: 'Create a Runpod API key at https://console.runpod.io/user/credentials (Credentials → API Keys).', keyWord: 'API key', resourceWord: 'Runpod pod' },
   vast: { label: 'Vast.ai', keyHelp: 'Create a Vast.ai API key at https://cloud.vast.ai/manage-keys/.', keyWord: 'API key', resourceWord: 'Vast.ai instance' },
   lambda: { label: 'Lambda', keyHelp: 'Create a Lambda Cloud API key at https://cloud.lambda.ai/api-keys.', keyWord: 'API key', resourceWord: 'Lambda instance' },
@@ -13,6 +22,7 @@ export const HOST_VENDOR_INFO: Readonly<Record<'runpod' | 'vast' | 'lambda' | 'h
   hyperstack: { label: 'Hyperstack', keyHelp: 'Create a key at https://console.hyperstack.cloud/api-keys.', keyWord: 'API key', resourceWord: 'Hyperstack instance' },
   verda: { label: 'Verda', keyHelp: 'API Credentials at https://console.verda.com · paste Client ID:Client Secret.', keyWord: 'API key', resourceWord: 'Verda instance' },
   digitalocean: { label: 'DigitalOcean', keyHelp: 'Create a token at https://cloud.digitalocean.com/account/api/tokens with Droplet, size, image, region and SSH-key access.', keyWord: 'API key', resourceWord: 'DigitalOcean instance' },
+  modal: { label: 'Modal', keyHelp: 'Create a token at https://modal.com/settings/tokens. Paste its ID (ak-…) and secret (as-…) together; Modal shows the secret once.', keyWord: 'token', resourceWord: 'Modal server', sleepsAfterMinutes: MODAL_SLEEPS_AFTER_MINUTES, heading: 'sleeps after ' + MODAL_SLEEPS_AFTER_MINUTES + ' min idle · $0 asleep · billed by the second · GPU list prices of 4 Dec 2026', joinKey: joinModalToken },
 }
 export interface HostSpend { readonly usd: number; readonly through: string }
 export interface HostKeptVolume { readonly name: string; readonly model?: string; readonly bytes: number; readonly createdAt: string }
@@ -22,7 +32,7 @@ export interface HostVendor extends Pick<RunpodClient, 'offers' | 'watchOffer' |
   readonly vendor: keyof typeof HOST_VENDOR_INFO
   readonly label: string
   readonly keyHelp: string
-  readonly capabilities: { readonly stop: boolean; readonly dataCenters: boolean; readonly persistentDisk: 'volume' | 'root' | 'filesystem' | 'none'; readonly managed?: boolean; readonly vm?: boolean; readonly sleeps?: boolean }
+  readonly capabilities: { readonly stop: boolean; readonly dataCenters: boolean; readonly persistentDisk: 'volume' | 'root' | 'filesystem' | 'none'; readonly managed?: boolean; readonly vm?: boolean }
   checkKey?(signal: AbortSignal): Promise<void>
   managedEndpoint?(id: string, signal?: AbortSignal): Promise<{ pod: import('../runpod.js').HostPod; baseUrl?: string }>
   endpointKey?(record: HostRecord): Promise<string | undefined>
