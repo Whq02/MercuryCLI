@@ -221,7 +221,7 @@ function bankGroup(facts: DoorListFacts): LlmHostListGroup {
     return [row('banked:' + recipe.id, titled(recipe), [titled(recipe), held, where, ...(volume ? [volumePrice(volume)] : [])].join(' · '), 'open the Bank', { needs: held, weights: where, price: volume ? volumePrice(volume).split(' + ')[0]!.replace('/month', '/mo') : '' })]
   })
   const free = bankFree(folder)
-  return { id, name: 'BANK', status: [shortFolder(folder), plural(rows.length, 'model'), ...(bytes ? [bytesWords(bytes)] : []), ...(free === undefined ? [] : [bytesWords(free) + ' free'])].join(' · '), rows: shown(rows) }
+  return { id, name: 'BANK', status: [shortFolder(folder), plural(rows.length, 'model'), ...(bytes ? [bytesWords(bytes)] : []), ...(free === undefined ? [] : [bytesWords(free) + ' free'])].join(' · '), act: { value: 'bank', words: 'open the Bank' }, rows: shown(rows) }
 }
 
 function privateGroup(facts: DoorListFacts): LlmHostListGroup {
