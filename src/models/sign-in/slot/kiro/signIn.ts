@@ -122,6 +122,7 @@ async function keyLogin(ui: SignInUi, io: SignInIo): Promise<Login> {
   const { keyRegion, kiroModels } = await import('./management.js')
   const region = pinned || (await keyRegion(io, key))
   if (!region) throw new Error(`Kiro took this key in neither ${BOOTSTRAP_REGIONS.join(' nor ')} alone: check the key, or set KIRO_API_REGION to its AWS Region, then sign in again.`)
+  io.field('region', region)
   const login: Login = { accessToken: key, fields: { method: 'key', region } }
   if ((await kiroModels(io, login, region)).length === 0) throw new Error(`Kiro lists no model for this key in ${region}; nothing was stored.`)
   return login
