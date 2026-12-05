@@ -12,7 +12,7 @@ export type SeenResult = { toolUseId: string; text: string; isError: boolean }
 export type ScriptedRequest = { n: number; ask: string; askTexts: string[]; allTexts: string[]; atMs: number; opening: string; step: number; results: SeenResult[]; toolNames: string[]; system: string }
 export type Script = (req: ScriptedRequest) => WireBlock[]
 export type ScriptedFixture = { base: string; requests: ScriptedRequest[]; asks: ScriptedRequest[]; close: () => Promise<void> }
-type ScriptedFixtureOptions = { answerDelayMs?: (req: ScriptedRequest) => number; repairAsks?: 'script' }
+type ScriptedFixtureOptions = { answerDelayMs?: (req: ScriptedRequest) => number; answerAfter?: (req: ScriptedRequest) => Promise<void> | undefined; repairAsks?: 'script' }
 
 type Block = { type?: string; text?: string; tool_use_id?: string; content?: unknown; is_error?: unknown; id?: string; name?: string }
 type Item = { role?: string; content?: unknown }
@@ -212,8 +212,10 @@ export async function startScriptedFixture(script: Script, options: ScriptedFixt
         res.end(sseAnswer(described.n, model, blocks))
       }
       const delayMs = options.answerDelayMs?.(described) ?? 0
-      if (delayMs > 0) setTimeout(answer, delayMs)
-      else answer()
+      const respond = (): void => { if (delayMs > 0) setTimeout(answer, delayMs); else answer() }
+      const after = options.answerAfter?.(described)
+      if (after) void after.then(respond)
+      else respond()
     })
   })
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))

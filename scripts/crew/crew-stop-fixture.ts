@@ -1,11 +1,14 @@
+import { execFile, spawnSync } from 'node:child_process'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { promisify } from 'node:util'
+import { processListCommand } from '../../src/platform/host-os/processes.ts'
 
 export const LEAD_ASK_SLEEPER = 'crew-stop: launch the sleeper'
 export const LEAD_ASK_HELD = 'crew-stop: hold on the sleeper'
 const LEAD_DONE = 'crew-stop: done.'
 export const SEAT_NAME = 'sleeper'
 const SEAT_PROMPT = 'crew-seat: run the long sleep'
-export const SEAT_SLEEP_SECONDS = 287
+const SEAT_SLEEP_SECONDS = 287
 const SEAT_ACK = 'crew-seat: the sleep ended'
 const SIDE_REPLY = 'ok'
 
@@ -177,4 +180,15 @@ export async function startCrewStopFixture(opts: { port?: number; seatTool?: Sea
     hits,
     close: () => new Promise<void>(resolve => server.close(() => resolve())),
   }
+}
+
+export async function seatSleepPids(): Promise<string[]> {
+  if (process.platform !== 'win32') return (spawnSync('pgrep', ['-f', `sleep ${SEAT_SLEEP_SECONDS}`], { encoding: 'utf8' }).stdout ?? '').split('\n').map(s => s.trim()).filter(s => s !== '')
+  const table = processListCommand()
+  const { stdout } = await promisify(execFile)(table.file, table.args, { encoding: 'utf8', timeout: table.timeoutMs, windowsHide: true })
+  const seatSleep = new RegExp(`sleep(\\.exe"?)? ${SEAT_SLEEP_SECONDS}`)
+  return stdout.split('\n').flatMap(line => {
+    const row = /^(\d+) (.*)$/.exec(line.trim())
+    return row !== null && seatSleep.test(row[2]!) ? [row[1]!] : []
+  })
 }

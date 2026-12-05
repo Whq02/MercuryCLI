@@ -189,6 +189,8 @@ console.log('── §E failed pause-record save emits plain summary and logs pa
   const { rmSync } = await import('node:fs')
   const { getCommandQueueSnapshot } = await import('../../src/screen/composer/input-core/command-queue.ts')
   const dbg = await import('../../src/platform/logs/debugLog.ts')
+  const { HELD_FILE_PATIENT_RETRY_DELAYS_MS } = await import('../../src/platform/host-os/files.ts')
+  process.env.MERCURY_OVERLOAD_PROBE_SCALE = '0.002'
   const prevNodeEnv = process.env.NODE_ENV
   delete process.env.NODE_ENV
   dbg.enableDebugLogging()
@@ -203,7 +205,7 @@ console.log('── §E failed pause-record save emits plain summary and logs pa
     const want = 'Crewmate "disk full check": its pause record could not be saved — it will not resume on its own after a restart'
     const appeared = await until(
       () => getCommandQueueSnapshot().some(item => typeof item.value === 'string' && item.value.includes('its pause record')),
-      3_000,
+      3_000 + HELD_FILE_PATIENT_RETRY_DELAYS_MS.reduce((sum, wait) => sum + wait, 0),
     )
     await dbg.flushDebugLogs()
     const dbgText = (() => { try { return readFileSync(dbgPath, 'utf8') } catch { return '' } })()

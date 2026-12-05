@@ -762,10 +762,15 @@ the wire is sent the current id.
 
 ## Built-in key hosts
 
-Each host below takes one API key and rides the custom-endpoint road: store
-its key with `mercury auth login compat/<id>`, or export one of its key
-variables, and its models stand in `/model` as `compat/<id>/<model>`, with the
-host's own model list read where it publishes one. `MERCURY_COMPAT_<ID>_API_KEY`
+Each host below takes one API key and rides the custom-endpoint road. `/logins`
+lists every host, and `/` there finds one by name. The host's row takes its key;
+for a gateway you run it asks the address first, and where a host documents
+other addresses for the same key it lets you pick one before the key.
+`mercury auth login compat/<id>` stores the key at a console, and exporting one
+of its key variables works too. Its models then stand in `/model` as
+`compat/<id>/<model>`, with the host's own model list read where it publishes
+one. `/logins` also adds an OpenAI-compatible endpoint of your own: its address,
+a name, and a key if the server needs one. `MERCURY_COMPAT_<ID>_API_KEY`
 (the id upper-cased, hyphens as underscores) wins over the variables a row
 names, and they win over a stored key. A `compatProvider` block in settings
 with a host's name is your own endpoint and replaces the host, except a block

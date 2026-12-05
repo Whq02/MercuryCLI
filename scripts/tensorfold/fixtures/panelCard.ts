@@ -1,7 +1,8 @@
 import figures from 'figures'
-import { rmSync, writeFileSync } from 'node:fs'
+import { writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { delimiter, join } from 'node:path'
+import { removeScratch } from '../../lib/removeScratch.ts'
 import { KEY, mountOffscreen, settle, waitFor, type Mounted } from '../../lib/settingsPopupHarness.ts'
 import { ADAPTER_ENTRY, FIXTURES, MAC_48, SEALED_ENV, WIN_16, fakeWorld, placeStandIn, type FakeWorld, type StandIn } from './world.ts'
 import { fakeLlamaEnv } from './fake-llama-server.ts'
@@ -201,7 +202,7 @@ export async function openPanelCard(opts: { road: PanelRoad; label: string; pref
     close: async () => {
       mounted.unmount()
       for (const served of serve.servedTensorFold({ servedFile })) await serve.stopTensorFold(served.name, { servedFile }).catch(() => undefined)
-      rmSync(world.root, { recursive: true, force: true })
+      removeScratch(world.root)
     },
   }
 }

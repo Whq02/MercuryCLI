@@ -36,6 +36,7 @@ console.log(' (the parent and every sibling keep their own last directory; nobod
 console.log('============================================================')
 
 const { exec, setCwd } = await import('../../src/platform/shell/shellExec.ts')
+const { nativeCwdFromRecordedShell } = await import('../../src/platform/host-os/paths.ts')
 const cwdModule = await import('../../src/platform/files/cwd.ts')
 const { runWithCwdOverride } = cwdModule
 const runWithOwnShellCwd: <T>(fn: () => T) => T =
@@ -61,7 +62,9 @@ async function shell(command: string, owner?: string): Promise<string> {
   const result = await handle.result
   return result.stdout.trim()
 }
-const where = (owner?: string): Promise<string> => shell('pwd -P', owner)
+const PWD = process.platform === 'win32' ? 'pwd -P && pwd -W' : 'pwd -P'
+const nativeCwd = (record: string): string => nativeCwdFromRecordedShell(record).path ?? record
+const where = async (owner?: string): Promise<string> => nativeCwd(await shell(PWD, owner))
 
 type Job = { command?: string; spawnName?: string; resolve: (out: string) => void; resolveChild?: (child: Crewmate) => void }
 class Crewmate {
@@ -102,7 +105,7 @@ class Crewmate {
     })
   }
   where(): Promise<string> {
-    return this.run('pwd -P')
+    return this.run(PWD).then(nativeCwd)
   }
   end(): void {
     this.ended = true
@@ -132,7 +135,7 @@ check("the parent's next call still starts where the parent went (never a crewma
 
 section('§3 the same context holds across concurrent calls (two crewmates in flight at once)')
 {
-  const [a, b] = await Promise.all([A.run('sleep 0.3; pwd -P'), B.where()])
+  const [a, b] = await Promise.all([A.run(`sleep 0.3; ${PWD}`).then(nativeCwd), B.where()])
   check('A and B report their own folders when their commands overlap', a === A_DIR && b === WORKTREE_B, `A ${a} · B ${b} — the per-crewmate folder must be held per async context (src/platform/files/cwd.ts), so overlapping calls do not share it`)
 }
 

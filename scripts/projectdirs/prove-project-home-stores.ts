@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
+import { removeScratch } from '../lib/removeScratch.ts'
 
 const HOME = realpathSync(mkdtempSync(join(tmpdir(), 'project-home-home-')))
 const REPO = realpathSync(mkdtempSync(join(tmpdir(), 'project-home-repo-')))
@@ -203,6 +204,6 @@ section('H6 — running from the user home or config-home parent never migrates 
 }
 
 rmSync(HOME, { recursive: true, force: true })
-rmSync(REPO, { recursive: true, force: true })
+removeScratch(REPO)
 console.log(`\n ${checks} checks, ${failures} failures`)
 process.exit(failures === 0 ? 0 : 1)

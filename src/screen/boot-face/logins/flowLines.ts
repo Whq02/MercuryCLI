@@ -7,6 +7,9 @@ import { DEVIN_HEADLESS_WORDS } from '../../../models/roads/devin/devinLogin.js'
 import { clampText, DETAIL_W } from './facts.js';
 import { receiptPaneLines, signedInStatusWayOut, maskedDraftLine, anthropicFlowLegendOf, anthropicFlowStatusOf, anthropicFlowPaneLines, wrapHard } from './anthropicLines.js';
 import { keyPromptPaneLines, type FaceKeyLegId, type LoginsPickId, keyLegTitle, loginsPickPaneLines } from './pickLines.js';
+import { ENDPOINT_ACTION_ROWS, ENDPOINT_REMOVE_ROWS, UNNAMED_CONFIRM_ROWS, addEndpointHeading, addEndpointInfoLines, addEndpointPrompt, endpointRemoveLine, hostAddressRows, hostCardLines, hostCardPicksAddress, hostCardPrompt, type AddEndpointState, type HostCardState } from '../../../models/sign-in/flow-cards/compatCardWords.js';
+import { keyHostById } from '../../../models/hosts/keyHost.js';
+import { ADD_ENDPOINT_TITLE, hostRowLabel } from '../../../models/sign-in/flow-cards/loginFamilyRows.js';
 
 export type FaceDeviceFamily = 'moonshot' | 'huggingface' | 'xai' | 'nous' | 'orcarouter' | 'meta';
 
@@ -186,7 +189,43 @@ export type LoginsFlowPaneV1 =
   | { kind: 'handles'; handles: HandlesWaitStateV1; draftLen: number }
   | { kind: 'opdevice'; opdevice: OpenaiDeviceStateV1 }
   | { kind: 'client'; client: GeminiClientStateV1; draftLen: number; draft: string }
+  | { kind: 'add'; add: AddEndpointState; draft: string; confirmSel: number }
+  | { kind: 'host'; host: HostCardState; draft: string; sel: number }
+  | { kind: 'endpoint'; name: string; step: 'action' | 'remove'; sel: number }
   | { kind: 'receipt'; receipt: string; ok: boolean; backToPicker?: boolean };
+
+const pickRow = (label: string, index: number, sel: number): string => `${index === sel ? '❯' : ' '} ${label}`;
+
+function hostCardPaneLines(host: HostCardState, draft: string, sel: number): string[] {
+  const prompt = hostCardPrompt(host);
+  const typed = host.step === 'key' ? '•'.repeat(Math.min(draft.length, 24)) : draft;
+  const found = keyHostById(host.id);
+  return [
+    ...hostCardLines(host).flatMap(line => wrapPlain(line, DETAIL_W)),
+    ...(hostCardPicksAddress(host) && found !== undefined ? hostAddressRows(found).map((row, index) => pickRow(row.label, index, sel)) : []),
+    ...(host.step === 'confirm' ? UNNAMED_CONFIRM_ROWS.map((row, index) => pickRow(row.label, index, sel)) : []),
+    ...(prompt !== null ? wrapHard(`${prompt}${typed}▌`, DETAIL_W) : []),
+    ...(host.note !== null ? ['', ...wrapPlain(host.note, DETAIL_W)] : []),
+  ];
+}
+
+function endpointPaneLines(name: string, step: 'action' | 'remove', sel: number): string[] {
+  return step === 'remove'
+    ? [...wrapPlain(endpointRemoveLine(name), DETAIL_W), ...ENDPOINT_REMOVE_ROWS.map((row, index) => pickRow(row.label, index, sel))]
+    : [`Endpoint ${name}`, ...ENDPOINT_ACTION_ROWS.map((row, index) => pickRow(row.label, index, sel))];
+}
+
+function addEndpointPaneLines(add: AddEndpointState, draft: string, confirmSel: number): string[] {
+  const prompt = addEndpointPrompt(add.step);
+  const typed = add.step === 'key' ? '•'.repeat(Math.min(draft.length, 24)) : draft;
+  return [
+    ...wrapPlain(addEndpointHeading(add), DETAIL_W),
+    ...addEndpointInfoLines(add, draft).flatMap(line => wrapPlain(line, DETAIL_W)),
+    ...(prompt !== null ? wrapHard(`${prompt}${typed}▌`, DETAIL_W) : []),
+    ...(add.step === 'confirm' ? UNNAMED_CONFIRM_ROWS.map((row, index) => pickRow(row.label, index, confirmSel)) : []),
+    ...(add.note !== null ? ['', ...wrapPlain(add.note, DETAIL_W)] : []),
+  ];
+}
 
 export function loginsFlowLegendOf(pane: LoginsFlowPaneV1): string {
   switch (pane.kind) {
@@ -208,6 +247,12 @@ export function loginsFlowLegendOf(pane: LoginsFlowPaneV1): string {
       return 'c copy code · esc stop watching';
     case 'client':
       return pane.client.step !== 5 ? '↵ next · o open · esc back' : pane.client.field === 'id' ? '↵ continue · esc back' : '↵ store · esc back';
+    case 'add':
+      return pane.add.step === 'reading' || pane.add.step === 'writing' ? 'checking…' : pane.add.step === 'confirm' ? '↑↓ move · ↵ pick · esc back' : '↵ next · esc back';
+    case 'host':
+      return pane.host.step === 'storing' ? 'checking…' : pane.host.step === 'confirm' || hostCardPicksAddress(pane.host) ? '↑↓ move · ↵ pick · esc back' : pane.host.step === 'key' ? '↵ store key · esc back' : '↵ next · esc back';
+    case 'endpoint':
+      return '↑↓ move · ↵ pick · esc back';
     case 'receipt':
       return '↵ done';
   }
@@ -267,6 +312,14 @@ export function loginsFlowStatusOf(pane: LoginsFlowPaneV1): string {
       return 'waiting on the OpenAI device code';
     case 'client':
       return `Google account — step ${pane.client.step} of 6`;
+    case 'add':
+      return ADD_ENDPOINT_TITLE;
+    case 'host': {
+      const host = keyHostById(pane.host.id);
+      return host === undefined ? pane.host.id : hostRowLabel(host);
+    }
+    case 'endpoint':
+      return `endpoint ${pane.name}`;
     case 'receipt':
       return pane.ok ? `connected — ${signedInStatusWayOut(pane.backToPicker === true)}` : 'not connected — ↵ returns to the roster';
   }
@@ -345,6 +398,12 @@ export function loginsFlowPaneLines(pane: LoginsFlowPaneV1, width = DETAIL_W): s
       return openaiDevicePaneLines(pane.opdevice, width);
     case 'client':
       return geminiClientPaneLines(pane.client, pane.draftLen, pane.draft);
+    case 'add':
+      return addEndpointPaneLines(pane.add, pane.draft, pane.confirmSel);
+    case 'host':
+      return hostCardPaneLines(pane.host, pane.draft, pane.sel);
+    case 'endpoint':
+      return endpointPaneLines(pane.name, pane.step, pane.sel);
     case 'receipt':
       return receiptPaneLines(pane.receipt, pane.ok, pane.backToPicker === true);
   }
@@ -358,4 +417,7 @@ export type OpenFlowState =
   | { kind: 'handles'; handles: HandlesWaitStateV1 }
   | { kind: 'opdevice'; opdevice: OpenaiDeviceStateV1 }
   | { kind: 'client'; client: GeminiClientStateV1 }
+  | { kind: 'add'; add: AddEndpointState; confirmSel: number }
+  | { kind: 'host'; host: HostCardState; sel: number }
+  | { kind: 'endpoint'; name: string; step: 'action' | 'remove'; sel: number }
   | { kind: 'receipt'; receipt: string; ok: boolean };

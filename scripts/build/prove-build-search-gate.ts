@@ -2,7 +2,7 @@
 process.env.MERCURY_DESKTOP_DRIVER = 'none'
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
-import { existsSync, mkdtempSync, readFileSync, symlinkSync, mkdirSync } from 'fs'
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, symlinkSync, mkdirSync } from 'fs'
 import { spawnSync } from 'child_process'
 import { tmpdir } from 'os'
 import { join, resolve } from 'path'
@@ -99,7 +99,8 @@ section('(C) runtime catalog agreement — source self-sufficiency · the unavai
   } else {
     const bin = join(mkdtempSync(join(tmpdir(), 'heal-bin-')), 'bin')
     mkdirSync(bin, { recursive: true })
-    symlinkSync(distRg, join(bin, 'rg'))
+    if (process.platform === 'win32') copyFileSync(distRg, join(bin, 'rg.exe'))
+    else symlinkSync(distRg, join(bin, 'rg'))
     const probeCode = [
       "(globalThis)['MACRO'] = { VERSION: '0.0.0' };",
       `const m = await import(${JSON.stringify(join(root, 'src/platform/shell/ripgrep.ts'))});`,

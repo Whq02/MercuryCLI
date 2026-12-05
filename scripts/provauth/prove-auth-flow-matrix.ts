@@ -68,7 +68,7 @@ const { classifyCredentialWall, credentialWallLine, reconnectDoorFor, isRevokedS
 const { compatFaultToTypedError } = await import(
   '../../src/models/roads/openaicompat/compatChatCallModel.js'
 )
-const { loginFamilyRows, loginFamilyFocusFor, loginFamilyInitialFocus } = await import(
+const { loginFamilyRows, loginFamilyFocusFor, loginFamilyInitialFocus, loginFamilySectionOf } = await import(
   '../../src/models/sign-in/flow-cards/loginFamilyRows.js'
 )
 const { isAnthropicOAuthSignInExpired } = await import('../../src/models/sign-in/credentials/auth.js')
@@ -395,7 +395,7 @@ section('§1 sign-in: the signed-out answers name the right door, every family')
   }
 
   const offered = loginFamilyRows({ engineLegs: true })
-  const rows = offered.map(row => row.value)
+  const rows = offered.filter(row => loginFamilySectionOf(row) === 'provider').map(row => row.value)
   check('no sign-in starts on the first offered row (OpenAI)', loginFamilyInitialFocus(offered, undefined) === 'openai', 'got ' + String(loginFamilyInitialFocus(offered, undefined)) + hintLoginRows)
   check('recent Anthropic sign-in selects its named row', loginFamilyInitialFocus(offered, loginFamilyFocusFor('anthropic')) === 'anthropic', hintLoginRows)
   check('explicit selection takes precedence over recent sign-in', loginFamilyInitialFocus(offered, 'anthropic', 'openrouter') === 'openrouter', hintLoginRows)

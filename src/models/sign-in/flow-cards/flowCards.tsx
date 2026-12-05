@@ -10,7 +10,7 @@ import { mostRecentSignInFamily } from '../../catalogue/computedDefault.js'
 import { type useAnthropicLoginModel, waitingHeadline, type AnthropicFlowState } from '../../../screen/widgets/faces/anthropicLoginModel.js'
 import type { LoginFamilyRow } from './loginFamilyRows.js'
 import { SignInCopyLine } from './SignInCopyLine.js'
-import { loginFamilyFocusFor, loginFamilyInitialFocus, signInLaterRow, type LoginFamilyValue, type TensorFoldOffer } from './loginFamilyRows.js'
+import { loginFamilyFocusFor, loginFamilyInitialFocus, loginFindLine, loginRowMatches, signInLaterRow, type LoginFamilyValue, type TensorFoldOffer } from './loginFamilyRows.js'
 import type { localDiscoverySummary } from '../../roads/local/localCatalogue.js'
 import type { MercuryThemeTokens } from '../../../screen/theme/mercuryTokens.js'
 import { SuccessEnterConfirms, ErrorEnterRetries } from './enterKeys.js'
@@ -49,6 +49,7 @@ export function idleCard({
   setAccountFamily,
   startFamily,
   onCancel,
+  find,
 }: {
   frame: (children: React.ReactNode) => React.ReactNode
   compact: boolean
@@ -70,11 +71,13 @@ export function idleCard({
   setAccountFamily: React.Dispatch<React.SetStateAction<LoginFamilyValue | null>>
   startFamily: (value: string) => void
   onCancel: (() => void) | undefined
+  find: string | null
 }): React.ReactNode {
-  const idleRows = [
+  const allRows = [
     ...familyRows,
     ...(onSkip !== undefined ? [signInLaterRow(localRoad)] : []),
   ]
+  const idleRows = find === null || find === '' ? allRows : allRows.filter(row => loginRowMatches(row, find))
   const recordedFocus = loginFamilyFocusFor(mostRecentSignInFamily())
   const defaultFocus = loginFamilyInitialFocus(idleRows, recordedFocus, initialFocus)
   const facts = popup ? collectLoginsScreenFacts() : null
@@ -100,14 +103,15 @@ export function idleCard({
   return renderMenu(
     <Box flexDirection="column" gap={rosterCompact ? 0 : 1}>
       {rosterCompact ? null : <Text>{intro}</Text>}
+      {find !== null ? <Text>{loginFindLine(find, idleRows.length, allRows.length)}</Text> : null}
       <PopupFormContext.Provider value={popup || singleLineRows}>
       <PopupCompactContext.Provider value={{ compact: rosterCompact || singleLineRows, setMarker: () => {} }}>
       <Select
-        key={tensorfold ? 'tensorfold' : 'roster'}
+        key={`${tensorfold ? 'tensorfold' : 'roster'}:${find ?? ''}`}
         hideIndexes
         disableSelection="numeric"
         visibleOptionCount={rosterWindow}
-        defaultFocusValue={defaultFocus}
+        defaultFocusValue={find ? idleRows[0]?.value : defaultFocus}
         layout={popup ? 'compact-vertical' : 'compact'}
         options={idleRows.map(row => {
           const arm = arms.find(candidate => candidate.row.value === row.value)

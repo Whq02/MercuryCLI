@@ -116,8 +116,11 @@ const { SettingsPopupSlot, settingsPopupGeometry } = await import('../../src/scr
 const { ScrollKeybindingHandler } = await import('../../src/screen/scroll-keys/ScrollKeybindingHandler.js')
 const store = await import('../../src/screen/cockpit/settingsPopup.js')
 const { call } = await import('../../src/commands/logins/login.js')
-const { loginFamilyRows } = await import('../../src/models/sign-in/flow-cards/loginFamilyRows.js')
+const { loginFamilyRows, loginFamilySectionOf } = await import('../../src/models/sign-in/flow-cards/loginFamilyRows.js')
+const { keyHosts } = await import('../../src/models/hosts/keyHost.js')
 const familyRows = loginFamilyRows({ engineLegs: true })
+const rowCount = familyRows.length
+const lastRow = familyRows[rowCount - 1]!.label.slice(0, 24)
 let failures = 0
 function check(label: string, pass: boolean, detail = ''): void {
   if (!pass) failures++
@@ -129,11 +132,12 @@ const sizeArg = process.argv.indexOf('--sizes')
 const sizes = sizeArg < 0 ? allSizes : allSizes.filter(s => (process.argv[sizeArg + 1] ?? '').split(',').includes(`${s.columns}x${s.rows}`))
 const title = 'Mercury · logins'
 const hint = 'esc or click outside closes'
-const listHint = '↑↓ move · pgup/pgdn page · ↵ select · esc back · click outside closes'
+const listHint = '↑↓ move · pgup/pgdn page · / find · ↵ select · esc back · click outside closes'
 const listScreen = (name: string): boolean => name === 'menu' || name === 'short host' || /^(full|mixed) /.test(name)
 const hintOf = (name: string): string => (listScreen(name) ? listHint : hint)
 const compactHint = 'Mercury · logins · pgup/pgdn page · esc closes'
 const geometryOf = (s: Scene) => settingsPopupGeometry({ width: 100, rows: 29 }, s.columns, s.rows, 0, { top: 0, rows: s.rows - (s.bottom ?? 0) })
+const shows = (m: Mounted, s: Scene, guide: string): boolean => store.wrapSettingsPopupHint(guide, geometryOf(s).inner).every(line => m.screen().includes(line))
 const COMPACT_BELOW_BODY_ROWS = 8
 const isCompact = (s: Scene): boolean => (geometryOf(s).rows ?? 0) - 7 < COMPACT_BELOW_BODY_ROWS
 check('the host folds below eight full-layout body rows, one constant the geometry reads', (store as { SETTINGS_POPUP_COMPACT_BELOW_ROWS?: number }).SETTINGS_POPUP_COMPACT_BELOW_ROWS === COMPACT_BELOW_BODY_ROWS && allSizes.every(s => geometryOf(s).compact === isCompact(s)) && geometryOf({ columns: 64, rows: 12, bottom: 3 }).compact === true && geometryOf({ columns: 64, rows: 12, bottom: 3 }).rowBudget === 4, JSON.stringify(allSizes.map(s => [s.columns, s.rows, geometryOf(s).compact])))
@@ -173,11 +177,11 @@ function fits(m: Mounted, s: Scene, name: string) {
   const geometry = geometryOf(s)
   const framed = top === geometry.top && left === geometry.left && right - left + 1 === geometry.width && bottom - top + 1 === geometry.rows && lines.slice(top + 1, bottom).every(line => line[left] === '│' && line[right] === '│')
   if (isCompact(s)) check(`${name} ${s.columns}x${s.rows}: complete centred frame whose first row folds the title and the close hint`, framed && (lines[top + 1] ?? '').includes(compactHint) && !m.screen().includes(hint) && !m.screen().includes(listHint), m.screen())
-  else check(`${name} ${s.columns}x${s.rows}: complete centred frame and pinned ${listScreen(name) ? 'list key guide' : 'close hint'}`, framed && m.screen().includes(hintOf(name)), m.screen())
+  else check(`${name} ${s.columns}x${s.rows}: complete centred frame and pinned ${listScreen(name) ? 'list key guide' : 'close hint'}`, framed && shows(m, s, hintOf(name)), m.screen())
   check(`${name}: every cell stays inside the terminal and the host bottom survives`, lines.length <= s.rows && lines.every(line => stringWidth(line) <= s.columns) && lines.slice(s.rows - (s.bottom ?? 0)).every(line => line === 'BOTTOM'))
 }
 async function walk(m: Mounted, end: string, step = '\x1b[6~'): Promise<boolean> {
-  for (let i = 0; i < 70; i++) {
+  for (let i = 0; i < rowCount + 10; i++) {
     if (m.screen().includes(end)) return true
     const before = m.screen()
     await key(m, step)
@@ -206,7 +210,7 @@ for (const s of sizes) {
   seed = 'idle'; estate = 'absent'
   let board = await mount(s)
   fits(board.m, s, 'menu'); save(board.m, s, 'menu')
-  check(`${s.columns}x${s.rows}: the twenty-four-family list starts without a digit or a reserved ordinal column`, familyRows.length === 24 && board.m.screen().includes('❯ OpenAI — ChatGPT'))
+  check(`${s.columns}x${s.rows}: the list of twenty-four families, the add row and one row a host starts without a digit or a reserved ordinal column`, familyRows.filter(row => loginFamilySectionOf(row) === 'provider').length === 24 && rowCount === 24 + 1 + keyHosts().length && board.m.screen().includes('❯ OpenAI — ChatGPT'), `${rowCount} rows`)
   const menu = board.m.screen()
   for (const digit of ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '１', '９']) {
     await key(board.m, digit)
@@ -216,33 +220,33 @@ for (const s of sizes) {
   if (compact) {
     const body = bodyRows(board.m, s)
     check(`${s.columns}x${s.rows} compact: the body is the family rows alone, one line each, filling the box`, body.length === geometryOf(s).rowBudget && body.every(line => line !== '') && body.filter(line => /^[❯ ↓↑] /.test(line)).length === body.length && !board.m.screen().includes('Sign in') && !board.m.screen().includes('Provider readiness') && !board.m.screen().includes('subscription, usage-based billing'), body.join(' | '))
-    check(`${s.columns}x${s.rows} compact: the header marker reads 1 of 24`, markerOf(board.m) === '1 of 24', markerOf(board.m))
+    check(`${s.columns}x${s.rows} compact: the header marker reads 1 of ${rowCount}`, markerOf(board.m) === `1 of ${rowCount}`, markerOf(board.m))
   }
-  for (let index = 1; index < 24; index++) {
+  for (let index = 1; index < rowCount; index++) {
     await key(board.m, KEY.down)
-    check(`${s.columns}x${s.rows}: arrows reach family ${index + 1} without a digit or a reserved ordinal column`, board.m.screen().includes(`❯ ${familyRows[index]!.label.slice(0, 24)}`))
-    if (compact) check(`${s.columns}x${s.rows} compact: the marker follows the focus to ${index + 1} of 24`, markerOf(board.m) === `${index + 1} of 24`, markerOf(board.m))
+    check(`${s.columns}x${s.rows}: arrows reach row ${index + 1} without a digit or a reserved ordinal column`, board.m.screen().includes(`❯ ${familyRows[index]!.label.slice(0, 24)}`))
+    if (compact) check(`${s.columns}x${s.rows} compact: the marker follows the focus to ${index + 1} of ${rowCount}`, markerOf(board.m) === `${index + 1} of ${rowCount}`, markerOf(board.m))
   }
   save(board.m, s, 'menu-bottom')
   const shown = rowsShown(board.m, s)
   const behind = behindOf(board.m)
   await key(board.m, '\x1b[<64;15;7M')
-  check(`${s.columns}x${s.rows}: a wheel notch up moves the selected row to the family above and the card's body does not scroll`, board.m.screen().includes(`❯ ${familyRows[22]!.label.slice(0, 24)}`) && rowsShown(board.m, s) === shown, board.m.screen())
+  check(`${s.columns}x${s.rows}: a wheel notch up moves the selected row to the row above and the card's body does not scroll`, board.m.screen().includes(`❯ ${familyRows[rowCount - 2]!.label.slice(0, 24)}`) && rowsShown(board.m, s) === shown, board.m.screen())
   check(`${s.columns}x${s.rows}: the wheel does not scroll the transcript behind the popup`, behindOf(board.m) === behind, behindOf(board.m))
   await key(board.m, '\x1b[<65;15;7M')
-  check(`${s.columns}x${s.rows}: a wheel notch down moves the selected row back to the last family and the card's body does not scroll`, board.m.screen().includes(`❯ ${familyRows[23]!.label.slice(0, 24)}`) && rowsShown(board.m, s) === shown, board.m.screen())
+  check(`${s.columns}x${s.rows}: a wheel notch down moves the selected row back to the last row and the card's body does not scroll`, board.m.screen().includes(`❯ ${lastRow}`) && rowsShown(board.m, s) === shown, board.m.screen())
   if (compact) {
-    check(`${s.columns}x${s.rows} compact: the last family row is reached by arrows with the title row still pinned`, board.m.screen().includes('OpenCode Zen — API key') && board.m.lines().some(line => line.includes(compactHint)))
-    for (let index = 0; index < 23; index++) await key(board.m, KEY.up)
-    check(`${s.columns}x${s.rows} compact: arrows return to the first row and the marker reads 1 of 24`, markerOf(board.m) === '1 of 24' && board.m.screen().includes('OpenAI — ChatGPT'), markerOf(board.m))
+    check(`${s.columns}x${s.rows} compact: the last row is reached by arrows with the title row still pinned`, board.m.screen().includes(lastRow) && board.m.lines().some(line => line.includes(compactHint)))
+    for (let index = 0; index < rowCount - 1; index++) await key(board.m, KEY.up)
+    check(`${s.columns}x${s.rows} compact: arrows return to the first row and the marker reads 1 of ${rowCount}`, markerOf(board.m) === `1 of ${rowCount}` && board.m.screen().includes('OpenAI — ChatGPT'), markerOf(board.m))
   }
   const guide = compact ? compactHint : listHint
-  check(`${s.columns}x${s.rows}: paging down walks the family rows to the last one, without moving the list key guide`, await walk(board.m, `❯ ${familyRows[23]!.label.slice(0, 24)}`) && board.m.screen().includes(guide), board.m.screen())
+  check(`${s.columns}x${s.rows}: paging down walks the rows to the last one, without moving the list key guide`, await walk(board.m, `❯ ${lastRow}`) && shows(board.m, s, guide), board.m.screen())
   const last = board.m.screen()
   await key(board.m, '\x1b[6~')
-  check(`${s.columns}x${s.rows}: paging past the last family row finds nothing below it`, board.m.screen() === last && noReadiness(board.m), board.m.screen())
+  check(`${s.columns}x${s.rows}: paging past the last row finds nothing below it`, board.m.screen() === last && noReadiness(board.m), board.m.screen())
   save(board.m, s, 'menu-paged')
-  check(`${s.columns}x${s.rows}: paging up walks the family rows back to the first one, without moving the list key guide`, await walk(board.m, '❯ OpenAI — ChatGPT', '\x1b[5~') && board.m.screen().includes(guide), board.m.screen())
+  check(`${s.columns}x${s.rows}: paging up walks the rows back to the first one, without moving the list key guide`, await walk(board.m, '❯ OpenAI — ChatGPT', '\x1b[5~') && shows(board.m, s, guide), board.m.screen())
   await key(board.m, KEY.esc)
   const closed = await waitFor(() => !store.isSettingsPopupOpen(), 1000)
   check('menu esc closes the popup and reports no credential change', closed && receipts.at(-1)?.includes('no credential changed') === true, `open=${store.isSettingsPopupOpen()} receipt=${receipts.at(-1)}`)
@@ -317,7 +321,7 @@ for (const s of sizes) {
   save(board.m, s, 'paste-guard')
   await key(board.m, KEY.esc)
   check('key esc returns to the family menu, not out of the popup', store.isSettingsPopupOpen() && await walk(board.m, '❯ OpenAI — ChatGPT', KEY.up) && noReadiness(board.m), board.m.screen())
-  if (compact) check('compact: back on the menu the marker returns', markerOf(board.m) !== undefined && /of 24$/.test(markerOf(board.m) ?? ''), markerOf(board.m))
+  if (compact) check('compact: back on the menu the marker returns', markerOf(board.m) !== undefined && (markerOf(board.m) ?? '').endsWith(`of ${rowCount}`), markerOf(board.m))
   board.close()
   board = await mount(s, 'moonshot')
   await key(board.m, KEY.enter); await key(board.m, KEY.enter); await key(board.m, KEY.enter)
@@ -361,7 +365,7 @@ for (const s of sizes) {
       fits(board.m, s, `${estate} estate`)
     } else {
       check(`${estate} ${s.columns}x${s.rows}: the menu opens on the sign-in rows alone`, board.m.screen().includes('❯ OpenAI — ChatGPT') && noReadiness(board.m), board.m.screen())
-      check(`${estate} ${s.columns}x${s.rows}: paging ends on the last family row, with nothing below it`, await walk(board.m, `❯ ${familyRows[23]!.label.slice(0, 24)}`) && noReadiness(board.m), board.m.screen())
+      check(`${estate} ${s.columns}x${s.rows}: paging ends on the last row, with nothing below it`, await walk(board.m, `❯ ${lastRow}`) && noReadiness(board.m), board.m.screen())
       fits(board.m, s, `${estate} estate`); save(board.m, s, `${estate}-menu-bottom`)
     }
     board.close()
@@ -408,7 +412,7 @@ device.close()
 const short = { columns: 80, rows: 14, bottom: 4 }
 const tiny = await mount(short)
 fits(tiny.m, short, 'short host')
-check('a shorter host is compact and its arrows reach the last family row with the marker at 24 of 24', isCompact(short) && await walk(tiny.m, 'OpenCode Zen — API key', KEY.down) && markerOf(tiny.m) === '24 of 24', markerOf(tiny.m))
+check(`a shorter host is compact and its arrows reach the last row with the marker at ${rowCount} of ${rowCount}`, isCompact(short) && await walk(tiny.m, lastRow, KEY.down) && markerOf(tiny.m) === `${rowCount} of ${rowCount}`, markerOf(tiny.m))
 save(tiny.m, short, 'short-host')
 tiny.close()
 for (const phase of ['menu', 'key', 'device', 'browser', 'receipt', 'account']) {

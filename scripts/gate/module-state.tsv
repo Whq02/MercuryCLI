@@ -2673,6 +2673,10 @@ src/models/sign-in/credentials/credentialEnvSpellings.ts	REPOSITORY_HOST_TOKEN_S
 src/models/sign-in/credentials/useApiKeyVerification.ts	MISSING	process	module	Load-time table with no local writer
 src/models/sign-in/credentials/useApiKeyVerification.ts	VALID	process	module	Load-time table with no local writer
 src/models/sign-in/flow-cards/SignInFlow.tsx	KNOWN_ENGINE_LEGS	process	module	load-time lookup; no local writer
+src/models/sign-in/flow-cards/compatCardWords.ts	ADD_ENDPOINT_START	process	module	load-time data; no local writer
+src/models/sign-in/flow-cards/compatCardWords.ts	ENDPOINT_ACTION_ROWS	process	module	load-time data; no local writer
+src/models/sign-in/flow-cards/compatCardWords.ts	ENDPOINT_REMOVE_ROWS	process	module	load-time data; no local writer
+src/models/sign-in/flow-cards/compatCardWords.ts	UNNAMED_CONFIRM_ROWS	process	module	load-time data; no local writer
 src/models/sign-in/flow-cards/loginFamilyRows.ts	KEY_FAMILIES	process	module	Derived collection initialized at load
 src/models/sign-in/flow-cards/loginFamilyRows.ts	KEY_PAGES	process	module	Load-time table with no local writer
 src/models/sign-in/flow-cards/loginFamilyRows.ts	SIGN_IN_LATER_ROW	process	module	Load-time table with no local writer
@@ -3895,6 +3899,8 @@ src/screen/boot-face/bootCardFacts.ts	catalogGeneration	process	module	monotonic
 src/screen/boot-face/bootCardFacts.ts	catalogListeners	process	module	single-terminal UI subscriber set for currentProject changes, bounded by caller unsubscribe
 src/screen/boot-face/bootCardFacts.ts	catalogedGroundCache	process	module	2s TTL cache of project catalog ground checks keyed by canonicalDir and catalogGeneration
 src/screen/boot-face/bootCardFacts.ts	currentCache	process	module	2s TTL single-slot memo of currentProject() checked against cwd and catalogGeneration
+src/screen/boot-face/logins/facts.ts	SECTION_ORDER	process	module	load-time data; no local writer
+src/screen/boot-face/logins/facts.ts	SECTION_TITLES	process	module	load-time data; no local writer
 src/screen/boot-face/logins/facts.ts	UNAVAILABLE_REASON_WORDS	process	module	load-time data; no local writer
 src/screen/boot-face/saturn/actions.ts	clearFormRowOf	reset-export
 src/screen/boot-face/settings/menuModel.ts	settingsEditors	process	module	load-time data; no local writer
