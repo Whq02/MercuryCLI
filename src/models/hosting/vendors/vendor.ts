@@ -38,7 +38,7 @@ export interface HostVendor extends Pick<RunpodClient, 'offers' | 'watchOffer' |
   endpointAnswers?(baseUrl: string, key: string | undefined, signal: AbortSignal): Promise<{ ok: boolean; why: string }>
   spend?(id: string, signal?: AbortSignal): Promise<HostSpend | undefined>
   priceLines?(price: number): string[]
-  stateWords?(pod: import('../runpod.js').HostPod): string
+  stateWords?(pod: Pick<import('../runpod.js').HostPod, 'status' | 'cost'>): string
   keptVolumes?(signal?: AbortSignal): Promise<HostKeptVolume[]>
   deleteKeptVolume?(name: string, signal?: AbortSignal): Promise<void>
   resume?(id: string): Promise<import('../runpod.js').HostPod>
