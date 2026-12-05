@@ -4,6 +4,7 @@ export { signIn as cloudflareAiGateway } from './cloudflare-ai-gateway/signIn.js
 export { signIn as cloudflareWorkersAi } from './cloudflare-workers-ai/signIn.js'
 export { signIn as devinCli } from './devin-cli/signIn.js'
 export { signIn as githubCopilot } from './github-copilot/signIn.js'
+export { signIn as googleVertex } from './google-vertex/signIn.js'
 export { signIn as kilo } from './kilo/signIn.js'
 export { signIn as kiro } from './kiro/signIn.js'
 export { signIn as otari } from './otari/signIn.js'

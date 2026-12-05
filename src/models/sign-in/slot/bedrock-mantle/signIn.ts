@@ -50,7 +50,7 @@ export const signIn: SignIn = {
       if (error instanceof SignInStopped) throw error
       throw new Error(`${host} did not answer: check that ${region} is a Region where Amazon Bedrock serves bedrock-mantle, and sign in again.`)
     })
-    if (checked.status === 401 || checked.status === 403) throw new Error(`Amazon Bedrock refused this key in ${region} (HTTP ${checked.status}): a short-term key works only in the Region it was made in, and the key's IAM principal needs bedrock-mantle:CallWithBearerToken; make a key in the console's API keys and sign in again.`)
+    if (checked.status === 401 || checked.status === 403) throw new Error(`Amazon Bedrock refused this key in ${region} (HTTP ${checked.status}): a short-term key works only in the Region it was made in, and the key's IAM principal needs bedrock-mantle:CallWithBearerToken to use a key on bedrock-mantle and bedrock-mantle:CreateInference to run a model; make a key in the console's API keys and sign in again.`)
     if (!checked.ok) throw new Error(`${host} answered HTTP ${checked.status} for its model list: check the Region and sign in again.`)
     return { accessToken, fields: { region } }
   },
