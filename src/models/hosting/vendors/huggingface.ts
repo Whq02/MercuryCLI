@@ -163,7 +163,7 @@ export class HuggingfaceClient implements HostVendor {
     if (url.username || url.password || url.search || url.hash || url.pathname !== '/' || !(url.protocol === 'https:' && !url.port && url.hostname.endsWith('.endpoints.huggingface.cloud') || fixture.protocol === 'http:' && url.origin === fixture.origin)) throw new Error('HF endpoint URL is not an HF-managed address; no token was sent.')
     return { pod, baseUrl: url.origin + '/v1' }
   }
-  stateWords(pod: HostPod): string { return pod.status === 'TERMINATED' ? 'HF endpoint terminated' : pod.status === 'EXITED' ? 'HF endpoint · paused · no compute bills' : 'HF endpoint · $' + pod.cost.toFixed(2) + '/hr until Pause or Terminate' }
+  stateWords(pod: Pick<HostPod, 'status' | 'cost'>): string { return pod.status === 'TERMINATED' ? 'HF endpoint terminated' : pod.status === 'EXITED' ? 'HF endpoint · paused · no compute bills' : 'HF endpoint · $' + pod.cost.toFixed(2) + '/hr until Pause or Terminate' }
   async create(offer: HostOffer, _publicKey: string, name: string): Promise<HostPod> {
     const placement = this.placements.get(offer)
     if (!placement || placement.fingerprint !== JSON.stringify(offer)) throw new Error('Choose an unchanged offer returned by this Hugging Face client before renting.')
