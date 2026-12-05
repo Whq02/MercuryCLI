@@ -302,11 +302,19 @@ export class ModalClient implements HostVendor {
     const [state, words] = pod.status === 'RUNNING' ? ['awake', 'awake · $' + pod.cost.toFixed(2) + '/hr until ' + IDLE_MINUTES + ' min after the last request'] : pod.status === 'EXITED' ? ['asleep · wakes on a request', 'asleep · $0 now · the next request wakes it'] : pod.status === 'PROVISIONING' ? ['waking', 'waking · billed from now'] : pod.status === 'ERROR' ? ['failed to start', 'its engine failed to start · Logs shows why · Terminate ends it'] : [pod.status.toLowerCase(), pod.status.toLowerCase() + ' · may still bill']
     return { state, words: 'Modal server · ' + words }
   }
-  controlWords(pod: Pick<HostPod, 'id' | 'status' | 'cost'>): { close: string; wake: { row: string; title: string; words: string; confirm: string } } {
-    const price = '$' + (readHostRecord(pod.id)?.price ?? pod.cost).toFixed(2) + '/hr'
+  controlWords(pod: Pick<HostPod, 'id' | 'status' | 'cost'>): { close: string; wake: { row: string; title: string; words: string; confirm: string }; terminate: { row: string; words: string; ended: string } } {
+    const record = readHostRecord(pod.id)
+    const price = '$' + (record?.price ?? pod.cost).toFixed(2) + '/hr'
+    const name = record && recordVolume(record)
+    const volume = name ? 'the Modal Volume ' + name : 'its Modal Volume'
     return {
       close: pod.status === 'EXITED' ? 'Close · leave it asleep at $0' : pod.status === 'RUNNING' ? 'Close · it sleeps ' + IDLE_MINUTES + ' min after the last request' : 'Close',
       wake: { row: 'Wake it · billed from now', title: 'Wake ' + HOST_VENDOR_INFO.modal.resourceWord, words: 'Its first request starts the container at ' + price + ', billed by the second from now, + CPU and memory as used; it sleeps again ' + IDLE_MINUTES + ' min after the last request.', confirm: 'Confirm wake' },
+      terminate: {
+        row: 'Terminate · ' + (name ? 'Volume ' + name : 'its Volume') + ' stays · ' + MODAL_VOLUME_PRICE,
+        words: 'Stops the server and deletes its proxy token. The weights stay on ' + volume + ', ' + MODAL_VOLUME_PRICE + ', until you delete it in Machines I’m paying for.',
+        ended: 'Modal server terminated · no compute bills · the weights stay on ' + volume + ', ' + MODAL_VOLUME_PRICE + ' · Machines I’m paying for deletes it',
+      },
     }
   }
   private async weightBytes(name: string, signal?: AbortSignal): Promise<number> {
