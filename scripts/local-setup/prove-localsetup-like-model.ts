@@ -14,6 +14,7 @@ import { ggufBytes, plainModelHeader, qwen4DraftHead, qwen4Header } from './fixt
 pinRecorderTerminal()
 for (const name of ['MERCURY_CRITTER_IDLE', 'MERCURY_CRITTER_GAZE', 'MERCURY_CRITTER_SLEEP', 'MERCURY_LIVE_CLOCK', 'MERCURY_LIVE_GLYPHS', 'MERCURY_RECESS']) process.env[name] = '0'
 process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
+process.env.FORCE_COLOR = '3'
 delete process.env.MERCURY_LOCAL_BASE_URL
 const { enableConfigs } = await import('../../src/platform/settings/config.ts')
 enableConfigs()
@@ -718,9 +719,9 @@ try {
   const whole = (m: Mounted, text: string): boolean => squash(unboxed(m).join('')).includes(squash(text))
   const { LLAMACPP_RELEASE_ASSETS: assets } = await import('../../src/models/tensorfold/adapter/identity.ts')
   const fetchable = { ...assets['darwin-arm64']!, url: 'https://llamacpp.example.invalid/' + assets['darwin-arm64']!.name }
-  for (const [columns, rows, host] of [[80, 21, undefined], [80, 24, undefined], [120, 40, appHost]] as const) {
+  for (const [columns, rows, host] of [[80, 21, undefined], [80, 22, undefined], [80, 24, undefined], [120, 40, appHost]] as const) {
     const size = `${columns}×${rows}${host !== undefined ? ' as the app lays it out beside the workbench' : ''}`
-    await point(`29 · ${size}: nothing on the checklist is cut: Qwen 4's window choices, the engine question with one engine refused and one unchecked and the fetch's detail in its note, and a finished checklist's engine and prove lines are whole on screen`, 'checklistRows in src/commands/localsetup/SetupChecklist.tsx wraps every line and choice under the words column, and lets the lines not asked give way first; llamaFetchChoice in src/models/local-setup/llamaEngine.ts', async () => {
+    await point(`29 · ${size}: nothing on the checklist is cut: Qwen 4's window choices, the engine question with one engine refused and one unchecked and the fetch's detail in its note, whole or not drawn at all, and a finished checklist's engine and prove lines are whole on screen`, 'checklistRows in src/commands/localsetup/SetupChecklist.tsx wraps every line and choice under the words column, and lets the lines not asked give way first; llamaFetchChoice in src/models/local-setup/llamaEngine.ts', async () => {
       const window = await screenAt(columns, rows, {}, host)
       try {
         expect(await walkTo(window, 'Qwen4-35B-A3B · UD'), `the cursor never reached the Qwen 4 row: ${cursorLine(window).trim()}`)
@@ -746,6 +747,7 @@ try {
           const note = asked.choices[0]!.note ?? ''
           expect(note.includes(fetchable.name) && note.includes(fetchable.sha256.slice(0, 12)) && note.includes(join(proofHome, '.local/share/mercury-host/runtime/llama.cpp')), `the fetch's note reads "${note}"`)
           expect(host === undefined || whole(m, note), `the fetch's note "${note}" is not whole on screen: ${unboxed(m).filter(Boolean).join(' / ')}`)
+          expect(whole(m, note) || !unboxed(m).some(text => text.startsWith(fetchable.name)), `the fetch's note is drawn in part: ${unboxed(m).filter(Boolean).join(' / ')}`)
         } finally { await closeScreen(m) }
       } finally {
         rmSync(refused, { force: true })
@@ -762,6 +764,40 @@ try {
         expect(cut.length === 0 && /MAGPIE-\d{4}/.test(proved) && unboxed(done).filter(line => line === 'ready · local/Small-Q6_K · 128k window').length === 2, `the finished checklist does not stand whole (${cut.join(' | ')}): ${unboxed(done).filter(Boolean).join(' / ')}`)
       } finally {
         await closeScreen(done)
+        await stopServers()
+      }
+    })
+  }
+
+  const { ggufGaveUpWords } = await import('../../src/models/local-setup/ggufFault.ts')
+  for (const [columns, rows, host] of [[80, 21, undefined], [80, 24, undefined], [120, 40, appHost]] as const) {
+    const size = `${columns}×${rows}${host !== undefined ? ' as the app lays it out beside the workbench' : ''}`
+    await point(`30 · ${size}: a start that gives up ends on its whole sentence: the done line wraps, keeps its tone and weight on every row, and the five titles stand`, 'checklistRows in src/commands/localsetup/SetupChecklist.tsx wraps the done line and gives it way last', async () => {
+      const broken = join(proofHome, 'broken-lives')
+      writeFileSync(broken, '4')
+      rmSync(capture, { force: true })
+      const sentence = ggufGaveUpWords('1,048,576 tokens with a 4-bit cache', (await qwenModel()).derived.chosen.needBytes, 4, '524,288 tokens with an 8-bit cache')
+      const m = await screenAt(columns, rows, { serverArgs: [standIn, '--capture', capture, '--stand-in-broken', broken] }, host)
+      try {
+        expect(await walkTo(m, 'Qwen4-35B-A3B · UD'), `the cursor never reached the Qwen 4 row: ${cursorLine(m).trim()}`)
+        m.push(KEY.enter)
+        expect(await waitFor(() => m.screen().includes('↵ keeps it'), 20000), `the checklist never asked the window: ${unboxed(m).filter(Boolean).slice(0, 12).join(' | ')}`)
+        m.push(KEY.enter)
+        expect(await waitFor(() => m.screen().includes('↵ or esc closes'), 30000), `the start never ended: ${unboxed(m).filter(Boolean).join(' / ')}`)
+        const raw = m.lines()
+        const texts = unboxed(m)
+        const first = texts.findLastIndex(text => text.startsWith(sentence.slice(0, 40)))
+        const ending: number[] = []
+        for (let at = first; first >= 0 && at < texts.length && texts[at] !== '' && texts[at] !== '↵ or esc closes'; at++) ending.push(at)
+        expect(squash(ending.map(at => texts[at]).join('')) === squash(sentence), `the done line reads "${ending.map(at => texts[at]).join(' / ')}", not "${sentence}"`)
+        const styleOf = (at: number, text: string) => m.styleAt(raw[at]!.indexOf(text), at)
+        const marked = texts.findIndex(text => text.startsWith('✗ start it'))
+        const failed = marked < 0 ? null : styleOf(marked, '✗')
+        const worn = ending.map(at => styleOf(at, texts[at]!))
+        expect(failed !== null && worn.every(style => style !== null && style.bold && style.fg === failed.fg), `the done line's rows are styled ${JSON.stringify(worn)}, the failed start line ${JSON.stringify(failed)}`)
+        expect(titlesShown(m), `a title gave way: ${texts.filter(Boolean).join(' / ')}`)
+      } finally {
+        await closeScreen(m)
         await stopServers()
       }
     })
