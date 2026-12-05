@@ -369,6 +369,13 @@ try {
     const readsWhole = (): boolean => [flatPane(receiptFace.screen()), flatPopup(receiptFace.screen())].some(text => text.includes(`${xiaomi.label} API key stored for compat/${xiaomi.id}`) && text.includes(prefixLine))
     check('the receipt of a host card stands whole, its last line included, with no cut', await waitFor(readsWhole, 5000), `${flatPane(receiptFace.screen())} || ${flatPopup(receiptFace.screen())}`)
   } finally { receiptFace.unmount() }
+
+  console.log('\n9 · the boot glance counts a key host a user signed in to')
+  const { loginsGlance } = await import('../../src/screen/boot-face/BootLoginsScreen.js')
+  const { deriveFamilySlotGroups } = await import('../../src/models/roads/accountSlots.js')
+  for (const endpoint of configuredCompatEndpoints().filter(entry => entry.named && keyHostById(entry.name) === undefined)) await words.removeEndpoint(endpoint.name)
+  const glance = loginsGlance(deriveFamilySlotGroups())
+  check('signed in to key hosts alone, the glance names them and never says not signed in', glance !== 'not signed in — sign in to providers' && glance.startsWith('DeepInfra and ') && glance.endsWith(' signed in'), glance)
 } finally {
   globalThis.fetch = fetchBefore
   server.stop(true)
