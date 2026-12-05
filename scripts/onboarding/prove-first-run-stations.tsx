@@ -19,7 +19,7 @@ if (scenario !== null) {
   const { AppStateProvider } = await import('../../src/screen/app-state/AppState.js')
   const { KeybindingSetup } = await import('../../src/screen/keys/KeybindingProviderSetup.js')
   const { Onboarding } = await import('../../src/boot/first-run/Onboarding.js')
-  const { loginFamilyRows } = await import('../../src/models/sign-in/flow-cards/loginFamilyRows.ts')
+  const { firstRunLoginFamilyRows, loginFamilyRows } = await import('../../src/models/sign-in/flow-cards/loginFamilyRows.ts')
   const h = React.createElement
   if (scenario === 'still-critter') {
     delete process.env.NO_COLOR
@@ -99,7 +99,7 @@ if (scenario !== null) {
   mounted.push(KEY.enter)
   if (scenario === 'bare') {
     await shot('catalogue', 'Sign in later')
-    for (let i = 0; i < loginFamilyRows({ engineLegs: true }).length; i++) {
+    for (let i = 0; i < firstRunLoginFamilyRows(loginFamilyRows({ engineLegs: true })).length; i++) {
       mounted.push(KEY.down)
       await settle(60)
     }

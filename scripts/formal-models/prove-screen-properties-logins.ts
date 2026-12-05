@@ -87,6 +87,8 @@ const {
   loginsFamilyCounts,
   loginsSortedArms,
 } = await import('../../src/screen/boot-face/BootLoginsScreen.tsx')
+const { loginsFlowLegendOf } = await import('../../src/screen/boot-face/logins/flowLines.ts')
+const { compatCardHostOf, hostCardStart } = await import('../../src/models/sign-in/flow-cards/compatCardWords.ts')
 
 class FakeStdout extends EventEmitter {
   isTTY = true
@@ -334,9 +336,16 @@ function focusedArmOf(frame: string, arms: readonly LoginsArmV1[]): { pointerLin
   return { pointerLines, matched: [...byValue.values()] }
 }
 
+function hostCardLegend(armValue: string): string | null {
+  const host = armValue.startsWith('compat/') ? compatCardHostOf(armValue.slice('compat/'.length)) : undefined
+  if (host === undefined) return null
+  const start = hostCardStart(host)
+  return loginsFlowLegendOf({ kind: 'host', host: start.state, draft: start.draft, sel: 0 })
+}
+
 function expectedFlowNeedle(armValue: string): string {
   if (armValue in PICK_GROUP_TITLE) return PICK_GROUP_TITLE[armValue]!
-  return keyLegTitle(armValue as FaceKeyLegId)
+  return hostCardLegend(armValue) ?? keyLegTitle(armValue as FaceKeyLegId)
 }
 
 async function runLoginsScenario(scenario: LoginsScenario): Promise<void> {
@@ -392,10 +401,9 @@ async function runLoginsScenario(scenario: LoginsScenario): Promise<void> {
     throw new Error(`wrong provider opened: painted row ${focused.row.value} != opened (${openedArms[0]})`)
   }
   const isPick = focused.row.value in PICK_GROUP_TITLE
-  const needle = expectedFlowNeedle(focused.row.value)
-  const flowVisible = hasSummaryBox || isPick ? frame.includes(needle) : frame.includes('↵ store key · esc back')
-  if (!flowVisible) {
-    throw new Error(`opened flow for ${focused.row.value} missing expected UI marker '${hasSummaryBox || isPick ? needle : '↵ store key · esc back'}':\n${frame}`)
+  const marker = hasSummaryBox || isPick ? expectedFlowNeedle(focused.row.value) : hostCardLegend(focused.row.value) ?? '↵ store key · esc back'
+  if (!frame.includes(marker)) {
+    throw new Error(`opened flow for ${focused.row.value} missing expected UI marker '${marker}':\n${frame}`)
   }
   frame = await sendKey(KEYS.esc)
   if (closedCount !== 0) throw new Error(`Esc from ${focused.row.value} flow closed whole screen instead of returning to roster`)

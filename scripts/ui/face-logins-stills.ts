@@ -61,7 +61,7 @@ export function mixedFacts(): LoginsScreenFactsV1 {
     },
     {
       family: presence('openai', { credentialed: true, credentialLabel: 'ChatGPT subscription' }),
-      slots: [slot({ family: 'openai', id: 'openai:chatgpt', kind: 'subscription', kindLabel: 'ChatGPT sign-in', identity: 'ChatGPT Plus', signedIn: true })],
+      slots: [slot({ family: 'openai', id: 'openai:chatgpt', kind: 'subscription', kindLabel: 'ChatGPT sign-in', identity: 'op@example.com', signedIn: true })],
     },
     { family: presence('openrouter'), slots: [] },
     { family: presence('gemini'), slots: [] },

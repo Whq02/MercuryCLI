@@ -6,7 +6,7 @@
    stays
 
    ↑ 5 more
-   available
+   providers
      OpenRouter — browser sign-in or API key      not signed in
      Google Gemini — Google sign-in, API key      not signed in
      GLM (Z.AI) — API key (general or GLM…        not signed in
@@ -17,7 +17,7 @@
      Nous Portal — sign-in or API key             not signed in
      MiniMax — API key or M Plan key              not signed in
      Together AI — API key                        not signed in
-   ↓ 10 more
+   ↓ 58 more
 
    xAI · not signed in
    ↵ store key · empty/esc skip

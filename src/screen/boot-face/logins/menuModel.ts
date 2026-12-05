@@ -1,6 +1,7 @@
 import type { BootMenuData } from '../../../../assets/splash/splash-core.mjs';
 import { loginsSwitchableFamily, loginsEntryOf, loginsLegendOf, loginsSummaryRows, loginsStatusLine, type LoginsScreenFactsV1, loginsSortedArms, loginsDetailLines } from './facts.js';
 import { loginsPickOptions } from './pickLines.js';
+import { loginFindLine, loginRowMatches } from '../../../models/sign-in/flow-cards/loginFamilyRows.js';
 import type { useAnthropicLoginModel } from '../../widgets/faces/anthropicLoginModel.js';
 import { type LoginsFlowPaneV1, loginsFlowPaneLines, type OpenFlowState, loginsFlowStatusOf, loginsFlowLegendOf, loginsFlowNoticeOf, loginsFlowCopyUnconfirmed } from './flowLines.js';
 
@@ -13,9 +14,12 @@ export function loginsMenuModelOf(
     glowWord?: BootMenuData['glowWord'];
     notice?: string | null;
     flow?: LoginsFlowPaneV1;
+    find?: string | null;
   },
 ): BootMenuData {
-  const arms = loginsSortedArms(facts);
+  const sorted = loginsSortedArms(facts);
+  const find = opts.find ?? null;
+  const arms = find === null ? sorted : sorted.filter(arm => loginRowMatches(arm.row, find));
   const selected = opts.selIdx >= 0 ? arms[opts.selIdx] : undefined;
   const pick = opts.flow?.kind === 'pick' ? opts.flow : null;
   const signIn = opts.flow !== undefined ? loginsFlowNoticeOf(opts.flow) : null;
@@ -66,7 +70,7 @@ export function loginsMenuModelOf(
         : arms.map(a => loginsEntryOf(a, facts)),
     selIdx: pick !== null ? pick.pickSel : opts.selIdx,
     statusRight: opts.statusNote ?? loginsStatusLine(facts),
-    legend: loginsLegendOf(selected !== undefined && loginsSwitchableFamily(selected, facts) !== null),
+    legend: find !== null ? loginFindLine(find, arms.length, sorted.length) : loginsLegendOf(selected !== undefined && loginsSwitchableFamily(selected, facts) !== null),
     moreHint: '… (the trail continues — taller terminal)',
     ...(selected !== undefined ? { detailOverride: loginsDetailLines(selected, facts) } : {}),
     ...(opts.glowWord !== undefined ? { glowWord: opts.glowWord } : {}),
@@ -104,6 +108,12 @@ export function loginsFlowPaneOf(flow: OpenFlowState, model: ReturnType<typeof u
                 ? { kind: 'opdevice' as const, opdevice: flow.opdevice }
                 : flow.kind === 'client'
                   ? { kind: 'client' as const, client: flow.client, draftLen: draft.length, draft }
-                  : { kind: 'receipt' as const, receipt: flow.receipt, ok: flow.ok, ...(onSignedIn !== undefined ? { backToPicker: true } : {}) }
+                  : flow.kind === 'add'
+                    ? { kind: 'add' as const, add: flow.add, draft, confirmSel: flow.confirmSel }
+                    : flow.kind === 'host'
+                      ? { kind: 'host' as const, host: flow.host, draft, sel: flow.sel }
+                      : flow.kind === 'endpoint'
+                        ? { kind: 'endpoint' as const, name: flow.name, step: flow.step, sel: flow.sel }
+                        : { kind: 'receipt' as const, receipt: flow.receipt, ok: flow.ok, ...(onSignedIn !== undefined ? { backToPicker: true } : {}) }
   );
 }
