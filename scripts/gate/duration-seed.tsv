@@ -276,7 +276,6 @@ local-setup-drives	18
 tensorfold-drives	444
 engine-pass-drives	602
 memory-drives	139
-winreg-drives	2
 cockpit-interaction-drives	590
 render-continuity-drives	600
 prompt-input-drives	699
