@@ -3,6 +3,7 @@ import '../lib/hermetic.ts'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
+import { removeScratch } from '../lib/removeScratch.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 process.env.NODE_ENV = 'test'
@@ -272,7 +273,7 @@ section('§5 never an automatic install: nothing under the language service impo
 
 usePath(systemPath)
 rmSync(HOME, { recursive: true, force: true })
-rmSync(PROJ, { recursive: true, force: true })
+removeScratch(PROJ)
 console.log(`\n${checks - failures}/${checks} checks passed`)
 if (failures > 0) {
   console.log(`${failures} check(s) failed`)
