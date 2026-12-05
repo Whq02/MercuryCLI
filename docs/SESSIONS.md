@@ -345,16 +345,16 @@ returned. `MERCURY_THINKING_DISPLAY=off` stops the asking, and
 `MERCURY_THINKING_DISPLAY=summarized` asks on a base address set with
 `ANTHROPIC_BASE_URL` too, where nothing is asked otherwise. If the service
 refuses the request for summaries, the turn is sent once more without it, the
-chat says `Thinking summaries are not available on this sign-in; thinking
-stays hidden.` once, and that sign-in is not asked again until Mercury
-restarts. When a provider returns a signed thinking block without text (private
-thinking), the chat draws no thinking row by default; clicking the turn's
-answer or work row (or opening `ctrl+o`) reveals `✻ thinking…` with `the
-provider returned no thinking text for this model` once for that turn. While a
-permission or question card is waiting over the composer, words you type
-remain visible beneath the card, and a draft restored to the composer after a
-card or interrupt is labelled and armed so a second `Enter` sends it with focus
-on the rows.
+chat says `Thinking summaries are unavailable on this sign-in; thinking stays
+hidden.` once, and that sign-in is not asked again until Mercury restarts. When
+a provider returns a signed thinking block without text (private thinking), the
+chat draws no thinking row by default; clicking the turn's answer or work row
+(or opening `ctrl+o`) reveals `✻ thinking…` with `the provider returned no
+thinking text for this model` once for that turn. While a permission or
+question card is waiting over the composer, words you type remain visible
+beneath the card, and a draft restored to the composer after a card or
+interrupt is labelled and armed so a second `Enter` sends it with focus on the
+rows.
 
 A block of pasted text longer than a couple of lines becomes a
 `[Pasted text #N +L lines]` chip in the composer, and its words reach the
