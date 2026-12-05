@@ -546,6 +546,21 @@ try {
     })
     await stopServers()
   }
+
+  await point('21 · a llama-server older than the first build that loads the file is refused with both builds named, and the pinned fetch is offered', 'buildVerdict in src/models/hosting/ggufHeader.ts and the engine line of runGgufChecklist (src/models/local-setup/ggufRoad.ts)', async () => {
+    const { LLAMACPP_RELEASE_ASSETS } = await import('../../src/models/tensorfold/adapter/identity.ts')
+    const pinned = LLAMACPP_RELEASE_ASSETS['darwin-arm64']!
+    const asset = { ...pinned, url: 'https://llamacpp.example.invalid/' + pinned.name }
+    const old = engineScript(join(tools, 'brew/llama-server'), '11146')
+    try {
+      const run = await drive({ kind: 'bank', recipe: qwenRecipe }, ask => (ask.line === 'engine' ? 'stop' : keep(ask)), seam(await free(), { serverCommand: undefined, serverArgs: undefined, which: async () => old, asset }))
+      const asked = run.asks.find(ask => ask.line === 'engine')
+      expect(asked !== undefined && asked.words.includes('b11146') && asked.words.includes('b12969'), `the engine line says "${asked?.words}"`)
+      expect(asked.choices[0]?.value === 'fetch' && asked.choices[0].words.includes(pinned.name), `the engine line offers "${asked.choices.map(choice => choice.words).join(' | ')}"`)
+    } finally {
+      rmSync(old, { force: true })
+    }
+  })
 } finally {
   await stopServers()
   await new Promise<void>(resolve => hub.close(() => resolve()))
