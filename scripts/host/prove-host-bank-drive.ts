@@ -10,6 +10,7 @@ import { vastFixture } from './vastFixture.mjs'
 import { lambdaFixture } from './lambdaFixture.mjs'
 import { hfEndpointsFixture } from './hfEndpointsFixture.mjs'
 import { gridToPng } from '../ui/gridToPng.ts'
+import { hostListAction, hostListOpen, hostListShown } from './hostList.ts'
 
 if (!process.env.MERCURY_CONFIG_DIR) throw new Error('A scratch MERCURY_CONFIG_DIR is required')
 const option = (name: string) => { const at = process.argv.indexOf(name); return at < 0 ? undefined : process.argv[at + 1] }
@@ -138,7 +139,7 @@ try {
     writeFileSync(path, JSON.stringify({ grid, cols: width, rows: 44 }))
     await gridToPng(path, join(frames, name + '.png'))
   }
-  const openBank = async () => { open(); await heading('Which model?'); await choose('More options'); await heading('Where should the model run?'); await choose('Bank · your weights') }
+  const openBank = async () => { open(); assert.ok(await hostListShown(mounted!), 'the grouped list opens\n' + mounted!.screen()); assert.ok(await hostListAction(mounted!, 'MORE', 'More options →'), 'MORE offers More options →\n' + mounted!.screen()); await heading('Where should the model run?'); await choose('Bank · your weights') }
   const bankFolder = join(f.home, 'mercury-model-bank')
   const tinyA = recipes.find(recipe => recipe.model === 'fixture/tiny-a')!
   const tinyB = recipes.find(recipe => recipe.model === 'fixture/tiny-b')!
@@ -197,7 +198,7 @@ try {
   await press('Tiny-A', 'v'); assert.ok(await waitFor(() => jobs.length > queuedBeforeRestore, 5000), 'restored-byte verification is queued'); await Promise.all(jobs)
   check('restoring the byte verifies again', bank.bankState(tinyA).verifiedAt !== undefined)
   await close()
-  open(); await heading('Which model?'); await choose('Tiny-B'); await heading('Tiny-B'); await until('WEIGHTS')
+  open(); assert.ok(await hostListShown(mounted!), 'the grouped list opens\n' + mounted!.screen()); assert.ok(await hostListOpen(mounted!, 'Tiny-B'), 'the list opens Tiny-B\n' + mounted!.screen()); await heading('Tiny-B'); await until('WEIGHTS')
   const unbanked = screen().replace(/[│\s]+/g, ' ')
   check('the WEIGHTS line names size and local availability', unbanked.includes('WEIGHTS · 8.2 KB · not banked'))
   check('the Bank action retains its size without a paragraph', unbanked.includes('Bank · b to bank · 8.2 KB') && !unbanked.includes('Rent ·') && !unbanked.includes('Watch stock'))
@@ -209,7 +210,7 @@ try {
   await Promise.all(jobs)
   check('the bank job downloads with hf download, the pinned revision and file list, the local dir and the stored token in the environment, never on the command line', downloads.length === 1 && downloads[0]!.model === 'fixture/tiny-b' && downloads[0]!.revision === manifests[1]!.revision && downloads[0]!.include.join() === 'model.bin' && downloads[0]!.localDir === bank.bankModelFolder(bankFolder, tinyB) && downloads[0]!.token === hfToken)
   check('the download is sealed, checked against the manifest and announced', readFileSync(join(bank.bankModelFolder(bankFolder, tinyB), 'SHA256SUMS'), 'utf8') === sha256(hub['fixture/tiny-b']!['model.bin']!) + '  model.bin\n' && bank.bankState(tinyB).banked && bank.bankState(tinyB).check === 'manifest' && notices().some(words => words.includes('Tiny-B · banked on ' + shortBankFolder + ' · 8.2 KB')))
-  await close(); open(); await heading('Which model?'); await choose('Tiny-B'); await heading('Tiny-B'); await until('WEIGHTS')
+  await close(); open(); assert.ok(await hostListShown(mounted!), 'the grouped list opens\n' + mounted!.screen()); assert.ok(await hostListOpen(mounted!, 'Tiny-B'), 'the list opens Tiny-B\n' + mounted!.screen()); await heading('Tiny-B'); await until('WEIGHTS')
   const banked = screen().replace(/[│\s]+/g, ' ')
   check('the banked WEIGHTS line names the folder and the key rail offers bank again', banked.includes('banked on ' + shortBankFolder) && banked.includes('b bank again') && !banked.includes('verified ' + new Date().toISOString().slice(0, 10)))
   await capture('120-model-banked')
@@ -228,7 +229,7 @@ try {
   check('one watch action covers every provider', modelRows().filter(line => line.startsWith('Watch stock')).length === 1)
   await capture('120-model-three-vendors')
   await close(); mounted!.unmount(); await mount(80)
-  open(); await heading('Which model?'); await choose('Tiny-B'); await heading('Tiny-B'); await select('Rent · Runpod'); await capture('80-model-three-vendors')
+  open(); assert.ok(await hostListShown(mounted!), 'the grouped list opens\n' + mounted!.screen()); assert.ok(await hostListOpen(mounted!, 'Tiny-B'), 'the list opens Tiny-B\n' + mounted!.screen()); await heading('Tiny-B'); await select('Rent · Runpod'); await capture('80-model-three-vendors')
   const paged = modelRows().filter(line => line.startsWith('Rent · '))
   check('at 80 columns Runpod stays reachable and rental prices remain ordered', paged.some(line => line.startsWith('Rent · Runpod')) && paged.map(line => Number(/\$(\d+\.\d+)\/hr/.exec(line)?.[1] ?? NaN)).every((price, index, all) => index === 0 || price >= all[index - 1]!))
   await close(); mounted!.unmount(); await mount(120)
@@ -244,7 +245,7 @@ try {
   await choose('Refresh'); await heading('Bank'); await until('✓ EU-NL-1')
   check('volume location, boot estimate and monthly total remain visible', /✓ EU-NL-1 · boots ~\d+ min/.test(row('Tiny-A')) && screen().replace(/[│\s]+/g, ' ').includes('volumes: 1'))
   await capture('120-bank-volume')
-  await close(); open(); await heading('Which model?'); await choose('Tiny-A'); await heading('Tiny-A'); await until('Rent · Runpod')
+  await close(); open(); assert.ok(await hostListShown(mounted!), 'the grouped list opens\n' + mounted!.screen()); assert.ok(await hostListOpen(mounted!, 'Tiny-A'), 'the list opens Tiny-A\n' + mounted!.screen()); await heading('Tiny-A'); await until('Rent · Runpod')
   const withVolume = screen().replace(/[│\s]+/g, ' ')
   check('Bank names the kept disk while the volume match still selects it for Runpod', withVolume.includes(kept.id) && bank.bootsFromVolume(tinyA, 'EU-NL-1') && modelRows().some(line => line.startsWith('Rent · Runpod')))
   await capture('120-model-volume')
@@ -253,7 +254,7 @@ try {
   check('d drops the volume copy and the bank on the drive stays', rp.state.volumeDeletes === 1 && volumes.readKeptVolume(kept.id)?.state === 'gone' && bank.bankState(tinyA).banked && screen().includes('the bank on your drive is untouched'))
   await close()
   rp.state.noStock = true; vast.state.noStock = true; lambda.state.noStock = true; hf.state.noStock = true
-  open(); await heading('Which model?'); await choose('Tiny-B'); await heading('Tiny-B'); await until('No stock · watch')
+  open(); assert.ok(await hostListShown(mounted!), 'the grouped list opens\n' + mounted!.screen()); assert.ok(await hostListOpen(mounted!, 'Tiny-B'), 'the list opens Tiny-B\n' + mounted!.screen()); await heading('Tiny-B'); await until('No stock · watch')
   check('with no stock anywhere the watch row says so and the four providers keep their rows', !screen().includes('Rent · ') && ['Runpod', 'Vast.ai', 'Lambda', 'Hugging Face'].every(label => screen().includes(label)))
   await choose('No stock · watch'); await heading('Confirm the hourly price')
   const watchConfirm = screen().replace(/[│\s]+/g, ' ')

@@ -12,6 +12,8 @@ import { hfFixture, fixtureRepos } from './hfFixture.mjs'
 import { hfEndpointsFixture } from './hfEndpointsFixture.mjs'
 import { gridToPng } from '../ui/gridToPng.ts'
 import type { LlmHostQuestion, LlmHostRoad } from '../../src/models/llm-host/index.ts'
+import { cursorLine, hostListFocus, hostListHeading, hostListOpen, hostListPick, hostListRow, hostListSettled, hostListType, lineShows, modelScreenSettled } from './hostList.ts'
+import { LLM_HOST_WORDS } from '../../src/commands/llmhost/words.ts'
 
 if (!process.env.MERCURY_CONFIG_DIR) throw new Error('A scratch MERCURY_CONFIG_DIR is required')
 pinSourceRef()
@@ -99,7 +101,11 @@ try {
   const normal = () => screen().replace(/[│\s]+/g, ' ')
   const check = (name: string, truth: unknown) => { assert.ok(truth, name + '\n' + screen()); checks++; console.log('PASS ' + name) }
   const until = async (needle: string) => assert.ok(await waitFor(() => normal().includes(needle), 20000), 'screen reaches ' + needle + '\n' + screen())
-  const step = async (name: string) => assert.ok(await waitFor(() => question?.step === name && screen().includes(question.title.slice(0, 28)), 15000), 'question reaches ' + name + '\n' + screen())
+  const step = async (name: string) => assert.ok(await waitFor(() => question?.step === name && (name === 'door-models' ? hostListSettled(question.list) && cursorLine(mounted!) !== '' : screen().includes(question.title.slice(0, 28))), 15000), 'question reaches ' + name + '\n' + screen())
+  const list = () => question?.step === 'door-models' ? question.list : undefined
+  const heading = async (id: string) => assert.ok(await hostListHeading(mounted!, list, id), 'the heading of ' + id + ' takes ↵\n' + screen())
+  const openModel = async (title: string) => assert.ok(await hostListOpen(mounted!, title), 'the list opens ' + title + '\n' + screen())
+  const hfStatus = () => list()?.groups.find(group => group.id === 'host:huggingface')?.status ?? ''
   const selected = () => mounted!.lines().find(line => line.includes('› ')) ?? ''
   const select = async (value: string) => {
     const target = question?.rows?.find(row => row.value === value)
@@ -115,7 +121,7 @@ try {
   }
   const choose = async (value: string) => { await select(value); mounted!.push(KEY.enter) }
   const capture = async (name: string) => {
-    check(name + ' has intact borders and no render error, credential or internal jargon', screen().includes('╰') && !screen().includes('RENDER ERROR') && [rp.key, vast.key, lambda.key].every(key => !screen().includes(key)) && !/(?<![\\/\w.-])(door|road|seat|fold|lane|ladder|owner|law|pin|prover)s?(?![\\/\w.-])/i.test(screen()))
+    check(name + ' has intact borders and no render error, credential or internal jargon', screen().includes('╰') && !screen().includes('RENDER ERROR') && [rp.key, vast.key, lambda.key].every(key => !screen().includes(key)) && !/(?<![\\/\w.-])(door|road|seat|lane|ladder|owner|law|pin|prover)s?(?![\\/\w.-])/i.test(screen()))
     if (!frames) return
     writeFileSync(join(frames, name + '.txt'), screen())
     const grid = mounted!.lines().map((line, y) => Array.from(line.padEnd(width)).map((c, x) => ({ c, bg: mounted!.styleAt(x, y)?.bg ?? 'default', fg: mounted!.styleAt(x, y)?.fg ?? 'default', bold: mounted!.styleAt(x, y)?.bold ?? false })))
@@ -131,17 +137,17 @@ try {
     await mount(columns, columns === 120 ? 40 : 24)
     await open()
     const summary = 'Hugging Face: could not be read (HTTP 401)'
-    check('one short HF notice at ' + columns, (normal().match(/Hugging Face: could not be read \(HTTP 401\)/g) ?? []).length === 1 && !normal().includes('GET /whoami-v2'))
+    check('one short HF notice at ' + columns, hfStatus().startsWith('sign-in refused (HTTP 401)') && normal().includes('RUNNING · nothing running · Hugging Face unread') && (normal().match(/HTTP 401/g) ?? []).length <= 1 && !normal().includes('GET /whoami-v2'))
     const requests = endpoints.requests.length
     await capture(columns + '-rejected-signin')
-    await choose('vendor-error:huggingface'); await step('door-vendor-error')
+    await heading('host:huggingface'); await step('door-vendor-error')
     check('the full HF error is behind its row', question!.found.includes('HTTP 401') && !question!.found.includes('fixture-rejected-'))
     await choose('back'); await step('door-models')
-    check('the rejected vendor row asks for sign-in rather than a retry', question!.rows!.some(row => row.label === 'Hugging Face · sign in again'))
-    await choose('DeepSeek Tiny'); await step('door-model')
+    check('the rejected vendor asks for sign-in rather than a retry', hfStatus().includes('sign in again with /logins huggingface') && !hfStatus().includes('tries again'))
+    await openModel('DeepSeek Tiny'); await step('door-model')
     await close(); await open()
     check('the next open makes zero further HF requests', endpoints.requests.length === requests)
-    await choose('bank'); await step('door-bank')
+    await heading('host:bank'); await step('door-bank')
     check('the Bank has one short HF notice', question!.found.includes(summary) && (normal().match(/Hugging Face: could not be read \(HTTP 401\)/g) ?? []).length === 1)
     await close()
     secrets.writeStoredHuggingfaceApiKey(endpoints.key)
@@ -152,9 +158,11 @@ try {
     await open()
     check('an HF endpoint permission refusal names the missing permission rather than asking for the same sign-in', question!.found.includes('Inference Endpoints permission required (HTTP 403)') && !question!.found.includes('sign in again'))
     const forbiddenReads = endpoints.requests.length
+    check('the list names the permission at its top, with no row to point at', normal().includes('Hugging Face: Inference Endpoints permission required (HTTP 403)') && !normal().includes('select the row for details'))
+    assert.ok(await hostListPick(mounted!, list, 'pods'), 'RUNNING offers Machines I’m paying for\n' + screen()); await step('paid-pods')
     await choose('vendor-error:huggingface'); await step('door-vendor-error')
     check('the HF permission detail keeps HTTP 403 and the token remedy', question!.found.includes('HTTP 403') && question!.found.includes('https://huggingface.co/settings/tokens') && question!.found.includes('paste it with /logins huggingface') && !question!.found.includes(endpoints.key))
-    await choose('back'); await step('door-models')
+    await choose('back'); await step('paid-pods')
     await capture(columns + '-endpoint-permission')
     await close(); await open()
     check('the endpoint permission failure parks reads until the credential changes', endpoints.requests.length === forbiddenReads)
@@ -168,13 +176,14 @@ try {
     mounted!.push('b')
     await until('/ b')
     check('b types in the searchable popup rather than opening Bank', question?.step === 'door-models')
-    mounted!.push(KEY.esc); await until('model name')
-    mounted!.push('deepseek'); await until('MODELS')
+    mounted!.push(KEY.esc); await until(LLM_HOST_WORDS.listSearching)
+    assert.ok(await hostListType(mounted!, 'deepseek'), 'the search shows deepseek\n' + screen())
     check('the verified list narrows before the Hub responds', !question?.search || !screen().includes('Qwen Tiny'))
-    assert.ok(await waitFor(() => question?.rows?.some(row => row.value === 'hf:' + fixtureRepos.gguf.id) === true, 15000), `HF search results missing hf:${fixtureRepos.gguf.id} within 15000ms (step=${question?.step}, rows=${question?.rows?.length ?? 0}); check host HF search`)
-    await select('hf:' + fixtureRepos.gguf.id)
+    assert.ok(await waitFor(() => hostListRow(list(), 'hf:' + fixtureRepos.gguf.id) !== undefined, 15000), `HF search results missing hf:${fixtureRepos.gguf.id} within 15000ms (step=${question?.step}, rows=${question?.rows?.length ?? 0}); check host HF search`)
+    assert.ok(await hostListFocus(mounted!, () => lineShows(mounted!, hostListRow(list(), 'hf:' + fixtureRepos.gguf.id)?.line ?? '\u0000')), 'the cursor reaches the search result\n' + screen())
     await capture(width + '-search')
     mounted!.push(KEY.enter); await step('door-model'); await until('QUALITY')
+    assert.ok(await waitFor(() => modelScreenSettled(question!), 15000), 'the model screen\'s reads answer\n' + screen())
     await capture(width + '-hf-model')
     check('HF values and provider prices reach the model screen without a recipe paragraph', question!.found.includes('QUALITY') && !question!.found.includes('RECIPE ·') && question!.rows!.filter(row => row.label.startsWith('Rent · ')).length >= 3)
     const rentals = question!.rows!.filter(row => row.label.startsWith('Rent · '))
@@ -209,7 +218,7 @@ try {
     await capture(width + '-hf-mirror-how')
     check('an HF model banked with its trusted manifest can be mirrored, and nothing is created before the confirm', rp.state.volumeCreates === (width === 120 ? 0 : 1))
     await close()
-    await open(); await choose('DeepSeek Tiny'); await step('door-model')
+    await open(); await openModel('DeepSeek Tiny'); await step('door-model')
     await select('bank'); mounted!.push('m'); await step('fast-load-how')
     await capture(width + '-mirror-kind')
     await choose('network'); await step('fast-load-where'); await choose('EU-NL-1'); await step('fast-load-when'); await choose('now'); await step('fast-load-confirm')
@@ -222,11 +231,11 @@ try {
     await capture(width + '-drop-confirm'); await choose('delete'); await step('door-bank')
     check('dropping the volume leaves the HF bank intact', bank.bankState(derived).banked && !volumes.keptVolumes().some(volume => volume.state === 'kept'))
     await close()
-    await open(); await choose('DeepSeek Tiny'); await step('door-model'); await choose('watch'); await step('rent-confirm')
+    await open(); await openModel('DeepSeek Tiny'); await step('door-model'); await choose('watch'); await step('rent-confirm')
     await capture(width + '-watch-confirm')
     check('the watch confirmation names all providers, the price ceiling, separate storage billing and when it stops', question!.found.includes('Runpod, Vast.ai, Lambda') && question!.found.includes('ceiling $1.23/hr') && question!.willRun.includes('Rents automatically at or below the ceiling; storage bills separately.') && question!.willRun.includes('Stops after 12 hours or on Cancel.'))
     await close()
-    await open(); mounted!.push('deepseek'); assert.ok(await waitFor(() => question?.search?.query === 'deepseek', 10000), `model picker search query did not reach 'deepseek' within 10000ms (got=${question?.search?.query}); check host model search`); mounted!.push(KEY.esc); await until('model name'); check('Escape clears first and leaves the model list open', popup.isSettingsPopupOpen()); await close()
+    await open(); assert.ok(await hostListType(mounted!, 'deepseek'), 'the search shows deepseek\n' + screen()); assert.ok(await waitFor(() => question?.search?.query === 'deepseek', 10000), `model picker search query did not reach 'deepseek' within 10000ms (got=${question?.search?.query}); check host model search`); mounted!.push(KEY.esc); await until(LLM_HOST_WORDS.listSearching); check('Escape clears first and leaves the model list open', popup.isSettingsPopupOpen()); await close()
     check('no bank job remains unfinished', hostRecords().every(record => record.jobKind !== 'bank'))
     mounted!.unmount(); mounted = undefined
   }
@@ -234,7 +243,7 @@ try {
   const derived = currentHostRecipes().find(row => row.model === fixtureRepos.gguf.id)!
   const { forgetSessionHostRecipes } = await import('../../src/models/hosting/recipesFile.ts')
   forgetSessionHostRecipes()
-  await open(); await choose('bank'); await step('door-bank')
+  await open(); await heading('host:bank'); await step('door-bank')
   await capture('80-bank-after-session-reset')
   check('the saved HF bank remains on disk after the session recipe is forgotten', bank.bankState(derived).banked && bank.readBankRegistry().models[volumes.volumeModel(derived)] !== undefined)
   check('the saved HF model remains a selectable Bank row after its session recipe is forgotten', question!.rows!.some(row => row.value === derived.id))

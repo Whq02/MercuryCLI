@@ -45,7 +45,7 @@ const expectFailure = async (work: () => Promise<unknown>, pattern: RegExp): Pro
 }
 try {
   const { HOST_VENDORS, vendorKey } = await import('../../src/models/hosting/vendors/client.ts')
-  check('the rental registry includes all seven adapters', HOST_VENDORS.join(',') === 'runpod,vast,lambda,huggingface,hyperstack,verda,digitalocean')
+  check('the rental registry includes all eight adapters', HOST_VENDORS.join(',') === 'runpod,vast,lambda,huggingface,hyperstack,verda,digitalocean,modal')
   const secrets = await import('../../src/models/sign-in/account-ledger/providerSecrets.ts')
   const { hfEndpointsFixture } = await import('./hfEndpointsFixture.mjs')
   const { HuggingfaceClient } = await import('../../src/models/hosting/vendors/huggingface.ts')

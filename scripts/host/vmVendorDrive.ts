@@ -6,6 +6,7 @@ import { KEY, mountOffscreen, waitFor, type Mounted } from '../lib/settingsPopup
 import { llmhostFixture } from '../providers/lib/llmhostFixture.ts'
 import { fakeSshRunner } from './runpodFixture.mjs'
 import { gridToPng } from '../ui/gridToPng.ts'
+import { hostListOpen } from './hostList.ts'
 
 export async function vmVendorDrive(vendor: string, makeFixture: () => Promise<any>): Promise<void> {
   assert.ok(process.env.MERCURY_CONFIG_DIR, 'scratch MERCURY_CONFIG_DIR required')
@@ -163,7 +164,7 @@ export async function vmVendorDrive(vendor: string, makeFixture: () => Promise<a
       const file = join(frames, vendor + '-' + name + '.json')
       writeFileSync(file, JSON.stringify({ grid, cols: 120, rows: 44 })); await gridToPng(file, join(frames, vendor + '-' + name + '.png'))
     }
-    popup.openSettingsPopup(llmHostPopupRequest(road)); await until('Which model?'); await choose('Qwen3.8-27B'); await until('WEIGHTS'); await capture('connect-row')
+    popup.openSettingsPopup(llmHostPopupRequest(road)); await until('MODELS · attach a key'); assert.ok(await hostListOpen(mounted, 'Qwen3.8-27B'), 'MODELS opens Qwen3.8-27B\n' + mounted.screen()); await until('WEIGHTS'); await capture('connect-row')
     await choose('Connect ' + label); await until(label + ' API key'); await capture('connect')
     const keyHelp = { hyperstack: 'Create a key at https://console.hyperstack.cloud/api-keys.', verda: 'API Credentials at https://console.verda.com · paste Client ID:Client Secret.', digitalocean: 'Create a token at https://cloud.digitalocean.com/account/api/tokens with Droplet, size, image, region and SSH-key access.' }[vendor]!
     check('connect says where to create the credential and what to paste without quota narration', mounted.screen().replace(/[│\s]+/g, ' ').includes(keyHelp) && !mounted.screen().includes('quotas'))

@@ -6,6 +6,7 @@ import { KEY, mountOffscreen, pinSourceRef, waitFor, type Mounted } from '../lib
 import { llmhostFixture } from '../providers/lib/llmhostFixture.ts'
 import { runpodFixture, fakeSshRunner } from './runpodFixture.mjs'
 import { gridToPng } from '../ui/gridToPng.ts'
+import { hostListAction, hostListShown } from './hostList.ts'
 
 pinSourceRef()
 if (!process.env.MERCURY_CONFIG_DIR) throw new Error('A scratch MERCURY_CONFIG_DIR is required')
@@ -20,8 +21,8 @@ if (bundle) {
   const arena = await runArtifactArena({ distPath: resolve(bundle), turns: [], sends: [
     { awaitText: 'Type a prompt', text: '/llmhost' },
     { awaitText: '❯ /llmhost', text: '\r' },
-    { awaitText: ['Which model?', 'GLM-5.3-Flash', 'pgup/pgdn'], text: '\x1b[6~' },
-    { awaitText: ['Which model?', 'My computers', 'More options'], text: '' },
+    { awaitText: ['MODELS · attach a key to see stock and prices', 'GLM-5.3-Flash', 'pgup/pgdn'], text: '\x1b[6~' },
+    { awaitText: ['MY COMPUTERS', 'MORE ·'], text: '' },
   ], seconds: 14, cols: 120, rows: 44, keep: true })
   try {
     const steps = arena.sendLog.filter(row => row.step !== undefined)
@@ -31,8 +32,8 @@ if (bundle) {
     }
     assert.ok(arena.outcome.complete && steps.length === 4, JSON.stringify({ outcome: arena.outcome, steps }))
     const first = steps[2]!.screen!.join(' '), second = steps[3]!.screen!.join(' ')
-    check('built /llmhost opens the model-first popup', first.includes('Which model?'))
-    check('built popup includes model choices and, a page down, the existing roads link', first.includes('GLM-5.3-Flash') && second.includes('My computers') && second.includes('More options'))
+    check('built /llmhost opens the model-first popup', first.includes('MODELS · attach a key to see stock and prices') && first.includes('type to search a model or a Hugging Face repository'))
+    check('built popup includes model choices and, a page down, the existing roads link', first.includes('GLM-5.3-Flash') && second.includes('MY COMPUTERS') && second.includes('MORE · vendor keys · rent with a budget · a GPU box over SSH · a server already running'))
   } finally { arena.cleanup() }
 }
 const f = await llmhostFixture()
@@ -62,7 +63,7 @@ try {
   const m = mounted
   const until = async (needle: string) => assert.ok(await waitFor(() => m.screen().includes(needle), 15_000), 'screen reaches ' + needle + '\n' + m.screen())
   const heading = async (needle: string) => {
-    if (needle === 'Where should the model run?') { await until('Which model?'); await choose('More options →') }
+    if (needle === 'Where should the model run?') { assert.ok(await hostListShown(m), 'the grouped list opens\n' + m.screen()); assert.ok(await hostListAction(m, 'MORE', 'More options →'), 'MORE offers More options →\n' + m.screen()) }
     assert.ok(await waitFor(() => m.lines().slice(0, 4).join(' ').includes(needle), 15000), 'active question reaches ' + needle + '\n' + m.screen())
   }
   const images: Promise<unknown>[] = []

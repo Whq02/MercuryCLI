@@ -7,6 +7,7 @@ import { runpodFixture, fakeSshRunner, liveCatalogue } from './runpodFixture.mjs
 import { gridToPng } from '../ui/gridToPng.ts'
 import { vastFixture } from './vastFixture.mjs'
 import type { LlmHostQuestion, LlmHostRoad } from '../../src/models/llm-host/index.ts'
+import { cursorLine, hostListAction, hostListOpen, hostListSettled } from './hostList.ts'
 
 if (!process.env.MERCURY_CONFIG_DIR) throw new Error('A scratch MERCURY_CONFIG_DIR is required')
 const at = process.argv.indexOf('--frames')
@@ -60,7 +61,7 @@ try {
   let plan: LlmHostQuestion | undefined
   const observed: LlmHostRoad = (ask, emit, signal) => road(question => { plan = question; return ask(question) }, emit, signal)
   const until = async (predicate: () => boolean, name: string) => assert.ok(await waitFor(predicate, 15000), name + '\n' + mounted!.screen())
-  const step = (name: string) => until(() => plan?.step === name && mounted!.screen().includes(plan.title), name)
+  const step = (name: string) => until(() => plan?.step === name && (name === 'door-models' ? hostListSettled(plan.list) && cursorLine(mounted!) !== '' : mounted!.screen().includes(plan.title)), name)
   const selected = () => mounted!.lines().find(row => row.includes('› ')) ?? ''
   const choose = async (text: string) => {
     for (let n = 0; n < 60; n++) {
@@ -88,7 +89,7 @@ try {
       writeFileSync(path + '.json', JSON.stringify({ grid, cols: width, rows: 44 }))
       await gridToPng(path + '.json', path + '.png')
     }
-    await step('door-models'); await capture('models'); await choose(model)
+    await step('door-models'); await capture('models'); assert.ok(await hostListOpen(mounted!, model), 'the list opens ' + model + '\n' + mounted!.screen())
     await step('door-model'); await capture('model'); await choose('Rent · Runpod')
     await until(() => plan?.step === 'rent-confirm' || plan?.step === 'door-confirm', 'rental confirmation')
     await capture('rental-before')
@@ -115,7 +116,7 @@ try {
     if (process.platform === 'win32') {
       console.log('not read on Windows: a door-rented pod retunes in place; restartHostScript runs on the local Python, which has no fcntl, /proc or os.killpg')
     } else {
-      popup.openSettingsPopup(llmHostPopupRequest(observed)); await step('door-models'); await choose('Machines I’m paying for'); await step('paid-pods'); await choose(record.id); await step('pod-controls')
+      popup.openSettingsPopup(llmHostPopupRequest(observed)); await step('door-models'); assert.ok(await hostListAction(mounted!, 'RUNNING', 'Machines I’m paying for →'), 'RUNNING offers Machines I’m paying for\n' + mounted!.screen()); await step('paid-pods'); await choose(record.id); await step('pod-controls')
       await choose('Tune ·'); await step('tune-quality'); await choose('Balanced'); await step('tune-context'); await choose('4 × 128k'); await step('tune-thinking'); await choose('max'); await step('tune-confirm'); await capture('reload-confirm'); await choose('Confirm · reload'); await step('pod-controls')
       check('a door-rented pod retunes in place without a second rental', rp.state.creates === queued.length && readHostRecord(record.id)?.tune?.conversations === 4 && readHostRecord(record.id)?.tune?.effort === 'max', 'a Tune from pod-controls must update the existing record and create no second pod; see the pod-controls step in src/models/hosting/index.ts and runTune in src/models/hosting/tune.ts')
       await close()
@@ -135,7 +136,7 @@ try {
   for (const [width, vendor, quality, id] of [[120, 'Runpod', '8× B300', 'glm53-flash-b300'], [80, 'Vast.ai', 'Fast crew', 'glm53-flash-b200-community']] as const) {
     popup.openSettingsPopup(llmHostPopupRequest(observedQuality))
     mounted = await mountOffscreen(React.createElement(AppStateProvider, {}, React.createElement(ThemeProvider, {}, React.createElement(Box, { flexDirection: 'column', width, height: 44 }, React.createElement(SettingsPopupSlot)))), width, 44)
-    await step('door-models'); await choose(model); await step('door-model'); await choose('Rent · ' + vendor); await step('rent-confirm')
+    await step('door-models'); assert.ok(await hostListOpen(mounted!, model), 'the list opens ' + model + '\n' + mounted!.screen()); await step('door-model'); await choose('Rent · ' + vendor); await step('rent-confirm')
     if (vendor === 'Runpod') check('confirmation names the kept disk', plan!.rows?.some(row => row.value === 'weights-source' && row.label.includes(kept.id)))
     else check('Vast does not use the Runpod disk', !plan!.rows?.some(row => row.value === 'weights-source' && row.label.includes(kept.id)))
     await choose('Tune:'); await step('tune-quality'); await choose(quality); await step('tune-context'); check('non-llama quality offers its documented default split', plan!.rows?.length === 1 && selected()); mounted.push(KEY.enter); await step('tune-thinking'); await choose('default'); await step('tune-confirm'); await choose('Confirm · save'); await step('rent-confirm')

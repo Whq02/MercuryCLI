@@ -1,9 +1,11 @@
 # Local models: `/localsetup`
 
 `/localsetup` opens on the models you can run here, grouped by where they come
-from, the way `/model` lists models by provider. Arrow keys move, Enter acts on
-the row under the cursor, `→` and `←` fold a group, and typing searches. Escape
-clears a search, then keeps your current model and closes.
+from, the way `/model` lists models by provider. The cursor opens on the row of
+the model you are using when the list holds it, and at the top otherwise. Arrow
+keys move, Enter acts on the row under the cursor, `→` and `←` fold a group, and
+typing searches. Escape clears a search, then keeps your current model and
+closes.
 
 The line above the groups is this machine: its memory, the share models may use
 (on a Mac, Metal's working-set limit), what is free now, the newest llama.cpp

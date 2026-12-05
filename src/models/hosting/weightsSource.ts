@@ -15,7 +15,7 @@ import { sshArguments, type HostRunner, type SshTarget } from './ssh.js'
 import { hostDirectory } from './store.js'
 import { keptDiskPrice, readKeptVolume, vastVolumeBilling, type KeptVolume } from './volumes.js'
 import { vastBootMinutes } from './vastVolumes.js'
-import { vendorLabel, type HostVendorId } from './vendors/client.js'
+import { vendorLabel, vendorResourceWord, type HostVendorId } from './vendors/client.js'
 
 type Ask = Parameters<LlmHostRoad>[0]
 type Emit = Parameters<LlmHostRoad>[1]
@@ -87,12 +87,12 @@ function weightsSourceChoices(context: WeightsSourceContext): WeightsSourceChoic
     passedOver(error)
     bankUnread = error instanceof Error ? error.message : String(error)
   }
-  const bank: WeightsSourceChoice = managed ? unavailable('bank', 'This computer’s Bank', 'no SSH on HF endpoints')
+  const bank: WeightsSourceChoice = managed ? unavailable('bank', 'This computer’s Bank', 'no SSH on ' + vendorResourceWord(vendor) + 's')
     : state === undefined ? unavailable('bank', 'This computer’s Bank', 'could not be read (' + bankUnread + ') · v in Bank')
     : !state.banked ? unavailable('bank', 'This computer’s Bank', 'bank this model first · b in Bank')
     : state.error ? unavailable('bank', 'This computer’s Bank', 'check failed · v in Bank')
     : { value: 'bank', source: { kind: 'bank', folder: state.folder! }, label: 'This computer’s Bank · ' + bytesWords(state.bytes) + ' · upload ' + bankUploadEstimate(recipe) }
-  const volume: WeightsSourceChoice = managed ? unavailable('volume', 'Kept volume', 'not supported by HF endpoints')
+  const volume: WeightsSourceChoice = managed ? unavailable('volume', 'Kept volume', 'not supported by ' + vendorResourceWord(vendor) + 's')
     : vendor === 'lambda' ? unavailable('volume', 'Kept volume', 'not supported by ' + vendorLabel(vendor))
     : !context.volume ? unavailable('volume', 'Kept volume', context.volumeReason ?? 'mirror this model first · m in Bank')
     : { value: 'volume', source: { kind: 'volume', volumeId: context.volume.id }, label: 'Kept volume · ' + weightsSourceWords({ kind: 'volume', volumeId: context.volume.id }, recipe, context.volume) }

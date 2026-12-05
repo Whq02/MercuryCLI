@@ -6,6 +6,7 @@ import { llmhostFixture } from '../providers/lib/llmhostFixture.ts'
 import { vastFixture } from './vastFixture.mjs'
 import { gridToPng } from '../ui/gridToPng.ts'
 import type { LlmHostQuestion, LlmHostRoad } from '../../src/models/llm-host/index.ts'
+import { cursorLine, hostListPick, hostListRow, hostListSettled } from './hostList.ts'
 
 if (!process.env.MERCURY_CONFIG_DIR) throw new Error('Use a scratch MERCURY_CONFIG_DIR')
 delete process.env.MERCURY_HOME
@@ -62,7 +63,7 @@ try {
     fail(status)
     const before = volumeReads().length
     const { paid, detail } = await plans('failure-' + status)
-    check(status + ': instances remain listed independently', paid?.rows?.some(row => row.value === 'vast:7001') && paid.found.includes('Vast.ai: 1 instances'))
+    check(status + ': instances remain listed independently', paid?.rows?.some(row => row.value === 'vast:7001') && /Vast\.ai: 1 instance(?!s)/.test(paid.found))
     check(status + ': only the weights disks are unread', paid?.found.includes('Vast.ai: weights disks unread; storage may still bill') && !paid.found.includes('Vast.ai: could not be read'))
     check(status + ': the detail names the exact request and cause', detail?.found.includes('Vast.ai GET /api/v0/volumes/') && (typeof status === 'number' ? detail.found.includes('HTTP ' + status) : status === 'disconnect' ? /ECONNRESET|UND_ERR_SOCKET|socket|connection/i.test(detail.found) : detail.found.includes('timed out after 0.08 s (TimeoutError)')))
     check(status + ': no absent-disk or ended-machine inference', readKeptVolume(disk.id)?.state === 'kept' && Boolean(readHostRecord('7001')))
@@ -109,7 +110,9 @@ try {
     const driven: LlmHostRoad = (ask, emit, signal) => implementation(plan => { question = plan; return ask(plan) }, emit, signal)
     mounted = await mountOffscreen(React.createElement(AppStateProvider, {}, React.createElement(ThemeProvider, {}, React.createElement(Box, { flexDirection: 'column', width, height }, React.createElement(SettingsPopupSlot)))), width, height)
     const screen = () => mounted!.screen()
-    const step = async (name: string) => assert.ok(await waitFor(() => question?.step === name && screen().includes(question.title.slice(0, 24)), 15000), name + '\n' + screen())
+    const step = async (name: string) => assert.ok(await waitFor(() => question?.step === name && (name === 'door-models' ? hostListSettled(question.list) && cursorLine(mounted!) !== '' : screen().includes(question.title.slice(0, 24))), 15000), name + '\n' + screen())
+    const list = () => question?.step === 'door-models' ? question.list : undefined
+    const pick = async (value: string) => assert.ok(await hostListPick(mounted!, list, value), 'the list offers ' + value + '\n' + screen())
     let tracked: { plan: LlmHostQuestion; at: number | null } | undefined
     const choose = async (value: string) => {
       const plan = question!
@@ -139,13 +142,14 @@ try {
     const open = async () => { popup.openSettingsPopup(llmHostPopupRequest(driven)); await step('door-models') }
     fail('timeout')
     await open()
-    await choose('pods'); await step('paid-pods'); await capture('failed')
+    await pick('pods'); await step('paid-pods'); await capture('failed')
     check(width + ': instance is visible in the failed frame', screen().includes('7001'))
     await close(); await open(); await capture('first-screen-failed')
-    const keys = question?.rows?.find(row => row.value === 'keys')
-    if (keys) check(width + ': volume failure does not mark a readable key as broken', keys.label.includes('Vast.ai ✓') && !keys.label.includes('could not be read'))
-    check(width + ': a volume-only failure does not make the machine count incomplete', !question?.rows?.find(row => row.value === 'pods')?.label.includes('+?'))
-    await choose('pods'); await step('paid-pods')
+    const keys = hostListRow(list(), 'keys')
+    check(width + ': volume failure does not mark a readable key as broken', keys?.line.includes('Vast.ai ✓') === true && !keys.line.includes('could not be read'))
+    check(width + ': a volume-only failure does not make the machine count incomplete', list()!.groups.find(group => group.id === 'host:running')?.status.startsWith('1 model · $') === true)
+    check(width + ': the list names the unread weights disks and that storage may still bill', screen().includes('weights disks unread; storage may still bill'))
+    await pick('pods'); await step('paid-pods')
     await choose('vendor-error:vast'); await step('door-vendor-error'); await capture('detail')
     if (question?.rows?.some(row => row.value === 'retry')) {
       vast.state.failNext = null

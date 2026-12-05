@@ -10,6 +10,7 @@ import { llmhostFixture } from '../providers/lib/llmhostFixture.ts'
 import { runpodFixture, fakeSshRunner } from './runpodFixture.mjs'
 import { gridToPng } from '../ui/gridToPng.ts'
 import { vshotBudgetMs } from '../lib/captureDriver.ts'
+import { hostListAction, hostListShown } from './hostList.ts'
 
 if (!process.env.MERCURY_CONFIG_DIR) throw new Error('A scratch MERCURY_CONFIG_DIR is required')
 const { currentHostRecipes } = await import('../../src/models/hosting/recipesFile.ts')
@@ -80,7 +81,7 @@ try {
   const m = mounted
   const until = async (needle: string) => assert.ok(await waitFor(() => m.screen().includes(needle), 15000), 'screen reaches ' + needle + '\n' + m.screen())
   const heading = async (needle: string) => {
-    if (needle.startsWith('Where should the model run')) { await until('Which model?'); await choose('More options →') }
+    if (needle.startsWith('Where should the model run')) { assert.ok(await hostListShown(m), 'the grouped list opens\n' + m.screen()); assert.ok(await hostListAction(m, 'MORE', 'More options →'), 'MORE offers More options →\n' + m.screen()) }
     assert.ok(await waitFor(() => m.lines().slice(0, 4).join(' ').includes(needle), 15000), 'active screen reaches ' + needle + '\n' + m.screen())
   }
   const select = async (needle: string, key: string = KEY.down) => {
@@ -135,10 +136,10 @@ try {
   await heading('Machine controls'); await choose('Terminate'); await until('Confirm terminate'); await choose('Confirm terminate'); await heading('Keep the weights disk'); await capture('06-terminate-weights')
   check('terminate does not delete pod or disk before keep-or-delete answer', rp.state.deletes === 1 && rp.state.volumeDeletes === 0)
   await choose('Keep the weights disk'); await until('Machine terminated'); check('keep terminates the pod while retaining the billed disk', rp.state.pods.size === 0 && rp.state.volumes.has(kept.id)); await close()
-  open(); await until('Which model?'); await focus('Machines I’m paying for', KEY.up); check('first-screen machine count excludes a volume with no machine but discloses its storage bill', m.screen().includes('Machines I’m paying for · 0') && m.screen().includes('+ weights disks')); await choose('Machines I’m paying for', KEY.up); await until(kept.id); await choose(kept.id); await heading('Delete weights disk?')
+  open(); assert.ok(await hostListShown(m), 'the grouped list opens\n' + m.screen()); check('the list counts no machine for a volume with no machine, and names the kept volume and its monthly bill', !m.screen().includes('RUNNING ·') && m.screen().includes('1 kept volume') && /kept on Runpod EU-NL-1 .*\$[\d.]+\/mo/.test(m.screen())); assert.ok(await hostListAction(m, 'MORE', 'More options →'), 'MORE offers More options →\n' + m.screen()); await until('Where should the model run?'); await choose('Machines I’m paying for'); await until(kept.id); await choose(kept.id); await heading('Delete weights disk?')
   check('Delete warns that the next rental downloads again before removal', m.screen().includes('next rental downloads') && rp.state.volumeDeletes === 0)
   await choose('Cancel'); await close(); check('cancelled Delete leaves the disk intact', rp.state.volumes.has(kept.id))
-  open(); await until('Which model?'); await choose('Machines I’m paying for', KEY.up); await until(kept.id); await choose(kept.id); await heading('Delete weights disk?'); await choose('Confirm Delete'); await until('Weights disk deleted'); await close()
+  open(); assert.ok(await hostListShown(m), 'the grouped list opens\n' + m.screen()); assert.ok(await hostListAction(m, 'MORE', 'More options →'), 'MORE offers More options →\n' + m.screen()); await until('Where should the model run?'); await choose('Machines I’m paying for'); await until(kept.id); await choose(kept.id); await heading('Delete weights disk?'); await choose('Confirm Delete'); await until('Weights disk deleted'); await close()
   check('confirmed Delete removes and verifies the live disk', !rp.state.volumes.has(kept.id) && rp.state.volumeDeletes === 1 && volumes.readKeptVolume(kept.id)?.state === 'gone')
   const nemotron = table.find(row => row.id === 'nemotron35-super-gguf-rtx-pro-6000')!
   let nextConfirm: any

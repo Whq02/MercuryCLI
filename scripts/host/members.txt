@@ -87,3 +87,6 @@ prove-loopback-only.ts
 prove-host-runner-output.ts
 prove-llamacpp-release-pin.ts
 prove-ollama-release-pin.ts
+prove-modal-drive.ts
+prove-modal-wake-turn.ts
+prove-llmhost-groups.ts

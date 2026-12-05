@@ -6,6 +6,7 @@ import { llmhostFixture } from '../providers/lib/llmhostFixture.ts'
 import { runpodFixture } from './runpodFixture.mjs'
 import { vastFixture } from './vastFixture.mjs'
 import type { LlmHostQuestion } from '../../src/models/llm-host/index.ts'
+import { cursorLine, hostListHeading, hostListPick, hostListSettled } from './hostList.ts'
 
 if (!process.env.MERCURY_CONFIG_DIR) throw new Error('A scratch MERCURY_CONFIG_DIR is required')
 pinSourceRef()
@@ -52,7 +53,8 @@ try {
     mounted = await mountOffscreen(React.createElement(AppStateProvider, {}, React.createElement(ThemeProvider, {}, React.createElement(Box, { flexDirection: 'column', width, height }, React.createElement(SettingsPopupSlot)))), width, height)
     const screen = () => mounted!.screen()
     const flat = () => screen().replace(/[│\s]+/g, ' ')
-    const step = async (name: string) => assert.ok(await waitFor(() => question?.step === name && screen().includes(question.title.slice(0, 20)), 15000), name + '\n' + screen())
+    const step = async (name: string) => assert.ok(await waitFor(() => question?.step === name && (name === 'door-models' ? hostListSettled(question.list) && cursorLine(mounted!) !== '' : screen().includes(question.title.slice(0, 20))), 15000), name + '\n' + screen())
+    const list = () => question?.step === 'door-models' ? question.list : undefined
     const open = async () => { popup.openSettingsPopup(llmHostPopupRequest((ask, emit, signal) => implementation(plan => { question = plan; return ask(plan) }, event => { notices.push(event.words); emit(event) }, signal))); await step('door-models') }
     const close = async () => { mounted!.push(KEY.esc); assert.ok(await waitFor(() => !popup.isSettingsPopupOpen(), 5000), `${label}: settings popup did not close within 5000ms after Esc; check popup close`) }
     const selected = () => mounted!.lines().find(line => line.includes('› ')) ?? ''
@@ -68,7 +70,7 @@ try {
     await open()
     const before = reads()
     assert.ok(before > 0, `${label}: opening door-models sent 0 requests to vendor fixture; check host vendor read`)
-    await choose('bank'); await step('door-bank')
+    assert.ok(await hostListHeading(mounted!, list, 'host:bank'), 'BANK\'s heading opens the Bank\n' + screen()); await step('door-bank')
     const afterBank = reads()
     assert.equal(afterBank, before + 1, label + ' checks volumes independently of the rejected machine read, once')
     assert.equal(notices.length, 0, label + ' has one summary, not a second raw volume notice')
@@ -77,7 +79,7 @@ try {
     await choose('vendor-error:' + vendor); await step('door-vendor-error')
     assert.ok(question!.found.includes('HTTP 401'), `${label}: door-vendor-error detail missing HTTP 401 status (found=${question!.found.slice(0, 140)}); check vendor error view`)
     assert.ok(!question!.found.includes('fixture-rejected'), `${label}: door-vendor-error detail leaked raw rejected API key; check vendor error redaction`)
-    await close(); await open(); await choose('pods'); await step('paid-pods')
+    await close(); await open(); assert.ok(await hostListPick(mounted!, list, 'pods'), 'RUNNING offers Machines I’m paying for\n' + screen()); await step('paid-pods')
     assert.equal(reads(), afterBank, label + ' paid list must not retry either rejected operation until the credential changes')
     assert.ok(question!.found.includes(label + ': unread'), `${label}: paid-pods summary missing '${label}: unread' status (found=${question!.found.slice(0, 140)}); check paid-pods summary`)
     assert.equal(notices.length, 0)
@@ -91,7 +93,7 @@ try {
     }
     await close()
     saveVendorKey(vendor, fixture.key)
-    await open(); await choose('bank'); await step('door-bank')
+    await open(); assert.ok(await hostListHeading(mounted!, list, 'host:bank'), 'BANK\'s heading opens the Bank\n' + screen()); await step('door-bank')
     assert.ok(reads() > before, `${label}: saving valid vendor key did not resume volume reads (reads=${reads()}, before=${before}); check vendor read cache invalidation`)
     assert.ok(!question!.found.includes('could not be read'), `${label}: door-bank still showed 'could not be read' after saving valid key; check vendor read cache`)
     await close(); mounted.unmount(); mounted = undefined

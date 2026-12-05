@@ -45,6 +45,7 @@ import { getContextWindowForModel, getModelMaxOutputTokens } from '../../facts/c
 import { hostNeedsReasoningBack, hostReplyCeiling, hostRequestFacts, shapeHostExtras } from './hostRequest.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
+import { hostWaking } from '../../hosting/wake.js'
 
 export const compatSlotLaneProfile: CompatLaneProfile = {
   lane: 'openai-compat',
@@ -210,6 +211,14 @@ export async function* compatCallModel(params: CallModelParams): CallModelStream
   if (deadBefore !== undefined) {
     yield createAssistantAPIErrorMessage({ content: deadBefore, error: 'server_error', errorDetails: 'host-engine-dead' })
     return
+  }
+  const waking = await hostWaking(endpoint, resolveCompatApiKey(hostEnv(), endpoint.name)?.key, params.signal)
+  if (waking) {
+    params.options.onWait?.(waking.wait)
+    const woke = await waking.awake(params.signal)
+    params.options.onWait?.(null)
+    if (!woke && !params.signal.aborted) yield createAssistantAPIErrorMessage({ content: waking.lateWords, error: 'server_error', errorDetails: 'host-waking' })
+    if (!woke) return
   }
   const startedAt = performance.now()
   for await (const event of compatChatCallModel(profile, params)) {

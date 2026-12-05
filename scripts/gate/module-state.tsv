@@ -1846,9 +1846,10 @@ src/models/hosting/boxes.ts	boxNameSchema	process	module	Load-time definition sh
 src/models/hosting/boxes.ts	boxSchema	process	module	Load-time definition shared by all callers
 src/models/hosting/boxes.ts	engineKind	process	module	Load-time definition shared by all callers
 src/models/hosting/costs.ts	HOST_UNBILLED_STATUSES	process	module	Load-time lookup with no local writer
-src/models/hosting/door.ts	STAMP_RANK	process	module	Load-time table with no local writer
 src/models/hosting/door.ts	initialModels	process	module	WeakMap attaching initial model string to transient Ask callback object
 src/models/hosting/door.ts	legacyAsks	process	module	WeakSet marking transient Ask callback objects as legacy door re-entry
+src/models/hosting/doorList.ts	ORDER	process	module	load-time data; no local writer
+src/models/hosting/doorList.ts	STAMP	process	module	load-time data; no local writer
 src/models/hosting/download.ts	keptStall	process	module	Load-time table with no local writer
 src/models/hosting/fastLoad.ts	BANK_KEYS	process	module	Load-time list with no local writer
 src/models/hosting/ggufHeader.ts	SCALAR_SIZE	process	module	Load-time table with no local writer
@@ -1929,6 +1930,7 @@ src/models/hosting/tune.ts	preferenceSchema	process	module	Load-time definition 
 src/models/hosting/tune.ts	retuning	process	module	in-flight remote engine retune lock set for current process.pid keyed by host pod id
 src/models/hosting/tune.ts	thinkingRank	process	module	Load-time list with no local writer
 src/models/hosting/vendors/client.ts	HOST_VENDORS	process	module	Load-time list with no local writer
+src/models/hosting/vendors/client.ts	VENDOR_SETUPS	process	module	load-time data; no local writer
 src/models/hosting/vendors/digitalocean.ts	idSchema	process	module	Load-time definition shared by all callers
 src/models/hosting/vendors/digitalocean.ts	keySchema	process	module	Load-time definition shared by all callers
 src/models/hosting/vendors/digitalocean.ts	podSchema	process	module	Load-time definition shared by all callers
@@ -1958,6 +1960,17 @@ src/models/hosting/vendors/lambda.ts	idSchema	process	module	Load-time definitio
 src/models/hosting/vendors/lambda.ts	instanceSchema	process	module	Load-time definition shared by all callers
 src/models/hosting/vendors/lambda.ts	keySchema	process	module	Load-time definition shared by all callers
 src/models/hosting/vendors/lambda.ts	typeSchema	process	module	Load-time definition shared by all callers
+src/models/hosting/vendors/modal.ts	GPUS	process	module	load-time data; no local writer
+src/models/hosting/vendors/modal.ts	MODAL_CLI_PINS	process	module	load-time data; no local writer
+src/models/hosting/vendors/modal.ts	PYTHONS	process	module	load-time data; no local writer
+src/models/hosting/vendors/modal.ts	WORDS	process	module	load-time data; no local writer
+src/models/hosting/vendors/modal.ts	appSchema	process	module	module definition evaluated once
+src/models/hosting/vendors/modal.ts	fileSchema	process	module	module definition evaluated once
+src/models/hosting/vendors/modal.ts	proxySchema	process	module	module definition evaluated once
+src/models/hosting/vendors/modal.ts	reportSchema	process	module	module definition evaluated once
+src/models/hosting/vendors/modal.ts	serverSchema	process	module	module definition evaluated once
+src/models/hosting/vendors/modal.ts	statsSchema	process	module	module definition evaluated once
+src/models/hosting/vendors/modal.ts	volumeSchema	process	module	module definition evaluated once
 src/models/hosting/vendors/runpodOnly.ts	runpodClients	process	module	exported WeakMap mapping HostVendor wrappers to underlying RunpodClient
 src/models/hosting/vendors/vast.ts	VAST_GPU_NAMES	process	module	Load-time table with no local writer
 src/models/hosting/vendors/vast.ts	idSchema	process	module	Load-time definition shared by all callers

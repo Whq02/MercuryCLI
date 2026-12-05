@@ -7,6 +7,7 @@ import { KEY, mountOffscreen, waitFor, type Mounted } from '../lib/settingsPopup
 import { llmhostFixture } from '../providers/lib/llmhostFixture.ts'
 import { runpodFixture, liveCatalogue } from './runpodFixture.mjs'
 import { gridToPng } from '../ui/gridToPng.ts'
+import { hostListAction, hostListShown } from './hostList.ts'
 
 if (!process.env.MERCURY_CONFIG_DIR) throw new Error('A scratch MERCURY_CONFIG_DIR is required')
 const option = (name: string) => { const at = process.argv.indexOf(name); return at < 0 ? undefined : process.argv[at + 1] }
@@ -82,8 +83,8 @@ try {
   m = await mountOffscreen(React.createElement(AppStateProvider, {}, React.createElement(ThemeProvider, {}, React.createElement(Box, { flexDirection: 'column', width: 120, height: 44 }, React.createElement(SettingsPopupSlot)))), 120, 44)
   const screen = async (text: string) => {
     if (text === 'Where should the model run?') {
-      assert.ok(await waitFor(() => m!.screen().includes('Which model?'), 15000), m!.screen())
-      await choose('More options →')
+      assert.ok(await hostListShown(m!), 'the grouped list opens\n' + m!.screen())
+      assert.ok(await hostListAction(m!, 'MORE', 'More options →'), 'MORE offers More options →\n' + m!.screen())
     }
     assert.ok(await waitFor(() => m!.screen().includes(text), 15000), text + '\n' + m!.screen() + '\n' + daemonLog)
   }

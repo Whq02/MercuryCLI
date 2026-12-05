@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import './fixtures/loopbackFetch.ts'
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -159,6 +159,8 @@ async function makeWorld(size: string): Promise<World> {
   const bin = join(root, 'bin')
   const state = join(root, 'state')
   for (const dir of [home, userHome, cwd, bin, state, join(userHome, 'Library', 'LaunchAgents'), join(userHome, 'Applications'), join(userHome, 'Downloads')]) mkdirSync(dir, { recursive: true })
+  copyFileSync(join(REPO, 'scripts', 'tensorfold', 'fixtures', 'bin', 'tensorfold'), join(bin, 'tensorfold'))
+  chmodSync(join(bin, 'tensorfold'), 0o755)
   seedFirstRun(home, [cwd])
   writeFileSync(join(home, 'settings.json'), JSON.stringify({ view: { reducedMotion: true }, activity: { tips: { enabled: false } } }))
   writeFileSync(join(cwd, 'README.md'), 'a fixture folder for the local set-up drive\n')
@@ -179,6 +181,8 @@ function childEnv(world: World): NodeJS.ProcessEnv {
     MERCURY_LOCAL_PROBE_TARGETS: `ollama=http://127.0.0.1:${world.port}`,
     OLLAMA_HOST: `127.0.0.1:${world.port}`,
     FAKE_OLLAMA_BIN: world.bin,
+    FAKE_TENSORFOLD_BUN: process.execPath,
+    FAKE_TENSORFOLD_SCRIPT: join(REPO, 'scripts', 'tensorfold', 'fixtures', 'fake-tensorfold.ts'),
     FAKE_OLLAMA_STATE: world.state,
     FAKE_OLLAMA_BUN: process.execPath,
     FAKE_OLLAMA_SCRIPT: SERVER,
@@ -400,7 +404,7 @@ async function drive(size: string): Promise<void> {
     { atTick: 999, requireAwait: true, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, minTick: 3, awaitSettleTicks: 2, data: '\r' },
     { requireAwait: true, awaitText: 'Type a prompt', minTick: 5, awaitSettleTicks: 3, awaitStableTicks: 2, data: COMMAND },
     { requireAwait: true, awaitText: `❯ ${COMMAND}`, awaitStableTicks: 2, data: '\r' },
-    { requireAwait: true, awaitText: 'OLLAMA ·', awaitPattern: LIST_READ, awaitStableTicks: 3, mark: 'list', data: HOME },
+    { requireAwait: true, awaitText: `${LIST_CURSOR} RUNNING HERE ·`, awaitPattern: LIST_READ, awaitStableTicks: 3, mark: 'list', data: HOME },
     { requireAwait: true, awaitText: `${LIST_CURSOR} RUNNING HERE ·`, awaitSettleTicks: 1, data: DOWN },
     { requireAwait: true, awaitText: `${LIST_CURSOR} BANK ·`, awaitSettleTicks: 1, data: DOWN },
     { requireAwait: true, awaitText: `${LIST_CURSOR} HUGGING FACE ·`, awaitSettleTicks: 1, data: DOWN },
