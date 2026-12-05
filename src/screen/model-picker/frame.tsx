@@ -3,7 +3,8 @@ import { useState } from 'react'
 import { Box, Text } from '../themedRenderer.js'
 import { MenuFilterLine } from '../widgets/menuFold.js'
 import { FAINT, IVORY } from '../theme/mercuryPalette.js'
-import { truncateStartToWidth } from '../../platform/text/truncate.js'
+import { truncateStartToWidth, truncateToWidth } from '../../platform/text/truncate.js'
+import { stringWidth } from '../renderer/stringWidth.js'
 import { useLayoutPublish } from '../effects/effects.js'
 import type { PaneWindow } from '../widgets/geometry.js'
 import { framedPickerLegend } from '../../models/facts/modelPickerFooter.js'
@@ -11,6 +12,16 @@ import { headingWords, moreLineWords, type FoldState, type PickerLine, type Prov
 import type { ModelChoice, PickerFrame } from './choice.js'
 
 type Folds = Record<string, FoldState>
+
+function fitClauses(text: string, width: number): string {
+  if (stringWidth(text) <= width) return text
+  const clauses = text.split(' · ')
+  for (let count = clauses.length - 1; count > 0; count--) {
+    const kept = clauses.slice(0, count).join(' · ') + ' …'
+    if (stringWidth(kept) <= width) return kept
+  }
+  return truncateToWidth(text, width)
+}
 
 export function useFramedFolds(frame: PickerFrame | undefined): Folds | undefined {
   const groups = frame?.groups.join('\n')
@@ -55,7 +66,8 @@ export function useFramePublish({ frame, focusedLine, headings, filterFocus, fil
         ? headingWords(headings?.[focusedLine.group], focusedLine.group, { live: focusedLine.live, ...(focusedLine.matched !== undefined ? { matched: focusedLine.matched, total: focusedLine.total ?? 0 } : {}) })
         : focusedLine.kind === 'more' ? moreLineWords(focusedLine.hidden, focusedLine.reach) : ''
   useLayoutPublish(() => { frame?.onLegend(legend) }, [legend, frame?.onLegend])
-  useLayoutPublish(() => { frame?.onLine?.(line) }, [line, frame?.onLine])
+  const fitted = frame === undefined ? '' : fitClauses(line, frame.width)
+  useLayoutPublish(() => { frame?.onLine?.(fitted) }, [fitted, frame?.onLine])
   useLayoutPublish(() => { frame?.onFilter?.(filter) }, [filter, frame?.onFilter])
 }
 

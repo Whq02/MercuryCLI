@@ -1,5 +1,5 @@
 import type { LlmHostList, LlmHostListGroup, LlmHostListRow } from '../llm-host/index.js'
-import { HOST_REFRESH_CHORD, hostPaidPodWords, hostVendorKeysWords } from '../../commands/llmhost/words.js'
+import { HOST_REFRESH_CHORD, LLM_HOST_WORDS, hostPaidPodWords, hostVendorKeysWords } from '../../commands/llmhost/words.js'
 import { fmtCtx } from '../../screen/model-picker/choice.js'
 import { formatDuration } from '../../platform/text/format.js'
 import { BOX_RECIPES, boxFitWords, fitsBox } from './boxRecipes.js'
@@ -17,9 +17,10 @@ import { recipeFits, type HostRecipe } from './recipes.js'
 import type { PrivateHostRecipes } from './recipesFile.js'
 import type { HostOffer, HostPod } from './runpod.js'
 import type { HostRecord } from './store.js'
-import { hfRowLabel, HF_NOT_CHAT_WORDS, type HfModel } from './hfRecipes.js'
+import { hfRowLabel, HF_NOT_CHAT_WORDS, HF_OFFLINE_WORDS, type HfModel } from './hfRecipes.js'
 import { PRIVATE_RECIPES_ROW } from './privateRecipes.js'
 import { HOST_VENDORS, vendorKey, vendorLabel, type HostVendorId } from './vendors/client.js'
+import { HOST_VENDOR_INFO, type HostKeptVolume, type HostSpend, type HostVendor } from './vendors/vendor.js'
 import { VAST_GPU_NAMES } from './vendors/vast.js'
 
 export const HOST_SCREEN_READ_MS = 45_000
@@ -27,10 +28,10 @@ const ROWS_SHOWN = 5
 const ORDER: readonly string[] = ['runpod', 'vast', 'modal', 'lambda', 'hyperstack', 'verda', 'digitalocean', 'huggingface']
 
 export type DoorBox = Pick<HostBox, 'name' | 'kind' | 'os' | 'memoryGb' | 'unifiedMemory' | 'gpus' | 'engines'> & { models?: readonly string[] }
-export type DoorPod = HostPod & { vendor: HostVendorId }
+export type DoorPod = HostPod & { vendor: HostVendorId; stateWords?: ReturnType<NonNullable<HostVendor['stateWords']>>; spent?: HostSpend }
 type ReadState = 'reading' | 'answered' | 'failed' | 'silent'
-export type DoorRead = { state: ReadState; offers: readonly HostOffer[]; shapes: readonly HostOffer[]; status?: number }
-export type DoorMachines = { state: ReadState; pods: readonly DoorPod[] }
+export type DoorRead = { state: ReadState | 'setup'; offers: readonly HostOffer[]; shapes: readonly HostOffer[]; status?: number }
+export type DoorMachines = { state: ReadState; pods: readonly DoorPod[]; volumes?: readonly HostKeptVolume[] }
 export type DoorSearch = { query: string; state: 'fetching' | 'ready' | 'offline'; models: readonly HfModel[]; words?: string }
 interface DoorListFacts {
   reads: ReadonlyMap<HostVendorId, DoorRead>
@@ -96,14 +97,15 @@ function vendorRows(vendor: HostVendorId, read: DoorRead, facts: DoorListFacts):
     const offer = read.offers.filter(item => doorTitle(item.recipe) === name).sort((a, b) => a.price - b.price)[0]
     if (offer) {
       const recipe = offer.recipe
-      const arrival = weights(vendor, offer, facts.kept)
+      const remote = facts.machines.get(vendor)?.volumes?.find(volume => volume.model === recipe.model && volume.bytes > 0)
+      const arrival = remote ? { cell: 'kept volume · ' + bytesWords(remote.bytes), words: 'kept on ' + vendorLabel(vendor) + ' volume ' + remote.name + ' · ' + bytesWords(remote.bytes) } : weights(vendor, offer, facts.kept)
       const place = offer.dataCenter ?? (offer.machineId ? 'machine ' + offer.machineId : undefined)
-      inStock.push({ offer, entry: row('open:' + vendor + ':' + recipe.id, name, [name + ' on ' + label, needs(recipe), ...(place ? [place] : []), arrival.words, ...tokens(window(recipe)), hourly(offer.price)].join(' · '), 'open the model', { needs: needs(recipe), weights: arrival.cell, ctx: ctx(window(recipe)), price: hourly(offer.price) }) })
+      inStock.push({ offer, entry: row('open:' + vendor + ':' + recipe.id, name, [name + ' on ' + label, ...(place ? [place] : []), ...tokens(window(recipe)), arrival.words, needs(recipe), hourly(offer.price)].join(' · '), 'open the model', { needs: needs(recipe), weights: arrival.cell, ctx: ctx(window(recipe)), price: hourly(offer.price) }) })
       continue
     }
     const known = read.shapes.filter(item => doorTitle(item.recipe) === name).sort((a, b) => a.price - b.price)[0]?.recipe ?? (vendor === 'vast' ? facts.recipes.find(recipe => doorTitle(recipe) === name && vastCarries(recipe)) : undefined)
     if (!known) continue
-    outOfStock.push({ ...row('watch:' + vendor + ':' + known.id, name, [name + ' on ' + label, needs(known), 'out of stock now', 'a watch rents it at your price ceiling when stock appears'].join(' · '), 'watch for stock', { needs: needs(known), weights: 'out of stock · ↵ watches', ctx: ctx(window(known)) }), dim: true })
+    outOfStock.push({ ...row('watch:' + vendor + ':' + known.id, name, [name + ' on ' + label, ...tokens(window(known)), 'out of stock now', 'a watch rents it at your price ceiling when stock appears', needs(known)].join(' · '), 'watch for stock', { needs: needs(known), weights: 'out of stock · ↵ watches', ctx: ctx(window(known)) }), dim: true })
   }
   inStock.sort((a, b) => a.offer.price - b.offer.price)
   return { rows: shown([...inStock.map(item => item.entry), ...outOfStock]), stock: inStock.length }
@@ -113,24 +115,28 @@ function vendorGroup(vendor: HostVendorId, facts: DoorListFacts): LlmHostListGro
   const id = groupOf(vendor)
   const name = vendor === 'huggingface' ? 'HUGGING FACE ENDPOINTS' : vendorLabel(vendor).toUpperCase()
   const signIn = vendor === 'huggingface'
+  const info = HOST_VENDOR_INFO[vendor]
+  const credential = info.keyWord.endsWith('key') ? 'key' : info.keyWord
   const read = facts.reads.get(vendor)
   if (read === undefined) {
-    const status = signIn ? 'not signed in — ↵ signs in' : 'no key — ↵ attaches one'
-    return { id, name, status, act: { value: 'connect:' + vendor, words: signIn ? 'sign in' : 'attach a key' }, folded: true, rows: [] }
+    const status = signIn ? 'not signed in — ↵ signs in' : 'no ' + credential + ' — ↵ attaches one'
+    return { id, name, status, act: { value: 'connect:' + vendor, words: signIn ? 'sign in' : 'attach a ' + credential }, folded: true, rows: [] }
   }
-  const connected = signIn ? 'signed in' : 'key connected'
+  const connected = signIn ? 'signed in' : credential + ' connected'
+  if (read.state === 'setup') return { id, name, status: connected + ' · ' + vendorLabel(vendor) + '’s tool is not installed — ↵ installs it', act: { value: 'connect:' + vendor, words: 'install its tool' }, rows: [] }
   if (read.state === 'reading') return { id, name, status: connected + ' · reading stock and prices…', rows: [] }
   if (read.state === 'silent') return { id, name, status: 'did not answer in ' + seconds(facts.readMs) + ' — ' + retry + ' · ↵ shows why', act: { value: 'why:' + vendor, words: 'show why' }, rows: [] }
   if (read.state === 'failed') {
     const refused = read.status === 401 || read.status === 403
-    if (refused && !signIn) return { id, name, status: 'key refused (HTTP ' + read.status + ') — ↵ replaces the key', act: { value: 'key:' + vendor, words: 'replace the key' }, rows: [] }
+    if (refused && !signIn) return { id, name, status: credential + ' refused (HTTP ' + read.status + ') — ↵ replaces it', act: { value: 'key:' + vendor, words: 'replace the ' + credential }, rows: [] }
     const what = (refused ? 'sign-in refused' : 'could not be read') + (read.status ? ' (HTTP ' + read.status + ')' : '')
     return { id, name, status: what + ' — ' + retry + ' · ↵ shows why', act: { value: 'why:' + vendor, words: 'show why' }, rows: [] }
   }
   const { rows, stock } = vendorRows(vendor, read, facts)
-  const volumes = facts.kept.filter(volume => volume.state === 'kept' && (vendor === 'vast' ? volume.kind === 'vast' : vendor === 'runpod' && volume.kind !== 'vast')).length
+  const volumes = (facts.machines.get(vendor)?.volumes?.filter(volume => volume.bytes > 0).length ?? 0) + facts.kept.filter(volume => volume.state === 'kept' && (vendor === 'vast' ? volume.kind === 'vast' : vendor === 'runpod' && volume.kind !== 'vast')).length
+  const kept = volumes ? [plural(volumes, 'kept volume')] : []
   const count = rows.length ? stock + ' of ' + plural(rows.length, 'model') + ' in stock' : 'none of Mercury’s models fits what it offers now'
-  return { id, name, status: [connected, count, ...(volumes ? [plural(volumes, 'kept volume')] : [])].join(' · '), rows }
+  return { id, name, status: (info.heading ? [connected, ...kept, info.heading] : [connected, count, ...kept]).join(' · '), rows }
 }
 
 function machineRow(pod: DoorPod, facts: DoorListFacts, now: number): LlmHostListRow {
@@ -139,9 +145,11 @@ function machineRow(pod: DoorPod, facts: DoorListFacts, now: number): LlmHostLis
   const started = Date.parse(record?.startedAt ?? pod.startedAt ?? pod.createdAt)
   const age = Number.isFinite(started) ? ' ' + elapsed(Math.max(0, now - started)) : ''
   const setup = record && ['queued', 'starting', 'running'].includes(record.jobState ?? '') ? 'setting up' + (record.step ? ' · ' + record.step : '') : undefined
-  const state = pod.status === 'RUNNING' ? setup ?? 'running' + age : pod.status === 'EXITED' ? pod.vendor === 'huggingface' ? 'paused · no compute bills' : 'stopped · disk bills' : pod.status.toLowerCase() + age
+  const told = pod.stateWords
+  const state = setup ?? (told ? told.state + (hostPodBills(pod) ? age : '') : pod.status === 'RUNNING' ? 'running' + age : pod.status === 'EXITED' ? 'stopped · disk bills' : pod.status.toLowerCase() + age)
+  const spent = pod.spent ? ['$' + pod.spent.usd.toFixed(2) + ' billed through ' + new Date(pod.spent.through).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })] : []
   const value = 'pod:' + (pod.vendor === 'runpod' ? pod.id : pod.vendor + ':' + pod.id)
-  return row(value, recipe ? doorTitle(recipe) : pod.name, hostPaidPodWords(pod, record, now), 'open its controls', { needs: vendorLabel(pod.vendor) + (recipe ? ' · ' + hostShape(recipe) : ''), weights: state, ctx: ctx(recipe ? window(recipe) : undefined), price: hostPodBills(pod) ? hourly(pod.cost) : '$0 now' })
+  return row(value, recipe ? doorTitle(recipe) : pod.name, told ? [...new Set([told.words, pod.id, pod.name])].concat(spent).join(' · ') : hostPaidPodWords(pod, record, now), 'open its controls', { needs: vendorLabel(pod.vendor) + (recipe ? ' · ' + hostShape(recipe) : ''), weights: state, ctx: ctx(recipe ? window(recipe) : undefined), price: hostPodBills(pod) ? hourly(pod.cost) : '$0 now' })
 }
 
 function watchRow(record: HostRecord, facts: DoorListFacts): LlmHostListRow {
@@ -160,13 +168,13 @@ function runningGroup(facts: DoorListFacts): LlmHostListGroup | undefined {
   const now = Date.now()
   const billing = pods.filter(hostPodBills)
   const status = [
-    pods.length ? plural(pods.length, 'machine') : 'nothing running',
-    ...(billing.length ? [hourly(billing.reduce((sum, pod) => sum + pod.cost, 0)) + ' now', '~$' + hostSpendSoFar(billing, now).toFixed(2) + ' so far + storage'] : []),
-    ...(facts.watches.length ? [plural(facts.watches.length, 'watch', 'watches')] : []),
+    pods.length ? plural(pods.length, 'model') : 'nothing running',
     ...unread.map(label => label + ' unread'),
+    ...(billing.length ? [hourly(billing.reduce((sum, pod) => sum + pod.cost, 0)) + ' now', '~$' + billing.reduce((sum, pod) => sum + (pod.spent?.usd ?? hostSpendSoFar([pod], now)), 0).toFixed(2) + ' so far + storage'] : []),
+    ...(facts.watches.length ? [plural(facts.watches.length, 'watch', 'watches')] : []),
     ...(reading.length ? ['reading ' + reading.join(', ') + '…'] : []),
   ]
-  const rows = [...pods.map(pod => machineRow(pod, facts, now)), ...facts.watches.map(record => watchRow(record, facts)), action('pods', 'Machines and disks I’m paying for →', 'Every machine, endpoint, cluster, weights disk and stock watch in your connected accounts', 'open the list')]
+  const rows = [...pods.map(pod => machineRow(pod, facts, now)), ...facts.watches.map(record => watchRow(record, facts)), action('pods', LLM_HOST_WORDS.paid + ' →', 'Every machine, endpoint, cluster, weights disk and stock watch in your connected accounts', 'open the list')]
   return { id: 'host:running', name: 'RUNNING', status: status.join(' · '), rows }
 }
 
@@ -179,7 +187,7 @@ function computersGroup(facts: DoorListFacts): LlmHostListGroup {
     const service = readBoxService(box.name)
     const serving = service?.recipe === recipe.id && service.state === 'running' ? 'serving · port ' + (service.localPort ?? service.port) : undefined
     const fit = boxFitWords(recipe, box as HostBox)
-    const entry = row('box:' + box.name + ':' + recipe.id, recipe.label, [recipe.label + ' on ' + boxName(box), fit, 'download ~' + recipe.downloadGb + ' GB', ...tokens(recipe.contextPerSlot)].join(' · '), 'start it', { needs: boxName(box) + ' · ' + Math.round(box.memoryGb) + ' GB', weights: serving ?? (fits ? 'fits · pulls ' + recipe.downloadGb + ' GB' : fit), ctx: ctx(recipe.contextPerSlot), price: '$0.00/hr' })
+    const entry = row('box:' + box.name + ':' + recipe.id, recipe.label, [recipe.label + ' on ' + boxName(box), ...tokens(recipe.contextPerSlot), fit, 'download ~' + recipe.downloadGb + ' GB'].join(' · '), 'start it', { needs: boxName(box) + ' · ' + Math.round(box.memoryGb) + ' GB', weights: serving ?? (fits ? 'fits · pulls ' + recipe.downloadGb + ' GB' : fit), ctx: ctx(recipe.contextPerSlot), price: '$0.00/hr' })
     return { fits, entry: fits ? entry : { ...entry, dim: true } }
   })).sort((a, b) => Number(b.fits) - Number(a.fits))
   const first = facts.boxes[0]!
@@ -197,12 +205,13 @@ function bankGroup(facts: DoorListFacts): LlmHostListGroup {
   const rows = recipes.flatMap(recipe => {
     const state = bankState(recipe, folder)
     const volume = facts.kept.find(entry => entry.state !== 'gone' && matchesVolume(entry, recipe))
+    const remote = [...facts.machines].find(([, read]) => read.volumes?.some(kept => kept.model === recipe.model && kept.bytes > 0))?.[0]
     const partial = !state.banked && state.files > 0 && state.missing < state.files
-    if (!state.banked && !partial && !volume) return []
+    if (!state.banked && !partial && !volume && !remote) return []
     if (state.banked) bytes += state.bytes
     const held = state.banked ? bytesWords(state.bytes) + ' · ' + (state.error ? 'check failed' : state.verifiedAt ? 'checked ' + new Date(state.verifiedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : 'not checked') : partial ? (state.files - state.missing) + ' of ' + state.files + ' files' : sizeWords(recipe.weightsGb) + ' · not on this drive'
-    const where = volume ? (volume.state === 'kept' ? 'kept on ' : volume.state + ' on ') + (volume.kind === 'vast' ? 'Vast.ai machine ' + volume.machineId : 'Runpod ' + volume.dataCenter) : 'on this drive only'
-    return [row('banked:' + recipe.id, titled(recipe), [titled(recipe), held, where, ...(volume ? [volumePrice(volume)] : [])].join(' · '), 'open the Bank', { needs: held, weights: where, price: volume ? volumePrice(volume).replace('/month', '/mo') : '' })]
+    const where = volume ? (volume.state === 'kept' ? 'kept on ' : volume.state + ' on ') + (volume.kind === 'vast' ? 'Vast.ai machine ' + volume.machineId : 'Runpod ' + volume.dataCenter) : remote ? 'kept on ' + vendorLabel(remote) : 'on this drive only'
+    return [row('banked:' + recipe.id, titled(recipe), [titled(recipe), held, where, ...(volume ? [volumePrice(volume)] : [])].join(' · '), 'open the Bank', { needs: held, weights: where, price: volume ? volumePrice(volume).split(' + ')[0]!.replace('/month', '/mo') : '' })]
   })
   const free = bankFree(folder)
   return { id, name: 'BANK', status: [shortFolder(folder), plural(rows.length, 'model'), ...(bytes ? [bytesWords(bytes)] : []), ...(free === undefined ? [] : [bytesWords(free) + ' free'])].join(' · '), rows: shown(rows) }
@@ -226,7 +235,7 @@ function modelsGroup(facts: DoorListFacts): LlmHostListGroup {
   const titles = [...new Set(facts.recipes.filter(doorListed).map(doorTitle))]
   const rows = titles.map(name => {
     const recipe = facts.recipes.filter(entry => doorListed(entry) && doorTitle(entry) === name).sort((a, b) => rankOf(a) - rankOf(b))[0]!
-    return row(name, name, [name, needs(recipe), ...tokens(window(recipe)), 'attach a vendor key to see where it is in stock and its price'].join(' · '), 'open the model', { needs: needs(recipe), ctx: ctx(window(recipe)) })
+    return row(name, name, [name, ...tokens(window(recipe)), needs(recipe), 'attach a vendor key to see where it is in stock and its price'].join(' · '), 'open the model', { needs: needs(recipe), ctx: ctx(window(recipe)) })
   })
   return { id: 'host:models', name: 'MODELS', status: 'attach a key to see stock and prices', rows: shown(rows) }
 }
@@ -245,7 +254,7 @@ function searchGroup(search: DoorSearch): LlmHostListGroup | undefined {
 export function searchNote(search: DoorSearch | undefined): string | undefined {
   if (search === undefined) return undefined
   if (search.state === 'fetching') return 'Hugging Face · searching for “' + search.query + '”…'
-  if (search.state === 'offline') return 'Hugging Face · ' + (search.words ?? 'unreachable')
+  if (search.state === 'offline') return search.words ?? HF_OFFLINE_WORDS
   return search.models.length ? undefined : 'Hugging Face · no results for “' + search.query + '”'
 }
 

@@ -6,6 +6,7 @@ import { runpodFixture, liveCatalogue } from './runpodFixture.mjs'
 import { vastFixture } from './vastFixture.mjs'
 import { lambdaFixture } from './lambdaFixture.mjs'
 import { hfFixture } from './hfFixture.mjs'
+import { cursorLine as cursorOf, frameLine as frameOf, hostListFocus, hostListType, lineShows, searchLine as searchOf } from './hostList.ts'
 import type { LlmHostList, LlmHostQuestion, LlmHostRoad } from '../../src/models/llm-host/index.ts'
 
 const home = process.env.MERCURY_CONFIG_DIR
@@ -53,8 +54,8 @@ try {
   const { llmHostPopupRequest } = await import('../../src/commands/llmhost/llmhost.tsx')
   const { createHostRoad } = await import('../../src/models/hosting/index.ts')
   const { runLlmHost } = await import('../../src/models/llm-host/index.ts')
-  const { saveVendorKey, vendorKey } = await import('../../src/models/hosting/vendors/client.ts')
-  const { currentHostRecipes, rememberSessionHostRecipe } = await import('../../src/models/hosting/recipesFile.ts')
+  const { saveVendorKey, vendorClient, vendorKey } = await import('../../src/models/hosting/vendors/client.ts')
+  const { currentHostRecipes, currentPrivateHostRecipes, rememberSessionHostRecipe } = await import('../../src/models/hosting/recipesFile.ts')
   const bank = await import('../../src/models/hosting/bank.ts')
   const { writeKeptVolume } = await import('../../src/models/hosting/volumes.ts')
   const { writeBox } = await import('../../src/models/hosting/boxes.ts')
@@ -86,25 +87,16 @@ try {
   const list = (): LlmHostList | undefined => question?.step === 'door-models' ? question.list : undefined
   const group = (id: string) => list()?.groups.find(entry => entry.id === id)
   const row = (value: string) => list()?.groups.flatMap(entry => entry.rows).find(entry => entry.value === value)
-  const frameLine = (): string => { const all = lines(); const top = all.findIndex(line => line.includes('Mercury · llmhost')); return (all[top + 1] ?? '').replace(/^\s*│\s?/, '').replace(/\s*│\s*$/, '') }
-  const cursorLine = (): string => lines().find(line => line.includes('❯')) ?? ''
-  const searchLine = (): string => lines().find(line => /│\s+\/ /.test(line)) ?? ''
-  const shows = (text: string): boolean => frameLine().startsWith(text.slice(0, Math.min(text.length, width - 12)))
+  const frameLine = (): string => frameOf(mounted!)
+  const cursorLine = (): string => cursorOf(mounted!)
+  const searchLine = (): string => searchOf(mounted!)
+  const shows = (text: string): boolean => lineShows(mounted!, text)
   const headingText = (id: string): string => { const entry = group(id)!; return entry.name + (entry.status ? ' · ' + entry.status : '') }
   const step = async (name: string, ms = 15000): Promise<void> => { assert.ok(await waitFor(() => question?.step === name && screen().includes('Mercury · llmhost'), ms), 'the road reaches ' + name + where + '\n' + screen()); if (name === 'door-models') await waitFor(() => cursorLine() !== '', 5000) }
-  const focus = async (label: string, want: () => boolean): Promise<void> => {
-    for (const key of [KEY.down, KEY.up]) {
-      for (let moves = 0; moves < 90 && !want(); moves++) {
-        const before = cursorLine() + frameLine()
-        mounted!.push(key)
-        if (!await waitFor(() => cursorLine() + frameLine() !== before, 1500)) break
-      }
-    }
-    assert.ok(want(), 'the cursor reaches ' + label + where + '\n' + screen())
-  }
+  const focus = async (label: string, want: () => boolean): Promise<void> => { assert.ok(await hostListFocus(mounted!, want), 'the cursor reaches ' + label + where + '\n' + screen()) }
   const focusRow = (value: string): Promise<void> => focus(value, () => row(value) !== undefined && shows(row(value)!.line))
   const focusHeading = (id: string): Promise<void> => focus(id, () => group(id) !== undefined && shows(headingText(id)))
-  const type = async (text: string): Promise<void> => { mounted!.push(text[0]!); assert.ok(await waitFor(() => searchLine().includes('/ ' + text[0]), 3000), 'the search takes the first letter' + where + '\n' + screen()); if (text.length > 1) mounted!.push(text.slice(1)); assert.ok(await waitFor(() => searchLine().includes('/ ' + text), 3000), 'the search shows ' + text + where + '\n' + screen()) }
+  const type = async (text: string): Promise<void> => { assert.ok(await hostListType(mounted!, text), 'the search shows ' + text + where + '\n' + screen()) }
   const keysShown = (): boolean => [rp.key, vast.key, lambda.key, 'fixture-wrong-lambda-key'].every(key => !screen().includes(key))
   const capture = (name: string): void => {
     check(name + ' has intact borders, no render error and no key on screen', screen().includes('╰') && !screen().includes('RENDER ERROR') && keysShown())
@@ -239,6 +231,11 @@ try {
     await focusRow(runpodRow.value)
     check(columns + '×' + rows + ': a silent vendor says so after the deadline, while RUNPOD’s rows and the cursor stay', await waitFor(() => group('host:vast')?.status === 'did not answer in ' + Math.round(READ_MS / 1000) + ' s — ctrl+u tries again · ↵ shows why', READ_MS + 8000) && shows(runpodRow.line) && group('host:runpod')!.rows.length > 0)
     capture(columns + 'x' + rows + '-vast-silent')
+    check(columns + '×' + rows + ': RUNNING names the unread vendor straight after its count, where a narrow heading keeps it', group('host:running')!.status.startsWith('1 model · Vast.ai unread · ') && lines().some(line => line.includes('RUNNING · 1 model · Vast.ai unread')))
+    await focusRow('pod:fixture-running')
+    const podLine = row('pod:fixture-running')!.line
+    check(columns + '×' + rows + ': the focused line is whole, or ends with … after a whole clause and never inside a figure', frameLine() === podLine || frameLine().endsWith(' …') && podLine.startsWith(frameLine().slice(0, -2) + ' · '))
+    capture(columns + 'x' + rows + '-running-row')
     await focusRow('banked:tiny-bank')
     capture(columns + 'x' + rows + '-bank-row')
     await focusRow(group('host:computers')!.rows[0]!.value)
@@ -251,6 +248,22 @@ try {
     mounted!.unmount(); mounted = undefined
   }
   vast.state.failNext = null
+
+  const { doorList } = await import('../../src/models/hosting/doorList.ts')
+  const { LLM_HOST_WORDS } = await import('../../src/commands/llmhost/words.ts')
+  const hfClient = vendorClient('huggingface', { key: 'fixture-hf-endpoint-key' })
+  const endpoint = (id: string, status: string) => ({ id, name: id, status, cost: 2.4, createdAt: since, startedAt: since, vendor: 'huggingface' as const, stateWords: hfClient.stateWords!({ status, cost: 2.4 }) })
+  const endpoints = doorList({ reads: new Map(), machines: new Map([['huggingface', { state: 'answered' as const, pods: [endpoint('mercury-ep-paused', 'EXITED'), endpoint('mercury-ep-live', 'RUNNING')] }]]), watches: [], records: [], recipes, boxes: [], kept: [], privateFile: currentPrivateHostRecipes(), search: undefined, readMs: READ_MS })
+  const endpointRow = (id: string) => endpoints.groups.find(entry => entry.id === 'host:running')!.rows.find(entry => entry.value === 'pod:huggingface:' + id)!
+  check('RUNNING’s state cell is the vendor’s short state and its line the vendor’s sentence', endpointRow('mercury-ep-paused').weights === 'paused' && endpointRow('mercury-ep-paused').line.startsWith('HF endpoint · paused · no compute bills') && endpointRow('mercury-ep-live').weights.startsWith('running ') && endpointRow('mercury-ep-live').line.startsWith('HF endpoint · $2.40/hr until Pause or Terminate'))
+  for (const [columns, rows] of [[120, 40], [80, 24]] as const) {
+    await mount(columns, rows)
+    popup.openSettingsPopup(llmHostPopupRequest(async ask => { await ask({ step: 'door-models', title: 'Which model?', found: '', willRun: '', search: { placeholder: LLM_HOST_WORDS.listSearch, query: '' }, list: endpoints }); return { ok: false, words: 'Kept things as they are.' } }))
+    check(columns + '×' + rows + ': a paused endpoint reads paused at $0 now, a live one running at its price', await waitFor(() => lines().some(line => line.includes(' paused ') && line.includes('$0 now')) && lines().some(line => line.includes(' running ') && line.includes('$2.40/hr')), 5000))
+    capture(columns + 'x' + rows + '-endpoint-states')
+    await close()
+    mounted!.unmount(); mounted = undefined
+  }
 
   process.env.DEEPINFRA_API_KEY = 'fixture-deepinfra-key'
   assert.ifError(updateSettingsForSource('userSettings', { compatProvider: { 'my-server': { baseUrl: 'http://127.0.0.1:9/v1', label: 'my-server' } } }).error)

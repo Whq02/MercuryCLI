@@ -9,7 +9,6 @@ import { hostRecipeSchema, hostWeightManifestSchema, hostWeightPathSchema, remem
 import { checkGgufAgainstEngine, type GgufEngineCheck } from './ggufHeader.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-export const HF_SEARCH_PLACEHOLDER = 'model name — e.g. deepseek, qwen, glm'
 export const HF_SEARCH_LIMIT = 20
 export const HF_OFFLINE_WORDS = 'Hugging Face is unreachable'
 export const HF_PROOF_WORDS = 'Hugging Face search is off in this environment'

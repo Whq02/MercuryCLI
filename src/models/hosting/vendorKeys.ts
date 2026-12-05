@@ -9,16 +9,16 @@ type Emit = Parameters<LlmHostRoad>[1]
 export const vendorKeyRows = (): { value: string; label: string }[] => HOST_VENDORS.filter(id => vendorKey(id)).map(id => ({ value: 'key:' + id, label: vendorLabel(id) + (id === 'huggingface' ? ' · Sign out with /logins huggingface' : ' · Replace key / Remove key') }))
 export async function checkVendorKey(vendor: HostVendorId, key: string, apiBaseUrl: string | undefined, signal: AbortSignal): Promise<HostVendor | string> {
   let client: HostVendor
-  try { client = vendorClient(vendor, { key, apiBaseUrl }) } catch (error) { return errorMessage(error) }
+  try { client = vendorClient(vendor, { key, apiBaseUrl }) } catch (error) { return errorMessage(error).split(key).join('[redacted]') }
   try {
     await client.checkKey?.(signal)
     await client.pods(signal)
   } catch (error) { return errorMessage(error).split(key).join('[redacted]') }
   return client
 }
-export async function askVendorKey(vendor: HostVendorId, ask: Ask, signal: AbortSignal, card: { apiBaseUrl?: string; willRun: string; failed: string }): Promise<{ key: string; client: HostVendor } | undefined> {
+export async function askVendorKey(vendor: HostVendorId, ask: Ask, signal: AbortSignal, card: { apiBaseUrl?: string; willRun: string; failed: string; found?: string }): Promise<{ key: string; client: HostVendor } | undefined> {
   const info = HOST_VENDOR_INFO[vendor]
-  let found = info.keyHelp
+  let found = card.found ?? info.keyHelp
   let kept: string | undefined
   for (;;) {
     const entered = await ask({ step: vendor + '-key', title: vendorLabel(vendor) + ' ' + info.keyWord, found, willRun: card.willRun, secret: true })
