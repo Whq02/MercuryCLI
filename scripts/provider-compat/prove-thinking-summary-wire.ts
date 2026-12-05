@@ -7,7 +7,7 @@ const DISPLAY = 'src/models/roads/anthropic/thinkingDisplay.ts'
 const HINTS = {
   ask: `change applyThinkingDisplay in ${DISPLAY}, or modelThinkingDisplayDefaultsOmitted in src/models/facts/capabilities.ts`,
   setting: `change resolveThinkingDisplaySetting in ${DISPLAY}`,
-  keep: 'a thinking block goes back whole: look at normalizeMessagesForAPI in src/engine/messages/apiPlan.ts and messageParams.ts on the Anthropic road',
+  keep: 'find what changed the block between the stream and the next request: applyBlockDelta in src/models/roads/anthropic/stream-core/streamEvents.ts, finishApiContent in src/engine/messages/apiPlan.ts, or encodeAnthropicTurn in src/models/roads/anthropic/messageParams.ts',
   draw: 'change AssistantThinkingMessage in src/screen/messages/AssistantThinkingMessage.tsx',
   resend: `change the display resend in src/models/roads/anthropic/stream-core/passRetries.ts and thinkingSummaryRefusedBy in ${DISPLAY}`,
   line: `change takeThinkingSummaryNotice in ${DISPLAY} and its caller in src/engine/loop/turn/readStream.ts`,
@@ -52,7 +52,7 @@ const BINDING = { prefix_mismatch_behavior: 'drop_block' }
 const SUMMARIZED = j({ type: 'adaptive', display: 'summarized', block_binding: BINDING })
 const HIDDEN = j({ type: 'adaptive', block_binding: BINDING })
 const UPDATES_BETA = 'thinking-display-updates-2026-08-18'
-const LINE = 'Thinking summaries are not available on this sign-in; thinking stays hidden.'
+const LINE = 'Thinking summaries are unavailable on this sign-in; thinking stays hidden.'
 const block = (thinking: string, signature: string): string => j({ type: 'thinking', thinking, signature })
 const shown = (sent: Sent | undefined): string => j(sent === undefined ? null : { thinking: sent.thinking, firstParty: sent.firstParty, auth: sent.auth, betas: sent.betas.filter(beta => beta.includes('thinking')), failed: sent.failed })
 const asks = (sent: Sent | undefined, thinking: string): boolean => sent !== undefined && !sent.failed && j(sent.thinking) === thinking

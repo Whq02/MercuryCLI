@@ -17,7 +17,7 @@ interface ThinkingDisplaySetting {
   explicit: boolean
 }
 
-const THINKING_SUMMARIES_REFUSED_LINE = 'Thinking summaries are not available on this sign-in; thinking stays hidden.'
+const THINKING_SUMMARIES_REFUSED_LINE = 'Thinking summaries are unavailable on this sign-in; thinking stays hidden.'
 
 const refusedRoutes = new Set<string>()
 let noticeOwed = false
