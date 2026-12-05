@@ -542,7 +542,10 @@ Available commands include:
 - **`mercury auth login [<family>]|list|status [<family>]|logout [<family>]|mint`**:
   sign in (`login [<family>]`), list provider families (`list`), check whether
   an account is signed in (`status [<family>]`), sign out (`logout [<family>]`),
-  or mint a long-lived Anthropic token (`mint`).
+  or mint a long-lived Anthropic token (`mint`). `login <family> --device` signs
+  in by a device code where the family has one: `openai` (a ChatGPT
+  subscription), `huggingface`, `moonshot`, `xai`, `meta`, `nous` and
+  `orcarouter`.
 - **`mercury models [--json]`**: print the models the signed-in accounts reach
   (the same facts as `mercury://models`).
 - **`mercury mcp`**: manage MCP servers with `add`, `import`, `list`, `get`,
