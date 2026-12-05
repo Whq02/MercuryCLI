@@ -10,13 +10,13 @@
   "vocabSourceSha256": "b8478124a209cf71671ad067ac297935ac13baecdfece64755025e7b5f2760b3",
   "image": {
     "ref": "ghcr.io/whq02/mercury-llamacpp",
-    "digest": "sha256:38f6c81e04657bea5289e7067fda9fc04141d4c2656684eddd89358619a61e90",
-    "manifest": "sha256:5ad024d328dc3f804eb2a2975d50239501b842ef43523b62e6b5f57b70ded5f3",
-    "revision": "b1b770d90d94cad9e9ea5b993bdbc383a522fb28",
+    "digest": "sha256:139f76bad861c5501e861001df9566f074d97a1f9b9dfef66ef44db39112d1ac",
+    "manifest": "sha256:3d2d7aac6b366ffb83725ced48957c1f31e31d4bc31fb493213987042a364ffa",
+    "revision": "1579b02545274244eb159d204218d8dfab37baf0",
     "cudaArchitectures": "100;103;120",
-    "created": "2026-11-14T02:12:06Z",
-    "readOn": "2026-11-14",
-    "evidence": "OCI labels of the linux/amd64 config read from ghcr.io on 2026-11-14 · says which commit and CUDA targets the binary was built with · not a boot test"
+    "created": "2026-12-05T00:51:30Z",
+    "readOn": "2026-12-05",
+    "evidence": "OCI labels of the linux/amd64 config read from ghcr.io on 2026-12-05 · says which commit and CUDA targets the binary was built with · not a boot test"
   },
   "typeCount": 44,
   "types": {
