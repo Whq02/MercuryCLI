@@ -90,6 +90,13 @@ export function loginFindLine(find: string, shown: number, total: number): strin
   return `find: ${find}▌ · ${shown} of ${total} · esc clears`
 }
 
+export function loginFindAfterKey(find: string | null, input: string, key: { escape?: boolean; backspace?: boolean; delete?: boolean; ctrl?: boolean; meta?: boolean; tab?: boolean; return?: boolean }): string | null | undefined {
+  if (find === null) return input === '/' && !key.ctrl && !key.meta ? '' : undefined
+  if (key.escape) return null
+  if (key.backspace || key.delete) return find.slice(0, -1)
+  return input.length > 0 && !key.ctrl && !key.meta && !key.tab && !key.return && !/[\x00-\x1f\x7f]/.test(input) ? find + input : undefined
+}
+
 export function loginFamilySectionOf(row: LoginFamilyRow): 'endpoint' | 'host' | 'provider' {
   if (row.value === ADD_ENDPOINT_ROW_VALUE) return 'endpoint'
   if (!row.value.startsWith('compat/')) return 'provider'

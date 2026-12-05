@@ -289,7 +289,7 @@ export function anthropicFlowKeys(ctx: LoginsFlowContext, input: string, key: Ke
   }
 }
 
-export function addFlowKeys(ctx: LoginsFlowContext, current: Extract<OpenFlowState, { kind: 'add' }>, input: string, key: Key): void {
+function addFlowKeys(ctx: LoginsFlowContext, current: Extract<OpenFlowState, { kind: 'add' }>, input: string, key: Key): void {
   const { draftRef, setDraft, setFlow, closeFlow, flowRef } = ctx;
   const { add } = current;
   const apply = (move: AddEndpointMove | null): void => {
@@ -335,7 +335,7 @@ function typeInto(ctx: LoginsFlowContext, input: string, key: Key): void {
   if (input.length > 0 && !/[\x00-\x1f\x7f]/.test(input)) ctx.setDraft(d => d + input);
 }
 
-export function hostFlowKeys(ctx: LoginsFlowContext, current: Extract<OpenFlowState, { kind: 'host' }>, input: string, key: Key): void {
+function hostFlowKeys(ctx: LoginsFlowContext, current: Extract<OpenFlowState, { kind: 'host' }>, input: string, key: Key): void {
   const { draftRef, setDraft, setFlow, closeFlow, flowRef } = ctx;
   const { host } = current;
   const found = keyHostById(host.id);
@@ -376,7 +376,7 @@ export function hostFlowKeys(ctx: LoginsFlowContext, current: Extract<OpenFlowSt
   typeInto(ctx, input, key);
 }
 
-export function endpointFlowKeys(ctx: LoginsFlowContext, current: Extract<OpenFlowState, { kind: 'endpoint' }>, key: Key): void {
+function endpointFlowKeys(ctx: LoginsFlowContext, current: Extract<OpenFlowState, { kind: 'endpoint' }>, key: Key): void {
   const { setFlow, closeFlow, setDraft } = ctx;
   const rows = current.step === 'remove' ? ENDPOINT_REMOVE_ROWS : ENDPOINT_ACTION_ROWS;
   if (key.escape) {
@@ -400,4 +400,12 @@ export function endpointFlowKeys(ctx: LoginsFlowContext, current: Extract<OpenFl
   }
   if (choice === 'remove') void removeEndpoint(current.name).then(outcome => setFlow({ kind: 'receipt', receipt: outcome.receipt, ok: outcome.ok }));
   else setFlow({ ...current, step: 'action', sel: 0 });
+}
+
+export function compatFlowKeys(ctx: LoginsFlowContext, current: OpenFlowState, input: string, key: Key): boolean {
+  if (current.kind === 'add') addFlowKeys(ctx, current, input, key);
+  else if (current.kind === 'host') hostFlowKeys(ctx, current, input, key);
+  else if (current.kind === 'endpoint') endpointFlowKeys(ctx, current, key);
+  else return false;
+  return true;
 }

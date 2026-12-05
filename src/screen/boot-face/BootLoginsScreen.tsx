@@ -13,7 +13,7 @@ import { resolveProviderUsability } from '../../models/roads/providerUsability.j
 import { mostRecentSignInFamily } from '../../models/catalogue/computedDefault.js';
 import { useEngineModel } from '../model-picker/useEngineModel.js';
 import { useTerminalSize } from '../fullscreen-layout/useTerminalSize.js';
-import { loginFamilyFocusFor, loginFamilyInitialFocus, loginRowMatches } from '../../models/sign-in/flow-cards/loginFamilyRows.js';
+import { loginFamilyFocusFor, loginFamilyInitialFocus, loginFindAfterKey, loginRowMatches } from '../../models/sign-in/flow-cards/loginFamilyRows.js';
 import { InteractiveRow } from '../widgets/InteractiveRow.js';
 import { renderSceneLine } from '../widgets/SceneCanvas.js';
 import { bootEnvironment } from './bootEnvironment.js';
@@ -30,7 +30,7 @@ import { useMouseHandedBack } from '../../models/sign-in/flow-cards/SignInCopyLi
 import { postLoginSettleOf, startDeviceRunOf, openGuideStepOf, startHandlesRunOf, startOpenaiDeviceRunOf } from './logins/runs.js';
 import { openFlowOf, resolvePickOf } from './logins/picks.js';
 import { submitKeyOf, keyEscapeOf } from './logins/keyLegs.js';
-import { receiptFlowKeys, deviceFlowKeys, handlesFlowKeys, opdeviceFlowKeys, clientFlowKeys, keyFlowKeys, addFlowKeys, hostFlowKeys, endpointFlowKeys, anthropicFlowKeys, addressDragGesture, type AddressPress } from './logins/flowKeys.js';
+import { receiptFlowKeys, deviceFlowKeys, handlesFlowKeys, opdeviceFlowKeys, clientFlowKeys, keyFlowKeys, compatFlowKeys, anthropicFlowKeys, addressDragGesture, type AddressPress } from './logins/flowKeys.js';
 import type { LoginsFlowContext } from './logins/context.js';
 export type { LoginsScreenFactsV1, LoginsArmV1, LoginsRowStateV1, LoginsEntry } from './logins/facts.js';
 export { collectLoginsScreenFacts, loginsCatalogue, loginsFamilyCounts, loginsExpiredFamilies, loginsGlance, loginsArmSlots, loginsSwitchableFamily, loginsRowStateOf, loginsSortedArms, loginsEntryOf, loginsDetailLines, lateSettleNotice, loginsSummaryRows, loginsStatusLine, loginsFlowReady, loginsLegendOf } from './logins/facts.js';
@@ -148,26 +148,10 @@ export function BootLoginsScreen({ onClose, onSignedIn, family, fullScene, facts
 
   useInput(
     (input, key, event) => {
-      if (find === null) {
-        if (input !== '/' || key.ctrl || key.meta) return;
-        event.stopImmediatePropagation();
-        setFind('');
-        return;
-      }
-      if (key.escape) {
-        event.stopImmediatePropagation();
-        setFind(null);
-        return;
-      }
-      if (key.backspace || key.delete) {
-        event.stopImmediatePropagation();
-        setFind(find.slice(0, -1));
-        return;
-      }
-      if (input.length > 0 && !key.ctrl && !key.meta && !key.tab && !key.return && !/[\x00-\x1f\x7f]/.test(input)) {
-        event.stopImmediatePropagation();
-        setFind(find + input);
-      }
+      const next = loginFindAfterKey(find, input, key);
+      if (next === undefined) return;
+      event.stopImmediatePropagation();
+      setFind(next);
     },
     { isActive: flow === null },
   );
@@ -267,18 +251,7 @@ export function BootLoginsScreen({ onClose, onSignedIn, family, fullScene, facts
       keyFlowKeys(ctx, current, input, key);
       return;
     }
-    if (current.kind === 'add') {
-      addFlowKeys(ctx, current, input, key);
-      return;
-    }
-    if (current.kind === 'host') {
-      hostFlowKeys(ctx, current, input, key);
-      return;
-    }
-    if (current.kind === 'endpoint') {
-      endpointFlowKeys(ctx, current, key);
-      return;
-    }
+    if (compatFlowKeys(ctx, current, input, key)) return;
     anthropicFlowKeys(ctx, input, key);
   };
   useInput(
