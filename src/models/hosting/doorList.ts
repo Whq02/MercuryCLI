@@ -153,10 +153,9 @@ function machineRow(pod: DoorPod, facts: DoorListFacts, now: number): LlmHostLis
   const setup = record && ['queued', 'starting', 'running'].includes(record.jobState ?? '') ? 'setting up' + (record.step ? ' · ' + record.step : '') : undefined
   const told = pod.stateWords
   const state = setup ?? (told ? told.state + (hostPodBills(pod) ? age : '') : pod.status === 'RUNNING' ? 'running' + age : pod.status === 'EXITED' ? 'stopped · disk bills' : pod.status.toLowerCase() + age)
-  const spent = pod.spent ? ['$' + pod.spent.usd.toFixed(2) + ' billed through ' + new Date(pod.spent.through).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })] : []
   const live = recipe !== undefined && record?.provider !== undefined && facts.providers.has(record.provider) && pod.status === 'RUNNING'
   const value = live ? 'live:' + pod.vendor + ':' + pod.id : 'pod:' + (pod.vendor === 'runpod' ? pod.id : pod.vendor + ':' + pod.id)
-  return row(value, recipe ? doorTitle(recipe) : pod.name, told ? [...new Set([told.words, pod.id, pod.name])].concat(spent).join(' · ') : hostPaidPodWords(pod, record, now), live ? 'open the model' : 'open its controls', { needs: vendorLabel(pod.vendor) + (recipe ? ' · ' + hostShape(recipe) : ''), weights: state, ctx: ctx(recipe ? window(recipe) : undefined), price: hostPodBills(pod) ? hourly(pod.cost) : '$0 now' })
+  return row(value, recipe ? doorTitle(recipe) : pod.name, hostPaidPodWords(pod, record, now), live ? 'open the model' : 'open its controls', { needs: vendorLabel(pod.vendor) + (recipe ? ' · ' + hostShape(recipe) : ''), weights: state, ctx: ctx(recipe ? window(recipe) : undefined), price: hostPodBills(pod) ? hourly(pod.cost) : '$0 now' })
 }
 
 function watchRow(record: HostRecord, facts: DoorListFacts): LlmHostListRow {
