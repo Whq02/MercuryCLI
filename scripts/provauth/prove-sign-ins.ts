@@ -880,14 +880,14 @@ try {
     const unanswered = await runSignIn({ ...ownSignIn, id: 'walker-unanswered' }, surfaceFor({ region: 'mars', passphrase: 'x' }).ui)
     check('an answer that is not one of a field\'s choices is refused', !unanswered.ok && unanswered.words === 'Region: mars is not one of eu, us.', unanswered.words)
     {
-      const cardWalk = async (id: string, typed: Readonly<Record<string, string>>, stopOnPage: boolean): Promise<{ views: SignInCardView[]; refusedEmpty: boolean; afterStop: number }> => {
+      const cardWalk = async (walked: SignIn, typed: Readonly<Record<string, string>>, stopOnPage: boolean): Promise<{ views: SignInCardView[]; refusedEmpty: boolean; afterStop: number }> => {
         const views: SignInCardView[] = []
         const answered = new Set<unknown>()
         let refusedEmpty = false
         let stoppedAt: number | undefined
         let card: SignInCard | undefined
         await new Promise<void>(resolve => {
-          card = signInCard({ ...ownSignIn, id, note: 'a plan of its own' }, (url: string) => void (stopOnPage ? undefined : browse(url)), (view: SignInCardView) => {
+          card = signInCard(walked, (url: string) => void (stopOnPage ? undefined : browse(url)), (view: SignInCardView) => {
             views.push(view)
             if (view.done !== undefined) resolve()
             else if (stopOnPage && view.page !== undefined && stoppedAt === undefined) {
@@ -907,15 +907,34 @@ try {
         return { views, refusedEmpty, afterStop: stoppedAt === undefined ? 0 : views.length - stoppedAt }
       }
       const WARNING = 'Walker Provider sells its plan for its own tools.'
-      const carded = await cardWalk('walker-card', { [WARNING]: 'yes', Region: 'eu', Passphrase: ownTyped.passphrase }, false)
+      const noted = (id: string): SignIn => ({ ...ownSignIn, id, note: 'a plan of its own' })
+      const carded = await cardWalk(noted('walker-card'), { [WARNING]: 'yes', Region: 'eu', Passphrase: ownTyped.passphrase }, false)
       const paged = carded.views.find(view => view.page !== undefined)
       const last = carded.views.at(-1)
       check('the card shows a sign-in as the run goes: its note, each question in the module\'s order, the page with its code, then what the module said with the receipt', carded.views[0]?.title === 'Walker Provider — device-code sign-in' && carded.views[0].note === 'Walker Provider — a plan of its own' && carded.views[0].said.length === 0 && [...new Set(carded.views.flatMap(view => (view.asking === undefined ? [] : [view.asking.label])))].join(',') === `${WARNING},Region,Passphrase` && carded.views.some(view => view.asking?.label === 'Passphrase' && view.asking.secret && view.asking.choices === undefined) && paged?.page?.code === own.userCode && last?.done?.ok === true && last.done.stopped === false && last.done.receipt === "the walker's module says [redacted] and [redacted] aloud Walker Provider is signed in as walker@example.invalid." && signInCardLines(last).join('|') === last.done.receipt && last.asking === undefined && stored('walker-card')?.login?.accessToken === own.access, JSON.stringify(carded.views.map(view => [view.asking?.label, view.page?.code, view.done])))
       check('an empty answer to a field that needs one is not taken, and the card\'s lines and legend say what is on it', carded.refusedEmpty && paged !== undefined && signInCardLines(paged).join('|') === `Walker Provider — a plan of its own|On the sign-in page, enter this code:|    ${own.userCode}|If nothing opened, visit:|${paged.page!.url}` && signInCardLines({ ...paged, page: undefined }).at(-1) === 'Signing in…' && last?.page === undefined && signInCardLegend(paged, 0) === 'c copy url · esc stop' && signInCardLegend(carded.views.find(view => view.asking?.choices !== undefined)!, 0) === '↑↓ move · ↵ pick · esc stop' && signInCardLegend(carded.views.find(view => view.asking?.label === 'Passphrase')!, 3) === '↵ next · esc stop' && last!.said.at(-1) === "the walker's module says [redacted] and [redacted] aloud", `${carded.refusedEmpty} · ${paged === undefined ? 'no page' : signInCardLines(paged).join('|')}`)
       store.forgetSignIn('walker-card')
-      const declined = await cardWalk('walker-card-no', { [WARNING]: 'no' }, false)
-      const halted = await cardWalk('walker-card-stopped', { [WARNING]: 'yes', Region: 'eu', Passphrase: ownTyped.passphrase }, true)
+      const declined = await cardWalk(noted('walker-card-no'), { [WARNING]: 'no' }, false)
+      const halted = await cardWalk(noted('walker-card-stopped'), { [WARNING]: 'yes', Region: 'eu', Passphrase: ownTyped.passphrase }, true)
       check('a no to the warning and a stop on the page both end the card with nothing stored, and a stopped card says nothing more', declined.views.at(-1)?.done?.stopped === true && declined.views.at(-1)?.done?.ok === false && declined.views.every(view => view.page === undefined) && !existsSync(storeFile('walker-card-no')) && halted.afterStop === 0 && halted.views.every(view => view.done === undefined) && !existsSync(storeFile('walker-card-stopped')), `${JSON.stringify(declined.views.at(-1)?.done)} · ${halted.afterStop} views after the stop`)
+      const keyed: SignIn = {
+        ...ownSignIn,
+        id: 'walker-card-key',
+        warning: undefined,
+        start: async (ui: SignInUi) => {
+          ui.open({ url: `https://${AUTH}/keys` })
+          ui.say('The keys page makes a key.')
+          const region = await ui.ask({ name: 'region', label: 'Region' })
+          const accessToken = await ui.ask({ name: 'key', label: 'Key', secret: true })
+          ui.say(`The key is for ${region}.`)
+          return { accessToken, fields: { region } }
+        },
+      }
+      const keyedWalk = await cardWalk(keyed, { Region: 'eu', Key: 'walker-card-key-0001-zz' }, false)
+      const atRegion = keyedWalk.views.find(view => view.asking?.label === 'Region')
+      const between = keyedWalk.views.find(view => view.asking === undefined && view.page?.waits === false)
+      check('a page opened for a question stays beside it as an address to visit and is no wait on the browser, so c is left to the typed answer; the receipt holds only what was said after the last question', atRegion?.page?.waits === false && signInCardLines(atRegion).join('|') === `The keys page makes a key.|If nothing opened, visit:|${atRegion.page.url}` && signInCardLegend(atRegion, 0) === '↵ next · esc stop' && between !== undefined && signInCardLines(between).join('|') === 'The keys page makes a key.|Signing in…' && keyedWalk.views.at(-1)?.done?.receipt === 'The key is for eu. Walker Provider is signed in.', `${atRegion === undefined ? 'no Region question' : signInCardLines(atRegion).join('|')} · ${JSON.stringify(keyedWalk.views.at(-1)?.done)}`)
+      store.forgetSignIn('walker-card-key')
       const typedLines = new PassThrough()
       const shown: string[] = []
       const prompts = new PassThrough()

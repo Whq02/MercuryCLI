@@ -48,7 +48,7 @@ export function SignInCardConnect({ signIn, onResult, onBack }: {
       leave()
       return
     }
-    if (input === 'c' && !key.ctrl && !key.meta && view?.page !== undefined && value === '') {
+    if (input === 'c' && !key.ctrl && !key.meta && view?.page?.waits === true && value === '') {
       event.stopImmediatePropagation()
       copying.copy(view.page.url)
     }

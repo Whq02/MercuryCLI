@@ -7,6 +7,7 @@ import { KEY, mountOffscreen, painted, pinScratchHome, pinSourceRef, releaseScra
 import { startStandInServer } from '../provauth/lib/signInStandIn.ts'
 import { standIn as azureStandIn } from '../provauth/fixtures/sign-ins/azure.ts'
 import { standIn as copilotStandIn } from '../provauth/fixtures/sign-ins/github-copilot.ts'
+import { standIn as mantleStandIn } from '../provauth/fixtures/sign-ins/bedrock-mantle.ts'
 
 pinSourceRef()
 const home = pinScratchHome('mercury-logins-sign-in-card')
@@ -78,6 +79,7 @@ const lists = (m: Mounted, ...all: string[]): Promise<boolean> => waitFor(() => 
 const environment = { model: 'Opus 5', critter: 'Octopus', critterHue: '#B07BE0', dirBase: 'orchard-src', dirTail: '' }
 const AZURE = { endpoint: 'https://walker-resource.openai.azure.com', key: azureStandIn.typed!.key!, deployments: 'walker-gpt' }
 const COPILOT_NOTE = 'GitHub Copilot — turns on, in your GitHub account, every model that asks for consent'
+const KEY_PAGE = `${standIns.origin}/console.aws.amazon.com/bedrock`
 const OFF = ['Z.AI GLM Coding Plan is off.', 'A Coding Plan key pasted into /logins zai works today.', 'set credentials.zaiCodingPlanSignInAtOwnRisk to true in', 'settings.json.']
 const CARD = 'src/models/sign-in/slot/card.ts is the card both faces draw; the boot face reads it in src/screen/boot-face/logins (runs.ts startSignInCardOf, flowKeys.ts, flowLines.ts) and the popup in src/models/sign-in/flow-cards/SignInCardConnect.tsx'
 
@@ -156,6 +158,15 @@ try {
       check('esc stops the sign-in and returns to the list with nothing stored', await lists(boot, 'find: vertex', '❯ Google Vertex AI') && !flat(boot).includes(squash('Sign in with')) && !existsSync(storeFile('google-vertex')) && closed === 0, `closed ${closed} · ${boot.screen()}`)
       await press(boot, KEY.esc)
 
+      standIns.serve(mantleStandIn)
+      await type(boot, '/mantle')
+      await press(boot, KEY.enter)
+      check('a page opened for a question is an address to visit beside it, with no wait on the browser', await shows(boot, 'In the Amazon Bedrock console, API keys makes a key.', 'If nothing opened, visit:', 'AWS Region: ▌', '↵ next · esc stop') && flat(boot).includes(KEY_PAGE) && !flat(boot).includes(squash('Finish signing in in the browser')) && !flat(boot).includes(squash('c copy url')), boot.screen())
+      await type(boot, 'ca-central-1')
+      check('there c is a letter of the answer, and nothing is copied', await shows(boot, 'AWS Region: ca-central-1▌') && readFileSync(clipboard, 'utf8') === page, `${readFileSync(clipboard, 'utf8')} · ${boot.screen()}\nsignInCardFlowKeys in src/screen/boot-face/logins/flowKeys.ts copies only while the page waits on the browser`)
+      await press(boot, KEY.esc)
+      await press(boot, KEY.esc)
+
       await type(boot, '/glm')
       await press(boot, KEY.enter)
       check("Z.AI's pick offers the sign-in that keeps its key there", await lists(boot, 'Z.AI GLM Coding Plan — browser sign-in'), boot.screen())
@@ -176,7 +187,9 @@ try {
     const chat = await mountOffscreen(shell(React.createElement(Box, { width: columns, height: rows, flexDirection: 'column' },
       React.createElement(Box, { ref: host, height: rows, flexDirection: 'column' }, React.createElement(Text, {}, 'Fixture chat')),
       React.createElement(PopupHost, { hostRef: host, children: (slot: never) => React.createElement(SettingsPopupSlot, { host: slot, overlay: true }) }))), columns, rows)
-    await call(() => {}, { onChangeAPIKey() {}, setMessages() {}, getAppState: () => ({}), setAppState() {} } as never, '')
+    const answered: unknown[] = []
+    standIns.serve(azureStandIn)
+    await call((...result: unknown[]) => void answered.push(result), { onChangeAPIKey() {}, setMessages() {}, getAppState: () => ({}), setAppState() {} } as never, '')
     try {
       await waitFor(() => chat.screen().includes('OpenAI — ChatGPT'), 3000)
       await type(chat, '/azure')
@@ -192,7 +205,7 @@ try {
       await lists(chat, 'Deployment names, separated by commas')
       await press(chat, AZURE.deployments)
       await press(chat, KEY.enter)
-      check('the third answer signs in, and the popup shows the receipt', await lists(chat, 'Azure OpenAI is signed in.') && existsSync(storeFile('azure')), chat.screen())
+      check('the third answer signs in, and the popup shows the receipt', await lists(chat, 'Azure OpenAI is signed in.') && existsSync(storeFile('azure')), `${JSON.stringify(answered)} · ${chat.screen()}`)
       await press(chat, KEY.enter)
       check('↵ on the receipt closes the popup', await waitFor(() => !popupStore.isSettingsPopupOpen(), 3000), chat.screen())
       await call(() => {}, { onChangeAPIKey() {}, setMessages() {}, getAppState: () => ({}), setAppState() {} } as never, '')
@@ -202,6 +215,13 @@ try {
       check('a question with choices is a list to pick from', await lists(chat, 'Sign in with', "gcloud's Application Default Credentials", 'a Vertex AI API key'), chat.screen())
       await press(chat, KEY.esc)
       check('esc stops the sign-in and returns to the list, the popup still open and nothing stored', await lists(chat, 'Google Vertex AI — gcloud') && !flat(chat).includes(squash('Sign in with')) && popupStore.isSettingsPopupOpen() && !existsSync(storeFile('google-vertex')), chat.screen())
+      await press(chat, KEY.esc)
+      standIns.serve(mantleStandIn)
+      await type(chat, '/mantle')
+      await press(chat, KEY.enter)
+      await lists(chat, 'AWS Region')
+      await type(chat, 'ca-central-1')
+      check('beside a page opened for a question, c is a letter of the answer', await lists(chat, 'If nothing opened, visit:', 'ca-central-1') && flat(chat).includes(KEY_PAGE) && !flat(chat).includes(squash('Copied to clipboard')), `${chat.screen()}\nSignInCardConnect in src/models/sign-in/flow-cards/SignInCardConnect.tsx copies only while the page waits on the browser`)
     } finally {
       popupStore.closeSettingsPopup()
       chat.unmount()

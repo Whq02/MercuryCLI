@@ -437,7 +437,7 @@ function signInCardFlowKeys(ctx: LoginsFlowContext, current: Extract<OpenFlowSta
     else if (key.return) current.card.answer(choices[sel]!.value);
     return;
   }
-  if (input === 'c' && !key.ctrl && !key.meta && draftRef.current === '' && view.page !== undefined) {
+  if (input === 'c' && !key.ctrl && !key.meta && draftRef.current === '' && view.page?.waits === true) {
     copySignInCardAddress(ctx, current);
     return;
   }
