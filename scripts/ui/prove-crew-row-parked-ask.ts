@@ -217,7 +217,7 @@ section('§4 the crew view paints the sentence on the row')
   const rowHint = 'CrewmateRow and crewRowStatus in src/screen/widgets/faces/CrewView.tsx draw the row; boardWaitWords in src/crew/board/waits.ts words the wait'
   check('each crewmate is one row, and no row spills onto a line of its own', rowsOf(drawn, 'fjord').length === 1 && rowsOf(drawn, 'reef').length === 1 && rowsOf(drawn, 'tarn').length === 1 && !drawn.some(line => /^[│\s]*…/.test(line)), `${drawn.join('\n')} · ${rowHint}`)
   check("at 116 columns the parked row keeps its state and its usage whole, and a wait with no room is left out, not cut to a stub", /\bparked\s+495\.5k context/.test(reef) && reef.includes('2.4m cached') && !reef.includes('wait'), `${reef} · ${rowHint}`)
-  check('with room the wait follows the usage, as one line of its subject alone', reefRoomy.includes('2.4m cached') && reefRoomy.indexOf('waiting on about lead113') > reefRoomy.indexOf('cached') && !reefRoomy.includes('Your seq'), `${reefRoomy} · ${rowHint}`)
+  check('with room the wait follows the usage, as one line of its subject alone', reefRoomy.includes('2.4m cached') && reefRoomy.indexOf('cached') !== -1 && reefRoomy.indexOf('waiting on about lead113') > reefRoomy.indexOf('cached') && !reefRoomy.includes('Your seq'), `${reefRoomy} · ${rowHint}`)
   check('the usage starts in one column on every row', usageAt(reef) > 0 && usageAt(reef) === usageAt(rowsOf(drawn, 'fjord')[0]) && usageAt(reef) === usageAt(rowsOf(drawn, 'tarn')[0]), `${drawn.filter(line => /context/.test(line)).join('\n')} · crewRowWidths in src/screen/widgets/faces/CrewView.tsx gives one status width to the rows in view`)
 }
 
