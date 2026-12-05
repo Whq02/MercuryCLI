@@ -3,7 +3,7 @@ import type { Message } from '../../../../engine/message-shapes/message.js'
 import type { CompatChatRequest, CompatTool } from '../../../roads/openaicompat/compatChatClient.js'
 import { bytes, encodeValue, fields, flag, join, message, raw, text, uint, type Json } from './proto.js'
 
-export const PROVIDER = 'mercury'
+const PROVIDER = 'mercury'
 
 export interface Kept {
   head: string
@@ -19,7 +19,7 @@ export interface Built {
   resumed: boolean
 }
 
-export interface Routed {
+interface Routed {
   id: string
   name: string
   maxMode: boolean
@@ -50,7 +50,7 @@ function digest(data: Uint8Array | string): Buffer {
   return createHash('sha256').update(data).digest()
 }
 
-export function steadyUuid(seed: string): string {
+function steadyUuid(seed: string): string {
   const hex = digest(seed).toString('hex')
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`
 }

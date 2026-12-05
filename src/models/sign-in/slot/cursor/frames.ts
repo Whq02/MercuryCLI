@@ -102,7 +102,7 @@ function details(error: Record<string, unknown>): { code: number; title: string;
   return undefined
 }
 
-export function connectFault(error: Record<string, unknown>, httpStatus: number | undefined, inStream: boolean): CompatFault {
+function connectFault(error: Record<string, unknown>, httpStatus: number | undefined, inStream: boolean): CompatFault {
   const where = inStream ? { inStream: true as const } : {}
   const structured = details(error)
   if (structured !== undefined) {

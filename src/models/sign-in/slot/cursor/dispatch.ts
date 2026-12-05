@@ -13,7 +13,7 @@ interface Call {
   args?: { [key: string]: Json }
 }
 
-export interface Turn {
+interface Turn {
   write(clientMessage: Uint8Array): void
   context: Uint8Array
   blobs: Map<string, Uint8Array>

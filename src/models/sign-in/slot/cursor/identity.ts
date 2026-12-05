@@ -1,7 +1,7 @@
 export const API = 'https://api2.cursor.sh'
 export const LOGIN_PAGE = 'https://cursor.com/loginDeepControl'
 export const RENEWAL_CLIENT = 'KbZUR41cY7W6zRSdpSUJ7I7mLYBKOCmB'
-export const CLIENT_VERSION = 'cli-2026.09.02-c22c1a3'
+const CLIENT_VERSION = 'cli-2026.09.02-c22c1a3'
 export const ROUTES = {
   poll: '/auth/poll',
   token: '/oauth/token',
