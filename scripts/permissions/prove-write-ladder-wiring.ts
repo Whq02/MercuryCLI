@@ -3,6 +3,7 @@ import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { accountLinks, LINK_PRIVILEGE } from '../lib/cloneRoad.ts'
+import { removeScratch } from '../lib/removeScratch.ts'
 
 const HOME = mkdtempSync(join(tmpdir(), 'write-ladder-home-'))
 process.env.MERCURY_CONFIG_DIR = HOME
@@ -68,7 +69,7 @@ check('implement: a path outside the tree is NOT allowed by the fast path', away
 const plain = await decide('default', join(realCwd, 'new.txt'))
 check('default mode: the same in-tree write ASKS (the ladder reached its tail)', plain.behavior === 'ask', JSON.stringify(plain) + ' (default mode must fall through to ask in checkWritePermissionForTool, src/permissions/rules/filesystem.ts)')
 
-rmSync(scratch, { recursive: true, force: true })
+removeScratch(scratch)
 rmSync(HOME, { recursive: true, force: true })
 console.log('\n' + '═'.repeat(76))
 if (failures > 0) {

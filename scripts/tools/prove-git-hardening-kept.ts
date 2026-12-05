@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { removeScratch } from '../lib/removeScratch.ts'
 
 const launch = process.cwd()
 const world = realpathSync(mkdtempSync(join(existsSync('/private/tmp/mw') ? '/private/tmp/mw' : tmpdir(), 'git-hardening-kept-')))
@@ -221,7 +222,7 @@ console.log('nothing an honest call does moves')
   check(`${LISTS.length} honest argument lists are assembled word for word as before`, moved.length === 0, `${moved.join(' | ')} — gitArgs in src/platform/git/spawnArgs.ts changed the assembly of an ordinary argument list; restore the order own settings, command, flags, caller words`)
 }
 
-rmSync(world, { recursive: true, force: true })
+removeScratch(world)
 if (failures > 0) {
   console.error(`\nprove-git-hardening-kept: ${failures} of ${checks} FAILED`)
   process.exit(1)

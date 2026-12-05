@@ -1,9 +1,10 @@
 #!/usr/bin/env bun
 // gate-watch: src/tools/shell/BashTool.tsx src/platform/shell/shellOutput.ts src/platform/secrets/redactSecrets.ts src/screen/app-state/AppStateStore.ts
 import { plugin } from 'bun'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { removeScratch } from '../lib/removeScratch.ts'
 
 plugin({
   name: 'stub-color-diff-napi',
@@ -181,7 +182,7 @@ try {
     }
   }
 } finally {
-  rmSync(SCRATCH, { recursive: true, force: true })
+  removeScratch(SCRATCH)
 }
 console.log(failures === 0 ? '\nprove-shell-result-redaction: ALL LAWS HOLD' : `\nprove-shell-result-redaction: ${failures} FAILURE(S)`)
 process.exit(failures === 0 ? 0 : 1)

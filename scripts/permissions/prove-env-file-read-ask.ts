@@ -1,9 +1,10 @@
 #!/usr/bin/env bun
 import '../lib/hermetic.ts'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { accountLinks, LINK_PRIVILEGE } from '../lib/cloneRoad.ts'
+import { removeScratch } from '../lib/removeScratch.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 process.env.NODE_ENV = 'test'
@@ -447,7 +448,7 @@ section('§6 the Windows twin: the PowerShell content cmdlets ask for the projec
   check('the user\'s allow rule lets Get-Content .env pass', allowed.behavior === 'passthrough', j(allowed))
 }
 
-for (const dir of [HOME, PROJ, OUTSIDE]) rmSync(dir, { recursive: true, force: true })
+for (const dir of [HOME, PROJ, OUTSIDE]) removeScratch(dir)
 console.log(`\n${checks - failures}/${checks} checks passed${skipped ? `, ${skipped} skipped` : ''}`)
 if (failures > 0) {
   console.log(`${failures} check(s) failed`)

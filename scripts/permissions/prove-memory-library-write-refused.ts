@@ -1,9 +1,10 @@
 #!/usr/bin/env bun
 // gate-watch: src/permissions/rules/filesystem.ts src/permissions/rules/pathValidation.ts src/sessions/memory-shapes/memoryFileDetection.ts
 // gate-watch: src/screen/messages/collapseReadSearch.ts src/tools/write/WriteTool.ts src/tools/edit/EditTool.ts src/sessions/mneme/paths.ts
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { removeScratch } from '../lib/removeScratch.ts'
 
 const SCRATCH = realpathSync(mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), 'memory-library-write-')))
 const PROJ = join(SCRATCH, 'proj')
@@ -123,7 +124,7 @@ try {
   delete process.env.MERCURY_BARE
   check('memory on again: the sentence returns', memoryWriteRefusal(join(lib, 'pins.json')) === sentence(join(lib, 'pins.json')))
 } finally {
-  rmSync(SCRATCH, { recursive: true, force: true })
+  removeScratch(SCRATCH)
 }
 
 console.log('\n' + '═'.repeat(76))

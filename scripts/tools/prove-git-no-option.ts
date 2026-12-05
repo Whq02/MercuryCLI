@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
+import { removeScratch } from '../lib/removeScratch.ts'
 
 const launch = process.cwd()
 const world = realpathSync(mkdtempSync(join(existsSync('/private/tmp/mw') ? '/private/tmp/mw' : tmpdir(), 'git-no-option-')))
@@ -271,7 +272,7 @@ exec "$real" "$@"
   observe.forgetGitVersion?.()
 }
 
-rmSync(world, { recursive: true, force: true })
+removeScratch(world)
 if (failures > 0) {
   console.error(`\nprove-git-no-option: ${failures} of ${checks} FAILED`)
   process.exit(1)

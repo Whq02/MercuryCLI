@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { accountLinks, LINK_PRIVILEGE } from '../lib/cloneRoad.ts'
+import { removeScratch } from '../lib/removeScratch.ts'
 
 const launch = process.cwd()
 const world = realpathSync(mkdtempSync(join(existsSync('/private/tmp/mw') ? '/private/tmp/mw' : tmpdir(), 'read-listing-')))
@@ -315,7 +316,7 @@ console.log('what stays as it was')
   check('with folder targets switched off a folder is still refused as before', off !== 'listed', off)
 }
 
-rmSync(world, { recursive: true, force: true })
+removeScratch(world)
 if (failures > 0) {
   console.error(`\nprove-read-listing-hides-denied: ${failures} of ${checks} FAILED${skipped ? `, ${skipped} skipped` : ''}`)
   process.exit(1)
