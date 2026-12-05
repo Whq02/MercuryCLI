@@ -177,7 +177,7 @@ try {
   const { gibWords } = await import('../../src/models/local-server/localServerMemory.ts')
   const qwenModel = async (): Promise<Record<string, any>> => {
     const { bankGgufModel } = await import('../../src/models/local-setup/ggufModels.ts')
-    return (bankGgufModel as (...args: unknown[]) => Promise<Record<string, any>>)(qwenRecipe, bank, MACHINE, 'darwin', { machine: { limitBytes: METAL, source: "Metal's working set" }, build: 12977 })
+    return (bankGgufModel as (...args: unknown[]) => Promise<Record<string, any>>)(qwenRecipe, bank, MACHINE, 'darwin', { machine: { limitBytes: METAL, source: "Metal's working set" } })
   }
 
 
@@ -293,7 +293,7 @@ try {
 
   await point('5 · the fit: a 1,048,576-token GGUF on a 48 GB Mac fits at its trained window with the 4-bit cache, offers 524,288 at 8-bit and 262,144 at full precision, and its parts agree with the receipts', 'ggufDerivedFit and qwen4expCompute in src/models/local-setup/ggufFit.ts, ggufModelRow in src/models/local-setup/ggufModels.ts', async () => {
     const { bankGgufModel } = await import('../../src/models/local-setup/ggufModels.ts')
-    const model = await (bankGgufModel as (...args: unknown[]) => Promise<Record<string, any>>)(qwenRecipe, bank, MACHINE, 'darwin', { machine: { limitBytes: METAL, source: "Metal's working set" }, build: 12977 })
+    const model = await (bankGgufModel as (...args: unknown[]) => Promise<Record<string, any>>)(qwenRecipe, bank, MACHINE, 'darwin', { machine: { limitBytes: METAL, source: "Metal's working set" } })
     expect(String(model.words).includes('fits · 1M ctx with a 4-bit cache'), `the row reads "${model.words}"`)
     const options = (model.derived?.options ?? []).map((option: { window: number; cache: string }) => `${option.window}:${option.cache}`)
     expect(options.join(' ') === '1048576:q4_0 524288:q8_0 262144:f16', `the window choices are ${options.join(' ') || 'none'}`)
@@ -334,15 +334,15 @@ try {
   })
   await stopServers()
 
-  await point('8 · the fit\'s reach: a file of another architecture keeps today\'s fit and its row names the reach; Qwen 4 on a build nobody read the graph of gets no larger window', 'GGUF_DERIVED_ARCHITECTURES, GGUF_DERIVED_BUILDS and GGUF_FIT_REACH_WORDS in src/models/local-setup/ggufFit.ts, ggufReaches in src/models/local-setup/ggufModels.ts', async () => {
+  await point('8 · the fit\'s reach is the architecture alone: Qwen 4 gets its derived windows with no build asked, and a file of another architecture keeps today\'s fit, its row naming the reach with no build in it', 'GGUF_DERIVED_ARCHITECTURES and GGUF_FIT_REACH_WORDS in src/models/local-setup/ggufFit.ts, ggufReaches in src/models/local-setup/ggufModels.ts', async () => {
     const { bankGgufModel } = await import('../../src/models/local-setup/ggufModels.ts')
     const { bankedHostRecipes } = await import('../../src/models/hosting/bank.ts')
     const small = bankedHostRecipes(bank).find(recipe => recipe.id === 'planted-small')!
-    const machine = { limitBytes: METAL, source: "Metal's working set" }
-    const other = await (bankGgufModel as (...args: unknown[]) => Promise<Record<string, any>>)(small, bank, MACHINE, 'darwin', { machine, build: 12977 })
-    expect(other.derived === undefined && String(other.words).includes('larger windows are worked out for qwen4exp on llama.cpp b12977 only'), `the other architecture's row reads "${other.words}"`)
-    const later = await (bankGgufModel as (...args: unknown[]) => Promise<Record<string, any>>)(qwenRecipe, bank, MACHINE, 'darwin', { machine, build: 12990 })
-    expect(later.derived === undefined, 'Qwen 4 on b12990 got the derived fit')
+    const other = await (bankGgufModel as (...args: unknown[]) => Promise<Record<string, any>>)(small, bank, MACHINE, 'darwin', { machine: { limitBytes: METAL, source: "Metal's working set" } })
+    expect(other.derived === undefined && String(other.words).endsWith(' · larger windows are worked out for qwen4exp only'), `the other architecture's row reads "${other.words}"`)
+    const qwen = await qwenModel()
+    const options = (qwen.derived?.options ?? []).map((option: { window: number; cache: string }) => `${option.window}:${option.cache}`).join(' ')
+    expect(options === '1048576:q4_0 524288:q8_0 262144:f16' && qwen.derived.chosen.window === 1_048_576 && qwen.derived.chosen.cache === 'q4_0', `with no build asked, Qwen 4's windows are ${options || 'none'}`)
   })
 
   await point('9 · the engine: the first llama.cpp that loads the file is chosen, not the first found', 'llamaEngineFor in src/models/local-setup/llamaEngine.ts and the engine line of runGgufChecklist (src/models/local-setup/ggufRoad.ts)', async () => {
@@ -639,6 +639,26 @@ try {
     try {
       expect(!m.screen().includes('mtp-'), `the list draws a draft head row: ${m.lines().filter(line => line.includes('mtp-')).join(' | ')}`)
     } finally { await closeScreen(m) }
+  })
+
+  await point('26 · the fit\'s reach asks no build: with a llama-server at b12990 on PATH and none in Mercury\'s folder, the window step offers what b12977 gets, 1,048,576 tokens with the 4-bit cache first, and ↵ starts it; no download is asked and the engine line names b12990', 'ggufReaches in src/models/local-setup/ggufModels.ts and the sizing in runGgufChecklist (src/models/local-setup/ggufRoad.ts), which hand the fit no build', async () => {
+    rmSync(join(proofHome, '.local'), { recursive: true, force: true })
+    const windowsAt = async (build: string): Promise<{ run: Drive; offered: string[] }> => {
+      rmSync(capture, { force: true })
+      const server = engineScript(join(tools, `b${build}/llama-server`), build, ['--capture', capture])
+      try {
+        const run = await drive({ kind: 'bank', recipe: qwenRecipe }, keep, seam(await free(), { serverCommand: undefined, serverArgs: undefined, which: async () => server }))
+        return { run, offered: run.asks.find(ask => ask.line === 'window')?.choices.map(choice => choice.words) ?? [] }
+      } finally {
+        await stopServers()
+        rmSync(server, { force: true })
+      }
+    }
+    const pinned = await windowsAt('12977')
+    const later = await windowsAt('12990')
+    expect(later.offered.join(' | ') === pinned.offered.join(' | ') && later.offered[0]?.startsWith('1,048,576 tokens with a 4-bit cache') === true, `at b12990 the window step offers ${later.offered.join(' | ') || 'nothing'}; at b12977 ${pinned.offered.join(' | ')}`)
+    expect(later.run.lines.engine?.words?.includes('b12990') === true, `the engine line reads "${later.run.lines.engine?.words}"`)
+    expect(later.run.done?.reason === 'finished' && flagValue(argsOf(), '--ctx-size') === '1048576' && flagValue(argsOf(), '--cache-type-k') === 'q4_0', `the checklist ended ${later.run.done?.reason}: ${later.run.done?.words} · started with ${argsOf().join(' ')}`)
   })
 } finally {
   await stopServers()
