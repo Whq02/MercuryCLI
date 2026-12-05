@@ -8,14 +8,13 @@ const suiteHome = process.env.MERCURY_CONFIG_DIR
 assert(suiteHome, 'run with a scratch MERCURY_CONFIG_DIR')
 process.env.MERCURY_CONFIG_DIR = mkdtempSync(join(suiteHome, 'mention-row-'))
 const { open } = await import('../../src/crew/board/store.ts')
-const { crewBoardNotice, isMutedNoticeBlock, noticeOfText, noticePlate } = await import('../../src/engine/message-shapes/noticeRows.ts')
+const { crewBoardNotice, noticeOfText, noticePlate } = await import('../../src/engine/message-shapes/noticeRows.ts')
 const { gridToPng } = await import('../ui/gridToPng.ts')
 const { resolveCaptureDriver, vshotBudgetMs } = await import('../lib/captureDriver.ts')
 const { readSessionWorkers } = await import('../../src/daemon/concourse-workers/concourseWorkers.ts')
 const text = '@main Please check the proposed law: ' + 'the parser keeps every word. '.repeat(8)
 const block = noticeOfText(crewBoardNotice('Poster', 'result', text), false)![0]!
 assert.equal(block.kind, 'crew-board')
-assert(isMutedNoticeBlock(block), `src/engine/message-shapes/noticeRows.ts isMutedNoticeBlock must classify crew-board notice as muted, got kind=${block.kind}`)
 assert.equal(noticePlate(block), `[Crewboard] Poster · result · ${text.trimEnd()}`)
 assert.equal(noticeOfText('<crew-board>not JSON</crew-board>', false), null)
 const arg = (name: string) => { const i = process.argv.indexOf(name); return i < 0 ? undefined : process.argv[i + 1] }

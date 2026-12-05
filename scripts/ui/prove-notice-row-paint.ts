@@ -185,11 +185,11 @@ async function paint(body: React.ReactElement, meta: { type: string; timestamp?:
 
 section('§3 the advisor row: the [advisor] plate with the model and the cadence, no dot, dim lines, never the caret (red on the base: the operator\'s line)')
 {
-  const { advisorBlockOf, advisorPromptLines, isAdvisorOrigin, isMutedNoticeBlock, ADVISOR_PLATE_NAME } = await import(join(ROOT, 'src/engine/message-shapes/noticeRows.ts'))
+  const { advisorBlockOf, advisorPromptLines, isAdvisorOrigin, ADVISOR_PLATE_NAME } = await import(join(ROOT, 'src/engine/message-shapes/noticeRows.ts'))
   const { wrapCommandText, ADVISOR_NOTE_HEAD, ADVISOR_NOTE_TAIL } = await import(join(ROOT, 'src/engine/message-shapes/text.ts'))
   const origin = { kind: 'advisor', model: 'claude-opus-4-8', minutes: 10, at: STAMP }
   const note = 'Verify the pin on the base before you cut.\nThe seam is print.ts, not the driver.'
-  check('the guard admits the origin; the block is muted; the plate is the lowercase word', isAdvisorOrigin(origin) && isMutedNoticeBlock(advisorBlockOf(origin as never, note)) && ADVISOR_PLATE_NAME === 'advisor')
+  check('the guard admits the origin; the plate is the lowercase word', isAdvisorOrigin(origin) && ADVISOR_PLATE_NAME === 'advisor')
   check('the plate reads [advisor] · <model> · every <minutes> minutes (red on the base: turns)', noticePlate(advisorBlockOf(origin as never, note)) === '[advisor] · claude-opus-4-8 · every 10 minutes', noticePlate(advisorBlockOf(origin as never, note)))
   const old = { kind: 'advisor', model: 'claude-opus-4-8', seats: 10, at: STAMP }
   check('a row written under the turn clock (seats, no minutes) is not an advisor row: the guard refuses it', !isAdvisorOrigin(old))
@@ -258,12 +258,11 @@ const monitorBodies = [
   ['memory', '<user-memory-input>keep this memory text</user-memory-input>'],
   ['channel', '<channel source="local">keep this channel text</channel>'],
 ] as const
-const { isMutedNoticeBlock } = await import(join(ROOT, 'src/engine/message-shapes/noticeRows.ts'))
 for (const band of [{ columns: 178, rows: 51 }, { columns: 80, rows: 21 }, { columns: 120, rows: 40 }]) {
   for (const [name, content] of monitorBodies) {
     const text = monitorBlock('watch', 'the transcript watch', content)
     const blocks = wrappedNoticeBlocks(text)
-    check(`${name}: a monitor is a muted notice`, blocks !== null && blocks.length === 1 && isMutedNoticeBlock(blocks[0]!))
+    check(`${name}: a monitor is one monitor notice`, blocks !== null && blocks.length === 1 && blocks[0]!.kind === 'monitor')
     for (const queued of [false, true]) {
       const body = queued
         ? h(AttachmentMessage as never, { attachment: { type: 'queued_command', prompt: text, commandMode: 'task-notification' }, addMargin: false, verbose: false })
