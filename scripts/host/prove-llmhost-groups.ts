@@ -6,7 +6,7 @@ import { runpodFixture, liveCatalogue } from './runpodFixture.mjs'
 import { vastFixture } from './vastFixture.mjs'
 import { lambdaFixture } from './lambdaFixture.mjs'
 import { hfFixture } from './hfFixture.mjs'
-import { cursorLine as cursorOf, frameLine as frameOf, hostListFocus, hostListType, lineShows, searchLine as searchOf } from './hostList.ts'
+import { cursorLine as cursorOf, frameLine as frameOf, hostListFocus, hostListType, lineShows, modelScreenSettled, searchLine as searchOf } from './hostList.ts'
 import type { LlmHostList, LlmHostQuestion, LlmHostRoad } from '../../src/models/llm-host/index.ts'
 
 const home = process.env.MERCURY_CONFIG_DIR
@@ -25,8 +25,8 @@ process.env.MERCURY_HOST_HF_API_BASE = hf.baseUrl
 const originOf = (base: string): string => new URL(base).origin
 const vendorOf = (url: URL): string | undefined => url.origin === originOf(rp.baseUrl) ? 'runpod' : url.origin === originOf(vast.baseUrl) ? 'vast' : url.origin === originOf(lambda.baseUrl) ? 'lambda' : undefined
 const gates = new Map<string, { held: Promise<void>; release: () => void }>()
-const hold = (vendor: string): void => { let release = (): void => {}; const held = new Promise<void>(resolve => { release = resolve }); gates.set(vendor, { held, release: () => { gates.delete(vendor); release() } }) }
-const release = (vendor: string): void => gates.get(vendor)?.release()
+const hold = (vendor: string, path = ''): void => { let release = (): void => {}; const held = new Promise<void>(resolve => { release = resolve }); gates.set(vendor + path, { held, release: () => { gates.delete(vendor + path); release() } }) }
+const release = (vendor: string, path = ''): void => gates.get(vendor + path)?.release()
 const nativeFetch = globalThis.fetch
 const escaped: string[] = []
 globalThis.fetch = Object.assign(async (input: string | URL | Request, init?: RequestInit) => {
@@ -36,7 +36,7 @@ globalThis.fetch = Object.assign(async (input: string | URL | Request, init?: Re
   const target = base ? new URL(base + url.pathname + url.search) : url
   if (target.hostname !== '127.0.0.1' && target.hostname !== '[::1]') { escaped.push(target.origin); throw new Error('The grouped-list proof permits loopback stand-ins only') }
   const vendor = vendorOf(target)
-  const gate = vendor === undefined ? undefined : gates.get(vendor)
+  const gate = vendor === undefined ? undefined : gates.get(vendor + target.pathname) ?? gates.get(vendor)
   if (gate) await gate.held
   return nativeFetch(base ? new Request(target, request) : request)
 }, nativeFetch)
@@ -77,7 +77,8 @@ try {
   let question: LlmHostQuestion | undefined
   let asked = 0
   const implementation = createHostRoad({ apiBaseUrl: rp.baseUrl, vendorApiBaseUrls: { vast: vast.baseUrl, lambda: lambda.baseUrl }, sessionId: 'grouped-list-proof', startJob: record => { queued.push(record.id) }, screenReadMs: READ_MS })
-  const road: LlmHostRoad = (ask, emit, signal) => implementation(plan => { question = plan; asked++; return ask(plan) }, emit, signal)
+  const drawn: LlmHostQuestion[] = []
+  const road: LlmHostRoad = (ask, emit, signal) => implementation(plan => { question = plan; asked++; drawn.push(plan); return ask(plan) }, emit, signal)
   let width = 120
   let height = 40
   const where = ' — change the groups in doorList (src/models/hosting/doorList.ts), the road in runModelDoor (src/models/hosting/door.ts) or the list in LlmHostDialog (src/commands/llmhost/LlmHostDialog.tsx) so this holds'
@@ -98,6 +99,10 @@ try {
   const focusHeading = (id: string): Promise<void> => focus(id, () => group(id) !== undefined && shows(headingText(id)))
   const type = async (text: string): Promise<void> => { assert.ok(await hostListType(mounted!, text), 'the search shows ' + text + where + '\n' + screen()) }
   const keysShown = (): boolean => [rp.key, vast.key, lambda.key, 'fixture-wrong-lambda-key'].every(key => !screen().includes(key))
+  const legend = (): string => lines().find(line => line.includes('↑↓ select')) ?? ''
+  const chosen = (): string => lines().find(line => line.includes('› ')) ?? ''
+  const pause = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
+  const readingStatus = 'key connected · reading stock and prices…'
   const capture = (name: string): void => {
     check(name + ' has intact borders, no render error and no key on screen', screen().includes('╰') && !screen().includes('RENDER ERROR') && keysShown())
     if (frames) writeFileSync(join(frames, name + '.txt'), screen())
@@ -154,6 +159,19 @@ try {
   check('MY COMPUTERS lists what fits this computer at $0.00/hr', group('host:computers')?.status === 'this computer · 48 GB · no key needed' && group('host:computers')!.rows.some(entry => entry.value.startsWith('box:fixture-mac:') && entry.price === '$0.00/hr' && entry.dim !== true))
   check('opening the screen rents nothing', rp.state.creates === 0 && vast.state.creates === 0 && lambda.state.creates === 0 && queued.length === 0)
   capture('120x40-two-keys')
+
+  await focusRow(group('host:runpod')!.rows[0]!.value)
+  const standing = list()!
+  const keeps = (shown: LlmHostList | undefined): boolean => shown !== undefined && standing.groups.every(entry => entry.rows.every(item => shown.groups.find(other => other.id === entry.id)?.rows.some(other => other.value === item.value) === true))
+  const cursorBefore = cursorLine()
+  const paintedBefore = lines().filter(line => /\$\d+\.\d\d\/hr/.test(line) && !/[▾▸] /.test(line) && !line.includes('running'))
+  const drawnBefore = drawn.length
+  hold('runpod'); hold('vast')
+  mounted!.push(CTRL.u)
+  check('ctrl+u keeps every group’s rows and the cursor on its row while RUNPOD and VAST.AI are read again, and each heading says it is being read', await waitFor(() => group('host:runpod')?.status === readingStatus && group('host:vast')?.status === readingStatus, 5000) && keeps(list()) && cursorLine() === cursorBefore && paintedBefore.length > 0 && paintedBefore.every(line => lines().includes(line)))
+  capture('120x40-refresh-reading')
+  release('runpod'); release('vast')
+  check('every list drawn until both answered kept every row, and the cursor is still on its row', await waitFor(() => /models? in stock/.test(group('host:runpod')?.status ?? '') && /models? in stock/.test(group('host:vast')?.status ?? ''), 15000) && drawn.slice(drawnBefore).every(plan => plan.step !== 'door-models' || keeps(plan.list)) && cursorLine() === cursorBefore)
 
   const still = screen()
   mounted!.push(CTRL.w); mounted!.push(CTRL.e)
@@ -225,6 +243,52 @@ try {
   await close()
   mounted!.unmount(); mounted = undefined
 
+  saveVendorKey('lambda', null)
+  await mount(120, 40)
+  await open()
+  await waitFor(() => /models? in stock/.test(group('host:runpod')?.status ?? '') && /models? in stock/.test(group('host:vast')?.status ?? ''), 15000)
+  const gptOnVast = group('host:vast')!.rows.find(entry => entry.name === 'gpt-oss-120b')!
+  await type('gpt-oss')
+  await focusRow(gptOnVast.value)
+  mounted!.push(KEY.enter)
+  await step('door-model')
+  await waitFor(() => modelScreenSettled(question!), 10000)
+  for (let moves = 0; moves < 40 && !chosen().includes('› Connect Lambda →'); moves++) { const was = chosen(); mounted!.push(KEY.down); await waitFor(() => chosen() !== was, 1500) }
+  assert.ok(chosen().includes('› Connect Lambda →'), 'gpt-oss-120b’s screen offers Connect Lambda →' + where + '\n' + screen())
+  hold('lambda', '/api/v1/instance-types')
+  mounted!.push(KEY.enter)
+  await step('lambda-key')
+  const cursors = new Set<string>()
+  const sampler = setInterval(() => { if (lines().some(line => line.includes('Back to models'))) cursors.add(chosen().replace(/^.*?› /, '').replace(/\s*│\s*$/, '')) }, 5)
+  await secret(lambda.key)
+  check('a key attached from a model’s screen leaves the cursor on the row it was on while that vendor is read', await waitFor(() => question?.step === 'door-model' && /^reading .*Lambda…$/m.test(question.found), 10000) && await waitFor(() => chosen().includes('› Connect Lambda →'), 3000))
+  release('lambda', '/api/v1/instance-types')
+  const firstLambda = (): string => question?.rows?.find(entry => entry.value === 'rent:lambda:0')?.label ?? '\u0000'
+  const landed = await waitFor(() => chosen().includes('› ' + firstLambda()), 10000)
+  await pause(300)
+  clearInterval(sampler)
+  check('when Lambda answers the cursor is on its first rental row for this model, and no frame had it on Back to models or on no row', landed && cursors.size > 0 && [...cursors].every(text => text === 'Connect Lambda →' || text === firstLambda()))
+  await close()
+  mounted!.unmount(); mounted = undefined
+
+  const lambdaTypes = lambda.state.types
+  lambda.state.types = []
+  hold('lambda', '/api/v1/instance-types')
+  await mount(120, 40)
+  await open()
+  await focusHeading('host:lambda')
+  const ownAct = (): boolean => legend().includes('↵ refresh stock and prices') && !/↵ (?:un)?fold/.test(legend())
+  check('an empty group’s legend names its own action and no fold: LAMBDA while it is read', group('host:lambda')?.rows.length === 0 && group('host:lambda')!.status === readingStatus && await waitFor(ownAct, 3000))
+  release('lambda', '/api/v1/instance-types')
+  check('so does LAMBDA once it answers with nothing that fits', await waitFor(() => group('host:lambda')?.status === 'key connected · none of Mercury’s models fits what it offers now' && group('host:lambda')!.rows.length === 0, 10000) && await waitFor(ownAct, 3000))
+  const lambdaStock = (): number => lambda.requests.filter((entry: { path: string }) => entry.path === '/api/v1/instance-types').length
+  const stockBefore = lambdaStock()
+  mounted!.push(KEY.enter)
+  check('↵ on that heading does what its legend says: LAMBDA is read again, and the cursor stays on its heading', await waitFor(() => lambdaStock() > stockBefore, 5000) && question!.step === 'door-models' && await waitFor(() => shows(headingText('host:lambda')), 5000))
+  await close()
+  lambda.state.types = lambdaTypes
+  mounted!.unmount(); mounted = undefined
+
   vast.state.failNext = [{ route: 'POST /api/v0/bundles/', status: 'timeout', times: 999 }, { route: 'GET /api/v1/instances/', status: 'timeout', times: 999 }]
   for (const [columns, rows] of [[120, 40], [80, 24]] as const) {
     await mount(columns, rows)
@@ -274,8 +338,6 @@ try {
   const race = (title: string, rows: string[], initial: string): LlmHostQuestion => ({ step: 'door-model', title, found: '', willRun: '', initial, rows: rows.map(value => ({ value, label: value + ' row' })) })
   let reask: ((question: LlmHostQuestion) => Promise<string | null>) | undefined
   popup.openSettingsPopup(llmHostPopupRequest(async ask => { reask = ask; await ask(race('Race fixture', ['alpha', 'bravo', 'charlie'], 'alpha')); return { ok: true, words: 'done' } }))
-  const chosen = (): string => lines().find(line => line.includes('› ')) ?? ''
-  const pause = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
   assert.ok(await waitFor(() => chosen().includes('alpha row'), 5000), 'the race fixture opens on alpha row\n' + screen())
   void reask!(race('Race fixture', ['zulu', 'alpha', 'bravo', 'charlie'], 'zulu')); mounted!.push(KEY.down)
   const unrendered = await waitFor(() => screen().includes('zulu row'), 3000)
