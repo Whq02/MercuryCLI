@@ -235,6 +235,24 @@ export function modelNarratesInThinkingBlocks(model: string): boolean {
   return canonical === 'claude-opus-5-5' || canonical === 'claude-sonnet-5-5' || canonical === 'claude-fable-5-2' || canonical === 'claude-fable-5-1'
 }
 
+export function modelThinkingDisplayDefaultsOmitted(model: string): boolean {
+  if (isCarrierShapedId(model) || familyHeadOf(model) !== null) return false
+  const firstParty = familyDefaultsModel(model).toLowerCase()
+  const canonical = getCanonicalName(firstParty)
+  return (
+    canonical === 'claude-fable-5-2' ||
+    canonical === 'claude-fable-5-1' ||
+    canonical === 'claude-fable-5' ||
+    canonical === 'claude-opus-5-5' ||
+    canonical === 'claude-opus-5' ||
+    canonical === 'claude-sonnet-5-5' ||
+    canonical === 'claude-sonnet-5' ||
+    canonical === 'claude-haiku-5-5' ||
+    firstParty.includes('claude-opus-4-8') ||
+    firstParty.includes('claude-opus-4-7')
+  )
+}
+
 export function modelSupportsForcedToolChoice(model: string): boolean {
   if (isCarrierShapedId(model)) return true
   const canonical = getCanonicalName(familyDefaultsModel(model))

@@ -31,7 +31,7 @@ function answerBodyOf(error: unknown): Record<string, unknown> | undefined {
   return body !== undefined && isRecord(body.error) ? body.error : body
 }
 
-function refusalWordsOf(error: unknown): string {
+export function refusalWordsOf(error: unknown): string {
   const inner = answerBodyOf(error)?.message
   if (typeof inner === 'string' && inner !== '') return inner
   return error instanceof Error ? error.message : String(error)

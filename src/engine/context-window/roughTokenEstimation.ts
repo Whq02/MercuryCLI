@@ -3,7 +3,7 @@ import type { Message } from '../message-shapes/message.js'
 import { normalizeAttachmentForAPI } from '../messages/attachmentText.js'
 import { getEngineModel } from '../../models/catalogue/engineModel.js'
 import { jsonStringify } from '../../platform/logs/slowOperations.js'
-import { modelReceivesImageBlocks } from '../../models/facts/capabilities.js'
+import { modelReceivesImageBlocks, modelThinkingDisplayDefaultsOmitted } from '../../models/facts/capabilities.js'
 import { declaredRouteOf } from '../../models/roads/routeLaw.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
@@ -77,9 +77,9 @@ export function roughTokenCountEstimationForFileType(content: string, ext: strin
   return roughTokenCountEstimation(content, bytesPerTokenForFileType(ext))
 }
 
-function contentTokenWeight(content: unknown, model?: string): number {
+function contentTokenWeight(content: unknown, model?: string, writer?: string): number {
   if (typeof content === 'string') return textTokenWeight(content)
-  if (Array.isArray(content)) return content.reduce((sum, part) => sum + contentTokenWeight(part, model), 0)
+  if (Array.isArray(content)) return content.reduce((sum, part) => sum + contentTokenWeight(part, model, writer), 0)
   if (typeof content !== 'object' || content === null) return 0
   const record = content as LooseBlock
   switch (record.type) {
@@ -99,7 +99,7 @@ function contentTokenWeight(content: unknown, model?: string): number {
     case 'tool_use':
       return contentTokenWeight(`${String(record.name ?? '')}${jsonStringify(record.input ?? {})}`, model)
     case 'thinking':
-      return contentTokenWeight(String(record.thinking ?? ''), model)
+      return writer !== undefined && modelThinkingDisplayDefaultsOmitted(writer) ? 0 : contentTokenWeight(String(record.thinking ?? ''), model)
     case 'redacted_thinking':
       return contentTokenWeight(String(record.data ?? ''), model)
     case 'function_call':
@@ -120,7 +120,8 @@ export function estimateContentTokens(content: unknown, model?: string): number 
 }
 
 function messageTokenWeight(message: Message, model?: string): number {
-  if (message.type === 'assistant' || message.type === 'user') return contentTokenWeight(message.message.content, model)
+  if (message.type === 'assistant') return contentTokenWeight(message.message.content, model, message.message.model)
+  if (message.type === 'user') return contentTokenWeight(message.message.content, model)
   if (message.type === 'attachment') {
     const normalized = normalizeAttachmentForAPI(message.attachment)
     return normalized.reduce((sum, entry) => sum + messageTokenWeight(entry as Message, model), 0)

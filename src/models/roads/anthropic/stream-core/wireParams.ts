@@ -43,11 +43,11 @@ type WireInputs = {
   effort: ReturnType<typeof resolveAppliedEffort>
 }
 
-export function wireParamsFor(call: CallState, wire: WireInputs): (context: RetryContext, plain?: boolean) => BetaMessageStreamParams {
+export function wireParamsFor(call: CallState, wire: WireInputs): (context: RetryContext, plain?: boolean, summaries?: boolean) => BetaMessageStreamParams {
   let attributionLine = wire.planned.attributionLine
   let system = wire.planned.system
 
-  return (context: RetryContext, plain = false): BetaMessageStreamParams => {
+  return (context: RetryContext, plain = false, summaries = true): BetaMessageStreamParams => {
     const nextAttribution = getAttributionHeader(wire.planned.fingerprint)
     if (nextAttribution !== attributionLine) {
       attributionLine = nextAttribution
@@ -101,7 +101,7 @@ export function wireParamsFor(call: CallState, wire: WireInputs): (context: Retr
         : { budget_tokens: Math.min(plannedThinkingBudget, maxTokens - 1), type: 'enabled' }
       : undefined
     const boundThinking = applyThinkingBinding(
-      applyThinkingDisplay(wire.options.model, rawThinking, requestBetas),
+      applyThinkingDisplay(wire.options.model, rawThinking, requestBetas, summaries && isTurnOwningQuerySource(wire.options.querySource)),
       requestBetas,
     )
     const betweenTools =

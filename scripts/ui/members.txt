@@ -98,6 +98,7 @@ prove-terminal-colour-depth.ts
 prove-terminal-handback.ts
 prove-tester-door.ts
 prove-theme-black-and-white.ts
+prove-thinking-summary-drive.ts
 prove-thinking-withheld-drive.ts
 prove-transcript-window-identity.ts
 prove-true-black-reference.ts

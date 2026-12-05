@@ -35,6 +35,7 @@ import type { CallState, StreamPass } from './callState.js'
 import type { wireParamsFor } from './wireParams.js'
 import { noteMessageEffortRefusal } from '../messageEffort.js'
 import { carriesStrictTool, noteStrictAccepted, noteStrictResend, strictResendOwed } from '../strictTools.js'
+import { noteThinkingSummariesRefused, thinkingSummaryRefusedBy } from '../thinkingDisplay.js'
 import { errorMessage } from '../../../../platform/errors/errors.js'
 import type { AnthropicStream } from '../anthropicStream.js'
 
@@ -75,9 +76,9 @@ export function streamPassRetries(
         await refreshProviderUsage('anthropic', { force: true, reason: 'operator' })
       }
       const firstParty = isFirstPartyAnthropicBaseUrl()
-      const send = async (plain: boolean): Promise<AnthropicStream> => {
+      const send = async (plain: boolean, summaries: boolean): Promise<AnthropicStream> => {
         call.start = Date.now()
-        const params = paramsFromContext(retryContext, plain)
+        const params = paramsFromContext(retryContext, plain, summaries)
         const flagged = carriesStrictTool(params.tools)
         captureModelRequest(params)
         recordPromptState({
@@ -178,6 +179,15 @@ export function streamPassRetries(
               ...(requestDeadline ? { requestDeadline: true } : {}),
             })
           }
+          if (!signal.aborted && thinkingSummaryRefusedBy(params.thinking, error)) {
+            logForDebugging(
+              `thinking summaries: the request that asked for them was refused (${errorMessage(error)}); it goes out once more without the display field`,
+              { level: 'warn' },
+            )
+            const stream = await send(plain, false)
+            noteThinkingSummariesRefused()
+            return stream
+          }
           const asked = options.strictTool
           if (!signal.aborted && strictResendOwed(asked, flagged, error, firstParty)) {
             logForDebugging(
@@ -186,7 +196,7 @@ export function streamPassRetries(
             )
             let stream: AnthropicStream
             try {
-              stream = await send(true)
+              stream = await send(true, summaries)
             } catch (second) {
               noteStrictResend(asked, options.model, error, { accepted: false, error: second })
               throw second
@@ -198,7 +208,7 @@ export function streamPassRetries(
           throw error
         }
       }
-      return await send(false)
+      return await send(false, true)
     },
     {
       model: options.model,
