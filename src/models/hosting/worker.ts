@@ -6,7 +6,7 @@ import { configuredCompatEndpoints } from '../roads/openaicompat/compatAccounts.
 import { hostHuggingfaceDispatchCredential } from './jobCredentials.js'
 import { sleep } from '../../platform/async/sleep.js'
 import { pollUntil } from '../../platform/async/deadline.js'
-import { vendorClient, vendorKey, vendorKeyNotice, vendorLabel, runpodOnly, type HostVendorId } from './vendors/client.js'
+import { vendorClient, vendorKey, vendorKeyNotice, vendorLabel, vendorResourceWord, runpodOnly, type HostVendorId } from './vendors/client.js'
 import { HostVendorHttpError } from './vendors/http.js'
 import type { HostVendor } from './vendors/vendor.js'
 import { VAST_VOLUME_MOUNT, VastClient } from './vendors/vast.js'
@@ -225,19 +225,20 @@ export async function runHostJob(id: string, generation: string, options: { runn
     let loadedWeights: string | undefined
     if (api.capabilities.managed) {
       if (!api.managedEndpoint) throw new Error('The managed provider has no readiness reader.')
+      const resource = vendorResourceWord(vendor)
       endpointBase = await pollUntil(
         async () => {
-          if (Date.now() + pause >= deadline) throw new Error('HF endpoint did not reach running within the setup budget.')
+          if (Date.now() + pause >= deadline) throw new Error(resource + ' did not reach running within the setup budget.')
           let failed = false; const observed = await readOnly('endpoint', readSignal => api.managedEndpoint!(id, readSignal).catch(error => { failed ||= !readSignal.aborted; throw error })).catch(error => { if (notFound(error)) throw new HostPodMissing('the vendor no longer lists pod ' + id); if (!failed && hostReadFailureWords(error) && Date.now() >= deadline - pause) return undefined; throw error })
-          if (!observed) throw new Error('HF endpoint did not reach running within the setup budget.')
+          if (!observed) throw new Error(resource + ' did not reach running within the setup budget.')
           patchHostRecord(id, { status: observed.pod.status })
-          if (observed.pod.status === 'ERROR') throw new Error('HF endpoint failed to start. ' + await failureLog(readOnly))
+          if (observed.pod.status === 'ERROR') throw new Error(resource + ' failed to start. ' + await failureLog(readOnly))
           if (observed.pod.status === 'RUNNING' && observed.baseUrl) return observed.baseUrl
-          mark('HF endpoint · starting · ' + Math.floor((Date.now() - (initial.jobStartedAt ?? Date.now())) / 60_000) + ' min')
+          mark(resource + ' · starting · ' + Math.floor((Date.now() - (initial.jobStartedAt ?? Date.now())) / 60_000) + ' min')
         },
         left => Math.min(pause, left),
         Math.max(0, deadline - Date.now()),
-        () => { throw new Error('HF endpoint did not reach running within the setup budget.') },
+        () => { throw new Error(resource + ' did not reach running within the setup budget.') },
         { signal },
       )
     } else if (initial.cluster) {
@@ -476,6 +477,7 @@ interface HostServePorts {
 }
 function hostJobTools(run: HostJobRun, { id, generation, initial, controller, signal, secrets }: HostJobPorts) {
   const huggingfaceKey = async (): Promise<string | undefined> => { try { return (await hostHuggingfaceDispatchCredential(initial))?.key } catch (error) { run.keyRefusal = error instanceof Error ? error.message : String(error); return undefined } }
+  const endpointKey = async (api: HostVendor): Promise<string | undefined> => { try { return await api.endpointKey?.(initial) } catch (error) { run.keyRefusal = error instanceof Error ? error.message : String(error); return undefined } }
   const clean = (text: string): string => [run.key, ...secrets].reduce<string>((out, secret) => secret ? out.split(secret).join('[redacted]') : out, text)
   const mark = (step: string): void => {
     const record = readHostRecord(id)
@@ -490,7 +492,7 @@ function hostJobTools(run: HostJobRun, { id, generation, initial, controller, si
     if (initial.log && text) appendFileSync(initial.log, clean(text) + '\n', { mode: 0o600 })
     for (const match of text.matchAll(/MERCURY_STEP (.+)/g)) mark(match[1]!.trim().replace(/^downloading weights(?= ·|$)/, 'downloading weights on the machine'))
   }
-  return { huggingfaceKey, clean, mark, log }
+  return { huggingfaceKey, endpointKey, clean, mark, log }
 }
 function hostBankFailed({ id, generation, initial }: HostJobPorts, { log }: HostJobTools, recipe: HostRecipe | undefined, verifying: boolean, scrub: (text: string) => string, error: unknown): void {
   const current = readHostRecord(id)
@@ -640,7 +642,7 @@ function hostWatchFailed(watch: HostWatchRun, { id, generation }: HostJobPorts, 
     hostNotice(failedRecord, 'failed', failedRecord.name + ' · ' + words)
   }
 }
-async function hostJobServe(run: HostJobRun, { id, initial, options, signal, runner, pause, vendor }: HostJobPorts, { huggingfaceKey, clean, mark, log }: HostJobTools, { api, recipe, tensorfold, endpointBase, loadedWeights, port, target, setupSignal }: HostServePorts): Promise<void> {
+async function hostJobServe(run: HostJobRun, { id, initial, options, signal, runner, pause, vendor }: HostJobPorts, { endpointKey, clean, mark, log }: HostJobTools, { api, recipe, tensorfold, endpointBase, loadedWeights, port, target, setupSignal }: HostServePorts): Promise<void> {
   let provider = initial.provider ?? ('pod-' + id.toLowerCase().replaceAll('_', '-')).slice(0, 32)
   const result = await runLlmHost(async question => {
     switch (question.step) {
@@ -648,7 +650,7 @@ async function hostJobServe(run: HostJobRun, { id, initial, options, signal, run
       case 'action': return 'repoint'
       case 'address': return endpointBase!
       case 'dialect': return tensorfold ? 'chat-completions' : recipe.engine ?? 'sglang'
-      case 'key': if (tensorfold) return tensorfold; if (api.capabilities.managed) { run.key = await huggingfaceKey(); return run.key ?? null }; if (question.found === LLM_HOST_WORDS.keyOptional) return ''; break
+      case 'key': if (tensorfold) return tensorfold; if (api.endpointKey) { run.key = await endpointKey(api); return run.key ?? null }; if (question.found === LLM_HOST_WORDS.keyOptional) return ''; break
       case 'model': return question.rows?.find(row => row.value === recipe.model || row.value.startsWith(recipe.model + ':'))?.value ?? (question.rows?.length === 1 ? question.rows[0]!.value : null)
       case 'name':
         if (configuredCompatEndpoints().some(endpoint => endpoint.name === provider)) provider = 'pod-' + randomUUID().replaceAll('-', '').slice(0, 28)
@@ -675,7 +677,7 @@ async function hostJobServe(run: HostJobRun, { id, initial, options, signal, run
   if (options.keepAlive !== false) {
     const reconnects = 5
     const reconnect = async (why: string): Promise<void> => {
-      if (api.capabilities.managed || !target || port === undefined) throw new Error('The HF endpoint no longer answers: ' + why)
+      if (api.capabilities.managed || !target || port === undefined) throw new Error('The ' + vendorResourceWord(vendor) + ' no longer answers: ' + why)
       let engineLog = 'engine log unread'
       const death = await engineDeathAfterReady(target, recipe, runner, signal, text => {
         const lines = clean(text).split('\n').map(line => line.trim()).filter(line => line && !line.startsWith('MERCURY_')).slice(-8)
@@ -699,14 +701,19 @@ async function hostJobServe(run: HostJobRun, { id, initial, options, signal, run
         }
       }
     }
+    const answers = async (abort: AbortSignal): Promise<{ ok: boolean; why: string }> => {
+      if (api.endpointAnswers) { run.key = await endpointKey(api); return api.endpointAnswers(endpointBase!, run.key, abort) }
+      const response = await fetch(endpointBase + '/models', { signal: abort, ...(tensorfold ? { headers: { Authorization: 'Bearer ' + tensorfold } } : {}), redirect: 'error' })
+      await response.body?.cancel()
+      return { ok: response.ok, why: 'HTTP ' + response.status + ' from the tunnel' }
+    }
     while (!signal.aborted) {
       await sleep(pause, signal, { throwOnAbort: true })
       const observed = readHostRecord(id)
       if (observed?.retuning && (hostRetuneLive(observed) || (await reconcileHostTune(id, runner, signal))?.retuning)) continue
-      let response: Response
+      let answer: { ok: boolean; why: string }
       try {
-        if (api.capabilities.managed) run.key = await huggingfaceKey()
-        response = await fetch(endpointBase + '/models', { signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]), ...(api.capabilities.managed || tensorfold ? { headers: { Authorization: 'Bearer ' + (tensorfold ?? run.key) } } : {}), redirect: 'error' })
+        answer = await answers(AbortSignal.any([signal, AbortSignal.timeout(10_000)]))
       } catch (error) {
         const current = readHostRecord(id)
         if (current && hostRetuneLive(current) || current?.advancedAt !== observed?.advancedAt) continue
@@ -714,9 +721,8 @@ async function hostJobServe(run: HostJobRun, { id, initial, options, signal, run
         continue
       }
       const after = readHostRecord(id)
-      if (after && hostRetuneLive(after)) { await response.body?.cancel(); continue }
-      if (!response.ok) { await response.body?.cancel(); await reconnect('HTTP ' + response.status + ' from the ' + (api.capabilities.managed ? 'endpoint' : 'tunnel')); continue }
-      await response.body?.cancel()
+      if (after && hostRetuneLive(after)) continue
+      if (!answer.ok) { await reconnect(answer.why); continue }
     }
   }
 }

@@ -7,6 +7,8 @@ import { defaultTune, readTunePreferences, tunedRecipe } from '../tune.js'
 import { HOST_VENDOR_INFO, type HostOffer, type HostPod, type HostVendor } from './vendor.js'
 import { HostCreateError, HostVendorHttpError, VendorApi, type VendorTiming } from './http.js'
 import { HostTerminationUnconfirmed, type HostReadOnly } from '../retry.js'
+import { hostHuggingfaceDispatchCredential } from '../jobCredentials.js'
+import type { HostRecord } from '../store.js'
 
 export const HF_ENDPOINTS_STORAGE_NOTICE = 'One replica · billed by the minute during setup and use. Pause ends compute billing. No SSH or weights disk.'
 export const HF_ENDPOINTS_KEY_NOTICE = 'Uses your Hugging Face sign-in (/logins huggingface)'
@@ -162,6 +164,12 @@ export class HuggingfaceClient implements HostVendor {
     const fixture = new URL(this.api.base)
     if (url.username || url.password || url.search || url.hash || url.pathname !== '/' || !(url.protocol === 'https:' && !url.port && url.hostname.endsWith('.endpoints.huggingface.cloud') || fixture.protocol === 'http:' && url.origin === fixture.origin)) throw new Error('HF endpoint URL is not an HF-managed address; no token was sent.')
     return { pod, baseUrl: url.origin + '/v1' }
+  }
+  async endpointKey(record: HostRecord): Promise<string | undefined> { return (await hostHuggingfaceDispatchCredential(record))?.key }
+  async endpointAnswers(baseUrl: string, key: string | undefined, signal: AbortSignal): Promise<{ ok: boolean; why: string }> {
+    const response = await fetch(baseUrl + '/models', { signal, headers: { Authorization: 'Bearer ' + key }, redirect: 'error' })
+    await response.body?.cancel()
+    return { ok: response.ok, why: 'HTTP ' + response.status + ' from the endpoint' }
   }
   async create(offer: HostOffer, _publicKey: string, name: string): Promise<HostPod> {
     const placement = this.placements.get(offer)
