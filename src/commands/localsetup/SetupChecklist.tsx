@@ -57,17 +57,18 @@ function checklistRows(state: ChecklistState, width: number, budget: number): Ch
     return { asking, rows, one: { text: truncateToWidth(lead + head, width), tone, bold: asking } }
   })
   const note = state.ask?.choices[state.cursor]?.note ?? state.note
-  const tail: ChecklistRow[][] = []
-  if (note !== undefined) tail.push([gap, ...wrapText(note, Math.max(1, width), 'wrap').split('\n').map((text): ChecklistRow => ({ text, tone: 'muted' }))])
-  if (state.done !== undefined && state.done.words !== '') tail.push([gap, { text: truncateToWidth(state.done.words, width), tone: state.done.reason === 'finished' ? 'success' : 'warning', bold: true }])
+  const done = state.done !== undefined && state.done.words !== '' ? wrapped('', state.done.words, '', { tone: state.done.reason === 'finished' ? 'success' : 'warning', bold: true }) : []
+  let notes = note !== undefined ? wrapped('', note, '', { tone: 'muted' }) : []
+  let gaps = true
+  const tail = (): ChecklistRow[] => [notes, done].flatMap(rows => (rows.length === 0 ? [] : gaps ? [gap, ...rows] : rows))
   const shown = lines.map(line => line.rows)
-  const gaps = tail.map(() => true)
-  const count = (): number => shown.reduce((sum, rows) => sum + rows.length, 0) + tail.reduce((sum, rows, index) => sum + rows.length - (gaps[index] ? 0 : 1), 0)
+  const count = (): number => shown.reduce((sum, rows) => sum + rows.length, 0) + tail().length
   const yielding = lines.flatMap((line, index) => (line.asking ? [] : [index])).reverse()
   for (const index of yielding) if (count() > budget) shown[index] = [lines[index]!.one]
-  for (const index of tail.keys()) if (count() > budget) gaps[index] = false
+  if (count() > budget) gaps = false
   for (const index of yielding) if (count() > budget) shown[index] = []
-  return [...shown.flat(), ...tail.flatMap((rows, index) => (gaps[index] ? rows : rows.slice(1)))]
+  if (count() > budget) notes = []
+  return [...shown.flat(), ...tail()]
 }
 
 function checklistHint(state: ChecklistState): string {
