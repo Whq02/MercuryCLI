@@ -54,7 +54,9 @@ Each row names the screen, how to reach it, and what it must look like.
 4. **The check marks.** Answered questions and the Submit tab of the
    interview card, completed tasks in the task list, and selected rows in
    pickers all carry a thin `✓`, never a heavy green check. Unanswered
-   interview questions carry the `▲` triangle.
+   interview questions carry the `▲` triangle. A tool card that succeeded
+   (an applied ChangeSet, a passing run) leads with the same thin `✓`; in a
+   console without Unicode, such as PowerShell's own window, it shows `√`.
 5. **The cloud / remote rows.** Anything that marks a remote or hosted
    resource (the MCP resource suggestions under the composer, for one) uses
    the circled asterisk `⊛`, never a cloud picture.
