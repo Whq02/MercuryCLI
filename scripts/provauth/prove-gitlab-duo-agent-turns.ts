@@ -336,7 +336,7 @@ try {
   refuseOpen = 403
   from = standIns.log.length
   const unsent = faultIn(await drive(plain, keeper(), undefined, answeredAs('no')))
-  check("nothing sent, and GitLab refuses to open the workflow: GitLab's words, then the three settings, GitLab's place for them and the sign-in again that answers yes", changes(from) === 0 && unsent?.status === 403 && unsent.classification === 'invalid_request' && unsent.message === `GitLab did not open GitLab Duo Agent (HTTP 403: 403 Forbidden). GitLab Duo Agent needs three settings of your top-level group that Mercury was not let change: ${SWITCHES}. The group's Owner turns them on ${PLACE}; or sign in again with /logins compat/gitlab-duo-agent and answer yes.`, `${JSON.stringify(unsent)} — forbidden in ${AT}/workflow.ts`)
+  check("nothing sent, and GitLab refuses to open the workflow: GitLab's words, then the three settings, GitLab's place for them and the sign-in again that answers yes", changes(from) === 0 && unsent?.status === 403 && unsent.classification === 'invalid_request' && unsent.message === `GitLab did not open GitLab Duo Agent (HTTP 403: 403 Forbidden). GitLab Duo Agent needs three settings on in the top-level group it runs in, which Mercury has not changed: ${SWITCHES}. The group's Owner turns them on ${PLACE}; or sign in again with /logins compat/gitlab-duo-agent and answer yes.`, `${JSON.stringify(unsent)} — forbidden in ${AT}/workflow.ts`)
   refuseChange = 403
   from = standIns.log.length
   const notOwner = faultIn(await drive(plain, keeper(), undefined, answeredAs('yes')))

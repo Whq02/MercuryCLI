@@ -184,7 +184,7 @@ function forbidden(fault: CompatFault, group: GroupSettings): CompatFault {
   if (fault.status !== 403) return fault
   const words =
     group === 'unsent'
-      ? ` GitLab Duo Agent needs three settings of your top-level group that Mercury was not let change: ${GROUP_SWITCHES}. The group's Owner turns them on ${GROUP_PLACE}; or sign in again with ${signInDoor('gitlab-duo-agent')} and answer yes.`
+      ? ` GitLab Duo Agent needs three settings on in the top-level group it runs in, which Mercury has not changed: ${GROUP_SWITCHES}. The group's Owner turns them on ${GROUP_PLACE}; or sign in again with ${signInDoor('gitlab-duo-agent')} and answer yes.`
       : group === 'refused'
         ? ` GitLab refused Mercury's change to the group's settings: only the group's Owner can turn on ${GROUP_SWITCHES}, ${GROUP_PLACE}.`
         : ''

@@ -27,7 +27,7 @@ export const signIn: SignIn = {
   start: async (ui, io, flows) => {
     const groupSettings = await ui.ask({
       name: 'groupSettings',
-      label: "GitLab Duo Agent needs three settings on in your top-level GitLab group: GitLab Duo Agent Platform; external MCP tools; and experiment and beta GitLab Duo features, which GitLab puts under its Testing Agreement. They change for the whole group, and only the group's Owner can change them. Turn them on?",
+      label: "GitLab Duo Agent needs three settings on in the top-level GitLab group it runs in: GitLab Duo Agent Platform; external MCP tools; and experiment and beta GitLab Duo features, which GitLab puts under its Testing Agreement. They change for the whole group, and only the group's Owner can change them. Turn them on?",
       choices: [{ value: CHANGE, label: 'Yes, turn them on for the whole group' }, { value: 'no', label: 'No, change nothing in GitLab' }],
       unasked: 'no',
     })
