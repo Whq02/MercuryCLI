@@ -971,6 +971,30 @@ try {
       const unanswerable = await signInAuthLogin({ ...ownSignIn, id: 'walker-verb-ended' }, () => undefined, ended, new PassThrough())
       check('mercury auth login runs the same sign-in in a terminal: choices by number, the page and its code printed, the receipt, and an input that ends stops it with nothing stored', verbed.ok && verbed.receipt === 'Walker Provider is signed in as walker@example.invalid.' && stored('walker-verb')?.login?.accessToken === own.access && shown.join('') === `  1. Yes, sign in\n  2. No, leave it\n${WARNING} (1-2):   1. Europe\n  2. United States\nRegion (1-2): Passphrase: ` && printed.some(text => text.startsWith(`Visit ${standIns.origin}/${AUTH}/activate?user_code=`)) && printed.every(text => !text.includes(ownTyped.passphrase) && !text.includes(own.access)) && !unanswerable.ok && unanswerable.receipt === 'The sign-in was stopped; nothing was stored.' && !existsSync(storeFile('walker-verb-ended')), `${verbed.receipt} · ${JSON.stringify(shown.join(''))} · ${unanswerable.receipt}`)
       store.forgetSignIn('walker-verb')
+      const consenting = (id: string, answered: { consent?: string }): SignIn => ({
+        ...ownSignIn,
+        id,
+        warning: undefined,
+        start: async (ui: SignInUi) => {
+          answered.consent = await ui.ask({ name: 'consent', label: 'Change the shared setting', hint: 'It changes for everyone.', choices: [{ value: 'yes', label: 'Yes, change it' }, { value: 'no', label: 'No, leave it' }], unasked: 'no' })
+          return { accessToken: own.access, fields: { region: await ui.ask({ name: 'region', label: 'Region' }) } }
+        },
+      })
+      const verbRun = async (id: string, terminal: boolean, lines: string): Promise<{ ok: boolean; receipt: string; consent?: string; shown: string }> => {
+        const typedIn = Object.assign(new PassThrough(), terminal ? { isTTY: true } : {})
+        const asked = new PassThrough()
+        const written: string[] = []
+        asked.on('data', (chunk: Buffer) => void written.push(chunk.toString('utf8')))
+        typedIn.write(lines)
+        const answered: { consent?: string } = {}
+        const outcome = await signInAuthLogin(consenting(id, answered), () => undefined, typedIn, asked)
+        return { ...outcome, ...answered, shown: written.join('') }
+      }
+      const alone = await verbRun('walker-verb-alone', false, 'eu\n')
+      const present = await verbRun('walker-verb-present', true, '1\neu\n')
+      check('a question that names its answer for when there is no terminal to ask on takes that answer on a piped input, says so and reads no line for it, so the next question has the line; on a terminal it is asked', alone.ok && alone.consent === 'no' && alone.shown === 'It changes for everyone.\nChange the shared setting: No, leave it — no terminal to ask on\nRegion: ' && stored('walker-verb-alone')?.login?.fields?.region === 'eu' && present.ok && present.consent === 'yes' && present.shown.includes('  1. Yes, change it\n  2. No, leave it\nChange the shared setting (1-2): ') && stored('walker-verb-present')?.login?.fields?.region === 'eu', `${alone.receipt} · ${JSON.stringify(alone.shown)} · ${present.receipt} · ${String(present.consent)} — the terminal's ask in src/commands/verbs/signInAuth.ts takes a field's unasked (SignInField in src/models/sign-in/slot/signIn.ts) when its input is no terminal`)
+      store.forgetSignIn('walker-verb-alone')
+      store.forgetSignIn('walker-verb-present')
     }
     let kept: Login | undefined
     const into = await runSignIn({ ...ownSignIn, id: 'walker-into', warning: undefined, wire: undefined, into: { family: 'walker', keep: async (login: Login) => { kept = login } } }, surfaceFor(ownTyped).ui)
