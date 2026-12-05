@@ -3,7 +3,16 @@ import type { HostReadOnly } from '../retry.js'
 import type { HostRecord } from '../store.js'
 
 export type { HostOffer, HostPod } from '../runpod.js'
-type HostVendorInfo = { readonly label: string; readonly keyHelp: string; readonly keyWord: string; readonly resourceWord: string }
+type HostKeyJoin = { readonly key: string } | { readonly kept: string; readonly words: string }
+type HostVendorInfo = { readonly label: string; readonly keyHelp: string; readonly keyWord: string; readonly resourceWord: string; readonly heading?: string; readonly joinKey?: (paste: string, kept: string | undefined) => HostKeyJoin }
+const tokenPart = (text: string | undefined, prefix: 'ak' | 'as'): string | undefined => text === undefined ? undefined : new RegExp('(?:^|[^A-Za-z0-9_-])(' + prefix + '-[A-Za-z0-9_-]+)').exec(text)?.[1]
+function joinModalToken(paste: string, kept: string | undefined): HostKeyJoin {
+  const id = tokenPart(paste, 'ak') ?? tokenPart(kept, 'ak'), secret = tokenPart(paste, 'as') ?? tokenPart(kept, 'as')
+  if (id && secret) return { key: id + ':' + secret }
+  if (id) return { kept: id, words: 'That is the token ID. Paste the secret (as-…) to go with it.' }
+  if (secret) return { kept: secret, words: 'That is the token secret. Paste the ID (ak-…) to go with it.' }
+  return { kept: '', words: 'Create a token at https://modal.com/settings/tokens. Paste its ID (ak-…) and secret (as-…) together; Modal shows the secret once.' }
+}
 export const HOST_VENDOR_INFO: Readonly<Record<'runpod' | 'vast' | 'lambda' | 'huggingface' | 'hyperstack' | 'verda' | 'digitalocean' | 'modal', HostVendorInfo>> = {
   runpod: { label: 'Runpod', keyHelp: 'Create a Runpod API key at https://console.runpod.io/user/credentials (Credentials → API Keys).', keyWord: 'API key', resourceWord: 'Runpod pod' },
   vast: { label: 'Vast.ai', keyHelp: 'Create a Vast.ai API key at https://cloud.vast.ai/manage-keys/.', keyWord: 'API key', resourceWord: 'Vast.ai instance' },
@@ -12,9 +21,11 @@ export const HOST_VENDOR_INFO: Readonly<Record<'runpod' | 'vast' | 'lambda' | 'h
   hyperstack: { label: 'Hyperstack', keyHelp: 'Create a key at https://console.hyperstack.cloud/api-keys.', keyWord: 'API key', resourceWord: 'Hyperstack instance' },
   verda: { label: 'Verda', keyHelp: 'API Credentials at https://console.verda.com · paste Client ID:Client Secret.', keyWord: 'API key', resourceWord: 'Verda instance' },
   digitalocean: { label: 'DigitalOcean', keyHelp: 'Create a token at https://cloud.digitalocean.com/account/api/tokens with Droplet, size, image, region and SSH-key access.', keyWord: 'API key', resourceWord: 'DigitalOcean instance' },
-  modal: { label: 'Modal', keyHelp: 'Create a token at https://modal.com/settings/tokens. Paste its ID (ak-…) and secret (as-…) together; Modal shows the secret once. Attaching installs Modal’s own tool (modal 1.7.0) into Mercury’s folder with your Python 3.11 to 3.15.', keyWord: 'token', resourceWord: 'Modal server' },
+  modal: { label: 'Modal', keyHelp: 'Create a token at https://modal.com/settings/tokens. Paste its ID (ak-…) and secret (as-…) together; Modal shows the secret once.', keyWord: 'token', resourceWord: 'Modal server', heading: 'billed by the second · sleeps after 15 min idle · $0 asleep · GPU list prices of 4 Dec 2026', joinKey: joinModalToken },
 }
 export interface HostSpend { readonly usd: number; readonly through: string }
+export interface HostKeptVolume { readonly name: string; readonly model?: string; readonly bytes: number; readonly createdAt: string }
+export interface HostVendorSetup { readonly words: string; run(signal: AbortSignal, mark: (words: string) => void): Promise<void> }
 export interface HostVendor extends Pick<RunpodClient, 'offers' | 'watchOffer' | 'create' | 'pods' | 'get' | 'stop' | 'logs' | 'rateLimitPolicy' | 'shapes'> {
   terminate(id: string, readOnly?: HostReadOnly): Promise<void>
   readonly vendor: keyof typeof HOST_VENDOR_INFO
@@ -26,6 +37,10 @@ export interface HostVendor extends Pick<RunpodClient, 'offers' | 'watchOffer' |
   endpointKey?(record: HostRecord): Promise<string | undefined>
   endpointAnswers?(baseUrl: string, key: string | undefined, signal: AbortSignal): Promise<{ ok: boolean; why: string }>
   spend?(id: string, signal?: AbortSignal): Promise<HostSpend | undefined>
+  priceLines?(price: number): string[]
+  stateWords?(pod: import('../runpod.js').HostPod): string
+  keptVolumes?(signal?: AbortSignal): Promise<HostKeptVolume[]>
+  deleteKeptVolume?(name: string, signal?: AbortSignal): Promise<void>
   resume?(id: string): Promise<import('../runpod.js').HostPod>
   offersNote(): string
 }

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ownerOnlyFile } from '../lib/ownerOnly.ts'
 import { KEY, mountOffscreen, waitFor, type Mounted } from '../lib/settingsPopupHarness.ts'
@@ -35,32 +35,39 @@ Object.assign(process.env, { HOME: home, MODAL_SERVER_URL: 'https://planted.inva
 try {
   const registry = await import(f.root + '/src/models/hosting/vendors/client.ts')
   check('Modal is a vendor of /llmhost', registry.HOST_VENDORS.includes('modal'))
-  const { ModalClient, MODAL_CLI_PINS, modalTokenFromPaste } = await import(f.root + '/src/models/hosting/vendors/modal.ts')
+  const { ModalClient, MODAL_CLI_PINS } = await import(f.root + '/src/models/hosting/vendors/modal.ts')
+  const { HOST_VENDOR_INFO } = await import(f.root + '/src/models/hosting/vendors/vendor.ts')
+  const join2 = HOST_VENDOR_INFO.modal.joinKey!
   const { hostDirectory, hostRecords } = await import(f.root + '/src/models/hosting/store.ts')
   const modalHome = join(hostDirectory(), 'modal')
 
-  check('the two export lines pasted together are one token', modalTokenFromPaste(exportLines).key === modal.key)
-  check('modal token set and a pair split by a space read the same', modalTokenFromPaste('modal token set --token-id ' + modal.tokenId + ' --token-secret ' + modal.tokenSecret).key === modal.key && modalTokenFromPaste(modal.tokenId + ' ' + modal.tokenSecret).key === modal.key)
-  check('the token ID alone says what to paste', modalTokenFromPaste('export MODAL_TOKEN_ID=' + modal.tokenId).missing === 'That is the token ID only. Paste the ID (ak-…) and the secret (as-…) together. Nothing was saved.')
-  assert.throws(() => registry.saveVendorKey('modal', 'export MODAL_TOKEN_ID=' + modal.tokenId), /token ID only/)
-  check('the token ID alone saves nothing', registry.vendorKey('modal') === undefined)
+  check('the two export lines pasted together are one token', (join2(exportLines, undefined) as any).key === modal.key)
+  check('modal token set and a pair split by a space read the same', (join2('modal token set --token-id ' + modal.tokenId + ' --token-secret ' + modal.tokenSecret, undefined) as any).key === modal.key && (join2(modal.tokenId + ' ' + modal.tokenSecret, undefined) as any).key === modal.key)
+  const idAlone = join2('export MODAL_TOKEN_ID=' + modal.tokenId, undefined) as any
+  check('the token ID alone is kept and the card asks for the secret', idAlone.words === 'That is the token ID. Paste the secret (as-…) to go with it.' && !idAlone.words.includes(modal.tokenId) && (join2('export MODAL_TOKEN_SECRET=' + modal.tokenSecret, idAlone.kept) as any).key === modal.key)
+  const secretAlone = join2(modal.tokenSecret, undefined) as any
+  check('the secret alone is kept and the card asks for the ID', secretAlone.words === 'That is the token secret. Paste the ID (ak-…) to go with it.' && !secretAlone.words.includes(modal.tokenSecret) && (join2(modal.tokenId, secretAlone.kept) as any).key === modal.key)
+  assert.throws(() => registry.saveVendorKey('modal', 'export MODAL_TOKEN_ID=' + modal.tokenId), /That is the token ID\./)
+  check('a half saves nothing', registry.vendorKey('modal') === undefined)
 
+  const progress: string[] = []
   process.env.PATH = modal.bins.old
-  words.push(await failure(() => new ModalClient(modal.key).checkKey(signal)))
-  check('with no Python 3.11 to 3.15 the attach says what to install and installs nothing', words.at(-1) === 'Modal’s tool needs Python 3.11 to 3.15, and none was found on this computer. Install one (https://www.python.org/downloads/), then attach the token again. Nothing was installed or saved.' && !existsSync(join(modalHome, 'venv')) && modal.state.calls.every(call => call.role === 'python3'))
+  words.push(await failure(() => registry.vendorSetup('modal', signal)))
+  check('with no Python 3.11 to 3.15 the setup says what to install and installs nothing', words.at(-1) === 'Modal’s tool needs Python 3.11 to 3.15, and none was found on this computer. Install one (https://www.python.org/downloads/), then choose Modal again. Nothing was installed.' && !existsSync(join(modalHome, 'venv')) && modal.state.calls.every(call => call.role === 'python3'))
   process.env.PATH = modal.bins.full + ':' + path
+  const setup = await registry.vendorSetup('modal', signal)
+  check('the setup says what it installs, where, how big and with which Python before anything is installed', setup.words === 'Modal’s own tool, modal 1.7.0 with the 28 packages it needs, each pinned (about 60 MB), goes into ' + join(modalHome, 'venv') + ', made with Python 3.15 at ' + join(modal.bins.full, 'python3.15') + ' and pip from PyPI. Mercury runs it for every Modal step; nothing else on this computer changes.' && modal.state.venvs === 0)
   modal.state.failPip = true
-  words.push(await failure(() => new ModalClient(modal.key).checkKey(signal)))
+  words.push(await failure(() => setup.run(signal, (words: string) => progress.push(words))))
   check('a failed install names the Python and pip’s last line and leaves no venv behind', words.at(-1)!.includes(join(modal.bins.full, 'python3.15') + ' (Python 3.15) failed: ERROR: No matching distribution found for modal==1.7.0 · nothing was left behind') && !existsSync(join(modalHome, 'venv')))
   modal.state.failPip = false
-  await new ModalClient(modal.key).checkKey(signal)
+  await setup.run(signal, (words: string) => progress.push(words))
   const pip = modal.state.pipCalls.at(-1)!
-  check('the install pins modal 1.7.0 and every package beside it through a constraints file', pip.includes('modal==1.7.0') && pip[pip.indexOf('-c') + 1] === join(modalHome, 'constraints.txt') && modal.state.constraints.at(-1) === MODAL_CLI_PINS.join('\n') + '\n' && MODAL_CLI_PINS.length === 29 && existsSync(join(modalHome, 'venv', '.mercury-modal')))
+  check('the install pins modal 1.7.0 and every package beside it through a constraints file, and says each step', pip.includes('modal==1.7.0') && pip[pip.indexOf('-c') + 1] === join(modalHome, 'constraints.txt') && modal.state.constraints.at(-1) === MODAL_CLI_PINS.join('\n') + '\n' && MODAL_CLI_PINS.length === 29 && existsSync(join(modalHome, 'venv', '.mercury-modal')) && progress.at(-2) === 'installing modal 1.7.0 and its 28 pinned packages with pip')
+  check('once installed there is nothing to set up', await registry.vendorSetup('modal', signal) === undefined)
+  await new ModalClient(modal.key).checkKey(signal)
   const cliCalls = () => modal.state.calls.filter(call => call.role === 'venv' && call.argv.slice(0, 3).join(' ') === '-I -m modal' && call.argv[3] !== '--version')
   check('the token reaches Modal’s tool in its environment only, with Mercury’s own empty config and no planted name', cliCalls().length === 1 && cliCalls().every(call => call.env.MODAL_TOKEN_ID === modal.tokenId && call.env.MODAL_TOKEN_SECRET === modal.tokenSecret && call.env.MODAL_CONFIG_PATH === join(modalHome, 'modal.toml') && call.env.MODAL_TRACEBACK === '1' && !('MODAL_SERVER_URL' in call.env) && !('MODAL_PROFILE' in call.env) && !('MODAL_ENVIRONMENT' in call.env)) && readFileSync(join(modalHome, 'modal.toml'), 'utf8') === '' && ownerOnlyFile(join(modalHome, 'modal.toml')))
-  const installs = [modal.state.venvs, modal.state.pipCalls.length].join()
-  await new ModalClient(modal.key).checkKey(signal)
-  check('a second attach does not install again', [modal.state.venvs, modal.state.pipCalls.length].join() === installs)
 
   words.push(await failure(() => new ModalClient(modal.tokenId + ':as-wrongsecret0000000000000').checkKey(signal)))
   check('a refused token says what to do', words.at(-1) === 'Modal refused this token. Make a new one at https://modal.com/settings/tokens and paste both parts. Nothing was saved.')
@@ -83,7 +90,7 @@ try {
   const offers = await client.offers(signal)
   check('offers are Mercury’s recipes at Modal’s GPU list price, by the second', offers.find((row: any) => row.recipe.id === 'qwen38-27b-h200')?.price === 0.001386 * 3600 && offers.find((row: any) => row.recipe.id === 'gpt-oss-120b-h100')?.price === 0.001192 * 3600 && offers.find((row: any) => row.recipe.id === 'mimo26-flash-h200')?.price === 0.001386 * 3600 * 4)
   check('B300, B200, RTX PRO 6000, several machines and TensorFold are left out and named', offers.length > 0 && offers.every((row: any) => ['H200', 'H100'].includes(row.recipe.gpu) && (row.recipe.nodes ?? 1) === 1 && row.recipe.engine !== 'tensorfold') && ['B300', 'B200', 'RTX PRO 6000', 'several machines', 'TensorFold', 'sleeps after 15 min idle'].every(word => client.offersNote().includes(word)))
-  check('the storage line says what the idle tail costs at the row’s price', registry.vendorStorage('modal', 4.99).includes('stays up 15 min (about $1.25 at this price), then sleeps at $0'))
+  check('the confirm lines say the price is the GPU’s list price with its date and what the idle tail costs', client.priceLines(4.99).join(' ').includes('$4.99/hr: the GPU list price of 4 Dec 2026, billed by the second, + CPU and memory as used') && client.priceLines(4.99)[1].includes('stays up 15 min (about $1.25), then sleeps at $0'))
 
   const React = await import('react')
   const { Box } = await import('../../src/screen/themedRenderer.ts')
@@ -113,13 +120,13 @@ try {
   const seen = () => { screens.push(mounted!.screen()); return mounted!.screen().replace(/[│\s]+/g, ' ') }
   popup.openSettingsPopup(llmHostPopupRequest(road)); await until('Which model?'); await choose('Qwen3.8-27B'); await until('WEIGHTS')
   await choose('Connect Modal'); await until('Create a token at https://modal.com/settings/tokens')
-  check('the attach card says where to make the token, what to paste and what attaching installs', seen().includes('Paste its ID (ak-…) and secret (as-…) together; Modal shows the secret once. Attaching installs Modal’s own tool (modal 1.7.0) into Mercury’s folder with your Python 3.11 to 3.15.'))
+  check('the attach card says where to make the token and what to paste', seen().includes('Create a token at https://modal.com/settings/tokens. Paste its ID (ak-…) and secret (as-…) together; Modal shows the secret once.'))
   mounted.push('\x1b[200~' + exportLines + '\x1b[201~'); await waitFor(() => false, 300); seen(); mounted.push(KEY.enter)
   await until('Rent · Modal')
   check('the two export lines pasted at once are kept as one token', registry.vendorKey('modal') === modal.key)
   await choose('Rent · Modal 1× H200'); await until('Confirm the hourly price')
   const confirm = seen()
-  check('the confirm step names the tool, the token’s path, the idle tail and the Volume before anything is made', confirm.includes('Mercury runs Modal’s own command-line tool from its folder') && confirm.includes('stays up 15 min') && confirm.includes('Modal Volume') && modal.state.deploys.length === 0)
+  check('the confirm step names the tool, the token’s path, the idle end and the Volume before anything is made', confirm.includes('Mercury runs Modal’s own command-line tool from its folder') && confirm.includes('It sleeps after 15 min idle and costs $0 asleep.') && confirm.includes('Modal Volume named for the model') && modal.state.deploys.length === 0)
   await choose('Confirm $4.99/hr'); await until('Machine controls')
   check('the worker reaches ready and registers the model', await waitFor(() => hostRecords().some((row: any) => row.vendor === 'modal' && row.jobState === 'ready'), 15000))
   const record = hostRecords().find((row: any) => row.vendor === 'modal' && row.jobState === 'ready')!
@@ -133,11 +140,13 @@ try {
   const before = modal.state.serverRequests.length
   const settled = await Promise.race([Promise.all(jobs).then(() => true), new Promise(resolve => setTimeout(() => resolve(false), 1500))])
   check('after ready the worker never polls the Server, so it can sleep', settled && modal.state.serverRequests.length === before)
-  check('awake, the row bills the GPU list price', (await client.get(record.id, signal)).status === 'RUNNING' && (await client.get(record.id, signal)).cost === record.price)
+  const awake = await client.get(record.id, signal)
+  check('awake, the row bills the GPU list price and says until when', awake.status === 'RUNNING' && awake.cost === record.price && client.stateWords(awake) === 'awake · $4.99/hr until 15 min after the last request')
   modal.sleep(record.id)
   const asleep = (await client.pods(signal)).find((row: any) => row.id === record.id)
-  check('asleep, the row costs $0 now and the user’s own apps are not Mercury’s', asleep?.status === 'EXITED' && asleep.cost === 0 && !(await client.pods(signal)).some((row: any) => row.name === 'my-own-app'))
-  check('picking a sleeping model wakes it', (await client.resume(record.id)).status === 'PROVISIONING' && modal.state.coldStarts === 2 && await waitFor(() => false, 80) === false && (await client.resume(record.id)).status === 'RUNNING')
+  check('asleep, the row costs $0 now and the user’s own apps are not Mercury’s', asleep?.status === 'EXITED' && asleep.cost === 0 && client.stateWords(asleep) === 'asleep · $0 now · the next request wakes it' && !(await client.pods(signal)).some((row: any) => row.name === 'my-own-app'))
+  const waking = await client.resume(record.id)
+  check('picking a sleeping model wakes it', waking.status === 'PROVISIONING' && client.stateWords(waking) === 'waking · billed from now' && modal.state.coldStarts === 2 && await waitFor(() => false, 80) === false && (await client.resume(record.id)).status === 'RUNNING')
   const app = modal.appNamed(record.id)
   const hour = new Date(Math.floor(Date.parse(record.startedAt) / 3600_000) * 3600_000).toISOString().slice(0, 19)
   const next = new Date(Date.parse(hour + 'Z') + 3600_000).toISOString().slice(0, 19)
@@ -148,6 +157,12 @@ try {
   await choose('Terminate'); await until('Confirm terminate'); await choose('Confirm terminate'); await until('terminated')
   seen()
   check('ending stops the app, deletes its proxy token and reads both back before saying nothing bills', app.state === 'stopped' && modal.state.tokens.size === 0 && !existsSync(join(modalHome, 'proxy', record.id + '.key')) && !hostRecords().some((row: any) => row.id === record.id) && !configuredCompatEndpoints().some((row: any) => row.name === record.provider) && mounted.screen().includes('no compute bills'))
+  const volume = 'mercury-qwen-qwen3.8-27b-fp8'
+  modal.state.volumes.get(volume).files.push({ filename: 'model-00001-of-00002.safetensors', size: 20_000_000_000 }, { filename: 'model-00002-of-00002.safetensors', size: 10_890_049_597 })
+  const kept = await client.keptVolumes(signal)
+  check('the weights stay on a Volume named for the model after the end, with what it holds', kept.length === 1 && kept[0].name === volume && kept[0].model === 'Qwen/Qwen3.8-27B-FP8' && kept[0].bytes === 30_890_049_597)
+  await client.deleteKeptVolume(volume, signal)
+  check('the Volume goes only when asked, and is read back gone', !modal.state.volumes.has(volume) && (await client.keptVolumes(signal)).length === 0 && /only the Volumes it named/.test(await failure(() => client.deleteKeptVolume('my-own-volume', signal))))
 
   const again = (await client.offers(signal)).find((row: any) => row.recipe.id === 'qwen38-27b-h200')!
   const held = await client.create(again, '', 'mercury-a1b2c3d4-e5f')
@@ -164,6 +179,11 @@ try {
   modal.state.oddShape = false
   check('ending rests on Mercury’s own app name: the stop and the token’s deletion go out even when the list cannot be read', modal.appNamed(odd.id).state === 'stopped' && modal.state.tokens.size === 0 && /did not confirm/.test(words.at(-1)!))
 
+  renameSync(join(modalHome, 'venv'), join(modalHome, 'venv-aside'))
+  const venvsBefore = modal.state.venvs
+  words.push(await failure(() => new ModalClient(modal.key).pods(signal)))
+  check('with a token saved and the tool gone, a read installs nothing and says what to do', words.at(-1) === 'Modal’s tool (modal 1.7.0) is not installed in Mercury’s folder · ↵ on MODAL in /llmhost installs it' && modal.state.venvs === venvsBefore && Boolean(await registry.vendorSetup('modal', signal)) && modal.state.venvs === venvsBefore)
+  renameSync(join(modalHome, 'venv-aside'), join(modalHome, 'venv'))
   const secrets = await import(f.root + '/src/models/sign-in/account-ledger/providerSecrets.ts')
   check('the token is stored once, as ID:secret, owner-only', ownerOnlyFile(secrets.providerSecretsPathForDisplay()) && secrets.readStoredModalToken() === modal.key)
   const shown = [...words, ...screens, ...hostRecords().map((row: any) => JSON.stringify(row)), ...modal.state.calls.map((call: any) => call.argv.join(' '))].join('\n')

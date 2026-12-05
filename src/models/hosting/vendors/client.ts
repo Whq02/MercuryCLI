@@ -3,10 +3,10 @@ import { readStoredHyperstackApiKey, writeStoredHyperstackApiKey, readStoredVerd
 import { HyperstackClient, HYPERSTACK_STORAGE_NOTICE, HYPERSTACK_KEY_NOTICE } from './hyperstack.js'
 import { VerdaClient, VERDA_STORAGE_NOTICE, VERDA_KEY_NOTICE } from './verda.js'
 import { DigitalOceanClient, DIGITALOCEAN_STORAGE_NOTICE, DIGITALOCEAN_KEY_NOTICE } from './digitalocean.js'
-import { ModalClient, MODAL_KEY_NOTICE, modalStorageNotice, modalTokenFromPaste } from './modal.js'
+import { ModalClient, MODAL_KEY_NOTICE, MODAL_STORAGE_NOTICE, modalSetup, modalToken } from './modal.js'
 import { RunpodClient } from '../runpod.js'
 import type { HostRecord } from '../store.js'
-import { HOST_VENDOR_INFO, runpodVendor, type HostVendor } from './vendor.js'
+import { HOST_VENDOR_INFO, runpodVendor, type HostVendor, type HostVendorSetup } from './vendor.js'
 import { VastClient, VAST_STORAGE_NOTICE, VAST_KEY_NOTICE } from './vast.js'
 import { LambdaClient, LAMBDA_STORAGE_NOTICE, LAMBDA_KEY_NOTICE } from './lambda.js'
 import { HuggingfaceClient, HF_ENDPOINTS_STORAGE_NOTICE, HF_ENDPOINTS_KEY_NOTICE } from './huggingface.js'
@@ -23,10 +23,12 @@ export const vendorResourceWord = (vendor: HostVendorId): string => HOST_VENDOR_
 export const vendorKey = (vendor: HostVendorId): string | undefined => vendor === 'huggingface' ? resolveHuggingfaceApiKey()?.key : ({ runpod: readStoredRunpodApiKey, vast: readStoredVastApiKey, lambda: readStoredLambdaApiKey, hyperstack: readStoredHyperstackApiKey, verda: readStoredVerdaApiKey, digitalocean: readStoredDigitaloceanApiKey, modal: readStoredModalToken })[vendor]()
 export const saveVendorKey = (vendor: HostVendorId, key: string | null): void => {
   if (vendor === 'huggingface') throw new Error('Hugging Face uses the existing /logins huggingface sign-in.')
-  if (vendor === 'modal' && key?.trim()) { const token = modalTokenFromPaste(key); if ('missing' in token) throw new Error(token.missing); writeStoredModalToken(token.key); return }
+  if (vendor === 'modal' && key?.trim()) { writeStoredModalToken(modalToken(key)); return }
   ;({ runpod: writeStoredRunpodApiKey, vast: writeStoredVastApiKey, lambda: writeStoredLambdaApiKey, hyperstack: writeStoredHyperstackApiKey, verda: writeStoredVerdaApiKey, digitalocean: writeStoredDigitaloceanApiKey, modal: writeStoredModalToken })[vendor](key)
 }
-export const vendorStorage = (vendor: HostVendorId, price?: number): string => vendor === 'modal' ? modalStorageNotice(price) : vendor === 'hyperstack' ? HYPERSTACK_STORAGE_NOTICE : vendor === 'verda' ? VERDA_STORAGE_NOTICE : vendor === 'digitalocean' ? DIGITALOCEAN_STORAGE_NOTICE : vendor === 'huggingface' ? HF_ENDPOINTS_STORAGE_NOTICE : vendor === 'vast' ? VAST_STORAGE_NOTICE : vendor === 'lambda' ? LAMBDA_STORAGE_NOTICE : 'Stop keeps the volume disk and its storage bill; terminate deletes the pod’s volume disk. Attached weights disks bill separately.'
+export const vendorStorage = (vendor: HostVendorId): string => vendor === 'modal' ? MODAL_STORAGE_NOTICE : vendor === 'hyperstack' ? HYPERSTACK_STORAGE_NOTICE : vendor === 'verda' ? VERDA_STORAGE_NOTICE : vendor === 'digitalocean' ? DIGITALOCEAN_STORAGE_NOTICE : vendor === 'huggingface' ? HF_ENDPOINTS_STORAGE_NOTICE : vendor === 'vast' ? VAST_STORAGE_NOTICE : vendor === 'lambda' ? LAMBDA_STORAGE_NOTICE : 'Stop keeps the volume disk and its storage bill; terminate deletes the pod’s volume disk. Attached weights disks bill separately.'
+const VENDOR_SETUPS: Partial<Record<HostVendorId, (signal: AbortSignal) => Promise<HostVendorSetup | undefined>>> = { modal: modalSetup }
+export const vendorSetup = (vendor: HostVendorId, signal: AbortSignal): Promise<HostVendorSetup | undefined> => VENDOR_SETUPS[vendor]?.(signal) ?? Promise.resolve(undefined)
 export const vendorKeyNotice = (vendor: HostVendorId): string => vendor === 'modal' ? MODAL_KEY_NOTICE : vendor === 'hyperstack' ? HYPERSTACK_KEY_NOTICE : vendor === 'verda' ? VERDA_KEY_NOTICE : vendor === 'digitalocean' ? DIGITALOCEAN_KEY_NOTICE : vendor === 'huggingface' ? HF_ENDPOINTS_KEY_NOTICE : vendor === 'vast' ? VAST_KEY_NOTICE : vendor === 'lambda' ? LAMBDA_KEY_NOTICE : 'Mercury’s SSH key is added to this pod only, never to your Runpod account.'
 const savedRecordKey = (record: Pick<HostRecord, 'vendor' | 'apiBaseUrl' | 'id' | 'huggingfaceCredential'>, vendor: HostVendorId): string | undefined => {
   if (vendor !== 'huggingface') return vendorKey(vendor)

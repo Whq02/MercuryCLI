@@ -18,7 +18,7 @@ const json = value => ({ out: JSON.stringify(value, null, 2) + '\n' })
 export async function modalFixture(engineBaseUrl) {
   const dir = mkdtempSync(join(process.env.MERCURY_CONFIG_DIR, 'modal-'))
   const tokenId = 'ak-' + letters(22), tokenSecret = 'as-' + letters(22)
-  const state = { mode: '', oddShape: false, failPip: false, failVenv: false, holdStop: false, wakeMs: 40, containerErrors: 0, calls: [], pipCalls: [], constraints: [], venvs: 0, apps: new Map(), tokens: new Map(), volumes: new Set(), deploys: [], billing: [], serverRequests: [], coldStarts: 0 }
+  const state = { mode: '', oddShape: false, failPip: false, failVenv: false, holdStop: false, wakeMs: 40, containerErrors: 0, calls: [], pipCalls: [], constraints: [], venvs: 0, apps: new Map(), tokens: new Map(), volumes: new Map(), deploys: [], billing: [], serverRequests: [], coldStarts: 0 }
   const others = [{ app_id: 'ap-' + letters(22), description: 'my-own-app', state: 'deployed', tasks: '1', created_at: stamp(Date.now() - 86_400_000), stopped_at: null }]
   const bins = { full: join(dir, 'bin'), old: join(dir, 'old-bin'), none: join(dir, 'no-bin') }
   for (const bin of Object.values(bins)) mkdirSync(bin)
@@ -48,7 +48,7 @@ export async function modalFixture(engineBaseUrl) {
       state.deploys.push({ args, set })
       const volume = String(set['--volume']).split(':')[0]
       const created = !state.volumes.has(volume)
-      state.volumes.add(volume)
+      if (created) state.volumes.set(volume, { created_at: stamp(Date.now()), files: [] })
       const name = set['--app-name']
       state.apps.set(name + ':' + state.deploys.length, { app_id: 'ap-' + letters(22), object_id: 'fu-' + letters(22), description: name, state: 'deployed', tasks: 0, created_at: stamp(Date.now()), stopped_at: null, startup_timeout: Number(set['--startup-timeout']), gpu: set['--gpu'], awakeAt: 0 })
       return { out: (created ? "Creating Volume '" + volume + "', which does not exist yet.\n" : '') + '✓ Created objects.\n✓ App deployed in 2.1s! 🎉\n' }
@@ -76,6 +76,14 @@ export async function modalFixture(engineBaseUrl) {
       if (verb === 'delete') { const key = args.filter(arg => !arg.startsWith('-'))[3]; if (!state.tokens.delete(key)) return raise(env, 'NotFoundError', 'Proxy token ' + key + ' not found.'); return { out: "✓ Deleted proxy token '" + key + "'\n" } }
     }
     if (command === 'billing report') return json(state.billing.filter(row => row.interval_start >= set['--start']))
+    if (command === 'volume list') return json([{ name: 'my-own-volume', created_at: stamp(Date.now() - 86_400_000), created_by: 'fixture' }, ...[...state.volumes].map(([name, row]) => ({ name, created_at: row.created_at, created_by: 'fixture' }))])
+    if (command === 'volume ls') {
+      const volume = state.volumes.get(args[2])
+      if (!volume) return raise(env, 'NotFoundError', "Volume '" + args[2] + "' not found in environment 'main'.")
+      if (!volume.files.length) return raise(env, 'FileNotFoundError', 'No such file or directory: ' + args[3])
+      return json(volume.files.map(file => ({ filename: 'weights/' + file.filename, type: 'file', created_modified: stamp(Date.now()), size: file.size })))
+    }
+    if (command === 'volume delete') return state.volumes.delete(args[2]) ? { out: '' } : raise(env, 'NotFoundError', "Volume '" + args[2] + "' not found in environment 'main'.")
     return { code: 2, err: "Usage: python -m modal [OPTIONS] COMMAND [ARGS]...\nError: No such command '" + args[0] + "'.\n" }
   }
   const answer = ({ role, argv, env }) => {
