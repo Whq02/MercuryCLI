@@ -42,8 +42,11 @@ The groups, from the top:
 
 Enter on a heading does what its heading says: attach or replace a key, sign
 in, install a vendor's tool, show why a read failed, read a computer, open the
-Bank or choose a recipes file. `ctrl+u` reads stock and prices again, and `→`
-and `←` fold a group as in `/model`.
+Bank or choose a recipes file. On a vendor with nothing under it, while it is
+read or when none of Mercury's models fits, Enter reads stock and prices again.
+`ctrl+u` reads stock and prices again: each vendor keeps its rows until it
+answers, and its heading says it is being read. `→` and `←` fold a group as
+in `/model`.
 
 **Private recipes** opens **Which private recipes file?** from the
 `PRIVATE RECIPES` heading, from `More options →` or from a private model's
@@ -110,7 +113,9 @@ Below those values are the actions:
 - **My computers:** start on a fitting computer.
 - **Bank:** open your local weights and kept volumes.
 - **Watch stock** or **No stock · watch:** set a rental price ceiling.
-- **Connect** and **Refresh:** connect a provider or refresh its stock.
+- **Connect** and **Refresh:** connect a provider or refresh its stock. The
+  cursor stays on that row while the provider is read; when it answers, the
+  cursor is on its first offer for this model, if it has one.
 
 ## The Bank screen (`Bank · your weights`) and kept weights volumes
 
