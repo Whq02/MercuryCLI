@@ -1753,6 +1753,7 @@ src/models/facts/liveModelName.ts	EFFORT_SYNONYMS	process	module	load-time data;
 src/models/facts/modelLookup.ts	PROVIDER_MODEL_PAGES	process	module	Load-time table with no local writer
 src/models/facts/modelNameMatcher.ts	VENDOR_WORDS	process	module	Load-time list with no local writer
 src/models/facts/modelNames.ts	DECLARED_CANONICALS	process	module	immutable sorted ModelConfig array derived once at load
+src/models/facts/modelPickerFooter.ts	SEARCH_WORDS	process	module	load-time data; no local writer
 src/models/facts/modelPickerGroups.ts	MODEL_PICKER_PANEL	process	module	Load-time table with no local writer
 src/models/facts/modelUseLedger.ts	ledgerStore	process	module	defineStore disk-file store factory keyed by explicit home path argument
 src/models/facts/pins/bedrockPins.ts	BEDROCK_DISPLAY_PINS	process	module	load-time data; no local writer

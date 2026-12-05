@@ -51,7 +51,7 @@ for (const [cols, rows] of [[80, 24], [64, 20]]) {
     sends: [
       { data: '\r', awaitText: 'Choose your theme', requireAwait: true, awaitSettleTicks: 2 },
       { data: '\x1b[H', awaitText: 'sign in · 2/', requireAwait: true, awaitSettleTicks: 2, mark: 'list' },
-      { data: '\x1b[F', afterPrevTicks: 5, requireAwait: true, awaitText: '↑↓ move · / find · ↵ choose · s skip · esc back', awaitSettleTicks: 2 },
+      { data: '\x1b[F', afterPrevTicks: 5, requireAwait: true, awaitText: '↑↓ select · ↵ choose · s skip · tab to search · esc back', awaitSettleTicks: 2 },
     ],
     resizes: [{ afterMark: 'list', afterMs: 0, cols, rows }],
     readyText: '❯ Sign in later', readySettleTicks: 2,
@@ -77,7 +77,7 @@ for (const [cols, rows, shrink] of [[177, 49, false], [100, 30, false], [80, 24,
     check(`${tag}: ${why}: cursor on ${options[index]!.value}`, visible, cursor() || 'no visible cursor')
     check(`${tag}: ${why}: the cursor row keeps the glyph's gap and ends inside the frame`, /❯ \S/.test(cursor()) && stringWidth(cursor()) <= liveCols, cursor())
     const lines = scene.lines()
-    check(`${tag}: closed frame stays within the terminal`, lines.length <= liveRows && lines.every(line => stringWidth(line) <= liveCols) && lines.some(line => line.includes('↑↓ move')) && lines.filter(line => line.includes('╰')).length >= 2)
+    check(`${tag}: closed frame stays within the terminal`, lines.length <= liveRows && lines.every(line => stringWidth(line) <= liveCols) && lines.some(line => line.includes('↑↓ select')) && lines.filter(line => line.includes('╰')).length >= 2)
   }
   try {
     check(`${tag}: first-run theme painted`, await waitFor(() => scene.screen().includes('Choose your theme'), 15000))

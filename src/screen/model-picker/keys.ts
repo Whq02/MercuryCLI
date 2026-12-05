@@ -70,6 +70,8 @@ export type PickerKeys = Pick<ReturnType<typeof pickerCursor>, 'selectRow' | 'se
     ei: number
   }
 
+type SearchKeys = Pick<PickerKeys, 'rowAxis' | 'filter' | 'setFilterText' | 'filterFocus' | 'setFilterFocus' | 'pastOpenEvent'>
+
 export function tensorFoldKeys(input: string, key: InputKey, event: InputEvent, { rowAxis, tfTyping, setTfTyping, listed, onTensorFold, tfConfirm, setTfConfirm, focusedTf, filtering, stepWindow, filterFocus, pastOpenEvent }: PickerKeys): boolean {
   if (tfTyping !== null) {
     event.stopImmediatePropagation()
@@ -153,21 +155,28 @@ export function windowTypingKeys(input: string, key: InputKey, event: InputEvent
   return false
 }
 
-export function navigationKeys(event: InputEvent, { rowAxis, overlayToken, filter, setFilterText, onClose, pastOpenEvent, setFilterFocus, filterFocus, selectRow, lines, i, commitCurrent, filtering, setFold, folds, groupHidden }: PickerKeys): boolean {
-  if (rowAxis === 'cancel') {
-    if (overlayToken !== null && !isTopOverlayNow(overlayToken)) return true
+export function searchKeys(event: InputEvent, { rowAxis, filter, setFilterText, pastOpenEvent, setFilterFocus, filterFocus }: SearchKeys): boolean {
+  if (rowAxis === 'cancel' && filter !== '' && !escapeFromOutsidePress()) {
     event.stopImmediatePropagation()
-    if (filter !== '' && !escapeFromOutsidePress()) {
-      setFilterText('')
-      return true
-    }
-    onClose?.()
+    setFilterText('')
     return true
   }
   if (rowAxis === 'focusNext' || rowAxis === 'focusPrevious') {
     event.stopImmediatePropagation()
     if (!pastOpenEvent()) return true
     setFilterFocus(!filterFocus)
+    return true
+  }
+  return false
+}
+
+export function navigationKeys(event: InputEvent, keys: PickerKeys): boolean {
+  const { rowAxis, overlayToken, onClose, pastOpenEvent, selectRow, lines, i, commitCurrent, filtering, setFold, folds, groupHidden } = keys
+  if (rowAxis === 'cancel' && overlayToken !== null && !isTopOverlayNow(overlayToken)) return true
+  if (searchKeys(event, keys)) return true
+  if (rowAxis === 'cancel') {
+    event.stopImmediatePropagation()
+    onClose?.()
     return true
   }
   if (rowAxis === 'moveNext') { event.stopImmediatePropagation(); selectRow(nextStop(lines, i, 1)); return true }
@@ -284,7 +293,7 @@ export function chordKeys(input: string, key: InputKey, event: InputEvent, { foc
   return false
 }
 
-export function filterKeys(input: string, key: InputKey, event: InputEvent, { filterFocus, setFilterText, filter, pastOpenEvent, setFilterFocus }: PickerKeys): void {
+export function filterKeys(input: string, key: InputKey, event: InputEvent, { filterFocus, setFilterText, filter, pastOpenEvent, setFilterFocus }: SearchKeys): void {
   if (filterFocus) {
     if (key.backspace || key.delete) {
       event.stopImmediatePropagation()

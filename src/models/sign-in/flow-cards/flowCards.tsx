@@ -10,7 +10,9 @@ import { mostRecentSignInFamily } from '../../catalogue/computedDefault.js'
 import { type useAnthropicLoginModel, waitingHeadline, type AnthropicFlowState } from '../../../screen/widgets/faces/anthropicLoginModel.js'
 import type { LoginFamilyRow } from './loginFamilyRows.js'
 import { SignInCopyLine } from './SignInCopyLine.js'
-import { loginFamilyFocusFor, loginFamilyInitialFocus, loginFindLine, loginRowMatches, signInLaterRow, type LoginFamilyValue, type TensorFoldOffer } from './loginFamilyRows.js'
+import { loginFamilyFocusFor, loginFamilyInitialFocus, loginRowMatches, signInLaterRow, type LoginFamilyValue, type TensorFoldOffer } from './loginFamilyRows.js'
+import type { LoginsSearch } from './loginsSearch.js'
+import { MenuFilterLine } from '../../../screen/widgets/menuFold.js'
 import type { localDiscoverySummary } from '../../roads/local/localCatalogue.js'
 import type { MercuryThemeTokens } from '../../../screen/theme/mercuryTokens.js'
 import { SuccessEnterConfirms, ErrorEnterRetries } from './enterKeys.js'
@@ -20,12 +22,17 @@ export type LoginFamilyFocus = LoginFamilyRow['value']
 
 export type SignInCardFit = { introLines: number; roster: number }
 
-export function signInCardFit(input: { bodyRows: number; textWidth: number; intro: string; rosterRows: number }): SignInCardFit {
+export function signInCardFit(input: { bodyRows: number; textWidth: number; intro: string; rosterRows: number; searchLine?: boolean }): SignInCardFit {
   const introLines = wrapText(input.intro, Math.max(1, input.textWidth), 'wrap').split('\n').length
-  const fixed = 1 + 1 + 1 + introLines + 1 + 1
+  const fixed = 1 + 1 + 1 + introLines + 1 + 1 + (input.searchLine === true ? 1 : 0)
   const forRoster = input.bodyRows - fixed
   if (forRoster < input.rosterRows) return { introLines, roster: Math.max(1, forRoster - 2) }
   return { introLines, roster: input.rosterRows }
+}
+
+export function idleRowsOf(familyRows: LoginFamilyRow[], onSkip: (() => void) | undefined, localRoad: ReturnType<typeof localDiscoverySummary> | null, filter: string): { all: Array<{ label: string; value: string }>; shown: Array<{ label: string; value: string }> } {
+  const all = [...familyRows, ...(onSkip !== undefined ? [signInLaterRow(localRoad)] : [])]
+  return { all, shown: all.filter(row => loginRowMatches(row, filter)) }
 }
 
 export function idleCard({
@@ -49,7 +56,9 @@ export function idleCard({
   setAccountFamily,
   startFamily,
   onCancel,
-  find,
+  search,
+  focusedRow,
+  tokens,
 }: {
   frame: (children: React.ReactNode) => React.ReactNode
   compact: boolean
@@ -71,15 +80,15 @@ export function idleCard({
   setAccountFamily: React.Dispatch<React.SetStateAction<LoginFamilyValue | null>>
   startFamily: (value: string) => void
   onCancel: (() => void) | undefined
-  find: string | null
+  search: LoginsSearch
+  focusedRow: React.MutableRefObject<string | undefined>
+  tokens: MercuryThemeTokens
 }): React.ReactNode {
-  const allRows = [
-    ...familyRows,
-    ...(onSkip !== undefined ? [signInLaterRow(localRoad)] : []),
-  ]
-  const idleRows = find === null || find === '' ? allRows : allRows.filter(row => loginRowMatches(row, find))
+  const idleRows = idleRowsOf(familyRows, onSkip, localRoad, search.filter).shown
   const recordedFocus = loginFamilyFocusFor(mostRecentSignInFamily())
   const defaultFocus = loginFamilyInitialFocus(idleRows, recordedFocus, initialFocus)
+  const searchLine = onSkip === undefined || search.filterFocus || search.filter !== ''
+  const landing = search.kept !== undefined && idleRows.some(row => row.value === search.kept) ? search.kept : search.filter === '' ? defaultFocus : idleRows[0]?.value
   const facts = popup ? collectLoginsScreenFacts() : null
   const arms = popup ? loginsCatalogue() : []
   const intro = startingMessage ?? 'Choose a provider to sign in.'
@@ -87,7 +96,7 @@ export function idleCard({
   const rosterCompact = compact || refusalLayout
   const fit =
     !compact && setupBody !== null
-      ? signInCardFit({ bodyRows: setupBody.rows, textWidth: setupBody.width - 4, intro, rosterRows: idleRows.length })
+      ? signInCardFit({ bodyRows: setupBody.rows, textWidth: setupBody.width - 4, intro, rosterRows: idleRows.length, searchLine })
       : { introLines: 0, roster: idleRows.length }
   const rowHeight = !compact && setupBody !== null
     ? Math.max(...idleRows.map(row => wrapText(row.label, Math.max(1, setupBody.width - 6), 'wrap').split('\n').length))
@@ -102,16 +111,18 @@ export function idleCard({
   const renderMenu = refusalLayout ? (children: React.ReactNode) => children : frame
   return renderMenu(
     <Box flexDirection="column" gap={rosterCompact ? 0 : 1}>
-      {rosterCompact ? null : <Text>{intro}</Text>}
-      {find !== null ? <Text>{loginFindLine(find, idleRows.length, allRows.length)}</Text> : null}
+      <Box flexDirection="column">
+        {rosterCompact ? null : <Text>{intro}</Text>}
+        {searchLine ? <MenuFilterLine focused={search.filterFocus} text={search.filter} placeholder={search.placeholder} accent={tokens.accent} muted={tokens.textMuted} primary={tokens.textPrimary} id="logins:filter" onFocus={() => search.setFilterFocus(true)} /> : null}
+      </Box>
       <PopupFormContext.Provider value={popup || singleLineRows}>
       <PopupCompactContext.Provider value={{ compact: rosterCompact || singleLineRows, setMarker: () => {} }}>
       <Select
-        key={`${tensorfold ? 'tensorfold' : 'roster'}:${find ?? ''}`}
+        key={`${tensorfold ? 'tensorfold' : 'roster'}:${search.filter}`}
         hideIndexes
         disableSelection="numeric"
         visibleOptionCount={rosterWindow}
-        defaultFocusValue={find ? idleRows[0]?.value : defaultFocus}
+        defaultFocusValue={landing}
         layout={popup ? 'compact-vertical' : 'compact'}
         options={idleRows.map(row => {
           const arm = arms.find(candidate => candidate.row.value === row.value)
@@ -120,7 +131,10 @@ export function idleCard({
           if (rosterCompact) return status && (status.signedIn || status.loud) ? { ...row, label: `${row.label} · ${status.chip}` } : row
           return { ...row, ...(status && (status.signedIn || status.loud) ? { description: status.chip } : {}) }
         })}
-        onFocus={value => setMenuFocus(Math.max(0, idleRows.findIndex(row => row.value === value)))}
+        onFocus={value => {
+          focusedRow.current = value
+          setMenuFocus(Math.max(0, idleRows.findIndex(row => row.value === value)))
+        }}
         onVisibleWindowChange={(_, to) => setRosterVisibleTo(to)}
         onChange={value => {
           const arm = arms.find(candidate => candidate.row.value === value)
