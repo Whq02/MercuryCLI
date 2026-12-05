@@ -28,7 +28,7 @@ const SIZES = sizesOf('--sizes', '178x51,120x40')
 const CLIPPED_SIZES = sizesOf('--clipped-sizes', '80x21,80x14,82x17')
 const BAND_SIZES = sizesOf('--band-sizes', '120x30')
 const LOGINS = (arg('--logins') ?? 'on') !== 'off'
-const LOGINS_HINT = '↑↓ move · pgup/pgdn page · ↵ select · esc back · click outside closes'
+const LOGINS_HINT = '↑↓ move · pgup/pgdn page · / find · ↵ select · esc back · click outside closes'
 const STATES = (arg('--states') ?? 'centred,top-left').split(',')
 if (!existsSync(DIST)) {
   console.error(`✗ ${DIST} missing — run \`bun run build.ts\` first, or name a bundle with --dist`)

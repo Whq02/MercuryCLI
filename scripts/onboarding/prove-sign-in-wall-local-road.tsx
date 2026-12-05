@@ -63,7 +63,7 @@ if (scenario !== null) {
   const { AppStateProvider } = await import('../../src/screen/app-state/AppState.js')
   const { KeybindingSetup } = await import('../../src/screen/keys/KeybindingProviderSetup.js')
   const { Onboarding } = await import('../../src/boot/first-run/Onboarding.js')
-  const { loginFamilyRows } = await import('../../src/models/sign-in/flow-cards/loginFamilyRows.ts')
+  const { firstRunLoginFamilyRows, loginFamilyRows } = await import('../../src/models/sign-in/flow-cards/loginFamilyRows.ts')
   const h = React.createElement
   const element = h(AppStateProvider as never, {} as never, h(KeybindingSetup as never, {} as never, h(Onboarding as never, { onDone: () => {} } as never)))
   const mounted = await mountOffscreen(element, COLS, ROWS)
@@ -85,7 +85,7 @@ if (scenario !== null) {
     walked.push(mounted.screen())
   }
   frames['walk'] = walked.join('\n')
-  frames['hosted'] = JSON.stringify(loginFamilyRows({ engineLegs: true }).map(row => row.label))
+  frames['hosted'] = JSON.stringify(firstRunLoginFamilyRows(loginFamilyRows({ engineLegs: true })).map(row => row.label))
   if (withServer) await until('or run a local model')
   await settle(300)
   frames['focused'] = mounted.screen()

@@ -487,7 +487,9 @@ t.section('§4 — THE ROSTER LAYER (A3: one home, truthful chips, the boot-menu
   )
 
   const arms = loginsCatalogue()
-  t.check('the catalogue is the row owner’s twenty-four, engine legs offered', arms.length === 24 && arms.map(a => a.row.value).join(',') === 'openai,anthropic,openrouter,gemini,huggingface,moonshot,zai,deepseek,xai,meta,mistral,nous,minimax,together,cohere,groq,melious,orcarouter,cerebras,fireworks,qwen,devin,bedrock,zen')
+  const { keyHosts } = await import('../../src/models/hosts/keyHost.js')
+  const hostValues = [...keyHosts()].sort((a, b) => a.label.localeCompare(b.label, 'en', { sensitivity: 'base' })).map(host => `compat/${host.id}`)
+  t.check('the catalogue is the row owner’s twenty-four families, engine legs offered, then the add row and one row a host', arms.map(a => a.row.value).join(',') === ['openai,anthropic,openrouter,gemini,huggingface,moonshot,zai,deepseek,xai,meta,mistral,nous,minimax,together,cohere,groq,melious,orcarouter,cerebras,fireworks,qwen,devin,bedrock,zen', 'compat-add', ...hostValues].join(','))
   const { loginFamilyInitialFocus, loginFamilyFocusFor } = await import('../../src/models/sign-in/flow-cards/loginFamilyRows.js')
   const signedOutRows = loginsSortedArms(signedOutFacts()).map(arm => arm.row)
   t.check('signed-out opening focus is the first displayed row', loginFamilyInitialFocus(signedOutRows, undefined) === signedOutRows[0]!.value && signedOutRows[0]!.value === 'openai')
@@ -508,17 +510,17 @@ t.section('§4 — THE ROSTER LAYER (A3: one home, truthful chips, the boot-menu
   t.check('the expired pane carries the typed blocker VERBATIM', loginsDetailLines(claudeArm, expired).join('\n').includes('the claude.ai sign-in has expired —\n/logins re-authenticates it'))
 
   const sorted = loginsSortedArms(facts)
-  t.check('signed-in rows float first, catalogue order within each class', sorted.map(a => a.row.value).join(',') === 'openai,anthropic,huggingface,moonshot,openrouter,gemini,zai,deepseek,xai,meta,mistral,nous,minimax,together,cohere,groq,melious,orcarouter,cerebras,fireworks,qwen,devin,bedrock,zen')
+  t.check('signed-in rows float first, catalogue order within each class', sorted.map(a => a.row.value).join(',') === ['openai,anthropic,huggingface,moonshot,openrouter,gemini,zai,deepseek,xai,meta,mistral,nous,minimax,together,cohere,groq,melious,orcarouter,cerebras,fireworks,qwen,devin,bedrock,zen', 'compat-add', ...hostValues].join(','))
   const entry = loginsEntryOf(claudeArm, facts)
   t.check('an entry groups under its state class with the owner’s full row label', entry.group === 'signed in' && entry.label === 'Anthropic — Claude subscription or Console sign-in / API key' && entry.valueLabel === 'op@example.com')
 
-  t.check('the summary counts distinct families (24), signed and ready', JSON.stringify(loginsSummaryRows(facts).map(r => `${r.key}=${r.value}`)) === JSON.stringify(['Families=24', 'Signed in=4 of 24', 'Ready=4 lanes']))
+  t.check('the summary counts distinct families (24), signed and ready', JSON.stringify(loginsSummaryRows(facts).map(r => `${r.key}=${r.value}`)) === JSON.stringify(['Families=24', `Hosts=${keyHosts().length}`, 'Signed in=4 of 24', 'Ready=4 lanes']))
   t.check('the status line: signed of total · ready', loginsStatusLine(facts) === '4 of 24 families signed in · 4 ready')
   t.check('the signed-out world says so honestly (lanes can be ready without a sign-in)', loginsStatusLine(signedOutFacts()) === 'no family signed in yet · 0 ready without one')
-  t.check('the legend names only the moves that exist (↵ joined with the first flow)', loginsLegendOf() === '↑↓ move · pgup/pgdn page · ↵ sign in · esc back')
+  t.check('the legend names only the moves that exist (↵ joined with the first flow)', loginsLegendOf() === '↑↓ move · pgup/pgdn page · / find · ↵ sign in · esc back')
 
   const wide = composeLogins(120, 40, { sel: 0 }).join('\n')
-  t.check('the wide frame carries the classes, the chips and the summary rows', ['signed in', 'available', 'op@example.com', 'not signed in', 'Families', 'Signed in  4 of 24', 'Anthropic — Claude subscription or Console sign-in / API key', 'Kimi (Moonshot) — device-code sign-in or API key', 'GLM (Z.AI) — API key (general or GLM Coding Plan)', 'xAI — Grok subscription sign-in or API key', 'Meta — Muse Code sign-in or API key', 'Mistral — API key', 'Nous Portal — sign-in or API key', 'MiniMax — API key or M Plan key', 'Together AI — API key', 'Cohere — API key', 'Groq — API key', '… 4 more below'].every(s => wide.includes(s)))
+  t.check('the wide frame carries the classes, the chips and the summary rows', ['signed in', 'providers', 'op@example.com', 'not signed in', 'Families', 'Hosts', 'Signed in  4 of 24', 'Anthropic — Claude subscription or Console sign-in / API key', 'Kimi (Moonshot) — device-code sign-in or API key', 'GLM (Z.AI) — API key (general or GLM Coding Plan)', 'xAI — Grok subscription sign-in or API key', 'Meta — Muse Code sign-in or API key', 'Mistral — API key', 'Nous Portal — sign-in or API key', 'MiniMax — API key or M Plan key', 'Together AI — API key', 'Cohere — API key', 'Groq — API key', ' more below'].every(s => wide.includes(s)))
   const floor = composeLogins(64, 12, { sel: 0 }).join('\n')
   t.check('the 64×12 floor frame WARNS and keeps the way out', floor.includes('wants at least') && floor.includes('esc back'))
 
@@ -544,7 +546,7 @@ t.section('§5 — THE REAL MOUNT (staticRender with injected facts; the route c
     120,
   )
   t.check('the mounted layer presents the classes and the truthful chips', frame.includes('signed in') && frame.includes('op@example.com') && frame.includes('not signed in'))
-  t.check('the mounted layer presents the summary rows and the legend', frame.includes('Families') && frame.includes('↑↓ move · pgup/pgdn page · ↵ sign in · esc back'))
+  t.check('the mounted layer presents the summary rows and the legend', frame.includes('Families') && frame.includes('↑↓ move · pgup/pgdn page · / find · ↵ sign in · esc back'))
 
 }
 
