@@ -358,7 +358,7 @@ async function modelDoor(ask: Ask, emit: Emit, signal: AbortSignal, deps: ModelD
         const changed = screen.changed()
         const live = search.lookup(query)
         const found: DoorSearch | undefined = live === undefined ? undefined : live.state === 'fetching' ? { query, state: 'fetching', models: [] } : live.state === 'ready' ? { query, state: 'ready', models: live.models } : { query, state: 'offline', models: [], words: live.words }
-        const list = doorList({ reads: screen.reads, machines: screen.machines, watches: activeHostWatches(), records: deps.records(), recipes, boxes, kept: keptVolumes(), privateFile, search: found, readMs: deps.readMs ?? HOST_SCREEN_READ_MS, ...(landing ? { landing } : {}) })
+        const list = doorList({ reads: screen.reads, machines: screen.machines, watches: activeHostWatches(), records: deps.records(), providers: new Set(configuredCompatEndpoints().map(endpoint => endpoint.name)), recipes, boxes, kept: keptVolumes(), privateFile, search: found, readMs: deps.readMs ?? HOST_SCREEN_READ_MS, ...(landing ? { landing } : {}) })
         const note = [notice, ...screen.notices(), searchNote(found)].filter(Boolean).join(' · ')
         const question: LlmHostQuestion = { step: 'door-models', title: 'Which model?', found: '', willRun: '', search: { placeholder: LLM_HOST_WORDS.listSearch, query, ...(note ? { note } : {}) }, list }
         const choice = await asked(question, changed, ...(live?.state === 'fetching' ? [live.settled] : []))
@@ -372,6 +372,16 @@ async function modelDoor(ask: Ask, emit: Emit, signal: AbortSignal, deps: ModelD
         if (choice === 'boxes') return enterRoad(deps, ask, emit, signal, 'boxes')
         if (choice === 'bank') return enterRoad(deps, ask, emit, signal, 'fast-load')
         if (choice.startsWith('pod:')) return enterRoad(deps, ask, emit, signal, choice)
+        if (choice.startsWith('live:')) {
+          const lead = choice.indexOf(':', 5)
+          const record = deps.records().find(row => row.id === choice.slice(lead + 1))
+          const recipe = record ? recipes.find(row => row.id === record.recipe) ?? record.recipeRow : undefined
+          landing = choice
+          if (!recipe) continue
+          focus = { vendor: choice.slice(5, lead) as HostVendorId, recipe }
+          title = modelTitle(recipe)
+          break
+        }
         if (choice.startsWith('watching:')) return enterRoad(deps, ask, emit, signal, 'watch:' + choice.slice(9))
         if (choice === PRIVATE_RECIPES_ROW) {
           landing = 'heading:host:private'
