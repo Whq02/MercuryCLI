@@ -2161,6 +2161,8 @@ src/models/roads/anthropic/thinkingBinding.ts	THINKING_READ_BY_ALL	process	modul
 src/models/roads/anthropic/thinkingBinding.ts	dropStates	owner	module	agent level (module): Map<owner, OwnerDropState> tracking thinking-drop streak per owner
 src/models/roads/anthropic/thinkingBinding.ts	resetThinkingDropStates	reset-export
 src/models/roads/anthropic/thinkingBinding.ts	rewriteNoticed	owner	module	agent level (module): Set<owner> one-shot rewrite notice latch per owner
+src/models/roads/anthropic/thinkingDisplay.ts	noticeOwed	process	module	one-shot latch owing the chat one line after a refused request for thinking summaries was resent
+src/models/roads/anthropic/thinkingDisplay.ts	refusedRoutes	process	module	process-wide set of base address and sign-in kind pairs that refused thinking.display summarized with a 400
 src/models/roads/bedrock/bedrockAccounts.ts	BEDROCK_REGION_NAMES	process	module	load-time data; no local writer
 src/models/roads/bedrock/bedrockAdapter.ts	bedrockProviderAdapter	process	module	load-time data; no local writer
 src/models/roads/betas.ts	clearBetasCaches	reset-export

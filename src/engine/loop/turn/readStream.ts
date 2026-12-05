@@ -25,9 +25,11 @@ import { overflowSignalOf } from '../../requests/overflowSignal.js'
 import { findToolByName } from '../../../tools/kit/tool.js'
 import { isTurnOwningQuerySource } from '../../../models/effort/effort.js'
 import type { AssistantMessage, Message, SystemFoldBoundaryMessage } from '../../message-shapes/message.js'
+import { takeThinkingSummaryNotice } from '../../../models/roads/anthropic/thinkingDisplay.js'
 import {
   createThinkingNoteMessage,
   createBusyRecoveryMessage,
+  createSystemMessage,
 } from '../../messages/messages.js'
 import { StreamChantWatch } from '../../tool-dispatch/chantGuard.js'
 import { reconcileAppliedPlanUsage } from '../../run/requestContextPlan.js'
@@ -138,6 +140,8 @@ export async function* settleReply(run: RunCtx, iter: IterationState, emit: Even
       }),
     })
   }
+  const summaryNotice = takeThinkingSummaryNotice()
+  if (summaryNotice !== null) yield emit({ kind: 'notice', message: createSystemMessage(summaryNotice, 'warning') })
   stampReply(message, iter.replyTo)
   if (yieldMessage !== message && message.inReplyTo !== undefined) yieldMessage.inReplyTo = message.inReplyTo
   yield emit({

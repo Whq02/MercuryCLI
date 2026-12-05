@@ -82,7 +82,9 @@ The output row types, by their `type` field:
 - `text`: a settled text block: `message_id`, `block`, `text`, and its
   `phase` (`commentary` or `final_answer`).
 - `reasoning`: a settled reasoning block: `message_id`, `block`, `text`, or
-  `redacted: true`.
+  `redacted: true`. The `text` is what the provider returned of the reasoning:
+  on a Claude model it is the summary of the thinking, and it is empty where
+  the provider returned none.
 - `tool_call`: a tool call: `call_id`, `tool`, `input`, with its
   `message_id` and `block`.
 - `tool_result`: the call's result: `call_id`, `status` (`ok`, `error`,

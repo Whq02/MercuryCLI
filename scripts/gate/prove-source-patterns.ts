@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import ts from 'typescript'
@@ -720,10 +721,23 @@ const render = (rows: Rows, classed: Classed = new Map()): string =>
       .map(([file, count]) => `${habit}\t${file}\t${count}${classed.has(rowKey(habit, file)) ? `\t${classed.get(rowKey(habit, file))}` : ''}\n`),
   ).join('')
 
+const STAMP = 'written\t'
+const stampFor = (text: string): string =>
+  createHash('sha256')
+    .update(text.split('\n').filter(line => line !== '' && !line.startsWith(STAMP)).map(line => line.split('\t').slice(0, 3).join('\t')).join('\n'))
+    .digest('hex')
+const stamped = (body: string): string => `${body}${STAMP}${stampFor(body)}\n`
+const asWritten = (text: string): boolean => text.split('\n').find(line => line.startsWith(STAMP))?.slice(STAMP.length) === stampFor(text)
+
+function lastAsWritten<T>(writes: Iterable<{ at: T; text: string | null }>): { at: T; text: string } | null {
+  for (const { at, text } of writes) if (text !== null && asWritten(text)) return { at, text }
+  return null
+}
+
 function tableOf(text: string, ofAnotherReader = false, classed?: Classed): Rows | null {
   const table = rowsOf([])
   for (const line of text.split('\n')) {
-    if (line === '') continue
+    if (line === '' || line.startsWith(STAMP)) continue
     const m = /^([^\t]+)\t(src\/[^\t]+)\t([1-9][0-9]*)(?:\t([^\t]+))?$/.exec(line)
     const files = m ? table.get(m[1] as Habit) : undefined
     if (m && !files && ofAnotherReader) continue
@@ -866,18 +880,6 @@ function refusedSince(chain: Chain, counts: Rows): Refusal[] {
   return chain.links.flatMap(link => refusals(link, new Set(inOneStep.map(r => r.file))))
 }
 
-function handRaised(was: Rows, table: Rows, counts: Rows): string[] {
-  const out: string[] = []
-  for (const habit of NAMES) {
-    for (const [file, row] of table.get(habit)!) {
-      const before = was.get(habit)!.get(file) ?? 0
-      const held = counts.get(habit)!.get(file) ?? 0
-      if (row > Math.max(before, held)) out.push(`${file} ${habit}: its row says ${row}, the last written table says ${before} and the file holds ${held}`)
-    }
-  }
-  return out
-}
-
 const MOVE = `A statement that moves whole between files takes its count along, and bun ${SELF} --write in the same change writes the rows. A statement edited while it moves reads as new: move it first and commit that with its table, edit it after`
 
 const told = (habit: Habit, over: Over[]): string =>
@@ -925,14 +927,15 @@ function blobs(root: string, commit: string, files: string[]): Map<string, strin
 function chainSince(root: string, files: string[]): Chain | null {
   const dirty = git(root, 'status', '--porcelain', '--', 'src', TABLE, SELF, CENSUS)
   if (dirty === null) return null
-  const lastWrite = (start: string): string => (git(root, 'log', '-1', '--first-parent', '--format=%H', start, '--', TABLE) ?? '').trim()
-  let from = lastWrite(dirty.trim() === '' ? 'HEAD^' : 'HEAD')
-  let written = from === '' ? null : git(root, 'show', `${from}:${TABLE}`)
-  while (from !== '' && written === null) {
-    from = lastWrite(`${from}^`)
-    written = from === '' ? null : git(root, 'show', `${from}:${TABLE}`)
-  }
-  if (from === '' || written === null) return null
+  const head = (git(root, 'rev-parse', 'HEAD') ?? '').trim()
+  const writes = (git(root, 'log', '--format=%H', 'HEAD', '--', TABLE) ?? '').split('\n').filter(at => at !== '' && (dirty.trim() !== '' || at !== head))
+  const base = lastAsWritten(
+    (function* () {
+      for (const at of writes) yield { at, text: git(root, 'show', `${at}:${TABLE}`) }
+    })(),
+  )
+  if (base === null) return null
+  const { at: from, text: written } = base
   const differ = (...between: string[]): string[] => (git(root, 'diff', '--name-only', '--no-renames', ...between, '--', 'src') ?? '').split('\n').filter(file => CODE.test(file) && !PAYLOAD_FILES.has(file))
   const side = (commit: string, touched: string[]): Side => {
     let held: Map<string, string> | null = null
@@ -1400,15 +1403,22 @@ function plantedEstate(): void {
   )
   const takenWhole = ruled(estate, grown, ['src/planted/still.ts'])
   check('a file a merge takes whole from the side that alone changed it is left to the commits of that side', takenWhole === '' && ruled(estate, grown) === 'src/planted/still.ts setTimeout 2', takenWhole)
-  const lifted = (rowsNow: Rows): string => handRaised(countsOf(estate), rowsNow, countsOf(estate)).join(' · ')
-  const byHand = countsOf(estate)
-  byHand.get('setTimeout')!.set('src/planted/still.ts', 2)
-  const afterAFall = handRaised(countsOf(grown), countsOf(grown), countsOf(estate)).join(' · ')
-  const firstCount = handRaised(rowsOf([]), countsOf(estate), countsOf(estate)).join(' · ')
+  const bare = `setTimeout\tsrc/planted/a.ts\t2\n${RACE}\tsrc/planted/waits.ts\t1\tevents 1\n`
+  const asLeft = stamped(bare)
+  const countByHand = asLeft.replace('a.ts\t2', 'a.ts\t3')
+  const rowByHand = `setTimeout\tsrc/planted/new.ts\t1\n${asLeft}`
+  const classByHand = asLeft.replace('events 1', 'clock 1')
   check(
-    'a row raised by hand is named: it stands above the last written table and above what its file holds; a row left above its file by a fall is not, and neither is the first count of a habit the last table did not hold',
-    lifted(byHand) === 'src/planted/still.ts setTimeout: its row says 2, the last written table says 1 and the file holds 1' && lifted(countsOf(estate)) === '' && afterAFall === '' && firstCount === '',
-    `${lifted(byHand)} | ${afterAFall} | ${firstCount}`,
+    'a table stands as --write left it while its habits, files and counts are the ones under its stamp: a count raised by hand and a row added by hand do not, a class written by hand in the fourth column does, a table with no stamp does not, and the stamp is no row',
+    asWritten(asLeft) && !asWritten(countByHand) && !asWritten(rowByHand) && asWritten(classByHand) && !asWritten(bare) && tableOf(asLeft)?.get('setTimeout')?.get('src/planted/a.ts') === 2 && tableOf(asLeft)?.get(RACE)?.size === 1,
+    JSON.stringify({ asLeft: asWritten(asLeft), countByHand: asWritten(countByHand), rowByHand: asWritten(rowByHand), classByHand: asWritten(classByHand), bare: asWritten(bare) }),
+  )
+  const nearest = lastAsWritten([{ at: 'by hand', text: rowByHand }, { at: 'none', text: null }, { at: 'written', text: asLeft }, { at: 'older', text: stamped('') }])?.at
+  const none = lastAsWritten([{ at: 'by hand', text: countByHand }, { at: 'bare', text: bare }])
+  check(
+    'the last written table is the nearest one that stands as --write left it: one changed by hand after it is passed over, as is a commit that holds none, and where no table stands so there is no last written table',
+    nearest === 'written' && none === null,
+    `${nearest} | ${none?.at}`,
   )
 }
 
@@ -1446,8 +1456,8 @@ if (process.argv.includes('--list')) {
   else {
     const census = process.argv[process.argv.indexOf('--classes') + 1]
     const kept = process.argv.includes('--classes') && census !== undefined ? seeded(hits, readFileSync(census, 'utf8'), carried(rows, classed)) : carried(rows, classed)
-    writeFileSync(join(ROOT, TABLE), render(rows, kept))
-    console.log(`  wrote ${TABLE}: ${NAMES.reduce((n, habit) => n + rows.get(habit)!.size, 0)} rows, ${hits.length} occurrences${chain === null ? ' (no commit holds a table: the first one)' : ` (the last written table: ${chain.from.slice(0, 10)}; ${chain.span.touched.length} files differ from it)`}`)
+    writeFileSync(join(ROOT, TABLE), stamped(render(rows, kept)))
+    console.log(`  wrote ${TABLE}: ${NAMES.reduce((n, habit) => n + rows.get(habit)!.size, 0)} rows, ${hits.length} occurrences${chain === null ? ' (no commit holds a table as --write left it: the first one)' : ` (the last written table: ${chain.from.slice(0, 10)}; ${chain.span.touched.length} files differ from it)`}`)
   }
 } else if (table === null) {
   check(`${TABLE} reads as rows of a habit, a file and its count`, false, text === null ? `no table: put the table of the last commit back (git checkout -- ${TABLE}); a tree that never held one writes the first with bun ${SELF} --write` : `a row is not a habit of the fence, a file under src and a count of 1 or more, or a habit and file stand twice; after a change of the reader, bun ${SELF} --write writes the table of the new one`)
@@ -1463,9 +1473,12 @@ if (process.argv.includes('--list')) {
   else {
     const refused = refusedSince(chain, rows)
     check(`no file holds more of a habit than at the last written table but by statements that moved (${chain.from.slice(0, 10)}; ${chain.span.touched.length} files differ from it, in ${chain.links.length} change${chain.links.length === 1 ? '' : 's'})`, refused.length === 0, toldRefusals(refused))
-    const lifted = handRaised(chain.was, table, rows)
-    check('no row stands above both the last written table and what its file holds: a row is written by --write and never by hand', lifted.length === 0, `${lifted.length} row${lifted.length === 1 ? '' : 's'} — bun ${SELF} --write puts each row at what its file holds:` + lifted.slice(0, 40).map(row => `\n      ${row}`).join(''))
   }
+  check(
+    `${TABLE} stands as --write left it: no habit, file or count in it was written by hand`,
+    asWritten(text!),
+    `a row is not the one under the table's stamp, or the table has none — bun ${SELF} --write writes the rows from the code. Where a file holds more of a habit by a statement that is new it writes nothing and names the statement and what to build instead; after a merge in which both sides wrote the table, run it on the merged tree`,
+  )
   const loose = unclassed(rows, classed)
   check(`every row of ${RACE} and ${INTERVAL} names the class of each site its file holds (${CLASSED.size} habits, ${[...CLASSED].reduce((n, habit) => n + rows.get(habit)!.size, 0)} rows)`, loose.length === 0, `${loose.length} row${loose.length === 1 ? '' : 's'} — ${CLASS_WAY}:` + loose.slice(0, 40).map(row => `\n      ${row}`).join(''))
   console.log(`  out of reach, counted here and held by no row: ${BEYOND.map(([form, words]) => `${words} (${beyondCount(form, beyond, hits)} today)`).join('; ')}`)

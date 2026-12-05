@@ -335,7 +335,18 @@ its description and usage without starting a turn, or select it in typeahead and
 and runs immediately).
 
 When a model returns its reasoning text, a folded `✻ thinking…` block appears
-above the reply and expands on click or in the transcript view (`ctrl+o`). When
+above the reply and expands on click or in the transcript view (`ctrl+o`). The
+Claude models that hide that text unless asked (Fable 5.2, 5.1 and 5 with
+their Mythos counterparts, Opus 5.5, 5, 4.8 and 4.7, Sonnet 5.5 and 5, and
+Haiku 5.5) are asked for a summary of it on Anthropic's own API, by an API key
+and by a subscription sign-in alike, so their turns and a crewmate's show the
+same block; Anthropic bills the thinking in full whether or not the summary is
+returned. `MERCURY_THINKING_DISPLAY=off` stops the asking, and
+`MERCURY_THINKING_DISPLAY=summarized` asks on a base address set with
+`ANTHROPIC_BASE_URL` too, where nothing is asked otherwise. If the service
+refuses the request for summaries, the turn is sent once more without it, the
+chat says `Thinking summaries are unavailable on this sign-in; thinking stays
+hidden.` once, and that sign-in is not asked again until Mercury restarts. When
 a provider returns a signed thinking block without text (private thinking), the
 chat draws no thinking row by default; clicking the turn's answer or work row
 (or opening `ctrl+o`) reveals `✻ thinking…` with `the provider returned no
