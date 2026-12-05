@@ -13,7 +13,7 @@ import { recipeFits, type HostRecipe } from '../recipes.js'
 import { currentHostRecipes, hostRecipeOfRecord } from '../recipesFile.js'
 import { HostTerminationUnconfirmed, type HostReadOnly } from '../retry.js'
 import { hostEngineScript, hostRecipeFileWrites, hostRunner, type HostRunner } from '../ssh.js'
-import { hostDirectory, hostRecords, readHostRecord, type HostRecord } from '../store.js'
+import { hostDirectory, readHostRecord, type HostRecord } from '../store.js'
 import { defaultTune, readTunePreferences, tunedRecipe } from '../tune.js'
 import { HostCreateError, HostVendorHttpError, HostVendorNetworkError, HostVendorShapeError, type VendorTiming } from './http.js'
 import { HOST_VENDOR_INFO, type HostKeptVolume, type HostOffer, type HostPod, type HostSpend, type HostVendor, type HostVendorSetup } from './vendor.js'
@@ -63,8 +63,13 @@ const lastLine = (text: string): string => text.split('\n').map(line => line.tri
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error)
 const modalVolume = (recipe: HostRecipe): string => ('mercury-' + recipe.model.toLowerCase().replace(/[^a-z0-9._-]+/g, '-')).slice(0, 64)
 const recordVolume = (record: HostRecord): string | undefined => { const recipe = hostRecipeOfRecord(record); return recipe && modalVolume(recipe) }
-export const modalVolumeUsers = (name: string): string[] => hostRecords().filter(record => record.vendor === 'modal' && recordVolume(record) === name).map(record => record.id)
-export const modalVolumeInUse = (name: string): string | undefined => { const users = modalVolumeUsers(name); return users.length ? 'The Modal server ' + users.join(', ') + ' uses the Volume ' + name + '. Terminate it first; nothing was deleted.' : undefined }
+type ModalVolumeUse = { readonly users: ReadonlyMap<string, readonly string[]>; readonly unrecorded: readonly string[] }
+export const modalVolumeUseWords = (use: ModalVolumeUse, name: string): { readonly row: string; readonly refusal?: string } => {
+  const users = use.users.get(name) ?? []
+  if (users.length) return { row: ' · used by server ' + users.join(', '), refusal: 'The Modal server ' + users.join(', ') + ' uses the Volume ' + name + '. Terminate it first; nothing was deleted.' }
+  if (use.unrecorded.length) return { row: ' · may be used by server ' + use.unrecorded.join(', '), refusal: 'Modal lists the Mercury server ' + use.unrecorded.join(', ') + ', which this profile has no record of, so Mercury cannot tell whether it uses the Volume ' + name + '; nothing was deleted.' }
+  return { row: '' }
+}
 const registryImage = (image: string): string => { const slash = image.indexOf('/'); const host = image.slice(0, Math.max(slash, 0)); return slash >= 0 && (host.includes('.') || host.includes(':') || host === 'localhost') ? image : 'docker.io/' + image }
 const isoOf = (value: string | null | undefined): string => { const ms = Date.parse((value ?? '').replace(' ', 'T')); return new Date(Number.isFinite(ms) ? ms : Date.now()).toISOString() }
 const utcOf = (value: string): number => Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(value) ? value : value + 'Z')
@@ -324,10 +329,21 @@ export class ModalClient implements HostVendor {
     const rows = this.read(await this.call('volume list', ['--json'], 'list its volumes', signal, undefined, 4_000_000), z.array(volumeSchema), 'volume list').filter(row => row.name.startsWith('mercury-'))
     return Promise.all(rows.map(async row => ({ name: row.name, model: currentHostRecipes().find(recipe => modalVolume(recipe) === row.name)?.model, bytes: await this.weightBytes(row.name, signal), createdAt: isoOf(row.created_at) })))
   }
+  async volumeUse(signal?: AbortSignal): Promise<ModalVolumeUse> {
+    const users = new Map<string, string[]>()
+    const unrecorded: string[] = []
+    for (const pod of await this.pods(signal)) {
+      const record = readHostRecord(pod.id)
+      const volume = record && recordVolume(record)
+      if (volume) users.set(volume, [...(users.get(volume) ?? []), pod.id])
+      else unrecorded.push(pod.id)
+    }
+    return { users, unrecorded }
+  }
   async deleteKeptVolume(name: string, signal?: AbortSignal): Promise<void> {
     if (!name.startsWith('mercury-')) throw new Error('Mercury deletes only the Volumes it named; ' + name + ' was left alone.')
-    const busy = modalVolumeInUse(name)
-    if (busy) throw new Error(busy)
+    const refusal = modalVolumeUseWords(await this.volumeUse(signal), name).refusal
+    if (refusal) throw new Error(refusal)
     await this.call('volume delete', [name, '-y'], 'delete the Volume ' + name, signal)
     if ((await this.keptVolumes(signal)).some(row => row.name === name)) throw new Error('Modal still lists the Volume ' + name + ' after deleting it, so it may still bill; check https://modal.com/storage and delete it again.')
   }
