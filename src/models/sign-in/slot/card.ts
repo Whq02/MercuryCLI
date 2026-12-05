@@ -71,10 +71,10 @@ export function signInCard(signIn: SignIn, open: (url: string) => void, changed:
   }
 }
 
-export function signInCardLines(view: SignInCardView): string[] {
+export function signInCardLines(view: SignInCardView, brief = false): string[] {
   if (view.done !== undefined) return [view.done.receipt]
   const page = view.page
-  const visit = page === undefined ? [] : ['If nothing opened, visit:', page.url]
+  const visit = page === undefined ? [] : brief && page.waits ? [page.url] : ['If nothing opened, visit:', page.url]
   const shown = page === undefined ? [] : !page.waits ? (view.asking === undefined ? [] : visit) : page.code === undefined ? ['Finish signing in in the browser.', ...visit] : ['On the sign-in page, enter this code:', `    ${page.code}`, ...visit]
   return [...(view.note === undefined ? [] : [view.note]), ...view.said, ...shown, ...(page?.waits !== true && view.asking === undefined ? ['Signing in…'] : [])]
 }

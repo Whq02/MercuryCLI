@@ -59,7 +59,7 @@ function session(io: SignInIo): { send(path: string, body?: unknown): Promise<An
 export const signIn: SignIn = {
   id: 'perplexity',
   label: 'Perplexity',
-  how: 'Pro or Max, by a code sent to your email, for web search',
+  how: 'Pro or Max, by an emailed code, for web search',
   hosts: () => ['www.perplexity.ai', 'api.perplexity.ai'],
   env: ['PERPLEXITY_API_KEY'],
   feeds: 'web-search',

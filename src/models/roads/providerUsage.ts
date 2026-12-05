@@ -31,9 +31,9 @@ import {
   type WeeklyPoolClaim,
 } from './anthropic/anthropicLimits.js'
 import { rateLimitWindowName } from './anthropic/rateLimitMessages.js'
-import { defaultPickCount, readSignInRecord, signOutCount, subscribeSignInEpoch, withdrawnSwitchAt } from '../sign-in/account-ledger/signInLedger.js'
+import { defaultPickCount, readSignInRecord, recordDefaultPick, signOutCount, subscribeSignInEpoch, withdrawnSwitchAt } from '../sign-in/account-ledger/signInLedger.js'
 import { recordUsageObservations } from '../usage/usageHistory.js'
-import { PROVIDER_CREDENTIAL_ENV_VARS, SHARED_CREDENTIAL_ENV_VARS, familyHasSharedVariable, keyInSharedVariable } from '../sign-in/credentials/credentialEnvSpellings.js'
+import { PROVIDER_CREDENTIAL_ENV_VARS, SHARED_CREDENTIAL_ENV_VARS, endpointSignOutName, familyHasSharedVariable, keyInSharedVariable } from '../sign-in/credentials/credentialEnvSpellings.js'
 import { familyHoldsStoredKey } from '../sign-in/account-ledger/providerSecrets.js'
 import { configuredProviderKeyCommand } from './providerKeyCommand.js'
 import { credentialFingerprint } from '../sign-in/account-ledger/credentialIdentity.js'
@@ -281,28 +281,63 @@ export function signedInPresences(providers: ProviderSnapshot['providers'] = bui
   return providerFamilyPresences(providers).filter(presence => presenceSignedIn(presence, env))
 }
 
-function userWordStands(family: string): boolean {
+function switchStands(family: string): boolean {
   const record = readSignInRecord(family)
-  return (record?.kind === 'operator-switch' && record.at !== withdrawnSwitchAt(family)) || configuredProviderKeyCommand(family) !== undefined || familyHoldsStoredKey(family)
+  return record?.kind === 'operator-switch' && record.at !== withdrawnSwitchAt(family)
 }
 
-function signedOutSinceChoice(family: string, signOutsAtChoice: number, env: Record<string, string | undefined>): boolean {
-  return keyInSharedVariable(family, env) && signOutsAtChoice !== signOutCount(family) && !userWordStands(family)
+function userWordStands(family: string): boolean {
+  return switchStands(family) || configuredProviderKeyCommand(family) !== undefined || familyHoldsStoredKey(family)
+}
+
+interface SignOutCounted {
+  name: string
+  family: string
+  label: string
+  variable(env: Record<string, string | undefined>): string | undefined
+  userWord(): boolean
+}
+
+function sharedVariableSet(family: string, env: Record<string, string | undefined>): string | undefined {
+  return (PROVIDER_CREDENTIAL_ENV_VARS as Record<string, readonly string[]>)[family]?.find(name => SHARED_CREDENTIAL_ENV_VARS.includes(name) && Boolean(env[name]?.trim()))
+}
+
+function endpointCounted(modelId: string): SignOutCounted | undefined {
+  const { compatSharedVariableSignIn } = require('./openaicompat/compatAccounts.js') as typeof import('./openaicompat/compatAccounts.js')
+  const signIn = compatSharedVariableSignIn(modelId)
+  return signIn === undefined ? undefined : { name: endpointSignOutName(signIn.id), family: 'openai-compat', label: signIn.label, variable: signIn.variable, userWord: () => switchStands('openai-compat') }
+}
+
+function familyCounted(modelId: string): SignOutCounted | undefined {
+  const family = declaredRouteOf(modelId)
+  return family !== null && familyHasSharedVariable(family) ? { name: family, family, label: providerDisplayName(family), variable: env => sharedVariableSet(family, env), userWord: () => userWordStands(family) } : undefined
+}
+
+function signOutCounted(modelId: string): SignOutCounted | undefined {
+  return endpointCounted(modelId) ?? familyCounted(modelId)
+}
+
+function signedOutSinceChoice(counted: SignOutCounted, signOutsAtChoice: number, env: Record<string, string | undefined>): boolean {
+  return counted.variable(env) !== undefined && signOutsAtChoice !== signOutCount(counted.name) && !counted.userWord()
 }
 
 export function choiceSignOuts(modelId: string): number | undefined {
-  const family = declaredRouteOf(modelId)
-  return family !== null && familyHasSharedVariable(family) ? signOutCount(family) : undefined
+  const counted = signOutCounted(modelId)
+  return counted === undefined ? undefined : signOutCount(counted.name)
 }
 
 export function withdrawnChoiceFamily(modelId: string, signOutsAtChoice: number | undefined): string | undefined {
-  const family = declaredRouteOf(modelId)
-  return family !== null && signedOutSinceChoice(family, signOutsAtChoice ?? 0, hostEnv()) ? family : undefined
+  const counted = signOutCounted(modelId)
+  return counted !== undefined && signedOutSinceChoice(counted, signOutsAtChoice ?? 0, hostEnv()) ? counted.family : undefined
 }
 
 export function carriedSignOuts(modelId: string, signOuts: number | undefined): number | undefined {
-  const family = declaredRouteOf(modelId)
-  return family !== null && familyHasSharedVariable(family) ? signOuts ?? 0 : undefined
+  return signOutCounted(modelId) === undefined ? undefined : signOuts ?? 0
+}
+
+export function recordDefaultPickOf(modelId: string): void {
+  const counted = signOutCounted(modelId)
+  if (counted !== undefined) recordDefaultPick(counted.name)
 }
 
 export function runWithModelChoice<T>(model: string, signOuts: number | undefined, work: () => T): T {
@@ -310,32 +345,35 @@ export function runWithModelChoice<T>(model: string, signOuts: number | undefine
 }
 
 export function withdrawnRequestFamily(modelId: string): string | undefined {
-  const family = declaredRouteOf(modelId)
-  if (family === null || !familyHasSharedVariable(family)) return undefined
+  const counted = signOutCounted(modelId)
+  if (counted === undefined) return undefined
+  const chosenThere = (choice: { model: string; signOuts: number | undefined } | undefined): choice is { model: string; signOuts: number | undefined } => choice !== undefined && signOutCounted(choice.model)?.name === counted.name
   const named = getOwnerContext()?.modelChoice
-  const choice = named !== undefined && declaredRouteOf(named.model) === family ? named : getModelChoice()
-  const signOuts = choice !== undefined && declaredRouteOf(choice.model) === family ? choice.signOuts : defaultPickCount(family)
-  return signedOutSinceChoice(family, signOuts ?? 0, hostEnv()) ? family : undefined
+  const choice = chosenThere(named) ? named : getModelChoice()
+  const signOuts = chosenThere(choice) ? choice.signOuts : defaultPickCount(counted.name)
+  return signedOutSinceChoice(counted, signOuts ?? 0, hostEnv()) ? counted.family : undefined
 }
 
-function sharedVariableSet(family: string): string {
-  const env = hostEnv()
-  return (PROVIDER_CREDENTIAL_ENV_VARS as Record<string, readonly string[]>)[family]?.find(name => SHARED_CREDENTIAL_ENV_VARS.includes(name) && Boolean(env[name]?.trim())) ?? 'its key variable'
+function signOutWords(modelId: string): { label: string; variable: string } {
+  const counted = signOutCounted(modelId)
+  const family = declaredRouteOf(modelId)
+  return { label: counted?.label ?? (family === null ? modelId : providerDisplayName(family)), variable: counted?.variable(hostEnv()) ?? 'its key variable' }
 }
 
-export function withdrawnChoiceWords(family: string, chosen: string): string {
-  return `${providerDisplayName(family)} was signed out after ${chosen} was chosen, and ${sharedVariableSet(family)} is set, not a sign-in`
+export function withdrawnChoiceWords(modelId: string, chosen: string): string {
+  const { label, variable } = signOutWords(modelId)
+  return `${label} was signed out after ${chosen} was chosen, and ${variable} is set, not a sign-in`
 }
 
-export function passedOverDefaultWords(family: string): string {
-  return `${sharedVariableSet(family)} is set, not a sign-in, and no pick of ${providerDisplayName(family)} is recorded since it was signed out`
+export function passedOverDefaultWords(modelId: string): string {
+  const { label, variable } = signOutWords(modelId)
+  return `${variable} is set, not a sign-in, and no pick of ${label} is recorded since it was signed out`
 }
 
 export function savedDefaultWithdrawn(setting: string): boolean {
   const env = hostEnv()
-  if (!SHARED_CREDENTIAL_ENV_VARS.some(name => Boolean(env[name]?.trim()))) return false
-  const family = declaredRouteOf(setting)
-  return family !== null && signedOutSinceChoice(family, defaultPickCount(family), env)
+  const counted = endpointCounted(setting) ?? (SHARED_CREDENTIAL_ENV_VARS.some(name => Boolean(env[name]?.trim())) ? familyCounted(setting) : undefined)
+  return counted !== undefined && signedOutSinceChoice(counted, defaultPickCount(counted.name), env)
 }
 
 export function namedOnlyFamilies(providers: ProviderSnapshot['providers'] = buildProviderSnapshot().providers): ReadonlySet<string> {

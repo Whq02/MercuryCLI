@@ -3,12 +3,13 @@ import type { SignInModel } from '../signIn.js'
 export type InferenceRegion = 'global' | 'us' | 'eu'
 
 const VERSION = '1.7.1'
-const DROID = 'You are Droid, an AI software engineering agent built by Factory.'
+export const DROID = 'You are Droid, an AI software engineering agent built by Factory.'
 const OPENAI_PLATFORM = 'org-bHuLtG1fGmYk5YaOihAAXFBw'
 const LOCKED_UPSTREAMS: ReadonlySet<string> = new Set(['xai', 'google'])
 const OPENAI_UPSTREAMS: ReadonlySet<string> = new Set(['openai', 'azure_openai'])
 
 export const RESPONSES = /^(?:gpt-|grok-)/
+export const GEMINI = /^gemini-/
 
 export const SEATS: readonly { model: SignInModel; upstreams: Readonly<Partial<Record<InferenceRegion, string>>> }[] = [
   { model: { id: 'kimi-k3', contextWindow: 196608, maxOutputTokens: 65536, images: true, efforts: ['low', 'high', 'max'] }, upstreams: { global: 'fireworks', us: 'baseten' } },
@@ -17,6 +18,8 @@ export const SEATS: readonly { model: SignInModel; upstreams: Readonly<Partial<R
   { model: { id: 'gpt-6-luna', contextWindow: 922000, maxOutputTokens: 128000, images: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'] }, upstreams: { global: 'openai', us: 'openai', eu: 'openai' } },
   { model: { id: 'gpt-5.5', contextWindow: 922000, maxOutputTokens: 128000, images: true, efforts: ['low', 'medium', 'high', 'xhigh'] }, upstreams: { global: 'openai', us: 'openai', eu: 'openai' } },
   { model: { id: 'grok-4.7', contextWindow: 436644, maxOutputTokens: 63356, images: true, efforts: ['low', 'medium', 'high', 'xhigh'] }, upstreams: { global: 'xai', us: 'xai' } },
+  { model: { id: 'gemini-3.8-flash', contextWindow: 1000000, maxOutputTokens: 65536, images: true, efforts: ['low', 'medium', 'high'] }, upstreams: { global: 'google', us: 'google', eu: 'google' } },
+  { model: { id: 'gemini-3.1-pro-preview', contextWindow: 1000000, maxOutputTokens: 65536, images: true, efforts: ['low', 'medium', 'high'] }, upstreams: { global: 'google' } },
 ]
 
 type Row = Record<string, unknown>
@@ -38,14 +41,14 @@ export function identityHeaders(org: string | undefined): Readonly<Record<string
   return { 'user-agent': `factory-cli/${VERSION}`, 'x-client-version': VERSION, 'x-factory-client': 'cli', 'x-factory-request-surface': 'cli_tui', ...(org !== undefined ? { 'x-factory-org-id': org } : {}) }
 }
 
-function upstreamOf(model: string, region: InferenceRegion): string {
+export function upstreamOf(model: string, region: InferenceRegion): string {
   const seat = SEATS.find(each => each.model.id === model)
   const upstream = seat === undefined ? 'fireworks' : seat.upstreams[region]
   if (upstream === undefined) throw new Error(`Factory does not serve ${model} in this account's region; choose another model.`)
   return upstream
 }
 
-async function sessionOf(key: unknown): Promise<string> {
+export async function sessionOf(key: unknown): Promise<string> {
   if (typeof key !== 'string' || key === '') return crypto.randomUUID()
   const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key))).slice(0, 16)
   bytes[6] = (bytes[6]! & 0x0f) | 0x40
@@ -83,6 +86,16 @@ function responsesBody(body: Row, upstream: string, session: string): Row {
   }
 }
 
+export function routingHeaders(upstream: string, session: string, answered: boolean): Readonly<Record<string, string>> {
+  return {
+    'x-api-provider': upstream,
+    'x-provider-routing-source': answered || LOCKED_UPSTREAMS.has(upstream) ? 'session_lock' : 'registry_default',
+    'x-session-id': session,
+    'x-assistant-message-id': crypto.randomUUID(),
+    ...(OPENAI_UPSTREAMS.has(upstream) ? { 'openai-platform': OPENAI_PLATFORM } : {}),
+  }
+}
+
 export async function droidTurn(text: string, region: InferenceRegion): Promise<{ body: string; headers: Readonly<Record<string, string>> } | undefined> {
   const body = parsed(text)
   if (body === undefined || typeof body.model !== 'string') return undefined
@@ -90,13 +103,6 @@ export async function droidTurn(text: string, region: InferenceRegion): Promise<
   const session = await sessionOf(body.prompt_cache_key)
   const rows = Array.isArray(body.messages) ? body.messages : Array.isArray(body.input) ? body.input : []
   const answered = rows.some(row => record(row).role === 'assistant' || record(row).type === 'function_call')
-  const headers = {
-    'x-api-provider': upstream,
-    'x-provider-routing-source': answered || LOCKED_UPSTREAMS.has(upstream) ? 'session_lock' : 'registry_default',
-    'x-session-id': session,
-    'x-assistant-message-id': crypto.randomUUID(),
-    ...(OPENAI_UPSTREAMS.has(upstream) ? { 'openai-platform': OPENAI_PLATFORM } : {}),
-  }
   const shaped = Array.isArray(body.messages) ? chatBody(body, upstream) : responsesBody(body, upstream, session)
-  return { body: JSON.stringify(shaped), headers }
+  return { body: JSON.stringify(shaped), headers: routingHeaders(upstream, session, answered) }
 }

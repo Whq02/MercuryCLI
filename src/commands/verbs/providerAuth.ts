@@ -4,6 +4,7 @@ import { ADD_ENDPOINT_ROW_VALUE, loginFamilyRows, loginFamilySectionOf, keyPageL
 import { deriveFamilySlotGroups, executeSlotRemoval, signOutAccountFileNoSlotReads, type AccountSlot } from '../../models/roads/accountSlots.js'
 import { readCatalogueIfPending } from '../../models/roads/catalogueOnDemand.js'
 import { recordSignOutAndAnnounce } from '../../models/sign-in/account-ledger/signInLedger.js'
+import { endpointSignOutName } from '../../models/sign-in/credentials/credentialEnvSpellings.js'
 import { configuredCompatEndpoints } from '../../models/roads/openaicompat/compatAccounts.js'
 import { storeCompatApiKeyLogin } from '../../models/roads/openaicompat/compatLogin.js'
 import { keyHostById, keyHosts } from '../../models/hosts/keyHost.js'
@@ -437,7 +438,7 @@ export async function providerAuthLogout(familyRaw?: string, io: ProviderAuthIo 
   const fileOnly = signOutAccountFileNoSlotReads(targetFamily)
   const unread = fileOnly !== null && 'refused' in fileOnly ? fileOnly.refused : null
   if (removable.length === 0 && unread === null) {
-    recordSignOutAndAnnounce(targetFamily)
+    recordSignOutAndAnnounce(endpointFilter === undefined ? targetFamily : endpointSignOutName(endpointFilter))
     const envSlot = familySlots.find(slot => slot.removal.route === 'env')
     const note = envSlot && envSlot.removal.route === 'env'
       ? `${envSlot.removal.envVar} is set in the environment — unset it in your shell; no stored ${normalized} credential to remove.`

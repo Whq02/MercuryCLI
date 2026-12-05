@@ -29,7 +29,7 @@
 
                                                                         Families   24
                                                                         Hosts      45
-                                                                        Sign-ins   15
+                                                                        Sign-ins   17
                                                                         Signed in  4 of 24
                                                                         Ready      4 lanes
 
