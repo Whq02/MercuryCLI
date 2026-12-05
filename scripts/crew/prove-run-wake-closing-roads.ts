@@ -49,9 +49,23 @@ async function retiring(): Promise<void> {
       assert(Date.now() < deadline, `the captain parks and the lead is told: ${raw.slice(-1200)}${host.stderr().slice(-600)}`)
       await sleep(25)
     }
-    await sleep(1500)
+    const { RPC_REFUSED } = await import('../../src/daemon/runner-wire/errors.ts')
     const token = 'r'.repeat(24)
-    const prepared = await host.request('session/quiesce', { action: 'prepare', token })
+    let turnRunning = 0
+    const prepare = async (): ReturnType<typeof host.request<'session/quiesce'>> => {
+      try {
+        return await host.request('session/quiesce', { action: 'prepare', token })
+      } catch (error) {
+        const refusal = error as { code?: number; message?: string; data?: { kind?: string } }
+        if (refusal.code !== RPC_REFUSED || refusal.data?.kind !== 'quiesce' || refusal.message !== 'a turn is running') throw error
+        turnRunning++
+        assert(Date.now() < deadline, `the lead's turn ends and the retirement is prepared: "a turn is running" ${turnRunning} time(s)`)
+        await sleep(100)
+        return prepare()
+      }
+    }
+    const prepared = await prepare()
+    console.log(`       session/quiesce prepare met "a turn is running" ${turnRunning} time(s) before the runner prepared`)
     const committed = await host.request('session/quiesce', { action: 'commit', token })
     const posted = await host.request('session/board_post', { client_op_id: 'owner-after-commit', channel: 'team', target: 'research', text: 'OWNER-AFTER-COMMIT' }).catch((error: unknown) => ({ ok: false as const, reason: String(error) }))
     const code = await host.exited

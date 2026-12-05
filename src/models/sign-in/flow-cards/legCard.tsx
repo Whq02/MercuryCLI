@@ -26,6 +26,7 @@ import { FireworksConnect } from '../../roads/fireworks/FireworksConnect.js'
 import { QwenConnect } from '../../roads/qwen/QwenConnect.js'
 import { AnthropicKeyLeg } from './AnthropicKeyLeg.js'
 import { anthropicArmPickRows, openaiArmPickRows } from './loginFamilyRows.js'
+import { signInRowsInto } from '../slot/rows.js'
 import { OpenaiSubscriptionLeg, OpenaiKeyLeg } from './openaiLegs.js'
 
 export type EngineLeg =
@@ -57,6 +58,7 @@ export type EngineLeg =
   | 'devin'
   | 'bedrock'
   | `compat/${string}`
+  | `sign-in/${string}`
 
 export function legCard({
   leg,
@@ -83,9 +85,10 @@ export function legCard({
         <Box flexDirection="column" gap={compact ? 0 : 1}>
           <Text wrap="truncate-end">Anthropic</Text>
           <Select
-            options={[...anthropicArmPickRows]}
+            options={[...anthropicArmPickRows, ...signInRowsInto('anthropic')]}
             onChange={value => {
               if (value === 'key') { setLeg('anthropic-key'); return }
+              if (value.startsWith('sign-in/')) { setLeg(value as `sign-in/${string}`); return }
               setLeg(null)
               model.start(value === 'claudeai')
             }}
@@ -134,7 +137,7 @@ export function legCard({
 
     case 'zai':
       if (onOpenaiDone === undefined) return frame(<Text dimColor>GLM (Z.AI) login unavailable here.</Text>)
-      return frame(<ZaiConnect onResult={settleLeg} />)
+      return frame(<ZaiConnect onResult={settleLeg} onSignIn={setLeg} />)
 
     case 'meta':
       if (onOpenaiDone === undefined) return frame(<Text dimColor>Meta login unavailable here.</Text>)
@@ -184,7 +187,7 @@ export function legCard({
       return frame(<QwenConnect onResult={settleLeg} onBack={() => setLeg(null)} />)
     case 'devin':
       if (onOpenaiDone === undefined) return frame(<Text dimColor>Devin login unavailable here.</Text>)
-      return frame(<DevinConnect onResult={settleLeg} />)
+      return frame(<DevinConnect onResult={settleLeg} onSignIn={setLeg} />)
     case 'bedrock':
       if (onOpenaiDone === undefined) return frame(<Text dimColor>Amazon Bedrock login unavailable here.</Text>)
       return frame(<BedrockConnect onResult={settleLeg} onBack={() => setLeg(null)} />)

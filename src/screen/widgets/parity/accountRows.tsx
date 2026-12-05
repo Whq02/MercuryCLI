@@ -74,7 +74,7 @@ export function renderAccountRow(
               : '↵ opens Logins (ChatGPT) · ⌫ clears'
           : slot.envPinned
             ? "the shell's — ⌫ explains"
-            : slot.removal.route === 'moonshot-oauth' || slot.removal.route === 'devin-signin'
+            : slot.removal.route === 'moonshot-oauth' || slot.removal.route === 'devin-signin' || slot.removal.route === 'sign-in'
               ? '↵ names the route · ⌫ disconnects'
               : slot.removal.route === 'zai-stored-key' ||
                   slot.removal.route === 'moonshot-stored-key' ||

@@ -167,6 +167,8 @@ reg(
  'src/screen/concourse/NeedsYouRail.tsx',
     'src/screen/chat/SwitchboardTagBar.tsx',
     'src/models/sign-in/flow-cards/CompatConnect.tsx',
+    'src/models/sign-in/flow-cards/CompatAddConnect.tsx',
+    'src/models/sign-in/flow-cards/SignInCardConnect.tsx',
     'src/models/sign-in/flow-cards/SignInFlow.tsx',
     'src/models/sign-in/flow-cards/enterKeys.tsx',
     'src/models/sign-in/flow-cards/openaiLegs.tsx',

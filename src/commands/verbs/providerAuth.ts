@@ -35,6 +35,8 @@ import { readSignInRefusal, signInRefusalWords } from '../../models/roads/signIn
 import { saveApiKey } from '../../models/sign-in/credentials/auth.js'
 import { jsonStringify } from '../../platform/logs/slowOperations.js'
 import { authLogin, authLogout, authStatus } from './auth.js'
+import { signInAuthLogin } from './signInAuth.js'
+import { offeredSignIn, signInRows, signInRowsInto } from '../../models/sign-in/slot/rows.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { isOneOf } from '../../platform/primitives/isOneOf.js'
 
@@ -45,7 +47,7 @@ export const TERMINAL_AUTH_FAMILIES = [
 
 export function validTerminalAuthFamilies(): string[] {
   const namedCompat = configuredCompatEndpoints().filter(endpoint => endpoint.named).map(endpoint => `compat/${endpoint.name}`)
-  return [...new Set([...TERMINAL_AUTH_FAMILIES, 'openai-compat', 'compat', ...namedCompat, ...keyHosts().map(host => `compat/${host.id}`)])]
+  return [...new Set([...TERMINAL_AUTH_FAMILIES, 'openai-compat', 'compat', ...namedCompat, ...keyHosts().map(host => `compat/${host.id}`), ...signInRows().map(row => row.value), ...signInRowsInto().map(row => row.value)])]
 }
 
 export function normalizeTerminalAuthFamily(raw: string): string | undefined {
@@ -60,10 +62,10 @@ export function normalizeTerminalAuthFamily(raw: string): string | undefined {
   if (lowered.startsWith('compat/')) {
     const name = lowered.slice('compat/'.length)
     if (name === 'default') return 'openai-compat'
-    return keyHostById(name) !== undefined || configuredCompatEndpoints().some(endpoint => endpoint.name === name) ? `compat/${name}` : undefined
+    return keyHostById(name) !== undefined || configuredCompatEndpoints().some(endpoint => endpoint.name === name) || offeredSignIn(lowered) !== undefined ? `compat/${name}` : undefined
   }
   if (isOneOf(TERMINAL_AUTH_FAMILIES, lowered) || lowered === 'openai-compat') return lowered
-  return undefined
+  return offeredSignIn(lowered)?.into?.family
 }
 
 export function unknownAuthFamilyMessage(raw: string): string {
@@ -126,6 +128,13 @@ export async function providerAuthLogin(
   if (!familyRaw || familyRaw.trim() === '') {
     await authLogin(opts)
     return { ok: true, code: 0, receipt: 'Signed in' }
+  }
+
+  const signIn = offeredSignIn(familyRaw.trim().toLowerCase())
+  if (signIn !== undefined) {
+    const outcome = await signInAuthLogin(signIn, out)
+    if (outcome.ok && signIn.wire !== undefined) await readCatalogueIfPending('openai-compat', { force: true })
+    return finish(outcome.ok, outcome.receipt)
   }
 
   const normalized = normalizeTerminalAuthFamily(familyRaw)
@@ -322,7 +331,7 @@ export async function providerAuthList(opts: { json?: boolean } = {}, io: Provid
   const out = io.writeOut ?? defaultWriteOut
   const slots = allAccountSlots()
   const menuRows = loginFamilyRows({ engineLegs: true }).filter(row => row.value !== ADD_ENDPOINT_ROW_VALUE)
-  const hostRowIds = new Set<string>(menuRows.filter(row => loginFamilySectionOf(row) === 'host').map(row => row.value))
+  const listedOnceSignedIn = new Set<string>(menuRows.filter(row => loginFamilySectionOf(row) === 'host' || loginFamilySectionOf(row) === 'sign-in').map(row => row.value))
   const rows = menuRows.map(row => {
     const familyId = row.value.startsWith('compat/') ? 'openai-compat' : row.value
     const familySlots = slots.filter(slot => slot.family === familyId && (row.value.startsWith('compat/') ? slot.id.startsWith(`openai-compat:${row.value.slice('compat/'.length)}:`) : true))
@@ -337,7 +346,7 @@ export async function providerAuthList(opts: { json?: boolean } = {}, io: Provid
       source: active ? `${active.kindLabel} (${active.identity})` : 'not signed in',
       ...(refused !== undefined ? { refused } : {}),
     }
-  }).filter((row, index, all) => all.findIndex(other => other.id === row.id) === index && (row.signedIn || !hostRowIds.has(row.id)))
+  }).filter((row, index, all) => all.findIndex(other => other.id === row.id) === index && (row.signedIn || !listedOnceSignedIn.has(row.id)))
 
   if (opts.json) {
     out(`${jsonStringify({ families: rows }, undefined, 2)}\n`)

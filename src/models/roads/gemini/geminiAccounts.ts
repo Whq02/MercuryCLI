@@ -912,7 +912,7 @@ function buildGeminiPlanAuthorizeUrl(env: NodeJS.ProcessEnv, challenge: string, 
 
 async function readGoogleAccountEmail(accessToken: string, fetchImpl: typeof fetch, env: NodeJS.ProcessEnv): Promise<string | undefined> {
   try {
-    const response = await fetchWithProviderDeadline(fetchImpl, 'gemini', LOGIN_EXCHANGE_TIMEOUT_MS, `${googleUserinfoBase(env)}/oauth2/v1/userinfo?alt=json`, {
+    const response = await fetchWithProviderDeadline(fetchImpl, 'gemini', LOGIN_EXCHANGE_TIMEOUT_MS, `${googleUserinfoBase(env)}/oauth2/v2/userinfo`, {
       method: 'GET',
       headers: { authorization: `Bearer ${accessToken}`, accept: 'application/json', 'user-agent': getUserAgent() },
       ...(getProxyFetchOptions() as Record<string, unknown>),

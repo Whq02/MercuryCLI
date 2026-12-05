@@ -45,6 +45,9 @@ async def main():
                 assert facts['queued'] == 1 and facts['interrupted'] == int(interrupt_on_cancel), facts
     print('PASS Python prompt clocks cover queue acceptance and keep late interruption optional')
     for scenario in ('eof', 'die', 'bad-cancel', 'bad-applied', 'bad-complete', 'bad-row', 'bad-id'):
+        if scenario == 'eof' and sys.platform == 'win32':
+            print('SKIP Python eof settles requests and every row waiter: on Windows a running Node process cannot end its stdout for its parent: closeSync(1), stdout.destroy() and stdout.end() leave the pipe open while it lives')
+            continue
         async with await connect(mercury=mercury(scenario)) as session:
             session.on('error', lambda error: session.clear_rows())
             results = await asyncio.gather(session.facts(), anext(session), anext(session), return_exceptions=True)

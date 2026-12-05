@@ -489,7 +489,9 @@ t.section('§4 — THE ROSTER LAYER (A3: one home, truthful chips, the boot-menu
   const arms = loginsCatalogue()
   const { keyHosts } = await import('../../src/models/hosts/keyHost.js')
   const hostValues = [...keyHosts()].sort((a, b) => a.label.localeCompare(b.label, 'en', { sensitivity: 'base' })).map(host => `compat/${host.id}`)
-  t.check('the catalogue is the row owner’s twenty-four families, engine legs offered, then the add row and one row a host', arms.map(a => a.row.value).join(',') === ['openai,anthropic,openrouter,gemini,huggingface,moonshot,zai,deepseek,xai,meta,mistral,nous,minimax,together,cohere,groq,melious,orcarouter,cerebras,fireworks,qwen,devin,bedrock,zen', 'compat-add', ...hostValues].join(','))
+  const { signInRows } = await import('../../src/models/sign-in/slot/rows.js')
+  const signInValues = signInRows().map(row => row.value)
+  t.check('the catalogue is the row owner’s twenty-four families, engine legs offered, one row a sign-in, then the add row and one row a host', arms.map(a => a.row.value).join(',') === ['openai,anthropic,openrouter,gemini,huggingface,moonshot,zai,deepseek,xai,meta,mistral,nous,minimax,together,cohere,groq,melious,orcarouter,cerebras,fireworks,qwen,devin,bedrock,zen', ...signInValues, 'compat-add', ...hostValues].join(','))
   const { loginFamilyInitialFocus, loginFamilyFocusFor } = await import('../../src/models/sign-in/flow-cards/loginFamilyRows.js')
   const signedOutRows = loginsSortedArms(signedOutFacts()).map(arm => arm.row)
   t.check('signed-out opening focus is the first displayed row', loginFamilyInitialFocus(signedOutRows, undefined) === signedOutRows[0]!.value && signedOutRows[0]!.value === 'openai')
@@ -510,11 +512,11 @@ t.section('§4 — THE ROSTER LAYER (A3: one home, truthful chips, the boot-menu
   t.check('the expired pane carries the typed blocker VERBATIM', loginsDetailLines(claudeArm, expired).join('\n').includes('the claude.ai sign-in has expired —\n/logins re-authenticates it'))
 
   const sorted = loginsSortedArms(facts)
-  t.check('signed-in rows float first, catalogue order within each class', sorted.map(a => a.row.value).join(',') === ['openai,anthropic,huggingface,moonshot,openrouter,gemini,zai,deepseek,xai,meta,mistral,nous,minimax,together,cohere,groq,melious,orcarouter,cerebras,fireworks,qwen,devin,bedrock,zen', 'compat-add', ...hostValues].join(','))
+  t.check('signed-in rows float first, catalogue order within each class', sorted.map(a => a.row.value).join(',') === ['openai,anthropic,huggingface,moonshot,openrouter,gemini,zai,deepseek,xai,meta,mistral,nous,minimax,together,cohere,groq,melious,orcarouter,cerebras,fireworks,qwen,devin,bedrock,zen', ...signInValues, 'compat-add', ...hostValues].join(','))
   const entry = loginsEntryOf(claudeArm, facts)
   t.check('an entry groups under its state class with the owner’s full row label', entry.group === 'signed in' && entry.label === 'Anthropic — Claude subscription or Console sign-in / API key' && entry.valueLabel === 'op@example.com')
 
-  t.check('the summary counts distinct families (24), signed and ready', JSON.stringify(loginsSummaryRows(facts).map(r => `${r.key}=${r.value}`)) === JSON.stringify(['Families=24', `Hosts=${keyHosts().length}`, 'Signed in=4 of 24', 'Ready=4 lanes']))
+  t.check('the summary counts distinct families (24), signed and ready', JSON.stringify(loginsSummaryRows(facts).map(r => `${r.key}=${r.value}`)) === JSON.stringify(['Families=24', `Hosts=${keyHosts().length}`, `Sign-ins=${signInValues.length}`, 'Signed in=4 of 24', 'Ready=4 lanes']))
   t.check('the status line: signed of total · ready', loginsStatusLine(facts) === '4 of 24 families signed in · 4 ready')
   t.check('the signed-out world says so honestly (lanes can be ready without a sign-in)', loginsStatusLine(signedOutFacts()) === 'no family signed in yet · 0 ready without one')
   t.check('the legend names only the moves that exist (↵ joined with the first flow)', loginsLegendOf() === '↑↓ move · pgup/pgdn page · / find · ↵ sign in · esc back')
@@ -627,9 +629,10 @@ t.section('§7 — THE KEY FAMILIES (A5: picks · the one guard spelling · driv
   t.check('↵ is live on EVERY catalogue row (the set closed at A6b)', ['anthropic', 'zai', 'deepseek', 'xai', 'meta', 'mistral', 'moonshot', 'huggingface', 'openai', 'openrouter', 'gemini'].every(v => loginsFlowReady(v as never)))
 
   const { anthropicArmPickRows, openaiArmPickRows } = await import('../../src/models/sign-in/flow-cards/loginFamilyRows.js')
+  const { signInRowsInto } = await import('../../src/models/sign-in/slot/rows.js')
   t.check('the openai pick is the row owner\'s two-arm pair, byte-same labels', JSON.stringify(loginsPickOptions('openai').map(o => o.label)) === JSON.stringify(openaiArmPickRows.map(o => o.label)) && JSON.stringify(loginsPickOptions('openai').map(o => o.label)) === JSON.stringify(['ChatGPT subscription — browser sign-in', 'OpenAI API key — usage-based billing']))
-  t.check('the Anthropic pick keeps subscription, Console and key paste distinct', JSON.stringify(loginsPickOptions('anthropic')) === JSON.stringify(anthropicArmPickRows) && JSON.stringify(loginsPickOptions('anthropic')) === JSON.stringify([{ label: 'Claude subscription — browser sign-in', value: 'claudeai' }, { label: 'Anthropic Console — browser sign-in', value: 'console' }, { label: 'Anthropic API key — usage-based billing', value: 'key' }]))
-  t.check('the zai pick is the landed plan question, byte-same labels', JSON.stringify(loginsPickOptions('zai').map(o => o.label)) === JSON.stringify(['GLM Coding Plan key — api.z.ai/api/coding/paas/v4', 'Z.AI API key (general, pay-as-you-go) — api.z.ai/api/paas/v4']))
+  t.check('the Anthropic pick keeps subscription, Console and key paste distinct', JSON.stringify(loginsPickOptions('anthropic')) === JSON.stringify([...anthropicArmPickRows, ...signInRowsInto('anthropic')]) && JSON.stringify(anthropicArmPickRows) === JSON.stringify([{ label: 'Claude subscription — browser sign-in', value: 'claudeai' }, { label: 'Anthropic Console — browser sign-in', value: 'console' }, { label: 'Anthropic API key — usage-based billing', value: 'key' }]))
+  t.check('the zai pick is the landed plan question, byte-same labels', JSON.stringify(loginsPickOptions('zai').map(o => o.label)) === JSON.stringify(['GLM Coding Plan key — api.z.ai/api/coding/paas/v4', 'Z.AI API key (general, pay-as-you-go) — api.z.ai/api/paas/v4', ...signInRowsInto('zai').map(row => row.label)]))
   t.check('the pick panes explain and name the way out', loginsPickPaneLines('anthropic').join(' ').includes('One Anthropic family, two credentials') && loginsPickPaneLines('openai').join(' ').includes('One OpenAI family, two credentials') && loginsPickPaneLines('zai').join(' ').includes('the answer picks the base') && [loginsPickPaneLines('anthropic'), loginsPickPaneLines('openai'), loginsPickPaneLines('zai')].every(l => l[l.length - 1] === 'esc — back to the roster'))
 
   t.check('the guard refuses an sk-ant key with the landed sentence (zai form)', keyPasteGuardNote('sk-ant-abc123', keyLegGuardOpts('zai-coding')) === `That is an Anthropic API key (sk-ant-…) — this step stores a ${zaiPlanLabel('coding')}.`)

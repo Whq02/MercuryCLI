@@ -39,6 +39,7 @@ import { useSessionAccent } from '../sessionAccent.js'
 import { useInteractiveList } from '../useInteractiveList.js'
 import { renderAccountRow, rowKey, type BoardRow } from './accountRows.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
+import { signInDoor } from '../../../models/sign-in/slot/words.js'
 
 function usabilityFor(familyId: string): ProviderUsability | undefined {
   const map = resolveProviderUsability()
@@ -145,6 +146,8 @@ export function AccountView({
       case 'settings':
       case 'owner':
         return slot.removal.note
+      case 'sign-in':
+        return `${slot.kindLabel} — ${signInDoor(slot.removal.id)} signs in again`
       default:
         return familyRouteNote(slot.family)
     }

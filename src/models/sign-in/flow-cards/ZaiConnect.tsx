@@ -10,12 +10,15 @@ import { keyPasteGuardNote } from '../../../screen/widgets/faces/keyPasteGuards.
 import { keyPageLine } from './loginFamilyRows.js'
 import { KeyCardTitle } from './KeyCardTitle.js'
 import { usePopupCompact } from '../../../screen/overlays/popupFormContext.js'
+import { signInRowsInto } from '../slot/rows.js'
 
 
 export function ZaiConnect({
   onResult,
+  onSignIn,
 }: {
   onResult: (result: { ok: boolean; receipt: string }) => void
+  onSignIn: (row: `sign-in/${string}`) => void
 }): React.ReactNode {
   const tokens = useMercuryTokens()
   const { compact } = usePopupCompact()
@@ -38,8 +41,9 @@ export function ZaiConnect({
           options={[
             { label: 'GLM Coding Plan key — api.z.ai/api/coding/paas/v4', value: 'coding' },
             { label: 'Z.AI API key (general, pay-as-you-go) — api.z.ai/api/paas/v4', value: 'general' },
+            ...signInRowsInto('zai'),
           ]}
-          onChange={value => setPlan(value as ZaiApiPlan)}
+          onChange={value => (value.startsWith('sign-in/') ? onSignIn(value as `sign-in/${string}`) : setPlan(value as ZaiApiPlan))}
           onCancel={() => onResult({ ok: false, receipt: 'GLM (Z.AI) key entry cancelled — nothing stored.' })}
         />
       </Box>

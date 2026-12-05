@@ -99,7 +99,7 @@ function startFixture(): Promise<{ port: number; hits: Hit[]; close: () => void 
         json(200, { access_token: `ya29.plan-fixture-${form.grant_type === 'refresh_token' ? 'refreshed' : 'first'}`, ...(form.grant_type === 'refresh_token' ? {} : { refresh_token: '1//refresh-fixture' }), expires_in: 3600, token_type: 'Bearer', scope: 'x' })
         return
       }
-      if (url.startsWith('/oauth2/v1/userinfo')) {
+      if (url === '/oauth2/v2/userinfo') {
         json(200, { email: EMAIL, verified_email: true })
         return
       }
@@ -223,7 +223,7 @@ try {
     const wait = rightPane(marks.get('wait') ?? '')
     check(`${id}: the browser wait says what Sign in with Google is and where the page opened`, wait.includes("Sign in with Google: Google's sign-in page opens in your browser") && wait.includes("Google's own Antigravity client") && wait.includes('If nothing opened, visit:'), excerpt(marks.get('wait') ?? ''))
     const exchange = hits.find(h => h.url === '/token')
-    check(`${id}: the loopback callback the browser completed was exchanged with the Antigravity client, then the e-mail and the tier read under the Antigravity User-Agent`, exchange !== undefined && exchange.body.includes('client_id=1071006060591') && exchange.body.includes('code_verifier=') && hits.some(h => h.url.startsWith('/oauth2/v1/userinfo')) && hits.some(h => h.url === '/v1internal:loadCodeAssist' && h.agent.startsWith('antigravity/hub/') && h.body.includes('"ideType":"ANTIGRAVITY"')), `${hits.map(h => `${h.method} ${h.url} ua=${h.agent}`).join(' | ')} · the sign-in must exchange the code at /token with the Antigravity client and read userinfo and loadCodeAssist; see src/models/roads/gemini/geminiLogin.ts`)
+    check(`${id}: the loopback callback the browser completed was exchanged with the Antigravity client, then the e-mail and the tier read under the Antigravity User-Agent`, exchange !== undefined && exchange.body.includes('client_id=1071006060591') && exchange.body.includes('code_verifier=') && hits.some(h => h.url === '/oauth2/v2/userinfo') && hits.some(h => h.url === '/v1internal:loadCodeAssist' && h.agent.startsWith('antigravity/hub/') && h.body.includes('"ideType":"ANTIGRAVITY"')), `${hits.map(h => `${h.method} ${h.url} ua=${h.agent}`).join(' | ')} · the sign-in must exchange the code at /token with the Antigravity client and read userinfo and loadCodeAssist; see src/models/roads/gemini/geminiLogin.ts`)
     const receipt = rightPane(marks.get('receipt') ?? '')
     check(`${id}: the receipt names the e-mail, the tier, the active source and the roster count, and the family reads signed in`, receipt.includes(`Gemini connected: Google sign-in as ${EMAIL} on Google AI Pro — the active source`) && receipt.includes("Google's Code Assist endpoint under Google's own Antigravity client") && receipt.includes('2 chat model(s) on the roster') && flat(marks.get('receipt') ?? '').includes('Signed in 2 of'), `${excerpt(marks.get('receipt') ?? '')} · the receipt words come from the Google sign-in in src/models/roads/gemini/geminiLogin.ts`)
     check(`${id}: the roster was read with fetchAvailableModels under the Antigravity User-Agent`, hits.some(h => h.url === '/v1internal:fetchAvailableModels' && h.agent.startsWith('antigravity/hub/')), `${hits.map(h => `${h.url} ua=${h.agent}`).join(' | ')} · the roster call is in src/models/roads/gemini/geminiPlanAccess.ts and must send the antigravity/hub/ User-Agent`)

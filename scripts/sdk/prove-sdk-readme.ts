@@ -36,7 +36,7 @@ async function context(turns: ScriptedTurn[] | ((cwd: string) => ScriptedTurn[])
   const cwd = join(home, 'project'); mkdirSync(cwd)
   seedFirstRun(home, [cwd])
   const api = await startFixtureApi(typeof turns === 'function' ? turns(cwd) : turns)
-  const env = { HOME: home, PATH: process.env.PATH!, TMPDIR: tmpdir(), BROWSER: '/usr/bin/true', MERCURY_CONFIG_DIR: home, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none', MERCURY_DAEMON_DIR: join(home, 'daemon'), ANTHROPIC_API_KEY: 'fixture-key-000', ANTHROPIC_BASE_URL: api.url }
+  const env = { HOME: home, PATH: process.env.PATH!, TMPDIR: tmpdir(), BROWSER: '/usr/bin/true', MERCURY_CONFIG_DIR: home, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none', MERCURY_DAEMON_DIR: join(home, 'daemon'), ANTHROPIC_API_KEY: 'fixture-key-000', ANTHROPIC_BASE_URL: api.url, ...(process.platform === 'win32' ? { SystemRoot: process.env.SystemRoot!, SystemDrive: process.env.SystemDrive!, TEMP: process.env.TEMP! } : {}) }
   return { home, cwd, api, env, close: async () => { await api.close(); rmSync(home, { recursive: true, force: true }) } }
 }
 const consumer = realpathSync(mkdtempSync(join(tmpdir(), 'sdk-readme-types-')))
@@ -100,11 +100,12 @@ for name in ('client.py', 'runner.py', 'sync.py'):
           const typed = await execute('node', [join(root, 'node_modules/typescript/bin/tsc'), '-p', join(consumer, 'tsconfig.json')], consumer, process.env)
           assert.equal(typed.status, 0, `the block does not typecheck against the built declarations:\n${typed.stdout}${typed.stderr}`)
           writeFileSync(join(c.home, 'shim.ts'), `export * from ${JSON.stringify(join(root, 'sdk/src/index.ts'))}
-import { run as realRun, connect as realConnect, prewarm as realPrewarm } from ${JSON.stringify(join(root, 'sdk/src/index.ts'))}
+import { run as realRun, connect as realConnect, prewarm as realPrewarm, argvOf as realArgvOf } from ${JSON.stringify(join(root, 'sdk/src/index.ts'))}
 const defaults = ${JSON.stringify(defaults)}
 export const run = (options: Record<string, unknown>) => realRun({ ...defaults, ...options } as never)
 export const connect = (options: Record<string, unknown> = {}) => realConnect({ ...defaults, ...options } as never)
 export const prewarm = (options: Record<string, unknown> = {}) => realPrewarm({ ...defaults, ...options } as never)
+export const argvOf = (options: Record<string, unknown>, door?: 'run' | 'runner') => realArgvOf({ ...defaults, ...options } as never, door)
 `)
           code = code.replace(/'mercury-cli-sdk\/testing'/g, JSON.stringify(join(root, 'sdk/src/testing.ts'))).replace(/'mercury-cli-sdk'/g, "'./shim.ts'")
           if (/recordedRows/.test(code)) code = `const recordedRows = ${JSON.stringify(recordedRows)}\n${code}`
@@ -115,12 +116,14 @@ export const prewarm = (options: Record<string, unknown> = {}) => realPrewarm({ 
           if (/async def test\(recorded_rows\)/.test(code)) code += `\nimport json\nasyncio.run(test(json.loads(${JSON.stringify(JSON.stringify(recordedRows))})))\n`
           if (!/^import asyncio/m.test(code)) code = `import asyncio\n${code}`
           writeFileSync(join(c.home, 'example.py'), code)
-          writeFileSync(join(c.home, 'wrapper.py'), `import functools, json, runpy, sys
+          writeFileSync(join(c.home, 'wrapper.py'), `import dataclasses, functools, json, runpy, sys
 import mercury_cli_sdk
 defaults = json.loads(${JSON.stringify(JSON.stringify(defaults))})
 for name in ('run', 'connect', 'run_sync', 'connect_sync', 'prewarm'):
     original = getattr(mercury_cli_sdk, name)
     setattr(mercury_cli_sdk, name, functools.wraps(original)(lambda *args, _original=original, **kwargs: _original(*args, **{**defaults, **kwargs})))
+argv_of = mercury_cli_sdk.argv_of
+mercury_cli_sdk.argv_of = functools.wraps(argv_of)(lambda options, door='run': argv_of(dataclasses.replace(options, **{key: value for key, value in defaults.items() if getattr(options, key) in (None, False)}), door))
 runpy.run_path(sys.argv[1], run_name='__main__')
 `)
           result = await execute(PYTHON, [join(c.home, 'wrapper.py'), join(c.home, 'example.py')], c.cwd, { ...process.env, ...c.env, PYTHONDONTWRITEBYTECODE: '1', PYTHONPATH: join(root, 'sdk-py/src') })

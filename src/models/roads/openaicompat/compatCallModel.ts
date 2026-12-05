@@ -10,6 +10,7 @@ import { compatKeyEnvName, compatModelEndpoint, compatModelRefusal } from './com
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
 import { compatResponsesTransport } from './compatResponsesTransport.js'
 import { keepHeadersWithinOrigin } from './compatRedirect.js'
+import { signInTurn, wiredSignIn } from '../../sign-in/slot/road.js'
 import { assignLlamacppSlot, invalidateLlamacppTotalSlots, readSelfHostedLiveness, resolveLlamacppTotalSlots } from './compatProbe.js'
 import { readCompatPrefillSpeed } from './compatPrefill.js'
 import { buildHostedExtras, buildLocalExtras, buildMoonshotExtras } from './compatWire.js'
@@ -97,7 +98,9 @@ export async function* compatCallModel(params: CallModelParams): CallModelStream
   const { endpoint, wireId } = resolved
   await refreshCompatCatalogues({ name: endpoint.name, signal: params.signal })
   if (params.signal.aborted) return
-  const dialect = endpoint.dialect ?? 'chat-completions'
+  const signIn = endpoint.builtIn ? wiredSignIn(endpoint.name) : undefined
+  const signedIn = signIn === undefined ? undefined : signInTurn(signIn, wireId, params.signal)
+  const dialect = signedIn?.dialect ?? endpoint.dialect ?? 'chat-completions'
   const facts = hostRequestFacts(endpoint)
   const preservedReasoning = dialect === 'vllm' || dialect === 'sglang' || dialect === 'llamacpp' || ['kimi-k3', 'moonshotai/kimi-k3'].includes(wireId.toLowerCase()) || hostNeedsReasoningBack(facts, wireId)
   const tensorFold = localServerKind(params.options.model) === 'tensorfold'
@@ -113,10 +116,10 @@ export async function* compatCallModel(params: CallModelParams): CallModelStream
     providerLabel: endpoint.label,
     keepsReasoningHistory: () => preservedReasoning,
     keepsReasoningOnContinuations: () => preservedReasoning,
-    ...(endpoint.named ? { authRemedy: `/logins compat/${endpoint.name} replaces this endpoint's key; ${compatKeyEnvName(endpoint.name)} takes precedence when set.` } : {}),
+    ...(endpoint.named ? { authRemedy: signedIn?.remedy ?? `/logins compat/${endpoint.name} replaces this endpoint's key; ${compatKeyEnvName(endpoint.name)} takes precedence when set.` } : {}),
     resolveCredential: async () => {
-      const key = resolveCompatApiKey(hostEnv(), endpoint.name)
-      if (!key && providerKeyCommandFailure(`compat:${endpoint.name}`)) return undefined
+      const key = signedIn === undefined ? resolveCompatApiKey(hostEnv(), endpoint.name) : await signedIn.token().then(token => (token === undefined ? undefined : { key: token }))
+      if (!key && (signedIn !== undefined || providerKeyCommandFailure(`compat:${endpoint.name}`))) return undefined
       if (endpoint.named) observation = captureSignInRequest(`compat-${endpoint.name}`, key?.key)
       if (dialect === 'llamacpp') {
         if (slotReads > 0) invalidateLlamacppTotalSlots(endpoint)
@@ -127,15 +130,17 @@ export async function* compatCallModel(params: CallModelParams): CallModelStream
       return key ? { apiKey: key.key } : {}
     },
     recoverCredential: async () => {
+      if (signedIn !== undefined) return signedIn.recover()
       if (!configuredProviderKeyCommand(`compat:${endpoint.name}`)) return null
       const fresh = recoverProviderKeyCommand(`compat:${endpoint.name}`)
       return fresh ? { apiKey: fresh } : undefined
     },
     get credentialHint(): string {
+      if (signedIn !== undefined) return signedIn.refusal()
       const failure = providerKeyCommandFailure(`compat:${endpoint.name}`)
       return failure ? `the configured ${failure.message} — no credential was sent.` : compatSlotLaneProfile.credentialHint
     },
-    requestUrl: () => `${endpoint.baseUrl}/chat/completions`,
+    requestUrl: () => `${signedIn?.baseUrl() ?? endpoint.baseUrl}/chat/completions`,
     wireModelId: () => wireId,
     toolCapabilityRefusal: () => cachedCompatCatalogue(endpoint)?.capabilities?.[wireId]?.tools === false ? compatToolSupportRefusal(dialect, wireId) : undefined,
     ...(endpoint.named || dialect === 'llamacpp'
@@ -157,8 +162,15 @@ export async function* compatCallModel(params: CallModelParams): CallModelStream
         }
       : {}),
     extraHeaders: () => ({ ...endpoint.headers, ...(endpoint.sessionAffinityHeader ? { [endpoint.sessionAffinityHeader]: getSessionId() } : {}) }),
-    wrapFetch: keepHeadersWithinOrigin,
-    ...(dialect === 'responses' ? { streamTransport: (options, messages) => compatResponsesTransport(options, messages, `${endpoint.name}:${endpoint.baseUrl}`) } : {}),
+    wrapFetch: signedIn?.wrapFetch ?? keepHeadersWithinOrigin,
+    ...(dialect === 'responses' || signedIn !== undefined
+      ? {
+          streamTransport: (options, messages) => {
+            const standard = dialect === 'responses' ? () => compatResponsesTransport(options, messages, `${endpoint.name}:${endpoint.baseUrl}${signedIn?.replayScope ?? ''}`) : undefined
+            return signedIn === undefined ? standard?.() : signedIn.transport(options, messages, standard)
+          },
+        }
+      : {}),
     ...(dialect === 'ollama' ? { omitsToolChoice: true, outputCeiling: (modelId: string) => getMaxOutputTokensForModel(modelId) } : {}),
     ...(dialect !== 'chat-completions' && dialect !== 'responses' ? { engine: dialect } : {}),
     ...(dialect === 'vllm' || dialect === 'sglang' || dialect === 'ollama' || dialect === 'lmstudio' ? { toolDeclarationRow: toolDeclarationRowInResult } : {}),
