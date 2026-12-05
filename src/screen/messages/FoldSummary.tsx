@@ -1,5 +1,4 @@
 import * as React from 'react';
-import { BLACK_CIRCLE } from '../theme/rowGlyphs.js';
 import { Box, Text } from '../themedRenderer.js';
 import type { Screen } from '../chat/Chat.js';
 import type { NormalizedUserMessage } from '../../engine/message-shapes/message.js';
@@ -40,9 +39,6 @@ export function FoldSummary({ message, screen }: Props): React.ReactNode {
   return (
     <Box flexDirection="column" marginTop={1}>
       <Box flexDirection="row">
-        <Box minWidth={2}>
-          <Text color="text">{BLACK_CIRCLE}</Text>
-        </Box>
         <Box flexDirection="column">
           <Text bold>
             Compact summary
