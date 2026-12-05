@@ -30,8 +30,8 @@ const ORDER: readonly string[] = ['runpod', 'vast', 'modal', 'lambda', 'hypersta
 export type DoorBox = Pick<HostBox, 'name' | 'kind' | 'os' | 'memoryGb' | 'unifiedMemory' | 'gpus' | 'engines'> & { models?: readonly string[] }
 export type DoorPod = HostPod & { vendor: HostVendorId; stateWords?: ReturnType<NonNullable<HostVendor['stateWords']>>; spent?: HostSpend }
 type ReadState = 'reading' | 'answered' | 'failed' | 'silent'
-export type DoorRead = { state: ReadState | 'setup'; offers: readonly HostOffer[]; shapes: readonly HostOffer[]; status?: number }
-export type DoorMachines = { state: ReadState; pods: readonly DoorPod[]; volumes?: readonly HostKeptVolume[] }
+export type DoorRead = { state: ReadState | 'setup'; offers: readonly HostOffer[]; shapes: readonly HostOffer[]; status?: number; refreshing?: true }
+export type DoorMachines = { state: ReadState; pods: readonly DoorPod[]; volumes?: readonly HostKeptVolume[]; refreshing?: true }
 export type DoorSearch = { query: string; state: 'fetching' | 'ready' | 'offline'; models: readonly HfModel[]; words?: string }
 interface DoorListFacts {
   reads: ReadonlyMap<HostVendorId, DoorRead>
@@ -67,6 +67,7 @@ const retry = HOST_REFRESH_CHORD + ' tries again'
 
 const doorVendorOrder = (): HostVendorId[] => [...HOST_VENDORS].sort((a, b) => rank(a) - rank(b))
 export const doorVendorGroup = groupOf
+export const doorReading = (read: { state: string; refreshing?: true }): boolean => read.state === 'reading' || read.refreshing === true
 
 function keptFor(vendor: HostVendorId, offer: HostOffer, kept: readonly KeptVolume[]): KeptVolume | undefined {
   if (offer.recipe.engine === 'tensorfold') return undefined
@@ -119,30 +120,32 @@ function vendorRows(vendor: HostVendorId, read: DoorRead, facts: DoorListFacts):
 
 function vendorGroup(vendor: HostVendorId, facts: DoorListFacts): LlmHostListGroup {
   const id = groupOf(vendor)
-  const name = vendor === 'huggingface' ? 'HUGGING FACE ENDPOINTS' : vendorLabel(vendor).toUpperCase()
-  const signIn = vendor === 'huggingface'
   const info = HOST_VENDOR_INFO[vendor]
+  const name = info.group ?? vendorLabel(vendor).toUpperCase()
+  const signIn = info.signIn
   const credential = info.keyWord.endsWith('key') ? 'key' : info.keyWord
   const read = facts.reads.get(vendor)
   if (read === undefined) {
-    const status = signIn ? 'not signed in — ↵ signs in' : 'no ' + credential + ' — ↵ attaches one'
-    return { id, name, status, act: { value: 'connect:' + vendor, words: signIn ? 'sign in' : 'attach a ' + credential }, folded: true, rows: [] }
+    const status = signIn ? signIn.missing : 'no ' + credential + ' — ↵ attaches one'
+    return { id, name, status, act: { value: 'connect:' + vendor, words: signIn ? signIn.act : 'attach a ' + credential }, folded: true, rows: [] }
   }
-  const connected = signIn ? 'signed in' : credential + ' connected'
+  const connected = signIn ? signIn.connected : credential + ' connected'
+  const reading = connected + ' · reading stock and prices…'
+  const refresh = { value: 'refresh', words: LLM_HOST_WORDS.listRefresh }
   if (read.state === 'setup') return { id, name, status: connected + ' · ' + vendorLabel(vendor) + '’s tool is not installed — ↵ installs it', act: { value: 'connect:' + vendor, words: 'install its tool' }, rows: [] }
-  if (read.state === 'reading') return { id, name, status: connected + ' · reading stock and prices…', rows: [] }
+  if (read.state === 'reading') return { id, name, status: reading, act: refresh, rows: [] }
   if (read.state === 'silent') return { id, name, status: 'did not answer in ' + seconds(facts.readMs) + ' — ' + retry + ' · ↵ shows why', act: { value: 'why:' + vendor, words: 'show why' }, rows: [] }
   if (read.state === 'failed') {
     const refused = read.status === 401 || read.status === 403
     if (refused && !signIn) return { id, name, status: credential + ' refused (HTTP ' + read.status + ') — ↵ replaces it', act: { value: 'key:' + vendor, words: 'replace the ' + credential }, rows: [] }
-    const what = refused ? (read.status === 401 ? 'sign-in refused (HTTP 401) — sign in again with /logins huggingface' : 'permission refused (HTTP ' + read.status + ')') : 'could not be read' + (read.status ? ' (HTTP ' + read.status + ') — ' + retry : ' — ' + retry)
+    const what = refused && signIn ? (read.status === 401 ? signIn.refused : 'permission refused (HTTP ' + read.status + ')') : 'could not be read' + (read.status ? ' (HTTP ' + read.status + ') — ' + retry : ' — ' + retry)
     return { id, name, status: what + ' · ↵ shows why', act: { value: 'why:' + vendor, words: 'show why' }, rows: [] }
   }
   const { rows, stock } = vendorRows(vendor, read, facts)
   const volumes = (facts.machines.get(vendor)?.volumes?.filter(volume => volume.bytes > 0).length ?? 0) + facts.kept.filter(volume => volume.state === 'kept' && (vendor === 'vast' ? volume.kind === 'vast' : vendor === 'runpod' && volume.kind !== 'vast')).length
   const kept = volumes ? [plural(volumes, 'kept volume')] : []
   const count = rows.length ? stock + ' of ' + plural(rows.length, 'model') + ' in stock' : 'none of Mercury’s models fits what it offers now'
-  return { id, name, status: (info.heading ? [connected, ...kept] : [connected, count, ...kept]).join(' · '), ...(info.heading ? { trailing: info.heading } : {}), rows }
+  return { id, name, status: read.refreshing ? reading : (info.heading ? [connected, ...kept] : [connected, count, ...kept]).join(' · '), ...(info.heading ? { trailing: info.heading } : {}), ...(rows.length ? {} : { act: refresh }), rows }
 }
 
 function machineRow(pod: DoorPod, facts: DoorListFacts, now: number): LlmHostListRow {
@@ -169,7 +172,7 @@ function runningGroup(facts: DoorListFacts): LlmHostListGroup | undefined {
   const reads = [...facts.machines]
   const pods = reads.flatMap(([, read]) => read.state === 'answered' ? read.pods : [])
   const unread = reads.filter(([, read]) => read.state === 'failed' || read.state === 'silent').map(([vendor]) => vendorLabel(vendor))
-  const reading = reads.filter(([, read]) => read.state === 'reading').map(([vendor]) => vendorLabel(vendor))
+  const reading = reads.filter(([, read]) => doorReading(read)).map(([vendor]) => vendorLabel(vendor))
   if (!pods.length && !facts.watches.length && !unread.length) return undefined
   const now = Date.now()
   const billing = pods.filter(hostPodBills)
@@ -230,7 +233,7 @@ function privateGroup(facts: DoorListFacts): LlmHostListGroup {
 
 function moreGroup(facts: DoorListFacts): LlmHostListGroup {
   const fault = (vendor: HostVendorId): 'key' | 'read' | undefined => { const read = facts.reads.get(vendor); return read?.state === 'failed' && (read.status === 401 || read.status === 403) ? 'key' : read?.state === 'failed' || read?.state === 'silent' ? 'read' : undefined }
-  const keys = hostVendorKeysWords(HOST_VENDORS.filter(id => id !== 'huggingface').map(id => ({ label: vendorLabel(id), connected: Boolean(vendorKey(id)), fault: fault(id) })))
+  const keys = hostVendorKeysWords(HOST_VENDORS.filter(id => !HOST_VENDOR_INFO[id].signIn).map(id => ({ label: vendorLabel(id), connected: Boolean(vendorKey(id)), fault: fault(id) })))
   return { id: 'host:more', name: 'MORE', status: 'vendor keys · rent with a budget · a GPU box over SSH · a server already running', folded: true, rows: [
     action('keys', 'Vendor keys →', keys, 'replace, remove or attach a key'),
     action('other', 'More options →', 'Rent a GPU with a budget · a box I can reach by SSH · a server that’s already running · one of my computers · the Bank · private recipes · machines I’m paying for', 'open more options'),
