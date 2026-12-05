@@ -5,7 +5,7 @@ import { hostHuggingfaceScopeWords, hostPaidPodWords, LLM_HOST_WORDS as words } 
 import { runLlmHost, type LlmHostRoad, type LlmHostResult } from '../llm-host/index.js'
 import { HOST_VENDORS, vendorClient, vendorKey, vendorLabel, saveVendorKey, vendorStorage, vendorKeyNotice, runpodOnly, type HostVendorId } from './vendors/client.js'
 import { HOST_VENDOR_INFO, type HostVendor } from './vendors/vendor.js'
-import { manageVendorKey } from './vendorKeys.js'
+import { askVendorKey, manageVendorKey, setupVendorTool } from './vendorKeys.js'
 import { formatHostOfferLabel, hostRecipeVerificationWord, type HostRecipe } from './recipes.js'
 import { currentHostRecipes } from './recipesFile.js'
 import { choosePrivateRecipesFile, privateRecipesRow, PRIVATE_RECIPES_ROW } from './privateRecipes.js'
@@ -33,7 +33,7 @@ import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
 type VendorReadState = { credential: string; tail: Promise<void>; failure?: { summary: string; detail: string; parked: boolean; permission: boolean; operation: string; status: number } }
 const vendorReadSessions = new Map<string, Map<string, VendorReadState>>()
 const decoratedQuestions = new WeakSet<object>()
-type HostOptions = { apiBaseUrl?: string; vendorApiBaseUrls?: Partial<Record<HostVendorId, string>>; runner?: HostRunner; pauseMs?: number; readyTimeoutMs?: number; startJob?: (record: HostRecord) => void; sessionId?: string; rental?: { client: HostVendor; offer: HostOffer } }
+type HostOptions = { apiBaseUrl?: string; vendorApiBaseUrls?: Partial<Record<HostVendorId, string>>; runner?: HostRunner; pauseMs?: number; readyTimeoutMs?: number; screenReadMs?: number; startJob?: (record: HostRecord) => void; sessionId?: string; rental?: { client: HostVendor; offer: HostOffer } }
 type VendorPod = HostPod & { vendor: HostVendorId }
 const paidValue = (pod: VendorPod): string => pod.vendor === 'runpod' ? pod.id : pod.vendor + ':' + pod.id
 const paidWords = (pod: VendorPod): string => pod.vendor === 'huggingface' ? 'HF endpoint ' + pod.id + ' · ' + pod.name + ' · ' + (pod.status === 'PROVISIONING' ? 'starting · ' + Math.max(0, Math.floor((Date.now() - Date.parse(pod.createdAt)) / 60_000)) + ' min' : pod.status) + ' · ' + price(pod.cost) : pod.family ? 'Runpod cluster ' + pod.id + ' · ' + hostResourceLabel(pod) + ' · ' + pod.status + ' · ' + price(pod.cost) : hostPaidPodWords(pod, readHostRecord(pod.id))
@@ -78,27 +78,29 @@ export function createHostRoad(options: HostOptions = {}): LlmHostRoad {
     const run = hostRoadRun(options)
     const ports = { options, ask, emit, lifetimeSignal, signal, sessionId, runner, pauseMs }
     const reads = hostRoadReads(run, ports, id => connect(id))
-    const { baseFor, stateFor, readVendor, clients, clientFor, vastClient, bankOptionsFor, vastVolumeRows } = reads
+    const { baseFor, failedRead, readVendor, clients, clientFor, vastClient, bankOptionsFor, vastVolumeRows } = reads
     const controls = hostRoadControls(run, ports, reads)
     const { stopped, question, connect, paidPods, paidCount, paidSummary, mark, finish } = controls
     const { cancelWatch, watchRoad } = hostRoadWatches(run, ports, reads, controls)
     try {
-      const { runModelDoor, rentDoorVendor, isHostDoorReentry, initialDoorModel, modelTitle } = await import('./door.js')
+      const { runModelDoor, rentDoorVendor, isHostDoorReentry, initialDoorModel, modelTitle, sameModelTitle } = await import('./door.js')
       const { tuneBudget } = await import('./tune.js')
       const { listBoxes } = await import('./boxes.js')
       const { BOX_RECIPES } = await import('./boxRecipes.js')
-      const sameModel = (a: string, b: string): boolean => a.replace(/[^a-z0-9]/gi, '').toLowerCase() === b.replace(/[^a-z0-9]/gi, '').toLowerCase()
       if (!isHostDoorReentry(ask)) return await runModelDoor(question, emit, signal, {
         initialModel: initialDoorModel(ask),
-        managedReadErrors: true,
-        offers: () => vendorKey('runpod') ? readVendor('runpod', () => clientFor('runpod').offers(signal), 'stock') : Promise.resolve(undefined),
-        pods: async () => {
-          const pods = await paidPods()
-          if (run.listsComplete && hostRecords().every(row => vendorKey(row.vendor ?? 'runpod'))) for (const line of await forgetEndedPods(pods)) emit({ title: words.paid, words: line })
-          return pods
+        ...(options.screenReadMs === undefined ? {} : { readMs: options.screenReadMs }),
+        stock: async (id, readSignal) => {
+          const client = clientFor(id)
+          const offers = await readVendor(id, () => client.offers(readSignal), 'stock')
+          return { offers, shapes: client.shapes() }
         },
-        podErrors: () => run.listErrors,
-        vendorFaults: () => HOST_VENDORS.flatMap(id => { const failure = stateFor(id).failure; return failure ? [{ vendor: id, parked: failure.parked }] : [] }),
+        machines: async (id, readSignal) => {
+          let complete = true
+          const pods = await readVendor(id, () => listHostResources(clientFor(id), readSignal, detail => { complete = false; failedRead(id, detail) }))
+          return { pods, complete }
+        },
+        forgetEnded: async pods => hostRecords().every(row => vendorKey(row.vendor ?? 'runpod')) ? forgetEndedPods(pods) : [],
         get vendors() { return HOST_VENDORS.filter(id => id !== 'runpod' && vendorKey(id)).map(id => { const client = clientFor(id); return new Proxy(client, { get(target, property) { if (property === 'offers') return (abort: AbortSignal) => readVendor(id, () => target.offers(abort), 'stock'); const value = Reflect.get(target, property); return typeof value === 'function' ? value.bind(target) : value } }) }) },
         connectVendor: connect,
         manageKey: id => manageVendorKey(id, question, emit, signal, { apiBaseUrl: baseFor(id), changed: () => { clients.delete(id); if (id === run.vendor) { run.key = vendorKey(id); run.api = undefined } } }),
@@ -106,11 +108,9 @@ export function createHostRoad(options: HostOptions = {}): LlmHostRoad {
         rentVendor: (client, offer, rentAsk, rentEmit, rentSignal) => rentDoorVendor(createHostRoad({ ...options, rental: { client: clientFor(client.vendor as HostVendorId), offer } }), client, offer, rentAsk, rentEmit, rentSignal),
         records: hostRecords,
         road: createHostRoad(options),
-        boxes: () => listBoxes().filter(box => !isTensorFoldPodBox(box)).map(box => ({ name: box.name, kind: box.kind, os: box.os, memoryGb: box.memoryGb, unifiedMemory: box.unifiedMemory, engines: box.engines.map(engine => ({ kind: engine.kind, version: engine.version, port: engine.port })), models: currentHostRecipes().filter(recipe => BOX_RECIPES.some(row => sameModel(row.label.split(' · ')[0]!, modelTitle(recipe)))).map(modelTitle) })),
-        startBox: (box, recipe, boxAsk, boxEmit, boxSignal) => {
-          const boxRecipe = BOX_RECIPES.find(row => sameModel(row.label.split(' · ')[0]!, modelTitle(recipe)))
-          if (!boxRecipe) return Promise.resolve({ ok: false, words: modelTitle(recipe) + ' has no local recipe. Nothing was started.' })
-          const preset: Record<string, string | undefined> = { boxes: box.name, 'box-controls': 'model', 'box-recipes': boxRecipe.id }
+        boxes: () => listBoxes().filter(box => !isTensorFoldPodBox(box)).map(box => ({ ...box, models: currentHostRecipes().filter(recipe => BOX_RECIPES.some(row => sameModelTitle(row.label.split(' · ')[0]!, modelTitle(recipe)))).map(modelTitle) })),
+        startBox: (box, boxRecipe, boxAsk, boxEmit, boxSignal) => {
+          const preset: Record<string, string | undefined> = { boxes: box.name, 'box-controls': 'model', 'box-recipes': boxRecipe }
           return createBoxRoad(runner)(plan => { const answer = preset[plan.step]; if (answer !== undefined && (!plan.rows || plan.rows.some(row => row.value === answer))) { delete preset[plan.step]; return Promise.resolve(answer) } return boxAsk(plan) }, boxEmit, boxSignal)
         },
         budgetLines: (recipe, gpuMemoryGb) => { const budget = tuneBudget(recipe, gpuMemoryGb / Math.max(1, recipe.count), recipe.count); return [budget.words, ...budget.candidates.filter(row => row.fits).slice(0, 4).map(row => row.label)] },
@@ -514,13 +514,11 @@ function hostRoadControls(run: HostRoadRun, { options, ask, emit, lifetimeSignal
       if (id === run.vendor) { run.key = savedKey; run.api = client }
       return true
     }
-    const help = HOST_VENDOR_INFO[id].keyHelp
-    const entered = await question({ step: id + '-key', title: vendorLabel(id) + ' API key', found: help, willRun: '', secret: true })
-    if (!entered?.trim()) return false
-    const client = vendorClient(id, { key: entered.trim(), apiBaseUrl: baseFor(id) })
-    try { await client.pods(signal) } catch (error) { emit({ title: vendorLabel(id), words: String(error).split(entered.trim()).join('[redacted]') }); return false }
-    saveVendorKey(id, entered.trim()); clients.set(id, client)
-    if (id === run.vendor) { run.key = entered.trim(); run.api = client }
+    if (!await setupVendorTool(id, question, emit, signal)) return false
+    const entered = await askVendorKey(id, question, signal, { ...(baseFor(id) ? { apiBaseUrl: baseFor(id) } : {}), willRun: '', failed: ' · nothing was saved' })
+    if (!entered) return false
+    saveVendorKey(id, entered.key); clients.set(id, entered.client)
+    if (id === run.vendor) { run.key = entered.key; run.api = entered.client }
     return true
   }
   const paidPods = async (): Promise<VendorPod[]> => {

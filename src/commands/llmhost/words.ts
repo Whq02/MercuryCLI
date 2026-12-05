@@ -78,7 +78,13 @@ export const LLM_HOST_WORDS = {
   offersHelp: 'Hourly price for all GPUs · storage extra.',
   ended: 'Model hosting',
   stoppedSaved: 'Cancelled · provider saved',
+  listSearch: 'type to search a model or a Hugging Face repository',
+  listSearching: 'search a model or a Hugging Face repository',
+  listOpen: 'open',
+  listRefresh: 'refresh stock and prices',
 } as const
+
+export const HOST_REFRESH_CHORD = 'u'
 
 export const hostHuggingfaceScopeWords = (knownScope: boolean): string => knownScope
   ? 'Hugging Face: this sign-in lacks Inference Endpoints management (HTTP 403) · sign in again with /logins huggingface.'
@@ -123,12 +129,8 @@ export function hostSetupEstimate(recipe: { engine?: string; pythonInstall?: str
   return `${engine} · ${weights} · loads ~${loadMinutes} min · ~${total} min total`
 }
 
-export const hostNoStockWords = (vendors: readonly string[]): string => 'no stock on ' + (vendors.length ? vendors.join(', ') : 'the connected vendors') + ' · watch →'
-
-export const hostRunningCountWords = (running: number): string => running ? ' · ' + running + ' running' : ''
-
-export const hostVendorKeysWords = (vendors: readonly { label: string; connected: boolean; fault?: 'key' | 'read' }[]): string =>
-  'Vendor keys · ' + vendors.map(row => row.label + (row.fault === 'key' ? ' · replace key' : row.fault === 'read' ? ' · retry' : row.connected ? ' ✓' : '')).join(' · ')
+export const hostVendorKeysWords = (vendors: readonly { label: string; connected: boolean }[]): string =>
+  'Vendor keys · ' + vendors.map(row => row.label + (row.connected ? ' ✓' : '')).join(' · ')
 
 export const hostMachineName = (vendor: keyof typeof HOST_VENDOR_INFO, id: string): string => (vendor === 'huggingface' ? 'HF endpoint' : HOST_VENDOR_INFO[vendor].label + (vendor === 'runpod' ? ' pod' : ' instance')) + ' ' + id
 
