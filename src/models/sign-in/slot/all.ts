@@ -1,4 +1,5 @@
 export { signIn as azure } from './azure/signIn.js'
+export { signIn as bedrockMantle } from './bedrock-mantle/signIn.js'
 export { signIn as cloudflareAiGateway } from './cloudflare-ai-gateway/signIn.js'
 export { signIn as cloudflareWorkersAi } from './cloudflare-workers-ai/signIn.js'
 export { signIn as kilo } from './kilo/signIn.js'
