@@ -63,6 +63,12 @@ check('a retired type id (Q4_0_4_4 = 31, block size 0 in the engine) is refused 
 const familyFirst = compareGgufWithEngine([header('llama', {}, [{ name: 'blk.0.ffn_gate_router_fancy.weight', type: table.typeCount }])])
 check('an unknown tensor family is still named before the type', familyFirst.state === 'unknown' && familyFirst.words.includes('(e.g. blk.N.ffn_gate_router_fancy)'))
 check('a header built without types (older callers) still compares on names alone', compareGgufWithEngine([{ version: 3, tensorCount: 1, architecture: 'llama', kv: {}, tensors: ['token_embd.weight'], headerBytes: 0 }]).state === 'known')
+const qwen4File = header('qwen4exp', { 'tokenizer.ggml.model': 'gpt2', 'tokenizer.ggml.pre': 'qwen4' }, [quant[0]!])
+const floorNames = header('qwen2', { 'tokenizer.ggml.model': 'gpt2', 'tokenizer.ggml.pre': 'qwen2' }, [quant[0]!])
+const qwen4First = table.builds.preTokenizers.qwen4!
+const underFloor = compareGgufWithEngine([qwen4File], 11146)
+const underFloorOld = compareGgufWithEngine([floorNames], 11146)
+check('a build under the oldest Mercury has read cannot load a file whose name first came above it, and the words name the build that first loads it (Homebrew\'s b11146 and Qwen 4); a file whose every name was there at the oldest build is not judged; at that first build the file passes', qwen4First > table.builds.floor && table.builds.preTokenizers.qwen2 === table.builds.floor && underFloor.state === 'unknown' && underFloor.firstBuild === qwen4First && underFloor.words === 'engine cannot load this file: its pre-tokenizer "qwen4" is not known to llama.cpp b11146 · llama.cpp b' + qwen4First + ' or newer knows it' && underFloorOld.state === 'unchecked' && underFloorOld.words === 'not checked: llama.cpp b11146 is older than b' + table.builds.floor + ', the oldest build Mercury has read' && compareGgufWithEngine([qwen4File], qwen4First).state === 'known')
 
 const log: { file: string; range?: string }[] = []
 const hub = (files: Record<string, Uint8Array>): typeof fetch => (async (input: RequestInfo | URL, init?: RequestInit) => {
