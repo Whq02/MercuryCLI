@@ -7,22 +7,23 @@ const REGION_WORDS: Readonly<Record<Region, string>> = { us: 'United States', eu
 const DASHBOARD = 'https://otari.ai'
 const ROUTES = /\/(?:chat\/completions|responses|models)$/
 
-function onThisMachine(hostname: string): boolean {
-  return hostname === 'localhost' || hostname.endsWith('.localhost') || hostname === '[::1]' || /^127(?:\.\d{1,3}){3}$/.test(hostname)
+function notOwnHost(url: URL): boolean {
+  const hostname = url.hostname
+  return url.protocol === 'http:' || url.port !== '' || hostname === 'localhost' || hostname.endsWith('.localhost') || hostname.startsWith('[') || !hostname.includes('.') || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(hostname)
 }
 
 function gatewayOf(raw: string | undefined): string | undefined {
   const address = raw?.trim().replace(/\/+$/, '')
   if (!address || !URL.canParse(address)) return undefined
   const url = new URL(address)
-  const plain = url.username === '' && url.password === '' && url.port === '' && url.search === '' && url.hash === ''
-  return url.protocol === 'https:' && !onThisMachine(url.hostname) && plain && url.pathname !== '/' && !ROUTES.test(url.pathname) ? `${url.origin}${url.pathname}` : undefined
+  const plain = url.username === '' && url.password === '' && url.search === '' && url.hash === ''
+  return url.protocol === 'https:' && !notOwnHost(url) && plain && url.pathname !== '/' && !ROUTES.test(url.pathname) ? `${url.origin}${url.pathname}` : undefined
 }
 
 function gatewayRefusal(raw: string, named: string): string {
   const url = URL.canParse(raw.trim()) ? new URL(raw.trim()) : undefined
-  return url !== undefined && (url.protocol === 'http:' || onThisMachine(url.hostname) || url.port !== '')
-    ? `${named} is a gateway over http, on this machine or on a port of its own, which Otari's sign-in does not take: add it as your own endpoint in /logins (Add an OpenAI-compatible endpoint).`
+  return url !== undefined && notOwnHost(url)
+    ? `${named} is a gateway over http, on this machine, on a port of its own or at an address that is not a host name, which Otari's sign-in does not take: add it as your own endpoint in /logins (Add an OpenAI-compatible endpoint).`
     : `${named} is not the https address of an Otari gateway with its path, such as https://otari.example.com/api/v1.`
 }
 
@@ -130,7 +131,7 @@ export const signIn: SignIn = {
     const address = env.OTARI_BASE_URL?.trim()
     if (!address) return { login: { accessToken }, envName: 'OTARI_API_KEY' }
     const gateway = gatewayOf(address)
-    return gateway === undefined ? undefined : { login: { accessToken, fields: { baseUrl: gateway } }, envName: 'OTARI_API_KEY' }
+    return gateway === undefined ? { envName: 'OTARI_API_KEY', lacks: 'OTARI_BASE_URL as the https address of an Otari gateway' } : { login: { accessToken, fields: { baseUrl: gateway } }, envName: 'OTARI_API_KEY' }
   },
   wire: login => {
     const base = login.fields?.baseUrl ?? BASE[login.fields?.region === 'eu' ? 'eu' : 'us']
