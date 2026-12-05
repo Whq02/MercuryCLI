@@ -106,6 +106,10 @@ export type CompatFinishReason =
   | 'network_error'
   | 'other'
 
+export function settledFinishReason(toolCalls: number): CompatFinishReason {
+  return toolCalls > 0 ? 'tool_calls' : 'stop'
+}
+
 export interface CompatUsage {
   inputTokens: number
   outputTokens: number

@@ -8,6 +8,7 @@ import { errorMessage, getErrnoCode, isENOENT } from '../../../platform/errors/e
 import { logError } from '../../../platform/logs/errorLog.js'
 import { refuseProofWriteIntoAccountStore } from '../../roads/proofHomeGuard.js'
 import { keyHostById, keyHostEnvNames } from '../../hosts/keyHost.js'
+import { signInEnvNames } from '../slot/list.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { entriesOf } from '../../../platform/primitives/entriesOf.js'
@@ -657,6 +658,7 @@ export function credentialEnvNames(): readonly string[] {
     'WINDSURF_API_KEY',
     'AWS_BEARER_TOKEN_BEDROCK',
     ...keyHostEnvNames(),
+    ...signInEnvNames(),
     ...Object.keys(hostEnv()).filter(name => /^MERCURY_COMPAT_[A-Z0-9_]+_API_KEY$/.test(name)),
   ]
 }

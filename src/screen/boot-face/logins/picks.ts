@@ -8,6 +8,8 @@ import { ADD_ENDPOINT_ROW_VALUE } from '../../../models/sign-in/flow-cards/login
 import { ADD_ENDPOINT_START, compatCardHostOf, hostAddressRows, hostCardStart } from '../../../models/sign-in/flow-cards/compatCardWords.js';
 import type { LoginsPickId } from './pickLines.js';
 import type { LoginsFlowContext } from './context.js';
+import { offeredSignIn } from '../../../models/sign-in/slot/rows.js';
+import { startSignInCardOf } from './runs.js';
 
 export function openFlowOf(ctx: LoginsFlowContext, arm: LoginsArmV1): void {
   const { xaiApiReceipt, mistralApiReceipt, setFlow, setNotice, setDraft, openPick } = ctx;
@@ -15,6 +17,11 @@ export function openFlowOf(ctx: LoginsFlowContext, arm: LoginsArmV1): void {
   setNotice(null);
   if (arm.row.value === ADD_ENDPOINT_ROW_VALUE) {
     setFlow({ kind: 'add', add: ADD_ENDPOINT_START, confirmSel: 0 });
+    return;
+  }
+  const signIn = offeredSignIn(arm.row.value);
+  if (signIn !== undefined) {
+    startSignInCardOf(ctx, signIn);
     return;
   }
   if (arm.row.value.startsWith('compat/')) {
@@ -102,6 +109,11 @@ export function openFlowOf(ctx: LoginsFlowContext, arm: LoginsArmV1): void {
 export function resolvePickOf(ctx: LoginsFlowContext, pick: LoginsPickId, value: string): void {
   const { setFlow, setDraft, startDeviceRun, openGuideStep, startHandlesRun, model, openPick } = ctx;
   setDraft('');
+  const kept = offeredSignIn(value);
+  if (kept !== undefined) {
+    startSignInCardOf(ctx, kept);
+    return;
+  }
   switch (pick) {
     case 'anthropic':
       if (value === 'key') {

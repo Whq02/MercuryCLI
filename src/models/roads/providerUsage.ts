@@ -270,7 +270,10 @@ export function providerFamilyPresences(
 }
 
 export function presenceSignedIn(presence: ProviderFamilyPresence, env: Record<string, string | undefined> = hostEnv()): boolean {
-  return presence.credentialed && (!keyInSharedVariable(presence.id, env) || userWordStands(presence.id))
+  if (!presence.credentialed) return false
+  if (presence.id !== 'openai-compat') return !keyInSharedVariable(presence.id, env) || userWordStands(presence.id)
+  const { compatOnSharedVariable } = require('./openaicompat/compatAccounts.js') as typeof import('./openaicompat/compatAccounts.js')
+  return !compatOnSharedVariable(env as NodeJS.ProcessEnv).alone || userWordStands(presence.id)
 }
 
 export function signedInPresences(providers: ProviderSnapshot['providers'] = buildProviderSnapshot().providers): ProviderFamilyPresence[] {

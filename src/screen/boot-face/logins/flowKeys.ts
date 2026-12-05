@@ -84,6 +84,7 @@ function copyFlowAddress(ctx: LoginsFlowContext): void {
   if (current === null) return;
   if (current.kind === 'device') copyDeviceAddress(ctx, current);
   else if (current.kind === 'handles') copyHandlesAddress(ctx, current);
+  else if (current.kind === 'signin') copySignInCardAddress(ctx, current);
   else if (current.kind === 'anthropic') copyAnthropicAddress(ctx);
 }
 
@@ -402,10 +403,57 @@ function endpointFlowKeys(ctx: LoginsFlowContext, current: Extract<OpenFlowState
   else setFlow({ ...current, step: 'action', sel: 0 });
 }
 
+function copySignInCardAddress(ctx: LoginsFlowContext, current: Extract<OpenFlowState, { kind: 'signin' }>): void {
+  const { deviceRunRef, setFlow } = ctx;
+  const address = current.signin.view.page?.url;
+  if (address === undefined) return;
+  if (typeof current.signin.copyNote === 'string') {
+    void showSignInAddressLine(address);
+    return;
+  }
+  const run = deviceRunRef.current;
+  void copyForSignIn(address).then(answer => {
+    if (run !== deviceRunRef.current) return;
+    setFlow(f => (f?.kind === 'signin' ? { ...f, signin: { ...f.signin, ...signInCopySaid(answer, 'URL') } } : f));
+    if (answer !== 'copied') return;
+    startTimeout(() => {
+      if (run !== deviceRunRef.current) return;
+      setFlow(f => (f?.kind === 'signin' ? { ...f, signin: { ...f.signin, copied: false } } : f));
+    }, SIGN_IN_COPY_ACK_MS);
+  });
+}
+
+function signInCardFlowKeys(ctx: LoginsFlowContext, current: Extract<OpenFlowState, { kind: 'signin' }>, input: string, key: Key): void {
+  const { draftRef, setDraft, setFlow, closeFlow } = ctx;
+  const { view, sel } = current.signin;
+  if (key.escape) {
+    closeFlow();
+    return;
+  }
+  const choices = view.asking?.choices;
+  if (choices !== undefined) {
+    const up = key.upArrow || key.wheelUp;
+    if (up || key.downArrow || key.wheelDown) setFlow({ ...current, signin: { ...current.signin, sel: (sel + (up ? choices.length - 1 : 1)) % choices.length } });
+    else if (key.return) current.card.answer(choices[sel]!.value);
+    return;
+  }
+  if (input === 'c' && !key.ctrl && !key.meta && draftRef.current === '' && view.page?.waits === true) {
+    copySignInCardAddress(ctx, current);
+    return;
+  }
+  if (view.asking === undefined) return;
+  if (key.return) {
+    if (current.card.answer(draftRef.current)) setDraft('');
+    return;
+  }
+  typeInto(ctx, input, key);
+}
+
 export function compatFlowKeys(ctx: LoginsFlowContext, current: OpenFlowState, input: string, key: Key): boolean {
   if (current.kind === 'add') addFlowKeys(ctx, current, input, key);
   else if (current.kind === 'host') hostFlowKeys(ctx, current, input, key);
   else if (current.kind === 'endpoint') endpointFlowKeys(ctx, current, key);
+  else if (current.kind === 'signin') signInCardFlowKeys(ctx, current, input, key);
   else return false;
   return true;
 }

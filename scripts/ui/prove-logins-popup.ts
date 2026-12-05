@@ -117,6 +117,7 @@ const { ScrollKeybindingHandler } = await import('../../src/screen/scroll-keys/S
 const store = await import('../../src/screen/cockpit/settingsPopup.js')
 const { call } = await import('../../src/commands/logins/login.js')
 const { loginFamilyRows, loginFamilySectionOf } = await import('../../src/models/sign-in/flow-cards/loginFamilyRows.js')
+const { signInRows, signInRowsInto } = await import('../../src/models/sign-in/slot/rows.js')
 const { keyHosts } = await import('../../src/models/hosts/keyHost.js')
 const familyRows = loginFamilyRows({ engineLegs: true })
 const rowCount = familyRows.length
@@ -210,7 +211,7 @@ for (const s of sizes) {
   seed = 'idle'; estate = 'absent'
   let board = await mount(s)
   fits(board.m, s, 'menu'); save(board.m, s, 'menu')
-  check(`${s.columns}x${s.rows}: the list of twenty-four families, the add row and one row a host starts without a digit or a reserved ordinal column`, familyRows.filter(row => loginFamilySectionOf(row) === 'provider').length === 24 && rowCount === 24 + 1 + keyHosts().length && board.m.screen().includes('❯ OpenAI — ChatGPT'), `${rowCount} rows`)
+  check(`${s.columns}x${s.rows}: the list of twenty-four families, one row a sign-in, the add row and one row a host starts without a digit or a reserved ordinal column`, familyRows.filter(row => loginFamilySectionOf(row) === 'provider').length === 24 && rowCount === 24 + signInRows().length + 1 + keyHosts().length && board.m.screen().includes('❯ OpenAI — ChatGPT'), `${rowCount} rows`)
   const menu = board.m.screen()
   for (const digit of ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '１', '９']) {
     await key(board.m, digit)
@@ -258,7 +259,7 @@ for (const s of sizes) {
     await key(board.m, KEY.enter)
     save(board.m, s, `${family}-choice`)
     if (arm) check(`${family}: the short credential choice keeps its digit shortcuts`, board.m.screen().includes('❯ 1.'))
-    if (compact && arm) check(`${family} compact: the choice screen keeps its title and single-line rows with at most one Gemini note`, rowsVisible(board.m, s) <= 1 + (family === 'openrouter' || family === 'gemini' ? 3 : 2) + (family === 'gemini' ? 1 : 0) && bodyRows(board.m, s).every(line => stringWidth(line) <= geometryOf(s).inner), bodyRows(board.m, s).join(' | '))
+    if (compact && arm) check(`${family} compact: the choice screen keeps its title and single-line rows with at most one Gemini note`, rowsVisible(board.m, s) <= 1 + (family === 'openrouter' || family === 'gemini' ? 3 : 2) + signInRowsInto(family).length + (family === 'gemini' ? 1 : 0) && bodyRows(board.m, s).every(line => stringWidth(line) <= geometryOf(s).inner), bodyRows(board.m, s).join(' | '))
     if (family === 'gemini') {
       const words = board.m.lines().map(line => line.split('│').slice(1, -1).join(' ')).join(' ').replace(/\s+/g, ' ')
       const note = compact ? "Google sign-in: your plan's quota; a key: a Cloud project." : "Sign in with Google runs Gemini on your plan's quota through Google's own Antigravity client (free, AI Pro or AI Ultra). An API key or your own OAuth client bills a Cloud project instead."

@@ -15,20 +15,24 @@ import { officialSearchIntent, SEARCH_SOURCE_POLICIES, type OfficialSearchSource
 import { cachedAnswerNote, coolDownRemainingMs, liveSearchClock, nextSearchGroupId, noteAnswered, noteRateLimited, rememberSearch, secondsLeftLabel, takeCachedSearch, takeKeyedDoorHint, type SearchClock } from './searchPacing.js'
 import { failureLine, KEYED_DOOR_COMMANDS, KEYED_DOOR_FREE_TIER, normaliseHits, searchBackendLabel, searchFailure, type SearchBackendId, type SearchFailure, type SearchHit, type SearchOutcome, type SearchRequest, type SearchTier } from './searchContract.js'
 import { resolveTavilyApiKey, tavilySearch } from './tavily.js'
+import { perplexitySearch } from './perplexity.js'
+import { signInFeedStands } from '../../../models/sign-in/slot/feed.js'
+import { signInDoor } from '../../../models/sign-in/slot/words.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { isOneOf } from '../../../platform/primitives/isOneOf.js'
 
 export type SearchDoor =
   | { kind: 'native'; family: NativeSearchFamily }
-  | { kind: 'keyed'; backend: 'brave' | 'tavily'; keySource: SearchKeySource }
+  | { kind: 'keyed'; backend: 'brave' | 'tavily' | 'perplexity'; keySource: SearchKeySource }
   | { kind: 'official'; backend: OfficialSearchSource; words: string }
   | { kind: 'metasearch' }
   | { kind: 'keyless' }
-export const SEARCH_BACKEND_OVERRIDES = ['auto', 'brave', 'tavily', 'duckduckgo'] as const
+export const SEARCH_BACKEND_OVERRIDES = ['auto', 'brave', 'tavily', 'perplexity', 'duckduckgo'] as const
 export type SearchBackendOverride = (typeof SEARCH_BACKEND_OVERRIDES)[number]
 export interface SearchDoorReads {
   braveKey?: SearchKeySource
   tavilyKey?: SearchKeySource
+  perplexity?: SearchKeySource
   backendOverride?: string
   keylessAllowed: boolean
   metasearchInstances?: number
@@ -52,9 +56,11 @@ export function resolveSearchDoorPlan(reads: SearchDoorReads, query = ''): Searc
   const keyed: SearchDoor[] = []
   if (reads.braveKey) keyed.push({ kind: 'keyed', backend: 'brave', keySource: reads.braveKey })
   if (reads.tavilyKey) keyed.push({ kind: 'keyed', backend: 'tavily', keySource: reads.tavilyKey })
-  if (parsed === 'brave' || parsed === 'tavily') {
+  if (reads.perplexity) keyed.push({ kind: 'keyed', backend: 'perplexity', keySource: reads.perplexity })
+  if (parsed === 'brave' || parsed === 'tavily' || parsed === 'perplexity') {
     const door = keyed.find(d => d.kind === 'keyed' && d.backend === parsed)
-    return door ? { doors: [door], closed: [], override: parsed } : { doors: [], closed: [`MERCURY_SEARCH_BACKEND=${parsed}, but no ${searchBackendLabel(parsed)} key is present (${parsed === 'brave' ? 'set BRAVE_API_KEY' : 'set TAVILY_API_KEY'})`], override: parsed }
+    const remedy = parsed === 'brave' ? 'key is present (set BRAVE_API_KEY)' : parsed === 'tavily' ? 'key is present (set TAVILY_API_KEY)' : `sign-in or key is present (${signInDoor('perplexity')} signs in, or set PERPLEXITY_API_KEY)`
+    return door ? { doors: [door], closed: [], override: parsed } : { doors: [], closed: [`MERCURY_SEARCH_BACKEND=${parsed}, but no ${searchBackendLabel(parsed)} ${remedy}`], override: parsed }
   }
   if (parsed === 'duckduckgo') return reads.keylessAllowed
     ? { doors: [{ kind: 'keyless' }], closed: [], override: parsed }
@@ -68,15 +74,15 @@ export function resolveSearchDoorPlan(reads: SearchDoorReads, query = ''): Searc
   if (reads.metasearchInstances) doors.push({ kind: 'metasearch' })
   if (reads.keylessAllowed) doors.push({ kind: 'keyless' })
   const closed = []
-  if (!keyed.length) closed.push(`no Brave or Tavily key (${KEYED_DOOR_COMMANDS} — ${KEYED_DOOR_FREE_TIER})`)
+  if (!reads.braveKey && !reads.tavilyKey) closed.push(`no Brave or Tavily key (${KEYED_DOOR_COMMANDS} — ${KEYED_DOOR_FREE_TIER})`)
   if (!reads.metasearchInstances) closed.push(NO_METASEARCH_INSTANCE)
   if (!reads.keylessAllowed) closed.push(`DuckDuckGo page scraping is off (${DUCKDUCKGO_OFF_DOORS})`)
   return { doors, closed, override: parsed }
 }
 export function liveSearchDoorReads(env: Record<string, string | undefined> = hostEnv()): SearchDoorReads {
-  const brave = resolveBraveSearchApiKey(env), tavily = resolveTavilyApiKey(env)
+  const brave = resolveBraveSearchApiKey(env), tavily = resolveTavilyApiKey(env), perplexity = signInFeedStands('perplexity')
   return {
-    ...(brave ? { braveKey: brave.source } : {}), ...(tavily ? { tavilyKey: tavily.source } : {}),
+    ...(brave ? { braveKey: brave.source } : {}), ...(tavily ? { tavilyKey: tavily.source } : {}), ...(perplexity ? { perplexity } : {}),
     ...(flagEnv('MERCURY_SEARCH_BACKEND') !== undefined ? { backendOverride: flagEnv('MERCURY_SEARCH_BACKEND') } : {}),
     keylessAllowed: duckduckgoScrapingEnabled(),
     metasearchInstances: configuredSearxngInstances(flagEnv('MERCURY_SEARCH_SEARXNG_INSTANCES', env) ?? '').instances.length,
@@ -85,7 +91,7 @@ export function liveSearchDoorReads(env: Record<string, string | undefined> = ho
 export function searchDoorLabel(door: SearchDoor): string {
   switch (door.kind) {
     case 'native': return `${searchBackendLabel(nativeBackendIdFor(door.family))} (native, session account)`
-    case 'keyed': return `${searchBackendLabel(door.backend)} (keyed, ${door.keySource === 'env' ? 'env key' : 'stored key'})`
+    case 'keyed': return `${searchBackendLabel(door.backend)} (${door.backend === 'perplexity' && door.keySource === 'stored' ? 'signed in' : `keyed, ${door.keySource === 'env' ? 'env key' : 'stored key'}`})`
     case 'official': return `${searchBackendLabel(door.backend)} (official API)`
     case 'metasearch': return 'SearXNG (public JSON API)'
     case 'keyless': return 'DuckDuckGo (keyless)'
@@ -112,6 +118,7 @@ export interface WebSearchRunIo {
     native?: (family: NativeSearchFamily, request: SearchRequest) => Promise<SearchOutcome>
     brave?: (request: SearchRequest) => Promise<SearchOutcome>
     tavily?: (request: SearchRequest) => Promise<SearchOutcome>
+    perplexity?: (request: SearchRequest) => Promise<SearchOutcome>
     official?: (source: OfficialSearchSource, words: string, request: SearchRequest) => Promise<SearchOutcome>
     metasearch?: (request: SearchRequest) => Promise<SearchOutcome>
     keyless?: (request: SearchRequest) => Promise<SearchOutcome>
@@ -121,7 +128,7 @@ export interface WebSearchRunIo {
 async function openDoor(door: SearchDoor, request: SearchRequest, io: WebSearchRunIo, clock: SearchClock): Promise<SearchOutcome> {
   switch (door.kind) {
     case 'native': return io.backends?.native ? io.backends.native(door.family, request) : nativeSearch(door.family, request, io)
-    case 'keyed': return door.backend === 'brave' ? (io.backends?.brave ?? braveSearch)(request) : (io.backends?.tavily ?? tavilySearch)(request)
+    case 'keyed': return door.backend === 'brave' ? (io.backends?.brave ?? braveSearch)(request) : door.backend === 'tavily' ? (io.backends?.tavily ?? tavilySearch)(request) : (io.backends?.perplexity ?? perplexitySearch)(request)
     case 'official': return io.backends?.official ? io.backends.official(door.backend, door.words, request) : officialSearch(door.backend, door.words, request, { clock })
     case 'metasearch': return io.backends?.metasearch ? io.backends.metasearch(request) : searxngSearch(request, { clock })
     case 'keyless': return io.backends?.keyless ? io.backends.keyless(request) : keylessSearch(request, { clock })
@@ -171,7 +178,7 @@ export async function performWebSearch(input: SearchRequest, io: WebSearchRunIo)
     if (signal.aborted || (!outcome.ok && outcome.kind === 'aborted')) throw new AbortError()
     if (outcome.ok) {
       const hits = normaliseHits(outcome.hits, request.maxResults)
-      const commentary = outcome.tier === 'native' ? (outcome.commentary ?? outcome.sequence?.filter((entry): entry is string => typeof entry === 'string') ?? []).map(entry => entry.trim()).filter(entry => entry !== '') : []
+      const commentary = outcome.tier === 'native' || outcome.via === 'perplexity' ? (outcome.commentary ?? outcome.sequence?.filter((entry): entry is string => typeof entry === 'string') ?? []).map(entry => entry.trim()).filter(entry => entry !== '') : []
       if (door.kind === 'keyed' && coolDownRemainingMs(door.backend, clock.now()) === 0) noteAnswered(door.backend)
       if (!hits.length && !commentary.length) {
         const said = (outcome.notes ?? []).filter(note => door.kind !== 'official' || note !== SEARCH_SOURCE_POLICIES[door.backend].terms)

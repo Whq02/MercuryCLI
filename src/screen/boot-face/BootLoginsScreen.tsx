@@ -82,7 +82,7 @@ export function BootLoginsScreen({ onClose, onSignedIn, family, fullScene, facts
 
   const anthropicKeyDraft = useRef('');
   const anthropicKeyRequest = useRef<AbortController | null>(null);
-  useClaim(() => () => { anthropicKeyRequest.current?.abort(); anthropicKeyDraft.current = ''; }, []);
+  useClaim(() => () => { anthropicKeyRequest.current?.abort(); anthropicKeyDraft.current = ''; if (flowRef.current?.kind === 'signin') flowRef.current.card.stop(); }, []);
   const refreshFacts = (): void => {
     if (given === undefined) setFactsTick(n => n + 1);
   };
@@ -100,6 +100,7 @@ export function BootLoginsScreen({ onClose, onSignedIn, family, fullScene, facts
     deviceRunRef.current += 1;
     handlesRef.current?.cancel('cancelled from the logins layer');
     handlesRef.current = null;
+    if (flowRef.current?.kind === 'signin') flowRef.current.card.stop();
     setFlow(null);
     setDraft('');
   };

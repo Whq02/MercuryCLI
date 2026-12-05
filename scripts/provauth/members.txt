@@ -1,5 +1,6 @@
 prove-auth-flow-matrix.ts
 prove-credential-scoped-snapshots.ts
+prove-devin-cli-adopt.ts
 prove-devin-sign-in.ts
 prove-fixture-key-guard.ts
 prove-gemini-active-source.ts
@@ -25,6 +26,7 @@ prove-refresh-beside-released-build.ts
 prove-refresh-legs-user-agent.ts
 prove-road-locked-refresh.ts
 prove-sign-in-refusal-wire.ts
+prove-sign-ins.ts
 prove-signin-roads-pinned.ts
 prove-status-config-neutrality.ts
 prove-usage-credential-reset.ts
@@ -32,3 +34,4 @@ prove-usage-four-surfaces.ts
 prove-usage-truth-surfaces.ts
 prove-vitals-rows-follow-the-turn.ts
 prove-xai-refresh-in-a-turn.ts
+prove-zai-coding-plan-sign-in.ts

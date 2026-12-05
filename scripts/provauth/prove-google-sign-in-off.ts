@@ -62,7 +62,7 @@ const googleServer = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(req
     serial += 1
     return Response.json({ access_token: `ya29.fixture-${serial}`, ...(hit.form?.grant_type === 'refresh_token' ? {} : { refresh_token: `1//fixture-${serial}` }), expires_in: 3600, scope: 'x', token_type: 'Bearer' })
   }
-  if (hit.path.startsWith('/oauth2/v1/userinfo')) return Response.json({ email: 'plan@example.invalid', verified_email: true })
+  if (hit.path === '/oauth2/v2/userinfo') return Response.json({ email: 'plan@example.invalid', verified_email: true })
   return new Response('not found', { status: 404 })
 } })
 const assistServer = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(req) {

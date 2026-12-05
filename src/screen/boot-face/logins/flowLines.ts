@@ -10,6 +10,7 @@ import { keyPromptPaneLines, type FaceKeyLegId, type LoginsPickId, keyLegTitle, 
 import { ENDPOINT_ACTION_ROWS, ENDPOINT_REMOVE_ROWS, UNNAMED_CONFIRM_ROWS, addEndpointHeading, addEndpointInfoLines, addEndpointPrompt, endpointRemoveLine, hostAddressRows, hostCardLines, hostCardPicksAddress, hostCardPrompt, type AddEndpointState, type HostCardState } from '../../../models/sign-in/flow-cards/compatCardWords.js';
 import { keyHostById } from '../../../models/hosts/keyHost.js';
 import { ADD_ENDPOINT_TITLE, hostRowLabel } from '../../../models/sign-in/flow-cards/loginFamilyRows.js';
+import { signInCardLegend, signInCardLines, type SignInCard, type SignInCardView } from '../../../models/sign-in/slot/card.js';
 
 export type FaceDeviceFamily = 'moonshot' | 'huggingface' | 'xai' | 'nous' | 'orcarouter' | 'meta';
 
@@ -181,6 +182,47 @@ export function geminiClientPaneLines(c: GeminiClientStateV1, draftLen: number, 
   return lines;
 }
 
+interface SignInCardStateV1 {
+  view: SignInCardView;
+  sel: number;
+  copied: boolean;
+  copyNote?: string | null;
+}
+
+const closed = (words: string, mark: string): string => (/[.:?!…]$/.test(words) ? words : `${words}${mark}`);
+
+function signInCardTyped({ view }: SignInCardStateV1, draft: string): string {
+  return `${view.asking?.secret === true ? '•'.repeat(Math.min(draft.length, 24)) : draft}▌`;
+}
+
+function signInCardCopyWords({ copied, copyNote }: SignInCardStateV1): string[] {
+  return copied ? ['copied to clipboard'] : typeof copyNote === 'string' ? [copyNote] : [];
+}
+
+function signInCardPaneLines(state: SignInCardStateV1, draft: string, width: number): string[] {
+  const { view, sel } = state;
+  const asking = view.asking;
+  return [
+    ...signInCardLines(view).flatMap(line => (line === view.page?.url ? wrapHard(line, width) : wrapPlain(line, width))),
+    ...(asking === undefined ? [] : asking.choices !== undefined
+      ? [...wrapPlain(asking.label, width), ...asking.choices.map((choice, index) => pickRow(choice.label, index, sel))]
+      : [...wrapPlain(closed(asking.label, ':'), width), ...wrapHard(signInCardTyped(state, draft), width), ...(asking.hint === undefined ? [] : wrapPlain(asking.hint, width))]),
+    ...signInCardCopyWords(state).flatMap(words => wrapPlain(words, width)),
+  ];
+}
+
+function signInCardNotice(state: SignInCardStateV1, draft: string): string {
+  const { view, sel } = state;
+  const asking = view.asking;
+  return [
+    ...signInCardLines(view).map(line => (line === view.note ? closed(line, '.') : line.trim())),
+    ...(asking === undefined ? [] : asking.choices !== undefined
+      ? [asking.label, asking.choices.map((choice, index) => (index === sel ? `❯ ${choice.label}` : choice.label)).join(' · ')]
+      : [closed(asking.label, ':'), signInCardTyped(state, draft), ...(asking.hint === undefined ? [] : [`(${asking.hint})`])]),
+    ...signInCardCopyWords(state),
+  ].join(' ');
+}
+
 export type LoginsFlowPaneV1 =
   | { kind: 'anthropic'; snap: AnthropicLoginSnapshot; draftLen: number; backToPicker?: boolean }
   | { kind: 'pick'; pick: LoginsPickId; pickSel: number }
@@ -192,7 +234,8 @@ export type LoginsFlowPaneV1 =
   | { kind: 'add'; add: AddEndpointState; draft: string; confirmSel: number }
   | { kind: 'host'; host: HostCardState; draft: string; sel: number }
   | { kind: 'endpoint'; name: string; step: 'action' | 'remove'; sel: number }
-  | { kind: 'receipt'; receipt: string; ok: boolean; backToPicker?: boolean };
+  | { kind: 'signin'; signin: SignInCardStateV1; draft: string }
+  | { kind: 'receipt'; receipt: string; ok: boolean; whole?: true; backToPicker?: boolean };
 
 const pickRow = (label: string, index: number, sel: number): string => `${index === sel ? '❯' : ' '} ${label}`;
 
@@ -253,6 +296,8 @@ export function loginsFlowLegendOf(pane: LoginsFlowPaneV1): string {
       return pane.host.step === 'storing' ? 'checking…' : pane.host.step === 'confirm' || hostCardPicksAddress(pane.host) ? '↑↓ move · ↵ pick · esc back' : pane.host.step === 'key' ? '↵ store key · esc back' : '↵ next · esc back';
     case 'endpoint':
       return '↑↓ move · ↵ pick · esc back';
+    case 'signin':
+      return signInCardLegend(pane.signin.view, pane.draft.length);
     case 'receipt':
       return '↵ done';
   }
@@ -320,6 +365,8 @@ export function loginsFlowStatusOf(pane: LoginsFlowPaneV1): string {
     }
     case 'endpoint':
       return `endpoint ${pane.name}`;
+    case 'signin':
+      return pane.signin.view.title;
     case 'receipt':
       return pane.ok ? `connected — ${signedInStatusWayOut(pane.backToPicker === true)}` : 'not connected — ↵ returns to the roster';
   }
@@ -335,6 +382,8 @@ export function loginsFlowCopyUnconfirmed(pane: LoginsFlowPaneV1): boolean {
       return pane.handles.phase === 'waiting' && typeof pane.handles.copyNote === 'string';
     case 'opdevice':
       return typeof pane.opdevice.copyNote === 'string';
+    case 'signin':
+      return pane.signin.view.page !== undefined && typeof pane.signin.copyNote === 'string';
     default:
       return false;
   }
@@ -348,6 +397,8 @@ export function loginsFlowAddressOf(pane: LoginsFlowPaneV1): string | null {
       return pane.device.phase === 'waiting' ? pane.device.verificationUri ?? null : null;
     case 'handles':
       return pane.handles.phase === 'waiting' ? pane.handles.authorizeUrl ?? null : null;
+    case 'signin':
+      return pane.signin.view.page?.url ?? null;
     default:
       return null;
   }
@@ -377,6 +428,8 @@ export function loginsAddressRows(rows: readonly string[], address: string): Rea
 }
 
 export function loginsFlowNoticeOf(pane: LoginsFlowPaneV1): string | null {
+  if (pane.kind === 'signin') return signInCardNotice(pane.signin, pane.draft);
+  if (pane.kind === 'receipt' && pane.whole === true) return pane.receipt;
   return pane.kind === 'anthropic' || pane.kind === 'device' || pane.kind === 'handles' || pane.kind === 'opdevice'
     ? loginsFlowPaneLines(pane, Number.MAX_SAFE_INTEGER).filter(Boolean).join(' ')
     : null;
@@ -404,8 +457,10 @@ export function loginsFlowPaneLines(pane: LoginsFlowPaneV1, width = DETAIL_W): s
       return hostCardPaneLines(pane.host, pane.draft, pane.sel);
     case 'endpoint':
       return endpointPaneLines(pane.name, pane.step, pane.sel);
+    case 'signin':
+      return signInCardPaneLines(pane.signin, pane.draft, width);
     case 'receipt':
-      return receiptPaneLines(pane.receipt, pane.ok, pane.backToPicker === true);
+      return receiptPaneLines(pane.receipt, pane.ok, pane.backToPicker === true, pane.whole === true);
   }
 }
 
@@ -420,4 +475,5 @@ export type OpenFlowState =
   | { kind: 'add'; add: AddEndpointState; confirmSel: number }
   | { kind: 'host'; host: HostCardState; sel: number }
   | { kind: 'endpoint'; name: string; step: 'action' | 'remove'; sel: number }
-  | { kind: 'receipt'; receipt: string; ok: boolean };
+  | { kind: 'signin'; signin: SignInCardStateV1; card: SignInCard }
+  | { kind: 'receipt'; receipt: string; ok: boolean; whole?: true };
