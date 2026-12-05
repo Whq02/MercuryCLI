@@ -15,7 +15,6 @@ attention-drives	6	bundle,lazy,unseen
 bash	20	bundle,deep,unseen
 bash-drives	4	bundle,unseen
 behaviour-laws	1	deep
-bench	2	unseen
 blender-bridge	6	deep,future,unseen
 browser	3	deep,lazy,unseen
 build	6	bundle,unseen
