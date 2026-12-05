@@ -1,7 +1,7 @@
 import { passedOver } from '../../../platform/errors/passedOver.js'
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
-const CROSS_ORIGIN_HEADERS = new Set(['accept', 'content-type', 'user-agent'])
+export const CROSS_ORIGIN_HEADERS: ReadonlySet<string> = new Set(['accept', 'content-type', 'user-agent'])
 const BODY_HEADERS = ['content-type', 'content-encoding', 'content-language', 'content-location']
 const MAX_REDIRECTS = 20
 

@@ -10,6 +10,7 @@ import { compatKeyEnvName, compatModelEndpoint, compatModelRefusal } from './com
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
 import { compatResponsesTransport } from './compatResponsesTransport.js'
 import { keepHeadersWithinOrigin } from './compatRedirect.js'
+import { withoutSentSecrets } from './compatRefusalText.js'
 import { signInTurn, wiredSignIn } from '../../sign-in/slot/road.js'
 import { withdrawnChoiceWords, withdrawnRequestFamily } from '../providerUsage.js'
 import { assignLlamacppSlot, invalidateLlamacppTotalSlots, readSelfHostedLiveness, resolveLlamacppTotalSlots } from './compatProbe.js'
@@ -167,7 +168,7 @@ export async function* compatCallModel(params: CallModelParams): CallModelStream
         }
       : {}),
     extraHeaders: () => ({ ...endpoint.headers, ...(endpoint.sessionAffinityHeader ? { [endpoint.sessionAffinityHeader]: getSessionId() } : {}) }),
-    wrapFetch: signedIn?.wrapFetch ?? keepHeadersWithinOrigin,
+    wrapFetch: signedIn?.wrapFetch ?? (send => keepHeadersWithinOrigin(withoutSentSecrets(send))),
     ...(dialect === 'responses' || signedIn !== undefined
       ? {
           streamTransport: (options, messages) => {
