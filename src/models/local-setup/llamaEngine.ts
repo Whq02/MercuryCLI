@@ -8,7 +8,7 @@ import { logError } from '../../platform/logs/errorLog.js'
 import { executableName } from '../../platform/host-os/programs.js'
 import { compareGgufWithEngine } from '../hosting/ggufHeader.js'
 import { bytesWords } from '../hosting/bank.js'
-import { LLAMACPP_RELEASE_ASSETS, LLAMACPP_RUNTIME_BIN } from '../tensorfold/adapter/identity.js'
+import { LLAMACPP_RELEASE, LLAMACPP_RELEASE_ASSETS, LLAMACPP_RUNTIME_BIN } from '../tensorfold/adapter/identity.js'
 import type { GgufHeader } from './ggufFit.js'
 import { resolveSetupIo } from './setupIo.js'
 import type { SetupIo } from './setupTypes.js'
@@ -109,6 +109,10 @@ export async function llamaEngineCandidates(seam: SetupIo & { serverCommand?: st
     if (engine !== undefined) found.push(engine)
   }
   return found
+}
+
+export function llamaPinLoads(headers: readonly GgufHeader[]): boolean {
+  return compareGgufWithEngine(headers, Number(LLAMACPP_RELEASE.build.slice(1))).state === 'known'
 }
 
 export function llamaEngineFor(engines: readonly LlamaEngine[], headers: readonly GgufHeader[]): LlamaChoice {

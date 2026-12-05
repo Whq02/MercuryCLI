@@ -10,6 +10,7 @@ import { fitLocalWindow, type LocalWindowFit } from '../local-server/localWindow
 import { cappedLocalWindowFit } from '../roads/local/localWindow.js'
 import { gibWords, kvGeometryOf, tokensWords } from '../local-server/localServerMemory.js'
 import { defaultMachineTruth } from '../local-server/localServerTruth.js'
+import { errorMessage, isENOENT } from '../../platform/errors/errors.js'
 import { GGUF_DERIVED_ARCHITECTURES, GGUF_DERIVED_BUILDS, GGUF_FIT_MARGIN_BYTES, GGUF_FIT_REACH_WORDS, ggufDerivedFit, ggufFitRowWords, ggufTodayStartNeed, type GgufFit, type GgufFitOption, type GgufHeader, type GgufMachine } from './ggufFit.js'
 
 export interface GgufModel { recipe: HostRecipe; header?: GgufHeader; headers?: GgufHeader[]; projector?: GgufHeader; fit?: LocalWindowFit; derived?: GgufFit; todayNeedBytes?: number; folder?: string; words: string; error?: string }
@@ -75,7 +76,7 @@ export function ggufPlanOf(model: GgufModel, choice: GgufChoice | undefined = gg
   return undefined
 }
 
-export async function localGgufHeader(path: string, signal?: AbortSignal): Promise<GgufHeader> {
+async function localGgufHeader(path: string, signal?: AbortSignal): Promise<GgufHeader> {
   const file = await open(path, 'r')
   try {
     for (let size = 256 * 1024; size <= 64 * 1024 * 1024; size *= 4) {
@@ -97,12 +98,25 @@ const ggufShardPaths = (first: string): string[] => {
   return Array.from({ length: Number(parts[1]) }, (_, index) => first.replace(/-00001-of-(\d{5})\.gguf$/i, (_match, total: string) => '-' + String(index + 1).padStart(5, '0') + '-of-' + total + '.gguf'))
 }
 
+const shardWords = (index: number, shards: readonly string[]): string => (shards.length === 1 ? basename(shards[0]!) : `part ${index + 1} of ${shards.length} (${basename(shards[index]!)})`)
+
+export async function localGgufHeaders(directory: string, weightFile: string, signal?: AbortSignal): Promise<GgufHeader[]> {
+  const shards = ggufShardPaths(weightFile)
+  const headers: GgufHeader[] = []
+  for (const [index, shard] of shards.entries()) {
+    try {
+      headers.push(await localGgufHeader(join(directory, shard), signal))
+    } catch (error) {
+      signal?.throwIfAborted()
+      throw new Error(`${shardWords(index, shards)} was not read: ${isENOENT(error) ? `it is not in ${directory}` : errorMessage(error)} · pull the model again, or choose another file`)
+    }
+  }
+  return headers
+}
+
 export async function folderGgufModel(recipe: HostRecipe, directory: string, sizing: GgufSizing, signal?: AbortSignal): Promise<GgufModel> {
-  const first = await localGgufHeader(join(directory, recipe.weightFile!), signal)
-  const headers = [first]
-  const whole = ggufReaches(first, sizing)
-  if (whole) for (const shard of ggufShardPaths(recipe.weightFile!).slice(1)) headers.push(await localGgufHeader(join(directory, shard), signal))
-  const projector = whole && recipe.mmproj ? await localGgufHeader(join(directory, recipe.mmproj), signal) : undefined
+  const headers = await localGgufHeaders(directory, recipe.weightFile!, signal)
+  const projector = ggufReaches(headers[0], sizing) && recipe.mmproj ? await localGgufHeader(join(directory, recipe.mmproj), signal) : undefined
   return { ...ggufModelRow(recipe, headers, sizing, undefined, projector), folder: directory }
 }
 
@@ -122,7 +136,8 @@ export function ggufLocalRecipe(repo: string, revision: string | undefined, quan
   const first = sorted[0]!.path
   const source = 'https://huggingface.co/' + repo
   const bytes = sorted.reduce((sum, file) => sum + file.size, 0)
-  const manifest = hostWeightManifestSchema.parse({ model: repo, revision, include: first, files: sorted })
+  const manifestInput = { model: repo, revision, include: first, files: sorted }
+  const manifest = hostWeightManifestSchema.parse(manifestInput)
   return hostRecipeSchema.parse({ image: template.image, cuda: template.cuda, install: template.install, engine: 'llamacpp', gpu: 'local', count: 1, vramGb: machineBytes / 1e9, diskGb: Math.max(1, bytes / 1e9), id: 'local-' + createHash('sha256').update(repo + '/' + first).digest('hex').slice(0, 20), label: repo + ' · ' + quant, model: repo, weightFile: first, mmproj: undefined, include: first, weightsGb: bytes / 1e9, weightManifest: manifest, source, verification: 'Hugging Face file manifest', verified: { by: 'unverified', source }, flags: [] })
 }
 
@@ -131,18 +146,18 @@ export async function hubGgufModel(repo: string, revision: string, recipe: HostR
   const read = await readGgufHeader(hubFileUrl(base, repo, revision, recipe.weightFile!), options)
   if (!read.ok) return ggufModelRow(recipe, [], options, read.words)
   const headers = [read.header]
+  const shards = ggufShardPaths(recipe.weightFile!)
+  for (const [index, shard] of shards.entries()) {
+    if (index === 0) continue
+    const next = await readGgufHeader(hubFileUrl(base, repo, revision, shard), options)
+    if (!next.ok) return ggufModelRow(recipe, headers, { machineBytes: options.machineBytes, platform: options.platform }, `${shardWords(index, shards)} was not read: ${next.words}`)
+    headers.push(next.header)
+  }
   let projector: GgufHeader | undefined
-  if (ggufReaches(read.header, options)) {
-    for (const shard of ggufShardPaths(recipe.weightFile!).slice(1)) {
-      const next = await readGgufHeader(hubFileUrl(base, repo, revision, shard), options)
-      if (!next.ok) return ggufModelRow(recipe, headers, { machineBytes: options.machineBytes, platform: options.platform }, next.words)
-      headers.push(next.header)
-    }
-    if (recipe.mmproj) {
-      const next = await readGgufHeader(hubFileUrl(base, repo, revision, recipe.mmproj), options)
-      if (!next.ok) return ggufModelRow(recipe, headers, { machineBytes: options.machineBytes, platform: options.platform }, next.words)
-      projector = next.header
-    }
+  if (ggufReaches(read.header, options) && recipe.mmproj) {
+    const next = await readGgufHeader(hubFileUrl(base, repo, revision, recipe.mmproj), options)
+    if (!next.ok) return ggufModelRow(recipe, headers, { machineBytes: options.machineBytes, platform: options.platform }, next.words)
+    projector = next.header
   }
   return ggufModelRow(recipe, headers, options, undefined, projector)
 }

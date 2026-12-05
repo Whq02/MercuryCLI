@@ -10,12 +10,12 @@ import type { LocalServerKind } from '../roads/local/localDiscovery.js'
 import { gibWords, tokensWords } from '../local-server/localServerMemory.js'
 import { GGUF_CACHE_WORDS, ggufOptionWords, readGgufMachine, type GgufMachine } from './ggufFit.js'
 import { adoptGgufOnDisk, GGUF_FOUND_WORDS, ggufOnDisk, type FoundGguf } from './ggufFound.js'
-import { bankGgufModel, folderGgufModel, ggufChoices, ggufModelName, ggufPlanOf, ggufRowName, localGgufHeader, withProjector, type GgufChoice, type GgufModel, type GgufSizing } from './ggufModels.js'
+import { bankGgufModel, folderGgufModel, ggufChoices, ggufModelName, ggufPlanOf, ggufRowName, localGgufHeaders, withProjector, type GgufChoice, type GgufModel, type GgufSizing } from './ggufModels.js'
 import { GGUF_RECOVERY_PAUSES_MS, ggufGaveUpWords, ggufRestartedWords, ggufRestartWords } from './ggufFault.js'
 import { ggufComputeFault, ggufGpuMemorySaid } from './ggufRecover.js'
 import { availableGgufMemory, GGUF_IDLE_SECONDS, ggufServerPlan, startGgufServer, stopGgufServer, type GgufServerIo } from './ggufServer.js'
 import { ggufServiceOf } from './ggufServers.js'
-import { fetchLlamaRelease, LLAMA_SLEEP_FLAG, llamaEngineCandidates, llamaEngineFor, llamaEngineWords, llamaFetchWords, llamaReleaseAsset, nameLlamaServer, type LlamaEngine, type LlamaReleaseAsset } from './llamaEngine.js'
+import { fetchLlamaRelease, LLAMA_SLEEP_FLAG, llamaEngineCandidates, llamaEngineFor, llamaEngineWords, llamaFetchWords, llamaPinLoads, llamaReleaseAsset, nameLlamaServer, type LlamaEngine, type LlamaReleaseAsset } from './llamaEngine.js'
 import { resolveSetupIo } from './setupIo.js'
 import { pickAndProve } from './setupProve.js'
 import { streamed } from './setupRoad.js'
@@ -113,8 +113,13 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
       if (file === undefined) throw new Error('Choose a vision projector from the list.')
       recipe = withProjector(recipe, file)
     }
-    const header = pick.kind === 'hub' ? pick.model.header : await localGgufHeader(join(pick.kind === 'found' ? pick.found.directory : bankModelPath(folder, recipe), recipe.weightFile!), signal)
-    if (header === undefined) throw new Error(pick.kind === 'hub' ? (pick.model.error ?? 'The GGUF header could not be read.') : 'The GGUF header could not be read.')
+    if (pick.kind === 'hub' && pick.model.error !== undefined) {
+      yield line('model', 'failed', pick.model.error)
+      yield { type: 'done', reason: 'ended', words: pick.model.error }
+      return
+    }
+    const headers = pick.kind === 'hub' ? (pick.model.headers ?? []) : await localGgufHeaders(pick.kind === 'found' ? pick.found.directory : bankModelPath(folder, recipe), recipe.weightFile!, signal)
+    if (headers.length === 0) throw new Error('The GGUF header could not be read.')
     if (pick.kind === 'hub' && ggufChoices(pick.model).length === 0) {
       yield line('model', 'failed', pick.model.words)
       yield { type: 'done', reason: 'ended', words: `${ggufRowName(recipe)} does not fit this machine: ${pick.model.words}. Choose a smaller file, or free memory.` }
@@ -123,7 +128,7 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
     current = 'engine'
     yield line('engine', 'running', waiting.engine)
     let engines = await llamaEngineCandidates(seam)
-    let choice = llamaEngineFor(engines, [header])
+    let choice = llamaEngineFor(engines, headers)
     let said = ''
     let engine = choice.known?.engine
     let verdict = choice.known?.verdict.words
@@ -131,11 +136,14 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
       const asset = seam.asset ?? llamaReleaseAsset(io.platform, process.arch)
       const judged = [...choice.refused, ...choice.unchecked].map(row => `${row.verdict.words} (${row.engine.path})`)
       const words = [said, ...judged].filter(Boolean).join(' · ') || 'no llama.cpp on this machine'
+      const pinLoads = llamaPinLoads(headers)
+      const look: SetupChoice = { value: SETUP_LOOK_VALUE, words: asset === undefined && pinLoads ? SETUP_LINUX_ENGINE_WORDS : 'look again' }
+      const fetch: SetupChoice[] = asset !== undefined && pinLoads && (choice.refused.length > 0 || choice.unchecked.length === 0) ? [{ value: SETUP_FETCH_VALUE, words: llamaFetchWords(asset, io.home) }] : []
       const choices: SetupChoice[] = [
-        ...(asset !== undefined ? [{ value: SETUP_FETCH_VALUE, words: llamaFetchWords(asset, io.home) }] : [{ value: SETUP_LOOK_VALUE, words: SETUP_LINUX_ENGINE_WORDS }]),
+        ...(asset === undefined ? [look] : fetch),
         ...choice.unchecked.map(row => ({ value: SETUP_USE_VALUE + row.engine.path, words: `use ${llamaEngineWords(row.engine)} though Mercury cannot check it` })),
         { value: SETUP_NAME_VALUE, words: 'use a llama-server I name', input: '/path/to/llama-server' },
-        ...(asset !== undefined ? [{ value: SETUP_LOOK_VALUE, words: 'look again' }] : []),
+        ...(asset !== undefined ? [look] : []),
       ]
       yield line('engine', 'failed', words)
       const answer = await choose('engine', words, choices)
@@ -160,7 +168,7 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
         signal.throwIfAborted()
         said = error instanceof Error ? error.message : String(error)
       }
-      choice = llamaEngineFor(engines, [header])
+      choice = llamaEngineFor(engines, headers)
       engine = choice.known?.engine
       verdict = choice.known?.verdict.words
     }
