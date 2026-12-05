@@ -29,6 +29,7 @@ export function ggufBytes({ kv, tensors }) {
 }
 
 export const qwen4Header = JSON.parse(readFileSync(join(import.meta.dir, 'qwen4-header.json'), 'utf8'))
+export const qwen4DraftHead = { kv: qwen4Header.shards[0].kv, tensors: qwen4Header.shards[0].tensors.filter(([name]) => name === 'token_embd.weight' || name === 'output.weight' || name.startsWith('blk.40.')) }
 
 export function plainModelHeader({ architecture, window, layers, embedding, vocab, kvHeads, ffn }) {
   const kv = { 'general.architecture': architecture, 'general.name': architecture, [architecture + '.block_count']: layers, [architecture + '.context_length']: window, [architecture + '.embedding_length']: embedding, [architecture + '.attention.head_count']: 32, [architecture + '.attention.head_count_kv']: kvHeads, [architecture + '.attention.key_length']: 128, [architecture + '.attention.value_length']: 128, 'tokenizer.ggml.model': 'gpt2', 'tokenizer.ggml.pre': 'llama-bpe' }
