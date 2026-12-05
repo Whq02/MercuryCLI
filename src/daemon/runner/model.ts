@@ -33,7 +33,7 @@ export async function resolveHeadlessModel(requested: string): Promise<string> {
 export async function resolveRecordedModel(recorded: string, signOutsAtChoice: number | undefined): Promise<string> {
   const model = await resolveHeadlessModel(recorded)
   const family = withdrawnChoiceFamily(model, signOutsAtChoice)
-  if (family !== undefined) throw new Error(withdrawnChoiceWords(family, 'it'))
+  if (family !== undefined) throw new Error(withdrawnChoiceWords(model, 'it'))
   return model
 }
 

@@ -1,6 +1,6 @@
 import { passedOverAs } from '../../../../platform/errors/passedOver.js'
 import type { Login, SignIn, SignInIo } from '../signIn.js'
-import { droidTurn, identityHeaders, RESPONSES, SEATS, type InferenceRegion } from './turn.js'
+import { droidTurn, GEMINI, identityHeaders, RESPONSES, SEATS, type InferenceRegion } from './turn.js'
 
 const CLIENT = 'client_01HNM792M5G5G1A2THWPXKFMXB'
 const DEVICE_URL = 'https://api.workos.com/user_management/authorize/device'
@@ -69,7 +69,7 @@ export const signIn: SignIn = {
   label: 'Factory Droid',
   how: 'device-code sign-in',
   hosts: () => ['api.workos.com', 'auth.factory.ai', 'api.factory.ai', 'api.eu.factory.ai'],
-  note: 'draws on your Factory plan; Claude and Gemini models are not offered yet',
+  note: 'draws on your Factory plan; Claude models are not offered yet',
   sources: [
     { url: 'https://workos.com/docs/reference/authkit/cli-auth', read: '2026-12-04' },
     { url: 'https://workos.com/docs/authkit/cli-auth', read: '2026-12-05' },
@@ -105,10 +105,12 @@ export const signIn: SignIn = {
   },
   wire: login => {
     const region = regionOf(login.fields?.inference ?? (login.fields?.residency === 'eu' ? 'eu' : undefined))
+    const api = apiOf(login.fields?.residency)
+    const identity = identityHeaders(login.fields?.org ?? text(claimsOf(login.accessToken).external_org_id))
     return {
-      baseUrl: `${apiOf(login.fields?.residency)}/api/llm/o/v1`,
+      baseUrl: `${api}/api/llm/o/v1`,
       dialect: 'chat-completions',
-      headers: identityHeaders(login.fields?.org ?? text(claimsOf(login.accessToken).external_org_id)),
+      headers: identity,
       models: SEATS.filter(seat => seat.upstreams[region] !== undefined).map(seat => seat.model),
       liveList: false,
       alwaysSend: { temperature: 1 },
@@ -121,6 +123,13 @@ export const signIn: SignIn = {
         for (const [name, value] of Object.entries(turn.headers)) headers.set(name, value)
         return send(input, { ...init, body: turn.body, headers })
       }) as typeof fetch,
+      stream: (options, messages, io) =>
+        GEMINI.test(options.request.model)
+          ? (async function* () {
+              const { droidGemini } = await import('./gemini.js')
+              yield* droidGemini(options, messages, io, { api, region, headers: identity })
+            })()
+          : undefined,
     }
   },
 }

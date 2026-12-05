@@ -6,7 +6,7 @@ import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { errorMessage } from '../../../platform/errors/errors.js'
 import { getAuthConfigHomeDir } from '../../../platform/environment/envUtils.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
-import { familyHasSharedVariable } from '../credentials/credentialEnvSpellings.js'
+import { endpointHasSharedVariable, familyHasSharedVariable } from '../credentials/credentialEnvSpellings.js'
 import { startMicrotask } from '../../../platform/async/timers.js'
 
 export const SIGN_IN_LEDGER_FILE = '.sign-ins.json'
@@ -167,11 +167,19 @@ function countIn(file: SignInLedgerFile | null, key: 'signOutCounts' | 'defaultP
   return typeof count === 'number' && Number.isSafeInteger(count) && count > 0 ? count : 0
 }
 
+function countsSignOuts(name: string): boolean {
+  return familyHasSharedVariable(name) || endpointHasSharedVariable(name)
+}
+
+function switchedFamilyOf(name: string): string {
+  return endpointHasSharedVariable(name) ? 'openai-compat' : name
+}
+
 export function recordSignOut(families: readonly string[], io?: SignInLedgerIo): boolean {
   const existing = readFile(io)
   const records = readSignInLedger(io)
-  const counted = families.flatMap(family => normaliseFamily(family) ?? []).filter(name => familyHasSharedVariable(name))
-  const withdrawn = counted.filter(name => records[name]?.kind === 'operator-switch' && records[name].at !== stampIn(existing, name))
+  const counted = families.flatMap(family => normaliseFamily(family) ?? []).filter(countsSignOuts)
+  const withdrawn = [...new Set(counted.map(switchedFamilyOf))].filter(name => records[name]?.kind === 'operator-switch' && records[name].at !== stampIn(existing, name))
   if (counted.length === 0) return false
   try {
     const signOuts: Record<string, unknown> = { ...tableOf(existing, 'signOuts'), ...Object.fromEntries(withdrawn.map(name => [name, records[name]!.at])) }
@@ -205,7 +213,7 @@ export function defaultPickCount(family: string, io?: SignInLedgerIo): number {
 
 export function recordDefaultPick(family: string, io?: SignInLedgerIo): void {
   const name = normaliseFamily(family)
-  if (name === undefined || !familyHasSharedVariable(name)) return
+  if (name === undefined || !countsSignOuts(name)) return
   try {
     const existing = readFile(io)
     const defaultPicks: Record<string, unknown> = { ...tableOf(existing, 'defaultPicks'), [name]: countIn(existing, 'signOutCounts', name) }

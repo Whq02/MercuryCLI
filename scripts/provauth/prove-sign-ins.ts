@@ -79,7 +79,7 @@ const catalogue = await import(`${root}/src/models/roads/openaicompat/compatCata
 const { hostRequestFacts, hostNeedsReasoningBack } = await import(`${root}/src/models/roads/openaicompat/hostRequest.ts`)
 const { deriveFamilySlotGroups } = await import(`${root}/src/models/roads/accountSlots.ts`)
 const { evaluateComputedDefault, gatherComputedDefaultFacts, resetComputedDefaultMemo } = await import(`${root}/src/models/catalogue/computedDefault.ts`)
-const { anyProviderSignedIn, namedOnlyFamilies } = await import(`${root}/src/models/roads/providerUsage.ts`)
+const { anyProviderSignedIn, choiceSignOuts, namedOnlyFamilies, runWithModelChoice } = await import(`${root}/src/models/roads/providerUsage.ts`)
 const { resetProviderSnapshotMemo } = await import(`${root}/src/models/roads/modelRegistry.ts`)
 const { executeSlotRemoval, signOutEveryEngineCredential } = await import(`${root}/src/models/roads/account-slots/removal.ts`)
 const { readSignInRefusal } = await import(`${root}/src/models/roads/signInRefusal.ts`)
@@ -224,7 +224,7 @@ function secretName(signIn: SignIn, name: string): boolean {
   if (/(?:KEY|TOKEN|PAT|SECRET|PASSWORD)$/.test(name)) return true
   if (!/CREDENTIALS?$/.test(name)) return false
   const probe = '/walker/a-credentials-file.json'
-  return signIn.borrows?.paths({ env: { [name]: probe }, home: '/walker/home' }).includes(probe) !== true
+  return signIn.borrows?.paths({ env: { [name]: probe }, home: '/walker/home', fields: {} }).includes(probe) !== true
 }
 function shapeFaults(signIn: SignIn, others: readonly SignIn[]): string[] {
   const env = signIn.env ?? []
@@ -237,7 +237,7 @@ function shapeFaults(signIn: SignIn, others: readonly SignIn[]): string[] {
     Object.keys(PROVIDER_CREDENTIAL_ENV_VARS).includes(signIn.id) ? `id '${signIn.id}' is a provider family of Mercury` : '',
     signIn.label.trim() === signIn.label && signIn.label.length > 0 && signIn.label.length <= 40 && !signIn.label.includes(' — ') ? '' : 'label must be 1 to 40 characters with no dash separator',
     taken.every(other => other.label !== signIn.label) && keyHosts().every((host: { label: string }) => host.label !== signIn.label) ? '' : `label '${signIn.label}' is another sign-in's or a key host's`,
-    signIn.how.trim() === signIn.how && signIn.how.length > 0 && signIn.how.length <= 60 && !signIn.how.endsWith('.') ? '' : 'how must be 1 to 60 characters with no closing full stop (the row reads "<label> — <how>")',
+    signIn.how.trim() === signIn.how && signIn.how.length > 0 && !signIn.how.endsWith('.') && `${signIn.label} — ${signIn.how}`.length <= 60 ? '' : 'how has no closing full stop, and the row "<label> — <how>" is 60 characters at most: the boot face cuts a longer one with … (composeBootMenuWide in assets/splash/splash-core.mjs)',
     signIn.hosts({}).every(host => hostPattern.test(host)) ? '' : `hosts({}) holds a name that is not a lower-case host or *.<two labels or more> (${signIn.hosts({}).filter(host => !hostPattern.test(host)).join(', ')})`,
     [...env, ...shared, ...plain].every(name => /^[A-Z][A-Z0-9_]*$/.test(name) && !name.startsWith('MERCURY_')) ? '' : 'env, sharedEnv and plainEnv hold upper-case environment names that do not start with MERCURY_',
     env.every(name => /_(?:KEY|TOKEN|PAT)$/.test(name)) ? '' : `env names end _KEY, _TOKEN or _PAT; a name another tool reads belongs in sharedEnv (${env.filter(name => !/_(?:KEY|TOKEN|PAT)$/.test(name)).join(', ')})`,
@@ -264,7 +264,7 @@ function wireFaults(signIn: SignIn, login: Login): string[] {
     reach.addressRefusal(signIn, login.fields ?? {}, wire.baseUrl) === undefined ? '' : 'wire.baseUrl is on a host that hosts(fields) does not list',
     wire.dialect === 'chat-completions' || wire.dialect === 'responses' ? '' : `wire.dialect '${String(wire.dialect)}' must be chat-completions or responses`,
     Object.keys(wire.headers ?? {}).every(name => !/auth|key|token|secret|cookie/i.test(name)) ? '' : 'wire.headers holds a credential: a token rides Authorization, or the headers sign returns',
-    wire.models.length <= 6 && (wire.liveList || wire.models.length >= 1) ? '' : `wire.models holds ${wire.models.length}; one to six are wanted (none only with liveList true)`,
+    wire.models.length <= 8 && (wire.liveList || wire.models.length >= 1) ? '' : `wire.models holds ${wire.models.length}; one to eight are wanted (none only with liveList true)`,
     new Set(wire.models.map(model => model.id)).size === wire.models.length && wire.models.every(model => model.id.length > 0 && model.id === model.id.trim() && !/\s/.test(model.id)) ? '' : 'model ids must be unique, non-empty and free of spaces',
     wire.models.every(model => (model.contextWindow === undefined || (Number.isInteger(model.contextWindow) && model.contextWindow > 0)) && (model.maxOutputTokens === undefined || (Number.isInteger(model.maxOutputTokens) && model.maxOutputTokens > 0)) && (model.contextWindow === undefined || model.maxOutputTokens === undefined || model.maxOutputTokens <= model.contextWindow)) ? '' : 'contextWindow and maxOutputTokens are positive whole numbers, the second not above the first',
     wire.models.every(model => (model.efforts ?? []).every((word: string) => isRankedWireEffort(word))) ? '' : 'efforts holds a word the wire does not rank',
@@ -736,6 +736,26 @@ try {
     const elsewhere = await runSignIn(borrower, surfaceFor({ where: join(proofHome, '.provider-secrets.json') }).ui)
     check('a file the module does not name is not read', !elsewhere.ok && elsewhere.words === `Walker Provider reads only the files it names (${borrowedFile}); ${join(proofHome, '.provider-secrets.json')} is not one of them.`, elsewhere.words)
     store.forgetSignIn('walker-borrower')
+    const cacheFile = join(walkerHome, '.walker-cli', 'cache', 'a1b2c3.json')
+    mkdirSync(join(walkerHome, '.walker-cli', 'cache'))
+    writeFileSync(cacheFile, JSON.stringify({ token: 'walker-cached-0001-zz' }))
+    standIns.secrets.add('walker-cached-0001-zz')
+    const learner = (learnt: string | undefined): SignIn => ({
+      ...borrower,
+      id: 'walker-cache',
+      borrows: { whose: 'the Walker CLI', paths: ({ home, fields }) => (/^[0-9a-f]{6}\.json$/.test(fields.cache ?? '') ? [join(home, '.walker-cli', 'cache', fields.cache!)] : []) },
+      start: async (_ui, io) => {
+        if (learnt !== undefined) io.field('cache', learnt)
+        const text = io.readFile(join(io.home, '.walker-cli', 'cache', 'a1b2c3.json'))
+        if (text === undefined) throw new Error('the Walker CLI keeps no cache')
+        return { accessToken: (JSON.parse(text) as { token: string }).token, fields: { region: 'us' } }
+      },
+    })
+    const unlearnt = await runSignIn(learner(undefined), surfaceFor().ui)
+    const misfit = await runSignIn(learner('../credentials.json'), surfaceFor().ui)
+    const learntRun = await runSignIn(learner('a1b2c3.json'), surfaceFor().ui)
+    check('a file whose name a module learns is read only once io.field has named it, and a name that does not fit the module\'s own pattern names no file', !unlearnt.ok && unlearnt.words === `Walker Provider reads only the files it names (none); ${cacheFile} is not one of them.` && !misfit.ok && misfit.words === unlearnt.words && learntRun.ok && stored('walker-cache')?.login?.accessToken === 'walker-cached-0001-zz', `${unlearnt.words} · ${misfit.words} · ${learntRun.words} — readFile in src/models/sign-in/slot/io.ts hands borrows.paths the fields the guard reads`)
+    store.forgetSignIn('walker-cache')
   }
   {
     const port = await new Promise<number>(resolve => {
@@ -1013,6 +1033,90 @@ try {
     check('with it unset the rows are "<label> — <how>", sorted, and the health report has no such line', plain.every(label => !label.includes('stand-in')) && JSON.stringify(plain) === JSON.stringify(shaped.filter(signIn => signIn.into === undefined).map(signIn => `${signIn.label} — ${signIn.how}`).toSorted((a, b) => a.localeCompare(b))) && !(await authChecks()).some((each: { id: string }) => each.id === 'sign-in-stand-in'), plain.join(' | '))
     process.env.MERCURY_SIGN_IN_STAND_IN = standIns.origin
   }
+  {
+    const { signInIo } = await import(`${slotDir}/io.ts`)
+    const { SignInSocketRefused, SignInStopped } = await import(`${slotDir}/signIn.ts`)
+    const SECRET = 'walker-socket-secret-0001-zz'
+    const echo: NonNullable<StandIn['socket']> = () => async peer => {
+      for await (const frame of peer.frames) peer.send(typeof frame === 'string' ? `echo ${frame}` : frame)
+    }
+    let behaviour: NonNullable<StandIn['socket']> = echo
+    standIns.serve({ ...ownStandIn, socket: (seen, state, tools) => behaviour(seen, state, tools) })
+    const signingIn = (signal?: AbortSignal) => signInIo(ownSignIn, { fields: () => ({}), hold: () => undefined, ...(signal !== undefined ? { signal } : {}) })
+    const caught = (opening: Promise<unknown>): Promise<unknown> => opening.then(() => undefined, (error: unknown) => error)
+    const said = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+    const read = async (socket: { frames: AsyncIterable<string | Uint8Array> }): Promise<{ frames: (string | Uint8Array)[]; error?: string }> => {
+      const frames: (string | Uint8Array)[] = []
+      try {
+        for await (const frame of socket.frames) frames.push(frame)
+        return { frames }
+      } catch (error) {
+        return { frames, error: said(error) }
+      }
+    }
+    const at = `wss://${API}/socket`
+    const before = standIns.log.length
+    const plain = said(await caught(signingIn().socket(`ws://${API}/socket`)))
+    const astray = said(await caught(signingIn().socket('wss://elsewhere.walker.invalid/socket')))
+    const learning = signingIn()
+    learning.field('region', 'eu')
+    const regional = await learning.socket(`wss://${EU}/socket`)
+    regional.close()
+    check('io.socket goes only to wss on a host the sign-in names, with what io.field learned: ws and an unnamed host are refused in the guard\'s words, and nothing is sent', plain.startsWith(`Walker Provider would have been sent to ws://${API}, which is not wss`) && astray.startsWith('Walker Provider would have been sent to elsewhere.walker.invalid,') && standIns.log.length === before + 1 && standIns.log.at(-1)?.host === EU, `${plain} · ${astray} · ${standIns.log.slice(before).map(seen => seen.host).join(', ')} — signInSocket and addressRefusal in ${AT}/reach.ts`)
+    behaviour = () => new Response(null, { status: 302, headers: { location: `${standIns.origin.replace(/^http/, 'ws')}/elsewhere.walker.invalid/socket` } })
+    const pointed = said(await caught(signingIn().socket(at)))
+    check('a handshake answered with a redirect is not followed: the refusal names where it pointed, and nothing goes there', pointed.includes('HTTP 302 pointing to ws://127.0.0.1') && pointed.endsWith('/elsewhere.walker.invalid/socket; no redirect is followed, and nothing was sent there.') && !standIns.log.some(seen => seen.host === 'elsewhere.walker.invalid'), `${pointed} — the unexpected-response branch of signInSocket in ${AT}/reach.ts`)
+    behaviour = () => new Response(`{"message":"401 Unauthorized for ${SECRET}"}`, { status: 401 })
+    const refused = await caught(signingIn().socket(at))
+    behaviour = echo
+    const opened = await signingIn().socket(at, { headers: { authorization: `Bearer ${SECRET}` }, protocols: ['walker.v1'] })
+    const handshake = standIns.log.at(-1)
+    opened.send('hello')
+    const first = await opened.frames[Symbol.asyncIterator]().next()
+    opened.close()
+    check('it resolves once the handshake is done, with the headers and protocol asked; a refused handshake rejects with its status, and no part of its body is in the words', refused instanceof SignInSocketRefused && (refused as { status?: unknown }).status === 401 && !said(refused).includes(SECRET) && first.value === 'echo hello' && handshake?.headers.get('authorization') === `Bearer ${SECRET}` && handshake.headers.get('sec-websocket-protocol') === 'walker.v1' && handshake.headers.get('user-agent') !== null, `${said(refused)} · ${String(first.value)} — signInSocket in ${AT}/reach.ts`)
+    const turn = new AbortController()
+    const turning = await signInIo(ownSignIn, { fields: () => ({}), hold: () => undefined, turn: true, signal: turn.signal }).socket(at)
+    turn.abort(new Error('the turn was cancelled'))
+    const cancelled = await read(turning)
+    const cancelledClose = await turning.closed
+    behaviour = () => new Promise(() => undefined)
+    const stalled = await caught(signingIn(AbortSignal.timeout(200)).socket(at))
+    check('it ends with its run: a turn\'s signal closes it and its frames throw, and a sign-in stopped during the handshake rejects as stopped', cancelled.error === 'the turn was cancelled' && cancelledClose.code === 1000 && stalled instanceof SignInStopped, `${cancelled.error} · ${cancelledClose.code} · ${said(stalled)} — the signals in signInSocket (${AT}/reach.ts) and io.socket (${AT}/io.ts)`)
+    behaviour = () => peer => {
+      peer.send('one')
+      peer.send(new Uint8Array([1, 2, 3]))
+      peer.close(1000, 'done')
+    }
+    const clean = await signingIn().socket(at)
+    const cleanRead = await read(clean)
+    const cleanClose = await clean.closed
+    behaviour = () => peer => {
+      peer.send('two')
+      peer.close(4401, 'workflow unauthorized')
+    }
+    const codedRead = await read(await signingIn().socket(at))
+    behaviour = () => peer => peer.drop()
+    const droppedRead = await read(await signingIn().socket(at))
+    behaviour = echo
+    const asking = await signingIn().socket(at)
+    asking.close(4000, 'finished here')
+    const askedRead = await read(asking)
+    behaviour = () => peer => peer.send(new Uint8Array(16 * 1024 * 1024 + 1))
+    const largeRead = await read(await signingIn().socket(at))
+    behaviour = () => peer => {
+      for (let part = 0; part < 3; part++) peer.send(new Uint8Array(6 * 1024 * 1024))
+    }
+    const flooded = await signingIn().socket(at)
+    await flooded.closed
+    const floodedRead = await read(flooded)
+    const binary = cleanRead.frames[1]
+    check('frames end when it closes cleanly or with the code the module asked, and throw on 1006, on a code nobody asked, on a frame over 16 MiB and on 16 MiB left unread', cleanRead.error === undefined && cleanRead.frames[0] === 'one' && binary instanceof Uint8Array && [...binary].join() === '1,2,3' && cleanClose.code === 1000 && cleanClose.reason === 'done' && codedRead.frames[0] === 'two' && codedRead.error?.endsWith('closed with 4401 (workflow unauthorized).') === true && droppedRead.error?.includes('closed with 1006') === true && askedRead.error === undefined && largeRead.error?.includes('Max payload size exceeded') === true && floodedRead.error?.includes('held more than 16 MiB') === true, `${JSON.stringify({ clean: cleanRead.error, coded: codedRead.error, dropped: droppedRead.error, asked: askedRead.error, large: largeRead.error, flooded: floodedRead.error })} — frames in signInSocket, ${AT}/reach.ts`)
+    standIns.serve(ownStandIn)
+    const bare = await caught(signingIn().socket(at))
+    const rootedAt = standIns.log.at(-1)
+    check('under the stand-in it is rooted there as a request is, and a stand-in with no socket answers 404', bare instanceof SignInSocketRefused && (bare as { status?: unknown }).status === 404 && rootedAt?.host === API && rootedAt.path === '/socket' && rootedAt.headers.get('upgrade')?.toLowerCase() === 'websocket', `${said(bare)} · ${rootedAt?.host}${rootedAt?.path}`)
+  }
 } catch (error) {
   check('the slot was walked to its end', false, error instanceof Error ? `${error.message}\n${error.stack}` : String(error))
 }
@@ -1176,7 +1280,11 @@ for (const signIn of shaped) {
       const renewed = await freshSignIn(signIn)
       const now = stored(id)?.login
       const afterRenewal = await ask(model, `walker-${id}-renewed`)
-      check(`${id}: after a renewal who signed in, the fields and the secrets stand as they did, a refresh token still stands, and a turn comes back whole`, now !== undefined && now.who === stood.who && JSON.stringify(now.fields) === JSON.stringify(stood.fields) && JSON.stringify(now.secrets) === JSON.stringify(stood.secrets) && (stood.refreshToken === undefined || Boolean(now.refreshToken)) && echoed(afterRenewal.rows), `${JSON.stringify({ who: now?.who, fields: now?.fields, secrets: Object.keys(now?.secrets ?? {}) })} · ${wordsOf(afterRenewal.rows, true)}`)
+      const rotated: readonly string[] = standIn.rotates ?? []
+      const was: Readonly<Record<string, string>> = stood.secrets ?? {}
+      const is: Readonly<Record<string, string>> = now?.secrets ?? {}
+      const secretsStand = JSON.stringify(Object.keys(is).sort()) === JSON.stringify(Object.keys(was).sort()) && rotated.every(name => Boolean(is[name]) && is[name] !== was[name]) && Object.keys(was).filter(name => !rotated.includes(name)).every(name => is[name] === was[name])
+      check(`${id}: after a renewal who signed in, the fields and the secrets stand as they did (a secret its provider rotates is renewed), a refresh token still stands, and a turn comes back whole`, now !== undefined && now.who === stood.who && JSON.stringify(now.fields) === JSON.stringify(stood.fields) && secretsStand && (stood.refreshToken === undefined || Boolean(now.refreshToken)) && echoed(afterRenewal.rows), `${JSON.stringify({ who: now?.who, fields: now?.fields, secrets: Object.keys(now?.secrets ?? {}), rotates: rotated })} · ${wordsOf(afterRenewal.rows, true)} — a secret named in the stand-in's rotates is renewed, every other one stands as it was`)
       check(`${id}: a token about to run out is renewed and stored, mode 600, the day it signed in unchanged`, 'login' in renewed && renewed.login.accessToken !== old && stored(id)?.login?.accessToken === renewed.login.accessToken && stored(id)?.since === since && standIns.log.length > before && (process.platform === 'win32' || (statSync(storeFile(id)).mode & 0o777) === 0o600), JSON.stringify('refusal' in renewed ? renewed : {}))
       standIns.state.ended = true
       expire(id, 1_000)
@@ -1237,7 +1345,8 @@ for (const signIn of shaped) {
     const sharedName = signIn.sharedEnv?.[0]
     if (sharedName !== undefined) {
       const keyed = keyHosts().find((host: { models: readonly unknown[]; liveList: boolean; addressIsYours?: boolean }) => host.models.length > 0 && !host.liveList && host.addressIsYours !== true) as { id: string; keyEnv: readonly string[] }
-      const sharedValues: Readonly<Record<string, string>> = standIn.shared ?? { [sharedName]: `walker-${id}-shared-token-zz` }
+      const sharedValues: Readonly<Record<string, string>> = standIn.shared ?? {}
+      check(`${id}: its stand-in says what it stands on by ${sharedName}`, standIn.shared !== undefined, `scripts/provauth/fixtures/sign-ins/${id}.ts needs shared: { ${sharedName}: … }, values its stand-in answers for the list and for a turn`)
       const defaultNow = (): string => {
         resetProviderSnapshotMemo()
         resetComputedDefaultMemo()
@@ -1259,8 +1368,14 @@ for (const signIn of shaped) {
         if (standIn.shared !== undefined) {
           await catalogue.refreshCompatCatalogues({ name: id, force: true })
           const listedOnVariable: string[] = catalogue.compatEndpointModelIds(endpointOf(id))
-          const namedByHand = await ask(model, `walker-${id}-shared`)
+          const chosenAt: number = choiceSignOuts(model)
+          const namedByHand = await runWithModelChoice(model, chosenAt, () => ask(model, `walker-${id}-shared`))
           check(`${id}: on ${sharedName} alone its rows are listed and a model named by hand runs its turn`, listedOnVariable.length > 0 && echoed(namedByHand.rows), `${listedOnVariable.length} rows · ${wordsOf(namedByHand.rows, true)}`)
+          const environmentRow = slotOf(id, 'env-token')
+          const unset = environmentRow === undefined ? undefined : executeSlotRemoval(environmentRow)
+          const chosenBefore = await runWithModelChoice(model, chosenAt, () => ask(model, `walker-${id}-signed-out`))
+          const pickedAgain = await runWithModelChoice(model, choiceSignOuts(model), () => ask(model, `walker-${id}-picked-again`))
+          check(`${id}: removing its ${sharedName} row in /accounts counts a sign-out of the endpoint: a turn on the model chosen before it is refused with nothing sent, and the model picked again runs`, unset?.mutated === false && unset.note.startsWith(`${sharedName} is set in your shell`) && choiceSignOuts(model) === chosenAt + 1 && chosenBefore.sent.length === 0 && wordsOf(chosenBefore.rows, true) === `${signIn.label} was signed out after ${model} was chosen, and ${sharedName} is set, not a sign-in: /model or /defaultprovider openai-compat picks it again (--model on a headless run).` && echoed(pickedAgain.rows), `${unset?.note ?? 'no environment row'} · counted ${String(choiceSignOuts(model))} after ${chosenAt} · sent ${chosenBefore.sent.length} · ${wordsOf(chosenBefore.rows, true)} · ${wordsOf(pickedAgain.rows, true)} — withdrawnRequestFamily in src/models/roads/providerUsage.ts, asked by compatCallModel in src/models/roads/openaicompat/compatCallModel.ts; the count is kept by recordSignOut in src/models/sign-in/account-ledger/signInLedger.ts`)
         }
       } finally {
         for (const name of Object.keys(sharedValues)) delete process.env[name]

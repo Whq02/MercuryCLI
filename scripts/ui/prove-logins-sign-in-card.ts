@@ -8,6 +8,7 @@ import { startStandInServer } from '../provauth/lib/signInStandIn.ts'
 import { standIn as azureStandIn } from '../provauth/fixtures/sign-ins/azure.ts'
 import { standIn as copilotStandIn } from '../provauth/fixtures/sign-ins/github-copilot.ts'
 import { standIn as mantleStandIn } from '../provauth/fixtures/sign-ins/bedrock-mantle.ts'
+import { standIn as snowflakeStandIn } from '../provauth/fixtures/sign-ins/snowflake.ts'
 
 pinSourceRef()
 const home = pinScratchHome('mercury-logins-sign-in-card')
@@ -68,6 +69,7 @@ const { call } = await import('../../src/commands/logins/login.js')
 
 type Mounted = Awaited<ReturnType<typeof mountOffscreen>>
 const storeFile = (id: string): string => join(home, signInStoreName(id))
+const clipboard = join(home, 'clipboard.txt')
 const shell = (child: React.ReactNode) => React.createElement(AppStateProvider as never, {}, React.createElement(ThemeProvider as never, {}, React.createElement(KeybindingSetup, {}, child)))
 const type = async (m: Mounted, data: string): Promise<void> => { for (const ch of data) { m.push(ch); await painted(40) } }
 const press = async (m: Mounted, key: string): Promise<void> => { m.push(key); await painted(120) }
@@ -80,6 +82,8 @@ const environment = { model: 'Opus 5', critter: 'Octopus', critterHue: '#B07BE0'
 const AZURE = { endpoint: 'https://walker-resource.openai.azure.com', key: azureStandIn.typed!.key!, deployments: 'walker-gpt' }
 const COPILOT_NOTE = 'GitHub Copilot — turns on, in your GitHub account, every model that asks for consent'
 const KEY_PAGE = `${standIns.origin}/console.aws.amazon.com/bedrock`
+const PASTE = 'If the browser cannot return here, paste the address it ended on'
+const SNOWFLAKE_NOTE = 'Snowflake Cortex — needs SNOWFLAKE$LOCAL_APPLICATION, which Snowflake is still adding to accounts'
 const OFF = ['Z.AI GLM Coding Plan is off.', 'A Coding Plan key pasted into /logins zai works today.', 'set credentials.zaiCodingPlanSignInAtOwnRisk to true in', 'settings.json.']
 const CARD = 'src/models/sign-in/slot/card.ts is the card both faces draw; the boot face reads it in src/screen/boot-face/logins (runs.ts startSignInCardOf, flowKeys.ts, flowLines.ts) and the popup in src/models/sign-in/flow-cards/SignInCardConnect.tsx'
 
@@ -123,7 +127,6 @@ try {
       const page = `${standIns.origin}/github.com/login/device`
       check('an empty answer to a question that may be left blank goes on to the sign-in page: its code, its address, and c to copy it', await shows(boot, 'On the sign-in page, enter this code:', 'If nothing opened, visit:', 'c copy url · esc stop') && flat(boot).includes(code()) && flat(boot).includes(page) && opened.at(-1) === page, `${boot.screen()}\nopened ${opened.at(-1)}`)
       await press(boot, 'c')
-      const clipboard = join(home, 'clipboard.txt')
       check('c copies the address and says so', await shows(boot, 'copied to clipboard') && existsSync(clipboard) && readFileSync(clipboard, 'utf8') === page, `${existsSync(clipboard) ? readFileSync(clipboard, 'utf8') : 'no clipboard file'} · ${boot.screen()}`)
       await approve()
       check('once the page approves it, the receipt says what the module did and who signed in', await shows(boot, 'Turning on, in your GitHub account, the Copilot models that ask for consent…', 'GitHub Copilot is signed in as walker-octocat.', '↵ done') && existsSync(storeFile('github-copilot')), `${boot.screen()}\n${CARD}`)
@@ -160,6 +163,8 @@ try {
 
       standIns.serve(mantleStandIn)
       await type(boot, '/mantle')
+      await press(boot, KEY.enter)
+      await shows(boot, 'Sign in with', '❯ an Amazon Bedrock API key')
       await press(boot, KEY.enter)
       check('a page opened for a question is an address to visit beside it, with no wait on the browser', await shows(boot, 'In the Amazon Bedrock console, API keys makes a key.', 'If nothing opened, visit:', 'AWS Region: ▌', '↵ next · esc stop') && flat(boot).includes(KEY_PAGE) && !flat(boot).includes(squash('Finish signing in in the browser')) && !flat(boot).includes(squash('c copy url')), boot.screen())
       await type(boot, 'ca-central-1')
@@ -219,13 +224,33 @@ try {
       standIns.serve(mantleStandIn)
       await type(chat, '/mantle')
       await press(chat, KEY.enter)
+      await lists(chat, 'Sign in with', 'an Amazon Bedrock API key')
+      await press(chat, KEY.enter)
       await lists(chat, 'AWS Region')
       await type(chat, 'ca-central-1')
       check('beside a page opened for a question, c is a letter of the answer', await lists(chat, 'If nothing opened, visit:', 'ca-central-1') && flat(chat).includes(KEY_PAGE) && !flat(chat).includes(squash('Copied to clipboard')), `${chat.screen()}\nSignInCardConnect in src/models/sign-in/flow-cards/SignInCardConnect.tsx copies only while the page waits on the browser`)
+      await press(chat, KEY.esc)
+      await press(chat, KEY.esc)
+      standIns.serve(snowflakeStandIn)
+      await type(chat, '/snowflake')
+      await press(chat, KEY.enter)
+      await lists(chat, 'Snowflake account identifier or account URL')
+      await press(chat, snowflakeStandIn.typed!.account!)
+      await press(chat, KEY.enter)
+      await lists(chat, PASTE)
+      const grant = opened.at(-1) ?? 'no page was opened'
+      const tail = 'code_challenge_method=S256'
+      if (columns < 100) check('in a small window a browser sign-in keeps its note, the start of its address on one line, the paste question and the copy key in view', await lists(chat, SNOWFLAKE_NOTE, 'Finish signing in in the browser.', grant.slice(0, 48), PASTE, 'c copy url · esc stop') && grant.endsWith(tail) && !flat(chat).includes(tail) && !flat(chat).includes(squash('If nothing opened, visit:')), `${chat.screen()}\nSignInCardConnect in src/models/sign-in/flow-cards/SignInCardConnect.tsx counts the rows its lines fill against the room SignInFlow hands it, and past that room draws the brief lines of signInCardLines (src/models/sign-in/slot/card.ts) with the address cut to one line`)
+      else check('a browser sign-in shows its note, its whole address and the paste question', await lists(chat, SNOWFLAKE_NOTE, 'Finish signing in in the browser.', 'If nothing opened, visit:', PASTE, 'c copy url · esc stop') && flat(chat).includes(squash(grant)), chat.screen())
+      await press(chat, 'c')
+      check('c copies the whole address', await lists(chat, 'Copied to clipboard') && readFileSync(clipboard, 'utf8') === grant, `${existsSync(clipboard) ? readFileSync(clipboard, 'utf8') : 'no clipboard file'} · ${chat.screen()}`)
+      await approve()
+      check('once the page approves it, the popup shows the receipt and the login is stored', await lists(chat, 'Snowflake Cortex is signed in.') && existsSync(storeFile('snowflake')), chat.screen())
     } finally {
       popupStore.closeSettingsPopup()
       chat.unmount()
       forgetSignIn('azure')
+      forgetSignIn('snowflake')
     }
   }
   check('nothing left loopback', stray.length === 0, stray.join(', '))

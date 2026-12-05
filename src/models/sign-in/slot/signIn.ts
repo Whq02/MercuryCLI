@@ -41,8 +41,16 @@ export interface SignInKeeper {
   drop(key: string): void
 }
 
+export interface SignInSocket {
+  send(data: string | Uint8Array): void
+  frames: AsyncIterable<string | Uint8Array>
+  close(code?: number, reason?: string): void
+  closed: Promise<{ code: number; reason: string }>
+}
+
 export interface SignInIo {
   fetch: typeof fetch
+  socket(url: string, init?: { headers?: Readonly<Record<string, string>>; protocols?: readonly string[] }): Promise<SignInSocket>
   env: SignInEnv
   home: string
   kept: SignInKeeper
@@ -156,7 +164,7 @@ export interface SignIn {
   plainEnv?: readonly string[]
   offUnless?: 'credentials.googleSignInAtOwnRisk' | 'credentials.zaiCodingPlanSignInAtOwnRisk'
   offNote?: string
-  borrows?: { whose: string; paths(at: { env: SignInEnv; home: string }): readonly string[] }
+  borrows?: { whose: string; paths(at: { env: SignInEnv; home: string; fields: Readonly<Record<string, string>> }): readonly string[] }
   warning?: string
   note?: string
   sources: readonly { url: string; read: string }[]
@@ -179,5 +187,14 @@ export class SignInStopped extends Error {
   constructor() {
     super('The sign-in was stopped; nothing was stored.')
     this.name = 'SignInStopped'
+  }
+}
+
+export class SignInSocketRefused extends Error {
+  readonly status: number
+  constructor(message: string, status: number) {
+    super(message)
+    this.name = 'SignInSocketRefused'
+    this.status = status
   }
 }
