@@ -37,16 +37,25 @@ export async function hostListFocus(mounted: Mounted, want: () => boolean): Prom
   return want()
 }
 
+const headingOf = (list: () => LlmHostList | undefined, id: string) => (): string => { const group = list()?.groups.find(entry => entry.id === id); return group ? group.name + (group.status ? ' · ' + group.status : '') : '\u0000' }
+
 export async function hostListPick(mounted: Mounted, list: () => LlmHostList | undefined, value: string): Promise<boolean> {
   const owner = list()?.groups.find(group => group.rows.some(row => row.value === value))
   if (!owner) return false
   const on = (): boolean => lineShows(mounted, hostListRow(list(), value)?.line ?? '\u0000')
   if (!await hostListFocus(mounted, on)) {
-    const heading = (): string => { const group = list()?.groups.find(entry => entry.id === owner.id); return group ? group.name + (group.status ? ' · ' + group.status : '') : '\u0000' }
+    const heading = headingOf(list, owner.id)
     if (!await hostListFocus(mounted, () => lineShows(mounted, heading()))) return false
     mounted.push(KEY.right)
     if (!await hostListFocus(mounted, on)) return false
   }
+  mounted.push(KEY.enter)
+  return true
+}
+
+export async function hostListHeading(mounted: Mounted, list: () => LlmHostList | undefined, id: string): Promise<boolean> {
+  const heading = headingOf(list, id)
+  if (!await hostListFocus(mounted, () => lineShows(mounted, heading()))) return false
   mounted.push(KEY.enter)
   return true
 }
