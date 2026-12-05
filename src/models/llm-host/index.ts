@@ -22,6 +22,9 @@ import { logError } from '../../platform/logs/errorLog.js'
 import { unregisterTensorFoldPod } from '../hosting/tensorfoldPodKey.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 
+export interface LlmHostListRow { value: string; name: string; needs: string; weights: string; ctx: string; price: string; line: string; enter?: string; dim?: boolean; rest?: boolean; action?: boolean }
+export interface LlmHostListGroup { id: string; name: string; status: string; act?: { value: string; words: string }; folded?: boolean; rows: readonly LlmHostListRow[] }
+export interface LlmHostList { groups: readonly LlmHostListGroup[]; landing?: string }
 export interface LlmHostQuestion {
   step: string
   title: string
@@ -34,8 +37,9 @@ export interface LlmHostQuestion {
   secret?: boolean
   fullDetails?: boolean
   search?: { placeholder: string; query: string; note?: string }
+  list?: LlmHostList
 }
-export interface LlmHostEvent { title: string; words: string; host?: { id: string; price: number; startedAt: string; status: string; step?: string; canResume?: boolean; canTune?: boolean; managed?: boolean } }
+export interface LlmHostEvent { title: string; words: string; host?: { id: string; price: number; startedAt: string; status: string; step?: string; canResume?: boolean; canTune?: boolean; managed?: boolean; stateWords?: string } }
 export interface LlmHostResult { ok: boolean; words: string; model?: string; reply?: string; elapsedMs?: number; registered?: boolean }
 type LlmHostAsk = (question: LlmHostQuestion) => Promise<string | null>
 export type LlmHostRoad = (ask: LlmHostAsk, emit: (event: LlmHostEvent) => void, signal: AbortSignal) => Promise<LlmHostResult>
@@ -155,7 +159,7 @@ export const runLlmHost: LlmHostRoad = async (ask, emit, signal) => {
   try {
     let existing: CompatEndpoint | undefined
     let action = 'add'
-    const endpoints = configuredCompatEndpoints()
+    const endpoints = configuredCompatEndpoints().filter(endpoint => !endpoint.builtIn)
     if (endpoints.length) {
       const choice = await question({ step: 'servers', title: words.servers, found: words.choose, willRun: '', rows: [{ value: '__add__', label: words.add }, ...endpoints.map(endpoint => ({ value: endpoint.name, label: `${endpoint.label} · ${endpoint.baseUrl}` }))] })
       if (choice === null) return stop()
