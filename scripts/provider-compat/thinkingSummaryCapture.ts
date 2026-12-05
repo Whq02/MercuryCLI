@@ -249,7 +249,7 @@ try {
     out.thinkingOff = await ask(OPUS, { thinking: 'disabled' })
     out.betweenTools = await ask('claude-sonnet-5-5', { thinking: 'disabled' })
     out.fold = await ask(OPUS, { source: 'compact' })
-    out.crewmate = await ask(OPUS, { source: 'agent:builtin:general-purpose' })
+    out.crewmate = await ask(OPUS, { source: 'agent:custom' })
     out.gateway = await ask(OPUS, { base: STAND_IN })
     out.gatewayAsked = await ask(OPUS, { base: STAND_IN, display: 'summarized' })
     out.gatewayUpdates = await ask(OPUS, { base: STAND_IN, display: 'updates' })

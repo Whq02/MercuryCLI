@@ -17,10 +17,10 @@ interface ThinkingDisplaySetting {
   explicit: boolean
 }
 
-export const THINKING_SUMMARIES_REFUSED_LINE = 'Thinking summaries are not available on this sign-in; thinking stays hidden.'
+const THINKING_SUMMARIES_REFUSED_LINE = 'Thinking summaries are not available on this sign-in; thinking stays hidden.'
 
 const refusedRoutes = new Set<string>()
-const noticesOwed = new Set<string>()
+let noticeOwed = false
 
 export function resolveThinkingDisplaySetting(raw: string | undefined): ThinkingDisplaySetting {
   if (raw === undefined || raw.trim() === '') return { display: 'summarized', explicit: false }
@@ -75,11 +75,13 @@ export function thinkingSummaryRefusedBy(thinking: unknown, error: unknown): boo
   return isRecord(error) && error.status === 400 && /\bdisplay\b/i.test(refusalWordsOf(error))
 }
 
-export function noteThinkingSummariesRefused(ownerKey: string): void {
+export function noteThinkingSummariesRefused(): void {
   refusedRoutes.add(summaryRoute())
-  noticesOwed.add(ownerKey)
+  noticeOwed = true
 }
 
-export function takeThinkingSummaryNotice(ownerKey: string): string | null {
-  return noticesOwed.delete(ownerKey) ? THINKING_SUMMARIES_REFUSED_LINE : null
+export function takeThinkingSummaryNotice(): string | null {
+  if (!noticeOwed) return null
+  noticeOwed = false
+  return THINKING_SUMMARIES_REFUSED_LINE
 }

@@ -185,7 +185,7 @@ export function streamPassRetries(
               { level: 'warn' },
             )
             const stream = await send(plain, false)
-            noteThinkingSummariesRefused(rosterOwnerKey)
+            noteThinkingSummariesRefused()
             return stream
           }
           const asked = options.strictTool

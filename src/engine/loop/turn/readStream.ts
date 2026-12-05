@@ -140,7 +140,7 @@ export async function* settleReply(run: RunCtx, iter: IterationState, emit: Even
       }),
     })
   }
-  const summaryNotice = takeThinkingSummaryNotice(String(rosterOwnerFromToolUseContext(toolUseContext)))
+  const summaryNotice = takeThinkingSummaryNotice()
   if (summaryNotice !== null) yield emit({ kind: 'notice', message: createSystemMessage(summaryNotice, 'warning') })
   stampReply(message, iter.replyTo)
   if (yieldMessage !== message && message.inReplyTo !== undefined) yieldMessage.inReplyTo = message.inReplyTo
