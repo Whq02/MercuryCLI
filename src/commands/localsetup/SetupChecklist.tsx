@@ -7,6 +7,7 @@ import { useMercuryTokens } from '../../screen/widgets/useMercuryTokens.js'
 import { useOpenEventGate } from '../../screen/widgets/useOpenEventGate.js'
 import TextInput from '../../screen/composer/text-input/TextInput.js'
 import { SETUP_LINE_WORDS, SETUP_LINES, type ChecklistEvent, type SetupAnswer, type SetupAsk, type SetupLine, type SetupLineState } from '../../models/local-setup/ggufRoad.js'
+import { SETUP_STOP } from '../../models/local-setup/setupTypes.js'
 
 const CHECKLIST_KEYS = '↑↓ choose · ↵ continue · esc back to the list'
 const CHECKLIST_RUNNING_KEYS = 'esc stops and goes back to the list'
@@ -96,7 +97,7 @@ export function SetupChecklist({ road, title, width, rowBudget, onLine, onHint, 
     })()
     return () => {
       controller.abort()
-      answerRef.current?.('stop')
+      answerRef.current?.(SETUP_STOP)
       answerRef.current = null
     }
   }, [road, dispatch])
@@ -121,7 +122,7 @@ export function SetupChecklist({ road, title, width, rowBudget, onLine, onHint, 
       if (input !== undefined) { setInput(undefined); return }
       if (stateRef.current.done !== undefined) { onClose(stateRef.current.done.words || undefined); return }
       controllerRef.current?.abort()
-      answer('stop')
+      answer(SETUP_STOP)
       onBack()
       return
     }

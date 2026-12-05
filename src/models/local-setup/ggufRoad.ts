@@ -19,7 +19,7 @@ import { fetchLlamaRelease, LLAMA_SLEEP_FLAG, llamaEngineCandidates, llamaEngine
 import { resolveSetupIo } from './setupIo.js'
 import { pickAndProve } from './setupProve.js'
 import { streamed } from './setupRoad.js'
-import type { ProveResult } from './setupTypes.js'
+import { SETUP_STOP, type ProveResult } from './setupTypes.js'
 
 export type SetupLine = 'model' | 'engine' | 'window' | 'start' | 'prove'
 export const SETUP_LINES: readonly SetupLine[] = ['model', 'engine', 'window', 'start', 'prove']
@@ -27,7 +27,7 @@ export const SETUP_LINE_WORDS: Readonly<Record<SetupLine, string>> = { model: 't
 export type SetupLineState = 'waiting' | 'running' | 'done' | 'failed'
 interface SetupChoice { value: string; words: string; short?: string; input?: string; note?: string }
 export interface SetupAsk { line: SetupLine; words: string; choices: SetupChoice[] }
-export type SetupAnswer = { value: string; text?: string } | 'stop'
+export type SetupAnswer = { value: string; text?: string } | typeof SETUP_STOP
 type SetupAskFn = (ask: SetupAsk) => Promise<SetupAnswer>
 export type ChecklistEvent =
   | { type: 'line'; line: SetupLine; state: SetupLineState; words: string }
@@ -46,7 +46,7 @@ const SETUP_FETCH_VALUE = 'fetch'
 const SETUP_NAME_VALUE = 'name'
 const SETUP_LOOK_VALUE = 'look'
 const SETUP_KEEP_VALUE = 'keep'
-const SETUP_STOP_VALUE = 'stop'
+const SETUP_STOP_VALUE = SETUP_STOP
 const SETUP_USE_VALUE = 'use:'
 const SETUP_LINUX_ENGINE_WORDS = `install llama.cpp ${LLAMACPP_RELEASE.build} or newer for your GPU from github.com/ggml-org/llama.cpp (no one build suits every Linux GPU), then look again`
 
@@ -83,7 +83,7 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
       const mine = ggufServiceOf(pick.root) !== undefined
       if (mine) {
         const answer = await choose('start', 'serving', [{ value: SETUP_KEEP_VALUE, words: 'keep it serving · ↵ proves it' }, { value: SETUP_STOP_VALUE, words: 'stop it' }])
-        if (answer === 'stop') { yield stopped(); return }
+        if (answer === SETUP_STOP) { yield stopped(); return }
         if (answer.value === SETUP_STOP_VALUE) {
           current = 'start'
           yield line('start', 'running', 'stopping')
@@ -108,7 +108,7 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
     if (pick.kind === 'hub' && pick.projectors.length > 1) {
       const choices = pick.projectors.map(file => ({ value: file.path, words: `${file.path} · ${bytesWords(file.size)}` }))
       const answer = await choose('model', 'choose the vision projector', choices)
-      if (answer === 'stop') { yield stopped(); return }
+      if (answer === SETUP_STOP) { yield stopped(); return }
       const file = pick.projectors.find(row => row.path === answer.value)
       if (file === undefined) throw new Error('Choose a vision projector from the list.')
       recipe = withProjector(recipe, file)
@@ -147,7 +147,7 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
       ]
       yield line('engine', 'failed', words)
       const answer = await choose('engine', words, choices)
-      if (answer === 'stop') { yield stopped(); return }
+      if (answer === SETUP_STOP) { yield stopped(); return }
       const unchecked = choice.unchecked.find(row => SETUP_USE_VALUE + row.engine.path === answer.value)
       if (unchecked !== undefined) {
         engine = unchecked.engine
@@ -196,7 +196,7 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
           if (free !== undefined && free < recipe.weightsGb * 1e9) throw new Error(`${bytesWords(free)} free in ${shortFolder(folder)} · ${size} needed. Free space there, or choose another folder for the Bank on the list.`)
           const asked = `${size} to pull${recipe.mmproj ? ' · model and vision projector' : ''} · into ${shortFolder(folder)}`
           const answer = await choose('model', asked, [{ value: SETUP_PULL_VALUE, words: `↵ pulls it into ${shortFolder(folder)}` }])
-          if (answer === 'stop') { yield stopped(); return }
+          if (answer === SETUP_STOP) { yield stopped(); return }
           yield line('model', 'running', `pulling ${size} into ${shortFolder(folder)}`)
           const tokenRead = huggingFaceTokenRead()
           try {
@@ -230,7 +230,7 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
       const rows = choices.map(row => ({ value: choiceValue(row), ...windowChoiceWords(model, row), note: noteOf(row) }))
       const words = `${rows[0]!.words} · ${SETUP_ASK_KEEPS}`
       const answer = await choose('window', words, rows)
-      if (answer === 'stop') { yield stopped(); return }
+      if (answer === SETUP_STOP) { yield stopped(); return }
       picked = choices.find(row => choiceValue(row) === answer.value) ?? picked
     }
     const plan = ggufPlanOf(model, picked)!

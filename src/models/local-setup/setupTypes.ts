@@ -14,6 +14,7 @@ export const SETUP_PROVE_MAX_TOKENS = 2048
 export const SETUP_PROVE_NO_TOOL_WORDS = "answers, but did not call the tool: Mercury's tools may not work with this model"
 export const SETUP_PROVE_TOOL: CompatTool = { type: 'function', function: { name: 'read_file', description: 'Read a text file in the working folder and return its text.', parameters: { type: 'object', properties: { path: { type: 'string', description: `The file name, such as ${SETUP_PROVE_FILE}` } }, required: ['path'] } } }
 export const SETUP_KEYS_LINE = '↵ run · s skip · esc stop'
+export const SETUP_STOP = 'stop'
 export const SETUP_CHOOSE_KEYS = '↑↓ choose · ↵ pick'
 export const SETUP_TESTED_WORDS = 'the tested one'
 export const SETUP_CURRENT_WORDS = 'current'
