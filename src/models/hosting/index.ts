@@ -5,7 +5,7 @@ import { hostHuggingfaceScopeWords, hostPaidPodWords, LLM_HOST_WORDS as words } 
 import { runLlmHost, type LlmHostRoad, type LlmHostResult } from '../llm-host/index.js'
 import { HOST_VENDORS, vendorClient, vendorKey, vendorLabel, saveVendorKey, vendorStorage, vendorKeyNotice, runpodOnly, type HostVendorId } from './vendors/client.js'
 import { HOST_VENDOR_INFO, type HostVendor } from './vendors/vendor.js'
-import { manageVendorKey } from './vendorKeys.js'
+import { checkVendorKey, manageVendorKey } from './vendorKeys.js'
 import { formatHostOfferLabel, hostRecipeVerificationWord, type HostRecipe } from './recipes.js'
 import { currentHostRecipes } from './recipesFile.js'
 import { choosePrivateRecipesFile, privateRecipesRow, PRIVATE_RECIPES_ROW } from './privateRecipes.js'
@@ -515,13 +515,18 @@ function hostRoadControls(run: HostRoadRun, { options, ask, emit, lifetimeSignal
       return true
     }
     const help = HOST_VENDOR_INFO[id].keyHelp
-    const entered = await question({ step: id + '-key', title: vendorLabel(id) + ' API key', found: help, willRun: '', secret: true })
-    if (!entered?.trim()) return false
-    const client = vendorClient(id, { key: entered.trim(), apiBaseUrl: baseFor(id) })
-    try { await client.pods(signal) } catch (error) { emit({ title: vendorLabel(id), words: String(error).split(entered.trim()).join('[redacted]') }); return false }
-    saveVendorKey(id, entered.trim()); clients.set(id, client)
-    if (id === run.vendor) { run.key = entered.trim(); run.api = client }
-    return true
+    let found = help
+    for (;;) {
+      const entered = await question({ step: id + '-key', title: vendorLabel(id) + ' API key', found, willRun: '', secret: true })
+      if (entered === null || !entered.trim() && found === help) return false
+      if (!entered.trim()) continue
+      const key = entered.trim()
+      const checked = await checkVendorKey(id, key, baseFor(id), signal)
+      if (typeof checked === 'string') { found = checked + ' · nothing was saved'; continue }
+      saveVendorKey(id, key); clients.set(id, checked)
+      if (id === run.vendor) { run.key = key; run.api = checked }
+      return true
+    }
   }
   const paidPods = async (): Promise<VendorPod[]> => {
     run.listsComplete = true
