@@ -10,10 +10,10 @@ import { venvPythonPath } from '../../../platform/host-os/programs.js'
 import { shQuote } from '../boxExecution.js'
 import { hostSetupTimeout } from '../costs.js'
 import { recipeFits, type HostRecipe } from '../recipes.js'
-import { currentHostRecipes } from '../recipesFile.js'
+import { currentHostRecipes, hostRecipeOfRecord } from '../recipesFile.js'
 import { HostTerminationUnconfirmed, type HostReadOnly } from '../retry.js'
 import { hostEngineScript, hostRecipeFileWrites, hostRunner, type HostRunner } from '../ssh.js'
-import { hostDirectory, readHostRecord, type HostRecord } from '../store.js'
+import { hostDirectory, hostRecords, readHostRecord, type HostRecord } from '../store.js'
 import { defaultTune, readTunePreferences, tunedRecipe } from '../tune.js'
 import { HostCreateError, HostVendorHttpError, HostVendorNetworkError, HostVendorShapeError, type VendorTiming } from './http.js'
 import { HOST_VENDOR_INFO, type HostKeptVolume, type HostOffer, type HostPod, type HostSpend, type HostVendor, type HostVendorSetup } from './vendor.js'
@@ -30,7 +30,8 @@ const APP_NAME = /^mercury-[0-9a-f-]{12}$/
 const PYTHONS = ['python3.15', 'python3.14', 'python3.13', 'python3.12', 'python3.11', 'python3', 'python']
 const PORT = 30000
 export const MODAL_KEY_NOTICE = 'Mercury runs Modal’s own command-line tool from its folder and hands it your token in its environment only; the endpoint gets a proxy token of its own, deleted at Terminate'
-export const MODAL_STORAGE_NOTICE = 'Billed by the second while a container runs. It sleeps after ' + IDLE_MINUTES + ' min idle and costs $0 asleep. The weights stay on a Modal Volume named for the model, free under 1 TiB a month, until you delete it.'
+export const MODAL_VOLUME_PRICE = '$0.09 a GiB a month with 1 TiB a month free'
+export const MODAL_STORAGE_NOTICE = 'Billed by the second while a container runs. It sleeps after ' + IDLE_MINUTES + ' min idle and costs $0 asleep. The weights stay on a Modal Volume named for the model, ' + MODAL_VOLUME_PRICE + ', until you delete it.'
 const WORDS = {
   refused: 'Modal refused this token. Make a new one at https://modal.com/settings/tokens and paste both parts. Nothing was saved.',
   denied: 'Modal knows this token but gives it no access to this workspace. Make one with access at https://modal.com/settings/tokens and paste both parts. Nothing was saved.',
@@ -61,6 +62,9 @@ const forgetProxyBearer = (id: string): void => { try { unlinkSync(proxyPath(id)
 const lastLine = (text: string): string => text.split('\n').map(line => line.trim()).filter(Boolean).at(-1) ?? ''
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error)
 const modalVolume = (recipe: HostRecipe): string => ('mercury-' + recipe.model.toLowerCase().replace(/[^a-z0-9._-]+/g, '-')).slice(0, 64)
+const recordVolume = (record: HostRecord): string | undefined => { const recipe = hostRecipeOfRecord(record); return recipe && modalVolume(recipe) }
+export const modalVolumeUsers = (name: string): string[] => hostRecords().filter(record => record.vendor === 'modal' && recordVolume(record) === name).map(record => record.id)
+export const modalVolumeInUse = (name: string): string | undefined => { const users = modalVolumeUsers(name); return users.length ? 'The Modal server ' + users.join(', ') + ' uses the Volume ' + name + '. Terminate it first; nothing was deleted.' : undefined }
 const registryImage = (image: string): string => { const slash = image.indexOf('/'); const host = image.slice(0, Math.max(slash, 0)); return slash >= 0 && (host.includes('.') || host.includes(':') || host === 'localhost') ? image : 'docker.io/' + image }
 const isoOf = (value: string | null | undefined): string => { const ms = Date.parse((value ?? '').replace(' ', 'T')); return new Date(Number.isFinite(ms) ? ms : Date.now()).toISOString() }
 const utcOf = (value: string): number => Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(value) ? value : value + 'Z')
@@ -298,11 +302,19 @@ export class ModalClient implements HostVendor {
     const [state, words] = pod.status === 'RUNNING' ? ['awake', 'awake · $' + pod.cost.toFixed(2) + '/hr until ' + IDLE_MINUTES + ' min after the last request'] : pod.status === 'EXITED' ? ['asleep · wakes on a request', 'asleep · $0 now · the next request wakes it'] : pod.status === 'PROVISIONING' ? ['waking', 'waking · billed from now'] : pod.status === 'ERROR' ? ['failed to start', 'its engine failed to start · Logs shows why · Terminate ends it'] : [pod.status.toLowerCase(), pod.status.toLowerCase() + ' · may still bill']
     return { state, words: 'Modal server · ' + words }
   }
-  controlWords(pod: Pick<HostPod, 'id' | 'status' | 'cost'>): { close: string; wake: { row: string; title: string; words: string; confirm: string } } {
-    const price = '$' + (readHostRecord(pod.id)?.price ?? pod.cost).toFixed(2) + '/hr'
+  controlWords(pod: Pick<HostPod, 'id' | 'status' | 'cost'>): { close: string; wake: { row: string; title: string; words: string; confirm: string }; terminate: { row: string; words: string; ended: string } } {
+    const record = readHostRecord(pod.id)
+    const price = '$' + (record?.price ?? pod.cost).toFixed(2) + '/hr'
+    const name = record && recordVolume(record)
+    const volume = name ? 'the Modal Volume ' + name : 'its Modal Volume'
     return {
       close: pod.status === 'EXITED' ? 'Close · leave it asleep at $0' : pod.status === 'RUNNING' ? 'Close · it sleeps ' + IDLE_MINUTES + ' min after the last request' : 'Close',
       wake: { row: 'Wake it · billed from now', title: 'Wake ' + HOST_VENDOR_INFO.modal.resourceWord, words: 'Its first request starts the container at ' + price + ', billed by the second from now, + CPU and memory as used; it sleeps again ' + IDLE_MINUTES + ' min after the last request.', confirm: 'Confirm wake' },
+      terminate: {
+        row: 'Terminate · ' + (name ? 'Volume ' + name : 'its Volume') + ' stays · ' + MODAL_VOLUME_PRICE,
+        words: 'Stops the server and deletes its proxy token. The weights stay on ' + volume + ', ' + MODAL_VOLUME_PRICE + ', until you delete it in Machines I’m paying for.',
+        ended: 'Modal server terminated · no compute bills · the weights stay on ' + volume + ', ' + MODAL_VOLUME_PRICE + ' · Machines I’m paying for deletes it',
+      },
     }
   }
   private async weightBytes(name: string, signal?: AbortSignal): Promise<number> {
@@ -314,6 +326,8 @@ export class ModalClient implements HostVendor {
   }
   async deleteKeptVolume(name: string, signal?: AbortSignal): Promise<void> {
     if (!name.startsWith('mercury-')) throw new Error('Mercury deletes only the Volumes it named; ' + name + ' was left alone.')
+    const busy = modalVolumeInUse(name)
+    if (busy) throw new Error(busy)
     await this.call('volume delete', [name, '-y'], 'delete the Volume ' + name, signal)
     if ((await this.keptVolumes(signal)).some(row => row.name === name)) throw new Error('Modal still lists the Volume ' + name + ' after deleting it, so it may still bill; check https://modal.com/storage and delete it again.')
   }

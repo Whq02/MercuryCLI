@@ -23,7 +23,7 @@ import { unregisterTensorFoldPod } from '../hosting/tensorfoldPodKey.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 
 export interface LlmHostListRow { value: string; name: string; needs: string; weights: string; ctx: string; price: string; line: string; enter?: string; dim?: boolean; rest?: boolean; action?: boolean }
-export interface LlmHostListGroup { id: string; name: string; status: string; act?: { value: string; words: string }; folded?: boolean; rows: readonly LlmHostListRow[] }
+export interface LlmHostListGroup { id: string; name: string; status: string; trailing?: readonly string[]; act?: { value: string; words: string }; folded?: boolean; rows: readonly LlmHostListRow[] }
 export interface LlmHostList { groups: readonly LlmHostListGroup[]; landing?: string }
 export interface LlmHostQuestion {
   step: string

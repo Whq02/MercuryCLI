@@ -142,7 +142,7 @@ function vendorGroup(vendor: HostVendorId, facts: DoorListFacts): LlmHostListGro
   const volumes = (facts.machines.get(vendor)?.volumes?.filter(volume => volume.bytes > 0).length ?? 0) + facts.kept.filter(volume => volume.state === 'kept' && (vendor === 'vast' ? volume.kind === 'vast' : vendor === 'runpod' && volume.kind !== 'vast')).length
   const kept = volumes ? [plural(volumes, 'kept volume')] : []
   const count = rows.length ? stock + ' of ' + plural(rows.length, 'model') + ' in stock' : 'none of Mercury’s models fits what it offers now'
-  return { id, name, status: (info.heading ? [connected, ...kept, info.heading] : [connected, count, ...kept]).join(' · '), rows }
+  return { id, name, status: (info.heading ? [connected, ...kept] : [connected, count, ...kept]).join(' · '), ...(info.heading ? { trailing: info.heading } : {}), rows }
 }
 
 function machineRow(pod: DoorPod, facts: DoorListFacts, now: number): LlmHostListRow {

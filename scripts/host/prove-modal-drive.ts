@@ -5,7 +5,7 @@ import { ownerOnlyFile } from '../lib/ownerOnly.ts'
 import { KEY, mountOffscreen, waitFor, type Mounted } from '../lib/settingsPopupHarness.ts'
 import { llmhostFixture } from '../providers/lib/llmhostFixture.ts'
 import { modalFixture } from './modalFixture.mjs'
-import { cursorLine, hostListFocus } from './hostList.ts'
+import { cursorLine, hostListAction, hostListFocus, hostListShown } from './hostList.ts'
 
 if (process.platform === 'win32') {
   console.log('not read on Windows: the stand-in modal and Python are POSIX shell scripts')
@@ -23,7 +23,7 @@ globalThis.fetch = Object.assign(async (input: string | URL | Request, init?: Re
 }, originalFetch)
 let mounted: Mounted | undefined
 let checks = 0
-const check = (name: string, value: unknown) => { assert.ok(value, name + ' — the Modal vendor is src/models/hosting/vendors/modal.ts, its registry lines vendors/client.ts and vendor.ts, the worker src/models/hosting/worker.ts'); checks++; console.log('PASS modal ' + name) }
+const check = (name: string, value: unknown, where = 'the Modal vendor is src/models/hosting/vendors/modal.ts, its registry lines vendors/client.ts and vendor.ts, the worker src/models/hosting/worker.ts') => { assert.ok(value, name + ' — ' + where); checks++; console.log('PASS modal ' + name) }
 const signal = new AbortController().signal
 const failure = async (work: () => Promise<unknown>): Promise<string> => { try { await work() } catch (error) { return error instanceof Error ? error.message : String(error) } throw new Error('expected a failure') }
 const words: string[] = []
@@ -107,7 +107,8 @@ try {
   const { configuredCompatEndpoints } = await import(f.root + '/src/models/roads/openaicompat/compatAccounts.ts')
   const jobs: Promise<void>[] = []
   const road = createHostRoad({ pauseMs: 5, readyTimeoutMs: 2000, sessionId: 'modal-fixture', startJob: (record: any) => jobs.push(runHostJob(record.id, record.generation, { pauseMs: 5, timeoutMs: 8000 })) })
-  mounted = await mountOffscreen(React.createElement(AppStateProvider, {}, React.createElement(ThemeProvider, {}, React.createElement(KeybindingSetup, {}, React.createElement(Box, { flexDirection: 'column', width: 120, height: 44 }, React.createElement(SettingsPopupSlot))))), 120, 44)
+  const scene = (columns: number) => React.createElement(AppStateProvider, {}, React.createElement(ThemeProvider, {}, React.createElement(KeybindingSetup, {}, React.createElement(Box, { flexDirection: 'column', width: columns, height: 44 }, React.createElement(SettingsPopupSlot)))))
+  mounted = await mountOffscreen(scene(120), 120, 44)
   const until = async (needle: string) => assert.ok(await waitFor(() => mounted!.screen().includes(needle), 20000), 'screen reaches ' + needle + '\n' + mounted!.screen())
   const choose = async (needle: string) => {
     for (const key of [KEY.down, KEY.up]) {
@@ -159,22 +160,18 @@ try {
   modal.state.billing.push({ object_id: app.app_id, description: record.id, environment: 'main', interval_start: hour, cost: '0.41' }, { object_id: app.app_id, description: record.id, environment: 'main', interval_start: next, cost: '0.10' }, { object_id: 'ap-someoneelse00000000000', description: 'my-own-app', environment: 'main', interval_start: hour, cost: '9.99' })
   const spend = await client.spend(record.id, signal)
   check('the cost so far is Modal’s own report for this app, with the hour it runs to', Math.abs(spend.usd - 0.51) < 1e-9 && spend.through === new Date(Date.parse(next + 'Z') + 3600_000).toISOString())
-  const listChoose = async (needle: string) => {
-    for (const key of [KEY.down, KEY.up]) {
-      for (let n = 0; n < 120; n++) {
-        const at = mounted!.lines().find(line => line.includes('❯')) ?? ''
-        if (at.includes(needle)) { mounted!.push(KEY.enter); return }
-        mounted!.push(key)
-        if (!await waitFor(() => (mounted!.lines().find(line => line.includes('❯')) ?? '') !== at, 3000)) break
-      }
-    }
-    throw new Error('List row not found: ' + needle + '\n' + mounted!.screen())
-  }
   const closePopup = async () => {
     for (let n = 0; n < 4 && popup.isSettingsPopupOpen(); n++) { mounted!.push(KEY.esc); await waitFor(() => !popup.isSettingsPopupOpen(), 1500) }
     assert.ok(!popup.isSettingsPopupOpen(), 'esc closes the popup\n' + mounted!.screen())
   }
-  const paidList = async () => { popup.openSettingsPopup(llmHostPopupRequest(road)); await until('❯'); await listChoose('Machines I’m paying for'); await until('Modal server') }
+  const paidList = async () => { popup.openSettingsPopup(llmHostPopupRequest(road)); await until('❯'); assert.ok(await hostListAction(mounted!, 'MORE', 'More options'), 'the list reaches More options\n' + mounted!.screen()); await until('Where should the model run?'); await choose('Machines I’m paying for'); await until('Modal: ') }
+  const modalHeading = async (): Promise<string> => {
+    popup.openSettingsPopup(llmHostPopupRequest(road)); assert.ok(await hostListShown(mounted!), 'the list settles\n' + mounted!.screen())
+    assert.ok(await hostListFocus(mounted!, () => cursorLine(mounted!).includes('MODAL ·')), 'the cursor reaches the MODAL heading\n' + mounted!.screen())
+    const line = cursorLine(mounted!).replace(/^[\s│]*❯\s/, '').replace(/[\s│]+$/, '')
+    await closePopup()
+    return line
+  }
   const through = new Date(spend.through).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
   await choose('Close'); await until('/llmhost → Machines')
   check('closing the controls with the model awake says until when it bills, and names no Stop', seen().includes(record.id + ' · Modal server · awake · $4.99/hr until 15 min after the last request · /llmhost → Machines I’m paying for') && !seen().includes('Stop or Terminate'))
@@ -194,16 +191,39 @@ try {
   await choose('Cancel'); await until('Close · leave it asleep at $0')
   await choose('Close · leave it asleep at $0'); await until('/llmhost → Machines')
   check('closing with the model asleep says nothing bills and claims no disk', seen().includes(record.id + ' · Modal server · asleep · $0 now · the next request wakes it · /llmhost → Machines I’m paying for') && !seen().includes('disk storage still bills') && modal.state.coldStarts === coldBefore)
-  await closePopup(); await paidList(); await choose('Modal server'); await until('Wake it')
-  await choose('Terminate'); await until('Confirm terminate'); await choose('Confirm terminate'); await until('terminated')
-  seen()
-  check('ending stops the app, deletes its proxy token and reads both back before saying nothing bills', app.state === 'stopped' && modal.state.tokens.size === 0 && !existsSync(proxyKey(record.id)) && !hostRecords().some((row: any) => row.id === record.id) && !configuredCompatEndpoints().some((row: any) => row.name === record.provider) && mounted.screen().includes('no compute bills'))
   const volume = 'mercury-qwen-qwen3.8-27b-fp8'
+  const volumePrice = '$0.09 a GiB a month with 1 TiB a month free'
+  const volumeRow = 'Modal Volume ' + volume + ' · Qwen/Qwen3.8-27B-FP8 · 31 GB · ' + volumePrice + ' · weights'
+  const deletes = () => modal.state.calls.filter((call: any) => call.argv.slice(3, 5).join(' ') === 'volume delete').length
+  const volumeWhere = 'the Volume rows and their delete step are src/models/hosting/modalVolumes.ts, listed and routed by the paid list in src/models/hosting/index.ts, guarded by modalVolumeInUse in src/models/hosting/vendors/modal.ts'
   modal.state.volumes.get(volume).files.push({ filename: 'model-00001-of-00002.safetensors', size: 20_000_000_000 }, { filename: 'model-00002-of-00002.safetensors', size: 10_890_049_597 })
+  await closePopup(); await paidList()
+  check('Machines I’m paying for lists the Volume with its size and price, and the server that uses it', seen().includes(volumeRow + ' · used by server ' + record.id), volumeWhere)
+  await choose('Modal Volume'); await until('Terminate it first')
+  check('and does not delete it while that server lives: it says to Terminate first', seen().includes('The Modal server ' + record.id + ' uses the Volume ' + volume + '. Terminate it first; nothing was deleted.') && /Terminate it first/.test(await failure(() => client.deleteKeptVolume(volume, signal))) && modal.state.volumes.has(volume) && deletes() === 0, volumeWhere)
+  await closePopup(); await paidList(); await choose('Modal server'); await until('Wake it')
+  const controls = seen()
+  await choose('Terminate'); await until('Confirm terminate')
+  const confirming = seen()
+  await choose('Confirm terminate'); await until('terminated')
+  const ended = seen()
+  check('ending stops the app, deletes its proxy token and reads both back before saying nothing bills', app.state === 'stopped' && modal.state.tokens.size === 0 && !existsSync(proxyKey(record.id)) && !hostRecords().some((row: any) => row.id === record.id) && !configuredCompatEndpoints().some((row: any) => row.name === record.provider) && mounted.screen().includes('no compute bills'))
+  check('Terminate on a Modal row, its confirmation and its result name the Volume that stays and what it costs', controls.includes('Terminate · Volume ' + volume + ' stays · ' + volumePrice) && !controls.includes('Terminate · delete') && confirming.includes('Stops the server and deletes its proxy token. The weights stay on the Modal Volume ' + volume + ', ' + volumePrice + ', until you delete it in Machines I’m paying for.') && !confirming.includes('Permanently delete') && ended.includes('Modal server terminated · no compute bills · the weights stay on the Modal Volume ' + volume + ', ' + volumePrice + ' · Machines I’m paying for deletes it.') && modal.state.volumes.has(volume), 'the words are controlWords().terminate in src/models/hosting/vendors/modal.ts, read by the controls, the confirmation and the end in src/models/hosting/index.ts')
   const kept = await client.keptVolumes(signal)
   check('the weights stay on a Volume named for the model after the end, with what it holds', kept.length === 1 && kept[0].name === volume && kept[0].model === 'Qwen/Qwen3.8-27B-FP8' && kept[0].bytes === 30_890_049_597)
-  await client.deleteKeptVolume(volume, signal)
-  check('the Volume goes only when asked, and is read back gone', !modal.state.volumes.has(volume) && (await client.keptVolumes(signal)).length === 0 && /only the Volumes it named/.test(await failure(() => client.deleteKeptVolume('my-own-volume', signal))))
+  const headingAt = (shown: number) => ['MODAL', 'token connected', '1 kept volume', 'sleeps after 15 min idle', '$0 asleep', 'billed by the second', 'GPU list prices of 4 Dec 2026'].slice(0, 3 + shown).join(' · ')
+  await closePopup()
+  const wide = await modalHeading()
+  mounted.unmount(); mounted = await mountOffscreen(scene(100), 100, 44)
+  const narrow = await modalHeading()
+  check('MODAL’s heading is whole at 120 columns and at 100: a clause that cannot stand whole is not drawn, the price date first', wide === headingAt(3) && narrow === headingAt(2), 'its clauses are HOST_VENDOR_INFO.modal.heading in src/models/hosting/vendors/vendor.ts, drawn whole or not at all by headingWords in src/models/facts/modelPickerGroups.ts · read at 120: ' + wide + ' · at 100: ' + narrow)
+  await paidList()
+  check('after the end Machines I’m paying for still lists the Volume, used by no server', seen().includes(volumeRow) && !seen().includes('used by server'), volumeWhere)
+  await choose('Modal Volume'); await until('Delete Modal Volume?')
+  const asked = seen()
+  await choose('Confirm Delete Modal Volume'); await until('Modal Volume deleted')
+  check('it is deleted by the step a Runpod or Vast.ai disk takes, which says Modal may still bill deleted data for up to four days', asked.includes('The weights are gone after deletion; the next rental downloads them again. Modal may still bill the deleted data for up to four days.') && asked.includes('Confirm Delete Modal Volume') && seen().includes('Modal Volume deleted · verified absent from the volume list · Modal may still bill its data for up to four days · the next rental downloads the weights again.') && !modal.state.volumes.has(volume) && deletes() === 1, volumeWhere)
+  check('the Volume goes only when asked, and is read back gone', (await client.keptVolumes(signal)).length === 0 && /only the Volumes it named/.test(await failure(() => client.deleteKeptVolume('my-own-volume', signal))))
 
   const again = (await client.offers(signal)).find((row: any) => row.recipe.id === 'qwen38-27b-h200')!
   const held = await client.create(again, '', 'mercury-a1b2c3d4-e5f')

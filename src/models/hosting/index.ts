@@ -23,7 +23,9 @@ import { getSessionId } from '../../boot/process-state/processState.js'
 import { BANK_DOOR, bankAction, bankDoor, ensureBankFolder, keptDiskForPod, terminateVolumeChoice, volumeDeleteDoor, volumeFitsOffer } from './fastLoad.js'
 import { deleteKeptVolume, matchesVolume, readKeptVolume, rentalVolume, reconcileVolumes, runpodKeptVolumes, vastVolumeBilling, volumeLabel, volumePrice, type KeptVolume } from './volumes.js'
 import { VastClient, createVastRental } from './vendors/vast.js'
+import { ModalClient } from './vendors/modal.js'
 import { deleteVastKeptVolume, reconcileVastVolumes, vastKeptVolumes, vastRentalVolume, vastVolumeDeleteDoor, vastVolumeLabel } from './vastVolumes.js'
+import { MODAL_VOLUME_ROW, listModalVolumes, modalVolumeDeleteDoor } from './modalVolumes.js'
 import { hostMachineOf } from './reliability.js'
 import { WEIGHTS_SOURCE_ROW, chooseWeightsSource, weightsSourceDefault, weightsSourceWords, type WeightsSource, type WeightsSourceContext } from './weightsSource.js'
 import { huggingfaceStoredTokens, resolveHuggingfaceApiKey } from '../roads/huggingface/huggingfaceAccounts.js'
@@ -79,7 +81,7 @@ export function createHostRoad(options: HostOptions = {}): LlmHostRoad {
     const run = hostRoadRun(options)
     const ports = { options, ask, emit, lifetimeSignal, signal, sessionId, runner, pauseMs }
     const reads = hostRoadReads(run, ports, id => connect(id))
-    const { baseFor, failedRead, readVendor, clients, clientFor, vastClient, bankOptionsFor, vastVolumeRows } = reads
+    const { baseFor, failedRead, readVendor, clients, clientFor, vastClient, modalClient, bankOptionsFor, vastVolumeRows, modalVolumeRows } = reads
     const controls = hostRoadControls(run, ports, reads)
     const { stopped, question, connect, paidPods, paidCount, paidSummary, mark, finish } = controls
     const { cancelWatch, watchRoad } = hostRoadWatches(run, ports, reads, controls)
@@ -165,10 +167,12 @@ export function createHostRoad(options: HostOptions = {}): LlmHostRoad {
             pods = await paidPods()
             volumes = vendorKey('runpod') ? await readVendor('runpod', () => reconcileVolumes(runpodOnly(clientFor('runpod'), 'Fast-load weights disks'), signal), 'volumes').catch((error) => { passedOver(error); return [] }) : []
             vastVolumes = vastClient() ? await vastVolumeRows() : []
+            const modalVolumes = await modalVolumeRows()
             const liveWatches = activeWatches()
-            id = door.startsWith('pod:') ? door.slice(4) : await question({ step: 'paid-pods', title: words.paid, found: paidSummary(pods), willRun: '', keys: vastVolumes.length ? [{ key: 'd', value: 'delete', label: 'delete' }, { key: 'w', value: 'watch', label: 'watch stock' }] : undefined, rows: [...volumes.map(row => ({ value: 'volume:' + row.id, label: volumeLabel(row) })), ...vastVolumes, ...liveWatches.map(row => ({ value: 'watch:' + row.id, label: row.name + ' · ' + row.id + ' · WATCHING ≤ ' + price(row.maxPrice ?? row.price) + ' · Cancel' })), ...pods.map(row => ({ value: paidValue(row), label: paidWords(row) }))] })
+            id = door.startsWith('pod:') ? door.slice(4) : await question({ step: 'paid-pods', title: words.paid, found: paidSummary(pods), willRun: '', keys: vastVolumes.length ? [{ key: 'd', value: 'delete', label: 'delete' }, { key: 'w', value: 'watch', label: 'watch stock' }] : undefined, rows: [...volumes.map(row => ({ value: 'volume:' + row.id, label: volumeLabel(row) })), ...vastVolumes, ...modalVolumes, ...liveWatches.map(row => ({ value: 'watch:' + row.id, label: row.name + ' · ' + row.id + ' · WATCHING ≤ ' + price(row.maxPrice ?? row.price) + ' · Cancel' })), ...pods.map(row => ({ value: paidValue(row), label: paidWords(row) }))] })
           } while (id === 'refresh' && !signal.aborted)
           if (!id) return stopped()
+          if (id.startsWith(MODAL_VOLUME_ROW) || id.startsWith('delete:' + MODAL_VOLUME_ROW)) { const client = modalClient(); if (!client) return stopped(); return modalVolumeDeleteDoor(client, id.slice(id.indexOf(MODAL_VOLUME_ROW) + MODAL_VOLUME_ROW.length), question, signal, emit) }
           if (id.startsWith('volume:') || id.startsWith('delete:volume:')) return volumeDeleteDoor(runpodOnly(clientFor('runpod'), 'Fast-load weights disks'), id.slice(id.indexOf('volume:') + 7), question, signal)
           if (id.startsWith('vastvolume:') || id.startsWith('delete:vastvolume:')) { const client = vastClient(); if (!client) return stopped(); return vastVolumeDeleteDoor(client, id.slice(id.indexOf('vastvolume:') + 11), question, signal, emit) }
           if (id.startsWith('watch:vastvolume:')) {
@@ -469,7 +473,9 @@ function hostRoadReads(run: HostRoadRun, { options, signal, sessionId, runner }:
     }
     return rows
   }
-  return { baseFor, stateFor, failedRead, readVendor, clients, clientFor, vastClient, bankOptionsFor, vastVolumeRows }
+  const modalClient = (): ModalClient | undefined => { if (!vendorKey('modal')) return; const client = clientFor('modal'); return client instanceof ModalClient ? client : undefined }
+  const modalVolumeRows = async (): Promise<{ value: string; label: string }[]> => { const client = modalClient(); return client ? readVendor('modal', () => listModalVolumes(client, signal), 'volumes').catch(passedOverAs([])) : [] }
+  return { baseFor, stateFor, failedRead, readVendor, clients, clientFor, vastClient, modalClient, bankOptionsFor, vastVolumeRows, modalVolumeRows }
 }
 
 function hostRoadControls(run: HostRoadRun, { options, ask, emit, lifetimeSignal, signal, runner, pauseMs }: HostRoadPorts, { baseFor, stateFor, failedRead, readVendor, clients, clientFor, vastClient }: ReturnType<typeof hostRoadReads>) {
@@ -574,7 +580,7 @@ function hostRoadControls(run: HostRoadRun, { options, ask, emit, lifetimeSignal
       const stopRefresh = subscribeHostRecord(run.pod.id, refresh, 1000, refresh)
       let action: string | null
       const control = run.api.controlWords?.(run.pod)
-      try { action = await question({ step: 'pod-controls', title: words.manage, found: run.api.label + ' · ' + run.pod.name + ' · ' + run.pod.id + ' · ' + price(run.pod.cost), willRun: run.pod.family ? 'Cluster nodes and disks bill until Terminate.' : '', rows: [...(run.vendor === 'runpod' && run.record?.provider && run.record.target && run.pod.status === 'RUNNING' && !run.pod.family ? [{ value: 'tune', label: 'Tune · quality, conversations × context, thinking' }] : []), ...(canResume() ? [{ value: 'resume', label: resumeLabel() }] : []), ...(!run.api.capabilities.stop || run.pod.family || run.pod.status === 'EXITED' ? [] : [{ value: 'stop', label: run.api.capabilities.managed ? 'Pause · end compute billing' : words.stopPod }]), { value: 'logs', label: 'Logs' }, { value: 'terminate', label: run.api.capabilities.managed ? 'Terminate · delete the endpoint' : words.terminatePod }, { value: 'close', label: control?.close ?? (run.pod.status === 'EXITED' ? run.api.capabilities.managed ? 'Close · keep the paused endpoint' : words.closePod : run.pod.status === 'RUNNING' ? words.keepPod : 'Close') }] }) } finally { stopRefresh() }
+      try { action = await question({ step: 'pod-controls', title: words.manage, found: run.api.label + ' · ' + run.pod.name + ' · ' + run.pod.id + ' · ' + price(run.pod.cost), willRun: run.pod.family ? 'Cluster nodes and disks bill until Terminate.' : '', rows: [...(run.vendor === 'runpod' && run.record?.provider && run.record.target && run.pod.status === 'RUNNING' && !run.pod.family ? [{ value: 'tune', label: 'Tune · quality, conversations × context, thinking' }] : []), ...(canResume() ? [{ value: 'resume', label: resumeLabel() }] : []), ...(!run.api.capabilities.stop || run.pod.family || run.pod.status === 'EXITED' ? [] : [{ value: 'stop', label: run.api.capabilities.managed ? 'Pause · end compute billing' : words.stopPod }]), { value: 'logs', label: 'Logs' }, { value: 'terminate', label: control?.terminate.row ?? (run.api.capabilities.managed ? 'Terminate · delete the endpoint' : words.terminatePod) }, { value: 'close', label: control?.close ?? (run.pod.status === 'EXITED' ? run.api.capabilities.managed ? 'Close · keep the paused endpoint' : words.closePod : run.pod.status === 'RUNNING' ? words.keepPod : 'Close') }] }) } finally { stopRefresh() }
       refreshRecord()
       if (run.record?.status === 'TERMINATED') return { ok: false, words: run.record.error ?? 'Instance terminated.' }
       if (!action || action === 'close') return { ...(run.saved ?? { ok: true }), words: keepWords(run.pod, run.vendor, run.api) }
@@ -605,7 +611,7 @@ function hostRoadControls(run: HostRoadRun, { options, ask, emit, lifetimeSignal
         continue
       }
       if (!['stop', 'terminate'].includes(action) || action === 'stop' && (run.pod.family || !run.api.capabilities.stop)) continue
-      const confirm = await question({ step: 'pod-confirm', title: run.api.capabilities.managed ? (action === 'stop' ? 'Pause ' : 'Terminate ') + vendorResourceWord(run.vendor) : action === 'stop' ? words.stopPod : words.terminatePod, found: run.pod.name + ' · ' + run.pod.id, willRun: run.api.capabilities.managed ? action === 'stop' ? 'End compute billing. No disk bills.' : 'Permanently delete this ' + vendorResourceWord(run.vendor) + '.' : action === 'stop' ? words.stoppedDisk : run.pod.family ? 'Permanently delete this cluster, all ' + run.pod.family.compute.podCount + ' nodes and everything on their disks.' : run.pod.mounts?.network?.length || run.pod.mounts?.global?.length ? 'Delete this pod. Attached weights disks bill separately; choose keep or delete next.' : run.vendor === 'runpod' ? 'Permanently delete this pod and everything on its volume disk.' : 'Permanently delete this ' + run.api.label + ' instance and everything on its disk.', rows: [{ value: action, label: 'Confirm ' + action }, { value: 'cancel', label: words.cancel }] })
+      const confirm = await question({ step: 'pod-confirm', title: run.api.capabilities.managed ? (action === 'stop' ? 'Pause ' : 'Terminate ') + vendorResourceWord(run.vendor) : action === 'stop' ? words.stopPod : words.terminatePod, found: run.pod.name + ' · ' + run.pod.id, willRun: run.api.capabilities.managed ? action === 'stop' ? 'End compute billing. No disk bills.' : control?.terminate.words ?? 'Permanently delete this ' + vendorResourceWord(run.vendor) + '.' : action === 'stop' ? words.stoppedDisk : run.pod.family ? 'Permanently delete this cluster, all ' + run.pod.family.compute.podCount + ' nodes and everything on their disks.' : run.pod.mounts?.network?.length || run.pod.mounts?.global?.length ? 'Delete this pod. Attached weights disks bill separately; choose keep or delete next.' : run.vendor === 'runpod' ? 'Permanently delete this pod and everything on its volume disk.' : 'Permanently delete this ' + run.api.label + ' instance and everything on its disk.', rows: [{ value: action, label: 'Confirm ' + action }, { value: 'cancel', label: words.cancel }] })
       if (confirm !== action || lifetimeSignal.aborted) continue
       const volumeId = keptDiskForPod(run.pod, run.record)
       const weightsChoice = action === 'terminate' ? await terminateVolumeChoice(volumeId, question, signal) : 'keep'
@@ -648,7 +654,7 @@ function hostRoadControls(run: HostRoadRun, { options, ask, emit, lifetimeSignal
           }
         }
         const spent = hostSpendSoFar([{ status: 'RUNNING', cost: run.pod.cost, startedAt: run.pod.startedAt, createdAt: run.pod.createdAt }])
-        const endedWords = (run.api.capabilities.managed ? vendorResourceWord(run.vendor) + ' terminated · no compute bills.' : words.terminatedPod.replace(/\.$/, '') + ' · ~$' + spent.toFixed(2) + ' + storage.') + restoreNote + unregisterNote
+        const endedWords = (control ? control.terminate.ended + '.' : run.api.capabilities.managed ? vendorResourceWord(run.vendor) + ' terminated · no compute bills.' : words.terminatedPod.replace(/\.$/, '') + ' · ~$' + spent.toFixed(2) + ' + storage.') + restoreNote + unregisterNote
         emit({ title: words.manage, words: endedWords, host: { id: run.pod.id, managed: run.api.capabilities.managed, stateWords: run.api.stateWords?.({ status: 'TERMINATED', cost: run.pod.cost }).words, price: 0, startedAt: run.pod.createdAt, status: 'TERMINATED' } })
         return { ...(run.saved ?? { ok: true }), words: endedWords }
       }
