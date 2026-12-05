@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { delimiter, join } from 'node:path'
+import { basename, delimiter, join } from 'node:path'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
@@ -117,6 +117,16 @@ for (const [shim, key, extension] of [['dart', 'dart', '.dart'], ['kotlin-debug-
   rmSync(shimPath(shim))
   process.env.PATH = emptyBin
 }
+check(`elixir: the release's own launcher on PATH (${process.platform === 'win32' ? 'debug_adapter.bat' : 'debug_adapter.sh'}) wakes the row`, (() => {
+  const launcher = join(shimBin, process.platform === 'win32' ? 'debug_adapter.bat' : 'debug_adapter.sh')
+  writeFileSync(launcher, process.platform === 'win32' ? '@echo off\r\nexit /b 0\r\n' : '#!/bin/sh\nexit 0\n')
+  if (process.platform !== 'win32') chmodSync(launcher, 0o755)
+  process.env.PATH = shimBin
+  const spec = dap.resolveAdapter('elixir')
+  rmSync(launcher)
+  process.env.PATH = emptyBin
+  return spec !== null && spec.command === basename(launcher)
+})())
 check('dart launches the SDK\'s own adapter verb', (() => {
   plantShim('dart')
   process.env.PATH = shimBin
