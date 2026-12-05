@@ -38,7 +38,7 @@ try {
     const target = join(scratch, 'target')
     const link = join(scratch, 'link')
     mkdirSync(target)
-    symlinkSync(target, link)
+    symlinkSync(target, link, 'junction')
     process.chdir(link)
     const owner = new SessionIdentityOwner()
     check('started through a linked folder, it holds the folder the link leads to', owner.cwd === realpathSync(target) && owner.originalCwd === owner.cwd && owner.projectRoot === owner.cwd, `${owner.cwd} against ${realpathSync(target)}`)

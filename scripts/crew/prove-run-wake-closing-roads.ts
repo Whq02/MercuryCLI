@@ -115,7 +115,7 @@ async function counted(): Promise<void> {
     const last = waits.lastIndexOf(all)
     tally.check('eight seats parked on the poster, the poster posted, and each seat was resumed with the post', !expired && code === 0 && seats.every(name => fixture.requests.some(req => opens(name)(req) && woken(req))), JSON.stringify({ code, expired, asked: fixture.requests.map(req => `${req.opening.trim().slice(8)}:${req.step}${woken(req) ? 'w' : ''}`), errors: fixture.requests.flatMap(req => req.results.filter(result => result.isError).map(result => result.text.slice(0, 200))), stderr: stderr.slice(-300) }))
     tally.check('the run waited on the poster alone, then on all nine', last > 0 && waits.includes(1), JSON.stringify(waits))
-    tally.check('no waiting row counts fewer than the seats the post woke', last > 0 && waits[last - 1] === 1, JSON.stringify(waits))
+    tally.check('no waiting row counts fewer than the seats the post woke', waits.includes(1) && waits.slice(waits.indexOf(1) + 1).find(count => count > 1) === all, JSON.stringify(waits))
   } finally { await fixture.close() }
 }
 

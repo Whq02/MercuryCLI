@@ -215,14 +215,15 @@ console.log('native-core T6 — renderer-root lifecycle contract')
 
 {
   const repoRoot = resolve(import.meta.dir, '../..')
+  const importRoot = repoRoot.replaceAll('\\', '/')
   const dir = mkdtempSync(join(tmpdir(), 'native-core-root-'))
-  symlinkSync(join(repoRoot, 'node_modules'), join(dir, 'node_modules'))
+  symlinkSync(join(repoRoot, 'node_modules'), join(dir, 'node_modules'), 'junction')
   const childPath = join(dir, 'teardown-child.ts')
   writeFileSync(childPath, `
 import { EventEmitter } from 'node:events'
 import * as React from 'react'
-import ScreenInstance from '${repoRoot}/src/screen/renderer/screenInstance.js'
-import { Text } from '${repoRoot}/src/screen/themedRenderer.js'
+import ScreenInstance from '${importRoot}/src/screen/renderer/screenInstance.js'
+import { Text } from '${importRoot}/src/screen/themedRenderer.js'
 class FakeStdout extends EventEmitter {
   isTTY = true; columns = ${COLS}; rows = ${ROWS}; writes: string[] = []
   write(s: string): boolean { this.writes.push(s); return true }

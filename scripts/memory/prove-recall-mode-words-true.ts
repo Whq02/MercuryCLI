@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -43,7 +43,8 @@ if (!built || !existsSync(cachedDefault)) {
 
 const artifactModels = join(SCRATCH, 'artifact-models')
 mkdirSync(artifactModels, { recursive: true })
-symlinkSync(cachedDefault, join(artifactModels, defaultModel.file))
+if (process.platform === 'win32') copyFileSync(cachedDefault, join(artifactModels, defaultModel.file))
+else symlinkSync(cachedDefault, join(artifactModels, defaultModel.file))
 
 const reset = (spec: string | null): void => {
   process.env[NATIVE_PACK_DIR_FLAG] = PACK_DIR
