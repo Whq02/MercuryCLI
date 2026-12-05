@@ -317,7 +317,7 @@ function addFlowKeys(ctx: LoginsFlowContext, current: Extract<OpenFlowState, { k
   }
   if (busy) return;
   if (add.step === 'confirm') {
-    if (key.upArrow || key.downArrow) setFlow({ ...current, confirmSel: current.confirmSel === 0 ? 1 : 0 });
+    if (key.upArrow || key.downArrow || key.wheelUp || key.wheelDown) setFlow({ ...current, confirmSel: current.confirmSel === 0 ? 1 : 0 });
     else if (key.return) apply(addEndpointConfirm(add, UNNAMED_CONFIRM_ROWS[current.confirmSel]!.value));
     return;
   }
@@ -373,7 +373,8 @@ function hostFlowKeys(ctx: LoginsFlowContext, current: Extract<OpenFlowState, { 
   }
   const rows = hostCardPicksAddress(host) ? hostAddressRows(found) : host.step === 'confirm' ? [...UNNAMED_CONFIRM_ROWS] : null;
   if (rows !== null) {
-    if (key.upArrow || key.downArrow) setFlow({ ...current, sel: (current.sel + (key.upArrow ? rows.length - 1 : 1)) % rows.length });
+    const up = key.upArrow || key.wheelUp;
+    if (up || key.downArrow || key.wheelDown) setFlow({ ...current, sel: (current.sel + (up ? rows.length - 1 : 1)) % rows.length });
     else if (key.return) apply(host.step === 'confirm' ? hostCardConfirm(host, rows[current.sel]!.value) : hostCardChoose(host, rows[current.sel]!.value));
     return;
   }
@@ -395,7 +396,7 @@ function endpointFlowKeys(ctx: LoginsFlowContext, current: Extract<OpenFlowState
     else closeFlow();
     return;
   }
-  if (key.upArrow || key.downArrow) {
+  if (key.upArrow || key.downArrow || key.wheelUp || key.wheelDown) {
     setFlow({ ...current, sel: current.sel === 0 ? 1 : 0 });
     return;
   }

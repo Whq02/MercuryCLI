@@ -332,6 +332,29 @@ try {
     ownEndpoint.push(KEY.enter)
     check("80x24: a user's own endpoint card is drawn with its two choices", await waitFor(() => flatPopup(ownEndpoint.screen()).includes('Change the key') && flatPopup(ownEndpoint.screen()).includes('Remove this endpoint'), 3000), ownEndpoint.screen())
   } finally { ownEndpoint.unmount() }
+
+  console.log('\n7 · with the mouse handed back, ↑↓ arrive as wheel steps and still move the pick of every card of these rows')
+  const wheelDown = KEY.down
+  const wheelUp = KEY.up
+  const wheeled = await mountOffscreen(shell(React.createElement(BootLoginsScreen as never, { onClose: () => {}, family: 'compat/novita', fullScene: { columns: 120, rows: 40 } })), 120, 40)
+  try {
+    await waitFor(() => /[❯▸] *Novita/.test(wheeled.screen()), 3000)
+    wheeled.push(KEY.enter)
+    await waitFor(() => flatPane(wheeled.screen()).includes('which address?'), 3000)
+    wheeled.push(wheelDown)
+    check("↓ as a wheel step moves the host card's address pick", await waitFor(() => flatPane(wheeled.screen()).includes(`❯ ${novitaOther}`), 3000), flatPane(wheeled.screen()))
+    wheeled.push(wheelUp)
+    check('↑ as a wheel step moves it back', await waitFor(() => flatPane(wheeled.screen()).includes(`❯ ${keyHostById('novita')!.baseUrl}`), 3000), flatPane(wheeled.screen()))
+    wheeled.push(KEY.esc)
+  } finally { wheeled.unmount() }
+  const wheeledEndpoint = await mountOffscreen(shell(React.createElement(BootLoginsScreen as never, { onClose: () => {}, family: 'compat/lab', fullScene: { columns: 120, rows: 40 } })), 120, 40)
+  try {
+    await waitFor(() => /[❯▸] *lab \(lab\)/.test(wheeledEndpoint.screen()), 3000)
+    wheeledEndpoint.push(KEY.enter)
+    await waitFor(() => flatPane(wheeledEndpoint.screen()).includes('❯ Change the key'), 3000)
+    wheeledEndpoint.push(wheelDown)
+    check("↓ as a wheel step moves the endpoint card's rows", await waitFor(() => flatPane(wheeledEndpoint.screen()).includes('❯ Remove this endpoint'), 3000), flatPane(wheeledEndpoint.screen()))
+  } finally { wheeledEndpoint.unmount() }
 } finally {
   globalThis.fetch = fetchBefore
   server.stop(true)
