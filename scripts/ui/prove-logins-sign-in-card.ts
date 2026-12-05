@@ -232,7 +232,7 @@ try {
       await press(chat, KEY.esc)
       await press(chat, KEY.esc)
       standIns.serve(snowflakeStandIn)
-      await type(chat, '/snowflake')
+      await type(chat, 'snowflake')
       await press(chat, KEY.enter)
       await lists(chat, 'Snowflake account identifier or account URL')
       await press(chat, snowflakeStandIn.typed!.account!)
