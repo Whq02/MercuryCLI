@@ -178,7 +178,7 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
     const port = seam.port ?? 8080
     const sleeps = engine.flags.has(LLAMA_SLEEP_FLAG)
     yield line('start', 'waiting', `serves on 127.0.0.1:${port}${sleeps ? ', ' + idleWords : ''}`)
-    const sizing: GgufSizing = { machineBytes: io.totalMemoryBytes, platform: io.platform, machine, ...(engine.build !== undefined ? { build: engine.build } : {}) }
+    const sizing: GgufSizing = { machineBytes: io.totalMemoryBytes, platform: io.platform, machine }
     current = 'model'
     let model: GgufModel
     if (pick.kind === 'found') {

@@ -63,15 +63,15 @@ there is a real choice:
   GPU. The build named is the first tagged llama.cpp release that holds the
   name; a build made between two release tags is judged by the later one, so it
   can be called too old when it already knows the name.
-- **the window**: for `qwen4exp` files on llama.cpp b12977, Mercury works the
-  fit out from the file itself: the weights, both attention caches, the
-  recurrent state, the compute buffer and the vision projector, with 1 GiB to
-  spare. The model gets the window it was trained for when the machine can hold
-  it, with an 8-bit or 4-bit cache where full precision does not fit, and the
-  line says which; smaller windows are offered beside it. Other files keep the
-  largest fitting 32k, 64k or 128k rung (256k only when you pin it in
+- **the window**: for `qwen4exp` files, on whichever llama.cpp loads them,
+  Mercury works the fit out from the file itself: the weights, both attention
+  caches, the recurrent state, the compute buffer and the vision projector, with
+  1 GiB to spare. The model gets the window it was trained for when the machine
+  can hold it, with an 8-bit or 4-bit cache where full precision does not fit,
+  and the line says which; smaller windows are offered beside it. Other files
+  keep the largest fitting 32k, 64k or 128k rung (256k only when you pin it in
   `/config`), and the row says the larger windows are worked out for `qwen4exp`
-  on b12977 only.
+  only.
 - **start it**: the server listens only on `127.0.0.1:8080`, and an occupied
   port is not replaced. When less memory is free than the window needs, the
   line says how much it needs and how much is free, and the start goes on while

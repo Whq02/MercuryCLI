@@ -21,8 +21,7 @@ const GGUF_CACHE_TYPES = ['f16', 'q8_0', 'q4_0'] as const
 type GgufCacheType = (typeof GGUF_CACHE_TYPES)[number]
 export const GGUF_CACHE_WORDS: Readonly<Record<GgufCacheType, string>> = { f16: 'at full precision', q8_0: 'with an 8-bit cache', q4_0: 'with a 4-bit cache' }
 export const GGUF_DERIVED_ARCHITECTURES: readonly string[] = ['qwen4exp']
-export const GGUF_DERIVED_BUILDS: readonly number[] = [12977]
-export const GGUF_FIT_REACH_WORDS = `larger windows are worked out for ${GGUF_DERIVED_ARCHITECTURES.join(', ')} on llama.cpp ${GGUF_DERIVED_BUILDS.map(build => 'b' + build).join(', ')} only`
+export const GGUF_FIT_REACH_WORDS = `larger windows are worked out for ${GGUF_DERIVED_ARCHITECTURES.join(', ')} only`
 const GGUF_INPUT_TENSORS: readonly string[] = ['token_embd.', 'per_layer_token_embd.']
 export const GGUF_LAZY_TENSOR = 'per_layer_token_embd'
 

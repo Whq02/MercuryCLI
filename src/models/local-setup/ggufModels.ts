@@ -11,11 +11,11 @@ import { cappedLocalWindowFit } from '../roads/local/localWindow.js'
 import { gibWords, kvGeometryOf, tokensWords } from '../local-server/localServerMemory.js'
 import { defaultMachineTruth } from '../local-server/localServerTruth.js'
 import { errorMessage, isENOENT } from '../../platform/errors/errors.js'
-import { GGUF_DERIVED_ARCHITECTURES, GGUF_DERIVED_BUILDS, GGUF_FIT_MARGIN_BYTES, GGUF_FIT_REACH_WORDS, ggufDerivedFit, ggufFitRowWords, ggufTodayStartNeed, type GgufFit, type GgufFitOption, type GgufHeader, type GgufMachine } from './ggufFit.js'
+import { GGUF_DERIVED_ARCHITECTURES, GGUF_FIT_MARGIN_BYTES, GGUF_FIT_REACH_WORDS, ggufDerivedFit, ggufFitRowWords, ggufTodayStartNeed, type GgufFit, type GgufFitOption, type GgufHeader, type GgufMachine } from './ggufFit.js'
 
 export interface GgufModel { recipe: HostRecipe; header?: GgufHeader; headers?: GgufHeader[]; projector?: GgufHeader; fit?: LocalWindowFit; derived?: GgufFit; todayNeedBytes?: number; folder?: string; words: string; error?: string }
 interface GgufPlan { window: number; cache: string; fits: boolean; needBytes: number; takesBytes: number; words: string }
-export interface GgufSizing { machineBytes: number; platform: NodeJS.Platform; machine?: GgufMachine; build?: number }
+export interface GgufSizing { machineBytes: number; platform: NodeJS.Platform; machine?: GgufMachine }
 export const GGUF_PROJECTOR = /(^|\/)mmproj[^/]*\.gguf$/i
 export const ggufModelName = (recipe: HostRecipe): string => basename(recipe.weightFile!).replace(/-00001-of-\d{5}\.gguf$/i, '').replace(/\.gguf$/i, '')
 export function ggufRowName(recipe: HostRecipe): string {
@@ -37,7 +37,7 @@ function ggufFit(recipe: HostRecipe, header: GgufHeader, machineBytes: number, p
   return cappedLocalWindowFit(fitLocalWindow({ name: ggufModelName(recipe), weightsBytes: recipe.weightsGb * 1e9, geometry, trainedMax, machineBytes, usableBytes: defaultMachineTruth(platform, machineBytes).usableMemoryBytes, cacheType: 'f16', slots: 1 }))
 }
 
-const ggufReaches = (header: GgufHeader | undefined, sizing: GgufSizing): boolean => sizing.machine !== undefined && header?.architecture !== undefined && GGUF_DERIVED_ARCHITECTURES.includes(header.architecture) && sizing.build !== undefined && GGUF_DERIVED_BUILDS.includes(sizing.build)
+const ggufReaches = (header: GgufHeader | undefined, sizing: GgufSizing): boolean => sizing.machine !== undefined && header?.architecture !== undefined && GGUF_DERIVED_ARCHITECTURES.includes(header.architecture)
 
 export function ggufDraftHeadOnly(headers: readonly GgufHeader[]): boolean {
   const nextn = headers[0]?.kv[headers[0].architecture + '.nextn_predict_layers']
@@ -125,8 +125,8 @@ export async function folderGgufModel(recipe: HostRecipe, directory: string, siz
   return { ...ggufModelRow(recipe, headers, sizing, undefined, projector), folder: directory }
 }
 
-export async function bankGgufModel(recipe: HostRecipe, folder: string, machineBytes: number, platform: NodeJS.Platform, more: { signal?: AbortSignal; machine?: GgufMachine; build?: number } = {}): Promise<GgufModel> {
-  return folderGgufModel(recipe, bankModelPath(folder, recipe), { machineBytes, platform, ...(more.machine !== undefined ? { machine: more.machine } : {}), ...(more.build !== undefined ? { build: more.build } : {}) }, more.signal)
+export async function bankGgufModel(recipe: HostRecipe, folder: string, machineBytes: number, platform: NodeJS.Platform, more: { signal?: AbortSignal; machine?: GgufMachine } = {}): Promise<GgufModel> {
+  return folderGgufModel(recipe, bankModelPath(folder, recipe), { machineBytes, platform, ...(more.machine !== undefined ? { machine: more.machine } : {}) }, more.signal)
 }
 
 export function withProjector(recipe: HostRecipe, file: HfFile): HostRecipe {
