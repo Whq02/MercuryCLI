@@ -70,13 +70,14 @@ import {
   hasGptServedWindowSuffix,
   stripGptServedWindowSuffix,
 } from '../../../models/roads/openai/openaiCatalogue.js'
-import type { ModelChoice } from '../../../screen/model-picker/choice.js'
-import { chordKeys, filterKeys, navigationKeys, tensorFoldKeys, windowTypingKeys, type PickerKeys } from '../../../screen/model-picker/keys.js'
+import type { ModelChoice, PickerFrame } from '../../../screen/model-picker/choice.js'
+import { chordKeys, filterKeys, frameChordKeys, navigationKeys, tensorFoldKeys, windowTypingKeys, type PickerKeys } from '../../../screen/model-picker/keys.js'
 import { focusedGptFacts } from '../../../screen/model-picker/focus.js'
-import { pickerGeometry } from '../../../screen/model-picker/geometry.js'
+import { FRAMED_COMPACT_BELOW_ROWS, pickerGeometry } from '../../../screen/model-picker/geometry.js'
 import { pickerActs, pickerCursor } from '../../../screen/model-picker/moves.js'
 import { pickerLineRenderer } from '../../../screen/model-picker/renderLine.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
+import { FramedPickerBody, useFramedFoldSync, useFramedFolds, useFramePublish } from '../../../screen/model-picker/frame.js'
 
 export { fmtCtx } from '../../../screen/model-picker/choice.js'
 export type { ModelChoice } from '../../../screen/model-picker/choice.js'
@@ -117,6 +118,7 @@ type Props = {
   onTensorFold?: (act: TensorFoldAct) => void
   recentAt?: (group: string) => number | undefined
   hint?: string
+  frame?: PickerFrame
 }
 
 
@@ -134,7 +136,7 @@ function placeTensorFoldGroups(groups: PickerGroup<ModelChoice>[], opts: { top?:
   return host === undefined || at < 0 ? ordered : [...rest.slice(0, at + 1), host, ...rest.slice(at + 1)]
 }
 
-export function MercuryModelPicker({ models: given, current = 'opus-4-8', ctxPct = 62, efforts, effort, onEffort, onSelect, onClose, notice, pendingNext, headings: givenHeadings, topGroup, expandRows, initialFilter, view = 'model', live, tensorfold, onTensorFold, recentAt, hint }: Props): React.ReactNode {
+export function MercuryModelPicker({ models: given, current = 'opus-4-8', ctxPct = 62, efforts, effort, onEffort, onSelect, onClose, notice, pendingNext, headings: givenHeadings, topGroup, expandRows, initialFilter, view = 'model', live, tensorfold, onTensorFold, recentAt, hint, frame }: Props): React.ReactNode {
   const surfaceRef = useElevatedSurface()
   useMount(() => {
     markTransitionEnd('picker-open')
@@ -192,13 +194,16 @@ export function MercuryModelPicker({ models: given, current = 'opus-4-8', ctxPct
   }
   const seatGroup = (candidates: readonly PickerGroup<ModelChoice>[]): string | undefined =>
     candidates.find(group => TENSORFOLD_GROUPS.includes(group.group) && group.rows.some(row => row.id === currentRow && row.action !== true))?.group
+  const framed = frame !== undefined
+  const framedGroups = frame?.groups.join('\n')
   const groups = React.useMemo(() => {
     const grouped = groupPickerRows(listed)
+    if (frame !== undefined) return frame.groups.map(group => grouped.find(entry => entry.group === group) ?? { group, rows: [], doors: [] })
     if (tf === undefined) return grouped
     const seat = seatGroup(grouped)
     const lead = seat ?? topGroup
     return placeTensorFoldGroups(grouped, { ...(lead !== undefined ? { top: lead } : {}), ...(recentAt !== undefined ? { recentAt } : {}) })
-  }, [listed, tf, currentRow, topGroup, recentAt])
+  }, [listed, tf, currentRow, topGroup, recentAt, framedGroups])
   const top = seatGroup(groups) ?? topGroup ?? groups[0]?.group
   const keyOfId = (id: string): string | undefined => {
     const own = listed.find(m => m.id === id && isModelRow(m))
@@ -212,7 +217,9 @@ export function MercuryModelPicker({ models: given, current = 'opus-4-8', ctxPct
   }
   const currentKey = keyOfId(currentRow)
   const pendingKey = pendingNext === undefined ? undefined : keyOfId(pendingNext)
+  const framedFolds = useFramedFolds(frame)
   const [folds, setFolds] = useState<Record<string, FoldState>>(() => {
+    if (framedFolds !== undefined) return framedFolds
     const initial = initialPickerFolds(groups, top, currentKey, tensorfold === undefined ? [] : tensorFoldFoldedOnOpen(tensorfold, view))
     for (const group of groups) {
       if (group.door === undefined || group.rows.some(m => rowKey(m) === currentKey)) continue
@@ -221,6 +228,7 @@ export function MercuryModelPicker({ models: given, current = 'opus-4-8', ctxPct
     if (view === 'tensorfold' && initial[TENSORFOLD_MODEL_GROUP] !== 'folded') initial[TENSORFOLD_MODEL_GROUP] = 'full'
     return initial
   })
+  useFramedFoldSync(framedFolds, setFolds)
   const [filter, setFilter] = useState(initialFilter ?? '')
   const [filterFocus, setFilterFocus] = useState((initialFilter ?? '') !== '')
   const filtering = filter.trim() !== ''
@@ -232,29 +240,31 @@ export function MercuryModelPicker({ models: given, current = 'opus-4-8', ctxPct
   const slot = useModalOrTerminalSize({ rows: termRows, columns: cols })
   const popup = React.useContext(PopupFrameContext)
   const panelWidth = Math.min(popup?.width ?? slot.columns, panelWidthFor(slot.columns, MODEL_PICKER_PANEL))
-  const inner = panelWidth - 4
-  const columns = pickerColumns(inner - 4)
+  const inner = frame === undefined ? panelWidth - 4 : frame.width
+  const columns = frame === undefined ? pickerColumns(inner - 4) : frame.columns(inner - 4)
   const narrowId = columns.id < 20
-  if (slot.rows < 20 && narrowId) columns.id = Math.max(0, columns.id - 1)
+  if (frame === undefined && slot.rows < 20 && narrowId) columns.id = Math.max(0, columns.id - 1)
   const totalLines = lines.length
-  const availRows = slot.rows
-  const compact = availRows < 20
+  const availRows = frame === undefined ? slot.rows : frame.rows
+  const compact = frame === undefined ? availRows < 20 : availRows < FRAMED_COMPACT_BELOW_ROWS
   const shedMeters = availRows < 13
   const landing = ((): number => {
-    const at = currentKey === undefined ? -1 : lines.findIndex(line => line.kind === 'row' && line.key === currentKey)
+    const landingKey = frame === undefined ? currentKey : frame.landing
+    const at = landingKey === undefined ? -1 : lines.findIndex(line => line.kind === 'row' ? line.key === landingKey : framed && line.kind === 'heading' && 'heading:' + line.group === landingKey)
     if (at >= 0) return at
     const served = view === 'tensorfold' ? lines.findIndex(line => line.kind === 'row' && line.row.tensorfold !== undefined && line.row.action !== true) : -1
     if (served >= 0) return served
     const first = firstRowIndex(lines)
     return first >= 0 ? first : Math.max(0, lines.findIndex(line => isCursorStop(line)))
   })()
+  const touched = React.useRef(false)
   const [cursor, setI] = useState(landing)
   const [lineSnapshot, setLineSnapshot] = useState({ listed, lines })
   const [ctxNotice, setCtxNotice] = useState<string | null>(null)
   let i = Math.min(cursor, Math.max(0, totalLines - 1))
   if (!isCursorStop(lines[i])) i = nextStop(lines, i, 1) !== i ? nextStop(lines, i, 1) : nextStop(lines, i, -1)
   if (lineSnapshot.lines !== lines) {
-    if (lineSnapshot.listed !== listed) {
+    if (framed && !touched.current) { i = landing; setI(landing) } else if (lineSnapshot.listed !== listed) {
       const prior = lineSnapshot.lines[Math.min(cursor, Math.max(0, lineSnapshot.lines.length - 1))]
       const priorKey = prior?.kind === 'row' ? prior.key : prior?.kind === 'heading' || prior?.kind === 'more' ? `${prior.kind}:${prior.group}` : undefined
       const moved = lines.findIndex(line => (line.kind === 'row' ? line.key : line.kind === 'heading' || line.kind === 'more' ? `${line.kind}:${line.group}` : '') === priorKey)
@@ -268,7 +278,6 @@ export function MercuryModelPicker({ models: given, current = 'opus-4-8', ctxPct
     }
     setLineSnapshot({ listed, lines })
   }
-  const touched = React.useRef(false)
   const [tfSeat, setTfSeat] = useState(() => seatGroup(groups))
   const seatNow = seatGroup(groups)
   if (seatNow !== undefined && seatNow !== tfSeat) {
@@ -319,20 +328,21 @@ export function MercuryModelPicker({ models: given, current = 'opus-4-8', ctxPct
     }
   })()
   const { selectRow, setFilterText, setFold } = pickerCursor({ setI, setCtxNotice, setWindowTyping, setTfTyping, setTfConfirm, lines, setContext1m, ctxStateOf, groups, folds, setFolds, fullRowsOf, setFilter, focusedModel, currentKey, filter })
-  const { stepWindow, groupHidden, commitCurrent } = pickerActs({ setTfWindows, setTfConfirm, setTfTyping, onSelect, onTensorFold, lines, i, filtering, setFold, setCtxNotice, context1m, focusedGptToggle })
+  const { stepWindow, groupHidden, commitCurrent } = pickerActs({ setTfWindows, setTfConfirm, setTfTyping, onSelect, onTensorFold, lines, i, filtering, setFold, setCtxNotice, context1m, focusedGptToggle, headings })
   const pastOpenEvent = useOpenEventGate()
-  const overlayToken = useRegisterOverlay('model-picker', true)
+  const overlayToken = useRegisterOverlay('model-picker', !framed)
   useInput((input, key, event) => {
     touched.current = true
     const rowAxis = decodeNavKey(input, key, { orientation: 'vertical', hierarchy: true, tabFocus: true })
-    const keys: PickerKeys = { rowAxis, tfTyping, setTfTyping, listed, onTensorFold, tfConfirm, setTfConfirm, focusedTf, filtering, stepWindow, filterFocus, pastOpenEvent, windowTyping, setWindowTyping, focusedLocal, setWindowStamp, overlayToken, filter, setFilterText, onClose, setFilterFocus, selectRow, lines, i, commitCurrent, setFold, folds, groupHidden, focusedSupports1m, setContext1m, focusedGptWindow, context1m, setCtxNotice, focusedNative1m, focusedLocalCycles, focusedModel, focusedHeading, hasEffort, onEffort, efforts, ei }
+    const keys: PickerKeys = { rowAxis, tfTyping, setTfTyping, listed, onTensorFold, tfConfirm, setTfConfirm, focusedTf, filtering, stepWindow, filterFocus, pastOpenEvent, windowTyping, setWindowTyping, focusedLocal, setWindowStamp, overlayToken: framed ? null : overlayToken, filter, setFilterText, onClose, setFilterFocus, selectRow, lines, i, commitCurrent, setFold, folds, groupHidden, focusedSupports1m, setContext1m, focusedGptWindow, context1m, setCtxNotice, focusedNative1m, focusedLocalCycles, focusedModel, focusedHeading, hasEffort, onEffort, efforts, ei, frameChords: frame?.chords, onSelect }
     if (tensorFoldKeys(input, key, event, keys)) return
     if (windowTypingKeys(input, key, event, keys)) return
+    if (framed && frameChordKeys(input, key, event, keys)) return
     if (navigationKeys(event, keys)) return
-    if (chordKeys(input, key, event, keys)) return
+    if (!framed && chordKeys(input, key, event, keys)) return
     filterKeys(input, key, event, keys)
   })
-  const { cardWidth, tagWidth, reasonLines, pendingLine, localWindowLine, noticeInk, noticeLines, liveLine, shedPageHint, shedEffort, paintBudget, markersOn, headingAbove, windowPaint, win } = pickerGeometry({ inner, lines, compact, i, focusedModel, listed, currentRow, current, pendingNext, focusedLocal, windowTyping, tokens, ctxNotice, notice, panelView, live, shedMeters, hasEffort, efforts, effort, availRows, localOffer, totalLines })
+  const { cardWidth, tagWidth, reasonLines, pendingLine, localWindowLine, noticeInk, noticeLines, liveLine, shedPageHint, shedEffort, paintBudget, markersOn, headingAbove, windowPaint, win } = pickerGeometry({ inner, lines, compact, i, focusedModel, listed, currentRow, current, pendingNext, focusedLocal, windowTyping, tokens, ctxNotice, notice, panelView, live, shedMeters, hasEffort, efforts, effort, availRows, localOffer, totalLines, framed: frame === undefined ? undefined : { note: frame.note !== undefined } })
   usePopupListPaging(i, totalLines, win.end - win.start, target => selectRow(isCursorStop(lines[target]) ? target : nextStop(lines, target, target > i ? 1 : -1)), windowTyping === null)
   const pinnedHeading = headingAbove(win)
   const slack = win.above > 0 || win.below > 0 ? Math.max(0, paintBudget - windowPaint(win)) : 0
@@ -367,7 +377,9 @@ export function MercuryModelPicker({ models: given, current = 'opus-4-8', ctxPct
     },
     inner,
   )
-  const renderLine = pickerLineRenderer({ i, headings, inner, selectRow, commitCurrent, TERRA, tokens, compact, narrowId, cardWidth, tagWidth, stateWordOf, focusedSupports1m, focusedGptToggle, context1m, columns, listed: lines.flatMap(line => (line.kind === 'row' ? [line.row.id] : [])) })
+  useFramePublish({ frame, focusedLine, headings, filterFocus, filtering, filter })
+  const renderLine = pickerLineRenderer({ i, headings, inner, selectRow, commitCurrent, TERRA, tokens, compact, narrowId, cardWidth, tagWidth, stateWordOf, focusedSupports1m, focusedGptToggle, context1m, columns, listed: lines.flatMap(line => (line.kind === 'row' ? [line.row.id] : [])), framed })
+  if (frame !== undefined) return <FramedPickerBody frame={frame} inner={inner} filter={filter} filterFocus={filterFocus} onFocus={() => setFilterFocus(true)} accent={TERRA} compact={compact} markersOn={markersOn} win={win} pinnedHeading={pinnedHeading} slack={slack} lines={lines} renderLine={renderLine} />
   return (
     <Box flexDirection="column" alignItems={modelPickerCentred() ? 'center' : 'flex-start'}>
     <Box ref={surfaceRef} flexDirection="column" borderStyle="round" borderColor={tokens.borderStrong} paddingX={1} width={panelWidth} flexShrink={0}>
