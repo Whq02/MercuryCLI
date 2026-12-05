@@ -303,7 +303,8 @@ async function ensureLocalRecord(model: string): Promise<void> {
   if (declaredRouteOf(model) !== 'local' || localServerKind(model) !== undefined) return
   try {
     const { refreshLocalDiscovery } = await import('../../models/roads/local/localDiscovery.js')
-    await refreshLocalDiscovery()
+    const pass = await refreshLocalDiscovery({ force: true })
+    if (pass.deadlineMet && localServerKind(model) === undefined) await refreshLocalDiscovery({ force: true })
   } catch (error) {
     passedOver(error)
   }
