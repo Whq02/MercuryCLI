@@ -307,6 +307,31 @@ try {
       picking.unmount()
     }
   }
+
+  console.log('\n6 · at 80 columns the boot face draws every card of these rows and its receipt')
+  doorOpens = false
+  const narrowFace = async (focus: string) => await mountOffscreen(shell(React.createElement(BootLoginsScreen as never, { onClose: () => {}, family: focus, fullScene: { columns: 80, rows: 24 } })), 80, 24)
+  const narrow = await narrowFace('compat/deepinfra')
+  try {
+    await waitFor(() => /[❯▸] *DeepInfra — API key/.test(narrow.screen()), 3000)
+    narrow.push(KEY.enter)
+    check('80x24: the host card is drawn, its key line and its field', await waitFor(() => flatPopup(narrow.screen()).includes(todayLine) && flatPopup(narrow.screen()).includes('Key: ▌'), 3000), narrow.screen())
+    await type(narrow, 'proof-deepinfra-key')
+    check('80x24: what is typed shows as dots in the field', await waitFor(() => /Key: •+▌/.test(flatPopup(narrow.screen())), 3000) && !narrow.screen().includes('proof-deepinfra-key'), narrow.screen())
+    narrow.push(KEY.enter)
+    check('80x24: the receipt is drawn', await waitFor(() => flatPopup(narrow.screen()).includes('DeepInfra API key stored for compat/deepinfra'), 5000), narrow.screen())
+    narrow.push(KEY.enter)
+    await painted(120)
+    await type(narrow, '/add an')
+    narrow.push(KEY.enter)
+    check('80x24: the add-endpoint card is drawn, its address line and its field', await waitFor(() => flatPopup(narrow.screen()).includes("The server's address") && flatPopup(narrow.screen()).includes('Address: ▌'), 3000), narrow.screen())
+  } finally { narrow.unmount() }
+  const ownEndpoint = await narrowFace('compat/lab')
+  try {
+    await waitFor(() => /[❯▸] *lab \(lab\)/.test(ownEndpoint.screen()), 3000)
+    ownEndpoint.push(KEY.enter)
+    check("80x24: a user's own endpoint card is drawn with its two choices", await waitFor(() => flatPopup(ownEndpoint.screen()).includes('Change the key') && flatPopup(ownEndpoint.screen()).includes('Remove this endpoint'), 3000), ownEndpoint.screen())
+  } finally { ownEndpoint.unmount() }
 } finally {
   globalThis.fetch = fetchBefore
   server.stop(true)
