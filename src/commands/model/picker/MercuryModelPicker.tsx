@@ -295,19 +295,19 @@ export function MercuryModelPicker({ models: given, current = 'opus-4-8', ctxPct
   const hasEffort = !!(efforts && efforts.length)
   const ei = hasEffort ? Math.max(0, efforts!.indexOf(effort ?? '')) : 0
   const ctxStateOf = (p: string | undefined): boolean => {
-    if (p === undefined) return false
+    if (p === undefined || framed) return false
     if (parseGptModelId(p)) {
       return !(hasGptServedWindowSuffix(current) && stripGptServedWindowSuffix(current) === p)
     }
     return has1mContext(p) || focusedOptionSupports1m(p)
   }
-  const focusedSupports1m = focusedModel !== undefined && focusedOptionSupports1m(focusedModel.id)
+  const focusedSupports1m = !framed && focusedModel !== undefined && focusedOptionSupports1m(focusedModel.id)
   const [context1m, setContext1m] = useState(ctxStateOf(focusedModel?.id))
   const { focusedGptWindow, focusedGptToggle } = focusedGptFacts(focusedModel)
   const [windowTyping, setWindowTyping] = useState<string | null>(null)
   const [, setWindowStamp] = useState(0)
   const focusedTf = focusedModel?.tensorfold
-  const focusedLocal = focusedModel !== undefined && focusedTf === undefined && isModelRow(focusedModel) && isLocalModelId(focusedModel.id) ? localRecordFor(focusedModel.id) : undefined
+  const focusedLocal = !framed && focusedModel !== undefined && focusedTf === undefined && isModelRow(focusedModel) && isLocalModelId(focusedModel.id) ? localRecordFor(focusedModel.id) : undefined
   const focusedLocalCycles = focusedLocal !== undefined && (localWindowApplication(focusedLocal) === 'request' || localWindowApplication(focusedLocal) === 'load')
   useSyncExternalStore(subscribeLocalServerTruth, localServerTruthStamp, localServerTruthStamp)
   const focusedLocalKey = focusedLocal !== undefined ? `${focusedLocal.server}/${focusedLocal.id}` : null
@@ -319,7 +319,7 @@ export function MercuryModelPicker({ models: given, current = 'opus-4-8', ctxPct
   const localOffer = !panelView && !filtering && headings?.[LOCAL_MODEL_GROUP]?.reason !== undefined && !groups.some(group => group.group === LOCAL_MODEL_GROUP)
   const focusedNative1m = ((): boolean => {
     const p = focusedModel?.id
-    if (!p || focusedSupports1m || focusedGptWindow) return false
+    if (!p || framed || focusedSupports1m || focusedGptWindow) return false
     try {
       return getContextWindowForModel(parseUserSpecifiedModel(stripContext1m(p))) >= 1_000_000
     } catch (error) {
