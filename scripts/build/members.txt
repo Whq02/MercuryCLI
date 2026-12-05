@@ -15,3 +15,4 @@ prove-native-boundary.ts
 prove-native-stamp.ts
 prove-native-bindings.ts
 prove-native-neutral-paths.ts
+prove-native-header-room.ts
