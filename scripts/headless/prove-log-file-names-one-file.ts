@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { spawn } from 'node:child_process'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -50,13 +50,19 @@ const run = (args: string[]): Promise<{ code: number | null; out: string }> =>
       resolve({ code, out })
     })
   })
-const isLink = (path: string): boolean => {
+const bytesOf = (path: string): Buffer | null => {
   try {
-    return lstatSync(path).isSymbolicLink()
+    return readFileSync(path)
   } catch {
-    return false
+    return null
   }
 }
+const sameBytes = (a: string, b: string): boolean => {
+  const one = bytesOf(a)
+  const other = bytesOf(b)
+  return one !== null && other !== null && one.length > 0 && one.equals(other)
+}
+const sizes = (...paths: string[]): string => paths.map(path => `${path.split(/[\\/]/).pop()} ${bytesOf(path)?.length ?? 'absent'}`).join(' · ')
 
 console.log('§1 run --debug --log-file <dir>/x.log writes x.log and nothing else beside it')
 {
@@ -78,7 +84,32 @@ console.log('§2 the default road (--debug without --log-file) still keeps debug
   const debugDir = join(configDir, 'debug')
   const entries = existsSync(debugDir) ? readdirSync(debugDir) : []
   check('one per-session .txt log under debug/', entries.filter(e => e.endsWith('.txt')).length === 1, entries.join(', '))
-  check('…and the latest link beside it, pointing at a log', isLink(join(debugDir, 'latest')), entries.join(', '))
+  const log = entries.find(entry => entry.endsWith('.txt'))
+  check('…and latest beside it reads that log’s own bytes', log !== undefined && sameBytes(join(debugDir, 'latest'), join(debugDir, log)), entries.join(', '))
+}
+
+console.log('§3 latest reads the session log before and after the log rotates')
+{
+  const own = join(home, 'own')
+  mkdirSync(own)
+  process.env.MERCURY_CONFIG_DIR = own
+  const { enableDebugLogging, flushDebugLogs, getDebugLogPath, logForDebugging } = await import('../../src/platform/logs/debugLog.ts')
+  enableDebugLogging()
+  logForDebugging('the first line, before the rotation')
+  await flushDebugLogs()
+  const log = getDebugLogPath()
+  const latest = join(dirname(log), 'latest')
+  check('before the rotation latest reads the session log byte for byte', sameBytes(latest, log), sizes(latest, log))
+  const megabyte = 'x'.repeat(1024 * 1024)
+  for (let i = 0; i < 11; i++) {
+    logForDebugging(megabyte)
+    await flushDebugLogs()
+  }
+  logForDebugging('the first line after the rotation')
+  await flushDebugLogs()
+  const rotated = log.replace(/\.txt$/, '.1.txt')
+  check('the log rotated: the line before the rotation is in <session>.1.txt', (bytesOf(rotated)?.toString('utf8') ?? '').includes('the first line, before the rotation'), sizes(rotated, log))
+  check('after the rotation latest reads the new session log byte for byte', sameBytes(latest, log) && (bytesOf(latest)?.toString('utf8') ?? '').includes('the first line after the rotation'), sizes(latest, log, rotated))
 }
 
 rmSync(home, { recursive: true, force: true })

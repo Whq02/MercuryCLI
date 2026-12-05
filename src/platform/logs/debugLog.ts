@@ -97,6 +97,7 @@ async function maybeRotateDebugLog(
     const rotatedPath = path.endsWith('.txt')
       ? `${path.slice(0, -'.txt'.length)}.1.txt`
       : `${path}.1`
+    const relink = latestNamesThisLog(path)
     try {
       await renameWithWin32Retry(path, rotatedPath)
     } catch (err) {
@@ -118,8 +119,33 @@ async function maybeRotateDebugLog(
       }
     }
     trackedLogSize = 0
+    if (relink) relinkLatest(path)
   } finally {
     rotationInProgress = false
+  }
+}
+
+function latestNamesThisLog(logPath: string): boolean {
+  const fs = getFsImplementation()
+  try {
+    const latest = fs.lstatSync(join(dirname(logPath), 'latest'))
+    const log = fs.statSync(logPath)
+    return !latest.isSymbolicLink() && latest.ino === log.ino && latest.dev === log.dev
+  } catch (error) {
+    passedOver(error)
+    return false
+  }
+}
+
+function relinkLatest(logPath: string): void {
+  const fs = getFsImplementation()
+  const latest = join(dirname(logPath), 'latest')
+  try {
+    fs.appendFileSync(logPath, '')
+    fs.unlinkSync(latest)
+    fs.linkSync(logPath, latest)
+  } catch (error) {
+    passedOver(error)
   }
 }
 
@@ -136,6 +162,11 @@ function refreshLatestSymlink(logPath: string, logDir: string): void {
     fs.symlinkSync(logPath, join(logDir, 'latest'))
   } catch (error) {
     passedOver(error)
+    try {
+      fs.linkSync(logPath, join(logDir, 'latest'))
+    } catch (linkError) {
+      passedOver(linkError)
+    }
   }
 }
 
