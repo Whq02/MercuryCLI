@@ -5,6 +5,7 @@ import { ownerOnlyFile } from '../lib/ownerOnly.ts'
 import { KEY, mountOffscreen, waitFor, type Mounted } from '../lib/settingsPopupHarness.ts'
 import { llmhostFixture } from '../providers/lib/llmhostFixture.ts'
 import { modalFixture } from './modalFixture.mjs'
+import { cursorLine, hostListFocus } from './hostList.ts'
 
 if (process.platform === 'win32') {
   console.log('not read on Windows: the stand-in modal and Python are POSIX shell scripts')
@@ -122,7 +123,7 @@ try {
   const screens: string[] = []
   const seen = () => { screens.push(mounted!.screen()); return mounted!.screen().replace(/[│\s]+/g, ' ') }
   popup.openSettingsPopup(llmHostPopupRequest(road)); await until('❯'); mounted.push('q'); await until('/ q'); mounted.push('wen3.8-27b')
-  assert.ok(await waitFor(() => (mounted!.lines().find(line => line.includes('❯')) ?? '').includes('Qwen3.8-27B'), 5000), 'the search lands on Qwen3.8-27B\n' + mounted.screen())
+  assert.ok(await hostListFocus(mounted, () => cursorLine(mounted!).includes('Qwen3.8-27B')), 'the search lands on Qwen3.8-27B\n' + mounted.screen())
   mounted.push(KEY.enter); await until('WEIGHTS')
   await choose('Connect Modal'); await until('Create a token at https://modal.com/settings/tokens')
   check('the attach card says where to make the token and what to paste', seen().includes('Create a token at https://modal.com/settings/tokens. Paste its ID (ak-…) and secret (as-…) together; Modal shows the secret once.'))
@@ -179,6 +180,7 @@ try {
   check('closing the controls with the model awake says until when it bills, and names no Stop', seen().includes(record.id + ' · Modal server · awake · $4.99/hr until 15 min after the last request · /llmhost → Machines I’m paying for') && !seen().includes('Stop or Terminate'))
   await closePopup(); await paidList()
   check('Machines I’m paying for reads it awake, with Modal’s own figure so far', seen().includes('Modal server · awake · $4.99/hr until 15 min after the last request · ' + record.id + ' · $0.51 billed through ' + through) && !seen().includes('so far + storage'))
+  check('Machines I’m paying for counts it as one Modal server', /Modal: 1 server(?!s)/.test(seen()))
   await closePopup()
   modal.sleep(record.id)
   const coldBefore = modal.state.coldStarts
