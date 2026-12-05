@@ -100,7 +100,7 @@ section("§3 the override names ONE vendored door — 'native' is not a backend 
     parseSearchBackendOverride(undefined) === 'auto' && j(parseSearchBackendOverride('bing')) === j({ invalid: 'bing' }) && !(SEARCH_BACKEND_OVERRIDES as readonly string[]).includes('native'))
   const nativeWord = resolveSearchDoorPlan({ braveKey: 'env', keylessAllowed: true, backendOverride: 'native' })
   check("backend=native ⇒ no door, the line lists what the flag takes (the provider's search is a tool, not a backend)",
-    nativeWord.doors.length === 0 && nativeWord.closed[0]?.includes('auto · brave · tavily · duckduckgo') === true, j(nativeWord.closed))
+    nativeWord.doors.length === 0 && nativeWord.closed[0]?.includes('auto · brave · tavily · perplexity · duckduckgo') === true, j(nativeWord.closed))
   const braveOnly = resolveSearchDoorPlan({ braveKey: 'env', tavilyKey: 'env', keylessAllowed: true, backendOverride: 'brave' })
   check('backend=brave with a key ⇒ exactly the Brave door', j(braveOnly.doors.map(searchDoorLabel)) === j(['Brave Search (keyed, env key)']), j(braveOnly.doors))
   const braveMissing = resolveSearchDoorPlan({ keylessAllowed: true, backendOverride: 'brave' })
