@@ -23,7 +23,7 @@ const script = (name: string, body: string): string => {
   const path = join(scratch, `${name}.sh`)
   writeFileSync(path, `#!/bin/sh\nprintf '%s\\n' "$0 $*" >> ${JSON.stringify(marker(name))}\n${body}\n`)
   if (process.platform !== 'win32') execFileSync('chmod', ['+x', path])
-  return path
+  return path.replaceAll('\\', '/')
 }
 const envForGit = {
   ...process.env,

@@ -398,7 +398,12 @@ section('§4b project/query: a folder nobody trusted, a parameter that is missin
         sock.on('error', () => {})
         sock.on('data', () => sock.write(reply))
       })
-      await new Promise<void>(done => server.listen(path, done))
+      for (const began = Date.now(); ;) {
+        const failed = await new Promise<NodeJS.ErrnoException | null>(done => { server.once('error', done); server.listen(path, () => done(null)) })
+        if (failed === null) break
+        if (failed.code !== 'EADDRINUSE' || Date.now() - began > 10_000) throw failed
+        await new Promise(resume => setTimeout(resume, 50))
+      }
       return server
     }
     const codeOf = (reply: unknown): string => String((reply as { ok?: unknown; code?: unknown }).ok === false ? (reply as { code?: unknown }).code : 'answered')
@@ -425,7 +430,7 @@ section('§4b project/query: a folder nobody trusted, a parameter that is missin
     dispatched = async () => { throw new Error('boom') }
     const thrownInside = await query(letter)
     await hosting.close()
-    rmSync(socket.controlSockPath(), { force: true })
+    if (process.platform !== 'win32') rmSync(socket.controlSockPath(), { force: true })
     const older = await answering(`${j({ ok: false, code: 'EUNKNOWN', error: 'unknown op: sessionDispatch' })}\n`, socket.controlSockPath())
     const tooOld = await query(letter)
     await new Promise<void>(done => older.close(() => done()))

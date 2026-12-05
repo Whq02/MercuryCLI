@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { processListCommand } from '../../src/platform/host-os/processes.ts'
 
 const readProc = (path: string): string => {
   try {
@@ -52,12 +53,23 @@ export function seatForensics(pid: number): string {
   return `threads of ${pid}:\n    ${threads.join('\n    ')}\n  native stacks of ${pid}:\n    ${nativeStacks(pid).split('\n').join('\n    ')}`
 }
 
+export function listedCommandLine(pid: number): string {
+  const list = processListCommand()
+  return ran(list.file, list.args, list.timeoutMs).split('\n').map(line => line.trim()).find(line => line.startsWith(`${pid} `))?.slice(String(pid).length + 1) ?? ''
+}
+
+export function listedExecutable(pid: number): string {
+  const commandLine = listedCommandLine(pid)
+  return /^"([^"]*)"/.exec(commandLine)?.[1] ?? commandLine.split(' ')[0] ?? ''
+}
+
 export function processGone(pid: number): boolean {
   try {
     process.kill(pid, 0)
   } catch {
     return true
   }
+  if (process.platform === 'win32') return false
   if (process.platform === 'linux') {
     const stat = readProc(`/proc/${pid}/stat`)
     if (stat === '') return true
@@ -74,6 +86,10 @@ export function seatState(pid: number): string {
     const wchan = readProc(`/proc/${pid}/wchan`) || '?'
     const exe = ran('readlink', [`/proc/${pid}/exe`]) || '?'
     return `the seat ${pid} (${exe}) waits in ${wchan} · ${status}`
+  }
+  if (process.platform === 'win32') {
+    const exe = listedExecutable(pid)
+    return exe === '' ? `the seat ${pid}: gone (the process list names no such process)` : `the seat ${pid} (${exe}) waits in ? · State: present`
   }
   const line = ran('ps', ['-o', 'stat=,rss=,etime=,wchan=,comm=', '-p', String(pid)]).replace(/\s+/g, ' ')
   if (line === '') return `the seat ${pid}: gone (ps names no such process)`

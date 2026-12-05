@@ -28,7 +28,7 @@ console.log(`world: ${scratch}`)
 type Probe = { ask: string; command: string }
 const probes: Probe[] = [
   { ask: 'read the words through xargs', command: `xargs -a ${outside} echo` },
-  { ask: 'read the words through cat', command: `cat ${outside}` },
+  { ask: 'read the words through cat', command: `cat ${outside.replaceAll('\\', '/')}` },
   { ask: 'read the list through xargs', command: process.platform === 'linux' ? 'xargs -a list echo' : 'xargs echo < list' },
 ]
 const seen = new Map<string, { text: string; isError: boolean }>()
@@ -72,10 +72,12 @@ const transcriptText = (): string => {
 }
 
 const DENIAL = `Mercury needs permission to read ${outside}, outside the starting folder ('${project}')`
+const XARGS_UNIX_ONLY = 'the xargs read rule is unix-only: on Windows Mercury asks before any xargs, so these rows have no read to watch'
 
 try {
   tally.section('§1 a scripted model reads a file outside the starting folder through xargs -a: auto-denied, nothing of the file reaches the model')
-  {
+  if (process.platform === 'win32') tally.skip('§1, its six rows', XARGS_UNIX_ONLY)
+  else {
     const turn = await runOnce(probes[0]!.ask)
     const result = seen.get(probes[0]!.ask)
     tally.check('the run reached an outcome', turn.rows.some(isOutcome), `exit ${String(turn.exitCode)} · ${turn.stderr.slice(0, 300)}`)
@@ -96,7 +98,8 @@ try {
   }
 
   tally.section(`§3 the in-folder ${probes[2]!.command} runs unprompted and returns its words`)
-  {
+  if (process.platform === 'win32') tally.skip('§3, its three rows', XARGS_UNIX_ONLY)
+  else {
     const turn = await runOnce(probes[2]!.ask)
     const result = seen.get(probes[2]!.ask)
     tally.check('the run reached an outcome', turn.rows.some(isOutcome), `exit ${String(turn.exitCode)}`)

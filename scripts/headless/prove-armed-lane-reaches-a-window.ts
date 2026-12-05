@@ -23,6 +23,7 @@ const NODE = existsSync(vendoredNode) ? vendoredNode : Bun.which('node') ?? 'nod
 const { enableConfigs } = await import('../../src/platform/settings/config.ts')
 enableConfigs()
 const menu = await import('../../src/platform/substrate/startupMenu.ts')
+const { projectTempName } = await import('../../src/permissions/rules/filesystem.ts')
 const API_KEY = 'fixture-key-000'
 const MODEL = 'claude-opus-4-8'
 
@@ -151,7 +152,7 @@ const requestOf = (session: Session, ask: string): Body | undefined => session.r
 const updates = (body: Body | undefined): { armed: number; gone: number; own: number } => ({ armed: count(body?.messages ?? [], ARMED), gone: count(body?.messages ?? [], GONE), own: count(body?.messages?.at(-1) ?? null, ARMED) + count(body?.messages?.at(-1) ?? null, GONE) })
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g
 const ISO = /\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z/g
-const canon = (value: unknown, world: World): string => j(value).split(basename(world.home)).join('<world>').replace(UUID, '<uuid>').replace(ISO, '<time>')
+const canon = (value: unknown, world: World): string => j(value).split(projectTempName(world.cwd)).join('<project>').split(basename(world.home)).join('<world>').replace(UUID, '<uuid>').replace(ISO, '<time>')
 const withoutMarks = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map(withoutMarks)
   if (value !== null && typeof value === 'object') return Object.fromEntries(Object.entries(value as Record<string, unknown>).filter(([key]) => key !== 'cache_control').map(([key, inner]) => [key, withoutMarks(inner)]))
