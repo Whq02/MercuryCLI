@@ -132,13 +132,14 @@ function engineNames(header: GgufHeader, architecture: string, table: EngineTabl
 
 const firstBuildOf = (names: readonly EngineName[]): number | undefined => names.every(name => name.first !== undefined) ? Math.max(...names.map(name => name.first!)) : undefined
 
-function pinFault(header: GgufHeader | undefined, table: EngineTable): { fault: string; firstBuild?: number } | undefined {
+function pinFault(header: GgufHeader | undefined, table: EngineTable, ownEngine: boolean): { fault: string; firstBuild?: number } | undefined {
   if (!header?.architecture) return { fault: 'its header names no architecture' }
   const names = engineNames(header, header.architecture, table)
   const missing = names.find(name => !name.known.includes(name.name))
   if (!missing) return undefined
   const firstBuild = firstBuildOf(names)
-  return { fault: 'its ' + missing.kind + ' "' + missing.name + '" is not known to llama.cpp ' + table.llamacpp.slice(0, 7) + ' · a newer llama.cpp is needed', ...(firstBuild === undefined ? {} : { firstBuild }) }
+  const unknown = 'its ' + missing.kind + ' "' + missing.name + '" is not known to llama.cpp ' + table.llamacpp.slice(0, 7)
+  return { fault: unknown + (ownEngine ? ' · a newer llama.cpp is needed' : ', the engine Mercury runs · choose another model; its other quantisations carry the same ' + missing.kind), ...(firstBuild === undefined ? {} : { firstBuild }) }
 }
 
 function buildVerdict(header: GgufHeader | undefined, build: number, table: EngineTable): GgufEngineVerdict {
@@ -190,7 +191,7 @@ function shardFault(headers: readonly GgufHeader[]): string | undefined {
 export function compareGgufWithEngine(headers: readonly GgufHeader[], build?: number, table: EngineTable = LLAMACPP_ENGINE_TABLE): GgufEngineVerdict {
   if (build !== undefined && build !== table.build) return buildVerdict(headers[0], build, table)
   const short = table.llamacpp.slice(0, 7)
-  const pin = pinFault(headers[0], table)
+  const pin = pinFault(headers[0], table, build !== undefined)
   if (pin) return { state: 'unknown', words: 'engine cannot load this file: ' + pin.fault, ...(pin.firstBuild === undefined ? {} : { firstBuild: pin.firstBuild }) }
   const firstBuild = firstBuildOf(engineNames(headers[0]!, headers[0]!.architecture!, table))
   const refused = (words: string): GgufEngineVerdict => ({ state: 'unknown', words: 'engine cannot load this file: ' + words })
@@ -282,7 +283,7 @@ export async function checkGgufAgainstEngine(base: string, repo: string, revisio
     if (first.status === 401 || first.status === 403) return unread('Hugging Face answered HTTP ' + first.status + ' for the file header (gated · sign in with /logins huggingface or accept the terms at https://huggingface.co/' + repo + ')')
     return unread(first.words)
   }
-  const early = pinFault(first.header, table)
+  const early = pinFault(first.header, table, false)
   if (early) return { state: 'unknown', words: 'engine cannot load this file: ' + early.fault }
   const headers = [first.header]
   const splits = Number(first.header.kv['split.count'] ?? 1)
