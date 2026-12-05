@@ -89,6 +89,8 @@ function weights(vendor: HostVendorId, offer: HostOffer, kept: readonly KeptVolu
 
 const vastCarries = (recipe: HostRecipe): boolean => (recipe.nodes ?? 1) === 1 && Object.values(VAST_GPU_NAMES).some(name => recipeFits(recipe, name, recipe.vramGb, recipe.count))
 
+const ownRecipe = (facts: DoorListFacts, recipe: HostRecipe): string[] => facts.privateFile.recipes.some(row => row.id === recipe.id) ? ['private'] : []
+
 function vendorRows(vendor: HostVendorId, read: DoorRead, facts: DoorListFacts): { rows: LlmHostListRow[]; stock: number } {
   const label = vendorLabel(vendor)
   const titles = [...new Set(facts.recipes.filter(doorListed).map(doorTitle))]
@@ -101,12 +103,12 @@ function vendorRows(vendor: HostVendorId, read: DoorRead, facts: DoorListFacts):
       const remote = facts.machines.get(vendor)?.volumes?.find(volume => volume.model === recipe.model && volume.bytes > 0)
       const arrival = remote ? { cell: 'kept volume · ' + bytesWords(remote.bytes), words: 'kept on ' + vendorLabel(vendor) + ' volume ' + remote.name + ' · ' + bytesWords(remote.bytes) } : weights(vendor, offer, facts.kept)
       const place = offer.dataCenter ?? (offer.machineId ? 'machine ' + offer.machineId : undefined)
-      inStock.push({ offer, entry: row('open:' + vendor + ':' + recipe.id, name, [name + ' on ' + label, ...(place ? [place] : []), ...tokens(window(recipe)), arrival.words, needs(recipe), hourly(offer.price)].join(' · '), 'open the model', { needs: needs(recipe), weights: arrival.cell, ctx: ctx(window(recipe)), price: hourly(offer.price) }) })
+      inStock.push({ offer, entry: row('open:' + vendor + ':' + recipe.id, name, [name + ' on ' + label, ...ownRecipe(facts, recipe), ...(place ? [place] : []), ...tokens(window(recipe)), arrival.words, needs(recipe), hourly(offer.price)].join(' · '), 'open the model', { needs: needs(recipe), weights: arrival.cell, ctx: ctx(window(recipe)), price: hourly(offer.price) }) })
       continue
     }
     const known = read.shapes.filter(item => doorTitle(item.recipe) === name).sort((a, b) => a.price - b.price)[0]?.recipe ?? (vendor === 'vast' ? facts.recipes.find(recipe => doorTitle(recipe) === name && vastCarries(recipe)) : undefined)
     if (!known) continue
-    outOfStock.push({ ...row('watch:' + vendor + ':' + known.id, name, [name + ' on ' + label, ...tokens(window(known)), 'out of stock now', 'a watch rents it at your price ceiling when stock appears', needs(known)].join(' · '), 'open the model', { needs: needs(known), weights: 'out of stock', ctx: ctx(window(known)) }), dim: true })
+    outOfStock.push({ ...row('watch:' + vendor + ':' + known.id, name, [name + ' on ' + label, ...ownRecipe(facts, known), ...tokens(window(known)), 'out of stock now', 'a watch rents it at your price ceiling when stock appears', needs(known)].join(' · '), 'open the model', { needs: needs(known), weights: 'out of stock', ctx: ctx(window(known)) }), dim: true })
   }
   inStock.sort((a, b) => a.offer.price - b.offer.price)
   return { rows: shown([...inStock.map(item => item.entry), ...outOfStock]), stock: inStock.length }
@@ -238,7 +240,7 @@ function modelsGroup(facts: DoorListFacts): LlmHostListGroup {
   const titles = [...new Set(facts.recipes.filter(doorListed).map(doorTitle))]
   const rows = titles.map(name => {
     const recipe = facts.recipes.filter(entry => doorListed(entry) && doorTitle(entry) === name).sort((a, b) => rankOf(a) - rankOf(b))[0]!
-    return row(name, name, [name, ...tokens(window(recipe)), needs(recipe), 'attach a vendor key to see where it is in stock and its price'].join(' · '), 'open the model', { needs: needs(recipe), ctx: ctx(window(recipe)) })
+    return row(name, name, [name, ...ownRecipe(facts, recipe), ...tokens(window(recipe)), needs(recipe), 'attach a vendor key to see where it is in stock and its price'].join(' · '), 'open the model', { needs: needs(recipe), ctx: ctx(window(recipe)) })
   })
   return { id: 'host:models', name: 'MODELS', status: 'attach a key to see stock and prices', rows: shown(rows) }
 }
