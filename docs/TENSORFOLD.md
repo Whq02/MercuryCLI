@@ -123,7 +123,7 @@ will run  tensorfold pull TensorFold/Qwen3.8-27B-MLX-4bit
 Pressing `↵` runs the needed steps in sequence, waits for `/health` and
 `/v1/models`, verifies a short reply with thinking off (at the model's default
 where the engine states it cannot turn thinking off), and switches the
-session to `local/<name>` (`● TensorFold serves <name> · <window> on 127.0.0.1:<port> · this session's model`).
+session to `local/<name>` (`TensorFold serves <name> · <window> on 127.0.0.1:<port> · this session's model`).
 While a checkpoint is pulling, the row shows `pulling <N>%` and the live footer
 shows downloaded gigabytes, transfer rate in `MB/s` and remaining minutes, read
 from TensorFold's own progress lines (`<x> of <y> GiB, <z> MiB/s`); before its
@@ -367,7 +367,7 @@ On Windows with the adapter:
   and streaming usage chunks. Every surface names who serves: the card shows
   `engine    served by Mercury's engine on this machine until TensorFold ships for Windows`
   and `weights   <gguf repo> · <file> (<quant>)`; chat feed receipts name
-  `Mercury's engine` (`● Mercury's engine serves <name> · <window> on 127.0.0.1:<port> · this session's model`);
+  `Mercury's engine` (`Mercury's engine serves <name> · <window> on 127.0.0.1:<port> · this session's model`);
   `/health` and the support line identify
   `TensorFold adapter 1.0.6 (Mercury's engine) · llama.cpp b12977 · CPU`, with
   the loaded GGUF in the support line and

@@ -338,9 +338,9 @@ function tensorFoldWho(servedBy?: string): string {
 }
 
 export const FEED = {
-  serves: (name: string, window: number, port: number, switched = true, servedBy?: string): string => `● ${tensorFoldWho(servedBy)} serves ${name} · ${tokensWords(window)} on ${servedAddress(port)} · ${switched ? "this session's model" : 'your default model'}`,
-  servesElsewhere: (name: string, port: number, busy: number, window: number, switched = true, servedBy?: string): string => `● ${tensorFoldWho(servedBy)} serves ${name} on ${servedAddress(port)} · ${busy} was in use · ${tokensWords(window)}${switched ? '' : ' · your default model'}`,
-  pulled: (label: string, bytes: number, servedBy?: string): string => `● ${tensorFoldWho(servedBy)} pulled ${label} · ${bytesWords(bytes)} · starting it`,
+  serves: (name: string, window: number, port: number, switched = true, servedBy?: string): string => `${tensorFoldWho(servedBy)} serves ${name} · ${tokensWords(window)} on ${servedAddress(port)} · ${switched ? "this session's model" : 'your default model'}`,
+  servesElsewhere: (name: string, port: number, busy: number, window: number, switched = true, servedBy?: string): string => `${tensorFoldWho(servedBy)} serves ${name} on ${servedAddress(port)} · ${busy} was in use · ${tokensWords(window)}${switched ? '' : ' · your default model'}`,
+  pulled: (label: string, bytes: number, servedBy?: string): string => `${tensorFoldWho(servedBy)} pulled ${label} · ${bytesWords(bytes)} · starting it`,
   stopped: (name: string, servedBy?: string): string => `◌ ${tensorFoldWho(servedBy)} stopped ${name} · /tensorfold serves it again`,
   refused: (name: string, window: number, refusal: TensorFoldRefusal, servedBy?: string): string => {
     const numbers = refusal.needGib !== undefined && refusal.leftGib !== undefined ? ` (needs ${refusal.needGib.toFixed(1)} GiB, ${refusal.leftGib.toFixed(1)} GiB left)` : ''

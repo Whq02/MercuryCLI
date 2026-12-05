@@ -297,7 +297,7 @@ export async function installTensorFoldThen(plan: TensorFoldInstallPlan, io: Roa
     await warn(io, plan.kind === 'llamacpp' ? `▲ llama.cpp is not installed · /tensorfold installs it` : FEED.notInstalled())
     return false
   }
-  mintImmediateReceipt(plan.kind === 'llamacpp' && servedByAdapter(engine.servedBy) ? `● ${llamaCppWords(engine.capabilities.llamacpp)} installed · ${ADAPTER_ENGINE_WORDS}` : `● TensorFold ${engine.version} installed`)
+  mintImmediateReceipt(plan.kind === 'llamacpp' && servedByAdapter(engine.servedBy) ? `${llamaCppWords(engine.capabilities.llamacpp)} installed · ${ADAPTER_ENGINE_WORDS}` : `TensorFold ${engine.version} installed`)
   return true
 }
 
