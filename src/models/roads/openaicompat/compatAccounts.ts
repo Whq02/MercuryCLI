@@ -8,7 +8,7 @@ import { keyHostAlsoAt, keyHostById, keyHosts, type KeyHost } from '../../hosts/
 import { signInOf } from '../../sign-in/slot/list.js'
 import type { SignIn } from '../../sign-in/slot/signIn.js'
 import { neededWords } from '../../sign-in/slot/words.js'
-import { signInEndpoints, signedInWords, standingSignIn, standsOnSharedVariableAlone } from '../../sign-in/slot/store.js'
+import { sharedVariableAlone, signInEndpoints, signedInWords, standingSignIn } from '../../sign-in/slot/store.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
@@ -71,17 +71,21 @@ export function resolveCompatSlotConfig(env: NodeJS.ProcessEnv = hostEnv(), name
   return endpoint ? { baseUrl: endpoint.baseUrl, label: endpoint.label, models: endpoint.models } : undefined
 }
 
-export function compatModelEndpoint(model: string, env: NodeJS.ProcessEnv = hostEnv(), known?: CompatEndpoint[]): { endpoint: CompatEndpoint; wireId: string } | undefined {
+function compatModelNames(model: string): { inner: string; named?: { name: string; wireId: string } } | undefined {
   const raw = model.trim().replace(/\[(?:[0-9]+m|served)\]/gi, '')
   if (!raw.toLowerCase().startsWith(COMPAT_MODEL_PREFIX)) return undefined
   const inner = raw.slice(COMPAT_MODEL_PREFIX.length)
-  const endpoints = known ?? configuredCompatEndpoints(env)
   const slash = inner.indexOf('/')
-  if (slash >= 1 && slash < inner.length - 1) {
-    const name = inner.slice(0, slash)
-    const endpoint = COMPAT_ENDPOINT_NAME.test(name) ? endpoints.find(entry => entry.named && entry.name === name) : undefined
-    if (endpoint) return { endpoint, wireId: inner.slice(slash + 1) }
-  }
+  return slash >= 1 && slash < inner.length - 1 && COMPAT_ENDPOINT_NAME.test(inner.slice(0, slash)) ? { inner, named: { name: inner.slice(0, slash), wireId: inner.slice(slash + 1) } } : { inner }
+}
+
+export function compatModelEndpoint(model: string, env: NodeJS.ProcessEnv = hostEnv(), known?: CompatEndpoint[]): { endpoint: CompatEndpoint; wireId: string } | undefined {
+  const names = compatModelNames(model)
+  if (names === undefined) return undefined
+  const { inner, named } = names
+  const endpoints = known ?? configuredCompatEndpoints(env)
+  const endpoint = named === undefined ? undefined : endpoints.find(entry => entry.named && entry.name === named.name)
+  if (endpoint !== undefined && named !== undefined) return { endpoint, wireId: named.wireId }
   const slot = endpoints.find(entry => !entry.named)
   return slot && inner ? { endpoint: slot, wireId: inner } : undefined
 }
@@ -148,7 +152,7 @@ export function compatOnSharedVariable(env: NodeJS.ProcessEnv = hostEnv()): { al
   let others = 0
   for (const endpoint of endpoints) {
     const signIn = endpoint.builtIn ? builtInSignIn(endpoint.name, env) : undefined
-    if (signIn !== undefined && standsOnSharedVariableAlone(signIn, env)) shared.add(endpoint.name)
+    if (signIn !== undefined && sharedVariableAlone(signIn, env) !== undefined) shared.add(endpoint.name)
     else if (compatEndpointAccount(endpoint, env) !== undefined) others++
   }
   return {
@@ -158,6 +162,12 @@ export function compatOnSharedVariable(env: NodeJS.ProcessEnv = hostEnv()): { al
       return found !== undefined && shared.has(found.endpoint.name)
     },
   }
+}
+
+export function compatSharedVariableSignIn(model: string, env: NodeJS.ProcessEnv = hostEnv()): { id: string; label: string; variable(at: Record<string, string | undefined>): string | undefined } | undefined {
+  const named = compatModelNames(model)?.named
+  const signIn = named === undefined ? undefined : builtInSignIn(named.name, env)
+  return signIn === undefined || (signIn.sharedEnv ?? []).length === 0 ? undefined : { id: signIn.id, label: signIn.label, variable: at => sharedVariableAlone(signIn, at) }
 }
 
 export function isCompatEndpointCredentialed(endpoint: CompatEndpoint, env: NodeJS.ProcessEnv = hostEnv()): boolean {

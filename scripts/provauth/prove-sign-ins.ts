@@ -79,7 +79,7 @@ const catalogue = await import(`${root}/src/models/roads/openaicompat/compatCata
 const { hostRequestFacts, hostNeedsReasoningBack } = await import(`${root}/src/models/roads/openaicompat/hostRequest.ts`)
 const { deriveFamilySlotGroups } = await import(`${root}/src/models/roads/accountSlots.ts`)
 const { evaluateComputedDefault, gatherComputedDefaultFacts, resetComputedDefaultMemo } = await import(`${root}/src/models/catalogue/computedDefault.ts`)
-const { anyProviderSignedIn, namedOnlyFamilies } = await import(`${root}/src/models/roads/providerUsage.ts`)
+const { anyProviderSignedIn, choiceSignOuts, namedOnlyFamilies, runWithModelChoice } = await import(`${root}/src/models/roads/providerUsage.ts`)
 const { resetProviderSnapshotMemo } = await import(`${root}/src/models/roads/modelRegistry.ts`)
 const { executeSlotRemoval, signOutEveryEngineCredential } = await import(`${root}/src/models/roads/account-slots/removal.ts`)
 const { readSignInRefusal } = await import(`${root}/src/models/roads/signInRefusal.ts`)
@@ -1345,7 +1345,8 @@ for (const signIn of shaped) {
     const sharedName = signIn.sharedEnv?.[0]
     if (sharedName !== undefined) {
       const keyed = keyHosts().find((host: { models: readonly unknown[]; liveList: boolean; addressIsYours?: boolean }) => host.models.length > 0 && !host.liveList && host.addressIsYours !== true) as { id: string; keyEnv: readonly string[] }
-      const sharedValues: Readonly<Record<string, string>> = standIn.shared ?? { [sharedName]: `walker-${id}-shared-token-zz` }
+      const sharedValues: Readonly<Record<string, string>> = standIn.shared ?? {}
+      check(`${id}: its stand-in says what it stands on by ${sharedName}`, standIn.shared !== undefined, `scripts/provauth/fixtures/sign-ins/${id}.ts needs shared: { ${sharedName}: … }, values its stand-in answers for the list and for a turn`)
       const defaultNow = (): string => {
         resetProviderSnapshotMemo()
         resetComputedDefaultMemo()
@@ -1367,8 +1368,14 @@ for (const signIn of shaped) {
         if (standIn.shared !== undefined) {
           await catalogue.refreshCompatCatalogues({ name: id, force: true })
           const listedOnVariable: string[] = catalogue.compatEndpointModelIds(endpointOf(id))
-          const namedByHand = await ask(model, `walker-${id}-shared`)
+          const chosenAt: number = choiceSignOuts(model)
+          const namedByHand = await runWithModelChoice(model, chosenAt, () => ask(model, `walker-${id}-shared`))
           check(`${id}: on ${sharedName} alone its rows are listed and a model named by hand runs its turn`, listedOnVariable.length > 0 && echoed(namedByHand.rows), `${listedOnVariable.length} rows · ${wordsOf(namedByHand.rows, true)}`)
+          const environmentRow = slotOf(id, 'env-token')
+          const unset = environmentRow === undefined ? undefined : executeSlotRemoval(environmentRow)
+          const chosenBefore = await runWithModelChoice(model, chosenAt, () => ask(model, `walker-${id}-signed-out`))
+          const pickedAgain = await runWithModelChoice(model, choiceSignOuts(model), () => ask(model, `walker-${id}-picked-again`))
+          check(`${id}: removing its ${sharedName} row in /accounts counts a sign-out of the endpoint: a turn on the model chosen before it is refused with nothing sent, and the model picked again runs`, unset?.mutated === false && unset.note.startsWith(`${sharedName} is set in your shell`) && choiceSignOuts(model) === chosenAt + 1 && chosenBefore.sent.length === 0 && wordsOf(chosenBefore.rows, true) === `${signIn.label} was signed out after ${model} was chosen, and ${sharedName} is set, not a sign-in: /model or /defaultprovider openai-compat picks it again (--model on a headless run).` && echoed(pickedAgain.rows), `${unset?.note ?? 'no environment row'} · counted ${String(choiceSignOuts(model))} after ${chosenAt} · sent ${chosenBefore.sent.length} · ${wordsOf(chosenBefore.rows, true)} · ${wordsOf(pickedAgain.rows, true)} — withdrawnRequestFamily in src/models/roads/providerUsage.ts, asked by compatCallModel in src/models/roads/openaicompat/compatCallModel.ts; the count is kept by recordSignOut in src/models/sign-in/account-ledger/signInLedger.ts`)
         }
       } finally {
         for (const name of Object.keys(sharedValues)) delete process.env[name]

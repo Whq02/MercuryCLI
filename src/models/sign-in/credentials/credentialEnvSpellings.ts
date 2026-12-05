@@ -1,6 +1,6 @@
 import type { CallModelRoute } from '../../facts/providerRoute.js'
 import { keyHostEnvNames } from '../../hosts/keyHost.js'
-import { signInEnvNames } from '../slot/list.js'
+import { signInEnvNames, signInOf } from '../slot/list.js'
 
 export const PROVIDER_CREDENTIAL_ENV_VARS: Record<CallModelRoute, readonly string[]> = {
   anthropic: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'],
@@ -49,6 +49,16 @@ export function familyHasSharedVariable(family: string): boolean {
 
 export function keyInSharedVariable(family: string, env: Record<string, string | undefined>): boolean {
   return sharedSpellingsOf(family).some(name => Boolean(env[name]?.trim()))
+}
+
+const ENDPOINT_SIGN_OUT_NAME = 'compat-'
+
+export function endpointSignOutName(endpoint: string): string {
+  return `${ENDPOINT_SIGN_OUT_NAME}${endpoint}`
+}
+
+export function endpointHasSharedVariable(name: string): boolean {
+  return name.startsWith(ENDPOINT_SIGN_OUT_NAME) && (signInOf(name.slice(ENDPOINT_SIGN_OUT_NAME.length))?.sharedEnv ?? []).length > 0
 }
 
 type CredentialValueShape = { readonly pattern: RegExp; readonly marker: string } | null

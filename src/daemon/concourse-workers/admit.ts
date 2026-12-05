@@ -175,7 +175,7 @@ export function makeConcourseAdmitHandler(
     refreshSignInReads(true)
     const checked = await validateWorkerModelChoice(req.modelKey ?? retainedModelKey, 'session')
     const withdrawnFamily = checked.ok && retained !== undefined ? withdrawnChoiceFamily(checked.entry.modelId, retained.signOuts) : undefined
-    const withdrawnWords = withdrawnFamily !== undefined ? withdrawnChoiceWords(withdrawnFamily, `the session's model ${retainedModelKey}`) : undefined
+    const withdrawnWords = checked.ok && withdrawnFamily !== undefined ? withdrawnChoiceWords(checked.entry.modelId, `the session's model ${retainedModelKey}`) : undefined
     const validated: typeof checked = withdrawnFamily !== undefined ? { ok: false, reason: `no-credential:${withdrawnFamily}`, detail: withdrawnWords } : checked
     let admission = validated
     let retainedNote: string | undefined
