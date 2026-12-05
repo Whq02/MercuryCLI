@@ -158,7 +158,41 @@ try {
   modal.state.billing.push({ object_id: app.app_id, description: record.id, environment: 'main', interval_start: hour, cost: '0.41' }, { object_id: app.app_id, description: record.id, environment: 'main', interval_start: next, cost: '0.10' }, { object_id: 'ap-someoneelse00000000000', description: 'my-own-app', environment: 'main', interval_start: hour, cost: '9.99' })
   const spend = await client.spend(record.id, signal)
   check('the cost so far is Modal’s own report for this app, with the hour it runs to', Math.abs(spend.usd - 0.51) < 1e-9 && spend.through === new Date(Date.parse(next + 'Z') + 3600_000).toISOString())
-
+  const listChoose = async (needle: string) => {
+    for (const key of [KEY.down, KEY.up]) {
+      for (let n = 0; n < 120; n++) {
+        const at = mounted!.lines().find(line => line.includes('❯')) ?? ''
+        if (at.includes(needle)) { mounted!.push(KEY.enter); return }
+        mounted!.push(key)
+        if (!await waitFor(() => (mounted!.lines().find(line => line.includes('❯')) ?? '') !== at, 3000)) break
+      }
+    }
+    throw new Error('List row not found: ' + needle + '\n' + mounted!.screen())
+  }
+  const closePopup = async () => {
+    for (let n = 0; n < 4 && popup.isSettingsPopupOpen(); n++) { mounted!.push(KEY.esc); await waitFor(() => !popup.isSettingsPopupOpen(), 1500) }
+    assert.ok(!popup.isSettingsPopupOpen(), 'esc closes the popup\n' + mounted!.screen())
+  }
+  const paidList = async () => { popup.openSettingsPopup(llmHostPopupRequest(road)); await until('❯'); await listChoose('Machines I’m paying for'); await until('Modal server') }
+  const through = new Date(spend.through).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+  await choose('Close'); await until('/llmhost → Machines')
+  check('closing the controls with the model awake says until when it bills, and names no Stop', seen().includes(record.id + ' · Modal server · awake · $4.99/hr until 15 min after the last request · /llmhost → Machines I’m paying for') && !seen().includes('Stop or Terminate'))
+  await closePopup(); await paidList()
+  check('Machines I’m paying for reads it awake, with Modal’s own figure so far', seen().includes('Modal server · awake · $4.99/hr until 15 min after the last request · ' + record.id + ' · $0.51 billed through ' + through) && !seen().includes('so far + storage'))
+  await closePopup()
+  modal.sleep(record.id)
+  const coldBefore = modal.state.coldStarts
+  await paidList()
+  check('asleep, the same row reads $0 now and no storage bill', seen().includes('Modal server · asleep · $0 now · the next request wakes it · ' + record.id + ' · $0.51 billed through ' + through) && !seen().includes('storage still bills'))
+  await choose('Modal server'); await until('Wake it')
+  await waitFor(() => false, 1200)
+  check('its controls offer to wake it, and to close leaving it asleep at $0', seen().includes('Wake it · billed from now') && seen().includes('Close · leave it asleep at $0') && !seen().includes('Resume endpoint'))
+  await choose('Wake it'); await until('Wake Modal server')
+  check('waking asks first, with its price and when it sleeps again, and sends nothing before the answer', seen().includes('Its first request starts the container at $4.99/hr, billed by the second from now, + CPU and memory as used; it sleeps again 15 min after the last request.') && seen().includes('Confirm wake') && !seen().includes('HF resumes') && modal.state.coldStarts === coldBefore)
+  await choose('Cancel'); await until('Close · leave it asleep at $0')
+  await choose('Close · leave it asleep at $0'); await until('/llmhost → Machines')
+  check('closing with the model asleep says nothing bills and claims no disk', seen().includes(record.id + ' · Modal server · asleep · $0 now · the next request wakes it · /llmhost → Machines I’m paying for') && !seen().includes('disk storage still bills') && modal.state.coldStarts === coldBefore)
+  await closePopup(); await paidList(); await choose('Modal server'); await until('Wake it')
   await choose('Terminate'); await until('Confirm terminate'); await choose('Confirm terminate'); await until('terminated')
   seen()
   check('ending stops the app, deletes its proxy token and reads both back before saying nothing bills', app.state === 'stopped' && modal.state.tokens.size === 0 && !existsSync(proxyKey(record.id)) && !hostRecords().some((row: any) => row.id === record.id) && !configuredCompatEndpoints().some((row: any) => row.name === record.provider) && mounted.screen().includes('no compute bills'))
