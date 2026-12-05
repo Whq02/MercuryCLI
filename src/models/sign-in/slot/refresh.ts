@@ -5,6 +5,7 @@ import { signInIo } from './io.js'
 import { scrubber } from './scrub.js'
 import { SignInEnded, type Login, type SignIn } from './signIn.js'
 import { loginOf, signInStorePath, standingSignIn, storedSignIn, writeSignIn } from './store.js'
+import { absentWords, endedWords, signInDoor } from './words.js'
 
 const REFRESH_SKEW_MS = 120_000
 const EXCHANGE_DEADLINE_MS = 15_000
@@ -12,18 +13,6 @@ const EXCHANGE_DEADLINE_MS = 15_000
 type Pair = Login & { refreshToken: string }
 
 type FreshSignIn = { login: Login; source: 'stored' | 'env'; trouble?: string } | { refusal: string }
-
-export function signInDoor(id: string): string {
-  return `/logins compat/${id}`
-}
-
-export function absentWords(signIn: Pick<SignIn, 'id' | 'label'>): string {
-  return `${signIn.label} is not signed in: ${signInDoor(signIn.id)} signs in.`
-}
-
-export function endedWords(signIn: Pick<SignIn, 'id' | 'label'>, reason?: string): string {
-  return `${signIn.label} ended this sign-in${reason ? ` (${reason})` : ''}: ${signInDoor(signIn.id)} signs in again.`
-}
 
 function pairOf(login: Login): Pair {
   return { ...login, refreshToken: login.refreshToken ?? login.accessToken }
