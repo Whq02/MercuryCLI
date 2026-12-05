@@ -29,6 +29,7 @@ import { useSessionAccent } from '../../screen/widgets/sessionAccent.js'
 import { useInteractiveList } from '../../screen/widgets/useInteractiveList.js'
 import { useMercuryTokens } from '../../screen/widgets/useMercuryTokens.js'
 import { connectableLoginFamilyCount, type TensorFoldOffer } from '../../models/sign-in/flow-cards/loginFamilyRows.js'
+import { firstRunLoginsLegend } from '../../models/sign-in/flow-cards/loginsSearch.js'
 import { useTensorFoldOffer } from '../../screen/tensorfold/tensorfoldFacts.js'
 import { logError } from '../../platform/logs/errorLog.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
@@ -196,11 +197,13 @@ function ProviderStation({
   onSignedIn,
   onSkip,
   onBack,
+  onLegend,
   tensorfold,
 }: {
   onSignedIn: () => void
   onSkip: () => void
   onBack: () => void
+  onLegend: (legend: string | null) => void
   tensorfold: TensorFoldOffer | null | undefined
 }): React.ReactNode {
   const [epoch, setEpoch] = useState(0)
@@ -223,6 +226,7 @@ function ProviderStation({
           setEpoch(current => current + 1)
         }}
         onSkip={onSkip}
+        onLegend={onLegend}
       />
       {note !== null ? (
         <Text wrap="wrap">
@@ -377,6 +381,7 @@ type Props = {
 
 export function Onboarding({ onDone }: Props): React.ReactNode {
   const [stepIndex, setStepIndex] = useState(0)
+  const [providerLegend, setProviderLegend] = useState<string | null>(null)
   const [oauthEnabled] = useState(() => {
     const namedOnly = namedOnlyFamilies()
     return isAnthropicAuthEnabled() && !Object.values(resolveProviderUsability()).some(lane => lane.provider !== 'local' && lane.usable && !namedOnly.has(lane.provider))
@@ -444,7 +449,7 @@ export function Onboarding({ onDone }: Props): React.ReactNode {
 
   const footers: Record<StepId, string> = {
     theme: '↑↓ preview · ↵ keep · esc exits',
-    provider: '↑↓ move · / find · ↵ choose · s skip · esc back',
+    provider: providerLegend ?? firstRunLoginsLegend(),
     'api-key': '↑↓ move · ↵ select',
     guardrails: '↵ continue · esc back',
     terminal: '↑↓ move · ↵ select · esc back',
@@ -466,7 +471,7 @@ export function Onboarding({ onDone }: Props): React.ReactNode {
       )
       break
     case 'provider':
-      body = <ProviderStation onSignedIn={advance} onSkip={advance} onBack={back} tensorfold={tensorfold} />
+      body = <ProviderStation onSignedIn={advance} onSkip={advance} onBack={back} onLegend={setProviderLegend} tensorfold={tensorfold} />
       break
     case 'api-key':
       body = (

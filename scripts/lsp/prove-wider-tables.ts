@@ -1,6 +1,9 @@
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
+import { nodeBinPath } from '../lib/nodeBin.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
 const scratch = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), 'wider-tables-'))
@@ -124,6 +127,22 @@ check('dart launches the SDK\'s own adapter verb', (() => {
 })())
 check('PHP and Bash remain dormant without their dependencies', dap.resolveAdapter('php') === null && dap.resolveAdapter('bash') === null && ['php', 'bash'].every(key => dormant.some(row => row.key === key)))
 check('an unknown adapter key still resolves to nothing', dap.resolveAdapter('not-an-adapter') === null)
+fixHintNow = 'the adapter start, openTransport in src/integrations/debugger/client/life.ts, must start the launcher findOnPathLocal in client/probes.ts finds; on win32 a batch launcher rides cmd.exe through spawnPlanOf in src/platform/processes/spawnPlan.ts'
+const bundledNode = vendoredNodeIn(join(ROOT, 'dist'))
+const laneNode = existsSync(bundledNode) ? bundledNode : nodeBinPath({ ...process.env, PATH: originalPath })
+const launcherBin = join(scratch, 'launcher-bin')
+mkdirSync(launcherBin)
+const mockAdapter = join(ROOT, 'scripts', 'dap', 'mock-dap-adapter.mjs')
+const launcherName = process.platform === 'win32' ? 'mock-dap.bat' : 'mock-dap'
+if (process.platform === 'win32') writeFileSync(join(launcherBin, launcherName), `@echo off\r\n"${laneNode}" "${mockAdapter}" %*\r\n`)
+else {
+  writeFileSync(join(launcherBin, launcherName), `#!/bin/sh\nexec "${laneNode}" "${mockAdapter}" "$@"\n`)
+  chmodSync(join(launcherBin, launcherName), 0o755)
+}
+const laneBuild = await Bun.build({ entrypoints: [join(import.meta.dir, 'adapter-launcher-lane.ts')], target: 'node', format: 'esm', outdir: scratch, naming: 'adapter-launcher-lane.mjs' })
+const lane = laneBuild.success ? spawnSync(laneNode, [join(scratch, 'adapter-launcher-lane.mjs'), 'mock-dap'], { encoding: 'utf8', env: { ...process.env, PATH: [launcherBin, originalPath ?? ''].join(delimiter) }, timeout: 60_000, windowsHide: true }) : null
+const laneLine = lane === null ? laneBuild.logs.map(String).join(' ') : (lane.stdout ?? '').trim().split('\n').at(-1) ?? ''
+check(`a launcher on PATH (${launcherName}) starts as the adapter under ${laneNode === bundledNode ? "the bundle's node" : `node (${laneNode})`} and answers initialize; bun finds a .bat by its bare name, node does not`, laneLine.includes('"answered":true'), `${laneLine} ${lane?.stderr ?? ''}`.trim().slice(0, 400))
 
 section('a grammar row only for a grammar the build already carries')
 fixHintNow = 'GRAMMAR_REGISTRY in src/platform/grammars/grammarRegistry.ts must carry one row per wasm in vendor/grammars.lock.json and in the editor pack, and none the build lacks'

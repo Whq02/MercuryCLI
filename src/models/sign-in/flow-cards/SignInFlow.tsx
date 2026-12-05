@@ -3,7 +3,7 @@ import React, {
   useRef,
   useState,
 } from 'react'
-import { useLayoutClaim, useLoad } from '../../../screen/effects/effects.js'
+import { useLoad } from '../../../screen/effects/effects.js'
 import { Box, Text } from '../../../screen/themedRenderer.js'
 import { SetupFrameBody } from '../../../boot/first-run/MercurySetupFrame.js'
 import { useSettingsPopupFrameIfAny } from '../../../screen/settings/Settings.js'
@@ -24,13 +24,14 @@ import { CompatConnect } from './CompatConnect.js'
 import { CompatAddConnect } from './CompatAddConnect.js'
 import { SignInCardConnect } from './SignInCardConnect.js'
 import { offeredSignIn } from '../slot/rows.js'
-import { ADD_ENDPOINT_ROW_VALUE, firstRunLoginFamilyRows, localRoadOpen, loginFamilyRows, loginFindAfterKey, SIGN_IN_LATER_ROW, TENSORFOLD_FAMILY_VALUE, type LoginFamilyValue, type TensorFoldOffer } from './loginFamilyRows.js'
+import { ADD_ENDPOINT_ROW_VALUE, firstRunLoginFamilyRows, localRoadOpen, loginFamilyRows, SIGN_IN_LATER_ROW, TENSORFOLD_FAMILY_VALUE, type LoginFamilyValue, type TensorFoldOffer } from './loginFamilyRows.js'
+import { loginsSearchCount, useLoginsSearch, usePublishLoginsSearch } from './loginsSearch.js'
 import { showSignInAddressLine } from '../../../screen/boot-face/logins/lentTerminal.js'
 import { localDiscoverySummary } from '../../roads/local/localCatalogue.js'
 import { refreshLocalDiscovery } from '../../roads/local/localDiscovery.js'
 import { armFaceDoorDeepLink, armTensorFoldDeepLink, disarmTensorFoldDeepLink } from '../../../platform/substrate/splashHandover.js'
 import { type EngineLeg, legCard } from './legCard.js'
-import { type LoginFamilyFocus, idleCard, waitingCard, successCard, errorCard } from './flowCards.js'
+import { type LoginFamilyFocus, idleCard, idleRowsOf, waitingCard, successCard, errorCard } from './flowCards.js'
 import { passedOverAs } from '../../../platform/errors/passedOver.js'
 
 export { MORE_BELOW_ROW, READINESS_ROWS } from './readiness.js'
@@ -60,6 +61,7 @@ export function ConsoleOAuthFlow({
   initialFocus,
   onSkip,
   onAbandonLeg,
+  onLegend,
 }: {
   tensorfold?: TensorFoldOffer | null
   onAccountChange?: (receipt: string) => void
@@ -72,6 +74,7 @@ export function ConsoleOAuthFlow({
   initialFocus?: LoginFamilyFocus
   onSkip?: () => void
   onAbandonLeg?: () => void
+  onLegend?: (legend: string | null) => void
 }): React.ReactNode {
   const tokens = useMercuryTokens()
   const { columns, rows } = useTerminalSize()
@@ -109,7 +112,8 @@ export function ConsoleOAuthFlow({
 
   const [leg, setLeg] = useState<EngineLeg | null>(null)
   const [adding, setAdding] = useState(false)
-  const [find, setFind] = useState<string | null>(null)
+  const focusedRow = useRef<string | undefined>(undefined)
+  const search = useLoginsSearch(() => focusedRow.current)
   const [accountFamily, setAccountFamily] = useState<LoginFamilyValue | null>(null)
   const [code, setCodeState] = useState('')
   const codeRef = useRef('')
@@ -123,25 +127,15 @@ export function ConsoleOAuthFlow({
 
   const engineLegs = onOpenaiDone !== undefined && !setupToken
   const familyRows = hasSkip ? firstRunLoginFamilyRows(loginFamilyRows({ engineLegs, tensorfold })) : loginFamilyRows({ engineLegs, tensorfold })
-  const totalMenuRows = familyRows.length + (hasSkip ? 1 : 0)
+  const idleRows = idleRowsOf(familyRows, onSkip, localRoad, search.filter)
   const onIdleMenu = accountFamily === null && leg === null && !adding && model.flow.name === 'idle'
   const showingSelectionList =
     model.flow.name === 'idle' && !adding && (leg === null || leg === 'anthropic' || leg === 'openai')
-
-  useLayoutClaim(() => {
-    if (!settingsPopup) return
-    if (!showingSelectionList) {
-      settingsPopup.setHint(null)
-      return
-    }
-    settingsPopup.setHint('↑↓ move · pgup/pgdn page · / find · ↵ select · esc back · click outside closes')
-    return () => {
-      settingsPopup.setHint(null)
-    }
-  }, [settingsPopup, showingSelectionList])
+  const searchCount = onIdleMenu ? loginsSearchCount(search, idleRows.shown.length, idleRows.all.length) : null
+  usePublishLoginsSearch(settingsPopup, onLegend, { search: onIdleMenu ? search : null, picking: showingSelectionList, count: searchCount, skip: hasSkip })
 
   usePopupMarker(
-    compact && onIdleMenu ? settingsPopupMarker(menuFocus + 1, totalMenuRows) : null,
+    compact && onIdleMenu ? settingsPopupMarker(menuFocus + 1, idleRows.shown.length) : null,
   )
 
   const skipLater = useCallback((): void => {
@@ -191,14 +185,7 @@ export function ConsoleOAuthFlow({
   )
 
   useInput((input, key, event) => {
-    if (onIdleMenu && !(find !== null && key.escape && popup && escapeFromOutsidePress())) {
-      const next = loginFindAfterKey(find, input, key)
-      if (next !== undefined) {
-        event.stopImmediatePropagation()
-        setFind(next)
-      }
-      if (next !== undefined || find !== null) return
-    }
+    if (onIdleMenu && search.onKey(input, key, event, hasSkip && input === 's' && !key.ctrl && !key.meta && !key.shift)) return
     if (key.escape && popup && escapeFromOutsidePress()) {
       event.stopImmediatePropagation()
       if (model.flow.name === 'success') onDone()
@@ -246,7 +233,7 @@ export function ConsoleOAuthFlow({
     }
   })
 
-  const title = setupToken ? 'Set up a long-lived token' : 'Sign in'
+  const title = `${setupToken ? 'Set up a long-lived token' : 'Sign in'}${!popup && searchCount !== null ? ` · ${searchCount}` : ''}`
   const frame = (children: React.ReactNode): React.ReactNode => {
     const content = (
       <Box flexDirection="column" gap={compact ? 0 : 1}>
@@ -325,7 +312,7 @@ export function ConsoleOAuthFlow({
       return idleCard({
         frame, compact, familyRows, onSkip, localRoad, initialFocus, popup, setupBody,
         startingMessage, columns, rows, popupFrame, menuFocus, rosterVisibleTo, tensorfold,
-        setMenuFocus, setRosterVisibleTo, setAccountFamily, startFamily, onCancel, find,
+        setMenuFocus, setRosterVisibleTo, setAccountFamily, startFamily, onCancel, search, focusedRow, tokens,
       })
     case 'ready':
       return frame(<Text dimColor>Opening your browser…</Text>)

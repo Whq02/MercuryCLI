@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { join } from 'node:path'
+import figures, { fallbackSymbols } from 'figures'
 import { cardTone } from '../../src/screen/widgets/toolCardGrammar.ts'
 import { STATE_STYLE } from '../../src/screen/widgets/theme.ts'
 
@@ -11,9 +11,10 @@ const t = (name: string, ok: boolean, detail = ''): void => {
 }
 
 
+const CHECK = figures === fallbackSymbols ? fallbackSymbols.tick : '✓'
 for (const word of ['succeeded', 'ok', 'ready', 'completed']) {
   const c = cardTone(word)
-  t(`§2 '${word}' wears the spine's settled-good mark`, c.glyph === STATE_STYLE.ready.glyph && c.tone === STATE_STYLE.ready.color, `${c.glyph}`)
+  t(`§2 '${word}' wears the success check in the spine's settled-good colour`, c.glyph === CHECK && c.tone === STATE_STYLE.ready.color, `${c.glyph}`)
 }
 for (const word of ['failed', 'error', 'timed-out', 'absent']) {
   const c = cardTone(word)
@@ -25,7 +26,7 @@ for (const word of ['queued', 'starting', 'running', 'waiting', 'stopping']) {
 }
 {
   const all = ['succeeded', 'ok', 'ready', 'completed', 'failed', 'error', 'timed-out', 'absent', 'queued', 'starting', 'running', 'waiting', 'stopping', 'stopped', 'cancelled', 'unavailable', 'busy', 'expired', 'indeterminate']
-  t('§2 the retired marks appear for NO state', all.every(w => cardTone(w).glyph !== '✓' && cardTone(w).glyph !== '×'))
+  t('§2 the retired mark appears for NO state, and the check for no state but success', all.every(w => cardTone(w).glyph !== '×') && all.slice(4).every(w => cardTone(w).glyph !== CHECK))
 }
 
 {

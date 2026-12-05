@@ -158,6 +158,7 @@ export function composeLogins(
   const m = loginsMenuModelOf(facts, {
     selIdx: sel,
     environment: STILL_ENVIRONMENT,
+    width: cols,
     ...(opts.flow !== undefined ? { flow: opts.flow } : {}),
   })
   const menu = core.composeBootMenu(cols, rows, m) as { lines: string[] }

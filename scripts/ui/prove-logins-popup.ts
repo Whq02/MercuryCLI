@@ -119,6 +119,7 @@ const { call } = await import('../../src/commands/logins/login.js')
 const { loginFamilyRows, loginFamilySectionOf } = await import('../../src/models/sign-in/flow-cards/loginFamilyRows.js')
 const { signInRows, signInRowsInto } = await import('../../src/models/sign-in/slot/rows.js')
 const { keyHosts } = await import('../../src/models/hosts/keyHost.js')
+const { MODEL_PICKER_FILTER_PLACEHOLDER } = await import('../../src/models/facts/modelPickerGroups.js')
 const familyRows = loginFamilyRows({ engineLegs: true })
 const rowCount = familyRows.length
 const lastRow = familyRows[rowCount - 1]!.label.slice(0, 24)
@@ -133,9 +134,11 @@ const sizeArg = process.argv.indexOf('--sizes')
 const sizes = sizeArg < 0 ? allSizes : allSizes.filter(s => (process.argv[sizeArg + 1] ?? '').split(',').includes(`${s.columns}x${s.rows}`))
 const title = 'Mercury · logins'
 const hint = 'esc or click outside closes'
-const listHint = '↑↓ move · pgup/pgdn page · / find · ↵ select · esc back · click outside closes'
-const listScreen = (name: string): boolean => name === 'menu' || name === 'short host' || /^(full|mixed) /.test(name)
-const hintOf = (name: string): string => (listScreen(name) ? listHint : hint)
+const listHint = '↑↓ select · pgup/pgdn page · ↵ sign in · tab to search · esc back · click outside closes'
+const pickHint = '↑↓ move · pgup/pgdn page · ↵ select · esc back · click outside closes'
+const listScreen = (name: string): boolean => name === 'menu' || name === 'short host' || / estate$/.test(name)
+const pickScreen = (name: string): boolean => /^(full|mixed) /.test(name) && !listScreen(name)
+const hintOf = (name: string): string => (listScreen(name) ? listHint : pickScreen(name) ? pickHint : hint)
 const compactHint = 'Mercury · logins · pgup/pgdn page · esc closes'
 const geometryOf = (s: Scene) => settingsPopupGeometry({ width: 100, rows: 29 }, s.columns, s.rows, 0, { top: 0, rows: s.rows - (s.bottom ?? 0) })
 const shows = (m: Mounted, s: Scene, guide: string): boolean => store.wrapSettingsPopupHint(guide, geometryOf(s).inner).every(line => m.screen().includes(line))
@@ -178,7 +181,7 @@ function fits(m: Mounted, s: Scene, name: string) {
   const geometry = geometryOf(s)
   const framed = top === geometry.top && left === geometry.left && right - left + 1 === geometry.width && bottom - top + 1 === geometry.rows && lines.slice(top + 1, bottom).every(line => line[left] === '│' && line[right] === '│')
   if (isCompact(s)) check(`${name} ${s.columns}x${s.rows}: complete centred frame whose first row folds the title and the close hint`, framed && (lines[top + 1] ?? '').includes(compactHint) && !m.screen().includes(hint) && !m.screen().includes(listHint), m.screen())
-  else check(`${name} ${s.columns}x${s.rows}: complete centred frame and pinned ${listScreen(name) ? 'list key guide' : 'close hint'}`, framed && shows(m, s, hintOf(name)), m.screen())
+  else check(`${name} ${s.columns}x${s.rows}: complete centred frame and pinned ${listScreen(name) ? 'list key guide' : pickScreen(name) ? 'pick key guide' : 'close hint'}`, framed && shows(m, s, hintOf(name)), m.screen())
   check(`${name}: every cell stays inside the terminal and the host bottom survives`, lines.length <= s.rows && lines.every(line => stringWidth(line) <= s.columns) && lines.slice(s.rows - (s.bottom ?? 0)).every(line => line === 'BOTTOM'))
 }
 async function walk(m: Mounted, end: string, step = '\x1b[6~'): Promise<boolean> {
@@ -212,15 +215,18 @@ for (const s of sizes) {
   let board = await mount(s)
   fits(board.m, s, 'menu'); save(board.m, s, 'menu')
   check(`${s.columns}x${s.rows}: the list of twenty-four families, one row a sign-in, the add row and one row a host starts without a digit or a reserved ordinal column`, familyRows.filter(row => loginFamilySectionOf(row) === 'provider').length === 24 && rowCount === 24 + signInRows().length + 1 + keyHosts().length && board.m.screen().includes('❯ OpenAI — ChatGPT'), `${rowCount} rows`)
-  const menu = board.m.screen()
   for (const digit of ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '１', '９']) {
     await key(board.m, digit)
-    check(`${s.columns}x${s.rows}: hidden shortcut ${digit} neither selects nor opens a family`, board.m.screen() === menu)
+    check(`${s.columns}x${s.rows}: a digit ${digit} goes to the search line, as in /model, and neither selects nor opens a family`, store.isSettingsPopupOpen() && board.m.screen().includes(`/ ${digit}`) && !board.m.screen().includes('Key:'), board.m.screen())
+    await key(board.m, KEY.esc)
+    await key(board.m, KEY.tab)
   }
+  board.close()
+  board = await mount(s)
   const compact = isCompact(s)
   if (compact) {
     const body = bodyRows(board.m, s)
-    check(`${s.columns}x${s.rows} compact: the body is the family rows alone, one line each, filling the box`, body.length === geometryOf(s).rowBudget && body.every(line => line !== '') && body.filter(line => /^[❯ ↓↑] /.test(line)).length === body.length && !board.m.screen().includes('Sign in') && !board.m.screen().includes('Provider readiness') && !board.m.screen().includes('subscription, usage-based billing'), body.join(' | '))
+    check(`${s.columns}x${s.rows} compact: the body is /model's search line, then the family rows, one line each, filling the box`, body.length === geometryOf(s).rowBudget && body[0] === `/ ${MODEL_PICKER_FILTER_PLACEHOLDER}` && body.slice(1).every(line => line !== '') && body.slice(1).filter(line => /^[❯ ↓↑] /.test(line)).length === body.length - 1 && !board.m.screen().includes('Sign in') && !board.m.screen().includes('Provider readiness') && !board.m.screen().includes('subscription, usage-based billing'), body.join(' | '))
     check(`${s.columns}x${s.rows} compact: the header marker reads 1 of ${rowCount}`, markerOf(board.m) === `1 of ${rowCount}`, markerOf(board.m))
   }
   for (let index = 1; index < rowCount; index++) {

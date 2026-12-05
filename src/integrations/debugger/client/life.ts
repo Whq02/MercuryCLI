@@ -1,10 +1,12 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import type { Socket } from 'node:net'
+import { resolve } from 'node:path'
 import type { DapSession } from '../dapClient.js'
 import { pythonSpawnEnv } from '../debugpyResolver.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { endProcessTree, endProcessTreeSurvivors, strikeProcessGroupNow } from '../../../platform/processes/processGroup.js'
 import { childGetsOwnProcessGroup } from '../../../platform/host-os/processes.js'
+import { spawnPlanOf, type SpawnPlan } from '../../../platform/processes/spawnPlan.js'
 import type { DapAdapterSpec, DapListenerTarget } from './shared.js'
 import type { TerminalPart } from './terminal.js'
 import type { WirePart } from './wire.js'
@@ -54,12 +56,24 @@ export class LifePart {
       }
       return { child: null, listener: null, ready: this.needs.wire().connectTcp(tcpPort) }
     }
-    const child = spawn(spec.command, spec.args, {
+    const plan: SpawnPlan =
+      process.platform === 'win32'
+        ? spawnPlanOf([/[\\/]/.test(spec.command) ? resolve(cwd, spec.command) : spec.command, ...spec.args])
+        : { file: spec.command, args: spec.args, windowsVerbatimArguments: false }
+    if ('refused' in plan) {
+      this.session.terminated = true
+      this.session.exitDetail = `adapter failed to start: ${plan.refused}`
+      const ready: Promise<void> = Promise.reject(new Error(this.session.exitDetail))
+      ready.catch(passedOver)
+      return { child: null, listener: null, ready }
+    }
+    const child = spawn(plan.file, plan.args, {
       windowsHide: true,
       cwd,
       stdio: ['pipe', 'pipe', 'pipe'],
       detached: childGetsOwnProcessGroup(),
       env: pythonSpawnEnv(),
+      windowsVerbatimArguments: plan.windowsVerbatimArguments,
     })
     child.stdin.on('error', err => logForDebugging(`dap: adapter stdin error: ${err.message}`))
     let ready: Promise<void>

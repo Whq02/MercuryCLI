@@ -10,9 +10,10 @@ files · orchard         │ │                                                
   ↵ browse              │ │ Sign in                                                                                  │ │
                         │ │                                                                                          │ │
 usage                   │ │ Choose a provider to sign in.                                                            │ │
-  spend —               │ │                                                                                          │ │
-  ctx — · —             │ │   OpenAI — ChatGPT subscription or API key                                               │ │
-  health — run /health  │ │ ❯ Anthropic — Claude subscription or Console sign-in / API key                           │ │
+  spend —               │ │ / type to search by name or id                                                           │ │
+  ctx — · —             │ │                                                                                          │ │
+  health — run /health  │ │   OpenAI — ChatGPT subscription or API key                                               │ │
+                        │ │ ❯ Anthropic — Claude subscription or Console sign-in / API key                           │ │
                         │ │     ANTHROPIC_API_KEY (env) …-key                                                        │ │
                         │ │   OpenRouter — browser sign-in or API key                                                │ │
                         │ │   Google Gemini — Google sign-in, API key                                                │ │
@@ -27,10 +28,9 @@ usage                   │ │ Choose a provider to sign in.                   
                         │ │   MiniMax — API key or M Plan key                                                        │ │
                         │ │   Together AI — API key                                                                  │ │
                         │ │   Cohere — API key                                                                       │ │
-                        │ │   Groq — API key                                                                         │ │
-                        │ │   Melious AI — API key                                                                 ↓ │ │
+                        │ │   Groq — API key                                                                       ↓ │ │
                         │ │                                                                                          │ │
-                        │ │ ↑↓ move · pgup/pgdn page · / find · ↵ select · esc back · click outside closes           │ │
+                        │ │ ↑↓ select · pgup/pgdn page · ↵ sign in · tab to search · esc back · click outside closes │ │
                         │ ╰──────────────────────────────────────────────────────────────────────────────────────────╯ │
                         │                                                                                              │
                         ╰──────────────────────────────────────────────────────────────────────────────────────────────╯

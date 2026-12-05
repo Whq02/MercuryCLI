@@ -5,11 +5,11 @@
 
 
 
-           MERCURY · logins
+MERCURY · logins
 
-           xAI (Grok)
-           ❯ Sign in with your Grok account — SuperGrok / X Premium
-             Paste an API key (usage-based billing)
+xAI (Grok)
+❯ Sign in with your Grok account — SuperGrok / X Premium
+  Paste an API key (usage-based billing)
 
 
-           ↑↓ move · ↵ pick · esc back
+↑↓ move · ↵ pick · esc back

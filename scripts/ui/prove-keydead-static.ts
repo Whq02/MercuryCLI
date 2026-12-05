@@ -274,10 +274,14 @@ check('a paging comparison on another value cannot borrow the decoder binding', 
     await settle(100)
     mounted.push('\x13')
     await settle(100)
-    const ignoredModified = skipped === 0
+    const ignoredModified = skipped === 0 && mounted.screen().includes('/ S')
+    mounted.push('\x1b')
+    await settle(100)
+    mounted.push('\t')
+    await settle(100)
     mounted.push('s')
     const fired = await waitFor(() => skipped === 1, 2000)
-    check('ConsoleOAuthFlow binds plain s on its menu to the sign-in-later callback', rendered && ignoredModified && fired && skipped === 1 && done === 0, `rendered=${rendered} ignoredModified=${ignoredModified} skipped=${skipped} done=${done}`, 'change the plain s binding of the sign-in menu in src/models/sign-in/flow-cards/SignInFlow.tsx so it calls onSkip once, ignores a modified s, and never calls onDone')
+    check('ConsoleOAuthFlow binds plain s on its menu to the sign-in-later callback', rendered && ignoredModified && fired && skipped === 1 && done === 0, `rendered=${rendered} ignoredModified=${ignoredModified} skipped=${skipped} done=${done}`, 'change the plain s binding of the sign-in menu in src/models/sign-in/flow-cards/SignInFlow.tsx so it calls onSkip once with the keys on the rows, takes a shifted S into the search as /model does, ignores ctrl+s, and never calls onDone')
   } finally {
     mounted.unmount()
     await releaseScratchHome(scratchHome)

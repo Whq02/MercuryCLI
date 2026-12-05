@@ -52,7 +52,7 @@ const { configuredCompatEndpoints } = await import('../../src/models/roads/opena
 const { compatEndpointModelIds } = await import('../../src/models/roads/openaicompat/compatCatalogue.js')
 const { readStoredCompatApiKey } = await import('../../src/models/sign-in/account-ledger/providerSecrets.js')
 const { getSettingsForSource } = await import('../../src/platform/settings/settings.js')
-const { loginFamilyRows, ADD_ENDPOINT_ROW_VALUE, ADD_ENDPOINT_TITLE } = await import('../../src/models/sign-in/flow-cards/loginFamilyRows.js')
+const { loginFamilyRows, firstRunLoginFamilyRows, ADD_ENDPOINT_ROW_VALUE, ADD_ENDPOINT_TITLE } = await import('../../src/models/sign-in/flow-cards/loginFamilyRows.js')
 const { keyHostById } = await import('../../src/models/hosts/keyHost.js')
 
 type Move = import('../../src/models/sign-in/flow-cards/compatCardWords.js').AddEndpointMove
@@ -183,7 +183,7 @@ try {
   const labRows = options.filter(option => option.value.startsWith('compat/lab/'))
   check("a user's own endpoint keeps its 1.1.3 heading", labRows.length > 0 && labRows.every(option => option.group === 'Custom endpoint · lab (lab)'), JSON.stringify([...new Set(labRows.map(option => option.group))]))
 
-  console.log('\n4 · every built-in host has one /logins row, and / finds it among them')
+  console.log("\n4 · every built-in host has one /logins row, and typing finds it among them in /model's search")
   const { keyHosts } = await import('../../src/models/hosts/keyHost.js')
   const { hostRowLabel, loginRowMatches } = await import('../../src/models/sign-in/flow-cards/loginFamilyRows.js')
   const menu = loginFamilyRows({ engineLegs: true })
@@ -194,13 +194,13 @@ try {
   check(`each of the ${keyHosts().length} hosts has exactly one row, compat/<id>, with its label`, wrongRows.length === 0, wrongRows.map(host => host.id).join(', '))
   check("a user's own endpoint keeps its 1.1.3 row", menu.filter(row => row.value === 'compat/lab').map(row => row.label).join() === 'lab (lab) — endpoint API key', menu.filter(row => row.value === 'compat/lab').map(row => row.label).join())
   const found = menu.filter(row => loginRowMatches(row, 'sili')).map(row => row.label)
-  check('typing "sili" after / leaves the two SiliconFlow rows', JSON.stringify(found) === JSON.stringify(['SiliconFlow — API key', 'SiliconFlow (China) — API key']), found.join(' | '))
+  check('a search for "sili" leaves the two SiliconFlow rows', JSON.stringify(found) === JSON.stringify(['SiliconFlow — API key', 'SiliconFlow (China) — API key']), found.join(' | '))
   const { loginsMenuModelOf, collectLoginsScreenFacts } = await import('../../src/screen/boot-face/BootLoginsScreen.js')
   const environment = { model: 'Opus 5', critter: 'Octopus', critterHue: '#B07BE0', dirBase: 'orchard-src', dirTail: '' }
-  const face = loginsMenuModelOf(collectLoginsScreenFacts(), { selIdx: 0, environment, find: 'sili' })
-  check('the boot face shows the same two rows under their heading, and the find in its legend', JSON.stringify(face.entries.map(entry => `${entry.groupTitle}: ${entry.label}`)) === JSON.stringify(['API-key hosts · OpenAI-compatible: SiliconFlow — API key', 'API-key hosts · OpenAI-compatible: SiliconFlow (China) — API key']) && face.legend.startsWith('find: sili▌ · 2 of '), `${face.legend} | ${face.entries.map(entry => entry.label).join(', ')}`)
+  const face = loginsMenuModelOf(collectLoginsScreenFacts(), { selIdx: 0, environment, search: { filter: 'sili', filterFocus: true } })
+  check("the boot face shows the same two rows under their heading, the count in its title and the search in /model's line", JSON.stringify(face.entries.map(entry => `${entry.groupTitle}: ${entry.label}`)) === JSON.stringify(['API-key hosts · OpenAI-compatible: SiliconFlow — API key', 'API-key hosts · OpenAI-compatible: SiliconFlow (China) — API key']) && /^logins · 2 of \d+ match$/.test(face.title ?? '') && face.search?.text === 'sili' && face.search.focused && face.legend.endsWith('esc clears the search'), `${face.title} | ${JSON.stringify(face.search)} | ${face.legend} | ${face.entries.map(entry => entry.label).join(', ')}`)
   const faceAll = loginsMenuModelOf(collectLoginsScreenFacts(), { selIdx: 0, environment })
-  check('without a find the legend offers / find', faceAll.legend.includes('/ find'), faceAll.legend)
+  check('without a search the title has no count and the legend offers tab to search', faceAll.title === 'logins' && faceAll.legend.includes('tab to search') && !faceAll.legend.includes('/ find'), `${faceAll.title} | ${faceAll.legend}`)
   const { providerAuthList } = await import('../../src/commands/verbs/providerAuth.js')
   const authRows = await providerAuthList({ json: true }, { writeOut: () => {} })
   const ids = authRows.rows.map(row => row.id)
@@ -221,37 +221,94 @@ try {
   const { BootLoginsScreen } = await import('../../src/screen/boot-face/BootLoginsScreen.js')
   const shell = (child: React.ReactNode) => React.createElement(AppStateProvider as never, {}, React.createElement(ThemeProvider as never, {}, React.createElement(KeybindingSetup, {}, child)))
   const type = async (m: { push: (data: string) => void }, data: string) => { for (const ch of data) { m.push(ch); await painted(40) } }
-  const findLine = `find: sili▌ · 2 of ${menu.length} · esc clears`
-  for (const [columns, rows] of [[80, 24], [120, 40]] as const) {
-    const host = React.createRef<import('../../src/screen/themedRenderer.js').DOMElement>()
-    const chat = await mountOffscreen(shell(React.createElement(Box, { width: columns, height: rows, flexDirection: 'column' },
-      React.createElement(Box, { ref: host, height: rows, flexDirection: 'column' }, React.createElement(Text, {}, 'Fixture chat')),
-      React.createElement(PopupHost, { hostRef: host, children: (slot: never) => React.createElement(SettingsPopupSlot, { host: slot, overlay: true }) }))), columns, rows)
-    await call(() => {}, { onChangeAPIKey() {}, setMessages() {}, getAppState: () => ({}), setAppState() {} } as never, '')
-    try {
-      await waitFor(() => chat.screen().includes('OpenAI — ChatGPT'), 3000)
-      check(`chat popup ${columns}x${rows}: its guide offers / find`, chat.screen().includes('/ find'), chat.screen())
-      await type(chat, 'sili')
-      check(`chat popup ${columns}x${rows}: a letter alone starts no find`, !chat.screen().includes('find: ') && chat.screen().includes('OpenAI — ChatGPT'), chat.screen())
-      await type(chat, '/sili')
-      check(`chat popup ${columns}x${rows}: / then sili leaves the two SiliconFlow rows under the find line`, chat.screen().includes(findLine) && chat.screen().includes('SiliconFlow — API key') && chat.screen().includes('SiliconFlow (China) — API key') && !chat.screen().includes('OpenAI — ChatGPT'), chat.screen())
-      chat.push(KEY.esc)
-      check(`chat popup ${columns}x${rows}: esc clears the find and keeps the popup`, await waitFor(() => popupStore.isSettingsPopupOpen() && !chat.screen().includes('find: ') && chat.screen().includes('OpenAI — ChatGPT'), 3000), chat.screen())
-      chat.push(KEY.esc)
-      check(`chat popup ${columns}x${rows}: a second esc leaves`, await waitFor(() => !popupStore.isSettingsPopupOpen(), 3000))
-    } finally { popupStore.closeSettingsPopup(); chat.unmount() }
+  const deepinfraKeyPage = keyHostById('deepinfra')!.keyPage
+  const { MODEL_PICKER_FILTER_PLACEHOLDER, MODEL_PICKER_SEARCH_PLACEHOLDER } = await import('../../src/models/facts/modelPickerGroups.js')
+  const asked = async (count: number) => { await waitFor(() => doorAsked.length >= count, 3000); await painted(120); return doorAsked.length === count }
+  const flatRows = (screen: string): string => screen.split('\n').map(line => line.replace(/[│╭╮╰╯─]/g, ' ')).join(' ').replace(/\s+/g, ' ')
+  const typedFace = async (face: { push: (data: string) => void; screen: () => string }, typed: string): Promise<string> => { await type(face, typed); await painted(120); return flatRows(face.screen()) }
+  const lookFor = async (face: { screen: () => string }, wanted: (text: string) => boolean): Promise<boolean> => await waitFor(() => wanted(flatRows(face.screen())), 3000)
+  for (const [columns, rows] of [[120, 40], [80, 24]] as const) {
+    for (const faceName of ['chat popup', 'boot face'] as const) {
+      const at = `${faceName} ${columns}x${rows}`
+      const header = faceName === 'chat popup' ? 'Mercury · logins' : columns < 110 ? 'MERCURY · logins' : 'logins'
+      let closed = 0
+      doorAsked.length = 0
+      doorOpens = true
+      const host = React.createRef<import('../../src/screen/themedRenderer.js').DOMElement>()
+      const face = faceName === 'chat popup'
+        ? await mountOffscreen(shell(React.createElement(Box, { width: columns, height: rows, flexDirection: 'column' },
+          React.createElement(Box, { ref: host, height: rows, flexDirection: 'column' }, React.createElement(Text, {}, 'Fixture chat')),
+          React.createElement(PopupHost, { hostRef: host, children: (slot: never) => React.createElement(SettingsPopupSlot, { host: slot, overlay: true }) }))), columns, rows)
+        : await mountOffscreen(shell(React.createElement(BootLoginsScreen as never, { onClose: () => { closed++ }, fullScene: { columns, rows } })), columns, rows)
+      if (faceName === 'chat popup') await call(() => {}, { onChangeAPIKey() {}, setMessages() {}, getAppState: () => ({}), setAppState() {} } as never, '')
+      try {
+        await lookFor(face, text => text.includes('OpenAI — ChatGPT'))
+        const rest = flatRows(face.screen())
+        check(`${at}: the search line stands above the rows in /model's form and the legend reads /model's words`, rest.includes(`/ ${MODEL_PICKER_FILTER_PLACEHOLDER}`) && rest.includes('↑↓ select') && rest.includes('tab to search') && !rest.includes('/ find'), rest)
+        const deep = await typedFace(face, 'deep')
+        const total = Number(/(\d+) of (\d+) match/.exec(deep)?.[2] ?? '0')
+        check(`${at}: deep typed with no / searches: the line reads / deep, the header counts 2 of ${total} match, and the Deep rows alone stand`, deep.includes(`${header} · 2 of ${total} match`) && deep.includes('/ deep ') && deep.includes('DeepSeek — API key') && deep.includes('DeepInfra — API key') && !deep.includes('OpenAI — ChatGPT') && total > 80, deep)
+        const deepi = await typedFace(face, 'i')
+        check(`${at}: deepi leaves DeepInfra alone, the cursor on it, 1 of ${total} match`, deepi.includes(`${header} · 1 of ${total} match`) && /❯ DeepInfra — API key/.test(deepi) && !deepi.includes('DeepSeek') && deepi.includes('type to search') && deepi.includes('esc clears the search'), deepi)
+        face.push(KEY.esc)
+        check(`${at}: esc clears the search, the whole list stands again and the cursor is still on DeepInfra`, await lookFor(face, text => !text.includes(' match') && /❯ DeepInfra — API key/.test(text) && text.includes('CoreWeave') && !text.includes('esc clears the search') && (faceName === 'chat popup' || text.includes(`/ ${MODEL_PICKER_SEARCH_PLACEHOLDER}`))) && closed === 0 && (faceName === 'boot face' || popupStore.isSettingsPopupOpen()), flatRows(face.screen()))
+        face.push(KEY.tab)
+        check(`${at}: tab hands the keys back to the rows, as /model's does: the legend says tab to search`, await lookFor(face, text => text.includes('tab to search') && !text.includes('type to search ·') && (faceName === 'chat popup' || text.includes(`/ ${MODEL_PICKER_FILTER_PLACEHOLDER}`))), flatRows(face.screen()))
+        face.push(KEY.tab)
+        check(`${at}: tab again takes the keys to the search line: type to search, tab back to the rows`, await lookFor(face, text => text.includes('type to search ·') && text.includes('tab back to the rows') && (faceName === 'chat popup' || text.includes(`/ ${MODEL_PICKER_SEARCH_PLACEHOLDER}`))), flatRows(face.screen()))
+        const slashed = await typedFace(face, '/deepi')
+        check(`${at}: in the search line / is typed like any letter, as in /model, and the ids are searched: /deepi finds compat/deepinfra`, slashed.includes('/ /deepi ') && slashed.includes(`1 of ${total} match`) && /❯ DeepInfra — API key/.test(slashed), slashed)
+        face.push(KEY.esc)
+        await lookFor(face, text => !text.includes(' match'))
+        face.push(KEY.tab)
+        await lookFor(face, text => text.includes('tab to search'))
+        const fromRows = await typedFace(face, '/deepi')
+        check(`${at}: from the rows / still opens the search and is not typed`, fromRows.includes('/ deepi ') && fromRows.includes(`1 of ${total} match`), fromRows)
+        face.push(KEY.enter)
+        check(`${at}: Enter on the found row opens its card and asks the door for its key page`, await lookFor(face, text => text.includes(deepinfraKeyPage) && text.includes('Key:')) && await asked(1) && doorAsked[0] === deepinfraKeyPage, `${doorAsked.join(', ')} · ${flatRows(face.screen())}`)
+        const carded = await typedFace(face, 'tq')
+        check(`${at}: letters typed inside the open card go to its key field, never to the search`, /Key: (tq|••▌)/.test(carded) && !carded.includes('deepitq') && carded.includes(deepinfraKeyPage), carded)
+        face.push(KEY.esc)
+        await lookFor(face, text => text.includes('/ deepi '))
+        face.push(KEY.esc)
+        await lookFor(face, text => !text.includes(' match'))
+        face.push(KEY.esc)
+        check(`${at}: esc on an empty search leaves, as before`, await waitFor(() => faceName === 'boot face' ? closed === 1 : !popupStore.isSettingsPopupOpen(), 3000), `closed ${closed}`)
+      } finally {
+        if (faceName === 'chat popup') popupStore.closeSettingsPopup()
+        face.unmount()
+      }
+    }
+  }
 
-    let closed = 0
-    const face = await mountOffscreen(shell(React.createElement(BootLoginsScreen as never, { onClose: () => { closed++ }, fullScene: { columns, rows } })), columns, rows)
+  const { ConsoleOAuthFlow } = await import('../../src/models/sign-in/flow-cards/SignInFlow.js')
+  const { firstRunLoginsLegend } = await import('../../src/models/sign-in/flow-cards/loginsSearch.js')
+  const firstRunTotal = firstRunLoginFamilyRows(loginFamilyRows({ engineLegs: true })).length + 1
+  for (const [columns, rows] of [[120, 40], [80, 24]] as const) {
+    const at = `first-run card ${columns}x${rows}`
+    let skipped = 0
+    let legend: string | null = null
+    const card = await mountOffscreen(shell(React.createElement(ConsoleOAuthFlow, { onDone() {}, onOpenaiDone() {}, onSkip: () => { skipped++ }, onLegend: (next: string | null) => { legend = next } })), columns, rows)
     try {
-      await waitFor(() => face.screen().includes('/ find'), 3000)
-      await type(face, '/sili')
-      check(`boot face ${columns}x${rows}: / then sili leaves the two SiliconFlow rows and the find in the legend`, face.screen().includes(findLine) && face.screen().includes('SiliconFlow — API key') && face.screen().includes('SiliconFlow (China) — API key') && !face.screen().includes('OpenAI — ChatGPT'), face.screen())
-      face.push(KEY.esc)
-      check(`boot face ${columns}x${rows}: esc clears the find and stays`, await waitFor(() => !face.screen().includes('find: ') && face.screen().includes('OpenAI — ChatGPT'), 3000) && closed === 0, `closed ${closed} · ${face.screen()}`)
-      face.push(KEY.esc)
-      check(`boot face ${columns}x${rows}: a second esc leaves`, await waitFor(() => closed === 1, 3000), `closed ${closed}`)
-    } finally { face.unmount() }
+      await lookFor(card, text => text.includes('OpenAI — ChatGPT'))
+      check(`${at}: at rest it draws no search line and its footer reads /model's words beside s skip`, !flatRows(card.screen()).includes(`/ ${MODEL_PICKER_FILTER_PLACEHOLDER}`) && legend === '↑↓ select · ↵ choose · s skip · tab to search · esc back' && legend === firstRunLoginsLegend(), `${legend} · ${flatRows(card.screen())}`)
+      const deep = await typedFace(card, 'deep')
+      check(`${at}: a letter starts the search: Sign in · 1 of ${firstRunTotal} match, / deep, DeepSeek alone`, deep.includes(`Sign in · 1 of ${firstRunTotal} match`) && deep.includes('/ deep ') && /❯ DeepSeek — API key/.test(deep) && !deep.includes('OpenAI — ChatGPT') && legend === '↑↓ select · type to search · ↵ choose · tab back to the rows · esc clears the search', `${legend} · ${deep}`)
+      card.push(KEY.esc)
+      check(`${at}: esc clears it and the cursor stays on DeepSeek`, await lookFor(card, text => !text.includes(' match') && /❯ DeepSeek — API key/.test(text)) && skipped === 0, flatRows(card.screen()))
+      card.push(KEY.tab)
+      await lookFor(card, () => legend === firstRunLoginsLegend())
+      await typedFace(card, 's')
+      check(`${at}: with the keys on the rows s skips, as a row's letter acts in /model while its search line rests`, await waitFor(() => skipped === 1, 3000), `skipped ${skipped}`)
+    } finally { card.unmount() }
+    const typing = await mountOffscreen(shell(React.createElement(ConsoleOAuthFlow, { onDone() {}, onOpenaiDone() {}, onSkip: () => { skipped++ } })), columns, rows)
+    try {
+      await lookFor(typing, text => text.includes('OpenAI — ChatGPT'))
+      typing.push(KEY.tab)
+      await lookFor(typing, text => text.includes(`/ ${MODEL_PICKER_SEARCH_PLACEHOLDER}`))
+      const sambanova = await typedFace(typing, 'sili')
+      check(`${at}: with the keys in the search line s is typed, nothing is skipped`, sambanova.includes('/ sili ') && sambanova.includes(`0 of ${firstRunTotal} match`) && skipped === 1, `skipped ${skipped} · ${sambanova}`)
+    } finally { typing.unmount() }
   }
 
   console.log("\n5 · Enter on a key host opens its key page, once a card, and the card says only what happened")
@@ -261,7 +318,6 @@ try {
   const flatPane = (screen: string): string => screen.split('\n').map(line => line.slice(line.lastIndexOf('│') + 1)).join(' ').replace(/\s+/g, ' ')
   const openedLine = `${deepinfraPage} is open in your browser: make a key there, then paste the key here.`
   const todayLine = `Make a key at ${deepinfraPage}, then paste it here.`
-  const asked = async (count: number) => { await waitFor(() => doorAsked.length >= count, 3000); await painted(120); return doorAsked.length === count }
   const chatOn = async (focus: string) => {
     const slotHost = React.createRef<import('../../src/screen/themedRenderer.js').DOMElement>()
     const mounted = await mountOffscreen(shell(React.createElement(Box, { width: 120, height: 40, flexDirection: 'column' },
@@ -376,6 +432,32 @@ try {
   for (const endpoint of configuredCompatEndpoints().filter(entry => entry.named && keyHostById(entry.name) === undefined)) await words.removeEndpoint(endpoint.name)
   const glance = loginsGlance(deriveFamilySlotGroups())
   check('signed in to key hosts alone, the glance names them and never says not signed in', glance !== 'not signed in — sign in to providers' && glance.startsWith('DeepInfra and ') && glance.endsWith(' signed in'), glance)
+
+  console.log("\n10 · the boot face's Logins list keeps its left edge and takes its mark from the door the menu and the popup use")
+  const edgeFace = await mountOffscreen(shell(React.createElement(BootLoginsScreen as never, { onClose: () => {}, fullScene: { columns: 64, rows: 20 } })), 64, 20)
+  try {
+    const edge = (): number => edgeFace.screen().split('\n').find(line => line.includes('MERCURY · logins'))?.indexOf('MERCURY') ?? -1
+    await waitFor(() => edge() >= 0 && edgeFace.screen().includes('OpenAI'), 3000)
+    const edges: Array<[string, number]> = [['at rest', edge()]]
+    edgeFace.push('\x1b[6~')
+    await painted(200)
+    edges.push(['after pgdn', edge()])
+    await type(edgeFace, 'sam')
+    await painted(200)
+    edges.push(['while sam is found', edge()])
+    edgeFace.push(KEY.esc)
+    await painted(200)
+    edges.push(['after esc', edge()])
+    check('64x20: the left edge is one column at rest, after pgdn, while sam is found and after esc', edges.every(([, at]) => at === edges[0]![1] && at >= 0), edges.map(([when, at]) => `${when} ${at}`).join(' · '))
+  } finally { edgeFace.unmount() }
+  const figures = (await import('figures')).default
+  const { createSplashCore } = await import('../../assets/splash/splash-core.mjs')
+  const plainCore = createSplashCore({ nocolor: true, truecolor: false, accent: 'fox' })
+  const pointed = loginsMenuModelOf(collectLoginsScreenFacts(), { selIdx: 0, environment })
+  check("the Logins list's mark is figures.pointer, the door the Boot face's menu and the popup's rows take theirs from", pointed.pointer === figures.pointer, String(pointed.pointer))
+  const consoleMark = { ...pointed, pointer: '>' }
+  const marks = ([[120, 40], [80, 24], [64, 20], [40, 10]] as const).map(([cols, rows]) => [`${cols}x${rows}`, plainCore.composeBootMenu(cols, rows, consoleMark).lines.join('\n')] as const)
+  check('where the console lacks ❯ the list draws the fallback mark at every tier and never ❯', marks.every(([, text]) => text.includes('> ') && !text.includes('❯')), marks.filter(([, text]) => text.includes('❯') || !text.includes('> ')).map(([at]) => at).join(', '))
 } finally {
   globalThis.fetch = fetchBefore
   server.stop(true)

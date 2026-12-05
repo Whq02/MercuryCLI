@@ -519,12 +519,12 @@ t.section('§4 — THE ROSTER LAYER (A3: one home, truthful chips, the boot-menu
   t.check('the summary counts distinct families (24), signed and ready', JSON.stringify(loginsSummaryRows(facts).map(r => `${r.key}=${r.value}`)) === JSON.stringify(['Families=24', `Hosts=${keyHosts().length}`, `Sign-ins=${signInValues.length}`, 'Signed in=4 of 24', 'Ready=4 lanes']))
   t.check('the status line: signed of total · ready', loginsStatusLine(facts) === '4 of 24 families signed in · 4 ready')
   t.check('the signed-out world says so honestly (lanes can be ready without a sign-in)', loginsStatusLine(signedOutFacts()) === 'no family signed in yet · 0 ready without one')
-  t.check('the legend names only the moves that exist (↵ joined with the first flow)', loginsLegendOf() === '↑↓ move · pgup/pgdn page · / find · ↵ sign in · esc back')
+  t.check("the legend names only the moves that exist, in /model's search words", loginsLegendOf() === '↑↓ select · pgup/pgdn page · ↵ sign in · tab to search · esc back')
 
   const wide = composeLogins(120, 40, { sel: 0 }).join('\n')
   t.check('the wide frame carries the classes, the chips and the summary rows', ['signed in', 'providers', 'op@example.com', 'not signed in', 'Families', 'Hosts', 'Signed in  4 of 24', 'Anthropic — Claude subscription or Console sign-in / API key', 'Kimi (Moonshot) — device-code sign-in or API key', 'GLM (Z.AI) — API key (general or GLM Coding Plan)', 'xAI — Grok subscription sign-in or API key', 'Meta — Muse Code sign-in or API key', 'Mistral — API key', 'Nous Portal — sign-in or API key', 'MiniMax — API key or M Plan key', 'Together AI — API key', 'Cohere — API key', 'Groq — API key', ' more below'].every(s => wide.includes(s)))
   const floor = composeLogins(64, 12, { sel: 0 }).join('\n')
-  t.check('the 64×12 floor frame WARNS and keeps the way out', floor.includes('wants at least') && floor.includes('esc back'))
+  t.check('the 64×12 floor frame WARNS and keeps the way out', floor.includes('wants at least') && floor.replace(/\s+/g, ' ').includes('esc back'))
 
   for (const still of STILLS) {
     const written = readStill(still.id)
@@ -548,7 +548,7 @@ t.section('§5 — THE REAL MOUNT (staticRender with injected facts; the route c
     120,
   )
   t.check('the mounted layer presents the classes and the truthful chips', frame.includes('signed in') && frame.includes('op@example.com') && frame.includes('not signed in'))
-  t.check('the mounted layer presents the summary rows and the legend', frame.includes('Families') && frame.includes('↑↓ move · pgup/pgdn page · / find · ↵ sign in · esc back'))
+  t.check('the mounted layer presents the summary rows and the legend', frame.includes('Families') && frame.includes('↑↓ select · pgup/pgdn page · ↵ sign in · tab to search · esc back'))
 
 }
 
@@ -960,7 +960,7 @@ t.section('§15 — THE CLASSIC FRAME CLAMP (no entry row overruns the columns; 
     [64, 20],
     [80, 24],
   ] as const) {
-    const m = loginsMenuModelOf(mixedFacts(), { selIdx: 0, environment, notice: lateSettleNotice('huggingface') })
+    const m = loginsMenuModelOf(mixedFacts(), { selIdx: 0, environment, notice: lateSettleNotice('huggingface'), width: cols })
     const { lines } = core.composeBootMenu(cols, rows, m)
     const { placed } = core.placeBlock(lines, rows)
     const legend = placed[placed.length - 1] ?? ''
@@ -980,7 +980,7 @@ t.section('§15 — THE CLASSIC FRAME CLAMP (no entry row overruns the columns; 
     [64, 13],
     [80, 24],
   ] as const) {
-    const m = loginsMenuModelOf(mixedFacts(), { selIdx: 0, environment, notice: sentence })
+    const m = loginsMenuModelOf(mixedFacts(), { selIdx: 0, environment, notice: sentence, width: cols })
     const { placed } = core.placeBlock(core.composeBootMenu(cols, rows, m).lines, rows)
     const joined = placed.join('\n')
     t.check(
@@ -1003,6 +1003,7 @@ t.section('§15 — THE CLASSIC FRAME CLAMP (no entry row overruns the columns; 
       selIdx: 0,
       environment,
       notice: sentence + ' ' + sentence + ' ' + sentence,
+      width: 64,
     })
     const { placed } = core.placeBlock(core.composeBootMenu(64, 12, longM).lines, 12)
     t.check(

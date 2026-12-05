@@ -1,11 +1,11 @@
 
-    MERCURY · logins
+MERCURY · logins
+/ type to search by name or id
 
+signed in
+❯ OpenAI — ChatGPT…             op@example.com
+  Anthropic — Claude…           op@example.com
+↓ 89 more
 
-    signed in
-    ❯ OpenAI — ChatGPT…             op@example.com
-      Anthropic — Claude…           op@example.com
-    ↓ 89 more
-
-    logins wants at least 64×13 · this window is 64×12
-    ↑↓ move · pgup/pgdn page · / find · ↵ sign in · esc back
+logins wants at least 64×13 · this window is 64×12
+↑↓ select · ↵ sign in · tab to search · esc back

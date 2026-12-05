@@ -90,6 +90,9 @@ export interface BootMenuData {
   summaryRows?: readonly BootMenuSummaryRow[]
   noticeLine?: string | null
   moreHint?: string
+  search?: { text: string; placeholder: string; focused: boolean }
+  pointer?: string
+  steadyLeft?: boolean
 }
 
 export interface BootMenuComposition {
