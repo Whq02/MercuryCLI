@@ -37,7 +37,7 @@ try {
   assert(await waitFor(() => m.screen().includes('facts and decisions'), 6000), `MemoryCentreView in src/screen/memory/MemoryCentreView.tsx must render "facts and decisions" within 6000ms: ${m.screen().slice(0, 240)}`)
   m.push(KEY.enter)
   assert(await waitFor(() => m.screen().includes('memory › facts'), 6000), `MemoryCentreView in src/screen/memory/MemoryCentreView.tsx must open "memory › facts" after Enter: ${m.screen().slice(0, 240)}`)
-  assert(m.lines().some(line => line.includes('stale') && line.includes('The backup uses')), m.screen())
+  assert(await waitFor(() => m.lines().some(line => line.includes('stale') && line.includes('The backup uses')), 6000), m.screen())
   assert(m.lines().some(line => line.includes('pinned') && line.includes('Always keep') && !line.includes('stale')), m.screen())
   assert.deepEqual(readUsage(dir), {})
   if (frames) writeFileSync(join(frames, 'stale-list.txt'), m.screen())

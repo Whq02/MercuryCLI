@@ -94,7 +94,7 @@ const { maybeConsolidate, listTopicDocs } = await import('../../src/sessions/mne
 const { mnemeLibraryDir } = await import('../../src/sessions/mneme/mnemeGates.ts')
 const { pinFact } = await import('../../src/sessions/mneme/mnemeUsage.ts')
 const { openEntry, closeEntry } = await import('../../src/sessions/mneme/ledger.ts')
-const { mnemeProjectKey, getMnemeHome } = await import('../../src/sessions/mneme/paths.ts')
+const { mnemeProjectKey } = await import('../../src/sessions/mneme/paths.ts')
 const { appendJournalEntry } = await import('../../src/sessions/mneme/journal.ts')
 const { resetSettingsCache } = await import('../../src/platform/settings/settingsCache.ts')
 writeFileSync(join(HOME, 'settings.json'), JSON.stringify({ memory: { journal: true } }))
@@ -230,7 +230,7 @@ function judgeOverview(label: string, scene: Scene): void {
   const body = inside(scene.m.lines(), frame)
   const title = body.findIndex(l => l.includes(TITLE))
   const context = body[title + 1] ?? ''
-  check(`${label}: the context line under the title names the project and the memory folder`, context.includes(layout.memoryPopupLine(process.cwd(), getMnemeHome()).slice(0, 20)), context)
+  check(`${label}: the context line under the title names the project and the memory folder`, context.includes(memoryCommand.memoryPopupLineNow().slice(0, 20)), context)
   const search = body.findIndex(l => l.trim().startsWith('/ ') && l.includes(layout.MEMORY_SEARCH_PLACEHOLDER))
   check(`${label}: the search line stands at the top of the body`, search > title + 1 && search <= title + 4, body.slice(0, 6).join(' | '))
   const header = body.findIndex(l => /^\s+section\s+count\s+newest\s+state$/.test(l))
