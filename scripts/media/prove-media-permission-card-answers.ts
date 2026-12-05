@@ -3,6 +3,7 @@ import '../lib/hermetic.ts'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import React from 'react'
+import { z } from 'zod/v4'
 import { KEY, mountOffscreen, settle, waitFor } from '../lib/settingsPopupHarness.ts'
 import { installFixture, proofHome, removeProofHome, root, serverPath } from './fixture.ts'
 
@@ -69,6 +70,7 @@ try {
     name: wireSafeMcpToolName(MEDIA_SERVER_NAME, toolName),
     isMcp: true,
     mcpInfo: { serverName: MEDIA_SERVER_NAME, toolName },
+    inputSchema: z.object({}).passthrough(),
     isReadOnly: () => false,
     isConcurrencySafe: () => false,
     isDestructive: () => false,
