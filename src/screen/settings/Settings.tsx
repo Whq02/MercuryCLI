@@ -13,6 +13,7 @@ import { estateGroundBg } from '../theme/mercuryTokens.js'
 import { createCommandInputMessage, createUserMessage, formatCommandInputTags } from '../../engine/messages/messages.js'
 import { cutToWidth } from '../fullscreen-layout/MercuryFilesMenu.js'
 import { ProductLockup } from '../widgets/components.js'
+import { MenuFilterLine } from '../widgets/menuFold.js'
 import { useElevatedSurface } from '../widgets/useElevatedSurface.js'
 import { useMercuryTokens } from '../widgets/useMercuryTokens.js'
 import { SETTINGS_POPUP_COMPACT_CHROME_ROWS } from '../overlays/settingsPopupChrome.js'
@@ -31,7 +32,10 @@ export type SettingsPopupFrame = {
   setOwnsEscape: (owns: boolean) => void
   setMarker: (marker: string | null) => void
   setSubtitle: (subtitle: string | null) => void
+  setSearch: (search: SettingsPopupSearch | null) => void
 }
+
+type SettingsPopupSearch = { focused: boolean; text: string; placeholder: string; onFocus: () => void }
 
 const SettingsPopupFrameContext = createContext<SettingsPopupFrame | null>(null)
 
@@ -84,6 +88,7 @@ export function Settings({
   const [hint, setHint] = useState<string | null>(null)
   const [marker, setMarker] = useState<string | null>(null)
   const [subtitle, setSubtitle] = useState<string | null>(null)
+  const [search, setSearch] = useState<SettingsPopupSearch | null>(null)
   const [bodyOwnsEscape, setOwnsEscape] = useState(false)
   const view = request.view
   const close = useCallback(
@@ -93,7 +98,7 @@ export function Settings({
     },
     [view, addNotification],
   )
-  const frame = useMemo<SettingsPopupFrame>(() => ({ close, setLine, setHint, setOwnsEscape, setMarker, setSubtitle }), [close])
+  const frame = useMemo<SettingsPopupFrame>(() => ({ close, setLine, setHint, setOwnsEscape, setMarker, setSubtitle, setSearch }), [close])
   const compactFrame = useMemo(() => ({ compact: geometry.compact && (geometry.rows === null || geometry.rows > SETTINGS_POPUP_COMPACT_CHROME_ROWS), setMarker }), [geometry.compact, geometry.rows])
   useKeybinding(
     'confirm:no',
@@ -114,7 +119,8 @@ export function Settings({
   const compactHint = inner >= ('Mercury · ' + view + ' · ' + SETTINGS_POPUP_COMPACT_PAGE_HINT).length + 1 + String(marker ?? '').length + 1 ? SETTINGS_POPUP_COMPACT_PAGE_HINT : SETTINGS_POPUP_COMPACT_HINT
   const hintLines = wrapSettingsPopupHint(hintText, Math.max(1, inner))
   const hintRows = compact ? 0 : Math.min(Math.max(1, geometry.rowBudget), hintLines.length)
-  const bodyBudget = Math.max(1, geometry.rowBudget - Math.max(0, hintRows - 1))
+  const searchRow = search !== null && !tight
+  const bodyBudget = Math.max(1, geometry.rowBudget - Math.max(0, hintRows - 1) - (searchRow && compact ? 1 : 0))
   if (request.bodyOwnsFrame === true) {
     return (
       <Box ref={surfaceRef} flexDirection="column" width={geometry.width} {...(fixed ? { height: geometry.rows as number } : {})} flexShrink={0} overflow="hidden">
@@ -149,9 +155,13 @@ export function Settings({
           </Box>
         ) : null}
       </Box>
-      <Box height={(tight && geometry.rows! < 3) || compact ? 0 : 1} flexShrink={0} overflow="hidden">
-        <Text color={tok.textMuted} wrap="truncate-end">{cutToWidth(tight ? `wants at least ${SETTINGS_POPUP_COMPACT_CHROME_ROWS + 1} rows` : line ?? request.line, inner)}</Text>
-      </Box>
+      {searchRow ? (
+        <MenuFilterLine focused={search.focused} text={search.text} placeholder={search.placeholder} accent={tok.accent} muted={tok.textMuted} primary={tok.textPrimary} id="settings:search" onFocus={search.onFocus} />
+      ) : (
+        <Box height={(tight && geometry.rows! < 3) || compact ? 0 : 1} flexShrink={0} overflow="hidden">
+          <Text color={tok.textMuted} wrap="truncate-end">{cutToWidth(tight ? `wants at least ${SETTINGS_POPUP_COMPACT_CHROME_ROWS + 1} rows` : line ?? request.line, inner)}</Text>
+        </Box>
+      )}
       <Box height={folded ? 0 : 1} flexShrink={0} />
       <Box flexDirection="column" width={inner + 2} marginLeft={-1} marginRight={-1} paddingX={1} overflow="hidden" {...(fixed ? { flexGrow: 1, flexShrink: 1, minHeight: 0 } : { flexShrink: 0, maxHeight: geometry.rowBudget })}>
         <SettingsPopupFrameContext.Provider value={frame}>

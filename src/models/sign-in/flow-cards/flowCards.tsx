@@ -59,6 +59,7 @@ export function idleCard({
   search,
   focusedRow,
   tokens,
+  framed,
 }: {
   frame: (children: React.ReactNode) => React.ReactNode
   compact: boolean
@@ -83,11 +84,12 @@ export function idleCard({
   search: LoginsSearch
   focusedRow: React.MutableRefObject<string | undefined>
   tokens: MercuryThemeTokens
+  framed: boolean
 }): React.ReactNode {
   const idleRows = idleRowsOf(familyRows, onSkip, localRoad, search.filter).shown
   const recordedFocus = loginFamilyFocusFor(mostRecentSignInFamily())
   const defaultFocus = loginFamilyInitialFocus(idleRows, recordedFocus, initialFocus)
-  const searchLine = onSkip === undefined || search.filterFocus || search.filter !== ''
+  const searchLine = !framed && (onSkip === undefined || search.filterFocus || search.filter !== '')
   const landing = search.kept !== undefined && idleRows.some(row => row.value === search.kept) ? search.kept : search.filter === '' ? defaultFocus : idleRows[0]?.value
   const facts = popup ? collectLoginsScreenFacts() : null
   const arms = popup ? loginsCatalogue() : []
