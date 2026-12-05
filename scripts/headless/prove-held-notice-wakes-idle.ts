@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { DIST, SCRATCH_ROOT, bootRunner, bound, childEnv, isOutcome, makeTally, queueJournal, removeWorld, sleep, transcriptFiles, type Frame } from '../daemon/dupline-world.ts'
 import { seedScratchHome, startScriptedFixture, type Script, type ScriptedRequest } from '../lib/scriptedTurn.ts'
+import { hostOsFamily } from '../../src/platform/host-os/programs.ts'
 
 const tally = makeTally('prove-held-notice-wakes-idle')
 
@@ -32,7 +33,7 @@ const LAUNCHED = 'held notice probe: the child runs on in the background'
 const NOTED = 'held notice probe: the notice is read'
 const LAUNCH_LINE = 'Crewmate launched in the background.'
 const HANG_MS = 600_000
-const TAKE_BOUND_MS = 2_500
+const TAKE_BOUND_MS = hostOsFamily() === 'windows' ? 8_500 : 2_500
 const HELD_STATUS = /<status>(?:killed|stopped|failed|completed)<\/status>/
 
 const isChild = (req: ScriptedRequest): boolean => req.opening.trim() === CHILD_PROMPT

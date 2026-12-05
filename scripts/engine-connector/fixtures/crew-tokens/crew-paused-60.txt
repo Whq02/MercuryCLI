@@ -4,7 +4,7 @@
 │ the session has no live runner — ↵ in the chat revives   │
 │ it                                                       │
 │ Crewmates (1) ────────────────────────────────────────── │
-│ ▸ ○ paused-helper        fixture/crew       paused     … │
+│ ▸ ○ paused-helper        fixture/crew       paused   14… │
 │     paused — Your account has used its available         │
 │     credits. Please retry after the stated reset. ·      │
 │     retries by itself at 08:02 (in 2m) · r retries now   │

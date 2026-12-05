@@ -43,6 +43,7 @@ const { ChangeSetTool } = await load('src/tools/change-set/ChangeSetTool.ts')
 const { ReadTool } = await load('src/tools/read/ReadTool.ts')
 const { BashTool } = await load('src/tools/shell/BashTool.tsx')
 const { PowerShellTool } = await load('src/tools/powershell/PowerShellTool.tsx')
+const { parsePowerShellCommand } = await load('src/platform/shell/powershell/parser.ts')
 const { runWithCwdOverride } = await load('src/platform/files/cwd.ts')
 const { getProcessStartTokenAsync } = await load('src/daemon/control/ownerWatch.ts')
 let checks = 0
@@ -201,7 +202,8 @@ try {
   ]
   for (const mode of modes) for (const [tool, command] of controls) {
     const verdict = await decide(tool, { command }, mode, { allow: [tool.name] })
-    check(mode + ' ordinary shell behavior remains', verdict.behavior === (command.includes('runtime-notes/file') && mode !== 'sovereign' ? 'ask' : 'allow'), `${command}: ${verdict.behavior}: ${verdict.message ?? ''}`)
+    if (tool === PowerShellTool && !(await parsePowerShellCommand(command).then((parsed: { valid: boolean }) => parsed.valid, () => false))) check(mode + " ordinary shell behavior: this machine's PowerShell parser cannot read the command, so it is the unchecked ask and no runtime refusal", verdict.behavior === 'ask' && verdict.decisionReason?.unchecked === true, `${command}: ${verdict.behavior}: ${verdict.message ?? ''}`)
+    else check(mode + ' ordinary shell behavior remains', verdict.behavior === (command.includes('runtime-notes/file') && mode !== 'sovereign' ? 'ask' : 'allow'), `${command}: ${verdict.behavior}: ${verdict.message ?? ''}`)
   }
   for (const mode of modes) {
     const denied = await decide(BashTool, { command: 'kill 2147480000' }, mode, { deny: ['Bash'] })
