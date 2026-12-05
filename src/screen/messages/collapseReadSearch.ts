@@ -586,6 +586,24 @@ export function getSearchReadSummaryText(
 }
 
 
+export function collapsedGroupShowsNothing(group: CollapsedReadSearchGroup): boolean {
+  const operations =
+    group.readCount +
+    group.searchCount +
+    group.listCount +
+    (group.mcpCallCount ?? 0) +
+    (group.bashCount ?? 0) +
+    group.memoryReadCount +
+    group.memorySearchCount +
+    group.memoryWriteCount
+  const gitOperations =
+    (group.commits?.length ?? 0) +
+    (group.pushes?.length ?? 0) +
+    (group.branches?.length ?? 0) +
+    (group.prs?.length ?? 0)
+  return operations === 0 && gitOperations === 0
+}
+
 export function getToolUseIdsFromCollapsedGroup(message: CollapsedReadSearchGroup): string[] {
   const ids: string[] = []
   for (const member of message.messages) {

@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { mountOffscreen, painted, pinScratchHome, pinSourceRef, releaseScratchHome, waitFor } from '../lib/settingsPopupHarness.ts'
+import { mountOffscreen, painted, pause, pinScratchHome, pinSourceRef, releaseScratchHome, waitFor } from '../lib/settingsPopupHarness.ts'
 import type { Message as WireMessage, RenderableMessage } from '../../src/engine/message-shapes/message.ts'
 import type { Tools } from '../../src/tools/kit/tool.ts'
 
@@ -110,13 +110,24 @@ async function mountList(first: Scene, columns: number, rows: number) {
   const view = await mountOffscreen(wrapped(h(Host)), columns, rows, { mouseTracking: true })
   const lines = (): string[] => view.lines()
   const marker = (scene: Scene): string => String((scene.messages[0] as { message: { content: unknown } }).message.content)
+  const rested = async (): Promise<void> => {
+    let last = ''
+    let same = 0
+    for (const deadline = Date.now() + 4000; Date.now() < deadline && same < 2; ) {
+      await painted(150)
+      const now = lines().join('\n')
+      same = now === last ? same + 1 : 0
+      last = now
+    }
+  }
   const moved = async (from: string): Promise<void> => {
     await waitFor(() => lines().join('\n') !== from, 700)
-    await painted(300)
+    await rested()
   }
   await waitFor(() => lines().some(line => line.includes(marker(first))), 8000)
-  await painted(300)
+  await rested()
   let shown = first
+  let clickedAt = 0
   return {
     lines,
     jump,
@@ -129,7 +140,7 @@ async function mountList(first: Scene, columns: number, rows: number) {
       if (scene.view === shown.view) await moved(from)
       else {
         await waitFor(() => lines().some(line => line.includes(marker(scene))), 8000)
-        await painted(300)
+        await rested()
       }
       shown = scene
       return lines()
@@ -139,8 +150,10 @@ async function mountList(first: Scene, columns: number, rows: number) {
       const y = lines().findIndex(line => line.trim() === rowText)
       if (y < 0) return false
       const x = lines()[y]!.indexOf('✻') + 1
+      await pause(Math.max(0, clickedAt + 600 - Date.now()))
       view.push(`\x1b[<0;${x};${y + 1}M`)
       view.push(`\x1b[<0;${x};${y + 1}m`)
+      clickedAt = Date.now()
       await moved(from)
       return true
     },
@@ -373,10 +386,13 @@ section('§9 the other transcripts: the mirror, the editor copy, and the rows th
   const formed = runModule?.thinkingRunRows(collapsed, hides) ?? null
   check('the pass exists', formed !== null, 'src/screen/messages/thinkingRun.ts must export thinkingRunRows')
   check('the pass leaves the rows it was given as they were: the same objects, the same content', formed !== null && JSON.stringify(collapsed) === before && collapsed.length === rowsBefore.length && collapsed.every((row: RenderableMessage, i: number) => row === rowsBefore[i]))
-  const run = formed?.find((row: RenderableMessage) => row.type === 'assistant' && row.message.content.length > 1)
+  const run = formed?.find((row: RenderableMessage) => 'thinkingRun' in row) as (RenderableMessage & { thinkingRun: string[] }) | undefined
   const firstOfRun = collapsed.find((row: RenderableMessage) => row.type === 'assistant' && row.message.content[0]?.type === 'thinking' && (row.message.content[0] as { thinking: string }).thinking === 'second reasoning')
-  check('the run is a row of its own that carries its first thought\'s key', run !== undefined && firstOfRun !== undefined && run !== firstOfRun && run.uuid === firstOfRun.uuid && firstOfRun.type === 'assistant' && firstOfRun.message.content.length === 1, JSON.stringify({ run: run?.uuid, first: firstOfRun?.uuid }))
+  check('the run is a row of its own that carries its first thought\'s key and block', run !== undefined && firstOfRun !== undefined && run !== firstOfRun && run.uuid === firstOfRun.uuid && run.type === 'assistant' && firstOfRun.type === 'assistant' && run.message === firstOfRun.message && !('thinkingRun' in firstOfRun), JSON.stringify({ run: run?.uuid, first: firstOfRun?.uuid }))
+  check('the run lists its thoughts in the order they happened', JSON.stringify(run?.thinkingRun) === JSON.stringify(['second reasoning', 'third reasoning', 'fourth reasoning', 'fifth reasoning']), JSON.stringify(run?.thinkingRun))
   check('every row the pass did not join is the object it was given', formed !== null && formed.filter((row: RenderableMessage) => row !== run).every((row: RenderableMessage) => collapsed.includes(row)))
+  const keys = (rows: RenderableMessage[]): string[] => rows.filter((row: RenderableMessage) => !('thinkingRun' in row) && !(row.type === 'assistant' && row.message.content[0]?.type === 'thinking')).map((row: RenderableMessage) => row.uuid)
+  check('the rows that are not thoughts keep their keys and their order', formed !== null && JSON.stringify(keys(formed)) === JSON.stringify(keys(collapsed)), JSON.stringify({ formed: formed === null ? null : keys(formed), given: keys(collapsed) }))
   check('what is stored is untouched: the same messages normalise to the same rows after the screen drew them', JSON.stringify(normalizeMessages(screenshot)) === JSON.stringify(normalized))
 }
 
