@@ -9,7 +9,7 @@ const SIGN_IN_AGAIN = 'run gcloud auth application-default login, then sign in a
 
 type Grant = { access_token?: unknown; expires_in?: unknown; refresh_token?: unknown; error?: unknown }
 type AdcFile = Record<string, unknown>
-export type Minted = { accessToken: string; expiresAtMs: number; tokenHost?: string; rotated?: string; project?: string }
+type Minted = { accessToken: string; expiresAtMs: number; tokenHost?: string; rotated?: string; project?: string }
 
 const text = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined)
 
