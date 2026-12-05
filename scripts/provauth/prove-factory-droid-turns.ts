@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import '../lib/hermetic.ts'
+import { guardLoginDriverWrite } from '../lib/loginDriverGuard.ts'
 import { randomUUID } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -24,6 +25,7 @@ process.env.USERPROFILE = scratchHome
 process.env.APPDATA = join(scratchHome, 'AppData', 'Roaming')
 process.env.LOCALAPPDATA = join(scratchHome, 'AppData', 'Local')
 process.on('exit', () => rmSync(scratchHome, { recursive: true, force: true }))
+guardLoginDriverWrite('the Factory Droid turns proof', process.env)
 const api = await prepare()
 const LOOPBACK = ['127.0.0.1', 'localhost', '[::1]']
 const fetchBefore = globalThis.fetch
