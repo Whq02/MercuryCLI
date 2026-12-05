@@ -11,6 +11,10 @@ const { enableConfigs } = await import('../../src/platform/settings/config.js')
 enableConfigs()
 const notifications = await import('../../src/screen/notifications/notifications.js')
 mock.module('../../src/screen/notifications/notifications.js', () => ({ ...notifications, useNotifications: () => ({ addNotification() {}, removeNotification() {} }) }))
+const doorAsked: string[] = []
+let doorOpens = true
+const browser = await import('../../src/platform/host-os/browser.js')
+mock.module('../../src/platform/host-os/browser.js', () => ({ ...browser, openBrowser: async (url: string) => { doorAsked.push(url); return doorOpens } }))
 
 let failures = 0
 function check(label: string, cond: boolean, detail = ''): void {
@@ -248,6 +252,60 @@ try {
       face.push(KEY.esc)
       check(`boot face ${columns}x${rows}: a second esc leaves`, await waitFor(() => closed === 1, 3000), `closed ${closed}`)
     } finally { face.unmount() }
+  }
+
+  console.log("\n5 · Enter on a key host opens its key page, once a card, and the card says only what happened")
+  const deepinfraPage = keyHostById('deepinfra')!.keyPage
+  const novitaPage = keyHostById('novita')!.keyPage
+  const flatPopup = (screen: string): string => screen.split('\n').map(line => line.replace(/[│╭╮╰╯─]/g, ' ')).join(' ').replace(/\s+/g, ' ')
+  const flatPane = (screen: string): string => screen.split('\n').map(line => line.slice(line.lastIndexOf('│') + 1)).join(' ').replace(/\s+/g, ' ')
+  const openedLine = `${deepinfraPage} is open in your browser: make a key there, then paste the key here.`
+  const todayLine = `Make a key at ${deepinfraPage}, then paste it here.`
+  const asked = async (count: number) => { await waitFor(() => doorAsked.length >= count, 3000); await painted(120); return doorAsked.length === count }
+  const chatOn = async (focus: string) => {
+    const slotHost = React.createRef<import('../../src/screen/themedRenderer.js').DOMElement>()
+    const mounted = await mountOffscreen(shell(React.createElement(Box, { width: 120, height: 40, flexDirection: 'column' },
+      React.createElement(Box, { ref: slotHost, height: 40, flexDirection: 'column' }, React.createElement(Text, {}, 'Fixture chat')),
+      React.createElement(PopupHost, { hostRef: slotHost, children: (slot: never) => React.createElement(SettingsPopupSlot, { host: slot, overlay: true }) }))), 120, 40)
+    await call(() => {}, { onChangeAPIKey() {}, setMessages() {}, getAppState: () => ({}), setAppState() {} } as never, focus)
+    return mounted
+  }
+  for (const faceName of ['chat popup', 'boot face'] as const) {
+    doorAsked.length = 0
+    doorOpens = true
+    const open = async (focus: string) => faceName === 'chat popup' ? await chatOn(focus) : await mountOffscreen(shell(React.createElement(BootLoginsScreen as never, { onClose: () => {}, family: focus, fullScene: { columns: 120, rows: 40 } })), 120, 40)
+    const flat = faceName === 'chat popup' ? flatPopup : flatPane
+    const screen = await open('compat/deepinfra')
+    try {
+      await waitFor(() => /[❯▸] *DeepInfra — API key/.test(screen.screen()), 3000)
+      check(`${faceName}: the menu asks the door for nothing`, doorAsked.length === 0, doorAsked.join(', '))
+      screen.push(KEY.enter)
+      check(`${faceName}: Enter on DeepInfra asks the door once, for its key page`, await asked(1) && doorAsked[0] === deepinfraPage, doorAsked.join(', '))
+      check(`${faceName}: the door opened it, so the card says the page is open and to paste the key here`, await waitFor(() => flat(screen.screen()).includes(openedLine), 3000) && !flat(screen.screen()).includes(todayLine), flat(screen.screen()))
+      screen.push(KEY.esc)
+      await waitFor(() => !flat(screen.screen()).includes(openedLine), 3000)
+      await painted(120)
+      doorOpens = false
+      screen.push(KEY.enter)
+      check(`${faceName}: Esc and Enter again asks the door again`, await asked(2) && doorAsked[1] === deepinfraPage, doorAsked.join(', '))
+      check(`${faceName}: with the door answering false the card reads today's line and claims nothing`, await waitFor(() => flat(screen.screen()).includes(todayLine), 3000) && !flat(screen.screen()).includes('open in your browser'), flat(screen.screen()))
+    } finally {
+      if (faceName === 'chat popup') popupStore.closeSettingsPopup()
+      screen.unmount()
+    }
+    doorAsked.length = 0
+    doorOpens = true
+    const picking = await open('compat/novita')
+    try {
+      await waitFor(() => /[❯▸] *Novita/.test(picking.screen()), 3000)
+      picking.push(KEY.enter)
+      check(`${faceName}: a host that opens on its address pick asks the door nothing there`, await waitFor(() => flat(picking.screen()).includes('which address?'), 3000) && await asked(0), `${doorAsked.join(', ')} · ${flat(picking.screen())}`)
+      picking.push(KEY.enter)
+      check(`${faceName}: it asks the door once, for its key page, at its key step`, await asked(1) && doorAsked[0] === novitaPage, doorAsked.join(', '))
+    } finally {
+      if (faceName === 'chat popup') popupStore.closeSettingsPopup()
+      picking.unmount()
+    }
   }
 } finally {
   globalThis.fetch = fetchBefore
