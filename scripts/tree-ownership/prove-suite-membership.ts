@@ -196,6 +196,47 @@ for (const dir of readdirSync(SCRIPTS)) {
 }
 check('no glob-driven suite is proof-empty (vacuous green)', vacuous.length === 0, vacuous.join(', '))
 
+const BUDGET = 'scripts/gate/test-budget.tsv'
+const SEED = 'scripts/gate/duration-seed.tsv'
+const seeded = new Map<string, number>()
+for (const line of readFileSync(join(ROOT, SEED), 'utf8').split('\n')) {
+  const m = /^([\w-]+)\t(\d+)$/.exec(line)
+  if (m) seeded.set(m[1]!, Number(m[2]))
+}
+const counted = new Map<string, number>()
+for (const dir of readdirSync(SCRIPTS)) {
+  const runAll = join(SCRIPTS, dir, 'run-all.sh')
+  if (!existsSync(runAll) || !/^# gate-class:/m.test(readFileSync(runAll, 'utf8'))) continue
+  const list = join(SCRIPTS, dir, 'members.txt')
+  counted.set(dir, existsSync(list) ? readFileSync(list, 'utf8').split('\n').filter(l => l.trim() !== '' && !l.trim().startsWith('#')).length : 1)
+}
+const budget = new Map<string, { members: number; seconds: number }>()
+const [budgetHead, ...budgetRows] = readFileSync(join(ROOT, BUDGET), 'utf8').trimEnd().split('\n')
+const unreadRows = budgetHead === 'suite\tmembers\tseconds'
+  ? budgetRows.filter(row => {
+      const m = /^([\w-]+)\t(\d+)\t(\d+)$/.exec(row)
+      if (!m || budget.has(m[1]!)) return true
+      budget.set(m[1]!, { members: Number(m[2]), seconds: Number(m[3]) })
+      return false
+    })
+  : [`the first line is not "suite<TAB>members<TAB>seconds"`]
+check(`${BUDGET} reads as a header and one row a suite: its name, its members and its seconds as whole numbers`, unreadRows.length === 0, unreadRows.join(' · '))
+const suitesNamed = [...new Set([...counted.keys(), ...budget.keys()])].sort()
+const memberDrift = suitesNamed.filter(s => (counted.get(s) ?? 0) !== (budget.get(s)?.members ?? 0)).map(s => `${s}: ${counted.has(s) ? `members.txt holds ${counted.get(s)}` : 'no such suite'}, its row ${budget.has(s) ? `says ${budget.get(s)!.members}` : 'is missing'}`)
+check(
+  `every suite's members are the count its row in ${BUDGET} holds (${memberDrift.length} differ)`,
+  memberDrift.length === 0,
+  `${memberDrift.join(' · ')} — set the row in ${BUDGET} to the members.txt count in the commit that changes the list: a cut lowers it, a new member or suite raises it, a removed suite takes its row out`,
+)
+const secondsOver = [...counted.keys()].sort().filter(s => (seeded.get(s) ?? 0) > (budget.get(s)?.seconds ?? 0)).map(s => `${s}: ${seeded.get(s)} s in ${SEED}, its row allows ${budget.get(s)?.seconds ?? 0} s`)
+const secondsSlack = [...counted.keys()].filter(s => budget.has(s) && (seeded.get(s) ?? 0) < budget.get(s)!.seconds).length
+check(
+  `no suite's seconds in ${SEED} rise above its row in ${BUDGET} (${secondsOver.length} do)`,
+  secondsOver.length === 0,
+  `${secondsOver.join(' · ')} — make the suite faster, or raise its row in ${BUDGET} in the same commit that raises ${SEED}`,
+)
+const budgetTotal = [...budget.values()].reduce((t, r) => ({ members: t.members + r.members, seconds: t.seconds + r.seconds }), { members: 0, seconds: 0 })
+console.log(`  ${BUDGET}: ${budgetTotal.members} members · ${budgetTotal.seconds} s over ${budget.size} suites${secondsSlack > 0 ? ` · ${secondsSlack} rows above their seed seconds (lower them to the seed)` : ''}`)
 console.log('════════════════════════════════════════════════════════════════════════════')
 if (failures > 0) {
   console.error(`❌ ${failures} membership check(s) failed`)
