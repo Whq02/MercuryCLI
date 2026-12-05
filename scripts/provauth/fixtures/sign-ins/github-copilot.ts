@@ -1,6 +1,8 @@
 import type { StandIn } from '../../lib/signInStandIn.ts'
 
 const PLAN = 'api.business.githubcopilot.com'
+const PERSONAL = 'api.githubcopilot.com'
+const SHARED = 'walker-github-copilot-shared-token-0001-zz'
 const ROWS = [
   {
     id: 'gpt-6.1-sol',
@@ -33,6 +35,7 @@ const refused = (message: string, code: string): Response => Response.json({ err
 export const standIn: StandIn = {
   id: 'github-copilot',
   typed: { domain: '' },
+  shared: { COPILOT_GITHUB_TOKEN: SHARED },
   answer(seen, state, tools) {
     const form = new URLSearchParams(seen.body)
     if (seen.host === 'github.com' && seen.method === 'POST' && seen.path === '/login/device/code') {
@@ -59,8 +62,8 @@ export const standIn: StandIn = {
     if (seen.host === 'api.github.com' && seen.method === 'GET' && seen.path === '/user') {
       return accepted ? Response.json({ login: 'walker-octocat' }) : Response.json({ message: 'Bad credentials' }, { status: 401 })
     }
-    if (seen.host !== PLAN) return undefined
-    if (!accepted) return Response.json({ error: { message: 'unauthorized: token expired or invalid', code: 'unauthorized' } }, { status: 401 })
+    if (seen.host !== PLAN && seen.host !== PERSONAL) return undefined
+    if (seen.host === PLAN ? !accepted : bearer !== SHARED) return Response.json({ error: { message: 'unauthorized: token expired or invalid', code: 'unauthorized' } }, { status: 401 })
     if (seen.method === 'GET' && seen.path === '/models') return Response.json({ data: ROWS.map(row => (consented.has(row.id) ? { ...row, policy: { state: 'enabled' } } : row)) })
     const policy = /^\/models\/([^/]+)\/policy$/.exec(seen.path)
     if (seen.method === 'POST' && policy !== null) {
@@ -71,7 +74,7 @@ export const standIn: StandIn = {
       const surface = seen.headers.get('copilot-integration-id')
       const initiator = seen.headers.get('x-initiator')
       if (seen.headers.get('editor-version') !== 'copilot/1.0.82' || (surface !== 'copilot-chat' && surface !== 'copilot-developer-cli')) return refused('the Copilot client identity is missing', 'missing_identity')
-      if (surface === 'copilot-chat') return refused('this organization does not allow the model on this client', 'model_not_supported')
+      if (surface === 'copilot-chat' && seen.host === PLAN) return refused('this organization does not allow the model on this client', 'model_not_supported')
       if ((initiator !== 'user' && initiator !== 'agent') || seen.headers.get('x-interaction-type') !== `conversation-${initiator}`) return refused('X-Initiator and X-Interaction-Type are missing', 'invalid_request_body')
       const model = (JSON.parse(seen.body) as { model?: unknown }).model
       const row = ROWS.find(each => each.id === model)

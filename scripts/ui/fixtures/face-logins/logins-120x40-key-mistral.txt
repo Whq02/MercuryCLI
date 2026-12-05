@@ -9,14 +9,14 @@
 
    ╭────────────────────────────────────────────────────────────────╮   Mistral
    │ signed in                                                      │
-   │   OpenAI — ChatGPT subscription or API key        ChatGPT Plus │   Mistral API key
+   │   OpenAI — ChatGPT subscription or API key      op@example.com │   Mistral API key
    │   Anthropic — Claude subscription or Console sign-in / API key │   API key: console.mistral.ai/api-keys
    │                                                 op@example.com │   — sign in, API Keys, create,
    │   Hugging Face — sign-in or Hub token           keyed-op …k9f2 │   paste it here.
    │   Kimi (Moonshot) — device-code sign-in or API key             │   Proven on the model list first; stored
    │                              kimi.ai (global) · window reached │   auth-scoped (mode 600);
    │                                                                │   MISTRAL_API_KEY wins. An optional
-   │ available                                                      │   Admin API key follows for /usage.
+   │ providers                                                      │   Admin API key follows for /usage.
    │   OpenRouter — browser sign-in or API key        not signed in │   key: ▌
    │   Google Gemini — Google sign-in, API key        not signed in │   ↵ stores it · esc back
    │   GLM (Z.AI) — API key (general or GLM Coding Plan)            │
@@ -27,14 +27,14 @@
    │ ❯ Mistral — API key                              not signed in │
    │   Nous Portal — sign-in or API key               not signed in │
    │   MiniMax — API key or M Plan key                not signed in │
-   │   Together AI — API key                          not signed in │
-   │   Cohere — API key                               not signed in │
-   │   Groq — API key                                 not signed in │   Families   24
+   │   Together AI — API key                          not signed in │   Families   24
+   │   Cohere — API key                               not signed in │   Hosts      45
+   │   Groq — API key                                 not signed in │   Sign-ins   15
    │   Melious AI — API key                           not signed in │   Signed in  4 of 24
    │   OrcaRouter — device-code sign-in or API key    not signed in │   Ready      4 lanes
    │   Cerebras — API key                             not signed in │
    │   Fireworks — API key                            not signed in │   Mercury    Opus 5
-   │ … 4 more below                                                 │   Critter    Octopus
+   │ … 82 more below                                                │   Critter    Octopus
    ╰────────────────────────────────────────────────────────────────╯   Dir        orchard-src
     paste Mistral API key
                                                  ↵ store key · esc back

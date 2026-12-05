@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { removeScratch } from '../lib/removeScratch.ts'
 
 const HOME = realpathSync(mkdtempSync(join(tmpdir(), 'clean-hands-home-')))
 const REPO = realpathSync(mkdtempSync(join(tmpdir(), 'clean-hands-repo-')))
@@ -36,7 +37,7 @@ check('real untracked work still reads dirty', (await getIsClean()) === false)
 
 
 rmSync(HOME, { recursive: true, force: true })
-rmSync(REPO, { recursive: true, force: true })
+removeScratch(REPO)
 if (failures > 0) {
   console.error(`\nprove-cert-clean-hands: ${failures} FAILURE(S)`)
   process.exit(1)

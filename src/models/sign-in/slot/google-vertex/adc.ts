@@ -80,6 +80,7 @@ export async function mintFromFile(read: { path: string; file: AdcFile }, io: Si
     if (clientId === undefined || clientSecret === undefined || refreshToken === undefined || tokenUrl === undefined) throw new Error(`${path} names no client, refresh token or token address: ${SIGN_IN_AGAIN}.`)
     const address = URL.canParse(tokenUrl) ? new URL(tokenUrl) : undefined
     if (address?.protocol !== 'https:' || address.port !== '' || address.username !== '' || !isGoogleTokenHost(address.hostname)) throw new Error(`${path} names ${tokenUrl} as its token address, which is not an https address of googleapis.com: ${SIGN_IN_AGAIN}.`)
+    io.field('tokenHost', address.hostname)
     io.secret(clientSecret)
     io.secret(refreshToken)
     const grant = await postForm(io, address.href, { grant_type: 'refresh_token', refresh_token: rotated ?? refreshToken }, { authorization: `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}` })

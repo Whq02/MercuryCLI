@@ -21,6 +21,8 @@ import type { FaceDeviceFamily, HandlesLegId, DeviceWaitStateV1 } from './flowLi
 import type { LoginsFlowContext } from './context.js';
 import { enqueueNotification } from '../../notifications/notifications.js';
 import { logError } from '../../../platform/logs/errorLog.js';
+import { signInCard } from '../../../models/sign-in/slot/card.js';
+import type { SignIn } from '../../../models/sign-in/slot/signIn.js';
 export function postLoginSettleOf(ctx: LoginsFlowContext): void {
   const { given, setAppStateMaybe } = ctx;
   if (given !== undefined) return;
@@ -55,6 +57,23 @@ export function postLoginSettleOf(ctx: LoginsFlowContext): void {
       logError(error);
     }
   })();
+}
+
+export function startSignInCardOf(ctx: LoginsFlowContext, signIn: SignIn): void {
+  const { deviceRunRef, setFlow, setDraft, closeFlow } = ctx;
+  const run = (deviceRunRef.current += 1);
+  const card = signInCard(signIn, url => void openBrowser(url), view => {
+    if (run !== deviceRunRef.current) return;
+    if (view.done === undefined) {
+      setFlow(current => (current?.kind === 'signin' ? { ...current, signin: { ...current.signin, view, sel: view.asking === current.signin.view.asking ? current.signin.sel : 0 } } : current));
+      return;
+    }
+    setDraft('');
+    if (view.done.stopped) closeFlow();
+    else setFlow({ kind: 'receipt', receipt: view.done.receipt, ok: view.done.ok, whole: true });
+  });
+  setDraft('');
+  setFlow({ kind: 'signin', signin: { view: card.view(), sel: 0, copied: false }, card });
 }
 
 export function startDeviceRunOf(ctx: LoginsFlowContext, family: FaceDeviceFamily, region?: KimiRegion): void {

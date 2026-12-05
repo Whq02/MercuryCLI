@@ -7,6 +7,9 @@ import type { LoginsFlowContext } from './context.js';
 import type { Key } from '../../themedRenderer.js';
 import { isClickSlop, type TextGesture } from '../../renderer/events/text-gesture.js';
 import { startTimeout } from '../../../platform/async/timers.js';
+import { ENDPOINT_ACTION_ROWS, ENDPOINT_REMOVE_ROWS, UNNAMED_CONFIRM_ROWS, addEndpointBack, addEndpointConfirm, addEndpointRun, addEndpointSubmit, hostAddressRows, hostCardBack, hostCardChoose, hostCardConfirm, hostCardPicksAddress, hostCardRun, hostCardSubmit, removeEndpoint, type AddEndpointMove, type HostCardMove } from '../../../models/sign-in/flow-cards/compatCardWords.js';
+import { keyHostById } from '../../../models/hosts/keyHost.js';
+import { keyPasteGuardNote } from '../../widgets/faces/keyPasteGuards.js';
 
 export function receiptFlowKeys(ctx: LoginsFlowContext, current: Extract<OpenFlowState, { kind: 'receipt' }>, key: Key): void {
   const { refreshFacts, closeFlow, settleSignedIn } = ctx;
@@ -81,6 +84,7 @@ function copyFlowAddress(ctx: LoginsFlowContext): void {
   if (current === null) return;
   if (current.kind === 'device') copyDeviceAddress(ctx, current);
   else if (current.kind === 'handles') copyHandlesAddress(ctx, current);
+  else if (current.kind === 'signin') copySignInCardAddress(ctx, current);
   else if (current.kind === 'anthropic') copyAnthropicAddress(ctx);
 }
 
@@ -284,4 +288,172 @@ export function anthropicFlowKeys(ctx: LoginsFlowContext, input: string, key: Ke
   if (snap.name === 'waiting' && model.pastePromptUp && input.length > 0 && !/[\x00-\x1f\x7f]/.test(input)) {
     setDraft(d => d + input);
   }
+}
+
+function addFlowKeys(ctx: LoginsFlowContext, current: Extract<OpenFlowState, { kind: 'add' }>, input: string, key: Key): void {
+  const { draftRef, setDraft, setFlow, closeFlow, flowRef } = ctx;
+  const { add } = current;
+  const apply = (move: AddEndpointMove | null): void => {
+    if (move === null) {
+      closeFlow();
+      return;
+    }
+    if (move.done !== undefined) {
+      setDraft('');
+      setFlow({ kind: 'receipt', receipt: move.done.receipt, ok: move.done.ok });
+      return;
+    }
+    setDraft(move.draft);
+    setFlow({ kind: 'add', add: move.state, confirmSel: 0 });
+    if (move.next !== undefined) void addEndpointRun(move.state, move.next).then(after => {
+      if (flowRef.current?.kind === 'add') apply(after);
+    });
+  };
+  const busy = add.step === 'reading' || add.step === 'writing';
+  if (key.escape) {
+    if (!busy) apply(addEndpointBack(add));
+    return;
+  }
+  if (busy) return;
+  if (add.step === 'confirm') {
+    if (key.upArrow || key.downArrow) setFlow({ ...current, confirmSel: current.confirmSel === 0 ? 1 : 0 });
+    else if (key.return) apply(addEndpointConfirm(add, UNNAMED_CONFIRM_ROWS[current.confirmSel]!.value));
+    return;
+  }
+  if (key.return) {
+    apply(addEndpointSubmit(add, draftRef.current));
+    return;
+  }
+  typeInto(ctx, input, key);
+}
+
+function typeInto(ctx: LoginsFlowContext, input: string, key: Key): void {
+  if (key.backspace || key.delete) {
+    ctx.setDraft(d => d.slice(0, -1));
+    return;
+  }
+  if (key.ctrl || key.meta || key.tab || key.upArrow || key.downArrow || key.leftArrow || key.rightArrow) return;
+  if (input.length > 0 && !/[\x00-\x1f\x7f]/.test(input)) ctx.setDraft(d => d + input);
+}
+
+function hostFlowKeys(ctx: LoginsFlowContext, current: Extract<OpenFlowState, { kind: 'host' }>, input: string, key: Key): void {
+  const { draftRef, setDraft, setFlow, closeFlow, flowRef } = ctx;
+  const { host } = current;
+  const found = keyHostById(host.id);
+  const apply = (move: HostCardMove | null): void => {
+    if (move === null) {
+      closeFlow();
+      return;
+    }
+    if (move.done !== undefined) {
+      setDraft('');
+      setFlow({ kind: 'receipt', receipt: move.done.receipt, ok: move.done.ok });
+      return;
+    }
+    setDraft(move.draft);
+    setFlow({ kind: 'host', host: move.state, sel: 0 });
+    if (move.next !== undefined) void hostCardRun(move.state).then(after => {
+      if (flowRef.current?.kind === 'host') apply(after);
+    });
+  };
+  if (host.step === 'storing' || found === undefined) return;
+  if (key.escape) {
+    apply(hostCardBack(host));
+    return;
+  }
+  const rows = hostCardPicksAddress(host) ? hostAddressRows(found) : host.step === 'confirm' ? [...UNNAMED_CONFIRM_ROWS] : null;
+  if (rows !== null) {
+    if (key.upArrow || key.downArrow) setFlow({ ...current, sel: (current.sel + (key.upArrow ? rows.length - 1 : 1)) % rows.length });
+    else if (key.return) apply(host.step === 'confirm' ? hostCardConfirm(host, rows[current.sel]!.value) : hostCardChoose(host, rows[current.sel]!.value));
+    return;
+  }
+  if (key.return) {
+    const raw = draftRef.current;
+    const guard = host.step === 'key' && raw.trim() ? keyPasteGuardNote(raw.trim(), { stores: `the key for ${found.label}` }) : null;
+    if (guard !== null) setFlow({ ...current, host: { ...host, note: guard } });
+    else apply(hostCardSubmit(host, raw));
+    return;
+  }
+  typeInto(ctx, input, key);
+}
+
+function endpointFlowKeys(ctx: LoginsFlowContext, current: Extract<OpenFlowState, { kind: 'endpoint' }>, key: Key): void {
+  const { setFlow, closeFlow, setDraft } = ctx;
+  const rows = current.step === 'remove' ? ENDPOINT_REMOVE_ROWS : ENDPOINT_ACTION_ROWS;
+  if (key.escape) {
+    if (current.step === 'remove') setFlow({ ...current, step: 'action', sel: 0 });
+    else closeFlow();
+    return;
+  }
+  if (key.upArrow || key.downArrow) {
+    setFlow({ ...current, sel: current.sel === 0 ? 1 : 0 });
+    return;
+  }
+  if (!key.return) return;
+  const choice = rows[current.sel]!.value;
+  if (current.step === 'action') {
+    if (choice === 'remove') setFlow({ ...current, step: 'remove', sel: 0 });
+    else {
+      setDraft('');
+      setFlow({ kind: 'key', leg: `compat/${current.name}`, note: null, storing: false });
+    }
+    return;
+  }
+  if (choice === 'remove') void removeEndpoint(current.name).then(outcome => setFlow({ kind: 'receipt', receipt: outcome.receipt, ok: outcome.ok }));
+  else setFlow({ ...current, step: 'action', sel: 0 });
+}
+
+function copySignInCardAddress(ctx: LoginsFlowContext, current: Extract<OpenFlowState, { kind: 'signin' }>): void {
+  const { deviceRunRef, setFlow } = ctx;
+  const address = current.signin.view.page?.url;
+  if (address === undefined) return;
+  if (typeof current.signin.copyNote === 'string') {
+    void showSignInAddressLine(address);
+    return;
+  }
+  const run = deviceRunRef.current;
+  void copyForSignIn(address).then(answer => {
+    if (run !== deviceRunRef.current) return;
+    setFlow(f => (f?.kind === 'signin' ? { ...f, signin: { ...f.signin, ...signInCopySaid(answer, 'URL') } } : f));
+    if (answer !== 'copied') return;
+    startTimeout(() => {
+      if (run !== deviceRunRef.current) return;
+      setFlow(f => (f?.kind === 'signin' ? { ...f, signin: { ...f.signin, copied: false } } : f));
+    }, SIGN_IN_COPY_ACK_MS);
+  });
+}
+
+function signInCardFlowKeys(ctx: LoginsFlowContext, current: Extract<OpenFlowState, { kind: 'signin' }>, input: string, key: Key): void {
+  const { draftRef, setDraft, setFlow, closeFlow } = ctx;
+  const { view, sel } = current.signin;
+  if (key.escape) {
+    closeFlow();
+    return;
+  }
+  const choices = view.asking?.choices;
+  if (choices !== undefined) {
+    const up = key.upArrow || key.wheelUp;
+    if (up || key.downArrow || key.wheelDown) setFlow({ ...current, signin: { ...current.signin, sel: (sel + (up ? choices.length - 1 : 1)) % choices.length } });
+    else if (key.return) current.card.answer(choices[sel]!.value);
+    return;
+  }
+  if (input === 'c' && !key.ctrl && !key.meta && draftRef.current === '' && view.page?.waits === true) {
+    copySignInCardAddress(ctx, current);
+    return;
+  }
+  if (view.asking === undefined) return;
+  if (key.return) {
+    if (current.card.answer(draftRef.current)) setDraft('');
+    return;
+  }
+  typeInto(ctx, input, key);
+}
+
+export function compatFlowKeys(ctx: LoginsFlowContext, current: OpenFlowState, input: string, key: Key): boolean {
+  if (current.kind === 'add') addFlowKeys(ctx, current, input, key);
+  else if (current.kind === 'host') hostFlowKeys(ctx, current, input, key);
+  else if (current.kind === 'endpoint') endpointFlowKeys(ctx, current, key);
+  else if (current.kind === 'signin') signInCardFlowKeys(ctx, current, input, key);
+  else return false;
+  return true;
 }

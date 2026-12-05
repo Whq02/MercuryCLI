@@ -1,8 +1,9 @@
-
 import { configuredCompatEndpoints } from '../../roads/openaicompat/compatAccounts.js'
 import { cachedCompatCatalogue, compatEndpointPodTerminated } from '../../roads/openaicompat/compatCatalogue.js'
 import { META_SIGN_IN_ROADS } from '../../facts/loginWords.js'
 import { keysOf } from '../../../platform/primitives/entriesOf.js'
+import { keyHostById, keyHosts, type KeyHost } from '../../hosts/keyHost.js'
+import { offeredSignIn, signInRows } from '../slot/rows.js'
 export type LoginFamilyValue =
   | 'anthropic'
   | 'openai'
@@ -30,10 +31,12 @@ export type LoginFamilyValue =
   | 'bedrock'
 
 export const TENSORFOLD_FAMILY_VALUE = 'tensorfold'
+export const ADD_ENDPOINT_ROW_VALUE = 'compat-add' as const
+export const ADD_ENDPOINT_TITLE = 'Add an OpenAI-compatible endpoint'
 
 export interface LoginFamilyRow {
   label: string
-  value: LoginFamilyValue | `compat/${string}` | typeof TENSORFOLD_FAMILY_VALUE
+  value: LoginFamilyValue | `compat/${string}` | typeof ADD_ENDPOINT_ROW_VALUE | typeof TENSORFOLD_FAMILY_VALUE
 }
 
 export type TensorFoldOffer =
@@ -60,6 +63,50 @@ export function tensorFoldFamilyRow(offer: TensorFoldOffer): LoginFamilyRow {
 
 export const META_LOGIN_FAMILY_LABEL = `Meta — ${META_SIGN_IN_ROADS}`
 export const ANTHROPIC_FAMILY_ROW_LABEL = 'Anthropic — Claude subscription or Console sign-in / API key'
+
+export function hostRowLabel(host: KeyHost): string {
+  return `${host.label} — ${host.addressIsYours ? 'a gateway you run, key optional' : 'API key'}`
+}
+
+function userEndpointRows(): LoginFamilyRow[] {
+  return configuredCompatEndpoints()
+    .filter(endpoint => endpoint.named && !endpoint.builtIn && keyHostById(endpoint.name)?.addressIsYours !== true)
+    .map(endpoint => ({ label: `${endpoint.label} (${endpoint.name}) — ${cachedCompatCatalogue(endpoint)?.error || compatEndpointPodTerminated(endpoint) ? 'server is not answering · retry or remove in /model' : 'endpoint API key'}`, value: `compat/${endpoint.name}` as const }))
+}
+
+function hostRows(): LoginFamilyRow[] {
+  const replaced = new Set(userEndpointRows().map(row => row.value))
+  return [...keyHosts()]
+    .sort((a, b) => a.label.localeCompare(b.label, 'en', { sensitivity: 'base' }))
+    .map(host => ({ label: hostRowLabel(host), value: `compat/${host.id}` as const }))
+    .filter(row => !replaced.has(row.value))
+}
+
+export function loginRowMatches(row: { label: string; value: string }, find: string): boolean {
+  const wanted = find.trim().toLowerCase()
+  return wanted === '' || row.label.toLowerCase().includes(wanted) || row.value.toLowerCase().includes(wanted)
+}
+
+export function loginFindLine(find: string, shown: number, total: number): string {
+  return `find: ${find}▌ · ${shown} of ${total} · esc clears`
+}
+
+export function loginFindAfterKey(find: string | null, input: string, key: { escape?: boolean; backspace?: boolean; delete?: boolean; ctrl?: boolean; meta?: boolean; tab?: boolean; return?: boolean }): string | null | undefined {
+  if (find === null) return input === '/' && !key.ctrl && !key.meta ? '' : undefined
+  if (key.escape) return null
+  if (key.backspace || key.delete) return find.slice(0, -1)
+  return input.length > 0 && !key.ctrl && !key.meta && !key.tab && !key.return && !/[\x00-\x1f\x7f]/.test(input) ? find + input : undefined
+}
+
+export function loginFamilySectionOf(row: LoginFamilyRow): 'endpoint' | 'host' | 'provider' | 'sign-in' {
+  if (row.value === ADD_ENDPOINT_ROW_VALUE) return 'endpoint'
+  if (!row.value.startsWith('compat/')) return 'provider'
+  if (offeredSignIn(row.value) !== undefined) return 'sign-in'
+  const name = row.value.slice('compat/'.length)
+  const host = keyHostById(name)
+  if (host !== undefined && row.label === hostRowLabel(host)) return 'host'
+  return configuredCompatEndpoints().some(endpoint => endpoint.named && endpoint.name === name) ? 'endpoint' : 'provider'
+}
 
 export function loginFamilyRows({ engineLegs, tensorfold }: { engineLegs: boolean; tensorfold?: TensorFoldOffer | null }): LoginFamilyRow[] {
   const offered = tensorfold === undefined || tensorfold === null ? undefined : tensorFoldFamilyRow(tensorfold)
@@ -98,7 +145,10 @@ export function loginFamilyRows({ engineLegs, tensorfold }: { engineLegs: boolea
           { label: 'Devin — browser sign-in or API key', value: 'devin' as const },
           { label: 'Amazon Bedrock — API key', value: 'bedrock' as const },
           { label: 'OpenCode Zen — API key', value: 'zen' as const },
-          ...configuredCompatEndpoints().filter(endpoint => endpoint.named).map(endpoint => ({ label: `${endpoint.label} (${endpoint.name}) — ${cachedCompatCatalogue(endpoint)?.error || compatEndpointPodTerminated(endpoint) ? 'server is not answering · retry or remove in /model' : 'endpoint API key'}`, value: `compat/${endpoint.name}` as const })),
+          ...signInRows(),
+          { label: ADD_ENDPOINT_TITLE, value: ADD_ENDPOINT_ROW_VALUE },
+          ...userEndpointRows(),
+          ...hostRows(),
         ]
       : []),
     ...(offered !== undefined ? [offered] : []),
@@ -167,7 +217,7 @@ export function keyPageLine(family: KeyFamilyValue): string {
 }
 
 export function loginFamilyFocusFor(defaultProvider: string | undefined): LoginFamilyRow['value'] | undefined {
-  if (defaultProvider?.startsWith('compat/') && configuredCompatEndpoints().some(endpoint => `compat/${endpoint.name}` === defaultProvider)) return defaultProvider as `compat/${string}`
+  if (defaultProvider?.startsWith('compat/') && (keyHostById(defaultProvider.slice('compat/'.length)) !== undefined || offeredSignIn(defaultProvider) !== undefined || configuredCompatEndpoints().some(endpoint => `compat/${endpoint.name}` === defaultProvider))) return defaultProvider as `compat/${string}`
   switch (defaultProvider) {
     case 'anthropic':
     case 'openai':
@@ -225,6 +275,10 @@ export function loginFamilyNameOf(row: LoginFamilyRow): string {
   return row.label.split(' — ')[0]!
 }
 
+export function firstRunLoginFamilyRows(rows: LoginFamilyRow[]): LoginFamilyRow[] {
+  return rows.filter(row => row.value !== ADD_ENDPOINT_ROW_VALUE && loginFamilySectionOf(row) !== 'host' && loginFamilySectionOf(row) !== 'sign-in')
+}
+
 export function connectableLoginFamilyCount(tensorfold = false): number {
-  return loginFamilyRows({ engineLegs: true }).filter(row => row.value !== 'openai' && row.value !== 'anthropic').length + (tensorfold ? 1 : 0)
+  return firstRunLoginFamilyRows(loginFamilyRows({ engineLegs: true })).filter(row => row.value !== 'openai' && row.value !== 'anthropic').length + (tensorfold ? 1 : 0)
 }

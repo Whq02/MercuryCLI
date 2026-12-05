@@ -68,7 +68,7 @@ const moved = mixes.filter(reads => {
 check(`over ${mixes.length} mixes of reads, a Perplexity credential adds one door after Brave and Tavily and changes no other door or closed line`, moved.length === 0, `resolveSearchDoorPlan in src/tools/engines/web-search/searchDoor.ts · first mix that moved: ${JSON.stringify(moved[0])}`)
 const forced = door.resolveSearchDoorPlan({ keylessAllowed: true, braveKey: 'env', perplexity: 'stored', backendOverride: 'perplexity' })
 const forcedNone = door.resolveSearchDoorPlan({ keylessAllowed: true, braveKey: 'env', backendOverride: 'perplexity' })
-check('MERCURY_SEARCH_BACKEND=perplexity names that one door, and with nothing standing says how to get one', forced.doors.length === 1 && forced.doors[0]!.kind === 'keyed' && forcedNone.doors.length === 0 && forcedNone.closed[0] === 'MERCURY_SEARCH_BACKEND=perplexity, but no Perplexity sign-in or key is present (/logins perplexity signs in, or set PERPLEXITY_API_KEY)', JSON.stringify([forced, forcedNone]))
+check('MERCURY_SEARCH_BACKEND=perplexity names that one door, and with nothing standing says how to get one', forced.doors.length === 1 && forced.doors[0]!.kind === 'keyed' && forcedNone.doors.length === 0 && forcedNone.closed[0] === 'MERCURY_SEARCH_BACKEND=perplexity, but no Perplexity sign-in or key is present (/logins compat/perplexity signs in, or set PERPLEXITY_API_KEY)', JSON.stringify([forced, forcedNone]))
 check('the door says what it holds: a session is "signed in", the variable is an env key', door.searchDoorLabel({ kind: 'keyed', backend: 'perplexity', keySource: 'stored' }) === 'Perplexity (signed in)' && door.searchDoorLabel({ kind: 'keyed', backend: 'perplexity', keySource: 'env' }) === 'Perplexity (keyed, env key)' && door.searchDoorLabel({ kind: 'keyed', backend: 'tavily', keySource: 'stored' }) === 'Tavily (keyed, stored key)', 'searchDoorLabel in src/tools/engines/web-search/searchDoor.ts')
 
 console.log('\nthe key: Perplexity\'s documented Search API')
@@ -115,7 +115,7 @@ pacing.resetSearchPacing()
 {
   const { io } = feedOf('stored', () => sse({ blocks: [{ intended_usage: 'ask_text_0_markdown', markdown_block: { answer: 'Sign up and repeat your request.' } }], final: true }))
   const outcome = await engine.perplexitySearch({ query: 'x' }, io)
-  check('an answer with no sources is read as a signed-out session, with the door named', !outcome.ok && outcome.kind === 'key-refused' && outcome.message.includes('/logins perplexity signs in again'), JSON.stringify(outcome))
+  check('an answer with no sources is read as a signed-out session, with the door named', !outcome.ok && outcome.kind === 'key-refused' && outcome.message.includes('/logins compat/perplexity signs in again'), JSON.stringify(outcome))
 }
 pacing.resetSearchPacing()
 {
@@ -136,12 +136,12 @@ pacing.resetSearchPacing()
 {
   const { io } = feedOf('stored', () => new Response('nope', { status: 401 }))
   const outcome = await engine.perplexitySearch({ query: 'x' }, io)
-  check('a refused session names the door', !outcome.ok && outcome.kind === 'key-refused' && outcome.message.includes('/logins perplexity signs in again'), JSON.stringify(outcome))
+  check('a refused session names the door', !outcome.ok && outcome.kind === 'key-refused' && outcome.message.includes('/logins compat/perplexity signs in again'), JSON.stringify(outcome))
 }
 pacing.resetSearchPacing()
 {
   const outcome = await engine.perplexitySearch({ query: 'x' }, { feed: async () => undefined, clock })
-  check('with nothing standing it is no door at all, and says how to get one', !outcome.ok && outcome.kind === 'no-backend' && outcome.message.includes('/logins perplexity') && outcome.message.includes('PERPLEXITY_API_KEY'), JSON.stringify(outcome))
+  check('with nothing standing it is no door at all, and says how to get one', !outcome.ok && outcome.kind === 'no-backend' && outcome.message.includes('/logins compat/perplexity') && outcome.message.includes('PERPLEXITY_API_KEY'), JSON.stringify(outcome))
 }
 
 console.log('\nthrough the walk')

@@ -17,6 +17,7 @@ import { failureLine, KEYED_DOOR_COMMANDS, KEYED_DOOR_FREE_TIER, normaliseHits, 
 import { resolveTavilyApiKey, tavilySearch } from './tavily.js'
 import { perplexitySearch } from './perplexity.js'
 import { signInFeedStands } from '../../../models/sign-in/slot/feed.js'
+import { signInDoor } from '../../../models/sign-in/slot/words.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { isOneOf } from '../../../platform/primitives/isOneOf.js'
 
@@ -58,7 +59,7 @@ export function resolveSearchDoorPlan(reads: SearchDoorReads, query = ''): Searc
   if (reads.perplexity) keyed.push({ kind: 'keyed', backend: 'perplexity', keySource: reads.perplexity })
   if (parsed === 'brave' || parsed === 'tavily' || parsed === 'perplexity') {
     const door = keyed.find(d => d.kind === 'keyed' && d.backend === parsed)
-    const remedy = parsed === 'brave' ? 'key is present (set BRAVE_API_KEY)' : parsed === 'tavily' ? 'key is present (set TAVILY_API_KEY)' : 'sign-in or key is present (/logins perplexity signs in, or set PERPLEXITY_API_KEY)'
+    const remedy = parsed === 'brave' ? 'key is present (set BRAVE_API_KEY)' : parsed === 'tavily' ? 'key is present (set TAVILY_API_KEY)' : `sign-in or key is present (${signInDoor('perplexity')} signs in, or set PERPLEXITY_API_KEY)`
     return door ? { doors: [door], closed: [], override: parsed } : { doors: [], closed: [`MERCURY_SEARCH_BACKEND=${parsed}, but no ${searchBackendLabel(parsed)} ${remedy}`], override: parsed }
   }
   if (parsed === 'duckduckgo') return reads.keylessAllowed

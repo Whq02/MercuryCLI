@@ -1,7 +1,8 @@
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { removeScratch } from './removeScratch.ts'
 
 const JOBS_DEFAULT = 1
 
@@ -85,7 +86,7 @@ export function hasRefusals(run: JobsRun): boolean {
 
 export function closeJobsRun(run: JobsRun, keep: boolean): void {
   if (keep) return
-  rmSync(run.dir, { recursive: true, force: true })
+  removeScratch(run.dir)
 }
 
 interface WorkerSpawn {

@@ -3,7 +3,8 @@ import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { closeSync, existsSync, lutimesSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
+import { accountLinks, LINK_PRIVILEGE } from '../lib/cloneRoad.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 const SELF = import.meta.path
@@ -48,6 +49,7 @@ const home = join(work, 'home')
 const daemon = join(work, 'daemon')
 const outside = join(work, 'outside')
 for (const dir of [temp, home, daemon, outside]) mkdirSync(dir, { recursive: true })
+const fileLinks = accountLinks(outside)
 process.env.MERCURY_TMPDIR = temp
 process.env.MERCURY_CONFIG_DIR = home
 process.env.MERCURY_DAEMON_DIR = daemon
@@ -61,6 +63,7 @@ const { getMercuryHome } = await import('../../src/platform/environment/envUtils
 const { getProcessStartInstantAsync } = await import('../../src/daemon/control/ownerWatch.ts')
 
 let failures = 0
+let skipped = 0
 let sectionWhere = ''
 const whereBySection: Record<string, string> = {
   '§1': 'change ensureScratchpadDir, scratchpadOwnerRecord or sweepOwnScratchpad in src/platform/files/scratchpad.ts, or idleScratchpads in src/daemon/control/scratchpadRetention.ts',
@@ -138,7 +141,7 @@ function plant(name: string, owner: Owner, days: number, fill: (dir: string) => 
 }
 function worker(name: string, pid: number, procStart: string, state: Record<string, unknown>, days: number): string {
   const dir = plant(name, 'none', days)
-  const sessionId = dirname(dir).split('/').at(-1)!
+  const sessionId = basename(dirname(dir))
   workers[`concourse-${name}`] = { schema: 1, runnerId: `concourse-${name}`, sessionId, workspaceId: join(work, 'projects', name), isolation: 'shared', modelKey: 'claude-opus-5-5', spawnedAt: Date.now() - days * DAY, lastLiveAt: Date.now() - days * DAY, pid, procStart, ...state }
   writeFileSync(join(daemon, 'concourse-workers.json'), JSON.stringify({ version: 1, workers }))
   return dir
@@ -180,8 +183,8 @@ plant('linked-old', { pid: GONE_PID }, 45, dir => {
   writeFileSync(join(outside, 'kept.txt'), 'outside the temp root\n')
   mkdirSync(join(outside, 'kept-folder'))
   writeFileSync(join(outside, 'kept-folder', 'inner.txt'), 'outside the temp root\n')
-  symlinkSync(join(outside, 'kept.txt'), join(dir, 'link-to-file'))
-  symlinkSync(join(outside, 'kept-folder'), join(dir, 'link-to-folder'))
+  if (fileLinks) symlinkSync(join(outside, 'kept.txt'), join(dir, 'link-to-file'))
+  symlinkSync(join(outside, 'kept-folder'), join(dir, 'link-to-folder'), 'junction')
 })
 worker('parked-old', GONE_PID, 'Fri Nov  6 12:10:11 2026', { parkedAt: Date.now() - 45 * DAY, parkedBy: 'operator:1' }, 45)
 worker('stopped-old', GONE_PID, 'Fri Nov  6 12:09:43 2026', { stoppedAt: Date.now() - 45 * DAY, stoppedBy: 'operator' }, 45)
@@ -200,7 +203,7 @@ for (const dir of [besideRoot, behindLink]) {
   backdate(join(dir, 'kept.txt'), 45)
   backdate(dir, 45)
 }
-symlinkSync(join(outside, 'linked-project'), join(ROOT, 'linkproj'))
+symlinkSync(join(outside, 'linked-project'), join(ROOT, 'linkproj'), 'junction')
 const dotted = `${ROOT}../victim/scratchpad`
 const throughLink = join(ROOT, 'linkproj', 'sess-2', 'scratchpad')
 for (const dir of [dotted, throughLink]) writeFileSync(scratchpad.scratchpadOwnerRecord(dir), JSON.stringify({ home: HOME, dir, pid: GONE_PID }))
@@ -216,7 +219,11 @@ const outsideStands = (): boolean => [besideRoot, behindLink].every(dir => exist
 section('§3 the footprint is read without following a link and says when it was cut')
 {
   const linked = await retention.scratchpadFootprint(planted.get('linked-old')!, 1000)
-  check('a link inside a scratchpad is counted as the link, never as what it points to', linked.whole && linked.entries === 3 && linked.bytes < 400, JSON.stringify(linked))
+  check('a link inside a scratchpad is counted as the link, never as what it points to', linked.whole && linked.entries === (fileLinks ? 3 : 2) && linked.bytes < 400, JSON.stringify(linked))
+  if (!fileLinks) {
+    skipped++
+    console.log(`  [SKIP] a link to a file inside a scratchpad is counted as the link: ${LINK_PRIVILEGE}`)
+  }
   const many = plant('many-files', 'none', 0, dir => {
     for (let index = 0; index < 300; index++) writeFileSync(join(dir, `file-${index}.txt`), 'x'.repeat(10))
   })
@@ -225,7 +232,7 @@ section('§3 the footprint is read without following a link and says when it was
   check('a read cut by its entry budget says so and counts what it saw; an uncut read counts every byte', !cut.whole && cut.entries === 100 && whole.whole && whole.entries === 300 && whole.bytes === 3000, `${JSON.stringify(cut)} ${JSON.stringify(whole)}`)
   const swapped = scratchpad.scratchpadDirFor(workspace('swapped'), randomUUID())
   mkdirSync(dirname(swapped), { recursive: true })
-  symlinkSync(join(outside, 'kept-folder'), swapped)
+  symlinkSync(join(outside, 'kept-folder'), swapped, 'junction')
   const through = await retention.scratchpadFootprint(swapped, 1000)
   check('a scratchpad path that is itself a link is not read through', !through.whole && through.entries === 0 && through.bytes === 0, JSON.stringify(through))
   rmSync(dirname(dirname(many)), { recursive: true, force: true })
@@ -307,7 +314,7 @@ section('§7 past a gibibyte the row warns and offers the removal; the removal n
 section('§8 a session resumed after its scratchpad was swept is told nothing false about it')
 {
   const swept = planted.get('parked-old')!
-  const sessionId = dirname(swept).split('/').at(-1)!
+  const sessionId = basename(dirname(swept))
   const resumed = child(['--resume', sessionId], join(work, 'projects', 'parked-old'))
   check('the resumed session is given the same scratchpad path, made again and empty', resumed.dir === swept && Array.isArray(resumed.entries) && resumed.entries.length === 0, JSON.stringify(resumed))
   check('its prompt carries the standing scratchpad sentence and no other line about a scratchpad: nothing claims the earlier files', resumed.standing === true && resumed.lines?.length === 1, JSON.stringify(resumed.lines))
@@ -316,5 +323,5 @@ section('§8 a session resumed after its scratchpad was swept is told nothing fa
 
 rmSync(work, { recursive: true, force: true })
 console.log(`\n${'─'.repeat(76)}`)
-console.log(failures === 0 ? '  ALL PASS' : `  ${failures} FAILURE(S)`)
+console.log(`${failures === 0 ? '  ALL PASS' : `  ${failures} FAILURE(S)`}${skipped ? `, ${skipped} SKIPPED` : ''}`)
 process.exit(failures === 0 ? 0 : 1)

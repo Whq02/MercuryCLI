@@ -98,10 +98,10 @@ export function anthropicFlowStatusOf(snap: AnthropicLoginSnapshot, backToPicker
 }
 
 const RECEIPT_PANE_MAX = 9;
-export function receiptPaneLines(receipt: string, ok: boolean, backToPicker = false): string[] {
+export function receiptPaneLines(receipt: string, ok: boolean, backToPicker = false, whole = false): string[] {
   const wrapped = wrapPlain(receipt, DETAIL_W);
   const body =
-    wrapped.length > RECEIPT_PANE_MAX ? [...wrapped.slice(0, RECEIPT_PANE_MAX - 1), '…'] : wrapped;
+    !whole && wrapped.length > RECEIPT_PANE_MAX ? [...wrapped.slice(0, RECEIPT_PANE_MAX - 1), '…'] : wrapped;
   return [...body, signedInWayOut(ok && backToPicker)];
 }
 

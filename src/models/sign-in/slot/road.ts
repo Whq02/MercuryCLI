@@ -163,7 +163,16 @@ export function signInTurn(signIn: Wired, model: string, signal: AbortSignal): S
       const guarded = signInFetch(signIn, fields, send)
       const now = wire()
       const signed = now?.sign === undefined ? guarded : signedFetch(now.sign, guarded)
-      return now?.wrap === undefined ? signed : now.wrap(signed, lasting().words)
+      const carried = now?.wrap === undefined ? signed : now.wrap(signed, lasting().words)
+      return (async (input: string | URL | Request, init?: RequestInit) => {
+        const answer = await carried(input, init)
+        if (answer.ok) return answer
+        const said = await answer.text()
+        const headers = new Headers(answer.headers)
+        headers.delete('content-length')
+        headers.delete('content-encoding')
+        return new Response(said === '' ? null : secrets.clean(said), { status: answer.status, statusText: answer.statusText, headers })
+      }) as typeof fetch
     },
     transport: (options, messages, standard) => {
       const own = wire()?.stream?.(options, messages, signInIo(signIn, { fields, hold: secrets.hold, signal, turn: true, kept: lasting().held }))

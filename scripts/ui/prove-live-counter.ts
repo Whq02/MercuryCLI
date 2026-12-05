@@ -1,10 +1,11 @@
 #!/usr/bin/env bun
 import { EventEmitter } from 'node:events'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { ReactNode } from 'react'
 import stripAnsi from 'strip-ansi'
+import { removeScratch } from '../lib/removeScratch.ts'
 
 const arg = (name: string): string | undefined => {
   const index = process.argv.indexOf(name)
@@ -206,6 +207,6 @@ if (FRAMES !== undefined) {
   console.log(`frames written to ${join(FRAMES, 'live-counter-rows.txt')}`)
 }
 
-rmSync(SCRATCH, { recursive: true, force: true })
+removeScratch(SCRATCH)
 console.log(failures === 0 ? '\nPASS live counter: quiet rows, honest counts' : `\nFAIL live counter: ${failures} failure(s)`)
 process.exit(failures === 0 ? 0 : 1)

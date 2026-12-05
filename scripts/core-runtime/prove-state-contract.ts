@@ -395,7 +395,7 @@ section('LAW 14 CWD-NFC — normalization on every setter + the boot leg')
   const realDir = join(scratch, 'boot-cafe\u0301-real')
   const symDir = join(scratch, 'boot-sym')
   mkdirSync(realDir, { recursive: true })
-  symlinkSync(realDir, symDir)
+  symlinkSync(realDir, symDir, 'junction')
   const expected = realpathSync(symDir).normalize('NFC')
   const boot = runChild(
     `import * as s from ${JSON.stringify(stateAbs)}\n` +

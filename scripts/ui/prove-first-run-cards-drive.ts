@@ -8,7 +8,7 @@ import { dirname, join, resolve } from 'node:path'
 import { captureEngineEntry, resolveCaptureDriver, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { firstRunCardsCentred, setupFrameBodyRows } from '../../src/boot/first-run/MercurySetupFrame.tsx'
 import { MORE_BELOW_ROW, signInCardFit, type SignInCardFit } from '../../src/models/sign-in/flow-cards/SignInFlow.tsx'
-import { SIGN_IN_LATER_ROW, loginFamilyRows } from '../../src/models/sign-in/flow-cards/loginFamilyRows.ts'
+import { SIGN_IN_LATER_ROW, firstRunLoginFamilyRows, loginFamilyRows } from '../../src/models/sign-in/flow-cards/loginFamilyRows.ts'
 import { SIGN_IN_WORDS } from '../../src/boot/first-run/Onboarding.tsx'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
@@ -28,7 +28,7 @@ const SIZES = sizesOf('--sizes', '178x51,120x40')
 const CLIPPED_SIZES = sizesOf('--clipped-sizes', '80x21,80x14,82x17')
 const BAND_SIZES = sizesOf('--band-sizes', '120x30')
 const LOGINS = (arg('--logins') ?? 'on') !== 'off'
-const LOGINS_HINT = '↑↓ move · pgup/pgdn page · ↵ select · esc back · click outside closes'
+const LOGINS_HINT = '↑↓ move · pgup/pgdn page · / find · ↵ select · esc back · click outside closes'
 const STATES = (arg('--states') ?? 'centred,top-left').split(',')
 if (!existsSync(DIST)) {
   console.error(`✗ ${DIST} missing — run \`bun run build.ts\` first, or name a bundle with --dist`)
@@ -125,7 +125,7 @@ const WALK: Send[] = [
 
 const gridText = (grid: Grid): string => grid.map(row => row.map(cell => cell.c || ' ').join('').trimEnd()).join('\n')
 
-const ROSTER_ROWS = loginFamilyRows({ engineLegs: true }).length + 1
+const ROSTER_ROWS = firstRunLoginFamilyRows(loginFamilyRows({ engineLegs: true })).length + 1
 function rosterFit(cols: number, rows: number): SignInCardFit {
   const width = Math.max(Math.min(cols - 2, 100), 40)
   const bodyRows = setupFrameBodyRows({ rows, bootNoteRows: 0 })
