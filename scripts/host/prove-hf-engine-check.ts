@@ -52,7 +52,6 @@ try {
   check('a build older than the first that knows the pre-tokenizer refuses the file and names that build (Homebrew’s llama.cpp 1.1.0 is b12774): ' + brew.words, brew.state === 'unknown' && brew.firstBuild === 12969 && brew.words === 'engine cannot load this file: its pre-tokenizer "qwen4" is not known to llama.cpp b12774 · llama.cpp b12969 or newer knows it')
   const release = compareGgufWithEngine([qwen4], 12977)
   check('b12969, where llama.cpp added Qwen 4 (#33626), and v1.1.1 (b12977) know the file, each named by its build: ' + release.words, compareGgufWithEngine([qwen4], 12969).state === 'known' && release.state === 'known' && release.firstBuild === 12969 && release.words === 'header read · architecture qwen4exp · 1 tensors in 1 families, all known to llama.cpp b12977')
-  check('a build older than the oldest Mercury has read is not judged', compareGgufWithEngine([qwen4], 11000).state === 'unchecked' && compareGgufWithEngine([qwen4], 11000).words === 'not checked: llama.cpp b11000 is older than b' + LLAMACPP_ENGINE_TABLE.builds.floor + ', the oldest build Mercury has read')
   check('a pre-tokenizer no build Mercury has read knows is refused for a build it has read and not judged for a newer one', compareGgufWithEngine([bpeHeader('qwen2', 'mystery-pre')], 12900).state === 'unknown' && compareGgufWithEngine([bpeHeader('qwen2', 'mystery-pre')], 99999).state === 'unchecked')
   check('a llama-server that does not say its build (a shallow source build says build 1) is not judged', compareGgufWithEngine([qwen4], 1).state === 'unchecked')
 

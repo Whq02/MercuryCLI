@@ -148,13 +148,13 @@ function buildVerdict(header: GgufHeader | undefined, build: number, table: Engi
   const at = 'llama.cpp b' + build
   if (!Number.isInteger(build) || build <= 1) return { state: 'unchecked', words: 'not checked: this llama-server does not say its build' }
   if (!header?.architecture) return { state: 'unknown', words: 'engine cannot load this file: its header names no architecture' }
-  if (build < floor) return { state: 'unchecked', words: 'not checked: ' + at + ' is older than b' + floor + ', the oldest build Mercury has read' }
   const names = engineNames(header, header.architecture, table)
   const unread = names.find(name => name.first === undefined)
   if (unread) return build > through ? { state: 'unchecked', words: 'not checked: its ' + unread.kind + ' "' + unread.name + '" is newer than llama.cpp b' + through + ', the newest build Mercury has read' } : { state: 'unknown', words: 'engine cannot load this file: its ' + unread.kind + ' "' + unread.name + '" is not known to ' + at + ' · a newer llama.cpp is needed' }
   const firstBuild = firstBuildOf(names)!
-  const late = names.find(name => name.first! > build)
+  const late = names.find(name => name.first! > Math.max(build, floor))
   if (late) return { state: 'unknown', words: 'engine cannot load this file: its ' + late.kind + ' "' + late.name + '" is not known to ' + at + ' · llama.cpp b' + firstBuild + ' or newer knows it', firstBuild }
+  if (build < floor) return { state: 'unchecked', words: 'not checked: ' + at + ' is older than b' + floor + ', the oldest build Mercury has read' }
   return { state: 'known', words: 'header read · ' + names.map(name => name.kind + ' ' + name.name).join(' · ') + ' · known to ' + at, firstBuild }
 }
 
