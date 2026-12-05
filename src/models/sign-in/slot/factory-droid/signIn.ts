@@ -1,3 +1,4 @@
+import { passedOverAs } from '../../../../platform/errors/passedOver.js'
 import type { Login, SignIn, SignInIo } from '../signIn.js'
 import { droidTurn, identityHeaders, RESPONSES, SEATS, type InferenceRegion } from './turn.js'
 
@@ -17,8 +18,9 @@ function claimsOf(token: string): Row {
   if (payload === undefined) return {}
   try {
     return record(JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')))
-  } catch {
-    return {}
+  } catch (error) {
+    if (error instanceof SyntaxError) return {}
+    throw error
   }
 }
 
@@ -45,7 +47,7 @@ async function whoami(io: SignInIo, login: Login, org: string | undefined, resid
     await answer.body?.cancel()
     return { status: answer.status }
   }
-  const body = record(await answer.json().catch(() => undefined))
+  const body = record(await answer.json().catch(passedOverAs(undefined)))
   const named = text(body.orgId) ?? org
   const place = body.region === 'eu' || body.region === 'global' ? body.region : undefined
   const inference = body.inferenceRegion === 'global' || body.inferenceRegion === 'eu' || body.inferenceRegion === 'us' ? body.inferenceRegion : undefined
@@ -58,7 +60,7 @@ async function workosOrganization(io: SignInIo, login: Login): Promise<string | 
     await answer.body?.cancel()
     return undefined
   }
-  const listed = record(await answer.json().catch(() => undefined)).workosOrgIds
+  const listed = record(await answer.json().catch(passedOverAs(undefined))).workosOrgIds
   return Array.isArray(listed) ? text(listed[0]) : undefined
 }
 

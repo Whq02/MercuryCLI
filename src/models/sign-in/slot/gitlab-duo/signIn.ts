@@ -1,3 +1,4 @@
+import { passedOverAs } from '../../../../platform/errors/passedOver.js'
 import type { Login, Loopback, SignIn, SignInIo, SignInModel } from '../signIn.js'
 
 const BUNDLED_APP = 'da4edff2e6ebd2bc3208611e2768bc1c1dd7be791dc5ff26ca34ca9ee44f7d4b'
@@ -41,8 +42,9 @@ function routingOf(login: Login): Readonly<Record<string, string>> {
   if (fields === undefined) return {}
   try {
     return Object.fromEntries(Object.entries(record(JSON.parse(fields))).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
-  } catch {
-    return {}
+  } catch (error) {
+    if (error instanceof SyntaxError) return {}
+    throw error
   }
 }
 
@@ -64,7 +66,7 @@ async function duoToken(io: SignInIo, gitlabToken: string): Promise<Duo | undefi
     await answer.body?.cancel()
     throw new Error(`GitLab did not hand out a GitLab Duo token (HTTP ${answer.status}).`)
   }
-  const body = record(await answer.json().catch(() => undefined))
+  const body = record(await answer.json().catch(passedOverAs(undefined)))
   const token = text(body.token)
   if (token === undefined) throw new Error('GitLab answered with no GitLab Duo token.')
   io.secret(token)
@@ -99,7 +101,7 @@ export const signIn: SignIn = {
     const client = text(io.env.GITLAB_CLIENT_ID) ?? BUNDLED_APP
     const { login, redirectUri } = await flows.browser({ authorizeUrl: `${GITLAB}/oauth/authorize`, tokenUrl: TOKEN_URL, clientId: client, scope: 'api', redirect: redirectOf(text(io.env.GITLAB_REDIRECT_URI)) })
     const user = await io.fetch(`${GITLAB}/api/v4/user`, { headers: { accept: 'application/json', authorization: `Bearer ${login.accessToken}` } })
-    const who = user.ok ? text(record(await user.json().catch(() => undefined)).username) : undefined
+    const who = user.ok ? text(record(await user.json().catch(passedOverAs(undefined))).username) : undefined
     if (!user.ok) await user.body?.cancel()
     const duo = await duoToken(io, login.accessToken)
     if (duo === undefined) throw new Error('GitLab refused the token it had just given (HTTP 401); start the sign-in again.')

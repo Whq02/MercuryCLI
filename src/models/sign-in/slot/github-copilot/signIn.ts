@@ -1,3 +1,4 @@
+import { passedOverAs } from '../../../../platform/errors/passedOver.js'
 import type { Login, SignIn, SignInIo, SignInModel } from '../signIn.js'
 
 const OPENCODE_APP = 'Ov23li8tweQw6odWQebz'
@@ -62,7 +63,7 @@ async function readRow(io: SignInIo, url: string, headers: Readonly<Record<strin
     await answer.body?.cancel()
     return {}
   }
-  return record(await answer.json().catch(() => undefined))
+  return record(await answer.json().catch(passedOverAs(undefined)))
 }
 
 async function modelRows(io: SignInIo, api: string, token: string): Promise<{ ok: boolean; status: number; rows: Row[] }> {
@@ -71,7 +72,7 @@ async function modelRows(io: SignInIo, api: string, token: string): Promise<{ ok
     await answer.body?.cancel()
     return { ok: false, status: answer.status, rows: [] }
   }
-  const data = record(await answer.json().catch(() => undefined)).data
+  const data = record(await answer.json().catch(passedOverAs(undefined))).data
   return { ok: true, status: answer.status, rows: Array.isArray(data) ? data.map(record).filter(row => typeof row.id === 'string' && row.id !== '') : [] }
 }
 
@@ -121,8 +122,9 @@ function modelOf(row: Row): SignInModel | undefined {
 function parsed(text: string): Row | undefined {
   try {
     return record(JSON.parse(text))
-  } catch {
-    return undefined
+  } catch (error) {
+    if (error instanceof SyntaxError) return undefined
+    throw error
   }
 }
 
@@ -154,7 +156,7 @@ function turnHeaders(text: string): Readonly<Record<string, string>> {
 async function surfaceRefused(answer: Response): Promise<boolean> {
   if (answer.status === 403) return true
   if (answer.status !== 400) return false
-  return record(record(await answer.clone().json().catch(() => undefined)).error).code === 'model_not_supported'
+  return record(record(await answer.clone().json().catch(passedOverAs(undefined))).error).code === 'model_not_supported'
 }
 
 export const signIn: SignIn = {
