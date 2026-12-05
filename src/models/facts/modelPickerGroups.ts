@@ -46,7 +46,7 @@ export const MODEL_PICKER_UNAVAILABLE = 'unavailable'
 export const MODEL_PICKER_PANEL = { cap: 100, reserve: 2, min: 20 } as const
 
 export type ProviderDoor = { door: string; account?: string; active?: boolean }
-export type ProviderHeading = { name: string; doors: ProviderDoor[]; reason?: string; note?: string; status?: string; act?: { value: string; words: string } }
+export type ProviderHeading = { name: string; doors: ProviderDoor[]; reason?: string; note?: string; status?: string; trailing?: readonly string[]; act?: { value: string; words: string } }
 
 export type PickerGroup<T extends PickerRow> = {
   group: string
@@ -306,7 +306,14 @@ export function headingWords(
 ): string {
   const name = heading?.name ?? providerNameOfGroup(group)
   const count = countWords(counts.live, counts.matched, counts.total)
-  if (heading?.status !== undefined) return joinWithinWidth([name, ...(heading.status !== '' ? [heading.status] : []), ...(counts.matched !== undefined ? [count] : [])], -1, width)
+  if (heading?.status !== undefined) {
+    const parts = [name, ...(heading.status !== '' ? [heading.status] : [])]
+    const end = counts.matched !== undefined ? [count] : []
+    const trailing = heading.trailing ?? []
+    let shown = trailing.length
+    while (shown > 0 && width !== undefined && stringWidth([...parts, ...trailing.slice(0, shown), ...end].join(WORD_GAP)) > width) shown--
+    return joinWithinWidth([...parts, ...trailing.slice(0, shown), ...end], -1, width)
+  }
   if (heading === undefined) return counts.live === 0 && counts.matched === undefined ? name : `${name} · ${count}`
   const parts = [name]
   let accountAt = -1
