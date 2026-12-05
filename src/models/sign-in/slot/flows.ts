@@ -5,7 +5,7 @@ import { createSignInResultSlot } from '../../../platform/network/signInResultSl
 import { signInPageLook } from '../../../screen/widgets/signInPageLook.js'
 import { generateCodeChallenge, generateCodeVerifier, generateState } from '../oauth/crypto.js'
 import { awaitGrant, loginOfAnswer, positive, post, refusedWith, signInRenewals, type Renewal } from './renewals.js'
-import { SignInStopped, type BrowserGrant, type DeviceGrant, type GrantAnswer, type Loopback, type SignInFlows, type SignInUi } from './signIn.js'
+import { SignInStopped, type BrowserGrant, type CodeGrant, type DeviceGrant, type GrantAnswer, type GrantCode, type Loopback, type SignInFlows, type SignInUi } from './signIn.js'
 
 const DEVICE_CODE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code'
 const DEVICE_INTERVAL_SECONDS = 5
@@ -125,7 +125,7 @@ function codeOf(pasted: string, state: string, label: string, pkce: boolean): st
   return code
 }
 
-async function browserGrant(run: Flow, grant: BrowserGrant): Promise<GrantAnswer & { redirectUri: string }> {
+async function browserCode<T>(run: Flow, grant: CodeGrant, redeem: (taken: GrantCode) => Promise<T>): Promise<T> {
   const { label, io, ui } = run
   const state = generateState()
   const verifier = grant.pkce === false ? undefined : generateCodeVerifier()
@@ -158,7 +158,16 @@ async function browserGrant(run: Flow, grant: BrowserGrant): Promise<GrantAnswer
       .catch(arrives.fail)
     const code = await withDeadline(arrives.code, Number.POSITIVE_INFINITY, stopped, { signal: ui.signal, onAbort: stopped })
     io.secret(code)
-    const answer = await post(io, grant.tokenUrl, {
+    return await redeem({ code, state, redirectUri, ...(verifier !== undefined ? { verifier } : {}) })
+  } finally {
+    withdrawn.abort()
+    listener?.end()
+  }
+}
+
+function browserGrant(run: Flow, grant: BrowserGrant): Promise<GrantAnswer & { redirectUri: string }> {
+  return browserCode(run, grant, async ({ code, redirectUri, verifier }) => {
+    const answer = await post(run.io, grant.tokenUrl, {
       ...grant.tokenParams,
       grant_type: 'authorization_code',
       code,
@@ -166,12 +175,9 @@ async function browserGrant(run: Flow, grant: BrowserGrant): Promise<GrantAnswer
       client_id: grant.clientId,
       ...(verifier !== undefined ? { code_verifier: verifier } : {}),
     }, { json: grant.tokenBody === 'json' })
-    if (answer.status !== 200 || answer.body.error !== undefined) throw new Error(`${label} refused the code (${refusedWith(answer)}); start the sign-in again.`)
+    if (answer.status !== 200 || answer.body.error !== undefined) throw new Error(`${run.label} refused the code (${refusedWith(answer)}); start the sign-in again.`)
     return { login: loginOfAnswer(run, answer.body), body: answer.body, redirectUri }
-  } finally {
-    withdrawn.abort()
-    listener?.end()
-  }
+  })
 }
 
 export function signInFlows(run: Flow): SignInFlows {
@@ -179,5 +185,6 @@ export function signInFlows(run: Flow): SignInFlows {
     ...signInRenewals(run),
     device: grant => deviceGrant(run, grant),
     browser: grant => browserGrant(run, grant),
+    code: grant => browserCode(run, grant, async taken => taken),
   }
 }

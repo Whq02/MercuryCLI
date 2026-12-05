@@ -6,6 +6,7 @@ import { isRankedWireEffort } from '../../facts/pins/gptPins.js'
 import { streamCompatChat, type CompatStreamEvent, type CompatStreamOptions } from '../../roads/openaicompat/compatChatClient.js'
 import { inspectCompatServer, type CompatServerReading } from '../../roads/openaicompat/compatProbe.js'
 import { signInIo } from './io.js'
+import { keeper } from './keeper.js'
 import { signInOf } from './list.js'
 import { addressRefusal, signInFetch, signedFetch } from './reach.js'
 import { freshSignIn } from './refresh.js'
@@ -33,14 +34,17 @@ interface SignInTurn {
   transport(options: CompatStreamOptions, messages: readonly Message[], standard?: () => Transport): Transport
 }
 
-const kept = { process: randomUUID(), remembered: new Map<string, { login: string; words: Map<string, string> }>() }
+type Keeper = ReturnType<typeof keeper>
 
-function rememberedFor(id: string, login: string): Map<string, string> {
-  const held = kept.remembered.get(id)
-  if (held?.login === login) return held.words
-  const words = new Map<string, string>()
-  kept.remembered.set(id, { login, words })
-  return words
+const kept = { process: randomUUID(), whileLoginLasts: new Map<string, { login: string; words: Map<string, string>; held: Keeper }>() }
+
+function keptFor(id: string, login: string): { words: Map<string, string>; held: Keeper } {
+  const standing = kept.whileLoginLasts.get(id)
+  if (standing?.login === login) return standing
+  standing?.held.empty()
+  const fresh = { login, words: new Map<string, string>(), held: keeper() }
+  kept.whileLoginLasts.set(id, fresh)
+  return fresh
 }
 
 export function wiredSignIn(name: string): Wired | undefined {
@@ -121,6 +125,7 @@ export function signInTurn(signIn: Wired, model: string, signal: AbortSignal): S
   let said = standing.state === 'absent' ? absentWords(signIn) : standing.state === 'ended' ? endedWords(signIn) : ''
   const wire = (): SignInWire | undefined => (login === undefined ? undefined : signIn.wire(login))
   const first = wire()
+  const lasting = (): { words: Map<string, string>; held: Keeper } => keptFor(signIn.id, standing.state === 'absent' ? '' : standing.source === 'env' ? standing.envName : String(standing.since))
   const fields = (): Readonly<Record<string, string>> => login?.fields ?? {}
   const baseUrl = (): string => {
     const now = wire()
@@ -158,11 +163,11 @@ export function signInTurn(signIn: Wired, model: string, signal: AbortSignal): S
       const guarded = signInFetch(signIn, fields, send)
       const now = wire()
       const signed = now?.sign === undefined ? guarded : signedFetch(now.sign, guarded)
-      return now?.wrap === undefined ? signed : now.wrap(signed, rememberedFor(signIn.id, standing.state === 'absent' ? '' : standing.source === 'env' ? standing.envName : String(standing.since)))
+      return now?.wrap === undefined ? signed : now.wrap(signed, lasting().words)
     },
     transport: (options, messages, standard) => {
-      const own = wire()?.stream
-      const carried: Transport = own !== undefined ? { events: own(options, messages, signInIo(signIn, { fields, hold: secrets.hold, signal, turn: true })) } : standard?.() ?? { events: streamCompatChat(options) }
+      const own = wire()?.stream?.(options, messages, signInIo(signIn, { fields, hold: secrets.hold, signal, turn: true, kept: lasting().held }))
+      const carried: Transport = own !== undefined ? { events: own } : standard?.() ?? { events: streamCompatChat(options) }
       return { ...carried, events: scrubbed(carried.events, secrets.clean) }
     },
   }

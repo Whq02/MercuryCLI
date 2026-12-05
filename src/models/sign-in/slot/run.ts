@@ -14,7 +14,7 @@ import { offWords } from './words.js'
 type SignInOutcome = { ok: true; words: string } | { ok: false; stopped: boolean; words: string }
 
 function ownEndpointRefusal(signIn: SignIn): string | undefined {
-  if (signIn.into !== undefined) return undefined
+  if (signIn.wire === undefined) return undefined
   try {
     const endpoints = configuredCompatEndpoints()
     if (endpoints.some(endpoint => !endpoint.named)) return `${signIn.label} is not offered beside a custom endpoint that has no name. Give that endpoint a name in your settings (compatProvider.<name>), then sign in to ${signIn.label}.`
@@ -72,7 +72,7 @@ export async function runSignIn(signIn: SignIn, surface: SignInUi): Promise<Sign
     if (signIn.into !== undefined) await signIn.into.keep(login)
     else {
       writeSignIn(signIn.id, login, { borrowed })
-      recordSignIn('openai-compat', 'oauth')
+      if (signIn.wire !== undefined) recordSignIn('openai-compat', 'oauth')
     }
     land({ ok: true, ...(login.who !== undefined ? { who: login.who } : {}) })
     return { ok: true, words: `${signIn.label} is signed in${login.who !== undefined ? ` as ${login.who}` : ''}.` }
