@@ -4,6 +4,7 @@ import { proofHome } from '../lib/hermetic.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { PassThrough } from 'node:stream'
 import { tmpdir } from 'node:os'
 import ts from 'typescript'
 import { join } from 'node:path'
@@ -11,6 +12,7 @@ import { readImports, staticPairs } from '../lib/importCycle.ts'
 import { prepare, root, startWarmthEngine, turn } from '../provider-compat/compatWarmthFixture.ts'
 import { startStandInServer, type Seen, type StandIn } from './lib/signInStandIn.ts'
 import type { Login, SignIn, SignInField, SignInUi } from '../../src/models/sign-in/slot/signIn.ts'
+import type { SignInCard, SignInCardView } from '../../src/models/sign-in/slot/card.ts'
 
 let failures = 0
 let passes = 0
@@ -63,9 +65,11 @@ const { runSignIn } = await import(`${slotDir}/run.ts`)
 const { freshSignIn } = await import(`${slotDir}/refresh.ts`)
 const road = await import(`${slotDir}/road.ts`)
 const reach = await import(`${slotDir}/reach.ts`)
-const { signInRows, signInRowsInto } = await import(`${slotDir}/rows.ts`)
+const { signInRows, signInRowsInto, offeredSignIn } = await import(`${slotDir}/rows.ts`)
 const { signInFeed, signInFeedStands } = await import(`${slotDir}/feed.ts`)
 const { keeper } = await import(`${slotDir}/keeper.ts`)
+const { signInCard, signInCardLegend, signInCardLines } = await import(`${slotDir}/card.ts`)
+const { signInAuthLogin } = await import(`${root}/src/commands/verbs/signInAuth.ts`)
 const { neededWords } = await import(`${slotDir}/words.ts`)
 const { keyHosts, keyHostEnvNames } = await import(`${root}/src/models/hosts/keyHost.ts`)
 const { PROVIDER_CREDENTIAL_ENV_VARS, CHILD_WITHHELD_CREDENTIAL_ENV_VARS, ALL_PROVIDER_CREDENTIAL_ENV_VARS } = await import(`${root}/src/models/sign-in/credentials/credentialEnvSpellings.ts`)
@@ -869,6 +873,60 @@ try {
     check('a code nobody approves runs out with words that say so', !lapsed.ok && lapsed.stopped === false && lapsed.words === 'Walker Provider was not approved before its code ran out; start the sign-in again.' && !existsSync(storeFile('walker-lapsed')), lapsed.words)
     const unanswered = await runSignIn({ ...ownSignIn, id: 'walker-unanswered' }, surfaceFor({ region: 'mars', passphrase: 'x' }).ui)
     check('an answer that is not one of a field\'s choices is refused', !unanswered.ok && unanswered.words === 'Region: mars is not one of eu, us.', unanswered.words)
+    {
+      const cardWalk = async (id: string, typed: Readonly<Record<string, string>>, stopOnPage: boolean): Promise<{ views: SignInCardView[]; refusedEmpty: boolean; afterStop: number }> => {
+        const views: SignInCardView[] = []
+        const answered = new Set<unknown>()
+        let refusedEmpty = false
+        let stoppedAt: number | undefined
+        let card: SignInCard | undefined
+        await new Promise<void>(resolve => {
+          card = signInCard({ ...ownSignIn, id, note: 'a plan of its own' }, (url: string) => void (stopOnPage ? undefined : browse(url)), (view: SignInCardView) => {
+            views.push(view)
+            if (view.done !== undefined) resolve()
+            else if (stopOnPage && view.page !== undefined && stoppedAt === undefined) {
+              stoppedAt = views.length
+              card!.stop()
+              void Bun.sleep(80).then(resolve)
+            } else if (view.asking !== undefined && !answered.has(view.asking)) {
+              const asking = view.asking
+              answered.add(asking)
+              queueMicrotask(() => {
+                if (!asking.optional && asking.choices === undefined) refusedEmpty = card!.answer('  ') === false
+                card!.answer(typed[asking.label] ?? '')
+              })
+            }
+          })
+        })
+        return { views, refusedEmpty, afterStop: stoppedAt === undefined ? 0 : views.length - stoppedAt }
+      }
+      const WARNING = 'Walker Provider sells its plan for its own tools.'
+      const carded = await cardWalk('walker-card', { [WARNING]: 'yes', Region: 'eu', Passphrase: ownTyped.passphrase }, false)
+      const paged = carded.views.find(view => view.page !== undefined)
+      const last = carded.views.at(-1)
+      check('the card shows a sign-in as the run goes: its note first, each question in the module\'s order, the page with its code, then the receipt', carded.views[0]?.title === 'Walker Provider — device-code sign-in' && carded.views[0].said[0] === 'Walker Provider — a plan of its own' && [...new Set(carded.views.flatMap(view => (view.asking === undefined ? [] : [view.asking.label])))].join(',') === `${WARNING},Region,Passphrase` && carded.views.some(view => view.asking?.label === 'Passphrase' && view.asking.secret && view.asking.choices === undefined) && paged?.page?.code === own.userCode && last?.done?.ok === true && last.done.stopped === false && last.done.receipt === 'Walker Provider is signed in as walker@example.invalid.' && last.asking === undefined && stored('walker-card')?.login?.accessToken === own.access, JSON.stringify(carded.views.map(view => [view.asking?.label, view.page?.code, view.done])))
+      check('an empty answer to a field that needs one is not taken, and the card\'s lines and legend say what is on it', carded.refusedEmpty && paged !== undefined && signInCardLines(paged).join('|') === `Walker Provider — a plan of its own|On the sign-in page, enter this code:|    ${own.userCode}|If nothing opened, visit:|${paged.page!.url}|Waiting…` && signInCardLegend(paged, 0) === 'c copy url · esc stop' && signInCardLegend(carded.views.find(view => view.asking?.choices !== undefined)!, 0) === '↑↓ move · ↵ pick · esc stop' && signInCardLegend(carded.views.find(view => view.asking?.label === 'Passphrase')!, 3) === '↵ next · esc stop' && last!.said.at(-1) === "the walker's module says [redacted] and [redacted] aloud", `${carded.refusedEmpty} · ${paged === undefined ? 'no page' : signInCardLines(paged).join('|')}`)
+      store.forgetSignIn('walker-card')
+      const declined = await cardWalk('walker-card-no', { [WARNING]: 'no' }, false)
+      const halted = await cardWalk('walker-card-stopped', { [WARNING]: 'yes', Region: 'eu', Passphrase: ownTyped.passphrase }, true)
+      check('a no to the warning and a stop on the page both end the card with nothing stored, and a stopped card says nothing more', declined.views.at(-1)?.done?.stopped === true && declined.views.at(-1)?.done?.ok === false && declined.views.every(view => view.page === undefined) && !existsSync(storeFile('walker-card-no')) && halted.afterStop === 0 && halted.views.every(view => view.done === undefined) && !existsSync(storeFile('walker-card-stopped')), `${JSON.stringify(declined.views.at(-1)?.done)} · ${halted.afterStop} views after the stop`)
+      const typedLines = new PassThrough()
+      const shown: string[] = []
+      const prompts = new PassThrough()
+      prompts.on('data', (chunk: Buffer) => void shown.push(chunk.toString('utf8')))
+      const printed: string[] = []
+      typedLines.write(`1\n1\n${ownTyped.passphrase}\n`)
+      const verbed = await signInAuthLogin({ ...ownSignIn, id: 'walker-verb' }, (text: string) => {
+        printed.push(text)
+        const visit = /^Visit (\S+) and enter code (\S+)\n$/.exec(text)
+        if (visit !== null) void browse(visit[1]!)
+      }, typedLines, prompts)
+      const ended = new PassThrough()
+      ended.end()
+      const unanswerable = await signInAuthLogin({ ...ownSignIn, id: 'walker-verb-ended' }, () => undefined, ended, new PassThrough())
+      check('mercury auth login runs the same sign-in in a terminal: choices by number, the page and its code printed, the receipt, and an input that ends stops it with nothing stored', verbed.ok && verbed.receipt === 'Walker Provider is signed in as walker@example.invalid.' && stored('walker-verb')?.login?.accessToken === own.access && shown.join('') === `  1. Yes, sign in\n  2. No, leave it\n${WARNING} (1-2):   1. Europe\n  2. United States\nRegion (1-2): Passphrase: ` && printed.some(text => text.startsWith(`Visit ${standIns.origin}/${AUTH}/activate?user_code=`)) && printed.every(text => !text.includes(ownTyped.passphrase) && !text.includes(own.access)) && !unanswerable.ok && unanswerable.receipt === 'The sign-in was stopped; nothing was stored.' && !existsSync(storeFile('walker-verb-ended')), `${verbed.receipt} · ${JSON.stringify(shown.join(''))} · ${unanswerable.receipt}`)
+      store.forgetSignIn('walker-verb')
+    }
     let kept: Login | undefined
     const into = await runSignIn({ ...ownSignIn, id: 'walker-into', warning: undefined, wire: undefined, into: { family: 'walker', keep: async (login: Login) => { kept = login } } }, surfaceFor(ownTyped).ui)
     check('a sign-in that belongs to a family of Mercury hands its login to that family\'s writer and keeps no file of its own', into.ok && kept?.accessToken === own.access && !existsSync(storeFile('walker-into')), into.words)
@@ -889,7 +947,7 @@ try {
     delete process.env.WALKER_FEED_KEY
     store.forgetSignIn('walker-feed')
     check('its key in the environment is handed ahead of the stored login, and with both gone nothing is handed', fedKeyStands === 'env' && fedByKey?.source === 'env' && fedByKey.login.accessToken === 'walker-feed-env-key-0001-zz' && signInFeedStands(feed) === undefined && (await signInFeed(feed, new AbortController().signal)) === undefined && signInFeedStands(ownSignIn) === undefined && signInFeedStands('kilo') === undefined, `${fedKeyStands} · ${fedByKey?.source}`)
-    check('the rows of the sign-ins that keep into a family are asked for by that family, and no other family has them', signInRowsInto('walker-nobody').length === 0 && signIns().filter((signIn: SignIn) => signIn.into !== undefined).every((signIn: SignIn) => signInRowsInto(signIn.into!.family).some((row: { id: string; label: string }) => row.id === signIn.id && row.label === `${signIn.label} — ${signIn.how}`)) && signInRows().every((row: { value: string }) => signIns().find((signIn: SignIn) => `compat/${signIn.id}` === row.value)?.into === undefined))
+    check('the rows of the sign-ins that keep into a family are asked for by that family, and no other family has them', signInRowsInto('walker-nobody').length === 0 && signIns().filter((signIn: SignIn) => signIn.into !== undefined).every((signIn: SignIn) => signInRowsInto(signIn.into!.family).some((row: { value: string; label: string }) => row.value === `sign-in/${signIn.id}` && row.label === `${signIn.label} — ${signIn.how}`) && offeredSignIn(`sign-in/${signIn.id}`) === signIn && offeredSignIn(`compat/${signIn.id}`) === undefined) && signInRows().every((row: { value: string }) => offeredSignIn(row.value)?.id === row.value.slice('compat/'.length) && offeredSignIn(`sign-in/${row.value.slice('compat/'.length)}`) === undefined) && offeredSignIn('compat/walker-nobody') === undefined && offeredSignIn('sign-in/walker-nobody') === undefined && signInRows().every((row: { value: string }) => signIns().find((signIn: SignIn) => `compat/${signIn.id}` === row.value)?.into === undefined))
     const misaddressed = await runSignIn({ ...ownSignIn, id: 'walker-misaddressed', warning: undefined, wire: () => ({ baseUrl: 'https://api.elsewhere.invalid/v1', dialect: 'chat-completions', models: [], liveList: true }) }, surfaceFor(ownTyped).ui)
     check('a login whose address is not one of its sign-in\'s hosts is not stored', !misaddressed.ok && misaddressed.words.includes('api.elsewhere.invalid, which is not one of its addresses') && !existsSync(storeFile('walker-misaddressed')), misaddressed.words)
   }

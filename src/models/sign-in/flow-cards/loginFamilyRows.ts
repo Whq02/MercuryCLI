@@ -3,6 +3,7 @@ import { cachedCompatCatalogue, compatEndpointPodTerminated } from '../../roads/
 import { META_SIGN_IN_ROADS } from '../../facts/loginWords.js'
 import { keysOf } from '../../../platform/primitives/entriesOf.js'
 import { keyHostById, keyHosts, type KeyHost } from '../../hosts/keyHost.js'
+import { offeredSignIn, signInRows } from '../slot/rows.js'
 export type LoginFamilyValue =
   | 'anthropic'
   | 'openai'
@@ -97,9 +98,10 @@ export function loginFindAfterKey(find: string | null, input: string, key: { esc
   return input.length > 0 && !key.ctrl && !key.meta && !key.tab && !key.return && !/[\x00-\x1f\x7f]/.test(input) ? find + input : undefined
 }
 
-export function loginFamilySectionOf(row: LoginFamilyRow): 'endpoint' | 'host' | 'provider' {
+export function loginFamilySectionOf(row: LoginFamilyRow): 'endpoint' | 'host' | 'provider' | 'sign-in' {
   if (row.value === ADD_ENDPOINT_ROW_VALUE) return 'endpoint'
   if (!row.value.startsWith('compat/')) return 'provider'
+  if (offeredSignIn(row.value) !== undefined) return 'sign-in'
   const name = row.value.slice('compat/'.length)
   const host = keyHostById(name)
   if (host !== undefined && row.label === hostRowLabel(host)) return 'host'
@@ -143,6 +145,7 @@ export function loginFamilyRows({ engineLegs, tensorfold }: { engineLegs: boolea
           { label: 'Devin — browser sign-in or API key', value: 'devin' as const },
           { label: 'Amazon Bedrock — API key', value: 'bedrock' as const },
           { label: 'OpenCode Zen — API key', value: 'zen' as const },
+          ...signInRows(),
           { label: ADD_ENDPOINT_TITLE, value: ADD_ENDPOINT_ROW_VALUE },
           ...userEndpointRows(),
           ...hostRows(),
@@ -273,7 +276,7 @@ export function loginFamilyNameOf(row: LoginFamilyRow): string {
 }
 
 export function firstRunLoginFamilyRows(rows: LoginFamilyRow[]): LoginFamilyRow[] {
-  return rows.filter(row => row.value !== ADD_ENDPOINT_ROW_VALUE && loginFamilySectionOf(row) !== 'host')
+  return rows.filter(row => row.value !== ADD_ENDPOINT_ROW_VALUE && loginFamilySectionOf(row) !== 'host' && loginFamilySectionOf(row) !== 'sign-in')
 }
 
 export function connectableLoginFamilyCount(tensorfold = false): number {

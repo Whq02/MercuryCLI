@@ -35,6 +35,8 @@ import { readSignInRefusal, signInRefusalWords } from '../../models/roads/signIn
 import { saveApiKey } from '../../models/sign-in/credentials/auth.js'
 import { jsonStringify } from '../../platform/logs/slowOperations.js'
 import { authLogin, authLogout, authStatus } from './auth.js'
+import { signInAuthLogin } from './signInAuth.js'
+import { offeredSignIn, signInRows, signInRowsInto } from '../../models/sign-in/slot/rows.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { isOneOf } from '../../platform/primitives/isOneOf.js'
 
@@ -45,7 +47,7 @@ export const TERMINAL_AUTH_FAMILIES = [
 
 export function validTerminalAuthFamilies(): string[] {
   const namedCompat = configuredCompatEndpoints().filter(endpoint => endpoint.named).map(endpoint => `compat/${endpoint.name}`)
-  return [...new Set([...TERMINAL_AUTH_FAMILIES, 'openai-compat', 'compat', ...namedCompat, ...keyHosts().map(host => `compat/${host.id}`)])]
+  return [...new Set([...TERMINAL_AUTH_FAMILIES, 'openai-compat', 'compat', ...namedCompat, ...keyHosts().map(host => `compat/${host.id}`), ...signInRows().map(row => row.value), ...signInRowsInto().map(row => row.value)])]
 }
 
 export function normalizeTerminalAuthFamily(raw: string): string | undefined {
@@ -60,7 +62,7 @@ export function normalizeTerminalAuthFamily(raw: string): string | undefined {
   if (lowered.startsWith('compat/')) {
     const name = lowered.slice('compat/'.length)
     if (name === 'default') return 'openai-compat'
-    return keyHostById(name) !== undefined || configuredCompatEndpoints().some(endpoint => endpoint.name === name) ? `compat/${name}` : undefined
+    return keyHostById(name) !== undefined || configuredCompatEndpoints().some(endpoint => endpoint.name === name) || offeredSignIn(lowered) !== undefined ? `compat/${name}` : undefined
   }
   if (isOneOf(TERMINAL_AUTH_FAMILIES, lowered) || lowered === 'openai-compat') return lowered
   return undefined
@@ -126,6 +128,13 @@ export async function providerAuthLogin(
   if (!familyRaw || familyRaw.trim() === '') {
     await authLogin(opts)
     return { ok: true, code: 0, receipt: 'Signed in' }
+  }
+
+  const signIn = offeredSignIn(familyRaw.trim().toLowerCase())
+  if (signIn !== undefined) {
+    const outcome = await signInAuthLogin(signIn, out)
+    if (outcome.ok && signIn.wire !== undefined) await readCatalogueIfPending('openai-compat', { force: true })
+    return finish(outcome.ok, outcome.receipt)
   }
 
   const normalized = normalizeTerminalAuthFamily(familyRaw)
