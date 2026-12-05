@@ -8,6 +8,8 @@ process.env.HOME = home
 process.env.USERPROFILE = home
 process.on('exit', () => rmSync(home, { recursive: true, force: true }))
 const { proofHome } = await import('../lib/hermetic.ts')
+const { guardLoginDriverWrite } = await import('../lib/loginDriverGuard.ts')
+guardLoginDriverWrite('the Devin CLI adoption proof', process.env)
 for (const name of ['WINDSURF_API_KEY', 'DEVIN_API_KEY', 'XDG_DATA_HOME', 'APPDATA']) delete process.env[name]
 const AT = 'src/models/sign-in/slot/devin-cli'
 const KEY = 'walker-devin-cli-key-0001-zz'

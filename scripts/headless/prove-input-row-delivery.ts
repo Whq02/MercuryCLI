@@ -11,8 +11,15 @@ import { hostRunner } from '../lib/runnerHost.ts'
 const at = process.argv.indexOf('--dist')
 const dist = at < 0 ? join(import.meta.dir, '../../dist/mercury.mjs') : process.argv[at + 1]!
 let failures = 0
+let skipped = 0
+const NO_SIGINT = "Windows has no SIGINT to send a child: kill('SIGINT') ends it at once, so it never writes an interrupted outcome or exits 130"
 const check = (label: string, okay: boolean, detail: unknown, hint = ''): void => { if (!okay) failures++; console.log(`[${okay ? 'PASS' : 'FAIL'}] ${label}${okay ? '' : ` — ${JSON.stringify(detail)}${hint === '' ? '' : ` — ${hint}`}`}`) }
 for (const kind of ['note-main', 'note-absent', 'shell', 'shell-signal']) {
+  if (kind === 'shell-signal' && process.platform === 'win32') {
+    skipped++
+    console.log(`[SKIP] a signalled shell turn emits interrupted before exit 130: ${NO_SIGINT}`)
+    continue
+  }
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'input-delivery-')))
   seedFirstRun(home, [home])
   const fixture = await startScriptedFixture(() => [{ type: 'text', text: 'PROMPT-COMPLETE' }])
@@ -65,4 +72,5 @@ for (const kind of ['note-main', 'note-absent', 'shell', 'shell-signal']) {
     rmSync(home, { recursive: true, force: true })
   }
 }
+if (skipped > 0) console.log(`${skipped} skipped`)
 process.exit(failures === 0 ? 0 : 1)

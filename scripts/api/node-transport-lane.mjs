@@ -19,9 +19,14 @@ if (typeof Bun !== 'undefined') {
 }
 
 let failures = 0
+let skipped = 0
 const check = (label, cond, detail = '') => {
   if (!cond) failures++
   console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${detail ? ` — ${detail}` : ''}`)
+}
+const skip = (label, why) => {
+  skipped++
+  console.log(`  [SKIP] ${label} — ${why}`)
 }
 const section = title => console.log(`\n── ${title} ──`)
 
@@ -237,13 +242,17 @@ section('§5 NO_PROXY bypass: a bypassed host does NOT traverse the fixture')
   const body = await fetchText(`${targetUrl}/bypassed`, { dispatcher: opts.dispatcher })
   check('the request still succeeds (direct)', body === 'ok:/bypassed', body)
   check('the fixture did NOT see it', seen.length === before, JSON.stringify(seen.slice(before)))
-  process.env.no_proxy = 'nothing.invalid'
-  clearProxyCache()
-  const asym = getProxyFetchOptions({ forAnthropicAPI: true })
-  const before2 = seen.length
-  const body2 = await fetchText(`${targetUrl}/bypassed-upper`, { dispatcher: asym.dispatcher })
-  check('NO_PROXY (uppercase) wins over no_proxy for the dispatcher (uppercase-first)', body2 === 'ok:/bypassed-upper' && seen.length === before2, JSON.stringify(seen.slice(before2)))
-  delete process.env.no_proxy
+  if (process.platform === 'win32') {
+    skip('NO_PROXY (uppercase) wins over no_proxy for the dispatcher (uppercase-first)', 'on Windows NO_PROXY and no_proxy are one variable (environment names are case-insensitive), so they cannot disagree')
+  } else {
+    process.env.no_proxy = 'nothing.invalid'
+    clearProxyCache()
+    const asym = getProxyFetchOptions({ forAnthropicAPI: true })
+    const before2 = seen.length
+    const body2 = await fetchText(`${targetUrl}/bypassed-upper`, { dispatcher: asym.dispatcher })
+    check('NO_PROXY (uppercase) wins over no_proxy for the dispatcher (uppercase-first)', body2 === 'ok:/bypassed-upper' && seen.length === before2, JSON.stringify(seen.slice(before2)))
+    delete process.env.no_proxy
+  }
   delete process.env.NO_PROXY
 }
 
@@ -332,8 +341,8 @@ try { await undici.getGlobalDispatcher().close?.() } catch { }
 
 console.log('')
 if (failures > 0) {
-  console.log(`❌ NODE TRANSPORT LANE RED — ${failures} failing check(s)`)
+  console.log(`❌ NODE TRANSPORT LANE RED — ${failures} failing check(s)${skipped ? `, ${skipped} skipped` : ''}`)
   process.exit(1)
 }
-console.log('✅ NODE TRANSPORT LANE GREEN')
+console.log(`✅ NODE TRANSPORT LANE GREEN${skipped ? ` (${skipped} skipped)` : ''}`)
 process.exit(0)

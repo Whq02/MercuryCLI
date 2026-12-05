@@ -1,8 +1,9 @@
 #!/usr/bin/env bun
 import { proofHome } from '../lib/hermetic.ts'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { mock } from 'bun:test'
+import { dlopen, FFIType } from 'bun:ffi'
 import type { Message } from '../../src/engine/message-shapes/message.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
@@ -348,6 +349,38 @@ console.log('── §F a road whose provider states its usage window spent (Ant
   }
   delete process.env.MERCURY_RECOVERY_BUDGET_MINUTES
   delete process.env.OPENAI_API_KEY
+}
+
+console.log('── §G a record that is being removed when a re-claimed session reads it is absent: the claim carries nothing for it and queues no failed row ──')
+{
+  const DELETE_AND_READ = 0x80010000
+  const SHARE_ALL = 7
+  const OPEN_EXISTING = 3
+  const NORMAL = 0x80
+  const FILE_DISPOSITION_INFO = 4
+  const removedWhileHeld = (file: string, heldMs: number): Promise<void> => {
+    if (process.platform !== 'win32') {
+      rmSync(file)
+      return Promise.resolve()
+    }
+    const kernel32 = dlopen('kernel32.dll', {
+      CreateFileW: { args: [FFIType.ptr, FFIType.u32, FFIType.u32, FFIType.ptr, FFIType.u32, FFIType.u32, FFIType.ptr], returns: FFIType.ptr },
+      SetFileInformationByHandle: { args: [FFIType.ptr, FFIType.u32, FFIType.ptr, FFIType.u32], returns: FFIType.i32 },
+      CloseHandle: { args: [FFIType.ptr], returns: FFIType.i32 },
+    })
+    const handle = kernel32.symbols.CreateFileW(Buffer.from(`${file}\0`, 'utf16le'), DELETE_AND_READ, SHARE_ALL, null, OPEN_EXISTING, NORMAL, null)
+    if (!kernel32.symbols.SetFileInformationByHandle(handle, FILE_DISPOSITION_INFO, new Uint8Array([1]), 1)) throw new Error(`the record could not be left delete-pending behind an open handle: ${file}`)
+    return new Promise(resolve => setTimeout(() => { kernel32.symbols.CloseHandle(handle); resolve() }, heldMs))
+  }
+  const store4 = makeStore()
+  const id = 'apend0held'
+  await writeCrewmatePauseRecord(id, { pause: { why: 'usage limit', words: 'spent', resumesAtMs: Date.now() + MINUTE }, description: 'being removed', armedAt: Date.now() })
+  const path = crewmatePauseRecordPath(id)
+  const released = removedWhileHeld(path, 200)
+  const carried = await carryPausedCrewmatesOnResume({ getAppState: store4.get, setAppState: store4.set, relaunchContext: async () => context })
+  await released
+  const queued = notes().filter(note => pick(note, 'task-id') === id)
+  check('a record being removed reads as absent: the claim carries nothing for it and queues no failed row', !carried.includes(id) && queued.length === 0 && !existsSync(path), `${JSON.stringify({ carried, queued })} — readCrewmatePauseRecord in ${carryAt} must read a record that is gone when looked at again as absent, not fail its crewmate`)
 }
 
 console.log(`\n${checks - failures} passed, ${failures} failed`)
