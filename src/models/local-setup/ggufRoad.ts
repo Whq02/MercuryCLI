@@ -1,159 +1,283 @@
 import { join } from 'node:path'
 import { flagPair } from '../../platform/substrate/flagRegistry.js'
-import { bankedHostRecipes, bankFolder, bankFree, bankModelPath, bankState, bytesWords, rememberBankFolder, verifyBank } from '../hosting/bank.js'
+import { bankFolder, bankFree, bankModelPath, bankState, bytesWords, shortFolder, verifyBank } from '../hosting/bank.js'
 import { pullIntoBank } from '../hosting/bankPull.js'
-import { huggingFaceHubBase, huggingFaceTokenRead, huggingFaceTokenUnreadNote } from '../hosting/hfRecipes.js'
+import { huggingFaceTokenRead, huggingFaceTokenUnreadNote, type HfFile } from '../hosting/hfRecipes.js'
 import type { HostRunner } from '../hosting/ssh.js'
-import { shQuote } from '../hosting/boxExecution.js'
-import { bankGgufModel, ggufModelName, ggufModelRow, listGgufModels, withProjector, type GgufModel } from './ggufModels.js'
-import { ggufServerPlan, startGgufServer, type GgufServerIo } from './ggufServer.js'
+import type { HostRecipe } from '../hosting/recipes.js'
+import { LLAMACPP_RELEASE } from '../tensorfold/adapter/identity.js'
+import type { LocalServerKind } from '../roads/local/localDiscovery.js'
+import { gibWords, tokensWords } from '../local-server/localServerMemory.js'
+import { GGUF_CACHE_WORDS, ggufOptionWords, readGgufMachine, type GgufMachine } from './ggufFit.js'
+import { adoptGgufOnDisk, GGUF_FOUND_WORDS, ggufOnDisk, type FoundGguf } from './ggufFound.js'
+import { bankGgufModel, folderGgufModel, ggufChoices, ggufModelName, ggufPlanOf, ggufRowName, localGgufHeader, withProjector, type GgufChoice, type GgufModel, type GgufSizing } from './ggufModels.js'
+import { GGUF_RECOVERY_PAUSES_MS, ggufGaveUpWords, ggufRestartedWords, ggufRestartWords } from './ggufFault.js'
+import { ggufComputeFault, ggufGpuMemorySaid } from './ggufRecover.js'
+import { availableGgufMemory, GGUF_IDLE_SECONDS, ggufServerPlan, startGgufServer, stopGgufServer, type GgufServerIo } from './ggufServer.js'
+import { ggufServiceOf } from './ggufServers.js'
+import { fetchLlamaRelease, LLAMA_SLEEP_FLAG, llamaEngineCandidates, llamaEngineFor, llamaEngineWords, llamaFetchWords, llamaReleaseAsset, nameLlamaServer, type LlamaEngine, type LlamaReleaseAsset } from './llamaEngine.js'
 import { resolveSetupIo } from './setupIo.js'
 import { pickAndProve } from './setupProve.js'
-import { pickOf, runSetupRoad, streamed } from './setupRoad.js'
-import type { SetupConsentFn, SetupEvent, SetupStepLabel, SetupStepPlan, SetupSummary } from './setupTypes.js'
-import { closeSettingsPopup } from '../../screen/cockpit/settingsPopup.js'
-import { requestCommandDispatch } from '../../screen/cockpit/helmFocus.js'
-import { isCopyeditModel } from '../../tools/copyedit/engines/table.js'
+import { streamed } from './setupRoad.js'
+import type { ProveResult } from './setupTypes.js'
 
-const TENSORFOLD_SOURCE = 'TensorFold'
+export type SetupLine = 'model' | 'engine' | 'window' | 'start' | 'prove'
+export const SETUP_LINES: readonly SetupLine[] = ['model', 'engine', 'window', 'start', 'prove']
+export const SETUP_LINE_WORDS: Readonly<Record<SetupLine, string>> = { model: 'the model', engine: 'the engine', window: 'the window', start: 'start it', prove: 'prove it' }
+export type SetupLineState = 'waiting' | 'running' | 'done' | 'failed'
+interface SetupChoice { value: string; words: string; short?: string; input?: string; note?: string }
+export interface SetupAsk { line: SetupLine; words: string; choices: SetupChoice[] }
+export type SetupAnswer = { value: string; text?: string } | 'stop'
+type SetupAskFn = (ask: SetupAsk) => Promise<SetupAnswer>
+export type ChecklistEvent =
+  | { type: 'line'; line: SetupLine; state: SetupLineState; words: string }
+  | { type: 'note'; words: string }
+  | { type: 'done'; reason: 'finished' | 'stopped' | 'ended'; words: string; ready?: ProveResult }
+export type GgufPick =
+  | { kind: 'bank'; recipe: HostRecipe }
+  | { kind: 'found'; found: FoundGguf }
+  | { kind: 'hub'; repo: string; revision: string; model: GgufModel; projectors: HfFile[] }
+  | { kind: 'server'; root: string; server: LocalServerKind; wireId: string; label: string; window?: number }
+export interface GgufSetupIo extends GgufServerIo { hubBase?: string; bankRunner?: HostRunner; machine?: GgufMachine; asset?: LlamaReleaseAsset }
 
-function tensorFoldSourceRow(platform: NodeJS.Platform): { tag: string; on: 'server'; words: string }[] {
-  if (platform !== 'darwin' && platform !== 'linux') return []
-  return [{ tag: TENSORFOLD_SOURCE, on: 'server', words: `serve an MLX model on ${platform === 'darwin' ? 'this Mac' : "this machine's NVIDIA GPU"} · /tensorfold` }]
+const SETUP_ASK_KEEPS = '↵ keeps it'
+const SETUP_PULL_VALUE = 'pull'
+const SETUP_FETCH_VALUE = 'fetch'
+const SETUP_NAME_VALUE = 'name'
+const SETUP_LOOK_VALUE = 'look'
+const SETUP_KEEP_VALUE = 'keep'
+const SETUP_STOP_VALUE = 'stop'
+const SETUP_USE_VALUE = 'use:'
+const SETUP_LINUX_ENGINE_WORDS = `install llama.cpp ${LLAMACPP_RELEASE.build} or newer for your GPU from github.com/ggml-org/llama.cpp (no one build suits every Linux GPU), then look again`
+
+const idleWords = `sleeps after ${GGUF_IDLE_SECONDS / 60} minutes idle`
+const waiting: Readonly<Record<SetupLine, string>> = { model: 'reading the file', engine: 'finding a llama.cpp that loads it', window: 'from the fit', start: 'serves on 127.0.0.1', prove: 'one turn that reads a file with a tool' }
+
+function windowChoiceWords(model: GgufModel, choice: GgufChoice): { words: string; short: string } {
+  if (choice.kind === 'derived') return { words: `${choice.option.window.toLocaleString('en-US')} tokens ${GGUF_CACHE_WORDS[choice.option.cache]}`, short: ggufOptionWords(choice.option) }
+  const window = model.fit!.window.toLocaleString('en-US')
+  return { words: `${window} tokens at full precision with the draft head, as before`, short: `${window} as before` }
 }
 
-export interface GgufSetupIo extends GgufServerIo { repo?: string; hubBase?: string; bankRunner?: HostRunner }
-const choiceKeys = '↑↓ choose · ↵ pick · esc keeps your model'
-export async function* runLocalSetupRoad(consent: SetupConsentFn, seam: GgufSetupIo = {}): AsyncGenerator<SetupEvent> {
+function choiceValue(choice: GgufChoice): string {
+  return choice.kind === 'today' ? 'today' : `${choice.option.window}:${choice.option.cache}`
+}
+
+export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: GgufSetupIo = {}): AsyncGenerator<ChecklistEvent> {
   const io = resolveSetupIo(seam)
   const signal = io.signal ?? new AbortController().signal
-  const ran: SetupStepLabel[] = []
-  const skipped: SetupStepLabel[] = []
-  let current: SetupStepLabel = '1'
   let started: Awaited<ReturnType<typeof startGgufServer>> | undefined
-  let keptServer = false
-  const plan = (label: SetupStepLabel, title: string, found = '', willRun = ''): SetupStepPlan => ({ step: Number(label[0]) as SetupStepPlan['step'], label, kind: 'choose', title, found, willRun, needsSudo: false, keys: '↵ run · esc stop', skippable: false })
-  const ask = async (row: SetupStepPlan): Promise<Awaited<ReturnType<SetupConsentFn>>> => { current = row.label; signal.throwIfAborted(); return consent(row) }
-  const done = (reason: SetupSummary['reason'], words: string, ready?: SetupSummary['ready']): SetupEvent => ({ type: 'done', summary: { ran, skipped, failed: reason === 'ended' && !ran.includes(current) ? [current] : [], notDone: [], reason, words, ...(ready ? { ready, model: ready.model } : { kept: io.currentModel() ?? undefined }) } })
-  const result = (label: SetupStepLabel, words: string): SetupEvent => { ran.push(label); return { type: 'result', result: { step: Number(label[0]) as SetupStepPlan['step'], label, kind: 'choose', outcome: 'ran', lastLine: words } } }
+  let kept = false
+  const line = (at: SetupLine, state: SetupLineState, words: string): ChecklistEvent => ({ type: 'line', line: at, state, words })
+  const choose = (at: SetupLine, words: string, choices: SetupChoice[]): Promise<SetupAnswer> => {
+    signal.throwIfAborted()
+    return ask({ line: at, words, choices })
+  }
+  const stopped = (words = ''): ChecklistEvent => ({ type: 'done', reason: 'stopped', words })
+  let current: SetupLine = 'model'
   try {
-    let source = 'Hugging Face'
-    if (!seam.repo) {
-      const row = { ...plan('1', 'Local models', 'Choose where to get the model'), keys: '↑↓ choose · ↵ pick · s skip · esc keeps your model', skippable: true, rows: [{ tag: 'Hugging Face', on: 'pull' as const, words: 'pull a GGUF by repository id' }, { tag: 'Bank', on: 'server' as const, words: 'use downloaded GGUF weights' }, { tag: 'Ollama / running server', on: 'server' as const, words: 'choose a server model or install Ollama' }, ...tensorFoldSourceRow(io.platform)] }
-      yield { type: 'step', plan: row }
-      const answer = await ask(row)
-      if (answer === 'skip') {
-        skipped.push('1')
-        yield { type: 'result', result: { step: 1, label: '1', kind: 'choose', outcome: 'skipped', lastLine: '' } }
-      } else {
-        const picked = pickOf(answer)
-        if (!picked) { yield done('stopped', ''); return }
-        if (!row.rows.some(row => row.tag === picked)) throw new Error('Choose a model source from the list.')
-        source = picked
-        yield result('1', source)
-        if (source === 'Ollama / running server') { yield* runSetupRoad(consent, seam); return }
-        if (source === TENSORFOLD_SOURCE) {
-          closeSettingsPopup()
-          requestCommandDispatch('/tensorfold')
-          yield done('stopped', '')
+    if (pick.kind === 'server') {
+      yield line('model', 'done', `${pick.wireId} · served by ${pick.label}`)
+      yield line('engine', 'done', `${pick.label} at ${pick.root}`)
+      yield line('window', 'done', pick.window !== undefined ? `${tokensWords(pick.window)} window, set at the server` : 'the window the server set')
+      const mine = ggufServiceOf(pick.root) !== undefined
+      if (mine) {
+        const answer = await choose('start', 'serving', [{ value: SETUP_KEEP_VALUE, words: 'keep it serving · ↵ proves it' }, { value: SETUP_STOP_VALUE, words: 'stop it' }])
+        if (answer === 'stop') { yield stopped(); return }
+        if (answer.value === SETUP_STOP_VALUE) {
+          current = 'start'
+          yield line('start', 'running', 'stopping')
+          await stopGgufServer(pick.root)
+          yield line('start', 'done', `stopped · nothing serves at ${pick.root}`)
+          yield { type: 'done', reason: 'finished', words: `stopped the server at ${pick.root}` }
           return
         }
       }
-    }
-    let folder = bankFolder() ?? join(io.home, 'mercury-model-bank')
-    let model: GgufModel
-    if (source === 'Bank') {
-      const recipes = bankedHostRecipes(folder).filter(row => row.engine === 'llamacpp' && row.weightFile && !isCopyeditModel(row.model) && bankState(row, folder).banked)
-      if (!recipes.length) throw new Error('No GGUF models in the Bank. Choose Hugging Face to pull one.')
-      const models: GgufModel[] = []
-      for (const recipe of recipes) models.push(await bankGgufModel(recipe, folder, io.totalMemoryBytes, io.platform, signal))
-      const row = { ...plan('4', 'Bank', folder), keys: choiceKeys, rows: models.map(model => ({ tag: model.recipe.model + '/' + model.recipe.weightFile, on: 'server' as const, words: model.words })) }
-      yield { type: 'step', plan: row }
-      const picked = pickOf(await ask(row))
-      if (!picked) { yield done('stopped', ''); return }
-      const selected = models.find(model => model.recipe.model + '/' + model.recipe.weightFile === picked)
-      if (!selected) throw new Error('Choose a model from the Bank list.')
-      model = selected
-      yield result('4', model.recipe.label)
-    } else {
-      let repo = seam.repo
-      if (!repo) {
-        const row = { ...plan('2', 'Hugging Face', 'Repository id'), input: 'author/model-GGUF', keys: 'type repository id · ↵ list files · esc keeps your model' }
-        yield { type: 'step', plan: row }
-        repo = pickOf(await ask(row))
-        if (!repo) { yield done('stopped', ''); return }
-        yield result('2', repo)
-      }
-      const tokenRead = huggingFaceTokenRead()
-      let listing: Awaited<ReturnType<typeof listGgufModels>>
-      try {
-        listing = await listGgufModels(repo, { base: seam.hubBase ?? huggingFaceHubBase(), token: tokenRead.state === 'ok' ? tokenRead.token : undefined, signal, machineBytes: io.totalMemoryBytes, platform: io.platform })
-      } catch (error) {
-        if (tokenRead.state === 'unread' && !signal.aborted) {
-          throw new Error((error instanceof Error ? error.message : String(error)) + ' · ' + huggingFaceTokenUnreadNote(tokenRead.error))
-        }
-        throw error
-      }
-      const row = { ...plan('4', 'GGUF files', repo), keys: choiceKeys, rows: listing.models.map(model => ({ tag: model.recipe.weightFile!, on: 'pull' as const, words: model.words })) }
-      yield { type: 'step', plan: row }
-      const picked = pickOf(await ask(row))
-      if (!picked) { yield done('stopped', ''); return }
-      const selected = listing.models.find(model => model.recipe.weightFile === picked)
-      if (!selected) throw new Error('Choose a GGUF file from the list.')
-      model = selected
-      yield result('4', model.recipe.weightFile!)
-      if (listing.projectors.length > 1) {
-        const row = { ...plan('4', 'Vision projector', repo), keys: choiceKeys, rows: listing.projectors.map(file => ({ tag: file.path, on: 'pull' as const, words: bytesWords(file.size) })) }
-        yield { type: 'step', plan: row }
-        const picked = pickOf(await ask(row))
-        if (!picked) { yield done('stopped', ''); return }
-        const file = listing.projectors.find(file => file.path === picked)
-        if (!file) throw new Error('Choose a vision projector from the list.')
-        model = ggufModelRow(withProjector(model.recipe, file), model.header, io.totalMemoryBytes, io.platform)
-        yield result('4', file.path)
-      }
-    }
-    if (model.error || !model.fit?.fits) throw new Error(model.error ?? 'This file does not fit in memory.')
-    const spec = await ggufServerPlan(model, folder, seam)
-    const banked = bankState(model.recipe, folder).banked
-    if (!banked) {
-      const free = bankFree(folder)
-      if (free !== undefined && free < model.recipe.weightsGb * 1e9) throw new Error(bytesWords(free) + ' free in the Bank · ' + bytesWords(model.recipe.weightsGb * 1e9) + ' needed.')
-      const row = plan('4b', 'Pull into the Bank', bytesWords(model.recipe.weightsGb * 1e9) + ' · ' + (model.recipe.mmproj ? 'model + vision projector · ' : '') + folder, 'download ' + model.recipe.model + ' → ' + bankModelPath(folder, model.recipe))
-      yield { type: 'step', plan: row }
-      if (await ask(row) !== 'run') { yield done('stopped', ''); return }
+      yield line('start', 'done', `serving at ${pick.root}`)
+      current = 'prove'
+      yield line('prove', 'running', waiting.prove)
+      const ready = await pickAndProve(pick.wireId, { ...seam, signal, root: pick.root, server: pick.server })
       signal.throwIfAborted()
-      folder = rememberBankFolder(folder)
-      const pullTokenRead = huggingFaceTokenRead()
-      try {
-        yield* streamed<SetupEvent, unknown>(emit => pullIntoBank(model.recipe, folder, { signal, token: pullTokenRead.state === 'ok' ? pullTokenRead.token : undefined, runner: seam.bankRunner, hashProgress: () => {}, progress: line => emit({ type: 'progress', step: 4, label: '4b', line }) }))
-      } catch (error) {
-        if (pullTokenRead.state === 'unread' && !signal.aborted) {
-          throw new Error((error instanceof Error ? error.message : String(error)) + ' · ' + huggingFaceTokenUnreadNote(pullTokenRead.error))
-        }
-        throw error
-      }
-      yield result('4b', bytesWords(model.recipe.weightsGb * 1e9) + ' · ' + folder)
+      yield* proved(ready)
+      return
     }
-    const row = plan('5', 'Start llama-server', model.fit.words, [spec.command, ...spec.args].map(shQuote).join(' '))
-    yield { type: 'step', plan: row }
-    if (await ask(row) !== 'run') { yield done('stopped', ''); return }
-    await verifyBank(model.recipe, folder, signal)
-    model = await bankGgufModel(model.recipe, folder, io.totalMemoryBytes, io.platform, signal)
-    if (!model.fit?.fits) throw new Error(model.error ?? 'This file does not fit in memory.')
-    started = await startGgufServer(model, spec, seam)
-    yield result('5', 'local/' + ggufModelName(model.recipe) + ' · ' + started.root)
-    const use = plan('6', 'Use this model', 'local/' + ggufModelName(model.recipe), 'reply with the single word ready')
-    yield { type: 'step', plan: use }
-    if (await ask(use) !== 'run') { yield done('stopped', ''); return }
-    const ready = await pickAndProve(ggufModelName(model.recipe), { ...seam, signal, pickAfterReply: true, env: { ...io.env, ...flagPair('MERCURY_LOCAL_PROBE_TARGETS', 'llamacpp=' + started.root) }, root: started.root, server: 'llamacpp' })
-    if (!ready.ok || ['refused', 'unavailable'].includes(ready.settled)) throw new Error(ready.fault ?? ready.settledDetail ?? ready.words)
-    io.writeWindow(ready.wireId, model.fit.window)
-    keptServer = true
-    yield result('6', ready.firstLine)
-    yield done('finished', ready.words, { ...ready, window: model.fit.window })
+    for (const at of SETUP_LINES) yield line(at, 'waiting', waiting[at])
+    const folder = bankFolder() ?? join(io.home, 'mercury-model-bank')
+    const machine = seam.machine ?? (await readGgufMachine(io.platform, io.totalMemoryBytes, await availableGgufMemory(seam)))
+    let recipe: HostRecipe = pick.kind === 'bank' ? pick.recipe : pick.kind === 'found' ? pick.found.recipe : pick.model.recipe
+    if (pick.kind === 'hub' && pick.projectors.length > 1) {
+      const choices = pick.projectors.map(file => ({ value: file.path, words: `${file.path} · ${bytesWords(file.size)}` }))
+      const answer = await choose('model', 'choose the vision projector', choices)
+      if (answer === 'stop') { yield stopped(); return }
+      const file = pick.projectors.find(row => row.path === answer.value)
+      if (file === undefined) throw new Error('Choose a vision projector from the list.')
+      recipe = withProjector(recipe, file)
+    }
+    const header = pick.kind === 'hub' ? pick.model.header : await localGgufHeader(join(pick.kind === 'found' ? pick.found.directory : bankModelPath(folder, recipe), recipe.weightFile!), signal)
+    if (header === undefined) throw new Error(pick.kind === 'hub' ? (pick.model.error ?? 'The GGUF header could not be read.') : 'The GGUF header could not be read.')
+    if (pick.kind === 'hub' && ggufChoices(pick.model).length === 0) {
+      yield line('model', 'failed', pick.model.words)
+      yield { type: 'done', reason: 'ended', words: `${ggufRowName(recipe)} does not fit this machine: ${pick.model.words}. Choose a smaller file, or free memory.` }
+      return
+    }
+    current = 'engine'
+    yield line('engine', 'running', waiting.engine)
+    let engines = await llamaEngineCandidates(seam)
+    let choice = llamaEngineFor(engines, [header])
+    let said = ''
+    let engine = choice.known?.engine
+    let verdict = choice.known?.verdict.words
+    while (engine === undefined) {
+      const asset = seam.asset ?? llamaReleaseAsset(io.platform, process.arch)
+      const judged = [...choice.refused, ...choice.unchecked].map(row => `${row.verdict.words} (${row.engine.path})`)
+      const words = [said, ...judged].filter(Boolean).join(' · ') || 'no llama.cpp on this machine'
+      const choices: SetupChoice[] = [
+        ...(asset !== undefined ? [{ value: SETUP_FETCH_VALUE, words: llamaFetchWords(asset, io.home) }] : [{ value: SETUP_LOOK_VALUE, words: SETUP_LINUX_ENGINE_WORDS }]),
+        ...choice.unchecked.map(row => ({ value: SETUP_USE_VALUE + row.engine.path, words: `use ${llamaEngineWords(row.engine)} though Mercury cannot check it` })),
+        { value: SETUP_NAME_VALUE, words: 'use a llama-server I name', input: '/path/to/llama-server' },
+        ...(asset !== undefined ? [{ value: SETUP_LOOK_VALUE, words: 'look again' }] : []),
+      ]
+      yield line('engine', 'failed', words)
+      const answer = await choose('engine', words, choices)
+      if (answer === 'stop') { yield stopped(); return }
+      const unchecked = choice.unchecked.find(row => SETUP_USE_VALUE + row.engine.path === answer.value)
+      if (unchecked !== undefined) {
+        engine = unchecked.engine
+        verdict = unchecked.verdict.words
+        break
+      }
+      try {
+        if (answer.value === SETUP_FETCH_VALUE && asset !== undefined) {
+          yield line('engine', 'running', llamaFetchWords(asset, io.home))
+          const fetched = yield* streamed<ChecklistEvent, LlamaEngine>(emit => fetchLlamaRelease(asset, { ...seam, signal, onLine: words => emit(line('engine', 'running', words)) }))
+          engines = [fetched, ...engines.filter(row => row.path !== fetched.path)]
+        } else if (answer.value === SETUP_NAME_VALUE) {
+          const named = await nameLlamaServer(answer.text ?? '', seam)
+          engines = [named, ...engines.filter(row => row.path !== named.path)]
+        } else engines = await llamaEngineCandidates(seam)
+        said = ''
+      } catch (error) {
+        signal.throwIfAborted()
+        said = error instanceof Error ? error.message : String(error)
+      }
+      choice = llamaEngineFor(engines, [header])
+      engine = choice.known?.engine
+      verdict = choice.known?.verdict.words
+    }
+    yield line('engine', 'done', choice.known?.engine === engine ? `${llamaEngineWords(engine)} · new enough for this model` : `${llamaEngineWords(engine)} · ${verdict}`)
+    const port = seam.port ?? 8080
+    const sleeps = engine.flags.has(LLAMA_SLEEP_FLAG)
+    yield line('start', 'waiting', `serves on 127.0.0.1:${port}${sleeps ? ', ' + idleWords : ''}`)
+    const sizing: GgufSizing = { machineBytes: io.totalMemoryBytes, platform: io.platform, machine, ...(engine.build !== undefined ? { build: engine.build } : {}) }
+    current = 'model'
+    let model: GgufModel
+    if (pick.kind === 'found') {
+      model = await folderGgufModel(recipe, pick.found.directory, sizing, signal)
+      yield line('model', 'done', `${bytesWords(recipe.weightsGb * 1e9)} on this drive · ${GGUF_FOUND_WORDS}`)
+    } else {
+      const size = bytesWords(recipe.weightsGb * 1e9)
+      let words = `${size} on this drive, checked`
+      if (pick.kind === 'hub' && !bankState(recipe, folder).banked) {
+        const onDisk = ggufOnDisk(recipe, folder)
+        if (onDisk !== undefined) {
+          yield line('model', 'running', `found on this drive in ${shortFolder(onDisk)} · checking it against Hugging Face's sha256`)
+          yield* streamed<ChecklistEvent, unknown>(emit => adoptGgufOnDisk(recipe, folder, onDisk, signal, said => emit(line('model', 'running', said))))
+          words = `${size} on this drive, checked against Hugging Face's sha256 · not downloaded again`
+        } else {
+          const free = bankFree(folder)
+          if (free !== undefined && free < recipe.weightsGb * 1e9) throw new Error(`${bytesWords(free)} free in ${shortFolder(folder)} · ${size} needed. Free space there, or choose another folder for the Bank on the list.`)
+          const asked = `${size} to pull${recipe.mmproj ? ' · model and vision projector' : ''} · into ${shortFolder(folder)}`
+          const answer = await choose('model', asked, [{ value: SETUP_PULL_VALUE, words: `↵ pulls it into ${shortFolder(folder)}` }])
+          if (answer === 'stop') { yield stopped(); return }
+          yield line('model', 'running', `pulling ${size} into ${shortFolder(folder)}`)
+          const tokenRead = huggingFaceTokenRead()
+          try {
+            yield* streamed<ChecklistEvent, unknown>(emit => pullIntoBank(recipe, folder, { signal, ...(tokenRead.state === 'ok' ? { token: tokenRead.token } : {}), ...(seam.bankRunner !== undefined ? { runner: seam.bankRunner } : {}), hashProgress: said => emit(line('model', 'running', said)), progress: said => emit(line('model', 'running', said)) }))
+          } catch (error) {
+            if (tokenRead.state === 'unread' && !signal.aborted) throw new Error((error instanceof Error ? error.message : String(error)) + ' · ' + huggingFaceTokenUnreadNote(tokenRead.error))
+            throw error
+          }
+          words = `${size} pulled into ${shortFolder(folder)}, checked`
+        }
+      } else {
+        yield line('model', 'running', "checking the files against the Bank's SHA256SUMS")
+        yield* streamed<ChecklistEvent, unknown>(emit => verifyBank(recipe, folder, signal, said => emit(line('model', 'running', said))))
+      }
+      model = await bankGgufModel(recipe, folder, io.totalMemoryBytes, io.platform, { signal, ...sizing })
+      yield line('model', 'done', words)
+    }
+    current = 'window'
+    const choices = ggufChoices(model)
+    if (choices.length === 0) {
+      yield line('window', 'failed', model.error ?? model.words)
+      yield { type: 'done', reason: 'ended', words: `${ggufRowName(recipe)} does not fit this machine: ${model.words}. Choose a smaller file, or free memory.` }
+      return
+    }
+    const noteOf = (choice: GgufChoice): string => {
+      const plan = ggufPlanOf(model, choice)!
+      return `It takes about ${gibWords(plan.takesBytes)} of the ${gibWords(machine.limitBytes)} for models while it works${sleeps && !(model.derived !== undefined && choice.kind === 'today') ? ', and gives the memory back when it sleeps' : ''}.`
+    }
+    let picked = choices[0]!
+    if (choices.length > 1) {
+      const rows = choices.map(row => ({ value: choiceValue(row), ...windowChoiceWords(model, row), note: noteOf(row) }))
+      const words = `${rows[0]!.words} · ${SETUP_ASK_KEEPS}`
+      const answer = await choose('window', words, rows)
+      if (answer === 'stop') { yield stopped(); return }
+      picked = choices.find(row => choiceValue(row) === answer.value) ?? picked
+    }
+    const plan = ggufPlanOf(model, picked)!
+    const idles = sleeps && !(model.derived !== undefined && picked.kind === 'today')
+    yield line('window', 'done', windowChoiceWords(model, picked).words)
+    yield { type: 'note', words: noteOf(picked) }
+    current = 'start'
+    const serverSeam: GgufServerIo = { ...seam, signal, engine }
+    const spec = await ggufServerPlan(model, folder, serverSeam, picked)
+    yield line('start', 'running', `starting on 127.0.0.1:${port}${idles ? ', ' + idleWords : ''}`)
+    let restarts = 0
+    let gpuMemory = false
+    for (;;) {
+      started = await startGgufServer(model, spec, serverSeam, picked)
+      if (!(await ggufComputeFault(started.root, ggufModelName(recipe), seam))) break
+      gpuMemory = await ggufGpuMemorySaid(started.root)
+      await started.stop()
+      started = undefined
+      if (restarts === GGUF_RECOVERY_PAUSES_MS.length) {
+        const index = picked.kind === 'derived' ? model.derived!.options.indexOf(picked.option) : -1
+        const smaller = index >= 0 ? model.derived!.options[index + 1] : undefined
+        throw new Error(ggufGaveUpWords(restarts + 1, smaller !== undefined ? ggufOptionWords(smaller) : undefined))
+      }
+      const pause = GGUF_RECOVERY_PAUSES_MS[restarts]!
+      restarts++
+      yield line('start', 'running', ggufRestartWords(restarts, GGUF_RECOVERY_PAUSES_MS.length, pause, gpuMemory))
+      await io.sleep(pause)
+      signal.throwIfAborted()
+    }
+    yield line('start', 'done', `on ${started.root.replace(/^http:\/\//, '')}${idles ? ' · ' + idleWords : ''}${restarts > 0 ? ' · ' + ggufRestartedWords(restarts, gpuMemory) : ''}`)
+    current = 'prove'
+    yield line('prove', 'running', waiting.prove)
+    const ready = await pickAndProve(ggufModelName(recipe), { ...seam, signal, pickAfterReply: true, env: { ...io.env, ...flagPair('MERCURY_LOCAL_PROBE_TARGETS', 'llamacpp=' + started.root) }, root: started.root, server: 'llamacpp' })
+    signal.throwIfAborted()
+    if (ready.ok) kept = true
+    yield* proved(ready, plan.window)
   } catch (error) {
-    if (signal.aborted) yield done('stopped', '')
-    else yield done('ended', error instanceof Error ? error.message : String(error))
-  } finally { if (started && !keptServer) await started.stop() }
+    if (signal.aborted) yield stopped()
+    else {
+      const words = error instanceof Error ? error.message : String(error)
+      yield line(current, 'failed', words)
+      yield { type: 'done', reason: 'ended', words }
+    }
+  } finally {
+    if (started && !kept) await started.stop()
+  }
+}
+
+function* proved(ready: ProveResult, window?: number): Generator<ChecklistEvent> {
+  if (!ready.ok || ['refused', 'unavailable'].includes(ready.settled)) {
+    const words = ready.ok ? (ready.settledDetail ?? ready.words) : ready.words
+    yield { type: 'line', line: 'prove', state: 'failed', words }
+    yield { type: 'done', reason: 'ended', words }
+    return
+  }
+  yield { type: 'line', line: 'prove', state: 'done', words: ready.words }
+  yield { type: 'done', reason: 'finished', words: `ready · ${ready.model}${window !== undefined ? ` · ${tokensWords(window)} window` : ''}`, ready }
 }

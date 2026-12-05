@@ -30,7 +30,7 @@ const KEYS = '↵ run · s skip · esc stop'
 const COMMAND = '/localsetup'
 const FOLLOW_UP = 'what are you'
 const REPLY_NEEDLE = `${FAKE_OLLAMA_REPLY_PREFIX}${FOLLOW_UP}`
-const READY_ROW = /ready · local\/qwen3\.5:9b · (32k|64k|128k|256k) window · reply in \d+(\.\d+)? s · esc closes/
+const READY_ROW = /MAGPIE-\d{4} · local\/qwen3\.5:9b · (32k|64k|128k|256k) window · reply in \d+(\.\d+)? s/
 
 let failures = 0
 function check(label: string, cond: boolean, detail = ''): void {
@@ -106,6 +106,9 @@ const STEPS: Step[] = [
 ]
 const CHOOSE_KEYS = '↑↓ choose · ↵ pick · esc keeps'
 const CURSOR = '›'
+const LIST_CURSOR = '❯'
+const HOME = '\x1b[H'
+const LIST_READ = '^(?![\\s\\S]*reading…)'
 const PULL_ROW_TAGS = ['qwen3.5:0.8b', 'qwen3.5:2b', 'qwen3.5:4b', 'qwen3.5:9b', 'qwen3.5:27b', 'qwen3.5:35b', 'qwen3.5:122b']
 const DOWN = '\x1b[B'
 
@@ -207,6 +210,7 @@ function childEnv(world: World): NodeJS.ProcessEnv {
     MERCURY_GEMINI_OAUTH_TOKEN_BASE: DEAD,
     MERCURY_HUGGINGFACE_API_BASE: `${DEAD}/v1`,
     MERCURY_HUGGINGFACE_HUB_BASE: DEAD,
+    MERCURY_HOST_HF_API_BASE: DEAD,
     MERCURY_MOONSHOT_API_BASE: `${DEAD}/v1`,
     MERCURY_MOONSHOT_OAUTH_BASE: DEAD,
     MERCURY_MOONSHOT_CODING_BASE: `${DEAD}/v1`,
@@ -395,10 +399,12 @@ async function drive(size: string): Promise<void> {
     { atTick: 999, requireAwait: true, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, minTick: 3, awaitSettleTicks: 2, data: '\r' },
     { requireAwait: true, awaitText: 'Type a prompt', minTick: 5, awaitSettleTicks: 3, awaitStableTicks: 2, data: COMMAND },
     { requireAwait: true, awaitText: `❯ ${COMMAND}`, awaitStableTicks: 2, data: '\r' },
-    { requireAwait: true, awaitText: 'Ollama / running server', awaitStableTicks: 2, mark: 'source-choice', data: DOWN },
-    { requireAwait: true, awaitText: `${CURSOR} Hugging Face`, awaitSettleTicks: 1, data: DOWN },
-    { requireAwait: true, awaitText: `${CURSOR} Bank`, awaitSettleTicks: 1, data: DOWN },
-    { requireAwait: true, awaitText: `${CURSOR} Ollama / running server`, awaitStableTicks: 2, mark: 'source-choice-cursor', data: '\r' },
+    { requireAwait: true, awaitText: 'OLLAMA ·', awaitPattern: LIST_READ, awaitStableTicks: 3, mark: 'list', data: HOME },
+    { requireAwait: true, awaitText: `${LIST_CURSOR} RUNNING HERE ·`, awaitSettleTicks: 1, data: DOWN },
+    { requireAwait: true, awaitText: `${LIST_CURSOR} BANK ·`, awaitSettleTicks: 1, data: DOWN },
+    { requireAwait: true, awaitText: `${LIST_CURSOR} HUGGING FACE ·`, awaitSettleTicks: 1, data: DOWN },
+    { requireAwait: true, awaitText: `${LIST_CURSOR} Search Hugging Face`, awaitSettleTicks: 1, data: DOWN },
+    { requireAwait: true, awaitText: `${LIST_CURSOR} OLLAMA ·`, awaitStableTicks: 2, mark: 'list-cursor', data: '\r' },
     ...STEPS.flatMap((step): Send[] => [
       { requireAwait: true, awaitText: KEYS, ...(step.pattern === '' ? {} : { awaitPattern: step.pattern }), awaitStableTicks: 3, mark: step.mark, data: step.key },
       ...(step.mark === 'step3-start'
@@ -412,7 +418,7 @@ async function drive(size: string): Promise<void> {
         : []),
       ...(step.mark === 'step4b-pull' ? [{ requireAwait: true, awaitText: 'pulling', awaitPattern: 'pulling [0-9a-f]{6,}|\\d+%', awaitSettleTicks: 1, mark: 'step4b-pull-midway', data: '' }] : []),
     ]),
-    { requireAwait: true, awaitText: `ready · ${MODEL_ID}`, awaitPattern: `ready · ${MODEL_ID.replace(/[.]/g, '\\.')} · \\d+k window · reply in`, awaitStableTicks: 3, mark: 'step6-ready', data: ESC },
+    { requireAwait: true, awaitText: ` · ${MODEL_ID} · `, awaitPattern: `MAGPIE-\\d{4} · ${MODEL_ID.replace(/[.]/g, '\\.')} · \\d+k window · reply in`, awaitStableTicks: 3, mark: 'step6-ready', data: ESC },
     { requireAwait: true, awaitText: 'Type a prompt', awaitSettleTicks: 2, awaitStableTicks: 2, mark: 'after-esc', data: FOLLOW_UP },
     { requireAwait: true, awaitText: FOLLOW_UP, awaitSettleTicks: 1, data: '\r' },
     { requireAwait: true, awaitText: REPLY_NEEDLE, awaitStableTicks: 3, mark: 'reply', data: '/exit\r' },
@@ -459,7 +465,7 @@ async function drive(size: string): Promise<void> {
   check(`${world.tag} step4b-pull-midway: one progress line names the digest and a percentage while the pull runs`, midway.some(l => /pulling [0-9a-f]{6,}.*\d+%|\d+%.*pulling/.test(l)), midway.filter(l => /pull/.test(l)).map(l => l.trim()).join(' | '))
   const ready = c.marks.get('step6-ready') ?? []
   const readyRow = ready.find(l => READY_ROW.test(l)) ?? ''
-  check(`${world.tag} step6-ready: the last row reads ready · ${MODEL_ID} · <window> window · reply in <n> s · esc closes`, readyRow !== '', ready.filter(l => l.includes('ready')).map(l => l.trim()).join(' | '))
+  check(`${world.tag} step6-ready: the last row reads the word the model read from notes.txt with a tool · ${MODEL_ID} · <window> window · reply in <n> s`, readyRow !== '', ready.filter(l => l.includes(MODEL_ID)).map(l => l.trim()).join(' | '))
   const shownWindow = /(32k|64k|128k|256k) window/.exec(readyRow)?.[1]
   const reply = c.marks.get('reply') ?? []
   check(`${world.tag} reply: after esc closes the dialog a typed line ("${FOLLOW_UP}") gets the fixture's reply on the transcript`, reply.some(l => l.includes(REPLY_NEEDLE)), reply.slice(-10).map(l => l.trim()).filter(l => l !== '').join(' | '))

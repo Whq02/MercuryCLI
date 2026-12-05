@@ -1,73 +1,105 @@
 # Local models: `/localsetup`
 
-`/localsetup` can pull a GGUF from Hugging Face or start one already in the
-Bank. It also sets up Ollama and connects to running servers. Nothing is
-selected for you. Use the arrow keys and Enter to choose; Escape keeps your
-current model.
+`/localsetup` opens on the models you can run here, grouped by where they come
+from, the way `/model` lists models by provider. Arrow keys move, Enter acts on
+the row under the cursor, `→` and `←` fold a group, and typing searches. Escape
+clears a search, then keeps your current model and closes.
 
-To serve MLX, NVFP4 or EXL3 checkpoints with TensorFold on Apple silicon or an
-NVIDIA GPU, share a model on your local network, or rent a GPU pod for
-TensorFold (on Windows x64, Mercury's `llama.cpp` adapter serves three GGUF
-models until TensorFold ships for Windows), run `/tensorfold` (or choose
-**TensorFold** in step 1 on macOS and Linux); see [TENSORFOLD.md](TENSORFOLD.md).
+The line above the groups is this machine: its memory, the share models may use
+(on a Mac, Metal's working-set limit), what is free now, the newest llama.cpp
+found and whether Ollama is installed. A fit Mercury works out from the file is
+measured against that share; the other fits keep three quarters of the memory,
+as before, and a row that does not fit says what it was measured against.
 
-## Pull a GGUF from Hugging Face
+- **RUNNING HERE**: models a server on this machine is serving now. Enter on a
+  row proves it with one turn and selects it; on a server `/localsetup` started,
+  it can also stop it.
+- **BANK**: GGUF models already on this drive, with their size, whether they
+  fit and at what context. GGUF files under the Bank folder that the Bank has
+  not registered are listed too. **Another folder** chooses where the Bank
+  lives; `/llmhost` uses the same Bank, so its list moves with it.
+- **HUGGING FACE**: pinned GGUF models that fit this machine, and a search. Type
+  a repository id such as `author/model-GGUF` to list its files, or a name to
+  find repositories. `/localsetup author/model-GGUF` opens with that search. If
+  Hugging Face does not answer, the heading says so.
+- **OLLAMA**: models on the Ollama server. Enter on the heading runs Ollama's
+  own steps (below).
+- **TENSORFOLD** (macOS and Linux): `/tensorfold`'s own starting points. Enter
+  on a row opens `/tensorfold` with that model; Enter on the heading opens
+  `/tensorfold`. To serve MLX, NVFP4 or EXL3 checkpoints, share a model on your
+  local network, or rent a GPU pod for TensorFold (on Windows x64, Mercury's
+  `llama.cpp` adapter serves three GGUF models until TensorFold ships for
+  Windows), see [TENSORFOLD.md](TENSORFOLD.md).
+- **A SERVER ALREADY RUNNING**: Enter, then type a server's address. Mercury
+  asks it what it serves and remembers the address, never a key. A remembered
+  address that stops answering says so on its row; Enter on it forgets it.
 
-Choose **Hugging Face** and enter a repository id such as `author/model-GGUF`.
-You can also open the file list directly with `/localsetup author/model-GGUF`.
+A model that does not fit stays in the list, dimmed, with what it needs; Enter
+on it says so and the list stays.
 
-The list shows each complete GGUF quantisation, its download size and the
-projected memory for its context window. Split GGUF files appear as one choice.
-The window is the largest fitting 32k, 64k or 128k rung, never above the
-model's trained maximum; 256k only when you pin it in `/config`. The
-calculation uses the GGUF header's attention
-geometry and includes the vision projector's weights. A file without enough
-header information to calculate memory cannot be started through this dialog.
+## After Enter on a GGUF row
 
-Choose the file you want. If the repository has one `mmproj` vision projector,
-it accompanies the model; if it has several, choose one from the next list.
-The pull asks before downloading and shows the combined size and Bank folder.
-The Bank uses the configured folder or an existing model-bank folder; otherwise
-it creates `~/mercury-model-bank` after you accept the pull.
+The rest of the setup follows on one screen, a line each, and stops only where
+there is a real choice:
+
+- **the model**: a Bank model is checked against the Bank's checksums. A
+  Hugging Face pick whose files are already under the Bank folder is checked
+  against Hugging Face's sha256 and registered, not downloaded again. Otherwise
+  the pull asks first, with its size and the Bank folder.
+- **the engine**: the first llama.cpp that knows the file's architecture and
+  pre-tokenizer, looked for in this order: a `llama-server` you named, Mercury's
+  own folder (`~/.local/share/mercury-host/runtime/llama.cpp`), `PATH`, then
+  Homebrew. If none is new enough, the line says which build is needed and
+  offers to fetch llama.cpp's pinned release (macOS on Apple silicon, Windows
+  x64) into Mercury's own folder, checked by size and sha256 before it is used,
+  to take a `llama-server` you name (checked with `--version` first), or to use
+  one Mercury cannot check. On Linux it says which build to install for your
+  GPU. The build named is the first tagged llama.cpp release that holds the
+  name; a build made between two release tags is judged by the later one, so it
+  can be called too old when it already knows the name.
+- **the window**: for `qwen4exp` files on llama.cpp b12977, Mercury works the
+  fit out from the file itself: the weights, both attention caches, the
+  recurrent state, the compute buffer and the vision projector, with 1 GiB to
+  spare. The model gets the window it was trained for when the machine can hold
+  it, with an 8-bit or 4-bit cache where full precision does not fit, and the
+  line says which; smaller windows are offered beside it. Other files keep the
+  largest fitting 32k, 64k or 128k rung (256k only when you pin it in
+  `/config`), and the row says the larger windows are worked out for `qwen4exp`
+  on b12977 only.
+- **start it**: the server listens only on `127.0.0.1:8080`, and an occupied
+  port is not replaced. Available memory is checked again just before loading.
+  When the engine's `--help` lists the flags, the server sleeps after 15
+  minutes idle and gives its memory back, and starts with the sampling the
+  file's own keys give. A model's draft head is loaded only where the fit holds
+  it. If llama.cpp answers "Compute error", Mercury stops the server it started
+  and starts it again after 20, 40 and 60 seconds, then names a smaller window.
+- **prove it**: one turn that reads `notes.txt` with a tool. A model that
+  answers without calling the tool stays selectable, and the line says Mercury's
+  tools may not work with it. The model is then selected as
+  `local/<GGUF filename without .gguf>`.
+
+The server remains running as the `local-gguf` project service, for later
+Mercury sessions too; the **Service** tool shows its logs or stops it. Escape
+before the end stops only the server this screen started and goes back to the
+list. If a later turn meets "Compute error", Mercury restarts the server it
+started and sends the turn once more; a server Mercury did not start is not
+touched, and the turn says so.
 
 Downloads use the Bank's Hugging Face downloader, pinned to the repository
 revision and selected files. The downloader uses the Python your project
 folder picks, as a version manager such as pyenv or asdf reads it there, and
 builds its environment from Mercury's own folder `~/.local/share/mercury-host`
 with that Python in its isolated mode, so no file in your project folder is
-taken for one of Python's own modules. Interrupted downloads
-remain in the Bank and resume on the next pull. File sizes and hashes must
-match the repository manifest before the model starts. Gated repositories use
-your Hugging Face sign-in from `/logins huggingface`; accept the repository's
-access terms first.
+taken for one of Python's own modules. Interrupted downloads remain in the Bank
+and resume on the next pull. File sizes and hashes must match the repository
+manifest before the model starts. Gated repositories use your Hugging Face
+sign-in from `/logins huggingface`; accept the repository's access terms
+first.
 
-The next question shows the llama-server command and its memory requirement.
-Mercury uses its locally built llama.cpp engine when present, then
-`llama-server` on PATH or Homebrew. If none is installed, install llama.cpp and
-open `/localsetup` again; on macOS, `brew install llama.cpp` supplies it.
-Models carrying NextN/MTP tensors start with `--spec-type draft-mtp` so those
-weights are loaded too. An engine without that support needs updating.
+## Ollama's steps
 
-The server listens only on `127.0.0.1:8080`. An occupied port is not replaced.
-Available memory is checked again immediately before loading; free memory and
-retry if other applications leave too little room.
-
-After the server answers with the selected model and window, Enter selects
-`local/<GGUF filename without .gguf>` and requests a short reply. The server
-remains running as the `local-gguf` project service, available to later Mercury
-sessions. The **Service** tool can inspect its logs or stop it. Escape or a
-failure before setup finishes stops only the server this dialog started.
-Existing servers keep running. Downloads stay in the Bank.
-
-## Use the Bank
-
-Choose **Bank** to list GGUF models registered by Bank downloads. Pick a model,
-then accept the server command. The files are hashed again before starting;
-no download is needed. `/llmhost` uses the same Bank.
-
-## Use Ollama or a running server
-
-Choose **Ollama / running server** to use the existing server setup:
+Enter on the **OLLAMA** heading runs the Ollama setup, one step at a time; each
+step says what it will run, Enter runs it, `s` skips it, and Escape stops:
 
 - Discover Ollama, LM Studio, vLLM or llama.cpp. An existing compatible server
   can supply a model without installing anything.
@@ -77,7 +109,8 @@ Choose **Ollama / running server** to use the existing server setup:
   shown before the pull; its progress updates in the dialog.
 - Set the chosen model's window from its cache geometry and available model memory,
   the largest of 32k, 64k and 128k that fits (256k only when you pin it in
-  `/config`), then select it and request a short reply.
+  `/config`), then select it and prove it with one turn that reads a file with
+  a tool.
 
 The window setting is the same one used by `/config` → Local model window and
 the model picker's `w` key. Ollama retains its own model store and server
@@ -86,5 +119,5 @@ dialog closes.
 
 `MERCURY_LOCAL_PROBE_TARGETS` controls discovery; `none` disables it. A custom
 probe list must include the GGUF server to rediscover it after setup. Without
-a custom list, Mercury remembers servers started by the GGUF dialog. Discovery
-shows a model only while its server answers.
+a custom list, Mercury remembers servers started by `/localsetup` and the
+addresses you typed. Discovery shows a model only while its server answers.

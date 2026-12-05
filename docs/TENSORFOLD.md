@@ -54,11 +54,10 @@ that line; `↵` or `→` on it unfolds every starting point and `other checkpoi
 Running `/tensorfold` in chat (or `mercury /tensorfold` at launch, or
 `/tensorfold <owner/repo>` to inspect a repository id) opens the TensorFold
 control panel with `TENSORFOLD` unfolded in full, `TENSORFOLD HOST` beneath it,
-and a live status line in the footer above the key legend. In `/localsetup`,
-step 1 on macOS and Linux also includes a `TensorFold` row, the last of the step
-(`serve an MLX model on this Mac · /tensorfold` on macOS,
-`serve an MLX model on this machine's NVIDIA GPU · /tensorfold` on Linux) that
-opens `/tensorfold`.
+and a live status line in the footer above the key legend. In `/localsetup` on
+macOS and Linux, the `TENSORFOLD` group lists these starting points below
+Mercury's own groups: Enter on a row opens `/tensorfold` with that model, and
+Enter on its heading opens `/tensorfold`.
 
 Each model row uses the picker's columns: label, model id (`local/<name>` or
 `compat/<provider>/<name>`), state (`on disk`, `↓ 20 GB`, `current`, `serving`,

@@ -4,10 +4,12 @@ import { LOCAL_MODEL_PREFIX, localContextSourceWords } from '../roads/local/loca
 import { chooseLocalBatch, decideLocalWindow, localBatchSettingOf, localWindowSettingOf } from '../roads/local/localWindow.js'
 import { ollamaChatBody, ollamaChatUrl, streamOllamaChat, type OllamaChatKnobs } from '../roads/local/ollamaChatTransport.js'
 import { streamCompatChat, type CompatChatRequest, type CompatStreamEvent, type CompatStreamOptions } from '../roads/openaicompat/compatChatClient.js'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
 import { tokensWords } from '../local-server/localServerMemory.js'
 import { settleModelSelection, type SettledSelection } from '../catalogue/modelTransition.js'
 import { rec, resolveSetupIo, seconds, type ResolvedSetupIo } from './setupIo.js'
-import { SETUP_PROVE_MAX_TOKENS, SETUP_PROVE_PROMPT, type ProveResult, type ProveTimings, type SessionModelDoor, type SessionModelSlice, type SessionSwitchReceipt, type SetupIo } from './setupTypes.js'
+import { SETUP_PROVE_FILE, SETUP_PROVE_MAX_TOKENS, SETUP_PROVE_NO_TOOL_WORDS, SETUP_PROVE_PROMPT, SETUP_PROVE_TOOL, type ProveResult, type ProveTimings, type SessionModelDoor, type SessionModelSlice, type SessionSwitchReceipt, type SetupIo } from './setupTypes.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 export type ProveIo = SetupIo & { root?: string; server?: LocalServerKind; pickAfterReply?: boolean; thinkingOff?: boolean }
@@ -29,7 +31,7 @@ export function proveRecordFor(tag: string, root: string | undefined, server: Lo
 
 export function proveRequestOf(record: Pick<LocalModelRecord, 'id'> & Partial<Pick<LocalModelRecord, 'server' | 'thinkingSwitch'>>, thinkingOff = false): CompatChatRequest {
   const quiet = (thinkingOff || record.server === 'tensorfold') && record.thinkingSwitch !== false ? { reasoning_effort: 'none', chat_template_kwargs: { enable_thinking: false } } : {}
-  return { model: record.id, messages: [{ role: 'user', content: SETUP_PROVE_PROMPT }], extra: { max_tokens: SETUP_PROVE_MAX_TOKENS, ...quiet } }
+  return { model: record.id, messages: [{ role: 'user', content: SETUP_PROVE_PROMPT }], tools: [SETUP_PROVE_TOOL], extra: { max_tokens: SETUP_PROVE_MAX_TOKENS, ...quiet } }
 }
 
 export function proveKnobsOf(record: LocalModelRecord): OllamaChatKnobs & { window?: number } {
@@ -148,6 +150,51 @@ export async function switchSessionModel(model: string, io: Pick<ResolvedSetupIo
   return { settled: landed.kind, settledBy: 'in-process' }
 }
 
+interface ProveCall { id: string; name: string; args: string }
+interface ProveLeg { text: string; calls: ProveCall[]; fault?: string; finished: boolean }
+
+async function proveLeg(record: LocalModelRecord, request: CompatChatRequest, io: ResolvedSetupIo, fetchImpl: typeof fetch): Promise<ProveLeg> {
+  const base: CompatStreamOptions = { url: '', request, fetchImpl, ...(io.signal !== undefined ? { signal: io.signal } : {}) }
+  let stream: AsyncGenerator<CompatStreamEvent>
+  if (record.server === 'ollama') {
+    const { window: _window, ...knobs } = proveKnobsOf(record)
+    stream = streamOllamaChat({ ...base, url: ollamaChatUrl(record.baseUrl), firstByte: { cold: true, promptTokens: 64, model: record.id } }, knobs)
+  } else {
+    const apiKey = resolveLocalApiKeyFor(record.baseUrl, io.env)?.key
+    stream = streamCompatChat({ ...base, url: `${record.baseUrl}/chat/completions`, ...(apiKey !== undefined ? { apiKey } : {}) })
+  }
+  let text = ''
+  let fault: string | undefined
+  let finished = false
+  const calls = new Map<number, ProveCall>()
+  for await (const event of stream) {
+    if (event.type === 'text-delta') text += event.text
+    else if (event.type === 'stream-fault') fault = event.fault.message
+    else if (event.type === 'finish') finished = true
+    else if (event.type === 'tool-call-fragment') {
+      const call = calls.get(event.index) ?? { id: '', name: '', args: '' }
+      calls.set(event.index, { id: event.id ?? call.id, name: event.name ?? call.name, args: call.args + event.argumentsFragment })
+    }
+  }
+  return { text, calls: [...calls.values()].filter(call => call.name !== ''), ...(fault !== undefined ? { fault } : {}), finished }
+}
+
+function proveFileOf(io: ResolvedSetupIo): { path: string; word: string } {
+  const word = `MAGPIE-${1000 + Math.floor(Math.random() * 9000)}`
+  const path = join(io.configHome, 'local-setup', 'prove', SETUP_PROVE_FILE)
+  mkdirSync(dirname(path), { recursive: true })
+  writeFileSync(path, `${word}\nThis file was written by /localsetup to prove the model can call a tool.\n`)
+  return { path, word }
+}
+
+function readProveFile(call: ProveCall, file: { path: string }): string {
+  let path: unknown
+  try { path = (JSON.parse(call.args || '{}') as { path?: unknown }).path } catch (error) { passedOver(error) }
+  return typeof path === 'string' && basename(path) === SETUP_PROVE_FILE ? readFileSync(file.path, 'utf8') : `no file named ${typeof path === 'string' ? path : '(none)'}; the only file is ${SETUP_PROVE_FILE}`
+}
+
+const firstLineOf = (text: string): string => text.split('\n').map(line => line.trim()).find(line => line !== '') ?? ''
+
 export async function pickAndProve(tag: string, seam: ProveIo = {}): Promise<ProveResult> {
   const io = resolveSetupIo(seam)
   const started = io.now()
@@ -155,7 +202,7 @@ export async function pickAndProve(tag: string, seam: ProveIo = {}): Promise<Pro
   const record = proveRecordFor(tag, seam.root, seam.server)
   if (!record) {
     const model = `${LOCAL_MODEL_PREFIX}${tag}`
-    return { model, wireId: tag, server: seam.server ?? 'ollama', settled: 'unavailable', settledBy: 'none', settledDetail: `${tag} is not listed by any local server`, saved: '', ok: false, firstLine: '', fault: `${tag} is not listed by any local server`, timings: { totalMs: io.now() - started }, words: `${tag} is not listed by any local server` }
+    return { model, wireId: tag, server: seam.server ?? 'ollama', settled: 'unavailable', settledBy: 'none', settledDetail: `${tag} is not listed by any local server`, saved: '', ok: false, toolCalled: false, firstLine: '', fault: `${tag} is not listed by any local server`, timings: { totalMs: io.now() - started }, words: `${tag} is not listed by any local server` }
   }
   const model = setupModelIdOf(record.id, record.server)
   let switched: SessionSwitch = seam.pickAfterReply ? { settled: 'unavailable', settledBy: 'none' } : await switchSessionModel(model, io)
@@ -167,38 +214,25 @@ export async function pickAndProve(tag: string, seam: ProveIo = {}): Promise<Pro
   const fetchImpl = observingFetch(
     io.fetchImpl,
     () => {
-      timings.firstByteMs = io.now() - turnStarted
+      timings.firstByteMs ??= io.now() - turnStarted
     },
     row => {
       if (row.done === true) doneRow = row
     },
   )
-  const base: CompatStreamOptions = { url: '', request, fetchImpl, ...(io.signal !== undefined ? { signal: io.signal } : {}) }
-  let window: number | undefined
-  let stream: AsyncGenerator<CompatStreamEvent>
-  if (record.server === 'ollama') {
-    const { window: held, ...knobs } = proveKnobsOf(record)
-    window = held
-    stream = streamOllamaChat({ ...base, url: ollamaChatUrl(record.baseUrl), firstByte: { cold: true, promptTokens: 64, model: record.id } }, knobs)
-  } else {
-    const apiKey = resolveLocalApiKeyFor(record.baseUrl, io.env)?.key
-    stream = streamCompatChat({ ...base, url: `${record.baseUrl}/chat/completions`, ...(apiKey !== undefined ? { apiKey } : {}) })
-  }
-  let text = ''
-  let fault: string | undefined
-  let finished = false
-  for await (const event of stream) {
-    if (event.type === 'text-delta') text += event.text
-    else if (event.type === 'stream-fault') fault = event.fault.message
-    else if (event.type === 'finish') finished = true
-  }
+  const file = proveFileOf(io)
+  const first = await proveLeg(record, request, io, fetchImpl)
+  const call = first.calls.find(row => row.name === SETUP_PROVE_TOOL.function.name)
+  const toolCalled = call !== undefined && first.fault === undefined
+  const answer = toolCalled
+    ? await proveLeg(record, { ...request, messages: [...request.messages, { role: 'assistant', content: first.text === '' ? null : first.text, tool_calls: [{ id: call.id || 'call_0', type: 'function', function: { name: call.name, arguments: call.args } }] }, { role: 'tool', tool_call_id: call.id || 'call_0', content: readProveFile(call, file) }] }, io, fetchImpl)
+    : first
   timings.totalMs = io.now() - turnStarted
   if (doneRow) Object.assign(timings, durationsOf(doneRow))
-  const firstLine = text
-    .split('\n')
-    .map(line => line.trim())
-    .find(line => line !== '') ?? ''
-  const ok = fault === undefined && finished && firstLine !== ''
+  const window = record.server === 'ollama' ? proveKnobsOf(record).window : undefined
+  const firstLine = firstLineOf(answer.text)
+  const fault = answer.fault
+  const ok = fault === undefined && answer.finished && firstLine !== ''
   if (seam.pickAfterReply && ok) {
     io.signal?.throwIfAborted()
     switched = await switchSessionModel(model, io)
@@ -213,7 +247,8 @@ export async function pickAndProve(tag: string, seam: ProveIo = {}): Promise<Pro
       : record.contextWindow !== undefined
         ? `${tokensWords(record.contextWindow.tokens)} window (${localContextSourceWords(record.contextWindow.source)})`
         : 'window not stated'
-  const words = ok ? `${firstLine.slice(0, 40)} · ${model} · ${windowWords} · reply in ${seconds(timings.totalMs)}` : `no reply from ${model}: ${fault ?? (finished ? 'an empty reply' : 'the stream ended early')}`
+  const tool = !toolCalled ? SETUP_PROVE_NO_TOOL_WORDS : answer.text.includes(file.word) ? `read ${SETUP_PROVE_FILE} with a tool` : `called the tool, but answered other than ${SETUP_PROVE_FILE}'s first word`
+  const words = ok ? `${firstLine.slice(0, 40)} · ${model} · ${windowWords} · reply in ${seconds(timings.totalMs)} · ${tool}` : `no reply from ${model}: ${fault ?? (answer.finished ? 'an empty reply' : 'the stream ended early')}`
   return {
     model,
     wireId: record.id,
@@ -223,6 +258,7 @@ export async function pickAndProve(tag: string, seam: ProveIo = {}): Promise<Pro
     ...(switched.settledDetail !== undefined ? { settledDetail: switched.settledDetail } : {}),
     saved,
     ok,
+    toolCalled,
     firstLine,
     ...(fault !== undefined ? { fault } : {}),
     ...(window !== undefined ? { window } : {}),

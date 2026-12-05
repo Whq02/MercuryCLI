@@ -3,12 +3,16 @@ import type { ModelTransitionReceipt } from '../catalogue/modelTransition.js'
 import type { LocalServerTruth } from '../local-server/localServerTruth.js'
 import { LOCAL_WINDOW_LADDER, type LocalWindowFit } from '../local-server/localWindowFit.js'
 import type { KvGeometry } from '../local-server/localServerMemory.js'
+import type { CompatTool } from '../roads/openaicompat/compatChatClient.js'
 
 export const SETUP_MODEL_TAG = 'qwen3.5:9b'
 export const SETUP_MODEL_ID = 'local/qwen3.5:9b'
 export const SETUP_MODEL_LIBRARY = 'ollama.com/library/qwen3.5'
-export const SETUP_PROVE_PROMPT = 'reply with the single word ready'
-export const SETUP_PROVE_MAX_TOKENS = 64
+export const SETUP_PROVE_FILE = 'notes.txt'
+export const SETUP_PROVE_PROMPT = `Read the file ${SETUP_PROVE_FILE} with the read_file tool and reply with only its first word.`
+export const SETUP_PROVE_MAX_TOKENS = 2048
+export const SETUP_PROVE_NO_TOOL_WORDS = "answers, but did not call the tool: Mercury's tools may not work with this model"
+export const SETUP_PROVE_TOOL: CompatTool = { type: 'function', function: { name: 'read_file', description: 'Read a text file in the working folder and return its text.', parameters: { type: 'object', properties: { path: { type: 'string', description: `The file name, such as ${SETUP_PROVE_FILE}` } }, required: ['path'] } } }
 export const SETUP_KEYS_LINE = '↵ run · s skip · esc stop'
 export const SETUP_CHOOSE_KEYS = '↑↓ choose · ↵ pick'
 export const SETUP_TESTED_WORDS = 'the tested one'
@@ -215,6 +219,7 @@ export interface ProveResult {
   settledDetail?: string
   saved: string
   ok: boolean
+  toolCalled: boolean
   firstLine: string
   fault?: string
   window?: number
