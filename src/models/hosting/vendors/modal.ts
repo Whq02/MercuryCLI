@@ -162,9 +162,9 @@ export class ModalClient implements HostVendor {
     if (/App is already stopped\./.test(text)) return new HostVendorHttpError('Modal says the app is already stopped', 410)
     return new Error('Modal could not ' + what + ': ' + said)
   }
-  private async call(args: string[], what: string, signal?: AbortSignal, timeoutMs = this.timing.requestTimeoutMs ?? 60_000, outputChars?: number): Promise<string> {
+  private async call(command: string, args: readonly string[], what: string, signal?: AbortSignal, timeoutMs = this.timing.requestTimeoutMs ?? 60_000, outputChars?: number): Promise<string> {
     if (!installed()) throw new Error(WORDS.notInstalled)
-    try { return await this.runner.run(venvPython(), ['-I', '-m', 'modal', ...args], signal ?? new AbortController().signal, timeoutMs, this.env(), undefined, outputChars) } catch (error) {
+    try { return await this.runner.run(venvPython(), ['-I', '-m', 'modal', ...command.split(' '), ...args], signal ?? new AbortController().signal, timeoutMs, this.env(), undefined, outputChars) } catch (error) {
       if (signal?.aborted) throw error
       throw this.failure(error, what, timeoutMs)
     }
@@ -177,7 +177,7 @@ export class ModalClient implements HostVendor {
     return parsed.data
   }
   async checkKey(signal: AbortSignal): Promise<void> {
-    try { await this.call(['token', 'info'], 'check the token', signal, this.timing.requestTimeoutMs ?? 30_000) } catch (error) {
+    try { await this.call('token info', [], 'check the token', signal, this.timing.requestTimeoutMs ?? 30_000) } catch (error) {
       if (signal.aborted) throw error
       if (error instanceof HostVendorNetworkError) throw new HostVendorNetworkError(WORDS.silent, error.reason)
       if (error instanceof HostVendorHttpError && error.status === 401) throw new HostVendorHttpError(WORDS.refused, 401)
@@ -203,7 +203,7 @@ export class ModalClient implements HostVendor {
     return { id: row.description, name: row.description, status, cost: status === 'EXITED' ? 0 : readHostRecord(row.description)?.price ?? 0, createdAt, startedAt: createdAt, ssh: { direct: null } }
   }
   private async apps(signal?: AbortSignal): Promise<z.infer<typeof appSchema>[]> {
-    return this.read(await this.call(['app', 'list', '--json'], 'list its apps', signal, undefined, 4_000_000), z.array(appSchema), 'app list')
+    return this.read(await this.call('app list', ['--json'], 'list its apps', signal, undefined, 4_000_000), z.array(appSchema), 'app list')
   }
   async pods(signal?: AbortSignal): Promise<HostPod[]> { return (await this.apps(signal)).filter(row => APP_NAME.test(row.description) && row.state !== 'stopped').map(row => this.pod(row)) }
   async get(id: string, signal?: AbortSignal): Promise<HostPod> {
@@ -214,7 +214,7 @@ export class ModalClient implements HostVendor {
   private async server(id: string, signal?: AbortSignal): Promise<z.infer<typeof serverSchema>> {
     const known = this.servers.get(id)
     if (known) return known
-    const server = this.read(await this.call(['server', 'info', id + '/Server', '--json'], 'read the Server of ' + id, signal), serverSchema, 'server info')
+    const server = this.read(await this.call('server info', [id + '/Server', '--json'], 'read the Server of ' + id, signal), serverSchema, 'server info')
     if (server.unauthenticated) throw new Error('The Server of ' + id + ' accepts requests without a token; Terminate it.')
     this.servers.set(id, server)
     return server
@@ -246,7 +246,7 @@ export class ModalClient implements HostVendor {
     if (Date.now() - (this.errorsReadAt.get(id) ?? 0) < (this.timing.pollMs ?? 60_000)) return false
     this.errorsReadAt.set(id, Date.now())
     const since = new Date(Date.parse(readHostRecord(id)?.startedAt ?? '') || Date.now() - 3600_000).toISOString()
-    return this.read(await this.call(['server', 'stats', id + '/Server', '--since', since, '--json'], 'read the Server stats of ' + id, signal), statsSchema, 'server stats').container_error_count > 0
+    return this.read(await this.call('server stats', [id + '/Server', '--since', since, '--json'], 'read the Server stats of ' + id, signal), statsSchema, 'server stats').container_error_count > 0
   }
   async managedEndpoint(id: string, signal?: AbortSignal): Promise<{ pod: HostPod; baseUrl?: string }> {
     const status = await this.knock(id, signal)
@@ -260,7 +260,7 @@ export class ModalClient implements HostVendor {
     if (!Number.isFinite(started)) return undefined
     const hour = Math.floor(started / 3600_000) * 3600_000
     const server = await this.server(id, signal)
-    const rows = this.read(await this.call(['billing', 'report', '--start', new Date(hour).toISOString().slice(0, 19), '-r', 'h', '--json'], 'read the billing report', signal, undefined, 4_000_000), z.array(reportSchema), 'billing report').filter(row => row.object_id === server.app_id)
+    const rows = this.read(await this.call('billing report', ['--start', new Date(hour).toISOString().slice(0, 19), '-r', 'h', '--json'], 'read the billing report', signal, undefined, 4_000_000), z.array(reportSchema), 'billing report').filter(row => row.object_id === server.app_id)
     return { usd: rows.reduce((sum, row) => sum + Number(row.cost), 0), through: new Date(Math.max(hour, ...rows.map(row => utcOf(row.interval_start) + 3600_000))).toISOString() }
   }
   async create(offer: HostOffer, _publicKey: string, name: string): Promise<HostPod> {
@@ -274,15 +274,15 @@ export class ModalClient implements HostVendor {
     const dir = '/workspace/mercury-host/' + recipe.id
     const script = ['mkdir -p ' + shQuote(dir), ...hostRecipeFileWrites(recipe, dir), hostEngineScript(recipe, dir, { prebuilt: recipe.engine === 'llamacpp', pod: false, host: '0.0.0.0' })].join('\n')
     let token: z.infer<typeof proxySchema>
-    try { token = this.read(await this.call(['workspace', 'proxy-tokens', 'create', '--name', name, '--json'], 'make a proxy token'), proxySchema, 'proxy-tokens create') } catch (error) { throw new HostCreateError(messageOf(error) + ' · nothing was deployed.', 'refused') }
+    try { token = this.read(await this.call('workspace proxy-tokens create', ['--name', name, '--json'], 'make a proxy token'), proxySchema, 'proxy-tokens create') } catch (error) { throw new HostCreateError(messageOf(error) + ' · nothing was deployed.', 'refused') }
     const bearer = token['Modal-Key'] + '.' + token['Modal-Secret']
     this.secrets.push(bearer, token['Modal-Key'], token['Modal-Secret'])
     publishAtomicSync(proxyPath(name), bearer + '\n', { mode: 0o600 })
     try {
-      await this.call(['server', 'deploy', '--image', registryImage(recipe.image), '--port', String(PORT), '--entrypoint', 'bash', '--cmd', '-c ' + shQuote(script), '--gpu', gpu.modal + ':' + recipe.count, '--volume', modalVolume(recipe) + ':' + dir, '--app-name', name, '--target-concurrency', 'none', '--scaledown-window', String(IDLE_SECONDS), '--startup-timeout', String(Math.ceil(hostSetupTimeout(recipe) / 1000)), '-y'], 'deploy ' + name, undefined, 60 * 60_000)
+      await this.call('server deploy', ['--image', registryImage(recipe.image), '--port', String(PORT), '--entrypoint', 'bash', '--cmd', '-c ' + shQuote(script), '--gpu', gpu.modal + ':' + recipe.count, '--volume', modalVolume(recipe) + ':' + dir, '--app-name', name, '--target-concurrency', 'none', '--scaledown-window', String(IDLE_SECONDS), '--startup-timeout', String(Math.ceil(hostSetupTimeout(recipe) / 1000)), '-y'], 'deploy ' + name, undefined, 60 * 60_000)
     } catch (error) {
       if (error instanceof HostVendorHttpError && [401, 403].includes(error.status)) {
-        await this.call(['workspace', 'proxy-tokens', 'delete', token['Modal-Key'], '-y'], 'delete the proxy token').then(() => forgetProxyBearer(name)).catch(passedOverAs(undefined))
+        await this.call('workspace proxy-tokens delete', [token['Modal-Key'], '-y'], 'delete the proxy token').then(() => forgetProxyBearer(name)).catch(passedOverAs(undefined))
         throw new HostCreateError(error.message + ' · nothing was deployed.', 'refused', undefined, error.status)
       }
       throw new HostCreateError('Modal may have deployed ' + name + ' (' + messageOf(error) + '); no second deploy was sent. If it exists it shows under Machines I’m paying for, and Terminate ends it.', 'ambiguous')
@@ -305,24 +305,24 @@ export class ModalClient implements HostVendor {
     }
   }
   private async weightBytes(name: string, signal?: AbortSignal): Promise<number> {
-    try { return this.read(await this.call(['volume', 'ls', name, '/weights', '--json'], 'list the weights in ' + name, signal, undefined, 4_000_000), z.array(fileSchema), 'volume ls').reduce((sum, file) => sum + file.size, 0) } catch (error) { if (error instanceof HostVendorHttpError && error.status === 404) return 0; throw error }
+    try { return this.read(await this.call('volume ls', [name, '/weights', '--json'], 'list the weights in ' + name, signal, undefined, 4_000_000), z.array(fileSchema), 'volume ls').reduce((sum, file) => sum + file.size, 0) } catch (error) { if (error instanceof HostVendorHttpError && error.status === 404) return 0; throw error }
   }
   async keptVolumes(signal?: AbortSignal): Promise<HostKeptVolume[]> {
-    const rows = this.read(await this.call(['volume', 'list', '--json'], 'list its volumes', signal, undefined, 4_000_000), z.array(volumeSchema), 'volume list').filter(row => row.name.startsWith('mercury-'))
+    const rows = this.read(await this.call('volume list', ['--json'], 'list its volumes', signal, undefined, 4_000_000), z.array(volumeSchema), 'volume list').filter(row => row.name.startsWith('mercury-'))
     return Promise.all(rows.map(async row => ({ name: row.name, model: currentHostRecipes().find(recipe => modalVolume(recipe) === row.name)?.model, bytes: await this.weightBytes(row.name, signal), createdAt: isoOf(row.created_at) })))
   }
   async deleteKeptVolume(name: string, signal?: AbortSignal): Promise<void> {
     if (!name.startsWith('mercury-')) throw new Error('Mercury deletes only the Volumes it named; ' + name + ' was left alone.')
-    await this.call(['volume', 'delete', name, '-y'], 'delete the Volume ' + name, signal)
+    await this.call('volume delete', [name, '-y'], 'delete the Volume ' + name, signal)
     if ((await this.keptVolumes(signal)).some(row => row.name === name)) throw new Error('Modal still lists the Volume ' + name + ' after deleting it, so it may still bill; check https://modal.com/storage and delete it again.')
   }
   private async proxyTokens(signal?: AbortSignal): Promise<string[]> {
-    return this.read(await this.call(['workspace', 'proxy-tokens', 'list', '--json'], 'list its proxy tokens', signal, undefined, 4_000_000), z.array(z.object({ token_id: z.string() })), 'proxy-tokens list').map(row => row.token_id)
+    return this.read(await this.call('workspace proxy-tokens list', ['--json'], 'list its proxy tokens', signal, undefined, 4_000_000), z.array(z.object({ token_id: z.string() })), 'proxy-tokens list').map(row => row.token_id)
   }
   async terminate(id: string, readOnly?: HostReadOnly): Promise<void> {
     const tokenId = readProxyBearer(id)?.split('.')[0]
-    try { await this.call(['app', 'stop', id, '-y'], 'stop ' + id) } catch (error) { if (!(error instanceof HostVendorHttpError && [404, 410].includes(error.status))) throw error }
-    if (tokenId) try { await this.call(['workspace', 'proxy-tokens', 'delete', tokenId, '-y'], 'delete the proxy token of ' + id) } catch (error) { if (!(error instanceof HostVendorHttpError && error.status === 404)) throw error }
+    try { await this.call('app stop', [id, '-y'], 'stop ' + id) } catch (error) { if (!(error instanceof HostVendorHttpError && [404, 410].includes(error.status))) throw error }
+    if (tokenId) try { await this.call('workspace proxy-tokens delete', [tokenId, '-y'], 'delete the proxy token of ' + id) } catch (error) { if (!(error instanceof HostVendorHttpError && error.status === 404)) throw error }
     await pollUntil(
       async () => {
         let listed: boolean
@@ -336,5 +336,5 @@ export class ModalClient implements HostVendor {
     forgetProxyBearer(id)
     this.servers.delete(id)
   }
-  async logs(id: string, signal?: AbortSignal): Promise<string> { return this.scrub(await this.call(['server', 'logs', id + '/Server', '--tail', '20'], 'read the logs of ' + id, signal)).trim() || 'Modal returned no logs for ' + id + '.' }
+  async logs(id: string, signal?: AbortSignal): Promise<string> { return this.scrub(await this.call('server logs', [id + '/Server', '--tail', '20'], 'read the logs of ' + id, signal)).trim() || 'Modal returned no logs for ' + id + '.' }
 }
