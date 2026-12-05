@@ -530,7 +530,7 @@ async function modelDoor(ask: Ask, emit: Emit, signal: AbortSignal, deps: ModelD
         { value: 'back', label: 'Back to models' },
       ]
       const fromVendor = focused ? rentals.find(row => (row.vendor?.vendor ?? 'runpod') === focused.vendor) : undefined
-      const initial = focused?.watch && connected ? 'watch' : live.length ? 'running:0' : (fromVendor ?? rentals[0])?.value ?? rows[0]?.value
+      const initial = focused?.watch && connected ? 'watch' : live.length ? 'running:0' : (fromVendor ?? rentals[0])?.value ?? (reading.length ? undefined : rows[0]?.value)
       const choice = await asked({ step: 'door-model', title: model, found: facts, willRun: '', ...(initial ? { initial } : {}), keys: BANK_KEYS.map(row => row.key === 'b' && bank.banked ? { ...row, label: 'bank again' } : row), rows }, changed)
       if (choice === undefined) continue
       if (!choice || signal.aborted) return stopped()
