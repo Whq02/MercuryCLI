@@ -688,6 +688,7 @@ src/daemon/switchboard/spawnSwitches.ts	SPAWN_SWITCH_LABEL	process	module	Load-t
 src/daemon/switchboard/spawnSwitches.ts	SPAWN_SWITCH_TOOL	process	module	Load-time table with no local writer
 src/daemon/switchboard/spawnSwitches.ts	WIRE_WORKFLOWS	process	module	Derived collection initialized at load
 src/daemon/switchboard/spawnSwitches.ts	latched	owner	module	Session launch choices retained in the module
+src/daemon/tcp-bridge/entry.ts	directArg	process	module	load-time normalized argv[1] entry check; no local writer
 src/engine/attachment-shapes/attachmentTypes.ts	HOOK_ROW_OUTCOMES	process	module	Load-time list with no local writer
 src/engine/attachment-shapes/attachmentTypes.ts	TASK_REMINDER_CONFIG	process	module	Load-time table with no local writer
 src/engine/attachment-shapes/capsuleKinds.ts	capsuleKinds	process	module	Load-time table with no local writer
@@ -1413,6 +1414,7 @@ src/integrations/lsp/ts-sidecar/sidecar/state.ts	IMPLICIT_PROJECT_EXTENSIONS	pro
 src/integrations/lsp/ts-sidecar/sidecar/state.ts	IMPLICIT_PROJECT_SKIP	process	module	Load-time lookup with no local writer
 src/integrations/lsp/unityLane.ts	CS_EXTENSION_TO_LANGUAGE	process	module	Load-time table with no local writer
 src/integrations/lsp/unityLane.ts	probeCache	process	module	30s TTL cache of C# language server PATH probe
+src/integrations/lsp/web-sidecar/entry.ts	directArg	process	module	load-time normalized argv[1] entry check; no local writer
 src/integrations/lsp/web-sidecar/sidecar.ts	EXT_TO_LANGUAGE	process	module	Load-time table with no local writer
 src/integrations/lsp/web-sidecar/sidecar.ts	JSONC_BASENAME_PATTERNS	process	module	Load-time list with no local writer
 src/integrations/mcp-shapes/mcpServerRecords.ts	ConfigScopeSchema	process	module	once() pure lazy Zod schema singleton
