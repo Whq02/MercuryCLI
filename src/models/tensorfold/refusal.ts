@@ -18,7 +18,6 @@ export type TensorFoldRefusal = {
   wired?: { usableGib: number; ramGib: number; limitMib: number; needGib: number; offer: WiredLimitOffer | null }
   signal?: string
   code?: number
-  tensors?: string[]
 }
 
 export function lastStderrLine(text: string): string {
@@ -44,7 +43,7 @@ function gibsOf(line: string): number[] {
 
 export function readTensorFoldRefusal(stderr: string, context: { window?: number; ladder?: readonly TensorFoldLadderRung[]; needBytes?: number; machine?: TensorFoldMachineTruth; exit?: { code: number | null; signal: string | null } } = {}): TensorFoldRefusal {
   const tensors = [...stderr.matchAll(UNUSED_TENSOR)].map(match => match[1]!)
-  if (tensors.length > 0) return { kind: 'checkpoint', line: `its checkpoint holds tensors the engine never reads (${tensors[0]}${tensors.length > 1 ? ' and others' : ''})`, tensors }
+  if (tensors.length > 0) return { kind: 'checkpoint', line: `its checkpoint holds tensors the engine never reads (${tensors[0]}${tensors.length > 1 ? ' and others' : ''})` }
   const raw = lastStderrLine(stderr)
   const line = stripEnginePrefix(raw)
   const port = /cannot listen on ([^\s:]+):(\d+) \(AddressInUse\)/.exec(line)
