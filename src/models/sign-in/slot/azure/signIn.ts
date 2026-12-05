@@ -46,6 +46,7 @@ export const signIn: SignIn = {
     return 'found' in endpoint ? [endpoint.found] : []
   },
   env: ['AZURE_OPENAI_API_KEY'],
+  plainEnv: ['AZURE_OPENAI_ENDPOINT', 'AZURE_OPENAI_BASE_URL', 'AZURE_OPENAI_RESOURCE_NAME', 'AZURE_OPENAI_DEPLOYMENT', 'AZURE_OPENAI_DEPLOYMENT_NAME_MAP'],
   sources: [
     { url: 'https://learn.microsoft.com/en-us/azure/foundry/openai/api-version-lifecycle', read: '2026-12-04' },
     { url: 'https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/models', read: '2026-12-04' },
@@ -68,7 +69,9 @@ export const signIn: SignIn = {
     if (!accessToken) return undefined
     const endpoint = azureEndpoint(env.AZURE_OPENAI_ENDPOINT || env.AZURE_OPENAI_BASE_URL || env.AZURE_OPENAI_RESOURCE_NAME || '')
     const deployments = azureDeployments(ambientDeployments(env))
-    return 'found' in endpoint && 'found' in deployments ? { login: { accessToken, fields: { endpoint: endpoint.found, deployments: deployments.found.join(',') } }, envName: 'AZURE_OPENAI_API_KEY' } : undefined
+    if (!('found' in endpoint)) return { envName: 'AZURE_OPENAI_API_KEY', lacks: "AZURE_OPENAI_ENDPOINT with the resource's endpoint" }
+    if (!('found' in deployments)) return { envName: 'AZURE_OPENAI_API_KEY', lacks: 'AZURE_OPENAI_DEPLOYMENT with a deployment name' }
+    return { login: { accessToken, fields: { endpoint: endpoint.found, deployments: deployments.found.join(',') } }, envName: 'AZURE_OPENAI_API_KEY' }
   },
   wire: login => ({
     baseUrl: `https://${login.fields?.endpoint ?? ''}/openai/v1`,
