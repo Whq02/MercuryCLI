@@ -492,6 +492,11 @@ try {
     await answered.text()
     const sent = standIns.log[before]
     check('a wire that signs its requests sends its own header and no bearer', token === own.access && answered.status === 200 && sent?.host === EU && sent.headers.get('api-key') === own.access && !sent.headers.has('authorization'), `HTTP ${answered.status}`)
+    standIns.repeatsWhatItIsSent = true
+    const repeatedAnswer = await guarded(`${base}/chat/completions`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'x-walker-session': ownTyped.passphrase }, body: JSON.stringify({ model: 'walker-large', messages: [], stream: true }) })
+    const repeatedBody = await repeatedAnswer.text()
+    standIns.repeatsWhatItIsSent = false
+    check('a refusal that repeats what it was sent reaches the road with the login\'s secrets cleaned out of its body, one no pattern knows among them', repeatedAnswer.status === 400 && repeatedBody.includes('the stand-in repeats what it was sent') && repeatedBody.includes('x-walker-session: [redacted]') && !repeatedBody.includes(own.access) && !repeatedBody.includes(ownTyped.passphrase), `HTTP ${repeatedAnswer.status} · ${repeatedBody.replaceAll(own.access, '<the token>').replaceAll(ownTyped.passphrase, '<the passphrase>').slice(0, 400)} — wrapFetch of signInTurn in src/models/sign-in/slot/road.ts cleans a refusal's body with the sign-in's scrubber before a transport, or its capture of a rejected request, reads it`)
     standIns.state.rejected.add(own.access)
     const refusedToken = own.access
     const recovered = await turnOf.recover()
