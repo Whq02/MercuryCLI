@@ -58,9 +58,11 @@ there is a real choice:
   Homebrew. If none of them is known to load the file, because it is too old or
   does not say its build, the line says what it found and asks. The first choice
   fetches llama.cpp's pinned release (macOS on Apple silicon, Windows x64) into
-  Mercury's own folder, checked by size and sha256 before it is used; the others
-  take a `llama-server` you name (checked with `--version` first) or use one
-  Mercury cannot check. On Linux it says which build to install for your
+  Mercury's own folder, checked by size and sha256 before it is used. A
+  `llama-server` already in that folder is kept beside the new one, under a name
+  that carries its build and commit or its date, and the choice says so. The
+  others take a `llama-server` you name (checked with `--version` first) or use
+  one Mercury cannot check. On Linux it says which build to install for your
   GPU. The build named is the first tagged llama.cpp release that holds the
   name; a build made between two release tags is judged by the later one, so it
   can be called too old when it already knows the name.
