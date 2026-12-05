@@ -474,7 +474,7 @@ function hostRoadControls(run: HostRoadRun, { options, ask, emit, lifetimeSignal
     while (!lifetimeSignal.aborted) {
       const failures = HOST_VENDORS.flatMap(id => {
         if (!vendorKey(id) || !['door-models', 'paid-pods', 'where', 'door-bank', 'door-keys'].includes(plan.step) && (plan.step.startsWith('door-') || id !== run.vendor)) return []
-        const entries = ['machines', 'volumes', 'stock'].flatMap(operation => { const failure = stateFor(id, operation).failure; return failure ? [failure] : [] })
+        const entries = ['machines', 'volumes', 'stock'].filter(operation => plan.step !== 'door-models' || operation === 'volumes').flatMap(operation => { const failure = stateFor(id, operation).failure; return failure ? [failure] : [] })
         const summaries = entries.filter(row => !(row.operation === 'stock' && row.parked && entries.some(other => other.operation === 'machines' && other.status === row.status)))
         return entries.length ? [{ id, entries, summary: [...new Set(summaries.map(row => row.summary))].join('\n'), detail: entries.map(row => row.detail).join('\n'), parked: entries.every(row => row.parked), permission: entries.some(row => row.permission) }] : []
       })

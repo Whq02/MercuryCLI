@@ -245,6 +245,7 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
     }
   })
   if (question?.step === 'huggingface-login') return <HuggingfaceConnect onResult={outcome => { setHistory(rows => [...rows, { title: 'Hugging Face sign-in', words: outcome.receipt }]); answer(outcome.ok ? 'connected' : 'cancel') }} />
+  const listNote = [question?.found.replaceAll('\n', ' · '), question?.search?.note].filter(Boolean).join(' · ')
   if (question?.list && listRows) return <Box flexDirection="column" width={width} flexShrink={0} height={rowBudget} overflow="hidden">
     <MercuryModelPicker key={question.step} models={listRows.models} headings={listRows.headings} initialFilter={query} onClose={stop} onSelect={next => { if (next === 'refresh') keepAnswer(next); else answer(next) }} frame={{
       width,
@@ -253,7 +254,7 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
       groups: listRows.groups,
       folded: listRows.folded,
       ...(question.list.landing ? { landing: question.list.landing } : {}),
-      ...(question.search?.note ? { note: question.search.note } : {}),
+      ...(listNote ? { note: listNote } : {}),
       words: { search: question.search?.placeholder ?? words.listSearch, searching: words.listSearching, open: words.listOpen, exit },
       chords: { [HOST_REFRESH_CHORD]: { value: 'refresh', words: words.listRefresh } },
       onLegend: setListLegend,
