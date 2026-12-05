@@ -15,7 +15,7 @@ import {
 import { applyGrouping } from '../messages/groupToolUses.js'
 import { collapseReadSearchGroups } from '../messages/collapseReadSearch.js'
 import { foldShellNotices } from '../messages-list/foldShellNotices.js'
-import { NO_THINKING_HIDES, thinkingRunRows } from '../messages/thinkingRun.js'
+import { thinkingRunRows } from '../messages/thinkingRun.js'
 import { injectFoldedPrompts, injectTurnReceipts } from '../cockpit/turnReceipt.js'
 import { getMercuryTempDir } from '../../permissions/rules/filesystem.js'
 import {
@@ -268,7 +268,7 @@ export function deriveTranscriptRows(
       collapseReadSearchGroups(injectTurnReceipts(injectFoldedPrompts(grouped), getMercuryTempDir()), tools, inProgress),
       false,
     ),
-    NO_THINKING_HIDES,
+    { opened: false, lastThinkingBlockId: null },
   )
   return { collapsed, lookups, inProgress }
 }

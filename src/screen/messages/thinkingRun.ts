@@ -2,16 +2,10 @@ import type { NormalizedAssistantMessage, RenderableMessage } from '../../engine
 import { thinkingTextWithheld } from './AssistantThinkingMessage.js'
 import { collapsedGroupShowsNothing } from './collapseReadSearch.js'
 
-export type ThinkingRunHides = {
+type ThinkingRunHides = {
   opened: boolean
   lastThinkingBlockId: string | null
-  withheld: { hidden: ReadonlySet<string>; byRow: ReadonlyMap<string, unknown> }
-}
-
-export const NO_THINKING_HIDES: ThinkingRunHides = {
-  opened: false,
-  lastThinkingBlockId: null,
-  withheld: { hidden: new Set(), byRow: new Map() },
+  withheld?: { hidden: ReadonlySet<string>; byRow: ReadonlyMap<string, unknown> }
 }
 
 type ThinkingRunRow = NormalizedAssistantMessage & { thinkingRun: readonly string[] }
@@ -37,7 +31,7 @@ function drawsNothing(row: RenderableMessage, hides: ThinkingRunHides): boolean 
   if (block?.type !== 'thinking') return false
   if (block.thinking !== '') return true
   if (!hides.opened) return true
-  return hides.withheld.hidden.has(row.uuid) ? !hides.withheld.byRow.has(row.uuid) : !thinkingTextWithheld(block)
+  return hides.withheld?.hidden.has(row.uuid) ? !hides.withheld.byRow.has(row.uuid) : !thinkingTextWithheld(block)
 }
 
 export function thinkingRunRows(rows: RenderableMessage[], hides: ThinkingRunHides): RenderableMessage[] {
