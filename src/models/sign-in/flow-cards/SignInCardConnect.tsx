@@ -2,6 +2,8 @@ import * as React from 'react'
 import { useRef, useState } from 'react'
 import { useLoad } from '../../../screen/effects/effects.js'
 import { Box, Text, useInput } from '../../../screen/themedRenderer.js'
+import wrapText from '../../../screen/renderer/wrap-text.js'
+import { useTerminalSize } from '../../../screen/fullscreen-layout/useTerminalSize.js'
 import TextInput from '../../../screen/composer/text-input/TextInput.js'
 import { Select } from '../../../screen/select/index.js'
 import { openBrowser } from '../../../platform/host-os/browser.js'
@@ -11,13 +13,15 @@ import { signInCard, signInCardLegend, signInCardLines, type SignInCard, type Si
 import type { SignIn } from '../slot/signIn.js'
 import { SignInCopyLine, useSignInCopy } from './SignInCopyLine.js'
 
-export function SignInCardConnect({ signIn, onResult, onBack }: {
+export function SignInCardConnect({ signIn, room, onResult, onBack }: {
   signIn: SignIn
+  room?: number
   onResult: (result: { ok: boolean; receipt: string }) => void
   onBack: () => void
 }): React.ReactNode {
   const tokens = useMercuryTokens()
   const { compact } = usePopupCompact()
+  const { columns } = useTerminalSize()
   const card = useRef<SignInCard | null>(null)
   const [view, setView] = useState<SignInCardView | null>(null)
   const [value, setValue] = useState('')
@@ -55,10 +59,19 @@ export function SignInCardConnect({ signIn, onResult, onBack }: {
   })
   if (view === null) return null
   const asking = view.asking
+  const waits = view.page?.waits === true
+  const titled = !compact || view.note === undefined
+  const width = Math.max(1, columns - (compact ? 0 : 2))
+  const tall = (words: string): number => wrapText(words, width, 'wrap').split('\n').length
+  const whole = signInCardLines(view)
+  const filled = (titled ? 1 : 0) + whole.reduce((rows, line) => rows + tall(line), 0) + (asking !== undefined ? tall(asking.label) + 1 : 0) + 2
+  const brief = waits && (compact || (room !== undefined && filled > room))
   return (
-    <Box flexDirection="column" gap={compact ? 0 : 1} paddingX={compact ? 0 : 1}>
-      <Text bold color={tokens.accent} wrap="truncate-end">{view.title}</Text>
-      {signInCardLines(view).map((line, index) => <Text key={index} wrap="wrap" {...(line === view.page?.url ? { color: tokens.info } : {})}>{line}</Text>)}
+    <Box flexDirection="column" gap={compact || waits ? 0 : 1} paddingX={compact ? 0 : 1}>
+      {titled ? <Text bold color={tokens.accent} wrap="truncate-end">{view.title}</Text> : null}
+      {(brief ? signInCardLines(view, true) : whole).map((line, index) => (
+        <Text key={index} wrap={brief && line === view.page?.url && copying.copyNote === null ? 'truncate-end' : 'wrap'} {...(line === view.page?.url ? { color: tokens.info } : {})}>{line}</Text>
+      ))}
       {asking !== undefined ? <Text wrap="wrap">{asking.label}</Text> : null}
       {asking?.choices !== undefined ? <Select options={[...asking.choices]} onChange={submit} onCancel={leave} /> : null}
       {asking !== undefined && asking.choices === undefined ? (
@@ -66,7 +79,7 @@ export function SignInCardConnect({ signIn, onResult, onBack }: {
       ) : null}
       {asking?.hint !== undefined && !compact ? <Text color={tokens.textMuted} wrap="wrap">{asking.hint}</Text> : null}
       <SignInCopyLine said={copying} />
-      {compact ? null : <Text dimColor>{signInCardLegend(view, value.length)}</Text>}
+      {compact && !waits ? null : <Text dimColor>{signInCardLegend(view, value.length)}</Text>}
     </Box>
   )
 }
