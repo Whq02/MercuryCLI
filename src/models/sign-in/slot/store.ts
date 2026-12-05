@@ -4,9 +4,8 @@ import { getAuthConfigHomeDir } from '../../../platform/environment/envUtils.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { getErrnoCode, isENOENT } from '../../../platform/errors/errors.js'
 import type { CompatEndpoint } from '../../../platform/settings/compatEndpoints.js'
-import { isDurableTempName } from '../../../platform/substrate/durablePublish.js'
 import { refuseProofWriteIntoAccountStore } from '../../roads/proofHomeGuard.js'
-import { probeCredentialJson, publishAuthScopedJson } from '../account-ledger/providerSecrets.js'
+import { authScopedJsonCopies, probeCredentialJson, publishAuthScopedJson } from '../account-ledger/providerSecrets.js'
 import { noteCredentialChange, signInLedgerEpoch } from '../account-ledger/signInLedger.js'
 import { signInOf, signInStoreName, signIns } from './list.js'
 import { addressRefusal } from './reach.js'
@@ -121,15 +120,7 @@ export function forgetSignIn(id: string): boolean {
   const home = getAuthConfigHomeDir()
   refuseProofWriteIntoAccountStore(home, `the sign-in ${id}`)
   const name = signInStoreName(id)
-  const aside = `${name.slice(0, -'-auth.json'.length)}.corrupt.`
-  let names: string[]
-  try {
-    names = readdirSync(home)
-  } catch (error) {
-    if (isENOENT(error)) return false
-    throw error
-  }
-  const copies = names.filter(entry => entry === name || (entry.startsWith(aside) && entry.endsWith('-auth.json')) || (entry.startsWith(`.${name}.`) && isDurableTempName(entry)))
+  const copies = authScopedJsonCopies(name)
   for (const entry of copies) {
     try {
       unlinkSync(join(home, entry))

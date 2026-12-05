@@ -1,6 +1,6 @@
-import { chmodSync, mkdirSync, readFileSync, unlinkSync } from 'node:fs'
+import { chmodSync, mkdirSync, readFileSync, readdirSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
-import { DurablePublishError, durableAtomicPublishSync } from '../../../platform/substrate/durablePublish.js'
+import { DurablePublishError, durableAtomicPublishSync, isDurableTempName } from '../../../platform/substrate/durablePublish.js'
 import { recordSignIn, noteCredentialChange } from './signInLedger.js'
 export { signInRecordRestorer } from './signInLedger.js'
 import { getAuthConfigHomeDir } from '../../../platform/environment/envUtils.js'
@@ -617,6 +617,18 @@ export function publishAuthScopedJson(
     chmodSync(path, 0o600)
   } catch (error) { passedOver(error) }
   noteCredentialChange()
+}
+
+export function authScopedJsonCopies(fileName: string): string[] {
+  const aside = `${fileName.slice(0, -'-auth.json'.length)}.corrupt.`
+  let names: string[]
+  try {
+    names = readdirSync(getAuthConfigHomeDir())
+  } catch (error) {
+    if (isENOENT(error)) return []
+    throw error
+  }
+  return names.filter(entry => entry === fileName || (entry.startsWith(aside) && entry.endsWith('-auth.json')) || (entry.startsWith(`.${fileName}.`) && isDurableTempName(entry)))
 }
 
 export function credentialEnvNames(): readonly string[] {
