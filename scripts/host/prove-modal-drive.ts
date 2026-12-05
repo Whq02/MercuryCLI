@@ -39,7 +39,7 @@ try {
   const { ModalClient, MODAL_CLI_PINS } = await import(f.root + '/src/models/hosting/vendors/modal.ts')
   const { HOST_VENDOR_INFO } = await import(f.root + '/src/models/hosting/vendors/vendor.ts')
   const join2 = HOST_VENDOR_INFO.modal.joinKey!
-  const { hostDirectory, hostRecords } = await import(f.root + '/src/models/hosting/store.ts')
+  const { hostDirectory, hostRecords, removeHostRecord, writeHostRecord } = await import(f.root + '/src/models/hosting/store.ts')
   const modalHome = join(home, '.local', 'share', 'mercury-host', 'modal')
   const proxyKey = (id: string) => join(hostDirectory(), 'modal-proxy', id + '.key')
 
@@ -195,7 +195,7 @@ try {
   const volumePrice = '$0.09 a GiB a month with 1 TiB a month free'
   const volumeRow = 'Modal Volume ' + volume + ' · Qwen/Qwen3.8-27B-FP8 · 31 GB · ' + volumePrice + ' · weights'
   const deletes = () => modal.state.calls.filter((call: any) => call.argv.slice(3, 5).join(' ') === 'volume delete').length
-  const volumeWhere = 'the Volume rows and their delete step are src/models/hosting/modalVolumes.ts, listed and routed by the paid list in src/models/hosting/index.ts, guarded by modalVolumeInUse in src/models/hosting/vendors/modal.ts'
+  const volumeWhere = 'the Volume rows and their delete step are src/models/hosting/modalVolumes.ts, listed and routed by the paid list in src/models/hosting/index.ts, its users read from Modal by volumeUse and worded by modalVolumeUseWords in src/models/hosting/vendors/modal.ts'
   modal.state.volumes.get(volume).files.push({ filename: 'model-00001-of-00002.safetensors', size: 20_000_000_000 }, { filename: 'model-00002-of-00002.safetensors', size: 10_890_049_597 })
   await closePopup(); await paidList()
   check('Machines I’m paying for lists the Volume with its size and price, and the server that uses it', seen().includes(volumeRow + ' · used by server ' + record.id), volumeWhere)
@@ -217,12 +217,22 @@ try {
   mounted.unmount(); mounted = await mountOffscreen(scene(100), 100, 44)
   const narrow = await modalHeading()
   check('MODAL’s heading is whole at 120 columns and at 100: a clause that cannot stand whole is not drawn, the price date first', wide === headingAt(3) && narrow === headingAt(2), 'its clauses are HOST_VENDOR_INFO.modal.heading in src/models/hosting/vendors/vendor.ts, drawn whole or not at all by headingWords in src/models/facts/modelPickerGroups.ts · read at 120: ' + wide + ' · at 100: ' + narrow)
+  const stray = await client.create((await client.offers(signal)).find((row: any) => row.recipe.id === 'qwen38-27b-h200')!, '', 'mercury-5ca1ab1e-0ff')
   await paidList()
-  check('after the end Machines I’m paying for still lists the Volume, used by no server', seen().includes(volumeRow) && !seen().includes('used by server'), volumeWhere)
+  const strayList = seen()
+  await choose('Modal Volume'); assert.ok(await waitFor(() => /nothing was deleted|Delete Modal Volume\?/.test(mounted!.screen().replace(/[│\s]+/g, ' ')), 20000), 'the Volume’s ↵ answers\n' + mounted.screen())
+  check('a Mercury server Modal lists with no record in this profile blocks the delete, named on the row and in the refusal', strayList.includes(volumeRow + ' · may be used by server ' + stray.id) && seen().includes('Modal lists the Mercury server ' + stray.id + ', which this profile has no record of, so Mercury cannot tell whether it uses the Volume ' + volume + '; nothing was deleted.') && modal.state.volumes.has(volume) && deletes() === 0, volumeWhere)
+  await closePopup(); await client.terminate(stray.id)
+  const ghost = 'mercury-0dd0dd0d-0dd'
+  writeHostRecord({ ...record, id: ghost, name: ghost, provider: undefined, status: 'TERMINATED', jobState: 'failed', step: 'pod no longer listed' })
+  registry.saveVendorKey('lambda', 'fixture-unread-lambda-key')
+  await paidList()
+  check('a TERMINATED record whose app Modal does not list, kept while Lambda is unread, uses nothing: the row names no server', seen().includes('Lambda: unread') && hostRecords().some((row: any) => row.id === ghost) && seen().includes(volumeRow) && !seen().includes('used by server'), volumeWhere)
   await choose('Modal Volume'); await until('Delete Modal Volume?')
   const asked = seen()
   await choose('Confirm Delete Modal Volume'); await until('Modal Volume deleted')
   check('it is deleted by the step a Runpod or Vast.ai disk takes, which says Modal may still bill deleted data for up to four days', asked.includes('The weights are gone after deletion; the next rental downloads them again. Modal may still bill the deleted data for up to four days.') && asked.includes('Confirm Delete Modal Volume') && seen().includes('Modal Volume deleted · verified absent from the volume list · Modal may still bill its data for up to four days · the next rental downloads the weights again.') && !modal.state.volumes.has(volume) && deletes() === 1, volumeWhere)
+  removeHostRecord(ghost); registry.saveVendorKey('lambda', null)
   check('the Volume goes only when asked, and is read back gone', (await client.keptVolumes(signal)).length === 0 && /only the Volumes it named/.test(await failure(() => client.deleteKeptVolume('my-own-volume', signal))))
 
   const again = (await client.offers(signal)).find((row: any) => row.recipe.id === 'qwen38-27b-h200')!
