@@ -2,6 +2,8 @@
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
+. "$repo/scripts/lib/python3.sh"
+py=$(python3_door) || { echo "  [FAIL] no Python 3 runs on this host"; exit 1; }
 fail=0
 work=$(mktemp -d "${TMPDIR:-/tmp}/gate-sched-proof.XXXXXX")
 trap 'rm -rf "$work"' EXIT
@@ -16,7 +18,7 @@ mk_suite() {
 }
 
 ts_body() {
-  echo "python3 -c 'import time;print(time.time())' >'$work/ts/$1.start'; sleep 1.2; python3 -c 'import time;print(time.time())' >'$work/ts/$1.end'"
+  echo "$py -c 'import time;print(time.time())' >'$work/ts/$1.start'; sleep 1.2; $py -c 'import time;print(time.time())' >'$work/ts/$1.end'"
 }
 
 gate() {
@@ -60,7 +62,7 @@ if printf '%s' "$out1" | grep -q '── stopwatch' && printf '%s' "$out1" | gre
 else
   echo "  ✗ stopwatch: no timeline summary printed"; fail=1
 fi
-python3 - "$work/verdict1.json" <<'PY' || fail=1
+"$py" - "$work/verdict1.json" <<'PY' || fail=1
 import json, sys
 v = json.load(open(sys.argv[1]))
 d, c, f = v.get('durations') or {}, v.get('classes') or {}, v.get('flakes')
@@ -76,7 +78,7 @@ if ok:
 sys.exit(0 if ok else 1)
 PY
 
-python3 - "$work/ts" <<'PY'
+"$py" - "$work/ts" <<'PY'
 import sys, os
 d = sys.argv[1]
 win = {}
@@ -116,7 +118,7 @@ else:
 PY
 [ $? -ne 0 ] && fail=1
 
-python3 - "$work/verdict1.json" 2 <<'PY' || fail=1
+"$py" - "$work/verdict1.json" 2 <<'PY' || fail=1
 import json, sys
 v = json.load(open(sys.argv[1])); cap = int(sys.argv[2])
 t = v.get('timeline')
@@ -183,7 +185,7 @@ if [ "$rc1b" = "0" ] && printf '%s' "$out1b" | grep -q 'ALL 11 SUITES GREEN' && 
 else
   echo "  ✗ knob estate broken (rc=$rc1b):"; printf '%s\n' "$out1b" | sed 's/^/      /'; fail=1
 fi
-python3 - "$work/ts" <<'PY'
+"$py" - "$work/ts" <<'PY'
 import sys, os
 d = sys.argv[1]
 win = {}
@@ -245,7 +247,7 @@ if [ "$rc3" = "0" ] && [ "$runs3" = "2" ] \
 else
   echo "  ✗ flake law broken (rc=$rc3, runs=$runs3):"; printf '%s\n' "$out3" | sed 's/^/      /'; fail=1
 fi
-python3 - "$work/verdict3.json" <<'PY' || fail=1
+"$py" - "$work/verdict3.json" <<'PY' || fail=1
 import json, sys
 v = json.load(open(sys.argv[1]))
 f = v.get('flakes') or []
@@ -284,7 +286,7 @@ if [ "$rc4" != "0" ] && [ "$runs4" = "3" ] && printf '%s' "$out4" | grep -q 'in-
 else
   echo "  ✗ genuine law broken (rc=$rc4, runs=$runs4):"; printf '%s\n' "$out4" | sed 's/^/      /'; fail=1
 fi
-python3 - "$work/verdict4.json" <<'PY' || fail=1
+"$py" - "$work/verdict4.json" <<'PY' || fail=1
 import json, sys
 v = json.load(open(sys.argv[1]))
 f = v.get('flakes') or []
@@ -317,7 +319,7 @@ mk_suite flaky '# gate-class: pty' "echo run >>'$work/flaky.count'; if [ -f '$wo
 mk_suite steady '# gate-class: pure' 'sleep 3; exit 0'
 out3a=$(gate "$work/verdict3a.json" MERCURY_GATE_RETRY=after-drain); rc3a=$?
 runs3a=$(wc -l <"$work/flaky.count" 2>/dev/null | tr -d ' ')
-python3 - "$work/verdict3a.json" "$rc3a" "$runs3a" <<'PY' || { fail=1; printf '%s\n' "$out3a" | sed 's/^/      /'; }
+"$py" - "$work/verdict3a.json" "$rc3a" "$runs3a" <<'PY' || { fail=1; printf '%s\n' "$out3a" | sed 's/^/      /'; }
 import json, sys
 v = json.load(open(sys.argv[1])); rc = sys.argv[2]; runs = sys.argv[3]
 t = v['timeline']; row = (v.get('flakes') or [{}])[0]
@@ -354,7 +356,7 @@ honours="if [ \"\${MERCURY_GATE_PREBUILT:-0}\" = 1 ]; then echo prebuilt >>'$wor
 for s in b1 b2 b3; do mk_suite "$s" '# gate-class: cpu' "$honours"; done
 out6=$(gate "$work/verdict6.json" MERCURY_GATE_BUILD_CMD="bash $work/build-stub.sh"); rc6=$?
 builds6=$(wc -l <"$work/build.count" 2>/dev/null | tr -d ' '); saw6=$(wc -l <"$work/saw.prebuilt" 2>/dev/null | tr -d ' ')
-pre6=$(python3 -c "import json,sys; t=json.load(open(sys.argv[1]))['timeline']; print(t['phases']['prebuild'], t['phases']['prebuildS'] >= 0)" "$work/verdict6.json" 2>/dev/null)
+pre6=$("$py" -c "import json,sys; t=json.load(open(sys.argv[1]))['timeline']; print(t['phases']['prebuild'], t['phases']['prebuildS'] >= 0)" "$work/verdict6.json" 2>/dev/null)
 if [ "$rc6" = "0" ] && [ "$builds6" = "1" ] && [ "$saw6" = "3" ] && [ "$pre6" = "built True" ] && printf '%s' "$out6" | grep -q 'prebuild dist'; then
   echo "  ✓ one-build law: Phase 0 built ONCE (count 1), all 3 suites saw MERCURY_GATE_PREBUILT=1, phase recorded as built"
 else
@@ -364,7 +366,7 @@ rm -f "$work/build.count" "$work/saw.prebuilt"
 out6b=$(gate "$work/verdict6b.json" MERCURY_GATE_BUILD_CMD="bash $work/build-stub.sh" MERCURY_GATE_NO_PREBUILD=1); rc6b=$?
 builds6b=0; [ -f "$work/build.count" ] && builds6b=$(wc -l <"$work/build.count" | tr -d ' ')
 saw6b=$(wc -l <"$work/saw.prebuilt" 2>/dev/null | tr -d ' ')
-pre6b=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['timeline']['phases']['prebuild'])" "$work/verdict6b.json" 2>/dev/null)
+pre6b=$("$py" -c "import json,sys; print(json.load(open(sys.argv[1]))['timeline']['phases']['prebuild'])" "$work/verdict6b.json" 2>/dev/null)
 if [ "$rc6b" = "0" ] && [ "${builds6b:-0}" = "0" ] && [ "$saw6b" = "3" ] && [ "$pre6b" = "skipped" ]; then
   echo "  ✓ no-prebuild law: MERCURY_GATE_NO_PREBUILD=1 builds NOTHING and still marks dist prebuilt for every suite (phase skipped)"
 else
@@ -384,7 +386,7 @@ printf '{"buildTree":"x"}\n' >"$work/manifest.json"
 mk_suite mutator '# gate-class: cpu' "sleep 1; touch -t 203001010000 '$work/manifest.json'; sleep 1; exit 0"
 mk_suite bystander '# gate-class: pure' 'sleep 3; exit 0'
 out6d=$(gate "$work/verdict6d.json" MERCURY_GATE_DIST_MANIFEST="$work/manifest.json"); rc6d=$?
-python3 - "$work/verdict6d.json" "$rc6d" <<'PY' || { fail=1; printf '%s\n' "$out6d" | sed 's/^/      /'; }
+"$py" - "$work/verdict6d.json" "$rc6d" <<'PY' || { fail=1; printf '%s\n' "$out6d" | sed 's/^/      /'; }
 import json, sys
 v = json.load(open(sys.argv[1])); t = v['timeline']; m = t.get('distMutated')
 ok = (sys.argv[2] == '0' and isinstance(m, dict) and 'mutator' in m.get('suspects', []) and m.get('atS', -1) >= 0)
@@ -409,7 +411,7 @@ out7=$(gate "$work/verdict7.json" MERCURY_GATE_SEED_FILE="$work/seed.tsv" MERCUR
 dt7=$(( SECONDS - t7 ))
 child7=$(cat "$work/hang-child.pid" 2>/dev/null || echo "")
 [ -n "$child7" ] && kill -9 "$child7" 2>/dev/null
-python3 - "$work/verdict7.json" "$rc7" "$dt7" <<'PY' || { fail=1; printf '%s\n' "$out7" | sed 's/^/      /'; }
+"$py" - "$work/verdict7.json" "$rc7" "$dt7" <<'PY' || { fail=1; printf '%s\n' "$out7" | sed 's/^/      /'; }
 import json, sys
 v = json.load(open(sys.argv[1])); rc = sys.argv[2]; dt = int(sys.argv[3])
 t = v['timeline']; runs = {r['suite']: r for r in t['runs']}
@@ -451,7 +453,7 @@ out7b=$(gate "$work/verdict7b.json" MERCURY_GATE_SEED_FILE="$work/seed.tsv" MERC
 dt7b=$(( SECONDS - t7b ))
 child7b=$(cat "$work/hang-child.pid" 2>/dev/null || echo "")
 [ -n "$child7b" ] && kill -9 "$child7b" 2>/dev/null
-python3 - "$work/verdict7b.json" "$rc7b" <<'PY' || { fail=1; printf '%s\n' "$out7b" | sed 's/^/      /'; }
+"$py" - "$work/verdict7b.json" "$rc7b" <<'PY' || { fail=1; printf '%s\n' "$out7b" | sed 's/^/      /'; }
 import json, sys
 v = json.load(open(sys.argv[1])); t = v['timeline']; runs = {r['suite']: r for r in t['runs']}
 ok = (sys.argv[2] != '0' and all(r['budgetS'] == 2 for r in runs.values()) and runs['hang']['rc'] == 137
@@ -469,7 +471,7 @@ fi
 rm -rf "$work/suites"
 for p in s1 s2 s3; do mk_suite "$p" '# gate-class: pty' 'sleep 2; exit 0'; done
 out8=$(gate "$work/verdict8.json" MERCURY_GATE_JOBS=2 MERCURY_GATE_PTY_MAX=3); rc8=$?
-python3 - "$work/verdict8.json" "$rc8" <<'PY' || { fail=1; printf '%s\n' "$out8" | sed 's/^/      /'; }
+"$py" - "$work/verdict8.json" "$rc8" <<'PY' || { fail=1; printf '%s\n' "$out8" | sed 's/^/      /'; }
 import json, sys
 v = json.load(open(sys.argv[1])); t = v['timeline']; pty = t['lanes']['pty']
 third = max(t['runs'], key=lambda r: r['startS'])
@@ -481,7 +483,7 @@ print(f"  ✓ starvation law: the third pty suite waited {third['queueWaitS']}s 
       else f"  ✗ starvation law: the third pty suite starts no earlier than the first freed slot and its whole wait is reported as starved by pty work (scripts/run-all-suites.sh launches, scripts/gate/timeline.py counts): rc={sys.argv[2]} slots={t['slots']} pty={pty} freed={freed} third={third}")
 sys.exit(0 if ok else 1)
 PY
-starved8=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["timeline"]["lanes"]["pty"]["starvedS"])' "$work/verdict8.json" 2>/dev/null)
+starved8=$("$py" -c 'import json, sys; print(json.load(open(sys.argv[1]))["timeline"]["lanes"]["pty"]["starvedS"])' "$work/verdict8.json" 2>/dev/null)
 if [ -n "$starved8" ] && printf '%s' "$out8" | grep -qF "starved ${starved8}s, idle-under-cap"; then
   echo "  ✓ starvation line: the stopwatch prints the verdict's starved seconds (${starved8}s)"
 else
@@ -494,7 +496,7 @@ mk_suite p '# gate-class: pty' 'sleep 1; exit 0'
 mk_suite c '# gate-class: cpu' 'sleep 2; exit 0'
 mk_suite z '# gate-class: pure' 'sleep 3; exit 0'
 out8b=$(gate "$work/verdict8b.json" MERCURY_GATE_JOBS=2 MERCURY_GATE_SEED_FILE="$work/seed8b.tsv"); rc8b=$?
-python3 - "$work/verdict8b.json" "$rc8b" <<'PY' || { fail=1; printf '%s\n' "$out8b" | sed 's/^/      /'; }
+"$py" - "$work/verdict8b.json" "$rc8b" <<'PY' || { fail=1; printf '%s\n' "$out8b" | sed 's/^/      /'; }
 import json, sys
 v = json.load(open(sys.argv[1])); t = v['timeline']; runs = {r['suite']: r for r in t['runs']}
 ok = (sys.argv[2] == '0'
@@ -532,7 +534,7 @@ rm -rf "$work/suites"
 mk_suite q1 '# gate-class: pty' 'exit 0'
 mk_suite q2 '# gate-class: pure' 'exit 0'
 out9=$(gate "$work/verdict9.json" MERCURY_GATE_JOBS=1); rc9=$?
-seq9=$(python3 -c "import json,sys; t=json.load(open(sys.argv[1]))['timeline']; print(t['sequential'], len(t['runs']))" "$work/verdict9.json" 2>/dev/null)
+seq9=$("$py" -c "import json,sys; t=json.load(open(sys.argv[1]))['timeline']; print(t['sequential'], len(t['runs']))" "$work/verdict9.json" 2>/dev/null)
 if [ "$rc9" = "0" ] && [ "$seq9" = "True 2" ] && printf '%s' "$out9" | grep -q 'SEQUENTIAL'; then
   echo "  ✓ sequential law: MERCURY_GATE_JOBS=1 runs every suite in turn and records a 2-run timeline"
 else
@@ -563,7 +565,7 @@ else
   echo "  ✗ seed: suite(s) without a duration row:$unseeded"; fail=1
 fi
 seed_sum=$(cksum <"$repo/scripts/gate/duration-seed.tsv")
-if python3 "$repo/scripts/gate/reseed-durations.py" gate=999999 zz-unlisted=9 --out "$work/own-seed.tsv" >"$work/own-seed.log" 2>&1 \
+if "$py" "$repo/scripts/gate/reseed-durations.py" gate=999999 zz-unlisted=9 --out "$work/own-seed.tsv" >"$work/own-seed.log" 2>&1 \
    && [ "$(cksum <"$repo/scripts/gate/duration-seed.tsv")" = "$seed_sum" ] \
    && grep -q '^gate	999999$' "$work/own-seed.tsv" && grep -q '^zz-unlisted	9$' "$work/own-seed.tsv" \
    && [ "$(grep -v '^gate	' "$repo/scripts/gate/duration-seed.tsv")" = "$(grep -v -e '^gate	' -e '^zz-unlisted	' "$work/own-seed.tsv")" ] \
@@ -572,7 +574,7 @@ if python3 "$repo/scripts/gate/reseed-durations.py" gate=999999 zz-unlisted=9 --
 else
   echo "  ✗ seed --out: $(tail -1 "$work/own-seed.log" 2>/dev/null)"; fail=1
 fi
-if python3 "$repo/scripts/gate/reseed-durations.py" health=1 gate=999999 >"$work/guard-seed.log" 2>&1 \
+if "$py" "$repo/scripts/gate/reseed-durations.py" health=1 gate=999999 >"$work/guard-seed.log" 2>&1 \
    && [ "$(cksum <"$repo/scripts/gate/duration-seed.tsv")" = "$seed_sum" ] \
    && grep -q '1 row(s) move · 1 row(s) keep their seconds' "$work/guard-seed.log" \
    && grep -qE 'health +900 kept \(measured 1 s; its hosted limit would fall 1800 -> 600 s\)' "$work/guard-seed.log" \

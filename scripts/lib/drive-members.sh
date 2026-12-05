@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+. "$(dirname "${BASH_SOURCE[0]}")/python3.sh"
 drive_member_jobs() {
   local jobs="${MERCURY_SUITE_JOBS:-1}"
   case "$jobs" in ('' | *[!0-9]*) jobs=1 ;; esac
@@ -36,7 +37,7 @@ drive_member_run() {
   fi
   local -a start=()
   case "$name" in
-    (*.py) start=(/usr/bin/python3 "$f") ;;
+    (*.py) start=("$(python3_door /usr/bin/python3)" "$f") ;;
     (*.sh) start=(bash "$f") ;;
     (*) start=("$bun" ${form:+"$form"} "$f") ;;
   esac

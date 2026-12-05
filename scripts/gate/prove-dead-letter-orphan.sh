@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
+. scripts/lib/python3.sh
+py=$(python3_door /usr/bin/python3) || { echo "  [FAIL] no Python 3 runs on this host"; exit 1; }
 fail=0
 check() { if [ "$2" = "0" ]; then echo "  [PASS] $1"; else echo "  [FAIL] $1${3:+ — $3}"; fail=1; fi; }
 
 dir=$(mktemp -d "${TMPDIR:-/tmp}/dead-letter-orphan.XXXXXX")
-/bin/sh -c "/usr/bin/python3 scripts/gate/dead-letter.py '$dir/port' & sleep 600" &
+/bin/sh -c "$py scripts/gate/dead-letter.py '$dir/port' & sleep 600" &
 parent=$!
 for _ in $(seq 1 40); do [ -s "$dir/port" ] && break; sleep 0.25; done
 [ -s "$dir/port" ] || { check "the box started under its parent" 1 "no port file"; kill -9 "$parent" 2>/dev/null; rm -rf "$dir"; exit 1; }
@@ -31,7 +33,7 @@ rm -rf "$dir"
 if [ -f dist/mercury.mjs ]; then
   dhome=$(mktemp -d "${TMPDIR:-/tmp}/dead-letter-daemon.XXXXXX")
   mkdir -p "$dhome/config" "$dhome/daemon" "$dhome/project"
-  /usr/bin/python3 - "$dhome" <<'PY' &
+  "$py" - "$dhome" <<'PY' &
 import os, subprocess, sys, time
 home = sys.argv[1]
 r, w = os.pipe()

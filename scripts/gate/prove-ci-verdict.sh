@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
+. "$here/../lib/python3.sh"
+py=$(python3_door) || { echo "  [FAIL] no Python 3 runs on this host"; exit 1; }
 verdict_py="$here/ci-verdict.py"
 fail=0
 
@@ -11,7 +13,7 @@ check() {
 
 json_has() {
   local label="$1" file="$2" expr="$3"
-  if /usr/bin/env python3 -c "import json,sys; v=json.load(open('$file')); sys.exit(0 if ($expr) else 1)"; then
+  if "$py" -c "import json,sys; v=json.load(open('$file')); sys.exit(0 if ($expr) else 1)"; then
     echo "  [PASS] $label"
   else
     echo "  [FAIL] $label"; fail=1
@@ -40,7 +42,7 @@ run_case() {
   local name="$1" work="$2" scope="${3:-}"
   (
     cd "$work/$name" && unset GITHUB_STEP_SUMMARY
-    if [ -n "$scope" ]; then /usr/bin/env python3 "$verdict_py" results --scope "$scope"; else /usr/bin/env python3 "$verdict_py" results; fi
+    if [ -n "$scope" ]; then "$py" "$verdict_py" results --scope "$scope"; else "$py" "$verdict_py" results; fi
   ) >"$work/$name/out.txt" 2>&1
 }
 

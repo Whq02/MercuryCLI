@@ -3,6 +3,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { SYSTEM_PYTHON3 } from '../lib/python3.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 process.chdir(ROOT)
@@ -38,7 +39,7 @@ const HS_FIX_HINTS: Array<[string, string]> = [
   ['the turn went to the box', 'fix the pin in scripts/gate/ci-shard.sh so the headless turn connects to the box port'],
   ['the turn reports the invalid key', 'fix scripts/gate/dead-letter.py so the turn receives the Invalid API key answer; the turn report line below shows what it got'],
   ['the turn ends inside', 'the headless turn ran past the bound: look at how fast scripts/gate/dead-letter.py answers and at the turn report line below'],
-  ['a box of this section', 'fix scripts/gate/dead-letter.py so it writes its port file within 10 s (it runs under /usr/bin/python3)'],
+  ['a box of this section', 'fix scripts/gate/dead-letter.py so it writes its port file within 10 s (it runs under SYSTEM_PYTHON3, scripts/lib/python3.ts)'],
   ['the census was taken', 'the refresh-road turn recorded no connection: see the report line above this check'],
   ['the refresh road makes no', 'route the host named in the detail through the two pins ANTHROPIC_BASE_URL and MERCURY_ANTHROPIC_OAUTH_BASE'],
   ['the refresh went to the box', 'the refresh-road turn must connect to the box port set by MERCURY_ANTHROPIC_OAUTH_BASE'],
@@ -300,7 +301,7 @@ section('§4 — the sign-in refresh road under the pin: a home seeded expired-w
   })
   const boxDir = join(work, 'box')
   mkdirSync(boxDir, { recursive: true })
-  const ownBox = spawn('/usr/bin/python3', [join(ROOT, 'scripts', 'gate', 'dead-letter.py'), join(boxDir, 'port')], { stdio: 'ignore' })
+  const ownBox = spawn(SYSTEM_PYTHON3, [join(ROOT, 'scripts', 'gate', 'dead-letter.py'), join(boxDir, 'port')], { stdio: 'ignore' })
   const portFile = join(boxDir, 'port')
   const boxUp = await new Promise<boolean>(resolve => {
     const t0 = Date.now()

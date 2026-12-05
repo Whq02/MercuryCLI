@@ -3,6 +3,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . scripts/lib/project-home.sh
 . scripts/gate/suite-grants.sh
+. scripts/lib/python3.sh
 
 SUITES_DIR=${MERCURY_GATE_SUITES_DIR:-scripts}
 HERMETIC=0
@@ -86,7 +87,8 @@ fi
 
 T_START=$SECONDS
 
-shape=$(python3 scripts/lib/box_shape.py --shell) || exit 78
+py=$(python3_door) || exit 78
+shape=$("$py" scripts/lib/box_shape.py --shell) || exit 78
 read -r CORES PTY_MAX <<<"$shape"
 export MERCURY_GATE_PTY_MAX="$PTY_MAX" VSHOT_SLOTS="$PTY_MAX"
 JOBS=${MERCURY_GATE_JOBS:-}
@@ -146,7 +148,7 @@ fi
 DUR_TABLE=$(
   {
     if [ "$HERMETIC" -eq 0 ]; then
-      python3 - "$VERDICT_FILE" 2>/dev/null <<'PY'
+      "$py" - "$VERDICT_FILE" 2>/dev/null <<'PY'
 import json, sys
 try:
     d = json.load(open(sys.argv[1])).get("durations") or {}
@@ -567,7 +569,7 @@ while [ "$i" -lt "$nflk" ]; do
     final_rc=${FLK_R2RC[$i]}; final_sec=${FLK_R2SEC[$i]}
   fi
   fail_rows=$({ grep -nE '\[FAIL\]|FAIL:|✗|❌|FAILED|__SUITE_TIMEOUT|TIMEOUT|error:' "$outdir/$dom.out" 2>/dev/null || true; } | head -8 | cut -c1-160 \
-    | python3 -c 'import json,sys; print(json.dumps([l.rstrip("\n") for l in sys.stdin]))' 2>/dev/null)
+    | "$py" -c 'import json,sys; print(json.dumps([l.rstrip("\n") for l in sys.stdin]))' 2>/dev/null)
   [ -n "$fail_rows" ] || fail_rows='[]'
   FLAKE_ROWS="$FLAKE_ROWS{\"suite\": \"$dom\", \"pooledRc\": ${FLK_PRC[$i]}, \"pooledSecs\": ${FLK_PSEC[$i]}, \"soloRc\": $final_rc, \"soloSecs\": $final_sec, \"retries\": [${retries%,}], \"failRows\": $fail_rows},"
   i=$(( i + 1 ))
@@ -581,7 +583,7 @@ if [ "${#want[@]}" -eq 0 ]; then
     "$BUDGET_FLOOR" "$BUDGET_K" "${BUDGET_OVERRIDE:-null}" \
     "$PREBUILD_KIND" "$PREBUILD_S" "$(( T_POOL0 - T_START ))" "$(( T_POOL_END - T_START ))" "$(( T_SOLO_END - T_START ))" \
     "$([ "$DIST_MUTATED" -eq 1 ] && echo true || echo false)" >"$outdir/pool.json"
-  if python3 scripts/gate/timeline.py "$outdir" "$WALL_S" 2>"$outdir/timeline.err"; then
+  if "$py" scripts/gate/timeline.py "$outdir" "$WALL_S" 2>"$outdir/timeline.err"; then
     [ -s "$outdir/timeline.json" ] && TIMELINE_JSON=$(cat "$outdir/timeline.json")
   else
     printf '  ⚠  timeline unavailable: %s\n' "$(tail -1 "$outdir/timeline.err" 2>/dev/null)"
@@ -643,7 +645,7 @@ if [ "$write_verdict" -eq 1 ]; then
       "$TIMELINE_JSON" > "$VERDICT_FILE.tmp" \
       && mv "$VERDICT_FILE.tmp" "$VERDICT_FILE"
     if [ "$CLASS" = drives ]; then
-      python3 - "$VERDICT_FILE" "${VERDICT_FILE%/*}/drives-ledger.jsonl" <<'PY'
+      "$py" - "$VERDICT_FILE" "${VERDICT_FILE%/*}/drives-ledger.jsonl" <<'PY'
 import json, sys
 with open(sys.argv[1]) as source:
     verdict = json.load(source)

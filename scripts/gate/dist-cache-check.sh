@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 set -u
+. "$(dirname "$0")/../lib/python3.sh"
+py=$(python3_door) || { echo "MISS no-python"; exit 1; }
 root="${1:-.}"
 cd "$root" || { echo "MISS bad-root"; exit 1; }
 
 [ -f dist/mercury.mjs ] || { echo "MISS no-bundle"; exit 1; }
 [ -f dist/manifest.json ] || { echo "MISS no-manifest"; exit 1; }
 
-build_tree=$(python3 -c '
+build_tree=$("$py" -c '
 import json, sys
 try:
     m = json.load(open("dist/manifest.json"))
