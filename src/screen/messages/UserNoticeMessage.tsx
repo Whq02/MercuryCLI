@@ -14,6 +14,7 @@ export function UserNoticeMessage({
   expanded = false,
   fold = false,
   plateRuns,
+  outcomeColor,
 }: {
   addMargin?: boolean
   blocks: NoticeBlock[]
@@ -22,6 +23,7 @@ export function UserNoticeMessage({
   expanded?: boolean
   fold?: boolean
   plateRuns?: ReadonlyArray<{ text: string; color: string | undefined }>
+  outcomeColor?: string
 }): React.ReactNode {
   const meta = useMessageMeta()
   return (
@@ -32,6 +34,9 @@ export function UserNoticeMessage({
         const plateText = index === 0 && plateRuns !== undefined
           ? plateRuns.map((run, at) => <Text key={at} color={run.color} dimColor={run.color === undefined}>{run.text}</Text>)
           : <Text dimColor>{plate}</Text>
+        const outcome = block.kind === 'task' && block.outcome !== undefined
+          ? <Text><Text dimColor>{' · '}</Text><Text color={outcomeColor} dimColor={outcomeColor === undefined}>{block.outcome}</Text></Text>
+          : null
         if (block.kind === 'crew-board') return <Text key={index} dimColor wrap="truncate-end">{clock}{plate}</Text>
         const arrival = index === 0 && !noticeCarriesOwnClock(block) && arrivedAt ? ` · arrived ${arrivedAt}` : ''
         const delivery = index === 0 && !noticeCarriesOwnClock(block) && deliveredAt ? ` · delivered ${deliveredAt}` : ''
@@ -50,6 +55,7 @@ export function UserNoticeMessage({
               <Box flexDirection="row">
                 <Box flexShrink={0}><Text>{clock}</Text></Box>
                 <Box flexShrink={1} minWidth={0}><Text wrap="truncate-end">{plateText}</Text></Box>
+                {outcome !== null ? <Box flexShrink={0}>{outcome}</Box> : null}
                 <Box flexShrink={0}><Text dimColor>{counted}</Text></Box>
                 {last !== '' ? (
                   <Box flexShrink={1} minWidth={0}>
@@ -58,7 +64,7 @@ export function UserNoticeMessage({
                 ) : null}
                 <Box flexShrink={0}><Text dimColor>{tail}</Text></Box>
               </Box>
-            ) : <Text>{clock}{plateText}<Text dimColor>{suffix}</Text></Text>}
+            ) : <Text>{clock}{plateText}{outcome}<Text dimColor>{suffix}</Text></Text>}
             {(!fold || expanded) && block.lines.map((line, at) => (
               <Text key={at} dimColor wrap="wrap">{'  '}{line}</Text>
             ))}
