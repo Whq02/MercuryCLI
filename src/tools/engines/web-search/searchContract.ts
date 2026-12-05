@@ -7,6 +7,7 @@ export const SEARCH_BACKEND_IDS = [
   'openai-native',
   'brave',
   'tavily',
+  'perplexity',
   'duckduckgo',
   'duckduckgo-lite',
   'stackexchange',
@@ -26,6 +27,7 @@ const SEARCH_BACKEND_LABELS: Record<SearchBackendId, string> = {
   'openai-native': 'OpenAI web search',
   brave: 'Brave Search',
   tavily: 'Tavily',
+  perplexity: 'Perplexity',
   duckduckgo: 'DuckDuckGo',
   'duckduckgo-lite': 'DuckDuckGo (lite)',
   stackexchange: 'Stack Exchange',
@@ -42,7 +44,7 @@ export function searchBackendLabel(id: SearchBackendId): string {
   return SEARCH_BACKEND_LABELS[id]
 }
 
-export const SEARCH_SOURCE_TYPES = ['provider', 'brave', 'tavily', 'stackexchange', 'npm', 'pypi', 'crates', 'github', 'hackernews', 'wikipedia', 'searxng', 'duckduckgo'] as const
+export const SEARCH_SOURCE_TYPES = ['provider', 'brave', 'tavily', 'perplexity', 'stackexchange', 'npm', 'pypi', 'crates', 'github', 'hackernews', 'wikipedia', 'searxng', 'duckduckgo'] as const
 type SearchSourceType = (typeof SEARCH_SOURCE_TYPES)[number]
 
 export interface SearchHit {
