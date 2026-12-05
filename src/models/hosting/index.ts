@@ -4,7 +4,7 @@ import { pollUntil } from '../../platform/async/deadline.js'
 import { hostHuggingfaceScopeWords, hostPaidPodWords, LLM_HOST_WORDS as words } from '../../commands/llmhost/words.js'
 import { runLlmHost, type LlmHostRoad, type LlmHostResult } from '../llm-host/index.js'
 import { HOST_VENDORS, vendorClient, vendorKey, vendorLabel, saveVendorKey, vendorResourceWord, vendorStorage, vendorKeyNotice, runpodOnly, type HostVendorId } from './vendors/client.js'
-import type { HostVendor } from './vendors/vendor.js'
+import type { HostSpend, HostVendor } from './vendors/vendor.js'
 import { askVendorKey, checkVendorKey, manageVendorKey, setupVendorTool } from './vendorKeys.js'
 import { formatHostOfferLabel, hostRecipeVerificationWord, type HostRecipe } from './recipes.js'
 import { currentHostRecipes } from './recipesFile.js'
@@ -34,14 +34,14 @@ type VendorReadState = { credential: string; tail: Promise<void>; failure?: { su
 const vendorReadSessions = new Map<string, Map<string, VendorReadState>>()
 const decoratedQuestions = new WeakSet<object>()
 type HostOptions = { apiBaseUrl?: string; vendorApiBaseUrls?: Partial<Record<HostVendorId, string>>; runner?: HostRunner; pauseMs?: number; readyTimeoutMs?: number; screenReadMs?: number; startJob?: (record: HostRecord) => void; sessionId?: string; rental?: { client: HostVendor; offer: HostOffer } }
-type VendorPod = HostPod & { vendor: HostVendorId }
+type VendorPod = HostPod & { vendor: HostVendorId; stateWords?: { readonly words: string }; spent?: HostSpend }
 const paidValue = (pod: VendorPod): string => pod.vendor === 'runpod' ? pod.id : pod.vendor + ':' + pod.id
 const paidWords = (pod: VendorPod): string => pod.vendor === 'huggingface' ? vendorResourceWord(pod.vendor) + ' ' + pod.id + ' · ' + pod.name + ' · ' + (pod.status === 'PROVISIONING' ? 'starting · ' + Math.max(0, Math.floor((Date.now() - Date.parse(pod.createdAt)) / 60_000)) + ' min' : pod.status) + ' · ' + price(pod.cost) : pod.family ? 'Runpod cluster ' + pod.id + ' · ' + hostResourceLabel(pod) + ' · ' + pod.status + ' · ' + price(pod.cost) : hostPaidPodWords(pod, readHostRecord(pod.id))
 const price = (amount: number): string => '$' + amount.toFixed(2) + '/hr'
 const shape = hostShape
 const modelTitle = (recipe: HostRecipe): string => recipe.label.split(' · ')[0]!
 const verifiedRank = (recipe: HostRecipe): number => ['measured', 'documented', 'community', 'unverified'].indexOf(hostRecipeVerificationWord(recipe))
-const keepWords = (pod: HostPod, vendor: HostVendorId): string => pod.id + ' · ' + (vendor === 'huggingface' ? vendorResourceWord(vendor) + ' · ' + (pod.status === 'EXITED' ? 'Paused · no compute bills' : pod.status === 'RUNNING' ? 'running · ' + price(pod.cost) + ' until Pause or Terminate' : pod.status + ' · may still bill') + ' · /llmhost → Machines I’m paying for' : pod.family ? 'cluster still billable · /llmhost → Machines I’m paying for → Terminate' : pod.status === 'EXITED' ? words.stoppedDisk : pod.status !== 'RUNNING' ? pod.status + ' · may still bill · /llmhost → Machines I’m paying for → Terminate' : 'machine still running · /llmhost → Machines I’m paying for → ' + (vendor === 'lambda' ? 'Terminate (Lambda has no Stop)' : 'Stop or Terminate'))
+const keepWords = (pod: HostPod, vendor: HostVendorId, api?: HostVendor): string => pod.id + ' · ' + (vendor === 'huggingface' ? vendorResourceWord(vendor) + ' · ' + (pod.status === 'EXITED' ? 'Paused · no compute bills' : pod.status === 'RUNNING' ? 'running · ' + price(pod.cost) + ' until Pause or Terminate' : pod.status + ' · may still bill') + ' · /llmhost → Machines I’m paying for' : api?.controlWords && api.stateWords ? api.stateWords(pod).words + ' · /llmhost → Machines I’m paying for' : pod.family ? 'cluster still billable · /llmhost → Machines I’m paying for → Terminate' : pod.status === 'EXITED' ? words.stoppedDisk : pod.status !== 'RUNNING' ? pod.status + ' · may still bill · /llmhost → Machines I’m paying for → Terminate' : 'machine still running · /llmhost → Machines I’m paying for → ' + (vendor === 'lambda' ? 'Terminate (Lambda has no Stop)' : 'Stop or Terminate'))
 
 async function forgetEndedPods(live: readonly HostPod[]): Promise<string[]> {
   const { configuredCompatEndpoints } = await import('../roads/openaicompat/compatAccounts.js')
@@ -360,7 +360,7 @@ export function createHostRoad(options: HostOptions = {}): LlmHostRoad {
     } catch (error) {
       const detail = run.key ? String(error).split(run.key).join('[redacted]') : String(error)
       if (run.pod) { run.saved = { ok: false, words: detail }; mark(); emit({ title: words.manage, words: detail }); if (!lifetimeSignal.aborted) return finish() }
-      return { ok: false, words: (signal.aborted ? stopped().words : run.pod ? detail + ' · ' + keepWords(run.pod, run.vendor) : run.pendingName ? run.pendingName + ' may exist; check Machines I’m paying for before retrying · ' + detail : detail) }
+      return { ok: false, words: (signal.aborted ? stopped().words : run.pod ? detail + ' · ' + keepWords(run.pod, run.vendor, run.api) : run.pendingName ? run.pendingName + ' may exist; check Machines I’m paying for before retrying · ' + detail : detail) }
     }
   }
 }
@@ -468,7 +468,7 @@ function hostRoadReads(run: HostRoadRun, { options, signal, sessionId, runner }:
 }
 
 function hostRoadControls(run: HostRoadRun, { options, ask, emit, lifetimeSignal, signal, runner, pauseMs }: HostRoadPorts, { baseFor, stateFor, failedRead, readVendor, clients, clientFor, vastClient }: ReturnType<typeof hostRoadReads>) {
-  const stopped = (): LlmHostResult => ({ ok: false, words: run.pod ? keepWords(run.pod, run.vendor) : run.pendingName ? run.pendingName + ' · creation may still be running. /llmhost → Machines I’m paying for; no retry was sent.' : words.stopped })
+  const stopped = (): LlmHostResult => ({ ok: false, words: run.pod ? keepWords(run.pod, run.vendor, run.api) : run.pendingName ? run.pendingName + ' · creation may still be running. /llmhost → Machines I’m paying for; no retry was sent.' : words.stopped })
   const question: Parameters<LlmHostRoad>[0] = async plan => {
     if (decoratedQuestions.has(plan)) return ask(plan)
     while (!lifetimeSignal.aborted) {
@@ -530,7 +530,11 @@ function hostRoadControls(run: HostRoadRun, { options, ask, emit, lifetimeSignal
     run.listsComplete = true
     run.listErrors = []
     const rows = await Promise.all(HOST_VENDORS.filter(id => vendorKey(id)).map(async id => {
-      try { return (await readVendor(id, () => listHostResources(clientFor(id), signal, detail => { run.listsComplete = false; run.listErrors.push(vendorLabel(id)); failedRead(id, detail) }))).map(row => ({ ...row, vendor: id })) }
+      try {
+        const client = clientFor(id)
+        const rows = (await readVendor(id, () => listHostResources(client, signal, detail => { run.listsComplete = false; run.listErrors.push(vendorLabel(id)); failedRead(id, detail) }))).map(row => ({ ...row, vendor: id }))
+        return client.controlWords ? await Promise.all(rows.map(async row => ({ ...row, stateWords: client.stateWords?.(row), spent: await client.spend?.(row.id, signal).catch(passedOverAs(undefined)) }))) : rows
+      }
       catch { run.listsComplete = false; run.listErrors.push(vendorLabel(id)); return [] }
     }))
     return rows.flat()
@@ -563,10 +567,11 @@ function hostRoadControls(run: HostRoadRun, { options, ask, emit, lifetimeSignal
       const refresh = (): void => { refreshRecord(); mark() }
       const stopRefresh = subscribeHostRecord(run.pod.id, refresh, 1000, refresh)
       let action: string | null
-      try { action = await question({ step: 'pod-controls', title: words.manage, found: run.api.label + ' · ' + run.pod.name + ' · ' + run.pod.id + ' · ' + price(run.pod.cost), willRun: run.pod.family ? 'Cluster nodes and disks bill until Terminate.' : '', rows: [...(run.vendor === 'runpod' && run.record?.provider && run.record.target && run.pod.status === 'RUNNING' && !run.pod.family ? [{ value: 'tune', label: 'Tune · quality, conversations × context, thinking' }] : []), ...(canResume() ? [{ value: 'resume', label: run.api.capabilities.managed ? 'Resume endpoint' : 'Resume setup' }] : []), ...(!run.api.capabilities.stop || run.pod.family || run.pod.status === 'EXITED' ? [] : [{ value: 'stop', label: run.api.capabilities.managed ? 'Pause · end compute billing' : words.stopPod }]), { value: 'logs', label: 'Logs' }, { value: 'terminate', label: run.api.capabilities.managed ? 'Terminate · delete the endpoint' : words.terminatePod }, { value: 'close', label: run.pod.status === 'EXITED' ? run.api.capabilities.managed ? 'Close · keep the paused endpoint' : words.closePod : run.pod.status === 'RUNNING' ? words.keepPod : 'Close' }] }) } finally { stopRefresh() }
+      const control = run.api.controlWords?.(run.pod)
+      try { action = await question({ step: 'pod-controls', title: words.manage, found: run.api.label + ' · ' + run.pod.name + ' · ' + run.pod.id + ' · ' + price(run.pod.cost), willRun: run.pod.family ? 'Cluster nodes and disks bill until Terminate.' : '', rows: [...(run.vendor === 'runpod' && run.record?.provider && run.record.target && run.pod.status === 'RUNNING' && !run.pod.family ? [{ value: 'tune', label: 'Tune · quality, conversations × context, thinking' }] : []), ...(canResume() ? [{ value: 'resume', label: run.pod.status === 'EXITED' && control ? control.wake.row : run.api.capabilities.managed ? 'Resume endpoint' : 'Resume setup' }] : []), ...(!run.api.capabilities.stop || run.pod.family || run.pod.status === 'EXITED' ? [] : [{ value: 'stop', label: run.api.capabilities.managed ? 'Pause · end compute billing' : words.stopPod }]), { value: 'logs', label: 'Logs' }, { value: 'terminate', label: run.api.capabilities.managed ? 'Terminate · delete the endpoint' : words.terminatePod }, { value: 'close', label: control?.close ?? (run.pod.status === 'EXITED' ? run.api.capabilities.managed ? 'Close · keep the paused endpoint' : words.closePod : run.pod.status === 'RUNNING' ? words.keepPod : 'Close') }] }) } finally { stopRefresh() }
       refreshRecord()
       if (run.record?.status === 'TERMINATED') return { ok: false, words: run.record.error ?? 'Instance terminated.' }
-      if (!action || action === 'close') return { ...(run.saved ?? { ok: true }), words: keepWords(run.pod, run.vendor) }
+      if (!action || action === 'close') return { ...(run.saved ?? { ok: true }), words: keepWords(run.pod, run.vendor, run.api) }
       if (action === 'logs') {
         const engineLog = run.record ? hostLogTail(run.record) : ''
         await ask({ step: 'pod-logs', title: engineLog ? 'Engine log' : run.api.label + ' logs', found: engineLog || await run.api.logs(run.pod.id), willRun: '', rows: [] })
@@ -582,7 +587,7 @@ function hostRoadControls(run: HostRoadRun, { options, ask, emit, lifetimeSignal
       if (action === 'resume') {
         if (!canResume()) continue
         if (run.api.capabilities.managed && run.api.resume && run.pod.status === 'EXITED') {
-          const confirmed = await question({ step: 'hf-resume', title: 'Resume ' + vendorResourceWord(run.vendor), found: run.pod.name, willRun: 'HF resumes compute billing at the current hardware rate. No new endpoint is created.', rows: [{ value: 'resume', label: 'Confirm resume' }, { value: 'cancel', label: words.cancel }] })
+          const confirmed = await question({ step: 'hf-resume', title: control?.wake.title ?? 'Resume ' + vendorResourceWord(run.vendor), found: run.pod.name, willRun: control?.wake.words ?? 'HF resumes compute billing at the current hardware rate. No new endpoint is created.', rows: [{ value: 'resume', label: control?.wake.confirm ?? 'Confirm resume' }, { value: 'cancel', label: words.cancel }] })
           if (confirmed !== 'resume') continue
           run.pod = await run.api.resume(run.pod.id)
         }

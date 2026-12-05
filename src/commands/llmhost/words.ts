@@ -152,7 +152,8 @@ export function hostEngineDeadChatWords(record: { id: string; vendor?: keyof typ
   return hostMachineName(record.vendor ?? 'runpod', record.id) + ' · ' + what + ' · the machine stays up and bills $' + record.price.toFixed(2) + '/hr · Resume in /llmhost restarts the engine' + (death.oom ? '; a shorter conversation or the Tune screen’s smaller context fits' : '')
 }
 
-export function hostPaidPodWords(pod: { id: string; name: string; status: string; cost: number; startedAt?: string | null; createdAt: string; vendor?: keyof typeof HOST_VENDOR_INFO }, record?: { step?: string; startedAt: string; provider?: string }, now = Date.now()): string {
+export function hostPaidPodWords(pod: { id: string; name: string; status: string; cost: number; startedAt?: string | null; createdAt: string; vendor?: keyof typeof HOST_VENDOR_INFO; stateWords?: { readonly words: string }; spent?: { readonly usd: number; readonly through: string } }, record?: { step?: string; startedAt: string; provider?: string }, now = Date.now()): string {
+  if (pod.stateWords) return [...new Set([pod.stateWords.words, pod.id, pod.name])].concat(pod.spent ? ['$' + pod.spent.usd.toFixed(2) + ' billed through ' + new Date(pod.spent.through).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })] : []).join(' · ')
   const identity = hostMachineName(pod.vendor ?? 'runpod', pod.id) + ' · ' + pod.name
   if (pod.status === 'EXITED') return `${identity} · stopped · storage still bills`
   const started = Date.parse(record?.startedAt ?? pod.startedAt ?? pod.createdAt)
