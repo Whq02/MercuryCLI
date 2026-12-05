@@ -6,6 +6,7 @@ import { llmhostFixture } from '../providers/lib/llmhostFixture.ts'
 import { runpodFixture, liveCatalogue } from './runpodFixture.mjs'
 import { hfFixture, fixtureRepos } from './hfFixture.mjs'
 import type { LlmHostQuestion } from '../../src/models/llm-host/index.ts'
+import { cursorLine, hostListFocus, hostListRow, hostListSettled, hostListType, lineShows } from './hostList.ts'
 
 if (!process.env.MERCURY_CONFIG_DIR) throw new Error('A scratch MERCURY_CONFIG_DIR is required')
 pinSourceRef()
@@ -80,39 +81,41 @@ try {
       const { gridToPng } = await import('../ui/gridToPng.ts')
       await gridToPng(file, join(frames, width + '-' + name + '.png'))
     }
-    await step('door-models')
-    const values = question!.rows!.map(row => row.value)
-    assert.deepEqual(values.slice(0, 2), ['pods', 'keys'], 'the machine and vendor-key rows sit above the models')
-    const modelRows = question!.rows!.filter(row => row.section === 'MODELS')
+    assert.ok(await waitFor(() => question?.step === 'door-models' && hostListSettled(question.list) && cursorLine(mounted!) !== '', 15000), 'door-models\n' + screen())
+    const list = () => question?.step === 'door-models' ? question.list : undefined
+    const runpod = () => list()!.groups.find(group => group.id === 'host:runpod')!
+    const listOn = async (value: string) => { const row = hostListRow(list(), value); assert.ok(row, value + '\n' + screen()); assert.ok(await hostListFocus(mounted!, () => lineShows(mounted!, hostListRow(list(), value)?.line ?? '\u0000')), 'the cursor reaches ' + value + '\n' + screen()) }
+    assert.ok(list()!.groups.find(group => group.id === 'host:more')!.rows.some(row => row.value === 'keys'), 'the vendor keys stand under MORE')
+    const modelRows = runpod().rows
     const own = [foundName, inStock.label, measured.label, privateName, privateUnverified.label]
-    assert.deepEqual(modelRows.map(row => row.value).filter(value => own.includes(value)), own, 'the private models keep their order inside the joined list: in stock by price, then no stock by tier, the unverified one last')
-    assert.ok(modelRows.length > own.length && modelRows.at(-1)!.value === privateUnverified.label, 'the shipped models are listed beside the private ones and the unverified private model closes the list')
-    const stocked = modelRows.filter(row => row.label.includes('in stock'))
-    const priceOf = (row: { label: string }): number => Number(/\$([\d.]+)\/hr/.exec(row.label)?.[1])
-    assert.ok(stocked.length >= 3 && modelRows.slice(0, stocked.length).every(row => row.label.includes('in stock')) && modelRows.slice(stocked.length).every(row => row.label.includes('no stock')) && stocked.every((row, index) => index === 0 || priceOf(row) >= priceOf(stocked[index - 1]!)), 'in-stock models are ordered by price before no-stock models')
-    const tied = stocked.filter(row => priceOf(row) === priceOf(stocked.find(row => row.value === foundName)!))
-    assert.ok(tied.length >= 2 && tied.at(-1)!.value === foundName && !tied[0]!.label.includes('private'), 'tier only breaks ties: at one price a shipped recipe leads and the unverified one closes')
-    assert.ok(modelRows.every(row => !/\b(measured|documented|community|unverified|verified)\b/i.test(row.label.slice(row.label.indexOf(' · ') + 3))), 'model descriptions carry no verification tier')
-    assert.equal(question!.initial, stocked[0]!.value, 'the cursor opens on the cheapest in-stock model')
-    assert.ok(await waitFor(() => selected().includes(stocked[0]!.value.slice(0, 28)), 3000), 'the cheapest model is visibly selected\n' + screen())
-    await select(foundName)
+    assert.deepEqual(modelRows.map(row => row.name).filter(name => own.includes(name)), own, 'the private models keep their order inside RUNPOD: in stock by price, then no stock by tier, the unverified one last')
+    assert.ok(modelRows.length > own.length && modelRows.at(-1)!.name === privateUnverified.label, 'the shipped models are listed beside the private ones and the unverified private model closes the list')
+    const stocked = modelRows.filter(row => row.dim !== true)
+    const priceOf = (row: { price: string }): number => Number(/\$([\d.]+)\/hr/.exec(row.price)?.[1])
+    assert.ok(stocked.length >= 3 && modelRows.slice(0, stocked.length).every(row => row.dim !== true) && modelRows.slice(stocked.length).every(row => row.weights === 'out of stock') && stocked.every((row, index) => index === 0 || priceOf(row) >= priceOf(stocked[index - 1]!)), 'in-stock rows lead by price and out-of-stock rows follow')
+    const tied = stocked.filter(row => priceOf(row) === priceOf(stocked.find(row => row.name === foundName)!))
+    assert.ok(tied.length >= 2 && tied.at(-1)!.name === foundName && !tied[0]!.line.includes(' · private · '), 'tier only breaks ties: at one price a shipped recipe leads and the unverified one closes')
+    assert.ok(modelRows.every(row => !/\b(measured|documented|community|unverified|verified)\b/i.test(row.line.slice(row.line.indexOf(' · ') + 3))), 'model descriptions carry no verification tier')
+    assert.ok(cursorLine(mounted!).includes(stocked[0]!.name.slice(0, 12)), 'the cursor opens on the cheapest in-stock model\n' + screen())
+    await listOn(stocked.find(row => row.name === foundName)!.value)
     assert.ok(flat().includes('EXL3') && !flat().includes('not booted by Mercury'), 'saved rows retain format without provenance\n' + screen())
     await capture('saved-search')
-    mounted!.push('deepseek')
-    assert.ok(await waitFor(() => question?.rows?.some(row => row.value === 'hf:' + fixtureRepos.gguf.id) === true, 15000), `HF live search did not list hf:${fixtureRepos.gguf.id} within 15000ms; check host model trust search`)
-    const rows = question!.rows!
-    assert.ok(rows.findIndex(row => row.value === privateName) < rows.findIndex(row => row.value === 'hf:' + fixtureRepos.gguf.id), `account row ${privateName} did not sort ahead of hf:${fixtureRepos.gguf.id}; check host model sort order`)
-    await select('hf:' + fixtureRepos.gguf.id)
+    assert.ok(await hostListType(mounted!, 'deepseek'), 'the search shows deepseek\n' + screen())
+    assert.ok(await waitFor(() => hostListRow(list(), 'hf:' + fixtureRepos.gguf.id) !== undefined, 15000), `HF live search did not list hf:${fixtureRepos.gguf.id} within 15000ms; check host model trust search`)
+    const groups = list()!.groups.map(group => group.id)
+    assert.ok(groups.indexOf('host:runpod') < groups.indexOf('host:hf') && runpod().rows.some(row => row.name === privateName), `account row ${privateName} did not sort ahead of hf:${fixtureRepos.gguf.id}; check host model sort order`)
+    await listOn('hf:' + fixtureRepos.gguf.id)
     assert.ok(flat().includes('GGUF Q4_K_M') && !flat().includes('not booted by Mercury'), `live search row missing GGUF Q4_K_M format or showed provenance stamp (width=${width}); check host model row formatting`)
     await capture('live-search')
     mounted!.push(KEY.enter); await step('door-model')
     assert.equal(derivedHfRecipe(fixtureRepos.gguf.id)!.recipe.label, fixtureRepos.gguf.id + ' · GGUF Q4_K_M')
-    await choose('rent:0'); await step('rent-confirm')
+    assert.ok(await waitFor(() => question?.rows?.some(row => row.value === 'rent:runpod:0') === true, 15000), 'the model screen offers Runpod once its stock answers\n' + screen())
+    await choose('rent:runpod:0'); await step('rent-confirm')
     assert.ok(question!.found.includes('GGUF Q4_K_M') && !question!.found.includes('not booted by Mercury'), `rent-confirm missing GGUF Q4_K_M or showed provenance stamp (found=${question!.found.slice(0, 160)}); check rent-confirm copy`)
     assert.equal(rp.state.creates, 0)
     await capture('rental-confirm')
     mounted!.push(KEY.esc); assert.ok(await waitFor(() => !popup.isSettingsPopupOpen(), 5000), `model-trust popup did not close within 5000ms after Esc (width=${width}); check popup close`); mounted.unmount(); mounted = undefined
-    console.log('PASS model rows follow account rows in stock and price order, with the cheapest selected at ' + width + '; format labels remain, no provenance stamp and nothing rented')
+    console.log('PASS RUNPOD lists its models in stock and price order, ties by tier, with the cheapest selected at ' + width + '; format labels remain, no provenance stamp and nothing rented')
   }
   assert.equal(escaped.length, 0)
 } finally { mounted?.unmount(); await rp.close(); await hf.close(); f.close(); globalThis.fetch = fetchBefore }
