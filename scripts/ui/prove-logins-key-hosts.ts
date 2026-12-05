@@ -143,9 +143,20 @@ try {
   const gateway = await driveHost('litellm', [{ type: `${base}/gw` }, { type: '' }])
   check('a gateway you run asks its address and takes no key: compatProvider.litellm is written', gateway.done?.ok === true && JSON.stringify(settingsBlock('litellm')) === JSON.stringify({ baseUrl: `${base}/gw` }), JSON.stringify(settingsBlock('litellm')))
   check('and it stands with no key, its models listed', gateway.done?.receipt === `127.0.0.1:${server.port} listed 1 model · /model shows them under litellm`, gateway.done?.receipt ?? 'no receipt')
+  const { writeEndpoint } = await import('../../src/models/llm-host/index.js')
+  const ownGateway = { baseUrl: `${base}/gw`, models: ['team-model'], headers: { 'x-team': 'a' } }
+  writeEndpoint('litellm', ownGateway, configuredCompatEndpoints().find(endpoint => endpoint.name === 'litellm'))
+  await driveHost('litellm', [{ type: `${base}/gw` }, { type: 'gateway-proof-key' }])
+  check("a gateway block the user wrote is left as it stands when its address is kept and a key is typed", JSON.stringify(settingsBlock('litellm')) === JSON.stringify(ownGateway), JSON.stringify(settingsBlock('litellm')))
+  await driveHost('litellm', [{ type: `${base}/gw` }, { type: '' }])
+  check('and when its address is kept with no key', JSON.stringify(settingsBlock('litellm')) === JSON.stringify(ownGateway), JSON.stringify(settingsBlock('litellm')))
+  await driveHost('litellm', [{ type: `${base}/gw2` }, { type: '' }])
+  check('a new address changes its baseUrl alone, its models and headers kept', JSON.stringify(settingsBlock('litellm')) === JSON.stringify({ ...ownGateway, baseUrl: `${base}/gw2` }), JSON.stringify(settingsBlock('litellm')))
+  await driveHost('litellm', [{ type: '' }, { type: 'gateway-proof-key' }])
+  check("the documented address and a key keep the user's fields: only baseUrl changes", JSON.stringify(settingsBlock('litellm')) === JSON.stringify({ ...ownGateway, baseUrl: keyHostById('litellm')!.baseUrl }), JSON.stringify(settingsBlock('litellm')))
 
   check('beside an unnamed endpoint the card says the host is not offered and what lifts it', limited.includes('Beside your unnamed custom endpoint, SambaNova is not offered. Name that endpoint in settings (compatProvider.<name>) to offer it.'), limited.join(' | '))
-  check('nothing left loopback but the host lists asked for', strayAddresses.every(address => address.startsWith('https://api.novita.ai/')), strayAddresses.join(', '))
+  check('nothing left loopback but the host lists asked for', strayAddresses.every(address => address.startsWith('https://api.novita.ai/') || address.startsWith(keyHostById('litellm')!.baseUrl)), strayAddresses.join(', '))
 
   console.log("\n3 · in /model a built-in host's group is headed by its label")
   const { namedCompatModelOptions } = await import('../../src/models/roads/openaicompat/compatCatalogue.js')
@@ -179,6 +190,10 @@ try {
   const authRows = await providerAuthList({ json: true }, { writeOut: () => {} })
   const ids = authRows.rows.map(row => row.id)
   check('mercury auth list shows a host only when it has a key', ids.includes('compat/modular') && !ids.includes('compat/sambanova') && !ids.includes('compat-add'), ids.filter(id => id.startsWith('compat')).join(', '))
+  process.env.MERCURY_COMPAT_SILICONFLOW_CN_API_KEY = 'siliconflow-cn-proof-key'
+  const cnRows = (await providerAuthList({ json: true }, { writeOut: () => {} })).rows.filter(row => row.signedIn).map(row => row.id)
+  delete process.env.MERCURY_COMPAT_SILICONFLOW_CN_API_KEY
+  check("a key for SiliconFlow (China) signs in that host alone, not SiliconFlow", cnRows.includes('compat/siliconflow-cn') && !cnRows.includes('compat/siliconflow'), cnRows.filter(id => id.startsWith('compat/silicon')).join(', '))
 
   const { Box, Text } = await import('../../src/screen/themedRenderer.js')
   const { AppStateProvider } = await import('../../src/screen/app-state/AppState.js')

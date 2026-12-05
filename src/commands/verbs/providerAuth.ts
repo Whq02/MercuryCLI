@@ -325,7 +325,7 @@ export async function providerAuthList(opts: { json?: boolean } = {}, io: Provid
   const hostRowIds = new Set<string>(menuRows.filter(row => loginFamilySectionOf(row) === 'host').map(row => row.value))
   const rows = menuRows.map(row => {
     const familyId = row.value.startsWith('compat/') ? 'openai-compat' : row.value
-    const familySlots = slots.filter(slot => slot.family === familyId && (row.value.startsWith('compat/') ? slot.id.includes(row.value.slice('compat/'.length)) : true))
+    const familySlots = slots.filter(slot => slot.family === familyId && (row.value.startsWith('compat/') ? slot.id.startsWith(`openai-compat:${row.value.slice('compat/'.length)}:`) : true))
     const signedIn = familySlots.some(slot => slot.signedIn)
     const active = familySlots.find(slot => slot.active && slot.signedIn) ?? familySlots.find(slot => slot.signedIn)
     const refused = signedIn ? refusalWordsOf(refusalFamilyOf(familyId, row.value)) : undefined
