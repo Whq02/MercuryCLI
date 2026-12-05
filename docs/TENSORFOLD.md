@@ -143,7 +143,10 @@ and records the port in `<config home>/tensorfold/served.json` and
 Mercury also checks free memory; if free memory is more than 2 GiB short of the
 projected load, Mercury refuses the start and names any running local server
 that can free memory (`ollama stop frees its model`,
-`s on Mercury's own llama.cpp server stops it`).
+`s on Mercury's own llama.cpp server stops it`). A Qwen3.5 or Qwen3.8
+checkpoint holding tensors the engine never binds is refused on CUDA since
+TensorFold 1.3.8, and its row reads
+`TensorFold refused <name> · its checkpoint holds tensors the engine never reads (<first tensor> and others) · choose a checkpoint TensorFold serves`.
 
 ### The context window (`←→`) and the prompt cache
 

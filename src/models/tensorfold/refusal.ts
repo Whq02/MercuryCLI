@@ -3,7 +3,7 @@ import { LOWER_OR_SMALLER, gibOf, wiredLimitOfferFor, type TensorFoldMachineTrut
 import { GIB } from './starting.js'
 import { tokensWords } from '../local-server/localServerMemory.js'
 
-type TensorFoldRefusalKind = 'port' | 'memory' | 'gpu-limit' | 'cache-cap' | 'not-pulled' | 'driver' | 'family' | 'exited' | 'other'
+type TensorFoldRefusalKind = 'port' | 'memory' | 'gpu-limit' | 'cache-cap' | 'not-pulled' | 'driver' | 'family' | 'checkpoint' | 'exited' | 'other'
 
 export type TensorFoldRefusal = {
   kind: TensorFoldRefusalKind
@@ -18,6 +18,7 @@ export type TensorFoldRefusal = {
   wired?: { usableGib: number; ramGib: number; limitMib: number; needGib: number; offer: WiredLimitOffer | null }
   signal?: string
   code?: number
+  tensors?: string[]
 }
 
 export function lastStderrLine(text: string): string {
@@ -35,12 +36,15 @@ function stripEnginePrefix(line: string): string {
 }
 
 const GIBS = /(?<!\d)(\d+(?:\.\d+)?)\s*GiB/g
+const UNUSED_TENSOR = /unused checkpoint tensor (\S+)/g
 
 function gibsOf(line: string): number[] {
   return [...line.matchAll(GIBS)].map(match => Number(match[1]))
 }
 
 export function readTensorFoldRefusal(stderr: string, context: { window?: number; ladder?: readonly TensorFoldLadderRung[]; needBytes?: number; machine?: TensorFoldMachineTruth; exit?: { code: number | null; signal: string | null } } = {}): TensorFoldRefusal {
+  const tensors = [...stderr.matchAll(UNUSED_TENSOR)].map(match => match[1]!)
+  if (tensors.length > 0) return { kind: 'checkpoint', line: `its checkpoint holds tensors the engine never reads (${tensors[0]}${tensors.length > 1 ? ' and others' : ''})`, tensors }
   const raw = lastStderrLine(stderr)
   const line = stripEnginePrefix(raw)
   const port = /cannot listen on ([^\s:]+):(\d+) \(AddressInUse\)/.exec(line)
@@ -118,6 +122,7 @@ export function refusedWords(refusal: TensorFoldRefusal, name: string): string {
     const w = refusal.wired
     return `TensorFold refused ${name}${refusal.window !== undefined ? ` at ${tokensWords(refusal.window)}` : ''} · macOS lets the GPU wire ${gib1(w.usableGib)} of ${gib1(w.ramGib)} GiB (iogpu.wired_limit_mb ${w.limitMib}) · it needs ${gib1(w.needGib)} GiB`
   }
+  if (refusal.kind === 'checkpoint') return `TensorFold refused ${name} · ${refusal.line} · ${refusalNextStep(refusal)}`
   return refusal.line
 }
 
@@ -144,6 +149,7 @@ export function refusalNextStep(refusal: TensorFoldRefusal): string {
     case 'driver':
       return 'install the newer driver, then /tensorfold again'
     case 'family':
+    case 'checkpoint':
       return 'choose a checkpoint TensorFold serves'
     case 'exited':
     case 'other':
