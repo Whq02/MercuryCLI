@@ -9,27 +9,26 @@ import { startService, stopService, waitForReady } from '../../tools/engines/pro
 import type { ServiceSpec } from '../../tools/engines/project-services/contracts.js'
 import { probeLlamaCpp } from '../roads/local/localDiscovery.js'
 import type { OwnerKey } from '../../engine/run-owner/ownerKey.js'
-import { ggufModelName, type GgufModel } from './ggufModels.js'
-import { forgetGgufServer, rememberGgufServer } from './ggufServers.js'
+import { GGUF_LAZY_TENSOR } from './ggufFit.js'
+import { ggufDefaultChoice, ggufModelName, ggufPlanOf, type GgufChoice, type GgufModel } from './ggufModels.js'
+import { forgetGgufServer, ggufServiceOf, rememberGgufServer } from './ggufServers.js'
+import { llamaEngineCandidates, llamaServerPaths, type LlamaEngine } from './llamaEngine.js'
 import { resolveSetupIo } from './setupIo.js'
 import type { SetupIo } from './setupTypes.js'
-import { executableName } from '../../platform/host-os/programs.js'
 
-export interface GgufServerIo extends SetupIo { cwd?: string; port?: number; owner?: OwnerKey; serverCommand?: string; serverArgs?: string[]; availableMemory?: () => Promise<number> }
+export const GGUF_IDLE_SECONDS = 900
+const GGUF_SAMPLING_FLAGS: ReadonlyArray<readonly [string, string]> = [['temp', '--temp'], ['top_p', '--top-p'], ['top_k', '--top-k'], ['min_p', '--min-p']]
+export interface GgufServerIo extends SetupIo { cwd?: string; port?: number; owner?: OwnerKey; serverCommand?: string; serverArgs?: string[]; availableMemory?: () => Promise<number>; engine?: LlamaEngine }
 export async function findLlamaServer(seam: GgufServerIo = {}): Promise<string | undefined> {
   if (seam.serverCommand) return seam.serverCommand
-  const io = resolveSetupIo(seam)
-  const built = join(io.home, '.local', 'share', 'mercury-host', 'runtime', 'llama.cpp', 'build', 'bin', executableName('llama-server', io.platform))
-  if (io.exists(built)) return built
-  const path = await io.which('llama-server')
-  if (path) return path
-  if (io.platform === 'darwin') for (const path of ['/opt/homebrew/bin/llama-server', '/usr/local/bin/llama-server']) if (io.exists(path)) return path
-  return undefined
+  return (await llamaServerPaths(seam))[0]?.path
 }
-async function llamaBinary(seam: GgufServerIo = {}): Promise<string> {
+async function engineOf(seam: GgufServerIo): Promise<{ command: string; flags: ReadonlySet<string> }> {
+  const engine = seam.engine ?? (await llamaEngineCandidates(seam))[0]
+  if (engine !== undefined) return { command: engine.path, flags: engine.flags }
   const found = await findLlamaServer(seam)
-  if (found) return found
-  throw new Error('Install llama.cpp, then open /localsetup again. On macOS: brew install llama.cpp.')
+  if (found) return { command: found, flags: new Set() }
+  throw new Error('No llama.cpp on this machine: open /localsetup and pick the model; its engine line fetches llama.cpp or takes one you name.')
 }
 export async function availableGgufMemory(seam: GgufServerIo): Promise<number> {
   if (seam.availableMemory) return seam.availableMemory()
@@ -43,12 +42,47 @@ export async function availableGgufMemory(seam: GgufServerIo): Promise<number> {
   }
   return freemem()
 }
-export async function ggufServerPlan(model: GgufModel, folder: string, seam: GgufServerIo): Promise<ServiceSpec> {
-  if (!model.fit?.fits) throw new Error(model.error ?? 'This model does not fit. Choose another file or free memory.')
-  const directory = bankModelPath(folder, model.recipe)
+const flagNumber = (value: number): string => String(Number(value.toFixed(4)))
+function ggufSamplingArgs(model: GgufModel, flags: ReadonlySet<string>): string[] {
+  const kv = model.header?.kv ?? {}
+  return GGUF_SAMPLING_FLAGS.flatMap(([key, flag]) => {
+    const value = kv['general.sampling.' + key]
+    return typeof value === 'number' && Number.isFinite(value) && flags.has(flag) ? [flag, flagNumber(value)] : []
+  })
+}
+export async function ggufServerPlan(model: GgufModel, folder: string, seam: GgufServerIo, choice: GgufChoice | undefined = ggufDefaultChoice(model)): Promise<ServiceSpec> {
+  const plan = ggufPlanOf(model, choice)
+  if (plan === undefined || !plan.fits) throw new Error(model.error ?? 'This model does not fit. Choose another file or free memory.')
+  const directory = model.folder ?? bankModelPath(folder, model.recipe)
   const port = seam.port ?? 8080
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Choose a port from 1024 to 65535.')
-  return { name: 'local-gguf', command: await llamaBinary(seam), args: [...(seam.serverArgs ?? []), '--model', join(directory, model.recipe.weightFile!), ...(model.recipe.mmproj ? ['--mmproj', join(directory, model.recipe.mmproj)] : []), '--alias', ggufModelName(model.recipe), '--host', '127.0.0.1', '--port', String(port), '--jinja', ...(model.recipe.chatTemplateFile ? ['--chat-template-file', join(directory, model.recipe.chatTemplateFile)] : []), ...(model.header?.tensors.some(name => /\.nextn\.eh_proj\.weight$/.test(name)) ? ['--spec-type', 'draft-mtp'] : []), '--n-gpu-layers', 'all', '--ctx-size', String(model.fit.window), '--parallel', '1', '--flash-attn', 'on', '--cache-type-k', 'f16', '--cache-type-v', 'f16'], cwd: seam.cwd ?? getCwd(), lifecycle: 'project', readiness: [{ kind: 'http', url: 'http://127.0.0.1:' + port + '/health' }], readinessMode: 'all', restart: 'never' }
+  const { command, flags } = await engineOf(seam)
+  const asBefore = model.derived !== undefined && choice?.kind === 'today'
+  const derived = model.derived !== undefined && choice?.kind === 'derived'
+  const draft = !derived && model.header?.tensors.some(name => /\.nextn\.eh_proj\.weight$/.test(name)) === true
+  const lazy = derived && model.derived!.lazyTable && flags.has('--override-tensor')
+  return {
+    name: 'local-gguf',
+    command,
+    args: [
+      ...(seam.serverArgs ?? []),
+      '--model', join(directory, model.recipe.weightFile!),
+      ...(model.recipe.mmproj ? ['--mmproj', join(directory, model.recipe.mmproj)] : []),
+      '--alias', ggufModelName(model.recipe), '--host', '127.0.0.1', '--port', String(port), '--jinja',
+      ...(model.recipe.chatTemplateFile ? ['--chat-template-file', join(directory, model.recipe.chatTemplateFile)] : []),
+      ...(draft ? ['--spec-type', 'draft-mtp'] : []),
+      '--n-gpu-layers', 'all', '--ctx-size', String(plan.window), '--parallel', '1', '--flash-attn', 'on',
+      '--cache-type-k', plan.cache, '--cache-type-v', plan.cache,
+      ...(lazy ? ['--override-tensor', GGUF_LAZY_TENSOR + '=CPU', ...(flags.has('--load-mode') ? ['--load-mode', 'mmap'] : []), ...(flags.has('--lazy-mode') ? ['--lazy-mode', 'on'] : [])] : []),
+      ...(asBefore ? [] : ggufSamplingArgs(model, flags)),
+      ...(!asBefore && flags.has('--sleep-idle-seconds') ? ['--sleep-idle-seconds', String(GGUF_IDLE_SECONDS)] : []),
+    ],
+    cwd: seam.cwd ?? getCwd(),
+    lifecycle: 'project',
+    readiness: [{ kind: 'http', url: 'http://127.0.0.1:' + port + '/health' }],
+    readinessMode: 'all',
+    restart: 'never',
+  }
 }
 async function requireFreePort(port: number): Promise<void> {
   await new Promise<void>((resolve, reject) => {
@@ -57,11 +91,20 @@ async function requireFreePort(port: number): Promise<void> {
     server.listen(port, '127.0.0.1', () => server.close(error => error ? reject(error) : resolve()))
   })
 }
-export async function startGgufServer(model: GgufModel, spec: ServiceSpec, seam: GgufServerIo): Promise<{ root: string; stop: () => Promise<void> }> {
+export async function stopGgufServer(root: string): Promise<void> {
+  const service = ggufServiceOf(root)
+  if (service === undefined) throw new Error(`Mercury did not start the server at ${root}: stop it where it was started.`)
+  const stopped = await stopService(service.cwd, service.name)
+  if ('error' in stopped) throw new Error('Stop ' + service.name + ' with Service: ' + stopped.error)
+  forgetGgufServer(root)
+}
+export async function startGgufServer(model: GgufModel, spec: ServiceSpec, seam: GgufServerIo, choice: GgufChoice | undefined = ggufDefaultChoice(model)): Promise<{ root: string; stop: () => Promise<void> }> {
   const io = resolveSetupIo(seam)
   io.signal?.throwIfAborted()
+  const plan = ggufPlanOf(model, choice)
+  if (plan === undefined) throw new Error(model.error ?? 'This model does not fit. Choose another file or free memory.')
   const available = await availableGgufMemory(seam)
-  if (available < model.fit!.totalBytes) throw new Error(gibWords(model.fit!.totalBytes) + ' needed · ' + gibWords(available) + ' available. Free memory, then retry.')
+  if (available < plan.needBytes) throw new Error(gibWords(plan.needBytes) + ' needed · ' + gibWords(available) + ' available. Free memory, then retry.')
   const port = Number(spec.args[spec.args.indexOf('--port') + 1])
   await requireFreePort(port)
   io.signal?.throwIfAborted()
@@ -84,8 +127,8 @@ export async function startGgufServer(model: GgufModel, spec: ServiceSpec, seam:
     }
     const server = await probeLlamaCpp(root, { fetchImpl: io.fetchImpl, signal: io.signal })
     const served = server?.models.find(row => row.id === ggufModelName(model.recipe))
-    if (served?.contextWindow?.source !== 'served' || served.contextWindow.tokens !== model.fit!.window) throw new Error('llama-server did not serve the selected model and context.')
-    rememberGgufServer(root)
+    if (served?.contextWindow?.source !== 'served' || served.contextWindow.tokens !== plan.window) throw new Error('llama-server did not serve the selected model and context.')
+    rememberGgufServer(root, { cwd: spec.cwd, name: spec.name })
     return { root, stop }
   } catch (error) { await stop(); throw error }
 }
