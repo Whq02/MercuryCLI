@@ -119,7 +119,9 @@ try {
   }
   const screens: string[] = []
   const seen = () => { screens.push(mounted!.screen()); return mounted!.screen().replace(/[│\s]+/g, ' ') }
-  popup.openSettingsPopup(llmHostPopupRequest(road)); await until('Which model?'); await choose('Qwen3.8-27B'); await until('WEIGHTS')
+  popup.openSettingsPopup(llmHostPopupRequest(road)); await until('❯'); mounted.push('q'); await until('/ q'); mounted.push('wen3.8-27b')
+  assert.ok(await waitFor(() => (mounted!.lines().find(line => line.includes('❯')) ?? '').includes('Qwen3.8-27B'), 5000), 'the search lands on Qwen3.8-27B\n' + mounted.screen())
+  mounted.push(KEY.enter); await until('WEIGHTS')
   await choose('Connect Modal'); await until('Create a token at https://modal.com/settings/tokens')
   check('the attach card says where to make the token and what to paste', seen().includes('Create a token at https://modal.com/settings/tokens. Paste its ID (ak-…) and secret (as-…) together; Modal shows the secret once.'))
   mounted.push('\x1b[200~' + exportLines + '\x1b[201~'); await waitFor(() => false, 300); seen(); mounted.push(KEY.enter)
