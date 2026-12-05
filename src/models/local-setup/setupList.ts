@@ -55,7 +55,7 @@ const sum = (rows: readonly { recipe: HostRecipe }[]): number => rows.reduce((to
 export async function readSetupMachine(seam: GgufSetupIo = {}): Promise<SetupMachine> {
   const io = resolveSetupIo(seam)
   const available = await availableGgufMemory(seam)
-  const machine = seam.machine ?? (await readGgufMachine(io.platform, io.totalMemoryBytes, available))
+  const machine = seam.machine ?? (await readGgufMachine(io.platform, io.totalMemoryBytes))
   const engines = await llamaEngineCandidates(seam)
   const ollama = await findOllamaInstall(seam)
   const best = [...engines].sort((a, b) => (b.build ?? 0) - (a.build ?? 0))[0]

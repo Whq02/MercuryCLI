@@ -198,13 +198,14 @@ export function ggufFitRowWords(fit: GgufFit): string {
   return `fits at ${window} ${GGUF_CACHE_WORDS[fit.chosen.cache]} · ${ggufWindowWords(fit.next.window)} needs ${gibWords(fit.next.needBytes - fit.limitBytes)} more`
 }
 
-export async function readGgufMachine(platform: NodeJS.Platform, totalBytes: number, availableBytes: number, io: MachineIo = {}): Promise<GgufMachine> {
+export async function readGgufMachine(platform: NodeJS.Platform, totalBytes: number, io: MachineIo = {}): Promise<GgufMachine> {
   if (platform === 'darwin' || platform === 'linux') {
     const truth = await readTensorFoldMachineTruth({ ...io, platform, ramBytes: totalBytes })
     if (truth.usableSource === 'metal') return { limitBytes: truth.usableBytes, source: "Metal's working set" }
     if (truth.usableSource === 'wired-limit') return { limitBytes: truth.usableBytes, source: 'iogpu.wired_limit_mb' }
     if (truth.usableSource === 'cuda') return { limitBytes: truth.usableBytes, source: `${truth.chip}'s memory` }
   }
-  const today = defaultMachineTruth(platform, totalBytes, availableBytes)
+  if (platform !== 'darwin') return { limitBytes: totalBytes, source: 'total memory (no GPU reading)' }
+  const today = defaultMachineTruth(platform, totalBytes)
   return { limitBytes: today.usableMemoryBytes, source: today.usableSource }
 }

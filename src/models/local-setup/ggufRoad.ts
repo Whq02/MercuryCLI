@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import { passedOverAs } from '../../platform/errors/passedOver.js'
 import { flagPair } from '../../platform/substrate/flagRegistry.js'
 import { bankFolder, bankFree, bankModelPath, bankState, bytesWords, shortFolder, verifyBank } from '../hosting/bank.js'
 import { pullIntoBank } from '../hosting/bankPull.js'
@@ -51,6 +52,7 @@ const SETUP_USE_VALUE = 'use:'
 const SETUP_LINUX_ENGINE_WORDS = `install llama.cpp ${LLAMACPP_RELEASE.build} or newer for your GPU from github.com/ggml-org/llama.cpp (no one build suits every Linux GPU), then look again`
 
 const idleWords = `sleeps after ${GGUF_IDLE_SECONDS / 60} minutes idle`
+const roomWords = (needBytes: number, freeBytes: number): string => `needs ${gibWords(needBytes)}, ${gibWords(freeBytes)} free now · other apps make room`
 const waiting: Readonly<Record<SetupLine, string>> = { model: 'reading the file', engine: 'finding a llama.cpp that loads it', window: 'from the fit', start: 'serves on 127.0.0.1', prove: 'one turn that reads a file with a tool' }
 
 function windowChoiceWords(model: GgufModel, choice: GgufChoice): { words: string; short: string } {
@@ -103,7 +105,7 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
     }
     for (const at of SETUP_LINES) yield line(at, 'waiting', waiting[at])
     const folder = bankFolder() ?? join(io.home, 'mercury-model-bank')
-    const machine = seam.machine ?? (await readGgufMachine(io.platform, io.totalMemoryBytes, await availableGgufMemory(seam)))
+    const machine = seam.machine ?? (await readGgufMachine(io.platform, io.totalMemoryBytes))
     let recipe: HostRecipe = pick.kind === 'bank' ? pick.recipe : pick.kind === 'found' ? pick.found.recipe : pick.model.recipe
     if (pick.kind === 'hub' && pick.projectors.length > 1) {
       const choices = pick.projectors.map(file => ({ value: file.path, words: `${file.path} · ${bytesWords(file.size)}` }))
@@ -240,7 +242,8 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
     current = 'start'
     const serverSeam: GgufServerIo = { ...seam, signal, engine }
     const spec = await ggufServerPlan(model, folder, serverSeam, picked)
-    yield line('start', 'running', `starting on 127.0.0.1:${port}${idles ? ', ' + idleWords : ''}`)
+    const free = await availableGgufMemory(seam).catch(passedOverAs(undefined))
+    yield line('start', 'running', free !== undefined && free < plan.needBytes ? roomWords(plan.needBytes, free) : `starting on 127.0.0.1:${port}${idles ? ', ' + idleWords : ''}`)
     let restarts = 0
     let gpuMemory = false
     for (;;) {
@@ -252,7 +255,7 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
       if (restarts === GGUF_RECOVERY_PAUSES_MS.length) {
         const index = picked.kind === 'derived' ? model.derived!.options.indexOf(picked.option) : -1
         const smaller = index >= 0 ? model.derived!.options[index + 1] : undefined
-        throw new Error(ggufGaveUpWords(restarts + 1, smaller !== undefined ? ggufOptionWords(smaller) : undefined))
+        throw new Error(ggufGaveUpWords(windowChoiceWords(model, picked).words, plan.needBytes, restarts + 1, smaller !== undefined ? windowChoiceWords(model, { kind: 'derived', option: smaller }).words : undefined))
       }
       const pause = GGUF_RECOVERY_PAUSES_MS[restarts]!
       restarts++
