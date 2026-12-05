@@ -25,11 +25,23 @@ import { storeMoonshotApiKeyLogin } from '../../../models/roads/moonshot/moonsho
 import { storeHuggingfaceTokenLogin } from '../../../models/roads/huggingface/huggingfaceLogin.js';
 import { storeOpenrouterApiKeyLogin } from '../../../models/roads/openrouter/openrouterLogin.js';
 import { storeGeminiApiKeyLogin } from '../../../models/roads/gemini/geminiLogin.js';
-import { keyLegGuardOpts, type FaceKeyLegId } from './pickLines.js';
+import { askKeyPage } from '../../../models/sign-in/flow-cards/keyPage.js';
+import { keyLegGuardOpts, keyPageIdOfLeg, type FaceKeyLegId } from './pickLines.js';
 import type { LoginsFlowContext } from './context.js';
 
+export function showKeyLeg(ctx: LoginsFlowContext, leg: FaceKeyLegId): void {
+  const pageId = keyPageIdOfLeg(leg);
+  ctx.setFlow({ kind: 'key', leg, note: null, storing: false, ...(pageId !== null ? { page: 'asked' as const } : {}) });
+  if (pageId === null) return;
+  void askKeyPage(pageId).then(opened => {
+    if (opened) ctx.setFlow(current => (current?.kind === 'key' && current.leg === leg && current.page === 'asked' ? { ...current, page: 'opened' } : current));
+  });
+}
+
 export function submitKeyOf(ctx: LoginsFlowContext, leg: FaceKeyLegId, raw: string): void {
-  const { flowRef, anthropicKeyDraft, anthropicKeyRequest, xaiApiReceipt, mistralApiReceipt, setFlow, setDraft } = ctx;
+  const { flowRef, anthropicKeyDraft, anthropicKeyRequest, xaiApiReceipt, mistralApiReceipt, setDraft } = ctx;
+  const page = flowRef.current?.kind === 'key' && flowRef.current.leg === leg ? flowRef.current.page : undefined;
+  const setFlow: LoginsFlowContext['setFlow'] = next => ctx.setFlow(typeof next !== 'function' && next?.kind === 'key' && next.leg === leg && page !== undefined ? { ...next, page } : next);
   const value = raw.trim();
   if (leg === 'anthropic-key' || leg === 'anthropic-workspace') {
     if (!value || anthropicKeyRequest.current) return;
@@ -47,14 +59,14 @@ export function submitKeyOf(ctx: LoginsFlowContext, leg: FaceKeyLegId, raw: stri
       } else if (outcome.needsWorkspace) {
         anthropicKeyDraft.current = key;
         setDraft('');
-        setFlow({ kind: 'key', leg: 'anthropic-workspace', note: null, storing: false });
+        showKeyLeg(ctx, 'anthropic-workspace');
       } else setFlow({ kind: 'key', leg, note: outcome.receipt, storing: false });
     });
     return;
   }
   if (!value) {
     if (leg === 'xai-management') setFlow({ kind: 'receipt', receipt: `${xaiApiReceipt.current} Management key unchanged; /logins xai adds it later.`, ok: true });
-    else if (leg === 'xai' && resolveXaiApiKey()) setFlow({ kind: 'key', leg: 'xai-management', note: null, storing: false });
+    else if (leg === 'xai' && resolveXaiApiKey()) showKeyLeg(ctx, 'xai-management');
     else if (leg === 'mistral-admin') setFlow({ kind: 'receipt', receipt: `${mistralApiReceipt.current} Admin API key unchanged; /logins mistral adds it later.`, ok: true });
     return;
   }
@@ -73,10 +85,10 @@ export function submitKeyOf(ctx: LoginsFlowContext, leg: FaceKeyLegId, raw: stri
     setDraft('');
     if (leg === 'xai') {
       xaiApiReceipt.current = outcome.receipt;
-      setFlow({ kind: 'key', leg: 'xai-management', note: null, storing: false });
+      showKeyLeg(ctx, 'xai-management');
     } else if (leg === 'mistral') {
       mistralApiReceipt.current = outcome.receipt;
-      setFlow({ kind: 'key', leg: 'mistral-admin', note: null, storing: false });
+      showKeyLeg(ctx, 'mistral-admin');
     } else setFlow({ kind: 'receipt', receipt: leg === 'xai-management' ? `${xaiApiReceipt.current} ${outcome.receipt}` : leg === 'mistral-admin' ? `${mistralApiReceipt.current} ${outcome.receipt}` : outcome.receipt, ok: outcome.ok });
   };
   if (leg.startsWith('compat/')) void storeCompatApiKeyLogin(leg.slice(7), value).then(settle);

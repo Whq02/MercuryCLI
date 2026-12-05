@@ -12,7 +12,7 @@ import { storeXaiApiKeyLogin, storeXaiManagementKeyLogin } from '../../roads/xai
 import { resolveXaiApiKey } from '../../roads/xai/xaiAccounts.js'
 import { XAI_MANAGEMENT_KEY_PAGE } from '../../roads/xai/xaiUsageState.js'
 import { keyPasteGuardNote } from '../../../screen/widgets/faces/keyPasteGuards.js'
-import { keyPageLine } from './loginFamilyRows.js'
+import { useKeyPageLine } from './keyPage.js'
 import { KeyCardTitle } from './KeyCardTitle.js'
 import { usePopupCompact } from '../../../screen/overlays/popupFormContext.js'
 
@@ -26,6 +26,7 @@ export function XaiConnect({
   const tokens = useMercuryTokens()
   const { compact } = usePopupCompact()
   const [step, setStep] = useState<'choice' | 'device' | 'api' | 'management'>('choice')
+  const pageLine = useKeyPageLine(step === 'api' ? 'xai' : step === 'management' ? 'xai-management' : null)
   const [event, setEvent] = useState<XaiDeviceLoginEvent>({ phase: 'starting' })
   const cancelled = useRef(false)
   useLoad(signal => {
@@ -104,7 +105,7 @@ export function XaiConnect({
       ) : (
         <KeyCardTitle family="xai" short="xAI key">Connect xAI — API key</KeyCardTitle>
       )}
-      {compact ? null : <Text>{management ? XAI_MANAGEMENT_KEY_PAGE : keyPageLine('xai')}</Text>}
+      {compact ? null : <Text>{pageLine}</Text>}
       {compact ? null : <Text>{management
         ? 'Needs Management Keys Read + Write permission in the console. Stored auth-scoped (mode 600); XAI_MANAGEMENT_API_KEY wins.'
         : 'Stored auth-scoped (mode 600), never logged; XAI_API_KEY wins. An optional management key follows for /usage.'}</Text>}

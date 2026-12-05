@@ -65,10 +65,10 @@ const WAY_OUT: Record<'pick' | 'key', string> = { pick: 'esc — back to the ros
 const isKeyOnly = (family: Family): family is 'deepseek' | 'mistral' | 'nous' | 'zen' | 'minimax' | 'together' | 'cohere' | 'groq' | 'melious' | 'cerebras' | 'fireworks' | 'qwen' | 'bedrock' => family === 'deepseek' || family === 'mistral' || family === 'nous' || family === 'zen' || family === 'minimax' || family === 'together' || family === 'cohere' || family === 'groq' || family === 'melious' || family === 'cerebras' || family === 'fireworks' || family === 'qwen' || family === 'bedrock'
 const cardKind = (family: Family): 'pick' | 'key' => (isKeyOnly(family) ? 'key' : 'pick')
 const cardLines = (family: Family): string[] =>
-  isKeyOnly(family) ? screen.keyPromptPaneLines(family, null, 0, false) : screen.loginsPickPaneLines(family)
+  isKeyOnly(family) ? screen.keyPromptPaneLines(family, null, 0, false, undefined, 'asked') : screen.loginsPickPaneLines(family)
 const cardFlow = (family: Family) =>
   isKeyOnly(family)
-    ? { kind: 'key' as const, leg: family, note: null, draftLen: 0, storing: false }
+    ? { kind: 'key' as const, leg: family, note: null, draftLen: 0, storing: false, page: 'asked' as const }
     : { kind: 'pick' as const, pick: family, pickSel: 0 }
 
 t.section('§1 — ONE OWNER: the family-row owner spells every key page once; the guide and the line derive from it')

@@ -5,7 +5,7 @@ import TextInput from '../../../screen/composer/text-input/TextInput.js'
 import { useMercuryTokens } from '../../../screen/widgets/useMercuryTokens.js'
 import { storeZenApiKeyLogin } from '../../roads/zen/zenLogin.js'
 import { keyPasteGuardNote } from '../../../screen/widgets/faces/keyPasteGuards.js'
-import { keyPageLine } from './loginFamilyRows.js'
+import { useKeyPageLine } from './keyPage.js'
 import { KeyCardTitle } from './KeyCardTitle.js'
 import { usePopupCompact } from '../../../screen/overlays/popupFormContext.js'
 
@@ -18,6 +18,7 @@ export function ZenConnect({ onResult, onBack }: {
 }): React.ReactNode {
   const tokens = useMercuryTokens()
   const { compact } = usePopupCompact()
+  const pageLine = useKeyPageLine('zen')
   const [value, setValue] = useState('')
   const [cursor, setCursor] = useState(0)
   const [note, setNote] = useState<string | null>(null)
@@ -38,7 +39,7 @@ export function ZenConnect({ onResult, onBack }: {
   return (
     <Box flexDirection="column" gap={compact ? 0 : 1} paddingX={compact ? 0 : 1}>
       <KeyCardTitle family="zen" short="Zen key">Connect OpenCode Zen — API key</KeyCardTitle>
-      {compact ? null : <Text>{keyPageLine('zen')}</Text>}
+      {compact ? null : <Text>{pageLine}</Text>}
       {compact ? null : <Text>{ZEN_CONNECT_BILLING_LINE}</Text>}
       {compact ? null : <Text>{ZEN_CONNECT_STORE_LINE}</Text>}
       <Box>

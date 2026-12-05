@@ -34,7 +34,7 @@ try {
   check('the only credential spelling is the API key, redacted by its prefix', JSON.stringify(PROVIDER_CREDENTIAL_ENV_VARS.nous) === JSON.stringify(['NOUS_API_KEY']) && PROVIDER_CREDENTIAL_VALUE_SHAPES.nous?.marker === '[REDACTED_NOUS_KEY]')
   const row = loginFamilyRows({ engineLegs: true }).find(row => row.value === 'nous')
   check('the sign-in row names the Portal, the account sign-in and the API-key road', row?.label === 'Nous Portal — sign-in or API key' && keyPageLine('nous').includes('portal.nousresearch.com'))
-  check('the face says the key bills the Portal account and names the env precedence', keyLegTitle('nous') === 'Nous Portal API key' && keyLegStoreLine('nous').includes('NOUS_API_KEY wins over the store') && keyPromptPaneLines('nous', null, 8, false).join(' ').includes('portal.nousresearch.com'))
+  check('the face says the key bills the Portal account and names the env precedence', keyLegTitle('nous') === 'Nous Portal API key' && keyLegStoreLine('nous').includes('NOUS_API_KEY wins over the store') && keyPromptPaneLines('nous', null, 8, false, undefined, 'asked').join(' ').includes('portal.nousresearch.com'))
   const signedOut = getModelOptions().filter(option => option.group === NOUS_MODEL_GROUP)
   check('signed out, the group is one action row that runs /logins nous and no invented model', signedOut.length === 1 && signedOut[0]?.value === NOUS_CONNECT_OPTION_VALUE && signedOut[0].description.includes('/logins nous') && getNousAvailability().state === 'disabled')
   process.env.NOUS_API_KEY = 'sk-nous-fixture-presence-only-0123456789'

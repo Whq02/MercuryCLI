@@ -458,6 +458,96 @@ try {
   const consoleMark = { ...pointed, pointer: '>' }
   const marks = ([[120, 40], [80, 24], [64, 20], [40, 10]] as const).map(([cols, rows]) => [`${cols}x${rows}`, plainCore.composeBootMenu(cols, rows, consoleMark).lines.join('\n')] as const)
   check('where the console lacks ❯ the list draws the fallback mark at every tier and never ❯', marks.every(([, text]) => text.includes('> ') && !text.includes('❯')), marks.filter(([, text]) => text.includes('❯') || !text.includes('> ')).map(([at]) => at).join(', '))
+
+  console.log("\n11 · a built-in provider's key step asks the door for its key page, and the card says only what happened")
+  const { keyPageLine, KEY_PAGES } = await import('../../src/models/sign-in/flow-cards/loginFamilyRows.js')
+  const pageAddress = (id: keyof typeof KEY_PAGES | 'xai-management'): string => id === 'xai-management' ? 'https://console.x.ai/team/default/management-keys' : `https://${KEY_PAGES[id]}`
+  const { loginsPickOptions } = await import('../../src/screen/boot-face/BootLoginsScreen.js')
+  type LegWalk = { family: string; pick?: string; row?: string; page: keyof typeof KEY_PAGES }
+  const legs: LegWalk[] = [
+    ...(['deepseek', 'mistral', 'zen', 'minimax', 'together', 'cohere', 'groq', 'melious', 'cerebras', 'fireworks', 'qwen', 'bedrock'] as const).map(family => ({ family, page: family })),
+    { family: 'openai', pick: 'openai', row: 'key', page: 'openai' },
+    { family: 'xai', pick: 'xai', row: 'key', page: 'xai' },
+    { family: 'nous', pick: 'nous', row: 'key', page: 'nous' },
+    { family: 'orcarouter', pick: 'orcarouter', row: 'key', page: 'orcarouter' },
+    { family: 'meta', pick: 'meta', row: 'key', page: 'meta' },
+    { family: 'zai', pick: 'zai', row: 'general', page: 'zai' },
+    { family: 'moonshot', pick: 'moonshot', row: 'key', page: 'moonshot' },
+    { family: 'huggingface', pick: 'huggingface', row: 'token', page: 'huggingface' },
+    { family: 'openrouter', pick: 'openrouter', row: 'key', page: 'openrouter' },
+  ]
+  const openOn = async (faceName: 'chat popup' | 'boot face', focus: string) => faceName === 'chat popup' ? await chatOn(focus) : await mountOffscreen(shell(React.createElement(BootLoginsScreen as never, { onClose: () => {}, family: focus, fullScene: { columns: 120, rows: 40 } })), 120, 40)
+  const closeOn = (faceName: 'chat popup' | 'boot face', mounted: { unmount: () => void }) => { if (faceName === 'chat popup') popupStore.closeSettingsPopup(); mounted.unmount() }
+  const toKeyStep = async (mounted: { push: (data: string) => void }, leg: LegWalk) => {
+    mounted.push(KEY.enter)
+    await painted(150)
+    if (leg.pick === undefined) return
+    const at = loginsPickOptions(leg.pick as never).findIndex(option => option.value === leg.row)
+    for (let step = 0; step < at; step++) { mounted.push(KEY.down); await painted(60) }
+    mounted.push(KEY.enter)
+    await painted(150)
+  }
+  const deepseekOpened = `${KEY_PAGES.deepseek} is open in your browser: sign in, API Keys, create, paste it here.`
+  const deepseekToday = keyPageLine('deepseek')
+  for (const faceName of ['chat popup', 'boot face'] as const) {
+    const flat = faceName === 'chat popup' ? flatPopup : flatPane
+    doorAsked.length = 0
+    doorOpens = true
+    const deepseek = await openOn(faceName, 'deepseek')
+    try {
+      await waitFor(() => /[❯▸] *DeepSeek — API key/.test(deepseek.screen()), 3000)
+      check(`${faceName}: the menu asks the door for nothing`, doorAsked.length === 0, doorAsked.join(', '))
+      deepseek.push(KEY.enter)
+      check(`${faceName}: Enter on DeepSeek asks the door once, for DeepSeek's key page`, await asked(1) && doorAsked[0] === pageAddress('deepseek'), doorAsked.join(', '))
+      check(`${faceName}: the door opened it, so the card says the page is open and keeps the leg's steps`, await waitFor(() => flat(deepseek.screen()).includes(deepseekOpened), 3000) && !flat(deepseek.screen()).includes(deepseekToday.slice(0, 30)), flat(deepseek.screen()))
+      deepseek.push(KEY.esc)
+      await waitFor(() => !flat(deepseek.screen()).includes('is open in your browser'), 3000)
+      await painted(120)
+      doorOpens = false
+      deepseek.push(KEY.enter)
+      check(`${faceName}: Esc and Enter again asks the door again`, await asked(2) && doorAsked[1] === pageAddress('deepseek'), doorAsked.join(', '))
+      check(`${faceName}: with the door answering false the card reads today's line and claims nothing`, await waitFor(() => flat(deepseek.screen()).includes(deepseekToday.slice(0, 30)), 3000) && !flat(deepseek.screen()).includes('open in your browser'), flat(deepseek.screen()))
+    } finally { closeOn(faceName, deepseek) }
+    doorAsked.length = 0
+    doorOpens = false
+    const openai = await openOn(faceName, 'openai')
+    try {
+      await waitFor(() => /[❯▸] *OpenAI — ChatGPT/.test(openai.screen()), 3000)
+      openai.push(KEY.enter)
+      await painted(200)
+      check(`${faceName}: OpenAI's pick asks the door nothing`, await asked(0), doorAsked.join(', '))
+      openai.push(KEY.down)
+      await painted(80)
+      openai.push(KEY.enter)
+      check(`${faceName}: its API-key step asks once, for OpenAI's key page`, await asked(1) && doorAsked[0] === pageAddress('openai'), doorAsked.join(', '))
+    } finally { closeOn(faceName, openai) }
+    const wrong: string[] = []
+    for (const leg of legs) {
+      doorAsked.length = 0
+      const mounted = await openOn(faceName, leg.family)
+      try {
+        await painted(250)
+        await toKeyStep(mounted, leg)
+        await waitFor(() => doorAsked.length > 0, 2000)
+        await painted(120)
+        if (doorAsked.join() !== pageAddress(leg.page)) wrong.push(`${leg.family}: ${doorAsked.join(', ') || 'nothing'}`)
+      } finally { closeOn(faceName, mounted) }
+    }
+    check(`${faceName}: each of the ${legs.length} legs that names a key page asked the door once, for exactly its page`, wrong.length === 0, wrong.join(' · '))
+    doorAsked.length = 0
+    const management = await openOn(faceName, 'xai')
+    try {
+      await painted(250)
+      await toKeyStep(management, { family: 'xai', pick: 'xai', row: 'key', page: 'xai' })
+      await asked(1)
+      process.env.XAI_API_KEY = 'proof-xai-key-standing'
+      management.push(KEY.enter)
+      check(`${faceName}: xAI's management step asks for its own page`, await asked(2) && doorAsked[1] === pageAddress('xai-management'), doorAsked.join(', '))
+    } finally {
+      delete process.env.XAI_API_KEY
+      closeOn(faceName, management)
+    }
+  }
 } finally {
   globalThis.fetch = fetchBefore
   server.stop(true)

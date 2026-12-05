@@ -19,7 +19,7 @@ import {
   storeOpenrouterApiKeyLogin,
 } from '../../roads/openrouter/openrouterLogin.js'
 import { keyPasteGuardNote } from '../../../screen/widgets/faces/keyPasteGuards.js'
-import { keyPageLine } from './loginFamilyRows.js'
+import { useKeyPageLine } from './keyPage.js'
 import { KeyCardTitle } from './KeyCardTitle.js'
 import { usePopupCompact } from '../../../screen/overlays/popupFormContext.js'
 
@@ -193,6 +193,7 @@ function OpenrouterKeyLeg({
   onResult: (receipt: string, ok?: boolean) => void
 }): React.ReactNode {
   const tokens = useMercuryTokens()
+  const pageLine = useKeyPageLine('openrouter')
   const { compact } = usePopupCompact()
   const [key, setKey] = useState('')
   const [cursor, setCursor] = useState(0)
@@ -218,7 +219,7 @@ function OpenrouterKeyLeg({
   }
   return (
     <Box flexDirection="column" gap={compact ? 0 : 1} paddingX={compact ? 0 : 1}>
-      {compact ? <KeyCardTitle family="openrouter">OpenRouter key</KeyCardTitle> : <Text>{keyPageLine('openrouter')}</Text>}
+      {compact ? <KeyCardTitle family="openrouter">OpenRouter key</KeyCardTitle> : <Text>{pageLine}</Text>}
       {compact ? null : (
         <Text>
           Paste your OpenRouter API key. Stored auth-scoped (mode 600), never logged; an

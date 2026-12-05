@@ -2,9 +2,7 @@ import { compatKeyEnvName } from '../../../models/roads/openaicompat/compatAccou
 import { ANTHROPIC_WORKSPACE_PROMPT } from '../../../models/roads/anthropic/anthropicWorkspace.js';
 import { zaiPlanLabel } from '../../../models/roads/zai/zaiLogin.js';
 import { XAI_CONNECT_ROWS } from '../../../models/roads/xai/xaiLogin.js';
-import { XAI_MANAGEMENT_KEY_PAGE } from '../../../models/roads/xai/xaiUsageState.js';
 import { liveMetaConnectFacts, metaConnectRows, type MetaConnectFacts } from '../../../models/roads/meta/metaLogin.js';
-import { MISTRAL_ADMIN_KEY_PAGE } from '../../../models/roads/mistral/mistralUsageState.js';
 import { NOUS_CONNECT_ROWS } from '../../../models/roads/nous/nousLogin.js';
 import { ORCAROUTER_CONNECT_ROWS } from '../../../models/roads/orcarouter/orcarouterLogin.js';
 import { QWEN_KEY_KINDS_SHORT } from '../../../models/roads/qwen/qwenLogin.js';
@@ -14,6 +12,7 @@ import { bedrockKeyStoreLine } from '../../../models/roads/bedrock/bedrockLogin.
 import { GEMINI_CONNECT_INTRO, GEMINI_KEY_BILLING_NOTE, geminiConnectRows, geminiKeyLegLines, liveGeminiConnectFacts, type GeminiConnectFacts, type GeminiGuideOpenState } from '../../../models/sign-in/gemini-connect/geminiConnectGuide.js';
 import { wrapPlain } from '../BootHealthScreen.js';
 import { anthropicArmPickRows, keyPageLine, openaiArmPickRows } from '../../../models/sign-in/flow-cards/loginFamilyRows.js';
+import { keyPageOf, type KeyPageId } from '../../../models/sign-in/flow-cards/keyPage.js';
 import { signInRowsInto } from '../../../models/sign-in/slot/rows.js';
 import { DETAIL_W } from './facts.js';
 import { wrapClauses, maskedDraftLine, wrapHard } from './anthropicLines.js';
@@ -335,21 +334,46 @@ export function keyLegGuardOpts(leg: FaceKeyLegId): { stores: string; looksLike?
   }
 }
 
-export function keyPromptPaneLines(leg: FaceKeyLegId, note: string | null, draftLen: number, storing: boolean, opened?: GeminiGuideOpenState): string[] {
+export type KeyPageAsk = 'asked' | 'opened';
+
+export function keyPageIdOfLeg(leg: FaceKeyLegId): KeyPageId | null {
+  switch (leg) {
+    case 'openai-key': return 'openai';
+    case 'zai-general':
+    case 'zai-coding': return 'zai';
+    case 'moonshot-key': return 'moonshot';
+    case 'hf-token': return 'huggingface';
+    case 'openrouter-key': return 'openrouter';
+    case 'deepseek':
+    case 'xai':
+    case 'xai-management':
+    case 'meta':
+    case 'mistral':
+    case 'mistral-admin':
+    case 'nous':
+    case 'zen':
+    case 'minimax':
+    case 'together':
+    case 'cohere':
+    case 'groq':
+    case 'melious':
+    case 'orcarouter':
+    case 'cerebras':
+    case 'fireworks':
+    case 'qwen':
+    case 'bedrock': return leg;
+    default: return null;
+  }
+}
+
+export function keyPromptPaneLines(leg: FaceKeyLegId, note: string | null, draftLen: number, storing: boolean, opened?: GeminiGuideOpenState, page?: KeyPageAsk): string[] {
   const lines: string[] = [keyLegTitle(leg)];
   if (leg === 'gemini-key') {
     const [, sentence, address] = geminiKeyLegLines(opened);
     lines.push(...wrapPlain(sentence!.text, DETAIL_W), ...wrapHard(address!.text, DETAIL_W), ...wrapPlain(GEMINI_KEY_BILLING_NOTE, DETAIL_W));
   }
-  if (leg === 'deepseek' && note === null) lines.push(...wrapClauses(keyPageLine('deepseek'), DETAIL_W));
-  if (leg === 'xai' && note === null) lines.push(...wrapClauses(keyPageLine('xai'), DETAIL_W));
-  if (leg === 'xai-management' && note === null) lines.push(...wrapPlain(XAI_MANAGEMENT_KEY_PAGE, DETAIL_W));
-  if (leg === 'meta' && note === null) lines.push(...wrapClauses(keyPageLine('meta'), DETAIL_W));
-  if (leg === 'mistral' && note === null) lines.push(...wrapClauses(keyPageLine('mistral'), DETAIL_W));
-  if (leg === 'mistral-admin' && note === null) lines.push(...wrapPlain(MISTRAL_ADMIN_KEY_PAGE, DETAIL_W));
-  if (leg === 'nous' && note === null) lines.push(...wrapClauses(keyPageLine('nous'), DETAIL_W));
-  if (leg === 'zen' && note === null) lines.push(...wrapClauses(keyPageLine('zen'), DETAIL_W));
-  if ((leg === 'minimax' || leg === 'together' || leg === 'cohere' || leg === 'groq' || leg === 'orcarouter' || leg === 'melious' || leg === 'cerebras' || leg === 'fireworks' || leg === 'qwen' || leg === 'bedrock') && note === null) lines.push(...wrapClauses(keyPageLine(leg), DETAIL_W));
+  const pageId = keyPageIdOfLeg(leg);
+  if (pageId !== null && page !== undefined && note === null) lines.push(...wrapClauses(keyPageOf(pageId).line(page === 'opened'), DETAIL_W));
   lines.push(...wrapPlain(keyLegStoreLine(leg), DETAIL_W));
   lines.push(maskedDraftLine(draftLen).replace('code:', leg === 'anthropic-workspace' ? 'workspace:' : 'key:'));
   if (note !== null) {

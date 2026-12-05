@@ -15,7 +15,7 @@ import {
   storeHuggingfaceTokenLogin,
 } from '../../roads/huggingface/huggingfaceLogin.js'
 import { keyPasteGuardNote } from '../../../screen/widgets/faces/keyPasteGuards.js'
-import { keyPageLine } from './loginFamilyRows.js'
+import { useKeyPageLine } from './keyPage.js'
 import { KeyCardTitle } from './KeyCardTitle.js'
 import { usePopupCompact } from '../../../screen/overlays/popupFormContext.js'
 
@@ -173,6 +173,7 @@ function HuggingfaceTokenLeg({
   onNote: (note: string | undefined) => void
 }): React.ReactNode {
   const tokens = useMercuryTokens()
+  const pageLine = useKeyPageLine('huggingface')
   const { compact } = usePopupCompact()
   const [value, setValue] = useState('')
   const [cursor, setCursor] = useState(0)
@@ -206,7 +207,7 @@ function HuggingfaceTokenLeg({
   }
   return (
     <Box flexDirection="column" gap={compact ? 0 : 1} paddingX={compact ? 0 : 1}>
-      {compact ? <KeyCardTitle family="huggingface">Hugging Face token</KeyCardTitle> : <Text>{keyPageLine('huggingface')}</Text>}
+      {compact ? <KeyCardTitle family="huggingface">Hugging Face token</KeyCardTitle> : <Text>{pageLine}</Text>}
       {compact ? null : (
         <Text>
           Paste a Hugging Face token with the Inference Providers permission. Stored auth-scoped (mode 600), never
