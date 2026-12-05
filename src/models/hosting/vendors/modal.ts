@@ -67,7 +67,7 @@ type ModalVolumeUse = { readonly users: ReadonlyMap<string, readonly string[]>; 
 export const modalVolumeUseWords = (use: ModalVolumeUse, name: string): { readonly row: string; readonly refusal?: string } => {
   const users = use.users.get(name) ?? []
   if (users.length) return { row: ' · used by server ' + users.join(', '), refusal: 'The Modal server ' + users.join(', ') + ' uses the Volume ' + name + '. Terminate it first; nothing was deleted.' }
-  if (use.unrecorded.length) return { row: ' · may be used by server ' + use.unrecorded.join(', '), refusal: 'Modal lists the Mercury server ' + use.unrecorded.join(', ') + ', which this profile has no record of, so Mercury cannot tell whether it uses the Volume ' + name + '; nothing was deleted.' }
+  if (use.unrecorded.length) return { row: ' · may be used by server ' + use.unrecorded.join(', '), refusal: 'Modal lists the Mercury server ' + use.unrecorded.join(', ') + ', and this profile cannot tell which Volume it uses. Terminate it in Machines I’m paying for, or delete the Volume ' + name + ' from the profile that rented it; nothing was deleted.' }
   return { row: '' }
 }
 const registryImage = (image: string): string => { const slash = image.indexOf('/'); const host = image.slice(0, Math.max(slash, 0)); return slash >= 0 && (host.includes('.') || host.includes(':') || host === 'localhost') ? image : 'docker.io/' + image }

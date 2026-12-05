@@ -221,7 +221,7 @@ try {
   await paidList()
   const strayList = seen()
   await choose('Modal Volume'); assert.ok(await waitFor(() => /nothing was deleted|Delete Modal Volume\?/.test(mounted!.screen().replace(/[│\s]+/g, ' ')), 20000), 'the Volume’s ↵ answers\n' + mounted.screen())
-  check('a Mercury server Modal lists with no record in this profile blocks the delete, named on the row and in the refusal', strayList.includes(volumeRow + ' · may be used by server ' + stray.id) && seen().includes('Modal lists the Mercury server ' + stray.id + ', which this profile has no record of, so Mercury cannot tell whether it uses the Volume ' + volume + '; nothing was deleted.') && modal.state.volumes.has(volume) && deletes() === 0, volumeWhere)
+  check('a Mercury server Modal lists with no record in this profile blocks the delete, named on the row and in the refusal', strayList.includes(volumeRow + ' · may be used by server ' + stray.id) && seen().includes('Modal lists the Mercury server ' + stray.id + ', and this profile cannot tell which Volume it uses. Terminate it in Machines I’m paying for, or delete the Volume ' + volume + ' from the profile that rented it; nothing was deleted.') && modal.state.volumes.has(volume) && deletes() === 0, volumeWhere)
   await closePopup(); await client.terminate(stray.id)
   const ghost = 'mercury-0dd0dd0d-0dd'
   writeHostRecord({ ...record, id: ghost, name: ghost, provider: undefined, status: 'TERMINATED', jobState: 'failed', step: 'pod no longer listed' })
