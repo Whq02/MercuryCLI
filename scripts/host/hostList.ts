@@ -53,7 +53,22 @@ export async function hostListPick(mounted: Mounted, list: () => LlmHostList | u
 
 export async function hostListOpen(mounted: Mounted, title: string): Promise<boolean> {
   if (!await hostListType(mounted, title)) return false
-  if (!await waitFor(() => cursorLine(mounted).includes(title), 5000)) return false
+  if (!await waitFor(() => frameLine(mounted).startsWith(title), 5000)) return false
+  mounted.push(KEY.enter)
+  return true
+}
+
+export async function hostListShown(mounted: Mounted, ms = 15000): Promise<boolean> {
+  return waitFor(() => /│\s+\/ /.test(searchLine(mounted)) && cursorLine(mounted) !== '' && !mounted.screen().includes('reading stock and prices'), ms)
+}
+
+export async function hostListAction(mounted: Mounted, group: string, name: string): Promise<boolean> {
+  const on = (): boolean => cursorLine(mounted).includes(name)
+  if (!await hostListFocus(mounted, on)) {
+    if (!await hostListFocus(mounted, () => cursorLine(mounted).includes(group + ' ·'))) return false
+    mounted.push(KEY.right)
+    if (!await hostListFocus(mounted, on)) return false
+  }
   mounted.push(KEY.enter)
   return true
 }

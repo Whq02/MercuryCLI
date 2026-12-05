@@ -105,7 +105,7 @@ try {
   const mount = async (columns: number, rows: number) => { width = columns; height = rows; mounted = await mountOffscreen(React.createElement(AppStateProvider, {}, React.createElement(ThemeProvider, {}, React.createElement(Box, { flexDirection: 'column', width, height }, React.createElement(SettingsPopupSlot)))), width, height) }
   const pods = /fixture-orphan|fixture-unlinked|7001/
   const outsideRunning = () => list()!.groups.filter(entry => entry.id !== 'host:running').flatMap(entry => entry.rows)
-  const watched = (id: string) => group(id)!.rows.some(entry => entry.dim === true && entry.weights === 'out of stock · ↵ watches')
+  const watched = (id: string) => group(id)!.rows.some(entry => entry.dim === true && entry.weights === 'out of stock')
   const running = (count: number) => waitFor(() => group('host:running')?.status.startsWith(count + ' models') === true, 15000)
 
   await mount(120, 40)

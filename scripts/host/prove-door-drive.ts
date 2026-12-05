@@ -138,7 +138,7 @@ try {
   await choose('Confirm $2.49/hr'); await heading('Machine controls')
   check('confirmation uses the existing create exactly once and queues setup', rp.state.creates === 1 && queued.length === 1 && readHostRecord(queued[0]!)?.jobState === 'queued' && readHostRecord(queued[0]!)?.recipe === 'qwen38-27b-rtx-pro-6000')
   await close()
-  open(); await listShown(); await pickRow('watch:', 'DeepSeek-V4.1')
+  open(); await listShown(); await pickRow('watch:', 'DeepSeek-V4.1'); await heading('DeepSeek-V4.1'); await choose('No stock · watch')
   await heading('Confirm the hourly price')
   check('no-stock reaches the existing stock-watch consent, not creation', mounted!.screen().includes('Watch for stock and rent at this price or less') && rp.state.creates === 1)
   await close()
