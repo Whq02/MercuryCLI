@@ -253,7 +253,7 @@ try {
   const { LLM_HOST_WORDS } = await import('../../src/commands/llmhost/words.ts')
   const hfClient = vendorClient('huggingface', { key: 'fixture-hf-endpoint-key' })
   const endpoint = (id: string, status: string) => ({ id, name: id, status, cost: 2.4, createdAt: since, startedAt: since, vendor: 'huggingface' as const, stateWords: hfClient.stateWords!({ status, cost: 2.4 }) })
-  const endpoints = doorList({ reads: new Map(), machines: new Map([['huggingface', { state: 'answered' as const, pods: [endpoint('mercury-ep-paused', 'EXITED'), endpoint('mercury-ep-live', 'RUNNING')] }]]), watches: [], records: [], recipes, boxes: [], kept: [], privateFile: currentPrivateHostRecipes(), search: undefined, readMs: READ_MS })
+  const endpoints = doorList({ reads: new Map(), machines: new Map([['huggingface', { state: 'answered' as const, pods: [endpoint('mercury-ep-paused', 'EXITED'), endpoint('mercury-ep-live', 'RUNNING')] }]]), watches: [], records: [], providers: new Set(), recipes, boxes: [], kept: [], privateFile: currentPrivateHostRecipes(), search: undefined, readMs: READ_MS })
   const endpointRow = (id: string) => endpoints.groups.find(entry => entry.id === 'host:running')!.rows.find(entry => entry.value === 'pod:huggingface:' + id)!
   check('RUNNING’s state cell is the vendor’s short state and its line the vendor’s sentence', endpointRow('mercury-ep-paused').weights === 'paused' && endpointRow('mercury-ep-paused').line.startsWith('HF endpoint · paused · no compute bills') && endpointRow('mercury-ep-live').weights.startsWith('running ') && endpointRow('mercury-ep-live').line.startsWith('HF endpoint · $2.40/hr until Pause or Terminate'))
   for (const [columns, rows] of [[120, 40], [80, 24]] as const) {

@@ -7,7 +7,7 @@ import { runpodFixture, fakeSshRunner, liveCatalogue } from './runpodFixture.mjs
 import { vastFixture } from './vastFixture.mjs'
 import { lambdaFixture } from './lambdaFixture.mjs'
 import { gridToPng } from '../ui/gridToPng.ts'
-import { cursorLine, hostListFocus, hostListRow, hostListSettled, lineShows } from './hostList.ts'
+import { cursorLine, hostListPick, hostListRow, hostListSettled } from './hostList.ts'
 import type { LlmHostQuestion, LlmHostRoad } from '../../src/models/llm-host/index.ts'
 
 if (!process.env.MERCURY_CONFIG_DIR) throw new Error('A scratch MERCURY_CONFIG_DIR is required')
@@ -68,7 +68,6 @@ try {
   const list = () => question?.step === 'door-models' ? question.list : undefined
   const group = (id: string) => list()?.groups.find(entry => entry.id === id)
   const row = (value: string) => hostListRow(list(), value)
-  const headingText = (id: string) => { const entry = group(id)!; return entry.name + (entry.status ? ' · ' + entry.status : '') }
   const step = async (name: string) => assert.ok(await waitFor(() => question?.step === name && (name === 'door-models' ? cursorLine(mounted!) !== '' : screen().includes(question.title.slice(0, 28))), 15000), 'question reaches ' + name + '\n' + screen())
   const settled = async () => assert.ok(await waitFor(() => hostListSettled(list()), 15000), 'every vendor answers\n' + screen())
   const selected = () => mounted!.lines().find(line => line.includes('› ')) ?? ''
@@ -90,17 +89,7 @@ try {
     assert.ok(selected().includes(rowText(rows[target]!)), 'the cursor rests on ' + value + '\n' + screen())
   }
   const choose = async (value: string) => { await select(value); mounted!.push(KEY.enter) }
-  const pick = async (value: string) => {
-    const owner = list()?.groups.find(entry => entry.rows.some(item => item.value === value))
-    assert.ok(owner, 'the list offers ' + value + '\n' + screen())
-    const on = () => lineShows(mounted!, row(value)?.line ?? '\u0000')
-    if (!await hostListFocus(mounted!, on)) {
-      assert.ok(await hostListFocus(mounted!, () => lineShows(mounted!, headingText(owner.id))), 'the cursor reaches ' + owner.name + '\n' + screen())
-      mounted!.push(KEY.right)
-      assert.ok(await hostListFocus(mounted!, on), 'the cursor reaches ' + value + '\n' + screen())
-    }
-    mounted!.push(KEY.enter)
-  }
+  const pick = async (value: string) => assert.ok(await hostListPick(mounted!, list, value), 'the cursor reaches ' + value + ' and ↵ takes it\n' + screen())
   const typeSecret = async (secret: string) => { mounted!.push(secret); assert.ok(await waitFor(() => screen().includes('*'.repeat(Math.min(8, secret.length))), 5000), 'the key field masks the entry\n' + screen()); mounted!.push(KEY.enter) }
   const capture = async (name: string) => {
     check(name + ' has intact borders, no render error and no credential', screen().includes('╰') && !screen().includes('RENDER ERROR') && [rp.key, vast.key, lambda.key, 'fixture-stale-vast-key'].every(key => !screen().includes(key)))

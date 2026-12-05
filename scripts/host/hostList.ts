@@ -4,6 +4,7 @@ import type { LlmHostList, LlmHostListRow } from '../../src/models/llm-host/inde
 export const hostListSettled = (list: LlmHostList | undefined): list is LlmHostList => list !== undefined && list.groups.every(group => !/\breading\b/.test(group.status))
 export const hostListRow = (list: LlmHostList | undefined, value: string): LlmHostListRow | undefined => list?.groups.flatMap(group => group.rows).find(row => row.value === value)
 export const unsettled = (): Promise<never> => new Promise(() => {})
+export const runningRow = (list: LlmHostList | undefined, id: string): LlmHostListRow | undefined => list?.groups.find(group => group.id === 'host:running')?.rows.find(row => row.value.endsWith(':' + id))
 export const modelScreenSettled = (plan: { found: string }): boolean => !/^reading .*…$/m.test(plan.found)
 
 export const cursorLine = (mounted: Mounted): string => mounted.lines().find(line => line.includes('❯')) ?? ''
@@ -34,4 +35,25 @@ export async function hostListFocus(mounted: Mounted, want: () => boolean): Prom
     }
   }
   return want()
+}
+
+export async function hostListPick(mounted: Mounted, list: () => LlmHostList | undefined, value: string): Promise<boolean> {
+  const owner = list()?.groups.find(group => group.rows.some(row => row.value === value))
+  if (!owner) return false
+  const on = (): boolean => lineShows(mounted, hostListRow(list(), value)?.line ?? '\u0000')
+  if (!await hostListFocus(mounted, on)) {
+    const heading = (): string => { const group = list()?.groups.find(entry => entry.id === owner.id); return group ? group.name + (group.status ? ' · ' + group.status : '') : '\u0000' }
+    if (!await hostListFocus(mounted, () => lineShows(mounted, heading()))) return false
+    mounted.push(KEY.right)
+    if (!await hostListFocus(mounted, on)) return false
+  }
+  mounted.push(KEY.enter)
+  return true
+}
+
+export async function hostListOpen(mounted: Mounted, title: string): Promise<boolean> {
+  if (!await hostListType(mounted, title)) return false
+  if (!await waitFor(() => cursorLine(mounted).includes(title), 5000)) return false
+  mounted.push(KEY.enter)
+  return true
 }

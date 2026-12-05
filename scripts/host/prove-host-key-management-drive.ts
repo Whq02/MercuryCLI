@@ -47,7 +47,7 @@ try {
       return { ok: true, words: result ? 'Key changed' : 'Key unchanged' }
     }))
     const close = async () => { mounted!.push(KEY.esc); assert.ok(await waitFor(() => !popup.isSettingsPopupOpen(), 3000), `vendor key popup for ${id} did not close within 3000ms after Esc; check popup close`) }
-    open(); await until('Replace key'); await choose('Replace key'); await until('new key is checked'); mounted!.push('fixture-invalid'); await until('********'); mounted!.push(KEY.enter); await until('Key unchanged'); await close()
+    open(); await until('Replace key'); await choose('Replace key'); await until('new key is checked'); mounted!.push('fixture-invalid'); await until('********'); mounted!.push(KEY.enter); await until('the saved key was kept'); mounted!.push(KEY.esc); assert.ok(await waitFor(() => !popup.isSettingsPopupOpen(), 3000), 'esc leaves the card that refused the new key, and the popup closes')
     assert.equal(vendorKey(id), 'fixture-old-' + id)
     assert.equal(changed, 0)
     open(); await until('Replace key'); await choose('Replace key'); await until('new key is checked'); mounted!.push(fixture.key); await until('********'); mounted!.push(KEY.enter); await until('Key changed'); await close()
