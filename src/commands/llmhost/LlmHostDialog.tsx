@@ -64,6 +64,7 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
   const queryRef = useRef('')
   const selectedRef = useRef<string | null>(null)
   const searchingRef = useRef(false)
+  const shownRef = useRef<string | null>(null)
   const [logOffset, setLogOffset] = useState(0)
   const [host, setHost] = useState<LlmHostEvent['host']>()
   const [now, setNow] = useState(Date.now())
@@ -85,7 +86,7 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
       setLogOffset(0)
       const nextQuery = !plan.search ? '' : searchingRef.current ? queryRef.current : plan.search.query
       const visible = visibleRowsOf(plan, nextQuery)
-      const kept = plan.search && searchingRef.current ? visible.findIndex(row => row.value === selectedRef.current) : -1
+      const kept = plan.search && searchingRef.current || shownRef.current === plan.step + '\n' + plan.title ? visible.findIndex(row => row.value === selectedRef.current) : -1
       const initialRow = plan.initial !== undefined ? visible.findIndex(row => row.value === plan.initial) : -1
       setQuery(nextQuery)
       setCursor(kept >= 0 ? kept : initialRow >= 0 ? initialRow : plan.search && nextQuery && visible.length ? 0 : null)
@@ -162,6 +163,7 @@ export function LlmHostDialog({ width, rowBudget, road = runLlmHost, onLine, onH
   queryRef.current = query
   searchingRef.current = Boolean(question?.search)
   selectedRef.current = cursor !== null ? rows[cursor]?.value ?? null : null
+  shownRef.current = question ? question.step + '\n' + question.title : null
   const searchLines = question?.search ? 1 + (question.search.note ? 1 : 0) : 0
   const titleLines = onLine || !question ? [] : wrapPlain(question.title, width)
   const modelDoor = question?.step.startsWith('door-') === true

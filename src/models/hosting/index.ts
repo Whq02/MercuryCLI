@@ -551,7 +551,7 @@ function hostRoadControls(run: HostRoadRun, { options, ask, emit, lifetimeSignal
   const mark = (): void => {
     if (!run.pod) return
     const resume = canResume()
-    emit({ title: words.manage, words: run.record?.error ?? '', host: { id: run.pod.id, managed: run.api?.capabilities.managed, stateWords: run.api?.stateWords?.(run.pod), price: run.pod.cost, startedAt: run.pod.startedAt ?? run.pod.createdAt, status: run.pod.status, canResume: resume, canTune: Boolean(run.vendor === 'runpod' && run.record?.provider && run.record.target && run.pod.status === 'RUNNING' && !run.pod.family), step: run.record?.jobState === 'paused' ? resume ? 'paused · Resume or Terminate' : 'paused · Terminate' : run.record?.step === 'ready' ? 'ready' : run.record && ['queued', 'starting', 'running'].includes(run.record.jobState ?? '') ? run.record.step : undefined } })
+    emit({ title: words.manage, words: run.record?.error ?? '', host: { id: run.pod.id, managed: run.api?.capabilities.managed, stateWords: run.api?.stateWords?.(run.pod).words, price: run.pod.cost, startedAt: run.pod.startedAt ?? run.pod.createdAt, status: run.pod.status, canResume: resume, canTune: Boolean(run.vendor === 'runpod' && run.record?.provider && run.record.target && run.pod.status === 'RUNNING' && !run.pod.family), step: run.record?.jobState === 'paused' ? resume ? 'paused · Resume or Terminate' : 'paused · Terminate' : run.record?.step === 'ready' ? 'ready' : run.record && ['queued', 'starting', 'running'].includes(run.record.jobState ?? '') ? run.record.step : undefined } })
   }
   const finish = async (): Promise<LlmHostResult> => {
     if (!run.pod || !run.api) return run.saved ?? stopped()
@@ -638,7 +638,7 @@ function hostRoadControls(run: HostRoadRun, { options, ask, emit, lifetimeSignal
         }
         const spent = hostSpendSoFar([{ status: 'RUNNING', cost: run.pod.cost, startedAt: run.pod.startedAt, createdAt: run.pod.createdAt }])
         const endedWords = (run.api.capabilities.managed ? vendorResourceWord(run.vendor) + ' terminated · no compute bills.' : words.terminatedPod.replace(/\.$/, '') + ' · ~$' + spent.toFixed(2) + ' + storage.') + restoreNote + unregisterNote
-        emit({ title: words.manage, words: endedWords, host: { id: run.pod.id, managed: run.api.capabilities.managed, stateWords: run.api.stateWords?.({ ...run.pod, status: 'TERMINATED' }), price: 0, startedAt: run.pod.createdAt, status: 'TERMINATED' } })
+        emit({ title: words.manage, words: endedWords, host: { id: run.pod.id, managed: run.api.capabilities.managed, stateWords: run.api.stateWords?.({ status: 'TERMINATED', cost: run.pod.cost }).words, price: 0, startedAt: run.pod.createdAt, status: 'TERMINATED' } })
         return { ...(run.saved ?? { ok: true }), words: endedWords }
       }
       progress('stopping')

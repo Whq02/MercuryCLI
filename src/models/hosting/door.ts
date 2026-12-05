@@ -463,59 +463,64 @@ async function modelDoor(ask: Ask, emit: Emit, signal: AbortSignal, deps: ModelD
         break
       }
     }
-    await screen.settled()
     if (signal.aborted) break
     const model = title!
-    const records = deps.records()
-    const endpoints = configuredCompatEndpoints()
-    const runpod = screen.reads.get('runpod')
-    const offers = runpod?.state === 'answered' ? runpod.offers : undefined
-    const offerError = runpod !== undefined && runpod.state !== 'answered'
-    const vendors = deps.vendors ?? []
-    const readOf = (vendor: DoorVendor): ScreenRead | undefined => screen.reads.get(vendor.vendor as HostVendorId)
-    const vendorOffers = vendors.flatMap(vendor => { const read = readOf(vendor); return read?.state === 'answered' ? read.offers.map(offer => ({ vendor, offer })) : [] })
-    const vendorErrors = new Set(vendors.flatMap(vendor => { const read = readOf(vendor); return read && read.state !== 'answered' ? [vendor.vendor] : [] }))
-    const allOffers = [...(offers ?? []), ...vendorOffers.map(row => row.offer)]
-    const listedRunning = (record: HostRecord): boolean => { const read = screen.machines.get(record.vendor ?? 'runpod'); return read?.state !== 'answered' || read.pods.some(pod => pod.id === record.id && pod.status === 'RUNNING') }
-    const running = records.filter(record => record.status === 'RUNNING' && record.provider && endpoints.some(endpoint => endpoint.name === record.provider) && listedRunning(record))
-    const runningFor = (name: string) => running.filter(record => recipes.some(recipe => recipe.id === record.recipe && modelTitle(recipe) === name))
     const variantsOf = recipes.filter(recipe => modelTitle(recipe) === model)
     if (!variantsOf.length) return { ok: false, words: 'That model no longer has a recipe. Open /llmhost for the current models.' }
     const qualityKey = (row: HostRecipe): string => row.label.split(' · ').slice(1).join(' · ')
-    const variants = [...new Set(variantsOf.map(qualityKey))].map(key => {
-      const candidates = variantsOf.filter(row => qualityKey(row) === key)
-      return allOffers.filter(offer => candidates.some(row => row.id === offer.recipe.id)).sort((a, b) => a.price - b.price)[0]?.recipe ?? candidates[0]!
-    }).sort((a, b) => Number(b.verified.by === 'measured') - Number(a.verified.by === 'measured'))
+    const vendors = deps.vendors ?? []
+    const readOf = (vendor: DoorVendor): ScreenRead | undefined => screen.reads.get(vendor.vendor as HostVendorId)
     const focused = focus
-    let recipe = (focused && variants.find(row => qualityKey(row) === qualityKey(focused.recipe))) ?? variants.find(row => row.id === runningFor(model)[0]?.recipe) ?? variants.find(row => allOffers.some(offer => offer.recipe.id === row.id)) ?? variants[0]!
+    let recipe: HostRecipe | undefined
     for (;;) {
-      const modelOffers = offers?.filter(offer => modelTitle(offer.recipe) === model && qualityKey(offer.recipe) === qualityKey(recipe)).sort((a, b) => a.price - b.price) ?? []
+      const changed = screen.changed()
+      const records = deps.records()
+      const endpoints = configuredCompatEndpoints()
+      const runpod = screen.reads.get('runpod')
+      const offers = runpod?.state === 'answered' ? runpod.offers : undefined
+      const offerError = runpod !== undefined && runpod.state !== 'answered'
+      const vendorOffers = vendors.flatMap(vendor => { const read = readOf(vendor); return read?.state === 'answered' ? read.offers.map(offer => ({ vendor, offer })) : [] })
+      const vendorErrors = new Set(vendors.flatMap(vendor => { const read = readOf(vendor); return read && read.state !== 'answered' ? [vendor.vendor] : [] }))
+      const allOffers = [...(offers ?? []), ...vendorOffers.map(row => row.offer)]
+      const listedRunning = (record: HostRecord): boolean => { const read = screen.machines.get(record.vendor ?? 'runpod'); return read?.state !== 'answered' || read.pods.some(pod => pod.id === record.id && pod.status === 'RUNNING') }
+      const running = records.filter(record => record.status === 'RUNNING' && record.provider && endpoints.some(endpoint => endpoint.name === record.provider) && listedRunning(record))
+      const runningFor = (name: string) => running.filter(record => recipes.some(recipe => recipe.id === record.recipe && modelTitle(recipe) === name))
+      const variants = [...new Set(variantsOf.map(qualityKey))].map(key => {
+        const candidates = variantsOf.filter(row => qualityKey(row) === key)
+        return allOffers.filter(offer => candidates.some(row => row.id === offer.recipe.id)).sort((a, b) => a.price - b.price)[0]?.recipe ?? candidates[0]!
+      }).sort((a, b) => Number(b.verified.by === 'measured') - Number(a.verified.by === 'measured'))
+      recipe ??= (focused && variants.find(row => qualityKey(row) === qualityKey(focused.recipe))) ?? variants.find(row => row.id === runningFor(model)[0]?.recipe) ?? variants.find(row => allOffers.some(offer => offer.recipe.id === row.id)) ?? variants[0]!
+      const picked = recipe
+      const modelOffers = offers?.filter(offer => modelTitle(offer.recipe) === model && qualityKey(offer.recipe) === qualityKey(picked)).sort((a, b) => a.price - b.price) ?? []
       const observations = hostLinkObservations()
-      const rentals = [...modelOffers.map(offer => ({ vendor: undefined as DoorVendor | undefined, offer })), ...vendorOffers.filter(row => modelTitle(row.offer.recipe) === model && qualityKey(row.offer.recipe) === qualityKey(recipe)).map(row => ({ vendor: row.vendor as DoorVendor | undefined, offer: row.offer }))]
+      const sorted = [...modelOffers.map(offer => ({ vendor: undefined as DoorVendor | undefined, offer })), ...vendorOffers.filter(row => modelTitle(row.offer.recipe) === model && qualityKey(row.offer.recipe) === qualityKey(picked)).map(row => ({ vendor: row.vendor as DoorVendor | undefined, offer: row.offer }))]
         .map(row => ({ ...row, trouble: hostMachineTrouble((row.vendor?.vendor ?? 'runpod') as HostVendorId, row.offer, observations) }))
         .sort((a, b) => a.trouble.rank - b.trouble.rank || a.offer.price - b.offer.price)
+      const rentals = sorted.map((row, i) => { const id = row.vendor?.vendor ?? 'runpod'; return { ...row, value: 'rent:' + id + ':' + sorted.slice(0, i).filter(other => (other.vendor?.vendor ?? 'runpod') === id).length } })
       const live = runningFor(model)
       const quality = deps.qualityWords ?? qualityWords
-      const bank = bankState(recipe)
-      const facts = ['QUALITY · ' + quality(recipe) + ' · ' + shape(recipe), 'CONVERSATIONS × CONTEXT · ' + conversationWords(recipe), 'THINKING · ' + (deps.thinkingWords ?? thinkingWords)(recipe) + ' · /effort', 'WEIGHTS · ' + weightsLine(recipe, bank)].join('\n')
+      const bank = bankState(picked)
+      const reading = [...screen.reads].filter(([, read]) => read.state === 'reading').map(([id]) => vendorLabel(id))
+      const facts = ['QUALITY · ' + quality(picked) + ' · ' + shape(picked), 'CONVERSATIONS × CONTEXT · ' + conversationWords(picked), 'THINKING · ' + (deps.thinkingWords ?? thinkingWords)(picked) + ' · /effort', 'WEIGHTS · ' + weightsLine(picked, bank), ...(reading.length ? ['reading ' + reading.join(', ') + '…'] : [])].join('\n')
       const connected = offers !== undefined || vendors.length > 0
       const rows = [
         ...live.map((record, i) => ({ value: 'running:' + i, label: 'Already running · ' + record.id + ' · switch' })),
-        ...rentals.map((row, i) => ({ value: 'rent:' + i, label: 'Rent · ' + (row.vendor?.label ?? 'Runpod') + ' ' + shape(row.offer.recipe) + ' · ' + hourly(row.offer.price) + (row.offer.dataCenter ? ' · ' + row.offer.dataCenter : '') + (row.offer.hostingType ? ' · ' + row.offer.hostingType : '') + (row.offer.machineId ? ' · machine ' + row.offer.machineId : '') })),
-        ...boxes.map((box, i) => ({ value: 'box:' + i, label: boxName(box) + (box.models && !box.models.includes(modelTitle(recipe)) ? ' · no local recipe for this model' : fits(box, recipe) ? ' · fits (' + box.memoryGb + ' GB) — start here →' : ' · too small: ' + box.memoryGb + ' GB, needs ' + requiredMemory(recipe).toLocaleString('en-US', { maximumFractionDigits: 1 })) })),
-        { value: 'bank', label: bankRowWords(recipe, bank) },
+        ...rentals.map(row => ({ value: row.value, label: 'Rent · ' + (row.vendor?.label ?? 'Runpod') + ' ' + shape(row.offer.recipe) + ' · ' + hourly(row.offer.price) + (row.offer.dataCenter ? ' · ' + row.offer.dataCenter : '') + (row.offer.hostingType ? ' · ' + row.offer.hostingType : '') + (row.offer.machineId ? ' · machine ' + row.offer.machineId : '') })),
+        ...boxes.map((box, i) => ({ value: 'box:' + i, label: boxName(box) + (box.models && !box.models.includes(modelTitle(picked)) ? ' · no local recipe for this model' : fits(box, picked) ? ' · fits (' + box.memoryGb + ' GB) — start here →' : ' · too small: ' + box.memoryGb + ' GB, needs ' + requiredMemory(picked).toLocaleString('en-US', { maximumFractionDigits: 1 })) })),
+        { value: 'bank', label: bankRowWords(picked, bank) },
         ...(connected ? [{ value: 'watch', label: rentals.length ? 'Watch stock' : 'No stock · watch' }] : []),
         ...(offers === undefined ? offerError ? [] : [{ value: 'connect', label: 'Connect Runpod →' }] : modelOffers.length ? [] : [{ value: 'retry:runpod', label: 'Runpod · no stock for this quality · Refresh →' }]),
         ...(deps.connectVendor ? HOST_VENDORS.filter(id => id !== 'runpod' && !vendors.some(row => row.vendor === id)).map(id => ({ value: 'connect:' + id, label: 'Connect ' + vendorLabel(id) + ' →' })) : []),
-        ...vendors.filter(row => !vendorErrors.has(row.vendor) && !vendorOffers.some(item => item.vendor === row && modelTitle(item.offer.recipe) === model && qualityKey(item.offer.recipe) === qualityKey(recipe))).map(row => ({ value: 'retry:' + row.vendor, label: row.label + ' · no stock for this quality · Refresh →' })),
+        ...vendors.filter(row => !vendorErrors.has(row.vendor) && !vendorOffers.some(item => item.vendor === row && modelTitle(item.offer.recipe) === model && qualityKey(item.offer.recipe) === qualityKey(picked))).map(row => ({ value: 'retry:' + row.vendor, label: row.label + ' · no stock for this quality · Refresh →' })),
         ...(deps.manageKey ? vendorKeyRows() : []),
         ...(variants.length > 1 ? [{ value: 'quality', label: 'Choose quality →' }] : []),
-        ...(privateIds.has(recipe.id) ? [privateRecipesRow(privateFile)] : []),
+        ...(privateIds.has(picked.id) ? [privateRecipesRow(privateFile)] : []),
         { value: 'back', label: 'Back to models' },
       ]
-      const fromVendor = focused ? rentals.findIndex(row => (row.vendor?.vendor ?? 'runpod') === focused.vendor) : -1
-      const initial = live.length ? 'running:0' : rentals.length ? 'rent:' + Math.max(0, fromVendor) : rows[0]?.value
-      const choice = await ask({ step: 'door-model', title: model, found: facts, willRun: '', ...(initial ? { initial } : {}), keys: BANK_KEYS.map(row => row.key === 'b' && bank.banked ? { ...row, label: 'bank again' } : row), rows })
+      const fromVendor = focused ? rentals.find(row => (row.vendor?.vendor ?? 'runpod') === focused.vendor) : undefined
+      const initial = live.length ? 'running:0' : (fromVendor ?? rentals[0])?.value ?? rows[0]?.value
+      const choice = await Promise.race([ask({ step: 'door-model', title: model, found: facts, willRun: '', ...(initial ? { initial } : {}), keys: BANK_KEYS.map(row => row.key === 'b' && bank.banked ? { ...row, label: 'bank again' } : row), rows }), changed.then(() => undefined)])
+      if (choice === undefined) continue
       if (!choice || signal.aborted) return stopped()
       if (choice === PRIVATE_RECIPES_ROW) {
         const loaded = await choosePrivateRecipesFile(ask, signal)
@@ -529,9 +534,9 @@ async function modelDoor(ask: Ask, emit: Emit, signal: AbortSignal, deps: ModelD
       if (choice.startsWith('connect:') && deps.connectVendor) { if (await deps.connectVendor(choice.slice(8) as HostVendorId)) { reread = true; break } continue }
       if (choice.startsWith('retry:')) { reread = true; break }
       if (choice === 'quality') {
-        const selected = await ask({ step: 'door-quality', title: 'Choose quality · ' + model, found: '', willRun: '', initial: recipe.id, rows: variants.map(row => ({ value: row.id, label: quality(row) + ' · ' + shape(row) + ' · ' + tokens(context(row)) })) })
+        const selected = await ask({ step: 'door-quality', title: 'Choose quality · ' + model, found: '', willRun: '', initial: picked.id, rows: variants.map(row => ({ value: row.id, label: quality(row) + ' · ' + shape(row) + ' · ' + tokens(context(row)) })) })
         if (!selected) return stopped()
-        recipe = variants.find(row => row.id === selected) ?? recipe
+        recipe = variants.find(row => row.id === selected) ?? picked
         continue
       }
       if (choice.startsWith('running:')) {
@@ -542,7 +547,7 @@ async function modelDoor(ask: Ask, emit: Emit, signal: AbortSignal, deps: ModelD
         continue
       }
       if (choice.startsWith('rent:')) {
-        const row = rentals[Number(choice.slice(5))]
+        const row = rentals.find(item => item.value === choice)
         if (!row) continue
         if (!row.vendor) return enterRoad(deps, ask, emit, signal, 'rent', row.offer.recipe, row.offer)
         if (deps.rentVendor) return deps.rentVendor(row.vendor, row.offer, ask, emit, signal)
@@ -550,24 +555,24 @@ async function modelDoor(ask: Ask, emit: Emit, signal: AbortSignal, deps: ModelD
         continue
       }
       if (choice === 'watch') {
-        if (!deps.watch) return enterRoad(deps, ask, emit, signal, 'rent', recipe)
-        const result = await deps.watch(recipe)
+        if (!deps.watch) return enterRoad(deps, ask, emit, signal, 'rent', picked)
+        const result = await deps.watch(picked)
         if (result) return result
         continue
       }
       if (choice === 'bank' || BANK_KEYS.some(row => choice.startsWith(row.value + ':'))) {
         const action = choice === 'bank' ? 'open' : choice.slice(0, choice.indexOf(':')) as BankActionKind
         if (!deps.bank) { emit({ title: 'Bank', words: 'The bank is not available here. Nothing was changed.' }); continue }
-        const result = await deps.bank(action, recipe)
+        const result = await deps.bank(action, picked)
         if (result) return result
         continue
       }
       if (choice.startsWith('box:')) {
         const box = boxes[Number(choice.slice(4))]
-        if (!box || !fits(box, recipe)) continue
+        if (!box || !fits(box, picked)) continue
         if (deps.startBox) {
-          const boxRecipe = BOX_RECIPES.find(row => sameModelTitle(row.label.split(' · ')[0]!, modelTitle(recipe)))
-          if (!boxRecipe) return { ok: false, words: modelTitle(recipe) + ' has no local recipe. Nothing was started.' }
+          const boxRecipe = BOX_RECIPES.find(row => sameModelTitle(row.label.split(' · ')[0]!, modelTitle(picked)))
+          if (!boxRecipe) return { ok: false, words: modelTitle(picked) + ' has no local recipe. Nothing was started.' }
           return deps.startBox(box, boxRecipe.id, ask, emit, signal)
         }
         if (box.kind === 'ssh') return enterRoad(deps, ask, emit, signal, 'ssh')

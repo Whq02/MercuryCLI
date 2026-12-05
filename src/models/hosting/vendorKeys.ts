@@ -9,7 +9,7 @@ type Emit = Parameters<LlmHostRoad>[1]
 export const vendorKeyRows = (): { value: string; label: string }[] => HOST_VENDORS.filter(id => vendorKey(id)).map(id => ({ value: 'key:' + id, label: vendorLabel(id) + (id === 'huggingface' ? ' · Sign out with /logins huggingface' : ' · Replace key / Remove key') }))
 export async function checkVendorKey(vendor: HostVendorId, key: string, apiBaseUrl: string | undefined, signal: AbortSignal): Promise<HostVendor | string> {
   let client: HostVendor
-  try { client = vendorClient(vendor, { key, apiBaseUrl }) } catch (error) { return errorMessage(error) }
+  try { client = vendorClient(vendor, { key, apiBaseUrl }) } catch (error) { return errorMessage(error).split(key).join('[redacted]') }
   try {
     await client.checkKey?.(signal)
     await client.pods(signal)
