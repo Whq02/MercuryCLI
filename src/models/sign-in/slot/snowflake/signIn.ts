@@ -26,6 +26,7 @@ export const signIn: SignIn = {
     return 'host' in account ? [account.host] : []
   },
   env: ['SNOWFLAKE_PAT'],
+  plainEnv: ['SNOWFLAKE_ACCOUNT'],
   sources: [
     { url: 'https://docs.snowflake.com/en/user-guide/snowflake-cortex/cortex-rest-api', read: '2026-12-04' },
     { url: 'https://docs.snowflake.com/en/user-guide/oauth-local-applications', read: '2026-12-04' },
@@ -49,7 +50,7 @@ export const signIn: SignIn = {
     const accessToken = env.SNOWFLAKE_PAT?.trim()
     if (!accessToken) return undefined
     const account = snowflakeAccount(env.SNOWFLAKE_ACCOUNT ?? '')
-    return 'host' in account ? { login: { accessToken, fields: { account: account.host } }, envName: 'SNOWFLAKE_PAT' } : undefined
+    return 'host' in account ? { login: { accessToken, fields: { account: account.host } }, envName: 'SNOWFLAKE_PAT' } : { envName: 'SNOWFLAKE_PAT', lacks: 'SNOWFLAKE_ACCOUNT as orgname-accountname or the account URL' }
   },
   refresh: async (login, io, flows) => {
     const account = snowflakeAccount(login.fields?.account ?? '')
