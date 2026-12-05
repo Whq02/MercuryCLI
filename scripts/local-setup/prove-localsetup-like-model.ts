@@ -14,6 +14,7 @@ import { ggufBytes, plainModelHeader, qwen4DraftHead, qwen4Header } from './fixt
 pinRecorderTerminal()
 for (const name of ['MERCURY_CRITTER_IDLE', 'MERCURY_CRITTER_GAZE', 'MERCURY_CRITTER_SLEEP', 'MERCURY_LIVE_CLOCK', 'MERCURY_LIVE_GLYPHS', 'MERCURY_RECESS']) process.env[name] = '0'
 process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
+process.env.FORCE_COLOR = '3'
 delete process.env.MERCURY_LOCAL_BASE_URL
 const { enableConfigs } = await import('../../src/platform/settings/config.ts')
 enableConfigs()
@@ -42,7 +43,7 @@ function expect(cond: boolean, words: string): asserts cond {
 }
 
 type Event = { type: string; line?: string; state?: string; words?: string; reason?: string; ready?: { model: string; toolCalled: boolean; ok: boolean } }
-type Ask = { line: string; words: string; choices: { value: string; words: string; short?: string; input?: string }[] }
+type Ask = { line: string; words: string; choices: { value: string; words: string; short?: string; input?: string; note?: string }[] }
 type Answer = { value: string; text?: string } | 'stop'
 interface Drive { events: Event[]; asks: Ask[]; lines: Record<string, Event>; done?: Event; notes: string[] }
 
@@ -187,9 +188,9 @@ try {
   const { SettingsPopupSlot } = await import('../../src/screen/overlays/SettingsPopupSlot.tsx')
   const popup = await import('../../src/screen/cockpit/settingsPopup.ts')
   const command = await import('../../src/commands/localsetup/localsetup.tsx')
-  const slot = React.createElement(AppStateProvider as never, {}, React.createElement(ThemeProvider as never, {}, React.createElement(SettingsPopupSlot, { overlay: true })))
-  const screenAt = async (columns: number, rows: number, over: Record<string, unknown> = {}): Promise<Mounted> => {
-    const m = await mountOffscreen(slot, columns, rows)
+  const slotIn = (host?: Record<string, unknown>) => React.createElement(AppStateProvider as never, {}, React.createElement(ThemeProvider as never, {}, React.createElement(SettingsPopupSlot, { overlay: true, ...(host !== undefined ? { host: host as never } : {}) })))
+  const screenAt = async (columns: number, rows: number, over: Record<string, unknown> = {}, host?: Record<string, unknown>): Promise<Mounted> => {
+    const m = await mountOffscreen(slotIn(host), columns, rows)
     popup.openSettingsPopup(command.localSetupPopupRequest(undefined, { seam: seam(await free(), over) } as never))
     await waitFor(() => m.screen().includes('Qwen4-35B-A3B · UD') && !m.screen().includes('reading'), 20000)
     await settle(400)
@@ -382,7 +383,7 @@ try {
         return fetches <= 2 ? { value: 'fetch' } : 'stop'
       }, seam(port, { serverCommand: undefined, serverArgs: undefined, which: async () => old, asset }))
       const first = run.asks.find(ask => ask.line === 'engine')
-      expect(first?.choices[0]?.words.includes('llama-b12977-bin-macos-arm64.tar.gz') === true && first.choices[0]!.words.includes('sha256'), `the engine line offers "${first?.choices[0]?.words}"`)
+      expect(first?.choices[0]?.words.includes('b12977') === true && first.choices[0]!.note?.includes('llama-b12977-bin-macos-arm64.tar.gz') === true && first.choices[0]!.note.includes('sha256'), `the engine line offers "${first?.choices[0]?.words}" with the note "${first?.choices[0]?.note}"`)
       expect(first.words.includes('b12969 or newer'), `the engine line says "${first.words}"`)
       const refused = run.asks[1]
       expect(refused?.words.includes('does not match its published sha256') === true && refused.words.includes('nothing was installed'), `after a bad archive the engine line says "${refused?.words}"`)
@@ -588,7 +589,7 @@ try {
       const run = await drive({ kind: 'bank', recipe: qwenRecipe }, ask => (ask.line === 'engine' ? 'stop' : keep(ask)), seam(await free(), { serverCommand: undefined, serverArgs: undefined, which: async () => old, asset }))
       const asked = run.asks.find(ask => ask.line === 'engine')
       expect(asked !== undefined && asked.words.includes('b11146') && asked.words.includes('b12969'), `the engine line says "${asked?.words}"`)
-      expect(asked.choices[0]?.value === 'fetch' && asked.choices[0].words.includes(pinned.name), `the engine line offers "${asked.choices.map(choice => choice.words).join(' | ')}"`)
+      expect(asked.choices[0]?.value === 'fetch' && asked.choices[0].note?.includes(pinned.name) === true, `the engine line offers "${asked.choices.map(choice => choice.words).join(' | ')}" with the note "${asked.choices[0]?.note}"`)
     } finally {
       rmSync(old, { force: true })
     }
@@ -660,6 +661,147 @@ try {
     expect(later.run.lines.engine?.words?.includes('b12990') === true, `the engine line reads "${later.run.lines.engine?.words}"`)
     expect(later.run.done?.reason === 'finished' && flagValue(argsOf(), '--ctx-size') === '1048576' && flagValue(argsOf(), '--cache-type-k') === 'q4_0', `the checklist ended ${later.run.done?.reason}: ${later.run.done?.words} · started with ${argsOf().join(' ')}`)
   })
+
+  const { bankedHostRecipes } = await import('../../src/models/hosting/bank.ts')
+  const plain = bankedHostRecipes(bank).find(recipe => recipe.id === 'planted-small')!
+  await point('27 · the window line says only what the start does: a file with no draft head and no worked-out windows reads "131,072 tokens at full precision", as its row does, and starts with no draft head; Qwen 4, which carries one beside its worked-out windows, keeps "with the draft head, as before"', 'windowChoiceWords in src/models/local-setup/ggufRoad.ts, and ggufCarriesDraftHead in src/models/local-setup/ggufModels.ts, the one test ggufServerPlan reads for --spec-type', async () => {
+    rmSync(capture, { force: true })
+    const run = await drive({ kind: 'bank', recipe: plain }, keep, seam(await free()))
+    expect(run.lines.window?.words === '131,072 tokens at full precision' && !run.asks.some(ask => ask.line === 'window'), `the plain model's window line reads "${run.lines.window?.words}"${run.asks.some(ask => ask.line === 'window') ? ' after a question' : ''}`)
+    expect(run.done?.reason === 'finished' && !argsOf().includes('--spec-type'), `the checklist ended ${run.done?.reason}: ${run.done?.words} · started with ${argsOf().join(' ')}`)
+    await stopServers()
+    const qwen = await drive({ kind: 'bank', recipe: qwenRecipe }, ask => (ask.line === 'window' ? 'stop' : keep(ask)), seam(await free()))
+    const last = qwen.asks.find(ask => ask.line === 'window')?.choices.at(-1)
+    expect(last?.words === '65,536 tokens at full precision with the draft head, as before' && last.short === '65,536 as before', `Qwen 4's last window choice reads "${last?.words}" (short "${last?.short}")`)
+  })
+  await stopServers()
+
+  const unboxed = (m: Mounted): string[] => m.lines().map(line => line.replace(/^\s*│/, '').replace(/│\s*$/, '').trim())
+  const noteRows = (m: Mounted): string[] => {
+    const lines = unboxed(m)
+    const at = lines.findIndex(line => line.startsWith('It takes about'))
+    const rows: string[] = []
+    for (let i = at; at >= 0 && i < lines.length && lines[i] !== ''; i++) rows.push(lines[i]!)
+    return rows
+  }
+  const titlesShown = (m: Mounted): boolean => ['the model', 'the engine', 'the window', 'start it', 'prove it'].every(title => unboxed(m).some(line => line.includes(title)))
+  const qwenNote = (await drive({ kind: 'bank', recipe: qwenRecipe }, ask => (ask.line === 'window' ? 'stop' : keep(ask)), seam(await free()))).asks.find(ask => ask.line === 'window')?.choices[0]?.note ?? ''
+  await stopServers()
+  rmSync(capture, { force: true })
+  const plainNote = (await drive({ kind: 'bank', recipe: plain }, keep, seam(await free()))).notes[0] ?? ''
+  await stopServers()
+  const appHost = { left: 25, top: 1, columns: 94, rows: 38, band: null, bandRows: 0, outerRows: undefined }
+  for (const [columns, rows, host] of [[80, 24, undefined], [120, 40, appHost]] as const) {
+    const size = `${columns}×${rows}${host !== undefined ? ' as the app lays it out beside the workbench' : ''}`
+    await point(`28 · ${size}: the note under the lines is shown whole, wrapped, for Qwen 4's first window and for a plain model's start, and every line above keeps its row`, 'checklistRows in src/commands/localsetup/SetupChecklist.tsx wraps the note inside the row budget', async () => {
+      const asked = await screenAt(columns, rows, {}, host)
+      try {
+        expect(await walkTo(asked, 'Qwen4-35B-A3B · UD'), `the cursor never reached the Qwen 4 row: ${cursorLine(asked).trim()}`)
+        asked.push(KEY.enter)
+        expect(await waitFor(() => asked.screen().includes('↵ keeps it'), 20000), `the checklist never asked the window: ${unboxed(asked).filter(Boolean).slice(0, 12).join(' | ')}`)
+        expect(qwenNote !== '' && noteRows(asked).join(' ') === qwenNote && titlesShown(asked) && asked.screen().includes('1,048,576 tokens with a 4-bit cache'), `at the window ask the note reads "${noteRows(asked).join(' / ')}", not "${qwenNote}"`)
+      } finally { await closeScreen(asked) }
+      rmSync(capture, { force: true })
+      const done = await screenAt(columns, rows, {}, host)
+      try {
+        expect(await walkTo(done, 'Small · Q6_K'), `the cursor never reached the plain model's row: ${cursorLine(done).trim()}`)
+        done.push(KEY.enter)
+        expect(await waitFor(() => done.screen().includes('ready · local/Small-Q6_K'), 20000), `the plain model's setup did not finish: ${unboxed(done).filter(Boolean).slice(-6).join(' | ')}`)
+        expect(plainNote !== '' && noteRows(done).join(' ') === plainNote && titlesShown(done), `after the start the note reads "${noteRows(done).join(' / ')}", not "${plainNote}"`)
+      } finally {
+        await closeScreen(done)
+        await stopServers()
+      }
+    })
+  }
+
+  const squash = (text: string): string => text.replace(/\s+/g, '')
+  const whole = (m: Mounted, text: string): boolean => squash(unboxed(m).join('')).includes(squash(text))
+  const { LLAMACPP_RELEASE_ASSETS: assets } = await import('../../src/models/tensorfold/adapter/identity.ts')
+  const fetchable = { ...assets['darwin-arm64']!, url: 'https://llamacpp.example.invalid/' + assets['darwin-arm64']!.name }
+  for (const [columns, rows, host] of [[80, 21, undefined], [80, 22, undefined], [80, 24, undefined], [120, 40, appHost]] as const) {
+    const size = `${columns}×${rows}${host !== undefined ? ' as the app lays it out beside the workbench' : ''}`
+    await point(`29 · ${size}: nothing on the checklist is cut: Qwen 4's window choices, the engine question with one engine refused and one unchecked and the fetch's detail in its note, whole or not drawn at all, and a finished checklist's engine and prove lines are whole on screen`, 'checklistRows in src/commands/localsetup/SetupChecklist.tsx wraps every line and choice under the words column, and lets the lines not asked give way first; llamaFetchChoice in src/models/local-setup/llamaEngine.ts', async () => {
+      const window = await screenAt(columns, rows, {}, host)
+      try {
+        expect(await walkTo(window, 'Qwen4-35B-A3B · UD'), `the cursor never reached the Qwen 4 row: ${cursorLine(window).trim()}`)
+        window.push(KEY.enter)
+        expect(await waitFor(() => window.screen().includes('↵ keeps it'), 20000), `the checklist never asked the window: ${unboxed(window).filter(Boolean).slice(0, 12).join(' | ')}`)
+        const cut = ['1,048,576 tokens with a 4-bit cache · ↵ keeps it', '524,288 with an 8-bit cache · 262,144 at full precision · 65,536 as before'].filter(text => !whole(window, text))
+        expect(cut.length === 0, `at the window ask these are not whole: ${cut.join(' | ')} · the screen: ${unboxed(window).filter(Boolean).join(' / ')}`)
+      } finally { await closeScreen(window) }
+      rmSync(join(proofHome, '.local'), { recursive: true, force: true })
+      const refused = engineScript(join(tools, 'brew/llama-server'), '11146')
+      const unchecked = engineScript(join(proofHome, '.local/share/mercury-host/runtime/llama.cpp/build/bin/llama-server'), '1')
+      const engines = { serverCommand: undefined, serverArgs: undefined, which: async () => refused, asset: fetchable }
+      try {
+        const asked = (await drive({ kind: 'bank', recipe: qwenRecipe }, ask => (ask.line === 'engine' ? 'stop' : keep(ask)), seam(await free(), engines))).asks.find(ask => ask.line === 'engine')
+        expect(asked !== undefined && asked.words.includes('b11146') && asked.words.includes('does not say its build') && asked.choices[0]?.value === 'fetch', `the engine question reads "${asked?.words}" with "${asked?.choices.map(choice => choice.words).join(' | ')}"`)
+        const m = await screenAt(columns, rows, engines, host)
+        try {
+          expect(await walkTo(m, 'Qwen4-35B-A3B · UD'), `the cursor never reached the Qwen 4 row: ${cursorLine(m).trim()}`)
+          m.push(KEY.enter)
+          expect(await waitFor(() => m.screen().includes('use a llama-server I name'), 20000), `the engine question never came: ${unboxed(m).filter(Boolean).slice(0, 12).join(' | ')}`)
+          const cut = [asked.words, ...asked.choices.map(choice => choice.words)].filter(text => !whole(m, text))
+          expect(cut.length === 0, `at the engine question these are not whole: ${cut.join(' | ')} · the screen: ${unboxed(m).filter(Boolean).join(' / ')}`)
+          const note = asked.choices[0]!.note ?? ''
+          expect(note.includes(fetchable.name) && note.includes(fetchable.sha256.slice(0, 12)) && note.includes(join(proofHome, '.local/share/mercury-host/runtime/llama.cpp')), `the fetch's note reads "${note}"`)
+          expect(host === undefined || whole(m, note), `the fetch's note "${note}" is not whole on screen: ${unboxed(m).filter(Boolean).join(' / ')}`)
+          expect(whole(m, note) || !unboxed(m).some(text => text.startsWith(fetchable.name)), `the fetch's note is drawn in part: ${unboxed(m).filter(Boolean).join(' / ')}`)
+        } finally { await closeScreen(m) }
+      } finally {
+        rmSync(refused, { force: true })
+        rmSync(join(proofHome, '.local'), { recursive: true, force: true })
+      }
+      rmSync(capture, { force: true })
+      const done = await screenAt(columns, rows, {}, host)
+      try {
+        expect(await walkTo(done, 'Small · Q6_K'), `the cursor never reached the plain model's row: ${cursorLine(done).trim()}`)
+        done.push(KEY.enter)
+        expect(await waitFor(() => done.screen().includes('ready · local/Small-Q6_K'), 20000), `the plain model's setup did not finish: ${unboxed(done).filter(Boolean).slice(-6).join(' | ')}`)
+        const proved = unboxed(done).find(line => line.includes('prove it')) ?? ''
+        const cut = ['llama.cpp b12977 (the llama-server you named) · new enough for this model', 'read notes.txt with a tool'].filter(text => !whole(done, text))
+        expect(cut.length === 0 && /MAGPIE-\d{4}/.test(proved) && unboxed(done).filter(line => line === 'ready · local/Small-Q6_K · 128k window').length === 2, `the finished checklist does not stand whole (${cut.join(' | ')}): ${unboxed(done).filter(Boolean).join(' / ')}`)
+      } finally {
+        await closeScreen(done)
+        await stopServers()
+      }
+    })
+  }
+
+  const { ggufGaveUpWords } = await import('../../src/models/local-setup/ggufFault.ts')
+  for (const [columns, rows, host] of [[80, 21, undefined], [80, 24, undefined], [120, 40, appHost]] as const) {
+    const size = `${columns}×${rows}${host !== undefined ? ' as the app lays it out beside the workbench' : ''}`
+    await point(`30 · ${size}: a start that gives up ends on its whole sentence: the done line wraps, keeps its tone and weight on every row, and the five titles stand`, 'checklistRows in src/commands/localsetup/SetupChecklist.tsx wraps the done line and gives it way last', async () => {
+      const broken = join(proofHome, 'broken-lives')
+      writeFileSync(broken, '4')
+      rmSync(capture, { force: true })
+      const sentence = ggufGaveUpWords('1,048,576 tokens with a 4-bit cache', (await qwenModel()).derived.chosen.needBytes, 4, '524,288 tokens with an 8-bit cache')
+      const m = await screenAt(columns, rows, { serverArgs: [standIn, '--capture', capture, '--stand-in-broken', broken] }, host)
+      try {
+        expect(await walkTo(m, 'Qwen4-35B-A3B · UD'), `the cursor never reached the Qwen 4 row: ${cursorLine(m).trim()}`)
+        m.push(KEY.enter)
+        expect(await waitFor(() => m.screen().includes('↵ keeps it'), 20000), `the checklist never asked the window: ${unboxed(m).filter(Boolean).slice(0, 12).join(' | ')}`)
+        m.push(KEY.enter)
+        expect(await waitFor(() => m.screen().includes('↵ or esc closes'), 30000), `the start never ended: ${unboxed(m).filter(Boolean).join(' / ')}`)
+        const raw = m.lines()
+        const texts = unboxed(m)
+        const first = texts.findLastIndex(text => text.startsWith(sentence.slice(0, 40)))
+        const ending: number[] = []
+        for (let at = first; first >= 0 && at < texts.length && texts[at] !== '' && texts[at] !== '↵ or esc closes'; at++) ending.push(at)
+        expect(squash(ending.map(at => texts[at]).join('')) === squash(sentence), `the done line reads "${ending.map(at => texts[at]).join(' / ')}", not "${sentence}"`)
+        const styleOf = (at: number, text: string) => m.styleAt(raw[at]!.indexOf(text), at)
+        const marked = texts.findIndex(text => text.startsWith('✗ start it'))
+        const failed = marked < 0 ? null : styleOf(marked, '✗')
+        const worn = ending.map(at => styleOf(at, texts[at]!))
+        expect(failed !== null && worn.every(style => style !== null && style.bold && style.fg === failed.fg), `the done line's rows are styled ${JSON.stringify(worn)}, the failed start line ${JSON.stringify(failed)}`)
+        expect(titlesShown(m), `a title gave way: ${texts.filter(Boolean).join(' / ')}`)
+      } finally {
+        await closeScreen(m)
+        await stopServers()
+      }
+    })
+  }
 } finally {
   await stopServers()
   await new Promise<void>(resolve => hub.close(() => resolve()))

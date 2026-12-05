@@ -23,7 +23,7 @@ function hostOf(value: string): string | { refused: string } {
   if (url === null) return { refused: UNREAD }
   const host = url[1]!.toLowerCase().replaceAll('_', '-').replace(/:443$/, '')
   if (host !== 'app.snowflake.com') return host
-  const [, org = '', account = ''] = url[2]!.split(/[?#]/, 1)[0]!.split('/').map(segment => segment.toLowerCase().replaceAll('_', '-'))
+  const [, org = '', account = ''] = (/^\/([^/]*)\/?([^/]*)/.exec(url[2]!.split(/[?#]/, 1)[0]!) ?? []).map(segment => segment.toLowerCase().replaceAll('_', '-'))
   if (!isDnsLabel(org) || !isDnsLabel(account)) return { refused: UNREAD }
   if (LEGACY_SNOWSIGHT_REGION.test(org)) return { refused: 'A legacy Snowsight link does not name the account; type the account identifier (orgname-accountname) or the account URL instead.' }
   return `${org}-${account}${SUFFIX}`

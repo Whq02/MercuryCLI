@@ -7,6 +7,7 @@ import { ggufQuantGroups, type HfFile } from '../hosting/hfRecipes.js'
 import { HOST_RECIPES, type HostRecipe } from '../hosting/recipes.js'
 import { volumeModel } from '../hosting/volumes.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { toNativeSeparators } from '../../platform/host-os/paths.js'
 import { isCopyeditModel } from '../../tools/copyedit/engines/table.js'
 import { GGUF_PROJECTOR } from './ggufModels.js'
 
@@ -85,7 +86,7 @@ export function foundGgufs(folder: string): FoundGguf[] {
 export function ggufOnDisk(recipe: HostRecipe, folder: string): string | undefined {
   const files = recipe.weightManifest?.files ?? []
   if (files.length === 0) return undefined
-  return childFolders(folder).find(directory => files.every(file => sizeOf(join(directory, ...file.path.split('/'))) === file.size))
+  return childFolders(folder).find(directory => files.every(file => sizeOf(join(directory, toNativeSeparators(file.path))) === file.size))
 }
 
 export async function adoptGgufOnDisk(recipe: HostRecipe, folder: string, directory: string, signal: AbortSignal, progress: (words: string) => void): Promise<void> {

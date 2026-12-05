@@ -6,6 +6,7 @@ import { pythonSpawnEnv } from '../debugpyResolver.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { endProcessTree, endProcessTreeSurvivors, strikeProcessGroupNow } from '../../../platform/processes/processGroup.js'
 import { childGetsOwnProcessGroup } from '../../../platform/host-os/processes.js'
+import { hostOsFamily } from '../../../platform/host-os/programs.js'
 import { spawnPlanOf, type SpawnPlan } from '../../../platform/processes/spawnPlan.js'
 import type { DapAdapterSpec, DapListenerTarget } from './shared.js'
 import type { TerminalPart } from './terminal.js'
@@ -57,7 +58,7 @@ export class LifePart {
       return { child: null, listener: null, ready: this.needs.wire().connectTcp(tcpPort) }
     }
     const plan: SpawnPlan =
-      process.platform === 'win32'
+      hostOsFamily() === 'windows'
         ? spawnPlanOf([/[\\/]/.test(spec.command) ? resolve(cwd, spec.command) : spec.command, ...spec.args])
         : { file: spec.command, args: spec.args, windowsVerbatimArguments: false }
     if ('refused' in plan) {

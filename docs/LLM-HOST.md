@@ -1,6 +1,6 @@
 # Run or connect a model: `/llmhost` and `mercury host`
 
-<!-- answers: Search Hugging Face or pick a shipped recipe in `/llmhost`, bank weights and mirror Runpod volumes, rent a GPU (Runpod, Vast.ai, Lambda, Hugging Face, Hyperstack, Verda, DigitalOcean or Modal), run `mercury host`, or connect a running server. -->
+<!-- answers: Search Hugging Face or pick a shipped recipe in `/llmhost`, bank weights, mirror Runpod volumes, rent a GPU (Runpod, Vast.ai, Lambda, Hugging Face, Hyperstack, Verda, DigitalOcean or Modal), run `mercury host`, or connect a running server. -->
 
 Run `/llmhost` in the foreground chat. It opens on one list, built like
 `/model`'s: a group for each place a model can run, with that place's state in

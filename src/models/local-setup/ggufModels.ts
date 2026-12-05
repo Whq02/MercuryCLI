@@ -44,6 +44,8 @@ export function ggufDraftHeadOnly(headers: readonly GgufHeader[]): boolean {
   return typeof nextn === 'number' && nextn > 0 && headers.every(header => !header.tensors.some(name => name.startsWith('blk.0.')))
 }
 
+export const ggufCarriesDraftHead = (model: GgufModel): boolean => model.header?.tensors.some(name => /\.nextn\.eh_proj\.weight$/.test(name)) === true
+
 function ggufModelRow(recipe: HostRecipe, headers: readonly GgufHeader[], sizing: GgufSizing, error?: string, projector?: GgufHeader): GgufModel {
   const header = headers[0]
   const input = ggufReaches(header, sizing) ? { headers, ...(projector !== undefined ? { projector } : {}), machine: sizing.machine! } : undefined

@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { useCallback, useRef, useState } from 'react'
 import { useLayoutClaim, useLayoutPublish, useLoad } from '../../screen/effects/effects.js'
-import { Box, Text, useInput } from '../../screen/themedRenderer.js'
+import { Box, Text, useInput, wrapText } from '../../screen/themedRenderer.js'
 import { truncateToWidth } from '../../platform/text/truncate.js'
 import { useMercuryTokens } from '../../screen/widgets/useMercuryTokens.js'
 import { useOpenEventGate } from '../../screen/widgets/useOpenEventGate.js'
@@ -38,10 +38,11 @@ function reduceChecklist(state: ChecklistState, action: ChecklistAction): Checkl
 
 type ChecklistRow = { text: string; tone: 'primary' | 'secondary' | 'muted' | 'success' | 'warning' | 'info'; bold?: boolean }
 
-function checklistRows(state: ChecklistState, width: number): ChecklistRow[] {
-  const rows: ChecklistRow[] = []
+function checklistRows(state: ChecklistState, width: number, budget: number): ChecklistRow[] {
   const pad = ' '.repeat(4 + TITLE_COLUMN)
-  for (const line of SETUP_LINES) {
+  const gap: ChecklistRow = { text: '', tone: 'muted' }
+  const wrapped = (lead: string, text: string, indent: string, row: Omit<ChecklistRow, 'text'>): ChecklistRow[] => wrapText(text, Math.max(1, width - indent.length), 'wrap').split('\n').map((part, index) => ({ ...row, text: (index === 0 ? lead : indent) + part }))
+  const lines = SETUP_LINES.map(line => {
     const shown = state.lines[line]
     const asking = state.ask?.line === line
     const title = SETUP_LINE_WORDS[line].padEnd(TITLE_COLUMN)
@@ -49,16 +50,25 @@ function checklistRows(state: ChecklistState, width: number): ChecklistRow[] {
     const choices = asking ? state.ask!.choices : []
     const compact = choices.length > 1 && choices.every(choice => choice.short !== undefined)
     const head = asking && compact ? `${choices[state.cursor]!.words} · ↵ keeps it` : asking ? state.ask!.words : shown.words
-    rows.push({ text: truncateToWidth(`${asking ? '❯' : ' '} ${MARKS[shown.state]} ${title}${head}`, width), tone, bold: asking })
-    if (compact) {
-      const others = choices.filter((_, index) => index !== state.cursor).map(choice => choice.short!).join(' · ')
-      rows.push({ text: truncateToWidth(`${pad}${others}`, width), tone: 'muted' })
-    } else for (const [index, choice] of choices.entries()) rows.push({ text: truncateToWidth(`${pad}${index === state.cursor ? '❯ ' : '  '}${choice.words}`, width), tone: index === state.cursor ? 'primary' : 'secondary', bold: index === state.cursor })
-  }
+    const lead = `${asking ? '❯' : ' '} ${MARKS[shown.state]} ${title}`
+    const rows = wrapped(lead, head, pad, { tone, bold: asking })
+    if (compact) rows.push(...wrapped(pad, choices.filter((_, index) => index !== state.cursor).map(choice => choice.short!).join(' · '), pad, { tone: 'muted' }))
+    else for (const [index, choice] of choices.entries()) rows.push(...wrapped(`${pad}${index === state.cursor ? '❯ ' : '  '}`, choice.words, `${pad}  `, { tone: index === state.cursor ? 'primary' : 'secondary', bold: index === state.cursor }))
+    return { asking, rows, one: { text: truncateToWidth(lead + head, width), tone, bold: asking } }
+  })
   const note = state.ask?.choices[state.cursor]?.note ?? state.note
-  if (note !== undefined) rows.push({ text: '', tone: 'muted' }, { text: truncateToWidth(note, width), tone: 'muted' })
-  if (state.done !== undefined && state.done.words !== '') rows.push({ text: '', tone: 'muted' }, { text: truncateToWidth(state.done.words, width), tone: state.done.reason === 'finished' ? 'success' : 'warning', bold: true })
-  return rows
+  const done = state.done !== undefined && state.done.words !== '' ? wrapped('', state.done.words, '', { tone: state.done.reason === 'finished' ? 'success' : 'warning', bold: true }) : []
+  let notes = note !== undefined ? wrapped('', note, '', { tone: 'muted' }) : []
+  let gaps = true
+  const tail = (): ChecklistRow[] => [notes, done].flatMap(rows => (rows.length === 0 ? [] : gaps ? [gap, ...rows] : rows))
+  const shown = lines.map(line => line.rows)
+  const count = (): number => shown.reduce((sum, rows) => sum + rows.length, 0) + tail().length
+  const yielding = lines.flatMap((line, index) => (line.asking ? [] : [index])).reverse()
+  for (const index of yielding) if (count() > budget) shown[index] = [lines[index]!.one]
+  if (count() > budget) gaps = false
+  for (const index of yielding) if (count() > budget) shown[index] = []
+  if (count() > budget) notes = []
+  return [...shown.flat(), ...tail()]
 }
 
 function checklistHint(state: ChecklistState): string {
@@ -145,11 +155,12 @@ export function SetupChecklist({ road, title, width, rowBudget, onLine, onHint, 
     }
   })
   const colour = (tone: ChecklistRow['tone']): string => (tone === 'primary' ? tokens.textPrimary : tone === 'secondary' ? tokens.textSecondary : tone === 'muted' ? tokens.textMuted : tone === 'success' ? tokens.success : tone === 'warning' ? tokens.warning : tokens.info)
-  const rows = checklistRows(state, width)
+  const budget = Math.max(1, rowBudget - (input !== undefined ? 1 : 0))
+  const rows = checklistRows(state, width, budget)
   const focused = state.ask?.choices[state.cursor]
   return (
     <Box flexDirection="column" width={width} flexShrink={0} maxHeight={Math.max(1, rowBudget)} overflow="hidden">
-      {rows.slice(0, Math.max(1, rowBudget - (input !== undefined ? 1 : 0))).map((row, index) => (
+      {rows.slice(0, budget).map((row, index) => (
         <Box key={index} height={1} flexShrink={0}>
           <Text color={colour(row.tone)} bold={row.bold === true} wrap="truncate-end">{row.text}</Text>
         </Box>

@@ -11,6 +11,7 @@ import { flagPair } from '../../platform/substrate/flagRegistry.js'
 import { passedOverAs } from '../../platform/errors/passedOver.js'
 import { findTensorFoldEngine } from '../tensorfold/engine.js'
 import { readTensorFoldInventory } from '../tensorfold/inventory.js'
+import { hostOsFamily } from '../../platform/host-os/programs.js'
 import { tensorFoldHasNativeEngine } from '../../platform/host-os/tensorfold.js'
 import { isCopyeditModel } from '../../tools/copyedit/engines/table.js'
 import { GGUF_CACHE_WORDS, ggufFitRowWords, ggufWindowWords, readGgufMachine, type GgufMachine } from './ggufFit.js'
@@ -46,7 +47,7 @@ interface SetupHeading { group: SetupGroup; status: string; act?: { value: strin
 export interface SetupGroupRead { heading: SetupHeading; rows: SetupRow[] }
 export interface SetupMachine { line: string; machine: GgufMachine; ollama: boolean }
 
-const place = (platform: NodeJS.Platform): string => (platform === 'darwin' ? 'THIS MAC' : platform === 'win32' ? 'THIS PC' : 'THIS MACHINE')
+const place = (platform: NodeJS.Platform): string => ({ darwin: 'THIS MAC', windows: 'THIS PC', linux: 'THIS MACHINE' })[hostOsFamily(platform)]
 const hostOf = (root: string): string => root.replace(/^https?:\/\//, '')
 const sessionIds = (tag: string, server: LocalServerKind): string[] => [LOCAL_MODEL_PREFIX + tag, `${LOCAL_MODEL_PREFIX}${server}/${tag}`]
 const sum = (rows: readonly { recipe: HostRecipe }[]): number => rows.reduce((total, row) => total + row.recipe.weightsGb * 1e9, 0)

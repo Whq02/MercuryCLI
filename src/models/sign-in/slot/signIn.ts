@@ -54,6 +54,7 @@ export interface SignInIo {
   socket(url: string, init?: { headers?: Readonly<Record<string, string>>; protocols?: readonly string[] }): Promise<SignInSocket>
   env: SignInEnv
   home: string
+  windows: boolean
   kept: SignInKeeper
   now(): number
   sleep(ms: number): Promise<void>
@@ -165,7 +166,7 @@ export interface SignIn {
   plainEnv?: readonly string[]
   offUnless?: 'credentials.googleSignInAtOwnRisk' | 'credentials.zaiCodingPlanSignInAtOwnRisk'
   offNote?: string
-  borrows?: { whose: string; paths(at: { env: SignInEnv; home: string; fields: Readonly<Record<string, string>> }): readonly string[] }
+  borrows?: { whose: string; paths(at: { env: SignInEnv; home: string; windows: boolean; fields: Readonly<Record<string, string>> }): readonly string[] }
   warning?: string
   note?: string
   sources: readonly { url: string; read: string }[]

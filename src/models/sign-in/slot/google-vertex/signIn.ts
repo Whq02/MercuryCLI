@@ -30,10 +30,10 @@ const EXPRESS_SEEDS: readonly SignInModel[] = [
 
 export const isGoogleTokenHost = (host: string): boolean => TOKEN_HOST.test(host)
 
-export function adcPaths(env: SignInEnv, home: string): string[] {
+export function adcPaths(env: SignInEnv, home: string, windows: boolean): string[] {
   const named = env.GOOGLE_APPLICATION_CREDENTIALS?.trim()
   const appData = env.APPDATA?.trim()
-  const gcloud = process.platform === 'win32' && appData ? `${appData}\\gcloud\\application_default_credentials.json` : `${home}/.config/gcloud/application_default_credentials.json`
+  const gcloud = windows && appData ? `${appData}\\gcloud\\application_default_credentials.json` : `${home}/.config/gcloud/application_default_credentials.json`
   return named ? [named, gcloud] : [gcloud]
 }
 
@@ -64,7 +64,7 @@ export const signIn: SignIn = {
   env: ['GOOGLE_CLOUD_API_KEY', 'GOOGLE_CLOUD_ACCESS_TOKEN'],
   sharedEnv: ['CLOUDSDK_AUTH_ACCESS_TOKEN'],
   plainEnv: [...PROJECT_NAMES, ...LOCATION_NAMES, 'APPDATA', 'GOOGLE_APPLICATION_CREDENTIALS'],
-  borrows: { whose: 'gcloud', paths: ({ env, home }) => adcPaths(env, home) },
+  borrows: { whose: 'gcloud', paths: ({ env, home, windows }) => adcPaths(env, home, windows) },
   sources: [
     { url: 'https://docs.cloud.google.com/docs/authentication/application-default-credentials', read: '2026-12-04' },
     { url: 'https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/start/express-mode/overview', read: '2026-12-04' },

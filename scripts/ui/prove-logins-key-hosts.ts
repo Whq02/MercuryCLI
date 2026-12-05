@@ -549,6 +549,41 @@ try {
     firstRun.push(KEY.enter)
     check("first-run card: the same DeepSeek leg asks the door once for its key page and says it is open", await asked(1) && doorAsked[0] === pageAddress('deepseek') && await waitFor(() => flatPopup(firstRun.screen()).includes(deepseekOpened), 3000), `${doorAsked.join(', ')} · ${flatPopup(firstRun.screen())}`)
   } finally { firstRun.unmount() }
+
+  console.log("\n12 · in the chat popup the search line stays in view while the rows scroll, where /model keeps its own")
+  const labels = loginFamilyRows({ engineLegs: true }).map(row => row.label)
+  const cursorWhole = (screen: string): boolean => screen.split('\n').some(line => labels.some(label => line.includes(`❯ ${label}`)))
+  for (const [columns, rows] of [[120, 40], [80, 24]] as const) {
+    const at = `chat popup ${columns}x${rows}`
+    const slotHost = React.createRef<import('../../src/screen/themedRenderer.js').DOMElement>()
+    const pinned = await mountOffscreen(shell(React.createElement(Box, { width: columns, height: rows, flexDirection: 'column' },
+      React.createElement(Box, { ref: slotHost, height: rows, flexDirection: 'column' }, React.createElement(Text, {}, 'Fixture chat')),
+      React.createElement(PopupHost, { hostRef: slotHost, children: (slot: never) => React.createElement(SettingsPopupSlot, { host: slot, overlay: true }) }))), columns, rows)
+    await call(() => {}, { onChangeAPIKey() {}, setMessages() {}, getAppState: () => ({}), setAppState() {} } as never, '')
+    try {
+      await lookFor(pinned, text => text.includes('OpenAI — ChatGPT'))
+      for (let page = 0; page < 3; page++) { pinned.push('\x1b[6~'); await painted(120) }
+      const paged = pinned.screen()
+      check(`${at}: with no search typed, after pgdn past the first page the search line is on screen`, !paged.includes('OpenAI — ChatGPT') && flatRows(paged).includes(`/ ${MODEL_PICKER_FILTER_PLACEHOLDER}`), paged)
+      check(`${at}: after pgdn the row under the cursor is whole and the legend stands`, cursorWhole(paged) && flatRows(paged).includes('tab to search'), paged)
+      pinned.push(KEY.esc)
+      await waitFor(() => !popupStore.isSettingsPopupOpen(), 3000)
+    } finally { popupStore.closeSettingsPopup(); pinned.unmount() }
+    const found = await mountOffscreen(shell(React.createElement(Box, { width: columns, height: rows, flexDirection: 'column' },
+      React.createElement(Box, { ref: slotHost, height: rows, flexDirection: 'column' }, React.createElement(Text, {}, 'Fixture chat')),
+      React.createElement(PopupHost, { hostRef: slotHost, children: (slot: never) => React.createElement(SettingsPopupSlot, { host: slot, overlay: true }) }))), columns, rows)
+    await call(() => {}, { onChangeAPIKey() {}, setMessages() {}, getAppState: () => ({}), setAppState() {} } as never, '')
+    try {
+      await lookFor(found, text => text.includes('OpenAI — ChatGPT'))
+      await typedFace(found, 'deepi')
+      found.push(KEY.esc)
+      await lookFor(found, text => !text.includes(' match'))
+      await painted(150)
+      const cleared = found.screen()
+      check(`${at}: after typing and Esc, with the cursor on DeepInfra below the first page, the search line is on screen`, !cleared.includes('OpenAI — ChatGPT') && /❯ DeepInfra — API key/.test(cleared) && flatRows(cleared).includes(`/ ${MODEL_PICKER_SEARCH_PLACEHOLDER}`), cleared)
+      check(`${at}: there the row under the cursor is whole and the legend stands`, cleared.includes('❯ DeepInfra — API key') && flatRows(cleared).includes('tab back to the rows'), cleared)
+    } finally { popupStore.closeSettingsPopup(); found.unmount() }
+  }
 } finally {
   globalThis.fetch = fetchBefore
   server.stop(true)

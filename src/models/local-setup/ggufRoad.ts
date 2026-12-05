@@ -11,12 +11,12 @@ import type { LocalServerKind } from '../roads/local/localDiscovery.js'
 import { gibWords, tokensWords } from '../local-server/localServerMemory.js'
 import { GGUF_CACHE_WORDS, ggufOptionWords, readGgufMachine, type GgufMachine } from './ggufFit.js'
 import { adoptGgufOnDisk, GGUF_FOUND_WORDS, ggufOnDisk, type FoundGguf } from './ggufFound.js'
-import { bankGgufModel, folderGgufModel, ggufChoices, ggufModelName, ggufPlanOf, ggufRowName, localGgufHeaders, withProjector, type GgufChoice, type GgufModel, type GgufSizing } from './ggufModels.js'
+import { bankGgufModel, folderGgufModel, ggufCarriesDraftHead, ggufChoices, ggufModelName, ggufPlanOf, ggufRowName, localGgufHeaders, withProjector, type GgufChoice, type GgufModel, type GgufSizing } from './ggufModels.js'
 import { GGUF_RECOVERY_PAUSES_MS, ggufGaveUpWords, ggufRestartedWords, ggufRestartWords } from './ggufFault.js'
 import { ggufComputeFault, ggufGpuMemorySaid } from './ggufRecover.js'
 import { availableGgufMemory, GGUF_IDLE_SECONDS, ggufServerPlan, startGgufServer, stopGgufServer, type GgufServerIo } from './ggufServer.js'
 import { ggufServiceOf } from './ggufServers.js'
-import { fetchLlamaRelease, LLAMA_SLEEP_FLAG, llamaEngineCandidates, llamaEngineFor, llamaEngineWords, llamaFetchWords, llamaPinLoads, llamaReleaseAsset, nameLlamaServer, type LlamaEngine, type LlamaReleaseAsset } from './llamaEngine.js'
+import { fetchLlamaRelease, LLAMA_SLEEP_FLAG, llamaEngineCandidates, llamaEngineFor, llamaEngineWords, llamaFetchChoice, llamaFetchWords, llamaPinLoads, llamaReleaseAsset, nameLlamaServer, type LlamaEngine, type LlamaReleaseAsset } from './llamaEngine.js'
 import { resolveSetupIo } from './setupIo.js'
 import { pickAndProve } from './setupProve.js'
 import { streamed } from './setupRoad.js'
@@ -58,7 +58,9 @@ const waiting: Readonly<Record<SetupLine, string>> = { model: 'reading the file'
 function windowChoiceWords(model: GgufModel, choice: GgufChoice): { words: string; short: string } {
   if (choice.kind === 'derived') return { words: `${choice.option.window.toLocaleString('en-US')} tokens ${GGUF_CACHE_WORDS[choice.option.cache]}`, short: ggufOptionWords(choice.option) }
   const window = model.fit!.window.toLocaleString('en-US')
-  return { words: `${window} tokens at full precision with the draft head, as before`, short: `${window} as before` }
+  const head = ggufCarriesDraftHead(model) ? ' with the draft head' : ''
+  if (model.derived === undefined) return { words: `${window} tokens ${GGUF_CACHE_WORDS.f16}${head}`, short: `${window} ${GGUF_CACHE_WORDS.f16}${head}` }
+  return { words: `${window} tokens ${GGUF_CACHE_WORDS.f16}${head}, as before`, short: `${window} as before` }
 }
 
 function choiceValue(choice: GgufChoice): string {
@@ -140,7 +142,7 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
       const words = [said, ...judged].filter(Boolean).join(' · ') || 'no llama.cpp on this machine'
       const pinLoads = llamaPinLoads(headers)
       const look: SetupChoice = { value: SETUP_LOOK_VALUE, words: asset === undefined && pinLoads ? SETUP_LINUX_ENGINE_WORDS : 'look again' }
-      const fetch: SetupChoice[] = asset !== undefined && pinLoads && (choice.refused.length > 0 || choice.unchecked.length === 0) ? [{ value: SETUP_FETCH_VALUE, words: llamaFetchWords(asset, io.home) }] : []
+      const fetch: SetupChoice[] = asset !== undefined && pinLoads && (choice.refused.length > 0 || choice.unchecked.length === 0) ? [{ value: SETUP_FETCH_VALUE, ...llamaFetchChoice(asset, io.home) }] : []
       const choices: SetupChoice[] = [
         ...(asset === undefined ? [look] : fetch),
         ...choice.unchecked.map(row => ({ value: SETUP_USE_VALUE + row.engine.path, words: `use ${llamaEngineWords(row.engine)} though Mercury cannot check it` })),

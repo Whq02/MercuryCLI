@@ -2,8 +2,7 @@ import { posix, win32 } from 'node:path'
 
 export const DEVIN_API_HOSTS: readonly string[] = ['server.codeium.com', 'server.enterprise.windsurf.com']
 
-export function credentialPaths(env: Readonly<Record<string, string | undefined>>, home: string, platform: string = process.platform): readonly string[] {
-  const windows = platform === 'win32'
+export function credentialPaths(env: Readonly<Record<string, string | undefined>>, home: string, windows: boolean): readonly string[] {
   const path = windows ? win32 : posix
   const folders = [windows ? env.APPDATA : undefined, env.XDG_DATA_HOME, path.join(home, '.local', 'share'), windows ? undefined : path.join(home, 'Library', 'Application Support')]
   return [...new Set(folders.filter((folder): folder is string => folder !== undefined && folder.trim() !== '').map(folder => path.join(folder, 'devin', 'credentials.toml')))]

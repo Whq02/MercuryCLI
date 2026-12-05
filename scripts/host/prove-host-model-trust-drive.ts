@@ -103,7 +103,7 @@ try {
     assert.ok(await hostListType(mounted!, 'deepseek'), 'the search shows deepseek\n' + screen())
     assert.ok(await waitFor(() => hostListRow(list(), 'hf:' + fixtureRepos.gguf.id) !== undefined, 15000), `HF live search did not list hf:${fixtureRepos.gguf.id} within 15000ms; check host model trust search`)
     const groups = list()!.groups.map(group => group.id)
-    assert.ok(groups.indexOf('host:runpod') < groups.indexOf('host:hf') && runpod().rows.some(row => row.name === privateName), `account row ${privateName} did not sort ahead of hf:${fixtureRepos.gguf.id}; check host model sort order`)
+    assert.ok(groups.includes('host:runpod') && groups.indexOf('host:runpod') < groups.indexOf('host:hf') && runpod().rows.some(row => row.name === privateName), `account row ${privateName} did not sort ahead of hf:${fixtureRepos.gguf.id}; check host model sort order`)
     await listOn('hf:' + fixtureRepos.gguf.id)
     assert.ok(flat().includes('GGUF Q4_K_M') && !flat().includes('not booted by Mercury'), `live search row missing GGUF Q4_K_M format or showed provenance stamp (width=${width}); check host model row formatting`)
     await capture('live-search')

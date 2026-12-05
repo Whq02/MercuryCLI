@@ -312,7 +312,7 @@ export function ConsoleOAuthFlow({
       return idleCard({
         frame, compact, familyRows, onSkip, localRoad, initialFocus, popup, setupBody,
         startingMessage, columns, rows, popupFrame, menuFocus, rosterVisibleTo, tensorfold,
-        setMenuFocus, setRosterVisibleTo, setAccountFamily, startFamily, onCancel, search, focusedRow, tokens,
+        setMenuFocus, setRosterVisibleTo, setAccountFamily, startFamily, onCancel, search, focusedRow, tokens, framed: settingsPopup !== null,
       })
     case 'ready':
       return frame(<Text dimColor>Opening your browser…</Text>)
