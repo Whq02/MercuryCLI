@@ -7,7 +7,7 @@ import { getUserAgent } from '../requestHeaders.js'
 import type { LocalServerKind } from '../openaicompat/compatWire.js'
 import { kvGeometryOf, type KvGeometry } from '../../local-server/localServerMemory.js'
 import { resolveLocalApiKeyFor } from './localApiKey.js'
-import { ggufServerRoots } from '../../local-setup/ggufServers.js'
+import { rememberedServerTargets } from '../../local-setup/ggufServers.js'
 import { tensorFoldEngineLabel } from '../../tensorfold/adapter/identity.js'
 import { helperPort, tensorFoldHostRecords, tensorFoldPorts } from './tensorfoldHosts.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
@@ -126,7 +126,7 @@ export function localProbeTargets(
   let targets: { kind: LocalServerKind; root: string }[]
   if (pinned === undefined || pinned === '') {
     targets = [...DEFAULT_LOCAL_PROBE_TARGETS]
-    for (const root of ggufServerRoots()) if (!targets.some(target => target.root === root)) targets.push({ kind: 'llamacpp', root })
+    for (const target of rememberedServerTargets()) if (!targets.some(known => known.root === target.root)) targets.push(target)
     for (const target of rememberedTensorFoldTargets()) if (!targets.some(known => known.root === target.root)) targets.push(target)
   } else if (pinned.toLowerCase() === 'none') {
     targets = []

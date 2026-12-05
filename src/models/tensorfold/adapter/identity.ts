@@ -13,12 +13,20 @@ export const ADAPTER_HEADING_WORDS = "served by Mercury's engine until TensorFol
 export const ADAPTER_NO_SHARING_WORDS = 'not shared · sharing from Mercury\'s engine comes later'
 export const ADAPTER_SPEAKER = 'tensorfold-adapter'
 export const ADAPTER_CHILD_PREFIX = '[llama.cpp] '
-export const LLAMACPP_RELEASE = { build: 'b12359', commit: 'b1b770d90d94cad9e9ea5b993bdbc383a522fb28' } as const
-export const LLAMACPP_WINDOWS_CPU_ASSET = {
-  name: 'llama-b12359-bin-win-cpu-x64.zip',
-  url: 'https://github.com/ggml-org/llama.cpp/releases/download/b12359/llama-b12359-bin-win-cpu-x64.zip',
-  bytes: 25_097_509,
-  sha256: '837c1655e87df3b66989f4be33a792a1399c785bf259038dc75c900096683e69',
+export const LLAMACPP_RELEASE = { build: 'b12977', commit: '1579b02545274244eb159d204218d8dfab37baf0' } as const
+export const LLAMACPP_RELEASE_ASSETS = {
+  'win32-x64': {
+    name: 'llama-b12977-bin-win-cpu-x64.zip',
+    url: 'https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-win-cpu-x64.zip',
+    bytes: 25_598_865,
+    sha256: '1c61e1b217253870cd32b1f8b066c8d9873776b30a3f26720f33468361dd78f8',
+  },
+  'darwin-arm64': {
+    name: 'llama-b12977-bin-macos-arm64.tar.gz',
+    url: 'https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-macos-arm64.tar.gz',
+    bytes: 17_066_377,
+    sha256: '3eca6041c3a4e1a42c56136c34b88c55f5dc52028b8947f3e688548de1d7b1c9',
+  },
 } as const
 export const LLAMACPP_RUNTIME_BIN = ['.local', 'share', 'mercury-host', 'runtime', 'llama.cpp', 'build', 'bin'] as const
 

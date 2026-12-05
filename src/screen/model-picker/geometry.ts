@@ -12,6 +12,7 @@ import type { ModelChoice } from './choice.js'
 
 export const ROW_PAD_RIGHT = 1
 export const TAG_LEAD = 2
+export const FRAMED_COMPACT_BELOW_ROWS = 16
 
 type GeometryArgs = {
   inner: number
@@ -37,16 +38,17 @@ type GeometryArgs = {
   availRows: number
   localOffer: boolean
   totalLines: number
+  framed: { note: boolean } | undefined
 }
 
-export function pickerGeometry({ inner, lines, compact, i, focusedModel, listed, currentRow, current, pendingNext, focusedLocal, windowTyping, tokens, ctxNotice, notice, panelView, live, shedMeters, hasEffort, efforts, effort, availRows, localOffer, totalLines }: GeometryArgs) {
+export function pickerGeometry({ inner, lines, compact, i, focusedModel, listed, currentRow, current, pendingNext, focusedLocal, windowTyping, tokens, ctxNotice, notice, panelView, live, shedMeters, hasEffort, efforts, effort, availRows, localOffer, totalLines, framed }: GeometryArgs) {
   const cardWidth = inner - 4
   const tagWidth = Math.max(1, inner - ROW_PAD_RIGHT - TAG_LEAD)
   const linePaint = (idx: number): number => {
     const line = lines[idx]
     if (!line) return 0
     if (line.kind !== 'row') return 1
-    if (compact || idx !== i) return 1
+    if (framed !== undefined || compact || idx !== i) return 1
     if (line.row.tensorfold !== undefined) return 1 + line.row.tensorfold.card(cardWidth).length
     const tag = line.row.tag
     return tag === '' ? 1 : 1 + wrapText(tag, tagWidth, 'wrap').split('\n').length
@@ -81,12 +83,13 @@ export function pickerGeometry({ inner, lines, compact, i, focusedModel, listed,
         ? reasonLines
         : [...(localWindowLine !== null ? wrapPlain(localWindowLine, inner) : []), ...(notice ? wrapPlain(notice, inner) : [])]
   const liveLine = panelView && live !== undefined && live !== ''
-  const chromeBase =
-    2 + 1 + (compact ? 0 : 2) + (panelView ? (liveLine ? 1 : 0) : shedMeters ? 0 : 1) + 2 +
-    (pendingLine !== null ? painted(pendingLine.map(part => part.text).join('')) : 0) +
-    noticeLines.length + (localOffer ? 1 : 0)
-  const effortPaint = hasEffort && !panelView ? (compact ? 1 : painted(effortStripText(efforts!, effort))) : 0
-  const shedPageHint = panelView || (compact && availRows - chromeBase - 1 - effortPaint < 4)
+  const chromeBase = framed !== undefined
+    ? 1 + (compact ? 0 : 1) + (framed.note ? 1 : 0)
+    : 2 + 1 + (compact ? 0 : 2) + (panelView ? (liveLine ? 1 : 0) : shedMeters ? 0 : 1) + 2 +
+      (pendingLine !== null ? painted(pendingLine.map(part => part.text).join('')) : 0) +
+      noticeLines.length + (localOffer ? 1 : 0)
+  const effortPaint = framed === undefined && hasEffort && !panelView ? (compact ? 1 : painted(effortStripText(efforts!, effort))) : 0
+  const shedPageHint = framed !== undefined || panelView || (compact && availRows - chromeBase - 1 - effortPaint < 4)
   const chromePaint = chromeBase + (shedPageHint ? 0 : 1)
   const shedEffort = compact && effortPaint > 0 && availRows - chromePaint - effortPaint < 4
   const room = availRows - chromePaint - (shedEffort ? 0 : effortPaint)

@@ -2,7 +2,7 @@ import type { Tool, Tools } from '../../../tools/kit/tool.js'
 import { isDeferredTool, isDeferredToolFor, TOOL_SEARCH_TOOL_NAME } from '../../../tools/tool-search/prompt.js'
 import { localPromptProfileApplies, localToolForm } from '../localPromptProfile.js'
 import { deferralWireFormFor } from '../deferralWire.js'
-import type { Message } from '../../../engine/message-shapes/message.js'
+import type { AssistantMessage, Message } from '../../../engine/message-shapes/message.js'
 import type { CallModelParams, CallModelStream } from '../callModelContract.js'
 import { toolToAPISchema } from '../../../engine/messages/apiSystemAndToolSchema.js'
 import { extractDiscoveredToolNames, isToolSearchEnabledOptimistic } from '../../../engine/messages/toolSearch.js'
@@ -39,6 +39,11 @@ import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { estimateRequestTokens } from '../../facts/tokenEstimation.js'
 import { localTurnTakesTheServer } from './localTurn.js'
 import { passedOverAs } from '../../../platform/errors/passedOver.js'
+import { localServerRoot } from '../localLiveness.js'
+import { ggufServiceOf } from '../../local-setup/ggufServers.js'
+import { GGUF_COMPUTE_ERROR_WORDS, GGUF_RECOVERY_PAUSES_MS, ggufForeignComputeErrorWords, ggufStillFailingWords, ggufTurnRestartWords, isComputeError } from '../../local-setup/ggufFault.js'
+import { createSystemAPIErrorMessage } from '../../../engine/message-shapes/systemMessages.js'
+import { getAssistantMessageText } from '../../../engine/message-shapes/text.js'
 
 export function localModelAcceptsEffort(record: LocalModelRecord): boolean {
   if (record.server === 'ollama' || record.server === 'lmstudio' || record.server === 'tensorfold') return record.thinkingDeclared === true
@@ -346,11 +351,41 @@ export async function* localCallModel(params: CallModelParams): CallModelStream 
     }
     localTurnTakesTheServer(record)
     const profile = record ? localLaneProfileFor(record) : undiscoveredProfile(params.options.model)
-    yield* compatChatCallModel(engine?.transport !== undefined ? { ...profile, streamTransport: engine.transport } : profile, params)
+    const lane = engine?.transport !== undefined ? { ...profile, streamTransport: engine.transport } : profile
+    if (record?.server === 'llamacpp') yield* llamaCppTurn(localServerRoot(record.baseUrl), lane, params)
+    else yield* compatChatCallModel(lane, params)
   } finally {
     engine?.ends()
   }
   if (record && confirmAfter && !params.signal.aborted) await confirmServedWindow(record, { signal: params.signal })
+}
+
+async function* llamaCppTurn(root: string, profile: CompatLaneProfile, params: CallModelParams): CallModelStream {
+  const mine = ggufServiceOf(root) !== undefined
+  let computeFault = false
+  const noted = (words: (root: string) => string): CompatLaneProfile => ({
+    ...profile,
+    policyFaultNote: (fault, extra) => {
+      if (!isComputeError(fault.wireMessage ?? fault.message)) return profile.policyFaultNote?.(fault, extra)
+      computeFault = true
+      return words(root)
+    },
+  })
+  let held: AssistantMessage | undefined
+  for await (const row of compatChatCallModel(noted(mine ? () => '' : ggufForeignComputeErrorWords), params)) {
+    if (mine && computeFault && row.type === 'assistant' && row.isApiErrorMessage === true) held = row
+    else yield row
+  }
+  if (held === undefined || params.signal.aborted) return
+  const { ggufGpuMemorySaid, restartGgufServer } = await import('../../local-setup/ggufRecover.js')
+  const pause = GGUF_RECOVERY_PAUSES_MS[0]!
+  yield createSystemAPIErrorMessage(new Error(ggufTurnRestartWords(root, pause, await ggufGpuMemorySaid(root))), pause, 1, 1)
+  const restarted = await restartGgufServer(root, pause, { signal: params.signal })
+  if (!restarted.ok) {
+    yield { ...held, message: { ...held.message, content: [{ type: 'text', text: `${getAssistantMessageText(held) ?? GGUF_COMPUTE_ERROR_WORDS} Mercury stopped the server it started at ${root} to start it again: ${restarted.words}` }] } }
+    return
+  }
+  yield* compatChatCallModel(noted(ggufStillFailingWords), params)
 }
 
 export async function settleOllamaWindow(record: LocalModelRecord, decided: HeldLocalWindow, estTokens: number, io: LocalDiscoveryIo): Promise<boolean> {

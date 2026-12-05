@@ -46,7 +46,7 @@ export const MODEL_PICKER_UNAVAILABLE = 'unavailable'
 export const MODEL_PICKER_PANEL = { cap: 100, reserve: 2, min: 20 } as const
 
 export type ProviderDoor = { door: string; account?: string; active?: boolean }
-export type ProviderHeading = { name: string; doors: ProviderDoor[]; reason?: string; note?: string; status?: string }
+export type ProviderHeading = { name: string; doors: ProviderDoor[]; reason?: string; note?: string; status?: string; act?: { value: string; words: string } }
 
 export type PickerGroup<T extends PickerRow> = {
   group: string

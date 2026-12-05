@@ -54,11 +54,10 @@ that line; `↵` or `→` on it unfolds every starting point and `other checkpoi
 Running `/tensorfold` in chat (or `mercury /tensorfold` at launch, or
 `/tensorfold <owner/repo>` to inspect a repository id) opens the TensorFold
 control panel with `TENSORFOLD` unfolded in full, `TENSORFOLD HOST` beneath it,
-and a live status line in the footer above the key legend. In `/localsetup`,
-step 1 on macOS and Linux also includes a `TensorFold` row, the last of the step
-(`serve an MLX model on this Mac · /tensorfold` on macOS,
-`serve an MLX model on this machine's NVIDIA GPU · /tensorfold` on Linux) that
-opens `/tensorfold`.
+and a live status line in the footer above the key legend. In `/localsetup` on
+macOS and Linux, the `TENSORFOLD` group lists these starting points below
+Mercury's own groups: Enter on a row opens `/tensorfold` with that model, and
+Enter on its heading opens `/tensorfold`.
 
 Each model row uses the picker's columns: label, model id (`local/<name>` or
 `compat/<provider>/<name>`), state (`on disk`, `↓ 20 GB`, `current`, `serving`,
@@ -348,8 +347,8 @@ On Windows with the adapter:
   `~\.local\share\mercury-host\runtime\llama.cpp\build\bin` or on `PATH` (an
   older build on `PATH` is refused with
   `<path> is build <N>; Mercury's engine needs llama.cpp b11829 or newer`),
-  `/tensorfold` shows `install llama.cpp` (`llama.cpp release b12359 · checksum verified`).
-  On Windows x64, pressing `↵` downloads `llama-b12359-bin-win-cpu-x64.zip` (`25.1 MB`) from
+  `/tensorfold` shows `install llama.cpp` (`llama.cpp release b12977 · checksum verified`).
+  On Windows x64, pressing `↵` downloads `llama-b12977-bin-win-cpu-x64.zip` (`25.6 MB`) from
   `github.com/ggml-org/llama.cpp`, verifies its SHA-256 digest, unpacks it to
   `~\.local\share\mercury-host\runtime\llama.cpp\build\bin`, and checks
   `llama-server.exe --version` (naming the Microsoft Visual C++ Redistributable
@@ -367,7 +366,7 @@ On Windows with the adapter:
   and `weights   <gguf repo> · <file> (<quant>)`; chat feed receipts name
   `Mercury's engine` (`● Mercury's engine serves <name> · <window> on 127.0.0.1:<port> · this session's model`);
   `/health` and the support line identify
-  `TensorFold adapter 1.0.6 (Mercury's engine) · llama.cpp b12359 · CPU`, with
+  `TensorFold adapter 1.0.6 (Mercury's engine) · llama.cpp b12977 · CPU`, with
   the loaded GGUF in the support line and
   `served by Mercury's engine on this machine until TensorFold ships for Windows`
   at the end.

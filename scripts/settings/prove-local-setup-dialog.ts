@@ -127,7 +127,6 @@ async function* fixtureRoad(consent: Consent): AsyncGenerator<Record<string, unk
   const ready = { model: MODEL, wireId: 'qwen3.5:9b', server: 'ollama', settled: 'applied', saved: '', ok: true, firstLine: 'ready', window: 131072, timings: { totalMs: 41_000, loadMs: 9_800, evalTokens: 14 }, words: `ready · ${MODEL} · 128k window · reply in 41 s` }
   yield { type: 'done', summary: { ran, skipped, failed: [], notDone: [], reason: 'finished', model: MODEL, ready, words: `ready · ${MODEL}` } }
 }
-mock.module('../../src/models/local-setup/ggufRoad.js', () => ({ runLocalSetupRoad: fixtureRoad }))
 
 let localServer = false
 const ids = ['anthropic', 'openai', 'gemini', 'moonshot', 'huggingface', 'deepseek', 'zai', 'openrouter', 'openai-compat', 'local']
@@ -165,6 +164,7 @@ await stub('../../src/models/roads/local/localDiscovery.js', () => ({ getCachedL
 await stub('../../src/models/roads/local/localAccounts.js', () => ({ resolveLocalAccount: () => (localServer ? { kind: 'keyless', keySource: 'none' } : undefined) }))
 await stub('../../src/models/usage/sessionCost.js', () => ({ formatLaneSpend: () => '$0.00' }))
 await stub('../../src/screen/keys/ConfigurableShortcutHint.js', () => ({ ConfigurableShortcutHint: () => null }))
+await stub('../../src/models/local-setup/setupRoad.js', () => ({ runSetupRoad: fixtureRoad }))
 
 const React = await import('react')
 const { Box } = await import('../../src/screen/themedRenderer.js')
@@ -193,6 +193,7 @@ const keep = (name: string, m: Mounted, cols: number, rows: number): void => {
   if (dir) writeFileSync(join(dir, `${name}.txt`), lines.join('\n') + '\n')
 }
 const lineWith = (m: Mounted, needle: string): string | undefined => m.lines().find(line => line.includes(needle))
+const openOllamaSteps = (): void => popup.openSettingsPopup(command!.localSetupPopupRequest(command!.localSetupRoadOf({})))
 const bodyOf = (line: string): string => line.replace(/^\s*│\s?/, '').replace(/\s?│\s*$/, '').trimEnd()
 const threeLines = (name: string, m: Mounted, label: string): void => {
   const lines = m.lines()
@@ -410,7 +411,10 @@ try {
     resetRecord()
     const m = await mountOffscreen(wrap(React.createElement(SettingsPopupSlot, { overlay: true }), cols, rows), cols, rows)
     const result = await command.call('', {} as never)
-    check(`${tag}: /localsetup opens the dialog in the shared popup and returns skip`, result.type === 'skip' && popup.settingsPopupRequest()?.view === 'localsetup')
+    check(`${tag}: /localsetup opens the shared popup and returns skip`, result.type === 'skip' && popup.settingsPopupRequest()?.view === 'localsetup')
+    popup.closeSettingsPopup()
+    await settle(80)
+    openOllamaSteps()
     check(`${tag}: the window is the popup every other pop-up uses`, await waitFor(() => m.screen().includes('Mercury · localsetup'), 4000))
     check(`${tag}: step 1 asks first`, await untilAsk(m, '1 · find a server'))
     keep(`opening-step-1-${tag}`, m, cols, rows)
@@ -481,7 +485,7 @@ try {
     resetRecord()
     scenario = 'server-up'
     const up = await mountOffscreen(wrap(React.createElement(SettingsPopupSlot, { overlay: true }), cols, rows), cols, rows)
-    await command.call('', {} as never)
+    openOllamaSteps()
     check(`${tag} server up: step 1 asks`, await untilAsk(up, '1 · find a server'))
     up.push(KEY.enter)
     check(`${tag} server up: step 4 asks with the server's two models first, the session's 27B marked current, then what it can pull`, (await untilChoice(up, '4 · choose the model', BIG)) && SERVER_ROWS.every(row => rowOnScreen(up, row)) && rowsOnScreen(up).indexOf('qwen3.5:27b') < rowsOnScreen(up).indexOf('qwen3.5:0.8b'), rowsOnScreen(up))
@@ -499,7 +503,7 @@ try {
 
     resetRecord()
     const stop = await mountOffscreen(wrap(React.createElement(SettingsPopupSlot, { overlay: true }), cols, rows), cols, rows)
-    await command.call('', {} as never)
+    openOllamaSteps()
     check(`${tag} stop: step 1 asks`, await untilAsk(stop, '1 · find a server'))
     stop.push(KEY.enter)
     check(`${tag} stop: step 2 asks`, await untilAsk(stop, '2 · find Ollama'))

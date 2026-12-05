@@ -8,7 +8,7 @@ import { withProofAccountHome } from '../lib/proofAccountHome.ts'
 import { KEY, pinScratchHome, releaseScratchHome } from '../lib/settingsPopupHarness.ts'
 import * as panelFixture from './fixtures/panelCard.ts'
 import * as worldFixture from './fixtures/world.ts'
-import { FAKE_LLAMA_VERSION_LINE } from './fixtures/fake-llama-server.ts'
+import { fakeLlamaEnv, fakeLlamaVersionLine } from './fixtures/fake-llama-server.ts'
 
 withProofAccountHome('tensorfold-fixture-')
 const home = pinScratchHome('tensorfold-fixture')
@@ -177,12 +177,12 @@ section('3 · the stand-ins as programs: the branch of the fixture a Windows hos
   writeFileSync(join(scriptRuntime, 'llama-server'), readFileSync(join(FAKE_BIN, 'llama-server')), { mode: 0o755 })
   const asWindowsAsks = await llama.resolveLlamaServer({ platform: 'win32', home: asScript.home, env: { ...asScript.env, PATH: '' } })
   check('what the Windows box read, through the product\'s own finder: a runtime folder holding the script stand-in, asked as a Windows host asks, holds no llama.cpp (the name asked for is llama-server.exe; holds on the parent too)', asWindowsAsks.found === false, JSON.stringify(asWindowsAsks))
-  const asProgram = world('tf-fixture-program', { standIn: 'program' })
+  const asProgram = world('tf-fixture-program', { standIn: 'program', env: fakeLlamaEnv(identity.LLAMACPP_RELEASE) })
   const runtime = llama.llamaRuntimeBin(asProgram.home)
   const placed = has('placeStandIn') ? place!('llama-server', runtime, 'program') : ''
   const found = placed === '' ? { found: false as const } : await llama.resolveLlamaServer({ platform: 'win32', home: asProgram.home, env: { ...asProgram.env, PATH: '' } })
-  check('[CHECKPOINT 104] placed as a program the stand-in is llama-server.exe in the runtime folder, and the same question finds it: build 12359, the pinned release', placed === join(runtime, 'llama-server.exe') && existsSync(placed) && found.found === true && found.build === '12359' && found.pinned === true && found.binary === placed, `${placed} ${JSON.stringify(found)}`)
-  check('the program answers for its version in the stand-in\'s own words', placed !== '' && versionOf(placed, asProgram.env) === FAKE_LLAMA_VERSION_LINE, placed === '' ? 'the fixture places no program' : versionOf(placed, asProgram.env))
+  check(`[CHECKPOINT 104] placed as a program the stand-in is llama-server.exe in the runtime folder, and the same question finds it: build ${identity.LLAMACPP_RELEASE.build.slice(1)}, the pinned release`, placed === join(runtime, 'llama-server.exe') && existsSync(placed) && found.found === true && found.build === identity.LLAMACPP_RELEASE.build.slice(1) && found.pinned === true && found.binary === placed, `${placed} ${JSON.stringify(found)}`)
+  check('the program answers for its version in the stand-in\'s own words', placed !== '' && versionOf(placed, asProgram.env) === fakeLlamaVersionLine(identity.LLAMACPP_RELEASE), placed === '' ? 'the fixture places no program' : versionOf(placed, asProgram.env))
   check('a world built that way carries its own engine: a folder of its own with both stand-ins under both names, first on its PATH, its home also the home a Windows process reads, and nothing outside that folder counts as there', asProgram.standIn === 'program' && asProgram.bin === join(asProgram.root, 'bin') && ['tensorfold', 'tensorfold.exe', 'llama-server', 'llama-server.exe'].every(name => existsSync(join(asProgram.bin!, name))) && asProgram.tensorfold === join(asProgram.bin, 'tensorfold.exe') && (asProgram.env.PATH ?? '').startsWith(asProgram.bin) && asProgram.env.USERPROFILE === asProgram.home && asProgram.serviceEnv.USERPROFILE === asProgram.home && asProgram.exists!(join(asProgram.bin, 'tensorfold')) && !asProgram.exists!(join(FAKE_BIN, 'tensorfold')), JSON.stringify({ standIn: asProgram.standIn, bin: asProgram.bin, tensorfold: asProgram.tensorfold }))
   check('a world on a host that runs scripts is the world it was: the tree\'s own stand-ins, the PATH it had, no second home (holds on the parent too)', asScript.env.PATH === `${FAKE_BIN}:/usr/bin:/bin` && asScript.serviceEnv.USERPROFILE === undefined && !existsSync(join(asScript.root, 'bin')) && (asScript.tensorfold === undefined || asScript.tensorfold === `${FAKE_BIN}/tensorfold`), `${asScript.env.PATH} ${String(asScript.tensorfold)}`)
   const viaProgram = asProgram.exists === undefined ? null : await engine.findTensorFoldEngine({ env: asProgram.env, home: asProgram.home, platform: 'darwin', exists: asProgram.exists })

@@ -16,7 +16,7 @@ if (frames) mkdirSync(frames, { recursive: true })
 let checks = 0
 const check = (name: string, truth: unknown) => { assert.ok(truth, name + ' — change the host path it exercises under src/models/hosting (ssh.ts startHostEngine, jobs.ts, store.ts, notices.ts); rerun with --frames <dir> to keep the screens and daemon.log'); checks++; console.log('PASS ' + name) }
 const { startHostEngine } = await import('../../src/models/hosting/ssh.ts')
-const { HOST_RECIPES } = await import('../../src/models/hosting/recipes.ts')
+const { HOST_RECIPES, LLAMACPP_ENGINE_SHA } = await import('../../src/models/hosting/recipes.ts')
 const llamaRecipe = HOST_RECIPES.find(row => row.engine === 'llamacpp')!
 check('shipped llama.cpp images are digest-pinned', HOST_RECIPES.filter(row => row.engine === 'llamacpp').every(row => /^ghcr\.io\/whq02\/mercury-llamacpp@sha256:[a-f0-9]{64}$/.test(row.image)))
 const imageCommands: string[] = []
@@ -29,7 +29,7 @@ check('prebuilt engine is detected before launch and sends no compiler command',
 check('prebuilt image launches llama-server directly with its downloader and all recipe flags', imageCommands.some(command => command.includes('nohup setsid') && command.includes('llama-server') && command.includes('hf download') && command.includes('524288') && command.includes('reasoning_effort') && !command.includes('/llama.cpp/build/bin/')))
 const sourceCommands: string[] = []
 await startHostEngine({ host: '127.0.0.1' }, { ...llamaRecipe, image: 'nvidia/cuda:13.0.2-devel-ubuntu24.04' }, { ...imageRunner, async run(_command: string, args: string[]) { sourceCommands.push(args.at(-1)!); return '' } }, new AbortController().signal, false, true)
-check('a source image without llama-server still builds the pinned engine', sourceCommands.some(command => command.includes('cmake') && command.includes('b1b770d90d94cad9e9ea5b993bdbc383a522fb28') && command.includes('MERCURY_STEP building llama.cpp') && command.includes('/llama.cpp/build/bin/llama-server')))
+check('a source image without llama-server still builds the pinned engine', sourceCommands.some(command => command.includes('cmake') && command.includes(LLAMACPP_ENGINE_SHA) && command.includes('MERCURY_STEP building llama.cpp') && command.includes('/llama.cpp/build/bin/llama-server')))
 const f = await llmhostFixture()
 const previousRecipes = process.env.MERCURY_HOST_RECIPES_FILE
 const imageRecipes = join(f.home, 'image-recipes.json')

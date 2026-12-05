@@ -150,6 +150,9 @@ src/commands/localsetup/LocalSetupDialog.tsx	LETTERED	process	module	Load-time l
 src/commands/localsetup/LocalSetupDialog.tsx	LOCAL_SETUP_INITIAL	process	module	Load-time table with no local writer
 src/commands/localsetup/LocalSetupDialog.tsx	LOCAL_SETUP_STEP_TITLES	process	module	Load-time table with no local writer
 src/commands/localsetup/LocalSetupDialog.tsx	STEP_ORDER	process	module	Load-time list with no local writer
+src/commands/localsetup/SetupChecklist.tsx	CHECKLIST_INITIAL	process	module	load-time data; no local writer
+src/commands/localsetup/SetupChecklist.tsx	MARKS	process	module	load-time data; no local writer
+src/commands/localsetup/SetupList.tsx	SETUP_LIST_WORDS	process	module	load-time data; no local writer
 src/commands/localsetup/localsetup.tsx	LABEL_ORDER	process	module	Load-time list with no local writer
 src/commands/localsetup/localsetup.tsx	SETUP_SETTLED_WORDS	process	module	Load-time table with no local writer
 src/commands/lsp/index.ts	lsp	process	module	Load-time table with no local writer
@@ -1834,6 +1837,7 @@ src/models/hosting/bank.ts	registrySchema	process	module	Load-time definition sh
 src/models/hosting/bank.ts	resolvingBank	process	module	re-entrancy guard set keyed by volumeModel while reading shared local weight bank
 src/models/hosting/bankManifest.ts	bookkeeping	process	module	Load-time lookup with no local writer
 src/models/hosting/bankManifest.ts	memo	process	module	pure memo of weight bank manifest keyed by folder path and file-stat fingerprint
+src/models/hosting/boxEngine.ts	OLLAMA_BOX_RELEASE	process	module	load-time data; no local writer
 src/models/hosting/boxRecipes.ts	BOX_RECIPES	process	module	Load-time list with no local writer
 src/models/hosting/boxes.ts	boxNameSchema	process	module	Load-time definition shared by all callers
 src/models/hosting/boxes.ts	boxSchema	process	module	Load-time definition shared by all callers
@@ -2051,9 +2055,28 @@ src/models/local-server/localServerTruth.ts	machineInFlight	process	module	singl
 src/models/local-server/localServerTruth.ts	pinned	test	module	test-only override installed by __pinLocalServerTruthForTest and cleared by __resetLocalServerTruthForTest
 src/models/local-server/localServerTruth.ts	stamp	process	module	monotonic revision counter bumped when local server truth cache updates
 src/models/local-server/localWindowFit.ts	LOCAL_WINDOW_LADDER	process	module	Load-time list with no local writer
+src/models/local-setup/ggufFault.ts	GGUF_RECOVERY_PAUSES_MS	process	module	load-time data; no local writer
+src/models/local-setup/ggufFit.ts	GGML_TYPE_BLOCKS	process	module	load-time data; no local writer
+src/models/local-setup/ggufFit.ts	GGUF_CACHE_TYPES	process	module	load-time data; no local writer
+src/models/local-setup/ggufFit.ts	GGUF_CACHE_WORDS	process	module	load-time data; no local writer
+src/models/local-setup/ggufFit.ts	GGUF_DERIVED_ARCHITECTURES	process	module	load-time data; no local writer
+src/models/local-setup/ggufFit.ts	GGUF_DERIVED_BUILDS	process	module	load-time data; no local writer
+src/models/local-setup/ggufFit.ts	GGUF_INPUT_TENSORS	process	module	load-time data; no local writer
+src/models/local-setup/ggufRoad.ts	SETUP_LINES	process	module	load-time data; no local writer
+src/models/local-setup/ggufRoad.ts	SETUP_LINE_WORDS	process	module	load-time data; no local writer
+src/models/local-setup/ggufRoad.ts	waiting	process	module	load-time data; no local writer
+src/models/local-setup/ggufServer.ts	GGUF_SAMPLING_FLAGS	process	module	load-time data; no local writer
+src/models/local-setup/ggufServers.ts	KINDS	process	module	load-time data; no local writer
+src/models/local-setup/llamaEngine.ts	LLAMA_ENGINE_WHERE_WORDS	process	module	load-time data; no local writer
+src/models/local-setup/llamaEngine.ts	read	process	module	process-wide cache of llama-server --version and --help reads, keyed by path, modification time and arguments
 src/models/local-setup/setupChoose.ts	SETUP_PULL_CANDIDATES	process	module	Load-time list with no local writer
 src/models/local-setup/setupInstall.ts	INSTALL_DOCS	process	module	Load-time list with no local writer
+src/models/local-setup/setupList.ts	ADDRESS_KINDS	process	module	load-time data; no local writer
+src/models/local-setup/setupList.ts	SETUP_GROUPS	process	module	load-time data; no local writer
+src/models/local-setup/setupList.ts	SETUP_GROUP_NAMES	process	module	load-time data; no local writer
+src/models/local-setup/setupList.ts	searchRow	process	module	load-time data; no local writer
 src/models/local-setup/setupRoad.ts	ORDER	process	module	Load-time list with no local writer
+src/models/local-setup/setupTypes.ts	SETUP_PROVE_TOOL	process	module	load-time data; no local writer
 src/models/roads/account-slots/removal.ts	ACCOUNT_FILE_SIGN_OUTS	process	module	Load-time table with no local writer
 src/models/roads/account-slots/signin.ts	FAMILY_SIGNIN_CEILINGS	process	module	Load-time table with no local writer
 src/models/roads/anthropic/anthropicAdapter.ts	ROUTE_EFFORT_LADDER	process	module	Load-time list with no local writer
@@ -2765,8 +2788,8 @@ src/models/sign-in/slot/xiaomi/signIn.ts	CLUSTER_WORDS	process	module	load-time 
 src/models/sign-in/slot/xiaomi/signIn.ts	signIn	process	module	load-time data; no local writer
 src/models/sign-in/slot/zai-coding-plan/signIn.ts	signIn	process	module	load-time data; no local writer
 src/models/tensorfold/adapter/identity.ts	LLAMACPP_RELEASE	process	module	Load-time table with no local writer
+src/models/tensorfold/adapter/identity.ts	LLAMACPP_RELEASE_ASSETS	process	module	load-time data; no local writer
 src/models/tensorfold/adapter/identity.ts	LLAMACPP_RUNTIME_BIN	process	module	Load-time list with no local writer
-src/models/tensorfold/adapter/identity.ts	LLAMACPP_WINDOWS_CPU_ASSET	process	module	Load-time table with no local writer
 src/models/tensorfold/adapter/main.ts	ADAPTER_ENV	process	module	Load-time list with no local writer
 src/models/tensorfold/adapter/main.ts	ADAPTER_SERVE_FLAGS	process	module	Load-time list with no local writer
 src/models/tensorfold/adapter/models.ts	ADAPTER_CHECKPOINTS	process	module	Load-time list with no local writer
