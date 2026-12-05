@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { KEY, mountOffscreen, waitFor, type Mounted } from '../lib/settingsPopupHarness.ts'
+import { hostListAction, hostListShown } from '../host/hostList.ts'
 import { llmhostFixture } from '../providers/lib/llmhostFixture.ts'
 import { runpodFixture, fakeSshRunner, liveCatalogue } from '../host/runpodFixture.mjs'
 import { gridToPng } from './gridToPng.ts'
@@ -61,8 +62,12 @@ try {
   const m = mounted
   const untilPlain = async (text: string) => assert.ok(await waitFor(() => m.screen().includes(text), 15000), 'screen reaches ' + text + '\n' + m.screen())
   const until = async (text: string) => {
-    if (text.startsWith('Where should the model run')) { await untilPlain('Which model?'); await choose('More options →') }
+    if (text.startsWith('Where should the model run')) { assert.ok(await hostListShown(m), 'the grouped list opens\n' + m.screen()); assert.ok(await hostListAction(m, 'MORE', 'More options →'), 'MORE offers More options →\n' + m.screen()) }
     await untilPlain(text)
+  }
+  const paid = async () => {
+    assert.ok(await hostListShown(m), 'the grouped list opens\n' + m.screen())
+    assert.ok(await hostListAction(m, 'RUNNING', 'Machines I’m paying for →'), 'RUNNING offers Machines I’m paying for →\n' + m.screen())
   }
   const choose = async (text: string) => {
     for (let n = 0; n < 30; n++) {
@@ -93,7 +98,7 @@ try {
   await until('so far'); await until('downloading weights 18.70 GB of 187 GB'); await capture(m, 'host-setup-log')
   check('setup tells Escape closes without cancelling the job', m.screen().includes('billing continues'))
   await close()
-  open(); await untilPlain('Which model?'); await choose('Machines I’m paying for'); await until('Runpod: 1 pods'); await until('fixture-pod-1'); await capture(m, 'host-paid-pods')
+  open(); await paid(); await until('Runpod: 1 pods'); await until('fixture-pod-1'); await capture(m, 'host-paid-pods')
   check('paid pod rows name the state, elapsed time and estimated cost so far', m.screen().includes('running') && m.screen().includes('so far') && /1[.:]00|1\.0h|60 min/.test(m.screen()))
   await close()
   ssh.state.holdHealth = false
@@ -106,7 +111,7 @@ try {
   check('ready notice names the /model command and its row', ready.includes('/model') && ready.includes('pod-fixture-pod-1'))
   const notice = await mountOffscreen(React.createElement(Text, null, ready), cols, height)
   try { await waitFor(() => notice.screen().includes('ready'), 3000); await capture(notice, 'host-ready-notice') } finally { notice.unmount() }
-  open(); await untilPlain('Which model?'); await choose('Machines I’m paying for'); await until('fixture-pod-1'); await choose('fixture-pod-1'); await until('Machine controls'); await capture(m, 'host-ready-controls'); await choose('Terminate'); await until('Confirm terminate'); await choose('Confirm terminate'); await until('Machine terminated'); await close()
+  open(); await paid(); await until('fixture-pod-1'); await choose('fixture-pod-1'); await until('Machine controls'); await capture(m, 'host-ready-controls'); await choose('Terminate'); await until('Confirm terminate'); await choose('Confirm terminate'); await until('Machine terminated'); await close()
   writeHostRecord({ id: 'watch-polish', name: 'GLM-5.3-Flash', recipe: 'glm53-flash-gguf-b300', jobKind: 'watch', jobState: 'queued', price: 8.99, maxPrice: 8.99, startedAt: new Date(Date.now() - 300_000).toISOString(), status: 'WATCHING', step: 'Waiting for stock at $8.99/hr or less' })
   open(); await until('Where should the model run?'); await choose('Machines I’m paying for'); await until('watch-polish'); await capture(m, 'host-watch-row'); await close()
   rp.state.customGpus = liveCatalogue.gpus.filter((row: any) => ['NVIDIA H200', 'NVIDIA RTX PRO 6000 Blackwell Server Edition'].includes(row.id)).map((row: any) => ({ ...row, availability: 'HIGH', dataCenters: [{ id: 'EU-FIXTURE', availability: 'HIGH' }] }))
