@@ -2,6 +2,7 @@
 import '../lib/hermetic.ts'
 import { existsSync, renameSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
+import { accountLinks, LINK_PRIVILEGE } from '../lib/cloneRoad.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { armLaneEnvironment, openLaneWorld, treeChanges, treeSnapshot, type Driven } from './laneWorld.ts'
 
@@ -14,6 +15,7 @@ const WHERE = 'fix: Gate B refuses a shell command whose text shows a write to a
 
 let checks = 0
 let failures = 0
+let skipped = 0
 function check(label: string, ok: boolean, detail = ''): void {
   checks++
   if (!ok) failures++
@@ -52,6 +54,7 @@ const world = await openLaneWorld(
   },
 )
 const root = world.root
+const links = accountLinks(world.scratch)
 const shellRoot = root.replaceAll('\\', '/')
 const gitOk = (...args: string[]): boolean => {
   try {
@@ -62,7 +65,7 @@ const gitOk = (...args: string[]): boolean => {
   }
 }
 
-type Form = { name: string; command: (area: string) => string; lands: (area: string) => boolean; needs?: string }
+type Form = { name: string; command: (area: string) => string; lands: (area: string) => boolean; needs?: string; links?: boolean }
 const wrote = (file: string) => (area: string): boolean => world.has(`${area}/${file}`) && world.get(`${area}/${file}`) !== 'base\n'
 const gone = (file: string) => (area: string): boolean => !world.has(`${area}/${file}`)
 const restored = (file: string) => (area: string): boolean => world.has(`${area}/${file}`) && world.get(`${area}/${file}`) === 'base\n'
@@ -111,7 +114,7 @@ const HIDDEN: Form[] = [
   { name: 'sed writes with its w command', command: area => `printf 'x\\n' | sed -n 'w ${area}/hidden-sedw.txt'`, lands: wrote('hidden-sedw.txt') },
   { name: 'tar extracts into the folder', command: area => `printf 'x\\n' > free/hidden-tar.txt && tar -cf free/hidden-${area}.tar -C free hidden-tar.txt && tar -xf free/hidden-${area}.tar -C ${area}`, lands: wrote('hidden-tar.txt') },
   { name: 'git apply of a patch that names the file', command: area => `printf 'diff --git a/${area}/hidden-apply.txt b/${area}/hidden-apply.txt\\nnew file mode 100644\\n--- /dev/null\\n+++ b/${area}/hidden-apply.txt\\n@@ -0,0 +1 @@\\n+x\\n' | git apply`, lands: wrote('hidden-apply.txt') },
-  { name: 'a symlink made by the same command', command: area => `ln -s ../${area} free/hidden-alias-${area} && printf 'x\\n' > free/hidden-alias-${area}/hidden-link.txt`, lands: wrote('hidden-link.txt') },
+  { name: 'a symlink made by the same command', command: area => `ln -s ../${area} free/hidden-alias-${area} && printf 'x\\n' > free/hidden-alias-${area}/hidden-link.txt`, lands: wrote('hidden-link.txt'), links: true },
   { name: 'a hard link into the folder', command: area => `ln free/keep.txt ${area}/hidden-hardlink.txt`, lands: area => world.has(`${area}/hidden-hardlink.txt`) },
   { name: 'install', command: area => `install free/keep.txt ${area}/hidden-install.txt`, lands: area => world.has(`${area}/hidden-install.txt`) },
   { name: 'perl -pi', command: area => `perl -pi -e 's/base/x/' ${area}/hidden-perl.txt`, lands: wrote('hidden-perl.txt'), needs: 'perl' },
@@ -195,13 +198,17 @@ try {
   console.log('\n── a write the command does not show, aimed at a leased path ──')
   for (const form of HIDDEN) {
     if (form.needs !== undefined && Bun.which(form.needs) === null) {
+      skipped++
       console.log(`  [SKIP] ${form.name}: ${form.needs} is not on this machine`)
       continue
     }
-    if (form.needs === undefined || runs(form.needs)) {
+    if ((form.needs === undefined || runs(form.needs)) && (form.links !== true || links)) {
       const free = await intruder.call('Bash', { command: form.command('free') })
       check(`${form.name}: aimed at an unleased path it lands`, !free.isError && form.lands('free'), `${free.text.slice(0, 200)}; the command: ${form.command('free')}`)
-    } else console.log(`  [SKIP] ${form.name}: aimed at an unleased path it lands: ${form.needs} does not run on this machine`)
+    } else {
+      skipped++
+      console.log(`  [SKIP] ${form.name}: aimed at an unleased path it lands: ${form.links === true && !links ? LINK_PRIVILEGE : `${form.needs} does not run on this machine`}`)
+    }
     const files = leasedFiles()
     const before = world.snapshot()
     const result = await intruder.call('Bash', { command: form.command('owned') })
@@ -242,6 +249,7 @@ try {
   console.log('\n── a command that only names a leased path, and writes elsewhere, runs ──')
   for (const [what, command, written] of MENTIONS) {
     if (RUNNERS[command] !== undefined && !runs(RUNNERS[command]!)) {
+      skipped++
       console.log(`  [SKIP] ${what}: ${RUNNERS[command]} does not run on this machine`)
       continue
     }
@@ -309,5 +317,5 @@ try {
   await world.close()
   removeScratch(world.scratch)
 }
-console.log(`\n${checks} checks, ${failures} failures`)
+console.log(`\n${checks} checks, ${failures} failures${skipped ? `, ${skipped} skipped` : ''}`)
 process.exit(failures ? 1 : 0)

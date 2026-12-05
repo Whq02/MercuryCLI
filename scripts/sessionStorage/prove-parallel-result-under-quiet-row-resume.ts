@@ -39,6 +39,7 @@ const { ENDED_RUN_TOOL_RESULT, SYNTHETIC_TOOL_RESULT_PLACEHOLDER } = await impor
 )
 import type { AssistantMessage, Message, UserMessage } from '../../src/engine/message-shapes/message.ts'
 import type { TranscriptMessage } from '../../src/sessions/transcripts/transcriptEntries.ts'
+import { removeScratch } from '../lib/removeScratch.ts'
 
 let checks = 0
 let failures = 0
@@ -857,7 +858,7 @@ try {
   }
 } finally {
   rmSync(home, { recursive: true, force: true })
-  rmSync(workdir, { recursive: true, force: true })
+  removeScratch(workdir)
 }
 
 console.log(

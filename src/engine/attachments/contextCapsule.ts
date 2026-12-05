@@ -10,6 +10,7 @@ import type { ToolUseContext } from '../../tools/kit/tool.js'
 import { cacheKeys } from '../../platform/files/fileStateCache.js'
 import { getOriginalCwd } from '../../boot/process-state/processState.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { standsInside, toPosixSeparators } from '../../platform/host-os/paths.js'
 
 interface PriorCapsule {
   digest: string
@@ -149,8 +150,8 @@ export async function getContextCapsuleAttachment(
     const workspace = getOriginalCwd()
     const recentAbs = cacheKeys(toolUseContext.readFileState).slice(-10)
     const recentFiles = recentAbs
-      .map(p => (p.startsWith(workspace) ? relative(workspace, p) : p))
-      .filter(p => !p.startsWith('..') && !p.startsWith('/'))
+      .filter(p => standsInside(workspace, p))
+      .map(p => toPosixSeparators(relative(workspace, p)))
 
     let goal: string | null = null
     if (!toolUseContext.agentId) {
@@ -231,8 +232,7 @@ function workingRefs(attachment: Attachment): CapsuleWorkingRef[] {
   const path = 'filename' in attachment ? attachment.filename : 'path' in attachment ? attachment.path : undefined
   if (typeof path !== 'string') return []
   const workspace = getOriginalCwd()
-  const local = relative(workspace, path)
-  const ref = local.startsWith('..') || local.startsWith('/') ? path : `mercury://file/${local}`
+  const ref = standsInside(workspace, path) ? `mercury://file/${toPosixSeparators(relative(workspace, path))}` : path
   const reason = attachment.type === 'nested_memory' ? 'instructions'
     : attachment.type === 'edited_text_file' || attachment.type === 'edited_image_file' ? 'edited'
       : attachment.type === 'compact_file_reference' ? 'read' : 'mentioned'
