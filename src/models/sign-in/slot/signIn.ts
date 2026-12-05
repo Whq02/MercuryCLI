@@ -156,7 +156,7 @@ export interface SignIn {
   plainEnv?: readonly string[]
   offUnless?: 'credentials.googleSignInAtOwnRisk' | 'credentials.zaiCodingPlanSignInAtOwnRisk'
   offNote?: string
-  borrows?: { whose: string; paths(at: { env: SignInEnv; home: string }): readonly string[] }
+  borrows?: { whose: string; paths(at: { env: SignInEnv; home: string; fields: Readonly<Record<string, string>> }): readonly string[] }
   warning?: string
   note?: string
   sources: readonly { url: string; read: string }[]

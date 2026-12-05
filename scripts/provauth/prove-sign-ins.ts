@@ -224,7 +224,7 @@ function secretName(signIn: SignIn, name: string): boolean {
   if (/(?:KEY|TOKEN|PAT|SECRET|PASSWORD)$/.test(name)) return true
   if (!/CREDENTIALS?$/.test(name)) return false
   const probe = '/walker/a-credentials-file.json'
-  return signIn.borrows?.paths({ env: { [name]: probe }, home: '/walker/home' }).includes(probe) !== true
+  return signIn.borrows?.paths({ env: { [name]: probe }, home: '/walker/home', fields: {} }).includes(probe) !== true
 }
 function shapeFaults(signIn: SignIn, others: readonly SignIn[]): string[] {
   const env = signIn.env ?? []
@@ -1176,7 +1176,11 @@ for (const signIn of shaped) {
       const renewed = await freshSignIn(signIn)
       const now = stored(id)?.login
       const afterRenewal = await ask(model, `walker-${id}-renewed`)
-      check(`${id}: after a renewal who signed in, the fields and the secrets stand as they did, a refresh token still stands, and a turn comes back whole`, now !== undefined && now.who === stood.who && JSON.stringify(now.fields) === JSON.stringify(stood.fields) && JSON.stringify(now.secrets) === JSON.stringify(stood.secrets) && (stood.refreshToken === undefined || Boolean(now.refreshToken)) && echoed(afterRenewal.rows), `${JSON.stringify({ who: now?.who, fields: now?.fields, secrets: Object.keys(now?.secrets ?? {}) })} · ${wordsOf(afterRenewal.rows, true)}`)
+      const rotated: readonly string[] = standIn.rotates ?? []
+      const was: Readonly<Record<string, string>> = stood.secrets ?? {}
+      const is: Readonly<Record<string, string>> = now?.secrets ?? {}
+      const secretsStand = JSON.stringify(Object.keys(is).sort()) === JSON.stringify(Object.keys(was).sort()) && rotated.every(name => Boolean(is[name]) && is[name] !== was[name]) && Object.keys(was).filter(name => !rotated.includes(name)).every(name => is[name] === was[name])
+      check(`${id}: after a renewal who signed in, the fields and the secrets stand as they did (a secret its provider rotates is renewed), a refresh token still stands, and a turn comes back whole`, now !== undefined && now.who === stood.who && JSON.stringify(now.fields) === JSON.stringify(stood.fields) && secretsStand && (stood.refreshToken === undefined || Boolean(now.refreshToken)) && echoed(afterRenewal.rows), `${JSON.stringify({ who: now?.who, fields: now?.fields, secrets: Object.keys(now?.secrets ?? {}), rotates: rotated })} · ${wordsOf(afterRenewal.rows, true)} — a secret named in the stand-in's rotates is renewed, every other one stands as it was`)
       check(`${id}: a token about to run out is renewed and stored, mode 600, the day it signed in unchanged`, 'login' in renewed && renewed.login.accessToken !== old && stored(id)?.login?.accessToken === renewed.login.accessToken && stored(id)?.since === since && standIns.log.length > before && (process.platform === 'win32' || (statSync(storeFile(id)).mode & 0o777) === 0o600), JSON.stringify('refusal' in renewed ? renewed : {}))
       standIns.state.ended = true
       expire(id, 1_000)
