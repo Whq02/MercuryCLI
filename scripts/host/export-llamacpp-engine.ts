@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { registerGeneratedAsset, registerOnlyRequested } from '../lib/generated-assets-map.mjs'
 import { LLAMACPP_ENGINE_IMAGE, LLAMACPP_ENGINE_SHA } from '../../src/models/hosting/recipes.ts'
+import { LLAMACPP_RELEASE } from '../../src/models/tensorfold/adapter/identity.ts'
 
 const root = resolve(import.meta.dir, '../..')
 const ASSET = 'assets/host/llamacpp-engine.json'
@@ -18,7 +19,7 @@ const ROW = {
   assets: ASSET,
   generator: 'bun scripts/host/export-llamacpp-engine.ts',
   check: 'bun scripts/host/export-llamacpp-engine.ts --check',
-  sources: 'src/models/hosting/recipes.ts ' + DOCKERFILE + ' ' + WORKFLOW + ' scripts/host/export-llamacpp-engine.ts',
+  sources: 'src/models/tensorfold/adapter/identity.ts src/models/hosting/recipes.ts ' + DOCKERFILE + ' ' + WORKFLOW + ' scripts/host/export-llamacpp-engine.ts',
   build: true,
 }
 if (registerOnlyRequested(ROW)) process.exit(0)
@@ -155,15 +156,15 @@ async function engineTable(sha: string, build: number, through: number, previous
 export function imageStampProblems(stamp: EngineImageStamp, sha: string, image: string, cudaArchitectures: string): string[] {
   const problems: string[] = []
   if (stamp.ref + '@' + stamp.digest !== image) problems.push('the image stamp names ' + stamp.ref + '@' + stamp.digest + ' but recipes.ts serves ' + image)
-  if (stamp.revision !== sha) problems.push('the served image ' + stamp.digest.slice(0, 19) + ' was built at llama.cpp ' + stamp.revision + ' (registry label) while recipes.ts pins ' + sha + ' · publish an image at the pinned commit and stamp it with --image')
+  if (stamp.revision !== sha) problems.push('the served image ' + stamp.digest.slice(0, 19) + ' was built at llama.cpp ' + stamp.revision + ' (registry label) while identity.ts pins ' + sha + ' · publish an image at the pinned commit and stamp it with --image')
   if (stamp.cudaArchitectures !== cudaArchitectures) problems.push('the served image was built for CUDA ' + stamp.cudaArchitectures + ' while the Dockerfile names ' + cudaArchitectures)
   return problems
 }
 
-export function engineProblems(input: { asset: EngineTableFile; sha: string; image: string; dockerfile: string; workflow: string }): string[] {
+export function engineProblems(input: { asset: EngineTableFile; sha: string; build: string; image: string; dockerfile: string; workflow: string }): string[] {
   const { asset, sha, image } = input
   const problems: string[] = []
-  if (asset.llamacpp !== sha) problems.push('the table was generated at llama.cpp ' + asset.llamacpp + ' but recipes.ts pins ' + sha)
+  if (asset.llamacpp !== sha) problems.push('the table was generated at llama.cpp ' + asset.llamacpp + ' but identity.ts pins ' + sha)
   const shaPins = {
     'Dockerfile ARG LLAMA_CPP_SHA': all(input.dockerfile, /^ARG LLAMA_CPP_SHA=([0-9a-f]{40})$/gm),
     'workflow upstream_sha default': all(input.workflow, /^\s+default: ([0-9a-f]{40})$/gm),
@@ -171,7 +172,7 @@ export function engineProblems(input: { asset: EngineTableFile; sha: string; ima
   }
   for (const [name, values] of Object.entries(shaPins)) {
     if (!values.length) problems.push(name + ' is missing')
-    for (const value of values) if (value !== sha) problems.push(name + ' pins ' + value + ' while recipes.ts pins ' + sha)
+    for (const value of values) if (value !== sha) problems.push(name + ' pins ' + value + ' while identity.ts pins ' + sha)
   }
   if (!Array.isArray(asset.architectures) || asset.architectures.length < 50 || !Array.isArray(asset.tensors) || asset.tensors.length < 100) problems.push('the table is too small to be ' + ARCH_SOURCE)
   if (!/^[0-9a-f]{64}$/.test(asset.sourceSha256)) problems.push('the table carries no ' + ARCH_SOURCE + ' digest')
@@ -181,9 +182,12 @@ export function engineProblems(input: { asset: EngineTableFile; sha: string; ima
   if (!Array.isArray(asset.preTokenizers) || asset.preTokenizers.length < 50 || !Array.isArray(asset.bpeTokenizers) || !asset.bpeTokenizers.includes('gpt2') || !/^[0-9a-f]{64}$/.test(asset.vocabSourceSha256 ?? '')) problems.push('the table carries no pre-tokenizer set from ' + VOCAB_SOURCE)
   const builds = asset.builds
   if (!Number.isInteger(asset.build) || !builds || builds.floor > asset.build || asset.build > builds.through) problems.push('the table names no release build of llama.cpp ' + asset.llamacpp + ' within its first builds · regenerate it with --sha ' + asset.llamacpp + ' --build <its release build>')
-  else for (const kind of ['architectures', 'preTokenizers'] as const) {
-    const unplaced = (asset[kind] ?? []).filter(name => !(Number(builds[kind]?.[name]) >= builds.floor && Number(builds[kind]?.[name]) <= asset.build))
-    if (unplaced.length) problems.push(unplaced.length + ' ' + (kind === 'architectures' ? 'architectures' : 'pre-tokenizers') + ' of the table have no first build from b' + builds.floor + ' to b' + asset.build + ' (e.g. ' + unplaced[0] + ') · regenerate the table')
+  else {
+    if (asset.llamacpp === sha && 'b' + asset.build !== input.build) problems.push('the table was generated for llama.cpp b' + asset.build + ' but identity.ts pins ' + input.build + ' · regenerate it with --sha ' + sha + ' --build ' + input.build.slice(1))
+    for (const kind of ['architectures', 'preTokenizers'] as const) {
+      const unplaced = (asset[kind] ?? []).filter(name => !(Number(builds[kind]?.[name]) >= builds.floor && Number(builds[kind]?.[name]) <= asset.build))
+      if (unplaced.length) problems.push(unplaced.length + ' ' + (kind === 'architectures' ? 'architectures' : 'pre-tokenizers') + ' of the table have no first build from b' + builds.floor + ' to b' + asset.build + ' (e.g. ' + unplaced[0] + ') · regenerate the table')
+    }
   }
   const archPins = {
     'Dockerfile ARG CUDA_ARCHITECTURES': all(input.dockerfile, /^ARG CUDA_ARCHITECTURES="([0-9;]+)"$/gm),
@@ -255,7 +259,7 @@ function pinsOfTree(): { dockerfile: string; workflow: string; cudaArchitectures
 
 function check(): void {
   const asset = readAsset()
-  const problems = engineProblems({ asset, sha: LLAMACPP_ENGINE_SHA, image: LLAMACPP_ENGINE_IMAGE, ...pinsOfTree() })
+  const problems = engineProblems({ asset, sha: LLAMACPP_ENGINE_SHA, build: LLAMACPP_RELEASE.build, image: LLAMACPP_ENGINE_IMAGE, ...pinsOfTree() })
   if (problems.length) { for (const problem of problems) console.error('llamacpp-engine: ' + problem); process.exit(1) }
   console.log('llamacpp-engine: ' + ASSET + ' is current for llama.cpp ' + asset.llamacpp + ' (b' + asset.build + ': ' + asset.architectures.length + ' architectures, ' + asset.preTokenizers.length + ' pre-tokenizers, ' + asset.tensors.length + ' tensor names, ' + Object.keys(asset.types).length + ' tensor types; first builds from b' + asset.builds.floor + ' to b' + asset.builds.through + ') · served image ' + asset.image!.digest.slice(0, 19) + ' built at that commit for CUDA ' + asset.image!.cudaArchitectures + ' (registry labels read ' + asset.image!.readOn + ')')
 }
@@ -291,7 +295,7 @@ async function reviewUpstream(ref: string): Promise<void> {
   console.log('llamacpp-engine: pre-tokenizers +' + added(next.preTokenizers, current.preTokenizers).length + ' −' + added(current.preTokenizers, next.preTokenizers).length + (added(next.preTokenizers, current.preTokenizers).length ? ' (' + added(next.preTokenizers, current.preTokenizers).join(', ') + ')' : ''))
   console.log('llamacpp-engine: tensor names +' + added(next.tensors, current.tensors).length + ' −' + added(current.tensors, next.tensors).length + (added(next.tensors, current.tensors).length ? ' (' + added(next.tensors, current.tensors).join(', ') + ')' : ''))
   console.log('llamacpp-engine: tensor types +' + added(typesOf(next), typesOf(current)).length + ' −' + added(typesOf(current), typesOf(next)).length + (added(typesOf(next), typesOf(current)).length ? ' (' + added(typesOf(next), typesOf(current)).join(', ') + ')' : '') + ' · GGML_TYPE_COUNT ' + current.typeCount + ' → ' + next.typeCount)
-  console.log('llamacpp-engine: to move the pin: bun scripts/host/export-llamacpp-engine.ts --sha ' + commit.sha + ' --build <its release build> · set LLAMACPP_ENGINE_SHA in src/models/hosting/recipes.ts, ARG LLAMA_CPP_SHA in ' + DOCKERFILE + ' and the upstream_sha default/fallback in ' + WORKFLOW + ' · publish the engine image at that commit · set LLAMACPP_ENGINE_IMAGE to its digest · bun scripts/host/export-llamacpp-engine.ts --image · --check')
+  console.log('llamacpp-engine: to move the pin: bun scripts/host/export-llamacpp-engine.ts --sha ' + commit.sha + ' --build <its release build> · set LLAMACPP_RELEASE and LLAMACPP_RELEASE_ASSETS in src/models/tensorfold/adapter/identity.ts and record that release as bun scripts/host/prove-llamacpp-release-pin.ts says, ARG LLAMA_CPP_SHA in ' + DOCKERFILE + ' and the upstream_sha default/fallback in ' + WORKFLOW + ' · publish the engine image at that commit · set LLAMACPP_ENGINE_IMAGE to its digest · bun scripts/host/export-llamacpp-engine.ts --image · --check')
 }
 
 if (import.meta.main) {
@@ -310,7 +314,7 @@ if (import.meta.main) {
     const table = await engineTable(sha, build, through, previous)
     writeAsset(table)
     console.log('llamacpp-engine: wrote ' + ASSET + ' for llama.cpp ' + sha + ' (b' + build + ': ' + table.architectures.length + ' architectures, ' + table.preTokenizers.length + ' pre-tokenizers, ' + table.tensors.length + ' tensor names, ' + Object.keys(table.types).length + ' tensor types; first builds from b' + BUILDS_FLOOR + ' to b' + through + ')')
-    if (sha !== LLAMACPP_ENGINE_SHA) console.error('llamacpp-engine: recipes.ts still pins ' + LLAMACPP_ENGINE_SHA + '; the check stays red until it names ' + sha)
+    if (sha !== LLAMACPP_ENGINE_SHA) console.error('llamacpp-engine: identity.ts still pins ' + LLAMACPP_ENGINE_SHA + '; the check stays red until it names ' + sha)
     const image = table.image
     if (image && image.revision !== sha) console.error('llamacpp-engine: the served image ' + image.digest.slice(0, 19) + ' was built at ' + image.revision + '; the check stays red until an image built at ' + sha + ' is published and stamped with --image')
   }
