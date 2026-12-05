@@ -106,7 +106,7 @@ function vendorRows(vendor: HostVendorId, read: DoorRead, facts: DoorListFacts):
     }
     const known = read.shapes.filter(item => doorTitle(item.recipe) === name).sort((a, b) => a.price - b.price)[0]?.recipe ?? (vendor === 'vast' ? facts.recipes.find(recipe => doorTitle(recipe) === name && vastCarries(recipe)) : undefined)
     if (!known) continue
-    outOfStock.push({ ...row('watch:' + vendor + ':' + known.id, name, [name + ' on ' + label, ...tokens(window(known)), 'out of stock now', 'a watch rents it at your price ceiling when stock appears', needs(known)].join(' · '), 'watch for stock', { needs: needs(known), weights: 'out of stock · ↵ watches', ctx: ctx(window(known)) }), dim: true })
+    outOfStock.push({ ...row('watch:' + vendor + ':' + known.id, name, [name + ' on ' + label, ...tokens(window(known)), 'out of stock now', 'a watch rents it at your price ceiling when stock appears', needs(known)].join(' · '), 'open the model', { needs: needs(known), weights: 'out of stock', ctx: ctx(window(known)) }), dim: true })
   }
   inStock.sort((a, b) => a.offer.price - b.offer.price)
   return { rows: shown([...inStock.map(item => item.entry), ...outOfStock]), stock: inStock.length }

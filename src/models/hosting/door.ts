@@ -339,7 +339,7 @@ export async function runModelDoor(ask: Ask, emit: Emit, signal: AbortSignal, de
 async function modelDoor(ask: Ask, emit: Emit, signal: AbortSignal, deps: ModelDoorDeps, screen: ReturnType<typeof doorReads>): Promise<LlmHostResult> {
   const stopped = (): LlmHostResult => ({ ok: false, words: 'Kept things as they are.' })
   let title = deps.initialModel
-  let focus: { vendor: HostVendorId; recipe: HostRecipe } | undefined
+  let focus: { vendor: HostVendorId; recipe: HostRecipe; watch?: boolean } | undefined
   let landing: string | undefined
   const search = hfSearchMemory(deps, signal)
   let query = ''
@@ -436,11 +436,9 @@ async function modelDoor(ask: Ask, emit: Emit, signal: AbortSignal, deps: ModelD
           const recipe = offered(vendor, choice.slice(choice.indexOf(':', lead) + 1))
           landing = choice
           if (!recipe) continue
-          if (choice.startsWith('open:')) { focus = { vendor, recipe }; title = modelTitle(recipe); break }
-          if (!deps.watch) return enterRoad(deps, ask, emit, signal, 'rent', recipe)
-          const result = await deps.watch(recipe)
-          if (result) return result
-          continue
+          focus = { vendor, recipe, ...(choice.startsWith('watch:') ? { watch: true } : {}) }
+          title = modelTitle(recipe)
+          break
         }
         if (choice.startsWith('banked:')) {
           const recipe = currentHostRecipes().find(row => row.id === choice.slice(7))
@@ -529,7 +527,7 @@ async function modelDoor(ask: Ask, emit: Emit, signal: AbortSignal, deps: ModelD
         { value: 'back', label: 'Back to models' },
       ]
       const fromVendor = focused ? rentals.find(row => (row.vendor?.vendor ?? 'runpod') === focused.vendor) : undefined
-      const initial = live.length ? 'running:0' : (fromVendor ?? rentals[0])?.value ?? rows[0]?.value
+      const initial = focused?.watch && connected ? 'watch' : live.length ? 'running:0' : (fromVendor ?? rentals[0])?.value ?? rows[0]?.value
       const choice = await asked({ step: 'door-model', title: model, found: facts, willRun: '', ...(initial ? { initial } : {}), keys: BANK_KEYS.map(row => row.key === 'b' && bank.banked ? { ...row, label: 'bank again' } : row), rows }, changed)
       if (choice === undefined) continue
       if (!choice || signal.aborted) return stopped()
