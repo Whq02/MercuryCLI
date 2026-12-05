@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import contextlib
+import getpass
 import importlib.util
 import io
 import json
@@ -14,7 +15,8 @@ sys.path.insert(0, str(ROOT / 'scripts/lib'))
 from box_shape import shape, capture_slots, capture_slot_dir
 
 pinned = capture_slot_dir({'MERCURY_GATE_PTY_MAX': '3'})
-expected_pinned = os.path.join(os.path.realpath('/tmp'), 'mercury-vshot-slots-%s' % os.getuid())
+account = str(os.getuid()) if hasattr(os, 'getuid') else getpass.getuser()
+expected_pinned = os.path.join(os.path.realpath('/tmp'), 'mercury-vshot-slots-%s' % account)
 assert pinned == expected_pinned, f'scripts/lib/box_shape.py capture_slot_dir(MERCURY_GATE_PTY_MAX=3) returned {pinned!r}, expected {expected_pinned!r}'
 old_tmp = os.environ.get('TMPDIR')
 with tempfile.TemporaryDirectory(prefix='box-shape-run-root-') as run_root:
@@ -32,7 +34,7 @@ if old_tmp is None:
 else:
     os.environ['TMPDIR'] = old_tmp
 tempfile.tempdir = None
-print('[PASS] the pool pin shares one machine-wide slot directory; a standalone run serializes under its own TMPDIR and never takes the pool slots')
+print('[PASS] the pool pin shares one machine-wide slot directory per account (the uid off Windows, the account name on Windows); a standalone run serializes under its own TMPDIR and never takes the pool slots')
 
 got_default_shape = shape({})
 assert got_default_shape[1] == 3, f'scripts/lib/box_shape.py shape({{}}) pty cap={got_default_shape[1]!r}, expected 3'
@@ -55,7 +57,11 @@ with tempfile.TemporaryDirectory(prefix='box-shape-') as work:
     scripts = work / 'project/scripts'
     scripts.mkdir(parents=True)
     for name in ['gate', 'lib']:
-        (scripts / name).symlink_to(ROOT / 'scripts' / name)
+        if os.name == 'nt':
+            import _winapi
+            _winapi.CreateJunction(str(ROOT / 'scripts' / name), str(scripts / name))
+        else:
+            (scripts / name).symlink_to(ROOT / 'scripts' / name)
     text = (ROOT / 'scripts/run-all-suites.sh').read_text()
     if '--ref' in sys.argv:
         ref = sys.argv[sys.argv.index('--ref') + 1]
@@ -75,7 +81,9 @@ with tempfile.TemporaryDirectory(prefix='box-shape-') as work:
     verdict = json.loads((work / 'verdict.json').read_text())
     box = verdict['timeline']['runs'][0]['box']
     assert box['cores'] == 4 and box['ptyMax'] == 8 and box['vshotSlots'] == 8 and isinstance(box['load1'], (int, float)), f'scripts/run-all-suites.sh verdict box mismatch: got {box!r}, expected cores=4 ptyMax=8 vshotSlots=8 numeric load1'
-    print('[PASS] paired 8/8 reaches the suite; its measured start load and box reach the timeline')
+    load_source = 'os.getloadavg' if hasattr(os, 'getloadavg') else 'GetSystemTimes busy share x cores over 0.5 s'
+    assert box['loadSource'] == load_source, f'scripts/lib/box_shape.py start_reading named its load {box.get("loadSource")!r}, expected {load_source!r}'
+    print('[PASS] paired 8/8 reaches the suite; its measured start load (%s) and box reach the timeline' % load_source)
 
 spec = importlib.util.spec_from_file_location('reader', ROOT / 'scripts/gate/read-capture-trial.py')
 reader = importlib.util.module_from_spec(spec)
