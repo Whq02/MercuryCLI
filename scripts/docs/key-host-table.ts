@@ -6,7 +6,6 @@ import type { SignIn } from '../../src/models/sign-in/slot/signIn.ts'
 import { registerGeneratedAsset, registerOnlyRequested } from '../lib/generated-assets-map.mjs'
 
 export const KEY_HOST_TABLE_PAGE = 'docs/ENGINES.md'
-export const KEY_HOST_TABLE_LINK = 'ENGINES.md#built-in-key-hosts'
 const SELF = 'scripts/docs/key-host-table.ts'
 
 interface Section {
