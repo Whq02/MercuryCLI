@@ -280,7 +280,16 @@ export function createFakeOllama(options: FakeOllamaOptions = {}): FakeOllama {
   }
 
   async function* chatRows(tag: string, body: Record<string, unknown> | undefined): AsyncIterable<string> {
-    const reply = fakeOllamaReplyFor(lastUserText(body))
+    const messages = Array.isArray(body?.messages) ? (body.messages as { role?: string; content?: unknown }[]) : []
+    const last = messages.at(-1)
+    const tooled = Array.isArray(body?.tools) && (body.tools as { function?: { name?: string } }[]).some(tool => tool.function?.name === 'read_file')
+    if (tooled && last?.role === 'user') {
+      await sleep(chatDelayMs)
+      yield row({ model: tag, created_at: iso(), message: { role: 'assistant', content: '', tool_calls: [{ function: { name: 'read_file', arguments: { path: 'notes.txt' } } }] }, done: false })
+      yield row({ model: tag, created_at: iso(), message: { role: 'assistant', content: '' }, done_reason: 'stop', done: true, ...timings(promptTextOf(body), '') })
+      return
+    }
+    const reply = last?.role === 'tool' ? String(last.content ?? '').split(/\s+/)[0] ?? '' : fakeOllamaReplyFor(lastUserText(body))
     const stats = timings(promptTextOf(body), reply)
     await sleep(chatDelayMs)
     if (body?.think === true) {

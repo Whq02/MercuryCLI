@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { KEY, mountOffscreen, pinScratchHome, releaseScratchHome, settle, waitFor } from '../lib/settingsPopupHarness.ts'
+import { KEY, mountOffscreen, pinScratchHome, releaseScratchHome, settle, waitFor, type Mounted } from '../lib/settingsPopupHarness.ts'
 
 const framesAt = process.argv.indexOf('--frames')
 const FRAMES = framesAt < 0 ? undefined : process.argv[framesAt + 1]
@@ -11,82 +11,81 @@ process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
 
 const { enableConfigs } = await import('../../src/platform/settings/config.ts')
 enableConfigs()
-const { runLocalSetupRoad } = await import('../../src/models/local-setup/ggufRoad.ts')
+const { readSetupTensorFold, setupGroupsFor, SETUP_GROUP_NAMES } = await import('../../src/models/local-setup/setupList.ts')
 const helm = await import('../../src/screen/cockpit/helmFocus.ts')
 const popup = await import('../../src/screen/cockpit/settingsPopup.ts')
-type Plan = { label: string; rows?: readonly { tag: string; words: string }[] }
+const React = await import('react')
+const h = React.createElement
+const { AppStateProvider } = await import('../../src/screen/app-state/AppState.tsx')
+const { ThemeProvider } = await import('../../src/screen/theme/ThemeProvider.tsx')
+const { SettingsPopupSlot } = await import('../../src/screen/overlays/SettingsPopupSlot.tsx')
+const { localSetupPopupRequest } = await import('../../src/commands/localsetup/localsetup.tsx')
 
 let failures = 0
 function check(label: string, cond: boolean, detail = ''): void {
   if (!cond) failures++
   console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${!cond && detail ? ` — ${detail.slice(0, 500)}` : ''}`)
 }
+const seam = (platform: NodeJS.Platform) => ({ platform, home, configHome: home, cwd: home, totalMemoryBytes: 48 * 1024 ** 3, availableMemory: async () => 32 * 1024 ** 3, machine: { limitBytes: 36 * 1024 ** 3, source: 'the proof' }, which: async () => undefined, exists: (path: string) => path.startsWith(home), currentModel: () => 'local/old', hubBase: 'http://127.0.0.1:9' })
 
-async function firstStep(platform: NodeJS.Platform, answer: unknown): Promise<{ plan?: Plan; reason?: string }> {
-  let plan: Plan | undefined
-  let reason: string | undefined
-  const consent = async (row: Plan): Promise<never> => {
-    if (row.label === '1') plan = row
-    return answer as never
-  }
-  for await (const event of runLocalSetupRoad(consent as never, { platform, home, configHome: home, currentModel: () => 'local/old' } as never)) {
-    if (event.type === 'done') reason = event.summary.reason
-  }
-  return { ...(plan !== undefined ? { plan } : {}), ...(reason !== undefined ? { reason } : {}) }
-}
-
-console.log('§1 step 1 of /localsetup: four rows on darwin and linux, three on win32')
+console.log("§1 the TENSORFOLD group of /localsetup: on darwin and linux, below Mercury's own groups; none on win32")
 for (const platform of ['darwin', 'linux', 'win32'] as const) {
-  const { plan } = await firstStep(platform, 'stop')
-  const tags = plan?.rows?.map(row => row.tag) ?? []
-  const want = platform === 'win32' ? ['Hugging Face', 'Bank', 'Ollama / running server'] : ['Hugging Face', 'Bank', 'Ollama / running server', 'TensorFold']
-  check(`${platform}: ${want.length} rows (${want.join(' · ')})`, tags.join('|') === want.join('|'), `${tags.join('|')} — change the step 1 rows in runLocalSetupRoad or tensorFoldSourceRow in src/models/local-setup/ggufRoad.ts`)
-}
-for (const platform of ['darwin', 'linux'] as const) {
-  const tags = (await firstStep(platform, 'stop')).plan?.rows?.map(row => row.tag) ?? []
-  check(`${platform}: Mercury's own roads (Hugging Face, the Bank, Ollama or a running server) stand above the TensorFold row, which is the step's last`, tags.indexOf('TensorFold') === tags.length - 1 && tags.length === 4 && ['Hugging Face', 'Bank', 'Ollama / running server'].every(tag => tags.indexOf(tag) >= 0 && tags.indexOf(tag) < tags.indexOf('TensorFold')), `${tags.join('|')} — change: tensorFoldSourceRow is spread last into the step 1 rows of runLocalSetupRoad in src/models/local-setup/ggufRoad.ts`)
+  const groups = setupGroupsFor(platform)
+  const own = ['bank', 'hub', 'ollama'] as const
+  if (platform === 'win32') check('win32: no TENSORFOLD group, as no pointer stood there before', !groups.includes('tensorfold'), groups.join('|') + ' — change setupGroupsFor in src/models/local-setup/setupList.ts')
+  else check(`${platform}: TENSORFOLD stands below the Bank, Hugging Face and Ollama`, own.every(group => groups.indexOf(group) >= 0 && groups.indexOf(group) < groups.indexOf('tensorfold')), groups.join('|') + ' — change setupGroupsFor in src/models/local-setup/setupList.ts')
 }
 {
-  const mac = (await firstStep('darwin', 'stop')).plan?.rows?.find(row => row.tag === 'TensorFold')?.words
-  const linux = (await firstStep('linux', 'stop')).plan?.rows?.find(row => row.tag === 'TensorFold')?.words
-  check("the pointer's words: this Mac on macOS, the NVIDIA GPU on Linux", mac === 'serve an MLX model on this Mac · /tensorfold' && linux === "serve an MLX model on this machine's NVIDIA GPU · /tensorfold", `${mac} | ${linux} — change the words in tensorFoldSourceRow in src/models/local-setup/ggufRoad.ts`)
+  const mac = (await readSetupTensorFold(seam('darwin') as never)).heading
+  const linux = (await readSetupTensorFold(seam('linux') as never)).heading
+  check("the heading's words: this Mac on macOS, the NVIDIA GPU on Linux, and ↵ opens /tensorfold on both", mac.status.startsWith('MLX on this Mac') && linux.status.startsWith("on this machine's NVIDIA GPU") && mac.act?.words === 'opens /tensorfold' && linux.act?.words === 'opens /tensorfold', `${mac.status} | ${linux.status} — change readSetupTensorFold in src/models/local-setup/setupList.ts`)
 }
 
-console.log('§2 picking it opens /tensorfold: the road ends, the popup closes, /tensorfold is the command the chat runs')
-{
-  popup.openSettingsPopup({ view: 'localsetup', width: () => 80, rows: 20, line: '', hint: '', body: () => null } as never)
-  const picked = await firstStep('darwin', { pick: 'TensorFold' })
-  check('the road ends without a download or a server', picked.reason === 'stopped', `${String(picked.reason)} — the TensorFold branch of runLocalSetupRoad in src/models/local-setup/ggufRoad.ts must yield done with reason stopped`)
-  check('the /localsetup popup is closed', !popup.isSettingsPopupOpen(), 'the TensorFold branch of runLocalSetupRoad in src/models/local-setup/ggufRoad.ts must call closeSettingsPopup')
-  check('/tensorfold is dispatched', helm.consumeCommandDispatch() === '/tensorfold', 'the TensorFold branch of runLocalSetupRoad in src/models/local-setup/ggufRoad.ts must call requestCommandDispatch with /tensorfold')
+async function open(columns: number, rows: number): Promise<Mounted> {
+  const m = await mountOffscreen(h(AppStateProvider as never, {} as never, h(ThemeProvider as never, {} as never, h(SettingsPopupSlot as never, { overlay: true } as never))), columns, rows)
+  popup.openSettingsPopup(localSetupPopupRequest(undefined, { seam: seam('darwin') } as never))
+  await waitFor(() => m.screen().includes(SETUP_GROUP_NAMES.tensorfold + ' ·') && !m.screen().includes('reading'), 15000)
+  await settle(300)
+  return m
 }
-
-console.log('§3 the frame: the pointer as the last row of step 1 (DESIGN 25)')
-{
-  const React = await import('react')
-  const h = React.createElement
-  const { AppStateProvider } = await import('../../src/screen/app-state/AppState.tsx')
-  const { ThemeProvider } = await import('../../src/screen/theme/ThemeProvider.tsx')
-  const { SettingsPopupSlot } = await import('../../src/screen/overlays/SettingsPopupSlot.tsx')
-  const { dialogRoadFrom, localSetupPopupRequest } = await import('../../src/commands/localsetup/localsetup.tsx')
-  for (const [columns, rows] of [[160, 48], [110, 34], [96, 30]] as const) {
-    const road = dialogRoadFrom((consent, signal) => runLocalSetupRoad(consent as never, { platform: 'darwin', home, configHome: home, ...(signal !== undefined ? { signal } : {}) } as never) as never)
-    const m = await mountOffscreen(h(AppStateProvider as never, {} as never, h(ThemeProvider as never, {} as never, h(SettingsPopupSlot as never, { overlay: true } as never))), columns, rows)
-    popup.openSettingsPopup(localSetupPopupRequest(road))
-    const seen = await waitFor(() => m.screen().includes('TensorFold'), 8000)
-    for (const key of [KEY.down, KEY.down, KEY.down, KEY.down]) {
+async function walkTo(m: Mounted, focused: (row: string) => boolean): Promise<boolean> {
+  for (const key of [KEY.up, KEY.down]) {
+    for (let step = 0; step < 40; step++) {
+      if (m.lines().some(row => row.includes('❯') && focused(row))) return true
       m.push(key)
-      await settle(160)
+      await settle(120)
     }
-    await settle(200)
-    const lines = m.lines()
-    const row = lines.find(line => line.includes('TensorFold')) ?? ''
-    check(`${columns}x${rows}: step 1 lists the TensorFold row with its words`, seen && /TensorFold\s+serve an MLX model on this Mac · \/tensorfold/.test(row), row.trim())
-    check(`${columns}x${rows}: nothing is pre-chosen and the cursor reaches it fourth, last`, /[›❯]\s*TensorFold/.test(row), row.trim())
-    if (FRAMES !== undefined) writeFileSync(join(FRAMES, `25-localsetup-pointer-${columns}x${rows}.txt`), `${lines.join('\n')}\n`)
+  }
+  return false
+}
+
+console.log('§2 ↵ on the TENSORFOLD heading opens /tensorfold: the popup closes and /tensorfold is the command the chat runs')
+for (const [columns, rows] of [[120, 40], [80, 24]] as const) {
+  const m = await open(columns, rows)
+  const reached = await walkTo(m, row => row.includes(SETUP_GROUP_NAMES.tensorfold + ' ·'))
+  if (FRAMES !== undefined) writeFileSync(join(FRAMES, `25-localsetup-tensorfold-${columns}x${rows}.txt`), `${m.lines().join('\n')}\n`)
+  m.push(KEY.enter)
+  await settle(300)
+  check(`${columns}x${rows}: the cursor reaches the TENSORFOLD heading and ↵ closes the popup`, reached && !popup.isSettingsPopupOpen(), 'the tensorfold act of LocalSetupPopupBody in src/commands/localsetup/localsetup.tsx must call closeSettingsPopup')
+  check(`${columns}x${rows}: /tensorfold is dispatched`, helm.consumeCommandDispatch() === '/tensorfold', 'the tensorfold act of LocalSetupPopupBody in src/commands/localsetup/localsetup.tsx must call requestCommandDispatch with /tensorfold')
+  m.unmount()
+  popup.closeSettingsPopup()
+  await settle(80)
+}
+
+console.log('§3 ↵ on a TensorFold row hands that model to /tensorfold')
+{
+  const first = (await readSetupTensorFold(seam('darwin') as never)).rows.find(row => !row.dim)
+  check("the group lists /tensorfold's own starting points", first !== undefined, 'readTensorFoldInventory answered no row that fits — readSetupTensorFold in src/models/local-setup/setupList.ts')
+  if (first !== undefined) {
+    const m = await open(120, 40)
+    const reached = await walkTo(m, row => row.includes(first.name) && row.includes('↵ open'))
+    m.push(KEY.enter)
+    await settle(300)
+    const sent = helm.consumeCommandDispatch()
+    check('↵ on its row dispatches /tensorfold with that model', reached && sent === `/tensorfold ${first.act.kind === 'tensorfold' ? first.act.repo : ''}`, `${String(sent)} — the tensorfold act of LocalSetupPopupBody in src/commands/localsetup/localsetup.tsx`)
     m.unmount()
     popup.closeSettingsPopup()
-    await settle(80)
   }
 }
 

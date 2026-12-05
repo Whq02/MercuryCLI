@@ -149,7 +149,7 @@ section('/localsetup and /llmhost do not offer a Copyedit file as a model')
 const listed = inProfile('profile-11', [{ op: 'place', row: 'h' }, { op: 'install', row: 'h' }, { op: 'where', row: 'h' }, { op: 'localsetup', row: 'h' }, { op: 'llmhost', row: 'h' }], join(proofHome, 'home-localsetup'))
 const road = listed[3] as { offered: string[]; ending: string }
 check('the Copyedit file is ready in the Bank', (listed[2] as Place).state === 'ready', JSON.stringify(listed[2]))
-check('the GGUF road\'s Bank list leaves it out', !road.offered.some(tag => tag.includes('jialinyyzz/humanizer')) && /No GGUF models in the Bank/.test(road.ending), JSON.stringify(road))
+check('/localsetup\'s BANK group leaves it out', !road.offered.some(tag => /humanizer/i.test(tag)) && /· 0 models$/.test(road.ending), JSON.stringify(road))
 
 check('/llmhost\'s list of models to host leaves it out too', !(listed[4] as string[]).includes('jialinyyzz/humanizer'), JSON.stringify(listed[4]))
 

@@ -161,11 +161,13 @@ function fixtureOllama(): Promise<Fixture> {
           return ndjson(res, rows, 20)
         }
         if (url === '/api/chat' && method === 'POST') {
-          const parsed = JSON.parse(body || '{}') as { model?: string }
+          const parsed = JSON.parse(body || '{}') as { model?: string; messages?: { role: string; content: string }[]; tools?: { function: { name: string } }[] }
           const model = String(parsed.model ?? '')
           if (!state.listed.includes(model)) return json(404, { error: `model '${model}' not found` })
+          const last = parsed.messages?.at(-1)
+          const call = last?.role === 'user' && parsed.tools?.some(tool => tool.function.name === 'read_file') === true
           const rows = [
-            { model, created_at: '2025-05-01T00:00:00Z', message: { role: 'assistant', content: 'ready' }, done: false },
+            { model, created_at: '2025-05-01T00:00:00Z', message: call ? { role: 'assistant', content: '', tool_calls: [{ function: { name: 'read_file', arguments: { path: 'notes.txt' } } }] } : { role: 'assistant', content: last?.role === 'tool' ? last.content.split(/\s+/)[0] : 'ready' }, done: false },
             { model, created_at: '2025-05-01T00:00:41Z', message: { role: 'assistant', content: '' }, done: true, done_reason: 'stop', total_duration: 41_000_000_000, load_duration: 5_200_000_000, prompt_eval_count: 14, prompt_eval_duration: 300_000_000, eval_count: 2, eval_duration: 200_000_000 },
           ]
           return ndjson(res, rows, 5)
@@ -204,10 +206,13 @@ function fixtureLmStudio(models = 1): Promise<{ root: string; hits: Hit[]; close
           return
         }
         if (url === '/v1/chat/completions') {
-          const model = String((JSON.parse(body || '{}') as { model?: string }).model ?? '')
+          const parsed = JSON.parse(body || '{}') as { model?: string; messages?: { role: string; content: string }[]; tools?: { function: { name: string } }[] }
+          const model = String(parsed.model ?? '')
+          const last = parsed.messages?.at(-1)
+          const call = last?.role === 'user' && parsed.tools?.some(tool => tool.function.name === 'read_file') === true
           res.writeHead(200, { 'content-type': 'text/event-stream' })
-          res.write(sse({ id: 'chatcmpl-1', object: 'chat.completion.chunk', created: 1, model, choices: [{ index: 0, delta: { role: 'assistant', content: 'ready' }, finish_reason: null }] }))
-          res.write(sse({ id: 'chatcmpl-1', object: 'chat.completion.chunk', created: 1, model, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }))
+          res.write(sse({ id: 'chatcmpl-1', object: 'chat.completion.chunk', created: 1, model, choices: [{ index: 0, delta: call ? { role: 'assistant', tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: { name: 'read_file', arguments: '{"path":"notes.txt"}' } }] } : { role: 'assistant', content: last?.role === 'tool' ? last.content.split(/\s+/)[0] : 'ready' }, finish_reason: null }] }))
+          res.write(sse({ id: 'chatcmpl-1', object: 'chat.completion.chunk', created: 1, model, choices: [{ index: 0, delta: {}, finish_reason: call ? 'tool_calls' : 'stop' }] }))
           res.write(sse({ id: 'chatcmpl-1', object: 'chat.completion.chunk', created: 1, model, choices: [], usage: { prompt_tokens: 9, completion_tokens: 1, total_tokens: 10 } }))
           res.write('data: [DONE]\n\n')
           res.end()
@@ -537,7 +542,7 @@ section('§6 step 6: the model is set through /model\'s road and one bounded nat
   const proved = await setup.pickAndProve(TAG, io)
   check('the session model is local/qwen3.5:9b, applied', proved.model === 'local/qwen3.5:9b' && proved.settled === 'applied' && slice.engineModel === 'local/qwen3.5:9b' && slice.lastModelTransition?.applied === 'local/qwen3.5:9b', JSON.stringify({ proved: proved.model, settled: proved.settled, slice }))
   check('the choice is persisted the way /model persists it', persisted.join(',') === 'local/qwen3.5:9b' && proved.saved === ' · saved as your default')
-  check('the fixture reply "ready" is the first line', proved.ok && proved.firstLine === 'ready', JSON.stringify(proved))
+  check('the model read the file with the tool, and its answer, the file\'s word, is the first line', proved.ok && proved.toolCalled && /^MAGPIE-\d{4}$/.test(proved.firstLine), JSON.stringify(proved))
   const chat = fx.hits.find(h => h.url === '/api/chat')
   const body = JSON.parse(chat?.body ?? '{}') as { model?: string; stream?: boolean; think?: boolean; messages?: Array<{ role: string; content: string }>; options?: { num_ctx?: number; num_predict?: number } }
   check('the turn went on the native road: POST /api/chat, stream, think false, the fixed prompt, bounded', chat?.method === 'POST' && body.model === TAG && body.stream === true && body.think === false && body.messages?.[0]?.content === setup.SETUP_PROVE_PROMPT && body.options?.num_predict === setup.SETUP_PROVE_MAX_TOKENS, chat?.body)
@@ -545,7 +550,7 @@ section('§6 step 6: the model is set through /model\'s road and one bounded nat
   const willRun = setup.proveWillRun(setup.proveRecordFor(TAG, fx.root, 'ollama')!)
   check('the will-run line IS the body that was sent, byte for byte', willRun === `/model local/qwen3.5:9b · POST ${fx.root}/api/chat ${chat?.body ?? ''}`, `${willRun}\n${chat?.body}`)
   check('the timings come from the done row: load 5.2 s, 14 prompt tokens in 0.3 s, 2 reply tokens', proved.timings.loadMs === 5200 && proved.timings.promptTokens === 14 && proved.timings.promptMs === 300 && proved.timings.evalTokens === 2 && proved.timings.evalMs === 200 && proved.timings.totalMs >= 0, JSON.stringify(proved.timings))
-  check('the ready row', /^ready · local\/qwen3\.5:9b · 128k window · reply in [\d.]+ s$/.test(proved.words), proved.words)
+  check('the ready row: the file\'s word read with the tool, the model, its window and the reply time', /^MAGPIE-\d{4} · local\/qwen3\.5:9b · 128k window · reply in [\d.]+ s · read notes\.txt with a tool$/.test(proved.words), proved.words)
   check('no /api/generate load and no /v1 road', !fx.hits.some(h => h.url === '/api/generate' || h.url === '/v1/chat/completions'), JSON.stringify(fx.hits.map(h => h.url)))
   const busy: setup.SessionModelSlice = { engineModel: 'claude-fixture', engineModelForSession: null, pendingModelSwitch: null, foregroundTurnActive: true }
   const queued = await setup.pickAndProve(TAG, { ...io, setAppState: updater => Object.assign(busy, updater(busy)) })
@@ -582,7 +587,7 @@ section('§6b the session door: a daemon-carried session switches through its co
   check('the receipt is the daemon\'s word: applied, by the daemon', applied.settled === 'applied' && applied.settledBy === 'daemon' && applied.settledDetail === undefined, JSON.stringify({ settled: applied.settled, by: applied.settledBy }))
   check('the screen\'s state was never settled (the session owns the model)', stateSets === 0 && untouched.engineModel === 'claude-fixture' && untouched.pendingModelSwitch === null, JSON.stringify(untouched))
   check('the choice is persisted after an applied receipt, as /model persists it', persisted.join(',') === 'local/qwen3.5:9b' && applied.saved === ' · saved as your default')
-  check('the turn still ran and answered ready', applied.ok && applied.firstLine === 'ready' && fx.hits.filter(h => h.url === '/api/chat').length === 1)
+  check('the turn still ran: the tool call and the answer that carries the file\'s word', applied.ok && applied.toolCalled && /^MAGPIE-\d{4}$/.test(applied.firstLine) && fx.hits.filter(h => h.url === '/api/chat').length === 2)
   door.answer = { state: 'queued' }
   const queued = await setup.pickAndProve(TAG, io)
   check('a busy session answers queued, and the choice is still saved', queued.settled === 'queued' && queued.settledBy === 'daemon' && persisted.length === 2)
@@ -595,7 +600,7 @@ section('§6b the session door: a daemon-carried session switches through its co
   door.answer = { state: 'refused', detail: 'no chat is open' }
   const refused = await setup.pickAndProve(TAG, io)
   check('a refusal is the receipt\'s word and nothing is persisted (the /model law)', refused.settled === 'refused' && refused.settledBy === 'daemon' && refused.settledDetail === 'no chat is open' && refused.saved === '' && persisted.length === 4, JSON.stringify({ refused: refused.settled, detail: refused.settledDetail, persisted }))
-  check('a refused switch still proves the model (the reply is the server\'s fact, the switch is the session\'s)', refused.ok && refused.firstLine === 'ready')
+  check('a refused switch still proves the model (the reply is the server\'s fact, the switch is the session\'s)', refused.ok && /^MAGPIE-\d{4}$/.test(refused.firstLine))
   const throwing: setup.SessionModelDoor = {
     carrier: 'daemon',
     setModel: async () => {
@@ -639,7 +644,7 @@ section('§7 the road: a model already on the server is chosen and needs no pull
   check('step 4 runs nothing and its keys are the choice keys with esc keeping the current model', step4?.willRun === '' && step4.keys === '↑↓ choose · ↵ pick · esc keeps claude-fixture' && step4.kind === 'choose' && step4.title === 'Choose the model' && !step4.skippable)
   check('the choice row is the result row', resultOf(events, '4')?.lastLine === 'qwen3.5:9b · on the server · 6.6 GB · trained 256k · the tested one', resultOf(events, '4')?.lastLine)
   check('no pull was sent', !fx.hits.some(h => h.url === '/api/pull'))
-  check('the summary: done 1, 2, 3, 4, 5, 6 · ready', summary.ran.join(',') === '1,2,3,4,5,6' && summary.skipped.length === 0 && summary.notDone.length === 0 && summary.reason === 'finished' && summary.ready?.ok === true && summary.model === 'local/qwen3.5:9b' && summary.words.startsWith('done: 1, 2, 3, 4, 5, 6 · ready · local/qwen3.5:9b · 128k window · reply in '), summary.words)
+  check('the summary: done 1, 2, 3, 4, 5, 6 · ready', summary.ran.join(',') === '1,2,3,4,5,6' && summary.skipped.length === 0 && summary.notDone.length === 0 && summary.reason === 'finished' && summary.ready?.ok === true && summary.model === 'local/qwen3.5:9b' && /^done: 1, 2, 3, 4, 5, 6 · MAGPIE-\d{4} · local\/qwen3\.5:9b · 128k window · reply in /.test(summary.words), summary.words)
   const plans = plansOf(events)
   check('every running step carries the three lines: found, willRun, keys; the choice carries found, rows, keys', plans.filter(p => p.kind !== 'choose').every(p => p.found.length > 0 && p.willRun.length > 0 && p.keys === setup.SETUP_KEYS_LINE) && plans.length === 6)
   check('step 3 will-run is the detached serve; step 5 names the show and the setting key; step 6 names /model and /api/chat with num_ctx', plans[2]!.willRun.startsWith(`${FIXTURE_BIN} serve (detached, log `) && plans[4]!.willRun.includes(`POST ${fx.root}/api/show {"model":"qwen3.5:9b"}`) && plans[4]!.willRun.includes('localModelWindows["local/qwen3.5:9b"]') && plans[5]!.willRun.startsWith('/model local/qwen3.5:9b · POST ') && plans[5]!.willRun.includes('"num_ctx":131072'), plans.map(p => p.willRun).join('\n'))
@@ -714,8 +719,8 @@ section('§9 the road end to end: install offered, run through the seam, then st
   check('the prove row carries the timings', result6.result.lastLine.startsWith('load 5.2 s · ingest 14 tokens in 0.3 s (47 tok/s) · reply 2 tokens in 0.2 s · total '), result6.result.lastLine)
   const detail6 = result6.result.detail as setup.ProveResult | undefined
   check('step 6\'s result detail carries the daemon\'s settle word for the dialog\'s row', detail6 !== undefined && 'settled' in detail6 && detail6.settled === 'applied' && detail6.settledBy === 'daemon', JSON.stringify(detail6 === undefined ? undefined : { settled: detail6.settled, settledBy: detail6.settledBy }))
-  check('the summary is the ready row', summary.reason === 'finished' && summary.ran.join(',') === '1,2,2b,3,4,4b,5,6' && summary.ready?.words.startsWith('ready · local/qwen3.5:9b · 128k window · reply in ') === true, summary.words)
-  check('the order of the server calls: probe, version wait, tags for the choice, pull, tags+show, chat — never a load', fx.hits.filter(h => h.url === '/api/pull').length === 1 && fx.hits.filter(h => h.url === '/api/chat').length === 1 && !fx.hits.some(h => h.url === '/api/generate'), JSON.stringify(fx.hits.map(h => h.url)))
+  check('the summary is the ready row', summary.reason === 'finished' && summary.ran.join(',') === '1,2,2b,3,4,4b,5,6' && /^MAGPIE-\d{4} · local\/qwen3\.5:9b · 128k window · reply in /.test(summary.ready?.words ?? ''), summary.words)
+  check('the order of the server calls: probe, version wait, tags for the choice, pull, tags+show, chat — never a load', fx.hits.filter(h => h.url === '/api/pull').length === 1 && fx.hits.filter(h => h.url === '/api/chat').length === 2 && !fx.hits.some(h => h.url === '/api/generate'), JSON.stringify(fx.hits.map(h => h.url)))
   await fx.close()
 }
 
@@ -733,10 +738,10 @@ section('§10 LM Studio answering ⇒ the road ends at step 6 on that server\'s 
   check('step 6 names that server\'s model and its /v1 road', step6.plan.willRun.startsWith('/model local/google/gemma-4-26b-a4b · POST ') && step6.plan.willRun.includes(`${lm.root}/v1/chat/completions`) && step6.plan.found.includes('nothing is installed or started'), step6.plan.willRun)
   const lmChat = lm.hits.find(h => h.url === '/v1/chat/completions')
   check('the will-run line IS the compat body that was sent', step6.plan.willRun === `/model local/google/gemma-4-26b-a4b · POST ${lm.root}/v1/chat/completions ${lmChat?.body ?? ''}`, `${step6.plan.willRun}\n${lmChat?.body}`)
-  check('the model set is the LM Studio model and the reply is ready', slice.engineModel === 'local/google/gemma-4-26b-a4b' && summary.ready?.ok === true && summary.ready.firstLine === 'ready' && summary.ready.server === 'lmstudio', JSON.stringify(summary.ready))
-  check('the ready row names the served window', summary.ready?.words.startsWith('ready · local/google/gemma-4-26b-a4b · 8k window (served) · reply in ') === true, summary.ready?.words)
+  check('the model set is the LM Studio model and the reply is the file\'s word, read with the tool', slice.engineModel === 'local/google/gemma-4-26b-a4b' && summary.ready?.ok === true && summary.ready.toolCalled === true && /^MAGPIE-\d{4}$/.test(summary.ready.firstLine) && summary.ready.server === 'lmstudio', JSON.stringify(summary.ready))
+  check('the ready row names the served window', /^MAGPIE-\d{4} · local\/google\/gemma-4-26b-a4b · 8k window \(served\) · reply in /.test(summary.ready?.words ?? ''), summary.ready?.words)
   check('no install or start was attempted', m.execs.length === 0 && summary.ran.join(',') === '1,6' && summary.notDone.length === 0)
-  check('LM Studio saw only its listing and one chat', lm.hits.map(h => h.url).every(u => u === '/api/v1/models' || u === '/v1/chat/completions') && lm.hits.filter(h => h.url === '/v1/chat/completions').length === 1, JSON.stringify(lm.hits.map(h => h.url)))
+  check('LM Studio saw only its listing and the proving chat', lm.hits.map(h => h.url).every(u => u === '/api/v1/models' || u === '/v1/chat/completions') && lm.hits.filter(h => h.url === '/v1/chat/completions').length === 2, JSON.stringify(lm.hits.map(h => h.url)))
   await lm.close()
 }
 
@@ -755,7 +760,7 @@ section('§10b LM Studio with two models ⇒ step 4 offers the choice (the loade
   check('step 6 proves the PICKED model, not models[0]', planOf(events, '6')?.willRun.startsWith('/model local/qwen/qwen3.6-27b-coding · POST ') === true && slice.engineModel === 'local/qwen/qwen3.6-27b-coding' && summary.ready?.ok === true, planOf(events, '6')?.willRun)
   const escaped = await walk(plan => (plan.label === '4' ? 'stop' : 'run'), io)
   check('esc at the choice stops the road with nothing set up', escaped.summary.reason === 'stopped' && escaped.summary.stoppedAt === '4' && stepEvents(escaped.events).join(' | ') === 'step 1 | result 1 ran | step 4 | done stopped', escaped.summary.words)
-  check('LM Studio saw only its listing and the one proving chat', lm.hits.map(h => h.url).every(u => u === '/api/v1/models' || u === '/v1/chat/completions') && lm.hits.filter(h => h.url === '/v1/chat/completions').length === 1, JSON.stringify(lm.hits.map(h => h.url)))
+  check('LM Studio saw only its listing and the proving chat: the tool call and the answer', lm.hits.map(h => h.url).every(u => u === '/api/v1/models' || u === '/v1/chat/completions') && lm.hits.filter(h => h.url === '/v1/chat/completions').length === 2, JSON.stringify(lm.hits.map(h => h.url)))
   await lm.close()
 }
 
@@ -802,9 +807,9 @@ section('§12 the choice: a server with two models and a session on the 27B — 
   check('step 5 names the 27B: its show and its own setting key', step5?.found.startsWith(`${BIG} at ${fx.root}`) === true && step5?.willRun === `GET ${fx.root}/api/tags · POST ${fx.root}/api/show {"model":"qwen3.5:27b"} → localModelWindows["local/qwen3.5:27b"] in the config home (nothing is written to the server's environment)`, step5?.willRun)
   check("step 5's fit is the 27B's own geometry, capped: 128k · the automatic ceiling (256k fits: 15.8 GiB weights + 16.0 GiB cache of 36.9 GiB usable (48.0 GiB box) · f16 · 1 slot) · pin trained max or a number in /config for more, written under the 27B's key", resultOf(events, '5')?.lastLine === '128k · the automatic ceiling (256k fits: 15.8 GiB weights + 16.0 GiB cache of 36.9 GiB usable (48.0 GiB box) · f16 · 1 slot) · pin trained max or a number in /config for more' && written.length === 1 && written[0]![0] === BIG && written[0]![1] === 131072, `${resultOf(events, '5')?.lastLine} · ${JSON.stringify(written)}`)
   const chats = fx.hits.filter(h => h.url === '/api/chat')
-  check('step 6 proves the 27B on the native road and the session stays on it (a no-op switch, nothing else persisted)', chats.length === 1 && (JSON.parse(chats[0]!.body) as { model?: string }).model === BIG && planOf(events, '6')?.willRun.startsWith(`/model ${BIG_ID} · POST `) === true && summary.ready?.model === BIG_ID && summary.ready.settled === 'no-op' && slice.engineModel === BIG_ID && persisted.join(',') === BIG_ID, JSON.stringify({ chats: chats.map(c => c.body.slice(0, 60)), settled: summary.ready?.settled, slice, persisted }))
+  check('step 6 proves the 27B on the native road and the session stays on it (a no-op switch, nothing else persisted)', chats.length === 2 && (JSON.parse(chats[0]!.body) as { model?: string }).model === BIG && planOf(events, '6')?.willRun.startsWith(`/model ${BIG_ID} · POST `) === true && summary.ready?.model === BIG_ID && summary.ready.settled === 'no-op' && slice.engineModel === BIG_ID && persisted.join(',') === BIG_ID, JSON.stringify({ chats: chats.map(c => c.body.slice(0, 60)), settled: summary.ready?.settled, slice, persisted }))
   check('the 9B was never pulled, sized or proven (the road shows only the chosen 27B; the listing probes are discovery\'s own)', !fx.hits.some(h => h.url === '/api/pull') && !fx.hits.some(h => h.url === '/api/show' && h.body === JSON.stringify({ model: TAG })) && !fx.hits.some(h => h.url === '/api/chat' && !h.body.includes(`"model":"${BIG}"`)), JSON.stringify(fx.hits.map(h => `${h.url} ${h.body.slice(0, 40)}`)))
-  check('the ready row names the 27B', summary.words.startsWith(`done: 1, 4, 5, 6 · ready · ${BIG_ID} · 128k window · reply in `), summary.words)
+  check('the ready row names the 27B', new RegExp(`^done: 1, 4, 5, 6 · MAGPIE-\\d{4} · ${BIG_ID.replaceAll('.', '\\.')} · 128k window · reply in `).test(summary.words), summary.words)
 
   fx.hits.length = 0
   persisted.length = 0
