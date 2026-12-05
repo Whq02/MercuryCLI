@@ -16,7 +16,6 @@ const TENSORFOLD_HOST_VOLUME = '/workspace'
 const TENSORFOLD_HOST_KEY_LABEL = 'mercury[inference]'
 const TENSORFOLD_HOST_EFFORTS: readonly string[] = ['low', 'medium', 'high', 'xhigh', 'max']
 const TENSORFOLD_HOST_CAPABILITIES: readonly string[] = ['8.0', '8.6', '8.9', '12.0', '12.1']
-const TENSORFOLD_ARCHIVE_MACHINE_CODE: readonly string[] = ['sm_80', 'sm_86', 'sm_110', 'sm_120', 'sm_121']
 const TENSORFOLD_HOST_DRIVER_FLOOR = 580
 const TENSORFOLD_HOST_WINDOWS: readonly number[] = [32768, 65536, 131072, 262144]
 
@@ -119,7 +118,7 @@ export function tensorFoldEngineScript(recipe: HostRecipe, dir: string, options:
     'case "$driver" in [0-9]*) ;; *) echo \'no NVIDIA driver answered nvidia-smi; TensorFold ' + TENSORFOLD_HOST_VERSION + ' needs driver R' + TENSORFOLD_HOST_DRIVER_FLOOR + ' or newer (CUDA 13.0)\'; exit 1;; esac',
     'if [ "${driver%%.*}" -lt ' + TENSORFOLD_HOST_DRIVER_FLOOR + ' ]; then echo "NVIDIA driver $driver is older than R' + TENSORFOLD_HOST_DRIVER_FLOOR + ' (CUDA 13.0), which TensorFold ' + TENSORFOLD_HOST_VERSION + ' needs; choose a machine with a newer driver"; exit 1; fi',
     'capability="$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | head -n 1 | tr -d \' \')"',
-    'case "$capability" in ' + TENSORFOLD_HOST_CAPABILITIES.join('|') + ') ;; *) echo "TensorFold ' + TENSORFOLD_HOST_VERSION + ' ships no CUDA kernels for compute capability $capability (its archive holds ' + TENSORFOLD_ARCHIVE_MACHINE_CODE.slice(0, -1).join(', ') + ' and ' + TENSORFOLD_ARCHIVE_MACHINE_CODE.at(-1) + ' machine code and no PTX); choose another GPU"; exit 1;; esac',
+    'case "$capability" in ' + TENSORFOLD_HOST_CAPABILITIES.join('|') + ') ;; *) echo "TensorFold ' + TENSORFOLD_HOST_VERSION + ' ships no CUDA kernels for compute capability $capability (its archive holds sm_80, sm_86, sm_110, sm_120 and sm_121 machine code and no PTX); choose another GPU"; exit 1;; esac',
     'echo "MERCURY_STEP driver $driver · compute capability $capability"',
     'missing=""',
     'for tool in curl openssl sha256sum tar; do command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"; done',
