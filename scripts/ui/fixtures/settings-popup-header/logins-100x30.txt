@@ -17,10 +17,10 @@ usage               │ │                                                     
                     │ │   Kimi (Moonshot) — device-code sign-in or API key                       │ │
                     │ │   GLM (Z.AI) — API key (general or GLM Coding Plan)                      │ │
                     │ │   DeepSeek — API key                                                     │ │
-                    │ │   xAI — Grok subscription sign-in or API key                             │ │
-                    │ │   Meta — Muse Code sign-in or API key                                  ↓ │ │
+                    │ │   xAI — Grok subscription sign-in or API key                           ↓ │ │
                     │ │                                                                          │ │
-                    │ │ ↑↓ move · pgup/pgdn page · ↵ select · esc back · click outside closes    │ │
+                    │ │ ↑↓ move · pgup/pgdn page · / find · ↵ select · esc back                  │ │
+                    │ │ click outside closes                                                     │ │
                     │ ╰──────────────────────────────────────────────────────────────────────────╯ │
                     │                                                                              │
                     ╰──────────────────────────────────────────────────────────────────────────────╯

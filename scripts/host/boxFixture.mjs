@@ -1,15 +1,23 @@
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, readdirSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { createHash } from 'node:crypto'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+
+const windows = process.platform === 'win32'
+
+function standInExe(source, exe) {
+  const built = spawnSync(process.execPath, ['build', '--compile', source, '--outfile', exe], { encoding: 'utf8' })
+  if (built.status !== 0) throw new Error('the stand-in ' + exe + ' did not build from ' + source + ': ' + built.stdout + built.stderr)
+  return exe
+}
 
 export function boxFixture(parent) {
   const home = mkdtempSync(join(parent, 'box-fixture-'))
   const bin = join(home, 'bin')
   mkdirSync(bin)
   const registry = join(home, 'service.json')
-  const server = join(bin, 'llama-server')
-  writeFileSync(server, `#!/usr/bin/env node
+  const serverSource = join(bin, windows ? 'llama-server.mjs' : 'llama-server')
+  writeFileSync(serverSource, `#!/usr/bin/env node
 import { createServer } from 'node:http'
 const arg=(key)=>process.argv[process.argv.indexOf(key)+1]
 if(process.argv.includes('--version')) {console.log('fixture-llama');process.exit(0)}
@@ -25,6 +33,7 @@ createServer(async(req,res)=>{
  res.statusCode=404;res.end('fixture not found')
 }).listen(Number(arg('--port')),'127.0.0.1')
 `, { mode: 0o700 })
+  const server = windows ? standInExe(serverSource, join(bin, 'llama-server.exe')) : serverSource
   writeFileSync(join(bin, 'launchctl'), `#!/usr/bin/env node
 import {readFileSync,writeFileSync,existsSync,unlinkSync,openSync} from 'node:fs'
 import {spawn} from 'node:child_process'
@@ -85,17 +94,38 @@ createServer(async(req,res)=>{
   const content = 'a fixture weight file, never a downloaded model'
   writeFileSync(join(bank, 'model.gguf'), content)
   writeFileSync(join(bank, 'SHA256SUMS'), createHash('sha256').update(content).digest('hex') + '  model.gguf\n')
-  const env = { ...process.env, HOME: home, PATH: bin + ':' + process.env.PATH }
+  const env = { ...process.env, HOME: home, PATH: bin + delimiter + process.env.PATH }
+  if (windows) for (const key of Object.keys(env)) if (key.toUpperCase() === 'PSMODULEPATH') delete env[key]
   const commands = []
+  const alive = pid => { try { process.kill(pid, 0); return true } catch { return false } }
+  const endTree = pid => { if (pid && alive(pid)) spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }) }
+  const scheduledTask = script => {
+    const path = registry + '.' + /-TaskName '([^']+)'/.exec(script)?.[1]
+    const read = () => { try { return JSON.parse(readFileSync(path, 'utf8')) } catch { return {} } }
+    if (script.includes('-eq "Running"')) return alive(read().pid) ? 'running\n' : 'stopped\n'
+    endTree(read().pid)
+    rmSync(path, { force: true })
+    if (script.includes('Register-ScheduledTask')) {
+      const unit = /Get-Content -LiteralPath '([^']+)'/.exec(script)[1]
+      const xml = readFileSync(unit, 'utf8'), decode = s => s.replaceAll('&quot;', '"').replaceAll('&apos;', "'").replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&')
+      const child = spawn(decode(/<Command>(.*?)<\/Command>/.exec(xml)[1]), [decode(/<Arguments>(.*?)<\/Arguments>/.exec(xml)[1])], { env, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true })
+      child.unref()
+      writeFileSync(path, JSON.stringify({ pid: child.pid, unit }))
+    }
+    if (script.includes('Unregister-ScheduledTask')) for (const match of script.matchAll(/'([^']+)'/g)) if (/[\\/](engine\.ps1|task\.xml)$/.test(match[1])) rmSync(match[1], { force: true })
+    return ''
+  }
   const runner = {
     run(command, args, signal, timeout = 30000) {
-      commands.push({ command, args })
+      const script = command === 'powershell.exe' ? Buffer.from(args.at(-1) ?? '', 'base64').toString('utf16le') : args.at(-1)
+      commands.push({ command, args, script })
+      if (windows && command === 'powershell.exe' && script.includes('-ScheduledTask')) return Promise.resolve(scheduledTask(script))
       if (command === 'ssh') {
         if (!args.includes('fixture.invalid')) throw new Error('A proof cannot SSH to a real computer')
         command = '/bin/sh'; args = ['-c', args.at(-1)]
       }
       return new Promise((resolve, reject) => {
-        const child = spawn(command, args, { env, signal, stdio: ['ignore','pipe','pipe'] })
+        const child = spawn(command, args, { env, signal, stdio: ['ignore','pipe','pipe'], windowsHide: true })
         let output = ''
         const timer = setTimeout(()=>child.kill(),timeout)
         child.stdout.on('data',d=>output+=d); child.stderr.on('data',d=>output+=d)
@@ -106,7 +136,7 @@ createServer(async(req,res)=>{
   }
   return { home, bank, bin, server, env, commands, runner,
     async close() {
-      for (const file of readdirSync(home).filter(name => name.startsWith('service.json.'))) { const row=JSON.parse(readFileSync(join(home,file),'utf8')); try { process.kill(row.pid,'SIGTERM') } catch {} }
+      for (const file of readdirSync(home).filter(name => name.startsWith('service.json.'))) { const row=JSON.parse(readFileSync(join(home,file),'utf8')); if (windows) endTree(row.pid); else try { process.kill(row.pid,'SIGTERM') } catch {} }
       rmSync(home,{recursive:true,force:true})
     },
   }

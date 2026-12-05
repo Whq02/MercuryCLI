@@ -16,6 +16,8 @@ export const host: KeyHost = {
     { id: 'deepseek/deepseek-v4.1-flash-1017', contextWindow: 1048576, maxOutputTokens: 393216, images: true },
     { id: 'qwen/qwen4-max', contextWindow: 1000000, maxOutputTokens: 131072, images: true },
   ],
+  needsReplyCap: true,
+  alwaysSend: { separate_reasoning: true },
   liveList: true,
   skip: ['ming-image', 'qwen-mt'],
   note: 'runs nothing until the account has credit',

@@ -1,18 +1,14 @@
 import './loopbackOnly.ts'
 import assert from 'node:assert/strict'
-import { spawn, type ChildProcess } from 'node:child_process'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { delimiter, join, resolve } from 'node:path'
 import { KEY, mountOffscreen, waitFor, type Mounted } from '../lib/settingsPopupHarness.ts'
 import { llmhostFixture } from '../providers/lib/llmhostFixture.ts'
 import { runpodFixture, liveCatalogue } from './runpodFixture.mjs'
 import { gridToPng } from '../ui/gridToPng.ts'
 
 if (!process.env.MERCURY_CONFIG_DIR) throw new Error('A scratch MERCURY_CONFIG_DIR is required')
-if (process.platform === 'win32') {
-  console.log('not read on Windows: the ssh stand-in is an extensionless node script on a colon-joined PATH')
-  process.exit(0)
-}
 const option = (name: string) => { const at = process.argv.indexOf(name); return at < 0 ? undefined : process.argv[at + 1] }
 const bundle = resolve(option('--bundle') ?? join(import.meta.dir, '../../dist/mercury.mjs'))
 const frames = option('--frames')
@@ -51,9 +47,14 @@ const config = { modelBaseUrl: f.baseUrl, hold: true, failLaunch: false, log: 'M
 const save = () => writeFileSync(join(f.home, 'ssh-fixture.json'), JSON.stringify(config))
 save()
 const bin = join(f.home, 'bin'); mkdirSync(bin)
-copyFileSync(join(import.meta.dir, 'sshJobFixture.mjs'), join(bin, 'ssh')); chmodSync(join(bin, 'ssh'), 0o700)
+if (process.platform === 'win32') {
+  const built = spawnSync(process.execPath, ['build', '--compile', join(import.meta.dir, 'sshJobFixture.mjs'), '--outfile', join(bin, 'ssh.exe')], { encoding: 'utf8' })
+  assert.equal(built.status, 0, 'the ssh.exe stand-in did not build from scripts/host/sshJobFixture.mjs: ' + built.stdout + built.stderr)
+} else {
+  copyFileSync(join(import.meta.dir, 'sshJobFixture.mjs'), join(bin, 'ssh')); chmodSync(join(bin, 'ssh'), 0o700)
+}
 const startDaemon = () => {
-  daemon = spawn('node', [bundle, 'daemon', 'run', f.home], { cwd: f.home, env: { ...process.env, PATH: bin + ':' + process.env.PATH, MERCURY_DAEMON_DIR: join(f.home, 'daemon'), MERCURY_SATURN_DISABLE: '1', MERCURY_DAEMON_NO_SELF_WARM: '1' }, stdio: ['ignore', 'pipe', 'pipe'] })
+  daemon = spawn('node', [bundle, 'daemon', 'run', f.home], { cwd: f.home, env: { ...process.env, PATH: bin + delimiter + process.env.PATH, MERCURY_DAEMON_DIR: join(f.home, 'daemon'), MERCURY_SATURN_DISABLE: '1', MERCURY_DAEMON_NO_SELF_WARM: '1' }, stdio: ['ignore', 'pipe', 'pipe'] })
   daemon.stdout?.on('data', chunk => { daemonLog += String(chunk) }); daemon.stderr?.on('data', chunk => { daemonLog += String(chunk) })
 }
 process.env.MERCURY_DAEMON_DIR = join(f.home, 'daemon')
@@ -87,12 +88,14 @@ try {
     assert.ok(await waitFor(() => m!.screen().includes(text), 15000), text + '\n' + m!.screen() + '\n' + daemonLog)
   }
   const choose = async (text: string) => {
+    let before: string | undefined
+    let moves = 0
     assert.ok(await waitFor(() => {
       const selected = m!.lines().find(line => line.includes('› ')) ?? ''
       if (selected.includes(text)) return true
-      m!.push(KEY.down)
+      if (selected !== before && moves < 80) { before = selected; moves++; m!.push(KEY.down) }
       return false
-    }, 3000), 'selection reaches ' + text + '\n' + m!.screen())
+    }, 20000), 'selection reaches ' + text + '\n' + m!.screen())
     m!.push(KEY.enter)
     if (text === 'Rent a GPU') {
       await screen('Rent from which vendor?')

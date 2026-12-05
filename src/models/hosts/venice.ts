@@ -15,6 +15,7 @@ export const host: KeyHost = {
     { id: 'z-ai-glm-5-3', contextWindow: 1000000, maxOutputTokens: 131072, images: false },
     { id: 'grok-4-7', contextWindow: 500000, maxOutputTokens: 200000, images: true, efforts: ['low', 'medium', 'high', 'xhigh'] },
   ],
+  alwaysSend: { venice_parameters: { include_venice_system_prompt: false } },
   liveList: true,
   skip: ['^e2ee-'],
   note: 'runs nothing until the account holds credit',

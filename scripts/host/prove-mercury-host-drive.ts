@@ -9,10 +9,8 @@ import { boxFixture } from './boxFixture.mjs'
 import { gridToPng } from '../ui/gridToPng.ts'
 
 if (!process.env.MERCURY_CONFIG_DIR) throw new Error('A scratch MERCURY_CONFIG_DIR is required')
-if (process.platform === 'win32') {
-  console.log('not read on Windows: boxFixture shims use POSIX launchctl and /bin/sh')
-  process.exit(0)
-}
+const windows = process.platform === 'win32'
+const SERVICE_START = windows ? 'Register-ScheduledTask' : 'launchctl bootstrap'
 mkdirSync(process.env.MERCURY_CONFIG_DIR, { recursive: true })
 const fixture = boxFixture(process.env.MERCURY_CONFIG_DIR)
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
@@ -28,10 +26,12 @@ const hash = '322e194ff79741c7baa497c240f677f54b201b0efab44ca8e50f122b39123482'
 writeFileSync(join(fixture.bank, file), 'virtual bank fixture; bytes checked independently in prove-mercury-host')
 writeFileSync(join(fixture.bank, 'SHA256SUMS'), hash + '  ' + file + '\n')
 const facts = 'OS darwin\nARCH arm64\nHOME ' + fixture.home + '\nUID 501\nMEMORY 51539607552\nDISPLAYS {"SPDisplaysDataType":[{"sppci_model":"Fixture Apple GPU"}]}\nENGINE llamacpp|' + fixture.server + '|fixture|' + port + '\nBANK ' + fixture.bank + '\n'
+const windowsFacts = 'OS windows\nARCH amd64\nHOME ' + fixture.home + '\nMEMORY 51539607552\nENGINE llamacpp|' + fixture.server + '|fixture|' + port + '\nBANK ' + fixture.bank + '\n'
 const runner = { ...fixture.runner, async run(command: string, args: string[], signal: AbortSignal, timeout?: number) {
-  const script = args.at(-1) ?? ''
+  const script = command === 'powershell.exe' ? Buffer.from(args.at(-1) ?? '', 'base64').toString('utf16le') : args.at(-1) ?? ''
   if (script.includes('system_profiler SPDisplaysDataType')) return facts
-  if (script.includes('shasum -a 256') && script.includes(file)) return hash + '  ' + file + '\n'
+  if (script.includes('Win32_ComputerSystem')) return windowsFacts
+  if ((script.includes('shasum -a 256') || script.includes('Get-FileHash')) && script.includes(file)) return hash + '  ' + file + '\n'
   return fixture.runner.run(command, args, signal, timeout)
 } }
 let mounted: Mounted | undefined
@@ -41,7 +41,7 @@ try {
   const { enableConfigs } = await import('../../src/platform/settings/config.js'); enableConfigs()
   const { boxServiceFiles, writeBoxService } = await import('../../src/models/hosting/boxService.js')
   const { boxFacts } = await import('../../src/models/hosting/boxes.js')
-  const machine = boxFacts({ name: 'this-computer', kind: 'this-computer' }, facts)
+  const machine = boxFacts({ name: 'this-computer', kind: 'this-computer' }, windows ? windowsFacts : facts)
   writeBoxService({ name: machine.name, recipe: '', model: '', engine: 'llamacpp', destination: fixture.bank, bank: true, port, ...boxServiceFiles(machine), state: 'uninstalled' })
   const React = await import('react')
   const { Box } = await import('../../src/screen/themedRenderer.js')
@@ -87,7 +87,7 @@ try {
   await heading('One of my computers'); capture('02-computers'); await choose('This computer')
   await heading('Computer · this-computer'); capture('03-uninstalled'); await choose('Choose a model')
   await heading('Choose a model for'); await until('needs 200 GB; this box has 48'); capture('04-memory-fits')
-  await choose('GLM-5.3-Flash'); await heading('Choose a model for'); assert.ok(!fixture.commands.some((c: any) => c.args.at(-1)?.includes('launchctl bootstrap')), 'oversized model choice unexpectedly invoked launchctl bootstrap; check box memory fit guard')
+  await choose('GLM-5.3-Flash'); await heading('Choose a model for'); assert.ok(!fixture.commands.some((c: any) => c.script?.includes(SERVICE_START)), 'oversized model choice unexpectedly invoked ' + SERVICE_START + '; check box memory fit guard')
   await choose('Back to this computer'); await heading('Computer · this-computer'); await choose('Choose a model'); await heading('Choose a model for'); await choose('GGUF Q4_K_M')
   await heading('Where are the weights?'); capture('05-weights'); await choose('Use a bank folder')
   await heading('Bank folder'); capture('06-bank-folder'); m.push(KEY.enter)
@@ -96,11 +96,11 @@ try {
   assert.ok(m.screen().replace(/[│\s]+/g, ' ').includes('runs while you are logged in on this-computer and returns at login after a reboot'), 'the confirmation says how long the service runs')
   m.resize(element(64, 12), 64, 12); await until('Enlarge the terminal')
   m.push(KEY.down); m.push(KEY.enter); await new Promise(resolve => setImmediate(resolve))
-  assert.ok(!fixture.commands.some((c: any) => c.args.at(-1)?.includes('launchctl bootstrap')), 'hidden confirmation details cannot start a service')
+  assert.ok(!fixture.commands.some((c: any) => c.script?.includes(SERVICE_START)), 'hidden confirmation details cannot start a service')
   capture('07a-narrow-confirmation', 64, 12)
   m.resize(element(140, 44), 140, 44); await until('no weights download')
   assert.ok(await waitFor(() => !flat().includes('Enlarge the terminal') && flat().includes('Confirm installation and start'), 20000), 'restored confirmation choices are actionable after resize\n' + m.screen())
-  assert.ok(!fixture.commands.some((c: any) => c.args.at(-1)?.includes('launchctl bootstrap')), 'no service before explicit confirmation')
+  assert.ok(!fixture.commands.some((c: any) => c.script?.includes(SERVICE_START)), 'no service before explicit confirmation')
   await choose('Confirm installation and start'); await heading('Computer · this-computer'); await until('slots busy'); capture('08-running')
   assert.ok(namedCompatModelOptions().some(row => row.value.includes('compat/box-this-computer/unsloth/Qwen3.8-27B-GGUF')), 'started box service did not register compat/box-this-computer/unsloth/Qwen3.8-27B-GGUF model option; check box service registration')
   await choose('Read engine logs'); await heading('Engine logs'); capture('09-logs'); await choose('Back to this computer')
