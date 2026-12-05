@@ -1,6 +1,6 @@
 import { APIUserAbortError } from '../../../engine/request-parts/sdkErrors.js'
 import type { Tool, ToolUseContext } from '../../../tools/kit/tool.js'
-import { AbortError } from '../../../platform/errors/errors.js'
+import { AbortError, errorMessage } from '../../../platform/errors/errors.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { logError } from '../../../platform/logs/errorLog.js'
 import { jsonStringify } from '../../../platform/logs/slowOperations.js'
@@ -15,6 +15,7 @@ import type {
   PermissionDenyDecision,
   PermissionResult,
 } from '../permissionResult.js'
+import { uncheckedAsk, uncheckedReason } from '../permissionResult.js'
 import type { BypassedAskRoad, DecisionEntry, DecisionStageId, DecisionStageRecord, DecisionTrace } from '../permissions.js'
 import { refusalWithReason, ruleSentence, wholeToolDenyRulesCovering, withRuleReason } from '../ruleReason.js'
 import { createPermissionRequestMessage, ORG_ASK_REASON } from './requestMessage.js'
@@ -205,18 +206,28 @@ async function runDecisionChain(
     }
     logError(error)
     verdictFailed = true
+    if (!inputRejected(tool, input)) {
+      permissionResult = uncheckedAsk(`The permission check for ${tool.name} could not run, so this call could not be checked: ${errorMessage(error)}`)
+    }
   }
   recordPass(
     'toolVerdict',
-    verdictFailed
-      ? 'resolution failed — degraded to passthrough'
-      : `verdict: ${permissionResult.behavior}`,
+    !verdictFailed
+      ? `verdict: ${permissionResult.behavior}`
+      : permissionResult.behavior === 'ask'
+        ? 'resolution failed — the unchecked ask'
+        : 'resolution failed — degraded to passthrough',
   )
 
   if (permissionResult.behavior === 'deny') {
     return decideAt('toolVerdictDeny', permissionResult)
   }
   recordPass('toolVerdictDeny')
+
+  if (permissionResult.behavior === 'ask' && uncheckedReason(permissionResult) !== null) {
+    return decideAt('uncheckedAsk', permissionResult)
+  }
+  recordPass('uncheckedAsk')
 
   const freshAppState = context.getAppState()
   const freshPermissionContext = freshAppState.toolPermissionContext
@@ -381,6 +392,14 @@ async function runDecisionChain(
   }
 
   return decideAt('resolution', finalDecision, `verdict: ${permissionResult.behavior}`)
+}
+
+function inputRejected(tool: Tool, input: Record<string, unknown>): boolean {
+  try {
+    return !tool.inputSchema.safeParse(input).success
+  } catch {
+    return false
+  }
 }
 
 function asksThePostureAnswers(verdict: PermissionAskDecision): boolean {

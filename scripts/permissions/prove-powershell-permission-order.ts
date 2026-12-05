@@ -17,7 +17,7 @@ process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
 process.env.NODE_ENV = 'test'
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
-const HINT = 'check the numbered steps of src/tools/powershell/powershellPermissions.ts; step 13 scans fragments before exact allow answers'
+const HINT = 'check the numbered steps of src/tools/powershell/powershellPermissions.ts; step 13 scans fragments for a deny, then holds a parse that does not hold as the unchecked ask'
 let failures = 0
 const check = (label: string, ok: boolean, detail = ''): void => {
   console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${[detail, HINT].filter(Boolean).join('; ')}`}`)
@@ -50,14 +50,14 @@ try {
     return { ...base, valid: true, errors: [], statements, ...(text.startsWith('using ') ? { hasUsingStatements: true } : {}) }
   }
 
-  type Verdict = { behavior: string; message?: string; decisionReason?: { type?: string; reason?: string; operatorOnly?: boolean; rule?: { ruleValue?: { ruleContent?: string } } }; suggestions?: unknown[] }
+  type Verdict = { behavior: string; message?: string; decisionReason?: { type?: string; reason?: string; operatorOnly?: boolean; unchecked?: boolean; rule?: { ruleValue?: { ruleContent?: string } } }; suggestions?: unknown[] }
   type Rules = { deny?: string[]; ask?: string[]; allow?: string[]; mode?: string }
   const asRule = (r: string): string => `PowerShell(${r.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)')})`
   const decide = async (command: string, rules: Rules = {}): Promise<Verdict> => {
     const context = { ...getEmptyToolPermissionContext(), mode: rules.mode ?? 'default', alwaysDenyRules: { session: (rules.deny ?? []).map(asRule) }, alwaysAskRules: { session: (rules.ask ?? []).map(asRule) }, alwaysAllowRules: { session: (rules.allow ?? []).map(asRule) } }
     return (await powershellToolHasPermission({ command }, { getAppState: () => ({ toolPermissionContext: context }), abortController: new AbortController() } as never)) as Verdict
   }
-  const shown = (v: Verdict): string => JSON.stringify({ behavior: v.behavior, message: (v.message ?? '').slice(0, 130), reason: v.decisionReason?.type, operatorOnly: v.decisionReason?.operatorOnly, rule: v.decisionReason?.rule?.ruleValue?.ruleContent, suggestions: v.suggestions?.length })
+  const shown = (v: Verdict): string => JSON.stringify({ behavior: v.behavior, message: (v.message ?? '').slice(0, 130), reason: v.decisionReason?.type, operatorOnly: v.decisionReason?.operatorOnly, unchecked: v.decisionReason?.unchecked, rule: v.decisionReason?.rule?.ruleValue?.ruleContent, suggestions: v.suggestions?.length })
   const ruleOf = (v: Verdict): string | undefined => v.decisionReason?.rule?.ruleValue?.ruleContent
 
   console.log('§A the rule matcher: an exact rule is found wherever rules are asked')
@@ -112,14 +112,14 @@ try {
     check('step 13: the dangerous-removal test refuses though the command has its own exact allow rule', dangerous.behavior === 'deny', shown(dangerous))
     const plain = 'Get-Thing a.txt <<unparsed>>'
     const plainAllowed = await decide(plain, { allow: [plain] })
-    check('step 13: with no deny on a fragment the exact allow rule still answers a parse that does not hold', plainAllowed.behavior === 'allow' && ruleOf(plainAllowed) === plain, shown(plainAllowed))
+    check('step 13: with no deny on a fragment a parse that does not hold is the unchecked ask, and its own exact allow rule does not answer it', plainAllowed.behavior === 'ask' && plainAllowed.decisionReason?.type === 'safetyCheck' && plainAllowed.decisionReason.unchecked === true, shown(plainAllowed))
     const refused = await decide(cmd, { deny: ['Remove-Item *'] })
     check("step 13b: without the exact allow rule the fragment's deny rule refuses", refused.behavior === 'deny', shown(refused))
     const malformed = await decide('Get-Thing <<unparsed>>')
-    check('step 13d: the malformed-syntax ask is bare', malformed.behavior === 'ask' && malformed.message === 'The command has malformed syntax that cannot be parsed: fixture: the parse did not hold' && malformed.decisionReason === undefined, shown(malformed))
+    check('step 13d: a parse that does not hold asks as a floor: operator-only, marked unchecked, its words saying why', malformed.behavior === 'ask' && malformed.message === 'The command could not be checked: fixture: the parse did not hold' && malformed.decisionReason?.type === 'safetyCheck' && malformed.decisionReason.operatorOnly === true && malformed.decisionReason.unchecked === true, shown(malformed))
     const moduleCmd = 'Microsoft.PowerShell.Management\\Get-ChildItem . <<unparsed>>'
     const moduleAllowed = await decide(moduleCmd, { allow: [moduleCmd] })
-    check('step 13a: the first word is classed as it stands, so a module-qualified name is no cmdlet there and its exact allow rule does not answer', moduleAllowed.behavior === 'ask' && String(moduleAllowed.message).startsWith('The command has malformed syntax'), shown(moduleAllowed))
+    check('step 13a: whatever its first word, a parse that does not hold is not answered by its exact allow rule', moduleAllowed.behavior === 'ask' && moduleAllowed.decisionReason?.unchecked === true, shown(moduleAllowed))
   }
   console.log('§E the list of a parse that holds')
   {

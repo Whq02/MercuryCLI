@@ -5,12 +5,13 @@ import { toError } from '../../../platform/errors/errors.js'
 import { logError } from '../../../platform/logs/errorLog.js'
 import { fireHooks } from '../../../integrations/event-hooks/fire.js'
 import { getSessionId } from '../../../boot/process-state/processState.js'
-import { AUTO_REJECT_MESSAGE, DONT_ASK_REJECT_MESSAGE } from '../../../engine/message-shapes/rejectionText.js'
+import { AUTO_REJECT_MESSAGE, DONT_ASK_REJECT_MESSAGE, UNCHECKED_REJECT_MESSAGE } from '../../../engine/message-shapes/rejectionText.js'
 import type {
   PermissionAskDecision,
   PermissionDecision,
   PermissionDenyDecision,
 } from '../permissionResult.js'
+import { uncheckedReason } from '../permissionResult.js'
 import {
   applyPermissionUpdates,
   persistPermissionUpdates,
@@ -306,7 +307,8 @@ export async function decideToolPermissionWithModes(
     }
     recordStage('headlessHooks', 'pass')
     recordStage('headlessAutoDeny', 'decided')
-    const autoReject = AUTO_REJECT_MESSAGE(tool.name)
+    const unchecked = uncheckedReason(pendingAsk)
+    const autoReject = unchecked === null ? AUTO_REJECT_MESSAGE(tool.name) : UNCHECKED_REJECT_MESSAGE(tool.name, unchecked)
     const message = pendingAsk === engineDecision ? autoReject : `${pendingAsk.message} ${autoReject}`
     return {
       decision: {

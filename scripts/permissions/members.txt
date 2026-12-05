@@ -130,6 +130,7 @@ prove-temperature-gate.ts
 prove-tool-selection-scope.ts
 prove-trust-card-keys-are-not-the-folders.ts
 prove-unc-path.ts
+prove-unread-check-asks.ts
 prove-untrusted-folder-rule-words.ts
 prove-untrusted-headless-gate.ts
 prove-untrusted-headless-settings.ts

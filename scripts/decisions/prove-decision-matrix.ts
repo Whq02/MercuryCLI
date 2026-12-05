@@ -195,8 +195,10 @@ section('stages 1c–1g — tool-verdict handling and bypass immunity')
   )
   check('requiresUserInteraction ask is bypass-immune (1e)', r.behavior === 'ask', j(r))
 
-  r = await decide(makeTool({ verdict: { behavior: 'throw' } }), makeContext({}))
-  check('checkPermissions failure degrades to passthrough → ask (never allow)', r.behavior === 'ask', j(r))
+  for (const [posture, context] of [['default', makeContext({})], ['default, the tool allowed by rule', makeContext({ allow: ['FakeTool'] })], ['sovereign', makeContext({ mode: 'sovereign' })]] as const) {
+    r = await decide(makeTool({ verdict: { behavior: 'throw' } }), context)
+    check(`checkPermissions failure is the unchecked ask, which no rule and no posture answers (${posture})`, r.behavior === 'ask' && r.decisionReason?.type === 'safetyCheck' && /could not be checked/.test(r.message ?? ''), j(r))
+  }
 
   r = await decide(makeTool({ verdict: { behavior: 'ask', reason: 'plain' } }), makeContext({ mode: 'sovereign' }))
   check('PLAIN tool ask (no rule/safety reason) IS bypassed → allow (as-is)', r.behavior === 'allow', j(r))

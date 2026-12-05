@@ -49,7 +49,7 @@ type ReasonPayloads = {
   guard: { guard: string; reason: string }
   asyncAgent: { reason: string }
   workingDir: { reason: string }
-  safetyCheck: { reason: string; operatorOnly: boolean }
+  safetyCheck: { reason: string; operatorOnly: boolean; unchecked?: true }
   lease: { reason: string; refusal: LeaseRefusal }
   other: { reason: string }
   bypassedAsk: { mode: PermissionMode; road: BypassedAskRoad; reason: PermissionDecisionReason }
@@ -108,6 +108,7 @@ export type DecisionStageId =
   | 'toolAskRule'
   | 'toolVerdict'
   | 'toolVerdictDeny'
+  | 'uncheckedAsk'
   | 'userInteractionAsk'
   | 'toolAskRuleCarried'
   | 'contentAskRule'
