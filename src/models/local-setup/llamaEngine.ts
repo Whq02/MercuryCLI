@@ -130,8 +130,14 @@ export function llamaReleaseAsset(platform: NodeJS.Platform, arch: string): Llam
   return Object.hasOwn(LLAMACPP_RELEASE_ASSETS, key) ? LLAMACPP_RELEASE_ASSETS[key as keyof typeof LLAMACPP_RELEASE_ASSETS] : undefined
 }
 
+const llamaFetchSource = (asset: LlamaReleaseAsset, home: string): string => `from github.com/ggml-org/llama.cpp · sha256 ${asset.sha256.slice(0, 12)}… · into ${join(home, ...LLAMACPP_RUNTIME_BIN)}`
+
 export function llamaFetchWords(asset: LlamaReleaseAsset, home: string): string {
-  return `fetches ${asset.name} (${bytesWords(asset.bytes)}) from github.com/ggml-org/llama.cpp · sha256 ${asset.sha256.slice(0, 12)}… · into ${join(home, ...LLAMACPP_RUNTIME_BIN)}`
+  return `fetches ${asset.name} (${bytesWords(asset.bytes)}) ${llamaFetchSource(asset, home)}`
+}
+
+export function llamaFetchChoice(asset: LlamaReleaseAsset, home: string): { words: string; note: string } {
+  return { words: `fetch llama.cpp ${LLAMACPP_RELEASE.build} (${bytesWords(asset.bytes)}) to Mercury's own folder`, note: `${asset.name} ${llamaFetchSource(asset, home)}` }
 }
 
 export async function fetchLlamaRelease(asset: LlamaReleaseAsset, seam: SetupIo & { onLine?: (line: string) => void } = {}): Promise<LlamaEngine> {
