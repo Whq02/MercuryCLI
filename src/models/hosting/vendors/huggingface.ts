@@ -171,7 +171,7 @@ export class HuggingfaceClient implements HostVendor {
     await response.body?.cancel()
     return { ok: response.ok, why: 'HTTP ' + response.status + ' from the endpoint' }
   }
-  stateWords(pod: Pick<HostPod, 'status' | 'cost'>): string { return pod.status === 'TERMINATED' ? 'HF endpoint terminated' : pod.status === 'EXITED' ? 'HF endpoint · paused · no compute bills' : 'HF endpoint · $' + pod.cost.toFixed(2) + '/hr until Pause or Terminate' }
+  stateWords(pod: Pick<HostPod, 'status' | 'cost'>): { state: string; words: string } { return pod.status === 'TERMINATED' ? { state: 'terminated', words: 'HF endpoint terminated' } : pod.status === 'EXITED' ? { state: 'paused', words: 'HF endpoint · paused · no compute bills' } : { state: pod.status === 'RUNNING' ? 'running' : pod.status === 'ERROR' ? 'failed' : 'starting', words: 'HF endpoint · $' + pod.cost.toFixed(2) + '/hr until Pause or Terminate' } }
   async create(offer: HostOffer, _publicKey: string, name: string): Promise<HostPod> {
     const placement = this.placements.get(offer)
     if (!placement || placement.fingerprint !== JSON.stringify(offer)) throw new Error('Choose an unchanged offer returned by this Hugging Face client before renting.')
