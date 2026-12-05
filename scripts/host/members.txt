@@ -85,3 +85,4 @@ prove-vast-log-location.ts
 prove-host-terminal-state.ts
 prove-loopback-only.ts
 prove-host-runner-output.ts
+prove-modal-drive.ts
