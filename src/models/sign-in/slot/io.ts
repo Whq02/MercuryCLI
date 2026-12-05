@@ -4,8 +4,9 @@ import { sleep } from '../../../platform/async/sleep.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { isENOENT } from '../../../platform/errors/errors.js'
 import { deadlineBreachLine, isDeadlineBreach } from '../../roads/fetchDeadline.js'
+import { keeper } from './keeper.js'
 import { signInFetch, standInWords } from './reach.js'
-import { SignInStopped, type SignIn, type SignInIo } from './signIn.js'
+import { SignInStopped, type SignIn, type SignInIo, type SignInKeeper } from './signIn.js'
 import { declaredEnv } from './store.js'
 
 const REQUEST_DEADLINE_MS = 15_000
@@ -13,7 +14,7 @@ const STAND_IN_WAIT_MS = 50
 
 export function signInIo(
   signIn: SignIn,
-  run: { fields(): Readonly<Record<string, string>>; hold(value: string): void; borrowed?(): void; signal?: AbortSignal; turn?: true },
+  run: { fields(): Readonly<Record<string, string>>; hold(value: string): void; borrowed?(): void; signal?: AbortSignal; turn?: true; kept?: SignInKeeper },
 ): SignInIo {
   const guarded = signInFetch(signIn, run.fields)
   const env = declaredEnv(signIn, hostEnv())
@@ -22,6 +23,7 @@ export function signInIo(
   return {
     env,
     home,
+    kept: run.kept ?? keeper(),
     now: () => Date.now(),
     sleep: ms => sleep(Math.min(ms, longestWait), run.signal, run.turn === true ? { throwOnAbort: true } : { abortError: () => new SignInStopped() }),
     secret: run.hold,

@@ -4,7 +4,7 @@ const DNS_LABEL = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/
 const LEGACY_SNOWSIGHT_REGION = /^[a-z]{2}(?:-gov)?-[a-z]+-\d+$/
 const UNREAD = 'Type your Snowflake account identifier (orgname-accountname) or its account URL, such as https://myorg-myaccount.snowflakecomputing.com.'
 
-export type SnowflakeAccount = { host: string } | { refused: string }
+type SnowflakeAccount = { host: string } | { refused: string }
 
 function isDnsLabel(label: string): boolean {
   return label.length <= 63 && DNS_LABEL.test(label)

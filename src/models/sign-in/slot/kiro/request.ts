@@ -36,7 +36,7 @@ type KiroThinking =
   | { thinking: { type: 'adaptive'; display: 'summarized' }; output_config: { effort: string }; max_tokens?: number }
   | { reasoning: { effort: string } }
 
-export interface KiroRequest {
+interface KiroRequest {
   agentMode: 'vibe'
   conversationState: {
     chatTriggerType: 'MANUAL'
