@@ -1,8 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { removeScratch } from '../lib/removeScratch.ts'
-import { pinScratchHome, pinSourceRef, mountOffscreen, waitFor, KEY } from '../lib/settingsPopupHarness.ts'
+import { pinScratchHome, pinSourceRef, releaseScratchHome, mountOffscreen, waitFor, KEY } from '../lib/settingsPopupHarness.ts'
 
 const sourceRef = pinSourceRef()
 const home = pinScratchHome('first-run-sign-in-window')
@@ -111,6 +110,6 @@ for (const [cols, rows, shrink] of [[177, 49, false], [100, 30, false], [80, 24,
     save('home')
   } finally { scene.unmount() }
 }
-removeScratch(home)
+await releaseScratchHome(home)
 console.log(failures ? `first-run-sign-in-window: ${failures} FAILURE(S)` : 'first-run-sign-in-window: ALL LAWS HOLD')
 process.exit(failures ? 1 : 0)
