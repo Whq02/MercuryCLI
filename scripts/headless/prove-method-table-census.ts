@@ -52,7 +52,7 @@ section('§2 the runner side: every method a host sends has an arm, and the bind
   const { RPC_NOT_INITIALIZED } = await import('../../src/daemon/runner-wire/errors.ts')
   const gate = await withLiveRunner(
     async runner => ({
-      early: await Promise.all(RUNNER_REQUEST_METHODS.map(name => refusalOf(runner.request(name as never, {} as never)))),
+      early: await Promise.all(RUNNER_REQUEST_METHODS.map(name => refusalOf(runner.request(name as never, {} as never, 60_000)))),
       protocol: await runner.initialize().then(answer => answer.protocol, () => null),
       late: await refusalOf(runner.request('session/facts', {})),
     }),

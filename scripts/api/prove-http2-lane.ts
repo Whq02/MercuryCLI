@@ -12,8 +12,8 @@ const entry = join(outDir, 'entry.ts')
 writeFileSync(
   entry,
   [
-    `export * from '${join(repo, 'src/platform/network/proxy.ts')}'`,
-    `export { deepestErrorDetail, isStaleSocketCode, transportCutOf } from '${join(repo, 'src/engine/request-parts/transportEvidence.ts')}'`,
+    `export * from ${JSON.stringify(join(repo, 'src/platform/network/proxy.ts'))}`,
+    `export { deepestErrorDetail, isStaleSocketCode, transportCutOf } from ${JSON.stringify(join(repo, 'src/engine/request-parts/transportEvidence.ts'))}`,
     '',
   ].join('\n'),
 )

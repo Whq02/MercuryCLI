@@ -21,6 +21,15 @@ const { posixLauncher, parseEnginesNode } = await import('../release/launcherTem
 const engines = JSON.parse(readFileSync(join(import.meta.dir, '../../package.json'), 'utf8')).engines.node
 const policy = parseEnginesNode(engines)
 
+type Leg = 'TERM' | 'KILL'
+const legOf = process.argv.find(a => a === '--leg=TERM' || a === '--leg=KILL') as `--leg=${Leg}` | undefined
+const legs: Leg[] = legOf === undefined ? ['TERM', 'KILL'] : [legOf.slice('--leg='.length) as Leg]
+if (process.platform === 'win32') {
+  for (const leg of legs) console.log(`SKIP ${leg}: the launcher under proof is posixLauncher's sh script, which Windows cannot start; a Windows install runs mercury.cmd`)
+  console.log(`${legs.length} skipped`)
+  process.exit(0)
+}
+
 const work = realpathSync(mkdtempSync(join(tmpdir(), 'launcher-signal-')))
 const install = join(work, 'install')
 mkdirSync(install, { recursive: true })
@@ -31,10 +40,6 @@ rmSync(join(install, 'mercury.ps1'), { force: true })
 writeFileSync(join(install, 'mercury'), posixLauncher(policy))
 chmodSync(join(install, 'mercury'), 0o755)
 const nodeBin = process.execPath
-
-type Leg = 'TERM' | 'KILL'
-const legOf = process.argv.find(a => a === '--leg=TERM' || a === '--leg=KILL') as `--leg=${Leg}` | undefined
-const legs: Leg[] = legOf === undefined ? ['TERM', 'KILL'] : [legOf.slice('--leg='.length) as Leg]
 
 try {
   for (const leg of legs) {
@@ -63,7 +68,13 @@ try {
     let out = ''
     child.stdout.on('data', d => { out += String(d) })
     child.stderr.on('data', d => { out += String(d) })
-    await api.messageRequestStarted(1)
+    const startFailure = await Promise.race([api.messageRequestStarted(1).then(() => null), new Promise<Error>(resolve => child.once('error', resolve))])
+    if (startFailure !== null) {
+      check(`${leg}: the launcher starts`, false, `${startFailure.message}; posixLauncher in scripts/release/launcherTemplates.mjs must write a launcher this host can start`)
+      await api.close()
+      rmSync(home, { recursive: true, force: true })
+      continue
+    }
     const launcherPid = child.pid!
     const started = Date.now()
     const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(resolve =>

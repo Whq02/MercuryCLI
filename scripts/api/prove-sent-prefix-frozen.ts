@@ -4,7 +4,7 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { runTurns, type TurnRequest } from '../lib/rows.ts'
 import { historyLines } from '../../src/sessions/transcripts/historyParts.ts'
 
@@ -974,7 +974,7 @@ if (!existsSync(DIST)) {
       const offersGodot = (q: { raw: string; body: unknown }): boolean => toolNamesOf(q.body as Body).includes('Godot') || /\\nGodot\\n/.test(q.raw)
       check('§6a the Godot tool is offered from the FIRST request (the flag alone seats it) and on every request across the project\'s birth', reqs.every(offersGodot), reqs.map(offersGodot).join(',') + ' — with MERCURY_GODOT_TOOLS=1 the Godot tool must be in the tools array of every request from the first; find where the tool pool gates it')
       const messagesTextOf = (q: { body: unknown }): string => j((q.body as Body).messages ?? [])
-      const cwdTail = arena.cwd.slice(arena.cwd.lastIndexOf('/') + 1)
+      const cwdTail = basename(arena.cwd)
       check('§6a the Godot tool answered vulcan_status for the project born mid-session (callable at once, no compaction needed)', reqs.slice(3).some(q => messagesTextOf(q).includes('flag: armed') && messagesTextOf(q).includes(`project: `) && messagesTextOf(q).includes(cwdTail)), reqs.slice(3).map(q => messagesTextOf(q).includes('flag: armed')).join(','))
       check('§6a no drop notice: the prefix held across the birth', transcriptNotices(arena, SID).length === 0, j(transcriptNotices(arena, SID)))
       await fixture.close()
