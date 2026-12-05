@@ -109,9 +109,8 @@ check('a driver whose interpreter is missing answers the reason and a remedy', !
 
 section('the gate shape interpreter follows the host, independently of the capture pin')
 {
-  const unit = readFileSync(join(ROOT, 'scripts/gate/run-suite.sh'), 'utf8')
-  const resolver = unit.match(/^shape_python\(\) \{[\s\S]*?^\}/m)?.[0] ?? ''
-  check('the gate has one shape interpreter resolver', resolver !== '', 'scripts/gate/run-suite.sh must define one shape_python() { ... } function whose closing brace starts a line')
+  const door = join(ROOT, 'scripts', 'lib', 'python3.sh')
+  const asked = (host: string, stands: string, words: string, pin = '') => spawnSync('bash', ['-c', `uname() { printf '%s' '${host}'; }\n${stands}\n. "$1"\n${words}`, 'bash', door], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, MERCURY_PYTHON: pin }, timeout: 10_000 })
   for (const [host, python, python3, pin, expected, status] of [
     ['MINGW64_NT-10.0', 0, 0, '', 'python', 0],
     ['MSYS_NT-10.0', 0, 78, '', 'python', 0],
@@ -122,11 +121,17 @@ section('the gate shape interpreter follows the host, independently of the captu
     ['Darwin', 0, 0, '/missing/capture-python', 'python3', 0],
     ['MINGW64_NT-10.0', 78, 78, '', '', 78],
   ] as const) {
-    const code = `uname() { printf '%s' '${host}'; }\npython() { return ${python}; }\npython3() { return ${python3}; }\n${resolver}\nshape_python`
-    const result = spawnSync('bash', ['-c', code], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, MERCURY_PYTHON: pin }, timeout: 10_000 })
-    check(`${host}: usable interpreter ${expected || '(none)'}; capture pin ${pin || '(unset)'}`, result.status === status && result.stdout === expected, `status ${result.status}, output ${JSON.stringify(result.stdout)} — fix shape_python in scripts/gate/run-suite.sh`)
+    const result = asked(host, `python() { return ${python}; }\npython3() { return ${python3}; }`, 'python3_door', pin)
+    check(`${host}: usable interpreter ${expected || '(none)'}; capture pin ${pin || '(unset)'}`, result.status === status && result.stdout === expected, `status ${result.status}, output ${JSON.stringify(result.stdout)} — fix python3_door in scripts/lib/python3.sh`)
   }
-  check('both box-shape calls use the selected interpreter and a missing interpreter stops the gate', unit.includes('python=$(shape_python) || exit 78') && unit.includes('"$python" "$repo_root/scripts/lib/box_shape.py" --start') && unit.includes('budget=$("$python" "$repo_root/scripts/lib/box_shape.py" --budget'), 'scripts/gate/run-suite.sh must set python=$(shape_python) || exit 78 and call box_shape.py --start and --budget through "$python"')
+  for (const [host, named, expected] of [
+    ['Darwin', 0, 'named'],
+    ['Linux', 78, 'python3'],
+    ['MINGW64_NT-10.0', 0, 'python'],
+  ] as const) {
+    const result = asked(host, `python() { return 0; }\npython3() { return 0; }\nnamed() { return ${named}; }`, 'python3_door named')
+    check(`${host}: with a candidate named first the door answers ${expected}`, result.status === 0 && result.stdout === expected, `status ${result.status}, output ${JSON.stringify(result.stdout)} — python3_door in scripts/lib/python3.sh tries the candidates it is handed first off Windows, and never on MINGW, MSYS or CYGWIN`)
+  }
 }
 
 section('the runner proof host keeps the Windows PATH and explicit overrides')

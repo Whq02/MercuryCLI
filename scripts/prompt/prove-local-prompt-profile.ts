@@ -286,6 +286,50 @@ section('§11 the first-turn reminder on the attachment road — opening turn on
   check('RED ON A TREE WITHOUT THE INPUT: a new session whose opening turn carries the prompt only as the input keys the section as a request (the first real request composes it)', memoryKey() === `${String(getSessionId())}:request`, JSON.stringify(memoryKey()))
 }
 
+section('§12 a session whose discovery pass is older than its llama.cpp server learns the server at its turn; a view before the turn asks the server nothing and leaves no law behind')
+{
+  const { createServer } = await import('node:http')
+  const discovery = await import('../../src/models/roads/local/localDiscovery.ts')
+  const { getSystemPrompt } = await import('../../src/engine/system-prompt/defaultSystemPrompt.ts')
+  const { systemPromptComposer } = await import('../../src/engine/rows/turn/prompt.ts')
+  const { getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool.ts')
+  const LATE = 'late-model.gguf'
+  let listed = false
+  let asks = 0
+  const late = createServer((req, res) => {
+    asks++
+    const body = req.url === '/v1/models'
+      ? { object: 'list', data: listed ? [{ id: LATE, object: 'model', owned_by: 'llamacpp', meta: { n_ctx_train: 8192 } }] : [] }
+      : req.url === '/props'
+        ? { default_generation_settings: { n_ctx: 8192 }, build_info: 'b12977-late', total_slots: 1 }
+        : undefined
+    res.writeHead(body === undefined ? 404 : 200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify(body ?? { error: 'not found' }))
+  })
+  await new Promise<void>(done => late.listen(0, '127.0.0.1', () => done()))
+  const root = `http://127.0.0.1:${(late.address() as { port: number }).port}`
+  const probeTargets = process.env.MERCURY_LOCAL_PROBE_TARGETS
+  process.env.MERCURY_LOCAL_PROBE_TARGETS = `llamacpp=${root}`
+  discovery.__resetLocalDiscoveryForTest()
+  await discovery.refreshLocalDiscovery({ force: true })
+  listed = true
+  const callLine = (sections: readonly string[]): string => sections.join('\n').split('\n').find(line => line.startsWith(BATCH) || line === ONE_CALL) ?? 'no tool-call line in the law'
+  const asksBeforeView = asks
+  const viewed = await getSystemPrompt([] as never, `local/${LATE}`)
+  check('a view inside the 60 s of that pass asks the server nothing', asks === asksBeforeView, `${asks - asksBeforeView} requests — getSystemPrompt in src/engine/system-prompt/defaultSystemPrompt.ts must read the discovery the session holds; only the turn (learnLocalRecordAtTurn) may ask the server again`)
+  check('…so it still reads the law of a server it does not know (the control: the pass is older than the model)', callLine(viewed).startsWith(BATCH), callLine(viewed))
+  const compose = systemPromptComposer({ tools: [], mcpClients: [] } as never, `local/${LATE}`, { toolPermissionContext: getEmptyToolPermissionContext() } as never, 'Read README.md.')
+  const turned = await compose()
+  check('RED ON A TREE WHERE THE TURN DOES NOT LEARN ITS SERVER: the turn asks the server once more and its law is llama.cpp\'s, one tool call per message', asks > asksBeforeView && callLine(turned.systemPrompt).includes(ONE_CALL), `${asks - asksBeforeView} requests, law: ${callLine(turned.systemPrompt)} — systemPromptComposer in src/engine/rows/turn/prompt.ts must await learnLocalRecordAtTurn before it composes, and the local_law section in getSystemPrompt (src/engine/system-prompt/defaultSystemPrompt.ts) must be keyed by the server kind beside the model`)
+  const asksAfterTurn = asks
+  const again = await systemPromptComposer({ tools: [], mcpClients: [] } as never, `local/${LATE}`, { toolPermissionContext: getEmptyToolPermissionContext() } as never, 'And the next file.')()
+  check('a later turn, its server known, asks nothing and keeps the same law', asks === asksAfterTurn && callLine(again.systemPrompt) === callLine(turned.systemPrompt), `${asks - asksAfterTurn} requests, law: ${callLine(again.systemPrompt)} — learnLocalRecordAtTurn in src/engine/system-prompt/defaultSystemPrompt.ts must return at once when the record is known`)
+  await new Promise<void>(done => late.close(() => done()))
+  discovery.__resetLocalDiscoveryForTest()
+  if (probeTargets === undefined) delete process.env.MERCURY_LOCAL_PROBE_TARGETS
+  else process.env.MERCURY_LOCAL_PROBE_TARGETS = probeTargets
+}
+
 function firstDifference(a: string, b: string): string {
   let at = 0
   while (at < a.length && at < b.length && a[at] === b[at]) at++

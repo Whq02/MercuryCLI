@@ -40,6 +40,7 @@ import {
 } from '../../tasks/useFocusedWork.js'
 import { Chip, CommandCenter, SectionHeader, useNowTick } from '../components.js'
 import { GLYPH, padTo, truncateToWidth } from '../../theme/glyphs.js'
+import { stringWidth } from '../../renderer/stringWidth.js'
 import { InteractiveRow } from '../InteractiveRow.js'
 import { WorkingGlyph } from '../LiveGlyphs.js'
 import { decodeNavKey } from '../navSemantics.js'
@@ -71,8 +72,17 @@ const OPEN_GATE = { paused: false, parked: 0 } as const
 const NAME_W = 20
 const MODEL_W = 18
 const STATUS_W = 34
-function crewRowWidths(width: number, status: string): { name: number; status: number } {
-  return { name: width >= 94 && width < 110 ? 12 : NAME_W, status: Math.min(STATUS_W, Math.max(8, status.length)) }
+const ROW_JOINS = 11
+const WAIT_FLOOR = 24
+function crewRowWidths(width: number, cells: readonly string[]): { name: number; status: number } {
+  return { name: width >= 94 && width < 110 ? 12 : NAME_W, status: Math.min(STATUS_W, Math.max(8, ...cells.map(cell => cell.length))) }
+}
+
+function crewRowStatus(facts: CrewmateFacts, seat: BoardSeat | undefined, now: number): { status: string; cell: string; waitingOn: string | null } {
+  const lost = seat?.state === 'parked' && seat.wakeProblem?.kind === 'worktree-missing'
+  const waitingOn = !lost && facts.status === 'completed' && seat?.state === 'parked' && seat.wait ? `waiting on ${boardWaitWords(seat.wait.predicate)}` : null
+  const status = lost ? 'parked · worktree missing' : waitingOn !== null ? 'parked' : crewStatusWords(facts, now)
+  return { status, cell: facts.state === 'paused' ? 'paused' : status, waitingOn }
 }
 
 export function CrewView({
@@ -267,6 +277,8 @@ export function CrewView({
   const win = fitMeasuredWindow(rows.length, visible, span => paneWindow(rows.length, sel, span), window =>
     rows.slice(window.start, window.end).reduce((height, row) => height + 1 + (row.facts.state === 'paused' ? wrapText(crewStatusWords(row.facts, now), Math.max(1, width - 4), 'wrap').split('\n').length : 0), 0),
   )
+  const seatOf = (row: Row): BoardSeat | undefined => board?.seats?.find(seat => seat.agent === row.facts.id)
+  const cells = crewRowWidths(width, rows.slice(win.start, win.end).map(row => crewRowStatus(row.facts, seatOf(row), now).cell))
 
   return (
     <CommandCenter elevated view="crew" subtitle={crewCountLabel(crewmates)} onClose={onClose} footerWarning={armedWarning} footer={footer} bodyOwnsPageKeys captureInput={false}><Box marginTop={rowRoom <= 0 ? 0 : 1} flexDirection="column">
@@ -302,7 +314,7 @@ export function CrewView({
               const on = gi === sel
               return (
                 <InteractiveRow key={row.id} id={`crew:row:${row.id}`} selected={on} onSelect={() => cursor.select(gi)} onActivate={() => openRow(row)} selectionBand={false} hoverStyle="chrome-ink">
-                  {() => <CrewmateRow facts={row.facts} seat={board?.seats?.find(seat => seat.agent === row.facts.id)} on={on} now={now} width={width} billed={billed} asks={asks} />}
+                  {() => <CrewmateRow facts={row.facts} seat={seatOf(row)} on={on} now={now} width={width} cells={cells} billed={billed} asks={asks} />}
                 </InteractiveRow>
               )
             })}
@@ -320,6 +332,7 @@ function CrewmateRow({
   on,
   now,
   width,
+  cells,
   billed,
   asks,
 }: {
@@ -328,6 +341,7 @@ function CrewmateRow({
   on: boolean
   now: number
   width: number
+  cells: { name: number; status: number }
   billed: boolean
   asks: readonly SessionAskV1[]
 }): React.ReactNode {
@@ -346,10 +360,11 @@ function CrewmateRow({
   const unread = crewUnreadLabel(facts)
   const parkedByOperator = crewOperatorPauseParts(facts)
   const askDetail = crewAskWaitDetail(facts, asks, now)
-  const status = seat?.state === 'parked' && seat.wakeProblem?.kind === 'worktree-missing'
-    ? 'parked · worktree missing'
-    : facts.status === 'completed' && seat?.state === 'parked' && seat.wait ? `parked · waiting on ${boardWaitWords(seat.wait.predicate)}` : crewStatusWords(facts, now)
-  const cells = crewRowWidths(width, status)
+  const { status, cell, waitingOn } = crewRowStatus(facts, seat, now)
+  const usage = crewTokensSummary(facts)
+  const timed = `${crewElapsedLabel(facts, now)}${spend !== null ? ` · ${spend}` : ''}`
+  const waitRoom = width - (ROW_JOINS + cells.name + MODEL_W + cells.status + stringWidth(usage) + stringWidth(timed))
+  const waitWords = waitingOn === null ? null : stringWidth(waitingOn) <= waitRoom ? waitingOn : waitRoom >= WAIT_FLOOR ? truncateToWidth(waitingOn, waitRoom) : null
   return (
     <Box width={width} flexDirection="column">
       <Text wrap="truncate-end">
@@ -360,13 +375,12 @@ function CrewmateRow({
           {padTo(truncateToWidth(seat ? boardSeatName(seat) : facts.name, cells.name), cells.name)}
         </Text>
         <Text color={settled ? tokens.textMuted : tokens.textSecondary}> {padTo(truncateToWidth(crewModelLabel(facts), MODEL_W), MODEL_W)}</Text>
-        <Text color={tone}> {padTo(truncateToWidth(paused ? 'paused' : status, cells.status), cells.status)}</Text>
-        <Text color={tokens.textPrimary}> {crewTokensSummary(facts)}</Text>
+        <Text color={tone}> {padTo(truncateToWidth(cell, cells.status), cells.status)}</Text>
+        <Text color={tokens.textPrimary}> {usage}</Text>
         <Text color={tokens.textMuted}>
           {' '}
-          {crewElapsedLabel(facts, now)}
-          {spend !== null ? ` · ${spend}` : ''}
-          {}
+          {timed}
+          {waitWords !== null ? ` · ${waitWords}` : ''}
           {stopped || failed ? ` · ${facts.stopReason !== null ? `${facts.stopReason} · ` : ''}${CREW_RESUME_HINT}` : ''}
           {parkedByOperator !== null ? ` · ${parkedByOperator.detail}` : ''}
           {settled && facts.worktree !== null ? ` · ${crewWorktreeLeftWords(facts.worktree)}` : ''}

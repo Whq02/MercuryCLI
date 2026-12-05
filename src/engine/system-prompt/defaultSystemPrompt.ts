@@ -299,14 +299,18 @@ async function closingSections(): Promise<{ modeSections: NamedSection[]; wrappe
 
 const SCRATCHPAD_LINE_HEAD = 'Scratchpad directory: '
 
-async function ensureLocalRecord(model: string): Promise<void> {
+async function ensureLocalRecord(model: string, force = false): Promise<void> {
   if (declaredRouteOf(model) !== 'local' || localServerKind(model) !== undefined) return
   try {
     const { refreshLocalDiscovery } = await import('../../models/roads/local/localDiscovery.js')
-    await refreshLocalDiscovery()
+    await refreshLocalDiscovery({ force })
   } catch (error) {
     passedOver(error)
   }
+}
+
+export function learnLocalRecordAtTurn(model: string): Promise<void> {
+  return ensureLocalRecord(model, true)
 }
 
 export function isFirstTurnSegment(segment: string): boolean {
@@ -371,7 +375,7 @@ export async function getSystemPrompt(
     if (layers === 'whole') return [liveHead, promptReplacementText()]
     await ensureLocalRecord(model)
     const [resolvedLocalLaw] = await resolveSystemPromptSections([
-      keyedSystemPromptSection('local_law', () => model, () => localLaw(model)),
+      keyedSystemPromptSection('local_law', () => `${model}\n${localServerKind(model) ?? ''}`, () => localLaw(model)),
     ])
     const stockLaw = resolvedLocalLaw ?? localLaw(model)
     const selectedLaw = layers === 'replace' ? promptReplacementText() : stockLaw
