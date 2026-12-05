@@ -88,7 +88,7 @@ function bedrockRequestKey(model: string): { key: string; source: 'env' | 'store
   const key = resolveBedrockApiKey()
   if (!key) return { refusal: missingKeyWords() }
   const family = key.source === 'env' ? withdrawnRequestFamily(model) : undefined
-  return family === undefined ? key : { refusal: `${withdrawnChoiceWords(family, model)}: /model or /defaultprovider ${family} picks it again (--model on a headless run).` }
+  return family === undefined ? key : { refusal: `${withdrawnChoiceWords(model, model)}: /model or /defaultprovider ${family} picks it again (--model on a headless run).` }
 }
 
 function freshKeyWords(source: 'env' | 'stored' | undefined): string {

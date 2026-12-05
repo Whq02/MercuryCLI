@@ -11,6 +11,7 @@ import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProvide
 import { compatResponsesTransport } from './compatResponsesTransport.js'
 import { keepHeadersWithinOrigin } from './compatRedirect.js'
 import { signInTurn, wiredSignIn } from '../../sign-in/slot/road.js'
+import { withdrawnChoiceWords, withdrawnRequestFamily } from '../providerUsage.js'
 import { assignLlamacppSlot, invalidateLlamacppTotalSlots, readSelfHostedLiveness, resolveLlamacppTotalSlots } from './compatProbe.js'
 import { readCompatPrefillSpeed } from './compatPrefill.js'
 import { buildHostedExtras, buildLocalExtras, buildMoonshotExtras } from './compatWire.js'
@@ -93,6 +94,11 @@ export async function* compatCallModel(params: CallModelParams): CallModelStream
   const refusal = compatModelRefusal(params.options.model)
   if (refusal) {
     yield createAssistantAPIErrorMessage({ content: refusal, error: 'invalid_request' })
+    return
+  }
+  const withdrawn = withdrawnRequestFamily(params.options.model)
+  if (withdrawn !== undefined) {
+    yield createAssistantAPIErrorMessage({ content: `${withdrawnChoiceWords(params.options.model, params.options.model)}: /model or /defaultprovider ${withdrawn} picks it again (--model on a headless run).`, error: 'invalid_request' })
     return
   }
   const { endpoint, wireId } = resolved

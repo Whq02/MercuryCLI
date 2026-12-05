@@ -36,7 +36,7 @@ export function modelCheck(): CheckSpec {
       if (passedOverFamily !== null && savedDefaultWithdrawn(pin)) {
         return {
           status: 'info',
-          evidence: `session model ${isChooseAModel(session) ? CHOOSE_A_MODEL_WORDS : session} · settings pin ${pin} is passed over: ${passedOverDefaultWords(passedOverFamily)}`,
+          evidence: `session model ${isChooseAModel(session) ? CHOOSE_A_MODEL_WORDS : session} · settings pin ${pin} is passed over: ${passedOverDefaultWords(pin)}`,
           detail: `/model or /defaultprovider ${passedOverFamily} picks it again.`,
         }
       }

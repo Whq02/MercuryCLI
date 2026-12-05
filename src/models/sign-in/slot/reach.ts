@@ -1,14 +1,16 @@
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
-import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
+import { getWebSocketTLSOptions } from '../../../platform/network/mtls.js'
+import { getApiFetch, getProxyFetchOptions, getWebSocketProxyAgent } from '../../../platform/network/proxy.js'
 import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import { getUserAgent } from '../../roads/requestHeaders.js'
-import type { SignIn, SignInEnv, SignInRequest } from './signIn.js'
+import { SignInSocketRefused, type SignIn, type SignInEnv, type SignInRequest, type SignInSocket } from './signIn.js'
 
 const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['127.0.0.1', '[::1]', 'localhost'])
 const REDIRECT_STATUSES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308])
 const REDIRECT_CEILING = 5
 const CARRIED_TO_ANOTHER_ORIGIN: ReadonlySet<string> = new Set(['accept', 'accept-language', 'user-agent'])
 const BODY_HEADERS = ['content-type', 'content-length', 'content-encoding', 'content-language', 'content-location']
+const SOCKET_CEILING_BYTES = 16 * 1024 * 1024
 
 type Fields = Readonly<Record<string, string>>
 type Guarded = Pick<SignIn, 'label' | 'hosts'>
@@ -43,11 +45,11 @@ function hostMatches(host: string, pattern: string): boolean {
   return wanted.startsWith('*.') ? host.endsWith(wanted.slice(1)) : host === wanted
 }
 
-export function addressRefusal(signIn: Guarded, fields: Fields, address: string): string | undefined {
+export function addressRefusal(signIn: Guarded, fields: Fields, address: string, scheme: 'https:' | 'wss:' = 'https:'): string | undefined {
   const url = URL.canParse(address) ? new URL(address) : undefined
   const hosts = signIn.hosts(fields)
-  if (url !== undefined && url.protocol === 'https:' && url.username === '' && url.password === '' && hosts.some(pattern => hostMatches(url.hostname.toLowerCase(), pattern))) return undefined
-  const named = url === undefined ? 'an address that is not a URL' : url.protocol !== 'https:' ? `${url.protocol}//${url.host}, which is not https` : url.username !== '' || url.password !== '' ? `${url.host} with a user name in the address` : url.host
+  if (url !== undefined && url.protocol === scheme && url.username === '' && url.password === '' && hosts.some(pattern => hostMatches(url.hostname.toLowerCase(), pattern))) return undefined
+  const named = url === undefined ? 'an address that is not a URL' : url.protocol !== scheme ? `${url.protocol}//${url.host}, which is not ${scheme.slice(0, -1)}` : url.username !== '' || url.password !== '' ? `${url.host} with a user name in the address` : url.host
   return `${signIn.label} would have been sent to ${named}, which is not one of its addresses (${hosts.join(', ')}); nothing was sent there.`
 }
 
@@ -91,6 +93,129 @@ export function signInFetch(signIn: Guarded, fields: () => Fields, send?: typeof
       asked = next.init
     }
   }) as typeof fetch
+}
+
+function stopped(signal: AbortSignal, label: string, host: string): Error {
+  const reason: unknown = signal.reason
+  return reason instanceof Error ? reason : new Error(`${label}'s socket to ${host} ended with its run.`)
+}
+
+export async function signInSocket(
+  signIn: Guarded,
+  fields: Fields,
+  address: string,
+  init: { headers?: Readonly<Record<string, string>>; protocols?: readonly string[]; signal?: AbortSignal; handshake?: AbortSignal },
+): Promise<SignInSocket> {
+  const refusal = addressRefusal(signIn, fields, address, 'wss:')
+  if (refusal !== undefined) throw new Error(refusal)
+  const host = new URL(address).host
+  for (const signal of [init.signal, init.handshake]) if (signal?.aborted) throw stopped(signal, signIn.label, host)
+  const target = rooted(address).replace(/^http/, 'ws')
+  const headers = new Headers(init.headers)
+  if (!headers.has('user-agent')) headers.set('user-agent', getUserAgent())
+  const { default: WebSocket } = await import('ws')
+  const agent = getWebSocketProxyAgent(target)
+  const socket = new WebSocket(target, [...(init.protocols ?? [])], { headers: Object.fromEntries(headers), followRedirects: false, maxPayload: SOCKET_CEILING_BYTES, ...getWebSocketTLSOptions(), ...(agent !== undefined ? { agent } : {}) })
+  const queue: (string | Uint8Array)[] = []
+  let held = 0
+  let opened = false
+  let ended = false
+  let asked: number | undefined
+  let failure: Error | undefined
+  let wake: (() => void) | undefined
+  let settle!: (value: { code: number; reason: string }) => void
+  const closed = new Promise<{ code: number; reason: string }>(done => {
+    settle = done
+  })
+  const nudge = (): void => {
+    const resume = wake
+    wake = undefined
+    resume?.()
+  }
+  const fail = (error: Error): void => {
+    failure ??= error
+    nudge()
+  }
+  const frames: AsyncIterable<string | Uint8Array> = {
+    [Symbol.asyncIterator]: () => ({
+      next: async (): Promise<IteratorResult<string | Uint8Array>> => {
+        for (;;) {
+          const frame = queue.shift()
+          if (frame !== undefined) {
+            held -= typeof frame === 'string' ? Buffer.byteLength(frame) : frame.byteLength
+            return { value: frame, done: false }
+          }
+          if (failure !== undefined) throw failure
+          if (ended) return { value: undefined, done: true }
+          await new Promise<void>(resume => {
+            wake = resume
+          })
+        }
+      },
+    }),
+  }
+  return new Promise<SignInSocket>((resolve, reject) => {
+    const stop = (signal: AbortSignal): void => {
+      const error = stopped(signal, signIn.label, host)
+      if (!opened) {
+        socket.terminate()
+        reject(error)
+        return
+      }
+      fail(error)
+      socket.close(1000, 'the run ended')
+    }
+    const onRun = (): void => stop(init.signal!)
+    const onHandshake = (): void => stop(init.handshake!)
+    init.signal?.addEventListener('abort', onRun, { once: true })
+    init.handshake?.addEventListener('abort', onHandshake, { once: true })
+    socket.on('unexpected-response', (request, response) => {
+      const status = response.statusCode ?? 0
+      const pointed = response.headers.location
+      request.destroy()
+      reject(status >= 300 && status < 400 ? new Error(`${signIn.label} answered its socket at ${host} with HTTP ${status} pointing to ${pointed ?? 'no address'}; no redirect is followed, and nothing was sent there.`) : new SignInSocketRefused(`${signIn.label} refused its socket at ${host} (HTTP ${status}); nothing more was sent.`, status))
+    })
+    socket.on('open', () => {
+      opened = true
+      init.handshake?.removeEventListener('abort', onHandshake)
+      resolve({
+        send: data => {
+          if (socket.readyState !== WebSocket.OPEN) throw new Error(`${signIn.label}'s socket to ${host} is closed; nothing was sent.`)
+          socket.send(data)
+        },
+        frames,
+        close: (code = 1000, reason) => {
+          asked = code
+          socket.close(code, reason)
+        },
+        closed,
+      })
+    })
+    socket.on('message', (data, binary) => {
+      const bytes = Buffer.isBuffer(data) ? data : Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data)
+      held += bytes.byteLength
+      queue.push(binary ? new Uint8Array(bytes) : bytes.toString('utf8'))
+      if (held > SOCKET_CEILING_BYTES) {
+        fail(new Error(`${signIn.label}'s socket to ${host} held more than ${SOCKET_CEILING_BYTES / 1024 / 1024} MiB of frames not yet read, so it was closed.`))
+        socket.close(1009, 'frames not read')
+      }
+      nudge()
+    })
+    socket.on('error', error => {
+      if (!opened) reject(new Error(`${signIn.label} could not open its socket to ${host} (${error.message}).`))
+      else fail(new Error(`${signIn.label}'s socket to ${host} failed (${error.message}).`))
+    })
+    socket.on('close', (code, reason) => {
+      init.signal?.removeEventListener('abort', onRun)
+      init.handshake?.removeEventListener('abort', onHandshake)
+      const words = reason.toString('utf8')
+      if (!opened) reject(new Error(`${signIn.label}'s socket to ${host} closed before it opened (${code}).`))
+      if (code !== 1000 && code !== asked) fail(new Error(`${signIn.label}'s socket to ${host} closed with ${code}${words !== '' ? ` (${words})` : ''}.`))
+      ended = true
+      settle({ code, reason: words })
+      nudge()
+    })
+  })
 }
 
 export function signedFetch(sign: (request: SignInRequest) => Readonly<Record<string, string>>, send: typeof fetch): typeof fetch {
