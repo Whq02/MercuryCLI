@@ -47,7 +47,7 @@ async function pkce(): Promise<{ verifier: string; challenge: string }> {
 export const signIn: SignIn = {
   id: 'cursor',
   label: 'Cursor',
-  how: 'your Cursor account, approved in the browser',
+  how: 'your Cursor account (now Grok Build), approved in the browser',
   hosts: () => ['cursor.com', 'api2.cursor.sh'],
   env: ['CURSOR_ACCESS_TOKEN'],
   sources: [
@@ -61,7 +61,6 @@ export const signIn: SignIn = {
     const uuid = crypto.randomUUID()
     io.secret(verifier)
     ui.open({ url: `${LOGIN_PAGE}?${new URLSearchParams({ challenge, uuid, mode: 'login', redirectTarget: 'cli' })}` })
-    ui.say('Waiting for the browser to approve the sign-in…')
     let interval = POLL_FIRST_MS
     let tries = 0
     let faults = 0

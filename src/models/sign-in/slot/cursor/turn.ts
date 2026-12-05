@@ -1,7 +1,7 @@
 import type { Message } from '../../../../engine/message-shapes/message.js'
 import { startInterval, startTimeout, stopInterval, stopTimeout } from '../../../../platform/async/timers.js'
 import { passedOver } from '../../../../platform/errors/passedOver.js'
-import type { CompatFault, CompatStreamEvent, CompatStreamOptions } from '../../../roads/openaicompat/compatChatClient.js'
+import { settledFinishReason, type CompatFault, type CompatStreamEvent, type CompatStreamOptions } from '../../../roads/openaicompat/compatChatClient.js'
 import type { Login, SignInIo } from '../signIn.js'
 import { serverReader } from './dispatch.js'
 import { END_STREAM, endStreamFault, FrameError, framed, frameReader, httpFault } from './frames.js'
@@ -192,5 +192,6 @@ export async function* cursorTurn(login: Login, options: CompatStreamOptions, me
     yield { type: 'stream-fault', fault: { kind: 'truncated-stream', code: 'no-output', message: 'Cursor ended the reply with nothing in it', retryable: (usage?.outputTokens ?? 0) === 0 } }
     return
   }
-  yield { type: 'finish', reason: calls.length > 0 ? 'tool_calls' : 'stop', rawReason: calls.length > 0 ? 'tool_calls' : 'stop', toolCalls: calls }
+  const reason = settledFinishReason(calls.length)
+  yield { type: 'finish', reason, rawReason: reason, toolCalls: calls }
 }
