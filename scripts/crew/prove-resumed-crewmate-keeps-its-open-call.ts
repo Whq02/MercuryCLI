@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 import { readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { bootLead, closeWorld, makeTally, makeWorld, toolResultOf, userTextsOf } from './crew-world.ts'
 
 const { ENDED_RUN_TOOL_RESULT } = await import('../../src/engine/message-shapes/rejectionText.ts')
@@ -43,7 +43,7 @@ try {
   const agentId = /agentId: (a[0-9a-z]+)/.exec(toolResultOf(world, 'launch-cut-child')!.text)?.[1] ?? ''
   tally.check('A1 the launch names the crewmate', agentId !== '', toolResultOf(world, 'launch-cut-child')!.text.slice(0, 300))
   const recordOf = (): string => {
-    const path = files(world.config).find(candidate => candidate.endsWith(`/agent-${agentId}.jsonl`))
+    const path = files(world.config).find(candidate => candidate.endsWith(`${sep}agent-${agentId}.jsonl`))
     return path === undefined ? '' : readFileSync(path, 'utf8')
   }
   await first.waitFor("the crewmate's call is in its record", () => recordOf().includes(CALL))

@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, normalize } from 'node:path'
 import { DIST, SCRATCH_ROOT, makeTally } from '../daemon/dupline-world.ts'
 import { runScriptedTurn, startScriptedFixture, type SeenResult } from '../lib/scriptedTurn.ts'
 
@@ -96,7 +96,7 @@ const receipt = seen.isolated?.text ?? ''
 console.log(`── the isolated launch's receipt (exit ${exitCode ?? '?'}) ──\n${receipt.split('\n').map(line => `│ ${line}`).join('\n')}`)
 const lanes = (() => {
   try {
-    return git(driveRepo, 'worktree', 'list', '--porcelain').split('\n').filter(line => line.startsWith('worktree ') && line.includes('/.mercury/worktrees/')).map(line => line.slice('worktree '.length))
+    return git(driveRepo, 'worktree', 'list', '--porcelain').split('\n').filter(line => line.startsWith('worktree ') && line.includes('/.mercury/worktrees/')).map(line => normalize(line.slice('worktree '.length)))
   } catch {
     return []
   }
@@ -122,7 +122,7 @@ tally.check('an aged lane with an uncommitted file survives', existsSync(jDirty.
 tally.check('an aged lane with a commit reachable from no other branch survives', existsSync(jAhead.worktreePath) && git(jAhead.worktreePath, 'log', '--oneline').includes('reachable from nowhere else'))
 if (reminder !== null) {
   const left = await reminder.crewLeftoverWorktrees(jRepo, Date.now())
-  const states = Object.fromEntries(left.map(l => [l.path, l.state]))
+  const states = Object.fromEntries(left.map(l => [normalize(l.path), l.state]))
   tally.check('the reminder names the two survivors with why the machine never removes them', states[jDirty.worktreePath] === 'uncommitted' && states[jAhead.worktreePath] === 'unreachable' && left.every(l => /never removed by the machine/.test(reminder!.crewWorktreeReminderLine(l, Date.now()))), JSON.stringify(left))
   tally.check('…and each with its age', left.every(l => /\b10 days?\b|\b1 week/.test(reminder!.crewWorktreeReminderLine(l, Date.now()))), left.map(l => reminder!.crewWorktreeReminderLine(l, Date.now())).join('\n'))
 }

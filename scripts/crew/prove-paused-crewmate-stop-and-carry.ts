@@ -42,6 +42,7 @@ mock.module('../../src/tools/crewmate/resumeCrewmate.ts', () => ({
 }))
 const { runAsyncCrewmateLifecycle, automaticResumePending, windowPauseResumeDelayMs, cancelAutomaticResume } = await import('../../src/tools/crewmate/crewmateLifecycle.ts')
 const { decodeCrewmatePause, pauseStatusWords } = await import('../../src/engine/tasks/local-agent/crewmatePause.ts')
+const { HELD_FILE_PATIENT_RETRY_DELAYS_MS } = await import('../../src/platform/host-os/files.ts')
 
 let checks = 0
 let failures = 0
@@ -61,6 +62,15 @@ const life = 'runAsyncAgentLifecycle in src/tools/crewmate/crewmateLifecycle.ts'
 const carryAt = 'src/engine/tasks/local-agent/pauseCarry.ts'
 const stopAt = 'stopPausedAgent in src/engine/tasks/stopTask.ts'
 const MODEL = 'glm-5.3-flash'
+const landedPauseRecord = async (id: string) => {
+  const deadline = Date.now() + 50 + HELD_FILE_PATIENT_RETRY_DELAYS_MS.reduce((sum, wait) => sum + wait, 0)
+  let record = await readCrewmatePauseRecord(id)
+  while (record === null && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 50))
+    record = await readCrewmatePauseRecord(id)
+  }
+  return record
+}
 
 function windowRefusal(resetAtMs: number): Message {
   return stampProviderWait(
@@ -91,8 +101,7 @@ const resetAt = Date.now() + 30 * MINUTE
   const row = store.get().tasks[taskId] as { status?: string; paused?: { resumesAtMs?: number } } | undefined
   check('the task row wears the pause with the stated reset', row?.status === 'failed' && row.paused !== undefined && Math.abs((row.paused.resumesAtMs ?? 0) - resetAt) < 2_000, `${JSON.stringify(row)} — ${life} must set the row to failed with a paused value whose resumesAtMs is the stated reset`)
   check('the retry is armed in this process', automaticResumePending(taskId), `${life} must arm the automatic resume (automaticResumePending in the same file) when it pauses the crewmate`)
-  await new Promise(resolve => setTimeout(resolve, 50))
-  const record = await readCrewmatePauseRecord(taskId)
+  const record = await landedPauseRecord(taskId)
   check('the pause is recorded on disk beside the transcript, with the reset and the launch\'s tool-use id', record !== null && record.pause.why === 'usage limit' && Math.abs(record.pause.resumesAtMs - resetAt) < 2_000 && record.description === 'GLM core/server gap fixes' && record.toolUseId === 'toolu_pause_1', `${JSON.stringify(record)} — writeAgentPauseRecord in ${carryAt}, called from ${life}, must record the reason, the reset, the description and the launch's tool-use id`)
 }
 
@@ -176,16 +185,14 @@ console.log('── §E a run the automatic resume started, refused again: on a 
   await refusedAgain(store4, armed, 'window chaser', reset4)
   const row4 = store4.get().tasks[armed] as PausedRow | undefined
   check('a run the automatic resume started, refused again on a window, pauses with the reset the provider now states and its retry armed', row4?.status === 'failed' && Math.abs((row4.paused?.resumesAtMs ?? 0) - reset4) < 2_000 && automaticResumePending(armed), `${JSON.stringify({ row: row4, armed: automaticResumePending(armed) })} — ${rearm}`)
-  await new Promise(resolve => setTimeout(resolve, 50))
-  const record4 = await readCrewmatePauseRecord(armed)
+  const record4 = await landedPauseRecord(armed)
   check('…its pause record holds that reset, as a first pause\'s does', record4 !== null && record4.pause.why === 'usage limit' && Math.abs(record4.pause.resumesAtMs - reset4) < 2_000 && record4.description === 'window chaser', `${JSON.stringify(record4)} — ${rearm}`)
 
   const store5 = makeStore()
   const carried = 'arearmed2'
   const reset5 = Date.now() + 7_000
   await refusedAgain(store5, carried, 'window chaser after a restart', reset5)
-  await new Promise(resolve => setTimeout(resolve, 50))
-  const kept = await readCrewmatePauseRecord(carried)
+  const kept = await landedPauseRecord(carried)
   cancelAutomaticResume(carried)
   const dropped = Date.now() + 2_000
   while (Date.now() < dropped && existsSync(crewmatePauseRecordPath(carried))) await new Promise(resolve => setTimeout(resolve, 20))
@@ -288,8 +295,7 @@ console.log('── §F a road whose provider states its usage window spent (Ant
   const statedRearm = `${life} (settleFinishedRun) must not mark a refused automatic run whose usage window its provider stated spent (providerStatedWindowSpent in src/models/roads/capFailover.ts: the unified status for Anthropic, the stated wall for OpenAI and Z.AI); it is armed on the first pause's own road, whatever MERCURY_RECOVERY_BUDGET_MINUTES says`
   const armedForReset = async (store: ReturnType<typeof makeStore>, id: string, resetAtMs: number): Promise<{ ok: boolean; detail: string }> => {
     const row = store.get().tasks[id] as Row | undefined
-    await new Promise(resolve => setTimeout(resolve, 50))
-    const record = await readCrewmatePauseRecord(id)
+    const record = await landedPauseRecord(id)
     const words = shownWords(row?.paused)
     const ok = row?.status === 'failed' && Math.abs((row.paused?.resumesAtMs ?? 0) - resetAtMs) < 2_000 && automaticResumePending(id) && record !== null && record.pause.why === 'usage limit' && Math.abs(record.pause.resumesAtMs - resetAtMs) < 2_000 && words.includes('retries by itself at') && !words.includes('retried once')
     return { ok, detail: `${JSON.stringify({ row, armed: automaticResumePending(id), record, words })} — ${statedRearm}` }
