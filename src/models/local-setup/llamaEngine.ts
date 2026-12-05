@@ -18,6 +18,7 @@ type LlamaVerdict = ReturnType<typeof compareGgufWithEngine>
 interface LlamaJudged { engine: LlamaEngine; verdict: LlamaVerdict }
 interface LlamaChoice { known?: LlamaJudged; unchecked: LlamaJudged[]; refused: LlamaJudged[] }
 export interface LlamaReleaseAsset { name: string; url: string; bytes: number; sha256: string }
+export interface LlamaFetched { engine: LlamaEngine; kept?: string }
 export const LLAMA_ENGINE_WHERE_WORDS: Readonly<Record<LlamaEngine['where'], string>> = { named: 'the llama-server you named', mercury: "Mercury's own folder", path: 'PATH', homebrew: 'Homebrew' }
 export const LLAMA_SLEEP_FLAG = '--sleep-idle-seconds'
 
@@ -162,7 +163,7 @@ export async function llamaFetchChoice(asset: LlamaReleaseAsset, seam: SetupIo):
   return { words: `fetch llama.cpp ${LLAMACPP_RELEASE.build} (${bytesWords(asset.bytes)}) to Mercury's own folder`, note: `${asset.name} ${llamaFetchSource(asset, resolveSetupIo(seam).home)}${keep !== undefined ? ` · the llama-server there is kept as ${basename(keep.kept)}` : ''}` }
 }
 
-export async function fetchLlamaRelease(asset: LlamaReleaseAsset, seam: SetupIo & { onLine?: (line: string) => void } = {}): Promise<LlamaEngine> {
+export async function fetchLlamaRelease(asset: LlamaReleaseAsset, seam: SetupIo & { onLine?: (line: string) => void } = {}): Promise<LlamaFetched> {
   const io = resolveSetupIo(seam)
   const say = seam.onLine ?? (() => {})
   const bin = join(io.home, ...LLAMACPP_RUNTIME_BIN)
@@ -215,5 +216,5 @@ export async function fetchLlamaRelease(asset: LlamaReleaseAsset, seam: SetupIo 
   const engine = await readLlamaEngine(join(bin, executableName('llama-server', io.platform)), 'mercury', seam)
   if (engine === undefined) throw new Error(`${asset.name} was unpacked into ${bin}, but its llama-server did not answer --version: name a llama-server instead`)
   say(`unpacked into ${bin} · ${llamaEngineWords(engine)}`)
-  return engine
+  return { engine, ...(keep !== undefined ? { kept: basename(keep.kept) } : {}) }
 }
