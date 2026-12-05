@@ -13,7 +13,7 @@ check() {
 
 json_has() {
   local label="$1" file="$2" expr="$3"
-  if "$py" -c "import json,sys; v=json.load(open('$file')); sys.exit(0 if ($expr) else 1)"; then
+  if "$py" -c "import json,sys; v=json.load(open(sys.argv[1])); sys.exit(0 if ($expr) else 1)" "$file"; then
     echo "  [PASS] $label"
   else
     echo "  [FAIL] $label"; fail=1
