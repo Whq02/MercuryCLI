@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { loopbackFetch } from './fixtures/loopbackFetch.ts'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { KEY, mountOffscreen, pinScratchHome, releaseScratchHome, settle, waitFor, type Mounted } from '../lib/settingsPopupHarness.ts'
@@ -26,7 +27,7 @@ function check(label: string, cond: boolean, detail = ''): void {
   if (!cond) failures++
   console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${!cond && detail ? ` — ${detail.slice(0, 500)}` : ''}`)
 }
-const seam = (platform: NodeJS.Platform) => ({ platform, home, configHome: home, cwd: home, totalMemoryBytes: 48 * 1024 ** 3, availableMemory: async () => 32 * 1024 ** 3, machine: { limitBytes: 36 * 1024 ** 3, source: 'the proof' }, which: async () => undefined, exists: (path: string) => path.startsWith(home), currentModel: () => 'local/old', hubBase: 'http://127.0.0.1:9' })
+const seam = (platform: NodeJS.Platform) => ({ fetchImpl: loopbackFetch, platform, home, configHome: home, cwd: home, totalMemoryBytes: 48 * 1024 ** 3, availableMemory: async () => 32 * 1024 ** 3, machine: { limitBytes: 36 * 1024 ** 3, source: 'the proof' }, which: async () => undefined, exists: (path: string) => path.startsWith(home), currentModel: () => 'local/old', hubBase: 'http://127.0.0.1:9' })
 
 console.log("§1 the TENSORFOLD group of /localsetup: on darwin and linux, below Mercury's own groups; none on win32")
 for (const platform of ['darwin', 'linux', 'win32'] as const) {

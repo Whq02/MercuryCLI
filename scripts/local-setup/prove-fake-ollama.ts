@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import './fixtures/loopbackFetch.ts'
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'

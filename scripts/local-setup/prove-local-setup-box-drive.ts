@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import './fixtures/loopbackFetch.ts'
 import { existsSync } from 'node:fs'
 import stringWidth from 'string-width'
 import { KEY, mountOffscreen, pinScratchHome, releaseScratchHome, settle, waitFor, type Mounted } from '../lib/settingsPopupHarness.ts'
