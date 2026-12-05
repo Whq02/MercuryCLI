@@ -20,6 +20,7 @@ const { configuredCompatEndpoints, compatModelEndpoint, compatModelRefusal, reso
 const { refreshCompatCatalogues, compatEndpointModelIds, compatContextWindowFor, namedCompatModelOptions } = await import(`${root}/src/models/roads/openaicompat/compatCatalogue.ts`)
 const { resetSettingsCache } = await import(`${root}/src/platform/settings/settingsCache.ts`)
 const { getModelMaxOutputTokens } = await import(`${root}/src/models/facts/capabilities.ts`)
+const { compatSlots } = await import(`${root}/src/models/roads/account-slots/compat.ts`)
 const cappedTurn = async (model: string, messages: unknown[], owner: string, cap: number): Promise<void> => {
   for await (const _event of api.routedCallModel({ messages, tools: [fixtureTool()], systemPrompt: api.asSystemPrompt(['Fixture system']), thinkingConfig: { type: 'enabled', budgetTokens: 1024 }, signal: new AbortController().signal,
     options: { model, effortValue: 'max', ownerKey: owner, querySource: 'main_thread', isNonInteractiveSession: true, getToolPermissionContext: async () => ({}), agents: [], hasAppendSystemPrompt: false, mcpTools: [], maxOutputTokensOverride: cap } } as never)) continue
@@ -154,6 +155,8 @@ try {
       check(`${host.id}: on as the endpoint compat/${host.id} once ${envName} is set`, endpoint?.builtIn === true && endpoint.named === true && endpoint.baseUrl === host.baseUrl && endpoint.dialect === host.dialect && endpoint.label === host.label)
       const resolved = resolveCompatApiKey(process.env, host.id)
       check(`${host.id}: the key is read from ${envName}`, resolved?.key === key && resolved.envName === envName && endpoint !== undefined && isCompatEndpointCredentialed(endpoint))
+      const accountRows: { name: string; signedIn: boolean; envPinned: boolean; kindLabel: string; identity: string; removal?: { route: string; envVar?: string } }[] = compatSlots({}).filter((slot: { name: string }) => slot.name === host.id)
+      check(`${host.id}: its account row reads signed in from ${envName}, and names that variable as the one to unset`, accountRows.some(slot => slot.signedIn && slot.envPinned && slot.identity.startsWith(`${envName} (env)`) && slot.removal?.route === 'env' && slot.removal.envVar === envName), `its rows were ${JSON.stringify(accountRows.map(slot => [slot.kindLabel, slot.signedIn, slot.removal?.envVar]))}; compatSlots in src/models/roads/account-slots/compat.ts takes an endpoint's environment name from resolveCompatApiKey, so a host keyed by its own variable is not listed as not signed in`)
       if (endpoint === undefined) continue
       await refreshCompatCatalogues({ name: host.id, force: true })
       const lists = seen.filter(row => row.path === '/models')
