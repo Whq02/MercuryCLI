@@ -1,3 +1,4 @@
+import { passedOverAs } from '../../../../platform/errors/passedOver.js'
 import { SignInStopped, type Login, type SignInIo, type SignInModel } from '../signIn.js'
 import { BOOTSTRAP_REGIONS, managementUrl, profileRegion } from './addresses.js'
 import { serviceHeaders, type KiroOperation } from './identity.js'
@@ -34,7 +35,7 @@ async function call(io: SignInIo, region: string, token: string, operation: Mana
     await answer.body?.cancel()
     throw new Error(`Kiro's ${operation} in ${region} answered HTTP ${answer.status}`)
   }
-  const page = record(await answer.json().catch(() => undefined))
+  const page = record(await answer.json().catch(passedOverAs(undefined)))
   if (page === undefined) throw new Error(`Kiro's ${operation} in ${region} answered with no page`)
   return page
 }

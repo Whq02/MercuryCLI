@@ -111,8 +111,8 @@ function failedResults(messages: readonly Message[]): Set<string> {
   const failed = new Set<string>()
   for (const message of messages) {
     if (message.type !== 'user' || typeof message.message.content === 'string') continue
-    for (const block of message.message.content as unknown as { type?: unknown; tool_use_id?: unknown; is_error?: unknown }[]) {
-      if (block.type === 'tool_result' && block.is_error === true && typeof block.tool_use_id === 'string') failed.add(toolUseId(block.tool_use_id))
+    for (const block of message.message.content) {
+      if (block.type === 'tool_result' && block.is_error === true) failed.add(toolUseId(block.tool_use_id))
     }
   }
   return failed
@@ -122,7 +122,8 @@ function argumentsOf(raw: string): Record<string, unknown> {
   try {
     const parsed: unknown = JSON.parse(raw.trim() === '' ? '{}' : raw)
     return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {}
-  } catch {
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error
     return {}
   }
 }

@@ -1,3 +1,4 @@
+import { passedOverAs } from '../../../../platform/errors/passedOver.js'
 import { SignInEnded, type GrantPoll, type Login, type SignIn, type SignInFlows, type SignInIo, type SignInUi } from '../signIn.js'
 import { API_KEY_PREFIX, BOOTSTRAP_REGIONS, BUILDER_ID_REGION, BUILDER_ID_START_URL, SOCIAL_AUTH, isRegion, kiroHosts, oidcBase, portalHost, profileRegion, profileRegions, runtimeBase } from './addresses.js'
 import { SOCIAL_HEADERS, oidcHeaders } from './identity.js'
@@ -17,7 +18,7 @@ function record(value: unknown): Record<string, unknown> | undefined {
 
 async function post(io: SignInIo, url: string, body: unknown, headers: Record<string, string>): Promise<Answer> {
   const answer = await io.fetch(url, { method: 'POST', headers, body: JSON.stringify(body) })
-  const data = record(await answer.json().catch(() => undefined))
+  const data = record(await answer.json().catch(passedOverAs(undefined)))
   return { ok: answer.ok, status: answer.status, ...(data !== undefined ? { data } : {}) }
 }
 

@@ -1,4 +1,5 @@
 import { crc32 } from 'node:zlib'
+import { passedOver } from '../../../../platform/errors/passedOver.js'
 
 export interface Frame {
   headers: Record<string, string>
@@ -93,7 +94,7 @@ function frameOf(bytes: Uint8Array): Frame {
 
 export async function* frames(source: ReadableStream<Uint8Array>, signal?: AbortSignal): AsyncGenerator<Frame> {
   const reader = source.getReader()
-  const stop = (): void => void reader.cancel().catch(() => undefined)
+  const stop = (): void => void reader.cancel().catch(passedOver)
   if (signal?.aborted === true) stop()
   else signal?.addEventListener('abort', stop, { once: true })
   const prelude = new Uint8Array(HEADERS_AT)
@@ -145,7 +146,7 @@ export async function* frames(source: ReadableStream<Uint8Array>, signal?: Abort
     completed = true
   } finally {
     signal?.removeEventListener('abort', stop)
-    if (!completed) await reader.cancel().catch(() => undefined)
+    if (!completed) await reader.cancel().catch(passedOver)
     reader.releaseLock()
   }
 }
