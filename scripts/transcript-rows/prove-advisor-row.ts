@@ -183,7 +183,7 @@ section("§2 the neighbours are byte-identical (a guard, green on both trees): t
   const saturn = await paintText({ param: { type: 'text', text: 'Check the build log.' }, origin: { kind: 'saturn', fire: 'wake', firedAt: NOTE_AT, spelling: 'in ~900s' } }, { type: 'user', timestamp: ROW_AT })
   check('the Saturn row keeps its own plate and no dot', saturn.includes(`${clock(ROW_AT)} [Saturn] · self-paced wake · fifteen-minute cadence`) && !saturn.includes(DOT), saturn)
   const notice = await paintText({ param: { type: 'text', text: 'Stop hook blocking error from command "lint": 3 errors' }, notice: true }, { type: 'user', timestamp: ROW_AT })
-  check('a held notice keeps its dot and its plate exactly', notice === `${clock(ROW_AT)} ${DOT} notice · 1 line ›`, notice)
+  check('a held notice keeps its plate exactly, with no dot', notice === `${clock(ROW_AT)} notice · 1 line ›`, notice)
   const monitor = await paintText({ param: { type: 'text', text: '<monitor task="bk1" name="the build watch">\nbuilt\n</monitor>' } }, { type: 'user', timestamp: ROW_AT })
   check('a monitor notice is the muted [Monitor] row with its watch exactly', monitor === `${clock(ROW_AT)} [Monitor] the build watch · 1 line ›`, monitor)
 }
