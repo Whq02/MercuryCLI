@@ -83,6 +83,14 @@ export function usePublishLoginsSearch(frame: SettingsPopupFrame | null, onLegen
       frame.setSubtitle(null)
     }
   }, [frame, legend, picking, count])
+  const shown = search === null ? null : { focused: search.filterFocus, text: search.filter, placeholder: search.placeholder }
+  const focus = search?.setFilterFocus
+  const pin = frame?.setSearch
+  useLayoutClaim(() => {
+    if (pin === undefined || shown === null || focus === undefined) return
+    pin({ ...shown, onFocus: () => focus(true) })
+    return () => pin(null)
+  }, [pin, shown?.focused, shown?.text, shown?.placeholder, focus])
   useLayoutClaim(() => {
     if (frame !== null || onLegend === undefined) return
     onLegend(legend)
