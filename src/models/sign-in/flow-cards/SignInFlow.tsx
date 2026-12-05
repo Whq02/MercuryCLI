@@ -22,7 +22,7 @@ import { useInput } from '../../../screen/themedRenderer.js'
 import { useAnthropicLoginModel } from '../../../screen/widgets/faces/anthropicLoginModel.js'
 import { CompatConnect } from './CompatConnect.js'
 import { CompatAddConnect } from './CompatAddConnect.js'
-import { ADD_ENDPOINT_ROW_VALUE, firstRunLoginFamilyRows, localRoadOpen, loginFamilyRows, SIGN_IN_LATER_ROW, TENSORFOLD_FAMILY_VALUE, type LoginFamilyValue, type TensorFoldOffer } from './loginFamilyRows.js'
+import { ADD_ENDPOINT_ROW_VALUE, firstRunLoginFamilyRows, localRoadOpen, loginFamilyRows, loginFindAfterKey, SIGN_IN_LATER_ROW, TENSORFOLD_FAMILY_VALUE, type LoginFamilyValue, type TensorFoldOffer } from './loginFamilyRows.js'
 import { showSignInAddressLine } from '../../../screen/boot-face/logins/lentTerminal.js'
 import { localDiscoverySummary } from '../../roads/local/localCatalogue.js'
 import { refreshLocalDiscovery } from '../../roads/local/localDiscovery.js'
@@ -189,27 +189,13 @@ export function ConsoleOAuthFlow({
   )
 
   useInput((input, key, event) => {
-    if (onIdleMenu && find !== null && !(key.escape && popup && escapeFromOutsidePress())) {
-      if (key.escape) {
+    if (onIdleMenu && !(find !== null && key.escape && popup && escapeFromOutsidePress())) {
+      const next = loginFindAfterKey(find, input, key)
+      if (next !== undefined) {
         event.stopImmediatePropagation()
-        setFind(null)
-        return
+        setFind(next)
       }
-      if (key.backspace || key.delete) {
-        event.stopImmediatePropagation()
-        setFind(find.slice(0, -1))
-        return
-      }
-      if (input.length > 0 && !key.ctrl && !key.meta && !key.tab && !key.return && !/[\x00-\x1f\x7f]/.test(input)) {
-        event.stopImmediatePropagation()
-        setFind(find + input)
-      }
-      return
-    }
-    if (onIdleMenu && input === '/' && !key.ctrl && !key.meta) {
-      event.stopImmediatePropagation()
-      setFind('')
-      return
+      if (next !== undefined || find !== null) return
     }
     if (key.escape && popup && escapeFromOutsidePress()) {
       event.stopImmediatePropagation()

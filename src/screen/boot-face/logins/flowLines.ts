@@ -196,7 +196,7 @@ export type LoginsFlowPaneV1 =
 
 const pickRow = (label: string, index: number, sel: number): string => `${index === sel ? '❯' : ' '} ${label}`;
 
-export function hostCardPaneLines(host: HostCardState, draft: string, sel: number): string[] {
+function hostCardPaneLines(host: HostCardState, draft: string, sel: number): string[] {
   const prompt = hostCardPrompt(host);
   const typed = host.step === 'key' ? '•'.repeat(Math.min(draft.length, 24)) : draft;
   const found = keyHostById(host.id);
@@ -209,13 +209,13 @@ export function hostCardPaneLines(host: HostCardState, draft: string, sel: numbe
   ];
 }
 
-export function endpointPaneLines(name: string, step: 'action' | 'remove', sel: number): string[] {
+function endpointPaneLines(name: string, step: 'action' | 'remove', sel: number): string[] {
   return step === 'remove'
     ? [...wrapPlain(endpointRemoveLine(name), DETAIL_W), ...ENDPOINT_REMOVE_ROWS.map((row, index) => pickRow(row.label, index, sel))]
     : [`Endpoint ${name}`, ...ENDPOINT_ACTION_ROWS.map((row, index) => pickRow(row.label, index, sel))];
 }
 
-export function addEndpointPaneLines(add: AddEndpointState, draft: string, confirmSel: number): string[] {
+function addEndpointPaneLines(add: AddEndpointState, draft: string, confirmSel: number): string[] {
   const prompt = addEndpointPrompt(add.step);
   const typed = add.step === 'key' ? '•'.repeat(Math.min(draft.length, 24)) : draft;
   return [

@@ -119,7 +119,7 @@ async function addCompatEndpoint(input: { baseUrl: string; name: string; key: st
   }
 }
 
-export type AddEndpointStep = 'address' | 'name' | 'key' | 'reading' | 'model' | 'confirm' | 'writing'
+type AddEndpointStep = 'address' | 'name' | 'key' | 'reading' | 'model' | 'confirm' | 'writing'
 
 export interface AddEndpointState {
   step: AddEndpointStep
@@ -255,7 +255,7 @@ function hostAddressWrite(host: KeyHost, address: string, key: string): 'write' 
   return settings?.baseUrl === address ? null : 'write'
 }
 
-export type HostCardStep = 'address' | 'key' | 'confirm' | 'storing'
+type HostCardStep = 'address' | 'key' | 'confirm' | 'storing'
 
 export interface HostCardState {
   step: HostCardStep
