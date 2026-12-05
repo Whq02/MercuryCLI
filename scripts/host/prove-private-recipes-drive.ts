@@ -6,6 +6,7 @@ import { KEY, mountOffscreen, pinSourceRef, waitFor, type Mounted } from '../lib
 import { llmhostFixture } from '../providers/lib/llmhostFixture.ts'
 import { gridToPng } from '../ui/gridToPng.ts'
 import type { LlmHostQuestion, LlmHostRoad } from '../../src/models/llm-host/index.ts'
+import { cursorLine, hostListPick, hostListRow } from './hostList.ts'
 
 if (!process.env.MERCURY_CONFIG_DIR) throw new Error('A scratch MERCURY_CONFIG_DIR is required')
 delete process.env.MERCURY_HOME
@@ -57,7 +58,11 @@ try {
   const screen = () => mounted?.screen() ?? ''
   const popupHint = ' · change the private recipes file choice in src/models/hosting/recipesFile.ts (rememberPrivateHostRecipesFile, currentPrivateHostRecipes, currentHostRecipes) or its popup steps in src/commands/llmhost/llmhost.tsx (llmHostPopupRequest)'
   const check = (name: string, truth: unknown) => { assert.ok(truth, name + popupHint + '\n' + screen()); checks++; console.log('PASS ' + name) }
-  const step = async (name: string) => assert.ok(await waitFor(() => question?.step === name && screen().includes(question.title.slice(0, 24)), 10000), 'the popup never reached step ' + name + popupHint + '\n' + screen())
+  const step = async (name: string) => assert.ok(await waitFor(() => question?.step === name && (name === 'door-models' ? cursorLine(mounted!) !== '' : screen().includes(question.title.slice(0, 24))), 10000), 'the popup never reached step ' + name + popupHint + '\n' + screen())
+  const list = () => question?.step === 'door-models' ? question.list : undefined
+  const listed = (name: string) => hostListRow(list(), name)
+  const ownRow = (name: string) => listed(name)?.line.startsWith(name + ' · private · ') === true
+  const pick = async (value: string) => assert.ok(await hostListPick(mounted!, list, value), 'the cursor reaches ' + value + ' and ↵ takes it' + popupHint + '\n' + screen())
   const selected = () => mounted!.lines().find(line => line.includes('› ')) ?? ''
   let tracked: { plan: LlmHostQuestion; at: number | null } | undefined
   const select = async (value: string) => {
@@ -102,8 +107,8 @@ try {
     rmSync(choicePath, { force: true })
     mounted = await mountOffscreen(React.createElement(AppStateProvider, {}, React.createElement(ThemeProvider, {}, React.createElement(Box, { flexDirection: 'column', width, height }, React.createElement(SettingsPopupSlot)))), width, height)
     await open()
-    check('private models are absent before choosing a file', !question!.rows!.some(row => row.value === 'Private DeepSeek'))
-    await choose('other'); await step('where')
+    check('private models are absent before choosing a file', listed('Private DeepSeek') === undefined)
+    await pick('other'); await step('where')
     check('More options offers the private file chooser', question!.rows!.some(row => row.value === 'private-recipes' && row.label === 'Private recipes · none · choose a file →'))
     await select('private-recipes'); await capture(width + 'x' + height + '-row-empty', width, height)
     mounted!.push(KEY.enter); await step('door-private-recipes-file')
@@ -123,10 +128,10 @@ try {
     check('validation names the rows and models before saving', question!.found.includes('2 rows') && question!.found.includes('Private DeepSeek') && question!.found.includes('Private Qwen') && !existsSync(choicePath))
     await capture(width + 'x' + height + '-validated', width, height)
     await choose('use'); await step('door-models')
-    check('choosing a file immediately refreshes Which model with private tags', ['Private DeepSeek', 'Private Qwen'].every(name => question!.rows!.some(row => row.value === name && row.label.includes(' · private · '))))
+    check('choosing a file immediately refreshes the list with private tags', ['Private DeepSeek', 'Private Qwen'].every(ownRow))
     await capture(width + 'x' + height + '-result', width, height)
     check('the absolute choice is stored beside bank.json with private permissions', JSON.parse(readFileSync(choicePath, 'utf8')).path === valid && (process.platform === 'win32' || (statSync(choicePath).mode & 0o777) === 0o600))
-    await choose('Private DeepSeek'); await step('door-model')
+    await pick('Private DeepSeek'); await step('door-model')
     check('a private model offers the same chooser with loaded path and count', question!.rows!.some(row => row.value === 'private-recipes' && row.label.includes('my recipes.json') && row.label.endsWith('2 rows · joins the shipped list, its ids first')))
     await select('private-recipes'); await capture(width + 'x' + height + '-row-loaded', width, height)
     mounted!.push(KEY.enter); await step('door-private-recipes-file')
@@ -135,17 +140,17 @@ try {
     check('a bad replacement leaves the previous selection and rows intact', JSON.parse(readFileSync(choicePath, 'utf8')).path === valid && recipes.currentHostRecipes().some(row => row.id === 'private-deepseek'))
     await close()
     await open()
-    check('closing and reopening retains the private models', question!.rows!.some(row => row.value === 'Private DeepSeek' && row.label.includes(' · private · ')))
-    await choose('other'); await step('where'); await select('private-recipes')
+    check('closing and reopening retains the private models', ownRow('Private DeepSeek'))
+    await pick('other'); await step('where'); await select('private-recipes')
     await capture(width + 'x' + height + '-more-loaded', width, height)
     process.env.MERCURY_HOST_RECIPES_FILE = other
     mounted!.push(KEY.enter); await step('door-private-recipes-file')
     check('the candidates include default, environment and saved files', ['host/private-recipes.json', 'other.json', 'my recipes.json'].every(name => question!.found.replaceAll('\\', '/').includes(name)))
     await enterPath(other); await step('door-private-recipes-confirm'); await choose('use'); await step('door-models')
-    check('a different valid file replaces the previous rows immediately', question!.rows!.some(row => row.value === 'Other private model' && row.label.includes(' · private · ')) && !question!.rows!.some(row => row.value === 'Private DeepSeek'))
-    await choose('Other private model'); await step('door-model'); await choose('private-recipes'); await step('door-private-recipes-file')
+    check('a different valid file replaces the previous rows immediately', ownRow('Other private model') && listed('Private DeepSeek') === undefined)
+    await pick('Other private model'); await step('door-model'); await choose('private-recipes'); await step('door-private-recipes-file')
     await enterPath(valid); await step('door-private-recipes-confirm'); await choose('use'); await step('door-models')
-    check('changing the file from a private model returns to refreshed models', question!.rows!.some(row => row.value === 'Private DeepSeek') && !question!.rows!.some(row => row.value === 'Other private model'))
+    check('changing the file from a private model returns to refreshed models', listed('Private DeepSeek') !== undefined && listed('Other private model') === undefined)
     delete process.env.MERCURY_HOST_RECIPES_FILE
     await close(); mounted!.unmount(); mounted = undefined
   }
