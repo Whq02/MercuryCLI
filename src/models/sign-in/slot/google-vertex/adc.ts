@@ -1,4 +1,3 @@
-import { homedir } from 'node:os'
 import { SignInEnded, type Login, type SignInIo } from '../signIn.js'
 import { adcPaths, GOOGLE_TOKEN_HOST, isGoogleTokenHost } from './signIn.js'
 
@@ -15,7 +14,7 @@ export type Minted = { accessToken: string; expiresAtMs: number; tokenHost?: str
 const text = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined)
 
 export function readAdcFile(io: SignInIo): { path: string; file: AdcFile } | undefined {
-  for (const path of adcPaths(io.env, homedir())) {
+  for (const path of adcPaths(io.env, io.home)) {
     const read = io.readFile(path)
     if (read === undefined) continue
     let file: unknown
