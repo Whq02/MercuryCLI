@@ -1,3 +1,4 @@
+import { passedOverAs } from '../../../../platform/errors/passedOver.js'
 import { SignInEnded, type Login, type SignInIo } from '../signIn.js'
 import { adcPaths, GOOGLE_TOKEN_HOST, isGoogleTokenHost } from './signIn.js'
 
@@ -30,7 +31,7 @@ export function readAdcFile(io: SignInIo): { path: string; file: AdcFile } | und
 }
 
 async function granted(answer: Response, where: string): Promise<Grant> {
-  const body = (await answer.json().catch(() => ({}))) as Grant
+  const body = (await answer.json().catch(passedOverAs({}))) as Grant
   if (answer.ok && text(body.access_token) !== undefined) return body
   const error = text(body.error)
   if (error === 'invalid_grant') throw new SignInEnded(`Google ended this sign-in (HTTP ${answer.status}, invalid_grant): ${SIGN_IN_AGAIN}`)
@@ -97,7 +98,7 @@ export async function mintFromFile(read: { path: string; file: AdcFile }, io: Si
       headers: { 'content-type': 'application/json', authorization: `Bearer ${sourceToken}` },
       body: JSON.stringify({ delegates: Array.isArray(file.delegates) ? file.delegates : [], scope: [SCOPE], lifetime: '3600s' }),
     })
-    const body = (await answer.json().catch(() => ({}))) as { accessToken?: unknown; expireTime?: unknown }
+    const body = (await answer.json().catch(passedOverAs({}))) as { accessToken?: unknown; expireTime?: unknown }
     const accessToken = text(body.accessToken)
     if (!answer.ok || accessToken === undefined) throw new Error(`iamcredentials.googleapis.com answered HTTP ${answer.status} and gave no access token for ${target}: check that your account may act as it, then sign in again.`)
     const expires = Date.parse(text(body.expireTime) ?? '')
