@@ -3,7 +3,7 @@ import '../lib/hermetic.ts'
 import { FAKE_BIN, FAKE_SCRIPT, GIB, LINUX_NO_GPU, LINUX_OLD_DRIVER, MAC_16, MAC_32, MAC_32_LOW, MAC_48, QWEN_27B_REPO, QWEN_2B_REPO, QWEN_9B_REPO, RTX_4090, fakeExists, fakeWorld } from './fixtures/world.ts'
 import { FAKE_LIBJPEG_WARNING } from './fixtures/fake-tensorfold.ts'
 import { WIN_NO_LLAMA, cannedAdapterExec } from './fixtures/tstates.ts'
-import { isAdapterEntry } from '../../src/models/tensorfold/adapter/identity.ts'
+import { LLAMACPP_RELEASE, LLAMACPP_RELEASE_ASSETS, isAdapterEntry } from '../../src/models/tensorfold/adapter/identity.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
@@ -101,7 +101,9 @@ section('install plans: Homebrew on a Mac, the verified archive on Linux, the wo
   const win = install.tensorFoldInstallPlan({ platform: 'win32' }, { platform: 'win32' })
   check('Windows without the adapter entry (never a shipped state): no Windows release yet; TensorFold runs on a host', win.kind === 'windows' && win.words === 'no Windows release yet' && win.found === 'nothing served here · TensorFold runs on a host')
   const llama = install.llamaCppInstallPlan({ binary: '/dist/tensorfold-adapter.mjs' }, 'win32', { home: 'C:\\Users\\someone' })
-  check("Windows with the adapter and no llama.cpp: the install row fetches release b12359's win-cpu-x64 zip (25 MB, the measured sha256) into the runtime folder ggufServer.ts reads, through the adapter's install verb", llama.kind === 'llamacpp' && llama.words === 'llama.cpp release b12359 · checksum verified' && llama.commands[0] === 'mercury --tensorfold-adapter install' && llama.commands[1] === 'fetches llama-b12359-bin-win-cpu-x64.zip (25 MB) from github.com/ggml-org/llama.cpp · sha256 837c1655e87d… · into ~\\.local\\share\\mercury-host\\runtime\\llama.cpp\\build\\bin' && llama.found === 'llama.cpp not installed · release b12359 (25 MB) · ↵ installs it' && llama.folder.includes('mercury-host') && llama.folder.endsWith('bin'), JSON.stringify(llama))
+  const pinnedZip = LLAMACPP_RELEASE_ASSETS['win32-x64']
+  const zipSize = `${Math.round(pinnedZip.bytes / 1e6)} MB`
+  check(`Windows with the adapter and no llama.cpp: the install row fetches release ${LLAMACPP_RELEASE.build}'s win-cpu-x64 zip (${zipSize}, the pinned sha256) into the runtime folder ggufServer.ts reads, through the adapter's install verb`, llama.kind === 'llamacpp' && llama.words === `llama.cpp release ${LLAMACPP_RELEASE.build} · checksum verified` && llama.commands[0] === 'mercury --tensorfold-adapter install' && llama.commands[1] === `fetches ${pinnedZip.name} (${zipSize}) from github.com/ggml-org/llama.cpp · sha256 ${pinnedZip.sha256.slice(0, 12)}… · into ~\\.local\\share\\mercury-host\\runtime\\llama.cpp\\build\\bin` && llama.found === `llama.cpp not installed · release ${LLAMACPP_RELEASE.build} (${zipSize}) · ↵ installs it` && llama.folder.includes('mercury-host') && llama.folder.endsWith('bin'), JSON.stringify(llama))
   const llamaRuns = install.installRuns(llama)
   check('its one run is the adapter entry under process.execPath with the install verb, no shell', llamaRuns.length === 1 && llamaRuns[0]!.command === process.execPath && llamaRuns[0]!.args.join(' ') === '/dist/tensorfold-adapter.mjs --tensorfold-adapter install', JSON.stringify(llamaRuns))
   const brewRun = await install.installTensorFold(brew, () => undefined, { spawnImpl: ((command: string, args: string[]) => { throw new Error(`refused ${command} ${args.join(' ')}`) }) as never })

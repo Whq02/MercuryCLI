@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
-import { LLAMACPP_RELEASE, LLAMACPP_RUNTIME_BIN, LLAMACPP_WINDOWS_CPU_ASSET } from './adapter/identity.js'
+import { LLAMACPP_RELEASE, LLAMACPP_RELEASE_ASSETS, LLAMACPP_RUNTIME_BIN } from './adapter/identity.js'
 import type { TensorFoldEngine } from './contracts.js'
 import { TENSORFOLD_RUNTIME_FOLDER, engineServedByAdapter, executable, tensorFoldCommand, tensorFoldCommandWords, type TensorFoldEngineFound } from './engine.js'
 import type { TensorFoldMachineTruth } from './fit.js'
@@ -72,7 +72,7 @@ export function adapterNeedsLlamaCpp(engine: TensorFoldEngine | TensorFoldEngine
 }
 
 export function llamaCppInstallPlan(engine: Pick<TensorFoldEngine, 'binary'>, platform: NodeJS.Platform, io: Pick<InstallIo, 'home'> = {}): TensorFoldInstallPlan {
-  const asset = LLAMACPP_WINDOWS_CPU_ASSET
+  const asset = LLAMACPP_RELEASE_ASSETS['win32-x64']
   const folder = join(io.home ?? homedir(), ...LLAMACPP_RUNTIME_BIN)
   return {
     kind: 'llamacpp',
