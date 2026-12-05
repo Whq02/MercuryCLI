@@ -6,7 +6,7 @@ import { META_LOGIN_FAMILY_LABEL } from '../../../models/sign-in/flow-cards/logi
 import { DEVIN_HEADLESS_WORDS } from '../../../models/roads/devin/devinLogin.js';
 import { clampText, DETAIL_W } from './facts.js';
 import { receiptPaneLines, signedInStatusWayOut, maskedDraftLine, anthropicFlowLegendOf, anthropicFlowStatusOf, anthropicFlowPaneLines, wrapHard } from './anthropicLines.js';
-import { keyPromptPaneLines, type FaceKeyLegId, type LoginsPickId, keyLegTitle, loginsPickPaneLines } from './pickLines.js';
+import { keyPromptPaneLines, type FaceKeyLegId, type KeyPageAsk, type LoginsPickId, keyLegTitle, loginsPickPaneLines } from './pickLines.js';
 import { ENDPOINT_ACTION_ROWS, ENDPOINT_REMOVE_ROWS, UNNAMED_CONFIRM_ROWS, addEndpointHeading, addEndpointInfoLines, addEndpointPrompt, endpointRemoveLine, hostAddressRows, hostCardLines, hostCardPicksAddress, hostCardPrompt, type AddEndpointState, type HostCardState } from '../../../models/sign-in/flow-cards/compatCardWords.js';
 import { keyHostById } from '../../../models/hosts/keyHost.js';
 import { ADD_ENDPOINT_TITLE, hostRowLabel } from '../../../models/sign-in/flow-cards/loginFamilyRows.js';
@@ -226,7 +226,7 @@ function signInCardNotice(state: SignInCardStateV1, draft: string): string {
 export type LoginsFlowPaneV1 =
   | { kind: 'anthropic'; snap: AnthropicLoginSnapshot; draftLen: number; backToPicker?: boolean }
   | { kind: 'pick'; pick: LoginsPickId; pickSel: number }
-  | { kind: 'key'; leg: FaceKeyLegId; note: string | null; draftLen: number; storing: boolean; opened?: GeminiGuideOpenState }
+  | { kind: 'key'; leg: FaceKeyLegId; note: string | null; draftLen: number; storing: boolean; opened?: GeminiGuideOpenState; page?: KeyPageAsk }
   | { kind: 'device'; device: DeviceWaitStateV1; nowMs: number }
   | { kind: 'handles'; handles: HandlesWaitStateV1; draftLen: number }
   | { kind: 'opdevice'; opdevice: OpenaiDeviceStateV1 }
@@ -440,7 +440,7 @@ export function loginsFlowPaneLines(pane: LoginsFlowPaneV1, width = DETAIL_W): s
     case 'pick':
       return loginsPickPaneLines(pane.pick, pane.pickSel);
     case 'key':
-      return keyPromptPaneLines(pane.leg, pane.note, pane.draftLen, pane.storing, pane.opened);
+      return keyPromptPaneLines(pane.leg, pane.note, pane.draftLen, pane.storing, pane.opened, pane.page);
     case 'device':
       return deviceWaitPaneLines(pane.device, pane.nowMs, width);
     case 'handles':
@@ -465,7 +465,7 @@ export function loginsFlowPaneLines(pane: LoginsFlowPaneV1, width = DETAIL_W): s
 export type OpenFlowState =
   | { kind: 'anthropic' }
   | { kind: 'pick'; pick: LoginsPickId }
-  | { kind: 'key'; leg: FaceKeyLegId; note: string | null; storing: boolean; opened?: GeminiGuideOpenState }
+  | { kind: 'key'; leg: FaceKeyLegId; note: string | null; storing: boolean; opened?: GeminiGuideOpenState; page?: KeyPageAsk }
   | { kind: 'device'; device: DeviceWaitStateV1 }
   | { kind: 'handles'; handles: HandlesWaitStateV1 }
   | { kind: 'opdevice'; opdevice: OpenaiDeviceStateV1 }

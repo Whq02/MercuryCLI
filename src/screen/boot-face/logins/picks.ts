@@ -11,6 +11,7 @@ import type { LoginsFlowContext } from './context.js';
 import { offeredSignIn } from '../../../models/sign-in/slot/rows.js';
 import { startSignInCardOf } from './runs.js';
 import { showHostCard } from './flowKeys.js';
+import { showKeyLeg } from './keyLegs.js';
 
 export function openFlowOf(ctx: LoginsFlowContext, arm: LoginsArmV1): void {
   const { xaiApiReceipt, mistralApiReceipt, setFlow, setNotice, setDraft, openPick } = ctx;
@@ -49,7 +50,7 @@ export function openFlowOf(ctx: LoginsFlowContext, arm: LoginsArmV1): void {
       return;
     case 'mistral':
       mistralApiReceipt.current = 'Mistral API key kept.';
-      setFlow({ kind: 'key', leg: 'mistral', note: null, storing: false });
+      showKeyLeg(ctx, 'mistral');
       return;
     case 'nous':
       openPick('nous');
@@ -58,29 +59,29 @@ export function openFlowOf(ctx: LoginsFlowContext, arm: LoginsArmV1): void {
       openPick('orcarouter');
       return;
     case 'zen':
-      setFlow({ kind: 'key', leg: 'zen', note: null, storing: false });
+      showKeyLeg(ctx, 'zen');
       return;
     case 'minimax':
     case 'together':
     case 'cohere':
     case 'groq':
     case 'melious':
-      setFlow({ kind: 'key', leg: arm.row.value, note: null, storing: false });
+      showKeyLeg(ctx, arm.row.value);
       return;
     case 'cerebras':
-      setFlow({ kind: 'key', leg: 'cerebras', note: null, storing: false });
+      showKeyLeg(ctx, 'cerebras');
       return;
     case 'fireworks':
-      setFlow({ kind: 'key', leg: 'fireworks', note: null, storing: false });
+      showKeyLeg(ctx, 'fireworks');
       return;
     case 'qwen':
-      setFlow({ kind: 'key', leg: 'qwen', note: null, storing: false });
+      showKeyLeg(ctx, 'qwen');
       return;
     case 'bedrock':
-      setFlow({ kind: 'key', leg: 'bedrock', note: null, storing: false });
+      showKeyLeg(ctx, 'bedrock');
       return;
     case 'deepseek':
-      setFlow({ kind: 'key', leg: 'deepseek', note: null, storing: false });
+      showKeyLeg(ctx, 'deepseek');
       return;
     case 'xai':
       xaiApiReceipt.current = 'xAI API key kept.';
@@ -118,7 +119,7 @@ export function resolvePickOf(ctx: LoginsFlowContext, pick: LoginsPickId, value:
   switch (pick) {
     case 'anthropic':
       if (value === 'key') {
-        setFlow({ kind: 'key', leg: 'anthropic-key', note: null, storing: false });
+        showKeyLeg(ctx, 'anthropic-key');
         return;
       }
       setFlow({ kind: 'anthropic' });
@@ -126,19 +127,19 @@ export function resolvePickOf(ctx: LoginsFlowContext, pick: LoginsPickId, value:
       model.start(value === 'claudeai');
       return;
     case 'xai':
-      if (value === 'key') setFlow({ kind: 'key', leg: 'xai', note: null, storing: false });
+      if (value === 'key') showKeyLeg(ctx, 'xai');
       else startDeviceRun('xai');
       return;
     case 'nous':
-      if (value === 'key') setFlow({ kind: 'key', leg: 'nous', note: null, storing: false });
+      if (value === 'key') showKeyLeg(ctx, 'nous');
       else startDeviceRun('nous');
       return;
     case 'orcarouter':
-      if (value === 'key') setFlow({ kind: 'key', leg: 'orcarouter', note: null, storing: false });
+      if (value === 'key') showKeyLeg(ctx, 'orcarouter');
       else startDeviceRun('orcarouter');
       return;
     case 'devin':
-      if (value === 'key') setFlow({ kind: 'key', leg: 'devin-key', note: null, storing: false });
+      if (value === 'key') showKeyLeg(ctx, 'devin-key');
       else startHandlesRun(value === 'browser' ? 'devin-browser' : 'devin-headless');
       return;
     case 'meta':
@@ -146,29 +147,29 @@ export function resolvePickOf(ctx: LoginsFlowContext, pick: LoginsPickId, value:
         setFlow({ kind: 'receipt', ...activateMetaSource(value === 'key' ? 'api-key' : 'muse-code') });
         return;
       }
-      if (value === 'key') setFlow({ kind: 'key', leg: 'meta', note: null, storing: false });
+      if (value === 'key') showKeyLeg(ctx, 'meta');
       else startDeviceRun('meta');
       return;
     case 'openai':
       if (value === 'key') {
-        setFlow({ kind: 'key', leg: 'openai-key', note: null, storing: false });
+        showKeyLeg(ctx, 'openai-key');
         return;
       }
       startHandlesRun('openai-browser');
       return;
     case 'zai':
-      setFlow({ kind: 'key', leg: value === 'coding' ? 'zai-coding' : 'zai-general', note: null, storing: false });
+      showKeyLeg(ctx, value === 'coding' ? 'zai-coding' : 'zai-general');
       return;
     case 'moonshot':
       if (value === 'key') {
-        setFlow({ kind: 'key', leg: 'moonshot-key', note: null, storing: false });
+        showKeyLeg(ctx, 'moonshot-key');
         return;
       }
       openPick('kimi-region', moonshotStoredRegion() === 'mainland-cn' ? 1 : 0);
       return;
     case 'huggingface':
       if (value === 'token') {
-        setFlow({ kind: 'key', leg: 'hf-token', note: null, storing: false });
+        showKeyLeg(ctx, 'hf-token');
         return;
       }
       startDeviceRun('huggingface');
@@ -178,7 +179,7 @@ export function resolvePickOf(ctx: LoginsFlowContext, pick: LoginsPickId, value:
       return;
     case 'openrouter':
       if (value === 'key') {
-        setFlow({ kind: 'key', leg: 'openrouter-key', note: null, storing: false });
+        showKeyLeg(ctx, 'openrouter-key');
         return;
       }
       startHandlesRun(value === 'browser' ? 'openrouter-browser' : 'openrouter-headless');

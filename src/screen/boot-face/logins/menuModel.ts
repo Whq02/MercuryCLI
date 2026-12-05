@@ -106,7 +106,7 @@ export function loginsFlowPaneOf(flow: OpenFlowState, model: ReturnType<typeof u
       : flow.kind === 'pick'
         ? { kind: 'pick' as const, pick: flow.pick, pickSel: pickList.selectedIndex }
         : flow.kind === 'key'
-          ? { kind: 'key' as const, leg: flow.leg, note: flow.note, draftLen: draft.length, storing: flow.storing, ...(flow.opened ? { opened: flow.opened } : {}) }
+          ? { kind: 'key' as const, leg: flow.leg, note: flow.note, draftLen: draft.length, storing: flow.storing, ...(flow.opened ? { opened: flow.opened } : {}), ...(flow.page ? { page: flow.page } : {}) }
           : flow.kind === 'device'
             ? { kind: 'device' as const, device: flow.device, nowMs: Date.now() }
             : flow.kind === 'handles'

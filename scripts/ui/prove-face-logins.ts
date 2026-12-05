@@ -659,7 +659,7 @@ t.section('§7 — THE KEY FAMILIES (A5: picks · the one guard spelling · driv
   t.check('the pick/key/receipt legends name only the moves that exist', loginsFlowLegendOf({ kind: 'pick', pick: 'anthropic', pickSel: 0 }) === '↑↓ move · ↵ pick · esc back' && loginsFlowStatusOf({ kind: 'pick', pick: 'anthropic', pickSel: 0 }) === 'Anthropic — subscription or usage-based billing' && loginsFlowLegendOf({ kind: 'key', leg: 'deepseek', note: null, draftLen: 0, storing: false }) === '↵ store key · esc back' && loginsFlowLegendOf({ kind: 'key', leg: 'deepseek', note: null, draftLen: 0, storing: true }) === 'checking…' && loginsFlowLegendOf({ kind: 'receipt', receipt: 'r', ok: true }) === '↵ done')
   t.check('the status words track the sub-view', loginsFlowStatusOf({ kind: 'pick', pick: 'zai', pickSel: 0 }) === 'which Z.AI key is this?' && loginsFlowStatusOf({ kind: 'receipt', receipt: 'r', ok: false }) === 'not connected — ↵ returns to the roster')
 
-  const xaiPane = keyPromptPaneLines('xai', null, 6, false)
+  const xaiPane = keyPromptPaneLines('xai', null, 6, false, undefined, 'asked')
   t.check('the xAI key leg mirrors the DeepSeek one: the title, the key page line, the store words, the management step it names and the way out', xaiPane[0] === 'xAI API key' && xaiPane.join(' ').includes('API key: console.x.ai — sign in, API Keys, create, paste it here.') && xaiPane.join(' ').includes('XAI_API_KEY wins.') && xaiPane.join(' ').includes('management key follows for /usage.') && xaiPane[xaiPane.length - 1] === '↵ stores · empty keeps existing · esc back')
 }
 

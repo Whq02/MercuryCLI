@@ -5,7 +5,7 @@ import TextInput from '../../../screen/composer/text-input/TextInput.js'
 import { useMercuryTokens } from '../../../screen/widgets/useMercuryTokens.js'
 import { storeGroqApiKeyLogin } from './groqLogin.js'
 import { keyPasteGuardNote } from '../../../screen/widgets/faces/keyPasteGuards.js'
-import { keyPageLine } from '../../sign-in/flow-cards/loginFamilyRows.js'
+import { useKeyPageLine } from '../../sign-in/flow-cards/keyPage.js'
 import { KeyCardTitle } from '../../sign-in/flow-cards/KeyCardTitle.js'
 import { usePopupCompact } from '../../../screen/overlays/popupFormContext.js'
 
@@ -18,6 +18,7 @@ export function GroqConnect({ onResult, onBack }: {
 }): React.ReactNode {
   const tokens = useMercuryTokens()
   const { compact } = usePopupCompact()
+  const pageLine = useKeyPageLine('groq')
   const [value, setValue] = useState('')
   const [cursor, setCursor] = useState(0)
   const [note, setNote] = useState<string | null>(null)
@@ -38,7 +39,7 @@ export function GroqConnect({ onResult, onBack }: {
   return (
     <Box flexDirection="column" gap={compact ? 0 : 1} paddingX={compact ? 0 : 1}>
       <KeyCardTitle family="groq" short="Groq key">Connect Groq — API key</KeyCardTitle>
-      {compact ? null : <Text>{keyPageLine('groq')}</Text>}
+      {compact ? null : <Text>{pageLine}</Text>}
       {compact ? null : <Text>{GROQ_CONNECT_BILLING_LINE}</Text>}
       {compact ? null : <Text>{GROQ_CONNECT_STORE_LINE}</Text>}
       <Box>
