@@ -7,6 +7,8 @@ import { KEY, mountOffscreen, waitFor, type Mounted } from '../lib/settingsPopup
 import { llmhostFixture } from '../providers/lib/llmhostFixture.ts'
 import { runpodFixture, fakeSshRunner, liveCatalogue } from './runpodFixture.mjs'
 import { gridToPng } from '../ui/gridToPng.ts'
+import { cursorLine, hostListAction, hostListPick, hostListSettled, hostListShown } from './hostList.ts'
+import type { LlmHostQuestion, LlmHostRoad } from '../../src/models/llm-host/index.ts'
 
 if (!process.env.MERCURY_CONFIG_DIR) throw new Error('A scratch MERCURY_CONFIG_DIR is required')
 const option = (name: string): string | undefined => { const at = process.argv.indexOf(name); return at < 0 ? undefined : process.argv[at + 1] }
@@ -56,13 +58,15 @@ try {
   const watchRecord = (id: string, extra: Record<string, unknown> = {}) => queueHostWatch({ id, name: 'GLM-5.3-Flash · UD-Q4_K_XL', recipe: 'glm53-flash-gguf-b300', price: 8.99, maxPrice: 8.99, pollIntervalMs: 25, startedAt: new Date().toISOString(), status: 'WATCHING', sessionId: 'rental-session', workspace: process.cwd(), sshKey: join(hostDirectory(), 'keys', 'id_ed25519'), apiBaseUrl: rp.baseUrl, ...extra })
   const stockNow = () => { rp.state.noStock = false; rp.state.stockAfterReads = rp.state.catalogReads }
   const terminate = async (id: string) => { await stopHostSetup(id); await api.terminate(id); removeHostRecord(id) }
-  const open = () => popup.openSettingsPopup(llmHostPopupRequest(road))
+  let question: LlmHostQuestion | undefined
+  const observed: LlmHostRoad = (ask, emit, signal) => road(asked => { question = asked; return ask(asked) }, emit, signal)
+  const open = () => popup.openSettingsPopup(llmHostPopupRequest(observed))
   open()
   mounted = await mountOffscreen(React.createElement(AppStateProvider, {}, React.createElement(ThemeProvider, {}, React.createElement(Box, { flexDirection: 'column', width: 120, height: 44 }, React.createElement(SettingsPopupSlot)))), 120, 44)
   const m = mounted
   const until = async (needle: string) => assert.ok(await waitFor(() => m.screen().includes(needle), 15_000), 'screen reaches ' + needle + '\n' + m.screen())
   const heading = async (needle: string) => {
-    if (needle === 'Where should the model run?') { await until('Which model?'); await choose('More options →') }
+    if (needle === 'Where should the model run?') { assert.ok(await hostListShown(m), 'the grouped list opens\n' + m.screen()); assert.ok(await hostListAction(m, 'MORE', 'More options →'), 'MORE offers More options →\n' + m.screen()) }
     assert.ok(await waitFor(() => m.lines().slice(0, 10).join(' ').includes(needle), 15_000), 'active question reaches ' + needle + '\n' + m.screen())
   }
   const selected = () => m.lines().find(line => line.includes('› ')) ?? ''
@@ -98,43 +102,40 @@ try {
   const rent = async () => { open(); await heading('Where should the model run?'); await choose('Rent a GPU'); await text('Optional spending budget', '70'); await heading('Choose a model · live Runpod stock') }
 
   const distinctModels = [...new Set(HOST_RECIPES.map(row => row.label.split(' · ')[0]!))]
-  await heading('Which model?')
-  await choose('Qwen3.8-27B'); await heading('Qwen3.8-27B'); await choose('Connect Runpod')
+  const runpod = () => question?.list?.groups.find(group => group.id === 'host:runpod')
+  const firstUnder = (name: string): string => { const lines = m.lines(); return lines[lines.findIndex(line => line.includes(name + ' ·')) + 1] ?? '' }
+  assert.ok(await hostListShown(m), 'the grouped list opens\n' + m.screen())
+  assert.ok(await hostListPick(m, () => question?.list, 'Qwen3.8-27B'), 'MODELS offers Qwen3.8-27B\n' + m.screen()); await heading('Qwen3.8-27B'); await choose('Connect Runpod')
   await until('Runpod API key'); m.push(rp.key); await until('********'); m.push(KEY.enter)
   await heading('Qwen3.8-27B'); await choose('Back to models')
-  await heading('Which model?')
+  assert.ok(await waitFor(() => question?.step === 'door-models' && hostListSettled(question.list) && (runpod()?.rows.length ?? 0) > 0, 15_000) && await hostListShown(m), 'RUNPOD reads its stock\n' + m.screen())
   capture('01-model-list')
 
-  const modelLabel = (name: string) => name.padEnd(Math.max(...distinctModels.map(name => name.length))) + ' · '
-  const openingLine = selected()
-  const plain = (line: string) => line.replace(/^\s*│\s*›?\s*/, '').replace(/\s*[↑↓]?\s*│?\s*$/, '')
-  const pages = [m.screen()]
-  for (let n = 0, last = selected(); n < distinctModels.length + 8; n++) { m.push(KEY.down); if (!await waitFor(() => selected() !== last, 3000)) break; last = selected(); pages.push(m.screen()) }
-  for (let n = 0; n < distinctModels.length + 8 && selected() !== openingLine; n++) { const before = selected(); m.push(KEY.up); assert.ok(await waitFor(() => selected() !== before, 3000), 'the cursor returns to the opening row\n' + m.screen()) }
-  const listText = pages.join('\n')
-  const modelLines = [...new Set(pages.flatMap(page => page.split('\n')).filter(line => distinctModels.some(name => line.includes(modelLabel(name)))).map(plain))]
-  check('model list shows one row per distinct model across recipes', modelLines.length === distinctModels.length && distinctModels.every(name => modelLines.filter(line => line.includes(modelLabel(name))).length === 1) && selected() === openingLine)
-  check('model rows show cheapest in-stock price or no stock now', listText.includes(modelLabel('Nemotron 3.5 Super VL 120B') + 'Runpod 1× RTX PRO 6000 · $2.49/hr · in stock') && listText.includes(modelLabel('Qwen3.8-27B') + 'Runpod 1× RTX PRO 6000 · $2.49/hr · in stock') && listText.includes(modelLabel('GLM-5.3-Flash') + 'no stock on Runpod · watch →'))
-  check('model rows omit verification stamps', modelLines.every(line => !/ · (measured|documented|community|unverified)\b/.test(line)))
+  const rows = runpod()!.rows
+  check('model list shows one row per distinct model across recipes', rows.length === distinctModels.length && distinctModels.every(name => rows.filter(row => row.name === name).length === 1) && firstUnder('RUNPOD').includes(rows[0]!.name))
+  check('model rows show cheapest in-stock price or no stock now', ['Nemotron 3.5 Super VL 120B', 'Qwen3.8-27B'].every(name => rows.some(row => row.name === name && row.needs.startsWith('1× RTX PRO 6000') && row.price === '$2.49/hr' && !row.dim)) && rows.some(row => row.name === 'GLM-5.3-Flash' && row.dim && row.weights === 'out of stock' && row.price === '' && row.line.includes('out of stock now')))
+  check('model rows omit verification stamps', rows.every(row => ![row.line, row.needs, row.weights, row.price].some(text => /\b(measured|documented|community|unverified)\b/.test(text))))
   check('stocked models sort before no-stock models and by price, whatever their stamp (the stamp only breaks ties)', (() => {
-    const prices = modelLines.map(line => line.includes('no stock') ? Infinity : Number(/\$([\d.]+)\/hr/.exec(line)![1]))
+    const prices = rows.map(row => row.dim ? Infinity : Number(/\$([\d.]+)\/hr/.exec(row.price)![1]))
     return prices.every((price, index) => !index || price >= prices[index - 1]!)
   })())
-  check('cursor starts on the cheapest model in stock (a TensorFold starting point on the in-stock A100 at $1.79)', selected().includes('in stock') && selected().includes('$1.79/hr') && selected().includes('on TensorFold'))
-  check('the suggested model remains selected without cursor narration', selected().length > 0 && !m.screen().includes('the cursor starts on a suggestion'))
+  check('cursor starts on the cheapest model in stock (a TensorFold starting point on the in-stock A100 at $1.79)', !rows[0]!.dim && rows[0]!.price === '$1.79/hr' && cursorLine(m).includes('$1.79/hr') && cursorLine(m).includes('on TensorFold'))
+  check('the suggested model remains selected without cursor narration', cursorLine(m).length > 0 && !m.screen().includes('the cursor starts on a suggestion'))
 
   rp.state.customGpus = [
     { ...liveCatalogue.gpus.find((g: any) => g.id === 'NVIDIA H200'), availability: 'HIGH', price: { secure: 5.29 } },
     { ...liveCatalogue.gpus.find((g: any) => g.id === 'NVIDIA B300 SXM6 AC'), availability: 'LOW', price: { secure: 8.99 } },
   ]
-  await choose('Refresh stock and prices')
+  m.push('\u0015')
   await until('$5.29/hr')
-  check('refresh keeps the design order: the cheapest model in stock leads, whatever its stamp', selected().includes('in stock') && selected().includes('$5.29/hr') && m.screen().includes('$8.99/hr'))
+  assert.ok(await waitFor(() => hostListSettled(question?.list) && runpod()?.rows[0]?.price === '$5.29/hr', 15_000), 'RUNPOD reads its stock again\n' + m.screen())
+  check('refresh keeps the design order: the cheapest model in stock leads, whatever its stamp', !runpod()!.rows[0]!.dim && firstUnder('RUNPOD').includes('$5.29/hr') && runpod()!.rows.some(row => !row.dim && row.price === '$8.99/hr'))
   rp.state.customGpus = null
-  await choose('Refresh stock and prices')
+  m.push('\u0015')
   await until('$2.49/hr')
+  assert.ok(await waitFor(() => hostListSettled(question?.list) && runpod()!.rows.some(row => row.name === 'Qwen3.8-27B' && row.price === '$2.49/hr'), 15_000), 'RUNPOD reads its stock again\n' + m.screen())
 
-  await choose('Qwen3.8-27B'); await heading('Qwen3.8-27B'); await choose('Rent · Runpod')
+  assert.ok(await hostListPick(m, () => question?.list, runpod()!.rows.find(row => row.name === 'Qwen3.8-27B')!.value), 'RUNPOD offers Qwen3.8-27B\n' + m.screen()); await heading('Qwen3.8-27B'); await choose('Rent · Runpod')
   await heading('Confirm the hourly price')
   await until('1× RTX PRO 6000 · $2.49/hr')
   check('the model’s WHERE row opens confirm with the chosen shape named', !m.screen().includes('Choose a GPU shape') && m.screen().includes('1× RTX PRO 6000'))
