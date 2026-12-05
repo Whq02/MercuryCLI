@@ -10,6 +10,7 @@ import { runpodFixture, fakeSshRunner } from './runpodFixture.mjs'
 import { hfFixture } from './hfFixture.mjs'
 import { hfEndpointsFixture } from './hfEndpointsFixture.mjs'
 import { gridToPng } from '../ui/gridToPng.ts'
+import { hostListPick, hostListShown, modelScreenSettled, unsettled } from './hostList.ts'
 import type { LlmHostQuestion } from '../../src/models/llm-host/index.ts'
 
 pinSourceRef()
@@ -100,6 +101,7 @@ try {
     let failure: unknown
     const ask = async (question: LlmHostQuestion): Promise<string | null> => {
       questions.push(question)
+      if (question.step === 'door-model' && !modelScreenSettled(question)) return unsettled()
       try {
         const at = queue.findIndex(([step]) => step === question.step)
         if (at < 0) {
@@ -331,7 +333,7 @@ try {
   }
   const popupCreates = rp.state.creates
   popup.openSettingsPopup(llmHostPopupRequest((ask, emit, signal) => road(plan => { question = plan; return ask(plan) }, emit, signal)))
-  await step('door-models'); await choose('Source fixture'); await step('door-model'); await choose(rentRow(question!, 'Runpod')); await step('rent-confirm')
+  assert.ok(await hostListShown(mounted!), 'the grouped list opens\n' + screen()); assert.ok(await hostListPick(mounted!, () => question?.step === 'door-models' ? question.list : undefined, 'open:runpod:source-fixture'), 'RUNPOD offers Source fixture\n' + screen()); await step('door-model'); assert.ok(await waitFor(() => question!.rows?.some(row => row.label.startsWith('Rent · Runpod')) === true, 15000), 'the model screen offers Runpod once its stock answers\n' + screen()); await choose(rentRow(question!, 'Runpod')); await step('rent-confirm')
   check('the popup confirmation shows the Weights row', screen().includes('Weights:'))
   await capture('01-confirm-default')
   await choose(weightsRow(question!).value); await step('weights-source')
