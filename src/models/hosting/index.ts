@@ -548,7 +548,7 @@ function hostRoadControls(run: HostRoadRun, { options, ask, emit, lifetimeSignal
   const paidSummary = (pods: readonly VendorPod[]): string => HOST_VENDORS.filter(id => vendorKey(id)).map(id => {
     const label = vendorLabel(id)
     const count = pods.filter(row => row.vendor === id).length
-    return label + ': ' + (run.listErrors.includes(label) ? 'unread' : count ? count + (id === 'huggingface' ? ' endpoints' : id === 'runpod' ? ' pods' : ' instances') : id === 'vast' || id === 'lambda' ? 'no instances' : id === 'huggingface' ? 'no endpoints' : 'none')
+    return label + ': ' + (run.listErrors.includes(label) ? 'unread' : count ? count + ' ' + vendorResourceWord(id).split(' ').at(-1) + (count === 1 ? '' : 's') : id === 'vast' || id === 'lambda' ? 'no instances' : id === 'huggingface' ? 'no endpoints' : 'none')
   }).join(' · ') || 'No vendors connected; connect a vendor to read its account.'
   const resumeLabel = (): string => (run.pod?.status === 'EXITED' ? run.api?.controlWords?.(run.pod).wake.row : undefined) ?? (run.api?.capabilities.managed ? 'Resume endpoint' : 'Resume setup')
   const canResume = (): boolean => Boolean(run.api?.capabilities.managed && run.pod?.status === 'EXITED' || run.record && !run.record.externalJob && !hostJobRunning(run.record) && run.pod?.status === 'RUNNING')
