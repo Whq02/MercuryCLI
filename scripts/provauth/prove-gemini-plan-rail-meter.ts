@@ -64,7 +64,7 @@ const googleServer = Bun.serve({
       serial += 1
       return Response.json({ access_token: `ya29.plan-${serial}`, refresh_token: `1//refresh-${serial}`, expires_in: 3600, scope: 'x', token_type: 'Bearer' })
     }
-    if (url.pathname.startsWith('/oauth2/v1/userinfo')) return Response.json({ email: 'plan@example.invalid', verified_email: true })
+    if (url.pathname === '/oauth2/v2/userinfo') return Response.json({ email: 'plan@example.invalid', verified_email: true })
     return new Response('not found', { status: 404 })
   },
 })
