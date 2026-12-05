@@ -16,7 +16,7 @@ import { tensorFoldHasNativeEngine } from '../../platform/host-os/tensorfold.js'
 import { isCopyeditModel } from '../../tools/copyedit/engines/table.js'
 import { GGUF_CACHE_WORDS, ggufFitRowWords, ggufWindowWords, readGgufMachine, type GgufMachine } from './ggufFit.js'
 import { foundGgufs, GGUF_FOUND_WORDS } from './ggufFound.js'
-import { folderGgufModel, ggufLocalRecipe, ggufModelName, ggufPlanOf, ggufRowName, hubGgufModel, listGgufModels, localGgufHeaders, type GgufModel, type GgufSizing } from './ggufModels.js'
+import { folderGgufModel, ggufDraftHeadOnly, ggufLocalRecipe, ggufModelName, ggufPlanOf, ggufRowName, hubGgufModel, listGgufModels, localGgufHeaders, type GgufModel, type GgufSizing } from './ggufModels.js'
 import type { GgufPick, GgufSetupIo } from './ggufRoad.js'
 import { availableGgufMemory, GGUF_IDLE_SECONDS } from './ggufServer.js'
 import { ggufServiceOf, rememberedServers, rememberServerAddress } from './ggufServers.js'
@@ -70,7 +70,8 @@ function sizing(headers: GgufModel['headers'], setup: SetupMachine, io: { totalM
   return { machineBytes: io.totalMemoryBytes, platform: io.platform, machine: setup.machine, ...(build !== undefined ? { build } : {}) }
 }
 
-function ggufRow(id: string, group: SetupGroup, model: GgufModel, act: SetupAct, enter: string, machineBytes: number, platform: NodeJS.Platform): SetupRow {
+function ggufRow(id: string, group: SetupGroup, model: GgufModel, act: SetupAct, enter: string, machineBytes: number, platform: NodeJS.Platform): SetupRow | undefined {
+  if (ggufDraftHeadOnly(model.headers ?? [])) return undefined
   const name = ggufRowName(model.recipe)
   const size = bytesWords(model.recipe.weightsGb * 1e9)
   const plan = ggufPlanOf(model)
@@ -115,14 +116,21 @@ export async function readSetupBank(setup: SetupMachine, seam: GgufSetupIo = {})
     }
   }
   const rows: SetupRow[] = []
+  const shown: { recipe: HostRecipe }[] = []
   const banked = bankedHostRecipes(folder).filter(row => row.engine === 'llamacpp' && row.weightFile !== undefined && !isCopyeditModel(row.model) && bankState(row, folder).banked)
-  for (const recipe of banked) rows.push({ ...ggufRow(`bank:${recipe.id}`, 'bank', await sized(recipe, bankState(recipe, folder).path!), { kind: 'gguf', pick: { kind: 'bank', recipe } }, 'serve', io.totalMemoryBytes, io.platform), selects: sessionIds(ggufModelName(recipe), 'llamacpp') })
-  const found = foundGgufs(folder)
-  for (const one of found) {
-    const row = ggufRow(`found:${one.recipe.id}`, 'bank', await sized(one.recipe, one.directory), { kind: 'gguf', pick: { kind: 'found', found: one } }, 'serve', io.totalMemoryBytes, io.platform)
-    rows.push({ ...row, tag: `${row.tag} · ${GGUF_FOUND_WORDS}`, selects: sessionIds(ggufModelName(one.recipe), 'llamacpp') })
+  for (const recipe of banked) {
+    const row = ggufRow(`bank:${recipe.id}`, 'bank', await sized(recipe, bankState(recipe, folder).path!), { kind: 'gguf', pick: { kind: 'bank', recipe } }, 'serve', io.totalMemoryBytes, io.platform)
+    if (row === undefined) continue
+    rows.push({ ...row, selects: sessionIds(ggufModelName(recipe), 'llamacpp') })
+    shown.push({ recipe })
   }
-  const bytes = sum(banked.map(recipe => ({ recipe }))) + sum(found)
+  for (const one of foundGgufs(folder)) {
+    const row = ggufRow(`found:${one.recipe.id}`, 'bank', await sized(one.recipe, one.directory), { kind: 'gguf', pick: { kind: 'found', found: one } }, 'serve', io.totalMemoryBytes, io.platform)
+    if (row === undefined) continue
+    rows.push({ ...row, tag: `${row.tag} · ${GGUF_FOUND_WORDS}`, selects: sessionIds(ggufModelName(one.recipe), 'llamacpp') })
+    shown.push(one)
+  }
+  const bytes = sum(shown)
   return { heading: { group: 'bank', status: `${shortFolder(folder)} · ${rows.length} model${rows.length === 1 ? '' : 's'}${bytes > 0 ? ' · ' + bytesWords(bytes) : ''}` }, rows: [...rows, folderRow] }
 }
 
@@ -167,7 +175,7 @@ export async function readSetupHub(setup: SetupMachine, seam: GgufSetupIo = {}):
   const token = huggingFaceTokenRead()
   const signedIn = token.state === 'ok' ? 'signed in' : token.state === 'unread' ? huggingFaceTokenUnreadWords(token.error) : 'not signed in'
   const { models, said } = await pinnedSuggestions(setup, seam)
-  const rows = models.filter(model => model.error === undefined && ggufPlanOf(model)?.fits === true).map(model => ggufRow(`hub:${model.recipe.id}`, 'hub', model, { kind: 'gguf', pick: { kind: 'hub', repo: model.recipe.model, revision: model.recipe.weightManifest!.revision, model, projectors: [] } }, 'pull', io.totalMemoryBytes, io.platform))
+  const rows = models.filter(model => model.error === undefined && ggufPlanOf(model)?.fits === true).flatMap(model => ggufRow(`hub:${model.recipe.id}`, 'hub', model, { kind: 'gguf', pick: { kind: 'hub', repo: model.recipe.model, revision: model.recipe.weightManifest!.revision, model, projectors: [] } }, 'pull', io.totalMemoryBytes, io.platform) ?? [])
   return { heading: { group: 'hub', status: said !== undefined && rows.length === 0 ? `${hubFailed(said)} · type a repository id to try again` : `pull a GGUF · ${signedIn}` }, rows: [...rows, searchRow] }
 }
 
@@ -180,7 +188,7 @@ export async function searchSetupHub(query: string, setup: SetupMachine, seam: G
       const first = await listGgufModels(text, { ...options, machineBytes: io.totalMemoryBytes, platform: io.platform })
       const headers = first.models.find(model => model.headers !== undefined)?.headers
       const listing = headers === undefined ? first : await listGgufModels(text, { ...options, ...sizing(headers, setup, io) })
-      const rows = listing.models.map(model => ggufRow(`hub:${model.recipe.id}`, 'hub', model, { kind: 'gguf', pick: { kind: 'hub', repo: text, revision: listing.revision, model, projectors: listing.projectors } }, 'pull', io.totalMemoryBytes, io.platform))
+      const rows = listing.models.flatMap(model => ggufRow(`hub:${model.recipe.id}`, 'hub', model, { kind: 'gguf', pick: { kind: 'hub', repo: text, revision: listing.revision, model, projectors: listing.projectors } }, 'pull', io.totalMemoryBytes, io.platform) ?? [])
       return { heading: { group: 'hub', status: `${text} · ${rows.length} GGUF file${rows.length === 1 ? '' : 's'}` }, rows }
     } catch (error) {
       io.signal?.throwIfAborted()

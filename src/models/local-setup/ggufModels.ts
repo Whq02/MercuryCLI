@@ -39,6 +39,11 @@ function ggufFit(recipe: HostRecipe, header: GgufHeader, machineBytes: number, p
 
 const ggufReaches = (header: GgufHeader | undefined, sizing: GgufSizing): boolean => sizing.machine !== undefined && header?.architecture !== undefined && GGUF_DERIVED_ARCHITECTURES.includes(header.architecture) && sizing.build !== undefined && GGUF_DERIVED_BUILDS.includes(sizing.build)
 
+export function ggufDraftHeadOnly(headers: readonly GgufHeader[]): boolean {
+  const nextn = headers[0]?.kv[headers[0].architecture + '.nextn_predict_layers']
+  return typeof nextn === 'number' && nextn > 0 && headers.every(header => !header.tensors.some(name => name.startsWith('blk.0.')))
+}
+
 function ggufModelRow(recipe: HostRecipe, headers: readonly GgufHeader[], sizing: GgufSizing, error?: string, projector?: GgufHeader): GgufModel {
   const header = headers[0]
   const input = ggufReaches(header, sizing) ? { headers, ...(projector !== undefined ? { projector } : {}), machine: sizing.machine! } : undefined
