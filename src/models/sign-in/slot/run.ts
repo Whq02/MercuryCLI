@@ -63,7 +63,7 @@ export async function runSignIn(signIn: SignIn, surface: SignInUi): Promise<Sign
   }
   try {
     if (signIn.warning !== undefined && (await asked({ name: 'warning', label: signIn.warning, choices: [{ value: 'yes', label: 'Yes, sign in' }, { value: 'no', label: 'No, leave it' }] })) !== 'yes') throw new SignInStopped()
-    const io = signInIo(signIn, { fields: () => answers, hold: secrets.hold, borrowed: () => { borrowed = true }, signal: surface.signal })
+    const io = signInIo(signIn, { fields: () => answers, hold: secrets.hold, learn: (name, value) => { answers[name] = value }, borrowed: () => { borrowed = true }, signal: surface.signal })
     const login = loginOf(await signIn.start(ui, io, signInFlows({ label: signIn.label, ui, io, landed })))
     if (login === undefined) throw new Error(`${signIn.label} finished with no token; nothing was stored.`)
     secrets.holdLogin(login)

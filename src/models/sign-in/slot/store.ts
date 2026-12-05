@@ -192,6 +192,12 @@ export function standingSignIn(signIn: SignIn, env: SignInEnv = hostEnv(), now: 
   return standingOf(signIn, env, now, presentStores())
 }
 
+export function standsOnSharedVariableAlone(signIn: SignIn, env: SignInEnv = hostEnv()): boolean {
+  const present = presentStores()
+  const standing = standingOf(signIn, env, Date.now(), present)
+  return standing.state === 'signed-in' && standing.source === 'env' && (signIn.sharedEnv ?? []).includes(standing.envName) && storedOf(signIn.id, present) === undefined
+}
+
 export function signedInWords(signIn: Pick<SignIn, 'borrows'>, standing: { login: Login; borrowed: boolean }): string {
   if (standing.borrowed) return `using ${signIn.borrows?.whose ?? 'another tool'}'s login`
   return standing.login.who === undefined ? 'signed in' : `signed in as ${standing.login.who}`

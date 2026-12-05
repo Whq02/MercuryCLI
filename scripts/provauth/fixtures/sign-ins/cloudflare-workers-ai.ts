@@ -9,6 +9,7 @@ export const standIn: StandIn = {
   id: 'cloudflare-workers-ai',
   typed: { token: TOKEN, account: ` ${ACCOUNT} ` },
   env: { CLOUDFLARE_ACCOUNT_ID: ACCOUNT },
+  shared: { CLOUDFLARE_API_TOKEN: TOKEN },
   isTurn: seen => seen.method === 'POST' && seen.path === `${ACCOUNT_API}/v1/chat/completions`,
   answer(seen, state, tools) {
     if (seen.host === 'dash.cloudflare.com') return new Response('<title>Workers AI</title>', { headers: { 'content-type': 'text/html' } })

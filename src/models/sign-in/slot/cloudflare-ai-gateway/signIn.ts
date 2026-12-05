@@ -1,3 +1,4 @@
+import { passedOverAs } from '../../../../platform/errors/passedOver.js'
 import type { SignIn, SignInModel } from '../signIn.js'
 
 const API = 'api.cloudflare.com'
@@ -20,7 +21,7 @@ const SEEDS: readonly SignInModel[] = [
 const accountApi = (account: string): string => `https://${API}/client/v4/accounts/${account}/ai`
 
 async function refusalWords(answer: Response, account: string): Promise<string> {
-  const body = (await answer.json().catch(() => undefined)) as { errors?: readonly { code?: unknown }[] } | undefined
+  const body = (await answer.json().catch(passedOverAs(undefined))) as { errors?: readonly { code?: unknown }[] } | undefined
   const code = body?.errors?.[0]?.code
   const said = `HTTP ${answer.status}${typeof code === 'number' ? `, code ${code}` : ''}`
   if (code === UNREADABLE_TOKEN) return `Cloudflare could not read this token (${said}): copy the whole token again and sign in again.`
