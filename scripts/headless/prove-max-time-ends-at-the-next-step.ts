@@ -2,11 +2,12 @@
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { startFixtureApi, handoffTurn, isHandoffRequest, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { timeSpanMsOf } from '../../src/platform/async/deadline.ts'
 import { ERROR_CLASSES, OUTCOME_SENTENCES, OUTCOME_STATUSES } from '../../src/engine/rows/vocabulary.ts'
+import { projectTempName } from '../../src/permissions/rules/filesystem.ts'
 
 const at = process.argv.indexOf('--dist')
 const dist = resolve(at < 0 ? join(import.meta.dir, '../../dist/mercury.mjs') : process.argv[at + 1]!)
@@ -29,7 +30,7 @@ function spawnDist(args: string[], cwd: string, env: Record<string, string>, bud
   return new Promise<Run>(done => child.on('close', code => { clearTimeout(guard); done({ code, out, err }) }))
 }
 
-type Driven = Run & { outcome: Outcome | undefined; rows: Array<Record<string, unknown>>; modelCalls: number; firstRequest: Record<string, unknown> | undefined; home: string }
+type Driven = Run & { outcome: Outcome | undefined; rows: Array<Record<string, unknown>>; modelCalls: number; firstRequest: Record<string, unknown> | undefined; home: string; cwd: string }
 async function mercuryRun(args: string[], turns: ScriptedTurn[], reuse?: { home: string }): Promise<Driven> {
   const home = reuse?.home ?? realpathSync(mkdtempSync(join(tmpdir(), 'max-time-')))
   const cwd = join(home, 'project')
@@ -45,7 +46,7 @@ async function mercuryRun(args: string[], turns: ScriptedTurn[], reuse?: { home:
     const rows = run.out.split('\n').filter(Boolean).map(line => { try { return JSON.parse(line) as Record<string, unknown> } catch { return null } }).filter((row): row is Record<string, unknown> => row !== null)
     const outcome = rows.filter(row => row.type === 'outcome').at(-1) as Outcome | undefined
     const modelRequests = api.messageRequests().filter(request => !isHandoffRequest(request))
-    return { ...run, rows, outcome, modelCalls: modelRequests.length, firstRequest: modelRequests[0]?.body as Record<string, unknown> | undefined, home }
+    return { ...run, rows, outcome, modelCalls: modelRequests.length, firstRequest: modelRequests[0]?.body as Record<string, unknown> | undefined, home, cwd }
   } finally {
     await api.close()
     if (reuse === undefined) rmSync(home, { recursive: true, force: true })
@@ -129,8 +130,9 @@ console.log('refusals: the limit never reaches the model, it holds in every perm
     const without = await mercuryRun(['read note.txt', '--format', 'rows', '--allowed-tools', 'Read'], [readNote, answer, handoffTurn()])
     const prompt = (run: Driven): string =>
       JSON.stringify({ system: run.firstRequest?.system, tools: run.firstRequest?.tools, messages: run.firstRequest?.messages })
-        .split(run.home).join('<HOME>')
-        .split(run.home.slice(run.home.lastIndexOf('/') + 1)).join('<HOME-NAME>')
+        .split(projectTempName(run.cwd)).join('<PROJECT-TEMP>')
+        .split(JSON.stringify(run.home).slice(1, -1)).join('<HOME>')
+        .split(basename(run.home)).join('<HOME-NAME>')
         .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '<ID>')
     const differenceAt = (a: string, b: string): string => { let i = 0; while (i < a.length && a[i] === b[i]) i++; return `${a.length} vs ${b.length} bytes, first difference at ${i}: ${JSON.stringify(a.slice(Math.max(0, i - 80), i + 120))}` }
     check('the first request\'s system prompt, tools and messages are byte-identical with and without the flag (the scratch home\'s name and the session id aside)', withLimit.firstRequest !== undefined && prompt(withLimit) === prompt(without), `${differenceAt(prompt(withLimit), prompt(without))} — the limit must not enter the prompt, tools or messages; see where src/boot/main/runLaunch.ts passes maxTimeMs`)

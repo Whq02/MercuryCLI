@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { handoffTurn, isHandoffRequest, startFixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
+import { projectTempName } from '../../src/permissions/rules/filesystem.ts'
 
 const at = process.argv.indexOf('--dist')
 const dist = resolve(at < 0 ? join(import.meta.dir, '../../dist/mercury.mjs') : process.argv[at + 1]!)
@@ -205,7 +206,7 @@ try {
     check('under a MERCURY.md nothing of the named folder reaches any request', under.code === 0 && under.asks.length === 2 && absent(under.asks.join('\n'), ['named-agents-needle', 'named-scoped-needle']), present(under.asks.join('\n'), ['named-agents-needle', 'named-scoped-needle']))
     const bare = world('named-unset', { 'README.md': 'readme-text\n' })
     const empty = world('named-empty', { 'README.md': 'readme-text\n' }, { env: { COPILOT_CUSTOM_INSTRUCTIONS_DIRS: ' , ' } })
-    const plain = (text: string, w: World): string => text.replaceAll(w.cwd, '<project>').replaceAll(w.home, '<home>').replaceAll(w.cwd.replace(/[^A-Za-z0-9]/g, '-'), '<slug>').replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '<uuid>')
+    const plain = (text: string, w: World): string => text.replaceAll(esc(w.cwd), '<project>').replaceAll(esc(w.home), '<home>').replaceAll(projectTempName(w.cwd), '<slug>').replaceAll(w.cwd.replace(/[^A-Za-z0-9]/g, '-'), '<slug>').replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '<uuid>')
     const unsetAsk = (await run(bare, [done])).asks[0] ?? ''
     const emptyAsk = (await run(empty, [done])).asks[0] ?? 'none'
     check('an empty list sends the request an unset variable sends, byte for byte once the scratch folder is taken out', plain(unsetAsk, bare) === plain(emptyAsk, empty), `${plain(unsetAsk, bare).length} against ${plain(emptyAsk, empty).length} chars`)
