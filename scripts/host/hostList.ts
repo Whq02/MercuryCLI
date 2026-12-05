@@ -53,7 +53,7 @@ export async function hostListPick(mounted: Mounted, list: () => LlmHostList | u
 
 export async function hostListOpen(mounted: Mounted, title: string): Promise<boolean> {
   if (!await hostListType(mounted, title)) return false
-  if (!await waitFor(() => frameLine(mounted).startsWith(title), 5000)) return false
+  if (!await waitFor(() => frameLine(mounted).startsWith(title) || cursorLine(mounted).includes(title), 5000)) return false
   mounted.push(KEY.enter)
   return true
 }
