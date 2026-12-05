@@ -9,6 +9,7 @@ import { ADD_ENDPOINT_ROW_VALUE, loginFamilyFocusFor, loginFamilyNameOf, loginFa
 import { keyHostById, keyHosts } from '../../../models/hosts/keyHost.js';
 import { offeredSignIn, signInRows } from '../../../models/sign-in/slot/rows.js';
 import { keysOf } from '../../../platform/primitives/entriesOf.js'
+import { loginsSearchLegend, type LoginsSearch } from '../../../models/sign-in/flow-cards/loginsSearch.js';
 export const DETAIL_W = 38;
 
 const UNAVAILABLE_REASON_WORDS: ReadonlyArray<readonly [string, string]> = [
@@ -303,6 +304,6 @@ export function loginsFlowReady(_value: LoginFamilyRow['value']): boolean {
   return true;
 }
 
-export function loginsLegendOf(switchable = false): string {
-  return switchable ? '↑↓ move · pgup/pgdn page · / find · ↵ sign in · s switch slot · esc back' : '↑↓ move · pgup/pgdn page · / find · ↵ sign in · esc back';
+export function loginsLegendOf(switchable = false, search: Pick<LoginsSearch, 'filter' | 'filterFocus'> = { filter: '', filterFocus: false }, width?: number): string {
+  return loginsSearchLegend(search, { action: '↵ sign in', keys: switchable ? ['s switch slot'] : [], exit: 'esc back', ...(width !== undefined ? { width } : {}) });
 }

@@ -799,6 +799,8 @@ const MENU_FLOOR_ROWS = 13
 const menuBelowFloor = (cols, rowsAvail) => cols < MENU_FLOOR_COLS || rowsAvail < MENU_FLOOR_ROWS
 const menuWantsLine = (cols, rowsAvail) =>
   `wants at least ${MENU_FLOOR_COLS}×${MENU_FLOOR_ROWS} · this window is ${cols}×${rowsAvail}`
+const menuSearchLine = (search, red, faint, ivory) =>
+  (search.focused ? red : faint) + '/ ' + R + (search.text !== '' ? ivory + search.text : faint + search.placeholder) + R
 
 function composeBootMenu(cols, rowsAvail, m) {
   if (bootMenuMicro(cols, rowsAvail)) return composeBootMenuMicro(cols, rowsAvail, m)
@@ -835,7 +837,7 @@ function composeBootMenuMicro(cols, rowsAvail, m) {
     for (let i = start; i < Math.min(m.entries.length, start + budget); i++) {
       const r2 = m.entries[i]
       const isSel = i === sel
-      const lead = isSel ? red + '❯ ' + R : '  '
+      const lead = isSel ? red + (m.pointer ?? '❯') + ' ' + R : '  '
       const rawVal = r2.pinnedVal !== null && r2.pinnedVal !== undefined ? `env=${r2.pinnedVal} wins` : r2.valueLabel
       const labTxt = m.fitLabels ? clipWords(r2.label, Math.max(1, cols - 2 - (rawVal ? Math.min(16, vis(rawVal) + 3) : 0))) : r2.label
       const label = (isSel ? ivory : r2.inert ? faint : mid) + labTxt + R
@@ -881,7 +883,7 @@ function composeBootMenuWide(cols, rowsAvail, m, withHead = false) {
       const rowBudget = innerW - 1
       const labelTxt = clipWords(r2.label, Math.max(1, rowBudget - 3))
       const valShown = valTxt === '' ? '' : clipWords(valTxt, Math.max(1, rowBudget - 3))
-      const lab = sel ? red + '❯ ' + R + BOLD_UL + ivory + labelTxt + R : '  ' + (r2.inert ? faint : mid) + labelTxt + R
+      const lab = sel ? red + (m.pointer ?? '❯') + ' ' + R + BOLD_UL + ivory + labelTxt + R : '  ' + (r2.inert ? faint : mid) + labelTxt + R
       if (sel) selLine = cRows.length
       if (valShown === '' || vis(' ' + lab) + 1 + vis(valShown) <= rowBudget) {
         const gap = valShown === '' ? 0 : Math.max(1, rowBudget - vis(' ' + lab) - vis(valShown))
@@ -895,7 +897,7 @@ function composeBootMenuWide(cols, rowsAvail, m, withHead = false) {
         cRows.push(' '.repeat(valPad) + valSGR + valShown + R)
       }
     } else {
-      const lab = sel ? red + '❯ ' + R + BOLD_UL + ivory + r2.label + R : '  ' + (r2.inert ? faint : mid) + r2.label + R
+      const lab = sel ? red + (m.pointer ?? '❯') + ' ' + R + BOLD_UL + ivory + r2.label + R : '  ' + (r2.inert ? faint : mid) + r2.label + R
       const gap = Math.max(1, innerW - vis(' ' + lab) - valTxt.length - 1)
       if (sel) selLine = cRows.length
       cRowEntry.push(i)
@@ -909,7 +911,8 @@ function composeBootMenuWide(cols, rowsAvail, m, withHead = false) {
   })
   const wordH = rasterHard(WORD).lines.length
   const headH = withHead ? 1 + rasterHard(HEADSTD).lines.length : 0
-  const leftInteriorBudget = Math.max(9, rowsAvail - headH - wordH - 8 - 2 - Math.max(0, legendLines.length - 1))
+  const searchRows = m.search ? [' ' + menuSearchLine(m.search, red, faint, ivory), ''] : []
+  const leftInteriorBudget = Math.max(9, rowsAvail - headH - wordH - 8 - 2 - Math.max(0, legendLines.length - 1)) - searchRows.length
   let cShown = cRows
   let cShownEntry = cRowEntry
   if (cRows.length > leftInteriorBudget) {
@@ -943,7 +946,7 @@ function composeBootMenuWide(cols, rowsAvail, m, withHead = false) {
   const leftInner = LEFT_W - 2
   const leftPanel = [
     boxTop(leftInner, bc),
-    ...cShown.map(l => boxRow(clipVis(l, leftInner - 1), leftInner, bc)),
+    ...[...searchRows, ...cShown].map(l => boxRow(clipVis(l, leftInner - 1), leftInner, bc)),
     boxBot(leftInner, bc),
   ]
 
@@ -1112,7 +1115,7 @@ function composeBootMenuWide(cols, rowsAvail, m, withHead = false) {
   })
   const entryLines = []
   cShownEntry.forEach((entryIdx, k) => {
-    if (entryIdx >= 0) entryLines.push({ entry: entryIdx, line: zipStart + 1 + k })
+    if (entryIdx >= 0) entryLines.push({ entry: entryIdx, line: zipStart + 1 + searchRows.length + k })
   })
   return { lines: centered, entryLines }
 }
@@ -1147,7 +1150,7 @@ function composeBootMenuClassic(cols, rowsAvail, m) {
     const valBudget = Math.max(1, cols - 2 - LW - 2)
     const valShown = m.fitLabels && row.valueLabel ? clipWords(row.valueLabel, valBudget) : row.valueLabel
     let line =
-      (sel ? red + '❯ ' + R : '  ') +
+      (sel ? red + (m.pointer ?? '❯') + ' ' + R : '  ') +
       (sel ? BOLD_UL + ivory + labelTxt + R : (row.inert ? faint : paint(MIDCREAM)) + labelTxt + R) +
       ' '.repeat(Math.max(0, LW - labelTxt.length)) +
       '  ' + (row.valueIsDefault ? faint : paint(CREAM)) + valShown + R
@@ -1163,7 +1166,8 @@ function composeBootMenuClassic(cols, rowsAvail, m) {
   const noticeText = m.detailOverrideWhole ?? (m.detailOverride && m.detailOverrideConfirms ? m.detailOverride.filter(Boolean).join(' ') : m.noticeLine)
   const noticeW = Math.max(20, cols - 4)
   const overList = m.detailOverrideOverList === true
-  const noticeRoom = Math.max(1, rowsAvail - 4 - (overList ? 0 : 5))
+  const searchRows = m.search ? 1 : 0
+  const noticeRoom = Math.max(1, rowsAvail - 4 - searchRows - (overList ? 0 : 5))
   const cutToEnd = new Set()
   const noticeOver = endOnly =>
     wrapWords(noticeText, noticeW).flatMap(l => {
@@ -1181,10 +1185,10 @@ function composeBootMenuClassic(cols, rowsAvail, m) {
     const text = noticeClipped && i === noticeBudget - 1 && !cutToEnd.has(l) ? clipVis(l, Math.max(1, cols - 5)) + '…' : l
     return paint(TEALC) + text + R
   })
-  const noticeBlank = noticeLines.length > 0 && rowsAvail - 4 - 5 - noticeBudget >= 1
+  const noticeBlank = noticeLines.length > 0 && rowsAvail - 4 - 5 - searchRows - noticeBudget >= 1
   const chrome =
     noticeLines.length > 0
-      ? 4 + noticeBudget + (noticeBlank ? 1 : 0) + 2
+      ? searchRows + 4 + noticeBudget + (noticeBlank ? 1 : 0) + 2
       : 7
   const footLines = m.asking && noticeClipped ? [paint(TEALC) + clipVis(m.asking, cols) + R] : legendLines.map(line => faint + line + R)
   const listFloor = overList ? Math.max(0, Math.min(5, rowsAvail - 4 - noticeBudget - Math.max(0, footLines.length - 1))) : 5
@@ -1206,10 +1210,11 @@ function composeBootMenuClassic(cols, rowsAvail, m) {
   }
   const lines = []
   lines.push(ivory + 'MERCURY' + R + faint + ' · ' + (m.title ?? 'boot menu') + R)
+  if (m.search) lines.push(menuSearchLine(m.search, red, faint, ivory))
   if (noticeLines.length > 0) {
     lines.push(...noticeLines)
     if (noticeBlank) lines.push('')
-  } else {
+  } else if (!m.search) {
     lines.push('')
   }
   const listStart = lines.length
@@ -1228,7 +1233,7 @@ function composeBootMenuClassic(cols, rowsAvail, m) {
   )
   lines.push(...footLines)
   const blockW = Math.max(...lines.map(vis))
-  const left = Math.max(0, Math.floor((cols - blockW) / 2))
+  const left = m.steadyLeft ? 0 : Math.max(0, Math.floor((cols - blockW) / 2))
   const legendAt = lines.length - footLines.length
   const centered = lines.map((l, i) => {
     const padded = ' '.repeat(left) + l

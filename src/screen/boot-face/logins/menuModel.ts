@@ -1,7 +1,9 @@
+import figures from 'figures';
 import type { BootMenuData } from '../../../../assets/splash/splash-core.mjs';
 import { loginsSwitchableFamily, loginsEntryOf, loginsLegendOf, loginsSummaryRows, loginsStatusLine, type LoginsScreenFactsV1, loginsSortedArms, loginsDetailLines } from './facts.js';
 import { loginsPickOptions } from './pickLines.js';
-import { loginFindLine, loginRowMatches } from '../../../models/sign-in/flow-cards/loginFamilyRows.js';
+import { loginRowMatches } from '../../../models/sign-in/flow-cards/loginFamilyRows.js';
+import { loginsSearchCount, loginsSearchPlaceholder, type LoginsSearch } from '../../../models/sign-in/flow-cards/loginsSearch.js';
 import type { useAnthropicLoginModel } from '../../widgets/faces/anthropicLoginModel.js';
 import { type LoginsFlowPaneV1, loginsFlowPaneLines, type OpenFlowState, loginsFlowStatusOf, loginsFlowLegendOf, loginsFlowNoticeOf, loginsFlowCopyUnconfirmed } from './flowLines.js';
 
@@ -14,12 +16,14 @@ export function loginsMenuModelOf(
     glowWord?: BootMenuData['glowWord'];
     notice?: string | null;
     flow?: LoginsFlowPaneV1;
-    find?: string | null;
+    search?: Pick<LoginsSearch, 'filter' | 'filterFocus'>;
+    width?: number;
   },
 ): BootMenuData {
   const sorted = loginsSortedArms(facts);
-  const find = opts.find ?? null;
-  const arms = find === null ? sorted : sorted.filter(arm => loginRowMatches(arm.row, find));
+  const search = opts.search ?? { filter: '', filterFocus: false };
+  const arms = sorted.filter(arm => loginRowMatches(arm.row, search.filter));
+  const count = loginsSearchCount(search, arms.length, sorted.length);
   const selected = opts.selIdx >= 0 ? arms[opts.selIdx] : undefined;
   const pick = opts.flow?.kind === 'pick' ? opts.flow : null;
   const signIn = opts.flow !== undefined ? loginsFlowNoticeOf(opts.flow) : null;
@@ -35,8 +39,11 @@ export function loginsMenuModelOf(
         }
       : null;
   return {
-    title: 'logins',
+    title: count === null ? 'logins' : `logins · ${count}`,
+    ...(pick === null && opts.flow === undefined ? { search: { text: search.filter, placeholder: loginsSearchPlaceholder(search.filterFocus), focused: search.filterFocus } } : {}),
     fitLabels: true,
+    pointer: figures.pointer,
+    steadyLeft: true,
     summaryRows: loginsSummaryRows(facts, opts.notice ?? null),
     noticeLine: opts.notice ?? null,
     environment: opts.environment,
@@ -70,7 +77,7 @@ export function loginsMenuModelOf(
         : arms.map(a => loginsEntryOf(a, facts)),
     selIdx: pick !== null ? pick.pickSel : opts.selIdx,
     statusRight: opts.statusNote ?? loginsStatusLine(facts),
-    legend: find !== null ? loginFindLine(find, arms.length, sorted.length) : loginsLegendOf(selected !== undefined && loginsSwitchableFamily(selected, facts) !== null),
+    legend: loginsLegendOf(selected !== undefined && loginsSwitchableFamily(selected, facts) !== null, search, opts.width),
     moreHint: '… (the trail continues — taller terminal)',
     ...(selected !== undefined ? { detailOverride: loginsDetailLines(selected, facts) } : {}),
     ...(opts.glowWord !== undefined ? { glowWord: opts.glowWord } : {}),

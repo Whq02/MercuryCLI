@@ -8,33 +8,33 @@
                                                          logins
 
    ╭────────────────────────────────────────────────────────────────╮   Anthropic
+   │ / type to search by name or id                                 │
+   │                                                                │   Anthropic
    │ signed in                                                      │
-   │   OpenAI — ChatGPT subscription or API key      op@example.com │   Anthropic
-   │   Hugging Face — sign-in or Hub token           keyed-op …k9f2 │
-   │   Kimi (Moonshot) — device-code sign-in or API key             │   Anthropic — Claude subscription or
-   │                              kimi.ai (global) · window reached │   Console sign-in / API key
-   │                                                                │
-   │ providers                                                      │   state: op@example.com · expired
-   │ ❯ Anthropic — Claude subscription or Console sign-in / API key │   · claude.ai sign-in — op@example.com ·
-   │                                       op@example.com · expired │   active · not signed in
-   │   OpenRouter — browser sign-in or API key        not signed in │   · API key — present · not signed in
-   │   Google Gemini — Google sign-in, API key        not signed in │
-   │   GLM (Z.AI) — API key (general or GLM Coding Plan)            │   · the claude.ai sign-in has expired —
-   │                                                  not signed in │   /logins re-authenticates it
+   │   OpenAI — ChatGPT subscription or API key      op@example.com │   Anthropic — Claude subscription or
+   │   Hugging Face — sign-in or Hub token           keyed-op …k9f2 │   Console sign-in / API key
+   │   Kimi (Moonshot) — device-code sign-in or API key             │
+   │                              kimi.ai (global) · window reached │   state: op@example.com · expired
+   │                                                                │   · claude.ai sign-in — op@example.com ·
+   │ providers                                                      │   active · not signed in
+   │ ❯ Anthropic — Claude subscription or Console sign-in / API key │   · API key — present · not signed in
+   │                                       op@example.com · expired │
+   │   OpenRouter — browser sign-in or API key        not signed in │   · the claude.ai sign-in has expired —
+   │   Google Gemini — Google sign-in, API key        not signed in │   /logins re-authenticates it
+   │   GLM (Z.AI) — API key (general or GLM Coding Plan)            │
+   │                                                  not signed in │
    │   DeepSeek — API key                             not signed in │
    │   xAI — Grok subscription sign-in or API key     not signed in │
    │   Meta — Muse Code sign-in or API key            not signed in │
    │   Mistral — API key                              not signed in │
-   │   Nous Portal — sign-in or API key               not signed in │
-   │   MiniMax — API key or M Plan key                not signed in │
-   │   Together AI — API key                          not signed in │   Families   24
-   │   Cohere — API key                               not signed in │   Hosts      45
-   │   Groq — API key                                 not signed in │   Sign-ins   17
-   │   Melious AI — API key                           not signed in │   Signed in  3 of 24
-   │   OrcaRouter — device-code sign-in or API key    not signed in │   Ready      3 lanes
-   │   Cerebras — API key                             not signed in │
-   │   Fireworks — API key                            not signed in │   Mercury    Opus 5
-   │ … 86 more below                                                │   Critter    Octopus
+   │   Nous Portal — sign-in or API key               not signed in │   Families   24
+   │   MiniMax — API key or M Plan key                not signed in │   Hosts      45
+   │   Together AI — API key                          not signed in │   Sign-ins   17
+   │   Cohere — API key                               not signed in │   Signed in  3 of 24
+   │   Groq — API key                                 not signed in │   Ready      3 lanes
+   │   Melious AI — API key                           not signed in │
+   │   OrcaRouter — device-code sign-in or API key    not signed in │   Mercury    Opus 5
+   │ … 88 more below                                                │   Critter    Octopus
    ╰────────────────────────────────────────────────────────────────╯   Dir        orchard-src
     3 of 24 families signed in · 3 ready
-                                ↑↓ move · pgup/pgdn page · / find · ↵ sign in · esc back
+                           ↑↓ select · pgup/pgdn page · ↵ sign in · tab to search · esc back

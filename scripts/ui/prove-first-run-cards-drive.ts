@@ -28,7 +28,7 @@ const SIZES = sizesOf('--sizes', '178x51,120x40')
 const CLIPPED_SIZES = sizesOf('--clipped-sizes', '80x21,80x14,82x17')
 const BAND_SIZES = sizesOf('--band-sizes', '120x30')
 const LOGINS = (arg('--logins') ?? 'on') !== 'off'
-const LOGINS_HINT = '↑↓ move · pgup/pgdn page · / find · ↵ select · esc back · click outside closes'
+const LOGINS_HINT = '↑↓ select · pgup/pgdn page · ↵ sign in · tab to search · esc back · click outside closes'
 const STATES = (arg('--states') ?? 'centred,top-left').split(',')
 if (!existsSync(DIST)) {
   console.error(`✗ ${DIST} missing — run \`bun run build.ts\` first, or name a bundle with --dist`)
@@ -457,7 +457,7 @@ try {
           writeFileSync(join(FRAMES, 'logins-178x51.json'), JSON.stringify({ cols: 178, rows: 51, grid: shot.grid }))
         }
         const introRow = text.split('\n').find(row => row.includes('Choose a provider')) ?? 'no intro row'
-        check('logins-178x51: the /logins card opens in the cockpit with its roster and close hint (twenty-four providers; the tail of the roster sits below the popup\'s fold, reachable by ↓) and no readiness block', text.includes('Sign in') && text.includes('OpenAI — ChatGPT subscription or API key') && text.includes('Melious AI') && text.includes('↓') && text.includes(LOGINS_HINT) && !text.includes('Provider readiness'))
+        check('logins-178x51: the /logins card opens in the cockpit with /model\'s search line, its roster and close hint (twenty-four providers; the tail of the roster sits below the popup\'s fold, reachable by ↓) and no readiness block', text.includes('Sign in') && text.includes('/ type to search by name or id') && text.includes('OpenAI — ChatGPT subscription or API key') && text.includes('Groq — API key') && text.includes('↓') && text.includes(LOGINS_HINT) && !text.includes('Provider readiness'))
         check(`logins-178x51: the /logins card opens on its own one-line ask, not the walk's intro (the declutter)`, text.includes('Choose a provider to sign in.') && !text.includes('Use a Claude or OpenAI subscription'), introRow)
         check('logins-178x51: the shipped default sentence is gone from /logins', !text.includes('Mercury can run on a Claude or OpenAI subscription'), introRow)
       }

@@ -13,7 +13,8 @@ import { resolveProviderUsability } from '../../models/roads/providerUsability.j
 import { mostRecentSignInFamily } from '../../models/catalogue/computedDefault.js';
 import { useEngineModel } from '../model-picker/useEngineModel.js';
 import { useTerminalSize } from '../fullscreen-layout/useTerminalSize.js';
-import { loginFamilyFocusFor, loginFamilyInitialFocus, loginFindAfterKey, loginRowMatches } from '../../models/sign-in/flow-cards/loginFamilyRows.js';
+import { loginFamilyFocusFor, loginFamilyInitialFocus, loginRowMatches } from '../../models/sign-in/flow-cards/loginFamilyRows.js';
+import { useLoginsSearch } from '../../models/sign-in/flow-cards/loginsSearch.js';
 import { InteractiveRow } from '../widgets/InteractiveRow.js';
 import { renderSceneLine } from '../widgets/SceneCanvas.js';
 import { bootEnvironment } from './bootEnvironment.js';
@@ -62,8 +63,8 @@ export function BootLoginsScreen({ onClose, onSignedIn, family, fullScene, facts
     () => given ?? collectLoginsScreenFacts(),
     [given, signInEpoch, catalogueEpoch, factsTick],
   );
-  const [find, setFind] = useState<string | null>(null);
-  const arms = useMemo(() => loginsSortedArms(facts).filter(arm => find === null || loginRowMatches(arm.row, find)), [facts, find]);
+  const search = useLoginsSearch(() => arms[list.selectedIndex]?.row.value);
+  const arms = useMemo(() => loginsSortedArms(facts).filter(arm => loginRowMatches(arm.row, search.filter)), [facts, search.filter]);
   const [flow, setFlow] = useState<OpenFlowState | null>(null);
   const flowRef = useRef(flow);
   const xaiApiReceipt = useRef('xAI API key kept.');
@@ -149,10 +150,8 @@ export function BootLoginsScreen({ onClose, onSignedIn, family, fullScene, facts
 
   useInput(
     (input, key, event) => {
-      const next = loginFindAfterKey(find, input, key);
-      if (next === undefined) return;
-      event.stopImmediatePropagation();
-      setFind(next);
+      const focused = arms[list.selectedIndex];
+      search.onKey(input, key, event, input === 's' && given === undefined && focused !== undefined && loginsSwitchableFamily(focused, facts) !== null);
     },
     { isActive: flow === null },
   );
@@ -192,12 +191,12 @@ export function BootLoginsScreen({ onClose, onSignedIn, family, fullScene, facts
     ],
   });
 
-  const findWas = useRef(find);
+  const filterWas = useRef(search.filter);
   useLoad(() => {
-    if (findWas.current === find) return;
-    findWas.current = find;
-    list.moveTo(find === null ? Math.max(0, arms.findIndex(arm => arm.row.value === initialFocus)) : 0);
-  }, [find]);
+    if (filterWas.current === search.filter) return;
+    filterWas.current = search.filter;
+    list.moveTo(Math.max(0, arms.findIndex(arm => arm.row.value === search.kept)));
+  }, [search.filter]);
 
   const pickOptions = flow?.kind === 'pick' ? loginsPickOptions(flow.pick) : [];
   const pickList = useInteractiveList<{ label: string; value: string }>({
@@ -291,14 +290,15 @@ export function BootLoginsScreen({ onClose, onSignedIn, family, fullScene, facts
       statusNote: list.note,
       glowWord: wordGlow,
       notice,
-      find,
+      search,
+      width: columns,
       ...(flow !== null
         ? {
             flow: loginsFlowPaneOf(flow, model, draft, pickList, onSignedIn),
           }
         : {}),
     });
-  }, [facts, find, list.selectedIndex, list.note, mainModel, flow, pickList.selectedIndex, model.flow, model.pastePromptUp, model.copied, model.copyNote, model.shadowWarning, model.accountLabel, draft, wordGlow?.peakCell, wordGlow?.gainLevel]);
+  }, [facts, search.filter, search.filterFocus, columns, list.selectedIndex, list.note, mainModel, flow, pickList.selectedIndex, model.flow, model.pastePromptUp, model.copied, model.copyNote, model.shadowWarning, model.accountLabel, draft, wordGlow?.peakCell, wordGlow?.gainLevel]);
 
   const composition = useBootComposition(core, columns, rows, menuM);
   const addressRows = useMemo(

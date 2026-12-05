@@ -30,6 +30,7 @@ export type SettingsPopupFrame = {
   setHint: (hint: string | null) => void
   setOwnsEscape: (owns: boolean) => void
   setMarker: (marker: string | null) => void
+  setSubtitle: (subtitle: string | null) => void
 }
 
 const SettingsPopupFrameContext = createContext<SettingsPopupFrame | null>(null)
@@ -82,6 +83,7 @@ export function Settings({
   const [line, setLine] = useState<string | null>(null)
   const [hint, setHint] = useState<string | null>(null)
   const [marker, setMarker] = useState<string | null>(null)
+  const [subtitle, setSubtitle] = useState<string | null>(null)
   const [bodyOwnsEscape, setOwnsEscape] = useState(false)
   const view = request.view
   const close = useCallback(
@@ -91,7 +93,7 @@ export function Settings({
     },
     [view, addNotification],
   )
-  const frame = useMemo<SettingsPopupFrame>(() => ({ close, setLine, setHint, setOwnsEscape, setMarker }), [close])
+  const frame = useMemo<SettingsPopupFrame>(() => ({ close, setLine, setHint, setOwnsEscape, setMarker, setSubtitle }), [close])
   const compactFrame = useMemo(() => ({ compact: geometry.compact && (geometry.rows === null || geometry.rows > SETTINGS_POPUP_COMPACT_CHROME_ROWS), setMarker }), [geometry.compact, geometry.rows])
   useKeybinding(
     'confirm:no',
@@ -138,7 +140,7 @@ export function Settings({
       {...(ground !== undefined ? { backgroundColor: ground } : {})}
     >
       <Box flexShrink={0} height={tight && geometry.rows! < 2 ? 0 : 1} overflow="hidden">
-        <ProductLockup view={view} separator=" · " />
+        <ProductLockup view={view} separator=" · " {...(subtitle !== null ? { subtitle } : {})} />
         {compact ? <Text color={tok.textMuted}> · {compactHint}</Text> : null}
         <Box flexGrow={1} />
         {compact && marker !== null && marker !== '' ? (

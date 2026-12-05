@@ -1,6 +1,6 @@
 
 MERCURY · logins
-
+/ type to search by name or id
 
 signed in
 ❯ OpenAI — ChatGPT subscription or API key     op@example.com
@@ -20,4 +20,4 @@ providers
 ↓ 77 more
 
 OpenAI · op@example.com
-↑↓ move · pgup/pgdn page · / find · ↵ sign in · esc back
+↑↓ select · pgup/pgdn page · ↵ sign in · tab to search · esc back
