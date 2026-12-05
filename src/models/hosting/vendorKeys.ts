@@ -6,7 +6,7 @@ import { errorMessage } from '../../platform/errors/errors.js'
 type Ask = Parameters<LlmHostRoad>[0]
 type Emit = Parameters<LlmHostRoad>[1]
 
-export const vendorKeyRows = (): { value: string; label: string }[] => HOST_VENDORS.filter(id => vendorKey(id)).map(id => ({ value: 'key:' + id, label: vendorLabel(id) + (id === 'huggingface' ? ' · Sign out with /logins huggingface' : ' · Replace key / Remove key') }))
+export const vendorKeyRows = (): { value: string; label: string }[] => HOST_VENDORS.filter(id => vendorKey(id)).map(id => ({ value: 'key:' + id, label: vendorLabel(id) + ' · ' + (HOST_VENDOR_INFO[id].signIn?.keys ?? 'Replace key / Remove key') }))
 export async function checkVendorKey(vendor: HostVendorId, key: string, apiBaseUrl: string | undefined, signal: AbortSignal): Promise<HostVendor | string> {
   let client: HostVendor
   try { client = vendorClient(vendor, { key, apiBaseUrl }) } catch (error) { return errorMessage(error).split(key).join('[redacted]') }
@@ -46,8 +46,9 @@ export async function setupVendorTool(vendor: HostVendorId, ask: Ask, emit: Emit
   return true
 }
 export async function manageVendorKey(vendor: HostVendorId, ask: Ask, emit: Emit, signal: AbortSignal, options: { apiBaseUrl?: string; changed?: () => void } = {}): Promise<boolean> {
-  if (vendor === 'huggingface') {
-    emit({ title: vendorLabel(vendor), words: 'Sign out with /logins huggingface. Existing endpoints keep billing until paused or deleted.' })
+  const signIn = HOST_VENDOR_INFO[vendor].signIn
+  if (signIn) {
+    emit({ title: vendorLabel(vendor), words: signIn.manage })
     return false
   }
   const title = vendorLabel(vendor) + ' ' + HOST_VENDOR_INFO[vendor].keyWord

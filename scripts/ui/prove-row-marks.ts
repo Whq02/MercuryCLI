@@ -216,8 +216,8 @@ for (const [state, [glyph, role]] of Object.entries(BASE_TONE)) {
 section('§4 a crewmate or background finish notice: no mark before the bracket, the status word in the colour the dot had')
 const taskNotice = (status: string, summary: string, result: string | null): string =>
   `<task-notification>\n<task-id>t1</task-id>\n<status>${status}</status>\n<summary>${summary}</summary>\n${result === null ? '' : `<result>${result}</result>\n`}</task-notification>`
-const notice = async (text: string): Promise<Cell[] | undefined> =>
-  rowWith(await paint(h(UserTextMessage as never, { addMargin: false, param: { type: 'text', text }, verbose: false }), 100), clock)
+const notice = async (text: string, columns = 100): Promise<Cell[] | undefined> =>
+  rowWith(await paint(h(UserTextMessage as never, { addMargin: false, param: { type: 'text', text }, verbose: false }), columns), clock)
 const NOTICES: [string, string, string, string, string | null][] = [
   ['completed', 'Crewmate "Lane t1: TensorFold bump" completed', '[Crewmate] Lane t1: TensorFold bump · completed · 1 line ›', 'completed', 'key:success'],
   ['failed', 'Crewmate "Lane t2: the parser" failed', '[Crewmate] Lane t2: the parser · failed', 'failed', 'key:error'],
@@ -261,6 +261,24 @@ const paintedIn = (cells: Cell[], tone: string): boolean => cells.length > 0 && 
   check('a task notice whose plate is its summary and whose status is failed: no dot, the summary in error', failedSummary !== undefined && textOf(failedSummary).trim().startsWith(`${clock} GLM-5.3-Flash · setup could not finish · no stock left`) && paintedIn(runsOf(failedSummary, 'GLM-5.3-Flash · setup could not finish · no stock left'), 'key:error'), failedSummary ? `${textOf(failedSummary).trim()} ${say(runsOf(failedSummary, 'GLM'))}` : 'no row', NOTICE_FIX)
   const readySummary = await notice(taskNotice('completed', 'Rented GLM-5.3-Flash · setting up', 'ready'))
   check('a task notice whose plate is its summary and whose status is not failed: no dot, the summary dim', readySummary !== undefined && textOf(readySummary).trim().startsWith(`${clock} Rented GLM-5.3-Flash · setting up`) && paintedIn(runsOf(readySummary, 'Rented GLM-5.3-Flash · setting up'), 'dim'), readySummary ? textOf(readySummary).trim() : 'no row', NOTICE_FIX)
+}
+
+section('§4b a narrow row cuts the description, never the outcome word: whole, in its colour, after the …')
+const NARROW: [string, string, string | null, string, string][] = [
+  ['completed', 'Background command "TIP 39fw a background task that completes" completed (exit code 0)', null, 'done', 'key:success'],
+  ['failed', 'Background command "TIP 39fw a background task that fails" ended (exit code 1)', null, 'failed', 'key:error'],
+  ['failed', 'Crewmate "Lane t9: a crewmate with a long description of its errand" failed', 'it broke', 'failed', 'key:error'],
+]
+for (const columns of [64, 40]) {
+  for (const [status, summary, result, word, tone] of NARROW) {
+    const row = await notice(taskNotice(status, summary, result), columns)
+    const text = row ? textOf(row).trimEnd() : ''
+    const at = text.indexOf(` · ${word}`)
+    const tag = `${columns} columns, ${summary.startsWith('Crewmate') ? 'crewmate' : 'background'} ${word}`
+    check(`${tag}: the row reads <time> [… then … · ${word} … ›, the description cut before the word`, row !== undefined && text.length <= columns && at > 0 && text[at - 1] === '…' && /^\d\d:\d\d:\d\d \[(Background|Crewmate)/.test(text) && text.endsWith('›'), JSON.stringify(text), NOTICE_FIX)
+    const cells = row && at > 0 ? row.slice(at + 3, at + 3 + word.length) : []
+    check(`${tag}: "${word}" is whole and in ${tone.slice(4)}`, cells.length === word.length && textOf(cells) === word && paintedIn(cells, tone), say(cells), NOTICE_FIX)
+  }
 }
 
 section('§5 the Write result row: no dot, "Wrote" in failureText; the Edit row starts with its words')

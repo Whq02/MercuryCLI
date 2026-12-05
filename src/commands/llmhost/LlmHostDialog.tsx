@@ -38,7 +38,7 @@ function hostListRows(list: LlmHostList, searching: boolean): { models: ModelCho
     ...(row.enter ? { enter: row.enter } : {}),
     ...(row.action ? { action: true, searchableAction: true } : { cells: { id: { text: row.needs }, state: { text: row.weights }, tail: { text: row.price }, ...(row.dim ? { dim: true } : {}) } }),
   })))
-  const headings = Object.fromEntries(list.groups.map(group => [group.id, { name: group.name, doors: [], status: searching ? '' : group.status, ...(group.act ? { act: group.act } : {}) }]))
+  const headings = Object.fromEntries(list.groups.map(group => [group.id, { name: group.name, doors: [], status: searching ? '' : group.status, ...(group.trailing && !searching ? { trailing: group.trailing } : {}), ...(group.act ? { act: group.act } : {}) }]))
   return { models, headings, groups: list.groups.map(group => group.id), folded: list.groups.filter(group => group.folded).map(group => group.id) }
 }
 

@@ -142,14 +142,13 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
       const words = [said, ...judged].filter(Boolean).join(' · ') || 'no llama.cpp on this machine'
       const pinLoads = llamaPinLoads(headers)
       const look: SetupChoice = { value: SETUP_LOOK_VALUE, words: asset === undefined && pinLoads ? SETUP_LINUX_ENGINE_WORDS : 'look again' }
-      const fetch: SetupChoice[] = asset !== undefined && pinLoads && (choice.refused.length > 0 || choice.unchecked.length === 0) ? [{ value: SETUP_FETCH_VALUE, ...llamaFetchChoice(asset, io.home) }] : []
+      const fetch: SetupChoice[] = asset !== undefined && pinLoads ? [{ value: SETUP_FETCH_VALUE, ...(await llamaFetchChoice(asset, seam)) }] : []
       const choices: SetupChoice[] = [
         ...(asset === undefined ? [look] : fetch),
         ...choice.unchecked.map(row => ({ value: SETUP_USE_VALUE + row.engine.path, words: `use ${llamaEngineWords(row.engine)} though Mercury cannot check it` })),
         { value: SETUP_NAME_VALUE, words: 'use a llama-server I name', input: '/path/to/llama-server' },
         ...(asset !== undefined ? [look] : []),
       ]
-      yield line('engine', 'failed', words)
       const answer = await choose('engine', words, choices)
       if (answer === SETUP_STOP) { yield stopped(); return }
       const unchecked = choice.unchecked.find(row => SETUP_USE_VALUE + row.engine.path === answer.value)

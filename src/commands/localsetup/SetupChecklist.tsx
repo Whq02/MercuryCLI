@@ -50,7 +50,7 @@ function checklistRows(state: ChecklistState, width: number, budget: number): Ch
     const choices = asking ? state.ask!.choices : []
     const compact = choices.length > 1 && choices.every(choice => choice.short !== undefined)
     const head = asking && compact ? `${choices[state.cursor]!.words} · ↵ keeps it` : asking ? state.ask!.words : shown.words
-    const lead = `${asking ? '❯' : ' '} ${MARKS[shown.state]} ${title}`
+    const lead = `${asking ? '❯ ?' : `  ${MARKS[shown.state]}`} ${title}`
     const rows = wrapped(lead, head, pad, { tone, bold: asking })
     if (compact) rows.push(...wrapped(pad, choices.filter((_, index) => index !== state.cursor).map(choice => choice.short!).join(' · '), pad, { tone: 'muted' }))
     else for (const [index, choice] of choices.entries()) rows.push(...wrapped(`${pad}${index === state.cursor ? '❯ ' : '  '}`, choice.words, `${pad}  `, { tone: index === state.cursor ? 'primary' : 'secondary', bold: index === state.cursor }))

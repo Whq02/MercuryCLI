@@ -2308,6 +2308,7 @@ src/models/roads/local/localDiscovery.ts	DEFAULT_LOCAL_PROBE_TARGETS	process	mod
 src/models/roads/local/localDiscovery.ts	KINDS	process	module	Load-time list with no local writer
 src/models/roads/local/localDiscovery.ts	cached	process	module	60s TTL process-wide cache of discovered local model servers
 src/models/roads/local/localDiscovery.ts	inFlight	process	module	single-flight promise deduplicating local model server discovery
+src/models/roads/local/localDiscovery.ts	secondLookOwed	process	module	one uncached second look owed after a discovery pass that met its deadline
 src/models/roads/local/localTurn.ts	whoHearsALocalTurn	process	module	load-time DI hook notifying localWarm when a turn uses a local server
 src/models/roads/local/localWarm.ts	state	owner	module	session level (module): active session local-model warm-up/keepalive state, timers, and touch stats
 src/models/roads/local/localWindow.ts	LOCAL_WINDOW_CHOICES	process	module	Load-time list with no local writer

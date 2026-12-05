@@ -5,7 +5,7 @@ import { KEY, mountOffscreen, settle, waitFor, type Mounted } from '../lib/setti
 import stringWidth from 'string-width'
 import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { ggufBytes, plainModelHeader, qwen4DraftHead, qwen4Header } from './fixtures/ggufFixture.mjs'
@@ -802,6 +802,112 @@ try {
       }
     })
   }
+
+  const uncheckedOnly = (): Record<string, unknown> => {
+    rmSync(join(proofHome, '.local'), { recursive: true, force: true })
+    engineScript(join(proofHome, '.local/share/mercury-host/runtime/llama.cpp/build/bin/llama-server'), '1')
+    const below = engineScript(join(tools, 'below-floor/llama-server'), '11146')
+    return { serverCommand: undefined, serverArgs: undefined, which: async () => below }
+  }
+  for (const [columns, rows, host] of [[80, 24, undefined], [120, 40, appHost]] as const) {
+    const size = `${columns}×${rows}${host !== undefined ? ' as the app lays it out beside the workbench' : ''}`
+    await point(`31 · ${size}: a line that asks is marked ?, never ✗: the engine question of a plain model whose two engines Mercury cannot check, and Qwen 4's window question, each read "❯ ?", no line on screen is marked ✗, and the road sets no failed state on the line it asks about`, 'the mark of an asked line in checklistRows (src/commands/localsetup/SetupChecklist.tsx); the engine loop of runGgufChecklist (src/models/local-setup/ggufRoad.ts) sets no failed state before it asks', async () => {
+      const engines = { ...uncheckedOnly(), asset: fetchable }
+      try {
+        const run = await drive({ kind: 'bank', recipe: plain }, ask => (ask.line === 'engine' ? 'stop' : keep(ask)), seam(await free(), engines))
+        expect(run.asks.some(ask => ask.line === 'engine') && !run.events.some(event => event.type === 'line' && event.line === 'engine' && event.state === 'failed'), `the engine line was set failed around its question: ${run.events.filter(event => event.line === 'engine').map(event => `${event.state}: ${event.words}`).join(' | ')}`)
+        const m = await screenAt(columns, rows, engines, host)
+        try {
+          expect(await walkTo(m, 'Small · Q6_K'), `the cursor never reached the plain model's row: ${cursorLine(m).trim()}`)
+          m.push(KEY.enter)
+          expect(await waitFor(() => m.screen().includes('use a llama-server I name'), 20000), `the engine question never came: ${unboxed(m).filter(Boolean).slice(0, 12).join(' | ')}`)
+          expect(unboxed(m).some(text => text.startsWith('❯ ? the engine')) && !m.screen().includes('✗'), `at the engine question the screen reads: ${unboxed(m).filter(Boolean).join(' / ')}`)
+        } finally { await closeScreen(m) }
+      } finally { rmSync(join(proofHome, '.local'), { recursive: true, force: true }) }
+      const window = await screenAt(columns, rows, {}, host)
+      try {
+        expect(await walkTo(window, 'Qwen4-35B-A3B · UD'), `the cursor never reached the Qwen 4 row: ${cursorLine(window).trim()}`)
+        window.push(KEY.enter)
+        expect(await waitFor(() => window.screen().includes('↵ keeps it'), 20000), `the checklist never asked the window: ${unboxed(window).filter(Boolean).slice(0, 12).join(' | ')}`)
+        expect(unboxed(window).some(text => text.startsWith('❯ ? the window')) && !window.screen().includes('✗'), `at the window question the screen reads: ${unboxed(window).filter(Boolean).join(' / ')}`)
+      } finally { await closeScreen(window) }
+    })
+  }
+
+  const servedRelease = async (): Promise<{ asset: { name: string; url: string; bytes: number; sha256: string }; close: () => Promise<void> }> => {
+    const stage = join(proofHome, 'release/llama-b12977')
+    engineScript(join(stage, 'llama-server'), '12977')
+    const archive = join(proofHome, 'release/llama-b12977-bin-macos-arm64.tar.gz')
+    const packed = spawnSync('tar', ['-czf', archive, '-C', join(proofHome, 'release'), 'llama-b12977'])
+    expect(packed.status === 0, `tar could not pack the stand-in release: ${packed.stderr}`)
+    const bytes = readFileSync(archive)
+    const release = createServer((_req, res) => { res.writeHead(200); res.end(bytes) })
+    await new Promise<void>(resolve => release.listen(0, '127.0.0.1', resolve))
+    const url = 'http://127.0.0.1:' + (release.address() as { port: number }).port + '/llama-b12977-bin-macos-arm64.tar.gz'
+    return { asset: { name: 'llama-b12977-bin-macos-arm64.tar.gz', url, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }, close: () => new Promise<void>(resolve => release.close(() => resolve())) }
+  }
+  await point('32 · while no engine is known for the file, the fetch is offered first: a plain model whose two engines Mercury cannot check gets the fetch as its first choice, ↵ takes it, and a second start of the same model asks nothing at the engine line', 'the fetch choice of the engine loop in runGgufChecklist (src/models/local-setup/ggufRoad.ts): offered whenever a release exists here and the pinned build loads the file', async () => {
+    rmSync(capture, { force: true })
+    const { asset, close } = await servedRelease()
+    try {
+      const engines = { ...uncheckedOnly(), asset }
+      const first = await drive({ kind: 'bank', recipe: plain }, ask => (ask.line === 'engine' ? { value: ask.choices[0]!.value } : keep(ask)), seam(await free(), engines))
+      const asked = first.asks.find(ask => ask.line === 'engine')
+      expect(asked?.choices[0]?.value === 'fetch' && asked.choices.slice(1).some(choice => choice.words.includes('though Mercury cannot check it')), `the engine question offers ${asked?.choices.map(choice => choice.words).join(' | ') ?? 'nothing'}`)
+      expect(first.done?.reason === 'finished' && first.lines.engine?.words?.includes('b12977') === true, `after ↵ on the fetch the checklist ended ${first.done?.reason}: ${first.done?.words} · the engine line reads "${first.lines.engine?.words}"`)
+      await stopServers()
+      const second = await drive({ kind: 'bank', recipe: plain }, keep, seam(await free(), { serverCommand: undefined, serverArgs: undefined, which: (engines as { which: unknown }).which, asset }))
+      expect(!second.asks.some(ask => ask.line === 'engine') && second.done?.reason === 'finished', `the second start asked "${second.asks.map(ask => ask.words).join(' | ')}" and ended ${second.done?.reason}: ${second.done?.words}`)
+    } finally {
+      await stopServers()
+      rmSync(join(proofHome, '.local'), { recursive: true, force: true })
+      await close()
+    }
+  })
+
+  const ownBuild = (path: string, built: string): string => {
+    mkdirSync(join(path, '..'), { recursive: true })
+    writeFileSync(path, `#!/bin/sh\nif [ "$1" = --version ]; then echo "version: 1 (184f653)" >&2; echo "built with ${built}" >&2; exit 0; fi\nexec "${process.execPath}" "${standIn}" --stand-in-build 1 "$@"\n`)
+    chmodSync(path, 0o755)
+    return path
+  }
+  await point('33 · the fetch never destroys a llama-server that stands in Mercury\'s own folder: a b1 build there, through a link to another drive as on the owner\'s Mac, is named in the fetch\'s note before ↵ as kept as llama-server.b1-184f653, and after the fetch stands under that name beside the release with the bytes and mode it had; a second fetch over a rebuilt b1 keeps that one as llama-server.b1-184f653-2 and leaves the first as it is', 'keptLlamaServer and the keep before the unpack in fetchLlamaRelease, and the note of llamaFetchChoice (src/models/local-setup/llamaEngine.ts)', async () => {
+    rmSync(capture, { force: true })
+    const { asset, close } = await servedRelease()
+    const linked = join(proofHome, 'other-drive/llama.cpp-184f6536/bin')
+    const folder = join(proofHome, '.local/share/mercury-host/runtime/llama.cpp/build/bin')
+    const holds = (): string => readdirSync(linked).sort().join(', ')
+    const noteOf = (run: Drive): string => run.asks.find(ask => ask.line === 'engine')?.choices[0]?.note ?? ''
+    const fetchFirst = (ask: Ask): Answer => (ask.line === 'engine' ? { value: ask.choices[0]!.value } : keep(ask))
+    try {
+      rmSync(join(proofHome, '.local'), { recursive: true, force: true })
+      const own = ownBuild(join(linked, 'llama-server'), 'Apple clang 17.0.0 for arm64-apple-darwin25')
+      mkdirSync(join(folder, '..'), { recursive: true })
+      symlinkSync(linked, folder)
+      const below = engineScript(join(tools, 'below-floor/llama-server'), '11146')
+      const engines = { serverCommand: undefined, serverArgs: undefined, which: async () => below, asset }
+      const was = { bytes: readFileSync(own), mode: statSync(own).mode }
+      const first = await drive({ kind: 'bank', recipe: plain }, fetchFirst, seam(await free(), engines))
+      const kept = join(linked, 'llama-server.b1-184f653')
+      const keptAt = statSync(kept, { throwIfNoEntry: false })
+      expect(keptAt !== undefined && keptAt.mode === was.mode && readFileSync(kept).equals(was.bytes), `after the fetch the linked folder holds ${holds()}${keptAt === undefined ? '' : `, llama-server.b1-184f653 with mode ${(keptAt.mode & 0o7777).toString(8)} and ${readFileSync(kept).equals(was.bytes) ? 'the bytes it had' : 'other bytes'}`} · before ↵ the fetch's note read "${noteOf(first)}"`)
+      expect(noteOf(first).endsWith(' · the llama-server there is kept as llama-server.b1-184f653'), `before ↵ the fetch's note read "${noteOf(first)}"`)
+      expect(first.done?.reason === 'finished' && first.lines.engine?.words?.includes('b12977') === true, `after ↵ on the fetch the checklist ended ${first.done?.reason}: ${first.done?.words}`)
+      await stopServers()
+      const rebuilt = readFileSync(ownBuild(join(linked, 'llama-server'), 'Apple clang 17.0.0 for arm64-apple-darwin25, built again'))
+      const second = await drive({ kind: 'bank', recipe: plain }, fetchFirst, seam(await free(), engines))
+      const left = statSync(kept)
+      expect(left.mode === was.mode && left.mtimeMs === keptAt.mtimeMs && readFileSync(kept).equals(was.bytes), `the second fetch changed llama-server.b1-184f653: the linked folder holds ${holds()}`)
+      const again = join(linked, 'llama-server.b1-184f653-2')
+      expect(noteOf(second).endsWith(' · the llama-server there is kept as llama-server.b1-184f653-2') && existsSync(again) && readFileSync(again).equals(rebuilt), `before the second ↵ the fetch's note read "${noteOf(second)}"; after it the linked folder holds ${holds()}`)
+      expect(second.done?.reason === 'finished', `after the second fetch the checklist ended ${second.done?.reason}: ${second.done?.words}`)
+    } finally {
+      await stopServers()
+      rmSync(join(proofHome, '.local'), { recursive: true, force: true })
+      rmSync(join(proofHome, 'other-drive'), { recursive: true, force: true })
+      await close()
+    }
+  })
 } finally {
   await stopServers()
   await new Promise<void>(resolve => hub.close(() => resolve()))

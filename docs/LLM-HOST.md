@@ -42,8 +42,11 @@ The groups, from the top:
 
 Enter on a heading does what its heading says: attach or replace a key, sign
 in, install a vendor's tool, show why a read failed, read a computer, open the
-Bank or choose a recipes file. `ctrl+u` reads stock and prices again, and `→`
-and `←` fold a group as in `/model`.
+Bank or choose a recipes file. On a vendor with nothing under it, while it is
+read or when none of Mercury's models fits, Enter reads stock and prices again.
+`ctrl+u` reads stock and prices again: each vendor keeps its rows until it
+answers, and its heading says it is being read. `→` and `←` fold a group as
+in `/model`.
 
 **Private recipes** opens **Which private recipes file?** from the
 `PRIVATE RECIPES` heading, from `More options →` or from a private model's
@@ -110,7 +113,9 @@ Below those values are the actions:
 - **My computers:** start on a fitting computer.
 - **Bank:** open your local weights and kept volumes.
 - **Watch stock** or **No stock · watch:** set a rental price ceiling.
-- **Connect** and **Refresh:** connect a provider or refresh its stock.
+- **Connect** and **Refresh:** connect a provider or refresh its stock. The
+  cursor stays on that row while the provider is read; when it answers, the
+  cursor is on its first offer for this model, if it has one.
 
 ## The Bank screen (`Bank · your weights`) and kept weights volumes
 
@@ -266,7 +271,7 @@ disk never attaches to a Vast.ai instance.
    Hyperstack registers the SSH public key in the selected environment; Verda
    and DigitalOcean register it on the account.
    Hyperstack bills per minute, including a public IP charge; `/workspace` uses local storage that is deleted on termination. Verda prepays ten-minute compute increments with unused time refunded, charges separately for its root disk, and does not publish an egress price here; termination permanently deletes that root disk and verifies its absence. DigitalOcean bills per second with a five-minute minimum and includes local disk; Mercury lists its on-demand H100/H200 sizes; B200 and the spot/contract-only B300 are left out. Powering off these instances does not end compute billing.
-   Modal rents no machine: it runs the recipe as a Modal Server that starts on a request and sleeps when idle. Choosing Modal first asks to install Modal’s own command-line tool (`modal` 1.7.0 and the 28 packages it needs, each pinned, about 60 MB) into Mercury’s folder, made with a Python 3.11 to 3.15 found on this computer; with none, it says what to install and installs nothing. Then paste the workspace token from https://modal.com/settings/tokens: its ID (`ak-…`) and secret (`as-…`) together, or one after the other. The token reaches the tool in its environment only, and no file of Modal’s on this computer is read. A rental deploys the recipe’s own image and engine on one container, reached only with a proxy token of its own. The first request starts it, it sleeps after 15 minutes idle at $0, and the next request wakes it. A turn sent while it sleeps waits on `loading <model> (<size>) · waking on Modal · billed from now` and is sent once the model answers; Esc ends the wait and sends nothing. While it sleeps, nothing but your turns and Wake in `/llmhost` reaches its address, so its row in `/model` comes from the recipe. Prices are the GPU list prices of 4 December 2026, billed by the second, plus CPU and memory as used; the cost so far is Modal’s own billing report, which runs to the last full hour. The weights stay on a Modal Volume named for the model, kept across wakes and free under 1 TiB a month, until you delete it. Terminate stops the Server and deletes its proxy token, then reads both back. Modal is not offered for B300 (it needs CUDA 13.1), B200 or RTX PRO 6000 (no Modal page states their memory), several machines, or TensorFold recipes.
+   Modal rents no machine: it runs the recipe as a Modal Server that starts on a request and sleeps when idle. Choosing Modal first asks to install Modal’s own command-line tool (`modal` 1.7.0 and the 28 packages it needs, each pinned, about 60 MB) into Mercury’s folder, made with a Python 3.11 to 3.15 found on this computer; with none, it says what to install and installs nothing. Then paste the workspace token from https://modal.com/settings/tokens: its ID (`ak-…`) and secret (`as-…`) together, or one after the other. The token reaches the tool in its environment only, and no file of Modal’s on this computer is read. A rental deploys the recipe’s own image and engine on one container, reached only with a proxy token of its own. The first request starts it, it sleeps after 15 minutes idle at $0, and the next request wakes it. A turn sent while it sleeps waits on `loading <model> (<size>) · waking on Modal · billed from now` and is sent once the model answers; Esc ends the wait and sends nothing. While it sleeps, nothing but your turns and Wake in `/llmhost` reaches its address, so its row in `/model` comes from the recipe. Prices are the GPU list prices of 4 December 2026, billed by the second, plus CPU and memory as used; the cost so far is Modal’s own billing report, which runs to the last full hour. The weights stay on a Modal Volume named for the model, kept across wakes, at $0.09 a GiB a month with 1 TiB a month free. Terminate stops the Server and deletes its proxy token, then reads both back; the Volume stays, and Terminate's row and result name it with its price. **Machines I’m paying for** lists the Volume and deletes it once no Modal server uses it; Modal may still bill deleted data for up to four days. Modal is not offered for B300 (it needs CUDA 13.1), B200 or RTX PRO 6000 (no Modal page states their memory), several machines, or TensorFold recipes.
 2. **Choose a model and GPU shape.** Mercury reads live stock and hourly prices
    for the full shape (every GPU and node in the recipe) across the 35 shipped
    models (102 recipes in `assets/host/recipes.json` version 2, including
@@ -433,7 +438,7 @@ Reopen `/llmhost`: `RUNNING` lists each machine the vendors return, with its
 state and hourly price, and names a vendor whose machine list could not be
 read. Select **Machines I’m paying for** at the end of `RUNNING`, or under
 `More options →`, to check live rentals, clusters, Runpod and Vast.ai volumes,
-and active stock watches. Both count only live machines returned by the
+Modal Volumes and active stock watches. Both count only live machines returned by the
 vendors; failed local records, volumes and watches are left out of that count.
 Each vendor says how many machines it returned, `none`,
 `no instances`, `no endpoints` or `unread`; an unread vendor adds `+?` to the
