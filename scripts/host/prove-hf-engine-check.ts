@@ -27,6 +27,7 @@ try {
   const { LLAMACPP_ENGINE_SHA } = await import('../../src/models/hosting/recipes.ts')
   const { forgetSessionHostRecipes } = await import('../../src/models/hosting/recipesFile.ts')
   const short = LLAMACPP_ENGINE_SHA.slice(0, 7)
+  const notOnMercurysEngine = (kind: string, name: string): string => 'engine cannot load this file: its ' + kind + ' "' + name + '" is not known to llama.cpp ' + short + ', the engine Mercury runs · choose another model; its other quantisations carry the same ' + kind
   check('the engine table was generated at the pinned llama.cpp', LLAMACPP_ENGINE_TABLE.llamacpp === LLAMACPP_ENGINE_SHA && LLAMACPP_ENGINE_TABLE.architectures.length > 100 && LLAMACPP_ENGINE_TABLE.tensors.length > 200 && !LLAMACPP_ENGINE_TABLE.architectures.includes('(unknown)'))
 
   const bytes = ggufHeaderBytes({ architecture: 'glm5-next', kv: { 'glm5-next.block_count': 46, 'tokenizer.ggml.tokens': ['a', 'b'], 'tokenizer.chat_template': 'x'.repeat(5000), 'general.flag': true }, tensors: ['token_embd.weight', 'blk.45.nextn.eh_proj.weight', 'blk.3.exp_probs_b.bias'] })
@@ -35,18 +36,39 @@ try {
   check('a truncated header asks for more bytes, a non-GGUF file is refused', parseGgufHeader(new Uint8Array(bytes.subarray(0, 300))).state === 'more' && parseGgufHeader(new Uint8Array(Buffer.from('version https://git-lfs'))).state === 'bad')
   check('tensor families drop the block number and the weight/bias suffix', tensorFamily('blk.45.nextn.eh_proj.weight') === 'blk.N.nextn.eh_proj' && tensorFamily('blk.3.exp_probs_b.bias') === 'blk.N.exp_probs_b' && tensorFamily('blk.2.ffn_gate.7.weight') === 'blk.N.ffn_gate.N' && tensorFamily('output.weight') === 'output')
 
+  const bpeHeader = (architecture: string, pre?: string, model = 'gpt2') => ({ version: 3, tensorCount: 1, architecture, kv: { 'tokenizer.ggml.model': model, ...(pre === undefined ? {} : { 'tokenizer.ggml.pre': pre }) }, tensors: ['token_embd.weight'], headerBytes: 0 })
+  check('the engine table names the pre-tokenizers of the pinned llama-vocab.cpp and the tokenizers that read one', (LLAMACPP_ENGINE_TABLE.preTokenizers?.length ?? 0) > 50 && LLAMACPP_ENGINE_TABLE.preTokenizers.includes('qwen2') && LLAMACPP_ENGINE_TABLE.preTokenizers.includes('default') && LLAMACPP_ENGINE_TABLE.bpeTokenizers.includes('gpt2') && !LLAMACPP_ENGINE_TABLE.bpeTokenizers.includes('llama'))
+  const strangePre = compareGgufWithEngine([bpeHeader('qwen2', 'mystery-pre')])
+  check('a file whose pre-tokenizer Mercury\'s engine lacks is refused the way an unknown architecture is, ending with the step the user can take: ' + strangePre.words, strangePre.state === 'unknown' && strangePre.words === notOnMercurysEngine('pre-tokenizer', 'mystery-pre'))
+  const ownPin = compareGgufWithEngine([bpeHeader('qwen2', 'mystery-pre')], LLAMACPP_ENGINE_TABLE.build)
+  check('the same file against the user\'s own llama-server at the pinned build names that build and says a newer llama.cpp is needed, which he can install: ' + ownPin.words, ownPin.state === 'unknown' && ownPin.words === 'engine cannot load this file: its pre-tokenizer "mystery-pre" is not known to llama.cpp b' + LLAMACPP_ENGINE_TABLE.build + ' · a newer llama.cpp is needed')
+  check('a file whose pre-tokenizer the engine knows passes', compareGgufWithEngine([bpeHeader('qwen2', 'qwen2')]).state === 'known')
+  check('a file that names no pre-tokenizer passes, as llama.cpp loads it with the default one ("missing pre-tokenizer type, using: \'default\'")', compareGgufWithEngine([bpeHeader('qwen2')]).state === 'known' && compareGgufWithEngine([bpeHeader('qwen2', '')]).state === 'known')
+  check('a pre-tokenizer on a tokenizer llama.cpp reads none for (SentencePiece "llama") is passed over, as the engine passes it over', compareGgufWithEngine([bpeHeader('llama', 'mystery-pre', 'llama')]).state === 'known')
+  const qwen4 = bpeHeader('qwen4exp', 'qwen4')
+  const qwen4AtPin = compareGgufWithEngine([qwen4])
+  check('a Qwen 4 file (architecture qwen4exp, pre-tokenizer qwen4) passes the pinned llama.cpp ' + short + ', the engine every rented machine starts: ' + qwen4AtPin.words, qwen4AtPin.state === 'known' && qwen4AtPin.words === 'header read · architecture qwen4exp · 1 tensors in 1 families, all known to llama.cpp ' + short && qwen4AtPin.firstBuild === 12969)
+  const brew = compareGgufWithEngine([qwen4], 12774)
+  check('a build older than the first that knows the pre-tokenizer refuses the file and names that build (Homebrew’s llama.cpp 1.1.0 is b12774): ' + brew.words, brew.state === 'unknown' && brew.firstBuild === 12969 && brew.words === 'engine cannot load this file: its pre-tokenizer "qwen4" is not known to llama.cpp b12774 · llama.cpp b12969 or newer knows it')
+  const release = compareGgufWithEngine([qwen4], 12977)
+  check('b12969, where llama.cpp added Qwen 4 (#33626), and v1.1.1 (b12977) know the file, each named by its build: ' + release.words, compareGgufWithEngine([qwen4], 12969).state === 'known' && release.state === 'known' && release.firstBuild === 12969 && release.words === 'header read · architecture qwen4exp · 1 tensors in 1 families, all known to llama.cpp b12977')
+  check('a build older than the oldest Mercury has read is not judged', compareGgufWithEngine([qwen4], 11000).state === 'unchecked' && compareGgufWithEngine([qwen4], 11000).words === 'not checked: llama.cpp b11000 is older than b' + LLAMACPP_ENGINE_TABLE.builds.floor + ', the oldest build Mercury has read')
+  check('a pre-tokenizer no build Mercury has read knows is refused for a build it has read and not judged for a newer one', compareGgufWithEngine([bpeHeader('qwen2', 'mystery-pre')], 12900).state === 'unknown' && compareGgufWithEngine([bpeHeader('qwen2', 'mystery-pre')], 99999).state === 'unchecked')
+  check('a llama-server that does not say its build (a shallow source build says build 1) is not judged', compareGgufWithEngine([qwen4], 1).state === 'unchecked')
+
   const fixtures = JSON.parse(readFileSync(join(import.meta.dir, 'fixtures/gguf-headers.json'), 'utf8')) as { headers: Record<string, { repo: string; architecture: string; tensors: string[]; shards: number }> }
   for (const [name, fixture] of Object.entries(fixtures.headers)) {
     const verdict = compareGgufWithEngine([{ version: 3, tensorCount: fixture.tensors.length, architecture: fixture.architecture, kv: {}, tensors: fixture.tensors, headerBytes: 0 }])
-    check('the real header of ' + fixture.repo + ' (' + name + ') passes: ' + verdict.words, verdict.ok && verdict.words.startsWith('header read · architecture ' + fixture.architecture + ' · ' + fixture.tensors.length + ' tensors in ') && verdict.words.endsWith('all known to llama.cpp ' + short))
+    check('the real header of ' + fixture.repo + ' (' + name + ') passes: ' + verdict.words, verdict.state === 'known' && verdict.words.startsWith('header read · architecture ' + fixture.architecture + ' · ' + fixture.tensors.length + ' tensors in ') && verdict.words.endsWith('all known to llama.cpp ' + short))
   }
   const cypherfox = fixtures.headers.cypherfox!
   check('the Cypherfox file carries the NextN tensors the engine knows and sets aside', cypherfox.tensors.includes('blk.45.nextn.eh_proj.weight') && LLAMACPP_ENGINE_TABLE.tensors.includes('blk.N.nextn.eh_proj') && LLAMACPP_ENGINE_TABLE.tensors.includes('blk.N.ffn_gate_shexp'))
   const fork = compareGgufWithEngine([{ version: 3, tensorCount: cypherfox.tensors.length, architecture: 'glm5next', kv: {}, tensors: cypherfox.tensors, headerBytes: 0 }])
-  check('the fork-format originals (architecture glm5next) are refused with the words', !fork.ok && fork.words === 'engine cannot load this file: its architecture "glm5next" is not known to llama.cpp ' + short + ' · a newer llama.cpp is needed')
+  check('the fork-format originals (architecture glm5next) are refused with the words', fork.state === 'unknown' && fork.words === notOnMercurysEngine('architecture', 'glm5next'))
   const family = compareGgufWithEngine([{ version: 3, tensorCount: 2, architecture: 'glm5-next', kv: {}, tensors: ['token_embd.weight', 'blk.0.ffn_gate_router_fancy.weight', 'blk.1.ffn_gate_router_fancy.weight'], headerBytes: 0 }])
-  check('an unknown tensor family is refused with the family named', !family.ok && family.words === 'engine cannot load this file: 1 tensor family is unknown to llama.cpp ' + short + ' (e.g. blk.N.ffn_gate_router_fancy) · a newer llama.cpp is needed')
-  check('a header without an architecture is refused', !compareGgufWithEngine([{ version: 3, tensorCount: 0, kv: {}, tensors: [], headerBytes: 0 }]).ok)
+  const familyOwn = compareGgufWithEngine([{ version: 3, tensorCount: 2, architecture: 'glm5-next', kv: {}, tensors: ['token_embd.weight', 'blk.0.ffn_gate_router_fancy.weight', 'blk.1.ffn_gate_router_fancy.weight'], headerBytes: 0 }], LLAMACPP_ENGINE_TABLE.build)
+  check('an unknown tensor family is refused with the family named: on Mercury\'s engine choose another model, on the user\'s own llama-server a newer llama.cpp', family.state === 'unknown' && family.words === 'engine cannot load this file: 1 tensor family is unknown to llama.cpp ' + short + ' (e.g. blk.N.ffn_gate_router_fancy) · choose another model' && familyOwn.words === 'engine cannot load this file: 1 tensor family is unknown to llama.cpp b' + LLAMACPP_ENGINE_TABLE.build + ' (e.g. blk.N.ffn_gate_router_fancy) · a newer llama.cpp is needed')
+  check('a header without an architecture is refused', compareGgufWithEngine([{ version: 3, tensorCount: 0, kv: {}, tensors: [], headerBytes: 0 }]).state === 'unknown')
 
   const base = hf.baseUrl
   const gguf = hf.repos.gguf
@@ -74,6 +96,10 @@ try {
   hf.state.ggufVariant = 'unknown-family'
   const familyRead = await checkGgufAgainstEngine(base, gguf.id, 'main', firstShard, { token: hf.token })
   check('an unknown family in a later shard is refused', familyRead.state === 'unknown' && familyRead.words.includes('(e.g. blk.N.ffn_gate_router_fancy)'))
+  hf.state.ggufVariant = 'unknown-pre'
+  hf.requests.length = 0
+  const preRead = await checkGgufAgainstEngine(base, gguf.id, 'main', firstShard, { token: hf.token })
+  check('a pre-tokenizer the engine lacks is refused from the first shard, before any shard beyond it is read: ' + preRead.words, preRead.state === 'unknown' && preRead.words === notOnMercurysEngine('pre-tokenizer', 'mystery-pre') && hf.requests.filter(row => row.path.includes('/resolve/')).every(row => row.path.includes('-00001-of-')))
   hf.state.ggufVariant = 'gated'
   const gatedRead = await checkGgufAgainstEngine(base, gguf.id, 'main', firstShard, { token: hf.token })
   check('a 403 on the file header is honest and not a refusal of the model', gatedRead.state === 'unread' && gatedRead.words === 'engine check skipped · Hugging Face answered HTTP 403 for the file header (gated · sign in with /logins huggingface or accept the terms at https://huggingface.co/' + gguf.id + ')')
@@ -97,7 +123,11 @@ try {
   forgetDerivedHfRecipes(); forgetSessionHostRecipes()
   hf.state.ggufVariant = 'fork'
   const refused = await pickHuggingFaceModel(ggufModel, { base, token: hf.token })
-  check('picking the fork-format file is refused before the rent, with the words', !refused.ok && refused.words === gguf.id + ' · engine cannot load this file: its architecture "glm5next" is not known to llama.cpp ' + short + ' · a newer llama.cpp is needed')
+  check('picking the fork-format file is refused before the rent, with the words', !refused.ok && refused.words === gguf.id + ' · ' + notOnMercurysEngine('architecture', 'glm5next'))
+  forgetDerivedHfRecipes(); forgetSessionHostRecipes()
+  hf.state.ggufVariant = 'unknown-pre'
+  const preRefused = await pickHuggingFaceModel(ggufModel, { base, token: hf.token })
+  check('picking a file whose pre-tokenizer the engine lacks is refused before the rent, with the words /llmhost shows: ' + (preRefused.ok ? 'derived' : preRefused.words), !preRefused.ok && preRefused.words === gguf.id + ' · ' + notOnMercurysEngine('pre-tokenizer', 'mystery-pre'))
   forgetDerivedHfRecipes(); forgetSessionHostRecipes()
   hf.state.ggufVariant = 'gated'
   const unread = await pickHuggingFaceModel(ggufModel, { base, token: hf.token })

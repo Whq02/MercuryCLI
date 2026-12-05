@@ -9,7 +9,15 @@ import { hostRunner, type HostRunner } from './ssh.js'
 import { LLAMACPP_ENGINE_SHA } from './recipes.js'
 import { passedOverAs } from '../../platform/errors/passedOver.js'
 
-const OLLAMA_BOX_RELEASE = '0.40.18'
+const OLLAMA_BOX_RELEASE = {
+  version: '0.40.21',
+  sha256: {
+    'ollama-linux-amd64.tar.zst': 'cd138f8e33433ad7d5c227859e7dc04f6333e69fb1ad1729da5d972602064d7b',
+    'ollama-linux-arm64.tar.zst': '3c1ea88ea926ff2996ded5d2062a4fca3cccde198b2b3997603b10d121a8be67',
+    'ollama-windows-amd64.zip': 'fa72024c5efea1161a595d09838e045f2a100feb8ab0c01f4d5b3c9d92c64130',
+    'ollama-windows-arm64.zip': '6cd6e85c7a18a6d18bd16e0396bb920c8edadbdeda35b8cb021b8c4eb05a5d66',
+  },
+} as const
 
 interface BoxStartOptions { runner?: HostRunner; signal?: AbortSignal; timeoutMs?: number; pauseMs?: number; port?: number; bank: boolean; destination: string; confirmed: boolean; onStep?: (words: string) => void }
 export function boxEngineScript(box: HostBox, recipe: BoxRecipe, executable: string, destination: string, port: number, loadModel = true): string {
@@ -29,15 +37,17 @@ async function engineBinary(box: HostBox, recipe: BoxRecipe, runner: HostRunner,
   if (existing) return existing.path
   const dir = boxJoin(box, box.home, '.local', 'share', 'mercury-host', 'runtime')
   if (recipe.engine === 'ollama') {
-    step(box.os === 'darwin' ? 'installing Ollama with Homebrew' : 'downloading Ollama v' + OLLAMA_BOX_RELEASE + ' for ' + box.os + ' ' + box.arch + ' and checking its checksum')
+    step(box.os === 'darwin' ? 'installing Ollama with Homebrew' : 'downloading Ollama v' + OLLAMA_BOX_RELEASE.version + ' for ' + box.os + ' ' + box.arch + ' and checking its checksum')
     if (box.os === 'darwin') return (await runBoxScript(box, 'command -v brew >/dev/null || { echo "Install Homebrew to install Ollama, or install Ollama and discover this computer again." >&2; exit 1; }; brew install ollama >&2; printf "%s/bin/ollama" "$(brew --prefix ollama)"', runner, signal, 30 * 60_000)).trim().split('\n').at(-1)!
     if (!['amd64', 'x86_64', 'arm64', 'aarch64'].includes(box.arch.toLowerCase())) throw new Error('Ollama has no selected package for this architecture: ' + box.arch)
     const arch = ['arm64', 'aarch64'].includes(box.arch.toLowerCase()) ? 'arm64' : 'amd64'
-    const name = box.os === 'windows' ? 'ollama-windows-' + arch + '.zip' : 'ollama-linux-' + arch + '.tar.zst'
-    const base = `https://github.com/ollama/ollama/releases/download/v${OLLAMA_BOX_RELEASE}/`
+    const name = box.os === 'windows' ? `ollama-windows-${arch}.zip` as const : `ollama-linux-${arch}.tar.zst` as const
+    const url = `https://github.com/ollama/ollama/releases/download/v${OLLAMA_BOX_RELEASE.version}/${name}`
+    const sha256 = OLLAMA_BOX_RELEASE.sha256[name]
+    const refused = name + ' does not match the sha256 Mercury pinned for Ollama v' + OLLAMA_BOX_RELEASE.version + '; nothing was installed. Try again, or install Ollama and discover this computer again.'
     const script = box.os === 'windows'
-      ? '$dir=' + psQuote(dir) + '; New-Item -ItemType Directory -Force -Path $dir | Out-Null; $archive=Join-Path $dir ' + psQuote(name) + '; $sumsFile=Join-Path $dir ' + psQuote('sha256sum.txt') + '; Invoke-WebRequest -UseBasicParsing -Uri ' + psQuote(base + name) + ' -OutFile $archive; Invoke-WebRequest -UseBasicParsing -Uri ' + psQuote(base + 'sha256sum.txt') + ' -OutFile $sumsFile; $line=Get-Content -LiteralPath $sumsFile | Where-Object { $_ -match ' + psQuote('\\s(\\./)?' + name.replaceAll('.', '\\.') + '$') + ' } | Select-Object -First 1; if (!$line -or ($line.Trim() -split "\\s+")[0] -ne (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash) { throw "Ollama archive checksum failed" }; Expand-Archive -LiteralPath $archive -DestinationPath $dir -Force'
-      : 'command -v zstd >/dev/null || { echo "Install zstd to unpack Ollama, or install Ollama and discover this computer again." >&2; exit 1; }; mkdir -p ' + shQuote(dir) + '; cd ' + shQuote(dir) + '; curl -fL ' + shQuote(base + name) + ' -o ' + shQuote(name) + '; curl -fL ' + shQuote(base + 'sha256sum.txt') + ' -o SHA256SUMS; line=$(grep -E ' + shQuote(' (\\./)?' + name.replaceAll('.', '\\.') + '$') + ' SHA256SUMS); printf "%s\\n" "$line" | sha256sum -c -; tar --zstd -xf ' + shQuote(name)
+      ? '$dir=' + psQuote(dir) + '; New-Item -ItemType Directory -Force -Path $dir | Out-Null; $archive=Join-Path $dir ' + psQuote(name) + '; Invoke-WebRequest -UseBasicParsing -Uri ' + psQuote(url) + ' -OutFile $archive; if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne ' + psQuote(sha256) + ') { Remove-Item -LiteralPath $archive -Force; throw ' + psQuote(refused) + ' }; Expand-Archive -LiteralPath $archive -DestinationPath $dir -Force'
+      : 'command -v zstd >/dev/null || { echo "Install zstd to unpack Ollama, or install Ollama and discover this computer again." >&2; exit 1; }; mkdir -p ' + shQuote(dir) + '; cd ' + shQuote(dir) + '; curl -fsSL ' + shQuote(url) + ' -o ' + shQuote(name) + '; printf "%s  %s\\n" ' + shQuote(sha256) + ' ' + shQuote(name) + ' | sha256sum -c - >/dev/null 2>&1 || { rm -f ' + shQuote(name) + '; echo ' + shQuote(refused) + ' >&2; exit 1; }; tar --zstd -xf ' + shQuote(name)
     await runBoxScript(box, script, runner, signal, 30 * 60_000)
     return boxJoin(box, dir, box.os === 'windows' ? 'ollama.exe' : 'bin/ollama')
   }

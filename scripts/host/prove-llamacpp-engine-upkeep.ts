@@ -13,13 +13,14 @@ delete process.env.MERCURY_HOME
 process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
 pinSourceRef()
 let checks = 0
-const failureHint = ' · fix the code the check names: GGUF header and shard checks live in src/models/hosting/ggufHeader.ts (parseGgufHeader, compareGgufWithEngine, checkGgufAgainstEngine); table, pin, image stamp and registry checks live in scripts/host/export-llamacpp-engine.ts (engineProblems, imageStampProblems, readRegistryImage) with the pins in src/models/hosting/recipes.ts; run bun scripts/host/export-llamacpp-engine.ts --check to see the drift'
+const failureHint = ' · fix the code the check names: GGUF header and shard checks live in src/models/hosting/ggufHeader.ts (parseGgufHeader, compareGgufWithEngine, checkGgufAgainstEngine); table, pin, image stamp and registry checks live in scripts/host/export-llamacpp-engine.ts (engineProblems, imageStampProblems, readRegistryImage) with the llama.cpp release pinned in src/models/tensorfold/adapter/identity.ts and the served image in src/models/hosting/recipes.ts; run bun scripts/host/export-llamacpp-engine.ts --check to see the drift'
 const check = (name: string, value: unknown) => { assert.ok(value, name + failureHint); checks++; console.log('PASS ' + name) }
 const root = resolve(import.meta.dir, '../..')
 const sha256 = (text: string): string => 'sha256:' + createHash('sha256').update(text).digest('hex')
 
 const { parseGgufHeader, compareGgufWithEngine, checkGgufAgainstEngine, LLAMACPP_ENGINE_TABLE } = await import('../../src/models/hosting/ggufHeader.ts')
 const { LLAMACPP_ENGINE_SHA, LLAMACPP_ENGINE_IMAGE } = await import('../../src/models/hosting/recipes.ts')
+const { LLAMACPP_RELEASE } = await import('../../src/models/tensorfold/adapter/identity.ts')
 const { engineProblems, imageStampProblems, readRegistryImage } = await import('./export-llamacpp-engine.ts')
 const asset = JSON.parse(readFileSync(join(root, 'assets/host/llamacpp-engine.json'), 'utf8')) as Parameters<typeof engineProblems>[0]['asset']
 const dockerfile = readFileSync(join(root, 'scripts/host/Dockerfile.llamacpp'), 'utf8').replaceAll('\r\n', '\n')
@@ -52,14 +53,16 @@ const fiveDims = parseGgufHeader(gguf('llama', {}, [{ name: 'blk.0.attn_q.weight
 check('a tensor with five dimensions is refused the way llama.cpp refuses it (GGML_MAX_DIMS is 4)', fiveDims.state === 'bad' && fiveDims.reason === 'tensor blk.0.attn_q.weight claims 5 dimensions; llama.cpp reads at most 4')
 
 const passing = compareGgufWithEngine([parsed])
-check('a file whose tensors use types the pinned engine knows passes with the same words as before', passing.ok && passing.words === 'header read · architecture llama · 4 tensors in 4 families, all known to llama.cpp ' + short)
-const future = compareGgufWithEngine([header('llama', {}, [quant[0]!, { name: 'blk.0.attn_q.weight', type: table.typeCount }, quant[3]!])])
-check('a tensor type at GGML_TYPE_COUNT (one a newer llama.cpp or a fork added) is refused with the type and the tensor named', !future.ok && future.words === 'engine cannot load this file: tensor type ' + table.typeCount + ' is unknown to llama.cpp ' + short + ' (e.g. blk.0.attn_q.weight) · a newer llama.cpp is needed')
+check('a file whose tensors use types the pinned engine knows passes with the same words as before', passing.state === 'known' && passing.words === 'header read · architecture llama · 4 tensors in 4 families, all known to llama.cpp ' + short)
+const futureHeader = header('llama', {}, [quant[0]!, { name: 'blk.0.attn_q.weight', type: table.typeCount }, quant[3]!])
+const future = compareGgufWithEngine([futureHeader])
+const futureOwn = compareGgufWithEngine([futureHeader], table.build)
+check('a tensor type at GGML_TYPE_COUNT (one a newer llama.cpp or a fork added) is refused with the type and the tensor named: on Mercury\'s engine choose another quantisation, on the user\'s own llama-server a newer llama.cpp', future.state === 'unknown' && future.words === 'engine cannot load this file: tensor type ' + table.typeCount + ' is unknown to llama.cpp ' + short + ' (e.g. blk.0.attn_q.weight) · choose another quantisation of this model' && futureOwn.words === 'engine cannot load this file: tensor type ' + table.typeCount + ' is unknown to llama.cpp b' + table.build + ' (e.g. blk.0.attn_q.weight) · a newer llama.cpp is needed')
 const retired = compareGgufWithEngine([header('llama', {}, [quant[0]!, { name: 'output.weight', type: 31 }])])
-check('a retired type id (Q4_0_4_4 = 31, block size 0 in the engine) is refused without promising a newer engine', !retired.ok && retired.words === 'engine cannot load this file: tensor type 31 was removed from llama.cpp (e.g. output.weight) · look for another quantisation of this model')
+check('a retired type id (Q4_0_4_4 = 31, block size 0 in the engine) is refused without promising a newer engine', retired.state === 'unknown' && retired.words === 'engine cannot load this file: tensor type 31 was removed from llama.cpp (e.g. output.weight) · look for another quantisation of this model')
 const familyFirst = compareGgufWithEngine([header('llama', {}, [{ name: 'blk.0.ffn_gate_router_fancy.weight', type: table.typeCount }])])
-check('an unknown tensor family is still named before the type', !familyFirst.ok && familyFirst.words.includes('(e.g. blk.N.ffn_gate_router_fancy)'))
-check('a header built without types (older callers) still compares on names alone', compareGgufWithEngine([{ version: 3, tensorCount: 1, architecture: 'llama', kv: {}, tensors: ['token_embd.weight'], headerBytes: 0 }]).ok)
+check('an unknown tensor family is still named before the type', familyFirst.state === 'unknown' && familyFirst.words.includes('(e.g. blk.N.ffn_gate_router_fancy)'))
+check('a header built without types (older callers) still compares on names alone', compareGgufWithEngine([{ version: 3, tensorCount: 1, architecture: 'llama', kv: {}, tensors: ['token_embd.weight'], headerBytes: 0 }]).state === 'known')
 
 const log: { file: string; range?: string }[] = []
 const hub = (files: Record<string, Uint8Array>): typeof fetch => (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -105,20 +108,25 @@ check('an unknown tensor type in the last shard is refused after all three heade
 const pointer = await read({ ...shardSet(), 'm-00002-of-00003.gguf': new Uint8Array(Buffer.from('version https://git-lfs.github.com/spec/v1\noid sha256:' + 'ab'.repeat(32) + '\nsize 12\n')) })
 check('a shard that is an LFS pointer is still refused with the shard named', pointer.state === 'unknown' && pointer.words === 'engine cannot load this file: shard 2 of 3 · the file does not start with GGUF')
 
-const tree = { asset, sha: LLAMACPP_ENGINE_SHA, image: LLAMACPP_ENGINE_IMAGE, dockerfile, workflow }
-check('the checked-in table, recipes.ts, the Dockerfile, the workflow and the served image agree', engineProblems(tree).length === 0)
+const tree = { asset, sha: LLAMACPP_ENGINE_SHA, build: LLAMACPP_RELEASE.build, image: LLAMACPP_ENGINE_IMAGE, dockerfile, workflow }
+check('the checked-in table, identity.ts, recipes.ts, the Dockerfile, the workflow and the served image agree', LLAMACPP_ENGINE_SHA === LLAMACPP_RELEASE.commit && engineProblems(tree).length === 0)
 const moved = 'f'.repeat(40)
 const movedPin = engineProblems({ ...tree, sha: moved })
-check('moving the pinned commit without a new image is refused: the table, every pin and the served image are named', movedPin.includes('the table was generated at llama.cpp ' + LLAMACPP_ENGINE_SHA + ' but recipes.ts pins ' + moved) && movedPin.filter(problem => /^Dockerfile ARG LLAMA_CPP_SHA pins /.test(problem)).length === dockerfile.match(/^ARG LLAMA_CPP_SHA=/gm)!.length && dockerfile.match(/^ARG LLAMA_CPP_SHA=/gm)!.length >= 3 && movedPin.some(problem => problem.startsWith('workflow upstream_sha default pins ')) && movedPin.some(problem => problem.startsWith('workflow upstream_sha fallback pins ')) && movedPin.includes('the served image ' + asset.image!.digest.slice(0, 19) + ' was built at llama.cpp ' + LLAMACPP_ENGINE_SHA + ' (registry label) while recipes.ts pins ' + moved + ' · publish an image at the pinned commit and stamp it with --image'))
+check('moving the pinned commit without a new image is refused: the table, every pin and the served image are named', movedPin.includes('the table was generated at llama.cpp ' + LLAMACPP_ENGINE_SHA + ' but identity.ts pins ' + moved) && movedPin.filter(problem => /^Dockerfile ARG LLAMA_CPP_SHA pins /.test(problem)).length === dockerfile.match(/^ARG LLAMA_CPP_SHA=/gm)!.length && dockerfile.match(/^ARG LLAMA_CPP_SHA=/gm)!.length >= 3 && movedPin.some(problem => problem.startsWith('workflow upstream_sha default pins ')) && movedPin.some(problem => problem.startsWith('workflow upstream_sha fallback pins ')) && movedPin.includes('the served image ' + asset.image!.digest.slice(0, 19) + ' was built at llama.cpp ' + LLAMACPP_ENGINE_SHA + ' (registry label) while identity.ts pins ' + moved + ' · publish an image at the pinned commit and stamp it with --image'))
+const nextBuild = 'b' + (asset.build + 1)
+check('a table generated for another release build than identity.ts pins is refused and told how to regenerate', engineProblems({ ...tree, build: nextBuild }).join('\n') === 'the table was generated for llama.cpp b' + asset.build + ' but identity.ts pins ' + nextBuild + ' · regenerate it with --sha ' + LLAMACPP_ENGINE_SHA + ' --build ' + (asset.build + 1))
 const otherDigest = 'ghcr.io/whq02/mercury-llamacpp@sha256:' + 'e'.repeat(64)
 check('a served digest the stamp never read is refused', engineProblems({ ...tree, image: otherDigest }).join('\n') === 'the image stamp names ' + LLAMACPP_ENGINE_IMAGE + ' but recipes.ts serves ' + otherDigest)
 const validationDrift = dockerfile.replace(/^(FROM runtime AS validation\nARG LLAMA_CPP_SHA=)[0-9a-f]{40}$/m, '$1' + moved)
-check('a stage of the Dockerfile left at another commit is refused (every ARG occurrence is read)', validationDrift !== dockerfile && engineProblems({ ...tree, dockerfile: validationDrift }).join('\n') === 'Dockerfile ARG LLAMA_CPP_SHA pins ' + moved + ' while recipes.ts pins ' + LLAMACPP_ENGINE_SHA)
+check('a stage of the Dockerfile left at another commit is refused (every ARG occurrence is read)', validationDrift !== dockerfile && engineProblems({ ...tree, dockerfile: validationDrift }).join('\n') === 'Dockerfile ARG LLAMA_CPP_SHA pins ' + moved + ' while identity.ts pins ' + LLAMACPP_ENGINE_SHA)
 const archDrift = engineProblems({ ...tree, dockerfile: dockerfile.replaceAll('ARG CUDA_ARCHITECTURES="100;103;120"', 'ARG CUDA_ARCHITECTURES="90;100;103;120"') })
 check('CUDA targets that differ between the Dockerfile, the workflow and the served image are refused', archDrift.some(problem => problem.startsWith('the CUDA architectures disagree: ')) && archDrift.some(problem => problem === 'the served image was built for CUDA 100;103;120 while the Dockerfile names 90;100;103;120'))
 const { image: _unstamped, ...bare } = asset
 check('a table without the image stamp is refused and told how to stamp it', engineProblems({ ...tree, asset: bare as typeof asset }).join('\n') === 'the table carries no image stamp · run bun scripts/host/export-llamacpp-engine.ts --image once the engine image is published')
 check('a table without the tensor type set is refused', engineProblems({ ...tree, asset: { ...asset, types: {}, typeCount: 0 } }).join('\n') === 'the table carries no tensor type set from ggml/include/ggml.h')
+check('a table without the pre-tokenizer set is refused', engineProblems({ ...tree, asset: { ...asset, preTokenizers: [] } }).join('\n') === 'the table carries no pre-tokenizer set from src/llama-vocab.cpp')
+const lateArchitecture = asset.architectures[0]!
+check('a table whose first builds place a name it knows after its own build, or that names no build within them, is refused', engineProblems({ ...tree, asset: { ...asset, builds: { ...asset.builds, architectures: { ...asset.builds.architectures, [lateArchitecture]: asset.build + 1 } } } }).join('\n') === '1 architectures of the table have no first build from b' + asset.builds.floor + ' to b' + asset.build + ' (e.g. ' + lateArchitecture + ') · regenerate the table' && engineProblems({ ...tree, asset: { ...asset, build: asset.builds.floor - 1 } }).join('\n') === 'the table names no release build of llama.cpp ' + asset.llamacpp + ' within its first builds · regenerate it with --sha ' + asset.llamacpp + ' --build <its release build>')
 
 function registry(labels: Record<string, string>, options: { tamper?: boolean; noAmd64?: boolean; tokenStatus?: number } = {}) {
   const config = JSON.stringify({ architecture: 'amd64', os: 'linux', config: { Labels: labels } })
@@ -148,7 +156,7 @@ check('the registry read follows token → index → linux/amd64 manifest → co
 check('the pull token is asked for anonymously with the pull scope and sent only to the registry', live.seen[0]?.path === '/token?scope=repository:whq02/mercury-llamacpp:pull&service=127.0.0.1:1' && live.seen.filter(row => row.path.startsWith('/v2/')).every(row => row.authorization === 'Bearer pull-token' && (row.accept ?? '').includes('application/vnd.oci.image.index.v1+json') === row.path.includes('/manifests/')) && live.seen.some(row => row.path.startsWith('/storage/') && !row.authorization))
 const stale = registry({ ...goodLabels, 'org.opencontainers.image.revision': moved })
 const staleStamp = await readRegistryImage(stale.image, { fetch: stale.fetch, insecure: true })
-check('an image built at another commit reads but is refused as a stamp (what --image prints before writing nothing)', staleStamp.ok && imageStampProblems(staleStamp.stamp, LLAMACPP_ENGINE_SHA, stale.image, '100;103;120').join('\n') === 'the served image ' + stale.digest.slice(0, 19) + ' was built at llama.cpp ' + moved + ' (registry label) while recipes.ts pins ' + LLAMACPP_ENGINE_SHA + ' · publish an image at the pinned commit and stamp it with --image')
+check('an image built at another commit reads but is refused as a stamp (what --image prints before writing nothing)', staleStamp.ok && imageStampProblems(staleStamp.stamp, LLAMACPP_ENGINE_SHA, stale.image, '100;103;120').join('\n') === 'the served image ' + stale.digest.slice(0, 19) + ' was built at llama.cpp ' + moved + ' (registry label) while identity.ts pins ' + LLAMACPP_ENGINE_SHA + ' · publish an image at the pinned commit and stamp it with --image')
 check('a stamp of the right commit for other CUDA targets is refused', stamped.ok && imageStampProblems(stamped.stamp, LLAMACPP_ENGINE_SHA, live.image, '90;100;103;120').join('\n') === 'the served image was built for CUDA 100;103;120 while the Dockerfile names 90;100;103;120')
 const tampered = registry(goodLabels, { tamper: true })
 const tamperedRead = await readRegistryImage(tampered.image, { fetch: tampered.fetch, insecure: true })

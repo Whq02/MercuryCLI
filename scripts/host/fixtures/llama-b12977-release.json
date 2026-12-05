@@ -1,0 +1,21 @@
+{
+  "address": "https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/b12977",
+  "read": "2026-12-05T00:41:24Z",
+  "tag_name": "b12977",
+  "target_commitish": "1579b02545274244eb159d204218d8dfab37baf0",
+  "published_at": "2026-12-04T07:46:23Z",
+  "assets": [
+    {
+      "name": "llama-b12977-bin-macos-arm64.tar.gz",
+      "size": 17066377,
+      "digest": "sha256:3eca6041c3a4e1a42c56136c34b88c55f5dc52028b8947f3e688548de1d7b1c9",
+      "browser_download_url": "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-macos-arm64.tar.gz"
+    },
+    {
+      "name": "llama-b12977-bin-win-cpu-x64.zip",
+      "size": 25598865,
+      "digest": "sha256:1c61e1b217253870cd32b1f8b066c8d9873776b30a3f26720f33468361dd78f8",
+      "browser_download_url": "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-win-cpu-x64.zip"
+    }
+  ]
+}
