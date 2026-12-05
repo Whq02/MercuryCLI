@@ -47,13 +47,13 @@ const config = await import('../../src/platform/settings/config.js')
 config.enableConfigs()
 const command = await import('../../src/commands/localsetup/localsetup.tsx')
 
-const wrap = (element: unknown) => React.createElement(AppStateProvider as never, {}, React.createElement(ThemeProvider as never, {}, React.createElement(Box, { flexDirection: 'column', width: COLS, height: ROWS }, element as never)))
+const wrap = (element: unknown, cols: number, rows: number) => React.createElement(AppStateProvider as never, {}, React.createElement(ThemeProvider as never, {}, React.createElement(Box, { flexDirection: 'column', width: cols, height: rows }, element as never)))
 const bodyOf = (line: string): string => line.replace(/^\s*│\s?/, '').replace(/\s?│\s*$/, '').trimEnd()
 const bodies = (m: Mounted): string[] => m.lines().map(bodyOf)
 const shown = (m: Mounted): string => bodies(m).filter(line => line.trim() !== '').join(' | ')
 const footer = (m: Mounted): string => bodies(m).filter(line => line.includes('↑↓ select') || line.includes(FIELD_KEYS)).join(' | ')
 const marked = (m: Mounted): string[] => bodies(m).filter(line => line.trimStart().startsWith(CURSOR + ' '))
-const fits = (name: string, m: Mounted): void => check(`${name}: every row fits ${COLS}x${ROWS} with no render error`, m.lines().length <= ROWS && m.lines().every(line => stringWidth(line) <= COLS) && !m.screen().includes('RENDER ERROR'), `${m.lines().length} lines · widest ${Math.max(...m.lines().map(line => stringWidth(line)))}`)
+const fits = (name: string, m: Mounted, cols = COLS, rows = ROWS): void => check(`${name}: every row fits ${cols}x${rows} with no render error`, m.lines().length <= rows && m.lines().every(line => stringWidth(line) <= cols) && !m.screen().includes('RENDER ERROR'), `${m.lines().length} lines · widest ${Math.max(...m.lines().map(line => stringWidth(line)))}`)
 async function walkTo(m: Mounted, words: string): Promise<boolean> {
   for (const key of [KEY.down, KEY.up]) {
     for (let step = 0; step < 40; step++) {
@@ -65,11 +65,11 @@ async function walkTo(m: Mounted, words: string): Promise<boolean> {
   return false
 }
 
-async function open(): Promise<Mounted> {
-  const m = await mountOffscreen(wrap(React.createElement(SettingsPopupSlot, { overlay: true })), COLS, ROWS)
+async function open(cols = COLS, rows = ROWS): Promise<Mounted> {
+  const m = await mountOffscreen(wrap(React.createElement(SettingsPopupSlot, { overlay: true }), cols, rows), cols, rows)
   const result = await command.call('', {} as never)
   check('/localsetup opens the shared popup and returns skip', result.type === 'skip' && popup.settingsPopupRequest()?.view === 'localsetup')
-  check('the list opens on its groups, every one read', await waitFor(() => m.screen().includes(NO_BANK) && m.screen().includes(ADDRESS_HEADING) && !m.screen().includes('reading…'), 15000), shown(m))
+  check(`${cols}x${rows}: the list opens on its groups, every one read, with the cursor on the top one, RUNNING HERE`, await waitFor(() => m.screen().includes(NO_BANK) && (rows < ROWS || m.screen().includes(ADDRESS_HEADING)) && !m.screen().includes('reading…') && marked(m).some(line => line.includes(WALK[0]!)), 15000), shown(m))
   await settle(200)
   return m
 }
@@ -122,22 +122,34 @@ try {
   check('esc on the list closes the popup', await waitFor(() => popup.settingsPopupRequest() === null, 4000))
   b.unmount()
 
-  console.log(`\n── Home lands on the first group, ↓ walks the groups in order, ↵ on OLLAMA opens its own steps with their keys, esc comes back (${COLS}x${ROWS})`)
-  const o = await open()
-  o.push(HOME)
-  check('Home puts the cursor on the first group, RUNNING HERE', await waitFor(() => marked(o).some(line => line.includes(WALK[0]!)), 4000), marked(o).join(' | '))
-  for (const next of WALK.slice(1)) {
-    o.push(KEY.down)
-    check(`↓ moves the cursor to ${next}`, await waitFor(() => marked(o).length === 1 && marked(o)[0]!.includes(next), 4000), marked(o).join(' | '))
+  if (process.platform === 'win32') console.log('\n── no TENSORFOLD group on win32, so its heading has nothing to say here')
+  else {
+    console.log(`\n── a world with no TensorFold: the TENSORFOLD heading says so, whatever this machine has installed (${COLS}x${ROWS})`)
+    const t = await mountOffscreen(wrap(React.createElement(SettingsPopupSlot, { overlay: true }), COLS, ROWS), COLS, ROWS)
+    popup.openSettingsPopup(command.localSetupPopupRequest(undefined, { seam: { exists: (path: string) => !/tensorfold/i.test(path) && existsSync(path) } } as never))
+    check('with no TensorFold in its world, the TENSORFOLD heading says it is not installed', await waitFor(() => bodies(t).some(line => line.includes('TENSORFOLD ·') && line.includes('not installed')), 15000), bodies(t).filter(line => line.includes('TENSORFOLD')).join(' | ') || shown(t))
+    popup.closeSettingsPopup()
+    t.unmount()
   }
-  o.push(KEY.enter)
-  check("↵ on OLLAMA opens Ollama's steps, which keep their own keys, s skip among them", await waitFor(() => o.screen().includes(OLLAMA_KEYS), 8000) && !o.screen().includes(ADDRESS_HEADING), shown(o))
-  fits("Ollama's steps", o)
-  o.push(KEY.esc)
-  check('esc stops the steps and says what ran', await waitFor(() => o.screen().includes('not run · stopped here'), 4000), shown(o))
-  o.push(KEY.esc)
-  check('esc on the ended steps closes the popup, as it did before the list', await waitFor(() => popup.settingsPopupRequest() === null, 4000), shown(o))
-  o.unmount()
+
+  for (const [cols, rows] of [[COLS, ROWS], [80, 21]] as const) {
+    console.log(`\n── Home lands on the first group, ↓ walks the groups in order, ↵ on OLLAMA opens its own steps with their keys, esc comes back (${cols}x${rows}, the pty drive's walk)`)
+    const o = await open(cols, rows)
+    o.push(HOME)
+    check(`${cols}x${rows}: Home keeps the cursor on the first group, RUNNING HERE`, await waitFor(() => marked(o).some(line => line.includes(WALK[0]!)), 4000), marked(o).join(' | '))
+    for (const next of WALK.slice(1)) {
+      o.push(KEY.down)
+      check(`${cols}x${rows}: ↓ moves the cursor to ${next}`, await waitFor(() => marked(o).length === 1 && marked(o)[0]!.includes(next), 4000), marked(o).join(' | '))
+    }
+    o.push(KEY.enter)
+    check(`${cols}x${rows}: ↵ on OLLAMA opens Ollama's steps, which keep their own keys, s skip among them`, await waitFor(() => o.screen().includes(OLLAMA_KEYS), 8000) && !o.screen().includes(ADDRESS_HEADING), shown(o))
+    fits(`${cols}x${rows}: Ollama's steps`, o, cols, rows)
+    o.push(KEY.esc)
+    check(`${cols}x${rows}: esc stops the steps and says what ran`, await waitFor(() => o.screen().includes('not run · stopped here'), 4000), shown(o))
+    o.push(KEY.esc)
+    check(`${cols}x${rows}: esc on the ended steps closes the popup, as it did before the list`, await waitFor(() => popup.settingsPopupRequest() === null, 4000), shown(o))
+    o.unmount()
+  }
 } finally {
   popup.closeSettingsPopup()
   await releaseScratchHome(home)

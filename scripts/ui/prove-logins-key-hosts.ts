@@ -307,6 +307,75 @@ try {
       picking.unmount()
     }
   }
+
+  console.log('\n6 · at 80 columns the boot face draws every card of these rows and its receipt')
+  doorOpens = false
+  const narrowFace = async (focus: string) => await mountOffscreen(shell(React.createElement(BootLoginsScreen as never, { onClose: () => {}, family: focus, fullScene: { columns: 80, rows: 24 } })), 80, 24)
+  const narrow = await narrowFace('compat/deepinfra')
+  try {
+    await waitFor(() => /[❯▸] *DeepInfra — API key/.test(narrow.screen()), 3000)
+    narrow.push(KEY.enter)
+    check('80x24: the host card is drawn, its key line and its field', await waitFor(() => flatPopup(narrow.screen()).includes(todayLine) && flatPopup(narrow.screen()).includes('Key: ▌'), 3000), narrow.screen())
+    await type(narrow, 'proof-deepinfra-key')
+    check('80x24: what is typed shows as dots in the field', await waitFor(() => /Key: •+▌/.test(flatPopup(narrow.screen())), 3000) && !narrow.screen().includes('proof-deepinfra-key'), narrow.screen())
+    narrow.push(KEY.enter)
+    check('80x24: the receipt is drawn', await waitFor(() => flatPopup(narrow.screen()).includes('DeepInfra API key stored for compat/deepinfra'), 5000), narrow.screen())
+    narrow.push(KEY.enter)
+    await painted(120)
+    await type(narrow, '/add an')
+    narrow.push(KEY.enter)
+    check('80x24: the add-endpoint card is drawn, its address line and its field', await waitFor(() => flatPopup(narrow.screen()).includes("The server's address") && flatPopup(narrow.screen()).includes('Address: ▌'), 3000), narrow.screen())
+  } finally { narrow.unmount() }
+  const ownEndpoint = await narrowFace('compat/lab')
+  try {
+    await waitFor(() => /[❯▸] *lab \(lab\)/.test(ownEndpoint.screen()), 3000)
+    ownEndpoint.push(KEY.enter)
+    check("80x24: a user's own endpoint card is drawn with its two choices", await waitFor(() => flatPopup(ownEndpoint.screen()).includes('Change the key') && flatPopup(ownEndpoint.screen()).includes('Remove this endpoint'), 3000), ownEndpoint.screen())
+  } finally { ownEndpoint.unmount() }
+
+  console.log('\n7 · with the mouse handed back, ↑↓ arrive as wheel steps and still move the pick of every card of these rows')
+  const wheelDown = KEY.down
+  const wheelUp = KEY.up
+  const wheeled = await mountOffscreen(shell(React.createElement(BootLoginsScreen as never, { onClose: () => {}, family: 'compat/novita', fullScene: { columns: 120, rows: 40 } })), 120, 40)
+  try {
+    await waitFor(() => /[❯▸] *Novita/.test(wheeled.screen()), 3000)
+    wheeled.push(KEY.enter)
+    await waitFor(() => flatPane(wheeled.screen()).includes('which address?'), 3000)
+    wheeled.push(wheelDown)
+    check("↓ as a wheel step moves the host card's address pick", await waitFor(() => flatPane(wheeled.screen()).includes(`❯ ${novitaOther}`), 3000), flatPane(wheeled.screen()))
+    wheeled.push(wheelUp)
+    check('↑ as a wheel step moves it back', await waitFor(() => flatPane(wheeled.screen()).includes(`❯ ${keyHostById('novita')!.baseUrl}`), 3000), flatPane(wheeled.screen()))
+    wheeled.push(KEY.esc)
+  } finally { wheeled.unmount() }
+  const wheeledEndpoint = await mountOffscreen(shell(React.createElement(BootLoginsScreen as never, { onClose: () => {}, family: 'compat/lab', fullScene: { columns: 120, rows: 40 } })), 120, 40)
+  try {
+    await waitFor(() => /[❯▸] *lab \(lab\)/.test(wheeledEndpoint.screen()), 3000)
+    wheeledEndpoint.push(KEY.enter)
+    await waitFor(() => flatPane(wheeledEndpoint.screen()).includes('❯ Change the key'), 3000)
+    wheeledEndpoint.push(wheelDown)
+    check("↓ as a wheel step moves the endpoint card's rows", await waitFor(() => flatPane(wheeledEndpoint.screen()).includes('❯ Remove this endpoint'), 3000), flatPane(wheeledEndpoint.screen()))
+  } finally { wheeledEndpoint.unmount() }
+
+  console.log('\n8 · a host receipt is read whole, however many lines it takes')
+  const xiaomi = keyHostById('xiaomi-token-plan-sgp')!
+  const prefixLine = `This key does not start with ${xiaomi.keyPrefix}, as ${xiaomi.label} keys do; it was stored anyway.`
+  const receiptFace = await mountOffscreen(shell(React.createElement(BootLoginsScreen as never, { onClose: () => {}, family: 'compat/xiaomi-token-plan-sgp', fullScene: { columns: 120, rows: 40 } })), 120, 40)
+  try {
+    await waitFor(() => receiptFace.screen().includes(`❯ ${xiaomi.label}`), 3000)
+    receiptFace.push(KEY.enter)
+    await waitFor(() => flatPane(receiptFace.screen()).includes('Key: ▌'), 3000)
+    await type(receiptFace, 'proof-xiaomi-receipt-key')
+    receiptFace.push(KEY.enter)
+    const readsWhole = (): boolean => [flatPane(receiptFace.screen()), flatPopup(receiptFace.screen())].some(text => text.includes(`${xiaomi.label} API key stored for compat/${xiaomi.id}`) && text.includes(prefixLine))
+    check('the receipt of a host card stands whole, its last line included, with no cut', await waitFor(readsWhole, 5000), `${flatPane(receiptFace.screen())} || ${flatPopup(receiptFace.screen())}`)
+  } finally { receiptFace.unmount() }
+
+  console.log('\n9 · the boot glance counts a key host a user signed in to')
+  const { loginsGlance } = await import('../../src/screen/boot-face/BootLoginsScreen.js')
+  const { deriveFamilySlotGroups } = await import('../../src/models/roads/accountSlots.js')
+  for (const endpoint of configuredCompatEndpoints().filter(entry => entry.named && keyHostById(entry.name) === undefined)) await words.removeEndpoint(endpoint.name)
+  const glance = loginsGlance(deriveFamilySlotGroups())
+  check('signed in to key hosts alone, the glance names them and never says not signed in', glance !== 'not signed in — sign in to providers' && glance.startsWith('DeepInfra and ') && glance.endsWith(' signed in'), glance)
 } finally {
   globalThis.fetch = fetchBefore
   server.stop(true)
