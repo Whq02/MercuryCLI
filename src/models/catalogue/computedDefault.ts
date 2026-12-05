@@ -297,7 +297,9 @@ function pickerRowFor(family: string, rows: ModelOption[] | null): LaneRowVerdic
         !isProviderActionRow(option.value) &&
         declaredRouteOf(option.value) === family,
     )
-    const selectable = familyRows.filter(option => option.unavailable === undefined)
+    const { compatOnSharedVariable } = require('../roads/openaicompat/compatAccounts.js') as typeof import('../roads/openaicompat/compatAccounts.js')
+    const shared = family === 'openai-compat' ? compatOnSharedVariable() : undefined
+    const selectable = familyRows.filter(option => option.unavailable === undefined && (shared === undefined || shared.alone || !shared.holds(option.value as string)))
     if (selectable.length === 0) {
       const first = familyRows[0]
       if (first !== undefined && first.unavailable !== undefined) {

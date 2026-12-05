@@ -22,6 +22,8 @@ import { useInput } from '../../../screen/themedRenderer.js'
 import { useAnthropicLoginModel } from '../../../screen/widgets/faces/anthropicLoginModel.js'
 import { CompatConnect } from './CompatConnect.js'
 import { CompatAddConnect } from './CompatAddConnect.js'
+import { SignInCardConnect } from './SignInCardConnect.js'
+import { offeredSignIn } from '../slot/rows.js'
 import { ADD_ENDPOINT_ROW_VALUE, firstRunLoginFamilyRows, localRoadOpen, loginFamilyRows, loginFindAfterKey, SIGN_IN_LATER_ROW, TENSORFOLD_FAMILY_VALUE, type LoginFamilyValue, type TensorFoldOffer } from './loginFamilyRows.js'
 import { showSignInAddressLine } from '../../../screen/boot-face/logins/lentTerminal.js'
 import { localDiscoverySummary } from '../../roads/local/localCatalogue.js'
@@ -295,6 +297,8 @@ export function ConsoleOAuthFlow({
   }
 
   if (leg !== null) {
+    const signIn = offeredSignIn(leg)
+    if (signIn !== undefined) return frame(<SignInCardConnect signIn={signIn} onResult={settleLeg} onBack={() => setLeg(toEngineLeg(signIn.into?.family ?? ''))} />)
     if (leg.startsWith('compat/')) {
       return frame(
         <CompatConnect

@@ -46,13 +46,13 @@ there is a real choice:
 
 - **the model**: a Bank model is checked against the Bank's checksums. A
   Hugging Face pick whose files are already under the Bank folder is checked
-  against Hugging Face's sha256 and registered, not downloaded again. Otherwise
+  against Hugging Face's sha256 and registered with no second download. Otherwise
   the pull asks first, with its size and the Bank folder.
 - **the engine**: the first llama.cpp that knows the file's architecture and
   pre-tokenizer, looked for in this order: a `llama-server` you named, Mercury's
   own folder (`~/.local/share/mercury-host/runtime/llama.cpp`), `PATH`, then
   Homebrew. If none is new enough, the line says which build is needed and
-  offers to fetch llama.cpp's pinned release (macOS on Apple silicon, Windows
+  asks whether to fetch llama.cpp's pinned release (macOS on Apple silicon, Windows
   x64) into Mercury's own folder, checked by size and sha256 before it is used,
   to take a `llama-server` you name (checked with `--version` first), or to use
   one Mercury cannot check. On Linux it says which build to install for your

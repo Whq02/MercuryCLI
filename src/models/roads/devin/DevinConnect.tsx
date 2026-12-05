@@ -8,6 +8,7 @@ import { SignInCopyLine, useSignInCopy } from '../../sign-in/flow-cards/SignInCo
 import { useMercuryTokens } from '../../../screen/widgets/useMercuryTokens.js'
 import { keyPasteGuardNote } from '../../../screen/widgets/faces/keyPasteGuards.js'
 import { usePopupCompact } from '../../../screen/overlays/popupFormContext.js'
+import { signInRowsInto } from '../../sign-in/slot/rows.js'
 import { DEVIN_ENV_KEY, beginDevinConnect, type DevinConnectHandles } from './devinAccounts.js'
 import {
   DEVIN_CONNECT_CANCELLED_RECEIPT,
@@ -20,7 +21,7 @@ import {
   storeDevinApiKeyLogin,
 } from './devinLogin.js'
 
-export function DevinConnect({ onResult }: { onResult: (result: { ok: boolean; receipt: string }) => void }): React.ReactNode {
+export function DevinConnect({ onResult, onSignIn }: { onResult: (result: { ok: boolean; receipt: string }) => void; onSignIn: (row: `sign-in/${string}`) => void }): React.ReactNode {
   const tokens = useMercuryTokens()
   const { compact } = usePopupCompact()
   const [leg, setLeg] = useState<'choice' | 'browser' | 'headless' | 'key'>('choice')
@@ -101,8 +102,8 @@ export function DevinConnect({ onResult }: { onResult: (result: { ok: boolean; r
         </Text>
         {compact ? null : <Text color={tokens.textSecondary}>{DEVIN_CONNECT_INTRO}</Text>}
         <Select
-          options={DEVIN_CONNECT_ROWS}
-          onChange={value => setLeg(value === 'browser' ? 'browser' : value === 'headless' ? 'headless' : 'key')}
+          options={[...DEVIN_CONNECT_ROWS, ...signInRowsInto('devin')]}
+          onChange={value => (value.startsWith('sign-in/') ? onSignIn(value as `sign-in/${string}`) : setLeg(value === 'browser' ? 'browser' : value === 'headless' ? 'headless' : 'key'))}
           onCancel={() => settle(DEVIN_CONNECT_CANCELLED_RECEIPT)}
         />
       </Box>

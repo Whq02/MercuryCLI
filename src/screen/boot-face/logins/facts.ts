@@ -7,6 +7,7 @@ import { mostRecentSignInFamily } from '../../../models/catalogue/computedDefaul
 import { wrapPlain } from '../BootHealthScreen.js';
 import { ADD_ENDPOINT_ROW_VALUE, loginFamilyFocusFor, loginFamilyNameOf, loginFamilyRows, loginFamilySectionOf, type LoginFamilyRow } from '../../../models/sign-in/flow-cards/loginFamilyRows.js';
 import { keyHostById, keyHosts } from '../../../models/hosts/keyHost.js';
+import { offeredSignIn, signInRows } from '../../../models/sign-in/slot/rows.js';
 import { keysOf } from '../../../platform/primitives/entriesOf.js'
 export const DETAIL_W = 38;
 
@@ -68,9 +69,19 @@ export function loginsCatalogue(): LoginsArmV1[] {
   }));
 }
 
+function namesItself(row: LoginFamilyRow): boolean {
+  const section = loginFamilySectionOf(row);
+  return section === 'host' || section === 'sign-in';
+}
+
+function armSignedIn(arm: LoginsArmV1, groups: readonly FamilySlotGroup[]): boolean {
+  return loginsArmSlots(arm, groups.find(g => g.family.id === arm.familyId)).some(s => s.signedIn);
+}
+
 export function loginsFamilyCounts(groups: readonly FamilySlotGroup[]): { familyIds: ProviderId[]; signed: number } {
-  const familyIds = [...new Set(loginsCatalogue().filter(a => a.row.value !== ADD_ENDPOINT_ROW_VALUE && loginFamilySectionOf(a.row) !== 'host').map(a => a.familyId))];
-  const signed = familyIds.filter(id => (groups.find(g => g.family.id === id)?.slots ?? []).some(s => s.signedIn)).length;
+  const arms = loginsCatalogue().filter(a => a.row.value !== ADD_ENDPOINT_ROW_VALUE && !namesItself(a.row));
+  const familyIds = [...new Set(arms.map(a => a.familyId))];
+  const signed = familyIds.filter(id => arms.some(a => a.familyId === id && armSignedIn(a, groups))).length;
   return { familyIds, signed };
 }
 
@@ -82,7 +93,10 @@ export function loginsGlance(groups: readonly FamilySlotGroup[]): string {
   const expired = loginsExpiredFamilies(groups);
   if (expired.length > 0) return `${providerDisplayName(expired[0]!)} sign-in expired — sign in again`;
   const { familyIds, signed } = loginsFamilyCounts(groups);
-  return signed > 0 ? `${signed} of ${familyIds.length} signed in` : 'not signed in — sign in to providers';
+  const others = loginsCatalogue().filter(a => namesItself(a.row) && armSignedIn(a, groups));
+  const named = others.length === 0 ? null : others.length === 1 ? loginFamilyNameOf(others[0]!.row) : `${loginFamilyNameOf(others[0]!.row)} and ${others.length - 1} more`;
+  if (signed === 0) return named === null ? 'not signed in — sign in to providers' : `${named} signed in`;
+  return `${signed} of ${familyIds.length} signed in${named === null ? '' : ` · ${named}`}`;
 }
 
 export function loginsArmSlots(arm: LoginsArmV1, group: FamilySlotGroup | undefined): AccountSlot[] {
@@ -124,7 +138,7 @@ export function loginsRowStateOf(arm: LoginsArmV1, facts: LoginsScreenFactsV1): 
     return { chip: 'not in this build', loud: false, signedIn: false };
   }
   const slots = loginsArmSlots(arm, group);
-  if (slots.length === 0 && loginFamilySectionOf(arm.row) === 'host') return { chip: 'not signed in', loud: false, signedIn: false };
+  if (slots.length === 0 && namesItself(arm.row)) return { chip: 'not signed in', loud: false, signedIn: false };
   const signedInSlots = slots.filter(s => s.signedIn);
   const signedIn = signedInSlots.length > 0;
   const refusal = facts.refusals?.[arm.familyId];
@@ -164,10 +178,11 @@ export function loginsRowStateOf(arm: LoginsArmV1, facts: LoginsScreenFactsV1): 
   return { chip, loud, signedIn };
 }
 
-const SECTION_ORDER = ['provider', 'endpoint', 'host'] as const;
+const SECTION_ORDER = ['provider', 'sign-in', 'endpoint', 'host'] as const;
 const SECTION_TITLES: Record<(typeof SECTION_ORDER)[number], string> = {
   endpoint: 'your own endpoint',
   provider: 'providers',
+  'sign-in': 'sign-ins and accounts',
   host: 'API-key hosts · OpenAI-compatible',
 };
 
@@ -201,7 +216,7 @@ export function loginsEntryOf(arm: LoginsArmV1, facts: LoginsScreenFactsV1): Log
     detailLabel: loginFamilyNameOf(arm.row),
     group: klass,
     groupTitle: klass,
-    summary: `${loginFamilySectionOf(arm.row) === 'host' ? loginFamilyNameOf(arm.row) : familyDisplayName(arm.familyId)} · ${state.chip}`,
+    summary: `${namesItself(arm.row) ? loginFamilyNameOf(arm.row) : familyDisplayName(arm.familyId)} · ${state.chip}`,
     valueLabel: state.chip,
     valueIsDefault: !state.loud,
     pinnedVal: null,
@@ -212,13 +227,16 @@ export function loginsEntryOf(arm: LoginsArmV1, facts: LoginsScreenFactsV1): Log
 export function loginsDetailLines(arm: LoginsArmV1, facts: LoginsScreenFactsV1): string[] {
   const group = facts.groups.find(g => g.family.id === arm.familyId);
   const state = loginsRowStateOf(arm, facts);
-  const host = loginFamilySectionOf(arm.row) === 'host' ? keyHostById(arm.row.value.slice('compat/'.length)) : undefined;
-  const lines: string[] = [host !== undefined ? host.label : familyDisplayName(arm.familyId), ''];
+  const section = loginFamilySectionOf(arm.row);
+  const host = section === 'host' ? keyHostById(arm.row.value.slice('compat/'.length)) : undefined;
+  const signIn = section === 'sign-in' ? offeredSignIn(arm.row.value) : undefined;
+  const lines: string[] = [host?.label ?? signIn?.label ?? familyDisplayName(arm.familyId), ''];
   lines.push(...wrapPlain(arm.row.label, DETAIL_W));
   if (host !== undefined) {
     lines.push(...wrapPlain(`key page: ${host.keyPage}`, DETAIL_W));
     if (host.note !== undefined) lines.push(...wrapPlain(`${host.label} — ${host.note}`, DETAIL_W));
   }
+  if (signIn?.note !== undefined) lines.push(...wrapPlain(`${signIn.label} — ${signIn.note}`, DETAIL_W));
   lines.push('');
   lines.push(`state: ${state.chip}`);
   const slots = loginsArmSlots(arm, group);
@@ -266,6 +284,7 @@ export function loginsSummaryRows(facts: LoginsScreenFactsV1, notice?: string | 
   return [
     { key: 'Families', value: `${familyIds.length}` },
     { key: 'Hosts', value: `${keyHosts().length}` },
+    { key: 'Sign-ins', value: `${signInRows().length}` },
     { key: 'Signed in', value: `${signed} of ${familyIds.length}`, tone: signed > 0 ? 'teal' : 'faint' },
     { key: 'Ready', value: `${ready} lane${ready === 1 ? '' : 's'}`, tone: ready > 0 ? 'teal' : 'faint' },
     ...(recorded !== undefined ? [{ key: 'Default', value: familyDisplayName(recorded) }] : []),

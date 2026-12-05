@@ -45,6 +45,7 @@ export type SlotRemoval =
   | { route: 'devin-stored-key' }
   | { route: 'bedrock-stored-key' }
   | { route: 'compat-stored-key'; endpoint?: string }
+  | { route: 'sign-in'; id: string }
   | { route: 'huggingface-oauth' }
   | { route: 'huggingface-stored-key' }
   | { route: 'local-stored-key' }
@@ -199,6 +200,7 @@ export interface SlotRemovalOwners {
   clearStoredDevinKey?: () => void
   clearStoredBedrockKey?: () => void
   clearStoredCompatKey?: () => void
+  forgetSignIn?: (id: string) => void
   disconnectHuggingfaceOauth?: () => void
   clearStoredHuggingfaceKey?: () => void
   clearStoredLocalKey?: () => void

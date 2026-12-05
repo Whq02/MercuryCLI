@@ -167,7 +167,7 @@ const googleServer = Bun.serve({
       google.serial += 1
       return Response.json({ access_token: `ya29.plan-${google.serial}`, ...(google.withRefreshToken ? { refresh_token: `1//refresh-${google.serial}` } : {}), expires_in: 3600, scope: 'x', token_type: 'Bearer' })
     }
-    if (entry.path.startsWith('/oauth2/v1/userinfo')) {
+    if (entry.path === '/oauth2/v2/userinfo') {
       if (google.userinfoStatus !== 200) return new Response('', { status: google.userinfoStatus })
       return Response.json({ email: google.email, verified_email: true })
     }

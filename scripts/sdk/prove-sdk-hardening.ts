@@ -60,6 +60,8 @@ createInterface({ input: process.stdin }).on('line', line => {
 `)
 const mercury = (scenario: string) => ['node', fixture, scenario]
 const guard = setTimeout(() => { console.error('FAIL hardening proof timed out'); process.exit(1) }, 45000)
+const NO_EOF = 'on Windows a running Node process cannot end its stdout for its parent: closeSync(1), stdout.destroy() and stdout.end() leave the pipe open while it lives'
+let skipped = 0
 try {
   await assert.rejects(connect({ mercury: mercury('silent'), timeoutMs: 50 }), error => error instanceof MercuryTimeoutError && error.method === 'initialize' && error.timeoutMs === 50 && error.message.includes('increase the timeout'))
   console.log('PASS connect timeout is configurable and typed')
@@ -82,6 +84,11 @@ try {
   }
   console.log('PASS prompt timeout and cancellation cover queue acceptance; late receipts preserve optional interruption')
   for (const scenario of ['eof', 'die', 'bad-cancel', 'bad-applied', 'bad-complete', 'bad-row', 'bad-id']) {
+    if (scenario === 'eof' && process.platform === 'win32') {
+      skipped++
+      console.log(`SKIP eof settles requests and every row waiter: ${NO_EOF}`)
+      continue
+    }
     const session = await connect({ mercury: mercury(scenario) })
     try {
       const iterator = session[Symbol.asyncIterator]()
@@ -117,4 +124,6 @@ try {
   process.stderr.write(py.stderr)
   assert.equal(py.status, 0, py.error?.message)
   assert(!/never retrieved|Task was destroyed|was never awaited/.test(py.stderr), py.stderr)
+  skipped += py.stdout.split('\n').filter(line => line.startsWith('SKIP ')).length
+  if (skipped > 0) console.log(`${skipped} skipped`)
 } finally { clearTimeout(guard); rmSync(scratch, { recursive: true, force: true }) }

@@ -14,6 +14,7 @@ import { bedrockKeyStoreLine } from '../../../models/roads/bedrock/bedrockLogin.
 import { GEMINI_CONNECT_INTRO, GEMINI_KEY_BILLING_NOTE, geminiConnectRows, geminiKeyLegLines, liveGeminiConnectFacts, type GeminiConnectFacts, type GeminiGuideOpenState } from '../../../models/sign-in/gemini-connect/geminiConnectGuide.js';
 import { wrapPlain } from '../BootHealthScreen.js';
 import { anthropicArmPickRows, keyPageLine, openaiArmPickRows } from '../../../models/sign-in/flow-cards/loginFamilyRows.js';
+import { signInRowsInto } from '../../../models/sign-in/slot/rows.js';
 import { DETAIL_W } from './facts.js';
 import { wrapClauses, maskedDraftLine, wrapHard } from './anthropicLines.js';
 
@@ -62,6 +63,14 @@ export function loginsPickOptions(
   geminiFacts?: GeminiConnectFacts,
   metaFacts?: MetaConnectFacts,
 ): Array<{ label: string; value: string }> {
+  return [...familyPickOptions(pick, geminiFacts, metaFacts), ...signInRowsInto(pick)];
+}
+
+function familyPickOptions(
+  pick: LoginsPickId,
+  geminiFacts?: GeminiConnectFacts,
+  metaFacts?: MetaConnectFacts,
+): ReadonlyArray<{ label: string; value: string }> {
   switch (pick) {
     case 'xai':
       return XAI_CONNECT_ROWS;

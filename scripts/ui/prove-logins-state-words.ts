@@ -244,6 +244,7 @@ try {
         if (idx < 0) continue
         const labelPart = line.slice(idx).split(/\s{2,}/)[0] ?? ''
         if (!labelPart.includes('…')) continue
+        if (arms.some(other => other !== arm && other.row.label.length > arm.row.label.length && other.row.label.startsWith(prefix) && cutBetweenWords(other.row.label, labelPart))) continue
         if (!cutBetweenWords(arm.row.label, labelPart)) {
           midWordCuts.push(`${cols}col: ${labelPart}`)
         }
