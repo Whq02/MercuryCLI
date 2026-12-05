@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process'
 import { dirname, posix, win32 } from 'node:path'
 
 export type PlatformPath = typeof posix | typeof win32
@@ -12,6 +13,12 @@ export function pathModuleFor(platform: string = process.platform): PlatformPath
 
 export function slashed(p: string, platform: string = process.platform): string {
   return platform === 'win32' ? p.replaceAll('\\', '/') : p
+}
+
+export function nativeSpelling(shellPath: string, platform: string = process.platform): string {
+  if (platform !== 'win32' || shellPath === '') return shellPath
+  const converted = spawnSync('cygpath', ['-w', shellPath], { encoding: 'utf8' })
+  return converted.status === 0 ? converted.stdout.trim() : shellPath
 }
 
 export function relativeSlashed(root: string, file: string, platform: string = process.platform): string {

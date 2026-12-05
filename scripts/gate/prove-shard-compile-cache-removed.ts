@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { nativeSpelling } from '../lib/platformPath.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const PREFIX = 'mercury-node-compile-cache.'
@@ -48,7 +49,7 @@ function runShard(tag: string, suiteExit: number, extra: Record<string, string>)
   Object.assign(env, extra)
   const shard = spawnSync('bash', ['scripts/gate/ci-shard.sh', '0', '1'], { cwd: ROOT, env, encoding: 'utf8', timeout: 120_000, killSignal: 'SIGKILL' })
   const lines = existsSync(seenFile) ? readFileSync(seenFile, 'utf8').split('\n') : []
-  return { status: shard.status, log: `${shard.stdout}${shard.stderr}`.slice(-400), seen: lines[0] ?? '', stood: lines[1] === 'stood', temp, world }
+  return { status: shard.status, log: `${shard.stdout}${shard.stderr}`.slice(-400), seen: nativeSpelling(lines[0] ?? ''), stood: lines[1] === 'stood', temp, world }
 }
 
 console.log('============================================================')
