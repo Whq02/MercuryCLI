@@ -25,6 +25,7 @@ export interface StandIn {
   typed?: Readonly<Record<string, string>>
   env?: Readonly<Record<string, string>>
   shared?: Readonly<Record<string, string>>
+  rotates?: readonly string[]
   isTurn?(seen: Seen): boolean
   answer(seen: Seen, state: StandInState, tools: StandInTools): Response | undefined | Promise<Response | undefined>
 }

@@ -21,7 +21,7 @@ function canonicalQuery(query: URLSearchParams): string {
 
 const canonicalPath = (path: string): string => path.split('/').map(uriEncode).join('/') || '/'
 
-export function signedHeaders(request: SignInRequest, keys: AwsKeys, scope: { region: string; service: string }, nowMs: number): Record<string, string> {
+export function signedHeaders(request: SignInRequest & { contentType?: string }, keys: AwsKeys, scope: { region: string; service: string }, nowMs: number): Record<string, string> {
   const url = new URL(request.url)
   const stamp = new Date(nowMs).toISOString().replace(/\.\d+Z$/, 'Z').replace(/[-:]/g, '')
   const credentialScope = `${stamp.slice(0, 8)}/${scope.region}/${scope.service}/aws4_request`
@@ -30,7 +30,7 @@ export function signedHeaders(request: SignInRequest, keys: AwsKeys, scope: { re
     host: url.host,
     'x-amz-content-sha256': payload,
     'x-amz-date': stamp,
-    ...(request.body === undefined ? {} : { 'content-type': 'application/json' }),
+    ...(request.body === undefined ? {} : { 'content-type': request.contentType ?? 'application/json' }),
     ...(keys.sessionToken === undefined ? {} : { 'x-amz-security-token': keys.sessionToken }),
   }
   const names = Object.keys(signed).sort()

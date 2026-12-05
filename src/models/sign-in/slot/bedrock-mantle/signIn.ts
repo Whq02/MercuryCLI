@@ -1,6 +1,8 @@
-import { SignInStopped, type Login, type SignIn, type SignInIo, type SignInModel, type SignInRequest, type SignInUi } from '../signIn.js'
-import { awsFilePaths, readAwsProfile } from './awsFiles.js'
+import { SignInEnded, SignInStopped, type Login, type SignIn, type SignInIo, type SignInModel, type SignInRequest, type SignInUi } from '../signIn.js'
+import { awsCredentials, awsFilePaths, awsProfile } from './awsFiles.js'
 import { signedHeaders, type AwsKeys } from './sigv4.js'
+import { portalHost } from './sso.js'
+import { stsHost, type Minted } from './sts.js'
 
 const CONSOLE = 'console.aws.amazon.com'
 const API_KEYS_PAGE = `https://${CONSOLE}/bedrock`
@@ -24,8 +26,13 @@ const regionOf = (typed: string | undefined): string | undefined => {
 const mantleHost = (region: string): string => `bedrock-mantle.${region}.api.aws`
 const notARegion = (typed: string): string => `${typed.trim()} is not an AWS Region: type its code, such as us-east-1, and sign in again.`
 
-function awsLogin(keys: AwsKeys, fields: Readonly<Record<string, string>>): Login {
-  return { accessToken: keys.accessKeyId, fields: { road: 'aws', ...fields }, secrets: { secretAccessKey: keys.secretAccessKey, ...(keys.sessionToken === undefined ? {} : { sessionToken: keys.sessionToken }) } }
+function awsLogin(keys: Minted, fields: Readonly<Record<string, string>>): Login {
+  return {
+    accessToken: keys.accessKeyId,
+    ...(keys.expiresAtMs === undefined ? {} : { expiresAtMs: keys.expiresAtMs }),
+    fields: { road: 'aws', ...fields },
+    secrets: { secretAccessKey: keys.secretAccessKey, ...(keys.sessionToken === undefined ? {} : { sessionToken: keys.sessionToken }) },
+  }
 }
 
 function awsKeysOf(login: Login): AwsKeys | undefined {
@@ -57,41 +64,43 @@ async function keyLogin(ui: SignInUi, io: SignInIo): Promise<Login> {
 }
 
 async function profileLogin(ui: SignInUi, io: SignInIo): Promise<Login> {
-  const profile = readAwsProfile(io)
+  const name = io.env.AWS_PROFILE?.trim() || 'default'
+  const profile = awsProfile(io, name)
   if ('refusal' in profile) throw new Error(profile.refusal)
-  io.secret(profile.keys.secretAccessKey)
-  if (profile.keys.sessionToken !== undefined) io.secret(profile.keys.sessionToken)
   const standing = regionOf(io.env.AWS_REGION || io.env.AWS_DEFAULT_REGION) ?? regionOf(profile.region)
   const typed = await ui.ask({ name: 'region', label: 'AWS Region', hint: standing === undefined ? 'such as us-east-1' : `empty for ${standing}`, optional: standing !== undefined })
   const region = typed.trim() === '' ? standing : regionOf(typed)
   if (region === undefined) throw new Error(notARegion(typed))
+  io.field('road', 'aws')
   io.field('region', region)
+  const keys = await awsCredentials(profile.plan, io, region, name)
   const url = `https://${mantleHost(region)}/v1/models`
-  await checkedList(io, region, signedHeaders({ url, method: 'GET' }, profile.keys, { region, service: SERVICE }, io.now()), status => `Amazon Bedrock refused the access keys of the AWS profile ${profile.name} in ${region} (HTTP ${status}): their IAM principal needs bedrock-mantle:ListModels to list the models and bedrock-mantle:CreateInference to run one; check the keys and the Region, and sign in again.`)
-  return awsLogin(profile.keys, { region, profile: profile.name })
+  await checkedList(io, region, signedHeaders({ url, method: 'GET' }, keys, { region, service: SERVICE }, io.now()), status => `Amazon Bedrock refused the credentials of the AWS profile ${name} in ${region} (HTTP ${status}): their IAM principal needs bedrock-mantle:ListModels to list the models and bedrock-mantle:CreateInference to run one; check the profile and the Region, and sign in again.`)
+  return awsLogin(keys, { region, profile: name })
 }
 
 export const signIn: SignIn = {
   id: 'bedrock-mantle',
   label: 'Amazon Bedrock Mantle',
-  how: 'Amazon Bedrock API key or AWS access keys, and a Region',
+  how: 'Amazon Bedrock API key or AWS credentials, and a Region',
   note: 'a short-term key lasts up to 12 hours and works only in its own Region',
   hosts: fields => {
     const region = regionOf(fields.region)
-    return region === undefined ? [CONSOLE] : [CONSOLE, mantleHost(region)]
+    const ssoRegion = regionOf(fields.ssoRegion)
+    return [CONSOLE, ...(region === undefined ? [] : [mantleHost(region), ...(fields.road === 'aws' ? [stsHost(region)] : [])]), ...(ssoRegion === undefined ? [] : [portalHost(ssoRegion)])]
   },
   sharedEnv: ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN', 'AWS_BEARER_TOKEN_BEDROCK'],
-  plainEnv: ['AWS_REGION', 'AWS_DEFAULT_REGION', 'AWS_PROFILE', 'AWS_SHARED_CREDENTIALS_FILE', 'AWS_CONFIG_FILE'],
-  borrows: { whose: 'the AWS CLI', paths: ({ env, home }) => awsFilePaths(env, home) },
+  plainEnv: ['AWS_REGION', 'AWS_DEFAULT_REGION', 'AWS_PROFILE', 'AWS_SHARED_CREDENTIALS_FILE', 'AWS_CONFIG_FILE', 'AWS_ROLE_ARN', 'AWS_WEB_IDENTITY_TOKEN_FILE', 'AWS_ROLE_SESSION_NAME'],
+  borrows: { whose: 'the AWS CLI', paths: ({ env, home, fields }) => awsFilePaths(env, home, fields) },
   sources: [
     { url: 'https://docs.aws.amazon.com/bedrock/latest/userguide/inference-responses-api.html', read: '2026-12-05' },
     { url: 'https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys.html', read: '2026-12-04' },
-    { url: 'https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-2-sol.html', read: '2026-12-04' },
     { url: 'https://docs.aws.amazon.com/bedrock/latest/userguide/bedrock-managed-agents-openai-security.html', read: '2026-12-05' },
+    { url: 'https://docs.aws.amazon.com/cli/latest/userguide/cli-chap-authentication.html', read: '2026-12-05' },
     { url: 'https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-files.html', read: '2026-12-05' },
   ],
   start: async (ui, io) => {
-    const road = await ui.ask({ name: 'road', label: 'Sign in with', choices: [{ value: 'key', label: 'an Amazon Bedrock API key' }, { value: 'aws', label: "access keys from the AWS CLI's files" }] })
+    const road = await ui.ask({ name: 'road', label: 'Sign in with', choices: [{ value: 'key', label: 'an Amazon Bedrock API key' }, { value: 'aws', label: "the AWS CLI's credentials" }] })
     return road === 'aws' ? profileLogin(ui, io) : keyLogin(ui, io)
   },
   ambient: env => {
@@ -105,6 +114,14 @@ export const signIn: SignIn = {
     if (region === undefined) return { envName: 'AWS_ACCESS_KEY_ID', lacks: 'AWS_REGION with the Region of Amazon Bedrock to use' }
     const sessionToken = env.AWS_SESSION_TOKEN?.trim()
     return { login: awsLogin({ accessKeyId, secretAccessKey, ...(sessionToken ? { sessionToken } : {}) }, { region }), envName: 'AWS_ACCESS_KEY_ID' }
+  },
+  refresh: async (login, io) => {
+    const region = regionOf(login.fields?.region)
+    if (login.fields?.road !== 'aws' || region === undefined) return login
+    const name = login.fields.profile ?? 'default'
+    const profile = awsProfile(io, name)
+    if ('refusal' in profile) throw new SignInEnded(profile.refusal)
+    return awsLogin(await awsCredentials(profile.plan, io, region, name), login.fields)
   },
   wire: login => {
     const region = regionOf(login.fields?.region) ?? ''
