@@ -301,7 +301,7 @@ function addFlowKeys(ctx: LoginsFlowContext, current: Extract<OpenFlowState, { k
     }
     if (move.done !== undefined) {
       setDraft('');
-      setFlow({ kind: 'receipt', receipt: move.done.receipt, ok: move.done.ok });
+      setFlow({ kind: 'receipt', receipt: move.done.receipt, ok: move.done.ok, whole: true });
       return;
     }
     setDraft(move.draft);
@@ -357,7 +357,7 @@ function hostFlowKeys(ctx: LoginsFlowContext, current: Extract<OpenFlowState, { 
     }
     if (move.done !== undefined) {
       setDraft('');
-      setFlow({ kind: 'receipt', receipt: move.done.receipt, ok: move.done.ok });
+      setFlow({ kind: 'receipt', receipt: move.done.receipt, ok: move.done.ok, whole: true });
       return;
     }
     setDraft(move.draft);
@@ -410,7 +410,7 @@ function endpointFlowKeys(ctx: LoginsFlowContext, current: Extract<OpenFlowState
     }
     return;
   }
-  if (choice === 'remove') void removeEndpoint(current.name).then(outcome => setFlow({ kind: 'receipt', receipt: outcome.receipt, ok: outcome.ok }));
+  if (choice === 'remove') void removeEndpoint(current.name).then(outcome => setFlow({ kind: 'receipt', receipt: outcome.receipt, ok: outcome.ok, whole: true }));
   else setFlow({ ...current, step: 'action', sel: 0 });
 }
 

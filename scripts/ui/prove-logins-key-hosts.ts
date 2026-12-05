@@ -355,6 +355,20 @@ try {
     wheeledEndpoint.push(wheelDown)
     check("↓ as a wheel step moves the endpoint card's rows", await waitFor(() => flatPane(wheeledEndpoint.screen()).includes('❯ Remove this endpoint'), 3000), flatPane(wheeledEndpoint.screen()))
   } finally { wheeledEndpoint.unmount() }
+
+  console.log('\n8 · a host receipt is read whole, however many lines it takes')
+  const xiaomi = keyHostById('xiaomi-token-plan-sgp')!
+  const prefixLine = `This key does not start with ${xiaomi.keyPrefix}, as ${xiaomi.label} keys do; it was stored anyway.`
+  const receiptFace = await mountOffscreen(shell(React.createElement(BootLoginsScreen as never, { onClose: () => {}, family: 'compat/xiaomi-token-plan-sgp', fullScene: { columns: 120, rows: 40 } })), 120, 40)
+  try {
+    await waitFor(() => receiptFace.screen().includes(`❯ ${xiaomi.label}`), 3000)
+    receiptFace.push(KEY.enter)
+    await waitFor(() => flatPane(receiptFace.screen()).includes('Key: ▌'), 3000)
+    await type(receiptFace, 'proof-xiaomi-receipt-key')
+    receiptFace.push(KEY.enter)
+    const readsWhole = (): boolean => [flatPane(receiptFace.screen()), flatPopup(receiptFace.screen())].some(text => text.includes(`${xiaomi.label} API key stored for compat/${xiaomi.id}`) && text.includes(prefixLine))
+    check('the receipt of a host card stands whole, its last line included, with no cut', await waitFor(readsWhole, 5000), `${flatPane(receiptFace.screen())} || ${flatPopup(receiptFace.screen())}`)
+  } finally { receiptFace.unmount() }
 } finally {
   globalThis.fetch = fetchBefore
   server.stop(true)
