@@ -52,14 +52,14 @@ const fiveDims = parseGgufHeader(gguf('llama', {}, [{ name: 'blk.0.attn_q.weight
 check('a tensor with five dimensions is refused the way llama.cpp refuses it (GGML_MAX_DIMS is 4)', fiveDims.state === 'bad' && fiveDims.reason === 'tensor blk.0.attn_q.weight claims 5 dimensions; llama.cpp reads at most 4')
 
 const passing = compareGgufWithEngine([parsed])
-check('a file whose tensors use types the pinned engine knows passes with the same words as before', passing.ok && passing.words === 'header read · architecture llama · 4 tensors in 4 families, all known to llama.cpp ' + short)
+check('a file whose tensors use types the pinned engine knows passes with the same words as before', passing.state === 'known' && passing.words === 'header read · architecture llama · 4 tensors in 4 families, all known to llama.cpp ' + short)
 const future = compareGgufWithEngine([header('llama', {}, [quant[0]!, { name: 'blk.0.attn_q.weight', type: table.typeCount }, quant[3]!])])
-check('a tensor type at GGML_TYPE_COUNT (one a newer llama.cpp or a fork added) is refused with the type and the tensor named', !future.ok && future.words === 'engine cannot load this file: tensor type ' + table.typeCount + ' is unknown to llama.cpp ' + short + ' (e.g. blk.0.attn_q.weight) · a newer llama.cpp is needed')
+check('a tensor type at GGML_TYPE_COUNT (one a newer llama.cpp or a fork added) is refused with the type and the tensor named', future.state === 'unknown' && future.words === 'engine cannot load this file: tensor type ' + table.typeCount + ' is unknown to llama.cpp ' + short + ' (e.g. blk.0.attn_q.weight) · a newer llama.cpp is needed')
 const retired = compareGgufWithEngine([header('llama', {}, [quant[0]!, { name: 'output.weight', type: 31 }])])
-check('a retired type id (Q4_0_4_4 = 31, block size 0 in the engine) is refused without promising a newer engine', !retired.ok && retired.words === 'engine cannot load this file: tensor type 31 was removed from llama.cpp (e.g. output.weight) · look for another quantisation of this model')
+check('a retired type id (Q4_0_4_4 = 31, block size 0 in the engine) is refused without promising a newer engine', retired.state === 'unknown' && retired.words === 'engine cannot load this file: tensor type 31 was removed from llama.cpp (e.g. output.weight) · look for another quantisation of this model')
 const familyFirst = compareGgufWithEngine([header('llama', {}, [{ name: 'blk.0.ffn_gate_router_fancy.weight', type: table.typeCount }])])
-check('an unknown tensor family is still named before the type', !familyFirst.ok && familyFirst.words.includes('(e.g. blk.N.ffn_gate_router_fancy)'))
-check('a header built without types (older callers) still compares on names alone', compareGgufWithEngine([{ version: 3, tensorCount: 1, architecture: 'llama', kv: {}, tensors: ['token_embd.weight'], headerBytes: 0 }]).ok)
+check('an unknown tensor family is still named before the type', familyFirst.state === 'unknown' && familyFirst.words.includes('(e.g. blk.N.ffn_gate_router_fancy)'))
+check('a header built without types (older callers) still compares on names alone', compareGgufWithEngine([{ version: 3, tensorCount: 1, architecture: 'llama', kv: {}, tensors: ['token_embd.weight'], headerBytes: 0 }]).state === 'known')
 
 const log: { file: string; range?: string }[] = []
 const hub = (files: Record<string, Uint8Array>): typeof fetch => (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -119,6 +119,9 @@ check('CUDA targets that differ between the Dockerfile, the workflow and the ser
 const { image: _unstamped, ...bare } = asset
 check('a table without the image stamp is refused and told how to stamp it', engineProblems({ ...tree, asset: bare as typeof asset }).join('\n') === 'the table carries no image stamp · run bun scripts/host/export-llamacpp-engine.ts --image once the engine image is published')
 check('a table without the tensor type set is refused', engineProblems({ ...tree, asset: { ...asset, types: {}, typeCount: 0 } }).join('\n') === 'the table carries no tensor type set from ggml/include/ggml.h')
+check('a table without the pre-tokenizer set is refused', engineProblems({ ...tree, asset: { ...asset, preTokenizers: [] } }).join('\n') === 'the table carries no pre-tokenizer set from src/llama-vocab.cpp')
+const lateArchitecture = asset.architectures[0]!
+check('a table whose first builds place a name it knows after its own build, or that names no build within them, is refused', engineProblems({ ...tree, asset: { ...asset, builds: { ...asset.builds, architectures: { ...asset.builds.architectures, [lateArchitecture]: asset.build + 1 } } } }).join('\n') === '1 architectures of the table have no first build from b' + asset.builds.floor + ' to b' + asset.build + ' (e.g. ' + lateArchitecture + ') · regenerate the table' && engineProblems({ ...tree, asset: { ...asset, build: asset.builds.floor - 1 } }).join('\n') === 'the table names no release build of llama.cpp ' + asset.llamacpp + ' within its first builds · regenerate it with --sha ' + asset.llamacpp + ' --build <its release build>')
 
 function registry(labels: Record<string, string>, options: { tamper?: boolean; noAmd64?: boolean; tokenStatus?: number } = {}) {
   const config = JSON.stringify({ architecture: 'amd64', os: 'linux', config: { Labels: labels } })
