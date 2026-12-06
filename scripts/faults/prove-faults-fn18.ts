@@ -7,10 +7,8 @@ import { fileURLToPath } from 'node:url'
 
 let failures = 0
 const faultHints: Array<[string, string]> = [
-  ['tensorfoldHelper-', 'change helperServedRecord or stopHelperServing in src/models/roads/local/tensorfoldHelper.ts to reject on a failed served read or stop and keep helperProcess so a retry stops it'],
-  ['tensorfoldHosts-', 'change rememberTensorFoldHost or rememberTensorFoldPort in src/models/roads/local/tensorfoldHosts.ts to refuse, and leave the file untouched, when tensorfold-hosts.json is corrupt or unreadable'],
-  ['tensorfoldState-', 'change readTensorFoldState or tensorFoldPresenceCached in src/models/roads/local/tensorfoldState.ts to reject or throw when a served, discovery or presence read fails'],
-  ['tensorfoldUsage-', 'change tensorFoldServing in src/models/roads/local/tensorfoldUsage.ts to answer undefined when a served or hosts read throws'],
+  ['helperModel-', 'change helperServedRecord or stopHelperServing in src/models/roads/local/helperModel.ts to reject on a failed served read or stop and keep helperProcess so a retry stops it'],
+  ['engineRemembered-', 'change rememberEnginePort or rememberEngineWindow in src/models/local-engine/remembered.ts to refuse, and leave the file untouched, when local-engine/remembered.json is corrupt or unreadable'],
   ['localLiveness-', 'change recordLocalIngestPace in src/models/roads/localLiveness.ts to remove its temp file when the rename fails'],
   ['metaAccounts-', 'change readMetaMuseCodeGrant in src/models/roads/meta/metaAccounts.ts to call logError with the reason when .meta-auth.json is corrupt or unreadable, and log nothing when absent'],
   ['minimaxUsageState-', 'change fetchMinimaxPlanUsage in src/models/roads/minimax/minimaxUsageState.ts to report invalid on an HTTP 200 body that is not JSON'],
@@ -67,12 +65,12 @@ function runScenario(body: string, extraEnv: Record<string, string> = {}): Recor
   }
 }
 
-console.log('\ntensorfoldHelper — failed served read and failed stop reject and keep helperProcess for retry')
+console.log('\nhelperModel — failed served read and failed stop reject and keep helperProcess for retry')
 {
   const r = runScenario(`
     const path = await import('node:path')
     const { mock } = await import('bun:test')
-    const helper = await import(path.join(SRC, 'models/roads/local/tensorfoldHelper.ts'))
+    const helper = await import(path.join(SRC, 'models/roads/local/helperModel.ts'))
     let serveFails = true
     let stop2bCalls = 0
     let stop2bFails = true
@@ -84,7 +82,7 @@ console.log('\ntensorfoldHelper — failed served read and failed stop reject an
       },
       served: () => {
         if (serveFails) throw new Error('served-read-boom')
-        return [{ repo: helper.HELPER_2B_REPO, name: helper.HELPER_2B_NAME, port: 43210, window: helper.HELPER_2B_WINDOW, pid: 99999 }]
+        return [{ repo: helper.HELPER_2B_REPO, name: helper.HELPER_2B_NAME, port: 43210, window: helper.HELPER_2B_WINDOW, pid: 99999, startedAt: '2026-01-01T00:00:00Z', promptCacheGib: 1 }]
       },
     }))
     helper.__pinHelperProcessForTest({ size: '2b', port: 43210, modelId: 'local/qwen3.5-2b' })
@@ -116,103 +114,42 @@ console.log('\ntensorfoldHelper — failed served read and failed stop reject an
     out.stop4bRetry = await helper.stopHelperServing().then(() => null, e => String(e?.message ?? e))
     out.stop4bCalls = stop4bCalls
   `)
-  check('tensorfoldHelper-served-read-throws: helperServedRecord throws when served() fails', r.servedReadThrew === 'served-read-boom', JSON.stringify(r.servedReadThrew))
-  check('tensorfoldHelper-stop-2b-retry: failed served read and failed 2b stop reject and keep helperProcess so retry stops it', r.stopOnServedFail === 'served-read-boom' && r.stop2bFirstFail === 'stop-2b-boom' && r.stop2bRetry === null && r.stop2bCalls === 2, JSON.stringify({ stopOnServedFail: r.stopOnServedFail, stop2bFirstFail: r.stop2bFirstFail, stop2bRetry: r.stop2bRetry, stop2bCalls: r.stop2bCalls }))
-  check('tensorfoldHelper-stop-4b-retry: failed 4b stop rejects and keeps helperProcess so retry stops it', r.stop4bFirstFail === 'stop-4b-boom' && r.stop4bRetry === null && r.stop4bCalls === 2, JSON.stringify({ stop4bFirstFail: r.stop4bFirstFail, stop4bRetry: r.stop4bRetry, stop4bCalls: r.stop4bCalls }))
+  check('helperModel-served-read-throws: helperServedRecord throws when served() fails', r.servedReadThrew === 'served-read-boom', JSON.stringify(r.servedReadThrew))
+  check('helperModel-stop-2b-retry: failed served read and failed 2b stop reject and keep helperProcess so retry stops it', r.stopOnServedFail === 'served-read-boom' && r.stop2bFirstFail === 'stop-2b-boom' && r.stop2bRetry === null && r.stop2bCalls === 2, JSON.stringify({ stopOnServedFail: r.stopOnServedFail, stop2bFirstFail: r.stop2bFirstFail, stop2bRetry: r.stop2bRetry, stop2bCalls: r.stop2bCalls }))
+  check('helperModel-stop-4b-retry: failed 4b stop rejects and keeps helperProcess so retry stops it', r.stop4bFirstFail === 'stop-4b-boom' && r.stop4bRetry === null && r.stop4bCalls === 2, JSON.stringify({ stop4bFirstFail: r.stop4bFirstFail, stop4bRetry: r.stop4bRetry, stop4bCalls: r.stop4bCalls }))
 }
 
-console.log('\ntensorfoldHosts — writers refuse to overwrite an unreadable or corrupt hosts store')
+console.log('\nengineRemembered — writers refuse to overwrite an unreadable or corrupt store of ports and windows')
 {
   const r = runScenario(`
     const fs = await import('node:fs')
     const path = await import('node:path')
-    const hosts = await import(path.join(SRC, 'models/roads/local/tensorfoldHosts.ts'))
-    const store = path.join(HOME, 'local-setup', 'tensorfold-hosts.json')
+    const remembered = await import(path.join(SRC, 'models/local-engine/remembered.ts'))
+    const store = path.join(HOME, 'local-engine', 'remembered.json')
     fs.mkdirSync(path.dirname(store), { recursive: true })
     const torn = '{ torn-json'
     fs.writeFileSync(store, torn, { mode: 0o600 })
-    out.corruptHost = await hosts.rememberTensorFoldHost({ name: 'box', baseUrl: 'http://127.0.0.1:8080', origin: 'typed' }).then(() => null, e => String(e?.message ?? e))
-    out.corruptPort = (() => { try { hosts.rememberTensorFoldPort(8081); return null } catch (e) { return String(e?.message ?? e) } })()
+    out.corruptWindow = (() => { try { remembered.rememberEngineWindow('unsloth/Qwen3.5-2B-GGUF', 32768); return null } catch (e) { return String(e?.message ?? e) } })()
+    out.corruptPort = (() => { try { remembered.rememberEnginePort(8081); return null } catch (e) { return String(e?.message ?? e) } })()
+    out.corruptReads = JSON.stringify([remembered.enginePorts(), remembered.rememberedEngineWindow('unsloth/Qwen3.5-2B-GGUF') ?? null])
     out.corruptSame = fs.readFileSync(store, 'utf8') === torn
     if (${JSON.stringify(POSIX_MODES)}) {
-      const valid = JSON.stringify({ version: 1, hosts: [{ name: 'kept', baseUrl: 'http://127.0.0.1:9000', origin: 'typed' }], ports: [9000] })
+      const valid = JSON.stringify({ version: 1, ports: [9000], windows: { 'unsloth/qwen3.5-4b-gguf': 65536 } })
       fs.writeFileSync(store, valid, { mode: 0o600 })
       fs.chmodSync(store, 0o200)
-      out.unreadableHost = await hosts.rememberTensorFoldHost({ name: 'other', baseUrl: 'http://127.0.0.1:8080', origin: 'typed' }).then(() => null, e => String(e?.code ?? e?.message ?? e))
-      out.unreadablePort = (() => { try { hosts.rememberTensorFoldPort(8081); return null } catch (e) { return String(e?.code ?? e?.message ?? e) } })()
+      out.unreadableWindow = (() => { try { remembered.rememberEngineWindow('unsloth/Qwen3.5-2B-GGUF', 32768); return null } catch (e) { return String(e?.code ?? e?.message ?? e) } })()
+      out.unreadablePort = (() => { try { remembered.rememberEnginePort(8081); return null } catch (e) { return String(e?.code ?? e?.message ?? e) } })()
       fs.chmodSync(store, 0o600)
       out.unreadableSame = fs.readFileSync(store, 'utf8') === valid
     } else {
-      out.unreadableHost = 'skip'
+      out.unreadableWindow = 'skip'
       out.unreadablePort = 'skip'
       out.unreadableSame = true
     }
   `)
-  check('tensorfoldHosts-corrupt-kept: writers refuse and keep corrupt tensorfold-hosts.json intact', r.corruptHost !== null && r.corruptPort !== null && r.corruptSame === true, JSON.stringify({ corruptHost: r.corruptHost, corruptPort: r.corruptPort, corruptSame: r.corruptSame }))
-  if (!POSIX_MODES) skip('tensorfoldHosts-unreadable-kept', 'mode 0200 needs non-root POSIX')
-  else check('tensorfoldHosts-unreadable-kept: writers refuse and keep unreadable tensorfold-hosts.json intact', r.unreadableHost === 'EACCES' && r.unreadablePort === 'EACCES' && r.unreadableSame === true, JSON.stringify({ unreadableHost: r.unreadableHost, unreadablePort: r.unreadablePort, unreadableSame: r.unreadableSame }))
-}
-
-console.log('\ntensorfoldState — failed served/discovery/presence reads reject instead of answering empty')
-{
-  const r = runScenario(`
-    const path = await import('node:path')
-    const { mock } = await import('bun:test')
-    mock.module(path.join(SRC, 'models/tensorfold/serve.js'), () => ({
-      servedTensorFold: () => { throw new Error('serve-read-boom') },
-    }))
-    mock.module(path.join(SRC, 'models/roads/local/localDiscovery.js'), () => ({
-      getCachedLocalDiscovery: () => null,
-      refreshLocalDiscovery: async () => { throw new Error('discovery-refresh-boom') },
-    }))
-    const state = await import(path.join(SRC, 'models/roads/local/tensorfoldState.ts'))
-    out.servedReject = await state.readTensorFoldState({
-      engine: async () => null,
-      snapshot: async () => ({ probedAtMs: 1, targetCount: 0, servers: [] }),
-      hosts: () => [],
-      app: async () => ({ running: false }),
-      helper: () => ({ enabled: false }),
-      exited: async () => undefined,
-    }).then(() => null, e => String(e?.message ?? e))
-    out.discoveryReject = await state.readTensorFoldState({
-      engine: async () => null,
-      served: () => [],
-      hosts: () => [],
-      app: async () => ({ running: false }),
-      helper: () => ({ enabled: false }),
-      exited: async () => undefined,
-    }).then(() => null, e => String(e?.message ?? e))
-    out.installedThrow = (() => { try { state.tensorFoldPresenceCached({ installed: () => { throw new Error('installed-boom') }, snapshot: () => null, hosts: () => [] }); return null } catch (e) { return String(e?.message ?? e) } })()
-    out.hostsThrow = (() => { try { state.tensorFoldPresenceCached({ installed: () => false, snapshot: () => null, hosts: () => { throw new Error('hosts-boom') } }); return null } catch (e) { return String(e?.message ?? e) } })()
-  `)
-  check('tensorfoldState-served-rejects: readTensorFoldState rejects when servedTensorFold throws', r.servedReject === 'serve-read-boom', JSON.stringify(r.servedReject))
-  check('tensorfoldState-discovery-rejects: readTensorFoldState rejects when refreshLocalDiscovery rejects', r.discoveryReject === 'discovery-refresh-boom', JSON.stringify(r.discoveryReject))
-  check('tensorfoldState-presence-throws: tensorFoldPresenceCached throws when installed or hosts fails', r.installedThrow === 'installed-boom' && r.hostsThrow === 'hosts-boom', JSON.stringify({ installedThrow: r.installedThrow, hostsThrow: r.hostsThrow }))
-}
-
-console.log('\ntensorfoldUsage — failed served or hosts read answers undefined instead of absent')
-{
-  const r = runScenario(`
-    const path = await import('node:path')
-    const usage = await import(path.join(SRC, 'models/roads/local/tensorfoldUsage.ts'))
-    const empty = () => ({ probedAtMs: 1, targetCount: 0, servers: [] })
-    out.servedFailed = (() => {
-      try {
-        return { value: usage.tensorFoldServing('local/tensorfold/qwen3.5-2b', { snapshot: empty, served: () => { throw new Error('served-boom') }, hosts: () => [], turns: () => [] }) ?? null }
-      } catch (e) {
-        return { threw: String(e?.message ?? e) }
-      }
-    })()
-    out.hostsFailed = (() => {
-      try {
-        return { value: usage.tensorFoldServing('local/tensorfold/qwen3.5-2b', { snapshot: empty, served: () => [], hosts: () => { throw new Error('hosts-boom') }, turns: () => [] }) ?? null }
-      } catch (e) {
-        return { threw: String(e?.message ?? e) }
-      }
-    })()
-  `)
-  check('tensorfoldUsage-served-failed-undefined: throwing served read returns undefined instead of absent', JSON.stringify(r.servedFailed) === JSON.stringify({ value: null }), JSON.stringify(r.servedFailed))
-  check('tensorfoldUsage-hosts-failed-undefined: throwing hosts read returns undefined instead of absent', JSON.stringify(r.hostsFailed) === JSON.stringify({ value: null }), JSON.stringify(r.hostsFailed))
+  check('engineRemembered-corrupt-kept: writers refuse and keep a corrupt remembered.json intact; readers answer nothing remembered', r.corruptWindow !== null && r.corruptPort !== null && r.corruptSame === true && r.corruptReads === '[[],null]', JSON.stringify({ corruptWindow: r.corruptWindow, corruptPort: r.corruptPort, corruptSame: r.corruptSame, corruptReads: r.corruptReads }))
+  if (!POSIX_MODES) skip('engineRemembered-unreadable-kept', 'mode 0200 needs non-root POSIX')
+  else check('engineRemembered-unreadable-kept: writers refuse and keep an unreadable remembered.json intact', r.unreadableWindow === 'EACCES' && r.unreadablePort === 'EACCES' && r.unreadableSame === true, JSON.stringify({ unreadableWindow: r.unreadableWindow, unreadablePort: r.unreadablePort, unreadableSame: r.unreadableSame }))
 }
 
 console.log('\nlocalLiveness — failed pace store rename cleans up its temp file')

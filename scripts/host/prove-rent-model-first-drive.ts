@@ -119,7 +119,7 @@ try {
     const prices = rows.map(row => row.dim ? Infinity : Number(/\$([\d.]+)\/hr/.exec(row.price)![1]))
     return prices.every((price, index) => !index || price >= prices[index - 1]!)
   })())
-  check('cursor starts on the cheapest model in stock (a TensorFold starting point on the in-stock A100 at $1.79)', !rows[0]!.dim && rows[0]!.price === '$1.79/hr' && cursorLine(m).includes('$1.79/hr') && cursorLine(m).includes('on TensorFold'))
+  check('cursor starts on the cheapest model in stock (an RTX PRO 6000 shape at $2.49)', !rows[0]!.dim && rows[0]!.price === '$2.49/hr' && cursorLine(m).includes('$2.49/hr') && cursorLine(m).includes(rows[0]!.name))
   check('the suggested model remains selected without cursor narration', cursorLine(m).length > 0 && !m.screen().includes('the cursor starts on a suggestion'))
 
   rp.state.customGpus = [

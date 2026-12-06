@@ -243,3 +243,7 @@ export function normalizeLocalDevicePath(filePath: string, platform: Platform = 
   const drive = LOCAL_DEVICE_DRIVE.exec(filePath) ?? LOCAL_HOST_DRIVE.exec(filePath)
   return drive === null ? filePath : `${drive[1]!.toUpperCase()}:\\${(drive[2] ?? '').replace(/\//g, '\\')}`
 }
+
+export function homeDisplayPath(segments: readonly string[], platform: NodeJS.Platform = process.platform): string {
+  return platform === 'win32' ? `~\\${segments.join('\\')}` : `~/${segments.join('/')}`
+}

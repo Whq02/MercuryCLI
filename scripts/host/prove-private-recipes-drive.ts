@@ -167,10 +167,10 @@ try {
   writeFileSync(valid, fileOf(privateRows))
   rmSync(choicePath)
   process.env.MERCURY_HOST_RECIPES_FILE = other
-  check('the environment override still works without a saved choice: its rows first, the shipped catalogue after them', recipes.currentHostRecipes()[0]?.id === 'other-private' && recipes.currentHostRecipes().filter(row => row.id === 'other-private').length === 1 && recipes.currentHostRecipes().some(row => row.engine === 'tensorfold'))
+  check('the environment override still works without a saved choice: its rows first, the shipped catalogue after them', recipes.currentHostRecipes()[0]?.id === 'other-private' && recipes.currentHostRecipes().filter(row => row.id === 'other-private').length === 1 && recipes.currentHostRecipes().length === 1 + HOST_RECIPES.length)
   delete process.env.MERCURY_HOST_RECIPES_FILE
   writeFileSync(recipes.privateHostRecipesPath(), fileOf(privateRows))
-  check('the home default still works without an environment override or saved choice: the private rows first, then the shipped catalogue whole (its TensorFold recipes among them)', recipes.currentHostRecipes().slice(0, privateRows.length).map(row => row.id).join(',') === privateRows.map(row => row.id).join(',') && recipes.currentHostRecipes().length === privateRows.length + HOST_RECIPES.length - privateRows.filter(row => HOST_RECIPES.some(shipped => shipped.id === row.id)).length && recipes.currentHostRecipes().some(row => row.engine === 'tensorfold'))
+  check('the home default still works without an environment override or saved choice: the private rows first, then the shipped catalogue whole', recipes.currentHostRecipes().slice(0, privateRows.length).map(row => row.id).join(',') === privateRows.map(row => row.id).join(',') && recipes.currentHostRecipes().length === privateRows.length + HOST_RECIPES.length - privateRows.filter(row => HOST_RECIPES.some(shipped => shipped.id === row.id)).length)
   check('no network request was made', escaped.length === 0)
   console.log('PRIVATE RECIPES DRIVE GREEN — ' + checks + ' checks; real popup at 120×40; fixture files only')
 } finally { mounted?.unmount(); globalThis.fetch = realFetch; delete process.env.MERCURY_HOST_RECIPES_FILE; f.close() }

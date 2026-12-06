@@ -97,17 +97,17 @@ async function run(): Promise<void> {
     }
   }
 
-  const adapterServe = await import('../../src/models/tensorfold/adapter/serve.ts')
-  const adapterIdentity = await import('../../src/models/tensorfold/adapter/identity.ts')
+  const engineServer = await import('../../src/models/local-engine/server/serve.ts')
+  const engineIdentity = await import('../../src/models/local-engine/server/identity.ts')
   {
     const port = 59123
-    const pidPath = adapterIdentity.adapterChildPidFile(port)
-    await adapterServe.rememberChild(port, 999999, async () => 'TOK1')
+    const pidPath = engineIdentity.engineChildPidFile(port)
+    await engineServer.rememberChild(port, 999999, async () => 'TOK1')
     if (POSIX_NON_ROOT) {
       chmodSync(pidPath, 0o000)
       let reapErr: unknown = null
       try {
-        await adapterServe.reapStaleChild(port, 'darwin', () => undefined)
+        await engineServer.reapStaleChild(port, 'darwin', () => undefined)
       } catch (err) {
         reapErr = err
       }
@@ -119,46 +119,46 @@ async function run(): Promise<void> {
         kept = false
       }
       rmSync(pidPath, { force: true })
-      check('adapter-serve-unreadable-pidfile-not-deleted', reapErr !== null && kept, `err=${String(reapErr)} kept=${String(kept)}; reapStaleChild in src/models/tensorfold/adapter/serve.ts must throw on an unreadable pid file and must not delete it`)
+      check('engine-server-unreadable-pidfile-not-deleted', reapErr !== null && kept, `err=${String(reapErr)} kept=${String(kept)}; reapStaleChild in src/models/local-engine/server/serve.ts must throw on an unreadable pid file and must not delete it`)
     } else {
       rmSync(pidPath, { force: true })
-      skip('adapter-serve-unreadable-pidfile-not-deleted', 'needs POSIX non-root')
+      skip('engine-server-unreadable-pidfile-not-deleted', 'needs POSIX non-root')
     }
-    check('adapter-serve-absent-pidfile-control', adapterServe.readChildPidFile(59124) === undefined, 'readChildPidFile in src/models/tensorfold/adapter/serve.ts must return undefined for an absent pid file')
+    check('engine-server-absent-pidfile-control', engineServer.readChildPidFile(59124) === undefined, 'readChildPidFile in src/models/local-engine/server/serve.ts must return undefined for an absent pid file')
 
     let rememberErr: unknown = null
     try {
-      await adapterServe.rememberChild(59125, 12345, async () => {
+      await engineServer.rememberChild(59125, 12345, async () => {
         throw new Error('token-probe-failed')
       })
     } catch (err) {
       rememberErr = err
     }
-    check('adapter-serve-rememberChild-rejects-on-failure', rememberErr !== null, 'swallowed startToken failure silently; rememberChild in src/models/tensorfold/adapter/serve.ts must reject when its token probe throws')
+    check('engine-server-rememberChild-rejects-on-failure', rememberErr !== null, 'swallowed startToken failure silently; rememberChild in src/models/local-engine/server/serve.ts must reject when its token probe throws')
   }
 
-  const tfServe = await import('../../src/models/tensorfold/serve.ts')
+  const engineServe = await import('../../src/models/local-engine/serve.ts')
   {
-    const servedDir = join(SCRATCH, 'tf-serve')
+    const servedDir = join(SCRATCH, 'engine-serve')
     mkdirSync(servedDir, { recursive: true })
     const corruptFile = join(servedDir, 'corrupt-served.json')
     writeFileSync(corruptFile, '{"repo": "broken', 'utf8')
     let stopCorruptErr: unknown = null
     try {
-      await tfServe.stopTensorFold('qwen', { servedFile: corruptFile })
+      await engineServe.stopEngine('qwen', { servedFile: corruptFile })
     } catch (err) {
       stopCorruptErr = err
     }
-    check('tensorfold-serve-stop-corrupt-record-answers-as-before', stopCorruptErr === null, `err=${String(stopCorruptErr)}; stopTensorFold in src/models/tensorfold/serve.ts must answer as before when the served record is corrupt, not throw`)
+    check('engine-serve-stop-corrupt-record-answers-as-before', stopCorruptErr === null, `err=${String(stopCorruptErr)}; stopEngine in src/models/local-engine/serve.ts must answer as before when the served record is corrupt, not throw`)
 
     let startCorruptErr: unknown = null
     try {
-      await tfServe.startTensorFold(
-        { repo: 'org/model', window: 32768 },
+      await engineServe.startEngine(
+        { repo: 'unsloth/Qwen3.5-2B-GGUF', window: 32768 },
         {
-          binary: '/bin/true',
+          entry: '/bin/true',
           servedFile: corruptFile,
-          machine: { platform: 'linux', ramBytes: 64 * 1024 ** 3, usableBytes: 48 * 1024 ** 3, usableSource: 'cuda', chip: 'test' },
+          machine: { platform: 'linux', ramBytes: 64 * 1024 ** 3, usableBytes: 48 * 1024 ** 3, chip: 'test' },
           freeMemoryBytes: async () => 48 * 1024 ** 3,
         },
       )
@@ -166,41 +166,41 @@ async function run(): Promise<void> {
       startCorruptErr = err
     }
     check(
-      'tensorfold-serve-start-corrupt-record-refuses',
-      startCorruptErr instanceof tfServe.TensorFoldStartError &&
+      'engine-serve-start-corrupt-record-refuses',
+      startCorruptErr instanceof engineServe.EngineStartError &&
         startCorruptErr.message.includes('could not be read') &&
         startCorruptErr.message.includes('nothing was started') &&
         startCorruptErr.message.includes(corruptFile) &&
         readFileSync(corruptFile, 'utf8') === '{"repo": "broken',
-      `err=${String(startCorruptErr)}; startTensorFold in src/models/tensorfold/serve.ts must throw TensorFoldStartError saying the record could not be read, nothing was started and naming the file, and leave the file unchanged`,
+      `err=${String(startCorruptErr)}; startEngine in src/models/local-engine/serve.ts must throw EngineStartError saying the record could not be read, nothing was started and naming the file, and leave the file unchanged`,
     )
 
     if (POSIX_NON_ROOT) {
       const lockedFile = join(servedDir, 'locked-served.json')
-      writeFileSync(lockedFile, '{"repo":"org/m","name":"m","port":8080,"window":32768,"pid":1,"startedAt":"2026-01-01T00:00:00Z","project":"/tmp"}\n', 'utf8')
+      writeFileSync(lockedFile, '{"repo":"org/m","name":"m","port":8080,"window":32768,"pid":1,"startedAt":"2026-01-01T00:00:00Z","promptCacheGib":1,"project":"/tmp"}\n', 'utf8')
       chmodSync(lockedFile, 0o000)
       let stopLockedErr: unknown = null
       try {
-        await tfServe.stopTensorFold('m', { servedFile: lockedFile })
+        await engineServe.stopEngine('m', { servedFile: lockedFile })
       } catch (err) {
         stopLockedErr = err
       }
       chmodSync(lockedFile, 0o600)
-      check('tensorfold-serve-stop-eacces-record-answers-as-before', stopLockedErr === null, `err=${String(stopLockedErr)}; stopTensorFold in src/models/tensorfold/serve.ts must answer as before when the served record is unreadable, not throw`)
+      check('engine-serve-stop-eacces-record-answers-as-before', stopLockedErr === null, `err=${String(stopLockedErr)}; stopEngine in src/models/local-engine/serve.ts must answer as before when the served record is unreadable, not throw`)
     } else {
-      skip('tensorfold-serve-stop-eacces-record-answers-as-before', 'needs POSIX non-root')
+      skip('engine-serve-stop-eacces-record-answers-as-before', 'needs POSIX non-root')
     }
 
     const nullFile = join(servedDir, 'null-served.json')
     writeFileSync(nullFile, 'null\n', 'utf8')
     let stopNullErr: unknown = null
     try {
-      await tfServe.stopTensorFold('m', { servedFile: nullFile })
-      await tfServe.stopTensorFold('m', { servedFile: join(servedDir, 'absent.json') })
+      await engineServe.stopEngine('m', { servedFile: nullFile })
+      await engineServe.stopEngine('m', { servedFile: join(servedDir, 'absent.json') })
     } catch (err) {
       stopNullErr = err
     }
-    check('tensorfold-serve-stop-null-and-absent-control', stopNullErr === null, `err=${String(stopNullErr)}; stopTensorFold in src/models/tensorfold/serve.ts must accept a null or absent served record without throwing`)
+    check('engine-serve-stop-null-and-absent-control', stopNullErr === null, `err=${String(stopNullErr)}; stopEngine in src/models/local-engine/serve.ts must accept a null or absent served record without throwing`)
   }
 }
 

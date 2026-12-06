@@ -4,5 +4,4 @@ prove-kv-geometry-sliding-window.ts
 prove-local-model-proxy-drive.ts --dist $dist
 prove-local-setup-box-drive.ts
 prove-localsetup-like-model.ts
-prove-localsetup-tensorfold-row.ts
 prove-setup-road.ts

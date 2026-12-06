@@ -21,7 +21,7 @@ const NODE = existsSync(VENDORED_NODE) ? VENDORED_NODE : (Bun.which('node') ?? '
 const ROOT = realpathSync(mkdtempSync(join(tmpdir(), 'leave-engine-gone-')))
 process.env.MERCURY_CONFIG_DIR = join(ROOT, 'proof-home')
 
-const { startTensorFoldPromptFixture } = await import('../provider-compat/tensorfoldPromptFixture.ts')
+const { startLocalEngineFixture } = await import('../provider-compat/localEngineFixture.ts')
 const { hostRunner } = await import('../lib/runnerHost.ts')
 const { seedFirstRun } = await import('../lib/firstRunSeed.ts')
 
@@ -40,8 +40,8 @@ const WATCH_MS = 15_000
 
 type Leave = { answer: string; ms: number; interrupted: boolean; debug: string; requests: number }
 
-async function session(name: string, after: (fixture: ReturnType<typeof startTensorFoldPromptFixture>) => void): Promise<Leave> {
-  const fixture = startTensorFoldPromptFixture({ model: MODEL, template: 'after-last-user' })
+async function session(name: string, after: (fixture: ReturnType<typeof startLocalEngineFixture>) => void): Promise<Leave> {
+  const fixture = startLocalEngineFixture({ model: MODEL })
   const world = join(ROOT, name)
   const home = join(world, 'home')
   const cwd = join(world, 'project')
@@ -59,7 +59,7 @@ async function session(name: string, after: (fixture: ReturnType<typeof startTen
     MERCURY_CONFIG_DIR: cfg,
     MERCURY_TMPDIR: join(cfg, 'tmp'),
     MERCURY_DAEMON_DIR: join(home, 'daemon'),
-    MERCURY_LOCAL_PROBE_TARGETS: `tensorfold=${fixture.root}`,
+    MERCURY_LOCAL_PROBE_TARGETS: `mercury=${fixture.root}`,
     MERCURY_CREDENTIAL_STORE: 'file',
   }
   const host = hostRunner({ dist: DIST, node: NODE, cwd, home, env, argv: ['--model', `local/${MODEL}`], report: () => {} })
