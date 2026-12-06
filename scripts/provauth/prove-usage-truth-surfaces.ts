@@ -210,7 +210,7 @@ for (const leg of LEGS) {
     fetch(req) {
       const path = new URL(req.url).pathname
       if (path === '/api/version') return Response.json({ version: '0.0-fixture' })
-      if (path === '/api/tags') return Response.json({ models: [{ name: 'fixture-llama' }] })
+      if (path === '/api/tags') return Response.json({ models: [{ name: 'fixture-llama', digest: 'f1x7ure0d1ge5' }] })
       return new Response('not found', { status: 404 })
     },
   })
