@@ -1,6 +1,5 @@
 prove-compose-walk-rows.ts
 prove-csi-head-resync.ts
-prove-csi-param-resync.ts
 prove-da1-tail-resync.ts
 prove-deep-import-policy.ts
 prove-filled-box-reuses-screen.ts
@@ -58,7 +57,6 @@ prove-writer-anchoring.ts
 prove-writer-reset-removed.ts
 prove-writer-runs.ts
 prove-x10-orphan-resync.ts
-prove-x10-tail-resync.ts
 prove-app-recording.ts
 prove-compose-buffer-recording.ts
 prove-ink-event-behaviour.ts

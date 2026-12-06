@@ -18,4 +18,13 @@ for (const [tail, typed] of [['12;3', ''], ['<12', ''], ['1;2M', ''], [';;', '']
 }
 expectText('a bare SGR triple inside typed text is dropped, the text around it types', ['abc 12;3;4M def'], 'abc  def')
 expectText('a bare SGR triple whose digits start mid-run is dropped whole', ['12345;3;4Mx'], 'x')
+for (const [head, tail] of [['\x1b[M', 'C)4'], ['\x1b[MC', ')4'], ['\x1b[MC)', '4'], ['\x1b[', 'MC)4']] as const) {
+  expectText(`${JSON.stringify(head)}: dropped X10 head owns exactly its payload`, [head, null, tail + 'ok'], 'ok')
+  expectText(`${JSON.stringify(head)}: payload debt crosses further flushes`, [head, null, ...[...tail].flatMap(ch => [ch, null]), 'ok'], 'ok')
+  for (const control of ['\x03', '\r', '\x7f', '\x1b[A']) {
+    assert.deepEqual(decode([head, null, control]), decode([control]), `after a dropped X10 mouse head ${JSON.stringify(head)} the control key ${JSON.stringify(control)} must decode as if sent alone; fix the X10 payload debt handling in parseMultipleKeypresses (src/screen/renderer/input/input-decoder.ts)`)
+  }
+}
+expectText('the three lost payload characters are the complete debt', ['\x1b[M', null, 'abcde'], 'de')
+expectText('the final payload character is the complete debt', ['\x1b[MC)', null, 'de'], 'e')
 console.log('X10 ORPHAN RESYNC HOLDS')
