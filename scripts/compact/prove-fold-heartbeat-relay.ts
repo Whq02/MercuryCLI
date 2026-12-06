@@ -10,6 +10,9 @@ process.env.MERCURY_CONFIG_DIR = home
 process.env.MERCURY_CREDENTIAL_STORE = 'file'
 process.env.ANTHROPIC_API_KEY = 'proof-key-ci-gate-not-a-real-key'
 process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
+const STALL_MS = 2_000
+const FINISH_MS = 4_500
+const BEAT_MS = 125
 let requests = 0
 let heartbeats = 0
 const summary = 'The parser handles quoted commas and all 14 checks passed. Continue with CLI verification and preserve the pending test command.'
@@ -22,14 +25,14 @@ const server = createServer((req, res) => {
     const usage = { input_tokens: 20, output_tokens: 40, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
     res.writeHead(200, { 'content-type': 'text/event-stream' })
     res.write(event('message_start', { type: 'message_start', message: { id, type: 'message', role: 'assistant', model: 'claude-fable-5-1', content: [], stop_reason: null, stop_sequence: null, usage } }))
-    const beat = setInterval(() => { heartbeats++; res.write(event('ping', { type: 'ping' })) }, 250)
+    const beat = setInterval(() => { heartbeats++; res.write(event('ping', { type: 'ping' })) }, BEAT_MS)
     const finish = setTimeout(() => {
       res.write(event('content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }))
       res.write(event('content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: summary } }))
       res.write(event('content_block_stop', { type: 'content_block_stop', index: 0 }))
       res.write(event('message_delta', { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage }))
       res.end(event('message_stop', { type: 'message_stop' }))
-    }, 11_000)
+    }, FINISH_MS)
     res.once('close', () => { clearInterval(beat); clearTimeout(finish) })
   })
 })
@@ -55,11 +58,11 @@ const context: any = { abortController: new AbortController(), getAppState: () =
 const messages = [createUserMessage({ content: 'Preserve the parser result and continue with CLI verification.' })]
 const cache = { systemPrompt: asSystemPrompt(['Synthetic heartbeat relay proof.']), userContext: {}, systemContext: {}, toolUseContext: context, forkContextMessages: messages }
 const guard = setTimeout(() => context.abortController.abort(), 60_000)
-setFoldBoundsForTests({ stallMs: 5_000, ingestMsPer1kTokens: 0 })
+setFoldBoundsForTests({ stallMs: STALL_MS, ingestMsPer1kTokens: 0 })
 try {
   const start = Date.now()
   const result = await foldConversation(messages, context, cache, false)
-  check('the cache fork survives more than two silence budgets on heartbeats alone', requests === 1 && Date.now() - start >= 11_000, { requests, ms: Date.now() - start, hint: 'the fold stalled or retried despite ping events; armFoldBound in src/engine/compaction/fold/foldBound.ts must restart its stall timer on each stream activity (bound.touch via onStreamActivity in src/engine/compaction/fold/summarise.ts)' })
+  check('the cache fork survives more than two silence budgets on heartbeats alone', requests === 1 && Date.now() - start >= FINISH_MS, { requests, ms: Date.now() - start, hint: 'the fold stalled or retried despite ping events; armFoldBound in src/engine/compaction/fold/foldBound.ts must restart its stall timer on each stream activity (bound.touch via onStreamActivity in src/engine/compaction/fold/summarise.ts)' })
   check('the whole summary survives', result.summaryMessages.some(row => String(row.message.content).includes(summary)), 'the summary text from the fixture stream is missing from result.summaryMessages; check the fold in src/engine/compaction/fold/summarise.ts and foldSummary.ts')
   check('the actual session receives the same raw-byte activity relay', activity.length >= 3 && heartbeats >= 20, { activity: activity.length, heartbeats, hint: 'fewer than 3 streamActivity statuses reached setSDKStatus; the onStreamActivity handler in src/engine/compaction/fold/summarise.ts must pass each raw-byte activity to context.setSDKStatus' })
 } catch (error) {
