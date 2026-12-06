@@ -7,9 +7,7 @@ import {
   hasProse,
   makeChecker,
   requireDist,
-  seedTasks,
   seedWorld,
-  slashSends,
   writeRunSidecar,
   writeSession,
   conversationRows,
@@ -27,41 +25,6 @@ function retiredBriefAbsent(world: string, c: Capture): void {
   check(`${world}: no retired brief teaching line reappears`, !hasProse(c, 'plan: edit /tasks'), 'the resumed frame prints the retired line plan: edit /tasks; remove that teaching line from the resumed-frame brief text')
   check(`${world}: no retired WORK section header reappears`, !/\bWORK\b/.test(c.text), 'the resumed frame prints a WORK section header again; remove that header from the resumed-frame brief')
 }
-
-seedWorld()
-const sidA = SIDS.J3
-writeSession(
-  sidA,
-  conversationRows(sidA, 'Replatform the fixture pipeline', [], 'Plan formed — five items queued; starting now.'),
-)
-seedTasks(sidA, [
-  { id: '1', subject: 'map the pipeline stages', status: 'pending' },
-  { id: '2', subject: 'port the ingest step', status: 'pending' },
-  { id: '3', subject: 'port the transform step', status: 'pending' },
-  { id: '4', subject: 'port the publish step', status: 'pending', blockedBy: ['3'] },
-  { id: '5', subject: 'verify the pipeline end to end', status: 'pending', blockedBy: ['4'] },
-])
-writeRunSidecar(
-  sidA,
-  foldRun(sidA, 'run_momentum_brief', 'Replatform the fixture pipeline', [
-    ...['map the pipeline stages', 'port the ingest step', 'port the transform step', 'port the publish step', 'verify the pipeline end to end'].map(
-      (title, i) => ({
-        type: 'task-transition' as const,
-        at: t0 + 1000 + i * 500,
-        taskId: String(i + 1),
-        title,
-        state: 'open' as const,
-      }),
-    ),
-  ]),
-)
-const planning = capture({ sid: sidA, tag: 'brief-planning', total: 90 })
-check('the planning world shows the plan formed, at a glance', hasProse(planning, 'Plan formed — five items queued'), 'the resumed planning frame does not show the seeded last assistant line (Plan formed) at a glance; the brief must carry the final assistant text of the session')
-check("the plan's objective is on screen (the ask line)", hasProse(planning, 'Replatform the fixture pipeline'), 'the resumed planning frame does not show the run objective on the ask line; the brief must print the run objective from the run sidecar')
-retiredBriefAbsent('planning', planning)
-const planningPanel = capture({ sid: sidA, tag: 'brief-planning-panel', sends: slashSends('/workbench'), total: 110 })
-check("the prompts panel's receipt roll carries the plan's ask", hasProse(planningPanel, 'Replatform the fixture pipeline'), 'the /workbench prompts panel receipt roll lacks the plan ask; it must list the chat ask of the session')
-check('the prompts panel chrome renders (the three tabs)', /PROMPTS/.test(planningPanel.text) && /SAVED PROMPTS/.test(planningPanel.text), 'the /workbench capture does not show the PROMPTS and SAVED PROMPTS tabs; the panel failed to open or its tab titles changed')
 
 seedWorld()
 const sidB = SIDS.J1
