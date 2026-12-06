@@ -2,28 +2,26 @@ import { totalmem } from 'node:os'
 import { localWindowRungs } from '../local-server/localWindowFit.js'
 import type { EngineFit, EngineLadderRung } from './contracts.js'
 import { cpuModelWords } from './server/identity.js'
-import { ENGINE_ADMISSION_SHARE, ENGINE_AGENT_FLOOR, ENGINE_RUNTIME_MARGIN, GIB, type EngineCheckpoint } from './server/models.js'
+import { ENGINE_ADMISSION_SHARE, ENGINE_AGENT_FLOOR, ENGINE_RUNTIME_MARGIN, GIB, placeEngine, type EngineCheckpoint, type EngineGpu } from './server/models.js'
 
 export type EngineMachine = {
   platform: NodeJS.Platform
   ramBytes: number
   usableBytes: number
   chip: string
+  gpu?: EngineGpu
 }
 
 export type MachineIo = {
   platform?: NodeJS.Platform
   ramBytes?: number
+  gpu?: EngineGpu
 }
 
 export function readEngineMachine(io: MachineIo = {}): EngineMachine {
   const platform = io.platform ?? process.platform
   const ramBytes = io.ramBytes ?? totalmem()
-  return { platform, ramBytes, usableBytes: Math.round(ramBytes * ENGINE_ADMISSION_SHARE), chip: cpuModelWords() ?? (platform === 'darwin' ? 'this Mac' : 'this machine') }
-}
-
-export function engineProjectedBytes(point: Pick<EngineCheckpoint, 'weightsBytes' | 'kvBytesPerToken' | 'promptCacheGib'>, window: number): number {
-  return point.weightsBytes + ENGINE_RUNTIME_MARGIN + point.kvBytesPerToken * window + point.promptCacheGib * GIB
+  return { platform, ramBytes, usableBytes: Math.round(ramBytes * ENGINE_ADMISSION_SHARE), chip: cpuModelWords() ?? (platform === 'darwin' ? 'this Mac' : 'this machine'), ...(io.gpu !== undefined ? { gpu: io.gpu } : {}) }
 }
 
 function gibOf(bytes: number): number {
@@ -31,11 +29,12 @@ function gibOf(bytes: number): number {
 }
 
 function fitEngine(point: EngineCheckpoint, window: number, machine: EngineMachine): EngineFit {
-  const neededBytes = engineProjectedBytes(point, window)
+  const placed = placeEngine(point, window, { cpuBytes: machine.usableBytes, ...(machine.gpu !== undefined ? { gpu: machine.gpu } : {}) })
   return {
-    verdict: neededBytes <= machine.usableBytes ? 'fits' : 'too-big',
-    neededGib: gibOf(neededBytes),
-    availableGib: gibOf(machine.usableBytes),
+    verdict: placed.fits ? 'fits' : 'too-big',
+    neededGib: gibOf(placed.needBytes),
+    availableGib: gibOf(placed.limitBytes),
+    backend: placed.backend,
     parts: { weightsGib: gibOf(point.weightsBytes), cacheGib: gibOf(point.kvBytesPerToken * window), promptCacheGib: point.promptCacheGib, runtimeGib: gibOf(ENGINE_RUNTIME_MARGIN) },
   }
 }

@@ -20,6 +20,29 @@ export type EngineCheckpoint = {
   gguf: GgufSource
 }
 
+export type EngineBackend = 'metal' | 'cuda' | 'vulkan' | 'cpu'
+export type EngineGpu = { backend: Exclude<EngineBackend, 'cpu'>; name: string; usableBytes: number; freeBytes: number }
+export type EnginePlacement = { backend: EngineBackend; needBytes: number; limitBytes: number; fits: boolean }
+export const ENGINE_BACKEND_WORDS: Readonly<Record<EngineBackend, string>> = { metal: 'Metal', cuda: 'CUDA', vulkan: 'Vulkan', cpu: 'CPU' }
+
+type EngineLoad = Pick<EngineCheckpoint, 'weightsBytes' | 'kvBytesPerToken' | 'promptCacheGib'>
+
+export function engineNeedBytes(point: EngineLoad, window: number): number {
+  return point.weightsBytes + ENGINE_RUNTIME_MARGIN + point.kvBytesPerToken * window + point.promptCacheGib * GIB
+}
+
+export function engineDeviceBytes(point: EngineLoad, window: number, backend: EngineBackend): number {
+  return engineNeedBytes(point, window) - (backend === 'cuda' || backend === 'vulkan' ? point.promptCacheGib * GIB : 0)
+}
+
+export function placeEngine(point: EngineLoad, window: number, limits: { cpuBytes: number; gpu?: Pick<EngineGpu, 'backend' | 'usableBytes'> }): EnginePlacement {
+  const onCpu = { backend: 'cpu' as const, needBytes: engineNeedBytes(point, window), limitBytes: limits.cpuBytes }
+  const onGpu = limits.gpu === undefined ? undefined : { backend: limits.gpu.backend, needBytes: engineDeviceBytes(point, window, limits.gpu.backend), limitBytes: limits.gpu.usableBytes }
+  if (onGpu !== undefined && onGpu.needBytes <= onGpu.limitBytes) return { ...onGpu, fits: true }
+  if (onCpu.needBytes <= onCpu.limitBytes) return { ...onCpu, fits: true }
+  return { ...(onGpu !== undefined && onGpu.limitBytes > onCpu.limitBytes ? onGpu : onCpu), fits: false }
+}
+
 export const QWEN_2B_GGUF: EngineCheckpoint = {
   repo: 'unsloth/Qwen3.5-2B-GGUF',
   label: 'Qwen3.5 2B',

@@ -1,8 +1,8 @@
 import { homedir } from 'node:os'
 import { ggufOnDisk, hfCacheRoot } from '../hfCache.js'
 import { ENGINE_SERVED_BY, ENGINE_SPEAKER, ENGINE_VERSION, LLAMACPP_RELEASE, cpuModelWords, engineVersionLine, llamaCppWords } from './identity.js'
-import { LlamaInstallError, installLlamaServer, llamaRuntimeBin, readLlamaServerVersion, resolveLlamaServer, type LlamaServerVersion } from './llama.js'
-import { ENGINE_CHECKPOINTS, engineCheckpointOf, engineFamilies } from './models.js'
+import { LlamaInstallError, installLlamaServer, llamaRuntimeBin, namedLlamaServer, resolveLlamaServer, type LlamaServerVersion } from './llama.js'
+import { ENGINE_CHECKPOINTS, engineCheckpointOf, engineFamilies, type EngineGpu } from './models.js'
 import { GgufPullError, pullGguf } from './pull.js'
 import { ServeRefusal, parseServeArgs, runServe } from './serve.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
@@ -19,11 +19,11 @@ type EngineServerIo = {
   ramBytes?: number
 }
 
-const ENGINE_SERVE_FLAGS = ['--name', '--context', '--port', '--prompt-cache-gib', '--host', '--api-key-file', '--drain-seconds'] as const
+const ENGINE_SERVE_FLAGS = ['--name', '--context', '--port', '--prompt-cache-gib', '--host', '--api-key-file', '--drain-seconds', '--backend'] as const
 const ENGINE_ENV = ['HF_HOME', 'HF_HUB_CACHE', 'HF_ENDPOINT', 'HF_TOKEN'] as const
 const USAGE = 'usage: mercury --local-engine --version | capabilities --json | models [--json] | pull REPO | serve MODEL [flags] | install'
 
-export type EngineLlamaFacts = { found: boolean; binary?: string; pinned?: boolean; refused?: string; runtime: string; release: typeof LLAMACPP_RELEASE } & LlamaServerVersion
+export type EngineLlamaFacts = { found: boolean; binary?: string; pinned?: boolean; refused?: string; gpu?: EngineGpu; runtime: string; release: typeof LLAMACPP_RELEASE } & LlamaServerVersion
 
 export function capabilitiesJson(facts: { chip?: string; llama: EngineLlamaFacts; version?: string }): Record<string, unknown> {
   return {
@@ -32,7 +32,7 @@ export function capabilitiesJson(facts: { chip?: string; llama: EngineLlamaFacts
     served_by: ENGINE_SERVED_BY,
     version: facts.version ?? ENGINE_VERSION,
     chip: facts.chip ?? null,
-    backends: ['cpu'],
+    backends: [facts.llama.gpu?.backend ?? 'cpu'],
     families: engineFamilies(),
     serve: { flags: Object.fromEntries(ENGINE_SERVE_FLAGS.map(flag => [flag, {}])) },
     env: [...ENGINE_ENV],
@@ -44,7 +44,7 @@ export async function readLlamaFacts(io: EngineServerIo = {}): Promise<EngineLla
   const env = io.env ?? hostEnv()
   const home = io.home ?? homedir()
   const runtime = llamaRuntimeBin(home)
-  if (io.llamaServer !== undefined) return { found: true, binary: io.llamaServer, pinned: true, runtime, release: LLAMACPP_RELEASE, ...(await readLlamaServerVersion(io.llamaServer, env)) }
+  if (io.llamaServer !== undefined) return { ...(await namedLlamaServer(io.llamaServer, env)), runtime, release: LLAMACPP_RELEASE }
   const resolved = await resolveLlamaServer({ env, home, ...(io.platform !== undefined ? { platform: io.platform } : {}) })
   return { ...resolved, runtime, release: LLAMACPP_RELEASE }
 }

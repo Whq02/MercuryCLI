@@ -30,8 +30,8 @@ export function ggufTurnRestartWords(root: string, waitMs: number, gpuMemory: bo
   return `${said(gpuMemory)} · Mercury starts the server it started at ${root} again in ${seconds(waitMs)} s and sends the turn once more · ${GGUF_FREE_MEMORY_WORDS}`
 }
 
-export function ggufStillFailingWords(root: string): string {
-  return ` Mercury started the server at ${root} again once and it still fails: ${GGUF_FREE_MEMORY_WORDS}, or choose a smaller window in /localsetup, then send again.`
+export function ggufStillFailingWords(root: string, windows: string): string {
+  return ` Mercury started the server at ${root} again once and it still fails: ${GGUF_FREE_MEMORY_WORDS}, or choose a smaller window in ${windows}, then send again.`
 }
 
 export function ggufForeignComputeErrorWords(root: string): string {

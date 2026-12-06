@@ -78,8 +78,8 @@ function helperServed(io: FactsIo): readonly EngineServed[] {
 
 export async function readEngineFacts(io: FactsIo = {}, acts: Readonly<Record<string, EngineRoadAct>> = {}): Promise<EngineFacts> {
   const platform = io.platform ?? process.platform
-  const machine = io.machine ?? readEngineMachine(io)
   const engine = io.engine ?? (await findLocalEngine(io))
+  const machine = io.machine ?? readEngineMachine({ ...io, ...(engine.llamacpp.gpu !== undefined ? { gpu: engine.llamacpp.gpu } : {}) })
   const served = io.served ?? servedByEngine(io)
   const rows = readEngineInventory({ ...io, machine, served })
   const preferred = served[0]?.port ?? rememberedEnginePort(io) ?? ENGINE_DEFAULT_PORT

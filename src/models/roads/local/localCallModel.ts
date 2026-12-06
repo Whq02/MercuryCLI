@@ -38,7 +38,6 @@ import { estimateRequestTokens } from '../../facts/tokenEstimation.js'
 import { localTurnTakesTheServer } from './localTurn.js'
 import { passedOverAs } from '../../../platform/errors/passedOver.js'
 import { localServerRoot } from '../localLiveness.js'
-import { ggufServiceOf } from '../../local-setup/ggufServers.js'
 import { GGUF_COMPUTE_ERROR_WORDS, GGUF_RECOVERY_PAUSES_MS, ggufForeignComputeErrorWords, ggufStillFailingWords, ggufTurnRestartWords, isComputeError } from '../../local-setup/ggufFault.js'
 import { createSystemAPIErrorMessage } from '../../../engine/message-shapes/systemMessages.js'
 import { getAssistantMessageText } from '../../../engine/message-shapes/text.js'
@@ -339,13 +338,14 @@ export async function* localCallModel(params: CallModelParams): CallModelStream 
   }
   localTurnTakesTheServer(record)
   const profile = record ? localLaneProfileFor(record) : undiscoveredProfile(params.options.model)
-  if (record?.server === 'llamacpp') yield* llamaCppTurn(localServerRoot(record.baseUrl), profile, params)
+  if (record?.server === 'llamacpp' || record?.server === 'mercury') yield* llamaCppTurn(localServerRoot(record.baseUrl), record.server === 'mercury' ? '/model' : '/localsetup', profile, params)
   else yield* compatChatCallModel(profile, params)
   if (record && confirmAfter && !params.signal.aborted) await confirmServedWindow(record, { signal: params.signal })
 }
 
-async function* llamaCppTurn(root: string, profile: CompatLaneProfile, params: CallModelParams): CallModelStream {
-  const mine = ggufServiceOf(root) !== undefined
+async function* llamaCppTurn(root: string, windows: string, profile: CompatLaneProfile, params: CallModelParams): CallModelStream {
+  const { ggufGpuMemorySaid, restartGgufServer, startedServiceOf } = await import('../../local-setup/ggufRecover.js')
+  const mine = startedServiceOf(root) !== undefined
   let computeFault = false
   const noted = (words: (root: string) => string): CompatLaneProfile => ({
     ...profile,
@@ -361,7 +361,6 @@ async function* llamaCppTurn(root: string, profile: CompatLaneProfile, params: C
     else yield row
   }
   if (held === undefined || params.signal.aborted) return
-  const { ggufGpuMemorySaid, restartGgufServer } = await import('../../local-setup/ggufRecover.js')
   const pause = GGUF_RECOVERY_PAUSES_MS[0]!
   yield createSystemAPIErrorMessage(new Error(ggufTurnRestartWords(root, pause, await ggufGpuMemorySaid(root))), pause, 1, 1)
   const restarted = await restartGgufServer(root, pause, { signal: params.signal })
@@ -369,7 +368,7 @@ async function* llamaCppTurn(root: string, profile: CompatLaneProfile, params: C
     yield { ...held, message: { ...held.message, content: [{ type: 'text', text: `${getAssistantMessageText(held) ?? GGUF_COMPUTE_ERROR_WORDS} Mercury stopped the server it started at ${root} to start it again: ${restarted.words}` }] } }
     return
   }
-  yield* compatChatCallModel(noted(ggufStillFailingWords), params)
+  yield* compatChatCallModel(noted(at => ggufStillFailingWords(at, windows)), params)
 }
 
 export async function settleOllamaWindow(record: LocalModelRecord, decided: HeldLocalWindow, estTokens: number, io: LocalDiscoveryIo): Promise<boolean> {

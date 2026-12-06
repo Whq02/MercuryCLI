@@ -61,6 +61,7 @@ export function placeLlamaServer(dir: string, kind: StandIn = hostStandIn()): st
 export const machineOf = (ramGib: number, platform: NodeJS.Platform = 'darwin', chip = 'Apple M5 Pro'): EngineMachine => ({ platform, ramBytes: ramGib * GIB, usableBytes: Math.round(ramGib * GIB * 0.7), chip })
 export const MACHINE_16 = machineOf(16, 'win32', 'Intel Core i7')
 export const MACHINE_48 = machineOf(48)
+export const METAL_DEVICES = 'MTL0: Apple M5 Pro (38338 MiB, 38338 MiB free)|BLAS: Accelerate (0 MiB, 0 MiB free)'
 
 export function seedGgufCache(root: string, seeds: readonly (GgufSource & { partialBytes?: number })[]): void {
   for (const seed of seeds) {

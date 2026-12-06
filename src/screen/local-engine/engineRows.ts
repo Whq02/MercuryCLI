@@ -1,5 +1,5 @@
 import { ENGINE_SENTENCE, ENGINE_WORDS } from '../../models/local-engine/server/identity.js'
-import { engineCheckpointOf, ggufWords } from '../../models/local-engine/server/models.js'
+import { ENGINE_BACKEND_WORDS, engineCheckpointOf, ggufWords, type EngineBackend } from '../../models/local-engine/server/models.js'
 import type { EngineFit, EngineFitParts, EngineModelRow, EngineServed } from '../../models/local-engine/contracts.js'
 import { LLAMACPP_INSTALL_WORDS } from '../../models/local-engine/install.js'
 import { engineWillRun } from '../../models/local-engine/serve.js'
@@ -120,9 +120,9 @@ function willRunOf(facts: EnginePickerFacts, row: EngineModelRow, window: number
   return [...install, ...stops, ...engineWillRun(row, window)]
 }
 
-function engineLines(row: EngineModelRow, width: number): CardLine[] {
+function engineLines(row: EngineModelRow, backend: EngineBackend | undefined, width: number): CardLine[] {
   const point = engineCheckpointOf(row.repo)
-  return [...kv('engine', ENGINE_SENTENCE, width), ...(point !== undefined ? kv('weights', ggufWords(point), width) : [])]
+  return [...kv('engine', backend === undefined ? ENGINE_SENTENCE : `${ENGINE_SENTENCE} · ${ENGINE_BACKEND_WORDS[backend]}`, width), ...(point !== undefined ? kv('weights', ggufWords(point), width) : [])]
 }
 
 function fitAt(row: EngineModelRow, window: number): EngineFit | undefined {
@@ -232,7 +232,7 @@ function modelChoice(facts: EnginePickerFacts, ui: EnginePickerUi, row: EngineMo
           ...(restart
             ? [strip(row, at, `↵ restarts it at ${tok(at)}`), ...memoryLine(fit, width), ...willRun(willRunOf(facts, row, at), width)]
             : [strip(row, at, '←→ restarts it at another window'), ...kv('service', `${ENGINE_WORDS} · ${facts.engineWords} · started by Mercury · prompt cache ${one(row.promptCacheGib)} GiB`, width)]),
-          ...engineLines(row, width),
+          ...engineLines(row, restart ? fit?.backend : (facts.served.find(served => served.repo === row.repo)?.backend ?? fit?.backend), width),
           ...(confirming ? kv('stop', 's again stops it · this session uses it', width, 'amber') : []),
         ],
         keys: {
@@ -275,7 +275,7 @@ function modelChoice(facts: EnginePickerFacts, ui: EnginePickerUi, row: EngineMo
     engine: {
       state,
       memory: projected(),
-      card: width => [...note(width), strip(row, at, '←→ changes it'), ...memoryLine(fit, width), ...engineLines(row, width), ...pullLines(width), ...willRun(willRunOf(facts, row, at), width), ...portLines(width)],
+      card: width => [...note(width), strip(row, at, '←→ changes it'), ...memoryLine(fit, width), ...engineLines(row, fit?.backend, width), ...pullLines(width), ...willRun(willRunOf(facts, row, at), width), ...portLines(width)],
       keys: { ...(blocked ? {} : { enter: { words: enter, act: { kind: 'serve', row, window: at } } }), window },
     },
   }

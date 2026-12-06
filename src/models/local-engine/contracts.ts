@@ -1,3 +1,5 @@
+import type { EngineBackend } from './server/models.js'
+
 type EngineModelState = 'serving' | 'loading' | 'on-disk' | 'not-pulled'
 
 type EngineFitVerdict = 'fits' | 'too-big'
@@ -13,6 +15,7 @@ export type EngineFit = {
   verdict: EngineFitVerdict
   neededGib: number
   availableGib: number
+  backend: EngineBackend
   parts: EngineFitParts
 }
 
@@ -53,6 +56,7 @@ export type EngineServed = {
   pid: number
   startedAt: string
   promptCacheGib: number
+  backend?: EngineBackend
 }
 
 export type HelperModelSize = '2b' | '4b' | 'session'

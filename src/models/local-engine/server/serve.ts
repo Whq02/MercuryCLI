@@ -8,8 +8,8 @@ import { ggufOnDisk, ggufPaths, hfCacheRoot } from '../hfCache.js'
 import { getProcessStartTokenAsync } from '../../../daemon/control/ownerWatch.js'
 import { subprocessEnv } from '../../../platform/processes/subprocessEnv.js'
 import { ENGINE_CHILD_PREFIX, ENGINE_FLAG, ENGINE_OWNER, ENGINE_SERVED_BY, ENGINE_SPEAKER, ENGINE_VERSION, cpuModelWords, engineChildPidFile, llamaCppWords } from './identity.js'
-import { readLlamaServerVersion, resolveLlamaServer, type LlamaServerVersion } from './llama.js'
-import { ENGINE_ADMISSION_SHARE, ENGINE_CHECKPOINTS, ENGINE_RUNTIME_MARGIN, GIB, engineCheckpointOf, type EngineCheckpoint } from './models.js'
+import { namedLlamaServer, resolveLlamaServer, type LlamaServerVersion } from './llama.js'
+import { ENGINE_ADMISSION_SHARE, ENGINE_BACKEND_WORDS, ENGINE_CHECKPOINTS, GIB, engineCheckpointOf, placeEngine, type EngineBackend, type EngineCheckpoint, type EngineGpu } from './models.js'
 import { pollUntil } from '../../../platform/async/deadline.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { isENOENT } from '../../../platform/errors/errors.js'
@@ -18,7 +18,7 @@ import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
 import { processQueryTool } from '../../../platform/host-os/processes.js'
 
-type ServeArgs = { repo: string; name?: string; window: number; port: number; host: string; promptCacheGib: number; apiKeyFile?: string; drainSeconds: number }
+type ServeArgs = { repo: string; name?: string; window: number; port: number; host: string; promptCacheGib: number; apiKeyFile?: string; drainSeconds: number; backend: 'auto' | 'cpu' }
 
 type ServeIo = {
   env?: NodeJS.ProcessEnv
@@ -44,7 +44,7 @@ export class ServeRefusal extends Error {
 export function parseServeArgs(argv: readonly string[]): ServeArgs {
   const repo = argv[0]
   if (repo === undefined || repo.startsWith('--')) throw new ServeRefusal('serve needs a model', 2)
-  const out: ServeArgs = { repo, window: 32_768, port: 8080, host: '127.0.0.1', promptCacheGib: DEFAULT_PROMPT_CACHE_GIB, drainSeconds: DEFAULT_DRAIN_SECONDS }
+  const out: ServeArgs = { repo, window: 32_768, port: 8080, host: '127.0.0.1', promptCacheGib: DEFAULT_PROMPT_CACHE_GIB, drainSeconds: DEFAULT_DRAIN_SECONDS, backend: 'auto' }
   for (let at = 1; at < argv.length; at += 2) {
     const flag = argv[at]!
     const value = argv[at + 1]
@@ -72,6 +72,10 @@ export function parseServeArgs(argv: readonly string[]): ServeArgs {
       case '--drain-seconds':
         out.drainSeconds = Number(value)
         break
+      case '--backend':
+        if (value !== 'auto' && value !== 'cpu') throw new ServeRefusal('--backend is auto or cpu', 2)
+        out.backend = value
+        break
       default:
         throw new ServeRefusal(`unknown flag ${flag}`, 2)
     }
@@ -85,14 +89,12 @@ export function parseServeArgs(argv: readonly string[]): ServeArgs {
 
 const gib2 = (bytes: number): string => (bytes / GIB).toFixed(2)
 
-export function admission(point: EngineCheckpoint, window: number, promptCacheGib: number, ramBytes: number): { needBytes: number; limitBytes: number; line?: string } {
+export function admission(point: EngineCheckpoint, window: number, promptCacheGib: number, ramBytes: number, gpu?: EngineGpu): { needBytes: number; limitBytes: number; backend: EngineBackend; line?: string } {
   const cache = point.kvBytesPerToken * window
-  const fixed = point.weightsBytes + promptCacheGib * GIB + ENGINE_RUNTIME_MARGIN
-  const needBytes = fixed + cache
-  const limitBytes = Math.round(ramBytes * ENGINE_ADMISSION_SHARE)
-  if (needBytes <= limitBytes) return { needBytes, limitBytes }
-  const left = Math.max(0, limitBytes - fixed)
-  return { needBytes, limitBytes, line: `${point.family}: one stream at a ${window}-token window takes ${gib2(cache)} GiB, more than the ${gib2(left)} GiB left under the load limit; lower --context` }
+  const { fits, ...placed } = placeEngine({ ...point, promptCacheGib }, window, { cpuBytes: Math.round(ramBytes * ENGINE_ADMISSION_SHARE), ...(gpu !== undefined ? { gpu } : {}) })
+  if (fits) return placed
+  const left = Math.max(0, placed.limitBytes - (placed.needBytes - cache))
+  return { ...placed, line: `${point.family}: one stream at a ${window}-token window takes ${gib2(cache)} GiB, more than the ${gib2(left)} GiB left under the load limit; lower --context` }
 }
 
 export function readKeyFile(path: string): string[] {
@@ -106,7 +108,7 @@ export function readKeyFile(path: string): string[] {
   return keys
 }
 
-export function llamaServerArgs(model: string, name: string, window: number, innerPort: number, promptCacheGib: number): string[] {
+export function llamaServerArgs(model: string, name: string, window: number, innerPort: number, promptCacheGib: number, backend: EngineBackend): string[] {
   return [
     '--model',
     model,
@@ -127,8 +129,7 @@ export function llamaServerArgs(model: string, name: string, window: number, inn
     'f16',
     '--cache-type-v',
     'f16',
-    '--device',
-    'none',
+    ...(backend === 'cpu' ? ['--device', 'none'] : ['--n-gpu-layers', 'all']),
     '--cache-ram',
     String(Math.round(promptCacheGib * 1024)),
     '--no-webui',
@@ -326,15 +327,16 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
   if (point === undefined) throw refusal(`no backend for ${args.repo} on Mercury's engine; it serves ${ENGINE_CHECKPOINTS.map(row => row.repo).join(', ')}`)
   const root = hfCacheRoot(env, io.home)
   if (!ggufOnDisk(root, point.gguf).complete) throw refusal(`${point.repo} is not in the Hugging Face cache; the engine does not download: run mercury ${ENGINE_FLAG} pull ${point.repo} first`)
-  const resolved = io.llamaServer !== undefined ? { found: true as const, binary: io.llamaServer, pinned: true, ...(await readLlamaServerVersion(io.llamaServer, env)) } : await resolveLlamaServer({ env, platform, ...(io.home !== undefined ? { home: io.home } : {}) })
+  const resolved = io.llamaServer !== undefined ? await namedLlamaServer(io.llamaServer, env) : await resolveLlamaServer({ env, platform, ...(io.home !== undefined ? { home: io.home } : {}) })
   if (!resolved.found) throw refusal(resolved.refused ?? 'llama.cpp is not installed on this machine; /model installs it')
   const llamaBinary = resolved.binary
-  const fit = admission(point, args.window, args.promptCacheGib, io.ramBytes ?? totalmem())
+  const gpu = args.backend === 'cpu' ? undefined : resolved.gpu
+  const fit = admission(point, args.window, args.promptCacheGib, io.ramBytes ?? totalmem(), gpu)
   if (fit.line !== undefined) throw refusal(fit.line)
   const keys = args.apiKeyFile !== undefined ? readKeyFile(args.apiKeyFile) : undefined
   const name = args.name ?? point.shortName
   const llama: LlamaServerVersion = { ...(resolved.version !== undefined ? { version: resolved.version } : {}), ...(resolved.build !== undefined ? { build: resolved.build } : {}), ...(resolved.commit !== undefined ? { commit: resolved.commit } : {}) }
-  const chip = cpuModelWords()
+  const device = fit.backend === 'cpu' ? cpuModelWords() : gpu?.name
   const model = ggufPaths(root, point.gguf).snapshotFile
   const innerPort = await freePort()
   const begun = Date.now()
@@ -360,8 +362,8 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
         model: name,
         memory: { active: lastRss.bytes ?? 0 },
         version: ENGINE_VERSION,
-        backend: 'cpu',
-        ...(chip !== undefined ? { device: chip } : {}),
+        backend: fit.backend,
+        ...(device !== undefined ? { device } : {}),
         served_by: ENGINE_SERVED_BY,
         engine: { name: 'llama.cpp', words: llamaCppWords(llama), ...llama, binary: llamaBinary },
       })
@@ -453,7 +455,7 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
 
   await reapStaleChild(args.port, platform, say)
   const launch = io.spawnImpl ?? spawn
-  child = launch(llamaBinary, llamaServerArgs(model, name, args.window, innerPort, args.promptCacheGib), { env: childEnv(env), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+  child = launch(llamaBinary, llamaServerArgs(model, name, args.window, innerPort, args.promptCacheGib, fit.backend), { env: childEnv(env), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
   if (child.pid !== undefined) {
     void rememberChild(args.port, child.pid).catch(error => {
       logForDebugging(`${ENGINE_SPEAKER}: could not record llama-server pid on port ${args.port}: ${error instanceof Error ? error.message : String(error)}`, { level: 'warn' })
@@ -536,6 +538,6 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
   if (exited !== null) return exited
   served = (await innerContext(innerPort)) ?? args.window
   state = 'ready'
-  say(`serving ${name} at http://${args.host}:${args.port}/v1 (Mercury's engine: ${llamaCppWords(llama)} on the CPU; context: ${served}; prompt cache: ${args.promptCacheGib} GiB; loaded in ${((Date.now() - begun) / 1000).toFixed(1)}s)`)
+  say(`serving ${name} at http://${args.host}:${args.port}/v1 (Mercury's engine: ${llamaCppWords(llama)} on ${fit.backend === 'cpu' ? 'the CPU' : ENGINE_BACKEND_WORDS[fit.backend]}; context: ${served}; prompt cache: ${args.promptCacheGib} GiB; loaded in ${((Date.now() - begun) / 1000).toFixed(1)}s)`)
   return new Promise<number>(() => undefined)
 }

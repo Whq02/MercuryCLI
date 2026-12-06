@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { appendFileSync } from 'node:fs'
+import { appendFileSync, existsSync, rmSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 
 type PlayedRelease = { build: string; commit: string }
@@ -8,6 +8,7 @@ const shortCommit = (release: PlayedRelease): string => release.commit.slice(0, 
 export const fakeLlamaEnv = (release: PlayedRelease): Record<string, string> => ({ FAKE_LLAMA_BUILD: buildNumber(release), FAKE_LLAMA_COMMIT: shortCommit(release) })
 export const fakeLlamaVersionLine = (release: PlayedRelease): string => `version: 1.1.1-dev (build ${buildNumber(release)}, commit ${shortCommit(release)})`
 export const FAKE_LLAMA_REPLY = 'hello from llama.cpp'
+export const FAKE_LLAMA_CPU_DEVICES = 'BLAS: Accelerate (0 MiB, 0 MiB free)'
 export const FAKE_LLAMA_TIMINGS = { cache_n: 12, prompt_n: 40, prompt_ms: 210.5, prompt_per_token_ms: 5.26, prompt_per_second: 190.02, predicted_n: 4, predicted_ms: 48.2, predicted_per_token_ms: 12.05, predicted_per_second: 82.99 }
 
 const args = process.argv.slice(2)
@@ -61,6 +62,7 @@ async function serve(): Promise<void> {
   const buildInfo = `b${buildNumber(release)}-${shortCommit(release)}`
   const ready = Date.now() + loadMs
   const usage = { completion_tokens: 4, prompt_tokens: 40, total_tokens: 44, prompt_tokens_details: { cached_tokens: 12 } }
+  let broken = false
   const server = createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', `http://${host}:${port}`)
     if (request.method === 'GET' && url.pathname === '/health') {
@@ -71,6 +73,12 @@ async function serve(): Promise<void> {
     if (request.method === 'POST' && url.pathname === '/v1/chat/completions') {
       const body = await readBody(request)
       note(`request ${body}`)
+      if (env.FAKE_LLAMA_BREAK !== undefined && existsSync(env.FAKE_LLAMA_BREAK)) {
+        rmSync(env.FAKE_LLAMA_BREAK)
+        broken = true
+        process.stderr.write('error: Insufficient Memory (00000008:kIOGPUCommandBufferCallbackErrorOutOfMemory)\n')
+      }
+      if (broken) return json(response, 500, { error: { code: 500, message: 'Compute error.', type: 'server_error' } })
       let parsed: { stream?: boolean } = {}
       try {
         parsed = JSON.parse(body) as { stream?: boolean }
@@ -138,6 +146,8 @@ async function serve(): Promise<void> {
 if (!import.meta.main) {
 } else if (args[0] === '--version') {
   process.stderr.write(`${fakeLlamaVersionLine(played())}\nbuilt with fake for the proofs\n`)
+} else if (args[0] === '--list-devices') {
+  process.stdout.write(`Available devices:\n${(env.FAKE_LLAMA_DEVICES ?? FAKE_LLAMA_CPU_DEVICES).split('|').map(device => `  ${device}`).join('\n')}\n`)
 } else if (args.includes('--model')) {
   if (env.FAKE_LLAMA_DIE === '1') {
     await new Promise(resolve => setTimeout(resolve, Number(env.FAKE_LLAMA_DIE_AFTER_MS ?? 0)))
@@ -146,6 +156,6 @@ if (!import.meta.main) {
   }
   await serve()
 } else {
-  process.stderr.write('usage: llama-server --version | --model FILE [flags]\n')
+  process.stderr.write('usage: llama-server --version | --list-devices | --model FILE [flags]\n')
   process.exit(2)
 }

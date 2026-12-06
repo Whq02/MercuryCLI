@@ -4,6 +4,7 @@ import { closeSync, constants, copyFileSync, mkdirSync, openSync, readFileSync, 
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { ENGINE_USER_AGENT, LLAMACPP_RELEASE, LLAMACPP_RUNTIME_BIN, executable, llamaReleaseAsset, llamaReleaseFiles, type GraphicsDrivers, type LlamaReleaseAsset, type LlamaReleaseFile } from './identity.js'
+import { GIB, type EngineGpu } from './models.js'
 import { readGraphicsDrivers } from '../../local-server/acceleratorTruth.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { envPathDirs, executableName } from '../../../platform/host-os/programs.js'
@@ -38,7 +39,7 @@ function llamaServerCandidates(io: LlamaIo = {}): string[] {
 const LLAMACPP_BUILD_FLOOR = 11829
 const LLAMACPP_FLOOR_COMMIT = '184f6536024668e8908ab8c86033d56708e62b40'
 
-type LlamaResolution = { found: true; binary: string; pinned: boolean } & LlamaServerVersion | { found: false; refused?: string }
+type LlamaResolution = { found: true; binary: string; pinned: boolean; gpu?: EngineGpu } & LlamaServerVersion | { found: false; refused?: string }
 
 export async function resolveLlamaServer(io: LlamaIo = {}): Promise<LlamaResolution> {
   const exists = io.exists ?? executable
@@ -50,10 +51,18 @@ export async function resolveLlamaServer(io: LlamaIo = {}): Promise<LlamaResolut
     const build = Number(version.build)
     const atPin = version.commit !== undefined && LLAMACPP_RELEASE.commit.startsWith(version.commit)
     const atFloor = (Number.isInteger(build) && build >= LLAMACPP_BUILD_FLOOR) || (version.commit !== undefined && LLAMACPP_FLOOR_COMMIT.startsWith(version.commit))
-    if (atPin || atFloor) return { found: true, binary, pinned: binary.startsWith(runtime) && atPin, ...version }
+    if (atPin || atFloor) {
+      const gpu = await readLlamaGpu(binary, env)
+      return { found: true, binary, pinned: binary.startsWith(runtime) && atPin, ...version, ...(gpu !== undefined ? { gpu } : {}) }
+    }
     refusals.push(`${binary} is ${version.build !== undefined && version.build !== '1' ? `build ${version.build}` : version.commit !== undefined ? `commit ${version.commit}` : 'an unknown build'}`)
   }
   return { found: false, ...(refusals.length > 0 ? { refused: `${refusals.join('; ')}; Mercury's engine needs llama.cpp b${LLAMACPP_BUILD_FLOOR} or newer` } : {}) }
+}
+
+export async function namedLlamaServer(binary: string, env: NodeJS.ProcessEnv = hostEnv()): Promise<Extract<LlamaResolution, { found: true }>> {
+  const gpu = await readLlamaGpu(binary, env)
+  return { found: true, binary, pinned: true, ...(await readLlamaServerVersion(binary, env)), ...(gpu !== undefined ? { gpu } : {}) }
 }
 
 function parseLlamaServerVersion(text: string | undefined): LlamaServerVersion {
@@ -70,6 +79,28 @@ export function readLlamaServerVersion(binary: string, env: NodeJS.ProcessEnv = 
       execFile(binary, ['--version'], { encoding: 'utf8', timeout: 15_000, maxBuffer: 1 << 20, windowsHide: true, env }, (_error, stdout, stderr) => resolve(parseLlamaServerVersion(`${String(stdout)}\n${String(stderr)}`)))
     } catch {
       resolve({})
+    }
+  })
+}
+
+const LLAMA_GPU_DEVICES: ReadonlyArray<readonly [RegExp, EngineGpu['backend']]> = [[/^MTL\d*$/, 'metal'], [/^CUDA\d*$/, 'cuda'], [/^Vulkan\d*$/, 'vulkan']]
+const MIB = 1024 ** 2
+
+export function llamaGpuOf(listing: string): EngineGpu | undefined {
+  const devices = [...listing.matchAll(/^\s*(\w+):\s*(.+?)\s*\((\d+) MiB, (\d+) MiB free\)\s*$/gm)].map(([, id, name, total, free]) => ({ backend: LLAMA_GPU_DEVICES.find(([shape]) => shape.test(id!))?.[1], name: name!, totalBytes: Number(total) * MIB, freeBytes: Number(free) * MIB }))
+  const backend = devices.find(device => device.backend !== undefined && device.totalBytes > 0)?.backend
+  if (backend === undefined) return undefined
+  const mine = devices.filter(device => device.backend === backend)
+  const reserve = (bytes: number): number => (backend === 'metal' ? 0 : Math.max(GIB, Math.round(bytes / 32)))
+  return { backend, name: mine[0]!.name, usableBytes: mine.reduce((sum, device) => sum + Math.max(0, device.totalBytes - reserve(device.totalBytes)), 0), freeBytes: mine.reduce((sum, device) => sum + device.freeBytes, 0) }
+}
+
+function readLlamaGpu(binary: string, env: NodeJS.ProcessEnv = hostEnv()): Promise<EngineGpu | undefined> {
+  return new Promise(resolve => {
+    try {
+      execFile(binary, ['--list-devices'], { encoding: 'utf8', timeout: 15_000, maxBuffer: 1 << 20, windowsHide: true, env }, (_error, stdout, stderr) => resolve(llamaGpuOf(`${String(stdout)}\n${String(stderr)}`)))
+    } catch {
+      resolve(undefined)
     }
   })
 }

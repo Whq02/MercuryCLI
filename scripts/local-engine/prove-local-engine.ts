@@ -7,7 +7,7 @@ import { createServer, type Server } from 'node:http'
 import { createServer as createNetServer } from 'node:net'
 import { join } from 'node:path'
 import { zipSync } from 'fflate'
-import { FAKE_BIN, FAKE_LLAMA_SCRIPT, FIXTURES, GIB, MACHINE_16, fakeWorld } from './fixtures/world.ts'
+import { ENGINE_ENTRY, FAKE_BIN, FAKE_LLAMA_SCRIPT, FIXTURES, GIB, MACHINE_16, METAL_DEVICES, fakeWorld, machineOf } from './fixtures/world.ts'
 import { FAKE_LLAMA_REPLY, FAKE_LLAMA_TIMINGS, fakeLlamaEnv } from './fixtures/fake-llama-server.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.6' }
@@ -33,6 +33,7 @@ const inventory = await import('../../src/models/local-engine/inventory.ts')
 const fit = await import('../../src/models/local-engine/fit.ts')
 const install = await import('../../src/models/local-engine/install.ts')
 const facts = await import('../../src/commands/model/engine/facts.ts')
+const engineRows = await import('../../src/screen/local-engine/engineRows.ts')
 const { probeMercuryEngine, refreshLocalDiscovery } = await import('../../src/models/roads/local/localDiscovery.ts')
 const { localServerKind } = await import('../../src/models/roads/localPromptProfile.ts')
 const { readRecord } = await import('../../src/tools/engines/project-services/serviceManager.ts')
@@ -125,7 +126,7 @@ section('the verbs in-process: --version, capabilities --json (llama.cpp pinned 
   const code = await serverMain.runLocalEngine(['capabilities', '--json'], io)
   const caps = JSON.parse(out[0] ?? '{}') as Record<string, unknown>
   const llama = caps.llamacpp as Record<string, unknown>
-  check(`capabilities --json: engine and served_by mercury-llamacpp, the CPU backend, the table families, the serve flags the road passes, llama.cpp found in the runtime folder (pinned) at build ${pinnedBuild}`, code === 0 && caps.served_by === 'mercury-llamacpp' && caps.engine === 'mercury-llamacpp' && (caps.backends as string[])[0] === 'cpu' && JSON.stringify(caps.families) === JSON.stringify({ qwen3_5: ['gguf-q4_k_m'], nemotron_h: ['gguf-ud-q4_k_m'] }) && JSON.stringify(Object.keys((caps.serve as { flags: Record<string, unknown> }).flags)) === JSON.stringify(['--name', '--context', '--port', '--prompt-cache-gib', '--host', '--api-key-file', '--drain-seconds']) && llama.found === true && llama.pinned === true && llama.build === pinnedBuild && llama.words === pinnedWords && err.length === 0, JSON.stringify(caps))
+  check(`capabilities --json: engine and served_by mercury-llamacpp, the CPU backend, the table families, the serve flags the road passes, llama.cpp found in the runtime folder (pinned) at build ${pinnedBuild}`, code === 0 && caps.served_by === 'mercury-llamacpp' && caps.engine === 'mercury-llamacpp' && (caps.backends as string[])[0] === 'cpu' && JSON.stringify(caps.families) === JSON.stringify({ qwen3_5: ['gguf-q4_k_m'], nemotron_h: ['gguf-ud-q4_k_m'] }) && JSON.stringify(Object.keys((caps.serve as { flags: Record<string, unknown> }).flags)) === JSON.stringify(['--name', '--context', '--port', '--prompt-cache-gib', '--host', '--api-key-file', '--drain-seconds', '--backend']) && llama.found === true && llama.pinned === true && llama.build === pinnedBuild && llama.words === pinnedWords && err.length === 0, JSON.stringify(caps))
   const found = await engine.findLocalEngine({ env: world.env, home: world.home, platform: 'darwin' })
   check('the road reads the same llama.cpp facts without a process: found, pinned, the build and its words; the entry is the one the build ships', found.entry === ENTRY && found.llamacpp.found === true && found.llamacpp.pinned === true && found.llamacpp.build === pinnedBuild && found.llamacpp.words === pinnedWords, JSON.stringify(found))
   out.length = 0
@@ -205,9 +206,9 @@ section('the admission and the refusal lines, read by refusal.ts')
   check("the usage chunk: cached_tokens from llama.cpp's cache_n, llama.cpp's own timings passed through untouched, no block of another engine's name", (chunk.usage as { prompt_tokens_details: { cached_tokens: number } }).prompt_tokens_details.cached_tokens === 12 && JSON.stringify(chunk.timings) === JSON.stringify(FAKE_LLAMA_TIMINGS) && JSON.stringify(Object.keys(chunk)) === '["choices","usage","timings"]', JSON.stringify(chunk))
   const env = serverServe.childEnv({ PATH: '/x', LLAMA_ARG_API_KEY: 'secret', LLAMA_API_KEY: 'secret', LLAMA_ARG_CTX_SIZE: '1' })
   check('the child never inherits LLAMA_ARG_* or LLAMA_API_KEY; colours off', env.LLAMA_ARG_API_KEY === undefined && env.LLAMA_API_KEY === undefined && env.LLAMA_ARG_CTX_SIZE === undefined && env.PATH === '/x' && env.LLAMA_LOG_COLORS === '0')
-  check('the llama-server line: the GGUF, the alias, loopback, the window, one slot, jinja, flash attention, f16 KV, no GPU device, --cache-ram from the prompt cache in MiB, no web UI', serverServe.llamaServerArgs('/m.gguf', 'qwen3.5-4b', 131_072, 40001, 1).join(' ') === '--model /m.gguf --alias qwen3.5-4b --host 127.0.0.1 --port 40001 --ctx-size 131072 --parallel 1 --jinja --flash-attn on --cache-type-k f16 --cache-type-v f16 --device none --cache-ram 1024 --no-webui')
+  check('the llama-server line: the GGUF, the alias, loopback, the window, one slot, jinja, flash attention, f16 KV, no GPU device, --cache-ram from the prompt cache in MiB, no web UI', serverServe.llamaServerArgs('/m.gguf', 'qwen3.5-4b', 131_072, 40001, 1, 'cpu').join(' ') === '--model /m.gguf --alias qwen3.5-4b --host 127.0.0.1 --port 40001 --ctx-size 131072 --parallel 1 --jinja --flash-attn on --cache-type-k f16 --cache-type-v f16 --device none --cache-ram 1024 --no-webui')
   const usageError = (args: string[]): boolean => { try { serverServe.parseServeArgs(args); return false } catch (error) { return (error as { code: number }).code === 2 } }
-  check("parseServeArgs reads the road's serve line with its drain; a flag the engine does not have (--drafter, --parallel, --bogus) is a usage error", JSON.stringify(serverServe.parseServeArgs([QWEN_2B.repo, '--name', 'qwen3.5-2b', '--context', '262144', '--prompt-cache-gib', '1', '--port', '8080', '--drain-seconds', '4'])) === JSON.stringify({ repo: QWEN_2B.repo, window: 262_144, port: 8080, host: '127.0.0.1', promptCacheGib: 1, drainSeconds: 4, name: 'qwen3.5-2b' }) && usageError([QWEN_2B.repo, '--bogus', '1']) && usageError([QWEN_2B.repo, '--drafter', 'z']) && usageError([QWEN_2B.repo, '--parallel', '2']) && usageError([QWEN_2B.repo, '--host', '0.0.0.0']))
+  check("parseServeArgs reads the road's serve line with its drain; a flag the engine does not have (--drafter, --parallel, --bogus) is a usage error", JSON.stringify(serverServe.parseServeArgs([QWEN_2B.repo, '--name', 'qwen3.5-2b', '--context', '262144', '--prompt-cache-gib', '1', '--port', '8080', '--drain-seconds', '4'])) === JSON.stringify({ repo: QWEN_2B.repo, window: 262_144, port: 8080, host: '127.0.0.1', promptCacheGib: 1, drainSeconds: 4, backend: 'auto', name: 'qwen3.5-2b' }) && usageError([QWEN_2B.repo, '--bogus', '1']) && usageError([QWEN_2B.repo, '--drafter', 'z']) && usageError([QWEN_2B.repo, '--parallel', '2']) && usageError([QWEN_2B.repo, '--host', '0.0.0.0']))
   const keyed = join(fakeWorld('engine-key').home, 'api-key')
   writeFileSync(keyed, '# a comment\nmercury[inference]: KEY-ONE\nbare-key\n')
   check('a key file in the name[scope]: KEY form reads its keys; comments skipped', JSON.stringify(serverServe.readKeyFile(keyed)) === '["KEY-ONE","bare-key"]')
@@ -493,6 +494,126 @@ section("the road end to end: the inventory → startEngine (a mercury-engine pr
   await serve.stopEngine('qwen3.5-2b', { servedFile, forgetPort: io.forgetPort })
   await sleep(300)
   check('stopEngine through stopService ends the engine and its llama-server child; the port is free and forgotten; the pid file is gone', serve.servedByEngine({ servedFile }).length === 0 && !alive(served.pid) && !alive(childPid) && (await status(`http://127.0.0.1:${port}/health`)) === 0 && !existsSync(identity.engineChildPidFile(port)) && remembered[remembered.length - 1] === `forgot ${port}`, JSON.stringify({ engine: alive(served.pid), child: alive(childPid), pidFile: existsSync(identity.engineChildPidFile(port)), remembered }))
+}
+
+section('the engine on the GPU: the backend read from the llama-server found, the fit against what the device holds, the CPU kept where the device does not hold the model')
+{
+  const MIB = 1024 ** 2
+  const listing = (devices: string): string => `Available devices:\n${devices.split('|').map(device => `  ${device}`).join('\n')}\n`
+  const metal = serverLlama.llamaGpuOf(listing(METAL_DEVICES))!
+  const smallCard = serverLlama.llamaGpuOf(listing('Vulkan0: NVIDIA GeForce GTX 965M (2048 MiB, 1707 MiB free)'))!
+  const twoCards = serverLlama.llamaGpuOf(listing('CUDA0: NVIDIA GeForce RTX 5090 (32607 MiB, 31000 MiB free)|CUDA1: NVIDIA GeForce RTX 3060 (12288 MiB, 12000 MiB free)'))!
+  check("llama-server --list-devices is read: Metal's device is its working set whole, a card keeps 1 GiB or a thirty-second of itself back, two cards of one backend add up, and BLAS alone is no GPU", JSON.stringify(metal) === JSON.stringify({ backend: 'metal', name: 'Apple M5 Pro', usableBytes: 38_338 * MIB, freeBytes: 38_338 * MIB }) && JSON.stringify(smallCard) === JSON.stringify({ backend: 'vulkan', name: 'NVIDIA GeForce GTX 965M', usableBytes: 1024 * MIB, freeBytes: 1707 * MIB }) && twoCards.backend === 'cuda' && twoCards.usableBytes === (32_607 - 1024 + 12_288 - 1024) * MIB && twoCards.freeBytes === 43_000 * MIB && serverLlama.llamaGpuOf(listing('BLAS: Accelerate (0 MiB, 0 MiB free)')) === undefined, JSON.stringify({ metal, smallCard, twoCards }))
+  const world = worldWithLlama('engine-metal', { env: { FAKE_LLAMA_DEVICES: METAL_DEVICES } })
+  const out: string[] = []
+  await serverMain.runLocalEngine(['capabilities', '--json'], { env: world.env, home: world.home, stdout: text => out.push(text), stderr: () => undefined })
+  const caps = JSON.parse(out[0] ?? '{}') as { backends: string[]; llamacpp: { gpu?: { backend: string; usableBytes: number } } }
+  const plain = worldWithLlama('engine-nogpu')
+  out.length = 0
+  await serverMain.runLocalEngine(['capabilities', '--json'], { env: plain.env, home: plain.home, stdout: text => out.push(text), stderr: () => undefined })
+  const plainCaps = JSON.parse(out[0] ?? '{}') as { backends: string[]; llamacpp: { gpu?: unknown } }
+  check('capabilities --json says the backend of the llama-server it found: metal where it lists MTL0, with what the device holds; cpu where it lists no GPU', JSON.stringify(caps.backends) === '["metal"]' && caps.llamacpp.gpu?.backend === 'metal' && caps.llamacpp.gpu.usableBytes === 38_338 * MIB && JSON.stringify(plainCaps.backends) === '["cpu"]' && plainCaps.llamacpp.gpu === undefined, JSON.stringify({ caps: caps.backends, gpu: caps.llamacpp.gpu, plain: plainCaps.backends }))
+  check('the llama-server line on a GPU: every layer on the device and no --device; on the CPU, --device none as before', serverServe.llamaServerArgs('/m.gguf', 'qwen3.5-4b', 131_072, 40001, 1, 'metal').join(' ') === '--model /m.gguf --alias qwen3.5-4b --host 127.0.0.1 --port 40001 --ctx-size 131072 --parallel 1 --jinja --flash-attn on --cache-type-k f16 --cache-type-v f16 --n-gpu-layers all --cache-ram 1024 --no-webui' && serverServe.llamaServerArgs('/m.gguf', 'qwen3.5-4b', 131_072, 40001, 1, 'cpu').includes('--device'))
+  const heavy = { ...models.engineCheckpointOf('nemotron-lightning')!, weightsBytes: 31 * GIB }
+  const onMetal = serverServe.admission(heavy, 262_144, 1, 48 * GIB, metal)
+  const onCpu = serverServe.admission(heavy, 262_144, 1, 48 * GIB)
+  check("admission on a 48 GiB Mac whose Metal working set is 37.44 GiB: the limit is the working set and a 35.5 GiB load is admitted on Metal; with the CPU asked the limit is 70% of memory and the same load is refused with 'lower --context'", onMetal.line === undefined && onMetal.backend === 'metal' && onMetal.limitBytes === 38_338 * MIB && (onMetal.needBytes / GIB).toFixed(1) === '35.5' && onCpu.backend === 'cpu' && (onCpu.limitBytes / GIB).toFixed(1) === '33.6' && onCpu.line === 'nemotron_h: one stream at a 262144-token window takes 1.50 GiB, more than the 0.00 GiB left under the load limit; lower --context', JSON.stringify({ onMetal, onCpu }))
+  const past = serverServe.admission({ ...heavy, weightsBytes: 34 * GIB }, 262_144, 1, 48 * GIB, metal)
+  check('a load past the working set is refused against the working set, the larger of the two limits', past.line !== undefined && past.backend === 'metal' && past.limitBytes === 38_338 * MIB, JSON.stringify(past))
+  const today = serverServe.admission(QWEN_4B, 65_536, 1, 16 * GIB)
+  const beside2Gb = serverServe.admission(QWEN_4B, 65_536, 1, 16 * GIB, smallCard)
+  const card12 = serverLlama.llamaGpuOf(listing('CUDA0: NVIDIA GeForce RTX 3060 (12288 MiB, 12000 MiB free)'))!
+  const beside12Gb = serverServe.admission(QWEN_4B, 65_536, 1, 16 * GIB, card12)
+  check('a card that does not hold the model never turns a load the CPU serves into a refusal: the 4B at 64k beside a 2 GiB card is admitted on the CPU with the bytes and the limit it has without the card; a 12 GiB card takes it, and the prompt cache stays off the card', JSON.stringify(beside2Gb) === JSON.stringify(today) && today.backend === 'cpu' && today.line === undefined && beside12Gb.backend === 'cuda' && beside12Gb.line === undefined && beside12Gb.needBytes === today.needBytes - GIB && beside12Gb.limitBytes === 11_264 * MIB, JSON.stringify({ today, beside2Gb, beside12Gb }))
+  const mac = { ...machineOf(48), gpu: metal }
+  const ladder = fit.engineLadder(heavy, mac)
+  check("the road's ladder on a Metal machine agrees with the server's admission at every rung: the same bytes, limit, verdict and backend", ladder.length > 0 && ladder.every(rung => { const server = serverServe.admission(heavy, rung.window, 1, mac.ramBytes, metal); return (rung.fit.verdict === 'fits') === (server.line === undefined) && rung.fit.backend === server.backend && Math.abs(rung.fit.neededGib * GIB - server.needBytes) < 1 && Math.abs(rung.fit.availableGib * GIB - server.limitBytes) < 1 }) && ladder.at(-1)!.fit.backend === 'metal' && fit.engineLadder(QWEN_4B, { ...MACHINE_16, gpu: smallCard }).every(rung => rung.fit.backend === 'cpu'), JSON.stringify(ladder.map(rung => [rung.window, rung.fit.verdict, rung.fit.backend])))
+  const usage = (args: string[]): boolean => { try { serverServe.parseServeArgs(args); return false } catch (error) { return (error as { code: number }).code === 2 } }
+  check('the serve verb takes --backend auto or cpu, auto when none is given; another value is a usage error', serverServe.parseServeArgs([QWEN_2B.repo]).backend === 'auto' && serverServe.parseServeArgs([QWEN_2B.repo, '--backend', 'cpu']).backend === 'cpu' && usage([QWEN_2B.repo, '--backend', 'metal']))
+  const servedOn = async (label: string, devices: string | undefined, ramGib: number, point: typeof QWEN_2B, window: number, extra: string[] = []): Promise<{ argv: string; backend: unknown; device: unknown; ready: string }> => {
+    const at = fakeWorld(`engine-gpu-${label}`, { ggufSeeds: [point.gguf], env: { FAKE_LLAMA_BUN: NODE!, ...fakeLlamaEnv(identity.LLAMACPP_RELEASE), ...(devices !== undefined ? { FAKE_LLAMA_DEVICES: devices } : {}), FAKE_ENGINE_RAM_BYTES: String(ramGib * GIB) } })
+    const log = join(at.root, 'llama.log')
+    const port = await freePort()
+    const child = spawn(process.execPath, [ENGINE_ENTRY, identity.ENGINE_FLAG, 'serve', point.repo, '--context', String(window), '--port', String(port), '--drain-seconds', '0', ...extra], { env: { ...at.env, HOME: at.home, FAKE_LLAMA_LOG: log }, stdio: ['ignore', 'pipe', 'pipe'] })
+    const lines: string[] = []
+    const take = (chunk: Buffer): void => void lines.push(...String(chunk).split(/\r?\n/).filter(line => line.trim() !== ''))
+    child.stdout.on('data', take)
+    child.stderr.on('data', take)
+    try {
+      await until(async () => (await status(`http://127.0.0.1:${port}/health`)) === 200, 20_000)
+      const health = await fetch(`http://127.0.0.1:${port}/health`).then(r => r.json() as Promise<Record<string, unknown>>, () => ({} as Record<string, unknown>))
+      await until(async () => lines.some(line => line.startsWith('serving ')), 3_000)
+      const argv = existsSync(log) ? (JSON.parse(readFileSync(log, 'utf8').split('\n').find(line => line.startsWith('args '))!.slice(5)) as string[]).join(' ') : ''
+      return { argv, backend: health.backend, device: health.device, ready: lines.find(line => line.startsWith('serving ')) ?? lines.join(' | ') }
+    } finally {
+      child.kill('SIGTERM')
+      await new Promise(resolve => child.once('exit', resolve))
+    }
+  }
+  const metalServed = await servedOn('metal', METAL_DEVICES, 48, QWEN_2B, 32_768)
+  check("in a world whose llama-server lists MTL0 the child gets --n-gpu-layers all and no --device, /health says backend metal and the device's name, and the ready line says on Metal", metalServed.argv.includes('--n-gpu-layers all') && !metalServed.argv.includes('--device') && metalServed.backend === 'metal' && metalServed.device === 'Apple M5 Pro' && metalServed.ready.includes(`(Mercury's engine: ${pinnedWords} on Metal; context: 32768;`), JSON.stringify(metalServed))
+  const cpuAsked = await servedOn('metal-cpu', METAL_DEVICES, 48, QWEN_2B, 32_768, ['--backend', 'cpu'])
+  const noGpu = await servedOn('none', undefined, 48, QWEN_2B, 32_768)
+  check('--backend cpu in that world, and a world that lists no GPU, keep the CPU: --device none, backend cpu, on the CPU', [cpuAsked, noGpu].every(row => row.argv.includes('--device none') && !row.argv.includes('--n-gpu-layers') && row.backend === 'cpu' && row.ready.includes('on the CPU;')), JSON.stringify({ cpuAsked, noGpu }))
+  const smallServed = await servedOn('small-card', 'Vulkan0: NVIDIA GeForce GTX 965M (2048 MiB, 1707 MiB free)', 16, QWEN_4B, 65_536)
+  const cardServed = await servedOn('card', 'CUDA0: NVIDIA GeForce RTX 3060 (12288 MiB, 12000 MiB free)', 16, QWEN_4B, 65_536)
+  check("16 GiB of memory and a 2 GiB card: the 4B at 64k is served on the CPU with the argv it has today; with a 12 GiB card it is served on the card, and each ready line says which it took", smallServed.argv.endsWith('--ctx-size 65536 --parallel 1 --jinja --flash-attn on --cache-type-k f16 --cache-type-v f16 --device none --cache-ram 1024 --no-webui') && smallServed.backend === 'cpu' && smallServed.ready.includes('on the CPU;') && cardServed.argv.endsWith('--cache-type-k f16 --cache-type-v f16 --n-gpu-layers all --cache-ram 1024 --no-webui') && cardServed.backend === 'cuda' && cardServed.device === 'NVIDIA GeForce RTX 3060' && cardServed.ready.includes('on CUDA;'), JSON.stringify({ smallServed, cardServed }))
+  const m4 = 'MTL0: Apple M4 (16384 MiB, 16384 MiB free)'
+  const small = { ...machineOf(24, 'darwin', 'Apple M4'), gpu: serverLlama.llamaGpuOf(listing(m4))! }
+  const road = fakeWorld('engine-gpu-road', { ggufSeeds: [QWEN_2B.gguf, QWEN_4B.gguf], env: { FAKE_LLAMA_BUN: NODE!, ...fakeLlamaEnv(identity.LLAMACPP_RELEASE), FAKE_LLAMA_DEVICES: m4, FAKE_ENGINE_RAM_BYTES: String(24 * GIB) } })
+  const roadLog = join(road.root, 'llama.log')
+  const servedFile = join(road.home, 'served.json')
+  const roadIo = { entry: ENGINE_ENTRY, cwd: road.cwd, sessionId: 'proof', env: { ...road.env, HOME: road.home }, serviceEnv: { ...road.serviceEnv, HOME: road.home, FAKE_LLAMA_LOG: roadLog }, servedFile, machine: small, freeMemoryBytes: async () => 20 * GIB, rememberPort: () => undefined, rememberWindow: () => undefined, forgetPort: () => undefined }
+  const rows = inventory.readEngineInventory({ cacheRoot: road.cache, machine: small, served: [], env: road.env, home: road.home })
+  const cardOf = (repo: string, facts: Parameters<typeof engineRows.enginePickerRows>[0]): string => engineRows.enginePickerRows(facts, {}).find(choice => choice.id === `local/${models.engineCheckpointOf(repo)!.shortName}`)!.engine!.card(100).map(line => line.map(cell => cell.text).join('')).join('\n')
+  const picker = { rows, served: [], acts: {}, engineWords: pinnedWords }
+  const cpuPicker = { ...picker, rows: inventory.readEngineInventory({ cacheRoot: road.cache, machine: machineOf(24, 'darwin', 'Apple M4'), served: [], env: road.env, home: road.home }) }
+  check("the card says which backend a start would take: the engine line ends in Metal on a machine whose llama-server lists MTL0 and in CPU where it lists no GPU, and the row's limit is the device's", cardOf(QWEN_4B.repo, picker).includes("engine    served by Mercury's engine on this machine · Metal\n") && cardOf(QWEN_4B.repo, cpuPicker).includes("engine    served by Mercury's engine on this machine · CPU\n") && rows.find(row => row.repo === QWEN_4B.repo)!.fit.availableGib === 16 && rows.find(row => row.repo === QWEN_4B.repo)!.fit.backend === 'metal', cardOf(QWEN_4B.repo, picker))
+  const [helperPort, sessionPort] = [await freePort(), await freePort()]
+  const helper = await serve.startEngine({ repo: QWEN_2B.repo, window: 32_768, port: helperPort, role: 'helper' }, roadIo)
+  const session = await serve.startEngine({ repo: QWEN_4B.repo, window: 262_144, port: sessionPort }, roadIo)
+  const argvOf = (alias: string): string => readFileSync(roadLog, 'utf8').split('\n').filter(line => line.startsWith('args ')).map(line => (JSON.parse(line.slice(5)) as string[]).join(' ')).find(line => line.includes(`--alias ${alias} `)) ?? ''
+  const sessionHealth = await fetch(`http://127.0.0.1:${sessionPort}/health`).then(r => r.json() as Promise<Record<string, unknown>>)
+  const sessionArgs = readRecord(road.cwd, 'mercury-engine')?.spec.args.join(' ') ?? ''
+  const helperArgs = readRecord(road.cwd, 'mercury-engine-helper')?.spec.args.join(' ') ?? ''
+  check('a helper and a session model are fitted together: on a 16 GiB working set the 2B helper starts on Metal with no backend named; the 4B at 256k (13.6 GiB) fits the device alone but not beside the helper, so it is started with --backend cpu and served on the CPU, and each served record says what it took', helper.backend === 'metal' && !helperArgs.includes('--backend') && argvOf('qwen3.5-2b').includes('--n-gpu-layers all') && session.backend === 'cpu' && sessionArgs.endsWith(`--context 262144 --prompt-cache-gib 1 --port ${sessionPort} --backend cpu --drain-seconds 4`) && argvOf('qwen3.5-4b').includes('--device none') && sessionHealth.backend === 'cpu' && serve.servedByEngine({ servedFile })[0]?.backend === 'cpu' && serve.servedByEngine({ servedFile, role: 'helper' })[0]?.backend === 'metal', JSON.stringify({ helper: helper.backend, helperArgs, session: session.backend, sessionArgs, argv: argvOf('qwen3.5-4b'), health: sessionHealth.backend }))
+  const servedRows = inventory.readEngineInventory({ cacheRoot: road.cache, machine: small, served: serve.servedByEngine({ servedFile }), env: road.env, home: road.home })
+  check('the served row says the backend it was started on, not the one a start alone would take', cardOf(QWEN_4B.repo, { ...picker, rows: servedRows, served: serve.servedByEngine({ servedFile }) }).includes("engine    served by Mercury's engine on this machine · CPU\n"), cardOf(QWEN_4B.repo, { ...picker, rows: servedRows, served: serve.servedByEngine({ servedFile }) }))
+  await serve.stopEngine('qwen3.5-4b', { servedFile, forgetPort: () => undefined })
+  await serve.stopEngine('qwen3.5-2b', { servedFile, role: 'helper', forgetPort: () => undefined })
+  const busyCard = { ...small, gpu: { backend: 'cuda' as const, name: 'NVIDIA GeForce RTX 3060', usableBytes: 11_264 * MIB, freeBytes: 2048 * MIB } }
+  const busy = await serve.startEngine({ repo: QWEN_2B.repo, window: 32_768, port: await freePort() }, { ...roadIo, machine: busyCard, serviceEnv: { ...roadIo.serviceEnv, FAKE_LLAMA_DEVICES: 'CUDA0: NVIDIA GeForce RTX 3060 (12288 MiB, 2048 MiB free)' } })
+  check('a card that holds the model but has it not free now is passed over: the start goes to the CPU', busy.backend === 'cpu' && (readRecord(road.cwd, 'mercury-engine')?.spec.args.join(' ') ?? '').includes('--backend cpu'), JSON.stringify(busy))
+  await serve.stopEngine('qwen3.5-2b', { servedFile, forgetPort: () => undefined })
+}
+
+section("a GPU fault under Mercury's engine: llama.cpp's Compute error restarts the engine once and the turn is sent again")
+{
+  const breakNow = join(fakeWorld('engine-fault-break').root, 'break-now')
+  const world = fakeWorld('engine-fault', { ggufSeeds: [QWEN_2B.gguf], env: { FAKE_LLAMA_BUN: NODE!, ...fakeLlamaEnv(identity.LLAMACPP_RELEASE), FAKE_LLAMA_DEVICES: METAL_DEVICES, FAKE_ENGINE_RAM_BYTES: String(48 * GIB), FAKE_LLAMA_BREAK: breakNow } })
+  const log = join(world.root, 'llama.log')
+  const port = await freePort()
+  const io = { entry: ENGINE_ENTRY, cwd: world.cwd, sessionId: 'proof', env: { ...world.env, HOME: world.home }, serviceEnv: { ...world.serviceEnv, HOME: world.home, FAKE_LLAMA_LOG: log }, machine: { ...machineOf(48), gpu: serverLlama.llamaGpuOf(`  ${METAL_DEVICES.split('|')[0]}\n`)! }, freeMemoryBytes: async () => 40 * GIB, rememberPort: () => undefined, rememberWindow: () => undefined, forgetPort: () => undefined }
+  await serve.startEngine({ repo: QWEN_2B.repo, window: 32_768, port }, io)
+  const root = `http://127.0.0.1:${port}`
+  const { localCallModel } = await import('../../src/models/roads/local/localCallModel.ts')
+  const { createUserMessage } = await import('../../src/engine/messages/messages.ts')
+  const { startedServiceOf } = await import('../../src/models/local-setup/ggufRecover.ts')
+  process.env.MERCURY_LOCAL_PROBE_TARGETS = `mercury=${root}`
+  try {
+    await refreshLocalDiscovery({ force: true })
+    writeFileSync(breakNow, '')
+    const starts = (): number => readFileSync(log, 'utf8').split('\n').filter(line => line.startsWith('args ')).length
+    const before = starts()
+    const turn: Record<string, any>[] = []
+    for await (const row of localCallModel({ messages: [createUserMessage({ content: 'say hello' })] as never, systemPrompt: ['You are a fixture session.'] as never, thinkingConfig: { type: 'disabled' } as never, tools: [] as never, signal: new AbortController().signal, options: { model: 'local/qwen3.5-2b', querySource: 'user', getToolPermissionContext: async () => ({ mode: 'default' }) as never } as never })) turn.push(row as Record<string, any>)
+    const said = turn.filter(row => row.type === 'assistant').flatMap(row => (row.message?.content ?? []).map((block: { text?: string }) => block.text ?? '')).join('')
+    const notice = turn.find(row => row.type === 'system' && String(row.error?.message ?? '').includes(`llama.cpp could not get its GPU memory · Mercury starts the server it started at ${root} again in 20 s and sends the turn once more`))
+    check("the engine's service is known as one Mercury started; the fault is noticed in words, the engine and its llama-server are started again once, and the resent turn answers with no error row", startedServiceOf(root)?.name === 'mercury-engine' && notice !== undefined && starts() === before + 1 && said.includes(FAKE_LLAMA_REPLY) && !turn.some(row => row.isApiErrorMessage === true), JSON.stringify({ rows: turn.map(row => row.type + (row.isApiErrorMessage ? '!' : '')), said, starts: [before, starts()] }))
+  } finally {
+    process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
+    await serve.stopEngine('qwen3.5-2b', { forgetPort: () => undefined })
+  }
 }
 
 console.log(`\n${failures === 0 ? 'GREEN' : `RED (${failures})`}: Mercury's engine — verbs, surfaces, pull, install, the road`)
