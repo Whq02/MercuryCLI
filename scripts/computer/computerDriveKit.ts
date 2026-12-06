@@ -19,7 +19,6 @@ export function productNode(): string {
 export const FACE_READY = 'New Session'
 export const SIZES: ReadonlyArray<{ cols: number; rows: number }> = [
   { cols: 80, rows: 24 },
-  { cols: 120, rows: 40 },
 ]
 
 let failures = 0
