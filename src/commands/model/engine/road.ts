@@ -17,7 +17,7 @@ import { FEED, pullActOf, servedAddress, type EngineFacts, type EngineRoadAct } 
 import { passedOverAs } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
-export type RoadIo = {
+type RoadIo = {
   serve?: ServeIo
   pull?: PullIo
   prove?: ProveIo

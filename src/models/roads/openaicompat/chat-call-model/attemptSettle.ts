@@ -123,7 +123,7 @@ type CompatUsageFacts = {
 }
 
 export function settleCompatUsage(ctx: CompatAttemptCtx, settleUsage: (faultCode?: string) => typeof EMPTY_USAGE, facts: CompatUsageFacts) {
-  const { profile, options } = ctx
+  const { options } = ctx
   const { finish, fault, usageSeen, accepted, answered } = facts
   const mappedFinish = FINISH_TO_STOP[finish?.reason ?? 'stop'] ?? 'end_turn'
   const stopReason =

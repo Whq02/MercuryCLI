@@ -58,7 +58,7 @@ export interface ResolvedSetupIo {
   persist: (setting: string) => { sentence: string }
 }
 
-export function defaultCurrentModel(): string | undefined {
+function defaultCurrentModel(): string | undefined {
   try {
     return focusedSessionModelFacts()?.effective ?? getEngineModel()
   } catch (error) {

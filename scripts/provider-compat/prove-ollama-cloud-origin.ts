@@ -10,7 +10,7 @@ const home = mkdtempSync(join(parent, 'ollama-origin-'))
 process.env.MERCURY_CONFIG_DIR = home
 process.env.MERCURY_CREDENTIAL_STORE = 'file'
 for (const key of ['MERCURY_HOME', 'MERCURY_LOCAL_API_KEY', 'MERCURY_LOCAL_BASE_URL', 'MERCURY_EFFORT_LEVEL', 'MERCURY_SCRIPTED_STREAM']) delete process.env[key]
-const models = [{ name: 'downloaded' }, { name: 'cloud', remote_model: 'upstream', remote_host: 'https://ollama.com' }, { name: 'remote', remote_model: 'other', remote_host: 'https://models.example.test' }, { name: 'model-only', remote_model: 'upstream' }]
+const models = [{ name: 'downloaded', digest: 'f1x7ure0d1ge5' }, { name: 'cloud', remote_model: 'upstream', remote_host: 'https://ollama.com' }, { name: 'remote', remote_model: 'other', remote_host: 'https://models.example.test' }, { name: 'model-only', remote_model: 'upstream' }]
 const requests: string[] = []
 const server = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(req: Request) {
   const path = new URL(req.url).pathname

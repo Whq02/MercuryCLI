@@ -36,3 +36,4 @@ prove-no-other-guide-reads.ts
 prove-screen-words-plain.ts
 prove-quiet-prose.ts
 scripts/docs/prove-automation-examples.ts
+prove-retired-engine-gone.ts

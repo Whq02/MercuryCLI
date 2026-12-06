@@ -39,7 +39,7 @@ export type EngineFacts = {
   disk?: { freeBytes: number; cacheWords: string }
 }
 
-export type FactsIo = EngineIo & InventoryIo & Pick<ServeIo, 'servedFile' | 'helperFile'> & {
+type FactsIo = EngineIo & InventoryIo & Pick<ServeIo, 'servedFile' | 'helperFile'> & {
   engine?: LocalEngine
   arch?: string
   drivers?: () => Promise<GraphicsDrivers>

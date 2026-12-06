@@ -110,6 +110,7 @@ const { helper, remembered, discovery, serve, engine, identity, llama, manager, 
 config.enableConfigs()
 await discovery.refreshLocalDiscovery({ force: true })
 helper.__pinHelper2bOnDiskForTest(true)
+helper.__pinHelperEngineForTest({ found: true })
 const owner = resolveOwner.processMainOwner()
 const point = { repo: helper.HELPER_2B_REPO, shortName: helper.HELPER_2B_NAME, promptCacheGib: 1 }
 const helper2bAgain = await listen(mercuryEngine('qwen3.5-2b', 32768))

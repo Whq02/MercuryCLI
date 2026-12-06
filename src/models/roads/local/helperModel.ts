@@ -49,6 +49,32 @@ export function __pinHelper2bOnDiskForTest(onDisk: boolean | undefined): void {
   pinnedTwoBOnDisk = onDisk
 }
 
+type HelperEngineRead = { found: boolean; reason?: string }
+export const HELPER_2B_NEEDS_LLAMACPP_REASON = 'install llama.cpp in /model'
+let pinnedEngine: HelperEngineRead | undefined
+let helperEngine: HelperEngineRead | undefined
+let helperEngineReading: Promise<void> | undefined
+
+export function __pinHelperEngineForTest(read: HelperEngineRead | undefined): void {
+  pinnedEngine = read
+}
+
+function refreshHelperEngine(): Promise<void> {
+  helperEngineReading ??= (async () => {
+    try {
+      const { findLocalEngine } = await import('../../local-engine/engine.js')
+      const { llamaCppInstallPlan } = await import('../../local-engine/install.js')
+      const plan = await llamaCppInstallPlan(await findLocalEngine({ ...(serveIo?.env !== undefined ? { env: serveIo.env } : {}), ...(serveIo?.home !== undefined ? { home: serveIo.home } : {}) }))
+      helperEngine = plan === null ? { found: true } : { found: false, reason: plan.kind === 'fetch' ? HELPER_2B_NEEDS_LLAMACPP_REASON : `needs ${plan.needs}` }
+    } catch (error) {
+      passedOver(error)
+    } finally {
+      helperEngineReading = undefined
+    }
+  })()
+  return helperEngineReading
+}
+
 function readHelper2bOnDisk(): boolean {
   try {
     const { ggufOnDisk, hfCacheRoot } = require('../../local-engine/hfCache.js') as typeof import('../../local-engine/hfCache.js')
@@ -121,11 +147,13 @@ function banked4b(): { model: string; weightsGb: number } | undefined {
   }
 }
 
-export function helperModelChoices(reads: { usable?: number; session?: LocalModelRecord | null; banked4b?: boolean; twoBOnDisk?: boolean } = {}): HelperModelChoice[] {
+export function helperModelChoices(reads: { usable?: number; session?: LocalModelRecord | null; banked4b?: boolean; twoBOnDisk?: boolean; engine?: HelperEngineRead } = {}): HelperModelChoice[] {
   const usable = reads.usable ?? usableBytes()
   const session = reads.session === undefined ? sessionLocalRecord() : reads.session ?? undefined
   const has4b = reads.banked4b ?? banked4b() !== undefined
   const twoBOnDisk = reads.twoBOnDisk ?? pinnedTwoBOnDisk ?? readHelper2bOnDisk()
+  const engine = reads.engine ?? pinnedEngine ?? helperEngine
+  if (engine?.found !== true) void refreshHelperEngine()
   const fit = (bytes: number): 'fits' | 'does not fit' => (bytes <= usable ? 'fits' : 'does not fit')
   const twoB: HelperModelChoice = {
     size: '2b',
@@ -133,8 +161,8 @@ export function helperModelChoices(reads: { usable?: number; session?: LocalMode
     engine: 'mercury',
     memory: `~${gibWords(HELPER_2B_PROJECTED_BYTES)} · an estimate`,
     fit: fit(HELPER_2B_PROJECTED_BYTES),
-    available: twoBOnDisk && fit(HELPER_2B_PROJECTED_BYTES) === 'fits',
-    ...(twoBOnDisk ? {} : { reason: HELPER_2B_NOT_PULLED_REASON }),
+    available: twoBOnDisk && engine?.found !== false && fit(HELPER_2B_PROJECTED_BYTES) === 'fits',
+    ...(!twoBOnDisk ? { reason: HELPER_2B_NOT_PULLED_REASON } : engine?.found === false && engine.reason !== undefined ? { reason: engine.reason } : {}),
     modelId: `${LOCAL_MODEL_PREFIX}${HELPER_2B_NAME}`,
   }
   const fourB: HelperModelChoice = {
@@ -226,6 +254,7 @@ export const HELPER_HEALTH_LABEL = 'Helper model'
 export async function readHelperHealth(): Promise<{ status: 'ok' | 'warn' | 'info'; evidence: string; fix?: string } | undefined> {
   const setting = readHelperModelSetting()
   if (setting.size === 'off') return undefined
+  if (setting.size === '2b' && pinnedEngine === undefined) await refreshHelperEngine()
   const choice = helperModelChoices().find(row => row.size === setting.size)
   if (choice === undefined) return undefined
   if (!choice.available) return { status: 'warn', evidence: `${helperChoiceWords(choice)} · not running`, fix: '/config → Helper model' }
@@ -341,6 +370,10 @@ export async function ensureHelperServing(): Promise<void> {
   if (helperStarting !== undefined) return helperStarting
   helperStarting = (async () => {
     try {
+      if (setting.size === '2b' && pinnedEngine === undefined) {
+        await refreshHelperEngine()
+        if (helperEngine?.found === false) return
+      }
       if (setting.size === '4b' || !adopt2b()) {
         if (setting.size === '2b') await start2b()
         else await start4b()

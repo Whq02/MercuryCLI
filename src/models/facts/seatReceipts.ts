@@ -8,7 +8,7 @@ type SeatReceipt = {
 const RECEIPT_QUEUE_CAP = 20
 
 
-export type WarningReceiptSnapshot = {
+type WarningReceiptSnapshot = {
   readonly seq: number
   readonly receipt: SeatReceipt
   readonly at: number

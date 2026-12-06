@@ -160,3 +160,4 @@ prove-xai-catalogue.ts
 prove-xai-wire.ts
 prove-zai-flash-wire.ts
 prove-zen-wire.ts
+prove-ollama-port-not-ollama.ts

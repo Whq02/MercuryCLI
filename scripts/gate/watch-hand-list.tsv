@@ -114,6 +114,7 @@ journey-9	8	bundle,future,unseen
 journey-drives	20	bundle,deep,future,lazy,unseen
 language-sidecars	8	future,lazy,unseen
 lint	1	future
+local-engine	6	deep,lazy,unseen
 local-setup	7	bundle,deep,lazy,unseen
 local-setup-drives	5	bundle,unseen
 longrun-invariants	21	deep,lazy,unseen
@@ -211,8 +212,6 @@ switchboard-6	4	lazy,unseen
 switchboard-6-drives	4	bundle,unseen
 switchboard-drives	6	bundle,unseen
 task-durability	1	unseen
-tensorfold	13	deep,lazy,unseen
-tensorfold-drives	8	bundle,unseen
 terminal-boundary	12	bundle,deep,future,lazy,unseen
 terminal-boundary-drives	10	bundle,future,lazy,unseen
 tool-economy	8	deep

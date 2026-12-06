@@ -5,11 +5,11 @@ import { cpuModelWords, type GraphicsDrivers } from '../local-engine/server/iden
 
 const GIB = 1024 ** 3
 const ADMISSION_SHARE = 0.7
-export const METAL_WORKING_SET_SCRIPT = "ObjC.import('Metal'); var d = $.MTLCreateSystemDefaultDevice(); d ? String(d.recommendedMaxWorkingSetSize) + ' ' + d.name.js : ''"
+const METAL_WORKING_SET_SCRIPT = "ObjC.import('Metal'); var d = $.MTLCreateSystemDefaultDevice(); d ? String(d.recommendedMaxWorkingSetSize) + ' ' + d.name.js : ''"
 
 type AcceleratorUsableSource = 'metal' | 'wired-limit' | 'seventy-percent' | 'cuda'
 
-export type AcceleratorTruth = {
+type AcceleratorTruth = {
   platform: NodeJS.Platform
   ramBytes: number
   usableBytes: number
