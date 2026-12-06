@@ -4,11 +4,12 @@ import { useLoad } from '../../screen/effects/effects.js'
 import { CtrlOToExpand } from '../../screen/messages/CtrlOToExpand.js'
 import { FallbackToolUseErrorMessage } from '../kit/FallbackToolUseErrorMessage.js'
 import { isDenialResultText } from '../../engine/message-shapes/rejectionText.js'
-import { EditUpdatedMessage } from '../edit/EditUpdatedMessage.js'
+import { EditUpdatedMessage, updatedHead } from '../edit/EditUpdatedMessage.js'
 import { FileEditToolUseRejectedMessage } from './FileEditToolUseRejectedMessage.js'
 import { FilePathLink } from '../kit/FilePathLink.js'
 import { HighlightedCode } from '../../screen/highlighted-code/HighlightedCode.js'
 import { MessageResponse } from '../kit/MessageResponse.js'
+import type { SettledToolUseHead } from '../kit/tool.js'
 import { useMercuryTokens } from '../../screen/widgets/useMercuryTokens.js'
 import { isRemotePath } from '../../platform/remote-file-target/target.js'
 import { useTerminalSize } from '../../screen/fullscreen-layout/useTerminalSize.js'
@@ -51,6 +52,21 @@ export function renderToolUseMessage(
   )
 }
 
+export function settledToolUseHead(
+  _input: Partial<FileWriteInput> | undefined,
+  output: Output,
+): SettledToolUseHead | null {
+  if (output.type === 'update') return updatedHead('Updated', output.filePath, output.structuredPatch)
+  if (output.type !== 'create') return null
+  const lineCount = countActualLines(output.content)
+  return {
+    verb: 'Wrote',
+    count: lineCount,
+    words: `${plural(lineCount, 'line')} to`,
+    ...(isSqliteRowTarget(output.filePath) ? { note: 'not checkpointed' } : {}),
+  }
+}
+
 export function isResultTruncated(output: Output | undefined): boolean {
   if (!output || output.type !== 'create') return false
   return countActualLines(output.content) > MAX_LINES_TO_RENDER
@@ -80,53 +96,49 @@ function CreateResult({
 }): React.ReactNode {
   const { columns } = useTerminalSize()
   const tokens = useMercuryTokens()
-  const displayPath = getDisplayPath(filePath)
   const lineCount = countActualLines(content)
-  const sqliteSuffix = isSqliteRowTarget(filePath) ? ' · not checkpointed' : ''
+  const codeWidth = Math.max(20, columns - 6)
 
-  if (condensed && !verbose) {
-    return (
-      <MessageResponse>
-        <Text>
-          <Text color={tokens.failureText}>Wrote</Text> <Text bold>{lineCount}</Text> {plural(lineCount, 'line')} to {displayPath}
-          {sqliteSuffix}
-        </Text>
-      </MessageResponse>
-    )
-  }
-
-  if (content === '') {
+  if (!verbose) {
+    if (condensed) return null
+    if (content === '') {
+      return (
+        <MessageResponse>
+          <Text color={tokens.textMuted}>(empty file)</Text>
+        </MessageResponse>
+      )
+    }
+    const hiddenLines = Math.max(0, lineCount - MAX_LINES_TO_RENDER)
     return (
       <MessageResponse>
         <Box flexDirection="column">
-          <Text>
-            <Text color={tokens.failureText}>Wrote</Text> <Text bold>0</Text> lines to {displayPath}
-          </Text>
-          <Text color={tokens.textMuted}>(empty file)</Text>
+          <HighlightedCode
+            code={content.split('\n').slice(0, MAX_LINES_TO_RENDER).join('\n')}
+            filePath={filePath}
+            width={codeWidth}
+          />
+          {hiddenLines > 0 ? (
+            <Text color={tokens.textMuted}>
+              +{hiddenLines} more {plural(hiddenLines, 'line')} <CtrlOToExpand />
+            </Text>
+          ) : null}
         </Box>
       </MessageResponse>
     )
   }
 
-  const codeWidth = Math.max(20, columns - 6)
-  const previewCode = verbose
-    ? content
-    : content.split('\n').slice(0, MAX_LINES_TO_RENDER).join('\n')
-  const hiddenLines = verbose ? 0 : Math.max(0, lineCount - MAX_LINES_TO_RENDER)
-
   return (
     <MessageResponse>
       <Box flexDirection="column">
         <Text>
-          <Text color={tokens.failureText}>Wrote</Text> <Text bold>{lineCount}</Text> {plural(lineCount, 'line')} to {displayPath}
-          {sqliteSuffix}
+          <Text color={tokens.failureText}>Wrote</Text> <Text bold>{lineCount}</Text> {plural(lineCount, 'line')} to {getDisplayPath(filePath)}
+          {isSqliteRowTarget(filePath) ? ' · not checkpointed' : ''}
         </Text>
-        <HighlightedCode code={previewCode} filePath={filePath} width={codeWidth} />
-        {hiddenLines > 0 ? (
-          <Text color={tokens.textMuted}>
-            +{hiddenLines} more {plural(hiddenLines, 'line')} <CtrlOToExpand />
-          </Text>
-        ) : null}
+        {content === '' ? (
+          <Text color={tokens.textMuted}>(empty file)</Text>
+        ) : (
+          <HighlightedCode code={content} filePath={filePath} width={codeWidth} />
+        )}
       </Box>
     </MessageResponse>
   )
@@ -168,6 +180,7 @@ export function renderToolResultMessage(
         firstLine={firstLineOf(output.content)}
         fileContent={output.originalFile ?? ''}
         verbose={effectiveVerbose}
+        headSettles={!effectiveVerbose}
         {...(style === 'condensed' ? { style: 'condensed' as const } : {})}
       />
     )

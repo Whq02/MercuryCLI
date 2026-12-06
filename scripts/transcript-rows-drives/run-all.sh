@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # gate-class: pty
-# gate-watch: src/screen/chat/* src/screen/cockpit/** src/screen/concourse/workerTranscriptFold.ts src/screen/renderer/**
+# gate-watch: src/screen/chat/* src/screen/cockpit/** src/screen/renderer/**
 # gate-watch: scripts/computer/computerDriveKit.ts scripts/lib/*
 # gate-watch: scripts/transcript-rows/* scripts/ui/*
 # gate-watch: src/screen/tasks/BackgroundTasksDialog.tsx

@@ -518,7 +518,7 @@ console.log('— T7 the status vocabulary and the transcript card —')
   const f1 = askFacts.find(a => a.id === 'ask1')!
   const f2 = askFacts.find(a => a.id === 'ask2')!
   const f3 = askFacts.find(a => a.id === 'ask3')!
-  check("T8 the status cell reads 'waiting for your answer' while an ask is parked", f1.pendingAsks === 1 && crew.crewStatusWords(f1, t0 + 8_000) === crew.CREW_ASK_WAIT_WORDS && crew.CREW_ASK_WAIT_WORDS === 'waiting for your answer', crew.crewStatusWords(f1, t0 + 8_000))
+  check("T8 the status cell reads 'waiting for an answer' while an ask is parked", f1.pendingAsks === 1 && crew.crewStatusWords(f1, t0 + 8_000) === crew.CREW_ASK_WAIT_WORDS && crew.CREW_ASK_WAIT_WORDS === 'waiting for an answer', crew.crewStatusWords(f1, t0 + 8_000))
   check('T8 the parked ask outranks a seat wait in the status cell (the operator ends it)', crew.crewStatusWords(f2, t0 + 8_000) === crew.CREW_ASK_WAIT_WORDS, crew.crewStatusWords(f2, t0 + 8_000))
   check('T8 a landed row never reads the wait word (the count is stale once settled)', f3.running === false && crew.crewStatusWords(f3, t0 + 8_000) !== crew.CREW_ASK_WAIT_WORDS, crew.crewStatusWords(f3, t0 + 8_000))
 }

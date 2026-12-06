@@ -351,10 +351,10 @@ section('§B the screen road — the rows over identity-kept records settle when
   const settledEdit = rowLine('settings-store.json') ?? ''
   const settledEval = rowLine('measure initial disk') ?? ''
   console.log(`  settled frame:\n${lines().filter(l => l.trim() !== '').map(l => `    ${l}`).join('\n')}`)
-  check('the result rows painted: the Eval body and the Edit diff card stand under their calls', frame().includes('ran · js · cell 5 · 2 display(s)') && frame().includes('Added 7 lines, removed 1 line'), frame().slice(0, 400))
+  check('the result rows painted: the Eval body and the Edit diff card stand under their calls', frame().includes('ran · js · cell 5 · 2 display(s)') && frame().includes('diff · settings-store.json') && !frame().includes('Added 7 lines, removed 1 line'), frame().slice(0, 400))
   check('THE DEFECT PIN: the Update row stops counting once its result stands (no seconds tail on the row)', tailOf(settledEdit) === null, settledEdit)
   check('…and the Eval row stops counting too', tailOf(settledEval) === null, settledEval)
-  check('the Update row starts directly with Update, never a dot or the work glyph, once the turn is over', leadsWith(settledEdit, 'Update'), settledEdit)
+  check('the settled row starts directly with Updated, never a dot or the work glyph, once the turn is over', leadsWith(settledEdit, 'Updated'), settledEdit)
   check('the Eval row starts directly with Eval too', leadsWith(settledEval, 'Eval'), settledEval)
   check('the settled Edit row carries its edit meta tail (the row re-rendered with its result)', settledEdit.includes('+7/-1'), settledEdit)
   check('no line of the settled frame counts seconds', lines().every(l => tailOf(l) === null), j(lines().filter(l => tailOf(l) !== null)))

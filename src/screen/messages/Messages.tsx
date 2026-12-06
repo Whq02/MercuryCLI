@@ -27,6 +27,16 @@ import { renderMessageRow } from '../messages-list/row.js'
 import type { MessagesProps } from '../messages-list/shapes.js'
 export { computeSliceStart, reuseSettledRows, isAssistantContinuationRow, composeTranscript } from '../messages-list/transcript.js'
 
+function unseenDividerIndex(
+  visible: RenderableMessage[],
+  unseenDivider: MessagesProps['unseenDivider'],
+): number {
+  if (unseenDivider === undefined) return -1
+  return visible.findIndex(row =>
+    row.uuid.startsWith(unseenDivider.firstUnseenUuid.slice(0, 24)),
+  )
+}
+
 function MessagesInner({
   messages,
   tools,
@@ -104,6 +114,7 @@ function MessagesInner({
   const {
     withheldDisclosure,
     visible,
+    visibleAfter,
     liveReceipt,
     lastThinkingBlockId,
     liveReasoningVisible,
@@ -116,8 +127,10 @@ function MessagesInner({
     disableRenderCap,
     hidePastReasoning,
     isLoading,
+    isTranscriptMode,
     renderRange,
     streamingThinking,
+    verbose,
     virtualised,
   })
 
@@ -245,9 +258,9 @@ function MessagesInner({
           {renderRow(visible, liveReceipt, visible.length)}
         </React.Fragment>
       ) : null}
-      {afterRows.map((msg, index) => (
+      {visibleAfter.map((msg, index) => (
         <React.Fragment key={itemKey(msg)}>
-          {renderRow(afterRows, msg, index)}
+          {renderRow(visibleAfter, msg, index)}
         </React.Fragment>
       ))}
     </>
@@ -289,12 +302,7 @@ function MessagesInner({
     )
   }
 
-  const dividerIndex =
-    unseenDivider !== undefined
-      ? visible.findIndex(row =>
-          row.uuid.startsWith(unseenDivider.firstUnseenUuid.slice(0, 24)),
-        )
-      : -1
+  const dividerIndex = unseenDividerIndex(visible, unseenDivider)
   const dividerBar = '─'.repeat(Math.max(4, Math.floor(columns / 3)))
 
   return scoped(

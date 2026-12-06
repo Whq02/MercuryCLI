@@ -2,7 +2,7 @@ workbench           ╭───────────────────
   no prompts yet    │                                                                              │
                     │ ╭──────────────────────────────────────────────────────────────────────────╮ │
 next                │ │ Mercury · config                                                         │ │
-  /health           │ │ orchard · 86 settings · 1 set by you                                     │ │
+  /health           │ │ orchard · 87 settings · 1 set by you                                     │ │
                     │ │                                                                          │ │
 files · orchard     │ │ / Search settings…                                                       │ │
   ↵ browse          │ │                                                                          │ │
@@ -18,7 +18,7 @@ usage               │ │   Auto-compact window               auto            
                     │ │   Motion                            auto · off                           │ │
                     │ │   DuckDuckGo page scraping          on                                   │ │
                     │ │   JEV                               off · official                     ↓ │ │
-                    │ │ ↓ 74 more                                                                │ │
+                    │ │ ↓ 75 more                                                                │ │
                     │ │                                                                          │ │
                     │ │ ↑↓ select · pgup/pgdn page · ←/→ change · ↵ save · / search · esc closes │ │
                     │ ╰──────────────────────────────────────────────────────────────────────────╯ │

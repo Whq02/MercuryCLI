@@ -6,7 +6,7 @@ pinSourceRef()
 const home = pinScratchHome('memory-toggle-receipt')
 let failures = 0
 const check = (label: string, ok: boolean): void => {
-  console.log(`[${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ' | to fix: the Memory: on/off row, its focus and its updateSettingsForSource write are in src/screen/memory/InstructionFileSelector.tsx; flip the shown switch only after the write returns no error'}`)
+  console.log(`[${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ' | to fix: the Memory: on/off row and its focus are in src/screen/memory/InstructionFileSelector.tsx, its write is setMemory in src/sessions/mneme/memorySwitch.ts; after a write that returned no error the row shows what is in force, after a refused one it stays'}`)
   if (!ok) failures++
 }
 await import('../../src/tools/crewmate/CrewmateTool.js')
@@ -15,12 +15,13 @@ const instructions = await import('../../src/sessions/instructions/instructionFi
 let refused = true
 const writes: boolean[] = []
 const files = Promise.resolve([])
+const writeSettings = settings.updateSettingsForSource
 mock.module('../../src/sessions/instructions/instructionFiles.js', () => ({ ...instructions, getInstructionFiles: () => files }))
 mock.module('../../src/platform/settings/settings.js', () => ({
   ...settings,
-  updateSettingsForSource: (_source: string, patch: { memory: { enabled: boolean } }) => {
+  updateSettingsForSource: (source: 'userSettings', patch: { memory: { enabled: boolean } }) => {
     writes.push(patch.memory.enabled)
-    return { error: refused ? new Error('fixture write refused') : null }
+    return refused ? { error: new Error('fixture write refused') } : writeSettings(source, patch)
   },
 }))
 const { InstructionFileSelector } = await import('../../src/screen/memory/InstructionFileSelector.js')
@@ -50,7 +51,7 @@ try {
   check('a rejected settings write does not flip the displayed memory switch', view.screen().includes(`Memory: ${original}`))
   refused = false
   view.push(KEY.enter)
-  check('a successful retry writes the same intended value and then flips the switch', await waitFor(() => writes.length === 2 && writes[0] === writes[1] && view.screen().includes(`Memory: ${original === 'on' ? 'off' : 'on'}`), 3000))
+  check('a successful retry writes the same intended value, the write lands, and the row shows what is then in force', await waitFor(() => writes.length === 2 && writes[0] === writes[1] && view.screen().includes(`Memory: ${original === 'on' ? 'off' : 'on'}`), 3000))
 } finally {
   view.unmount()
   await settle(50)
