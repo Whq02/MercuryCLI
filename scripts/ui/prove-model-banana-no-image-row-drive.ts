@@ -66,7 +66,6 @@ const run = await runArtifactArena({
   anchor: null,
   extraEnv: { MERCURY_GEMINI_API_BASE: `http://127.0.0.1:${server.port}/v1beta`, GEMINI_API_KEY: 'fixture-gemini-key' },
   seconds: 32,
-  endText: '0 of',
   keep: true,
 })
 try {
