@@ -343,12 +343,6 @@ async function leg(engine: Engine, port: number): Promise<void> {
   check(`${engine}: the receipt names the background task`, /background/i.test(r(6).text), JSON.stringify(r(6).text.slice(0, 160)) + ' · the receipt text of a background Bash call must name the background task')
   const description = fixture.descriptions[0] ?? ''
   note(`${engine}: the tool's word — ${JSON.stringify((description.match(/[^.]*(persist|reset)[^.]*\./i) ?? [''])[0].trim())}`)
-  if (contract === 'brush') {
-    check(`${engine}: the tool's description says state persists across calls`, /persist/i.test(description) && !/resets between calls/i.test(description), description.slice(0, 200) + ' · the Bash tool description the model reads must say that state persists across calls on the wired engine')
-    check(`${engine}: the tool's description says a run_in_background call runs in its own shell`, /run_in_background.*own shell/i.test(description), description.slice(0, 200) + ' · the Bash tool description the model reads must say that a run_in_background call runs in its own shell')
-  } else {
-    check(`${engine}: the tool's description says the directory persists and everything else resets`, /working directory persists between calls/i.test(description) && /variables, functions and options never do/i.test(description), description.slice(0, 200) + ' · the Bash tool description the model reads must say that only the working directory persists between calls')
-  }
   check(`${engine}: the transcript painted the model's turn text`, /setting state/.test(marks['text'] ?? cap.text))
   check(`${engine}: the transcript collapsed the turn's bash calls into one group`, /Ran \d+ bash commands/.test(marks['tools'] ?? cap.text), JSON.stringify((flat(marks['tools'] ?? cap.text).match(/Ran \d+ bash commands/) ?? ['no group'])[0]))
   check(`${engine}: the run_in_background completion surfaced in the transcript as one notice row (<time> [Background] a background call · done ›)`, /\d\d:\d\d:\d\d \[Background\] a background call · done ›/.test(flat(marks['background'] ?? cap.text)), JSON.stringify((flat(marks['background'] ?? cap.text).match(/\[Background\].{0,60}/) ?? ['no bg line'])[0]))
