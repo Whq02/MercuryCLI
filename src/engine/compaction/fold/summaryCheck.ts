@@ -1,8 +1,9 @@
 import type { AssistantMessage } from '../../message-shapes/message.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
+import { getWordSegmenter } from '../../../platform/text/textSegments.js'
 import { getAssistantMessageText } from '../../messages/messages.js'
 import { API_ERROR_MESSAGE_PREFIX } from '../../requests/apiErrorRows.js'
-import { SUMMARY_SECTION_TITLES } from '../summariserPrompt.js'
+import { SUMMARY_SECTION_TITLES, summarySkeleton } from '../summariserPrompt.js'
 import { ERROR_MESSAGE_INCOMPLETE_RESPONSE, PROVIDER_FINISH_FAULT_PREFIX, PROVIDER_TERMINATION_NOTE, ERROR_MESSAGE_NO_SUMMARY, MODEL_REFUSAL_STOP_KEY } from './foldLimits.js'
 
 export function summaryAnswerFault(response: AssistantMessage): string | null {
@@ -24,6 +25,7 @@ export function summaryAnswerFault(response: AssistantMessage): string | null {
   if (PROVIDER_TERMINATION_NOTE.test(body)) return `the provider ended the response before a summary: ${JSON.stringify(body.slice(0, 120))}`
   if (summarySaysNothing(body)) return "the answer carried the summary's headings and nothing under them"
   if (summaryRefusesInProse(body)) return `the answer refused in prose: ${JSON.stringify(body.slice(0, 120))}`
+  if (summaryHoldsNoSection(body)) return `the answer carried none of the summary's sections: ${JSON.stringify(body.slice(0, 120))}`
   return null
 }
 
@@ -65,6 +67,20 @@ function summaryRefusesInProse(body: string): boolean {
 function summarySaysNothing(body: string): boolean {
   if (!/[\p{L}\p{N}]/u.test(body)) return true
   return body.split('\n').every(line => SECTION_TITLE_LINE.test(line) || PLACEHOLDER_LINE.test(line))
+}
+
+function wordsIn(text: string): number {
+  let words = 0
+  for (const segment of getWordSegmenter().segment(text)) {
+    if (segment.isWordLike) words++
+  }
+  return words
+}
+
+function summaryHoldsNoSection(body: string): boolean {
+  const flat = body.replace(/\s+/g, ' ').toLowerCase()
+  if (SUMMARY_SECTION_TITLES.some(title => flat.includes(title.replace(/\s*\(optional\)$/, '').toLowerCase()))) return false
+  return wordsIn(body) < wordsIn(summarySkeleton())
 }
 
 export function validateSummary(response: AssistantMessage, logMissing: boolean): string {

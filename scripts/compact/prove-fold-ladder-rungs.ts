@@ -179,6 +179,10 @@ async function fold(model: string, messages: Message[], road: 'auto' | 'manual' 
   }
 }
 const SUMMARY: Turn = { text: '<summary>1. Operator Intent: read the sources and write the memo.\n8. Where Work Stands: the sources are read.\n10. Agents in flight: none.</summary>', usage: { input: 1000, output: 60 } }
+const PLAIN_SUMMARY = 'The parser now supports quoted commas and escaped quotes, and fourteen checks pass on the tip. The operator asked for case-insensitive deduplication next. The command-line check comes after it, then the notes for the release.'
+const NOT_A_SUMMARY_FIX = "summaryAnswerFault in src/engine/compaction/fold/summaryCheck.ts must call an answer a fault when it holds none of SUMMARY_SECTION_TITLES and has fewer words than the headings summarySkeleton gives (src/engine/compaction/summariserPrompt.ts), and pass every answer that holds a title or has as many words"
+const NOT_SUMMARIES = ['f07: 260162\nNow reading f08.txt:', 'f08: 268081\nNow reading f10.txt:', 'The operator has stopped me. The operator said to stop.', 'f10.txt - last line: 0110 keel pier storm shoal net harbour anchor deck chart dawn beacon\nLet me continue reading f11.txt:']
+const wordsOf = (text: string): number => Array.from(new Intl.Segmenter(undefined, { granularity: 'word' }).segment(text)).filter(segment => segment.isWordLike).length
 const thinkingLevelOf = (request: Captured): string => String(((request.body.generationConfig as { thinkingConfig?: { thinkingLevel?: string } } | undefined)?.thinkingConfig?.thinkingLevel) ?? 'none')
 const keepsGenerationSettings = (requests: Captured[]): boolean => requests.length > 0 && thinkingLevelOf(requests[0]!) === 'HIGH' && requests.every(request => JSON.stringify(request.body.generationConfig) === JSON.stringify(requests[0]!.body.generationConfig))
 
@@ -290,7 +294,7 @@ section('R6 the floor names its cause: the partial fold (no rung 3) and the answ
   check('a thinking-only answer names the thinking blocks', summaryAnswerFault(row([{ type: 'thinking', thinking: 'hmm', signature: 's' }], 'end_turn')) === 'the answer had no text (stop reason end_turn; 1 thinking block, 0 tool calls)', summaryAnswerFault(row([{ type: 'thinking', thinking: 'hmm', signature: 's' }], 'end_turn')) ?? 'null')
   check('the headings alone are named as such', summaryAnswerFault(row([{ type: 'text', text: '1. Operator Intent:\n2. Technical Ground:' }], 'end_turn')) === "the answer carried the summary's headings and nothing under them")
   check('a refusal in prose is quoted', (summaryAnswerFault(row([{ type: 'text', text: 'I cannot summarize this conversation.' }], 'end_turn')) ?? '').startsWith('the answer refused in prose: "I cannot summarize'))
-  check('a summary is no fault', summaryAnswerFault(row([{ type: 'text', text: 'The parser supports quoted commas; 14 checks pass. Next: the CLI check.' }], 'end_turn')) === null)
+  check('a summary in plain prose, with as many words as the nine headings, is no fault', summaryAnswerFault(row([{ type: 'text', text: PLAIN_SUMMARY }], 'end_turn')) === null, `${summaryAnswerFault(row([{ type: 'text', text: PLAIN_SUMMARY }], 'end_turn')) ?? 'null'}; ${NOT_A_SUMMARY_FIX}`)
   check('an unsettled answer (no stop reason) is the incomplete road, not a fault', summaryAnswerFault(row([{ type: 'text', text: '' }], null)) === null)
 }
 
@@ -367,6 +371,43 @@ section('R9 the text road is bounded by the same ladder: one round larger than a
   check('the text road made at most 1 + 2 + 1 requests — the chunk halving stops where the ladder\'s retries stop (red on 41304f7c53: the halving walked 40k → 2k chars, six requests and more, before the final request)', localHits.length <= 4, String(localHits.length))
   const epoch = getContextEpoch(ownerFromToolUseContext(context as never))
   check('the epoch ledger records the skipped prose as the degraded capsule\'s reason, the receipt\'s own sentence (red on 41304f7c53: "semantic summary under 200 chars")', epoch.capsule.state === 'degraded' && notes.length === 1 && epoch.capsule.reason === notes[0] && epoch.degraded.at(-1) === `epoch ${epoch.epoch}: ${notes[0]}`, JSON.stringify({ capsule: epoch.capsule, notes, last: epoch.degraded.at(-1) }))
+}
+
+section('R10 an answer that is not a summary is a fault, never stored as one: the four answers the 2B gave on a 32,768 window (two on the Air, one on 1.1.4, one on Windows)')
+{
+  const row = (text: string): AssistantMessage => assistantRow(GEMINI, 'msg_n', [{ type: 'text', text }], { input: 10, output: 5 }, 'end_turn')
+  for (const answer of NOT_SUMMARIES) {
+    const fault = summaryAnswerFault(row(answer))
+    check(`${JSON.stringify(answer)} is named as carrying none of the summary's sections, quoted to 120 characters`, fault === `the answer carried none of the summary's sections: ${JSON.stringify(answer.slice(0, 120))}`, `${fault ?? 'null'}; ${NOT_A_SUMMARY_FIX}`)
+  }
+  const messages = conversation({ rounds: 6, resultChars: 4_000, model: GEMINI, lastUsage: { input: 9_000, output: 300 } })
+  let before = fixture.captured.length
+  fixture.script(() => ({ text: NOT_SUMMARIES[0]! }))
+  const stuck = await fold(GEMINI, messages, 'auto')
+  let requests = fixture.captured.slice(before)
+  const line = `${PROSE_SKIPPED_KEY}: the answer carried none of the summary's sections: ${JSON.stringify(NOT_SUMMARIES[0])}.`
+  record(`${stuck.landed ? 'LANDED' : `FAILED (${stuck.error})`} after ${requests.length} request(s)`)
+  check('a model that answers with its next step whatever it is sent: the ladder retries twice and no more, then the fold lands with its prose skipped and says why', stuck.landed && requests.length >= 3 && requests.length <= 4 && (stuck.summaryText ?? '').includes(line) && (stuck.notes ?? []).some(note => note.startsWith(line)), `${requests.length} request(s) · ${(stuck.summaryText ?? stuck.error ?? '').slice(0, 300)}; ${NOT_A_SUMMARY_FIX}; the retries are summarizeWithPtlRetry and the line is proseSkippedLine in src/engine/compaction/fold/ladder.ts`)
+  before = fixture.captured.length
+  fixture.script([{ text: NOT_SUMMARIES[2]! }, SUMMARY, SUMMARY, SUMMARY])
+  const once = await fold(GEMINI, messages, 'auto')
+  requests = fixture.captured.slice(before)
+  check('one such answer and then a summary: the retry answers and the fold carries the model\'s prose, nothing skipped', once.landed && requests.length === 3 && (once.summaryText ?? '').includes('Where Work Stands') && !(once.summaryText ?? '').includes(PROSE_SKIPPED_KEY) && !(once.summaryText ?? '').includes(NOT_SUMMARIES[2]!), `${requests.length} request(s) · ${(once.summaryText ?? once.error ?? '').slice(0, 300)}; ${NOT_A_SUMMARY_FIX}`)
+  const nine = ['Operator Intent', 'Technical Ground', 'Files and Code Touched', 'Corrections in Force', 'Problems Worked', 'Open Work', 'Where Work Stands', 'Next Move', 'Agents in flight']
+  const shapes: Array<[string, string]> = [
+    ['the nine numbered sections', nine.map((title, at) => `${at + 1}. ${title}:\n   - none`).join('\n')],
+    ['each heading on a line of its own with its content under it', nine.map(title => `${title}\nnone`).join('\n\n')],
+    ['one heading with its content on the same line', 'Open Work: read f09.txt to f12.txt.'],
+    ['one heading in bold with two words under it', '**Where Work Stands**\nf08 read'],
+    ['a prefix summary\'s own section', 'Delivered This Stretch: f01 to f06 read.'],
+    ['plain prose with as many words as the nine headings', PLAIN_SUMMARY],
+  ]
+  for (const [shape, text] of shapes) check(`no fault: ${shape}`, summaryAnswerFault(row(text)) === null && summaryAnswerFault(row(`<summary>\n${text}\n</summary>`)) === null, `${summaryAnswerFault(row(text)) ?? 'null'}; ${NOT_A_SUMMARY_FIX}`)
+  const { summarySkeleton } = await import('../../src/engine/compaction/summariserPrompt.ts')
+  const headings = wordsOf(summarySkeleton())
+  const plain = (words: number): string => Array.from({ length: words }, () => 'ledger').join(' ')
+  record(`the nine headings hold ${headings} words; the longest of the four answers holds ${Math.max(...NOT_SUMMARIES.map(wordsOf))}`)
+  check('the line between the two is the headings\' own word count: one word fewer with no title is a fault, as many is none', headings > Math.max(...NOT_SUMMARIES.map(wordsOf)) && summaryAnswerFault(row(plain(headings - 1))) !== null && summaryAnswerFault(row(plain(headings))) === null, `${headings} words in the headings; ${summaryAnswerFault(row(plain(headings))) ?? 'null'}; ${NOT_A_SUMMARY_FIX}`)
 }
 
 ollama.server.close()
