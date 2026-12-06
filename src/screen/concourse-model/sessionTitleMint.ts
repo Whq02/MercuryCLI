@@ -11,6 +11,7 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { startInterval, startTimeout, stopInterval, stopTimeout } from '../../platform/async/timers.js'
 import { getFocusedSessionConnector, subscribeThroughFocused } from '../../engine/connector/focusedConnector.js'
 import { hasSeatLive } from '../../engine/connector/seatLive.js'
+import { getEngineModel } from '../../models/catalogue/engineModel.js'
 import { utilityCallFor } from '../../models/catalogue/utilityModel.js'
 import { isLocalModelId } from '../../models/roads/local/localCatalogue.js'
 
@@ -160,7 +161,8 @@ export function startSessionTitleMintWatch(opts: { recordsDir?: string; tickMs?:
           }
           if (!shouldMintTitle(rec, facts.assistantTurns)) continue
           if (facts.description.trim().length === 0) continue
-          const local = isLocalModelId(utilityCallFor().model)
+          const seat = getEngineModel()
+          const local = isLocalModelId(seat) && utilityCallFor(seat).model === seat
           if (local && getFocusedSessionConnector().turnActive()) continue
           const attemptedAt = Date.now()
           attempted.set(rec.sessionId, attemptedAt)
