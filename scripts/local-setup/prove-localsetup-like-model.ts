@@ -83,7 +83,13 @@ const hubGoneRepo = 'fixture/None-GGUF'
 const hubDeadName = 'Offline-GGUF'
 const hubNoneName = 'Nothing-GGUF'
 const twinFiles: [string, Buffer][] = [['Twin-Q4_K_M.gguf', ggufBytes(smallHeader)], ['Twin-Q8_0.gguf', ggufBytes(smallHeader)]]
-const hubRepos: Record<string, [string, Buffer][]> = { [hubRepo]: diskFiles, [draftRepo]: [...qwenFiles, draftHeadFile], [twinRepo]: twinFiles }
+const manyRepo = 'fixture/Many-GGUF'
+const manyQuants = ['Q8_0', 'Q6_K', 'Q5_K_M', 'Q5_K_S', 'Q5_0', 'Q4_K_M', 'Q4_K_S', 'Q4_0', 'Q3_K_L', 'Q3_K_M', 'Q3_K_S', 'Q2_K']
+const manyUnread = 'Q5_0'
+const manyFiles: [string, Buffer][] = manyQuants.map(quant => [`Many-${quant}.gguf`, ggufBytes(smallHeader)])
+const manyReads = { now: 0, most: 0 }
+const MANY_HEADER_MS = 120
+const hubRepos: Record<string, [string, Buffer][]> = { [hubRepo]: diskFiles, [draftRepo]: [...qwenFiles, draftHeadFile], [twinRepo]: twinFiles, [manyRepo]: manyFiles }
 const hubRevision = 'c'.repeat(40)
 const hubHits: string[] = []
 const hubHold: { on: boolean; release?: () => void } = { on: false }
@@ -99,6 +105,16 @@ const hub = createServer((req, res) => {
     if (url.pathname === '/api/models/' + repo) return json({ sha: hubRevision })
     if (url.pathname === '/api/models/' + repo + '/tree/' + hubRevision) return json(files.map(([path, data]) => ({ type: 'file', path, size: data.length, lfs: { size: data.length, oid: createHash('sha256').update(data).digest('hex') } })))
     const file = files.find(([path]) => url.pathname === '/' + repo + '/resolve/' + hubRevision + '/' + path)
+    if (file && repo === manyRepo) {
+      manyReads.now += 1
+      manyReads.most = Math.max(manyReads.most, manyReads.now)
+      setTimeout(() => {
+        manyReads.now -= 1
+        res.writeHead(file[0].includes(manyUnread) ? 500 : 206)
+        res.end(file[1])
+      }, MANY_HEADER_MS)
+      return
+    }
     if (file) { res.writeHead(206); res.end(file[1]); return }
   }
   res.writeHead(404).end()
@@ -1071,6 +1087,17 @@ try {
         m.push(KEY.esc)
         expect(await waitFor(() => !drawn(m).some(line => line.startsWith('/ ' + twinRepo)) && m.screen().includes('BANK ·'), 5_000) && popup.settingsPopupRequest() !== null, `after esc: ${drawn(m).slice(1, 6).join(' | ')}`)
       } finally { await closeScreen(m) }
+    })
+    await point(`47 · ${manyRepo}, twelve files whose headers the hub takes ${MANY_HEADER_MS} ms each to give: they are read several at a time and never more than six, the rows stand in the listing's order, and the one header the hub refuses costs that row alone`, 'listGgufModels in src/models/local-setup/ggufModels.ts reads the files\' headers', async () => {
+      const { readSetupMachine, searchSetupHub } = await import('../../src/models/local-setup/setupList.ts')
+      const io = seam(await free())
+      manyReads.most = 0
+      const answer = await searchSetupHub(manyRepo, await readSetupMachine(io as never), io as never)
+      const names = answer.rows.map(row => row.name).join(', ')
+      const unread = answer.rows.filter(row => row.dim).map(row => `${row.name}: ${row.state}`)
+      expect(answer.heading.status === `${manyRepo} · 12 GGUF files` && names === manyQuants.map(quant => `Many · ${quant}`).join(', '), `it answers "${answer.heading.status}" over ${names || 'no rows'}`)
+      expect(unread.length === 1 && unread[0]!.startsWith(`Many · ${manyUnread}: `), `the rows that say they were not read: ${unread.join(' | ') || 'none'}`)
+      expect(manyReads.most > 1 && manyReads.most <= 6, `${manyReads.most} header${manyReads.most === 1 ? ' was' : 's were'} out at once at most`)
     })
     const SAID_FIX = 'searchSetupHub in src/models/local-setup/setupList.ts marks the search row under a heading with no found row by the text searched, so matchesPickerFilter (src/models/facts/modelPickerGroups.ts) keeps the heading'
     const unsaidWhenTyped = async (text: string): Promise<string> => {
