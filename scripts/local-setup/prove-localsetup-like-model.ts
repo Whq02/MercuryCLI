@@ -967,6 +967,7 @@ try {
     const twinHeading = `${twinRepo} · 2 GGUF files`
     const twinRows = ['Twin · Q4_K_M', 'Twin · Q8_0']
     const drawn = (m: Mounted): string[] => m.lines().map(line => line.replace(/^\s*│/, '').replace(/│\s*$/, '').trim()).filter(line => line !== '')
+    const typedId: string[] = []
     const unlisted = (m: Mounted, heading: string, rows: readonly string[]): string => {
       const lines = drawn(m)
       const at = lines.findIndex(line => line.includes('HUGGING FACE') && line.includes(heading))
@@ -1003,6 +1004,7 @@ try {
       })
       await point(`40 · with ${twinRepo} in the search the hub is asked nothing more in ${HUB_IDLE_MS / 1000} s once its answer is drawn`, HUB_FIX, async () => {
         const asked = await hubAsksWhileIdle()
+        typedId.push(...drawn(typed()))
         expect(asked === 0, `${asked} hub asks for the same text: ${[...new Set(hubHits.slice(-asked))].join(' ')}`)
       })
     } finally {
@@ -1043,6 +1045,19 @@ try {
         hubHold.release = undefined
         await closeScreen(m)
       }
+    })
+    await point(`44 · ↵ on a repository a name search found gives what typing its id gives: the search field holds ${twinRepo}, the list is line for line the one point 38 typed, and esc clears the search`, 'select in SetupList (src/commands/localsetup/SetupList.tsx) opens the search on the id of a repository row', async () => {
+      const m = await screenAt(120, 40)
+      try {
+        const heading = `2 repositories for "${twinName}"`
+        m.push(twinName)
+        expect(await waitFor(() => unlisted(m, heading, [twinRepo, twinOther]) === '', 10_000), unlisted(m, heading, [twinRepo, twinOther]))
+        expect(await walkTo(m, twinRepo + ' '), `the cursor never reached the repository's row: ${cursorLine(m).trim()}`)
+        m.push(KEY.enter)
+        expect(await waitFor(() => drawn(m).join('\n') === typedId.join('\n'), 10_000), `after ↵ the list draws: ${drawn(m).slice(1, -1).join(' | ')}; with the id typed it drew: ${typedId.slice(1, -1).join(' | ')}`)
+        m.push(KEY.esc)
+        expect(await waitFor(() => !drawn(m).some(line => line.startsWith('/ ' + twinRepo)) && m.screen().includes('BANK ·'), 5_000) && popup.settingsPopupRequest() !== null, `after esc: ${drawn(m).slice(1, 6).join(' | ')}`)
+      } finally { await closeScreen(m) }
     })
   }
 } finally {
