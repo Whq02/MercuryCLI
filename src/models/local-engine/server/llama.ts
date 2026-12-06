@@ -75,25 +75,30 @@ function runLlamaServer(binary: string, args: readonly string[], env: NodeJS.Pro
   })
 }
 
-function notStartingWords(start: LlamaStart, asked: string): string {
-  return `does not start on this machine (${start.failed ?? `${asked} exited ${start.code ?? 'without a code'}`})`
+const STATUS_DLL_NOT_FOUND = 3221225781
+
+function notStartingWords(server: string, start: LlamaStart, asked: string, platform: NodeJS.Platform): string {
+  if (platform === 'win32' && (start.code === STATUS_DLL_NOT_FOUND || start.code === STATUS_DLL_NOT_FOUND - 2 ** 32)) return `${server} needs the Microsoft Visual C++ 2015-2022 x64 runtime (vc_redist.x64.exe from microsoft.com); install it, then /model again`
+  return `${server} does not start on this machine (${start.failed ?? `${asked} exited ${start.code ?? 'without a code'}`})`
 }
 
-export async function resolveLlamaServer(io: LlamaIo & { needs: readonly LlamaNeed[] }): Promise<LlamaResolution> {
+export async function resolveLlamaServer(io: LlamaIo & { needs: readonly LlamaNeed[]; help?: (binary: string, env: NodeJS.ProcessEnv) => Promise<{ said: string } & LlamaStart> }): Promise<LlamaResolution> {
   const exists = io.exists ?? executable
   const env = io.env ?? hostEnv()
+  const platform = io.platform ?? process.platform
+  const askHelp = io.help ?? ((binary, childEnv) => runLlamaServer(binary, ['--help'], childEnv))
   const runtime = llamaRuntimeBin(io.home ?? homedir())
   const refusals: LlamaRefusal[] = []
   for (const binary of llamaServerCandidates(io).filter(exists)) {
     const version = await readLlamaServerVersion(binary, env)
     const standing = llamaStanding(version)
-    const help = standing === 'not-stated' ? await runLlamaServer(binary, ['--help'], env) : undefined
+    const help = standing === 'not-stated' ? await askHelp(binary, env) : undefined
     const lacks = help === undefined ? [] : llamaLacks(help.said, io.needs)
     if (standing !== 'old' && lacks.length === 0) {
       const gpu = await readLlamaGpu(binary, env)
       return { found: true, binary, pinned: binary.startsWith(runtime) && standing === 'pin', ...version, ...(gpu !== undefined ? { gpu } : {}) }
     }
-    refusals.push({ binary, old: standing === 'old', words: standing === 'old' ? `${binary} is build ${version.build}` : help!.code !== 0 && lacks.length === io.needs.length ? `${binary} ${notStartingWords(help!, '--help')}` : `${binary} does not take ${lacks.join(', ')}, which Mercury's engine passes` })
+    refusals.push({ binary, old: standing === 'old', words: standing === 'old' ? `${binary} is build ${version.build}` : help!.code !== 0 && lacks.length === io.needs.length ? notStartingWords(binary, help!, '--help', platform) : `${binary} does not take ${lacks.join(', ')}, which Mercury's engine passes` })
   }
   return { found: false, ...(refusals.length > 0 ? { refused: llamaRefusalWords(refusals), refusals } : {}) }
 }
@@ -170,13 +175,8 @@ type LlamaInstallIo = LlamaFetchIo & {
 
 export class LlamaInstallError extends Error {}
 
-export const VC_REDIST_WORDS = 'llama-server.exe needs the Microsoft Visual C++ 2015-2022 x64 runtime (vc_redist.x64.exe from microsoft.com); install it, then /model again'
-const STATUS_DLL_NOT_FOUND = 3221225781
-
 export function llamaServerStartsOutcome(start: LlamaStart, platform: NodeJS.Platform): string | undefined {
-  if (start.code === 0) return undefined
-  if (platform === 'win32' && (start.code === STATUS_DLL_NOT_FOUND || start.code === STATUS_DLL_NOT_FOUND - 2 ** 32)) return VC_REDIST_WORDS
-  return `llama-server ${notStartingWords(start, '--version')}`
+  return start.code === 0 ? undefined : notStartingWords(executableName('llama-server', platform), start, '--version', platform)
 }
 
 function untarInto(archive: string, into: string, env: NodeJS.ProcessEnv): Promise<string | undefined> {

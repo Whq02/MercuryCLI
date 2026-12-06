@@ -104,6 +104,7 @@ console.log(`the engine processes run as the shipped shape: ${NODE} ${DIST_ENTRY
 const QWEN_2B = models.QWEN_2B_GGUF
 const QWEN_4B = models.engineCheckpointOf('qwen3.5-4b')!
 const SPEAKER = identity.ENGINE_SPEAKER
+const VC_RUNTIME_WORDS = 'llama-server.exe needs the Microsoft Visual C++ 2015-2022 x64 runtime (vc_redist.x64.exe from microsoft.com); install it, then /model again'
 
 function worldWithLlama(prefix: string, opts: { pinned?: boolean; gguf?: boolean; env?: Record<string, string> } = {}): ReturnType<typeof fakeWorld> & { runtimeBin: string; llamaLog: string } {
   const world = fakeWorld(prefix, { ggufSeeds: opts.gguf === false ? [] : [QWEN_2B.gguf], env: { FAKE_LLAMA_LOG: '', FAKE_LLAMA_BUN: NODE!, ...fakeLlamaEnv(identity.LLAMACPP_RELEASE), ...opts.env } })
@@ -209,6 +210,16 @@ section('the verbs in-process: --version, models --json; llama.cpp pinned in the
   writeFileSync(builtAt, "#!/bin/sh\necho \"$0: /lib/x86_64-linux-gnu/libc.so.6: version 'GLIBC_2.38' not found\" >&2\nexit 1\n", { mode: 0o755 })
   const unstartable = await serverLlama.resolveLlamaServer({ env: { ...old.env, PATH: `${builtBin}:/usr/bin:/bin` }, home: old.home, platform: 'darwin', needs: NEEDS })
   check('a llama-server that does not start on this machine is refused with what the loader said, not as an old build', !unstartable.found && unstartable.refused === `${builtAt} does not start on this machine (${builtAt}: /lib/x86_64-linux-gnu/libc.so.6: version 'GLIBC_2.38' not found)`, JSON.stringify(unstartable))
+  {
+    const box = fakeWorld('engine-no-vc-runtime')
+    const exe = join(serverLlama.llamaRuntimeBin(box.home), 'llama-server.exe')
+    const refusedWith = async (code: number, platform: NodeJS.Platform = 'win32'): Promise<string | undefined> => {
+      const resolved = await serverLlama.resolveLlamaServer({ env: { ...box.env, PATH: '' }, home: box.home, platform, needs: NEEDS, exists: path => path === exe || path === exe.slice(0, -4), help: async () => ({ said: '', code }) })
+      return resolved.found ? 'found' : resolved.refused
+    }
+    const runtimeWords = VC_RUNTIME_WORDS.replace('llama-server.exe', exe)
+    check("on Windows a llama-server the loader refuses for a missing DLL prints nothing and exits STATUS_DLL_NOT_FOUND: the refusal is the install door's own sentence, the Visual C++ runtime and where it comes from, said of that llama-server by its path, for either spelling of the code; another exit there, and that exit off Windows, keep the exit as it was", (await refusedWith(3221225781)) === runtimeWords && (await refusedWith(-1073741515)) === runtimeWords && serverLlama.llamaServerStartsOutcome({ code: 3221225781 }, 'win32') === VC_RUNTIME_WORDS && (await refusedWith(1)) === `${exe} does not start on this machine (--help exited 1)` && (await refusedWith(3221225781, 'linux')) === `${exe.slice(0, -4)} does not start on this machine (--help exited 3221225781)`, JSON.stringify([await refusedWith(3221225781), await refusedWith(-1073741515), await refusedWith(1), await refusedWith(3221225781, 'linux')]))
+  }
   const noLlama = { ...old.env, PATH: '/usr/bin:/bin' }
   const hintOf = async (platform: NodeJS.Platform): Promise<string> => serverServe.runServe(serverServe.parseServeArgs([QWEN_2B.repo]), { env: noLlama, home: old.home, platform }).then(() => '', error => (error as Error).message)
   check("with no llama-server anywhere the hint is true for the platform: '/model installs it' where Mercury has a build to install, and where llama.cpp publishes none for the platform, that and where to put one", (await hintOf('darwin')) === `${SPEAKER}: llama.cpp is not installed on this machine; /model installs it` && (await hintOf('freebsd')) === `${SPEAKER}: llama.cpp is not installed on this machine; llama.cpp publishes no build that Mercury installs on freebsd ${process.arch}; put a llama-server on PATH (build 11829 or newer)`, JSON.stringify([await hintOf('darwin'), await hintOf('freebsd')]))
@@ -244,7 +255,7 @@ section('the admission and the refusal lines, read by refusal.ts')
   const keyed = join(fakeWorld('engine-key').home, 'api-key')
   writeFileSync(keyed, '# a comment\nmercury[inference]: KEY-ONE\nbare-key\n')
   check('a key file in the name[scope]: KEY form reads its keys; comments skipped', JSON.stringify(serverServe.readKeyFile(keyed)) === '["KEY-ONE","bare-key"]')
-  check('STATUS_DLL_NOT_FOUND after an install names the Visual C++ runtime; exit 0 is fine; another exit is named', serverLlama.llamaServerStartsOutcome({ code: 3221225781 }, 'win32') === serverLlama.VC_REDIST_WORDS && serverLlama.VC_REDIST_WORDS.endsWith('install it, then /model again') && serverLlama.llamaServerStartsOutcome({ code: 0 }, 'win32') === undefined && serverLlama.llamaServerStartsOutcome({ code: 1 }, 'darwin') === 'llama-server does not start on this machine (--version exited 1)')
+  check('STATUS_DLL_NOT_FOUND after an install names the Visual C++ runtime; exit 0 is fine; another exit is named, of the file by its name on that platform', serverLlama.llamaServerStartsOutcome({ code: 3221225781 }, 'win32') === VC_RUNTIME_WORDS && serverLlama.llamaServerStartsOutcome({ code: 0 }, 'win32') === undefined && serverLlama.llamaServerStartsOutcome({ code: 1 }, 'darwin') === 'llama-server does not start on this machine (--version exited 1)' && serverLlama.llamaServerStartsOutcome({ code: 1 }, 'win32') === 'llama-server.exe does not start on this machine (--version exited 1)')
   const kib = 1234567 * 1024
   check("tasklist's quoted CSV memory cell is read whatever the locale: en-US 1,234,567 K · de-DE 1.234.567 K · fr-FR 1\u202f234\u202f567 Ko · a trailing newline", serverServe.tasklistMemoryBytes('"llama-server.exe","1234","Console","1","1,234,567 K"\r\n') === kib && serverServe.tasklistMemoryBytes('"llama-server.exe","1234","Console","1","1.234.567 K"') === kib && serverServe.tasklistMemoryBytes('"llama-server.exe","1234","Console","1","1\u202f234\u202f567 Ko"\n') === kib && serverServe.tasklistMemoryBytes('INFO: No tasks are running which match the specified criteria.') === undefined, String(serverServe.tasklistMemoryBytes('"llama-server.exe","1234","Console","1","1,234,567 K"')))
   const who = facts.FEED
@@ -544,7 +555,7 @@ section('install: the pinned archive fetched, its size and sha256 verified befor
   const escaped = await serverLlama.installLlamaServer({ platform: 'win32', arch: 'x64', home: fakeWorld('engine-install-escape').home, fetchImpl: (async () => new Response(escaping)) as typeof fetch, asset: escapeAsset, startCheck: async () => ({ code: 0 }) }).then(() => undefined, error => error as Error)
   check('a zip entry that escapes its folder is refused by the hardened reader', escaped instanceof Error && /unsafe path|traversal/i.test(escaped.message), String(escaped))
   const dll = await serverLlama.installLlamaServer({ platform: 'win32', arch: 'x64', home: fakeWorld('engine-install-dll').home, fetchImpl, asset, startCheck: async () => ({ code: 3221225781 }), exists: path => existsSync(path) }).then(() => undefined, error => error as Error)
-  check('llama-server.exe dying with STATUS_DLL_NOT_FOUND after the unpack names the Visual C++ runtime as the fix', dll instanceof serverLlama.LlamaInstallError && dll.message === serverLlama.VC_REDIST_WORDS, String(dll))
+  check('llama-server.exe dying with STATUS_DLL_NOT_FOUND after the unpack names the Visual C++ runtime as the fix', dll instanceof serverLlama.LlamaInstallError && dll.message === VC_RUNTIME_WORDS, String(dll))
   const tarballOf = (root: string, top: string, files: Record<string, string>): Buffer => {
     const stage = join(root, 'stage', top)
     mkdirSync(stage, { recursive: true })
