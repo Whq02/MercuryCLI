@@ -111,7 +111,7 @@ const readMcpRows = await import(join(ROOT, 'src/tools/read-mcp-resource/rows.ts
 const listMcpRows = await import(join(ROOT, 'src/tools/list-mcp-resources/rows.tsx'))
 const exitWorktreeRows = await import(join(ROOT, 'src/tools/exit-worktree/rows.tsx'))
 const { AskUserQuestionTool } = await import(join(ROOT, 'src/tools/ask-question/AskUserQuestionTool.tsx'))
-const { FEED } = await import(join(ROOT, 'src/commands/tensorfold/scene.ts'))
+const { FEED } = await import(join(ROOT, 'src/commands/model/engine/facts.ts'))
 
 const STAMP = '2026-06-19T12:00:07.000Z'
 const clock = ((): string => {
@@ -219,7 +219,7 @@ const taskNotice = (status: string, summary: string, result: string | null): str
 const notice = async (text: string, columns = 100): Promise<Cell[] | undefined> =>
   rowWith(await paint(h(UserTextMessage as never, { addMargin: false, param: { type: 'text', text }, verbose: false }), columns), clock)
 const NOTICES: [string, string, string, string, string | null][] = [
-  ['completed', 'Crewmate "Lane t1: TensorFold bump" completed', '[Crewmate] Lane t1: TensorFold bump · completed · 1 line ›', 'completed', 'key:success'],
+  ['completed', 'Crewmate "Lane t1: engine bump" completed', '[Crewmate] Lane t1: engine bump · completed · 1 line ›', 'completed', 'key:success'],
   ['failed', 'Crewmate "Lane t2: the parser" failed', '[Crewmate] Lane t2: the parser · failed', 'failed', 'key:error'],
   ['killed', 'Crewmate "Lane t3: the scout" was stopped', '[Crewmate] Lane t3: the scout · stopped', 'stopped', 'key:warning'],
   ['completed', 'Background command "the build" completed (exit code 0)', '[Background] the build · done ›', 'done', 'key:success'],
@@ -334,11 +334,11 @@ for (const [name, node, words, tone] of systemRows) {
 }
 
 for (const [name, line, words] of [
-  ['serves', FEED.serves('qwen3.5-2b', 262_144, 8080), 'TensorFold serves qwen3.5-2b'],
-  ['serves elsewhere', FEED.servesElsewhere('qwen3.5-2b', 8081, 8080, 262_144), 'TensorFold serves qwen3.5-2b on 127.0.0.1:8081'],
-  ['pulled', FEED.pulled('Qwen3.8 27B', 19_930_634_001), 'TensorFold pulled Qwen3.8 27B'],
+  ['serves', FEED.serves('qwen3.5-2b', 262_144, 8080), "Mercury's engine serves qwen3.5-2b"],
+  ['serves elsewhere', FEED.servesElsewhere('qwen3.5-2b', 8081, 8080, 262_144), "Mercury's engine serves qwen3.5-2b on 127.0.0.1:8081"],
+  ['pulled', FEED.pulled('Qwen3.5 4B', 2_740_937_888), "Mercury's engine pulled Qwen3.5 4B"],
 ] as const) {
-  check(`the TensorFold feed receipt "${name}" starts with its words`, line.startsWith(words), JSON.stringify(line), 'the feed receipts are FEED in src/commands/tensorfold/scene.ts: no dot before their words')
+  check(`the engine's feed receipt "${name}" starts with its words`, line.startsWith(words), JSON.stringify(line), 'the feed receipts are FEED in src/commands/model/engine/facts.ts: no dot before their words')
 }
 
 if (!FALLBACK) {

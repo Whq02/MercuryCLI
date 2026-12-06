@@ -81,3 +81,4 @@ prove-ollama-release-pin.ts
 prove-modal-drive.ts
 prove-modal-wake-turn.ts
 prove-llmhost-groups.ts
+prove-earlier-pod-kept.ts

@@ -144,6 +144,13 @@ export function buildHuggingfaceExtras(args: LaneExtrasArgs): Record<string, unk
 
 export type LocalServerKind = 'ollama' | 'lmstudio' | 'vllm' | 'llamacpp' | 'mercury' | 'openai-compatible'
 
+export function ollamaTagRows(body: unknown): Record<string, unknown>[] | undefined {
+  const models = typeof body === 'object' && body !== null ? (body as { models?: unknown }).models : undefined
+  if (!Array.isArray(models)) return undefined
+  const rows = models.filter((row): row is Record<string, unknown> => typeof row === 'object' && row !== null && !Array.isArray(row))
+  return rows.length === 0 || rows.some(row => typeof row.digest === 'string' || (typeof row.details === 'object' && row.details !== null)) ? rows : undefined
+}
+
 export const LOCAL_SERVER_EFFORTS: Readonly<Record<LocalServerKind | 'sglang', readonly string[]>> = {
   ollama: ['none', 'low', 'medium', 'high', 'max'],
   vllm: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'],

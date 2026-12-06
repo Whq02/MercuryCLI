@@ -1,4 +1,4 @@
-export interface EngineFixtureRow {
+interface EngineFixtureRow {
   role: string
   content?: unknown
   reasoning_content?: unknown
@@ -6,13 +6,13 @@ export interface EngineFixtureRow {
   tool_call_id?: string
 }
 
-export interface EngineFixtureReply {
+interface EngineFixtureReply {
   reasoning?: string
   text?: string
   call?: { name: string; arguments: Record<string, unknown> }
 }
 
-export interface LocalEngineFixture {
+interface LocalEngineFixture {
   root: string
   model: string
   requests: EngineFixtureRow[][]

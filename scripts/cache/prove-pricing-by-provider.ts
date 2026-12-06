@@ -11,7 +11,7 @@ process.env.MERCURY_CREDENTIAL_STORE = 'file'
 delete process.env.MERCURY_MODEL
 delete process.env.DASHSCOPE_BASE_URL
 for (const key of ['MERCURY_LOCAL_API_KEY', 'MERCURY_LOCAL_BASE_URL']) delete process.env[key]
-const ollamaModels = [{ name: 'llama3.1:8b' }, { name: 'cloud', remote_model: 'upstream', remote_host: 'https://ollama.com' }]
+const ollamaModels = [{ name: 'llama3.1:8b', digest: 'f1x7ure0d1ge5' }, { name: 'cloud', remote_model: 'upstream', remote_host: 'https://ollama.com' }]
 const ollama = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch(req: Request) {
   const path = new URL(req.url).pathname
   if (path === '/api/tags') return Response.json({ models: ollamaModels })

@@ -93,12 +93,30 @@ const GIB = 1024 ** 3
 const session = catalogue.localRecordFor('local/qwen3.5-4b')
 
 helper.__pinHelper2bOnDiskForTest(true)
+helper.__pinHelperEngineForTest({ found: true })
 
 section('§1 the choices: sizes tagged with their engine, memory and fit, and the session\'s local model')
 {
   const choices = helper.helperModelChoices({ usable: 36 * GIB, banked4b: false, session })
   const notPulled = helper.helperModelChoices({ usable: 36 * GIB, banked4b: false, session, twoBOnDisk: false })[1]!
   check('2B says pull the 2B in /model when the 2B is not on disk', !notPulled.available && notPulled.reason === helper.HELPER_2B_NOT_PULLED_REASON && helper.helperChoiceWords(notPulled).endsWith('· pull the 2B in /model'), JSON.stringify(notPulled))
+  const needsInstall = helper.helperModelChoices({ usable: 36 * GIB, banked4b: false, session, twoBOnDisk: true, engine: { found: false, reason: helper.HELPER_2B_NEEDS_LLAMACPP_REASON } })[1]!
+  check('2B on disk without llama.cpp is not available and says where it is installed', !needsInstall.available && helper.helperChoiceWords(needsInstall) === "2B (Mercury's engine) · ~5.0 GiB · an estimate · install llama.cpp in /model", JSON.stringify(needsInstall))
+  {
+    const { findLocalEngine } = await import('../../src/models/local-engine/engine.js')
+    const { llamaCppInstallPlan } = await import('../../src/models/local-engine/install.js')
+    const nobody = { env: { PATH: join(HOME, 'nobody', 'bin') }, home: join(HOME, 'nobody') }
+    helper.__pinHelperServeIoForTest({ entry: join(HOME, 'no-such-engine'), ...nobody })
+    helper.__pinHelperEngineForTest(undefined)
+    helper.writeHelperModelSetting({ size: '2b' })
+    const plan = await llamaCppInstallPlan(await findLocalEngine(nobody), nobody)
+    const row = await helper.readHelperHealth()
+    const said = plan === null ? 'llama.cpp found' : plan.kind === 'fetch' ? 'install llama.cpp in /model' : `needs ${plan.needs}`
+    check("on a machine with no llama-server the 2B is not running, and the /health row gives the installer's own answer for this platform", plan !== null && row?.status === 'warn' && row.evidence === `2B (Mercury's engine) · ~5.0 GiB · an estimate · ${said} · not running` && helper.readHelperModelState().enabled === false && helper.helperModelId({ start: false }) === undefined, JSON.stringify({ plan, row }))
+    helper.writeHelperModelSetting({ size: 'off' })
+    helper.__pinHelperEngineForTest({ found: true })
+    helper.__pinHelperServeIoForTest({ entry: join(HOME, 'no-such-engine') })
+  }
   check('four choices: off, 2B, 4B, the session\'s local model', JSON.stringify(choices.map(choice => choice.size)) === JSON.stringify(['off', '2b', '4b', 'session']))
   const twoB = choices[1]!
   check("2B is tagged (Mercury's engine) with its memory as an estimate and fits", twoB.label === "2B (Mercury's engine)" && twoB.engine === 'mercury' && twoB.memory === '~5.0 GiB · an estimate' && twoB.fit === 'fits' && twoB.available, JSON.stringify(twoB))

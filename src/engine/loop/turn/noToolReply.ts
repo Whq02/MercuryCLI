@@ -362,7 +362,7 @@ async function* reasoningOnlyRecovery(run: RunCtx, iter: IterationState, reply: 
   const capped = reasoningOnly.maxTokens
   const recoveryCount = state.reasoningOnlyRecoveryCount ?? 0
   const decision = decideReasoningOnlyRecovery({ recoveryCount, maxTokens: capped })
-  const limitWords = capped ? outputLimitWords(reasoningOnly.reply.outputLimit ?? maxOutputTokensOverride ?? getModelMaxOutputTokens(iter.currentModel).default) : null
+  const limitWords = capped ? outputLimitWords(maxOutputTokensOverride ?? getModelMaxOutputTokens(iter.currentModel).default) : null
   const noticeOf = (again: boolean, action: string): RunEvent =>
     emit({ kind: 'notice', message: createSystemMessage(reasoningOnlyNoticeLine(limitWords, again, action), 'warning') })
   if (decision.kind === 'continue') {

@@ -5,7 +5,7 @@ src/boot/earlyInput.ts	capturedBuffer	process	module	process stdin early-boot ke
 src/boot/earlyInput.ts	capturing	process	module	process stdin early-boot raw-mode capture flag
 src/boot/earlyInput.ts	readableHandler	process	module	process.stdin readable listener reference for early-boot capture
 src/boot/entrypoints/init.ts	init	process	module	one-shot process-wide startup initializer memoized with lodash memoize
-src/boot/entrypoints/tensorfoldAdapter.ts	args	process	module	Derived collection initialized at load
+src/boot/entrypoints/localEngine.ts	args	process	module	load-time data; no local writer
 src/boot/first-run/MercurySetupFrame.tsx	SetupFrameBody	process	module	Load-time definition shared by all callers
 src/boot/first-run/Onboarding.tsx	FITTING_PATCH	process	module	Load-time table with no local writer
 src/boot/first-run/Onboarding.tsx	GUARDRAILS_WORDS	process	module	Load-time table with no local writer
@@ -41,7 +41,7 @@ src/boot/process-state/processState.ts	clearRegisteredExtensionHooks	reset-expor
 src/boot/process-state/processState.ts	clearRegisteredHooks	reset-export
 src/boot/process-state/processState.ts	clearSystemPromptSectionState	reset-export
 src/boot/process-state/processState.ts	collections	owner	module	agent; invokedSkills is keyed by agent id
-src/boot/process-state/processState.ts	engineModelOverrideListeners	process	module	registry of listeners added at service start (local warm, tensorfold prefill), told when the session model choice changes
+src/boot/process-state/processState.ts	engineModelOverrideListeners	process	module	registry of listeners added at service start (local warm), told when the session model choice changes
 src/boot/process-state/processState.ts	hookRegistry	process	module	registry of extension hooks, replaced whole at each extension load (extensions/load/hooks.ts:33) and cleared with the hooks snapshot
 src/boot/process-state/processState.ts	interactionClock	process	module	keyboard clock of the one terminal: marked per key by the input loop, flushed per frame, read by three screen hooks and housekeeping
 src/boot/process-state/processState.ts	modelConfig	owner	module	session; engineModelOverride is the model choice of the session
@@ -162,6 +162,10 @@ src/commands/mcp/route.ts	EMPTY_MCP_CLIENTS	process	module	load-time data; no lo
 src/commands/memory/index.ts	memory	process	module	Load-time table with no local writer
 src/commands/mission/index.ts	mission	process	module	Load-time table with no local writer
 src/commands/mission/index.ts	missionNonInteractive	process	module	Load-time table with no local writer
+src/commands/model/engine/facts.ts	FEED	process	module	load-time data; no local writer
+src/commands/model/engine/road.ts	abortable	process	module	in-flight AbortController Map by repo for the engine's pulls and starts, deleted in finally
+src/commands/model/engine/road.ts	listeners	process	module	UI subscriber Set for the engine road's state, bounded by caller unsubscribe
+src/commands/model/engine/road.ts	state	process	module	single interactive UI state for the engine's pulls, starts and install
 src/commands/model/index.ts	model	process	module	load-time data; no local writer
 src/commands/model/picker/headings.ts	MODEL_GROUP_FAMILIES	process	module	Load-time table with no local writer
 src/commands/model/picker/headings.ts	headingsMemo	process	module	2s process UI heading memo keyed by catalogueEpoch, signInLedgerEpoch, slotVersion, accountIdentityShown
@@ -215,12 +219,6 @@ src/commands/submodels/submodels.tsx	parkedPick	owner	module	session; single int
 src/commands/swarm/index.ts	swarm	process	module	Load-time table with no local writer
 src/commands/swarmchat/index.ts	swarmchat	process	module	Load-time table with no local writer
 src/commands/team/index.ts	team	process	module	Load-time table with no local writer
-src/commands/tensorfold/road.ts	abortable	process	module	in-flight AbortController Map by repo for local TensorFold pulls/starts, deleted in finally
-src/commands/tensorfold/road.ts	listeners	process	module	UI subscriber Set for TensorFold road state, bounded by caller unsubscribe
-src/commands/tensorfold/road.ts	state	process	module	single interactive UI state for local TensorFold/llama.cpp pulls and starts
-src/commands/tensorfold/scene.ts	EMPTY_STATE	process	module	Load-time table with no local writer
-src/commands/tensorfold/scene.ts	FEED	process	module	Load-time table with no local writer
-src/commands/tensorfold/words.ts	TENSORFOLD_WORDS	process	module	Load-time table with no local writer
 src/commands/title/index.ts	title	process	module	Load-time table with no local writer
 src/commands/trace/index.ts	trace	process	module	Load-time table with no local writer
 src/commands/update-notes/changelog.ts	changelogMemo	process	module	lazy one-time decompression/build of static bundled changelog markdown
@@ -524,7 +522,6 @@ src/daemon/control/ownerWatch.ts	startTokenInflight	process	module	in-flight ded
 src/daemon/control/ownerWatch.ts	win32PsExeCached	process	module	memoized host Windows PowerShell executable path (pwsh.exe or powershell.exe)
 src/daemon/control/verbs.ts	DAEMON_USAGE	process	module	Load-time definition shared by all callers
 src/daemon/control/verbs.ts	HELP_WORDS	process	module	Load-time lookup with no local writer
-src/daemon/lan/pairing.ts	PAIRING_WORDS	process	module	Load-time table with no local writer
 src/daemon/process-sweep/processSweep.ts	MERCURY_EXECUTABLES	process	module	Load-time lookup with no local writer
 src/daemon/process-sweep/processSweep.ts	MONTHS	process	module	Load-time list with no local writer
 src/daemon/process-sweep/processSweep.ts	PROCESS_SWEEP_WORDS	process	module	Load-time table with no local writer
@@ -1920,13 +1917,6 @@ src/models/hosting/ssh.ts	children	process	module	process-wide active SSH/SCP Ch
 src/models/hosting/ssh.ts	hostRunner	process	module	Load-time table with no local writer
 src/models/hosting/ssh.ts	tunnels	process	module	process-wide open SSH tunnel handles keyed by host id
 src/models/hosting/store.ts	ensuredDirectories	process	module	memo set of host storage directory paths already created via mkdirSync
-src/models/hosting/tensorfoldPod.ts	TENSORFOLD_HOST_WORDS	process	module	Load-time table with no local writer
-src/models/hosting/tensorfoldRelease.ts	TENSORFOLD_CARDS	process	module	Load-time list with no local writer
-src/models/hosting/tensorfoldRelease.ts	TENSORFOLD_HOST_CAPABILITIES	process	module	Load-time list with no local writer
-src/models/hosting/tensorfoldRelease.ts	TENSORFOLD_HOST_EFFORTS	process	module	Load-time list with no local writer
-src/models/hosting/tensorfoldRelease.ts	TENSORFOLD_HOST_WINDOWS	process	module	Load-time list with no local writer
-src/models/hosting/tensorfoldRelease.ts	TENSORFOLD_RELEASE_ARCHIVES	process	module	Load-time table with no local writer
-src/models/hosting/tensorfoldRelease.ts	TENSORFOLD_STARTING_POINTS	process	module	Load-time list with no local writer
 src/models/hosting/tune.ts	preferenceSchema	process	module	Load-time definition shared by all callers
 src/models/hosting/tune.ts	retuning	process	module	in-flight remote engine retune lock set for current process.pid keyed by host pod id
 src/models/hosting/tune.ts	thinkingRank	process	module	Load-time list with no local writer
@@ -2050,6 +2040,24 @@ src/models/jev/jevSessionFacts.ts	subscribeJevSessionFacts	process	module	Load-t
 src/models/jev/jevSetting.ts	JEV_DEFAULT_SETTINGS	process	module	Derived collection initialized at load
 src/models/jev/jevSetting.ts	JEV_MENU_ROW	process	module	Load-time table with no local writer
 src/models/jev/jevStatus.ts	JEV_STATUS_HEADWORDS	process	module	Derived collection initialized at load
+src/models/local-engine/pull.ts	pulls	process	module	process-wide active model-download child processes keyed by repo
+src/models/local-engine/refusal.ts	ENGINE_PREFIX	process	module	load-time lookup; no local writer
+src/models/local-engine/refusal.ts	SIGNALS	process	module	load-time data; no local writer
+src/models/local-engine/refusal.ts	SIGNAL_WORDS	process	module	load-time data; no local writer
+src/models/local-engine/refusal.ts	SPOKEN_ASIDE	process	module	load-time lookup; no local writer
+src/models/local-engine/serve.ts	ENGINE_RECORD_FILES	process	module	load-time data; no local writer
+src/models/local-engine/serve.ts	ENGINE_SERVICES	process	module	load-time data; no local writer
+src/models/local-engine/serve.ts	LIVE_STATES	process	module	load-time data; no local writer
+src/models/local-engine/server/identity.ts	LLAMACPP_RELEASE	process	module	load-time data; no local writer
+src/models/local-engine/server/identity.ts	LLAMACPP_RELEASE_ASSETS	process	module	load-time data; no local writer
+src/models/local-engine/server/identity.ts	LLAMACPP_RUNTIME_BIN	process	module	load-time data; no local writer
+src/models/local-engine/server/main.ts	ENGINE_ENV	process	module	load-time data; no local writer
+src/models/local-engine/server/main.ts	ENGINE_SERVE_FLAGS	process	module	load-time data; no local writer
+src/models/local-engine/server/models.ts	ENGINE_CHECKPOINTS	process	module	load-time data; no local writer
+src/models/local-engine/server/models.ts	LIGHTNING_GGUF	process	module	load-time data; no local writer
+src/models/local-engine/server/models.ts	QWEN_2B_GGUF	process	module	load-time data; no local writer
+src/models/local-engine/server/models.ts	QWEN_4B_GGUF	process	module	load-time data; no local writer
+src/models/local-engine/server/serve.ts	ENGINE_EFFORTS	process	module	load-time data; no local writer
 src/models/local-server/localServerApply.ts	APP_OPEN_ARGV	process	module	Load-time list with no local writer
 src/models/local-server/localServerApply.ts	APP_QUIT_ARGV	process	module	Load-time list with no local writer
 src/models/local-server/localServerApply.ts	PLIST_ESCAPES	process	module	Load-time table with no local writer
@@ -2303,6 +2311,20 @@ src/models/roads/laneWindowFact.ts	LIVE_READS	process	module	Load-time table wit
 src/models/roads/lawfulPrefixChange.ts	pending	owner	module	agent level (module): Map<owner|*, reason> pending lawful prefix-change declarations consumed on next call
 src/models/roads/lawfulPrefixChange.ts	processWideConsumedBy	owner	module	agent level (module): Set<owner> tracking owners that consumed * declaration
 src/models/roads/lawfulPrefixChange.ts	resetLawfulPrefixChanges	reset-export
+src/models/roads/local/helperModel.ts	HELPER_2B_PROJECTED_BYTES	process	module	module definition evaluated once
+src/models/roads/local/helperModel.ts	HELPER_4B_PROJECTED_BYTES	process	module	module definition evaluated once
+src/models/roads/local/helperModel.ts	HELPER_JOB_WORDS	process	module	load-time data; no local writer
+src/models/roads/local/helperModel.ts	HELPER_MODEL_SETTINGS	process	module	load-time data; no local writer
+src/models/roads/local/helperModel.ts	helperEngine	process	module	last read of whether llama.cpp is on this machine and what the installer answers
+src/models/roads/local/helperModel.ts	helperEngineReading	process	module	single-flight promise for the llama.cpp read
+src/models/roads/local/helperModel.ts	helperEngineWorld	process	module	counter that parts one read of llama.cpp from the next after a test seam is re-pinned
+src/models/roads/local/helperModel.ts	helperFailure	process	module	last failure string of the helper server's start
+src/models/roads/local/helperModel.ts	helperProcess	process	module	process-wide handle to the helper model's server
+src/models/roads/local/helperModel.ts	helperStarting	process	module	single-flight promise deduplicating the helper server's start
+src/models/roads/local/helperModel.ts	pinnedEngine	test	module	test-only override of the llama.cpp read installed by __pinHelperEngineForTest
+src/models/roads/local/helperModel.ts	pinnedTwoBOnDisk	test	module	test-only override of the 2B on-disk read installed by __pinHelper2bOnDiskForTest
+src/models/roads/local/helperModel.ts	serveIo	test	module	test-only serve I/O override installed by __pinHelperServeIoForTest
+src/models/roads/local/helperModel.ts	serveSeam	test	module	test-only serve seam override installed by __pinHelperServeSeamForTest
 src/models/roads/local/localAdapter.ts	localProviderAdapter	process	module	Load-time table with no local writer
 src/models/roads/local/localCatalogue.ts	LOCAL_SERVER_NAMES	process	module	Load-time table with no local writer
 src/models/roads/local/localDiscovery.ts	DEFAULT_LOCAL_PROBE_TARGETS	process	module	Load-time list with no local writer
@@ -2315,35 +2337,12 @@ src/models/roads/local/localWindow.ts	LOCAL_WINDOW_CHOICES	process	module	Load-t
 src/models/roads/local/localWindow.ts	LOCAL_WINDOW_REASON_WORDS	process	module	Load-time table with no local writer
 src/models/roads/local/localWindow.ts	held	process	module	process-wide map of held local-server context windows keyed by server/model
 src/models/roads/local/ollamaChatTransport.ts	localDispatcher	process	module	process-wide undici Agent memo keyed by base API dispatcher for long local-model timeouts
-src/models/roads/local/tensorfoldApp.ts	cachedApp	process	module	5s TTL process-wide cache of TensorFold desktop app process detection
-src/models/roads/local/tensorfoldApp.ts	processLists	process	module	process-wide diagnostic counter of ps invocations read by __tensorFoldProcessListsForTest
-src/models/roads/local/tensorfoldHelper.ts	HELPER_2B_PROJECTED_BYTES	process	module	Load-time definition shared by all callers
-src/models/roads/local/tensorfoldHelper.ts	HELPER_4B_PROJECTED_BYTES	process	module	Load-time definition shared by all callers
-src/models/roads/local/tensorfoldHelper.ts	HELPER_JOB_WORDS	process	module	Load-time table with no local writer
-src/models/roads/local/tensorfoldHelper.ts	HELPER_MODEL_SETTINGS	process	module	Load-time list with no local writer
-src/models/roads/local/tensorfoldHelper.ts	SINGLE_SLOT_FAMILIES	process	module	Load-time list with no local writer
-src/models/roads/local/tensorfoldHelper.ts	engineFound	process	module	once-per-process memo of TensorFold binary availability on disk
-src/models/roads/local/tensorfoldHelper.ts	helperFailure	process	module	last failure string for process-wide TensorFold helper server startup
-src/models/roads/local/tensorfoldHelper.ts	helperProcess	process	module	process-wide handle to spawned local TensorFold helper server
-src/models/roads/local/tensorfoldHelper.ts	helperStarting	process	module	single-flight promise deduplicating TensorFold helper server start
-src/models/roads/local/tensorfoldHelper.ts	pinnedReads	test	module	test-only availability override installed by __pinHelperReadsForTest
-src/models/roads/local/tensorfoldHelper.ts	serveIo	test	module	test-only serve I/O override installed by __pinHelperServeIoForTest
-src/models/roads/local/tensorfoldHelper.ts	serveSeam	test	module	test-only serve seam override installed by __pinHelperServeSeamForTest
-src/models/roads/local/tensorfoldHosts.ts	ORIGINS	process	module	Load-time list with no local writer
-src/models/roads/local/tensorfoldKeyFile.ts	keyFileUnreadSaid	process	module	one-time log dedupe latch for unreadable TensorFold key file
-src/models/roads/local/tensorfoldPrefill.ts	state	owner	module	session level (module): active session next-turn speculative prefill state, timers, and stats
-src/models/roads/local/tensorfoldState.ts	stateReads	process	module	process-wide diagnostic counter read by __tensorFoldStateReadsForTest
-src/models/roads/local/tensorfoldStopping.ts	listeners	process	module	process-wide subscriber set notified when local TensorFold server stops
-src/models/roads/local/tensorfoldSupport.ts	BACKEND_WORDS	process	module	Load-time table with no local writer
-src/models/roads/local/tensorfoldSupport.ts	macProductVersion	process	module	once-per-process memo of macOS ProductVersion from SystemVersion.plist
-src/models/roads/local/tensorfoldUsage.ts	turns	owner	module	session level (module): ring buffer (cap 50) of recent TensorFold turn readings
 src/models/roads/local/toolDialect.ts	TOOL_DIALECT_WORDS	process	module	Load-time definition shared by all callers
 src/models/roads/localLiveness.ts	loaded	process	module	in-memory cache of <mercuryHome>/local-pace.json (note: single slot not keyed by getMercuryHome() path)
 src/models/roads/localPromptProfile.ts	LOCAL_CREWMATE_NOTES	process	module	Load-time list with no local writer
 src/models/roads/localPromptProfile.ts	LOCAL_POSTURE_WORDS	process	module	Load-time table with no local writer
 src/models/roads/localPromptProfile.ts	LOCAL_TOOL_FORMS	process	module	Load-time table with no local writer
 src/models/roads/localPromptProfile.ts	SINGLE_CALL_SERVERS	process	module	Load-time lookup with no local writer
-src/models/roads/localPromptProfile.ts	tensorFoldPodVerdicts	process	module	model-keyed memo of whether a compat model endpoint runs on a TensorFold pod box
 src/models/roads/mediaLimits.ts	ANTHROPIC_IMAGE_LIMITS	process	module	Load-time table with no local writer
 src/models/roads/mediaLimits.ts	GEMINI_IMAGE_LIMITS	process	module	Load-time table with no local writer
 src/models/roads/mediaLimits.ts	GENERIC_IMAGE_LIMITS	process	module	Load-time table with no local writer
@@ -2493,10 +2492,11 @@ src/models/roads/openaicompat/compatRefusals.ts	REFUSALS	process	module	Load-tim
 src/models/roads/openaicompat/compatWire.ts	GEMINI_REASONING_EFFORTS	process	module	Load-time list with no local writer
 src/models/roads/openaicompat/compatWire.ts	LOCAL_SERVER_EFFORTS	process	module	Load-time table with no local writer
 src/models/roads/openaicompat/compatWire.ts	LOCAL_SERVER_STATES_THINKING	process	module	Load-time table with no local writer
+src/models/roads/openaicompat/compatWire.ts	MERCURY_ENGINE_DIAL	process	module	load-time data; no local writer
+src/models/roads/openaicompat/compatWire.ts	MERCURY_ENGINE_OFF	process	module	load-time data; no local writer
+src/models/roads/openaicompat/compatWire.ts	MERCURY_ENGINE_THINKING_BUDGETS	process	module	load-time data; no local writer
+src/models/roads/openaicompat/compatWire.ts	MERCURY_ENGINE_THINKING_OFF_LEVELS	process	module	load-time data; no local writer
 src/models/roads/openaicompat/compatWire.ts	OPENROUTER_REASONING_EFFORTS	process	module	Load-time list with no local writer
-src/models/roads/openaicompat/compatWire.ts	TENSORFOLD_DIAL	process	module	Load-time list with no local writer
-src/models/roads/openaicompat/compatWire.ts	TENSORFOLD_THINKING_BUDGETS	process	module	Load-time table with no local writer
-src/models/roads/openaicompat/compatWire.ts	TENSORFOLD_THINKING_OFF_LEVELS	process	module	Load-time list with no local writer
 src/models/roads/openaicompat/kimiReplay.ts	assistantSchema	process	module	Load-time definition shared by all callers
 src/models/roads/openrouter/openrouterAccounts.ts	clearOpenrouterKeyRefusal	reset-export
 src/models/roads/openrouter/openrouterAdapter.ts	openrouterProviderAdapter	process	module	Load-time table with no local writer
@@ -2822,33 +2822,6 @@ src/models/sign-in/slot/xiaomi/signIn.ts	CLUSTERS	process	module	load-time data;
 src/models/sign-in/slot/xiaomi/signIn.ts	CLUSTER_WORDS	process	module	load-time data; no local writer
 src/models/sign-in/slot/xiaomi/signIn.ts	signIn	process	module	load-time data; no local writer
 src/models/sign-in/slot/zai-coding-plan/signIn.ts	signIn	process	module	load-time data; no local writer
-src/models/tensorfold/adapter/identity.ts	LLAMACPP_RELEASE	process	module	Load-time table with no local writer
-src/models/tensorfold/adapter/identity.ts	LLAMACPP_RELEASE_ASSETS	process	module	load-time data; no local writer
-src/models/tensorfold/adapter/identity.ts	LLAMACPP_RUNTIME_BIN	process	module	Load-time list with no local writer
-src/models/tensorfold/adapter/main.ts	ADAPTER_ENV	process	module	Load-time list with no local writer
-src/models/tensorfold/adapter/main.ts	ADAPTER_SERVE_FLAGS	process	module	Load-time list with no local writer
-src/models/tensorfold/adapter/models.ts	ADAPTER_CHECKPOINTS	process	module	Load-time list with no local writer
-src/models/tensorfold/adapter/models.ts	LIGHTNING_GGUF	process	module	Load-time table with no local writer
-src/models/tensorfold/adapter/models.ts	QWEN_2B_GGUF	process	module	Load-time table with no local writer
-src/models/tensorfold/adapter/models.ts	QWEN_4B_GGUF	process	module	Load-time table with no local writer
-src/models/tensorfold/adapter/serve.ts	ADAPTER_EFFORTS	process	module	Load-time list with no local writer
-src/models/tensorfold/engine.ts	TENSORFOLD_BINARY_NAMES	process	module	Load-time list with no local writer
-src/models/tensorfold/engine.ts	TENSORFOLD_RUNTIME_FOLDER	process	module	Load-time definition shared by all callers
-src/models/tensorfold/engine.ts	machineCache	process	module	60s TTL memo of local host hardware capabilities (chip, usable RAM)
-src/models/tensorfold/pull.ts	pulls	process	module	process-wide active TensorFold model-download child processes keyed by repo
-src/models/tensorfold/refusal.ts	SIGNALS	process	module	Load-time table with no local writer
-src/models/tensorfold/refusal.ts	SIGNAL_WORDS	process	module	Load-time table with no local writer
-src/models/tensorfold/serve.ts	LIVE_STATES	process	module	Load-time list with no local writer
-src/models/tensorfold/serve.ts	TENSORFOLD_RECORD_FILES	process	module	Load-time table with no local writer
-src/models/tensorfold/serve.ts	TENSORFOLD_SERVICES	process	module	Load-time table with no local writer
-src/models/tensorfold/serve.ts	announcement	process	module	single local TensorFold LAN pairing HTTP server handle
-src/models/tensorfold/starting.ts	NEMOTRON_LIGHTNING	process	module	Load-time table with no local writer
-src/models/tensorfold/starting.ts	PROMPT_CACHE_OPT_IN_FAMILIES	process	module	Load-time lookup with no local writer
-src/models/tensorfold/starting.ts	QWEN_27B	process	module	Load-time table with no local writer
-src/models/tensorfold/starting.ts	QWEN_2B	process	module	Load-time table with no local writer
-src/models/tensorfold/starting.ts	TENSORFOLD_RAISED_LIMIT_REPOS	process	module	Load-time lookup with no local writer
-src/models/tensorfold/starting.ts	TENSORFOLD_STARTING_POINTS	process	module	Load-time list with no local writer
-src/models/tensorfold/starting.ts	VENDOR_PREFIXES	process	module	Load-time list with no local writer
 src/models/usage/modelCost.ts	ANTHROPIC_PRICE_OBSERVED_AT	process	module	Load-time table with no local writer
 src/models/usage/modelCost.ts	COST_FABLE_5_1	process	module	Load-time table with no local writer
 src/models/usage/modelCost.ts	COST_FABLE_5_2	process	module	Load-time table with no local writer
@@ -3880,12 +3853,10 @@ src/platform/substrate/recoveryOrchestrator.ts	state	process	module	process-boot
 src/platform/substrate/sourceState.ts	observationCounter	process	module	process-wide monotonic generation counter for SourceState observations
 src/platform/substrate/splashHandover.ts	ACTIONS	process	module	Load-time lookup with no local writer
 src/platform/substrate/splashHandover.ts	explicitBootJourney	process	module	process-boot latch marking explicit CLI/deep-link boot journey
-src/platform/substrate/splashHandover.ts	firstRunServeAsk	process	module	process-boot one-shot latch for first-run serve prompt
 src/platform/substrate/splashHandover.ts	pendingBootSurfaceIntent	process	module	one-shot boot handover initial surface intent from splash screen
 src/platform/substrate/splashHandover.ts	pendingFaceDoorDeepLink	process	module	one-shot boot handover deep-link target from splash screen
 src/platform/substrate/splashHandover.ts	pendingFaceDoorOpener	process	module	one-shot boot handover opener metadata paired with pendingFaceDoorDeepLink
 src/platform/substrate/splashHandover.ts	pendingKitManagerDeepLink	process	module	one-shot boot handover flag from splash screen to kit manager
-src/platform/substrate/splashHandover.ts	tensorFoldDeepLinkArmed	process	module	process-boot one-shot deep-link latch for /tensorfold onboarding
 src/platform/substrate/startupMenu.ts	COMMAND_SETTINGS_ROWS	process	module	Load-time list with no local writer
 src/platform/substrate/startupMenu.ts	COMPUTER_ACCESS_VALUES	process	module	Load-time list with no local writer
 src/platform/substrate/startupMenu.ts	RETIRED_MENU_ENV	process	module	Load-time lookup with no local writer
@@ -4477,6 +4448,7 @@ src/screen/kit-menu-model/kitTypes.ts	SKILL_STATES	process	module	Load-time list
 src/screen/kit-menu-model/menuStore.ts	kitMenuStore	process	module	Load-time lookup with no local writer
 src/screen/kit-menu-model/presetHook.ts	STORE_PRESET_HOOK	process	module	Load-time table with no local writer
 src/screen/kit-menu-model/presetHook.ts	bound	test	module	test seam overridden only by bindKitPresetHook and reset by _resetKitPresetHookForTesting (0 production callers of bindKitPresetHook)
+src/screen/local-engine/engineModelFacts.ts	factsSnapshot	process	module	single-TUI cached engine facts for the model picker across remounts
 src/screen/memory/InstructionFileSelector.tsx	lastSelectedPath	process	module	single-TUI last selected memory file path remembered across modal opens
 src/screen/memory/MemoryCentreView.tsx	VIEW_OF_SECTION	process	module	Load-time table with no local writer
 src/screen/memory/centre/refs.ts	EMPTY_WORDS	process	module	Load-time table with no local writer
@@ -4945,16 +4917,6 @@ src/screen/tasks/crewmateQueue.ts	version	process	module	single-TUI external-sto
 src/screen/tasks/useCrewLedger.ts	EMPTY_LEDGER	process	module	Load-time table with no local writer
 src/screen/tasks/useCrewmateTranscript.ts	EMPTY	process	module	Load-time list with no local writer
 src/screen/tasks/useFocusedWork.ts	subscribeFocusedWork	process	module	Load-time definition shared by all callers
-src/screen/tensorfold/tensorfoldFacts.ts	announcedSnapshot	process	module	LAN mDNS announced TensorFold host table (machine-wide, cleared on refresh)
-src/screen/tensorfold/tensorfoldFacts.ts	browsing	process	module	in-flight coalescing promise for LAN TensorFold mDNS browse
-src/screen/tensorfold/tensorfoldFacts.ts	listeners	process	module	single-TUI subscriber set for TensorFold facts (removed on unmount)
-src/screen/tensorfold/tensorfoldFacts.ts	offerReading	process	module	in-flight coalescing promise for machine-wide TensorFold offer probe
-src/screen/tensorfold/tensorfoldFacts.ts	offerSnapshot	process	module	machine-wide TensorFold hardware/engine offer snapshot
-src/screen/tensorfold/tensorfoldFacts.ts	stamp	process	module	monotonic revision counter for TensorFold facts store
-src/screen/tensorfold/tensorfoldModelFacts.ts	factsSnapshot	process	module	single-TUI cached TensorFold model picker/panel facts across remounts
-src/screen/tensorfold/tensorfoldRows.ts	POD_STATE_WORDS	process	module	Load-time table with no local writer
-src/screen/tensorfold/tensorfoldRows.ts	TENSORFOLD_GROUPS	process	module	Load-time list with no local writer
-src/screen/tensorfold/tensorfoldRows.ts	tensorFoldStartingPointRepos	process	module	Load-time lookup with no local writer
 src/screen/theme/KeyboardShortcutHint.tsx	KIT_KEY	process	module	Load-time table with no local writer
 src/screen/theme/ProgressBar.tsx	PARTIAL_RAMP	process	module	Load-time list with no local writer
 src/screen/theme/StatusIcon.tsx	STATUS_TABLE	process	module	Load-time table with no local writer

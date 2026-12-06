@@ -6,6 +6,7 @@ import { getUserAgent } from '../requestHeaders.js'
 import { CompatEndpointSchema, type CompatEndpointSettings } from '../../../platform/settings/compatProvider.js'
 import type { CompatLivenessReading } from './compatChatClient.js'
 import { compatModelEndpoint, resolveCompatApiKey } from './compatAccounts.js'
+import { ollamaTagRows } from './compatWire.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
@@ -333,7 +334,7 @@ export async function inspectCompatServer(endpoint: CompatEndpointSettings & { b
     ])
     const detected: CompatDialect | undefined = typeof sglang?.model_path === 'string' ? 'sglang'
       : record(llama?.default_generation_settings) ? 'llamacpp'
-      : Array.isArray(ollama?.models) ? 'ollama'
+      : ollamaTagRows(ollama) ? 'ollama'
       : rows.some(row => record(row)?.owned_by === 'sglang') ? 'sglang'
       : rows.some(row => record(row)?.owned_by === 'vllm' || windowTokens(record(row)?.max_model_len)) ? 'vllm' : undefined
     const dialect = endpoint.dialect ?? detected

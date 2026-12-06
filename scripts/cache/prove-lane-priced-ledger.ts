@@ -7,7 +7,7 @@ import { join } from 'node:path'
 process.env.MERCURY_CONFIG_DIR = mkdtempSync(join(tmpdir(), 'prove-lane-priced-'))
 delete process.env.MERCURY_MODEL
 for (const key of ['MERCURY_HOME', 'MERCURY_LOCAL_API_KEY', 'MERCURY_LOCAL_BASE_URL']) delete process.env[key]
-const ollamaModels = [{ name: 'llama3.1:8b' }, { name: 'cloud', remote_model: 'upstream', remote_host: 'https://ollama.com' }]
+const ollamaModels = [{ name: 'llama3.1:8b', digest: 'f1x7ure0d1ge5' }, { name: 'cloud', remote_model: 'upstream', remote_host: 'https://ollama.com' }]
 const ollama = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch(req: Request) {
   const path = new URL(req.url).pathname
   if (path === '/api/tags') return Response.json({ models: ollamaModels })

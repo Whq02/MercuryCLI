@@ -33,7 +33,7 @@ export function readBox(name: string): HostBox | undefined {
 export function writeBox(box: HostBox): void { publishAtomicSync(boxPath(box.name), JSON.stringify(boxSchema.parse(box)) + '\n', { mode: 0o600 }) }
 export function listBoxes(): HostBox[] {
   const dir = join(hostDirectory(), 'boxes')
-  try { return readdirSync(dir).filter(file => file.endsWith('.json')).sort().map(file => readBox(file.slice(0, -5))!) } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []; throw error }
+  try { return readdirSync(dir).filter(file => file.endsWith('.json')).sort().flatMap(file => { const box = boxSchema.safeParse(JSON.parse(readFileSync(join(dir, file), 'utf8'))); return box.success ? [box.data] : [] }) } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []; throw error }
 }
 export function boxFacts(input: BoxInput, text: string): HostBox {
   const lines = text.split(/\r?\n/)
