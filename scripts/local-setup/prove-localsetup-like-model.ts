@@ -379,16 +379,16 @@ try {
   await point('10 · no llama.cpp here loads the file: the engine line offers the pinned release with its size, refuses an archive whose sha256 differs and installs nothing, then fetches the right one into Mercury\'s folder and goes on', 'fetchLlamaRelease in src/models/local-engine/server/llama.ts, fetchLlamaEngine and llamaFetchWords in src/models/local-setup/llamaEngine.ts, the engine line of runGgufChecklist', async () => {
     rmSync(capture, { force: true })
     port = await free()
-    const stage = join(proofHome, 'release/llama-b12977')
-    engineScript(join(stage, 'llama-server'), '12977')
-    const archive = join(proofHome, 'release/llama-b12977-bin-macos-arm64.tar.gz')
-    const packed = spawnSync('tar', ['-czf', archive, '-C', join(proofHome, 'release'), 'llama-b12977'])
+    const stage = join(proofHome, 'release/llama-b13024')
+    engineScript(join(stage, 'llama-server'), '13024')
+    const archive = join(proofHome, 'release/llama-b13024-bin-macos-arm64.tar.gz')
+    const packed = spawnSync('tar', ['-czf', archive, '-C', join(proofHome, 'release'), 'llama-b13024'])
     expect(packed.status === 0, `tar could not pack the stand-in release: ${packed.stderr}`)
     const bytes = readFileSync(archive)
     let served = bytes
     const release = createServer((_req, res) => { res.writeHead(200); res.end(served) })
     await new Promise<void>(resolve => release.listen(0, '127.0.0.1', resolve))
-    const asset = { name: 'llama-b12977-bin-macos-arm64.tar.gz', url: 'http://127.0.0.1:' + (release.address() as { port: number }).port + '/llama-b12977-bin-macos-arm64.tar.gz', bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }
+    const asset = { name: 'llama-b13024-bin-macos-arm64.tar.gz', url: 'http://127.0.0.1:' + (release.address() as { port: number }).port + '/llama-b13024-bin-macos-arm64.tar.gz', bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }
     const old = engineScript(join(tools, 'brew/llama-server'), '12774')
     const runtime = join(proofHome, '.local/share/mercury-host/runtime/llama.cpp/build/bin/llama-server')
     try {
@@ -401,12 +401,12 @@ try {
         return fetches <= 2 ? { value: 'fetch' } : 'stop'
       }, seam(port, { serverCommand: undefined, serverArgs: undefined, which: async () => old, release: { asset } }))
       const first = run.asks.find(ask => ask.line === 'engine')
-      expect(first?.choices[0]?.words.includes('b12977') === true && first.choices[0]!.note?.includes('llama-b12977-bin-macos-arm64.tar.gz') === true && first.choices[0]!.note.includes('sha256'), `the engine line offers "${first?.choices[0]?.words}" with the note "${first?.choices[0]?.note}"`)
+      expect(first?.choices[0]?.words.includes('b13024') === true && first.choices[0]!.note?.includes('llama-b13024-bin-macos-arm64.tar.gz') === true && first.choices[0]!.note.includes('sha256'), `the engine line offers "${first?.choices[0]?.words}" with the note "${first?.choices[0]?.note}"`)
       expect(first.words.includes('b12969 or newer'), `the engine line says "${first.words}"`)
       const refused = run.asks[1]
       expect(refused?.words.includes('does not match its published sha256') === true && refused.words.includes('nothing was installed'), `after a bad archive the engine line says "${refused?.words}"`)
       expect(existsSync(runtime), `the fetched llama-server is not in ${runtime}`)
-      expect(run.lines.engine?.words?.includes('b12977') === true && run.done?.reason === 'finished', `the engine line reads "${run.lines.engine?.words}" and the checklist ended ${run.done?.reason}: ${run.done?.words}`)
+      expect(run.lines.engine?.words?.includes('b13024') === true && run.done?.reason === 'finished', `the engine line reads "${run.lines.engine?.words}" and the checklist ended ${run.done?.reason}: ${run.done?.words}`)
     } finally {
       rmSync(old, { force: true })
       rmSync(join(proofHome, '.local'), { recursive: true, force: true })
@@ -588,8 +588,8 @@ try {
     }
   })
 
-  for (const build of ['12977', '12969']) {
-    await point(`20 · the engine line judges both parts of the two-part Qwen 4 at llama.cpp b${build}, ${build === '12977' ? 'the pinned build' : 'a build that is not the pin'}, and takes it`, 'localGgufHeaders in src/models/local-setup/ggufModels.ts, handing every part to llamaEngineFor in src/models/local-setup/llamaEngine.ts', async () => {
+  for (const build of ['13024', '12969']) {
+    await point(`20 · the engine line judges both parts of the two-part Qwen 4 at llama.cpp b${build}, ${build === '13024' ? 'the pinned build' : 'a build that is not the pin'}, and takes it`, 'localGgufHeaders in src/models/local-setup/ggufModels.ts, handing every part to llamaEngineFor in src/models/local-setup/llamaEngine.ts', async () => {
       rmSync(capture, { force: true })
       port = await free()
       const run = await drive({ kind: 'bank', recipe: qwenRecipe }, ask => (ask.line === 'window' ? 'stop' : keep(ask)), seam(port, { serverArgs: [standIn, '--capture', capture, '--stand-in-build', build] }))
@@ -660,7 +660,7 @@ try {
     } finally { await closeScreen(m) }
   })
 
-  await point('26 · the fit\'s reach asks no build: with a llama-server at b12990 on PATH and none in Mercury\'s folder, the window step offers what b12977 gets, 1,048,576 tokens with the 4-bit cache first, and ↵ starts it; no download is asked and the engine line names b12990', 'sizeGgufModel in src/models/local-setup/ggufSizing.ts, which asks the llama-server the engine line chose whatever its build', async () => {
+  await point('26 · the fit\'s reach asks no build: with a llama-server at b12990 on PATH and none in Mercury\'s folder, the window step offers what b13024 gets, 1,048,576 tokens with the 4-bit cache first, and ↵ starts it; no download is asked and the engine line names b12990', 'sizeGgufModel in src/models/local-setup/ggufSizing.ts, which asks the llama-server the engine line chose whatever its build', async () => {
     rmSync(join(proofHome, '.local'), { recursive: true, force: true })
     const windowsAt = async (build: string): Promise<{ run: Drive; offered: string[] }> => {
       rmSync(capture, { force: true })
@@ -673,9 +673,9 @@ try {
         rmSync(server, { force: true })
       }
     }
-    const pinned = await windowsAt('12977')
+    const pinned = await windowsAt('13024')
     const later = await windowsAt('12990')
-    expect(later.offered.join(' | ') === pinned.offered.join(' | ') && later.offered[0]?.startsWith('1,048,576 tokens with a 4-bit cache') === true, `at b12990 the window step offers ${later.offered.join(' | ') || 'nothing'}; at b12977 ${pinned.offered.join(' | ')}`)
+    expect(later.offered.join(' | ') === pinned.offered.join(' | ') && later.offered[0]?.startsWith('1,048,576 tokens with a 4-bit cache') === true, `at b12990 the window step offers ${later.offered.join(' | ') || 'nothing'}; at b13024 ${pinned.offered.join(' | ')}`)
     expect(later.run.lines.engine?.words?.includes('b12990') === true, `the engine line reads "${later.run.lines.engine?.words}"`)
     expect(later.run.done?.reason === 'finished' && flagValue(argsOf(), '--ctx-size') === '1048576' && flagValue(argsOf(), '--cache-type-k') === 'q4_0', `the checklist ended ${later.run.done?.reason}: ${later.run.done?.words} · started with ${argsOf().join(' ')}`)
   })

@@ -160,7 +160,7 @@ command, is that row too, marked `started outside Mercury`, and Mercury
 switches to it but does not stop or restart it.
 
 While `llama.cpp` is absent, an `install llama.cpp` row
-(`llama.cpp release b12977 · checksum verified`) stands first. `↵` on it
+(`llama.cpp release b13024 · checksum verified`) stands first. `↵` on it
 downloads the pinned release's build for this machine from
 `github.com/ggml-org/llama.cpp` (macOS, Windows and Linux, on x64 and ARM;
 beside an NVIDIA card the CUDA build and its CUDA runtime, else the Vulkan
@@ -172,8 +172,8 @@ On Linux a release build is fetched only where the machine's glibc
 (`getconf GNU_LIBC_VERSION`) is at least what that build's files need; the
 first build in that order the machine can start is the one fetched. Where it
 can start none, nothing is downloaded and the row reads, for example,
-`needs a llama-server built from the tag b12977 on PATH, or in <folder> ·
-llama.cpp b12977 needs glibc 2.38 on linux arm64 and this machine has glibc
+`needs a llama-server built from the tag b13024 on PATH, or in <folder> ·
+llama.cpp b13024 needs glibc 2.38 on linux arm64 and this machine has glibc
 2.36 · then /model again`. Where llama.cpp publishes no build for the machine
 the row says the engine needs a `llama-server` in that folder or on `PATH`.
 
