@@ -5,10 +5,9 @@ import { actionAffordance } from '../keys/atlas.js'
 import { loadKeybindingsSync } from '../keys/loadUserBindings.js'
 import { getNewlineInstructions } from '../composer/composerConfig.js'
 import { hostRecords } from '../../models/hosting/store.js'
-import { isLocalModelId, localRecordFor } from '../../models/roads/local/localCatalogue.js'
+import { isLocalModelId } from '../../models/roads/local/localCatalogue.js'
 import { getCachedLocalDiscovery } from '../../models/roads/local/localDiscovery.js'
 import { readHelperModelSetting } from '../../models/roads/local/tensorfoldHelper.js'
-import { tensorFoldPresenceCached, type TensorFoldPresenceCached } from '../../models/roads/local/tensorfoldState.js'
 import { configuredCompatEndpoints } from '../../models/roads/openaicompat/compatAccounts.js'
 import { getEngineModel } from '../../models/catalogue/engineModel.js'
 import { getPlatform } from '../../platform/environment/platform.js'
@@ -58,36 +57,8 @@ function isLlmHostActiveOrConfigured(context?: TipContext): boolean {
   }
 }
 
-function tensorFoldPresenceForTips(): TensorFoldPresenceCached {
-  try {
-    return tensorFoldPresenceCached()
-  } catch {
-    return { installed: false, serving: false, paired: false }
-  }
-}
-
-function isTensorFoldServing(context?: TipContext): boolean {
-  if (context?.tensorfold?.serving !== undefined) return context.tensorfold.serving
-  const model = currentModel(context)
-  const record = localRecordFor(model)
-  if (record?.server === 'tensorfold') return true
-  return tensorFoldPresenceForTips().serving
-}
-
-function isTensorFoldInstalledOrServing(context?: TipContext): boolean {
-  if (context?.tensorfold !== undefined) return context.tensorfold.installed === true || isTensorFoldServing(context)
-  if (isTensorFoldServing(context)) return true
-  return tensorFoldPresenceForTips().installed
-}
-
-function isTensorFoldServingOrPaired(context?: TipContext): boolean {
-  if (context?.tensorfold !== undefined) return isTensorFoldServing(context) || context.tensorfold.pairedHost === true
-  if (isTensorFoldServing(context)) return true
-  return tensorFoldPresenceForTips().paired
-}
-
 function isHelperModelEnabled(context?: TipContext): boolean {
-  if (context?.tensorfold?.helperEnabled !== undefined) return context.tensorfold.helperEnabled
+  if (context?.helperEnabled !== undefined) return context.helperEnabled
   try {
     return readHelperModelSetting().size !== 'off'
   } catch (error) {
@@ -420,63 +391,13 @@ const GENERAL_TIPS: Tip[] = [
     },
   },
   {
-    id: 'tensorfold-picker-groups',
-    cooldownSessions: 10,
-    async content() {
-      return 'TENSORFOLD sits where you last used it in /model; /tensorfold opens the control panel.'
-    },
-    async isRelevant(context) {
-      return isTensorFoldInstalledOrServing(context) || isTensorFoldServingOrPaired(context)
-    },
-  },
-  {
-    id: 'tensorfold-enter-serve',
-    cooldownSessions: 10,
-    async content() {
-      return 'In /tensorfold, ↵ pulls, serves, and switches in one step; s stops what Mercury started.'
-    },
-    async isRelevant(context) {
-      return isTensorFoldInstalledOrServing(context)
-    },
-  },
-  {
-    id: 'tensorfold-window-arrows',
-    cooldownSessions: 12,
-    async content() {
-      return 'On a TensorFold row, ←→ steps the 32k to 256k window; ↵ on a served row restarts it there.'
-    },
-    async isRelevant(context) {
-      return isTensorFoldInstalledOrServing(context)
-    },
-  },
-  {
-    id: 'tensorfold-lan-pair',
-    cooldownSessions: 15,
-    async content() {
-      return 'TENSORFOLD HOST lists Macs serving TensorFold on your LAN and pairs with a one-time code.'
-    },
-    async isRelevant(context) {
-      return isTensorFoldServingOrPaired(context)
-    },
-  },
-  {
-    id: 'tensorfold-helper-model',
+    id: 'helper-model',
     cooldownSessions: 15,
     async content() {
       return 'Helper model in /config (off by default) uses a local 2B or 4B for titles and goal checks.'
     },
     async isRelevant(context) {
-      return isTensorFoldInstalledOrServing(context) && !isHelperModelEnabled(context)
-    },
-  },
-  {
-    id: 'tensorfold-effort-cache',
-    cooldownSessions: 12,
-    async content() {
-      return 'On TensorFold, /effort sets reasoning_effort and thinking budget; opt+t off sends none.'
-    },
-    async isRelevant(context) {
-      return isTensorFoldServing(context)
+      return (isLocalModelActive(context) || localServerCount(context) > 0) && !isHelperModelEnabled(context)
     },
   },
   {

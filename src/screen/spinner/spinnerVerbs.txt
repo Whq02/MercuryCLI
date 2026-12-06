@@ -86,7 +86,6 @@ Stake-driving
 Wadi-bridging
 Outpost-relieving
 Dune-shoring
-Tensorfolding
 Open-sourcing
 Flatlining
 Microsofting
