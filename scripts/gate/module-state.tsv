@@ -4333,6 +4333,7 @@ src/screen/concourse-model/olderChats.ts	olderFactCache	process	module	bounded c
 src/screen/concourse-model/sessionTitle.ts	TITLE_OUTPUT_FORMAT	process	module	Load-time table with no local writer
 src/screen/concourse-model/sessionTitle.ts	TITLE_RESPONSE_SCHEMA	process	module	module definition evaluated once
 src/screen/concourse-model/sessionTitle.ts	TITLE_SYSTEM_PROMPT	process	module	Load-time list with no local writer
+src/screen/concourse-model/sessionTitleMint.ts	localAsk	process	module	foreground TUI the title mint's one ask to the seat's own local server in flight, closed by a turn's start or by /exit
 src/screen/concourse-model/sessionWarmth.ts	entering	process	module	foreground TUI currently entering session header for warmth overlay
 src/screen/concourse-model/sessionWarmth.ts	listeners	process	module	foreground TUI warmth store subscriber Set
 src/screen/concourse-model/sessionWarmth.ts	slices	process	module	foreground TUI session-switching warmth preview cache, bounded LRU 8 sessions

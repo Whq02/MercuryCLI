@@ -18,8 +18,6 @@ const HEAD_BYTES = 48 * 1024
 const RETRY_MS = 15 * 60_000
 const SWEEP_CAP = 12
 
-const subscribeFocusedLive = subscribeThroughFocused((connector, listener) => (hasSeatLive(connector) ? connector.subscribeLive(listener) : () => {}))
-
 let localAsk: AbortController | null = null
 
 export function closeLocalTitleAsk(why: string): void {
@@ -193,7 +191,7 @@ export function startSessionTitleMintWatch(opts: { recordsDir?: string; tickMs?:
     })()
   }
   const unsubDelta = subscribeConcourseDelta(beat, opts.recordsDir)
-  const unsubTurns = subscribeFocusedLive(() => {
+  const unsubTurns = subscribeThroughFocused((connector, listener) => (hasSeatLive(connector) ? connector.subscribeLive(listener) : () => {}))(() => {
     if (getFocusedSessionConnector().turnActive()) closeLocalTitleAsk('a turn of the session takes its local server')
   })
   const timer = startInterval(beat, opts.tickMs ?? 20_000)
