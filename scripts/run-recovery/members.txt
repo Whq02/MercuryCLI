@@ -18,6 +18,7 @@ prove-resume-ends-on-the-live-end.ts
 prove-resume-facts-owner.ts
 prove-resume-prefix.ts
 prove-retracted-reply-leaves-session.ts
+prove-run-that-ended-its-turn-is-not-cut.ts
 prove-sigkill-resume-fallback.ts
 prove-throttled-seat-drive.ts
 prove-tool-round-on-record-before-next-request.ts
