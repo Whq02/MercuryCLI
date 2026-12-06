@@ -67,6 +67,7 @@ interface Vocab {
   repoPathExists: (path: string) => boolean
   packageScripts: Set<string>
   providerCount: number
+  modelProviderCount: number
   providerNames: string[]
   productText: string
   glyphLiterals: Map<string, string>
@@ -305,6 +306,7 @@ const PATH_ROOT_RE = /(?:~\/\.mercury|<config home>|<config-home>|\$MERCURY_CONF
 const TOOL_WORD_RE = /`([A-Z][A-Za-z]+)`\s+(?:tool|verb)\b|\btool\s+`([A-Z][A-Za-z]+)`|\bthe\s+`([A-Z][A-Za-z]+)`\s+(?:tool|verb)\b/g
 const RULE_FORM_RE = /`([A-Z][A-Za-z]+)\(([^`]*)\)`/g
 const SKILL_WORD_RE = /`([a-z][a-z0-9:-]*)`\s+skills?\b|\bskills?\s+`([a-z][a-z0-9:-]*)`/g
+const MODEL_PROVIDER_SOURCES = 'READINESS_ROWS without local and openai-compat in src/models/sign-in/flow-cards/readiness.tsx, keyHosts() in src/models/hosts/keyHost.ts, and signIns() without into or feeds in src/models/sign-in/slot/list.ts'
 const REPO_ROOTS = '(?:src|scripts|docs|native|vendor|sdk|sdk-py|integrations|fixtures|assets|bench|design-system|mercury-skills|receipts|\\.github|\\.githooks)'
 const REPO_PATH_RE = new RegExp(`(?<![\\w@./-])(${REPO_ROOTS}\\/[A-Za-z0-9_./@*-]*[A-Za-z0-9_*])`, 'g')
 const LINK_RE = /\]\((?!https?:|#|mailto:)([^)#\s]+)(?:#[^)]*)?\)/g
@@ -561,10 +563,21 @@ function checkDoc(file: string, text: string, v: Vocab): Hit[] {
     const leadAt = lead === undefined ? 0 : text.split('\n').indexOf(lead) + 1
     for (const { line, text: l } of textLines(text)) {
       if (!l.includes('OpenCode Zen')) continue
-      for (const m of l.matchAll(/(?<![\w.])(\d{2})(?!\w|\.\d)/g)) {
-        if (Number(m[1]) < 15 || Number(m[1]) > 40) continue
-        if (Number(m[1]) !== v.providerCount) add(line, 'count', m[1] ?? '', `the code has ${v.providerCount} provider families`)
+      if (line !== leadAt) {
+        for (const m of l.matchAll(/(?<![\w.])(\d{2})(?!\w|\.\d)/g)) {
+          if (Number(m[1]) < 15 || Number(m[1]) > 40) continue
+          if (Number(m[1]) !== v.providerCount) add(line, 'count', m[1] ?? '', `the code has ${v.providerCount} provider families`)
+        }
+        continue
       }
+      const counts = [...l.matchAll(/(?<![\w.])(\d{2})(?!\w|\.\d)/g)].filter(m => Number(m[1]) >= 15)
+      const listAt = l.indexOf('OpenAI')
+      const familiesAt = counts.filter(m => (m.index ?? 0) < listAt).at(-1)?.index
+      counts.forEach((m, i) => {
+        const n = Number(m[1])
+        if (i === 0 && n !== v.modelProviderCount) add(line, 'count', m[1] ?? '', `the heading counts the ${v.modelProviderCount} model providers the code has (${MODEL_PROVIDER_SOURCES})`)
+        else if (n === v.providerCount ? m.index !== familiesAt : n !== v.modelProviderCount && n !== v.modelProviderCount - v.providerCount) add(line, 'count', m[1] ?? '', `the code has ${v.modelProviderCount} model providers: ${v.providerCount} provider families, named in the list this number introduces, and ${v.modelProviderCount - v.providerCount} more hosts and sign-ins (${MODEL_PROVIDER_SOURCES})`)
+      })
     }
     if (lead === undefined) add(1, 'count', 'provider list', 'no bullet names the provider list')
     else {
@@ -573,17 +586,16 @@ function checkDoc(file: string, text: string, v: Vocab): Hit[] {
       }
     }
   }
-  if (base === 'README.md' && file === 'README.md') {
+  if ((base === 'README.md' && file === 'README.md') || base === 'ENGINES.md') {
     for (const { line, text: l } of textLines(text)) {
       for (const m of l.matchAll(/\b(\d+)\s+(?:model providers|providers)\b/g)) {
+        if (Number(m[1]) !== v.modelProviderCount) add(line, 'count', m[1] ?? '', `the code has ${v.modelProviderCount} model providers (${MODEL_PROVIDER_SOURCES})`)
+      }
+      for (const m of l.matchAll(/\b(\d+)\s+(?:sign-in\s+)?provider\s+families\b/g)) {
         if (Number(m[1]) !== v.providerCount) add(line, 'count', m[1] ?? '', `the code has ${v.providerCount} provider families`)
       }
-    }
-  }
-  if (base === 'ENGINES.md') {
-    for (const { line, text: l } of textLines(text)) {
-      for (const m of l.matchAll(/\b(\d+)\s+sign-in provider families\b/g)) {
-        if (Number(m[1]) !== v.providerCount) add(line, 'count', m[1] ?? '', `the code has ${v.providerCount} provider families`)
+      for (const m of l.matchAll(/\b(\d+)\s+more\s+hosts\s+and\s+sign-ins\b/g)) {
+        if (Number(m[1]) !== v.modelProviderCount - v.providerCount) add(line, 'count', m[1] ?? '', `the code has ${v.modelProviderCount - v.providerCount} model providers beyond the ${v.providerCount} provider families (${MODEL_PROVIDER_SOURCES})`)
       }
     }
   }
@@ -865,13 +877,15 @@ async function buildVocab(): Promise<Vocab> {
 
   const { READINESS_ROWS } = await import('../../src/models/sign-in/flow-cards/readiness.tsx')
   const providerCount = READINESS_ROWS.filter(row => row.id !== 'local' && row.id !== 'openai-compat').length
+  const { keyHosts } = await import('../../src/models/hosts/keyHost.ts')
+  const { signIns } = await import('../../src/models/sign-in/slot/list.ts')
+  const modelProviderCount = providerCount + keyHosts().length + signIns().filter(signIn => signIn.into === undefined && signIn.feeds === undefined).length
   const { ALL_PROVIDER_CREDENTIAL_ENV_VARS } = await import('../../src/models/sign-in/credentials/credentialEnvSpellings.ts')
 
   const english = readText('README.md')
-  const list = english.match(/keep all \d+ providers signed in at once \(([^)]*)\)/)?.[1] ?? ''
+  const list = english.match(/\b\d+ provider families \(([^)]*)\)/)?.[1] ?? ''
   const providerNames = list
-    .replace(/, or your own local\/hosted weights$/, '')
-    .split(/,\s*(?:or\s+)?/)
+    .split(/,\s*/)
     .map(s => s.trim())
     .filter(Boolean)
 
@@ -900,6 +914,7 @@ async function buildVocab(): Promise<Vocab> {
     repoPathExists,
     packageScripts: new Set(Object.keys(pkg.scripts)),
     providerCount,
+    modelProviderCount,
     providerNames,
     productText: productParts.join('\n'),
     glyphLiterals,
@@ -937,6 +952,7 @@ function fakeVocab(): Vocab {
     repoPathExists: p => p === 'docs/README.md',
     packageScripts: new Set(['typecheck']),
     providerCount: 22,
+    modelProviderCount: 80,
     providerNames: ['Melious AI'],
     productText: 'Session Concourse at boot',
     glyphLiterals: new Map([["Machines I'm paying for", 'Machines I’m paying for']]),
@@ -967,6 +983,10 @@ function selfTest(): void {
     ['label', 'Open the `Frobnicate Panel Row` row.', 'docs/X.md'],
     ['glyph', "Open **Machines I'm paying for** to check.", 'docs/X.md'],
     ['count', 'We keep all 20 providers signed in at once (A, B).', 'README.md'],
+    ['count', 'Keep all 80 providers signed in at once, 23 provider families (A) and 58 more hosts and sign-ins.', 'README.md'],
+    ['count', 'Keep all 80 providers signed in at once, 22 provider families (A) and 57 more hosts and sign-ins.', 'README.md'],
+    ['count', '- **22 X, `/llmhost` `/localsetup`:** 80 Y, 22 families (OpenAI, OpenCode Zen, Melious AI) and 58 more', 'docs/translations/README.xx.md'],
+    ['count', '- **80 X, `/llmhost` `/localsetup`:** 22 Y, 22 families (OpenAI, OpenCode Zen, Melious AI) and 58 more', 'docs/translations/README.xx.md'],
     ['count', '- **20 X, `/llmhost` `/localsetup`:** A, OpenCode Zen, Melious AI\n\n20 families in total with OpenCode Zen', 'docs/translations/README.xx.md'],
     ['provider-name', '- **22 X, `/llmhost` `/localsetup`:** A, OpenCode Zen', 'docs/translations/README.xx.md'],
     ['count', '- **22 X, `/llmhost` `/localsetup`:** A, OpenCode Zen, Melious AI\n\nWith OpenCode Zen the families come to 23.', 'docs/translations/README.xx.md'],
@@ -1002,7 +1022,9 @@ function selfTest(): void {
   const cleanHits = [
     ...checkDoc('docs/SETTINGS.md', clean, v),
     ...checkDoc('docs/INSTALL.md', 'The npm launcher accepts `MERCURYCLI_PIN=1`.', v),
-    ...checkDoc('docs/translations/README.xx.md', '- **22 X, `/llmhost` `/localsetup`:** A, OpenCode Zen, Melious AI\n\nWith OpenCode Zen the families come to 22. Qwen 23.5 stays out.\n\nKeys: `GROQ_API_KEY`, `MELIOUS_API_KEY`.', v),
+    ...checkDoc('docs/translations/README.xx.md', '- **80 X, `/llmhost` `/localsetup`:** 80 Y, 22 families (OpenAI, OpenCode Zen, Melious AI) and 58 more\n\nWith OpenCode Zen the families come to 22. Qwen 23.5 stays out.\n\nKeys: `GROQ_API_KEY`, `MELIOUS_API_KEY`.', v),
+    ...checkDoc('docs/translations/README.xx.md', '- **80 X, `/llmhost` `/localsetup`:** 80 Y (OpenAI, OpenCode Zen, Melious AI)\n\nKeys: `GROQ_API_KEY`, `MELIOUS_API_KEY`.', v),
+    ...checkDoc('README.md', 'Keep all 80 providers signed in at once, 22 provider families (A) and 58 more hosts and sign-ins.', v),
   ]
   if (cleanHits.length > 0) {
     console.error('self-test FAILED: clean text was flagged:')

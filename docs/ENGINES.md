@@ -1,8 +1,8 @@
 # Engines: the provider estate
 
-Mercury runs models across 24 sign-in provider families plus local servers
-and custom endpoints, with per-family credentials, model lists, usage meters
-and web tools.
+Mercury runs models from 85 providers: 24 sign-in provider families and
+61 more hosts and sign-ins, plus local servers and custom endpoints, with
+per-family credentials, model lists, usage meters and web tools.
 
 One pure law decides
 which family serves an id, one dispatch seam routes the call, and each family's runtime
@@ -857,8 +857,11 @@ host: a device code, a browser sign-in, another tool's login, or a key that
 goes with an address or an account of your own. `/logins` lists them under
 "sign-ins and accounts", and `/` there finds one by name. A row that names a
 family here is offered inside that family's row. `mercury auth login
-compat/<id>` runs the same sign-in at a console. Its models then stand in
-`/model` as `compat/<id>/<model>`, and `/accounts` signs it out.
+compat/<id>` runs the same sign-in at a console, and `mercury auth login
+sign-in/<id>` for a row that names a family. Models of a row that names no
+family stand in `/model` as `compat/<id>/<model>`; Devin CLI's stand in the
+`devin` family and Z.AI GLM Coding Plan's in `zai`, and Perplexity gives no
+models, only web search. `/accounts` signs it out.
 
 A name under Variables is the sign-in's own: when it is set it signs in ahead
 of a stored login, and Mercury withholds it from the commands the agent runs.
@@ -1703,8 +1706,10 @@ The automatic search order is:
    This spends the session's own account, never another provider's account.
    The provider's own answer reaches the model as a labelled, unverified note
    beside its links; the links carry no excerpt, because the wire carries none.
-2. Brave Search, then Tavily, when a key is available: `BRAVE_API_KEY` and
-   `TAVILY_API_KEY` in the environment. Keys are not included in results.
+2. Brave Search, then Tavily, then Perplexity, when a key or sign-in is
+   available: `BRAVE_API_KEY` and `TAVILY_API_KEY` in the environment, and
+   a Perplexity Pro or Max sign-in (`/logins compat/perplexity`) or
+   `PERPLEXITY_API_KEY`. Keys are not included in results.
 3. An official API selected by explicit query words: an error message goes to
    Stack Exchange; `npm`, `PyPI` or `crates` plus a package name goes to that
    registry; a concept question goes to Wikipedia; news goes to Hacker News.
@@ -1745,10 +1750,11 @@ answers, the result says to try another wording or another source; it never
 invents a hit. Local search requests disclose the query and client IP to the
 selected service.
 
-`MERCURY_SEARCH_BACKEND` accepts `auto`, `brave`, `tavily` or `duckduckgo`.
-An explicit source does not fall through to another; a missing key or disabled
-scraping returns an explanation. `ProviderSearch` selects only the session's
-native search, without the fallback order. `/health` shows the source plan.
+`MERCURY_SEARCH_BACKEND` accepts `auto`, `brave`, `tavily`, `perplexity` or
+`duckduckgo`. An explicit source does not fall through to another; a missing
+key or sign-in, or disabled scraping, returns an explanation. `ProviderSearch`
+selects only the session's native search, without the fallback order.
+`/health` shows the source plan.
 
 For a model name missing from both `mercury://models` and
 `mercury://models/known`, the assistant may search the provider's published
