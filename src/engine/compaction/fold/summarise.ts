@@ -11,12 +11,14 @@ import { tokenCountWithEstimation } from '../../context-window/contextTokenCount
 import { isToolSearchEnabled } from '../../messages/toolSearch.js'
 import { LOCAL_WINDOW_REMEDY, localFitRefusalFacts } from '../../../models/roads/local/localCatalogue.js'
 import { routedCallModel, settleAssistantTurn } from '../../../models/roads/callModelRouter.js'
+import { declaredRouteOf } from '../../../models/roads/routeLaw.js'
 import { coldPrefixOf } from '../../../models/roads/streamIdleBudget.js'
 import { APIUserAbortError } from '../../request-parts/sdkErrors.js'
 import { rosterOwnerFromToolUseContext } from '../../run-owner/resolveOwner.js'
 import { ReadTool } from '../../../tools/read/ReadTool.js'
 import { ToolSearchTool } from '../../../tools/tool-search/ToolSearchTool.js'
 import { projectRewoundWindows } from '../checkpointRewind.js'
+import { getSummaryReserveTokens } from '../../compaction-window/autoFoldWindow.js'
 import { ERROR_MESSAGE_INCOMPLETE_RESPONSE } from './foldLimits.js'
 import { isOverflowAnswer, malformedHistoryRefusalOf, foldRemedyIsHeadless, foldWindowRefusalText, FoldRefusedForHistoryError } from './refusals.js'
 import { ERROR_MESSAGE_FOLD_TIMEOUT, type FoldBound, armFoldBound, foldCutWords, shouldRideCacheSharingFork, recordFoldRoad } from './foldBound.js'
@@ -201,6 +203,7 @@ async function summarizeDirect(
         allowedAgentTypes: context.options.agentDefinitions?.allowedAgentTypes,
         mcpTools: [],
         effortValue: context.getAppState().effortValue,
+        ...(declaredRouteOf(model) === 'local' ? { maxOutputTokensOverride: getSummaryReserveTokens(model) } : {}),
         agentId: context.agentId,
         ownerKey,
         onWait: wait => context.setSDKStatus?.({ wait }),
