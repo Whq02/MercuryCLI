@@ -190,6 +190,34 @@ mkdir -p "$work/bogus/results/s0"
 row alpha pure 0 10 - - > "$work/bogus/results/s0/results.tsv"
 run_case bogus "$work" bogus; check "--scope bogus is refused (exit 2)" "$?" 2
 
+echo "── the named suites ──"
+
+run_named() {
+  local name="$1" work="$2"; shift 2
+  ( cd "$work/$name" && unset GITHUB_STEP_SUMMARY && "$py" "$verdict_py" results "$@" ) >"$work/$name/out.txt" 2>&1
+}
+
+mk_estate "$work/named" alpha:pure beta:cpu gamma:pty xi:exclusive
+mkdir -p "$work/named/results/s0"
+{ row alpha pure 0 10 - -; row xi exclusive 0 5 - -; } > "$work/named/results/s0/results.tsv"
+run_named named "$work" --scope suites --suites "alpha xi"; check "suites scope: the named suites alone are a green verdict (exit 0)" "$?" 0
+json_has "scope suites · alpha and xi passed · nothing deferred, missing or misplanned" "$work/named/ci-verdict.json" "v['ok'] and v['scope']=='suites' and v['pass']==['alpha','xi'] and v['deferred']=={} and v['missing']==[] and v['misplanned']==[]"
+
+mk_estate "$work/namedmiss" alpha:pure beta:cpu
+mkdir -p "$work/namedmiss/results/s0"
+row alpha pure 0 10 - - > "$work/namedmiss/results/s0/results.tsv"
+run_named namedmiss "$work" --scope suites --suites "alpha beta nosuch"; check "a named suite no shard reported, or that no runner holds, refuses (exit 1)" "$?" 1
+json_has "missing names beta and nosuch" "$work/namedmiss/ci-verdict.json" "v['missing']==['beta','nosuch'] and not v['ok']"
+
+mk_estate "$work/namedextra" alpha:pure beta:cpu
+mkdir -p "$work/namedextra/results/s0"
+{ row alpha pure 0 10 - -; row beta cpu 0 20 - -; } > "$work/namedextra/results/s0/results.tsv"
+run_named namedextra "$work" --scope suites --suites alpha; check "a row for a suite the dispatch did not name refuses (exit 1)" "$?" 1
+json_has "misplanned names beta" "$work/namedextra/ci-verdict.json" "v['misplanned']==['beta'] and not v['ok']"
+
+run_named named "$work" --scope suites; check "--scope suites without --suites is refused (exit 2)" "$?" 2
+run_named named "$work" --scope release --suites alpha; check "--suites with another scope is refused (exit 2)" "$?" 2
+
 echo
 if [ "$fail" = "0" ]; then echo "✅ CI-VERDICT PROOF PASS"; else echo "❌ CI-VERDICT PROOF RED"; fi
 exit "$fail"

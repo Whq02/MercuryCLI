@@ -2,22 +2,14 @@
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
 import { projectLocalPath } from '../../src/platform/project-local/paths.js'
-import { isAdvisoryKind, readLedger } from '../gate/ledger.js'
+import { answersWholeTree, readLedger } from '../gate/ledger.js'
 import { spawnSync } from 'node:child_process'
 import { gitOutOrNull } from '../lib/git.ts'
 import { fullPoolSupport, resolveExecutionProfile } from '../lib/executionProfile.ts'
-import { runnerLaunches } from '../lib/runnerLaunches.ts'
 import { existsSync, readFileSync } from 'node:fs'
-import { cpus } from 'node:os'
 import { join, resolve } from 'node:path'
-import { loadImpactManifest } from './impactManifest.ts'
-import {
-  DEFAULT_CLEARLY_UNDER_RATIO,
-  DEFAULT_HUB_CEILING,
-  planSlice,
-  type GateClass,
-  type SliceAnchor,
-} from './sliceCore.ts'
+import { planReading, seedDurations } from './planReading.ts'
+import type { SliceAnchor } from './sliceCore.ts'
 
 const ROOT = process.env.MERCURY_SLICE_ROOT
   ? resolve(process.env.MERCURY_SLICE_ROOT)
@@ -34,20 +26,6 @@ function gitOut(args: string[]): string | null {
         `git ${args.join(' ')} → ${miss.state}${miss.state === 'nonzero' ? ` (${miss.code})` : miss.state === 'unavailable' ? ` (${miss.detail})` : ''}`,
       ),
   })
-}
-
-function envInt(name: string, fallback: number): number {
-  const raw = process.env[name]
-  if (!raw) return fallback
-  const n = Number.parseInt(raw, 10)
-  return Number.isFinite(n) && n > 0 ? n : fallback
-}
-
-function envFloat(name: string, fallback: number): number {
-  const raw = process.env[name]
-  if (!raw) return fallback
-  const n = Number.parseFloat(raw)
-  return Number.isFinite(n) && n > 0 && n <= 1 ? n : fallback
 }
 
 function dirtyPaths(): string[] {
@@ -91,7 +69,7 @@ function suitesIn(tree: string): string[] | null {
 
 function ledgerGreenTrees(): Array<{ tree: string; headSha: string; kind: string }> {
   try {
-    const rows = readLedger().filter(r => r.ok && !isAdvisoryKind(r.kind))
+    const rows = readLedger().filter(answersWholeTree)
     const out: Array<{ tree: string; headSha: string; kind: string }> = []
     for (const row of rows.slice(-20)) {
       if (!/^[0-9a-f]{40}$/.test(row.commit)) continue
@@ -206,20 +184,8 @@ if (anchor) {
   )
 }
 
-const manifest = loadImpactManifest(ROOT, anchor !== null && paths.length > 0 ? (await import('./watchGraph.ts')).computedWatch(ROOT) : undefined)
-const launches = anchor !== null && paths.length > 0 ? runnerLaunches(ROOT) : []
-const runsOneMember = (suite: string): boolean => /^\s*(?:[A-Z_][A-Z0-9_]*=\S*\s+)*drive_members\s/m.test(readFileSync(join(ROOT, 'scripts', suite, 'run-all.sh'), 'utf8'))
-
 function loadDurations(): Record<string, number> {
-  const out: Record<string, number> = {}
-  try {
-    const seed = readFileSync(join(ROOT, 'scripts/gate/duration-seed.tsv'), 'utf8')
-    for (const line of seed.split('\n')) {
-      const m = line.match(/^([A-Za-z0-9-]+)\t(\d+)$/)
-      if (m) out[m[1]!] = Number.parseInt(m[2]!, 10)
-    }
-  } catch {
-  }
+  const out = seedDurations(ROOT)
   try {
     const v = JSON.parse(readFileSync(join(projectLocalPath(ROOT, 'gate'), 'verdict.json'), 'utf8'))
     if (v?.durations && typeof v.durations === 'object') {
@@ -232,19 +198,7 @@ function loadDurations(): Record<string, number> {
   return out
 }
 
-const plan = planSlice({
-  changedPaths: paths,
-  manifest,
-  classes: (manifest.classes ?? {}) as Record<string, GateClass>,
-  durations: loadDurations(),
-  anchor,
-  cores: envInt('MERCURY_SLICE_CORES', Math.max(2, cpus().length)),
-  ptyMax: envInt('MERCURY_GATE_PTY_MAX', 3),
-  hubCeiling: envInt('MERCURY_SLICE_HUB_CEILING', DEFAULT_HUB_CEILING),
-  clearlyUnderRatio: envFloat('MERCURY_SLICE_RATIO', DEFAULT_CLEARLY_UNDER_RATIO),
-  launched: Object.fromEntries(launches.map(row => [row.suite, row.launched])),
-  alone: launches.map(row => row.suite).filter(runsOneMember),
-})
+const plan = await planReading(ROOT, paths, anchor, loadDurations())
 const members = plan.kind === 'run' ? plan.ledger.members : []
 const memberName = (file: string): string => file.split('/').slice(2).join('/')
 

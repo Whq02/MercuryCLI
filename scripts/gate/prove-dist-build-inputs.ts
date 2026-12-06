@@ -63,6 +63,7 @@ try {
   write('scripts/ui/prove-screen.ts', 'export {}\n')
   write('scripts/ui/fixtures/screen/frame.txt', 'frame\n')
   write('scripts/vendor/pdfjs.ts', 'export {}\n')
+  write('scripts/build/bundleEntries.ts', 'export {}\n')
   write('design-system/live/grids/frame.grid.json', '{}\n')
   commitAll('base')
 
@@ -113,6 +114,10 @@ try {
   write('scripts/vendor/pdfjs.ts', 'export const moved = 1\n')
   const vendor = distBuildInputs(SCRATCH)
   check('stale on scripts/vendor (build.ts imports it)', vendor.stale && vendor.line.includes('scripts/vendor/pdfjs.ts'), vendor.line)
+  restore()
+  write('scripts/build/bundleEntries.ts', 'export const moved = 1\n')
+  const entries = distBuildInputs(SCRATCH)
+  check('stale on the list of bundle entries build.ts hands the bundler', entries.stale && entries.line.includes('scripts/build/bundleEntries.ts'), entries.line)
   restore()
 
   section('§6 a commit after the build is judged like an edit')
