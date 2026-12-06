@@ -357,13 +357,13 @@ try {
   resetSettingsCache()
   const overruled = await say('off')
   console.log(shown(overruled.receipt))
-  check('with the project\'s settings setting memory.enabled true, /memory off lands in the user settings, memory stays on, and the receipt names the project\'s settings', rawUser().memory?.enabled === false && isMnemeEnabled() && typeof overruled.receipt === 'string' && overruled.receipt === 'Memory stays on.\nThe project\'s settings (.mercury/settings.json) set memory.enabled to true, and they outrank yours.', `${j(rawUser().memory)} · ${String(overruled.receipt)}`, FIX_WORDS)
+  check('with the project\'s settings setting memory.enabled true, /memory off lands in the user settings, memory stays on, and the receipt names the project\'s settings and says what your own setting now reads', rawUser().memory?.enabled === false && isMnemeEnabled() && typeof overruled.receipt === 'string' && overruled.receipt === 'Memory stays on.\nThe project\'s settings (.mercury/settings.json) set memory.enabled to true, and they outrank yours.\nYour own setting now reads off and holds where nothing outranks it.', `${j(rawUser().memory)} · ${String(overruled.receipt)}`, FIX_WORDS)
   rmSync(PROJECT_FILE)
   writeFileSync(LOCAL_FILE, `${JSON.stringify({ memory: { enabled: false } })}\n`)
   resetSettingsCache()
   const localOverruled = await say('on')
   console.log(shown(localOverruled.receipt))
-  check('with the project\'s local settings setting it false, /memory on lands, memory stays off, and the receipt names them', rawUser().memory?.enabled === true && !isMnemeEnabled() && typeof localOverruled.receipt === 'string' && localOverruled.receipt === 'Memory stays off.\nThe project\'s local settings (.mercury/settings.local.json) set memory.enabled to false, and they outrank yours.', `${j(rawUser().memory)} · ${String(localOverruled.receipt)}`, FIX_WORDS)
+  check('with the project\'s local settings setting it false, /memory on lands, memory stays off, and the receipt names them and says what your own setting now reads', rawUser().memory?.enabled === true && !isMnemeEnabled() && typeof localOverruled.receipt === 'string' && localOverruled.receipt === 'Memory stays off.\nThe project\'s local settings (.mercury/settings.local.json) set memory.enabled to false, and they outrank yours.\nYour own setting now reads on and holds where nothing outranks it.', `${j(rawUser().memory)} · ${String(localOverruled.receipt)}`, FIX_WORDS)
   const overruledRetain = await retain('the kestrel box sits in rack two')
   check('a memory tool called while a project setting keeps memory off names what decides and offers no /memory on', typeof overruledRetain.refused === 'string' && /memory is off/i.test(overruledRetain.refused) && overruledRetain.refused.includes('the project\'s local settings') && !overruledRetain.refused.includes('/memory on'), j(overruledRetain), FIX_TOOLS)
   const centreOverruled = (await buildCentreRows('overview', ''))[0]?.overview
@@ -373,7 +373,7 @@ try {
   process.env.MERCURY_BARE = '1'
   const lean = await say('on')
   console.log(shown(lean.receipt))
-  check('in a session started with --lean, /memory on says memory stays off and names --lean, never the environment variable', !isMnemeEnabled() && typeof lean.receipt === 'string' && lean.receipt.startsWith('Memory stays off.\n') && lean.receipt.includes('--lean') && !lean.receipt.includes('MERCURY_BARE'), String(lean.receipt), FIX_WORDS)
+  check('in a session started with --lean, /memory on lands in the user settings, says memory stays off, names --lean and never the environment variable, and says what your own setting now reads', !isMnemeEnabled() && rawUser().memory?.enabled === true && lean.receipt === 'Memory stays off.\nThis session was started with --lean, which runs without memory.\nYour own setting now reads on and holds where nothing outranks it.', String(lean.receipt), FIX_WORDS)
   const leanOff = await say('off')
   check('…and /memory off there says it is already off', leanOff.receipt === 'Memory is already off.', String(leanOff.receipt), FIX_WORDS)
   delete process.env.MERCURY_BARE
