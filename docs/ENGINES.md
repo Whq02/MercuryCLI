@@ -1071,7 +1071,8 @@ Each wire carries its provider's documented quirks, the same pins the wire
 sends from: reasoning-effort vocabularies, sampling restrictions
 (the Kimi reasoning models fix their sampling, so that lane never sends
 temperature), output-knob names, and usage-field spellings. The local lane
-serves discovered servers (llama.cpp, Ollama, LM Studio and vLLM) at each
+serves discovered servers (llama.cpp, Ollama, LM Studio, vLLM, and Mercury's
+engine in [LOCAL-SETUP.md](LOCAL-SETUP.md#mercurys-engine-in-model)) at each
 model's own base URL, omitting what a server kind does not support. A server
 of the local lane on this machine (`localhost`, a `127.x.x.x` address or
 `[::1]`) is reached directly

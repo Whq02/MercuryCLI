@@ -148,7 +148,7 @@ shows the `window` strip (`←→` changes the context window), `engine`
 (`<gguf repo> · <file> (<quant>)`) and, under `will run`, the engine's pull and
 serve commands. Nothing downloads or starts until you press `↵`, which pulls
 the checkpoint, serves it and switches the session to it; `s` stops what
-Mercury started. A model the engine serves stays that one row.
+Mercury started. A model the engine serves is listed once, on that row.
 
 While `llama.cpp` is absent, an `install llama.cpp` row
 (`llama.cpp release b12977 · checksum verified`) stands first. On Windows x64
