@@ -71,7 +71,6 @@ prove-operator-block-law.ts
 prove-output-fit.ts
 prove-overflow-long-lane-shape.ts
 prove-overflow-phrasings.ts
-prove-overflow-prune-credit.ts
 prove-overflow-real-fold.ts
 prove-overflow-recovery.ts
 prove-overflow-signal.ts
