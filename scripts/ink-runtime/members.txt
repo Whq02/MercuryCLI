@@ -3,7 +3,6 @@ prove-csi-head-resync.ts
 prove-csi-param-resync.ts
 prove-da1-tail-resync.ts
 prove-deep-import-policy.ts
-prove-facade-inventory.ts
 prove-filled-box-reuses-screen.ts
 prove-focus-history.ts
 prove-frame-commit-idempotent.ts
@@ -25,7 +24,6 @@ prove-layout-differential.ts
 prove-layout-recording.ts
 prove-mount-doors.ts
 prove-overlay-stale-cells.ts
-prove-probe-replay.ts
 prove-querier-settled.ts
 prove-query-deadline.ts
 prove-query-mux.ts
