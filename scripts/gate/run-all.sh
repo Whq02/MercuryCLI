@@ -5,7 +5,7 @@
 # gate-watch: scripts/lib/**
 # gate-watch: src/daemon/runner-wire/* src/daemon/runner/*
 # gate-watch: bunfig.toml
-# gate-watch: scripts/verify/fast.ts scripts/verify/impact.ts scripts/verify/sliceCore.ts
+# gate-watch: scripts/verify/impact.ts
 # gate-watch: scripts/verify/prove-impact-manifest.ts scripts/verify/prove-impact-run.ts scripts/verify/prove-slice-core.ts
 # gate-watch: src/engine/rows/* src/engine/tasks/local-shell/killShellTasks.ts src/engine/tasks/local-shell/shellTask.tsx
 # gate-watch: src/tools/shell/BashTool.tsx src/tools/shell/BashToolResultMessage.tsx src/tools/shell/rows.tsx
