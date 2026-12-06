@@ -2,7 +2,7 @@
 # gate-class: cpu
 # gate-watch: src/boot/entrypoints/localEngine.ts src/commands/model/engine/**
 # gate-watch: src/daemon/control/ownerWatch.ts
-# gate-watch: src/models/local-engine/** src/models/local-server/localWindowFit.ts src/models/roads/local/localDiscovery.ts
+# gate-watch: src/models/local-engine/** src/models/local-server/localWindowFit.ts
 # gate-watch: src/platform/archive/*
 set -u
 . "$(dirname "$0")/../lib/suite-env.sh" || exit 78; suite_env_guard "$0"

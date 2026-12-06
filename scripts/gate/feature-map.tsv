@@ -65,7 +65,6 @@ command	submodels	none	none
 command	swarm	scripts/crew/prove-board-wake-is-the-harness-notice.ts	bundle
 command	swarmchat	scripts/crew/prove-swarm-party-controls.ts	bundle
 command	team	scripts/crew/prove-swarm-switch-waits-for-the-landing.ts	source
-command	tensorfold	none	none
 command	title	scripts/crew/prove-swarm-switch-waits-for-the-landing.ts	source
 command	trace	none	none
 command	unkill	scripts/switchboard/prove-command-table.ts	bundle

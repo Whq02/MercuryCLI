@@ -99,8 +99,8 @@ startInterval	src/models/hosting/bankPull.ts	1	clock 1
 startInterval	src/models/hosting/keepSafe.ts	1	heartbeat 1
 startInterval	src/models/hosting/notices.ts	1	periodic 1
 startInterval	src/models/hosting/store.ts	1	periodic 1
+startInterval	src/models/local-engine/pull.ts	1	clock 1
 startInterval	src/models/roads/local/localWarm.ts	1	heartbeat 1
-startInterval	src/models/tensorfold/pull.ts	1	clock 1
 startInterval	src/permissions/cards/PermissionExplanation.tsx	1	clock 1
 startInterval	src/platform/host-os/preventSleep.ts	1	periodic 1
 startInterval	src/platform/processes/gracefulShutdown.ts	1	periodic 1
@@ -117,4 +117,4 @@ startInterval	src/screen/workbench/projection.ts	1	heartbeat 1
 startInterval	src/tools/crewmate/run/watch.ts	1	heartbeat 1
 startInterval	src/tools/engines/eval-kernels/kernelManager.ts	1	periodic 1
 startInterval	src/tools/eval/EvalTool.ts	1	clock 1
-written	313fecf9fff1e89886f55f001f461f5ec8caa8636f0be018487b0b6ce19b233b
+written	b7c4a8cf6688299b91f113fa2c8043551f948af51a208bdc7aa5550e224679b7

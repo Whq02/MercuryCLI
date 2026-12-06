@@ -25,7 +25,7 @@ const USAGE = 'usage: mercury --local-engine --version | capabilities --json | m
 
 export type EngineLlamaFacts = { found: boolean; binary?: string; pinned?: boolean; refused?: string; runtime: string; release: typeof LLAMACPP_RELEASE } & LlamaServerVersion
 
-export function capabilitiesJson(facts: { chip?: string; llama: EngineLlamaFacts; version?: string }): Record<string, unknown> {
+function capabilitiesJson(facts: { chip?: string; llama: EngineLlamaFacts; version?: string }): Record<string, unknown> {
   return {
     schema: 1,
     engine: ENGINE_SERVED_BY,
@@ -68,7 +68,7 @@ function modelsText(root: string): string {
   return `${rows.join('\n')}\n`
 }
 
-export async function engineCapabilities(io: EngineServerIo = {}): Promise<{ stdout: string; stderr: string; code: number }> {
+async function engineCapabilities(io: EngineServerIo = {}): Promise<{ stdout: string; stderr: string; code: number }> {
   const llama = await readLlamaFacts(io)
   const stderr = llama.found ? '' : `warning: ${llama.refused !== undefined ? `${llama.refused}; ` : 'llama.cpp is not installed; '}/model installs release ${LLAMACPP_RELEASE.build} into ${llama.runtime}\n`
   const chip = cpuModelWords()

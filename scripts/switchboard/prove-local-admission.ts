@@ -116,7 +116,7 @@ section('§5 a server that came up after the last probe is found at the next adm
   check("a never-probed process with no server answering still refuses 'unreachable:local' — after a real probe, not instead of one", !ghost.ok && ghost.reason === 'unreachable:local', `${JSON.stringify(ghost)} — validateWorkerModelChoice (src/screen/concourse-model/workerModels.ts) must still refuse unreachable:local after a real probe finds no server`)
 }
 
-section("§6 the daemon's order: the provider record was derived while no server answered; a server Mercury starts later is admissible at the next birth (New Session after /tensorfold serves) — the record is re-derived once per forced refresh, never on every validate")
+section("§6 the daemon's order: the provider record was derived while no server answered; a server Mercury starts later is admissible at the next birth (New Session after /model serves) — the record is re-derived once per forced refresh, never on every validate")
 {
   __resetLocalDiscoveryForTest()
   process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'

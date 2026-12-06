@@ -26,7 +26,7 @@ const server = createServer((req, res) => {
   let value: unknown
   if (kind === 'llamacpp' && url === '/props') value = { default_generation_settings: { n_ctx: 262144 }, modalities: vision === undefined ? {} : { vision } }
   if (kind === 'llamacpp' && url === '/v1/models') value = { data: [{ id: 'fixture', meta: {} }] }
-  if (kind === 'ollama' && url === '/api/tags') value = { models: [{ name: 'fixture' }] }
+  if (kind === 'ollama' && url === '/api/tags') value = { models: [{ name: 'fixture', digest: 'f1x7ure0d1ge5' }] }
   if (kind === 'ollama' && url === '/api/version') value = { version: 'fixture' }
   if (kind === 'ollama' && url === '/api/ps') value = { models: [] }
   if (kind === 'ollama' && url === '/api/show') value = vision === undefined ? {} : { capabilities: ['completion', ...(vision ? ['vision'] : [])] }

@@ -210,7 +210,7 @@ const mount = async (model: string, element?: React.ReactNode) => {
   await flush()
   return { seen: () => stripAnsi(output), clear: () => { output = '' }, unmount: () => instance.unmount(), rerender: () => store.setState(state => ({ ...state, effortValue: 'high' })), send: (keys: string) => { input.push(keys); stdin.emit('readable') } }
 }
-const ENGINE_HEADING = /│ [▸▾] TENSORFOLD(?: HOST)? · /
+const ENGINE_HEADING = /│ [▸▾] LOCAL MODELS · /
 const live = (frame: string, name: string): boolean => new RegExp(`│ (?:❯ | {2})(?:❯ )?${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s{2,}\\S`).test(frame)
 const setKeys = (spec: Family): void => {
   for (const key of KEYS) delete process.env[key]

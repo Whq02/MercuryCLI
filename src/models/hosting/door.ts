@@ -5,7 +5,7 @@ import { heavyWeights, hostShortStorageWords } from './costs.js'
 import { HOST_VENDORS, vendorKey, vendorLabel, vendorSetup, vendorStorage, vendorKeyNotice, type HostVendorId } from './vendors/client.js'
 import { vendorKeyRows } from './vendorKeys.js'
 import { HOST_VENDOR_INFO } from './vendors/vendor.js'
-import { bankRowWords, bankState, weightsLine } from './bank.js'
+import { bankRowWords, bankState, bytesWords, forgetBankEntry, shortFolder, unservedBankEntries, weightsLine } from './bank.js'
 import { BANK_KEYS, type BankActionKind } from './fastLoad.js'
 import { LLM_HOST_SEARCH_MIN_CHARS, LLM_HOST_WORDS } from '../../commands/llmhost/words.js'
 import { getFocusedSessionConnector } from '../../engine/connector/focusedConnector.js'
@@ -453,6 +453,19 @@ async function modelDoor(ask: Ask, emit: Emit, signal: AbortSignal, deps: ModelD
           focus = { vendor, recipe, ...(choice.startsWith('watch:') ? { watch: true } : {}) }
           title = modelTitle(recipe)
           break
+        }
+        if (choice.startsWith('unserved:')) {
+          const entry = unservedBankEntries().find(row => row.name === choice.slice(9))
+          landing = choice
+          if (!entry) continue
+          const held = shortFolder(entry.path) + ' · ' + bytesWords(entry.bytes)
+          const answer = await ask({ step: 'door-bank-unserved', title: entry.name, found: held, willRun: 'No recipe of this release serves these weights. Forgetting takes them off the Bank’s list; the folder stays on the drive.', rows: [{ value: 'forget', label: 'Forget · the folder stays on the drive' }, { value: 'cancel', label: 'Keep it listed' }] })
+          if (answer === 'forget') {
+            forgetBankEntry(entry.key)
+            landing = 'heading:host:bank'
+            notice = entry.name + ' is off the Bank’s list · ' + held + ' stays on the drive'
+          }
+          continue
         }
         if (choice.startsWith('banked:')) {
           const recipe = currentHostRecipes().find(row => row.id === choice.slice(7))

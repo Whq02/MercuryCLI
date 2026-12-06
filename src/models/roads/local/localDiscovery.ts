@@ -4,7 +4,7 @@ import { bumpCatalogueEpoch } from '../catalogueEpoch.js'
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
 import { localFetch } from './localFetch.js'
 import { getUserAgent } from '../requestHeaders.js'
-import type { LocalServerKind } from '../openaicompat/compatWire.js'
+import { ollamaTagRows, type LocalServerKind } from '../openaicompat/compatWire.js'
 import { kvGeometryOf, type KvGeometry } from '../../local-server/localServerMemory.js'
 import { resolveLocalApiKey } from './localApiKey.js'
 import { rememberedServerTargets } from '../../local-setup/ggufServers.js'
@@ -133,16 +133,6 @@ export function localProbeTargets(
   return targets
 }
 
-
-function probeRoot(url: string): string {
-  try {
-    const parsed = new URL(url)
-    return `${parsed.protocol}//${parsed.host}`
-  } catch {
-    return url
-  }
-}
-
 async function probeJson(
   url: string,
   io: LocalDiscoveryIo,
@@ -205,16 +195,15 @@ function ollamaServedMap(psBody: unknown): Map<string, OllamaServed> {
   return served
 }
 
-export async function probeOllama(root: string, io: LocalDiscoveryIo): Promise<LocalServerRecord | undefined> {
-  const tags = rec(await probeJson(`${root}/api/tags`, io))
-  if (!tags || !Array.isArray(tags.models)) return undefined
+export async function probeOllama(root: string, io: LocalDiscoveryIo, prefetched?: { tags: unknown }): Promise<LocalServerRecord | undefined> {
+  const listed = ollamaTagRows(prefetched ? prefetched.tags : await probeJson(`${root}/api/tags`, io))
+  if (!listed) return undefined
   const [versionBody, psBody] = await Promise.all([
     probeJson(`${root}/api/version`, io),
     probeJson(`${root}/api/ps`, io),
   ])
   const version = str(rec(versionBody)?.version)
   const served = ollamaServedMap(psBody)
-  const listed = (tags.models as unknown[]).map(rec).filter((m): m is Record<string, unknown> => m !== undefined)
   const baseUrl = `${root}/v1`
   const models = await Promise.all(
     listed.slice(0, OLLAMA_SHOW_BOUND).map(async (m): Promise<LocalModelRecord | undefined> => {
@@ -501,8 +490,11 @@ export async function probeOpenaiCompatible(root: string, io: LocalDiscoveryIo):
 
 async function probeTarget(target: { kind: LocalServerKind; root: string }, io: LocalDiscoveryIo): Promise<LocalServerRecord | undefined> {
   switch (target.kind) {
-    case 'ollama':
-      return probeOllama(target.root, io)
+    case 'ollama': {
+      const tags = await probeJson(`${target.root}/api/tags`, io)
+      if (tags === undefined) return undefined
+      return ollamaTagRows(tags) ? probeOllama(target.root, io, { tags }) : probeOpenaiCompatible(target.root, io)
+    }
     case 'lmstudio':
       return probeLmStudio(target.root, io)
     case 'vllm':

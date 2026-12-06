@@ -72,7 +72,7 @@ for (const [columns, rows] of [[60, 20], [63, 20], [66, 20], [70, 20], [80, 24],
   resetOverlayStackForTests()
   initializeSurfaceRoute(ROOT_CHAT_ROUTE)
   claimModelPickerPopup()
-  const choices = columns === 63 ? models.map((model, index) => ({ ...model, name: index === 0 ? 'Model Alpha' : 'Model Beta', tensorfold: { keys: {}, card: () => [], state: { text: 'current', tone: 'faint' as const } } })) : models
+  const choices = columns === 63 ? models.map((model, index) => ({ ...model, name: index === 0 ? 'Model Alpha' : 'Model Beta', engine: { keys: {}, card: () => [], state: { text: 'current', tone: 'faint' as const } } })) : models
   const modal = h(ModelPickerPopupLease, null, h(MercuryModelPicker, { models: choices, current: models[0]!.id, ctxPct: null, topGroup: group, onClose: () => {} }))
   const tree = h(App, { initialState: getDefaultAppState(), getFpsMetrics: () => undefined, children: h(KeybindingSetup, null, h(FullscreenLayout, { scrollable: h(Text, null, 'the conversation'), bottom: h(Box, { height: 4 }, h(Text, null, 'the composer')), modal })) })
   const scene = await mountOffscreen(tree, columns!, rows!)
@@ -90,7 +90,7 @@ for (const [columns, rows] of [[60, 20], [63, 20], [66, 20], [70, 20], [80, 24],
     else check(`${columns}x${rows}: an id its row cannot hold keeps its start and its end around one ellipsis, so two ids of one family read apart`, /\svendor\/\S*…\S*gamma\s/.test(third) && /\svendor\/\S*…\S*delta\s/.test(fourth), `${third.trim()}\n${fourth.trim()}; a cut id begins with its own start and keeps the end that tells it from its sibling: check pickerIdText in src/models/facts/modelPickerGroups.ts and idAndState in src/screen/model-picker/renderLine.tsx`)
     check(`${columns}x${rows}: no id is cut at its start`, [first, second, third, fourth].every(row => !/\s…\S/.test(row)), `${[first, second, third, fourth].map(row => row.trim()).join('\n')}; an id never begins with the ellipsis: check pickerIdText in src/models/facts/modelPickerGroups.ts`)
     if (columns === 60) check('60x20: clipped ids keep distinct model tails', first.includes('…') && first.includes('alpha') && second.includes('…') && second.includes('beta'), `${first}\n${second}; two cut ids of one family keep the ends that tell them apart: ${CUT_HINT}`)
-    if (columns === 63) check('63x20: TensorFold keeps the original alias budget at its rounding boundary', first.includes('Model Alpha') && second.includes('Model Beta'), `${first}\n${second}; the alias width at this width lost its budget: check pickerColumns in src/models/facts/modelPickerGroups.ts and the alias cell in src/screen/model-picker/renderLine.tsx`)
+    if (columns === 63) check('63x20: an engine row keeps the original alias budget at its rounding boundary', first.includes('Model Alpha') && second.includes('Model Beta'), `${first}\n${second}; the alias width at this width lost its budget: check pickerColumns in src/models/facts/modelPickerGroups.ts and the alias cell in src/screen/model-picker/renderLine.tsx`)
   } finally { scene.unmount() }
 }
 const dated = [

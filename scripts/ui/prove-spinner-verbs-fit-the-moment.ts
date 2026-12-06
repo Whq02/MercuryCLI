@@ -59,7 +59,7 @@ function poolFor(hip: string | undefined, desertOn: string | undefined): string[
   else process.env.MERCURY_HIP = hip
   if (desertOn === undefined) delete process.env.MERCURY_DESERT_VERBS
   else process.env.MERCURY_DESERT_VERBS = desertOn
-  const pool = verbs.getSpinnerVerbs({ tensorfold: false }).filter(verb => verb !== USER_VERB)
+  const pool = verbs.getSpinnerVerbs().filter(verb => verb !== USER_VERB)
   delete process.env.MERCURY_HIP
   delete process.env.MERCURY_DESERT_VERBS
   return pool
@@ -101,7 +101,7 @@ console.log('§1 the words — one data file, read through the product: the 699 
 
 console.log('\n§2 the pick — two draws in three from the lists of the moment, the third from the general pool with the any list in it; no verb again within 48 draws')
 const DRAWS = 3000
-const draw = (count: number, tags: readonly Tag[]): string[] => Array.from({ length: count }, () => verbs.sampleSpinnerVerb(undefined, { tensorfold: false }, tags))
+const draw = (count: number, tags: readonly Tag[]): string[] => Array.from({ length: count }, () => verbs.sampleSpinnerVerb(undefined, tags))
 const repeatsWithin = (drawn: readonly string[], window: number): number => drawn.filter((verb, at) => drawn.slice(Math.max(0, at - window), at).includes(verb)).length
 {
   const plain = draw(DRAWS, [])

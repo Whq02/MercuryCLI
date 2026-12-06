@@ -213,7 +213,7 @@ console.log('\n── A6 a chat on a local model nothing serves: the screen\'s o
   process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
   const UNSERVED = 'local/qwen3.5-2b'
   const NEVER = `${UNSERVED} is not being served — start a local server, or set MERCURY_LOCAL_BASE_URL · /model chooses another`
-  const AGAIN = `${UNSERVED} is not being served — /tensorfold serves it again · /model chooses another`
+  const AGAIN = `${UNSERVED} is not being served — /model serves it again · /model chooses another`
   const seats = new FakeRoster()
   const unservedDir = join(SCRATCH, 'daemon-unserved')
   mkdirSync(unservedDir, { recursive: true })
@@ -225,10 +225,10 @@ console.log('\n── A6 a chat on a local model nothing serves: the screen\'s o
   check('A6 the screen\'s own chat is admitted on that model', chat.ok && chat.modelId === UNSERVED, JSON.stringify(chat), 'makeConcourseAdmitHandler in src/daemon/concourse-workers/concourseWorkers.ts must admit the screen chat (by operator, bornBlank) on an unserved local model')
   check('A6 its note names the model and the two ways on, in the words of a machine that never served it', chat.ok && chat.note === NEVER, chat.ok ? String(chat.note) : chat.error, 'fix the unserved-model note the admission returns; see makeConcourseAdmitHandler in src/daemon/concourse-workers/concourseWorkers.ts')
   check('A6 one runner is registered for it, on that model, and nothing else is started', seats.registered.length === 1 && chat.ok && modelOf(chat.runnerId) === UNSERVED, `${seats.registered.length} registered: ${chat.ok ? modelOf(chat.runnerId) : ''}`, 'the admission must register exactly one runner on the requested model; see makeConcourseAdmitHandler in src/daemon/concourse-workers/concourseWorkers.ts')
-  mkdirSync(join(SCRATCH, 'home', 'local-setup'), { recursive: true })
-  writeFileSync(join(SCRATCH, 'home', 'local-setup', 'tensorfold-hosts.json'), JSON.stringify({ version: 1, hosts: [], ports: [], windows: { 'mlx-community/qwen3.5-2b-mlx-4bit': 32768 } }))
+  mkdirSync(join(SCRATCH, 'home', 'local-engine'), { recursive: true })
+  writeFileSync(join(SCRATCH, 'home', 'local-engine', 'remembered.json'), JSON.stringify({ version: 1, ports: [], windows: { 'unsloth/qwen3.5-2b-gguf': 32768 } }))
   const again = await admitUnserved({ workspaceDir: mkrepo('ws-unserved-again'), isolation: 'shared', bornBlank: true, modelKey: UNSERVED, by: 'operator:screen' })
-  check('A6 where Mercury\'s engine has served that model on this machine the note names /tensorfold', again.ok && again.note === AGAIN, again.ok ? String(again.note) : again.error, 'fix the note for a model the tensorfold engine served before; see makeConcourseAdmitHandler in src/daemon/concourse-workers/concourseWorkers.ts')
+  check('A6 where Mercury\'s engine has served that model on this machine the note says /model serves it again', again.ok && again.note === AGAIN, again.ok ? String(again.note) : again.error, 'fix the note for a model Mercury\'s engine served before (localModelNotServedNote in src/daemon/concourse-workers/admitModel.ts); see makeConcourseAdmitHandler in src/daemon/concourse-workers/concourseWorkers.ts')
   const held = seats.registered.length
   for (const [who, by] of [['an asker that is no screen', 'session:a-crew-lead'], ['an admission that names no asker', undefined]] as const) {
     const other = await admitUnserved({ workspaceDir: mkrepo(`ws-unserved-${by === undefined ? 'unnamed' : 'crew'}`), isolation: 'shared', modelKey: UNSERVED, ...(by !== undefined ? { by } : {}) })

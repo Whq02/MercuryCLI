@@ -25,7 +25,7 @@ const check = (label: string, cond: boolean, detail = ''): void => {
 
 const BUDGET = 94
 
-const tips = await getRelevantTips({ theme: 'dark', tensorfold: { installed: false, serving: false, pairedHost: false, helperEnabled: false } })
+const tips = await getRelevantTips({ theme: 'dark', helperEnabled: false })
 check('fresh-config read yields the catalogue (≥ 20 tips)', tips.length >= 20, String(tips.length))
 
 const roster = new Set<string>()
@@ -111,14 +111,14 @@ check('on a fresh config the scheduler picks the first lesson', selectTipWithLon
 check("the depth comes last (skills · powershell are the tail)", order[order.length - 1] === 'skills-location', order.slice(-2).join(','))
 
 
-const localAndTensorFoldTips = await getRelevantTips({
+const localTips = await getRelevantTips({
   theme: 'dark',
-  model: 'local/qwen3.8-27b',
+  model: 'local/qwen3.5-4b',
   localServersCount: 1,
   llmHostConfigured: true,
-  tensorfold: { installed: true, serving: true, pairedHost: true, helperEnabled: false },
+  helperEnabled: false,
 })
-const activeIds = new Set(localAndTensorFoldTips.map(t => t.id))
+const activeIds = new Set(localTips.map(t => t.id))
 const expectedLocalIds = [
   'local-window-fit',
   'local-prompt-cache',
@@ -126,23 +126,21 @@ const expectedLocalIds = [
   'local-health-usage',
   'llmhost-pod-billing',
   'llmhost-register-model',
-]
-const expectedTensorFoldIds = [
-  'tensorfold-picker-groups',
-  'tensorfold-enter-serve',
-  'tensorfold-window-arrows',
-  'tensorfold-lan-pair',
-  'tensorfold-helper-model',
-  'tensorfold-effort-cache',
+  'helper-model',
 ]
 check(
-  'local and TensorFold context tips stay quiet on a fresh cloud session',
-  [...expectedLocalIds, ...expectedTensorFoldIds].every(id => !ids.has(id)),
+  'local context tips stay quiet on a fresh cloud session',
+  expectedLocalIds.every(id => !ids.has(id)),
 )
 check(
-  'local and TensorFold tips activate when their context facts hold',
-  [...expectedLocalIds, ...expectedTensorFoldIds].every(id => activeIds.has(id)),
-  [...expectedLocalIds, ...expectedTensorFoldIds].filter(id => !activeIds.has(id)).join(', '),
+  'local tips activate when their context facts hold',
+  expectedLocalIds.every(id => activeIds.has(id)),
+  expectedLocalIds.filter(id => !activeIds.has(id)).join(', '),
+)
+const helperOnTips = await getRelevantTips({ theme: 'dark', model: 'local/qwen3.5-4b', localServersCount: 1, helperEnabled: true })
+check(
+  'the helper-model tip shows on a local session while the helper is off, and steps aside once it is on',
+  activeIds.has('helper-model') && !helperOnTips.some(tip => tip.id === 'helper-model'),
 )
 const discoveredOnlyTips = await getRelevantTips({
   theme: 'dark',
@@ -155,7 +153,7 @@ check(
   discoveredOnlyIds.has('local-discovery-picker') && !discoveredOnlyIds.has('localsetup-sources'),
 )
 
-const contextTipPool = [...localAndTensorFoldTips, ...discoveredOnlyTips].filter(t => !ids.has(t.id))
+const contextTipPool = [...localTips, ...discoveredOnlyTips].filter(t => !ids.has(t.id))
 const seenContextIds = new Set<string>()
 for (const tip of contextTipPool) {
   if (seenContextIds.has(tip.id)) continue

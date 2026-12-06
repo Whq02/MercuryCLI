@@ -122,7 +122,7 @@ async function play(request: Answered): Promise<{ row: string; ended: boolean }>
   })()
   const moments: Array<{ at: number; run: () => void }> = [{ at: request.answersAt, run: () => answer(new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } })) }]
   if (request.commentEvery !== null) {
-    const first = request.server === 'tensorfold' ? request.answersAt : request.commentEvery
+    const first = request.server === 'mercury' ? request.answersAt : request.commentEvery
     for (let at = first; at < request.firstTokenAt; at += request.commentEvery) moments.push({ at, run: () => stream.enqueue(COMMENT_LINE) })
   }
   moments.push({
@@ -149,16 +149,16 @@ const remembered = (wire: string): string => JSON.stringify(pace.rememberedLocal
 const paceOf = (wire: string): number | null => pace.rememberedLocalPace(wire)?.paceTokensPerSec ?? null
 
 const BOX = 'qwen3.5-4b'
-const ENGINE = { wire: BOX, server: 'tensorfold' as const, answersAt: 30_547, commentEvery: 30_000 }
+const ENGINE = { wire: BOX, server: 'mercury' as const, answersAt: 30_547, commentEvery: 30_000 }
 
 try {
   section('S0 controls: a sample whose response arrives with its first token (hold on the parent too)')
   {
     const held = await play({ wire: 'held-headers', server: 'vllm', cold: true, estimate: 60_000, answersAt: 114_000, commentEvery: null, firstTokenAt: 114_000, prompt: 60_013, cached: 8_192, written: 20 })
     check('a server that answers only with its first token: 60,013 prompt tokens less 8,192 held, over 114 s, is remembered as 454.6 tokens a second', held.ended && paceOf('held-headers') === 454.6, remembered('held-headers'))
-    const quick = await play({ wire: 'engine-quick', server: 'tensorfold', cold: true, estimate: 9_000, answersAt: 20_000, commentEvery: 30_000, firstTokenAt: 20_000, prompt: 9_000, cached: 0, written: 20 })
+    const quick = await play({ wire: 'engine-quick', server: 'mercury', cold: true, estimate: 9_000, answersAt: 20_000, commentEvery: 30_000, firstTokenAt: 20_000, prompt: 9_000, cached: 0, written: 20 })
     check('Mercury’s engine reading a prompt in 20 s, before any comment line: 9,000 tokens are remembered as 450 a second', quick.ended && paceOf('engine-quick') === 450, remembered('engine-quick'))
-    const hit = await play({ wire: 'engine-hit', server: 'tensorfold', cold: true, estimate: 9_000, answersAt: 1_200, commentEvery: 30_000, firstTokenAt: 1_200, prompt: 9_000, cached: 0, written: 20 })
+    const hit = await play({ wire: 'engine-hit', server: 'mercury', cold: true, estimate: 9_000, answersAt: 1_200, commentEvery: 30_000, firstTokenAt: 1_200, prompt: 9_000, cached: 0, written: 20 })
     check('a first token under five seconds records nothing', hit.ended && pace.rememberedLocalPace('engine-hit') === null, remembered('engine-hit'))
     check('the fixture’s first comment line is the box’s: 6,457 and 2,872 tokens over 30.547 s each blend to its stored 152.7', Math.round(((Math.round((6_457 / 30.547) * 10) / 10 + 2_872 / 30.547) / 2) * 10) / 10 === 152.7)
   }
@@ -193,9 +193,9 @@ try {
 
   section('S4 the rows the box read next')
   {
-    const secondFold = rowOf({ wire: BOX, server: 'tensorfold', cold: false, estimate: 19_730 })
+    const secondFold = rowOf({ wire: BOX, server: 'mercury', cold: false, estimate: 19_730 })
     check('the second fold’s request (the box read 1m 52s; its engine was still reading after 19 m 18 s)', secondFold === 'waiting for the first byte from local/qwen3.5-4b — expected in about 14m 15s', secondFold)
-    const nextSession = rowOf({ wire: BOX, server: 'tensorfold', cold: true, estimate: 6_240 })
+    const nextSession = rowOf({ wire: BOX, server: 'mercury', cold: true, estimate: 6_240 })
     check('a new session’s first prompt (the box read 1m and waited 5 m 42 s)', nextSession === 'ingesting a 6k-token prompt on local/qwen3.5-4b — first byte expected in about 6m 30s', nextSession)
   }
 
@@ -208,7 +208,7 @@ try {
   section('S6 a pace file written before the first token was the sample’s time')
   {
     const OLD = 'qwen3.5-4b-kept'
-    const kept = { wire: OLD, server: 'tensorfold' as const, cold: true, estimate: 6_240 }
+    const kept = { wire: OLD, server: 'mercury' as const, cold: true, estimate: 6_240 }
     writeFileSync(pace.localPaceStorePath(), `${JSON.stringify({ version: 1, models: { [OLD]: { paceTokensPerSec: 152.7, samples: 2, lastPromptTokens: 6_048, updatedAtMs: 1 }, 'another-model': { paceTokensPerSec: 300, samples: 9, updatedAtMs: 1 } } }, null, 2)}\n`)
     pace.__resetLocalPaceForTest()
     check('a file of the first version is not read: nothing is remembered from it', pace.rememberedLocalPace(OLD) === null && pace.rememberedLocalPace('another-model') === null, `${remembered(OLD)} ${remembered('another-model')}`)

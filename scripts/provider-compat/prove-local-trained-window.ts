@@ -16,7 +16,7 @@ const server = Bun.serve({
   hostname: '127.0.0.1', port: 0,
   async fetch(request: Request) {
     const path = new URL(request.url).pathname
-    if (path === '/api/tags') return Response.json({ models: [{ name: id, size: 6_000_000_000 }] })
+    if (path === '/api/tags') return Response.json({ models: [{ name: id, size: 6_000_000_000, digest: 'f1x7ure0d1ge5' }] })
     if (path === '/api/version') return Response.json({ version: 'fixture' })
     if (path === '/api/show') return Response.json({ model_info: info, capabilities: ['completion', 'tools', 'thinking'] })
     if (path === '/api/ps') return Response.json({ models: [{ name: id, context_length: served }] })
