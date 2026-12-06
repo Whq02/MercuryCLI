@@ -1,7 +1,7 @@
 import { homedir } from 'node:os'
 import { ggufOnDisk, hfCacheRoot } from '../hfCache.js'
 import { ENGINE_SERVED_BY, ENGINE_SPEAKER, LLAMACPP_RELEASE, engineVersionLine, llamaCppWords } from './identity.js'
-import { LlamaInstallError, installLlamaServer, llamaRuntimeBin, namedLlamaServer, resolveLlamaServer, type LlamaServerVersion } from './llama.js'
+import { LlamaInstallError, installLlamaServer, llamaRuntimeBin, namedLlamaServer, resolveLlamaServer, type LlamaRefusal, type LlamaServerVersion } from './llama.js'
 import { ENGINE_CHECKPOINTS, engineGgufOf, type EngineGpu } from './models.js'
 import { GgufPullError, pullGguf } from './pull.js'
 import { ENGINE_LINE_NEEDS, ServeRefusal, parseServeArgs, runServe } from './serve.js'
@@ -21,7 +21,7 @@ type EngineServerIo = {
 
 const USAGE = 'usage: mercury --local-engine --version | models [--json] | pull REPO | serve MODEL [flags] | install'
 
-export type EngineLlamaFacts = { found: boolean; binary?: string; pinned?: boolean; refused?: string; gpu?: EngineGpu; runtime: string; release: typeof LLAMACPP_RELEASE } & LlamaServerVersion
+export type EngineLlamaFacts = { found: boolean; binary?: string; pinned?: boolean; refused?: string; refusals?: readonly LlamaRefusal[]; gpu?: EngineGpu; runtime: string; release: typeof LLAMACPP_RELEASE } & LlamaServerVersion
 
 export async function readLlamaFacts(io: EngineServerIo = {}): Promise<EngineLlamaFacts> {
   const env = io.env ?? hostEnv()

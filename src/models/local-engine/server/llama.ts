@@ -37,7 +37,12 @@ function llamaServerCandidates(io: LlamaIo = {}): string[] {
   return [...new Set(dirs.map(dir => join(dir, name)))]
 }
 
-type LlamaResolution = { found: true; binary: string; pinned: boolean; gpu?: EngineGpu } & LlamaServerVersion | { found: false; refused?: string }
+export type LlamaRefusal = { binary: string; words: string; old: boolean }
+type LlamaResolution = { found: true; binary: string; pinned: boolean; gpu?: EngineGpu } & LlamaServerVersion | { found: false; refused?: string; refusals?: readonly LlamaRefusal[] }
+
+export function llamaRefusalWords(refusals: readonly LlamaRefusal[]): string {
+  return `${refusals.map(row => row.words).join('; ')}${refusals.some(row => row.old) ? `; Mercury's engine needs llama.cpp b${LLAMACPP_BUILD_FLOOR} or newer` : ''}`
+}
 export type LlamaNeed = { flag: string; word?: string }
 
 function llamaLacks(help: string, needs: readonly LlamaNeed[]): string[] {
@@ -78,8 +83,7 @@ export async function resolveLlamaServer(io: LlamaIo & { needs: readonly LlamaNe
   const exists = io.exists ?? executable
   const env = io.env ?? hostEnv()
   const runtime = llamaRuntimeBin(io.home ?? homedir())
-  const refusals: string[] = []
-  let old = false
+  const refusals: LlamaRefusal[] = []
   for (const binary of llamaServerCandidates(io).filter(exists)) {
     const version = await readLlamaServerVersion(binary, env)
     const standing = llamaStanding(version)
@@ -89,10 +93,9 @@ export async function resolveLlamaServer(io: LlamaIo & { needs: readonly LlamaNe
       const gpu = await readLlamaGpu(binary, env)
       return { found: true, binary, pinned: binary.startsWith(runtime) && standing === 'pin', ...version, ...(gpu !== undefined ? { gpu } : {}) }
     }
-    old ||= standing === 'old'
-    refusals.push(standing === 'old' ? `${binary} is build ${version.build}` : help!.code !== 0 && lacks.length === io.needs.length ? `${binary} ${notStartingWords(help!, '--help')}` : `${binary} does not take ${lacks.join(', ')}, which Mercury's engine passes`)
+    refusals.push({ binary, old: standing === 'old', words: standing === 'old' ? `${binary} is build ${version.build}` : help!.code !== 0 && lacks.length === io.needs.length ? `${binary} ${notStartingWords(help!, '--help')}` : `${binary} does not take ${lacks.join(', ')}, which Mercury's engine passes` })
   }
-  return { found: false, ...(refusals.length > 0 ? { refused: `${refusals.join('; ')}${old ? `; Mercury's engine needs llama.cpp b${LLAMACPP_BUILD_FLOOR} or newer` : ''}` } : {}) }
+  return { found: false, ...(refusals.length > 0 ? { refused: llamaRefusalWords(refusals), refusals } : {}) }
 }
 
 export function llamaGlibcWords(short: LlamaGlibcShort, release: string = `llama.cpp ${LLAMACPP_RELEASE.build}`): string {

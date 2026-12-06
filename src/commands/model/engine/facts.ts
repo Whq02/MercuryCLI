@@ -107,7 +107,7 @@ export async function readEngineFacts(io: FactsIo = {}, acts: Readonly<Record<st
     platform,
     engine,
     machine,
-    install: await llamaCppInstallPlan(engine, { platform, ...(io.arch !== undefined ? { arch: io.arch } : {}), ...(io.home !== undefined ? { home: io.home } : {}), ...(io.drivers !== undefined ? { drivers: io.drivers } : {}), ...(io.glibc !== undefined ? { glibc: io.glibc } : {}) }),
+    install: await llamaCppInstallPlan(engine, { platform, ...(io.arch !== undefined ? { arch: io.arch } : {}), ...(io.home !== undefined ? { home: io.home } : {}), ...(io.env !== undefined ? { env: io.env } : {}), ...(io.drivers !== undefined ? { drivers: io.drivers } : {}), ...(io.glibc !== undefined ? { glibc: io.glibc } : {}) }),
     rows,
     served,
     ownPorts: [...own, ...outside.map(row => row.port)],
@@ -180,7 +180,7 @@ export function enginePickerFactsOf(facts: EngineFacts): EnginePickerFacts {
     facts.install === null
       ? undefined
       : facts.install.kind === 'fetch'
-        ? { commands: facts.install.commands, ...(installing?.kind === 'installing' ? { state: 'installing' as const, ...(installing.line !== undefined ? { progress: installing.line } : {}) } : {}) }
+        ? { commands: facts.install.commands, ...(facts.install.replaces !== undefined ? { replaces: facts.install.replaces } : {}), ...(installing?.kind === 'installing' ? { state: 'installing' as const, ...(installing.line !== undefined ? { progress: installing.line } : {}) } : {}) }
         : { state: 'unavailable', commands: [], needs: facts.install.needs }
   const best = bestEngineFit(facts.rows)
   return {

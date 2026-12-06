@@ -19,7 +19,7 @@ export type EngineRowAct =
   | { phase: 'starting'; seconds?: number }
   | { phase: 'refused'; line: string; window?: number; asked?: number; strip?: string }
 
-type EngineInstallFacts = { state?: 'installing' | 'unavailable'; commands: readonly string[]; progress?: string; needs?: string }
+type EngineInstallFacts = { state?: 'installing' | 'unavailable'; commands: readonly string[]; progress?: string; needs?: string; replaces?: string }
 type EnginePortNote = { port: number; taken: number; by: string }
 
 export type EnginePickerFacts = {
@@ -310,7 +310,7 @@ function installChoice(install: EngineInstallFacts): ModelChoice {
       card: width =>
         unavailable
           ? kv('needs', install.needs ?? '', width, 'secondary')
-          : [...willRun(install.commands, width, installing ? '◐' : undefined), ...(installing && install.progress !== undefined ? kv('fetch', install.progress, width, 'secondary') : [])],
+          : [...(install.replaces !== undefined ? kv('replaces', install.replaces, width, 'amber') : []), ...willRun(install.commands, width, installing ? '◐' : undefined), ...(installing && install.progress !== undefined ? kv('fetch', install.progress, width, 'secondary') : [])],
       keys: installing ? { legend: ['esc closes, it keeps installing'] } : unavailable ? {} : { enter: { words: '↵ install', act: { kind: 'install' } } },
     },
   }

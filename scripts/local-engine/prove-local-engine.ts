@@ -2,7 +2,7 @@
 import '../lib/hermetic.ts'
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { createServer as createNetServer } from 'node:net'
 import { join } from 'node:path'
@@ -563,6 +563,26 @@ section('install: the pinned archive fetched, its size and sha256 verified befor
   const macLines: string[] = []
   const mac = await serverLlama.installLlamaServer({ platform: 'darwin', arch: 'arm64', home: macWorld.home, env: macWorld.env, fetchImpl: (async () => new Response(tarBytes)) as typeof fetch, asset: tarAsset, onLine: line => macLines.push(line) })
   check('on Apple silicon the same verb unpacks the pinned tar.gz into the same folder, strips its top folder, leaves no archive behind, keeps the llama-server that stood there under its build and commit, runs llama-server --version and reads its build', mac.binary === join(macWorld.runtimeBin, 'llama-server') && mac.build === pinnedBuild && existsSync(join(macWorld.runtimeBin, 'libllama.dylib')) && !existsSync(join(macWorld.runtimeBin, pinnedTar.name)) && readFileSync(join(macWorld.runtimeBin, 'llama-server.b1-184f653'), 'utf8') === versionScript('1', '184f653') && macLines.at(-1) === `unpacked into ${macWorld.runtimeBin}`, JSON.stringify({ mac, macLines }))
+  {
+    const oldWorld = worldWithLlama('engine-install-old', { pinned: false, gguf: false, env: { PATH: '/usr/bin:/bin' } })
+    const oldServer = join(oldWorld.runtimeBin, 'llama-server')
+    const elsewhere = join(oldWorld.root, 'elsewhere')
+    mkdirSync(elsewhere, { recursive: true })
+    writeFileSync(join(elsewhere, 'llama-server'), versionScript('11700', '1234567'), { mode: 0o755 })
+    const planOf = async (path: string): Promise<Awaited<ReturnType<typeof install.llamaCppInstallPlan>>> => install.llamaCppInstallPlan(await engine.findLocalEngine({ env: { ...oldWorld.env, PATH: path }, home: oldWorld.home, platform: 'darwin' }), { platform: 'darwin', arch: 'arm64', home: oldWorld.home, env: { ...oldWorld.env, PATH: path } })
+    const overNothing = await planOf('/usr/bin:/bin')
+    writeFileSync(oldServer, versionScript('11800', 'abcdef0'), { mode: 0o755 })
+    const overOld = await planOf('/usr/bin:/bin')
+    const said = `${oldServer} is build 11800; Mercury's engine needs llama.cpp b11829 or newer · ↵ replaces it · its llama-server alone is kept, as llama-server.b11800-abcdef0`
+    check("with an older llama-server in Mercury's own folder the install row says what is there, in the refusal's own words, that ↵ replaces it, and what is kept of it: the llama-server alone, under its build and commit", overOld?.kind === 'fetch' && overOld.replaces === said, JSON.stringify(overOld))
+    rmSync(oldServer)
+    const onPathOnly = await planOf(`${elsewhere}:/usr/bin:/bin`)
+    check("an older llama-server that is only on PATH is not in the folder the install writes, so the row claims to replace nothing; and an empty folder says nothing of the kind", onPathOnly?.kind === 'fetch' && onPathOnly.replaces === undefined && overNothing?.kind === 'fetch' && overNothing.replaces === undefined, JSON.stringify({ onPathOnly, overNothing }))
+    writeFileSync(oldServer, versionScript('11800', 'abcdef0'), { mode: 0o755 })
+    const oldBytes = tarballOf(oldWorld.root, `llama-${identity.LLAMACPP_RELEASE.build}`, { 'llama-server': pinnedScript, 'libllama.dylib': 'dylib' })
+    await serverLlama.installLlamaServer({ platform: 'darwin', arch: 'arm64', home: oldWorld.home, env: oldWorld.env, fetchImpl: (async () => new Response(oldBytes)) as typeof fetch, asset: fileOf(pinnedTar.name, 'http://fixture/llama-old.tar.gz', oldBytes) })
+    check('and ↵ keeps exactly what the row said: that one file, under that name, with its own bytes', readFileSync(join(oldWorld.runtimeBin, 'llama-server.b11800-abcdef0'), 'utf8') === versionScript('11800', 'abcdef0') && readFileSync(oldServer, 'utf8') === pinnedScript, readdirSync(oldWorld.runtimeBin).join(' '))
+  }
   const gompWorld = worldWithLlama('engine-install-gomp', { pinned: false, gguf: false })
   const loaderLine = 'llama-server: error while loading shared libraries: libgomp.so.1: cannot open shared object file: No such file or directory'
   const gompBytes = tarballOf(gompWorld.root, `llama-${identity.LLAMACPP_RELEASE.build}`, { 'llama-server': `#!/bin/sh\necho "${loaderLine}" >&2\nexit 127\n` })

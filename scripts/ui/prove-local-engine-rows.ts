@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
@@ -53,7 +53,7 @@ const LLAMA_FOUND = { found: true, binary: join(RUNTIME, 'llama-server'), pinned
 const LLAMA_ABSENT = { found: false, runtime: RUNTIME, release: LLAMA_FOUND.release, words: 'llama.cpp' } as const
 const ENTRY = '/dist/local-engine.mjs'
 
-async function factsFor(next: { ramGib?: number; platform?: NodeJS.Platform; arch?: string; card?: { driver: string; computeCap: number }; glibc?: string; llama?: typeof LLAMA_FOUND | typeof LLAMA_ABSENT; served?: Served[]; acts?: Parameters<typeof facts.readEngineFacts>[1]; discovered?: Parameters<typeof facts.readEngineFacts>[0] extends infer Io ? Io extends { localModels?: () => infer R } ? R : never : never } = {}): Promise<EngineFacts> {
+async function factsFor(next: { ramGib?: number; platform?: NodeJS.Platform; arch?: string; card?: { driver: string; computeCap: number }; glibc?: string; llama?: typeof LLAMA_FOUND | (typeof LLAMA_ABSENT & { refused?: string; refusals?: { binary: string; words: string; old: boolean }[] }); served?: Served[]; acts?: Parameters<typeof facts.readEngineFacts>[1]; discovered?: Parameters<typeof facts.readEngineFacts>[0] extends infer Io ? Io extends { localModels?: () => infer R } ? R : never : never } = {}): Promise<EngineFacts> {
   const platform = next.platform ?? 'darwin'
   return facts.readEngineFacts(
     {
@@ -295,6 +295,16 @@ section('§5 llama.cpp absent: the install row stands first where Mercury instal
   mac.m.push(KEY.enter)
   await settle(100)
   check('↵ asks the road to install', mac.acts.length === 1 && mac.acts[0]!.kind === 'install')
+  check('with nothing in the folder the card names nothing to replace', !flat(mac.m).includes('replaces'), flat(mac.m))
+  mkdirSync(RUNTIME, { recursive: true })
+  const oldServer = join(RUNTIME, 'llama-server')
+  writeFileSync(oldServer, '#!/bin/sh\necho "version: 1.0.0 (build 11800, commit abcdef0)" >&2\n', { mode: 0o755 })
+  const refusals = [{ binary: oldServer, words: `${oldServer} is build 11800`, old: true }]
+  const over = await open(await factsFor({ llama: { ...LLAMA_ABSENT, refused: `${oldServer} is build 11800; Mercury's engine needs llama.cpp b11829 or newer`, refusals } }), 'claude-opus-5-5')
+  rmSync(oldServer)
+  await walkTo(over.m, 'install llama.cpp')
+  check("over an older llama-server in Mercury's folder the card says what is there, that ↵ replaces it, and that the llama-server alone is kept under its build and commit", says(over.m, `replaces  ${oldServer} is build 11800; Mercury's engine needs llama.cpp b11829 or newer · ↵ replaces it · its llama-server alone is kept, as llama-server.b11800-abcdef0`) && flat(over.m).includes('will run  mercury --local-engine install') && footer(over.m).includes('↵ install'), flat(over.m))
+  over.m.unmount()
   await walkTo(mac.m, 'Qwen3.5 4B')
   check('a model row then says ↵ installs first, and lists the install before the pull', footer(mac.m).includes('↵ install, pull, serve and switch') && flat(mac.m).indexOf('mercury --local-engine install') < flat(mac.m).indexOf('mercury --local-engine pull'), footer(mac.m))
   mac.m.unmount()

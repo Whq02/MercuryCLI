@@ -1,34 +1,36 @@
 import { spawn } from 'node:child_process'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
 import { ENGINE_COMMAND_WORDS, engineCommand, type LocalEngine } from './engine.js'
 import { LLAMACPP_RELEASE, LLAMACPP_RUNTIME_BIN, llamaReleaseFiles, type GraphicsDrivers } from './server/identity.js'
-import { llamaGlibcWords, pickLlamaRelease } from './server/llama.js'
+import { keptLlamaServer, llamaGlibcWords, llamaRefusalWords, pickLlamaRelease } from './server/llama.js'
 import { homeDisplayPath } from '../../platform/host-os/paths.js'
 
 export type LlamaCppInstallPlan =
-  | { kind: 'fetch'; entry: string; archive: string; commands: string[]; found: string }
-  | { kind: 'needs-llamacpp'; needs: string; found: string }
+  | { kind: 'fetch'; entry: string; archive: string; commands: string[]; replaces?: string }
+  | { kind: 'needs-llamacpp'; needs: string }
 
 export const LLAMACPP_INSTALL_WORDS = `llama.cpp release ${LLAMACPP_RELEASE.build} · checksum verified`
 
-export async function llamaCppInstallPlan(engine: Pick<LocalEngine, 'entry' | 'llamacpp'>, io: { platform?: NodeJS.Platform; arch?: string; home?: string; drivers?: () => Promise<GraphicsDrivers>; glibc?: () => Promise<string | undefined> } = {}): Promise<LlamaCppInstallPlan | null> {
+export async function llamaCppInstallPlan(engine: Pick<LocalEngine, 'entry' | 'llamacpp'>, io: { platform?: NodeJS.Platform; arch?: string; home?: string; env?: NodeJS.ProcessEnv; drivers?: () => Promise<GraphicsDrivers>; glibc?: () => Promise<string | undefined> } = {}): Promise<LlamaCppInstallPlan | null> {
   if (engine.llamacpp.found) return null
   const { asset, short } = await pickLlamaRelease(io)
   if (asset === undefined) {
     const where = `on PATH, or in ${join(io.home ?? homedir(), ...LLAMACPP_RUNTIME_BIN)}`
     const needs = short !== undefined ? `a llama-server built from the tag ${LLAMACPP_RELEASE.build} ${where} · ${llamaGlibcWords(short)}` : `a llama-server ${where}`
-    return { kind: 'needs-llamacpp', needs: `${needs} · then /model again`, found: engine.llamacpp.refused ?? 'llama.cpp not installed' }
+    return { kind: 'needs-llamacpp', needs: `${needs} · then /model again` }
   }
   const files = llamaReleaseFiles(asset)
   const megabytes = (files.reduce((sum, file) => sum + file.bytes, 0) / 1e6).toFixed(0)
+  const there = engine.llamacpp.refusals?.find(row => row.binary.startsWith(engine.llamacpp.runtime))
+  const keep = there === undefined ? undefined : await keptLlamaServer(io)
   return {
     kind: 'fetch',
     entry: engine.entry,
     archive: asset.name,
     commands: [`${ENGINE_COMMAND_WORDS} install`, `fetches ${files.map(file => file.name).join(' and ')} (${megabytes} MB) from github.com/ggml-org/llama.cpp · sha256 ${files.map(file => `${file.sha256.slice(0, 12)}…`).join(' and ')} · into ${homeDisplayPath(LLAMACPP_RUNTIME_BIN, io.platform ?? process.platform)}`],
-    found: `llama.cpp not installed · release ${LLAMACPP_RELEASE.build} (${megabytes} MB) · ↵ installs it`,
+    ...(there !== undefined && keep !== undefined ? { replaces: `${llamaRefusalWords([there])} · ↵ replaces it · its llama-server alone is kept, as ${basename(keep.kept)}` } : {}),
   }
 }
 
