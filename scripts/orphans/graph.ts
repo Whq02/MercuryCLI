@@ -3,6 +3,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import ts from 'typescript'
+import { BUNDLE_ENTRIES } from '../build/bundleEntries.ts'
 
 export const GRAPH_ROOT = join(import.meta.dir, '..', '..')
 const SRC = join(GRAPH_ROOT, 'src')
@@ -164,6 +165,12 @@ const BUILD = join(GRAPH_ROOT, 'build.ts')
 const GENERATED_ASSETS = join(GRAPH_ROOT, 'scripts', 'gate', 'generated-assets.tsv')
 const TEACH = 'or teach readBuildEntrypoints in scripts/orphans/graph.ts the new form'
 
+const entryPath = (node: ts.Expression): string | undefined => {
+  if (ts.isStringLiteralLike(node)) return node.text
+  if (!ts.isPropertyAccessExpression(node) || !ts.isIdentifier(node.expression) || node.expression.text !== 'BUNDLE_ENTRIES') return undefined
+  return Object.hasOwn(BUNDLE_ENTRIES, node.name.text) ? BUNDLE_ENTRIES[node.name.text as keyof typeof BUNDLE_ENTRIES] : undefined
+}
+
 function propertyName(property: ts.ObjectLiteralElementLike): string | undefined {
   const name = property.name
   if (name === undefined) return undefined
@@ -192,10 +199,11 @@ export function readBuildEntrypoints(): string[] {
       for (const el of property.initializer.elements) {
         const args = ts.isCallExpression(el) && ts.isIdentifier(el.expression) && el.expression.text === 'resolve' ? el.arguments : undefined
         const [base, path] = args !== undefined && args.length === 2 ? args : []
-        if (!base || !path || !ts.isIdentifier(base) || !(base.text in bases) || !ts.isStringLiteralLike(path)) {
-          return stop(el, `the reachability reader cannot read this entrypoint; write it as resolve(SRC, '<path>') or resolve(ROOT, '<path>') in build.ts, ${TEACH}`)
+        const named = path === undefined ? undefined : entryPath(path)
+        if (!base || named === undefined || !ts.isIdentifier(base) || !(base.text in bases)) {
+          return stop(el, `the reachability reader cannot read this entrypoint; write it as resolve(SRC, '<path>'), resolve(ROOT, '<path>') or resolve(ROOT, BUNDLE_ENTRIES.<key>) with a key scripts/build/bundleEntries.ts holds, in build.ts, ${TEACH}`)
         }
-        const file = join(bases[base.text]!, path.text)
+        const file = join(bases[base.text]!, named)
         if (!file.startsWith(SRC + '/') || !existsSync(file) || !statSync(file).isFile()) {
           return stop(el, `this entrypoint names no file under src (${file.slice(GRAPH_ROOT.length + 1)}); name the file the build bundles, or take the build out of build.ts`)
         }
