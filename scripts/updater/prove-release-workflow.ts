@@ -44,7 +44,7 @@ const release = readFileSync(join(ROOT, '.github', 'workflows', 'private-release
 const suiteSteps = [...release.matchAll(/bash (scripts\/[A-Za-z0-9_-]+\/run-all\.sh)/g)].map(m => m[1]!)
 check('private-release names at least the build + substrate suites', suiteSteps.includes('scripts/build/run-all.sh') && suiteSteps.includes('scripts/substrate/run-all.sh'), suiteSteps.join(', '))
 check('every suite step in private-release resolves to a run-all.sh on disk', suiteSteps.every(s => existsSync(join(ROOT, s))), suiteSteps.filter(s => !existsSync(join(ROOT, s))).join(', '))
-type Step = { name?: string; run?: string; env?: Record<string, string> }
+type Step = { name?: string; uses?: string; with?: Record<string, unknown>; run?: string; env?: Record<string, string> }
 type Job = { needs?: string | string[]; if?: string; 'continue-on-error'?: boolean; outputs?: Record<string, string>; strategy?: { matrix?: { include?: Array<Record<string, string>> } }; steps?: Step[] }
 const graph = parse(release) as { jobs: Record<string, Job> }
 const needsOf = (job: string): string[] => [graph.jobs[job]?.needs ?? []].flat()
@@ -77,6 +77,12 @@ check(
   'the legacy-extractor probe runs in one job of its own after package, unable to fail the run, and no job waits for it',
   probeJobs.length === 1 && probeJob !== 'package' && upstream(probeJob).has('package') && graph.jobs[probeJob]?.['continue-on-error'] === true && Object.keys(graph.jobs).every(job => !upstream(job).has(probeJob)),
   `jobs that hold it: ${probeJobs.join(', ') || '(none)'}; jobs that wait for it: ${Object.keys(graph.jobs).filter(job => upstream(job).has(probeJob)).join(', ') || 'none'}`,
+)
+const archiveUploads = Object.values(graph.jobs).flatMap(job => job.steps ?? []).filter(step => step.uses?.startsWith('actions/upload-artifact@') === true && String(step.with?.name ?? '').startsWith('mercury-'))
+check(
+  'every upload of a signed archive keeps its artifact three days, so an archive of a tree whose later job goes red does not stand for the repository default',
+  archiveUploads.length > 0 && archiveUploads.every(step => step.with?.['retention-days'] === 3),
+  archiveUploads.map(step => `${String(step.with?.name)}: ${String(step.with?.['retention-days'] ?? 'the repository default')}`).join('; ') || 'no mercury-* upload',
 )
 check('private-release runs the packager for each target it publishes', release.includes('node scripts/release/package.mjs --target ${{ matrix.target }}'))
 check('private-release runs the bridge gate (previous shipped reader consumes the candidate)', release.includes('scripts/updater/prove-release-bridge.ts'))

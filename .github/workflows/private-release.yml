@@ -411,6 +411,7 @@ jobs:
             release-out/*.tar.gz
             release-out/*.zip
             release-out/*.sig
+          retention-days: 3
           if-no-files-found: error
 
   legacy-extractor:
