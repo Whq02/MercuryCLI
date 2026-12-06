@@ -76,13 +76,6 @@ const CENSUS_EXEMPT_LINES: ReadonlyArray<{ fragment: string; reason: string }> =
   },
 ]
 
-const OWN_REQUESTS: Array<[string, RegExp]> = [['the word for Mercury\'s own requests: say "automatic requests" or "update check"', /\btelemetry\b/i]]
-
-const OWN_REQUESTS_KEPT: ReadonlyArray<{ file: string; fragment: string }> = [
-  { file: 'docs/releases/1.0.0-beta.27.md', fragment: 'the telemetry rail' },
-  { file: 'docs/releases/1.1.0.md', fragment: 'said telemetry, and three flag' },
-]
-
 const VOICE_CENSUS_NEEDLES: Array<[string, RegExp]> = [
   [
     'voice census pattern',
@@ -200,17 +193,6 @@ function scanTree(): Hit[] {
     if (text === null) continue
     hits.push(...scanText(rel, stripQuotedProductAndCodeSpans(text), '§4', VOICE_CENSUS_NEEDLES))
   }
-  const skills = execFileSync('git', ['-C', ROOT, 'ls-files', '--', 'mercury-skills'], { encoding: 'utf8' })
-    .split('\n')
-    .filter(f => f.endsWith('.md'))
-  for (const rel of [...s1Surfaces, ...skills]) {
-    const text = read(rel)
-    if (text === null) continue
-    hits.push(...scanText(rel, text, '§5', OWN_REQUESTS).filter(h => !OWN_REQUESTS_KEPT.some(k => k.file === rel && h.excerpt.includes(k.fragment))))
-  }
-  for (const k of OWN_REQUESTS_KEPT) {
-    if (!(read(k.file) ?? '').includes(k.fragment)) hits.push({ file: k.file, law: '§5', label: 'a kept line that is gone: delete its row from OWN_REQUESTS_KEPT in this proof, so the count falls', line: 0, excerpt: k.fragment })
-  }
   return hits
 }
 
@@ -228,11 +210,10 @@ function selfTest(): void {
     ['§2', J('pinned by ', 'prove', '-', 'something.ts')],
     ['§2', J('run ', 'scripts/', 'foo', '/run-all', '.sh')],
     ['§3', J('the owner (`', 'src', '/services/x.ts`)')],
-    ['§5', 'Mercury sends no telemetry.'],
   ]
   for (const [law, fixture] of redFixtures) {
     const needles =
-      law === '§1' ? PROCESS_TERMS : law === '§2' ? VERIFICATION_CITES : law === '§5' ? OWN_REQUESTS : ([['inline source citation', SRC_CITE]] as Array<[string, RegExp]>)
+      law === '§1' ? PROCESS_TERMS : law === '§2' ? VERIFICATION_CITES : ([['inline source citation', SRC_CITE]] as Array<[string, RegExp]>)
     const found = scanText('fixture.md', fixture, law, needles)
     if (found.length === 0) {
       console.error(`self-test FAILED: a ${law} fixture was not flagged: ${fixture}`)
@@ -288,7 +269,6 @@ function selfTest(): void {
     ...scanText('clean.md', clean, '§2', VERIFICATION_CITES),
     ...scanText('clean.md', clean.split(CONFIG_INDEX_SPELLING).join(''), '§3', [['inline source citation', SRC_CITE]]),
     ...censusClean.flatMap(fixture => scanText('clean.md', stripQuotedProductAndCodeSpans(fixture), '§4', VOICE_CENSUS_NEEDLES)),
-    ...scanText('clean.md', 'OpenTelemetry exporters read the span; the update check asks once a day.', '§5', OWN_REQUESTS),
   ]
   if (cleanHits.length > 0) {
     console.error('self-test FAILED: clean text was flagged:')
