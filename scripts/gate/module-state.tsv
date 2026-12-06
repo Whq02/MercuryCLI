@@ -665,7 +665,6 @@ src/daemon/switchboard-capacity/capacityCheck.ts	lastSampledAt	process	module	ti
 src/daemon/switchboard-capacity/capacityCheck.ts	memorySampleMemo	process	module	5s TTL memo of host OS available memory reading
 src/daemon/switchboard-capacity/capacityCheck.ts	pendingMemorySample	process	module	in-flight dedupe promise for async host memory sample
 src/daemon/switchboard-capacity/capacityCheck.ts	pendingSample	process	module	in-flight dedupe promise for background host seat reading refresh
-src/daemon/switchboard-capacity/capacityCheck.ts	sampleTtlOverrideMs	test	module	test-only sample window override mutated solely by _setSampleTtlForTesting
 src/daemon/switchboard-capacity/capacityCheck.ts	sampler	test	module	test-only memory sampler stand-in mutated solely by _setMemorySamplerForTesting
 src/daemon/switchboard/backgroundLaunch.ts	BACKGROUND_LAUNCH_MENU_ROW	process	module	Load-time table with no local writer
 src/daemon/switchboard/bootBirthFacts.ts	facts	process	module	single interactive terminal frontend boot and next-session launch handoff record

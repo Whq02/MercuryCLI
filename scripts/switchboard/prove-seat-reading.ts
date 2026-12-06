@@ -18,8 +18,6 @@ const wait = (ms: number): Promise<void> => new Promise(r => setTimeout(r, ms))
 const { enableConfigs } = await import('../../src/platform/settings/config.ts')
 enableConfigs()
 const cap = await import('../../src/daemon/switchboard-capacity/capacityCheck.ts')
-const TTL_MS = 1_000
-cap._setSampleTtlForTesting(TTL_MS)
 
 const GB = 2 ** 30
 const MB = 2 ** 20
@@ -102,17 +100,17 @@ const COST = cap.SEAT_COST_BYTES[cap.SEAT_COST_KIND]
   const inside = cap.heldMachineSeatReading()
   check('R3 an ask inside the sample window re-reads the held mark (no new sample)', inside === 3 && taken === 1, `${inside} · samples taken ${taken}`)
   answer = COST * 6
-  await wait(TTL_MS + 100)
+  await wait(5_100)
   const rise = cap.heldMachineSeatReading()
   check('R3 a fresh ask under MORE available memory raises the reading (six)', rise === 6 && taken === 2, `${rise} · samples taken ${taken}`)
   answer = COST * 1
-  await wait(TTL_MS + 100)
+  await wait(5_100)
   const held = cap.heldMachineSeatReading()
   const facts = cap.heldMachineSeatFacts()
   check('R3 a fresh ask under LESS available memory never lowers the reading — six stands', held === 6 && taken === 3, `${held} · samples taken ${taken}`)
   check('R3 the held facts keep the inputs of the reading that stands (six costs), not the lower sample', facts.sample !== null && facts.sample.availableBytes === COST * 6, JSON.stringify(facts.sample))
   answer = COST * 9
-  await wait(TTL_MS + 100)
+  await wait(5_100)
   const raised = cap.heldMachineSeatReading()
   check('R3 a later ask under MORE memory raises it again (nine)', raised === 9, String(raised))
   cap._setMemorySamplerForTesting(null)
@@ -129,7 +127,7 @@ const COST = cap.SEAT_COST_BYTES[cap.SEAT_COST_KIND]
   check('R3b the daemon primes the reading asynchronously before its roster exists (one sample, four seats)', primed.seats === 4 && taken === 1, `${primed.seats} · samples taken ${taken}`)
   const release = cap.serveHeldReadingFromBackground()
   answer = COST * 7
-  await wait(TTL_MS + 100)
+  await wait(5_100)
   const takenBefore = taken
   const lapsed = cap.heldMachineSeatReading()
   check('R3b an ask after the window lapses answers the HELD reading at once — no sample is taken on the asking thread', lapsed === 4 && taken === takenBefore, `${lapsed} · samples taken ${taken}`)
@@ -137,19 +135,18 @@ const COST = cap.SEAT_COST_BYTES[cap.SEAT_COST_KIND]
   const refreshed = cap.heldMachineSeatReading()
   check('R3b the refresh ran behind the ask and the next ask reads the raised mark (seven)', refreshed === 7 && taken === takenBefore + 1, `${refreshed} · samples taken ${taken}`)
   answer = COST * 2
-  await wait(TTL_MS + 100)
+  await wait(5_100)
   cap.heldMachineSeatReading()
   await wait(20)
   const stillHeld = cap.heldMachineSeatReading()
   check('R3b the high-water law holds on the background road too (seven stands under less memory)', stillHeld === 7, String(stillHeld))
   release()
   answer = COST * 11
-  await wait(TTL_MS + 100)
+  await wait(5_100)
   const foreground = cap.heldMachineSeatReading()
   check('R3b once the background service is released, a lapsed ask samples on the asking thread again (eleven)', foreground === 11, String(foreground))
   cap._setMemorySamplerForTesting(null)
 }
-cap._setSampleTtlForTesting(null)
 
 {
   const words = cap.seatReadingInputsWords({ cores: 8, availableBytes: 3.1 * GB, read: 'vm_stat', sampledAt: 0 })
