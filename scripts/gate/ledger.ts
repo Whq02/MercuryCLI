@@ -231,14 +231,14 @@ function findVerdict(q: EligibilityQuery = {}): EligibilityResult {
 
 type CarryResult =
   | { carried: true; base: GateLedgerRow; moved: string[]; suites: Array<{ suite: string; runId: string | null }>; codeTree: string }
-  | { carried: false; reason: string; codeTree: string }
+  | { carried: false; reason: string; owed: string[]; codeTree: string }
 
 const suitesAt = (rev: string): string[] =>
   git(['ls-tree', '-r', '--name-only', rev, '--', 'scripts']).split('\n').flatMap(line => /^scripts\/([^/]+)\/run-all\.sh$/.exec(line)?.[1] ?? [])
 
 export async function carryVerdict(rev = 'HEAD'): Promise<CarryResult> {
   const codeTree = computeCodeTree(rev, LEDGER_SCHEMA)
-  const refuse = (reason: string): CarryResult => ({ carried: false, reason, codeTree })
+  const refuse = (reason: string, owed: string[] = []): CarryResult => ({ carried: false, reason, owed, codeTree })
   const target = git(['rev-parse', rev]).trim()
   if (target !== git(['rev-parse', 'HEAD']).trim()) return refuse('a carry plans with the watch lines of the checked-out tree: check out the tip first')
   const dirty = git(['status', '--porcelain']).split('\n').filter(Boolean).map(line => line.slice(3))
@@ -291,7 +291,7 @@ export async function carryVerdict(rev = 'HEAD'): Promise<CarryResult> {
   const fresh = hosted.filter(r => r.codeTree === codeTree && r.lockfileDigest === lockfile)
   const suites = [...new Set([...plan.suites, ...behind])].sort().map(suite => ({ suite, row: fresh.findLast(r => r.shardResults.some(shard => shard.name === suite && shard.status === 'success')) }))
   const owed = suites.filter(entry => entry.row === undefined).map(entry => entry.suite)
-  if (owed.length > 0) return refuse(`${from} carries but for ${owed.length} suite(s) the moved files reach, read on this tree: ${owed.join(' ')}`)
+  if (owed.length > 0) return refuse(`${from} carries but for ${owed.length} suite(s) the moved files reach, read on this tree: ${owed.join(' ')}`, owed)
   return { carried: true, base, moved, suites: suites.map(entry => ({ suite: entry.suite, runId: entry.row?.runId ?? null })), codeTree }
 }
 
@@ -451,11 +451,13 @@ if (import.meta.main) {
 
     if (cmd === 'carry') {
       const res = await carryVerdict(arg('rev') ?? 'HEAD')
+      const say = process.argv.includes('--owed') ? console.error : console.log
       if (res.carried) {
-        console.log(`✅ carried: hosted verdict ${res.base.runId ?? '(local)'} at ${res.base.commit.slice(0, 12)} · ${res.moved.length} moved file(s) · ${res.suites.length === 0 ? 'no suite reached' : res.suites.map(entry => `${entry.suite} (${entry.runId ?? 'local'})`).join(', ')} · codeTree ${res.codeTree.slice(0, 12)}`)
+        say(`✅ carried: hosted verdict ${res.base.runId ?? '(local)'} at ${res.base.commit.slice(0, 12)} · ${res.moved.length} moved file(s) · ${res.suites.length === 0 ? 'no suite reached' : res.suites.map(entry => `${entry.suite} (${entry.runId ?? 'local'})`).join(', ')} · codeTree ${res.codeTree.slice(0, 12)}`)
         process.exit(0)
       }
-      console.log(`❌ not carried: ${res.reason} · codeTree ${res.codeTree.slice(0, 12)}`)
+      say(`❌ not carried: ${res.reason} · codeTree ${res.codeTree.slice(0, 12)}`)
+      if (process.argv.includes('--owed')) console.log(res.owed.join(' '))
       process.exit(1)
     }
 
