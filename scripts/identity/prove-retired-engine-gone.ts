@@ -74,7 +74,7 @@ section('§2 the retired command, probe kind, model, flags and recipe take the r
 
   const flags = await import('../../src/platform/substrate/flagRegistry.ts')
   const known = Object.keys(RETIRED_ENGINE_ENV).filter(name => flags.getFlagSpec(name) !== undefined)
-  check('the retired flags are in no registry row, so nothing reads their values', known.length === 0, 'FLAG_REGISTRY in src/platform/substrate/flagRegistry.ts and its rows under src/platform/substrate/flags: remove the row', known.join(', '))
+  check('the retired flags are in no registry row, so nothing reads their values', known.length === 0, 'getFlagSpec finds a row for the name in FLAG_REGISTRY: remove that row', known.join(', '))
 
   const recipesFile = await import('../../src/models/hosting/recipesFile.ts')
   const { HOST_RECIPES } = await import('../../src/models/hosting/recipes.ts')
@@ -88,6 +88,10 @@ section('§2 the retired command, probe kind, model, flags and recipe take the r
   const dropped: string[] = []
   const current = recipesFile.currentHostRecipes({ onDrop: (index, reason) => dropped.push(`${index}: ${reason}`) })
   check('a fetched recipes file a release ago cached, newer than the shipped one and holding a row of the retired engine: that row is dropped, every other row is read', current.length === HOST_RECIPES.length && !current.some(recipe => recipe.id === RETIRED_ENGINE_POD_RECIPE.id) && dropped.length === 1 && dropped[0]!.startsWith('0: engine: '), 'parseHostRecipesDocument in src/models/hosting/recipesFile.ts drops a row hostRecipeSchema refuses and keeps the rest', JSON.stringify({ rows: current.length, dropped }))
+  writeFileSync(recipesFile.hostRecipesCachePath(), JSON.stringify({ checkedAt: Date.now(), url: 'https://example.invalid/recipes.json', document: { version: recipesFile.HOST_RECIPES_FILE_VERSION - 1, publishedAt: '2026-11-04', recipes: [RETIRED_ENGINE_POD_RECIPE, ...HOST_RECIPES] } }))
+  const older: string[] = []
+  const shipped = recipesFile.currentHostRecipes({ onDrop: (index, reason) => older.push(`${index}: ${reason}`) })
+  check("the catalogue the last release fetched, older than the shipped file, is not read at all: its row of the retired engine does not come back", shipped.length === HOST_RECIPES.length && !shipped.some(recipe => recipe.id === RETIRED_ENGINE_POD_RECIPE.id) && older.length === 0, 'catalogueHostRecipes in src/models/hosting/recipesFile.ts ignores a cached document whose version is not above HOST_RECIPES_FILE_VERSION: the shipped file goes out under a version above the last published one', JSON.stringify({ rows: shipped.length, older }))
 }
 
 rmSync(HOME, { recursive: true, force: true })
