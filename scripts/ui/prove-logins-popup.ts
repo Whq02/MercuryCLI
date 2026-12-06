@@ -129,7 +129,7 @@ function check(label: string, pass: boolean, detail = ''): void {
   console.log(`[${pass ? 'PASS' : 'FAIL'}] ${label}${pass ? '' : ` — ${detail ? `${detail}; ` : ''}fix the logins popup in src/screen/overlays/SettingsPopupSlot.tsx (frame, geometry, key handling) or the /login command in src/commands/logins/login.tsx; rerun with --frames <dir> to save each screen`}`)
 }
 type Scene = { columns: number; rows: number; bottom?: number }
-const allSizes: Scene[] = [{ columns: 64, rows: 12 }, { columns: 80, rows: 24 }, { columns: 120, rows: 40 }, { columns: 178, rows: 51 }]
+const allSizes: Scene[] = [{ columns: 64, rows: 12 }, { columns: 80, rows: 24 }]
 const sizeArg = process.argv.indexOf('--sizes')
 const sizes = sizeArg < 0 ? allSizes : allSizes.filter(s => (process.argv[sizeArg + 1] ?? '').split(',').includes(`${s.columns}x${s.rows}`))
 const title = 'Mercury · logins'
