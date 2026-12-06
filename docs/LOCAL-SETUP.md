@@ -7,13 +7,18 @@ keys move, Enter acts on the row under the cursor, `→` and `←` fold a group,
 typing searches. Escape clears a search, then keeps your current model and
 closes.
 
-The line above the groups is this machine: its memory, the share models may use
-(on a Mac, Metal's working-set limit; on Linux with an NVIDIA GPU, that GPU's
-memory; elsewhere, all of it), what is free now, the newest llama.cpp found and
-whether Ollama is installed. A fit Mercury works out from the file is measured
-against that share; the other fits keep the share they had before (three
-quarters of a Mac's memory). What is free at the moment never changes a fit,
-and a row that does not fit says what it was measured against.
+The line above the groups is this machine: its memory, the share models may use,
+what is free now, the newest llama.cpp found and whether Ollama is installed.
+On a Mac the share is Metal's working-set limit. Elsewhere it is the memory of
+the device the llama.cpp found serves on, by that llama.cpp's own list of
+devices: a graphics card less a tenth of its memory (1 GiB at most), or all the
+memory where it lists no card or no llama.cpp is found. A file larger than that
+share reads `does not fit` before anything is asked; off the Mac with no
+llama.cpp found, no file is refused for its size until one is. A fit Mercury
+works out from the file is measured against that share; the other fits keep the
+share they had before (three quarters of a Mac's memory). What is free at the
+moment never changes a fit, and a row that does not fit says what it was
+measured against.
 
 - **RUNNING HERE**: models a server on this machine is serving now. Enter on a
   row proves it with one turn and selects it; on a server `/localsetup` started,

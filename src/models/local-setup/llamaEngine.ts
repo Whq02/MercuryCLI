@@ -4,22 +4,24 @@ import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
 import { errorMessage, isENOENT } from '../../platform/errors/errors.js'
 import { logError } from '../../platform/logs/errorLog.js'
-import { executableName } from '../../platform/host-os/programs.js'
+import { executableName, hostOsFamily } from '../../platform/host-os/programs.js'
 import { compareGgufWithEngine } from '../hosting/ggufHeader.js'
 import { bytesWords } from '../hosting/bank.js'
 import { LLAMACPP_BUILD_FLOOR, LLAMACPP_RELEASE, LLAMACPP_RUNTIME_BIN, llamaBuildStated, llamaCppWords, llamaReleaseFiles, llamaStanding, type LlamaReleaseAsset } from '../local-engine/server/identity.js'
-import { fetchLlamaRelease, keptLlamaServer, LlamaInstallError, llamaServerStartsOutcome } from '../local-engine/server/llama.js'
-import type { GgufHeader } from './ggufFit.js'
+import { fetchLlamaRelease, keptLlamaServer, llamaGpuOf, LlamaInstallError, llamaServerStartsOutcome } from '../local-engine/server/llama.js'
+import type { EngineGpu } from '../local-engine/server/models.js'
+import type { GgufHeader, GgufMachine } from './ggufFit.js'
 import { resolveSetupIo } from './setupIo.js'
 import type { SetupIo } from './setupTypes.js'
 
-export interface LlamaEngine { path: string; where: 'named' | 'mercury' | 'path' | 'homebrew'; build?: number; commit?: string; flags: ReadonlySet<string>; unstartable?: string }
+export interface LlamaEngine { path: string; where: 'named' | 'mercury' | 'path' | 'homebrew'; build?: number; commit?: string; flags: ReadonlySet<string>; card?: EngineGpu; unstartable?: string }
 type LlamaVerdict = ReturnType<typeof compareGgufWithEngine>
 interface LlamaJudged { engine: LlamaEngine; verdict: LlamaVerdict }
 interface LlamaChoice { known?: LlamaJudged; unchecked: LlamaJudged[]; refused: LlamaJudged[] }
 export interface LlamaFetched { engine: LlamaEngine; kept?: string }
 const LLAMA_ENGINE_WHERE_WORDS: Readonly<Record<LlamaEngine['where'], string>> = { named: 'the llama-server you named', mercury: "Mercury's own folder", path: 'PATH', homebrew: 'Homebrew' }
 export const LLAMA_SLEEP_FLAG = '--sleep-idle-seconds'
+const LLAMA_DEVICES_FLAG = '--list-devices'
 
 const named = (): string => join(getMercuryHome(), 'local-setup', 'llama-server.json')
 
@@ -73,7 +75,10 @@ async function readLlamaEngine(path: string, where: LlamaEngine['where'], seam: 
     return unstartable === undefined ? undefined : { path, where, flags: new Set(), unstartable }
   }
   const help = await io.exec(path, [...(seam.serverArgs ?? []), '--help'], { timeoutMs: 15_000 })
-  const engine: LlamaEngine = { path, where, ...said, flags: llamaFlagsOf(help.stdout + '\n' + help.stderr) }
+  const flags = llamaFlagsOf(help.stdout + '\n' + help.stderr)
+  const devices = hostOsFamily(io.platform) !== 'darwin' && flags.has(LLAMA_DEVICES_FLAG) ? await io.exec(path, [...(seam.serverArgs ?? []), LLAMA_DEVICES_FLAG], { timeoutMs: 15_000 }) : undefined
+  const card = devices !== undefined ? llamaGpuOf(devices.stdout + '\n' + devices.stderr) : undefined
+  const engine: LlamaEngine = { path, where, ...said, flags, ...(card !== undefined ? { card } : {}) }
   read.set(key, engine)
   return engine
 }
@@ -139,6 +144,14 @@ export function llamaEngineFor(engines: readonly LlamaEngine[], headers: readonl
   const judged: LlamaJudged[] = engines.map(engine => ({ engine, verdict: engine.unstartable !== undefined ? { state: 'unknown', words: engine.unstartable } : judgedAt(engine) }))
   const known = judged.find(row => row.verdict.state === 'known')
   return { ...(known !== undefined ? { known } : {}), unchecked: judged.filter(row => row.verdict.state === 'unchecked'), refused: judged.filter(row => row.verdict.state === 'unknown') }
+}
+
+export function llamaDevice(machine: GgufMachine, engine: LlamaEngine): GgufMachine
+export function llamaDevice(machine: GgufMachine, engine: LlamaEngine | undefined): GgufMachine | undefined
+export function llamaDevice(machine: GgufMachine, engine: LlamaEngine | undefined): GgufMachine | undefined {
+  if (machine.system !== true) return machine
+  if (engine === undefined) return undefined
+  return engine.card === undefined ? machine : { limitBytes: engine.card.usableBytes, source: `${engine.card.name}'s memory` }
 }
 
 export function llamaEngineName(engine: LlamaEngine): string {

@@ -18,7 +18,7 @@ import { GGUF_RECOVERY_PAUSES_MS, ggufGaveUpWords, ggufRestartedWords, ggufResta
 import { ggufComputeFault, ggufGpuMemorySaid } from './ggufRecover.js'
 import { availableGgufMemory, GGUF_IDLE_SECONDS, ggufServerPlan, startGgufServer, stopGgufServer, type GgufServerIo } from './ggufServer.js'
 import { ggufServiceOf } from './ggufServers.js'
-import { fetchLlamaEngine, LLAMA_SLEEP_FLAG, llamaEngineCandidates, llamaEngineFor, llamaEngineWords, llamaFetchChoice, llamaFetchWords, llamaPinLoads, nameLlamaServer, type LlamaFetched } from './llamaEngine.js'
+import { fetchLlamaEngine, LLAMA_SLEEP_FLAG, llamaDevice, llamaEngineCandidates, llamaEngineFor, llamaEngineWords, llamaFetchChoice, llamaFetchWords, llamaPinLoads, nameLlamaServer, type LlamaEngine, type LlamaFetched } from './llamaEngine.js'
 import { resolveSetupIo } from './setupIo.js'
 import { pickAndProve } from './setupProve.js'
 import { streamed } from './setupRoad.js'
@@ -137,16 +137,20 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
     }
     const headers = pick.kind === 'hub' ? (pick.model.headers ?? []) : await localGgufHeaders(pick.kind === 'found' ? pick.found.directory : bankModelPath(folder, recipe), recipe.weightFile!, signal)
     if (headers.length === 0) throw new Error('The GGUF header could not be read.')
-    const tooLarge = ggufTooLargeWords(recipe, machine.limitBytes)
-    if (tooLarge !== undefined) {
-      yield line('model', 'failed', tooLarge)
-      yield { type: 'done', reason: 'ended', words: `${ggufRowName(recipe)} does not fit this machine: ${tooLarge}. Choose a smaller file, or free memory.` }
+    let engines = await llamaEngineCandidates(seam)
+    let choice = llamaEngineFor(engines, headers)
+    const tooLargeOn = (serving: LlamaEngine | undefined): ChecklistEvent[] => {
+      const device = llamaDevice(machine, serving)
+      const words = device !== undefined ? ggufTooLargeWords(recipe, device.limitBytes) : undefined
+      return words === undefined ? [] : [line('model', 'failed', words), { type: 'done', reason: 'ended', words: `${ggufRowName(recipe)} does not fit this machine: ${words}. Choose a smaller file, or free memory.` }]
+    }
+    let tooLarge = tooLargeOn(choice.known?.engine)
+    if (tooLarge.length > 0) {
+      yield* tooLarge
       return
     }
     current = 'engine'
     yield line('engine', 'running', waiting.engine)
-    let engines = await llamaEngineCandidates(seam)
-    let choice = llamaEngineFor(engines, headers)
     let said = ''
     let keptAs = ''
     let engine = choice.known?.engine
@@ -193,6 +197,12 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
     }
     const engineWords = choice.known?.engine === engine ? `${llamaEngineWords(engine)} · new enough for this model` : `${llamaEngineWords(engine)} · ${verdict}`
     yield line('engine', 'done', keptAs === '' ? engineWords : `${engineWords} · the one that was there is kept as ${keptAs}`)
+    tooLarge = tooLargeOn(engine)
+    if (tooLarge.length > 0) {
+      yield* tooLarge
+      return
+    }
+    const device = llamaDevice(machine, engine)
     const port = seam.port ?? 8080
     const sleeps = engine.flags.has(LLAMA_SLEEP_FLAG)
     yield line('start', 'waiting', `serves on 127.0.0.1:${port}${sleeps ? ', ' + idleWords : ''}`)
@@ -200,7 +210,7 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
     current = 'model'
     if (pick.kind === 'hub' && !bankState(recipe, folder).banked && ggufOnDisk(recipe, folder) === undefined) {
       const stub = await stubGgufModel({ ...pick.model, recipe }, pick.repo, pick.revision, ggufHubOptions(seam.hubBase, signal), serverSeam)
-      const sized = stub === undefined ? pick.model : await sizeGgufModel(stub.model, folder, engine, machine.limitBytes, serverSeam).finally(stub.clear)
+      const sized = stub === undefined ? pick.model : await sizeGgufModel(stub.model, folder, engine, device.limitBytes, serverSeam).finally(stub.clear)
       signal.throwIfAborted()
       if (ggufChoices(sized).length === 0) {
         yield line('model', 'failed', sized.words)
@@ -245,7 +255,7 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
       yield line('model', 'done', words)
     }
     current = 'window'
-    model = await sizeGgufModel(model, folder, engine, machine.limitBytes, serverSeam)
+    model = await sizeGgufModel(model, folder, engine, device.limitBytes, serverSeam)
     signal.throwIfAborted()
     const choices = ggufChoices(model)
     if (choices.length === 0) {
@@ -255,7 +265,7 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
     }
     const noteOf = (choice: GgufChoice): string => {
       const plan = ggufPlanOf(model, choice)!
-      return `It takes about ${gibWords(plan.takesBytes)} of the ${gibWords(machine.limitBytes)} for models while it works${sleeps && !(ggufLargestFirst(model) && choice.kind === 'today') ? ', and gives the memory back when it sleeps' : ''}.${choice.kind === 'derived' ? ggufRoomWords(choice.option) : ''}`
+      return `It takes about ${gibWords(plan.takesBytes)} of the ${gibWords(device.limitBytes)} for models while it works${sleeps && !(ggufLargestFirst(model) && choice.kind === 'today') ? ', and gives the memory back when it sleeps' : ''}.${choice.kind === 'derived' ? ggufRoomWords(choice.option) : ''}`
     }
     let picked = choices[0]!
     if (choices.length > 1) {
@@ -271,7 +281,7 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
     yield { type: 'note', words: noteOf(picked) }
     current = 'start'
     const spec = await ggufServerPlan(model, folder, serverSeam, picked)
-    const free = await availableGgufMemory(seam).catch(passedOverAs(undefined))
+    const free = engine.card === undefined ? await availableGgufMemory(seam).catch(passedOverAs(undefined)) : undefined
     yield line('start', 'running', free !== undefined && free < plan.needBytes ? roomWords(plan.needBytes, free) : `starting on 127.0.0.1:${port}${idles ? ', ' + idleWords : ''}`)
     let restarts = 0
     let gpuMemory = false

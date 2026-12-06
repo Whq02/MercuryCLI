@@ -18,7 +18,7 @@ import { availableGgufMemory, GGUF_IDLE_SECONDS } from './ggufServer.js'
 import { ggufServiceOf, rememberedServers, rememberServerAddress } from './ggufServers.js'
 import { sizeGgufModel } from './ggufSizing.js'
 import { pickLlamaRelease } from '../local-engine/server/llama.js'
-import { llamaEngineCandidates, llamaEngineFor, llamaEngineName, llamaJudgedBuild, llamaPinLoads, type LlamaEngine } from './llamaEngine.js'
+import { llamaDevice, llamaEngineCandidates, llamaEngineFor, llamaEngineName, llamaJudgedBuild, llamaPinLoads, type LlamaEngine } from './llamaEngine.js'
 import { findOllamaInstall } from './setupInstall.js'
 import { resolveSetupIo } from './setupIo.js'
 
@@ -59,7 +59,7 @@ export async function readSetupMachine(seam: GgufSetupIo = {}): Promise<SetupMac
   const best = engines.filter(engine => engine.unstartable === undefined).sort((a, b) => (llamaJudgedBuild(b) ?? 0) - (llamaJudgedBuild(a) ?? 0))[0]
   const fetches = best === undefined && (seam.release ?? (await pickLlamaRelease({ platform: io.platform }))).asset !== undefined
   const engineWords = best === undefined ? 'no llama.cpp' : llamaEngineName(best)
-  const line = [place(io.platform), gibWords(io.totalMemoryBytes), `${gibWords(machine.limitBytes)} for models`, `${gibWords(available)} free now`, engineWords, ollama.found === 'none' ? 'Ollama not installed' : 'Ollama installed'].join(' · ')
+  const line = [place(io.platform), gibWords(io.totalMemoryBytes), `${gibWords((llamaDevice(machine, best) ?? machine).limitBytes)} for models`, `${gibWords(available)} free now`, engineWords, ollama.found === 'none' ? 'Ollama not installed' : 'Ollama installed'].join(' · ')
   return { line, machine, engines, fetches, ollama: ollama.found !== 'none' }
 }
 
@@ -69,7 +69,8 @@ function ggufRow(id: string, group: SetupGroup, model: GgufModel, act: SetupAct,
   if (ggufDraftHeadOnly(model.headers ?? [])) return undefined
   const name = ggufRowName(model.recipe)
   const sized = ggufFitWords(model)
-  const tooLarge = sized === undefined ? ggufTooLargeWords(model.recipe, setup.machine.limitBytes) : undefined
+  const device = llamaDevice(setup.machine, llamaEngineFor(setup.engines, model.headers ?? []).known?.engine)
+  const tooLarge = sized === undefined && device !== undefined ? ggufTooLargeWords(model.recipe, device.limitBytes) : undefined
   const state = model.error ?? sized ?? tooLarge ?? (setup.fetches && llamaPinLoads(model.headers ?? []) ? SETUP_NO_ENGINE_WORDS : SETUP_UNSIZED_WORDS)
   const fits = model.error === undefined && tooLarge === undefined && (sized === undefined || ggufChoices(model).length > 0)
   const window = sized !== undefined && fits ? ggufPlanOf(model)!.window : undefined
@@ -107,7 +108,7 @@ export async function readSetupBank(setup: SetupMachine, seam: GgufSetupIo = {})
     try {
       const model = await folderGgufModel(recipe, directory, sizing(io), io.signal)
       const engine = llamaEngineFor(setup.engines, model.headers ?? []).known?.engine
-      return engine === undefined ? model : await sizeGgufModel(model, folder, engine, setup.machine.limitBytes, seam, 'kept')
+      return engine === undefined ? model : await sizeGgufModel(model, folder, engine, llamaDevice(setup.machine, engine).limitBytes, seam, 'kept')
     } catch (error) {
       io.signal?.throwIfAborted()
       return failedModel(recipe, error)
