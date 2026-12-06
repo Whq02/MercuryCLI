@@ -591,6 +591,30 @@ try {
     }
   })
 
+  await point('58 · with two llama.cpps whose devices differ, the machine\'s line measures and names the one ↵ takes first, the first in the search\'s order, so the line and the rows under it are about one engine: a CPU build in Mercury\'s folder before a newer card build on PATH, and the other way round', 'the engine named and measured by readSetupMachine in src/models/local-setup/setupList.ts is the first startable one of llamaEngineCandidates, the order llamaEngineFor walks', async () => {
+    const { readSetupMachine, readSetupBank } = await import('../../src/models/local-setup/setupList.ts')
+    const own = join(proofHome, '.local/share/mercury-host/runtime/llama.cpp/build/bin/llama-server')
+    const onPath = join(tools, 'newer/llama-server')
+    const card = ['--stand-in-device', 'CUDA0', '--stand-in-device-mib', '8192']
+    const sceneOf = async (ownExtra: string[], pathExtra: string[]): Promise<string> => {
+      engineScript(own, '13024', ownExtra)
+      engineScript(onPath, '13100', pathExtra)
+      const io = seam(await free(), { machine: undefined, platform: 'linux', totalMemoryBytes: 64 * GiB, serverCommand: undefined, serverArgs: undefined, which: async () => onPath })
+      const setup = await readSetupMachine(io as never)
+      const big = (await readSetupBank(setup, io as never)).rows.find(row => row.name.includes('Big'))?.state ?? 'no row'
+      return `${/· ([\d.]+ GiB for models) ·/.exec(setup.line)?.[1]} | ${/llama\.cpp [^·]*\)/.exec(setup.line)?.[0]} | Big ${big}`
+    }
+    try {
+      const cpuFirst = await sceneOf([], card)
+      const cardFirst = await sceneOf(card, [])
+      const held = ["64.0 GiB for models | llama.cpp b13024 (Mercury's own folder) | Big ↵ works out what fits", "7.2 GiB for models | llama.cpp b13024 (Mercury's own folder) | Big does not fit · needs 41.0 GiB of 7.2 GiB"]
+      expect(cpuFirst === held[0] && cardFirst === held[1], `a CPU build first: "${cpuFirst}" · a card build first: "${cardFirst}"`)
+    } finally {
+      rmSync(join(proofHome, '.local'), { recursive: true, force: true })
+      rmSync(onPath, { force: true })
+    }
+  })
+
   await point('55 · once llama-server has answered for a line, the note and the start line are about the device that build serves on: on a card the note sets what the model takes against the card\'s share, never the memory\'s, and the start line does not hold the card\'s need against free memory', 'the note and the start line of runGgufChecklist in src/models/local-setup/ggufRoad.ts take the device llamaDevice (src/models/local-setup/llamaEngine.ts) gives the engine chosen', async () => {
     port = await free()
     const { bankedHostRecipes } = await import('../../src/models/hosting/bank.ts')
