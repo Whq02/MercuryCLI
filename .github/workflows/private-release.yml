@@ -76,6 +76,32 @@ jobs:
         run: bun run build.ts
       - name: isolated-artifact smoke
         run: bun run artifact:smoke
+
+  core-suites:
+    name: core suites beside packaging (the publish job needs them)
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref_name }}
+          fetch-depth: 0
+      - name: Set up Node (calibration pin)
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version-file: .node-version
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.4
+      - name: install (lockfile held)
+        run: bun install --frozen-lockfile
+      - name: Fetch the pinned PDF reader pack (hash-verified; the build refuses without it)
+        run: bun run scripts/vendor/fetch-pdfjs.ts
+      - name: Fetch the pinned Python runtime pack (hash-verified)
+        run: bun run scripts/vendor/fetch-python.ts
+      - name: build
+        run: bun run build.ts
       - name: core suites (build · build-identity · identity · prompt · substrate)
         run: |
           MERCURY_GATE_PREBUILT=1 bash scripts/build/run-all.sh
@@ -420,7 +446,7 @@ jobs:
 
   release:
     name: publish to Releases
-    needs: [package, bridge-gate]
+    needs: [core-suites, package, bridge-gate]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

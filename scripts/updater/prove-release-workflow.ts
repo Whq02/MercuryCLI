@@ -42,7 +42,7 @@ check('the four workflows pin exactly one bun version between them', allPins.len
 
 const release = readFileSync(join(ROOT, '.github', 'workflows', 'private-release.yml'), 'utf8')
 const suiteSteps = [...release.matchAll(/bash (scripts\/[A-Za-z0-9_-]+\/run-all\.sh)/g)].map(m => m[1]!)
-check('private-release verify job names at least the build + substrate suites', suiteSteps.includes('scripts/build/run-all.sh') && suiteSteps.includes('scripts/substrate/run-all.sh'), suiteSteps.join(', '))
+check('private-release names at least the build + substrate suites', suiteSteps.includes('scripts/build/run-all.sh') && suiteSteps.includes('scripts/substrate/run-all.sh'), suiteSteps.join(', '))
 check('every suite step in private-release resolves to a run-all.sh on disk', suiteSteps.every(s => existsSync(join(ROOT, s))), suiteSteps.filter(s => !existsSync(join(ROOT, s))).join(', '))
 const graph = parse(release) as { jobs: Record<string, { needs?: string | string[]; if?: string; steps?: Array<{ run?: string }> }> }
 const needsOf = (job: string): string[] => [graph.jobs[job]?.needs ?? []].flat()
