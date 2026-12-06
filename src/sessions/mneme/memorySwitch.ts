@@ -5,9 +5,9 @@ import { getEnabledSettingSources, type SettingSource } from '../../platform/set
 import { resetSettingsCache } from '../../platform/settings/settingsCache.js'
 import { isMnemeEnabled } from './paths.js'
 
-export type MemoryInForce = { on: boolean; decidedBy: string } & ({ yours: true } | { yours: false; decider: string })
+type MemoryInForce = { on: boolean; decidedBy: string } & ({ yours: true } | { yours: false; decider: string })
 
-export type MemorySwitchOutcome =
+type MemorySwitchOutcome =
   | { kind: 'switched'; on: boolean }
   | { kind: 'already'; on: boolean }
   | { kind: 'overruled'; inForce: MemoryInForce }
