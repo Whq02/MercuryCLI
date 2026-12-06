@@ -60,6 +60,7 @@ enableConfigs()
 const compactModule = await import('../../src/engine/compaction/foldConversation.ts')
 const { foldConversation, shouldRideCacheSharingFork, foldFamilyOf, setFoldBoundsForTests, buildPostFoldMessages } = compactModule
 const { classifyModelRoute, laneLabelForVerdict } = await import('../../src/models/roads/routeLaw.ts')
+const { getSummaryReserveTokens } = await import('../../src/engine/compaction-window/autoFoldWindow.ts')
 const { createUserMessage } = await import('../../src/engine/messages/messages.ts')
 const { getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool.ts')
 const { asSystemPrompt } = await import('../../src/engine/system-prompt/systemPromptType.ts')
@@ -326,6 +327,9 @@ for (const leg of LEGS) {
   check(`${leg.family}/${leg.road}: the session-shaped reference (no ceiling override; the fold's source word so the dump census below stays whole) was captured on this lane`, sessionCap !== undefined, j(sessionHit))
   if (e.cap === 'none') {
     check(`${leg.family}/${leg.road}: no output cap on this wire (the Responses road bounds server-side)`, shape.cap === null, j(shape.cap))
+  } else if (leg.family === 'local') {
+    const reserve = getSummaryReserveTokens(leg.model)
+    check(`${leg.family}/${leg.road}: the session request carries no output ceiling and the fold's carries its own summary reserve (${reserve})`, sessionCap === null && j(shape.cap) === j({ key: 'max_tokens', value: reserve }), j({ fold: shape.cap, session: sessionCap, reserve }))
   } else {
     check(`${leg.family}/${leg.road}: the output ceiling is the session request's own (${j(sessionCap)}) — never a number of the fold's`, j(shape.cap) === j(sessionCap), j({ fold: shape.cap, session: sessionCap }))
   }

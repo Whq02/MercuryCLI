@@ -97,7 +97,7 @@ const { setIsInteractive } = await import('../../src/boot/process-state/processS
 setIsInteractive(false)
 const { refreshGeminiCatalogue } = await import('../../src/models/roads/gemini/geminiCatalogue.ts')
 const { getContextWindowForModel } = await import('../../src/models/facts/capabilities.ts')
-const { getAutoFoldThreshold, getBlockingLimit } = await import('../../src/engine/compaction/autoFold.ts')
+const { getAutoFoldThreshold, getBlockingLimit, getEffectiveContextWindowSize } = await import('../../src/engine/compaction/autoFold.ts')
 const { tokenCountWithEstimation } = await import('../../src/engine/context-window/contextTokenCount.ts')
 const { requestGaugeDigest } = await import('../../src/engine/run/requestGauge.ts')
 const { createUserMessage } = await import('../../src/engine/messages/messages.ts')
@@ -478,6 +478,55 @@ section('R11 a fold the operator typed instructions for keeps its answer whateve
   check('typed instructions lift only that case: an answer with no text is still retried and skipped', empty.run.landed && empty.requests >= 3 && (empty.run.summaryText ?? '').includes(`${PROSE_SKIPPED_KEY}: the answer had no text`), `${empty.requests} request(s) · ${(empty.run.summaryText ?? empty.run.error ?? '').slice(0, 300)}; ${SHAPE_FIX}`)
   const refused = await drive('manual', ASKED, 'I cannot summarize this conversation.')
   check('…and a refusal in prose is still named as one', refused.run.landed && (refused.run.summaryText ?? '').includes(`${PROSE_SKIPPED_KEY}: the answer refused in prose`), `${refused.requests} request(s) · ${(refused.run.summaryText ?? refused.run.error ?? '').slice(0, 300)}; ${SHAPE_FIX}`)
+}
+
+section('R12 a summariser that never stops writing on a local llama.cpp server: every request of the fold carries the fold\'s own summary reserve as its output cap')
+{
+  const CAP_FIX = "on a local model the summariser's request must carry the fold's own summary reserve as its output cap: summarizeDirect in src/engine/compaction/fold/summarise.ts passes getSummaryReserveTokens(model) (src/engine/compaction-window/autoFoldWindow.ts, the figure effectiveSizeOf takes off the window) as maxOutputTokensOverride where declaredRouteOf(model) is 'local'; a hosted road's request stays as its session sends it"
+  const neverStops = async (id: string, window: number): Promise<{ root: string; caps: unknown[]; close: () => void }> => {
+    const caps: unknown[] = []
+    const server = createServer((req: IncomingMessage, res: ServerResponse) => {
+      let raw = ''
+      req.on('data', chunk => {
+        raw += String(chunk)
+      })
+      req.on('end', () => {
+        const path = (req.url ?? '').split('?')[0]
+        if (req.method === 'GET' && path === '/health') return json(res, 200, { status: 'ok' })
+        if (req.method === 'GET' && (path === '/v1/models' || path === '/models')) return json(res, 200, { object: 'list', data: [{ id, object: 'model', owned_by: 'llamacpp', meta: { n_ctx: window, n_ctx_train: 262_144, n_params: 1_881_825_088, size: 1_269_873_920 } }] })
+        if (req.method === 'GET' && path === '/props') return json(res, 200, { default_generation_settings: { n_ctx: window }, total_slots: 1, modalities: { vision: false }, chat_template_caps: { supports_tools: true, supports_tool_calls: true } })
+        if (req.method === 'GET' && path === '/slots') return json(res, 200, [{ id: 0, n_ctx: window, is_processing: false }])
+        if (req.method !== 'POST' || path !== '/v1/chat/completions') return json(res, 404, { error: { message: 'File Not Found', type: 'not_found_error', code: 404 } })
+        const cap = (JSON.parse(raw) as { max_tokens?: unknown }).max_tokens
+        caps.push(cap ?? null)
+        const promptTokens = Math.round(raw.length / 4)
+        const written = typeof cap === 'number' ? cap : window - promptTokens
+        const base = { id: `chatcmpl-never-stops-${caps.length}`, object: 'chat.completion.chunk', created: 1, model: id }
+        res.writeHead(200, { 'content-type': 'text/event-stream' })
+        res.write(`data: ${JSON.stringify({ ...base, choices: [{ index: 0, delta: { role: 'assistant', content: `<summary> 1. Operator Intent: the operator asked to read every source. ${'And on it runs. '.repeat(400)}` }, finish_reason: null }] })}\n\n`)
+        res.write(`data: ${JSON.stringify({ ...base, choices: [{ index: 0, delta: {}, finish_reason: 'length' }], usage: { prompt_tokens: promptTokens, completion_tokens: written, total_tokens: promptTokens + written } })}\n\n`)
+        res.end('data: [DONE]\n\n')
+      })
+    })
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    const address = server.address()
+    return { root: `http://127.0.0.1:${typeof address === 'object' && address !== null ? address.port : 0}`, caps, close: () => void server.close() }
+  }
+  const stands = [
+    { id: 'never-stops-32k', window: 32_768, reserve: 8_192, server: await neverStops('never-stops-32k', 32_768) },
+    { id: 'never-stops-131k', window: 131_072, reserve: 20_000, server: await neverStops('never-stops-131k', 131_072) },
+  ]
+  process.env.MERCURY_LOCAL_PROBE_TARGETS = [`ollama=${ollama.root}`, ...stands.map(stand => `llamacpp=${stand.server.root}`)].join(',')
+  await refreshLocalDiscovery({ force: true })
+  for (const { id, window, reserve, server } of stands) {
+    const model = `local/${id}`
+    const messages = conversation({ rounds: 14, resultChars: 4_000, model, lastUsage: { input: 16_000, output: 300 } })
+    const run = await fold(model, messages, 'auto')
+    record(`window ${window.toLocaleString('en-US')}: ${run.landed ? 'LANDED' : `FAILED (${run.error})`} after ${server.caps.length} request(s), output caps ${JSON.stringify(server.caps)}; ${run.ms} ms`)
+    check(`a served window of ${window.toLocaleString('en-US')}: the fold's arithmetic holds ${reserve.toLocaleString('en-US')} tokens back for the summary, and every request of the fold carries exactly that as its output cap`, localRecordFor(model)?.server === 'llamacpp' && getContextWindowForModel(model) === window && window - getEffectiveContextWindowSize(model) === reserve && server.caps.length >= 1 && server.caps.every(cap => cap === reserve), `${JSON.stringify(server.caps)} on a window of ${getContextWindowForModel(model)} with ${window - getEffectiveContextWindowSize(model)} held back; ${CAP_FIX}`)
+    check('…and an answer cut at the cap is the fault it already was: two retries on half the input, then the fold lands on its own records and names the cause', run.landed && server.caps.length === 3 && (run.summaryText ?? '').includes(`${PROSE_SKIPPED_KEY}: the answer hit its output limit before a summary`), `${server.caps.length} request(s) · ${(run.summaryText ?? run.error ?? '').slice(0, 300)}; an answer that stops at its output limit is a fault in summaryAnswerFault (src/engine/compaction/fold/summaryCheck.ts) and summarizeWithPtlRetry (src/engine/compaction/fold/ladder.ts) retries it NO_SUMMARY_RETRY_LIMIT times`)
+    server.close()
+  }
 }
 
 ollama.server.close()
