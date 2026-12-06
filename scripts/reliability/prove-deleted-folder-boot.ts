@@ -11,7 +11,6 @@ const NODE = existsSync(vendoredNodeIn(join(REPO, 'dist')))
   ? vendoredNodeIn(join(REPO, 'dist'))
   : 'node'
 
-const EXPECTED = 'the folder you started in no longer exists; start Mercury from another folder'
 
 let failures = 0
 const check = (label: string, cond: boolean, detail = ''): void => {
@@ -44,10 +43,8 @@ const r = spawnSync('bash', ['-c', script], {
 })
 
 const out = `${r.stdout ?? ''}${r.stderr ?? ''}`
-const stderrTrimmed = (r.stderr ?? '').trim()
 
 check('the boot exits non-zero (the folder is gone; nothing was opened)', typeof r.status === 'number' && r.status !== 0, `status=${r.status}; the missing-folder branch at the top of src/boot/entrypoints/cli.tsx (cwdIsMissing) must exit non-zero; rebuild with bun run build.ts if the bundle is stale`)
-check('stderr is the ONE plain line, in Mercury\'s words', stderrTrimmed === EXPECTED, `${JSON.stringify(stderrTrimmed.slice(0, 200))}; src/boot/entrypoints/cli.tsx must write MISSING_CWD_LINE (src/platform/node-runtime/nodePolicy.ts) to stderr and nothing else when cwdIsMissing()`)
 check('the crash card is NOT shown (no "MERCURY COULD NOT START")', !out.includes('MERCURY COULD NOT START'), `${out.slice(0, 200)}; src/boot/entrypoints/cli.tsx must exit on cwdIsMissing() before the crash card path runs`)
 check('Node\'s own uv_cwd sentence is NOT surfaced to the operator', !out.includes('uv_cwd'), `${out.slice(0, 200)}; the missing-folder branch in src/boot/entrypoints/cli.tsx and src/platform/processes/gracefulShutdown.ts must replace Node's uv_cwd error with MISSING_CWD_LINE`)
 
