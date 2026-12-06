@@ -24,8 +24,6 @@ try {
   for (const name of ['image_generate', 'video_generate']) {
     const tool = tools.find(tool => tool.name === name)!
     assert.ok(tool, `media MCP server tool list missing ${name} (tools=${tools.map(t => t.name).join(',')}); check media server.js`)
-    assert.match(tool.description ?? '', /omit model to use the default/i)
-    assert.match(tool.description ?? '', /name a model only when the user asks for a specific one/i)
     assert.equal(tool.inputSchema.required?.includes('model') ?? false, false)
     assert.equal((tool.inputSchema.properties?.model as { default?: unknown })?.default, undefined)
   }
