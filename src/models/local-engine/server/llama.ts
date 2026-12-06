@@ -91,8 +91,9 @@ export function llamaGpuOf(listing: string): EngineGpu | undefined {
   const backend = devices.find(device => device.backend !== undefined && device.totalBytes > 0)?.backend
   if (backend === undefined) return undefined
   const mine = devices.filter(device => device.backend === backend)
-  const reserve = (bytes: number): number => (backend === 'metal' ? 0 : Math.max(GIB, Math.round(bytes / 32)))
-  return { backend, name: mine[0]!.name, usableBytes: mine.reduce((sum, device) => sum + Math.max(0, device.totalBytes - reserve(device.totalBytes)), 0), freeBytes: mine.reduce((sum, device) => sum + device.freeBytes, 0) }
+  const reserve = (bytes: number): number => (backend === 'metal' ? 0 : Math.min(GIB, Math.round(bytes / 10)))
+  const sum = (of: (device: (typeof mine)[number]) => number): number => mine.reduce((total, device) => total + of(device), 0)
+  return { backend, name: mine[0]!.name, totalBytes: sum(device => device.totalBytes), usableBytes: sum(device => Math.max(0, device.totalBytes - reserve(device.totalBytes))), freeBytes: sum(device => device.freeBytes) }
 }
 
 function readLlamaGpu(binary: string, env: NodeJS.ProcessEnv = hostEnv()): Promise<EngineGpu | undefined> {

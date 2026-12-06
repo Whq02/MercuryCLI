@@ -2,13 +2,16 @@ import type { GgufSource } from '../hfCache.js'
 import { llamaProjectionNeeds, llamaProjectionRefuses, type LlamaProjection } from './projection.js'
 
 export const GIB = 1024 ** 3
+const MIB = 1024 ** 2
 const ENGINE_RUNTIME_MARGIN = 2 * GIB
+const ENGINE_SHARED_GPU_MARGIN = GIB
 export const ENGINE_AGENT_FLOOR = 65_536
 export const ENGINE_ADMISSION_SHARE = 0.7
 
 export type EngineKv = 'f16' | 'q8_0'
+type EngineOnGpu = { weightsBytes: number; contextBytes: number; computeBytes: number; computeBytesPerToken: number }
 export type EngineDraft =
-  | { type: 'draft-mtp'; depth: number; sinceBuild: number; kvBytesPerToken: number }
+  | { type: 'draft-mtp'; depth: number; sinceBuild: number; kvBytesPerToken: number; weightsBytes: number; contextBytes: number }
   | { type: 'draft-dflash2'; depth: number; sinceBuild: number; repo: string; weightsBytes: number; kvBytes: number; gguf: GgufSource }
 
 export type EngineCheckpoint = {
@@ -20,6 +23,7 @@ export type EngineCheckpoint = {
   weightsBytes: number
   downloadBytes: number
   kvBytesPerToken: number
+  onGpu: EngineOnGpu
   kvCache: readonly EngineKv[]
   draft?: EngineDraft
   drafters?: readonly Extract<EngineDraft, { type: 'draft-dflash2' }>[]
@@ -30,25 +34,29 @@ export type EngineCheckpoint = {
 }
 
 export type EngineBackend = 'metal' | 'cuda' | 'vulkan' | 'cpu'
-export type EngineGpu = { backend: Exclude<EngineBackend, 'cpu'>; name: string; usableBytes: number; freeBytes: number }
+export type EngineGpu = { backend: Exclude<EngineBackend, 'cpu'>; name: string; totalBytes: number; usableBytes: number; freeBytes: number }
 type EngineParts = { weights: number; cache: number; promptCache: number; runtime: number }
 export type EnginePlacement = { backend: EngineBackend; kv: EngineKv; draft?: EngineDraft; needBytes: number; limitBytes: number; parts: EngineParts; fits: boolean; refused?: true }
 export const ENGINE_BACKEND_WORDS: Readonly<Record<EngineBackend, string>> = { metal: 'Metal', cuda: 'CUDA', vulkan: 'Vulkan', cpu: 'CPU' }
 
 const KV_SHARE: Readonly<Record<EngineKv, number>> = { f16: 1, q8_0: 17 / 32 }
 
-type EngineLoad = Pick<EngineCheckpoint, 'weightsBytes' | 'kvBytesPerToken' | 'kvCache' | 'promptCacheGib' | 'draft'>
+type EngineLoad = Pick<EngineCheckpoint, 'weightsBytes' | 'kvBytesPerToken' | 'onGpu' | 'kvCache' | 'promptCacheGib' | 'draft'>
 export type EngineSeat = { backend: EngineBackend; kv: EngineKv; draft?: EngineDraft }
 type EngineLimits = { cpuBytes: number; gpu?: Pick<EngineGpu, 'backend' | 'usableBytes'>; llamaBuild?: number; projected?: (seat: EngineSeat) => LlamaProjection | undefined }
 
 function engineParts(load: EngineLoad, window: number, seat: EngineSeat): EngineParts {
   const drafter = seat.draft?.type === 'draft-dflash2' ? seat.draft : undefined
-  const head = seat.draft?.type === 'draft-mtp' ? seat.draft.kvBytesPerToken : 0
+  const head = seat.draft?.type === 'draft-mtp' ? seat.draft : undefined
+  const cache = Math.round((load.kvBytesPerToken + (head?.kvBytesPerToken ?? 0)) * window * KV_SHARE[seat.kv]) + (drafter?.kvBytes ?? 0)
+  const promptCache = load.promptCacheGib * GIB
+  if (seat.backend === 'cpu') return { weights: load.weightsBytes + (drafter?.weightsBytes ?? 0), cache, promptCache, runtime: ENGINE_RUNTIME_MARGIN }
+  const compute = load.onGpu.computeBytes + load.onGpu.computeBytesPerToken * window
   return {
-    weights: load.weightsBytes + (drafter?.weightsBytes ?? 0),
-    cache: Math.round((load.kvBytesPerToken + head) * window * KV_SHARE[seat.kv]) + (drafter?.kvBytes ?? 0),
-    promptCache: load.promptCacheGib * GIB,
-    runtime: ENGINE_RUNTIME_MARGIN,
+    weights: load.onGpu.weightsBytes + (head?.weightsBytes ?? 0) + (drafter?.weightsBytes ?? 0),
+    cache: load.onGpu.contextBytes + (head?.contextBytes ?? 0) + cache,
+    promptCache,
+    runtime: compute * (head !== undefined ? 2 : 1) + (seat.backend === 'metal' ? ENGINE_SHARED_GPU_MARGIN : 0),
   }
 }
 
@@ -82,6 +90,7 @@ export const QWEN_2B_GGUF: EngineCheckpoint = {
   weightsBytes: 1_280_835_840,
   downloadBytes: 1_280_835_840,
   kvBytesPerToken: 12_288,
+  onGpu: { weightsBytes: 1_211 * MIB, contextBytes: 21 * MIB, computeBytes: 36 * MIB, computeBytesPerToken: 3_072 },
   kvCache: ['f16'],
   trainedMax: 262_144,
   promptCacheGib: 1,
@@ -98,6 +107,7 @@ const QWEN_4B_GGUF: EngineCheckpoint = {
   weightsBytes: 2_740_937_888,
   downloadBytes: 2_740_937_888,
   kvBytesPerToken: 32_768,
+  onGpu: { weightsBytes: 2_603 * MIB, contextBytes: 52 * MIB, computeBytes: 69 * MIB, computeBytesPerToken: 5_120 },
   kvCache: ['f16'],
   trainedMax: 262_144,
   promptCacheGib: 1,
@@ -114,6 +124,7 @@ const LIGHTNING_GGUF: EngineCheckpoint = {
   weightsBytes: 25_266_255_936,
   downloadBytes: 25_266_255_936,
   kvBytesPerToken: 6_144,
+  onGpu: { weightsBytes: 22_796 * MIB, contextBytes: 49 * MIB, computeBytes: 79 * MIB, computeBytesPerToken: 2_048 },
   kvCache: ['f16'],
   trainedMax: 262_144,
   promptCacheGib: 1,
@@ -140,8 +151,9 @@ const QWEN_27B_GGUF: EngineCheckpoint = {
   weightsBytes: 16_564_259_744,
   downloadBytes: 16_564_259_744,
   kvBytesPerToken: 65_536,
+  onGpu: { weightsBytes: 14_769 * MIB, contextBytes: 155 * MIB, computeBytes: 124 * MIB, computeBytesPerToken: 5_120 },
   kvCache: ['f16', 'q8_0'],
-  draft: { type: 'draft-mtp', depth: 3, sinceBuild: 13_024, kvBytesPerToken: 4_096 },
+  draft: { type: 'draft-mtp', depth: 3, sinceBuild: 13_024, kvBytesPerToken: 4_096, weightsBytes: 335 * MIB, contextBytes: 14 * MIB },
   drafters: [QWEN_27B_DFLASH2],
   trainedMax: 262_144,
   promptCacheGib: 1,

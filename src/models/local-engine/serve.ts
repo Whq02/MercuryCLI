@@ -262,7 +262,7 @@ export async function startEngine(request: EngineServeRequest, io: ServeIo = {})
   const shared = machine.gpu === undefined ? undefined : { ...machine.gpu, usableBytes: machine.gpu.usableBytes - heldBytesOf(other, LIVE_STATES, 'gpu') }
   const besideOf = (at: EngineMachine): ReturnType<typeof placeEngine> => placeEngine(point, request.window, engineLimits({ ...at, ...(shared !== undefined ? { gpu: shared } : {}) }, line))
   const beside = besideOf(machine)
-  const cardHolds = shared === undefined || !onCard(beside.backend) || beside.needBytes <= shared.freeBytes + heldBytesOf(live, LIVE_STATES, 'gpu') - heldBytesOf(other, ['starting'], 'gpu')
+  const cardHolds = shared === undefined || !onCard(beside.backend) || beside.needBytes <= shared.freeBytes + (machine.gpu!.totalBytes - machine.gpu!.usableBytes) + heldBytesOf(live, LIVE_STATES, 'gpu') - heldBytesOf(other, ['starting'], 'gpu')
   const placed = cardHolds ? beside : placeEngine(point, request.window, { cpuBytes: machine.usableBytes })
   const needBytes = placed.needBytes
   const raw = io.freeMemoryBytes !== undefined ? await io.freeMemoryBytes() : await defaultFreeMemory(machine.platform)
