@@ -18,7 +18,7 @@ import { availableGgufMemory, GGUF_IDLE_SECONDS } from './ggufServer.js'
 import { ggufServiceOf, rememberedServers, rememberServerAddress } from './ggufServers.js'
 import { sizeGgufModel } from './ggufSizing.js'
 import { pickLlamaRelease } from '../local-engine/server/llama.js'
-import { llamaDevice, llamaEngineCandidates, llamaEngineFor, llamaEngineName, llamaJudgedBuild, llamaPinLoads, type LlamaEngine } from './llamaEngine.js'
+import { llamaDevice, llamaEngineCandidates, llamaEngineFor, llamaEngineName, llamaJudgedBuild, llamaPinLoads, llamaSizeLimit, type LlamaEngine } from './llamaEngine.js'
 import { findOllamaInstall } from './setupInstall.js'
 import { resolveSetupIo } from './setupIo.js'
 
@@ -69,8 +69,8 @@ function ggufRow(id: string, group: SetupGroup, model: GgufModel, act: SetupAct,
   if (ggufDraftHeadOnly(model.headers ?? [])) return undefined
   const name = ggufRowName(model.recipe)
   const sized = ggufFitWords(model)
-  const device = llamaDevice(setup.machine, llamaEngineFor(setup.engines, model.headers ?? []).known?.engine)
-  const tooLarge = sized === undefined && device !== undefined ? ggufTooLargeWords(model.recipe, device.limitBytes) : undefined
+  const limit = llamaSizeLimit(setup.machine, llamaEngineFor(setup.engines, model.headers ?? []).known?.engine, model.headers ?? [])
+  const tooLarge = sized === undefined && limit !== undefined ? ggufTooLargeWords(model.recipe, limit) : undefined
   const state = model.error ?? sized ?? tooLarge ?? (setup.fetches && llamaPinLoads(model.headers ?? []) ? SETUP_NO_ENGINE_WORDS : SETUP_UNSIZED_WORDS)
   const fits = model.error === undefined && tooLarge === undefined && (sized === undefined || ggufChoices(model).length > 0)
   const window = sized !== undefined && fits ? ggufPlanOf(model)!.window : undefined

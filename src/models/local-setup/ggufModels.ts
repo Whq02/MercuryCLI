@@ -12,7 +12,7 @@ import { gibWords, kvGeometryOf, tokensWords } from '../local-server/localServer
 import { defaultMachineTruth } from '../local-server/localServerTruth.js'
 import { errorMessage, isENOENT } from '../../platform/errors/errors.js'
 import { mapWithConcurrency } from '../../platform/async/concurrency.js'
-import { GGUF_CACHE_WORDS, GGUF_DRAFT_HEAD_TENSOR, GGUF_LARGEST_FIRST, ggufFitRowWords, type GgufFit, type GgufFitOption, type GgufHeader } from './ggufFit.js'
+import { GGUF_CACHE_WORDS, GGUF_DRAFT_HEAD_TENSOR, GGUF_LARGEST_FIRST, GGUF_LAZY_TENSOR, ggufFitRowWords, type GgufFit, type GgufFitOption, type GgufHeader } from './ggufFit.js'
 
 export interface GgufModel { recipe: HostRecipe; header?: GgufHeader; headers?: GgufHeader[]; fit?: LocalWindowFit; derived?: GgufFit; today?: GgufFitOption; folder?: string; words: string; error?: string }
 interface GgufPlan { window: number; cache: string; fits: boolean; needBytes: number; takesBytes: number }
@@ -44,6 +44,7 @@ export function ggufDraftHeadOnly(headers: readonly GgufHeader[]): boolean {
   return typeof nextn === 'number' && nextn > 0 && headers.every(header => !header.tensors.some(name => name.startsWith('blk.0.')))
 }
 
+export const ggufLazyOnCpu = (headers: readonly GgufHeader[], flags: ReadonlySet<string>): boolean => flags.has('--override-tensor') && headers.some(header => header.tensors.some(name => name.startsWith(GGUF_LAZY_TENSOR + '.')))
 export const ggufCarriesDraftHead = (model: GgufModel): boolean => model.header?.tensors.some(name => GGUF_DRAFT_HEAD_TENSOR.test(name)) === true
 export const ggufLargestFirst = (model: GgufModel): boolean => model.header?.architecture !== undefined && GGUF_LARGEST_FIRST.includes(model.header.architecture)
 export const ggufSizeWords = (recipe: HostRecipe): string => bytesWords(recipe.weightsGb * 1e9)

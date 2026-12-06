@@ -11,6 +11,7 @@ import { LLAMACPP_BUILD_FLOOR, LLAMACPP_RELEASE, LLAMACPP_RUNTIME_BIN, llamaBuil
 import { fetchLlamaRelease, keptLlamaServer, llamaGpuOf, LlamaInstallError, llamaServerStartsOutcome } from '../local-engine/server/llama.js'
 import type { EngineGpu } from '../local-engine/server/models.js'
 import type { GgufHeader, GgufMachine } from './ggufFit.js'
+import { ggufLazyOnCpu } from './ggufModels.js'
 import { resolveSetupIo } from './setupIo.js'
 import type { SetupIo } from './setupTypes.js'
 
@@ -152,6 +153,11 @@ export function llamaDevice(machine: GgufMachine, engine: LlamaEngine | undefine
   if (machine.system !== true) return machine
   if (engine === undefined) return undefined
   return engine.card === undefined ? machine : { limitBytes: engine.card.usableBytes, source: `${engine.card.name}'s memory` }
+}
+
+export function llamaSizeLimit(machine: GgufMachine, engine: LlamaEngine | undefined, headers: readonly GgufHeader[]): number | undefined {
+  const onCard = machine.system === true && engine?.card !== undefined
+  return onCard && ggufLazyOnCpu(headers, engine.flags) ? undefined : llamaDevice(machine, engine)?.limitBytes
 }
 
 export function llamaEngineName(engine: LlamaEngine): string {

@@ -18,7 +18,7 @@ import { GGUF_RECOVERY_PAUSES_MS, ggufGaveUpWords, ggufRestartedWords, ggufResta
 import { ggufComputeFault, ggufGpuMemorySaid } from './ggufRecover.js'
 import { availableGgufMemory, GGUF_IDLE_SECONDS, ggufServerPlan, startGgufServer, stopGgufServer, type GgufServerIo } from './ggufServer.js'
 import { ggufServiceOf } from './ggufServers.js'
-import { fetchLlamaEngine, LLAMA_SLEEP_FLAG, llamaDevice, llamaEngineCandidates, llamaEngineFor, llamaEngineWords, llamaFetchChoice, llamaFetchWords, llamaPinLoads, nameLlamaServer, type LlamaEngine, type LlamaFetched } from './llamaEngine.js'
+import { fetchLlamaEngine, LLAMA_SLEEP_FLAG, llamaDevice, llamaEngineCandidates, llamaEngineFor, llamaEngineWords, llamaFetchChoice, llamaFetchWords, llamaPinLoads, llamaSizeLimit, nameLlamaServer, type LlamaEngine, type LlamaFetched } from './llamaEngine.js'
 import { resolveSetupIo } from './setupIo.js'
 import { pickAndProve } from './setupProve.js'
 import { streamed } from './setupRoad.js'
@@ -140,8 +140,8 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
     let engines = await llamaEngineCandidates(seam)
     let choice = llamaEngineFor(engines, headers)
     const tooLargeOn = (serving: LlamaEngine | undefined): ChecklistEvent[] => {
-      const device = llamaDevice(machine, serving)
-      const words = device !== undefined ? ggufTooLargeWords(recipe, device.limitBytes) : undefined
+      const limit = llamaSizeLimit(machine, serving, headers)
+      const words = limit !== undefined ? ggufTooLargeWords(recipe, limit) : undefined
       return words === undefined ? [] : [line('model', 'failed', words), { type: 'done', reason: 'ended', words: `${ggufRowName(recipe)} does not fit this machine: ${words}. Choose a smaller file, or free memory.` }]
     }
     let tooLarge = tooLargeOn(choice.known?.engine)
