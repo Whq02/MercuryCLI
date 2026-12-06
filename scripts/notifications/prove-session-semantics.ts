@@ -13,7 +13,8 @@ const daemonDir = join(SCRATCH, 'daemon')
 const work = join(SCRATCH, 'work')
 const ws = join(SCRATCH, 'ws-sem')
 const crewDir = join(SCRATCH, 'crew')
-for (const d of [home, daemonDir, work, ws, crewDir]) mkdirSync(d, { recursive: true })
+const draftDir = join(SCRATCH, 'draft')
+for (const d of [home, daemonDir, work, ws, crewDir, draftDir]) mkdirSync(d, { recursive: true })
 process.env.MERCURY_DAEMON_DIR = daemonDir
 process.env.MERCURY_CONFIG_DIR = home
 delete process.env.MERCURY_HOME
@@ -62,7 +63,7 @@ async function untilAsync(cond: () => Promise<boolean> | boolean, ms = 90_000): 
   }
 }
 
-console.log('session semantics — dispatch, redirect, interrupt, pause valve, answer, no shadows')
+console.log('session semantics — dispatch, redirect, interrupt, pause valve, answer, no shadows, one identity across board, peek and route')
 
 const logFd = openSync(join(SCRATCH, 'daemon.log'), 'a')
 const env = {
@@ -257,6 +258,56 @@ try {
   check('the provider saw EXACTLY the five scripted worker turns', modelCalls === 5, `${modelCalls} calls | a dispatch was delivered twice or a turn never reached the fixture provider; compare the five scripted turns with the dispatch steps above`)
   const pidAfter = (await recOf())?.pid
   check('the worker pid never changed across every semantic', pidAfter === pidBefore, `${pidBefore} → ${pidAfter} | the worker was respawned by an interrupt, pause or resume; read ` + join(SCRATCH, 'daemon.log'))
+
+  console.log('session identity — atomic board/peek/route naming + the §5.8 revision line')
+  {
+    const { buildConcourseSnapshot } = await import('../../src/screen/concourse-model/concourseSnapshot.ts')
+    const { projectIdentity } = await import('../../src/screen/boot-face/bootCardFacts.ts')
+    const snapOpts = { recordsDir: daemonDir, crewDir, draftDir, peekSessionId: sessionId, project: projectIdentity(ws) }
+    const snapA = await buildConcourseSnapshot(snapOpts)
+    const boardRow = snapA.groups.flatMap(g => g.rows).find(r => r.sessionId === sessionId)
+    check('the board carries the session row', boardRow !== undefined, 'buildConcourseSnapshot in src/screen/concourse-model/concourseSnapshot.ts returned no row for the dispatched session in snapA.groups')
+    check('board row and peek name the SAME session', snapA.peek?.sessionId === sessionId, `${String(snapA.peek?.sessionId)} — buildConcourseSnapshot in src/screen/concourse-model/concourseSnapshot.ts must build the peek for peekSessionId`)
+    check('board row and peek carry the SAME title', boardRow?.title === 'Semantics worker' && snapA.peek?.title === 'Semantics worker', `${boardRow?.title} / ${snapA.peek?.title} — board row and peek in src/screen/concourse-model/concourseSnapshot.ts must read the same title`)
+    const route = await import('../../src/screen/routes/surfaceRoute.ts')
+    await import('../../src/screen/concourse/ConcourseRoute.tsx')
+    const entered = route.enterSessionChat(sessionId)
+    const now = route.currentSurfaceRoute() as { kind: string; sessionId?: string }
+    check(
+      "the retired 'session:<id>' route refuses honestly (surface-unregistered) — the swap is the enter path",
+      entered.ok === false && (entered as { code?: string }).code === 'surface-unregistered' && now.kind === 'repl',
+      `${JSON.stringify({ entered, now })} — enterSessionChat in src/screen/routes/surfaceRoute.ts must return ok false with code surface-unregistered and leave the route on repl`,
+    )
+
+    const workers = await import('../../src/daemon/concourse-workers/concourseWorkers.ts')
+    const recBefore = Object.values(workers.readSessionWorkers(daemonDir)).find(r => r.sessionId === sessionId)
+    const capBefore = recBefore?.settingsSnapshot?.profileRevision
+    check('the admitted record carries the §5.8 capture', typeof capBefore === 'number', `${JSON.stringify(recBefore?.settingsSnapshot ?? null)} — the admitted worker record must carry settingsSnapshot.profileRevision; see resolveEffectiveSettingsSnapshot in src/platform/substrate/startupMenu.ts and the admit path in src/daemon/concourse-workers/concourseDispatch.ts`)
+    check('the peek says the capture is CURRENT before any Boot edit', snapA.peek?.settings?.current === true && snapA.peek?.settings?.revisionLabel === `r${capBefore}`, `${JSON.stringify(snapA.peek?.settings ?? null)} — the peek settings in src/screen/concourse-model/concourseSnapshot.ts must report current true with label r<captured revision>`)
+
+    const menu = await import('../../src/platform/substrate/startupMenu.ts')
+    const row0 = menu.STARTUP_MENU[0]!
+    const choice0 = menu.menuRowChoices(row0)[0]!
+    const saved = menu.saveBootDefaultsProfile({ [row0.env]: choice0.value }, undefined, { existingSessionsUnchanged: 1 })
+    check('saveBootDefaultsProfile applies (a declared row + declared choice)', saved.ok === true, saved.ok ? '' : `${saved.reason} — saveBootDefaultsProfile in src/platform/substrate/startupMenu.ts refused the first STARTUP_MENU row and its first choice`)
+    const newRev = saved.ok ? saved.revision : -1
+    check('the profile revision advanced', saved.ok && newRev === (capBefore ?? 0) + 1, `r${capBefore} → r${newRev} — saveBootDefaultsProfile in src/platform/substrate/startupMenu.ts must advance the profile revision by one`)
+
+    const recAfter = Object.values(workers.readSessionWorkers(daemonDir)).find(r => r.sessionId === sessionId)
+    check(
+      'the EXISTING record’s capture is byte-unchanged after the Boot edit',
+      JSON.stringify(recAfter?.settingsSnapshot) === JSON.stringify(recBefore?.settingsSnapshot),
+      `before r${capBefore} after r${recAfter?.settingsSnapshot?.profileRevision} — saving boot defaults must not rewrite an existing worker record's settingsSnapshot (src/platform/substrate/startupMenu.ts)`,
+    )
+    const snapB = await buildConcourseSnapshot(snapOpts)
+    check(
+      'the peek DISTINGUISHES: the session keeps its capture while the profile moved on',
+      snapB.peek?.settings?.current === false && snapB.peek?.settings?.revisionLabel === `r${capBefore}`,
+      `${JSON.stringify(snapB.peek?.settings ?? null)} — after a Boot edit the peek settings in src/screen/concourse-model/concourseSnapshot.ts must report current false and keep the captured label`,
+    )
+    const probe = menu.resolveEffectiveSettingsSnapshot({ sessionId: 'probe-next' })
+    check('the NEXT session’s resolve captures the NEW revision', probe.profileRevision === newRev, `r${probe.profileRevision} — resolveEffectiveSettingsSnapshot in src/platform/substrate/startupMenu.ts must read the newly saved profile revision`)
+  }
 } finally {
   try {
     await daemonControlRpc({ op: 'shutdown', reapWorkers: true } as never, { timeoutMs: 8000 })

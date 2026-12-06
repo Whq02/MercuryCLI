@@ -1,5 +1,6 @@
 prove-acp-cancel-window.ts
 prove-acp-early-cancel.ts
+prove-acp-elicitation.ts
 prove-acp-ide-routing.ts
 prove-acp-load-replay.ts
 prove-acp-model-option.ts

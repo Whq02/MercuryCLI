@@ -5,7 +5,7 @@ agent-definitions	9	17
 agent-dispatch	27	78
 agent-experience	1	155
 agents	52	151
-api	88	772
+api	86	772
 api-drives	4	322
 apollo	5	7
 aseprite	5	8
@@ -69,7 +69,7 @@ docs	2	0
 document	11	8
 document-read	19	18
 edit-tools	58	153
-editor-bridge	27	297
+editor-bridge	28	297
 editor-bridge-drives	1	5
 effort	6	8
 engine-connector	48	184
@@ -88,7 +88,7 @@ gate	56	624
 golden-journeys	3	3
 golden-journeys-drives	4	235
 harness-compare	1	0
-headless	72	1003
+headless	70	1003
 headless-2	34	577
 headless-3	7	450
 headless-4	8	450
@@ -149,7 +149,7 @@ navigation	6	2
 navigation-drives	1	60
 node-runtime	17	45
 node-runtime-drives	2	23
-notifications	32	43
+notifications	31	43
 notifications-drives	2	50
 onboarding	4	86
 operator-identity	1	0
@@ -163,7 +163,7 @@ pings-drives	3	694
 primitives-kernel	11	18
 primitives-kernel-drives	1	4
 project-intel	8	5
-project-services	18	74
+project-services	17	74
 project-services-drives	1	6
 projectdirs	7	5
 prompt	29	147
@@ -173,7 +173,7 @@ prompts-panel	2	5
 prompts-panel-drives	3	225
 provauth	42	24
 provider-compat	173	451
-providers	122	288
+providers	120	288
 release	6	2
 reliability	15	37
 remote-files	18	421
@@ -235,7 +235,7 @@ transcript-rows-drives	8	375
 tree-ownership	3	9
 turnEngine	6	19
 typecheck	1	5
-ui	92	3025
+ui	93	3025
 ui-2	2	94
 ui-3	7	1323
 ui-4	9	418

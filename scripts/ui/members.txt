@@ -52,6 +52,7 @@ prove-new-chat-effort-drive.ts
 prove-notepad-leftovers.ts
 prove-old-transcript-rows.ts
 prove-old-vte-sequences.ts
+prove-pending-card-not-ran-drive.ts
 prove-picker-ctrl-pn.ts
 prove-picker-effort-save-refusal.ts
 prove-popup-page-keys.ts

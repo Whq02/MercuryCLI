@@ -22,7 +22,6 @@ prove-permit-backstop.ts
 prove-process-liveness-eperm.ts
 prove-registry-migration.ts
 prove-session-drafts.ts
-prove-session-identity.ts
 prove-session-registry.ts
 prove-session-semantics.ts
 prove-surface-router.ts
