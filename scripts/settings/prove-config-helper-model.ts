@@ -133,6 +133,10 @@ section('§1 the choices: sizes tagged with their engine, memory and fit, and th
   check('no local session model: the row says so', !noSession.available && noSession.reason === helper.HELPER_NO_SESSION_LOCAL_REASON)
   const tight = helper.helperModelChoices({ usable: 3 * GIB, banked4b: true, session: undefined })
   check('a machine too small greys the sizes with does not fit', tight[1]!.fit === 'does not fit' && !tight[1]!.available && tight[2]!.fit === 'does not fit')
+  const eightGb = helper.helperModelChoices({ usable: 5.6 * GIB, banked4b: false, session: undefined })
+  const smaller = helper.helperModelChoices({ usable: 3 * GIB, banked4b: false, session: undefined, twoBOnDisk: false })
+  const noEngine = helper.helperModelChoices({ usable: 3 * GIB, banked4b: false, session: undefined, engine: { found: false, reason: helper.HELPER_2B_NEEDS_LLAMACPP_REASON } })
+  check('a size that does not fit is offered no pull and no install: on an 8 GB Mac the 4B\'s words end at does not fit, and so do the 2B\'s where it does not fit', helper.helperChoiceWords(eightGb[2]!) === '4B (llama.cpp) · ~8.0 GiB · an estimate · does not fit' && eightGb[1]!.available && [smaller[1]!, smaller[2]!, noEngine[1]!].every(choice => choice.reason === undefined && helper.helperChoiceWords(choice).endsWith('· an estimate · does not fit')), JSON.stringify([eightGb[2]!, smaller[1]!, smaller[2]!, noEngine[1]!].map(choice => helper.helperChoiceWords(choice))))
   check('the jobs words: titles and summaries, the judge, compaction opt-in with its reason', helper.helperJobsWords(false) === 'titles and summaries ✓ · the judge ✓ · compaction ✗ · a small model can drop details' && helper.helperJobsWords(true) === 'titles and summaries ✓ · the judge ✓ · compaction ✓')
   check('← → skip unavailable rows', helper.nextHelperModelSetting('off', 1, choices) === '2b' && helper.nextHelperModelSetting('2b', 1, choices) === 'session' && helper.nextHelperModelSetting('session', 1, choices) === 'off' && helper.nextHelperModelSetting('off', -1, choices) === 'session')
 }
