@@ -17,7 +17,7 @@ import type { GgufPick, GgufSetupIo } from './ggufRoad.js'
 import { availableGgufMemory, GGUF_IDLE_SECONDS } from './ggufServer.js'
 import { ggufServiceOf, rememberedServers, rememberServerAddress } from './ggufServers.js'
 import { sizeGgufModel } from './ggufSizing.js'
-import { LLAMA_ENGINE_WHERE_WORDS, llamaEngineCandidates, llamaEngineFor, type LlamaEngine } from './llamaEngine.js'
+import { llamaEngineCandidates, llamaEngineFor, llamaEngineName, llamaJudgedBuild, type LlamaEngine } from './llamaEngine.js'
 import { findOllamaInstall } from './setupInstall.js'
 import { resolveSetupIo } from './setupIo.js'
 
@@ -55,8 +55,8 @@ export async function readSetupMachine(seam: GgufSetupIo = {}): Promise<SetupMac
   const machine = seam.machine ?? (await readGgufMachine(io.platform, io.totalMemoryBytes))
   const engines = await llamaEngineCandidates(seam)
   const ollama = await findOllamaInstall(seam)
-  const best = engines.filter(engine => engine.unstartable === undefined).sort((a, b) => (b.build ?? 0) - (a.build ?? 0))[0]
-  const engineWords = best === undefined ? 'no llama.cpp' : `llama.cpp ${best.build !== undefined ? 'b' + best.build : (best.commit ?? '').slice(0, 7)} (${LLAMA_ENGINE_WHERE_WORDS[best.where]})`
+  const best = engines.filter(engine => engine.unstartable === undefined).sort((a, b) => (llamaJudgedBuild(b) ?? 0) - (llamaJudgedBuild(a) ?? 0))[0]
+  const engineWords = best === undefined ? 'no llama.cpp' : llamaEngineName(best)
   const line = [place(io.platform), gibWords(io.totalMemoryBytes), `${gibWords(machine.limitBytes)} for models`, `${gibWords(available)} free now`, engineWords, ollama.found === 'none' ? 'Ollama not installed' : 'Ollama installed'].join(' · ')
   return { line, machine, engines, ollama: ollama.found !== 'none' }
 }

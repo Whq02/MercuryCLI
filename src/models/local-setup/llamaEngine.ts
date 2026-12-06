@@ -7,7 +7,7 @@ import { logError } from '../../platform/logs/errorLog.js'
 import { executableName } from '../../platform/host-os/programs.js'
 import { compareGgufWithEngine } from '../hosting/ggufHeader.js'
 import { bytesWords } from '../hosting/bank.js'
-import { LLAMACPP_RELEASE, LLAMACPP_RUNTIME_BIN, llamaReleaseFiles, type LlamaReleaseAsset } from '../local-engine/server/identity.js'
+import { LLAMACPP_BUILD_FLOOR, LLAMACPP_RELEASE, LLAMACPP_RUNTIME_BIN, llamaBuildStated, llamaCppWords, llamaReleaseFiles, llamaStanding, type LlamaReleaseAsset } from '../local-engine/server/identity.js'
 import { fetchLlamaRelease, keptLlamaServer, LlamaInstallError, llamaServerStartsOutcome } from '../local-engine/server/llama.js'
 import type { GgufHeader } from './ggufFit.js'
 import { resolveSetupIo } from './setupIo.js'
@@ -18,7 +18,7 @@ type LlamaVerdict = ReturnType<typeof compareGgufWithEngine>
 interface LlamaJudged { engine: LlamaEngine; verdict: LlamaVerdict }
 interface LlamaChoice { known?: LlamaJudged; unchecked: LlamaJudged[]; refused: LlamaJudged[] }
 export interface LlamaFetched { engine: LlamaEngine; kept?: string }
-export const LLAMA_ENGINE_WHERE_WORDS: Readonly<Record<LlamaEngine['where'], string>> = { named: 'the llama-server you named', mercury: "Mercury's own folder", path: 'PATH', homebrew: 'Homebrew' }
+const LLAMA_ENGINE_WHERE_WORDS: Readonly<Record<LlamaEngine['where'], string>> = { named: 'the llama-server you named', mercury: "Mercury's own folder", path: 'PATH', homebrew: 'Homebrew' }
 export const LLAMA_SLEEP_FLAG = '--sleep-idle-seconds'
 
 const named = (): string => join(getMercuryHome(), 'local-setup', 'llama-server.json')
@@ -116,18 +116,37 @@ export async function llamaEngineCandidates(seam: SetupIo & { serverCommand?: st
   return found
 }
 
+const LLAMA_PIN_BUILD = Number(LLAMACPP_RELEASE.build.slice(1))
+
 export function llamaPinLoads(headers: readonly GgufHeader[]): boolean {
-  return compareGgufWithEngine(headers, Number(LLAMACPP_RELEASE.build.slice(1))).state === 'known'
+  return compareGgufWithEngine(headers, LLAMA_PIN_BUILD).state === 'known'
+}
+
+const llamaVersionOf = (engine: LlamaEngine): { build?: string; commit?: string } => ({ ...(engine.build !== undefined ? { build: String(engine.build) } : {}), ...(engine.commit !== undefined ? { commit: engine.commit } : {}) })
+
+export function llamaJudgedBuild(engine: LlamaEngine): number | undefined {
+  const standing = llamaStanding(llamaVersionOf(engine))
+  if (standing === 'pin') return LLAMA_PIN_BUILD
+  if (engine.build !== undefined && llamaBuildStated(engine.build)) return engine.build
+  return standing === 'floor' ? LLAMACPP_BUILD_FLOOR : engine.build
 }
 
 export function llamaEngineFor(engines: readonly LlamaEngine[], headers: readonly GgufHeader[]): LlamaChoice {
-  const judged: LlamaJudged[] = engines.map(engine => ({ engine, verdict: engine.unstartable !== undefined ? { state: 'unknown', words: engine.unstartable } : engine.build === undefined ? { state: 'unchecked', words: `not checked: this llama-server says its commit (${engine.commit}) but not its build` } : compareGgufWithEngine(headers, engine.build) }))
+  const judgedAt = (engine: LlamaEngine): LlamaVerdict => {
+    const build = llamaJudgedBuild(engine)
+    return build === undefined ? { state: 'unchecked', words: `not checked: this llama-server says its commit (${engine.commit}) but not its build` } : compareGgufWithEngine(headers, build)
+  }
+  const judged: LlamaJudged[] = engines.map(engine => ({ engine, verdict: engine.unstartable !== undefined ? { state: 'unknown', words: engine.unstartable } : judgedAt(engine) }))
   const known = judged.find(row => row.verdict.state === 'known')
   return { ...(known !== undefined ? { known } : {}), unchecked: judged.filter(row => row.verdict.state === 'unchecked'), refused: judged.filter(row => row.verdict.state === 'unknown') }
 }
 
+export function llamaEngineName(engine: LlamaEngine): string {
+  return `${llamaCppWords(llamaVersionOf(engine))} (${LLAMA_ENGINE_WHERE_WORDS[engine.where]})`
+}
+
 export function llamaEngineWords(engine: LlamaEngine): string {
-  return `llama.cpp ${engine.build !== undefined ? 'b' + engine.build : engine.commit !== undefined ? engine.commit.slice(0, 7) : 'of unknown build'} (${LLAMA_ENGINE_WHERE_WORDS[engine.where]})${engine.flags.has(LLAMA_SLEEP_FLAG) ? '' : ' · does not sleep when idle'}`
+  return `${llamaEngineName(engine)}${engine.flags.has(LLAMA_SLEEP_FLAG) ? '' : ' · does not sleep when idle'}`
 }
 
 const llamaFetchSource = (asset: LlamaReleaseAsset, home: string): string => `from github.com/ggml-org/llama.cpp · sha256 ${llamaReleaseFiles(asset).map(file => `${file.sha256.slice(0, 12)}…`).join(' and ')} · into ${join(home, ...LLAMACPP_RUNTIME_BIN)}`

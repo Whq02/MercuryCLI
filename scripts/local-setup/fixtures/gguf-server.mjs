@@ -8,7 +8,7 @@ const build = has('--stand-in-build') ? value('--stand-in-build') : '12977'
 const newFlags = ['--sleep-idle-seconds', '--override-tensor', '--load-mode', '--lazy-mode', '--temp', '--top-p', '--top-k', '--min-p', '--spec-type', '--no-mmproj-offload', '--ubatch-size']
 const second = has('--stand-in-engine') && value('--stand-in-engine') === 'second' ? JSON.parse(readFileSync(new URL('./llama-projections.json', import.meta.url), 'utf8')).second : undefined
 if (has('--version')) {
-  console.error(second?.version ?? `version: 1.1.1-dev (build ${build}, commit 1579b0254)`)
+  console.error(second?.version ?? `version: 1.1.1-dev (build ${build}, commit ${build === '12977' ? '1579b0254' : build.padStart(9, '0')})`)
   process.exit(0)
 }
 if (has('--help')) {

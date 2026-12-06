@@ -2104,6 +2104,7 @@ src/models/local-setup/ggufRoad.ts	waiting	process	module	load-time data; no loc
 src/models/local-setup/ggufServer.ts	GGUF_SAMPLING_FLAGS	process	module	load-time data; no local writer
 src/models/local-setup/ggufServers.ts	KINDS	process	module	load-time data; no local writer
 src/models/local-setup/llamaEngine.ts	LLAMA_ENGINE_WHERE_WORDS	process	module	load-time data; no local writer
+src/models/local-setup/llamaEngine.ts	LLAMA_PIN_BUILD	process	module	module definition evaluated once
 src/models/local-setup/llamaEngine.ts	read	process	module	process-wide cache of llama-server --version and --help reads, keyed by path, modification time and arguments
 src/models/local-setup/setupChoose.ts	SETUP_PULL_CANDIDATES	process	module	Load-time list with no local writer
 src/models/local-setup/setupInstall.ts	INSTALL_DOCS	process	module	Load-time list with no local writer

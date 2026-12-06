@@ -968,11 +968,11 @@ try {
 
   const ownBuild = (path: string, built: string): string => {
     mkdirSync(join(path, '..'), { recursive: true })
-    writeFileSync(path, `#!/bin/sh\nif [ "$1" = --version ]; then echo "version: 1 (184f653)" >&2; echo "built with ${built}" >&2; exit 0; fi\nexec "${process.execPath}" "${standIn}" --stand-in-build 1 "$@"\n`)
+    writeFileSync(path, `#!/bin/sh\nif [ "$1" = --version ]; then echo "version: 2 (c37bd65)" >&2; echo "built with ${built}" >&2; exit 0; fi\nexec "${process.execPath}" "${standIn}" --stand-in-build 2 "$@"\n`)
     chmodSync(path, 0o755)
     return path
   }
-  const linked = join(proofHome, 'other-drive/llama.cpp-184f6536/bin')
+  const linked = join(proofHome, 'other-drive/llama.cpp-c37bd65/bin')
   const clearOwnFolder = (): void => {
     rmSync(join(proofHome, '.local'), { recursive: true, force: true })
     rmSync(join(proofHome, 'other-drive'), { recursive: true, force: true })
@@ -986,7 +986,7 @@ try {
     return { own, below: engineScript(join(tools, 'below-floor/llama-server'), '11146') }
   }
   const fetchFirst = (ask: Ask): Answer => (ask.line === 'engine' ? { value: ask.choices[0]!.value } : keep(ask))
-  await point('33 · the fetch never destroys a llama-server that stands in Mercury\'s own folder: a b1 build there, through a link to another drive as on the owner\'s Mac, is named in the fetch\'s note before ↵ as kept as llama-server.b1-184f653, and after the fetch stands under that name beside the release with the bytes and mode it had; a second fetch over a rebuilt b1 keeps that one as llama-server.b1-184f653-2 and leaves the first as it is', 'keptLlamaServer and the keep before the unpack in fetchLlamaRelease and keptLlamaServer (src/models/local-engine/server/llama.ts), and the note of llamaFetchChoice (src/models/local-setup/llamaEngine.ts)', async () => {
+  await point('33 · the fetch never destroys a llama-server that stands in Mercury\'s own folder: a build there that states no release number, through a link to another drive as on the owner\'s Mac, is named in the fetch\'s note before ↵ as kept as llama-server.b2-c37bd65, and after the fetch stands under that name beside the release with the bytes and mode it had; a second fetch over a rebuilt one keeps that one as llama-server.b2-c37bd65-2 and leaves the first as it is', 'keptLlamaServer and the keep before the unpack in fetchLlamaRelease and keptLlamaServer (src/models/local-engine/server/llama.ts), and the note of llamaFetchChoice (src/models/local-setup/llamaEngine.ts)', async () => {
     rmSync(capture, { force: true })
     const { asset, close } = await servedRelease()
     const holds = (): string => readdirSync(linked).sort().join(', ')
@@ -996,18 +996,18 @@ try {
       const engines = { serverCommand: undefined, serverArgs: undefined, which: async () => below, release: { asset } }
       const was = { bytes: readFileSync(own), mode: statSync(own).mode }
       const first = await drive({ kind: 'bank', recipe: plain }, fetchFirst, seam(await free(), engines))
-      const kept = join(linked, 'llama-server.b1-184f653')
+      const kept = join(linked, 'llama-server.b2-c37bd65')
       const keptAt = statSync(kept, { throwIfNoEntry: false })
-      expect(keptAt !== undefined && keptAt.mode === was.mode && readFileSync(kept).equals(was.bytes), `after the fetch the linked folder holds ${holds()}${keptAt === undefined ? '' : `, llama-server.b1-184f653 with mode ${(keptAt.mode & 0o7777).toString(8)} and ${readFileSync(kept).equals(was.bytes) ? 'the bytes it had' : 'other bytes'}`} · before ↵ the fetch's note read "${noteOf(first)}"`)
-      expect(noteOf(first).endsWith(' · the llama-server there is kept as llama-server.b1-184f653'), `before ↵ the fetch's note read "${noteOf(first)}"`)
+      expect(keptAt !== undefined && keptAt.mode === was.mode && readFileSync(kept).equals(was.bytes), `after the fetch the linked folder holds ${holds()}${keptAt === undefined ? '' : `, llama-server.b2-c37bd65 with mode ${(keptAt.mode & 0o7777).toString(8)} and ${readFileSync(kept).equals(was.bytes) ? 'the bytes it had' : 'other bytes'}`} · before ↵ the fetch's note read "${noteOf(first)}"`)
+      expect(noteOf(first).endsWith(' · the llama-server there is kept as llama-server.b2-c37bd65'), `before ↵ the fetch's note read "${noteOf(first)}"`)
       expect(first.done?.reason === 'finished' && first.lines.engine?.words?.includes('b12977') === true, `after ↵ on the fetch the checklist ended ${first.done?.reason}: ${first.done?.words}`)
       await stopServers()
       const rebuilt = readFileSync(ownBuild(join(linked, 'llama-server'), 'Apple clang 17.0.0 for arm64-apple-darwin25, built again'))
       const second = await drive({ kind: 'bank', recipe: plain }, fetchFirst, seam(await free(), engines))
       const left = statSync(kept)
-      expect(left.mode === was.mode && left.mtimeMs === keptAt.mtimeMs && readFileSync(kept).equals(was.bytes), `the second fetch changed llama-server.b1-184f653: the linked folder holds ${holds()}`)
-      const again = join(linked, 'llama-server.b1-184f653-2')
-      expect(noteOf(second).endsWith(' · the llama-server there is kept as llama-server.b1-184f653-2') && existsSync(again) && readFileSync(again).equals(rebuilt), `before the second ↵ the fetch's note read "${noteOf(second)}"; after it the linked folder holds ${holds()}`)
+      expect(left.mode === was.mode && left.mtimeMs === keptAt.mtimeMs && readFileSync(kept).equals(was.bytes), `the second fetch changed llama-server.b2-c37bd65: the linked folder holds ${holds()}`)
+      const again = join(linked, 'llama-server.b2-c37bd65-2')
+      expect(noteOf(second).endsWith(' · the llama-server there is kept as llama-server.b2-c37bd65-2') && existsSync(again) && readFileSync(again).equals(rebuilt), `before the second ↵ the fetch's note read "${noteOf(second)}"; after it the linked folder holds ${holds()}`)
       expect(second.done?.reason === 'finished', `after the second fetch the checklist ended ${second.done?.reason}: ${second.done?.words}`)
     } finally {
       await stopServers()
@@ -1029,7 +1029,7 @@ try {
         expect(await waitFor(() => m.screen().includes('use a llama-server I name'), 20000), `the engine question never came: ${unboxed(m).filter(Boolean).slice(0, 12).join(' | ')}`)
         m.push(KEY.enter)
         expect(await waitFor(() => m.screen().includes('ready · local/Small-Q6_K'), 30000), `the setup did not finish after ↵ on the fetch: ${unboxed(m).filter(Boolean).join(' / ')}`)
-        expect(whole(m, `${fetchedWords} · the one that was there is kept as llama-server.b1-184f653`), `the finished checklist reads: ${unboxed(m).filter(Boolean).join(' / ')}`)
+        expect(whole(m, `${fetchedWords} · the one that was there is kept as llama-server.b2-c37bd65`), `the finished checklist reads: ${unboxed(m).filter(Boolean).join(' / ')}`)
       } finally {
         await closeScreen(m)
         await stopServers()
