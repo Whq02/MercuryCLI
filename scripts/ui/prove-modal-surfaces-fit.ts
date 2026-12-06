@@ -110,7 +110,7 @@ if (driver.kind !== 'posix-pty') {
       { requireAwait: true, awaitText: lastRow, awaitPattern: `❯ ${lastRow}`, awaitStableTicks: 2, data: '\u001b[B' },
       { requireAwait: true, awaitText: 'OpenAI — ChatGPT', awaitPattern: '❯ OpenAI — ChatGPT', awaitStableTicks: 3, mark: 'wrapped', data: '' },
       { requireAwait: true, awaitText: 'esc back', awaitSettleTicks: 2, data: '\u001b' },
-    ], 400, 'Type a prompt')
+    ], 400)
     check('/logins drive delivered every send', r.status === 0, `exit ${r.status}: ${r.stderr.trim().slice(-200)}`)
     const top = r.marks.top ?? ''
     const paged = r.marks.paged ?? ''
