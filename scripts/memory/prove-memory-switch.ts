@@ -406,7 +406,7 @@ try {
     const wire: Wire = {}
     for (const model of WIRE_MODELS) {
       const plan = await planToolPayload({ model, tools: pool as never, messages: conversation, getToolPermissionContext: async () => getEmptyToolPermissionContext(), agents: [], latchKey: owner })
-      wire[model] = memoryToolsIn(toolsOnTheWire(plan).map(tool => tool.name))
+      wire[model] = memoryToolsIn([...toolsOnTheWire(plan).map(tool => tool.name), ...plan.deferredNames])
     }
     return wire
   }
@@ -459,7 +459,7 @@ try {
   const crewOwner = String(processOwnerForLane('a-crewmate-of-the-chat'))
   const first = await runnerTurn(chatR, conversationR)
   const crewBefore = await wireOf(crewOwner, conversationR, turnTools(chatR))
-  check('a turn before the switch assembles the five memory tools, and the request planned from them carries the five on a Claude id and a GPT id', j(memoryToolsIn(first.names)) === j(MEMORY_TOOLS) && says(first.wire, MEMORY_TOOLS) && says(crewBefore, MEMORY_TOOLS), j([memoryToolsIn(first.names), first.wire]))
+  check('a turn before the switch assembles the five memory tools, and the request planned from them offers the five, sent or deferred, on a Claude id and a GPT id', j(memoryToolsIn(first.names)) === j(MEMORY_TOOLS) && says(first.wire, MEMORY_TOOLS) && says(crewBefore, MEMORY_TOOLS), j([memoryToolsIn(first.names), first.wire]))
   const screenOff = screen('off')
   console.log(shown(screenOff))
   check('the screen, another process, answers /memory off with its receipt and the user settings read false', screenOff.startsWith('Memory is off.') && rawUser().memory?.enabled === false, screenOff, FIX_WORDS)
@@ -467,13 +467,13 @@ try {
   const next = await runnerTurn(chatR, conversationR)
   check('the very next turn assembles none of the five memory tools', memoryToolsIn(next.names).length === 0, j(memoryToolsIn(next.names)), FIX_SEAM)
   check('…because the turn\'s head read the settings again', !isMnemeEnabled(), '', FIX_SEAM)
-  check('the request planned for that turn carries none of the five either: the conversation\'s latched roster was released', says(next.wire, []), j(next.wire), FIX_ROSTER)
+  check('the request planned for that turn offers none of the five either, sent or deferred: the conversation\'s latched roster was released', says(next.wire, []), j(next.wire), FIX_ROSTER)
   const crewAfter = await wireOf(crewOwner, conversationR, turnTools(chatR))
   check('only the main owner\'s latch was released: a crewmate that was running keeps the roster its own owner latched', says(crewAfter, MEMORY_TOOLS), j(crewAfter), FIX_ROSTER)
   const screenOn = screen('on')
   const back = await runnerTurn(chatR, conversationR)
   check('/memory on from the screen: the very next turn assembles the five again', screenOn.startsWith('Memory is on.') && j(memoryToolsIn(back.names)) === j(MEMORY_TOOLS), `${screenOn} · ${j(memoryToolsIn(back.names))}`, FIX_SEAM)
-  check('…and the request planned for it carries the five again on both ids', says(back.wire, MEMORY_TOOLS), j(back.wire), FIX_ROSTER)
+  check('…and the request planned for it offers the five again on both ids', says(back.wire, MEMORY_TOOLS), j(back.wire), FIX_ROSTER)
   screen('off')
   const chatS = startChat()
   const conversationS = [user('the first message of a chat started with memory off')] as never
@@ -481,7 +481,7 @@ try {
   check('the mirror, a chat started with memory off: its first turn assembles and plans none of the five', memoryToolsIn(startedOff.names).length === 0 && says(startedOff.wire, []), j([memoryToolsIn(startedOff.names), startedOff.wire]))
   screen('on')
   const gained = await runnerTurn(chatS, conversationS)
-  check('…/memory on from the screen: the very next turn assembles the five and its request carries all five on both ids', j(memoryToolsIn(gained.names)) === j(MEMORY_TOOLS) && says(gained.wire, MEMORY_TOOLS), j([memoryToolsIn(gained.names), gained.wire]), FIX_ROSTER)
+  check('…/memory on from the screen: the very next turn assembles the five and its request offers all five on both ids', j(memoryToolsIn(gained.names)) === j(MEMORY_TOOLS) && says(gained.wire, MEMORY_TOOLS), j([memoryToolsIn(gained.names), gained.wire]), FIX_ROSTER)
   screen('off')
   const lost = await runnerTurn(chatS, conversationS)
   check('…and off again: none assembled, none on the wire', memoryToolsIn(lost.names).length === 0 && says(lost.wire, []), j([memoryToolsIn(lost.names), lost.wire]), FIX_ROSTER)
