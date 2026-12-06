@@ -3,6 +3,7 @@ import { useLoad } from '../../screen/effects/effects.js'
 import { Box, Text, useInput } from '../../screen/themedRenderer.js'
 import { exitNoteCharsKept, exitNoteDue, HANDOFF_EXIT_NOTICE, leaveNoteBeforeExit, type ExitNoteOutcome } from '../../sessions/mneme/exitHandoff.js'
 import { getFocusedSessionConnector, hasFocusedSession } from '../../engine/connector/focusedConnector.js'
+import { closeLocalTitleAsk } from '../../screen/concourse-model/sessionTitleMint.js'
 import { FAINT } from '../../screen/theme/mercuryPalette.js'
 import { startTimeout } from '../../platform/async/timers.js'
 
@@ -15,6 +16,7 @@ export function noteAskedAtExit(): boolean {
 export type ExitNoteReceipt = { note: ExitNoteOutcome; noteChars?: number; detail?: string }
 
 export async function leaveNoteAtExit(signal: AbortSignal): Promise<ExitNoteReceipt> {
+  closeLocalTitleAsk('the session is being left')
   if (!hasFocusedSession()) {
     const note = await leaveNoteBeforeExit({ signal })
     const kept = note === 'stored' ? exitNoteCharsKept() : null
