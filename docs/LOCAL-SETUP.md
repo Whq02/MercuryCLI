@@ -127,7 +127,9 @@ the model picker's `w` key. Ollama retains its own model store and server
 settings. A server started through the Ollama path remains running after the
 dialog closes.
 
-`MERCURY_LOCAL_PROBE_TARGETS` controls discovery; `none` disables it. A custom
+`MERCURY_LOCAL_PROBE_TARGETS` controls discovery; `none` disables it. While it
+is set, `/localsetup` does not reach Hugging Face: the group reads
+`Hugging Face search is off while MERCURY_LOCAL_PROBE_TARGETS is set`. A custom
 probe list must include the GGUF server to rediscover it after setup. Without
 a custom list, Mercury remembers servers started by `/localsetup` and the
 addresses you typed. Discovery shows a model only while its server answers.

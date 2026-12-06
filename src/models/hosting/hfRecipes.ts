@@ -1,6 +1,6 @@
 import { z } from 'zod/v4'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
-import { isProofShapeRun } from '../roads/privacyLevel.js'
+import { isProofShapeRun, proofShapeFact } from '../roads/privacyLevel.js'
 import { huggingfaceAuthPathForDisplay, resolveHuggingfaceApiKey } from '../roads/huggingface/huggingfaceAccounts.js'
 import { providerKeyCommandFailure } from '../roads/providerKeyCommand.js'
 import { probeCredentialJson, probeProviderSecretsFile } from '../sign-in/account-ledger/providerSecrets.js'
@@ -11,7 +11,7 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 
 export const HF_SEARCH_LIMIT = 20
 export const HF_OFFLINE_WORDS = 'Hugging Face is unreachable'
-export const HF_PROOF_WORDS = 'Hugging Face search is off in this environment'
+export const HF_PROOF_WORDS = `Hugging Face search is off while ${proofShapeFact()}`
 export const HF_GATED_WORDS = 'gated · sign in with /logins huggingface'
 export const HF_RATE_LIMIT_WORDS = 'Hugging Face rate limit reached'
 export const HF_NOT_CHAT_WORDS = '— not a chat model'

@@ -11,8 +11,12 @@ export function isProofShapeRun(): boolean {
   return flagEnv(PROOF_SHAPE_VAR) !== undefined
 }
 
+export function proofShapeFact(): string {
+  return `${PROOF_SHAPE_VAR} is set`
+}
+
 export function proofShapeReason(): string {
-  return `${PROOF_SHAPE_VAR} is set — a proof run reaches no host off the box`
+  return `${proofShapeFact()} — a proof run reaches no host off the box`
 }
 
 export function isLoopbackUrl(url: string): boolean {
