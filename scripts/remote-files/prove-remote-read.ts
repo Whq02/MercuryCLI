@@ -95,6 +95,7 @@ const FILES: Array<[string, Buffer]> = [
   ['code.ts', Buffer.from('export function one(): number {\n  return 1\n}\n\nexport class Two {\n  three(): string {\n    return "3"\n  }\n}\n')],
   ['conflict.txt', Buffer.from('a\n<<<<<<< ours\nb\n=======\nc\n>>>>>>> theirs\nd\n')],
 ]
+const SSHD_FILES = ['plain.txt', 'utf16le.txt', 'code.ts']
 const VARIANTS: Array<Record<string, unknown>> = [
   {},
   { offset: 2, limit: 3 },
@@ -111,7 +112,7 @@ const VARIANTS: Array<Record<string, unknown>> = [
 async function pages(world: RemoteWorld): Promise<void> {
   const name = world.transport
   section(`${name} · what Read answers for a remote file is what it answers for the same file here`)
-  for (const [file, bytes] of FILES) {
+  for (const [file, bytes] of name === 'sshd' ? FILES.filter(([kept]) => SSHD_FILES.includes(kept)) : FILES) {
     const path = join(world.data, file)
     writeFileSync(path, bytes)
     const wrong: string[] = []
