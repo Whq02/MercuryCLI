@@ -3,7 +3,7 @@
 
 import { mock } from 'bun:test'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 
 delete process.env.NODE_ENV
@@ -423,7 +423,7 @@ section('R10 an answer that is not a summary is a fault, never stored as one: th
   const limits = (await import('../../src/engine/compaction/fold/foldLimits.ts')) as { UNSECTIONED_ANSWER_LABEL?: string; UNSECTIONED_ANSWER_CAP_CHARS?: number }
   const LABEL = limits.UNSECTIONED_ANSWER_LABEL ?? '(no label: UNSECTIONED_ANSWER_LABEL is not exported)'
   const CAP = limits.UNSECTIONED_ANSWER_CAP_CHARS ?? 0
-  const WHOLE_FIX = "where a fold lands with its prose skipped, the first answer that carried none of the summary's sections must ride whole in the summary text: the ladder keeps it (FoldLadder in src/engine/compaction/fold/ladder.ts) and proseSkippedLine writes it under UNSECTIONED_ANSWER_LABEL unless the line's own quote already holds it whole, cut only past UNSECTIONED_ANSWER_CAP_CHARS (src/engine/compaction/fold/foldLimits.ts); the receipt's note keeps its 120-character quote"
+  const WHOLE_FIX = "where a fold lands with its prose skipped, the first answer that carried none of the summary's sections must ride whole in the summary text: the ladder keeps it (FoldLadder in src/engine/compaction/fold/ladder.ts) and proseSkippedLine writes it under UNSECTIONED_ANSWER_LABEL unless the line's own quote already holds it whole; past UNSECTIONED_ANSWER_CAP_CHARS (src/engine/compaction/fold/foldLimits.ts) it keeps the head and the tail and saves the whole, through boundSeamContext (src/integrations/event-hooks/contextBound.ts); the receipt's note keeps its 120-character quote"
   const FIVE_NOTES = ['f01.txt read. Last line: 212648', 'f02.txt read. Last line: 220567', 'f03.txt read. Last line: 228486', 'f04.txt read. Last line: 236405', 'f05.txt read. Last line: 244324'].join('\n')
   const answering = async (answer: (request: number) => string): Promise<{ run: Drive; requests: number }> => {
     const from = fixture.captured.length
@@ -443,8 +443,11 @@ section('R10 an answer that is not a summary is a fault, never stored as one: th
   const firstThenNothing = await answering(request => (request === 0 ? FIVE_NOTES : ''))
   check('the notes, then answers with no text: the line names the empty answer and the notes still ride whole', firstThenNothing.run.landed && textOf(firstThenNothing).includes(`${PROSE_SKIPPED_KEY}: the answer had no text`) && textOf(firstThenNothing).includes(`${LABEL}\n${FIVE_NOTES}`), `${firstThenNothing.requests} request(s) · ${textOf(firstThenNothing).slice(0, 500)}; ${WHOLE_FIX}`)
   check('a short answer the line already quotes whole is not written a second time', (stuck.summaryText ?? '').includes(line) && !(stuck.summaryText ?? '').includes(LABEL), `${(stuck.summaryText ?? '').slice(0, 400)}; ${WHOLE_FIX}`)
-  const blob = await answering(() => 'x'.repeat(CAP + 3_000))
-  check(`one enormous word is cut at ${CAP.toLocaleString('en-US')} characters, and the text says how much was left out`, CAP > 0 && blob.run.landed && textOf(blob).includes(`${LABEL}\n${'x'.repeat(CAP)}\n(3,000 more characters of it are left out)`) && !textOf(blob).includes('x'.repeat(CAP + 1)), `${textOf(blob).length} characters · ${textOf(blob).slice(0, 300)}; ${WHOLE_FIX}`)
+  const RUN = 'a'.repeat(CAP) + 'z'.repeat(3_000)
+  const blob = await answering(() => RUN)
+  const headChars = Math.floor(CAP * 0.7)
+  const cut = new RegExp(`${LABEL.replace(/[.*+?^$()|[\]{}\\]/g, '\\$&')}\\na{${headChars}}\\n\\[\\.\\.\\. 3,000 characters omitted — the complete output \\(${RUN.length.toLocaleString('en-US')} characters\\) is saved at (.+) — read it in chunks if it matters \\.\\.\\.\\]\\nz{${CAP - headChars}}(?!z)`).exec(textOf(blob))
+  check(`one enormous word keeps ${CAP.toLocaleString('en-US')} characters, its head and its tail, with the cut marked and the whole saved where the text says`, CAP > 0 && blob.run.landed && cut !== null && readFileSync(cut[1]!, 'utf8') === RUN, `${textOf(blob).length} characters · ${textOf(blob).slice(0, 300)}; ${WHOLE_FIX}`)
 }
 
 section('R11 a fold the operator typed instructions for keeps its answer whatever its shape; an automatic fold and a hook\'s instructions do not')

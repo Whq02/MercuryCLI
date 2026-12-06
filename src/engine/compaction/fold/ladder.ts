@@ -1,7 +1,7 @@
 import type { ToolUseContext } from '../../../tools/kit/tool.js'
 import type { AssistantMessage, Message, UserMessage } from '../../message-shapes/message.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
-import { sliceHeadAtGrapheme } from '../../../platform/text/textSegments.js'
+import { boundSeamContext } from '../../../integrations/event-hooks/contextBound.js'
 import type { CacheSafeParams } from '../../../crew/agents/forkedAgent.js'
 import { createUserMessage, getAssistantMessageText } from '../../messages/messages.js'
 import { PROMPT_TOO_LONG_ERROR_MESSAGE, getPromptTooLongTokenGap } from '../../requests/apiErrorRows.js'
@@ -57,9 +57,7 @@ export function proseSkippedLine(cause: string, unsectioned?: string): string {
   const note = proseSkippedNote(cause)
   const line = `${note} The earlier stretch is preserved in the records below.`
   if (unsectioned === undefined || note.includes(JSON.stringify(unsectioned))) return line
-  const kept = sliceHeadAtGrapheme(unsectioned, UNSECTIONED_ANSWER_CAP_CHARS)
-  const left = unsectioned.length - kept.length
-  return `${line}\n${UNSECTIONED_ANSWER_LABEL}\n${kept}${left > 0 ? `\n(${left.toLocaleString('en-US')} more characters of it are left out)` : ''}`
+  return `${line}\n${UNSECTIONED_ANSWER_LABEL}\n${boundSeamContext(unsectioned, 'fold-unsectioned-answer', UNSECTIONED_ANSWER_CAP_CHARS).text}`
 }
 
 export function isPartSummaryMessage(message: Message): boolean {
