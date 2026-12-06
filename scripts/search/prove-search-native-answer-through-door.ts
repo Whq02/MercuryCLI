@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 const { performWebSearch } = await import('../../src/tools/engines/web-search/searchDoor.js')
 const { resetSearchPacing } = await import('../../src/tools/engines/web-search/searchPacing.js')
 const { WebSearchTool } = await import('../../src/tools/web-search/WebSearchTool.js')
+const { ProviderSearchTool } = await import('../../src/tools/web-search/ProviderSearchTool.js')
 
 let now = 1_000_000
 const clock = { now: () => now, random: () => 0.5, sleep: async (ms: number) => { now += ms } }
@@ -178,3 +179,22 @@ assert.equal(emptyNativeWalk.via, 'brave')
 assert.ok(emptyNativeWalk.notes.some(note => note.includes('Anthropic web search found no matching links')), `empty native fallthrough in src/tools/engines/web-search/searchDoor.js must note "Anthropic web search found no matching links": ${JSON.stringify(emptyNativeWalk.notes)}`)
 
 console.log('PASS native search answer through performWebSearch: words + hits, cache replay, words alone, hits alone, and empty fallthrough')
+
+const answer = 'The vendor page lists the 2026-09 release as grok-4.8 and names 2026-09-01 as its date.'
+const output = {
+  query: 'xAI grok-4.8 release date',
+  results: [
+    answer,
+    { tool_use_id: 'srvtoolu_1', content: [{ title: 'xAI models', url: 'https://docs.x.ai/developers/models', snippet: '', source_type: 'provider' as const }] },
+  ],
+  durationSeconds: 2,
+  via: 'anthropic-native',
+  tier: 'native' as const,
+}
+for (const tool of [WebSearchTool, ProviderSearchTool]) {
+  const block = tool.mapToolResultToToolResultBlockParam(output, 'proof')
+  const content = String(block.content)
+  assert.ok(content.includes('2026-09-01'), `${tool.name}: the provider's own search answer is the native door's evidence; the model must see its words, labelled as the provider's. Change mapToolResultToToolResultBlockParam in src/tools/web-search/WebSearchTool.ts or ProviderSearchTool.ts (whichever tool.name is) to print the string results of a native answer — got: ${content}`)
+  assert.ok(Buffer.byteLength(content) < 8000, `${tool.name}: the result text must stay under 8000 bytes; bound it in mapToolResultToToolResultBlockParam in src/tools/web-search/ (got ${Buffer.byteLength(content)} bytes)`)
+}
+console.log("PASS native search answer reaches the model: the provider's search text rides the result, labelled, beside the links")

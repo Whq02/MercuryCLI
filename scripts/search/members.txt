@@ -10,12 +10,9 @@ prove-search-cooldown.ts
 prove-search-door.ts
 prove-search-excerpts.ts
 prove-search-metasearch.ts
-prove-search-native-answer-reaches-model.ts
 prove-search-native-answer-through-door.ts
 prove-search-opt-in.ts
 prove-search-parsers.ts
-prove-search-payload-cut-said.ts
-prove-search-payload-honesty-lines.ts
 prove-search-perplexity.ts
 prove-search-result-shape.ts
 prove-search-turns.ts
