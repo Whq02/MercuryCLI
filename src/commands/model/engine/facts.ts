@@ -25,7 +25,7 @@ export type EngineRoadAct =
   | { kind: 'pulling'; percent?: number; words: string }
   | { kind: 'starting'; name: string; port: number; seconds: number }
   | { kind: 'refused'; window: number; refusal: EngineRefusal }
-  | { kind: 'tight'; window: number; needBytes: number; freeBytes: number; offers: readonly string[] }
+  | { kind: 'tight'; window: number; needBytes: number; freeBytes: number; offers: readonly string[]; holds?: number }
 
 export type EngineFacts = {
   platform: NodeJS.Platform
@@ -135,8 +135,10 @@ export function pullActOf(bytes: number, totalBytes: number | undefined, pace: P
   return { kind: 'pulling', ...(percent !== undefined ? { percent } : {}), words: pullWords(bytes, totalBytes, pace) }
 }
 
-function tightWords(act: { needBytes: number; freeBytes: number; offers: readonly string[] }, platform: NodeJS.Platform): string {
-  return [`${gibWords(act.needBytes)} needed · ${gibWords(act.freeBytes)} free on ${platform === 'darwin' ? 'this Mac' : 'this machine'}`, ...act.offers].join(' · ')
+const holdsWords = (window: number | undefined): string[] => (window !== undefined ? [`${tokensWords(window)} starts with what is free`] : [])
+
+function tightWords(act: { needBytes: number; freeBytes: number; offers: readonly string[]; holds?: number }, platform: NodeJS.Platform): string {
+  return [`${gibWords(act.needBytes)} needed · ${gibWords(act.freeBytes)} free on ${platform === 'darwin' ? 'this Mac' : 'this machine'}`, ...holdsWords(act.holds), ...act.offers].join(' · ')
 }
 
 function refusedStripWords(refusal: EngineRefusal, row: EngineModelRow, window: number, usableGib: number): string {
@@ -162,7 +164,7 @@ function rowActOf(act: EngineRoadAct | undefined, row: EngineModelRow, facts: En
       return { phase: 'refused', line: act.refusal.line, window, ...(window !== act.window ? { asked: act.window } : {}), strip: refusedStripWords(act.refusal, row, window, facts.machine.usableBytes / 1024 ** 3) }
     }
     case 'tight':
-      return { phase: 'refused', line: tightWords(act, facts.platform), window: act.window }
+      return { phase: 'refused', line: tightWords(act, facts.platform), window: act.holds ?? act.window, ...(act.holds !== undefined ? { asked: act.window } : {}) }
     case 'installing':
       return undefined
   }
@@ -207,5 +209,5 @@ export const FEED = {
   portBusy: (port: number): string => `▲ ${ENGINE_WORDS} could not listen on ${servedAddress(port)} · /model takes the next free port`,
   exited: (name: string, port: number): string => `▲ ${ENGINE_WORDS} exited · ${name} on ${servedAddress(port)} · /model starts it again`,
   pullFailed: (label: string, line: string): string => `▲ ${ENGINE_WORDS} could not pull ${label} · ${line} · /model tries again`,
-  tight: (need: number, free: number, offers: readonly string[]): string => `▲ ${ENGINE_WORDS} needs ${gibWords(need)} · ${gibWords(free)} free${offers.length > 0 ? ` · ${offers.join(' · ')}` : ''}`,
+  tight: (need: number, free: number, offers: readonly string[], holds?: number): string => [`▲ ${ENGINE_WORDS} needs ${gibWords(need)} · ${gibWords(free)} free`, ...holdsWords(holds), ...offers].join(' · '),
 } as const

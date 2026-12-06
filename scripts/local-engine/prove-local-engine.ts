@@ -1062,6 +1062,25 @@ if (process.platform !== 'win32') {
   }
 }
 
+section("a 15.9 GiB machine with no GPU seat and another program holding its memory (Windows' reading: the 2B's row opened at 256k and ↵ said 7.2 GiB needed · 1.6 GiB free): the row opens at a window that starts, and a refusal names the largest that does")
+{
+  const world = worldWithLlama('engine-busy-box', { env: { FAKE_ENGINE_RAM_BYTES: String(Math.round(15.9 * GIB)) } })
+  const box = machineOf(15.9, 'win32', 'Intel Core i7')
+  const io = { entry: ENGINE_ENTRY, cwd: world.cwd, sessionId: 'proof', env: { ...world.env, HOME: world.home }, serviceEnv: { ...world.serviceEnv, HOME: world.home }, servedFile: join(world.home, 'served.json'), machine: box, rememberPort: () => undefined, rememberWindow: () => undefined, forgetPort: () => undefined }
+  const rowAt = (gib: number): ReturnType<typeof inventory.readEngineInventory>[number] => inventory.readEngineInventory({ cacheRoot: world.cache, machine: { ...box, freeBytes: Math.round(gib * GIB) }, served: [], env: world.env, home: world.home, lastWindow: () => undefined }).find(row => row.repo === QWEN_2B.repo)!
+  const refusedAt = async (window: number, gib: number): Promise<InstanceType<typeof serve.EngineStartError>> => startEngine({ repo: QWEN_2B.repo, window, port: await freePort() }, { ...io, freeMemoryBytes: async () => Math.round(gib * GIB) }).then(() => { throw new Error(`${window} started with ${gib} GiB free`) }, error => error as InstanceType<typeof serve.EngineStartError>)
+  const asWindows = await refusedAt(262_144, 1.6)
+  check("with 1.6 GiB free no window starts (32k needs 4.6 GiB): the row opens at 32k, the nearest, not at 256k; asked for 256k all the same, the refusal is Windows' own figures and names no window, there being none", rowAt(1.6).window === 32_768 && asWindows.message === '7.2 GiB needed · 1.6 GiB free' && asWindows.tight?.window === undefined, JSON.stringify({ opens: rowAt(1.6).window, said: asWindows.message, tight: asWindows.tight }))
+  const withThree = await refusedAt(262_144, 3)
+  const adjacent = await refusedAt(131_072, 3)
+  check('with 3.0 GiB free the row opens at 64k, the largest that starts; a start asked at 256k or at 128k is refused and names 64k, by the very rule that refused it', rowAt(3).window === 65_536 && withThree.tight?.window === 65_536 && withThree.message === '7.2 GiB needed · 3.0 GiB free' && adjacent.tight?.window === 65_536, JSON.stringify({ opens: rowAt(3).window, at256k: withThree.tight, at128k: adjacent.tight }))
+  check("the feed's line names it too", facts.FEED.tight(withThree.tight!.needBytes, withThree.tight!.freeBytes, [], withThree.tight!.window) === "▲ Mercury's engine needs 7.2 GiB · 3.0 GiB free · 64k starts with what is free" && facts.FEED.tight(asWindows.tight!.needBytes, asWindows.tight!.freeBytes, []) === "▲ Mercury's engine needs 7.2 GiB · 1.6 GiB free", facts.FEED.tight(withThree.tight!.needBytes, withThree.tight!.freeBytes, [], withThree.tight!.window))
+  const served = await startEngine({ repo: QWEN_2B.repo, window: withThree.tight!.window!, port: await freePort() }, { ...io, freeMemoryBytes: async () => 3 * GIB })
+  const answers = await status(`http://127.0.0.1:${served.port}/health`)
+  await serve.stopEngine('qwen3.5-2b', { servedFile: io.servedFile, forgetPort: () => undefined })
+  check('and the window it named does start with that much free', answers === 200 && served.window === 65_536, JSON.stringify({ answers, window: served.window }))
+}
+
 section('what the road remembers: a stopped model opens at the window it was last served at, and a start whose port is taken moves to the next free one')
 {
   const world = worldWithLlama('engine-remembers', { env: { FAKE_ENGINE_RAM_BYTES: String(16 * GIB) } })

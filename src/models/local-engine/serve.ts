@@ -56,7 +56,7 @@ export type ServeIo = EngineIo & {
 }
 
 export class EngineStartError extends Error {
-  constructor(message: string, public readonly refusal: EngineRefusal | null, public readonly tight: { needBytes: number; freeBytes: number; offers: string[] } | null = null) {
+  constructor(message: string, public readonly refusal: EngineRefusal | null, public readonly tight: { needBytes: number; freeBytes: number; offers: string[]; window?: number } | null = null) {
     super(message)
   }
 }
@@ -259,17 +259,29 @@ export async function startEngine(request: EngineServeRequest, io: ServeIo = {})
   const other = servedEngineRecord({ ...scoped, role: otherRole(role) })
   const alone = placeEngine(point, request.window, engineLimits(machine, line))
   const shared = machine.gpu === undefined ? undefined : { ...machine.gpu, usableBytes: machine.gpu.usableBytes - heldBytesOf(other, LIVE_STATES, 'gpu') }
-  const besideOf = (at: EngineMachine): ReturnType<typeof placeEngine> => placeEngine(point, request.window, engineLimits({ ...at, ...(shared !== undefined ? { gpu: shared } : {}) }, line))
-  const beside = besideOf(machine)
-  const cardHolds = shared === undefined || !onCard(beside.backend) || beside.needBytes <= shared.freeBytes + (machine.gpu!.totalBytes - machine.gpu!.usableBytes) + heldBytesOf(live, LIVE_STATES, 'gpu') - heldBytesOf(other, ['starting'], 'gpu')
-  const placed = cardHolds ? beside : placeEngine(point, request.window, { cpuBytes: machine.usableBytes })
+  const besideAt = (window: number, at: EngineMachine = machine): ReturnType<typeof placeEngine> => placeEngine(point, window, engineLimits({ ...at, ...(shared !== undefined ? { gpu: shared } : {}) }, { ...line, window }))
+  const cardHoldsFor = (seat: ReturnType<typeof placeEngine>): boolean => shared === undefined || !onCard(seat.backend) || seat.needBytes <= shared.freeBytes + (machine.gpu!.totalBytes - machine.gpu!.usableBytes) + heldBytesOf(live, LIVE_STATES, 'gpu') - heldBytesOf(other, ['starting'], 'gpu')
+  const placedAt = (window: number): ReturnType<typeof placeEngine> => {
+    const seat = besideAt(window)
+    return cardHoldsFor(seat) ? seat : placeEngine(point, window, { cpuBytes: machine.usableBytes })
+  }
+  const cardHolds = cardHoldsFor(besideAt(request.window))
+  const placed = placedAt(request.window)
   const needBytes = placed.memoryBytes
   const raw = io.freeMemoryBytes !== undefined ? await io.freeMemoryBytes() : await defaultFreeMemory(machine.platform)
   const freeBytes = Math.max(0, raw + heldBytesOf(live, LIVE_STATES, 'memory') - heldBytesOf(other, ['starting'], 'memory'))
   if (raw > 0 && engineStartTight(placed, freeBytes)) {
     const ollama = await portFree(11434).then(free => !free)
     const offers = memoryOffers(role === 'session' && readRecord(cwd, 'local-gguf') !== null ? [{ name: 'local-gguf' }] : [], ollama)
-    throw new EngineStartError(`${gibWords(needBytes)} needed · ${gibWords(freeBytes)} free${live !== null ? ` once ${live.name} stops` : ''}`, null, { needBytes, freeBytes, offers })
+    const holds = engineLadder(point, machine)
+      .map(rung => rung.window)
+      .filter(window => window < request.window)
+      .reverse()
+      .find(window => {
+        const seat = placedAt(window)
+        return seat.fits && !engineStartTight(seat, freeBytes)
+      })
+    throw new EngineStartError(`${gibWords(needBytes)} needed · ${gibWords(freeBytes)} free${live !== null ? ` once ${live.name} stops` : ''}`, null, { needBytes, freeBytes, offers, ...(holds !== undefined ? { window: holds } : {}) })
   }
   if (live !== null) warnings.push(...(await stopEngine(live.name, scoped)).warnings)
   const pick = await pickEnginePort(request.port ?? rememberedEnginePort(scoped) ?? ENGINE_DEFAULT_PORT)
@@ -335,7 +347,7 @@ export async function startEngine(request: EngineServeRequest, io: ServeIo = {})
       warnings.push(`the window for ${name} could not be saved — the next start may offer the earlier window`)
     }
   }
-  const settled = cardHolds && llama !== undefined ? besideOf(engineMachineOf(io, llama)) : placed
+  const settled = cardHolds && llama !== undefined ? besideAt(request.window, engineMachineOf(io, llama)) : placed
   if (settled.fits && (settled.backend !== record.backend || settled.kv !== record.kv)) {
     record.backend = settled.backend
     record.kv = settled.kv

@@ -160,8 +160,8 @@ async function serveEngineRow(row: EngineModelRow, window: number, io: RoadIo): 
         return
       }
       if (error instanceof EngineStartError && error.tight !== null) {
-        setAct(key, { kind: 'tight', window, needBytes: error.tight.needBytes, freeBytes: error.tight.freeBytes, offers: error.tight.offers })
-        warn(FEED.tight(error.tight.needBytes, error.tight.freeBytes, error.tight.offers))
+        setAct(key, { kind: 'tight', window, needBytes: error.tight.needBytes, freeBytes: error.tight.freeBytes, offers: error.tight.offers, ...(error.tight.window !== undefined ? { holds: error.tight.window } : {}) })
+        warn(FEED.tight(error.tight.needBytes, error.tight.freeBytes, error.tight.offers, error.tight.window))
         return
       }
       setAct(key, undefined)
