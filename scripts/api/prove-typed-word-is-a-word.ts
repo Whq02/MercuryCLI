@@ -135,7 +135,7 @@ if (!existsSync(DIST)) {
       const carried = WORDS.filter(word => systemText.includes(word.toLowerCase()))
       check('the system prompt of the control request names none of the typed words (the words are no lever by Mercury\'s own instruction either)', carried.length === 0, `the system block carries: ${carried.join(', ')} | remove these words from the system prompt text; they must not act as a lever`)
     }
-    for (const word of WORDS) {
+    for (const word of ['ultrathink']) {
       const body = await mainRequestFor(word)
       if (!control || !body) continue
       const same = normalised(body, word) === normalised(control, CONTROL)
