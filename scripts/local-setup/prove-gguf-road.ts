@@ -7,6 +7,7 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node
 import { join } from 'node:path'
 import { ggufHeaderBytes } from '../host/hfFixture.mjs'
 import { boxScriptText } from '../host/bankDownloadFixture.ts'
+import { ggufBytes, qwen4Header } from './fixtures/ggufFixture.mjs'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
@@ -17,6 +18,7 @@ const { bankState, bankedHostRecipes, rememberBankFolder } = await import('../..
 const { reconcileRecord, stopService } = await import('../../src/tools/engines/project-services/serviceManager.ts')
 const { discoverLocalServers } = await import('../../src/models/roads/local/localDiscovery.ts')
 const { ggufServerRoots } = await import('../../src/models/local-setup/ggufServers.ts')
+const { foundGgufs } = await import('../../src/models/local-setup/ggufFound.ts')
 const { enableConfigs } = await import('../../src/platform/settings/config.ts')
 enableConfigs()
 type GgufSetupIo = import('../../src/models/local-setup/ggufRoad.ts').GgufSetupIo
@@ -25,6 +27,7 @@ type SetupAsk = import('../../src/models/local-setup/ggufRoad.ts').SetupAsk
 type SetupAnswer = import('../../src/models/local-setup/ggufRoad.ts').SetupAnswer
 type ChecklistEvent = import('../../src/models/local-setup/ggufRoad.ts').ChecklistEvent
 const GiB = 1024 ** 3
+const METAL = 38_338 * 1024 ** 2
 const repo = 'fixture/Any-GGUF'
 const revision = 'b'.repeat(40)
 const bytes = Buffer.concat([ggufHeaderBytes({ architecture: 'qwen35moe', kv: { 'qwen35moe.block_count': 41, 'qwen35moe.nextn_predict_layers': 1, 'qwen35moe.context_length': 131072, 'qwen35moe.attention.head_count': 16, 'qwen35moe.attention.head_count_kv': 2, 'qwen35moe.embedding_length': 2048, 'qwen35moe.full_attention_interval': 4 }, tensors: ['blk.0.attn_norm.weight', 'blk.40.nextn.eh_proj.weight'] }), Buffer.alloc(64, 7)])
@@ -192,6 +195,34 @@ try {
   await assert.rejects(listGgufModels(repo, { base: hubBase, machineBytes: io.totalMemoryBytes!, platform: 'darwin' }))
   await assert.rejects(listGgufModels('../escape', { base: hubBase, machineBytes: io.totalMemoryBytes!, platform: 'darwin' }), /repository id/)
   console.log('PASS failed server, gated repository, unsafe pagination and invalid repository refuse')
+  const qwenDir = join(folder, 'unsloth--Qwen4-35B-A3B-GGUF')
+  const qwenShards = [1, 2].map(part => `UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-0000${part}-of-00002.gguf`)
+  mkdirSync(join(qwenDir, 'UD-Q4_K_XL'), { recursive: true })
+  for (const [index, shard] of qwenShards.entries()) writeFileSync(join(qwenDir, shard), ggufBytes(qwen4Header.shards[index]))
+  writeFileSync(join(qwenDir, 'mmproj-F16.gguf'), ggufBytes(qwen4Header.projector))
+  const qwen = foundGgufs(folder).find(row => row.directory === qwenDir)
+  assert.ok(qwen, `src/models/local-setup/ggufFound.ts foundGgufs did not find the Qwen 4 files planted in ${qwenDir}`)
+  const metal = { machine: { limitBytes: METAL, source: "Metal's working set" } }
+  const flagsOf = (argv: string[]): string => argv.filter((arg, index) => /^--(ctx-size|cache-type-[kv]|spec-)/.test(arg) || /^--(ctx-size|cache-type-[kv]|spec-)/.test(argv[index - 1] ?? '')).join(' ')
+  const startedWith = (): string => flagsOf(readFileSync(capture, 'utf8').trim().split('\n').map(line => JSON.parse(line)).findLast(row => row.args)!.args)
+  const largest = await run({ kind: 'found', found: qwen }, keep, metal)
+  assert.equal(largest.done.reason, 'finished', largest.done.words)
+  const offered = largest.asks.find(ask => ask.line === 'window')!.choices
+  assert.deepEqual(offered.slice(0, -1).map(choice => choice.words), ['1,048,576 tokens with a 4-bit cache', '524,288 tokens with an 8-bit cache and the draft head', '262,144 tokens at full precision with the draft head', '524,288 tokens with an 8-bit cache', '262,144 tokens at full precision'], 'src/models/local-setup/ggufFit.ts ggufDerivedFit and ggufChoices in src/models/local-setup/ggufModels.ts: a qwen4exp file that carries a draft head offers each worked-out window under the trained one with the head, after the largest window')
+  assert.equal(largest.lines.window?.words, '1,048,576 tokens with a 4-bit cache')
+  assert.equal(startedWith(), '--ctx-size 1048576 --cache-type-k q4_0 --cache-type-v q4_0', 'src/models/local-setup/ggufServer.ts ggufServerPlan: the largest window stays the default and starts without the draft head')
+  await stopService(proofHome, 'local-gguf')
+  const drafted = await run({ kind: 'found', found: qwen }, ask => (ask.line === 'window' ? { value: ask.choices[1]!.value } : keep(ask)), metal)
+  assert.equal(drafted.done.reason, 'finished', drafted.done.words)
+  assert.equal(drafted.lines.window?.words, '524,288 tokens with an 8-bit cache and the draft head')
+  assert.equal(startedWith(), '--spec-type draft-mtp --ctx-size 524288 --cache-type-k q8_0 --cache-type-v q8_0 --spec-draft-n-max 2 --spec-draft-type-k q4_0 --spec-draft-type-v q4_0 --spec-draft-n-ubatch 64', 'src/models/local-setup/ggufServer.ts ggufServerPlan: a drafted choice starts the draft head at depth 2 with a 4-bit draft cache and a draft batch of 64')
+  assert.equal(drafted.done.ready?.model, 'local/Qwen4-35B-A3B-UD-Q4_K_XL')
+  const takes = (choice: { note?: string }): number => Number(/about ([\d.]+) GiB of the 37\.4 GiB/.exec(choice.note ?? '')?.[1])
+  assert.deepEqual([offered[1]!, offered[3]!, offered[2]!, offered[4]!].map(takes), [33.6, 32.2, 32, 30.9], 'src/models/local-setup/ggufFit.ts ggufDerivedFit: the draft head adds its block, one more layer of 4-bit cache and its buffer to what the window takes')
+  await stopService(proofHome, 'local-gguf')
+  const tight = await run({ kind: 'found', found: qwen }, ask => (ask.line === 'window' ? 'stop' : keep(ask)), { machine: { limitBytes: 34 * GiB, source: 'the proof' } })
+  assert.deepEqual(tight.asks.find(ask => ask.line === 'window')!.choices.slice(0, -1).map(choice => choice.short), ['524,288 with an 8-bit cache', '524,288 with a 4-bit cache and the draft head', '262,144 at full precision with the draft head', '262,144 at full precision'], 'src/models/local-setup/ggufFit.ts ggufDerivedFit: where the 8-bit cache and the draft head do not fit together, the drafted window takes the 4-bit cache')
+  console.log('PASS a qwen4exp file with a draft head offers its worked-out windows drafted, sized with the head, and starts the one picked with the draft flags')
   assert.deepEqual(engineAsked, [], `src/models/local-setup/ggufRoad.ts asked the engine line here, which this proof never answers: ${engineAsked.join(' | ')}`)
   console.log('PASS no run asked the engine line, so no download was answered')
 } finally {

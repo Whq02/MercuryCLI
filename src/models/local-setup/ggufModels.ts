@@ -11,7 +11,7 @@ import { cappedLocalWindowFit } from '../roads/local/localWindow.js'
 import { gibWords, kvGeometryOf, tokensWords } from '../local-server/localServerMemory.js'
 import { defaultMachineTruth } from '../local-server/localServerTruth.js'
 import { errorMessage, isENOENT } from '../../platform/errors/errors.js'
-import { GGUF_DERIVED_ARCHITECTURES, GGUF_FIT_MARGIN_BYTES, GGUF_FIT_REACH_WORDS, ggufDerivedFit, ggufFitRowWords, ggufTodayStartNeed, type GgufFit, type GgufFitOption, type GgufHeader, type GgufMachine } from './ggufFit.js'
+import { GGUF_DERIVED_ARCHITECTURES, GGUF_DRAFT_HEAD_TENSOR, GGUF_FIT_MARGIN_BYTES, GGUF_FIT_REACH_WORDS, ggufDerivedFit, ggufFitRowWords, ggufTodayStartNeed, type GgufFit, type GgufFitOption, type GgufHeader, type GgufMachine } from './ggufFit.js'
 
 export interface GgufModel { recipe: HostRecipe; header?: GgufHeader; headers?: GgufHeader[]; projector?: GgufHeader; fit?: LocalWindowFit; derived?: GgufFit; todayNeedBytes?: number; folder?: string; words: string; error?: string }
 interface GgufPlan { window: number; cache: string; fits: boolean; needBytes: number; takesBytes: number; words: string }
@@ -44,7 +44,7 @@ export function ggufDraftHeadOnly(headers: readonly GgufHeader[]): boolean {
   return typeof nextn === 'number' && nextn > 0 && headers.every(header => !header.tensors.some(name => name.startsWith('blk.0.')))
 }
 
-export const ggufCarriesDraftHead = (model: GgufModel): boolean => model.header?.tensors.some(name => /\.nextn\.eh_proj\.weight$/.test(name)) === true
+export const ggufCarriesDraftHead = (model: GgufModel): boolean => model.header?.tensors.some(name => GGUF_DRAFT_HEAD_TENSOR.test(name)) === true
 
 function ggufModelRow(recipe: HostRecipe, headers: readonly GgufHeader[], sizing: GgufSizing, error?: string, projector?: GgufHeader): GgufModel {
   const header = headers[0]
@@ -72,7 +72,8 @@ function ggufTodayOffered(model: GgufModel): boolean {
 }
 
 export function ggufChoices(model: GgufModel): GgufChoice[] {
-  const derived: GgufChoice[] = (model.derived?.options ?? []).map(option => ({ kind: 'derived', option }))
+  const [largest, ...smaller] = model.derived?.options ?? []
+  const derived: GgufChoice[] = [...(largest !== undefined ? [largest] : []), ...(model.derived?.drafted ?? []), ...smaller].map(option => ({ kind: 'derived', option }))
   return ggufTodayOffered(model) ? [...derived, { kind: 'today' }] : derived
 }
 

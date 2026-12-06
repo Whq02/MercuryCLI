@@ -24,11 +24,13 @@ export const GGUF_DERIVED_ARCHITECTURES: readonly string[] = ['qwen4exp']
 export const GGUF_FIT_REACH_WORDS = `larger windows are worked out for ${GGUF_DERIVED_ARCHITECTURES.join(', ')} only`
 const GGUF_INPUT_TENSORS: readonly string[] = ['token_embd.', 'per_layer_token_embd.']
 export const GGUF_LAZY_TENSOR = 'per_layer_token_embd'
+export const GGUF_DRAFT_HEAD_TENSOR = /\.nextn\.eh_proj\.weight$/
+export const GGUF_DRAFT: { readonly depth: number; readonly cache: GgufCacheType; readonly ubatch: number } = { depth: 2, cache: 'q4_0', ubatch: 64 }
 
 export interface GgufMachine { limitBytes: number; source: string }
-interface GgufFitParts { weights: number; caches: number; recurrent: number; compute: number; projector: number; margin: number }
-export interface GgufFitOption { window: number; cache: GgufCacheType; needBytes: number; parts: GgufFitParts; fits: boolean }
-export interface GgufFit { architecture: string; trainedWindow: number; limitBytes: number; limitSource: string; chosen?: GgufFitOption; next?: GgufFitOption; options: GgufFitOption[]; smallest: GgufFitOption; lazyTable: boolean }
+interface GgufFitParts { weights: number; caches: number; recurrent: number; compute: number; projector: number; draft: number; margin: number }
+export interface GgufFitOption { window: number; cache: GgufCacheType; draft: boolean; needBytes: number; parts: GgufFitParts; fits: boolean }
+export interface GgufFit { architecture: string; trainedWindow: number; limitBytes: number; limitSource: string; chosen?: GgufFitOption; next?: GgufFitOption; options: GgufFitOption[]; drafted: GgufFitOption[]; smallest: GgufFitOption; lazyTable: boolean }
 interface GgufFitInput { headers: readonly GgufHeader[]; projector?: GgufHeader; machine: GgufMachine }
 
 const num = (value: unknown): number | undefined => typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined
@@ -113,8 +115,7 @@ function qwen4expShape(kv: GgufHeader['kv'], rows: readonly { name: string; byte
   return { layers, attentionLayers, kvElements, indexerElements: attentionLayers * 2 * indexerKey!, recurrentBytes, kpool, topK, vocab, trainedWindow }
 }
 
-function qwen4expCompute(shape: Qwen4expShape, window: number): number {
-  const ubatch = GGUF_FIT_UBATCH
+function qwen4expCompute(shape: Qwen4expShape, window: number, ubatch: number): number {
   const logits = 4 * shape.vocab * ubatch
   const pools = Math.ceil(window / shape.kpool)
   const selected = shape.kpool * Math.min(pools, Math.floor(shape.topK / shape.kpool)) + shape.kpool - 1
@@ -151,43 +152,54 @@ export function ggufTodayStartNeed(input: GgufFitInput, window: number): number 
   const weights = rows.filter(row => !onInputLayer(row.name)).reduce((sum, row) => sum + row.bytes, 0)
   const perLayer = (shape.kvElements + shape.indexerElements) / shape.attentionLayers
   const caches = Math.round((shape.kvElements + shape.indexerElements + nextnLayers * perLayer) * window * kvBytesPerElement('f16'))
-  return weights + caches + shape.recurrentBytes + qwen4expCompute(shape, window) + projector + GGUF_FIT_MARGIN_BYTES
+  return weights + caches + shape.recurrentBytes + qwen4expCompute(shape, window, GGUF_FIT_UBATCH) + projector + GGUF_FIT_MARGIN_BYTES
 }
 
 export function ggufDerivedFit(input: GgufFitInput): GgufFit | undefined {
   const derived = derivedShapeOf(input)
   if (derived === undefined) return undefined
-  const { shape, rows, projector } = derived
+  const { shape, rows, projector, nextnLayers } = derived
   const first = input.headers[0]!
   const lazyTable = rows.some(row => row.name.startsWith(GGUF_LAZY_TENSOR + '.'))
   const weights = rows.filter(row => !onInputLayer(row.name) && (layerOf(row.name) ?? 0) < shape.layers).reduce((sum, row) => sum + row.bytes, 0)
-  const optionAt = (window: number, cache: GgufCacheType): GgufFitOption => {
+  const headWeights = rows.filter(row => (layerOf(row.name) ?? 0) >= shape.layers).reduce((sum, row) => sum + row.bytes, 0)
+  const headElements = (nextnLayers * (shape.kvElements + shape.indexerElements)) / shape.attentionLayers
+  const optionAt = (window: number, cache: GgufCacheType, draft: boolean): GgufFitOption => {
     const caches = Math.round((shape.kvElements + shape.indexerElements) * window * kvBytesPerElement(cache))
-    const compute = qwen4expCompute(shape, window)
-    const parts: GgufFitParts = { weights, caches, recurrent: shape.recurrentBytes, compute, projector, margin: GGUF_FIT_MARGIN_BYTES }
-    const needBytes = weights + caches + shape.recurrentBytes + compute + projector + GGUF_FIT_MARGIN_BYTES
-    return { window, cache, needBytes, parts, fits: needBytes <= input.machine.limitBytes }
+    const compute = qwen4expCompute(shape, window, GGUF_FIT_UBATCH)
+    const head = draft ? headWeights + Math.round(headElements * window * kvBytesPerElement(GGUF_DRAFT.cache)) + qwen4expCompute(shape, window, GGUF_DRAFT.ubatch) : 0
+    const parts: GgufFitParts = { weights, caches, recurrent: shape.recurrentBytes, compute, projector, draft: head, margin: GGUF_FIT_MARGIN_BYTES }
+    const needBytes = weights + caches + shape.recurrentBytes + compute + projector + head + GGUF_FIT_MARGIN_BYTES
+    return { window, cache, draft, needBytes, parts, fits: needBytes <= input.machine.limitBytes }
+  }
+  const ladder = (rungs: readonly number[], draft: boolean): GgufFitOption[] => {
+    const found: GgufFitOption[] = []
+    for (const cache of GGUF_CACHE_TYPES) {
+      const best = rungs.map(window => optionAt(window, cache, draft)).find(option => option.fits)
+      if (best !== undefined && !found.some(option => option.window >= best.window)) found.push(best)
+    }
+    return found.sort((a, b) => b.window - a.window)
   }
   const windows = ggufFitWindows(shape.trainedWindow)
-  const options: GgufFitOption[] = []
-  for (const cache of GGUF_CACHE_TYPES) {
-    const best = windows.map(window => optionAt(window, cache)).find(option => option.fits)
-    if (best !== undefined && !options.some(option => option.window >= best.window)) options.push(best)
-  }
-  options.sort((a, b) => b.window - a.window)
-  const smallest = optionAt(windows[windows.length - 1]!, 'q4_0')
+  const options = ladder(windows, false)
+  const drafted = first.tensors.some(name => GGUF_DRAFT_HEAD_TENSOR.test(name)) ? ladder(windows.slice(1), true) : []
+  const smallest = optionAt(windows[windows.length - 1]!, 'q4_0', false)
   const chosen = options[0]
   const above = chosen === undefined ? undefined : windows.filter(window => window > chosen.window).at(-1)
-  const next = above === undefined ? undefined : optionAt(above, 'q4_0')
-  return { architecture: first.architecture!, trainedWindow: shape.trainedWindow, limitBytes: input.machine.limitBytes, limitSource: input.machine.source, ...(chosen !== undefined ? { chosen } : {}), ...(next !== undefined ? { next } : {}), options, smallest, lazyTable }
+  const next = above === undefined ? undefined : optionAt(above, 'q4_0', false)
+  return { architecture: first.architecture!, trainedWindow: shape.trainedWindow, limitBytes: input.machine.limitBytes, limitSource: input.machine.source, ...(chosen !== undefined ? { chosen } : {}), ...(next !== undefined ? { next } : {}), options, drafted, smallest, lazyTable }
 }
 
 export function ggufWindowWords(window: number): string {
   return window >= 1_048_576 && window % 1_048_576 === 0 ? `${window / 1_048_576}M` : window % 1024 === 0 ? `${window / 1024}k` : String(window)
 }
 
+export function ggufCacheWords(option: GgufFitOption): string {
+  return GGUF_CACHE_WORDS[option.cache] + (option.draft ? `${option.cache === 'f16' ? ' with' : ' and'} the draft head` : '')
+}
+
 export function ggufOptionWords(option: GgufFitOption): string {
-  return `${option.window.toLocaleString('en-US')} ${GGUF_CACHE_WORDS[option.cache]}`
+  return `${option.window.toLocaleString('en-US')} ${ggufCacheWords(option)}`
 }
 
 export function ggufFitRowWords(fit: GgufFit): string {

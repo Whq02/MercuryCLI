@@ -9,7 +9,7 @@ import type { HostRecipe } from '../hosting/recipes.js'
 import { LLAMACPP_RELEASE, llamaReleaseAsset, type LlamaReleaseAsset } from '../local-engine/server/identity.js'
 import type { LocalServerKind } from '../roads/local/localDiscovery.js'
 import { gibWords, tokensWords } from '../local-server/localServerMemory.js'
-import { GGUF_CACHE_WORDS, ggufOptionWords, readGgufMachine, type GgufMachine } from './ggufFit.js'
+import { GGUF_CACHE_WORDS, ggufCacheWords, ggufOptionWords, readGgufMachine, type GgufMachine } from './ggufFit.js'
 import { adoptGgufOnDisk, GGUF_FOUND_WORDS, ggufOnDisk, type FoundGguf } from './ggufFound.js'
 import { bankGgufModel, folderGgufModel, ggufCarriesDraftHead, ggufChoices, ggufModelName, ggufPlanOf, ggufRowName, localGgufHeaders, withProjector, type GgufChoice, type GgufModel, type GgufSizing } from './ggufModels.js'
 import { GGUF_RECOVERY_PAUSES_MS, ggufGaveUpWords, ggufRestartedWords, ggufRestartWords } from './ggufFault.js'
@@ -56,7 +56,7 @@ const roomWords = (needBytes: number, freeBytes: number): string => `needs ${gib
 const waiting: Readonly<Record<SetupLine, string>> = { model: 'reading the file', engine: 'finding a llama.cpp that loads it', window: 'from the fit', start: 'serves on 127.0.0.1', prove: 'one turn that reads a file with a tool' }
 
 function windowChoiceWords(model: GgufModel, choice: GgufChoice): { words: string; short: string } {
-  if (choice.kind === 'derived') return { words: `${choice.option.window.toLocaleString('en-US')} tokens ${GGUF_CACHE_WORDS[choice.option.cache]}`, short: ggufOptionWords(choice.option) }
+  if (choice.kind === 'derived') return { words: `${choice.option.window.toLocaleString('en-US')} tokens ${ggufCacheWords(choice.option)}`, short: ggufOptionWords(choice.option) }
   const window = model.fit!.window.toLocaleString('en-US')
   const head = ggufCarriesDraftHead(model) ? ' with the draft head' : ''
   if (model.derived === undefined) return { words: `${window} tokens ${GGUF_CACHE_WORDS.f16}${head}`, short: `${window} ${GGUF_CACHE_WORDS.f16}${head}` }
@@ -64,7 +64,7 @@ function windowChoiceWords(model: GgufModel, choice: GgufChoice): { words: strin
 }
 
 function choiceValue(choice: GgufChoice): string {
-  return choice.kind === 'today' ? 'today' : `${choice.option.window}:${choice.option.cache}`
+  return choice.kind === 'today' ? 'today' : `${choice.option.window}:${choice.option.cache}${choice.option.draft ? ':draft' : ''}`
 }
 
 export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: GgufSetupIo = {}): AsyncGenerator<ChecklistEvent> {
@@ -257,8 +257,9 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
       await started.stop()
       started = undefined
       if (restarts === GGUF_RECOVERY_PAUSES_MS.length) {
-        const index = picked.kind === 'derived' ? model.derived!.options.indexOf(picked.option) : -1
-        const smaller = index >= 0 ? model.derived!.options[index + 1] : undefined
+        const ladder = picked.kind === 'derived' ? model.derived![picked.option.draft ? 'drafted' : 'options'] : []
+        const index = picked.kind === 'derived' ? ladder.indexOf(picked.option) : -1
+        const smaller = index >= 0 ? ladder[index + 1] : undefined
         throw new Error(ggufGaveUpWords(windowChoiceWords(model, picked).words, plan.needBytes, restarts + 1, smaller !== undefined ? windowChoiceWords(model, { kind: 'derived', option: smaller }).words : undefined))
       }
       const pause = GGUF_RECOVERY_PAUSES_MS[restarts]!
