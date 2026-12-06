@@ -41,6 +41,8 @@ import { localServerRoot } from '../localLiveness.js'
 import { GGUF_COMPUTE_ERROR_WORDS, GGUF_RECOVERY_PAUSES_MS, ggufForeignComputeErrorWords, ggufStillFailingWords, ggufTurnRestartWords, isComputeError } from '../../local-setup/ggufFault.js'
 import { createSystemAPIErrorMessage } from '../../../engine/message-shapes/systemMessages.js'
 import { getAssistantMessageText } from '../../../engine/message-shapes/text.js'
+import { ENGINE_WORDS } from '../../local-engine/server/identity.js'
+import { engineCheckpointOf } from '../../local-engine/server/models.js'
 
 export function localModelAcceptsEffort(record: LocalModelRecord): boolean {
   if (record.server === 'ollama' || record.server === 'lmstudio' || record.server === 'mercury') return record.thinkingDeclared === true
@@ -284,6 +286,7 @@ export function localLaneProfileFor(record: LocalModelRecord): CompatLaneProfile
 
 export function undiscoveredLocalHint(modelId: string): string {
   const wire = localWireId(modelId)
+  if (engineCheckpointOf(wire)?.shortName === wire.toLowerCase()) return `no local server lists this model — /model serves it on ${ENGINE_WORDS}.`
   const ollama = getCachedLocalDiscovery()?.servers.find(server => server.kind === 'ollama')
   if (ollama) {
     return `no local server lists this model — ${ollama.label} answers but has not pulled '${wire}': ollama pull ${wire} (or ${LOCAL_PULL_RECOMMENDATION}); /model lists what is pulled and re-probes on open.`
