@@ -158,6 +158,7 @@ async function drive(cols: number, rows: number): Promise<{ marks: Mark[]; exit:
     out: join(output, `grid-${cols}x${rows}.json`),
     sends,
     total: 400,
+    endText: 'ype a prompt',
   }
   const cfgPath = join(output, `capture-${cols}x${rows}.json`)
   writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n')
