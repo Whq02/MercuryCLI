@@ -77,7 +77,8 @@ if (process.argv[2] === '--child') {
     const ready = JSON.parse(readFileSync(join(dir, 'ready.json'), 'utf8')) as { pids: number[]; scratch: string }
     child.stdin.write('exit\n')
     const code = await Promise.race([exited, new Promise<'timeout'>(resolve => setTimeout(() => resolve('timeout'), 8000).unref())])
-    await new Promise(resolve => setTimeout(resolve, 5000))
+    const settledBy = Date.now() + 5000
+    while (Date.now() < settledBy && (ready.pids.some(alive) || existsSync(ready.scratch))) await new Promise(resolve => setTimeout(resolve, 50))
     const left = ready.pids.filter(alive)
     const scratchLeft = existsSync(ready.scratch)
     const ok = code === (road === 'exit' ? 0 : road === 'crash' ? 1 : road === 'interrupt' ? 130 : 129) && left.length === 0 && !scratchLeft
