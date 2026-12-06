@@ -554,9 +554,10 @@ section('12 · a llama.cpp server started without --alias lists its model by the
   const twins = getLocalModelOptions().map(r => r.value)
   check('two paths ending in the same file: each keeps its full path, as 1.1.4 listed it, and the shared short name selects neither', JSON.stringify(twins) === JSON.stringify([`local/${WIN}`, `local/${TWIN}`]) && localRecordFor(SHORT) === undefined && localRecordFor(`local/${WIN}`)?.baseUrl === `${win.root}/v1` && localRecordFor(`local/${TWIN}`)?.baseUrl === `${twin.root}/v1`, JSON.stringify([twins, localRecordFor(SHORT)?.baseUrl]))
   const shared = await turn(SHORT)
-  check('the shared short name is refused with both full paths named, and nothing is sent', shared.said.includes(`(discovered: local/${WIN}, local/${TWIN})`) && shared.wire.length === 0, shared.said)
+  const SHARED = `2 local models carry this name — the full path selects one (local/${WIN}, local/${TWIN}); /model re-probes on open.`
+  check('the shared short name is refused by saying first that two models carry it and that the full path selects one, then both paths, and nothing is sent', shared.said.includes(SHARED) && shared.wire.length === 0, shared.said)
   const sharedDoor = await modelDoor(SHORT)
-  check('/model on the shared short name names both full paths, in the turn\'s words', sharedDoor.includes(`(discovered: local/${WIN}, local/${TWIN})`) && sameWords(sharedDoor, shared.said), `${sharedDoor} · the turn: ${shared.said}`)
+  check('/model on the shared short name says that sentence, in the turn\'s words, with the fact inside its first sixty characters, which is what the footer\'s one line shows', sharedDoor === SHARED && SHARED.indexOf(' (') <= 60 && sameWords(sharedDoor, shared.said), `${sharedDoor} · the turn: ${shared.said}`)
 
   await discover(`llamacpp=${win.root}`, `vllm=${many.root}`)
   const crowded = await turn('local/Nobody-Q4_K_M')
