@@ -38,7 +38,6 @@ const hintAt = (dir: string): string | undefined => {
 
 section('§1 THE COMPOSED HINT, BY GROUND')
 {
-  check('the hint composer is exported (projectOnboardingHint)', typeof onboarding.projectOnboardingHint === 'function')
   const empty = realpathSync(mkdtempSync(join(tmpdir(), 'onb-empty-')))
   const emptyHint = hintAt(empty)
   check(
@@ -64,7 +63,6 @@ section('§2 THE SEEN BUDGET')
   const budget = realpathSync(mkdtempSync(join(tmpdir(), 'onb-budget-')))
   setCwd(budget)
   process.chdir(budget)
-  check('the note caller is exported (noteProjectOnboardingShown)', typeof onboarding.noteProjectOnboardingShown === 'function')
   onboarding.noteProjectOnboardingShown?.()
   onboarding.noteProjectOnboardingShown?.()
   const count = getCurrentProjectConfig().projectOnboardingSeenCount ?? 0

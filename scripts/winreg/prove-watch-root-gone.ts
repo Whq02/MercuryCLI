@@ -16,42 +16,39 @@ console.log('============================================================')
 
 
 const { watchDirectory } = await import('../../src/platform/processes/watchRoot.ts')
-check('watchRoot exports watchDirectory', typeof watchDirectory === 'function')
 
 if (process.platform !== 'win32') {
-  if (typeof watchDirectory === 'function') {
-    const base = realpathSync(mkdtempSync(join(tmpdir(), 'watch-root-live-')))
-    const project = join(base, 'proj')
-    const skills = join(project, '.mercury', 'skills')
-    mkdirSync(skills, { recursive: true })
-    let changes = 0
-    let gone = 0
-    const watcher = watchDirectory(
-      skills,
-      { recursive: true },
-      () => {
-        changes++
-      },
-      () => {
-        gone++
-      },
-    )
-    watcher.on('error', () => {})
-    await sleep(400)
-    writeFileSync(join(skills, 'SKILL.md'), 'live')
-    const until = Date.now() + 8_000
-    while (changes === 0 && Date.now() < until) await sleep(100)
-    check('an event on a live root reaches onChange', changes > 0, `${changes} change callback(s)`)
-    rmSync(project, { recursive: true, force: true })
-    await sleep(700)
-    check('onGone never fires on POSIX, even once the root is deleted', gone === 0, `onGone ran ${gone} time(s)`)
-    watcher.close()
-    try {
-      rmSync(base, { recursive: true, force: true, maxRetries: 3 })
-    } catch {
-    }
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'watch-root-live-')))
+  const project = join(base, 'proj')
+  const skills = join(project, '.mercury', 'skills')
+  mkdirSync(skills, { recursive: true })
+  let changes = 0
+  let gone = 0
+  const watcher = watchDirectory(
+    skills,
+    { recursive: true },
+    () => {
+      changes++
+    },
+    () => {
+      gone++
+    },
+  )
+  watcher.on('error', () => {})
+  await sleep(400)
+  writeFileSync(join(skills, 'SKILL.md'), 'live')
+  const until = Date.now() + 8_000
+  while (changes === 0 && Date.now() < until) await sleep(100)
+  check('an event on a live root reaches onChange', changes > 0, `${changes} change callback(s)`)
+  rmSync(project, { recursive: true, force: true })
+  await sleep(700)
+  check('onGone never fires on POSIX, even once the root is deleted', gone === 0, `onGone ran ${gone} time(s)`)
+  watcher.close()
+  try {
+    rmSync(base, { recursive: true, force: true, maxRetries: 3 })
+  } catch {
   }
-} else if (typeof watchDirectory === 'function') {
+} else {
   const base = mkdtempSync(join(tmpdir(), 'watch-root-gone-'))
   const project = join(base, 'proj')
   const skills = join(project, '.mercury', 'skills')
@@ -83,7 +80,7 @@ if (process.platform !== 'win32') {
   }
 }
 
-if (typeof watchDirectory === 'function') {
+{
   const base = mkdtempSync(join(tmpdir(), 'watch-root-error-'))
   const project = join(base, 'proj')
   const skills = join(project, '.mercury', 'skills')

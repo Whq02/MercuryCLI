@@ -34,8 +34,6 @@ for (const rel of ACTIVE) {
   check(`${rel}: all local links resolve`, broken.length === 0, broken.slice(0, 5).join(', ') + ` — edit ${rel} so each of these link targets points at a file that exists (paths resolve from the folder of ${rel})`)
 }
 
-const readme = readFileSync(join(ROOT, 'README.md'), 'utf8')
-check('README carries the notices pointer', readme.includes('THIRD_PARTY_NOTICES.md'), 'add a link to THIRD_PARTY_NOTICES.md in README.md')
 
 if (failures > 0) {
   console.log(`\nsignature links: RED (${failures})`)

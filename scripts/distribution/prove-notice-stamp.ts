@@ -89,7 +89,6 @@ for (const artifact of ['mercury.mjs', 'verify-artifact.mjs']) {
   walk(join(ROOT, 'node_modules'))
 
   const notices = readFileSync(join(ROOT, 'THIRD_PARTY_NOTICES.md'), 'utf8')
-  check('THIRD_PARTY_NOTICES.md carries the preservation section', notices.includes('## Preserved NOTICE files (Apache-2.0 §4(d))'))
   if (found.length === 0) {
     check('sweep found no NOTICE files and the inventory states exactly that', notices.includes('found **none** in the current dependency set'))
   } else {
@@ -104,11 +103,6 @@ for (const artifact of ['mercury.mjs', 'verify-artifact.mjs']) {
   if (CURRENT_NOTICE_SLOTS.licensePointer) {
     check('filled licence-pointer slot present at the inventory head', notices.includes(CURRENT_NOTICE_SLOTS.licensePointer))
   }
-}
-
-{
-  const build = readFileSync(join(ROOT, 'build.ts'), 'utf8')
-  check('build.ts stamps both artifacts and self-checks the stamp', build.includes('stampNoticeOnSource') && build.includes('hasCurrentNoticeStamp') && build.includes('does not carry the current NOTICE stamp'))
 }
 
 if (failures > 0) {

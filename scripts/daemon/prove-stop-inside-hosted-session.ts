@@ -18,39 +18,36 @@ const INTERRUPTED = 'Request interrupted by user'
 
 tally.section('§1 the verdict: a caller under the daemon it is about to stop is a hosted caller')
 {
-  const mod = (await import('../../src/daemon/control/hostedCaller.ts').catch(() => null)) as null | Record<string, unknown>
-  tally.check('src/daemon/control/hostedCaller.ts loads', mod !== null, 'the module is missing (red on the base by construction)')
-  if (mod !== null) {
-    const verdict = mod.hostedCallerVerdict as (pid: number | null | undefined, facts: { ancestors: readonly number[]; workerParentPid: number | null }) => { hosted: boolean; road?: string; daemonPid?: number }
-    const of = mod.hostedCallerOf as (pid: number | null | undefined, opts?: { pid?: number; env?: NodeJS.ProcessEnv; ancestors?: (pid: number) => Promise<number[]> }) => Promise<{ hosted: boolean; road?: string }>
-    const line = mod.hostedCallerRefusalLine as (verb: 'stop' | 'restart') => string
-    const words = mod.HOSTED_CALLER_REFUSAL as string
-    const walk = [4100, 4000, 777, 1]
-    const byAncestry = verdict(777, { ancestors: walk, workerParentPid: null })
-    tally.check('the daemon pid among the ancestors reads hosted (the tool shell scrubbed the stamp)', byAncestry.hosted && byAncestry.road === 'ancestry' && byAncestry.daemonPid === 777, JSON.stringify(byAncestry))
-    const byStamp = verdict(777, { ancestors: [], workerParentPid: 777 })
-    tally.check('the worker-parent stamp naming the daemon reads hosted', byStamp.hosted && byStamp.road === 'stamp', JSON.stringify(byStamp))
-    tally.check('a caller whose tree never reaches the daemon is a plain shell', !verdict(777, { ancestors: [4100, 4000, 1], workerParentPid: null }).hosted)
-    tally.check('a stamp naming ANOTHER daemon does not read hosted', !verdict(777, { ancestors: [4100, 4000, 1], workerParentPid: 778 }).hosted)
-    tally.check('no daemon pid (no record) is never hosted', !verdict(null, { ancestors: walk, workerParentPid: 777 }).hosted && !verdict(undefined, { ancestors: walk, workerParentPid: null }).hosted)
-    tally.check('pid 0 and pid 1 are never a daemon', !verdict(0, { ancestors: [0], workerParentPid: 0 }).hosted && !verdict(1, { ancestors: [1], workerParentPid: null }).hosted)
-    const walked: number[] = []
-    const live = await of(777, { pid: 4242, env: {}, ancestors: async pid => (walked.push(pid), walk) })
-    tally.check('the live reading walks the caller pid it is given and judges by the walk', walked[0] === 4242 && live.hosted && live.road === 'ancestry', JSON.stringify({ walked, live }))
-    const stamped = await of(777, { pid: 4242, env: { MERCURY_WORKER_PARENT_PID: '777' }, ancestors: async () => [] })
-    tally.check('the live reading takes the stamp without walking', stamped.hosted && stamped.road === 'stamp', JSON.stringify(stamped))
-    const plain = await of(777, { pid: 4242, env: {}, ancestors: async () => [4100, 1] })
-    tally.check('the live reading of a plain shell is not hosted', !plain.hosted, JSON.stringify(plain))
-    tally.check('the refusal is the one line', words === REFUSAL && line('stop') === `[daemon] stop refused — ${REFUSAL}` && line('restart') === `[daemon] restart refused — ${REFUSAL}`, `${words} · ${line('stop')}`)
-    const overHelpers = verdict([778, 777] as unknown as number, { ancestors: walk, workerParentPid: null })
-    tally.check('the verdict reads every helper pid of the home: a caller under an older helper is hosted by that helper', overHelpers.hosted && overHelpers.road === 'ancestry' && overHelpers.daemonPid === 777, JSON.stringify(overHelpers))
-    const overStamp = verdict([778, 777] as unknown as number, { ancestors: [], workerParentPid: 777 })
-    tally.check('…and by its stamp', overStamp.hosted && overStamp.road === 'stamp' && overStamp.daemonPid === 777, JSON.stringify(overStamp))
-    const liveOver = await of([778, 777] as unknown as number, { pid: 4242, env: {}, ancestors: async () => [4100, 777, 1] })
-    tally.check("the live reading over the home's helpers walks the caller once and names the hosting helper", liveOver.hosted && liveOver.road === 'ancestry', JSON.stringify(liveOver))
-    const ends = mod.restartEndsHostedCaller as ((first: { heal: string; live: number; daemon: { predecessorPids?: number[] } | null }) => boolean) | undefined
-    tally.check('a restart ends a hosted caller only on the operator road or when it would run now — nothing live here and no older helper still hosting', typeof ends === 'function' && ends({ heal: 'operator', live: 0, daemon: null }) && ends({ heal: 'restart-when-idle', live: 0, daemon: { predecessorPids: [] } }) && !ends({ heal: 'restart-when-idle', live: 0, daemon: { predecessorPids: [777] } }) && !ends({ heal: 'restart-when-idle', live: 2, daemon: { predecessorPids: [] } }), typeof ends)
-  }
+  const mod = (await import('../../src/daemon/control/hostedCaller.ts')) as Record<string, unknown>
+  const verdict = mod.hostedCallerVerdict as (pid: number | null | undefined, facts: { ancestors: readonly number[]; workerParentPid: number | null }) => { hosted: boolean; road?: string; daemonPid?: number }
+  const of = mod.hostedCallerOf as (pid: number | null | undefined, opts?: { pid?: number; env?: NodeJS.ProcessEnv; ancestors?: (pid: number) => Promise<number[]> }) => Promise<{ hosted: boolean; road?: string }>
+  const line = mod.hostedCallerRefusalLine as (verb: 'stop' | 'restart') => string
+  const words = mod.HOSTED_CALLER_REFUSAL as string
+  const walk = [4100, 4000, 777, 1]
+  const byAncestry = verdict(777, { ancestors: walk, workerParentPid: null })
+  tally.check('the daemon pid among the ancestors reads hosted (the tool shell scrubbed the stamp)', byAncestry.hosted && byAncestry.road === 'ancestry' && byAncestry.daemonPid === 777, JSON.stringify(byAncestry))
+  const byStamp = verdict(777, { ancestors: [], workerParentPid: 777 })
+  tally.check('the worker-parent stamp naming the daemon reads hosted', byStamp.hosted && byStamp.road === 'stamp', JSON.stringify(byStamp))
+  tally.check('a caller whose tree never reaches the daemon is a plain shell', !verdict(777, { ancestors: [4100, 4000, 1], workerParentPid: null }).hosted)
+  tally.check('a stamp naming ANOTHER daemon does not read hosted', !verdict(777, { ancestors: [4100, 4000, 1], workerParentPid: 778 }).hosted)
+  tally.check('no daemon pid (no record) is never hosted', !verdict(null, { ancestors: walk, workerParentPid: 777 }).hosted && !verdict(undefined, { ancestors: walk, workerParentPid: null }).hosted)
+  tally.check('pid 0 and pid 1 are never a daemon', !verdict(0, { ancestors: [0], workerParentPid: 0 }).hosted && !verdict(1, { ancestors: [1], workerParentPid: null }).hosted)
+  const walked: number[] = []
+  const live = await of(777, { pid: 4242, env: {}, ancestors: async pid => (walked.push(pid), walk) })
+  tally.check('the live reading walks the caller pid it is given and judges by the walk', walked[0] === 4242 && live.hosted && live.road === 'ancestry', JSON.stringify({ walked, live }))
+  const stamped = await of(777, { pid: 4242, env: { MERCURY_WORKER_PARENT_PID: '777' }, ancestors: async () => [] })
+  tally.check('the live reading takes the stamp without walking', stamped.hosted && stamped.road === 'stamp', JSON.stringify(stamped))
+  const plain = await of(777, { pid: 4242, env: {}, ancestors: async () => [4100, 1] })
+  tally.check('the live reading of a plain shell is not hosted', !plain.hosted, JSON.stringify(plain))
+  tally.check('the refusal is the one line', words === REFUSAL && line('stop') === `[daemon] stop refused — ${REFUSAL}` && line('restart') === `[daemon] restart refused — ${REFUSAL}`, `${words} · ${line('stop')}`)
+  const overHelpers = verdict([778, 777] as unknown as number, { ancestors: walk, workerParentPid: null })
+  tally.check('the verdict reads every helper pid of the home: a caller under an older helper is hosted by that helper', overHelpers.hosted && overHelpers.road === 'ancestry' && overHelpers.daemonPid === 777, JSON.stringify(overHelpers))
+  const overStamp = verdict([778, 777] as unknown as number, { ancestors: [], workerParentPid: 777 })
+  tally.check('…and by its stamp', overStamp.hosted && overStamp.road === 'stamp' && overStamp.daemonPid === 777, JSON.stringify(overStamp))
+  const liveOver = await of([778, 777] as unknown as number, { pid: 4242, env: {}, ancestors: async () => [4100, 777, 1] })
+  tally.check("the live reading over the home's helpers walks the caller once and names the hosting helper", liveOver.hosted && liveOver.road === 'ancestry', JSON.stringify(liveOver))
+  const ends = mod.restartEndsHostedCaller as ((first: { heal: string; live: number; daemon: { predecessorPids?: number[] } | null }) => boolean) | undefined
+  tally.check('a restart ends a hosted caller only on the operator road or when it would run now — nothing live here and no older helper still hosting', typeof ends === 'function' && ends({ heal: 'operator', live: 0, daemon: null }) && ends({ heal: 'restart-when-idle', live: 0, daemon: { predecessorPids: [] } }) && !ends({ heal: 'restart-when-idle', live: 0, daemon: { predecessorPids: [777] } }) && !ends({ heal: 'restart-when-idle', live: 2, daemon: { predecessorPids: [] } }), typeof ends)
 }
 
 tally.section('§2 the verbs consult the verdict before anything that would end the caller')
