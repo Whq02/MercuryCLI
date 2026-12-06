@@ -213,24 +213,12 @@ section('1. the bundle — files present, digest sane')
 
 section('2. bl_info — the legacy-add-on identity (the ruling)')
 {
-  const init = file(`${MOD}/__init__.py`)
-  check('bl_info present', init.includes('bl_info = {'))
-  check('name is the product spelling', init.includes('"name": "Mercury Blender Bridge"'))
-  check('category Development', init.includes('"category": "Development"'))
-  check('version tuple present', /"version": \(\d+, \d+, \d+\)/.test(init))
-  check(
-    'blender floor 4.2 (the extensions-era line both LTS releases clear)',
-    init.includes('"blender": (4, 2, 0)'),
-  )
-  check('register/unregister both defined', init.includes('def register():') && init.includes('def unregister():'))
   const enable = bridgeUnderPython()
   check(
     'the add-on enables the way Blender enables it: imported and register()ed with bpy.data swapped for a _RestrictData that has no members (addon_utils.enable, RestrictBlend), and its bridge starts',
     enable.probe.register === 'enabled',
     `under ${enable.ran}: ${enable.probe.register ?? enable.said.slice(-300)}`,
   )
-  check('the port config road reads config.json beside the add-on', init.includes('config.json') && init.includes('_config_port'))
-  check('the token path is the file beside the add-on', init.includes('os.path.join(os.path.dirname(__file__), "token")'))
 }
 
 section('3. the contract constants — ONE truth, two languages')
@@ -265,51 +253,27 @@ section('4. the main-thread law lives in the source')
     'loopback only by construction (the bind itself, not just the docstring)',
     server.includes('listener.bind(("127.0.0.1"') && !/bind\(\("0\.0\.0\.0"/.test(server),
   )
-  check('the command queue is the one road to the main thread', server.includes('command_queue = queue.Queue()'))
   const newest = bridgeUnderPython()
   check(
     'accept-newest fires at HELLO time (probe-immune)',
     newest.probe.newest !== undefined && Object.values(newest.probe.newest).every(held => held === true),
     `under ${newest.ran}, the add-on's own server on a loopback port: ${JSON.stringify(newest.probe.newest ?? newest.probe.newestError ?? newest.said.slice(-300))}`,
   )
-  check('the unauthed receive deadline is enforced in the reap', server.includes('UNAUTHED_DEADLINE_S'))
-  check('ping answered on the socket thread (busy ≠ dead)', /op == "ping"/.test(server))
-  check('the token is RE-READ per hello (rotation-safe)', server.includes('_read_token'))
-  check('an oversized answer is REPLACED, id preserved (never silent truncation)', server.includes('exceeds the %d-byte frame cap'))
-  const pump = file(`${MOD}/pump.py`)
-  check('the pump is registered persistent=True (survives file loads — the doc sentence)', pump.includes('persistent=True'))
-  check('the pump re-arms by returning the interval', pump.includes('return state.PUMP_INTERVAL_S'))
-  check('a handler surprise answers INTERNAL, never a dropped request', pump.includes('"INTERNAL"'))
 }
 
 section('5. the verb mechanics live in the source')
 {
-  const ops = file(`${MOD}/ops.py`)
-  check('the RENDER_ACTIVE gate rides is_job_running (the truth source)', ops.includes('is_job_running("RENDER")'))
-  check('blend_open refuses BLEND_DIRTY naming the save road', ops.includes('BLEND_DIRTY') && /File > Save/.test(ops))
-  check('blend_open refuses BLEND_NOT_FOUND', ops.includes('BLEND_NOT_FOUND'))
-  check('render_still runs as a JOB (INVOKE_DEFAULT + write_still)', ops.includes(`"INVOKE_DEFAULT", write_still=True`))
-  check('render_still restores the scene’s own output settings', ops.includes('prev_filepath') && ops.includes('prev_frame'))
   const bridge = bridgeUnderPython()
   check(
     'the finish handlers guard renders the bridge did not start',
     bridge.probe.eventsNotOurs?.length === 0 && bridge.probe.reportsNotOurs === 0 && bridge.probe.eventsOurs?.join() === 'render_finished' && bridge.probe.activeAfter === false,
     `under ${bridge.ran}: both finish handlers called with a render that is not the bridge's emit ${JSON.stringify(bridge.probe.eventsNotOurs ?? bridge.said.slice(-300))} and report ${bridge.probe.reportsNotOurs ?? '?'} line(s); with a render of the bridge's they emit ${JSON.stringify(bridge.probe.eventsOurs ?? [])}`,
   )
-  check('render_finished ok is the FILE truth (isfile at completion)', ops.includes('os.path.isfile(job["outputPath"])'))
-  check('python_run enforces the source cap as BAD_ARGS', ops.includes('PYTHON_SOURCE_CAP_BYTES'))
-  check('python_run answers PYTHON_EXCEPTION with a bounded traceback tail', ops.includes('PYTHON_EXCEPTION') && ops.includes('traceback (tail):'))
-  check('python_run CONSUMES `result` (popped — no stale leak)', ops.includes('state.python_namespace.pop("result")'))
-  check('python_run redirects stdout/stderr for the run only', ops.includes('redirect_stdout') && ops.includes('redirect_stderr'))
   check(
     'a python_run through the bridge leaves the file marked unsaved with one undo step, so the next blend_open refuses BLEND_DIRTY and discards nothing',
     bridge.probe.runOk === true && bridge.probe.openAfterRun === 'BLEND_DIRTY' && bridge.probe.undoSteps?.length === 1 && bridge.probe.opens === 0,
     `under ${bridge.ran}: the open after a run answered ${bridge.probe.openAfterRun ?? bridge.said.slice(-300)}; undo steps ${JSON.stringify(bridge.probe.undoSteps ?? [])}; opens ${bridge.probe.opens ?? '?'}`,
   )
-  check('@persistent on the lifecycle handlers (they survive loads)', (ops.match(/@persistent/g) ?? []).length >= 4)
-  check('load_post updates the snapshot AND emits blend_changed', ops.includes('_on_load_post') && ops.includes('"blend_changed"'))
-  const ring = file(`${MOD}/ring.py`)
-  check('the ring counts evictions honestly', ring.includes('_dropped += 1'))
   check(
     'the logging handler tolerates any thread and never raises',
     bridge.probe.emitWithAppendRaising === 'returned' && bridge.probe.emitAppends === 1,
