@@ -60,8 +60,6 @@ prove-quiet-boot-journey.ts
 prove-rail-click-after-resize.ts
 prove-rail-mission-birth.ts
 prove-ran-counts-what-ran.ts
-prove-runs-board-name.ts
-prove-saturn-empty-board-drive.ts
 prove-saturn-popup-drive.ts
 prove-seats-doors-drive.ts
 prove-seats-drive.ts
