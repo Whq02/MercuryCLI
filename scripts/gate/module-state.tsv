@@ -2048,15 +2048,21 @@ src/models/local-engine/refusal.ts	SPOKEN_ASIDE	process	module	load-time lookup;
 src/models/local-engine/serve.ts	ENGINE_RECORD_FILES	process	module	load-time data; no local writer
 src/models/local-engine/serve.ts	ENGINE_SERVICES	process	module	load-time data; no local writer
 src/models/local-engine/serve.ts	LIVE_STATES	process	module	load-time data; no local writer
+src/models/local-engine/server/identity.ts	CUDA_BUILDS	process	module	load-time data; no local writer
 src/models/local-engine/server/identity.ts	LLAMACPP_RELEASE	process	module	load-time data; no local writer
 src/models/local-engine/server/identity.ts	LLAMACPP_RELEASE_ASSETS	process	module	load-time data; no local writer
 src/models/local-engine/server/identity.ts	LLAMACPP_RUNTIME_BIN	process	module	load-time data; no local writer
-src/models/local-engine/server/main.ts	ENGINE_ENV	process	module	load-time data; no local writer
-src/models/local-engine/server/main.ts	ENGINE_SERVE_FLAGS	process	module	load-time data; no local writer
+src/models/local-engine/server/llama.ts	LLAMA_GPU_DEVICES	process	module	load-time data; no local writer
+src/models/local-engine/server/llama.ts	machineDrivers	process	module	process-wide one read of this machine's GPU drivers (nvidia-smi, vulkaninfo), kept so a second llama.cpp build pick does not run them again
+src/models/local-engine/server/models.ts	ENGINE_BACKEND_WORDS	process	module	load-time data; no local writer
 src/models/local-engine/server/models.ts	ENGINE_CHECKPOINTS	process	module	load-time data; no local writer
+src/models/local-engine/server/models.ts	KV_SHARE	process	module	load-time data; no local writer
 src/models/local-engine/server/models.ts	LIGHTNING_GGUF	process	module	load-time data; no local writer
+src/models/local-engine/server/models.ts	QWEN_27B_DFLASH2	process	module	load-time data; no local writer
+src/models/local-engine/server/models.ts	QWEN_27B_GGUF	process	module	load-time data; no local writer
 src/models/local-engine/server/models.ts	QWEN_2B_GGUF	process	module	load-time data; no local writer
 src/models/local-engine/server/models.ts	QWEN_4B_GGUF	process	module	load-time data; no local writer
+src/models/local-engine/server/projection.ts	LLAMA_PROJECTION_ARGS	process	module	load-time data; no local writer
 src/models/local-engine/server/serve.ts	ENGINE_EFFORTS	process	module	load-time data; no local writer
 src/models/local-server/localServerApply.ts	APP_OPEN_ARGV	process	module	Load-time list with no local writer
 src/models/local-server/localServerApply.ts	APP_QUIT_ARGV	process	module	Load-time list with no local writer
@@ -2085,10 +2091,12 @@ src/models/local-setup/ggufFit.ts	GGML_TYPE_BLOCKS	process	module	load-time data
 src/models/local-setup/ggufFit.ts	GGUF_CACHE_TYPES	process	module	load-time data; no local writer
 src/models/local-setup/ggufFit.ts	GGUF_CACHE_WORDS	process	module	load-time data; no local writer
 src/models/local-setup/ggufFit.ts	GGUF_DERIVED_ARCHITECTURES	process	module	load-time data; no local writer
+src/models/local-setup/ggufFit.ts	GGUF_DRAFT	process	module	load-time data; no local writer
 src/models/local-setup/ggufFit.ts	GGUF_INPUT_TENSORS	process	module	load-time data; no local writer
 src/models/local-setup/ggufRoad.ts	SETUP_LINES	process	module	load-time data; no local writer
 src/models/local-setup/ggufRoad.ts	SETUP_LINE_WORDS	process	module	load-time data; no local writer
 src/models/local-setup/ggufRoad.ts	waiting	process	module	load-time data; no local writer
+src/models/local-setup/ggufServer.ts	GGUF_DRAFT_ARGS	process	module	load-time data; no local writer
 src/models/local-setup/ggufServer.ts	GGUF_SAMPLING_FLAGS	process	module	load-time data; no local writer
 src/models/local-setup/ggufServers.ts	KINDS	process	module	load-time data; no local writer
 src/models/local-setup/llamaEngine.ts	LLAMA_ENGINE_WHERE_WORDS	process	module	load-time data; no local writer
