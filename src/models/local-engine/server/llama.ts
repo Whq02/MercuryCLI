@@ -52,14 +52,26 @@ function llamaLacks(help: string, needs: readonly LlamaNeed[]): string[] {
   })
 }
 
-function runLlamaServer(binary: string, args: readonly string[], env: NodeJS.ProcessEnv): Promise<{ said: string; failed?: string }> {
+type LlamaStart = { code: number | null; failed?: string }
+
+function runLlamaServer(binary: string, args: readonly string[], env: NodeJS.ProcessEnv): Promise<{ said: string } & LlamaStart> {
   return new Promise(resolve => {
     try {
-      execFile(binary, [...args], { encoding: 'utf8', timeout: 15_000, maxBuffer: 1 << 22, windowsHide: true, env }, (error, stdout, stderr) => resolve({ said: `${String(stdout)}\n${String(stderr)}`, ...(error !== null ? { failed: (String(stderr).trim() || error.message).split('\n')[0]! } : {}) }))
+      execFile(binary, [...args], { encoding: 'utf8', timeout: 15_000, maxBuffer: 1 << 22, windowsHide: true, env }, (error, stdout, stderr) => {
+        const said = `${String(stdout)}\n${String(stderr)}`
+        if (error === null) return resolve({ said, code: 0 })
+        const line = String(stderr).trim().split('\n')[0]!
+        const exit = (error as { code?: unknown }).code
+        resolve({ said, code: typeof exit === 'number' ? exit : 1, ...(line !== '' ? { failed: line } : typeof exit === 'string' ? { failed: error.message } : {}) })
+      })
     } catch (error) {
-      resolve({ said: '', failed: error instanceof Error ? error.message : String(error) })
+      resolve({ said: '', code: 1, failed: error instanceof Error ? error.message : String(error) })
     }
   })
+}
+
+function notStartingWords(start: LlamaStart, asked: string): string {
+  return `does not start on this machine (${start.failed ?? `${asked} exited ${start.code ?? 'without a code'}`})`
 }
 
 export async function resolveLlamaServer(io: LlamaIo & { needs: readonly LlamaNeed[] }): Promise<LlamaResolution> {
@@ -78,7 +90,7 @@ export async function resolveLlamaServer(io: LlamaIo & { needs: readonly LlamaNe
       return { found: true, binary, pinned: binary.startsWith(runtime) && standing === 'pin', ...version, ...(gpu !== undefined ? { gpu } : {}) }
     }
     old ||= standing === 'old'
-    refusals.push(standing === 'old' ? `${binary} is build ${version.build}` : help!.failed !== undefined && lacks.length === io.needs.length ? `${binary} does not start on this machine (${help!.failed})` : `${binary} does not take ${lacks.join(', ')}, which Mercury's engine passes`)
+    refusals.push(standing === 'old' ? `${binary} is build ${version.build}` : help!.code !== 0 && lacks.length === io.needs.length ? `${binary} ${notStartingWords(help!, '--help')}` : `${binary} does not take ${lacks.join(', ')}, which Mercury's engine passes`)
   }
   return { found: false, ...(refusals.length > 0 ? { refused: `${refusals.join('; ')}${old ? `; Mercury's engine needs llama.cpp b${LLAMACPP_BUILD_FLOOR} or newer` : ''}` } : {}) }
 }
@@ -150,7 +162,7 @@ type LlamaFetchIo = LlamaIo & {
 type LlamaInstallIo = LlamaFetchIo & {
   asset?: LlamaReleaseAsset
   onLine?: (line: string) => void
-  startCheck?: (binary: string, env: NodeJS.ProcessEnv) => Promise<number | null>
+  startCheck?: (binary: string, env: NodeJS.ProcessEnv) => Promise<LlamaStart>
 }
 
 export class LlamaInstallError extends Error {}
@@ -158,20 +170,10 @@ export class LlamaInstallError extends Error {}
 export const VC_REDIST_WORDS = 'llama-server.exe needs the Microsoft Visual C++ 2015-2022 x64 runtime (vc_redist.x64.exe from microsoft.com); install it, then /model again'
 const STATUS_DLL_NOT_FOUND = 3221225781
 
-export function llamaServerStartsOutcome(code: number | null, platform: NodeJS.Platform): string | undefined {
-  if (code === 0) return undefined
-  if (platform === 'win32' && (code === STATUS_DLL_NOT_FOUND || code === STATUS_DLL_NOT_FOUND - 2 ** 32)) return VC_REDIST_WORDS
-  return `llama-server --version exited ${code ?? 'without a code'}`
-}
-
-function llamaServerExitCode(binary: string, env: NodeJS.ProcessEnv): Promise<number | null> {
-  return new Promise(resolve => {
-    try {
-      execFile(binary, ['--version'], { encoding: 'utf8', timeout: 10_000, maxBuffer: 1 << 20, windowsHide: true, env }, error => resolve(error === null ? 0 : typeof (error as { code?: unknown }).code === 'number' ? ((error as { code: number }).code) : 1))
-    } catch {
-      resolve(1)
-    }
-  })
+export function llamaServerStartsOutcome(start: LlamaStart, platform: NodeJS.Platform): string | undefined {
+  if (start.code === 0) return undefined
+  if (platform === 'win32' && (start.code === STATUS_DLL_NOT_FOUND || start.code === STATUS_DLL_NOT_FOUND - 2 ** 32)) return VC_REDIST_WORDS
+  return `llama-server ${notStartingWords(start, '--version')}`
 }
 
 function untarInto(archive: string, into: string, env: NodeJS.ProcessEnv): Promise<string | undefined> {
@@ -319,7 +321,7 @@ export async function installLlamaServer(io: LlamaInstallIo = {}): Promise<Llama
   const unpacked = fetched.placed === undefined ? 'unpacked' : `unpacked ${fetched.placed} files`
   if (!(io.exists ?? executable)(fetched.binary)) throw new LlamaInstallError(`${asset.name} held no ${basename(fetched.binary)}; ${unpacked} into ${bin}`)
   say(`${unpacked} into ${bin}`)
-  const outcome = llamaServerStartsOutcome(await (io.startCheck ?? llamaServerExitCode)(fetched.binary, env), platform)
+  const outcome = llamaServerStartsOutcome(await (io.startCheck ?? ((binary, childEnv) => runLlamaServer(binary, ['--version'], childEnv)))(fetched.binary, env), platform)
   if (outcome !== undefined) throw new LlamaInstallError(outcome)
   return { binary: fetched.binary, ...(await readLlamaServerVersion(fetched.binary, env)) }
 }
