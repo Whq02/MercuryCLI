@@ -686,5 +686,27 @@ section("the 27B on Mercury's engine: its row, an 8-bit cache for the rung full 
   check('a drafter that is not pulled, one that is not this model\'s, and a start that lands on the CPU are each refused in words and start nothing', notPulled.exit === 1 && notPulled.lines.at(-1) === `${SPEAKER}: ${DFLASH} is not in the Hugging Face cache; the engine does not download: run mercury --local-engine pull ${DFLASH} first` && stranger.exit === 1 && stranger.lines.at(-1) === `${SPEAKER}: someone/Else-GGUF is no drafter of ${Q27.repo} on Mercury's engine; it drafts with ${DFLASH}` && onCpuAsked.exit === 1 && onCpuAsked.lines.at(-1) === `${SPEAKER}: --drafter drafts on a GPU with llama.cpp b12977 or newer; this start is llama.cpp b13024 on the CPU` && noDrafters.exit === 1 && noDrafters.lines.at(-1) === `${SPEAKER}: ${DFLASH} is no drafter of ${QWEN_2B.repo} on Mercury's engine`, JSON.stringify({ notPulled: notPulled.lines.at(-1), stranger: stranger.lines.at(-1), onCpuAsked: onCpuAsked.lines.at(-1) }))
 }
 
+section('what the road remembers: a stopped model opens at the window it was last served at, and a start whose port is taken moves to the next free one')
+{
+  const world = worldWithLlama('engine-remembers', { env: { FAKE_ENGINE_RAM_BYTES: String(16 * GIB) } })
+  const servedFile = join(world.home, 'served.json')
+  const io = { entry: ENGINE_ENTRY, cwd: world.cwd, sessionId: 'proof', env: { ...world.env, HOME: world.home }, serviceEnv: { ...world.serviceEnv, HOME: world.home }, servedFile, machine: MACHINE_16, freeMemoryBytes: async () => 12 * GIB }
+  const rowOf = (): ReturnType<typeof inventory.readEngineInventory>[number] => inventory.readEngineInventory({ cacheRoot: world.cache, machine: MACHINE_16, served: serve.servedByEngine({ servedFile }), env: world.env, home: world.home }).find(row => row.repo === QWEN_2B.repo)!
+  const fresh = rowOf()
+  const holder = createNetServer()
+  const taken = await new Promise<number>(resolve => holder.listen(0, '127.0.0.1', () => resolve((holder.address() as { port: number }).port)))
+  const picks: Array<{ port: number; busy?: { port: number } }> = []
+  const served = await serve.startEngine({ repo: QWEN_2B.repo, window: 65_536, port: taken }, { ...io, onPort: pick => picks.push(pick) })
+  const answers = await status(`http://127.0.0.1:${served.port}/health`)
+  holder.close()
+  check('a start whose port another program holds takes the next free port, says which was taken, and serves there', served.port > taken && served.port < taken + 50 && picks.length === 1 && picks[0]!.port === served.port && picks[0]!.busy?.port === taken && answers === 200 && JSON.stringify(await serve.pickEnginePort(8080, async port => port >= 8083)) === '{"port":8083,"busy":{"port":8080}}' && JSON.stringify(await serve.pickEnginePort(8080, async () => true)) === '{"port":8080}', JSON.stringify({ taken, served: served.port, picks }))
+  const whileServed = rowOf()
+  await serve.stopEngine('qwen3.5-2b', { servedFile })
+  const stopped = rowOf()
+  check('before any start the 2B opens at the largest window that fits (256k); served at 64k it reads serving at 64k; stopped, its row is on disk again and opens at 64k, the window it was last served at', fresh.state === 'on-disk' && fresh.window === 262_144 && whileServed.state === 'serving' && whileServed.window === 65_536 && stopped.state === 'on-disk' && stopped.window === 65_536 && serve.servedByEngine({ servedFile }).length === 0, JSON.stringify({ fresh: [fresh.state, fresh.window], whileServed: [whileServed.state, whileServed.window], stopped: [stopped.state, stopped.window] }))
+  const offLadder = inventory.readEngineInventory({ cacheRoot: world.cache, machine: MACHINE_16, served: [], env: world.env, home: world.home, lastWindow: () => 50_000 }).find(row => row.repo === QWEN_2B.repo)!
+  check('a remembered window that is no rung of the ladder is passed over for the largest that fits', offLadder.window === 262_144, String(offLadder.window))
+}
+
 console.log(`\n${failures === 0 ? 'GREEN' : `RED (${failures})`}: Mercury's engine — verbs, surfaces, pull, install, the road`)
 process.exit(failures === 0 ? 0 : 1)
