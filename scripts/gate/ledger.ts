@@ -14,7 +14,7 @@ export const LEDGER_PATH = 'scripts/gate/gate-ledger.jsonl'
 export const CODE_TREE_EXCLUDED: readonly string[] = [LEDGER_PATH]
 export const CODE_TREE_EXCLUDED_PREFIXES: readonly string[] = ['docs/releases/']
 
-export const RELEASE_STAMPS: ReadonlyMap<string, RegExp> = new Map([
+const RELEASE_STAMPS: ReadonlyMap<string, RegExp> = new Map([
   ['package.json', /(?<=^ {2}"version": ")[^"]*(?=",?$)/m],
   ['THIRD_PARTY_NOTICES.md', /(?<=for Mercury )\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?(?=\. )/],
   [
@@ -238,7 +238,7 @@ const CARRY_PATHS: readonly string[] = ['scripts/', 'docs/', '.github/', 'design
 const suitesAt = (rev: string): string[] =>
   git(['ls-tree', '-r', '--name-only', rev, '--', 'scripts']).split('\n').flatMap(line => /^scripts\/([^/]+)\/run-all\.sh$/.exec(line)?.[1] ?? [])
 
-export async function carryVerdict(rev = 'HEAD'): Promise<CarryResult> {
+async function carryVerdict(rev = 'HEAD'): Promise<CarryResult> {
   const codeTree = computeCodeTree(rev, LEDGER_SCHEMA)
   const refuse = (reason: string, owed: string[] = []): CarryResult => ({ carried: false, reason, owed, codeTree })
   const target = git(['rev-parse', rev]).trim()
