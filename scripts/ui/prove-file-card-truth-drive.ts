@@ -274,7 +274,6 @@ for (const scene of ROW_SCENES) {
     seedCwd: scene.seed,
     sends: ['after:Type a prompt:300:hello', 'after:hello:400:\\r'],
     seconds: 18,
-    endText: 'Done.',
     keep: true,
   })
   const [final] = grabScreens(run, 110, 40, [-1])
