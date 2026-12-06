@@ -97,6 +97,18 @@ export async function pullCheckpoint(repo: string, onProgress: (progress: Engine
   }
 }
 
+export type PullPace = { bytesPerSecond?: number; secondsLeft?: number }
+
+export function pullPace(samples: readonly { at: number; bytes: number }[], totalBytes: number | undefined): PullPace {
+  const first = samples[0]
+  const last = samples[samples.length - 1]
+  if (first === undefined || last === undefined) return {}
+  const seconds = (last.at - first.at) / 1000
+  if (seconds <= 0 || last.bytes <= first.bytes) return {}
+  const bytesPerSecond = (last.bytes - first.bytes) / seconds
+  return { bytesPerSecond, ...(totalBytes !== undefined && totalBytes > last.bytes ? { secondsLeft: (totalBytes - last.bytes) / bytesPerSecond } : {}) }
+}
+
 export function pullPercent(bytes: number, totalBytes: number | undefined): number | undefined {
   if (totalBytes === undefined || totalBytes <= 0) return undefined
   return Math.max(0, Math.min(99, Math.floor((bytes / totalBytes) * 100)))

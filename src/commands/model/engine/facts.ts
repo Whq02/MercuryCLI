@@ -11,7 +11,7 @@ import type { EngineMachine } from '../../../models/local-engine/fit.js'
 import { hfCacheRoot } from '../../../models/local-engine/hfCache.js'
 import { llamaCppInstallPlan, type LlamaCppInstallPlan } from '../../../models/local-engine/install.js'
 import { bestEngineFit, hfCacheWords, readEngineInventory, type EngineServedRow, type InventoryIo } from '../../../models/local-engine/inventory.js'
-import { pullPercent } from '../../../models/local-engine/pull.js'
+import { pullPercent, type PullPace } from '../../../models/local-engine/pull.js'
 import type { EngineRefusal } from '../../../models/local-engine/refusal.js'
 import { ENGINE_DEFAULT_PORT, ENGINE_HOST, defaultFreeMemory, engineHeldBytes, rememberedEnginePort, servedByEngine, type ServeIo } from '../../../models/local-engine/serve.js'
 import { ENGINE_WORDS, type GraphicsDrivers } from '../../../models/local-engine/server/identity.js'
@@ -22,7 +22,7 @@ import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
 export type EngineRoadAct =
   | { kind: 'installing'; line?: string }
-  | { kind: 'pulling'; percent?: number }
+  | { kind: 'pulling'; percent?: number; words: string }
   | { kind: 'starting'; name: string; port: number; seconds: number }
   | { kind: 'refused'; window: number; refusal: EngineRefusal }
   | { kind: 'tight'; window: number; needBytes: number; freeBytes: number; offers: readonly string[] }
@@ -121,9 +121,18 @@ export function servedAddress(port: number): string {
   return `${ENGINE_HOST}:${port}`
 }
 
-export function pullActOf(bytes: number, totalBytes: number | undefined): EngineRoadAct {
+export function pullWords(bytes: number, totalBytes: number | undefined, pace: PullPace): string {
+  const gb = (value: number): string => `${(value / 1e9).toFixed(1)} GB`
+  return [
+    totalBytes !== undefined ? `${gb(bytes)} of ${gb(totalBytes)}` : gb(bytes),
+    ...(pace.bytesPerSecond !== undefined ? [`${Math.round(pace.bytesPerSecond / 1e6)} MB/s`] : []),
+    ...(pace.secondsLeft !== undefined ? [pace.secondsLeft < 90 ? 'under 2 min' : `about ${Math.round(pace.secondsLeft / 60)} min`] : []),
+  ].join(' · ')
+}
+
+export function pullActOf(bytes: number, totalBytes: number | undefined, pace: PullPace = {}): EngineRoadAct {
   const percent = pullPercent(bytes, totalBytes)
-  return { kind: 'pulling', ...(percent !== undefined ? { percent } : {}) }
+  return { kind: 'pulling', ...(percent !== undefined ? { percent } : {}), words: pullWords(bytes, totalBytes, pace) }
 }
 
 function tightWords(act: { needBytes: number; freeBytes: number; offers: readonly string[] }, platform: NodeJS.Platform): string {
@@ -145,7 +154,7 @@ function rowActOf(act: EngineRoadAct | undefined, row: EngineModelRow, facts: En
   if (act === undefined) return undefined
   switch (act.kind) {
     case 'pulling':
-      return { phase: 'pulling', ...(act.percent !== undefined ? { percent: act.percent } : {}) }
+      return { phase: 'pulling', ...(act.percent !== undefined ? { percent: act.percent } : {}), words: act.words }
     case 'starting':
       return { phase: 'starting', seconds: act.seconds }
     case 'refused': {
@@ -189,7 +198,7 @@ export function enginePickerFactsOf(facts: EngineFacts): EnginePickerFacts {
 export const FEED = {
   serves: (name: string, window: number, port: number, switched = true): string => `${ENGINE_WORDS} serves ${name} · ${tokensWords(window)} on ${servedAddress(port)} · ${switched ? "this session's model" : 'your default model'}`,
   servesElsewhere: (name: string, port: number, busy: number, window: number, switched = true): string => `${ENGINE_WORDS} serves ${name} on ${servedAddress(port)} · ${busy} was in use · ${tokensWords(window)}${switched ? '' : ' · your default model'}`,
-  pulled: (label: string, bytes: number): string => `${ENGINE_WORDS} pulled ${label} · ${bytesWords(bytes)} · starting it`,
+  pulled: (label: string, bytes: number): string => `${ENGINE_WORDS} pulled ${label} · ${bytesWords(bytes)} · sha256 verified · starting it`,
   stopped: (name: string): string => `◌ ${ENGINE_WORDS} stopped ${name} · /model serves it again`,
   refused: (name: string, window: number, refusal: EngineRefusal): string => {
     const numbers = refusal.needGib !== undefined && refusal.leftGib !== undefined ? ` (needs ${refusal.needGib.toFixed(1)} GiB, ${refusal.leftGib.toFixed(1)} GiB left)` : ''

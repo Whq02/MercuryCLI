@@ -15,7 +15,7 @@ import type { ModelChoice } from '../model-picker/choice.js'
 type EngineCell = { text: string; tone: CardTone }
 
 export type EngineRowAct =
-  | { phase: 'pulling'; percent?: number }
+  | { phase: 'pulling'; percent?: number; words?: string }
   | { phase: 'starting'; seconds?: number }
   | { phase: 'refused'; line: string; window?: number; asked?: number; strip?: string }
 
@@ -190,6 +190,7 @@ function modelChoice(facts: EnginePickerFacts, ui: EnginePickerUi, row: EngineMo
           const filled = Math.round(((percent ?? 0) / 100) * cells)
           return [
             [seg(pad('pull')), seg('█'.repeat(filled), 'info'), seg('░'.repeat(cells - filled)), seg(`  then serves at ${tok(at)} and switches`, 'secondary')],
+            ...(act.words !== undefined ? kv('', act.words, width, 'secondary') : []),
             ...willRun(willRunOf(facts, row, at), width, '◐'),
           ]
         },

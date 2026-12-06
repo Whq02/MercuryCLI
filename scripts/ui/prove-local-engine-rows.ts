@@ -177,9 +177,19 @@ section('§2 a server already answers on the local road: its rows and the engine
 
 section('§3 pulling, starting, refused: the row says where the act stands')
 {
-  const pulling = await open(await factsFor({ acts: { [QWEN_4B.repo]: { kind: 'pulling', percent: 41 } } }), 'claude-opus-5-5')
+  const total = QWEN_4B.downloadBytes
+  const pulling = await open(await factsFor({ acts: { [QWEN_4B.repo]: facts.pullActOf(Math.ceil(total * 0.41), total, { bytesPerSecond: 2_100_000, secondsLeft: (total * 0.59) / 2_100_000 }) } }), 'claude-opus-5-5')
   await walkTo(pulling.m, 'Qwen3.5 4B')
   check('a pull shows its percent on the row, a bar on the card, and s stops it', lineWith(pulling.m, 'Qwen3.5 4B').includes('pulling 41%') && flat(pulling.m).includes('then serves at 128k and switches') && footer(pulling.m).includes('s stops, the download resumes next time'), flat(pulling.m))
+  check('under the bar the card says what is on disk of the total, the rate and the time left, as 1.1.4 said them', flat(pulling.m).includes('1.1 GB of 2.7 GB · 2 MB/s · about 13 min'), flat(pulling.m))
+  const nearly = await open(await factsFor({ acts: { [QWEN_4B.repo]: facts.pullActOf(total - 100_000_000, total, { bytesPerSecond: 2_100_000, secondsLeft: 48 }) } }), 'claude-opus-5-5')
+  await walkTo(nearly.m, 'Qwen3.5 4B')
+  check('under ninety seconds it says under 2 min', flat(nearly.m).includes('2.6 GB of 2.7 GB · 2 MB/s · under 2 min'), flat(nearly.m))
+  nearly.m.unmount()
+  const first = await open(await factsFor({ acts: { [QWEN_4B.repo]: facts.pullActOf(0, total) } }), 'claude-opus-5-5')
+  await walkTo(first.m, 'Qwen3.5 4B')
+  check('before a rate is known it says the bytes alone, and no rate or time is made up', flat(first.m).includes('0.0 GB of 2.7 GB') && !flat(first.m).includes('MB/s') && !flat(first.m).includes(' min'), flat(first.m))
+  first.m.unmount()
   pulling.m.push('s')
   await settle(100)
   check('s on a pull asks the road to stop it', pulling.acts.length === 1 && pulling.acts[0]!.kind === 'stop' && pulling.acts[0]!.row.repo === QWEN_4B.repo, JSON.stringify(pulling.acts.map(act => act.kind)))

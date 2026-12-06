@@ -472,6 +472,7 @@ section("the pull as the road runs it: the engine's pull verb as a child, its pr
     "fs.writeFileSync(path.join(blobs, 'part.incomplete'), Buffer.alloc(Number(process.env.STAND_IN_BYTES)))",
     "console.log('downloading ' + repo)",
     "if (process.env.STAND_IN_MODE === 'hang') setInterval(() => {}, 1000)",
+    "else if (process.env.STAND_IN_MODE === 'grow') { let ticks = 0; setInterval(() => { fs.appendFileSync(path.join(blobs, 'part.incomplete'), Buffer.alloc(4_000_000)); if (++ticks === 12) process.exit(Number(process.env.STAND_IN_EXIT)) }, 100) }",
     'else setTimeout(() => process.exit(Number(process.env.STAND_IN_EXIT)), 200)',
   ].join('\n'))
   const run = (mode: string, exit: number, signal?: AbortSignal): { progress: Array<{ repo: string; bytes: number; totalBytes?: number }>; done: Promise<unknown> } => {
@@ -492,6 +493,29 @@ section("the pull as the road runs it: the engine's pull verb as a child, its pr
   const unknown = await pull.pullCheckpoint('someone/Another-GGUF', () => undefined, { entry: standIn, env: world.env, cacheRoot: world.cache, logDir: join(world.home, 'logs') }).then(() => 'pulled', error => error)
   check("a repository that is no checkpoint of the engine is refused before any child", unknown instanceof pull.EnginePullError && unknown.message === "Mercury's engine has no checkpoint named someone/Another-GGUF", String(unknown))
   check('the percent never reads 100 before the pull ends, and reads nothing without a size; the line the card shows is the verb', pull.pullPercent(0, 1000) === 0 && pull.pullPercent(500, 1000) === 50 && pull.pullPercent(1000, 1000) === 99 && pull.pullPercent(5, undefined) === undefined && pull.pullCommandLine(QWEN_2B.repo) === `mercury --local-engine pull ${QWEN_2B.repo}`)
+  const paceOf = (samples: readonly { at: number; bytes: number }[], total = 1_280_835_840): ReturnType<typeof pull.pullPace> => pull.pullPace(samples, total)
+  const steady = paceOf([{ at: 0, bytes: 100_000_000 }, { at: 10_000, bytes: 121_000_000 }])
+  check("the pull's pace is the bytes gained between the oldest and the newest reading it holds, and the time left is what remains at that rate; one reading, or none gained, is no pace, and no rate or time is made up", steady.bytesPerSecond === 2_100_000 && Math.round(steady.secondsLeft ?? 0) === 552 && JSON.stringify(paceOf([{ at: 0, bytes: 5 }])) === '{}' && JSON.stringify(paceOf([{ at: 0, bytes: 5 }, { at: 9_000, bytes: 5 }])) === '{}' && JSON.stringify(paceOf([])) === '{}' && pull.pullPace([{ at: 0, bytes: 0 }, { at: 1_000, bytes: 10 }], undefined).secondsLeft === undefined, JSON.stringify(steady))
+  check("the row's words as 1.1.4 said them: what is on disk of the total, the rate, the time left", facts.pullWords(121_000_000, 1_280_835_840, steady) === '0.1 GB of 1.3 GB · 2 MB/s · about 9 min' && facts.pullWords(1_200_000_000, 1_280_835_840, { bytesPerSecond: 2_100_000, secondsLeft: 38 }) === '1.2 GB of 1.3 GB · 2 MB/s · under 2 min' && facts.pullWords(0, 1_280_835_840, {}) === '0.0 GB of 1.3 GB' && facts.pullWords(5, undefined, {}) === '0.0 GB', facts.pullWords(121_000_000, 1_280_835_840, steady))
+  check("the feed's line after a pull says the file was verified: the pull verb exits 0 only once its sha256 matched", facts.FEED.pulled('Qwen3.5 2B', 1_280_835_840) === "Mercury's engine pulled Qwen3.5 2B · 1.3 GB · sha256 verified · starting it", facts.FEED.pulled('Qwen3.5 2B', 1_280_835_840))
+  {
+    const road = await import('../../src/commands/model/engine/road.ts')
+    const fresh = worldWithLlama('engine-pull-paced', { gguf: false })
+    const found = await engine.findLocalEngine({ env: fresh.env, home: fresh.home, platform: 'darwin' })
+    const read = (): ReturnType<typeof facts.readEngineFacts> => facts.readEngineFacts({ cacheRoot: fresh.cache, machine: MACHINE_16, engine: found, env: fresh.env, home: fresh.home, served: [], servedFile: join(fresh.home, 'served.json'), localModels: () => [], diskFreeBytes: () => 200 * GIB })
+    const row = (await read()).rows.find(candidate => candidate.repo === QWEN_2B.repo)!
+    const seen: string[] = []
+    road.__resetEngineRoadForTest()
+    const unsubscribe = road.subscribeEngineRoad(() => {
+      const act = road.engineRoadActs()[QWEN_2B.repo]
+      if (act?.kind === 'pulling' && seen.at(-1) !== act.words) seen.push(act.words)
+    })
+    await road.onEngineAct({ kind: 'serve', row, window: 32_768 }, read, { pull: { entry: standIn, env: { ...fresh.env, STAND_IN_OUT: fresh.root, STAND_IN_BYTES: '0', STAND_IN_MODE: 'grow', STAND_IN_EXIT: '3' }, cacheRoot: fresh.cache, pollMs: 50, logDir: join(fresh.home, 'logs') } })
+    unsubscribe()
+    road.__resetEngineRoadForTest()
+    const paced = seen.filter(words => / · \d+ MB\/s · (about \d+ min|under 2 min)$/.test(words))
+    check("as the road runs a pull its row carries those words from the bytes the cache really holds: the first reading has no rate, later ones a rate in the tens of MB a second and a time left, read from a child that grows its file by 4 MB every tenth of a second", row.state === 'not-pulled' && seen[0] === '0.0 GB of 1.3 GB' && paced.length > 0 && paced.every(words => /^0\.0 GB of 1\.3 GB · \d{2} MB\/s · under 2 min$/.test(words)), JSON.stringify(seen.slice(0, 8)))
+  }
 }
 
 section('install: the pinned archive fetched, its size and sha256 verified before anything is unpacked, unpacked into the runtime folder ggufServer.ts reads, the llama-server that stood there kept, llama-server --version run after; a wrong digest or an escaping entry is refused')
