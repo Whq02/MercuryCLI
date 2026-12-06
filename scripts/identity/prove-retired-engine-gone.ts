@@ -74,7 +74,7 @@ section('§2 the retired command, probe kind, model, flags and recipe take the r
 
   const flags = await import('../../src/platform/substrate/flagRegistry.ts')
   const known = Object.keys(RETIRED_ENGINE_ENV).filter(name => flags.getFlagSpec(name) !== undefined)
-  check('the retired flags are in no registry row, so nothing reads their values', known.length === 0, 'FLAG_REGISTRY in src/platform/substrate/flagRegistry.ts and its rows under src/platform/substrate/flags: remove the row', known.join(', '))
+  check('the retired flags are in no registry row, so nothing reads their values', known.length === 0, 'getFlagSpec finds a row for the name in FLAG_REGISTRY: remove that row', known.join(', '))
 
   const recipesFile = await import('../../src/models/hosting/recipesFile.ts')
   const { HOST_RECIPES } = await import('../../src/models/hosting/recipes.ts')

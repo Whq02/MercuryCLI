@@ -54,22 +54,31 @@ export const HELPER_2B_NEEDS_LLAMACPP_REASON = 'install llama.cpp in /model'
 let pinnedEngine: HelperEngineRead | undefined
 let helperEngine: HelperEngineRead | undefined
 let helperEngineReading: Promise<void> | undefined
+let helperEngineWorld = 0
+
+function forgetHelperEngineRead(): void {
+  helperEngineWorld += 1
+  helperEngine = undefined
+  helperEngineReading = undefined
+}
 
 export function __pinHelperEngineForTest(read: HelperEngineRead | undefined): void {
   pinnedEngine = read
+  forgetHelperEngineRead()
 }
 
 function refreshHelperEngine(): Promise<void> {
+  const world = helperEngineWorld
   helperEngineReading ??= (async () => {
     try {
       const { findLocalEngine } = await import('../../local-engine/engine.js')
       const { llamaCppInstallPlan } = await import('../../local-engine/install.js')
       const plan = await llamaCppInstallPlan(await findLocalEngine({ ...(serveIo?.env !== undefined ? { env: serveIo.env } : {}), ...(serveIo?.home !== undefined ? { home: serveIo.home } : {}) }))
-      helperEngine = plan === null ? { found: true } : { found: false, reason: plan.kind === 'fetch' ? HELPER_2B_NEEDS_LLAMACPP_REASON : `needs ${plan.needs}` }
+      if (world === helperEngineWorld) helperEngine = plan === null ? { found: true } : { found: false, reason: plan.kind === 'fetch' ? HELPER_2B_NEEDS_LLAMACPP_REASON : `needs ${plan.needs}` }
     } catch (error) {
       passedOver(error)
     } finally {
-      helperEngineReading = undefined
+      if (world === helperEngineWorld) helperEngineReading = undefined
     }
   })()
   return helperEngineReading
@@ -293,6 +302,7 @@ let serveIo: ServeIo | undefined
 
 export function __pinHelperServeIoForTest(io: ServeIo | undefined): void {
   serveIo = io
+  forgetHelperEngineRead()
 }
 
 function defaultServeSeam(): HelperServeSeam {
