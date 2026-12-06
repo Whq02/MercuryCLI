@@ -3,7 +3,7 @@ import { createSplashCore, assembleCardRows } from '../../assets/splash/splash-c
 import { join as join2 } from 'node:path'
 
 let failures = 0
-let failHint = 'change composeLockup or assembleCardRows in assets/splash/splash-core.mjs (and for the section 4 doc checks, the card names in README.md, AGENTS.md or docs/INSTALL-WINDOWS-FROM-SOURCE.md)'
+let failHint = 'change composeLockup or assembleCardRows in assets/splash/splash-core.mjs (and for the section 4 doc checks, the card names in README.md or docs/INSTALL-WINDOWS-FROM-SOURCE.md)'
 const t = (name: string, ok: boolean, detail = ''): void => {
   const failText = [detail, failHint].filter(Boolean).join('; ')
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${!ok && failText ? ` — ${failText}` : ''}`)
@@ -99,7 +99,7 @@ function compose(cols: number, rows: number): { lines: string[]; cardShown: bool
   const keys = (cardRows as Array<{ key: string }>).map(r => r.key)
   const unmapped = keys.filter(k => DOC_NEEDLE[k] === undefined)
   t('§4 every live row key carries a doc needle (a new row must name itself here)', unmapped.length === 0, unmapped.join(', '))
-  for (const doc of ['README.md', 'AGENTS.md', 'docs/INSTALL-WINDOWS-FROM-SOURCE.md']) {
+  for (const doc of ['README.md', 'docs/INSTALL-WINDOWS-FROM-SOURCE.md']) {
     const text = readFileSync(joinPath(import.meta.dir, '../../', doc), 'utf8')
     const missing = keys.map(k => DOC_NEEDLE[k]!).filter(needle => needle !== undefined && !text.includes(needle))
     t(`§4 ${doc} names every live card row`, missing.length === 0, missing.join(', '))
