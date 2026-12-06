@@ -168,6 +168,7 @@
     "scripts/ui/prove-count-and-inventory-words.ts": 2,
     "scripts/ui/prove-crew-live-drive.ts": 8,
     "scripts/ui/prove-ctrl-o-stable.ts": 6,
+    "scripts/ui/prove-deepseek-live-rows-drive.ts": 5,
     "scripts/ui/prove-esc-clears-draft.ts": 1,
     "scripts/ui/prove-field-findings-commands.ts": 21,
     "scripts/ui/prove-field-findings-receipts.ts": 9,
