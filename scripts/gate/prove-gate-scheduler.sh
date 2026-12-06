@@ -590,10 +590,10 @@ drv_n=$(grep -oE 'ci-shard\.sh "\$\{\{ matrix\.shard \}\}" [0-9]+ --class drives
 plan_all() {
   local i=0
   while [ "$i" -lt "$2" ]; do
-    (cd "$repo" && bash scripts/gate/ci-shard.sh "$i" "$2" --class "$1" --plan-only 2>/dev/null)
+    (cd "$repo" && bash scripts/gate/ci-shard.sh "$i" "$2" --class "$1" --suites "${3:-}" --plan-only 2>/dev/null)
     i=$(( i + 1 ))
   done
-  (cd "$repo" && bash scripts/gate/ci-shard.sh darwin "$2" --class "$1" --plan-only 2>/dev/null)
+  (cd "$repo" && bash scripts/gate/ci-shard.sh darwin "$2" --class "$1" --suites "${3:-}" --plan-only 2>/dev/null)
 }
 if [ -n "$rel_n" ] && [ -n "$drv_n" ]; then
   rel_plan=$(plan_all release "$rel_n" | sort)
@@ -617,6 +617,15 @@ if [ -n "$rel_n" ] && [ -n "$drv_n" ]; then
     echo "  ✓ split classes: no pty suite in the release plan; only pty suites in the drives plan"
   else
     echo "  ✗ split classes: misplanned:$misplanned"; fail=1
+  fi
+  named_plan=$(plan_all release "$rel_n" "gate identity" | grep . | sort | paste -sd' ' -)
+  pty_one=$(printf '%s\n' "$drv_plan" | grep . | head -1)
+  if [ "$named_plan" = "gate identity" ] \
+     && ! (cd "$repo" && bash scripts/gate/ci-shard.sh 0 "$rel_n" --class release --suites "gate no-such-suite" --plan-only >/dev/null 2>&1) \
+     && [ -n "$pty_one" ] && ! (cd "$repo" && bash scripts/gate/ci-shard.sh 0 "$rel_n" --class release --suites "$pty_one" --plan-only >/dev/null 2>&1); then
+    echo "  ✓ named suites: --suites plans exactly the suites it names across the release shards and the darwin lane, and refuses a name no runner holds or a suite outside the class"
+  else
+    echo "  ✗ named suites: '$named_plan' planned for 'gate identity', or a bad name planned (scripts/gate/ci-shard.sh --suites)"; fail=1
   fi
 else
   echo "  ✗ workflows: the shard step's matrix size and class could not be read (gate.yml: '$rel_n', drives.yml: '$drv_n')"; fail=1

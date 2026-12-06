@@ -442,6 +442,8 @@ section('§12 — a whole-tree verdict carries across a mend only to what the pl
   suitesRow(third, ['alpha'], '1211')
   const ratchet = ledger('carry')
   check('a whole-tree ratchet is owed by every mend, though no moved file is its own', ratchet.code === 1 && owes(ratchet.out, 'identity'), ratchet.out.trim())
+  const listed = spawnSync(BUN, ['run', LEDGER_CLI, 'carry', '--owed'], { cwd: SCRATCH, encoding: 'utf8' })
+  check('carry --owed prints the owed suites alone on stdout, for the dispatch to read', listed.status === 1 && listed.stdout.trim() === 'identity' && listed.stderr.includes('not carried'), `${listed.status} ${JSON.stringify(listed.stdout)} ${listed.stderr.trim()}`)
   suitesRow(third, ['identity'], '1212')
   const both = ledger('carry')
   check('with the ratchet read too the verdict carries', both.code === 0 && both.out.includes('alpha (1211)') && both.out.includes('identity (1212)'), both.out.trim())
