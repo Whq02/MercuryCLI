@@ -12,8 +12,8 @@ import type { LocalServerKind } from '../roads/local/localDiscovery.js'
 import { gibWords, tokensWords } from '../local-server/localServerMemory.js'
 import { GGUF_CACHE_WORDS, ggufCacheWords, ggufOptionWords, readGgufMachine, type GgufMachine } from './ggufFit.js'
 import { adoptGgufOnDisk, GGUF_FOUND_WORDS, ggufOnDisk, type FoundGguf } from './ggufFound.js'
-import { bankGgufModel, folderGgufModel, ggufCarriesDraftHead, ggufChoices, ggufLargestFirst, ggufModelName, ggufPlanOf, ggufRowName, localGgufHeaders, withProjector, type GgufChoice, type GgufModel } from './ggufModels.js'
-import { sizeGgufModel } from './ggufSizing.js'
+import { bankGgufModel, folderGgufModel, ggufCarriesDraftHead, ggufChoices, ggufHubOptions, ggufLargestFirst, ggufModelName, ggufPlanOf, ggufRowName, ggufTooLargeWords, localGgufHeaders, withProjector, type GgufChoice, type GgufModel } from './ggufModels.js'
+import { sizeGgufModel, stubGgufModel } from './ggufSizing.js'
 import { GGUF_RECOVERY_PAUSES_MS, ggufGaveUpWords, ggufRestartedWords, ggufRestartWords } from './ggufFault.js'
 import { ggufComputeFault, ggufGpuMemorySaid } from './ggufRecover.js'
 import { availableGgufMemory, GGUF_IDLE_SECONDS, ggufServerPlan, startGgufServer, stopGgufServer, type GgufServerIo } from './ggufServer.js'
@@ -134,9 +134,10 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
     }
     const headers = pick.kind === 'hub' ? (pick.model.headers ?? []) : await localGgufHeaders(pick.kind === 'found' ? pick.found.directory : bankModelPath(folder, recipe), recipe.weightFile!, signal)
     if (headers.length === 0) throw new Error('The GGUF header could not be read.')
-    if (pick.kind === 'hub' && ggufChoices(pick.model).length === 0) {
-      yield line('model', 'failed', pick.model.words)
-      yield { type: 'done', reason: 'ended', words: `${ggufRowName(recipe)} does not fit this machine: ${pick.model.words}. Choose a smaller file, or free memory.` }
+    const tooLarge = ggufTooLargeWords(recipe, machine.limitBytes)
+    if (tooLarge !== undefined) {
+      yield line('model', 'failed', tooLarge)
+      yield { type: 'done', reason: 'ended', words: `${ggufRowName(recipe)} does not fit this machine: ${tooLarge}. Choose a smaller file, or free memory.` }
       return
     }
     current = 'engine'
@@ -194,6 +195,16 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
     yield line('start', 'waiting', `serves on 127.0.0.1:${port}${sleeps ? ', ' + idleWords : ''}`)
     const serverSeam: GgufServerIo = { ...seam, signal, engine }
     current = 'model'
+    if (pick.kind === 'hub' && !bankState(recipe, folder).banked && ggufOnDisk(recipe, folder) === undefined) {
+      const stub = await stubGgufModel({ ...pick.model, recipe }, pick.repo, pick.revision, ggufHubOptions(seam.hubBase, signal), serverSeam)
+      const sized = stub === undefined ? pick.model : await sizeGgufModel(stub.model, folder, engine, machine.limitBytes, serverSeam).finally(stub.clear)
+      signal.throwIfAborted()
+      if (ggufChoices(sized).length === 0) {
+        yield line('model', 'failed', sized.words)
+        yield { type: 'done', reason: 'ended', words: `${ggufRowName(recipe)} does not fit this machine: ${sized.words}. Choose a smaller file, or free memory.` }
+        return
+      }
+    }
     let model: GgufModel
     if (pick.kind === 'found') {
       model = await folderGgufModel(recipe, pick.found.directory, { machineBytes: io.totalMemoryBytes, platform: io.platform }, signal)

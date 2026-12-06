@@ -1,5 +1,5 @@
 import { createServer } from 'node:http'
-import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 const args = process.argv.slice(2)
 const value = key => args[args.indexOf(key) + 1]
 const has = key => args.includes(key)
@@ -17,7 +17,7 @@ if (has('--help')) {
 }
 if (!existsSync(value('--model')) || has('--mmproj') && !existsSync(value('--mmproj'))) process.exit(2)
 if (has('-lv')) {
-  if (capture) appendFileSync(capture, JSON.stringify({ asked: args }) + '\n')
+  if (capture) appendFileSync(capture, JSON.stringify({ asked: args, file: { bytes: statSync(value('--model')).size, blocks: statSync(value('--model')).blocks, magic: readFileSync(value('--model')).subarray(0, 4).toString('latin1') } }) + '\n')
   const projection = has('--stand-in-projection') ? value('--stand-in-projection') : 'answers'
   if (projection === 'exits') process.exit(1)
   const kept = JSON.parse(readFileSync(new URL('./llama-projections.json', import.meta.url), 'utf8'))

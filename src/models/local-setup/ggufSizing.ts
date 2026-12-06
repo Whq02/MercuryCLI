@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto'
-import { readFileSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { mkdirSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { bankModelPath } from '../hosting/bank.js'
+import { hubFileUrl, readGgufHeader } from '../hosting/ggufHeader.js'
+import type { HfHubOptions } from '../hosting/hfRecipes.js'
 import { askLlamaProjection, type LlamaProjection } from '../local-engine/server/projection.js'
 import { isENOENT } from '../../platform/errors/errors.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -14,6 +16,8 @@ import { resolveSetupIo } from './setupIo.js'
 
 const GGUF_ASKS_AT_ONCE = 4
 const GGUF_PROJECTIONS_KEPT = 512
+const HOLE_PROBE_BYTES = 64 * 1024 ** 2
+const HOLE_SLACK_BYTES = 1024 ** 2
 const PROJECTION_FIELDS: readonly (keyof LlamaProjection)[] = ['totalBytes', 'freeBytes', 'projectedBytes', 'targetBytes']
 
 type Kept = Record<string, LlamaProjection>
@@ -86,4 +90,34 @@ export async function sizeGgufModel(model: GgufModel, folder: string, engine: Ll
   const [derived, today] = await Promise.all([ggufProjectedFit(trained, head, ask), model.fit?.fits === true ? ask('today') : undefined])
   if (derived === undefined) return model
   return ggufSized(model, derived, today !== undefined ? ggufOptionOf({ window: model.fit!.window, cache: 'f16', draft: head }, today) : undefined)
+}
+
+export async function stubGgufModel(model: GgufModel, repo: string, revision: string, options: HfHubOptions, seam: GgufServerIo): Promise<{ model: GgufModel; clear: () => void } | undefined> {
+  const io = resolveSetupIo(seam)
+  const folder = join(io.configHome, 'local-setup', 'stubs', model.recipe.id)
+  const clear = (): void => rmSync(folder, { recursive: true, force: true })
+  const none = (): undefined => {
+    clear()
+    return undefined
+  }
+  const holed = async (path: string, head: Uint8Array, bytes: number): Promise<boolean> => {
+    mkdirSync(dirname(path), { recursive: true })
+    writeFileSync(path, head)
+    if (io.platform === 'win32' && (await io.exec('fsutil', ['sparse', 'setflag', path], { timeoutMs: 5000 })).rc !== 0) return false
+    truncateSync(path, Math.max(bytes, head.length))
+    return statSync(path).blocks * 512 <= head.length + HOLE_SLACK_BYTES
+  }
+  try {
+    if (!(await holed(join(folder, 'hole'), new Uint8Array(1), HOLE_PROBE_BYTES))) return none()
+    for (const name of [...ggufShardPaths(model.recipe.weightFile!), ...(model.recipe.mmproj ? [model.recipe.mmproj] : [])]) {
+      const read = await readGgufHeader(hubFileUrl(options.base ?? 'https://huggingface.co', repo, revision, name), options)
+      const bytes = model.recipe.weightManifest?.files.find(row => row.path === name)?.size
+      if (!read.ok || bytes === undefined || !(await holed(join(folder, name), read.raw, bytes))) return none()
+    }
+    return { model: { ...model, folder }, clear }
+  } catch (error) {
+    seam.signal?.throwIfAborted()
+    passedOver(error)
+    return none()
+  }
 }

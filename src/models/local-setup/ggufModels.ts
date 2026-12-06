@@ -2,13 +2,13 @@ import { createHash } from 'node:crypto'
 import { open } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { bankModelPath, bytesWords } from '../hosting/bank.js'
-import { fetchHuggingFaceRepo, ggufQuantGroups, type HfFile, type HfHubOptions } from '../hosting/hfRecipes.js'
+import { fetchHuggingFaceRepo, ggufQuantGroups, huggingFaceHubBase, huggingFaceTokenRead, type HfFile, type HfHubOptions } from '../hosting/hfRecipes.js'
 import { hubFileUrl, parseGgufHeader, readGgufHeader } from '../hosting/ggufHeader.js'
 import { HOST_RECIPES, type HostRecipe } from '../hosting/recipes.js'
 import { hostRecipeSchema, hostWeightManifestSchema } from '../hosting/recipesFile.js'
 import { fitLocalWindow, type LocalWindowFit } from '../local-server/localWindowFit.js'
 import { cappedLocalWindowFit } from '../roads/local/localWindow.js'
-import { kvGeometryOf, tokensWords } from '../local-server/localServerMemory.js'
+import { gibWords, kvGeometryOf, tokensWords } from '../local-server/localServerMemory.js'
 import { defaultMachineTruth } from '../local-server/localServerTruth.js'
 import { errorMessage, isENOENT } from '../../platform/errors/errors.js'
 import { GGUF_CACHE_WORDS, GGUF_DRAFT_HEAD_TENSOR, GGUF_LARGEST_FIRST, ggufFitRowWords, type GgufFit, type GgufFitOption, type GgufHeader } from './ggufFit.js'
@@ -45,6 +45,13 @@ export function ggufDraftHeadOnly(headers: readonly GgufHeader[]): boolean {
 export const ggufCarriesDraftHead = (model: GgufModel): boolean => model.header?.tensors.some(name => GGUF_DRAFT_HEAD_TENSOR.test(name)) === true
 export const ggufLargestFirst = (model: GgufModel): boolean => model.header?.architecture !== undefined && GGUF_LARGEST_FIRST.includes(model.header.architecture)
 export const ggufSizeWords = (recipe: HostRecipe): string => bytesWords(recipe.weightsGb * 1e9)
+export const ggufTooLargeWords = (recipe: HostRecipe, limitBytes: number): string | undefined => (recipe.weightsGb * 1e9 > limitBytes ? `does not fit · needs ${gibWords(recipe.weightsGb * 1e9)} of ${gibWords(limitBytes)}` : undefined)
+
+export function ggufHubOptions(hubBase: string | undefined, signal: AbortSignal | undefined): HfHubOptions {
+  const base = hubBase ?? huggingFaceHubBase()
+  const token = huggingFaceTokenRead()
+  return { ...(base !== undefined ? { base } : {}), ...(signal !== undefined ? { signal } : {}), ...(token.state === 'ok' ? { token: token.token } : {}) }
+}
 
 function ggufModelRow(recipe: HostRecipe, headers: readonly GgufHeader[], sizing: GgufSizing, error?: string): GgufModel {
   const header = headers[0]

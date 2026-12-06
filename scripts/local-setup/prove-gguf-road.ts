@@ -31,11 +31,12 @@ const METAL = 38_338 * 1024 ** 2
 const repo = 'fixture/Any-GGUF'
 const revision = 'b'.repeat(40)
 const bytes = Buffer.concat([ggufHeaderBytes({ architecture: 'qwen35moe', kv: { 'qwen35moe.block_count': 41, 'qwen35moe.nextn_predict_layers': 1, 'qwen35moe.context_length': 131072, 'qwen35moe.attention.head_count': 16, 'qwen35moe.attention.head_count_kv': 2, 'qwen35moe.embedding_length': 2048, 'qwen35moe.full_attention_interval': 4 }, tensors: ['blk.0.attn_norm.weight', 'blk.40.nextn.eh_proj.weight'] }), Buffer.alloc(64, 7)])
-const projector = Buffer.from('projector fixture')
+const projector = Buffer.concat([ggufHeaderBytes({ architecture: 'clip', kv: {}, tensors: ['v.patch_embd.weight'] }), Buffer.alloc(16, 3)])
 const files = [
   { path: 'Any-Q6_K.gguf', data: bytes, size: bytes.length },
   { path: 'Any-BF16.gguf', data: bytes, size: 200e9 },
   { path: 'mmproj-BF16.gguf', data: projector, size: projector.length },
+  { path: 'Any-Q8_0.gguf', data: bytes, size: 3e9 },
 ]
 const hits: string[] = []
 let gated = false
@@ -108,7 +109,7 @@ async function run(pick: GgufPick, answer: (ask: SetupAsk) => SetupAnswer = keep
 const finalStates = (row: Run): string => ['model', 'engine', 'window', 'start', 'prove'].map(line => `${line}:${row.lines[line]?.state}`).join(' ')
 try {
   const listing = await listGgufModels(repo, { base: hubBase, machineBytes: io.totalMemoryBytes!, platform: 'darwin' })
-  assert.equal(listing.models.length, 2)
+  assert.equal(listing.models.length, 3)
   assert.equal(listing.revision, revision)
   const selected = listing.models.find(model => model.recipe.weightFile === 'Any-Q6_K.gguf')!
   const tooBig = listing.models.find(model => model.recipe.weightFile === 'Any-BF16.gguf')!
@@ -129,7 +130,28 @@ try {
   assert.equal(notFit.lines.model?.state, 'failed', `src/models/local-setup/ggufRoad.ts let a file that does not fit past the model line: ${finalStates(notFit)}`)
   assert.equal(notFit.asks.length, 0, `src/models/local-setup/ggufRoad.ts asked before saying the file does not fit: ${JSON.stringify(notFit.asks)}`)
   assert.equal(downloads, 0)
-  console.log('PASS consent and memory fit precede download and launch')
+  type Asked = { asked?: string[]; file?: { bytes: number; blocks: number; magic: string } }
+  const askedRows = (): Asked[] => readFileSync(capture, 'utf8').trim().split('\n').map(line => JSON.parse(line) as Asked).filter(row => row.asked !== undefined)
+  const stubs = join(proofHome, 'local-setup', 'stubs')
+  const modelOf = (row: Asked): string => row.asked![row.asked!.indexOf('--model') + 1]!
+  assert.ok(askedRows().length > 0 && askedRows().every(row => modelOf(row).startsWith(join(stubs, selected.recipe.id)) && row.file!.magic === 'GGUF' && row.file!.bytes === bytes.length), `src/models/local-setup/ggufSizing.ts stubGgufModel: before the pull is asked for, llama-server is asked about a stub of the file under <config-home>/local-setup/stubs: ${JSON.stringify(askedRows().slice(0, 2))}`)
+  const holed = listing.models.find(model => model.recipe.weightFile === 'Any-Q8_0.gguf')!
+  const beforeHoled = askedRows().length
+  const sparse = await run({ ...pick, model: holed }, () => 'stop')
+  const holedRows = askedRows().slice(beforeHoled)
+  assert.equal(sparse.done.reason, 'stopped')
+  assert.ok(holedRows.length > 0 && holedRows.every(row => row.file!.magic === 'GGUF' && row.file!.bytes === 3e9 && row.file!.blocks * 512 < 2 * 1024 ** 2), `src/models/local-setup/ggufSizing.ts stubGgufModel: the stub is the file's own header at the file's full length with a hole where the weights are: a 3 GB file takes under 2 MiB on the drive: ${JSON.stringify(holedRows[0]?.file)}`)
+  assert.ok(!existsSync(join(stubs, holed.recipe.id)) && !existsSync(join(stubs, selected.recipe.id)), 'src/models/local-setup/ggufRoad.ts runGgufChecklist: a stub is removed once llama-server has been asked about it')
+  const small = { machine: { limitBytes: 3000 * 1024 ** 2, source: 'the proof' }, serverArgs: [...io.serverArgs!, '--stand-in-device-mib', '3000'] }
+  const refusedFirst = await run(pick, () => 'stop', small)
+  assert.deepEqual([refusedFirst.done.reason, refusedFirst.lines.model?.state, refusedFirst.asks.length, downloads], ['ended', 'failed', 0, 0], `src/models/local-setup/ggufRoad.ts runGgufChecklist: a file llama-server passes at no window is refused before its pull is asked for: ${refusedFirst.done.words}`)
+  assert.ok(refusedFirst.done.words.endsWith(' · does not fit · needs 3.5 GiB of 2.9 GiB. Choose a smaller file, or free memory.'), `src/models/local-setup/ggufRoad.ts runGgufChecklist: the refusal says what the smallest line needs of what the device has: ${refusedFirst.done.words}`)
+  const { resolveSetupIo } = await import('../../src/models/local-setup/setupIo.ts')
+  const exec = resolveSetupIo({}).exec
+  const beforeUnholed = askedRows().length
+  const unholed = await run({ ...pick, model: holed }, () => 'stop', { platform: 'win32', exec: async (file, args, opts) => (file === 'fsutil' ? { rc: 1, stdout: '', stderr: 'fsutil said no' } : exec(file, args, opts)) })
+  assert.deepEqual([unholed.done.reason, unholed.asks.some(ask => ask.choices.some(choice => choice.value === 'pull')), askedRows().length - beforeUnholed, existsSync(join(stubs, holed.recipe.id))], ['stopped', true, 0, false], 'src/models/local-setup/ggufSizing.ts stubGgufModel: where a hole cannot be had for nothing (here Windows will not mark the file sparse) no stub is written, llama-server is not asked, and the pull is offered by the fit of before')
+  console.log('PASS consent and memory fit precede download and launch: llama-server is asked about a header-only stub before the pull')
   const broken = await run(pick)
   assert.equal(broken.done.reason, 'ended')
   assert.equal(broken.lines.model?.state, 'failed')

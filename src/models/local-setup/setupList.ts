@@ -1,7 +1,7 @@
 import { join } from 'node:path'
 import { bankedHostRecipes, bankFolder, bankState, bytesWords, shortFolder } from '../hosting/bank.js'
 import { BOX_RECIPES } from '../hosting/boxRecipes.js'
-import { fetchHuggingFaceRepo, huggingFaceHubBase, huggingFaceTokenRead, huggingFaceTokenUnreadNote, huggingFaceTokenUnreadWords, searchHuggingFace, type HfHubOptions } from '../hosting/hfRecipes.js'
+import { fetchHuggingFaceRepo, huggingFaceTokenRead, huggingFaceTokenUnreadNote, huggingFaceTokenUnreadWords, searchHuggingFace } from '../hosting/hfRecipes.js'
 import { HOST_RECIPES, type HostRecipe } from '../hosting/recipes.js'
 import { gibWords } from '../local-server/localServerMemory.js'
 import { defaultMachineTruth } from '../local-server/localServerTruth.js'
@@ -12,7 +12,7 @@ import { hostOsFamily } from '../../platform/host-os/programs.js'
 import { isCopyeditModel } from '../../tools/copyedit/engines/table.js'
 import { ggufWindowWords, readGgufMachine, type GgufMachine } from './ggufFit.js'
 import { foundGgufs, GGUF_FOUND_WORDS } from './ggufFound.js'
-import { folderGgufModel, ggufChoices, ggufDraftHeadOnly, ggufFitWords, ggufLocalRecipe, ggufModelName, ggufPlanOf, ggufRowName, ggufSizeWords, hubGgufModel, listGgufModels, type GgufModel, type GgufSizing } from './ggufModels.js'
+import { folderGgufModel, ggufChoices, ggufDraftHeadOnly, ggufFitWords, ggufHubOptions, ggufLocalRecipe, ggufModelName, ggufPlanOf, ggufRowName, ggufSizeWords, ggufTooLargeWords, hubGgufModel, listGgufModels, type GgufModel, type GgufSizing } from './ggufModels.js'
 import type { GgufPick, GgufSetupIo } from './ggufRoad.js'
 import { availableGgufMemory, GGUF_IDLE_SECONDS } from './ggufServer.js'
 import { ggufServiceOf, rememberedServers, rememberServerAddress } from './ggufServers.js'
@@ -66,12 +66,10 @@ const sizing = (io: { totalMemoryBytes: number; platform: NodeJS.Platform }): Gg
 function ggufRow(id: string, group: SetupGroup, model: GgufModel, act: SetupAct, enter: string, setup: SetupMachine): SetupRow | undefined {
   if (ggufDraftHeadOnly(model.headers ?? [])) return undefined
   const name = ggufRowName(model.recipe)
-  const weightsBytes = model.recipe.weightsGb * 1e9
   const sized = ggufFitWords(model)
-  const tooLarge = sized === undefined && weightsBytes > setup.machine.limitBytes
-  const unsized = tooLarge ? `does not fit · needs ${gibWords(weightsBytes)} of ${gibWords(setup.machine.limitBytes)}` : llamaEngineFor(setup.engines, model.headers ?? []).known !== undefined ? SETUP_UNSIZED_WORDS : SETUP_NO_ENGINE_WORDS
-  const state = model.error ?? sized ?? unsized
-  const fits = model.error === undefined && !tooLarge && (sized === undefined || ggufChoices(model).length > 0)
+  const tooLarge = sized === undefined ? ggufTooLargeWords(model.recipe, setup.machine.limitBytes) : undefined
+  const state = model.error ?? sized ?? tooLarge ?? (llamaEngineFor(setup.engines, model.headers ?? []).known !== undefined ? SETUP_UNSIZED_WORDS : SETUP_NO_ENGINE_WORDS)
+  const fits = model.error === undefined && tooLarge === undefined && (sized === undefined || ggufChoices(model).length > 0)
   const window = sized !== undefined && fits ? ggufPlanOf(model)!.window : undefined
   return { id, group, name, size: ggufSizeWords(model.recipe), state, ctx: window !== undefined ? `${ggufWindowWords(window)} ctx` : '', enter: fits ? enter : SETUP_WHY_WORDS, dim: !fits, tag: `${name} · ${model.words}`, act: fits ? act : { kind: 'none', words: `${name}: ${state}` } }
 }
@@ -132,15 +130,9 @@ export async function readSetupBank(setup: SetupMachine, seam: GgufSetupIo = {})
   return { heading: { group: 'bank', status: `${shortFolder(folder)} · ${rows.length} model${rows.length === 1 ? '' : 's'}${bytes > 0 ? ' · ' + bytesWords(bytes) : ''}` }, rows: [...rows, folderRow] }
 }
 
-function hubOptions(seam: GgufSetupIo, signal: AbortSignal | undefined): HfHubOptions {
-  const base = seam.hubBase ?? huggingFaceHubBase()
-  const token = huggingFaceTokenRead()
-  return { ...(base !== undefined ? { base } : {}), ...(signal !== undefined ? { signal } : {}), ...(token.state === 'ok' ? { token: token.token } : {}) }
-}
-
 async function pinnedSuggestions(setup: SetupMachine, seam: GgufSetupIo): Promise<{ models: GgufModel[]; said?: string }> {
   const io = resolveSetupIo(seam)
-  const options = hubOptions(seam, io.signal)
+  const options = ggufHubOptions(seam.hubBase, io.signal)
   const models: GgufModel[] = []
   let said: string | undefined
   const sized = (repo: string, revision: string, recipe: HostRecipe): Promise<GgufModel> => hubGgufModel(repo, revision, recipe, { ...options, ...sizing(io) })
@@ -176,7 +168,7 @@ export async function readSetupHub(setup: SetupMachine, seam: GgufSetupIo = {}):
 
 export async function searchSetupHub(query: string, setup: SetupMachine, seam: GgufSetupIo = {}): Promise<SetupGroupRead> {
   const io = resolveSetupIo(seam)
-  const options = hubOptions(seam, io.signal)
+  const options = ggufHubOptions(seam.hubBase, io.signal)
   const text = query.trim()
   if (/^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(text)) {
     try {
