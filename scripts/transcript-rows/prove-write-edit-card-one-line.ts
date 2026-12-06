@@ -6,7 +6,8 @@ import { seedFirstRun } from '../lib/firstRunSeed.ts'
 
 pinSourceRef()
 const ROOT = resolve(import.meta.dir, '..', '..')
-const HOME = realpathSync(pinScratchHome('write-edit-card'))
+const SCRATCH = pinScratchHome('write-edit-card')
+const HOME = realpathSync(SCRATCH)
 seedFirstRun(HOME, [])
 const PROJECT = join(HOME, 'project')
 mkdirSync(join(PROJECT, 'notes'), { recursive: true })
@@ -359,6 +360,6 @@ section('§6 a crewmate with an ask pending reads "waiting for an answer" on its
   }
 }
 
-await releaseScratchHome(HOME)
+await releaseScratchHome(SCRATCH)
 console.log(`\nprove-write-edit-card-one-line: ${checks} checks, ${failures} failed`)
 process.exit(failures === 0 ? 0 : 1)
