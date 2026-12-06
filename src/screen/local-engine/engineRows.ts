@@ -176,7 +176,7 @@ function modelChoice(facts: EnginePickerFacts, ui: EnginePickerUi, row: EngineMo
   const current = row.state === 'serving' && ui.current === id
   const window = { rungs: rungsOf(row), at, repo: row.repo }
   const base = { id, name: row.label, tag: '', ctx: at > 0 ? `${tok(at)} ctx` : '', group: LOCAL_MODEL_GROUP, rest }
-  const projected = (tone: CardTone = fit === undefined || fit.verdict === 'fits' ? 'faint' : 'amber'): EngineCell => (unqualified ? { text: 'unqualified', tone: 'faint' } : { text: fit === undefined || fit.neededGib <= 0 ? '' : gib(fit.neededGib), tone })
+  const projected = (tone: CardTone = fit === undefined || fit.verdict === 'fits' ? 'faint' : 'amber'): EngineCell => (unqualified ? { text: 'unqualified', tone: 'faint' } : { text: fit === undefined || fit.memoryGib <= 0 ? '' : gib(fit.memoryGib), tone })
   const portLines = (width: number): CardLine[] => (facts.port === undefined ? [] : kv('port', `${facts.port.port} · ${facts.port.taken} answers as ${facts.port.by} · Mercury remembers it`, width))
   if (act?.phase === 'pulling') {
     const percent = pulledPercent(row, act)

@@ -15,6 +15,7 @@ export type EngineFit = {
   verdict: EngineFitVerdict
   neededGib: number
   availableGib: number
+  memoryGib: number
   backend: EngineBackend
   kv: EngineKv
   parts: EngineFitParts

@@ -36,7 +36,7 @@ export type EngineCheckpoint = {
 export type EngineBackend = 'metal' | 'cuda' | 'vulkan' | 'cpu'
 export type EngineGpu = { backend: Exclude<EngineBackend, 'cpu'>; name: string; totalBytes: number; usableBytes: number; freeBytes: number }
 type EngineParts = { weights: number; cache: number; promptCache: number; runtime: number }
-export type EnginePlacement = { backend: EngineBackend; kv: EngineKv; draft?: EngineDraft; needBytes: number; limitBytes: number; parts: EngineParts; fits: boolean; refused?: true }
+export type EnginePlacement = { backend: EngineBackend; kv: EngineKv; draft?: EngineDraft; needBytes: number; limitBytes: number; memoryBytes: number; parts: EngineParts; fits: boolean; refused?: true }
 export const ENGINE_BACKEND_WORDS: Readonly<Record<EngineBackend, string>> = { metal: 'Metal', cuda: 'CUDA', vulkan: 'Vulkan', cpu: 'CPU' }
 
 const KV_SHARE: Readonly<Record<EngineKv, number>> = { f16: 1, q8_0: 17 / 32 }
@@ -62,7 +62,15 @@ function engineParts(load: EngineLoad, window: number, seat: EngineSeat): Engine
 
 export function engineDeviceBytes(load: EngineLoad, window: number, seat: EngineSeat): number {
   const parts = engineParts(load, window, seat)
-  return parts.weights + parts.cache + parts.runtime + (seat.backend === 'cuda' || seat.backend === 'vulkan' ? 0 : parts.promptCache)
+  return parts.weights + parts.cache + parts.runtime + (seat.backend === 'cpu' ? parts.promptCache : 0)
+}
+
+function hostPromptCacheBytes(load: Pick<EngineLoad, 'promptCacheGib'>, backend: EngineBackend): number {
+  return backend === 'metal' ? load.promptCacheGib * GIB : 0
+}
+
+export function engineMemoryBytes(load: EngineLoad, window: number, seat: EngineSeat): number {
+  return engineDeviceBytes(load, window, seat) + hostPromptCacheBytes(load, seat.backend)
 }
 
 export function placeEngine(load: EngineLoad, window: number, limits: EngineLimits): EnginePlacement {
@@ -73,7 +81,7 @@ export function placeEngine(load: EngineLoad, window: number, limits: EngineLimi
       const seat = { ...at, kv }
       const said = seat.backend === 'cpu' ? undefined : limits.projected?.(seat)
       const sized: Pick<EnginePlacement, 'needBytes' | 'limitBytes' | 'refused'> = said !== undefined && llamaProjectionRefuses(said) ? { ...llamaProjectionNeeds(said), refused: true } : { limitBytes, needBytes: engineDeviceBytes(load, window, seat) }
-      return { ...seat, ...sized, parts: engineParts(load, window, seat) }
+      return { ...seat, ...sized, memoryBytes: sized.needBytes + hostPromptCacheBytes(load, seat.backend), parts: engineParts(load, window, seat) }
     }),
   )
   const held = tried.find(seat => seat.refused !== true && seat.needBytes <= seat.limitBytes)

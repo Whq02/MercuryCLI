@@ -21,7 +21,7 @@ import { engineLadder, engineLimits, engineStartTight, onCard, type EngineMachin
 import { pullCommandLine } from './pull.js'
 import { readEngineRefusal, type EngineRefusal } from './refusal.js'
 import { forgetEnginePort, rememberEnginePort, rememberEngineWindow } from './remembered.js'
-import { engineCheckpointOf, engineDeviceBytes, placeEngine, type EngineCheckpoint } from './server/models.js'
+import { engineCheckpointOf, engineDeviceBytes, engineMemoryBytes, placeEngine, type EngineCheckpoint } from './server/models.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 export const ENGINE_SERVICES: Readonly<Record<EngineServeRole, string>> = { session: 'mercury-engine', helper: 'mercury-engine-helper' }
@@ -151,7 +151,7 @@ export function engineHeldBytes(served: Pick<EngineServed, 'repo' | 'window' | '
   if (point === undefined) return 0
   const backend = served.backend ?? 'cpu'
   if (where === 'gpu' ? backend === 'cpu' : onCard(backend)) return 0
-  return engineDeviceBytes({ ...point, promptCacheGib: served.promptCacheGib }, served.window, { backend, kv: served.kv ?? 'f16' })
+  return (where === 'gpu' ? engineDeviceBytes : engineMemoryBytes)({ ...point, promptCacheGib: served.promptCacheGib }, served.window, { backend, kv: served.kv ?? 'f16' })
 }
 
 function heldBytesOf(record: (EngineServedRecord & { service: ServiceRecord }) | null, states: readonly string[], where: 'memory' | 'gpu'): number {
@@ -263,7 +263,7 @@ export async function startEngine(request: EngineServeRequest, io: ServeIo = {})
   const beside = besideOf(machine)
   const cardHolds = shared === undefined || !onCard(beside.backend) || beside.needBytes <= shared.freeBytes + (machine.gpu!.totalBytes - machine.gpu!.usableBytes) + heldBytesOf(live, LIVE_STATES, 'gpu') - heldBytesOf(other, ['starting'], 'gpu')
   const placed = cardHolds ? beside : placeEngine(point, request.window, { cpuBytes: machine.usableBytes })
-  const needBytes = placed.needBytes
+  const needBytes = placed.memoryBytes
   const raw = io.freeMemoryBytes !== undefined ? await io.freeMemoryBytes() : await defaultFreeMemory(machine.platform)
   const freeBytes = Math.max(0, raw + heldBytesOf(live, LIVE_STATES, 'memory') - heldBytesOf(other, ['starting'], 'memory'))
   if (raw > 0 && engineStartTight(placed, freeBytes)) {

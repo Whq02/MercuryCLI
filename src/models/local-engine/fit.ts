@@ -44,8 +44,8 @@ const ENGINE_MEMORY_TIGHT_BYTES = 2 * GIB
 
 export const onCard = (backend: EngineBackend | undefined): boolean => backend === 'cuda' || backend === 'vulkan'
 
-export function engineStartTight(placed: { fits: boolean; backend: EngineBackend; needBytes: number }, freeBytes: number): boolean {
-  return !(placed.fits && onCard(placed.backend)) && freeBytes + ENGINE_MEMORY_TIGHT_BYTES < placed.needBytes
+export function engineStartTight(placed: { fits: boolean; backend: EngineBackend; memoryBytes: number }, freeBytes: number): boolean {
+  return !(placed.fits && onCard(placed.backend)) && freeBytes + ENGINE_MEMORY_TIGHT_BYTES < placed.memoryBytes
 }
 
 function fitEngine(point: EngineCheckpoint, window: number, machine: EngineMachine): EngineFit {
@@ -55,6 +55,7 @@ function fitEngine(point: EngineCheckpoint, window: number, machine: EngineMachi
     verdict: placed.fits ? 'fits' : 'too-big',
     neededGib: gibOf(placed.needBytes),
     availableGib: gibOf(placed.limitBytes),
+    memoryGib: gibOf(placed.memoryBytes),
     backend: placed.backend,
     kv: placed.kv,
     parts: { weightsGib: gibOf(placed.parts.weights), cacheGib: gibOf(placed.parts.cache), promptCacheGib: gibOf(placed.parts.promptCache), runtimeGib: gibOf(placed.parts.runtime) },
