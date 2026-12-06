@@ -89,11 +89,13 @@ starting folder.
   it proceed.
 - **Default mode** asks for writes and edits in either place unless a
   permission rule already allows them.
-- **Sovereign mode** asks nothing: not one permission card of any kind,
-  including for a file's location, a command, a remote path on Windows, a
+- **Sovereign mode** asks nothing for a call it could check: no permission
+  card for a file's location, a command, a remote path on Windows, a
   hook's ask, the first act of a session on your screen, or changing or removing a pinned
   memory rule you asked for (which `/memory` records as changed under
-  sovereign). You accept every risk; Flow mode is where
+  sovereign). It still asks for a call it could not check: one whose
+  permission check could not run, or a PowerShell command it could not
+  parse. You accept every risk; Flow mode is where
   the guardrails live. Capability gates, explicit deny rules and built-in command safety rules still
   apply, and a refusal is not a card. The model's own questions to you
   (AskUserQuestion, the Apollo review) are not permission cards and still
