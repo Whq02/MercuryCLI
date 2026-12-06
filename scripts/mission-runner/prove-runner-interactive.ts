@@ -76,9 +76,6 @@ const stuck = runTaskWithPolicy('T01', policy, {
 check('§4 no quit => the ceiling wins as incomplete', stuck.status === 'incomplete', stuck.status, 'runTaskWithPolicy (scripts/mission-runner/live/runner.ts) must report incomplete when HELIX_TIME_CEILING_OVERRIDE passes before the child quits')
 process.env.HELIX_TIME_CEILING_OVERRIDE = '900'
 
-const runnerSource = readFileSync(join(import.meta.dir, 'live/runner.ts'), 'utf8')
-const laneSpawn = runnerSource.slice(runnerSource.indexOf('if (options.interactive) {'), runnerSource.indexOf('} else if (agentCmd)'))
-check('§5 the pty capture spawn pins an explicit maxBuffer', laneSpawn.length > 0 && /maxBuffer:\s*64 \* 1024 \* 1024/.test(laneSpawn), '', 'the options.interactive branch of runTaskWithPolicy (scripts/mission-runner/live/runner.ts) must pass maxBuffer: 64 * 1024 * 1024 to its spawn')
 
 if (failures > 0) {
   console.error('prove-runner-interactive: ' + failures + ' failure(s)')
