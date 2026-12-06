@@ -502,6 +502,7 @@ section('§12 — a whole-tree verdict carries across a mend only to what the pl
   check("a file outside src that src code imports owes the suite whose member reaches it through src, though the plan's map stops at src's first file", deep.code === 1 && owes(deep.out, 'gamma'), deep.out.trim())
 
   write('scripts/alpha/prove-a.ts', "import { helper } from '../lib/bridge.ts'\nconsole.log(helper)\n")
+  mkdirSync(join(SCRATCH, 'scripts/lib'), { recursive: true })
   symlinkSync('bridge-target.ts', join(SCRATCH, 'scripts/lib/bridge.ts'))
   const bridged = commitAll('§12 a member reaches the helper through a file the reader cannot read')
   whole(bridged, '1240')
