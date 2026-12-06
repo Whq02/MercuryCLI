@@ -84,6 +84,7 @@ const twinFiles: [string, Buffer][] = [['Twin-Q4_K_M.gguf', ggufBytes(smallHeade
 const hubRepos: Record<string, [string, Buffer][]> = { [hubRepo]: diskFiles, [draftRepo]: [...qwenFiles, draftHeadFile], [twinRepo]: twinFiles }
 const hubRevision = 'c'.repeat(40)
 const hubHits: string[] = []
+const hubHold: { on: boolean; release?: () => void } = { on: false }
 const weightsAsked = (): string[] => hubHits.filter(hit => hit.includes('/resolve/'))
 const hub = createServer((req, res) => {
   hubHits.push(req.url!)
@@ -91,6 +92,7 @@ const hub = createServer((req, res) => {
   const json = (data: unknown): void => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(data)) }
   if (url.pathname === '/api/models' && url.searchParams.get('search') === twinName) return json([twinRepo, twinOther].map((id, at) => ({ id, downloads: 100 - at, pipeline_tag: 'text-generation', tags: ['gguf'], siblings: twinFiles.map(([path]) => ({ rfilename: path })) })))
   for (const [repo, files] of Object.entries(hubRepos)) {
+    if (url.pathname === '/api/models/' + repo && repo === twinRepo && hubHold.on) { hubHold.release = () => json({ sha: hubRevision }); return }
     if (url.pathname === '/api/models/' + repo) return json({ sha: hubRevision })
     if (url.pathname === '/api/models/' + repo + '/tree/' + hubRevision) return json(files.map(([path, data]) => ({ type: 'file', path, size: data.length, lfs: { size: data.length, oid: createHash('sha256').update(data).digest('hex') } })))
     const file = files.find(([path]) => url.pathname === '/' + repo + '/resolve/' + hubRevision + '/' + path)
@@ -1021,6 +1023,26 @@ try {
         await waitFor(() => unlisted(m, heading, [twinRepo, twinOther]) === '', 10_000)
         expect(unlisted(m, heading, [twinRepo, twinOther]) === '', unlisted(m, heading, [twinRepo, twinOther]))
       } finally { await closeScreen(m) }
+    })
+    await point(`43 · /localsetup ${twinRepo} on a slow hub, and ${twinName} typed before its answer: the typed search stays drawn when the argument's answer lands`, 'the opening read of SetupList (src/commands/localsetup/SetupList.tsx) draws the hub\'s answer only while nothing is typed into the search', async () => {
+      const heading = `2 repositories for "${twinName}"`
+      hubHold.on = true
+      const m = await mountOffscreen(slotIn(), 120, 40)
+      popup.openSettingsPopup(command.localSetupPopupRequest(undefined, { seam: seam(await free()), repo: twinRepo } as never))
+      try {
+        expect(await waitFor(() => hubHold.release !== undefined, 20_000), 'the argument\'s search never reached the hub')
+        m.push(twinName)
+        expect(await waitFor(() => unlisted(m, heading, [twinRepo, twinOther]) === '', 10_000), unlisted(m, heading, [twinRepo, twinOther]))
+        const from = hubHits.length
+        hubHold.release!()
+        expect(await waitFor(() => hubHits.slice(from).some(hit => hit.includes('/tree/')), 10_000), 'the argument\'s search did not go on after its held answer')
+        await settle(1_000)
+        expect(unlisted(m, heading, [twinRepo, twinOther]) === '', `once the argument's answer landed: ${unlisted(m, heading, [twinRepo, twinOther])}`)
+      } finally {
+        hubHold.on = false
+        hubHold.release = undefined
+        await closeScreen(m)
+      }
     })
   }
 } finally {

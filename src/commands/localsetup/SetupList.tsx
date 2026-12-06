@@ -46,7 +46,8 @@ export function SetupList({ io, width, rowBudget, onLegend, onLine, onPick, onCl
   useLoad(signal => {
     const seam = { ...io, signal }
     const read = (group: SetupGroup, run: () => Promise<SetupGroupRead>): void => {
-      void run().then(result => { if (!signal.aborted) put(group, result) }, error => { if (!signal.aborted) failed(group, error) })
+      const lands = (): boolean => !signal.aborted && (group !== 'hub' || searchRef.current.text === '')
+      void run().then(result => { if (lands()) put(group, result) }, error => { if (lands()) failed(group, error) })
     }
     read('running', () => readSetupRunning(seam))
     if (groups.includes('tensorfold')) read('tensorfold', () => readSetupTensorFold(seam))
