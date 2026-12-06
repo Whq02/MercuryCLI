@@ -58,7 +58,6 @@
     "scripts/interaction/prove-keyless-ci-boot.ts": 2,
     "scripts/interaction/prove-question-card-journeys.ts": 2,
     "scripts/interaction/prove-rewind-escape-journeys.ts": 10,
-    "scripts/interaction/prove-selection-delete.ts": 3,
     "scripts/interview/prove-journey-context-paste.ts": 1,
     "scripts/interview/prove-journey-input-graph.ts": 2,
     "scripts/journey/prove-accounts-header-drive.ts": 4,
