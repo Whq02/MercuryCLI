@@ -63,7 +63,6 @@ prove-mistral-hosted-deepseek.ts
 prove-mistral-large-effort.ts
 prove-mistral-large-price.ts
 prove-mock-limits-per-model.ts
-prove-mock-limits-scenario-speaks.ts
 prove-native-road-budget.ts
 prove-native-road-reply-channel.ts
 prove-neutral-home.ts
