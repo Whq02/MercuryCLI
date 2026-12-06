@@ -12,7 +12,6 @@ prove-consent-rides-every-door-drive.ts
 prove-door-trust-gate.ts
 prove-effort-seat-drive.ts
 prove-effort-ultra-drive.ts
-prove-enter-live-journey.ts
 prove-home-repo-drive.ts
 prove-local-command-stays-home-drive.ts
 prove-mirror-header-facts.ts

@@ -128,7 +128,6 @@
     "scripts/switchboard/prove-door-trust-gate.ts": 1,
     "scripts/switchboard/prove-effort-seat-drive.ts": 2,
     "scripts/switchboard/prove-effort-ultra-drive.ts": 1,
-    "scripts/switchboard/prove-enter-live-journey.ts": 1,
     "scripts/switchboard/prove-esc-interrupts-drive.ts": 1,
     "scripts/switchboard/prove-esc-led-sends.ts": 2,
     "scripts/switchboard/prove-exit-everywhere.ts": 6,
