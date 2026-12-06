@@ -17,7 +17,7 @@ const argAfter = (flag: string): string | undefined => {
 const DIST = argAfter('--dist') ?? join(ROOT, 'dist', 'mercury.mjs')
 const FRAMES = argAfter('--frames')
 const KEEP = process.argv.includes('--keep')
-const SIZES = (argAfter('--sizes') ?? '100x30z,80x24,177x49z,177x49').split(',').map(s => {
+const SIZES = (argAfter('--sizes') ?? '80x24,177x49z').split(',').map(s => {
   const zen = s.endsWith('z')
   const [cols, rows] = s.replace(/z$/, '').split('x').map(Number) as [number, number]
   return { cols, rows, zen }

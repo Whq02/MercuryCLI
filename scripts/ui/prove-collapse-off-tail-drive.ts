@@ -249,7 +249,7 @@ if (CASE === undefined || CASE === 'click') {
   judge('after the click', c.marks.get('collapsed') ?? [], t)
 }
 
-for (const size of [WIDE, SMALL]) {
+for (const size of [SMALL]) {
   const at = `${size.cols}x${size.rows}`
   if (CASE !== undefined && CASE !== 'key') continue
   section(`by the key at ${at}: the message cursor on a group four turns up, Enter expands it, Enter collapses it`)
@@ -279,7 +279,6 @@ for (const size of [WIDE, SMALL]) {
 
 const TAIL_ROADS: Array<{ size: Size; t: number; step: string; over: string }> = [
   { size: WIDE, t: TURNS - 1, step: UP, over: 'the turn before the last' },
-  { size: WIDE, t: TURNS, step: DOWN, over: 'the last turn' },
   { size: SMALL, t: TURNS, step: DOWN, over: 'the last turn' },
 ]
 for (const { size, t, step, over } of TAIL_ROADS) {

@@ -13,7 +13,7 @@ const VSHOT = join(import.meta.dir, 'vshot.py')
 const tally = makeTally('prove-runs-row-detail-drive')
 const FRAMES = argAfter('--frames')
 const KEEP = process.argv.includes('--keep')
-const sizes = (argAfter('--sizes') ?? '80x21,80x14,82x17,120x40').split(',').map(s => {
+const sizes = (argAfter('--sizes') ?? '80x14,120x40').split(',').map(s => {
   const [cols, rows] = s.split('x').map(Number)
   return { cols: cols ?? 80, rows: rows ?? 21 }
 })

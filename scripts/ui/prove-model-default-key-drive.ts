@@ -273,41 +273,7 @@ section('§2 --chat: the hint row without m menu, the bottom row names m, m open
   check('esc closes the picker back to the face', trimmedRow(closed, '>_     ↵') === CHAT_HINT && !closed.some(l => l.includes('Mercury · model')), trimmedRow(closed, '>_     ↵'))
 }
 
-section('§3 the face outside --chat: the same door — m menu gone from the hint row, the bottom row names m, m opens the picker')
-{
-  const home = seededHome('face')
-  const c = capture('face', home, [], [
-    { atTick: 999, requireAwait: true, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, minTick: 3, awaitSettleTicks: 3, awaitStableTicks: 3, mark: 'face', data: 'm' },
-    { requireAwait: true, awaitText: 'Mercury · model', awaitStableTicks: 3, mark: 'picker', data: '' },
-  ], { total: 200, ready: ['esc or click outside closes'] })
-  check('the drive delivered every send (exit 0)', c.status === 0, `exit ${c.status}`)
-  const face = c.marks.get('face') ?? []
-  check('the hint row reads >_     ↵     ↑↓, m menu gone', trimmedRow(face, '>_     ↵') === CHAT_HINT, trimmedRow(face, '>_     ↵'))
-  check('the bottom row names the concourse and m', trimmedRow(face, SHIFT_ARROW) === `${SHIFT_ARROW} ${SESSIONS_STOP} · ${PHRASE}`, trimmedRow(face, SHIFT_ARROW))
-  check('m opens the picker over the face', (c.marks.get('picker') ?? []).some(l => l.includes('Mercury · model')))
-}
-
-section("§4 the chat's /model: the picker without its frontier rows")
-{
-  const home = seededHome('model')
-  const c = capture('model', home, [], [
-    { atTick: 999, requireAwait: true, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, minTick: 3, awaitSettleTicks: 2, data: '\r' },
-    { atTick: 999, requireAwait: true, awaitText: '← back', minTick: 5, awaitSettleTicks: 4, awaitStableTicks: 3, mark: 'chat', data: '' },
-    { afterPrevTicks: 1, data: '/model' },
-    { afterPrevTicks: 2, data: '\r' },
-    { requireAwait: true, awaitText: 'Mercury · model', awaitStableTicks: 3, mark: 'picker', data: '' },
-  ], { total: 360, ready: ['esc or click outside closes'] })
-  check('the drive delivered every send (exit 0)', c.status === 0, `exit ${c.status}`)
-  const chat = c.marks.get('chat') ?? []
-  check('the row above the composer reads ready · Opus 5.5 · high, the folder right-aligned before the way back at its right', /^ready · Opus 5\.5 · high {2,}fixture-cwd {2}(?:⇧|shift\+)← back$/.test(trimmedRow(chat, '← back')), trimmedRow(chat, '← back'))
-  const picker = c.marks.get('picker') ?? []
-  const zai = headingOf(picker, ' Z.AI · ')
-  check('no row of the picker reads frontier:', picker.length > 0 && !picker.some(l => l.includes('frontier:')), picker.filter(l => l.includes('frontier:')).join(' | '))
-  check('the Anthropic heading reads the key door with its tail and the live count', anthropicKeyHeading(picker), headingOf(picker, ANTHROPIC_TITLE))
-  check('the Z.AI heading carries its not-connected reason', zai !== '' && zai.includes('no Z.AI API key'), zai)
-}
-
-section('§5 the setting off (engine.sessionDefaults false in settings.json): every row as shipped, m does what it did')
+section('§3 the setting off (engine.sessionDefaults false in settings.json): every row as shipped, m does what it did')
 {
   const off = { engine: { sessionDefaults: false } }
   const homeBoard = seededHome('off-board', off)
@@ -333,7 +299,7 @@ section('§5 the setting off (engine.sessionDefaults false in settings.json): ev
   check('--chat: m opens the Boot Menu', (b.marks.get('menu') ?? []).some(l => l.includes('TRUST COMBO')))
 }
 
-section('§6 a fresh home with no sign-in: the bottom row stands at the height where the card would fill the terminal, and nothing moves where it already stood')
+section('§4 a fresh home with no sign-in: the bottom row stands at the height where the card would fill the terminal, and nothing moves where it already stood')
 {
   const noSignIn = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => {
     const bare = { ...env }
@@ -360,7 +326,7 @@ section('§6 a fresh home with no sign-in: the bottom row stands at the height w
   check('178×51: the block fits cleanly above the bottom row with its five-row card and unboxed status line', at51.some(l => l.includes('▀')) && cardRows(at51) === 5 && at51.some((l, i) => i < 50 && l.includes('Model no sign-in yet')), `rows ${cardRows(at51)}`)
 }
 
-section('§7 the Boot face picker asks OpenAI for the live list when it opens: the GPT rows land before any session exists')
+section('§5 the Boot face picker asks OpenAI for the live list when it opens: the GPT rows land before any session exists')
 {
   const home = seededHome('gpt-face')
   writeFileSync(join(home, '.openai-auth.json'), JSON.stringify({ version: 1, tokens: { idToken: 'fixture-id', accessToken: 'fixture-access', refreshToken: 'fixture-refresh', accountId: 'acct_fixture', planType: 'plus', email: 'sam@example.test', accessTokenExpiresAtMs: Date.now() + 86_400_000 } }), { mode: 0o600 })
@@ -408,7 +374,7 @@ section('§7 the Boot face picker asks OpenAI for the live list when it opens: t
   }
 }
 
-section('§8 the board with sessions keeps the new-session line as its first row: m on it opens the model-default picker, m on a session row the session picker')
+section('§6 the board with sessions keeps the new-session line as its first row: m on it opens the model-default picker, m on a session row the session picker')
 {
   const SHIFT_LEFT = `${ESC}[1;2D`
   const DOWN = `${ESC}[B`

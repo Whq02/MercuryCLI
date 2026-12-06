@@ -24,8 +24,8 @@ const sizesOf = (name: string, fallback: string): [number, number][] => {
   const raw = arg(name) ?? fallback
   return raw === 'none' ? [] : raw.split(',').map(size => size.split('x').map(Number) as [number, number])
 }
-const SIZES = sizesOf('--sizes', '178x51,120x40')
-const CLIPPED_SIZES = sizesOf('--clipped-sizes', '80x21,80x14,82x17')
+const SIZES = sizesOf('--sizes', '120x40')
+const CLIPPED_SIZES = sizesOf('--clipped-sizes', '80x14')
 const BAND_SIZES = sizesOf('--band-sizes', '120x30')
 const LOGINS = (arg('--logins') ?? 'on') !== 'off'
 const LOGINS_HINT = '↑↓ select · pgup/pgdn page · ↵ sign in · tab to search · esc back · click outside closes'

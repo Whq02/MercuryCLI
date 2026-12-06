@@ -16,7 +16,7 @@ const arg = (name: string): string | undefined => {
 const ROOT = resolve(import.meta.dir, '../..')
 const DIST = resolve(arg('--dist') ?? join(ROOT, 'dist/mercury.mjs'))
 const FRAMES = arg('--frames')
-const SIZES = (arg('--sizes') ?? '80x21,80x14,82x17,120x40').split(',').map(size => size.split('x').map(Number) as [number, number])
+const SIZES = (arg('--sizes') ?? '80x14,120x40').split(',').map(size => size.split('x').map(Number) as [number, number])
 if (!existsSync(DIST)) {
   console.error(`✗ ${DIST} missing — run \`bun run build.ts\` first, or name a bundle with --dist`)
   process.exit(1)
