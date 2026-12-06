@@ -6,7 +6,7 @@ import { HOST_RECIPES, type HostRecipe } from '../hosting/recipes.js'
 import { gibWords, tokensWords } from '../local-server/localServerMemory.js'
 import { defaultMachineTruth } from '../local-server/localServerTruth.js'
 import { LOCAL_MODEL_PREFIX, LOCAL_SERVER_NAMES } from '../roads/local/localCatalogue.js'
-import { discoverLocalServers, refreshLocalDiscovery, type LocalServerKind } from '../roads/local/localDiscovery.js'
+import { discoverLocalServers, localModelName, refreshLocalDiscovery, type LocalServerKind } from '../roads/local/localDiscovery.js'
 import { flagPair } from '../../platform/substrate/flagRegistry.js'
 import { hostOsFamily } from '../../platform/host-os/programs.js'
 import { isCopyeditModel } from '../../tools/copyedit/engines/table.js'
@@ -84,7 +84,7 @@ export async function readSetupRunning(seam: GgufSetupIo = {}): Promise<SetupGro
     for (const model of server.models) {
       const window = model.contextWindow?.tokens
       const state = mine && server.kind === 'llamacpp' ? `serving · sleeps after ${GGUF_IDLE_SECONDS / 60} min idle` : `serving · ${server.label} on ${hostOf(server.root)}`
-      rows.push({ selects: sessionIds(model.id, server.kind), id: `running:${server.root}:${model.id}`, group: 'running', name: model.displayName ?? model.id, size: model.weightsBytes !== undefined ? bytesWords(model.weightsBytes) : '', state, ctx: window !== undefined ? `${ggufWindowWords(window)} ctx` : '', enter: 'manage', dim: false, tag: `${model.id} · ${state}`, act: { kind: 'gguf', pick: { kind: 'server', root: server.root, server: server.kind, wireId: model.id, label: server.label, ...(window !== undefined ? { window } : {}) } } })
+      rows.push({ selects: [model.id, localModelName(model)].flatMap(tag => sessionIds(tag, server.kind)), id: `running:${server.root}:${model.id}`, group: 'running', name: model.displayName ?? localModelName(model), size: model.weightsBytes !== undefined ? bytesWords(model.weightsBytes) : '', state, ctx: window !== undefined ? `${ggufWindowWords(window)} ctx` : '', enter: 'manage', dim: false, tag: `${model.id} · ${state}`, act: { kind: 'gguf', pick: { kind: 'server', root: server.root, server: server.kind, wireId: model.id, label: server.label, ...(window !== undefined ? { window } : {}) } } })
     }
   }
   const serving = snapshot.servers.filter(server => server.models.length > 0)

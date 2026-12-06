@@ -3,6 +3,7 @@ import { ENGINE_WORDS } from '../../local-engine/server/identity.js'
 import {
   cachedLocalModels,
   getCachedLocalDiscovery,
+  localModelName,
   localModelRecord,
   refreshLocalDiscovery,
   type LocalContextSource,
@@ -12,6 +13,7 @@ import { passedOver } from '../../../platform/errors/passedOver.js'
 
 export const LOCAL_MODEL_PREFIX = 'local/'
 export const LOCAL_MODEL_GROUP = 'Mercury — local models'
+const LOCAL_DISCOVERED_SHOWN = 8
 
 export function isLocalModelId(model: string): boolean {
   return model.trim().toLowerCase().startsWith(LOCAL_MODEL_PREFIX)
@@ -30,6 +32,18 @@ export function localWireId(model: string): string {
 export function localRecordFor(model: string): LocalModelRecord | undefined {
   if (!isLocalModelId(model)) return undefined
   return localModelRecord(model.trim().slice(LOCAL_MODEL_PREFIX.length))
+}
+
+export function localModelIdOf(record: Pick<LocalModelRecord, 'id' | 'baseUrl' | 'server'>, all: readonly LocalModelRecord[] = cachedLocalModels()): string {
+  const twins = all.filter(m => m.id.toLowerCase() === record.id.toLowerCase()).length
+  return twins > 1 ? `${LOCAL_MODEL_PREFIX}${record.server}/${record.id}` : `${LOCAL_MODEL_PREFIX}${localModelName(record, all)}`
+}
+
+export function localDiscoveredWords(all: readonly LocalModelRecord[] = cachedLocalModels()): string | undefined {
+  if (all.length === 0) return undefined
+  const ids = all.map(record => localModelIdOf(record, all))
+  const rest = ids.length - LOCAL_DISCOVERED_SHOWN
+  return `discovered: ${ids.slice(0, LOCAL_DISCOVERED_SHOWN).join(', ')}${rest > 0 ? ` and ${rest} more` : ''}`
 }
 
 export const LOCAL_SERVER_NAMES: Readonly<Record<LocalModelRecord['server'], string>> = {
@@ -110,23 +124,16 @@ export function getLocalModelOptions(): Array<ModelOption & { executionOrigin?: 
   if (!snapshot) return []
   const rows: Array<ModelOption & { executionOrigin?: LocalModelRecord['executionOrigin'] }> = []
   const all = cachedLocalModels()
-  const idCounts = new Map<string, number>()
   for (const record of all) {
-    const key = record.id.toLowerCase()
-    idCounts.set(key, (idCounts.get(key) ?? 0) + 1)
-  }
-  for (const record of all) {
-    const collides = (idCounts.get(record.id.toLowerCase()) ?? 0) > 1
-    const persisted = collides
-      ? `${LOCAL_MODEL_PREFIX}${record.server}/${record.id}`
-      : `${LOCAL_MODEL_PREFIX}${record.id}`
+    const persisted = localModelIdOf(record, all)
+    const name = localModelName(record, all)
     rows.push({
       value: persisted,
-      label: record.displayName ?? record.id,
+      label: record.displayName ?? name,
       description: '',
       descriptionForModel: record.executionOrigin?.kind === 'remote'
-        ? `${record.id} — ${record.executionOrigin.remoteModel ?? record.id} runs on ${record.executionOrigin.remoteHost ?? 'an upstream host'} through ${localServerName(record)} at ${record.baseUrl}; pricing unknown; persisted as ${persisted}.`
-        : `${record.id} — served locally by ${localServerName(record)} at ${record.baseUrl} (keyless, no metering); persisted as ${persisted}.${record.toolsDeclared === false ? ' The server declares no tool support — its tools ride in the prompt.' : ''}`,
+        ? `${name} — ${record.executionOrigin.remoteModel ?? record.id} runs on ${record.executionOrigin.remoteHost ?? 'an upstream host'} through ${localServerName(record)} at ${record.baseUrl}; pricing unknown; persisted as ${persisted}.`
+        : `${name} — served locally by ${localServerName(record)} at ${record.baseUrl} (keyless, no metering); persisted as ${persisted}.${record.toolsDeclared === false ? ' The server declares no tool support — its tools ride in the prompt.' : ''}`,
       ...(record.executionOrigin !== undefined ? { executionOrigin: record.executionOrigin } : {}),
       group: LOCAL_MODEL_GROUP,
       ...(record.contextWindow !== undefined ? { statedContextWindow: record.contextWindow.tokens } : {}),

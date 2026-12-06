@@ -11,8 +11,8 @@ import { registerOwnerDisposer, unregisterOwnerDisposer } from '../../../engine/
 import { processMainOwner } from '../../../engine/run-owner/resolveOwner.js'
 import type { EngineServeRequest, EngineServeRole, EngineServed, HelperModelSize, HelperModelState } from '../../local-engine/contracts.js'
 import type { ServeIo } from '../../local-engine/serve.js'
-import { LOCAL_MODEL_PREFIX, localRecordFor, localServerName } from './localCatalogue.js'
-import { cachedLocalModels, getCachedLocalDiscovery, refreshLocalDiscovery, type LocalModelRecord } from './localDiscovery.js'
+import { LOCAL_MODEL_PREFIX, localModelIdOf, localRecordFor, localServerName } from './localCatalogue.js'
+import { cachedLocalModels, getCachedLocalDiscovery, localModelName, refreshLocalDiscovery, type LocalModelRecord } from './localDiscovery.js'
 import { ENGINE_WORDS } from '../../local-engine/server/identity.js'
 import { QWEN_2B_GGUF } from '../../local-engine/server/models.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
@@ -186,7 +186,7 @@ export function helperModelChoices(reads: { usable?: number; session?: LocalMode
   }
   const sessionChoice: HelperModelChoice = session === undefined
     ? { size: 'session', label: 'the session\'s local model', available: false, reason: HELPER_NO_SESSION_LOCAL_REASON }
-    : { size: 'session', label: `${session.id} (${localServerName(session)})`, ...(session.server === 'mercury' || session.server === 'llamacpp' ? { engine: session.server } : {}), ...(session.servedBytes !== undefined ? { memory: `${gibWords(session.servedBytes)} in use` } : {}), available: true, modelId: `${LOCAL_MODEL_PREFIX}${session.id}` }
+    : { size: 'session', label: `${localModelName(session)} (${localServerName(session)})`, ...(session.server === 'mercury' || session.server === 'llamacpp' ? { engine: session.server } : {}), ...(session.servedBytes !== undefined ? { memory: `${gibWords(session.servedBytes)} in use` } : {}), available: true, modelId: `${LOCAL_MODEL_PREFIX}${session.id}` }
   return [{ size: 'off', label: 'off', available: true }, twoB, fourB, sessionChoice]
 }
 
@@ -243,8 +243,7 @@ export function helperModelId(opts: { start?: boolean } = {}): string | undefine
     if (opts.start !== false) void ensureHelperServing().catch(passedOverAs(undefined))
     return undefined
   }
-  const twins = cachedLocalModels().filter(record => record.id.toLowerCase() === serving.id.toLowerCase()).length
-  return twins > 1 ? `${LOCAL_MODEL_PREFIX}${serving.server}/${serving.id}` : `${LOCAL_MODEL_PREFIX}${serving.id}`
+  return localModelIdOf(serving)
 }
 
 export function helperFoldModelId(): string | undefined {
