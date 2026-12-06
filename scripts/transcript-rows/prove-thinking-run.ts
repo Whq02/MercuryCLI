@@ -262,7 +262,7 @@ section('§5 a reply, a receipt, a user message and a notice each end a run; a t
   const verbose = await list.place({ messages: silent, view: 'run-silent-verbose', verbose: true })
   show('the same under verbose, 80x24', drawn(verbose))
   const open = drawn(verbose).map(line => line.trim())
-  check('under verbose the redacted thought draws its own row and ends the run; nothing is counted', JSON.stringify(open.filter(line => line.startsWith(LABEL))) === JSON.stringify([LABEL, LABEL, LABEL, `${LABEL} — the provider returned no thinking text for this model`]) && open.indexOf('kept one') < open.indexOf('kept two'), JSON.stringify(open))
+  check('under verbose the redacted thought draws its own row and ends the run; nothing is counted', JSON.stringify(open.filter(line => line.startsWith(LABEL))) === JSON.stringify([LABEL, LABEL, LABEL, `${LABEL} — the provider returned no thinking text for this model`]) && open.indexOf('kept one') !== -1 && open.indexOf('kept one') < open.indexOf('kept two'), JSON.stringify(open))
   const wide = await list.place({ messages: three, view: 'run-three-verbose', verbose: true })
   show('three thoughts under verbose, 80x24', drawn(wide))
   check('under verbose a run draws open: the counted label, then its texts', JSON.stringify(drawn(wide).map(line => line.trim()).slice(1, 5)) === JSON.stringify([`${LABEL} ×3`, 'alpha reasoning', 'beta reasoning', 'gamma reasoning']), JSON.stringify(drawn(wide)))
