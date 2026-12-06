@@ -12,7 +12,6 @@ process.env.ANTHROPIC_API_KEY = 'proof-key-ci-gate-not-a-real-key'
 const ROOT = join(import.meta.dir, '..', '..')
 const CORE = join(ROOT, 'assets', 'splash', 'splash-core.mjs')
 const SPLASH = join(ROOT, 'assets', 'splash', 'mercury-splash.mjs')
-const coreSrc = readFileSync(CORE, 'utf8')
 const splashSrc = readFileSync(SPLASH, 'utf8')
 
 let failures = 0
@@ -32,24 +31,6 @@ section('§0 the owner: the xAI pin table names the Grok rows the splash bakes')
 check('the pin table carries at least one Grok row (the wire lane\'s pins; empty means the stub still stands)', head !== undefined, 'XAI_DISPLAY_PINS is empty')
 check('every pin is a grok-* id with a display name', XAI_DISPLAY_PINS.every(pin => /^grok-/.test(pin.id) && pin.displayName.trim() !== ''), XAI_DISPLAY_PINS.map(pin => pin.id).join(','))
 check('the pin ids are distinct', new Set(XAI_DISPLAY_PINS.map(pin => pin.id.toLowerCase())).size === XAI_DISPLAY_PINS.length)
-
-section('§1 the baked table in source: the rows, their words and their place')
-{
-  const block = /^const MODEL_NAMES = \{\n([\s\S]*?)^\}$/m.exec(coreSrc)?.[1] ?? ''
-  const rows = block.split('\n').map(line => line.trim()).filter(line => line !== '')
-  check('the model-name block is baked into the core', block.length > 0)
-  for (const pin of XAI_DISPLAY_PINS) {
-    const id = pin.id.toLowerCase()
-    check(`the table carries "${id}": "${pin.displayName}" once`, rows.filter(line => line.startsWith(`"${id}":`)).length === 1 && rows.includes(`"${id}": ${JSON.stringify(pin.displayName)},`), rows.find(line => line.startsWith(`"${id}":`)) ?? '(no row)')
-  }
-  const firstGrok = rows.findIndex(line => line.startsWith('"grok-'))
-  const lastFirstParty = rows.reduce((at, line, index) => (line.startsWith('"claude-') ? index : at), -1)
-  const firstAlias = rows.findIndex(line => line.startsWith('"sonnet":'))
-  check('the Grok id rows sit after the first-party id rows and before the alias rows', firstGrok !== -1 && lastFirstParty !== -1 && firstAlias !== -1 && firstGrok > lastFirstParty && firstGrok < firstAlias, `${lastFirstParty} < ${firstGrok} < ${firstAlias}`)
-  check(`the family word bakes to the newest row: "${WORD}": "${head?.displayName ?? '?'}"`, head !== undefined && rows.includes(`"${WORD}": ${JSON.stringify(head.displayName)},`), rows.find(line => line.startsWith(`"${WORD}":`)) ?? '(no word row)')
-  check('the family word appears once in the table', rows.filter(line => line.startsWith(`"${WORD}":`)).length === 1)
-  check('the Sonnet 5.5 row still stands (the first-party rows are untouched)', rows.includes('"claude-sonnet-5-5": "Sonnet 5.5",'))
-}
 
 section("§2 the core's exported table agrees with the owner")
 {

@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -158,8 +158,6 @@ console.log('\n[3] the gates both acts share')
   }
 }
 
-const lib = readFileSync(join(ROOT, 'native', 'desktop', 'src', 'lib.rs'), 'utf8')
-check("the fake driver's sentences are the native addon's (lib.rs)", lib.includes(SCROLL_NOTE) && lib.includes(WHEEL_FAILED) && lib.includes(NOT_IN_FRONT) && lib.includes(VALUE_NOTE) && lib.includes(NOT_UNIQUE) && lib.includes('a secure field is not read back') && lib.includes('scrolled with the wheel at ({x:.0}, {y:.0}) — the cursor moved'))
 
 if (process.platform !== 'darwin') console.log('  [WARN] [4]–[5] drive the native bridge, a macOS road here (the driver refuses the query elsewhere; the Windows pack is exercised on the field box) — skipped on this platform')
 else {

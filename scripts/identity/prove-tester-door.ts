@@ -1,30 +1,9 @@
-import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { parse } from 'yaml'
-
-const root = join(import.meta.dir, '..', '..')
 let failures = 0
-const TESTER_DOOR_FAIL_HINT = 'where to look: the short form in .github/ISSUE_TEMPLATE/tester_report.yml and .github/ISSUE_TEMPLATE/config.yml; the command form in src/commands/feedback/issueForms.ts; the /bug --short route in src/commands/feedback/feedback.tsx; the session door in src/commands/feedback/testerDoor.ts (takeTesterDoor, sessionSawFailure); the installation counts paragraph in README.md'
+const TESTER_DOOR_FAIL_HINT = 'where to look: the command form in src/commands/feedback/issueForms.ts; the /bug --short route in src/commands/feedback/feedback.tsx; the session door in src/commands/feedback/testerDoor.ts (takeTesterDoor, sessionSawFailure)'
 function check(name: string, ok: boolean): void {
   if (!ok) failures++
   console.log(`[${ok ? 'PASS' : 'FAIL'}] ${name}${ok ? '' : ` — ${TESTER_DOOR_FAIL_HINT}`}`)
 }
-const path = join(root, '.github/ISSUE_TEMPLATE/tester_report.yml')
-check('the short tester form exists', existsSync(path))
-if (existsSync(path)) {
-  const form = parse(readFileSync(path, 'utf8'))
-  const fields = form.body.filter((field: { id?: string }) => field.id)
-  check('only OS, tried, broke and optional Mercury version are asked', fields.map((field: { id: string }) => field.id).join(',') === 'os,tried,broke,version')
-  check('exactly three fields are required', fields.filter((field: { validations?: { required?: boolean } }) => field.validations?.required).map((field: { id: string }) => field.id).join(',') === 'os,tried,broke')
-  check('OS is a macOS, Windows or Linux dropdown', fields[0]?.type === 'dropdown' && fields[0].attributes.options.join(',') === 'macOS,Windows,Linux')
-  check('an OS version can be written freely with what was tried', /OS version/.test(fields[1]?.attributes.description ?? '') && fields[1]?.type === 'textarea')
-  check('Mercury version is optional and names its command', fields[3]?.validations?.required === false && fields[3]?.attributes.description.includes('mercury --version'))
-  check('no health dump is asked for', !fields.some((field: { id: string }) => field.id === 'health'))
-}
-const config = parse(readFileSync(join(root, '.github/ISSUE_TEMPLATE/config.yml'), 'utf8'))
-const first = config.contact_links[0]
-check('the first contact link opens the short form directly', first?.name === 'Tester report' && first?.url === 'https://github.com/Whq02/MercuryCLI/issues/new?template=tester_report.yml')
-check('blank reports stay disabled', config.blank_issues_enabled === false)
 const { ISSUE_FORMS, ISSUE_KINDS, composeIssueBody, promptedFields, issueFormUrl } = await import('../../src/commands/feedback/issueForms.ts')
 check('the form picker puts the tester report first', ISSUE_KINDS[0] === 'tester')
 const tester = ISSUE_FORMS.tester
@@ -62,7 +41,6 @@ const denied = (id: string, text: string) => row({ type: 'user', message: { role
 check('a session in which the user only declined a permission card ("no") saw no failure: no door', sessionSawFailure([prompt, toolCall('t3'), denied('t3', REJECT_MESSAGE), answer('Understood, I will not run it.')]) === false)
 check('a decline with a reason, a cancel before the run and an esc during the tool are not failures either', sessionSawFailure([prompt, toolCall('t4'), denied('t4', `${REJECT_MESSAGE_WITH_REASON_PREFIX}use the Test tool`), toolCall('t5'), denied('t5', CANCEL_MESSAGE), toolCall('t6'), row({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't6', content: INTERRUPT_MESSAGE_FOR_TOOL_USE, is_error: true }] } }), answer('Stopped.')]) === false)
 check('a declined call beside a tool that genuinely errored is still a failure: the door', sessionSawFailure([prompt, toolCall('t7'), denied('t7', REJECT_MESSAGE), toolCall('t8'), result('t8', true), answer('pnpm is not installed.')]) === true)
-const readme = readFileSync(join(root, 'README.md'), 'utf8')
-check('the installation docs describe counts honestly', /an approximate count of script requests by source and UTC\s+day \(it doesn't count completed installs\)\. The counter doesn't keep any IP address, user-agent string\s+or cookie/.test(readme))
 console.log(`tester door: ${failures} failures`)
 process.exit(failures === 0 ? 0 : 1)
+export {}

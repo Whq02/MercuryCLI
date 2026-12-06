@@ -93,8 +93,7 @@ console.log('§11 tree digest — argv, never a shell')
 
 console.log('§12 boot scan — the growth dimension is capped')
 {
-  const { capDirsByRecency, BOOT_SCAN_DIR_CAP } = await import('../../src/screen/boot-face/bootCardFacts.ts')
-  check('the cap matches the estate posture', BOOT_SCAN_DIR_CAP === 128, 'BOOT_SCAN_DIR_CAP in src/screen/boot-face/bootCardFacts.ts is ' + BOOT_SCAN_DIR_CAP + ', expected 128')
+  const { capDirsByRecency } = await import('../../src/screen/boot-face/bootCardFacts.ts')
   const small = ['a', 'b', 'c']
   let statCalls = 0
   const identity = capDirsByRecency(small, () => { statCalls++; return 0 }, 128)

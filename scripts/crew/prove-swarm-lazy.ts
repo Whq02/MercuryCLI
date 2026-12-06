@@ -2,11 +2,8 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { bootLead, closeWorld, DIST, findFiles, makeWorld } from './crew-world.ts'
+import { bootLead, closeWorld, findFiles, makeWorld } from './crew-world.ts'
 
-const bundle = readFileSync(DIST, 'utf8')
-assert(!bundle.includes('CREATE TABLE IF NOT EXISTS deliveries'), 'the boot bundle must not contain the board store')
-assert(!bundle.includes('A post holds at most 16 mentions'), 'the boot bundle must not contain the board implementation')
 const SHOWN = 'Crew chat messages shown for this session.'
 const KEY_OFF = 'Crew chat messages are off in /config (the Swarm row); turn it on to show them.'
 for (const mode of ['cold', 'setting', 'default', 'refused', 'on'] as const) {

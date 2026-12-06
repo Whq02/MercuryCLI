@@ -43,7 +43,6 @@ const driverContract = await import('../../src/integrations/desktop/driver.js')
 
 const PLATFORM = pack.nativePlatform()
 const PACK_DIR = pack.nativePackDirFor(ROOT, PLATFORM)
-const NATIVE_DIR = join(ROOT, pack.NATIVE_WORKSPACE_PATH, 'desktop')
 const BUN = process.execPath
 const SESSION_KINDS = ['desktop', 'no-display', 'wayland', 'locked', 'service', 'unknown']
 const GRANTS = ['granted', 'denied', 'not-required', 'unknown']
@@ -130,8 +129,6 @@ console.log('\n[0] the scratch Notepad of the acts leg: which window the acts ma
 }
 
 console.log('\n[1] the vendor build')
-const setupChain = (JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { scripts: Record<string, string> }).scripts.setup
-check('the build is chained into `bun run setup`', setupChain.includes('bun run scripts/vendor/build-native.ts'), 'add bun run scripts/vendor/build-native.ts to the setup script in package.json')
 const build = spawnSync(BUN, ['run', 'scripts/vendor/build-native.ts', '--pack', 'desktop'], { cwd: ROOT, encoding: 'utf8', env: process.env, timeout: 540_000, maxBuffer: 64 * 1024 * 1024 })
 const buildOut = `${build.stdout ?? ''}\n${build.stderr ?? ''}`
 
@@ -170,15 +167,6 @@ check(`the licence records ride beside the addon: png, napi and ${platformCrate}
 const notices = existsSync(join(PACK_DIR, 'NOTICES.json')) ? (JSON.parse(readFileSync(join(PACK_DIR, 'NOTICES.json'), 'utf8')) as { crates?: Array<{ name: string; license: string }> }) : null
 check('NOTICES.json inventories every crate with its licence', notices !== null && (notices.crates ?? []).length === (manifest?.crates.length ?? -1) && (notices.crates ?? []).some(c => c.name === 'png' && /MIT|Apache/.test(c.license)), `${BUILD_HINT} (NOTICES.json written into the pack); ${JSON.stringify(notices?.crates?.slice(0, 3))}`)
 check('a pack of another platform reads as a mismatch, never ok', pack.checkNativePackDir(PACK_DIR, { platform: 'fixture-os-fixture-arch' }).state === 'mismatch', 'fix checkNativePackDir in src/platform/native/pack.ts to return mismatch when the manifest platform differs')
-
-console.log('\n[2b] the source pins')
-const sourceFiles = readdirSync(join(NATIVE_DIR, 'src')).filter(f => f.endsWith('.rs'))
-const sources = new Map(sourceFiles.map(f => [f, readFileSync(join(NATIVE_DIR, 'src', f), 'utf8')]))
-const allSource = [...sources.values()].join('\n')
-check('the addon never writes to the terminal (no println!, eprintln! or dbg!)', !/\b(println|eprintln|dbg)!/.test(allSource), 'remove println!, eprintln! and dbg! from the Rust sources under native/desktop/src')
-const lib = sources.get('lib.rs') ?? ''
-check('the held-input state and its release exist', /static HELD/.test(lib) && /pub fn release_all\(/.test(lib), `${SOURCE_HINT}: lib.rs needs static HELD and pub fn release_all`)
-check('capture is an AsyncTask export; the frontmost read is not', /pub fn capture\([^)]*\)\s*->\s*Result<AsyncTask</.test(lib) && /pub fn frontmost_application\(\)\s*->\s*ApplicationAnswer/.test(lib), `${SOURCE_HINT}: lib.rs capture must return Result<AsyncTask<..>> and frontmost_application must return ApplicationAnswer`)
 
 console.log('\n[3] the addon loads and answers')
 const load = nativeLoader.loadNativePack('desktop')

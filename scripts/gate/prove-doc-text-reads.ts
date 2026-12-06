@@ -47,10 +47,9 @@ const KEPT: ReadonlyArray<readonly [script: string, kind: Kind, why: string]> = 
   ['scripts/identity/prove-hook-spellings-retired.ts', 'scan', 'scans tracked src, scripts and docs for retired hook spellings'],
   ['scripts/identity/prove-readme-headless-words.ts', 'contract', 'checks row vocabulary, RPC schema and runnable initialize line in docs/AUTOMATION.md'],
   ['scripts/identity/prove-second-sign-in-words-gone.ts', 'scan', 'scans README.md and docs for retired sign-in spellings'],
-  ['scripts/identity/prove-tester-door.ts', 'owner', 'guards install-counter privacy promise in README.md'],
   ['scripts/identity/prove-unknown-command-answer.ts', 'scan', 'scans README.md for retired slash commands'],
   ['scripts/identity/prove-verb-help-words.ts', 'scan', 'scans docs for retired verb flags and platform claims'],
-  ['scripts/media/prove-host-docs.ts', 'owner', 'checks pinned media runtime revision and privacy terms in docs/MEDIA.md and docs/LLM-HOST.md'],
+  ['scripts/media/prove-host-docs.ts', 'owner', 'checks pinned media runtime revision in docs/MEDIA.md'],
   ['scripts/media/prove-media-vendor-manifest.ts', 'contract', 'parses docs/MEDIA.md manifest table against code mediaRows'],
   ['scripts/node-runtime/prove-copy-truth.ts', 'contract', 'checks NODE_SUPPORT.range in docs/INSTALL.md and BUILD-NOTES.md'],
   ['scripts/providers/prove-nous-contract.ts', 'contract', 'checks NOUS_PORTAL_CLIENT_ID constant in docs/ENGINES.md'],
@@ -70,7 +69,6 @@ const KEPT: ReadonlyArray<readonly [script: string, kind: Kind, why: string]> = 
   ['scripts/updater/prove-node-pack.ts', 'owner', 'guards Node.js runtime notice entry in THIRD_PARTY_NOTICES.md'],
   ['scripts/updater/prove-python-pack.ts', 'owner', 'guards Python runtime notice entry in THIRD_PARTY_NOTICES.md'],
   ['scripts/updater/prove-version-contract.ts', 'contract', 'checks root package version appears in THIRD_PARTY_NOTICES.md'],
-  ['scripts/wards/prove-floors-spellings.ts', 'owner', 'guards credential and runtime floor promises in docs/TRUST.md'],
 ]
 const REASONS = new Map<string, Reason>(KEPT.map(([script, kind, why]) => [script, { kind, why }]))
 
