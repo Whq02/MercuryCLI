@@ -10,6 +10,7 @@ import { RETIRED_ENGINE_COMMAND, RETIRED_ENGINE_ENV, RETIRED_ENGINE_MODEL, RETIR
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const LIST = 'scripts/identity/forbidden-retired-engine.ts'
+const PASSED_OVER = [LIST, 'src/commands/update-notes', 'scripts/gate/gate-ledger.jsonl']
 const HOME = realpathSync(mkdtempSync(join(tmpdir(), 'retired-engine-home-')))
 process.env.MERCURY_CONFIG_DIR = HOME
 process.env.MERCURY_CREDENTIAL_STORE = 'file'
@@ -32,18 +33,18 @@ section('§1 no file of the product or its proofs holds a retired spelling')
   const files: string[] = []
   const walk = (path: string): void => {
     const rel = relativeSlashed(ROOT, path)
-    if (rel === LIST || rel === 'src/commands/update-notes') return
+    if (PASSED_OVER.includes(rel)) return
     walked.push(rel)
     if (statSync(path).isDirectory()) {
       for (const entry of readdirSync(path, { withFileTypes: true })) if (!entry.isSymbolicLink()) walk(join(path, entry.name))
-    } else if (/\.(tsx?|[cm]?js|json|md|txt|sh|ya?ml|tsv|csv|py)$/.test(path)) files.push(rel)
+    } else files.push(rel)
   }
   for (const root of ['src', 'scripts', 'assets', 'build.ts']) walk(resolve(ROOT, root))
   const asked = spawnSync('git', ['-C', ROOT, 'check-ignore', '-z', '--stdin'], { input: walked.join('\0'), encoding: 'utf8', maxBuffer: 1 << 28 })
   const ignored = new Set(asked.status === 0 ? asked.stdout.split('\0') : [])
   const underIgnored = (rel: string): boolean => rel.split('/').some((_, at, parts) => ignored.has(parts.slice(0, at + 1).join('/')))
-  const hits = files.filter(rel => !underIgnored(rel) && (forbidden.some(word => rel.toLowerCase().includes(word)) || forbidden.some(word => readFileSync(join(ROOT, rel), 'utf8').toLowerCase().includes(word))))
-  check(`${files.length} files under src, scripts, assets and build.ts read: none holds one, in its path or its text`, hits.length === 0, `each listed file holds a spelling from RETIRED_ENGINE_SPELLINGS in ${LIST}: take the word out of it (the release pages under src/commands/update-notes are the one place that may say what was removed)`, hits.join(', '))
+  const hits = files.filter(rel => !underIgnored(rel) && (forbidden.some(word => rel.toLowerCase().includes(word)) || forbidden.some(word => readFileSync(join(ROOT, rel), 'latin1').toLowerCase().includes(word))))
+  check(`${files.length} files under src, scripts, assets and build.ts read: none holds one, in its path or its text`, hits.length === 0, `each listed file holds a spelling from RETIRED_ENGINE_SPELLINGS in ${LIST}: take the word out of it (passed over: the list itself, the release pages under src/commands/update-notes, which may say what was removed, and the gate's record of past runs in scripts/gate/gate-ledger.jsonl)`, hits.join(', '))
 }
 
 const { enableConfigs } = await import('../../src/platform/settings/config.ts')
