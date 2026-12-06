@@ -8,7 +8,7 @@ import { getCachedLocalDiscovery } from '../../models/roads/local/localDiscovery
 import type { EnginePickerFacts } from './engineRows.js'
 import { passedOverAs } from '../../platform/errors/passedOver.js'
 
-export type ModelEngine = {
+type ModelEngine = {
   picker: EnginePickerFacts | undefined
   ownPorts: readonly number[]
   read: (again?: boolean) => Promise<EngineFacts>

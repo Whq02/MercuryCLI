@@ -74,7 +74,7 @@ export function bankedHostRecipes(folder = bankFolder()): HostRecipe[] {
     return recipe.success && model === volumeModel(recipe.data) && dirname(resolve(entry.path)) === resolve(folder) && probeDirectory(entry.path) ? [recipe.data] : []
   })
 }
-export interface UnservedBankEntry { key: string; name: string; path: string; bytes: number }
+interface UnservedBankEntry { key: string; name: string; path: string; bytes: number }
 export function unservedBankEntries(folder = bankFolder()): UnservedBankEntry[] {
   if (!folder) return []
   return Object.entries(readBankRegistry().models).flatMap(([key, entry]) =>
