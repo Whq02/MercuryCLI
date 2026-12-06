@@ -24,6 +24,7 @@ function section(t: string): void {
 const { createUserMessage, createAssistantMessage } = await import('../../src/engine/messages/messages.ts')
 const { isOperatorTurn, countOperatorTurns } = await import('../../src/engine/message-shapes/operatorTurns.ts')
 const { operatorTextOf } = await import('../../src/engine/compaction-window/operatorMessages.ts')
+const { buildAwaySummary } = await import('../../src/screen/cockpit/awaySummary.ts')
 type AnyMsg = import('../../src/engine/message-shapes/message.ts').Message
 
 const NOTICE = `<task-notification>\n<task-id>a1b2c3</task-id>\n<status>completed</status>\n<summary>Crewmate "builder" completed</summary>\n</task-notification>`
@@ -69,10 +70,12 @@ section('§2 a monitor event that opens a turn is never an operator turn: the ro
   check("the operator's words that quote a monitor line further in are still his", isOperatorTurn(typed(`look at this: ${ON_DISK}`)) && operatorTextOf(typed(`look at this: ${ON_DISK}`)) !== null)
 }
 
-section('§3 what counts turns counts his alone: the turn counter the frame paints, the ledger of a fold, and the words a fold says about the newest message')
+section('§3 what counts turns counts his alone: the turn counter the frame paints, the line a resumed session opens with, the ledger of a fold, and the words a fold says about the newest message')
 {
   const conversation = [typed(HIS), said('on it'), eventRow(), said('noted the release'), blockRow(), said('noted the red'), typed('and the docs?'), said('done')]
   check('a conversation of two typed turns and two monitor-opened turns counts two turns', countOperatorTurns(conversation) === 2, String(countOperatorTurns(conversation)))
+  const resumed = buildAwaySummary(conversation, Date.now())
+  check('the line a resumed session opens with counts the same two turns', resumed !== null && resumed.startsWith('Resumed — 2 turns'), String(resumed))
   const owner = makeOwnerKey({ workspace: process.cwd(), sessionId: 'notice-rows-proof', lane: 'main' })
   const ledger = buildFoldLedger(conversation, owner, 1)
   check("the fold ledger's operator count is his two messages, and its bytes are theirs", ledger.operator.length === 2 && ledger.totals.operator.messages === 2 && ledger.totals.operator.bytes === Buffer.byteLength(HIS) + Buffer.byteLength('and the docs?'), JSON.stringify(ledger.totals.operator))

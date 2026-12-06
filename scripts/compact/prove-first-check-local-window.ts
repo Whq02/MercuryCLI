@@ -225,6 +225,26 @@ section('§1b the ask in hand is never summarised: a newest message that alone o
   check('the turn ends failed with the class context_limit', ran.outcome?.status === 'failed' && error?.class === 'context_limit', `the turn must fail with class context_limit, see src/engine/turnDoor.ts · ${JSON.stringify(ran.outcome)}`)
 }
 
+section('§1c several rounds, the first alone over the 32,768-token window and the rest small: the first is summarised in parts and the turn goes on')
+{
+  const later = ['LATER-ROUND-ONE: the parser is split in two files', 'LATER-ROUND-TWO: the lexer keeps its table', 'LATER-ROUND-THREE: the tests name each rule']
+  const history = [...makeHistory(CODER_MODEL), ...later.flatMap((reply, at) => {
+    const assistant = createAssistantMessage({ content: reply })
+    assistant.message.model = CODER_MODEL
+    return [createUserMessage({ content: `and step ${at + 1}?` }), assistant]
+  })] as Message[]
+  record(`the resumed history is ≈${fmt(tokenCountWithEstimation(history as never))} tokens in ${history.length} rows by the pre-flight's count`)
+  const ran = await headlessTurn(CODER_MODEL, history)
+  const sent = chats.slice(ran.chatsBefore)
+  const oversize = sent.filter(chat => chat.numCtx !== undefined && Math.ceil(chat.chars / 4) > chat.numCtx)
+  const parts = sent.slice(0, -2)
+  record(`outcome ${JSON.stringify(ran.outcome?.status)} · the requests, in tokens by the proof's count: ${sent.map(chat => Math.ceil(chat.chars / 4)).join(' · ')}`)
+  check('no request larger than its own num_ctx reached the server', sent.length > 0 && oversize.length === 0, `a prompt larger than num_ctx was sent: foldOldestIntoParts in src/engine/compaction/fold/summariserFit.ts must fold a first round that alone is over the summariser's budget as text in parts before it folds the rounds after it · ${JSON.stringify(oversize.map(chat => chat.chars))}`)
+  check('the first round goes in several part requests, each under num_ctx, then one summary request and the turn', ran.outcome?.status === 'completed' && parts.length >= 2 && sent.every(chat => chat.numCtx !== undefined && Math.ceil(chat.chars / 4) <= chat.numCtx), `foldOldestIntoParts in src/engine/compaction/fold/summariserFit.ts must fold the over-budget head in parts (foldAllAsText, src/engine/compaction/fold/ladder.ts) and carry on with the rest · ${JSON.stringify({ status: ran.outcome?.status, requests: sent.map(chat => chat.chars) })}`)
+  check('the ask in hand rides word for word in the request after the fold and in no summariser request', sent.at(-1)?.said.includes(ASK_IN_HAND) === true && sent.slice(0, -1).every(chat => !chat.said.includes(ASK_IN_HAND)), `the newest operator message is carried around the fold, never summarised: see splitCarriedOperatorTail in src/engine/compaction/overflowRecovery.ts and the fold call in src/engine/compaction/autoFold.ts · ${JSON.stringify(sent.map(chat => chat.said.includes(ASK_IN_HAND)))}`)
+  check('the newest of the small rounds stands word for word in the request after the fold', sent.at(-1)?.said.includes(later[2]!) === true, `the newest whole rounds inside the tail budget are kept beside the summary: see computeVerbatimRecentTail in src/engine/compaction/verbatimTail.ts and getFoldTailTokenBudget in src/engine/compaction-window/autoFoldWindow.ts · ${JSON.stringify(later.map(reply => sent.at(-1)?.said.includes(reply)))}`)
+}
+
 section('§2 a window the process cannot know makes no check against a default: a local id no server lists is left alone, a 200k model is unchanged')
 {
   const ghost = 'local/ghost-not-listed:latest'
