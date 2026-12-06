@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 
 import { execFileSync, spawnSync } from 'node:child_process'
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { isInside } from '../lib/platformPath.ts'
@@ -375,9 +375,11 @@ section('§12 — a whole-tree verdict carries across a mend only to what the pl
   const owes = (out: string, ...suites: string[]): boolean => /read on this tree: (.+)$/.exec(reason(out))?.[1] === suites.join(' ')
   const whole = (commit: string, runId: string, ...extra: string[]): void => {
     ledger('record', '--kind', 'hosted', '--verdict', verdictFile(commit, { scope: 'release', pass: ['alpha', 'beta', 'gamma', 'identity'].filter(suite => existsSync(join(SCRATCH, 'scripts', suite))) }), '--run-id', runId, ...extra)
+    commitAll(`§12 row ${runId}`)
   }
   const suitesRow = (commit: string, pass: string[], runId: string, ...extra: string[]): void => {
     ledger('record', '--kind', 'hosted', '--verdict', verdictFile(commit, { scope: 'suites', pass }), '--run-id', runId, ...extra)
+    commitAll(`§12 row ${runId}`)
   }
   const oauth = (asOf: string, version: string): string =>
     `export const ANTHROPIC_CLIENT_CONTRACT_VERSION = '${version}'\nexport const ANTHROPIC_CLIENT_CONTRACT_AS_OF = '${asOf}'\n`
@@ -431,7 +433,7 @@ section('§12 — a whole-tree verdict carries across a mend only to what the pl
   const beside = ledger('carry')
   check('a change in a stamped file beyond its stamp moves the file and owes the suite that watches it', beside.code === 1 && owes(beside.out, 'alpha', 'beta'), beside.out.trim())
 
-  write('scripts/identity/run-all.sh', runner('src/identity/**'))
+  write('scripts/identity/run-all.sh', runner('src/identity/** src/beta/** src/shared/**'))
   write('scripts/identity/prove-i.ts', 'console.log(4)\n')
   const joined = commitAll('§12 a whole-tree ratchet joins')
   whole(joined, '1210')
@@ -454,14 +456,32 @@ section('§12 — a whole-tree verdict carries across a mend only to what the pl
   check('a whole-tree verdict run off the pinned toolchain is never the base of a carry', offBase.code === 1 && reason(offBase.out).includes('(run 1210)'), offBase.out.trim())
 
   g('mv', 'src/beta/two.ts', 'src/alpha/two.ts')
-  commitAll('§12 a file moves from beta to alpha')
+  const moved = commitAll('§12 a file moves from beta to alpha')
   const renamed = ledger('carry')
   check('a renamed file owes the suites of both its paths', renamed.code === 1 && owes(renamed.out, 'alpha', 'beta', 'identity'), renamed.out.trim())
+
+  suitesRow(moved, ['alpha', 'identity'], '1230')
+  const betaRunner = runner('src/beta/** src/models/**')
+  write('scripts/beta/run-all.sh', runner('src/models/**'))
+  const narrowed = ledger('carry')
+  check('a watch line narrowed on disk and not committed refuses the carry, which names the path, for the plan reads the disk', narrowed.code === 1 && reason(narrowed.out).includes('scripts/beta/run-all.sh'), narrowed.out.trim())
+  write('scripts/beta/run-all.sh', betaRunner)
 
   write('src/unwatched.ts', 'export const z = 0\n')
   commitAll('§12 a file no suite watches')
   const unclaimed = ledger('carry')
   check('a moved file no suite watches sends the whole tree to be read, and the refusal names it', unclaimed.code === 1 && unclaimed.out.includes('src/unwatched.ts'), unclaimed.out.trim())
+
+  write('scripts/alpha/prove-a.ts', "import { helper } from '../lib/bridge.ts'\nconsole.log(helper)\n")
+  mkdirSync(join(SCRATCH, 'scripts/lib'), { recursive: true })
+  symlinkSync('bridge-target.ts', join(SCRATCH, 'scripts/lib/bridge.ts'))
+  const bridged = commitAll('§12 a member reaches the helper through a file the reader cannot read')
+  whole(bridged, '1240')
+  write('src/shared/helper.ts', 'export const helper = 3\n')
+  const hidden = commitAll('§12 a mend in the helper behind it')
+  suitesRow(hidden, ['identity'], '1241')
+  const unread = ledger('carry')
+  check('a file the watch reader cannot read, on the road from a member to a moved helper, refuses the carry and names the file', unread.code === 1 && reason(unread.out).includes('scripts/lib/bridge.ts'), unread.out.trim())
 }
 
 console.log(
