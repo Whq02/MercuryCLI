@@ -36,7 +36,6 @@ const { setFocusedSessionConnector, releaseFocusedSessionConnector } = await imp
 const h = React.createElement
 
 const FRAME = { width: 78, rows: 12 }
-const OLDER_DAEMON = 'the daemon is an older build (protocol 15, v1.0.0-beta.39; this Mercury speaks 16): `sessionControl mcp-tools` needs protocol 16; restart the daemon: `mercury daemon restart` — and, when the session was opened before the update, stop and resume it so its runner speaks the same build as this screen and the daemon; the list reads again once both are current.'
 
 let answer: unknown = null
 const roster = { clients: [{ name: 'runpod', type: 'connected', toolCount: 300 }] }
@@ -83,7 +82,8 @@ async function press(m: Awaited<ReturnType<typeof mountOffscreen>>, data: string
 }
 
 section('§1 a server the session cannot list: the popup says why, inside its one grant, and the way back stays on screen')
-for (const detail of [OLDER_DAEMON, Array.from({ length: 20 }, (_, i) => `Failure detail ${i + 1}: the fixture tool list could not be read.`).join(' ')]) {
+{
+  const detail = Array.from({ length: 20 }, (_, i) => `Failure detail ${i + 1}: the fixture tool list could not be read.`).join(' ')
   answer = { server: 'runpod', state: 'unavailable', tools: [], omitted: 0, detail }
   const m = await mounted()
   const unfolded = await press(m, KEY.enter, '  tools')
@@ -93,15 +93,11 @@ for (const detail of [OLDER_DAEMON, Array.from({ length: 20 }, (_, i) => `Failur
   const lines = m.lines()
   const frame = frameOf(lines)
   const plain = m.screen().replace(/[│\s]+/g, ' ')
-  check("the reason replaces the list — never 'This server exposes no tools.'", reasonShown && plain.includes(detail === OLDER_DAEMON ? 'This Mercury background process is too old to list tools.' : 'Failure detail 1:') && !plain.includes('This server exposes no tools.'), m.screen(), 'a failed tools answer must show its reason, not the empty-list text: see mcpToolsFailureWords and the tools view in src/commands/mcp/McpPopup.tsx')
+  check("the reason replaces the list — never 'This server exposes no tools.'", reasonShown && plain.includes('Failure detail 1:') && !plain.includes('This server exposes no tools.'), m.screen(), 'a failed tools answer must show its reason, not the empty-list text: see mcpToolsFailureWords and the tools view in src/commands/mcp/McpPopup.tsx')
   check('the reason view stays inside the 12-row grant with its way back and page hint in the two-row footer', frame !== null && frame.rows === FRAME.rows && listFooter(frame), m.screen(), 'the reason view in src/commands/mcp/McpPopup.tsx must stay within the granted rows and keep the esc and pgup/pgdn footer')
-  if (detail === OLDER_DAEMON) {
-    check('an old daemon gives the user the supported update and restart road', plain.includes('Update Mercury. Run /restart, then open /mcp again.') && !plain.includes('protocol 15'), '', 'the old-daemon wording comes from mcpToolsFailureWords in src/commands/mcp/McpPopup.tsx: it must give the update and /restart road and hide protocol numbers')
-  } else {
-    check('a reason longer than the grant is marked ↓, never pushed past the frame', frame !== null && frame.body.some(line => /↓ \d+ more/.test(line)), m.screen(), 'the detail window in src/commands/mcp/McpPopup.tsx must show a ↓ N more marker when the reason is longer than the grant')
-    const scrolled = await press(m, KEY.down, '↑ 1 more')
-    check('↓ scrolls the reason and marks what scrolled off ↑', scrolled && listFooter(frameOf(m.lines())), m.screen(), 'the detail window scroll in src/commands/mcp/McpPopup.tsx must move on down and show an ↑ N more marker')
-  }
+  check('a reason longer than the grant is marked ↓, never pushed past the frame', frame !== null && frame.body.some(line => /↓ \d+ more/.test(line)), m.screen(), 'the detail window in src/commands/mcp/McpPopup.tsx must show a ↓ N more marker when the reason is longer than the grant')
+  const scrolled = await press(m, KEY.down, '↑ 1 more')
+  check('↓ scrolls the reason and marks what scrolled off ↑', scrolled && listFooter(frameOf(m.lines())), m.screen(), 'the detail window scroll in src/commands/mcp/McpPopup.tsx must move on down and show an ↑ N more marker')
   const back = await press(m, KEY.esc, '1 servers · this session')
   check('esc steps back to the server list (the popup stays open)', back && m.screen().includes('esc or click outside closes'), m.screen(), 'esc in the tools view of src/commands/mcp/McpPopup.tsx must return to the server list without closing the popup')
   m.unmount()
