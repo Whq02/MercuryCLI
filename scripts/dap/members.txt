@@ -1,4 +1,3 @@
-prove-adapter-hints-platform.ts
 prove-dap-attach-listen-socket.ts
 prove-dap-bash.ts
 prove-dap-breadth.ts
