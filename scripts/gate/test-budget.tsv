@@ -18,7 +18,7 @@ bash-drives	3	129
 behaviour-laws	2	2
 blender-bridge	12	17
 browser	62	600
-build	16	30
+build	17	30
 build-identity	2	8
 builtin-tools	54	196
 builtin-tools-drives	1	5
@@ -132,7 +132,7 @@ lsp	53	135
 mcp	77	328
 mcp-drives	3	29
 media	27	50
-memory	78	119
+memory	79	119
 memory-drives	2	139
 memory-lifecycle	26	64
 messages	52	32
@@ -230,7 +230,7 @@ terminal-boundary-drives	4	142
 tool-economy	29	49
 tools	149	478
 topic-memory	5	3
-transcript-rows	28	42
+transcript-rows	30	42
 transcript-rows-drives	8	375
 tree-ownership	3	9
 turnEngine	6	19
@@ -268,4 +268,4 @@ wallet	2	1
 wards	38	73
 winreg	18	5
 wrapper	2	1
-total	5116	57767
+total	5120	57767

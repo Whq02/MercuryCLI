@@ -30,6 +30,18 @@ const operatorId = operator.sessionId!
 await operator.close()
 const configure = (send: string[] = []) => writeFileSync(tokenFile, JSON.stringify({ clients: [{ name: sender, token, run: true, send }, { name: 'other-bot', token: otherToken, run: false, send: [] }] }), { mode: 0o600 })
 configure()
+process.env.MERCURY_EMBED_ENGINE = 'off'
+const { getMemoryBaseDir, mnemeProjectKeyFor } = await import('../../src/sessions/mneme/paths.ts')
+const { retainItems } = await import('../../src/sessions/mneme/memoryVerbs.ts')
+const { maybeConsolidate } = await import('../../src/sessions/mneme/mnemeConsolidate.ts')
+const library = join(getMemoryBaseDir(), 'projects', mnemeProjectKeyFor(f.cwd), 'memory', 'library')
+mkdirSync(library, { recursive: true })
+assert.equal(retainItems([{ content: 'the osprey relay answers on the amber channel', topic: 'osprey' }], { session: 'mcp-proof-seed' }, library)[0]?.status, 'stored')
+maybeConsolidate({ force: true, dir: library })
+const settingsFile = join(f.home, 'settings.json')
+const MEMORY_OFF_REFUSAL = 'Memory is off: /memory on turns it on.'
+const pointsAtFact = (answer: { pointers?: Array<{ kind?: string; title?: string }> }): boolean => (answer.pointers ?? []).some(pointer => pointer.kind === 'fact' && (pointer.title ?? '').startsWith('osprey'))
+const recallFix = "the recall op is case 'recall' of src/daemon/runner/projectQuery.ts; it refuses with memoryOffRefusal() of src/sessions/mneme/memorySwitch.ts before it searches"
 const schemaPins: Record<string, string> = {
   mercury_run: 'a127ac4ac1bf2341c45fd431cc12c96cdf8981471772ef456de5c0418fa3c040',
   mercury_session_rows: '8df32840bd8bb7cc7055e4e97e62bb080e37b06f374a85b487a764aa3cfecb1d',
@@ -116,6 +128,16 @@ async function exercise(transport: 'stdio' | 'http', mode: 'auto' | 'legacy' = '
   const sessionsRes = (await call(c, 'mercury_sessions')).sessions
   assert.ok(sessionsRes.some((row: any) => row.session_id === result.session_id && row.client === sender), `${label}: mercury_sessions missing ${result.session_id} for ${sender} (count=${sessionsRes.length}); check MCP session listing`)
   assert.deepEqual((await call(c, 'mercury_recall', { query: 'mcp-proof-missing', limit: 3 })).pointers, [])
+  const recalled = await call(c, 'mercury_recall', { query: 'osprey relay' })
+  assert.ok(pointsAtFact(recalled), `${label}: with memory on, mercury_recall did not point at the seeded fact (${JSON.stringify(recalled).slice(0, 300)}); ${recallFix}`)
+  writeFileSync(settingsFile, JSON.stringify({ ...f.settings, memory: { enabled: false } }))
+  const whileOff = await c.callTool({ name: 'mercury_recall', arguments: { query: 'osprey relay' } })
+  assert.equal(whileOff.isError, true, `${label}: with memory.enabled false, mercury_recall still answered (${JSON.stringify(whileOff).slice(0, 300)}); ${recallFix}`)
+  assert.equal((whileOff.content as Array<{ text?: string }>)[0]?.text, MEMORY_OFF_REFUSAL, `${label}: the refusal is not the switch's sentence; ${recallFix}`)
+  assert.ok(!JSON.stringify(whileOff).includes('osprey'), `${label}: the refusal carries a fact from the library; ${recallFix}`)
+  writeFileSync(settingsFile, JSON.stringify(f.settings))
+  assert.ok(pointsAtFact(await call(c, 'mercury_recall', { query: 'osprey relay' })), `${label}: with memory back on, mercury_recall did not answer as before; ${recallFix}`)
+  check(`${label} mercury_recall points at the fact while memory is on, and while it is off refuses in the switch's sentence with no fact`)
   const resourcesRes = (await c.listResources()).resources
   assert.ok(resourcesRes.some(row => row.uri === 'mercury://transcript'), `${label}: listResources missing mercury://transcript (uris=${resourcesRes.map(r => r.uri).join(',')}); check MCP resources`)
   const transcriptResource = JSON.stringify(await c.readResource({ uri: `mercury://transcript/session/${result.session_id}` }))

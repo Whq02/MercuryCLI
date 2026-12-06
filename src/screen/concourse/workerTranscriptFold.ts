@@ -15,6 +15,7 @@ import {
 import { applyGrouping } from '../messages/groupToolUses.js'
 import { collapseReadSearchGroups } from '../messages/collapseReadSearch.js'
 import { foldShellNotices } from '../messages-list/foldShellNotices.js'
+import { thinkingRunRows } from '../messages/thinkingRun.js'
 import { injectFoldedPrompts, injectTurnReceipts } from '../cockpit/turnReceipt.js'
 import { getMercuryTempDir } from '../../permissions/rules/filesystem.js'
 import {
@@ -262,9 +263,12 @@ export function deriveTranscriptRows(
     if (!lookups.resolvedToolUseIDs.has(id)) inProgress.add(id)
   }
   const { messages: grouped } = applyGrouping(prepared, tools, false)
-  const collapsed = foldShellNotices(
-    collapseReadSearchGroups(injectTurnReceipts(injectFoldedPrompts(grouped), getMercuryTempDir()), tools, inProgress),
-    false,
+  const collapsed = thinkingRunRows(
+    foldShellNotices(
+      collapseReadSearchGroups(injectTurnReceipts(injectFoldedPrompts(grouped), getMercuryTempDir()), tools, inProgress),
+      false,
+    ),
+    { opened: false, lastThinkingBlockId: null },
   )
   return { collapsed, lookups, inProgress }
 }

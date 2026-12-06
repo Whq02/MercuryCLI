@@ -8,9 +8,8 @@ import { clampCaret } from '../lineDraft.js'
 import { ageLabelOf, OLDER_CHATS_ROW_PREFIX } from '../../concourse-model/concourseSnapshot.js'
 import { paneWindow } from '../../widgets/geometry.js'
 import { SessionMirror } from '../SessionMirror.js'
-import { askTileCopy } from '../liveTiles.js'
+import { ASK_TILE_WAIT_WORDS, askTileCopy } from '../liveTiles.js'
 import { ConcourseLayout } from '../ConcourseLayout.js'
-import { CREW_ASK_WAIT_WORDS } from '../../../engine/connector/crewFacts.js'
 import type { Draft, Faces, Filter, Frame, Geometry, Marks, Panes, Rail, RowLine, ScreenDoors, ScreenProps, Selection } from './state.js'
 
 export function concourseFullTree({ snapshot, callbacks, degraded, controlNotes, reducedStage, beginAnswer, boardArmed, boardGroups, boardScroll, boardSel, chipRows, closeChordStaged, enterSession, filter, filtering, geo, groundPickerOpen, keyMapHint, liveComposerFace, liveDraft, liveDraftDesired, markedIds, mirrorSlot, modalFactsNow, olderList, olderRows, openObligationOrDoor, peekLive, peekSelRow, railIndex, railSelRef, region, rowLineWidth, rowPeekOpen, selectSession, selectedRowLine, setGroundPickerOpen, setOlderList, setRailSel, setRegion, splitGeo, t, thirdPaneRows }: Pick<ScreenProps, 'snapshot' | 'callbacks' | 'degraded' | 'controlNotes' | 'reducedStage'> & Pick<ScreenDoors, 'beginAnswer' | 'enterSession' | 'modalFactsNow' | 'openObligationOrDoor' | 'selectSession'> & Pick<Marks, 'boardArmed' | 'markedIds'> & Pick<Filter, 'boardGroups' | 'filter' | 'filtering'> & Pick<Selection, 'boardScroll' | 'boardSel' | 'olderList' | 'rowPeekOpen' | 'setOlderList'> & Pick<Geometry, 'chipRows' | 'geo' | 'liveDraftDesired' | 'olderRows' | 'rowLineWidth' | 'selectedRowLine' | 'thirdPaneRows'> & Pick<RowLine, 'closeChordStaged' | 'peekLive' | 'peekSelRow'> & Pick<Panes, 'groundPickerOpen' | 'region' | 'setGroundPickerOpen' | 'setRegion'> & Pick<Frame, 'keyMapHint' | 'splitGeo'> & Pick<Faces, 'liveComposerFace' | 'mirrorSlot' | 't'> & Pick<Draft, 'liveDraft'> & Pick<Rail, 'railIndex' | 'railSelRef' | 'setRailSel'>) {
@@ -132,7 +131,7 @@ export function concourseFullTree({ snapshot, callbacks, degraded, controlNotes,
               {ask !== undefined ? (
                 <Box height={1} flexShrink={0} overflow="hidden">
                   <Text color={t.warning} wrap="truncate-end">
-                    {CREW_ASK_WAIT_WORDS} · {askTileCopy(sel.title, ask)}
+                    {ASK_TILE_WAIT_WORDS} · {askTileCopy(sel.title, ask)}
                   </Text>
                 </Box>
               ) : null}

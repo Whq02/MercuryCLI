@@ -13,8 +13,8 @@ import { getInstructionFilePath } from '../../platform/settings/config.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { logError } from '../../platform/logs/errorLog.js'
 import { toTildePath } from '../../platform/files/path.js'
-import { getMnemeHome, isMnemeEnabled } from '../../sessions/mneme/paths.js'
-import { updateSettingsForSource } from '../../platform/settings/settings.js'
+import { getMnemeHome } from '../../sessions/mneme/paths.js'
+import { memoryInForce, setMemory } from '../../sessions/mneme/memorySwitch.js'
 import { Select } from '../select/Select.js'
 import { useMercuryTokens } from '../widgets/useMercuryTokens.js'
 import { getRelativeInstructionFilePath } from './instructionFilePath.js'
@@ -96,7 +96,7 @@ export function InstructionFileSelector({
   const files = use(getInstructionFiles())
   const listing = use(getInstructionListing())
   const tokens = useMercuryTokens()
-  const [mnemeOn, setMnemeOn] = useState(() => isMnemeEnabled())
+  const [mnemeOn, setMnemeOn] = useState(() => memoryInForce().on)
   const [firstVisible, setFirstVisible] = useState(0)
   const [openError, setOpenError] = useState<string | null>(null)
   const [focusedToggle, setFocusedToggle] = useState<number | null>(null)
@@ -122,13 +122,7 @@ export function InstructionFileSelector({
   useKeybinding(
     'confirm:yes',
     () => {
-      const next = !mnemeOn
-      const result = updateSettingsForSource('userSettings', {
-        memory: { enabled: next },
-      })
-      if (!result.error) {
-        setMnemeOn(next)
-      }
+      if (setMemory(!mnemeOn).kind !== 'failed') setMnemeOn(memoryInForce().on)
     },
     { context: 'Confirmation', isActive: focusedToggle !== null },
   )

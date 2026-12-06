@@ -90,6 +90,15 @@ console.log('§3 ↵ on a TensorFold row hands that model to /tensorfold')
   }
 }
 
+console.log('§4 a TensorFold row that does not fit says its need and the room in GiB, each to one decimal')
+{
+  const { __pinTensorFoldMachineForTest } = await import('../../src/models/tensorfold/engine.ts')
+  const ram = 8 * 1024 ** 3
+  __pinTensorFoldMachineForTest({ platform: 'darwin', ramBytes: ram, chip: 'Apple M2', usableBytes: Math.round((ram * 2) / 3), usableSource: 'metal' })
+  const tight = (await readSetupTensorFold({ ...seam('darwin'), totalMemoryBytes: ram } as never)).rows.filter(row => row.dim)
+  check('on an 8 GiB Mac with 5.3 GiB for models, every row that does not fit reads needs N.N GiB of 5.3 GiB, in its state and in its line under the title', tight.length > 0 && tight.every(row => /^does not fit · needs \d+\.\d GiB of 5\.3 GiB$/.test(row.state) && row.tag.includes(` · ${row.state} · `)), `${tight.map(row => row.state).join(' | ') || 'no row was dim'} — the state words of readSetupTensorFold in src/models/local-setup/setupList.ts go through gibWords, as the GGUF rows' do`)
+}
+
 await releaseScratchHome(home)
 console.log(failures === 0 ? '\nprove-localsetup-tensorfold-row: ALL GREEN' : `\nprove-localsetup-tensorfold-row: ${failures} FAILURE(S)`)
 process.exit(failures === 0 ? 0 : 1)

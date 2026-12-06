@@ -12,7 +12,8 @@ import type { Command } from '../../commands/catalogue/commands.js'
 import type { MessageLookups } from '../../engine/messages/lookups.js'
 import { AssistantRedactedThinkingMessage } from './AssistantRedactedThinkingMessage.js'
 import { AssistantTextMessage } from './AssistantTextMessage.js'
-import { AssistantThinkingMessage } from './AssistantThinkingMessage.js'
+import { AssistantThinkingMessage, AssistantThinkingRun } from './AssistantThinkingMessage.js'
+import { thinkingRunOf } from './thinkingRun.js'
 import { AssistantToolUseMessage } from './AssistantToolUseMessage.js'
 import { AttachmentMessage } from './AttachmentMessage.js'
 import { CollapsedReadSearchContent } from './CollapsedReadSearchContent.js'
@@ -124,6 +125,20 @@ function renderAssistantBody(
 ): React.ReactNode {
   const content = message.message.content
   if (!Array.isArray(content)) return null
+
+  const run = thinkingRunOf(message)
+  if (run !== null) {
+    return (
+      <Box flexDirection="column" width={props.width ?? '100%'}>
+        <AssistantThinkingRun
+          thoughts={run}
+          addMargin={props.addMargin}
+          verbose={props.verbose}
+          isTranscriptMode={props.isTranscriptMode}
+        />
+      </Box>
+    )
+  }
 
   const parsedTs = message.timestamp ? Date.parse(message.timestamp) : Number.NaN
   const startedAtMs = Number.isFinite(parsedTs) ? parsedTs : null
@@ -415,6 +430,7 @@ function MessageInner(props: Props): React.ReactNode {
 
 function areMessagePropsEqual(prev: Props, next: Props): boolean {
   if (prev.message.uuid !== next.message.uuid) return false
+  if (thinkingRunOf(prev.message) !== thinkingRunOf(next.message)) return false
   const prevQueued =
     (prev.message.type === 'user' || prev.message.type === 'attachment') &&
     prev.message.queued === true

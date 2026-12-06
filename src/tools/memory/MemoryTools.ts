@@ -1,5 +1,5 @@
 import { z } from 'zod/v4'
-import { buildTool, type ToolDef, type ToolUseContext } from '../kit/tool.js'
+import { buildTool, type ToolDef, type ToolUseContext, type ValidationResult } from '../kit/tool.js'
 import { lazySchema } from '../../platform/primitives/lazySchema.js'
 import { getSessionId } from '../../boot/process-state/processState.js'
 import {
@@ -18,6 +18,7 @@ import {
   type RuleAuthority,
 } from '../../sessions/mneme/memoryVerbs.js'
 import { mnemeLibraryDir } from '../../sessions/mneme/mnemeGates.js'
+import { memoryOffRefusal } from '../../sessions/mneme/memorySwitch.js'
 import { CREWMATE_CORRECT_REFUSAL, correctAskRefusal, latestPinIntent, memoryAskRefusal } from '../../sessions/mneme/memoryPinIntent.js'
 import { gradeLines, MEMORY_EVIDENCE_CONTRACT, recordGrade } from '../../sessions/mneme/memoryEvidence.js'
 import { askedReplacements, askedRuleOf, askRuleCard, correctionChange, ruleCardAsk, ruleCardText } from './ruleCard.js'
@@ -54,6 +55,11 @@ function safeSession(): string {
 function abortOf(context: Partial<ToolUseContext>): { signal?: AbortSignal } {
   const signal = context.abortController?.signal
   return signal === undefined ? {} : { signal }
+}
+
+function refusedWhileOff(): ValidationResult {
+  const message = memoryOffRefusal()
+  return message === null ? { result: true } : { result: false, message, errorCode: 1 }
 }
 
 
@@ -106,6 +112,7 @@ export const RetainTool = buildTool({
   isEnabled() {
     return memoryVerbsEnabled()
   },
+  validateInput: refusedWhileOff,
   isConcurrencySafe() {
     return false
   },
@@ -217,6 +224,7 @@ export const RecallTool = buildTool({
   isEnabled() {
     return memoryVerbsEnabled()
   },
+  validateInput: refusedWhileOff,
   isConcurrencySafe() {
     return true
   },
@@ -304,6 +312,7 @@ export const ReflectTool = buildTool({
   isEnabled() {
     return memoryVerbsEnabled()
   },
+  validateInput: refusedWhileOff,
   isConcurrencySafe() {
     return true
   },
@@ -428,6 +437,7 @@ export const CorrectTool = buildTool({
   isEnabled() {
     return memoryVerbsEnabled()
   },
+  validateInput: refusedWhileOff,
   isConcurrencySafe() {
     return false
   },

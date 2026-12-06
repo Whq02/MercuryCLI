@@ -243,6 +243,11 @@ export async function call(
     onDone((await openMemoryPage()).line, { display: 'system' })
     return null
   }
+  if (trimmed === 'off' || trimmed === 'on') {
+    const { memorySwitchReceipt, setMemory } = await import('../../sessions/mneme/memorySwitch.js')
+    onDone(memorySwitchReceipt(setMemory(trimmed === 'on')), { display: 'system' })
+    return null
+  }
   clearInstructionFileCaches()
   await getInstructionFiles()
   const route: MemoryRoute = trimmed === 'files' ? 'files' : 'centre'

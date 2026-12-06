@@ -5,6 +5,8 @@ import type { QueuedCommand } from '../../screen/composer/input-core/textInput.j
 import type { RowDraft } from '../../engine/rows/project.js'
 import { minutesKnobToMs, armInactivityDeadline, holdDeadlineUntil, declaredWaitEnd, DeadlineExceededError, withDeadline } from '../../platform/async/deadline.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
+import { resetSettingsCache } from '../../platform/settings/settingsCache.js'
+import { declareMemorySwitchMove } from '../../sessions/mneme/memorySwitchTurn.js'
 import { withElicitationEntered } from '../../integrations/mcp/elicitationHandler.js'
 import { mcpToolPartition, getTools, toolsWithheldByDeny, getAllBaseTools } from '../../tools/kit/toolList.js'
 import type { Tool } from '../../tools/kit/tool.js'
@@ -134,6 +136,8 @@ export async function runTurn(command: QueuedCommand, batch: QueuedCommand[], on
   const { advisorRoad, answerSchemaOf, applySeatEffort, applySeatModel, asks, assembleTools, canUseTool, checkBuildBehind, emitCommandNotifications, enqueueRow, getAppState, getReadFileCache, injectModelSwitchBreadcrumbs, inputPrompt, io, landAdvisorQuiet, landSpawnSwitch, live, liveScope, localCommandInput, maxTime, messages, options, party, peer, promisedWaitOf, recordHostNoticeRows, recordNoticeRows, registerPerTurnHandlers, setAppState, setReadFileCache, statusIsProgress, statusRowOf, swarmLead, swarmResumes, tellFailedMcpServers, tellSkippedProjectMcpServers } = ports
   const { applyLiveBootMenuEnv } = await import('../../platform/substrate/startupMenu.js')
   applyLiveBootMenuEnv()
+  resetSettingsCache()
+  declareMemorySwitchMove()
   const members = batch.length > 0 ? batch : [command]
   live.turnReachedModel = false
   if (members.some(isHostNotice) || initialNotices.some(isHostNotice)) {
