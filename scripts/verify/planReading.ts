@@ -19,6 +19,20 @@ function envFloat(name: string, fallback: number): number {
   return Number.isFinite(n) && n > 0 && n <= 1 ? n : fallback
 }
 
+type Tuning = { cores: number; ptyMax: number; hubCeiling: number; clearlyUnderRatio: number }
+
+export const fixedTuning = (): Tuning => ({ cores: Math.max(2, cpus().length), ptyMax: 3, hubCeiling: DEFAULT_HUB_CEILING, clearlyUnderRatio: DEFAULT_CLEARLY_UNDER_RATIO })
+
+const envTuning = (): Tuning => {
+  const fixed = fixedTuning()
+  return {
+    cores: envInt('MERCURY_SLICE_CORES', fixed.cores),
+    ptyMax: envInt('MERCURY_GATE_PTY_MAX', fixed.ptyMax),
+    hubCeiling: envInt('MERCURY_SLICE_HUB_CEILING', fixed.hubCeiling),
+    clearlyUnderRatio: envFloat('MERCURY_SLICE_RATIO', fixed.clearlyUnderRatio),
+  }
+}
+
 export function seedDurations(root: string): Record<string, number> {
   const out: Record<string, number> = {}
   try {
@@ -37,6 +51,7 @@ export async function planReading(
   changedPaths: string[],
   anchor: SliceAnchor | null,
   durations: Record<string, number>,
+  tuning: Tuning = envTuning(),
 ): Promise<ReturnType<typeof planSlice>> {
   const planned = anchor !== null && changedPaths.length > 0
   const manifest = loadImpactManifest(root, planned ? (await import('./watchGraph.ts')).computedWatch(root) : undefined)
@@ -48,10 +63,7 @@ export async function planReading(
     classes: (manifest.classes ?? {}) as Record<string, GateClass>,
     durations,
     anchor,
-    cores: envInt('MERCURY_SLICE_CORES', Math.max(2, cpus().length)),
-    ptyMax: envInt('MERCURY_GATE_PTY_MAX', 3),
-    hubCeiling: envInt('MERCURY_SLICE_HUB_CEILING', DEFAULT_HUB_CEILING),
-    clearlyUnderRatio: envFloat('MERCURY_SLICE_RATIO', DEFAULT_CLEARLY_UNDER_RATIO),
+    ...tuning,
     launched: Object.fromEntries(launches.map(row => [row.suite, row.launched])),
     alone: launches.map(row => row.suite).filter(runsOneMember),
   })

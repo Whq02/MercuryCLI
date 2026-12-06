@@ -255,6 +255,10 @@ export async function carryVerdict(rev = 'HEAD'): Promise<CarryResult> {
   const from = `the verdict of ${base.commit.slice(0, 12)} (run ${base.runId ?? 'local'})`
   if (base.lockfileDigest !== lockfile) return refuse(`the lockfile moved since ${from}`)
   const moved = codeTreeMoves(base.commit, target)
+  const product = moved.filter(path => path.startsWith('src/'))
+  if (product.length > 0) {
+    return refuse(`a product mend never carries: the bundle is built from src/, and the reader's map stops at the first src file a member touches; read the whole tree for ${product.slice(0, 5).join(', ')}`)
+  }
   const anchor: SliceAnchor = {
     treeSha: git(['rev-parse', `${base.commit}^{tree}`]).trim(),
     source: `hosted verdict ${base.runId ?? 'local'}`,
@@ -275,8 +279,8 @@ export async function carryVerdict(rev = 'HEAD'): Promise<CarryResult> {
       }
       deep = computedDeep(ROOT)
     }
-    const { planReading, seedDurations } = await import('../verify/planReading.ts')
-    plan = await planReading(ROOT, moved, anchor, seedDurations(ROOT))
+    const { fixedTuning, planReading, seedDurations } = await import('../verify/planReading.ts')
+    plan = await planReading(ROOT, moved, anchor, seedDurations(ROOT), fixedTuning())
   } catch (error) {
     return refuse(`the computed watch map could not be read (${error instanceof Error ? error.message.split('\n')[0] : String(error)}), so the whole tree is read again`)
   }
