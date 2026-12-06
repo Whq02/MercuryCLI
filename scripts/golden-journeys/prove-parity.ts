@@ -3,12 +3,17 @@ import {
   SIDS,
   FIXTURE_CWD,
   RUN_HOME,
+  capture,
   cleanupWorld,
+  hasProse,
   makeChecker,
+  requireDist,
   seedWorld,
+  slashSends,
 } from './journeyLib.ts'
 import { J3_ITEMS, J3_NEXT_ACTION, J3_OBJECTIVE, seedSubstantialState } from './j3State.ts'
 
+requireDist()
 const { check, failures } = makeChecker()
 console.log('prove-parity — the M5 terminal↔editor fact matrix')
 
@@ -61,10 +66,24 @@ const work = deriveCurrentWork({
   recovery: { state: 'live' },
 })
 
+const frame = capture({ sid, tag: 'parity-glance' })
+const panel = capture({ sid, tag: 'parity-panel', sends: slashSends('/workbench'), total: 110 })
+const diff = capture({ sid, tag: 'parity-diff', sends: slashSends('/diff'), total: 110 })
+
+const matrix: Array<[string, string | null, boolean, string]> = [
+  ['outcome', work.outcome, hasProse(panel, 'Modernize the fixture demo end to end'), 'the panel receipt roll'],
+  ['doing-now', work.activeItem?.title ?? null, hasProse(frame, 'wiring the config loader'), 'the resumed frame'],
+  ['changed', work.changedPaths[0] ?? null, hasProse(diff, 'greet.ts'), 'the diff review'],
+]
+for (const [fact, editorValue, terminalVisible, surface] of matrix) {
+  check(
+    `${fact}: the editor projection carries the fact ${surface} shows`,
+    editorValue !== null && terminalVisible,
+    `editor=${JSON.stringify(editorValue)} terminal=${terminalVisible}; the editor side comes from deriveCurrentWork in src/screen/workbench/currentWork.ts, the terminal side is the capture named parity-glance, parity-panel or parity-diff`,
+  )
+}
+
 const editorOnly: Array<[string, string | null]> = [
-  ['outcome', work.outcome],
-  ['doing-now', work.activeItem?.title ?? null],
-  ['changed', work.changedPaths[0] ?? null],
   ['remains', work.planItems.find(i => i.state === 'open')?.title ?? null],
   ['blocked', work.blockedItems[0]?.title ?? null],
   ['proposed-next', work.nextAction],
