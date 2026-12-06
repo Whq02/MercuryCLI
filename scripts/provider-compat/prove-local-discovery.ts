@@ -202,6 +202,27 @@ section('4 · probe-set grammar: none · the operator base URL (kind sniffed)')
   const none = await refreshLocalDiscovery({ force: true, env: { ...process.env, MERCURY_LOCAL_PROBE_TARGETS: 'none' } as NodeJS.ProcessEnv })
   check("'none' disables probing (zero targets, zero servers)", none.targetCount === 0 && none.servers.length === 0)
   check('with nothing discovered the picker group is ABSENT and the account undefined', getLocalModelOptions().length === 0 && resolveLocalAccount() === undefined)
+  {
+    const { routedCallModel } = await import('../../src/models/roads/callModelRouter.ts')
+    const { asSystemPrompt } = await import('../../src/engine/system-prompt/systemPromptType.ts')
+    const { createUserMessage } = await import('../../src/engine/messages/messages.ts')
+    const { getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool.ts')
+    const targets = process.env.MERCURY_LOCAL_PROBE_TARGETS
+    process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
+    const refusal = async (model: string): Promise<string> => {
+      const said: string[] = []
+      for await (const row of routedCallModel({ messages: [createUserMessage({ content: 'hi' })] as never, systemPrompt: asSystemPrompt(['proof']), thinkingConfig: { type: 'disabled' }, tools: [] as never, signal: new AbortController().signal, options: { model, querySource: 'sdk', agents: [], isNonInteractiveSession: true, hasAppendSystemPrompt: false, mcpTools: [], enablePromptCaching: false, getToolPermissionContext: async () => getEmptyToolPermissionContext() } as never })) {
+        const message = row as { type?: string; message?: { content?: Array<{ text?: string }> } }
+        if (message.type === 'assistant') said.push((message.message?.content ?? []).map(block => block.text ?? '').join(''))
+      }
+      return said.join(' ')
+    }
+    const enginesOwn = [await refusal('local/qwen3.5-2b'), await refusal('local/Qwen3.5-4B')]
+    check('no server up and the session names a model Mercury\'s engine serves (a home an earlier release wrote): the turn\'s refusal is one line, /model serves it, and no other server is named', enginesOwn[0] === "API Error: no local server lists this model — /model serves it on Mercury's engine. Model 'local/qwen3.5-2b' cannot run." && enginesOwn[1] === "API Error: no local server lists this model — /model serves it on Mercury's engine. Model 'local/Qwen3.5-4B' cannot run.", JSON.stringify(enginesOwn))
+    const other = await refusal('local/nobody-7b')
+    check('no server up and any other name: the sentence that names the servers to start, as before', other.startsWith('API Error: no local server lists this model — start Ollama (:11434), LM Studio (:1234), vLLM (:8000) or llama.cpp-server (:8080), or point MERCURY_LOCAL_BASE_URL at your server, then ollama pull ') && other.endsWith("/model re-probes on open. Model 'local/nobody-7b' cannot run."), other)
+    process.env.MERCURY_LOCAL_PROBE_TARGETS = targets
+  }
   __resetLocalDiscoveryForTest()
   const sniffed = await refreshLocalDiscovery({ force: true, env: { ...process.env, MERCURY_LOCAL_PROBE_TARGETS: 'none', MERCURY_LOCAL_BASE_URL: `${llamacpp.root}/v1` } as NodeJS.ProcessEnv })
   check('MERCURY_LOCAL_BASE_URL (with or without /v1) is probed and its kind sniffed', sniffed.targetCount === 1 && sniffed.servers[0]?.kind === 'llamacpp')
