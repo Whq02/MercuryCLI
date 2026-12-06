@@ -83,17 +83,22 @@ export async function runLocalEngine(argv: readonly string[], io: EngineServerIo
         return 1
       }
       const root = hfCacheRoot(env, home)
-      out(`[${ENGINE_SPEAKER}] downloading ${gguf.repo}@${gguf.revision.slice(0, 7)} ${gguf.file} (${(gguf.bytes / 1e9).toFixed(2)} GB) from Hugging Face\n`)
+      const named = `${gguf.repo}@${gguf.revision.slice(0, 7)} ${gguf.file}`
+      const gb = (bytes: number): string => (bytes / 1e9).toFixed(2)
+      const onStart = (have: number): void => out(have === 0 ? `[${ENGINE_SPEAKER}] downloading ${named} (${gb(gguf.bytes)} GB) from Hugging Face\n` : `[${ENGINE_SPEAKER}] resuming ${named} from Hugging Face · ${gb(have)} of ${gb(gguf.bytes)} GB on disk, ${gb(gguf.bytes - have)} GB left\n`)
       const controller = new AbortController()
       const stop = (): void => controller.abort()
       process.once('SIGTERM', stop)
       process.once('SIGINT', stop)
       try {
-        const outcome = await pullGguf(root, gguf, { env, signal: controller.signal, ...(io.fetchImpl !== undefined ? { fetchImpl: io.fetchImpl } : {}) })
+        const outcome = await pullGguf(root, gguf, { env, signal: controller.signal, onStart, ...(io.fetchImpl !== undefined ? { fetchImpl: io.fetchImpl } : {}) })
         out(`[${ENGINE_SPEAKER}] ${gguf.repo}: ${outcome.bytes} bytes on disk · sha256 verified${outcome.downloaded ? '' : ' · already in the cache'}\n`)
         return 0
       } catch (error) {
-        if (error instanceof GgufPullError && error.stopped) return 143
+        if (error instanceof GgufPullError && error.stopped) {
+          err(`${ENGINE_SPEAKER}: ${error.message}\n`)
+          return 143
+        }
         throw error
       } finally {
         process.removeListener('SIGTERM', stop)

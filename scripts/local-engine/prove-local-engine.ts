@@ -406,7 +406,41 @@ section('pull: the HF-hub layout under the GGUF repository, Range resume, the pi
   err.length = 0
   const retiredName = await serverMain.runLocalEngine(['pull', 'mlx-community/Qwen3.5-2B-MLX-4bit'], { env, home: world.home, stdout: text => out.push(text), stderr: text => err.push(text) })
   check('the repository of another engine is no name of a checkpoint here: the pull refuses with the table', retiredName === 1 && err[0]!.startsWith(`${SPEAKER}: no backend for mlx-community/Qwen3.5-2B-MLX-4bit on Mercury's engine; it serves unsloth/Qwen3.5-4B-GGUF, `), JSON.stringify(err))
+  const named = `${QWEN_2B.repo}@${QWEN_2B.gguf.revision.slice(0, 7)} ${QWEN_2B.gguf.file}`
+  const gb = (bytes: number): string => (bytes / 1e9).toFixed(2)
+  const verb = async (at: ReturnType<typeof fakeWorld>): Promise<{ code: number; out: string[]; err: string[] }> => {
+    const said = { out: [] as string[], err: [] as string[] }
+    const code = await serverMain.runLocalEngine(['pull', QWEN_2B.repo], { env: { ...at.env, HF_ENDPOINT: env.HF_ENDPOINT }, home: at.home, stdout: text => said.out.push(text), stderr: text => said.err.push(text) })
+    return { code, ...said }
+  }
+  const before = ranges.length
+  const cached = await verb(fakeWorld('engine-pull-cached', { ggufSeeds: [QWEN_2B.gguf] }))
+  check('a checkpoint already in the cache says so in one line: the hub is not asked and the word downloading is not said', cached.code === 0 && cached.out.join('') === `[${SPEAKER}] ${QWEN_2B.repo}: ${QWEN_2B.gguf.bytes} bytes on disk · sha256 verified · already in the cache\n` && cached.err.length === 0 && ranges.length === before, JSON.stringify(cached))
+  const kept = 151_573_428
+  const resumed = await verb(fakeWorld('engine-pull-resumed', { ggufSeeds: [{ ...QWEN_2B.gguf, partialBytes: kept }] }))
+  check('a pull that goes on from bytes kept by a stopped one says how much is on disk and how much is left, and asks the hub for the rest only', resumed.out[0] === `[${SPEAKER}] resuming ${named} from Hugging Face · ${gb(kept)} of ${gb(QWEN_2B.gguf.bytes)} GB on disk, ${gb(QWEN_2B.gguf.bytes - kept)} GB left\n` && resumed.out[0]!.includes('0.15 of 1.28 GB on disk, 1.13 GB left') && ranges.at(-1) === `bytes=${kept}-`, JSON.stringify({ resumed, asked: ranges.at(-1) }))
   hub.close()
+  if (process.platform !== 'win32') {
+    const stalled: Server = createServer((_request, response) => {
+      response.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': String(QWEN_2B.gguf.bytes) })
+      response.write(Buffer.alloc(65_536, 7))
+    })
+    const stalledPort = await freePort()
+    await new Promise<void>(resolve => stalled.listen(stalledPort, '127.0.0.1', resolve))
+    const fresh = fakeWorld('engine-pull-stopped')
+    const child = spawn(process.execPath, [ENGINE_ENTRY, identity.ENGINE_FLAG, 'pull', QWEN_2B.repo], { env: { ...fresh.env, HOME: fresh.home, HF_ENDPOINT: `http://127.0.0.1:${stalledPort}`, FAKE_ENGINE_RAM_BYTES: String(16 * GIB) }, stdio: ['ignore', 'pipe', 'pipe'] })
+    const said = { out: '', err: '' }
+    child.stdout.on('data', chunk => { said.out += String(chunk) })
+    child.stderr.on('data', chunk => { said.err += String(chunk) })
+    const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(resolve => child.once('exit', (code, signal) => resolve({ code, signal })))
+    const incomplete = hfCache.ggufPaths(fresh.cache, QWEN_2B.gguf).incomplete
+    await until(async () => child.exitCode !== null || (existsSync(incomplete) && statSync(incomplete).size > 0), 20_000)
+    child.kill('SIGTERM')
+    const exit = await exited
+    stalled.closeAllConnections()
+    stalled.close()
+    check('a pull stopped by a signal prints the stop sentence, exits 143 and keeps its bytes for the next pull', exit.code === 143 && said.out === `[${SPEAKER}] downloading ${named} (${gb(QWEN_2B.gguf.bytes)} GB) from Hugging Face\n` && said.err === `${SPEAKER}: the download stopped; it resumes next time\n` && statSync(incomplete).size > 0, JSON.stringify({ exit, said }))
+  }
 }
 
 section("the pull as the road runs it: the engine's pull verb as a child, its progress read from the cache, its exit and its stop")
