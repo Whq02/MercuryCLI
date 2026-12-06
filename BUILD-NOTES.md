@@ -44,8 +44,8 @@ A successful build writes, under `dist/`:
   far slower start: the whole product bundle loads for each shell).
 - `crew-board.mjs` — the crew board bundle from
   `src/crew/board/implementation.ts`.
-- `tensorfold-adapter.mjs` — the TensorFold adapter bundle from
-  `src/boot/entrypoints/tensorfoldAdapter.ts`.
+- `local-engine.mjs` — the bundle of Mercury's local engine from
+  `src/boot/entrypoints/localEngine.ts`.
 - `splash.mjs` and `splash-core.mjs` — the enter-screen pair copied from
   `assets/splash/`.
 - `manifest.json` — the artifact manifest (below). Written only when the
@@ -337,7 +337,7 @@ reproducible-build comparisons are unaffected.
 ## The artifact manifest
 
 `dist/manifest.json`, schema 2: `{schema, jsonQuery, name, version,
-buildTime, buildTree, bundle, bundleBytes, bundleSha256, tensorfoldAdapter,
+buildTime, buildTree, bundle, bundleBytes, bundleSha256, localEngine,
 target, node, selfContained, search, pythonDebugger, pyright, jsDebug,
 runtime, pythonRuntime, splash, voiceInput, desktopDriver, shellEngine,
 bash, onDeviceTranscriber, semanticEmbedder, typescript, treeSitter,
