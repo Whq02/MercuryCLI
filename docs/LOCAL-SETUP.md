@@ -28,12 +28,6 @@ and a row that does not fit says what it was measured against.
   Hugging Face does not answer, the heading says so.
 - **OLLAMA**: models on the Ollama server. Enter on the heading runs Ollama's
   own steps (below).
-- **TENSORFOLD** (macOS and Linux): `/tensorfold`'s own starting points. Enter
-  on a row opens `/tensorfold` with that model; Enter on the heading opens
-  `/tensorfold`. To serve MLX, NVFP4 or EXL3 checkpoints, share a model on your
-  local network, or rent a GPU pod for TensorFold (on Windows x64, Mercury's
-  `llama.cpp` adapter serves three GGUF models until TensorFold ships for
-  Windows), see [TENSORFOLD.md](TENSORFOLD.md).
 - **A SERVER ALREADY RUNNING**: Enter, then type a server's address. Mercury
   asks it what it serves and remembers the address, never a key. A remembered
   address that stops answering says so on its row; Enter on it forgets it.
@@ -134,3 +128,135 @@ dialog closes.
 probe list must include the GGUF server to rediscover it after setup. Without
 a custom list, Mercury remembers servers started by `/localsetup` and the
 addresses you typed. Discovery shows a model only while its server answers.
+
+## Mercury's engine in `/model`
+
+Mercury has a local engine of its own: a `llama.cpp` server (`llama-server`,
+build `b11829` or newer) that it starts on this machine's CPU and serves on
+`127.0.0.1` only. Its models are rows of **LOCAL MODELS** in `/model`, three
+pinned GGUF checkpoints kept in the Hugging Face cache
+(`~/.cache/huggingface/hub`, `$HF_HUB_CACHE` or `$HF_HOME/hub`):
+
+- **`Qwen3.5 4B`**: `unsloth/Qwen3.5-4B-GGUF` · `Qwen3.5-4B-Q4_K_M.gguf` (`2.7 GB`).
+- **`Qwen3.5 2B`**: `unsloth/Qwen3.5-2B-GGUF` · `Qwen3.5-2B-Q4_K_M.gguf` (`1.3 GB`). It also backs the `2B (Mercury's engine)` helper model.
+- **`Nemotron Lightning`**: `unsloth/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF` · `NVIDIA-Nemotron-3.5-Lightning-30B-A3B-UD-Q4_K_M.gguf` (`25.3 GB`); Mercury has not qualified it on its engine.
+
+A row shows its state (`↓ 2.7 GB`, `on disk`, `pulling 41%`, `starting`,
+`serving`, `current`, `refused` or `does not fit`) and its memory. Its card
+shows the `window` strip (`←→` changes the context window), `engine`
+(`served by Mercury's engine on this machine`), `weights`
+(`<gguf repo> · <file> (<quant>)`) and, under `will run`, the engine's pull and
+serve commands. Nothing downloads or starts until you press `↵`, which pulls
+the checkpoint, serves it and switches the session to it; `s` stops what
+Mercury started. A model the engine serves is listed once, on that row.
+
+While `llama.cpp` is absent, an `install llama.cpp` row
+(`llama.cpp release b12977 · checksum verified`) stands first. On Windows x64
+and Apple silicon, `↵` on it downloads the pinned release from
+`github.com/ggml-org/llama.cpp`, checks its size and SHA-256 digest, then
+unpacks it into `~/.local/share/mercury-host/runtime/llama.cpp/build/bin`.
+On other machines the row says the engine needs a `llama-server` in that
+folder or on `PATH`. An older build is refused with
+`<path> is build <N>; Mercury's engine needs llama.cpp b11829 or newer`.
+
+A pull downloads the GGUF with HTTP `Range` resume and verifies its pinned
+SHA-256 digest. The engine translates the `reasoning_effort` and
+`thinking_budget` of each request into `chat_template_kwargs.enable_thinking`
+and `thinking_budget_tokens`, and the chat feed names who serves
+(`Mercury's engine serves <name> · <window> on 127.0.0.1:<port> · this session's model`).
+The served model is recorded in `<config home>/local-engine/served.json`; the
+port and the window a model was last served at are kept in
+`<config home>/local-engine/remembered.json`, so a stopped model opens at that
+window.
+
+## The helper model
+
+In `/config`, `Helper model` (default `off`) runs a small local model for
+Mercury's own background jobs on every road, a cloud session's as much as a
+local one's (off, those jobs ride the main model at `low` effort;
+[ENGINES.md](ENGINES.md#the-runtimes)):
+`titles and summaries ✓ · the judge ✓ · compaction ✗ · a small model can drop details`.
+Below it in `/config`, `Helper model for compaction` (default
+`off · a small model can drop details`) opts session compaction into the helper
+model when turned on. When `Helper model for compaction` is on, compaction folds
+on the helper's own serving process when its window holds the history, unless
+the session's seated model is already a serving local model whose window holds
+the history (in which case the seated local model folds it); compaction never
+cold-starts a helper server.
+
+`Helper model` has four choices:
+
+- **`off`** (default): background jobs use the session's own model at `low`
+  effort.
+- **`2B (Mercury's engine)`** (`~5.0 GiB · an estimate`): serves
+  `unsloth/Qwen3.5-2B-GGUF` (`local/qwen3.5-2b`) at a `32k` window on Mercury's
+  engine as a separate `mercury-engine-helper` session service on its own free
+  loopback port. Requires the 2B checkpoint on disk (`pull the 2B in /model`).
+- **`4B (llama.cpp)`** (`~8.0 GiB · an estimate`): serves a banked Qwen3.5 4B
+  GGUF checkpoint on `llama-server` as the `mercury-helper` session service on
+  its own free port (`pull it first · /localsetup` when not in the Bank).
+- **`the session's local model`**: reuses the session's active local model.
+  The 2B and the 4B run on a separate server process, so helper calls never
+  evict the main session's prompt cache.
+
+Choosing a size in `/config` only writes the setting; until the helper serves,
+the line under the row reads `starts with the next small job` with the size's
+memory estimate (`~5.0 GiB · an estimate` for the 2B) ahead of the jobs line.
+The helper starts when a session opens with the setting on, or with the first
+small job that selects it; jobs run on the session's own model while it loads
+and ride it once it serves. Before any start of the 2B, a session reads the
+helper's own record (`local-engine/helper.json` in Mercury's config home): a 2B
+already serving there, loading included, is adopted and used, and a start
+happens only when nothing live serves the helper name, so two sessions never
+restart it over each other (two starts in the same instant can each spawn one;
+the extra one ends with its own session). The 4B (`mercury-helper`) reads no
+record before a start: it is found once it serves, through
+`local-setup/gguf-servers.json`. The helper is a session-lifecycle service
+owned by the session that started it and ends with that session when it ends
+in order (`/exit`, the window closing, Ctrl-C, the daemon ending the session)
+on every platform; a session that adopted a 2B it did not start leaves it
+serving. A session cut off outright (a kill or a crash) leaves its helper
+serving until a later session's small job adopts it or, once it has stopped,
+starts it again; such a helper is adopted but owned by no session, so it ends
+only when stopped by hand (the `Service` tool's `stop` of
+`mercury-engine-helper` in the starter's project, or the process itself).
+Discovery probes the 2B's port from its own record. The 4B is remembered in
+`local-setup/gguf-servers.json` by the llama.cpp road and probed from there.
+
+When a helper model is enabled, `/health` adds a `Helper model` row
+(`helper-model`): the chosen helper, its server address or
+`starting when first needed`, and
+`titles and summaries ✓ · the judge ✓ · compaction ✗ · a small model can drop details`
+(or `warn` with fix `/config → Helper model` when unavailable).
+
+## The local prompt profile
+
+When a session or a crewmate runs on a local model (`local/<model>` on
+Mercury's engine, `llama.cpp`, Ollama, LM Studio or vLLM), Mercury applies the
+local prompt profile:
+
+- **Compact system prompt and core tools:** Mercury replaces the full cloud
+  system prompt with a shorter local prompt and sends full JSON schemas for the
+  core tools only (`Bash` or `PowerShell`, `Read`, `Edit`, `Write`, `Glob`,
+  `Grep`, `ToolSearch`, and `StructuredOutput` when requested), with concise
+  parameter descriptions. All other tools wait behind `ToolSearch` on a
+  `"Deferred tools:"` list (with `Crewmate`, `Skill`, `Test`, `LspRead`,
+  `AstSearch`, `Eval` and `ChangeSet` keeping their one-line purpose and the
+  remaining tools listed by name, except tools marked `alwaysLoad`).
+- **Stable prefix for prompt caching:** Per-session volatile text (initial git
+  status, session lineage, startup memory and the session scratchpad path)
+  moves out of the system message on the local route so the prefix (`system`
+  plus `tools` before the first user message) stays byte-identical across turns
+  and across fresh sessions in the same project, preserving the server's prompt
+  cache hits.
+- **Server-aware tool batching:** On local servers that handle parallel tool
+  calls, the prompt instructs the model to batch independent reads and pair an
+  edit with its verification check in one message; on `llama.cpp` (Mercury's
+  engine included), it instructs the model to make one tool call per message.
+
+The local prompt profile is on by default (`MERCURY_LOCAL_PROMPT_PROFILE`). Set
+`MERCURY_LOCAL_PROMPT_PROFILE=0` in your environment to turn it off and send
+the full cloud system prompt and tool roster to local models. While the profile
+is on, the Boot Menu's `Light local prompt` (off by default) gives a local
+model a light prompt in place of the local rules, in the sessions started
+after the choice, their crewmates included.

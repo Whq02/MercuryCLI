@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { PYTHON3 } from '../lib/python3.ts'
-import { CLOSED_ADDRESS, SEALED_ENV } from '../tensorfold/fixtures/world.ts'
+import { CLOSED_ADDRESS, SEALED_ENV } from '../local-engine/fixtures/world.ts'
 import { oneSentence, reporter } from './fixtures/world.ts'
 
 const { check, section, done } = reporter('change the Bank work in src/tools/copyedit/engines/local/files.ts')
