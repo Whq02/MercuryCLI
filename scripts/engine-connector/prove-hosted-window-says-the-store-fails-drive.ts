@@ -107,6 +107,7 @@ const run = await runArtifactArena({
     `after:${FIRST}:22000:\\r`,
   ],
   seconds: 65,
+  endText: `${THIRD_REPLY_HEAD} settled.`,
   cols: COLS,
   rows: ROWS,
   keep: true,

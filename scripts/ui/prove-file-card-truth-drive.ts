@@ -239,6 +239,7 @@ for (const scene of SCENES) {
     sends: ['after:Type a prompt:300:hello', 'after:hello:400:\\r', `after:${scene.needle}:2500:1`],
     anchor: { needle: scene.needle, atMs: CARD_NOMINAL_MS },
     seconds: 20,
+    endText: 'Done.',
     keep: true,
   })
   const yesAt = needleSends(run)[0]

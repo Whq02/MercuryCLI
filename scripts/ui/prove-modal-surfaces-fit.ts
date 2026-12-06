@@ -85,10 +85,10 @@ if (driver.kind !== 'posix-pty') {
     MERCURY_LIVE_GLYPHS: '0',
     ANTHROPIC_BASE_URL: 'http://127.0.0.1:9',
   }
-  const capture = (name: string, sends: unknown[], total: number, readyText?: string): { text: string; marks: Record<string, string>; status: number | null; stderr: string } => {
+  const capture = (name: string, sends: unknown[], total: number, endText?: string): { text: string; marks: Record<string, string>; status: number | null; stderr: string } => {
     const grid = join(SCRATCH, `${name}.json`)
     const cfgPath = join(SCRATCH, `${name}-vshot.json`)
-    writeFileSync(cfgPath, JSON.stringify({ argv: ['node', BIN], sends, total, cols: 100, rows: 30, out: grid, title: `${name} @100x30`, ...(readyText === undefined ? {} : { readyText, readySettleTicks: 2 }) }))
+    writeFileSync(cfgPath, JSON.stringify({ argv: ['node', BIN], sends, total, cols: 100, rows: 30, out: grid, title: `${name} @100x30`, ...(endText === undefined ? {} : { endText, readySettleTicks: 2 }) }))
     const res = spawnSync(driver.python, [VSHOT, cfgPath], { encoding: 'utf-8', env, timeout: vshotBudgetMs(90_000) })
     const marks: Record<string, string> = {}
     if (existsSync(grid)) {
@@ -110,7 +110,7 @@ if (driver.kind !== 'posix-pty') {
       { requireAwait: true, awaitText: lastRow, awaitPattern: `❯ ${lastRow}`, awaitStableTicks: 2, data: '\u001b[B' },
       { requireAwait: true, awaitText: 'OpenAI — ChatGPT', awaitPattern: '❯ OpenAI — ChatGPT', awaitStableTicks: 3, mark: 'wrapped', data: '' },
       { requireAwait: true, awaitText: 'esc back', awaitSettleTicks: 2, data: '\u001b' },
-    ], 400)
+    ], 400, 'Type a prompt')
     check('/logins drive delivered every send', r.status === 0, `exit ${r.status}: ${r.stderr.trim().slice(-200)}`)
     const top = r.marks.top ?? ''
     const paged = r.marks.paged ?? ''
@@ -126,7 +126,7 @@ if (driver.kind !== 'posix-pty') {
       { afterPrevTicks: 4, data: '\r' },
       { requireAwait: true, awaitText: 'Shortcuts', awaitStableTicks: 3, mark: 'open', data: '' },
       { afterPrevTicks: 4, data: '\u001b' },
-    ], 60)
+    ], 60, 'Type a prompt')
     check('/help drive delivered every send', r.status === 0, `exit ${r.status}: ${r.stderr.trim().slice(-200)}`)
     const open = r.marks.open ?? ''
     const rows = open.split('\n')

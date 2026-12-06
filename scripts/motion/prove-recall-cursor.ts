@@ -22,6 +22,7 @@ console.log('── recall-cursor law (shipped artifact) ──')
       'after:REPLY-A done.:2500:ZZ',
     ],
     seconds: 14,
+    endText: 'alpha oneZZ',
     keep: true,
   })
   const [snap] = grabScreens(run, 120, 40, [-1])
@@ -46,6 +47,7 @@ console.log('── recall-cursor law (shipped artifact) ──')
       'after:REPLY-B2 done.:2300:\\x1b[A',
     ],
     seconds: 16,
+    endText: '│❯ first entry',
     keep: true,
   })
   const [snap] = grabScreens(run, 120, 40, [-1])
@@ -69,6 +71,7 @@ console.log('── recall-cursor law (shipped artifact) ──')
       'after:REPLY-C done.:2500:QQ',
     ],
     seconds: 14,
+    endText: 'QQwww',
     keep: true,
   })
   const [snap] = grabScreens(run, 120, 40, [-1])

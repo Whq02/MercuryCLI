@@ -240,6 +240,7 @@ if (!ONLY || ONLY.has('sovereign')) {
     extraEnv: { MERCURY_SKIP_PERMISSIONS: '1' },
     sends: ['after:Type a prompt:300:hello', 'after:hello:400:\\r'],
     seconds: 22,
+    endText: 'Done.',
     keep: true,
   })
   const [final] = grabScreens(run, 110, 40, [-1])
@@ -270,6 +271,7 @@ if (!ONLY || ONLY.has('sovereign')) {
     extraEnv: { MERCURY_SKIP_PERMISSIONS: '1' },
     sends: ['after:Type a prompt:300:hello', 'after:hello:400:\\r'],
     seconds: 22,
+    endText: 'Done.',
     keep: true,
   })
   const [ruledFinal] = grabScreens(ruled, 110, 40, [-1])
