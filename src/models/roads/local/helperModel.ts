@@ -4,7 +4,7 @@ import { getGlobalConfig, saveGlobalConfig } from '../../../platform/config/glob
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { getEngineModel } from '../../catalogue/engineModel.js'
 import { bankedHostRecipes, bankFolder } from '../../hosting/bank.js'
-import { gibWords } from '../../local-server/localServerMemory.js'
+import { gibWords, tokensWords } from '../../local-server/localServerMemory.js'
 import { defaultMachineTruth } from '../../local-server/localServerTruth.js'
 import type { ServiceSpec } from '../../../tools/engines/project-services/contracts.js'
 import { registerOwnerDisposer, unregisterOwnerDisposer } from '../../../engine/run-owner/ownerLifecycle.js'
@@ -13,8 +13,8 @@ import type { EngineServeRequest, EngineServeRole, EngineServed, HelperModelSize
 import type { ServeIo } from '../../local-engine/serve.js'
 import { LOCAL_MODEL_PREFIX, localRecordFor, localServerName } from './localCatalogue.js'
 import { cachedLocalModels, getCachedLocalDiscovery, refreshLocalDiscovery, type LocalModelRecord } from './localDiscovery.js'
-import { ENGINE_WORDS } from '../../local-engine/server/identity.js'
-import { QWEN_2B_GGUF } from '../../local-engine/server/models.js'
+import { ENGINE_WORDS, LLAMACPP_RELEASE, type GraphicsDrivers } from '../../local-engine/server/identity.js'
+import { ENGINE_BACKEND_WORDS, ENGINE_CHECKPOINTS, QWEN_2B_GGUF } from '../../local-engine/server/models.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
 import { isOneOf } from '../../../platform/primitives/isOneOf.js'
 
@@ -277,6 +277,28 @@ export async function readHelperHealth(): Promise<{ status: 'ok' | 'warn' | 'inf
     status: state.enabled && (address !== undefined || setting.size === 'session') ? 'ok' : 'info',
     evidence: `${choice.label}${serving !== undefined ? ` · ${serving.id} on ${address}` : address !== undefined ? ` · on ${address}` : ' · starting when first needed'} · ${helperJobsWords(setting.compaction)}`,
   }
+}
+
+export const ENGINE_HEALTH_LABEL = ENGINE_WORDS
+
+type EngineHealthIo = Pick<ServeIo, 'env' | 'home' | 'platform' | 'servedFile' | 'helperFile'> & { arch?: string; drivers?: () => Promise<GraphicsDrivers>; glibc?: () => Promise<string | undefined>; served?: readonly EngineServed[] }
+
+export async function readEngineHealth(io: EngineHealthIo = serveIo ?? {}): Promise<{ status: 'ok' | 'warn' | 'info'; evidence: string; fix?: string }> {
+  const { findLocalEngine } = await import('../../local-engine/engine.js')
+  const engine = await findLocalEngine(io)
+  if (!engine.llamacpp.found) {
+    const { llamaCppInstallPlan } = await import('../../local-engine/install.js')
+    const { ggufOnDisk, hfCacheRoot } = await import('../../local-engine/hfCache.js')
+    const plan = await llamaCppInstallPlan(engine, io)
+    const root = hfCacheRoot(io.env, io.home)
+    const pulled = ENGINE_CHECKPOINTS.some(point => ggufOnDisk(root, point.gguf).complete)
+    return { status: pulled ? 'warn' : 'info', evidence: engine.llamacpp.refused ?? 'llama.cpp is not installed', ...(plan !== null ? { fix: plan.kind === 'fetch' ? `/model installs release ${LLAMACPP_RELEASE.build}` : `needs ${plan.needs}` } : {}) }
+  }
+  const { servedByEngine } = await import('../../local-engine/serve.js')
+  const served = io.served ?? [...servedByEngine(io), ...servedByEngine({ ...io, role: HELPER_ROLE })]
+  const runsOn = [...new Set((served.length > 0 ? served : [{ backend: undefined }]).map(row => ENGINE_BACKEND_WORDS[row.backend ?? engine.llamacpp.gpu?.backend ?? 'cpu']))].join(' and ')
+  if (served.length === 0) return { status: 'info', evidence: `${engine.llamacpp.words} · ${runsOn} · nothing served`, fix: '/model' }
+  return { status: 'ok', evidence: `${served.map(row => `${row.name} on 127.0.0.1:${row.port} · ${tokensWords(row.window)}`).join(' · ')} · ${engine.llamacpp.words} · ${runsOn}` }
 }
 
 function freePort(): Promise<number> {

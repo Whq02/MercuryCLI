@@ -326,5 +326,42 @@ section('§3 the /config rows at 120x40: off → 2B → off, and the compaction 
   helper.__resetHelperForTest()
 }
 
+section("§4 Mercury's engine has its own /health row: what it found, what it serves and what to do when there is no llama.cpp, every word of a path or a platform from the seam given")
+{
+  const { fakeWorld, METAL_DEVICES } = await import('../local-engine/fixtures/world.ts')
+  const { fakeLlamaEnv } = await import('../local-engine/fixtures/fake-llama-server.ts')
+  const { LLAMACPP_RELEASE } = await import('../../src/models/local-engine/server/identity.js')
+  const { QWEN_2B_GGUF, ENGINE_CHECKPOINTS } = await import('../../src/models/local-engine/server/models.js')
+  const fourB = ENGINE_CHECKPOINTS.find(point => point.shortName === 'qwen3.5-4b')!
+  const tag = LLAMACPP_RELEASE.build
+  const row = helper.readEngineHealth
+  const noCard = async (): Promise<Record<string, never>> => ({})
+  const glibc = (version: string | undefined) => async (): Promise<string | undefined> => version
+  const mac = fakeWorld('engine-health-mac', { env: { ...fakeLlamaEnv(LLAMACPP_RELEASE), FAKE_LLAMA_DEVICES: METAL_DEVICES } })
+  const macIo = { env: mac.env, home: mac.home, platform: 'darwin' as const, arch: 'arm64' }
+  const idle = await row({ ...macIo, served: [] })
+  check('a llama.cpp found and nothing served is a fact, not a fault: its build, its GPU and the way to serve', idle.status === 'info' && idle.evidence === `llama.cpp ${tag} · Metal · nothing served` && idle.fix === '/model', JSON.stringify(idle))
+  const serving = await row({ ...macIo, served: [{ repo: fourB.repo, name: fourB.shortName, port: 8080, window: 32_768, pid: 1, startedAt: '2026-12-06T16:00:00.000Z', promptCacheGib: 1, backend: 'metal', kv: 'f16' }] })
+  check('serving, the row names the model, its address, its window, the llama.cpp and where it runs', serving.status === 'ok' && serving.evidence === `qwen3.5-4b on 127.0.0.1:8080 · 32k · llama.cpp ${tag} · Metal` && serving.fix === undefined, JSON.stringify(serving))
+  const bare = fakeWorld('engine-health-bare', { ggufSeeds: [QWEN_2B_GGUF.gguf] })
+  const bareIo = { env: { ...bare.env, PATH: '/usr/bin:/bin' }, home: bare.home, platform: 'linux' as const, drivers: noCard, served: [] }
+  const ubuntu = await row({ ...bareIo, arch: 'arm64', glibc: glibc('2.39') })
+  check('Linux with a checkpoint pulled and no llama-server, where a pinned build can start: a warning, and /model installs it', ubuntu.status === 'warn' && ubuntu.evidence === 'llama.cpp is not installed' && ubuntu.fix === `/model installs release ${tag}`, JSON.stringify(ubuntu))
+  const debian = await row({ ...bareIo, arch: 'arm64', glibc: glibc('2.36') })
+  check('Debian 12 on ARM: the same warning, and the fix is what the machine needs, its folder from the home given and not from the machine the proof runs on', debian.status === 'warn' && debian.evidence === 'llama.cpp is not installed' && debian.fix === `needs a llama-server built from the tag ${tag} on PATH, or in ${join(bare.home, '.local', 'share', 'mercury-host', 'runtime', 'llama.cpp', 'build', 'bin')} · llama.cpp ${tag} needs glibc 2.38 on linux arm64 and this machine has glibc 2.36 · then /model again`, JSON.stringify(debian))
+  const loaderLine = 'llama-server: error while loading shared libraries: libgomp.so.1: cannot open shared object file: No such file or directory'
+  const broken = join(bare.root, 'broken')
+  mkdirSync(broken, { recursive: true })
+  writeFileSync(join(broken, 'llama-server'), `#!/bin/sh\necho "${loaderLine}" >&2\nexit 127\n`, { mode: 0o755 })
+  const unstartable = process.platform === 'win32' ? undefined : await row({ ...bareIo, env: { ...bare.env, PATH: `${broken}:/usr/bin:/bin` }, arch: 'arm64', glibc: glibc('2.39') })
+  check("a llama-server the loader refuses (Ubuntu 24.04 as pulled) is named with the loader's own line, the library's name whole", unstartable === undefined || (unstartable.status === 'warn' && unstartable.evidence === `${join(broken, 'llama-server')} does not start on this machine (${loaderLine})` && unstartable.fix === `/model installs release ${tag}`), JSON.stringify(unstartable))
+  const untouched = fakeWorld('engine-health-untouched')
+  const never = await row({ env: { ...untouched.env, PATH: '/usr/bin:/bin' }, home: untouched.home, platform: 'linux', arch: 'x64', drivers: noCard, glibc: glibc('2.39'), served: [] })
+  check('on a machine where nothing was pulled for the engine the absence is a fact and never a warning: no hosted-only session is put at caution by it', never.status === 'info' && never.evidence === 'llama.cpp is not installed' && never.fix === `/model installs release ${tag}`, JSON.stringify(never))
+  const { helperModelHealthChecks, localEngineHealthChecks } = await import('../../src/platform/health/healthReport.js')
+  const mounted = await localEngineHealthChecks()
+  check("health mounts it as one row, Mercury's engine, beside the helper's", mounted.length === 1 && mounted[0]!.id === 'local-engine' && mounted[0]!.label === "Mercury's engine" && typeof helperModelHealthChecks === 'function', JSON.stringify(mounted.map(spec => [spec.id, spec.label])))
+}
+
 for (const s of [helper2b.server, session4b.server]) s.close()
 await finish()

@@ -4,7 +4,7 @@ import { getEngineModel, getUserSpecifiedModelSetting } from '../../../models/ca
 import { computedDefault, mostRecentSignInFamily } from '../../../models/catalogue/computedDefault.js'
 import { signInStandIn } from '../../../models/sign-in/slot/reach.js'
 import { LOCAL_SETUP_WORDS } from '../../../models/roads/local/localAccounts.js'
-import { helperModelHealthChecks, unresolvedDefaultRow, type CheckSpec } from '../healthReport.js'
+import { helperModelHealthChecks, localEngineHealthChecks, unresolvedDefaultRow, type CheckSpec } from '../healthReport.js'
 import { passedOver } from '../../errors/passedOver.js'
 
 const PROVIDER_AUTH_PRESENTATION: Record<string, { label: string; signIn: string }> = {
@@ -347,6 +347,6 @@ function signInStandInChecks(): CheckSpec[] {
 }
 
 export async function authChecks(): Promise<CheckSpec[]> {
-  const helperChecks = await helperModelHealthChecks()
-  return [...providerAuthChecks(), ...signInStandInChecks(), ...providerUsageChecks(), ...helperChecks, providerSlotsCheck(), modelListsCheck(), webSearchDoorCheck(), extraCaCertsCheck()]
+  const [engineChecks, helperChecks] = await Promise.all([localEngineHealthChecks(), helperModelHealthChecks()])
+  return [...providerAuthChecks(), ...signInStandInChecks(), ...providerUsageChecks(), ...engineChecks, ...helperChecks, providerSlotsCheck(), modelListsCheck(), webSearchDoorCheck(), extraCaCertsCheck()]
 }
