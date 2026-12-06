@@ -16,7 +16,7 @@ export const GGUF_LAZY_TENSOR = 'per_layer_token_embd'
 export const GGUF_DRAFT_HEAD_TENSOR = /\.nextn\.eh_proj\.weight$/
 export const GGUF_DRAFT: { readonly depth: number; readonly cache: GgufCacheType; readonly ubatch: number } = { depth: 2, cache: 'q4_0', ubatch: 64 }
 
-export interface GgufMachine { limitBytes: number; source: string }
+export interface GgufMachine { limitBytes: number; source: string; system?: true }
 interface GgufRoom { projector?: 'cpu'; ubatch?: number; depth?: number }
 const NO_ROOM: GgufRoom = {}
 export interface GgufLine extends GgufRoom { window: number; cache: GgufCacheType; draft: boolean }
@@ -95,13 +95,10 @@ export function ggufFitRowWords(fit: GgufFit): string {
 }
 
 export async function readGgufMachine(platform: NodeJS.Platform, totalBytes: number, io: AcceleratorIo = {}): Promise<GgufMachine> {
-  if (platform === 'darwin' || platform === 'linux') {
-    const truth = await readAcceleratorTruth({ ...io, platform, ramBytes: totalBytes })
-    if (truth.usableSource === 'metal') return { limitBytes: truth.usableBytes, source: "Metal's working set" }
-    if (truth.usableSource === 'wired-limit') return { limitBytes: truth.usableBytes, source: 'iogpu.wired_limit_mb' }
-    if (truth.usableSource === 'cuda') return { limitBytes: truth.usableBytes, source: `${truth.chip}'s memory` }
-  }
-  if (platform !== 'darwin') return { limitBytes: totalBytes, source: 'total memory (no GPU reading)' }
+  if (platform !== 'darwin') return { limitBytes: totalBytes, source: 'total memory', system: true }
+  const truth = await readAcceleratorTruth({ ...io, platform, ramBytes: totalBytes })
+  if (truth.usableSource === 'metal') return { limitBytes: truth.usableBytes, source: "Metal's working set" }
+  if (truth.usableSource === 'wired-limit') return { limitBytes: truth.usableBytes, source: 'iogpu.wired_limit_mb' }
   const today = defaultMachineTruth(platform, totalBytes)
   return { limitBytes: today.usableMemoryBytes, source: today.usableSource }
 }

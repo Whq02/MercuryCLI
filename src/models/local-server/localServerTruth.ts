@@ -11,6 +11,7 @@ import { kvGeometryOf, type KvGeometry } from './localServerMemory.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { posixProcessTableSupported } from '../../platform/host-os/processes.js'
+import { ollamaFixedPlaces } from '../../platform/host-os/vendors.js'
 import { createSignal } from '../../platform/async/signal.js'
 
 export type { LocalServerKind }
@@ -517,7 +518,7 @@ async function readLaunchForm(io: Io, kind: LocalServerKind | undefined, serverP
           : 'launch agent: the environment is written into its EnvironmentVariables and the agent is restarted',
       }
     }
-    if (io.pathExists('/Applications/Ollama.app') || io.pathExists(join(io.home, 'Applications', 'Ollama.app'))) return readAppForm(io)
+    if (ollamaFixedPlaces(io.env, io.home, io.platform).apps.some(app => io.pathExists(app))) return readAppForm(io)
     return { kind: 'unknown', note: 'no launch agent or app found: set the variables where ollama serve is started' }
   }
   if (io.platform === 'linux') {

@@ -80,7 +80,7 @@ try {
   check('one Bank entry of a recipe this release does not have leaves the registry readable: the folder, the banked 4B and the entry by its own folder and size', banked === JSON.stringify({ folder: BANK, recipes: [recipe4b.id], unserved: [{ key: left.key, name: leftName, path: left.entry.path, bytes: left.entry.bytes }] }), banked)
   const fourB = helper.helperModelChoices({ usable: 36 * GIB, session: null, twoBOnDisk: false }).find(choice => choice.size === '4b')
   check('the helper still finds the banked 4B', fourB?.available === true && fourB.label === '4B (llama.cpp)', JSON.stringify(fourB))
-  const setupBank = await readSetupBank({ line: '', machine: { limitBytes: 36 * GIB, source: 'the proof' }, engines: [], ollama: false }, { home: HOME, cwd: HOME, totalMemoryBytes: 48 * GIB })
+  const setupBank = await readSetupBank({ line: '', machine: { limitBytes: 36 * GIB, source: 'the proof' }, engines: [], fetches: false, ollama: false }, { home: HOME, cwd: HOME, totalMemoryBytes: 48 * GIB })
   const setupRows = setupBank.rows.filter(row => row.action !== true)
   check('/localsetup’s Bank group opens and lists what it can serve: the 4B, and not the entry it cannot', setupRows.length === 1 && setupRows[0]!.id === 'bank:' + recipe4b.id && !setupRows.some(row => row.name.includes(leftName)), JSON.stringify({ status: setupBank.heading.status, rows: setupRows.map(row => [row.id, row.name]) }))
 

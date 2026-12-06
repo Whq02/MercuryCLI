@@ -5,6 +5,7 @@ import { hubFileUrl, readGgufHeader } from '../hosting/ggufHeader.js'
 import type { HfHubOptions } from '../hosting/hfRecipes.js'
 import { askLlamaProjection, keepLlamaProjection, llamaProjectionKey, llamaProjectionsFile, readLlamaProjections, type LlamaProjection } from '../local-engine/server/projection.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { hostOsFamily } from '../../platform/host-os/programs.js'
 import { GGUF_ROOM, ggufOptionOf, ggufProjectedFit, type GgufLine } from './ggufFit.js'
 import { ggufCarriesDraftHead, ggufShardPaths, ggufSized, type GgufModel } from './ggufModels.js'
 import { ggufServerArgs, type GgufServerIo } from './ggufServer.js'
@@ -69,7 +70,7 @@ export async function stubGgufModel(model: GgufModel, repo: string, revision: st
   const holed = async (path: string, head: Uint8Array, bytes: number): Promise<boolean> => {
     mkdirSync(dirname(path), { recursive: true })
     writeFileSync(path, head)
-    if (io.platform === 'win32' && (await io.exec('fsutil', ['sparse', 'setflag', path], { timeoutMs: 5000 })).rc !== 0) return false
+    if (hostOsFamily(io.platform) === 'windows' && (await io.exec('fsutil', ['sparse', 'setflag', path], { timeoutMs: 5000 })).rc !== 0) return false
     truncateSync(path, Math.max(bytes, head.length))
     return statSync(path).blocks * 512 <= head.length + HOLE_SLACK_BYTES
   }

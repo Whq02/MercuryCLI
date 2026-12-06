@@ -11,12 +11,14 @@ import { cappedLocalWindowFit } from '../roads/local/localWindow.js'
 import { gibWords, kvGeometryOf, tokensWords } from '../local-server/localServerMemory.js'
 import { defaultMachineTruth } from '../local-server/localServerTruth.js'
 import { errorMessage, isENOENT } from '../../platform/errors/errors.js'
-import { GGUF_CACHE_WORDS, GGUF_DRAFT_HEAD_TENSOR, GGUF_LARGEST_FIRST, ggufFitRowWords, type GgufFit, type GgufFitOption, type GgufHeader } from './ggufFit.js'
+import { mapWithConcurrency } from '../../platform/async/concurrency.js'
+import { GGUF_CACHE_WORDS, GGUF_DRAFT_HEAD_TENSOR, GGUF_LARGEST_FIRST, GGUF_LAZY_TENSOR, ggufFitRowWords, type GgufFit, type GgufFitOption, type GgufHeader } from './ggufFit.js'
 
 export interface GgufModel { recipe: HostRecipe; header?: GgufHeader; headers?: GgufHeader[]; fit?: LocalWindowFit; derived?: GgufFit; today?: GgufFitOption; folder?: string; words: string; error?: string }
 interface GgufPlan { window: number; cache: string; fits: boolean; needBytes: number; takesBytes: number }
 export interface GgufSizing { machineBytes: number; platform: NodeJS.Platform }
 export const GGUF_PROJECTOR = /(^|\/)mmproj[^/]*\.gguf$/i
+const HUB_HEADER_READS = 6
 export const ggufModelName = (recipe: HostRecipe): string => basename(recipe.weightFile!).replace(/-00001-of-\d{5}\.gguf$/i, '').replace(/\.gguf$/i, '')
 export function ggufRowName(recipe: HostRecipe): string {
   const name = ggufModelName(recipe)
@@ -42,6 +44,7 @@ export function ggufDraftHeadOnly(headers: readonly GgufHeader[]): boolean {
   return typeof nextn === 'number' && nextn > 0 && headers.every(header => !header.tensors.some(name => name.startsWith('blk.0.')))
 }
 
+export const ggufLazyOnCpu = (headers: readonly GgufHeader[], flags: ReadonlySet<string>): boolean => flags.has('--override-tensor') && headers.some(header => header.tensors.some(name => name.startsWith(GGUF_LAZY_TENSOR + '.')))
 export const ggufCarriesDraftHead = (model: GgufModel): boolean => model.header?.tensors.some(name => GGUF_DRAFT_HEAD_TENSOR.test(name)) === true
 export const ggufLargestFirst = (model: GgufModel): boolean => model.header?.architecture !== undefined && GGUF_LARGEST_FIRST.includes(model.header.architecture)
 export const ggufSizeWords = (recipe: HostRecipe): string => bytesWords(recipe.weightsGb * 1e9)
@@ -182,11 +185,11 @@ export async function listGgufModels(repo: string, options: HfHubOptions & GgufS
   const groups = ggufQuantGroups(tree.files, true)
   if (!groups.length) throw new Error('This repository has no complete GGUF model. Choose a GGUF repository.')
   if (tree.revision === undefined) throw new Error(`Hugging Face did not say which revision of ${repo} it lists. Search for it again.`)
-  const models: GgufModel[] = []
-  for (const group of groups.sort((a, b) => b.bytes - a.bytes)) {
+  const revision = tree.revision
+  const models = await mapWithConcurrency(groups.sort((a, b) => b.bytes - a.bytes), HUB_HEADER_READS, group => {
     options.signal?.throwIfAborted()
-    const recipe = ggufLocalRecipe(repo, tree.revision, group.quant, group.files, options.machineBytes)
-    models.push(await hubGgufModel(repo, tree.revision, projectors.length === 1 ? withProjector(recipe, projectors[0]!) : recipe, options))
-  }
-  return { models, projectors, revision: tree.revision }
+    const recipe = ggufLocalRecipe(repo, revision, group.quant, group.files, options.machineBytes)
+    return hubGgufModel(repo, revision, projectors.length === 1 ? withProjector(recipe, projectors[0]!) : recipe, options)
+  })
+  return { models, projectors, revision }
 }

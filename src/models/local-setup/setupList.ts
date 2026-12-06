@@ -17,7 +17,8 @@ import type { GgufPick, GgufSetupIo } from './ggufRoad.js'
 import { availableGgufMemory, GGUF_IDLE_SECONDS } from './ggufServer.js'
 import { ggufServiceOf, rememberedServers, rememberServerAddress } from './ggufServers.js'
 import { sizeGgufModel } from './ggufSizing.js'
-import { LLAMA_ENGINE_WHERE_WORDS, llamaEngineCandidates, llamaEngineFor, type LlamaEngine } from './llamaEngine.js'
+import { pickLlamaRelease } from '../local-engine/server/llama.js'
+import { llamaDevice, llamaEngineCandidates, llamaEngineFor, llamaEngineName, llamaJudgedBuild, llamaPinLoads, llamaSizeLimit, type LlamaEngine } from './llamaEngine.js'
 import { findOllamaInstall } from './setupInstall.js'
 import { resolveSetupIo } from './setupIo.js'
 
@@ -42,7 +43,7 @@ export type SetupAct =
 export interface SetupRow { id: string; group: SetupGroup; name: string; size: string; state: string; ctx: string; enter: string; dim: boolean; tag: string; action?: true; act: SetupAct; selects?: readonly string[]; foundBy?: string }
 interface SetupHeading { group: SetupGroup; status: string; act?: { value: string; words: string } }
 export interface SetupGroupRead { heading: SetupHeading; rows: SetupRow[] }
-export interface SetupMachine { line: string; machine: GgufMachine; engines: LlamaEngine[]; ollama: boolean }
+export interface SetupMachine { line: string; machine: GgufMachine; engines: LlamaEngine[]; fetches: boolean; ollama: boolean }
 
 const place = (platform: NodeJS.Platform): string => ({ darwin: 'THIS MAC', windows: 'THIS PC', linux: 'THIS MACHINE' })[hostOsFamily(platform)]
 const hostOf = (root: string): string => root.replace(/^https?:\/\//, '')
@@ -55,10 +56,11 @@ export async function readSetupMachine(seam: GgufSetupIo = {}): Promise<SetupMac
   const machine = seam.machine ?? (await readGgufMachine(io.platform, io.totalMemoryBytes))
   const engines = await llamaEngineCandidates(seam)
   const ollama = await findOllamaInstall(seam)
-  const best = [...engines].sort((a, b) => (b.build ?? 0) - (a.build ?? 0))[0]
-  const engineWords = best === undefined ? 'no llama.cpp' : `llama.cpp ${best.build !== undefined ? 'b' + best.build : (best.commit ?? '').slice(0, 7)} (${LLAMA_ENGINE_WHERE_WORDS[best.where]})`
-  const line = [place(io.platform), gibWords(io.totalMemoryBytes), `${gibWords(machine.limitBytes)} for models`, `${gibWords(available)} free now`, engineWords, ollama.found === 'none' ? 'Ollama not installed' : 'Ollama installed'].join(' · ')
-  return { line, machine, engines, ollama: ollama.found !== 'none' }
+  const best = engines.filter(engine => engine.unstartable === undefined).sort((a, b) => (llamaJudgedBuild(b) ?? 0) - (llamaJudgedBuild(a) ?? 0))[0]
+  const fetches = best === undefined && (seam.release ?? (await pickLlamaRelease({ platform: io.platform }))).asset !== undefined
+  const engineWords = best === undefined ? 'no llama.cpp' : llamaEngineName(best)
+  const line = [place(io.platform), gibWords(io.totalMemoryBytes), `${gibWords((llamaDevice(machine, best) ?? machine).limitBytes)} for models`, `${gibWords(available)} free now`, engineWords, ollama.found === 'none' ? 'Ollama not installed' : 'Ollama installed'].join(' · ')
+  return { line, machine, engines, fetches, ollama: ollama.found !== 'none' }
 }
 
 const sizing = (io: { totalMemoryBytes: number; platform: NodeJS.Platform }): GgufSizing => ({ machineBytes: io.totalMemoryBytes, platform: io.platform })
@@ -67,8 +69,9 @@ function ggufRow(id: string, group: SetupGroup, model: GgufModel, act: SetupAct,
   if (ggufDraftHeadOnly(model.headers ?? [])) return undefined
   const name = ggufRowName(model.recipe)
   const sized = ggufFitWords(model)
-  const tooLarge = sized === undefined ? ggufTooLargeWords(model.recipe, setup.machine.limitBytes) : undefined
-  const state = model.error ?? sized ?? tooLarge ?? (llamaEngineFor(setup.engines, model.headers ?? []).known !== undefined ? SETUP_UNSIZED_WORDS : SETUP_NO_ENGINE_WORDS)
+  const limit = llamaSizeLimit(setup.machine, llamaEngineFor(setup.engines, model.headers ?? []).known?.engine, model.headers ?? [])
+  const tooLarge = sized === undefined && limit !== undefined ? ggufTooLargeWords(model.recipe, limit) : undefined
+  const state = model.error ?? sized ?? tooLarge ?? (setup.fetches && llamaPinLoads(model.headers ?? []) ? SETUP_NO_ENGINE_WORDS : SETUP_UNSIZED_WORDS)
   const fits = model.error === undefined && tooLarge === undefined && (sized === undefined || ggufChoices(model).length > 0)
   const window = sized !== undefined && fits ? ggufPlanOf(model)!.window : undefined
   return { id, group, name, size: ggufSizeWords(model.recipe), state, ctx: window !== undefined ? `${ggufWindowWords(window)} ctx` : '', enter: fits ? enter : SETUP_WHY_WORDS, dim: !fits, tag: `${name} · ${model.words}`, act: fits ? act : { kind: 'none', words: `${name}: ${state}` } }
@@ -105,7 +108,7 @@ export async function readSetupBank(setup: SetupMachine, seam: GgufSetupIo = {})
     try {
       const model = await folderGgufModel(recipe, directory, sizing(io), io.signal)
       const engine = llamaEngineFor(setup.engines, model.headers ?? []).known?.engine
-      return engine === undefined ? model : await sizeGgufModel(model, folder, engine, setup.machine.limitBytes, seam, 'kept')
+      return engine === undefined ? model : await sizeGgufModel(model, folder, engine, llamaDevice(setup.machine, engine).limitBytes, seam, 'kept')
     } catch (error) {
       io.signal?.throwIfAborted()
       return failedModel(recipe, error)
@@ -155,10 +158,14 @@ const hubFailed = (words: string): string => {
   return token.state === 'unread' ? `${words} · ${huggingFaceTokenUnreadNote(token.error)}` : words
 }
 
+const HUB_CHAT_PIPELINES: ReadonlySet<string> = new Set(['text-generation', 'image-text-to-text', 'any-to-any'])
 const searchRow: SetupRow = { id: 'hub:search', group: 'hub', name: SETUP_SEARCH_WORDS, size: '', state: '', ctx: '', enter: 'search', dim: false, tag: SETUP_SEARCH_WORDS, action: true, act: { kind: 'search' } }
 
+export function setupHubReading(text: string): SetupGroupRead {
+  return { heading: { group: 'hub', status: SETUP_READING_WORDS }, rows: [{ ...searchRow, foundBy: text }] }
+}
+
 export async function readSetupHub(setup: SetupMachine, seam: GgufSetupIo = {}): Promise<SetupGroupRead> {
-  const io = resolveSetupIo(seam)
   const token = huggingFaceTokenRead()
   const signedIn = token.state === 'ok' ? 'signed in' : token.state === 'unread' ? huggingFaceTokenUnreadWords(token.error) : 'not signed in'
   const { models, said } = await pinnedSuggestions(setup, seam)
@@ -181,9 +188,9 @@ export async function searchSetupHub(query: string, setup: SetupMachine, seam: G
       return { heading: { group: 'hub', status: `${text}: ${hubFailed(error instanceof Error ? error.message : String(error))}` }, rows: [searched] }
     }
   }
-  const found = await searchHuggingFace(text, options)
+  const found = await searchHuggingFace(text, { ...options, gguf: true })
   if (found.state === 'offline') return { heading: { group: 'hub', status: hubFailed(found.words) }, rows: [searched] }
-  const rows = found.models.filter(model => model.files.some(file => /\.gguf$/i.test(file)) || /gguf/i.test(model.id)).map((model): SetupRow => ({ id: `repo:${model.id}`, group: 'hub', name: model.id, size: '', state: `${model.downloads.toLocaleString('en-US')} downloads`, ctx: '', enter: 'list', dim: false, tag: `${model.id} · ↵ lists its GGUF files`, act: { kind: 'repo', repo: model.id }, foundBy: text }))
+  const rows = found.models.filter(model => (model.pipeline === undefined || HUB_CHAT_PIPELINES.has(model.pipeline)) && (model.files.some(file => /\.gguf$/i.test(file)) || /gguf/i.test(model.id))).map((model): SetupRow => ({ id: `repo:${model.id}`, group: 'hub', name: model.id, size: '', state: `${model.downloads.toLocaleString('en-US')} downloads`, ctx: '', enter: 'list', dim: false, tag: `${model.id} · ↵ lists its GGUF files`, act: { kind: 'repo', repo: model.id }, foundBy: text }))
   return { heading: { group: 'hub', status: `${rows.length} repositor${rows.length === 1 ? 'y' : 'ies'} for "${text}"` }, rows: rows.length > 0 ? rows : [searched] }
 }
 

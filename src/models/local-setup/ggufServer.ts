@@ -9,7 +9,7 @@ import type { ServiceSpec } from '../../tools/engines/project-services/contracts
 import { probeLlamaCpp } from '../roads/local/localDiscovery.js'
 import type { OwnerKey } from '../../engine/run-owner/ownerKey.js'
 import { GGUF_DRAFT, GGUF_LAZY_TENSOR, type GgufLine } from './ggufFit.js'
-import { ggufCarriesDraftHead, ggufDefaultChoice, ggufLargestFirst, ggufModelName, ggufPlanOf, type GgufChoice, type GgufModel } from './ggufModels.js'
+import { ggufCarriesDraftHead, ggufDefaultChoice, ggufLargestFirst, ggufLazyOnCpu, ggufModelName, ggufPlanOf, type GgufChoice, type GgufModel } from './ggufModels.js'
 import { forgetGgufServer, ggufServiceOf, rememberGgufServer } from './ggufServers.js'
 import { llamaEngineCandidates, llamaServerPaths, type LlamaEngine } from './llamaEngine.js'
 import { resolveSetupIo } from './setupIo.js'
@@ -57,7 +57,7 @@ export function ggufServerArgs(model: GgufModel, directory: string, port: number
   const asBefore = today && ggufLargestFirst(model)
   const drafted = !today && line.draft
   const draft = drafted || (today && ggufCarriesDraftHead(model))
-  const lazy = !today && (model.headers ?? []).some(header => header.tensors.some(name => name.startsWith(GGUF_LAZY_TENSOR + '.'))) && flags.has('--override-tensor')
+  const lazy = !today && ggufLazyOnCpu(model.headers ?? [], flags)
   return [
     ...serverArgs,
     '--model', join(directory, model.recipe.weightFile!),

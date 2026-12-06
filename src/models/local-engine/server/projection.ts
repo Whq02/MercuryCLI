@@ -67,9 +67,13 @@ export function parseLlamaProjection(text: string): LlamaProjection | undefined 
   }
 }
 
+export function llamaCardKeptBytes(totalBytes: number): number {
+  return Math.min(FIT_TARGET_BYTES, Math.round(totalBytes / CARD_KEPT_SHARE))
+}
+
 export function llamaProjectionNeeds(projection: LlamaProjection): { needBytes: number; limitBytes: number } {
   if (projection.memory === 'shared') return { needBytes: projection.projectedBytes + projection.targetBytes, limitBytes: projection.freeBytes }
-  if (projection.memory === 'own') return { needBytes: projection.projectedBytes + Math.max(0, projection.targetBytes - FIT_TARGET_BYTES) + Math.min(projection.totalBytes / CARD_KEPT_SHARE, FIT_TARGET_BYTES), limitBytes: projection.totalBytes }
+  if (projection.memory === 'own') return { needBytes: projection.projectedBytes + Math.max(0, projection.targetBytes - FIT_TARGET_BYTES) + llamaCardKeptBytes(projection.totalBytes), limitBytes: projection.totalBytes }
   return { needBytes: projection.projectedBytes, limitBytes: projection.totalBytes }
 }
 

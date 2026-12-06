@@ -7,13 +7,16 @@ keys move, Enter acts on the row under the cursor, `→` and `←` fold a group,
 typing searches. Escape clears a search, then keeps your current model and
 closes.
 
-The line above the groups is this machine: its memory, the share models may use
-(on a Mac, Metal's working-set limit; on Linux with an NVIDIA GPU, that GPU's
-memory; elsewhere, all of it), what is free now, the newest llama.cpp found and
-whether Ollama is installed. A fit Mercury works out from the file is measured
-against that share; the other fits keep the share they had before (three
-quarters of a Mac's memory). What is free at the moment never changes a fit,
-and a row that does not fit says what it was measured against.
+The line above the groups is this machine: its memory, the share models may use,
+what is free now, the newest llama.cpp found and whether Ollama is installed.
+On a Mac the share is Metal's working-set limit. Elsewhere it is the memory of
+the device the llama.cpp found serves on, by that llama.cpp's own list of
+devices: a graphics card less a tenth of its memory (1 GiB at most), or all the
+memory where it lists no card or no llama.cpp is found. A file larger than that
+share reads `does not fit` before anything is asked. Off the Mac, no file is
+refused for its size until a llama.cpp is found, and a file that llama.cpp
+keeps partly off a card is left for it to answer. A row that does not fit says
+what it needs and what it was measured against.
 
 - **RUNNING HERE**: models a server on this machine is serving now. Enter on a
   row proves it with one turn and selects it; on a server `/localsetup` started,
@@ -27,8 +30,10 @@ and a row that does not fit says what it was measured against.
   lives; `/llmhost` uses the same Bank, so its list moves with it.
 - **HUGGING FACE**: pinned GGUF models that fit this machine, and a search. Type
   a repository id such as `author/model-GGUF` to list its files, or a name to
-  find repositories. `/localsetup author/model-GGUF` opens with that search. If
-  Hugging Face does not answer, the heading says so.
+  find repositories. `/localsetup author/model-GGUF` opens with that search.
+  While a search is out the heading reads `reading…`; a repository's files can
+  take ten seconds or more, since each file's header is read. If Hugging Face
+  does not answer, the heading says so.
 - **OLLAMA**: models on the Ollama server. Enter on the heading runs Ollama's
   own steps (below).
 - **A SERVER ALREADY RUNNING**: Enter, then type a server's address. Mercury
@@ -48,7 +53,9 @@ there is a real choice:
 - **the model**: a Bank model is checked against the Bank's checksums. A
   Hugging Face pick whose files are already under the Bank folder is checked
   against Hugging Face's sha256 and registered with no second download. Otherwise
-  the pull asks first, with its size and the Bank folder.
+  the pull asks first, with its size and the Bank folder; before it asks, the
+  llama.cpp chosen is asked about the file from its header alone, so a file
+  that does not fit says so with nothing downloaded.
 - **the engine**: the first llama.cpp that knows the file's architecture and
   pre-tokenizer, looked for in this order: a `llama-server` you named, Mercury's
   own folder (`~/.local/share/mercury-host/runtime/llama.cpp`), `PATH`, then
@@ -64,26 +71,34 @@ there is a real choice:
   build instead. The build named is the first tagged llama.cpp release that
   holds the name; a build made between two release tags is judged by the later
   one, so it can be called too old when it already knows the name.
-- **the window**: for `qwen4exp` files, on whichever llama.cpp loads them,
-  Mercury works the fit out from the file itself: the weights, both attention
-  caches, the recurrent state, the compute buffer and the vision projector, with
-  1 GiB to spare. The model gets the window it was trained for when the machine
-  can hold it, with an 8-bit or 4-bit cache where full precision does not fit,
-  and the line says which; smaller windows are offered beside it. Other files
-  keep the largest fitting 32k, 64k or 128k rung (256k only when you pin it in
-  `/config`), and the row says the larger windows are worked out for `qwen4exp`
-  only.
+- **the window**: for every architecture, the llama.cpp chosen says what each
+  line needs: the window the model was trained for and the powers of two under
+  it down to 32k, at full precision, with an 8-bit cache and with a 4-bit
+  cache. The lines that fit are offered, and each says what it takes of the
+  share for models. A `qwen4exp` file opens on its largest window, with the
+  line it had before last; any other file opens on the line it had before (the
+  largest fitting 32k, 64k or 128k rung at full precision; 256k only when you
+  pin it in `/config`), with the larger windows under it. Where only one line
+  fits, it is taken without a question. The answers are kept in
+  `local-setup/fit-projections.json` in Mercury's config home, by file,
+  llama.cpp and device: the list asks nothing, shows the fit of a row already
+  answered, and reads `↵ works out what fits` on the others
+  (`↵ fetches llama.cpp, then works out what fits` where no llama.cpp is found
+  and a release exists for the machine). A llama.cpp that gives no such answer
+  leaves the file on the line it had before.
 - **start it**: the server listens only on `127.0.0.1:8080`, and an occupied
   port is not replaced. When less memory is free than the window needs, the
   line says how much it needs and how much is free, and the start goes on while
-  the system makes room from other apps. When the engine's `--help` lists the
-  flags, the server sleeps after 15 minutes idle and gives its memory back, and
-  starts with the sampling the file's own keys give. A model's draft head is
-  loaded only where the fit holds it. If llama.cpp answers "Compute error",
-  Mercury stops the server it started and starts it again after 20, 40 and 60
-  seconds. If it still fails, the line says what the window you picked needs
-  and that memory must be freed for it, and names the next smaller window for
-  you to choose; nothing starts a smaller window on its own.
+  the system makes room from other apps; a llama.cpp that serves on a graphics
+  card is not held against the machine's free memory. When the engine's
+  `--help` lists the flags, the server sleeps after 15 minutes idle and gives
+  its memory back, and starts with the sampling the file's own keys give. A
+  model's draft head is loaded only where the fit holds it. If llama.cpp
+  answers "Compute error", Mercury stops the server it started and starts it
+  again after 20, 40 and 60 seconds. If it still fails, the line says what the
+  window you picked needs and that memory must be freed for it, and names the
+  next smaller window for you to choose; nothing starts a smaller window on its
+  own.
 - **prove it**: one turn that reads `notes.txt` with a tool. A model that
   answers without calling the tool stays selectable, and the line says Mercury's
   tools may not work with it. The model is then selected as
@@ -128,7 +143,9 @@ the model picker's `w` key. Ollama retains its own model store and server
 settings. A server started through the Ollama path remains running after the
 dialog closes.
 
-`MERCURY_LOCAL_PROBE_TARGETS` controls discovery; `none` disables it. A custom
+`MERCURY_LOCAL_PROBE_TARGETS` controls discovery; `none` disables it. While it
+is set, `/localsetup` does not reach Hugging Face: the group reads
+`Hugging Face search is off while MERCURY_LOCAL_PROBE_TARGETS is set`. A custom
 probe list must include the GGUF server to rediscover it after setup. Without
 a custom list, Mercury remembers servers started by `/localsetup` and the
 addresses you typed. Discovery shows a model only while its server answers.
@@ -233,6 +250,9 @@ cold-starts a helper server.
   The 2B and the 4B run on a separate server process, so helper calls never
   evict the main session's prompt cache.
 
+A size the machine cannot hold reads `does not fit` and is offered no pull or
+install.
+
 Choosing a size in `/config` only writes the setting; until the helper serves,
 the line under the row reads `starts with the next small job` with the size's
 memory estimate (`~5.0 GiB · an estimate` for the 2B) ahead of the jobs line.
@@ -261,7 +281,10 @@ When a helper model is enabled, `/health` adds a `Helper model` row
 (`helper-model`): the chosen helper, its server address or
 `starting when first needed`, and
 `titles and summaries ✓ · the judge ✓ · compaction ✗ · a small model can drop details`
-(or `warn` with fix `/config → Helper model` when unavailable).
+(or `warn` with fix `/config → Helper model` when unavailable). A start the
+engine refused is kept beside the helper's record
+(`local-engine/helper-failure.json`) while the session that met it runs, so the
+row gives the refusal in every window until a start succeeds.
 
 ## The local prompt profile
 

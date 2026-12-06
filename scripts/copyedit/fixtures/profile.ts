@@ -396,7 +396,7 @@ for (const step of JSON.parse(process.argv[2]!) as Step[]) {
   }
   if (step.op === 'localsetup') {
     const { readSetupBank } = await import('../../../src/models/local-setup/setupList.ts')
-    const read = await readSetupBank({ line: '', machine: { limitBytes: 36 * 1024 ** 3, source: 'the proof' }, engines: [], ollama: false }, { home: homedir(), cwd: homedir(), totalMemoryBytes: 48 * 1024 ** 3 })
+    const read = await readSetupBank({ line: '', machine: { limitBytes: 36 * 1024 ** 3, source: 'the proof' }, engines: [], fetches: false, ollama: false }, { home: homedir(), cwd: homedir(), totalMemoryBytes: 48 * 1024 ** 3 })
     out.push({ offered: read.rows.filter(row => row.action !== true).map(row => row.tag), ending: read.heading.status })
   }
   if (step.op === 'planted') {

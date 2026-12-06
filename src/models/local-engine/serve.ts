@@ -77,6 +77,10 @@ function recordFile(io: RoleIo = {}): string {
   return io.helperFile ?? join(dirname(served), ENGINE_RECORD_FILES.helper)
 }
 
+export function helperFailureFile(io: Pick<RoleIo, 'servedFile' | 'helperFile'> = {}): string {
+  return join(dirname(recordFile({ ...io, role: 'helper' })), 'helper-failure.json')
+}
+
 function readServedRecordStrict(io: RoleIo = {}): EngineServedRecord | null {
   let text: string
   try {

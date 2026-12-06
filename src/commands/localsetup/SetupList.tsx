@@ -6,7 +6,7 @@ import { MercuryModelPicker, type ModelChoice } from '../model/picker/MercuryMod
 import type { PickerColumns, ProviderHeading } from '../../models/facts/modelPickerGroups.js'
 import type { GgufSetupIo } from '../../models/local-setup/ggufRoad.js'
 import { resolveSetupIo } from '../../models/local-setup/setupIo.js'
-import { readSetupAddresses, readSetupBank, readSetupHub, readSetupMachine, readSetupOllama, readSetupRunning, searchSetupHub, SETUP_GROUP_NAMES, SETUP_READING_WORDS, SETUP_GROUPS, type SetupAct, type SetupGroup, type SetupGroupRead, type SetupMachine, type SetupRow } from '../../models/local-setup/setupList.js'
+import { readSetupAddresses, readSetupBank, readSetupHub, readSetupMachine, readSetupOllama, readSetupRunning, searchSetupHub, setupHubReading, SETUP_GROUP_NAMES, SETUP_READING_WORDS, SETUP_GROUPS, type SetupAct, type SetupGroup, type SetupGroupRead, type SetupMachine, type SetupRow } from '../../models/local-setup/setupList.js'
 
 const SETUP_LIST_WORDS = { search: 'type to search a model or a Hugging Face repository id', searching: 'searching Hugging Face…', open: 'serve', exit: 'esc keeps your model' }
 const SETUP_MACHINE_READING = 'reading this machine…'
@@ -70,6 +70,7 @@ export function SetupList({ io, width, rowBudget, onLegend, onLine, onPick, onCl
     search.text = asked
     const found = machine
     search.timer = startTimeout(() => {
+      put('hub', setupHubReading(asked))
       void (asked.length < 3 ? readSetupHub(found, io) : searchSetupHub(asked, found, io)).then(result => { if (searchRef.current.text === asked) put('hub', result) }, error => failed('hub', error))
     }, SEARCH_PAUSE_MS)
   }

@@ -1,3 +1,4 @@
+import { readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { totalmem } from 'node:os'
 import { getGlobalConfig, saveGlobalConfig } from '../../../platform/config/globalConfig.js'
@@ -17,6 +18,9 @@ import { ENGINE_WORDS, LLAMACPP_RELEASE, type GraphicsDrivers } from '../../loca
 import { ENGINE_BACKEND_WORDS, ENGINE_CHECKPOINTS, QWEN_2B_GGUF } from '../../local-engine/server/models.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
 import { isOneOf } from '../../../platform/primitives/isOneOf.js'
+import { isENOENT } from '../../../platform/errors/errors.js'
+import { pidAlive } from '../../../platform/processes/pidAlive.js'
+import { publishAtomicSync } from '../../../platform/substrate/fileStore.js'
 
 export type HelperModelSetting = 'off' | HelperModelSize
 
@@ -165,14 +169,16 @@ export function helperModelChoices(reads: { usable?: number; session?: LocalMode
   const engine = reads.engine ?? pinnedEngine ?? helperEngine
   if (engine?.found !== true) void refreshHelperEngine()
   const fit = (bytes: number): 'fits' | 'does not fit' => (bytes <= usable ? 'fits' : 'does not fit')
+  const twoBFit = fit(HELPER_2B_PROJECTED_BYTES)
+  const fourBFit = fit(HELPER_4B_PROJECTED_BYTES)
   const twoB: HelperModelChoice = {
     size: '2b',
     label: `2B (${ENGINE_WORDS})`,
     engine: 'mercury',
     memory: `~${gibWords(HELPER_2B_PROJECTED_BYTES)} · an estimate`,
-    fit: fit(HELPER_2B_PROJECTED_BYTES),
-    available: twoBOnDisk && engine?.found !== false && fit(HELPER_2B_PROJECTED_BYTES) === 'fits',
-    ...(!twoBOnDisk ? { reason: HELPER_2B_NOT_PULLED_REASON } : engine?.found === false && engine.reason !== undefined ? { reason: engine.reason } : {}),
+    fit: twoBFit,
+    available: twoBOnDisk && engine?.found !== false && twoBFit === 'fits',
+    ...(twoBFit !== 'fits' ? {} : !twoBOnDisk ? { reason: HELPER_2B_NOT_PULLED_REASON } : engine?.found === false && engine.reason !== undefined ? { reason: engine.reason } : {}),
     modelId: `${LOCAL_MODEL_PREFIX}${HELPER_2B_NAME}`,
   }
   const fourB: HelperModelChoice = {
@@ -180,13 +186,13 @@ export function helperModelChoices(reads: { usable?: number; session?: LocalMode
     label: '4B (llama.cpp)',
     engine: 'llamacpp',
     memory: `~${gibWords(HELPER_4B_PROJECTED_BYTES)} · an estimate`,
-    fit: fit(HELPER_4B_PROJECTED_BYTES),
-    available: has4b && fit(HELPER_4B_PROJECTED_BYTES) === 'fits',
-    ...(has4b ? {} : { reason: 'pull it first · /localsetup' }),
+    fit: fourBFit,
+    available: has4b && fourBFit === 'fits',
+    ...(has4b || fourBFit !== 'fits' ? {} : { reason: 'pull it first · /localsetup' }),
   }
   const sessionChoice: HelperModelChoice = session === undefined
     ? { size: 'session', label: 'the session\'s local model', available: false, reason: HELPER_NO_SESSION_LOCAL_REASON }
-    : { size: 'session', label: `${localModelName(session)} (${localServerName(session)})`, ...(session.server === 'mercury' || session.server === 'llamacpp' ? { engine: session.server } : {}), ...(session.servedBytes !== undefined ? { memory: `${gibWords(session.servedBytes)} in use` } : {}), available: true, modelId: `${LOCAL_MODEL_PREFIX}${session.id}` }
+    : { size: 'session', label: `${localModelName(session)} (${localServerName(session)})`, ...(session.server === 'mercury' || session.server === 'llamacpp' ? { engine: session.server } : {}), ...(session.servedBytes !== undefined && gibWords(session.servedBytes) !== gibWords(0) ? { memory: `${gibWords(session.servedBytes)} in use` } : {}), available: true, modelId: `${LOCAL_MODEL_PREFIX}${session.id}` }
   return [{ size: 'off', label: 'off', available: true }, twoB, fourB, sessionChoice]
 }
 
@@ -204,7 +210,37 @@ export function helperJobsWords(compaction: boolean): string {
 
 let helperProcess: { size: HelperModelSize; port: number; modelId: string; pid?: number; stop?: () => Promise<void> } | undefined
 let helperStarting: Promise<void> | undefined
-let helperFailure: string | undefined
+
+function helperFailureFile(): string {
+  const serve = require('../../local-engine/serve.js') as typeof import('../../local-engine/serve.js')
+  return serve.helperFailureFile(serveIo)
+}
+
+function readHelperFailure(size: HelperModelSize): string | undefined {
+  try {
+    const record = JSON.parse(readFileSync(helperFailureFile(), 'utf8')) as { reason?: unknown; size?: unknown; pid?: unknown } | null
+    return typeof record?.reason === 'string' && record.size === size && typeof record.pid === 'number' && pidAlive(record.pid) ? record.reason : undefined
+  } catch (error) {
+    if (!isENOENT(error)) passedOver(error)
+    return undefined
+  }
+}
+
+function writeHelperFailure(reason: string, size: HelperModelSize): void {
+  try {
+    publishAtomicSync(helperFailureFile(), JSON.stringify({ reason, size, pid: process.pid, at: new Date().toISOString() }) + '\n', { mode: 0o600 })
+  } catch (error) {
+    passedOver(error)
+  }
+}
+
+function clearHelperFailure(): void {
+  try {
+    rmSync(helperFailureFile(), { force: true })
+  } catch (error) {
+    passedOver(error)
+  }
+}
 
 function helperServing(size: HelperModelSize): LocalModelRecord | undefined {
   if (size === 'session') return sessionLocalRecord()
@@ -267,7 +303,8 @@ export async function readHelperHealth(): Promise<{ status: 'ok' | 'warn' | 'inf
   const choice = helperModelChoices().find(row => row.size === setting.size)
   if (choice === undefined) return undefined
   if (!choice.available) return { status: 'warn', evidence: `${helperChoiceWords(choice)} · not running`, fix: '/config → Helper model' }
-  if (helperFailure !== undefined) return { status: 'warn', evidence: `${choice.label} · ${helperFailure}`, fix: '/config → Helper model' }
+  const failure = readHelperFailure(setting.size)
+  if (failure !== undefined) return { status: 'warn', evidence: `${choice.label} · ${failure}`, fix: '/config → Helper model' }
   const snapshot = getCachedLocalDiscovery() ?? (await refreshLocalDiscovery())
   const state = readHelperModelState()
   const address = state.port !== undefined ? `127.0.0.1:${state.port}` : undefined
@@ -399,24 +436,26 @@ async function start4b(): Promise<void> {
 export async function ensureHelperServing(): Promise<void> {
   const setting = readHelperModelSetting()
   if (setting.size === 'off' || setting.size === 'session') return
-  if (helperServing(setting.size) !== undefined) return
+  const size = setting.size
+  if (helperServing(size) !== undefined) return
   if (helperStarting !== undefined) return helperStarting
   helperStarting = (async () => {
     try {
-      if (setting.size === '2b' && pinnedEngine === undefined) {
+      if (size === '2b' && pinnedEngine === undefined) {
         await refreshHelperEngine()
         if (helperEngine?.found === false) return
       }
-      if (setting.size === '4b' || !adopt2b()) {
-        if (setting.size === '2b') await start2b()
+      if (size === '4b' || !adopt2b()) {
+        if (size === '2b') await start2b()
         else await start4b()
         registerOwnerDisposer(processMainOwner(), HELPER_SERVICE_NAME, stopHelperServing)
       }
-      helperFailure = undefined
+      clearHelperFailure()
       await refreshLocalDiscovery({ force: true })
     } catch (error) {
-      helperFailure = error instanceof Error ? error.message : String(error)
-      logForDebugging(`helper model: ${helperFailure}`)
+      const reason = error instanceof Error ? error.message : String(error)
+      writeHelperFailure(reason, size)
+      logForDebugging(`helper model: ${reason}`)
     } finally {
       helperStarting = undefined
     }
@@ -432,6 +471,7 @@ export async function stopHelperServing(): Promise<void> {
     if (liveServiceChildren().some(child => child.pid === running.pid)) await running.stop()
   } else if (helperServedRecord()?.port === running.port) await helperSeam().stop(HELPER_2B_NAME)
   if (helperProcess === running) helperProcess = undefined
+  clearHelperFailure()
 }
 
 export function __pinHelperProcessForTest(started: typeof helperProcess): void {
@@ -442,6 +482,6 @@ export function __pinHelperProcessForTest(started: typeof helperProcess): void {
 export function __resetHelperForTest(): void {
   helperProcess = undefined
   helperStarting = undefined
-  helperFailure = undefined
+  clearHelperFailure()
   unregisterOwnerDisposer(processMainOwner(), HELPER_SERVICE_NAME)
 }

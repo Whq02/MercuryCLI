@@ -2106,10 +2106,12 @@ src/models/local-setup/ggufRoad.ts	waiting	process	module	load-time data; no loc
 src/models/local-setup/ggufServer.ts	GGUF_SAMPLING_FLAGS	process	module	load-time data; no local writer
 src/models/local-setup/ggufServers.ts	KINDS	process	module	load-time data; no local writer
 src/models/local-setup/llamaEngine.ts	LLAMA_ENGINE_WHERE_WORDS	process	module	load-time data; no local writer
+src/models/local-setup/llamaEngine.ts	LLAMA_PIN_BUILD	process	module	module definition evaluated once
 src/models/local-setup/llamaEngine.ts	read	process	module	process-wide cache of llama-server --version and --help reads, keyed by path, modification time and arguments
 src/models/local-setup/setupChoose.ts	SETUP_PULL_CANDIDATES	process	module	Load-time list with no local writer
 src/models/local-setup/setupInstall.ts	INSTALL_DOCS	process	module	Load-time list with no local writer
 src/models/local-setup/setupList.ts	ADDRESS_KINDS	process	module	load-time data; no local writer
+src/models/local-setup/setupList.ts	HUB_CHAT_PIPELINES	process	module	load-time lookup; no local writer
 src/models/local-setup/setupList.ts	SETUP_GROUPS	process	module	load-time data; no local writer
 src/models/local-setup/setupList.ts	SETUP_GROUP_NAMES	process	module	load-time data; no local writer
 src/models/local-setup/setupList.ts	searchRow	process	module	load-time data; no local writer
@@ -2332,7 +2334,6 @@ src/models/roads/local/helperModel.ts	HELPER_MODEL_SETTINGS	process	module	load-
 src/models/roads/local/helperModel.ts	helperEngine	process	module	last read of whether llama.cpp is on this machine and what the installer answers
 src/models/roads/local/helperModel.ts	helperEngineReading	process	module	single-flight promise for the llama.cpp read
 src/models/roads/local/helperModel.ts	helperEngineWorld	process	module	counter that parts one read of llama.cpp from the next after a test seam is re-pinned
-src/models/roads/local/helperModel.ts	helperFailure	process	module	last failure string of the helper server's start
 src/models/roads/local/helperModel.ts	helperProcess	process	module	process-wide handle to the helper model's server
 src/models/roads/local/helperModel.ts	helperStarting	process	module	single-flight promise deduplicating the helper server's start
 src/models/roads/local/helperModel.ts	pinnedEngine	test	module	test-only override of the llama.cpp read installed by __pinHelperEngineForTest

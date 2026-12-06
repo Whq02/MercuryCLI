@@ -212,7 +212,8 @@ console.log('\n── A6 a chat on a local model nothing serves: the screen\'s o
 {
   process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
   const UNSERVED = 'local/qwen3.5-2b'
-  const NEVER = `${UNSERVED} is not being served — start a local server, or set MERCURY_LOCAL_BASE_URL · /model chooses another`
+  const NEVER = `${UNSERVED} is not being served — /model serves it on Mercury's engine · /model chooses another`
+  const OTHER = 'local/nobody-7b'
   const AGAIN = `${UNSERVED} is not being served — /model serves it again · /model chooses another`
   const seats = new FakeRoster()
   const unservedDir = join(SCRATCH, 'daemon-unserved')
@@ -223,12 +224,14 @@ console.log('\n── A6 a chat on a local model nothing serves: the screen\'s o
   check('A6 the model is one the admission\'s own reading refuses as unreachable:local (holds on the parent too)', !verdict.ok && verdict.reason === 'unreachable:local', JSON.stringify(verdict), 'validateWorkerModelChoice in src/screen/concourse-model/workerModels.ts must refuse a local model nothing serves as unreachable:local')
   const chat = await admitUnserved({ workspaceDir: mkrepo('ws-unserved'), isolation: 'shared', bornBlank: true, modelKey: UNSERVED, by: 'operator' })
   check('A6 the screen\'s own chat is admitted on that model', chat.ok && chat.modelId === UNSERVED, JSON.stringify(chat), 'makeConcourseAdmitHandler in src/daemon/concourse-workers/concourseWorkers.ts must admit the screen chat (by operator, bornBlank) on an unserved local model')
-  check('A6 its note names the model and the two ways on, in the words of a machine that never served it', chat.ok && chat.note === NEVER, chat.ok ? String(chat.note) : chat.error, 'fix the unserved-model note the admission returns; see makeConcourseAdmitHandler in src/daemon/concourse-workers/concourseWorkers.ts')
+  check('A6 its note names the model and the two ways on: the name is one of Mercury\'s engine\'s own, so on a machine that never served it /model serves it on that engine', chat.ok && chat.note === NEVER, chat.ok ? String(chat.note) : chat.error, 'fix the unserved-model note the admission returns; see makeConcourseAdmitHandler in src/daemon/concourse-workers/concourseWorkers.ts')
   check('A6 one runner is registered for it, on that model, and nothing else is started', seats.registered.length === 1 && chat.ok && modelOf(chat.runnerId) === UNSERVED, `${seats.registered.length} registered: ${chat.ok ? modelOf(chat.runnerId) : ''}`, 'the admission must register exactly one runner on the requested model; see makeConcourseAdmitHandler in src/daemon/concourse-workers/concourseWorkers.ts')
   mkdirSync(join(SCRATCH, 'home', 'local-engine'), { recursive: true })
   writeFileSync(join(SCRATCH, 'home', 'local-engine', 'remembered.json'), JSON.stringify({ version: 1, ports: [], windows: { 'unsloth/qwen3.5-2b-gguf': 32768 } }))
   const again = await admitUnserved({ workspaceDir: mkrepo('ws-unserved-again'), isolation: 'shared', bornBlank: true, modelKey: UNSERVED, by: 'operator:screen' })
   check('A6 where Mercury\'s engine has served that model on this machine the note says /model serves it again', again.ok && again.note === AGAIN, again.ok ? String(again.note) : again.error, 'fix the note for a model Mercury\'s engine served before (localModelNotServedNote in src/daemon/concourse-workers/admitModel.ts); see makeConcourseAdmitHandler in src/daemon/concourse-workers/concourseWorkers.ts')
+  const other = await admitUnserved({ workspaceDir: mkrepo('ws-unserved-other'), isolation: 'shared', bornBlank: true, modelKey: OTHER, by: 'operator' })
+  check('A6 a local model that is not one of the engine\'s own keeps the note that names a local server to start', other.ok && other.note === `${OTHER} is not being served — start a local server, or set MERCURY_LOCAL_BASE_URL · /model chooses another`, other.ok ? String(other.note) : other.error, 'fix the unserved-model note (localModelNotServedNote in src/daemon/concourse-workers/admitModel.ts): only a name Mercury\'s engine serves is sent to /model\'s engine')
   const held = seats.registered.length
   for (const [who, by] of [['an asker that is no screen', 'session:a-crew-lead'], ['an admission that names no asker', undefined]] as const) {
     const other = await admitUnserved({ workspaceDir: mkrepo(`ws-unserved-${by === undefined ? 'unnamed' : 'crew'}`), isolation: 'shared', modelKey: UNSERVED, ...(by !== undefined ? { by } : {}) })

@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { KEY, mountOffscreen, pinScratchHome, releaseScratchHome, settle, waitFor, type Mounted } from '../lib/settingsPopupHarness.ts'
 
@@ -125,10 +126,18 @@ section('§1 the choices: sizes tagged with their engine, memory and fit, and th
   check('a banked 4B is offered', helper.helperModelChoices({ usable: 36 * GIB, banked4b: true, session })[2]!.available)
   const sessionChoice = choices[3]!
   check("the session's local model is offered under its server's name, with its bytes in use", sessionChoice.available && sessionChoice.label === "qwen3.5-4b (Mercury's engine)" && sessionChoice.engine === 'mercury' && sessionChoice.memory === '2.8 GiB in use' && sessionChoice.modelId === 'local/qwen3.5-4b', JSON.stringify(sessionChoice))
+  const { servedBytes: _given, ...unmeasured } = session!
+  const faint = helper.helperModelChoices({ usable: 36 * GIB, banked4b: false, session: { ...unmeasured, servedBytes: 20 * 1024 ** 2 } })[3]!
+  const silent = helper.helperModelChoices({ usable: 36 * GIB, banked4b: false, session: unmeasured })[3]!
+  check('a figure that would read 0.0 GiB is not written, and a server that gives none has no memory words: the row is the name alone', [faint, silent].every(choice => choice.memory === undefined && helper.helperChoiceWords(choice) === "qwen3.5-4b (Mercury's engine)"), JSON.stringify([faint, silent].map(choice => helper.helperChoiceWords(choice))))
   const noSession = helper.helperModelChoices({ usable: 36 * GIB, banked4b: false, session: undefined })[3]!
   check('no local session model: the row says so', !noSession.available && noSession.reason === helper.HELPER_NO_SESSION_LOCAL_REASON)
   const tight = helper.helperModelChoices({ usable: 3 * GIB, banked4b: true, session: undefined })
   check('a machine too small greys the sizes with does not fit', tight[1]!.fit === 'does not fit' && !tight[1]!.available && tight[2]!.fit === 'does not fit')
+  const eightGb = helper.helperModelChoices({ usable: 5.6 * GIB, banked4b: false, session: undefined })
+  const smaller = helper.helperModelChoices({ usable: 3 * GIB, banked4b: false, session: undefined, twoBOnDisk: false })
+  const noEngine = helper.helperModelChoices({ usable: 3 * GIB, banked4b: false, session: undefined, engine: { found: false, reason: helper.HELPER_2B_NEEDS_LLAMACPP_REASON } })
+  check('a size that does not fit is offered no pull and no install: on an 8 GB Mac the 4B\'s words end at does not fit, and so do the 2B\'s where it does not fit', helper.helperChoiceWords(eightGb[2]!) === '4B (llama.cpp) · ~8.0 GiB · an estimate · does not fit' && eightGb[1]!.available && [smaller[1]!, smaller[2]!, noEngine[1]!].every(choice => choice.reason === undefined && helper.helperChoiceWords(choice).endsWith('· an estimate · does not fit')), JSON.stringify([eightGb[2]!, smaller[1]!, smaller[2]!, noEngine[1]!].map(choice => helper.helperChoiceWords(choice))))
   check('the jobs words: titles and summaries, the judge, compaction opt-in with its reason', helper.helperJobsWords(false) === 'titles and summaries ✓ · the judge ✓ · compaction ✗ · a small model can drop details' && helper.helperJobsWords(true) === 'titles and summaries ✓ · the judge ✓ · compaction ✓')
   check('← → skip unavailable rows', helper.nextHelperModelSetting('off', 1, choices) === '2b' && helper.nextHelperModelSetting('2b', 1, choices) === 'session' && helper.nextHelperModelSetting('session', 1, choices) === 'off' && helper.nextHelperModelSetting('off', -1, choices) === 'session')
 }
@@ -250,6 +259,68 @@ section('§2b the helper is its own process beside the session\'s server, starte
   await helper.stopHelperServing()
   helper.__pinHelperServeSeamForTest(undefined)
   helper.writeHelperModelSetting({ size: 'off', compaction: false })
+  remembered.forgetEnginePort(helper2b.port)
+  await discovery.refreshLocalDiscovery({ force: true })
+}
+
+section('§2c a start the engine refuses is told by /health in every process of the home, for as long as the process that met it lives, and until a start succeeds')
+{
+  const REFUSAL = '4.6 GiB needed · 1.1 GiB free'
+  const failureFile = join(HOME, 'local-engine', 'helper-failure.json')
+  const refusing = `{ start: async () => { throw new Error(${JSON.stringify(REFUSAL)}) }, stop: async () => undefined, served: () => [] }`
+  const otherProcess = `
+    globalThis.MACRO = { VERSION: '1.0.0' }
+    const helper = await import(${JSON.stringify(join(REPO, 'src/models/roads/local/helperModel.ts'))})
+    const config = await import(${JSON.stringify(join(REPO, 'src/platform/config/globalConfig.ts'))})
+    config.enableConfigs()
+    helper.__pinHelperServeIoForTest({ entry: ${JSON.stringify(join(HOME, 'no-such-engine'))} })
+    helper.__pinHelper2bOnDiskForTest(true)
+    helper.__pinHelperEngineForTest({ found: true })
+    helper.__pinHelperServeSeamForTest(() => (${refusing}))
+    await helper.ensureHelperServing()
+    process.stdout.write('refused')
+    process.stdin.resume()
+  `
+  helper.__resetHelperForTest()
+  helper.writeHelperModelSetting({ size: '2b' })
+  const untried = await helper.readHelperHealth()
+  check('before any start the row is a fact: starting when first needed', untried?.status === 'info' && untried.evidence.startsWith("2B (Mercury's engine) · starting when first needed · "), JSON.stringify(untried))
+  const session = spawn(process.execPath, ['-e', otherProcess], { env: process.env, stdio: ['pipe', 'pipe', 'ignore'] })
+  const refused = await new Promise<boolean>(resolve => {
+    session.stdout.once('data', () => resolve(true))
+    session.once('exit', () => resolve(false))
+  })
+  const told = await helper.readHelperHealth()
+  check("a session's own process is refused its start, and this process's row says so with the engine's words and the fix", refused && told?.status === 'warn' && told.evidence === `2B (Mercury's engine) · ${REFUSAL}` && told.fix === '/config → Helper model', JSON.stringify({ refused, told }))
+  const ended = new Promise<void>(resolve => session.once('exit', () => resolve()))
+  session.kill()
+  await ended
+  const after = await helper.readHelperHealth()
+  check('that process gone, its failure is no longer told: the row is starting when first needed again', after?.status === 'info' && after.evidence.includes('starting when first needed'), JSON.stringify(after))
+  helper.writeHelperModelSetting({ size: '4b' })
+  await helper.ensureHelperServing()
+  helper.writeHelperModelSetting({ size: '2b' })
+  const otherSize = await helper.readHelperHealth()
+  check("a refusal met for one size is never told under another's label: the 4B's failed start leaves the 2B's row at starting when first needed", otherSize?.status === 'info' && otherSize.evidence.includes('starting when first needed'), JSON.stringify(otherSize))
+  let refuse = true
+  helper.__pinHelperServeSeamForTest(() => ({
+    start: async request => {
+      if (refuse) throw new Error(REFUSAL)
+      return { repo: request.repo, name: request.name ?? 'x', port: helper2b.port, window: request.window, pid: 777, startedAt: '2026-12-06T17:00:00.000Z', promptCacheGib: 1 }
+    },
+    stop: async () => undefined,
+    served: () => [],
+  }))
+  await helper.ensureHelperServing()
+  const own = await helper.readHelperHealth()
+  refuse = false
+  await helper.ensureHelperServing()
+  const served = await helper.readHelperHealth()
+  check('refused in this process the row says the same, and the start that then succeeds takes the failure away: the row names the helper serving and no record is left', own?.status === 'warn' && own.evidence === `2B (Mercury's engine) · ${REFUSAL}` && served?.status === 'ok' && served.evidence.startsWith(`2B (Mercury's engine) · qwen3.5-2b on 127.0.0.1:${helper2b.port} · `) && !existsSync(failureFile), JSON.stringify({ own, served, left: existsSync(failureFile) }))
+  await helper.stopHelperServing()
+  helper.__pinHelperServeSeamForTest(undefined)
+  helper.writeHelperModelSetting({ size: 'off' })
+  helper.__resetHelperForTest()
   remembered.forgetEnginePort(helper2b.port)
   await discovery.refreshLocalDiscovery({ force: true })
 }
