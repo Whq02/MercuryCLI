@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
+import { mock } from 'bun:test'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -18,6 +19,17 @@ for (const k of [
 }
 process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
 
+let digestNote: string | null = null
+const fire = await import('../../src/integrations/event-hooks/fire.ts')
+const realFireHooks = fire.fireHooks
+mock.module('../../src/integrations/event-hooks/fire.ts', () => ({
+  ...fire,
+  fireHooks: async (...args: Parameters<typeof realFireHooks>) => {
+    const result = await realFireHooks(...args)
+    return digestNote !== null && args[0] === 'compaction.after' ? { ...result, answer: { ...result.answer, contexts: [...result.answer.contexts, digestNote] } } : result
+  },
+}))
+
 const { turnDoorEvents } = await import('../../src/engine/turnDoor.ts')
 const { legacyYieldsOf } = await import('../../src/engine/loop/project-legacy.ts')
 const bootstrap = await import('../../src/boot/process-state/processState.ts')
@@ -26,7 +38,7 @@ bootstrap.setAskChannel('none')
 const { enableConfigs } = await import('../../src/platform/config/globalConfig.ts')
 enableConfigs()
 const { getDefaultAppState } = await import('../../src/screen/app-state/AppStateStore.ts')
-const { createAssistantMessage, createAssistantAPIErrorMessage, createUserMessage } = await import('../../src/engine/messages/messages.ts')
+const { createAssistantMessage, createAssistantAPIErrorMessage, createUserMessage, normalizeMessagesForAPI } = await import('../../src/engine/messages/messages.ts')
 const { createFoldBoundaryMessage } = await import('../../src/engine/message-shapes/systemMessages.ts')
 const { PROMPT_TOO_LONG_ERROR_MESSAGE } = await import('../../src/engine/requests/apiErrorRows.ts')
 const { AUTO_FOLD_THRASH_MESSAGE } = await import('../../src/engine/compaction/autoFold.ts')
@@ -354,6 +366,17 @@ section('R3 the emergency prune follows a summary that could not fit')
   const ledger = (r.ctx.contentReplacementState as { replacements: Map<string, string> }).replacements
   check('the replacement ledger holds the prune (it re-applies on every later request and on resume)', ['toolu_read_0', 'toolu_read_1', 'toolu_read_2'].every(id => isPlaceholder(ledger.get(id))), JSON.stringify([...ledger.keys()]))
   check('the raw provider sentence never reaches a yield', !anyYieldCarries(r.yields, 'maximum context length is 128000'))
+  digestNote = 'DIGEST-HOOK-NOTE: the oldest reads were copied before they were cleared'
+  const noted = await run({ seed: seedWithReads(13, undefined, true), script: [[ping(), overflowError(gapSignal)], [ping(), asstText('pruned reply')]], ledger: true, compact: makeCompact({ onForced: [{ wasFolded: false, consecutiveFailures: 1, refusal: ERROR_MESSAGE_POST_FOLD_OVER_THRESHOLD }] }) })
+  const hookNote = digestNote
+  digestNote = null
+  const lastTurn = normalizeMessagesForAPI((noted.calls[1]?.messages ?? []) as never).filter(row => row.type === 'user').at(-1)
+  const lastParts = (Array.isArray(lastTurn?.message.content) ? (lastTurn.message.content as AnyMsg[]) : []).filter(part => part.type === 'text').map(part => String(part.text ?? ''))
+  const isFramed = (text: string): boolean => text.trimStart().startsWith('<system-reminder>') && text.trimEnd().endsWith('</system-reminder>')
+  const noteParts = lastParts.filter(text => text.includes(hookNote))
+  const noteFix = 'planContext in src/engine/loop/turn/makeRequest.ts appends the digest\'s compaction.after contexts after the request\'s last row: wrap each with wrapInSystemReminder (src/engine/message-shapes/text.ts)'
+  check('a compaction.after hook context for the digest rides the retried request only inside the frame machine notes ride in', noteParts.length === 1 && noteParts.every(isFramed), `${JSON.stringify(lastParts.map(text => text.slice(0, 90)))}; ${noteFix}`)
+  check('…and the operator message is the last part of the request that is not a machine note, alone', lastParts.filter(text => !isFramed(text)).at(-1)?.trim() === OPERATOR_ASK && lastParts.filter(text => text.includes(OPERATOR_ASK)).length === 1, `${JSON.stringify(lastParts.map(text => text.slice(0, 90)))}; ${noteFix}`)
 }
 
 section('R4 the prune cannot cover a large gap → straight to the fold')

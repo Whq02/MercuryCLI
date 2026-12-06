@@ -4,6 +4,7 @@ import { isInstructionProfile, resolveRequestedInstructionProfile } from '../../
 import type { InstructionProfile } from '../../../sessions/instruction-contracts/contracts.js'
 import { INSTRUCTIONS_CONTEXT_KEY } from '../../../engine/attachments/userContextReminder.js'
 import type { Message } from '../../../engine/message-shapes/message.js'
+import { wrapInSystemReminder } from '../../../engine/message-shapes/text.js'
 import type { AgentId } from '../../../sessions/transcripts/ids.js'
 import type { Tool, ToolUseContext } from '../../kit/tool.js'
 import type { MCPServerConnection } from '../../../integrations/mcp-shapes/mcpServerRecords.js'
@@ -135,7 +136,7 @@ export async function prepareCrewmateRun({ agentId, name, description, abortCont
       { scope: hookScope, signal: abortController.signal, toolUseContext, crewmateType: agentDefinition.agentType },
     )
     for (const row of hookRowsOfResult(started)) hookContextMessages.push(createAttachmentMessage(row) as Message)
-    for (const context of started.answer.contexts) hookContextMessages.push(createUserMessage({ content: context, isMeta: true }))
+    for (const context of started.answer.contexts) hookContextMessages.push(createUserMessage({ content: wrapInSystemReminder(context), isMeta: true }))
   } catch (error) {
     logForDebugging(`runAgent: the crewmate.start hooks failed: ${errorMessage(error)}`)
   }

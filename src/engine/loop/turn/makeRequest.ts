@@ -1,4 +1,5 @@
 import { LOCAL_COMMAND_STDERR_TAG, LOCAL_COMMAND_STDOUT_TAG } from '../../message-shapes/messageTags.js'
+import { wrapInSystemReminder } from '../../message-shapes/text.js'
 import { resetSessionEnvNoticeOnFold } from '../../../tools/kit/sessionEnvNotice.js'
 import {
   AUTO_FOLD_THRASH_MESSAGE,
@@ -169,7 +170,7 @@ export async function* planContext(run: RunCtx, state: TurnState, toolUseContext
     )
     for (const row of hookRowsOfResult(digested)) yield emit({ kind: 'attachment', message: createAttachmentMessage(row) })
     if (digested.answer.contexts.length > 0) {
-      messagesForRequest = [...requestPlan.messages, ...digested.answer.contexts.map(text => createUserMessage({ content: text, isMeta: true }))]
+      messagesForRequest = [...requestPlan.messages, ...digested.answer.contexts.map(text => createUserMessage({ content: wrapInSystemReminder(text), isMeta: true }))]
     }
   }
 
