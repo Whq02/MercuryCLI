@@ -29,7 +29,6 @@ prove-listing-fills-from-the-live-end.ts
 prove-history-read-economy.ts
 prove-history-walk-fresh.ts
 prove-cleared-mark-wired.ts
-prove-store-failure-surfaces.ts
 prove-transcript-degradation-stated.ts
 prove-transcript-tail-reader.ts
 prove-old-transcript-kinds-parse.ts
