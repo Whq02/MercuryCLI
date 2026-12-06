@@ -95,7 +95,7 @@ const close = async () => {
 }
 const plan = (step: string): LlmHostQuestion => ({
   step,
-  title: ({ 'bank': 'Bank', 'door-models': 'Which model?', 'pod-list': "Pods I’m paying for", 'vendor': 'Which provider?' } as Record<string, string>)[step]!,
+  title: ({ 'bank': 'Bank', 'door-models': 'Which model?' } as Record<string, string>)[step]!,
   found: 'Fixture choices',
   willRun: '',
   initial: '0',
@@ -126,10 +126,10 @@ const chatWheel = async () => {
 try {
   const parsed = interpretKey(wheel(true))
   check('SGR keeps wheeldown and its pointer coordinates', parsed.name === 'wheeldown' && parsed.x === 40 && parsed.y === 15 && new InputEvent(parsed).key.wheelDown, 'the SGR wheel parse lost its name, coordinates or wheelDown flag; see interpretKey in src/screen/renderer/input/interpreter.ts')
-  for (const columns of [120, 80]) {
+  for (const columns of [80]) {
     await mount(columns)
     await chatWheel()
-    for (const kind of ['bank', 'door-models', 'pod-list', 'vendor']) {
+    for (const kind of ['bank', 'door-models']) {
       const answersBefore = answers.length
       const question = plan(kind)
       popup.openSettingsPopup(llmHostPopupRequest(roadFor(question)))

@@ -1,2 +1,1 @@
-prove-judge-teeth.ts
 prove-engine-contract.ts

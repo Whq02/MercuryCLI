@@ -6,6 +6,7 @@ import { expandedRowsOf, subscribeExpandedRows, toggleExpandedRow } from '../mes
 import { getToolUseID } from '../../engine/messages/lookups.js'
 import { hasNoticeFold } from '../../engine/message-shapes/noticeRows.js'
 import { findToolByName } from '../../tools/kit/tool.js'
+import { thinkingRunOf } from '../messages/thinkingRun.js'
 import type { MessagesProps, VisibleRowsState, TranscriptRowsState } from './shapes.js'
 
 export function useRowExpansion({ conversationId, isRewindPickerVisible, lookups, toolJSX, toolUseConfirmQueue, tools, verbose, withheldDisclosure }: { conversationId: MessagesProps['conversationId']; isRewindPickerVisible: MessagesProps['isRewindPickerVisible']; lookups: TranscriptRowsState['lookups']; toolJSX: MessagesProps['toolJSX']; toolUseConfirmQueue: MessagesProps['toolUseConfirmQueue']; tools: MessagesProps['tools']; verbose: MessagesProps['verbose']; withheldDisclosure: VisibleRowsState['withheldDisclosure'] }) {
@@ -61,9 +62,9 @@ export function useRowExpansion({ conversationId, isRewindPickerVisible, lookups
           : []
         const first = content[0]
         if (first?.type === 'thinking') {
+          const texts = thinkingRunOf(message) ?? [first.thinking]
           return (
-            !verbose && typeof first.thinking === 'string' &&
-            first.thinking.trim().length > 0
+            !verbose && texts.some(text => typeof text === 'string' && text.trim().length > 0)
           )
         }
         if (

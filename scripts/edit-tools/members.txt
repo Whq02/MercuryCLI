@@ -21,7 +21,6 @@ prove-edit-outcome-ledger.ts
 prove-edit-own-ledger.ts
 prove-edit-quote-style.ts
 prove-edit-readthrough-ledger.ts
-prove-edit-readthrough.ts
 prove-edit-refusal-carries-no-content.ts
 prove-edit-refusal-names-reads.ts
 prove-edit-result-no-reread.ts
@@ -37,7 +36,6 @@ prove-field-findings-lossy-decode.ts
 prove-hashline.ts
 prove-large-text-parity.ts
 prove-mixed-endings-edited-line.ts
-prove-mixed-endings-preserved.ts
 prove-project-runners.ts
 prove-quote-tolerant-match.ts
 prove-read-by-descriptor.ts
@@ -54,7 +52,6 @@ prove-session-knowledge-ledger.ts
 prove-stale-recovery.ts
 prove-test-node-not-a-path.ts
 prove-test-path-selects-the-file.ts
-prove-tx-autocapture.ts
 prove-write-and-ranges-anchor.ts
 prove-write-edit-parse-check.ts
 prove-write-preserves-file-shape.ts

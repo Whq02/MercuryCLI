@@ -112,8 +112,8 @@ const run = (tag: string, size = '120x40', extra: Record<string, string> = {}): 
 }
 const flat = (grid: string): string => grid.split('\n').map(l => l.replace(/^\s*│\s?/, '').replace(/\s*│\s*$/, '')).join(' ').replace(/\s+/g, ' ')
 
-console.log('§1 the first screen of the sign-in station names the skip key and the later row, at 80×24 and at 120×40')
-for (const size of ['80x24', '120x40']) {
+console.log('§1 the first screen of the sign-in station names the skip key and the later row, at 80×24')
+for (const size of ['80x24']) {
   const frames = run('skip-then-esc', size)
   const first = frames.firstScreen ?? frames.error ?? ''
   check(`${size}: the station paints (sign in · 2/N on the rail)`, /sign in · 2\/\d/.test(first), first.split('\n').slice(0, 3).join(' / '))

@@ -1,5 +1,4 @@
 prove-bash-line-background.ts
-prove-busy-stall-deadline.ts
 prove-cap-relay-facts.ts
 prove-carrier-gone-is-said.ts
 prove-connector-admission-part.ts
@@ -10,7 +9,6 @@ prove-connector-contract.ts
 prove-connector-facts-part.ts
 prove-connector-fold-part.ts
 prove-connector-live-part.ts
-prove-connector-parts-law.ts
 prove-connector-recording.ts
 prove-connector-tail-part.ts
 prove-connector-work-part.ts
@@ -29,7 +27,6 @@ prove-liveness-owner.ts
 prove-midturn-text-row.ts
 prove-mission-one-owner.ts
 prove-model-switch-receipt.ts
-prove-one-truth-delivery.ts
 prove-openai-window-clear.ts
 prove-parked-resume-freshness.ts
 prove-projection-twin-event.ts

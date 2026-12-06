@@ -281,11 +281,11 @@ for (const columns of [64, 40]) {
   }
 }
 
-section('§5 the Write result row: no dot, "Wrote" in failureText; the Edit row starts with its words')
+section('§5 the Write result row of the full record (verbose): no dot, "Wrote" in failureText; the Edit row starts with its words')
 const body = Array.from({ length: 12 }, (_, i) => `line ${i + 1}`).join('\n') + '\n'
 for (const style of ['default', 'condensed'] as const) {
   const output = { type: 'create', filePath: join(process.cwd(), 'notes', 'plan.md'), content: body, structuredPatch: [], originalFile: null }
-  const row = rowWith(await paint(writeRows.renderToolResultMessage(output, [], { verbose: false, style }) as React.ReactElement, 120), 'Wrote')
+  const row = rowWith(await paint(writeRows.renderToolResultMessage(output, [], { verbose: true, style }) as React.ReactElement, 120), 'Wrote')
   const text = row ? textOf(row).trim() : ''
   const marks = row ? marksBefore(row, 'Wrote') : []
   check(`${style}: the row reads Wrote 12 lines to notes/plan.md with no mark before it`, marks.length === 0 && /^└\s+Wrote 12 lines to notes\/plan\.md$/.test(text), `${JSON.stringify(text)} ${say(marks)}`, WRITE_FIX)

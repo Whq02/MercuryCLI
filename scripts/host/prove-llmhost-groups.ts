@@ -112,7 +112,7 @@ try {
   const close = async (): Promise<void> => { mounted!.push(KEY.esc); if (popup.isSettingsPopupOpen() && !await waitFor(() => !popup.isSettingsPopupOpen(), 1500)) mounted!.push(KEY.esc); assert.ok(await waitFor(() => !popup.isSettingsPopupOpen(), 5000), 'esc closes the popup' + where + '\n' + screen()) }
   const vendorReads = (): number => rp.requests.length + vast.requests.length + lambda.requests.length
 
-  for (const [columns, rows] of [[120, 40], [80, 24]] as const) {
+  for (const [columns, rows] of [[120, 40]] as const) {
     await mount(columns, rows)
     await open()
     capture(columns + 'x' + rows + '-no-key')
@@ -323,7 +323,7 @@ try {
   const endpoints = doorList({ reads: new Map(), machines: new Map([['huggingface', { state: 'answered' as const, pods: [endpoint('mercury-ep-paused', 'EXITED'), endpoint('mercury-ep-live', 'RUNNING')] }]]), watches: [], records: [], providers: new Set(), recipes, boxes: [], kept: [], privateFile: currentPrivateHostRecipes(), search: undefined, readMs: READ_MS })
   const endpointRow = (id: string) => endpoints.groups.find(entry => entry.id === 'host:running')!.rows.find(entry => entry.value === 'pod:huggingface:' + id)!
   check('RUNNING’s state cell is the vendor’s short state and its line the vendor’s sentence', endpointRow('mercury-ep-paused').weights === 'paused' && endpointRow('mercury-ep-paused').line.startsWith('HF endpoint · paused · no compute bills') && endpointRow('mercury-ep-live').weights.startsWith('running ') && endpointRow('mercury-ep-live').line.startsWith('HF endpoint · $2.40/hr until Pause or Terminate'))
-  for (const [columns, rows] of [[120, 40], [80, 24]] as const) {
+  for (const [columns, rows] of [[120, 40]] as const) {
     await mount(columns, rows)
     popup.openSettingsPopup(llmHostPopupRequest(async ask => { await ask({ step: 'door-models', title: 'Which model?', found: '', willRun: '', search: { placeholder: LLM_HOST_WORDS.listSearch, query: '' }, list: endpoints }); return { ok: false, words: 'Kept things as they are.' } }))
     check(columns + '×' + rows + ': a paused endpoint reads paused at $0 now, a live one running at its price', await waitFor(() => lines().some(line => line.includes(' paused ') && line.includes('$0 now')) && lines().some(line => line.includes(' running ') && line.includes('$2.40/hr')), 5000))

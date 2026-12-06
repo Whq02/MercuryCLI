@@ -17,12 +17,12 @@ const t = (name: string, ok: boolean, detail = ''): void => {
   if (!ok) failures = 1
 }
 
-type Grid = { grid: { c: string }[][] }
+type Grid = { grid: { c: string }[][]; marks?: Array<{ label: string } & Grid> }
 const textOf = (g: Grid): string => g.grid.map(r => r.map(c => c.c || ' ').join('')).join('\n')
 
 const expand = [{ requireAwait: true, awaitText: '│❯', minTick: 5, awaitStableTicks: 5, data: String.fromCharCode(15) }]
 
-function capture(name: string, cols: number, readyText: string, sends: unknown[] = []): string {
+function capture(name: string, cols: number, readyText: string, sends: unknown[] = []): { text: string; marks: Map<string, string> } {
   const cfg = scenario(name, cols, 40)
   const out = join(home, `${name}-${cols}.json`)
   const cfgPath = join(home, `${name}-${cols}-cfg.json`)
@@ -33,17 +33,19 @@ function capture(name: string, cols: number, readyText: string, sends: unknown[]
     env: { ...process.env, MERCURY_AWAY_SUMMARY: '0', MERCURY_CONFIG_DIR: home },
   })
   if (res.status !== 0) throw new Error(`vshot ${name} failed: ${res.stderr?.slice(-500)}`)
-  return textOf(JSON.parse(readFileSync(out, 'utf8')) as Grid)
+  const payload = JSON.parse(readFileSync(out, 'utf8')) as Grid
+  return { text: textOf(payload), marks: new Map((payload.marks ?? []).map(mark => [mark.label, textOf(mark)])) }
 }
 
 try {
-  const collapsed = capture('structure-card', 120, 'ctrl+o expands')
+  const wide = capture('structure-card-detail', 120, 'greetOperator(name)', [{ ...expand[0], awaitPattern: 'ctrl\\+o expands', mark: 'collapsed' }])
+  const collapsed = wide.marks.get('collapsed') ?? ''
   t('collapsed: state word + counts on one line', collapsed.includes('replace proposed') && collapsed.includes('2 files') && collapsed.includes('2 matches'))
   t('collapsed: honest ± totals', collapsed.includes('+2/−2'))
   t('collapsed: expansion affordance named', collapsed.includes('ctrl+o expands'))
   t('collapsed: no diff body painted', !collapsed.includes('greetOperator(name)'))
 
-  const detail = capture('structure-card-detail', 120, 'greetOperator(name)', expand)
+  const detail = wide.text
   t('expanded: per-file railed diff card (greet.ts)', detail.includes('diff · greet.ts'))
   t('expanded: second file card (cli.ts)', detail.includes('diff · cli.ts'))
   t('expanded: hunk body with the replacement visible', detail.includes('greetOperator(name)'))
@@ -51,7 +53,7 @@ try {
   t('expanded: diagnostics line', detail.includes('diagnostics planned: 2 files'))
   t('expanded: resolvable record ref', detail.includes('mercury://structure/preview/sp-fixture01'))
 
-  const narrow = capture('structure-card-detail', 80, 'greetOperator(name)', expand)
+  const narrow = capture('structure-card-detail', 80, 'greetOperator(name)', expand).text
   t('80-col: file header + hunk survive', narrow.includes('src/greet.ts') && narrow.includes('greetOperator(name)'))
   t('80-col: ref line survives', narrow.includes('mercury://structure/preview/sp-fixture01'))
 } finally {

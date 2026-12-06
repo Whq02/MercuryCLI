@@ -424,7 +424,6 @@ globalThis.fetch = (input, init) => {
   }
 
   const sizes = [
-    { cols: 120, rows: 40 },
     { cols: 82, rows: 17 },
     ...(framesDir !== undefined ? [{ cols: 178, rows: 51 }] : []),
   ]

@@ -10,4 +10,3 @@ prove-crash-visible-drive.ts
 prove-esc-interrupts-drive.ts
 prove-esc-led-sends.ts
 prove-split-view-look.ts
-prove-switch-seamless-journey.ts

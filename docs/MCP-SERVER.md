@@ -123,7 +123,8 @@ All tool arguments reject unknown fields. Session ids are UUIDs.
   delivery. Acceptance means the outside report is queued, and says nothing about
   whether work started. The session reads it at a normal reading boundary.
 - **`mercury_recall`**: `query`, optional `limit` (1–20; default 12). Searches
-  project memory for pointers. It never writes memory.
+  project memory for pointers. It never writes memory. While memory is off
+  ([MNEME.md](MNEME.md)) it searches nothing and answers with an error that says so.
 
 Read-only resources use Inspect's `mercury://` references. File resources stay
 inside the project and follow file-read permission rules. Transcript reads

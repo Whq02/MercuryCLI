@@ -7,7 +7,7 @@ OUT_DIR = os.path.join(REPO, "winreg-artifacts")
 BUN = shutil.which("bun") or "bun"
 PROOFS = [
     ("prove-dupline-agent-drain", os.path.join(REPO, "scripts", "daemon", "prove-dupline-agent-drain.ts")),
-    ("prove-dupline-agent-drain-drive", os.path.join(REPO, "scripts", "daemon", "prove-dupline-agent-drain-drive.ts")),
+    ("prove-dupline-arms-drive", os.path.join(REPO, "scripts", "daemon", "prove-dupline-arms-drive.ts")),
 ]
 
 os.makedirs(OUT_DIR, exist_ok=True)

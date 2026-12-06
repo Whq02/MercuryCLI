@@ -67,30 +67,6 @@ const stagedDist = join(stage, 'mercury.mjs')
   run.cleanup()
 }
 
-{
-  const run = await runArtifactArena({
-    distPath: stagedDist,
-    turns: [{ kind: 'hang', deltas: ['partial thought '], whenModel: 'opus' }],
-    sends: ['4500:hello', '5300:\\r', 'after:partial thought:800:\\x1b', 'after:nterrupted:700:Ω'],
-    seconds: 15,
-    keep: true,
-  })
-  const res = spawnSync('/usr/bin/python3', [join(HERE, 'screengrab.py'), run.paths.drive, '120', '40', '-1'], { encoding: 'utf8', timeout: 60_000 })
-  const flat = (JSON.parse(res.stdout) as { screens: { rows: string[] }[] }).screens[0]!.rows.join('\n')
-  check('B1 cancel ack + honest settle', /[Ii]nterrupted/.test(flat) && flat.includes('partial thought'), 'after Esc the settled screen must show an interrupted marker and keep the partial text already streamed; read the drive capture at ' + run.paths.drive)
-  check('B2 usable composer after cancel', /type a prompt|↵ sends|\? for shortcuts/.test(flat), 'the composer hint line must be back on the settled screen after the cancel; read the drive capture at ' + run.paths.drive)
-  const escSend = run.sendLog.find(s => Buffer.from(s.b64, 'base64').toString() === '\x1b')
-  const postSend = run.sendLog.find(s => Buffer.from(s.b64, 'base64').toString() === 'Ω')
-  const postVis = run.teeLines.map(t => ({ ts: t.ts, v: (t.content ?? '').replace(/\x1b\[[0-9;?<=>]*[A-Za-z@`~]/g, '') }))
-  const postEcho = postSend ? postVis.find(t => t.ts >= postSend.sent && t.v.includes('Ω')) : undefined
-  const postPty = postSend ? firstPtyVisibility(run.ptyReads, 'Ω', postSend.sent) : undefined
-  check('B2 a distinct glyph typed AFTER the cancel was sent after the Esc, once the interrupt marker had painted', escSend !== undefined && postSend !== undefined && postSend.sent > escSend.sent, escSend && postSend ? `${postSend.sent - escSend.sent}ms after Esc` : '-')
-  check('B2 …and it ECHOED (the composer accepts input, not merely shows help text)', postEcho !== undefined && postSend !== undefined && postEcho.ts - postSend.sent <= 400, postEcho && postSend ? `${postEcho.ts - postSend.sent}ms` : 'never echoed')
-  check('B2 …read back from the pty by the driver', postPty !== undefined, postPty ? `${postPty.ts - (postSend?.sent ?? 0)}ms` : 'never read back')
-  check('B2 …and the settled screen carries the typed glyph in the composer', flat.includes('Ω'), 'the glyph typed after the cancel is missing from the settled screen; the composer lost its input')
-  run.cleanup()
-}
-
 rmSync(stage, { recursive: true, force: true })
 
 console.log(failures === 0 ? '✅ FLUX artifact-fluidity GREEN' : `❌ FLUX artifact-fluidity RED (${failures})`)

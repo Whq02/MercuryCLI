@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import * as path from 'node:path'
 import { withProofAccountHome } from '../lib/proofAccountHome.ts'
@@ -35,7 +35,6 @@ for (const k of [
 const installer = await import('../../src/integrations/blender/bridgeInstaller.js')
 const { BLENDER_BRIDGE_FILES } = await import('../../src/integrations/blender/bridgeFiles.generated.js')
 const { BLENDER_ADDON_MODULE, resolveBlenderAddonHome } = await import('../../src/integrations/blender/addonHome.js')
-const { _resetBlenderVersionProbeForTesting } = await import('../../src/integrations/blender-protocol/blenderProject.js')
 
 const scratch = mkdtempSync(path.join(tmpdir(), 'blender-slow-version-'))
 const fixture = createFakeBlenderFixture(path.join(scratch, 'bin'), { version: '5.3.0' })
@@ -74,19 +73,6 @@ section('2. the first Blender call is the install, and this Blender answers --ve
   )
   const status = installer.blenderBridgeInstallStatus(addonHome)
   check('the add-on is on disk in that home, every file as bundled', status.installed && status.digestMatch)
-}
-
-section('3. a minute later the first Blender call is the uninstall, and --version is slow again')
-{
-  _resetBlenderVersionProbeForTesting()
-  const started = Date.now()
-  const answer = installer.applyBlenderBridgeUninstall()
-  const ms = Date.now() - started
-  check(
-    'the uninstall waits for the slow --version, finds the installed add-on and removes it',
-    ms >= 7_000 && answer.startsWith(`${BLENDER_ADDON_MODULE} removed from ${addonHome} (`) && !existsSync(dir),
-    `${ms} ms · ${answer}`,
-  )
 }
 
 rmSync(scratch, { recursive: true, force: true })

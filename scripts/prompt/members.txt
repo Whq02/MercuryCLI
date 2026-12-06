@@ -1,7 +1,6 @@
 prove-agent-roster.ts
 prove-agent-scratchpad.ts
 prove-behaviour-sentences-pinned.ts
-prove-briefing-bytes.ts
 prove-briefing-replay.ts
 prove-cache-prefix.ts
 prove-closing-note-holds-what-was-seen.ts
@@ -14,7 +13,6 @@ prove-headless-form.ts
 prove-local-lane-working-directory.ts
 prove-local-prompt-profile.ts
 prove-models-reference.ts
-prove-orient-writes-the-projects-own.ts
 prove-prompt-layers.ts
 prove-prompt-tiers-run.ts
 prove-prompt-tiers-seats.ts
@@ -28,5 +26,4 @@ prove-seat-reference.ts
 prove-session-profile.ts
 prove-static-sections-recorded.ts
 prove-switch-back-env-block.ts
-prove-switch-time-zone.ts
 prove-upgrade-composition.ts

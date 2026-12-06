@@ -12,13 +12,16 @@ export const THINKING_COLOR: keyof Theme = 'subtle'
 export const WITHHELD_THINKING_WORDS = 'the provider returned no thinking text for this model'
 
 export function ThinkingLabel({
+  count,
   children,
 }: {
+  count?: number
   children?: React.ReactNode
 }): React.ReactNode {
   return (
     <Text italic color={THINKING_COLOR}>
       {THINKING_LABEL}
+      {count === undefined ? null : ` ×${count}`}
       {children}
     </Text>
   )

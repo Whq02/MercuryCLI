@@ -13,6 +13,7 @@ import { parseMercuryRef } from '../../integrations/resources/contracts.js'
 import { MERCURY_DAEMON_PROTO } from '../control/protocol.js'
 import { processMainOwner } from '../../engine/run-owner/resolveOwner.js'
 import { searchPointers } from '../../sessions/mneme/mnemePointers.js'
+import { memoryOffRefusal } from '../../sessions/mneme/memorySwitch.js'
 import { invalidParams, refused, type RpcError } from '../runner-wire/errors.js'
 import type { ParamsOf } from '../runner-wire/methods.js'
 import { SESSION_VERBS } from '../runner-wire/sessionVerbs.js'
@@ -83,6 +84,8 @@ export async function projectQuery(input: ParamsOf<typeof SESSION_VERBS.projectQ
     }
     case 'recall': {
       if (!input.query?.trim()) throw badParameter('query is required', 'query')
+      const memoryOff = memoryOffRefusal()
+      if (memoryOff !== null) throw refused(memoryOff, 'project')
       return { ...searchPointers(input.query, { limit: input.limit }) }
     }
     case 'resources':

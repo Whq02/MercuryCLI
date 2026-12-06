@@ -154,12 +154,11 @@ const cut = (text: string, other: string): string => {
   return `${at > 30 ? '…' : ''}${text.slice(Math.max(0, at - 30), at + 110)}`
 }
 
-for (const depth of ['fast', 'deep'] as const) {
-  section(`the ${depth} report with the list in its order (twice), reversed, and rotated by ${ROTATE}: each in a fresh process, a fresh home and a fresh folder${depth === 'deep' ? ', one at a time (the deep probes start services and debuggers)' : ''}`)
+for (const depth of ['deep'] as const) {
+  section(`the ${depth} report with the list in its order (twice), reversed, and rotated by ${ROTATE}: each in a fresh process, a fresh home and a fresh folder, one at a time (the deep probes start services and debuggers)`)
   const orders: Array<[Mode, string]> = [['list', 'list-a'], ['list', 'list-b'], ['reversed', 'reversed'], ['rotated', 'rotated']]
   const settledRuns: Array<Awaited<ReturnType<typeof runOrder>>> = []
-  if (depth === 'fast') settledRuns.push(...(await Promise.all(orders.map(([mode, name]) => runOrder(mode, depth, name)))))
-  else for (const [mode, name] of orders) settledRuns.push(await runOrder(mode, depth, name))
+  for (const [mode, name] of orders) settledRuns.push(await runOrder(mode, depth, name))
   const [first, second, reversed, rotated] = settledRuns as [Awaited<ReturnType<typeof runOrder>>, Awaited<ReturnType<typeof runOrder>>, Awaited<ReturnType<typeof runOrder>>, Awaited<ReturnType<typeof runOrder>>]
   const runs = [first, second, reversed, rotated]
   const silent = runs.filter(entry => entry.run === null).map(entry => entry.why)

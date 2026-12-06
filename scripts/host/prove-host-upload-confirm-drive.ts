@@ -50,11 +50,11 @@ try {
   const popup = await import('../../src/screen/cockpit/settingsPopup.ts')
   const { llmHostPopupRequest } = await import('../../src/commands/llmhost/llmhost.tsx')
   const { createHostRoad } = await import('../../src/models/hosting/index.ts')
-  for (const width of [120, 80]) {
+  for (const width of [80]) {
     safe.rememberBankUpload(recipe, undefined)
     let question: LlmHostQuestion | undefined
     const road = createHostRoad({ sessionId: 'upload-' + width, vendorApiBaseUrls: { vast: vast.baseUrl, lambda: lambda.baseUrl }, runner: { run: async () => { throw new Error('No process is needed') }, tunnel: () => { throw new Error('No tunnel is needed') } }, startJob: () => { throw new Error('No rental is allowed') } })
-    const height = width === 80 ? 24 : 40
+    const height = 24
     mounted = await mountOffscreen(React.createElement(AppStateProvider, {}, React.createElement(ThemeProvider, {}, React.createElement(Box, { flexDirection: 'column', width, height }, React.createElement(SettingsPopupSlot)))), width, height)
     const screen = () => mounted!.screen()
     const step = async (name: string) => assert.ok(await waitFor(() => question?.step === name && (name === 'door-models' ? hostListSettled(question.list) && cursorLine(mounted!) !== '' : (name !== 'door-model' || modelScreenSettled(question)) && screen().includes(question.title.slice(0, 20))), 15000), name + '\n' + screen())

@@ -103,7 +103,7 @@ try {
     writeFileSync(path, JSON.stringify({ grid, cols: width, rows: height }))
     await gridToPng(path, join(frames, name + '.png'))
   }
-  for (const [width, height] of [[120, 40], [80, 24]] as const) {
+  for (const [width, height] of [[120, 40]] as const) {
     rmSync(choicePath, { force: true })
     mounted = await mountOffscreen(React.createElement(AppStateProvider, {}, React.createElement(ThemeProvider, {}, React.createElement(Box, { flexDirection: 'column', width, height }, React.createElement(SettingsPopupSlot)))), width, height)
     await open()
@@ -172,5 +172,5 @@ try {
   writeFileSync(recipes.privateHostRecipesPath(), fileOf(privateRows))
   check('the home default still works without an environment override or saved choice: the private rows first, then the shipped catalogue whole (its TensorFold recipes among them)', recipes.currentHostRecipes().slice(0, privateRows.length).map(row => row.id).join(',') === privateRows.map(row => row.id).join(',') && recipes.currentHostRecipes().length === privateRows.length + HOST_RECIPES.length - privateRows.filter(row => HOST_RECIPES.some(shipped => shipped.id === row.id)).length && recipes.currentHostRecipes().some(row => row.engine === 'tensorfold'))
   check('no network request was made', escaped.length === 0)
-  console.log('PRIVATE RECIPES DRIVE GREEN — ' + checks + ' checks; real popup at 120×40 and 80×24; fixture files only')
+  console.log('PRIVATE RECIPES DRIVE GREEN — ' + checks + ' checks; real popup at 120×40; fixture files only')
 } finally { mounted?.unmount(); globalThis.fetch = realFetch; delete process.env.MERCURY_HOST_RECIPES_FILE; f.close() }

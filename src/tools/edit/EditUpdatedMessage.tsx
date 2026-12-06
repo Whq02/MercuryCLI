@@ -4,6 +4,7 @@ import { useTerminalSize } from '../../screen/fullscreen-layout/useTerminalSize.
 import { Box, Text } from '../../screen/themedRenderer.js';
 import { count } from '../../platform/primitives/array.js';
 import { MessageResponse } from '../kit/MessageResponse.js';
+import type { SettledToolUseHead } from '../kit/tool.js';
 import { toolCardCountColor } from '../../screen/widgets/toolCardMeta.js';
 import { StructuredDiffList } from '../../screen/structured-diff/StructuredDiffList.js';
 import { isSqliteRowTarget } from '../write/structuredTargets.js';
@@ -16,6 +17,24 @@ type Props = {
   fileContent?: string
   style?: 'condensed' | 'default'
   verbose: boolean
+  headSettles?: boolean
+}
+
+function patchLineCounts(structuredPatch: StructuredPatchHunk[]): { added: number; removed: number } {
+  return {
+    added: structuredPatch.reduce((sum, hunk) => sum + count(hunk.lines, line => line.startsWith('+')), 0),
+    removed: structuredPatch.reduce((sum, hunk) => sum + count(hunk.lines, line => line.startsWith('-')), 0),
+  };
+}
+
+export function updatedHead(
+  verb: string,
+  filePath: string,
+  structuredPatch: StructuredPatchHunk[],
+): SettledToolUseHead | null {
+  const { added, removed } = patchLineCounts(structuredPatch);
+  if (added === 0 && removed === 0) return null;
+  return isSqliteRowTarget(filePath) ? { verb, note: 'not checkpointed' } : { verb };
 }
 
 export function EditUpdatedMessage({
@@ -25,17 +44,12 @@ export function EditUpdatedMessage({
   fileContent,
   style,
   verbose,
+  headSettles = false,
 }: Props): React.ReactNode {
   const { columns } = useTerminalSize();
-  const numAdditions = structuredPatch.reduce(
-    (sum, hunk) => sum + count(hunk.lines, line => line.startsWith('+')),
-    0,
-  );
-  const numRemovals = structuredPatch.reduce(
-    (sum, hunk) => sum + count(hunk.lines, line => line.startsWith('-')),
-    0,
-  );
+  const { added: numAdditions, removed: numRemovals } = patchLineCounts(structuredPatch);
   const hasChanges = numAdditions > 0 || numRemovals > 0;
+  const summaryOnHead = headSettles && hasChanges;
   const countColor = toolCardCountColor();
   const summary = (
     <Text>
@@ -59,7 +73,7 @@ export function EditUpdatedMessage({
   );
 
   if (style === 'condensed' && !verbose) {
-    return summary;
+    return summaryOnHead ? null : summary;
   }
 
   const railed = columns > 80;
@@ -78,7 +92,7 @@ export function EditUpdatedMessage({
   return (
     <MessageResponse>
       <Box flexDirection="column">
-        {summary}
+        {summaryOnHead ? null : summary}
         {hasChanges ? (
           railed ? (
             <Box

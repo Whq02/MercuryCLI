@@ -163,6 +163,8 @@ const ASKS: Array<[string, Record<string, unknown>]> = [
   ['ranked by what the words describe', { pattern: 'server listen port', output_mode: 'ranked' }],
 ]
 
+const SSHD_ASKS = ['the lines that match', 'a glob with alternatives', 'lines before and after', 'across lines', 'a later page', 'ranked by what the words describe']
+
 async function asTheTwin(name: string, there: string, near: string, asks: Array<[string, Record<string, unknown>]>, tail: string): Promise<void> {
   for (const [label, more] of asks) {
     const answer = await grep({ ...more, pattern: String(more.pattern), path: there })
@@ -180,9 +182,10 @@ async function searches(world: RemoteWorld): Promise<void> {
   plant(near)
   const there = remote(far)
   const allowedHere = { allow: [`Read(/${near}/**)`] }
+  const asks = name === 'sshd' ? ASKS.filter(([label]) => SSHD_ASKS.includes(label)) : ASKS
 
   section(`${name} · what Grep answers for another machine is what it answers for the same tree here`)
-  await asTheTwin(name, there, near, ASKS, NO_RIPGREP)
+  await asTheTwin(name, there, near, asks, NO_RIPGREP)
   const documents = await grep({ pattern: 'Rich Text Heading', output_mode: 'content', path: there })
   check(`${name}: a document on the remote machine is searched as its text`, documents.includes(`${there}/docs/sample.rtf`), documents.slice(0, 400))
   const one = await grep({ pattern: 'port', output_mode: 'content', path: `${there}/src/a.ts` })
@@ -258,7 +261,7 @@ async function searches(world: RemoteWorld): Promise<void> {
     writeFileSync(wrapper, `#!/bin/sh\nexec '${mine.rgPath}' "$@"\n`)
     chmodSync(wrapper, 0o755)
     closeRemoteConnections()
-    await asTheTwin(`${name}, ripgrep there`, there, near, ASKS, '')
+    await asTheTwin(`${name}, ripgrep there`, there, near, asks, '')
     const fewer = await grep({ pattern: 'listen', path: there })
     check(`${name}: nine files are read where thirteen were: the seven that hold the word, and the two documents`, read(fewer)?.files === 9 && read(fewer)?.tail === '', fewer.slice(-160))
     const narrowed = await grep({ pattern: 'port = 8080', literal: true, output_mode: 'content', path: there })

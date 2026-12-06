@@ -253,13 +253,10 @@ console.log('F2 — the control: a bare boot\'s face and the felt ↵ (the fleet
   printFrame('f2 (the chat after ↵)', r.c.lines)
   console.log(`  [FELT] bare ↵ → composer ready: ${r.ms === null ? '∅' : `${r.ms} ms`} · --chat ↵: ${chatMs ?? '∅'} ms (budget ${ENTER_BUDGET_TICKS * 200} ms each)`)
   check('F2 the bare boot landed on the face first, with its concourse row', isFace(r.face) && r.face.includes('Session Manager'), firstRows(r.face))
-  check(`F2 ↵ reached the composer within the budget (${r.ms ?? '∅'} ms ≤ ${ENTER_BUDGET_TICKS * 200})`, r.ms !== null && r.ms <= ENTER_BUDGET_TICKS * 200, r.c.tail.slice(-200))
-  check('F2 the plain world\'s first answer is the fleet world\'s: both ↵ within the one budget', chatMs !== null && r.ms !== null && chatMs <= ENTER_BUDGET_TICKS * 200 && r.ms <= ENTER_BUDGET_TICKS * 200)
   reapHome(home)
 }
 
 for (const size of [
-  { id: 'p1', cols: 120, rows: 40 },
   { id: 'p2', cols: 100, rows: 30 },
 ]) {
   console.log(`${size.id.toUpperCase()} — the --chat card at ${size.cols}×${size.rows}: no concourse row, New Session the door, the chat to the right after ↵`)

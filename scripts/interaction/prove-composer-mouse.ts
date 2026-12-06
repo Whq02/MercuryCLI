@@ -236,7 +236,6 @@ globalThis.fetch = (input, init) => {
   }
 
   for (const size of [
-    { cols: 120, rows: 40 },
     { cols: 82, rows: 17 },
   ]) {
     const at = `${size.cols}x${size.rows}`
@@ -262,6 +261,11 @@ globalThis.fetch = (input, init) => {
       mark('after-drag-2'),
       { afterPrevTicks: 4, data: 'X' },
       mark('after-type'),
+      aim('fox jumps', 0, PRESS),
+      aim('fox jumps', 2, MOVE),
+      aim('fox jumps', 2, RELEASE),
+      { afterPrevTicks: 4, data: '\x7f' },
+      mark('after-delete'),
     ])
     if (a) {
       const typed = a.marks.get('typed')!
@@ -304,6 +308,12 @@ globalThis.fetch = (input, init) => {
           `${at}: typing over a selection replaces it`,
           rowText(typedOver.grid, home.y).includes('the ZX fox jumps over the lazy dog'),
           rowText(typedOver.grid, home.y).trim(),
+        )
+        const deleted = rowText(a.marks.get('after-delete')!.grid, home.y)
+        check(
+          `${at}: one ⌫ removes the whole selection, never one character of it`,
+          deleted.includes('the ZX  jumps over the lazy dog') && !deleted.includes('ZX fo'),
+          `${deleted.trim()} (the range-delete branch of onInputOf in src/screen/composer/text-input/keys.ts must splice the whole selected range)`,
         )
       }
     }

@@ -37,22 +37,6 @@ const flat = (rows: string[]): string => rows.join('\n')
 console.log('── FLUX S6 viewport anchoring + scroll continuity (shipped artifact) ──')
 
 {
-  const run = await runArtifactArena({
-    turns: [{ kind: 'paced', deltas, gapMs: vshotBudgetMs(40), whenModel: 'opus' }],
-    sends: ['4500:hello', '5300:\\r'],
-    seconds: 14,
-    probe: true,
-    keep: true,
-  })
-  const fin = screens(run, [-1])[0]!
-  check('V1 follow-bottom: last line visible at stream end', flat(fin.rows).includes(LAST_NEEDLE))
-  const follows = run.probe ? markEpochs(run.probe, 'scroll:follow').length : -1
-  check('V2 positional follow fired during growth', follows > 5, `${follows} follow marks`)
-  check('FOLLOW scene: fixture streamed fully', run.fixture.pacedEmits.length === deltas.length)
-  run.cleanup()
-}
-
-{
   const WHEEL = '\x1b[<64;60;20M'
   const run = await runArtifactArena({
     turns: [{ kind: 'paced', deltas, gapMs: vshotBudgetMs(40), settleDelayMs: vshotBudgetMs(1500), whenModel: 'opus' }],

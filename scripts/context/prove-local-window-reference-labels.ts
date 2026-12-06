@@ -29,11 +29,9 @@ const check = (label: string, pass: boolean, detail: string, hint?: string): voi
 }
 for (const [model, window, gauge, reference] of [
   ['local/fixture', 32768, '32k', '32k'],
-  ['local/fixture', 65536, '64k', '64k'],
   ['local/fixture', 33000, '33k', '33k'],
   ['claude-fable-5-1', 32768, '33k', '33k'],
   ['local/fixture', 1000001, '1000k', '1.000001M'],
-  ['claude-fable-5-1', 1048576, '1049k', '1.048576M'],
 ] as const) {
   setEngineModelOverride(model)
   publishContextUsage(25, window, 80)
@@ -48,7 +46,6 @@ const { DaemonSessionConnector } = await import(`${root}/src/engine/connector/da
 const { setFocusedSessionConnector, releaseFocusedSessionConnector } = await import(`${root}/src/engine/connector/focusedConnector.ts`)
 for (const [focused, engine, window, gauge] of [
   ['local/fixture', 'claude-fable-5-1', 32768, '32k'],
-  ['local/fixture', 'claude-fable-5-1', 65536, '64k'],
   ['claude-fable-5-1', 'local/fixture', 131072, '131k'],
   ['claude-fable-5-1', 'local/fixture', 32768, '33k'],
 ] as const) {

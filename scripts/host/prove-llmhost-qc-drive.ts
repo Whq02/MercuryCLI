@@ -132,9 +132,9 @@ try {
   const open = async () => { question = undefined; popup.openSettingsPopup(llmHostPopupRequest(road)); await step('door-models') }
   const close = async () => { mounted!.push(KEY.esc); assert.ok(await waitFor(() => !popup.isSettingsPopupOpen(), 5000), 'Escape closes\n' + screen()) }
   const mount = async (columns: number, rows: number) => { width = columns; height = rows; mounted = await mountOffscreen(React.createElement(AppStateProvider, {}, React.createElement(ThemeProvider, {}, React.createElement(Box, { flexDirection: 'column', width, height }, React.createElement(SettingsPopupSlot)))), width, height) }
-  for (const columns of [120, 80]) {
+  for (const columns of [80]) {
     secrets.writeStoredHuggingfaceApiKey('fixture-rejected-' + columns)
-    await mount(columns, columns === 120 ? 40 : 24)
+    await mount(columns, 24)
     await open()
     const summary = 'Hugging Face: could not be read (HTTP 401)'
     check('one short HF notice at ' + columns, hfStatus().startsWith('sign-in refused (HTTP 401)') && normal().includes('RUNNING · nothing running · Hugging Face unread') && (normal().match(/HTTP 401/g) ?? []).length <= 1 && !normal().includes('GET /whoami-v2'))

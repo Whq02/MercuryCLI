@@ -33,6 +33,7 @@ console.log('\n── §2 REAL BINARY: CI=true, zero credentials, seeded home �
     cols: 120,
     rows: 40,
     total: 200,
+    readyText: 'no sign-in yet',
     argv: ['node', BIN],
     out,
     cwd: process.cwd(),

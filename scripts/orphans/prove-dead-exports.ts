@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import ts from 'typescript'
 import { GRAPH_ROOT } from './graph.ts'
-import { runCensus, treeOptions } from './exportCensus.ts'
 
 const REPORT = process.argv.includes('--report')
 const UNUSED_CODES = new Set([6133, 6138, 6192, 6196, 6198, 6199, 6205])
@@ -41,7 +40,6 @@ function check(label: string, cond: boolean, detail = ''): void {
 }
 function deadExportsFixHint(label: string): string {
   if (label.startsWith('zero unread declarations')) return 'fix: delete each listed unused import, local, function, type or parameter from its file under src/ (--report lists them all)'
-  if (label.startsWith('zero exports nothing imports')) return 'fix: delete each listed unimported export from its file, or import it where it is used (the census is runCensus in scripts/orphans/exportCensus.ts)'
   if (label.startsWith('zero schema keys')) return 'fix: delete each listed key from src/platform/config/schema.ts, or read it by name somewhere under src/'
   return 'fix: the checker under test is collectUnusedDeclarations, schemaKeys and unreadKeys in scripts/orphans/prove-dead-exports.ts; the allow list ALLOW in the same file takes an entry only with a reason of 40 or more characters and leaves when the name is read'
 }
@@ -191,16 +189,6 @@ function declarationCensus(): CensusResult & { schemaFile: ts.SourceFile } {
   return { found, dead, schemaFile }
 }
 
-function exportCensus(): CensusResult {
-  section('§2 every export under src/ and scripts/ that nothing imports, loads, names or scans (the export census classes)')
-  const census = runCensus(treeOptions())
-  const found = census.rows.filter(r => r.class === 'candidate').map(r => ({ key: `${r.file}:${r.name}`, what: `${r.file} ${r.name}${r.typeOnly ? ' (type)' : ''}` }))
-  const dead = found.filter(f => !allowed.has(f.key))
-  console.log(`  exports ${census.rows.length} · read ${census.tally.read} · unread in a named class ${census.rows.length - census.tally.read - census.tally.candidate}`)
-  check(`zero exports nothing imports (found ${dead.length})`, dead.length === 0, `\n    ${dead.map(d => d.what).join('\n    ')}`)
-  return { found, dead }
-}
-
 function settingsCensus(schemaFile: ts.SourceFile): CensusResult {
   section(`§3 every key the settings schema carries (${SCHEMA}) is read by name somewhere under src/`)
   const keys = schemaKeysFromSourceFile(schemaFile)
@@ -218,7 +206,7 @@ function settingsCensus(schemaFile: ts.SourceFile): CensusResult {
 }
 
 function allowListIsHonest(results: CensusResult[]): void {
-  section('§4 the allow list: every entry carries a reason and names something the censuses still find unread')
+  section('§3 the allow list: every entry carries a reason and names something the censuses still find unread')
   if (ALLOW.length === 0) {
     console.log('  the allow list is empty: every declaration, export and settings key in the tree is read')
     return
@@ -231,13 +219,12 @@ function allowListIsHonest(results: CensusResult[]): void {
 }
 
 console.log('============================================================')
-console.log(' the dead-code census: no declaration, export or settings key that nothing reads')
+console.log(' the dead-code census: no declaration or settings key that nothing reads (exports: prove-export-census.ts)')
 console.log('============================================================')
 selfTest()
 const r1 = declarationCensus()
-const r2 = exportCensus()
 const r3 = settingsCensus(r1.schemaFile)
-allowListIsHonest([r1, r2, r3])
-const total = r1.dead.length + r2.dead.length + r3.dead.length
-console.log(failures === 0 ? `\n✅ DEAD-CODE CENSUS GREEN — ${checks} checks, nothing unread` : `\n❌ DEAD-CODE CENSUS RED — ${total} unread (${r1.dead.length} declarations · ${r2.dead.length} exports · ${r3.dead.length} settings keys); ${failures} of ${checks} checks failed`)
+allowListIsHonest([r1, r3])
+const total = r1.dead.length + r3.dead.length
+console.log(failures === 0 ? `\n✅ DEAD-CODE CENSUS GREEN — ${checks} checks, nothing unread` : `\n❌ DEAD-CODE CENSUS RED — ${total} unread (${r1.dead.length} declarations · ${r3.dead.length} settings keys); ${failures} of ${checks} checks failed`)
 process.exit(failures === 0 ? 0 : 1)
