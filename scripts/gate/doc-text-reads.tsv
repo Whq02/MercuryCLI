@@ -28,7 +28,7 @@ scripts/identity/prove-readme-headless-words.ts	1	10	17231eb035a5	contract	check
 scripts/identity/prove-second-sign-in-words-gone.ts	2	3	bdadcda47869	scan	scans README.md and docs for retired sign-in spellings
 scripts/identity/prove-unknown-command-answer.ts	1	1	b33563055168	scan	scans README.md for retired slash commands
 scripts/identity/prove-verb-help-words.ts	5	15	d148b020c8ca	scan	scans docs for retired verb flags and platform claims
-scripts/media/prove-host-docs.ts	1	1	4e755262bdb6	owner	checks pinned media runtime revision in docs/MEDIA.md
+scripts/media/prove-host-docs.ts	2	1	02a7830add59	owner	checks pinned media runtime revision and privacy terms in docs/MEDIA.md and docs/LLM-HOST.md
 scripts/media/prove-media-vendor-manifest.ts	1	4	4e755262bdb6	contract	parses docs/MEDIA.md manifest table against code mediaRows
 scripts/node-runtime/prove-copy-truth.ts	2	0	6ce253dd7bea	contract	checks NODE_SUPPORT.range in docs/INSTALL.md and BUILD-NOTES.md
 scripts/providers/prove-nous-contract.ts	1	1	88d6dfbe4c18	contract	checks NOUS_PORTAL_CLIENT_ID constant in docs/ENGINES.md
