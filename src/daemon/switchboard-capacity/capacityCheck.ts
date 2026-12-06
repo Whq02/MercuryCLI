@@ -113,6 +113,8 @@ export interface SeatReadingSample {
 }
 
 const SAMPLE_TTL_MS = 5_000
+let sampleTtlOverrideMs: number | null = null
+const sampleTtlMs = (): number => sampleTtlOverrideMs ?? SAMPLE_TTL_MS
 
 let held: { seats: number; sample: SeatReadingSample | null } | null = null
 let lastSampledAt = 0
@@ -159,7 +161,7 @@ export function refreshMemorySample(): Promise<MemorySample> {
 }
 
 export function lastMemorySample(now: number = Date.now()): { sample: MemorySample; sampledAt: number } | null {
-  if (memorySampleMemo === null || now - memorySampleMemo.sampledAt >= SAMPLE_TTL_MS) void refreshMemorySample().catch(passedOver)
+  if (memorySampleMemo === null || now - memorySampleMemo.sampledAt >= sampleTtlMs()) void refreshMemorySample().catch(passedOver)
   return memorySampleMemo
 }
 
@@ -176,7 +178,7 @@ function refreshHeldReadingAsync(): Promise<void> {
 }
 
 export async function seatCeilingFactsAsync(): Promise<SeatCeilingFacts> {
-  if (fixture === null && stampedSeats() === null && (held === null || Date.now() - lastSampledAt >= SAMPLE_TTL_MS)) {
+  if (fixture === null && stampedSeats() === null && (held === null || Date.now() - lastSampledAt >= sampleTtlMs())) {
     await refreshHeldReadingAsync()
   }
   return seatCeilingFacts()
@@ -202,7 +204,7 @@ export function heldMachineSeatReading(): number {
 export function heldMachineSeatFacts(): { seats: number; sample: SeatReadingSample | null } {
   if (fixture !== null) return fixture
   const now = Date.now()
-  if (held === null || now - lastSampledAt >= SAMPLE_TTL_MS) {
+  if (held === null || now - lastSampledAt >= sampleTtlMs()) {
     if (heldReadingServedFromBackground && held !== null) {
       const standing = held
       void refreshHeldReadingAsync().catch(passedOver)
@@ -228,6 +230,10 @@ export function _setMemorySamplerForTesting(next: (() => { cores: number; availa
   sampler = next
   held = null
   lastSampledAt = 0
+}
+
+export function _setSampleTtlForTesting(ttlMs: number | null): void {
+  sampleTtlOverrideMs = ttlMs
 }
 
 export function stampedSeats(): number | null {
