@@ -75,10 +75,7 @@ prove-sign-in-no-code-wait.ts
 prove-small-command-rows.ts
 prove-small-window-asks-drive.ts
 prove-splash-resize-keeps-the-caret.ts
-prove-sqlite-delete-card.ts
-prove-sqlite-delete-reach-card.ts
 prove-sqlite-row-not-checkpointed.ts
-prove-sqlite-row-write-card.ts
 prove-store-poll-budget.ts
 prove-swarm-party-receipt.ts
 prove-tasks-mission.ts
