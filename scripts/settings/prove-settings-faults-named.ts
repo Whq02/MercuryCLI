@@ -163,13 +163,6 @@ section('§4 the built product: a "*" tool.after hook written as docs/HOOKS.md t
 
 {
   const SCRATCH = realpathSync(mkdtempSync(join(existsSync('/private/tmp') ? '/private/tmp' : tmpdir(), 'svn-')))
-  let n = 0
-  const parse = (body: unknown): ReturnType<typeof parseSettingsFile> => {
-    const path = join(process.env.MERCURY_CONFIG_DIR as string, `case-${n++}.json`)
-    writeFileSync(path, JSON.stringify(body))
-    return parseSettingsFile(path)
-  }
-
   const FIELD_VALUES = {
     engine: { effort: 'ultra', reasoning: 'yes', model: 'claude-opus-5-5' },
     guardrails: { mode: 'yolo', deny: ['Bash'] },
