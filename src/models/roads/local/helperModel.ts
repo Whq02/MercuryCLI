@@ -165,14 +165,16 @@ export function helperModelChoices(reads: { usable?: number; session?: LocalMode
   const engine = reads.engine ?? pinnedEngine ?? helperEngine
   if (engine?.found !== true) void refreshHelperEngine()
   const fit = (bytes: number): 'fits' | 'does not fit' => (bytes <= usable ? 'fits' : 'does not fit')
+  const twoBFit = fit(HELPER_2B_PROJECTED_BYTES)
+  const fourBFit = fit(HELPER_4B_PROJECTED_BYTES)
   const twoB: HelperModelChoice = {
     size: '2b',
     label: `2B (${ENGINE_WORDS})`,
     engine: 'mercury',
     memory: `~${gibWords(HELPER_2B_PROJECTED_BYTES)} · an estimate`,
-    fit: fit(HELPER_2B_PROJECTED_BYTES),
-    available: twoBOnDisk && engine?.found !== false && fit(HELPER_2B_PROJECTED_BYTES) === 'fits',
-    ...(!twoBOnDisk ? { reason: HELPER_2B_NOT_PULLED_REASON } : engine?.found === false && engine.reason !== undefined ? { reason: engine.reason } : {}),
+    fit: twoBFit,
+    available: twoBOnDisk && engine?.found !== false && twoBFit === 'fits',
+    ...(twoBFit !== 'fits' ? {} : !twoBOnDisk ? { reason: HELPER_2B_NOT_PULLED_REASON } : engine?.found === false && engine.reason !== undefined ? { reason: engine.reason } : {}),
     modelId: `${LOCAL_MODEL_PREFIX}${HELPER_2B_NAME}`,
   }
   const fourB: HelperModelChoice = {
@@ -180,9 +182,9 @@ export function helperModelChoices(reads: { usable?: number; session?: LocalMode
     label: '4B (llama.cpp)',
     engine: 'llamacpp',
     memory: `~${gibWords(HELPER_4B_PROJECTED_BYTES)} · an estimate`,
-    fit: fit(HELPER_4B_PROJECTED_BYTES),
-    available: has4b && fit(HELPER_4B_PROJECTED_BYTES) === 'fits',
-    ...(has4b ? {} : { reason: 'pull it first · /localsetup' }),
+    fit: fourBFit,
+    available: has4b && fourBFit === 'fits',
+    ...(has4b || fourBFit !== 'fits' ? {} : { reason: 'pull it first · /localsetup' }),
   }
   const sessionChoice: HelperModelChoice = session === undefined
     ? { size: 'session', label: 'the session\'s local model', available: false, reason: HELPER_NO_SESSION_LOCAL_REASON }
