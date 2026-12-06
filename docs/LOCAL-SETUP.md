@@ -153,10 +153,10 @@ Mercury started. A model the engine serves is listed once, on that row.
 While `llama.cpp` is absent, an `install llama.cpp` row
 (`llama.cpp release b12977 · checksum verified`) stands first. On Windows x64
 and Apple silicon, `↵` on it downloads the pinned release from
-`github.com/ggml-org/llama.cpp`, verifies its SHA-256 digest and unpacks it
-into Mercury's own folder (`~/.local/share/mercury-host/runtime/llama.cpp`).
-On other machines the engine uses a `llama-server` in that folder or on
-`PATH`. An older build is refused with
+`github.com/ggml-org/llama.cpp`, checks its size and SHA-256 digest, then
+unpacks it into `~/.local/share/mercury-host/runtime/llama.cpp/build/bin`.
+On other machines the row says the engine needs a `llama-server` in that
+folder or on `PATH`. An older build is refused with
 `<path> is build <N>; Mercury's engine needs llama.cpp b11829 or newer`.
 
 A pull downloads the GGUF with HTTP `Range` resume and verifies its pinned
