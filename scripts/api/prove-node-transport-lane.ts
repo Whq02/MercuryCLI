@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 const repo = resolve(import.meta.dir, '..', '..')
@@ -14,6 +15,7 @@ writeFileSync(
     `export * from ${JSON.stringify(join(repo, 'src/platform/network/proxy.ts'))}`,
     `export { getMTLSAgent, clearMTLSCache } from ${JSON.stringify(join(repo, 'src/platform/network/mtls.ts'))}`,
     `export { localFetchOptions } from ${JSON.stringify(join(repo, 'src/models/roads/local/localFetch.ts'))}`,
+    `export { deepestErrorDetail, isStaleSocketCode, transportCutOf } from ${JSON.stringify(join(repo, 'src/engine/request-parts/transportEvidence.ts'))}`,
     '',
   ].join('\n'),
 )
@@ -56,4 +58,31 @@ const result = spawnSync(nodeBin, [join(repo, 'scripts/api/node-transport-lane.m
   env: { ...process.env },
 })
 if (result.status !== 0) console.error(`❌ NODE TRANSPORT LANE — scripts/api/node-transport-lane.mjs exited ${result.status ?? 'without a status'} on ${nodeBin}; read its failed checks above, they exercise src/platform/network/proxy.ts and src/platform/network/mtls.ts under real Node`)
-process.exit(result.status ?? 1)
+
+const tlsDir = mkdtempSync(join(tmpdir(), 'http2-lane-'))
+const minted = spawnSync(
+  'openssl',
+  ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', join(tlsDir, 'key.pem'), '-out', join(tlsDir, 'cert.pem'), '-days', '2', '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1'],
+  { encoding: 'utf8' },
+)
+if (minted.status !== 0 || !existsSync(join(tlsDir, 'cert.pem'))) {
+  console.error(`❌ HTTP2 LANE — openssl minted no certificate: ${(minted.error?.message ?? minted.stderr ?? '').trim().slice(0, 200)}`)
+  process.exit(1)
+}
+console.log(`http2 lane: ${nodeBin} · the same bundle`)
+const http2Result = spawnSync(nodeBin, [join(repo, 'scripts/api/http2-lane.mjs'), bundle, tlsDir], {
+  cwd: repo,
+  stdio: 'inherit',
+  env: { ...process.env },
+})
+rmSync(tlsDir, { recursive: true, force: true })
+if (http2Result.status !== 0) console.error('❌ HTTP2 LANE — scripts/api/http2-lane.mjs exited non-zero: read its failing lines above; the code it exercises is bundled from src/platform/network/proxy.ts and src/engine/request-parts/transportEvidence.ts, and the node binary printed on the first line must be the pinned version')
+
+console.log(`transport storm lane: ${nodeBin} · the same bundle`)
+const stormResult = spawnSync(nodeBin, [join(repo, 'scripts/api/transport-storm-lane.mjs'), bundle], {
+  cwd: repo,
+  stdio: 'inherit',
+  env: { ...process.env },
+})
+if (stormResult.status !== 0) console.error(`❌ TRANSPORT STORM — scripts/api/transport-storm-lane.mjs exited ${stormResult.status ?? 'without a status'}; read its failed checks above, they exercise src/platform/network/proxy.ts and src/engine/request-parts/transportEvidence.ts under real Node`)
+process.exit([result, http2Result, stormResult].every(lane => lane.status === 0) ? 0 : 1)
