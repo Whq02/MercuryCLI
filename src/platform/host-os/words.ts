@@ -57,9 +57,9 @@ export function quoteResumeTitleForShell(title: string, platform: NodeJS.Platfor
     : `"${title.replace(POSIX_BACKSLASHED, '\\$&').replace(POSIX_SPLICED, "\"'$&'\"")}"`
 }
 
-export function ollamaProbeCommandWords(platform: string, home: string, brewWords: string, windowsExe: string): string {
-  if (platform === 'darwin') return `which ollama · ls /Applications/Ollama.app ${home}/Applications/Ollama.app${brewWords}`
-  if (platform === 'linux') return `which ollama · systemctl status ollama · ls /usr/local/bin/ollama /usr/bin/ollama${brewWords}`
+export function ollamaProbeCommandWords(platform: string, places: { apps: readonly string[]; bins: readonly string[] }, brewWords: string, windowsExe: string): string {
+  if (platform === 'darwin') return `which ollama · ls ${places.apps.join(' ')}${brewWords}`
+  if (platform === 'linux') return `which ollama · systemctl status ollama · ls ${places.bins.join(' ')}${brewWords}`
   if (platform === 'win32') return `where ollama · dir "${windowsExe}"`
   return 'which ollama'
 }
