@@ -558,12 +558,14 @@ function treeDigest(root: string): string | null {
   return hash.digest('hex')
 }
 
-type ComputedRead = { watch: Record<string, string[]>; unread: string[]; deep: Record<string, string[]> }
+type ComputedRead = { watch: Record<string, string[]>; unread: string[]; deep: Record<string, string[]>; built: string[] }
 
 function keptRead(store: string, tree: string): ComputedRead | null {
   try {
-    const kept = JSON.parse(readFileSync(store, 'utf8')) as { tree?: string; watch?: Record<string, string[]>; unread?: string[]; deep?: Record<string, string[]> }
-    return kept.tree === tree && kept.watch !== undefined && Array.isArray(kept.unread) && kept.deep !== undefined ? { watch: kept.watch, unread: kept.unread, deep: kept.deep } : null
+    const kept = JSON.parse(readFileSync(store, 'utf8')) as { tree?: string; watch?: Record<string, string[]>; unread?: string[]; deep?: Record<string, string[]>; built?: string[] }
+    return kept.tree === tree && kept.watch !== undefined && Array.isArray(kept.unread) && kept.deep !== undefined && Array.isArray(kept.built)
+      ? { watch: kept.watch, unread: kept.unread, deep: kept.deep, built: kept.built }
+      : null
   } catch {
     return null
   }
@@ -617,7 +619,15 @@ function computedRead(root: string): ComputedRead {
     for (const file of watch[s.suite]!) if (file.startsWith('src/')) source.add(file)
   }
   for (const s of graph.suites) watch[s.suite] = [...new Set([...watch[s.suite]!, ...shared.get(s.folder)!])].sort()
-  const read = { watch, unread: graph.unread, deep }
+  const built = new Set<string>()
+  const queue = ['build.ts', ...BUILT_ENTRIES].filter(file => graph.listed.includes(file))
+  while (queue.length > 0) {
+    const file = queue.pop()!
+    if (built.has(file)) continue
+    built.add(file)
+    queue.push(...graph.targets(file))
+  }
+  const read = { watch, unread: graph.unread, deep, built: [...built].filter(file => !file.startsWith('src/')).sort() }
   if (tree !== null) keepRead(store, tree, read)
   return read
 }
@@ -632,4 +642,8 @@ export function computedUnread(root: string): string[] {
 
 export function computedDeep(root: string): Record<string, string[]> {
   return computedRead(root).deep
+}
+
+export function computedBuilt(root: string): string[] {
+  return computedRead(root).built
 }

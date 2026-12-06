@@ -70,15 +70,15 @@ section('§2 the store: kept under the digest of the work tree, read again while
   const store = join(repo, STORE)
   const first = computedWatch(repo)
   check('the first read computes the lists and keeps them in the ignored project store', first.one?.join(' ') === 'scripts/one/prove-one.ts src/a.ts' && existsSync(store), `${JSON.stringify(first)} · store ${existsSync(store)}; ${WATCH_GRAPH_HINT}`)
-  const kept = existsSync(store) ? (JSON.parse(readFileSync(store, 'utf8')) as { tree: string; unread?: unknown; deep?: Record<string, unknown> }) : { tree: '' }
+  const kept = existsSync(store) ? (JSON.parse(readFileSync(store, 'utf8')) as { tree: string; unread?: unknown; deep?: Record<string, unknown>; built?: unknown }) : { tree: '' }
   check(
-    'the store keeps, beside the lists, the files the reader could not read and the deep edges, both empty here',
-    Array.isArray(kept.unread) && kept.unread.length === 0 && Object.keys(kept.deep ?? {}).sort().join() === 'one,two' && Object.values(kept.deep ?? {}).every(list => Array.isArray(list) && list.length === 0),
-    `${JSON.stringify({ unread: kept.unread, deep: kept.deep })}; ${WATCH_GRAPH_HINT}`,
+    "the store keeps, beside the lists, the files the reader could not read, the deep edges and build.ts's own reads, all empty here",
+    Array.isArray(kept.unread) && kept.unread.length === 0 && Object.keys(kept.deep ?? {}).sort().join() === 'one,two' && Object.values(kept.deep ?? {}).every(list => Array.isArray(list) && list.length === 0) && Array.isArray(kept.built) && kept.built.length === 0,
+    `${JSON.stringify({ unread: kept.unread, deep: kept.deep, built: kept.built })}; ${WATCH_GRAPH_HINT}`,
   )
   writeFileSync(store, JSON.stringify({ tree: kept.tree, watch: { one: ['kept'] } }))
   check('a store without them is no hit: the lists are computed again', computedWatch(repo).one?.join(' ') === 'scripts/one/prove-one.ts src/a.ts', `a store with no unread list was read back; ${WATCH_GRAPH_HINT}`)
-  writeFileSync(store, JSON.stringify({ tree: kept.tree, watch: { one: ['kept'] }, unread: [], deep: {} }))
+  writeFileSync(store, JSON.stringify({ tree: kept.tree, watch: { one: ['kept'] }, unread: [], deep: {}, built: [] }))
   check('while the tree stands the lists come from the store', computedWatch(repo).one?.join() === 'kept', `the store was not read back while the tree stood; ${WATCH_GRAPH_HINT}`)
   writeFileSync(join(repo, 'scripts/one/prove-one.ts'), "import { b } from '../../src/b.ts'\nconsole.log(b)\n")
   const edited = computedWatch(repo)

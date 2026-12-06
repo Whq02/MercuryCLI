@@ -233,6 +233,8 @@ type CarryResult =
   | { carried: true; base: GateLedgerRow; moved: string[]; suites: Array<{ suite: string; runId: string | null }>; codeTree: string }
   | { carried: false; reason: string; owed: string[]; codeTree: string }
 
+const CARRY_PATHS: readonly string[] = ['scripts/', 'docs/', '.github/', 'design-system/']
+
 const suitesAt = (rev: string): string[] =>
   git(['ls-tree', '-r', '--name-only', rev, '--', 'scripts']).split('\n').flatMap(line => /^scripts\/([^/]+)\/run-all\.sh$/.exec(line)?.[1] ?? [])
 
@@ -255,9 +257,9 @@ export async function carryVerdict(rev = 'HEAD'): Promise<CarryResult> {
   const from = `the verdict of ${base.commit.slice(0, 12)} (run ${base.runId ?? 'local'})`
   if (base.lockfileDigest !== lockfile) return refuse(`the lockfile moved since ${from}`)
   const moved = codeTreeMoves(base.commit, target)
-  const product = moved.filter(path => path.startsWith('src/'))
+  const product = moved.filter(path => !CARRY_PATHS.some(prefix => path.startsWith(prefix)) && !/^[^/]+\.md$/.test(path))
   if (product.length > 0) {
-    return refuse(`a product mend never carries: the bundle is built from src/, and the reader's map stops at the first src file a member touches; read the whole tree for ${product.slice(0, 5).join(', ')}`)
+    return refuse(`only a mend under ${CARRY_PATHS.join(', ')} or of a top-level page carries: the bundle and its packs are built from the rest, and the reader's map stops at the first src file a member touches; read the whole tree for ${product.slice(0, 5).join(', ')}`)
   }
   const anchor: SliceAnchor = {
     treeSha: git(['rev-parse', `${base.commit}^{tree}`]).trim(),
@@ -272,11 +274,14 @@ export async function carryVerdict(rev = 'HEAD'): Promise<CarryResult> {
   let deep: Record<string, string[]> = {}
   try {
     if (moved.length > 0) {
-      const { computedDeep, computedUnread } = await import('../verify/watchGraph.ts')
+      const { computedBuilt, computedDeep, computedUnread } = await import('../verify/watchGraph.ts')
       const unread = computedUnread(ROOT)
       if (unread.length > 0) {
         return refuse(`the watch reader could not read ${unread.length} file(s), so what reaches through them is unknown; make each readable, or read the whole tree: ${unread.slice(0, 5).join(' · ')}`)
       }
+      const built = new Set(computedBuilt(ROOT))
+      const building = moved.filter(path => built.has(path))
+      if (building.length > 0) return refuse(`build.ts reads these files, so the bundle moves with them; read the whole tree for ${building.slice(0, 5).join(', ')}`)
       deep = computedDeep(ROOT)
     }
     const { fixedTuning, planReading, seedDurations } = await import('../verify/planReading.ts')
