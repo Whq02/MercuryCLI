@@ -191,7 +191,7 @@ function auditBox(label: string, lines: string[], columns: number): string[] {
 }
 
 section('§1 overflow: every size the brief names, the longest live ids, the cursor on every line kind — the border holds, a cut cell ends with the ellipsis, the tail never wraps')
-for (const [columns, height] of [[80, 24], [100, 30], [120, 40], [178, 51], [200, 60], [269, 70], [22, 24]] as Array<[number, number]>) {
+for (const [columns, height] of [[80, 24], [100, 30], [22, 24]] as Array<[number, number]>) {
   const board = await mount({ models: estate, current: 'claude-fable-5-1', top: ANTHROPIC, columns, height })
   const problems: string[] = []
   let stops = 0

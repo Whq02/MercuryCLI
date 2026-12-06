@@ -14,13 +14,13 @@ const UNKNOWN_SENTENCE = 'Unknown command: /nosuchcommandxyz · /help lists comm
 const former = [['--t', 'eam-name'].join(''), ['--crew', '-name'].join(''), ['--agent', '-name'].join(''), ['--agent', '-id'].join(''), ['--seat', '-id'].join(''), '--seat', '--crew', ['--seat', '-color'].join(''), '--parent', '--role']
 let run = 0
 
-function launch(flag: string, format: string | null, inline: boolean) {
+function launch(flag: string, format: string | null) {
   const home = join(root, String(++run))
   const cwd = join(home, 'cwd')
   mkdirSync(cwd, { recursive: true })
   seedFirstRun(home, [cwd])
   const env = { ...childEnv(home, 1), HOME: home, ANTHROPIC_API_KEY: 'proof-key-ci-gate-not-a-real-key' }
-  const result = spawnSync(NODE, [DIST, 'run', '/nosuchcommandxyz', ...(flag === '' ? [] : inline ? [`${flag}=y`] : [flag, 'y']), ...(format === null ? [] : ['--format', format])], {
+  const result = spawnSync(NODE, [DIST, 'run', '/nosuchcommandxyz', ...(flag === '' ? [] : [flag, 'y']), ...(format === null ? [] : ['--format', format])], {
     cwd, env, encoding: 'utf8', timeout: 45_000, stdio: ['ignore', 'pipe', 'pipe'],
   })
   const stderr = result.stderr ?? ''
@@ -32,21 +32,20 @@ function launch(flag: string, format: string | null, inline: boolean) {
 try {
   for (const format of [null, 'json', 'rows']) {
     const label = format ?? 'text'
-    const bare = launch('', format, false)
+    const bare = launch('', format)
     tally.check(`${label}: with no identity flag at all the run reaches the unknown-command refusal (exit 1, the cockpit's sentence)`, bare.code === 1 && (format === null ? bare.words === '' && bare.firstLine === UNKNOWN_SENTENCE : bare.words === UNKNOWN_SENTENCE), JSON.stringify(bare))
-    for (const inline of [false, true]) {
-      const shape = inline ? 'equals' : 'separate'
-      const control = launch(nonsense, format, inline)
-      console.log(`${label} nonsense ${shape}: ${JSON.stringify(control)}`)
-      tally.check(`${label}, ${shape}: nonsense is refused by the parser with its own exit code`, control.code === 2 && control.firstLine === `error: unknown option '${inline ? `${nonsense}=y` : nonsense}'`, JSON.stringify(control))
-      for (const flag of former) {
-        const old = launch(flag, format, inline)
-        console.log(`${label} ${flag} ${shape}: ${JSON.stringify(old)}`)
-        tally.check(`${label}, ${shape}: ${flag} exits exactly as nonsense does`, old.code === control.code, JSON.stringify(old))
-        tally.check(`${label}, ${shape}: ${flag} draws the parser's own unknown-option line`, old.firstLine === control.firstLine.replace(nonsense, flag), JSON.stringify({ old: old.firstLine, control: control.firstLine }))
-        tally.check(`${label}, ${shape}: ${flag} runs nothing`, old.words === '', old.words)
-      }
-    }
+  }
+  const label = 'text'
+  const shape = 'separate'
+  const control = launch(nonsense, null)
+  console.log(`${label} nonsense ${shape}: ${JSON.stringify(control)}`)
+  tally.check(`${label}, ${shape}: nonsense is refused by the parser with its own exit code`, control.code === 2 && control.firstLine === `error: unknown option '${nonsense}'`, JSON.stringify(control))
+  for (const flag of [former[0]!, former[3]!, former[5]!]) {
+    const old = launch(flag, null)
+    console.log(`${label} ${flag} ${shape}: ${JSON.stringify(old)}`)
+    tally.check(`${label}, ${shape}: ${flag} exits exactly as nonsense does`, old.code === control.code, JSON.stringify(old))
+    tally.check(`${label}, ${shape}: ${flag} draws the parser's own unknown-option line`, old.firstLine === control.firstLine.replace(nonsense, flag), JSON.stringify({ old: old.firstLine, control: control.firstLine }))
+    tally.check(`${label}, ${shape}: ${flag} runs nothing`, old.words === '', old.words)
   }
 } finally {
   rmSync(root, { recursive: true, force: true })

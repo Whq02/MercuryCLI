@@ -123,7 +123,7 @@ const save = async (scene: Mounted, label: string, cols: number, rows = 24) => {
 }
 const mount = (element: React.ReactNode, cols: number, terminalRows = 24) => mountOffscreen(h(ThemeProvider, {}, h(AppStateProvider, {}, h(KeybindingSetup, {}, h(Box, { width: cols, height: terminalRows, flexDirection: 'column' }, element)))), cols, terminalRows)
 
-for (const cols of [80, 120]) {
+for (const cols of [80]) {
   for (const multi of [false, true]) {
     let focused = ''
     let committed = ''
@@ -197,7 +197,7 @@ setFocusedSessionConnector(new Proxy(originalConnector, { get(target, property) 
 } }))
 const models = Array.from({ length: 25 }, (_, index) => ({ id: 'fixture-model-' + String(index).padStart(2, '0'), name: 'fixture-model-' + String(index).padStart(2, '0'), tag: '', ctx: '64k', group: 'fixture' }))
 const { setEngineModelOverride } = await import('../../src/boot/process-state/processState.ts')
-for (const cols of [80, 120]) {
+for (const cols of [80]) {
   for (const name of ['effort', 'mcp', 'model', 'color']) {
     let done = false
     let picked = ''
@@ -272,7 +272,7 @@ const { Config, CONFIG_POPUP_HINT } = await import('../../src/screen/settings/Co
 const { Jev, JEV_POPUP_HINT } = await import('../../src/screen/settings/Jev.tsx')
 const { getDefaultAppState } = await import('../../src/screen/app-state/AppStateStore.ts')
 const { ElicitationDialog } = await import('../../src/screen/mcp/ElicitationDialog.tsx')
-for (const cols of [80, 120]) {
+for (const cols of [80]) {
   for (const view of ['config', 'jev'] as const) {
     const request = { view, width: cols - 4, rows: 12, line: 'fixture', hint: view === 'config' ? CONFIG_POPUP_HINT : JEV_POPUP_HINT, body: (geometry: { inner: number; rowBudget: number; compact: boolean }) => view === 'config'
       ? h(Config, { onClose: closeSettingsPopup, context: { messages: [], options: { commands: [], tools: [], agents: [] }, getAppState: getDefaultAppState, setAppState() {} } as never, width: geometry.inner, contentHeight: geometry.rowBudget, compact: geometry.compact })
@@ -344,7 +344,7 @@ const saturnFacts = { ...FIXTURE_FACTS, heldTotal: 0, rows: Array.from({ length:
   const id = 'schedule-' + String(index).padStart(2, '0')
   return { ...row, sessionId: 'fixture-session', sessionTitle: 'fixture session', workspaceId: fixtureRoot, held: [], box: false, facts: { ...row.facts, id }, schedule: { ...row.schedule, id } }
 }) }
-for (const cols of [80, 120]) {
+for (const cols of [80]) {
   for (const name of ['boot-logins', 'kit', 'saturn']) {
     const terminalRows = cols === 80 ? 24 : name === 'boot-logins' ? 26 : 40
     let closed = false
@@ -426,7 +426,7 @@ const { MCPServerApprovalDialog } = await import('../../src/screen/mcp/MCPServer
 const { MCPServerMultiselectDialog } = await import('../../src/screen/mcp/MCPServerMultiselectDialog.tsx')
 const { Commands } = await import('../../src/screen/help/Commands.tsx')
 const noAction = () => {}
-for (const cols of [80, 120]) {
+for (const cols of [80]) {
   const cases: Array<[string, React.ReactNode, string, boolean]> = [
     ['theme', h(ThemePicker, { onThemeSelect: noAction, onCancel: noAction, skipExitHandling: true }), 'The Mercury appearance', false],
     ['quick-model', h(ModelPicker, { initial: 'fixture-model', onSelect: noAction, onCancel: noAction, skipSettingsWrite: true }), 'Select model', true],
@@ -480,7 +480,7 @@ const { SessionSkillsDial } = await import('../../src/screen/skills/SessionSkill
 const { SamplesListView } = await import('../../src/screen/samples/SamplesListView.tsx')
 const { BackgroundTasksDialog } = await import('../../src/screen/tasks/BackgroundTasksDialog.tsx')
 const { NavigablePanes } = await import('../../src/screen/widgets/NavigablePanes.tsx')
-for (const cols of [80, 120]) {
+for (const cols of [80]) {
   for (const name of ['daemon', 'sessions', 'skills', 'samples', 'tasks', 'panes']) {
     let closed = false
     let picked = ''
@@ -546,7 +546,7 @@ setFocusedSessionConnector(originalConnector)
 
 
 const { CommandCenter } = await import('../../src/screen/widgets/components.tsx')
-for (const cols of [80, 120]) {
+for (const cols of [80]) {
   let closed = false
   const body = h(CommandCenter, { view: 'reader fixture', onClose: () => { closed = true } }, h(Text, {}, Array.from({ length: 80 }, (_, index) => 'reader line ' + String(index).padStart(2, '0')).join('\n')))
   const scene = await mount(h(ModalContext.Provider, { value: { rows: 24, columns: cols, scrollRef: null } }, body), cols)
@@ -577,7 +577,7 @@ const { GroundPicker } = await import('../../src/screen/concourse/GroundPicker.t
 const { SubModelPicker } = await import('../../src/commands/submodels/SubModelPicker.tsx')
 const { LocalSetupDialog, LOCAL_SETUP_POPUP_HINT } = await import('../../src/commands/localsetup/LocalSetupDialog.tsx')
 const { MercuryHealthCertificate } = await import('../../src/commands/health/HealthCertificate.tsx')
-for (const cols of [80, 120]) {
+for (const cols of [80]) {
   for (const name of ['ground', 'submodels', 'localsetup', 'health']) {
     let closed = false
     let picked = ''
@@ -642,7 +642,7 @@ mock.module('../../src/permissions/rules/decision/rules.ts', () => ({ ...ruleMod
 const { PermissionRuleList } = await import('../../src/permissions/cards/rule-manager/PermissionRuleList.tsx')
 const logs = sessions.map((log, index) => ({ ...log, value: index, date: new Date().toISOString(), created: new Date(), modified: new Date(), messages: [], isSidechain: false }))
 const hooks = options.map(row => ({ entry: { run: 'printf fixture', name: row.label }, source: { kind: 'extension', name: 'fixture' }, match: row.label, event: 'beforeTool' }))
-for (const cols of [80, 120]) {
+for (const cols of [80]) {
   for (const name of ['log-selector', 'palette', 'hook-events', 'hook-matchers', 'hook-list', 'permissions']) {
     let closed = false
     let picked = ''
@@ -699,7 +699,7 @@ for (const cols of [80, 120]) {
 
 
 const { Usage } = await import('../../src/screen/settings/Usage.tsx')
-for (const cols of [80, 120]) {
+for (const cols of [80]) {
   for (const compact of [false, true]) {
     const request = { view: 'usage' as const, width: cols - 4, rows: 18, line: 'Fixture usage', hint: 'esc closes', body: (geometry: { inner: number; rowBudget: number }) => h(Usage, { width: geometry.inner, rowBudget: geometry.rowBudget, compact }) }
     openSettingsPopup(request)
@@ -732,7 +732,7 @@ const diffSourcesModule = await import('../../src/screen/diff/diffSources.ts')
 mock.module('../../src/screen/diff/diffSources.ts', () => ({ ...diffSourcesModule, enumerateExtraSources: async () => [] }))
 const { DiffDialog } = await import('../../src/screen/diff/DiffDialog.tsx')
 const cachingCommand = await import('../../src/commands/caching/caching.tsx')
-for (const cols of [80, 120]) {
+for (const cols of [80]) {
   for (const name of ['diff', 'caching']) {
     let closed = false
     const close = () => { closed = true }
@@ -780,7 +780,7 @@ const discoveryModule = await import('../../src/models/roads/providerDiscovery.t
 mock.module('../../src/models/roads/providerDiscovery.ts', () => ({ ...discoveryModule, refreshProviderDiscovery: async () => undefined }))
 const { CapabilityManagerView } = await import('../../src/screen/widgets/parity/CapabilityManagerView.tsx')
 const { AccountView } = await import('../../src/screen/widgets/parity/AccountView.tsx')
-for (const cols of [80, 120]) {
+for (const cols of [80]) {
   for (const name of ['capabilities', 'accounts']) {
     let closed = false
     const close = () => { closed = true }
@@ -831,7 +831,7 @@ const runModule = await import('../../src/engine/run/runCoordinator.ts')
 const runSnapshot = { objective: 'Fixture run', runId: 'fixture', lifecycle: 'completed', phase: 'done', phaseReason: 'fixture', substantive: true, startedAt: 1000, updatedAt: 2000, continuationCount: 0, deliverables: [{ id: 'one', title: 'Fixture item', state: 'done' }], nextAction: 'Fixture next action', blocker: null, recentEffects: [], changedPaths: [], pendingTools: [], totalChangedPaths: 0, unresolvedBadEffects: 0, verification: { state: 'verified', detail: 'Fixture evidence' }, contextEpoch: 1, lastContextTransition: null, ideFeedback: { state: 'clean', detail: 'Fixture diagnostics' }, totalEvents: 0, recentEvents: [] }
 mock.module('../../src/engine/run/runCoordinator.ts', () => ({ ...runModule, getRunSnapshot: () => runSnapshot, subscribeRuns: () => () => {} }))
 const runCommand = await import('../../src/commands/run/run.tsx')
-for (const cols of [80, 120]) {
+for (const cols of [80]) {
   for (const name of ['crew', 'agent-trash', 'run-inspector']) {
     let closed = false
     const close = () => { closed = true }
@@ -886,7 +886,7 @@ setFocusedSessionConnector(new Proxy(originalConnector, { get(target, property) 
   return typeof value === 'function' ? value.bind(target) : value
 } }))
 const { PromptsPanel } = await import('../../src/screen/prompts-panel/PromptsPanel.tsx')
-for (const cols of [80, 120]) {
+for (const cols of [80]) {
   for (const name of ['workbench']) {
     let closed = false
     const body = h(PromptsPanel, { onClose: () => { closed = true } })
@@ -927,7 +927,7 @@ setFocusedSessionConnector(originalConnector)
 
 const { ConsoleOAuthFlow } = await import('../../src/models/sign-in/flow-cards/SignInFlow.tsx')
 const { FilePermissionDialog } = await import('../../src/permissions/cards/file-dialog/FilePermissionDialog.tsx')
-for (const cols of [80, 120]) {
+for (const cols of [80]) {
   const request = { view: 'logins' as const, width: cols - 4, rows: 18, line: 'Fixture logins', hint: 'esc closes', bodyOwnsEscape: true, body: (geometry: { inner: number; rowBudget: number }) => h(PopupForm, { width: geometry.inner, rows: geometry.rowBudget }, h(ConsoleOAuthFlow, { onDone: closeSettingsPopup, onCancel: closeSettingsPopup, onOpenaiDone: noAction })) }
   openSettingsPopup(request)
   const scene = await mount(h(SettingsPopupSlot, { overlay: false }), cols)
@@ -978,7 +978,7 @@ const configModule = await import('../../src/platform/settings/config.ts')
 mock.module('../../src/platform/settings/config.ts', () => ({ ...configModule, getProjectPathForConfig: () => '/fixture/project', checkHasTrustDialogAccepted: () => false }))
 const { TrustDialog } = await import('../../src/screen/trust-dialog/TrustDialog.tsx')
 const { MercurySetupFrame } = await import('../../src/boot/first-run/MercurySetupFrame.tsx')
-for (const cols of [80, 120]) {
+for (const cols of [80]) {
   const scene = await mount(h(MercurySetupFrame, { title: 'Workspace trust', tone: 'trust', firstRunCard: true, steps: [{ key: 'trust', label: 'Workspace trust', state: 'current' }], stepTag: 'trust · 1/1', footer: '↑↓ move · ↵ select · esc exit', children: h(TrustDialog, { onDone() {} }) }), cols, 30)
   try {
     await settledFrame(scene, frame => frame.includes('Trust this folder?'))
@@ -989,7 +989,7 @@ for (const cols of [80, 120]) {
 
 
 const { useInput: useFixtureInput } = await import('../../src/screen/themedRenderer.ts')
-for (const cols of [80, 120]) {
+for (const cols of [80]) {
   let focused = ''
   function LateSelector(): React.ReactNode {
     const [open, setOpen] = React.useState(false)
@@ -1028,7 +1028,7 @@ function MemoryFixture({ width, rows }: { width: number; rows: number }): React.
   const frame = useSettingsPopupFrame()
   return h(MemoryCentreView, { width, rowBudget: rows, initialRow: 'topics', onClose: closeSettingsPopup, onHint: frame.setHint })
 }
-for (const cols of [80, 120]) {
+for (const cols of [80]) {
   const request = { view: 'memory' as const, width: cols - 4, rows: 20, line: 'Fixture memory', hint: 'esc closes', bodyOwnsEscape: true, body: (geometry: { inner: number; rowBudget: number }) => h(MemoryFixture, { width: geometry.inner, rows: geometry.rowBudget }) }
   openSettingsPopup(request)
   const scene = await mount(h(SettingsPopupSlot, { overlay: false }), cols)

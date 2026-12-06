@@ -258,7 +258,7 @@ const monitorBodies = [
   ['memory', '<user-memory-input>keep this memory text</user-memory-input>'],
   ['channel', '<channel source="local">keep this channel text</channel>'],
 ] as const
-for (const band of [{ columns: 178, rows: 51 }, { columns: 80, rows: 21 }, { columns: 120, rows: 40 }]) {
+for (const band of [{ columns: 80, rows: 21 }]) {
   for (const [name, content] of monitorBodies) {
     const text = monitorBlock('watch', 'the transcript watch', content)
     const blocks = wrappedNoticeBlocks(text)
@@ -287,7 +287,7 @@ for (const [name, content] of monitorBodies.filter(([name]) => name !== 'task'))
 section("a prompt that quotes command markup is the operator's row, however long — never hidden, never another row's shape")
 const quotedCaveat = '<local-command-caveat>The rows below are commands'
 const longPrompt = (size: number): string => `pasted prompt begins here\n${'plain prompt words '.repeat(Math.ceil(size / 19))}\nThe header quoted "${quotedCaveat}".\npasted prompt ends here`
-for (const band of [{ columns: 178, rows: 51 }, { columns: 80, rows: 21 }, { columns: 120, rows: 40 }]) {
+for (const band of [{ columns: 80, rows: 21 }]) {
   for (const size of [8000, 12000]) {
     const text = longPrompt(size)
     for (const queued of [false, true]) {

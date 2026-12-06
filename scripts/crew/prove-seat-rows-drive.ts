@@ -155,13 +155,13 @@ const LAUNCH_ROW = '[main] Swarm launched'
 
 type Leg = { tag: string; cols: number; rows: number; before: string | null; yard?: true; named?: true }
 const LEGS: Leg[] = [
-  { tag: 'wide', cols: 120, rows: 52, before: null },
+  { tag: 'wide', cols: 120, rows: 52, before: null, named: true },
   { tag: 'narrow', cols: 80, rows: 52, before: null },
-  { tag: 'wide-chat-off', cols: 120, rows: 52, before: '/swarmchat off' },
-  { tag: 'narrow-chat-off', cols: 80, rows: 52, before: '/swarmchat off', named: true },
+  { tag: 'wide-chat-off', cols: 120, rows: 52, before: '/swarmchat off', named: true },
+  { tag: 'narrow-chat-off', cols: 80, rows: 52, before: '/swarmchat off' },
   { tag: 'wide-swarm-off', cols: 120, rows: 52, before: SWARM_OFF, named: true },
   { tag: 'narrow-swarm-off', cols: 80, rows: 52, before: SWARM_OFF },
-  { tag: 'wide-foreground', cols: 120, rows: 40, before: null, yard: true },
+  { tag: 'wide-foreground', cols: 120, rows: 40, before: null, yard: true, named: true },
   { tag: 'narrow-foreground', cols: 80, rows: 40, before: null, yard: true },
 ]
 
