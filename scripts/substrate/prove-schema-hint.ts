@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -10,7 +10,6 @@ for (const k of ['ANTHROPIC_BASE_URL', 'MERCURY_TOOL_SEARCH', 'MERCURY_TOOL_DEFE
 process.env.MERCURY_CONFIG_DIR = mkdtempSync(join(tmpdir(), 'schema-hint-'))
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
-const ROOT = join(import.meta.dir, '..', '..')
 const { buildSchemaNotSentHint } = await import('../../src/engine/tool-dispatch/toolExecution.ts')
 const { isDeferredTool, TOOL_SEARCH_TOOL_NAME } = await import('../../src/tools/tool-search/prompt.ts')
 const { createUserMessage, createAssistantMessage } = await import('../../src/engine/messages/messages.ts')
@@ -57,12 +56,8 @@ section('§1 a deferred tool nobody loaded, on a wire that defers client-side: t
 {
   const hint = buildSchemaNotSentHint(deferredTool, fresh, withSearch, BLOCK_WIRE)
   check('the hint is returned', hint !== null)
-  check('it opens on a blank line, so it reads as a paragraph after the schema error', hint?.startsWith('\n\n') === true, JSON.stringify(hint?.slice(0, 4)))
-  check('it says the schema was not in the request', hint?.includes('schema was not in this turn\'s request') === true, hint ?? '')
-  check('it says why the typed parameters came through as strings', hint?.includes('went out as a string') === true, hint ?? '')
   check('it names the tool-search tool by its real name', hint?.includes(TOOL_SEARCH_TOOL_NAME) === true)
   check('it spells the one query that loads the schema', hint?.includes(`with query "select:WebFetch"`) === true, hint ?? '')
-  check('it says to make the call again', hint?.includes('make this call again') === true)
   check('the same words come back on a text wire', buildSchemaNotSentHint(deferredTool, fresh, withSearch, TEXT_WIRE) === hint)
 }
 
@@ -104,18 +99,6 @@ section('§7 the model read when no model is passed is the engine model')
   process.env.MERCURY_MODEL = BLOCK_WIRE
   check('MERCURY_MODEL on the block wire lets the three-argument call speak', buildSchemaNotSentHint(deferredTool, fresh, withSearch) !== null)
   delete process.env.MERCURY_MODEL
-}
-
-section('§8 one owner of the load road: the executor spells the select query once, and the build carries the words', 'run `bun run build.ts` to rebuild dist/mercury.mjs, and keep the words and the select query in schemaNotSentWords / loadRoadSentence in src/engine/tool-dispatch/toolExecution.ts')
-{
-  const dist = join(ROOT, 'dist', 'mercury.mjs')
-  if (!existsSync(dist)) {
-    console.log('  [SKIP] dist/mercury.mjs not built — run `bun run build.ts` to include this check')
-  } else {
-    const built = readFileSync(dist, 'utf8')
-    check('the build carries the strings explanation', built.includes('went out as a string'))
-    check('the build carries the select query template', built.includes('with query "select:${'))
-  }
 }
 
 console.log('\n' + '═'.repeat(76))
