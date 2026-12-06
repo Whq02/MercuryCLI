@@ -1,6 +1,6 @@
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { isEnvTruthy } from '../../platform/environment/envUtils.js'
-import { getRelativeSettingsFilePathForSource, getSettingsForSource, updateSettingsForSource } from '../../platform/settings/settings.js'
+import { getRelativeSettingsFilePathForSource, getSettingsFilePathForSource, getSettingsForSource, updateSettingsForSource } from '../../platform/settings/settings.js'
 import { getEnabledSettingSources, type SettingSource } from '../../platform/settings/settingSources.js'
 import { resetSettingsCache } from '../../platform/settings/settingsCache.js'
 import { isMnemeEnabled } from './paths.js'
@@ -40,7 +40,8 @@ export function memoryInForce(): MemoryInForce {
     return { on, yours: false, decider: 'this session was started with --lean', decidedBy: 'this session was started with --lean, which runs without memory' }
   }
   const sources = getEnabledSettingSources()
-  const source = sources.findLast(candidate => getSettingsForSource(candidate)?.memory?.enabled !== undefined)
+  const setter = sources.findLast(candidate => getSettingsForSource(candidate)?.memory?.enabled !== undefined)
+  const source = setter !== undefined && getSettingsFilePathForSource(setter) === getSettingsFilePathForSource('userSettings') ? 'userSettings' : setter
   if (source === undefined) {
     return sources.includes('userSettings')
       ? { on, yours: true, decidedBy: 'no settings file sets memory.enabled, and memory is on unless one sets it to false' }

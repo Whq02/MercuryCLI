@@ -4,10 +4,11 @@
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { KEY, mountOffscreen, pinScratchHome, releaseScratchHome, settle, waitFor, type Mounted } from '../lib/settingsPopupHarness.ts'
 
 const AS_SCREEN = '--as-screen'
+const AT_HOME = '--in-the-home-folder'
 const SELF = realpathSync(process.argv[1]!)
 const asScreen = process.argv.includes(AS_SCREEN)
 const chatHome = process.env.MERCURY_CONFIG_DIR ?? ''
@@ -40,9 +41,10 @@ async function say(word: string): Promise<{ receipt: string | undefined; popup: 
 }
 
 if (asScreen) {
-  state.setOriginalCwd(PROJECT)
-  state.setCwdState(PROJECT)
-  state.setProjectRoot(PROJECT)
+  const folder = process.argv.includes(AT_HOME) ? dirname(HOME) : PROJECT
+  state.setOriginalCwd(folder)
+  state.setCwdState(folder)
+  state.setProjectRoot(folder)
   state.setIsInteractive(true)
   enableConfigs()
   const said = await say(process.argv[process.argv.indexOf(AS_SCREEN) + 1] ?? '')
@@ -593,6 +595,16 @@ try {
     rmSync(PROJECT_FILE)
     resetSettingsCache()
   }
+
+  section('the home folder · started where the config home lives, your settings file is also that folder\'s project file')
+  const homeFolder = join(HOME, 'home-folder')
+  const homeConfig = join(homeFolder, '.mercury')
+  mkdirSync(homeConfig, { recursive: true })
+  const atHome = (word: string): string => `${spawnSync(process.execPath, [SELF, AS_SCREEN, word, AT_HOME], { cwd: homeFolder, env: { ...process.env, MERCURY_CONFIG_DIR: homeConfig }, encoding: 'utf8' }).stdout}`.trim()
+  const homeOff = atHome('off')
+  const homeOn = atHome('on')
+  const homeFile = JSON.parse(readFileSync(join(homeConfig, 'settings.json'), 'utf8')) as { memory?: { enabled?: boolean } }
+  check('/memory off and then /memory on both switch there: the file is yours, and no receipt calls it the project\'s', homeOff.startsWith('Memory is off.') && homeOn.startsWith('Memory is on.') && homeFile.memory?.enabled === true, `${homeOff} · ${homeOn} · ${j(homeFile.memory)}`, 'memoryInForce in src/sessions/mneme/memorySwitch.ts takes a source whose settings file is your own settings file as yours')
 
   section('step 8 · the close of a chat that was switched off')
   await say('on')
