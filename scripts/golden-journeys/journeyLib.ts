@@ -27,7 +27,6 @@ const PROBE_KEY = 'sk-ant-momentum-journey-probe'
 
 export const SIDS = {
   J1: '00000000-aaaa-bbbb-eee1-000000000001',
-  J2: '00000000-aaaa-bbbb-eee2-000000000002',
   J3: '00000000-aaaa-bbbb-eee3-000000000003',
   J4: '00000000-aaaa-bbbb-eee4-000000000004',
   J5: '00000000-aaaa-bbbb-eee5-000000000005',

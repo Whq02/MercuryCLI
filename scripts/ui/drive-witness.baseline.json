@@ -43,7 +43,6 @@
     "scripts/engine-connector/prove-recall-send-drive.ts": 11,
     "scripts/extensions/prove-extensions-surface.ts": 2,
     "scripts/golden-journeys/journey-j1.ts": 1,
-    "scripts/golden-journeys/journey-j2.ts": 1,
     "scripts/golden-journeys/journey-j5.ts": 6,
     "scripts/golden-journeys/journeyLib.ts": 5,
     "scripts/health/prove-health-mcp-row.ts": 2,
