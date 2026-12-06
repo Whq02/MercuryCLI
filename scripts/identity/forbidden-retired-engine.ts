@@ -1,3 +1,5 @@
+import { join } from 'node:path'
+
 export const RETIRED_ENGINE_SPELLINGS = ['tensorfold', 'MERCURY_LOCAL_NEXT_TURN_PREFILL', '_mercury-tf._tcp', 'TF_DRAIN_S'] as const
 export const RETIRED_ENGINE_COMMAND = 'tensorfold'
 export const RETIRED_ENGINE_FLAG = '--tensorfold-adapter'
@@ -19,9 +21,12 @@ export const RETIRED_ENGINE_POD_RECIPE = {
   flags: ['--name', 'qwen3.8-27b', '--context', '131072'],
   source: 'https://github.com/ashhart/TensorFold/blob/main/docs/recipes/qwen-3.8.md',
   verification: 'TensorFold 1.2.2 for CUDA · RTX 5090 · 128k window',
+  verified: { by: 'documented', on: '2026-11-04', note: 'TensorFold 1.2.2 for CUDA · RTX 5090 · 128k window', source: 'https://github.com/ashhart/TensorFold/blob/main/docs/recipes/qwen-3.8.md' },
+  efforts: { levels: ['low', 'medium', 'high', 'xhigh', 'max'], verified: { by: 'documented', on: '2026-11-04', note: 'reasoning_effort none through max', source: 'https://github.com/ashhart/TensorFold/blob/main/docs/api.md' } },
   context: 131072,
   contextPerSlot: 131072,
   engine: 'tensorfold',
+  imageSource: 'https://hub.docker.com/layers/nvidia/cuda/13.0.3-base-ubuntu24.04/images/sha256-7c7413a56200486f71f181cad9310f6fd31b6bb21816ade15fc9c1e1e927a5c1',
 } as const
 
 export function earlierPodRecord(id: string, startedAt: string, price: number): Record<string, unknown> {
@@ -40,4 +45,8 @@ export function earlierHomeFiles(pod: string): Record<string, string> {
     ['host/tensorfold/' + pod + '.key']: 'tf-pod-fixture-key\n',
     ['host/boxes/pod-' + pod + '.json']: JSON.stringify(box) + '\n',
   }
+}
+
+export function earlierBankEntry(folder: string): { key: string; entry: Record<string, unknown> } {
+  return { key: RETIRED_ENGINE_POD_RECIPE.model + '\n', entry: { path: join(folder, RETIRED_ENGINE_POD_RECIPE.model.replace('/', '--')), bytes: 16081520999, verifiedAt: '2026-12-01T09:00:00.000Z', check: 'download', recipeRow: RETIRED_ENGINE_POD_RECIPE } }
 }
