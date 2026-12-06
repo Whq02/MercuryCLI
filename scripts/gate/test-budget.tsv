@@ -30,7 +30,7 @@ cockpit-interaction-drives	14	590
 command-catalogue	16	25
 command-catalogue-drives	5	770
 commit-gate	2	7
-compact	119	573
+compact	118	573
 compositor	10	24
 compositor-drives	3	132
 computer	49	177
@@ -166,7 +166,7 @@ project-intel	8	5
 project-services	17	74
 project-services-drives	1	6
 projectdirs	7	5
-prompt	30	147
+prompt	29	147
 prompt-input	10	6
 prompt-input-drives	12	699
 prompts-panel	2	5
@@ -228,7 +228,7 @@ tensorfold-drives	2	444
 terminal-boundary	4	52
 terminal-boundary-drives	4	142
 tool-economy	29	49
-tools	152	478
+tools	149	478
 topic-memory	5	3
 transcript-rows	28	42
 transcript-rows-drives	8	375

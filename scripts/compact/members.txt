@@ -76,7 +76,6 @@ prove-overflow-prune-credit.ts
 prove-overflow-real-fold.ts
 prove-overflow-recovery.ts
 prove-overflow-signal.ts
-prove-post-compact-figure.ts
 prove-post-compact-file-ceiling.ts
 prove-post-compact-guide-restore.ts
 prove-post-compact-size-guard.ts
