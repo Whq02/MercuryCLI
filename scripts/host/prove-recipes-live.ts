@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { ownerOnlyFile } from '../lib/ownerOnly.ts'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import type { HostRecipe } from '../../src/models/hosting/recipes.ts'
