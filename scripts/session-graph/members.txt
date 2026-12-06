@@ -9,6 +9,3 @@ prove-identity.ts
 prove-interactive-folios.ts
 prove-seat-bridge.ts
 prove-seat-handshakes.ts
-repro-continuity.ts
-repro-identity.ts
-repro-input.ts
