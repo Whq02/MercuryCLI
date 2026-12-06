@@ -257,7 +257,8 @@ export async function carryVerdict(rev = 'HEAD'): Promise<CarryResult> {
   const from = `the verdict of ${base.commit.slice(0, 12)} (run ${base.runId ?? 'local'})`
   if (base.lockfileDigest !== lockfile) return refuse(`the lockfile moved since ${from}`)
   const moved = codeTreeMoves(base.commit, target)
-  const product = moved.filter(path => !CARRY_PATHS.some(prefix => path.startsWith(prefix)) && !/^[^/]+\.md$/.test(path))
+  const { isPackedDocPage } = await import('../../src/integrations/skills/bundled/mercuryDocsPages.ts')
+  const product = moved.filter(path => isPackedDocPage(path) || (!CARRY_PATHS.some(prefix => path.startsWith(prefix)) && !/^[^/]+\.md$/.test(path)))
   if (product.length > 0) {
     return refuse(`only a mend under ${CARRY_PATHS.join(', ')} or of a top-level page carries: the bundle and its packs are built from the rest, and the reader's map stops at the first src file a member touches; read the whole tree for ${product.slice(0, 5).join(', ')}`)
   }

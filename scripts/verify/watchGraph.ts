@@ -3,7 +3,6 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, posix, relative, resolve } from 'node:path'
 import ts from 'typescript'
-import { bundledDocPages } from '../../src/integrations/skills/bundled/mercuryDocsPages.ts'
 import { calleeName, declarationOf, parseSource, slash, stringText, unwrap } from '../gate/sourceCensus.ts'
 import { BUNDLE_ENTRIES } from '../build/bundleEntries.ts'
 import { runnerLaunches } from '../lib/runnerLaunches.ts'
@@ -633,7 +632,6 @@ function computedRead(root: string): ComputedRead {
     built.add(file)
     queue.push(...graph.targets(file), ...graph.names(file))
   }
-  if (building) for (const page of Object.keys(bundledDocPages())) built.add(page)
   const read = { watch, unread, deep, built: [...built].filter(file => !file.startsWith('src/')).sort() }
   if (tree !== null) keepRead(store, tree, read)
   return read
