@@ -1,5 +1,7 @@
+import { statSync } from 'node:fs'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { isEnvTruthy } from '../../platform/environment/envUtils.js'
+import { passedOver } from '../../platform/errors/passedOver.js'
 import { getRelativeSettingsFilePathForSource, getSettingsFilePathForSource, getSettingsForSource, updateSettingsForSource } from '../../platform/settings/settings.js'
 import { getEnabledSettingSources, type SettingSource } from '../../platform/settings/settingSources.js'
 import { resetSettingsCache } from '../../platform/settings/settingsCache.js'
@@ -34,6 +36,21 @@ function sourceWords(source: SettingSource): { who: string; where: string } {
   }
 }
 
+function isYourOwnFile(source: SettingSource): boolean {
+  const theirs = getSettingsFilePathForSource(source)
+  const yours = getSettingsFilePathForSource('userSettings')
+  if (theirs === undefined || yours === undefined) return false
+  if (theirs === yours) return true
+  try {
+    const there = statSync(theirs, { bigint: true })
+    const here = statSync(yours, { bigint: true })
+    return there.dev === here.dev && there.ino === here.ino
+  } catch (error) {
+    passedOver(error)
+    return false
+  }
+}
+
 export function memoryInForce(): MemoryInForce {
   const on = isMnemeEnabled()
   if (isEnvTruthy(flagEnv('MERCURY_BARE'))) {
@@ -41,7 +58,7 @@ export function memoryInForce(): MemoryInForce {
   }
   const sources = getEnabledSettingSources()
   const setter = sources.findLast(candidate => getSettingsForSource(candidate)?.memory?.enabled !== undefined)
-  const source = setter !== undefined && getSettingsFilePathForSource(setter) === getSettingsFilePathForSource('userSettings') ? 'userSettings' : setter
+  const source = setter !== undefined && isYourOwnFile(setter) ? 'userSettings' : setter
   if (source === undefined) {
     return sources.includes('userSettings')
       ? { on, yours: true, decidedBy: 'no settings file sets memory.enabled, and memory is on unless one sets it to false' }

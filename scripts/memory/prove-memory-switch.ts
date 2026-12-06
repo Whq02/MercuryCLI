@@ -3,7 +3,7 @@
 // gate-watch: src/engine/system-prompt/defaultSystemPrompt.ts src/engine/system-prompt/systemPromptSections.ts src/platform/settings/settings.ts src/platform/settings/settingsCache.ts scripts/lib/settingsPopupHarness.ts
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { KEY, mountOffscreen, pinScratchHome, releaseScratchHome, settle, waitFor, type Mounted } from '../lib/settingsPopupHarness.ts'
 
@@ -41,7 +41,7 @@ async function say(word: string): Promise<{ receipt: string | undefined; popup: 
 }
 
 if (asScreen) {
-  const folder = process.argv.includes(AT_HOME) ? dirname(HOME) : PROJECT
+  const folder = process.argv.includes(AT_HOME) ? realpathSync(dirname(HOME)) : PROJECT
   state.setOriginalCwd(folder)
   state.setCwdState(folder)
   state.setProjectRoot(folder)
@@ -600,11 +600,21 @@ try {
   const homeFolder = join(HOME, 'home-folder')
   const homeConfig = join(homeFolder, '.mercury')
   mkdirSync(homeConfig, { recursive: true })
-  const atHome = (word: string): string => `${spawnSync(process.execPath, [SELF, AS_SCREEN, word, AT_HOME], { cwd: homeFolder, env: { ...process.env, MERCURY_CONFIG_DIR: homeConfig }, encoding: 'utf8' }).stdout}`.trim()
+  const startedIn = (folder: string, config: string) => (word: string): string => `${spawnSync(process.execPath, [SELF, AS_SCREEN, word, AT_HOME], { cwd: folder, env: { ...process.env, MERCURY_CONFIG_DIR: config }, encoding: 'utf8' }).stdout}`.trim()
+  const atHome = startedIn(homeFolder, homeConfig)
   const homeOff = atHome('off')
   const homeOn = atHome('on')
   const homeFile = JSON.parse(readFileSync(join(homeConfig, 'settings.json'), 'utf8')) as { memory?: { enabled?: boolean } }
   check('/memory off and then /memory on both switch there: the file is yours, and no receipt calls it the project\'s', homeOff.startsWith('Memory is off.') && homeOn.startsWith('Memory is on.') && homeFile.memory?.enabled === true, `${homeOff} · ${homeOn} · ${j(homeFile.memory)}`, 'memoryInForce in src/sessions/mneme/memorySwitch.ts takes a source whose settings file is your own settings file as yours')
+  const linkedFolder = join(HOME, 'home-folder-linked')
+  const linkedSpelling = join(HOME, 'home-link')
+  mkdirSync(join(linkedFolder, '.mercury'), { recursive: true })
+  symlinkSync(linkedFolder, linkedSpelling)
+  const throughLink = startedIn(linkedFolder, join(linkedSpelling, '.mercury'))
+  const linkOff = throughLink('off')
+  const linkOn = throughLink('on')
+  const linkFile = JSON.parse(readFileSync(join(linkedFolder, '.mercury', 'settings.json'), 'utf8')) as { memory?: { enabled?: boolean } }
+  check('…and the same where the config home is spelled through a link to that folder: the two paths differ, the file is one', linkOff.startsWith('Memory is off.') && linkOn.startsWith('Memory is on.') && linkFile.memory?.enabled === true, `${linkOff} · ${linkOn} · ${j(linkFile.memory)}`, 'memoryInForce in src/sessions/mneme/memorySwitch.ts compares the two settings files by what they are on disk, not by how their paths are spelled')
 
   section('step 8 · the close of a chat that was switched off')
   await say('on')
