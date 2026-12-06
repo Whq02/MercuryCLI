@@ -10,7 +10,7 @@ import { LLAMACPP_RELEASE, type LlamaReleaseAsset } from '../local-engine/server
 import { pickLlamaReleaseAsset } from '../local-engine/server/llama.js'
 import type { LocalServerKind } from '../roads/local/localDiscovery.js'
 import { gibWords, tokensWords } from '../local-server/localServerMemory.js'
-import { GGUF_CACHE_WORDS, ggufCacheWords, ggufOptionWords, readGgufMachine, type GgufMachine } from './ggufFit.js'
+import { GGUF_CACHE_WORDS, ggufCacheWords, ggufOptionWords, ggufRoomWords, readGgufMachine, type GgufMachine } from './ggufFit.js'
 import { adoptGgufOnDisk, GGUF_FOUND_WORDS, ggufOnDisk, type FoundGguf } from './ggufFound.js'
 import { bankGgufModel, folderGgufModel, ggufCarriesDraftHead, ggufChoices, ggufHubOptions, ggufLargestFirst, ggufModelName, ggufPlanOf, ggufRowName, ggufTooLargeWords, localGgufHeaders, withProjector, type GgufChoice, type GgufModel } from './ggufModels.js'
 import { sizeGgufModel, stubGgufModel } from './ggufSizing.js'
@@ -74,7 +74,7 @@ function nextChoiceWords(model: GgufModel, picked: GgufChoice): string | undefin
 }
 
 function choiceValue(choice: GgufChoice): string {
-  return choice.kind === 'today' ? 'today' : `${choice.option.window}:${choice.option.cache}${choice.option.draft ? ':draft' : ''}`
+  return choice.kind === 'today' ? 'today' : `${choice.option.window}:${choice.option.cache}${choice.option.draft ? ':draft' : ''}${choice.option.projector === 'cpu' ? ':cpu' : ''}${choice.option.ubatch !== undefined ? `:ub${choice.option.ubatch}` : ''}`
 }
 
 export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: GgufSetupIo = {}): AsyncGenerator<ChecklistEvent> {
@@ -252,7 +252,7 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
     }
     const noteOf = (choice: GgufChoice): string => {
       const plan = ggufPlanOf(model, choice)!
-      return `It takes about ${gibWords(plan.takesBytes)} of the ${gibWords(machine.limitBytes)} for models while it works${sleeps && !(ggufLargestFirst(model) && choice.kind === 'today') ? ', and gives the memory back when it sleeps' : ''}.`
+      return `It takes about ${gibWords(plan.takesBytes)} of the ${gibWords(machine.limitBytes)} for models while it works${sleeps && !(ggufLargestFirst(model) && choice.kind === 'today') ? ', and gives the memory back when it sleeps' : ''}.${choice.kind === 'derived' ? ggufRoomWords(choice.option) : ''}`
     }
     let picked = choices[0]!
     if (choices.length > 1) {

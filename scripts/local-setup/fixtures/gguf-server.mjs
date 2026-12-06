@@ -5,7 +5,7 @@ const value = key => args[args.indexOf(key) + 1]
 const has = key => args.includes(key)
 const capture = has('--capture') ? value('--capture') : undefined
 const build = has('--stand-in-build') ? value('--stand-in-build') : '12977'
-const newFlags = ['--sleep-idle-seconds', '--override-tensor', '--load-mode', '--lazy-mode', '--temp', '--top-p', '--top-k', '--min-p', '--spec-type']
+const newFlags = ['--sleep-idle-seconds', '--override-tensor', '--load-mode', '--lazy-mode', '--temp', '--top-p', '--top-k', '--min-p', '--spec-type', '--no-mmproj-offload', '--ubatch-size']
 if (has('--version')) {
   console.error(`version: 1.1.1-dev (build ${build}, commit 1579b0254)`)
   process.exit(0)

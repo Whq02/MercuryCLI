@@ -17,7 +17,10 @@ export const GGUF_DRAFT_HEAD_TENSOR = /\.nextn\.eh_proj\.weight$/
 export const GGUF_DRAFT: { readonly depth: number; readonly cache: GgufCacheType; readonly ubatch: number } = { depth: 1, cache: 'q4_0', ubatch: 64 }
 
 export interface GgufMachine { limitBytes: number; source: string }
-export interface GgufLine { window: number; cache: GgufCacheType; draft: boolean }
+interface GgufRoom { projector?: 'cpu'; ubatch?: number; depth?: number }
+const NO_ROOM: GgufRoom = {}
+export interface GgufLine extends GgufRoom { window: number; cache: GgufCacheType; draft: boolean }
+export const GGUF_ROOM: GgufRoom = { projector: 'cpu', ubatch: 352, depth: 1 }
 export interface GgufFitOption extends GgufLine { needBytes: number; takesBytes: number; limitBytes: number; fits: boolean }
 export interface GgufFit { trainedWindow: number; limitBytes: number; chosen?: GgufFitOption; next?: GgufFitOption; options: GgufFitOption[]; drafted: GgufFitOption[]; smallest?: GgufFitOption }
 
@@ -33,37 +36,38 @@ function ggufFitWindows(trainedWindow: number): number[] {
   return windows
 }
 
-export async function ggufProjectedFit(trainedWindow: number, head: boolean, ask: (line: GgufLine) => Promise<LlamaProjection | undefined>): Promise<GgufFit | undefined> {
+export async function ggufProjectedFit(trainedWindow: number, head: boolean, ask: (line: GgufLine) => Promise<LlamaProjection | undefined>, room?: GgufRoom): Promise<GgufFit | undefined> {
   const windows = ggufFitWindows(trainedWindow)
   const known = new Map<string, GgufFitOption>()
   const keyOf = (line: GgufLine): string => `${line.window}:${line.cache}:${line.draft}`
-  const largest = async (cache: GgufCacheType, draft: boolean): Promise<GgufFitOption | 'none' | undefined> => {
-    for (const window of windows) {
-      const line = { window, cache, draft }
+  const largest = async (cache: GgufCacheType, draft: boolean, rungs: readonly number[], more: GgufRoom): Promise<GgufFitOption | 'none' | undefined> => {
+    for (const window of rungs) {
+      const line = { window, cache, draft, ...more }
       const projection = await ask(line)
       if (projection === undefined) return undefined
       const option = ggufOptionOf(line, projection)
-      known.set(keyOf(line), option)
+      if (more === NO_ROOM) known.set(keyOf(line), option)
       if (option.fits) return option
     }
     return 'none'
   }
-  const walks = await Promise.all([false, ...(head ? [true] : [])].map(draft => Promise.all(GGUF_CACHE_TYPES.map(cache => largest(cache, draft)))))
-  const ladders: GgufFitOption[][] = []
-  for (const walk of walks) {
-    const found: GgufFitOption[] = []
+  const ladder = (walk: readonly (GgufFitOption | 'none' | undefined)[], above: readonly GgufFitOption[] = []): GgufFitOption[] | undefined => {
+    const found = [...above]
     for (const best of walk) {
       if (best === undefined) return undefined
       if (best !== 'none' && !found.some(option => option.window >= best.window)) found.push(best)
     }
-    ladders.push(found.sort((a, b) => b.window - a.window))
+    return found.sort((a, b) => b.window - a.window)
   }
-  const options = ladders[0]!
-  const chosen = options[0]
+  const [plain, drafted] = await Promise.all([false, ...(head ? [true] : [])].map(async draft => ladder(await Promise.all(GGUF_CACHE_TYPES.map(cache => largest(cache, draft, windows, NO_ROOM))))))
+  if (plain === undefined || (head && drafted === undefined)) return undefined
+  const top = drafted?.[0]?.window ?? 0
+  const roomy = room === undefined || drafted === undefined ? drafted : (ladder(await Promise.all(GGUF_CACHE_TYPES.map(async cache => (await largest(cache, true, windows.filter(window => window > top), room)) ?? 'none')), drafted) ?? drafted)
+  const chosen = plain[0]
   const smallest = known.get(keyOf({ window: windows[windows.length - 1]!, cache: 'q4_0', draft: false }))
   const above = chosen === undefined ? undefined : windows.filter(window => window > chosen.window).at(-1)
   const next = above === undefined ? undefined : known.get(keyOf({ window: above, cache: 'q4_0', draft: false }))
-  return { trainedWindow, limitBytes: [...known.values()][0]!.limitBytes, ...(chosen !== undefined ? { chosen } : {}), ...(next !== undefined ? { next } : {}), options, drafted: ladders[1] ?? [], ...(smallest !== undefined ? { smallest } : {}) }
+  return { trainedWindow, limitBytes: [...known.values()][0]!.limitBytes, ...(chosen !== undefined ? { chosen } : {}), ...(next !== undefined ? { next } : {}), options: plain, drafted: roomy ?? [], ...(smallest !== undefined ? { smallest } : {}) }
 }
 
 export function ggufWindowWords(window: number): string {
@@ -71,7 +75,12 @@ export function ggufWindowWords(window: number): string {
 }
 
 export function ggufCacheWords(option: GgufFitOption): string {
-  return GGUF_CACHE_WORDS[option.cache] + (option.draft ? `${option.cache === 'f16' ? ' with' : ' and'} the draft head` : '')
+  return GGUF_CACHE_WORDS[option.cache] + (option.draft ? `${option.cache === 'f16' ? ' with' : ' and'} the draft head` : '') + (option.projector === 'cpu' ? ', pictures on the CPU' : '') + (option.ubatch !== undefined ? `, batch ${option.ubatch}` : '')
+}
+
+export function ggufRoomWords(option: GgufFitOption): string {
+  const made = [...(option.projector === 'cpu' ? ['pictures are read on the CPU'] : []), ...(option.ubatch !== undefined ? [`a prompt is read ${option.ubatch} tokens at a time`] : [])]
+  return made.length === 0 ? '' : ` The draft head fits at this window because ${made.join(' and ')}: ${made.length > 1 ? 'both are' : 'that is'} slower.`
 }
 
 export function ggufOptionWords(option: GgufFitOption): string {

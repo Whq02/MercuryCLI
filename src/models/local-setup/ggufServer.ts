@@ -17,7 +17,7 @@ import type { SetupIo } from './setupTypes.js'
 
 export const GGUF_IDLE_SECONDS = 900
 const GGUF_SAMPLING_FLAGS: ReadonlyArray<readonly [string, string]> = [['temp', '--temp'], ['top_p', '--top-p'], ['top_k', '--top-k'], ['min_p', '--min-p']]
-const GGUF_DRAFT_ARGS: readonly string[] = ['--spec-draft-n-max', String(GGUF_DRAFT.depth), '--spec-draft-type-k', GGUF_DRAFT.cache, '--spec-draft-type-v', GGUF_DRAFT.cache, '--spec-draft-n-ubatch', String(GGUF_DRAFT.ubatch)]
+const ggufDraftArgs = (depth: number = GGUF_DRAFT.depth): string[] => ['--spec-draft-n-max', String(depth), '--spec-draft-type-k', GGUF_DRAFT.cache, '--spec-draft-type-v', GGUF_DRAFT.cache, '--spec-draft-n-ubatch', String(GGUF_DRAFT.ubatch)]
 export interface GgufServerIo extends SetupIo { cwd?: string; port?: number; owner?: OwnerKey; serverCommand?: string; serverArgs?: string[]; availableMemory?: () => Promise<number>; engine?: LlamaEngine; projectionWaitMs?: number }
 export async function findLlamaServer(seam: GgufServerIo = {}): Promise<string | undefined> {
   if (seam.serverCommand) return seam.serverCommand
@@ -61,13 +61,14 @@ export function ggufServerArgs(model: GgufModel, directory: string, port: number
   return [
     ...serverArgs,
     '--model', join(directory, model.recipe.weightFile!),
-    ...(model.recipe.mmproj ? ['--mmproj', join(directory, model.recipe.mmproj)] : []),
+    ...(model.recipe.mmproj ? ['--mmproj', join(directory, model.recipe.mmproj), ...(!today && line.projector === 'cpu' ? ['--no-mmproj-offload'] : [])] : []),
     '--alias', ggufModelName(model.recipe), '--host', '127.0.0.1', '--port', String(port), '--jinja',
     ...(model.recipe.chatTemplateFile ? ['--chat-template-file', join(directory, model.recipe.chatTemplateFile)] : []),
     ...(draft ? ['--spec-type', 'draft-mtp'] : []),
     '--n-gpu-layers', 'all', '--ctx-size', String(window), '--parallel', '1', '--flash-attn', 'on',
     '--cache-type-k', cache, '--cache-type-v', cache,
-    ...(drafted ? GGUF_DRAFT_ARGS : []),
+    ...(!today && line.ubatch !== undefined ? ['--ubatch-size', String(line.ubatch)] : []),
+    ...(drafted ? ggufDraftArgs(line.depth) : []),
     ...(lazy ? ['--override-tensor', GGUF_LAZY_TENSOR + '=CPU', ...(flags.has('--load-mode') ? ['--load-mode', 'mmap'] : []), ...(flags.has('--lazy-mode') ? ['--lazy-mode', 'on'] : [])] : []),
     ...(asBefore ? [] : ggufSamplingArgs(model, flags)),
     ...(!asBefore && flags.has('--sleep-idle-seconds') ? ['--sleep-idle-seconds', String(GGUF_IDLE_SECONDS)] : []),

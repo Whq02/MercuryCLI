@@ -5,7 +5,7 @@ import { hubFileUrl, readGgufHeader } from '../hosting/ggufHeader.js'
 import type { HfHubOptions } from '../hosting/hfRecipes.js'
 import { askLlamaProjection, keepLlamaProjection, llamaProjectionKey, llamaProjectionsFile, readLlamaProjections, type LlamaProjection } from '../local-engine/server/projection.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
-import { ggufOptionOf, ggufProjectedFit, type GgufLine } from './ggufFit.js'
+import { GGUF_ROOM, ggufOptionOf, ggufProjectedFit, type GgufLine } from './ggufFit.js'
 import { ggufCarriesDraftHead, ggufShardPaths, ggufSized, type GgufModel } from './ggufModels.js'
 import { ggufServerArgs, type GgufServerIo } from './ggufServer.js'
 import type { LlamaEngine } from './llamaEngine.js'
@@ -52,7 +52,8 @@ export async function sizeGgufModel(model: GgufModel, folder: string, engine: Ll
   }
   const head = ggufCarriesDraftHead(model)
   if ((await ask({ window: trained, cache: 'q4_0', draft: false })) === undefined) return model
-  const [derived, today] = await Promise.all([ggufProjectedFit(trained, head, ask), model.fit?.fits === true ? ask('today') : undefined])
+  const room = (GGUF_ROOM.projector === undefined || (model.recipe.mmproj !== undefined && engine.flags.has('--no-mmproj-offload'))) && engine.flags.has('--ubatch-size') ? GGUF_ROOM : undefined
+  const [derived, today] = await Promise.all([ggufProjectedFit(trained, head, ask, room), model.fit?.fits === true ? ask('today') : undefined])
   if (derived === undefined) return model
   return ggufSized(model, derived, today !== undefined ? ggufOptionOf({ window: model.fit!.window, cache: 'f16', draft: head }, today) : undefined)
 }

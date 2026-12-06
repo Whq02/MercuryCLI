@@ -12,8 +12,8 @@ import { publishAtomicSync } from '../../../platform/substrate/fileStore.js'
 const MIB = 1024 ** 2
 const LLAMA_PROJECTION_ARGS: readonly string[] = ['-lv', '4']
 const LLAMA_PROJECTION_WAIT_MS = 20_000
+const FIT_TARGET_BYTES = 1024 * MIB
 const CARD_KEPT_SHARE = 10
-const CARD_KEPT_MOST_BYTES = 1024 * MIB
 const PROJECTIONS_KEPT = 512
 const PROJECTION_FIELDS: readonly (keyof LlamaProjection)[] = ['totalBytes', 'freeBytes', 'projectedBytes', 'targetBytes']
 const BREAKDOWN_HEAD = /memory breakdown \[MiB\]/
@@ -69,7 +69,7 @@ export function parseLlamaProjection(text: string): LlamaProjection | undefined 
 
 export function llamaProjectionNeeds(projection: LlamaProjection): { needBytes: number; limitBytes: number } {
   if (projection.memory === 'shared') return { needBytes: projection.projectedBytes + projection.targetBytes, limitBytes: projection.freeBytes }
-  if (projection.memory === 'own') return { needBytes: projection.projectedBytes + Math.min(projection.totalBytes / CARD_KEPT_SHARE, CARD_KEPT_MOST_BYTES), limitBytes: projection.totalBytes }
+  if (projection.memory === 'own') return { needBytes: projection.projectedBytes + Math.max(0, projection.targetBytes - FIT_TARGET_BYTES) + Math.min(projection.totalBytes / CARD_KEPT_SHARE, FIT_TARGET_BYTES), limitBytes: projection.totalBytes }
   return { needBytes: projection.projectedBytes, limitBytes: projection.totalBytes }
 }
 

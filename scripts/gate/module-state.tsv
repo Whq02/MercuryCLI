@@ -2093,10 +2093,11 @@ src/models/local-setup/ggufFit.ts	GGUF_CACHE_TYPES	process	module	load-time data
 src/models/local-setup/ggufFit.ts	GGUF_CACHE_WORDS	process	module	load-time data; no local writer
 src/models/local-setup/ggufFit.ts	GGUF_DRAFT	process	module	load-time data; no local writer
 src/models/local-setup/ggufFit.ts	GGUF_LARGEST_FIRST	process	module	load-time data; no local writer
+src/models/local-setup/ggufFit.ts	GGUF_ROOM	process	module	load-time data; no local writer
+src/models/local-setup/ggufFit.ts	NO_ROOM	process	module	load-time data; no local writer
 src/models/local-setup/ggufRoad.ts	SETUP_LINES	process	module	load-time data; no local writer
 src/models/local-setup/ggufRoad.ts	SETUP_LINE_WORDS	process	module	load-time data; no local writer
 src/models/local-setup/ggufRoad.ts	waiting	process	module	load-time data; no local writer
-src/models/local-setup/ggufServer.ts	GGUF_DRAFT_ARGS	process	module	load-time data; no local writer
 src/models/local-setup/ggufServer.ts	GGUF_SAMPLING_FLAGS	process	module	load-time data; no local writer
 src/models/local-setup/ggufServers.ts	KINDS	process	module	load-time data; no local writer
 src/models/local-setup/llamaEngine.ts	LLAMA_ENGINE_WHERE_WORDS	process	module	load-time data; no local writer
