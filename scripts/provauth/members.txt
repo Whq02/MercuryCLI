@@ -16,7 +16,6 @@ prove-gemini-plan-rail-meter.ts
 prove-gemini-plan-signin.ts
 prove-gitlab-duo-agent-turns.ts
 prove-google-sign-in-off.ts
-prove-google-vertex-locations.ts
 prove-locked-refresh.ts
 prove-meta-active-source.ts
 prove-meta-muse-code-signin.ts
