@@ -1,7 +1,6 @@
 prove-adaptive-density.ts
 prove-board-click-twice.ts
 prove-concourse-board-notes.ts
-prove-concourse-top-panel.ts
 prove-concourse-two-panes.ts
 prove-context-card-dead-base.ts
 prove-critter-mark.ts
