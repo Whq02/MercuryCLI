@@ -7,7 +7,7 @@ import { KEY, mountOffscreen, waitFor, type Mounted } from '../lib/settingsPopup
 import { llmhostFixture } from '../providers/lib/llmhostFixture.ts'
 import { runpodFixture, fakeSshRunner, liveCatalogue } from './runpodFixture.mjs'
 import { gridToPng } from '../ui/gridToPng.ts'
-import { hostListAction, hostListPick, hostListSettled, hostListShown } from './hostList.ts'
+import { cursorLine, hostListAction, hostListPick, hostListSettled, hostListShown } from './hostList.ts'
 import type { LlmHostQuestion, LlmHostRoad } from '../../src/models/llm-host/index.ts'
 
 if (!process.env.MERCURY_CONFIG_DIR) throw new Error('A scratch MERCURY_CONFIG_DIR is required')
@@ -34,6 +34,7 @@ try {
   const { llmHostPopupRequest } = await import('../../src/commands/llmhost/llmhost.tsx')
   const { createHostRoad } = await import('../../src/models/hosting/index.ts')
   const { hostRunner } = await import('../../src/models/hosting/ssh.ts')
+  const { HOST_RECIPES } = await import('../../src/models/hosting/recipes.ts')
   const { RunpodClient } = await import('../../src/models/hosting/runpod.ts')
   const { runHostJob } = await import('../../src/models/hosting/worker.ts')
   const { deliverHostNotices } = await import('../../src/models/hosting/notices.ts')
@@ -100,13 +101,39 @@ try {
   const close = async () => { m.push(KEY.esc); if (!await waitFor(() => !popup.isSettingsPopupOpen(), 1000)) m.push(KEY.esc); assert.ok(await waitFor(() => !popup.isSettingsPopupOpen(), 5000), 'rent-model-first settings popup did not close within 5000ms after Esc; check popup close') }
   const rent = async () => { open(); await heading('Where should the model run?'); await choose('Rent a GPU'); await text('Optional spending budget', '70'); await heading('Choose a model · live Runpod stock') }
 
+  const distinctModels = [...new Set(HOST_RECIPES.map(row => row.label.split(' · ')[0]!))]
   const runpod = () => question?.list?.groups.find(group => group.id === 'host:runpod')
+  const firstUnder = (name: string): string => { const lines = m.lines(); return lines[lines.findIndex(line => line.includes(name + ' ·')) + 1] ?? '' }
   assert.ok(await hostListShown(m), 'the grouped list opens\n' + m.screen())
   assert.ok(await hostListPick(m, () => question?.list, 'Qwen3.8-27B'), 'MODELS offers Qwen3.8-27B\n' + m.screen()); await heading('Qwen3.8-27B'); await choose('Connect Runpod')
   await until('Runpod API key'); m.push(rp.key); await until('********'); m.push(KEY.enter)
   await heading('Qwen3.8-27B'); await choose('Back to models')
   assert.ok(await waitFor(() => question?.step === 'door-models' && hostListSettled(question.list) && (runpod()?.rows.length ?? 0) > 0, 15_000) && await hostListShown(m), 'RUNPOD reads its stock\n' + m.screen())
   capture('01-model-list')
+
+  const rows = runpod()!.rows
+  check('model list shows one row per distinct model across recipes', rows.length === distinctModels.length && distinctModels.every(name => rows.filter(row => row.name === name).length === 1) && firstUnder('RUNPOD').includes(rows[0]!.name))
+  check('model rows show cheapest in-stock price or no stock now', ['Nemotron 3.5 Super VL 120B', 'Qwen3.8-27B'].every(name => rows.some(row => row.name === name && row.needs.startsWith('1× RTX PRO 6000') && row.price === '$2.49/hr' && !row.dim)) && rows.some(row => row.name === 'GLM-5.3-Flash' && row.dim && row.weights === 'out of stock' && row.price === '' && row.line.includes('out of stock now')))
+  check('model rows omit verification stamps', rows.every(row => ![row.line, row.needs, row.weights, row.price].some(text => /\b(measured|documented|community|unverified)\b/.test(text))))
+  check('stocked models sort before no-stock models and by price, whatever their stamp (the stamp only breaks ties)', (() => {
+    const prices = rows.map(row => row.dim ? Infinity : Number(/\$([\d.]+)\/hr/.exec(row.price)![1]))
+    return prices.every((price, index) => !index || price >= prices[index - 1]!)
+  })())
+  check('cursor starts on the cheapest model in stock (a TensorFold starting point on the in-stock A100 at $1.79)', !rows[0]!.dim && rows[0]!.price === '$1.79/hr' && cursorLine(m).includes('$1.79/hr') && cursorLine(m).includes('on TensorFold'))
+  check('the suggested model remains selected without cursor narration', cursorLine(m).length > 0 && !m.screen().includes('the cursor starts on a suggestion'))
+
+  rp.state.customGpus = [
+    { ...liveCatalogue.gpus.find((g: any) => g.id === 'NVIDIA H200'), availability: 'HIGH', price: { secure: 5.29 } },
+    { ...liveCatalogue.gpus.find((g: any) => g.id === 'NVIDIA B300 SXM6 AC'), availability: 'LOW', price: { secure: 8.99 } },
+  ]
+  m.push('\u0015')
+  await until('$5.29/hr')
+  assert.ok(await waitFor(() => hostListSettled(question?.list) && runpod()?.rows[0]?.price === '$5.29/hr', 15_000), 'RUNPOD reads its stock again\n' + m.screen())
+  check('refresh keeps the design order: the cheapest model in stock leads, whatever its stamp', !runpod()!.rows[0]!.dim && firstUnder('RUNPOD').includes('$5.29/hr') && runpod()!.rows.some(row => !row.dim && row.price === '$8.99/hr'))
+  rp.state.customGpus = null
+  m.push('\u0015')
+  await until('$2.49/hr')
+  assert.ok(await waitFor(() => hostListSettled(question?.list) && runpod()!.rows.some(row => row.name === 'Qwen3.8-27B' && row.price === '$2.49/hr'), 15_000), 'RUNPOD reads its stock again\n' + m.screen())
 
   assert.ok(await hostListPick(m, () => question?.list, runpod()!.rows.find(row => row.name === 'Qwen3.8-27B')!.value), 'RUNPOD offers Qwen3.8-27B\n' + m.screen()); await heading('Qwen3.8-27B'); await choose('Rent · Runpod')
   await heading('Confirm the hourly price')
