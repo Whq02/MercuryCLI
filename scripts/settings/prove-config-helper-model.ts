@@ -356,8 +356,12 @@ section("§4 Mercury's engine has its own /health row: what it found, what it se
   const unstartable = process.platform === 'win32' ? undefined : await row({ ...bareIo, env: { ...bare.env, PATH: `${broken}:/usr/bin:/bin` }, arch: 'arm64', glibc: glibc('2.39') })
   check("a llama-server the loader refuses (Ubuntu 24.04 as pulled) is named with the loader's own line, the library's name whole", unstartable === undefined || (unstartable.status === 'warn' && unstartable.evidence === `${join(broken, 'llama-server')} does not start on this machine (${loaderLine})` && unstartable.fix === `/model installs release ${tag}`), JSON.stringify(unstartable))
   const untouched = fakeWorld('engine-health-untouched')
-  const never = await row({ env: { ...untouched.env, PATH: '/usr/bin:/bin' }, home: untouched.home, platform: 'linux', arch: 'x64', drivers: noCard, glibc: glibc('2.39'), served: [] })
-  check('on a machine where nothing was pulled for the engine the absence is a fact and never a warning: no hosted-only session is put at caution by it', never.status === 'info' && never.evidence === 'llama.cpp is not installed' && never.fix === `/model installs release ${tag}`, JSON.stringify(never))
+  const reads: string[] = []
+  const counted = { drivers: async (): Promise<Record<string, never>> => { reads.push('drivers'); return {} }, glibc: async (): Promise<string> => { reads.push('glibc'); return '2.39' } }
+  const never = await row({ env: { ...untouched.env, PATH: '/usr/bin:/bin' }, home: untouched.home, platform: 'linux', arch: 'x64', ...counted, served: [] })
+  const neverRead = reads.splice(0)
+  const pulledToo = await row({ ...bareIo, arch: 'x64', ...counted })
+  check("on a machine where nothing was pulled for the engine the absence is a fact and never a warning, and the row costs a hosted-only session nothing: the machine's graphics drivers and glibc are not read for it (nvidia-smi, vulkaninfo and getconf start only in that read), and the way on is /model, which reads them when it is opened; with a checkpoint on disk they are read, once each, for the fix", never.status === 'info' && never.evidence === 'llama.cpp is not installed' && never.fix === '/model' && neverRead.length === 0 && pulledToo.status === 'warn' && pulledToo.fix === `/model installs release ${tag}` && reads.join(' ') === 'drivers glibc', JSON.stringify({ never, neverRead, pulledToo, reads }))
   const { helperModelHealthChecks, localEngineHealthChecks } = await import('../../src/platform/health/healthReport.js')
   const mounted = await localEngineHealthChecks()
   check("health mounts it as one row, Mercury's engine, beside the helper's", mounted.length === 1 && mounted[0]!.id === 'local-engine' && mounted[0]!.label === "Mercury's engine" && typeof helperModelHealthChecks === 'function', JSON.stringify(mounted.map(spec => [spec.id, spec.label])))

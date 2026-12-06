@@ -287,12 +287,13 @@ export async function readEngineHealth(io: EngineHealthIo = serveIo ?? {}): Prom
   const { findLocalEngine } = await import('../../local-engine/engine.js')
   const engine = await findLocalEngine(io)
   if (!engine.llamacpp.found) {
-    const { llamaCppInstallPlan } = await import('../../local-engine/install.js')
     const { ggufOnDisk, hfCacheRoot } = await import('../../local-engine/hfCache.js')
-    const plan = await llamaCppInstallPlan(engine, io)
     const root = hfCacheRoot(io.env, io.home)
-    const pulled = ENGINE_CHECKPOINTS.some(point => ggufOnDisk(root, point.gguf).complete)
-    return { status: pulled ? 'warn' : 'info', evidence: engine.llamacpp.refused ?? 'llama.cpp is not installed', ...(plan !== null ? { fix: plan.kind === 'fetch' ? `/model installs release ${LLAMACPP_RELEASE.build}` : `needs ${plan.needs}` } : {}) }
+    const evidence = engine.llamacpp.refused ?? 'llama.cpp is not installed'
+    if (!ENGINE_CHECKPOINTS.some(point => ggufOnDisk(root, point.gguf).complete)) return { status: 'info', evidence, fix: '/model' }
+    const { llamaCppInstallPlan } = await import('../../local-engine/install.js')
+    const plan = await llamaCppInstallPlan(engine, io)
+    return { status: 'warn', evidence, ...(plan !== null ? { fix: plan.kind === 'fetch' ? `/model installs release ${LLAMACPP_RELEASE.build}` : `needs ${plan.needs}` } : {}) }
   }
   const { servedByEngine } = await import('../../local-engine/serve.js')
   const served = io.served ?? [...servedByEngine(io), ...servedByEngine({ ...io, role: HELPER_ROLE })]
