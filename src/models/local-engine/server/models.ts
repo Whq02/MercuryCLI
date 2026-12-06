@@ -39,6 +39,12 @@ type EngineParts = { weights: number; cache: number; promptCache: number; runtim
 export type EnginePlacement = { backend: EngineBackend; kv: EngineKv; draft?: EngineDraft; needBytes: number; limitBytes: number; memoryBytes: number; parts: EngineParts; fits: boolean; refused?: true }
 export const ENGINE_BACKEND_WORDS: Readonly<Record<EngineBackend, string>> = { metal: 'Metal', cuda: 'CUDA', vulkan: 'Vulkan', cpu: 'CPU' }
 
+export const onCard = (backend: EngineBackend | undefined): boolean => backend === 'cuda' || backend === 'vulkan'
+
+export function cardRoomBytes(gpu: Pick<EngineGpu, 'totalBytes' | 'usableBytes' | 'freeBytes'>): number {
+  return gpu.freeBytes + (gpu.totalBytes - gpu.usableBytes)
+}
+
 const KV_SHARE: Readonly<Record<EngineKv, number>> = { f16: 1, q8_0: 17 / 32 }
 
 type EngineLoad = Pick<EngineCheckpoint, 'weightsBytes' | 'kvBytesPerToken' | 'onGpu' | 'kvCache' | 'promptCacheGib' | 'draft'>

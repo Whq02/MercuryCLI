@@ -17,11 +17,11 @@ import { readRecord, reconcileRecord, startService, stopService, waitForReady } 
 import type { OwnerKey } from '../../engine/run-owner/ownerKey.js'
 import type { EngineModelRow, EngineServeRequest, EngineServeRole, EngineServed } from './contracts.js'
 import { ENGINE_COMMAND_WORDS, engineCommand, engineEntry, engineMachineOf, findLocalEngine, type EngineIo } from './engine.js'
-import { engineLadder, engineLimits, engineStartTight, onCard, type EngineMachine } from './fit.js'
+import { engineLadder, engineLimits, engineStartTight, type EngineMachine } from './fit.js'
 import { pullCommandLine } from './pull.js'
 import { readEngineRefusal, type EngineRefusal } from './refusal.js'
 import { forgetEnginePort, rememberEnginePort, rememberEngineWindow } from './remembered.js'
-import { engineCheckpointOf, engineDeviceBytes, engineMemoryBytes, placeEngine, type EngineCheckpoint } from './server/models.js'
+import { cardRoomBytes, engineCheckpointOf, engineDeviceBytes, engineMemoryBytes, onCard, placeEngine, type EngineCheckpoint } from './server/models.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 export const ENGINE_SERVICES: Readonly<Record<EngineServeRole, string>> = { session: 'mercury-engine', helper: 'mercury-engine-helper' }
@@ -260,7 +260,7 @@ export async function startEngine(request: EngineServeRequest, io: ServeIo = {})
   const alone = placeEngine(point, request.window, engineLimits(machine, line))
   const shared = machine.gpu === undefined ? undefined : { ...machine.gpu, usableBytes: machine.gpu.usableBytes - heldBytesOf(other, LIVE_STATES, 'gpu') }
   const besideAt = (window: number, at: EngineMachine = machine): ReturnType<typeof placeEngine> => placeEngine(point, window, engineLimits({ ...at, ...(shared !== undefined ? { gpu: shared } : {}) }, { ...line, window }))
-  const cardHoldsFor = (seat: ReturnType<typeof placeEngine>): boolean => shared === undefined || !onCard(seat.backend) || seat.needBytes <= shared.freeBytes + (machine.gpu!.totalBytes - machine.gpu!.usableBytes) + heldBytesOf(live, LIVE_STATES, 'gpu') - heldBytesOf(other, ['starting'], 'gpu')
+  const cardHoldsFor = (seat: ReturnType<typeof placeEngine>): boolean => shared === undefined || !onCard(seat.backend) || seat.needBytes <= cardRoomBytes(machine.gpu!) + heldBytesOf(live, LIVE_STATES, 'gpu') - heldBytesOf(other, ['starting'], 'gpu')
   const placedAt = (window: number): ReturnType<typeof placeEngine> => {
     const seat = besideAt(window)
     return cardHoldsFor(seat) ? seat : placeEngine(point, window, { cpuBytes: machine.usableBytes })

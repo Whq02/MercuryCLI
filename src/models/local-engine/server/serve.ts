@@ -9,7 +9,7 @@ import { getProcessStartTokenAsync } from '../../../daemon/control/ownerWatch.js
 import { subprocessEnv } from '../../../platform/processes/subprocessEnv.js'
 import { ENGINE_CHILD_PREFIX, ENGINE_FLAG, ENGINE_OWNER, ENGINE_SERVED_BY, ENGINE_SPEAKER, ENGINE_VERSION, cpuModelWords, engineChildPidFile, llamaCppWords } from './identity.js'
 import { llamaNoFetchWords, namedLlamaServer, pickLlamaRelease, resolveLlamaServer, type LlamaNeed, type LlamaServerVersion } from './llama.js'
-import { ENGINE_ADMISSION_SHARE, ENGINE_BACKEND_WORDS, ENGINE_CHECKPOINTS, GIB, engineCheckpointOf, engineDrafterOf, placeEngine, type EngineBackend, type EngineCheckpoint, type EngineDraft, type EngineGpu, type EngineKv, type EnginePlacement, type EngineSeat } from './models.js'
+import { ENGINE_ADMISSION_SHARE, ENGINE_BACKEND_WORDS, ENGINE_CHECKPOINTS, GIB, cardRoomBytes, engineCheckpointOf, engineDrafterOf, onCard, placeEngine, type EngineBackend, type EngineCheckpoint, type EngineDraft, type EngineGpu, type EngineKv, type EnginePlacement, type EngineSeat } from './models.js'
 import { askLlamaProjection, keepLlamaProjection, llamaProjectionKey, llamaProjectionNeeds, llamaProjectionRefuses, llamaProjectionsFile, readLlamaProjections, type LlamaProjection } from './projection.js'
 import { pollUntil } from '../../../platform/async/deadline.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
@@ -452,7 +452,8 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
     if (said !== undefined && llamaProjectionRefuses(said)) refusedOnGpu = said
     return said
   }
-  const admit = (): ReturnType<typeof admission> => admission({ ...point, ...(drafter !== undefined ? { draft: drafter } : {}), ...(args.kv !== undefined ? { kvCache: [args.kv] } : {}) }, args.window, args.promptCacheGib, io.ramBytes ?? totalmem(), gpu, Number.isInteger(build) ? build : undefined, projected)
+  const gpuWithRoom = gpu !== undefined && onCard(gpu.backend) ? { ...gpu, usableBytes: Math.min(gpu.usableBytes, cardRoomBytes(gpu)) } : gpu
+  const admit = (): ReturnType<typeof admission> => admission({ ...point, ...(drafter !== undefined ? { draft: drafter } : {}), ...(args.kv !== undefined ? { kvCache: [args.kv] } : {}) }, args.window, args.promptCacheGib, io.ramBytes ?? totalmem(), gpuWithRoom, Number.isInteger(build) ? build : undefined, projected)
   let fit = admit()
   while (fit.line === undefined && fit.backend !== 'cpu' && projected(fit) === undefined) {
     const projection = await askLlamaProjection(llamaBinary, verdicts.argsOf(point, line, fit), { env: childEnv(env), signal: asking.signal, onChild: remember })

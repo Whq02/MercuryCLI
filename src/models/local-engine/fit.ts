@@ -2,7 +2,7 @@ import { totalmem } from 'node:os'
 import { localWindowRungs } from '../local-server/localWindowFit.js'
 import type { EngineFit, EngineLadderRung } from './contracts.js'
 import { cpuModelWords } from './server/identity.js'
-import { ENGINE_ADMISSION_SHARE, ENGINE_AGENT_FLOOR, GIB, placeEngine, type EngineBackend, type EngineCheckpoint, type EngineGpu, type EngineSeat } from './server/models.js'
+import { ENGINE_ADMISSION_SHARE, ENGINE_AGENT_FLOOR, GIB, onCard, placeEngine, type EngineBackend, type EngineCheckpoint, type EngineGpu, type EngineSeat } from './server/models.js'
 import type { LlamaProjection } from './server/projection.js'
 
 export type EngineVerdicts = (point: EngineCheckpoint, window: number, name?: string) => (seat: EngineSeat) => LlamaProjection | undefined
@@ -41,8 +41,6 @@ export function engineLimits(machine: Pick<EngineMachine, 'usableBytes' | 'gpu' 
 }
 
 const ENGINE_MEMORY_TIGHT_BYTES = 2 * GIB
-
-export const onCard = (backend: EngineBackend | undefined): boolean => backend === 'cuda' || backend === 'vulkan'
 
 export function engineStartTight(placed: { fits: boolean; backend: EngineBackend; memoryBytes: number }, freeBytes: number): boolean {
   return !(placed.fits && onCard(placed.backend)) && freeBytes + ENGINE_MEMORY_TIGHT_BYTES < placed.memoryBytes
