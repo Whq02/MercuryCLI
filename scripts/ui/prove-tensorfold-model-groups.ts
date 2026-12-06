@@ -451,7 +451,7 @@ const UP = KEY.up
 const DOWN = KEY.down
 const RIGHT = KEY.right
 
-console.log('§1 the frames m01–m05, m03b and the app, win32, 32 GB and outside-server states at 160×48, 110×34 and 96×30, against DESIGN §2–§4 and the frames; /model reads them through the panel lane\'s facts (readTensorFoldPanelFacts + pickerFactsOf)')
+console.log('§1 the frames m01–m05, m03b and the app, win32, 32 GB and outside-server states at 160×48 and 96×30, against DESIGN §2–§4 and the frames; /model reads them through the panel lane\'s facts (readTensorFoldPanelFacts + pickerFactsOf)')
 for (const [columns, rows] of SIZES) {
   const at = `${columns}x${rows}`
   {
