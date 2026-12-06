@@ -27,7 +27,6 @@
     "scripts/core-runtime/prove-boot-mcp-independence.ts": 6,
     "scripts/critters/prove-critter-gaze-live.ts": 2,
     "scripts/critters/prove-ghost-wipe-live.ts": 2,
-    "scripts/daemon/prove-dupline-agent-drain-drive.ts": 4,
     "scripts/daemon/prove-dupline-arms-drive.ts": 11,
     "scripts/daemon/prove-dupline-relaunch-drive.ts": 4,
     "scripts/daemon/prove-parked-ask-drive.ts": 3,

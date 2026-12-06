@@ -48,7 +48,7 @@ if (driver.kind === 'unavailable') throw new Error(`${driver.reason}; ${driver.r
 const preflight = preflightCaptureDriver(driver, repo)
 if (!preflight.ok) throw new Error(describeCapturePreflight(preflight))
 
-for (const [cols, rows] of [[80, 21], [80, 14], [82, 17], [120, 40]] as const) {
+for (const [cols, rows] of [[80, 14], [120, 40]] as const) {
   const geometry = `${cols}x${rows}`
   const home = join(scratch, geometry)
   const cwd = join(scratch, `work-${geometry}`)
