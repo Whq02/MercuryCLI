@@ -727,7 +727,7 @@ try {
         expect(await walkTo(window, 'Qwen4-35B-A3B · UD'), `the cursor never reached the Qwen 4 row: ${cursorLine(window).trim()}`)
         window.push(KEY.enter)
         expect(await waitFor(() => window.screen().includes('↵ keeps it'), 20000), `the checklist never asked the window: ${unboxed(window).filter(Boolean).slice(0, 12).join(' | ')}`)
-        const cut = ['1,048,576 tokens with a 4-bit cache · ↵ keeps it', '1,048,576 with a 4-bit cache and the draft head · 524,288 with an 8-bit cache and the draft head · 262,144 at full precision with the draft head · 524,288 with an 8-bit cache · 262,144 at full precision · 65,536 as before'].filter(text => !whole(window, text))
+        const cut = ['1,048,576 tokens with a 4-bit cache · ↵ keeps it', '524,288 with an 8-bit cache and the draft head · 262,144 at full precision with the draft head · 524,288 with an 8-bit cache · 262,144 at full precision · 65,536 as before'].filter(text => !whole(window, text))
         expect(cut.length === 0, `at the window ask these are not whole: ${cut.join(' | ')} · the screen: ${unboxed(window).filter(Boolean).join(' / ')}`)
       } finally { await closeScreen(window) }
       rmSync(join(proofHome, '.local'), { recursive: true, force: true })

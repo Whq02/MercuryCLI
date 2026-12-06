@@ -167,7 +167,7 @@ export function ggufDerivedFit(input: GgufFitInput): GgufFit | undefined {
   const optionAt = (window: number, cache: GgufCacheType, draft: boolean): GgufFitOption => {
     const caches = Math.round((shape.kvElements + shape.indexerElements) * window * kvBytesPerElement(cache))
     const compute = qwen4expCompute(shape, window, GGUF_FIT_UBATCH)
-    const head = draft ? headWeights + Math.round(headElements * window * kvBytesPerElement(GGUF_DRAFT.cache)) + qwen4expCompute(shape, window, GGUF_DRAFT.ubatch) : 0
+    const head = draft ? headWeights + Math.round(headElements * window * kvBytesPerElement('f16')) + qwen4expCompute(shape, window, GGUF_DRAFT.ubatch) : 0
     const parts: GgufFitParts = { weights, caches, recurrent: shape.recurrentBytes, compute, projector, draft: head, margin: GGUF_FIT_MARGIN_BYTES }
     const needBytes = weights + caches + shape.recurrentBytes + compute + projector + head + GGUF_FIT_MARGIN_BYTES
     return { window, cache, draft, needBytes, parts, fits: needBytes <= input.machine.limitBytes }
