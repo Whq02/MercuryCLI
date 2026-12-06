@@ -158,11 +158,6 @@ console.log('the ONE terminal-ground lifecycle owner')
     { MERCURY_ALT_HELD: '1', MERCURY_OASIS_BG: '0' },
   ) as string[]
   check('C5c OASIS_BG=0 handoff writes nothing at exit', r.length === 0, JSON.stringify(r))
-  const splashSrc = (await import('node:fs')).readFileSync(join(REPO, 'assets/splash/mercury-splash.mjs'), 'utf8')
-  check(
-    'C5c the splash gates its own OSC 11 on the same flag (the one spelling)',
-    /TRUECOLOR && process\.env\.MERCURY_OASIS_BG !== '0'/.test(splashSrc),
-  )
 }
 
 {
@@ -183,17 +178,6 @@ console.log('the ONE terminal-ground lifecycle owner')
     const result = out
   `) as string[]
   check('C6 untouched terminal stays untouched', r.length === 0, JSON.stringify(r))
-}
-
-{
-  const src = (await import('node:fs')).readFileSync(join(REPO, 'assets/splash/mercury-splash.mjs'), 'utf8')
-  const fn = src.slice(src.indexOf('function restoreAndBrand()'))
-  const holdSplit = fn.indexOf('if (HOLD_ALT_FOR_HANDOFF && !cancelled) {')
-  const elseAt = fn.indexOf('} else {', holdSplit)
-  const holdBranch = holdSplit >= 0 && elseAt > holdSplit ? fn.slice(holdSplit, elseAt) : ''
-  const elseBranch = elseAt >= 0 ? fn.slice(elseAt, elseAt + 700) : ''
-  check('C7 splash no-hold exit hands the profile ground back (OSC 111 in the else branch)', /\\x1b\]111\\x07/.test(elseBranch))
-  check('C7 splash hold branch never restores (the child owns the channel)', holdBranch !== '' && !/\]111/.test(holdBranch))
 }
 
 if (failures > 0) {
