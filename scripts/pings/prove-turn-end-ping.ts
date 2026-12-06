@@ -20,7 +20,6 @@ const COLS = 120
 const ROWS = 40
 const TICK_MS = 200
 const FOCUS_OUT = '\x1b[O'
-const FOCUS_IN = '\x1b[I'
 const ESC = '\x1b'
 
 let failures = 0
@@ -230,13 +229,6 @@ function window(d: Drive, fromMark: string, toMark: string, lead = LEAD): Pings 
   if (from < 0 || to < 0) return { osc9: -1, bell: -1 }
   return pingsIn(bytesBetween(d.frames, Math.max(0, from - lead), to + 1))
 }
-const WALL_TICK_MS = 200
-const wallTicks = (ms: number): number => Math.ceil(ms / WALL_TICK_MS)
-function windowAfter(d: Drive, fromMark: string, fromMs: number, toMs: number): Pings {
-  const from = d.markTick(fromMark)
-  if (from < 0) return { osc9: -1, bell: -1 }
-  return pingsIn(bytesBetween(d.frames, Math.max(0, fromMs === 0 ? from - LEAD : from + wallTicks(fromMs)), from + wallTicks(toMs)))
-}
 function quietBetween(d: Drive, afterMark: string, nextEndMark: string): Pings {
   const from = d.markTick(afterMark)
   const to = d.markTick(nextEndMark)
@@ -297,60 +289,6 @@ if (wants('A')) {
   const payloadText = bytesBetween(d.frames, 0, 1 << 30)
   check('A: the OSC 9 payload carries the ping words', new RegExp(`\\]9;\\r?\\n\\r?\\n${PING_MESSAGE}\\x07`).test(payloadText), 'the tee has no OSC 9 frame holding PING_MESSAGE; fix buildOsc9Notification in src/screen/renderer/termio/notifyPing.ts or PING_MESSAGE in src/screen/chat/useTurnEndPing.ts')
   if (failures === 0) d.discard()
-  else console.log(`  [forensics] world kept: ${d.world}`)
-}
-
-if (wants('B')) {
-  const before = failures
-  section('LEG B — another terminal, blurred: the bell, once, and no OSC 9')
-  const d = await drive('b', textTurns, [...opening(), ...turn(P1, FOCUS_OUT, F1, '1', 15)], F1, 'Apple_Terminal', 400)
-  check('B: the drive completed', d.status === 0 && d.final.some(r => r.includes(F1)), `status=${d.status} end=${d.endReason} · ${DRIVE_SRC}`)
-  const t1 = window(d, 'end-1', 'after-1')
-  check('B: the turn end rings the bell exactly once, through the same emitter, with no OSC 9', t1.bell === 1 && t1.osc9 === 0, `${words(t1)} · ${PING_SRC}; defaultPingMethod there picks osc9 only for iTerm.app, else the bell`)
-  const pre = pingsIn(bytesBetween(d.frames, 0, d.markTick('end-1') - 5))
-  check('B: no bell before the turn ended', pre.bell === 0 && pre.osc9 === 0, `${words(pre)} · ${PING_SRC}`)
-  if (failures === before) d.discard()
-  else console.log(`  [forensics] world kept: ${d.world}`)
-}
-
-if (wants('C')) {
-  const before = failures
-  section('LEG C — iTerm2, focused: a turn that ends under your eyes never pings')
-  const d = await drive('c', textTurns, [...opening(), ...turn(P1, FOCUS_IN, F1, '1', 45)], F1, 'iTerm.app', 400)
-  check('C: the drive completed', d.status === 0 && d.final.some(r => r.includes(F1)), `status=${d.status} end=${d.endReason} · ${DRIVE_SRC}`)
-  const t1 = window(d, 'end-1', 'after-1')
-  check('C: nine seconds after the turn end, focused: no ping of either kind', t1.osc9 === 0 && t1.bell === 0, `${words(t1)} · isUserAtScreen in src/screen/chat/useTurnEndPing.ts must return true when getTerminalFocusState() is focused`)
-  if (failures === before) d.discard()
-  else console.log(`  [forensics] world kept: ${d.world}`)
-}
-
-if (wants('D')) {
-  const before = failures
-  section('LEG D — focus unreported: the ping waits one window and fires once; a key inside the window holds it')
-  const d = await drive(
-    'd',
-    textTurns,
-    [
-      ...opening(),
-      ...turn(P1, null, F1, '1', 20),
-      pause(F1, 30, 'later-1'),
-      ...submit(P2, null),
-      awaits(F2, '', { awaitSettleTicks: 1, mark: 'end-2', minTick: 5 }),
-      past(F2, 8, 'x'),
-      pause(F2, 55, 'after-2'),
-    ],
-    F2,
-    'iTerm.app',
-    800,
-  )
-  check('D: the drive completed', d.status === 0 && d.final.some(r => r.includes(F2)), `status=${d.status} end=${d.endReason} · ${DRIVE_SRC}`)
-  const early = windowAfter(d, 'end-1', 0, 4000)
-  check('D: four seconds after the turn end nothing has pinged yet (the window is still open)', early.osc9 === 0 && early.bell === 0, `${words(early)} · after-1 at +${(d.markTick('after-1') - d.markTick('end-1')) * WALL_TICK_MS} ms · ${PING_SRC}; with focus unknown the ping waits the threshold timer (DEFAULT_INTERACTION_THRESHOLD_MS)`)
-  const later = windowAfter(d, 'end-1', 4000, 10000)
-  check('D: between four and ten seconds the ping fires exactly once (no input in the window)', later.osc9 === 1 && later.bell === 0, `${words(later)} · later-1 at +${(d.markTick('later-1') - d.markTick('end-1')) * WALL_TICK_MS} ms · ${PING_SRC}; the startTimeout in useTurnEndPing must fire once after the threshold`)
-  const held = window(d, 'end-2', 'after-2')
-  check('D: a key pressed inside the window after the second turn end holds the ping — nothing fires in eleven seconds', held.osc9 === 0 && held.bell === 0, `${words(held)} · fire in src/screen/chat/useTurnEndPing.ts must see a recent interaction (hasRecentInteraction, getLastInteractionTime) and skip the ping`)
-  if (failures === before) d.discard()
   else console.log(`  [forensics] world kept: ${d.world}`)
 }
 

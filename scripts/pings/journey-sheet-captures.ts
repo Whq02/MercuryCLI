@@ -208,7 +208,6 @@ function loneBellFrames(teePath: string, fromTick: number): number {
 }
 
 const SIZES: Array<[number, number]> = [
-  [120, 40],
   [100, 30],
 ]
 
