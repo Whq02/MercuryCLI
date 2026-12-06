@@ -28,7 +28,7 @@ import { mapToolsToZai, toolDeclarationRowInResult, type ApiShapedTool } from '.
 import { qwenTemplateEffort, qwenTemplateEfforts, qwenTemplateSteps } from '../../facts/pins/qwenTemplate.js'
 import { LOCAL_PULL_RECOMMENDATION, resolveLocalApiKey } from './localAccounts.js'
 import { configuredProviderKeyCommand, recoverProviderKeyCommand } from '../providerKeyCommand.js'
-import { enginesOwnLocalModel, localContextSourceWords, localDiscoveredWords, localFitRefusalSentence, localRecordFor, localServerName, localWireId } from './localCatalogue.js'
+import { enginesOwnLocalModel, localContextSourceWords, localDiscoveredWords, localFitRefusalSentence, localRecordFor, localServerName, localSharedNameWords, localWireId } from './localCatalogue.js'
 import { confirmServedWindow, ensureServedWindow, getCachedLocalDiscovery, localModelRecord, refreshLocalDiscovery, residentServedWindow, type LocalDiscoveryIo, type LocalModelRecord } from './localDiscovery.js'
 import { adoptableLocalWindow, adoptLocalWindow, decideLocalWindow, ensureLocalWindowTruth, heldLocalKnobs, heldLocalWindow, localPlannedWindow, localWindowApplication, localWindowDecisionLine, localWindowFits, localWindowSettingOf, localWindowSourceWords, releaseOutgrownLocalWindow, type HeldLocalWindow } from './localWindow.js'
 import { ollamaChatTransport, ollamaChatUrl } from './ollamaChatTransport.js'
@@ -286,6 +286,8 @@ export function localLaneProfileFor(record: LocalModelRecord): CompatLaneProfile
 export function undiscoveredLocalHint(modelId: string): string {
   const wire = localWireId(modelId)
   if (enginesOwnLocalModel(modelId)) return `no local server lists this model — /model serves it on ${ENGINE_WORDS}.`
+  const shared = localSharedNameWords(wire)
+  if (shared !== undefined) return `${shared}; /model re-probes on open.`
   const ollama = getCachedLocalDiscovery()?.servers.find(server => server.kind === 'ollama')
   if (ollama) {
     return `no local server lists this model — ${ollama.label} answers but has not pulled '${wire}': ollama pull ${wire} (or ${LOCAL_PULL_RECOMMENDATION}); /model lists what is pulled and re-probes on open.`

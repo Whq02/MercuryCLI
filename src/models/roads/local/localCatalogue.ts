@@ -6,6 +6,7 @@ import {
   getCachedLocalDiscovery,
   localModelName,
   localModelRecord,
+  localModelsNamed,
   refreshLocalDiscovery,
   type LocalContextSource,
   type LocalModelRecord,
@@ -45,11 +46,19 @@ export function localModelIdOf(record: Pick<LocalModelRecord, 'id' | 'baseUrl' |
   return twins > 1 ? `${LOCAL_MODEL_PREFIX}${record.server}/${record.id}` : `${LOCAL_MODEL_PREFIX}${localModelName(record, all)}`
 }
 
-export function localDiscoveredWords(all: readonly LocalModelRecord[] = cachedLocalModels()): string | undefined {
-  if (all.length === 0) return undefined
-  const ids = all.map(record => localModelIdOf(record, all))
+function localIdsWords(records: readonly LocalModelRecord[], all: readonly LocalModelRecord[]): string {
+  const ids = records.map(record => localModelIdOf(record, all))
   const rest = ids.length - LOCAL_DISCOVERED_SHOWN
-  return `discovered: ${ids.slice(0, LOCAL_DISCOVERED_SHOWN).join(', ')}${rest > 0 ? ` and ${rest} more` : ''}`
+  return `${ids.slice(0, LOCAL_DISCOVERED_SHOWN).join(', ')}${rest > 0 ? ` and ${rest} more` : ''}`
+}
+
+export function localDiscoveredWords(all: readonly LocalModelRecord[] = cachedLocalModels()): string | undefined {
+  return all.length === 0 ? undefined : `discovered: ${localIdsWords(all, all)}`
+}
+
+export function localSharedNameWords(name: string, all: readonly LocalModelRecord[] = cachedLocalModels()): string | undefined {
+  const sharing = localModelsNamed(name, all)
+  return sharing.length > 1 ? `${sharing.length} local models carry this name — the full path selects one (${localIdsWords(sharing, all)})` : undefined
 }
 
 export const LOCAL_SERVER_NAMES: Readonly<Record<LocalModelRecord['server'], string>> = {

@@ -577,6 +577,11 @@ export function localModelName(record: Pick<LocalModelRecord, 'id' | 'baseUrl'>,
   return shared ? record.id : name
 }
 
+export function localModelsNamed(name: string, all: readonly LocalModelRecord[] = cachedLocalModels()): LocalModelRecord[] {
+  const lower = name.toLowerCase()
+  return all.filter(m => ggufFileName(m.id)?.toLowerCase() === lower)
+}
+
 export function localModelRecord(wireId: string): LocalModelRecord | undefined {
   const lower = wireId.trim().toLowerCase()
   const all = cachedLocalModels()

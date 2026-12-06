@@ -23,7 +23,9 @@ what it needs and what it was measured against.
   it can also stop it. A model a server lists by its GGUF file's path (a
   llama.cpp server started with no alias) is named by the file,
   `local/<GGUF filename without .gguf>`; the full path still selects it, and two
-  models that would share a name keep their full paths.
+  models that would share a name keep their full paths. Asking for the shared
+  name is answered with how many models carry it, that the full path selects
+  one, and the paths.
 - **BANK**: GGUF models already on this drive, with their size, whether they
   fit and at what context. GGUF files under the Bank folder that the Bank has
   not registered are listed too. **Another folder** chooses where the Bank
