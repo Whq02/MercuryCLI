@@ -118,8 +118,14 @@ section('§3 the crew wire: a crewmate spawns in the ordinary posture and no mes
 
 }
 
-section('§4 the mode word: the lists and schemas carry Apollo as the planning mode')
+section('§4 the mode word: --mode strategy is an unknown value, the lists and schemas carry Apollo as the planning mode')
 {
+  const control = await run(['run', '--mode', 'frobnicate', 'hello'])
+  check('control: an unknown --mode value is the parser\'s own error on stderr, exit 2', control.code === 2 && control.out === '' && control.err.startsWith("error: option '--mode <mode>' argument 'frobnicate' is invalid."), 'an unknown --mode value must fail in the option parser with exit 2 and that error text on stderr; ' + JSON.stringify(control))
+  const probe = await run(['run', '--mode', 'strategy', 'hello'])
+  check('--mode strategy answers exactly as --mode frobnicate does', sameAnswer(control, probe, 'frobnicate', 'strategy'), 'strategy must not be an allowed --mode choice; it must be refused like any unknown word; ' + JSON.stringify({ control, probe }))
+  check('the allowed-choices list the parser prints names apollo and no other planning station', /Allowed choices are [^\n]*\bapollo\b/.test(control.err) && !/strateg/.test(control.err), 'the --mode choices list must name apollo and no strategy word; ' + control.err)
+
   const vocab = await import('../../src/permissions/rules/permissions.ts')
   const pm = await import('../../src/permissions/rules/permissionMode.ts')
   const lists = [...vocab.PERMISSION_MODES, ...vocab.EXTERNAL_PERMISSION_MODES, ...vocab.INTERNAL_PERMISSION_MODES]
