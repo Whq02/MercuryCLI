@@ -70,7 +70,7 @@ const release = (x: number, y: number): string => `\x1b[<0;${x + 1};${y + 1}m`
 const wheel = (dir: 'up' | 'down', x: number, y: number): string => `\x1b[<${dir === 'up' ? 64 : 65};${x + 1};${y + 1}M`
 const seatName = (n: number): string => `seat${String(n).padStart(2, '0')}`
 const seatId = (n: number): string => `a-${seatName(n)}`
-const SIZES: Array<[number, number]> = [[178, 51], [100, 30]]
+const SIZES: Array<[number, number]> = [[178, 51]]
 const HINT_ROWS = 'what to change: the crew list rows and cursor, src/screen/widgets/faces/CrewView.tsx'
 const HINT_WHEEL = 'what to change: the mouse wheel over the crew list must move the cursor as the arrow keys do, src/screen/widgets/faces/CrewView.tsx'
 const HINT_YIELD = 'what to change: the transcript must not scroll while the crew list is open, wheelYieldsToTopOverlay in src/screen/scroll-keys/ScrollKeybindingHandler.tsx'

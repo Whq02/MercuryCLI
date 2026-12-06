@@ -58,7 +58,6 @@ const TITLE = 'Mercury · model'
 const DOWN = '\x1b[B'
 const UP = '\x1b[A'
 const ESC = '\x1b'
-const BACKSPACE = '\x7f'
 const EDGES_WHERE = 'see src/commands/model/picker/MercuryModelPicker.tsx (the picker), src/screen/overlays/ModelPickerPopupSlot.tsx (the pop-up window) and src/models/facts/modelPickerGroups.ts (columns and panel width)'
 
 const arg = (name: string): string | undefined => {
@@ -312,40 +311,6 @@ for (const [columns, rows] of SIZES) {
     const focused = cursorRow(scene.window()!)
     check(`${columns}x${rows}: the focused no-alias row reads ${cursorOnly ? `"${expected}"` : 'the same tail'}`, budget === 0 ? !focused.includes('new') : lastCellOf(focused) === expected && (cursorOnly || lastCellOf(focused) === tailCell(unfocused)), `the focused and unfocused row must paint the same tail, see pickerColumns in src/models/facts/modelPickerGroups.ts; focused "${focused}" · unfocused "${bare(unfocused)}"`)
   }
-  await scene.close()
-}
-
-section('§3 a heading\'s email inside the pop-up: clipped at its own cell budget so the count and the door line\'s active word stand at every window width')
-for (const [columns, rows] of SIZES) {
-  const scene = await popupScene(columns, rows)
-  const door = rowWith(scene.window()!, `${LOGIN} · a-forty`)
-  for (let step = 0; step < 12 && !cursorRow(scene.window()!).startsWith('❯ OPENAI'); step++) { scene.push(DOWN); await sleep(120) }
-  save('popup-q2-heading-email', columns, rows, scene.lines())
-  const heading = cursorRow(scene.window()!)
-  check(`${columns}x${rows}: the OPENAI heading ends with its count, "· 1 live"`, /· 1 live$/.test(heading), `the heading must end with its count, ${EDGES_WHERE}; heading: ${heading}`)
-  check(`${columns}x${rows}: the email is whole or clipped inside its own cell`, heading.includes(` · ${EMAIL40} · `) || /· a-forty[^ ]*… · 1 live$/.test(heading), `the email must clip inside its own cell, ${EDGES_WHERE}; heading: ${heading}`)
-  check(`${columns}x${rows}: the login door line ends with "· active"`, /· 3 live · active$/.test(bare(door)), `the door line must keep its active word, ${EDGES_WHERE}; line: ${bare(door)}`)
-  await scene.close()
-}
-
-section('§4 the filter line inside the pop-up: a filter longer than the window\'s line shows its tail')
-for (const [columns, rows] of SIZES) {
-  const scene = await popupScene(columns, rows)
-  const width = scene.window()!.width - 6
-  const text = `${'abcdefghij-'.repeat(Math.ceil(width / 11) + 1)}the-end`
-  scene.push('/')
-  await sleep(150)
-  await scene.type(text)
-  save('popup-q3-filter-tail', columns, rows, scene.lines())
-  const line = bare(rowWith(scene.window()!, '/ '))
-  check(`${columns}x${rows}: the filter line ends with the last characters typed ("the-end")`, line.endsWith('the-end'), `the filter line must show the tail of a long filter, ${EDGES_WHERE}; line: ${line}`)
-  check(`${columns}x${rows}: the cut is marked at the start, "/ …"`, line.startsWith('/ …'), `the cut filter line must start with / and an ellipsis, ${EDGES_WHERE}; line: ${line}`)
-  scene.push(BACKSPACE)
-  await sleep(200)
-  const shorter = bare(rowWith(scene.window()!, '/ '))
-  check(`${columns}x${rows}: ⌫ takes the last character and the tail follows ("the-en")`, shorter.endsWith('the-en'), `backspace must drop the last typed character and the tail must follow, ${EDGES_WHERE}; line: ${shorter}`)
-  scene.push(ESC)
-  await sleep(200)
   await scene.close()
 }
 

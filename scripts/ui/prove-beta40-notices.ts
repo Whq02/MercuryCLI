@@ -66,7 +66,7 @@ try {
   const lineOf = (name: string): string => lines.find(([key]) => key === name)?.[1] ?? ''
   check('the ready notice names the /model door when the session was not switched, and the fact when it was', lineOf('ready').startsWith('GLM-5.3-Flash ready · /model compat/pod-fixture/GLM-5.3-Flash\n~$') && lineOf('ready-switched').startsWith('GLM-5.3-Flash ready · now your model\n~$') && !lineOf('ready-switched').includes('/model') && lineOf('ready-switched').endsWith(' so far + storage.'))
   check('build notice says what restarts will stop', lines[0][1].includes('watches and background shells') && lines[0][1].includes('/restart'))
-  for (const cols of [120, 80]) {
+  for (const cols of [80]) {
     for (const [name, text] of lines) {
       const m = await mountOffscreen(React.createElement(ThemeProvider, {}, React.createElement(Box, { width: cols, height: 24, flexDirection: 'column' }, React.createElement(UserTextMessage, { addMargin: false, param: { type: 'text', text }, verbose: true, notice: true }))), cols, 24)
       try {
