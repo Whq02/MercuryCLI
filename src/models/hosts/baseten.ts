@@ -16,6 +16,7 @@ export const host: KeyHost = {
     { id: 'deepseek-ai/DeepSeek-V4-Pro-0813', contextWindow: 1048000, maxOutputTokens: 262000, images: false, efforts: ['low', 'high', 'max'] },
     { id: 'deepseek-ai/DeepSeek-V4.1-Flash-1017', contextWindow: 1048000, maxOutputTokens: 262000, images: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
   ],
+  needsReplyCap: true,
   needsReasoningBack: ['^reflection/beam'],
   liveList: true,
   skip: ['(bison|groundhog|mammoth|elephant|joey)-1'],
@@ -23,7 +24,7 @@ export const host: KeyHost = {
   sources: [
     { url: 'https://docs.baseten.co/inference/model-apis/overview', read: '2026-12-04' },
     { url: 'https://docs.baseten.co/inference/model-apis/reasoning', read: '2026-12-04' },
-    { url: 'https://docs.baseten.co/reference/inference-api/chat-completions', read: '2026-12-04' },
+    { url: 'https://docs.baseten.co/reference/inference-api/chat-completions', read: '2026-12-06' },
     { url: 'https://docs.baseten.co/inference/model-apis/pricing-and-limits', read: '2026-12-04' },
     { url: 'https://docs.baseten.co/organization/api-keys', read: '2026-12-04' },
   ],
