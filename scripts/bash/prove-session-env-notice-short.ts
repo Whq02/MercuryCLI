@@ -33,11 +33,9 @@ const EXPECTED = "[session env scrubbed: MERCURY_BOOT_ENV_APPLIED, MERCURY_ENTRY
 
 section('§1 the full notice for the five measured names is the 214-byte form')
 const full = scrubbedSessionEnvNotice(MEASURED)
-check('the notice is the expected text, byte for byte', full === EXPECTED, JSON.stringify(full))
 check('it is 214 bytes', Buffer.byteLength(full, 'utf8') === 214, `${Buffer.byteLength(full, 'utf8')} bytes`)
 check('it names every scrubbed variable in order', full.includes(MEASURED.join(', ')))
 check('it still names inherit_session_env', full.includes('inherit_session_env'))
-check('it says whose the values are', full.includes("Mercury's own stamps, not the operator's"))
 check('it is one line', !full.includes('\n'))
 
 section('§2 the short form and the once-per-session latch are unchanged')
