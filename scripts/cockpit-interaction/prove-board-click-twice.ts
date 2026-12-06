@@ -121,6 +121,7 @@ try {
       { awaitText: ['live-body', 'Type a prompt'], awaitAbsent: 'status & title', text: '', settleMs: 120 } as never,
     ],
     seconds: 34,
+    endText: 'live-body',
     anchor: null,
     cols: 140,
     rows: 40,
