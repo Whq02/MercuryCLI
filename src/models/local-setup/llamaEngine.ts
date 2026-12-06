@@ -8,12 +8,12 @@ import { executableName } from '../../platform/host-os/programs.js'
 import { compareGgufWithEngine } from '../hosting/ggufHeader.js'
 import { bytesWords } from '../hosting/bank.js'
 import { LLAMACPP_RELEASE, LLAMACPP_RUNTIME_BIN, llamaReleaseFiles, type LlamaReleaseAsset } from '../local-engine/server/identity.js'
-import { fetchLlamaRelease, keptLlamaServer, LlamaInstallError } from '../local-engine/server/llama.js'
+import { fetchLlamaRelease, keptLlamaServer, LlamaInstallError, llamaServerStartsOutcome } from '../local-engine/server/llama.js'
 import type { GgufHeader } from './ggufFit.js'
 import { resolveSetupIo } from './setupIo.js'
 import type { SetupIo } from './setupTypes.js'
 
-export interface LlamaEngine { path: string; where: 'named' | 'mercury' | 'path' | 'homebrew'; build?: number; commit?: string; flags: ReadonlySet<string> }
+export interface LlamaEngine { path: string; where: 'named' | 'mercury' | 'path' | 'homebrew'; build?: number; commit?: string; flags: ReadonlySet<string>; unstartable?: string }
 type LlamaVerdict = ReturnType<typeof compareGgufWithEngine>
 interface LlamaJudged { engine: LlamaEngine; verdict: LlamaVerdict }
 interface LlamaChoice { known?: LlamaJudged; unchecked: LlamaJudged[]; refused: LlamaJudged[] }
@@ -67,7 +67,11 @@ async function readLlamaEngine(path: string, where: LlamaEngine['where'], seam: 
   if (known !== undefined) return { ...known, where }
   const version = await io.exec(path, [...(seam.serverArgs ?? []), '--version'], { timeoutMs: 15_000 })
   const said = llamaBuildOf(version.stdout + '\n' + version.stderr)
-  if (said.build === undefined && said.commit === undefined) return undefined
+  if (said.build === undefined && said.commit === undefined) {
+    const loader = version.stderr.trim().split('\n')[0]!
+    const unstartable = llamaServerStartsOutcome({ code: version.rc, ...(loader !== '' ? { failed: loader } : {}) }, io.platform)
+    return unstartable === undefined ? undefined : { path, where, flags: new Set(), unstartable }
+  }
   const help = await io.exec(path, [...(seam.serverArgs ?? []), '--help'], { timeoutMs: 15_000 })
   const engine: LlamaEngine = { path, where, ...said, flags: llamaFlagsOf(help.stdout + '\n' + help.stderr) }
   read.set(key, engine)
@@ -79,6 +83,7 @@ export async function nameLlamaServer(path: string, seam: SetupIo = {}): Promise
   const file = path.trim()
   if (file === '' || !io.exists(file)) throw new Error(`No file at ${file || 'that path'}: type the full path of a llama-server, such as /opt/llama.cpp/build/bin/llama-server.`)
   const engine = await readLlamaEngine(file, 'named', seam)
+  if (engine?.unstartable !== undefined) throw new Error(`${file}: ${engine.unstartable}`)
   if (engine === undefined) throw new Error(`${file} did not answer --version as llama.cpp's llama-server does: name the llama-server of a llama.cpp build.`)
   publishAtomicSync(named(), JSON.stringify({ path: file }) + '\n', { mode: 0o600 })
   return engine
@@ -116,7 +121,7 @@ export function llamaPinLoads(headers: readonly GgufHeader[]): boolean {
 }
 
 export function llamaEngineFor(engines: readonly LlamaEngine[], headers: readonly GgufHeader[]): LlamaChoice {
-  const judged: LlamaJudged[] = engines.map(engine => ({ engine, verdict: engine.build === undefined ? { state: 'unchecked', words: `not checked: this llama-server says its commit (${engine.commit}) but not its build` } : compareGgufWithEngine(headers, engine.build) }))
+  const judged: LlamaJudged[] = engines.map(engine => ({ engine, verdict: engine.unstartable !== undefined ? { state: 'unknown', words: engine.unstartable } : engine.build === undefined ? { state: 'unchecked', words: `not checked: this llama-server says its commit (${engine.commit}) but not its build` } : compareGgufWithEngine(headers, engine.build) }))
   const known = judged.find(row => row.verdict.state === 'known')
   return { ...(known !== undefined ? { known } : {}), unchecked: judged.filter(row => row.verdict.state === 'unchecked'), refused: judged.filter(row => row.verdict.state === 'unknown') }
 }
@@ -161,6 +166,7 @@ export async function fetchLlamaEngine(asset: LlamaReleaseAsset, seam: SetupIo &
     throw error
   }
   const engine = await readLlamaEngine(fetched.binary, 'mercury', seam)
+  if (engine?.unstartable !== undefined) throw new Error(engine.unstartable)
   if (engine === undefined) throw new Error(`${asset.name} was unpacked into ${bin}, but its llama-server did not answer --version: name a llama-server instead`)
   say(`unpacked into ${bin} · ${llamaEngineWords(engine)}`)
   return { engine, ...(fetched.kept !== undefined ? { kept: fetched.kept } : {}) }
