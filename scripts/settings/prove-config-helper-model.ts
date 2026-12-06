@@ -125,6 +125,10 @@ section('§1 the choices: sizes tagged with their engine, memory and fit, and th
   check('a banked 4B is offered', helper.helperModelChoices({ usable: 36 * GIB, banked4b: true, session })[2]!.available)
   const sessionChoice = choices[3]!
   check("the session's local model is offered under its server's name, with its bytes in use", sessionChoice.available && sessionChoice.label === "qwen3.5-4b (Mercury's engine)" && sessionChoice.engine === 'mercury' && sessionChoice.memory === '2.8 GiB in use' && sessionChoice.modelId === 'local/qwen3.5-4b', JSON.stringify(sessionChoice))
+  const { servedBytes: _given, ...unmeasured } = session!
+  const faint = helper.helperModelChoices({ usable: 36 * GIB, banked4b: false, session: { ...unmeasured, servedBytes: 20 * 1024 ** 2 } })[3]!
+  const silent = helper.helperModelChoices({ usable: 36 * GIB, banked4b: false, session: unmeasured })[3]!
+  check('a figure that would read 0.0 GiB is not written, and a server that gives none has no memory words: the row is the name alone', [faint, silent].every(choice => choice.memory === undefined && helper.helperChoiceWords(choice) === "qwen3.5-4b (Mercury's engine)"), JSON.stringify([faint, silent].map(choice => helper.helperChoiceWords(choice))))
   const noSession = helper.helperModelChoices({ usable: 36 * GIB, banked4b: false, session: undefined })[3]!
   check('no local session model: the row says so', !noSession.available && noSession.reason === helper.HELPER_NO_SESSION_LOCAL_REASON)
   const tight = helper.helperModelChoices({ usable: 3 * GIB, banked4b: true, session: undefined })
