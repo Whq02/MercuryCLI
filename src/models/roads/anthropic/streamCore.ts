@@ -40,7 +40,7 @@ import { captureAPIRequest } from '../../../platform/logs/errorLog.js'
 import { processOwnerForLane } from '../../../engine/run-owner/resolveOwner.js'
 import { createAssistantAPIErrorMessage, createUserMessage } from '../../../engine/messages/messages.js'
 import { toolToAPISchema } from '../../../engine/messages/apiSystemAndToolSchema.js'
-import { utilityCallFor } from '../../catalogue/utilityModel.js'
+import { labelCallFor, utilityCallFor } from '../../catalogue/utilityModel.js'
 import type { SystemPrompt } from '../../../engine/system-prompt/systemPromptType.js'
 import { API_ERROR_MESSAGE_PREFIX, getErrorMessageIfRefusal, malformedStreamFrameText } from '../../../engine/requests/apiErrorRows.js'
 import { EMPTY_USAGE } from '../../../engine/requests/apiCallLogging.js'
@@ -758,14 +758,16 @@ export async function callUtilityModel({
   outputFormat,
   signal,
   options,
+  label,
 }: {
   systemPrompt: SystemPrompt
   userPrompt: string
   outputFormat?: JsonOutputFormat
   signal: AbortSignal
   options: UtilityOptions
+  label?: true
 }): Promise<AssistantMessage> {
-  const { thinkingConfig, ...utilityOptions } = utilityCallFor()
+  const { thinkingConfig, ...utilityOptions } = label === true ? labelCallFor() : utilityCallFor()
   return callWithModel({
     systemPrompt,
     userPrompt,

@@ -26,7 +26,7 @@ process.env.MERCURY_AGENT_NEEDS_YOU_LLM = '1'
 let failures = 0
 let checks = 0
 const UTILITY_ROAD_FIX = 'fix the utility call road: floorEffort and utilityCallFor in src/models/catalogue/utilityModel.ts pick the seat model and its floor effort, and each site named in the label must call through it'
-const TITLE_CAP_FIX = 'fix the cap generateSessionTitle passes in src/screen/concourse-model/sessionTitle.ts: 1,024 output tokens when the utility model is local, none of its own on any other road'
+const LABEL_FIX = 'fix the label word callUtilityModel takes in src/models/roads/anthropic/streamCore.ts (on a local utility model: thinking disabled and 1,024 output tokens; on any other road nothing of its own), the word generateSessionTitle and generateSessionName pass with it, or the off-word buildLocalExtras writes in src/models/roads/openaicompat/compatWire.ts'
 const check = (label: string, ok: boolean, detail = '', fix = UTILITY_ROAD_FIX): void => {
   checks++
   if (!ok) failures++
@@ -153,7 +153,7 @@ const crewmateContext = (): unknown => {
   }
 }
 
-const laneServer = async (models: unknown, wireModel: string): Promise<{ requests: Array<Record<string, unknown>>; base: string; close: () => Promise<void> }> => {
+const laneServer = async (models: unknown, wireModel: string, reply: () => string = () => '{"note":"fine"}'): Promise<{ requests: Array<Record<string, unknown>>; base: string; close: () => Promise<void> }> => {
   const requests: Array<Record<string, unknown>> = []
   const server = createServer((req, res) => {
     const chunks: Buffer[] = []
@@ -170,7 +170,7 @@ const laneServer = async (models: unknown, wireModel: string): Promise<{ request
         res.writeHead(200, { 'content-type': 'text/event-stream' })
         const usage = { prompt_tokens: 8, completion_tokens: 3, total_tokens: 11 }
         res.end([
-          `data: ${JSON.stringify({ id: 'chatcmpl-lane', object: 'chat.completion.chunk', created: 0, model: wireModel, choices: [{ index: 0, delta: { role: 'assistant', content: '{"note":"fine"}' }, finish_reason: null }] })}\n\n`,
+          `data: ${JSON.stringify({ id: 'chatcmpl-lane', object: 'chat.completion.chunk', created: 0, model: wireModel, choices: [{ index: 0, delta: { role: 'assistant', content: reply() }, finish_reason: null }] })}\n\n`,
           `data: ${JSON.stringify({ id: 'chatcmpl-lane', object: 'chat.completion.chunk', created: 0, model: wireModel, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage })}\n\n`,
           'data: [DONE]\n\n',
         ].join(''))
@@ -286,8 +286,9 @@ for (const { road, model, floor, serves } of ROADS) {
   }
   const titleCap = caps.get('session title')
   const renameCap = caps.get('session rename')
-  if (road === 'local') check('local · session title: the ask carries max_tokens 1024; the seat\'s own turn and the session rename carry no cap', titleCap === 1024 && wireCapOf(reference) === undefined && renameCap === undefined, j({ title: titleCap, turn: wireCapOf(reference), rename: renameCap }), TITLE_CAP_FIX)
-  else check(`${road} · session title: the ask carries the cap the session rename carries, as it did before a local title was capped`, titleCap === renameCap, j({ title: titleCap, rename: renameCap }), TITLE_CAP_FIX)
+  const dateCap = caps.get('date parser')
+  if (road === 'local') check('local · the session title and the session rename each carry max_tokens 1024; the seat\'s own turn and the date parser carry no cap', titleCap === 1024 && renameCap === 1024 && wireCapOf(reference) === undefined && dateCap === undefined, j({ title: titleCap, rename: renameCap, turn: wireCapOf(reference), date: dateCap }), LABEL_FIX)
+  else check(`${road} · the session title and the session rename carry the cap the date parser carries, none of their own`, titleCap === dateCap && renameCap === dateCap, j({ title: titleCap, rename: renameCap, date: dateCap }), LABEL_FIX)
 }
 
 section('the two Anthropic-wire probes: the seat\'s model at its floor on an Anthropic seat, the Sonnet family default at its floor elsewhere, the count endpoint off-road null')
@@ -330,6 +331,39 @@ section('the helper: the main seat\'s model at low, read directly')
     check('the helper exports a function', names.length > 0, j(Object.keys(exported)))
     console.log(`  exports: ${names.join(', ')}`)
   }
+}
+
+section('a label on a llama.cpp seat: the title and the name /rename makes go with thinking off under 1,024 tokens; the checks that judge and the date parser still go at low')
+{
+  const { refreshLocalDiscovery } = await import('../../src/models/roads/local/localDiscovery.ts')
+  const { judgeWithModel } = await import('../../src/sessions/mission/goalJudge.ts')
+  const { compileGoal } = await import('../../src/sessions/mission/goal.ts')
+  let reply = ''
+  const llama = await laneServer({ object: 'list', data: [{ id: 'fixture-thinker', object: 'model', owned_by: 'llamacpp', meta: { n_ctx_train: 32_768 } }] }, 'fixture-thinker', () => reply)
+  process.env.MERCURY_LOCAL_PROBE_TARGETS = `llamacpp=${llama.base}`
+  await refreshLocalDiscovery({ force: true })
+  process.env.MERCURY_MODEL = 'local/fixture-thinker'
+  const sent = async (answer: string, run: (signal: AbortSignal) => Promise<unknown>): Promise<{ result: unknown; wire: string }> => {
+    const from = llama.requests.length
+    reply = answer
+    const result = await run(new AbortController().signal).catch((error: unknown) => `threw ${String(error)}`)
+    return { result, wire: j(llama.requests.slice(from).map(body => ({ model: body.model, reasoning_effort: body.reasoning_effort, max_tokens: body.max_tokens }))) }
+  }
+  const QUIET = j([{ model: 'fixture-thinker', reasoning_effort: 'none', max_tokens: 1024 }])
+  const LOW = j([{ model: 'fixture-thinker', reasoning_effort: 'low' }])
+  const title = await sent('{"title":"Fix the parser"}', signal => generateSessionTitle('The parser drops quoted commas; fix it.', signal))
+  check('label · llama.cpp seat · session title: one request, reasoning_effort none under max_tokens 1024, and the title landed', title.wire === QUIET && title.result === 'Fix the parser', j(title), LABEL_FIX)
+  const rename = await sent('{"name":"fix-parser-commas"}', signal => generateSessionName([createUserMessage({ content: 'Fix the parser commas' })] as never, signal))
+  check('label · llama.cpp seat · session rename: the same quiet and the same cap, and the name landed', rename.wire === QUIET && rename.result === 'fix-parser-commas', j(rename), LABEL_FIX)
+  const needsYou = await sent('{"state":"working","detail":"editing the parser"}', signal => classifyAgentState([], 'Editing the parser now and running the checks again', signal))
+  check('label · llama.cpp seat · the needs-you check is no label: reasoning_effort low, no cap, the verdict the model\'s', needsYou.wire === LOW && (needsYou.result as { source?: string } | null)?.source === 'llm', j(needsYou), LABEL_FIX)
+  const judged = await sent('{"verdict":"not yet","reason":"the suite is red"}', signal => judgeWithModel(compileGoal('the parser suite is green'), { closing: 'still red', claimedMet: false, asksOperator: false, toolCalls: 0, toolNames: [], verification: null, checks: 0 }, signal))
+  check('label · llama.cpp seat · the goal judge is no label: reasoning_effort low, no cap, the verdict the model\'s', judged.wire === LOW && (judged.result as { reason?: string } | null)?.reason === 'the suite is red', j(judged), LABEL_FIX)
+  const dated = await sent('2026-11-07', signal => parseNaturalLanguageDateTime('tomorrow', 'date', signal))
+  check('label · llama.cpp seat · the date parser is no label: reasoning_effort low, no cap, the date parsed', dated.wire === LOW && (dated.result as { success?: boolean }).success === true, j(dated), LABEL_FIX)
+  process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
+  await refreshLocalDiscovery({ force: true })
+  await llama.close()
 }
 
 section('the title mint: a local seat\'s ask gives its server to the turn, is asked again at the turn\'s end and is closed by /exit; a hosted seat\'s ask is left alone')
