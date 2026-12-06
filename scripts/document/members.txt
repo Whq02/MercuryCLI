@@ -4,6 +4,7 @@ prove-cite.ts
 prove-convert.ts
 prove-converter-contract.ts
 prove-create.ts
+prove-foundation.ts
 prove-inspect.ts
 prove-licence-checkout.ts
 prove-research.ts

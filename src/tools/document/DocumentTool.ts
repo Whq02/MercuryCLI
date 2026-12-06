@@ -52,7 +52,7 @@ export const DocumentTool = buildTool({
     resources: ['file', 'receipt'],
     cancellation: 'cooperative',
     latency: 'interactive',
-    proof: 'scripts/document/prove-create.ts',
+    proof: 'scripts/document/prove-foundation.ts',
   },
   async description() { return DOCUMENT_WIRE },
   async prompt() { return DOCUMENT_MANUAL },
