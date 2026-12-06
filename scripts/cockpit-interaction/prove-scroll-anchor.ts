@@ -20,7 +20,7 @@ if (!existsSync(BIN)) {
 } else {
   const deltas = Array.from({ length: 200 }, (_, i) => `chunk-${i} filling the reading window steadily `)
   const fixture = await startFixtureApi([
-    { kind: 'paced', deltas, gapMs: vshotBudgetMs(120), whenModel: 'opus' },
+    { kind: 'paced', deltas, gapMs: vshotBudgetMs(250), whenModel: 'opus' },
     ...Array.from({ length: 4 }, () => ({ kind: 'text' as const, text: 'ok' })),
   ])
 
