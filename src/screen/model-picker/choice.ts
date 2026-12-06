@@ -46,6 +46,7 @@ export type ModelChoice = {
   choice?: string
   rest?: boolean
   key?: string
+  foundBy?: string
   tensorfold?: TensorFoldChoice
   cells?: PickerCells
   enter?: string

@@ -23,7 +23,7 @@ function setupColumns(rowWidth: number): PickerColumns {
 
 function setupChoiceOf(row: SetupRow): ModelChoice {
   if (row.action === true) return { id: row.id, group: row.group, name: row.name, ctx: '', tag: row.tag, action: true, searchableAction: true, ...(row.enter !== '' ? { enter: row.enter } : {}) }
-  return { id: row.id, group: row.group, name: row.name, ctx: row.ctx, tag: row.tag, cells: { id: { text: row.size }, state: { text: row.state, ...(row.dim ? { tone: 'faint' as const } : {}) }, tail: { text: row.enter !== '' && !row.dim ? '↵ ' + row.enter : '' }, dim: row.dim }, ...(row.enter !== '' ? { enter: row.enter } : {}) }
+  return { id: row.id, group: row.group, name: row.name, ctx: row.ctx, tag: row.tag, cells: { id: { text: row.size }, state: { text: row.state, ...(row.dim ? { tone: 'faint' as const } : {}) }, tail: { text: row.enter !== '' && !row.dim ? '↵ ' + row.enter : '' }, dim: row.dim }, ...(row.enter !== '' ? { enter: row.enter } : {}), ...(row.foundBy !== undefined ? { foundBy: row.foundBy } : {}) }
 }
 
 function setupHeadingOf(group: SetupGroup, read: SetupGroupRead | undefined): ProviderHeading {
@@ -62,12 +62,12 @@ export function SetupList({ io, width, rowBudget, onLegend, onLine, onPick, onCl
   }, [io, query])
   const onFilter = (text: string): void => {
     const search = searchRef.current
+    const asked = text.trim()
+    if (machine === undefined || asked === search.text) return
     if (search.timer !== undefined) stopTimeout(search.timer)
-    search.text = text.trim()
-    if (machine === undefined) return
+    search.text = asked
     const found = machine
     search.timer = startTimeout(() => {
-      const asked = search.text
       void (asked.length < 3 ? readSetupHub(found, io) : searchSetupHub(asked, found, io)).then(result => { if (searchRef.current.text === asked) put('hub', result) }, error => failed('hub', error))
     }, SEARCH_PAUSE_MS)
   }

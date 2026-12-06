@@ -42,7 +42,7 @@ export type SetupAct =
   | { kind: 'repo'; repo: string }
   | { kind: 'search' }
   | { kind: 'none'; words: string }
-export interface SetupRow { id: string; group: SetupGroup; name: string; size: string; state: string; ctx: string; enter: string; dim: boolean; tag: string; action?: true; act: SetupAct; selects?: readonly string[] }
+export interface SetupRow { id: string; group: SetupGroup; name: string; size: string; state: string; ctx: string; enter: string; dim: boolean; tag: string; action?: true; act: SetupAct; selects?: readonly string[]; foundBy?: string }
 interface SetupHeading { group: SetupGroup; status: string; act?: { value: string; words: string } }
 export interface SetupGroupRead { heading: SetupHeading; rows: SetupRow[] }
 export interface SetupMachine { line: string; machine: GgufMachine; ollama: boolean }
@@ -179,7 +179,7 @@ export async function searchSetupHub(query: string, setup: SetupMachine, seam: G
   if (/^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(text)) {
     try {
       const listing = await listGgufModels(text, { ...options, ...sizing(setup, io) })
-      const rows = listing.models.flatMap(model => ggufRow(`hub:${model.recipe.id}`, 'hub', model, { kind: 'gguf', pick: { kind: 'hub', repo: text, revision: listing.revision, model, projectors: listing.projectors } }, 'pull', io.totalMemoryBytes, io.platform) ?? [])
+      const rows = listing.models.flatMap(model => ggufRow(`hub:${model.recipe.id}`, 'hub', model, { kind: 'gguf', pick: { kind: 'hub', repo: text, revision: listing.revision, model, projectors: listing.projectors } }, 'pull', io.totalMemoryBytes, io.platform) ?? []).map(row => ({ ...row, foundBy: text }))
       return { heading: { group: 'hub', status: `${text} · ${rows.length} GGUF file${rows.length === 1 ? '' : 's'}` }, rows }
     } catch (error) {
       io.signal?.throwIfAborted()
@@ -188,7 +188,7 @@ export async function searchSetupHub(query: string, setup: SetupMachine, seam: G
   }
   const found = await searchHuggingFace(text, options)
   if (found.state === 'offline') return { heading: { group: 'hub', status: hubFailed(found.words) }, rows: [searchRow] }
-  const rows = found.models.filter(model => model.files.some(file => /\.gguf$/i.test(file)) || /gguf/i.test(model.id)).map((model): SetupRow => ({ id: `repo:${model.id}`, group: 'hub', name: model.id, size: '', state: `${model.downloads.toLocaleString('en-US')} downloads`, ctx: '', enter: 'list', dim: false, tag: `${model.id} · ↵ lists its GGUF files`, act: { kind: 'repo', repo: model.id } }))
+  const rows = found.models.filter(model => model.files.some(file => /\.gguf$/i.test(file)) || /gguf/i.test(model.id)).map((model): SetupRow => ({ id: `repo:${model.id}`, group: 'hub', name: model.id, size: '', state: `${model.downloads.toLocaleString('en-US')} downloads`, ctx: '', enter: 'list', dim: false, tag: `${model.id} · ↵ lists its GGUF files`, act: { kind: 'repo', repo: model.id }, foundBy: text }))
   return { heading: { group: 'hub', status: `${rows.length} repositor${rows.length === 1 ? 'y' : 'ies'} for "${text}"` }, rows }
 }
 

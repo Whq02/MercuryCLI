@@ -18,6 +18,7 @@ export type PickerRow = {
   expand?: CatalogueDoorFacet
   rest?: boolean
   key?: string
+  foundBy?: string
 }
 
 export type FoldState = 'folded' | 'top' | 'full'
@@ -84,7 +85,7 @@ export function hasAlias(row: PickerRow): boolean {
 
 export function matchesPickerFilter(row: PickerRow, filter: string): boolean {
   const needle = filter.trim().toLowerCase()
-  if (needle === '') return true
+  if (needle === '' || row.foundBy?.toLowerCase() === needle) return true
   if (row.id.toLowerCase().includes(needle) || row.name.toLowerCase().includes(needle)) return true
   const key = modelNameKey(needle)
   return key !== '' && (modelNameKey(row.id).includes(key) || modelNameKey(row.name).includes(key))
