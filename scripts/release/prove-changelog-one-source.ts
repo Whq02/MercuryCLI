@@ -78,7 +78,7 @@ try {
   writeFileSync(join(fixture, 'package.json'), JSON.stringify({ name: 'mercury', version: '9.9.8', engines: { node: '>=24.20.0 <25' } }))
   mkdirSync(join(fixture, 'dist', 'vendor', 'ripgrep', 'x64-win32'), { recursive: true })
   writeFileSync(join(fixture, 'dist', 'verify-artifact.mjs'), 'export const archiveBaseNameFor = (v, t) => `mercury-v${v}-${t}`\n')
-  for (const name of ['mercury.mjs', 'crew-board.mjs', 'shell-parent-guard.mjs', 'tensorfold-adapter.mjs']) {
+  for (const name of ['mercury.mjs', 'crew-board.mjs', 'shell-parent-guard.mjs', 'local-engine.mjs']) {
     writeFileSync(join(fixture, 'dist', name), 'export {}\n')
   }
   writeFileSync(join(fixture, 'dist', 'manifest.json'), JSON.stringify({ degraded: [], buildTree: null }))
