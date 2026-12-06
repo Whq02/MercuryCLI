@@ -166,15 +166,12 @@ first build in that order the machine can start is the one fetched. Where it
 can start none, nothing is downloaded and the row reads, for example,
 `needs a llama-server built from the tag b12977 on PATH, or in <folder> ·
 llama.cpp b12977 needs glibc 2.38 on linux arm64 and this machine has glibc
-2.36 · then /model again`. Building one is
-`cmake -S . -B build -DCMAKE_BUILD_TYPE=Release` and
-`cmake --build build --target llama-server` in a checkout of that tag;
-`-DGGML_NATIVE=OFF` builds where the compiler refuses the native flags. Where
-llama.cpp publishes no build for the machine the row says the engine needs a
-`llama-server` in that folder or on `PATH`. A `llama-server` that cannot start
-is refused with `<path> does not start on this machine (<the loader's first
-line>)`, which names a missing library such as `libgomp.so.1`. An older build
-is refused with
+2.36 · then /model again`. Where llama.cpp publishes no build for the machine
+the row says the engine needs a `llama-server` in that folder or on `PATH`.
+
+A `llama-server` that cannot start is refused with
+`<path> does not start on this machine (<the loader's first line>)`, which
+names a missing library such as `libgomp.so.1`. An older build is refused with
 `<path> is build <N>; Mercury's engine needs llama.cpp b11829 or newer`.
 A build that does not state a release number (one built from a source archive
 or a shallow clone says build 0, 1 or 2) is taken when its `--help` lists
