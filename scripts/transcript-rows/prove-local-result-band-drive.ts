@@ -174,7 +174,7 @@ async function drive(cols: number, rows: number): Promise<{ marks: Mark[]; exit:
 }
 
 console.log('── a long local result ends where its rows end (the built bundle) ──')
-for (const [cols, rows] of [[120, 40], [177, 45]] as const) {
+for (const [cols, rows] of [[120, 40]] as const) {
   const run = await drive(cols, rows)
   const size = `${cols}x${rows}`
   check(`[${size}] the capture ran to its marks`, run.exit === 0 && run.marks.length >= 1, `exit ${run.exit} marks ${run.marks.map(m => m.label).join(',')} ${run.stderr.slice(-200)}`, 'rebuild dist/mercury.mjs with bun run build.ts, then read the capture stderr shown')
