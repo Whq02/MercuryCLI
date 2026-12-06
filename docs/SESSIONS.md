@@ -943,7 +943,9 @@ and what the instruction files, skills and hooks say is left out, since they
 load again; the complete transcript stays on disk, and the summary names the
 folder. **Recent turns kept on compact** in `/config` (`compactTailTokens` in
 the global config) moves the 30,000 between 5,000 and 200,000 in steps of
-5,000. While a conversation fits inside that tail, `/compact` has nothing to
+5,000; a step back onto 30,000 removes the setting. Where the session's window
+keeps less than the setting, the row shows both, as `30k · this session:
+20.1k`. While a conversation fits inside that tail, `/compact` has nothing to
 fold and says so; lower the setting to fold a smaller conversation.
 `MERCURY_COMPACT_KEEP_TAIL=0` keeps no tail; the message that opened a turn in
 flight is still carried.

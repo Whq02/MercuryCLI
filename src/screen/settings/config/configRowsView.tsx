@@ -12,12 +12,12 @@ import { jevSettingLines, jevValueWords, readJevSettings, setJevEnabled } from '
 import { jevStatusLine } from '../../../models/jev/jevStatus.js'
 import { type SettingsItem, cycleIn, type ConfigRowKit } from './configItems.js'
 import { WINDOW_REST_MS, windowRungBeside, windowWords, type PendingWindow } from './usePendingWindow.js'
-import { DEFAULT_FOLD_TAIL_TOKENS, MAX_FOLD_TAIL_TOKENS, MIN_FOLD_TAIL_TOKENS, resolveFoldTailSetting } from '../../../engine/compaction-window/autoFoldWindow.js'
+import { DEFAULT_FOLD_TAIL_TOKENS, MAX_FOLD_TAIL_TOKENS, MIN_FOLD_TAIL_TOKENS, foldTailBudgetAt, resolveAutoFoldWindow, resolveFoldTailSetting } from '../../../engine/compaction-window/autoFoldWindow.js'
 import { formatTokens } from '../../../platform/text/format.js'
 
 const FOLD_TAIL_STEP_TOKENS = 5_000
 
-export function configFoldRows({ config, tokens, boolValue, writeGlobal, recordToggle, recordSet, windowStep }: ConfigRowKit & { windowStep: PendingWindow }): SettingsItem[] {
+export function configFoldRows({ config, tokens, boolValue, writeGlobal, recordToggle, recordSet, windowStep, sessionModel }: ConfigRowKit & { windowStep: PendingWindow; sessionModel: string }): SettingsItem[] {
   const items: SettingsItem[] = []
   items.push({
     id: 'autoCompact',
@@ -53,18 +53,27 @@ export function configFoldRows({ config, tokens, boolValue, writeGlobal, recordT
     change: direction => windowStep.step(windowRungBeside(restsOn, direction), savedWindow),
   })
   const tail = resolveFoldTailSetting(config.compactTailTokens)
+  const sessionTail = foldTailBudgetAt(resolveAutoFoldWindow(sessionModel).window, tail)
   items.push({
     id: 'compactTailTokens',
     label: 'Recent turns kept on compact',
     searchText: 'compact tail recent turns rounds kept verbatim word for word tokens fold summary',
     kind: 'enum',
     setByYou: config.compactTailTokens !== undefined,
-    value: <Text>{formatTokens(tail)}</Text>,
+    value: sessionTail === tail ? (
+      <Text>{formatTokens(tail)}</Text>
+    ) : (
+      <Text>
+        {formatTokens(tail)}
+        <Text color={tokens.textSecondary}> · this session: {formatTokens(sessionTail)}</Text>
+      </Text>
+    ),
     warning: `how many tokens of the newest turns a compact keeps word for word beside its summary, cut between whole rounds · ${formatTokens(DEFAULT_FOLD_TAIL_TOKENS)} by default; a window under 1m keeps less, never more than a fifth of it · a larger tail refills the context sooner after each compact · ←/→ move it by ${formatTokens(FOLD_TAIL_STEP_TOKENS)}`,
     change: direction => {
-      const next = Math.min(MAX_FOLD_TAIL_TOKENS, Math.max(MIN_FOLD_TAIL_TOKENS, tail + direction * FOLD_TAIL_STEP_TOKENS))
+      const rung = direction > 0 ? Math.floor(tail / FOLD_TAIL_STEP_TOKENS) + 1 : Math.ceil(tail / FOLD_TAIL_STEP_TOKENS) - 1
+      const next = Math.min(MAX_FOLD_TAIL_TOKENS, Math.max(MIN_FOLD_TAIL_TOKENS, rung * FOLD_TAIL_STEP_TOKENS))
       if (next === tail) return
-      writeGlobal(c => ({ ...c, compactTailTokens: next }))
+      writeGlobal(c => ({ ...c, compactTailTokens: next === DEFAULT_FOLD_TAIL_TOKENS ? undefined : next }))
       recordSet('compactTailTokens', `set the turns kept on compact to ${formatTokens(next)} tokens`)
     },
   })
