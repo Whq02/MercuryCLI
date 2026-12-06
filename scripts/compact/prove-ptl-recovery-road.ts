@@ -16,6 +16,9 @@ console.log('L1 never the refused road')
 check('no "esc twice"', !/esc twice/i.test(text), text)
 check('no "step up a few messages"', !/step up/i.test(text), text)
 
+console.log('L2 the cause without narrating the summariser')
+check('the sentence does not narrate the summariser', !text.includes('summariser itself'), text)
+
 console.log('L3 the refused road is still refused (the why)')
 {
   const { openSelectorPart } = await import('../ui/chatScenarios.ts')
