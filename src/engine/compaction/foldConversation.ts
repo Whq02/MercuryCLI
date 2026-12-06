@@ -505,6 +505,7 @@ export async function foldConversation(
       wall,
       fitsUnder,
       selectTail,
+      instructed: customInstructions !== undefined && customInstructions.trim() !== '',
     })
 
     if (overflow?.source === 'provider' && overflow.limitTokens !== undefined) {
