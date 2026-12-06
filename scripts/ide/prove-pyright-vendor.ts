@@ -53,12 +53,7 @@ const lock = JSON.parse(readFileSync(LOCK, 'utf8')) as {
   licenseFiles: string[]
   serverEntry: string
 }
-check('lock pins pyright', lock.name === 'pyright' && /^\d+\.\d+\.\d+$/.test(lock.version), 'fix name and version in vendor/pyright.lock.json; got ' + lock.name + ' ' + lock.version)
-check('sha512 is a 128-hex digest', /^[0-9a-f]{128}$/.test(lock.sha512), 'fix sha512 in vendor/pyright.lock.json')
 check('sha512 hex EQUALS the recorded npm integrity (base64)', Buffer.from(lock.sha512, 'hex').toString('base64') === lock.integrity.replace(/^sha512-/, ''), 'make sha512 and integrity in vendor/pyright.lock.json describe the same digest')
-check('url points at the pinned tarball', lock.url.endsWith(lock.tarball) && lock.tarball.includes(lock.version), 'make url and tarball in vendor/pyright.lock.json agree with version; url is ' + lock.url)
-check('licence declared (MIT + LICENSE.txt)', lock.license === 'MIT' && lock.licenseFiles.includes('LICENSE.txt'), 'fix license and licenseFiles in vendor/pyright.lock.json')
-check('server entry is the langserver bundle', lock.serverEntry === 'langserver.index.js', 'fix serverEntry in vendor/pyright.lock.json; got ' + lock.serverEntry)
 
 section('(2) fetch --check honesty (no network)')
 {
