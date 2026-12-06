@@ -136,9 +136,7 @@ const DRIVE_ONLY_ESTATES: Record<string, string> = {
 }
 const classCensus = census(ROOT)
 const driven = new Set(classCensus.suites.flatMap(s => s.drivers))
-const NAMES_THE_FLAG_ONLY: Record<string, string> = {
-  'scripts/ui/prove-stale-dist-guard.ts': 'hands the flag with an empty scratch bundle to a child of the render scenarios and reads the stale-bundle guard\'s verdicts; the product is never booted',
-}
+const NAMES_THE_FLAG_ONLY: Record<string, string> = {}
 const bootsBundle = (rel: string): boolean => !(rel in NAMES_THE_FLAG_ONLY) && readFileSync(join(ROOT, rel), 'utf8').split('\n').some(l => !/^\s*(?:\/\/|\*|\/\*)/.test(l) && /--dist\b/.test(l))
 const estateOf = (rel: string): string | undefined => Object.keys(DRIVE_ONLY_ESTATES).find(e => rel.startsWith(`scripts/${e}/prove-`))
 const pureInPty: string[] = []
