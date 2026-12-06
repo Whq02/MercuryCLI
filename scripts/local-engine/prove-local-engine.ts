@@ -1,13 +1,13 @@
 #!/usr/bin/env bun
 import '../lib/hermetic.ts'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { createServer as createNetServer } from 'node:net'
 import { join } from 'node:path'
 import { zipSync } from 'fflate'
-import { FAKE_BIN, FIXTURES, GIB, WIN_16, fakeWorld } from './fixtures/world.ts'
+import { FAKE_BIN, FAKE_LLAMA_SCRIPT, FIXTURES, GIB, MACHINE_16, fakeWorld } from './fixtures/world.ts'
 import { FAKE_LLAMA_REPLY, FAKE_LLAMA_TIMINGS, fakeLlamaEnv } from './fixtures/fake-llama-server.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.6' }
@@ -17,26 +17,25 @@ process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
 
 const { enableConfigs } = await import('../../src/platform/settings/config.ts')
 enableConfigs()
-const identity = await import('../../src/models/tensorfold/adapter/identity.ts')
+const identity = await import('../../src/models/local-engine/server/identity.ts')
 const pinnedBuild = identity.LLAMACPP_RELEASE.build.slice(1)
 const pinnedWords = `llama.cpp ${identity.LLAMACPP_RELEASE.build}`
-const models = await import('../../src/models/tensorfold/adapter/models.ts')
-const adapterMain = await import('../../src/models/tensorfold/adapter/main.ts')
-const adapterServe = await import('../../src/models/tensorfold/adapter/serve.ts')
-const adapterPull = await import('../../src/models/tensorfold/adapter/pull.ts')
-const adapterLlama = await import('../../src/models/tensorfold/adapter/llama.ts')
-const hfCache = await import('../../src/models/tensorfold/hfCache.ts')
-const engine = await import('../../src/models/tensorfold/engine.ts')
-const serve = await import('../../src/models/tensorfold/serve.ts')
-const refusal = await import('../../src/models/tensorfold/refusal.ts')
-const inventory = await import('../../src/models/tensorfold/inventory.ts')
-const scene = await import('../../src/commands/tensorfold/scene.ts')
-const { probeTensorFold, refreshLocalDiscovery } = await import('../../src/models/roads/local/localDiscovery.ts')
+const models = await import('../../src/models/local-engine/server/models.ts')
+const serverMain = await import('../../src/models/local-engine/server/main.ts')
+const serverServe = await import('../../src/models/local-engine/server/serve.ts')
+const serverPull = await import('../../src/models/local-engine/server/pull.ts')
+const serverLlama = await import('../../src/models/local-engine/server/llama.ts')
+const hfCache = await import('../../src/models/local-engine/hfCache.ts')
+const engine = await import('../../src/models/local-engine/engine.ts')
+const serve = await import('../../src/models/local-engine/serve.ts')
+const refusal = await import('../../src/models/local-engine/refusal.ts')
+const inventory = await import('../../src/models/local-engine/inventory.ts')
+const fit = await import('../../src/models/local-engine/fit.ts')
+const install = await import('../../src/models/local-engine/install.ts')
+const facts = await import('../../src/commands/model/engine/facts.ts')
+const { probeMercuryEngine, refreshLocalDiscovery } = await import('../../src/models/roads/local/localDiscovery.ts')
 const { localServerKind } = await import('../../src/models/roads/localPromptProfile.ts')
-const health = await import('../../src/models/roads/local/tensorfoldHealth.ts')
-const support = await import('../../src/models/roads/local/tensorfoldSupport.ts')
 const { readRecord } = await import('../../src/tools/engines/project-services/serviceManager.ts')
-const { adapterFitsMachine, tensorFoldCapableMachine } = await import('../../src/screen/tensorfold/tensorfoldFacts.ts')
 
 let failures = 0
 function check(label: string, cond: boolean, detail = ''): void {
@@ -75,36 +74,36 @@ const alive = (pid: number): boolean => {
   }
 }
 
-const ENTRY = engine.adapterEntry()
+const ENTRY = engine.engineEntry()
 const ROOT = join(FIXTURES, '..', '..', '..')
 const CHILD_VERSION = (JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { version: string }).version
-const DIST_ENTRY = join(ROOT, 'dist', 'tensorfold-adapter.mjs')
+const DIST_ENTRY = join(ROOT, 'dist', identity.ENGINE_BUNDLE)
 const NODE = [join(ROOT, 'vendor', 'node', 'extracted', `${process.platform}-${process.arch}`, 'bin', 'node'), ...(process.env.PATH ?? '').split(':').map(dir => join(dir, 'node'))].find(path => path !== '' && existsSync(path))
 if (!existsSync(DIST_ENTRY) || NODE === undefined) {
-  console.log(`  [FAIL] ${existsSync(DIST_ENTRY) ? 'no node runtime found (vendor/node or PATH)' : 'dist/tensorfold-adapter.mjs missing — run bun run build.ts first'}; the serve legs run the shipped shape (node + dist/tensorfold-adapter.mjs)`)
+  console.log(`  [FAIL] ${existsSync(DIST_ENTRY) ? 'no node runtime found (vendor/node or PATH)' : `dist/${identity.ENGINE_BUNDLE} missing — run bun run build.ts first`}; the serve legs run the shipped shape (node + dist/${identity.ENGINE_BUNDLE})`)
   process.exit(1)
 }
-console.log(`the adapter processes run as the shipped shape: ${NODE} ${DIST_ENTRY} --tensorfold-adapter …`)
-const FAKE_LLAMA_SCRIPT = join(FIXTURES, 'fake-llama-server.ts')
+console.log(`the engine processes run as the shipped shape: ${NODE} ${DIST_ENTRY} ${identity.ENGINE_FLAG} …`)
 const QWEN_2B = models.QWEN_2B_GGUF
-const QWEN_4B = models.QWEN_4B_GGUF
+const QWEN_4B = models.engineCheckpointOf('qwen3.5-4b')!
+const SPEAKER = identity.ENGINE_SPEAKER
 
 function worldWithLlama(prefix: string, opts: { pinned?: boolean; gguf?: boolean; env?: Record<string, string> } = {}): ReturnType<typeof fakeWorld> & { runtimeBin: string; llamaLog: string } {
-  const world = fakeWorld(prefix, { seeds: [], ggufSeeds: opts.gguf === false ? [] : [QWEN_2B.gguf], env: { FAKE_LLAMA_SCRIPT, FAKE_LLAMA_LOG: '', FAKE_TENSORFOLD_BUN: NODE!, ...fakeLlamaEnv(identity.LLAMACPP_RELEASE), ...opts.env } })
-  const runtimeBin = adapterLlama.llamaRuntimeBin(world.home)
+  const world = fakeWorld(prefix, { ggufSeeds: opts.gguf === false ? [] : [QWEN_2B.gguf], env: { FAKE_LLAMA_LOG: '', FAKE_LLAMA_BUN: NODE!, ...fakeLlamaEnv(identity.LLAMACPP_RELEASE), ...opts.env } })
+  const runtimeBin = serverLlama.llamaRuntimeBin(world.home)
   mkdirSync(runtimeBin, { recursive: true })
   if (opts.pinned !== false) copyFileSync(join(FAKE_BIN, 'llama-server'), join(runtimeBin, 'llama-server'))
   const llamaLog = join(world.root, 'llama.log')
   world.env.FAKE_LLAMA_LOG = llamaLog
   world.serviceEnv.FAKE_LLAMA_LOG = llamaLog
   world.serviceEnv.FAKE_LLAMA_SCRIPT = FAKE_LLAMA_SCRIPT
-  world.serviceEnv.FAKE_TENSORFOLD_BUN = NODE!
+  world.serviceEnv.FAKE_LLAMA_BUN = NODE!
   return { ...world, runtimeBin, llamaLog }
 }
 
 type Child = { pid: number; lines: string[]; exit: Promise<{ code: number | null; signal: string | null }>; kill: (signal?: NodeJS.Signals) => void }
-function adapterProcess(args: string[], env: NodeJS.ProcessEnv): Child {
-  const child = spawn(NODE!, [DIST_ENTRY, identity.ADAPTER_FLAG, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+function engineProcess(args: string[], env: NodeJS.ProcessEnv): Child {
+  const child = spawn(NODE!, [DIST_ENTRY, identity.ENGINE_FLAG, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] })
   const lines: string[] = []
   const take = (chunk: Buffer): void => {
     for (const line of String(chunk).split(/\r?\n/)) if (line.trim() !== '') lines.push(line.trim())
@@ -115,204 +114,198 @@ function adapterProcess(args: string[], env: NodeJS.ProcessEnv): Child {
   return { pid: child.pid!, lines, exit, kill: signal => child.kill(signal) }
 }
 
-section('the verbs in-process: --version, capabilities --json (the tell, llama.cpp pinned in the runtime folder), models --json')
+section('the verbs in-process: --version, capabilities --json (llama.cpp pinned in the runtime folder), models --json')
 {
-  const world = worldWithLlama('tf-adapter-verbs')
+  const world = worldWithLlama('engine-verbs')
   const out: string[] = []
   const err: string[] = []
   const io = { env: world.env, home: world.home, stdout: (text: string) => out.push(text), stderr: (text: string) => err.push(text) }
-  check('--version names Mercury and the adapter, never a TensorFold version', (await adapterMain.runTensorFoldAdapter(['--version'], io)) === 0 && out[0] === 'Mercury TensorFold adapter 1.0.6\n' && engine.parseTensorFoldVersion(out[0]) === '1.0.6', JSON.stringify(out))
+  check("--version names Mercury's engine and Mercury's version", (await serverMain.runLocalEngine(['--version'], io)) === 0 && out[0] === 'Mercury engine 1.0.6\n', JSON.stringify(out))
   out.length = 0
-  const code = await adapterMain.runTensorFoldAdapter(['capabilities', '--json'], io)
+  const code = await serverMain.runLocalEngine(['capabilities', '--json'], io)
   const caps = JSON.parse(out[0] ?? '{}') as Record<string, unknown>
   const llama = caps.llamacpp as Record<string, unknown>
-  check(`capabilities --json: engine and served_by mercury-llamacpp, the CPU backend, the table families, the serve flags the road passes, llama.cpp found in the runtime folder (pinned) at build ${pinnedBuild}`, code === 0 && caps.served_by === 'mercury-llamacpp' && caps.engine === 'mercury-llamacpp' && (caps.backends as string[])[0] === 'cpu' && JSON.stringify(caps.families) === JSON.stringify({ qwen3_5: ['gguf-q4_k_m'], nemotron_h: ['gguf-ud-q4_k_m'] }) && ['--name', '--context', '--port', '--prompt-cache-gib', '--host', '--api-key-file', '--drafter'].every(flag => flag in (caps.serve as { flags: Record<string, unknown> }).flags) && llama.found === true && llama.pinned === true && llama.build === pinnedBuild && llama.words === pinnedWords && err.length === 0, JSON.stringify(caps))
-  const parsed = engine.parseTensorFoldCapabilities(out[0]!)
-  check('the road parses it: servedBy and the llamacpp facts ride the capabilities', parsed?.servedBy === 'mercury-llamacpp' && parsed.llamacpp?.found === true && parsed.llamacpp.build === pinnedBuild && parsed.llamacpp.words === pinnedWords, JSON.stringify(parsed))
+  check(`capabilities --json: engine and served_by mercury-llamacpp, the CPU backend, the table families, the serve flags the road passes, llama.cpp found in the runtime folder (pinned) at build ${pinnedBuild}`, code === 0 && caps.served_by === 'mercury-llamacpp' && caps.engine === 'mercury-llamacpp' && (caps.backends as string[])[0] === 'cpu' && JSON.stringify(caps.families) === JSON.stringify({ qwen3_5: ['gguf-q4_k_m'], nemotron_h: ['gguf-ud-q4_k_m'] }) && JSON.stringify(Object.keys((caps.serve as { flags: Record<string, unknown> }).flags)) === JSON.stringify(['--name', '--context', '--port', '--prompt-cache-gib', '--host', '--api-key-file', '--drain-seconds']) && llama.found === true && llama.pinned === true && llama.build === pinnedBuild && llama.words === pinnedWords && err.length === 0, JSON.stringify(caps))
+  const found = await engine.findLocalEngine({ env: world.env, home: world.home, platform: 'darwin' })
+  check('the road reads the same llama.cpp facts without a process: found, pinned, the build and its words; the entry is the one the build ships', found.entry === ENTRY && found.llamacpp.found === true && found.llamacpp.pinned === true && found.llamacpp.build === pinnedBuild && found.llamacpp.words === pinnedWords, JSON.stringify(found))
   out.length = 0
-  await adapterMain.runTensorFoldAdapter(['models', '--json'], io)
+  await serverMain.runLocalEngine(['models', '--json'], io)
   const listed = JSON.parse(out[0] ?? '{}') as { models: Array<{ repo: string; name: string; on_disk: boolean; bytes: number; gguf: { repo: string; sha256: string } }> }
-  check('models --json: the table in rank order (4B, 2B, Lightning), the 2B on disk from the GGUF cache, the GGUF source and its pinned digest on every row', listed.models.map(row => row.name).join(',') === 'qwen3.5-4b,qwen3.5-2b,nemotron-lightning' && listed.models[1]!.on_disk && !listed.models[0]!.on_disk && listed.models[0]!.gguf.repo === 'unsloth/Qwen3.5-4B-GGUF' && listed.models[0]!.gguf.sha256.length === 64 && listed.models[0]!.bytes === 2_740_937_888, JSON.stringify(listed))
+  check('models --json: the table in rank order (4B, 2B, Lightning), each keyed by its own GGUF repository, the 2B on disk from the GGUF cache, the pinned digest on every row', listed.models.map(row => row.name).join(',') === 'qwen3.5-4b,qwen3.5-2b,nemotron-lightning' && listed.models.every(row => row.repo === row.gguf.repo) && listed.models[1]!.on_disk && !listed.models[0]!.on_disk && listed.models[0]!.repo === 'unsloth/Qwen3.5-4B-GGUF' && listed.models[0]!.gguf.sha256.length === 64 && listed.models[0]!.bytes === 2_740_937_888, JSON.stringify(listed))
   out.length = 0
   err.length = 0
-  check('an unknown verb is a usage error (exit 2)', (await adapterMain.runTensorFoldAdapter(['frobnicate'], io)) === 2 && err[0]!.startsWith('usage:'))
-  const bare = worldWithLlama('tf-adapter-nollama', { pinned: false, env: { PATH: '/usr/bin:/bin' } })
+  check('an unknown verb is a usage error (exit 2)', (await serverMain.runLocalEngine(['frobnicate'], io)) === 2 && err[0]!.startsWith('usage: mercury --local-engine '))
+  const bare = worldWithLlama('engine-nollama', { pinned: false, env: { PATH: '/usr/bin:/bin' } })
   out.length = 0
   err.length = 0
-  await adapterMain.runTensorFoldAdapter(['capabilities', '--json'], { ...io, env: bare.env, home: bare.home })
+  await serverMain.runLocalEngine(['capabilities', '--json'], { ...io, env: bare.env, home: bare.home })
   const none = JSON.parse(out[0] ?? '{}') as { llamacpp: { found: boolean; runtime: string } }
-  check(`without llama.cpp anywhere: found false, the runtime folder named, a warning on stderr that /tensorfold installs release ${identity.LLAMACPP_RELEASE.build}`, !none.llamacpp.found && none.llamacpp.runtime === bare.runtimeBin && err[0] === `warning: llama.cpp is not installed; /tensorfold installs release ${identity.LLAMACPP_RELEASE.build} into ${bare.runtimeBin}\n`, JSON.stringify({ none, err }))
-  const old = worldWithLlama('tf-adapter-oldllama', { pinned: false })
+  check(`without llama.cpp anywhere: found false, the runtime folder named, a warning on stderr that /model installs release ${identity.LLAMACPP_RELEASE.build}`, !none.llamacpp.found && none.llamacpp.runtime === bare.runtimeBin && err[0] === `warning: llama.cpp is not installed; /model installs release ${identity.LLAMACPP_RELEASE.build} into ${bare.runtimeBin}\n`, JSON.stringify({ none, err }))
+  const bareEngine = await engine.findLocalEngine({ env: bare.env, home: bare.home, platform: 'win32' })
+  const winPlan = install.llamaCppInstallPlan(bareEngine, { platform: 'win32', arch: 'x64', home: bare.home })
+  const macPlan = install.llamaCppInstallPlan(bareEngine, { platform: 'darwin', arch: 'arm64', home: bare.home })
+  const linuxPlan = install.llamaCppInstallPlan(bareEngine, { platform: 'linux', arch: 'x64', home: bare.home })
+  check('the install plan: Windows x64 and Apple silicon fetch the pinned archive through the engine\'s own install verb; Linux says what it needs; with llama.cpp found there is no plan', winPlan?.kind === 'fetch' && winPlan.commands[0] === 'mercury --local-engine install' && winPlan.archive === 'llama-b12977-bin-win-cpu-x64.zip' && winPlan.commands[1]!.endsWith('into ~\\.local\\share\\mercury-host\\runtime\\llama.cpp\\build\\bin') && macPlan?.kind === 'fetch' && macPlan.archive === 'llama-b12977-bin-macos-arm64.tar.gz' && macPlan.commands[1]!.endsWith('into ~/.local/share/mercury-host/runtime/llama.cpp/build/bin') && linuxPlan?.kind === 'needs-llamacpp' && linuxPlan.needs === `a llama-server on PATH, or in ${bare.runtimeBin} · then /model again` && install.llamaCppInstallPlan(found) === null, JSON.stringify({ winPlan, macPlan, linuxPlan }))
+  const old = worldWithLlama('engine-oldllama', { pinned: false })
   const oldBin = join(old.root, 'old-bin')
   mkdirSync(oldBin, { recursive: true })
   writeFileSync(join(oldBin, 'llama-server'), '#!/bin/sh\necho "version: 0.5.0 (build 11146, commit abcdef0)" >&2\n', { mode: 0o755 })
-  const resolved = await adapterLlama.resolveLlamaServer({ env: { ...old.env, PATH: `${oldBin}:/usr/bin:/bin` }, home: old.home, platform: 'darwin' })
+  const resolved = await serverLlama.resolveLlamaServer({ env: { ...old.env, PATH: `${oldBin}:/usr/bin:/bin` }, home: old.home, platform: 'darwin' })
   check('a llama-server on PATH older than b11829 is refused by name and build; the runtime folder is the pinned road', !resolved.found && resolved.refused === `${join(oldBin, 'llama-server')} is build 11146; Mercury's engine needs llama.cpp b11829 or newer`, JSON.stringify(resolved))
-  const onPath = await adapterLlama.resolveLlamaServer({ env: { ...old.env, PATH: `${FAKE_BIN}:/usr/bin:/bin` }, home: old.home, platform: 'darwin' })
+  const onPath = await serverLlama.resolveLlamaServer({ env: { ...old.env, PATH: `${FAKE_BIN}:/usr/bin:/bin` }, home: old.home, platform: 'darwin' })
   check('a llama-server on PATH at b11829 or newer is accepted, marked unpinned', onPath.found && !onPath.pinned && onPath.build === pinnedBuild, JSON.stringify(onPath))
   const builtBin = join(old.root, 'built-bin')
   mkdirSync(builtBin, { recursive: true })
   for (const commit of ['184f6536024668e8908ab8c86033d56708e62b40', '184f65360']) {
     writeFileSync(join(builtBin, 'llama-server'), `#!/bin/sh\necho "version: 0.7.0-dev (build 1, commit ${commit})" >&2\n`, { mode: 0o755 })
-    const built = await adapterLlama.resolveLlamaServer({ env: { ...old.env, PATH: `${builtBin}:/usr/bin:/bin` }, home: old.home, platform: 'darwin' })
+    const built = await serverLlama.resolveLlamaServer({ env: { ...old.env, PATH: `${builtBin}:/usr/bin:/bin` }, home: old.home, platform: 'darwin' })
     check(`a llama-server built from the floor's own commit, whose shallow clone counts build 1 (commit ${commit}), is accepted, marked unpinned`, built.found && !built.pinned && built.build === '1' && built.commit === commit, JSON.stringify(built))
   }
   writeFileSync(join(builtBin, 'llama-server'), '#!/bin/sh\necho "version: 0.6.0-dev (build 1, commit abcdef0123)" >&2\n', { mode: 0o755 })
-  const elsewhere = await adapterLlama.resolveLlamaServer({ env: { ...old.env, PATH: `${builtBin}:/usr/bin:/bin` }, home: old.home, platform: 'darwin' })
-  check('one built from any other commit with build 1 is refused by its commit, as before', !elsewhere.found && elsewhere.refused === `${join(builtBin, 'llama-server')} is commit abcdef0123; Mercury's engine needs llama.cpp b11829 or newer`, JSON.stringify(elsewhere))
+  const elsewhere = await serverLlama.resolveLlamaServer({ env: { ...old.env, PATH: `${builtBin}:/usr/bin:/bin` }, home: old.home, platform: 'darwin' })
+  check('one built from any other commit with build 1 is refused by its commit', !elsewhere.found && elsewhere.refused === `${join(builtBin, 'llama-server')} is commit abcdef0123; Mercury's engine needs llama.cpp b11829 or newer`, JSON.stringify(elsewhere))
 }
 
-section('the admission and the refusal lines in his grammar, read by refusal.ts')
+section('the admission and the refusal lines, read by refusal.ts')
 {
-  const fit = adapterServe.admission(QWEN_4B, 262_144, 1, 16 * GIB)
-  check("the 4B at 256k on 16 GiB: 13.6 GiB needed past the 11.2 GiB limit; the line names the KV at the window and what is left under the load limit, and refusal.ts reads it as a memory refusal with 128k as the next window", fit.line === 'qwen3_5: one stream at a 262144-token window takes 8.00 GiB, more than the 5.65 GiB left under the load limit; lower --context' && (fit.needBytes / GIB).toFixed(1) === '13.6', JSON.stringify(fit))
-  const read = refusal.readTensorFoldRefusal(`tensorfold-adapter: ${fit.line}`, { window: 262_144, ladder: (await import('../../src/models/tensorfold/fit.ts')).tensorFoldLadder(QWEN_4B, WIN_16) })
-  check('refusal.ts: kind memory, the GiB figures, the next window 128k whose cache fits what is left, the adapter prefix stripped', read.kind === 'memory' && read.needGib === 8 && read.leftGib === 5.65 && read.nextWindow === 131_072 && read.line === fit.line, JSON.stringify(read))
-  check('the 4B at 128k fits on 16 GiB (9.6 GiB)', adapterServe.admission(QWEN_4B, 131_072, 1, 16 * GIB).line === undefined && (adapterServe.admission(QWEN_4B, 131_072, 1, 16 * GIB).needBytes / GIB).toFixed(1) === '9.6')
-  const port = refusal.readTensorFoldRefusal('tensorfold-adapter: cannot listen on 127.0.0.1:8080 (AddressInUse)', {})
-  const notPulled = refusal.readTensorFoldRefusal(`tensorfold-adapter: ${QWEN_4B.repo} is not in the Hugging Face cache; the engine does not download: run tensorfold pull ${QWEN_4B.repo} first`, {})
-  const family = refusal.readTensorFoldRefusal("tensorfold-adapter: no backend for someone/Other-MLX on Mercury's engine; it serves a, b", {})
+  const admitted = serverServe.admission(QWEN_4B, 262_144, 1, 16 * GIB)
+  check('the 4B at 256k on 16 GiB: 13.6 GiB needed past the 11.2 GiB limit; the line names the KV at the window and what is left under the load limit', admitted.line === 'qwen3_5: one stream at a 262144-token window takes 8.00 GiB, more than the 5.65 GiB left under the load limit; lower --context' && (admitted.needBytes / GIB).toFixed(1) === '13.6', JSON.stringify(admitted))
+  const ladder = fit.engineLadder(QWEN_4B, MACHINE_16)
+  check("the road's ladder agrees with the server's admission at every rung: the same bytes, the same verdict, on 70% of the machine's memory", ladder.every(rung => { const server = serverServe.admission(QWEN_4B, rung.window, 1, MACHINE_16.ramBytes); return (rung.fit.verdict === 'fits') === (server.line === undefined) && Math.abs(rung.fit.neededGib * GIB - server.needBytes) < 1 }) && fit.chosenEngineWindow(ladder) === 131_072 && fit.reachesAgentFloor(ladder), JSON.stringify(ladder.map(rung => [rung.window, rung.fit.verdict])))
+  const read = refusal.readEngineRefusal(`${SPEAKER}: ${admitted.line}`, { window: 262_144, ladder })
+  check("refusal.ts: kind memory, the GiB figures, the next window 128k whose cache fits what is left, the engine's prefix stripped", read.kind === 'memory' && read.needGib === 8 && read.leftGib === 5.65 && read.nextWindow === 131_072 && read.line === admitted.line, JSON.stringify(read))
+  check('the 4B at 128k fits on 16 GiB (9.6 GiB)', serverServe.admission(QWEN_4B, 131_072, 1, 16 * GIB).line === undefined && (serverServe.admission(QWEN_4B, 131_072, 1, 16 * GIB).needBytes / GIB).toFixed(1) === '9.6')
+  const port = refusal.readEngineRefusal(`${SPEAKER}: cannot listen on 127.0.0.1:8080 (AddressInUse)`, {})
+  const notPulled = refusal.readEngineRefusal(`${SPEAKER}: ${QWEN_4B.repo} is not in the Hugging Face cache; the engine does not download: run mercury --local-engine pull ${QWEN_4B.repo} first`, {})
+  const family = refusal.readEngineRefusal(`${SPEAKER}: no backend for someone/Other on Mercury's engine; it serves a, b`, {})
   check('port in use → kind port with the port; not pulled → kind not-pulled; an unknown model → kind family', port.kind === 'port' && port.port === 8080 && notPulled.kind === 'not-pulled' && family.kind === 'family', JSON.stringify([port, notPulled, family]))
-  check('child lines pass through as [llama.cpp] noise the last-line reader skips', refusal.lastStderrLine('tensorfold-adapter: llama.cpp exited 1 · failed\n[llama.cpp] srv  main: bye\n') === 'tensorfold-adapter: llama.cpp exited 1 · failed')
-  const translated = adapterServe.translateRequest({ model: 'x', messages: [], reasoning_effort: 'low', thinking_budget: 512, chat_template_kwargs: { keep: true }, stream_options: { include_usage: true } })
-  check("Mercury's wire to the child: reasoning_effort low stays, thinking_budget becomes thinking_budget_tokens, enable_thinking true merged into the client's chat_template_kwargs", translated.body.reasoning_effort === 'low' && translated.body.thinking_budget_tokens === 512 && translated.body.thinking_budget === undefined && JSON.stringify(translated.body.chat_template_kwargs) === '{"keep":true,"enable_thinking":true}' && translated.thinking === true, JSON.stringify(translated.body))
-  const off = adapterServe.translateRequest({ reasoning_effort: 'none', thinking_budget: 64 })
-  check('reasoning_effort none: enable_thinking false, no reasoning_effort and no budget sent', JSON.stringify(off.body) === '{"chat_template_kwargs":{"enable_thinking":false}}' && off.thinking === false, JSON.stringify(off.body))
-  const chunk = adapterServe.translateReply({ choices: [], usage: { prompt_tokens: 40, completion_tokens: 4, total_tokens: 44 }, timings: FAKE_LLAMA_TIMINGS }, { llama: { build: pinnedBuild, commit: identity.LLAMACPP_RELEASE.commit.slice(0, 7) }, effort: 'low', thinking: true })
-  const block = chunk.tensorfold as Record<string, unknown>
-  check("the usage chunk gains the tensorfold block from llama.cpp's timings (tok/s, first token, prefill, seconds), cached_tokens from cache_n, served_by, the engine words; timings are dropped", block.tokens_per_second === FAKE_LLAMA_TIMINGS.predicted_per_second && block.time_to_first_token === 0.2105 && block.prefill_seconds === 0.2105 && block.seconds === 0.0482 && block.served_by === 'mercury-llamacpp' && block.engine === pinnedWords && block.reasoning_effort === 'low' && block.enable_thinking === true && (chunk.usage as { prompt_tokens_details: { cached_tokens: number } }).prompt_tokens_details.cached_tokens === 12 && chunk.timings === undefined, JSON.stringify(chunk))
-  const env = adapterServe.childEnv({ PATH: '/x', LLAMA_ARG_API_KEY: 'secret', LLAMA_API_KEY: 'secret', LLAMA_ARG_CTX_SIZE: '1' })
+  const died = refusal.readEngineRefusal(`${SPEAKER}: llama.cpp exited 1 · failed\n[llama.cpp] srv  main: bye\n[${SPEAKER}] an aside\n`, { exit: { code: 1, signal: null } })
+  const silent = refusal.readEngineRefusal('[llama.cpp] srv  main: bye\n', { exit: { code: null, signal: 'SIGKILL' } })
+  check("child lines and the engine's own asides are noise the last-line reader skips; an exit without a word is named by its signal", died.kind === 'other' && died.line === 'llama.cpp exited 1 · failed' && silent.kind === 'exited' && silent.line === 'signal 9 (killed)', JSON.stringify([died, silent]))
+  const translated = serverServe.translateRequest({ model: 'x', messages: [], reasoning_effort: 'low', thinking_budget: 512, chat_template_kwargs: { keep: true }, stream_options: { include_usage: true } })
+  check("Mercury's wire to the child: reasoning_effort low stays, thinking_budget becomes thinking_budget_tokens, enable_thinking true merged into the client's chat_template_kwargs", translated.reasoning_effort === 'low' && translated.thinking_budget_tokens === 512 && translated.thinking_budget === undefined && JSON.stringify(translated.chat_template_kwargs) === '{"keep":true,"enable_thinking":true}', JSON.stringify(translated))
+  const off = serverServe.translateRequest({ reasoning_effort: 'none', thinking_budget: 64 })
+  check('reasoning_effort none: enable_thinking false, no reasoning_effort and no budget sent', JSON.stringify(off) === '{"chat_template_kwargs":{"enable_thinking":false}}', JSON.stringify(off))
+  const chunk = serverServe.translateReply({ choices: [], usage: { prompt_tokens: 40, completion_tokens: 4, total_tokens: 44 }, timings: FAKE_LLAMA_TIMINGS })
+  check("the usage chunk: cached_tokens from llama.cpp's cache_n, llama.cpp's own timings passed through untouched, no block of another engine's name", (chunk.usage as { prompt_tokens_details: { cached_tokens: number } }).prompt_tokens_details.cached_tokens === 12 && JSON.stringify(chunk.timings) === JSON.stringify(FAKE_LLAMA_TIMINGS) && JSON.stringify(Object.keys(chunk)) === '["choices","usage","timings"]', JSON.stringify(chunk))
+  const env = serverServe.childEnv({ PATH: '/x', LLAMA_ARG_API_KEY: 'secret', LLAMA_API_KEY: 'secret', LLAMA_ARG_CTX_SIZE: '1' })
   check('the child never inherits LLAMA_ARG_* or LLAMA_API_KEY; colours off', env.LLAMA_ARG_API_KEY === undefined && env.LLAMA_API_KEY === undefined && env.LLAMA_ARG_CTX_SIZE === undefined && env.PATH === '/x' && env.LLAMA_LOG_COLORS === '0')
-  check('the llama-server line: the GGUF, the alias, loopback, the window, one slot, jinja, flash attention, f16 KV, no GPU device, --cache-ram from the prompt cache in MiB, no web UI', adapterServe.llamaServerArgs('/m.gguf', 'qwen3.5-4b', 131_072, 40001, 1).join(' ') === '--model /m.gguf --alias qwen3.5-4b --host 127.0.0.1 --port 40001 --ctx-size 131072 --parallel 1 --jinja --flash-attn on --cache-type-k f16 --cache-type-v f16 --device none --cache-ram 1024 --no-webui')
-  check("parseServeArgs reads the road's serve line; --drafter is kept for the refusal; an unknown flag is a usage error", JSON.stringify(adapterServe.parseServeArgs([QWEN_2B.repo, '--name', 'qwen3.5-2b', '--context', '262144', '--prompt-cache-gib', '1', '--port', '8080'])) === JSON.stringify({ repo: QWEN_2B.repo, window: 262_144, port: 8080, host: '127.0.0.1', promptCacheGib: 1, name: 'qwen3.5-2b' }) && (() => { try { adapterServe.parseServeArgs([QWEN_2B.repo, '--bogus', '1']); return false } catch (error) { return (error as { code: number }).code === 2 } })())
-  const keyed = join(fakeWorld('tf-adapter-key').home, 'api-key')
+  check('the llama-server line: the GGUF, the alias, loopback, the window, one slot, jinja, flash attention, f16 KV, no GPU device, --cache-ram from the prompt cache in MiB, no web UI', serverServe.llamaServerArgs('/m.gguf', 'qwen3.5-4b', 131_072, 40001, 1).join(' ') === '--model /m.gguf --alias qwen3.5-4b --host 127.0.0.1 --port 40001 --ctx-size 131072 --parallel 1 --jinja --flash-attn on --cache-type-k f16 --cache-type-v f16 --device none --cache-ram 1024 --no-webui')
+  const usageError = (args: string[]): boolean => { try { serverServe.parseServeArgs(args); return false } catch (error) { return (error as { code: number }).code === 2 } }
+  check("parseServeArgs reads the road's serve line with its drain; a flag the engine does not have (--drafter, --parallel, --bogus) is a usage error", JSON.stringify(serverServe.parseServeArgs([QWEN_2B.repo, '--name', 'qwen3.5-2b', '--context', '262144', '--prompt-cache-gib', '1', '--port', '8080', '--drain-seconds', '4'])) === JSON.stringify({ repo: QWEN_2B.repo, window: 262_144, port: 8080, host: '127.0.0.1', promptCacheGib: 1, drainSeconds: 4, name: 'qwen3.5-2b' }) && usageError([QWEN_2B.repo, '--bogus', '1']) && usageError([QWEN_2B.repo, '--drafter', 'z']) && usageError([QWEN_2B.repo, '--parallel', '2']) && usageError([QWEN_2B.repo, '--host', '0.0.0.0']))
+  const keyed = join(fakeWorld('engine-key').home, 'api-key')
   writeFileSync(keyed, '# a comment\nmercury[inference]: KEY-ONE\nbare-key\n')
-  check('a key file in his name[scope]: KEY form reads its keys; comments skipped', JSON.stringify(adapterServe.readKeyFile(keyed)) === '["KEY-ONE","bare-key"]')
-  check('STATUS_DLL_NOT_FOUND after an install names the Visual C++ runtime; exit 0 is fine; another exit is named', adapterLlama.llamaServerStartsOutcome(3221225781, 'win32') === adapterLlama.VC_REDIST_WORDS && adapterLlama.llamaServerStartsOutcome(0, 'win32') === undefined && adapterLlama.llamaServerStartsOutcome(1, 'darwin') === 'llama-server --version exited 1')
+  check('a key file in the name[scope]: KEY form reads its keys; comments skipped', JSON.stringify(serverServe.readKeyFile(keyed)) === '["KEY-ONE","bare-key"]')
+  check('STATUS_DLL_NOT_FOUND after an install names the Visual C++ runtime; exit 0 is fine; another exit is named', serverLlama.llamaServerStartsOutcome(3221225781, 'win32') === serverLlama.VC_REDIST_WORDS && serverLlama.VC_REDIST_WORDS.endsWith('install it, then /model again') && serverLlama.llamaServerStartsOutcome(0, 'win32') === undefined && serverLlama.llamaServerStartsOutcome(1, 'darwin') === 'llama-server --version exited 1')
   const kib = 1234567 * 1024
-  check("tasklist's quoted CSV memory cell is read whatever the locale: en-US 1,234,567 K · de-DE 1.234.567 K · fr-FR 1\u202f234\u202f567 Ko · a trailing newline", adapterServe.tasklistMemoryBytes('"llama-server.exe","1234","Console","1","1,234,567 K"\r\n') === kib && adapterServe.tasklistMemoryBytes('"llama-server.exe","1234","Console","1","1.234.567 K"') === kib && adapterServe.tasklistMemoryBytes('"llama-server.exe","1234","Console","1","1\u202f234\u202f567 Ko"\n') === kib && adapterServe.tasklistMemoryBytes('INFO: No tasks are running which match the specified criteria.') === undefined, String(adapterServe.tasklistMemoryBytes('"llama-server.exe","1234","Console","1","1,234,567 K"')))
-  check("a Windows x64 machine is capable only when the 2B fits at the 64k floor: 8 GiB yes (4.9 GiB under 70% of 8), 4 GiB no", adapterFitsMachine(8 * GIB) && !adapterFitsMachine(4 * GIB) && tensorFoldCapableMachine('win32', 'x64', () => undefined, 8 * GIB) && !tensorFoldCapableMachine('win32', 'x64', () => undefined, 4 * GIB) && !tensorFoldCapableMachine('win32', 'arm64', () => undefined, 32 * GIB))
-  const who = scene.FEED
-  check("the feed's error lines name Mercury's engine on the adapter and TensorFold otherwise", who.exited('qwen3.5-4b', 8080, 'mercury-llamacpp') === "▲ Mercury's engine exited · qwen3.5-4b on 127.0.0.1:8080 · /tensorfold starts it again · c copies the support line" && who.exited('qwen3.5-4b', 8080).startsWith('▲ TensorFold exited') && who.portBusy(8080, 'mercury-llamacpp').startsWith("▲ Mercury's engine could not listen on 127.0.0.1:8080") && who.pullFailed('Qwen3.5 4B', 'x', 'mercury-llamacpp').startsWith("▲ Mercury's engine could not pull Qwen3.5 4B · x") && who.tight(2 * GIB, GIB, [], 'mercury-llamacpp').startsWith("▲ Mercury's engine needs 2.0 GiB · 1.0 GiB free") && who.refused('qwen3.5-4b', 131_072, { kind: 'memory', line: 'l', needGib: 8, leftGib: 5.65 }, 'mercury-llamacpp') === "▲ Mercury's engine refused qwen3.5-4b at 128k (needs 8.0 GiB, 5.7 GiB left) · /tensorfold · c copies the support line", who.refused('qwen3.5-4b', 131_072, { kind: 'memory', line: 'l', needGib: 8, leftGib: 5.65 }, 'mercury-llamacpp'))
+  check("tasklist's quoted CSV memory cell is read whatever the locale: en-US 1,234,567 K · de-DE 1.234.567 K · fr-FR 1\u202f234\u202f567 Ko · a trailing newline", serverServe.tasklistMemoryBytes('"llama-server.exe","1234","Console","1","1,234,567 K"\r\n') === kib && serverServe.tasklistMemoryBytes('"llama-server.exe","1234","Console","1","1.234.567 K"') === kib && serverServe.tasklistMemoryBytes('"llama-server.exe","1234","Console","1","1\u202f234\u202f567 Ko"\n') === kib && serverServe.tasklistMemoryBytes('INFO: No tasks are running which match the specified criteria.') === undefined, String(serverServe.tasklistMemoryBytes('"llama-server.exe","1234","Console","1","1,234,567 K"')))
+  const who = facts.FEED
+  check("the feed's lines name Mercury's engine and send the reader to /model", who.exited('qwen3.5-4b', 8080) === "▲ Mercury's engine exited · qwen3.5-4b on 127.0.0.1:8080 · /model starts it again" && who.portBusy(8080) === "▲ Mercury's engine could not listen on 127.0.0.1:8080 · /model takes the next free port" && who.pullFailed('Qwen3.5 4B', 'x') === "▲ Mercury's engine could not pull Qwen3.5 4B · x · /model tries again" && who.tight(2 * GIB, GIB, []) === "▲ Mercury's engine needs 2.0 GiB · 1.0 GiB free" && who.refused('qwen3.5-4b', 131_072, { kind: 'memory', line: 'l', needGib: 8, leftGib: 5.65 }) === "▲ Mercury's engine refused qwen3.5-4b at 128k (needs 8.0 GiB, 5.7 GiB left) · /model" && who.stopped('qwen3.5-2b') === "◌ Mercury's engine stopped qwen3.5-2b · /model serves it again", who.refused('qwen3.5-4b', 131_072, { kind: 'memory', line: 'l', needGib: 8, leftGib: 5.65 }))
 }
 
-section('serve against the fake llama-server: 503 while loading, the TensorFold-shaped API with the tell, the stream and the usage block, the keyed mode, the client abort, the stop')
+section("serve against the fake llama-server: 503 while loading, the engine's own API, the stream and the usage chunk, the keyed mode, the client abort, the stop")
 {
-  const world = worldWithLlama('tf-adapter-serve', { env: { FAKE_LLAMA_LOAD_MS: '1500' } })
+  const world = worldWithLlama('engine-serve', { env: { FAKE_LLAMA_LOAD_MS: '1500' } })
   const port = await freePort()
-  const child = adapterProcess(['serve', QWEN_2B.repo, '--name', 'qwen3.5-2b', '--context', '32768', '--prompt-cache-gib', '1', '--port', String(port)], { ...world.env, HOME: world.home, TF_DRAIN_S: '2' })
+  const child = engineProcess(['serve', QWEN_2B.repo, '--name', 'qwen3.5-2b', '--context', '32768', '--prompt-cache-gib', '1', '--port', String(port), '--drain-seconds', '2'], { ...world.env, HOME: world.home })
   const root = `http://127.0.0.1:${port}`
   const loading = await until(async () => (await status(`${root}/health`)) !== 0, 8_000, 50)
   const health503 = await fetch(`${root}/health`).then(r => r.json() as Promise<{ status: string; served_by: string }>)
   const models503 = await status(`${root}/v1/models`)
-  check('the port opens at once and answers 503 loading on /health (readiness waits for 200) and on /v1/models (discovery never lists an unready model); the tell rides even the loading answer', loading && health503.status === 'loading' && health503.served_by === 'mercury-llamacpp' && models503 === 503, JSON.stringify({ health503, models503 }))
+  check('the port opens at once and answers 503 loading on /health (readiness waits for 200) and on /v1/models (discovery never lists an unready model)', loading && health503.status === 'loading' && health503.served_by === 'mercury-llamacpp' && models503 === 503, JSON.stringify({ health503, models503 }))
   const ready = await until(async () => (await status(`${root}/health`)) === 200, 15_000)
   check('ready when the child answers', ready, child.lines.join(' | '))
   const healthBody = await fetch(`${root}/health`).then(r => r.json() as Promise<Record<string, unknown>>)
   const engineFacts = healthBody.engine as Record<string, unknown>
-  check("/health: his open shape (model, model_ids, memory.active from the child's RSS, live, version, backend cpu, device) plus served_by and the engine's name, build, commit and words", healthBody.status === 'ok' && healthBody.model === 'qwen3.5-2b' && JSON.stringify(healthBody.model_ids) === '["qwen3.5-2b"]' && (healthBody.memory as { active: number }).active > 0 && healthBody.backend === 'cpu' && typeof healthBody.device === 'string' && healthBody.version === CHILD_VERSION && healthBody.served_by === 'mercury-llamacpp' && engineFacts.name === 'llama.cpp' && engineFacts.build === pinnedBuild && engineFacts.words === pinnedWords && engineFacts.binary === join(world.runtimeBin, 'llama-server'), JSON.stringify(healthBody))
+  check("/health: the model, memory.active from the child's RSS, Mercury's version, backend cpu, the device, served_by and llama.cpp's name, build, words and binary; nothing else", JSON.stringify(Object.keys(healthBody)) === '["status","model","memory","version","backend","device","served_by","engine"]' && healthBody.status === 'ok' && healthBody.model === 'qwen3.5-2b' && (healthBody.memory as { active: number }).active > 0 && healthBody.backend === 'cpu' && typeof healthBody.device === 'string' && healthBody.version === CHILD_VERSION && healthBody.served_by === 'mercury-llamacpp' && engineFacts.name === 'llama.cpp' && engineFacts.build === pinnedBuild && engineFacts.words === pinnedWords && engineFacts.binary === join(world.runtimeBin, 'llama-server'), JSON.stringify(healthBody))
   const list = await fetch(`${root}/v1/models`).then(r => r.json() as Promise<{ data: Array<Record<string, unknown>> }>)
-  check("/v1/models: owned_by tensorfold (the road's identity), served_by mercury-llamacpp (the tell), the served window from the child's /props, the reasoning block with his efforts", list.data.length === 1 && list.data[0]!.id === 'qwen3.5-2b' && list.data[0]!.owned_by === 'tensorfold' && list.data[0]!.served_by === 'mercury-llamacpp' && list.data[0]!.context_length === 32_768 && JSON.stringify((list.data[0]!.reasoning as { supported_efforts: string[] }).supported_efforts) === '["max","xhigh","high","medium","low","minimal","none"]' && (list.data[0]!.reasoning as { default_enabled: boolean }).default_enabled === true, JSON.stringify(list))
-  const memory = await fetch(`${root}/memory`).then(r => r.json() as Promise<Record<string, unknown>>)
-  check('/memory: the window, the footprint, the tell', memory.context_window === 32_768 && (memory.process as { physical_footprint_bytes: number }).physical_footprint_bytes > 0 && memory.served_by === 'mercury-llamacpp', JSON.stringify(memory))
+  check("/v1/models: owned_by mercury, served_by mercury-llamacpp, the served window from the child's /props, the reasoning block with the efforts", list.data.length === 1 && list.data[0]!.id === 'qwen3.5-2b' && list.data[0]!.owned_by === 'mercury' && list.data[0]!.served_by === 'mercury-llamacpp' && list.data[0]!.context_length === 32_768 && JSON.stringify((list.data[0]!.reasoning as { supported_efforts: string[] }).supported_efforts) === '["max","xhigh","high","medium","low","minimal","none"]' && (list.data[0]!.reasoning as { default_enabled: boolean }).default_enabled === true, JSON.stringify(list))
   const serverHeader = await fetch(`${root}/health`).then(r => r.headers.get('server'))
-  check('the Server header names the adapter, never TensorFold', serverHeader === `Mercury-TensorFold-adapter/${CHILD_VERSION}`, String(serverHeader))
+  check("the Server header names Mercury's engine", serverHeader === `Mercury-engine/${CHILD_VERSION}`, String(serverHeader))
   const streamed = await fetch(`${root}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'qwen3.5-2b', stream: true, stream_options: { include_usage: true }, messages: [{ role: 'user', content: 'hi' }], reasoning_effort: 'low', thinking_budget: 256, chat_template_kwargs: { keep: 1 } }) }).then(r => r.text())
   const chunks = streamed.split('\n').filter(line => line.startsWith('data: ') && line !== 'data: [DONE]').map(line => JSON.parse(line.slice(6)) as Record<string, unknown>)
   const usageChunks = chunks.filter(chunk => chunk.usage !== undefined)
   const finish = chunks.find(chunk => (chunk.choices as Array<{ finish_reason: string | null }>)[0]?.finish_reason === 'stop')
-  const usageBlock = usageChunks[0]?.tensorfold as Record<string, unknown> | undefined
-  check("a streamed turn: the content deltas and the finish chunk pass through, ONE choices: [] usage chunk (his shape, never doubled) carrying cached_tokens and the tensorfold runtime block, then [DONE]", streamed.trimEnd().endsWith('data: [DONE]') && finish !== undefined && usageChunks.length === 1 && JSON.stringify(usageChunks[0]!.choices) === '[]' && (usageChunks[0]!.usage as { prompt_tokens_details: { cached_tokens: number } }).prompt_tokens_details.cached_tokens === 12 && usageBlock?.tokens_per_second === FAKE_LLAMA_TIMINGS.predicted_per_second && usageBlock.served_by === 'mercury-llamacpp' && usageBlock.reasoning_effort === 'low' && usageChunks[0]!.timings === undefined && chunks.map(chunk => ((chunk.choices as Array<{ delta?: { content?: string } }>)[0]?.delta?.content ?? '')).join('').trim() === FAKE_LLAMA_REPLY, streamed.slice(0, 600))
+  check("a streamed turn: the content deltas and the finish chunk pass through, ONE choices: [] usage chunk carrying cached_tokens and llama.cpp's own timings, then [DONE]", streamed.trimEnd().endsWith('data: [DONE]') && finish !== undefined && usageChunks.length === 1 && JSON.stringify(usageChunks[0]!.choices) === '[]' && (usageChunks[0]!.usage as { prompt_tokens_details: { cached_tokens: number } }).prompt_tokens_details.cached_tokens === 12 && (usageChunks[0]!.timings as typeof FAKE_LLAMA_TIMINGS).predicted_per_second === FAKE_LLAMA_TIMINGS.predicted_per_second && chunks.map(chunk => ((chunk.choices as Array<{ delta?: { content?: string } }>)[0]?.delta?.content ?? '')).join('').trim() === FAKE_LLAMA_REPLY, streamed.slice(0, 600))
   const seen = readFileSync(world.llamaLog, 'utf8')
   const request = seen.split('\n').filter(line => line.startsWith('request ')).map(line => JSON.parse(line.slice(8)) as Record<string, unknown>)
   check("the child saw the translated request: enable_thinking true merged beside the client's kwargs, thinking_budget_tokens 256, reasoning_effort low, no thinking_budget", request.length === 1 && JSON.stringify(request[0]!.chat_template_kwargs) === '{"keep":1,"enable_thinking":true}' && request[0]!.thinking_budget_tokens === 256 && request[0]!.reasoning_effort === 'low' && request[0]!.thinking_budget === undefined, JSON.stringify(request))
   check('the child was spawned with the pinned flags and without LLAMA_ARG_* in its environment (only the colour switch)', seen.includes('"--device","none"') && seen.includes('"--cache-ram","1024"') && seen.includes('"--ctx-size","32768"') && seen.includes('env ["LLAMA_LOG_COLORS"]'), seen.split('\n').slice(0, 2).join(' | '))
   const plain = await fetch(`${root}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'qwen3.5-2b', messages: [{ role: 'user', content: 'hi' }], reasoning_effort: 'none' }) }).then(r => r.json() as Promise<Record<string, unknown>>)
-  check('a non-streamed turn gets the same usage details and tensorfold block', (plain.choices as Array<{ message: { content: string } }>)[0]!.message.content === FAKE_LLAMA_REPLY && (plain.tensorfold as Record<string, unknown>).enable_thinking === false && (plain.usage as { prompt_tokens_details: { cached_tokens: number } }).prompt_tokens_details.cached_tokens === 12 && plain.timings === undefined, JSON.stringify(plain))
-  const missing = await status(`${root}/props`)
-  check("/props and other llama.cpp paths are not exposed (the adapter is TensorFold-shaped, so probeLlamaCpp never claims it)", missing === 404)
-  const probe = await probeTensorFold(root, { timeoutMs: 2_000 })
-  check("Mercury's probe reads it as TensorFold-shaped with the tell: kind tensorfold, label TensorFold adapter 1.0.6 (Mercury's engine), engine.servedBy and the engine words, the model's servedBy", probe?.kind === 'tensorfold' && probe.label === `TensorFold adapter ${CHILD_VERSION} (Mercury's engine)` && probe.engine?.servedBy === 'mercury-llamacpp' && probe.engine.engineWords === pinnedWords && probe.engine.backend === 'cpu' && probe.models[0]?.servedBy === 'mercury-llamacpp' && probe.models[0].contextWindow?.tokens === 32_768, JSON.stringify(probe))
-  await refreshLocalDiscovery({ force: true, env: { ...process.env, MERCURY_LOCAL_PROBE_TARGETS: `tensorfold=${root}` } })
-  check("the prompt profile sees the engine underneath: localServerKind is llamacpp for the adapter's model (one call per message; declared tools only)", localServerKind('local/qwen3.5-2b') === 'llamacpp', String(localServerKind('local/qwen3.5-2b')))
-  const snapshot = { probedAtMs: Date.now(), targetCount: 1, servers: [probe!] }
-  const state = await (await import('../../src/models/roads/local/tensorfoldState.ts')).readTensorFoldState({ engine: async () => null, served: () => [], snapshot: async () => snapshot, hosts: () => [], app: async () => ({ running: false }), helper: () => ({ enabled: false }), exited: async () => undefined })
-  const row = health.tensorFoldHealthRow(state)
-  check(`/health's TensorFold row says who serves: the adapter and ${pinnedWords}, CPU, the chip, and ends with the full sentence`, row?.status === 'ok' && row.evidence.includes(`TensorFold adapter ${CHILD_VERSION} (Mercury's engine) · ${pinnedWords} · CPU`) && row.evidence.endsWith(`${identity.ADAPTER_SENTENCE} · started outside Mercury`), JSON.stringify(row))
-  const line = await support.readTensorFoldSupportLine({ repo: QWEN_2B.repo, context: 32_768, promptCacheGib: 1 }, undefined, state)
-  check(`the support line: the adapter's identity, ${pinnedWords}, CPU, the GGUF actually loaded (never the MLX id), the serve flags, Mercury's version, the full sentence last`, line !== undefined && line.startsWith(`TensorFold adapter ${CHILD_VERSION} (Mercury's engine) · ${pinnedWords} · CPU · `) && line.includes(' · unsloth/Qwen3.5-2B-GGUF · Qwen3.5-2B-Q4_K_M.gguf (Q4_K_M) @f6d5376 · --context 32768 --prompt-cache-gib 1 · Mercury 1.0.6 · ') && line.endsWith(identity.ADAPTER_SENTENCE) && !line.includes('MLX'), String(line))
-  const adapterEngine = { version: CHILD_VERSION, binary: ENTRY, chip: 'Intel i7-4720HQ', backends: ['cpu'], families: [], servedBy: 'mercury-llamacpp', capabilities: { llamacpp: { found: true, build: pinnedBuild } }, warnings: [] }
-  const native = { kind: 'tensorfold' as const, root: 'http://127.0.0.1:8089', baseUrl: 'http://127.0.0.1:8089/v1', label: 'TensorFold 1.2.2', version: '1.2.2', models: [{ id: 'qwen3.5-2b', server: 'tensorfold' as const, baseUrl: 'http://127.0.0.1:8089/v1', contextWindow: { tokens: 32_768, source: 'served' as const }, thinkingDeclared: true, efforts: [], loaded: true }], engine: { keyed: false, backend: 'cpu', device: 'Intel64 Family 6 Model 60', inUseBytes: 2_040_109_465, streams: 8 } }
-  const outsideState = await (await import('../../src/models/roads/local/tensorfoldState.ts')).readTensorFoldState({ engine: async () => adapterEngine as never, served: () => [], snapshot: async () => ({ probedAtMs: Date.now(), targetCount: 1, servers: [native as never] }), hosts: () => [], app: async () => ({ running: false }), helper: () => ({ enabled: false }), exited: async () => undefined })
-  const outsideLine = await support.readTensorFoldSupportLine(undefined, undefined, outsideState)
-  check("RED on the base — his engine served beside the adapter keeps its own identity on the support line: TensorFold 1.2.2 · CPU, never the adapter's name or llama.cpp's build (FRC2W: the box read 'TensorFold adapter 1.2.2 (Mercury's engine) · llama.cpp b11829' for a server that was TensorFold itself)", outsideLine !== undefined && outsideLine.startsWith('TensorFold 1.2.2 · CPU · ') && !outsideLine.includes('adapter') && !outsideLine.includes('llama.cpp') && outsideLine.includes(' · qwen3.5-2b · --context 32768 · '), outsideLine)
-  const outsideRow = health.tensorFoldHealthRow(outsideState)
-  check("/health's row for his engine beside the adapter names TensorFold 1.2.2, not the adapter", outsideRow?.status === 'ok' && !outsideRow.evidence.includes('adapter') && !outsideRow.evidence.includes('llama.cpp'), JSON.stringify(outsideRow))
-  const typedPanel = await scene.readTensorFoldPanelFacts({ cacheRoot: world.cache, machine: WIN_16, engine: null, env: world.env, home: world.home, servedFile: join(world.home, 'nothing-served.json'), platform: 'win32', hosts: () => [{ name: '127.0.0.1', baseUrl: root, origin: 'typed' }], localModels: () => probe!.models, app: async () => undefined } as never)
-  const typedHost = typedPanel.hosts[0]
-  check("RED on the base — /tensorfold's own facts: a remembered host whose address discovery answers carries the live facts — the model served, the window, the version, who serves it — and the same server is not listed twice as an outside one (FRC2W-U-32: a typed host stored no serving and nothing filled it)", typedPanel.hosts.length === 1 && typedHost?.serving === 'qwen3.5-2b' && typedHost.window === 32_768 && typedHost.servedBy === 'mercury-llamacpp' && typedHost.version !== undefined && typedHost.origin === 'typed' && !typedPanel.outside.some(server => server.port === Number(new URL(root).port)), JSON.stringify({ hosts: typedPanel.hosts, outside: typedPanel.outside }))
-  const slow = worldWithLlama('tf-adapter-slow', { env: { FAKE_LLAMA_SLOW_MS: '400' } })
+  check('a non-streamed turn gets the same usage details', (plain.choices as Array<{ message: { content: string } }>)[0]!.message.content === FAKE_LLAMA_REPLY && (plain.usage as { prompt_tokens_details: { cached_tokens: number } }).prompt_tokens_details.cached_tokens === 12, JSON.stringify(plain))
+  const unexposed = await Promise.all(['/props', '/memory', '/api/tags'].map(path => status(`${root}${path}`)))
+  check("/props, /memory and /api/tags are not exposed (probeLlamaCpp and probeOllama never claim the engine's port)", unexposed.every(code => code === 404), JSON.stringify(unexposed))
+  const probe = await probeMercuryEngine(root, { timeoutMs: 2_000 })
+  check("Mercury's probe reads it as its own engine: kind mercury, the label Mercury's engine with its version, the model's window and bytes in use", probe?.kind === 'mercury' && probe.label === `Mercury's engine ${CHILD_VERSION}` && probe.version === CHILD_VERSION && probe.models[0]?.server === 'mercury' && probe.models[0].contextWindow?.tokens === 32_768 && (probe.models[0].servedBytes ?? 0) > 0 && probe.models[0].thinkingDeclared === true, JSON.stringify(probe))
+  const snapshot = await refreshLocalDiscovery({ force: true, env: { ...process.env, MERCURY_LOCAL_PROBE_TARGETS: `ollama=${root},llamacpp=${root},openai-compatible=${root},mercury=${root}` } })
+  check("whatever kind a probe target names for that port, discovery lists the server once per target as Mercury's engine, never as llama.cpp or Ollama", snapshot.servers.length > 0 && snapshot.servers.every(server => server.kind === 'mercury'), JSON.stringify(snapshot.servers.map(server => server.kind)))
+  check("the prompt profile sees the engine underneath: localServerKind is llamacpp for the engine's model (one call per message; declared tools only)", localServerKind('local/qwen3.5-2b') === 'llamacpp', String(localServerKind('local/qwen3.5-2b')))
+  const retired = await refreshLocalDiscovery({ force: true, env: { ...process.env, MERCURY_LOCAL_PROBE_TARGETS: `tensor${'fold'}=${root}` } })
+  check('a probe target written for the retired engine kind is unknown input: it names no target and nothing is probed', retired.targetCount === 0 && retired.servers.length === 0, JSON.stringify(retired))
+  const slow = worldWithLlama('engine-slow', { env: { FAKE_LLAMA_SLOW_MS: '400' } })
   const slowPort = await freePort()
-  const slowChild = adapterProcess(['serve', QWEN_2B.repo, '--name', 'qwen3.5-2b', '--context', '4096', '--port', String(slowPort)], { ...slow.env, HOME: slow.home, TF_DRAIN_S: '1' })
+  const slowChild = engineProcess(['serve', QWEN_2B.repo, '--name', 'qwen3.5-2b', '--context', '4096', '--port', String(slowPort), '--drain-seconds', '1'], { ...slow.env, HOME: slow.home })
   await until(async () => (await status(`http://127.0.0.1:${slowPort}/health`)) === 200, 15_000)
   const controller = new AbortController()
   const aborted = fetch(`http://127.0.0.1:${slowPort}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'qwen3.5-2b', stream: true, messages: [{ role: 'user', content: 'hi' }] }), signal: controller.signal }).then(async r => { await r.body?.getReader().read(); controller.abort() }).catch(() => undefined)
   await aborted
-  const cutSeen = await until(async () => slowChild.lines.some(line => line === '[tensorfold-adapter] the client dropped the reply; the request to llama.cpp was cut'), 5_000)
+  const cutSeen = await until(async () => slowChild.lines.some(line => line === `[${SPEAKER}] the client dropped the reply; the request to llama.cpp was cut`), 5_000)
   const closedSeen = await until(async () => readFileSync(slow.llamaLog, 'utf8').includes('client closed before the end'), 3_000)
-  check("a client that drops the stream (Esc, an interrupt) drops the child's generation too: the adapter cut the request to llama.cpp and said so; the fake llama-server saw the close before its end", cutSeen && closedSeen, JSON.stringify({ cutSeen, closedSeen, lines: slowChild.lines.slice(-3), log: readFileSync(slow.llamaLog, 'utf8').slice(-200) }))
+  check("a client that drops the stream (Esc, an interrupt) drops the child's generation too: the engine cut the request to llama.cpp and said so; the fake llama-server saw the close before its end", cutSeen && closedSeen, JSON.stringify({ cutSeen, closedSeen, lines: slowChild.lines.slice(-3), log: readFileSync(slow.llamaLog, 'utf8').slice(-200) }))
   slowChild.kill('SIGTERM')
   await slowChild.exit
-  const keyWorld = worldWithLlama('tf-adapter-keyed')
+  const keyWorld = worldWithLlama('engine-keyed')
   const keyFile = join(keyWorld.home, 'api-key')
   writeFileSync(keyFile, 'mercury[inference]: SECRET-KEY\n')
   const keyPort = await freePort()
-  const keyChild = adapterProcess(['serve', QWEN_2B.repo, '--name', 'qwen3.5-2b', '--context', '4096', '--host', '127.0.0.1', '--api-key-file', keyFile, '--port', String(keyPort)], { ...keyWorld.env, HOME: keyWorld.home, TF_DRAIN_S: '1' })
+  const keyChild = engineProcess(['serve', QWEN_2B.repo, '--name', 'qwen3.5-2b', '--context', '4096', '--host', '127.0.0.1', '--api-key-file', keyFile, '--port', String(keyPort), '--drain-seconds', '1'], { ...keyWorld.env, HOME: keyWorld.home })
   await until(async () => (await status(`http://127.0.0.1:${keyPort}/health`)) === 200, 15_000)
   const keyedHealth = await fetch(`http://127.0.0.1:${keyPort}/health`).then(r => r.json() as Promise<Record<string, unknown>>)
   const keyedModels = await status(`http://127.0.0.1:${keyPort}/v1/models`)
   const withKey = await fetch(`http://127.0.0.1:${keyPort}/v1/models`, { headers: { authorization: 'Bearer SECRET-KEY' } }).then(r => r.status)
-  check('keyed: /health shows status and the tell only; /v1/models answers 401 without the key and 200 with it', JSON.stringify(keyedHealth) === '{"status":"ok","served_by":"mercury-llamacpp"}' && keyedModels === 401 && withKey === 200, JSON.stringify({ keyedHealth, keyedModels, withKey }))
+  check('keyed: /health shows the status and who serves only; /v1/models answers 401 without the key and 200 with it', JSON.stringify(keyedHealth) === '{"status":"ok","served_by":"mercury-llamacpp"}' && keyedModels === 401 && withKey === 200, JSON.stringify({ keyedHealth, keyedModels, withKey }))
   keyChild.kill('SIGTERM')
   await keyChild.exit
-  const pidFile = identity.adapterChildPidFile(port)
-  const remembered = adapterServe.readChildPidFile(port)
+  const pidFile = identity.engineChildPidFile(port)
+  const remembered = serverServe.readChildPidFile(port)
   const childPid = remembered?.pid ?? 0
-  check("the llama-server child's pid and its start token are remembered beside the front port while serving", remembered !== undefined && alive(childPid) && remembered.token !== '', JSON.stringify(remembered))
+  check("the llama-server child's pid and its start token are remembered beside the front port while serving, under the engine's own temp folder", remembered !== undefined && alive(childPid) && remembered.token !== '' && pidFile.endsWith(join('mercury-engine', `port-${port}.pid`)), JSON.stringify({ remembered, pidFile }))
   child.kill('SIGTERM')
   const exit = await child.exit
   await sleep(200)
-  check('SIGTERM: draining words in his grammar, the child stopped (its stop logged), the pid file gone, exit 0, the port free', exit.code === 0 && child.lines.some(line => line.startsWith('shutting down (SIGTERM): draining')) && child.lines.includes('shutting down: drained') && readFileSync(world.llamaLog, 'utf8').includes('stopped') && !existsSync(pidFile) && !alive(childPid) && (await status(`${root}/health`)) === 0, JSON.stringify({ exit, lines: child.lines.slice(-4) }))
+  check('SIGTERM: the draining words name the 2.0 s the serve line asked for, the child stopped (its stop logged), the pid file gone, exit 0, the port free', exit.code === 0 && child.lines.some(line => line.startsWith('shutting down (SIGTERM): draining') && line.endsWith('may finish within 2.0 s')) && child.lines.includes('shutting down: drained') && readFileSync(world.llamaLog, 'utf8').includes('stopped') && !existsSync(pidFile) && !alive(childPid) && (await status(`${root}/health`)) === 0, JSON.stringify({ exit, lines: child.lines.slice(-4) }))
   check('the serving line named the engine, the window and the prompt cache', child.lines.some(line => line.startsWith(`serving qwen3.5-2b at http://127.0.0.1:${port}/v1 (Mercury's engine: ${pinnedWords} on the CPU; context: 32768; prompt cache: 1 GiB; loaded in`)), child.lines.join(' | '))
 }
 
-section('the refusals from the serve verb: not pulled, port in use, --drafter, an unknown model, llama.cpp missing, the child dying')
+section('the refusals from the serve verb: not pulled, port in use, an unknown model, llama.cpp missing, the child dying')
 {
-  const world = worldWithLlama('tf-adapter-refuse', { gguf: false })
+  const world = worldWithLlama('engine-refuse', { gguf: false })
   const run = async (args: string[], env: NodeJS.ProcessEnv = { ...world.env, HOME: world.home }): Promise<{ code: number | null; last: string }> => {
-    const child = adapterProcess(args, env)
+    const child = engineProcess(args, env)
     const exit = await child.exit
     return { code: exit.code, last: child.lines[child.lines.length - 1] ?? '' }
   }
   const notPulled = await run(['serve', QWEN_4B.repo, '--port', '1'])
-  check('a model not in the cache refuses before any spawn in his words (the road reads not-pulled)', notPulled.code === 1 && notPulled.last === `tensorfold-adapter: ${QWEN_4B.repo} is not in the Hugging Face cache; the engine does not download: run tensorfold pull ${QWEN_4B.repo} first`, notPulled.last)
+  check('a model not in the cache refuses before any spawn and names the pull verb (the road reads not-pulled)', notPulled.code === 1 && notPulled.last === `${SPEAKER}: ${QWEN_4B.repo} is not in the Hugging Face cache; the engine does not download: run mercury --local-engine pull ${QWEN_4B.repo} first`, notPulled.last)
   const drafter = await run(['serve', QWEN_2B.repo, '--drafter', 'z-lab/Some-Drafter', '--port', '1'])
-  check('--drafter is refused: no drafter on Mercury\'s engine', drafter.code === 1 && drafter.last === `tensorfold-adapter: --drafter z-lab/Some-Drafter is not available on Mercury's engine; serve ${QWEN_2B.repo} without it`, drafter.last)
+  check('--drafter is not a flag of this engine: a usage error, exit 2', drafter.code === 2 && drafter.last === `${SPEAKER}: unknown flag --drafter`, drafter.last)
   const unknown = await run(['serve', 'someone/Other-MLX-4bit', '--port', '1'])
-  check('an unknown model: no backend for it on Mercury\'s engine, the table named (the road reads family)', unknown.code === 1 && unknown.last.startsWith("tensorfold-adapter: no backend for someone/Other-MLX-4bit on Mercury's engine; it serves "), unknown.last)
-  const pulled = worldWithLlama('tf-adapter-refuse-port')
+  check("an unknown model: no backend for it on Mercury's engine, the table named by its GGUF repositories (the road reads family)", unknown.code === 1 && unknown.last === `${SPEAKER}: no backend for someone/Other-MLX-4bit on Mercury's engine; it serves unsloth/Qwen3.5-4B-GGUF, unsloth/Qwen3.5-2B-GGUF, unsloth/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF`, unknown.last)
+  const byName = await run(['serve', 'qwen3.5-4b', '--port', '1'])
+  check('a checkpoint is also named by its short name: the same not-pulled refusal for its repository', byName.code === 1 && byName.last.startsWith(`${SPEAKER}: ${QWEN_4B.repo} is not in the Hugging Face cache`), byName.last)
+  const pulled = worldWithLlama('engine-refuse-port')
   const holder = createNetServer()
   const busyPort = await freePort()
   await new Promise<void>(resolve => holder.listen(busyPort, '127.0.0.1', resolve))
   const busy = await run(['serve', QWEN_2B.repo, '--port', String(busyPort)], { ...pulled.env, HOME: pulled.home })
   holder.close()
-  check('a port in use: cannot listen … (AddressInUse), nothing spawned', busy.code === 1 && busy.last === `tensorfold-adapter: cannot listen on 127.0.0.1:${busyPort} (AddressInUse)` && !existsSync(pulled.llamaLog), busy.last)
-  const noLlama = worldWithLlama('tf-adapter-refuse-nollama', { pinned: false, env: { PATH: '/usr/bin:/bin' } })
+  check('a port in use: cannot listen … (AddressInUse), nothing spawned', busy.code === 1 && busy.last === `${SPEAKER}: cannot listen on 127.0.0.1:${busyPort} (AddressInUse)` && !existsSync(pulled.llamaLog), busy.last)
+  const noLlama = worldWithLlama('engine-refuse-nollama', { pinned: false, env: { PATH: '/usr/bin:/bin' } })
   const missing = await run(['serve', QWEN_2B.repo, '--port', String(await freePort())], { ...noLlama.env, HOME: noLlama.home })
-  check('llama.cpp missing: the refusal names the install', missing.code === 1 && missing.last === 'tensorfold-adapter: llama.cpp is not installed on this machine; /tensorfold installs it', missing.last)
-  const dying = worldWithLlama('tf-adapter-refuse-die', { env: { FAKE_LLAMA_DIE: '1' } })
+  check('llama.cpp missing: the refusal names where it is installed', missing.code === 1 && missing.last === `${SPEAKER}: llama.cpp is not installed on this machine; /model installs it`, missing.last)
+  const dying = worldWithLlama('engine-refuse-die', { env: { FAKE_LLAMA_DIE: '1' } })
   const died = await run(['serve', QWEN_2B.repo, '--port', String(await freePort())], { ...dying.env, HOME: dying.home })
-  check("the child dying before ready: the adapter exits with its code and speaks the child's last line (the road's exited reader)", died.code === 1 && died.last === 'tensorfold-adapter: llama.cpp exited 1 · error: failed to allocate the KV cache (fake)', died.last)
+  check("the child dying before ready: the engine exits with its code and speaks the child's last line (the road's exited reader)", died.code === 1 && died.last === `${SPEAKER}: llama.cpp exited 1 · error: failed to allocate the KV cache (fake)`, died.last)
 }
 
 section('the stale-child reaper: a remembered pid is killed only when its start token matches and the image is a llama-server; an empty or stale token never kills')
@@ -320,34 +313,36 @@ section('the stale-child reaper: a remembered pid is killed only when its start 
   const reapPort = await freePort()
   const stray = spawn('sleep', ['60'], { stdio: 'ignore' })
   const strayExit = new Promise<string | null>(resolve => stray.once('exit', (_code, signal) => resolve(signal)))
-  await adapterServe.rememberChild(reapPort, stray.pid!, async () => 'T1')
-  const stored = adapterServe.readChildPidFile(reapPort)
+  await serverServe.rememberChild(reapPort, stray.pid!, async () => 'T1')
+  const stored = serverServe.readChildPidFile(reapPort)
   check('the pid file holds the pid and the token', stored?.pid === stray.pid && stored.token === 'T1', JSON.stringify(stored))
   const said: string[] = []
-  const notMine = await adapterServe.reapStaleChild(reapPort, 'darwin', line => said.push(line), { startToken: async () => 'T2', isLlamaServer: async () => true })
-  check('a pid whose live start token differs (reused since) is left alone and the file is dropped', !notMine && alive(stray.pid!) && adapterServe.readChildPidFile(reapPort) === undefined && said.length === 0)
-  await adapterServe.rememberChild(reapPort, stray.pid!, async () => null)
-  const noToken = await adapterServe.reapStaleChild(reapPort, 'darwin', line => said.push(line), { startToken: async () => 'T1', isLlamaServer: async () => true })
+  const notMine = await serverServe.reapStaleChild(reapPort, 'darwin', line => said.push(line), { startToken: async () => 'T2', isLlamaServer: async () => true })
+  check('a pid whose live start token differs (reused since) is left alone and the file is dropped', !notMine && alive(stray.pid!) && serverServe.readChildPidFile(reapPort) === undefined && said.length === 0)
+  await serverServe.rememberChild(reapPort, stray.pid!, async () => null)
+  const noToken = await serverServe.reapStaleChild(reapPort, 'darwin', line => said.push(line), { startToken: async () => 'T1', isLlamaServer: async () => true })
   check('a pid remembered without a token (the reader failed at start) is never killed', !noToken && alive(stray.pid!))
-  await adapterServe.rememberChild(reapPort, stray.pid!, async () => 'T1')
-  const notLlama = await adapterServe.reapStaleChild(reapPort, 'darwin', line => said.push(line), { startToken: async () => 'T1', isLlamaServer: async () => false })
+  await serverServe.rememberChild(reapPort, stray.pid!, async () => 'T1')
+  const notLlama = await serverServe.reapStaleChild(reapPort, 'darwin', line => said.push(line), { startToken: async () => 'T1', isLlamaServer: async () => false })
   check('a matching token on a process that is not a llama-server is left alone', !notLlama && alive(stray.pid!))
-  await adapterServe.rememberChild(reapPort, stray.pid!, async () => 'T1')
-  const reaped = await adapterServe.reapStaleChild(reapPort, 'darwin', line => said.push(line), { startToken: async () => 'T1', isLlamaServer: async () => true })
+  await serverServe.rememberChild(reapPort, stray.pid!, async () => 'T1')
+  const reaped = await serverServe.reapStaleChild(reapPort, 'darwin', line => said.push(line), { startToken: async () => 'T1', isLlamaServer: async () => true })
   const signal = await strayExit
-  check('pid, token and image all matching: the stray is stopped and the adapter says so', reaped && signal === 'SIGTERM' && said[0] === `[tensorfold-adapter] stopped a llama-server left behind by an earlier serve on port ${reapPort} (pid ${stray.pid})`, JSON.stringify({ reaped, signal, said }))
+  check('pid, token and image all matching: the stray is stopped and the engine says so', reaped && signal === 'SIGTERM' && said[0] === `[${SPEAKER}] stopped a llama-server left behind by an earlier serve on port ${reapPort} (pid ${stray.pid})`, JSON.stringify({ reaped, signal, said }))
 }
 
-section('pull: the HF-hub layout under the mapped GGUF repo, Range resume, the pinned sha256, a hard link into the snapshot; the road polls the mapped blobs')
+section('pull: the HF-hub layout under the GGUF repository, Range resume, the pinned sha256, a hard link into the snapshot')
 {
-  const world = worldWithLlama('tf-adapter-pull', { gguf: false })
+  const world = worldWithLlama('engine-pull', { gguf: false })
   const bytes = Buffer.alloc(300_000)
   for (let at = 0; at < bytes.length; at += 1) bytes[at] = (at * 31 + 7) & 0xff
   const sha256 = createHash('sha256').update(bytes).digest('hex')
   const ranges: string[] = []
+  const agents: string[] = []
   const hub: Server = createServer((request, response) => {
     const range = request.headers.range
     ranges.push(range ?? 'none')
+    agents.push(String(request.headers['user-agent']))
     const from = range !== undefined ? Number(/bytes=(\d+)-/.exec(range)?.[1] ?? 0) : 0
     const body = bytes.subarray(from)
     response.writeHead(range !== undefined ? 206 : 200, { 'content-type': 'application/octet-stream', 'content-length': String(body.length), ...(range !== undefined ? { 'content-range': `bytes ${from}-${bytes.length - 1}/${bytes.length}` } : {}) })
@@ -361,76 +356,97 @@ section('pull: the HF-hub layout under the mapped GGUF repo, Range resume, the p
   mkdirSync(join(paths.base, 'blobs'), { recursive: true })
   writeFileSync(paths.incomplete, bytes.subarray(0, 100_000))
   const progress: number[] = []
-  const outcome = await adapterPull.pullGguf(world.cache, gguf, { env, onBytes: have => progress.push(have) })
-  check('a partial blob resumes with Range: bytes=100000-, the whole file is re-hashed and matches, the blob is named by its sha256 and hard-linked into snapshots/<revision>/<file>', ranges[0] === 'bytes=100000-' && outcome.downloaded && outcome.bytes === bytes.length && existsSync(paths.blob) && statSync(paths.blob).nlink === 2 && readFileSync(paths.snapshotFile).equals(bytes) && !existsSync(paths.incomplete) && progress[progress.length - 1] === bytes.length && hfCache.ggufOnDisk(world.cache, gguf).complete, JSON.stringify({ ranges, outcome, progress: progress.slice(-2) }))
+  const outcome = await serverPull.pullGguf(world.cache, gguf, { env, onBytes: have => progress.push(have) })
+  check("a partial blob resumes with Range: bytes=100000- under the engine's own user-agent, the whole file is re-hashed and matches, the blob is named by its sha256 and hard-linked into snapshots/<revision>/<file>", ranges[0] === 'bytes=100000-' && agents[0] === `mercury-engine/1.0.6` && outcome.downloaded && outcome.bytes === bytes.length && existsSync(paths.blob) && statSync(paths.blob).nlink === 2 && readFileSync(paths.snapshotFile).equals(bytes) && !existsSync(paths.incomplete) && progress[progress.length - 1] === bytes.length && hfCache.ggufOnDisk(world.cache, gguf).complete, JSON.stringify({ ranges, agents, outcome, progress: progress.slice(-2) }))
   check('no refs/main is written (huggingface_hub owns that file)', !existsSync(join(paths.base, 'refs', 'main')))
-  const again = await adapterPull.pullGguf(world.cache, gguf, { env })
+  const again = await serverPull.pullGguf(world.cache, gguf, { env })
   check('pulling again downloads nothing', !again.downloaded && ranges.length === 1)
   const wrong = { ...gguf, sha256: 'f'.repeat(64) }
   const wrongPaths = hfCache.ggufPaths(world.cache, wrong)
-  const refused = await adapterPull.pullGguf(world.cache, wrong, { env }).then(() => undefined, error => error as Error)
-  check('a download whose sha256 is not the pinned one is discarded with the refusal, the .incomplete removed', refused instanceof adapterPull.GgufPullError && refused.message.includes('did not match its pinned sha256') && !existsSync(wrongPaths.incomplete) && !existsSync(wrongPaths.blob), String(refused))
+  const refused = await serverPull.pullGguf(world.cache, wrong, { env }).then(() => undefined, error => error as Error)
+  check('a download whose sha256 is not the pinned one is discarded with the refusal, the .incomplete removed', refused instanceof serverPull.GgufPullError && refused.message.includes('did not match its pinned sha256') && !existsSync(wrongPaths.incomplete) && !existsSync(wrongPaths.blob), String(refused))
   const out: string[] = []
   const err: string[] = []
-  const cli = await adapterMain.runTensorFoldAdapter(['pull', `${QWEN_2B.repo}@93760be4f1f69842a46bc13dbdc0f19e291392a3`], { env, home: world.home, stdout: text => out.push(text), stderr: text => err.push(text) })
-  check("the pull verb takes the road's MLX id with its MLX pin, maps it to the GGUF and says so; against the fixture hub the bytes are not the pinned file, so the pull refuses and leaves no blob", cli === 1 && out[0]!.startsWith(`[tensorfold-adapter] downloading unsloth/Qwen3.5-2B-GGUF@f6d5376 Qwen3.5-2B-Q4_K_M.gguf (1.28 GB) from Hugging Face for ${QWEN_2B.repo}`) && (err[0]!.includes('did not match its pinned sha256') || err[0]!.includes('ended at')) && !existsSync(hfCache.ggufPaths(world.cache, QWEN_2B.gguf).blob), JSON.stringify({ cli, out, err }))
+  const cli = await serverMain.runLocalEngine(['pull', QWEN_2B.repo], { env, home: world.home, stdout: text => out.push(text), stderr: text => err.push(text) })
+  check('the pull verb takes the GGUF repository and names the pinned revision and file; against the fixture hub the bytes are not the pinned file, so the pull refuses and leaves no blob', cli === 1 && out[0] === `[${SPEAKER}] downloading unsloth/Qwen3.5-2B-GGUF@f6d5376 Qwen3.5-2B-Q4_K_M.gguf (1.28 GB) from Hugging Face\n` && (err[0]!.includes('did not match its pinned sha256') || err[0]!.includes('ended at')) && !existsSync(hfCache.ggufPaths(world.cache, QWEN_2B.gguf).blob), JSON.stringify({ cli, out, err }))
+  err.length = 0
+  const retiredName = await serverMain.runLocalEngine(['pull', 'mlx-community/Qwen3.5-2B-MLX-4bit'], { env, home: world.home, stdout: text => out.push(text), stderr: text => err.push(text) })
+  check('the repository of another engine is no name of a checkpoint here: the pull refuses with the table', retiredName === 1 && err[0]!.startsWith(`${SPEAKER}: no backend for mlx-community/Qwen3.5-2B-MLX-4bit on Mercury's engine; it serves unsloth/Qwen3.5-4B-GGUF, `), JSON.stringify(err))
   hub.close()
 }
 
-section('install: the pinned zip fetched, its sha256 verified, unpacked flat into the runtime folder ggufServer.ts reads, llama-server --version run after; a wrong digest or an escaping entry is refused')
+section('install: the pinned archive fetched, its sha256 verified, unpacked flat into the runtime folder ggufServer.ts reads, llama-server --version run after; a wrong digest or an escaping entry is refused')
 {
-  const world = worldWithLlama('tf-adapter-install', { pinned: false, gguf: false })
+  const world = worldWithLlama('engine-install', { pinned: false, gguf: false })
   const exe = Buffer.from('MZ fake llama-server.exe')
   const zip = Buffer.from(zipSync({ 'llama-server.exe': new Uint8Array(exe), 'ggml-cpu-haswell.dll': new Uint8Array(Buffer.from('dll')), 'LICENSE-LLVM-OpenMP': new Uint8Array(Buffer.from('licence')) }))
-  const pinnedZip = identity.LLAMACPP_RELEASE_ASSETS['win32-x64']
+  const pinnedZip = identity.llamaReleaseAsset('win32', 'x64')!
+  const pinnedTar = identity.llamaReleaseAsset('darwin', 'arm64')!
   const asset = { name: pinnedZip.name, url: 'http://fixture/llama.zip', bytes: zip.length, sha256: createHash('sha256').update(zip).digest('hex') }
   const fetchImpl = (async (url: string | URL | Request) => new Response(String(url) === asset.url ? zip : 'nope', { status: String(url) === asset.url ? 200 : 404 })) as typeof fetch
   const lines: string[] = []
-  const found = await adapterLlama.installLlamaServer({ platform: 'win32', arch: 'x64', home: world.home, env: world.env, fetchImpl, asset, onLine: line => lines.push(line), startCheck: async () => 0, exists: path => existsSync(path) })
+  const found = await serverLlama.installLlamaServer({ platform: 'win32', arch: 'x64', home: world.home, env: world.env, fetchImpl, asset, onLine: line => lines.push(line), startCheck: async () => 0, exists: path => existsSync(path) })
   check('the install unpacks the zip flat into ~/.local/share/mercury-host/runtime/llama.cpp/build/bin (the folder ggufServer.ts checks first), names the digest and the count, and returns the binary', found.binary === join(world.runtimeBin, 'llama-server.exe') && readFileSync(found.binary).equals(exe) && existsSync(join(world.runtimeBin, 'ggml-cpu-haswell.dll')) && lines[0]!.startsWith(`downloading ${pinnedZip.name}`) && lines[1] === `sha256 verified · ${asset.sha256.slice(0, 12)}…` && lines[2] === `unpacked 3 files into ${world.runtimeBin}`, JSON.stringify({ found, lines }))
-  const bad = await adapterLlama.installLlamaServer({ platform: 'win32', arch: 'x64', home: fakeWorld('tf-adapter-install-bad').home, fetchImpl, asset: { ...asset, sha256: 'a'.repeat(64) }, startCheck: async () => 0 }).then(() => undefined, error => error as Error)
-  check('a zip whose sha256 is not the pinned one installs nothing', bad instanceof adapterLlama.LlamaInstallError && bad.message.includes('does not match the sha256 Mercury measured'), String(bad))
+  const bad = await serverLlama.installLlamaServer({ platform: 'win32', arch: 'x64', home: fakeWorld('engine-install-bad').home, fetchImpl, asset: { ...asset, sha256: 'a'.repeat(64) }, startCheck: async () => 0 }).then(() => undefined, error => error as Error)
+  check('a zip whose sha256 is not the pinned one installs nothing', bad instanceof serverLlama.LlamaInstallError && bad.message.includes('does not match the sha256 Mercury measured'), String(bad))
   const escaping = Buffer.from(zipSync({ '../escape.exe': new Uint8Array(exe) }))
   const escapeAsset = { ...asset, bytes: escaping.length, sha256: createHash('sha256').update(escaping).digest('hex') }
-  const escaped = await adapterLlama.installLlamaServer({ platform: 'win32', arch: 'x64', home: fakeWorld('tf-adapter-install-escape').home, fetchImpl: (async () => new Response(escaping)) as typeof fetch, asset: escapeAsset, startCheck: async () => 0 }).then(() => undefined, error => error as Error)
+  const escaped = await serverLlama.installLlamaServer({ platform: 'win32', arch: 'x64', home: fakeWorld('engine-install-escape').home, fetchImpl: (async () => new Response(escaping)) as typeof fetch, asset: escapeAsset, startCheck: async () => 0 }).then(() => undefined, error => error as Error)
   check('a zip entry that escapes its folder is refused by the hardened reader', escaped instanceof Error && /unsafe path|traversal/i.test(escaped.message), String(escaped))
-  const dll = await adapterLlama.installLlamaServer({ platform: 'win32', arch: 'x64', home: fakeWorld('tf-adapter-install-dll').home, fetchImpl, asset, startCheck: async () => 3221225781, exists: path => existsSync(path) }).then(() => undefined, error => error as Error)
-  check('llama-server.exe dying with STATUS_DLL_NOT_FOUND after the unpack names the Visual C++ runtime as the fix', dll instanceof adapterLlama.LlamaInstallError && dll.message === adapterLlama.VC_REDIST_WORDS, String(dll))
-  const mac = await adapterLlama.installLlamaServer({ platform: 'darwin', arch: 'arm64', home: world.home, fetchImpl, asset }).then(() => undefined, error => error as Error)
-  check('the install verb is Windows x64 only; elsewhere it says so', mac instanceof adapterLlama.LlamaInstallError && mac.message.startsWith("the adapter installs llama.cpp's Windows x64 build only"))
+  const dll = await serverLlama.installLlamaServer({ platform: 'win32', arch: 'x64', home: fakeWorld('engine-install-dll').home, fetchImpl, asset, startCheck: async () => 3221225781, exists: path => existsSync(path) }).then(() => undefined, error => error as Error)
+  check('llama-server.exe dying with STATUS_DLL_NOT_FOUND after the unpack names the Visual C++ runtime as the fix', dll instanceof serverLlama.LlamaInstallError && dll.message === serverLlama.VC_REDIST_WORDS, String(dll))
+  const macWorld = worldWithLlama('engine-install-mac', { pinned: false, gguf: false })
+  const stage = join(macWorld.root, 'stage', 'llama-b12977')
+  mkdirSync(stage, { recursive: true })
+  writeFileSync(join(stage, 'llama-server'), '#!/bin/sh\necho "version: 1.1.1-dev (build 12977, commit 1579b02)" >&2\n', { mode: 0o755 })
+  writeFileSync(join(stage, 'libllama.dylib'), 'dylib')
+  const tarball = join(macWorld.root, pinnedTar.name)
+  const packed = spawnSync('tar', ['-czf', tarball, '-C', join(macWorld.root, 'stage'), 'llama-b12977'], { encoding: 'utf8' })
+  const tarBytes = readFileSync(tarball)
+  const tarAsset = { name: pinnedTar.name, url: 'http://fixture/llama.tar.gz', bytes: tarBytes.length, sha256: createHash('sha256').update(tarBytes).digest('hex') }
+  const macLines: string[] = []
+  const mac = await serverLlama.installLlamaServer({ platform: 'darwin', arch: 'arm64', home: macWorld.home, env: macWorld.env, fetchImpl: (async () => new Response(tarBytes)) as typeof fetch, asset: tarAsset, onLine: line => macLines.push(line) })
+  check('on Apple silicon the same verb unpacks the pinned tar.gz into the same folder, strips its top folder, removes the archive, runs llama-server --version and reads its build', packed.status === 0 && mac.binary === join(macWorld.runtimeBin, 'llama-server') && mac.build === '12977' && existsSync(join(macWorld.runtimeBin, 'libllama.dylib')) && !existsSync(join(macWorld.runtimeBin, pinnedTar.name)) && macLines[2] === `unpacked into ${macWorld.runtimeBin}`, JSON.stringify({ mac, macLines, tar: packed.stderr }))
+  const linux = await serverLlama.installLlamaServer({ platform: 'linux', arch: 'x64', home: world.home, fetchImpl }).then(() => undefined, error => error as Error)
+  check('where Mercury pins no archive the verb says what it installs and what the machine needs instead', linux instanceof serverLlama.LlamaInstallError && linux.message === 'Mercury installs llama.cpp on Windows x64 and Apple silicon; on linux x64 put a llama-server on PATH (build 11829 or newer)', String(linux))
   const asked: string[] = []
   const said: string[] = []
-  const unanswered = await adapterLlama.installLlamaServer({ platform: 'win32', arch: 'x64', home: fakeWorld('tf-adapter-install-pinned').home, fetchImpl: (async (url: string | URL | Request) => { asked.push(String(url)); return new Response('gone', { status: 404 }) }) as typeof fetch, onLine: line => said.push(line), startCheck: async () => 0 }).then(() => undefined, error => error as Error)
-  check(`given no asset, the install verb fetches release ${identity.LLAMACPP_RELEASE.build}'s pinned win-cpu-x64 zip and says its size and address`, unanswered instanceof adapterLlama.LlamaInstallError && unanswered.message === 'the download answered 404' && asked.join(' ') === pinnedZip.url && said[0] === `downloading ${pinnedZip.name} (${(pinnedZip.bytes / 1e6).toFixed(1)} MB) from ${pinnedZip.url}`, JSON.stringify({ asked, said, error: String(unanswered) }))
+  const unanswered = await serverLlama.installLlamaServer({ platform: 'win32', arch: 'x64', home: fakeWorld('engine-install-pinned').home, fetchImpl: (async (url: string | URL | Request) => { asked.push(String(url)); return new Response('gone', { status: 404 }) }) as typeof fetch, onLine: line => said.push(line), startCheck: async () => 0 }).then(() => undefined, error => error as Error)
+  check(`given no asset, the install verb fetches release ${identity.LLAMACPP_RELEASE.build}'s pinned win-cpu-x64 zip and says its size and address`, unanswered instanceof serverLlama.LlamaInstallError && unanswered.message === 'the download answered 404' && asked.join(' ') === pinnedZip.url && said[0] === `downloading ${pinnedZip.name} (${(pinnedZip.bytes / 1e6).toFixed(1)} MB) from ${pinnedZip.url}`, JSON.stringify({ asked, said, error: String(unanswered) }))
 }
 
-section("the road end to end on the adapter: findTensorFoldEngine → the inventory → startTensorFold (a tensorfold project service running the adapter under process.execPath) → the probe → stopTensorFold")
+section("the road end to end: the inventory → startEngine (a mercury-engine project service running the entry under process.execPath) → the probe → the picker's facts → stopEngine")
 {
-  const world = worldWithLlama('tf-adapter-road')
+  const world = worldWithLlama('engine-road')
   const servedFile = join(world.home, 'served.json')
-  const found = await engine.findTensorFoldEngine({ env: world.env, home: world.home, platform: 'darwin', exists: () => false, adapter: ENTRY, machine: WIN_16 } as never)
-  check('with no tensorfold binary and the adapter seam, the engine is the adapter: the entry as its binary, servedBy, llama.cpp found pinned in the runtime folder', found !== null && found.binary === ENTRY && found.servedBy === 'mercury-llamacpp' && found.capabilities.llamacpp?.found === true && found.capabilities.llamacpp.pinned === true, JSON.stringify({ binary: found?.binary, servedBy: found?.servedBy, llama: found?.capabilities.llamacpp }))
-  const rows = await inventory.readTensorFoldInventory(found, { cacheRoot: world.cache, machine: WIN_16, served: [], env: world.env, home: world.home })
-  check('the inventory on the adapter is the table: the 4B first (best fit at 128k), the 2B on disk from the GGUF cache, Lightning unqualified; the 27B absent', rows.map(row => `${row.shortName}:${row.state}:${row.window}:${row.qualified}`).join(',') === 'qwen3.5-4b:not-pulled:131072:true,qwen3.5-2b:on-disk:262144:true,nemotron-lightning:not-pulled:32768:false' && rows[1]!.bytesOnDisk === QWEN_2B.gguf.bytes && rows[1]!.quantisation === 'Q4_K_M' && inventory.bestTensorFoldFit(rows)?.repo === QWEN_4B.repo, rows.map(row => [row.shortName, row.state, row.window, row.qualified]).join(' | '))
-  check("the card's will-run lines on the adapter name the adapter verb, no MLX pin", serve.tensorFoldWillRun(rows[0]!, 131_072, found).join('\n') === `mercury --tensorfold-adapter pull ${QWEN_4B.repo}\nmercury --tensorfold-adapter serve ${QWEN_4B.repo} --name qwen3.5-4b --context 131072 --prompt-cache-gib 1 --port 8080` && serve.tensorFoldWillRun(rows[1]!, 262_144, found)[0] === `mercury --tensorfold-adapter serve ${QWEN_2B.repo} --name qwen3.5-2b --context 262144 --prompt-cache-gib 1 --port 8080`, serve.tensorFoldWillRun(rows[0]!, 131_072, found).join(' / '))
+  const rows = inventory.readEngineInventory({ cacheRoot: world.cache, machine: MACHINE_16, served: [], env: world.env, home: world.home })
+  check('the inventory is the table: the 4B first (best fit at 128k), the 2B on disk from the GGUF cache, Lightning unqualified and past this machine', rows.map(row => `${row.shortName}:${row.state}:${row.window}:${row.qualified}:${row.fit.verdict}`).join(',') === 'qwen3.5-4b:not-pulled:131072:true:fits,qwen3.5-2b:on-disk:262144:true:fits,nemotron-lightning:not-pulled:32768:false:too-big' && rows[1]!.bytesOnDisk === QWEN_2B.gguf.bytes && rows[1]!.quantisation === 'Q4_K_M' && rows[0]!.downloadBytes === QWEN_4B.downloadBytes && inventory.bestEngineFit(rows)?.repo === QWEN_4B.repo, rows.map(row => [row.shortName, row.state, row.window, row.qualified, row.fit.verdict]).join(' | '))
+  check("the card's will-run lines name the engine's own verbs and GGUF repositories", serve.engineWillRun(rows[0]!, 131_072).join('\n') === `mercury --local-engine pull ${QWEN_4B.repo}\nmercury --local-engine serve ${QWEN_4B.repo} --name qwen3.5-4b --context 131072 --prompt-cache-gib 1 --port 8080` && serve.engineWillRun(rows[1]!, 262_144)[0] === `mercury --local-engine serve ${QWEN_2B.repo} --name qwen3.5-2b --context 262144 --prompt-cache-gib 1 --port 8080`, serve.engineWillRun(rows[0]!, 131_072).join(' / '))
   const port = await freePort()
   process.env.PATH = world.env.PATH!
-  const served = await serve.startTensorFold({ repo: QWEN_2B.repo, window: 32_768, promptCacheGib: 1, port }, { binary: ENTRY, cwd: world.cwd, sessionId: 'proof', env: { ...world.env, HOME: world.home }, serviceEnv: { ...world.serviceEnv, HOME: world.home }, servedFile, machine: WIN_16, app: async () => ({ running: false }), freeMemoryBytes: async () => 12 * GIB })
-  const record = readRecord(world.cwd, 'tensorfold')
-  check('the service record: the command is process.execPath, the args the entry, --tensorfold-adapter, then the serve line; readiness on /health; the served record carries servedBy', record?.spec.command === process.execPath && record.spec.args.join(' ') === `${ENTRY} --tensorfold-adapter serve ${QWEN_2B.repo} --name qwen3.5-2b --context 32768 --prompt-cache-gib 1 --port ${port}` && record.spec.readiness[0]?.kind === 'http' && served.servedBy === 'mercury-llamacpp' && serve.servedTensorFold({ servedFile })[0]?.servedBy === 'mercury-llamacpp', JSON.stringify({ command: record?.spec.command, args: record?.spec.args, served }))
-  const probe = await probeTensorFold(`http://127.0.0.1:${port}`, { timeoutMs: 2_000 })
-  check("the road's server probes as the adapter", probe?.engine?.servedBy === 'mercury-llamacpp' && probe.models[0]?.id === 'qwen3.5-2b', JSON.stringify(probe?.engine))
-  const facts = await scene.readTensorFoldPanelFacts({ cacheRoot: world.cache, machine: WIN_16, engine: found, env: world.env, home: world.home, servedFile, platform: 'win32', localModels: () => [{ id: 'qwen3.5-2b', server: 'tensorfold', baseUrl: `http://127.0.0.1:${port}/v1`, contextWindow: { tokens: 32_768, source: 'served' }, servedBy: 'mercury-llamacpp' }], hosts: () => [], helper: () => undefined, app: async () => ({ running: false }), current: 'local/qwen3.5-2b' })
-  check('the panel facts: the served 2B first with the port, the heading words from the picker builder are the adapter sentence', facts.rows[0]?.repo === QWEN_2B.repo && facts.rows[0].state === 'serving' && facts.rows[0].port === port && facts.live.startsWith(`serving qwen3.5-2b on 127.0.0.1:${port}`), JSON.stringify({ first: facts.rows[0]?.shortName, live: facts.live }))
-  const feed = scene.FEED.serves('qwen3.5-2b', 32_768, port, true, served.servedBy)
-  check("the feed line names Mercury's engine, his engine's line unchanged otherwise", feed === `Mercury's engine serves qwen3.5-2b · 32k on 127.0.0.1:${port} · this session's model` && scene.FEED.serves('qwen3.5-2b', 32_768, port) === `TensorFold serves qwen3.5-2b · 32k on 127.0.0.1:${port} · this session's model` && scene.FEED.stopped('qwen3.5-2b', 'mercury-llamacpp') === "◌ Mercury's engine stopped qwen3.5-2b · /tensorfold serves it again", feed)
-  const childPid = adapterServe.readChildPidFile(port)?.pid ?? 0
-  const busyFacts = await scene.readTensorFoldPanelFacts({ cacheRoot: world.cache, machine: WIN_16, engine: found, env: world.env, home: world.home, servedFile: join(world.home, 'nothing-served.json'), platform: 'win32', localModels: () => [{ id: 'qwen3.5-2b', server: 'tensorfold', baseUrl: `http://127.0.0.1:${serve.TENSORFOLD_DEFAULT_PORT}/v1`, contextWindow: { tokens: 32_768, source: 'served' }, servedBy: 'mercury-llamacpp' }], hosts: () => [], helper: () => undefined, app: async () => ({ running: false }) })
-  check("an adapter server Mercury did not start, holding the preferred port, is named Mercury's engine in the port note and the next port is offered", busyFacts.outside[0]?.servedBy === 'mercury-llamacpp' && busyFacts.port.busy?.port === serve.TENSORFOLD_DEFAULT_PORT && busyFacts.port.busy.answersAs === "Mercury's engine" && busyFacts.port.next === serve.TENSORFOLD_DEFAULT_PORT + 1, JSON.stringify(busyFacts.port))
-  await serve.stopTensorFold('qwen3.5-2b', { servedFile })
+  const remembered: string[] = []
+  const io = { entry: ENTRY, cwd: world.cwd, sessionId: 'proof', env: { ...world.env, HOME: world.home }, serviceEnv: { ...world.serviceEnv, HOME: world.home }, servedFile, machine: MACHINE_16, freeMemoryBytes: async () => 12 * GIB, rememberPort: (kept: number) => void remembered.push(`port ${kept}`), rememberWindow: (repo: string, window: number) => void remembered.push(`${repo} ${window}`), forgetPort: (kept: number) => void remembered.push(`forgot ${kept}`) }
+  const tight = await serve.startEngine({ repo: QWEN_2B.repo, window: 32_768, port }, { ...io, freeMemoryBytes: async () => GIB }).then(() => undefined, error => error as InstanceType<typeof serve.EngineStartError>)
+  check('too little free memory refuses before anything starts, with the bytes needed and free', tight instanceof serve.EngineStartError && tight.tight !== null && tight.message === '4.6 GiB needed · 1.0 GiB free' && readRecord(world.cwd, 'mercury-engine') === null, String(tight))
+  const stranger = await serve.startEngine({ repo: 'mlx-community/Qwen3.5-2B-MLX-4bit', window: 32_768, port }, io).then(() => undefined, error => error as Error)
+  check('a repository that is no checkpoint of the engine starts nothing', stranger instanceof serve.EngineStartError && stranger.message === "Mercury's engine has no checkpoint named mlx-community/Qwen3.5-2B-MLX-4bit" && readRecord(world.cwd, 'mercury-engine') === null, String(stranger))
+  const served = await serve.startEngine({ repo: QWEN_2B.repo, window: 32_768, promptCacheGib: 1, port }, io)
+  const record = readRecord(world.cwd, 'mercury-engine')
+  check('the service record: named mercury-engine, the command is process.execPath, the args the entry, --local-engine, then the serve line with its drain; readiness on /health; the port and the window are remembered', record?.spec.command === process.execPath && record.spec.args.join(' ') === `${ENTRY} --local-engine serve ${QWEN_2B.repo} --name qwen3.5-2b --context 32768 --prompt-cache-gib 1 --port ${port} --drain-seconds 4` && record.spec.readiness[0]?.kind === 'http' && JSON.stringify(record.spec.env) === JSON.stringify({ ...world.serviceEnv, HOME: world.home }) && served.repo === QWEN_2B.repo && serve.servedByEngine({ servedFile })[0]?.port === port && remembered.join(',') === `port ${port},${QWEN_2B.repo} 32768`, JSON.stringify({ command: record?.spec.command, args: record?.spec.args, served, remembered }))
+  const probe = await probeMercuryEngine(`http://127.0.0.1:${port}`, { timeoutMs: 2_000 })
+  check("the road's server probes as Mercury's engine", probe?.kind === 'mercury' && probe.models[0]?.id === 'qwen3.5-2b', JSON.stringify(probe))
+  const found = await engine.findLocalEngine({ env: world.env, home: world.home, platform: 'darwin' })
+  const panel = await facts.readEngineFacts({ cacheRoot: world.cache, machine: MACHINE_16, engine: found, env: world.env, home: world.home, servedFile, platform: 'win32', localModels: () => probe!.models, diskFreeBytes: () => 200 * GIB })
+  const picker = facts.enginePickerFactsOf(panel)
+  check("the picker's facts: the served 2B first with its port, no install row while llama.cpp is found, the engine's port owned (its discovered row is not listed twice), the cache folder and its free bytes for the pull line, the served row the best fit so no second row is pinned beside it", panel.rows[0]?.repo === QWEN_2B.repo && panel.rows[0].state === 'serving' && panel.rows[0].port === port && panel.install === null && panel.ownPorts.includes(port) && panel.port.next === port && panel.port.busy === undefined && picker.install === undefined && picker.engineWords === pinnedWords && picker.disk?.into === '~/.cache/huggingface/hub' && picker.disk.freeBytes === 200 * GIB && picker.best === QWEN_2B.repo, JSON.stringify({ rows: panel.rows.map(row => [row.shortName, row.state, row.port]), port: panel.port, own: panel.ownPorts, disk: picker.disk }))
+  check("the feed line names Mercury's engine", facts.FEED.serves('qwen3.5-2b', 32_768, port, true) === `Mercury's engine serves qwen3.5-2b · 32k on 127.0.0.1:${port} · this session's model` && facts.FEED.serves('qwen3.5-2b', 32_768, port, false).endsWith('· your default model'))
+  const childPid = serverServe.readChildPidFile(port)?.pid ?? 0
+  const busyFacts = await facts.readEngineFacts({ cacheRoot: world.cache, machine: MACHINE_16, engine: found, env: world.env, home: world.home, servedFile: join(world.home, 'nothing-served.json'), platform: 'win32', localModels: () => [{ id: 'qwen3.5-2b', server: 'mercury', baseUrl: `http://127.0.0.1:${serve.ENGINE_DEFAULT_PORT}/v1`, contextWindow: { tokens: 32_768, source: 'served' } }, { id: 'other', server: 'llamacpp', baseUrl: 'http://127.0.0.1:9999/v1' }] })
+  check("a server holding the preferred port is named in the port note by what it answers as, and the next port is offered", busyFacts.port.busy?.port === serve.ENGINE_DEFAULT_PORT && busyFacts.port.busy.answersAs === "Mercury's engine" && busyFacts.port.next === serve.ENGINE_DEFAULT_PORT + 1 && facts.enginePickerFactsOf(busyFacts).port?.by === "Mercury's engine" && busyFacts.ownPorts.length === 0, JSON.stringify(busyFacts.port))
+  await serve.stopEngine('qwen3.5-2b', { servedFile, forgetPort: io.forgetPort })
   await sleep(300)
-  check('stopTensorFold through stopService ends the adapter and its llama-server child; the port is free; the pid file is gone', serve.servedTensorFold({ servedFile }).length === 0 && !alive(served.pid) && !alive(childPid) && (await status(`http://127.0.0.1:${port}/health`)) === 0 && !existsSync(identity.adapterChildPidFile(port)), JSON.stringify({ adapter: alive(served.pid), child: alive(childPid), pidFile: existsSync(identity.adapterChildPidFile(port)) }))
+  check('stopEngine through stopService ends the engine and its llama-server child; the port is free and forgotten; the pid file is gone', serve.servedByEngine({ servedFile }).length === 0 && !alive(served.pid) && !alive(childPid) && (await status(`http://127.0.0.1:${port}/health`)) === 0 && !existsSync(identity.engineChildPidFile(port)) && remembered[remembered.length - 1] === `forgot ${port}`, JSON.stringify({ engine: alive(served.pid), child: alive(childPid), pidFile: existsSync(identity.engineChildPidFile(port)), remembered }))
 }
 
-console.log(`\n${failures === 0 ? 'GREEN' : `RED (${failures})`}: the TensorFold adapter — verbs, surfaces, the tell, pull, install, the road`)
+console.log(`\n${failures === 0 ? 'GREEN' : `RED (${failures})`}: Mercury's engine — verbs, surfaces, pull, install, the road`)
 process.exit(failures === 0 ? 0 : 1)

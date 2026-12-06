@@ -4,16 +4,13 @@ import { join } from 'node:path'
 import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
 import { ENGINE_COMMAND_WORDS, engineCommand, type LocalEngine } from './engine.js'
 import { LLAMACPP_RELEASE, LLAMACPP_RUNTIME_BIN, llamaReleaseAsset } from './server/identity.js'
+import { homeDisplayPath } from '../../platform/host-os/paths.js'
 
 export type LlamaCppInstallPlan =
   | { kind: 'fetch'; entry: string; archive: string; commands: string[]; found: string }
   | { kind: 'needs-llamacpp'; needs: string; found: string }
 
 export const LLAMACPP_INSTALL_WORDS = `llama.cpp release ${LLAMACPP_RELEASE.build} · checksum verified`
-
-function runtimeDisplayPath(platform: NodeJS.Platform): string {
-  return platform === 'win32' ? `~\\${LLAMACPP_RUNTIME_BIN.join('\\')}` : `~/${LLAMACPP_RUNTIME_BIN.join('/')}`
-}
 
 export function llamaCppInstallPlan(engine: Pick<LocalEngine, 'entry' | 'llamacpp'>, io: { platform?: NodeJS.Platform; arch?: string; home?: string } = {}): LlamaCppInstallPlan | null {
   if (engine.llamacpp.found) return null
@@ -25,7 +22,7 @@ export function llamaCppInstallPlan(engine: Pick<LocalEngine, 'entry' | 'llamacp
     kind: 'fetch',
     entry: engine.entry,
     archive: asset.name,
-    commands: [`${ENGINE_COMMAND_WORDS} install`, `fetches ${asset.name} (${megabytes} MB) from github.com/ggml-org/llama.cpp · sha256 ${asset.sha256.slice(0, 12)}… · into ${runtimeDisplayPath(platform)}`],
+    commands: [`${ENGINE_COMMAND_WORDS} install`, `fetches ${asset.name} (${megabytes} MB) from github.com/ggml-org/llama.cpp · sha256 ${asset.sha256.slice(0, 12)}… · into ${homeDisplayPath(LLAMACPP_RUNTIME_BIN, platform)}`],
     found: `llama.cpp not installed · release ${LLAMACPP_RELEASE.build} (${megabytes} MB) · ↵ installs it`,
   }
 }

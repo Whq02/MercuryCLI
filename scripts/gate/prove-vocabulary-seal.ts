@@ -205,7 +205,7 @@ const ALLOW: Array<[string, string, string]> = [
   ['src/integrations/ide/pythonTests.ts', 'run-short', 'pytest selects its own modules'],
   ['src/tools/shell/readOnlyValidation.ts', 'run-short', 'shell utility argument grammars'],
   ['src/permissions/rules/runtimeProtection.ts', 'run-short', 'ps -p names the process whose parent pid is read'],
-  ['src/models/tensorfold/adapter/serve.ts', 'run-short', 'ps -p names the llama-server child whose memory and image are read'],
+  ['src/models/local-engine/server/serve.ts', 'run-short', 'ps -p names the llama-server child whose memory and image are read'],
   ['src/tools/powershell/readOnlyValidation.ts', 'run-short', 'shell utility argument grammars'],
   ['src/permissions/rules/shell-commands/readOnlyCommandValidation.ts', 'run-short', 'git and language-tool argument grammars'],
   ['src/platform/shell/bash/ast.ts', 'run-short', 'the shell wait builtin argument grammar'],

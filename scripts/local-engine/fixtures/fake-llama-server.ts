@@ -17,7 +17,7 @@ function played(): PlayedRelease {
   const build = env.FAKE_LLAMA_BUILD
   const commit = env.FAKE_LLAMA_COMMIT
   if (build && commit) return { build, commit }
-  process.stderr.write('the llama-server stand-in plays the pinned llama.cpp: whoever starts it sets fakeLlamaEnv(LLAMACPP_RELEASE) from src/models/tensorfold/adapter/identity.ts in its environment\n')
+  process.stderr.write('the llama-server stand-in plays the pinned llama.cpp: whoever starts it sets fakeLlamaEnv(LLAMACPP_RELEASE) from src/models/local-engine/server/identity.ts in its environment\n')
   process.exit(2)
 }
 

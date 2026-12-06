@@ -6,7 +6,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-const HOME = mkdtempSync(join(tmpdir(), 'tensorfold-warm-prefix-proof-'))
+const HOME = mkdtempSync(join(tmpdir(), 'local-warm-prefix-proof-'))
 process.env.MERCURY_CONFIG_DIR = HOME
 process.env.MERCURY_CREDENTIAL_STORE = 'file'
 process.env.ANTHROPIC_API_KEY = 'proof-key-ci-gate-not-a-real-key'
@@ -42,17 +42,17 @@ function serve(route: Route): Promise<{ server: Server; root: string }> {
   })
 }
 const json = (res: ServerResponse, body: unknown): true => {
-  res.writeHead(200, { 'content-type': 'application/json', server: 'TensorFold' })
+  res.writeHead(200, { 'content-type': 'application/json' })
   res.end(JSON.stringify(body))
   return true
 }
-const tensorfold = await serve((req, res) => {
+const engine = await serve((req, res) => {
   const url = req.url ?? ''
-  if (url === '/health') return json(res, { status: 'ok', model: 'qwen3.5-2b', model_ids: ['qwen3.5-2b'], max_batch_size: 8, warming: false, memory: {}, live: {}, version: '1.2.2', backend: 'metal', device: 'Apple M5 Pro' })
-  if (/\/models$/.test(url)) return json(res, { object: 'list', data: [{ id: 'qwen3.5-2b', object: 'model', created: 1, owned_by: 'tensorfold', context_length: 32768, max_model_len: 32768, reasoning: { default_enabled: true } }] })
+  if (url === '/health') return json(res, { status: 'ok', model: 'qwen3.5-2b', memory: { active: 0 }, version: '1.0.0', backend: 'cpu', device: 'Apple M5 Pro', served_by: 'mercury-llamacpp' })
+  if (/\/models$/.test(url)) return json(res, { object: 'list', data: [{ id: 'qwen3.5-2b', object: 'model', created: 1, owned_by: 'mercury', served_by: 'mercury-llamacpp', context_length: 32768, reasoning: { default_enabled: true } }] })
   return false
 })
-process.env.MERCURY_LOCAL_PROBE_TARGETS = `tensorfold=${tensorfold.root}`
+process.env.MERCURY_LOCAL_PROBE_TARGETS = `mercury=${engine.root}`
 
 const { enableConfigs } = await import('../../src/platform/settings/config.ts')
 enableConfigs()
@@ -70,10 +70,10 @@ const { getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool
 await refreshLocalDiscovery({ force: true })
 const MODEL = 'local/qwen3.5-2b'
 const record = localRecordFor(MODEL)
-check('the fixture is discovered as TensorFold', record?.server === 'tensorfold', `record=${JSON.stringify(record)} — the probe of the fixture /health and /models must classify it as tensorfold in refreshLocalDiscovery (src/models/roads/local/localDiscovery.ts)`)
+check("the fixture is discovered as Mercury's engine", record?.server === 'mercury', `record=${JSON.stringify(record)} — the probe of the fixture /health and /models must classify it as mercury in refreshLocalDiscovery (src/models/roads/local/localDiscovery.ts)`)
 check('the local prompt profile applies to the model', localPromptProfileApplies(MODEL), 'localPromptProfileApplies in src/models/roads/localPromptProfile.ts must return true for a discovered local model')
 if (record === undefined) {
-  tensorfold.server.close()
+  engine.server.close()
   process.exit(1)
 }
 
@@ -111,6 +111,6 @@ if (!('skipped' in warm)) {
   check('a cloud model\'s first turn is the user context unchanged', (await firstTurnUserContext(userContext, systemContext, 'claude-opus-5-5')) === userContext, 'firstTurnUserContext in src/engine/messages/apiSystemAndToolSchema.ts must return the user context object itself for a cloud model')
 }
 
-tensorfold.server.close()
-console.log(`\nprove-tensorfold-warm-prefix: ${failures === 0 ? 'ALL PASS' : `${failures} FAILED`}`)
+engine.server.close()
+console.log(`\nprove-local-warm-prefix: ${failures === 0 ? 'ALL PASS' : `${failures} FAILED`}`)
 process.exit(failures === 0 ? 0 : 1)
