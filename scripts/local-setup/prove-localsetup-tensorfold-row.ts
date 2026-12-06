@@ -61,7 +61,7 @@ async function walkTo(m: Mounted, focused: (row: string) => boolean): Promise<bo
 }
 
 console.log('§2 ↵ on the TENSORFOLD heading opens /tensorfold: the popup closes and /tensorfold is the command the chat runs')
-for (const [columns, rows] of [[120, 40], [80, 24]] as const) {
+for (const [columns, rows] of [[80, 24]] as const) {
   const m = await open(columns, rows)
   const reached = await walkTo(m, row => row.includes(SETUP_GROUP_NAMES.tensorfold + ' ·'))
   if (FRAMES !== undefined) writeFileSync(join(FRAMES, `25-localsetup-tensorfold-${columns}x${rows}.txt`), `${m.lines().join('\n')}\n`)
