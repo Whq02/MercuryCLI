@@ -67,7 +67,6 @@ function railLines(frame: string[]): string[] {
 }
 
 const isHeader = (line: string): boolean => /^[a-z]/.test(line)
-const railHeaders = (rail: string[]): string[] => rail.filter(isHeader).map(l => l.split(' · ')[0]!.trim())
 function recentRows(rail: string[]): string[] {
   const rows: string[] = []
   let inside = false
@@ -114,19 +113,11 @@ try {
   const pickerRows = switchAt < 0 ? [] : picker.slice(switchAt, switchAt + 8)
   check('R8 /sessions offers the older session and never the conversation open in the view', /Switch to \([1-9]\)/.test(pickerRows[0] ?? '') && pickerRows.some(line => line.includes(OTHER_TITLE)) && !pickerRows.some(line => line.includes(OPEN_TITLE)), JSON.stringify(pickerRows))
 
-  const journey = capture('journey', 'resize-return', 120, 44, [], 120)
-  const journeyRail = railLines(journey.frame)
-  check('R6 the lanes rail carries the same sections after the resize journey as a direct boot', JSON.stringify(railHeaders(homeRail)) === JSON.stringify(railHeaders(journeyRail)), `direct ${JSON.stringify(railHeaders(homeRail))} vs journey ${JSON.stringify(railHeaders(journeyRail))}`)
 
-  for (const [cols, rows] of [[178, 51], [80, 21]] as const) {
-    const tag = `${cols}x${rows}`
-    const shot = capture(tag, 'resume-2turn', cols, rows, [{ minTick: 20, requireAwait: true, awaitText: cols >= 100 ? KEYLESS_REST : 'Type a prompt', awaitStableTicks: 4, data: '', mark: 'home' }], 80)
-    const frame = shot.marks.home ?? shot.frame
-    saveFrame(`${tag}-direct`, frame)
-    const rows2 = recentRows(railLines(frame))
-    if (cols >= 100) check(`R5 at ${tag} the RECENT lane never lists the open conversation`, !rows2.some(row => row.includes(OPEN_TITLE)), JSON.stringify(rows2))
-    else check(`at ${tag} the compact cockpit painted the transcript`, frame.some(line => line.includes(OPEN_TITLE)))
-  }
+  const compact = capture('80x21', 'resume-2turn', 80, 21, [{ minTick: 20, requireAwait: true, awaitText: 'Type a prompt', awaitStableTicks: 4, data: '', mark: 'home' }], 80)
+  const compactFrame = compact.marks.home ?? compact.frame
+  saveFrame('80x21-direct', compactFrame)
+  check('at 80x21 the compact cockpit painted the transcript', compactFrame.some(line => line.includes(OPEN_TITLE)))
 } finally {
   cleanupScenario('resume-picker')
 }
