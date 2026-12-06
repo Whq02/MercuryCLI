@@ -160,7 +160,7 @@ async function makeWorld(size: string): Promise<World> {
   const cwd = join(root, 'repo')
   const bin = join(root, 'bin')
   const state = join(root, 'state')
-  for (const dir of [home, userHome, cwd, bin, state, join(userHome, 'Library', 'LaunchAgents'), join(userHome, 'Applications'), join(userHome, 'Downloads'), join(hostRoot, 'Applications', 'Ollama.app')]) mkdirSync(dir, { recursive: true })
+  for (const dir of [home, userHome, cwd, bin, state, join(userHome, 'Library', 'LaunchAgents'), join(userHome, 'Applications'), join(userHome, 'Downloads'), join(hostRoot, 'Applications')]) mkdirSync(dir, { recursive: true })
   seedFirstRun(home, [cwd])
   writeFileSync(join(home, 'settings.json'), JSON.stringify({ view: { reducedMotion: true }, activity: { tips: { enabled: false } } }))
   writeFileSync(join(cwd, 'README.md'), 'a fixture folder for the local set-up drive\n')
