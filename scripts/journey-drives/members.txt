@@ -15,4 +15,3 @@ prove-status-card-ci-drive.ts
 prove-steer-echo-single.ts
 prove-switch-back-local-drive.ts
 prove-switch-pickup-live.ts
-prove-switch-window-drive.ts
