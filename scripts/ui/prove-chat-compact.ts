@@ -162,7 +162,7 @@ async function capture(tag: string, cols: number, rows: number, sends: unknown[]
   const out = join(scratch, `${tag}.json`)
   const cfgPath = join(scratch, `${tag}-config.json`)
   const log = join(scratch, `${tag}-engine.log`)
-  writeFileSync(cfgPath, JSON.stringify({ argv: [productNode(), dist, ...(opts.world === 'strip' ? [] : ['--chat']), ...(opts.argv ?? [])], cwd: ROOT, cols, rows, sends, resizes: opts.resizes ?? [], total: opts.total ?? 200, out }))
+  writeFileSync(cfgPath, JSON.stringify({ argv: [productNode(), dist, ...(opts.world === 'strip' ? [] : ['--chat']), ...(opts.argv ?? [])], cwd: ROOT, cols, rows, sends, resizes: opts.resizes ?? [], total: opts.total ?? 200, readyText: (sends.at(-1) as { awaitText?: string } | undefined)?.awaitText, out }))
   const child = spawn(driver.python, [captureEngineEntry(driver, ROOT), cfgPath], { cwd: ROOT, env: childEnv(leg, { MERCURY_DESKTOP_DRIVER: 'none', FORCE_COLOR: '3' }), stdio: ['ignore', 'pipe', 'pipe'] })
   let output = ''
   child.stdout.on('data', chunk => { output += String(chunk) })
