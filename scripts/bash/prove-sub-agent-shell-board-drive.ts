@@ -25,7 +25,7 @@ console.log(`build under proof: ${DIST}`)
 const ASK = 'board-probe: launch the agent'
 const AGENT_PROMPT = 'board agent work'
 const AGENT_DESCRIPTION = 'background agent'
-const SUB_COMMAND = 'sleep 60; echo sub-shell-row'
+const SUB_COMMAND = 'sleep 30; echo sub-shell-row'
 const LANDED = 'board-probe: the agent is launched'
 
 type Cell = string | { c?: string } | null
@@ -104,7 +104,7 @@ function scriptedFixture(): Promise<ScriptedFixture> {
         case 0:
           return [{ type: 'tool_use', name: 'Bash', input: { command: SUB_COMMAND, run_in_background: true, description: 'the sub-agent’s background run' } }]
         case 1:
-          return [{ type: 'tool_use', name: 'Bash', input: { command: 'sleep 50', description: 'stay alive for the board' } }]
+          return [{ type: 'tool_use', name: 'Bash', input: { command: 'sleep 25', description: 'stay alive for the board' } }]
         default:
           return [{ type: 'text', text: 'agent done' }]
       }
