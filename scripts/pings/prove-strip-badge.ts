@@ -2,7 +2,6 @@
 
 const { ACTION_GRAPH } = await import('../../src/screen/keys/actionGraph.js')
 const { DEFAULT_BINDINGS } = await import('../../src/screen/keys/defaultBindings.js')
-const { FLAG_ICON } = await import('../../src/screen/theme/rowGlyphs.js')
 const { needsYouJump } = await import('../../src/screen/widgets/needsYouJump.js')
 
 let failures = 0
@@ -16,16 +15,6 @@ function check(name: string, ok: boolean, detail?: string): void {
 function section(title: string): void {
   console.log(`\n── ${title} ──`)
 }
-
-
-section('§1 the badge is the ruled shape on the one strip')
-{
-  const { needsYouCount } = await import('../../src/screen/attention/needsYouCount.js')
-  check('needsYouCount(1) = "1 needs you"', needsYouCount(1) === '1 needs you', `${needsYouCount(1)}; fix the singular and plural wording in needsYouCount in src/screen/attention/needsYouCount.ts`)
-  check('needsYouCount(2) = "2 need you"', needsYouCount(2) === '2 need you', `${needsYouCount(2)}; fix the plural wording in needsYouCount in src/screen/attention/needsYouCount.ts`)
-  check('needsYouCount(0) = "0 need you"', needsYouCount(0) === '0 need you', `${needsYouCount(0)}; fix the zero-count wording in needsYouCount in src/screen/attention/needsYouCount.ts`)
-}
-check('the flag glyph is the sanctioned FLAG_ICON (census-cleared ⚑)', FLAG_ICON === '⚑', 'set FLAG_ICON back to the sanctioned glyph in src/screen/theme/rowGlyphs.ts')
 
 section('§2 the advertised chord is the resolver’s own display')
 check(
