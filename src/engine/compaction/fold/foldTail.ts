@@ -5,7 +5,7 @@ import { stripThinkingFromIndex } from '../../messages/apiFilters.js'
 import { computeVerbatimRecentTail, isMercuryFoldKeepTailEnabled } from '../verbatimTail.js'
 import type { FitsUnder } from './foldSummary.js'
 
-export type TailSelector = (opts?: Omit<Parameters<typeof computeVerbatimRecentTail>[1], 'tokenBudget' | 'density'>) => ReturnType<typeof computeVerbatimRecentTail>
+export type TailSelector = (opts?: Omit<Parameters<typeof computeVerbatimRecentTail>[1], 'tokenBudget' | 'density' | 'turnAsk'>) => ReturnType<typeof computeVerbatimRecentTail>
 
 interface TailNeeds {
   selectTail: TailSelector

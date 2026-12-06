@@ -8,6 +8,7 @@ import { type FoldResult, buildPostFoldMessages, annotateBoundaryWithPreservedSe
 import { fitPostFoldUnderThreshold, postFoldOverThresholdMessage } from './foldAttachments.js'
 import { composeFoldSummaryText, isRestoredFileAttachment, withoutRestoredFiles } from './foldMeasure.js'
 import type { TailSelector } from './foldTail.js'
+import { turnAskRows, type TurnAsk } from './turnAsk.js'
 
 interface LandingNeeds {
   messages: Message[]
@@ -18,6 +19,7 @@ interface LandingNeeds {
   memoryText: string
   suppressFollowUpQuestions: boolean
   newestMessageFollows: boolean
+  turnAsk: TurnAsk | null
   before: number
   landing: number | undefined
   ceiling: number | undefined
@@ -29,7 +31,7 @@ interface LandingNeeds {
   landingCount: (rows: Message[]) => number
 }
 
-export function landFold(partial: FoldResult, messagesToKeep: Message[] | undefined, recentRounds: FoldMetadata['recentRounds'], { messages, boundary, ledger, prose, capsule, memoryText, suppressFollowUpQuestions, newestMessageFollows, before, landing, ceiling, wall, foldTarget, splitRounds, selectTail, tailTokens, landingCount }: LandingNeeds): { partial: FoldResult; messagesToKeep: Message[] | undefined; truePostFoldTokenCount: number; folded: Map<string, string> } {
+export function landFold(partial: FoldResult, messagesToKeep: Message[] | undefined, recentRounds: FoldMetadata['recentRounds'], { messages, boundary, ledger, prose, capsule, memoryText, suppressFollowUpQuestions, newestMessageFollows, turnAsk, before, landing, ceiling, wall, foldTarget, splitRounds, selectTail, tailTokens, landingCount }: LandingNeeds): { partial: FoldResult; messagesToKeep: Message[] | undefined; truePostFoldTokenCount: number; folded: Map<string, string> } {
   let truePostFoldTokenCount = landingCount(buildPostFoldMessages(partial))
   const room = landing ?? ceiling
   if (room !== undefined && truePostFoldTokenCount >= room) {
@@ -71,7 +73,8 @@ export function landFold(partial: FoldResult, messagesToKeep: Message[] | undefi
       keptTail: true,
       newestMessageFollows,
     })
-    partial = { ...partial, messagesToKeep: keep, summaryMessages: partial.summaryMessages.map((row, index) => index === 0 ? { ...row, message: { ...row.message, content: summaryText } } : row) }
+    const summary = partial.summaryMessages[0]!
+    partial = { ...partial, messagesToKeep: keep, summaryMessages: [{ ...summary, message: { ...summary.message, content: summaryText } }, ...turnAskRows(turnAsk, keep)] }
     annotateBoundaryWithPreservedSegment(boundary, partial.summaryMessages.at(-1)!.uuid, keep)
     annotateBoundaryWithWork(boundary, messages, keep, partial.summaryMessages.at(-1)!.uuid)
     const fitted = fitPostFoldUnderThreshold(partial, room ?? Infinity, landingCount)

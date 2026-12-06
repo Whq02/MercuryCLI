@@ -19,6 +19,7 @@ import { DEGRADED_SUMMARY_LENGTH, type NothingToFoldReason } from './foldLimits.
 import { foldedWorkOf, type FoldResult } from './foldResult.js'
 import { assembleAttachments } from './foldAttachments.js'
 import { composeFoldSummaryText, createFoldMeter, isRestoredFileAttachment, withoutRestoredFiles } from './foldMeasure.js'
+import { turnAskInFlight, turnAskRows } from './turnAsk.js'
 
 export type ManualFoldProjection = {
   context: number
@@ -60,6 +61,7 @@ export async function projectManualFold(
   const ledger = buildFoldLedger(messages, owner, getContextEpoch(owner).epoch + 1)
   const landing = ceiling === undefined ? undefined : foldLandingCeiling(ceiling, messages, meter.gauge?.density.ratio ?? 1, meter.gauge?.density.residuals, getTurnReserveTokens(context.options.engineModel))
   const newestMessageFollows = (cacheSafeParams.postFoldCarry ?? []).some(row => operatorTextOf(row) !== null)
+  const turnAsk = newestMessageFollows || !isMercuryFoldKeepTailEnabled() ? null : turnAskInFlight(messages)
   const previousSummaries = messages.filter(row => row.type === 'user' && row.isCompactSummary === true)
   const standIn = `<summary>\n${summarySkeleton()}\n${'summary '.repeat(Math.ceil(Math.max(DEGRADED_SUMMARY_LENGTH / 4, roughTokenCountEstimationForMessages(previousSummaries)) / 2))}</summary>`
   const marker = createFoldBoundaryMessage('manual', meter.context)
@@ -88,7 +90,7 @@ export async function projectManualFold(
   const allFolded = (keep: Message[]): Message[] => withFoldedResults(keep, new Map(foldableResults(keep).map(result => [result.toolUseId, foldedResultPlaceholder(result)])))
   const fits = (limit: number | undefined, resultsFolded: boolean) => (keep: Message[]): boolean => {
     if (limit === undefined) return true
-    return meter.count([marker, summaryOf(keep), ...stripThinkingFromIndex(resultsFolded ? allFolded(keep) : keep, 0)]) < limit
+    return meter.count([marker, summaryOf(keep), ...turnAskRows(turnAsk, keep), ...stripThinkingFromIndex(resultsFolded ? allFolded(keep) : keep, 0)]) < limit
   }
   let keep: Message[] = []
   if (isMercuryFoldKeepTailEnabled()) {
@@ -96,7 +98,7 @@ export async function projectManualFold(
     let tail: ReturnType<typeof computeVerbatimRecentTail> | undefined
     for (const [limit, resultsFolded] of [[landing, false], [ceiling, false], [landing, true], [ceiling, true]] as const) {
       try {
-        tail = computeVerbatimRecentTail(messages, { tokenBudget, density: meter.gauge?.density.ratio, fits: fits(limit, resultsFolded) })
+        tail = computeVerbatimRecentTail(messages, { tokenBudget, density: meter.gauge?.density.ratio, turnAsk, fits: fits(limit, resultsFolded) })
         break
       } catch {
         tail = undefined
@@ -115,7 +117,7 @@ export async function projectManualFold(
   const attachments = await assembleAttachments(snapshot, context, keep, 'compact_full', [...context.readFileState.entries()], { userContext: cacheSafeParams.userContext })
   const projectedResult = (rows: typeof attachments): FoldResult => ({
     boundaryMarker: marker,
-    summaryMessages: [summaryOf(keep)],
+    summaryMessages: [summaryOf(keep), ...turnAskRows(turnAsk, keep)],
     messagesToKeep: keep.length > 0 ? keep : undefined,
     attachments: rows,
     hookResults: [],

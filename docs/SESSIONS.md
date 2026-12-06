@@ -925,21 +925,24 @@ pruned (nothing, for a fold) and the context before and after. A cancelled
 or failed fold keeps the original context whole and says so.
 
 What a fold keeps word for word is a tail of the newest rounds, measured in
-tokens as Mercury counts the request for the model in use: 30,000 on a
-window of 1,000,000 tokens or more. A smaller window keeps less (about 23,900 at 400,000, 20,100 at 200,000 and 16,900 at
-100,000) and never more than a fifth of the window. The cut falls between
-rounds, so a tool call never parts from its result, and the newest round
-always stays, even when it alone is larger than the tail. When the tail would
-leave no room under the fold's threshold it is narrowed, and after that its
-largest tool results are replaced by a line that names the tool and the file.
-Everything older becomes the summary: one-line notes of what you want, what
-is still open, the files touched, what is true now after a correction and
-where the work stopped. An ask you still wait on stays in the summary until
-it is done. Your earlier messages are not carried word for word beside it,
+tokens as Mercury counts the request for the model in use: 30,000 on a window
+of 1,000,000 tokens or more. A smaller window keeps less (about 23,900 at
+400,000, 20,100 at 200,000 and 16,900 at 100,000) and never more than a fifth
+of the window. The cut falls between rounds, so a tool call never parts from
+its result, and the newest round always stays, even when it alone is larger
+than the tail. When the tail would leave no room under the fold's threshold it
+is narrowed, and after that its largest tool results are replaced by a line
+that names the tool and the file. Everything older becomes the summary:
+one-line notes of what you want, what is still open, the files touched, what
+is true now after a correction and where the work stopped. An ask you still
+wait on stays in the summary until it is done. When a fold falls in the middle
+of a turn and the tail does not reach back to the message that opened it, that
+one message is carried word for word after the summary and counts against the
+tail. Your earlier messages are not carried word for word beside the summary,
 and what the instruction files, skills and hooks say is left out, since they
 load again; the complete transcript stays on disk, and the summary names the
-folder. **Recent turns kept on compact** in `/config` (`compactTailTokens`
-in the global config) moves the 30,000 between 5,000 and 200,000 in steps of
+folder. **Recent turns kept on compact** in `/config` (`compactTailTokens` in
+the global config) moves the 30,000 between 5,000 and 200,000 in steps of
 5,000. While a conversation fits inside that tail, `/compact` has nothing to
 fold and says so; lower the setting to fold a smaller conversation.
 `MERCURY_COMPACT_KEEP_TAIL=0` keeps no tail.

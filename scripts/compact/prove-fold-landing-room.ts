@@ -124,7 +124,7 @@ try {
     const giantId = history.find(row => row.type === 'assistant' && Array.isArray(row.message.content) && row.message.content.some(block => block.type === 'tool_use' && String((block as { input?: { file_path?: string } }).input?.file_path).includes('giant')))
     const toolUseId = giantId !== undefined && giantId.type === 'assistant' && Array.isArray(giantId.message.content) ? String((giantId.message.content[0] as { id?: string }).id) : ''
     check('the replacement is registered on the live context so every later request and a resume read the placeholder, never the bytes', ctx.contentReplacementState.replacements.get(toolUseId) === folded[0] && ctx.contentReplacementState.seenIds.has(toolUseId), JSON.stringify([...ctx.contentReplacementState.replacements.keys()]))
-    check('the receipt says a large result was folded', wordsOf(result)[0] === 'last 1 round kept, 1 large result folded into the summary (the request budget)', wordsOf(result)[0])
+    check('the receipt says a large result was folded', wordsOf(result)[0] === `last 1 round and the turn's opening message kept, 1 large result folded into the summary (the request budget)`, wordsOf(result)[0])
     check("the folded Read's file leaves the read ledger: an edit needs a fresh read", ![...(ctx as unknown as { readFileState: Map<string, unknown> }).readFileState.keys()].some(path => path.includes('giant')))
   }
 
@@ -137,7 +137,7 @@ try {
     const post = result.truePostFoldTokenCount ?? Infinity
     const rounds = roundsOf(result)
     check(`the fold lands between the landing line and the threshold (${landing} ≤ ${post} < ${threshold}) with the newest round whole, nothing folded for nothing, and the reason no-room`, post >= landing && post < threshold && rounds.kept === 1 && (rounds.folded ?? 0) === 0 && rounds.reason === 'no-room' && keptResults(result).every(text => !text.startsWith(FOLDED_RESULT_KEY)), JSON.stringify({ post, landing, rounds }))
-    check('the receipt says it once', wordsOf(result)[0] === 'last 1 round kept whole (no room left for a turn)', wordsOf(result)[0])
+    check('the receipt says it once', wordsOf(result)[0] === `last 1 round and the turn's opening message kept whole (no room left for a turn)`, wordsOf(result)[0])
   }
 
   console.log('L5 the room is in the gauge\'s units: with a learned density ratio above 1 the landing line leaves room for the largest round AS THE GAUGE COUNTS IT')
@@ -181,7 +181,7 @@ try {
     const folded = result === undefined ? [] : keptResults(result).filter(text => text.startsWith(FOLDED_RESULT_KEY))
     check(`the fold lands between the line and the threshold (${landing} ≤ ${post} < ${threshold}) with the newest round kept, the giant result folded and the reason no-room`, refusal === '' && post >= landing && post < threshold && rounds?.kept === 1 && rounds?.folded === 1 && folded.length === 1 && rounds?.reason === 'no-room', `${refusal.slice(0, 120)} ${JSON.stringify({ post, landing, rounds, folded: folded.length })}`)
     check('the small result beside it rides whole (the folding stops at the threshold, largest first)', result !== undefined && keptResults(result).some(text => text.startsWith('small notes line')), JSON.stringify(result === undefined ? [] : keptResults(result).map(t => t.slice(0, 30))))
-    check('the receipt says it', result !== undefined && wordsOf(result)[0] === 'last 1 round kept, 1 large result folded into the summary (no room left for a turn)', result === undefined ? refusal.slice(0, 80) : wordsOf(result)[0])
+    check('the receipt says it', result !== undefined && wordsOf(result)[0] === `last 1 round and the turn's opening message kept, 1 large result folded into the summary (no room left for a turn)`, result === undefined ? refusal.slice(0, 80) : wordsOf(result)[0])
   }
 
   console.log('L4 the threshold law stands: fixed material over the threshold itself still refuses before any summary')

@@ -78,7 +78,7 @@ export type FoldMetadata = {
   ledger?: FoldLedger
   memory?: FoldMemoryEnvelope
   cacheEpoch?: FoldCacheEpoch
-  recentRounds?: { requested?: number; budget?: number; kept: number; tokens: number; reason: string; folded?: number }
+  recentRounds?: { requested?: number; budget?: number; kept: number; tokens: number; reason: string; folded?: number; turnAsk?: true }
   requestGauge?: Pick<RequestGaugeAnchor, 'key' | 'epoch' | 'fixed' | 'density'>
   preservedSegment?: {
     headUuid: UUID

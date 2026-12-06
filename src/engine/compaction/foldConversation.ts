@@ -38,6 +38,7 @@ import { foldBeforeHooks, foldAfterHooks } from './fold/hooks.js'
 import { notifyFoldError, restoreAfterFold, withEngineModel } from './fold/foldStatusAndRestore.js'
 import { summariseForFold, type FitsUnder } from './fold/foldSummary.js'
 import { chooseFoldTail, type TailSelector } from './fold/foldTail.js'
+import { turnAskInFlight, turnAskRows, type TurnAsk } from './fold/turnAsk.js'
 import { landFold } from './fold/foldLanding.js'
 import { composeFoldSummaryText, createFoldMeter } from './fold/foldMeasure.js'
 
@@ -140,6 +141,7 @@ function makeFitsUnder(params: {
   ledger: ReturnType<typeof buildFoldLedger>
   suppressFollowUpQuestions: boolean
   newestMessageFollows: boolean
+  turnAsk: TurnAsk | null
   beforeHookRows: Message[]
   count: (rows: Message[]) => number
 }): FitsUnder {
@@ -151,6 +153,7 @@ function makeFitsUnder(params: {
     ledger,
     suppressFollowUpQuestions,
     newestMessageFollows,
+    turnAsk,
     beforeHookRows,
     count,
   } = params
@@ -182,6 +185,7 @@ function makeFitsUnder(params: {
     const candidateRows: Message[] = [
       probeBoundary,
       candidateSummary,
+      ...turnAskRows(turnAsk, keep),
       ...candidateTail,
       ...beforeHookRows,
     ]
@@ -207,7 +211,8 @@ function buildBoundaryAndSummary(params: {
   ledger: ReturnType<typeof buildFoldLedger>
   suppressFollowUpQuestions: boolean
   newestMessageFollows: boolean
-}): { boundaryMarker: ReturnType<typeof createFoldBoundaryMessage>; summaryMessage: UserMessage } {
+  turnAsk: TurnAsk | null
+}): { boundaryMarker: ReturnType<typeof createFoldBoundaryMessage>; summaryMessages: UserMessage[] } {
   const {
     messages,
     boundaryTrigger,
@@ -226,6 +231,7 @@ function buildBoundaryAndSummary(params: {
     ledger,
     suppressFollowUpQuestions,
     newestMessageFollows,
+    turnAsk,
   } = params
   const anchorUuid = tailPrecedingUuid ?? messages[messages.length - 1]?.uuid
   const boundaryMarker = createFoldBoundaryMessage(
@@ -271,11 +277,12 @@ function buildBoundaryAndSummary(params: {
     isCompactSummary: true,
     isVisibleInTranscriptOnly: true,
   })
+  const summaryMessages = [summaryMessage, ...turnAskRows(turnAsk, messagesToKeep ?? [])]
   if (messagesToKeep !== undefined) {
-    annotateBoundaryWithPreservedSegment(boundaryMarker, summaryMessage.uuid, messagesToKeep)
+    annotateBoundaryWithPreservedSegment(boundaryMarker, summaryMessages.at(-1)!.uuid, messagesToKeep)
   }
-  annotateBoundaryWithWork(boundaryMarker, messages, messagesToKeep ?? [], summaryMessage.uuid)
-  return { boundaryMarker, summaryMessage }
+  annotateBoundaryWithWork(boundaryMarker, messages, messagesToKeep ?? [], summaryMessages.at(-1)!.uuid)
+  return { boundaryMarker, summaryMessages }
 }
 
 function checkFixedObligations(params: {
@@ -466,6 +473,7 @@ export async function foldConversation(
     })
 
     const newestMessageFollows = (cacheSafeParams.postFoldCarry ?? []).some((row: Message) => operatorTextOf(row) !== null)
+    const turnAsk = newestMessageFollows || !isMercuryFoldKeepTailEnabled() ? null : turnAskInFlight(messages)
     const fitsUnder = makeFitsUnder({
       messages,
       boundaryTrigger,
@@ -474,12 +482,13 @@ export async function foldConversation(
       ledger,
       suppressFollowUpQuestions,
       newestMessageFollows,
+      turnAsk,
       beforeHookRows,
       count: meter.count,
     })
 
     const tailBudget = getFoldTailTokenBudget(context.options.engineModel)
-    const selectTail: TailSelector = opts => computeVerbatimRecentTail(messages, { tokenBudget: tailBudget, density: gauge?.density.ratio, ...opts })
+    const selectTail: TailSelector = opts => computeVerbatimRecentTail(messages, { tokenBudget: tailBudget, density: gauge?.density.ratio, turnAsk, ...opts })
 
     const promptText = getFoldPrompt(effectiveInstructions, { runCapsulePresent: capsule !== null })
     const { splitRounds, response, rawSummary, proseSkipped, proseSkippedReceipt } = await summariseForFold({
@@ -550,7 +559,7 @@ export async function foldConversation(
     )
 
     const preCompactDiscoveredTools = [...extractDiscoveredToolNames(messages)].sort()
-    const { boundaryMarker, summaryMessage } = buildBoundaryAndSummary({
+    const { boundaryMarker, summaryMessages } = buildBoundaryAndSummary({
       messages,
       boundaryTrigger,
       preFoldTokenCount: preFoldTokenCount,
@@ -568,6 +577,7 @@ export async function foldConversation(
       ledger,
       suppressFollowUpQuestions,
       newestMessageFollows,
+      turnAsk,
     })
 
     const responseUsage = response?.message.usage
@@ -582,7 +592,7 @@ export async function foldConversation(
 
     const initialPartial: FoldResult = {
       boundaryMarker,
-      summaryMessages: [summaryMessage],
+      summaryMessages,
       ...(messagesToKeep !== undefined ? { messagesToKeep } : {}),
       attachments,
       hookResults: beforeHookRows,
@@ -615,6 +625,7 @@ export async function foldConversation(
       memoryText,
       suppressFollowUpQuestions,
       newestMessageFollows,
+      turnAsk,
       before: meter.before,
       landing,
       ceiling,
@@ -622,10 +633,14 @@ export async function foldConversation(
       foldTarget,
       splitRounds,
       selectTail,
-      tailTokens: keep => verbatimTailTokens(keep, gauge?.density.ratio),
+      tailTokens: keep => verbatimTailTokens([...turnAskRows(turnAsk, keep), ...keep], gauge?.density.ratio),
       landingCount: meter.count,
     })
     boundaryMarker.compactMetadata.ledger = withKeptLedgerRows(ledger, landed.messagesToKeep)
+    const rounds = boundaryMarker.compactMetadata.recentRounds
+    if (rounds !== undefined && turnAskRows(turnAsk, landed.messagesToKeep ?? []).length > 0) {
+      boundaryMarker.compactMetadata.recentRounds = { ...rounds, turnAsk: true }
+    }
 
     if (refoldInfo?.mustShrink && landed.truePostFoldTokenCount >= meter.before) {
       restoreReadState(context, ledgerBeforeFold, nestedMemoryBeforeFold)

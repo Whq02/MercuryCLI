@@ -84,8 +84,8 @@ try {
   check('the receipt\'s memory move equals the committed envelope', meta.memory?.state === 'committed' && receipt.memory?.state === 'committed' && receipt.memory.id === meta.memory.pointer.id && pendingRows(mnemeLibraryDir()).some(row => `pending:${row.ts}` === receipt.memory?.id), `${JSON.stringify(receipt.memory)}; ${hintBoundary}`)
   check('a fold prunes nothing and the receipt says so', receipt.prunedBodies === 0, hintReceiptRead)
   const words = foldReceiptWords(receipt)
-  check('the words name the kept rounds with their share of the tail, the memory move, nothing pruned and the before → after estimate, in that order, and nothing else',
-    words.length === 4 && words[0] === `last ${receipt.rounds!.kept} rounds kept whole (${formatTokens(receipt.rounds!.tokens)} of ${formatTokens(budget)} tokens)` && words[1] === `1 fact moved to memory [${receipt.memory!.id}]` && words[2] === 'nothing pruned' && words[3] === `${formatTokens(meta.preTokens)} → ${formatTokens(meta.postTokens!)} tokens (estimate)`, `${JSON.stringify(words)}; ${hintReceiptRead}`)
+  check('the words name the kept rounds and the opening message of the turn in flight with their share of the tail, the memory move, nothing pruned and the before → after estimate, in that order, and nothing else',
+    words.length === 4 && words[0] === `last ${receipt.rounds!.kept} rounds and the turn's opening message kept whole (${formatTokens(receipt.rounds!.tokens)} of ${formatTokens(budget)} tokens)` && words[1] === `1 fact moved to memory [${receipt.memory!.id}]` && words[2] === 'nothing pruned' && words[3] === `${formatTokens(meta.preTokens)} → ${formatTokens(meta.postTokens!)} tokens (estimate)`, `${JSON.stringify(words)}; ${hintReceiptRead}`)
   const landed = foldReceiptWords(foldReceipt(meta, { input: 57_900 }))
   check('once the first post-fold response lands, the after count reads the provider\'s input, not the estimate', landed[3] === `${formatTokens(meta.preTokens)} → ${formatTokens(57_900)} tokens (provider)`, `${landed[3]}; ${hintReceiptRead}`)
 
@@ -96,6 +96,8 @@ try {
   const over = foldReceiptWords(foldReceipt({ ...meta, recentRounds: { budget: 30_000, kept: 1, tokens: 41_200, reason: 'over-budget' } }))
   check('a newest round larger than the tail is kept and the words say by how much', over[0] === 'last 1 round kept whole (41.2k tokens, over the 30k tail)', `${over[0]}; ${hintReceiptRead}`)
   const none = foldReceiptWords(foldReceipt({ ...meta, recentRounds: { budget: 30_000, kept: 0, tokens: 0, reason: 'no-complete-tail' } }))
+  const asked = foldReceiptWords(foldReceipt({ ...meta, recentRounds: { budget: 30_000, kept: 0, tokens: 2_400, reason: 'no-complete-tail', turnAsk: true } }))
+  check('a carried opening message beside no kept round says both', asked[0] === `the turn's opening message kept whole, no recent rounds (no complete round)`, `${asked[0]}; ${hintReceiptRead}`)
   check('no kept rounds says so with the reason', none[0] === 'no recent rounds kept whole (no complete round)', `${none[0]}; ${hintReceiptRead}`)
   const off = foldReceiptWords(foldReceipt({ ...meta, memory: { ...meta.memory!, state: 'failed', reason: 'memory is off — nothing was stored' } as never }))
   check('memory off reads as nothing moved with the reason, never a claimed move', off[1] === 'nothing moved to memory (memory is off — nothing was stored)', `${off[1]}; ${hintReceiptRead}`)

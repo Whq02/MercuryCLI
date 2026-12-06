@@ -6,7 +6,7 @@ export type FoldReceipt = {
   before: number | null
   after: { tokens: number; source: 'estimate' } | null
   landing: { tokens: number; source: 'provider' } | null
-  rounds: { kept: number; requested: number | null; budget: number | null; tokens: number; reason: string; folded: number } | null
+  rounds: { kept: number; requested: number | null; budget: number | null; tokens: number; reason: string; folded: number; turnAsk: boolean } | null
   memory: { state: 'committed' | 'pending' | 'failed'; id: string | null; reason: string | null } | null
   prunedBodies: 0 | null
 }
@@ -27,7 +27,7 @@ export function foldReceipt(meta: FoldMetadata, landing?: { input: number } | nu
     before: typeof meta.preTokens === 'number' && meta.preTokens > 0 ? meta.preTokens : null,
     after: typeof meta.postTokens === 'number' && meta.postTokens >= 0 ? { tokens: meta.postTokens, source: 'estimate' } : null,
     landing: landing && landing.input > 0 ? { tokens: landing.input, source: 'provider' } : null,
-    rounds: meta.recentRounds ? { kept: meta.recentRounds.kept, requested: meta.recentRounds.requested ?? null, budget: meta.recentRounds.budget ?? null, tokens: meta.recentRounds.tokens, reason: meta.recentRounds.reason, folded: meta.recentRounds.folded ?? 0 } : null,
+    rounds: meta.recentRounds ? { kept: meta.recentRounds.kept, requested: meta.recentRounds.requested ?? null, budget: meta.recentRounds.budget ?? null, tokens: meta.recentRounds.tokens, reason: meta.recentRounds.reason, folded: meta.recentRounds.folded ?? 0, turnAsk: meta.recentRounds.turnAsk === true } : null,
     memory: meta.memory
       ? meta.memory.state === 'committed'
         ? { state: 'committed', id: meta.memory.pointer.id, reason: null }
@@ -39,14 +39,14 @@ export function foldReceipt(meta: FoldMetadata, landing?: { input: number } | nu
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`
 
-function roundWords({ kept, requested, budget, tokens, reason, folded }: NonNullable<FoldReceipt['rounds']>): string {
+function roundWords({ kept, requested, budget, tokens, reason, folded, turnAsk }: NonNullable<FoldReceipt['rounds']>): string {
   const why =
     budget !== null && reason === 'tail-budget' ? `${formatTokens(tokens)} of ${formatTokens(budget)} tokens`
     : budget !== null && reason === 'over-budget' ? `${formatTokens(tokens)} tokens, over the ${formatTokens(budget)} tail`
     : ROUND_REASONS[reason] ?? reason
-  if (kept === 0) return `no recent rounds kept whole (${why})`
+  if (kept === 0) return turnAsk ? `the turn's opening message kept whole, no recent rounds (${why})` : `no recent rounds kept whole (${why})`
   const whole = folded > 0 ? `kept, ${plural(folded, 'large result')} folded into the summary` : 'kept whole'
-  if (requested === null) return `last ${plural(kept, 'round')} ${whole} (${why})`
+  if (requested === null) return `last ${plural(kept, 'round')}${turnAsk ? ` and the turn's opening message` : ''} ${whole} (${why})`
   if (kept < requested) return `last ${kept} of ${requested} rounds ${whole} (${why})`
   return `last ${plural(kept, 'round')} ${whole}${reason === 'no-room' ? ` (${why})` : ''}`
 }

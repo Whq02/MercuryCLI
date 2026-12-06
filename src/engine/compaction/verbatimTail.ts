@@ -5,6 +5,7 @@ import { isEnvTruthy } from '../../platform/environment/envUtils.js'
 import { groupMessagesByApiRound } from './groupByApiRound.js'
 import { roughTokenCountEstimationForMessages } from '../../models/facts/tokenEstimation.js'
 import { stripThinkingFromIndex } from '../messages/apiFilters.js'
+import { turnAskRows, type TurnAsk } from './fold/turnAsk.js'
 
 export const MIN_HEAD_ROUNDS = 2
 export const LANDING_ROOM_FLOOR_TOKENS = 20_000
@@ -51,7 +52,7 @@ export function verbatimTailTokens(rows: readonly Message[], density = 1): numbe
 
 export function computeVerbatimRecentTail(
   messages: Message[],
-  opts: { tokenBudget: number; density?: number; maxRounds?: number; fits?: (keep: Message[]) => boolean },
+  opts: { tokenBudget: number; density?: number; maxRounds?: number; fits?: (keep: Message[]) => boolean; turnAsk?: TurnAsk | null },
 ): VerbatimTailResult | null {
   const budget = Math.max(0, opts.tokenBudget)
   const groups = groupMessagesByApiRound(messages)
@@ -59,18 +60,21 @@ export function computeVerbatimRecentTail(
   if (available <= 0) return null
   const carriedTokens = (rows: Message[]): number => verbatimTailTokens(rows, opts.density)
   const roundTokens = (fromEnd: number): number => carriedTokens(groups[groups.length - fromEnd]!.filter(preservable))
+  const ask = opts.turnAsk ?? null
+  const askRound = ask === null ? Infinity : groups.length - groups.findIndex(group => group.some(row => row.uuid === ask.opener.uuid))
+  const askTokens = ask === null ? 0 : carriedTokens([ask.row])
   let within = 1
   let tokens = roundTokens(1)
   for (let n = 2; n <= available; n++) {
     tokens += roundTokens(n)
-    if (tokens > budget) break
+    if (tokens + (n < askRound ? askTokens : 0) > budget) break
     within = n
   }
   for (let n = within; n >= 1; n--) {
     const keep = groups.slice(-n).flat().filter(preservable)
     if (!closedTail(keep)) throw new Error('The recent round is incomplete; the original context is kept.')
     if (opts.fits?.(keep) === false) continue
-    const estimatedTokens = carriedTokens(keep)
+    const estimatedTokens = carriedTokens([...turnAskRows(ask, keep), ...keep])
     const first = messages.findIndex(row => row.uuid === keep[0]?.uuid)
     const precedingUuid = messages.slice(0, first).filter(row => row.type !== 'progress').at(-1)?.uuid
     const reason = n < within ? 'request-budget' : estimatedTokens > budget ? 'over-budget' : within < available ? 'tail-budget' : 'available-rounds'
