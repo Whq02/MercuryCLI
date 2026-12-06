@@ -112,7 +112,7 @@ async function drive(cols: number, rows: number): Promise<void> {
   ]
   const sends = full ? journey : journey.slice(0, journey.findIndex(send => send.mark === 'sample') + 1)
   const total = 800
-  writeFileSync(cfgPath, JSON.stringify({ argv: [productNode(), dist, '--chat'], cwd: ROOT, cols, rows, sends, resizes: [], total, out }))
+  writeFileSync(cfgPath, JSON.stringify({ argv: [productNode(), dist, '--chat'], cwd: ROOT, cols, rows, sends, resizes: [], total, readyText: full ? ADMITTED : '1 sample', readySettleTicks: full ? 10 : 2, out }))
   const child = spawn(driver.python, [captureEngineEntry(driver, ROOT), cfgPath], {
     cwd: ROOT,
     env: childEnv(leg, { MERCURY_COMPUTER_USE: undefined, MERCURY_SAMPLES: '1', BROWSER: shim, PROOF_BROWSER_LOG: browserLog }),
