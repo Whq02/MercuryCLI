@@ -24,8 +24,10 @@ be read.
 
 Build, run and check as [AGENTS.md](AGENTS.md) says: `bun run setup` once
 (bun install plus the vendored packs), `bun run build.ts`, then the check
-nearest the change while iterating; `bun run verify` closes and its exit
-status is the verdict (the drive suites run apart through `scripts/run-drives.sh`). [BUILD-NOTES.md](BUILD-NOTES.md) covers the build itself.
+nearest the change while iterating, and every suite that
+`bun scripts/gate/suites-for-diff.ts <base> HEAD` names before you finish.
+`bun run verify` runs every suite but the drives and its exit status is the
+verdict (the drive suites run apart through `scripts/run-drives.sh`). [BUILD-NOTES.md](BUILD-NOTES.md) covers the build itself.
 
 ## Conventions
 

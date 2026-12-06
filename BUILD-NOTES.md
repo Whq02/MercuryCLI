@@ -416,7 +416,7 @@ the release workflow under `.github/workflows/`.
 
 The repository also carries the source-checkout launcher
 (`scripts/ops/launcher-mercury.sh`) and the runtime publisher
-(`scripts/ops/deploy-runtime.sh`) that `AGENTS.md` installs;
+(`scripts/ops/deploy-runtime.sh`);
 `docs/TERMINAL-RUNTIME.md` describes that runtime surface.
 
 ## TypeScript configuration
