@@ -5,7 +5,7 @@ import { KEY, mountOffscreen, settle, waitFor, type Mounted } from '../lib/setti
 import stringWidth from 'string-width'
 import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { ggufBytes, plainModelHeader, qwen4DraftHead, qwen4Header } from './fixtures/ggufFixture.mjs'
@@ -445,6 +445,7 @@ try {
     mkdirSync(stage, { recursive: true })
     writeFileSync(join(stage, 'llama-server'), `#!/bin/sh\necho "${LOADER}" >&2\nexit 127\n`)
     chmodSync(join(stage, 'llama-server'), 0o755)
+    utimesSync(join(stage, 'llama-server'), new Date('2026-01-02T03:04:05Z'), new Date('2026-01-02T03:04:05Z'))
     const archive = join(proofHome, 'unstartable/llama-b12977-bin-ubuntu-arm64.tar.gz')
     const packed = spawnSync('tar', ['-czf', archive, '-C', join(proofHome, 'unstartable'), 'llama-b12977'])
     expect(packed.status === 0, `tar could not pack the stand-in release: ${packed.stderr}`)
@@ -462,7 +463,7 @@ try {
       }, seam(port, { serverCommand: undefined, serverArgs: undefined, which: async () => undefined, release: { asset } }))
       const [, afterFetch, afterLook] = run.asks.filter(ask => ask.line === 'engine')
       const says = `llama-server does not start on this machine (${LOADER})`
-      expect(afterFetch?.words.includes(says) === true && !afterFetch.words.includes('name a llama-server instead'), `after the fetch the engine line says "${afterFetch?.words}"`)
+      expect(afterFetch?.words.includes(says) === true && !afterFetch.words.includes('name a llama-server instead'), `after the fetch the engine line says "${afterFetch?.words}"; the checklist ended ${run.done?.reason}: ${run.done?.words}`)
       expect(afterLook?.words.includes(says) === true && afterLook.words.includes(runtime) && !afterLook.words.includes('no llama.cpp on this machine'), `after looking again the engine line says "${afterLook?.words}"`)
     } finally {
       rmSync(join(proofHome, '.local'), { recursive: true, force: true })
@@ -494,6 +495,25 @@ try {
     const line = (await readSetupMachine(seam(await free(), { serverCommand: undefined, serverArgs: undefined, which: async () => floor }) as never)).line
     rmSync(floor, { force: true })
     expect(line.includes('llama.cpp 184f653 (PATH)') && !line.includes('llama.cpp b1 '), `the machine's line reads "${line}"`)
+  })
+
+  await point('53 · the list says "↵ fetches llama.cpp" only where ↵ offers that fetch: no llama.cpp found and a release for this machine; with a llama.cpp found that Mercury cannot check, or with no release for the machine, the row says "↵ works out what fits"', 'the state of ggufRow and the machine read in readSetupMachine (src/models/local-setup/setupList.ts)', async () => {
+    const { readSetupMachine, readSetupBank } = await import('../../src/models/local-setup/setupList.ts')
+    const { LLAMACPP_RELEASE_ASSETS } = await import('../../src/models/local-engine/server/identity.ts')
+    const unstated = join(tools, 'unstated/llama-server')
+    mkdirSync(join(unstated, '..'), { recursive: true })
+    writeFileSync(unstated, `#!/bin/sh\nif [ "$1" = --version ]; then echo "version: 2 (c37bd65)" >&2; exit 0; fi\nexec "${process.execPath}" "${standIn}" --stand-in-build 2 "$@"\n`)
+    chmodSync(unstated, 0o755)
+    const stateOf = async (over: Record<string, unknown>): Promise<string> => {
+      const io = seam(await free(), { serverCommand: undefined, serverArgs: undefined, ...over })
+      const rows = (await readSetupBank(await readSetupMachine(io as never), io as never)).rows
+      return rows.find(row => row.name.includes('Qwen4-35B-A3B'))?.state ?? 'no Qwen 4 row'
+    }
+    const asset = LLAMACPP_RELEASE_ASSETS['darwin-arm64-metal']!
+    const short = { needs: '2.38', has: '2.36', platform: 'linux', arch: 'arm64' }
+    const states = [await stateOf({ which: async () => unstated, release: { asset } }), await stateOf({ which: async () => undefined, release: { short } }), await stateOf({ which: async () => undefined, release: { asset } })]
+    rmSync(unstated, { force: true })
+    expect(states.join(' | ') === '↵ works out what fits | ↵ works out what fits | ↵ fetches llama.cpp, then works out what fits', `a llama.cpp found that cannot be checked, none found and no release, none found and a release: ${states.join(' | ')}`)
   })
 
   await point('11 · a llama-server the user names is checked with --version before it is remembered, then shown and forgettable', 'nameLlamaServer, namedLlamaServer and forgetLlamaServer in src/models/local-setup/llamaEngine.ts', async () => {
