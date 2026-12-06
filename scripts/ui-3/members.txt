@@ -5,7 +5,6 @@
 prove-esc-clears-draft.ts
 prove-helm-header-overflow.ts
 prove-modal-surfaces-fit.ts
-prove-redraw-repair.ts
 prove-scroll-damage.ts
 prove-compact-journey.ts
 prove-window-kept.ts

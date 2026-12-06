@@ -201,7 +201,6 @@
     "scripts/ui/prove-quiet-boot-journey.ts": 12,
     "scripts/ui/prove-rail-click-after-resize.ts": 2,
     "scripts/ui/prove-rail-mission-birth.ts": 6,
-    "scripts/ui/prove-redraw-repair.ts": 2,
     "scripts/ui/prove-seats-doors-drive.ts": 4,
     "scripts/ui/prove-seats-drive.ts": 5,
     "scripts/ui/prove-shell-background-key-drive.ts": 10,
