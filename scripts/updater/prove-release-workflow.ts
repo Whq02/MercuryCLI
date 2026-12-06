@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { parse } from 'yaml'
 
 const ROOT = join(import.meta.dir, '..', '..')
 let failures = 0
@@ -41,8 +42,48 @@ check('the four workflows pin exactly one bun version between them', allPins.len
 
 const release = readFileSync(join(ROOT, '.github', 'workflows', 'private-release.yml'), 'utf8')
 const suiteSteps = [...release.matchAll(/bash (scripts\/[A-Za-z0-9_-]+\/run-all\.sh)/g)].map(m => m[1]!)
-check('private-release verify job names at least the build + substrate suites', suiteSteps.includes('scripts/build/run-all.sh') && suiteSteps.includes('scripts/substrate/run-all.sh'), suiteSteps.join(', '))
+check('private-release names at least the build + substrate suites', suiteSteps.includes('scripts/build/run-all.sh') && suiteSteps.includes('scripts/substrate/run-all.sh'), suiteSteps.join(', '))
 check('every suite step in private-release resolves to a run-all.sh on disk', suiteSteps.every(s => existsSync(join(ROOT, s))), suiteSteps.filter(s => !existsSync(join(ROOT, s))).join(', '))
+type Step = { name?: string; uses?: string; with?: Record<string, unknown>; run?: string; env?: Record<string, string> }
+type Job = { needs?: string | string[]; if?: string; 'continue-on-error'?: boolean; outputs?: Record<string, string>; strategy?: { matrix?: { include?: Array<Record<string, string>> } }; steps?: Step[] }
+const graph = parse(release) as { jobs: Record<string, Job> }
+const needsOf = (job: string): string[] => [graph.jobs[job]?.needs ?? []].flat()
+const upstream = (job: string, seen = new Set<string>()): Set<string> => {
+  for (const need of needsOf(job)) if (!seen.has(need)) upstream(need, seen.add(need))
+  return seen
+}
+const CORE_SUITES = ['build', 'build-identity', 'identity', 'prompt', 'substrate']
+const runsSuite = (job: string, suite: string): boolean => (graph.jobs[job]?.steps ?? []).some(step => step.run?.includes(`bash scripts/${suite}/run-all.sh`) === true)
+const coreJobs = Object.keys(graph.jobs).filter(job => CORE_SUITES.some(suite => runsSuite(job, suite)))
+const coreJob = coreJobs[0] ?? ''
+check(
+  'the five core suites run in one job beside packaging: it needs verify, package does not wait for it, and the publish job needs it directly with no condition of its own',
+  coreJobs.length === 1 && CORE_SUITES.every(suite => runsSuite(coreJob, suite)) && coreJob !== 'verify' && upstream(coreJob).has('verify') && !upstream('package').has(coreJob) && needsOf('release').includes(coreJob) && graph.jobs.release?.if === undefined,
+  `jobs that run them: ${coreJobs.join(', ') || '(none)'}; package waits for ${[...upstream('package')].join(', ') || 'nothing'}; release needs ${needsOf('release').join(', ')}`,
+)
+const stepsRunning = (job: string, needle: string): Step[] => (graph.jobs[job]?.steps ?? []).filter(step => step.run?.includes(needle) === true)
+const runnersOf = (job: string): string => JSON.stringify((graph.jobs[job]?.strategy?.matrix?.include ?? []).map(row => `${row.target} on ${row.os}`).sort())
+const journeyJobs = Object.keys(graph.jobs).filter(job => job !== 'bridge-gate' && stepsRunning(job, 'scripts/updater/prove-update-journey.ts').length > 0)
+const journeyJob = journeyJobs[0] ?? ''
+const stampOf = (job: string): string | undefined => stepsRunning(job, 'bun run build.ts --target')[0]?.env?.MERCURY_BUILD_TIME
+check(
+  "the update journey runs in one job beside packaging, on each target's runner, on a bundle built with its package leg's build time; bridge-gate needs it and still runs the journey on the archive's bundle",
+  journeyJobs.length === 1 && upstream(journeyJob).has('verify') && !upstream(journeyJob).has('package') && runnersOf(journeyJob) === runnersOf('bridge-gate') && runnersOf(journeyJob) !== '[]' && graph.jobs.verify?.outputs?.build_time !== undefined && stampOf('package') === '${{ needs.verify.outputs.build_time }}' && stampOf(journeyJob) === stampOf('package') && needsOf('bridge-gate').includes(journeyJob) && stepsRunning('bridge-gate', 'scripts/updater/prove-update-journey.ts').some(step => step.run?.includes('MERCURY_JOURNEY_DIST=') === true),
+  `jobs that run it beside bridge-gate: ${journeyJobs.join(', ') || '(none)'}; package stamps ${stampOf('package') ?? 'nothing'}; bridge-gate needs ${needsOf('bridge-gate').join(', ')}`,
+)
+const probeJobs = Object.keys(graph.jobs).filter(job => (graph.jobs[job]?.steps ?? []).some(step => step.name === 'Read the legacy extractor on this runner'))
+const probeJob = probeJobs[0] ?? ''
+check(
+  'the legacy-extractor probe runs in one job of its own after package, unable to fail the run, and no job waits for it',
+  probeJobs.length === 1 && probeJob !== 'package' && upstream(probeJob).has('package') && graph.jobs[probeJob]?.['continue-on-error'] === true && Object.keys(graph.jobs).every(job => !upstream(job).has(probeJob)),
+  `jobs that hold it: ${probeJobs.join(', ') || '(none)'}; jobs that wait for it: ${Object.keys(graph.jobs).filter(job => upstream(job).has(probeJob)).join(', ') || 'none'}`,
+)
+const archiveUploads = Object.values(graph.jobs).flatMap(job => job.steps ?? []).filter(step => step.uses?.startsWith('actions/upload-artifact@') === true && String(step.with?.name ?? '').startsWith('mercury-'))
+check(
+  'every upload of a signed archive keeps its artifact three days, so an archive of a tree whose later job goes red does not stand for the repository default',
+  archiveUploads.length > 0 && archiveUploads.every(step => step.with?.['retention-days'] === 3),
+  archiveUploads.map(step => `${String(step.with?.name)}: ${String(step.with?.['retention-days'] ?? 'the repository default')}`).join('; ') || 'no mercury-* upload',
+)
 check('private-release runs the packager for each target it publishes', release.includes('node scripts/release/package.mjs --target ${{ matrix.target }}'))
 check('private-release runs the bridge gate (previous shipped reader consumes the candidate)', release.includes('scripts/updater/prove-release-bridge.ts'))
 check('private-release checks hosted-verdict eligibility through the gate ledger', release.includes('scripts/gate/ledger.ts check'))
