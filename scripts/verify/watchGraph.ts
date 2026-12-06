@@ -4,6 +4,7 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 
 import { dirname, isAbsolute, join, posix, relative, resolve } from 'node:path'
 import ts from 'typescript'
 import { calleeName, declarationOf, parseSource, slash, stringText, unwrap } from '../gate/sourceCensus.ts'
+import { BUNDLE_ENTRIES } from '../build/bundleEntries.ts'
 import { runnerLaunches } from '../lib/runnerLaunches.ts'
 import { factsOf, srcOf } from '../lib/sourceTextReads.ts'
 
@@ -510,7 +511,8 @@ function readWatchGraph(root: string, tracked: string[], named: Map<string, stri
   let edges = 0
   for (const facts of memo.values()) edges += facts.edges.length
   const targets = (rel: string): string[] => factsAt(rel).edges.map(e => e.to)
-  return { suites, targets, unread: unread.sort(), edges, files: { src: parsed.filter(f => f.startsWith('src/')).length, other: parsed.filter(f => !f.startsWith('src/')).length } }
+  const names = (rel: string): string[] => [...factsAt(rel).names, ...(named.get(rel) ?? [])].filter(name => tree.files.has(name))
+  return { suites, targets, names, unread: unread.sort(), edges, files: { src: parsed.filter(f => f.startsWith('src/')).length, other: parsed.filter(f => !f.startsWith('src/')).length } }
 }
 
 function walkedFiles(root: string): string[] {
@@ -620,14 +622,17 @@ function computedRead(root: string): ComputedRead {
   }
   for (const s of graph.suites) watch[s.suite] = [...new Set([...watch[s.suite]!, ...shared.get(s.folder)!])].sort()
   const built = new Set<string>()
-  const queue = ['build.ts', ...BUILT_ENTRIES].filter(file => graph.listed.includes(file))
+  const building = graph.listed.includes('build.ts')
+  const entries = building ? ['build.ts', ...Object.values(BUNDLE_ENTRIES)] : []
+  const unread = [...graph.unread, ...entries.filter(entry => !graph.listed.includes(entry)).map(entry => `${entry}: build.ts hands it to the bundler and it is no tracked file`)].sort()
+  const queue = entries.filter(entry => graph.listed.includes(entry))
   while (queue.length > 0) {
     const file = queue.pop()!
     if (built.has(file)) continue
     built.add(file)
-    queue.push(...graph.targets(file))
+    queue.push(...graph.targets(file), ...graph.names(file))
   }
-  const read = { watch, unread: graph.unread, deep, built: [...built].filter(file => !file.startsWith('src/')).sort() }
+  const read = { watch, unread, deep, built: [...built].filter(file => !file.startsWith('src/')).sort() }
   if (tree !== null) keepRead(store, tree, read)
   return read
 }

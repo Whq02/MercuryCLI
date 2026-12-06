@@ -3,6 +3,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSy
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
+import { BUNDLE_ENTRIES } from './scripts/build/bundleEntries.ts';
 
 const ROOT = import.meta.dir;
 const SRC = resolve(ROOT, 'src');
@@ -126,7 +127,7 @@ try {
 }
 
 const boardResult = await Bun.build({
-  entrypoints: [resolve(SRC, 'crew/board/implementation.ts')],
+  entrypoints: [resolve(ROOT, BUNDLE_ENTRIES.board)],
   outdir: OUT,
   naming: 'crew-board.mjs',
   target: 'node',
@@ -136,7 +137,7 @@ const boardResult = await Bun.build({
 if (!boardResult.success) throw new Error(`Crew board build failed: ${boardResult.logs.join('\n')}`);
 
 const guardResult = await Bun.build({
-  entrypoints: [resolve(SRC, 'boot/entrypoints/shellParentGuard.ts')],
+  entrypoints: [resolve(ROOT, BUNDLE_ENTRIES.guard)],
   outdir: OUT,
   naming: 'shell-parent-guard.mjs',
   target: 'node',
@@ -146,7 +147,7 @@ const guardResult = await Bun.build({
 if (!guardResult.success) throw new Error(`Shell parent guard build failed: ${guardResult.logs.join('\n')}`);
 
 const adapterResult = await Bun.build({
-  entrypoints: [resolve(SRC, 'boot/entrypoints/tensorfoldAdapter.ts')],
+  entrypoints: [resolve(ROOT, BUNDLE_ENTRIES.adapter)],
   outdir: OUT,
   naming: 'tensorfold-adapter.mjs',
   target: 'node',
@@ -161,7 +162,7 @@ const adapterResult = await Bun.build({
 if (!adapterResult.success) throw new Error(`TensorFold adapter build failed: ${adapterResult.logs.join('\n')}`);
 
 const result = await Bun.build({
-  entrypoints: [resolve(ROOT, 'src/boot/entrypoints/cli.tsx')],
+  entrypoints: [resolve(ROOT, BUNDLE_ENTRIES.cli)],
   outdir: OUT,
   naming: 'mercury.mjs',
   target: 'node',
@@ -1157,7 +1158,7 @@ const documentLibraries = await vendorDocumentLibraries(ROOT, OUT);
 
 {
   const verifier = await Bun.build({
-    entrypoints: [resolve(SRC, 'platform/update-channel/verifyArtifactStandalone.ts')],
+    entrypoints: [resolve(ROOT, BUNDLE_ENTRIES.verifier)],
     outdir: OUT,
     naming: 'verify-artifact.mjs',
     target: 'node',
