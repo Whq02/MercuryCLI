@@ -1,0 +1,84 @@
+import { execFile } from 'node:child_process'
+import { totalmem } from 'node:os'
+import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
+import { cpuModelWords } from '../local-engine/server/identity.js'
+
+const GIB = 1024 ** 3
+const ADMISSION_SHARE = 0.7
+export const METAL_WORKING_SET_SCRIPT = "ObjC.import('Metal'); var d = $.MTLCreateSystemDefaultDevice(); d ? String(d.recommendedMaxWorkingSetSize) + ' ' + d.name.js : ''"
+
+type AcceleratorUsableSource = 'metal' | 'wired-limit' | 'seventy-percent' | 'cuda'
+
+export type AcceleratorTruth = {
+  platform: NodeJS.Platform
+  ramBytes: number
+  usableBytes: number
+  usableSource: AcceleratorUsableSource
+  chip: string
+  gpu?: { name: string; memoryBytes: number }
+}
+
+export type AcceleratorIo = {
+  platform?: NodeJS.Platform
+  ramBytes?: number
+  run?: (file: string, args: string[]) => Promise<string | undefined>
+}
+
+export function runForOutput(file: string, args: string[]): Promise<string | undefined> {
+  return new Promise(resolve => {
+    try {
+      execFile(file, args, { encoding: 'utf8', timeout: 4_000, maxBuffer: 1 << 20, windowsHide: true, env: subprocessEnv() }, (error, stdout) => resolve(error ? undefined : String(stdout)))
+    } catch {
+      resolve(undefined)
+    }
+  })
+}
+
+const positive = (value: unknown): number | undefined => {
+  const n = Number(value)
+  return Number.isFinite(n) && n > 0 ? n : undefined
+}
+
+function parseMetalWorkingSet(text: string | undefined): { bytes: number; name: string } | undefined {
+  const match = /^\s*(\d+)\s*(.*?)\s*$/s.exec(text ?? '')
+  if (!match) return undefined
+  const bytes = positive(match[1])
+  return bytes === undefined ? undefined : { bytes, name: match[2] ?? '' }
+}
+
+function parseNvidiaSmiLine(text: string | undefined): { name: string; memoryBytes: number } | undefined {
+  const line = (text ?? '').split('\n').map(row => row.trim()).find(row => row !== '')
+  if (line === undefined) return undefined
+  const [name, mib] = line.split(',').map(cell => cell.trim())
+  const memory = positive(mib)
+  if (!name || memory === undefined) return undefined
+  return { name, memoryBytes: Math.round(memory * 1024 * 1024) }
+}
+
+function cudaReserveBytes(cardBytes: number): number {
+  return Math.max(GIB, Math.round(cardBytes / 32))
+}
+
+export async function readAcceleratorTruth(io: AcceleratorIo = {}): Promise<AcceleratorTruth> {
+  const platform = io.platform ?? process.platform
+  const ramBytes = io.ramBytes ?? totalmem()
+  const run = io.run ?? runForOutput
+  const seventy = { usableBytes: Math.round(ramBytes * ADMISSION_SHARE), usableSource: 'seventy-percent' as const }
+  if (platform === 'darwin') {
+    const wiredText = (await run('sysctl', ['-n', 'iogpu.wired_limit_mb']))?.trim()
+    const wired = wiredText !== undefined && /^\d+$/.test(wiredText) ? Number(wiredText) : undefined
+    const brand = (await run('sysctl', ['-n', 'machdep.cpu.brand_string']))?.trim()
+    const metal = parseMetalWorkingSet(await run('osascript', ['-l', 'JavaScript', '-e', METAL_WORKING_SET_SCRIPT]))
+    const chip = metal?.name || brand || 'Apple silicon'
+    const base = { platform, ramBytes, chip }
+    if (metal !== undefined) return { ...base, usableBytes: metal.bytes, usableSource: 'metal' }
+    if (wired !== undefined && wired > 0) return { ...base, usableBytes: Math.round(wired * 1024 * 1024), usableSource: 'wired-limit' }
+    return { ...base, ...seventy }
+  }
+  if (platform === 'linux') {
+    const card = parseNvidiaSmiLine(await run('nvidia-smi', ['--query-gpu=name,memory.total', '--format=csv,noheader,nounits']))
+    if (card !== undefined) return { platform, ramBytes, chip: card.name, gpu: card, usableBytes: card.memoryBytes - cudaReserveBytes(card.memoryBytes), usableSource: 'cuda' }
+    return { platform, ramBytes, chip: 'no NVIDIA GPU found', ...seventy }
+  }
+  return { platform, ramBytes, chip: platform === 'win32' ? (cpuModelWords() ?? 'Windows') : platform, ...seventy }
+}

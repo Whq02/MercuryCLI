@@ -56,7 +56,6 @@ import jev from '../jev/index.js'
 import localsetup from '../localsetup/index.js'
 import imagesetup from '../imagesetup/index.js'
 import llmhost from '../llmhost/index.js'
-import tensorfold from '../tensorfold/index.js'
 import copyedit from '../copyedit/index.js'
 import defaultprovider from '../defaultprovider/index.js'
 import vim from '../vim/index.js'
@@ -178,7 +177,6 @@ const COMMANDS = memoize((): Command[] => [
   localsetup,
   imagesetup,
   llmhost,
-  tensorfold,
   copyedit,
   defaultprovider,
   vim,

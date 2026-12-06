@@ -461,21 +461,17 @@ export function unresolvedDefaultRow(): string | null {
   return decision.source === 'keyless' && decision.considered.length > 0 ? decision.row : null
 }
 
-export async function tensorFoldHealthChecks(): Promise<CheckSpec[]> {
-  let rows: import('../../models/roads/local/tensorfoldHealth.js').TensorFoldHealthChecks
-  let labels: typeof import('../../models/roads/local/tensorfoldHealth.js')
+export async function helperModelHealthChecks(): Promise<CheckSpec[]> {
+  let label: string
+  let row: Awaited<ReturnType<typeof import('../../models/roads/local/helperModel.js').readHelperHealth>>
   try {
-    labels = await import('../../models/roads/local/tensorfoldHealth.js')
-    rows = await labels.readTensorFoldHealth()
+    const helper = await import('../../models/roads/local/helperModel.js')
+    label = helper.HELPER_HEALTH_LABEL
+    row = await helper.readHelperHealth()
   } catch (error) {
-    return [{ id: 'tensorfold', label: 'TensorFold', run: () => { throw error } }]
+    return [{ id: 'helper-model', label: 'Helper model', run: () => { throw error } }]
   }
-  const specs: CheckSpec[] = []
-  const { tensorfold, support, helper } = rows
-  if (tensorfold !== undefined) specs.push({ id: 'tensorfold', label: labels.TENSORFOLD_HEALTH_LABEL, run: () => tensorfold })
-  if (support !== undefined) specs.push({ id: 'tensorfold-support', label: labels.TENSORFOLD_SUPPORT_LABEL, run: () => ({ status: 'info' as const, evidence: support }) })
-  if (helper !== undefined) specs.push({ id: 'helper-model', label: labels.HELPER_HEALTH_LABEL, run: () => helper })
-  return specs
+  return row === undefined ? [] : [{ id: 'helper-model', label, run: () => row }]
 }
 
 export function ocrReadinessCheck(reads?: Parameters<typeof import('../../tools/kit/ocr.js').resolveOcrEngine>[0]): CheckSpec {

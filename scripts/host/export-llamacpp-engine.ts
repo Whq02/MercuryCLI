@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { registerGeneratedAsset, registerOnlyRequested } from '../lib/generated-assets-map.mjs'
 import { LLAMACPP_ENGINE_IMAGE, LLAMACPP_ENGINE_SHA } from '../../src/models/hosting/recipes.ts'
-import { LLAMACPP_RELEASE } from '../../src/models/tensorfold/adapter/identity.ts'
+import { LLAMACPP_RELEASE } from '../../src/models/local-engine/server/identity.ts'
 
 const root = resolve(import.meta.dir, '../..')
 const ASSET = 'assets/host/llamacpp-engine.json'
@@ -19,7 +19,7 @@ const ROW = {
   assets: ASSET,
   generator: 'bun scripts/host/export-llamacpp-engine.ts',
   check: 'bun scripts/host/export-llamacpp-engine.ts --check',
-  sources: 'src/models/tensorfold/adapter/identity.ts src/models/hosting/recipes.ts ' + DOCKERFILE + ' ' + WORKFLOW + ' scripts/host/export-llamacpp-engine.ts',
+  sources: 'src/models/local-engine/server/identity.ts src/models/hosting/recipes.ts ' + DOCKERFILE + ' ' + WORKFLOW + ' scripts/host/export-llamacpp-engine.ts',
   build: true,
 }
 if (registerOnlyRequested(ROW)) process.exit(0)
@@ -295,7 +295,7 @@ async function reviewUpstream(ref: string): Promise<void> {
   console.log('llamacpp-engine: pre-tokenizers +' + added(next.preTokenizers, current.preTokenizers).length + ' −' + added(current.preTokenizers, next.preTokenizers).length + (added(next.preTokenizers, current.preTokenizers).length ? ' (' + added(next.preTokenizers, current.preTokenizers).join(', ') + ')' : ''))
   console.log('llamacpp-engine: tensor names +' + added(next.tensors, current.tensors).length + ' −' + added(current.tensors, next.tensors).length + (added(next.tensors, current.tensors).length ? ' (' + added(next.tensors, current.tensors).join(', ') + ')' : ''))
   console.log('llamacpp-engine: tensor types +' + added(typesOf(next), typesOf(current)).length + ' −' + added(typesOf(current), typesOf(next)).length + (added(typesOf(next), typesOf(current)).length ? ' (' + added(typesOf(next), typesOf(current)).join(', ') + ')' : '') + ' · GGML_TYPE_COUNT ' + current.typeCount + ' → ' + next.typeCount)
-  console.log('llamacpp-engine: to move the pin: bun scripts/host/export-llamacpp-engine.ts --sha ' + commit.sha + ' --build <its release build> · set LLAMACPP_RELEASE and LLAMACPP_RELEASE_ASSETS in src/models/tensorfold/adapter/identity.ts and record that release as bun scripts/host/prove-llamacpp-release-pin.ts says, ARG LLAMA_CPP_SHA in ' + DOCKERFILE + ' and the upstream_sha default/fallback in ' + WORKFLOW + ' · publish the engine image at that commit · set LLAMACPP_ENGINE_IMAGE to its digest · bun scripts/host/export-llamacpp-engine.ts --image · --check')
+  console.log('llamacpp-engine: to move the pin: bun scripts/host/export-llamacpp-engine.ts --sha ' + commit.sha + ' --build <its release build> · set LLAMACPP_RELEASE and LLAMACPP_RELEASE_ASSETS in src/models/local-engine/server/identity.ts and record that release as bun scripts/host/prove-llamacpp-release-pin.ts says, ARG LLAMA_CPP_SHA in ' + DOCKERFILE + ' and the upstream_sha default/fallback in ' + WORKFLOW + ' · publish the engine image at that commit · set LLAMACPP_ENGINE_IMAGE to its digest · bun scripts/host/export-llamacpp-engine.ts --image · --check')
 }
 
 if (import.meta.main) {

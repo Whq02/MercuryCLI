@@ -1,7 +1,7 @@
 import { boxFacts } from '../../../../models/hosting/boxes.js'
 import { hostRunner, inspectBoxMachine } from '../../../../models/hosting/ssh.js'
 import { gibWords } from '../../../../models/local-server/localServerMemory.js'
-import { readTensorFoldMachineTruth, type MachineIo } from '../../../../models/tensorfold/fit.js'
+import { readAcceleratorTruth, type AcceleratorIo } from '../../../../models/local-server/acceleratorTruth.js'
 import { passedOver } from '../../../../platform/errors/passedOver.js'
 import { hostOsFamily } from '../../../../platform/host-os/programs.js'
 import type { CopyeditEngineRow } from '../../engine.js'
@@ -24,7 +24,7 @@ export interface CopyeditFit {
   sentence: string
 }
 
-type CopyeditMachineIo = MachineIo & { adapters?: (signal: AbortSignal) => Promise<string> }
+type CopyeditMachineIo = AcceleratorIo & { adapters?: (signal: AbortSignal) => Promise<string> }
 
 async function windowsGpuBytes(io: CopyeditMachineIo): Promise<number | undefined> {
   try {
@@ -39,7 +39,7 @@ async function windowsGpuBytes(io: CopyeditMachineIo): Promise<number | undefine
 }
 
 export async function readCopyeditMachine(io: CopyeditMachineIo = {}): Promise<CopyeditMachine> {
-  const truth = await readTensorFoldMachineTruth(io)
+  const truth = await readAcceleratorTruth(io)
   const family = hostOsFamily(truth.platform)
   const gpuBytes = family === 'darwin' ? truth.usableBytes : truth.gpu !== undefined ? truth.gpu.memoryBytes : family === 'windows' ? await windowsGpuBytes(io) : undefined
   return { ramBytes: truth.ramBytes, usableBytes: truth.usableBytes, ...(gpuBytes !== undefined ? { gpuBytes } : {}) }

@@ -16,7 +16,7 @@ function probeUrl(target: { kind: LocalServerKind; root: string }): string {
     case 'lmstudio':
       return `GET ${target.root}/api/v1/models`
     case 'vllm':
-    case 'tensorfold':
+    case 'mercury':
       return `GET ${target.root}/v1/models`
     case 'llamacpp':
       return `GET ${target.root}/props`

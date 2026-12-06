@@ -154,7 +154,7 @@ export class ModalClient implements HostVendor {
   }
   rateLimitPolicy(): string { return 'Modal is driven through its own command-line tool; Mercury retries reads on the screen and never sends a deploy twice.' }
   shapes(): readonly HostOffer[] { return this.lastShapes }
-  offersNote(): string { return 'Modal: GPU list prices of 4 Dec 2026, billed by the second, + CPU and memory as used · sleeps after ' + IDLE_MINUTES + ' min idle · $0 asleep. Not offered here: B300 (it needs CUDA 13.1 and these recipes build on 13.0), B200 and RTX PRO 6000 (no Modal page states their memory), recipes for several machines, TensorFold recipes (their setup needs SSH), and GB300, GB10, RTX 5090, 4090, 3090 and A6000, which Modal does not sell.' }
+  offersNote(): string { return 'Modal: GPU list prices of 4 Dec 2026, billed by the second, + CPU and memory as used · sleeps after ' + IDLE_MINUTES + ' min idle · $0 asleep. Not offered here: B300 (it needs CUDA 13.1 and these recipes build on 13.0), B200 and RTX PRO 6000 (no Modal page states their memory), recipes for several machines, and GB300, GB10, RTX 5090, 4090, 3090 and A6000, which Modal does not sell.' }
   private scrub(text: string): string { return [this.id, this.secret, ...this.secrets].filter(Boolean).reduce((value, secret) => value.split(secret).join('[redacted]'), text) }
   private env(): Record<string, string | undefined> {
     const env: Record<string, string | undefined> = Object.fromEntries(Object.keys(hostEnv()).filter(name => /^modal_/i.test(name)).map(name => [name, undefined]))
@@ -198,7 +198,7 @@ export class ModalClient implements HostVendor {
   private search(recipes: readonly HostRecipe[]): HostOffer[] {
     return recipes.flatMap(recipe => {
       const gpu = GPUS[recipe.gpu]
-      if (!gpu || recipe.engine === 'tensorfold' || (recipe.nodes ?? 1) !== 1 || recipe.count > 8 || !recipeFits(recipe, 'NVIDIA ' + recipe.gpu, gpu.memoryGb, recipe.count)) return []
+      if (!gpu || (recipe.nodes ?? 1) !== 1 || recipe.count > 8 || !recipeFits(recipe, 'NVIDIA ' + recipe.gpu, gpu.memoryGb, recipe.count)) return []
       const offer: HostOffer = { recipe, gpuId: 'NVIDIA ' + recipe.gpu, price: gpu.perSecond * 3600 * recipe.count }
       this.placements.set(offer, JSON.stringify(offer))
       return [offer]

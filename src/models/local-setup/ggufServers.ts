@@ -7,7 +7,7 @@ import { logError } from '../../platform/logs/errorLog.js'
 import type { LocalServerKind } from '../roads/local/localDiscovery.js'
 
 interface RememberedServer { root: string; kind: LocalServerKind; cwd?: string; name?: string; typed?: true }
-const KINDS: readonly LocalServerKind[] = ['ollama', 'lmstudio', 'vllm', 'llamacpp', 'tensorfold', 'openai-compatible']
+const KINDS: readonly LocalServerKind[] = ['ollama', 'lmstudio', 'vllm', 'llamacpp', 'mercury', 'openai-compatible']
 const registry = (): string => join(getMercuryHome(), 'local-setup', 'gguf-servers.json')
 const loopbackRoot = (root: string): boolean => /^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(root) && Number(new URL(root).port) > 0
 const typedRoot = (root: string): boolean => {

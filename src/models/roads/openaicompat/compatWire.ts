@@ -142,14 +142,14 @@ export function buildHuggingfaceExtras(args: LaneExtrasArgs): Record<string, unk
   return buildCompatSlotExtras(args)
 }
 
-export type LocalServerKind = 'ollama' | 'lmstudio' | 'vllm' | 'llamacpp' | 'tensorfold' | 'openai-compatible'
+export type LocalServerKind = 'ollama' | 'lmstudio' | 'vllm' | 'llamacpp' | 'mercury' | 'openai-compatible'
 
 export const LOCAL_SERVER_EFFORTS: Readonly<Record<LocalServerKind | 'sglang', readonly string[]>> = {
   ollama: ['none', 'low', 'medium', 'high', 'max'],
   vllm: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
   sglang: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
   llamacpp: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
-  tensorfold: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+  mercury: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
   lmstudio: [],
   'openai-compatible': [],
 }
@@ -160,7 +160,7 @@ export const LOCAL_SERVER_STATES_THINKING: Readonly<Record<LocalServerKind | 'sg
   vllm: false,
   sglang: false,
   llamacpp: true,
-  tensorfold: true,
+  mercury: true,
   'openai-compatible': false,
 }
 
@@ -175,50 +175,45 @@ export function localThinkingOffWireEffort(server: LocalServerKind | 'sglang'): 
   return server === 'llamacpp' ? LLAMACPP_OFF_EFFORT : thinkingOffWireEffort(LOCAL_SERVER_EFFORTS[server])
 }
 
-export const TENSORFOLD_DIAL: readonly string[] = ['low', 'medium', 'high', 'xhigh', 'max']
+export const MERCURY_ENGINE_DIAL: readonly string[] = ['low', 'medium', 'high', 'xhigh', 'max']
 
-export const TENSORFOLD_THINKING_OFF_LEVELS: readonly string[] = ['none', 'minimal', 'low']
+const MERCURY_ENGINE_THINKING_OFF_LEVELS: readonly string[] = ['none', 'minimal', 'low']
 
-export const TENSORFOLD_THINKING_BUDGETS: Readonly<Record<string, number>> = {
+const MERCURY_ENGINE_THINKING_BUDGETS: Readonly<Record<string, number>> = {
   medium: 4096,
   high: 16384,
   xhigh: 32768,
   max: 65536,
 }
 
-export const TENSORFOLD_ANSWER_RESERVE = 2048
+const MERCURY_ENGINE_ANSWER_RESERVE = 2048
 
-export function tensorFoldThinkingBudget(asked: string, maxOutputTokens: number | undefined): number | undefined {
-  const budget = TENSORFOLD_THINKING_BUDGETS[asked]
+function mercuryEngineThinkingBudget(asked: string, maxOutputTokens: number | undefined): number | undefined {
+  const budget = MERCURY_ENGINE_THINKING_BUDGETS[asked]
   if (budget === undefined) return undefined
   if (maxOutputTokens === undefined) return budget
-  const room = maxOutputTokens - TENSORFOLD_ANSWER_RESERVE
+  const room = maxOutputTokens - MERCURY_ENGINE_ANSWER_RESERVE
   return room > 0 ? Math.min(budget, room) : undefined
 }
 
-const TENSORFOLD_OFF_EFFORT = 'none'
+const MERCURY_ENGINE_OFF = { reasoning_effort: 'none' }
 
-export function tensorFoldRefusesEffort(wireEffort: string, thinkingSwitch: boolean | undefined): boolean {
-  return thinkingSwitch === false && wireEffort === TENSORFOLD_OFF_EFFORT
-}
-
-export function tensorFoldEffortWire(args: { effortValue: string | undefined; thinkingEnabled: boolean; maxOutputTokensOverride?: number | undefined; thinkingSwitch?: boolean }): { reasoning_effort: string; thinking_budget?: number } | undefined {
-  const off = args.thinkingSwitch === false ? undefined : { reasoning_effort: TENSORFOLD_OFF_EFFORT }
-  if (!args.thinkingEnabled) return off
+export function mercuryEngineEffortWire(args: { effortValue: string | undefined; thinkingEnabled: boolean; maxOutputTokensOverride?: number | undefined }): { reasoning_effort: string; thinking_budget?: number } | undefined {
+  if (!args.thinkingEnabled) return MERCURY_ENGINE_OFF
   const asked = args.effortValue
   if (asked === undefined) return undefined
-  if (TENSORFOLD_THINKING_OFF_LEVELS.includes(asked)) return off
-  const wire = LOCAL_SERVER_EFFORTS.tensorfold.includes(asked) ? asked : nearestSupportedWireEffort(asked, LOCAL_SERVER_EFFORTS.tensorfold)
+  if (MERCURY_ENGINE_THINKING_OFF_LEVELS.includes(asked)) return MERCURY_ENGINE_OFF
+  const wire = LOCAL_SERVER_EFFORTS.mercury.includes(asked) ? asked : nearestSupportedWireEffort(asked, LOCAL_SERVER_EFFORTS.mercury)
   if (wire === undefined) return undefined
-  const budget = tensorFoldThinkingBudget(asked, args.maxOutputTokensOverride)
+  const budget = mercuryEngineThinkingBudget(asked, args.maxOutputTokensOverride)
   return { reasoning_effort: wire, ...(budget !== undefined ? { thinking_budget: budget } : {}) }
 }
 
 export function buildLocalExtras(
-  args: LaneExtrasArgs & { server: LocalServerKind | 'sglang'; acceptsEffort: boolean; idSlot?: number; thinkingSwitch?: boolean; vocabulary?: readonly string[] },
+  args: LaneExtrasArgs & { server: LocalServerKind | 'sglang'; acceptsEffort: boolean; idSlot?: number; vocabulary?: readonly string[] },
 ): Record<string, unknown> {
-  if (args.server === 'tensorfold') {
-    const effort = args.acceptsEffort ? tensorFoldEffortWire(args) : undefined
+  if (args.server === 'mercury') {
+    const effort = args.acceptsEffort ? mercuryEngineEffortWire(args) : undefined
     return {
       stream_options: { include_usage: true },
       ...(effort ?? {}),

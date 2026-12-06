@@ -15,7 +15,6 @@ import { type JevSessionFacts, jevSessionAbsenceWords, jevSessionFacts, jevSessi
 import { readJevSettings } from '../../../models/jev/jevSetting.js'
 import { JEV_STATUS_HEADWORDS } from '../../../models/jev/jevStatus.js'
 import { useCatalogueEpoch } from '../../model-picker/useCatalogueEpoch.js'
-import { tensorFoldServing, tensorFoldServingLine } from '../../../models/roads/local/tensorfoldUsage.js'
 import { hostRentalUsage } from '../../../models/hosting/costs.js'
 import { compatModelEndpoint, resolveCompatAccount } from '../../../models/roads/openaicompat/compatAccounts.js'
 import { usePopupMarker } from '../../overlays/popupFormContext.js'
@@ -115,12 +114,6 @@ export type UsageCompactReads = {
   anthropicPools: () => UsageWindowView[]
   openaiWindows: () => UsageWindowView[]
   jev: () => string | undefined
-  tensorFold?: () => string | undefined
-}
-
-function liveTensorFoldLine(): string | undefined {
-  const serving = tensorFoldServing(focusedSessionModelFacts()?.effective ?? getEngineModel())
-  return serving === undefined ? undefined : tensorFoldServingLine(serving)
 }
 
 function compactWindowLine(w: UsageWindowView, title: string): string | undefined {
@@ -152,10 +145,6 @@ export function usageCompactLines(
     const identity = endpoint ? resolveCompatAccount(hostEnv(), endpoint.name)?.label ?? reads.identity(section.id) : reads.identity(section.id)
     lines.push({ text: `${section.title} · ${identity}`, heading: true })
     if (!section.family.credentialed) continue
-    if (section.id === 'local') {
-      const tensorFold = (reads.tensorFold ?? liveTensorFoldLine)()
-      if (tensorFold !== undefined) lines.push({ text: `  ${tensorFold}`, heading: false })
-    }
     const usage = reads.usage(section.id)
     const windows: string[] = []
     if (section.id === 'anthropic') {

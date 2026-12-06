@@ -6,8 +6,8 @@ import type { MercuryRecord } from '../../sessions/fabric/record.js'
 import { sessionModelOfEntry, servedModelOfAssistantRow, billingSafeRetainedForm } from '../../models/catalogue/retainedModel.js'
 import { getProjectDir } from '../../sessions/transcripts/paths.js'
 import { scanTranscriptLinesBackward } from '../../sessions/transcripts/transcriptReader.js'
-import { rememberedTensorFoldRepos } from '../../models/roads/local/tensorfoldHosts.js'
-import { tensorFoldShortName } from '../../models/tensorfold/starting.js'
+import { rememberedEngineRepos } from '../../models/local-engine/remembered.js'
+import { engineCheckpointOf } from '../../models/local-engine/server/models.js'
 import { canonicalWorkspaceId } from './admission.js'
 import { readSessionWorkers } from './store.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -83,6 +83,6 @@ export async function modelRefusalWords(refusal: { reason: string; action?: stri
 
 export function localModelNotServedNote(id: string): string {
   const wire = localWireId(id).toLowerCase()
-  const servedHere = rememberedTensorFoldRepos().some(repo => tensorFoldShortName(repo).toLowerCase() === wire)
-  return `${id} is not being served — ${servedHere ? '/tensorfold serves it again' : 'start a local server, or set MERCURY_LOCAL_BASE_URL'} · /model chooses another`
+  const servedHere = rememberedEngineRepos().some(repo => engineCheckpointOf(repo)?.shortName === wire)
+  return `${id} is not being served — ${servedHere ? '/model serves it again' : 'start a local server, or set MERCURY_LOCAL_BASE_URL'} · /model chooses another`
 }

@@ -6,7 +6,6 @@ import {
   type CompatCompletedToolCall,
   type CompatFault,
   type CompatFinishReason,
-  type CompatRuntimeReading,
   type CompatUsage,
 } from '../compatChatClient.js'
 import type { AssistantMessage } from '../../../../engine/message-shapes/message.js'
@@ -119,20 +118,17 @@ type CompatUsageFacts = {
   finish: CompatAttemptFinish | undefined
   fault: CompatFault | undefined
   usageSeen: CompatUsage | undefined
-  runtimeSeen: CompatRuntimeReading | undefined
-  served: string | undefined
   accepted: Array<{ call: CompatCompletedToolCall; input: Record<string, unknown> }>
   answered: Set<CompatCompletedToolCall>
 }
 
 export function settleCompatUsage(ctx: CompatAttemptCtx, settleUsage: (faultCode?: string) => typeof EMPTY_USAGE, facts: CompatUsageFacts) {
   const { profile, options } = ctx
-  const { finish, fault, usageSeen, runtimeSeen, served, accepted, answered } = facts
+  const { finish, fault, usageSeen, accepted, answered } = facts
   const mappedFinish = FINISH_TO_STOP[finish?.reason ?? 'stop'] ?? 'end_turn'
   const stopReason =
     accepted.length > 0 || answered.size > 0 ? 'tool_use' : mappedFinish === 'tool_use' ? 'end_turn' : mappedFinish
   const finalUsage = settleUsage(fault?.code)
-  if (usageSeen !== undefined || runtimeSeen !== undefined) profile.noteRuntime?.({ runtime: runtimeSeen, usage: usageSeen, served })
   if (usageSeen) {
     void checkResponseForCacheBreak(
       options.querySource,

@@ -197,7 +197,7 @@ export function localWindowApplication(record: Pick<LocalModelRecord, 'server'>)
       return 'load'
     case 'vllm':
     case 'llamacpp':
-    case 'tensorfold':
+    case 'mercury':
       return 'server-start'
     case 'openai-compatible':
       return 'none'

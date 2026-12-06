@@ -19,8 +19,6 @@ import { getHuggingfaceAvailability } from '../../../models/roads/huggingface/hu
 import { getCachedLocalDiscovery } from '../../../models/roads/local/localDiscovery.js'
 import { resolveLocalAccount } from '../../../models/roads/local/localAccounts.js'
 import { localServerName } from '../../../models/roads/local/localCatalogue.js'
-import { TENSORFOLD_USAGE_SLOT, tensorFoldServing, tensorFoldServingLine, tensorFoldUsageLines } from '../../../models/roads/local/tensorfoldUsage.js'
-import { localServerKind } from '../../../models/roads/localPromptProfile.js'
 import { hostRentalUsage } from '../../../models/hosting/costs.js'
 import { formatDuration } from '../../../platform/text/format.js'
 import { geminiStoredSourcesNote, liveGeminiStoredSourceFacts } from '../../../models/roads/gemini/geminiLogin.js'
@@ -298,9 +296,6 @@ function LocalUsageSection(): React.ReactNode {
   const account = resolveLocalAccount()
   const snapshot = getCachedLocalDiscovery()
   const spend = providerSessionSpend('local')
-  const served = useFocusedServedModel()
-  const tensorFold = tensorFoldServing(served ?? getEngineModel())
-  const tensorFoldLines = tensorFold !== undefined ? [tensorFoldServingLine(tensorFold), ...tensorFoldUsageLines()] : localServerKind(served ?? getEngineModel()) === 'tensorfold' ? tensorFoldUsageLines() : []
   return (
     <Box flexDirection="column">
       <Text bold>Local models usage</Text>
@@ -311,7 +306,7 @@ function LocalUsageSection(): React.ReactNode {
           <Box flexDirection="column">
             {snapshot.servers.map(server => (
               <Text key={`${server.kind}:${server.root}`} dimColor>
-                {server.label} · {localServerName({ server: server.kind, ...(server.engine?.servedBy !== undefined ? { servedBy: server.engine.servedBy } : {}) })} at {server.root} · {server.models.length} model
+                {server.label} · {localServerName({ server: server.kind })} at {server.root} · {server.models.length} model
                 {server.models.length === 1 ? '' : 's'}
                 {server.models.some(m => m.toolsDeclared === false) ? ' · some declare no tool support' : ''}
               </Text>
@@ -322,12 +317,6 @@ function LocalUsageSection(): React.ReactNode {
           <Text dimColor>{absentSlotLine(ENGINE_USAGE_PRESENTATION.local!.connect)}</Text>
         )}
       </Box>
-      {tensorFoldLines.length > 0 ? (
-        <Box flexDirection="column" marginTop={1}>
-          <SlotHeading text={TENSORFOLD_USAGE_SLOT} />
-          {tensorFoldLines.map((line, index) => <Text key={`tensorfold-${index}`} dimColor>{line}</Text>)}
-        </Box>
-      ) : null}
       <Text dimColor>
         {account
           ? `${usage.absence ?? 'local · no metering'} — ${account.kind === 'keyless' ? 'keyless' : `key (${account.keySource})`}.`

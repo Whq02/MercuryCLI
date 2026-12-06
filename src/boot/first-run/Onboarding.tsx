@@ -28,9 +28,8 @@ import { InteractiveRow } from '../../screen/widgets/InteractiveRow.js'
 import { useSessionAccent } from '../../screen/widgets/sessionAccent.js'
 import { useInteractiveList } from '../../screen/widgets/useInteractiveList.js'
 import { useMercuryTokens } from '../../screen/widgets/useMercuryTokens.js'
-import { connectableLoginFamilyCount, type TensorFoldOffer } from '../../models/sign-in/flow-cards/loginFamilyRows.js'
+import { connectableLoginFamilyCount } from '../../models/sign-in/flow-cards/loginFamilyRows.js'
 import { firstRunLoginsLegend } from '../../models/sign-in/flow-cards/loginsSearch.js'
-import { useTensorFoldOffer } from '../../screen/tensorfold/tensorfoldFacts.js'
 import { logError } from '../../platform/logs/errorLog.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 
@@ -66,12 +65,8 @@ const TERMINAL_WORDS = {
   later: 'not now; use /keysetup later',
 }
 
-function signInIntro(tensorfold: boolean): string {
-  return `Use a Claude or OpenAI subscription, usage-based billing, or connect one of the ${connectableLoginFamilyCount(tensorfold)} other providers listed below.`
-}
-
 export const SIGN_IN_WORDS = {
-  intro: signInIntro(false),
+  intro: `Use a Claude or OpenAI subscription, usage-based billing, or connect one of the ${connectableLoginFamilyCount()} other providers listed below.`,
 }
 
 const FITTING_PATCH = {
@@ -198,13 +193,11 @@ function ProviderStation({
   onSkip,
   onBack,
   onLegend,
-  tensorfold,
 }: {
   onSignedIn: () => void
   onSkip: () => void
   onBack: () => void
   onLegend: (legend: string | null) => void
-  tensorfold: TensorFoldOffer | null | undefined
 }): React.ReactNode {
   const [epoch, setEpoch] = useState(0)
   const [note, setNote] = useState<string | null>(null)
@@ -212,8 +205,7 @@ function ProviderStation({
     <Box flexDirection="column">
       <ConsoleOAuthFlow
         key={epoch}
-        startingMessage={tensorfold ? signInIntro(true) : SIGN_IN_WORDS.intro}
-        tensorfold={tensorfold ?? null}
+        startingMessage={SIGN_IN_WORDS.intro}
         onDone={onSignedIn}
         onCancel={onBack}
         onAbandonLeg={() => setEpoch(current => current + 1)}
@@ -391,7 +383,6 @@ export function Onboarding({ onDone }: Props): React.ReactNode {
     void gracefulShutdown(0)
   })
   const notes = bootNotes()
-  const tensorfold = useTensorFoldOffer()
 
   const apiKeyNeedingApproval = useMemo(() => {
     if (!hostEnv().ANTHROPIC_API_KEY) {
@@ -471,7 +462,7 @@ export function Onboarding({ onDone }: Props): React.ReactNode {
       )
       break
     case 'provider':
-      body = <ProviderStation onSignedIn={advance} onSkip={advance} onBack={back} onLegend={setProviderLegend} tensorfold={tensorfold} />
+      body = <ProviderStation onSignedIn={advance} onSkip={advance} onBack={back} onLegend={setProviderLegend} />
       break
     case 'api-key':
       body = (

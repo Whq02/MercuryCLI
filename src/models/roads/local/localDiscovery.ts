@@ -6,10 +6,10 @@ import { localFetch } from './localFetch.js'
 import { getUserAgent } from '../requestHeaders.js'
 import type { LocalServerKind } from '../openaicompat/compatWire.js'
 import { kvGeometryOf, type KvGeometry } from '../../local-server/localServerMemory.js'
-import { resolveLocalApiKeyFor } from './localApiKey.js'
+import { resolveLocalApiKey } from './localApiKey.js'
 import { rememberedServerTargets } from '../../local-setup/ggufServers.js'
-import { tensorFoldEngineLabel } from '../../tensorfold/adapter/identity.js'
-import { helperPort, tensorFoldHostRecords, tensorFoldPorts } from './tensorfoldHosts.js'
+import { ENGINE_OWNER, ENGINE_WORDS } from '../../local-engine/server/identity.js'
+import { enginePorts } from '../../local-engine/remembered.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { isOneOf } from '../../../platform/primitives/isOneOf.js'
@@ -39,10 +39,6 @@ export interface LocalModelRecord {
   modelMaxContext?: number
   toolsDeclared?: boolean
   thinkingDeclared?: boolean
-  thinkingSwitch?: boolean
-  promptCache?: boolean
-  warmTurns?: boolean
-  thinkingBudget?: boolean
   thinking?: { values: Array<boolean | string>; default: boolean | string }
   executionOrigin?: { kind: 'local' } | { kind: 'remote'; remoteModel?: string; remoteHost?: string }
   visionDeclared?: boolean
@@ -56,20 +52,7 @@ export interface LocalModelRecord {
   geometry?: KvGeometry
   efforts?: readonly string[]
   preservesReasoning?: boolean
-  servedBy?: string
   factsUnread?: true
-}
-
-export interface TensorFoldEngineFacts {
-  keyed: boolean
-  backend?: string
-  device?: string
-  inUseBytes?: number
-  streams?: number
-  contextFitted?: boolean
-  draining?: boolean
-  servedBy?: string
-  engineWords?: string
 }
 
 export interface LocalServerRecord {
@@ -79,7 +62,6 @@ export interface LocalServerRecord {
   label: string
   version?: string
   models: LocalModelRecord[]
-  engine?: TensorFoldEngineFacts
 }
 
 export interface LocalDiscoverySnapshot {
@@ -97,25 +79,27 @@ export interface LocalDiscoveryIo {
   signal?: AbortSignal
 }
 
-const KINDS: readonly LocalServerKind[] = ['ollama', 'lmstudio', 'vllm', 'llamacpp', 'tensorfold', 'openai-compatible']
+const KINDS: readonly LocalServerKind[] = ['ollama', 'lmstudio', 'vllm', 'llamacpp', 'mercury', 'openai-compatible']
 function isKind(v: string): v is LocalServerKind {
   return isOneOf(KINDS, v)
 }
 
-export function rememberedTensorFoldTargets(): { kind: 'tensorfold'; root: string }[] {
-  const targets: { kind: 'tensorfold'; root: string }[] = []
+function helperPort(): number | undefined {
+  const { readHelperPort } = require('./helperModel.js') as typeof import('./helperModel.js')
+  return readHelperPort()
+}
+
+export function rememberedEngineTargets(): { kind: 'mercury'; root: string }[] {
+  const targets: { kind: 'mercury'; root: string }[] = []
   const add = (root: string): void => {
-    if (!targets.some(target => target.root === root)) targets.push({ kind: 'tensorfold', root })
+    if (!targets.some(target => target.root === root)) targets.push({ kind: 'mercury', root })
   }
   try {
-    for (const port of tensorFoldPorts()) add(`http://127.0.0.1:${port}`)
+    for (const port of enginePorts()) add(`http://127.0.0.1:${port}`)
   } catch (error) { passedOver(error) }
   try {
     const helper = helperPort()
     if (helper !== undefined) add(`http://127.0.0.1:${helper}`)
-  } catch (error) { passedOver(error) }
-  try {
-    for (const host of tensorFoldHostRecords()) add(host.baseUrl)
   } catch (error) { passedOver(error) }
   return targets
 }
@@ -128,7 +112,7 @@ export function localProbeTargets(
   if (pinned === undefined || pinned === '') {
     targets = [...DEFAULT_LOCAL_PROBE_TARGETS]
     for (const target of rememberedServerTargets()) if (!targets.some(known => known.root === target.root)) targets.push(target)
-    for (const target of rememberedTensorFoldTargets()) if (!targets.some(known => known.root === target.root)) targets.push(target)
+    for (const target of rememberedEngineTargets()) if (!targets.some(known => known.root === target.root)) targets.push(target)
   } else if (pinned.toLowerCase() === 'none') {
     targets = []
   } else {
@@ -139,7 +123,7 @@ export function localProbeTargets(
       const root = rest.join('=').trim().replace(/\/+$/, '')
       if (isKind(kind) && root) targets.push({ kind, root })
     }
-    for (const target of rememberedTensorFoldTargets()) if (!targets.some(known => known.root === target.root)) targets.push(target)
+    for (const target of rememberedEngineTargets()) if (!targets.some(known => known.root === target.root)) targets.push(target)
   }
   const override = flagEnv('MERCURY_LOCAL_BASE_URL', env)?.trim()
   if (override) {
@@ -166,7 +150,7 @@ async function probeJson(
 ): Promise<unknown | undefined> {
   const fetchImpl = io.fetchImpl ?? localFetch
   const timeoutMs = init?.timeoutMs ?? io.timeoutMs ?? LOCAL_PROBE_TIMEOUT_MS
-  const key = resolveLocalApiKeyFor(probeRoot(url), io.env ?? hostEnv())
+  const key = resolveLocalApiKey(io.env ?? hostEnv())
   try {
     const response = await fetchWithProviderDeadline(fetchImpl, 'local', timeoutMs, url, {
       method: init?.method ?? 'GET',
@@ -222,11 +206,8 @@ function ollamaServedMap(psBody: unknown): Map<string, OllamaServed> {
 }
 
 export async function probeOllama(root: string, io: LocalDiscoveryIo): Promise<LocalServerRecord | undefined> {
-  const answer = await fetchTensorFold(`${root}/api/tags`, io, resolveLocalApiKeyFor(probeRoot(root), io.env ?? hostEnv())?.key)
-  const tags = answer !== undefined && answer.status >= 200 && answer.status < 300 ? rec(answer.body) : undefined
+  const tags = rec(await probeJson(`${root}/api/tags`, io))
   if (!tags || !Array.isArray(tags.models)) return undefined
-  const engine = tensorFoldAnswers(answer) ? await probeTensorFold(root, io) : undefined
-  if (engine) return engine
   const [versionBody, psBody] = await Promise.all([
     probeJson(`${root}/api/version`, io),
     probeJson(`${root}/api/ps`, io),
@@ -340,7 +321,6 @@ export async function probeLmStudio(root: string, io: LocalDiscoveryIo): Promise
     return { kind: 'lmstudio', root, baseUrl, label: 'LM Studio', models }
   }
   const v0 = rec(await probeJson(`${root}/api/v0/models`, io))
-  if (tensorFoldModelList(v0)) return probeTensorFold(root, io, { models: v0 })
   if (v0 && Array.isArray(v0.data)) {
     const models: LocalModelRecord[] = []
     for (const raw of v0.data as unknown[]) {
@@ -371,114 +351,41 @@ function openaiModelList(body: unknown): Record<string, unknown>[] | undefined {
   return (o.data as unknown[]).map(rec).filter((m): m is Record<string, unknown> => m !== undefined)
 }
 
-export const TENSORFOLD_OWNER = 'tensorfold'
-
-export function tensorFoldModelList(body: unknown): Record<string, unknown>[] | undefined {
+function engineModelList(body: unknown): Record<string, unknown>[] | undefined {
   const list = openaiModelList(body)
-  return list !== undefined && list.length > 0 && list.every(m => str(m.owned_by) === TENSORFOLD_OWNER) ? list : undefined
+  return list !== undefined && list.length > 0 && list.every(m => str(m.owned_by) === ENGINE_OWNER) ? list : undefined
 }
 
-export interface TensorFoldAnswer {
-  status: number
-  server: string | undefined
-  body: unknown
-}
-
-export async function fetchTensorFold(url: string, io: LocalDiscoveryIo, key?: string): Promise<TensorFoldAnswer | undefined> {
-  const fetchImpl = io.fetchImpl ?? localFetch
-  const timeoutMs = io.timeoutMs ?? LOCAL_PROBE_TIMEOUT_MS
-  try {
-    const response = await fetchWithProviderDeadline(fetchImpl, 'local', timeoutMs, url, {
-      method: 'GET',
-      headers: {
-        accept: 'application/json',
-        'user-agent': getUserAgent(),
-        ...(key ? { authorization: `Bearer ${key}` } : {}),
-      },
-      ...(io.signal !== undefined ? { signal: io.signal } : {}),
-    } as RequestInit)
-    let body: unknown
-    try {
-      body = await response.json()
-    } catch {
-      body = undefined
-    }
-    return { status: response.status, server: response.headers.get('server') ?? undefined, body }
-  } catch (error) {
-    passedOver(error)
-    return undefined
-  }
-}
-
-export function tensorFoldAnswers(answer: TensorFoldAnswer | undefined): boolean {
-  return answer !== undefined && (answer.server === 'TensorFold' || tensorFoldModelList(answer.body) !== undefined)
-}
-
-function tensorFoldModelRecord(m: Record<string, unknown>, baseUrl: string): LocalModelRecord | undefined {
-  const id = str(m.id)
-  if (!id) return undefined
-  const window = num(m.context_length) ?? num(m.max_model_len)
-  const reasoning = rec(m.reasoning)
-  const listed = strList(reasoning?.supported_efforts)
-  const servedBy = str(m.served_by)
-  const capabilities = rec(m.capabilities)
-  const thinkingSwitch = capabilities?.thinking_switch
-  const promptCache = capabilities?.prompt_cache
-  const warmTurns = capabilities?.warm_turns
-  const thinkingBudget = capabilities?.thinking_budget
-  return {
-    id,
-    server: 'tensorfold',
-    baseUrl,
-    ...(window ? { contextWindow: { tokens: window, source: 'served' } } : {}),
-    thinkingDeclared: reasoning !== undefined,
-    ...(typeof thinkingSwitch === 'boolean' ? { thinkingSwitch } : {}),
-    ...(typeof promptCache === 'boolean' ? { promptCache } : {}),
-    ...(typeof warmTurns === 'boolean' ? { warmTurns } : {}),
-    ...(typeof thinkingBudget === 'boolean' ? { thinkingBudget } : {}),
-    ...(reasoning !== undefined ? { efforts: listed !== undefined && listed.length > 0 ? listed : [] } : {}),
-    loaded: true,
-    ...(servedBy !== undefined ? { servedBy } : {}),
-  }
-}
-
-export async function probeTensorFold(root: string, io: LocalDiscoveryIo, prefetched?: { models?: unknown }): Promise<LocalServerRecord | undefined> {
-  const key = resolveLocalApiKeyFor(root, io.env ?? hostEnv())?.key
-  const modelsBody = prefetched?.models !== undefined ? prefetched.models : (await fetchTensorFold(`${root}/v1/models`, io, key))?.body
-  const list = tensorFoldModelList(modelsBody)
+export async function probeMercuryEngine(root: string, io: LocalDiscoveryIo, prefetched?: { models?: unknown }): Promise<LocalServerRecord | undefined> {
+  const list = engineModelList(prefetched?.models !== undefined ? prefetched.models : await probeJson(`${root}/v1/models`, io))
   if (!list) return undefined
   const baseUrl = `${root}/v1`
-  const health = rec((await fetchTensorFold(`${root}/health`, io, key))?.body)
-  const open = health !== undefined && str(health.model) !== undefined
-  const memory = rec(health?.memory)
-  const version = str(health?.version) ?? tensorFoldHostRecords().find(host => host.baseUrl === root)?.version
-  const models = list.map(m => tensorFoldModelRecord(m, baseUrl)).filter((m): m is LocalModelRecord => m !== undefined)
-  for (const model of models) if (open && num(memory?.active) !== undefined) model.servedBytes = num(memory?.active)!
-  const servedBy = models.find(model => model.servedBy !== undefined)?.servedBy ?? str(health?.served_by)
-  const engineWords = str(rec(health?.engine)?.words)
-  return {
-    kind: 'tensorfold',
-    root,
-    baseUrl,
-    label: tensorFoldEngineLabel(version, servedBy),
-    ...(version ? { version } : {}),
-    models,
-    engine: {
-      keyed: !open,
-      ...(str(health?.backend) !== undefined ? { backend: str(health?.backend)! } : {}),
-      ...(str(health?.device) !== undefined ? { device: str(health?.device)! } : {}),
-      ...(num(memory?.active) !== undefined ? { inUseBytes: num(memory?.active)! } : {}),
-      ...(num(health?.max_batch_size) !== undefined ? { streams: num(health?.max_batch_size)! } : {}),
-      ...(str(health?.status) === 'draining' ? { draining: true } : {}),
-      ...(servedBy !== undefined ? { servedBy } : {}),
-      ...(engineWords !== undefined ? { engineWords } : {}),
-    },
+  const health = rec(await probeJson(`${root}/health`, io))
+  const servedBytes = num(rec(health?.memory)?.active)
+  const version = str(health?.version)
+  const models: LocalModelRecord[] = []
+  for (const m of list) {
+    const id = str(m.id)
+    if (!id) continue
+    const window = num(m.context_length)
+    const reasoning = rec(m.reasoning)
+    models.push({
+      id,
+      server: 'mercury',
+      baseUrl,
+      ...(window ? { contextWindow: { tokens: window, source: 'served' } } : {}),
+      thinkingDeclared: reasoning !== undefined,
+      ...(reasoning !== undefined ? { efforts: strList(reasoning.supported_efforts) ?? [] } : {}),
+      loaded: true,
+      ...(servedBytes !== undefined ? { servedBytes } : {}),
+    })
   }
+  return { kind: 'mercury', root, baseUrl, label: version ? `${ENGINE_WORDS} ${version}` : ENGINE_WORDS, ...(version ? { version } : {}), models }
 }
 
 export async function probeVllm(root: string, io: LocalDiscoveryIo): Promise<LocalServerRecord | undefined> {
   const body = await probeJson(`${root}/v1/models`, io)
-  if (tensorFoldModelList(body)) return probeTensorFold(root, io, { models: body })
+  if (engineModelList(body)) return probeMercuryEngine(root, io, { models: body })
   const list = openaiModelList(body)
   if (!list) return undefined
   const baseUrl = `${root}/v1`
@@ -504,7 +411,7 @@ export async function probeLlamaCpp(root: string, io: LocalDiscoveryIo): Promise
     probeJson(`${root}/props`, io),
     probeJson(`${root}/models`, io),
   ])
-  if (tensorFoldModelList(v1Body)) return probeTensorFold(root, io, { models: v1Body })
+  if (engineModelList(v1Body)) return probeMercuryEngine(root, io, { models: v1Body })
   const list = openaiModelList(v1Body)
   const props = rec(propsBody)
   if (!list && !props) return undefined
@@ -572,7 +479,7 @@ export async function probeLlamaCpp(root: string, io: LocalDiscoveryIo): Promise
 
 export async function probeOpenaiCompatible(root: string, io: LocalDiscoveryIo): Promise<LocalServerRecord | undefined> {
   const v1Body = await probeJson(`${root}/v1/models`, io)
-  if (tensorFoldModelList(v1Body)) return probeTensorFold(root, io, { models: v1Body })
+  if (engineModelList(v1Body)) return probeMercuryEngine(root, io, { models: v1Body })
   const ollama = await probeOllama(root, io)
   if (ollama) return ollama
   const lmstudio = await probeLmStudio(root, io)
@@ -602,8 +509,8 @@ async function probeTarget(target: { kind: LocalServerKind; root: string }, io: 
       return probeVllm(target.root, io)
     case 'llamacpp':
       return probeLlamaCpp(target.root, io)
-    case 'tensorfold':
-      return probeTensorFold(target.root, io)
+    case 'mercury':
+      return probeMercuryEngine(target.root, io)
     case 'openai-compatible':
       return probeOpenaiCompatible(target.root, io)
   }
@@ -734,8 +641,8 @@ export async function readServed(record: LocalModelRecord, io: LocalDiscoveryIo 
         return servedFrom(await probeVllm(root, io), record.id)
       case 'llamacpp':
         return servedFrom(await probeLlamaCpp(root, io), record.id)
-      case 'tensorfold':
-        return servedFrom(await probeTensorFold(root, io), record.id)
+      case 'mercury':
+        return servedFrom(await probeMercuryEngine(root, io), record.id)
       case 'openai-compatible':
         return undefined
     }

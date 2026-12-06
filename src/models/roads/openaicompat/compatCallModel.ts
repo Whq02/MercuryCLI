@@ -16,7 +16,7 @@ import { withdrawnChoiceWords, withdrawnRequestFamily } from '../providerUsage.j
 import { defaultProviderWord } from '../../facts/defaultProviderRung.js'
 import { assignLlamacppSlot, invalidateLlamacppTotalSlots, readSelfHostedLiveness, resolveLlamacppTotalSlots } from './compatProbe.js'
 import { readCompatPrefillSpeed } from './compatPrefill.js'
-import { buildHostedExtras, buildLocalExtras, buildMoonshotExtras } from './compatWire.js'
+import { buildHostedExtras, buildMoonshotExtras } from './compatWire.js'
 import { compatModelEfforts } from './compatEffort.js'
 import { cachedCompatCatalogue, refreshCompatCatalogues } from './compatCatalogue.js'
 import { compatToolSupportRefusal } from './compatRefusals.js'
@@ -37,11 +37,8 @@ import {
 } from './compatAccounts.js'
 import { buildCompatSlotExtras } from './compatWire.js'
 import { getMaxOutputTokensForModel } from '../anthropic/streamCore.js'
-import { localServerKind } from '../localPromptProfile.js'
-import { tensorFoldOutputCeiling } from '../local/localCallModel.js'
-import { noteTensorFoldTurn } from '../local/tensorfoldUsage.js'
 import { toolDeclarationRowInResult } from '../zai/zaiCodec.js'
-import { getContextWindowForModel, getModelMaxOutputTokens } from '../../facts/capabilities.js'
+import { getModelMaxOutputTokens } from '../../facts/capabilities.js'
 import { hostNeedsReasoningBack, hostReplyCeiling, hostRequestFacts, shapeHostExtras } from './hostRequest.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
@@ -111,7 +108,6 @@ export async function* compatCallModel(params: CallModelParams): CallModelStream
   const dialect = signedIn?.dialect ?? endpoint.dialect ?? 'chat-completions'
   const facts = hostRequestFacts(endpoint)
   const preservedReasoning = dialect === 'vllm' || dialect === 'sglang' || dialect === 'llamacpp' || ['kimi-k3', 'moonshotai/kimi-k3'].includes(wireId.toLowerCase()) || hostNeedsReasoningBack(facts, wireId)
-  const tensorFold = localServerKind(params.options.model) === 'tensorfold'
   let observation: ReturnType<typeof captureSignInRequest>
   let totalSlots: number | undefined
   let idSlot: number | undefined
@@ -187,18 +183,10 @@ export async function* compatCallModel(params: CallModelParams): CallModelStream
     ...(facts?.needsReplyCap ? { outputCeiling: (modelId: string) => Math.min(getModelMaxOutputTokens(modelId).default, hostReplyCeiling(facts, wireId) ?? Infinity) } : {}),
     ...(facts?.neverSend ? { neverSends: facts.neverSend } : {}),
     buildExtras: args => {
-      if (tensorFold) return buildLocalExtras({ ...args, server: 'tensorfold', acceptsEffort: compatModelEfforts(params.options.model).length > 0 })
       const cache = dialect === 'llamacpp' ? { cache_prompt: true, ...(idSlot !== undefined ? { id_slot: idSlot } : {}) } : {}
       if (dialect !== 'responses' && isKimiK3WireModel(wireId)) return shapeHostExtras(facts, wireId, dialect, { ...buildCompatSlotExtras(args), ...cache, reasoning_effort: buildMoonshotExtras({ ...args, wireModel: 'kimi-k3', effortValue: args.effortValue ?? 'max' }).reasoning_effort, ...(dialect === 'sglang' ? { chat_template_kwargs: { clear_thinking: false } } : {}) })
       return shapeHostExtras(facts, wireId, dialect, { ...buildHostedExtras({ ...args, dialect, vocabulary: compatModelEfforts(params.options.model), ...(idSlot !== undefined ? { idSlot } : {}) }), ...cache })
     },
-    ...(tensorFold
-      ? {
-          outputCeiling: (modelId: string) => tensorFoldOutputCeiling({ id: wireId, server: 'tensorfold', baseUrl: endpoint.baseUrl, contextWindow: { tokens: getContextWindowForModel(modelId), source: 'served' } }),
-          toolDeclarationRow: toolDeclarationRowInResult,
-          noteRuntime: (reading: Parameters<NonNullable<CompatLaneProfile['noteRuntime']>>[0]) => { noteTensorFoldTurn({ model: reading.served ?? wireId, baseUrl: endpoint.baseUrl, usage: reading.usage, runtime: reading.runtime }) },
-        }
-      : {}),
   }
   const deadEngineWords = (): string | undefined => {
     if (!endpoint.hostPodId) return undefined

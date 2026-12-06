@@ -17,9 +17,6 @@ import { storeCompatApiKeyLogin } from '../roads/openaicompat/compatLogin.js'
 import { CompatProbeError, compatServerBase, inspectCompatServer, type CompatDialect, type CompatServerReading } from '../roads/openaicompat/compatProbe.js'
 import { writeStoredCompatApiKey } from '../sign-in/account-ledger/providerSecrets.js'
 import { hostModelEfforts } from '../roads/openaicompat/compatEffort.js'
-import { errorMessage } from '../../platform/errors/errors.js'
-import { logError } from '../../platform/logs/errorLog.js'
-import { unregisterTensorFoldPod } from '../hosting/tensorfoldPodKey.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 
 export interface LlmHostListRow { value: string; name: string; needs: string; weights: string; ctx: string; price: string; line: string; enter?: string; dim?: boolean; rest?: boolean; action?: boolean }
@@ -65,26 +62,11 @@ export function linkLlmHostPod(name: string, hostPodId: string): void {
   writeEndpoint(name, { ...userCompatEndpointSettings(name), hostPodId }, existing)
 }
 
-export function tensorFoldUnregisterFailedNote(error: string): string {
-  return 'it is still listed in the TensorFold hosts (' + error + ') — remove it there'
-}
-
-export async function removeLlmHostProvider(name: string): Promise<{ tensorFoldUnregisterError?: string }> {
+export function removeLlmHostProvider(name: string): void {
   const existing = configuredCompatEndpoints().find(endpoint => endpoint.name === name)
-  if (!existing) return {}
+  if (!existing) return
   writeStoredCompatApiKey(null, name)
   writeEndpoint(name, undefined, existing)
-  if (existing.hostPodId) {
-    const podId = existing.hostPodId
-    try {
-      await unregisterTensorFoldPod(podId)
-    } catch (error) {
-      const detail = error instanceof SyntaxError ? 'a hosts file is not valid JSON' : errorMessage(error)
-      logError(new Error(`the TensorFold pod ${podId} of the removed provider ${name} could not be unregistered, so its host record and key stay behind: ${detail}`))
-      return { tensorFoldUnregisterError: detail }
-    }
-  }
-  return {}
 }
 
 export function writeEndpoint(name: string, endpoint: CompatEndpointSettings | undefined, existing?: CompatEndpoint): void {
@@ -106,15 +88,6 @@ export function writeEndpoint(name: string, endpoint: CompatEndpointSettings | u
       compatProvider: patch as NonNullable<ReturnType<typeof getSettingsForSource>>['compatProvider'],
       ...(!endpoint ? { models: Object.fromEntries(Object.keys(raw.models ?? {}).filter(id => id.startsWith(`compat/${name}/`)).map(id => [id, undefined])) } : {}),
     }
-  })
-  if (result.error) throw result.error
-  bumpCatalogueEpoch()
-}
-export function registerHostEfforts(models: readonly string[], efforts: readonly string[]): void {
-  editable()
-  const result = updateSettingsForSource('userSettings', raw => {
-    const previous = ModelFactsSchema().parse(raw.models ?? {})
-    return { models: ModelFactsSchema().parse({ ...previous, ...Object.fromEntries(models.map(id => [id, { ...previous[id], efforts: [...efforts] }])) }) }
   })
   if (result.error) throw result.error
   bumpCatalogueEpoch()

@@ -179,14 +179,14 @@ export function localServerRoot(baseUrl: string): string {
   return baseUrl.replace(/\/+$/, '').replace(/\/v1$/, '')
 }
 
-export function localServerWords(kind: LocalServerKind, baseUrl: string, servedBy?: string): string {
+export function localServerWords(kind: LocalServerKind, baseUrl: string): string {
   let host = localServerRoot(baseUrl)
   try {
     host = new URL(localServerRoot(baseUrl)).host
   } catch {
     host = localServerRoot(baseUrl)
   }
-  return `${localServerName({ server: kind, ...(servedBy !== undefined ? { servedBy } : {}) })} at ${host}`
+  return `${localServerName({ server: kind })} at ${host}`
 }
 
 export function localLivenessProbeUrl(kind: LocalServerKind, baseUrl: string): string {
@@ -197,7 +197,7 @@ export function localLivenessProbeUrl(kind: LocalServerKind, baseUrl: string): s
     case 'lmstudio':
       return `${root}/api/v1/models`
     case 'llamacpp':
-    case 'tensorfold':
+    case 'mercury':
       return `${root}/health`
     case 'vllm':
     case 'openai-compatible':
@@ -214,7 +214,7 @@ export function localLoadedProbeUrl(kind: LocalServerKind, baseUrl: string): str
       return `${root}/api/v1/models`
     case 'llamacpp':
       return `${root}/health`
-    case 'tensorfold':
+    case 'mercury':
       return `${root}/v1/models`
     case 'vllm':
     case 'openai-compatible':
@@ -304,7 +304,7 @@ export interface LocalLivenessSeam {
   sizeGb(): Promise<number | undefined>
 }
 
-export function localLivenessSeamFor(record: Pick<LocalModelRecord, 'id' | 'server' | 'baseUrl' | 'servedBy'>, io: LocalProbeIo = {}): LocalLivenessSeam {
+export function localLivenessSeamFor(record: Pick<LocalModelRecord, 'id' | 'server' | 'baseUrl'>, io: LocalProbeIo = {}): LocalLivenessSeam {
   return {
     async probe() {
       return (await probeAnswer(localLivenessProbeUrl(record.server, record.baseUrl), io)) !== null
@@ -354,7 +354,7 @@ export function localStreamLawFor(args: {
   const cold = args.cold
   return {
     wireModel,
-    serverWords: localServerWords(record.server, record.baseUrl, record.servedBy),
+    serverWords: localServerWords(record.server, record.baseUrl),
     cold,
     promiseMs: localFirstBytePromiseMs(uncached, pace),
     paceTokensPerSec: pace,

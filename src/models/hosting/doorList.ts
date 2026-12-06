@@ -70,7 +70,6 @@ export const doorVendorGroup = groupOf
 export const doorReading = (read: { state: string; refreshing?: true }): boolean => read.state === 'reading' || read.refreshing === true
 
 function keptFor(vendor: HostVendorId, offer: HostOffer, kept: readonly KeptVolume[]): KeptVolume | undefined {
-  if (offer.recipe.engine === 'tensorfold') return undefined
   const own = kept.filter(volume => volume.state === 'kept' && matchesVolume(volume, offer.recipe))
   if (vendor === 'runpod') return own.find(volume => volume.kind !== 'vast' && (volume.kind === 'global' || !offer.dataCenter || volume.dataCenter === offer.dataCenter))
   if (vendor === 'vast') return own.find(volume => volume.kind === 'vast' && volume.machineId === offer.machineId)

@@ -6,7 +6,6 @@ import { GEMINI_MODEL_GROUP, getGeminiAvailability } from '../../../models/roads
 import type { AnthropicDoor } from '../../../models/roads/anthropic/anthropicCatalogue.js'
 import { HUGGINGFACE_MODEL_GROUP, getHuggingfaceAvailability } from '../../../models/roads/huggingface/huggingfaceCatalogue.js'
 import { LOCAL_MODEL_GROUP, localDiscoverySummary } from '../../../models/roads/local/localCatalogue.js'
-import { TENSORFOLD_HOST_GROUP, TENSORFOLD_MODEL_GROUP } from '../../../screen/tensorfold/tensorfoldRows.js'
 import { anthropicCredentialPresence, providerFamilyPresences } from '../../../models/roads/providerUsage.js'
 import { deriveFamilySlotGroups, type AccountSlot } from '../../../models/roads/accountSlots.js'
 import { providerDoorAccount } from '../../../models/roads/providerIdentityLine.js'
@@ -45,8 +44,6 @@ const MODEL_GROUP_FAMILIES: Record<string, string> = {
   [MISTRAL_MODEL_GROUP]: 'mistral',
   [LOCAL_MODEL_GROUP]: 'local',
   [NOUS_MODEL_GROUP]: 'nous',
-  [TENSORFOLD_MODEL_GROUP]: 'local',
-  [TENSORFOLD_HOST_GROUP]: 'local',
 }
 
 export function familyOfModelGroup(group: string): string | undefined {

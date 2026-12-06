@@ -139,12 +139,12 @@ function createDefaultProviderCapabilities(): ProviderCapabilities {
     localEffortFor(model: string): ProviderLocalEffortView {
       const { localRecordFor } = require('./local/localCatalogue.js') as typeof import('./local/localCatalogue.js')
       const { localModelAcceptsEffort, localServedEfforts } = require('./local/localCallModel.js') as typeof import('./local/localCallModel.js')
-      const { LOCAL_SERVER_STATES_THINKING, TENSORFOLD_DIAL, localThinkingOffWireEffort } =
+      const { LOCAL_SERVER_STATES_THINKING, MERCURY_ENGINE_DIAL, localThinkingOffWireEffort } =
         require('./openaicompat/compatWire.js') as typeof import('./openaicompat/compatWire.js')
       const record = localRecordFor(model)
-      if (record?.server === 'tensorfold') {
+      if (record?.server === 'mercury') {
         return localModelAcceptsEffort(record)
-          ? { kind: 'provider', source: 'local', vocabulary: TENSORFOLD_DIAL, thinkingGated: true, thinkingOffWire: 'none' }
+          ? { kind: 'provider', source: 'local', vocabulary: MERCURY_ENGINE_DIAL, thinkingGated: true, thinkingOffWire: 'none' }
           : { kind: 'none', source: 'local' }
       }
       if (record?.thinking !== undefined) {

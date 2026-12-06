@@ -18,7 +18,7 @@ import {
   type CompatCallModelParams,
   type CompatLaneProfile,
 } from '../openaicompat/compatChatCallModel.js'
-import { buildLocalExtras, LOCAL_SERVER_EFFORTS, localThinkingOff, tensorFoldRefusesEffort } from '../openaicompat/compatWire.js'
+import { buildLocalExtras, LOCAL_SERVER_EFFORTS, localThinkingOff } from '../openaicompat/compatWire.js'
 import { nearestSupportedWireEffort } from '../../facts/pins/gptPins.js'
 import { getMaxOutputTokensForModel } from '../anthropic/streamCore.js'
 import { effortVocabularyFor } from '../../facts/capabilities.js'
@@ -26,14 +26,12 @@ import { EFFORT_STAMP_NONE, EFFORT_STAMP_THINKING_OFF, EFFORT_STAMP_THINKING_ON,
 import { planToolPayload, toolsOnTheWire } from '../toolEconomy.js'
 import { mapToolsToZai, toolDeclarationRowInResult, type ApiShapedTool } from '../zai/zaiCodec.js'
 import { qwenTemplateEffort, qwenTemplateEfforts, qwenTemplateSteps } from '../../facts/pins/qwenTemplate.js'
-import { LOCAL_PULL_RECOMMENDATION, resolveLocalApiKeyFor } from './localAccounts.js'
+import { LOCAL_PULL_RECOMMENDATION, resolveLocalApiKey } from './localAccounts.js'
 import { configuredProviderKeyCommand, recoverProviderKeyCommand } from '../providerKeyCommand.js'
 import { localContextSourceWords, localFitRefusalSentence, localRecordFor, localServerName, localWireId } from './localCatalogue.js'
 import { confirmServedWindow, ensureServedWindow, getCachedLocalDiscovery, localModelRecord, refreshLocalDiscovery, residentServedWindow, type LocalDiscoveryIo, type LocalModelRecord } from './localDiscovery.js'
 import { adoptableLocalWindow, adoptLocalWindow, decideLocalWindow, ensureLocalWindowTruth, heldLocalKnobs, heldLocalWindow, localPlannedWindow, localWindowApplication, localWindowDecisionLine, localWindowFits, localWindowSettingOf, localWindowSourceWords, releaseOutgrownLocalWindow, type HeldLocalWindow } from './localWindow.js'
 import { ollamaChatTransport, ollamaChatUrl } from './ollamaChatTransport.js'
-import { tensorFoldRequestBegins } from './tensorfoldPrefill.js'
-import { noteTensorFoldTurn } from './tensorfoldUsage.js'
 import type { CompatCallModelParams as LocalCallParams } from '../openaicompat/compatChatCallModel.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { estimateRequestTokens } from '../../facts/tokenEstimation.js'
@@ -46,7 +44,7 @@ import { createSystemAPIErrorMessage } from '../../../engine/message-shapes/syst
 import { getAssistantMessageText } from '../../../engine/message-shapes/text.js'
 
 export function localModelAcceptsEffort(record: LocalModelRecord): boolean {
-  if (record.server === 'ollama' || record.server === 'lmstudio' || record.server === 'tensorfold') return record.thinkingDeclared === true
+  if (record.server === 'ollama' || record.server === 'lmstudio' || record.server === 'mercury') return record.thinkingDeclared === true
   return record.server === 'vllm' || record.server === 'llamacpp'
 }
 
@@ -66,11 +64,11 @@ export function localServedEfforts(record: LocalModelRecord): { vocabulary: read
   return qwen !== undefined ? { vocabulary: qwen, steps: qwenTemplateSteps(qwen) } : { vocabulary: statedTemplateEfforts(record) ?? LOCAL_SERVER_EFFORTS[record.server] }
 }
 
-export const TENSORFOLD_OUTPUT_CEILING = 32768
+const MERCURY_ENGINE_OUTPUT_CEILING = 32768
 
-export function tensorFoldOutputCeiling(record: LocalModelRecord): number {
+export function mercuryEngineOutputCeiling(record: LocalModelRecord): number {
   const window = localGuardWindow(record)?.tokens ?? record.contextWindow?.tokens
-  return window === undefined ? TENSORFOLD_OUTPUT_CEILING : Math.max(1, Math.min(TENSORFOLD_OUTPUT_CEILING, Math.floor(window / 2)))
+  return window === undefined ? MERCURY_ENGINE_OUTPUT_CEILING : Math.max(1, Math.min(MERCURY_ENGINE_OUTPUT_CEILING, Math.floor(window / 2)))
 }
 
 export function localGuardWindow(record: LocalModelRecord, hold?: HeldLocalWindow): { tokens: number; sourceWords: string } | undefined {
@@ -207,9 +205,9 @@ export function ollamaThinkingValue(record: LocalModelRecord, effortValue: strin
   return thinking.values.includes(thinkingEnabled) ? thinkingEnabled : thinking.default
 }
 
-export function tensorFoldEffortApplied(model: string, level: string): string | undefined {
+export function mercuryEngineEffortApplied(model: string, level: string): string | undefined {
   const record = localRecordFor(model)
-  if (record === undefined || record.server !== 'tensorfold') return undefined
+  if (record === undefined || record.server !== 'mercury') return undefined
   const extras = laneExtrasWithOperatorEffort(localLaneProfileFor(record), effortVocabularyFor(model), { wireModel: record.id, effortValue: level, thinkingEnabled: true, maxOutputTokensOverride: undefined })
   return typeof extras.reasoning_effort === 'string' ? extras.reasoning_effort : EFFORT_STAMP_NONE
 }
@@ -224,7 +222,7 @@ export function localLaneProfileFor(record: LocalModelRecord): CompatLaneProfile
     lane: 'local',
     providerLabel: localServerName(record),
     resolveCredential: () => {
-      const key = resolveLocalApiKeyFor(record.baseUrl)
+      const key = resolveLocalApiKey()
       return key ? { apiKey: key.key } : {}
     },
     recoverCredential: async () => {
@@ -249,23 +247,14 @@ export function localLaneProfileFor(record: LocalModelRecord): CompatLaneProfile
             : stated !== undefined && !stated.includes(args.effortValue)
               ? nearestSupportedWireEffort(args.effortValue, stated)
               : args.effortValue
-      return buildLocalExtras({ ...args, effortValue, server: record.server, acceptsEffort: localModelAcceptsEffort(record), ...(stated !== undefined ? { vocabulary: stated } : {}), ...(record.thinkingSwitch !== undefined ? { thinkingSwitch: record.thinkingSwitch } : {}) })
+      return buildLocalExtras({ ...args, effortValue, server: record.server, acceptsEffort: localModelAcceptsEffort(record), ...(stated !== undefined ? { vocabulary: stated } : {}) })
     },
     omitsToolChoice: record.server === 'ollama',
     engine: record.server,
     keepsReasoningOnContinuations: () => true,
     toolDeclarationRow: toolDeclarationRowInResult,
     ...(record.server === 'llamacpp' && record.preservesReasoning === true ? { keepsReasoningHistory: () => true } : {}),
-    ...(record.server === 'tensorfold'
-      ? {
-          keepsReasoningHistory: () => true,
-          refusesEffort: (wireEffort: string) => tensorFoldRefusesEffort(wireEffort, record.thinkingSwitch),
-          outputCeiling: () => tensorFoldOutputCeiling(record),
-          noteRuntime: (reading: { runtime: Parameters<typeof noteTensorFoldTurn>[0]['runtime']; usage: Parameters<typeof noteTensorFoldTurn>[0]['usage']; served: string | undefined }) => {
-            noteTensorFoldTurn({ model: reading.served ?? record.id, baseUrl: record.baseUrl, usage: reading.usage, runtime: reading.runtime })
-          },
-        }
-      : {}),
+    ...(record.server === 'mercury' ? { keepsReasoningHistory: () => true, outputCeiling: () => mercuryEngineOutputCeiling(record) } : {}),
     ...(record.server === 'ollama'
       ? {
           streamTransport: (options: Parameters<NonNullable<CompatLaneProfile['streamTransport']>>[0]) => {
@@ -328,36 +317,30 @@ export async function* localCallModel(params: CallModelParams): CallModelStream 
     record = localModelRecord(localWireId(params.options.model))
   }
   let confirmAfter = false
-  const engine = record !== undefined && record.server === 'tensorfold' ? tensorFoldRequestBegins(record, params.messages, params.options) : undefined
-  try {
-    if (record) {
-      const application = localWindowApplication(record)
-      const io: LocalDiscoveryIo = { signal: params.signal }
-      if (application === 'request' || application === 'load') {
-        const setting = localWindowSettingOf(record)
-        const current = localPreComposeEstimate(params)
-        releaseOutgrownLocalWindow(record, current)
-        const held = heldLocalWindow(record)
-        const estimate = held !== undefined && held.setting === setting ? held.estTokens : localPreComposeEstimate({ ...params, toolWire: await localToolWireOf(params) })
-        const decision = decideLocalWindow(record, estimate, setting, await ensureLocalWindowTruth(record, setting))
-        logForDebugging(localWindowDecisionLine(record, decision))
-        if (application === 'load') {
-          await ensureServedWindow(record, io, decision.window !== undefined ? { numCtx: decision.window } : undefined)
-        } else {
-          confirmAfter = await settleOllamaWindow(record, decision, Math.max(current, estimate), io)
-        }
+  if (record) {
+    const application = localWindowApplication(record)
+    const io: LocalDiscoveryIo = { signal: params.signal }
+    if (application === 'request' || application === 'load') {
+      const setting = localWindowSettingOf(record)
+      const current = localPreComposeEstimate(params)
+      releaseOutgrownLocalWindow(record, current)
+      const held = heldLocalWindow(record)
+      const estimate = held !== undefined && held.setting === setting ? held.estTokens : localPreComposeEstimate({ ...params, toolWire: await localToolWireOf(params) })
+      const decision = decideLocalWindow(record, estimate, setting, await ensureLocalWindowTruth(record, setting))
+      logForDebugging(localWindowDecisionLine(record, decision))
+      if (application === 'load') {
+        await ensureServedWindow(record, io, decision.window !== undefined ? { numCtx: decision.window } : undefined)
       } else {
-        await ensureServedWindow(record, io)
+        confirmAfter = await settleOllamaWindow(record, decision, Math.max(current, estimate), io)
       }
+    } else {
+      await ensureServedWindow(record, io)
     }
-    localTurnTakesTheServer(record)
-    const profile = record ? localLaneProfileFor(record) : undiscoveredProfile(params.options.model)
-    const lane = engine?.transport !== undefined ? { ...profile, streamTransport: engine.transport } : profile
-    if (record?.server === 'llamacpp') yield* llamaCppTurn(localServerRoot(record.baseUrl), lane, params)
-    else yield* compatChatCallModel(lane, params)
-  } finally {
-    engine?.ends()
   }
+  localTurnTakesTheServer(record)
+  const profile = record ? localLaneProfileFor(record) : undiscoveredProfile(params.options.model)
+  if (record?.server === 'llamacpp') yield* llamaCppTurn(localServerRoot(record.baseUrl), profile, params)
+  else yield* compatChatCallModel(profile, params)
   if (record && confirmAfter && !params.signal.aborted) await confirmServedWindow(record, { signal: params.signal })
 }
 

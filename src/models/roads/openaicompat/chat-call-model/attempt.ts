@@ -15,7 +15,7 @@ import { streamReconnectCause } from '../../../../engine/requests/reconnectLadde
 import { type BusyRetryLadder } from '../../busyRetry.js'
 import { isTemporaryStreamFault } from '../../temporaryStreamError.js'
 import type { Options } from '../../anthropic/streamCore.js'
-import { EFFORT_STAMP_NONE, EFFORT_STAMP_THINKING_OFF, type EffortStampV1 } from '../../../effort/effortStamp.js'
+import { type EffortStampV1 } from '../../../effort/effortStamp.js'
 import { isKimiK3WireModel, kimiReplayProjection } from '../kimiReplay.js'
 import { logForDebugging } from '../../../../platform/logs/debugLog.js'
 import { type ApiShapedTool } from '../../zai/zaiCodec.js'
@@ -23,7 +23,6 @@ import {
   type CompatChatRequest,
   type CompatDeferralFacts,
   type CompatFault,
-  type CompatRuntimeReading,
 } from '../compatChatClient.js'
 import { refusedCallInput } from '../../toolCallGate.js'
 import { isLocalLivenessCut } from '../../localLiveness.js'
@@ -54,7 +53,6 @@ export type CompatAttemptCtx = {
   callableTools?: readonly ApiShapedTool[]
   effort?: EffortStampV1
   imagesSupported: boolean
-  servedByTensorFold: boolean
   deferral?: CompatDeferralFacts
   leadingNotes?: readonly string[]
   busy?: { ladder: BusyRetryLadder; fault: CompatFault }
@@ -71,7 +69,6 @@ export async function* streamOneCompatAttempt(ctx: CompatAttemptCtx): AsyncGener
   const preserveKimi = isKimiK3WireModel(request.model)
   let kimiReasoning: string | undefined
   let kimiContent = ''
-  let runtimeSeen: CompatRuntimeReading | undefined
   let served: string | undefined
   let fault: CompatFault | undefined
 
@@ -184,12 +181,6 @@ export async function* streamOneCompatAttempt(ctx: CompatAttemptCtx): AsyncGener
       case 'usage':
         w.usageSeen = profile.usageForSettlement?.(event.usage) ?? event.usage
         break
-      case 'runtime':
-        runtimeSeen = event.runtime
-        if (ctx.effort !== undefined && event.runtime.reasoningEffort !== undefined && ctx.effort.applied !== event.runtime.reasoningEffort && ctx.effort.wire !== EFFORT_STAMP_NONE) {
-          ctx.effort.applied = event.runtime.thinking === false && event.runtime.reasoningEffort === 'none' ? EFFORT_STAMP_THINKING_OFF : event.runtime.reasoningEffort
-        }
-        break
       case 'finish':
         w.finish = {
           reason: event.reason,
@@ -237,11 +228,10 @@ export async function* streamOneCompatAttempt(ctx: CompatAttemptCtx): AsyncGener
 
   yield* ensureMessageStart()
   let completed = w.finish?.toolCalls ?? []
-  const readsMarkup = profile.lane === 'local' || ctx.servedByTensorFold
-  if (readsMarkup && blocks.open !== null && blocks.open.kind !== 'tool' && w.finish !== undefined && (completed.length === 0 || (ctx.servedByTensorFold && blocks.open.kind === 'text'))) {
+  if (profile.lane === 'local' && blocks.open !== null && blocks.open.kind !== 'tool' && w.finish !== undefined && completed.length === 0) {
     const extracted = extractToolCallMarkup(blocks.open.value, ctx.callableTools ?? [])
     if (extracted !== undefined) {
-      logForDebugging(`[compat:${profile.lane}] ${extracted.calls.length} tool call(s) read from ${extracted.shape} markup the server left in the ${blocks.open.kind}${completed.length > 0 ? ` beside ${completed.length} it parsed` : ''}`)
+      logForDebugging(`[compat:${profile.lane}] ${extracted.calls.length} tool call(s) read from ${extracted.shape} markup the server left in the ${blocks.open.kind}`)
       completed = [...completed, ...extracted.calls.map((call, index) => ({ index: completed.length + index, id: `markup_${randomUUID().slice(0, 8)}_${index}`, name: call.name, argumentsRaw: call.argumentsRaw, malformed: false }))]
       if (extracted.text === '') {
         yield streamEvent({ type: 'content_block_stop', index: blocks.index })
@@ -306,14 +296,13 @@ export async function* streamOneCompatAttempt(ctx: CompatAttemptCtx): AsyncGener
     )
   }
 
-  const { stopReason, finalUsage, cutFinish } = settleCompatUsage(ctx, settleUsage, { finish: w.finish, fault, usageSeen: w.usageSeen, runtimeSeen, served, accepted, answered })
+  const { stopReason, finalUsage, cutFinish } = settleCompatUsage(ctx, settleUsage, { finish: w.finish, fault, usageSeen: w.usageSeen, accepted, answered })
   const lastMessage = minted.at(-1)
   if (lastMessage) {
     lastMessage.message.usage = finalUsage as AssistantMessage['message']['usage']
     lastMessage.message.stop_reason = stopReason as AssistantMessage['message']['stop_reason']
     if (cutFinish !== undefined) lastMessage.cutFinish = cutFinish
     if (typedEnd !== null) lastMessage.streamEnd = typedEnd
-    if (ctx.servedByTensorFold && typeof request.extra?.max_tokens === 'number') lastMessage.outputLimit = request.extra.max_tokens
     if (preserveKimi && !fault && w.finish && accepted.length === completed.length) {
       lastMessage.kimiProviderTurn = {
         model: request.model, endpoint: requestUrl,
