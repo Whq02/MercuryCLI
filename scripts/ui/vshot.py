@@ -386,6 +386,7 @@ ready_at = None
 end_texts = cfg.get("endText")
 if isinstance(end_texts, str):
     end_texts = [end_texts]
+end_texts = [t for t in end_texts or [] if t]
 end_at = None
 ready_seen_pre_sends = False
 last_output_tick = -1
