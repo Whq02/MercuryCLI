@@ -1088,6 +1088,28 @@ try {
         expect(await waitFor(() => !drawn(m).some(line => line.startsWith('/ ' + twinRepo)) && m.screen().includes('BANK ·'), 5_000) && popup.settingsPopupRequest() !== null, `after esc: ${drawn(m).slice(1, 6).join(' | ')}`)
       } finally { await closeScreen(m) }
     })
+    await point(`48 · while the hub's answer to a search is out the HUGGING FACE heading reads "reading…" over the search row, and the repositories the name search found are off the list: ↵ on ${twinRepo} with the hub held, then its two files when the hub answers`, 'onFilter in SetupList (src/commands/localsetup/SetupList.tsx) draws the hub group as being read from the moment it asks', async () => {
+      const m = await screenAt(120, 40)
+      try {
+        const heading = `2 repositories for "${twinName}"`
+        m.push(twinName)
+        expect(await waitFor(() => unlisted(m, heading, [twinRepo, twinOther]) === '', 10_000), unlisted(m, heading, [twinRepo, twinOther]))
+        expect(await walkTo(m, twinRepo + ' '), `the cursor never reached the repository's row: ${cursorLine(m).trim()}`)
+        hubHold.on = true
+        m.push(KEY.enter)
+        expect(await waitFor(() => hubHold.release !== undefined, 20_000), 'the search for the repository never reached the hub')
+        await settle(300)
+        const out = drawn(m)
+        const hubLine = out.find(line => line.includes('HUGGING FACE')) ?? ''
+        expect(hubLine.includes('reading…') && !out.some(line => line.includes('repositories for') || line.includes(twinOther)) && out.some(line => line.includes('Search Hugging Face')), `with the answer out the list draws: ${out.slice(1, -1).join(' | ')}`)
+        hubHold.release!()
+        expect(await waitFor(() => unlisted(m, twinHeading, twinRows) === '', 10_000), `once the hub answered: ${unlisted(m, twinHeading, twinRows)}`)
+      } finally {
+        hubHold.on = false
+        hubHold.release = undefined
+        await closeScreen(m)
+      }
+    })
     await point(`47 · ${manyRepo}, twelve files whose headers the hub takes ${MANY_HEADER_MS} ms each to give: they are read several at a time and never more than six, the rows stand in the listing's order, and the one header the hub refuses costs that row alone`, 'listGgufModels in src/models/local-setup/ggufModels.ts reads the files\' headers', async () => {
       const { readSetupMachine, searchSetupHub } = await import('../../src/models/local-setup/setupList.ts')
       const io = seam(await free())
