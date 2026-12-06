@@ -45,7 +45,6 @@ prove-fold-receipts-in-summary.ts
 prove-fold-refreshes-git-status.ts
 prove-fold-refusal-fence.ts
 prove-fold-refusal-fresh-attempt.ts
-prove-fold-refusal-retry.ts
 prove-fold-request-view-obligations.ts
 prove-fold-rides-session-request.ts
 prove-fold-segmented-summary.ts
