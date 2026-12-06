@@ -129,7 +129,20 @@ function freePort(): Promise<number | undefined> {
   })
 }
 
-export async function askLlamaProjection(command: string, args: readonly string[], io: { signal?: AbortSignal; waitMs?: number; env?: NodeJS.ProcessEnv } = {}): Promise<LlamaProjection | undefined> {
+const asking = new Set<ChildProcess>()
+let askingEndsWithProcess = false
+
+function endWithProcess(child: ChildProcess): void {
+  if (!askingEndsWithProcess) {
+    askingEndsWithProcess = true
+    process.on('exit', () => {
+      for (const live of asking) live.kill('SIGKILL')
+    })
+  }
+  asking.add(child)
+}
+
+export async function askLlamaProjection(command: string, args: readonly string[], io: { signal?: AbortSignal; waitMs?: number; env?: NodeJS.ProcessEnv; onChild?: (pid: number) => void } = {}): Promise<LlamaProjection | undefined> {
   const port = await freePort()
   const at = args.indexOf('--port')
   const asked = at < 0 || port === undefined ? [...args] : [...args.slice(0, at + 1), String(port), ...args.slice(at + 2)]
@@ -143,6 +156,8 @@ export async function askLlamaProjection(command: string, args: readonly string[
       resolve(undefined)
       return
     }
+    endWithProcess(child)
+    if (child.pid !== undefined) io.onChild?.(child.pid)
     const end = (): void => {
       child.kill('SIGKILL')
     }
@@ -152,6 +167,7 @@ export async function askLlamaProjection(command: string, args: readonly string[
       if (PAST_THE_FIT.test(said) || parseLlamaProjection(said) !== undefined) end()
     }
     const done = (): void => {
+      asking.delete(child)
       stopTimeout(timer)
       io.signal?.removeEventListener('abort', end)
       resolve(parseLlamaProjection(said))

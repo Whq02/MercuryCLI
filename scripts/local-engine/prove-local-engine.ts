@@ -29,6 +29,11 @@ const serverLlama = await import('../../src/models/local-engine/server/llama.ts'
 const hfCache = await import('../../src/models/local-engine/hfCache.ts')
 const engine = await import('../../src/models/local-engine/engine.ts')
 const serve = await import('../../src/models/local-engine/serve.ts')
+const startEngine: typeof serve.startEngine = async (request, io) => {
+  const served = await serve.startEngine(request, io)
+  startedFronts.add(served.pid)
+  return served
+}
 const refusal = await import('../../src/models/local-engine/refusal.ts')
 const inventory = await import('../../src/models/local-engine/inventory.ts')
 const fit = await import('../../src/models/local-engine/fit.ts')
@@ -48,6 +53,16 @@ function section(title: string): void {
   console.log('\n' + '─'.repeat(76) + '\n' + title)
 }
 const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
+const startedFronts = new Set<number>()
+process.on('exit', () => {
+  for (const pid of startedFronts) {
+    try {
+      process.kill(pid, 'SIGTERM')
+    } catch {
+      continue
+    }
+  }
+})
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const probe = createNetServer()
@@ -622,11 +637,11 @@ section("the road end to end: the inventory → startEngine (a mercury-engine pr
   process.env.PATH = world.env.PATH!
   const remembered: string[] = []
   const io = { entry: ENTRY, cwd: world.cwd, sessionId: 'proof', env: { ...world.env, HOME: world.home }, serviceEnv: { ...world.serviceEnv, HOME: world.home }, servedFile, machine: MACHINE_16, freeMemoryBytes: async () => 12 * GIB, rememberPort: (kept: number) => void remembered.push(`port ${kept}`), rememberWindow: (repo: string, window: number) => void remembered.push(`${repo} ${window}`), forgetPort: (kept: number) => void remembered.push(`forgot ${kept}`) }
-  const tight = await serve.startEngine({ repo: QWEN_2B.repo, window: 32_768, port }, { ...io, freeMemoryBytes: async () => GIB }).then(() => undefined, error => error as InstanceType<typeof serve.EngineStartError>)
+  const tight = await startEngine({ repo: QWEN_2B.repo, window: 32_768, port }, { ...io, freeMemoryBytes: async () => GIB }).then(() => undefined, error => error as InstanceType<typeof serve.EngineStartError>)
   check('too little free memory refuses before anything starts, with the bytes needed and free', tight instanceof serve.EngineStartError && tight.tight !== null && tight.message === '4.6 GiB needed · 1.0 GiB free' && readRecord(world.cwd, 'mercury-engine') === null, String(tight))
-  const stranger = await serve.startEngine({ repo: 'mlx-community/Qwen3.5-2B-MLX-4bit', window: 32_768, port }, io).then(() => undefined, error => error as Error)
+  const stranger = await startEngine({ repo: 'mlx-community/Qwen3.5-2B-MLX-4bit', window: 32_768, port }, io).then(() => undefined, error => error as Error)
   check('a repository that is no checkpoint of the engine starts nothing', stranger instanceof serve.EngineStartError && stranger.message === "Mercury's engine has no checkpoint named mlx-community/Qwen3.5-2B-MLX-4bit" && readRecord(world.cwd, 'mercury-engine') === null, String(stranger))
-  const served = await serve.startEngine({ repo: QWEN_2B.repo, window: 32_768, promptCacheGib: 1, port }, io)
+  const served = await startEngine({ repo: QWEN_2B.repo, window: 32_768, promptCacheGib: 1, port }, io)
   const record = readRecord(world.cwd, 'mercury-engine')
   check('the service record: named mercury-engine, the command is process.execPath, the args the entry, --local-engine, then the serve line with its drain; readiness on /health; the port and the window are remembered', record?.spec.command === process.execPath && record.spec.args.join(' ') === `${ENTRY} --local-engine serve ${QWEN_2B.repo} --name qwen3.5-2b --context 32768 --prompt-cache-gib 1 --port ${port} --drain-seconds 4` && record.spec.readiness[0]?.kind === 'http' && JSON.stringify(record.spec.env) === JSON.stringify({ ...world.serviceEnv, HOME: world.home }) && served.repo === QWEN_2B.repo && serve.servedByEngine({ servedFile })[0]?.port === port && remembered.join(',') === `port ${port},${QWEN_2B.repo} 32768`, JSON.stringify({ command: record?.spec.command, args: record?.spec.args, served, remembered }))
   const probe = await probeMercuryEngine(`http://127.0.0.1:${port}`, { timeoutMs: 2_000 })
@@ -726,8 +741,8 @@ section('the engine on the GPU: the backend read from the llama-server found, th
   const cpuPicker = { ...picker, rows: inventory.readEngineInventory({ cacheRoot: road.cache, machine: machineOf(24, 'darwin', 'Apple M4'), served: [], env: road.env, home: road.home }) }
   check("the card says which backend a start would take: the engine line ends in Metal on a machine whose llama-server lists MTL0 and in CPU where it lists no GPU, and the row's limit is the device's", cardOf(QWEN_4B.repo, picker).includes("engine    served by Mercury's engine on this machine · Metal\n") && cardOf(QWEN_4B.repo, cpuPicker).includes("engine    served by Mercury's engine on this machine · CPU\n") && rows.find(row => row.repo === QWEN_4B.repo)!.fit.availableGib === 16 && rows.find(row => row.repo === QWEN_4B.repo)!.fit.backend === 'metal', cardOf(QWEN_4B.repo, picker))
   const [helperPort, sessionPort] = [await freePort(), await freePort()]
-  const helper = await serve.startEngine({ repo: QWEN_2B.repo, window: 32_768, port: helperPort, role: 'helper' }, roadIo)
-  const session = await serve.startEngine({ repo: QWEN_4B.repo, window: 262_144, port: sessionPort }, roadIo)
+  const helper = await startEngine({ repo: QWEN_2B.repo, window: 32_768, port: helperPort, role: 'helper' }, roadIo)
+  const session = await startEngine({ repo: QWEN_4B.repo, window: 262_144, port: sessionPort }, roadIo)
   const argvOf = (alias: string): string => readFileSync(roadLog, 'utf8').split('\n').filter(line => line.startsWith('args ')).map(line => (JSON.parse(line.slice(5)) as string[]).join(' ')).find(line => line.includes(`--alias ${alias} `)) ?? ''
   const sessionHealth = await fetch(`http://127.0.0.1:${sessionPort}/health`).then(r => r.json() as Promise<Record<string, unknown>>)
   const sessionArgs = readRecord(road.cwd, 'mercury-engine')?.spec.args.join(' ') ?? ''
@@ -739,10 +754,10 @@ section('the engine on the GPU: the backend read from the llama-server found, th
   await serve.stopEngine('qwen3.5-2b', { servedFile, role: 'helper', forgetPort: () => undefined })
   const busyCard = { ...small, gpu: serverLlama.llamaGpuOf(listing('CUDA0: NVIDIA GeForce RTX 3060 (12288 MiB, 512 MiB free)'))! }
   const desktopCard = { ...small, gpu: serverLlama.llamaGpuOf(listing('CUDA0: NVIDIA GeForce GTX 965M (2047 MiB, 1660 MiB free)'))! }
-  const onDesktopCard = await serve.startEngine({ repo: QWEN_2B.repo, window: 32_768, port: await freePort() }, { ...roadIo, machine: desktopCard, serviceEnv: { ...roadIo.serviceEnv, FAKE_LLAMA_DEVICES: 'CUDA0: NVIDIA GeForce GTX 965M (2047 MiB, 1660 MiB free)' } })
+  const onDesktopCard = await startEngine({ repo: QWEN_2B.repo, window: 32_768, port: await freePort() }, { ...roadIo, machine: desktopCard, serviceEnv: { ...roadIo.serviceEnv, FAKE_LLAMA_DEVICES: 'CUDA0: NVIDIA GeForce GTX 965M (2047 MiB, 1660 MiB free)' } })
   check('what a desktop holds of a card gives way: on the 2,047 MiB GTX 965M with 1,660 free the 2B at 32k (1,748 MiB) is started on the card, the line the Windows box measured at 25 tok/s', onDesktopCard.backend === 'cuda' && !(readRecord(road.cwd, 'mercury-engine')?.spec.args.join(' ') ?? '').includes('--backend cpu'), JSON.stringify(onDesktopCard))
   await serve.stopEngine('qwen3.5-2b', { servedFile, forgetPort: () => undefined })
-  const busy = await serve.startEngine({ repo: QWEN_2B.repo, window: 32_768, port: await freePort() }, { ...roadIo, machine: busyCard, serviceEnv: { ...roadIo.serviceEnv, FAKE_LLAMA_DEVICES: 'CUDA0: NVIDIA GeForce RTX 3060 (12288 MiB, 512 MiB free)' } })
+  const busy = await startEngine({ repo: QWEN_2B.repo, window: 32_768, port: await freePort() }, { ...roadIo, machine: busyCard, serviceEnv: { ...roadIo.serviceEnv, FAKE_LLAMA_DEVICES: 'CUDA0: NVIDIA GeForce RTX 3060 (12288 MiB, 512 MiB free)' } })
   check('a card that holds the model but has it not free now, beyond the tenth that gives way, is passed over: the start goes to the CPU', busy.backend === 'cpu' && (readRecord(road.cwd, 'mercury-engine')?.spec.args.join(' ') ?? '').includes('--backend cpu'), JSON.stringify(busy))
   await serve.stopEngine('qwen3.5-2b', { servedFile, forgetPort: () => undefined })
 }
@@ -754,7 +769,7 @@ section("a GPU fault under Mercury's engine: llama.cpp's Compute error restarts 
   const log = join(world.root, 'llama.log')
   const port = await freePort()
   const io = { entry: ENGINE_ENTRY, cwd: world.cwd, sessionId: 'proof', env: { ...world.env, HOME: world.home }, serviceEnv: { ...world.serviceEnv, HOME: world.home, FAKE_LLAMA_LOG: log }, machine: { ...machineOf(48), gpu: serverLlama.llamaGpuOf(`  ${METAL_DEVICES.split('|')[0]}\n`)! }, freeMemoryBytes: async () => 40 * GIB, rememberPort: () => undefined, rememberWindow: () => undefined, forgetPort: () => undefined }
-  await serve.startEngine({ repo: QWEN_2B.repo, window: 32_768, port }, io)
+  await startEngine({ repo: QWEN_2B.repo, window: 32_768, port }, io)
   const root = `http://127.0.0.1:${port}`
   const { localCallModel } = await import('../../src/models/roads/local/localCallModel.ts')
   const { createUserMessage } = await import('../../src/engine/messages/messages.ts')
@@ -820,8 +835,8 @@ section("the 27B on Mercury's engine: its row, an 8-bit cache for the rung full 
   const sharedLog = join(shared.root, 'llama.log')
   const servedFile = join(shared.home, 'served.json')
   const sharedIo = { entry: ENGINE_ENTRY, cwd: shared.cwd, sessionId: 'proof', env: { ...shared.env, HOME: shared.home }, serviceEnv: { ...shared.serviceEnv, HOME: shared.home, FAKE_LLAMA_LOG: sharedLog }, servedFile, machine: { ...machineOf(48), gpu: metal37, llamaBuild: 13_024 }, freeMemoryBytes: async () => 44 * GIB, rememberPort: () => undefined, rememberWindow: () => undefined, forgetPort: () => undefined }
-  await serve.startEngine({ repo: QWEN_2B.repo, window: 32_768, port: await freePort(), role: 'helper' }, sharedIo)
-  const beside = await serve.startEngine({ repo: Q27.repo, window: 262_144, port: await freePort() }, sharedIo)
+  await startEngine({ repo: QWEN_2B.repo, window: 32_768, port: await freePort(), role: 'helper' }, sharedIo)
+  const beside = await startEngine({ repo: Q27.repo, window: 262_144, port: await freePort() }, sharedIo)
   const besideArgs = readRecord(shared.cwd, 'mercury-engine')?.spec.args.join(' ') ?? ''
   const besideArgv = readFileSync(sharedLog, 'utf8').split('\n').filter(line => line.startsWith('args ')).map(line => (JSON.parse(line.slice(5)) as string[]).join(' ')).find(line => line.includes('--alias qwen3.8-27b ')) ?? ''
   check("beside a helper on the same 37.44 GiB working set the 27B at 256k no longer fits at full precision: the road starts it with --kv-cache q8_0, the child gets the 8-bit cache with the head, and the record says so", beside.backend === 'metal' && beside.kv === 'q8_0' && besideArgs.includes('--port ') && besideArgs.endsWith('--kv-cache q8_0 --drain-seconds 4') && besideArgv.includes('--cache-type-k q8_0 --cache-type-v q8_0 --spec-type draft-mtp --spec-draft-n-max 3 ') && besideArgv.includes('--n-gpu-layers all'), JSON.stringify({ beside: [beside.backend, beside.kv], besideArgs, besideArgv }))
@@ -901,7 +916,7 @@ section("llama-server is the judge of a GPU seat: the front asks it before it sp
   const movedFile = join(moved.home, 'served.json')
   const movedIo = { entry: ENGINE_ENTRY, cwd: moved.cwd, sessionId: 'proof', env: { ...moved.env, HOME: moved.home }, home: moved.home, ramBytes: 48 * GIB, serviceEnv: { ...moved.serviceEnv, HOME: moved.home, FAKE_LLAMA_LOG: movedLog }, servedFile: movedFile, freeMemoryBytes: async () => 44 * GIB, rememberPort: () => undefined, rememberWindow: () => undefined, forgetPort: () => undefined }
   const before = rungOf(await rowsOf(moved, 48), QWEN_2B.repo, 32_768)
-  const onCpu = await serve.startEngine({ repo: QWEN_2B.repo, window: 32_768, port: await freePort() }, movedIo)
+  const onCpu = await startEngine({ repo: QWEN_2B.repo, window: 32_768, port: await freePort() }, movedIo)
   const after = rungOf(await rowsOf(moved, 48), QWEN_2B.repo, 32_768)
   check("the seat the front took is the seat the road records and the row shows: the 2B's 32k rung reads Metal by the table; the server refuses it there, the front serves on the CPU, the served record says cpu, and the rung reads CPU from then on", before.backend === 'metal' && onCpu.backend === 'cpu' && serve.servedByEngine({ servedFile: movedFile })[0]?.backend === 'cpu' && after.verdict === 'fits' && after.backend === 'cpu', JSON.stringify({ before: before.backend, served: onCpu.backend, record: serve.servedByEngine({ servedFile: movedFile })[0]?.backend, after: [after.verdict, after.backend] }))
   await serve.stopEngine('qwen3.5-2b', { servedFile: movedFile, forgetPort: () => undefined })
@@ -918,15 +933,77 @@ section("an 8 GB Apple-silicon Mac with one session open (the Air's reading: 1.9
   const rowAt = (gib?: number): ReturnType<typeof inventory.readEngineInventory>[number] => inventory.readEngineInventory({ cacheRoot: world.cache, machine: { ...air, ...(gib !== undefined ? { freeBytes: Math.round(gib * GIB) } : {}) }, served: [], env: world.env, home: world.home, lastWindow: () => undefined }).find(row => row.repo === QWEN_2B.repo)!
   const need = (window: number): string => rowAt().ladder.find(rung => rung.window === window)!.fit.neededGib.toFixed(1)
   check('on that Mac the 2B sits on Metal and needs 3.7 GiB at 32k and 4.2 at 64k: the weights, the cache, the compute buffers, the prompt cache and the GiB the server keeps free', rowAt().fit.backend === 'metal' && need(32_768) === '3.7' && need(65_536) === '4.2' && need(131_072) === '5.1', JSON.stringify(rowAt().ladder.map(rung => [rung.window, rung.fit.backend, rung.fit.neededGib, rung.fit.verdict])))
-  const tight = await serve.startEngine({ repo: QWEN_2B.repo, window: 65_536, port: await freePort() }, { ...io, freeMemoryBytes: free(1.9) }).then(() => undefined, error => error as InstanceType<typeof serve.EngineStartError>)
+  const tight = await startEngine({ repo: QWEN_2B.repo, window: 65_536, port: await freePort() }, { ...io, freeMemoryBytes: free(1.9) }).then(() => undefined, error => error as InstanceType<typeof serve.EngineStartError>)
   check('64k with 1.9 GiB free is refused with both figures: its weights, cache and buffers are 2.2 GiB at once', tight instanceof serve.EngineStartError && tight.message === '4.2 GiB needed · 1.9 GiB free' && readRecord(world.cwd, 'mercury-engine') === null, String(tight))
   check('so the row opens at the largest window that starts now: 32k with 1.9 GiB free, 64k with 2.3, and with no reading of free memory the largest the machine admits', rowAt(1.9).window === 32_768 && rowAt(2.3).window === 65_536 && rowAt().window === 131_072 && rowAt(1.9).ladder.length === rowAt().ladder.length, JSON.stringify([rowAt(1.9).window, rowAt(2.3).window, rowAt().window]))
   check('where no window starts now it opens at the smallest, the one nearest to starting', rowAt(1).window === 32_768 && rowAt(1).fit.verdict === 'fits', JSON.stringify([rowAt(1).window, rowAt(1).fit]))
-  const served = await serve.startEngine({ repo: QWEN_2B.repo, window: rowAt(1.9).window, port: await freePort() }, { ...io, freeMemoryBytes: free(1.9) })
+  const served = await startEngine({ repo: QWEN_2B.repo, window: rowAt(1.9).window, port: await freePort() }, { ...io, freeMemoryBytes: free(1.9) })
   const answers = await status(`http://127.0.0.1:${served.port}/health`)
   const health = await fetch(`http://127.0.0.1:${served.port}/health`).then(r => r.json() as Promise<Record<string, unknown>>, () => ({} as Record<string, unknown>))
   await serve.stopEngine('qwen3.5-2b', { servedFile, forgetPort: () => undefined })
   check('↵ on that row serves it, on the GPU: the start the Air was refused at every window', answers === 200 && served.window === 32_768 && health.backend === 'metal', JSON.stringify({ answers, window: served.window, backend: health.backend }))
+}
+
+if (process.platform !== 'win32') {
+  section("no llama-server outlives the front that started it: a stop while llama-server is being asked ends the ask's child, and one a killed front leaves is on the record for the next serve or stop to end")
+  const askPidOf = (log: string): number => Number(/^ask pid (\d+)$/m.exec(existsSync(log) ? readFileSync(log, 'utf8') : '')?.[1] ?? 0)
+  const frontOf = (world: ReturnType<typeof fakeWorld>, port: number, log: string, fitMs: number): { child: ReturnType<typeof spawn>; lines: string[]; exited: Promise<number | null> } => {
+    const child = spawn(process.execPath, [ENGINE_ENTRY, identity.ENGINE_FLAG, 'serve', QWEN_2B.repo, '--context', '32768', '--port', String(port), '--drain-seconds', '0'], { env: { ...world.env, HOME: world.home, FAKE_LLAMA_LOG: log, FAKE_LLAMA_FIT_MS: String(fitMs) }, stdio: ['ignore', 'pipe', 'pipe'] })
+    if (child.pid !== undefined) startedFronts.add(child.pid)
+    const lines: string[] = []
+    const take = (chunk: Buffer): void => void lines.push(...String(chunk).split(/\r?\n/).filter(line => line.trim() !== ''))
+    child.stdout!.on('data', take)
+    child.stderr!.on('data', take)
+    return { child, lines, exited: new Promise(resolve => child.once('exit', code => resolve(code))) }
+  }
+  const asking = (prefix: string): ReturnType<typeof fakeWorld> => fakeWorld(prefix, { ggufSeeds: [QWEN_2B.gguf], env: { FAKE_LLAMA_BUN: NODE!, ...fakeLlamaEnv(identity.LLAMACPP_RELEASE), FAKE_LLAMA_DEVICES: METAL_DEVICES, FAKE_LLAMA_PROJECTED: 'f16:1746,q8_0:1500', FAKE_ENGINE_RAM_BYTES: String(48 * GIB) } })
+  {
+    const world = asking('engine-ask-term')
+    const log = join(world.root, 'llama.log')
+    const front = frontOf(world, await freePort(), log, 4_000)
+    await until(async () => askPidOf(log) > 0, 15_000)
+    const ask = askPidOf(log)
+    front.child.kill('SIGTERM')
+    await front.exited
+    const gone = await until(async () => !alive(ask), 3_000)
+    if (!gone) process.kill(ask, 'SIGKILL')
+    check('SIGTERM to the front while it waits for the fit (how /model stops a start on macOS and Linux): the front leaves by its own shutdown and the llama-server it was asking is gone with it', ask > 0 && gone && front.lines.some(line => line.includes('shutting down')), JSON.stringify({ ask, gone, lines: front.lines }))
+  }
+  {
+    const world = asking('engine-ask-kill')
+    const log = join(world.root, 'llama.log')
+    const port = await freePort()
+    const front = frontOf(world, port, log, 4_000)
+    await until(async () => askPidOf(log) > 0 && serverServe.readChildPidFile(port) !== undefined, 15_000)
+    const ask = askPidOf(log)
+    const recorded = serverServe.readChildPidFile(port)?.pid
+    front.child.kill('SIGKILL')
+    await front.exited
+    await sleep(300)
+    const left = alive(ask)
+    const nextLog = join(world.root, 'llama-next.log')
+    const next = frontOf(world, port, nextLog, 0)
+    const reaped = await until(async () => !alive(ask), 10_000)
+    await until(async () => (await status(`http://127.0.0.1:${port}/health`)) === 200, 15_000)
+    next.child.kill('SIGTERM')
+    await next.exited
+    if (!reaped) process.kill(ask, 'SIGKILL')
+    check("a front killed outright (SIGKILL: no handler runs) leaves the llama-server it was asking, and that child's pid is on the port's record: the next serve on the port ends it before it asks anything, and says so", ask > 0 && recorded === ask && left && reaped && next.lines.some(line => line.includes(`stopped a llama-server left behind by an earlier serve on port ${port} (pid ${ask})`)), JSON.stringify({ ask, recorded, left, reaped, lines: next.lines.slice(0, 4) }))
+  }
+  {
+    const world = worldWithLlama('engine-stop-reaps', { env: { FAKE_ENGINE_RAM_BYTES: String(16 * GIB) } })
+    const servedFile = join(world.home, 'served.json')
+    const io = { entry: ENGINE_ENTRY, cwd: world.cwd, sessionId: 'proof', env: { ...world.env, HOME: world.home }, serviceEnv: { ...world.serviceEnv, HOME: world.home }, servedFile, machine: MACHINE_16, freeMemoryBytes: async () => 12 * GIB, rememberPort: () => undefined, rememberWindow: () => undefined, forgetPort: () => undefined }
+    const served = await startEngine({ repo: QWEN_2B.repo, window: 32_768, port: await freePort() }, io)
+    const childPid = serverServe.readChildPidFile(served.port)?.pid ?? 0
+    process.kill(served.pid, 'SIGKILL')
+    await until(async () => !alive(served.pid), 3_000)
+    const left = alive(childPid)
+    const stopped = await serve.stopEngine('qwen3.5-2b', { servedFile, forgetPort: () => undefined })
+    const reaped = await until(async () => !alive(childPid), 3_000)
+    if (!reaped) process.kill(childPid, 'SIGKILL')
+    check('and a stop of a model whose front was killed ends the llama-server on its record too, and says so', childPid > 0 && left && reaped && stopped.warnings.some(line => line.includes(`stopped a llama-server left behind by an earlier serve on port ${served.port} (pid ${childPid})`)) && !existsSync(identity.engineChildPidFile(served.port)), JSON.stringify({ childPid, left, reaped, warnings: stopped.warnings }))
+  }
 }
 
 section('what the road remembers: a stopped model opens at the window it was last served at, and a start whose port is taken moves to the next free one')
@@ -939,7 +1016,7 @@ section('what the road remembers: a stopped model opens at the window it was las
   const holder = createNetServer()
   const taken = await new Promise<number>(resolve => holder.listen(0, '127.0.0.1', () => resolve((holder.address() as { port: number }).port)))
   const picks: Array<{ port: number; busy?: { port: number } }> = []
-  const served = await serve.startEngine({ repo: QWEN_2B.repo, window: 65_536, port: taken }, { ...io, onPort: pick => picks.push(pick) })
+  const served = await startEngine({ repo: QWEN_2B.repo, window: 65_536, port: taken }, { ...io, onPort: pick => picks.push(pick) })
   const answers = await status(`http://127.0.0.1:${served.port}/health`)
   holder.close()
   check('a start whose port another program holds takes the next free port, says which was taken, and serves there', served.port > taken && served.port < taken + 50 && picks.length === 1 && picks[0]!.port === served.port && picks[0]!.busy?.port === taken && answers === 200 && JSON.stringify(await serve.pickEnginePort(8080, async port => port >= 8083)) === '{"port":8083,"busy":{"port":8080}}' && JSON.stringify(await serve.pickEnginePort(8080, async () => true)) === '{"port":8080}', JSON.stringify({ taken, served: served.port, picks }))

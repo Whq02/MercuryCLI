@@ -174,7 +174,10 @@ if (!import.meta.main) {
 } else if (args[0] === '--list-devices') {
   process.stdout.write(`Available devices:\n${(env.FAKE_LLAMA_DEVICES ?? FAKE_LLAMA_CPU_DEVICES).split('|').map(device => `  ${device}`).join('\n')}\n`)
 } else if (args.includes('-lv')) {
+  for (const stream of [process.stdout, process.stderr]) stream.on('error', () => undefined)
   note(`asked ${JSON.stringify(args)}`)
+  note(`ask pid ${process.pid}`)
+  await new Promise(resolve => setTimeout(resolve, Number(env.FAKE_LLAMA_FIT_MS ?? 0)))
   const device = /^(\S+?): (.*) \((\d+) MiB, (\d+) MiB free\)/.exec((env.FAKE_LLAMA_DEVICES ?? '').split('|')[0] ?? '')
   const projected = Number(Object.fromEntries((env.FAKE_LLAMA_PROJECTED ?? '').split(',').map(row => row.split(':')))[flagValue('--cache-type-k') ?? ''])
   if (device === null || !Number.isFinite(projected)) process.stderr.write('0.00.853.155 I load_tensors: loading model tensors, this can take a while... (load_mode = mmap)\n')

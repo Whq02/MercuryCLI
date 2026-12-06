@@ -2066,6 +2066,8 @@ src/models/local-engine/server/models.ts	QWEN_2B_GGUF	process	module	load-time d
 src/models/local-engine/server/models.ts	QWEN_4B_GGUF	process	module	load-time data; no local writer
 src/models/local-engine/server/projection.ts	LLAMA_PROJECTION_ARGS	process	module	load-time data; no local writer
 src/models/local-engine/server/projection.ts	PROJECTION_FIELDS	process	module	load-time data; no local writer
+src/models/local-engine/server/projection.ts	asking	process	module	the llama-server children this process is asking for a projection right now: each is added at its spawn and removed when its ask ends, so the one exit hook can end those still alive
+src/models/local-engine/server/projection.ts	askingEndsWithProcess	process	module	set once, when the first ask registers the process exit hook that ends every child in asking
 src/models/local-engine/server/serve.ts	ENGINE_EFFORTS	process	module	load-time data; no local writer
 src/models/local-engine/server/serve.ts	ENGINE_LINE_NEEDS	process	module	load-time data: the flags and value words of the engine own llama-server line, read once from llamaServerArgs; no local writer
 src/models/local-engine/server/serve.ts	ENGINE_LINE_WORDS	process	module	load-time data; no local writer

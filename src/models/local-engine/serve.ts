@@ -1,4 +1,4 @@
-import { readFileSync, rmSync, statSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { freemem } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -21,7 +21,6 @@ import { engineLadder, engineLimits, engineStartTight, onCard, type EngineMachin
 import { pullCommandLine } from './pull.js'
 import { readEngineRefusal, type EngineRefusal } from './refusal.js'
 import { forgetEnginePort, rememberEnginePort, rememberEngineWindow } from './remembered.js'
-import { engineChildPidFile } from './server/identity.js'
 import { engineCheckpointOf, engineDeviceBytes, placeEngine, type EngineCheckpoint } from './server/models.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
@@ -359,7 +358,10 @@ export async function stopEngine(name: string, io: Pick<ServeIo, 'role' | 'serve
   if (record.name !== name && record.repo !== name) return { warnings: [] }
   const warnings: string[] = []
   const stopped = await stopService(record.project, ENGINE_SERVICES[roleOf(io)])
-  if (!('error' in stopped) && stopped.note === undefined) rmSync(engineChildPidFile(record.port), { force: true })
+  if (!('error' in stopped) && (await portFree(record.port))) {
+    const { reapStaleChild } = await import('./server/serve.js')
+    await reapStaleChild(record.port, process.platform, line => void warnings.push(line))
+  }
   writeServedRecord(null, io)
   try {
     ;(io.forgetPort ?? forgetEnginePort)(record.port)

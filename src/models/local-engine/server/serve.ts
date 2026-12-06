@@ -393,6 +393,59 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
   const name = args.name ?? point.shortName
   const line: EngineLine = { name, window: args.window, promptCacheGib: args.promptCacheGib }
   const verdicts = engineVerdicts({ root, configHome: getMercuryHome(), llama: { binary: llamaBinary, ...(resolved.build !== undefined ? { build: resolved.build } : {}), ...(resolved.commit !== undefined ? { commit: resolved.commit } : {}) }, deviceBytes: gpu?.usableBytes ?? 0 })
+  const cannotListen = (error: NodeJS.ErrnoException): ServeRefusal => new ServeRefusal(`${ENGINE_SPEAKER}: cannot listen on ${args.host}:${args.port} (${error.code === 'EADDRINUSE' ? 'AddressInUse' : (error.code ?? 'BindFailed')})`)
+  await new Promise<void>((resolve, reject) => {
+    const probe = createNetServer()
+    probe.once('error', (error: NodeJS.ErrnoException) => reject(cannotListen(error)))
+    probe.listen(args.port, '127.0.0.1', () => probe.close(() => resolve()))
+  })
+  await reapStaleChild(args.port, platform, say)
+  let state: FrontState = 'loading'
+  let inFlight = 0
+  let child: ChildProcess | undefined
+  let exitCode: number | undefined
+  let front: Server | undefined
+  let stopping = false
+  const asking = new AbortController()
+  const stop = (signal: string): void => {
+    if (stopping) return
+    stopping = true
+    state = 'draining'
+    asking.abort()
+    say(`shutting down (${signal}): draining: new requests get 503; ${inFlight} request(s) in progress may finish within ${args.drainSeconds.toFixed(1)} s`)
+    const deadline = Date.now() + args.drainSeconds * 1000
+    const finish = (): void => {
+      front?.close()
+      const running = child
+      if (running === undefined || running.exitCode !== null || running.signalCode !== null) {
+        say('shutting down: drained')
+        process.exit(exitCode ?? 0)
+      }
+      running.kill()
+      const hard = startTimeout(() => running.kill('SIGKILL'), 3_000)
+      running.once('exit', () => {
+        stopTimeout(hard)
+        say('shutting down: drained')
+        process.exit(exitCode ?? 0)
+      })
+    }
+    const tick = (): void => {
+      if (inFlight === 0 || Date.now() >= deadline) finish()
+      else startTimeout(tick, 100)
+    }
+    tick()
+  }
+  process.on('SIGTERM', () => stop('SIGTERM'))
+  process.on('SIGINT', () => stop('SIGINT'))
+  process.on('exit', () => {
+    if (child !== undefined && child.exitCode === null && child.signalCode === null) child.kill()
+    rmSync(engineChildPidFile(args.port), { force: true })
+  })
+  const remember = (pid: number): void => {
+    void rememberChild(args.port, pid).catch(error => {
+      logForDebugging(`${ENGINE_SPEAKER}: could not record llama-server pid on port ${args.port}: ${error instanceof Error ? error.message : String(error)}`, { level: 'warn' })
+    })
+  }
   let refusedOnGpu: LlamaProjection | undefined
   const projected = (seat: EngineSeat): LlamaProjection | undefined => {
     const said = verdicts.said(point, line, seat)
@@ -402,7 +455,8 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
   const admit = (): ReturnType<typeof admission> => admission({ ...point, ...(drafter !== undefined ? { draft: drafter } : {}), ...(args.kv !== undefined ? { kvCache: [args.kv] } : {}) }, args.window, args.promptCacheGib, io.ramBytes ?? totalmem(), gpu, Number.isInteger(build) ? build : undefined, projected)
   let fit = admit()
   while (fit.line === undefined && fit.backend !== 'cpu' && projected(fit) === undefined) {
-    const projection = await askLlamaProjection(llamaBinary, verdicts.argsOf(point, line, fit), { env: childEnv(env) })
+    const projection = await askLlamaProjection(llamaBinary, verdicts.argsOf(point, line, fit), { env: childEnv(env), signal: asking.signal, onChild: remember })
+    rmSync(engineChildPidFile(args.port), { force: true })
     if (projection === undefined) break
     verdicts.keep(point, line, fit, projection)
     if (projected(fit) === undefined) break
@@ -416,15 +470,11 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
   const device = fit.backend === 'cpu' ? cpuModelWords() : gpu?.name
   const innerPort = await freePort()
   const begun = Date.now()
-  let state: FrontState = 'loading'
-  let inFlight = 0
   let lastRss: { at: number; bytes: number | undefined } = { at: 0, bytes: undefined }
-  let child: ChildProcess | undefined
   let lastChildLine = ''
-  let exitCode: number | undefined
   let served = args.window
 
-  const front: Server = createServer(async (request, response) => {
+  const listening: Server = createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', `http://${args.host}:${args.port}`)
     const path = url.pathname
     response.setHeader('server', `Mercury-engine/${ENGINE_VERSION}`)
@@ -524,19 +574,15 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
     json(response, 404, { error: { message: `unknown path ${path}`, type: 'invalid_request_error', param: null, code: 'not_found' } })
   })
 
+  front = listening
   await new Promise<void>((resolve, reject) => {
-    front.once('error', (error: NodeJS.ErrnoException) => reject(new ServeRefusal(`${ENGINE_SPEAKER}: cannot listen on ${args.host}:${args.port} (${error.code === 'EADDRINUSE' ? 'AddressInUse' : (error.code ?? 'BindFailed')})`)))
-    front.listen(args.port, '127.0.0.1', () => resolve())
+    listening.once('error', (error: NodeJS.ErrnoException) => reject(cannotListen(error)))
+    listening.listen(args.port, '127.0.0.1', () => resolve())
   })
 
-  await reapStaleChild(args.port, platform, say)
   const launch = io.spawnImpl ?? spawn
   child = launch(llamaBinary, verdicts.argsOf(point, line, fit, innerPort), { env: childEnv(env), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
-  if (child.pid !== undefined) {
-    void rememberChild(args.port, child.pid).catch(error => {
-      logForDebugging(`${ENGINE_SPEAKER}: could not record llama-server pid on port ${args.port}: ${error instanceof Error ? error.message : String(error)}`, { level: 'warn' })
-    })
-  }
+  if (child.pid !== undefined) remember(child.pid)
   const take = (chunk: Buffer | string): void => {
     for (const line of String(chunk).split(/\r?\n/)) {
       const trimmed = line.trim()
@@ -547,41 +593,6 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
   }
   child.stdout?.on('data', take)
   child.stderr?.on('data', take)
-  const drainSeconds = args.drainSeconds
-  let stopping = false
-  const stop = (signal: string): void => {
-    if (stopping) return
-    stopping = true
-    state = 'draining'
-    say(`shutting down (${signal}): draining: new requests get 503; ${inFlight} request(s) in progress may finish within ${drainSeconds.toFixed(1)} s`)
-    const deadline = Date.now() + drainSeconds * 1000
-    const finish = (): void => {
-      front.close()
-      const running = child
-      if (running === undefined || running.exitCode !== null || running.signalCode !== null) {
-        say('shutting down: drained')
-        process.exit(exitCode ?? 0)
-      }
-      running.kill()
-      const hard = startTimeout(() => running.kill('SIGKILL'), 3_000)
-      running.once('exit', () => {
-        stopTimeout(hard)
-        say('shutting down: drained')
-        process.exit(exitCode ?? 0)
-      })
-    }
-    const tick = (): void => {
-      if (inFlight === 0 || Date.now() >= deadline) finish()
-      else startTimeout(tick, 100)
-    }
-    tick()
-  }
-  process.on('SIGTERM', () => stop('SIGTERM'))
-  process.on('SIGINT', () => stop('SIGINT'))
-  process.on('exit', () => {
-    if (child !== undefined && child.exitCode === null && child.signalCode === null) child.kill()
-    rmSync(engineChildPidFile(args.port), { force: true })
-  })
   process.on('uncaughtException', error => {
     say(`${ENGINE_SPEAKER}: ${error instanceof Error ? error.stack ?? error.message : String(error)}`)
     process.exit(1)
@@ -590,14 +601,14 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
     if (stopping) return
     exitCode = code ?? 1
     say(`${ENGINE_SPEAKER}: llama.cpp exited${signal !== null ? ` on ${signal}` : ` ${code ?? ''}`}${lastChildLine !== '' ? ` · ${lastChildLine}` : ''}`)
-    front.close()
+    listening.close()
     process.exit(exitCode)
   })
   child.once('error', error => {
     if (stopping) return
     exitCode = 1
     say(`${ENGINE_SPEAKER}: llama.cpp could not start: ${error.message}`)
-    front.close()
+    listening.close()
     process.exit(1)
   })
   const poll = io.readyPollMs ?? 250
