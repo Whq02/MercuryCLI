@@ -56,7 +56,7 @@ section('(B) no rg + MERCURY_BUILD_ALLOW_NO_RG=1 → loud degraded build, honest
 {
   const out = mkdtempSync(join(tmpdir(), 'build-norg-allow-'))
   const sweepHint = 'fix the sweep in build.ts after the splash pair is copied: it removes a top-level .mjs no BUNDLE_FILES entry (scripts/build/bundleEntries.ts) or SPLASH_PAIR names, and touches nothing else'
-  writeFileSync(join(out, 'tensorfold-adapter.mjs'), 'stale\n')
+  writeFileSync(join(out, 'stray-bundle.mjs'), 'stale\n')
   writeFileSync(join(out, 'local-engine.mjs'), 'stale\n')
   writeFileSync(join(out, 'notes.txt'), 'kept\n')
   mkdirSync(join(out, 'vendor', 'kept'), { recursive: true })
@@ -66,7 +66,7 @@ section('(B) no rg + MERCURY_BUILD_ALLOW_NO_RG=1 → loud degraded build, honest
   check('exit code is zero', r.status === 0, `${all.slice(-300)} — ${buildGateHint}`)
   check('prints the DEGRADED BUILD warning', all.includes('DEGRADED BUILD'), buildGateHint)
   check('bundle lands', existsSync(join(out, 'mercury.mjs')), buildGateHint)
-  check('a stray top-level bundle planted before the build is gone after it', !existsSync(join(out, 'tensorfold-adapter.mjs')), sweepHint)
+  check('a stray top-level bundle planted before the build is gone after it', !existsSync(join(out, 'stray-bundle.mjs')), sweepHint)
   check('every bundle the list names and the splash pair are kept', ['mercury.mjs', 'local-engine.mjs', 'crew-board.mjs', 'shell-parent-guard.mjs', 'verify-artifact.mjs', 'splash.mjs', 'splash-core.mjs'].every(name => existsSync(join(out, name))) && readFileSync(join(out, 'local-engine.mjs'), 'utf8') !== 'stale\n', sweepHint)
   check('a file that is not a bundle and a bundle under vendor/ are left as they were', readFileSync(join(out, 'notes.txt'), 'utf8') === 'kept\n' && readFileSync(join(out, 'vendor', 'kept', 'keep.mjs'), 'utf8') === 'kept\n', sweepHint)
   const mp = join(out, 'manifest.json')
