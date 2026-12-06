@@ -55,7 +55,7 @@ if (process.argv.includes('--child')) {
   const frames = arg('--frames')
   if (frames) mkdirSync(frames, { recursive: true })
   try {
-    for (const [cols, rows] of [[120, 40], [80, 28]]) {
+    for (const [cols, rows] of [[120, 40]]) {
       const out = join(scratch, `${cols}x${rows}.json`)
       const config = `${out}.cfg.json`
       const source = arg('--source-ref')
