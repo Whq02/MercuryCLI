@@ -385,6 +385,9 @@ section('§12 — a whole-tree verdict carries across a mend only to what the pl
     spawnSync(BUN, ['run', LEDGER_CLI, 'carry'], { cwd: SCRATCH, encoding: 'utf8', env: { ...process.env, ...env } }) as ReturnType<typeof spawnSync> & { stdout: string; stderr: string }
   const docsReadme = (sentence: string, extra = ''): string =>
     `# Docs\n\n- Releases: [releases/README.md](releases/README.md) lists the release pages,\n  each naming what was added and fixed. ${sentence}\n  \`/update-notes\` shows the running release's notes.\n${extra}`
+  const notices = (version: string, extra = ''): string =>
+    `# Third-party notices\n\nGenerated from package.json and bun.lock for Mercury ${version}. Regenerate after any dependency change.\n\n## Bundled runtime packages\n${extra}`
+  const packedSentence = '[1.1.4](releases/1.1.4.md)\n  is the newest tag; [1.1.5](releases/1.1.5.md) is queued.'
   const pkgJson = (version: string, semver: string): string =>
     `{\n  "name": "mercury",\n  "version": "${version}",\n  "dependencies": {\n    "semver": "${semver}"\n  }\n}\n`
   const buildTs = (plus = ''): string =>
@@ -395,7 +398,7 @@ section('§12 — a whole-tree verdict carries across a mend only to what the pl
 
   write('scripts/alpha/run-all.sh', runner('scripts/kit/alpha/**'))
   write('scripts/alpha/prove-a.ts', "import { helper } from '../kit/shared/helper.ts'\nconsole.log(helper)\n")
-  write('scripts/beta/run-all.sh', runner('scripts/kit/beta/** docs/README.md src/models/** package.json build.ts scripts/kit/build-helper.ts scripts/kit/named.json native/**'))
+  write('scripts/beta/run-all.sh', runner('scripts/kit/beta/** docs/README.md THIRD_PARTY_NOTICES.md src/models/** package.json build.ts scripts/kit/build-helper.ts scripts/kit/named.json native/**'))
   write('scripts/beta/prove-b.ts', 'console.log(2)\n')
   write('scripts/gamma/run-all.sh', runner('scripts/kit/gamma/**'))
   write('scripts/gamma/prove-g.ts', 'console.log(3)\n')
@@ -439,20 +442,21 @@ section('§12 — a whole-tree verdict carries across a mend only to what the pl
   check('a moved helper that a member imports and no watch line names owes the suite whose member imports it', edge.code === 1 && owes(edge.out, 'alpha'), edge.out.trim())
   suitesRow(helper, ['alpha'], '1203')
 
-  write('docs/README.md', docsReadme('[1.1.5](releases/1.1.5.md)\n  is the newest tag; [1.1.6](releases/1.1.6.md) is queued.'))
+  write('THIRD_PARTY_NOTICES.md', notices('1.1.5'))
   commitAll('§12 a restamp')
   const restamp = ledger('carry')
   check('a restamp moves nothing: the verdict carries with the suites already read', restamp.code === 0 && restamp.out.includes('alpha (1203)'), restamp.out.trim())
-  write('docs/README.md', docsReadme('[1.1.5](releases/1.1.5.md)\n  is the newest tag; [1.1.6](releases/1.1.6.md) is queued.', '- Guides: one more line.\n'))
+  write('THIRD_PARTY_NOTICES.md', notices('1.1.5', '\n- semver 7.7.2 (ISC)\n'))
   commitAll('§12 a change beside the stamp')
   const beside = ledger('carry')
   check('a change in a stamped file beyond its stamp moves the file and owes the suite that watches it', beside.code === 1 && owes(beside.out, 'alpha', 'beta'), beside.out.trim())
 
-  let productRun = 1204
+  let productRun = 1250
   for (const [path, changed, restored] of [
     ['build.ts', buildTs(' + 1'), buildTs()],
     ['scripts/kit/build-helper.ts', 'export const x = 2\n', 'export const x = 1\n'],
     ['scripts/kit/named.json', '{"named":2}\n', '{"named":1}\n'],
+    ['docs/README.md', docsReadme(packedSentence, '- Guides: one more line.\n'), docsReadme(packedSentence)],
     ['native/addon/lib.rs', 'fn main() { }\n', 'fn main() {}\n'],
     ['package.json', pkgJson('1.1.5', '7.7.3'), pkgJson('1.1.5', '7.7.2')],
     ['src/models/sign-in/oauth/oauth.ts', oauth('2026-12-07', '2.1.337'), oauth('2026-12-07', '2.1.336')],
@@ -502,8 +506,8 @@ section('§12 — a whole-tree verdict carries across a mend only to what the pl
   check('a renamed file owes the suites of both its paths', renamed.code === 1 && owes(renamed.out, 'alpha', 'beta', 'identity'), renamed.out.trim())
 
   suitesRow(moved, ['alpha', 'identity'], '1230')
-  const betaRunner = runner('scripts/kit/beta/** docs/README.md src/models/** package.json build.ts scripts/kit/build-helper.ts scripts/kit/named.json native/**')
-  write('scripts/beta/run-all.sh', runner('docs/README.md src/models/** package.json build.ts scripts/kit/build-helper.ts scripts/kit/named.json native/**'))
+  const betaRunner = runner('scripts/kit/beta/** docs/README.md THIRD_PARTY_NOTICES.md src/models/** package.json build.ts scripts/kit/build-helper.ts scripts/kit/named.json native/**')
+  write('scripts/beta/run-all.sh', runner('docs/README.md THIRD_PARTY_NOTICES.md src/models/** package.json build.ts scripts/kit/build-helper.ts scripts/kit/named.json native/**'))
   const narrowed = ledger('carry')
   check('a watch line narrowed on disk and not committed refuses the carry, which names the path, for the plan reads the disk', narrowed.code === 1 && reason(narrowed.out).includes('scripts/beta/run-all.sh'), narrowed.out.trim())
   write('scripts/beta/run-all.sh', betaRunner)
