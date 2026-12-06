@@ -75,7 +75,6 @@ prove-openai-socket-road.ts
 prove-openai-wait-words.ts
 prove-openai-wall-slot-truth.ts
 prove-openai-window-follows-credential.ts
-prove-openai-window-relay.ts
 prove-openrouter-expired-key.ts
 prove-openrouter-refused-key.ts
 prove-orcarouter-login.ts

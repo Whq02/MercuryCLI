@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 import { existsSync, readFileSync } from 'node:fs'
 import type http from 'node:http'
-import { check, finish, pageOf, requireBrowser, run, section, serve } from './harness.ts'
+import { Connection } from 'puppeteer-core/internal/cdp/Connection.js'
+import { check, finish, lead, pageOf, requireBrowser, run, section, serve } from './harness.ts'
 
 await requireBrowser()
 process.env.MERCURY_MODEL = 'claude-opus-4-8'
@@ -86,6 +87,33 @@ section('S3 the copy a model is shown, downscaled to the image budget')
   process.env.MERCURY_MODEL = 'local/never-listed'
   const textOnly = await run({ op: 'screenshot', label: 'text-only' })
   check('[M12] for a model that takes no image the factor is that of the saved file', !existsSync(`${fileOf(textOnly.result)}.inline`) && noteOf(textOnly.result) === ' — the image is 2560x1600 px for 1280x800 CSS px: 1 image px = 0.5 CSS px', textOnly.result)
+}
+
+section('S4 a capture on its own tab: the command it sends, six significant digits, a scale the page never recorded, the full page')
+{
+  process.env.MERCURY_MODEL = 'claude-opus-4-8'
+  const geometryFixture = await serve(27292, (_req, res) => { res.end('<meta name="viewport" content="width=device-width, initial-scale=1"><title>geometry</title><div style="height:2001px"></div>') })
+  await run({ op: 'open', tab: 'geometry', url: geometryFixture.origin })
+  const commands: string[] = []
+  const rawSend = Connection.prototype._rawSend
+  Connection.prototype._rawSend = function (this: Connection, ...args: Parameters<typeof rawSend>) { commands.push(args[1]); return rawSend.apply(this, args) } as typeof rawSend
+  const plain = await run({ op: 'screenshot', tab: 'geometry', label: 'geometry-plain' })
+  check('a default capture sends only the capture command, as before emulation', JSON.stringify(commands.filter(method => !method.startsWith('Target.'))) === '["Page.captureScreenshot"]', JSON.stringify(commands))
+  check('a default capture has no factor clause', !plain.result.includes('1 image px'), plain.result)
+  for (const scale of [2, 3]) {
+    await run({ op: 'viewport', tab: 'geometry', width: 600, height: 400, deviceScaleFactor: scale })
+    const answer = await run({ op: 'screenshot', tab: 'geometry', label: `geometry-${scale}` })
+    check(`scale ${scale} uses six significant digits`, answer.result.endsWith(`1 image px = ${Number((1 / scale).toPrecision(6))} CSS px`), answer.result)
+  }
+  await run({ op: 'viewport', tab: 'geometry', width: 601, height: 401, deviceScaleFactor: 3 })
+  const realViewport = pageOf(lead, 'geometry').viewport.bind(pageOf(lead, 'geometry'))
+  pageOf(lead, 'geometry').viewport = () => { const held = realViewport()!; return { width: held.width, height: held.height } }
+  const unrecorded = await run({ op: 'screenshot', tab: 'geometry', label: 'geometry-unrecorded' })
+  check('when scale is unrecorded the capture supplies it without assuming one', size(fileOf(unrecorded.result))[0] === 1803 && unrecorded.result.endsWith('1 image px = 0.333333 CSS px'), unrecorded.result)
+  pageOf(lead, 'geometry').viewport = realViewport
+  const full = await run({ op: 'screenshot', tab: 'geometry', fullPage: true, label: 'geometry-full' })
+  check('the full page retains its scale', full.outcome === 'succeeded' && full.result.includes('CSS px: 1 image px = 0.333333 CSS px'), full.result)
+  Connection.prototype._rawSend = rawSend
 }
 
 await finish('prove-browser-screenshot-scale')

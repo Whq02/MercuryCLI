@@ -17,7 +17,7 @@ bash	109	713
 bash-drives	3	129
 behaviour-laws	2	2
 blender-bridge	12	17
-browser	65	600
+browser	62	600
 build	16	30
 build-identity	2	8
 builtin-tools	55	196
@@ -173,7 +173,7 @@ prompts-panel	2	5
 prompts-panel-drives	3	225
 provauth	42	24
 provider-compat	173	451
-providers	120	288
+providers	119	288
 release	6	2
 reliability	15	37
 remote-files	18	421
