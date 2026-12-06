@@ -136,7 +136,7 @@ function runLeg(leg: PtyLeg): { mounted: string; closed: string } | null {
     sends: [
       { atTick: 180, minTick: 5, awaitText: 'Type a prompt', requireAwait: true, data: leg.cmd },
       { afterPrevTicks: 6, data: '\r' },
-      { requireAwait: true, awaitText: leg.markers[0], awaitSettleTicks: 4, data: '\x1b', mark: 'mounted' },
+      { requireAwait: true, awaitText: leg.markers.at(-1)!, awaitPattern: leg.markers.map(m => `(?=[\\s\\S]*${m.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`).join(''), awaitSettleTicks: 4, data: '\x1b', mark: 'mounted' },
       { requireAwait: true, awaitText: 'Type a prompt', awaitPattern: `\\A(?![\\s\\S]*${leg.markers[0]})`, data: '' },
     ],
     stableTicks: 4,

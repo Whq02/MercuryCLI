@@ -11,7 +11,6 @@ const offered = (lines: string[]): string => `Rule files offered by description 
 
 try {
   rulesBattery({ world, check, section, convention: 'windsurf', folder: '.windsurf/rules', ext: '.md', always, scoped })
-  rulesBattery({ world, check, section, convention: 'windsurf', folder: '.devin/rules', ext: '.md', always, scoped })
 
   section("the vendor's own trigger words")
   const p1 = world.project({

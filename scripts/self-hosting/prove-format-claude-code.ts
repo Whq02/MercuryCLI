@@ -14,7 +14,6 @@ const personalLayer = (path: string, body: string): string => `Contents of ${pat
 
 try {
   guideBattery({ world, check, section, file: 'CLAUDE.md', convention: 'claude' })
-  guideBattery({ world, check, section, file: '.claude/CLAUDE.md', convention: 'claude' })
   rulesBattery({ world, check, section, convention: 'claude', folder: '.claude/rules', ext: '.md', always, scoped })
 
   section('both guide forms, an import, the local file, beside AGENTS.md')

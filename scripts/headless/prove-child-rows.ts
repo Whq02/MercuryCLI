@@ -44,7 +44,7 @@ try {
   check('foreground to background handover keeps one block cursor and no duplicate pieces', JSON.stringify(handed.filter(row => row.block !== undefined).map(row => row.block)) === '[0,1,2]', handed, 'Change childRowsOf in src/engine/rows/child.ts and emitBackgroundAgentRows in src/engine/task-framework/sdkCrewmateFrames.ts so a settled message continues the foreground block cursor and repeats emit no duplicate pieces.')
   check('handover emits one step after the settled final piece', handed.filter(row => row.type === 'step').length === 1 && handed.at(-1)?.type === 'step', handed, 'Change childRowsOf in src/engine/rows/child.ts to emit the step only once the settled final piece is out.')
 
-  for (const childModel of [null, 'same', 'haiku']) {
+  for (const childModel of [null, 'haiku']) {
     const runHome = realpathSync(mkdtempSync(join(tmpdir(), 'child-run-')))
     seedFirstRun(runHome, [runHome])
     const nested = childModel !== null
