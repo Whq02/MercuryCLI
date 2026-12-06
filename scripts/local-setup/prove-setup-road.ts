@@ -433,6 +433,24 @@ section('§3 step 2 finds the binary per form, step 3 plans the start per form a
   usrM.files.add('/usr/local/bin/ollama')
   const usr = await setup.findOllamaInstall(machineIo(usrM, fx))
   check('linux /usr/local/bin/ollama with no unit ⇒ form path', usr.found === 'path' && usr.where === '/usr/local/bin/ollama', JSON.stringify(usr))
+  const HOST_ROOT = '/scratch/host'
+  const under = (machine: Machine): setup.SetupIo => machineIo(machine, fx, { env: { PATH: '/nowhere', MERCURY_LOCAL_PROBE_TARGETS: `ollama=${fx.root}`, MERCURY_PROOF_HOST_ROOT: HOST_ROOT } })
+  const machinesApp = bareMachine('darwin')
+  machinesApp.files.add('/Applications/Ollama.app')
+  const appPassed = await setup.findOllamaInstall(under(machinesApp))
+  const scratchApp = bareMachine('darwin')
+  scratchApp.files.add(`${HOST_ROOT}/Applications/Ollama.app`)
+  const appHeld = await setup.findOllamaInstall(under(scratchApp))
+  check("under MERCURY_PROOF_HOST_ROOT the app's fixed place hangs from that root: the machine's own /Applications/Ollama.app is never looked at, and an app under the root is found", appPassed.found === 'none' && !appPassed.looked.includes('/Applications/Ollama.app') && appPassed.looked.includes(`${HOST_ROOT}/Applications/Ollama.app`) && appPassed.looked.includes('/fixture/home/Applications/Ollama.app') && appHeld.found === 'app' && appHeld.where === `${HOST_ROOT}/Applications/Ollama.app`, JSON.stringify({ appPassed, appHeld }))
+  check("an app found under the root still starts as open -a Ollama, which opens by name wherever the app was found: a proof's own scene is no app in either place, never a scratch app it presses ↵ on", (await setup.planStart(appHeld, under(scratchApp))).argv.join(' ') === 'open -a Ollama')
+  const machinesBins = bareMachine('linux')
+  machinesBins.files.add('/usr/local/bin/ollama')
+  machinesBins.files.add('/usr/bin/ollama')
+  const binPassed = await setup.findOllamaInstall(under(machinesBins))
+  const scratchBin = bareMachine('linux')
+  scratchBin.files.add(`${HOST_ROOT}/usr/bin/ollama`)
+  const binHeld = await setup.findOllamaInstall(under(scratchBin))
+  check("the same on Linux: the machine's /usr/local/bin/ollama and /usr/bin/ollama are never looked at, and a binary under the root is found", binPassed.found === 'none' && !binPassed.looked.some(place => place === '/usr/local/bin/ollama' || place === '/usr/bin/ollama') && binHeld.found === 'path' && binHeld.where === `${HOST_ROOT}/usr/bin/ollama`, JSON.stringify({ binPassed, binHeld }))
   const winM = bareMachine('win32')
   const winExe = 'C:\\Users\\owner\\AppData\\Local\\Programs\\Ollama\\ollama app.exe'
   winM.files.add(winExe)
@@ -441,6 +459,9 @@ section('§3 step 2 finds the binary per form, step 3 plans the start per form a
   const winStart = await setup.planStart(win, winIo)
   check('windows ⇒ ollama app.exe under %LOCALAPPDATA%, started with start ""', win.found === 'windows' && win.where === winExe && winStart.command === `start "" "${winExe}"` && winStart.argv[0] === 'cmd.exe', JSON.stringify({ win, winStart }))
   check('nothing was run while planning (plans only read /api/version)', m.execs.length === 0 && appM.execs.length === 0 && winM.execs.length === 0 && fx.hits.every(h => h.url === '/api/version'), JSON.stringify(fx.hits.map(h => h.url)))
+  const wordsOf = async (platform: NodeJS.Platform): Promise<string | undefined> => planOf((await walk(plan => (plan.label === '2' ? 'stop' : 'run'), under(bareMachine(platform)))).events, '2')?.willRun
+  const heldWords = [await wordsOf('darwin'), await wordsOf('linux'), (await setup.planInstall('darwin', under(bareMachine('darwin')))).waitsFor]
+  check("step 2's words and the install's wait name the places under the root, on both platforms", JSON.stringify(heldWords) === JSON.stringify([`which ollama · ls ${HOST_ROOT}/Applications/Ollama.app /fixture/home/Applications/Ollama.app`, `which ollama · systemctl status ollama · ls ${HOST_ROOT}/usr/local/bin/ollama ${HOST_ROOT}/usr/bin/ollama`, `${HOST_ROOT}/Applications/Ollama.app`]), JSON.stringify(heldWords))
   const started = await setup.startServer(pathStart, io)
   check('startServer runs the detached serve through the exec seam and waits for /api/version', started.up && started.version === '0.34.4' && started.rc === 0 && m.execs.some(e => e.file === FIXTURE_BIN && e.args[0] === 'serve' && e.detached), JSON.stringify({ started, execs: m.execs }))
   fx.state.up = false
