@@ -387,12 +387,15 @@ section('§12 — a whole-tree verdict carries across a mend only to what the pl
     `# Docs\n\n- Releases: [releases/README.md](releases/README.md) lists the release pages,\n  each naming what was added and fixed. ${sentence}\n  \`/update-notes\` shows the running release's notes.\n${extra}`
   const pkgJson = (version: string, semver: string): string =>
     `{\n  "name": "mercury",\n  "version": "${version}",\n  "dependencies": {\n    "semver": "${semver}"\n  }\n}\n`
+  const buildTs = (plus = ''): string =>
+    `import { readFileSync } from 'node:fs'\nconst { x } = await import('./scripts/kit/build-helper.ts')\nexport const build = x${plus}\nexport const named = readFileSync('scripts/kit/named.json', 'utf8')\n`
+  const entries = ['src/crew/board/implementation.ts', 'src/boot/entrypoints/shellParentGuard.ts', 'src/boot/entrypoints/tensorfoldAdapter.ts', 'src/boot/entrypoints/cli.tsx', 'src/platform/update-channel/verifyArtifactStandalone.ts']
   const oauth = (asOf: string, version: string): string =>
     `export const ANTHROPIC_CLIENT_CONTRACT_VERSION = '${version}'\nexport const ANTHROPIC_CLIENT_CONTRACT_AS_OF = '${asOf}'\n`
 
   write('scripts/alpha/run-all.sh', runner('scripts/kit/alpha/**'))
   write('scripts/alpha/prove-a.ts', "import { helper } from '../kit/shared/helper.ts'\nconsole.log(helper)\n")
-  write('scripts/beta/run-all.sh', runner('scripts/kit/beta/** docs/README.md src/models/** package.json build.ts scripts/kit/build-helper.ts native/**'))
+  write('scripts/beta/run-all.sh', runner('scripts/kit/beta/** docs/README.md src/models/** package.json build.ts scripts/kit/build-helper.ts scripts/kit/named.json native/**'))
   write('scripts/beta/prove-b.ts', 'console.log(2)\n')
   write('scripts/gamma/run-all.sh', runner('scripts/kit/gamma/**'))
   write('scripts/gamma/prove-g.ts', 'console.log(3)\n')
@@ -401,8 +404,10 @@ section('§12 — a whole-tree verdict carries across a mend only to what the pl
   write('scripts/kit/alpha/one.ts', 'export const one = 1\n')
   write('scripts/kit/beta/two.ts', 'export const two = 2\n')
   write('scripts/kit/shared/helper.ts', 'export const helper = 1\n')
-  write('build.ts', "const { x } = await import('./scripts/kit/build-helper.ts')\nexport const build = x\n")
+  write('build.ts', buildTs())
   write('scripts/kit/build-helper.ts', 'export const x = 1\n')
+  write('scripts/kit/named.json', '{"named":1}\n')
+  for (const entry of entries) write(entry, 'export {}\n')
   write('native/addon/lib.rs', 'fn main() {}\n')
   write('scripts/gate/duration-seed.tsv', 'alpha\t10\nbeta\t20\ngamma\t30\nheavy\t900\nidentity\t5\n')
   const fold = commitAll('§12 fold')
@@ -445,8 +450,9 @@ section('§12 — a whole-tree verdict carries across a mend only to what the pl
 
   let productRun = 1204
   for (const [path, changed, restored] of [
-    ['build.ts', "const { x } = await import('./scripts/kit/build-helper.ts')\nexport const build = x + 1\n", "const { x } = await import('./scripts/kit/build-helper.ts')\nexport const build = x\n"],
+    ['build.ts', buildTs(' + 1'), buildTs()],
     ['scripts/kit/build-helper.ts', 'export const x = 2\n', 'export const x = 1\n'],
+    ['scripts/kit/named.json', '{"named":2}\n', '{"named":1}\n'],
     ['native/addon/lib.rs', 'fn main() { }\n', 'fn main() {}\n'],
     ['package.json', pkgJson('1.1.5', '7.7.3'), pkgJson('1.1.5', '7.7.2')],
     ['src/models/sign-in/oauth/oauth.ts', oauth('2026-12-07', '2.1.337'), oauth('2026-12-07', '2.1.336')],
@@ -496,8 +502,8 @@ section('§12 — a whole-tree verdict carries across a mend only to what the pl
   check('a renamed file owes the suites of both its paths', renamed.code === 1 && owes(renamed.out, 'alpha', 'beta', 'identity'), renamed.out.trim())
 
   suitesRow(moved, ['alpha', 'identity'], '1230')
-  const betaRunner = runner('scripts/kit/beta/** docs/README.md src/models/** package.json build.ts scripts/kit/build-helper.ts native/**')
-  write('scripts/beta/run-all.sh', runner('docs/README.md src/models/** package.json build.ts scripts/kit/build-helper.ts native/**'))
+  const betaRunner = runner('scripts/kit/beta/** docs/README.md src/models/** package.json build.ts scripts/kit/build-helper.ts scripts/kit/named.json native/**')
+  write('scripts/beta/run-all.sh', runner('docs/README.md src/models/** package.json build.ts scripts/kit/build-helper.ts scripts/kit/named.json native/**'))
   const narrowed = ledger('carry')
   check('a watch line narrowed on disk and not committed refuses the carry, which names the path, for the plan reads the disk', narrowed.code === 1 && reason(narrowed.out).includes('scripts/beta/run-all.sh'), narrowed.out.trim())
   write('scripts/beta/run-all.sh', betaRunner)
@@ -527,6 +533,18 @@ section('§12 — a whole-tree verdict carries across a mend only to what the pl
   suitesRow(through, ['identity'], '1236')
   const deep = ledger('carry')
   check("a file outside src that src code imports owes the suite whose member reaches it through src, though the plan's map stops at src's first file", deep.code === 1 && owes(deep.out, 'gamma'), deep.out.trim())
+
+  const entry = 'src/platform/update-channel/verifyArtifactStandalone.ts'
+  g('rm', '-q', entry)
+  const entryless = commitAll('§12 a bundle entry build.ts hands the bundler is gone')
+  whole(entryless, '1238')
+  write('scripts/kit/alpha/one.ts', 'export const one = 14\n')
+  const afterEntry = commitAll('§12 a mend while that entry is gone')
+  suitesRow(afterEntry, ['alpha', 'identity'], '1239')
+  const lost = ledger('carry')
+  check('a bundle entry that resolves to no file refuses the carry, and the refusal names it', lost.code === 1 && reason(lost.out).includes(entry), lost.out.trim())
+  write(entry, 'export {}\n')
+  commitAll('§12 the entry is back')
 
   write('scripts/alpha/prove-a.ts', "import { helper } from '../lib/bridge.ts'\nconsole.log(helper)\n")
   mkdirSync(join(SCRATCH, 'scripts/lib'), { recursive: true })
