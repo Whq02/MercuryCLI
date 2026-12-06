@@ -161,8 +161,8 @@ function heldBytesOf(record: (EngineServedRecord & { service: ServiceRecord }) |
 
 type ServePoint = Pick<EngineCheckpoint, 'repo' | 'shortName' | 'promptCacheGib'>
 
-function serveArgs(point: ServePoint, window: number, port: number, name = point.shortName, onCpu = false): string[] {
-  return ['serve', point.repo, '--name', name, '--context', String(window), '--prompt-cache-gib', String(point.promptCacheGib), '--port', String(port), ...(onCpu ? ['--backend', 'cpu'] : [])]
+function serveArgs(point: ServePoint, window: number, port: number, name = point.shortName, held: readonly string[] = []): string[] {
+  return ['serve', point.repo, '--name', name, '--context', String(window), '--prompt-cache-gib', String(point.promptCacheGib), '--port', String(port), ...held]
 }
 
 export function engineWillRun(row: EngineModelRow, window: number): string[] {
@@ -203,12 +203,12 @@ export function memoryOffers(records: readonly { name: string }[], ollamaRunning
   return offers
 }
 
-export function engineServiceSpec(entry: string, point: ServePoint, window: number, port: number, cwd: string, name?: string, extraEnv: Record<string, string> = {}, role: EngineServeRole = 'session', onCpu = false): ServiceSpec {
+export function engineServiceSpec(entry: string, point: ServePoint, window: number, port: number, cwd: string, name?: string, extraEnv: Record<string, string> = {}, role: EngineServeRole = 'session', held: readonly string[] = []): ServiceSpec {
   const { command, args } = engineCommand(entry)
   return {
     name: ENGINE_SERVICES[role],
     command,
-    args: [...args, ...serveArgs(point, window, port, name, onCpu), '--drain-seconds', String(ENGINE_DRAIN_SECONDS)],
+    args: [...args, ...serveArgs(point, window, port, name, held), '--drain-seconds', String(ENGINE_DRAIN_SECONDS)],
     cwd,
     env: extraEnv,
     readiness: [{ kind: 'http', url: `http://${ENGINE_HOST}:${port}/health` }],
@@ -272,7 +272,8 @@ export async function startEngine(request: EngineServeRequest, io: ServeIo = {})
   if (live !== null) warnings.push(...(await stopEngine(live.name, scoped)).warnings)
   const pick = await pickEnginePort(request.port ?? rememberedEnginePort(scoped) ?? ENGINE_DEFAULT_PORT)
   io.onPort?.(pick)
-  const spec = engineServiceSpec(entry, point, request.window, pick.port, cwd, name, io.serviceEnv ?? {}, role, alone.fits && alone.backend !== 'cpu' && !(placed.fits && placed.backend !== 'cpu'))
+  const held = [...(alone.fits && alone.backend !== 'cpu' && !(placed.fits && placed.backend !== 'cpu') ? ['--backend', 'cpu'] : []), ...(placed.fits && placed.kv !== alone.kv ? ['--kv-cache', placed.kv] : [])]
+  const spec = engineServiceSpec(entry, point, request.window, pick.port, cwd, name, io.serviceEnv ?? {}, role, held)
   const started = await startService({ spec, sessionId, ...(io.owner !== undefined ? { owner: io.owner } : {}) })
   if ('error' in started) throw new EngineStartError(started.error, null)
   const record: EngineServedRecord = {

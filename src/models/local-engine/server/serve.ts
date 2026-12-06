@@ -18,7 +18,7 @@ import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
 import { processQueryTool } from '../../../platform/host-os/processes.js'
 
-type ServeArgs = { repo: string; name?: string; window: number; port: number; host: string; promptCacheGib: number; apiKeyFile?: string; drainSeconds: number; backend: 'auto' | 'cpu'; drafter?: string }
+type ServeArgs = { repo: string; name?: string; window: number; port: number; host: string; promptCacheGib: number; apiKeyFile?: string; drainSeconds: number; backend: 'auto' | 'cpu'; kv?: EngineKv; drafter?: string }
 
 type ServeIo = {
   env?: NodeJS.ProcessEnv
@@ -75,6 +75,10 @@ export function parseServeArgs(argv: readonly string[]): ServeArgs {
       case '--backend':
         if (value !== 'auto' && value !== 'cpu') throw new ServeRefusal('--backend is auto or cpu', 2)
         out.backend = value
+        break
+      case '--kv-cache':
+        if (value !== 'f16' && value !== 'q8_0') throw new ServeRefusal('--kv-cache is f16 or q8_0', 2)
+        out.kv = value
         break
       case '--drafter':
         out.drafter = value
@@ -347,7 +351,8 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
   const drafter = args.drafter === undefined ? undefined : engineDrafterOf(point, args.drafter)
   if (args.drafter !== undefined && drafter === undefined) throw refusal(`${args.drafter} is no drafter of ${point.repo} on Mercury's engine${point.drafters !== undefined ? `; it drafts with ${point.drafters.map(row => row.repo).join(', ')}` : ''}`)
   if (drafter !== undefined && !ggufOnDisk(root, drafter.gguf).complete) throw refusal(`${drafter.repo} is not in the Hugging Face cache; the engine does not download: run mercury ${ENGINE_FLAG} pull ${drafter.repo} first`)
-  const fit = admission(drafter !== undefined ? { ...point, draft: drafter } : point, args.window, args.promptCacheGib, io.ramBytes ?? totalmem(), gpu, Number.isInteger(build) ? build : undefined)
+  if (args.kv !== undefined && !point.kvCache.includes(args.kv)) throw refusal(`--kv-cache ${args.kv}: ${point.repo} is served with ${point.kvCache.join(' or ')}`)
+  const fit = admission({ ...point, ...(drafter !== undefined ? { draft: drafter } : {}), ...(args.kv !== undefined ? { kvCache: [args.kv] } : {}) }, args.window, args.promptCacheGib, io.ramBytes ?? totalmem(), gpu, Number.isInteger(build) ? build : undefined)
   if (fit.line !== undefined) throw refusal(fit.line)
   if (drafter !== undefined && fit.draft === undefined) throw refusal(`--drafter drafts on a GPU with llama.cpp b${drafter.sinceBuild} or newer; this start is ${llamaCppWords(resolved)} on ${fit.backend === 'cpu' ? 'the CPU' : ENGINE_BACKEND_WORDS[fit.backend]}`)
   const keys = args.apiKeyFile !== undefined ? readKeyFile(args.apiKeyFile) : undefined
