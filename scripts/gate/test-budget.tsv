@@ -28,7 +28,7 @@ capabilities	2	13
 changesets-drives	1	44
 changesets	11	10
 cockpit-interaction-drives	14	590
-cockpit-interaction	13	28
+cockpit-interaction	12	28
 command-catalogue-drives	5	770
 command-catalogue	16	25
 commit-gate	2	7
