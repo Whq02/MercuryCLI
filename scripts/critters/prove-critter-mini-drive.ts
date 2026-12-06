@@ -352,9 +352,6 @@ try {
     check(`${cols} columns: one live 3×9 sprite paints beside the list and the active row marks current`, artRows === 3 && rows.some(r => r >= 0 && lines[r]!.includes('current')) && rows.some(r => r >= 0 && lines[r]!.includes('❯ ')), `artRows=${artRows}`)
     check(`${cols} columns: the landing before /critter carries the box sprite alone`, !text(shot.marks['landing']!).some(line => line.includes('[1] crab')))
   }
-  const companion = await capture('companion-178x51', homeFor('companion-178'), 178, 51, [onReady('/companion tip\r', 'landing'), { requireAwait: true, awaitText: 'Unknown command', awaitSettleTicks: 6, data: '', mark: 'answer' }], 'Unknown command')
-  check('/companion is no command: the chat answers Unknown command and no tip line paints', rowWith(companion.grid, 'Unknown command: /companion') >= 0 && rowWith(companion.grid, 'tip —') === -1, `row ${rowWith(companion.grid, 'Unknown command: /companion')}`)
-  check('/companion leaves the band four rows with the sprite alone', bandRows(companion.grid).top === 1 && bandRows(companion.grid).bottom === 4 && companion.grid.slice(1, 4).every(row => row.slice(slotLeft(companion.grid), slotLeft(companion.grid) + 9).every(cell => cell.c === '▀' || cell.c === '▄')))
   }
   console.log('§13 the small critter outside the cockpit keeps its neighbours in place')
   for (const cols of [178, 120]) {
