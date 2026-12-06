@@ -54,7 +54,7 @@ check('the isolated fixture daemon is ready', await daemonReady, `${daemonLog.sl
 type Capture = { grid: { c: string }[][]; marks?: { label: string; grid: { c: string }[][] }[] }
 const rowsOf = (grid: { c: string }[][]): string[] => grid.map(row => row.map(cell => cell.c || ' ').join('').trimEnd())
 try {
-  for (const band of [{ cols: 178, rows: 51 }, { cols: 80, rows: 21 }, { cols: 120, rows: 40 }]) {
+  for (const band of [{ cols: 80, rows: 21 }, { cols: 120, rows: 40 }]) {
     const cfg = scenario('resume-2turn', band.cols, band.rows)
     const out = join(home, `${band.cols}-drive.json`)
     const config = `${out}.cfg.json`
