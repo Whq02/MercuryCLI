@@ -28,6 +28,8 @@ const cfg = {
     ...Array.from({ length: 13 }, () => ({ afterPrevTicks: 2, data: PAGE_DOWN })),
   ],
   total: 210,
+  readyText: 'Reply 18:',
+  readySettleTicks: 10,
 }
 
 const RECENT_SID = `00000000-aaaa-bbbb-eeee-${(process.pid % 0xffffff).toString(16).padStart(12, '0')}`
