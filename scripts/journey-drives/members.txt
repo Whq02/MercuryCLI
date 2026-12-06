@@ -2,8 +2,6 @@ prove-accounts-header-drive.ts
 prove-agent-bash-live.ts
 prove-apollo-consent-journey.ts
 prove-boot-spine-drive.ts
-prove-cap-offer-live.ts
-prove-daemon-departure-drive.ts
 prove-delivery-mid-tool.ts
 prove-launch-overrides-drive.ts
 prove-midturn-compact-row-drive.ts
