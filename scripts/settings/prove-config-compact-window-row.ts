@@ -9,9 +9,9 @@ const HOME = pinScratchHome('mercury-config-compact-window-row')
 
 let failures = 0
 const compactRowHint = 'the Auto-compact window row in src/screen/settings/Config.tsx must show and step the autoCompactWindow rung in the global config, and resolveAutoCompactWindow in src/engine/compaction/autoFold.ts must read the same setting'
-function check(label: string, ok: boolean, detail = ''): void {
+function check(label: string, ok: boolean, detail = '', hint = compactRowHint): void {
   if (!ok) failures++
-  console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${detail ? ` — ${detail}` : ''}${ok ? '' : ` — ${compactRowHint}`}`)
+  console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${detail ? ` — ${detail}` : ''}${ok ? '' : ` — ${hint}`}`)
 }
 
 const React = await import('react')
@@ -33,10 +33,8 @@ const ROW = 'Auto-compact window'
 const RUNGS = ['auto', '100k', '200k', '300k', '400k', '500k', '600k', '700k', '800k', '900k', '1m']
 const PENDING = ' · applies on ↵ or in 20s'
 
-function firstRow(m: Mounted): string {
-  const inner = Array.from(m.lines()[TOP + 6] ?? '').slice(LEFT + 2, LEFT + 108).join('')
-  return inner.trim()
-}
+const innerRow = (m: Mounted, at: number): string => Array.from(m.lines()[TOP + 6 + at] ?? '').slice(LEFT + 2, LEFT + 108).join('').trim()
+const firstRow = (m: Mounted): string => innerRow(m, 0)
 const shown = (m: Mounted): string => firstRow(m).replace(`${CONFIG_ROW_MARK} ${ROW}`, '').trim()
 
 async function openPopup(): Promise<Mounted> {
@@ -52,10 +50,10 @@ async function openPopup(): Promise<Mounted> {
   return m
 }
 
-async function selectRow(m: Mounted): Promise<void> {
+async function selectRow(m: Mounted, words = 'compact window'): Promise<void> {
   m.push('/')
   await settle(60)
-  for (const ch of 'compact window') {
+  for (const ch of words) {
     m.push(ch)
     await settle(25)
   }
@@ -224,6 +222,94 @@ console.log('§3 the row writes what the auto-compact resolver reads')
   const auto = resolveAutoFoldWindow('claude-sonnet-4-5')
   check('the absent setting resolves as auto', auto.source === 'auto', JSON.stringify(auto))
 }
+
+const { getFoldTailTokenBudget, foldTailBudgetAt, resolveAutoFoldWindow: windowOf } = await import('../../src/engine/compaction-window/autoFoldWindow.js')
+const TAIL_ROW = 'Recent turns kept on compact'
+const TAIL_MODEL = 'claude-opus-4-8'
+const tailHint = 'the "Recent turns kept on compact" row (configFoldRows in src/screen/settings/config/configRowsView.tsx) must stand beside the Auto-compact window row, show compactTailTokens of the global config (30k when unset), step it by 5,000 between 5,000 and 200,000 and write each step at once; getFoldTailTokenBudget in src/engine/compaction-window/autoFoldWindow.ts must read the same setting'
+const tailShown = (m: Mounted): string => firstRow(m).replace(`${CONFIG_ROW_MARK} ${TAIL_ROW}`, '').trim()
+const tailOnDisk = (): number | undefined => {
+  const file = getGlobalMercuryFile()
+  return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as { compactTailTokens?: number }).compactTailTokens : undefined
+}
+async function openOnTail(saved: number | undefined): Promise<Mounted> {
+  saveGlobalConfig(prev => ({ ...prev, compactTailTokens: saved }))
+  const m = await openPopup()
+  await selectRow(m, 'kept on compact')
+  return m
+}
+async function pressTail(m: Mounted, key: string, times: number): Promise<{ disk: Array<number | null>; words: string[] }> {
+  const disk: Array<number | null> = []
+  const words: string[] = []
+  for (let n = 0; n < times; n++) {
+    m.push(key)
+    await settle(200)
+    disk.push(tailOnDisk() ?? null)
+    words.push(tailShown(m))
+  }
+  return { disk, words }
+}
+
+console.log('§4 the row beside it, Recent turns kept on compact, shows the setting')
+{
+  saveGlobalConfig(prev => ({ ...prev, compactTailTokens: undefined }))
+  const m = await openPopup()
+  const head = [0, 1, 2].map(at => innerRow(m, at))
+  check('the list opens Auto-compact, Auto-compact window, then this row', head[0]!.startsWith(`${CONFIG_ROW_MARK} Auto-compact`) && head[1]!.startsWith('Auto-compact window') && head[2]!.startsWith(TAIL_ROW), JSON.stringify(head), tailHint)
+  await closeAndUnmount(m)
+  const found = await openOnTail(undefined)
+  check('the row answers its search name', firstRow(found).startsWith(`${CONFIG_ROW_MARK} ${TAIL_ROW}`), firstRow(found), tailHint)
+  check('an absent setting shows the default, 30k', tailShown(found) === '30k', firstRow(found), tailHint)
+  const words = found.screen().replace(/\s+/g, ' ')
+  check('the row says what it is, what it costs and how to move it, in a sentence', /keeps word for word/.test(words) && /refills the context sooner/.test(words) && /move it by 5k/.test(words), words.slice(0, 600), tailHint)
+  await closeAndUnmount(found)
+  const saved = await openOnTail(45_000)
+  check('a saved 45,000 shows 45k', tailShown(saved) === '45k', firstRow(saved), tailHint)
+  await closeAndUnmount(saved)
+  const hand = await openOnTail(12_345)
+  check('a hand-set value that is not a step shows as what it is', tailShown(hand) === '12.3k', firstRow(hand), tailHint)
+  await closeAndUnmount(hand)
+}
+
+console.log('§5 → and ← move it by 5,000 and each step is written at once')
+{
+  const m = await openOnTail(undefined)
+  const up = await pressTail(m, KEY.right, 3)
+  check('→ walks 35k, 40k, 45k and the file holds each as it is shown', JSON.stringify(up.words) === JSON.stringify(['35k', '40k', '45k']) && JSON.stringify(up.disk) === JSON.stringify([35_000, 40_000, 45_000]), JSON.stringify(up), tailHint)
+  const down = await pressTail(m, KEY.left, 5)
+  check('← walks back through the default to 20k', JSON.stringify(down.words) === JSON.stringify(['40k', '35k', '30k', '25k', '20k']) && down.disk.at(-1) === 20_000, JSON.stringify(down), tailHint)
+  await closeAndUnmount(m)
+  const floor = await openOnTail(10_000)
+  const low = await pressTail(floor, KEY.left, 3)
+  check('it stops at 5,000', JSON.stringify(low.words) === JSON.stringify(['5k', '5k', '5k']) && low.disk.every(value => value === 5_000), JSON.stringify(low), tailHint)
+  await closeAndUnmount(floor)
+  const ceiling = await openOnTail(195_000)
+  const high = await pressTail(ceiling, KEY.right, 2)
+  check('it stops at 200,000', JSON.stringify(high.words) === JSON.stringify(['200k', '200k']) && high.disk.every(value => value === 200_000), JSON.stringify(high), tailHint)
+  await closeAndUnmount(ceiling)
+}
+
+console.log('§6 ↵ keeps the steps and esc takes them back; the fold reads what is kept')
+{
+  const dropped = await openOnTail(undefined)
+  await pressTail(dropped, KEY.right, 2)
+  dropped.push(KEY.esc)
+  await settle(200)
+  check('esc takes the steps back: the file holds no setting again', tailOnDisk() === undefined, String(tailOnDisk() ?? null), tailHint)
+  dropped.unmount()
+  await settle(40)
+  const m = await openOnTail(undefined)
+  await pressTail(m, KEY.right, 2)
+  m.push(KEY.enter)
+  await settle(300)
+  m.unmount()
+  await settle(40)
+  const window = windowOf(TAIL_MODEL).window
+  check(`after two steps up and ↵ the fold keeps what the curve gives 40,000 at the window of ${TAIL_MODEL}`, tailOnDisk() === 40_000 && getFoldTailTokenBudget(TAIL_MODEL) === foldTailBudgetAt(window, 40_000) && getFoldTailTokenBudget(TAIL_MODEL) > foldTailBudgetAt(window, 30_000), JSON.stringify({ disk: tailOnDisk() ?? null, budget: getFoldTailTokenBudget(TAIL_MODEL), window }), tailHint)
+  saveGlobalConfig(prev => ({ ...prev, compactTailTokens: undefined }))
+  check('the absent setting keeps the default', getFoldTailTokenBudget(TAIL_MODEL) === foldTailBudgetAt(window, 30_000), String(getFoldTailTokenBudget(TAIL_MODEL)), tailHint)
+}
+
 
 await releaseScratchHome(HOME)
 if (failures > 0) {
