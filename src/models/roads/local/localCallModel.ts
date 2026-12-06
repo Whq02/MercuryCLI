@@ -28,7 +28,7 @@ import { mapToolsToZai, toolDeclarationRowInResult, type ApiShapedTool } from '.
 import { qwenTemplateEffort, qwenTemplateEfforts, qwenTemplateSteps } from '../../facts/pins/qwenTemplate.js'
 import { LOCAL_PULL_RECOMMENDATION, resolveLocalApiKey } from './localAccounts.js'
 import { configuredProviderKeyCommand, recoverProviderKeyCommand } from '../providerKeyCommand.js'
-import { localContextSourceWords, localFitRefusalSentence, localRecordFor, localServerName, localWireId } from './localCatalogue.js'
+import { enginesOwnLocalModel, localContextSourceWords, localFitRefusalSentence, localRecordFor, localServerName, localWireId } from './localCatalogue.js'
 import { confirmServedWindow, ensureServedWindow, getCachedLocalDiscovery, localModelRecord, refreshLocalDiscovery, residentServedWindow, type LocalDiscoveryIo, type LocalModelRecord } from './localDiscovery.js'
 import { adoptableLocalWindow, adoptLocalWindow, decideLocalWindow, ensureLocalWindowTruth, heldLocalKnobs, heldLocalWindow, localPlannedWindow, localWindowApplication, localWindowDecisionLine, localWindowFits, localWindowSettingOf, localWindowSourceWords, releaseOutgrownLocalWindow, type HeldLocalWindow } from './localWindow.js'
 import { ollamaChatTransport, ollamaChatUrl } from './ollamaChatTransport.js'
@@ -42,7 +42,6 @@ import { GGUF_COMPUTE_ERROR_WORDS, GGUF_RECOVERY_PAUSES_MS, ggufForeignComputeEr
 import { createSystemAPIErrorMessage } from '../../../engine/message-shapes/systemMessages.js'
 import { getAssistantMessageText } from '../../../engine/message-shapes/text.js'
 import { ENGINE_WORDS } from '../../local-engine/server/identity.js'
-import { engineCheckpointOf } from '../../local-engine/server/models.js'
 
 export function localModelAcceptsEffort(record: LocalModelRecord): boolean {
   if (record.server === 'ollama' || record.server === 'lmstudio' || record.server === 'mercury') return record.thinkingDeclared === true
@@ -286,7 +285,7 @@ export function localLaneProfileFor(record: LocalModelRecord): CompatLaneProfile
 
 export function undiscoveredLocalHint(modelId: string): string {
   const wire = localWireId(modelId)
-  if (engineCheckpointOf(wire)?.shortName === wire.toLowerCase()) return `no local server lists this model — /model serves it on ${ENGINE_WORDS}.`
+  if (enginesOwnLocalModel(modelId)) return `no local server lists this model — /model serves it on ${ENGINE_WORDS}.`
   const ollama = getCachedLocalDiscovery()?.servers.find(server => server.kind === 'ollama')
   if (ollama) {
     return `no local server lists this model — ${ollama.label} answers but has not pulled '${wire}': ollama pull ${wire} (or ${LOCAL_PULL_RECOMMENDATION}); /model lists what is pulled and re-probes on open.`

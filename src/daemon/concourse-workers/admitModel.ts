@@ -1,4 +1,4 @@
-import { localWireId } from '../../models/roads/local/localCatalogue.js'
+import { enginesOwnLocalModel, localWireId } from '../../models/roads/local/localCatalogue.js'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { recordToEntry } from '../../sessions/fabric/entryCodec.js'
@@ -7,6 +7,7 @@ import { sessionModelOfEntry, servedModelOfAssistantRow, billingSafeRetainedForm
 import { getProjectDir } from '../../sessions/transcripts/paths.js'
 import { scanTranscriptLinesBackward } from '../../sessions/transcripts/transcriptReader.js'
 import { rememberedEngineRepos } from '../../models/local-engine/remembered.js'
+import { ENGINE_WORDS } from '../../models/local-engine/server/identity.js'
 import { engineCheckpointOf } from '../../models/local-engine/server/models.js'
 import { canonicalWorkspaceId } from './admission.js'
 import { readSessionWorkers } from './store.js'
@@ -84,5 +85,6 @@ export async function modelRefusalWords(refusal: { reason: string; action?: stri
 export function localModelNotServedNote(id: string): string {
   const wire = localWireId(id).toLowerCase()
   const servedHere = rememberedEngineRepos().some(repo => engineCheckpointOf(repo)?.shortName === wire)
-  return `${id} is not being served — ${servedHere ? '/model serves it again' : 'start a local server, or set MERCURY_LOCAL_BASE_URL'} · /model chooses another`
+  const way = servedHere ? '/model serves it again' : enginesOwnLocalModel(id) ? `/model serves it on ${ENGINE_WORDS}` : 'start a local server, or set MERCURY_LOCAL_BASE_URL'
+  return `${id} is not being served — ${way} · /model chooses another`
 }

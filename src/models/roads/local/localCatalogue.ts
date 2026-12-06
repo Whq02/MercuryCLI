@@ -1,5 +1,6 @@
 import type { ModelOption } from '../../catalogue/modelOptions.js'
 import { ENGINE_WORDS } from '../../local-engine/server/identity.js'
+import { engineCheckpointOf } from '../../local-engine/server/models.js'
 import {
   cachedLocalModels,
   getCachedLocalDiscovery,
@@ -25,6 +26,11 @@ export function localWireId(model: string): string {
     return rest.slice(slash + 1)
   }
   return rest
+}
+
+export function enginesOwnLocalModel(model: string): boolean {
+  const wire = localWireId(model).toLowerCase()
+  return engineCheckpointOf(wire)?.shortName === wire
 }
 
 export function localRecordFor(model: string): LocalModelRecord | undefined {
