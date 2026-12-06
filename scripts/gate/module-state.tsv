@@ -3601,6 +3601,7 @@ src/platform/remote-files/bridge.ts	VCS_FOLDERS	process	module	Load-time lookup 
 src/platform/remote-files/connection.ts	SHELLS	process	module	Load-time list with no local writer
 src/platform/remote-files/connection.ts	connections	process	module	shared SSH master connection pool keyed by remote authority
 src/platform/remote-files/connection.ts	openings	process	module	monotonic generation counter for pooled SSH master connections across process
+src/platform/remote-files/connection.ts	quietOverrideMs	test	module	test-only quiet deadline override for remote connections (setRemoteQuietForTests)
 src/platform/remote-files/connection.ts	resolvedAt	process	module	TTL timestamp map for resolved SSH authorities keyed by authority
 src/platform/remote-files/connection.ts	resolving	process	module	in-flight ssh -G authority resolution dedupe map keyed by authority
 src/platform/remote-files/ops.ts	CRC_TABLE	process	module	Load-time definition shared by all callers

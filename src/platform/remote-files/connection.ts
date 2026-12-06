@@ -10,6 +10,10 @@ import { startTimeout, stopTimeout } from '../async/timers.js'
 const SHELLS = ['sh', 'bash', 'zsh']
 const CONNECT_DEADLINE_MS = 30_000
 const QUIET_DEADLINE_MS = 60_000
+let quietOverrideMs: number | null = null
+export function setRemoteQuietForTests(quietMs: number | null): void {
+  quietOverrideMs = quietMs
+}
 const BEATS_A_QUIET_TIME = 4
 const BEAT = /\u0007/g
 const RESOLVE_DEADLINE_MS = 10_000
@@ -144,7 +148,7 @@ class Connection {
   }
 
   private async open(request: RemoteRequest): Promise<void> {
-    const beatSeconds = Math.max(1, Math.floor((request.quietMs ?? QUIET_DEADLINE_MS) / (BEATS_A_QUIET_TIME * 1000)))
+    const beatSeconds = Math.max(1, Math.floor((request.quietMs ?? quietOverrideMs ?? QUIET_DEADLINE_MS) / (BEATS_A_QUIET_TIME * 1000)))
     let refused: unknown
     for (const shell of SHELLS) {
       try {
@@ -250,7 +254,7 @@ class Connection {
       const head = Buffer.from(`\n${marker} `)
       const ackLine = Buffer.from(`${ack}\n`)
       const errEnd = `${marker}\n`
-      const quietMs = Math.max(this.beatMs * BEATS_A_QUIET_TIME, request.quietMs ?? QUIET_DEADLINE_MS)
+      const quietMs = Math.max(this.beatMs * BEATS_A_QUIET_TIME, request.quietMs ?? quietOverrideMs ?? QUIET_DEADLINE_MS)
       const parts: Buffer[] = []
       let held: Buffer = Buffer.alloc(0)
       let status: number | null = null
