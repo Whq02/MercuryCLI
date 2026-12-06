@@ -650,7 +650,7 @@ const fixture = createServer((req: IncomingMessage, res: ServerResponse) => {
       return
     }
     const text = fold
-      ? '<analysis>the walk</analysis><summary>1. Operator Intent: the operator kept talking. 2. Technical Ground: none. 3. Files and Code Touched: none. 4. Errors and Corrections: none. 5. Problems Worked: none. 6. Operator Messages: the words so far. 7. Open Work: none. 8. Where Work Stands: idle. 9. Next Move (optional): none. 10. Agents in flight: none.</summary>'
+      ? '<analysis>the walk</analysis><summary>1. Operator Intent: the operator kept talking. 2. Technical Ground: none. 3. Files and Code Touched: none. 4. Corrections in Force: none. 5. Problems Worked: none. 6. Open Work: none. 7. Where Work Stands: idle. 8. Next Move (optional): none. 9. Agents in flight: none.</summary>'
       : resumed ? 'the receipt turn is complete' : `heard ${ask.trim().split('\n').pop()} (#${n})${ask.trim().split('\n').pop()?.startsWith('carry ') || ask.trim().split('\n').pop() === WORDS[0] ? ` ${Array.from({ length: 400 }, (_, k) => `fact ${n}-${k} of the carried log reads ${(k * 7919 + n * 104729).toString(36)}.`).join(' ')}` : ''}`
     if (!fold) replies.push(text)
     const measured = { ...usage, input_tokens: Math.ceil(raw.length / 4), output_tokens: Math.ceil(text.length / 4) }

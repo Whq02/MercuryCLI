@@ -48,7 +48,7 @@ if (!existsSync(DIST)) {
 type Capture = { kind: string; n?: number; at: number; count?: number; summary?: boolean; note?: boolean; numCtx?: number; numPredict?: number; pickup?: boolean; tools?: number }
 type Grid = Array<Array<{ c: string }>>
 type Payload = { grid: Grid; marks?: Array<{ label: string; atTick: number; grid: Grid }>; endReason?: string }
-type Boundary = { trigger?: string; preTokens?: number; postTokens?: number; recentRounds?: { requested?: number; kept?: number; tokens?: number; reason?: string } }
+type Boundary = { trigger?: string; preTokens?: number; postTokens?: number; recentRounds?: { budget?: number; kept?: number; tokens?: number; reason?: string } }
 type Arm = 'applied' | 'queued'
 type Run = { wire: Capture[]; payload: Payload | null; home: string; folds: Boundary[]; foldRows: number[]; seatRows: number[] }
 const gridText = (grid: Grid): string => grid.map(r => r.map(c => c.c || ' ').join('')).join('\n')

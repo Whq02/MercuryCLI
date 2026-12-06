@@ -77,7 +77,7 @@ export async function script(ctx: Context, changes: Change[]): Promise<void> {
   let deliveries = 0
   let reattachedResultCount: number | undefined
   const fixture = await startScriptedFixture(req => {
-    if (req.ask.includes('Produce the summary now') || req.ask.includes('Write the running record')) return [{ type: 'text', text: '<analysis>Task complete.</analysis><summary>1. Operator Intent: deliver the requested file change. 2. Technical Ground: local modules. 3. Files and Code Touched: result.mjs. 4. Errors and Corrections: none. 5. Problems Worked: saved result. 6. Operator Messages: prepare and retain. 7. Open Work: none. 8. Where Work Stands: result delivered. 9. Next Move: none. 10. Agents in flight: none.</summary>' }]
+    if (req.ask.includes('Produce the summary now') || req.ask.includes('Write the running record')) return [{ type: 'text', text: '<analysis>Task complete.</analysis><summary>1. Operator Intent: deliver the requested file change. 2. Technical Ground: local modules. 3. Files and Code Touched: result.mjs. 4. Corrections in Force: none. 5. Problems Worked: saved result. 6. Open Work: none. 7. Where Work Stands: result delivered. 8. Next Move: none. 9. Agents in flight: none.</summary>' }]
     if (req.ask === 'prepare-result') return apply(req)
     if (req.ask.startsWith('history-')) return [{ type: 'text', text: Array.from({ length: 400 }, (_, i) => `Entry ${req.n}-${i}: parser case ${(i * 7919 + req.n * 104729).toString(36)} retains the value.`).join('\n') }]
     if (req.ask === 'deliver-result') {
