@@ -127,7 +127,8 @@ try {
   const laterPrompt = stamped(createUserMessage({ content: 'LATER-PROMPT' }), 14)
   const echo = stamped(createUserMessage({ content: formatCommandInputTags('late', '') }), 12)
   const answered = stamped(createCommandInputMessage('<local-command-stdout>LATE-ANSWER</local-command-stdout>'), 16)
-  const heads: Array<[string, Message[]]> = [['the fold line and the summary', [line, summary]], ['the head of a transcript an older build wrote, a row of a retired kind between the fold line and the summary', [line, olderRow, summary]], ['no fold at all', []]]
+  const carried = stamped(createUserMessage({ content: [{ type: 'text', text: '<system-reminder>\nThe note of a carried message.\n</system-reminder>' }, { type: 'text', text: 'THE-TURN-ASK' }], isMeta: true, isTurnAsk: true }), 30)
+  const heads: Array<[string, Message[]]> = [['the fold line and the summary', [line, summary]], ['the fold line, the summary and the message a fold carried for the turn in flight', [line, summary, carried]], ['the head of a transcript an older build wrote, a row of a retired kind between the fold line and the summary', [line, olderRow, summary]], ['no fold at all', []]]
   for (const [label, head] of heads) {
     const placed = placeLocalCommandRows([...head, keptReply, laterPrompt, echo, answered])
     check(`behind ${label}: the late command stands between the kept reply and the later prompt`, j(ids(placed)) === j(ids([...head, keptReply, echo, answered, laterPrompt])), shape(placed))

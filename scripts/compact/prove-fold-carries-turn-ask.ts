@@ -1,10 +1,11 @@
 #!/usr/bin/env bun
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { Message } from '../../src/engine/message-shapes/message.ts'
+import type { ScriptedTurn } from '../lib/fixtureApi.ts'
 
 for (const ambient of ['MERCURY_COMPACT_KEEP_TAIL', 'MERCURY_CTX_COMPACTION', 'MERCURY_SUBSTRATE', 'MERCURY_BLOCKING_LIMIT_OVERRIDE', 'MERCURY_AUTOCOMPACT_PCT_OVERRIDE', 'MERCURY_MODEL']) delete process.env[ambient]
 const home = mkdtempSync(join(tmpdir(), 'fold-carries-turn-ask-'))
@@ -32,7 +33,9 @@ const { makeOwnerKey } = await import('../../src/engine/run-owner/ownerKey.ts')
 const { createFileStateCacheWithSizeLimit } = await import('../../src/platform/files/fileStateCache.ts')
 const { createContentReplacementState } = await import('../../src/engine/tool-dispatch/toolResultStorage.ts')
 const chain = await import('../../src/sessions/transcripts/chain.ts')
-const { composedRowsOf } = await import('./foldScenes.ts')
+const { composedRowsOf, screenRowsOf } = await import('./foldScenes.ts')
+const { withFixtureRunner } = await import('../lib/builtProduct.ts')
+const { transcriptFiles } = await import('../daemon/dupline-world.ts')
 
 const WHERE = 'the message that opened the turn in flight is found by turnAskInFlight and carried by turnAskRows (src/engine/compaction/fold/turnAsk.ts); foldConversation (src/engine/compaction/foldConversation.ts) writes it after the summary, computeVerbatimRecentTail (src/engine/compaction/verbatimTail.ts) counts it against the tail, landFold (src/engine/compaction/fold/foldLanding.ts) keeps it through the landing'
 let checks = 0
@@ -216,6 +219,46 @@ try {
     try { await fold(wide, { threshold: 30_000 }) } catch (error) { refusal = error instanceof Error ? error.message : String(error) }
     console.log(`  the refusal at a trigger of 30000: ${refusal}`)
     check('where the fold cannot land with it, the fold is refused in the product\'s own words and the message is not cut to make room', refusal.startsWith(ERROR_MESSAGE_POST_FOLD_OVER_THRESHOLD), refusal.slice(0, 200), `${WHERE}; the refusal is ERROR_MESSAGE_POST_FOLD_OVER_THRESHOLD in src/engine/compaction/fold/foldLimits.ts`)
+  }
+
+  section('C6 through the built runner: an auto-compaction in the middle of a tool loop, the request after it, the record on disk and the screen\'s rows')
+  {
+    const runHome = mkdtempSync(join(tmpdir(), 'fold-carries-turn-ask-run-'))
+    const sid = randomUUID()
+    const RUN_ASK = 'RUN-ASK: read the nine notes and say which seats they name; do not skip any, and read them in order.'
+    const FOLD_ASK = 'Write the running record of this conversation'
+    mkdirSync(join(runHome, 'notes'), { recursive: true })
+    const notes = Array.from({ length: 9 }, (_, n) => {
+      const file = join(runHome, 'notes', `note-${n + 1}.txt`)
+      writeFileSync(file, Array.from({ length: 160 }, (_, line) => `note ${n + 1} line ${line + 1}: the crew keeps a ledger of what each seat holds.`).join('\n') + '\n')
+      return file
+    })
+    const replies: ScriptedTurn[] = [
+      ...notes.slice(0, 7).map((file, at): ScriptedTurn => ({ kind: 'tool_use', name: 'Read', input: { file_path: file }, usage: { input_tokens: 10_000 + 6_000 * (at + 1), output_tokens: 50 } })),
+      { kind: 'text', text: '<summary>RUN-SUMMARY: the first notes were read; they name the lead and two seats.</summary>', whenBody: FOLD_ASK },
+      ...notes.slice(7).map((file): ScriptedTurn => ({ kind: 'tool_use', name: 'Read', input: { file_path: file } })),
+      { kind: 'text', text: 'RUN-DONE: the nine notes name the lead and two seats.' },
+    ]
+    try {
+      await withFixtureRunner(replies, async (runner, fixture) => {
+        runner.onAsk(() => ({ outcome: 'allow' }))
+        await runner.prompt(RUN_ASK)
+        const outcome = await runner.waitFor('the turn ends', row => row.type === 'outcome', 180_000)
+        const sent = fixture.messageRequests().filter(request => !request.path.includes('count_tokens'))
+        const folds = sent.filter(request => request.raw.includes(FOLD_ASK))
+        const next = sent[sent.indexOf(folds[0]!) + 1]
+        const items = ((next?.body as { messages?: Array<{ role: string; content: string | Part[] }> } | undefined)?.messages ?? []).map(item => ({ role: item.role, texts: typeof item.content === 'string' ? [item.content] : item.content.flatMap(part => (part.type === 'text' && typeof part.text === 'string' ? [part.text] : [])) }))
+        check('the turn folds once in the middle of its tool loop and runs to its end', outcome.status === 'completed' && String(outcome.answer ?? '').includes('RUN-DONE') && folds.length === 1 && sent.indexOf(folds[0]!) >= 7, j({ status: outcome.status, folds: folds.length, at: sent.indexOf(folds[0]!), requests: sent.length }), `${WHERE}; the fold in the turn's loop is autoFoldIfNeeded in src/engine/compaction/autoFold.ts`)
+        check('the request after the fold holds the message once: the last text part of its first user turn, after the note, with the assistant\'s kept call next', next !== undefined && times(next.raw, 'RUN-ASK') === 1 && items[0]?.role === 'user' && items[0].texts.at(-1) === RUN_ASK && reminder(items[0].texts.at(-2)) && items[0].texts.some(text => text.includes('RUN-SUMMARY')) && items[1]?.role === 'assistant', j(items.slice(0, 2).map(item => [item.role, item.texts.map(text => text.slice(0, 40))])))
+        const file = transcriptFiles(join(runHome, 'projects')).find(path => path.endsWith(`${sid}.jsonl`))
+        const { loaded, shown } = file === undefined ? { loaded: [], shown: [] } : await screenRowsOf(file, sid)
+        const kinds = (loaded as unknown as Array<Message & { isTurnAsk?: boolean; isCompactSummary?: boolean }>).map(row => (row.type === 'system' ? 'line' : row.type === 'user' && row.isCompactSummary === true ? 'summary' : row.type === 'user' && row.isTurnAsk === true ? 'carried' : row.type))
+        check('the record on disk reads back as the fold line, the summary, the carried message and then the kept rounds', kinds[0] === 'line' && kinds[1] === 'summary' && kinds[2] === 'carried' && kinds[3] === 'assistant' && kinds.filter(kind => kind === 'carried').length === 1, j(kinds.slice(0, 6)), 'the kept rounds hang from preservedSegment.anchorUuid, read by src/sessions/transcripts/rowGraph.ts; the carried row is written as the anchor by buildBoundaryAndSummary in src/engine/compaction/foldConversation.ts')
+        check('the screen\'s row list holds the same rows in the same order', loaded.length > 3 && j((shown as Message[]).map(row => row.uuid)) === j((loaded as unknown as Message[]).map(row => row.uuid)), `${shown.length} shown against ${loaded.length} loaded`, 'the screen\'s rows are the daemon connector\'s records (src/engine/connector/daemon/transcript.ts)')
+      }, { model: 'claude-opus-4-6', argv: ['--session-id', sid], env: { MERCURY_CONFIG_DIR: runHome, MERCURY_SESSION_KIND: 'oculus', MERCURY_CONCOURSE_WORKER: '1', MERCURY_EAGER_FLUSH: '1', MERCURY_AUTOCOMPACT_PCT_OVERRIDE: '30' } })
+    } finally {
+      rmSync(runHome, { recursive: true, force: true })
+    }
   }
 } finally {
   await api.close()

@@ -11,7 +11,7 @@ type FoldHead = 'line' | 'summary' | null
 
 function foldHeadAfter(head: FoldHead, row: Message): FoldHead {
   if (row.type === 'system' && row.subtype === 'compact_boundary') return 'line'
-  if (head !== null && row.type === 'user' && row.isCompactSummary === true) return 'summary'
+  if (head !== null && row.type === 'user' && (row.isCompactSummary === true || row.isTurnAsk === true)) return 'summary'
   return head === 'line' && row.type === 'attachment' ? 'line' : null
 }
 
