@@ -386,6 +386,7 @@ async function finishCommittedFold(params: {
     hookResults,
     truePostFoldTokenCount: tokensAfter,
   }
+  if (proseSkippedReceipt !== undefined) finalResult.boundaryMarker.compactMetadata.proseSkipped = true
   restoreBoundPrefixFromMessages(buildPostFoldMessages(finalResult), { fold: true })
 
   advanceContextEpoch(owner, {

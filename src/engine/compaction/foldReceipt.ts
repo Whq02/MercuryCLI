@@ -7,6 +7,7 @@ export type FoldReceipt = {
   after: { tokens: number; source: 'estimate' } | null
   landing: { tokens: number; source: 'provider' } | null
   rounds: { kept: number; requested: number | null; budget: number | null; tokens: number; reason: string; folded: number; turnAsk: boolean } | null
+  proseSkipped: boolean
   memory: { state: 'committed' | 'pending' | 'failed'; id: string | null; reason: string | null } | null
   prunedBodies: 0 | null
 }
@@ -28,6 +29,7 @@ export function foldReceipt(meta: FoldMetadata, landing?: { input: number } | nu
     after: typeof meta.postTokens === 'number' && meta.postTokens >= 0 ? { tokens: meta.postTokens, source: 'estimate' } : null,
     landing: landing && landing.input > 0 ? { tokens: landing.input, source: 'provider' } : null,
     rounds: meta.recentRounds ? { kept: meta.recentRounds.kept, requested: meta.recentRounds.requested ?? null, budget: meta.recentRounds.budget ?? null, tokens: meta.recentRounds.tokens, reason: meta.recentRounds.reason, folded: meta.recentRounds.folded ?? 0, turnAsk: meta.recentRounds.turnAsk === true } : null,
+    proseSkipped: meta.proseSkipped === true,
     memory: meta.memory
       ? meta.memory.state === 'committed'
         ? { state: 'committed', id: meta.memory.pointer.id, reason: null }
@@ -54,6 +56,7 @@ function roundWords({ kept, requested, budget, tokens, reason, folded, turnAsk }
 export function foldReceiptWords(receipt: FoldReceipt): string[] {
   const words: string[] = []
   if (receipt.rounds) words.push(roundWords(receipt.rounds))
+  if (receipt.proseSkipped) words.push('no summary taken')
   if (receipt.memory) {
     words.push(receipt.memory.state === 'committed' ? `1 fact moved to memory [${receipt.memory.id}]` : `nothing moved to memory (${receipt.memory.reason})`)
   }
