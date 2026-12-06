@@ -6,7 +6,7 @@ import { API_ERROR_MESSAGE_PREFIX } from '../../requests/apiErrorRows.js'
 import { SUMMARY_SECTION_TITLES, summarySkeleton } from '../summariserPrompt.js'
 import { ERROR_MESSAGE_INCOMPLETE_RESPONSE, PROVIDER_FINISH_FAULT_PREFIX, PROVIDER_TERMINATION_NOTE, ERROR_MESSAGE_NO_SUMMARY, MODEL_REFUSAL_STOP_KEY } from './foldLimits.js'
 
-export function summaryAnswerFault(response: AssistantMessage): string | null {
+export function summaryAnswerFault(response: AssistantMessage, instructed: boolean): string | null {
   if (response.isApiErrorMessage === true) {
     const details = typeof response.errorDetails === 'string' ? response.errorDetails : ''
     return details.startsWith(PROVIDER_FINISH_FAULT_PREFIX) ? `the provider ended the response before a summary (finish reason ${details.slice(PROVIDER_FINISH_FAULT_PREFIX.length)})` : null
@@ -25,7 +25,7 @@ export function summaryAnswerFault(response: AssistantMessage): string | null {
   if (PROVIDER_TERMINATION_NOTE.test(body)) return `the provider ended the response before a summary: ${JSON.stringify(body.slice(0, 120))}`
   if (summarySaysNothing(body)) return "the answer carried the summary's headings and nothing under them"
   if (summaryRefusesInProse(body)) return `the answer refused in prose: ${JSON.stringify(body.slice(0, 120))}`
-  if (summaryHoldsNoSection(body)) return `the answer carried none of the summary's sections: ${JSON.stringify(body.slice(0, 120))}`
+  if (!instructed && summaryHoldsNoSection(body)) return `the answer carried none of the summary's sections: ${JSON.stringify(body.slice(0, 120))}`
   return null
 }
 
@@ -83,11 +83,11 @@ function summaryHoldsNoSection(body: string): boolean {
   return wordsIn(body) < wordsIn(summarySkeleton())
 }
 
-export function validateSummary(response: AssistantMessage, logMissing: boolean): string {
+export function validateSummary(response: AssistantMessage, logMissing: boolean, instructed: boolean): string {
   if (response.message.stop_reason == null) throw new Error(ERROR_MESSAGE_INCOMPLETE_RESPONSE)
   const text = getAssistantMessageText(response) ?? ''
   if (response.isApiErrorMessage === true || text.startsWith(API_ERROR_MESSAGE_PREFIX)) throw new Error(text === '' ? ERROR_MESSAGE_INCOMPLETE_RESPONSE : text)
-  const fault = summaryAnswerFault(response)
+  const fault = summaryAnswerFault(response, instructed)
   if (fault !== null) {
     if (logMissing) {
       logForDebugging(`compact: no summary in the response (${fault}): ${JSON.stringify(response).slice(0, 2000)}`, { level: 'error' })

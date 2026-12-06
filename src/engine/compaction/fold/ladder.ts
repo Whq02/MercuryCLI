@@ -22,10 +22,10 @@ function overflowGapOf(response: AssistantMessage): number | undefined {
   return getPromptTooLongTokenGap(response) ?? (signal !== null ? overflowGapTokens(signal) : undefined)
 }
 
-export type FoldLadder = { noSummaryRetries: number; budgetTokens?: number }
+export type FoldLadder = { noSummaryRetries: number; instructed: boolean; budgetTokens?: number }
 
-export function newFoldLadder(budgetTokens?: number): FoldLadder {
-  return { noSummaryRetries: 0, ...(budgetTokens !== undefined ? { budgetTokens } : {}) }
+export function newFoldLadder(instructed: boolean, budgetTokens?: number): FoldLadder {
+  return { noSummaryRetries: 0, instructed, ...(budgetTokens !== undefined ? { budgetTokens } : {}) }
 }
 
 export function foldLadderExhausted(error: unknown): boolean {
@@ -98,9 +98,9 @@ async function summarizeTextInParts(
 ): Promise<string | null> {
   const summaries: string[] = []
   for (const chunk of splitTextForFold(text, chunkChars)) {
-    const response = await runSummarization([createUserMessage({ content: chunk })], cacheSafeParams, createUserMessage({ content: promptText }), context, ladder.noSummaryRetries > 0)
-    if (!summaryRefused(response) && summaryAnswerFault(response) === null) {
-      summaries.push(validateSummary(response, false))
+    const response = await runSummarization([createUserMessage({ content: chunk })], cacheSafeParams, createUserMessage({ content: promptText }), context, ladder.noSummaryRetries > 0, ladder.instructed)
+    if (!summaryRefused(response) && summaryAnswerFault(response, ladder.instructed) === null) {
+      summaries.push(validateSummary(response, false, ladder.instructed))
       continue
     }
     if (!summaryRefused(response) && ++ladder.noSummaryRetries > NO_SUMMARY_RETRY_LIMIT) return null
@@ -164,7 +164,7 @@ async function foldHeadIntoCapsule(
       const working = workingOf(head)
       if (working.length > 0) {
         const partResponse = await summarizeWithPtlRetry(working, cacheSafeParams, promptText, context, ladder)
-        const capsule = partCapsule(validateSummary(partResponse, false))
+        const capsule = partCapsule(validateSummary(partResponse, false, ladder.instructed))
         return [...head.filter(isFoldCapsuleMessage), capsule, ...groups.slice(dropCount).flat()]
       }
     }
@@ -177,7 +177,7 @@ export async function summarizeWithPtlRetry(
   cacheSafeParams: CacheSafeParams,
   promptText: string,
   context: ToolUseContext,
-  ladder: FoldLadder = newFoldLadder(),
+  ladder: FoldLadder,
 ): Promise<AssistantMessage> {
   let messages = initialMessages
   let before = estimateContextTokens(messages)
@@ -187,7 +187,7 @@ export async function summarizeWithPtlRetry(
   for (let attempt = 0; attempt <= bound; attempt++) {
     if (attempt > 0) context.onFoldProgress?.({ type: 'retry', attempt: attempt + 1 })
     const promptMessage = createUserMessage({ content: promptText })
-    const response = await runSummarization(messages, cacheSafeParams, promptMessage, context, ladder.noSummaryRetries > 0)
+    const response = await runSummarization(messages, cacheSafeParams, promptMessage, context, ladder.noSummaryRetries > 0, ladder.instructed)
     let folded: Message[] | null
     if (summaryRefused(response)) {
       fault = null
@@ -195,7 +195,7 @@ export async function summarizeWithPtlRetry(
       if (attempt === bound) break
       folded = await foldHeadIntoCapsule(messages, lastGap, cacheSafeParams, promptText, context, ladder)
     } else {
-      fault = summaryAnswerFault(response)
+      fault = summaryAnswerFault(response, ladder.instructed)
       if (fault === null) return response
       if (ladder.noSummaryRetries >= NO_SUMMARY_RETRY_LIMIT || attempt === bound) break
       ladder.noSummaryRetries++

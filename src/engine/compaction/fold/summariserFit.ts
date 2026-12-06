@@ -137,7 +137,7 @@ async function foldOldestIntoParts(
       continue
     }
     const partResponse = await summarizeWithPtlRetry(working, cacheSafeParams, promptText, context, ladder)
-    const capsule = partCapsule(validateSummary(partResponse, false))
+    const capsule = partCapsule(validateSummary(partResponse, false, ladder.instructed))
     current = [...head.filter(isFoldCapsuleMessage), capsule, ...groups.slice(take).flat()]
   }
   return current

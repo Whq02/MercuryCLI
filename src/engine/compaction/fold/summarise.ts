@@ -134,6 +134,7 @@ async function summarizeDirect(
   cacheSafeParams: CacheSafeParams,
   promptMessage: UserMessage,
   context: ToolUseContext,
+  instructed: boolean,
 ): Promise<AssistantMessage> {
   const model = context.options.engineModel
   const startedAt = Date.now()
@@ -248,7 +249,7 @@ async function summarizeDirect(
       recordFoldRoad(model, 'direct', startedAt, 'summary')
       return settleAssistantTurn(assistantMessages, false)
     }
-    if (summaryAnswerFault(captured) !== null || isOverflowAnswer(captured) || summaryRefusedByModel(captured)) {
+    if (summaryAnswerFault(captured, instructed) !== null || isOverflowAnswer(captured) || summaryRefusedByModel(captured)) {
       recordFoldRoad(model, 'direct', startedAt, 'refused')
       return captured
     }
@@ -296,12 +297,13 @@ export async function runSummarization(
   cacheSafeParams: CacheSafeParams,
   promptMessage: UserMessage,
   context: ToolUseContext,
-  directOnly: boolean = false,
+  directOnly: boolean,
+  instructed: boolean,
 ): Promise<AssistantMessage> {
   if (!directOnly && shouldRideCacheSharingFork(context.options.engineModel, context.options.thinkingConfig)) {
     const forked = await summarizeViaCacheSharingFork(messages, cacheSafeParams, promptMessage, context)
     if (forked !== null) return forked
     if (context.abortController.signal.aborted) throw new APIUserAbortError()
   }
-  return await summarizeDirect(messages, cacheSafeParams, promptMessage, context)
+  return await summarizeDirect(messages, cacheSafeParams, promptMessage, context, instructed)
 }
