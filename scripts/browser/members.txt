@@ -17,7 +17,6 @@ prove-browser-download-paths.ts
 prove-browser-downloads.ts
 prove-browser-drive.ts
 prove-browser-emulation-auth.ts
-prove-browser-emulation-cancel.ts
 prove-browser-emulation-card.ts
 prove-browser-emulation-consent.ts
 prove-browser-emulation.ts
