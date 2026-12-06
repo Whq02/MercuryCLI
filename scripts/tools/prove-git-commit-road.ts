@@ -10,5 +10,6 @@ function check(label: string, ok: boolean, detail = ''): void {
 }
 check('Git names its own work without describing another tool', prompt.startsWith('Inspect local repositories') && !/Bash|\bRead\b|optional typed/.test(prompt), prompt)
 check('the description stays under 300 bytes without a second operation schema', Buffer.byteLength(prompt) <= 300 && !prompt.includes('op:"'), prompt)
+check('the partial-commit effect lives in its field, not the description', !prompt.includes('later group'), prompt)
 console.log(`git-commit-road: ${failures} failures`)
 process.exit(failures ? 1 : 0)
