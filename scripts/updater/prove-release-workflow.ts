@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { parse } from 'yaml'
 
 const ROOT = join(import.meta.dir, '..', '..')
 let failures = 0
@@ -43,6 +44,21 @@ const release = readFileSync(join(ROOT, '.github', 'workflows', 'private-release
 const suiteSteps = [...release.matchAll(/bash (scripts\/[A-Za-z0-9_-]+\/run-all\.sh)/g)].map(m => m[1]!)
 check('private-release verify job names at least the build + substrate suites', suiteSteps.includes('scripts/build/run-all.sh') && suiteSteps.includes('scripts/substrate/run-all.sh'), suiteSteps.join(', '))
 check('every suite step in private-release resolves to a run-all.sh on disk', suiteSteps.every(s => existsSync(join(ROOT, s))), suiteSteps.filter(s => !existsSync(join(ROOT, s))).join(', '))
+const graph = parse(release) as { jobs: Record<string, { needs?: string | string[]; if?: string; steps?: Array<{ run?: string }> }> }
+const needsOf = (job: string): string[] => [graph.jobs[job]?.needs ?? []].flat()
+const upstream = (job: string, seen = new Set<string>()): Set<string> => {
+  for (const need of needsOf(job)) if (!seen.has(need)) upstream(need, seen.add(need))
+  return seen
+}
+const CORE_SUITES = ['build', 'build-identity', 'identity', 'prompt', 'substrate']
+const runsSuite = (job: string, suite: string): boolean => (graph.jobs[job]?.steps ?? []).some(step => step.run?.includes(`bash scripts/${suite}/run-all.sh`) === true)
+const coreJobs = Object.keys(graph.jobs).filter(job => CORE_SUITES.some(suite => runsSuite(job, suite)))
+const coreJob = coreJobs[0] ?? ''
+check(
+  'the five core suites run in one job beside packaging: it needs verify, package does not wait for it, and the publish job needs it directly with no condition of its own',
+  coreJobs.length === 1 && CORE_SUITES.every(suite => runsSuite(coreJob, suite)) && coreJob !== 'verify' && upstream(coreJob).has('verify') && !upstream('package').has(coreJob) && needsOf('release').includes(coreJob) && graph.jobs.release?.if === undefined,
+  `jobs that run them: ${coreJobs.join(', ') || '(none)'}; package waits for ${[...upstream('package')].join(', ') || 'nothing'}; release needs ${needsOf('release').join(', ')}`,
+)
 check('private-release runs the packager for each target it publishes', release.includes('node scripts/release/package.mjs --target ${{ matrix.target }}'))
 check('private-release runs the bridge gate (previous shipped reader consumes the candidate)', release.includes('scripts/updater/prove-release-bridge.ts'))
 check('private-release checks hosted-verdict eligibility through the gate ledger', release.includes('scripts/gate/ledger.ts check'))
