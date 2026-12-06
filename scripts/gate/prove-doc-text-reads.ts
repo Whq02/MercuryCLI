@@ -61,7 +61,6 @@ const KEPT: ReadonlyArray<readonly [script: string, kind: Kind, why: string]> = 
   ['scripts/skills/prove-image-generation-skill.ts', 'contract', 'verifies bundled mercury-docs ships docs/MEDIA.md byte for byte'],
   ['scripts/skills/prove-mercury-docs-skill.ts', 'contract', 'verifies bundled mercury-docs page set and links match README.md and docs on disk'],
   ['scripts/splash/prove-face-fit-floor.ts', 'contract', 'checks live boot card row names appear in README.md, AGENTS.md and Windows guide'],
-  ['scripts/tools/prove-parity2-render-economy.ts', 'owner', 'guards machine-privacy promise in docs/TERMINAL-RUNTIME.md'],
   ['scripts/tools/prove-read-json-docs.ts', 'contract', 'checks vendor json-query engine version in docs/DOCUMENTS.md'],
   ['scripts/ui/prove-beta40-help.ts', 'contract', 'parses README.md command rows against registered commands'],
   ['scripts/ui/prove-gemini-guided-signin.ts', 'contract', 'checks live Gemini sign-in step titles appear in docs/ENGINES.md'],

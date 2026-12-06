@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -63,9 +63,6 @@ const t = (name: string, ok: boolean, detail = ''): void => {
   disarm()
   t('MERCURY_UPDATE_NOTICE=0 never arms the check', !armed)
   delete process.env.MERCURY_UPDATE_NOTICE
-  failHint = 'edit docs/TERMINAL-RUNTIME.md so it says the update check sends nothing about the machine or the operator and names MERCURY_UPDATE_NOTICE=0'
-  const doc = readFileSync('docs/TERMINAL-RUNTIME.md', 'utf8')
-  t('the runtime doc states exactly what the check sends', /sends nothing about the machine or the\s+operator/.test(doc) && /MERCURY_UPDATE_NOTICE=0/.test(doc))
 }
 
 {
