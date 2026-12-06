@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -54,11 +54,16 @@ try {
   check('editing docs/releases/9.9.9.md updates both the in-app list and notesFromChangelog.mjs together', JSON.stringify(updatedParsed) === JSON.stringify([['9.9.9', ['First wrapped bullet', 'Second bullet', 'Third bullet']]]) && updatedScript === '# Mercury 9.9.9\n\n- First wrapped bullet\n- Second bullet\n- Third bullet\n')
 
   const releaseScriptsDir = join(fixture, 'scripts', 'release')
-  mkdirSync(releaseScriptsDir, { recursive: true })
+  const plant = (rel: string): void => {
+    const to = join(fixture, rel)
+    if (existsSync(to)) return
+    mkdirSync(dirname(to), { recursive: true })
+    copyFileSync(join(ROOT, rel), to)
+    if (!rel.endsWith('.mjs')) return
+    for (const m of readFileSync(join(ROOT, rel), 'utf8').matchAll(/from '(\.{1,2}\/[^']+)'/g)) plant(join(dirname(rel), m[1]!))
+  }
   for (const name of readdirSync(join(ROOT, 'scripts', 'release'))) {
-    if (name.endsWith('.mjs') || name.endsWith('.json')) {
-      copyFileSync(join(ROOT, 'scripts', 'release', name), join(releaseScriptsDir, name))
-    }
+    if (name.endsWith('.mjs') || name.endsWith('.json')) plant(join('scripts', 'release', name))
   }
   const cliOk = spawnSync('node', [join(releaseScriptsDir, 'notesFromChangelog.mjs'), 'v9.9.9'], { encoding: 'utf8', timeout: 15_000 })
   check('notesFromChangelog.mjs CLI reads docs/releases/9.9.9.md with no node_modules', cliOk.status === 0 && cliOk.stdout === '# Mercury 9.9.9\n\n- First wrapped bullet\n- Second bullet\n- Third bullet\n', cliOk.stderr)
