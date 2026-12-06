@@ -10,7 +10,7 @@ export type GlibcRecord = { what: string; read: string; build: string; archives:
 
 const SHT_GNU_VERNEED = 0x6ffffffe
 
-export function newestVersion(versions: readonly string[]): string | undefined {
+function newestVersion(versions: readonly string[]): string | undefined {
   const order = (a: string, b: string): number => {
     const [left, right] = [a, b].map(version => version.split('.').map(Number)) as [number[], number[]]
     for (let at = 0; at < Math.max(left.length, right.length); at++) if ((left[at] ?? 0) !== (right[at] ?? 0)) return (left[at] ?? 0) - (right[at] ?? 0)
