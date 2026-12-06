@@ -4,7 +4,7 @@ import { geminiLaneModelsByLastUse, geminiPlanQuotaView } from '../../models/roa
 import { resolveMoonshotAccount } from '../../models/roads/moonshot/moonshotAccounts.js'
 import { walletEntries } from '../../models/wallet/wallet.js'
 import { focusedSessionModelFacts } from '../../engine/connector/focusedConnector.js'
-import { resolveLocalAccount } from '../../models/roads/local/localAccounts.js'
+import { LOCAL_NO_SERVER_ANSWERING, resolveLocalAccount } from '../../models/roads/local/localAccounts.js'
 import { getEngineModel } from '../../models/catalogue/engineModel.js'
 
 export function geminiPlanActiveQuotaWords(figures: readonly { key: string; label: string; value: string }[] | undefined, session: { model?: string; effort?: string; usedModels: readonly string[] }): string | undefined {
@@ -22,7 +22,7 @@ function sessionFamilyLabel(label: string | undefined): string {
 function usageLead(usage: { provider: string; sourceKind: string; label?: string }): string {
   if (usage.provider === 'local') {
     const server = resolveLocalAccount()
-    return server === undefined ? `${getEngineModel()} · no local server answering` : `${getEngineModel()} on ${server.label}`
+    return server === undefined ? `${getEngineModel()} · ${LOCAL_NO_SERVER_ANSWERING}` : `${getEngineModel()} on ${server.label}`
   }
   const family = sessionFamilyLabel(usage.label)
   return usage.sourceKind === 'none' ? `${family} not signed in` : `${family} session on`
