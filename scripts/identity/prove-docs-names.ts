@@ -137,6 +137,8 @@ const EXTERNAL_ENV_NAMES = new Map<string, string>([
   ['BUILD-NOTES.md:MERCURY_SIGNING_KEY', 'a repository secret the release workflow reads (.github/workflows/private-release.yml)'],
   ['mercury-skills/README.md:GENERATED_BY', 'the marker constant scripts/skills/gen-bundled.ts writes into each generated skill module'],
   ['docs/INSTALL.md:MERCURYCLI_PIN', 'the npm launcher package-release selector, owned by its bin/mercury.js'],
+  ['docs/LOCAL-SETUP.md:DGGML_NATIVE', "llama.cpp's cmake option -DGGML_NATIVE, in the line that builds llama-server on ARM Linux"],
+  ['docs/LOCAL-SETUP.md:DGGML_CPU_ARM_ARCH', "llama.cpp's cmake option -DGGML_CPU_ARM_ARCH, in the line that builds llama-server on ARM Linux"],
   ['docs/STRUCTURAL-PATTERNS.md:NS_ENUM', 'an Objective-C macro the page names as one the grammar does not read'],
   ['docs/STRUCTURAL-PATTERNS.md:NS_OPTIONS', 'an Objective-C macro the page names as one the grammar does not read'],
   ['docs/STRUCTURAL-PATTERNS.md:NS_ASSUME_NONNULL_BEGIN', 'an Objective-C macro the page names as one the grammar does not read'],

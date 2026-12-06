@@ -169,6 +169,13 @@ llama.cpp b12977 needs glibc 2.38 on linux arm64 and this machine has glibc
 2.36 · then /model again`. Where llama.cpp publishes no build for the machine
 the row says the engine needs a `llama-server` in that folder or on `PATH`.
 
+Linux on ARM with glibc under 2.38 has no release build that starts: build
+`llama-server` in a clone of the pinned tag with
+`cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16 -DBUILD_SHARED_LIBS=OFF`
+and `cmake --build build --target llama-server -j`, and put
+`build/bin/llama-server` on `PATH`. The line was read on Debian 12 with gcc 12
+and needs a CPU whose `/proc/cpuinfo` lists `asimddp` and `asimdhp`.
+
 A `llama-server` that cannot start is refused with
 `<path> does not start on this machine (<the loader's first line>)`, which
 names a missing library such as `libgomp.so.1`. An older build is refused with
