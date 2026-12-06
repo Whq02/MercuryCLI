@@ -58,7 +58,9 @@ def main() -> None:
                     help="needle — once every send, after-send, resize and walk step has fired, the "
                          "capture ends when one row of the emulated screen holds `needle` and the output "
                          "then holds still; a needle that begins with ~ is a regular expression a row must "
-                         "match. A needle never on the screen, or no emulator, leaves the deadline as the end.")
+                         "match. The end is the last send, the needle on the screen and the settle, not "
+                         "that send's effect: name a needle the last send causes, never one already on the "
+                         "screen. A needle never on the screen, or no emulator, leaves the deadline as the end.")
     ap.add_argument("--send-file")
     ap.add_argument("--out")
     ap.add_argument("cmd", nargs=argparse.REMAINDER)
@@ -66,6 +68,9 @@ def main() -> None:
     cmd = a.cmd[1:] if a.cmd and a.cmd[0] == "--" else a.cmd
     if not cmd:
         print("ptydrive: no command", file=sys.stderr)
+        sys.exit(2)
+    if a.end_text is not None and a.end_text in ("", "~"):
+        print("ptydrive: --end-text names no text, so it would end the capture at its last send", file=sys.stderr)
         sys.exit(2)
 
     try:

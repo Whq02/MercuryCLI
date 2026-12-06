@@ -386,7 +386,6 @@ ready_at = None
 end_texts = cfg.get("endText")
 if isinstance(end_texts, str):
     end_texts = [end_texts]
-end_texts = [t for t in end_texts or [] if t]
 end_at = None
 ready_seen_pre_sends = False
 last_output_tick = -1
@@ -394,6 +393,11 @@ end_reason = "budget"
 ended_at_tick = 0
 stable_need = int(cfg.get("stableTicks", 0))
 stable_region = cfg.get("stableRegion")
+if end_texts is not None and not (end_texts and all(end_texts)):
+    sys.stderr.write(
+        "[vshot] END-TEXT-EMPTY: endText names no text, so it would end the capture at its last "
+        "send. Name the text the last send causes, never one already on the grid.\n")
+    sys.exit(9)
 if end_texts and (ready_texts or stable_need):
     sys.stderr.write(
         "[vshot] END-TEXT-ALONE: endText ends a capture that has no other end gate, and this "
