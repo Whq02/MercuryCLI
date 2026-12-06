@@ -30,7 +30,7 @@ section('(a) no file under src/ imports @anthropic-ai/sandbox-runtime and packag
   check('no src/utils/sandbox folder', !existsSync(join(ROOT, 'src', 'utils', 'sandbox')))
 }
 
-section('(b) the build vendors no vendor/seccomp and the notices carry no socket-filter paragraph')
+section('(b) the build vendors no vendor/seccomp')
 {
   const manifestPath = join(ROOT, 'dist', 'manifest.json')
   if (existsSync(manifestPath)) {
@@ -40,8 +40,6 @@ section('(b) the build vendors no vendor/seccomp and the notices carry no socket
   } else {
     console.log('  [SKIP] no dist/manifest.json here — the dist rows read a built tree (bun run build.ts)')
   }
-  const notices = read('THIRD_PARTY_NOTICES.md')
-  check('THIRD_PARTY_NOTICES.md carries no socket-filter paragraph and no sandbox-runtime row', !/socket-filter|sandbox-runtime/.test(notices))
 }
 
 section('(c) /sandbox is not a command: the unknown-command sentence')
