@@ -1,7 +1,7 @@
 import type { GgufSource } from '../hfCache.js'
 
 export const GIB = 1024 ** 3
-export const ENGINE_RUNTIME_MARGIN = 2 * GIB
+const ENGINE_RUNTIME_MARGIN = 2 * GIB
 export const ENGINE_AGENT_FLOOR = 65_536
 export const ENGINE_ADMISSION_SHARE = 0.7
 
@@ -30,17 +30,17 @@ export type EngineCheckpoint = {
 
 export type EngineBackend = 'metal' | 'cuda' | 'vulkan' | 'cpu'
 export type EngineGpu = { backend: Exclude<EngineBackend, 'cpu'>; name: string; usableBytes: number; freeBytes: number }
-export type EngineParts = { weights: number; cache: number; promptCache: number; runtime: number }
+type EngineParts = { weights: number; cache: number; promptCache: number; runtime: number }
 export type EnginePlacement = { backend: EngineBackend; kv: EngineKv; draft?: EngineDraft; needBytes: number; limitBytes: number; parts: EngineParts; fits: boolean }
 export const ENGINE_BACKEND_WORDS: Readonly<Record<EngineBackend, string>> = { metal: 'Metal', cuda: 'CUDA', vulkan: 'Vulkan', cpu: 'CPU' }
 
 const KV_SHARE: Readonly<Record<EngineKv, number>> = { f16: 1, q8_0: 17 / 32 }
 
-export type EngineLoad = Pick<EngineCheckpoint, 'weightsBytes' | 'kvBytesPerToken' | 'kvCache' | 'promptCacheGib' | 'draft'>
+type EngineLoad = Pick<EngineCheckpoint, 'weightsBytes' | 'kvBytesPerToken' | 'kvCache' | 'promptCacheGib' | 'draft'>
 type EngineLimits = { cpuBytes: number; gpu?: Pick<EngineGpu, 'backend' | 'usableBytes'>; llamaBuild?: number }
 type EngineSeat = { backend: EngineBackend; kv: EngineKv; draft?: EngineDraft }
 
-export function engineParts(load: EngineLoad, window: number, seat: EngineSeat): EngineParts {
+function engineParts(load: EngineLoad, window: number, seat: EngineSeat): EngineParts {
   const drafter = seat.draft?.type === 'draft-dflash2' ? seat.draft : undefined
   const head = seat.draft?.type === 'draft-mtp' ? seat.draft.kvBytesPerToken : 0
   return {
