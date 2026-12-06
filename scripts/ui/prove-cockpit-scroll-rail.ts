@@ -26,6 +26,7 @@ const cfg = {
     ...scrolledCfg.sends,
     { afterPrevTicks: 4, awaitStableTicks: 3, data: PAGE_DOWN, mark: 'scrolled' },
     ...Array.from({ length: 13 }, () => ({ afterPrevTicks: 2, data: PAGE_DOWN })),
+    { requireAwait: true, awaitText: 'Reply 18:', awaitPattern: '\\A(?![\\s\\S]*back to the bottom)', awaitSettleTicks: 2, data: '' },
   ],
   total: 210,
   readyText: 'Reply 18:',
