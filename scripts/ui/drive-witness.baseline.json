@@ -262,7 +262,6 @@
     "scripts/ui/visualBaseline.ts": 1,
     "scripts/usage-warning/prove-usage-freshness-captures.ts": 5,
     "scripts/verify/prove-git-facts-drive.ts": 10,
-    "scripts/verify/prove-tree-fingerprint-drive.ts": 9,
     "scripts/visual-contract/prove-degradation-order.ts": 5,
     "scripts/visual-contract/prove-paste-safety.ts": 3
   }
