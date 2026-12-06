@@ -309,22 +309,6 @@ jobs:
           '@ | Set-Content -LiteralPath $check -Encoding utf8
           bun run $check $PWD.Path $archive.FullName $unpacked (Join-Path $work 'winget')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Read the legacy extractor on this runner
-        if: matrix.target == 'windows-arm64' && always()
-        continue-on-error: true
-        timeout-minutes: 5
-        run: |
-          $archive = Get-Item release-out/*.zip
-          $dest = Join-Path $env:RUNNER_TEMP 'launcher-legacy'
-          $env:PROOF_ARCHIVE = $archive.FullName
-          $env:PROOF_DEST = $dest
-          $said = & powershell.exe -NoProfile -Command 'Expand-Archive -LiteralPath $env:PROOF_ARCHIVE -DestinationPath $env:PROOF_DEST' 2>&1
-          "legacy Expand-Archive exit code: $LASTEXITCODE"
-          $said | Select-Object -First 20 | ForEach-Object { "$_" }
-          "files under the destination: " + (Get-ChildItem -Recurse -File -LiteralPath $dest -ErrorAction SilentlyContinue | Measure-Object).Count
-          "mercury.exe stands: " + (Test-Path -LiteralPath (Join-Path $dest 'mercury\mercury.exe'))
-          Get-ChildItem -LiteralPath $dest -ErrorAction SilentlyContinue | Select-Object -First 12 | ForEach-Object { $_.FullName }
-          exit 0
       - name: remove the signing key file
         if: always()
         shell: bash
@@ -341,6 +325,34 @@ jobs:
             release-out/*.zip
             release-out/*.sig
           if-no-files-found: error
+
+  legacy-extractor:
+    name: the legacy extractor on the windows-arm64 runner (reported, never fails the release)
+    needs: package
+    if: ${{ !cancelled() }}
+    continue-on-error: true
+    runs-on: windows-11-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: mercury-windows-arm64
+          path: release-out
+      - name: Read the legacy extractor on this runner
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          $archive = Get-Item release-out/*.zip
+          $dest = Join-Path $env:RUNNER_TEMP 'launcher-legacy'
+          $env:PROOF_ARCHIVE = $archive.FullName
+          $env:PROOF_DEST = $dest
+          $said = & powershell.exe -NoProfile -Command 'Expand-Archive -LiteralPath $env:PROOF_ARCHIVE -DestinationPath $env:PROOF_DEST' 2>&1
+          "legacy Expand-Archive exit code: $LASTEXITCODE"
+          $said | Select-Object -First 20 | ForEach-Object { "$_" }
+          "files under the destination: " + (Get-ChildItem -Recurse -File -LiteralPath $dest -ErrorAction SilentlyContinue | Measure-Object).Count
+          "mercury.exe stands: " + (Test-Path -LiteralPath (Join-Path $dest 'mercury\mercury.exe'))
+          Get-ChildItem -LiteralPath $dest -ErrorAction SilentlyContinue | Select-Object -First 12 | ForEach-Object { $_.FullName }
+          exit 0
 
   bridge-gate:
     name: bridge-gate (${{ matrix.target }})
