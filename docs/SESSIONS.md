@@ -818,7 +818,7 @@ Routes that support deferral announce the remaining tools (among them `Crewmate`
 the announcement carries a one-line summary of each tool in an interactive session,
 and in an unattended run the names alone except for `Crewmate`, `Skill`, `Test`,
 `LspRead`, `AstSearch`, `Eval` and `ChangeSet`, which keep their summary in every posture. Under the
-local prompt profile (`MERCURY_LOCAL_PROMPT_PROFILE`, on by default; [TENSORFOLD.md](TENSORFOLD.md#the-local-prompt-profile)), a local model
+local prompt profile (`MERCURY_LOCAL_PROMPT_PROFILE`, on by default; [LOCAL-SETUP.md](LOCAL-SETUP.md#the-local-prompt-profile)), a local model
 loads the core tools in full (`Bash` or `PowerShell`, `Read`, `Edit`, `Write`, `Glob`, `Grep`, `ToolSearch`, and `StructuredOutput` when requested) and announces the
 remaining tools behind `ToolSearch` with the same seven summaries (`MERCURY_LOCAL_PROMPT_PROFILE=0` sends the cloud composition and loads `Eval`, `Crewmate`, `Skill`, and `Test` when a test runner profile or Python test signal is detected, in full). A deferrable tool discovered after the first request (such as a debug adapter)
 is announced and loadable at once; a tool that loads in full and is

@@ -1057,25 +1057,24 @@ same `low` floor: the hook reads that road's model list first, within a bounded
 wait, and when the list cannot be read in time a question rides the road's own
 default effort and a crewmate runs at the session's dial. The one exception is the
 helper you choose yourself: `Helper model` in `/config`
-(off by default; [TENSORFOLD.md](TENSORFOLD.md#the-helper-model-setting))
+(off by default; [LOCAL-SETUP.md](LOCAL-SETUP.md#the-helper-model))
 routes the session's titles and summaries, model-answered hooks, the
 needs-you judge and the goal judge to a local 2B or 4B model (or the
 session's own local model) on every road, and
 `Helper model for compaction`, when on, folds session compaction on the helper
 as that page describes. The helper starts when a session opens with the setting
 on or with the first small job that selects it (jobs run on the session's model
-while the helper loads), ends with the session that started it when that
-session ends in order, and never writes `local-setup/tensorfold-hosts.json`.
+while the helper loads) and ends with the session that started it when that
+session ends in order.
 
 Each wire carries its provider's documented quirks, the same pins the wire
 sends from: reasoning-effort vocabularies, sampling restrictions
 (the Kimi reasoning models fix their sampling, so that lane never sends
 temperature), output-knob names, and usage-field spellings. The local lane
-serves discovered servers (llama.cpp, Ollama, LM Studio, vLLM, and TensorFold
-in [TENSORFOLD.md](TENSORFOLD.md)) at each
+serves discovered servers (llama.cpp, Ollama, LM Studio and vLLM) at each
 model's own base URL, omitting what a server kind does not support. A server
 of the local lane on this machine (`localhost`, a `127.x.x.x` address or
-`[::1]`) is reached directly, its chat and the TensorFold read-ahead included,
+`[::1]`) is reached directly
 when the proxy in `HTTPS_PROXY` / `HTTP_PROXY` is on another host; a proxy on
 this machine still carries the request, a redirect from such a server to
 another host goes by the proxy, as any request to that host does, and is
