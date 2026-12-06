@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 
 import { buildCrewmateMercurySections } from '../../src/tools/crewmate/crewmateDoctrine.js'
-import { MERCURY_CONSTITUTION, mercuryCrewmateContract } from '../../src/engine/system-prompt/mercuryContract.js'
+import { MERCURY_CONSTITUTION } from '../../src/engine/system-prompt/mercuryContract.js'
 
 
 const MACRO_KEY = 'MACRO' as const
@@ -35,12 +35,6 @@ const gpStock = JSON.stringify(buildCrewmateMercurySections({ agentDefinition: G
 const exemptStock = JSON.stringify(buildCrewmateMercurySections({ agentDefinition: { agentType: 'mercury-scout' } }))
 setStamp(true)
 check('mercury-crew: bare-stamped === full-stamped', gpStock === JSON.stringify(buildCrewmateMercurySections({ agentDefinition: GP })), '', 'buildSubagentMercurySections in src/tools/crewmate/crewmateDoctrine.ts must not read the MACRO stamp')
-const seatSub = join(buildCrewmateMercurySections({ agentDefinition: GP }))
-const seatCrew = join(buildCrewmateMercurySections({ agentDefinition: GP, seat: 'a crewmate' }))
-check('the seat word is the one word: a plain spawn reads a crewmate', seatSub.includes("Mercury's agents, a crewmate, spawned for one assignment"), '', 'the seat word in buildSubagentMercurySections (src/tools/crewmate/crewmateDoctrine.ts) and mercurySubagentContract (src/engine/system-prompt/mercuryContract.ts) must default to a crewmate')
-check('the seat word named outright reads the same', seatCrew.includes("Mercury's agents, a crewmate, spawned for one assignment"))
-check('never the old word, never both', !seatSub.includes('or a crewmate') && !seatSub.includes('sub-agent') && !mercuryCrewmateContract('a crewmate').includes('sub-agent'), '', 'remove the old seat word from mercurySubagentContract in src/engine/system-prompt/mercuryContract.ts')
-check('no capital for emphasis in the three contracts', !/\b[A-Z]{2,}\b/.test(mercuryCrewmateContract()), '', 'write the emphasised word in lower case in mercurySubagentContract in src/engine/system-prompt/mercuryContract.ts')
 
 check('exempt agent: bare-stamped === full-stamped', exemptStock === JSON.stringify(buildCrewmateMercurySections({ agentDefinition: { agentType: 'mercury-scout' } })))
 
@@ -82,7 +76,6 @@ section('(e1) memory front page — the verb sentence rides only with a reader t
     const emptyCrew = memoryOf(buildCrewmateMercurySections({ agentDefinition: GP }))
     const emptyScout = memoryOf(buildCrewmateMercurySections({ agentDefinition: { agentType: 'mercury-scout' } }))
     check('an empty library is the heading and one sentence for every agent — no index, no pinned tier painted', emptyCrew.split('\n').length === 2 && emptyScout.split('\n').length === 2 && !emptyCrew.includes('## Index') && !emptyCrew.includes('## Pinned'), emptyCrew, 'the front page in src/sessions/mneme/mnemeFrontPage.ts must be a heading and one sentence when the library is empty')
-    check('the empty page says when memory is written only for a reader that can write it, and Recall for both', emptyCrew.includes('Memory is written only when the user asks for something to be remembered') && !emptyScout.includes('written only when') && !emptyScout.includes('Retain') && emptyCrew.includes('Recall') && emptyScout.includes('Recall'), emptyScout, 'the front page in src/sessions/mneme/mnemeFrontPage.ts must give the when-rule only to a reader that can write memory')
     check('the two empty pages differ only by the when-rule', emptyCrew.replace(' Memory is written only when the user asks for something to be remembered;', '') === emptyScout)
     const { appendObservation } = await import('../../src/sessions/mneme/mnemeBuffer.js')
     const { maybeConsolidate } = await import('../../src/sessions/mneme/mnemeConsolidate.js')

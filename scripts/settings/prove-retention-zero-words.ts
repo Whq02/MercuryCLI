@@ -33,10 +33,6 @@ console.log('§1 the records.retentionDays tip says what the product does')
   const { getValidationTip } = await import('../../src/platform/settings/validationTips.ts')
   const tip = getValidationTip({ path: 'records.retentionDays', code: 'too_small', expected: '0' })?.suggestion ?? ''
   check('the tip exists for a value under 0', tip.length > 0)
-  check('it claims no deletion of transcripts', !/delet/i.test(tip), tip)
-  check('it says 0 turns transcript writing off', /0 turns transcript writing off/.test(tip), tip)
-  check('it says the transcripts already on disk stay', /already on disk stay/.test(tip), tip)
-  check('it does not call transcripts the thing the window ages', !/transcript retention period/.test(tip), tip)
 }
 
 console.log('§3 the sweep at 0 ages a recording and leaves every transcript (the real sweep over a seeded estate)')

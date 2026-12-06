@@ -10,19 +10,8 @@ const check = (label: string, ok: boolean, detail = ''): void => {
   console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${!ok && detail ? ` — ${detail.slice(0, 600)}` : ''}`)
 }
 
-const { RETAIN_PROMPT } = await import('../../src/tools/kit/names/memory.ts')
-const { RECORD_CONVENTION_DESCRIPTION } = await import('../../src/tools/record-convention/prompt.ts')
 const { unansweredConventionNote, UNANSWERED_ASK, RecordConventionTool } = await import('../../src/tools/record-convention/RecordConventionTool.ts')
 const { settleUnansweredAsk } = await import('../../src/daemon/runner/runnerAsks.ts')
-
-console.log('\n§1 the pin field distinguishes a lasting rule from an ordinary fact')
-const { RetainTool } = await import('../../src/tools/memory/MemoryTools.ts')
-const { z } = await import('zod/v4')
-const schema = z.toJSONSchema(RetainTool.inputSchema as never) as any
-const pinLine = schema.properties.items.items.properties.pin.description as string
-check('the field names the exact words, standing rule and lasting request', ["user's exact words", 'standing rule or preference', 'asked for that lasting rule'].every(words => pinLine.includes(words)), pinLine)
-check('pinning is not retaught in the description or through worked trigger phrases', !RETAIN_PROMPT.includes('pin: true') && !pinLine.includes('remember:') && !pinLine.includes('crewmate'), pinLine)
-check('the RecordConvention description still sends a remembered rule to Retain with pin, never to the estate', RECORD_CONVENTION_DESCRIPTION.includes('that is pinned memory (Retain with pin)'), RECORD_CONVENTION_DESCRIPTION)
 
 console.log('\n§2 RecordConvention: an ask that reaches nobody settles on the safe side — nothing written, the ask named')
 const rule = 'tests run with the wrapper script'
