@@ -170,6 +170,7 @@ export async function searchSetupHub(query: string, setup: SetupMachine, seam: G
   const io = resolveSetupIo(seam)
   const options = hubOptions(seam, io.signal)
   const text = query.trim()
+  const searched: SetupRow = { ...searchRow, foundBy: text }
   if (/^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(text)) {
     try {
       const listing = await listGgufModels(text, { ...options, ...sizing(setup, io) })
@@ -177,13 +178,13 @@ export async function searchSetupHub(query: string, setup: SetupMachine, seam: G
       return { heading: { group: 'hub', status: `${text} · ${rows.length} GGUF file${rows.length === 1 ? '' : 's'}` }, rows }
     } catch (error) {
       io.signal?.throwIfAborted()
-      return { heading: { group: 'hub', status: `${text}: ${hubFailed(error instanceof Error ? error.message : String(error))}` }, rows: [searchRow] }
+      return { heading: { group: 'hub', status: `${text}: ${hubFailed(error instanceof Error ? error.message : String(error))}` }, rows: [searched] }
     }
   }
   const found = await searchHuggingFace(text, options)
-  if (found.state === 'offline') return { heading: { group: 'hub', status: hubFailed(found.words) }, rows: [searchRow] }
+  if (found.state === 'offline') return { heading: { group: 'hub', status: hubFailed(found.words) }, rows: [searched] }
   const rows = found.models.filter(model => model.files.some(file => /\.gguf$/i.test(file)) || /gguf/i.test(model.id)).map((model): SetupRow => ({ id: `repo:${model.id}`, group: 'hub', name: model.id, size: '', state: `${model.downloads.toLocaleString('en-US')} downloads`, ctx: '', enter: 'list', dim: false, tag: `${model.id} · ↵ lists its GGUF files`, act: { kind: 'repo', repo: model.id }, foundBy: text }))
-  return { heading: { group: 'hub', status: `${rows.length} repositor${rows.length === 1 ? 'y' : 'ies'} for "${text}"` }, rows }
+  return { heading: { group: 'hub', status: `${rows.length} repositor${rows.length === 1 ? 'y' : 'ies'} for "${text}"` }, rows: rows.length > 0 ? rows : [searched] }
 }
 
 export async function readSetupOllama(setup: SetupMachine, seam: GgufSetupIo = {}): Promise<SetupGroupRead> {
