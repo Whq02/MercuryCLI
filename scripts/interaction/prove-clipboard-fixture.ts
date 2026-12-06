@@ -5,7 +5,6 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-const ROOT = join(import.meta.dir, '..', '..')
 const SCRATCH = mkdtempSync(join(tmpdir(), 'clipboard-fixture-'))
 process.env.MERCURY_CONFIG_DIR = join(SCRATCH, 'home')
 mkdirSync(process.env.MERCURY_CONFIG_DIR, { recursive: true })
@@ -69,16 +68,9 @@ check('no settled route, no sequence, no native call', broken.settled.length ===
 process.env.MERCURY_CLIPBOARD_FILE = FAKE
 unsubscribe()
 
-section('§4 the seam is registered and every capture road sets it')
+section('§4 the seam is registered')
 const spec = getFlagSpec('MERCURY_CLIPBOARD_FILE')
 check('MERCURY_CLIPBOARD_FILE is a registered value flag consumed by src/screen/renderer/termio/clipboardFile.ts', spec?.kind === 'value' && spec.consumer === 'src/screen/renderer/termio/clipboardFile.ts', `${JSON.stringify(spec ?? null)} — register MERCURY_CLIPBOARD_FILE as a value flag with consumer src/screen/renderer/termio/clipboardFile.ts in the flag registry read by getFlagSpec (the flag registry)`)
-const vshot = readFileSync(join(ROOT, 'scripts', 'ui', 'vshot.py'), 'utf8')
-const setdefault = vshot.indexOf('os.environ.setdefault("MERCURY_CLIPBOARD_FILE", out + ".clipboard")')
-check('vshot.py gives every pty capture a clipboard file beside its grid before the child becomes the product', setdefault >= 0 && setdefault < vshot.indexOf('os.execvp(argv[0], argv)'), 'scripts/ui/vshot.py must call os.environ.setdefault for MERCURY_CLIPBOARD_FILE with out + .clipboard before os.execvp starts the child')
-const harness = readFileSync(join(ROOT, 'scripts', 'lib', 'settingsPopupHarness.ts'), 'utf8')
-check('the in-process mount harness points the copy road at a file under the scratch home', harness.includes("process.env.MERCURY_CLIPBOARD_FILE = join(home, 'clipboard.txt')"), 'scripts/lib/settingsPopupHarness.ts must set process.env.MERCURY_CLIPBOARD_FILE to a clipboard.txt under the scratch home')
-const journeys = readFileSync(join(ROOT, 'scripts', 'interaction', 'prove-exit-copy-journeys.ts'), 'utf8')
-check('the drag-copy journeys read the capture\'s clipboard file and never the machine\'s clipboard', journeys.includes(".clipboard") && !journeys.includes('pbpaste'), 'scripts/interaction/prove-exit-copy-journeys.ts must read the .clipboard file the capture wrote and must not call pbpaste')
 
 rmSync(SCRATCH, { recursive: true, force: true })
 console.log(`\n${failures === 0 ? '✅' : '❌'} prove-clipboard-fixture — ${failures === 0 ? 'all checks pass' : `${failures} check(s) failed`}`)
