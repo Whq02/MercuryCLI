@@ -117,7 +117,7 @@ const doctrine = await import('../../src/tools/crewmate/crewmateDoctrine.js')
     new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
   const ollamaFetch: typeof fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
-    if (url.endsWith('/api/tags')) return jsonResponse({ models: Object.keys(OLLAMA_CAPS).map(model => ({ model, name: model })) })
+    if (url.endsWith('/api/tags')) return jsonResponse({ models: Object.keys(OLLAMA_CAPS).map(model => ({ model, name: model, digest: 'f1x7ure0d1ge5' })) })
     if (url.endsWith('/api/version')) return jsonResponse({ version: '0.fixture' })
     if (url.endsWith('/api/ps')) return jsonResponse({ models: [] })
     if (url.endsWith('/api/show')) {

@@ -1,5 +1,5 @@
 import type { ModelOption } from '../../catalogue/modelOptions.js'
-import { ADAPTER_ENGINE_WORDS, servedByAdapter } from '../../tensorfold/adapter/identity.js'
+import { ENGINE_WORDS } from '../../local-engine/server/identity.js'
 import {
   cachedLocalModels,
   getCachedLocalDiscovery,
@@ -37,12 +37,12 @@ export const LOCAL_SERVER_NAMES: Readonly<Record<LocalModelRecord['server'], str
   lmstudio: 'LM Studio',
   vllm: 'vLLM',
   llamacpp: 'llama.cpp',
-  tensorfold: 'TensorFold',
+  mercury: ENGINE_WORDS,
   'openai-compatible': 'OpenAI-compatible server',
 }
 
-export function localServerName(record: { server: LocalModelRecord['server']; servedBy?: string }): string {
-  return servedByAdapter(record.servedBy) ? ADAPTER_ENGINE_WORDS : LOCAL_SERVER_NAMES[record.server]
+export function localServerName(record: { server: LocalModelRecord['server'] }): string {
+  return LOCAL_SERVER_NAMES[record.server]
 }
 
 export function localContextSourceWords(source: LocalContextSource): string {

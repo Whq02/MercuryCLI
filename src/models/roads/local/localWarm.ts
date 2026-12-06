@@ -434,7 +434,7 @@ export async function tick(): Promise<void> {
 
 function startHelperSlot(): void {
   try {
-    const { helperModelId } = require('./tensorfoldHelper.js') as typeof import('./tensorfoldHelper.js')
+    const { helperModelId } = require('./helperModel.js') as typeof import('./helperModel.js')
     helperModelId()
   } catch (error) {
     passedOver(error)

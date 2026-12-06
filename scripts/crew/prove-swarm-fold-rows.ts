@@ -69,7 +69,7 @@ const boundary = boundaryOf('B')
 const summary = liveSummary('S')
 fold(boundary, history, kept, summary.uuid)
 check('the fold writes no retained rows: work carries no idle groups and no receipt carries board rows', workOf(boundary).idle === undefined && workOf(boundary).receipts.every(receipt => receipt.board === undefined), j(workOf(boundary)))
-const later = chat('later', 'review-tensorfold-fixes2-106', 'joined', { lifecycle: { kind: 'joined' } })
+const later = chat('later', 'review-engine-fixes2-106', 'joined', { lifecycle: { kind: 'joined' } })
 const afterFold = [boundary, summary, ...kept, later]
 for (const mode of ['prompt', 'transcript'] as const) {
   const painted = screen(afterFold, mode)

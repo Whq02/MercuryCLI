@@ -24,9 +24,9 @@ import { OPENROUTER_CONNECT_OPTION_VALUE } from '../../models/roads/openrouter/o
 import { NOUS_CONNECT_OPTION_VALUE } from '../../models/roads/nous/nousCatalogue.js'
 import { GEMINI_CONNECT_OPTION_VALUE } from '../../models/roads/gemini/geminiCatalogue.js'
 import { HUGGINGFACE_CONNECT_OPTION_VALUE } from '../../models/roads/huggingface/huggingfaceCatalogue.js'
-import type { TensorFoldAct } from '../../screen/tensorfold/tensorfoldRows.js'
-import { pairTensorFoldHost } from '../../screen/tensorfold/tensorfoldFacts.js'
-import { useModelTensorFoldFacts } from '../../screen/tensorfold/tensorfoldModelFacts.js'
+import type { EngineAct } from '../../screen/local-engine/engineRows.js'
+import { useModelEngineFacts } from '../../screen/local-engine/engineModelFacts.js'
+import { onEngineAct } from './engine/road.js'
 import { requestCommandDispatch } from '../../screen/cockpit/helmFocus.js'
 import { readModelUseLedger } from '../../models/facts/modelUseLedger.js'
 import { type EffortLevel, type EffortValue, getDisplayedEffortLabel, modelSupportsEffort, parseEffortValue, resolveStampedEffortTruth, selectableEffortLevels, toPersistableEffort, unpinAllLaunchEffort } from '../../models/effort/effort.js'
@@ -37,36 +37,17 @@ import { matchReachableModelName, modelNameAskWords } from '../../models/catalog
 import { COMMON_HELP_ARGS, COMMON_INFO_ARGS } from '../../engine/message-shapes/messageTags.js'
 import { GPT_ROAD, OPENROUTER_ROAD, GEMINI_ROAD, ANTHROPIC_SUBSCRIPTION_ROAD, ANTHROPIC_KEY_ROAD, ANTHROPIC_BEARER_ROAD, NOUS_ROAD, HUGGINGFACE_ROAD, MOONSHOT_ROAD, DEEPSEEK_ROAD, ZAI_ROAD, XAI_ROAD, META_ROAD, MINIMAX_ROAD, TOGETHER_ROAD, COHERE_ROAD, GROQ_ROAD, MELIOUS_ROAD, CEREBRAS_ROAD, FIREWORKS_ROAD, QWEN_ROAD, DEVIN_ROAD, MISTRAL_ROAD, LOCAL_ROAD, useCatalogueRefreshOnOpen } from './picker/roads.js'
 import { familyOfModelGroup, providerHeadingsOf } from './picker/headings.js'
-import { resolveCurrentRowId, subscribeFocusedModelFeed, getFocusedModelKey, modelChoiceOf, expandRowsOf, pickLabelOf, slotSwitchOf, seatGroupOf, orderedModelChoices, servedByTensorFold, tensorFoldPodEndpoints, runModelTensorFoldAct } from './picker/rows.js'
+import { resolveCurrentRowId, subscribeFocusedModelFeed, getFocusedModelKey, modelChoiceOf, expandRowsOf, pickLabelOf, slotSwitchOf, seatGroupOf, orderedModelChoices, listedAsEngineRow } from './picker/rows.js'
 import { type PickRoad, type PickContext, selectHostRow, connectClaude, connectGpt, connectOpenrouter, connectNous, connectGemini, connectHuggingface, selectKeyLane, selectThroughGate } from './picker/select.js'
 import { applyOnSeat, applyLocally } from './picker/apply.js'
 
 export { familyOfModelGroup } from './picker/headings.js'
-export { servedByTensorFold, tensorFoldPodEndpoints, modelChoiceLabel, modelChoiceRow } from './picker/rows.js'
+export { modelChoiceLabel, modelChoiceRow } from './picker/rows.js'
 export { MercuryModelDefaultPicker } from './picker/DefaultPicker.js'
 export { MercurySessionModelPicker } from './picker/SessionPicker.js'
 export { MercuryModelChoicePicker } from './picker/ChoicePicker.js'
 
 type ModelNameAsk = { notice: string; filter: string }
-
-export function runModelTensorFoldPair(
-  act: Extract<TensorFoldAct, { kind: 'pair' }>,
-  io: {
-    pair?: typeof pairTensorFoldHost
-    read: () => Promise<unknown>
-    setNotice: (words: string) => void
-    isOpen: () => boolean
-  },
-): Promise<unknown> {
-  return (io.pair ?? pairTensorFoldHost)(act.host, act.code)
-    .then(words => {
-      if (words !== undefined && io.isOpen()) io.setNotice(words)
-      return io.read()
-    })
-    .catch(error => {
-      if (io.isOpen()) io.setNotice(error instanceof Error ? error.message : String(error))
-    })
-}
 
 function MercuryModelWrapper({
   messages,
@@ -146,12 +127,12 @@ function MercuryModelWrapper({
 
   const options = getModelOptions().filter(option => seat === undefined || !isProviderActionRow(option.value) || isCatalogueDoorRow(option.value))
   const current = seat?.model ?? focusedSeat?.effective ?? engineModelForSession ?? engineModel ?? getEngineModel()
-  const tensorFold = useModelTensorFoldFacts(current, words => {
+  const localEngine = useModelEngineFacts(words => {
     if (pickerOpen.current) setNotice(words)
   })
-  const tensorfold = seat === undefined ? tensorFold?.picker : undefined
-  const tensorFoldPods = React.useMemo(() => tensorFoldPodEndpoints(tensorfold?.pods ?? []), [tensorfold])
-  const listedModels: ModelChoice[] = options.flatMap(opt => hostEndpointChoice(modelChoiceOf(opt, betas))).filter(choice => !servedByTensorFold(choice, tensorFoldPods))
+  const engine = seat === undefined ? localEngine?.picker : undefined
+  const ownPorts = engine === undefined ? [] : (localEngine?.ownPorts ?? [])
+  const listedModels: ModelChoice[] = options.flatMap(opt => hostEndpointChoice(modelChoiceOf(opt, betas))).filter(choice => !listedAsEngineRow(choice, ownPorts))
   const pickerOpen = React.useRef(true)
   useClaim(() => () => { pickerOpen.current = false }, [])
   const uses = readModelUseLedger()
@@ -311,17 +292,9 @@ function MercuryModelWrapper({
     )
   }
 
-  const onTensorFold = (act: TensorFoldAct): void => {
-    if (tensorFold === undefined) return
-    if (act.kind === 'pair') {
-      void runModelTensorFoldPair(act, {
-        read: () => tensorFold.read(),
-        setNotice,
-        isOpen: () => pickerOpen.current,
-      })
-      return
-    }
-    void runModelTensorFoldAct(act, tensorFold, { setAppState }, { close: words => onDone(words, { display: 'system' }), read: async () => void (await tensorFold.read(true)) }).catch(error => {
+  const onEngine = (act: EngineAct): void => {
+    if (localEngine === undefined) return
+    void onEngineAct(act, localEngine.read, { setAppState }).catch(error => {
       if (pickerOpen.current) setNotice(error instanceof Error ? error.message : String(error))
     })
   }
@@ -340,8 +313,8 @@ function MercuryModelWrapper({
       expandRows={expandRows}
       {...(pendingNext !== undefined ? { pendingNext } : {})}
       {...(ask !== undefined && ask.filter !== '' ? { initialFilter: ask.filter } : {})}
-      {...(tensorfold !== undefined ? { tensorfold } : {})}
-      onTensorFold={onTensorFold}
+      {...(engine !== undefined ? { engine } : {})}
+      onEngine={onEngine}
       recentAt={recentAt}
       onSelect={handleSelect}
       onClose={() =>

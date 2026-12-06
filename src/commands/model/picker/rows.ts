@@ -10,9 +10,7 @@ import { qualifiedIdSpaceOf } from '../../../models/roads/idSpaces.js'
 import { anthropicDoors, anthropicListedModel, type AnthropicDoor } from '../../../models/roads/anthropic/anthropicCatalogue.js'
 import { HUGGINGFACE_MODEL_GROUP, getHuggingfaceFullModelOptions } from '../../../models/roads/huggingface/huggingfaceCatalogue.js'
 import { isLocalModelId, LOCAL_MODEL_GROUP, localRecordFor } from '../../../models/roads/local/localCatalogue.js'
-import { onTensorFoldAct } from '../../tensorfold/tensorfold.js'
-import type { TensorFoldAct } from '../../../screen/tensorfold/tensorfoldRows.js'
-import type { ModelTensorFold } from '../../../screen/tensorfold/tensorfoldModelFacts.js'
+import { loopbackPortOf } from '../engine/facts.js'
 import { parseGptModelId, withGptServedWindowSuffix } from '../../../models/facts/pins/gptPins.js'
 import { liveGptContextCeiling } from '../../../models/roads/openai/openaiCatalogue.js'
 import { slotSeatView, switchActiveSlot, type SwitchableFamily } from '../../../models/roads/slotSwitch.js'
@@ -222,22 +220,12 @@ export function pickerNameOf(options: readonly ModelOption[]): (option: ModelOpt
   return option => names.get(option.value) ?? optionNameOf(option)
 }
 
-export function servedByTensorFold(choice: Pick<ModelChoice, 'id' | 'group'>, podEndpoints: ReadonlySet<string>): boolean {
-  const endpoint = /^(?:__mercury_connect__:)?compat\/([^/]+)(?:\/|$)/.exec(choice.id)?.[1]
-  return (choice.group === LOCAL_MODEL_GROUP && localRecordFor(choice.id)?.server === 'tensorfold') || (endpoint !== undefined && podEndpoints.has(endpoint))
-}
-
-export function tensorFoldPodEndpoints(pods: readonly { id: string }[], endpoints: readonly { name: string; hostPodId?: string }[] = configuredCompatEndpoints()): ReadonlySet<string> {
-  const ids = new Set(pods.map(pod => pod.id))
-  return new Set(endpoints.filter(endpoint => endpoint.hostPodId !== undefined && ids.has(endpoint.hostPodId)).map(endpoint => endpoint.name))
-}
-
-export async function runModelTensorFoldAct(act: TensorFoldAct, tensorFold: ModelTensorFold, io: Parameters<typeof onTensorFoldAct>[2], doors: Parameters<typeof onTensorFoldAct>[3]): Promise<void> {
-  const panel = await tensorFold.panel()
-  if (act.kind !== 'serve' || panel.engine !== null) return onTensorFoldAct(act, panel, io, doors)
-  await onTensorFoldAct({ kind: 'install' }, panel, io, doors)
-  const installed = await tensorFold.read(true)
-  if (installed.panel.engine !== null) await onTensorFoldAct(act, installed.panel, io, doors)
+export function listedAsEngineRow(choice: Pick<ModelChoice, 'id' | 'group'>, ownPorts: readonly number[]): boolean {
+  if (choice.group !== LOCAL_MODEL_GROUP) return false
+  const record = localRecordFor(choice.id)
+  if (record?.server !== 'mercury') return false
+  const port = loopbackPortOf(record.baseUrl)
+  return port !== undefined && ownPorts.includes(port)
 }
 
 export function noteModelUse(setting: string, door?: string): void {

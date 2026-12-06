@@ -78,9 +78,9 @@ async function main(): Promise<void> {
     console.log(`Mercury ${MACRO.VERSION}`)
     return
   }
-  if (args[0] === '--tensorfold-adapter') {
-    const { runTensorFoldAdapter } = await import('../../models/tensorfold/adapter/main.js')
-    const code = await runTensorFoldAdapter(args.slice(1))
+  if (args[0] === '--local-engine') {
+    const { runLocalEngine } = await import('../../models/local-engine/server/main.js')
+    const code = await runLocalEngine(args.slice(1))
     if (code !== 0) process.exitCode = code
     return
   }

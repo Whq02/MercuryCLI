@@ -193,16 +193,14 @@ function runIsolated(code: string, extraEnv: Record<string, string> = {}): Recor
   `)
   check('healthReport: unresolvedDefaultRow lets routing bugs throw instead of returning null', rDefault.err === 'routing boom', JSON.stringify(rDefault))
 
-  const rTf = runIsolated(`
+  const rHelper = runIsolated(`
     const { mock } = await import('bun:test')
-    mock.module(${JSON.stringify(join(SRC, 'models/roads/local/tensorfoldHealth.ts'))}, () => ({
-      TENSORFOLD_HEALTH_LABEL: 'TensorFold',
-      TENSORFOLD_SUPPORT_LABEL: 'support',
+    mock.module(${JSON.stringify(join(SRC, 'models/roads/local/helperModel.ts'))}, () => ({
       HELPER_HEALTH_LABEL: 'Helper model',
-      readTensorFoldHealth: async () => { throw new Error('tf read boom') },
+      readHelperHealth: async () => { throw new Error('helper read boom') },
     }))
-    const { tensorFoldHealthChecks } = await import(${JSON.stringify(join(SRC, 'platform/health/healthReport.ts'))})
-    const specs = await tensorFoldHealthChecks()
+    const { helperModelHealthChecks } = await import(${JSON.stringify(join(SRC, 'platform/health/healthReport.ts'))})
+    const specs = await helperModelHealthChecks()
     out.count = specs.length
     out.id = specs[0]?.id ?? null
     if (specs[0]) {
@@ -213,7 +211,7 @@ function runIsolated(code: string, extraEnv: Record<string, string> = {}): Recor
       }
     }
   `)
-  check('healthReport: tensorFoldHealthChecks returns failing check spec instead of empty list', rTf.count === 1 && rTf.id === 'tensorfold' && rTf.runErr === 'tf read boom', JSON.stringify(rTf))
+  check('healthReport: helperModelHealthChecks returns failing check spec instead of empty list', rHelper.count === 1 && rHelper.id === 'helper-model' && rHelper.runErr === 'helper read boom', JSON.stringify(rHelper))
 
   const rSkills = runIsolated(`
     const { mock } = await import('bun:test')

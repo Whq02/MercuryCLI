@@ -22,7 +22,7 @@ import { modelBankCandidateWords } from '../../platform/host-os/words.js'
 const bankedModelSchema = z.object({
   path: z.string(), bytes: z.number().nonnegative(), verifiedAt: z.string().optional(), sha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   check: z.enum(['manifest', 'download']).optional(), error: z.string().optional(), failedAt: z.string().optional(),
-  recipeRow: hostRecipeSchema.optional(),
+  recipeRow: z.unknown().optional(),
 })
 const registrySchema = z.object({ folder: z.string().optional(), models: z.record(z.string(), bankedModelSchema) })
 type BankRegistry = z.infer<typeof registrySchema>
@@ -70,9 +70,21 @@ function patchBankedModel(recipe: HostRecipe, entry: BankedModel | undefined): v
 export function bankedHostRecipes(folder = bankFolder()): HostRecipe[] {
   if (!folder) return []
   return Object.entries(readBankRegistry().models).flatMap(([model, entry]) => {
-    const recipe = entry.recipeRow
-    return recipe && model === volumeModel(recipe) && dirname(resolve(entry.path)) === resolve(folder) && probeDirectory(entry.path) ? [recipe] : []
+    const recipe = hostRecipeSchema.safeParse(entry.recipeRow)
+    return recipe.success && model === volumeModel(recipe.data) && dirname(resolve(entry.path)) === resolve(folder) && probeDirectory(entry.path) ? [recipe.data] : []
   })
+}
+interface UnservedBankEntry { key: string; name: string; path: string; bytes: number }
+export function unservedBankEntries(folder = bankFolder()): UnservedBankEntry[] {
+  if (!folder) return []
+  return Object.entries(readBankRegistry().models).flatMap(([key, entry]) =>
+    entry.recipeRow !== undefined && !hostRecipeSchema.safeParse(entry.recipeRow).success && dirname(resolve(entry.path)) === resolve(folder) && probeDirectory(entry.path) ? [{ key, name: basename(entry.path), path: entry.path, bytes: entry.bytes }] : [])
+}
+export function forgetBankEntry(key: string): void {
+  const registry = readBankRegistry()
+  const models = { ...registry.models }
+  delete models[key]
+  writeBankRegistry({ ...registry, models })
 }
 export function bankCandidates(): string[] {
   const home = homeDirectory()
@@ -330,7 +342,6 @@ export function folderBytes(path: string): number {
 }
 export const bootMinutes = (recipe: HostRecipe, volume?: KeptVolume): string => /~(\d+) min total/.exec(volume?.state === 'kept' ? fastLoadEstimate(recipe, volume) : hostSetupEstimate(recipe))?.[1] ?? '?'
 export const bootsFromVolume = (recipe: HostRecipe, dataCenter?: string): boolean => {
-  if (recipe.engine === 'tensorfold') return false
   const volume = keptVolumes().find(row => row.kind !== 'vast' && matchesVolume(row, recipe) && row.state !== 'gone')
   return volume?.state === 'kept' && (volume.kind === 'global' || !dataCenter || volume.dataCenter === dataCenter)
 }

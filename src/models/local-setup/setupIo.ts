@@ -8,7 +8,7 @@ import { sleep } from '../../platform/async/sleep.js'
 import { writeLocalWindowSetting } from '../roads/local/localWindow.js'
 import { readLocalServerSettings } from '../local-server/localServerKnobs.js'
 import { readLocalMachineTruth, type LocalServerTruth } from '../local-server/localServerTruth.js'
-import { executable } from '../tensorfold/engine.js'
+import { executable } from '../local-engine/server/identity.js'
 import { persistModelChoice } from '../../commands/model/persistModelChoice.js'
 import { getEngineModel } from '../catalogue/engineModel.js'
 import { focusedSessionModelFacts, getFocusedSessionConnector } from '../../engine/connector/focusedConnector.js'
@@ -58,7 +58,7 @@ export interface ResolvedSetupIo {
   persist: (setting: string) => { sentence: string }
 }
 
-export function defaultCurrentModel(): string | undefined {
+function defaultCurrentModel(): string | undefined {
   try {
     return focusedSessionModelFacts()?.effective ?? getEngineModel()
   } catch (error) {

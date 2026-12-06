@@ -150,7 +150,7 @@ export async function startEngineRules(dialect, config = {}) {
       res.writeHead(200, { 'content-type': 'text/plain; version=0.0.4' }); return res.end('llamacpp:prompt_tokens_seconds 1234\n')
     }
     if ((req.url === '/model_info' && config.legacyOnly !== true || req.url === '/get_model_info' && (config.legacyInfo === true || config.legacyOnly === true)) && dialect === 'sglang') return json(200, { model_path: model, served_model_name: model, tokenizer_path: model, is_generation: true, preferred_sampling_params: null, weight_version: 'default', load_format: 'auto', reasoning_parser: config.reasoning === false ? null : config.reasoningParser ?? 'qwen3', tool_call_parser: config.tools === false ? null : config.toolParser ?? 'qwen', disaggregation_mode: 'null', has_image_understanding: config.images ?? true, has_audio_understanding: false, model_type: config.modelType ?? 'qwen3', architectures: [config.architecture ?? 'Qwen3ForCausalLM'] })
-    if (req.url === '/api/tags' && dialect === 'ollama') return json(200, { models: [{ name: model }] })
+    if (req.url === '/api/tags' && dialect === 'ollama') return json(200, { models: [{ name: model, digest: 'f1x7ure0d1ge5' }] })
     if (req.url === '/api/ps' && dialect === 'ollama') return json(200, { models: [{ name: model, context_length: 131072 }] })
     if (req.url === '/api/show' && dialect === 'ollama') return json(200, { capabilities: ['completion', ...(config.images === false ? [] : ['vision']), ...(config.tools === false ? [] : ['tools']), ...(config.reasoning === false ? [] : ['thinking'])], thinking: { values: ['low', 'medium', 'high', 'max'], default: 'high' } })
     if (req.url !== '/v1/chat/completions') return json(404, { error: 'not found' })

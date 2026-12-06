@@ -1,7 +1,8 @@
 import type { CatalogueDoorFacet, PickerColumns } from '../../models/facts/modelPickerGroups.js'
-import type { TensorFoldChoice, TensorFoldTone } from '../tensorfold/tensorfoldRows.js'
+import type { EngineChoice } from '../local-engine/engineRows.js'
+import type { CardTone } from './RowCard.js'
 
-export type PickerCell = { text: string; tone?: TensorFoldTone }
+export type PickerCell = { text: string; tone?: CardTone }
 type PickerCells = { id: PickerCell; state: PickerCell; tail: PickerCell; dim?: boolean }
 export type PickerAct = { value: string; words: string }
 export type PickerFrame = {
@@ -46,7 +47,7 @@ export type ModelChoice = {
   choice?: string
   rest?: boolean
   key?: string
-  tensorfold?: TensorFoldChoice
+  engine?: EngineChoice
   cells?: PickerCells
   enter?: string
 }

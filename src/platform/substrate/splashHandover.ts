@@ -3,7 +3,6 @@ import { readFileSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { deleteFlagEnv, flagEnv } from './flagRegistry.js'
 import { getMercuryHome } from '../environment/envUtils.js'
-import { consumeCommandDispatch, requestCommandDispatch } from '../../screen/cockpit/helmFocus.js'
 import { passedOver } from '../errors/passedOver.js'
 import { addBootNote } from './bootNotes.js'
 
@@ -62,32 +61,6 @@ export function consumeBootSurfaceIntent(): BootSurfaceIntent | null {
 
 export function _setBootSurfaceIntentForTesting(v: BootSurfaceIntent | null): void {
   pendingBootSurfaceIntent = v
-}
-
-export const TENSORFOLD_DEEP_LINK = '/tensorfold'
-let tensorFoldDeepLinkArmed = false
-let firstRunServeAsk = false
-export function armFirstRunServeAsk(): void {
-  firstRunServeAsk = true
-}
-export function consumeFirstRunServeAsk(): boolean {
-  const asked = firstRunServeAsk
-  firstRunServeAsk = false
-  return asked
-}
-export function armTensorFoldDeepLink(): void {
-  tensorFoldDeepLinkArmed = true
-  armFirstRunServeAsk()
-  pendingBootSurfaceIntent = 'repl'
-  requestCommandDispatch(TENSORFOLD_DEEP_LINK)
-}
-export function disarmTensorFoldDeepLink(): void {
-  firstRunServeAsk = false
-  if (!tensorFoldDeepLinkArmed) return
-  tensorFoldDeepLinkArmed = false
-  if (pendingBootSurfaceIntent === 'repl') pendingBootSurfaceIntent = null
-  const pending = consumeCommandDispatch()
-  if (pending !== null && pending !== TENSORFOLD_DEEP_LINK) requestCommandDispatch(pending)
 }
 
 const FRESH_MS = 120_000

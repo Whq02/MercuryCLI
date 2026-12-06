@@ -11,7 +11,7 @@ import { HostVendorHttpError } from './vendors/http.js'
 import { HOST_VENDOR_INFO, type HostVendor } from './vendors/vendor.js'
 import { VAST_VOLUME_MOUNT, VastClient } from './vendors/vast.js'
 import { vastRentalVolume } from './vastVolumes.js'
-import { linkLlmHostPod, registerHostEfforts, runLlmHost } from '../llm-host/index.js'
+import { linkLlmHostPod, runLlmHost } from '../llm-host/index.js'
 import { hostMachineName, hostReadyWords, LLM_HOST_WORDS } from '../../commands/llmhost/words.js'
 import { RunpodHttpError, cents, type HostOffer, type HostPod } from './runpod.js'
 import { createHostResource, hostClusterRecord, hostCreateRefusal, hostResourceKind, hostShape, startHostCluster } from './cluster.js'
@@ -31,7 +31,6 @@ import { hostRetuneLive, reconcileHostTune, tunedRecipe } from './tune.js'
 import { HostTerminationUnconfirmed, hostJobReadOnly, hostReadFailureWords } from './retry.js'
 import { hostMachineOf, noteHostLink, hostLinkAttemptWords, hostLinkRecoveredWords, hostLinkLossWords } from './reliability.js'
 import { shQuote as quote } from './boxExecution.js'
-import { TENSORFOLD_HOST_WORDS, isTensorFoldRecipe, registerTensorFoldPod, tensorFoldPodAnsweringCommand, tensorFoldPodKey, tensorFoldPodService, writeTensorFoldPodKey } from './tensorfoldPod.js'
 import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
 
 const notFound = (error: unknown): boolean => (error instanceof RunpodHttpError || error instanceof HostVendorHttpError) && error.status === 404
@@ -218,7 +217,6 @@ export async function runHostJob(id: string, generation: string, options: { runn
   try {
     if (!run.key) throw new Error(run.keyRefusal ?? 'The saved ' + vendorLabel(vendor) + ' key is unavailable.')
     if (!recipe) throw new Error('The saved host recipe is unavailable.')
-    const tensorfold = isTensorFoldRecipe(recipe) ? tensorFoldPodKey(id) : undefined
     const api = vendorClient(initial, { key: run.key })
     const failureLog = (read: typeof readOnly): Promise<string> => read('log', readSignal => api.logs(id, readSignal)).catch(error => { signal.throwIfAborted(); return hostReadFailureWords(error) ?? (error instanceof Error ? error.message : String(error)) })
     let endpointBase: string | undefined
@@ -296,7 +294,7 @@ export async function runHostJob(id: string, generation: string, options: { runn
       sshRead = hostJobReadOnly({ label: api.label, pauseMs: pause, timeoutMs: timeout, deadline: sshDeadline, signal, mark })
     }
     patchHostRecord(id, { target, status: 'RUNNING' })
-    const answering = initial.linkLost && await runner.run('ssh', [...sshArguments(target), tensorfold ? tensorFoldPodAnsweringCommand(recipe) : 'curl -fsS --max-time 10 http://127.0.0.1:30000/health && curl -fsS --max-time 10 http://127.0.0.1:30000/v1/models'], signal).then(() => true).catch(passedOverAs(false))
+    const answering = initial.linkLost && await runner.run('ssh', [...sshArguments(target), 'curl -fsS --max-time 10 http://127.0.0.1:30000/health && curl -fsS --max-time 10 http://127.0.0.1:30000/v1/models'], signal).then(() => true).catch(passedOverAs(false))
     if (answering) {
       loadedWeights = initial.loadedWeights
       mark('engine still answering · reconnecting')
@@ -304,7 +302,6 @@ export async function runHostJob(id: string, generation: string, options: { runn
     let keptWeights: string | undefined
     let engineCache: string | undefined
     const source = initial.weightsSource ?? inferredWeightsSource(initial, recipe, vendor)
-    if (tensorfold && source.kind !== 'huggingface') throw new Error(TENSORFOLD_HOST_WORDS.gated)
     const vm = vendor === 'lambda' || api.capabilities.vm === true
     const docker = vm ? (await inspectSsh(target, runner, signal)).docker : false
     const stillLoaded = initial.loadedWeights && source.kind !== 'volume'
@@ -329,7 +326,6 @@ export async function runHostJob(id: string, generation: string, options: { runn
       keptWeights = await downloadPrivateRepoForRental(source, recipe, token, target, runner, signal, mark, { docker, pod: !vm })
     }
     mark(recipe.engine === 'llamacpp' ? 'checking engine' : 'installing')
-    if (tensorfold) await writeTensorFoldPodKey(target, recipe, tensorfold, runner, signal, sshArguments)
     await startHostEngine(target, recipe, runner, signal, docker, !vm, undefined, keptWeights, undefined, engineCache)
     await waitHostEngine(target, recipe, runner, signal, pause, timeout, log, options.engineGraceMs)
     loadedWeights = keptWeights ?? (recipe.weightsGb || recipe.engine === 'llamacpp' ? '/workspace/mercury-host/' + recipe.id + '/weights' : undefined)
@@ -340,13 +336,13 @@ export async function runHostJob(id: string, generation: string, options: { runn
     if (!api.capabilities.managed) {
       if (!target) throw new Error('The pod has no SSH address.')
       mark('starting engine')
-      port = await openHostTunnel(id, target, runner, signal, initial.linkLost ? initial.localPort : undefined, tensorfold ? tensorFoldPodService(tensorfold) : undefined)
+      port = await openHostTunnel(id, target, runner, signal, initial.linkLost ? initial.localPort : undefined)
       patchHostRecord(id, { localPort: port })
       mark('tunnel on 127.0.0.1:' + port)
       endpointBase = 'http://127.0.0.1:' + port + '/v1'
     }
     const setupSignal = api.capabilities.managed ? AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, deadline - Date.now()))]) : signal
-    await hostJobServe(run, ports, tools, { api, recipe, tensorfold, endpointBase, loadedWeights, port, target, setupSignal })
+    await hostJobServe(run, ports, tools, { api, recipe, endpointBase, loadedWeights, port, target, setupSignal })
   } catch (error) {
     if (error instanceof HostPreparationCleanupFailed) { closeHostTunnel(id); return }
     const failure = error
@@ -375,15 +371,13 @@ export async function runHostJob(id: string, generation: string, options: { runn
           let listed
           try { listed = await cleanupRead('pod listing', readSignal => cleanupApi.pods(readSignal)) } catch (listing) { throw new HostTerminationUnconfirmed(cleanupApi.label, listing) }
           if (listed.some(row => row.id === id && row.status !== 'TERMINATED')) throw new Error(cleanupApi.label + ' still lists the pod and it may still bill.')
-          let unregisterNote = ''
           if (failedSetup.provider) {
-            const { removeLlmHostProvider, tensorFoldUnregisterFailedNote } = await import('../llm-host/index.js')
-            const removed = await removeLlmHostProvider(failedSetup.provider)
-            if (removed.tensorFoldUnregisterError) unregisterNote = ' · ' + tensorFoldUnregisterFailedNote(removed.tensorFoldUnregisterError)
+            const { removeLlmHostProvider } = await import('../llm-host/index.js')
+            removeLlmHostProvider(failedSetup.provider)
           }
           const endedVolume = initial.volumeId && readKeptVolume(initial.volumeId)
           if (endedVolume && endedVolume.preparingPod === id) writeKeptVolume({ ...endedVolume, preparingPod: undefined })
-          const ended = 'the vendor no longer lists pod ' + id + ' · nothing to terminate · ' + (disk ? disk + ' · ' : '') + 'if it still bills, Machines I’m paying for shows it' + (disk ? ' · ' + next : '') + unregisterNote
+          const ended = 'the vendor no longer lists pod ' + id + ' · nothing to terminate · ' + (disk ? disk + ' · ' : '') + 'if it still bills, Machines I’m paying for shows it' + (disk ? ' · ' + next : '')
           log(ended)
           hostNotice(initial, 'failed', initial.name + ' · ' + ended)
           if (initial.prepareWeightsOnly) removeHostRecord(id)
@@ -468,7 +462,6 @@ interface HostWatchPorts {
 interface HostServePorts {
   api: HostVendor
   recipe: HostRecipe
-  tensorfold: string | undefined
   endpointBase: string | undefined
   loadedWeights: string | undefined
   port: number | undefined
@@ -642,15 +635,15 @@ function hostWatchFailed(watch: HostWatchRun, { id, generation }: HostJobPorts, 
     hostNotice(failedRecord, 'failed', failedRecord.name + ' · ' + words)
   }
 }
-async function hostJobServe(run: HostJobRun, { id, initial, options, signal, runner, pause, vendor }: HostJobPorts, { endpointKey, clean, mark, log }: HostJobTools, { api, recipe, tensorfold, endpointBase, loadedWeights, port, target, setupSignal }: HostServePorts): Promise<void> {
+async function hostJobServe(run: HostJobRun, { id, initial, options, signal, runner, pause, vendor }: HostJobPorts, { endpointKey, clean, mark, log }: HostJobTools, { api, recipe, endpointBase, loadedWeights, port, target, setupSignal }: HostServePorts): Promise<void> {
   let provider = initial.provider ?? ('pod-' + id.toLowerCase().replaceAll('_', '-')).slice(0, 32)
   const result = await runLlmHost(async question => {
     switch (question.step) {
       case 'servers': return initial.provider ?? '__add__'
       case 'action': return 'repoint'
       case 'address': return endpointBase!
-      case 'dialect': return tensorfold ? 'chat-completions' : recipe.engine ?? 'sglang'
-      case 'key': if (tensorfold) return tensorfold; if (api.endpointKey) { run.key = await endpointKey(api); return run.key ?? null }; if (question.found === LLM_HOST_WORDS.keyOptional) return ''; break
+      case 'dialect': return recipe.engine ?? 'sglang'
+      case 'key': if (api.endpointKey) { run.key = await endpointKey(api); return run.key ?? null }; if (question.found === LLM_HOST_WORDS.keyOptional) return ''; break
       case 'model': return question.rows?.find(row => row.value === recipe.model || row.value.startsWith(recipe.model + ':'))?.value ?? (question.rows?.length === 1 ? question.rows[0]!.value : null)
       case 'name':
         if (configuredCompatEndpoints().some(endpoint => endpoint.name === provider)) provider = 'pod-' + randomUUID().replaceAll('-', '').slice(0, 28)
@@ -662,10 +655,6 @@ async function hostJobServe(run: HostJobRun, { id, initial, options, signal, run
   if (result.registered) {
     patchHostRecord(id, { provider })
     linkLlmHostPod(provider, id)
-    if (tensorfold && result.model && endpointBase) {
-      registerHostEfforts([result.model], recipe.efforts?.levels ?? [])
-      await registerTensorFoldPod({ id, vendor, recipe, baseUrl: endpointBase, key: tensorfold, served: result.model.slice(result.model.lastIndexOf('/') + 1), target })
-    }
   }
   if (!result.ok || !result.registered || !result.model) throw new Error(result.words)
   mark('ready')
@@ -689,7 +678,7 @@ async function hostJobServe(run: HostJobRun, { id, initial, options, signal, run
         log(words)
         patchHostRecord(id, { step: words })
         try {
-          await openHostTunnel(id, target, runner, signal, port, tensorfold ? tensorFoldPodService(tensorfold) : undefined)
+          await openHostTunnel(id, target, runner, signal, port)
           patchHostRecord(id, { step: 'ready' })
           log(hostLinkRecoveredWords(noteHostLink({ ...record, vendor }, { outcome: 'recovered', attempt }), port))
           return
@@ -703,7 +692,7 @@ async function hostJobServe(run: HostJobRun, { id, initial, options, signal, run
     }
     const answers = async (abort: AbortSignal): Promise<{ ok: boolean; why: string }> => {
       if (api.endpointAnswers) { run.key = await endpointKey(api); return api.endpointAnswers(endpointBase!, run.key, abort) }
-      const response = await fetch(endpointBase + '/models', { signal: abort, ...(tensorfold ? { headers: { Authorization: 'Bearer ' + tensorfold } } : {}), redirect: 'error' })
+      const response = await fetch(endpointBase + '/models', { signal: abort, redirect: 'error' })
       await response.body?.cancel()
       return { ok: response.ok, why: 'HTTP ' + response.status + ' from the tunnel' }
     }

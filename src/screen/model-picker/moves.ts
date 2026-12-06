@@ -13,7 +13,7 @@ import {
   type PickerLine,
   type ProviderHeading,
 } from '../../models/facts/modelPickerGroups.js'
-import type { TensorFoldAct, TensorFoldTyping } from '../tensorfold/tensorfoldRows.js'
+import type { EngineAct } from '../local-engine/engineRows.js'
 import { parseGptModelId, withGptServedWindowSuffix } from '../../models/roads/openai/openaiCatalogue.js'
 import type { ModelChoice } from './choice.js'
 
@@ -23,8 +23,7 @@ type CursorArgs = {
   setI: Setter<number>
   setCtxNotice: Setter<string | null>
   setWindowTyping: Setter<string | null>
-  setTfTyping: Setter<TensorFoldTyping | null>
-  setTfConfirm: Setter<string | null>
+  setStopConfirm: Setter<string | null>
   lines: PickerLine<ModelChoice>[]
   setContext1m: Setter<boolean>
   ctxStateOf: (p: string | undefined) => boolean
@@ -38,13 +37,12 @@ type CursorArgs = {
   filter: string
 }
 
-export function pickerCursor({ setI, setCtxNotice, setWindowTyping, setTfTyping, setTfConfirm, lines, setContext1m, ctxStateOf, groups, folds, setFolds, fullRowsOf, setFilter, focusedModel, currentKey, filter }: CursorArgs) {
+export function pickerCursor({ setI, setCtxNotice, setWindowTyping, setStopConfirm, lines, setContext1m, ctxStateOf, groups, folds, setFolds, fullRowsOf, setFilter, focusedModel, currentKey, filter }: CursorArgs) {
   const selectRow = (n: number): void => {
     setI(n)
     setCtxNotice(null)
     setWindowTyping(null)
-    setTfTyping(null)
-    setTfConfirm(null)
+    setStopConfirm(null)
     const line = lines[n]
     if (line?.kind === 'row') setContext1m(ctxStateOf(line.row.id))
   }
@@ -56,8 +54,7 @@ export function pickerCursor({ setI, setCtxNotice, setWindowTyping, setTfTyping,
     setI(at)
     setCtxNotice(null)
     setWindowTyping(null)
-    setTfTyping(null)
-    setTfConfirm(null)
+    setStopConfirm(null)
     const line = next[at]
     if (line?.kind === 'row') setContext1m(ctxStateOf(line.row.id))
   }
@@ -80,11 +77,11 @@ export function pickerCursor({ setI, setCtxNotice, setWindowTyping, setTfTyping,
   return { selectRow, setFilterText, setFold }
 }
 
-type ActsArgs = Pick<CursorArgs, 'setCtxNotice' | 'setTfTyping' | 'setTfConfirm' | 'lines'> &
+type ActsArgs = Pick<CursorArgs, 'setCtxNotice' | 'setStopConfirm' | 'lines'> &
   Pick<ReturnType<typeof pickerCursor>, 'setFold'> & {
-    setTfWindows: Setter<Record<string, number>>
+    setEngineWindows: Setter<Record<string, number>>
     onSelect: ((id: string, door?: string) => void) | undefined
-    onTensorFold: ((act: TensorFoldAct) => void) | undefined
+    onEngine: ((act: EngineAct) => void) | undefined
     i: number
     filtering: boolean
     context1m: boolean
@@ -92,23 +89,19 @@ type ActsArgs = Pick<CursorArgs, 'setCtxNotice' | 'setTfTyping' | 'setTfConfirm'
     headings: Record<string, ProviderHeading> | undefined
   }
 
-export function pickerActs({ setTfWindows, setTfConfirm, setTfTyping, onSelect, onTensorFold, lines, i, filtering, setFold, setCtxNotice, context1m, focusedGptToggle, headings }: ActsArgs) {
+export function pickerActs({ setEngineWindows, setStopConfirm, onSelect, onEngine, lines, i, filtering, setFold, setCtxNotice, context1m, focusedGptToggle, headings }: ActsArgs) {
   const stepWindow = (window: { rungs: readonly number[]; at: number; repo: string }, step: 1 | -1): void => {
     const at = window.rungs.indexOf(window.at)
     const next = window.rungs[Math.max(0, Math.min(window.rungs.length - 1, (at < 0 ? 0 : at) + step))]
     if (next === undefined || next === window.at) return
-    setTfWindows(prev => ({ ...prev, [window.repo]: next }))
-    setTfConfirm(null)
+    setEngineWindows(prev => ({ ...prev, [window.repo]: next }))
+    setStopConfirm(null)
   }
-  const tensorFoldEnter = (m: ModelChoice): void => {
-    const enter = m.tensorfold?.keys.enter
+  const engineEnter = (m: ModelChoice): void => {
+    const enter = m.engine?.keys.enter
     if (enter === undefined) return
-    if (enter.input !== undefined) {
-      setTfTyping({ key: rowKey(m), input: enter.input, text: '' })
-      return
-    }
-    if (enter.act?.kind === 'switch') onSelect?.(enter.act.id)
-    else if (enter.act !== undefined) onTensorFold?.(enter.act)
+    if (enter.act.kind === 'switch') onSelect?.(enter.act.id)
+    else onEngine?.(enter.act)
   }
   const groupHidden = (group: string): boolean => lines.some(line => line.kind === 'more' && line.group === group)
   const commitCurrent = (): void => {
@@ -130,8 +123,8 @@ export function pickerActs({ setTfWindows, setTfConfirm, setTfTyping, onSelect, 
     }
     if (line.kind !== 'row') return
     const m = line.row
-    if (m.tensorfold !== undefined) {
-      tensorFoldEnter(m)
+    if (m.engine !== undefined) {
+      engineEnter(m)
       return
     }
     if (!onSelect) return

@@ -24,12 +24,12 @@ import { CompatConnect } from './CompatConnect.js'
 import { CompatAddConnect } from './CompatAddConnect.js'
 import { SignInCardConnect } from './SignInCardConnect.js'
 import { offeredSignIn } from '../slot/rows.js'
-import { ADD_ENDPOINT_ROW_VALUE, firstRunLoginFamilyRows, localRoadOpen, loginFamilyRows, SIGN_IN_LATER_ROW, TENSORFOLD_FAMILY_VALUE, type LoginFamilyValue, type TensorFoldOffer } from './loginFamilyRows.js'
+import { ADD_ENDPOINT_ROW_VALUE, firstRunLoginFamilyRows, localRoadOpen, loginFamilyRows, SIGN_IN_LATER_ROW, type LoginFamilyValue } from './loginFamilyRows.js'
 import { loginsSearchCount, useLoginsSearch, usePublishLoginsSearch } from './loginsSearch.js'
 import { showSignInAddressLine } from '../../../screen/boot-face/logins/lentTerminal.js'
 import { localDiscoverySummary } from '../../roads/local/localCatalogue.js'
 import { refreshLocalDiscovery } from '../../roads/local/localDiscovery.js'
-import { armFaceDoorDeepLink, armTensorFoldDeepLink, disarmTensorFoldDeepLink } from '../../../platform/substrate/splashHandover.js'
+import { armFaceDoorDeepLink } from '../../../platform/substrate/splashHandover.js'
 import { type EngineLeg, legCard } from './legCard.js'
 import { type LoginFamilyFocus, idleCard, idleRowsOf, waitingCard, successCard, errorCard } from './flowCards.js'
 import { passedOverAs } from '../../../platform/errors/passedOver.js'
@@ -50,7 +50,6 @@ function toEngineLeg(value: string): EngineLeg | null {
 }
 
 export function ConsoleOAuthFlow({
-  tensorfold,
   onAccountChange,
   onDone,
   onCancel,
@@ -63,7 +62,6 @@ export function ConsoleOAuthFlow({
   onAbandonLeg,
   onLegend,
 }: {
-  tensorfold?: TensorFoldOffer | null
   onAccountChange?: (receipt: string) => void
   onDone: () => void
   onCancel?: () => void
@@ -126,7 +124,7 @@ export function ConsoleOAuthFlow({
   const [rosterVisibleTo, setRosterVisibleTo] = useState<number | null>(null)
 
   const engineLegs = onOpenaiDone !== undefined && !setupToken
-  const familyRows = hasSkip ? firstRunLoginFamilyRows(loginFamilyRows({ engineLegs, tensorfold })) : loginFamilyRows({ engineLegs, tensorfold })
+  const familyRows = hasSkip ? firstRunLoginFamilyRows(loginFamilyRows({ engineLegs })) : loginFamilyRows({ engineLegs })
   const idleRows = idleRowsOf(familyRows, onSkip, localRoad, search.filter)
   const onIdleMenu = accountFamily === null && leg === null && !adding && model.flow.name === 'idle'
   const showingSelectionList =
@@ -139,7 +137,6 @@ export function ConsoleOAuthFlow({
   )
 
   const skipLater = useCallback((): void => {
-    disarmTensorFoldDeepLink()
     if (localRoadOpen(localRoad)) armFaceDoorDeepLink('model')
     onSkip?.()
   }, [localRoad, onSkip])
@@ -164,16 +161,10 @@ export function ConsoleOAuthFlow({
 
   const startFamily = useCallback(
     (value: string): void => {
-      if (value === TENSORFOLD_FAMILY_VALUE) {
-        armTensorFoldDeepLink()
-        onSkip?.()
-        return
-      }
       if (value === SIGN_IN_LATER_ROW.value) {
         skipLater()
         return
       }
-      disarmTensorFoldDeepLink()
       if (value === ADD_ENDPOINT_ROW_VALUE) {
         setAdding(true)
         return
@@ -311,7 +302,7 @@ export function ConsoleOAuthFlow({
     case 'idle':
       return idleCard({
         frame, compact, familyRows, onSkip, localRoad, initialFocus, popup, setupBody,
-        startingMessage, columns, rows, popupFrame, menuFocus, rosterVisibleTo, tensorfold,
+        startingMessage, columns, rows, popupFrame, menuFocus, rosterVisibleTo,
         setMenuFocus, setRosterVisibleTo, setAccountFamily, startFamily, onCancel, search, focusedRow, tokens, framed: settingsPopup !== null,
       })
     case 'ready':

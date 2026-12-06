@@ -24,7 +24,7 @@ const ALSO: Array<[string, string]> = [
   ['src/integrations/mcp/mcpServer.ts', 'the MCP server'],
   ['src/crew/board/implementation.ts', 'the crew board bundle'],
   ['src/boot/entrypoints/shellParentGuard.ts', 'the shell parent guard bundle'],
-  ['src/boot/entrypoints/tensorfoldAdapter.ts', 'the TensorFold adapter bundle'],
+  ['src/boot/entrypoints/localEngine.ts', 'the local engine bundle'],
   ['src/platform/update-channel/verifyArtifactStandalone.ts', 'the artifact verifier bundle'],
 ]
 const ROWS: Array<[string, string, string]> = [

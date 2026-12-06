@@ -1,4 +1,4 @@
-import { resolveLocalApiKeyFor } from '../roads/local/localAccounts.js'
+import { resolveLocalApiKey } from '../roads/local/localAccounts.js'
 import { cachedLocalModels, localModelRecord, refreshLocalDiscovery, type LocalModelRecord, type LocalServerKind } from '../roads/local/localDiscovery.js'
 import { LOCAL_MODEL_PREFIX, localContextSourceWords } from '../roads/local/localCatalogue.js'
 import { chooseLocalBatch, decideLocalWindow, localBatchSettingOf, localWindowSettingOf } from '../roads/local/localWindow.js'
@@ -29,8 +29,8 @@ export function proveRecordFor(tag: string, root: string | undefined, server: Lo
   return localModelRecord(tag)
 }
 
-export function proveRequestOf(record: Pick<LocalModelRecord, 'id'> & Partial<Pick<LocalModelRecord, 'server' | 'thinkingSwitch'>>, thinkingOff = false): CompatChatRequest {
-  const quiet = (thinkingOff || record.server === 'tensorfold') && record.thinkingSwitch !== false ? { reasoning_effort: 'none', chat_template_kwargs: { enable_thinking: false } } : {}
+export function proveRequestOf(record: Pick<LocalModelRecord, 'id'> & Partial<Pick<LocalModelRecord, 'server'>>, thinkingOff = false): CompatChatRequest {
+  const quiet = thinkingOff || record.server === 'mercury' ? { reasoning_effort: 'none', chat_template_kwargs: { enable_thinking: false } } : {}
   return { model: record.id, messages: [{ role: 'user', content: SETUP_PROVE_PROMPT }], tools: [SETUP_PROVE_TOOL], extra: { max_tokens: SETUP_PROVE_MAX_TOKENS, ...quiet } }
 }
 
@@ -160,7 +160,7 @@ async function proveLeg(record: LocalModelRecord, request: CompatChatRequest, io
     const { window: _window, ...knobs } = proveKnobsOf(record)
     stream = streamOllamaChat({ ...base, url: ollamaChatUrl(record.baseUrl), firstByte: { cold: true, promptTokens: 64, model: record.id } }, knobs)
   } else {
-    const apiKey = resolveLocalApiKeyFor(record.baseUrl, io.env)?.key
+    const apiKey = resolveLocalApiKey(io.env)?.key
     stream = streamCompatChat({ ...base, url: `${record.baseUrl}/chat/completions`, ...(apiKey !== undefined ? { apiKey } : {}) })
   }
   let text = ''

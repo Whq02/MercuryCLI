@@ -7,7 +7,7 @@ import type { declaredRouteOf } from '../../../models/roads/callModelRouter.js'
 import { providerFamilyPresences } from '../../../models/roads/providerUsage.js'
 import { localRecordFor } from '../../../models/roads/local/localCatalogue.js'
 import { localWindowSettingOf, nextLocalWindowSetting, writeLocalWindowSetting, localWindowSettingWords } from '../../../models/roads/local/localWindow.js'
-import { HELPER_JOB_WORDS, helperChoiceWords, helperJobsWords, helperModelChoices, nextHelperModelSetting, readHelperModelSetting, readHelperModelState, writeHelperModelSetting } from '../../../models/roads/local/tensorfoldHelper.js'
+import { HELPER_JOB_WORDS, helperChoiceWords, helperJobsWords, helperModelChoices, nextHelperModelSetting, readHelperModelSetting, readHelperModelState, writeHelperModelSetting } from '../../../models/roads/local/helperModel.js'
 import { localServerConfigItems, type LocalServerConfigState } from '../LocalServer.js'
 import { advisorConfigItems } from '../Advisor.js'
 import { swarmMasterEnabled } from '../../../crew/board/seam.js'
@@ -63,7 +63,7 @@ export function configModelRows({ config, merged, tokens, boolValue, writeGlobal
     items.push({
       id: 'helperModel',
       label: 'Helper model',
-      searchText: 'helper model local small jobs titles summaries judge compaction tensorfold llama.cpp',
+      searchText: 'helper model local small jobs titles summaries judge compaction engine llama.cpp',
       kind: 'enum',
       value: <Text color={helper.size === 'off' ? tokens.textSecondary : chosen.available ? tokens.success : tokens.warning} wrap="truncate-end">{helperChoiceWords(chosen)}</Text>,
       warning: on ? `${pending ? `starts with the next small job · ${chosen.memory} · ` : ''}${helperJobsWords(helper.compaction)}` : `a local model for Mercury's own small jobs whatever the main model · ${choices.filter(choice => choice.size !== 'off').map(helperChoiceWords).join(' · ')}`,

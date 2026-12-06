@@ -64,7 +64,7 @@ function replyBody(reply: ScriptedReply, n: number): string {
   ].join('')
 }
 
-const TENSORFOLD_MODELS = { object: 'list', data: [{ id: LOCAL_FIXTURE_MODEL, object: 'model', created: 1, owned_by: 'tensorfold', context_length: LOCAL_FIXTURE_WINDOW, max_model_len: LOCAL_FIXTURE_WINDOW, reasoning: { default_enabled: false } }] }
+const LOCAL_MODELS = { object: 'list', data: [{ id: LOCAL_FIXTURE_MODEL, object: 'model', created: 1, owned_by: 'vllm', max_model_len: LOCAL_FIXTURE_WINDOW }] }
 
 const FIXED_GIT_DATE = '2026-01-01T00:00:00Z'
 
@@ -131,17 +131,16 @@ function normalizerFor(home: string, cwd: string): (value: string) => string {
 
 const POD_FIXTURE_MODEL = 'compat/pod-fixture/qwen3.8-27b'
 
-function seedPod(home: string, base: string, engine: string): void {
-  writeFileSync(join(home, 'settings.json'), JSON.stringify({ compatProvider: { 'pod-fixture': { baseUrl: `${base}/v1`, hostPodId: 'fixturepod', dialect: engine === 'vllm' ? 'vllm' : 'chat-completions', models: ['qwen3.8-27b'] } } }))
+function seedPod(home: string, base: string): void {
+  writeFileSync(join(home, 'settings.json'), JSON.stringify({ compatProvider: { 'pod-fixture': { baseUrl: `${base}/v1`, hostPodId: 'fixturepod', dialect: 'vllm', models: ['qwen3.8-27b'] } } }))
   mkdirSync(join(home, 'host', 'pods'), { recursive: true })
   mkdirSync(join(home, 'host', 'boxes'), { recursive: true })
-  writeFileSync(join(home, 'host', 'pods', 'fixturepod.json'), JSON.stringify({ vendor: 'runpod', id: 'fixturepod', name: 'fixture pod', recipe: `fixture-${engine}`, price: 1.19, startedAt: FIXED_GIT_DATE, status: 'RUNNING', jobState: 'ready', recipeRow: { id: `fixture-${engine}`, engine } }))
-  writeFileSync(join(home, 'host', 'boxes', 'pod-fixturepod.json'), JSON.stringify({ name: 'pod-fixturepod', kind: 'ssh', target: { host: '127.0.0.1', user: 'root', port: 22 }, os: 'linux', arch: 'x86_64', home: '/root', memoryGb: 32, unifiedMemory: false, gpus: [{ name: 'NVIDIA RTX 5090', memory: 32 }], engines: [{ kind: engine, path: `/workspace/mercury-host/fixture-${engine}/bin/${engine}`, version: '1.2.2', port: 8080 }], bankPaths: [], discoveredAt: FIXED_GIT_DATE }))
+  writeFileSync(join(home, 'host', 'pods', 'fixturepod.json'), JSON.stringify({ vendor: 'runpod', id: 'fixturepod', name: 'fixture pod', recipe: 'fixture-vllm', price: 1.19, startedAt: FIXED_GIT_DATE, status: 'RUNNING', jobState: 'ready', recipeRow: { id: 'fixture-vllm', engine: 'vllm' } }))
+  writeFileSync(join(home, 'host', 'boxes', 'pod-fixturepod.json'), JSON.stringify({ name: 'pod-fixturepod', kind: 'ssh', target: { host: '127.0.0.1', user: 'root', port: 22 }, os: 'linux', arch: 'x86_64', home: '/root', memoryGb: 32, unifiedMemory: false, gpus: [{ name: 'NVIDIA RTX 5090', memory: 32 }], engines: [{ kind: 'vllm', path: '/workspace/mercury-host/fixture-vllm/bin/vllm', version: '1.2.2', port: 8080 }], bankPaths: [], discoveredAt: FIXED_GIT_DATE }))
 }
 
 export async function captureRoad(options: {
   road: 'local' | 'zai' | 'pod' | 'llamacpp'
-  podEngine?: string
   task: string
   reply: (request: ChatRequest, index: number) => ScriptedReply
   maxTurns: number
@@ -163,7 +162,7 @@ export async function captureRoad(options: {
       }
       if (request.method === 'GET' && path.endsWith('/models')) {
         response.writeHead(200, { 'content-type': 'application/json' })
-        response.end(JSON.stringify(options.road === 'local' ? TENSORFOLD_MODELS : options.road === 'pod' ? { object: 'list', data: [{ id: 'qwen3.8-27b', object: 'model', created: 1, owned_by: options.podEngine ?? 'tensorfold' }] } : options.road === 'llamacpp' ? { object: 'list', data: [{ id: LOCAL_FIXTURE_MODEL, object: 'model', created: 1, owned_by: 'llamacpp', meta: { n_ctx: LOCAL_FIXTURE_WINDOW } }] } : { data: [] }))
+        response.end(JSON.stringify(options.road === 'local' ? LOCAL_MODELS : options.road === 'pod' ? { object: 'list', data: [{ id: 'qwen3.8-27b', object: 'model', created: 1, owned_by: 'vllm' }] } : options.road === 'llamacpp' ? { object: 'list', data: [{ id: LOCAL_FIXTURE_MODEL, object: 'model', created: 1, owned_by: 'llamacpp', meta: { n_ctx: LOCAL_FIXTURE_WINDOW } }] } : { data: [] }))
         return
       }
       if (request.method !== 'POST' || !path.endsWith('/chat/completions')) {
@@ -184,7 +183,7 @@ export async function captureRoad(options: {
   const { home, cwd } = options.reuse ?? scratchHome(`local-profile-${options.road}`)
   try {
     if (options.reuse === undefined) seedProject(cwd, home, options.files ?? { 'README.md': '# Fixture project\n', 'package.json': JSON.stringify({ name: 'fixture', scripts: { test: 'node test.js' } }) })
-    if (options.road === 'pod') seedPod(home, base, options.podEngine ?? 'tensorfold')
+    if (options.road === 'pod') seedPod(home, base)
     const roadEnv: Record<string, string> = options.road === 'local'
       ? { MERCURY_LOCAL_BASE_URL: `${base}/v1` }
       : options.road === 'llamacpp'

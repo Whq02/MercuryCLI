@@ -33,6 +33,7 @@ import {
   foldHostCaseInsensitivePath,
   foldHostPathCase,
   foldPathCase,
+  homeDisplayPath,
   hostOrWin32PathModule,
   hostPathSpellings,
   isEscapingRelativePath,
@@ -40,8 +41,8 @@ import {
   msysDrivePathToNative,
   nativeCwdFromRecordedShell,
   nativePathToShell,
-  normalizeLocalDevicePath,
   normalizedDriveRoot,
+  normalizeLocalDevicePath,
   pathModuleFor,
   pathSeparatorRegex,
   picomatchPathOptions,
@@ -481,6 +482,16 @@ const PATHS: Row[] = [
       }
     },
     recorded: {"win32":{"cwdOld":[{"path":"C:\\Users\\Alice"},{"path":"C:\\Users\\Alice"},{"refused":"the shell recorded no directory (the command may have died before writing it)"},{"refused":"/tmp/work is an MSYS virtual root the converter cannot place (it would become the drive-relative \\tmp\\work); the shell's own Win32 spelling (pwd -W) was not recorded"}],"cwdNew":[{"path":"C:\\Users\\Alice"},{"path":"C:\\Users\\Alice"},{"refused":"the shell recorded no directory (the command may have died before writing it)"},{"refused":"/tmp/work is an MSYS virtual root the converter cannot place (it would become the drive-relative \\tmp\\work); the shell's own Win32 spelling (pwd -W) was not recorded"}],"stripOld":["C:\\x","\\\\server\\share\\x","C:\\Users\\Alice","/tmp/a"],"stripNew":["C:\\x","\\\\server\\share\\x","C:\\Users\\Alice","/tmp/a"]},"darwin":{"cwdOld":[{"path":"C:\\Users\\Alice"},{"path":"C:\\Users\\Alice"},{"refused":"the shell recorded no directory (the command may have died before writing it)"},{"refused":"/tmp/work is an MSYS virtual root the converter cannot place (it would become the drive-relative \\tmp\\work); the shell's own Win32 spelling (pwd -W) was not recorded"}],"cwdNew":[{"path":"C:\\Users\\Alice"},{"path":"C:\\Users\\Alice"},{"refused":"the shell recorded no directory (the command may have died before writing it)"},{"refused":"/tmp/work is an MSYS virtual root the converter cannot place (it would become the drive-relative \\tmp\\work); the shell's own Win32 spelling (pwd -W) was not recorded"}],"stripOld":["C:\\x","\\\\server\\share\\x","C:\\Users\\Alice","/tmp/a"],"stripNew":["C:\\x","\\\\server\\share\\x","C:\\Users\\Alice","/tmp/a"]},"linux":{"cwdOld":[{"path":"C:\\Users\\Alice"},{"path":"C:\\Users\\Alice"},{"refused":"the shell recorded no directory (the command may have died before writing it)"},{"refused":"/tmp/work is an MSYS virtual root the converter cannot place (it would become the drive-relative \\tmp\\work); the shell's own Win32 spelling (pwd -W) was not recorded"}],"cwdNew":[{"path":"C:\\Users\\Alice"},{"path":"C:\\Users\\Alice"},{"refused":"the shell recorded no directory (the command may have died before writing it)"},{"refused":"/tmp/work is an MSYS virtual root the converter cannot place (it would become the drive-relative \\tmp\\work); the shell's own Win32 spelling (pwd -W) was not recorded"}],"stripOld":["C:\\x","\\\\server\\share\\x","C:\\Users\\Alice","/tmp/a"],"stripNew":["C:\\x","\\\\server\\share\\x","C:\\Users\\Alice","/tmp/a"]},"win32 by process.platform alone":{"cwdOld":[{"path":"C:\\Users\\Alice"},{"path":"C:\\Users\\Alice"},{"refused":"the shell recorded no directory (the command may have died before writing it)"},{"refused":"/tmp/work is an MSYS virtual root the converter cannot place (it would become the drive-relative \\tmp\\work); the shell's own Win32 spelling (pwd -W) was not recorded"}],"cwdNew":[{"path":"C:\\Users\\Alice"},{"path":"C:\\Users\\Alice"},{"refused":"the shell recorded no directory (the command may have died before writing it)"},{"refused":"/tmp/work is an MSYS virtual root the converter cannot place (it would become the drive-relative \\tmp\\work); the shell's own Win32 spelling (pwd -W) was not recorded"}],"stripOld":["C:\\x","\\\\server\\share\\x","C:\\Users\\Alice","/tmp/a"],"stripNew":["C:\\x","\\\\server\\share\\x","C:\\Users\\Alice","/tmp/a"]},"win32 by getPlatform() alone":{"cwdOld":[{"path":"C:\\Users\\Alice"},{"path":"C:\\Users\\Alice"},{"refused":"the shell recorded no directory (the command may have died before writing it)"},{"refused":"/tmp/work is an MSYS virtual root the converter cannot place (it would become the drive-relative \\tmp\\work); the shell's own Win32 spelling (pwd -W) was not recorded"}],"cwdNew":[{"path":"C:\\Users\\Alice"},{"path":"C:\\Users\\Alice"},{"refused":"the shell recorded no directory (the command may have died before writing it)"},{"refused":"/tmp/work is an MSYS virtual root the converter cannot place (it would become the drive-relative \\tmp\\work); the shell's own Win32 spelling (pwd -W) was not recorded"}],"stripOld":["C:\\x","\\\\server\\share\\x","C:\\Users\\Alice","/tmp/a"],"stripNew":["C:\\x","\\\\server\\share\\x","C:\\Users\\Alice","/tmp/a"]}},
+  },
+  {
+    name: 'paths.homeDisplayPath',
+    answers: () => ({
+      default: homeDisplayPath(['.mercury', 'bin', 'llama-server']),
+      win32: homeDisplayPath(['.mercury', 'bin', 'llama-server'], 'win32'),
+      darwin: homeDisplayPath(['.mercury', 'bin', 'llama-server'], 'darwin'),
+      linux: homeDisplayPath(['.mercury', 'bin', 'llama-server'], 'linux'),
+    }),
+    recorded: {"win32":{"default":"~\\.mercury\\bin\\llama-server","win32":"~\\.mercury\\bin\\llama-server","darwin":"~/.mercury/bin/llama-server","linux":"~/.mercury/bin/llama-server"},"darwin":{"default":"~/.mercury/bin/llama-server","win32":"~\\.mercury\\bin\\llama-server","darwin":"~/.mercury/bin/llama-server","linux":"~/.mercury/bin/llama-server"},"linux":{"default":"~/.mercury/bin/llama-server","win32":"~\\.mercury\\bin\\llama-server","darwin":"~/.mercury/bin/llama-server","linux":"~/.mercury/bin/llama-server"},"win32 by process.platform alone":{"default":"~\\.mercury\\bin\\llama-server","win32":"~\\.mercury\\bin\\llama-server","darwin":"~/.mercury/bin/llama-server","linux":"~/.mercury/bin/llama-server"},"win32 by getPlatform() alone":{"default":"~/.mercury/bin/llama-server","win32":"~\\.mercury\\bin\\llama-server","darwin":"~/.mercury/bin/llama-server","linux":"~/.mercury/bin/llama-server"}},
   },
 ]
 
@@ -1714,12 +1725,6 @@ const DESKTOP: Row[] = [
 
 import { release as hostOsRelease, type as hostOsType, version as hostOsVersion } from 'node:os'
 import {
-  tensorFoldHasNativeEngine,
-  tensorFoldMachineSupportKind,
-  tensorFoldRuntimeDisplayPath,
-  tensorFoldSupportsLanBrowse,
-} from '../../src/platform/host-os/tensorfold.js'
-import {
   asepriteSteamInstallCandidates,
   asepriteWindowsInstallCandidates,
   blenderProgramFilesRoot,
@@ -1757,50 +1762,6 @@ import {
 } from '../../src/platform/host-os/words.js'
 
 const normSlash = (value: string): string => value.replaceAll('\\', '/')
-
-const TENSORFOLD: Row[] = [
-  {
-    name: 'tensorfold.tensorFoldHasNativeEngine',
-    answers: () => ({
-      default: tensorFoldHasNativeEngine(),
-      win32: tensorFoldHasNativeEngine('win32'),
-      darwin: tensorFoldHasNativeEngine('darwin'),
-      linux: tensorFoldHasNativeEngine('linux'),
-    }),
-    recorded: {"win32":{"default":false,"win32":false,"darwin":true,"linux":true},"darwin":{"default":true,"win32":false,"darwin":true,"linux":true},"linux":{"default":true,"win32":false,"darwin":true,"linux":true},"win32 by process.platform alone":{"default":false,"win32":false,"darwin":true,"linux":true},"win32 by getPlatform() alone":{"default":true,"win32":false,"darwin":true,"linux":true}},
-  },
-  {
-    name: 'tensorfold.tensorFoldMachineSupportKind',
-    answers: () => ({
-      default: tensorFoldMachineSupportKind(),
-      win32: tensorFoldMachineSupportKind('win32'),
-      darwin: tensorFoldMachineSupportKind('darwin'),
-      linux: tensorFoldMachineSupportKind('linux'),
-      freebsd: tensorFoldMachineSupportKind('freebsd'),
-    }),
-    recorded: {"win32":{"default":"windows-adapter","win32":"windows-adapter","darwin":"macos-metal","linux":"linux-nvidia","freebsd":"unsupported"},"darwin":{"default":"macos-metal","win32":"windows-adapter","darwin":"macos-metal","linux":"linux-nvidia","freebsd":"unsupported"},"linux":{"default":"linux-nvidia","win32":"windows-adapter","darwin":"macos-metal","linux":"linux-nvidia","freebsd":"unsupported"},"win32 by process.platform alone":{"default":"windows-adapter","win32":"windows-adapter","darwin":"macos-metal","linux":"linux-nvidia","freebsd":"unsupported"},"win32 by getPlatform() alone":{"default":"linux-nvidia","win32":"windows-adapter","darwin":"macos-metal","linux":"linux-nvidia","freebsd":"unsupported"}},
-  },
-  {
-    name: 'tensorfold.tensorFoldSupportsLanBrowse',
-    answers: () => ({
-      default: tensorFoldSupportsLanBrowse(),
-      win32: tensorFoldSupportsLanBrowse('win32'),
-      darwin: tensorFoldSupportsLanBrowse('darwin'),
-      linux: tensorFoldSupportsLanBrowse('linux'),
-    }),
-    recorded: {"win32":{"default":false,"win32":false,"darwin":true,"linux":true},"darwin":{"default":true,"win32":false,"darwin":true,"linux":true},"linux":{"default":true,"win32":false,"darwin":true,"linux":true},"win32 by process.platform alone":{"default":false,"win32":false,"darwin":true,"linux":true},"win32 by getPlatform() alone":{"default":true,"win32":false,"darwin":true,"linux":true}},
-  },
-  {
-    name: 'tensorfold.tensorFoldRuntimeDisplayPath',
-    answers: () => ({
-      default: tensorFoldRuntimeDisplayPath(['.mercury', 'bin', 'llama-server']),
-      win32: tensorFoldRuntimeDisplayPath(['.mercury', 'bin', 'llama-server'], 'win32'),
-      darwin: tensorFoldRuntimeDisplayPath(['.mercury', 'bin', 'llama-server'], 'darwin'),
-      linux: tensorFoldRuntimeDisplayPath(['.mercury', 'bin', 'llama-server'], 'linux'),
-    }),
-    recorded: {"win32":{"default":"~\\.mercury\\bin\\llama-server","win32":"~\\.mercury\\bin\\llama-server","darwin":"~/.mercury/bin/llama-server","linux":"~/.mercury/bin/llama-server"},"darwin":{"default":"~/.mercury/bin/llama-server","win32":"~\\.mercury\\bin\\llama-server","darwin":"~/.mercury/bin/llama-server","linux":"~/.mercury/bin/llama-server"},"linux":{"default":"~/.mercury/bin/llama-server","win32":"~\\.mercury\\bin\\llama-server","darwin":"~/.mercury/bin/llama-server","linux":"~/.mercury/bin/llama-server"},"win32 by process.platform alone":{"default":"~\\.mercury\\bin\\llama-server","win32":"~\\.mercury\\bin\\llama-server","darwin":"~/.mercury/bin/llama-server","linux":"~/.mercury/bin/llama-server"},"win32 by getPlatform() alone":{"default":"~/.mercury/bin/llama-server","win32":"~\\.mercury\\bin\\llama-server","darwin":"~/.mercury/bin/llama-server","linux":"~/.mercury/bin/llama-server"}},
-  },
-]
 
 const VENDORS: Row[] = [
   {
@@ -2211,7 +2172,7 @@ const WARDS: Row[] = [
   },
 ]
 
-const ROWS = [...PATHS, ...PROGRAMS, ...SPAWN, ...PROCESSES, ...FILES, ...TERMINAL, ...DESKTOP, ...TENSORFOLD, ...VENDORS, ...WORDS, ...LOGIN_SHELL, ...COMMAND_FORMS, ...WARDS]
+const ROWS = [...PATHS, ...PROGRAMS, ...SPAWN, ...PROCESSES, ...FILES, ...TERMINAL, ...DESKTOP, ...VENDORS, ...WORDS, ...LOGIN_SHELL, ...COMMAND_FORMS, ...WARDS]
 
 const show = (value: unknown): string =>
   JSON.stringify(value, (_key, v: unknown) =>

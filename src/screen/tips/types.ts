@@ -1,13 +1,6 @@
 import type { FileStateCache } from '../../platform/files/fileStateCache.js'
 import type { ThemeName } from '../theme/theme.js'
 
-type TipTensorFoldContext = {
-  installed?: boolean
-  serving?: boolean
-  pairedHost?: boolean
-  helperEnabled?: boolean
-}
-
 export type TipContext = {
   theme: ThemeName
   readFileState?: FileStateCache
@@ -15,7 +8,7 @@ export type TipContext = {
   model?: string
   localServersCount?: number
   llmHostConfigured?: boolean
-  tensorfold?: TipTensorFoldContext
+  helperEnabled?: boolean
 }
 
 export type Tip = {

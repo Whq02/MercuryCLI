@@ -10,7 +10,7 @@ import { mostRecentSignInFamily } from '../../catalogue/computedDefault.js'
 import { type useAnthropicLoginModel, waitingHeadline, type AnthropicFlowState } from '../../../screen/widgets/faces/anthropicLoginModel.js'
 import type { LoginFamilyRow } from './loginFamilyRows.js'
 import { SignInCopyLine } from './SignInCopyLine.js'
-import { loginFamilyFocusFor, loginFamilyInitialFocus, loginRowMatches, signInLaterRow, type LoginFamilyValue, type TensorFoldOffer } from './loginFamilyRows.js'
+import { loginFamilyFocusFor, loginFamilyInitialFocus, loginRowMatches, signInLaterRow, type LoginFamilyValue } from './loginFamilyRows.js'
 import type { LoginsSearch } from './loginsSearch.js'
 import { MenuFilterLine } from '../../../screen/widgets/menuFold.js'
 import type { localDiscoverySummary } from '../../roads/local/localCatalogue.js'
@@ -50,7 +50,6 @@ export function idleCard({
   popupFrame,
   menuFocus,
   rosterVisibleTo,
-  tensorfold,
   setMenuFocus,
   setRosterVisibleTo,
   setAccountFamily,
@@ -75,7 +74,6 @@ export function idleCard({
   popupFrame: { width: number; rows: number } | null
   menuFocus: number
   rosterVisibleTo: number | null
-  tensorfold: TensorFoldOffer | null | undefined
   setMenuFocus: React.Dispatch<React.SetStateAction<number>>
   setRosterVisibleTo: React.Dispatch<React.SetStateAction<number | null>>
   setAccountFamily: React.Dispatch<React.SetStateAction<LoginFamilyValue | null>>
@@ -120,7 +118,7 @@ export function idleCard({
       <PopupFormContext.Provider value={popup || singleLineRows}>
       <PopupCompactContext.Provider value={{ compact: rosterCompact || singleLineRows, setMarker: () => {} }}>
       <Select
-        key={`${tensorfold ? 'tensorfold' : 'roster'}:${search.filter}`}
+        key={search.filter}
         hideIndexes
         disableSelection="numeric"
         visibleOptionCount={rosterWindow}

@@ -1,5 +1,4 @@
-import { LLAMACPP_RELEASE } from '../tensorfold/adapter/identity.js'
-import { tensorFoldHostRecipes } from './tensorfoldRelease.js'
+import { LLAMACPP_RELEASE } from '../local-engine/server/identity.js'
 
 type HostRecipeVerificationKind = 'measured' | 'documented' | 'community' | 'unverified'
 
@@ -40,7 +39,7 @@ export interface HostRecipe {
   kvBytesPerToken?: { bytes: number; conversationBytes?: number; maxContext: number; cacheType: string; verified: HostRecipeVerified }
   environment?: Record<string, string>
   files?: Record<string, string>
-  engine?: 'llamacpp' | 'vllm' | 'tensorfold'
+  engine?: 'llamacpp' | 'vllm'
   imageSource?: string
   install?: string
   weightFile?: string
@@ -69,7 +68,7 @@ const llamaInstall = 'export PATH=/usr/local/cuda/bin:$PATH CUDACXX=/usr/local/c
 function withPrefixCaching(recipes: readonly HostRecipe[]): HostRecipe[] {
   return recipes.map(recipe => {
     const flags = recipe.engine === 'llamacpp' ? ['--cache-prompt']
-      : recipe.engine === 'vllm' ? ['--enable-prefix-caching'] : recipe.engine === 'tensorfold' ? [] : ['--enable-cache-report']
+      : recipe.engine === 'vllm' ? ['--enable-prefix-caching'] : ['--enable-cache-report']
     return { ...recipe, flags: [...recipe.flags, ...flags.filter(flag => !recipe.flags.includes(flag))] }
   })
 }
@@ -559,7 +558,6 @@ export const HOST_RECIPES: readonly HostRecipe[] = withPrefixCaching([
   ...LONGCAT_AND_LING_RECIPES,
   ...FLASH_AND_SUPER_RECIPES,
   ...GPT_OSS_AND_GEMMA_RECIPES,
-  ...tensorFoldHostRecipes(),
 ])
 
 export function hostRecipeVerificationWord(recipe: HostRecipe): HostRecipeVerificationKind {

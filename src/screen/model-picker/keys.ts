@@ -16,11 +16,10 @@ import {
   isSearchCharacter,
   lastStop,
   nextStop,
-  rowKey,
   type FoldState,
   type PickerLine,
 } from '../../models/facts/modelPickerGroups.js'
-import type { TensorFoldAct, TensorFoldTyping } from '../tensorfold/tensorfoldRows.js'
+import type { EngineAct } from '../local-engine/engineRows.js'
 import { isLocalModelId, localPickerWindowNotice, type localRecordFor } from '../../models/roads/local/localCatalogue.js'
 import { LOCAL_WINDOW_CHOICES, localWindowSettingOf, nextLocalWindowSetting, parseLocalWindowSetting, writeLocalWindowSetting } from '../../models/roads/local/localWindow.js'
 import { fmtCtx, type ModelChoice, type PickerAct } from './choice.js'
@@ -34,13 +33,10 @@ type Setter<T> = React.Dispatch<React.SetStateAction<T>>
 export type PickerKeys = Pick<ReturnType<typeof pickerCursor>, 'selectRow' | 'setFilterText' | 'setFold'> &
   Pick<ReturnType<typeof pickerActs>, 'stepWindow' | 'groupHidden' | 'commitCurrent'> & {
     rowAxis: ReturnType<typeof decodeNavKey>
-    tfTyping: TensorFoldTyping | null
-    setTfTyping: Setter<TensorFoldTyping | null>
-    listed: ModelChoice[]
-    onTensorFold: ((act: TensorFoldAct) => void) | undefined
-    tfConfirm: string | null
-    setTfConfirm: Setter<string | null>
-    focusedTf: ModelChoice['tensorfold']
+    onEngine: ((act: EngineAct) => void) | undefined
+    stopConfirm: string | null
+    setStopConfirm: Setter<string | null>
+    focusedEngine: ModelChoice['engine']
     filtering: boolean
     filterFocus: boolean
     pastOpenEvent: ReturnType<typeof useOpenEventGate>
@@ -82,58 +78,33 @@ export function frameChordKeys(input: string, key: InputKey, event: InputEvent, 
   return true
 }
 
-export function tensorFoldKeys(input: string, key: InputKey, event: InputEvent, { rowAxis, tfTyping, setTfTyping, listed, onTensorFold, tfConfirm, setTfConfirm, focusedTf, filtering, stepWindow, filterFocus, pastOpenEvent }: PickerKeys): boolean {
-  if (tfTyping !== null) {
+export function engineKeys(input: string, key: InputKey, event: InputEvent, { rowAxis, onEngine, stopConfirm, setStopConfirm, focusedEngine, filtering, stepWindow, filterFocus, pastOpenEvent }: PickerKeys): boolean {
+  if (rowAxis === 'cancel' && stopConfirm !== null) {
     event.stopImmediatePropagation()
-    if (rowAxis === 'cancel') {
-      setTfTyping(null)
-      return true
-    }
-    if (rowAxis === 'activate') {
-      const text = tfTyping.text.trim()
-      const typed = listed.find(m => rowKey(m) === tfTyping.key)?.tensorfold?.keys.typed
-      setTfTyping(null)
-      if (text !== '' && typed !== undefined) onTensorFold?.(typed(text))
-      return true
-    }
-    if (key.backspace || key.delete) {
-      setTfTyping(typing => (typing === null ? typing : { ...typing, text: typing.text.slice(0, -1) }))
-      return true
-    }
-    if (tfTyping.input === 'code' ? !key.ctrl && !key.meta && /^\d+$/.test(input) : isSearchCharacter(input, key)) setTfTyping(typing => (typing === null ? typing : { ...typing, text: typing.input === 'code' ? (typing.text + input).slice(0, 6) : typing.text + input }))
+    setStopConfirm(null)
     return true
   }
-  if (rowAxis === 'cancel' && tfConfirm !== null) {
+  const keys = focusedEngine?.keys
+  if ((rowAxis === 'enterChild' || rowAxis === 'leaveChild') && !filtering && keys?.window !== undefined) {
     event.stopImmediatePropagation()
-    setTfConfirm(null)
+    stepWindow(keys.window, rowAxis === 'enterChild' ? 1 : -1)
     return true
   }
-  const tfKeys = focusedTf?.keys
-  if ((rowAxis === 'enterChild' || rowAxis === 'leaveChild') && !filtering && tfKeys?.window !== undefined) {
+  if (key.ctrl && !key.meta && input === MODEL_PICKER_CONTEXT_CHORD_KEY && focusedEngine !== undefined) {
     event.stopImmediatePropagation()
-    stepWindow(tfKeys.window, rowAxis === 'enterChild' ? 1 : -1)
+    if (keys?.window !== undefined) stepWindow(keys.window, 1)
     return true
   }
-  if (key.ctrl && !key.meta && input === MODEL_PICKER_CONTEXT_CHORD_KEY && focusedTf !== undefined) {
-    event.stopImmediatePropagation()
-    if (tfKeys?.window !== undefined) stepWindow(tfKeys.window, 1)
-    return true
-  }
-  if (!filterFocus && !key.ctrl && !key.meta && tfKeys !== undefined && ((input === 's' && tfKeys.stop !== undefined) || (input === 't' && tfKeys.terminate !== undefined) || (input === 'w' && tfKeys.limit !== undefined) || (input === 'c' && !key.ctrl && tfKeys.support !== undefined) || (input === 'n' && tfKeys.share !== undefined))) {
+  if (!filterFocus && !key.ctrl && !key.meta && input === 's' && keys?.stop !== undefined) {
     event.stopImmediatePropagation()
     if (!pastOpenEvent()) return true
-    if (input === 's' && tfKeys.stop !== undefined) {
-      const repo = tfKeys.stop.act.kind === 'stop' ? tfKeys.stop.act.row.repo : undefined
-      if (tfKeys.stop.confirm && repo !== undefined && tfConfirm !== repo) {
-        setTfConfirm(repo)
-        return true
-      }
-      setTfConfirm(null)
-      onTensorFold?.(tfKeys.stop.act)
+    const repo = keys.stop.act.row.repo
+    if (keys.stop.confirm && stopConfirm !== repo) {
+      setStopConfirm(repo)
       return true
     }
-    const act = input === 'w' ? tfKeys.limit : input === 'n' ? tfKeys.share?.act : input === 't' ? tfKeys.terminate?.act : tfKeys.support
-    if (act !== undefined) onTensorFold?.(act)
+    setStopConfirm(null)
+    onEngine?.(keys.stop.act)
     return true
   }
   return false

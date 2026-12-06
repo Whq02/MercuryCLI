@@ -8,7 +8,7 @@ import { logError } from '../../platform/logs/errorLog.js'
 import { executableName } from '../../platform/host-os/programs.js'
 import { compareGgufWithEngine } from '../hosting/ggufHeader.js'
 import { bytesWords } from '../hosting/bank.js'
-import { LLAMACPP_RELEASE, LLAMACPP_RELEASE_ASSETS, LLAMACPP_RUNTIME_BIN } from '../tensorfold/adapter/identity.js'
+import { LLAMACPP_RELEASE, LLAMACPP_RUNTIME_BIN, type LlamaReleaseAsset } from '../local-engine/server/identity.js'
 import type { GgufHeader } from './ggufFit.js'
 import { resolveSetupIo } from './setupIo.js'
 import type { SetupIo } from './setupTypes.js'
@@ -17,7 +17,6 @@ export interface LlamaEngine { path: string; where: 'named' | 'mercury' | 'path'
 type LlamaVerdict = ReturnType<typeof compareGgufWithEngine>
 interface LlamaJudged { engine: LlamaEngine; verdict: LlamaVerdict }
 interface LlamaChoice { known?: LlamaJudged; unchecked: LlamaJudged[]; refused: LlamaJudged[] }
-export interface LlamaReleaseAsset { name: string; url: string; bytes: number; sha256: string }
 export interface LlamaFetched { engine: LlamaEngine; kept?: string }
 export const LLAMA_ENGINE_WHERE_WORDS: Readonly<Record<LlamaEngine['where'], string>> = { named: 'the llama-server you named', mercury: "Mercury's own folder", path: 'PATH', homebrew: 'Homebrew' }
 export const LLAMA_SLEEP_FLAG = '--sleep-idle-seconds'
@@ -124,11 +123,6 @@ export function llamaEngineFor(engines: readonly LlamaEngine[], headers: readonl
 
 export function llamaEngineWords(engine: LlamaEngine): string {
   return `llama.cpp ${engine.build !== undefined ? 'b' + engine.build : engine.commit !== undefined ? engine.commit.slice(0, 7) : 'of unknown build'} (${LLAMA_ENGINE_WHERE_WORDS[engine.where]})${engine.flags.has(LLAMA_SLEEP_FLAG) ? '' : ' · does not sleep when idle'}`
-}
-
-export function llamaReleaseAsset(platform: NodeJS.Platform, arch: string): LlamaReleaseAsset | undefined {
-  const key = `${platform}-${arch}`
-  return Object.hasOwn(LLAMACPP_RELEASE_ASSETS, key) ? LLAMACPP_RELEASE_ASSETS[key as keyof typeof LLAMACPP_RELEASE_ASSETS] : undefined
 }
 
 const llamaFetchSource = (asset: LlamaReleaseAsset, home: string): string => `from github.com/ggml-org/llama.cpp · sha256 ${asset.sha256.slice(0, 12)}… · into ${join(home, ...LLAMACPP_RUNTIME_BIN)}`

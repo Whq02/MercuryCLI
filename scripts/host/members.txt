@@ -71,14 +71,8 @@ prove-llmhost-first-screen.ts
 prove-host-plain-words-drive.ts
 prove-weights-source.ts
 prove-bank-rail-hint-drive.ts
-prove-tensorfold-recipe-script.ts
-prove-tensorfold-release-pin.ts
-prove-tensorfold-pod-road.ts
-prove-tensorfold-rent-drive.ts
-prove-tensorfold-pod-turns.ts --bundle $root/dist/mercury.mjs
 prove-host-job-drive.ts --bundle $root/dist/mercury.mjs
 prove-rental-selected-shape.ts
-prove-tensorfold-bank-safety.ts
 prove-vast-log-location.ts
 prove-host-terminal-state.ts
 prove-host-runner-output.ts
@@ -87,3 +81,4 @@ prove-ollama-release-pin.ts
 prove-modal-drive.ts
 prove-modal-wake-turn.ts
 prove-llmhost-groups.ts
+prove-earlier-pod-kept.ts

@@ -151,7 +151,7 @@ async function play(scene: Scene): Promise<Seen> {
   const fixtureFetch = (async (): Promise<Response> => new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } })) as unknown as typeof fetch
   const probeFetch = (async (): Promise<Response> => Response.json({ status: 'ok', object: 'list', data: [] })) as unknown as typeof fetch
   const seen: Seen = { waits: [], waitRows: [], activityAt: [], lastEventAt: [], rows: new Map(), after: '' }
-  const law = scene.road === 'local' ? localStreamLawFor({ wireModel: scene.shown, cold: false, promptTokens: 4400, record: { id: scene.shown, server: 'tensorfold', baseUrl: 'http://127.0.0.1:1/v1', loaded: true } as never, io: { fetchImpl: probeFetch } }) : undefined
+  const law = scene.road === 'local' ? localStreamLawFor({ wireModel: scene.shown, cold: false, promptTokens: 4400, record: { id: scene.shown, server: 'mercury', baseUrl: 'http://127.0.0.1:1/v1', loaded: true } as never, io: { fetchImpl: probeFetch } }) : undefined
   const events = streamCompatChat({
     url: 'http://127.0.0.1:1/v1/chat/completions',
     request: { model: scene.shown, messages: [{ role: 'user', content: 'And exactly five words about rain.' }] },

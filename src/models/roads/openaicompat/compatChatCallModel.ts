@@ -24,7 +24,6 @@ import { compatImageRefusalWords, refreshCompatModelImageReading } from './compa
 import {
   type CompatFault,
 } from './compatChatClient.js'
-import { localServerKind } from '../localPromptProfile.js'
 import { compatDispatchModelId, credentialNotes, type CompatCallModelParams, type CompatLaneId, type CompatLaneProfile } from './chat-call-model/lane.js'
 import { apiErrorMessage, compatFaultToTypedError, compatTerminalFaultText, overflowOf } from './chat-call-model/faults.js'
 import { openCompatTurn, prepareCompatTurn } from './chat-call-model/prepare.js'
@@ -75,7 +74,6 @@ export async function* compatChatCallModel(
   let { credential } = prepared
   const { plan, callableTools, wireModel, imagesSupported, deferral, leadingNotes, toolsInPrompt, mappedMessages, preparedMessages, makeRequestExtra, request, effortOnWire, withEffort } = prepared
 
-  const servedByTensorFold = localServerKind(modelId) === 'tensorfold'
   let recovery: 'retried' | 'no-new-credential' | undefined
   const turnStartedAtMs = Date.now()
   let attemptStartedAtMs = turnStartedAtMs
@@ -124,7 +122,6 @@ export async function* compatChatCallModel(
       callableTools,
       effort: effortOnWire,
       imagesSupported,
-      servedByTensorFold,
       ...(deferral !== undefined ? { deferral } : {}),
       ...(notes.length ? { leadingNotes: notes } : {}),
       ...(retries.busy !== undefined ? { busy: retries.busy } : {}),

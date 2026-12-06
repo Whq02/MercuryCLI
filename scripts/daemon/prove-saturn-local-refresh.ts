@@ -24,7 +24,7 @@ const server = createServer((req, res) => {
   req.resume()
   if (req.url === '/api/tags') probes++
   res.setHeader('content-type', 'application/json')
-  res.end(JSON.stringify(req.url === '/api/tags' ? { models: [{ name: 'fixture:1', model: 'fixture:1' }] } : req.url === '/api/show' ? { capabilities: ['completion', 'tools'], model_info: { 'general.architecture': 'fixture', 'fixture.context_length': 32768 } } : {}))
+  res.end(JSON.stringify(req.url === '/api/tags' ? { models: [{ name: 'fixture:1', model: 'fixture:1', digest: 'f1x7ure0d1ge5' }] } : req.url === '/api/show' ? { capabilities: ['completion', 'tools'], model_info: { 'general.architecture': 'fixture', 'fixture.context_length': 32768 } } : {}))
 })
 await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
 process.env.MERCURY_LOCAL_PROBE_TARGETS = `ollama=http://127.0.0.1:${(server.address() as { port: number }).port}`

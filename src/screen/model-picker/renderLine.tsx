@@ -20,8 +20,7 @@ import {
   type PickerLine,
   type ProviderHeading,
 } from '../../models/facts/modelPickerGroups.js'
-import { TensorFoldCard, tensorFoldInk } from '../tensorfold/TensorFoldCard.js'
-import type { TensorFoldTone } from '../tensorfold/tensorfoldRows.js'
+import { RowCard, cardInk, type CardTone } from './RowCard.js'
 import type { ModelChoice, PickerCell } from './choice.js'
 import type { pickerActs, pickerCursor } from './moves.js'
 import { ROW_PAD_RIGHT, TAG_LEAD } from './geometry.js'
@@ -94,11 +93,11 @@ export function pickerLineRenderer({ i, headings, inner, selectRow, commitCurren
     }
     const m = line.row
     const on = idx === i
-    if (m.tensorfold !== undefined) {
-      const choice = m.tensorfold
+    if (m.engine !== undefined) {
+      const choice = m.engine
       const cells = pickerCellColumns(inner - 4)
       if (compact && narrowId) cells.id = Math.max(0, cells.id - 1)
-      const ink = (tone: Parameters<typeof tensorFoldInk>[0]): string => tensorFoldInk(tone, tokens, TERRA)
+      const ink = (tone: CardTone): string => cardInk(tone, tokens, TERRA)
       const memory = truncateToWidth(choice.memory?.text ?? '', cells.tail)
       const [idText, stateText] = idAndState(m.id, choice.state?.text ?? '', cells, memory === '' ? spareOf(cells) : 0, listed)
       return (
@@ -122,14 +121,14 @@ export function pickerLineRenderer({ i, headings, inner, selectRow, commitCurren
                 </>
               )}
             </Text>
-            {on && !compact ? <Box flexDirection="column" paddingLeft={2}><TensorFoldCard lines={choice.card(cardWidth)} tokens={tokens} accent={TERRA} /></Box> : null}
+            {on && !compact ? <Box flexDirection="column" paddingLeft={2}><RowCard lines={choice.card(cardWidth)} tokens={tokens} accent={TERRA} /></Box> : null}
           </Box>
         </InteractiveRow>
       )
     }
     if (m.cells !== undefined) {
       const cells = m.cells
-      const ink = (own: PickerCell, tone: TensorFoldTone): string => tensorFoldInk(own.tone ?? (cells.dim === true ? 'faint' : tone), tokens, TERRA)
+      const ink = (own: PickerCell, tone: CardTone): string => cardInk(own.tone ?? (cells.dim === true ? 'faint' : tone), tokens, TERRA)
       return (
         <InteractiveRow key={line.key} id={`model:row:${line.key}`} selected={on} onSelect={() => selectRow(idx)} onActivate={commitCurrent} flexDirection="column" selectionBand={true}>
           <Box paddingRight={ROW_PAD_RIGHT}>

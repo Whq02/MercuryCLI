@@ -146,10 +146,10 @@ const guardResult = await Bun.build({
 });
 if (!guardResult.success) throw new Error(`Shell parent guard build failed: ${guardResult.logs.join('\n')}`);
 
-const adapterResult = await Bun.build({
-  entrypoints: [resolve(ROOT, BUNDLE_ENTRIES.adapter)],
+const engineResult = await Bun.build({
+  entrypoints: [resolve(ROOT, BUNDLE_ENTRIES.engine)],
   outdir: OUT,
-  naming: 'tensorfold-adapter.mjs',
+  naming: 'local-engine.mjs',
   target: 'node',
   format: 'esm',
   minify: process.env.MERCURY_BUILD_MINIFY === 'oracle' ? { whitespace: true, syntax: true, identifiers: false } : true,
@@ -159,7 +159,7 @@ const adapterResult = await Bun.build({
   },
   plugins: [mercuryPlugin],
 });
-if (!adapterResult.success) throw new Error(`TensorFold adapter build failed: ${adapterResult.logs.join('\n')}`);
+if (!engineResult.success) throw new Error(`Local engine build failed: ${engineResult.logs.join('\n')}`);
 
 const result = await Bun.build({
   entrypoints: [resolve(ROOT, BUNDLE_ENTRIES.cli)],
@@ -1236,10 +1236,10 @@ const manifest = {
   bundle: 'mercury.mjs',
   bundleBytes: statSync(resolve(OUT, 'mercury.mjs')).size,
   bundleSha256: createHash('sha256').update(readFileSync(resolve(OUT, 'mercury.mjs'))).digest('hex'),
-  tensorfoldAdapter: {
-    bundle: 'tensorfold-adapter.mjs',
-    bundleBytes: statSync(resolve(OUT, 'tensorfold-adapter.mjs')).size,
-    bundleSha256: createHash('sha256').update(readFileSync(resolve(OUT, 'tensorfold-adapter.mjs'))).digest('hex'),
+  localEngine: {
+    bundle: 'local-engine.mjs',
+    bundleBytes: statSync(resolve(OUT, 'local-engine.mjs')).size,
+    bundleSha256: createHash('sha256').update(readFileSync(resolve(OUT, 'local-engine.mjs'))).digest('hex'),
   },
   target: { platform: SHIP.platform, arch: SHIP.arch, release: SHIP_RELEASE, host: HOST_KEY },
   node: NODE_SUPPORTED_RANGE,

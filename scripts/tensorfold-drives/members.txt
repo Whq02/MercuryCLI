@@ -1,2 +1,0 @@
-prove-tensorfold-drive.ts --dist $dist
-prove-unserved-local-chat-drive.ts --dist $dist

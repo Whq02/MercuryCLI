@@ -79,7 +79,7 @@ if (scenario !== null) {
   await shot('catalogue', /sign in · 2\/\d/)
   const focusedLine = (): string => mounted.screen().split('\n').find(line => /[▸❯]/.test(line)) ?? ''
   const walked = [mounted.screen()]
-  for (let i = 0; i <= loginFamilyRows({ engineLegs: true, tensorfold: { kind: 'host' } }).length && !focusedLine().includes('Sign in later'); i++) {
+  for (let i = 0; i <= loginFamilyRows({ engineLegs: true }).length && !focusedLine().includes('Sign in later'); i++) {
     mounted.push(KEY.down)
     await settle(60)
     walked.push(mounted.screen())

@@ -4,7 +4,7 @@ import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { paintStatusRowReceipt } from '../../screen/chat/SwitchboardTagBar.js'
 import { COMMON_INFO_ARGS, LOCAL_COMMAND_STDOUT_TAG } from '../../engine/message-shapes/messageTags.js'
 import { getFocusedSessionConnector } from '../../engine/connector/focusedConnector.js'
-import { tensorFoldEffortApplied } from '../../models/roads/local/localCallModel.js'
+import { mercuryEngineEffortApplied } from '../../models/roads/local/localCallModel.js'
 import type { AppState } from '../../screen/app-state/AppState.js'
 import type {
   LocalJSXCommandContext,
@@ -79,7 +79,7 @@ function appliedTruth(
       trailing: ` (${model} runs ${truth.label}, the nearest tier in its effort vocabulary)`,
     }
   }
-  const applied = tensorFoldEffortApplied(model, level)
+  const applied = mercuryEngineEffortApplied(model, level)
   if (applied !== undefined && applied !== level) {
     return {
       trailing: ` (${model}: asked ${level} · applied ${applied})`,

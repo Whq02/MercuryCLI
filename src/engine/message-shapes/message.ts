@@ -139,7 +139,6 @@ export type AssistantMessage = {
   effortAdjusted?: EffortAdjustedV1
   effort?: EffortStampV1
   thinkingPrefix?: string
-  outputLimit?: number
   inReplyTo?: ReplyMark[]
   geminiProviderTurn?: {
     model: string

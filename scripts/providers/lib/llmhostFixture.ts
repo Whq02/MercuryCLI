@@ -28,7 +28,7 @@ export async function llmhostFixture(options: { model?: string } = {}) {
     if (path === '/v1/models') return Response.json({ data: state.listed ? state.modelIds.map(id => ({ id, owned_by: state.dialect, ...(state.field ? { [state.field]: state.window } : {}), ...(state.inputModalities ? { architecture: { input_modalities: state.inputModalities } } : {}) })) : [] })
     if (path === '/model_info' && state.dialect === 'sglang') return Response.json({ model_path: model, served_model_name: model, tokenizer_path: model, is_generation: true, reasoning_parser: 'qwen3', tool_call_parser: 'qwen', has_image_understanding: state.inputModalities ? state.inputModalities.includes('image') : true, has_audio_understanding: false })
     if (path === '/props' && state.dialect === 'llamacpp') { state.propsRequests++; return Response.json({ default_generation_settings: { n_ctx: state.window }, total_slots: state.slots, ...(state.vision !== undefined ? { modalities: { vision: state.vision } } : {}) }) }
-    if (path === '/api/tags' && state.dialect === 'ollama') return Response.json({ models: [{ name: model }] })
+    if (path === '/api/tags' && state.dialect === 'ollama') return Response.json({ models: [{ name: model, digest: 'f1x7ure0d1ge5' }] })
     if (path === '/api/ps' && state.dialect === 'ollama') return Response.json({ models: [{ name: model, context_length: state.window }] })
     if (path === '/api/show' && state.dialect === 'ollama') return Response.json({ parameters: `num_ctx ${state.window}`, model_info: { 'fixture.context_length': 2_000_000 }, thinking: { values: state.thinkingValues, default: state.thinkingValues.at(-1) } })
     if (path !== '/v1/chat/completions') return new Response('not found', { status: 404 })
