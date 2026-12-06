@@ -104,6 +104,7 @@ function MessagesInner({
   const {
     withheldDisclosure,
     visible,
+    visibleAfter,
     liveReceipt,
     lastThinkingBlockId,
     liveReasoningVisible,
@@ -116,8 +117,10 @@ function MessagesInner({
     disableRenderCap,
     hidePastReasoning,
     isLoading,
+    isTranscriptMode,
     renderRange,
     streamingThinking,
+    verbose,
     virtualised,
   })
 
@@ -245,9 +248,9 @@ function MessagesInner({
           {renderRow(visible, liveReceipt, visible.length)}
         </React.Fragment>
       ) : null}
-      {afterRows.map((msg, index) => (
+      {visibleAfter.map((msg, index) => (
         <React.Fragment key={itemKey(msg)}>
-          {renderRow(afterRows, msg, index)}
+          {renderRow(visibleAfter, msg, index)}
         </React.Fragment>
       ))}
     </>

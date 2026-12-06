@@ -26,3 +26,4 @@ prove-wait-row-estimate.ts
 prove-writing-indicator.ts
 prove-tally-row-after-notice.ts
 prove-tool-row-nameplate-steady.ts
+prove-thinking-run.ts

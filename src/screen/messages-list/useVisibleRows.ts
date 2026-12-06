@@ -1,35 +1,18 @@
-import { useMemo } from 'react'
+import { useMemo, useRef } from 'react'
 import type { RenderableMessage } from '../../engine/message-shapes/message.js'
 import { transcriptMemoryOf } from '../messages/transcriptMemory.js'
 import { hasActivity } from '../cockpit/turnReceipt.js'
 import { hasRealConversation as computeHasRealConversation } from '../cockpit/realConversation.js'
 import { withheldThinkingDisclosure } from '../messages/withheldThinkingDisclosure.js'
-import { computeSliceStart, LIVE_REASONING_LINGER_MS } from './transcript.js'
+import { thinkingRunRows } from '../messages/thinkingRun.js'
+import { computeSliceStart, LIVE_REASONING_LINGER_MS, reuseSettledRows } from './transcript.js'
 import type { MessagesProps, TranscriptRowsState } from './shapes.js'
 
-export function useVisibleRows({ afterRows, collapsed, conversationId, disableRenderCap, hidePastReasoning, isLoading, renderRange, streamingThinking, virtualised }: { afterRows: TranscriptRowsState['afterRows']; collapsed: TranscriptRowsState['collapsed']; conversationId: MessagesProps['conversationId']; disableRenderCap: Exclude<MessagesProps['disableRenderCap'], undefined>; hidePastReasoning: Exclude<MessagesProps['hidePastReasoning'], undefined>; isLoading: MessagesProps['isLoading']; renderRange: MessagesProps['renderRange']; streamingThinking: Exclude<MessagesProps['streamingThinking'], undefined>; virtualised: boolean }) {
+export function useVisibleRows({ afterRows, collapsed, conversationId, disableRenderCap, hidePastReasoning, isLoading, isTranscriptMode, renderRange, streamingThinking, verbose, virtualised }: { afterRows: TranscriptRowsState['afterRows']; collapsed: TranscriptRowsState['collapsed']; conversationId: MessagesProps['conversationId']; disableRenderCap: Exclude<MessagesProps['disableRenderCap'], undefined>; hidePastReasoning: Exclude<MessagesProps['hidePastReasoning'], undefined>; isLoading: MessagesProps['isLoading']; isTranscriptMode: boolean; renderRange: MessagesProps['renderRange']; streamingThinking: Exclude<MessagesProps['streamingThinking'], undefined>; verbose: MessagesProps['verbose']; virtualised: boolean }) {
   const withheldDisclosure = useMemo(
     () => withheldThinkingDisclosure([...collapsed, ...afterRows]),
     [collapsed, afterRows],
   )
-
-  const anchorRef = transcriptMemoryOf(conversationId).anchor
-  const { visible, liveReceipt } = useMemo(() => {
-    let rows: RenderableMessage[]
-    if (renderRange) {
-      rows = collapsed.slice(renderRange[0], renderRange[1])
-    } else if (virtualised || disableRenderCap) {
-      rows = collapsed
-    } else {
-      const start = computeSliceStart(collapsed, anchorRef)
-      rows = start > 0 ? collapsed.slice(start) : collapsed
-    }
-    const last = rows[rows.length - 1]
-    if (isLoading && !renderRange && last !== undefined && last.type === 'turn_receipt') {
-      return { visible: rows.slice(0, -1), liveReceipt: hasActivity(last.counts) ? last : null }
-    }
-    return { visible: rows, liveReceipt: null }
-  }, [collapsed, virtualised, disableRenderCap, renderRange, isLoading])
 
   const lastThinkingBlockId = useMemo(() => {
     if (!hidePastReasoning) return null
@@ -56,6 +39,39 @@ export function useVisibleRows({ afterRows, collapsed, conversationId, disableRe
     }
     return 'no-thinking-sentinel'
   }, [hidePastReasoning, collapsed, streamingThinking?.isStreaming])
+
+  const hides = useMemo(
+    () => ({ opened: verbose || isTranscriptMode, lastThinkingBlockId, withheld: withheldDisclosure }),
+    [verbose, isTranscriptMode, lastThinkingBlockId, withheldDisclosure],
+  )
+  const drawnRef = useRef<{ rows: RenderableMessage[]; after: RenderableMessage[] }>({ rows: [], after: [] })
+  const drawn = useMemo(() => {
+    const formed = thinkingRunRows(collapsed, hides)
+    return formed === collapsed ? collapsed : reuseSettledRows(drawnRef.current.rows, formed)
+  }, [collapsed, hides])
+  const drawnAfter = useMemo(() => {
+    const formed = thinkingRunRows(afterRows, hides)
+    return formed === afterRows ? afterRows : reuseSettledRows(drawnRef.current.after, formed)
+  }, [afterRows, hides])
+  drawnRef.current = { rows: drawn, after: drawnAfter }
+
+  const anchorRef = transcriptMemoryOf(conversationId).anchor
+  const { visible, liveReceipt } = useMemo(() => {
+    let rows: RenderableMessage[]
+    if (renderRange) {
+      rows = drawn.slice(renderRange[0], renderRange[1])
+    } else if (virtualised || disableRenderCap) {
+      rows = drawn
+    } else {
+      const start = computeSliceStart(drawn, anchorRef)
+      rows = start > 0 ? drawn.slice(start) : drawn
+    }
+    const last = rows[rows.length - 1]
+    if (isLoading && !renderRange && last !== undefined && last.type === 'turn_receipt') {
+      return { visible: rows.slice(0, -1), liveReceipt: hasActivity(last.counts) ? last : null }
+    }
+    return { visible: rows, liveReceipt: null }
+  }, [drawn, virtualised, disableRenderCap, renderRange, isLoading])
 
   const liveReasoningVisible =
     streamingThinking !== null &&
@@ -88,5 +104,5 @@ export function useVisibleRows({ afterRows, collapsed, conversationId, disableRe
       ),
     [collapsed],
   )
-  return { withheldDisclosure, visible, liveReceipt, lastThinkingBlockId, liveReasoningVisible, latestBashOutputUUID, hasRealConversation }
+  return { withheldDisclosure, visible, visibleAfter: drawnAfter, liveReceipt, lastThinkingBlockId, liveReasoningVisible, latestBashOutputUUID, hasRealConversation }
 }
