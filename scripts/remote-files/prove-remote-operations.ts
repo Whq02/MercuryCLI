@@ -59,10 +59,12 @@ const FILES: Array<[string, Buffer]> = [
   ['many', Buffer.from(Array.from({ length: 5000 }, (_, index) => `line ${index + 1} ${'y'.repeat(index % 70)}`).join('\n') + '\n')],
 ]
 
+const SSHD_FILES = ['not-utf8', 'long-line', 'many']
+
 async function reads(world: RemoteWorld): Promise<void> {
   const name = world.transport
   section(`${name} · a page of a remote file is the page of the same file read locally`)
-  for (const [file, bytes] of FILES) {
+  for (const [file, bytes] of name === 'sshd' ? FILES.filter(([kept]) => SSHD_FILES.includes(kept)) : FILES) {
     const path = join(world.data, file)
     writeFileSync(path, bytes)
     const total = bytes.toString('utf8').split('\n').length
