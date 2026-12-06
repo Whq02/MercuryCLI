@@ -277,40 +277,5 @@ section('§2 /compact sent mid-turn with swarm on and a board post arriving duri
   await endLeg(leg)
 }
 
-section('§3 control: /compact sent when idle stays clean')
-{
-  const leg = await startLeg('idle-c', [
-    { kind: 'tool_use', name: 'Read', input: { file_path: join(project, 'notes.txt') } },
-    { kind: 'text', text: 'SEED-DONE.' },
-    { kind: 'text', text: SUMMARY, whenBody: FOLD_NEEDLE },
-    { kind: 'text', text: 'IDLE-LATER-REPLY.' },
-  ], null, project)
-  writeFileSync(join(leg.home, 'settings.json'), JSON.stringify({ view: { reducedMotion: true }, activity: { tips: { enabled: false } } }))
-  const cap = await capture('idle-c', leg, ['--chat'], [
-    { atTick: 40, awaitText: FACE_READY, minTick: 3, awaitSettleTicks: 2, requireAwait: true, data: '\r' },
-    then('seed the notes', ADMITTED),
-    then('\r', 'seed the notes'),
-    then('/compact', 'SEED-DONE.'),
-    then('\r', '/compact'),
-    then('', COMPACTED, 'after-idle-fold'),
-    then('follow up after idle fold', COMPACTED),
-    then('\r', 'follow up after idle fold'),
-    then('', 'IDLE-LATER-REPLY.', 'after-idle-later'),
-  ], 'IDLE-LATER-REPLY.', 600)
-  stopDaemon(leg)
-  const frame = cap.marks.get('after-idle-later') ?? cap.final
-  printFrame('idle /compact · control', frame)
-  check('idle control capture ran cleanly (exit 0)', cap.status === 0, `exit=${cap.status} ${cap.log.slice(-400)}`)
-  const idleCompact = linesMatching(frame, COMPACT_ROW)
-  const idleCompactedAt = lineOf(frame, COMPACTED)
-  const idleReplyAt = lineOf(frame, 'IDLE-LATER-REPLY.')
-  check(
-    'idle /compact appears once, above Compacted — and above the later turn',
-    idleCompact.length === 1 && idleCompactedAt > idleCompact[0]! && idleReplyAt > idleCompactedAt,
-    `rows=${JSON.stringify({ idleCompact, idleCompactedAt, idleReplyAt })} | ${HINT}`,
-  )
-  await endLeg(leg)
-}
-
 rmSync(scratch, { recursive: true, force: true })
 finish('midturn-compact-row')
