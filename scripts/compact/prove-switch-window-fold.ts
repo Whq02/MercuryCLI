@@ -234,7 +234,7 @@ section('W1 the declared ceiling above the served default: the request goes out,
   const shape = OVERFLOW_WIRE_SHAPES.openai!
   fixture.script([
     { error: { status: shape.status, body: shape.body } },
-    { text: 'SUMMARY BY OPUS: the long design note was written; the operator asks to carry on.' },
+    { text: 'Where Work Stands: SUMMARY BY OPUS: the long design note was written; the operator asks to carry on.' },
     { text: 'sol carries on from the note', usage: { input: 900, output: 12 } },
   ])
   const messages = seed(SOURCE)
@@ -256,7 +256,7 @@ section('W2 the flat window: the loop head folds before the first request, on th
 {
   primeWindow(WINDOW)
   fixture.script([
-    { text: 'SUMMARY BY OPUS: the long design note was written; the operator asks to carry on.' },
+    { text: 'Where Work Stands: SUMMARY BY OPUS: the long design note was written; the operator asks to carry on.' },
     { text: 'sol carries on after the fold', usage: { input: 700, output: 10 } },
   ])
   const r = await drive(SEATED, seed(SOURCE))
@@ -270,7 +270,7 @@ section('W3 no switch: a history the seated model wrote folds on the seated mode
 {
   primeWindow(WINDOW)
   fixture.script([
-    { text: 'SUMMARY BY SOL: the long design note was written.' },
+    { text: 'Where Work Stands: SUMMARY BY SOL: the long design note was written.' },
     { text: 'sol carries on on its own', usage: { input: 700, output: 10 } },
   ])
   const r = await drive(SEATED, seed(SEATED))
@@ -286,7 +286,7 @@ section('W3b the manual /compact right after a switch: the summary rides the sou
 {
   primeWindow(WINDOW)
   fixture.script([
-    { text: 'SUMMARY BY OPUS: the long design note was written; the operator asks to carry on.' },
+    { text: 'Where Work Stands: SUMMARY BY OPUS: the long design note was written; the operator asks to carry on.' },
     { text: 'never reached' },
   ])
   const before = fixture.captured.length
@@ -309,7 +309,7 @@ section('W3b the manual /compact right after a switch: the summary rides the sou
   check("the manual fold's summary rode the SOURCE wire", hits.length === 1 && hits[0]!.dialect === 'anthropic', hits.map(h => h.dialect).join('→'))
   liveModel = SOURCE
   fixture.script([
-    { text: 'SUMMARY BY OPUS: the long design note was written; the operator asks to carry on.' },
+    { text: 'Where Work Stands: SUMMARY BY OPUS: the long design note was written; the operator asks to carry on.' },
     { text: 'never reached' },
   ])
   const before2 = fixture.captured.length

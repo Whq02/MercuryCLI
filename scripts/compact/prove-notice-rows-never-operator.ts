@@ -79,7 +79,7 @@ section('§3 what counts turns counts his alone: the turn counter the frame pain
   const owner = makeOwnerKey({ workspace: process.cwd(), sessionId: 'notice-rows-proof', lane: 'main' })
   const ledger = buildFoldLedger(conversation, owner, 1)
   check("the fold ledger's operator count is his two messages, and its bytes are theirs", ledger.operator.length === 2 && ledger.totals.operator.messages === 2 && ledger.totals.operator.bytes === Buffer.byteLength(HIS) + Buffer.byteLength('and the docs?'), JSON.stringify(ledger.totals.operator))
-  const api = await startFixtureApi(Array.from({ length: 4 }, () => ({ kind: 'text' as const, text: 'The lane was carried on and the release noted; the docs are done.' })))
+  const api = await startFixtureApi(Array.from({ length: 4 }, () => ({ kind: 'text' as const, text: 'Where Work Stands: The lane was carried on and the release noted; the docs are done.' })))
   process.env.ANTHROPIC_BASE_URL = api.url
   const context = () => ({
     owner,

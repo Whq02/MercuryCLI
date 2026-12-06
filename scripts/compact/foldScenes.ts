@@ -15,7 +15,7 @@ const notes = (tag: string, count: number): string => Array.from({ length: count
 const NOTE_TOKENS = 14
 const weighing = (tag: string, tokens: number): string => notes(tag, Math.ceil(tokens / NOTE_TOKENS))
 const said = (text: string): ScriptedTurn => ({ kind: 'text', text })
-const summary = (words: string): ScriptedTurn => ({ kind: 'text', text: `<summary>${words}</summary>`, whenBody: FOLD_ASK })
+const summary = (words: string): ScriptedTurn => ({ kind: 'text', text: `<summary>Where Work Stands: ${words}</summary>`, whenBody: FOLD_ASK })
 const read = (file: string): ScriptedTurn => ({ kind: 'tool_use', name: 'Read', input: { file_path: file } })
 
 function noteFiles(home: string, count: number, lines: number): string[] {

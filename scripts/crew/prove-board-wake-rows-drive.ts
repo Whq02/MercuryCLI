@@ -124,7 +124,7 @@ const leg = await startLeg('board-wake-rows', [
   { kind: 'text', text: REPLIES[1]! },
   { kind: 'text', text: REPLIES[2]! },
   { kind: 'text', text: JOB_NOTED },
-  { kind: 'text', text: 'The lead waited for the crew, answered three asks and noted a finished job.' },
+  { kind: 'text', text: 'Where Work Stands: The lead waited for the crew, answered three asks and noted a finished job.' },
   { kind: 'text', text: AFTER },
   handoffTurn(),
 ], null, project)

@@ -16,7 +16,7 @@ const LOCAL_TAG = 'qwen3.8-27b-32k:latest'
 const NOTE_ASK = 'write design note'
 const PICKUP_ASK = 'carry on from the notes'
 const LOCAL_REPLY = 'the local model carries on from the notes'
-const OPUS_SUMMARY = 'SUMMARY BY OPUS: the design notes were written one by one and the operator asked to carry on from them on the local model.'
+const OPUS_SUMMARY = 'Where Work Stands: SUMMARY BY OPUS: the design notes were written one by one and the operator asked to carry on from them on the local model.'
 
 const sse = (obj: unknown): string => `data: ${JSON.stringify(obj)}\n\n`
 const evt = (name: string, obj: unknown): string => `event: ${name}\n${sse(obj)}`

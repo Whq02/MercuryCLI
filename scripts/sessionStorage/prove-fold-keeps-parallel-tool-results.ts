@@ -15,7 +15,7 @@ Object.assign(process.env, { HOME: home, MERCURY_CONFIG_DIR: home, MERCURY_TMPDI
 delete process.env.NODE_ENV
 delete process.env.MERCURY_SKIP_PROMPT_HISTORY
 process.chdir(home)
-const api = await startFixtureApi(Array.from({ length: 40 }, () => ({ kind: 'text' as const, text: 'The earlier work is complete. Continue with the saved tool reports and the current request.' })))
+const api = await startFixtureApi(Array.from({ length: 40 }, () => ({ kind: 'text' as const, text: 'Where Work Stands: The earlier work is complete. Continue with the saved tool reports and the current request.' })))
 process.env.ANTHROPIC_BASE_URL = api.url
 const { enableConfigs } = await import('../../src/platform/settings/config.ts')
 enableConfigs()

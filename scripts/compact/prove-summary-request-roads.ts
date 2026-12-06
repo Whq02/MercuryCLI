@@ -38,7 +38,7 @@ const check = (name: string, ok: boolean, details: unknown = '', hint = ''): voi
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : ` — ${JSON.stringify(details)}${hint ? ` — ${hint}` : ''}`}`)
 }
 const forbidden = /<analysis\b|(?:show|reveal|expose|wrap)[^.\n]{0,100}(?:reasoning|thinking)|produce the analysis/i
-const summary = 'The synthetic parser accepts quoted commas and its 14 checks passed. Preserve the test command and continue with CLI verification.'
+const summary = 'Where Work Stands: The synthetic parser accepts quoted commas and its 14 checks passed. Preserve the test command and continue with CLI verification.'
 const custom = 'Preserve the test command exactly.'
 try {
   const roads = [...OVERFLOW_LANES, { lane: 'anthropic-adaptive', model: 'claude-fable-5-1', dialect: 'anthropic' }, { lane: 'anthropic-budget', model: 'claude-sonnet-4-5', dialect: 'anthropic' }, { lane: 'openrouter-responses', model: OVERFLOW_LANES.find(road => road.lane === 'openrouter')!.model, dialect: 'responses' }]

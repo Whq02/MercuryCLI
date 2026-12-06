@@ -12,7 +12,7 @@ const { resetSettingsCache } = await import('../../src/platform/settings/setting
 resetSettingsCache()
 const originalFetch = globalThis.fetch
 let plan: 'split-text' | 'trailing-thought' | 'cut' = 'split-text'
-const first = 'SUMMARY-FIRST: the migration is complete and the database checks passed.'
+const first = 'Where Work Stands: SUMMARY-FIRST: the migration is complete and the database checks passed.'
 const last = 'SUMMARY-LAST: the next step is verifying the command-line parser.'
 const thought = 'PRIVATE-FOLD-REASONING'
 globalThis.fetch = Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {

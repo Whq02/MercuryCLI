@@ -12,7 +12,7 @@ process.env.ANTHROPIC_API_KEY = 'proof-key-ci-gate-not-a-real-key'
 process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
 let requests = 0
 let heartbeats = 0
-const summary = 'The parser handles quoted commas and all 14 checks passed. Continue with CLI verification and preserve the pending test command.'
+const summary = 'Where Work Stands: The parser handles quoted commas and all 14 checks passed. Continue with CLI verification and preserve the pending test command.'
 const event = (type: string, value: unknown): string => `event: ${type}\ndata: ${JSON.stringify(value)}\n\n`
 const server = createServer((req, res) => {
   if (!req.url?.split('?')[0]?.endsWith('/v1/messages')) { res.writeHead(404).end('{}'); return }

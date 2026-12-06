@@ -186,7 +186,7 @@ section('F1 the home lane — overflow → the real fold → the retry → a rep
   const shape = OVERFLOW_WIRE_SHAPES.anthropic!
   fixture.script([
     { error: { status: shape.status, body: shape.body } },
-    { text: 'SUMMARY: the earlier modules were adjusted and their checks pass; the operator now asks to land the change and run its checks.' },
+    { text: 'Where Work Stands: SUMMARY: the earlier modules were adjusted and their checks pass; the operator now asks to land the change and run its checks.' },
     { text: 'the recovered answer', usage: { input: 640, output: 12 } },
   ])
   const r = await drive('claude-opus-4-8', 5)
@@ -214,7 +214,7 @@ section('F2 a chat-completions family (OpenRouter via the compat runtime)')
   const shape = OVERFLOW_WIRE_SHAPES.openrouter!
   fixture.script([
     { error: { status: shape.status, body: shape.body } },
-    { text: 'SUMMARY: modules adjusted; the operator asks to land the change.' },
+    { text: 'Where Work Stands: SUMMARY: modules adjusted; the operator asks to land the change.' },
     { text: 'the openrouter recovered answer', usage: { input: 500, output: 9 } },
   ])
   const r = await drive('openrouter/fixture/model', 5)
@@ -234,8 +234,8 @@ section('F3 the fold itself overflows — the shed head is folded into a part su
   fixture.script([
     { error: { status: shape.status, body: shape.body } },
     { error: { status: 400, body: { type: 'error', error: { type: 'invalid_request_error', message: 'prompt is too long: 201000 tokens > 200000 maximum' } } } },
-    { text: 'PART SUMMARY: module 0 was adjusted first.' },
-    { text: 'SUMMARY after the fold in parts: the later modules were adjusted; the operator asks to land the change.' },
+    { text: 'Where Work Stands: PART SUMMARY: module 0 was adjusted first.' },
+    { text: 'Where Work Stands: SUMMARY after the fold in parts: the later modules were adjusted; the operator asks to land the change.' },
     { text: 'recovered after a fold in parts', usage: { input: 300, output: 8 } },
   ])
   const r = await drive('claude-opus-4-8', 6)
@@ -274,7 +274,7 @@ section('F5 a long history keeps its verbatim tail through the overflow fold; th
   const shape = OVERFLOW_WIRE_SHAPES.anthropic!
   fixture.script([
     { error: { status: shape.status, body: shape.body } },
-    { text: 'SUMMARY: twelve modules adjusted.' },
+    { text: 'Where Work Stands: SUMMARY: twelve modules adjusted.' },
     { text: 'recovered with a tail', usage: { input: 2000, output: 10 } },
   ])
   const r = await drive('claude-opus-4-8', 12)
@@ -301,7 +301,7 @@ section('F6 early folding off never disables the real emergency fold, on either 
     for (const source of ['provider', 'estimate'] as const) {
       fixture.script([
         ...(source === 'provider' ? [{ error: OVERFLOW_WIRE_SHAPES.anthropic! }] : []),
-        { text: 'SUMMARY: the older work is complete; continue the operator request.' },
+        { text: 'Where Work Stands: SUMMARY: the older work is complete; continue the operator request.' },
         { text: 'recovered with early folding off', usage: { input: 640, output: 12 } },
       ])
       const r = await drive('claude-sonnet-5-5', 5, source === 'estimate' ? 990_000 : undefined)

@@ -56,7 +56,7 @@ function rounds(count: number): Message[] {
 }
 const NOT_LANDING = 'Prove the road of a fold that does not land.'
 const tooLong = { kind: 'text' as const, text: 'The fold road was walked step by step and every step was written down. '.repeat(900), whenBody: NOT_LANDING }
-const api = await startFixtureApi([...Array.from({ length: 12 }, () => ({ kind: 'text' as const, text: 'The compaction road was rebuilt on the measurement. Row six retires the run state to project memory with a pointer the next epoch can read back.' })), tooLong, tooLong])
+const api = await startFixtureApi([...Array.from({ length: 12 }, () => ({ kind: 'text' as const, text: 'Where Work Stands: The compaction road was rebuilt on the measurement. Row six retires the run state to project memory with a pointer the next epoch can read back.' })), tooLong, tooLong])
 process.env.ANTHROPIC_BASE_URL = api.url
 const dir = mnemeLibraryDir()
 const owner = makeOwnerKey({ workspace: process.cwd(), sessionId: 'fold-memory-proof', lane: 'main' })

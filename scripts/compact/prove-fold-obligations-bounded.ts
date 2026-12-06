@@ -50,7 +50,7 @@ function stretch(rounds: number, askChars: number, label: string): Message[] {
   }
   return rows
 }
-const api = await startFixtureApi(Array.from({ length: 8 }, () => ({ kind: 'text' as const, text: 'The stretch was folded; the summary names each open ask and what was done about the others.' })))
+const api = await startFixtureApi(Array.from({ length: 8 }, () => ({ kind: 'text' as const, text: 'Where Work Stands: The stretch was folded; the summary names each open ask and what was done about the others.' })))
 process.env.ANTHROPIC_BASE_URL = api.url
 const owner = makeOwnerKey({ workspace: process.cwd(), sessionId: 'fold-obligations-proof', lane: 'main' })
 type Progress = { type: string; stage?: string; hookType?: string }

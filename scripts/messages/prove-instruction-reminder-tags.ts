@@ -95,7 +95,7 @@ try {
     foldHome,
     [
       ...[0, 1, 2, 3].map((at): ScriptedTurn => ({ kind: 'text', text: LONG_REPLY, usage: { input_tokens: 20_500 + at * 8_100, output_tokens: 8_000 } })),
-      { kind: 'text', text: '<summary>FOLD-SUMMARY: the notes of the earlier turns are recorded and nothing is open.</summary>', whenBody: FOLD_ASK, usage: { input_tokens: 30_000, output_tokens: 5 } },
+      { kind: 'text', text: '<summary>Where Work Stands: FOLD-SUMMARY: the notes of the earlier turns are recorded and nothing is open.</summary>', whenBody: FOLD_ASK, usage: { input_tokens: 30_000, output_tokens: 5 } },
       { kind: 'text', text: 'SECOND-REPLY: none.' },
     ],
     FOLD_NOTE,

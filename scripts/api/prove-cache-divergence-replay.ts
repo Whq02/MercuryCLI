@@ -151,7 +151,7 @@ async function compactReplay(): Promise<void> {
   const world = await makeWorld('cache-compact-replay', [
     tool('ToolSearch', { query: 'select:WebFetch' }, 'discover-fetch'),
     { ...tool('Read', { file_path: 'note.txt' }, 'read-note'), usage: { input_tokens: 150_000 } },
-    { kind: 'text', text: 'Summary: the synthetic note was read.', model: LEAD_MODEL, whenBody: 'Produce the summary now.' },
+    { kind: 'text', text: 'Where Work Stands: Summary: the synthetic note was read.', model: LEAD_MODEL, whenBody: 'Produce the summary now.' },
     tool('Bash', { command: 'echo after-fold' }, 'after-fold'), text('FOLD-ONE'), text('FOLD-TWO'),
   ])
   writeFileSync(join(world.project, 'note.txt'), 'synthetic note\n')
