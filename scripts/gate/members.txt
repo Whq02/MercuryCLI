@@ -45,7 +45,6 @@ prove-gate-watch-census.ts
 prove-vocabulary-seal.ts
 scripts/typecheck/prove-ts7-typecheck.ts
 prove-shard-compile-cache-removed.ts
-prove-shard-temp-spelling.ts
 prove-shell-door.ts
 prove-outside-the-import-cycle.ts
 prove-layer-imports.ts
