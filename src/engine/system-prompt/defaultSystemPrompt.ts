@@ -76,8 +76,12 @@ type StartTask = import('../../sessions/mneme/entryKnapsack.js').StartTask
 const memoryAtStartBySession = new Map<string, Promise<string | null>>()
 onSystemPromptSectionsCleared(() => memoryAtStartBySession.clear())
 
+function memorySwitchKey(): string {
+  return mnemeEnabled() ? 'page' : 'off'
+}
+
 function memoryAtStartKey(task: StartTask | undefined): string {
-  return `${String(getSessionId())}:${task ? 'request' : 'preview'}`
+  return `${String(getSessionId())}:${task ? 'request' : 'preview'}${mnemeEnabled() ? '' : ':off'}`
 }
 
 function memoryAtStartForSession(task: StartTask | undefined): Promise<string | null> {
@@ -255,7 +259,7 @@ function localStartTask(task: StartTask | undefined): StartTask | undefined {
 function entryPageSpec() {
   return keyedSystemPromptSection(
     'entry_page',
-    () => (mnemeEnabled() ? 'page' : 'off'),
+    memorySwitchKey,
     () => composeEntryPage(mnemeProjectKey(), String(getSessionId()), journalOnEntryPage() ? { journal: () => lastJournalEntry(mnemeProjectKey()) } : {}),
   )
 }
@@ -387,13 +391,13 @@ export async function getSystemPrompt(
     ])
     const dynamicSpecs = [
       systemPromptSection('local_posture', () => localRuntimePostureSection()),
-      systemPromptSection('local_estate', () =>
+      keyedSystemPromptSection('local_estate', memorySwitchKey, () =>
         localEstateSection(
           toolNames.has(RECORD_CONVENTION_TOOL_NAME) ? RECORD_CONVENTION_TOOL_NAME : null,
           toolNames.has(RETAIN_TOOL_NAME) ? RETAIN_TOOL_NAME : null,
         ),
       ),
-      systemPromptSection('memory', () => loadMemoryPrompt()),
+      keyedSystemPromptSection('memory', memorySwitchKey, () => loadMemoryPrompt()),
       languageSpec(),
       systemPromptSection('summarize_tool_results', () => (isUnattendedRun() ? null : SUMMARIZE_TOOL_RESULTS)),
       keyedSystemPromptSection('local_env', () => model, () => computeSimpleEnvInfo(model, false)),
@@ -435,8 +439,8 @@ export async function getSystemPrompt(
     keyedSystemPromptSection('head', () => model, () => liveHead),
   ])
   const dynamicSpecs = [
-    systemPromptSection('project_estate', () => projectEstateSection(toolNames)),
-    systemPromptSection('memory', () => loadMemoryPrompt()),
+    keyedSystemPromptSection('project_estate', memorySwitchKey, () => projectEstateSection(toolNames)),
+    keyedSystemPromptSection('memory', memorySwitchKey, () => loadMemoryPrompt()),
     memoryAtStartSpec(memoryTask),
     entryPageSpec(),
     keyedSystemPromptSection('env_info_simple', () => model, () => computeSimpleEnvInfo(model)),

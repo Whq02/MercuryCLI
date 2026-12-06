@@ -330,6 +330,8 @@ are in keeps the rules it loaded when it started, and every receipt says so.
 overview it closes the popup, and a click outside closes it too. `/memory
 files` opens the instruction files picker straight away, in the same popup.
 `/memory stats` prints the numbers; `/memory enqueue` runs maintenance now.
+`/memory off` and `/memory on` switch memory off and on and answer with one
+receipt.
 `/health` carries a memory row with the front page's size and the shelf's
 fill.
 
@@ -361,3 +363,14 @@ the derived semantic vectors.
 Memory is off when `memory.enabled` is `false` in settings; then nothing
 is loaded, saved or looked up, and the four tools (`Retain`, `Recall`,
 `Reflect`, `Correct`) leave the roster, the `Journal` tool with them.
+`/memory off` and `/memory on` write the setting to your settings file, and
+so do the **Memory** row in `/config` and the switch in `/memory files`. In
+a chat that is already running the switch holds from your next message:
+nothing is recalled or saved, the memory tools are no longer offered, and
+the memory page with your pinned rules, `# Memory at start` and the lineage
+page leave the prompt. What the chat already holds stays, and the library
+on disk is kept. `/memory on` brings the same text back. A memory tool the
+model calls in a turn that began before the switch is refused. When a
+project's settings, managed settings, `--config` or `--lean` decide
+otherwise, the receipt says that memory stays as it is and names what
+decides.

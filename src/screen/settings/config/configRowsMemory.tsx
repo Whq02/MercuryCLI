@@ -5,6 +5,7 @@ import { pinnedStatusPath, readPinnedStatus } from '../../../sessions/mneme/mnem
 import { mnemeUnreadSentence } from '../../../sessions/mneme/mnemeUnread.js'
 import { runDueMaintenance } from '../../../sessions/mneme/mnemeMaintenance.js'
 import { memoryAtStartStatus } from '../../../sessions/mneme/entryKnapsack.js'
+import { memoryInForce, memorySwitchLanded, memorySwitchReceipt } from '../../../sessions/mneme/memorySwitch.js'
 import { formatTextSize, PINNED_TEXT_LIMIT_MIN, PINNED_TEXT_LIMIT_STEP, pinnedTextLimit, START_TEXT_LIMIT_MIN, START_TEXT_LIMIT_STEP, startTextLimit } from '../../../sessions/mneme/mnemeUsage.js'
 import { describeSemanticReadiness, EMBED_DEFAULT_MODEL, servableEmbedModelNames, WORD_MATCH_ONLY_WORDS } from '../../../sessions/mneme/embedModels.js'
 import type { ThemeSetting } from '../../theme/theme.js'
@@ -15,6 +16,27 @@ export function configMemoryRows({ config, merged, tokens, boolValue, writeGloba
   themeSetting: ThemeSetting
 }): SettingsItem[] {
   const items: SettingsItem[] = []
+  {
+    const memory = memoryInForce()
+    items.push({
+      id: 'memory.enabled',
+      label: 'Memory',
+      searchText: 'memory on off switch recall retain pinned rules memory page',
+      kind: 'boolean',
+      value: boolValue(memory.on),
+      setByYou: merged.memory?.enabled !== undefined,
+      warning: `${memory.yours ? '' : `${memory.decidedBy} · `}off: from your next message nothing is recalled or saved, the memory tools are not offered and the memory page with your pinned rules leaves the prompt · the library on disk is kept`,
+      change: () => {
+        const next = !memory.on
+        if (writeSource('userSettings', { memory: { enabled: next } })) {
+          const landed = memorySwitchLanded(next)
+          if (landed.kind === 'switched') recordToggle('memory.enabled', `set memory to ${next ? 'on' : 'off'}`)
+          else recordSet('memory.enabled', memorySwitchReceipt(landed))
+          bump()
+        }
+      },
+    })
+  }
   {
     const pinned = readPinnedStatus()
     const limit = pinnedTextLimit()

@@ -2,7 +2,7 @@ workbench               ╭─────────────────�
   no prompts yet        │                                                                                              │
                         │ ╭──────────────────────────────────────────────────────────────────────────────────────────╮ │
 next                    │ │ Mercury · config                                                                         │ │
-  /health               │ │ orchard · 86 settings · 1 set by you                                                     │ │
+  /health               │ │ orchard · 87 settings · 1 set by you                                                     │ │
   /memory               │ │                                                                                          │ │
   /goal                 │ │ / Search settings…                                                                       │ │
                         │ │                                                                                          │ │
@@ -28,7 +28,7 @@ usage                   │ │   Seats                             17 · this m
                         │ │   Tool output                       compact                                              │ │
                         │ │   Terminal progress bar             on                                                   │ │
                         │ │   Turn duration                     on                                                 ↓ │ │
-                        │ │ ↓ 64 more                                                                                │ │
+                        │ │ ↓ 65 more                                                                                │ │
                         │ │                                                                                          │ │
                         │ │ ↑↓ select · pgup/pgdn page · ←/→ change · ↵ save · / search · esc closes                 │ │
                         │ ╰──────────────────────────────────────────────────────────────────────────────────────────╯ │
