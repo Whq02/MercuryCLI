@@ -211,11 +211,12 @@ const OPEN_PANEL_BARE: Send[] = [
 ]
 
 const SIZES: Array<[number, number, number, number]> = [
+  [120, 40, 184, 50],
   [100, 30, 164, 40],
 ]
 
 console.log('============================================================')
-console.log(' PROMPTS PANEL — captures on the built bundle (100x30; the rail card at 120x40 · 100x30)')
+console.log(' PROMPTS PANEL — captures on the built bundle (120x40 · 100x30)')
 console.log('============================================================')
 
 for (const [cols, rows, screenCols, screenRows] of SIZES) {
@@ -372,10 +373,7 @@ for (const [cols, rows, screenCols, screenRows] of SIZES) {
     check(`[${size}] L7x the tab still offers a (a fresh list)`, /a new/.test(g))
     check(`[${size}] L7x no crash — the panel's chrome is whole`, /SAVED PROMPTS \(0\)/.test(g) && /esc close/.test(g))
   }
-}
 
-for (const [cols, rows] of [[120, 40], [100, 30]] as const) {
-  const size = `${cols}x${rows}`
   {
     const band = (s: string): string => s.split('\n').map(l => l.slice(0, 26)).join('\n')
     const berth = cols >= 120
