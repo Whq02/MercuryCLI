@@ -124,7 +124,7 @@ journey-9	1	161
 journey-drives	17	1010
 language-sidecars	17	109
 lint	1	4
-local-setup	9	151
+local-setup	8	151
 local-setup-drives	1	18
 longrun-invariants	18	25
 longrun-invariants-drives	1	12
@@ -196,7 +196,7 @@ self-hosting	32	314
 session-graph	11	23
 session-graph-drives	2	29
 sessionStorage	50	79
-settings	108	541
+settings	106	541
 skills	36	62
 smoke	7	61
 smoke-drives	1	10
