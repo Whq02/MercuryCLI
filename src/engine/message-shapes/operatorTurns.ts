@@ -3,6 +3,7 @@ import {
   COMMAND_NAME_TAG,
   LOCAL_COMMAND_STDERR_TAG,
   LOCAL_COMMAND_STDOUT_TAG,
+  MONITOR_BLOCK_OPENING,
   TASK_NOTIFICATION_TAG,
 } from './messageTags.js'
 import type { Message } from './message.js'
@@ -13,6 +14,7 @@ const COMMAND_ECHO_PREFIXES = [
   `<${LOCAL_COMMAND_STDOUT_TAG}>`,
   `<${LOCAL_COMMAND_STDERR_TAG}>`,
   `<${TASK_NOTIFICATION_TAG}>`,
+  MONITOR_BLOCK_OPENING,
   '<system-reminder>',
 ]
 
