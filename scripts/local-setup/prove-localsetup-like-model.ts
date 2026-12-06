@@ -201,7 +201,7 @@ try {
     popup.closeSettingsPopup()
     await settle(150)
   }
-  const GROUPS = ['RUNNING HERE', 'BANK', 'HUGGING FACE', 'OLLAMA', 'TENSORFOLD', 'A SERVER ALREADY RUNNING']
+  const GROUPS = ['RUNNING HERE', 'BANK', 'HUGGING FACE', 'OLLAMA', 'A SERVER ALREADY RUNNING']
   const cursorLine = (m: Mounted): string => m.lines().find(line => /^\s*│?\s*❯ /.test(line)) ?? ''
   const walkTo = async (m: Mounted, words: string): Promise<boolean> => {
     for (const key of [KEY.down, KEY.up]) {
@@ -537,7 +537,7 @@ try {
   await point('18 · a road that turns to the pinned fetch inside a proof is refused in words before anything leaves this machine, and nothing is installed', 'loopbackFetch in scripts/local-setup/fixtures/loopbackFetch.ts, the fetchImpl every local-setup proof hands the road, and fetchLlamaRelease in src/models/local-setup/llamaEngine.ts', async () => {
     rmSync(capture, { force: true })
     port = await free()
-    const { LLAMACPP_RELEASE_ASSETS } = await import('../../src/models/tensorfold/adapter/identity.ts')
+    const { LLAMACPP_RELEASE_ASSETS } = await import('../../src/models/local-engine/server/identity.ts')
     const pinned = LLAMACPP_RELEASE_ASSETS['darwin-arm64']!
     const asset = { ...pinned, url: 'https://llamacpp.example.invalid/' + pinned.name }
     const old = engineScript(join(tools, 'brew/llama-server'), '12774')
@@ -581,7 +581,7 @@ try {
   }
 
   await point('21 · a llama-server older than the first build that loads the file is refused with both builds named, and the pinned fetch is offered', 'buildVerdict in src/models/hosting/ggufHeader.ts and the engine line of runGgufChecklist (src/models/local-setup/ggufRoad.ts)', async () => {
-    const { LLAMACPP_RELEASE_ASSETS } = await import('../../src/models/tensorfold/adapter/identity.ts')
+    const { LLAMACPP_RELEASE_ASSETS } = await import('../../src/models/local-engine/server/identity.ts')
     const pinned = LLAMACPP_RELEASE_ASSETS['darwin-arm64']!
     const asset = { ...pinned, url: 'https://llamacpp.example.invalid/' + pinned.name }
     const old = engineScript(join(tools, 'brew/llama-server'), '11146')
@@ -717,7 +717,7 @@ try {
 
   const squash = (text: string): string => text.replace(/\s+/g, '')
   const whole = (m: Mounted, text: string): boolean => squash(unboxed(m).join('')).includes(squash(text))
-  const { LLAMACPP_RELEASE_ASSETS: assets } = await import('../../src/models/tensorfold/adapter/identity.ts')
+  const { LLAMACPP_RELEASE_ASSETS: assets } = await import('../../src/models/local-engine/server/identity.ts')
   const fetchable = { ...assets['darwin-arm64']!, url: 'https://llamacpp.example.invalid/' + assets['darwin-arm64']!.name }
   for (const [columns, rows, host] of [[80, 21, undefined], [80, 22, undefined], [80, 24, undefined], [120, 40, appHost]] as const) {
     const size = `${columns}×${rows}${host !== undefined ? ' as the app lays it out beside the workbench' : ''}`
