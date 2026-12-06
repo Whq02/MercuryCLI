@@ -35,7 +35,6 @@ prove-browser-identity-pages.ts
 prove-browser-idle-lease.ts
 prove-browser-layer-named.ts
 prove-browser-lifecycle.ts
-prove-browser-locale-identity.ts
 prove-browser-marked-names.ts
 prove-browser-misses-named.ts
 prove-browser-missing-libraries.ts
