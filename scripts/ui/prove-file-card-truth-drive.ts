@@ -239,6 +239,7 @@ for (const scene of SCENES) {
     sends: ['after:Type a prompt:300:hello', 'after:hello:400:\\r', `after:${scene.needle}:2500:1`],
     anchor: { needle: scene.needle, atMs: CARD_NOMINAL_MS },
     seconds: 20,
+    endText: 'Done.',
     keep: true,
   })
   const yesAt = needleSends(run)[0]
@@ -273,6 +274,7 @@ for (const scene of ROW_SCENES) {
     seedCwd: scene.seed,
     sends: ['after:Type a prompt:300:hello', 'after:hello:400:\\r'],
     seconds: 18,
+    endText: 'Done.',
     keep: true,
   })
   const [final] = grabScreens(run, 110, 40, [-1])

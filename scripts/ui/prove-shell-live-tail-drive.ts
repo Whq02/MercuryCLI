@@ -49,7 +49,7 @@ const demo = "sh -c 'echo CODE-1234; echo open https://example.invalid; sleep 20
 for (const cols of [120, 80]) {
   const rows = cols === 80 ? 24 : 40
   const run = await runArtifactArena({
-    cols, rows, turns: [], anchor: null, seconds: 75, keep: true,
+    cols, rows, turns: [], anchor: null, seconds: 75, keep: true, endText: '│❯',
     extraEnv: engine ? { MERCURY_SHELL_ENGINE: engine } : undefined,
     seedCwd: {
       'progress.sh': "for n in 1 2 3 4 5; do printf '\\r%d%%' \"$n\"; sleep 1; done; sleep 4\n",

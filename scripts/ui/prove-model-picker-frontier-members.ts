@@ -107,6 +107,7 @@ if (driver.kind !== 'posix-pty') {
         { afterPrevTicks: 3, data: '\x1b' },
       ],
       total: 170,
+      endText: 'Type a prompt',
       cols: 120,
       rows: 40,
       out: grid,

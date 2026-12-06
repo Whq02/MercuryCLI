@@ -86,6 +86,7 @@ async function drive(cols: number, rows: number): Promise<ArenaRun> {
     ],
     sends: [`after:no prompts yet:0:/goal ${MISSION}\\r`, `after:relay probe:${CARD_LOOK_AFTER_MS + 400}:hello\\r`],
     seconds: 24,
+    endText: 'hello back',
     cols,
     rows,
     keep: true,

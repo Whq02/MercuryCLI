@@ -10,7 +10,7 @@ const rowNoteWhere = 'where to look: the write card is src/permissions/cards/fil
 const check = (name: string, ok: boolean, detail = '') => { ok ? passed++ : failed++; console.log(`[${ok ? 'PASS' : 'FAIL'}] ${name}${ok ? '' : ` ${rowNoteWhere}${detail}`}`) }
 const NOTE = 'Not checkpointed: a rewind will not restore this row.'
 const run = await runArtifactArena({
-  cols: 120, rows: 40, seconds: 40, keep: true,
+  cols: 120, rows: 40, seconds: 40, keep: true, endText: 'The row requests are complete.',
   ...(process.env.MERCURY_PROOF_DIST ? { distPath: process.env.MERCURY_PROOF_DIST } : {}),
   turns: cwd => [
     { kind: 'tool_use', name: 'Read', input: { file_path: join(cwd, 'notes.txt') } },
@@ -59,7 +59,7 @@ try {
 const REACH = 'Other rows may change with it: foreign keys in child and notes; trigger audit_delete.'
 const MISSING = 'Row not found; nothing will be deleted.'
 const cards = await runArtifactArena({
-  cols: 120, rows: 40, seconds: 70, keep: true,
+  cols: 120, rows: 40, seconds: 70, keep: true, endText: 'The card requests are complete.',
   ...(process.env.MERCURY_PROOF_DIST ? { distPath: process.env.MERCURY_PROOF_DIST } : {}),
   turns: cwd => [
     { kind: 'tool_use', name: 'Read', input: { file_path: `${join(cwd, 'data.sqlite')}:items/1` } },
