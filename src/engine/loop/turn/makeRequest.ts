@@ -1,5 +1,4 @@
 import { LOCAL_COMMAND_STDERR_TAG, LOCAL_COMMAND_STDOUT_TAG } from '../../message-shapes/messageTags.js'
-import { wrapInSystemReminder } from '../../message-shapes/text.js'
 import { resetSessionEnvNoticeOnFold } from '../../../tools/kit/sessionEnvNotice.js'
 import {
   AUTO_FOLD_THRASH_MESSAGE,
@@ -27,7 +26,7 @@ import {
 import { estimateContextTokens, projectTimeBasedPrune } from '../../compaction/pruneToolResults.js'
 import { estimateOverflowSignal } from '../../requests/overflowSignal.js'
 import { API_ERROR_MESSAGE_PREFIX, PROMPT_TOO_LONG_ERROR_MESSAGE } from '../../requests/apiErrorRows.js'
-import { createAssistantAPIErrorMessage, createCommandInputMessage, createSyntheticUserCaveatMessage, createSystemMessage, createUserMessage, formatCommandInputTags } from '../../messages/messages.js'
+import { createAssistantAPIErrorMessage, createCommandInputMessage, createHookContextMessage, createSyntheticUserCaveatMessage, createSystemMessage, formatCommandInputTags } from '../../messages/messages.js'
 import { createDeadThinkingAttachment, deadThinkingMarks } from '../../../models/roads/anthropic/thinkingBinding.js'
 import { getSessionId } from '../../../boot/process-state/processState.js'
 import { fireHooks } from '../../../integrations/event-hooks/fire.js'
@@ -170,7 +169,7 @@ export async function* planContext(run: RunCtx, state: TurnState, toolUseContext
     )
     for (const row of hookRowsOfResult(digested)) yield emit({ kind: 'attachment', message: createAttachmentMessage(row) })
     if (digested.answer.contexts.length > 0) {
-      messagesForRequest = [...requestPlan.messages, ...digested.answer.contexts.map(text => createUserMessage({ content: wrapInSystemReminder(text), isMeta: true }))]
+      messagesForRequest = [...requestPlan.messages, ...digested.answer.contexts.map(text => createHookContextMessage(text))]
     }
   }
 

@@ -132,6 +132,10 @@ export function createEngineSwitchNotice(modelId: string, resolvedDisplay: strin
   return createUserMessage({ isMeta: true, content })
 }
 
+export function createHookContextMessage(words: string): UserMessage {
+  return createUserMessage({ isMeta: true, content: wrapInSystemReminder(words) })
+}
+
 export function createProgressMessage<P extends Progress>(input: {
   toolUseID: string
   parentToolUseID: string

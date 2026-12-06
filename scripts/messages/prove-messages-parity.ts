@@ -363,6 +363,9 @@ add('createCommandAnswerMessage', 'basic', () =>
 add('createCommandAnswerMessage', 'markdown', () =>
   snapSafe(() => M.createCommandAnswerMessage('<local-command-stdout>## Context Usage</local-command-stdout>', true)),
 );
+add('createHookContextMessage', 'basic', () =>
+  snapSafe(() => M.createHookContextMessage('the ledger was copied before the fold')),
+);
 add('createModelSwitchBreadcrumbs', 'basic', () =>
   snapSafe(() => M.createModelSwitchBreadcrumbs('opus' as never, 'sonnet' as never)),
 );

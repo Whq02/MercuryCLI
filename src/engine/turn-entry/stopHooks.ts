@@ -21,7 +21,7 @@ import { executePromptSuggestion } from '../../screen/prompt-suggestion/promptSu
 import { prepareHooks } from '../../integrations/event-hooks/fire.js'
 import { hookProgressMessage, hookRowsOfResult } from '../../integrations/event-hooks/rows.js'
 import { extractTextContent, getLastAssistantMessage } from '../messages/messages.js'
-import { createUserInterruptionMessage, createUserMessage } from '../message-shapes/factories.js'
+import { createHookContextMessage, createUserInterruptionMessage, createUserMessage } from '../message-shapes/factories.js'
 import { createSystemMessage } from '../message-shapes/systemMessages.js'
 import { wrapInSystemReminder } from '../message-shapes/text.js'
 
@@ -165,7 +165,7 @@ export async function* handleStopHooks(
     const contextRows: UserMessage[] = []
     const endsTurn = result.answer.block === undefined
     for (const context of result.answer.contexts) {
-      const row = createUserMessage({ content: endsTurn ? wrapInSystemReminder(context) : context, isMeta: true })
+      const row = endsTurn ? createHookContextMessage(context) : createUserMessage({ content: context, isMeta: true })
       contextRows.push(row)
       yield row
     }
