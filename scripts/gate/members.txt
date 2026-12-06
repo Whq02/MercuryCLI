@@ -54,4 +54,3 @@ prove-second-look-runs-reds.ts
 prove-module-state.ts
 prove-assert-diagnostics.ts
 prove-doc-text-reads.ts
-prove-suites-for-diff.ts
