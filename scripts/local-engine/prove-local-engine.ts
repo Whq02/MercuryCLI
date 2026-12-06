@@ -1073,6 +1073,33 @@ if (process.platform !== 'win32') {
     check("a front killed outright (SIGKILL: no handler runs) leaves the llama-server it was asking, and that child's pid is on the port's record: the next serve on the port ends it before it asks anything, and says so", ask > 0 && recorded === ask && left && reaped && next.lines.some(line => line.includes(`stopped a llama-server left behind by an earlier serve on port ${port} (pid ${ask})`)), JSON.stringify({ ask, recorded, left, reaped, lines: next.lines.slice(0, 4) }))
   }
   {
+    const world = asking('engine-two-starts')
+    const port = await freePort()
+    const firstLog = join(world.root, 'llama-first.log')
+    const secondLog = join(world.root, 'llama-second.log')
+    const first = frontOf(world, port, firstLog, 8_000)
+    await until(async () => askPidOf(firstLog) > 0, 15_000)
+    const ask = askPidOf(firstLog)
+    const whileAsking = await status(`http://127.0.0.1:${port}/health`)
+    const second = frontOf(world, port, secondLog, 0)
+    const secondExit = await second.exited
+    const askLives = alive(ask)
+    await until(async () => (await status(`http://127.0.0.1:${port}/health`)) === 200, 30_000)
+    const serving = serverServe.readChildPidFile(port)?.pid ?? 0
+    first.child.kill('SIGKILL')
+    await first.exited
+    await sleep(300)
+    const left = serving > 0 && alive(serving)
+    const third = frontOf(world, port, join(world.root, 'llama-third.log'), 0)
+    const reaped = await until(async () => !alive(serving), 10_000)
+    await until(async () => (await status(`http://127.0.0.1:${port}/health`)) === 200, 15_000)
+    third.child.kill('SIGTERM')
+    await third.exited
+    if (!reaped && serving > 0) process.kill(serving, 'SIGKILL')
+    for (const row of spawnSync('ps', ['-axo', 'pid=,command='], { encoding: 'utf8' }).stdout.split('\n')) if (row.includes(world.root)) process.kill(Number(row.trim().split(' ')[0]), 'SIGKILL')
+    check("the port is the front's lock: a front holds it from before it asks llama-server anything, so a second start on that port inside the first one's ask is refused at once (cannot listen, AddressInUse), asks nothing, ends no llama-server and says nothing of one left behind; the first serves, its child on the port's record, and when that front is killed outright the next serve on the port ends the child", whileAsking === 503 && secondExit === 1 && second.lines.at(-1) === `${SPEAKER}: cannot listen on 127.0.0.1:${port} (AddressInUse)` && !second.lines.some(line => line.includes('left behind')) && askPidOf(secondLog) === 0 && askLives && serving > 0 && serving !== ask && left && reaped && third.lines.some(line => line.includes(`stopped a llama-server left behind by an earlier serve on port ${port} (pid ${serving})`)), JSON.stringify({ whileAsking, secondExit, second: second.lines, askLives, serving, left, reaped, third: third.lines.slice(0, 3) }))
+  }
+  {
     const world = worldWithLlama('engine-stop-reaps', { env: { FAKE_ENGINE_RAM_BYTES: String(16 * GIB) } })
     const servedFile = join(world.home, 'served.json')
     const io = { entry: ENGINE_ENTRY, cwd: world.cwd, sessionId: 'proof', env: { ...world.env, HOME: world.home }, serviceEnv: { ...world.serviceEnv, HOME: world.home }, servedFile, machine: MACHINE_16, freeMemoryBytes: async () => 12 * GIB, rememberPort: () => undefined, rememberWindow: () => undefined, forgetPort: () => undefined }

@@ -394,17 +394,11 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
   const line: EngineLine = { name, window: args.window, promptCacheGib: args.promptCacheGib }
   const verdicts = engineVerdicts({ root, configHome: getMercuryHome(), llama: { binary: llamaBinary, ...(resolved.build !== undefined ? { build: resolved.build } : {}), ...(resolved.commit !== undefined ? { commit: resolved.commit } : {}) }, deviceBytes: gpu?.usableBytes ?? 0 })
   const cannotListen = (error: NodeJS.ErrnoException): ServeRefusal => new ServeRefusal(`${ENGINE_SPEAKER}: cannot listen on ${args.host}:${args.port} (${error.code === 'EADDRINUSE' ? 'AddressInUse' : (error.code ?? 'BindFailed')})`)
-  await new Promise<void>((resolve, reject) => {
-    const probe = createNetServer()
-    probe.once('error', (error: NodeJS.ErrnoException) => reject(cannotListen(error)))
-    probe.listen(args.port, '127.0.0.1', () => probe.close(() => resolve()))
-  })
-  await reapStaleChild(args.port, platform, say)
   let state: FrontState = 'loading'
   let inFlight = 0
   let child: ChildProcess | undefined
   let exitCode: number | undefined
-  let front: Server | undefined
+  let holdsPort = false
   let stopping = false
   const asking = new AbortController()
   const stop = (signal: string): void => {
@@ -415,7 +409,6 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
     say(`shutting down (${signal}): draining: new requests get 503; ${inFlight} request(s) in progress may finish within ${args.drainSeconds.toFixed(1)} s`)
     const deadline = Date.now() + args.drainSeconds * 1000
     const finish = (): void => {
-      front?.close()
       const running = child
       if (running === undefined || running.exitCode !== null || running.signalCode !== null) {
         say('shutting down: drained')
@@ -439,7 +432,7 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
   process.on('SIGINT', () => stop('SIGINT'))
   process.on('exit', () => {
     if (child !== undefined && child.exitCode === null && child.signalCode === null) child.kill()
-    rmSync(engineChildPidFile(args.port), { force: true })
+    if (holdsPort) rmSync(engineChildPidFile(args.port), { force: true })
   })
   const remember = (pid: number): void => {
     void rememberChild(args.port, pid).catch(error => {
@@ -454,27 +447,7 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
   }
   const gpuWithRoom = gpu !== undefined && onCard(gpu.backend) ? { ...gpu, usableBytes: Math.min(gpu.usableBytes, cardRoomBytes(gpu)) } : gpu
   const admit = (): ReturnType<typeof admission> => admission({ ...point, ...(drafter !== undefined ? { draft: drafter } : {}), ...(args.kv !== undefined ? { kvCache: [args.kv] } : {}) }, args.window, args.promptCacheGib, io.ramBytes ?? totalmem(), gpuWithRoom, Number.isInteger(build) ? build : undefined, projected)
-  let fit = admit()
-  while (fit.line === undefined && fit.backend !== 'cpu' && projected(fit) === undefined) {
-    const projection = await askLlamaProjection(llamaBinary, verdicts.argsOf(point, line, fit), { env: childEnv(env), signal: asking.signal, onChild: remember })
-    rmSync(engineChildPidFile(args.port), { force: true })
-    if (projection === undefined) break
-    verdicts.keep(point, line, fit, projection)
-    if (projected(fit) === undefined) break
-    fit = admit()
-  }
-  if (fit.line !== undefined) throw refusal(fit.line)
-  if (refusedOnGpu !== undefined && fit.backend === 'cpu') say(`[${ENGINE_SPEAKER}] ${projectedWords(args.window, llamaProjectionNeeds(refusedOnGpu))}: serving on the CPU`)
-  if (drafter !== undefined && fit.draft === undefined) throw refusal(`--drafter drafts on a GPU with llama.cpp b${drafter.sinceBuild} or newer; this start is ${llamaCppWords(resolved)} on ${fit.backend === 'cpu' ? 'the CPU' : ENGINE_BACKEND_WORDS[fit.backend]}`)
   const keys = args.apiKeyFile !== undefined ? readKeyFile(args.apiKeyFile) : undefined
-  const llama: LlamaServerVersion = { ...(resolved.version !== undefined ? { version: resolved.version } : {}), ...(resolved.build !== undefined ? { build: resolved.build } : {}), ...(resolved.commit !== undefined ? { commit: resolved.commit } : {}) }
-  const device = fit.backend === 'cpu' ? cpuModelWords() : gpu?.name
-  const innerPort = await freePort()
-  const begun = Date.now()
-  let lastRss: { at: number; bytes: number | undefined } = { at: 0, bytes: undefined }
-  let lastChildLine = ''
-  let served = args.window
-
   const listening: Server = createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', `http://${args.host}:${args.port}`)
     const path = url.pathname
@@ -575,11 +548,39 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
     json(response, 404, { error: { message: `unknown path ${path}`, type: 'invalid_request_error', param: null, code: 'not_found' } })
   })
 
-  front = listening
   await new Promise<void>((resolve, reject) => {
     listening.once('error', (error: NodeJS.ErrnoException) => reject(cannotListen(error)))
     listening.listen(args.port, '127.0.0.1', () => resolve())
   })
+  holdsPort = true
+  await reapStaleChild(args.port, platform, say)
+  const seated = async (): Promise<ReturnType<typeof admit>> => {
+    let seat = admit()
+    while (seat.line === undefined && seat.backend !== 'cpu' && projected(seat) === undefined) {
+      const projection = await askLlamaProjection(llamaBinary, verdicts.argsOf(point, line, seat), { env: childEnv(env), signal: asking.signal, onChild: remember })
+      rmSync(engineChildPidFile(args.port), { force: true })
+      if (projection === undefined) break
+      verdicts.keep(point, line, seat, projection)
+      if (projected(seat) === undefined) break
+      seat = admit()
+    }
+    if (seat.line !== undefined) throw refusal(seat.line)
+    if (refusedOnGpu !== undefined && seat.backend === 'cpu') say(`[${ENGINE_SPEAKER}] ${projectedWords(args.window, llamaProjectionNeeds(refusedOnGpu))}: serving on the CPU`)
+    if (drafter !== undefined && seat.draft === undefined) throw refusal(`--drafter drafts on a GPU with llama.cpp b${drafter.sinceBuild} or newer; this start is ${llamaCppWords(resolved)} on ${seat.backend === 'cpu' ? 'the CPU' : ENGINE_BACKEND_WORDS[seat.backend]}`)
+    return seat
+  }
+  const fit = await seated().catch(error => {
+    listening.close()
+    holdsPort = false
+    throw error
+  })
+  const llama: LlamaServerVersion = { ...(resolved.version !== undefined ? { version: resolved.version } : {}), ...(resolved.build !== undefined ? { build: resolved.build } : {}), ...(resolved.commit !== undefined ? { commit: resolved.commit } : {}) }
+  const device = fit.backend === 'cpu' ? cpuModelWords() : gpu?.name
+  const innerPort = await freePort()
+  const begun = Date.now()
+  let lastRss: { at: number; bytes: number | undefined } = { at: 0, bytes: undefined }
+  let lastChildLine = ''
+  let served = args.window
 
   const launch = io.spawnImpl ?? spawn
   child = launch(llamaBinary, verdicts.argsOf(point, line, fit, innerPort), { env: childEnv(env), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
