@@ -68,7 +68,7 @@ check('on Linux with no answer from nvidia-smi the GPU is unread and no row is t
 const { llamaGpuOf } = await import('../../src/models/local-engine/server/llama.ts')
 const carded = await readCopyeditMachine({ platform: 'linux', ramBytes: 64 * GIB, run: async file => (file === 'nvidia-smi' ? 'NVIDIA GeForce RTX 3070, 8192\n' : undefined) })
 const served = llamaGpuOf('  CUDA0: NVIDIA GeForce RTX 3070 (8192 MiB, 8192 MiB free)')
-check("on Linux beside an NVIDIA card the share for a model is the card less what Mercury's engine keeps of one, a tenth and 1 GiB at most: 7.2 GiB of an 8 GiB card", carded.gpuBytes === 8 * GIB && carded.usableBytes === served?.usableBytes, JSON.stringify({ copyedit: carded, engine: served }))
+check("on Linux beside an NVIDIA card the share for a model is the card less what Mercury's engine keeps of one, a tenth and 1 GiB at most: 7.2 GiB of an 8 GiB card (readAcceleratorTruth in src/models/local-server/acceleratorTruth.ts takes it from llamaCardKeptBytes)", carded.gpuBytes === 8 * GIB && carded.usableBytes === served?.usableBytes, JSON.stringify({ copyedit: carded, engine: served }))
 const mac = await readCopyeditMachine({ platform: 'darwin', ramBytes: 32 * GIB, run: async () => undefined })
 check('on a Mac the GPU shares the memory, so a mark stands even when Metal gives no reading', mac.gpuBytes === mac.usableBytes && bestCopyeditFit(COPYEDIT_ROWS, mac) !== undefined, JSON.stringify(mac))
 

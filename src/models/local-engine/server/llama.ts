@@ -4,7 +4,8 @@ import { closeSync, constants, copyFileSync, mkdirSync, openSync, readFileSync, 
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { ENGINE_USER_AGENT, LLAMACPP_BUILD_FLOOR, LLAMACPP_RELEASE, LLAMACPP_RUNTIME_BIN, executable, llamaReleaseFiles, llamaReleasePick, llamaStanding, type GraphicsDrivers, type LlamaGlibcShort, type LlamaReleaseAsset, type LlamaReleaseFile, type LlamaReleasePick } from './identity.js'
-import { GIB, type EngineGpu } from './models.js'
+import type { EngineGpu } from './models.js'
+import { llamaCardKeptBytes } from './projection.js'
 import { readGlibcVersion, readGraphicsDrivers } from '../../local-server/acceleratorTruth.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { envPathDirs, executableName } from '../../../platform/host-os/programs.js'
@@ -135,7 +136,7 @@ export function llamaGpuOf(listing: string): EngineGpu | undefined {
   const backend = devices.find(device => device.backend !== undefined && device.totalBytes > 0)?.backend
   if (backend === undefined) return undefined
   const mine = devices.filter(device => device.backend === backend)
-  const reserve = (bytes: number): number => (backend === 'metal' ? 0 : Math.min(GIB, Math.round(bytes / 10)))
+  const reserve = (bytes: number): number => (backend === 'metal' ? 0 : llamaCardKeptBytes(bytes))
   const sum = (of: (device: (typeof mine)[number]) => number): number => mine.reduce((total, device) => total + of(device), 0)
   return { backend, name: mine[0]!.name, totalBytes: sum(device => device.totalBytes), usableBytes: sum(device => Math.max(0, device.totalBytes - reserve(device.totalBytes))), freeBytes: sum(device => device.freeBytes) }
 }
