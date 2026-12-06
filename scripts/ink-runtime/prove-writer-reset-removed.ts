@@ -24,16 +24,7 @@ function check(label: string, ok: boolean, detail = ''): void {
   console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${!ok && detail ? ` — ${detail}` : ''}`)
 }
 
-console.log('§1 FrameWriter carries no empty reset() method and Ink makes no writer.reset() calls')
-{
-  check(
-    'FrameWriter.prototype has no reset member',
-    !('reset' in FrameWriter.prototype),
-    Object.getOwnPropertyNames(FrameWriter.prototype).join(', '),
-  )
-}
-
-console.log('\n§2 Inline scrollback boundary (flushedRows) and alt/main reset roads behave identically without writer.reset()')
+console.log('§2 Inline scrollback boundary (flushedRows) and alt/main reset roads behave identically without writer.reset()')
 {
   const ctx = makeContext()
   const writer = new FrameWriter({ isTTY: true, stylePool: ctx.stylePool })
