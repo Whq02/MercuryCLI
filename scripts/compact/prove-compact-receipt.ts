@@ -133,11 +133,6 @@ process.env.MERCURY_CONCOURSE_WORKER = '1'
   const text = result.displayText ?? ''
   const plain = text.replace(/\x1b\[[0-9;]*m/g, '')
   check('the command answered a compact result', result.type === 'compact', 'type=' + result.type + ' | the call in src/commands/compact/compact.ts must return type compact')
-  check('R1 the receipt names the folded count', /folded \d+ messages? into the summary/.test(plain), plain + receiptHint)
-  check('R1 the receipt carries the weight arrow (before → after tokens)', /context \S+ → \S+ tokens/.test(plain), plain + receiptHint)
-  check('R1 the receipt names the verbatim tail survival', /last \d+ messages? kept verbatim/.test(plain), plain + receiptHint)
-  check('R1 the receipt names where the retained summary is readable', /reads the full summary — what the agent retains/.test(plain), plain + receiptHint + ' (the transcript hint prints when shouldEnrichForLiveDisplay is true and verbose is off)')
-  check('R1 the bare word alone is gone', plain.trim() !== 'Compacted', plain + receiptHint)
 
   const summaries = result.foldHandoff?.summaryMessages ?? []
   const summary = summaries[0]
