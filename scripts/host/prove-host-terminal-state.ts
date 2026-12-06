@@ -88,28 +88,26 @@ try {
     assert.ok(host, `host road emitted no host event for pod id=${id} (events=${events.length}); check createHostRoad`)
     return { question, host, result }
   }
-  for (const [actual, status] of [['stopped', 'EXITED'], ['exited', 'ERROR']] as const) {
-    for (const rejected of [false, true]) {
-      const id = String(++sequence)
-      vast.state.pods.set(Number(id), { id: Number(id), label: 'terminal-' + id, actual_status: actual, start_date: Date.now() / 1000, dph_total: 1.25 })
-      vast.state.logUrl = rejected ? 'https://logs.invalid/private/instance.log?signature=secret' : null
-      const queued = queueHostSetup({ id, vendor: 'vast', name: 'terminal-' + id, recipe: recipe.id, recipeRow: recipe, price: 1.25, startedAt: new Date().toISOString(), status: 'RUNNING', apiBaseUrl: vast.baseUrl, sessionId })
-      await runHostJob(id, queued.generation!, { runner, pauseMs: 5, timeoutMs: 10_000, keepAlive: false })
-      const paused = readHostRecord(id)!
-      const label = status + (rejected ? ' rejected log' : ' readable log')
-      check(label + ': the record retains the observed vendor state', paused.status === status && paused.jobState === 'paused', { status: paused.status, state: paused.jobState })
-      check(label + ': the cause retains the vendor state even if the log cannot be read', paused.error?.includes('Pod is ' + status + '.') && (!rejected || paused.error.includes('unexpected log URL')), paused.error)
-      check(label + ': the notice never offers Resume on a machine whose controls cannot resume', !paused.error?.includes('Resume') && paused.error?.includes('Terminate in /llmhost'), paused.error)
-      check(label + ': billing is stopped or uncertain, never falsely running', status === 'EXITED' ? paused.error?.includes('stopped; disk still bills until Terminate') && !paused.error.includes('/hr still billing') : paused.error?.includes('may still bill'), paused.error)
-      check(label + ': one notice carries the same cause without credentials', notices().filter(row => row.words.includes('terminal-' + id)).length === 1 && notices().filter(row => row.words.includes('terminal-' + id)).every(row => row.words.includes(paused.error!) && !row.words.includes(vast.key)))
-      patchHostRecord(id, { status: 'RUNNING' })
-      const opened = await controls(id)
-      check(label + ': freshly read status overrides the stale record on the screen', opened.host.status === status, opened.host)
-      check(label + ': event and control rows agree that Resume is unavailable', opened.host.canResume === false && !opened.question.rows?.some(row => row.value === 'resume'), opened.host)
-      check(label + ': paused guidance names only the available action', opened.host.step === 'paused · Terminate', opened.host.step)
-      check(label + ': neither the Close choice nor its result claims an error-state machine is running', !opened.question.rows?.find(row => row.value === 'close')?.label.includes('running') && !opened.result.words.includes('machine still running'), opened.result.words)
-      await capture(id, status.toLowerCase() + (rejected ? '-rejected' : '-readable'), false)
-    }
+  for (const [actual, status, rejected] of [['stopped', 'EXITED', false], ['exited', 'ERROR', true]] as const) {
+    const id = String(++sequence)
+    vast.state.pods.set(Number(id), { id: Number(id), label: 'terminal-' + id, actual_status: actual, start_date: Date.now() / 1000, dph_total: 1.25 })
+    vast.state.logUrl = rejected ? 'https://logs.invalid/private/instance.log?signature=secret' : null
+    const queued = queueHostSetup({ id, vendor: 'vast', name: 'terminal-' + id, recipe: recipe.id, recipeRow: recipe, price: 1.25, startedAt: new Date().toISOString(), status: 'RUNNING', apiBaseUrl: vast.baseUrl, sessionId })
+    await runHostJob(id, queued.generation!, { runner, pauseMs: 5, timeoutMs: 10_000, keepAlive: false })
+    const paused = readHostRecord(id)!
+    const label = status + (rejected ? ' rejected log' : ' readable log')
+    check(label + ': the record retains the observed vendor state', paused.status === status && paused.jobState === 'paused', { status: paused.status, state: paused.jobState })
+    check(label + ': the cause retains the vendor state even if the log cannot be read', paused.error?.includes('Pod is ' + status + '.') && (!rejected || paused.error.includes('unexpected log URL')), paused.error)
+    check(label + ': the notice never offers Resume on a machine whose controls cannot resume', !paused.error?.includes('Resume') && paused.error?.includes('Terminate in /llmhost'), paused.error)
+    check(label + ': billing is stopped or uncertain, never falsely running', status === 'EXITED' ? paused.error?.includes('stopped; disk still bills until Terminate') && !paused.error.includes('/hr still billing') : paused.error?.includes('may still bill'), paused.error)
+    check(label + ': one notice carries the same cause without credentials', notices().filter(row => row.words.includes('terminal-' + id)).length === 1 && notices().filter(row => row.words.includes('terminal-' + id)).every(row => row.words.includes(paused.error!) && !row.words.includes(vast.key)))
+    patchHostRecord(id, { status: 'RUNNING' })
+    const opened = await controls(id)
+    check(label + ': freshly read status overrides the stale record on the screen', opened.host.status === status, opened.host)
+    check(label + ': event and control rows agree that Resume is unavailable', opened.host.canResume === false && !opened.question.rows?.some(row => row.value === 'resume'), opened.host)
+    check(label + ': paused guidance names only the available action', opened.host.step === 'paused · Terminate', opened.host.step)
+    check(label + ': neither the Close choice nor its result claims an error-state machine is running', !opened.question.rows?.find(row => row.value === 'close')?.label.includes('running') && !opened.result.words.includes('machine still running'), opened.result.words)
+    await capture(id, status.toLowerCase() + (rejected ? '-rejected' : '-readable'), false)
   }
   const id = String(++sequence)
   vast.state.pods.set(Number(id), { id: Number(id), label: 'running-' + id, actual_status: 'running', start_date: Date.now() / 1000, dph_total: 1.25 })

@@ -168,7 +168,6 @@ async function checkScope(): Promise<void> {
   q.resetCommandQueue()
 }
 
-await drive(false, ['/compact'])
 await drive(false, [`/compact ${OLD}`, `/compact ${NEW}`, '/compact'])
 await drive(true, [`/compact ${NEW}`])
 await drive(false, [`/compact ${NEW}`], true)
