@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync, appendFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { isInside } from '../lib/platformPath.ts'
@@ -13,7 +13,7 @@ const SCRATCH = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), 'keel-ledg
 const OUTBOX = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), 'keel-ledger-out-')))
 
 const LEDGER_FAIL_HINT =
-  'change scripts/gate/ledger.ts (the record and check commands, findVerdict, rowFromVerdict, computeCodeTree, the exclusion lists and RELEASE_STAMPS); for the release bind change readLedgerRows in scripts/release/verifyReceiptBind.mjs'
+  'change scripts/gate/ledger.ts (the record, check and carry commands, findVerdict, carryVerdict, rowFromVerdict, computeCodeTree, the exclusion lists and RELEASE_STAMPS); which rows answer for a whole tree is answersWholeTree in scripts/gate/wholeVerdict.mjs, read by findVerdict, readLedgerRows in scripts/release/verifyReceiptBind.mjs and ledgerGreenTrees in scripts/verify/fast.ts; what a mend reaches is planReading in scripts/verify/planReading.ts'
 
 let failures = 0
 function check(label: string, cond: boolean, detail = ''): void {
@@ -367,28 +367,101 @@ section('§11 — a verdict on the fold carries across the release commit, a res
 }
 
 
-section('§12 — a whole-tree verdict carries across a mend to the suites the moved files reach; a suites row never answers alone')
+section('§12 — a whole-tree verdict carries across a mend only to what the planner says the mend reaches; a suites row answers for nothing else')
 {
-  write('scripts/alpha/run-all.sh', '#!/usr/bin/env bash\n# gate-class: pure\n# gate-watch: src/alpha/**\n')
-  write('scripts/beta/run-all.sh', '#!/usr/bin/env bash\n# gate-class: pure\n# gate-watch: src/beta/**\n')
+  const ledgerPath = join(SCRATCH, 'scripts/gate/gate-ledger.jsonl')
+  const runner = (watch: string): string => `#!/usr/bin/env bash\n# gate-class: pure\n# gate-watch: ${watch}\nfor f in "$(dirname "$0")"/prove-*.ts; do bun run "$f"; done\n`
+  const reason = (out: string): string => out.trim().replace(/ · codeTree \w+$/, '')
+  const owes = (out: string, ...suites: string[]): boolean => /read on this tree: (.+)$/.exec(reason(out))?.[1] === suites.join(' ')
+  const whole = (commit: string, runId: string, ...extra: string[]): void => {
+    ledger('record', '--kind', 'hosted', '--verdict', verdictFile(commit, { scope: 'release', pass: ['alpha', 'beta', 'gamma', 'identity'].filter(suite => existsSync(join(SCRATCH, 'scripts', suite))) }), '--run-id', runId, ...extra)
+  }
+  const suitesRow = (commit: string, pass: string[], runId: string, ...extra: string[]): void => {
+    ledger('record', '--kind', 'hosted', '--verdict', verdictFile(commit, { scope: 'suites', pass }), '--run-id', runId, ...extra)
+  }
+  const oauth = (asOf: string, version: string): string =>
+    `export const ANTHROPIC_CLIENT_CONTRACT_VERSION = '${version}'\nexport const ANTHROPIC_CLIENT_CONTRACT_AS_OF = '${asOf}'\n`
+
+  write('scripts/alpha/run-all.sh', runner('src/alpha/**'))
+  write('scripts/alpha/prove-a.ts', "import { helper } from '../../src/shared/helper.ts'\nconsole.log(helper)\n")
+  write('scripts/beta/run-all.sh', runner('src/beta/** src/models/**'))
+  write('scripts/beta/prove-b.ts', 'console.log(2)\n')
+  write('scripts/gamma/run-all.sh', runner('src/gamma/**'))
+  write('scripts/gamma/prove-g.ts', 'console.log(3)\n')
   write('src/alpha/one.ts', 'export const one = 1\n')
   write('src/beta/two.ts', 'export const two = 2\n')
+  write('src/gamma/three.ts', 'export const three = 3\n')
+  write('src/shared/helper.ts', 'export const helper = 1\n')
+  write('scripts/gate/duration-seed.tsv', 'alpha\t10\nbeta\t20\ngamma\t900\nidentity\t5\n')
   const fold = commitAll('§12 fold')
-  ledger('record', '--kind', 'hosted', '--verdict', verdictFile(fold, { scope: 'release' }), '--run-id', '1201')
+  whole(fold, '1201')
+
   write('src/alpha/one.ts', 'export const one = 11\n')
-  const mend = commitAll('§12 mend in alpha')
+  const mend = commitAll('§12 a mend in alpha')
   const owed = ledger('carry')
-  check('a mend one suite watches is not carried until that suite is read on the new tree, and the refusal names that suite alone', owed.code === 1 && /read on this tree: alpha$/m.test(owed.out.replace(/ · codeTree \w+/, '')), owed.out.trim())
-  check('the exact check refuses the mended tree', ledger('check', '--kind', 'hosted').code === 1)
-  ledger('record', '--kind', 'hosted', '--verdict', verdictFile(mend, { scope: 'suites', pass: ['alpha'], durations: { alpha: 3 } }), '--run-id', '1202')
+  check('a mend one suite watches does not carry until that suite is read on the new tree, and the refusal names that suite alone', owed.code === 1 && owes(owed.out, 'alpha'), owed.out.trim())
+  suitesRow(mend, ['alpha'], '1202')
   const carried = ledger('carry')
-  check("with alpha read on the new tree the fold's verdict carries, and the answer names the run that read it", carried.code === 0 && /alpha \(1202\)/.test(carried.out), carried.out.trim())
-  const alone = ledger('check', '--kind', 'hosted')
-  check('a suites row never answers the exact check for the whole tree', alone.code === 1, alone.out.trim())
+  check("with alpha read on the new tree the fold's verdict carries, and the answer names the run that read it", carried.code === 0 && carried.out.includes('alpha (1202)'), carried.out.trim())
+
+  check('the exact check never takes a suites row for the whole tree', ledger('check', '--kind', 'hosted').code === 1)
+  const bind = (await import('../release/verifyReceiptBind.mjs')) as { readLedgerRows: (t: string) => Array<{ runId?: string | null }> }
+  const bound = bind.readLedgerRows(readFileSync(ledgerPath, 'utf8'))
+  check('the release bind never takes a suites row', bound.some(r => r.runId === '1201') && !bound.some(r => r.runId === '1202'), bound.map(r => r.runId).join(','))
+  const fast = spawnSync(BUN, ['run', join(REPO, 'scripts/verify/fast.ts'), '--plan'], { cwd: SCRATCH, encoding: 'utf8', env: { ...process.env, MERCURY_SLICE_ROOT: SCRATCH, MERCURY_SLICE_NO_CI: '1' } })
+  const anchored = /base: last full-green tree \(gate ledger \(hosted\)\) ([0-9a-f]{12})/.exec(fast.stdout ?? '')?.[1]
+  check(
+    'the slice planner never anchors on a suites row',
+    fast.status === 0 && anchored === g('rev-parse', `${fold}^{tree}`).slice(0, 12),
+    `${(fast.stdout ?? '').split('\n').find(line => line.includes('base:'))?.trim() ?? 'no base line'}${fast.stderr ? ` · ${fast.stderr.trim().split('\n')[0]}` : ''}`,
+  )
+
+  write('src/shared/helper.ts', 'export const helper = 2\n')
+  const helper = commitAll('§12 a mend in a helper no watch line names')
+  const edge = ledger('carry')
+  check('a moved helper that a member imports and no watch line names owes the suite whose member imports it', edge.code === 1 && owes(edge.out, 'alpha'), edge.out.trim())
+  suitesRow(helper, ['alpha'], '1203')
+
+  write('src/models/sign-in/oauth/oauth.ts', oauth('2026-12-08', '2.1.336'))
+  commitAll('§12 a restamp')
+  const restamp = ledger('carry')
+  check('a restamp moves nothing: the verdict carries with the suites already read', restamp.code === 0 && restamp.out.includes('alpha (1203)'), restamp.out.trim())
+  write('src/models/sign-in/oauth/oauth.ts', oauth('2026-12-08', '2.1.337'))
+  commitAll('§12 a change beside the stamp')
+  const beside = ledger('carry')
+  check('a change in a stamped file beyond its stamp moves the file and owes the suite that watches it', beside.code === 1 && owes(beside.out, 'alpha', 'beta'), beside.out.trim())
+
+  write('scripts/identity/run-all.sh', runner('src/identity/**'))
+  write('scripts/identity/prove-i.ts', 'console.log(4)\n')
+  const joined = commitAll('§12 a whole-tree ratchet joins')
+  whole(joined, '1210')
+  write('src/alpha/one.ts', 'export const one = 12\n')
+  const third = commitAll('§12 a mend after the ratchet joined')
+  suitesRow(third, ['alpha'], '1211')
+  const ratchet = ledger('carry')
+  check('a whole-tree ratchet is owed by every mend, though no moved file is its own', ratchet.code === 1 && owes(ratchet.out, 'identity'), ratchet.out.trim())
+  suitesRow(third, ['identity'], '1212')
+  const both = ledger('carry')
+  check('with the ratchet read too the verdict carries', both.code === 0 && both.out.includes('alpha (1211)') && both.out.includes('identity (1212)'), both.out.trim())
+
+  write('src/alpha/one.ts', 'export const one = 13\n')
+  const fourth = commitAll('§12 a mend read off the pinned toolchain')
+  suitesRow(fourth, ['alpha', 'identity'], '1220', '--toolchain', 'v0.0.1/0.0.1')
+  const offPin = ledger('carry')
+  check('a suites row run off the pinned toolchain reads nothing for the carry', offPin.code === 1 && owes(offPin.out, 'alpha', 'identity'), offPin.out.trim())
+  whole(fourth, '1221', '--toolchain', 'v0.0.1/0.0.1')
+  const offBase = ledger('carry')
+  check('a whole-tree verdict run off the pinned toolchain is never the base of a carry', offBase.code === 1 && reason(offBase.out).includes('(run 1210)'), offBase.out.trim())
+
+  g('mv', 'src/beta/two.ts', 'src/alpha/two.ts')
+  commitAll('§12 a file moves from beta to alpha')
+  const renamed = ledger('carry')
+  check('a renamed file owes the suites of both its paths', renamed.code === 1 && owes(renamed.out, 'alpha', 'beta', 'identity'), renamed.out.trim())
+
   write('src/unwatched.ts', 'export const z = 0\n')
   commitAll('§12 a file no suite watches')
   const unclaimed = ledger('carry')
-  check('a moved file no suite watches is not carried, and the refusal names it', unclaimed.code === 1 && unclaimed.out.includes('src/unwatched.ts'), unclaimed.out.trim())
+  check('a moved file no suite watches sends the whole tree to be read, and the refusal names it', unclaimed.code === 1 && unclaimed.out.includes('src/unwatched.ts'), unclaimed.out.trim())
 }
 
 console.log(
