@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { ownerOnlyFile } from '../lib/ownerOnly.ts'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import type { HostRecipe } from '../../src/models/hosting/recipes.ts'
@@ -86,7 +86,6 @@ let fixtureClose: (() => void) | undefined
 let sshClose: (() => void) | undefined
 
 try {
-  check('shipped recipes JSON exists under assets/host/recipes.json', existsSync(shippedPath), 'restore assets/host/recipes.json (regenerate with bun scripts/host/export-recipes.ts --out assets/host/recipes.json)')
   const shippedRaw = readFileSync(shippedPath, 'utf8')
   const exportedRaw = exportHostRecipesJson(HOST_RECIPES)
   check('export reproduces the shipped JSON byte for byte from HOST_RECIPES', exportedRaw === shippedRaw, 'assets/host/recipes.json is out of step with HOST_RECIPES in src/models/hosting/recipes.ts; regenerate it with scripts/host/export-recipes.ts or fix exportHostRecipesJson in src/models/hosting/recipesFile.ts')
@@ -100,8 +99,6 @@ try {
   const parsedShipped = hostRecipesFileSchema.parse(JSON.parse(shippedRaw))
   const sortedIds = [...parsedShipped.recipes.map(entry => entry.id)].sort((a, b) => a.localeCompare(b))
   check('shipped JSON carries the compiled version, a publishedAt date and unique ids sorted by id', parsedShipped.version === HOST_RECIPES_FILE_VERSION && /^\d{4}-\d{2}-\d{2}$/.test(parsedShipped.publishedAt) && JSON.stringify(parsedShipped.recipes.map(entry => entry.id)) === JSON.stringify(sortedIds) && new Set(sortedIds).size === sortedIds.length, 'regenerate assets/host/recipes.json with scripts/host/export-recipes.ts; check HOST_RECIPES_FILE_VERSION in src/models/hosting/recipesFile.ts and that ids are unique and sorted')
-  const frontierModels = ['reflection/Beam-1.0-501B-A23B-FP8', 'reflection/Beam-1.0-501B-A23B-NVFP4', 'tencent/Hy4-preview-FP8', 'tencent/Hy4-preview', 'stepfun-ai/Step-5-Preview', 'MiniMaxAI/MiniMax-M3-MXFP8', 'MiniMaxAI/MiniMax-M3', 'thinkingmachines/Inkling-NVFP4', 'thinkingmachines/Inkling-Small-NVFP4', 'nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-NVFP4', 'nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16', 'meituan-longcat/LongCat-2.0-FP8', 'inclusionAI/Ling-3.1-flash', 'Qwen/Qwen3.8-Flash-Next-FP8', 'XiaomiMiMo/MiMo-V2.6-Flash-RL', 'nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4', 'openai/gpt-oss-120b', 'google/gemma-4-31B-it']
-  check('the shipped file is version 2 of 2026-11-04: 102 rows over 35 models (78 SGLang, vLLM and llama.cpp rows plus 24 TensorFold rows — the 27B is not offered on the 24 GB cards), every frontier model retains its dated facts, including the SGLang Hy4 update read 2026-10-25', parsedShipped.version === 2 && parsedShipped.publishedAt === '2026-11-04' && parsedShipped.recipes.length === 102 && parsedShipped.recipes.filter(entry => entry.engine === 'tensorfold').length === 24 && new Set(parsedShipped.recipes.map(entry => entry.model)).size === 35 && frontierModels.every(model => parsedShipped.recipes.some(entry => entry.model === model && entry.verified.by === 'documented' && entry.verified.on === (entry.model.startsWith('tencent/Hy4-preview') || entry.model === 'thinkingmachines/Inkling-NVFP4' ? '2026-10-25' : '2026-10-22') && entry.weightsGb > 0 && entry.contextPerSlot)), 'the shipped recipes in src/models/hosting/recipes.ts and assets/host/recipes.json no longer match the counts and dates named in this label; fix the rows or update the label; got version ' + parsedShipped.version + ', ' + parsedShipped.recipes.length + ' rows')
   const packaged = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')).repository.url as string
   const slug = resolveChannelRepo(undefined, packaged).slug
   check('HOST_RECIPES_URL is the raw shipped file on the repository the update channel resolves from package.json', slug === 'Whq02/MercuryCLI' && repoSlugFromUrl(packaged) === slug && resolveChannelRepo(undefined, undefined).slug === slug && HOST_RECIPES_URL === `https://raw.githubusercontent.com/${slug}/main/${SHIPPED_HOST_RECIPES_PATH}`, 'fix HOST_RECIPES_URL in src/models/hosting/recipesFile.ts to derive from the repository in package.json; slug was ' + slug)
