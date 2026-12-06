@@ -75,7 +75,7 @@ try {
     const context: any = { abortController: new AbortController(), getAppState: () => state, setAppState: () => {}, messages, readFileState: new Map(), options: { tools: [], commands: [], mcpClients: [], engineModel: 'claude-sonnet-5-5', maxThinkingTokens: 0, thinkingConfig: { type: 'adaptive' }, isNonInteractiveSession: true, agentDefinitions: { activeAgents: [] } } }
     let result: Awaited<ReturnType<typeof foldConversation>> | undefined
     try { result = await foldConversation(messages, context, { systemPrompt: ['Synthetic summary validation proof.'] } as never, false) } catch {}
-    check('a fresh attempt accepts a substantive summary without imposing a format', result?.summaryMessages.length === 1, text, 'the summary validation in src/engine/compaction/fold/summaryCheck.ts rejected a substantive summary; it must accept any non-refusal, non-empty text')
+    check('a fresh attempt accepts a substantive summary without imposing a format', result?.summaryMessages[0]?.isCompactSummary === true, text, 'the summary validation in src/engine/compaction/fold/summaryCheck.ts rejected a substantive summary; it must accept any non-refusal, non-empty text')
   }
 } finally {
   await fixture.close()

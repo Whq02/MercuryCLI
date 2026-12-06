@@ -19,7 +19,7 @@ const ANSWER = 'Soft rain taps the roof.'
 const ASKED = 650
 const NEXT = /Read\(offset: (\d+), limit: (\d+)\) continues from there/
 const row = (file: string, n: number): string => `${file} row ${n}: the station keeps its notes tidy and its checks green all year round`
-const SUMMARY = ['<summary>', '1. Operator Intent: read the notes and say five words about rain.', '2. Technical Ground: a folder of notes.', '3. Files and Code Touched: the notes were read.', '4. Errors and Corrections: none.', '5. Problems Worked: none.', '6. Operator Messages: the one ask.', '7. Open Work: the five words.', '8. Where Work Stands: the notes were read; the answer is owed.', '9. Next Move (optional): answer.', '10. Agents in flight: none.', '</summary>'].join('\n')
+const SUMMARY = ['<summary>', '1. Operator Intent: read the notes and say five words about rain.', '2. Technical Ground: a folder of notes.', '3. Files and Code Touched: the notes were read.', '4. Corrections in Force: none.', '5. Problems Worked: none.', '6. Open Work: the five words.', '7. Where Work Stands: the notes were read; the answer is owed.', '8. Next Move (optional): answer.', '9. Agents in flight: none.', '</summary>'].join('\n')
 
 type Call = { name: string; args: Record<string, unknown> }
 type Step = { reads: number; fresh: string[]; all: string[]; project: string }

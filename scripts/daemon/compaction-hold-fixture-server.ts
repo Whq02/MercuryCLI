@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { appendFileSync } from 'node:fs'
-import { BLOCK_HEADER, BLOCK_MARK, SUMMARY_HEADER, SUMMARY_MARK, TOOL_RESULT_MARK, WATCHED_WORDS } from './compaction-hold-fixture-words.ts'
+import { SUMMARY_HEADER, SUMMARY_MARK, TOOL_RESULT_MARK, WATCHED_WORDS } from './compaction-hold-fixture-words.ts'
 
 const captureFile = process.argv[2]
 if (!captureFile) {
@@ -18,7 +18,7 @@ const FOLD_DELTAS = [
   '<analysis>the walk</analysis>',
   '<summary>1. Operator Intent: ',
   'the operator said hello. ',
-  '2. Technical Ground: none. 3. Files and Code Touched: none. 4. Errors and Corrections: none. 5. Problems Worked: none. 6. Operator Messages: hello. 7. Open Work: none. 8. Where Work Stands: idle. 9. Next Move (optional): none. 10. Agents in flight: none.',
+  '2. Technical Ground: none. 3. Files and Code Touched: none. 4. Corrections in Force: none. 5. Problems Worked: none. 6. Open Work: none. 7. Where Work Stands: idle. 8. Next Move (optional): none. 9. Agents in flight: none.',
   '</summary>',
 ]
 
@@ -29,9 +29,7 @@ function record(entry: Record<string, unknown>): void {
 type Part = { type?: string; text?: unknown }
 type Item = { role?: string; content?: unknown }
 const isReminder = (text: string): boolean => text.trimStart().startsWith('<system-reminder>')
-const isBlockText = (text: string): boolean => text.trimStart().startsWith(BLOCK_HEADER)
 const isSummaryText = (text: string): boolean => text.trimStart().startsWith(SUMMARY_HEADER)
-const isBlockPart = (part: Part): boolean => typeof part.text === 'string' && isBlockText(part.text)
 function partsOf(content: unknown): Part[] {
   if (typeof content === 'string') return [{ type: 'text', text: content }]
   return Array.isArray(content) ? (content as Part[]) : []
@@ -42,12 +40,7 @@ function textsOf(content: unknown): string[] {
     .filter((text): text is string => typeof text === 'string' && !isReminder(text))
 }
 function textOf(content: unknown): string {
-  return textsOf(content)
-    .filter(text => !isBlockText(text))
-    .join('\n')
-}
-function withoutBlock(item: Item): Item {
-  return { ...item, content: partsOf(item.content).filter(part => !isBlockPart(part)) }
+  return textsOf(content).join('\n')
 }
 function itemsOf(body: Record<string, unknown>): Item[] {
   return Array.isArray(body.messages) ? (body.messages as Item[]) : []
@@ -61,20 +54,14 @@ function lastAskOf(body: Record<string, unknown>): string {
 }
 function lastUserRawOf(body: Record<string, unknown>): string {
   const last = [...itemsOf(body)].reverse().find(m => m.role === 'user')
-  return last === undefined ? '' : JSON.stringify(withoutBlock(last))
-}
-function blockTextOf(body: Record<string, unknown>): string {
-  return userItemsOf(body)
-    .flatMap(m => textsOf(m.content))
-    .filter(isBlockText)
-    .join('\n')
+  return last === undefined ? '' : JSON.stringify(last)
 }
 function partsOfRequest(body: Record<string, unknown>): string[] {
   const out: string[] = []
   for (const item of userItemsOf(body)) {
     for (const part of partsOf(item.content)) {
       if (part.type === 'tool_result') out.push(TOOL_RESULT_MARK)
-      else if (typeof part.text === 'string' && !isReminder(part.text)) out.push(isBlockText(part.text) ? BLOCK_MARK : isSummaryText(part.text) ? SUMMARY_MARK : part.text.trim().slice(0, 64))
+      else if (typeof part.text === 'string' && !isReminder(part.text)) out.push(isSummaryText(part.text) ? SUMMARY_MARK : part.text.trim().slice(0, 64))
     }
   }
   return out
@@ -88,9 +75,9 @@ function orderOfWords(raw: string): string[] {
     .sort((a, b) => a.at - b.at)
     .map(x => x.w)
 }
-function twiceOutsideBlock(body: Record<string, unknown>): string[] {
-  const outside = JSON.stringify(userItemsOf(body).map(withoutBlock))
-  return WATCHED_WORDS.filter(w => outside.indexOf(w) >= 0 && outside.indexOf(w) !== outside.lastIndexOf(w))
+function twiceIn(body: Record<string, unknown>): string[] {
+  const said = JSON.stringify(userItemsOf(body))
+  return WATCHED_WORDS.filter(w => said.indexOf(w) >= 0 && said.indexOf(w) !== said.lastIndexOf(w))
 }
 
 let calls = 0
@@ -131,11 +118,10 @@ const server = createServer((req: IncomingMessage, res: ServerResponse) => {
       kind: fold ? 'fold' : toolTurn ? 'tool-turn' : 'anthropic',
       n,
       ask: ask.slice(0, 80),
-      order: orderOfWords(JSON.stringify(itemsOf(body).map(withoutBlock))),
+      order: orderOfWords(JSON.stringify(itemsOf(body))),
       last: orderOfWords(lastUserRawOf(body)),
-      block: orderOfWords(blockTextOf(body)),
       parts: partsOfRequest(body),
-      twice: twiceOutsideBlock(body),
+      twice: twiceIn(body),
       tools,
       at: Date.now(),
     })

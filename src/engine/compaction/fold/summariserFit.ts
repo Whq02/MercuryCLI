@@ -130,6 +130,12 @@ async function foldOldestIntoParts(
     const head = groups.slice(0, take).flat()
     const working = workingOf(head)
     if (working.length === 0) return current
+    if (budgetTokens > SUMMARISER_BUDGET_FLOOR_TOKENS && measure(working) > budgetTokens) {
+      const parts = await foldAllAsText(head, cacheSafeParams, promptText, context, ladder)
+      if (parts === null) return current
+      current = [...parts, ...groups.slice(take).flat()]
+      continue
+    }
     const partResponse = await summarizeWithPtlRetry(working, cacheSafeParams, promptText, context, ladder)
     const capsule = partCapsule(validateSummary(partResponse, false))
     current = [...head.filter(isFoldCapsuleMessage), capsule, ...groups.slice(take).flat()]

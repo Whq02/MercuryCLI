@@ -2,6 +2,7 @@ import type { ContentBlockParam } from './wire.js'
 import {
   COMMAND_ARGS_TAG,
   COMMAND_NAME_TAG,
+  MONITOR_BLOCK_OPENING,
 } from './messageTags.js'
 import { NO_CONTENT_MESSAGE } from './noContentMessage.js'
 import type {
@@ -185,7 +186,6 @@ Before ending your turn, account for this message: address it, incorporate it in
 
 const BACKGROUND_COMMAND_SUMMARY = 'Background command '
 const MISSION_COMPLETED_SUMMARY = 'Mission completed:'
-const MONITOR_BLOCK_OPENING = '<monitor task='
 const TASK_NOTICE_OPENING = '<task-notification>'
 const RUNTIME_NOTICE_HEAD = 'Mercury runtime notice:'
 

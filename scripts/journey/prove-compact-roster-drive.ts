@@ -136,13 +136,12 @@ const SUMMARY_TEXT = [
   `1. Operator Intent: ${SUMMARY_MARK} — launch the survey.`,
   '2. Technical Ground: the loopback fixture.',
   '3. Files and Code Touched: none.',
-  '4. Errors and Corrections: none.',
+  '4. Corrections in Force: none.',
   '5. Problems Worked: none.',
-  `6. Operator Messages: "${ASK}".`,
-  '7. Open Work: the survey.',
-  '8. Where Work Stands: the launches landed.',
-  '9. Next Move (optional): wait for the agents.',
-  `10. Agents in flight: the sub-agents ${LONG_DESCRIPTION} and ${PLAIN_DESCRIPTION}.`,
+  '6. Open Work: the survey.',
+  '7. Where Work Stands: the launches landed.',
+  '8. Next Move (optional): wait for the agents.',
+  `9. Agents in flight: the sub-agents ${LONG_DESCRIPTION} and ${PLAIN_DESCRIPTION}.`,
   '</summary>',
 ].join('\n')
 
@@ -397,7 +396,7 @@ if (cap !== null) {
 
   console.log('\n— H1 the summariser asks for the agents in flight —')
   const promptText = summary?.lastUserText ?? ''
-  check('ten numbered sections, the tenth Agents in flight, with its laws', promptText.includes('these ten numbered sections') && /10\. Agents in flight/.test(promptText) && /never re-spawned/.test(promptText), 'what to change: the compact summary prompt in src/engine/compaction/summariserPrompt.ts must ask for ten numbered sections, the tenth Agents in flight, with its never re-spawned law')
+  check('a numbered section Agents in flight, with its laws', /\d+\. Agents in flight: every agent still running or owed a result at the turnover/.test(promptText) && /never re-spawned/.test(promptText), 'what to change: the compact summary prompt in src/engine/compaction/summariserPrompt.ts (SUMMARY_SECTIONS) must ask for the numbered section Agents in flight, with its never re-spawned law')
 
   console.log('\n— H2 the post-fold request carries ONE roster —')
   const postText = post !== undefined ? userTextsOf(itemsOf(post.body)).join('\n') : ''

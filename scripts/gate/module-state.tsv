@@ -731,6 +731,7 @@ src/engine/compaction/pruneProtections.ts	PROTECTED_TOOL_NAMES	process	module	Lo
 src/engine/compaction/pruneProtections.ts	SKILL_PATH_MARKS	process	module	Load-time list with no local writer
 src/engine/compaction/sessionNotesFold.ts	DEFAULT_SESSION_NOTES_FOLD_CONFIG	process	module	Load-time table with no local writer
 src/engine/compaction/sessionNotesFold.ts	config	process	module	never-mutated module default config object (declared let with zero writes)
+src/engine/compaction/summariserPrompt.ts	SUMMARY_SECTIONS	process	module	load-time data; no local writer
 src/engine/compaction/summariserPrompt.ts	SUMMARY_SECTION_TITLES	process	module	Load-time list with no local writer
 src/engine/compaction/windowHold.ts	holds	owner	store	agent/session level; OwnerScopedStore chosen-window-hold (registered); cap 64, an owner that is held or told is kept past the cap, ends on disposeOwner/shutdown
 src/engine/connector/daemon/facts.ts	BOTH_SWITCHES_ON	process	module	Derived collection initialized at load
@@ -2786,6 +2787,7 @@ src/models/sign-in/slot/gitlab-duo/signIn.ts	signIn	process	module	load-time dat
 src/models/sign-in/slot/google-vertex/signIn.ts	EXPRESS_SEEDS	process	module	load-time data; no local writer
 src/models/sign-in/slot/google-vertex/signIn.ts	GEMINI_4_EFFORTS	process	module	load-time data; no local writer
 src/models/sign-in/slot/google-vertex/signIn.ts	LOCATION_NAMES	process	module	load-time data; no local writer
+src/models/sign-in/slot/google-vertex/signIn.ts	MULTI_REGIONS	process	module	load-time lookup; no local writer
 src/models/sign-in/slot/google-vertex/signIn.ts	PROJECT_NAMES	process	module	load-time data; no local writer
 src/models/sign-in/slot/google-vertex/signIn.ts	PROJECT_SEEDS	process	module	load-time data; no local writer
 src/models/sign-in/slot/google-vertex/signIn.ts	TOKEN_NAMES	process	module	load-time data; no local writer
@@ -4311,6 +4313,7 @@ src/screen/concourse-model/olderChats.ts	olderFactCache	process	module	bounded c
 src/screen/concourse-model/sessionTitle.ts	TITLE_OUTPUT_FORMAT	process	module	Load-time table with no local writer
 src/screen/concourse-model/sessionTitle.ts	TITLE_RESPONSE_SCHEMA	process	module	module definition evaluated once
 src/screen/concourse-model/sessionTitle.ts	TITLE_SYSTEM_PROMPT	process	module	Load-time list with no local writer
+src/screen/concourse-model/sessionTitleMint.ts	localAsk	process	module	foreground TUI the title mint's one ask to the seat's own local server in flight, closed by a turn's start or by /exit
 src/screen/concourse-model/sessionWarmth.ts	entering	process	module	foreground TUI currently entering session header for warmth overlay
 src/screen/concourse-model/sessionWarmth.ts	listeners	process	module	foreground TUI warmth store subscriber Set
 src/screen/concourse-model/sessionWarmth.ts	slices	process	module	foreground TUI session-switching warmth preview cache, bounded LRU 8 sessions

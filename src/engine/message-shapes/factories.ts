@@ -21,6 +21,7 @@ export function createUserMessage(input: {
   isVisibleInTranscriptOnly?: true
   isVirtual?: true
   isCompactSummary?: true
+  isTurnAsk?: true
   toolUseResult?: unknown
   mcpMeta?: { _meta?: Record<string, unknown>; structuredContent?: Record<string, unknown> }
   uuid?: UUID | string
@@ -35,7 +36,7 @@ export function createUserMessage(input: {
 }): UserMessage {
   const identity = MESSAGE_STAMPER.mint({ uuid: input.uuid, timestamp: input.timestamp })
   return {
-    ...fields(input, ['isMeta', 'isVisibleInTranscriptOnly', 'isVirtual', 'isCompactSummary', 'summarizeMetadata', 'toolUseResult', 'mcpMeta', 'imagePasteIds', 'sourceToolAssistantUUID', 'permissionMode', 'origin', 'queued']),
+    ...fields(input, ['isMeta', 'isVisibleInTranscriptOnly', 'isVirtual', 'isCompactSummary', 'isTurnAsk', 'summarizeMetadata', 'toolUseResult', 'mcpMeta', 'imagePasteIds', 'sourceToolAssistantUUID', 'permissionMode', 'origin', 'queued']),
     type: 'user',
     message: { role: 'user', content: input.content || NO_CONTENT_MESSAGE },
     uuid: identity.uuid,

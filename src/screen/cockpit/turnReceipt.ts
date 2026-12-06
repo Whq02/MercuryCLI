@@ -72,7 +72,7 @@ export function otherToolsLine(c: TurnReceiptCounts): string | null {
   return rest > 0 ? `${shown.join(' · ')} · +${rest} more tools` : shown.join(' · ')
 }
 
-function isReplyRow(m: LooseMessage, closing = false): boolean {
+export function isReplyRow(m: LooseMessage, closing = false): boolean {
   if (m.type !== 'assistant' || m.isApiErrorMessage === true) return false
   const blocks = contentBlocks(m)
   const stop = m.message?.stop_reason

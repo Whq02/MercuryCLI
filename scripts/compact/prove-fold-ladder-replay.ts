@@ -222,7 +222,7 @@ section('F2 the recorded transcript itself when the box carries it (MERCURY_COMP
   }
 }
 
-section('F3 the landed fold is a usable context: boundary, operator messages, summary, kept tail')
+section('F3 the landed fold is a usable context: boundary, summary, kept tail')
 {
   const messages = messagesFromShape(shape.rows)
   anchorGauge(messages)
@@ -240,8 +240,7 @@ section('F3 the landed fold is a usable context: boundary, operator messages, su
   const post = run === null ? [] : buildPostFoldMessages(run)
   const kinds = post.map(row => (row.type === 'system' ? `system:${(row as { subtype?: string }).subtype ?? ''}` : row.type === 'attachment' ? `attachment:${(row as { attachment: { type: string } }).attachment.type}` : row.type))
   check('the post-fold context opens on the compact boundary', kinds[0] === 'system:compact_boundary', `${kinds.slice(0, 4).join(' · ')} — buildPostCompactMessages in src/engine/compaction/fold/foldResult.ts must put the compact boundary first`)
-  check('the operator messages block rides verbatim', kinds.includes('attachment:compact_operator_messages'), `${kinds.join(' · ').slice(0, 300)} — buildPostCompactMessages in src/engine/compaction/fold/foldResult.ts must carry the operator messages attachment`)
-  check('the summary row follows and carries the model\'s prose', post.some(row => row.type === 'user' && (row as { isCompactSummary?: boolean }).isCompactSummary === true && String((row as { message: { content: unknown } }).message.content).includes('Where Work Stands')), 'no summary row with isCompactSummary carries the model prose; check buildPostCompactMessages in src/engine/compaction/fold/foldResult.ts and the summary row built in src/engine/compaction/foldConversation.ts')
+  check('the summary row follows it directly and carries the model\'s prose', post[1]?.type === 'user' && (post[1] as { isCompactSummary?: boolean }).isCompactSummary === true && String((post[1] as { message: { content: unknown } }).message.content).includes('Where Work Stands'), `${kinds.slice(0, 4).join(' · ')} — the row after the boundary must be the summary row carrying the model prose; check buildPostFoldMessages in src/engine/compaction/fold/foldResult.ts and the summary row built in src/engine/compaction/foldConversation.ts`)
   const kept = run?.messagesToKeep ?? []
   const keptLast = kept.at(-1)
   check('the kept tail follows the summary and closes on a tool result', kept.length > 0 && keptLast?.type === 'user' && post.indexOf(keptLast) > post.findIndex(row => row.type === 'user' && (row as { isCompactSummary?: boolean }).isCompactSummary === true), `${kept.length} kept · last ${keptLast?.type} — the kept tail must come after the summary row and end on a tool result; check buildPostCompactMessages in src/engine/compaction/fold/foldResult.ts`)

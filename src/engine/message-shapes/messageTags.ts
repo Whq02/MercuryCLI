@@ -42,6 +42,7 @@ export const TERMINAL_OUTPUT_TAGS = [
 export const TICK_TAG = 'tick'
 
 export const TASK_NOTIFICATION_TAG = 'task-notification'
+export const MONITOR_BLOCK_OPENING = '<monitor task='
 export const TASK_ID_TAG = 'task-id'
 export const TOOL_USE_ID_TAG = 'tool-use-id'
 export const OUTPUT_FILE_TAG = 'output-file'

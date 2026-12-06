@@ -113,7 +113,7 @@ try {
   const plain = await scene('plain', TWO_FOLDS)
   const first = plain.get('after the first fold')!
   const second = plain.get('after the second fold')!
-  check('control: after the first fold the kept part begins with a reply, and no loaded row is its prompt', first.now.loaded[3]?.type === 'assistant' && textOf(first.now.loaded[3]!).startsWith(answer(2)) && !first.now.loaded.some(row => textOf(row) === ask(2)), shape(first.now.loaded.slice(0, 5)))
+  check('control: after the first fold the kept part begins with a reply, and no loaded row is its prompt', first.now.loaded[2]?.type === 'assistant' && textOf(first.now.loaded[2]!).startsWith(answer(2)) && !first.now.loaded.some(row => textOf(row) === ask(2)), shape(first.now.loaded.slice(0, 5)))
   await paintedOnce('after the first fold', first, ask(2), answer(2))
   await paintedOnce('after the second fold', second, ask(4), answer(4))
   check("after the second fold the first fold's prompt is painted no more", !second.now.frame.includes(ask(2)) && !second.now.frame.includes(answer(2)), `ask 02 at ${second.now.frame.indexOf(ask(2))}`)
@@ -127,7 +127,7 @@ try {
 
   section('a turn no operator opened: the screen is as it was, and never another turn\'s prompt')
   const fired = (await scene('fired', scheduledFire(home))).get('after the fold')!
-  check('control: the kept part begins inside the turn a scheduled fire opened', fired.now.loaded[3]?.type === 'assistant' && fired.now.frame.includes(FIRE_REPLY) && !fired.now.loaded.some(row => textOf(row) === FIRE_WORDS || textOf(row) === ask(1)), shape(fired.now.loaded.slice(0, 6)))
+  check('control: the kept part begins inside the turn a scheduled fire opened', fired.now.loaded[2]?.type === 'assistant' && fired.now.frame.includes(FIRE_REPLY) && !fired.now.loaded.some(row => textOf(row) === FIRE_WORDS || textOf(row) === ask(1)), shape(fired.now.loaded.slice(0, 6)))
   check('no receipt carries a prompt and no prompt row is composed', fired.now.prompts.length === 0 && !fired.now.composed.some(each => each.type === 'folded_prompt'), j(fired.now.prompts.map(receipt => receipt.prompt)))
   check("the frame holds neither the fire's words nor the earlier operator prompt, and is the frame of a fold line without the field", !fired.now.frame.includes(FIRE_WORDS) && !fired.now.frame.includes(ask(1)) && fired.now.frame === fired.before.frame, `the fire's words at ${fired.now.frame.indexOf(FIRE_WORDS)}, ask 01 at ${fired.now.frame.indexOf(ask(1))}`)
 

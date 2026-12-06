@@ -5,7 +5,7 @@
 Run `/llmhost` in the foreground chat. It opens on one list, built like
 `/model`'s: a group for each place a model can run, with that place's state in
 its heading, and under it the models that run there. The shipped catalogue
-holds 35 models (Hugging Face repositories) in 102 recipes; a row names a model
+holds 32 models (Hugging Face repositories) in 78 recipes; a row names a model
 by its title, so the repositories of one model share a row. Each row shows the
 model, the GPUs and memory it needs, how its weights would arrive, its context
 and its hourly price; a narrow terminal drops the context first. Choosing a row
@@ -13,13 +13,6 @@ opens the model; nothing is rented before you confirm the price.
 
 In `/model`, a `Run a model` entry tagged `run it → /llmhost` opens the same
 screen. A fitting Mac also shows `run it on this Mac →`.
-
-For TensorFold (`Qwen3.8 27B`, `Nemotron Lightning` and `Qwen3.5 2B` on Metal
-or CUDA), open `/tensorfold` or unfold `TENSORFOLD HOST` in `/model`: `rent a GPU pod`
-(`Runpod or Vast.ai, through /llmhost`) rents a supported CUDA pod through
-`/llmhost`, installs TensorFold, pulls the checkpoint and switches this
-session, while `s` stops the pod and `t` terminates it; see
-[TENSORFOLD.md](TENSORFOLD.md).
 
 The groups, from the top:
 
@@ -271,10 +264,10 @@ disk never attaches to a Vast.ai instance.
    Hyperstack registers the SSH public key in the selected environment; Verda
    and DigitalOcean register it on the account.
    Hyperstack bills per minute, including a public IP charge; `/workspace` uses local storage that is deleted on termination. Verda prepays ten-minute compute increments with unused time refunded, charges separately for its root disk, and does not publish an egress price here; termination permanently deletes that root disk and verifies its absence. DigitalOcean bills per second with a five-minute minimum and includes local disk; Mercury lists its on-demand H100/H200 sizes; B200 and the spot/contract-only B300 are left out. Powering off these instances does not end compute billing.
-   Modal rents no machine: it runs the recipe as a Modal Server that starts on a request and sleeps when idle. Choosing Modal first asks to install Modal’s own command-line tool (`modal` 1.7.0 and the 28 packages it needs, each pinned, about 60 MB) into Mercury’s folder, made with a Python 3.11 to 3.15 found on this computer; with none, it says what to install and installs nothing. Then paste the workspace token from https://modal.com/settings/tokens: its ID (`ak-…`) and secret (`as-…`) together, or one after the other. The token reaches the tool in its environment only, and no file of Modal’s on this computer is read. A rental deploys the recipe’s own image and engine on one container, reached only with a proxy token of its own. The first request starts it, it sleeps after 15 minutes idle at $0, and the next request wakes it. A turn sent while it sleeps waits on `loading <model> (<size>) · waking on Modal · billed from now` and is sent once the model answers; Esc ends the wait and sends nothing. While it sleeps, nothing but your turns and Wake in `/llmhost` reaches its address, so its row in `/model` comes from the recipe. Prices are the GPU list prices of 4 December 2026, billed by the second, plus CPU and memory as used; the cost so far is Modal’s own billing report, which runs to the last full hour. The weights stay on a Modal Volume named for the model, kept across wakes, at $0.09 a GiB a month with 1 TiB a month free. Terminate stops the Server and deletes its proxy token, then reads both back; the Volume stays, and Terminate's row and result name it with its price. The Volume is never deleted by itself: **Machines I’m paying for** lists it, and choosing it asks before deleting it, which Mercury refuses while a Modal server uses it or may use it. Until you delete it, it bills; Modal may still bill deleted data for up to four days. Modal is not offered for B300 (it needs CUDA 13.1), B200 or RTX PRO 6000 (no Modal page states their memory), several machines, or TensorFold recipes.
+   Modal rents no machine: it runs the recipe as a Modal Server that starts on a request and sleeps when idle. Choosing Modal first asks to install Modal’s own command-line tool (`modal` 1.7.0 and the 28 packages it needs, each pinned, about 60 MB) into Mercury’s folder, made with a Python 3.11 to 3.15 found on this computer; with none, it says what to install and installs nothing. Then paste the workspace token from https://modal.com/settings/tokens: its ID (`ak-…`) and secret (`as-…`) together, or one after the other. The token reaches the tool in its environment only, and no file of Modal’s on this computer is read. A rental deploys the recipe’s own image and engine on one container, reached only with a proxy token of its own. The first request starts it, it sleeps after 15 minutes idle at $0, and the next request wakes it. A turn sent while it sleeps waits on `loading <model> (<size>) · waking on Modal · billed from now` and is sent once the model answers; Esc ends the wait and sends nothing. While it sleeps, nothing but your turns and Wake in `/llmhost` reaches its address, so its row in `/model` comes from the recipe. Prices are the GPU list prices of 4 December 2026, billed by the second, plus CPU and memory as used; the cost so far is Modal’s own billing report, which runs to the last full hour. The weights stay on a Modal Volume named for the model, kept across wakes, at $0.09 a GiB a month with 1 TiB a month free. Terminate stops the Server and deletes its proxy token, then reads both back; the Volume stays, and Terminate's row and result name it with its price. The Volume is never deleted by itself: **Machines I’m paying for** lists it, and choosing it asks before deleting it, which Mercury refuses while a Modal server uses it or may use it. Until you delete it, it bills; Modal may still bill deleted data for up to four days. Modal is not offered for B300 (it needs CUDA 13.1), B200 or RTX PRO 6000 (no Modal page states their memory), or several machines.
 2. **Choose a model and GPU shape.** Mercury reads live stock and hourly prices
-   for the full shape (every GPU and node in the recipe) across the 35 shipped
-   models (102 recipes in `assets/host/recipes.json` version 2, including
+   for the full shape (every GPU and node in the recipe) across the 32 shipped
+   models (78 recipes in `assets/host/recipes.json` version 2, including
    GLM-5.3-Flash, Nemotron 3.5 Super VL 120B, Qwen3.8-27B,
    DeepSeek-V4.1-Flash-1017, GLM-5.3, Kimi K3, Qwen3.8-2.4T-A95B,
    DeepSeek-V4-Pro-0813, MiMo-V2.6-Pro-RL, Mistral Large 3 675B,
