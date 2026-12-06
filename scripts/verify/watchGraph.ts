@@ -642,6 +642,7 @@ export function proofsReaching(root: string, changed: string[]) {
   const launches = launchesOf(root, tree)
   const bunfig = present.has('bunfig.toml') ? readFileSync(join(root, 'bunfig.toml'), 'utf8') : ''
   const preloads = ['bunfig.toml', ...[...(/^\s*preload\s*=\s*\[([^\]]*)\]/m.exec(bunfig)?.[1] ?? '').matchAll(/["']([^"']+)["']/g)].map(m => posix.normalize(m[1]!))].filter(f => tree.files.has(f))
+  const bundleEntries = ['build.ts', ...Object.values(BUNDLE_ENTRIES)].filter(f => tree.files.has(f))
   const back = new Map<string, Array<{ from: string; how: RoadHow }>>()
   const walkers: Array<{ from: string; walk: string }> = []
   const seen = new Set<string>()
@@ -660,7 +661,7 @@ export function proofsReaching(root: string, changed: string[]) {
   while (queue.length > 0) {
     const f = queue.pop()!
     if (f === BUNDLE) {
-      for (const entry of BUILT_ENTRIES.filter(e => tree.files.has(e))) {
+      for (const entry of bundleEntries) {
         toward(f, entry, 'bundle')
         visit(entry)
       }
@@ -687,16 +688,25 @@ export function proofsReaching(root: string, changed: string[]) {
       visit(BUNDLE)
     }
   }
+  const built = new Set<string>()
+  const pending = [...bundleEntries]
+  while (pending.length > 0) {
+    const f = pending.pop()!
+    if (built.has(f)) continue
+    built.add(f)
+    const facts = factsAt(f)
+    pending.push(...facts.edges.filter(e => e.kind !== 'type').map(e => e.to), ...(f.startsWith('src/') ? [] : facts.names))
+  }
   type Next = Map<string, { how: RoadHow; file: string } | null>
   const spread = (seeds: string[]): { next: Next; bundled: Next } => {
     const wanted = new Set(seeds)
     const bundled: Next = new Map()
-    const inside = seeds.filter(c => c.startsWith('src/'))
+    const inside = seeds.filter(c => built.has(c))
     for (const c of inside) bundled.set(c, null)
     for (let i = 0; i < inside.length && !bundled.has(BUNDLE); i++) {
       const at = inside[i]!
       for (const { from, how } of back.get(at) ?? []) {
-        if (bundled.has(from) || !(from.startsWith('src/') || from === BUNDLE)) continue
+        if (bundled.has(from) || !(built.has(from) || from === BUNDLE)) continue
         bundled.set(from, { how, file: at })
         inside.push(from)
       }
