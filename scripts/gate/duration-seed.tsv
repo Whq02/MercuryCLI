@@ -235,7 +235,7 @@ tool-economy	49
 computer	177
 desktop	86
 local-setup	151
-tensorfold	150
+local-engine	12
 media	50
 advisor	124
 sdk	570
@@ -270,7 +270,6 @@ computer-drives	216
 stop-policy-boots	76
 ui-drives	2735
 local-setup-drives	18
-tensorfold-drives	444
 engine-pass-drives	602
 memory-drives	139
 cockpit-interaction-drives	590

@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { KEY, mountOffscreen, pinScratchHome, releaseScratchHome, settle, waitFor, type Mounted } from '../lib/settingsPopupHarness.ts'
 import { GIB, machineOf, seedGgufCache } from '../local-engine/fixtures/world.ts'
+import { RETIRED_ENGINE_SPELLINGS } from '../identity/forbidden-retired-engine.ts'
 
 const home = pinScratchHome('local-engine-rows')
 process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
@@ -125,7 +126,6 @@ async function walkTo(m: Mounted, words: string): Promise<boolean> {
 const lineWith = (m: Mounted, words: string): string => body(m).find(line => line.includes(words)) ?? ''
 const packed = (text: string): string => text.replace(/\s+/g, '')
 const says = (m: Mounted, words: string): boolean => packed(flat(m)).includes(packed(words))
-const NEVER = /tensorfold/i
 
 section("§1 nothing served, llama.cpp found, 16 GiB: the engine's checkpoints are rows of LOCAL MODELS, no group and no screen of their own")
 {
@@ -158,7 +158,7 @@ section("§1 nothing served, llama.cpp found, 16 GiB: the engine's checkpoints a
   await settle(100)
   check('↵ at 128k asks the road to serve that checkpoint at that window, and selects no model by itself', run.acts.length === 1 && run.acts[0]!.kind === 'serve' && run.acts[0]!.row.repo === QWEN_4B.repo && run.acts[0]!.window === 131_072 && run.selected.length === 0, JSON.stringify(run.acts.map(act => [act.kind, 'window' in act ? act.window : null])))
   check('the 2B is reached with ↓: on disk, so ↵ serves without a pull and no pull line stands on its card', (await walkTo(run.m, 'Qwen3.5 2B')) && footer(run.m).includes('↵ serve and switch') && !flat(run.m).includes('pull      into') && says(run.m, 'will run  mercury --local-engine serve unsloth/Qwen3.5-2B-GGUF --name qwen3.5-2b --context 262144'), flat(run.m))
-  check('nothing on this screen names another engine', !NEVER.test(body(run.m).join('\n')))
+  check('nothing on this screen holds a retired spelling', !RETIRED_ENGINE_SPELLINGS.some(word => body(run.m).join('\n').toLowerCase().includes(word.toLowerCase())))
   run.m.unmount()
 }
 

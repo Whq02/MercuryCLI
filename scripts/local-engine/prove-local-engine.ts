@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import { zipSync } from 'fflate'
 import { FAKE_BIN, FAKE_LLAMA_SCRIPT, FIXTURES, GIB, MACHINE_16, fakeWorld } from './fixtures/world.ts'
 import { FAKE_LLAMA_REPLY, FAKE_LLAMA_TIMINGS, fakeLlamaEnv } from './fixtures/fake-llama-server.ts'
+import { RETIRED_ENGINE_PROBE_KIND } from '../identity/forbidden-retired-engine.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.6' }
 delete process.env.MERCURY_LOCAL_API_KEY
@@ -240,7 +241,7 @@ section("serve against the fake llama-server: 503 while loading, the engine's ow
   const snapshot = await refreshLocalDiscovery({ force: true, env: { ...process.env, MERCURY_LOCAL_PROBE_TARGETS: `ollama=${root},llamacpp=${root},openai-compatible=${root},mercury=${root}` } })
   check("whatever kind a probe target names for that port, discovery lists the server once per target as Mercury's engine, never as llama.cpp or Ollama", snapshot.servers.length > 0 && snapshot.servers.every(server => server.kind === 'mercury'), JSON.stringify(snapshot.servers.map(server => server.kind)))
   check("the prompt profile sees the engine underneath: localServerKind is llamacpp for the engine's model (one call per message; declared tools only)", localServerKind('local/qwen3.5-2b') === 'llamacpp', String(localServerKind('local/qwen3.5-2b')))
-  const retired = await refreshLocalDiscovery({ force: true, env: { ...process.env, MERCURY_LOCAL_PROBE_TARGETS: `tensor${'fold'}=${root}` } })
+  const retired = await refreshLocalDiscovery({ force: true, env: { ...process.env, MERCURY_LOCAL_PROBE_TARGETS: `${RETIRED_ENGINE_PROBE_KIND}=${root}` } })
   check('a probe target written for the retired engine kind is unknown input: it names no target and nothing is probed', retired.targetCount === 0 && retired.servers.length === 0, JSON.stringify(retired))
   const slow = worldWithLlama('engine-slow', { env: { FAKE_LLAMA_SLOW_MS: '400' } })
   const slowPort = await freePort()
