@@ -11,7 +11,6 @@ prove-anthropic-replay-ids.ts
 prove-anthropic-verdict-latch-order.ts
 prove-anthropic-verdict-lifetime.ts
 prove-anthropic-verdict-owner.ts
-prove-anthropic-window-owner.ts
 prove-anthropic-workspace-key.ts
 prove-antigravity-client-contract.ts
 prove-authentication-retry-policy.ts
