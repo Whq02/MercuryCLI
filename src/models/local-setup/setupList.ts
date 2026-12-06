@@ -17,7 +17,8 @@ import type { GgufPick, GgufSetupIo } from './ggufRoad.js'
 import { availableGgufMemory, GGUF_IDLE_SECONDS } from './ggufServer.js'
 import { ggufServiceOf, rememberedServers, rememberServerAddress } from './ggufServers.js'
 import { sizeGgufModel } from './ggufSizing.js'
-import { llamaEngineCandidates, llamaEngineFor, llamaEngineName, llamaJudgedBuild, type LlamaEngine } from './llamaEngine.js'
+import { pickLlamaRelease } from '../local-engine/server/llama.js'
+import { llamaEngineCandidates, llamaEngineFor, llamaEngineName, llamaJudgedBuild, llamaPinLoads, type LlamaEngine } from './llamaEngine.js'
 import { findOllamaInstall } from './setupInstall.js'
 import { resolveSetupIo } from './setupIo.js'
 
@@ -42,7 +43,7 @@ export type SetupAct =
 export interface SetupRow { id: string; group: SetupGroup; name: string; size: string; state: string; ctx: string; enter: string; dim: boolean; tag: string; action?: true; act: SetupAct; selects?: readonly string[]; foundBy?: string }
 interface SetupHeading { group: SetupGroup; status: string; act?: { value: string; words: string } }
 export interface SetupGroupRead { heading: SetupHeading; rows: SetupRow[] }
-export interface SetupMachine { line: string; machine: GgufMachine; engines: LlamaEngine[]; ollama: boolean }
+export interface SetupMachine { line: string; machine: GgufMachine; engines: LlamaEngine[]; fetches: boolean; ollama: boolean }
 
 const place = (platform: NodeJS.Platform): string => ({ darwin: 'THIS MAC', windows: 'THIS PC', linux: 'THIS MACHINE' })[hostOsFamily(platform)]
 const hostOf = (root: string): string => root.replace(/^https?:\/\//, '')
@@ -56,9 +57,10 @@ export async function readSetupMachine(seam: GgufSetupIo = {}): Promise<SetupMac
   const engines = await llamaEngineCandidates(seam)
   const ollama = await findOllamaInstall(seam)
   const best = engines.filter(engine => engine.unstartable === undefined).sort((a, b) => (llamaJudgedBuild(b) ?? 0) - (llamaJudgedBuild(a) ?? 0))[0]
+  const fetches = best === undefined && (seam.release ?? (await pickLlamaRelease({ platform: io.platform }))).asset !== undefined
   const engineWords = best === undefined ? 'no llama.cpp' : llamaEngineName(best)
   const line = [place(io.platform), gibWords(io.totalMemoryBytes), `${gibWords(machine.limitBytes)} for models`, `${gibWords(available)} free now`, engineWords, ollama.found === 'none' ? 'Ollama not installed' : 'Ollama installed'].join(' · ')
-  return { line, machine, engines, ollama: ollama.found !== 'none' }
+  return { line, machine, engines, fetches, ollama: ollama.found !== 'none' }
 }
 
 const sizing = (io: { totalMemoryBytes: number; platform: NodeJS.Platform }): GgufSizing => ({ machineBytes: io.totalMemoryBytes, platform: io.platform })
@@ -68,7 +70,7 @@ function ggufRow(id: string, group: SetupGroup, model: GgufModel, act: SetupAct,
   const name = ggufRowName(model.recipe)
   const sized = ggufFitWords(model)
   const tooLarge = sized === undefined ? ggufTooLargeWords(model.recipe, setup.machine.limitBytes) : undefined
-  const state = model.error ?? sized ?? tooLarge ?? (llamaEngineFor(setup.engines, model.headers ?? []).known !== undefined ? SETUP_UNSIZED_WORDS : SETUP_NO_ENGINE_WORDS)
+  const state = model.error ?? sized ?? tooLarge ?? (setup.fetches && llamaPinLoads(model.headers ?? []) ? SETUP_NO_ENGINE_WORDS : SETUP_UNSIZED_WORDS)
   const fits = model.error === undefined && tooLarge === undefined && (sized === undefined || ggufChoices(model).length > 0)
   const window = sized !== undefined && fits ? ggufPlanOf(model)!.window : undefined
   return { id, group, name, size: ggufSizeWords(model.recipe), state, ctx: window !== undefined ? `${ggufWindowWords(window)} ctx` : '', enter: fits ? enter : SETUP_WHY_WORDS, dim: !fits, tag: `${name} · ${model.words}`, act: fits ? act : { kind: 'none', words: `${name}: ${state}` } }
