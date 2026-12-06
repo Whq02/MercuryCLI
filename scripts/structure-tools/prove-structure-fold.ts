@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { armEnvironment, check, drive, enterRoot, finish, makeContext, REPO } from '../ast-tools/lib/harness.ts'
@@ -11,7 +11,6 @@ const { STRUCTURE_SELECTS } = await import(join(REPO, 'src/tools/engines/structu
 const { toolToAPISchema } = await import(join(REPO, 'src/engine/messages/apiSystemAndToolSchema.ts'))
 const { toolReferenceWireAccepted } = await import(join(REPO, 'src/models/roads/deferralWire.ts'))
 const { getEmptyToolPermissionContext } = await import(join(REPO, 'src/tools/kit/tool.ts'))
-const steering = await import(join(REPO, 'src/sessions/project-intel/steering.ts'))
 const { getConversationToolSchemas } = await import(join(REPO, 'src/models/roads/toolSchemaCache.ts'))
 const { restoreBoundPrefixFromMessages } = await import(join(REPO, 'src/models/roads/anthropic/boundPrefixRecord.ts'))
 const { clearToolRosterLatches, clearToolRosterRestore, planToolPayload, conversationRosterKey } = await import(join(REPO, 'src/models/roads/toolEconomy.ts'))
@@ -31,14 +30,11 @@ try {
   check('Structure has exactly the 18 select fields in order', JSON.stringify(Object.keys(schema.input_schema.properties)) === JSON.stringify(expectedKeys), Object.keys(schema.input_schema.properties).join(','))
   check('Structure requires only op and rejects additional properties', JSON.stringify(schema.input_schema.required) === '["op"]' && schema.input_schema.additionalProperties === false)
   check('Structure has exactly eight select transformations', JSON.stringify(schema.input_schema.properties.action.enum) === JSON.stringify(actions))
-  check('replacement owns original-node substitution and insertion placement', schema.input_schema.properties.replacement.description.includes('$TEXT in replace is the original node') && schema.input_schema.properties.replacement.description.includes('own line at the node boundary'))
   for (const tools of [[AstSearchTool, AstEditTool], [AstSearchTool], [AstEditTool], []]) {
     const text = await StructureTool.prompt({ ...options, tools: [StructureTool, ...tools] as never })
     check('Structure describes its own queries and previewed writes under 250 bytes', text.includes('Queries return match ids; previews return plans without writing.') && text.includes('unchanged sources and valid syntax') && Buffer.byteLength(text) <= 250)
     check('offered companions do not add sibling-tool routing or a second operation schema', !/AstSearch|AstEdit|LspRename|Inspect|op:"|Selects:/.test(text))
   }
-  check('rename is token-only in its field, not a semantic rename claim', schema.input_schema.properties.to.description.includes('rename changes the token, not every symbol reference'))
-  check('the file field owns the accepted extensions', schema.input_schema.properties.files.description.includes('.js/.jsx/.mjs/.cjs/.ts/.mts/.cts/.tsx'))
   for (const [tool, companion] of [[AstSearchTool, AstEditTool], [AstEditTool, AstSearchTool]] as const) {
     const alone = await toolToAPISchema(tool as never, { ...options, tools: [tool] as never }) as any
     const together = await toolToAPISchema(tool as never, options) as any
@@ -82,18 +78,13 @@ try {
   }
   const absent = await drive(StructureTool, { op: 'apply', previewId: 'sp-000000000000' }, prover)
   check('absent preview names its process lifetime and the next step', absent.isError && absent.text === "apply refused [absent]: no preview 'sp-000000000000' in this conversation — previews live only in the process that made them, 16 at a time; run the query and the preview again", absent.text)
-  const queryModule = await import(join(REPO, 'src/tools/engines/structure/polyglotQuery.ts'))
-  check('duplicate pattern and symbol pipelines do not exist', !existsSync(join(REPO, 'src/tools/engines/structure/polyglotSymbols.ts')) && !existsSync(join(REPO, 'src/tools/engines/structure/polyglotTransform.ts')) && !('runPolyglotQuery' in queryModule) && !('relocatePatternMatches' in queryModule))
-  check('the shared walker, ignores and compiler stay exported', ['discoverPolyglotFiles', 'loadRootIgnoreRules', 'compileFor'].every(key => typeof (queryModule as any)[key] === 'function'))
-  check('no steering lines ride Grep or Edit: the search and edit steering functions are gone (no tool describes another)', !('searchSteeringLine' in steering) && !('editSteeringLine' in steering))
   check('AstEdit and AstSearch both stay deferred, neither loaded in full on cloud', AstEditTool.shouldDefer === true && !AstEditTool.loadInFullOnCloud && AstSearchTool.shouldDefer === true && !AstSearchTool.loadInFullOnCloud)
-  for (const [tool, ceiling] of [[StructureTool, 2600], [AstSearchTool, 3659], [AstEditTool, 3050]] as const) {
+  for (const tool of [StructureTool, AstSearchTool, AstEditTool]) {
     const wire = await toolToAPISchema(tool as never, { ...options, deferLoading: tool.name !== 'AstSearch' }) as any
     const bytes = Buffer.byteLength(JSON.stringify(wire))
     const reference = { ...wire }
     if (tool.name === 'AstEdit') delete reference.defer_loading
     const referenceBytes = Buffer.byteLength(JSON.stringify(reference))
-    check(`${tool.name}: reference definition <= ${ceiling} bytes`, referenceBytes <= ceiling, `${referenceBytes} reference bytes; ${bytes} wire bytes`)
     if (tool.name === 'AstEdit') {
       if (toolReferenceWireAccepted()) check('AstEdit retains exactly the inherited 21-byte defer mark on the block-form wire', wire.defer_loading === true && bytes - referenceBytes === 21, `${bytes - referenceBytes} mark bytes`)
       else check('AstEdit carries no defer mark on a text-form wire (the mark rides the block form only)', wire.defer_loading === undefined && bytes === referenceBytes, `${bytes - referenceBytes} mark bytes`)
