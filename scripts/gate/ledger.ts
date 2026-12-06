@@ -241,6 +241,10 @@ export async function carryVerdict(rev = 'HEAD'): Promise<CarryResult> {
   const refuse = (reason: string): CarryResult => ({ carried: false, reason, codeTree })
   const target = git(['rev-parse', rev]).trim()
   if (target !== git(['rev-parse', 'HEAD']).trim()) return refuse('a carry plans with the watch lines of the checked-out tree: check out the tip first')
+  const dirty = git(['status', '--porcelain']).split('\n').filter(Boolean).map(line => line.slice(3))
+  if (dirty.length > 0) {
+    return refuse(`the carry plans from the files on disk and ${dirty.length} differ from HEAD; commit or remove them first: ${dirty.slice(0, 5).join(', ')}`)
+  }
   const lockfile = lockfileDigest(rev)
   const declared = declaredToolchain(rev)
   const hosted = readLedger().filter(r => r.ok === true && r.kind === 'hosted' && r.schema === LEDGER_SCHEMA && ranDeclaredToolchain(r, declared))
