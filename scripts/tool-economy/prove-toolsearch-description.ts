@@ -38,6 +38,12 @@ const SPEC_BLOCK = `${HEAD}${LOCATION} The result carries the complete definitio
 const SPEC_TEXT = `${HEAD}${LOCATION} The result names the admitted tools, and from that request on their complete definitions are in your tool list, no different from the tools the prompt opened with.`
 const SPEC_TEXT_APPEND = `${HEAD}${LOCATION} The result names the admitted tools, and their complete definitions are appended to the conversation right after it, callable from then on, no different from the tools the prompt opened with.`
 
+const firstDifference = (a: string, b: string): string => {
+  let i = 0
+  while (i < a.length && i < b.length && a[i] === b[i]) i++
+  return `at ${i}: got …${JSON.stringify(a.slice(Math.max(0, i - 20), i + 40))} want …${JSON.stringify(b.slice(Math.max(0, i - 20), i + 40))}`
+}
+
 section('§1 the block form, first party')
 {
   const BLOCK = 'claude-sonnet-5-5'
