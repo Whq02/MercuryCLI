@@ -39,7 +39,7 @@ interface TeeWrite {
   queuedBytes?: number
 }
 
-export interface PtyRead {
+interface PtyRead {
   ts: number
   text: string
 }

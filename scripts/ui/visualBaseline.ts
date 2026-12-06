@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { SESSIONS_STOP } from '../lib/bootFace.ts'
 
-export type ColorMode = 'truecolor' | '256' | 'ansi' | 'none'
-export type Motion = 'full' | 'reduced'
+type ColorMode = 'truecolor' | '256' | 'ansi' | 'none'
+type Motion = 'full' | 'reduced'
 
 export interface VisualBaselineEntry {
   id: string
@@ -49,8 +49,6 @@ export interface RawGrid {
 }
 
 export const LIVE_DIR = join(import.meta.dir, '..', '..', 'design-system', 'live')
-export const GRIDS_DIR = join(LIVE_DIR, 'grids')
-export const MANIFEST_PATH = join(LIVE_DIR, 'manifest.json')
 
 export const DEFAULT_MASKS = [
   '\\b\\d{2}:\\d{2}:\\d{2}\\b',
@@ -72,7 +70,7 @@ export const DEFAULT_MASKS = [
   'row:gate [✓◓✕·]',
 ]
 
-export function maskRow(row: string, masks: string[]): string {
+function maskRow(row: string, masks: string[]): string {
   let out = row
   for (const m of masks) {
     out = out.replace(new RegExp(m, 'g'), '⟪·⟫')
@@ -272,7 +270,7 @@ export function styleDigest(grid: StoredGrid, masks: string[]): string {
   return createHash('sha256').update(JSON.stringify(neutralizeGrid(grid, masks).styles)).digest('hex')
 }
 
-export interface Divergence {
+interface Divergence {
   row: number
   col: number
   kind: 'glyph' | 'style' | 'geometry'
@@ -356,15 +354,15 @@ export function readStoredGrid(entry: VisualBaselineEntry, root: string = LIVE_D
 
 export const SETTLE_LAW = { tickMs: 200, stillTicks: 8, ceilingTicks: 300 } as const
 
-export const COMPOSER_NEEDLE = 'Type a prompt'
-export const RAIL_SCAN_NEEDLES = ['recent', '○ '] as const
-export const NARROW_COUNT_NEEDLE = `← ${SESSIONS_STOP}`
+const COMPOSER_NEEDLE = 'Type a prompt'
+const RAIL_SCAN_NEEDLES = ['recent', '○ '] as const
+const NARROW_COUNT_NEEDLE = `← ${SESSIONS_STOP}`
 
 export function cockpitReadyText(cols: number, wideMinCols: number): string[] {
   return cols < wideMinCols ? [COMPOSER_NEEDLE, NARROW_COUNT_NEEDLE] : [COMPOSER_NEEDLE, ...RAIL_SCAN_NEEDLES]
 }
 
-export type SettleSend = Record<string, unknown> & {
+type SettleSend = Record<string, unknown> & {
   atTick?: number
   data?: string
   awaitText?: string
@@ -375,7 +373,7 @@ export type SettleSend = Record<string, unknown> & {
   requireAwait?: boolean
 }
 
-export interface SettleCaptureInput {
+interface SettleCaptureInput {
   sends?: SettleSend[]
   readyText?: string | string[]
   stableTicks?: number
@@ -384,7 +382,7 @@ export interface SettleCaptureInput {
   [key: string]: unknown
 }
 
-export function gateSends(sends: readonly SettleSend[], stillTicks: number, bootNeedles: readonly string[] = [COMPOSER_NEEDLE]): SettleSend[] {
+function gateSends(sends: readonly SettleSend[], stillTicks: number, bootNeedles: readonly string[] = [COMPOSER_NEEDLE]): SettleSend[] {
   const boot = bootNeedles.length > 0 ? bootNeedles : [COMPOSER_NEEDLE]
   let prevAt: number | null = null
   return sends.flatMap(send => {
@@ -406,7 +404,7 @@ export function gateSends(sends: readonly SettleSend[], stillTicks: number, boot
   })
 }
 
-export function readyChain(needles: readonly string[]): SettleSend[] {
+function readyChain(needles: readonly string[]): SettleSend[] {
   return needles.map(needle => ({ awaitText: needle, requireAwait: true, data: '' }))
 }
 
@@ -437,30 +435,26 @@ export function settleWallMs(law = SETTLE_LAW, scale = 1): number {
   return Math.round(law.ceilingTicks * law.tickMs * scale) + 30_000
 }
 
-export type CaptureAttemptResult = { status: number | null; stderr: string; stdout: string; grid?: RawGrid }
+type CaptureAttemptResult = { status: number | null; stderr: string; stdout: string; grid?: RawGrid }
 
-export type CaptureRefusalKind = 'never-ready' | 'never-still' | 'wall' | 'refused'
+type CaptureRefusalKind = 'never-ready' | 'never-still' | 'wall' | 'refused'
 
-export function captureRefusalKind(status: number | null, stderr: string): CaptureRefusalKind {
+function captureRefusalKind(status: number | null, stderr: string): CaptureRefusalKind {
   if (status === 3 || status === 4 || /NEVER-READY|UNDELIVERED-SENDS/.test(stderr)) return 'never-ready'
   if (status === 5 || /NEVER-STABLE/.test(stderr)) return 'never-still'
   if (status === null) return 'wall'
   return 'refused'
 }
 
-export function isSettleRefusal(kind: CaptureRefusalKind): boolean {
-  return kind === 'never-ready' || kind === 'never-still' || kind === 'wall'
-}
-
 function firstLineOf(text: string): string {
   return text.trim().split('\n')[0] ?? text
 }
 
-export function captureRetryLine(id: string, attempt: number, reason: string): string {
+function captureRetryLine(id: string, attempt: number, reason: string): string {
   return `↻ ${id} — attempt ${attempt} rejected by the oracle (${firstLineOf(reason)}); one more capture at the same ceiling`
 }
 
-export class CaptureRefusal extends Error {
+class CaptureRefusal extends Error {
   constructor(
     readonly id: string,
     readonly kind: CaptureRefusalKind,

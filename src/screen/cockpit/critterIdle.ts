@@ -8,9 +8,7 @@ export const EYE_SHUT = '—'
 export const BLINK_CYCLE = 5200
 export const LID_MS = 150
 export const SECOND_LID_AT = 280
-export const BREATH_PERIOD = 2800
 export const IDLE_TICK_MS = 80
-export const BREATH_TICK_MS = 120
 
 export function critterIdleEnabled(): boolean {
   return flagEnabled('MERCURY_CRITTER_IDLE')
@@ -21,7 +19,7 @@ export function critterIdleTickMs(level: 'full' | 'reduced' | 'off', asleep: boo
   return asleep ? SLEEP_TICK_MS : IDLE_TICK_MS
 }
 
-export function pupilForTime(time: number): string {
+function pupilForTime(time: number): string {
   const phase = time % BLINK_CYCLE
   const doubleBlink = Math.floor(time / BLINK_CYCLE) % 4 === 3
   const shut =
@@ -80,14 +78,4 @@ export function readCritterFrameKey(key: string): {
     swayPhase: Number.isFinite(sway) ? sway : 0,
     sleepPhase: zzz !== null && Number.isFinite(zzz) ? zzz : null,
   }
-}
-
-export function breathWave(time: number): number {
-  const phase = (time % BREATH_PERIOD) / BREATH_PERIOD
-  return (Math.sin(phase * Math.PI * 2 - Math.PI / 2) + 1) / 2
-}
-
-export const BREATH_BUCKETS = 6
-export function breathBucket(time: number): number {
-  return Math.round(breathWave(time) * BREATH_BUCKETS)
 }

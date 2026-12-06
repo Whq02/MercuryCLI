@@ -328,9 +328,9 @@ function ownWords(path: string, line: string): string {
 
 const BINARY_EXT = /\.(png|jpe?g|gif|ico|icns|pdf|wasm|woff2?|ttf|otf|node|zip|gz|tgz|jar|mp[34]|exe|dylib|so|bin|zst|tar|wav)$/i
 
-export type Violation = { path: string; line: number; rule: string; text: string }
+type Violation = { path: string; line: number; rule: string; text: string }
 
-export function scan(files: Array<{ path: string; content: string }>): Violation[] {
+function scan(files: Array<{ path: string; content: string }>): Violation[] {
   const out: Violation[] = []
   for (const f of files) {
     const lines = f.content.split('\n')
@@ -374,28 +374,17 @@ export function scan(files: Array<{ path: string; content: string }>): Violation
   return out
 }
 
-export function trackedFiles(root: string): string[] {
+function trackedFiles(root: string): string[] {
   return execSync('git ls-files -z', { cwd: root })
     .toString('utf8')
     .split('\0')
     .filter(Boolean)
     .filter(p => !BINARY_EXT.test(p))
 }
-export function sealTree(root: string): { tracked: string[]; violations: Violation[]; moot: string[]; unreasoned: string[] } {
-  const tracked = trackedFiles(root)
-  const files = tracked.map(path => {
-    try {
-      return { path, content: readFileSync(join(root, path), 'utf8') }
-    } catch {
-      return { path, content: '' }
-    }
-  })
-  return { tracked, violations: scan(files), moot: mootRows(ALLOW, tracked), unreasoned: unreasonedRows(ALLOW) }
-}
-export function mootRows(rows: ReadonlyArray<[string, string, string]>, tracked: string[]): string[] {
+function mootRows(rows: ReadonlyArray<[string, string, string]>, tracked: string[]): string[] {
   return rows.filter(([prefix]) => !tracked.some(p => p === prefix || p.startsWith(prefix))).map(([prefix]) => prefix)
 }
-export function unreasonedRows(rows: ReadonlyArray<[string, string, string]>): string[] {
+function unreasonedRows(rows: ReadonlyArray<[string, string, string]>): string[] {
   return rows.filter(([, , reason]) => reason.trim().length < 12).map(([prefix, rule]) => `${prefix} (${rule})`)
 }
 

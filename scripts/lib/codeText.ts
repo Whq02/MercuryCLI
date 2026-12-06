@@ -66,20 +66,3 @@ export function codeOnlyText(path: string, text: string): string {
 export function codeOnlyLines(path: string, text: string): string[] {
   return codeOnlyText(path, text).split('\n')
 }
-
-export function syntaxShape(path: string, text: string): string {
-  const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, scriptKind(path))
-  const parts: string[] = [String(source.parseDiagnostics.length)]
-  const visit = (node: ts.Node): void => {
-    if (node.kind === ts.SyntaxKind.JSDoc) return
-    const kids = node.getChildren(source)
-    if (kids.length === 0) {
-      parts.push(`${node.kind}:${text.slice(node.getStart(source), node.end)}`)
-      return
-    }
-    parts.push(String(node.kind))
-    for (const kid of kids) visit(kid)
-  }
-  visit(source)
-  return parts.join('\n')
-}

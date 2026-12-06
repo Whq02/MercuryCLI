@@ -4,13 +4,13 @@ import { hostEnv } from '../../platform/environment/hostEnv.js'
 
 export const HOSTED_CALLER_REFUSAL = 'run it from a plain shell; from inside a hosted session your own turn would end'
 
-export type HostedCallerRoad = 'stamp' | 'ancestry'
+type HostedCallerRoad = 'stamp' | 'ancestry'
 
-export type HostedCallerVerdict = { hosted: false } | { hosted: true; daemonPid: number; road: HostedCallerRoad }
+type HostedCallerVerdict = { hosted: false } | { hosted: true; daemonPid: number; road: HostedCallerRoad }
 
-export type HostedCallerFacts = { ancestors: readonly number[]; workerParentPid: number | null }
+type HostedCallerFacts = { ancestors: readonly number[]; workerParentPid: number | null }
 
-export type HelperPids = number | null | undefined | ReadonlyArray<number | null | undefined>
+type HelperPids = number | null | undefined | ReadonlyArray<number | null | undefined>
 
 const usablePid = (pid: number | null | undefined): pid is number => typeof pid === 'number' && Number.isInteger(pid) && pid > 1
 

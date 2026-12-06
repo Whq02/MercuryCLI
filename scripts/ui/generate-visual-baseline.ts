@@ -39,7 +39,7 @@ const SIZES: Array<[number, number]> = [
 const CORE_AT_EVERY_SIZE = ['frame', 'resume-2turn']
 const WIDE_BOARDS = ['cockpit-wide', 'sessions', 'help', 'tool-cards']
 
-export function matrix(): CaptureSpec[] {
+function matrix(): CaptureSpec[] {
   const specs: CaptureSpec[] = []
   for (const [cols, rows] of SIZES) {
     for (const s of CORE_AT_EVERY_SIZE) {

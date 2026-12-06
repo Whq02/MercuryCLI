@@ -80,7 +80,7 @@ interface HelixGraderSpec {
   forbiddenPatterns?: string[]
 }
 
-export interface HelixSolutionVariant {
+interface HelixSolutionVariant {
   name: string
   files?: FileMap
   answer?: string
