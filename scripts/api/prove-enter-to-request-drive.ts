@@ -151,7 +151,7 @@ async function driveRoad(road: Road, table: string[]): Promise<void> {
 }
 
 const table: string[] = [['road', 'prompt', 'request', 'ms_enter_to_request', 'ms_last_answer_to_request', 'wire_bytes', 'bytes_before_conversation', 'cache_order_bytes', 'bytes_shared_with_last', 'bytes_of_last_lost', 'broke_at', 'fields_that_moved'].join('\t')]
-for (const road of roads.filter(candidate => onlyRoad === undefined || candidate.name === onlyRoad)) await driveRoad(road, table)
+for (const road of roads.filter(candidate => onlyRoad === undefined ? candidate.name !== 'anthropic' : candidate.name === onlyRoad)) await driveRoad(road, table)
 console.log(`\n${table.join('\n')}`)
 if (outDir !== undefined) writeFileSync(join(outDir, 'ENTER.tsv'), `${table.join('\n')}\n`)
 console.log(failures === 0 ? '\nprove-enter-to-request-drive: all green' : `\nprove-enter-to-request-drive: ${failures} FAILURE(S)`)

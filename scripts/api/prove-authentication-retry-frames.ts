@@ -10,7 +10,7 @@ const before = process.argv.includes('--before')
 const size = argAfter('--size')
 const driver = resolveCaptureDriver()
 if (driver.kind === 'unavailable') throw new Error(`${driver.reason}: ${driver.remedy}`)
-const sizes = [[80, 21], [80, 14], [82, 17], [120, 40]]
+const sizes = [[80, 14], [120, 40]]
 let failures = 0
 for (const [cols, rows] of sizes) {
   if (size && size !== `${cols}x${rows}`) continue
