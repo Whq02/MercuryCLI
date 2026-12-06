@@ -79,6 +79,7 @@ export type FoldMetadata = {
   memory?: FoldMemoryEnvelope
   cacheEpoch?: FoldCacheEpoch
   recentRounds?: { requested?: number; budget?: number; kept: number; tokens: number; reason: string; folded?: number; turnAsk?: true }
+  proseSkipped?: true
   requestGauge?: Pick<RequestGaugeAnchor, 'key' | 'epoch' | 'fixed' | 'density'>
   preservedSegment?: {
     headUuid: UUID
