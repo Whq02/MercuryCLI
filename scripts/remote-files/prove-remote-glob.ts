@@ -27,7 +27,7 @@ const { getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool
 const { createFileStateCacheWithSizeLimit } = await import('../../src/platform/files/fileStateCache.ts')
 const { enableConfigs } = await import('../../src/platform/config/globalConfig.ts')
 const { setCwdState, setOriginalCwd, setSessionTrustAccepted } = await import('../../src/boot/process-state/processState.ts')
-const { closeRemoteConnections, setRemoteQuietForTests } = await import('../../src/platform/remote-files/connection.ts')
+const { closeRemoteConnections } = await import('../../src/platform/remote-files/connection.ts')
 setSessionTrustAccepted(true)
 enableConfigs()
 setOriginalCwd(project)
@@ -243,17 +243,15 @@ async function local(world: RemoteWorld): Promise<void> {
     console.log('  [SKIP] no find on this machine: a long silent search was not read')
     return
   }
-  writeFileSync(join(world.scratch, 'bin', 'find'), ['#!/bin/sh', 'sleep 6', `exec '${realFind}' "$@"`, ''].join('\n'), { mode: 0o755 })
+  writeFileSync(join(world.scratch, 'bin', 'find'), ['#!/bin/sh', 'sleep 66', `exec '${realFind}' "$@"`, ''].join('\n'), { mode: 0o755 })
   chmodSync(join(world.scratch, 'bin', 'find'), 0o755)
   closeRemoteConnections()
-  setRemoteQuietForTests(4_000)
   const started = Date.now()
   const slow = await glob({ pattern: 'docs/*.md', path: there })
   const took = Date.now() - started
-  setRemoteQuietForTests(null)
   rmSync(join(world.scratch, 'bin', 'find'))
   closeRemoteConnections()
-  check(`a walk that says nothing for 6 seconds on a live link, past the 4 a dead link is given, comes back whole (${Math.round(took / 1000)} s)`, slow === `${there}/docs/guide.md` && took >= 6_000, `${slow} after ${took} ms`)
+  check(`a walk that says nothing for 66 seconds on a live link, past the 60 a dead link is given, comes back whole (${Math.round(took / 1000)} s)`, slow === `${there}/docs/guide.md` && took >= 66_000, `${slow} after ${took} ms`)
 }
 
 try {
