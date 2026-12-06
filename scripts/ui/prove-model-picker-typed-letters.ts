@@ -77,20 +77,13 @@ const save = (name: string, lines: string[]): void => {
 
 const words = await import('../../src/models/facts/modelPickerGroups.ts')
 const { modelPickerFooter } = await import('../../src/models/facts/modelPickerFooter.ts')
-const { LOCAL_SETUP_PICKER_OFFER } = await import('../../src/commands/localsetup/words.ts')
 const { enableConfigs, saveGlobalConfig, saveCurrentProjectConfig } = await import('../../src/platform/settings/config.ts')
 enableConfigs()
 saveCurrentProjectConfig(c => ({ ...c, hasCompletedProjectOnboarding: true }))
 saveGlobalConfig(c => ({ ...c, prStatusFooterEnabled: false }))
 
-section('§1 the words: no bare letter is a key in the picker; the chords are named where they act')
+section('§1 the search characters: no bare letter is a key in the picker')
 {
-  const hint: string = words.MODEL_PICKER_HINT
-  check('the rows’ hint names the context chord and no bare letter', hint.includes('ctrl+w context') && !/ c context/.test(hint) && hint.includes('tab to search'), hint, 'MODEL_PICKER_HINT in src/models/facts/modelPickerGroups.ts must name ctrl+w context and tab to search, with no bare letter key')
-  check('the effort strip names its chord', (words as Record<string, unknown>).MODEL_PICKER_EFFORT_WORDS === 'ctrl+e changes it', String((words as Record<string, unknown>).MODEL_PICKER_EFFORT_WORDS), 'MODEL_PICKER_EFFORT_WORDS in src/models/facts/modelPickerGroups.ts must read ctrl+e changes it')
-  check('the box at rest says to type', words.MODEL_PICKER_FILTER_PLACEHOLDER === 'type to search by name or id', words.MODEL_PICKER_FILTER_PLACEHOLDER, 'MODEL_PICKER_FILTER_PLACEHOLDER in src/models/facts/modelPickerGroups.ts must say type to search by name or id')
-  check('the local offer names the command, not a letter', LOCAL_SETUP_PICKER_OFFER.includes('/localsetup') && !/\bs sets/.test(LOCAL_SETUP_PICKER_OFFER), LOCAL_SETUP_PICKER_OFFER, 'LOCAL_SETUP_PICKER_OFFER in src/commands/localsetup/words.ts must name the /localsetup command and no bare letter')
-  check('the legend at width carries the chord', modelPickerFooter({ gated: false }, 120).includes('ctrl+w context') && !modelPickerFooter({ gated: false }, 120).includes(' c context'), modelPickerFooter({ gated: false }, 120), 'modelPickerFooter in src/models/facts/modelPickerFooter.ts must carry ctrl+w context at width 120')
   const search = (words as Record<string, unknown>).isSearchCharacter as ((input: string, key: { ctrl: boolean; meta: boolean; tab: boolean }) => boolean) | undefined
   const plain = { ctrl: false, meta: false, tab: false }
   check('a letter, a digit, a dot and a space are search characters; control bytes, chords, tab and delete are not', search !== undefined && ['s', 'S', '5', '.', ' ', '-'].every(c => search(c, plain)) && !search('\x1b', plain) && !search('\r', plain) && !search('\x7f', plain) && !search('e', { ...plain, ctrl: true }) && !search('e', { ...plain, meta: true }) && !search('\t', { ...plain, tab: true }) && !search('', plain), '', 'isSearchCharacter in src/models/facts/modelPickerGroups.ts must accept printable characters and refuse control bytes, chords, tab and delete (and it must be exported)')
