@@ -224,6 +224,8 @@ section('5 · the picker rows')
   const llama31Row = rows.find(r => r.value === 'local/meta-llama-3.1-8b-instruct')!
   check('a model-max window rides the typed statedContextWindow', llama31Row.statedContextWindow === 131072, String(llama31Row.statedContextWindow))
   check('every row is selectable (the dispatch refuses typed)', rows.every(r => r.unavailable === undefined))
+  const values = rows.map(r => r.value)
+  check('an id that names no .gguf file keeps the server\'s own spelling, slashes included; a bare .gguf file name loses the suffix alone, and its old spelling still selects it', values.includes('local/Qwen/Qwen3-32B') && values.includes('local/google/gemma-4-26b-a4b') && values.includes('local/Meta-Llama-3.1-8B-Instruct-Q4_K_M') && ['local/Meta-Llama-3.1-8B-Instruct-Q4_K_M', 'local/Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf'].every(spelling => localRecordFor(spelling)?.id === 'Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf'), JSON.stringify(values))
 }
 
 section('6 · the capability edge: the window is the one Mercury will send — under the server-default setting the server\'s stated figure, under auto the decision (the automatic ceiling on an unread machine whose trained max is above it)')
