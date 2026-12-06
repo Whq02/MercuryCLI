@@ -7,13 +7,11 @@ prove-grammar-fetch-sources.ts
 prove-grammar-identity.ts
 prove-grammar-memory-hold.ts
 prove-grammar-registry.ts
-prove-half-block-pairs.ts
 prove-image-display.ts
 prove-language-sidecars-artifact.ts
 prove-loader-channel-quiet.ts
 prove-resolution-law.ts
 prove-server-catalogue.ts
-prove-sprite-painter.ts
 prove-sprite-white-spots.ts
 prove-ts-format.ts
 prove-web-lanes.ts
