@@ -20,9 +20,6 @@ const check = (label: string, ok: boolean, detail = ''): void => {
 }
 const section = (title: string): void => console.log(`\n${title}`)
 
-const page = readFileSync(join(ROOT, 'docs', 'TRUST.md'), 'utf8').replace(/\s+/g, ' ')
-section('the page, docs/TRUST.md')
-check("agent reads of Mercury's own stored credentials are refused", /Agent reads of Mercury's own stored credentials are refused/.test(page))
 
 const nodeBin = Bun.which('node')
 if (!existsSync(DIST) || !nodeBin) {

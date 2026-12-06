@@ -33,11 +33,6 @@ scripts/identity/prove-verb-help-words.ts	5	15	d148b020c8ca	scan	scans docs for 
 scripts/media/prove-host-docs.ts	2	1	02a7830add59	owner	checks pinned media runtime revision and privacy terms in docs/MEDIA.md and docs/LLM-HOST.md
 scripts/media/prove-media-vendor-manifest.ts	1	4	4e755262bdb6	contract	parses docs/MEDIA.md manifest table against code mediaRows
 scripts/node-runtime/prove-copy-truth.ts	2	0	6ce253dd7bea	contract	checks NODE_SUPPORT.range in docs/INSTALL.md and BUILD-NOTES.md
-scripts/permissions/floorsKit.ts	1	0	201dbf0e07fc	helper	shared docs/TRUST.md reader for owner-protected safety-floor proofs
-scripts/permissions/prove-child-environment.ts	1	3	338b4b96eef2	owner	guards child-environment credential and secret promises in docs/HOOKS.md
-scripts/permissions/prove-flow-keeps-configuration-ask.ts	1	1	201dbf0e07fc	owner	guards configuration-ask credential promise in docs/TRUST.md
-scripts/permissions/prove-monitor-hostless-run.ts	1	1	201dbf0e07fc	owner	guards hostless-run secret promise in docs/TRUST.md
-scripts/permissions/prove-safety-floors.ts	1	3	201dbf0e07fc	owner	guards safety-floor secret promises in docs/TRUST.md
 scripts/providers/prove-nous-contract.ts	1	1	88d6dfbe4c18	contract	checks NOUS_PORTAL_CLIENT_ID constant in docs/ENGINES.md
 scripts/remote-files/prove-remote-page.ts	1	1	4f10e67d9d3d	contract	parses ssh:// example paths and settings JSON block from docs/REMOTE-FILES.md
 scripts/sdk/prove-release-surface.ts	2	1	fbe35c12a5cc	contract	compares package.json versions against sdk/README.md and sdk-py/README.md
