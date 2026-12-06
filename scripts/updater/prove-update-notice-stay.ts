@@ -247,7 +247,6 @@ async function mountChat(): Promise<Mounted & { setLive: (next: SeatLive) => voi
   const app = h(App, { initialState: getDefaultAppState(), getFpsMetrics: () => undefined } as never, h(SurfaceRouter, null, h(Chat, { commands: [], initialTools: [] })), h(Probe))
   return { ...(await mountOffscreen(app, 178, 51)), setLive: seat.setLive }
 }
-}
 
 section(`§2 the notice-area line in the chat (178x51): "${notice.updateNoticeText(NEWER)}" never expires, and yields the row to a later receipt`)
 {
