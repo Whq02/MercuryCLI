@@ -28,6 +28,7 @@ const KEPT: ReadonlyArray<readonly [script: string, kind: Kind, why: string]> = 
   ['scripts/distribution/prove-distribution-notices.ts', 'contract', 'verifies THIRD_PARTY_NOTICES.md against package.json, bun.lock and vendor locks'],
   ['scripts/distribution/prove-headless-image.ts', 'contract', 'checks Dockerfile WORKDIR, CMD, USER and credential env vars against docs/AUTOMATION.md'],
   ['scripts/distribution/prove-json-query-pack.ts', 'contract', 'verifies vendor json-query lock components appear in THIRD_PARTY_NOTICES.md'],
+  ['scripts/distribution/prove-no-os-sandbox.ts', 'owner', 'ensures retired sandbox notice paragraphs are absent from THIRD_PARTY_NOTICES.md'],
   ['scripts/distribution/prove-notice-stamp.ts', 'owner', 'guards Apache NOTICE preservation statements in THIRD_PARTY_NOTICES.md'],
   ['scripts/distribution/prove-release-documents.ts', 'owner', 'guards Apache 2.0 licence statements across README.md, sdk/README.md and sdk-py/README.md'],
   ['scripts/docs/prove-automation-examples.ts', 'contract', 'extracts and executes runnable TypeScript and Python blocks from docs/AUTOMATION.md'],

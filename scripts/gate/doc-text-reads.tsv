@@ -7,6 +7,7 @@ scripts/distribution/prove-distribution-links.ts	3	3	c18c73c0f9b6	owner	resolves
 scripts/distribution/prove-distribution-notices.ts	1	9	d448b8e7fefe	contract	verifies THIRD_PARTY_NOTICES.md against package.json, bun.lock and vendor locks
 scripts/distribution/prove-headless-image.ts	1	12	17231eb035a5	contract	checks Dockerfile WORKDIR, CMD, USER and credential env vars against docs/AUTOMATION.md
 scripts/distribution/prove-json-query-pack.ts	1	3	d448b8e7fefe	contract	verifies vendor json-query lock components appear in THIRD_PARTY_NOTICES.md
+scripts/distribution/prove-no-os-sandbox.ts	1	1	d448b8e7fefe	owner	ensures retired sandbox notice paragraphs are absent from THIRD_PARTY_NOTICES.md
 scripts/distribution/prove-notice-stamp.ts	1	6	d448b8e7fefe	owner	guards Apache NOTICE preservation statements in THIRD_PARTY_NOTICES.md
 scripts/distribution/prove-release-documents.ts	3	8	de1807f182af	owner	guards Apache 2.0 licence statements across README.md, sdk/README.md and sdk-py/README.md
 scripts/docs/prove-automation-examples.ts	1	0	17231eb035a5	contract	extracts and executes runnable TypeScript and Python blocks from docs/AUTOMATION.md
