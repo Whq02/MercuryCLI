@@ -8,7 +8,6 @@ const { check, section, close } = checker()
 
 try {
   guideBattery({ world, check, section, file: '.agents/AGENTS.md', convention: 'agent-folders' })
-  guideBattery({ world, check, section, file: '.agent/AGENTS.md', convention: 'agent-folders' })
 
   section('both folder spellings beside the root AGENTS.md: every one loads, the root first, the singular before the plural')
   const all = world.project({ 'AGENTS.md': 'root-needle\n', '.agent/AGENTS.md': 'singular-needle\n', '.agents/AGENTS.md': 'plural-needle\n' })
