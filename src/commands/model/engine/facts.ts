@@ -13,7 +13,7 @@ import { llamaCppInstallPlan, type LlamaCppInstallPlan } from '../../../models/l
 import { bestEngineFit, hfCacheWords, readEngineInventory, type InventoryIo } from '../../../models/local-engine/inventory.js'
 import { pullPercent } from '../../../models/local-engine/pull.js'
 import type { EngineRefusal } from '../../../models/local-engine/refusal.js'
-import { ENGINE_DEFAULT_PORT, ENGINE_HOST, rememberedEnginePort, servedByEngine, type ServeIo } from '../../../models/local-engine/serve.js'
+import { ENGINE_DEFAULT_PORT, ENGINE_HOST, defaultFreeMemory, engineHeldBytes, rememberedEnginePort, servedByEngine, type ServeIo } from '../../../models/local-engine/serve.js'
 import { ENGINE_WORDS, type GraphicsDrivers } from '../../../models/local-engine/server/identity.js'
 import type { EnginePickerFacts, EngineRowAct } from '../../../screen/local-engine/engineRows.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
@@ -39,7 +39,7 @@ export type EngineFacts = {
   disk?: { freeBytes: number; cacheWords: string }
 }
 
-type FactsIo = EngineIo & InventoryIo & Pick<ServeIo, 'servedFile' | 'helperFile'> & {
+type FactsIo = EngineIo & InventoryIo & Pick<ServeIo, 'servedFile' | 'helperFile' | 'freeMemoryBytes'> & {
   engine?: LocalEngine
   arch?: string
   drivers?: () => Promise<GraphicsDrivers>
@@ -80,8 +80,9 @@ function helperServed(io: FactsIo): readonly EngineServed[] {
 export async function readEngineFacts(io: FactsIo = {}, acts: Readonly<Record<string, EngineRoadAct>> = {}): Promise<EngineFacts> {
   const platform = io.platform ?? process.platform
   const engine = io.engine ?? (await findLocalEngine(io))
-  const machine = io.machine ?? engineMachineOf(io, engine.llamacpp)
   const served = io.served ?? servedByEngine(io)
+  const free = io.machine !== undefined ? 0 : await (io.freeMemoryBytes?.() ?? defaultFreeMemory(platform))
+  const machine = io.machine ?? { ...engineMachineOf(io, engine.llamacpp), ...(free > 0 ? { freeBytes: free + served.reduce((sum, row) => sum + engineHeldBytes(row, 'memory'), 0) } : {}) }
   const rows = readEngineInventory({ ...io, machine, served })
   const preferred = served[0]?.port ?? rememberedEnginePort(io) ?? ENGINE_DEFAULT_PORT
   const taken = served.length > 0 ? undefined : (io.localModels?.() ?? cachedLocalModels()).find(record => loopbackPortOf(record.baseUrl) === preferred)

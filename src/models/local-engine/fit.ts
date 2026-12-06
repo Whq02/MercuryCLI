@@ -2,7 +2,7 @@ import { totalmem } from 'node:os'
 import { localWindowRungs } from '../local-server/localWindowFit.js'
 import type { EngineFit, EngineLadderRung } from './contracts.js'
 import { cpuModelWords } from './server/identity.js'
-import { ENGINE_ADMISSION_SHARE, ENGINE_AGENT_FLOOR, GIB, placeEngine, type EngineCheckpoint, type EngineGpu, type EngineSeat } from './server/models.js'
+import { ENGINE_ADMISSION_SHARE, ENGINE_AGENT_FLOOR, GIB, placeEngine, type EngineBackend, type EngineCheckpoint, type EngineGpu, type EngineSeat } from './server/models.js'
 import type { LlamaProjection } from './server/projection.js'
 
 export type EngineVerdicts = (point: EngineCheckpoint, window: number, name?: string) => (seat: EngineSeat) => LlamaProjection | undefined
@@ -15,6 +15,7 @@ export type EngineMachine = {
   gpu?: EngineGpu
   llamaBuild?: number
   verdicts?: EngineVerdicts
+  freeBytes?: number
 }
 
 export type MachineIo = {
@@ -39,9 +40,18 @@ export function engineLimits(machine: Pick<EngineMachine, 'usableBytes' | 'gpu' 
   return { cpuBytes: machine.usableBytes, ...(machine.gpu !== undefined ? { gpu: machine.gpu } : {}), ...(machine.llamaBuild !== undefined ? { llamaBuild: machine.llamaBuild } : {}), ...(projected !== undefined ? { projected } : {}) }
 }
 
+const ENGINE_MEMORY_TIGHT_BYTES = 2 * GIB
+
+export const onCard = (backend: EngineBackend | undefined): boolean => backend === 'cuda' || backend === 'vulkan'
+
+export function engineStartTight(placed: { fits: boolean; backend: EngineBackend; needBytes: number }, freeBytes: number): boolean {
+  return !(placed.fits && onCard(placed.backend)) && freeBytes + ENGINE_MEMORY_TIGHT_BYTES < placed.needBytes
+}
+
 function fitEngine(point: EngineCheckpoint, window: number, machine: EngineMachine): EngineFit {
   const placed = placeEngine(point, window, engineLimits(machine, { point, window }))
   return {
+    ...(machine.freeBytes !== undefined && engineStartTight(placed, machine.freeBytes) ? { tight: true as const } : {}),
     verdict: placed.fits ? 'fits' : 'too-big',
     neededGib: gibOf(placed.needBytes),
     availableGib: gibOf(placed.limitBytes),
@@ -59,7 +69,8 @@ export function engineLadder(point: EngineCheckpoint, machine: EngineMachine): E
 
 export function chosenEngineWindow(ladder: readonly EngineLadderRung[]): number {
   const fitting = ladder.filter(rung => rung.fit.verdict === 'fits')
-  return fitting.length > 0 ? fitting[fitting.length - 1]!.window : (ladder[0]?.window ?? ENGINE_AGENT_FLOOR)
+  const starting = fitting.filter(rung => rung.fit.tight !== true)
+  return starting.at(-1)?.window ?? fitting[0]?.window ?? ladder[0]?.window ?? ENGINE_AGENT_FLOOR
 }
 
 export function reachesAgentFloor(ladder: readonly EngineLadderRung[]): boolean {

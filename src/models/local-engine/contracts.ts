@@ -18,6 +18,7 @@ export type EngineFit = {
   backend: EngineBackend
   kv: EngineKv
   parts: EngineFitParts
+  tight?: true
 }
 
 export type EngineLadderRung = { window: number; fit: EngineFit }

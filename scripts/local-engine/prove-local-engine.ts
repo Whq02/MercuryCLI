@@ -907,6 +907,28 @@ section("llama-server is the judge of a GPU seat: the front asks it before it sp
   await serve.stopEngine('qwen3.5-2b', { servedFile: movedFile, forgetPort: () => undefined })
 }
 
+section("an 8 GB Apple-silicon Mac with one session open (the Air's reading: 1.9 GiB free, then 2.3): /model serves the 2B there, and its row opens at a window that starts now")
+{
+  const M1_DEVICES = 'MTL0: Apple M1 (5461 MiB, 5461 MiB free)'
+  const world = worldWithLlama('engine-air', { env: { FAKE_LLAMA_DEVICES: M1_DEVICES, FAKE_ENGINE_RAM_BYTES: String(8 * GIB) } })
+  const servedFile = join(world.home, 'served.json')
+  const air = { ...machineOf(8, 'darwin', 'Apple M1'), gpu: serverLlama.llamaGpuOf(`  ${M1_DEVICES}\n`)! }
+  const io = { entry: ENGINE_ENTRY, cwd: world.cwd, sessionId: 'proof', env: { ...world.env, HOME: world.home }, serviceEnv: { ...world.serviceEnv, HOME: world.home }, servedFile, machine: air, rememberPort: () => undefined, rememberWindow: () => undefined, forgetPort: () => undefined }
+  const free = (gib: number) => async (): Promise<number> => Math.round(gib * GIB)
+  const rowAt = (gib?: number): ReturnType<typeof inventory.readEngineInventory>[number] => inventory.readEngineInventory({ cacheRoot: world.cache, machine: { ...air, ...(gib !== undefined ? { freeBytes: Math.round(gib * GIB) } : {}) }, served: [], env: world.env, home: world.home, lastWindow: () => undefined }).find(row => row.repo === QWEN_2B.repo)!
+  const need = (window: number): string => rowAt().ladder.find(rung => rung.window === window)!.fit.neededGib.toFixed(1)
+  check('on that Mac the 2B sits on Metal and needs 3.7 GiB at 32k and 4.2 at 64k: the weights, the cache, the compute buffers, the prompt cache and the GiB the server keeps free', rowAt().fit.backend === 'metal' && need(32_768) === '3.7' && need(65_536) === '4.2' && need(131_072) === '5.1', JSON.stringify(rowAt().ladder.map(rung => [rung.window, rung.fit.backend, rung.fit.neededGib, rung.fit.verdict])))
+  const tight = await serve.startEngine({ repo: QWEN_2B.repo, window: 65_536, port: await freePort() }, { ...io, freeMemoryBytes: free(1.9) }).then(() => undefined, error => error as InstanceType<typeof serve.EngineStartError>)
+  check('64k with 1.9 GiB free is refused with both figures: its weights, cache and buffers are 2.2 GiB at once', tight instanceof serve.EngineStartError && tight.message === '4.2 GiB needed · 1.9 GiB free' && readRecord(world.cwd, 'mercury-engine') === null, String(tight))
+  check('so the row opens at the largest window that starts now: 32k with 1.9 GiB free, 64k with 2.3, and with no reading of free memory the largest the machine admits', rowAt(1.9).window === 32_768 && rowAt(2.3).window === 65_536 && rowAt().window === 131_072 && rowAt(1.9).ladder.length === rowAt().ladder.length, JSON.stringify([rowAt(1.9).window, rowAt(2.3).window, rowAt().window]))
+  check('where no window starts now it opens at the smallest, the one nearest to starting', rowAt(1).window === 32_768 && rowAt(1).fit.verdict === 'fits', JSON.stringify([rowAt(1).window, rowAt(1).fit]))
+  const served = await serve.startEngine({ repo: QWEN_2B.repo, window: rowAt(1.9).window, port: await freePort() }, { ...io, freeMemoryBytes: free(1.9) })
+  const answers = await status(`http://127.0.0.1:${served.port}/health`)
+  const health = await fetch(`http://127.0.0.1:${served.port}/health`).then(r => r.json() as Promise<Record<string, unknown>>, () => ({} as Record<string, unknown>))
+  await serve.stopEngine('qwen3.5-2b', { servedFile, forgetPort: () => undefined })
+  check('↵ on that row serves it, on the GPU: the start the Air was refused at every window', answers === 200 && served.window === 32_768 && health.backend === 'metal', JSON.stringify({ answers, window: served.window, backend: health.backend }))
+}
+
 section('what the road remembers: a stopped model opens at the window it was last served at, and a start whose port is taken moves to the next free one')
 {
   const world = worldWithLlama('engine-remembers', { env: { FAKE_ENGINE_RAM_BYTES: String(16 * GIB) } })

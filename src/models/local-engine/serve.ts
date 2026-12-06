@@ -17,12 +17,12 @@ import { readRecord, reconcileRecord, startService, stopService, waitForReady } 
 import type { OwnerKey } from '../../engine/run-owner/ownerKey.js'
 import type { EngineModelRow, EngineServeRequest, EngineServeRole, EngineServed } from './contracts.js'
 import { ENGINE_COMMAND_WORDS, engineCommand, engineEntry, engineMachineOf, findLocalEngine, type EngineIo } from './engine.js'
-import { engineLadder, engineLimits, type EngineMachine } from './fit.js'
+import { engineLadder, engineLimits, engineStartTight, onCard, type EngineMachine } from './fit.js'
 import { pullCommandLine } from './pull.js'
 import { readEngineRefusal, type EngineRefusal } from './refusal.js'
 import { forgetEnginePort, rememberEnginePort, rememberEngineWindow } from './remembered.js'
 import { engineChildPidFile } from './server/identity.js'
-import { engineCheckpointOf, engineDeviceBytes, placeEngine, type EngineBackend, type EngineCheckpoint } from './server/models.js'
+import { engineCheckpointOf, engineDeviceBytes, placeEngine, type EngineCheckpoint } from './server/models.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 export const ENGINE_SERVICES: Readonly<Record<EngineServeRole, string>> = { session: 'mercury-engine', helper: 'mercury-engine-helper' }
@@ -31,7 +31,6 @@ export const ENGINE_DEFAULT_PORT = 8080
 export const ENGINE_HOST = '127.0.0.1'
 const ENGINE_DRAIN_SECONDS = 4
 const ENGINE_START_WAIT_MS = 15 * 60_000
-const ENGINE_MEMORY_TIGHT_GIB = 2
 
 type EngineServedRecord = EngineServed & { project: string; busy?: { port: number } }
 
@@ -148,15 +147,16 @@ export function rememberedEnginePort(io: RoleIo = {}): number | undefined {
 
 const LIVE_STATES = ['starting', 'ready', 'running']
 
-const onCard = (backend: EngineBackend | undefined): boolean => backend === 'cuda' || backend === 'vulkan'
+export function engineHeldBytes(served: Pick<EngineServed, 'repo' | 'window' | 'promptCacheGib' | 'backend' | 'kv'>, where: 'memory' | 'gpu'): number {
+  const point = engineCheckpointOf(served.repo)
+  if (point === undefined) return 0
+  const backend = served.backend ?? 'cpu'
+  if (where === 'gpu' ? backend === 'cpu' : onCard(backend)) return 0
+  return engineDeviceBytes({ ...point, promptCacheGib: served.promptCacheGib }, served.window, { backend, kv: served.kv ?? 'f16' })
+}
 
 function heldBytesOf(record: (EngineServedRecord & { service: ServiceRecord }) | null, states: readonly string[], where: 'memory' | 'gpu'): number {
-  if (record === null || !states.includes(record.service.state)) return 0
-  const point = engineCheckpointOf(record.repo)
-  if (point === undefined) return 0
-  const backend = record.backend ?? 'cpu'
-  if (where === 'gpu' ? backend === 'cpu' : onCard(backend)) return 0
-  return engineDeviceBytes({ ...point, promptCacheGib: record.promptCacheGib }, record.window, { backend, kv: record.kv ?? 'f16' })
+  return record === null || !states.includes(record.service.state) ? 0 : engineHeldBytes(record, where)
 }
 
 type ServePoint = Pick<EngineCheckpoint, 'repo' | 'shortName' | 'promptCacheGib'>
@@ -187,7 +187,7 @@ export async function pickEnginePort(preferred: number, free: (port: number) => 
   throw new EngineStartError(`no free port from ${preferred} on`, null)
 }
 
-async function defaultFreeMemory(platform: NodeJS.Platform): Promise<number> {
+export async function defaultFreeMemory(platform: NodeJS.Platform): Promise<number> {
   if (platform !== 'darwin') return freemem()
   const text = (await runForOutput('/usr/bin/vm_stat', [])) ?? ''
   const page = Number(/page size of (\d+) bytes/.exec(text)?.[1])
@@ -267,7 +267,7 @@ export async function startEngine(request: EngineServeRequest, io: ServeIo = {})
   const needBytes = placed.needBytes
   const raw = io.freeMemoryBytes !== undefined ? await io.freeMemoryBytes() : await defaultFreeMemory(machine.platform)
   const freeBytes = Math.max(0, raw + heldBytesOf(live, LIVE_STATES, 'memory') - heldBytesOf(other, ['starting'], 'memory'))
-  if (!(placed.fits && onCard(placed.backend)) && raw > 0 && freeBytes + ENGINE_MEMORY_TIGHT_GIB * 1024 ** 3 < needBytes) {
+  if (raw > 0 && engineStartTight(placed, freeBytes)) {
     const ollama = await portFree(11434).then(free => !free)
     const offers = memoryOffers(role === 'session' && readRecord(cwd, 'local-gguf') !== null ? [{ name: 'local-gguf' }] : [], ollama)
     throw new EngineStartError(`${gibWords(needBytes)} needed · ${gibWords(freeBytes)} free${live !== null ? ` once ${live.name} stops` : ''}`, null, { needBytes, freeBytes, offers })
