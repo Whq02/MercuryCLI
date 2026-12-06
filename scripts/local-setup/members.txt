@@ -6,3 +6,4 @@ prove-local-setup-box-drive.ts
 prove-localsetup-like-model.ts
 prove-localsetup-tensorfold-row.ts
 prove-setup-road.ts
+prove-hub-search-lists-its-files.ts
