@@ -16,6 +16,11 @@ export function setFoldBoundsForTests(bounds: { stallMs: number; ingestMsPer1kTo
   foldBoundsOverride = bounds
 }
 
+let foldFloorOverrideMs: number | null = null
+export function setFoldFloorForTests(floorMs: number | null): void {
+  foldFloorOverrideMs = floorMs
+}
+
 function foldBounds(): FoldBounds {
   return {
     stallMs: foldBoundsOverride?.stallMs ?? FOLD_STALL_MS,
@@ -29,7 +34,7 @@ export function foldStallMsFor(model: string, floorMs: number = FOLD_STALL_MS): 
 }
 
 function foldStallAfterFirstEventMs(model: string): number {
-  return foldBoundsOverride === null ? foldStallMsFor(model) : foldBoundsOverride.stallMs
+  return foldBoundsOverride === null ? foldStallMsFor(model, foldFloorOverrideMs ?? FOLD_STALL_MS) : foldBoundsOverride.stallMs
 }
 
 export function foldFirstByteAllowanceMs(estTokens: number, bounds: FoldBounds = foldBounds()): number {
