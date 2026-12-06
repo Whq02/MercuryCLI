@@ -18,7 +18,7 @@ const SUMMARY_SECTIONS: readonly SummarySection[] = [
   { title: 'Files and Code Touched', holds: `path, what changed or was learned there, why it matters. No code: the file is on disk.` },
   { title: 'Corrections in Force', holds: `what is true now because of a correction: the fact or rule that stands, not the miss.` },
   { title: 'Problems Worked', holds: `solved: cause and fix. Unsolved: what is ruled out and what is left to try.` },
-  { title: 'Open Work', holds: `every operator ask not yet done, with its scope words. An ask stays here until it is done.` },
+  { title: 'Open Work', holds: `every ask not yet done, the operator's and the lead's, with its scope words. An ask stays here until it is done.` },
   { title: 'Where Work Stands', holds: `what was in hand at the cut: file, symbol, step.`, scope: 'whole' },
   { title: 'Next Move (optional)', holds: `the next step in line with the operator's newest ask and the task in flight; nothing tangential, nothing already done.`, scope: 'whole' },
   { title: 'Delivered This Stretch', holds: `what was finished by the end of this prefix.`, scope: 'prefix' },
@@ -38,7 +38,7 @@ const SUMMARY_RULES = `Rules for every section:
 - Newest stands: where two statements disagree, write the newest and drop the stale one, with no history of the change. An earlier summary at the head of the conversation is brought up to date, not quoted.
 - Leave out whatever the instruction files (MERCURY.md, MERCURY.local.md, AGENTS.md), skills, the system prompt and hook rules say: they load again after the turnover.
 - Keep exact: ids, paths, numbers, model names, quoted words, and every word that sets scope or negates ("not", "only", "all", "never", "first").
-- The operator's words are what the operator typed. Monitor lines, background-task notices, hook output and board posts are machine traffic, never an operator ask.
+- The operator's words are what the operator typed. Monitor lines, background-task notices, hook output and board posts are machine traffic: never quoted as the operator's. A board post from the owner or the lead that asks for work or rules on it still stands: keep it as an ask or a rule in force, named by its sender.
 - No blame, no apology, no list of misses.`
 
 function sectionsFor(scope: SummaryScope): SummarySection[] {
