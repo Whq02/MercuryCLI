@@ -65,9 +65,13 @@ function parseVulkanDevice(text: string | undefined): string | undefined {
 
 export async function readGraphicsDrivers(io: Pick<AcceleratorIo, 'run'> = {}): Promise<GraphicsDrivers> {
   const run = io.run ?? runForOutput
-  const nvidiaDriver = (await run('nvidia-smi', ['--query-gpu=driver_version', '--format=csv,noheader']))?.split('\n').map(row => row.trim()).find(row => /^\d+(\.\d+)+$/.test(row))
+  const cards = ((await run('nvidia-smi', ['--query-gpu=driver_version,compute_cap', '--format=csv,noheader'])) ?? '').split('\n').flatMap(row => {
+    const [driver, computeCap] = row.split(',').map(cell => cell.trim())
+    return driver !== undefined && /^\d+(\.\d+)+$/.test(driver) && positive(computeCap) !== undefined ? [{ driver, computeCap: Number(computeCap) }] : []
+  })
+  const nvidia = cards.sort((a, b) => b.computeCap - a.computeCap)[0]
   const vulkanDevice = parseVulkanDevice(await run('vulkaninfo', ['--summary']))
-  return { ...(nvidiaDriver !== undefined ? { nvidiaDriver } : {}), ...(vulkanDevice !== undefined ? { vulkanDevice } : {}) }
+  return { ...(nvidia !== undefined ? { nvidia } : {}), ...(vulkanDevice !== undefined ? { vulkanDevice } : {}) }
 }
 
 function cudaReserveBytes(cardBytes: number): number {
