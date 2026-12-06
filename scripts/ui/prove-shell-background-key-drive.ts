@@ -104,7 +104,7 @@ const textRows = (grid: Grid): string[] => grid.map(row => row.map(c => c.c).joi
 const tailRow = (rows: string[]): string => rows.find(r => r.includes(keyHintLabel('⇧← back'))) ?? ''
 const composerRow = (rows: string[]): string => rows.find(r => /^│❯ /.test(r)) ?? ''
 
-async function capture(tag: string, keyOn: boolean, sends: unknown[], readyText: string, aside?: (leg: Leg, tee: string) => Promise<Hold>): Promise<{ marks: Map<string, Mark>; status: number | null; log: string; leg: Leg; hold: Hold | null }> {
+async function capture(tag: string, keyOn: boolean, sends: unknown[], readyText?: string, aside?: (leg: Leg, tee: string) => Promise<Hold>): Promise<{ marks: Map<string, Mark>; status: number | null; log: string; leg: Leg; hold: Hold | null }> {
   const leg = await startLeg(tag, [
     { kind: 'paced_tool_use', preDeltas: ['Running ', 'the long ', 'command ', 'now, ', LAST_WORDS], gapMs: 1500, tools: [{ name: 'Bash', input: { command: COMMAND, description: 'a long command' } }] },
     { kind: 'text', text: `${FINISHED}.` },
@@ -193,7 +193,7 @@ console.log(`shell background key artifacts: ${scratch} (dist: ${DIST})`)
     { afterPrevTicks: 15, data: '', mark: 'running' },
     { afterPrevTicks: 2, data: 'B' },
     { afterPrevTicks: 3, data: '', mark: 'typed' },
-  ], 'esc interrupt')
+  ])
   try {
     check('off: the boot, the plain call and the running shell painted (engine exit 0)', run.status === 0 && ['plain', 'running', 'typed'].every(l => run.marks.has(l)), `exit=${run.status}; engine log ${run.log} says which awaited text never painted; the setting is view.backgroundKey in src/platform/settings/settingsSchema.ts`)
     const running = run.marks.get('running')
