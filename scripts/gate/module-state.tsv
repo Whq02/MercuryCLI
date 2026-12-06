@@ -2108,6 +2108,7 @@ src/models/local-setup/llamaEngine.ts	read	process	module	process-wide cache of 
 src/models/local-setup/setupChoose.ts	SETUP_PULL_CANDIDATES	process	module	Load-time list with no local writer
 src/models/local-setup/setupInstall.ts	INSTALL_DOCS	process	module	Load-time list with no local writer
 src/models/local-setup/setupList.ts	ADDRESS_KINDS	process	module	load-time data; no local writer
+src/models/local-setup/setupList.ts	HUB_CHAT_PIPELINES	process	module	load-time lookup; no local writer
 src/models/local-setup/setupList.ts	SETUP_GROUPS	process	module	load-time data; no local writer
 src/models/local-setup/setupList.ts	SETUP_GROUP_NAMES	process	module	load-time data; no local writer
 src/models/local-setup/setupList.ts	searchRow	process	module	load-time data; no local writer

@@ -137,9 +137,9 @@ function hfModel(row: z.infer<typeof modelSchema>): HfModel {
   }
 }
 
-export async function searchHuggingFace(query: string, options: HfHubOptions = {}): Promise<HfSearchOutcome> {
+export async function searchHuggingFace(query: string, options: HfHubOptions & { gguf?: true } = {}): Promise<HfSearchOutcome> {
   if (darkInProof(options)) return { state: 'offline', words: HF_PROOF_WORDS }
-  const params = new URLSearchParams([['search', query], ['pipeline_tag', 'text-generation'], ['sort', 'downloads'], ['limit', String(HF_SEARCH_LIMIT)], ...EXPAND.map(key => ['expand', key])])
+  const params = new URLSearchParams([['search', query], options.gguf === true ? ['filter', 'gguf'] : ['pipeline_tag', 'text-generation'], ['sort', 'downloads'], ['limit', String(HF_SEARCH_LIMIT)], ...EXPAND.map(key => ['expand', key])])
   try {
     const response = await hubGet('/api/models?' + params.toString(), options)
     if (response.status === 429) return { state: 'offline', words: hfRateLimitWords(response, options) }

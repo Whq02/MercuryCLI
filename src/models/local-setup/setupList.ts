@@ -155,6 +155,7 @@ const hubFailed = (words: string): string => {
   return token.state === 'unread' ? `${words} · ${huggingFaceTokenUnreadNote(token.error)}` : words
 }
 
+const HUB_CHAT_PIPELINES: ReadonlySet<string> = new Set(['text-generation', 'image-text-to-text', 'any-to-any'])
 const searchRow: SetupRow = { id: 'hub:search', group: 'hub', name: SETUP_SEARCH_WORDS, size: '', state: '', ctx: '', enter: 'search', dim: false, tag: SETUP_SEARCH_WORDS, action: true, act: { kind: 'search' } }
 
 export function setupHubReading(text: string): SetupGroupRead {
@@ -185,9 +186,9 @@ export async function searchSetupHub(query: string, setup: SetupMachine, seam: G
       return { heading: { group: 'hub', status: `${text}: ${hubFailed(error instanceof Error ? error.message : String(error))}` }, rows: [searched] }
     }
   }
-  const found = await searchHuggingFace(text, options)
+  const found = await searchHuggingFace(text, { ...options, gguf: true })
   if (found.state === 'offline') return { heading: { group: 'hub', status: hubFailed(found.words) }, rows: [searched] }
-  const rows = found.models.filter(model => model.files.some(file => /\.gguf$/i.test(file)) || /gguf/i.test(model.id)).map((model): SetupRow => ({ id: `repo:${model.id}`, group: 'hub', name: model.id, size: '', state: `${model.downloads.toLocaleString('en-US')} downloads`, ctx: '', enter: 'list', dim: false, tag: `${model.id} · ↵ lists its GGUF files`, act: { kind: 'repo', repo: model.id }, foundBy: text }))
+  const rows = found.models.filter(model => (model.pipeline === undefined || HUB_CHAT_PIPELINES.has(model.pipeline)) && (model.files.some(file => /\.gguf$/i.test(file)) || /gguf/i.test(model.id))).map((model): SetupRow => ({ id: `repo:${model.id}`, group: 'hub', name: model.id, size: '', state: `${model.downloads.toLocaleString('en-US')} downloads`, ctx: '', enter: 'list', dim: false, tag: `${model.id} · ↵ lists its GGUF files`, act: { kind: 'repo', repo: model.id }, foundBy: text }))
   return { heading: { group: 'hub', status: `${rows.length} repositor${rows.length === 1 ? 'y' : 'ies'} for "${text}"` }, rows: rows.length > 0 ? rows : [searched] }
 }
 
