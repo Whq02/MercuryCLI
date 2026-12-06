@@ -570,6 +570,27 @@ try {
     }
   })
 
+  await point('57 · on Windows a llama-server.exe that lacks the Visual C++ runtime is told its next step in this checklist: "then look again" for one Mercury finds, "then name it again" for one just named, and never "/model again", which stays the engine\'s own door\'s', 'readLlamaEngine and nameLlamaServer in src/models/local-setup/llamaEngine.ts give llamaServerStartsOutcome (src/models/local-engine/server/llama.ts) the retry of their own door', async () => {
+    const { llamaEngineCandidates, llamaEngineFor, nameLlamaServer } = await import('../../src/models/local-setup/llamaEngine.ts')
+    const { llamaServerStartsOutcome } = await import('../../src/models/local-engine/server/llama.ts')
+    const { localGgufHeaders } = await import('../../src/models/local-setup/ggufModels.ts')
+    const DLL_NOT_FOUND = 3221225781
+    const NEEDS = 'llama-server.exe needs the Microsoft Visual C++ 2015-2022 x64 runtime (vc_redist.x64.exe from microsoft.com); install it, then '
+    const exe = join(proofHome, '.local/share/mercury-host/runtime/llama.cpp/build/bin/llama-server.exe')
+    mkdirSync(join(exe, '..'), { recursive: true })
+    writeFileSync(exe, '')
+    try {
+      const io = seam(await free(), { platform: 'win32', serverCommand: undefined, serverArgs: undefined, exec: async () => ({ rc: DLL_NOT_FOUND, stdout: '', stderr: '', lastLine: '' }) })
+      const headers = await localGgufHeaders(join(bank, 'fixture--Small-GGUF'), 'Small-Q6_K.gguf')
+      const found = llamaEngineFor(await llamaEngineCandidates(io as never), headers as never).refused.map(row => row.verdict.words).join(' | ')
+      const named = await nameLlamaServer(exe, io as never).then(() => 'it was taken', error => (error as Error).message)
+      const engines = llamaServerStartsOutcome({ code: DLL_NOT_FOUND }, 'win32')
+      expect(found === NEEDS + 'look again' && named === `${exe}: ${NEEDS}name it again` && engines === NEEDS + '/model again', `found: "${found}" · named: "${named}" · the engine's door: "${engines}"`)
+    } finally {
+      rmSync(join(proofHome, '.local'), { recursive: true, force: true })
+    }
+  })
+
   await point('55 · once llama-server has answered for a line, the note and the start line are about the device that build serves on: on a card the note sets what the model takes against the card\'s share, never the memory\'s, and the start line does not hold the card\'s need against free memory', 'the note and the start line of runGgufChecklist in src/models/local-setup/ggufRoad.ts take the device llamaDevice (src/models/local-setup/llamaEngine.ts) gives the engine chosen', async () => {
     port = await free()
     const { bankedHostRecipes } = await import('../../src/models/hosting/bank.ts')
