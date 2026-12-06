@@ -9,10 +9,25 @@ import { shouldMintTitle } from './sessionNaming.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { startInterval, startTimeout, stopInterval, stopTimeout } from '../../platform/async/timers.js'
+import { getFocusedSessionConnector, subscribeThroughFocused } from '../../engine/connector/focusedConnector.js'
+import { hasSeatLive } from '../../engine/connector/seatLive.js'
+import { utilityCallFor } from '../../models/catalogue/utilityModel.js'
+import { isLocalModelId } from '../../models/roads/local/localCatalogue.js'
 
 const HEAD_BYTES = 48 * 1024
 const RETRY_MS = 15 * 60_000
 const SWEEP_CAP = 12
+
+const subscribeFocusedLive = subscribeThroughFocused((connector, listener) => (hasSeatLive(connector) ? connector.subscribeLive(listener) : () => {}))
+
+let localAsk: AbortController | null = null
+
+export function closeLocalTitleAsk(why: string): void {
+  if (localAsk === null) return
+  logForDebugging(`[session-title] the title's ask to the local server is closed: ${why}`)
+  localAsk.abort(new Error(why))
+  localAsk = null
+}
 
 interface HeadFacts {
   assistantTurns: number
@@ -147,9 +162,18 @@ export function startSessionTitleMintWatch(opts: { recordsDir?: string; tickMs?:
           }
           if (!shouldMintTitle(rec, facts.assistantTurns)) continue
           if (facts.description.trim().length === 0) continue
+          const local = isLocalModelId(utilityCallFor().model)
+          if (local && getFocusedSessionConnector().turnActive()) continue
           const attemptedAt = Date.now()
           attempted.set(rec.sessionId, attemptedAt)
-          const minted = await mintOne(rec, facts.description, abort.signal)
+          const ask = local ? new AbortController() : null
+          localAsk = ask
+          let minted: boolean
+          try {
+            minted = await mintOne(rec, facts.description, ask === null ? abort.signal : AbortSignal.any([abort.signal, ask.signal]))
+          } finally {
+            if (localAsk === ask) localAsk = null
+          }
           if (!minted) noteRetryAt(attemptedAt + RETRY_MS)
         }
         for (const id of [...attempted.keys()]) {
@@ -169,6 +193,9 @@ export function startSessionTitleMintWatch(opts: { recordsDir?: string; tickMs?:
     })()
   }
   const unsubDelta = subscribeConcourseDelta(beat, opts.recordsDir)
+  const unsubTurns = subscribeFocusedLive(() => {
+    if (getFocusedSessionConnector().turnActive()) closeLocalTitleAsk('a turn of the session takes its local server')
+  })
   const timer = startInterval(beat, opts.tickMs ?? 20_000)
   timer.unref?.()
   beat()
@@ -179,6 +206,7 @@ export function startSessionTitleMintWatch(opts: { recordsDir?: string; tickMs?:
       stopInterval(timer)
       clearRetryTimer()
       unsubDelta()
+      unsubTurns()
     },
     _attemptedForTesting: () => attempted,
   }
