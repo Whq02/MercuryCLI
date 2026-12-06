@@ -256,7 +256,10 @@ When a helper model is enabled, `/health` adds a `Helper model` row
 (`helper-model`): the chosen helper, its server address or
 `starting when first needed`, and
 `titles and summaries ✓ · the judge ✓ · compaction ✗ · a small model can drop details`
-(or `warn` with fix `/config → Helper model` when unavailable).
+(or `warn` with fix `/config → Helper model` when unavailable). A start the
+engine refused is kept beside the helper's record
+(`local-engine/helper-failure.json`) while the session that met it runs, so the
+row gives the refusal in every window until a start succeeds.
 
 ## The local prompt profile
 

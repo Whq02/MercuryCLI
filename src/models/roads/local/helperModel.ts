@@ -1,3 +1,4 @@
+import { readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { totalmem } from 'node:os'
 import { getGlobalConfig, saveGlobalConfig } from '../../../platform/config/globalConfig.js'
@@ -17,6 +18,9 @@ import { ENGINE_WORDS, LLAMACPP_RELEASE, type GraphicsDrivers } from '../../loca
 import { ENGINE_BACKEND_WORDS, ENGINE_CHECKPOINTS, QWEN_2B_GGUF } from '../../local-engine/server/models.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
 import { isOneOf } from '../../../platform/primitives/isOneOf.js'
+import { isENOENT } from '../../../platform/errors/errors.js'
+import { pidAlive } from '../../../platform/processes/pidAlive.js'
+import { publishAtomicSync } from '../../../platform/substrate/fileStore.js'
 
 export type HelperModelSetting = 'off' | HelperModelSize
 
@@ -206,7 +210,37 @@ export function helperJobsWords(compaction: boolean): string {
 
 let helperProcess: { size: HelperModelSize; port: number; modelId: string; pid?: number; stop?: () => Promise<void> } | undefined
 let helperStarting: Promise<void> | undefined
-let helperFailure: string | undefined
+
+function helperFailureFile(): string {
+  const serve = require('../../local-engine/serve.js') as typeof import('../../local-engine/serve.js')
+  return serve.helperFailureFile(serveIo)
+}
+
+function readHelperFailure(): string | undefined {
+  try {
+    const record = JSON.parse(readFileSync(helperFailureFile(), 'utf8')) as { reason?: unknown; pid?: unknown } | null
+    return typeof record?.reason === 'string' && typeof record.pid === 'number' && pidAlive(record.pid) ? record.reason : undefined
+  } catch (error) {
+    if (!isENOENT(error)) passedOver(error)
+    return undefined
+  }
+}
+
+function writeHelperFailure(reason: string): void {
+  try {
+    publishAtomicSync(helperFailureFile(), JSON.stringify({ reason, pid: process.pid, at: new Date().toISOString() }) + '\n', { mode: 0o600 })
+  } catch (error) {
+    passedOver(error)
+  }
+}
+
+function clearHelperFailure(): void {
+  try {
+    rmSync(helperFailureFile(), { force: true })
+  } catch (error) {
+    passedOver(error)
+  }
+}
 
 function helperServing(size: HelperModelSize): LocalModelRecord | undefined {
   if (size === 'session') return sessionLocalRecord()
@@ -270,7 +304,8 @@ export async function readHelperHealth(): Promise<{ status: 'ok' | 'warn' | 'inf
   const choice = helperModelChoices().find(row => row.size === setting.size)
   if (choice === undefined) return undefined
   if (!choice.available) return { status: 'warn', evidence: `${helperChoiceWords(choice)} · not running`, fix: '/config → Helper model' }
-  if (helperFailure !== undefined) return { status: 'warn', evidence: `${choice.label} · ${helperFailure}`, fix: '/config → Helper model' }
+  const failure = readHelperFailure()
+  if (failure !== undefined) return { status: 'warn', evidence: `${choice.label} · ${failure}`, fix: '/config → Helper model' }
   const snapshot = getCachedLocalDiscovery() ?? (await refreshLocalDiscovery())
   const state = readHelperModelState()
   const address = state.port !== undefined ? `127.0.0.1:${state.port}` : undefined
@@ -414,11 +449,12 @@ export async function ensureHelperServing(): Promise<void> {
         else await start4b()
         registerOwnerDisposer(processMainOwner(), HELPER_SERVICE_NAME, stopHelperServing)
       }
-      helperFailure = undefined
+      clearHelperFailure()
       await refreshLocalDiscovery({ force: true })
     } catch (error) {
-      helperFailure = error instanceof Error ? error.message : String(error)
-      logForDebugging(`helper model: ${helperFailure}`)
+      const reason = error instanceof Error ? error.message : String(error)
+      writeHelperFailure(reason)
+      logForDebugging(`helper model: ${reason}`)
     } finally {
       helperStarting = undefined
     }
@@ -434,6 +470,7 @@ export async function stopHelperServing(): Promise<void> {
     if (liveServiceChildren().some(child => child.pid === running.pid)) await running.stop()
   } else if (helperServedRecord()?.port === running.port) await helperSeam().stop(HELPER_2B_NAME)
   if (helperProcess === running) helperProcess = undefined
+  clearHelperFailure()
 }
 
 export function __pinHelperProcessForTest(started: typeof helperProcess): void {
@@ -444,6 +481,6 @@ export function __pinHelperProcessForTest(started: typeof helperProcess): void {
 export function __resetHelperForTest(): void {
   helperProcess = undefined
   helperStarting = undefined
-  helperFailure = undefined
+  clearHelperFailure()
   unregisterOwnerDisposer(processMainOwner(), HELPER_SERVICE_NAME)
 }

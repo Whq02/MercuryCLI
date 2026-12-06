@@ -2330,7 +2330,6 @@ src/models/roads/local/helperModel.ts	HELPER_MODEL_SETTINGS	process	module	load-
 src/models/roads/local/helperModel.ts	helperEngine	process	module	last read of whether llama.cpp is on this machine and what the installer answers
 src/models/roads/local/helperModel.ts	helperEngineReading	process	module	single-flight promise for the llama.cpp read
 src/models/roads/local/helperModel.ts	helperEngineWorld	process	module	counter that parts one read of llama.cpp from the next after a test seam is re-pinned
-src/models/roads/local/helperModel.ts	helperFailure	process	module	last failure string of the helper server's start
 src/models/roads/local/helperModel.ts	helperProcess	process	module	process-wide handle to the helper model's server
 src/models/roads/local/helperModel.ts	helperStarting	process	module	single-flight promise deduplicating the helper server's start
 src/models/roads/local/helperModel.ts	pinnedEngine	test	module	test-only override of the llama.cpp read installed by __pinHelperEngineForTest
