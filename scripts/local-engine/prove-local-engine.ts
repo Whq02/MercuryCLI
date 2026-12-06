@@ -376,6 +376,42 @@ section('pull: the HF-hub layout under the GGUF repository, Range resume, the pi
   hub.close()
 }
 
+section("the pull as the road runs it: the engine's pull verb as a child, its progress read from the cache, its exit and its stop")
+{
+  const pull = await import('../../src/models/local-engine/pull.ts')
+  const world = fakeWorld('engine-pull-road')
+  const standIn = join(world.root, 'pull-stand-in.js')
+  writeFileSync(standIn, [
+    "const fs = require('node:fs'); const path = require('node:path')",
+    'const repo = process.argv[4]',
+    "fs.writeFileSync(path.join(process.env.STAND_IN_OUT, 'argv.json'), JSON.stringify(process.argv.slice(2)))",
+    "const blobs = path.join(process.env.HF_HUB_CACHE, 'models--' + repo.replace('/', '--'), 'blobs')",
+    'fs.mkdirSync(blobs, { recursive: true })',
+    "fs.writeFileSync(path.join(blobs, 'part.incomplete'), Buffer.alloc(Number(process.env.STAND_IN_BYTES)))",
+    "console.log('downloading ' + repo)",
+    "if (process.env.STAND_IN_MODE === 'hang') setInterval(() => {}, 1000)",
+    'else setTimeout(() => process.exit(Number(process.env.STAND_IN_EXIT)), 200)',
+  ].join('\n'))
+  const run = (mode: string, exit: number, signal?: AbortSignal): { progress: Array<{ repo: string; bytes: number; totalBytes?: number }>; done: Promise<unknown> } => {
+    const progress: Array<{ repo: string; bytes: number; totalBytes?: number }> = []
+    const done = pull.pullCheckpoint(QWEN_2B.repo, row => progress.push(row), { entry: standIn, env: { ...world.env, STAND_IN_OUT: world.root, STAND_IN_BYTES: '640000', STAND_IN_MODE: mode, STAND_IN_EXIT: String(exit) }, cacheRoot: world.cache, pollMs: 25, logDir: join(world.home, 'logs'), ...(signal !== undefined ? { signal } : {}) }).then(() => 'pulled', error => error)
+    return { progress, done }
+  }
+  const whole = run('exit', 0)
+  const pulled = await whole.done
+  check("the child is the engine's own pull verb for that repository, its output goes to the pull log, and the progress is the bytes in the cache over the checkpoint's download size", pulled === 'pulled' && readFileSync(join(world.root, 'argv.json'), 'utf8') === JSON.stringify([identity.ENGINE_FLAG, 'pull', QWEN_2B.repo]) && readFileSync(join(world.home, 'logs', `pull-${hfCache.cacheDirOfRepo(QWEN_2B.repo)}.log`), 'utf8').includes(`downloading ${QWEN_2B.repo}`) && whole.progress[0]?.repo === QWEN_2B.repo && whole.progress.at(-1)?.bytes === 640_000 && whole.progress.every(row => row.totalBytes === QWEN_2B.downloadBytes), JSON.stringify({ pulled: String(pulled), last: whole.progress.at(-1) }))
+  const failed = await run('exit', 3).done
+  check('a pull that exits with a code says so and is not a stop', failed instanceof pull.EnginePullError && failed.message === 'the pull exited 3' && failed.stopped === false && failed.repo === QWEN_2B.repo, String(failed))
+  const hanging = run('hang', 0)
+  await until(async () => hanging.progress.some(row => row.bytes === 640_000), 10_000)
+  const stopped = pull.stopEnginePull(QWEN_2B.repo)
+  const ended = await hanging.done
+  check('stopping a pull ends its child and says the download resumes next time; a second stop finds nothing to stop', stopped && ended instanceof pull.EnginePullError && ended.stopped === true && ended.message === 'the download stopped · it resumes next time' && pull.stopEnginePull(QWEN_2B.repo) === false, String(ended))
+  const unknown = await pull.pullCheckpoint('someone/Another-GGUF', () => undefined, { entry: standIn, env: world.env, cacheRoot: world.cache, logDir: join(world.home, 'logs') }).then(() => 'pulled', error => error)
+  check("a repository that is no checkpoint of the engine is refused before any child", unknown instanceof pull.EnginePullError && unknown.message === "Mercury's engine has no checkpoint named someone/Another-GGUF", String(unknown))
+  check('the percent never reads 100 before the pull ends, and reads nothing without a size; the line the card shows is the verb', pull.pullPercent(0, 1000) === 0 && pull.pullPercent(500, 1000) === 50 && pull.pullPercent(1000, 1000) === 99 && pull.pullPercent(5, undefined) === undefined && pull.pullCommandLine(QWEN_2B.repo) === `mercury --local-engine pull ${QWEN_2B.repo}`)
+}
+
 section('install: the pinned archive fetched, its sha256 verified, unpacked flat into the runtime folder ggufServer.ts reads, llama-server --version run after; a wrong digest or an escaping entry is refused')
 {
   const world = worldWithLlama('engine-install', { pinned: false, gguf: false })
