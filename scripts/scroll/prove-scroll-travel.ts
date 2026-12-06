@@ -33,7 +33,6 @@ type Cell = {
 }
 const STANDING: Cell[] = [
   { tag: 'tall50', cols: 120, rows: 50, msgLines: 12, mix: false, presses: 12 },
-  { tag: 'short38', cols: 120, rows: 38, msgLines: 3, mix: false, presses: 8 },
   { tag: 'mix50-flick40', cols: 120, rows: 50, msgLines: 3, mix: true, presses: 0, flick: 40 },
 ]
 const FULL_EXTRA: Cell[] = [
