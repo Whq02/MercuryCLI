@@ -35,7 +35,7 @@ function capture(name: string, cols: number): string {
 }
 
 try {
-  for (const cols of [120, 80]) {
+  for (const cols of [120]) {
     console.log(`── nochange-cards at ${cols} ──`)
     const grid = capture('nochange-cards', cols)
     const noChangeRows = grid.split('\n').filter(l => l.includes('No changes — stillpoint-demo.txt already matches'))

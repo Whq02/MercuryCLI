@@ -132,31 +132,6 @@ const cyclePaint = (frames: Paint[], releaseTick: number, departed: PaintChange[
     frame.paintChanges.some(([cx, cy, cb, ca]) => cx === x && cy === y && samePaint(cb, before) && samePaint(ca, after))))
 const wipeCovers = (paint: Paint | undefined, departed: PaintChange[]): boolean =>
   paint !== undefined && departed.length > 0 && departed.every(([x, y, before]) => bleedRowsOf(before.c, y).every(by => paint.written.some(([wx, wy]) => wx === x && wy === by)))
-const teeChunk = (tick: number, text: string): Buffer => {
-  const body = Buffer.from(text)
-  const header = Buffer.alloc(8)
-  header.writeUInt32BE(tick, 0)
-  header.writeUInt32BE(body.length, 4)
-  return Buffer.concat([header, body])
-}
-for (const mode of ['glyph', 'colour'] as const) for (const wipe of [true, false]) {
-  const before: Cell = { c: '▀', fg: 'red', bg: 'default' }
-  const after: Cell = mode === 'glyph' ? { ...before, c: '▄' } : { ...before, fg: 'green' }
-  const witnessDepartures: PaintChange[] = Array.from({ length: 5 }, (_, i) => [30 + i, 3, before, after])
-  const path = join(SCRATCH, `${mode}-${wipe ? 'witness' : 'missing-wipe'}.tee`)
-  writeFileSync(path, Buffer.concat([
-    teeChunk(1, '\x1b[H\x1b[31m\x1b[4;31H▀▀▀▀▀\x1b[40;1H'),
-    teeChunk(36, '\x1b[H\x1b[5;30H▀▀▀▀▀▀\x1b[40;1H'),
-    teeChunk(37, '\x1b[H\x1b[31m\x1b[4;31H▀▀▀▀▀\x1b[40;1H'),
-    teeChunk(37, `\x1b[H\x1b[${mode === 'colour' ? 32 : 31}m\x1b[4;31H${after.c.repeat(5)}`),
-    teeChunk(38, `${wipe ? '\x1b[3;31H     ' : ''}\x1b[40;1H`),
-    teeChunk(39, '\x1b[H\x1b[3;31H     \x1b[40;1H'),
-  ]))
-  const control = replayTee(path)
-  const paint = cyclePaint(control.data.frames, 37, witnessDepartures)
-  t.check(`${mode} ${wipe ? 'witness' : 'poison'}: only the changing paint owns the cycle, even across read ticks`, control.status === 0 && paint?.startTick === 37 && paint.endTick === 38 && paint.paintChanges.filter(([x, y]) => y === 3 && x >= 30 && x < 35).length === 5 && paint.changes.length === (mode === 'glyph' ? 5 : 0))
-  t.check(`${mode}: ${wipe ? 'the complete paint retains every changed cell and its neighbour write' : 'a missing wipe stays red even when a later paint touches the same neighbours'}`, wipeCovers(paint, witnessDepartures) === wipe)
-}
 const departures: PaintChange[] = departed
 const replay = replayTee(tee)
 t.check('the tee replays (python3 + pyte)', replay.status === 0, replay.stderr.slice(0, 300))

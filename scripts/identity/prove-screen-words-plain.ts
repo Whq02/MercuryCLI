@@ -55,18 +55,12 @@ const check = (label: string, ok: boolean, detail = ''): void => {
 }
 
 console.log('prove-screen-words-plain — the retired screen spellings of the .34 words pass stay gone from the product\'s source and assets (the changelog is history and is not read)')
+const sourceLines = tracked
+  .filter(path => path !== SELF && path !== 'src/commands/update-notes/changelogArchive.ts')
+  .flatMap(path => readFileSync(join(ROOT, path), 'utf8').split('\n').map((line, index) => ({ at: `${path}:${index + 1}`, line })))
+  .filter(({ line }) => !/^\s*(\/\/|\*|\/\*)/.test(line))
 for (const row of RETIRED) {
-  const hits: string[] = []
-  for (const path of tracked) {
-    if (path === SELF) continue
-    const text = readFileSync(join(ROOT, path), 'utf8')
-    const lines = text.split('\n')
-    lines.forEach((line, index) => {
-      if (/^\s*(\/\/|\*|\/\*)/.test(line)) return
-      if (path === 'src/commands/update-notes/changelogArchive.ts') return
-      if (row.spelling.test(line)) hits.push(`${path}:${index + 1}`)
-    })
-  }
+  const hits = sourceLines.filter(({ line }) => row.spelling.test(line)).map(({ at }) => at)
   check(`${row.was} → ${row.now}`, hits.length === 0, 'change the retired spelling at ' + hits.slice(0, 5).join(', ') + ' to the wording after the arrow in the label')
 }
 
