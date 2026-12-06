@@ -694,6 +694,10 @@ async function buildVocab(): Promise<Vocab> {
   const flagsIn = (files: string[]): Set<string> => new Set(files.flatMap(f => longFlagsOf(readText(f))))
   const { ACP_LOGIN_FLAG } = await import('../../src/integrations/acp/acpSignIn.ts')
   const { call: feedbackCall } = await import('../../src/commands/feedback/feedback.tsx')
+  const { Command } = await import('commander')
+  const { addRootOptions } = await import('../../src/boot/main/rootOptions.ts')
+  const rootProgram = new Command()
+  addRootOptions(rootProgram)
   const [hostUsage, godotUsage, feedbackEl] = await Promise.all([
     cliOut(['host', '--help']),
     cliOut(['godot']),
@@ -701,7 +705,7 @@ async function buildVocab(): Promise<Vocab> {
   ])
   const feedbackProps = (feedbackEl as { props?: { kind?: string; initialDescription?: string } } | null)?.props
   const fastFlags = new Set<string>([
-    ...longFlagsOf(readText('src/boot/main/rootOptions.ts')),
+    ...rootProgram.options.flatMap(option => (option.long === undefined ? [] : [option.long])),
     ...longFlagsOf(hostUsage),
     ...longFlagsOf(godotUsage),
     ACP_LOGIN_FLAG,
