@@ -83,7 +83,7 @@ function freePort(): Promise<number | undefined> {
   })
 }
 
-export async function askLlamaProjection(command: string, args: readonly string[], io: { signal?: AbortSignal; waitMs?: number } = {}): Promise<LlamaProjection | undefined> {
+export async function askLlamaProjection(command: string, args: readonly string[], io: { signal?: AbortSignal; waitMs?: number; env?: NodeJS.ProcessEnv } = {}): Promise<LlamaProjection | undefined> {
   const port = await freePort()
   const at = args.indexOf('--port')
   const asked = at < 0 || port === undefined ? [...args] : [...args.slice(0, at + 1), String(port), ...args.slice(at + 2)]
@@ -91,7 +91,7 @@ export async function askLlamaProjection(command: string, args: readonly string[
     let said = ''
     let child: ChildProcess
     try {
-      child = spawn(command, [...asked, ...LLAMA_PROJECTION_ARGS], { env: subprocessEnv(), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+      child = spawn(command, [...asked, ...LLAMA_PROJECTION_ARGS], { env: io.env ?? subprocessEnv(), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
     } catch (error) {
       passedOver(error)
       resolve(undefined)

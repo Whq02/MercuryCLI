@@ -148,6 +148,24 @@ if (!import.meta.main) {
   process.stderr.write(`${fakeLlamaVersionLine(played())}\nbuilt with fake for the proofs\n`)
 } else if (args[0] === '--list-devices') {
   process.stdout.write(`Available devices:\n${(env.FAKE_LLAMA_DEVICES ?? FAKE_LLAMA_CPU_DEVICES).split('|').map(device => `  ${device}`).join('\n')}\n`)
+} else if (args.includes('-lv')) {
+  note(`asked ${JSON.stringify(args)}`)
+  const device = /^(\S+?): (.*) \((\d+) MiB, (\d+) MiB free\)/.exec((env.FAKE_LLAMA_DEVICES ?? '').split('|')[0] ?? '')
+  const projected = Number(Object.fromEntries((env.FAKE_LLAMA_PROJECTED ?? '').split(',').map(row => row.split(':')))[flagValue('--cache-type-k') ?? ''])
+  if (device === null || !Number.isFinite(projected)) process.stderr.write('0.00.853.155 I load_tensors: loading model tensors, this can take a while... (load_mode = mmap)\n')
+  else {
+    const [, tag, name, total, free] = device
+    const spare = Number(free) - projected
+    process.stderr.write(
+      [
+        '0.00.250.000 I common_memory_breakdown_print: | memory breakdown [MiB] | total   free    self   model   context   compute    unaccounted |',
+        `0.00.250.000 I common_memory_breakdown_print: |   - ${tag} (${name}) | ${total} = ${free} + (${projected} = ${projected} + 0 + 0) + ${-projected} |`,
+        `0.00.380.000 I common_params_fit_impl: projected to use ${projected} MiB of device memory vs. ${free} MiB of free device memory`,
+        spare >= 1024 ? `0.00.380.000 I common_params_fit_impl: will leave ${spare} >= 1024 MiB of free device memory, no changes needed` : `0.00.380.000 I common_params_fit_impl: cannot meet free memory target of 1024 MiB, need to reduce device memory by ${1024 - spare} MiB`,
+      ].join('\n') + '\n',
+    )
+  }
+  setInterval(() => undefined, 60_000)
 } else if (args.includes('--model')) {
   if (env.FAKE_LLAMA_DIE === '1') {
     await new Promise(resolve => setTimeout(resolve, Number(env.FAKE_LLAMA_DIE_AFTER_MS ?? 0)))

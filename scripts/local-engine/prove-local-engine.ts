@@ -525,9 +525,9 @@ section("the road end to end: the inventory → startEngine (a mercury-engine pr
 }
 
 const listing = (devices: string): string => `Available devices:\n${devices.split('|').map(device => `  ${device}`).join('\n')}\n`
-type Served = { argv: string; backend: unknown; device: unknown; ready: string; lines: string[]; exit: number | null }
-async function servedOn(label: string, devices: string | undefined, ramGib: number, points: readonly { repo: string; gguf: (typeof QWEN_2B)['gguf'] }[], window: number, extra: string[] = [], release: { build: string; commit: string } = identity.LLAMACPP_RELEASE): Promise<Served> {
-  const at = fakeWorld(`engine-gpu-${label}`, { ggufSeeds: points.map(point => point.gguf), env: { FAKE_LLAMA_BUN: NODE!, ...fakeLlamaEnv(release), ...(devices !== undefined ? { FAKE_LLAMA_DEVICES: devices } : {}), FAKE_ENGINE_RAM_BYTES: String(ramGib * GIB) } })
+type Served = { argv: string; asked: string[]; backend: unknown; device: unknown; ready: string; lines: string[]; exit: number | null }
+async function servedOn(label: string, devices: string | undefined, ramGib: number, points: readonly { repo: string; gguf: (typeof QWEN_2B)['gguf'] }[], window: number, extra: string[] = [], release: { build: string; commit: string } = identity.LLAMACPP_RELEASE, projected?: string): Promise<Served> {
+  const at = fakeWorld(`engine-gpu-${label}`, { ggufSeeds: points.map(point => point.gguf), env: { FAKE_LLAMA_BUN: NODE!, ...fakeLlamaEnv(release), ...(devices !== undefined ? { FAKE_LLAMA_DEVICES: devices } : {}), ...(projected !== undefined ? { FAKE_LLAMA_PROJECTED: projected } : {}), FAKE_ENGINE_RAM_BYTES: String(ramGib * GIB) } })
   const log = join(at.root, 'llama.log')
   const port = await freePort()
   const child = spawn(process.execPath, [ENGINE_ENTRY, identity.ENGINE_FLAG, 'serve', points[0]!.repo, '--context', String(window), '--port', String(port), '--drain-seconds', '0', ...extra], { env: { ...at.env, HOME: at.home, FAKE_LLAMA_LOG: log }, stdio: ['ignore', 'pipe', 'pipe'] })
@@ -538,11 +538,12 @@ async function servedOn(label: string, devices: string | undefined, ramGib: numb
   const exited = new Promise<number | null>(resolve => child.once('exit', code => resolve(code)))
   try {
     await until(async () => child.exitCode !== null || (await status(`http://127.0.0.1:${port}/health`)) === 200, 20_000)
-    if (child.exitCode !== null) return { argv: '', backend: undefined, device: undefined, ready: '', lines, exit: child.exitCode }
+    const asked = (): string[] => (existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(line => line.startsWith('asked ')).map(line => (JSON.parse(line.slice(6)) as string[]).join(' ')) : [])
+    if (child.exitCode !== null) return { argv: '', asked: asked(), backend: undefined, device: undefined, ready: '', lines, exit: child.exitCode }
     const health = await fetch(`http://127.0.0.1:${port}/health`).then(r => r.json() as Promise<Record<string, unknown>>, () => ({} as Record<string, unknown>))
     await until(async () => lines.some(line => line.startsWith('serving ')), 3_000)
     const argv = existsSync(log) ? (JSON.parse(readFileSync(log, 'utf8').split('\n').find(line => line.startsWith('args '))!.slice(5)) as string[]).join(' ') : ''
-    return { argv, backend: health.backend, device: health.device, ready: lines.find(line => line.startsWith('serving ')) ?? lines.join(' | '), lines, exit: null }
+    return { argv, asked: asked(), backend: health.backend, device: health.device, ready: lines.find(line => line.startsWith('serving ')) ?? lines.join(' | '), lines, exit: null }
   } finally {
     child.kill('SIGTERM')
     await exited
@@ -697,6 +698,26 @@ section("the 27B on Mercury's engine: its row, an 8-bit cache for the rung full 
   await serve.stopEngine('qwen3.5-2b', { servedFile, role: 'helper', forgetPort: () => undefined })
   const refusedKv = await servedOn('2b-kv', METAL_DEVICES, 48, [QWEN_2B], 32_768, ['--kv-cache', 'q8_0'])
   check('--kv-cache names a cache type the model is served with: the 2B is refused at q8_0, and a value that is no cache type is a usage error', refusedKv.exit === 1 && refusedKv.lines.at(-1) === `${SPEAKER}: --kv-cache q8_0: ${QWEN_2B.repo} is served with f16` && (() => { try { serverServe.parseServeArgs([Q27.repo, '--kv-cache', 'q2_k']); return false } catch (error) { return (error as { code: number }).code === 2 } })() && serverServe.parseServeArgs([Q27.repo, '--kv-cache', 'q8_0']).kv === 'q8_0', JSON.stringify(refusedKv.lines.at(-1)))
+}
+
+section("llama-server is the judge of a GPU seat: the front asks it before it spawns its child; past the rule it takes the next cache type, then the CPU seat, then refuses with the server's two figures")
+{
+  const Q27 = models.engineCheckpointOf('qwen3.8-27b')!
+  const kvOf = (argv: string): string => /--cache-type-k (\S+)/.exec(argv)?.[1] ?? ''
+  const CARD = 'CUDA0: NVIDIA GeForce RTX 4070 (12282 MiB, 9000 MiB free)'
+  const passed = await servedOn('judge-passes', METAL_DEVICES, 48, [QWEN_2B], 32_768, [], identity.LLAMACPP_RELEASE, 'f16:3000')
+  check('a line the server passes starts as before, asked once with the child\'s own line and -lv 4, on a port of its own', passed.backend === 'metal' && passed.asked.length === 1 && passed.asked[0]!.endsWith(' -lv 4') && passed.asked[0]!.replace(/--port \d+/, '').replace(/ -lv 4$/, '') === passed.argv.replace(/--port \d+/, '') && /--port (\d+)/.exec(passed.asked[0]!)![1] !== /--port (\d+)/.exec(passed.argv)![1], JSON.stringify({ asked: passed.asked, argv: passed.argv }))
+  const unread = await servedOn('judge-unread', METAL_DEVICES, 48, [QWEN_2B], 32_768)
+  check('a server whose projection cannot be read is asked once and the start goes on as before, on the GPU', unread.backend === 'metal' && unread.asked.length === 1 && unread.argv.includes('--n-gpu-layers all'), JSON.stringify({ asked: unread.asked.length, backend: unread.backend }))
+  const smaller = await servedOn('judge-kv', METAL_DEVICES, 48, [Q27], 262_144, [], identity.LLAMACPP_RELEASE, 'f16:38000,q8_0:30000')
+  check('the 27B at 256k: the table admits full precision (34.4 GiB), the server cannot meet its target with it, and the front takes the 8-bit cache on the GPU without touching the window', smaller.backend === 'metal' && smaller.asked.map(kvOf).join(' ') === 'f16 q8_0' && kvOf(smaller.argv) === 'q8_0' && smaller.argv.includes('--ctx-size 262144') && smaller.argv.includes('--n-gpu-layers all'), JSON.stringify({ asked: smaller.asked.map(kvOf), argv: smaller.argv }))
+  const toCpu = await servedOn('judge-cpu', METAL_DEVICES, 48, [QWEN_2B], 32_768, [], identity.LLAMACPP_RELEASE, 'f16:38000')
+  check('a line the server refuses on the GPU takes the CPU seat where the table holds it, and says the server\'s two figures', toCpu.backend === 'cpu' && toCpu.argv.includes('--device none') && toCpu.argv.includes('--ctx-size 32768') && toCpu.lines.includes(`[${SPEAKER}] llama.cpp projects that one stream at a 32768-token window needs 38.11 GiB of the 37.44 GiB the GPU has: serving on the CPU`) && toCpu.ready.includes('on the CPU'), JSON.stringify(toCpu.lines.slice(0, 4)))
+  const nowhere = await servedOn('judge-refused', METAL_DEVICES, 16, [Q27], 262_144, [], identity.LLAMACPP_RELEASE, 'f16:39000,q8_0:38000')
+  check('where the server refuses every cache type on the GPU and the CPU seat does not hold the model, the start is refused with the nearest line\'s need and what the GPU has, and no child is spawned', nowhere.exit === 1 && nowhere.argv === '' && nowhere.asked.length === 2 && nowhere.lines.at(-1) === `${SPEAKER}: ${Q27.family}: llama.cpp projects that one stream at a 262144-token window needs 38.11 GiB of the 37.44 GiB the GPU has; lower --context`, JSON.stringify(nowhere.lines.slice(-2)))
+  const onCard = await servedOn('judge-card', CARD, 48, [QWEN_2B], 32_768, [], identity.LLAMACPP_RELEASE, 'f16:10000')
+  const pastCard = await servedOn('judge-card-past', CARD, 48, [QWEN_2B], 32_768, [], identity.LLAMACPP_RELEASE, 'f16:11500')
+  check('a card is held to its total less a tenth (capped at 1,024 MiB), not to what the server calls free: 10,000 MiB of 12,282 with 9,000 free stays on the card; 11,500 goes to the CPU with the figures', onCard.backend === 'cuda' && onCard.argv.includes('--n-gpu-layers all') && pastCard.backend === 'cpu' && pastCard.lines.includes(`[${SPEAKER}] llama.cpp projects that one stream at a 32768-token window needs 12.23 GiB of the 11.99 GiB the GPU has: serving on the CPU`), JSON.stringify({ onCard: onCard.backend, pastCard: pastCard.lines.slice(0, 3) }))
 }
 
 section('what the road remembers: a stopped model opens at the window it was last served at, and a start whose port is taken moves to the next free one')

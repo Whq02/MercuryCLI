@@ -1,4 +1,5 @@
 import type { GgufSource } from '../hfCache.js'
+import { llamaProjectionNeeds, llamaProjectionRefuses, type LlamaProjection } from './projection.js'
 
 export const GIB = 1024 ** 3
 const ENGINE_RUNTIME_MARGIN = 2 * GIB
@@ -31,14 +32,14 @@ export type EngineCheckpoint = {
 export type EngineBackend = 'metal' | 'cuda' | 'vulkan' | 'cpu'
 export type EngineGpu = { backend: Exclude<EngineBackend, 'cpu'>; name: string; usableBytes: number; freeBytes: number }
 type EngineParts = { weights: number; cache: number; promptCache: number; runtime: number }
-export type EnginePlacement = { backend: EngineBackend; kv: EngineKv; draft?: EngineDraft; needBytes: number; limitBytes: number; parts: EngineParts; fits: boolean }
+export type EnginePlacement = { backend: EngineBackend; kv: EngineKv; draft?: EngineDraft; needBytes: number; limitBytes: number; parts: EngineParts; fits: boolean; refused?: true }
 export const ENGINE_BACKEND_WORDS: Readonly<Record<EngineBackend, string>> = { metal: 'Metal', cuda: 'CUDA', vulkan: 'Vulkan', cpu: 'CPU' }
 
 const KV_SHARE: Readonly<Record<EngineKv, number>> = { f16: 1, q8_0: 17 / 32 }
 
 type EngineLoad = Pick<EngineCheckpoint, 'weightsBytes' | 'kvBytesPerToken' | 'kvCache' | 'promptCacheGib' | 'draft'>
-type EngineLimits = { cpuBytes: number; gpu?: Pick<EngineGpu, 'backend' | 'usableBytes'>; llamaBuild?: number }
-type EngineSeat = { backend: EngineBackend; kv: EngineKv; draft?: EngineDraft }
+export type EngineSeat = { backend: EngineBackend; kv: EngineKv; draft?: EngineDraft }
+type EngineLimits = { cpuBytes: number; gpu?: Pick<EngineGpu, 'backend' | 'usableBytes'>; llamaBuild?: number; projected?: (seat: EngineSeat) => LlamaProjection | undefined }
 
 function engineParts(load: EngineLoad, window: number, seat: EngineSeat): EngineParts {
   const drafter = seat.draft?.type === 'draft-dflash2' ? seat.draft : undefined
@@ -59,8 +60,15 @@ export function engineDeviceBytes(load: EngineLoad, window: number, seat: Engine
 export function placeEngine(load: EngineLoad, window: number, limits: EngineLimits): EnginePlacement {
   const drafts = load.draft !== undefined && (limits.llamaBuild ?? 0) >= load.draft.sinceBuild ? load.draft : undefined
   const seats = [...(limits.gpu !== undefined ? [{ backend: limits.gpu.backend, limitBytes: limits.gpu.usableBytes, ...(drafts !== undefined ? { draft: drafts } : {}) }] : []), { backend: 'cpu' as const, limitBytes: limits.cpuBytes }]
-  const tried = seats.flatMap(({ limitBytes, ...at }) => load.kvCache.map(kv => ({ ...at, kv, limitBytes, needBytes: engineDeviceBytes(load, window, { ...at, kv }), parts: engineParts(load, window, { ...at, kv }) })))
-  const held = tried.find(seat => seat.needBytes <= seat.limitBytes)
+  const tried = seats.flatMap(({ limitBytes, ...at }) =>
+    load.kvCache.map(kv => {
+      const seat = { ...at, kv }
+      const said = seat.backend === 'cpu' ? undefined : limits.projected?.(seat)
+      const sized: Pick<EnginePlacement, 'needBytes' | 'limitBytes' | 'refused'> = said !== undefined && llamaProjectionRefuses(said) ? { ...llamaProjectionNeeds(said), refused: true } : { limitBytes, needBytes: engineDeviceBytes(load, window, seat) }
+      return { ...seat, ...sized, parts: engineParts(load, window, seat) }
+    }),
+  )
+  const held = tried.find(seat => seat.refused !== true && seat.needBytes <= seat.limitBytes)
   if (held !== undefined) return { ...held, fits: true }
   return { ...tried.reduce((nearest, seat) => (seat.limitBytes - seat.needBytes > nearest.limitBytes - nearest.needBytes ? seat : nearest)), fits: false }
 }
