@@ -529,6 +529,26 @@ section('R12 a summariser that never stops writing on a local llama.cpp server: 
   }
 }
 
+section('R13 an answer that calls a tool and carries none of the summary\'s sections is not a summary, at any length (Windows\' fold 3 on a 32,768 window)')
+{
+  const CALL_FIX = "an answer that holds a tool call and names none of the summary's sections must be a fault whatever its length: summaryAnswerFault in src/engine/compaction/fold/summaryCheck.ts reads the tool_use blocks before the word count and says so in the cause (it opens with the no-section words, so the ladder still carries the answer whole); an answer that holds the sections keeps its summary, call or no call, and typed instructions lift this case as they lift the no-section one"
+  const NEXT_STEP = 'f10.txt read. Last line: `0110 keel pier storm shoal net harbour anchor deck chart dawn beacon quay wind sail cargo gull reef oar barrel ledger mast lantern calm buoy catch tide rope crew compass dusk` · Continuing with f11.txt:'
+  const call = { type: 'tool_use', id: 'toolu_next_step', name: 'Read', input: { file_path: '/fixture/f11.txt' } }
+  const calling = (text: string): AssistantMessage => assistantRow(GEMINI, 'msg_c', [{ type: 'text', text }, call], { input: 10, output: 5 }, 'tool_use')
+  const said = (text: string): AssistantMessage => assistantRow(GEMINI, 'msg_s', [{ type: 'text', text }], { input: 10, output: 5 }, 'end_turn')
+  const cause = `the answer carried none of the summary's sections and called a tool (1 tool call): ${JSON.stringify(NEXT_STEP.slice(0, 120))}`
+  check('the next step with a tool call is a fault that names the call, though its text runs past the headings\' word count', faultOf(calling(NEXT_STEP)) === cause && faultOf(said(NEXT_STEP)) === null, `${faultOf(calling(NEXT_STEP)) ?? 'null'} · the same words with no call: ${faultOf(said(NEXT_STEP)) ?? 'null'}; ${CALL_FIX}`)
+  check('an answer that holds the sections keeps its summary though it also calls a tool', faultOf(calling('Where Work Stands: f01 to f10 read.\nOpen Work: read f11.txt and f12.txt, then write SUMMARY.md.')) === null, CALL_FIX)
+  check('where the operator typed instructions the same answer stands, as an answer of any shape does there', summaryAnswerFault(calling(NEXT_STEP), true) === null, `${summaryAnswerFault(calling(NEXT_STEP), true) ?? 'null'}; ${CALL_FIX}`)
+  const messages = conversation({ rounds: 6, resultChars: 4_000, model: GEMINI, lastUsage: { input: 9_000, output: 300 } })
+  const before = fixture.captured.length
+  fixture.script(() => ({ text: NEXT_STEP, calls: [{ id: 'call_next_step', name: 'Read', args: '{"file_path":"/fixture/f11.txt"}' }] }))
+  const run = await fold(GEMINI, messages, 'auto')
+  const requests = fixture.captured.length - before
+  record(`${run.landed ? 'LANDED' : `FAILED (${run.error})`} after ${requests} request(s); the summary text opens ${JSON.stringify((run.summaryText ?? '').slice(0, 200))}`)
+  check('a model that answers the fold with that step and a call every time: the fold lands with no summary taken, names the call as the cause, and carries the step whole under its label', run.landed && requests >= 3 && (run.summaryText ?? '').includes(`${PROSE_SKIPPED_KEY}: ${cause}.`) && (run.summaryText ?? '').includes(`whole (the model's own words, not a summary):\n${NEXT_STEP}`) && (run.notes ?? []).some(note => note.startsWith(`${PROSE_SKIPPED_KEY}: ${cause}.`)), `${requests} request(s) · notes ${JSON.stringify(run.notes ?? null)} · ${(run.summaryText ?? run.error ?? '').slice(0, 400)}; ${CALL_FIX}`)
+}
+
 ollama.server.close()
 await fixture.close()
 console.log(`\n${failures === 0 ? '✅' : '❌'} prove-fold-ladder-rungs — ${failures === 0 ? 'all checks pass' : `${failures} check(s) failed`}`)

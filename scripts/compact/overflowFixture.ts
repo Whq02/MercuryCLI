@@ -6,7 +6,7 @@ export type ScriptedCall = { id: string; name: string; args: string }
 type ScriptedReasoning = { summary: string; encrypted: string }
 export type Turn =
   | { text: string; usage?: { input: number; output: number; cost?: number }; finishReason?: string; reasoning?: ScriptedReasoning }
-  | { calls: ScriptedCall[]; usage?: { input: number; output: number; cost?: number }; reasoning?: ScriptedReasoning; finishReason?: string }
+  | { calls: ScriptedCall[]; text?: string; usage?: { input: number; output: number; cost?: number }; reasoning?: ScriptedReasoning; finishReason?: string }
   | { error: { status: number; body: unknown; headers?: Record<string, string> } }
   | { cut: { reasoning?: ScriptedReasoning; text?: string; calls?: ScriptedCall[] } }
   | { refusal: true; text?: string; usage?: { input: number; output: number } }
@@ -33,7 +33,14 @@ function anthropicSse(turn: Exclude<Turn, { error: unknown } | { cut: unknown }>
     }
     out.push(evt('message_delta', { type: 'message_delta', delta: { stop_reason: 'refusal', stop_sequence: null }, usage }))
   } else if ('calls' in turn) {
-    turn.calls.forEach((call, index) => {
+    const said = turn.text === undefined ? 0 : 1
+    if (turn.text !== undefined) {
+      out.push(evt('content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }))
+      out.push(evt('content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: turn.text } }))
+      out.push(evt('content_block_stop', { type: 'content_block_stop', index: 0 }))
+    }
+    turn.calls.forEach((call, at) => {
+      const index = at + said
       out.push(evt('content_block_start', { type: 'content_block_start', index, content_block: { type: 'tool_use', id: call.id, name: call.name, input: {} } }))
       out.push(evt('content_block_delta', { type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json: call.args } }))
       out.push(evt('content_block_stop', { type: 'content_block_stop', index }))
@@ -94,6 +101,10 @@ function responsesSse(turn: Exclude<Turn, { error: unknown } | { cut: unknown }>
     out.push(sse({ type: 'response.output_item.done', item: { type: 'reasoning', id: itemId, summary: [{ type: 'summary_text', text: turn.reasoning.summary }], encrypted_content: turn.reasoning.encrypted } }))
   }
   if ('calls' in turn) {
+    if (turn.text !== undefined) {
+      out.push(sse({ type: 'response.output_text.delta', delta: turn.text }))
+      out.push(sse({ type: 'response.output_item.done', item: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: turn.text }] } }))
+    }
     turn.calls.forEach((call, index) => {
       const itemId = `fc_${ordinal}_${index}`
       out.push(sse({ type: 'response.output_item.added', item: { type: 'function_call', id: itemId, call_id: call.id, name: call.name, arguments: '' } }))
@@ -118,6 +129,7 @@ function chatSse(turn: Exclude<Turn, { error: unknown } | { cut: unknown }>): st
   const cost = 'usage' in turn && turn.usage && typeof turn.usage.cost === 'number' ? { cost: turn.usage.cost } : {}
   const usage = { prompt_tokens: input, completion_tokens: output, total_tokens: input + output, ...cost }
   if ('calls' in turn) {
+    if (turn.text !== undefined) out.push(sse({ id: 'chatcmpl-fixture', object: 'chat.completion.chunk', created: 0, model: 'fixture', choices: [{ index: 0, delta: { role: 'assistant', content: turn.text }, finish_reason: null }] }))
     turn.calls.forEach((call, index) => {
       out.push(sse({ id: 'chatcmpl-fixture', object: 'chat.completion.chunk', created: 0, model: 'fixture', choices: [{ index: 0, delta: { ...(index === 0 ? { role: 'assistant' } : {}), tool_calls: [{ index, id: call.id, type: 'function', function: { name: call.name, arguments: call.args } }] }, finish_reason: null }] }))
     })
@@ -135,7 +147,7 @@ function geminiSse(turn: Exclude<Turn, { error: unknown } | { cut: unknown }>): 
   const output = 'usage' in turn && turn.usage ? turn.usage.output : 3
   const usageMetadata = { promptTokenCount: input, candidatesTokenCount: output, totalTokenCount: input + output }
   if ('calls' in turn) {
-    return sse({ candidates: [{ index: 0, content: { role: 'model', parts: turn.calls.map((call, index) => ({ functionCall: { id: call.id, name: call.name, args: JSON.parse(call.args) as Record<string, unknown> }, ...(index === 0 ? { thoughtSignature: 'fixture-signature' } : {}) })) }, finishReason: 'STOP' }], usageMetadata })
+    return sse({ candidates: [{ index: 0, content: { role: 'model', parts: [...(turn.text !== undefined ? [{ text: turn.text }] : []), ...turn.calls.map((call, index) => ({ functionCall: { id: call.id, name: call.name, args: JSON.parse(call.args) as Record<string, unknown> }, ...(index === 0 ? { thoughtSignature: 'fixture-signature' } : {}) }))] }, finishReason: 'STOP' }], usageMetadata })
   }
   if ('refusal' in turn) {
     return sse({ candidates: [{ index: 0, content: { role: 'model', parts: [{ text: turn.text ?? '' }] }, finishReason: 'SAFETY' }], usageMetadata })

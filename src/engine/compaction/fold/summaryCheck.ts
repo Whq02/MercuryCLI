@@ -27,8 +27,9 @@ export function summaryAnswerFault(response: AssistantMessage, instructed: boole
   if (PROVIDER_TERMINATION_NOTE.test(body)) return `the provider ended the response before a summary: ${JSON.stringify(body.slice(0, 120))}`
   if (summarySaysNothing(body)) return "the answer carried the summary's headings and nothing under them"
   if (summaryRefusesInProse(body)) return `the answer refused in prose: ${JSON.stringify(body.slice(0, 120))}`
-  if (!instructed && summaryHoldsNoSection(body)) return `${NO_SECTION_CAUSE}: ${JSON.stringify(body.slice(0, 120))}`
-  return null
+  if (instructed || summaryNamesASection(body)) return null
+  if (calls > 0) return `${NO_SECTION_CAUSE} and called a tool (${calls} tool call${calls === 1 ? '' : 's'}): ${JSON.stringify(body.slice(0, 120))}`
+  return wordsIn(body) < wordsIn(summarySkeleton()) ? `${NO_SECTION_CAUSE}: ${JSON.stringify(body.slice(0, 120))}` : null
 }
 
 export function unsectionedAnswerOf(response: AssistantMessage, instructed: boolean): string | null {
@@ -83,10 +84,9 @@ function wordsIn(text: string): number {
   return words
 }
 
-function summaryHoldsNoSection(body: string): boolean {
+function summaryNamesASection(body: string): boolean {
   const flat = body.replace(/\s+/g, ' ').toLowerCase()
-  if (SUMMARY_SECTION_TITLES.some(title => flat.includes(title.replace(/\s*\(optional\)$/, '').toLowerCase()))) return false
-  return wordsIn(body) < wordsIn(summarySkeleton())
+  return SUMMARY_SECTION_TITLES.some(title => flat.includes(title.replace(/\s*\(optional\)$/, '').toLowerCase()))
 }
 
 export function validateSummary(response: AssistantMessage, logMissing: boolean, instructed: boolean): string {
