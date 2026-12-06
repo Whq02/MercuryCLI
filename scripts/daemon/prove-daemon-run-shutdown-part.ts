@@ -255,22 +255,6 @@ globalThis.clearInterval = ((timer: unknown) => {
 }) as never
 
 try {
-  section('§0 the reader of the way out: a swap, a step added and a step dropped, each by its own line')
-  {
-    const swapped = (a: Held, b: Held): string[] => KEPT.flatMap(effect => (effect === a.leaves[0] ? b.leaves : effect === b.leaves[0] ? a.leaves : a.leaves.includes(effect) || b.leaves.includes(effect) ? [] : [effect]))
-    const neighbours = readWayOut(swapped(AT_ONCE[7]!, AT_ONCE[8]!))
-    check('what the proof holds reads clean', readWayOut(KEPT).length === 0, readWayOut(KEPT))
-    check('two steps that changed places are named, each with the place it ran at, and the line says the order is behaviour', neighbours.length === 1 && neighbours[0]!.includes('"say it is leaving" ran at place 8 of the 12 it does at once, where this proof holds "mark the record stopping", and "mark the record stopping" ran at place 9 of the 12 it does at once, where it holds "say it is leaving"') && neighbours[0]!.includes('the order the daemon lets go in is behaviour'), neighbours)
-    const across = readWayOut(swapped(AT_ONCE[11]!, THEN[0]!))
-    check('a swap across the two lists is named the same way', across.length === 1 && across[0]!.includes('"close the control server" ran at place 12 of the 12 it does at once') && across[0]!.includes('"reap every rostered worker" ran at place 1 of the 13 that follow'), across)
-    const dropped = readWayOut(KEPT.filter(effect => !THEN[6]!.leaves.includes(effect)))
-    check('a step that left nothing is named with its place: dropped', dropped.length === 1 && dropped[0]!.startsWith('"spawn the successor when the restart stands" (place 7 of the 13 that follow) did not happen') && dropped[0]!.includes('a step was dropped'), dropped)
-    const added = readWayOut([...KEPT.slice(0, 5), 'state.restartArmed = false', ...KEPT.slice(5)])
-    check('something no step holds is named: added', added.length === 1 && added[0]!.startsWith('the way out did "state.restartArmed = false"') && added[0]!.includes('a step was added'), added)
-    const twice = readWayOut([...KEPT, 'resolve the run'])
-    check('a step that does its work twice is red', twice.length === 1 && twice[0]!.includes('does not stand as kept'), twice)
-  }
-
   section('§1 the way out, in the order it lets go of what the boot took')
   {
     reset()

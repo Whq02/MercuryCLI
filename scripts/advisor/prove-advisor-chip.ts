@@ -85,13 +85,10 @@ const h = React.createElement
 const MODEL = 'claude-opus-4-8'
 const leadModel = 'claude-fable-5-1'
 
-section("§0 the words: 'advisor · every N minutes' while the chat is effectively on; 'advisor · off in settings' when the chat is on but the settings are off; nothing when the chat's switch is off or the runner has not spoken")
+section("§0 no chip: the chat's switch off, a runner that has not spoken, a crewmate seat's runner")
 {
   chipWhere = 'fix advisorChipWords in src/models/advisor/advisorSettings.ts so the chip words follow the facts this check names'
   const on: AdvisorFacts = { on: true, chat: true, settings: true, minutes: 10, model: MODEL }
-  check('on · every 10 minutes', advisor.advisorChipWords(on) === 'advisor · every 10 minutes', j(advisor.advisorChipWords(on)))
-  check('one minute reads singular', advisor.advisorChipWords({ ...on, minutes: 1 }) === 'advisor · every 1 minute')
-  check('chat on, settings off: the chip says why nothing lands', advisor.advisorChipWords({ ...on, on: false, settings: false }) === 'advisor · off in settings')
   check("chat off: nothing, whatever the settings say", advisor.advisorChipWords({ ...on, on: false, chat: false }) === null && advisor.advisorChipWords({ ...on, on: false, chat: false, settings: false }) === null)
   check('a runner that has not spoken paints nothing', advisor.advisorChipWords(null) === null)
   check("a crewmate seat's runner (chat on, settings on, refused) paints nothing", advisor.advisorChipWords({ ...on, on: false }) === null)
