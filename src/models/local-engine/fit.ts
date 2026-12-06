@@ -69,7 +69,7 @@ export function engineLadder(point: EngineCheckpoint, machine: EngineMachine): E
 export function chosenEngineWindow(ladder: readonly EngineLadderRung[]): number {
   const fitting = ladder.filter(rung => rung.fit.verdict === 'fits')
   const starting = fitting.filter(rung => rung.fit.tight !== true)
-  return starting.at(-1)?.window ?? fitting[0]?.window ?? ladder[0]?.window ?? ENGINE_AGENT_FLOOR
+  return starting.at(-1)?.window ?? fitting.at(-1)?.window ?? ladder[0]?.window ?? ENGINE_AGENT_FLOOR
 }
 
 export function reachesAgentFloor(ladder: readonly EngineLadderRung[]): boolean {

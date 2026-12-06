@@ -149,7 +149,7 @@ A row shows its state (`↓ 2.7 GB`, `on disk`, `pulling 41%`, `starting`,
 `serving`, `current`, `refused` or `does not fit`) and its memory. Its card
 shows the `window` strip (`←→` changes the context window; it opens at the
 window last served, else at the largest the machine holds that has the free
-memory to start now), `engine`
+memory to start now, else at the largest the machine holds), `engine`
 (`served by Mercury's engine on this machine`), `weights`
 (`<gguf repo> · <file> (<quant>)`) and, under `will run`, the engine's pull and
 serve commands. Nothing downloads or starts until you press `↵`, which pulls
