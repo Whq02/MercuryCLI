@@ -17,8 +17,8 @@ and a row that does not fit says what it was measured against.
 
 - **RUNNING HERE**: models a server on this machine is serving now. Enter on a
   row proves it with one turn and selects it; on a server `/localsetup` started,
-  it can also stop it. A model a server lists by its GGUF file's path (llama.cpp
-  started without `--alias`) is named by the file,
+  it can also stop it. A model a server lists by its GGUF file's path (a
+  llama.cpp server started with no alias) is named by the file,
   `local/<GGUF filename without .gguf>`; the full path still selects it, and two
   models that would share a name keep their full paths.
 - **BANK**: GGUF models already on this drive, with their size, whether they
