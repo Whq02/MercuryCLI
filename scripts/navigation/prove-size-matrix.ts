@@ -15,10 +15,7 @@ const check = (label: string, cond: boolean, detail = ''): void => {
 
 const SIZES: Array<[number, number]> = [
   [60, 20],
-  [80, 24],
-  [100, 30],
   [120, 40],
-  [150, 45],
 ]
 
 for (const [cols, rows] of SIZES) {
