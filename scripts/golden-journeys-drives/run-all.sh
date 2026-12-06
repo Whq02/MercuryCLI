@@ -16,11 +16,17 @@ fi
 fail=0
 rm -f "${TMPDIR:-/tmp}"/momentum-report-*.json
 drive_members golden-journeys-drives 'scripts/golden-journeys/$name' "$here/members.txt" || fail=1
-for j in J1 J2 J3 J4 J5; do
+only="${MERCURY_SUITE_MEMBER:-}"
+while read -r name _; do
+  name="${name%$'\r'}"
+  case "$name" in (journey-j[0-9]*.ts) ;; (*) continue ;; esac
+  [ -n "$only" ] && [ "$name" != "$only" ] && continue
+  j="J${name#journey-j}"
+  j="${j%.ts}"
   r="${TMPDIR:-/tmp}/momentum-report-${j}.json"
   if [ ! -s "$r" ]; then
     echo "❌ ${j}: no report written this run (${r})"
     fail=1
   fi
-done
+done < "$here/members.txt"
 exit $fail
