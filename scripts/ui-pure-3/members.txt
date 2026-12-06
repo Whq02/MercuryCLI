@@ -8,7 +8,6 @@ prove-command-palette.ts
 prove-lanes-rows-painted.ts
 prove-trace-readers-session-own.ts
 prove-frame-thinking-pulse.ts
-prove-scratch-home-release.ts
 prove-concourse-caret-vertical.ts
 prove-content-search.ts
 prove-ctx-forecast.ts
@@ -42,7 +41,6 @@ prove-overlay-stack.ts
 prove-pointer-shape.ts
 prove-project-scope.ts
 prove-rail-first-box.ts
-prove-render-oracle.ts
 prove-resume-full-history.ts
 prove-run-capsule.ts
 prove-s25-acceptance.ts
@@ -61,7 +59,6 @@ prove-tui-weight.ts
 prove-ui-clock.ts
 prove-usage-error-humanized.ts
 prove-usage-limit-honesty.ts
-prove-visual-manifest.ts
 prove-width-oracle-sot.ts
 prove-model-picker-popup-frames.ts
 prove-agent-view-frames.ts

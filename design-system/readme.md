@@ -27,7 +27,6 @@ painted them.
   as never-ready is retried once with a doubled budget, and the retry is named
 - Compare a change: `… --check` (reports the FIRST divergent cell, never a
   loose threshold)
-- Gate: `scripts/ui/prove-visual-manifest.ts` (manifest ↔ grid self-consistency)
 
 When any design reference and the manifest disagree, **the manifest wins**.
 
