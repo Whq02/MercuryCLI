@@ -450,8 +450,15 @@ if (import.meta.main) {
         requireDeclaredToolchain: process.argv.includes('--require-toolchain'),
       })
       if (res.eligible) {
+        if (process.argv.includes('--exact-tree')) {
+          const differ = git(['diff', '--name-only', '-z', res.row.commit, arg('rev') ?? 'HEAD']).split('\0').filter(path => path !== '' && path !== LEDGER_PATH)
+          if (differ.length > 0) {
+            console.log(`❌ not the exact tree: the ${res.row.kind} verdict ${res.row.runId ?? '(local)'} read ${res.row.commit.slice(0, 12)}, and ${differ.length} file(s) differ beyond the ledger: ${differ.slice(0, 5).join(', ')}`)
+            process.exit(1)
+          }
+        }
         console.log(
-          `✅ verified: ${res.row.kind} verdict ${res.row.runId ?? '(local)'} at ${res.row.commit.slice(0, 12)} · codeTree ${res.codeTree.slice(0, 12)}`,
+          `✅ verified: ${res.row.kind} verdict ${res.row.runId ?? '(local)'} at ${res.row.commit.slice(0, 12)} · codeTree ${res.codeTree.slice(0, 12)}${process.argv.includes('--exact-tree') ? ' · the exact tree but for the ledger' : ''}`,
         )
         process.exit(0)
       }

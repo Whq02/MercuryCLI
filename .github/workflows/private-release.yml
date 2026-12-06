@@ -64,6 +64,14 @@ jobs:
         run: |
           bun run scripts/gate/ledger.ts check \
             --rev "$(git rev-parse HEAD)" --kind hosted --require-toolchain
+      - name: the hosted verdict read this tag's exact tree but for the ledger (the core suites below are then its repeat)
+        id: exact
+        run: |
+          if bun run scripts/gate/ledger.ts check --rev "$(git rev-parse HEAD)" --kind hosted --require-toolchain --exact-tree; then
+            echo "exact=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exact=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: install (lockfile held)
         run: bun install --frozen-lockfile
       - name: Fetch the pinned PDF reader pack (hash-verified; the build refuses without it)
@@ -77,6 +85,7 @@ jobs:
       - name: isolated-artifact smoke
         run: bun run artifact:smoke
       - name: core suites (build · build-identity · identity · prompt · substrate)
+        if: steps.exact.outputs.exact != 'true'
         run: |
           MERCURY_GATE_PREBUILT=1 bash scripts/build/run-all.sh
           MERCURY_GATE_PREBUILT=1 bash scripts/build-identity/run-all.sh
