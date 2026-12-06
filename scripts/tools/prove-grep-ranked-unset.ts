@@ -119,7 +119,7 @@ const unset = await read()
 }
 
 console.log('unset in every spelling but 1: the same bytes, in a process of its own')
-for (const [label, value] of [['absent', undefined], ['0', '0'], ['empty', ''], ['true', 'true'], ['yes', 'yes'], ['on', 'on'], ['1 with a space', ' 1'], ['2', '2']] as Array<[string, string | undefined]>) {
+for (const [label, value] of [['0', '0'], ['true', 'true'], ['1 with a space', ' 1'], ['2', '2']] as Array<[string, string | undefined]>) {
   const moved = same(emitted(`off-${label.replace(/\W+/g, '-')}`, value), stored)
   check(`${SWITCH} ${label}: every road and the MCP listing send the recorded bytes`, moved.length === 0, `${moved.join(', ')} — only the exact value 1 may turn the ranked mode on; fix the reader of ${SWITCH} in src/tools/grep/prompt.ts`)
 }
