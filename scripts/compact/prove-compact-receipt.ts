@@ -133,6 +133,7 @@ process.env.MERCURY_CONCOURSE_WORKER = '1'
   const text = result.displayText ?? ''
   const plain = text.replace(/\x1b\[[0-9;]*m/g, '')
   check('the command answered a compact result', result.type === 'compact', 'type=' + result.type + ' | the call in src/commands/compact/compact.ts must return type compact')
+  check('R1 the bare word alone is gone', plain.trim() !== 'Compacted', plain + receiptHint)
 
   const summaries = result.foldHandoff?.summaryMessages ?? []
   const summary = summaries[0]
