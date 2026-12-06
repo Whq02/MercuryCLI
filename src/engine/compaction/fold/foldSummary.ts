@@ -135,7 +135,7 @@ export async function summariseForFold({
       throw err
     }
     const message = err instanceof Error ? err.message : String(err)
-    proseSkipped = proseSkippedLine(message)
+    proseSkipped = proseSkippedLine(message, ladder.unsectioned)
     proseSkippedReceipt = proseSkippedNote(message)
     response = undefined
     rawSummary = ''

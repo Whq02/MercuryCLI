@@ -420,6 +420,31 @@ section('R10 an answer that is not a summary is a fault, never stored as one: th
   const plain = (words: number): string => Array.from({ length: words }, () => 'ledger').join(' ')
   record(`the nine headings hold ${headings} words; the longest of the four answers holds ${Math.max(...NOT_SUMMARIES.map(wordsOf))}`)
   check('the line between the two is the headings\' own word count: one word fewer with no title is a fault, as many is none', headings > Math.max(...NOT_SUMMARIES.map(wordsOf)) && faultOf(row(plain(headings - 1))) !== null && faultOf(row(plain(headings))) === null, `${headings} words in the headings; ${faultOf(row(plain(headings))) ?? 'null'}; ${NOT_A_SUMMARY_FIX}`)
+  const limits = (await import('../../src/engine/compaction/fold/foldLimits.ts')) as { UNSECTIONED_ANSWER_LABEL?: string; UNSECTIONED_ANSWER_CAP_CHARS?: number }
+  const LABEL = limits.UNSECTIONED_ANSWER_LABEL ?? '(no label: UNSECTIONED_ANSWER_LABEL is not exported)'
+  const CAP = limits.UNSECTIONED_ANSWER_CAP_CHARS ?? 0
+  const WHOLE_FIX = "where a fold lands with its prose skipped, the first answer that carried none of the summary's sections must ride whole in the summary text: the ladder keeps it (FoldLadder in src/engine/compaction/fold/ladder.ts) and proseSkippedLine writes it under UNSECTIONED_ANSWER_LABEL unless the line's own quote already holds it whole, cut only past UNSECTIONED_ANSWER_CAP_CHARS (src/engine/compaction/fold/foldLimits.ts); the receipt's note keeps its 120-character quote"
+  const FIVE_NOTES = ['f01.txt read. Last line: 212648', 'f02.txt read. Last line: 220567', 'f03.txt read. Last line: 228486', 'f04.txt read. Last line: 236405', 'f05.txt read. Last line: 244324'].join('\n')
+  const answering = async (answer: (request: number) => string): Promise<{ run: Drive; requests: number }> => {
+    const from = fixture.captured.length
+    let request = 0
+    fixture.script(() => ({ text: answer(request++) }))
+    const run = await fold(GEMINI, messages, 'auto')
+    return { run, requests: fixture.captured.length - from }
+  }
+  const textOf = (drive: { run: Drive }): string => drive.run.summaryText ?? drive.run.error ?? ''
+  check(`the Air's five lines of notes (${wordsOf(FIVE_NOTES)} words, no title) are a fault by the rule, quoted to 120 characters`, wordsOf(FIVE_NOTES) < headings && faultOf(row(FIVE_NOTES)) === `the answer carried none of the summary's sections: ${JSON.stringify(FIVE_NOTES.slice(0, 120))}`, `${faultOf(row(FIVE_NOTES)) ?? 'null'}; ${NOT_A_SUMMARY_FIX}`)
+  const notes = await answering(() => FIVE_NOTES)
+  const cutLine = `${PROSE_SKIPPED_KEY}: the answer carried none of the summary's sections: ${JSON.stringify(FIVE_NOTES.slice(0, 120))}.`
+  check('a model that gives those notes every time: the fold lands with its prose skipped, and its summary text holds all five lines under a label that says what they are', notes.run.landed && notes.requests >= 3 && textOf(notes).includes(cutLine) && textOf(notes).includes(`${LABEL}\n${FIVE_NOTES}`), `${notes.requests} request(s) · ${textOf(notes).slice(0, 500)}; ${WHOLE_FIX}`)
+  check('…and the receipt\'s note is as it was: the cause with its 120-character quote, not the whole answer', (notes.run.notes ?? []).length === 1 && (notes.run.notes ?? [])[0] === cutLine && !(notes.run.notes ?? []).join('').includes('f05.txt'), `${JSON.stringify(notes.run.notes)}; ${WHOLE_FIX}`)
+  const firstThenStep = await answering(request => (request === 0 ? FIVE_NOTES : NOT_SUMMARIES[0]!))
+  check('the notes on the whole input, then a next step on the retries: the line names the last answer and the summary text carries the first, whole', firstThenStep.run.landed && textOf(firstThenStep).includes(`${PROSE_SKIPPED_KEY}: the answer carried none of the summary's sections: ${JSON.stringify(NOT_SUMMARIES[0])}.`) && textOf(firstThenStep).includes(`${LABEL}\n${FIVE_NOTES}`), `${firstThenStep.requests} request(s) · ${textOf(firstThenStep).slice(0, 500)}; ${WHOLE_FIX}`)
+  const firstThenNothing = await answering(request => (request === 0 ? FIVE_NOTES : ''))
+  check('the notes, then answers with no text: the line names the empty answer and the notes still ride whole', firstThenNothing.run.landed && textOf(firstThenNothing).includes(`${PROSE_SKIPPED_KEY}: the answer had no text`) && textOf(firstThenNothing).includes(`${LABEL}\n${FIVE_NOTES}`), `${firstThenNothing.requests} request(s) · ${textOf(firstThenNothing).slice(0, 500)}; ${WHOLE_FIX}`)
+  check('a short answer the line already quotes whole is not written a second time', (stuck.summaryText ?? '').includes(line) && !(stuck.summaryText ?? '').includes(LABEL), `${(stuck.summaryText ?? '').slice(0, 400)}; ${WHOLE_FIX}`)
+  const blob = await answering(() => 'x'.repeat(CAP + 3_000))
+  check(`one enormous word is cut at ${CAP.toLocaleString('en-US')} characters, and the text says how much was left out`, CAP > 0 && blob.run.landed && textOf(blob).includes(`${LABEL}\n${'x'.repeat(CAP)}\n(3,000 more characters of it are left out)`) && !textOf(blob).includes('x'.repeat(CAP + 1)), `${textOf(blob).length} characters · ${textOf(blob).slice(0, 300)}; ${WHOLE_FIX}`)
 }
 
 section('R11 a fold the operator typed instructions for keeps its answer whatever its shape; an automatic fold and a hook\'s instructions do not')
