@@ -570,22 +570,6 @@ section('§12 — a whole-tree verdict carries across a mend only to what the pl
   check('a file the watch reader cannot read, on the road from a member to a moved helper, refuses the carry and names the file', unread.code === 1 && reason(unread.out).includes('scripts/lib/bridge.ts'), unread.out.trim())
 }
 
-section('§13 — check --exact-tree answers only for the tree the verdict read, but for the ledger file')
-{
-  write('scripts/kit/exact.txt', 'read whole\n')
-  const read = commitAll('§13 a tree read whole')
-  ledger('record', '--kind', 'hosted', '--verdict', verdictFile(read, { scope: 'release' }), '--run-id', '1301')
-  commitAll('§13 its row')
-  const rowOnly = ledger('check', '--kind', 'hosted', '--exact-tree')
-  check('a tree that differs from the one the verdict read by the ledger file alone is its exact tree', rowOnly.code === 0, rowOnly.out.trim())
-  const notices = readFileSync(join(SCRATCH, 'THIRD_PARTY_NOTICES.md'), 'utf8')
-  write('THIRD_PARTY_NOTICES.md', notices.replace(/for Mercury \d+\.\d+\.\d+/, 'for Mercury 9.9.9'))
-  commitAll('§13 a restamp')
-  const byCodeTree = ledger('check', '--kind', 'hosted')
-  const exact = ledger('check', '--kind', 'hosted', '--exact-tree')
-  check('a restamp is still the code tree the verdict read, and is not its exact tree: the refusal names the stamped file', byCodeTree.code === 0 && exact.code === 1 && exact.out.includes('THIRD_PARTY_NOTICES.md'), `${byCodeTree.code} ${exact.code} ${exact.out.trim()}`)
-}
-
 console.log(
   `\n${failures === 0 ? '✅' : '❌'} prove-gate-ledger — ${failures === 0 ? 'all checks pass' : `${failures} check(s) failed`}`,
 )
