@@ -56,10 +56,9 @@ def main() -> None:
                          "Recorded in --out as {anchor, atMs, shiftMs, needle}.")
     ap.add_argument("--end-text",
                     help="needle — once every send, after-send, resize and walk step has fired, the "
-                         "capture ends when `needle` paints in the output read after the last of them "
-                         "and the output then holds still; a needle that begins with ~ is a regular "
-                         "expression that must match one row of the emulated screen (that output where "
-                         "there is no emulator). A needle that never paints leaves the deadline as the end.")
+                         "capture ends when one row of the emulated screen holds `needle` and the output "
+                         "then holds still; a needle that begins with ~ is a regular expression a row must "
+                         "match. A needle never on the screen leaves the deadline as the end.")
     ap.add_argument("--send-file")
     ap.add_argument("--out")
     ap.add_argument("cmd", nargs=argparse.REMAINDER)
@@ -115,12 +114,14 @@ def main() -> None:
             from observed_walk import ObservedWalk
             screen, walk_stream = emulated_screen(a.cols, a.rows, True)
             walk = ObservedWalk(steps, scale)
+    if screen is None and any(af["pattern"] is not None for af in afters):
+        screen, walk_stream = emulated_screen(a.cols, a.rows, False)
     end = None
     if a.end_text:
-        end = {"needle": a.end_text.encode(), "pattern": re.compile(a.end_text[1:]) if a.end_text.startswith("~") else None,
+        end = {"needle": a.end_text, "pattern": re.compile(a.end_text[1:]) if a.end_text.startswith("~") else None,
                "seen_ms": None, "armed_ms": None, "still_ms": None, "ceiling": False}
-    if screen is None and (any(af["pattern"] is not None for af in afters) or (end is not None and end["pattern"] is not None)):
-        screen, walk_stream = emulated_screen(a.cols, a.rows, False)
+        if screen is None:
+            screen, walk_stream = emulated_screen(a.cols, a.rows, True)
     sends.sort(key=lambda x: x[0])
     anchor = None
     if a.anchor:
@@ -144,7 +145,6 @@ def main() -> None:
     tail = b""
     raw_tail = b""
     last_read_ms = None
-    end_raw = None
 
     def settled(rec, now_ms):
         if rec["seen_ms"] is None or rec["armed_ms"] is not None:
@@ -178,16 +178,24 @@ def main() -> None:
                                   "needle": anchor["needle"].decode("utf-8", "replace")}) + "\n")
             out.flush()
 
-    def delivered():
-        return (si >= len(sends) and not resizes and all(af["fired"] for af in afters)
-                and (walk is None or walk.index >= len(walk.steps)))
+    def end_shown():
+        if last_read_ms is None or si < len(sends) or resizes or not all(af["fired"] for af in afters):
+            return False
+        if walk is not None and walk.index < len(walk.steps):
+            return False
+        if end["pattern"] is None:
+            return any(end["needle"] in row for row in screen.display)
+        return any(end["pattern"].search(row) is not None for row in screen.display)
 
     try:
         while time.time() < deadline:
             now_ms = (time.time() - t0) * 1000.0
-            if end is not None and settled(end, now_ms):
-                ended = "end-text"
-                break
+            if end is not None:
+                if end["seen_ms"] is None and end_shown():
+                    end["seen_ms"] = now_ms
+                if settled(end, now_ms):
+                    ended = "end-text"
+                    break
             if anchor is not None and settled(anchor, now_ms):
                 rebase_anchor(now_ms)
             for af in afters:
@@ -268,16 +276,6 @@ def main() -> None:
                         af["seen_ms"] = last_read_ms
                 if anchor and anchor["seen_ms"] is None and anchor["needle"] in tail:
                     anchor["seen_ms"] = last_read_ms
-            if end is not None and end["seen_ms"] is None and delivered():
-                end_raw = data if end_raw is None else (end_raw + data)[-16384:]
-                shown = ANSI_RE.sub(b"", end_raw)
-                if end["pattern"] is None:
-                    painted = end["needle"] in shown
-                else:
-                    rows = screen.display if screen is not None else [shown.decode("utf-8", "replace")]
-                    painted = any(end["pattern"].search(row) is not None for row in rows)
-                if painted:
-                    end["seen_ms"] = last_read_ms
             if out:
                 out.write(json.dumps({"ts": int(time.time() * 1000),
                                       "b64": base64.b64encode(data).decode()}) + "\n")
@@ -363,8 +361,8 @@ def main() -> None:
                       "arena_sends": sum(1 for af in afters if af["fired"] and af["by"] is not None),
                       "unfired": unfired, "skipped": skipped, "ended": ended,
                       "end_text": None if end is None else {
-                          "needle": end["needle"].decode("utf-8", "replace"),
-                          "paintAt": None if end["seen_ms"] is None else round(end["seen_ms"], 1),
+                          "needle": end["needle"],
+                          "shownAt": None if end["seen_ms"] is None else round(end["seen_ms"], 1),
                           "settledAt": None if end["armed_ms"] is None else round(end["armed_ms"], 1),
                           "stillMs": None if end["still_ms"] is None else round(end["still_ms"], 1),
                           "ceiling": end["ceiling"]},

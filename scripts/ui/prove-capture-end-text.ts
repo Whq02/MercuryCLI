@@ -19,7 +19,7 @@ const check = (label: string, cond: boolean, detail: string): void => {
 }
 
 const CHILD = ['python3', '-u', '-c', 'import sys,time;print("BOOT");sys.stdin.readline();print("DONE-SENTINEL");time.sleep(60)']
-const EARLY = ['python3', '-u', '-c', 'import sys,time;print("EARLY-SENTINEL");sys.stdin.readline();print("AFTER");time.sleep(60)']
+const EARLY = ['python3', '-u', '-c', 'import time;print("EARLY-SENTINEL");time.sleep(60)']
 
 type Shot = { status: number | null; detail: string; endReason?: string; endedAtTick?: number; endTextAt?: number | null; refusals?: unknown[] }
 let n = 0
@@ -35,7 +35,7 @@ function shot(cfg: Record<string, unknown>): Shot {
   return { status: r.status, detail: captureExitDetail(r), ...payload }
 }
 
-type Drive = { status: number | null; detail: string; ended?: string; unfired?: string[]; end_text?: { paintAt: number | null } | null }
+type Drive = { status: number | null; detail: string; ended?: string; unfired?: string[]; end_text?: { shownAt: number | null } | null }
 function drive(seconds: number, args: string[], child: string[]): Drive {
   const r = spawnCaptureSync(driver.python, [PTYDRIVE, '--cols', '60', '--rows', '8', '--seconds', String(seconds), ...args, '--', ...child], {
     encoding: 'utf8',
@@ -64,11 +64,11 @@ console.log('§1 vshot: endText')
 console.log('§2 ptydrive: --end-text')
 {
   const seen = drive(20, ['--send', '300:x\\r', '--end-text', 'DONE-SENTINEL'], CHILD)
-  check('the text paints after the last send: the capture ends on it before its deadline and exits 0', seen.status === 0 && seen.ended === 'end-text' && typeof seen.end_text?.paintAt === 'number' && (seen.unfired ?? []).length === 0, `${seen.detail}; ${PTYDRIVE_HINT}`)
+  check('the text shows after the last send: the capture ends on it before its deadline and exits 0', seen.status === 0 && seen.ended === 'end-text' && typeof seen.end_text?.shownAt === 'number' && (seen.unfired ?? []).length === 0, `${seen.detail}; ${PTYDRIVE_HINT}`)
   const unseen = drive(3, ['--send', '300:x\\r', '--end-text', 'NEVER-THERE'], CHILD)
-  check('the text never paints: the capture runs to its deadline and exits 0', unseen.status === 0 && unseen.ended === 'deadline' && unseen.end_text?.paintAt === null, `${unseen.detail}; ${PTYDRIVE_HINT}`)
-  const early = drive(6, ['--send', 'after:EARLY-SENTINEL:300:x\\r', '--end-text', 'EARLY-SENTINEL'], EARLY)
-  check('a text painted only before the last send is no end: the capture runs to its deadline', early.status === 0 && early.ended === 'deadline' && early.end_text?.paintAt === null && (early.unfired ?? []).length === 0, `${early.detail}; ${PTYDRIVE_HINT}`)
+  check('the text never shows: the capture runs to its deadline and exits 0', unseen.status === 0 && unseen.ended === 'deadline' && unseen.end_text?.shownAt === null, `${unseen.detail}; ${PTYDRIVE_HINT}`)
+  const early = drive(20, ['--send', '300:a', '--send', '2500:b', '--end-text', 'EARLY-SENTINEL'], EARLY)
+  check('a text on the screen before the last send ends the capture only after that send', early.status === 0 && early.ended === 'end-text' && (early.unfired ?? []).length === 0 && (early.end_text?.shownAt ?? 0) >= 2500, `${early.detail}; ${PTYDRIVE_HINT}`)
 }
 
 rmSync(work, { recursive: true, force: true })
