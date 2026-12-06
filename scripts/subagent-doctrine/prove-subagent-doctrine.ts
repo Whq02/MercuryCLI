@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 
 import { buildCrewmateMercurySections } from '../../src/tools/crewmate/crewmateDoctrine.js'
-import { MERCURY_CONSTITUTION } from '../../src/engine/system-prompt/mercuryContract.js'
+import { MERCURY_CONSTITUTION, mercuryCrewmateContract } from '../../src/engine/system-prompt/mercuryContract.js'
 
 
 const MACRO_KEY = 'MACRO' as const
@@ -36,6 +36,7 @@ const exemptStock = JSON.stringify(buildCrewmateMercurySections({ agentDefinitio
 setStamp(true)
 check('mercury-crew: bare-stamped === full-stamped', gpStock === JSON.stringify(buildCrewmateMercurySections({ agentDefinition: GP })), '', 'buildSubagentMercurySections in src/tools/crewmate/crewmateDoctrine.ts must not read the MACRO stamp')
 
+check('no capital for emphasis in the three contracts', !/\b[A-Z]{2,}\b/.test(mercuryCrewmateContract()), '', 'write the emphasised word in lower case in mercurySubagentContract in src/engine/system-prompt/mercuryContract.ts')
 check('exempt agent: bare-stamped === full-stamped', exemptStock === JSON.stringify(buildCrewmateMercurySections({ agentDefinition: { agentType: 'mercury-scout' } })))
 
 section('(b) stamped ⇒ the constitution leads, the ONE NORMAL doctrine')
