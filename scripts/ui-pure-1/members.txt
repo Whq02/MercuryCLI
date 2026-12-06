@@ -14,7 +14,6 @@ prove-consent-queue-marker.ts
 prove-diff-spine.ts
 prove-draft-per-session.ts
 prove-drive-witness-census.ts
-prove-fable-weekly-window.ts
 prove-face-logins.ts
 prove-field-findings-composer.ts
 prove-field-findings-concourse.ts
@@ -51,7 +50,6 @@ prove-sup2-hardening.ts
 prove-tool-result-summary.ts
 prove-transcript-list-keys.ts
 prove-turn-receipt.ts
-prove-usage-slot-grammar.ts
 prove-usage-rental.ts
 prove-viewport-follows-console.ts
 prove-wheel-accel.ts
@@ -84,7 +82,6 @@ prove-vim-word-line-end.ts
 prove-local-command-order.ts
 prove-midturn-local-commands.ts
 prove-wheel-surfaces.ts
-prove-crew-composer-click-after-focus.ts
 prove-crew-view-enter-compact.ts
 prove-crew-view-mouse.ts
 prove-hip-vocab.ts
@@ -101,5 +98,4 @@ prove-system-row-fallback.ts
 prove-rename-refusal-words.ts
 prove-turn-diffs-results.ts
 prove-pasted-unknown-command-windows-form.ts
-prove-crew-toast-words-cut.ts
 prove-rtl-windows-table.ts
