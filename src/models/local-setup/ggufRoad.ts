@@ -257,9 +257,10 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
       await started.stop()
       started = undefined
       if (restarts === GGUF_RECOVERY_PAUSES_MS.length) {
-        const ladder = picked.kind === 'derived' ? model.derived![picked.option.draft ? 'drafted' : 'options'] : []
-        const index = picked.kind === 'derived' ? ladder.indexOf(picked.option) : -1
-        const smaller = index >= 0 ? ladder[index + 1] : undefined
+        const option = picked.kind === 'derived' ? picked.option : undefined
+        const rungs = option === undefined ? [] : model.derived![option.draft ? 'drafted' : 'options']
+        const undrafted = option?.draft === true ? model.derived!.options.find(row => row.window === option.window) : undefined
+        const smaller = undrafted ?? (option !== undefined ? rungs[rungs.indexOf(option) + 1] : undefined)
         throw new Error(ggufGaveUpWords(windowChoiceWords(model, picked).words, plan.needBytes, restarts + 1, smaller !== undefined ? windowChoiceWords(model, { kind: 'derived', option: smaller }).words : undefined))
       }
       const pause = GGUF_RECOVERY_PAUSES_MS[restarts]!

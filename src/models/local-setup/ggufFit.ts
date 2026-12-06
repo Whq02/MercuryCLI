@@ -182,7 +182,7 @@ export function ggufDerivedFit(input: GgufFitInput): GgufFit | undefined {
   }
   const windows = ggufFitWindows(shape.trainedWindow)
   const options = ladder(windows, false)
-  const drafted = first.tensors.some(name => GGUF_DRAFT_HEAD_TENSOR.test(name)) ? ladder(windows.slice(1), true) : []
+  const drafted = first.tensors.some(name => GGUF_DRAFT_HEAD_TENSOR.test(name)) ? ladder(windows, true) : []
   const smallest = optionAt(windows[windows.length - 1]!, 'q4_0', false)
   const chosen = options[0]
   const above = chosen === undefined ? undefined : windows.filter(window => window > chosen.window).at(-1)
