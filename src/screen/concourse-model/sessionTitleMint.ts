@@ -172,7 +172,9 @@ export function startSessionTitleMintWatch(opts: { recordsDir?: string; tickMs?:
           } finally {
             if (localAsk === ask) localAsk = null
           }
-          if (!minted) noteRetryAt(attemptedAt + RETRY_MS)
+          if (minted) continue
+          if (ask?.signal.aborted === true && getFocusedSessionConnector().turnActive()) attempted.delete(rec.sessionId)
+          else noteRetryAt(attemptedAt + RETRY_MS)
         }
         for (const id of [...attempted.keys()]) {
           if (!recs.some(r => r.sessionId === id) && attempted.size > SWEEP_CAP * 4) attempted.delete(id)
