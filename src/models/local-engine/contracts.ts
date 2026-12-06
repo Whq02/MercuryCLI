@@ -37,6 +37,7 @@ export type EngineModelRow = {
   downloadBytes?: number
   ladder: readonly EngineLadderRung[]
   quantisation: string
+  outside?: true
 }
 
 export type EngineServeRole = 'session' | 'helper'

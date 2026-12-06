@@ -151,7 +151,10 @@ memory to start now), `engine`
 (`<gguf repo> · <file> (<quant>)`) and, under `will run`, the engine's pull and
 serve commands. Nothing downloads or starts until you press `↵`, which pulls
 the checkpoint, serves it and switches the session to it; `s` stops what
-Mercury started. A model the engine serves is listed once, on that row.
+Mercury started. A model the engine serves is listed once, on that row; an
+engine started outside Mercury (`mercury --local-engine serve` in a terminal)
+is that row too, marked `started outside Mercury`, and Mercury switches to it
+but does not stop or restart it.
 
 While `llama.cpp` is absent, an `install llama.cpp` row
 (`llama.cpp release b12977 · checksum verified`) stands first. `↵` on it

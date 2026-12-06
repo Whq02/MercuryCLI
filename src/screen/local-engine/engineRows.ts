@@ -171,7 +171,7 @@ function modelChoice(facts: EnginePickerFacts, ui: EnginePickerUi, row: EngineMo
   const act = landed?.phase === 'refused' && landed.window !== undefined && chosen !== undefined && chosen !== landed.window && chosen !== landed.asked ? undefined : landed
   const unqualified = !row.qualified && row.state === 'on-disk' && act === undefined
   const note = (width: number): CardLine[] => (unqualified ? kv('note', `unqualified on ${ENGINE_WORDS}`, width) : [])
-  const at = chosen ?? (act?.phase === 'refused' && act.window !== undefined ? act.window : row.window)
+  const at = row.outside === true ? row.window : (chosen ?? (act?.phase === 'refused' && act.window !== undefined ? act.window : row.window))
   const fit = fitAt(row, at)
   const current = row.state === 'serving' && ui.current === id
   const window = { rungs: rungsOf(row), at, repo: row.repo }
@@ -216,6 +216,17 @@ function modelChoice(facts: EnginePickerFacts, ui: EnginePickerUi, row: EngineMo
         memory: projected('faint'),
         card: width => [...kv('refused', act.line, width, 'failure'), strip(row, at, act.strip ?? '←→ changes it'), ...willRun(willRunOf(facts, row, at), width)],
         keys: { enter: { words: `↵ serve at ${tok(at)} and switch`, act: { kind: 'serve', row, window: at } }, window },
+      },
+    }
+  }
+  if (row.state === 'serving' && row.outside === true) {
+    return {
+      ...base,
+      engine: {
+        state: { text: current ? 'current' : 'serving', tone: 'teal' },
+        memory: projected(),
+        card: width => [...kv('serving', `on 127.0.0.1${row.port !== undefined ? `:${row.port}` : ''}`, width, 'secondary'), ...kv('service', `${ENGINE_WORDS} · started outside Mercury`, width), ...engineLines(row, undefined, width)],
+        keys: current ? {} : { enter: { words: '↵ switch', act: { kind: 'switch', id } } },
       },
     }
   }

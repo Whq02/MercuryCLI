@@ -244,6 +244,37 @@ section("§4 serving: the engine's own row is the served model; a second, discov
   elsewhere.m.unmount()
 }
 
+
+section("§4b an engine started outside Mercury (from the command line: no record of ours) is the recipe's one row and carries the live state; a refusal an earlier ↵ left does not stand over it")
+{
+  const answering = createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify(req.url === '/health' ? { status: 'ok', model: 'qwen3.5-2b', version: '1.1.4', backend: 'cpu', served_by: 'mercury-llamacpp' } : { object: 'list', data: [{ id: 'qwen3.5-2b', object: 'model', created: 1, owned_by: 'mercury', served_by: 'mercury-llamacpp', context_length: 32_768 }] }))
+  })
+  await new Promise<void>(resolve => answering.listen(0, '127.0.0.1', resolve))
+  const port = (answering.address() as AddressInfo).port
+  process.env.MERCURY_LOCAL_PROBE_TARGETS = `mercury=http://127.0.0.1:${port}`
+  await discovery.refreshLocalDiscovery({ force: true })
+  const refusedBefore = { [QWEN_2B.repo]: { kind: 'tight' as const, window: 32_768, needBytes: Math.round(4.6 * 1024 ** 3), freeBytes: Math.round(2.3 * 1024 ** 3), offers: [] } }
+  const read = await factsFor({ ramGib: 8, served: [], discovered: discovery.cachedLocalModels(), acts: refusedBefore })
+  const row = read.rows.find(candidate => candidate.repo === QWEN_2B.repo)!
+  const own = { id: 'local/qwen3.5-2b', group: LOCAL_MODEL_GROUP }
+  check("the recipe's row is the live one: serving at the server's own port and window, first in the list, and the discovered row for that port is the one /model leaves out", read.rows[0]!.repo === QWEN_2B.repo && row.state === 'serving' && row.port === port && row.window === 32_768 && row.outside === true && read.served.length === 0 && rows.listedAsEngineRow(own, read.ownPorts), JSON.stringify({ first: read.rows[0]!.repo, state: row.state, port: row.port, window: row.window, outside: row.outside, ownPorts: read.ownPorts }))
+  const run = await open(read, 'local/qwen3.5-2b')
+  await walkTo(run.m, 'Qwen3.5 2B')
+  const card = flat(run.m)
+  check('it reads current, not refused, and its card says where it serves and that Mercury did not start it', lineWith(run.m, 'Qwen3.5 2B').includes('current') && !lineWith(run.m, 'Qwen3.5 2B').includes('refused') && !card.includes('refused') && card.includes(`serving   on 127.0.0.1:${port}`) && card.includes("service   Mercury's engine · started outside Mercury") && body(run.m).filter(line => line.includes('local/qwen3.5-2b')).length === 1, card)
+  check('Mercury offers no stop and no restart of a server it did not start', !footer(run.m).includes('s stops') && !footer(run.m).includes('↵ restart') && !card.includes('restarts it'), footer(run.m))
+  run.m.unmount()
+  const other = await open(read, 'claude-opus-5-5')
+  await walkTo(other.m, 'Qwen3.5 2B')
+  check('from another model ↵ switches to it', lineWith(other.m, 'Qwen3.5 2B').includes('serving') && footer(other.m).includes('↵ switch'), footer(other.m))
+  other.m.unmount()
+  process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
+  answering.close()
+  await discovery.refreshLocalDiscovery({ force: true })
+}
+
 section('§5 llama.cpp absent: the install row stands first where Mercury installs it in place, and says what the machine needs where it does not')
 {
   const mac = await open(await factsFor({ llama: LLAMA_ABSENT }), 'claude-opus-5-5')

@@ -642,7 +642,7 @@ section("the road end to end: the inventory → startEngine (a mercury-engine pr
   check("while it serves, the engine's /health row is read from the served record itself: the model, its address and window, the llama.cpp found and the seat it runs on", servingRow.status === 'ok' && servingRow.evidence === `qwen3.5-2b on 127.0.0.1:${port} · 32k · llama.cpp ${identity.LLAMACPP_RELEASE.build} · CPU` && servingRow.fix === undefined, JSON.stringify(servingRow))
   const childPid = serverServe.readChildPidFile(port)?.pid ?? 0
   const busyFacts = await facts.readEngineFacts({ cacheRoot: world.cache, machine: MACHINE_16, engine: found, env: world.env, home: world.home, servedFile: join(world.home, 'nothing-served.json'), platform: 'win32', localModels: () => [{ id: 'qwen3.5-2b', server: 'mercury', baseUrl: `http://127.0.0.1:${serve.ENGINE_DEFAULT_PORT}/v1`, contextWindow: { tokens: 32_768, source: 'served' } }, { id: 'other', server: 'llamacpp', baseUrl: 'http://127.0.0.1:9999/v1' }] })
-  check("a server holding the preferred port is named in the port note by what it answers as, and the next port is offered", busyFacts.port.busy?.port === serve.ENGINE_DEFAULT_PORT && busyFacts.port.busy.answersAs === "Mercury's engine" && busyFacts.port.next === serve.ENGINE_DEFAULT_PORT + 1 && facts.enginePickerFactsOf(busyFacts).port?.by === "Mercury's engine" && busyFacts.ownPorts.length === 0, JSON.stringify(busyFacts.port))
+  check("a server holding the preferred port is named in the port note by what it answers as, and the next port is offered; when it is Mercury's engine serving one of its own checkpoints with no record of ours, that checkpoint's row is the live one and its discovered row is left out", busyFacts.port.busy?.port === serve.ENGINE_DEFAULT_PORT && busyFacts.port.busy.answersAs === "Mercury's engine" && busyFacts.port.next === serve.ENGINE_DEFAULT_PORT + 1 && facts.enginePickerFactsOf(busyFacts).port?.by === "Mercury's engine" && busyFacts.ownPorts.join(',') === String(serve.ENGINE_DEFAULT_PORT) && busyFacts.served.length === 0 && busyFacts.rows.find(row => row.repo === QWEN_2B.repo)?.outside === true, JSON.stringify({ port: busyFacts.port, ownPorts: busyFacts.ownPorts }))
   await serve.stopEngine('qwen3.5-2b', { servedFile, forgetPort: io.forgetPort })
   await sleep(300)
   const stoppedRow = await readEngineHealth(healthIo)
@@ -909,7 +909,7 @@ section("llama-server is the judge of a GPU seat: the front asks it before it sp
 
 section("an 8 GB Apple-silicon Mac with one session open (the Air's reading: 1.9 GiB free, then 2.3): /model serves the 2B there, and its row opens at a window that starts now")
 {
-  const M1_DEVICES = 'MTL0: Apple M1 (5461 MiB, 5461 MiB free)'
+  const M1_DEVICES = 'MTL0: Apple M1 (5461 MiB, 5460 MiB free)'
   const world = worldWithLlama('engine-air', { env: { FAKE_LLAMA_DEVICES: M1_DEVICES, FAKE_ENGINE_RAM_BYTES: String(8 * GIB) } })
   const servedFile = join(world.home, 'served.json')
   const air = { ...machineOf(8, 'darwin', 'Apple M1'), gpu: serverLlama.llamaGpuOf(`  ${M1_DEVICES}\n`)! }
