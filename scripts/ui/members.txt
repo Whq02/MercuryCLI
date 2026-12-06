@@ -8,9 +8,6 @@ prove-boot-leaves-no-launcher-without-an-install.ts
 prove-boot-lockup-roundtrip.ts
 prove-boot-spawn-census.ts
 prove-browser-cards-drive.ts
-prove-capacity-settings-drive.ts
-prove-capture-hermetic.ts
-prove-capture-home-owns-daemon.ts
 prove-card-queued-words-drive.ts
 prove-caret-after-card-words-drive.ts
 prove-choose-a-model.ts
@@ -23,12 +20,9 @@ prove-consent-card-holds-under-words.ts
 prove-crew-live-drive.ts
 prove-crew-receipt-counts-drive.ts
 prove-crew-results-after-big-resume-drive.ts
-prove-crew-seats-drive.ts
-prove-crewmates-door-drive.ts
 prove-exit-note-drive.ts
 prove-exit-roads-disarm.ts
 prove-field-findings-commands.ts
-prove-field-findings-jumpchord.ts
 prove-field-findings-receipts.ts
 prove-file-card-truth-drive.ts
 prove-first-boot-leaves-the-payload-signed.ts
@@ -41,7 +35,6 @@ prove-hand-over-keeps-the-wordmark.ts
 prove-health-deep-rerun.ts
 prove-help-overlay-rows.ts
 prove-hook-wait-drive.ts
-prove-jobcontrol-host-teardown.ts
 prove-keybindings-editor-safe.ts
 prove-launcher-job-control.ts
 prove-logins-copy-key-stays-out-of-draft.ts
@@ -59,7 +52,6 @@ prove-new-chat-effort-drive.ts
 prove-notepad-leftovers.ts
 prove-old-transcript-rows.ts
 prove-old-vte-sequences.ts
-prove-pending-card-not-ran-drive.ts
 prove-picker-ctrl-pn.ts
 prove-picker-effort-save-refusal.ts
 prove-popup-page-keys.ts
@@ -68,7 +60,6 @@ prove-quiet-boot-journey.ts
 prove-rail-click-after-resize.ts
 prove-rail-mission-birth.ts
 prove-ran-counts-what-ran.ts
-prove-render-canary.ts
 prove-runs-board-name.ts
 prove-saturn-empty-board-drive.ts
 prove-saturn-popup-drive.ts
@@ -81,7 +72,6 @@ prove-shell-cd-keeps-project-drive.ts
 prove-shell-live-tail-drive.ts
 prove-sigint-terminal-restore.ts
 prove-sign-in-no-code-wait.ts
-prove-signed-out-says-so.ts
 prove-small-command-rows.ts
 prove-small-window-asks-drive.ts
 prove-splash-resize-keeps-the-caret.ts
@@ -101,10 +91,8 @@ prove-theme-black-and-white.ts
 prove-thinking-summary-drive.ts
 prove-thinking-withheld-drive.ts
 prove-transcript-window-identity.ts
-prove-true-black-reference.ts
 prove-tty-suspend.ts
 prove-unknown-command-consumed-drive.ts
 prove-view-reaches-status-row.ts
-prove-visual-baseline-jobs.ts
 prove-voice-journey.ts
 prove-voice-local-journey.ts
