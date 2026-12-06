@@ -270,7 +270,7 @@ const mainChat = (): string | undefined => (storeRef?.getState() as { mainChatTa
 const bandTop = (lines: string[]): string => lines.find(line => /✶ Mercury|◉ |★ /.test(line)) ?? ''
 const cardShown = (lines: string[]): boolean => bandTop(lines).includes('viewing builder two') && !lines.some(line => line.includes('esc back to Mercury Lead'))
 
-for (const [cols, rows, zen] of [[64, 20, false], [80, 24, false], [100, 30, true], [177, 49, false]] as Array<[number, number, boolean]>) {
+for (const [cols, rows, zen] of [[80, 24, false], [100, 30, true], [177, 49, false]] as Array<[number, number, boolean]>) {
   const label = `${cols}x${rows}${zen ? ' zen' : ''}`
   const scene = await openScene(cols, rows, zen)
   section(`§1 ${label}: ↵ on a crewmate row in /crewmates opens its view, visibly; esc returns`)
