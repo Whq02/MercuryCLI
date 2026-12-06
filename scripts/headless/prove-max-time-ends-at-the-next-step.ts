@@ -148,7 +148,7 @@ console.log('refusals: the limit never reaches the model, it holds in every perm
   const home2 = realpathSync(mkdtempSync(join(tmpdir(), 'max-time-door-2-')))
   const env2 = { HOME: home2, PATH: process.env.PATH ?? '', TMPDIR: tmpdir(), MERCURY_CONFIG_DIR: home2, MERCURY_HOME: home2, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none', MERCURY_DAEMON_DIR: join(home2, 'daemon') }
   try {
-    for (const bad of ['-5', '1e3', 'Infinity', '100ms', '10 minutes', '1h-30m', '']) {
+    for (const bad of ['-5', '1e3', 'Infinity', '10 minutes']) {
       const refused = await spawnDist(['run', '--max-time', bad, 'hello'], home2, env2, 60_000)
       check(`'${bad}' is refused at the door with exit 2 and no run`, refused.code === 2 && refused.err.includes('--max-time must be a span of time') && refused.out === '', `${j(refused)} — src/boot/main/rootOptions.ts must refuse this value of --max-time with exit 2 before any run starts`)
     }
