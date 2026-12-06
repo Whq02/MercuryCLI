@@ -10,8 +10,16 @@ const check = (label: string, ok: boolean, detail = ''): void => {
   console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${!ok && detail ? ` — ${detail.slice(0, 600)}` : ''}`)
 }
 
+const { RETAIN_PROMPT } = await import('../../src/tools/kit/names/memory.ts')
 const { unansweredConventionNote, UNANSWERED_ASK, RecordConventionTool } = await import('../../src/tools/record-convention/RecordConventionTool.ts')
 const { settleUnansweredAsk } = await import('../../src/daemon/runner/runnerAsks.ts')
+
+console.log('\n§1 the pin field distinguishes a lasting rule from an ordinary fact')
+const { RetainTool } = await import('../../src/tools/memory/MemoryTools.ts')
+const { z } = await import('zod/v4')
+const schema = z.toJSONSchema(RetainTool.inputSchema as never) as any
+const pinLine = schema.properties.items.items.properties.pin.description as string
+check('pinning is not retaught in the description or through worked trigger phrases', !RETAIN_PROMPT.includes('pin: true') && !pinLine.includes('remember:') && !pinLine.includes('crewmate'), pinLine)
 
 console.log('\n§2 RecordConvention: an ask that reaches nobody settles on the safe side — nothing written, the ask named')
 const rule = 'tests run with the wrapper script'

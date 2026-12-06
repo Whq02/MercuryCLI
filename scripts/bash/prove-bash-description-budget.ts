@@ -42,7 +42,10 @@ check(`the description is at most 800 bytes, a fifth of .28's 7,126 (${size})`, 
 console.log(`  paragraph bytes: ${text.split('\n\n').map(p => bytes(p)).join(' · ')}`)
 
 
-section('§3 what the description no longer carries: incident rules, repeats')
+section('§3 what the description no longer carries: other tools, incident rules, repeats')
+for (const name of ['Glob', 'Grep', 'Read', 'Edit', 'Write', 'WebFetch', 'Browser', 'Service', 'TaskStop', 'ToolSearch', 'Test', 'Debug']) {
+  check(`no other tool is described: ${name}`, !new RegExp(`\\b${name}\\b`).test(text), 'remove the mention of ' + name + ' from getSimplePrompt in src/tools/shell/prompt.ts; other tools are described in their own definitions')
+}
 for (const phrase of ['watchdog', 'Never poll', 'install a browser driver', 'bare newline', 'Prefer the dedicated tools', 'Chain dependent commands', 'identify Mercury honestly', 'Semantic shortcut', 'Use `Test`']) {
   check(`no incident rule: "${phrase}"`, !text.includes(phrase), 'remove this phrase from getSimplePrompt in src/tools/shell/prompt.ts')
 }

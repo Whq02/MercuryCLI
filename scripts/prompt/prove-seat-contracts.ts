@@ -19,6 +19,9 @@ function section(t: string): void {
   console.log('\n' + '─'.repeat(76) + '\n' + t + '\n' + '─'.repeat(76))
 }
 
+const RETIRED_WORDS = ['effort', ['deep', 'think'].join(''), ['super', 'code'].join('')]
+const retiredIn = (text: string): string[] => RETIRED_WORDS.filter(w => new RegExp(`\\b${w}\\b`, 'i').test(text))
+
 const contract = await import('../../src/engine/system-prompt/mercuryContract.ts')
 const { buildCrewmateMercurySections } = await import('../../src/tools/crewmate/crewmateDoctrine.ts')
 
@@ -26,8 +29,15 @@ const seats: Array<[string, string | undefined]> = [
   ['sub-agent', contract.MERCURY_CREWMATE_CONTRACT],
 ]
 
-section('§1 the owner\'s shape — one seat contract beside the constitution')
-for (const [seat, text] of seats) check(`${seat}: one exported constant, non-empty`, typeof text === 'string' && text.length > 0)
+section('§1 the owner\'s shape — one seat contract beside the constitution, no example block, no retired word, no tag')
+for (const [seat, text] of seats) {
+  const ok = typeof text === 'string' && text.length > 0
+  check(`${seat}: one exported constant, non-empty`, ok)
+  if (!ok) continue
+  check(`${seat}: no example block`, !/<example>/.test(text))
+  check(`${seat}: no retired word`, retiredIn(text).length === 0, retiredIn(text).join(', '))
+  check(`${seat}: no tag inside the constant (the splice owns the tag)`, !/<\/?[a-z-]+>/.test(text))
+}
 check('the sub-agent\'s is the one seat contract the module exports', Object.keys(contract).filter(k => /^MERCURY_[A-Z_]*_CONTRACT$/.test(k)).join(',') === 'MERCURY_CREWMATE_CONTRACT', Object.keys(contract).filter(k => /_CONTRACT$/.test(k)).join(','))
 check('the session seat has no contract of its own: the constitution is its whole text', !(J('MERCURY_SESSION', '_CONTRACT') in contract) && !(J('MERCURY_SESSION', '_DOCTRINE') in contract) && typeof contract.MERCURY_CONSTITUTION === 'string')
 

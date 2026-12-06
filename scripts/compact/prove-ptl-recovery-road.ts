@@ -12,6 +12,10 @@ const check = (label: string, ok: boolean, detail = ''): void => {
 const { ERROR_MESSAGE_PROMPT_TOO_LONG } = await import(join(SRC, 'engine/compaction/foldConversation.ts'))
 const text = String(ERROR_MESSAGE_PROMPT_TOO_LONG)
 
+console.log('L1 never the refused road')
+check('no "esc twice"', !/esc twice/i.test(text), text)
+check('no "step up a few messages"', !/step up/i.test(text), text)
+
 console.log('L3 the refused road is still refused (the why)')
 {
   const { openSelectorPart } = await import('../ui/chatScenarios.ts')

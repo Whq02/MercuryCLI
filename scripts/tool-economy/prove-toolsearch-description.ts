@@ -68,6 +68,7 @@ section('§4 every form: one paragraph under 500 bytes, and the lines the Fallba
   for (const form of ['block', 'text', 'text-append'] as const) {
     const text = getPrompt(form)
     check(`${form}: one paragraph after the head, under 500 bytes`, text.split('\n\n').length === 2 && Buffer.byteLength(text) <= 500, `${Buffer.byteLength(text)} bytes`)
+    check(`${form}: never names <available-deferred-tools>`, !text.includes('<available-deferred-tools>'))
     const spec = form === 'block' ? SPEC_BLOCK : form === 'text' ? SPEC_TEXT : SPEC_TEXT_APPEND
     check(`${form}: the first three lines — all the Fallback permission card prints under an explicit ask rule — are the specification's`, text.split('\n').slice(0, 3).join('\n') === spec.split('\n').slice(0, 3).join('\n'), text.split('\n').slice(0, 3).join('\n').slice(0, 160))
   }

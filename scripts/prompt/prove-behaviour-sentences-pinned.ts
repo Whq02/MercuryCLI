@@ -3,7 +3,7 @@
 // gate-watch: src/sessions/mneme/mnemeFrontPage.ts src/crew/agent-results/contracts.ts src/tools/crewmate/crewmateDoctrine.ts
 // gate-watch: scripts/prompt/fixtures/prompt-ablation/**
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -19,6 +19,8 @@ delete process.env.MERCURY_HARNESS_MAP
 delete process.env.MERCURY_CHANGE_RECEIPTS
 
 const ROOT = join(import.meta.dir, '..', '..')
+const FIXTURES = join(import.meta.dir, 'fixtures', 'prompt-ablation')
+const j = (v: unknown): string => JSON.stringify(v)
 let failures = 0
 let checks = 0
 function check(label: string, cond: boolean, detail = '', hint = ''): void {
@@ -29,12 +31,18 @@ function check(label: string, cond: boolean, detail = '', hint = ''): void {
 function section(t: string): void {
   console.log('\n' + '─'.repeat(76) + '\n' + t + '\n' + '─'.repeat(76))
 }
+function tsv(name: string): Array<Record<string, string>> {
+  const [head, ...rows] = readFileSync(join(FIXTURES, name), 'utf8').split('\n').filter(line => line.length > 0)
+  const keys = head!.split('\t')
+  return rows.map(row => Object.fromEntries(row.split('\t').map((cell, i) => [keys[i]!, cell])))
+}
 
 const { getSystemPrompt, enhanceSystemPromptWithEnvDetails } = await import('../../src/engine/system-prompt/defaultSystemPrompt.ts')
 const { clearSystemPromptSections } = await import('../../src/engine/system-prompt/systemPromptSections.ts')
 const { getOriginalCwd, setOriginalCwd, setCwdState, setAskChannel } = await import('../../src/boot/process-state/processState.ts')
 const { markSessionNonInteractive, resetRuntimePostureForTest } = await import('../../src/screen/cockpit/runtimePosture.ts')
 const { resetHarnessMapForTest } = await import('../../src/screen/cockpit-gauges/harnessMap.ts')
+const { getLocalISODate } = await import('../../src/platform/primitives/localIsoDate.ts')
 const { buildCrewmateMercurySections } = await import('../../src/tools/crewmate/crewmateDoctrine.ts')
 const { MERCURY_CREW_AGENT } = await import('../../src/tools/crewmate/built-in/mercuryCrewAgent.ts')
 const { mnemeLibraryDir } = await import('../../src/sessions/mneme/mnemeGates.ts')
@@ -82,6 +90,7 @@ async function crewmate(): Promise<string> {
   const prompt = await enhanceSystemPromptWithEnvDetails([...doctrine, MERCURY_CREW_AGENT.getSystemPrompt()], MODEL, undefined, 'agent-sentences-pinned')
   return prompt.join('\n\n')
 }
+const fill = (sentence: string): string => sentence.split('<project>').join(scratch).split('<date>').join(getLocalISODate())
 
 try {
   section('§1 the one sentence the replay reached stays: the memory index sentence rides every seat once the library holds a fact')
@@ -95,6 +104,16 @@ try {
   }
   const pinsOnly = renderFrontPage({ dir: library, topics: [], archives: [], pins: [{ seq: 1, at: '2026-10-16T12:00:00.000Z' }], usage: {}, now: new Date('2026-10-16T12:00:00.000Z') }).text
   check('a pins-only library (pins, no topics, no archives) renders the sentence and its referent: the ## Index heading, the empty-index line beneath it', pinsOnly.includes(M026) && pinsOnly.includes('\n## Index\n(nothing saved yet — memory is written only when the user asks for something to be remembered)\n'), pinsOnly, 'renderFrontPage in src/sessions/mneme/mnemeFrontPage.ts must print the M026 sentence, the ## Index heading and the empty-index line when only pins exist')
+
+  section('§2 every sentence the study cut is absent from the seats it rode in')
+  const rows = tsv('cut-rows.tsv')
+  check('the fixture names the twenty cut rows', rows.length === 20 && rows.every(r => r.id && r.seats && r.sentence && r.carrier), j(rows.map(r => r.id)), 'scripts/prompt/fixtures/prompt-ablation/cut-rows.tsv must hold exactly twenty rows, each with id, seats, sentence and carrier filled')
+  for (const row of rows) {
+    const sentence = fill(row.sentence!)
+    const present = row.seats!.split(' ').filter(seat => seats[seat]!.includes(sentence))
+    check(`${row.id} is absent from ${row.seats} (carrier: ${row.carrier})`, present.length === 0, `still rides the ${present.join(' and ')} seat`, 'a sentence the study cut is back in a seat prompt; find its row in scripts/prompt/fixtures/prompt-ablation/cut-rows.tsv, then remove the sentence from the source named in its carrier column (the seats are assembled in src/engine/system-prompt/defaultSystemPrompt.ts and src/tools/crewmate/crewmateDoctrine.ts)')
+  }
+
 
 } finally {
   clearSystemPromptSections()
