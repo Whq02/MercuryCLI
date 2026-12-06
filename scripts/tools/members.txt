@@ -40,8 +40,6 @@ prove-grep-symlinked-root.ts
 prove-hook-attachment-shapes.ts
 prove-inline-render-safety.ts
 prove-inspect-file-cwd-drift.ts
-prove-lane-wall-gemini.ts
-prove-lane-wall-huggingface.ts
 prove-lane-wall-openai.ts
 prove-lane-wall-openrouter.ts
 prove-leading-slashes-local.ts
@@ -91,7 +89,6 @@ prove-read-profiles.ts
 prove-read-query-owner.ts
 prove-read-query-target.ts
 prove-read-reminder-once.ts
-prove-read-reminder-persistence.ts
 prove-read-rich-formats.ts
 prove-read-size-refusal-count.ts
 prove-read-sqlite-bound.ts
