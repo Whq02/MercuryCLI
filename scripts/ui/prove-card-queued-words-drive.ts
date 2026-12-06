@@ -72,7 +72,6 @@ const run = await runArtifactArena({
   ],
   anchor: { needle: NEEDLE, atMs: 8000 },
   seconds: 30,
-  endText: ANSWER,
   keep: true,
 })
 try {
