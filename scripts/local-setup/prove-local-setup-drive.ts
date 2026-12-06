@@ -120,6 +120,7 @@ interface World {
   root: string
   home: string
   userHome: string
+  hostRoot: string
   cwd: string
   bin: string
   state: string
@@ -155,15 +156,16 @@ async function makeWorld(size: string): Promise<World> {
   const root = join(ROOT, tag)
   const home = join(root, 'home')
   const userHome = join(root, 'user')
+  const hostRoot = join(root, 'host')
   const cwd = join(root, 'repo')
   const bin = join(root, 'bin')
   const state = join(root, 'state')
-  for (const dir of [home, userHome, cwd, bin, state, join(userHome, 'Library', 'LaunchAgents'), join(userHome, 'Applications'), join(userHome, 'Downloads')]) mkdirSync(dir, { recursive: true })
+  for (const dir of [home, userHome, cwd, bin, state, join(userHome, 'Library', 'LaunchAgents'), join(userHome, 'Applications'), join(userHome, 'Downloads'), join(hostRoot, 'Applications', 'Ollama.app')]) mkdirSync(dir, { recursive: true })
   seedFirstRun(home, [cwd])
   writeFileSync(join(home, 'settings.json'), JSON.stringify({ view: { reducedMotion: true }, activity: { tips: { enabled: false } } }))
   writeFileSync(join(cwd, 'README.md'), 'a fixture folder for the local set-up drive\n')
   const port = await freePort()
-  return { tag, cols, rows, root, home, userHome, cwd, bin, state, log: join(state, 'requests.jsonl'), pidfile: join(state, 'server.pid'), port }
+  return { tag, cols, rows, root, home, userHome, hostRoot, cwd, bin, state, log: join(state, 'requests.jsonl'), pidfile: join(state, 'server.pid'), port }
 }
 
 function childEnv(world: World): NodeJS.ProcessEnv {
@@ -177,6 +179,7 @@ function childEnv(world: World): NodeJS.ProcessEnv {
     MERCURY_CONFIG_DIR: world.home,
     MERCURY_CREDENTIAL_STORE: 'file',
     MERCURY_LOCAL_PROBE_TARGETS: `ollama=http://127.0.0.1:${world.port}`,
+    MERCURY_PROOF_HOST_ROOT: world.hostRoot,
     OLLAMA_HOST: `127.0.0.1:${world.port}`,
     FAKE_OLLAMA_BIN: world.bin,
     FAKE_OLLAMA_STATE: world.state,
