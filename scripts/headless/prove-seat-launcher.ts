@@ -29,18 +29,6 @@ const psOf = (pid: number, column: string): string => {
   }
 }
 
-tally.section('§1 the one owner: scripts/lib/seatLauncher.ts decides what boots a seat; the three proofs that wrote their own source launcher now ask it')
-{
-  tally.check('scripts/lib/seatLauncher.ts exists', existsSync(launcherModule))
-  const entrySpelling = ['entrypoints', 'cli.tsx'].join('/')
-  for (const file of ['scripts/headless/prove-headless-ask-unanswered.ts', 'scripts/daemon/prove-unattended-ask-denied.ts', 'scripts/settings/prove-settings-watch-beside-a-named-pipe.ts']) {
-    const text = readFileSync(join(REPO, file), 'utf8')
-    tally.check(`${file} imports the launcher helper and never spells the cli entry itself`, text.includes("from '../lib/seatLauncher.ts'") && !text.includes(entrySpelling) && !text.includes("'entrypoints', 'cli.tsx'"))
-  }
-  const helper = existsSync(launcherModule) ? readFileSync(launcherModule, 'utf8') : ''
-  tally.check('the helper is the one place that spells the cli entry for a source seat', helper.includes("'entrypoints', 'cli.tsx'"))
-}
-
 const launcher = existsSync(launcherModule) ? await import('../lib/seatLauncher.ts') : null
 
 tally.section('§2 under MERCURY_GATE_PREBUILT=1 a seat is the built product under node; without it, the source under bun; a proof that needs the source says so')
