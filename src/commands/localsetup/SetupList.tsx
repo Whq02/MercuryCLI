@@ -41,6 +41,7 @@ export function SetupList({ io, width, rowBudget, onLegend, onLine, onPick, onCl
   const [reads, setReads] = useState<Partial<Record<SetupGroup, SetupGroupRead>>>({})
   const [machine, setMachine] = useState<SetupMachine | undefined>(undefined)
   const searchRef = useRef<{ timer?: NodeJS.Timeout; text: string }>({ text: '' })
+  const [opened, setOpened] = useState({ search: '', turn: 0 })
   const put = (group: SetupGroup, read: SetupGroupRead): void => setReads(prev => ({ ...prev, [group]: read }))
   const failed = (group: SetupGroup, error: unknown): void => put(group, { heading: { group, status: `could not be read: ${error instanceof Error ? error.message : String(error)}` }, rows: [] })
   useLoad(signal => {
@@ -77,12 +78,15 @@ export function SetupList({ io, width, rowBudget, onLegend, onLine, onPick, onCl
   const landing = rows.find(row => typeof current === 'string' && row.selects?.includes(current) === true)?.id ?? 'heading:' + groups[0]
   const select = (value: string): void => {
     const row = rows.find(known => known.id === value)
+    if (row?.act.kind === 'repo') { const search = row.act.repo; setOpened(prev => ({ search, turn: prev.turn + 1 })); return }
     if (row !== undefined) { onPick({ act: row.act, row }); return }
     if (value === 'ollama') onPick({ act: { kind: 'ollama' } })
     else if (value === 'address') onPick({ act: { kind: 'address' } })
   }
   return (
     <MercuryModelPicker
+      key={opened.turn}
+      initialFilter={opened.search}
       models={rows.map(setupChoiceOf)}
       headings={headings}
       onSelect={select}
