@@ -44,8 +44,10 @@ guard.unref?.()
 const sse = (obj: unknown): string => `data: ${JSON.stringify(obj)}\n\n`
 const evt = (name: string, obj: unknown): string => `event: ${name}\n${sse(obj)}`
 const SUMMARY_TEXT = 'Fixture summary: the lane worked through the modules, the suite ran green, and the changelog entry is the next step.'
-const SILENCE_MS = 123_000
+const SILENCE_MS = 3_000
 const FLAT_STALL_MS = 120_000
+const SHORT_FLOOR_MS = 1_000
+const PINNED_WIRE_MS = 6_000
 
 type Seen = { n: number; startedAt: number; firstEventAt?: number; summaryAt?: number; closedAt?: number; finished: boolean }
 const seen: Seen[] = []
@@ -98,7 +100,7 @@ const { enableConfigs } = await import('../../src/platform/settings/config.ts')
 enableConfigs()
 const compactModule = await import('../../src/engine/compaction/foldConversation.ts')
 const { turnDoor: startTurn } = await import('../../src/engine/turnDoor.ts')
-const { foldConversation, shouldRideCacheSharingFork } = compactModule
+const { foldConversation, shouldRideCacheSharingFork, setFoldFloorForTests } = compactModule
 const foldStallMsFor: ((model: string, floorMs?: number) => number) | undefined = (compactModule as { foldStallMsFor?: (model: string, floorMs?: number) => number }).foldStallMsFor
 const { streamIdleTimeoutMsForRoute, STREAM_IDLE_DEFAULT_MS } = await import('../../src/models/roads/streamIdleBudget.ts')
 const { PATIENCE_NORMAL } = await import('../../src/models/roads/patience.ts')
@@ -218,13 +220,17 @@ section('§2 the armed bound names the wire\'s number — both lanes over the lo
   check('the direct lane\'s bound was armed with the quiet idle budget as its stall (stall 900000 ms after the first event)', directLines.some(l => /direct lane bound armed — first-byte allowance \d+ ms for ≈\d+ tokens, stall 900000 ms after the first event/.test(l)), `${j(directLines)}; the armed line is logged in src/engine/compaction/fold/foldBound.ts and its stall comes from foldStallMsFor`)
 }
 
-section(`§3 the long lane's death, driven — the summariser sends its first event, then nothing for ${SILENCE_MS / 1000} s (past the flat 120 s, well inside the wire's 6 minutes), then the summary: the fold LANDS on the fork lane`)
+section(`§3 the long lane's death, driven — with the floor at ${SHORT_FLOOR_MS / 1000} s and the wire's idle budget pinned at ${PINNED_WIRE_MS / 1000} s, the summariser sends its first event, then nothing for ${SILENCE_MS / 1000} s (past the floor, well inside the wire's budget), then the summary: the fold LANDS on the fork lane`)
 {
   const savedBase = process.env.ANTHROPIC_BASE_URL
   process.env.ANTHROPIC_BASE_URL = SILENT_BASE
+  process.env.MERCURY_STREAM_IDLE_TIMEOUT_MS = String(PINNED_WIRE_MS)
+  setFoldFloorForTests(SHORT_FLOOR_MS)
   debugLinesSince()
   const run = await runFold(HOME_MODEL)
   const lines = debugLinesSince()
+  setFoldFloorForTests(null)
+  delete process.env.MERCURY_STREAM_IDLE_TIMEOUT_MS
   process.env.ANTHROPIC_BASE_URL = savedBase
   const first = seen[0]
   check(`the fold landed after ${run.ms} ms with the whole summary`, run.result !== undefined && run.error === undefined && summaryOf(run).includes(SUMMARY_TEXT), `${(run.error?.message ?? '').slice(0, 300)}; the fork lane in src/engine/compaction/fold/summarise.ts gave up before the silent server answered, so check the stall it was armed with in src/engine/compaction/fold/foldBound.ts`)
