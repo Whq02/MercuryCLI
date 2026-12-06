@@ -212,7 +212,7 @@ else:
 PY
 [ $? -ne 0 ] && fail=1
 
-out1c=$(gate "$work/verdict1c.json" MERCURY_GATE_JOBS=8 MERCURY_GATE_PTY_MAX=); rc1c=$?
+out1c=$(gate "$work/verdict1c.json" MERCURY_GATE_JOBS=8 MERCURY_GATE_PTY_MAX= -- z1); rc1c=$?
 if [ "$rc1c" = "0" ] && printf '%s' "$out1c" | grep -q 'pty≤3' && printf '%s' "$out1c" | grep -q 'retry=escalate' && printf '%s' "$out1c" | grep -q 'budget=max(600s, 2×last)'; then
   echo "  ✓ default pins: empty MERCURY_GATE_PTY_MAX ⇒ pty≤3; retry=escalate; budget=max(600s, 2×last) on the banner"
 else
