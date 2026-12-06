@@ -113,7 +113,7 @@ function stretch(rounds: number, label: string): Message[] {
   }
   return rows
 }
-const api = await startFixtureApi(Array.from({ length: 4 }, () => ({ kind: 'text' as const, text: 'The nine files were read and summarised one by one; the remaining paragraphs are pending.' })))
+const api = await startFixtureApi(Array.from({ length: 4 }, () => ({ kind: 'text' as const, text: 'Where Work Stands: The nine files were read and summarised one by one; the remaining paragraphs are pending.' })))
 process.env.ANTHROPIC_BASE_URL = api.url
 const owner = makeOwnerKey({ workspace: process.cwd(), sessionId: 'fold-request-view-proof', lane: 'main' })
 const MODEL = 'claude-opus-4-8'

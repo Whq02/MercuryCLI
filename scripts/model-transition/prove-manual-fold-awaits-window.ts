@@ -151,7 +151,7 @@ function makeCtx(model: string, messages: unknown[]): Record<string, unknown> {
 }
 type Folded = { landed: number; wire: string; outcome: string; tookMs: number; localChats: number }
 async function foldSeatedOn(seat: string): Promise<Folded> {
-  fixture.script([{ text: 'SUMMARY BY OPUS: the five modules were read and the design note was written; the operator asks to carry on from the note on the local model.' }, { text: 'never reached' }])
+  fixture.script([{ text: 'Where Work Stands: SUMMARY BY OPUS: the five modules were read and the design note was written; the operator asks to carry on from the note on the local model.' }, { text: 'never reached' }])
   const before = fixture.captured.length
   const chatsBefore = chats.length
   const startedAt = Date.now()

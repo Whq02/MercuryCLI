@@ -39,7 +39,7 @@ const lead = (turn: Record<string, unknown>, when: string): ScriptedTurn => ({ .
 const world = await makeWorld('unshipped-tool-rows', [
   lead({ kind: 'tool_use', name: RETIRED, id: 'retired-call', input: { to: 'harbour', message: 'are you there' } }, 'FRESH:'),
   lead({ kind: 'text', text: 'FRESH-DONE' }, 'FRESH:'),
-  { kind: 'text', text: '<summary>The old widget was frobnicated and a seat was sent a note. Nothing is open.</summary>', whenBody: FOLD } as ScriptedTurn,
+  { kind: 'text', text: '<summary>Where Work Stands: The old widget was frobnicated and a seat was sent a note. Nothing is open.</summary>', whenBody: FOLD } as ScriptedTurn,
   lead({ kind: 'text', text: 'OLD-RESUMED', usage: { input_tokens: 25_000 } }, 'OLD:'),
   lead({ kind: 'text', text: 'AFTER-DONE' }, 'AFTER:'),
 ])

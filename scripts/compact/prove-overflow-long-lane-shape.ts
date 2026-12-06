@@ -207,7 +207,7 @@ section('S2 the road — a refused summary keeps the history; the next message m
   scriptWithWireLaw([
     { refusal: true },
     { text: 'the reply after the refused fold', usage: { input: 760_000, output: 12 } },
-    { text: 'WHOLE SUMMARY: the lane worked through every module of the estate, landing each fix with its proof; the notes stayed tidy; the next step is the remaining suites.' },
+    { text: 'Where Work Stands: WHOLE SUMMARY: the lane worked through every module of the estate, landing each fix with its proof; the notes stayed tidy; the next step is the remaining suites.' },
     { text: 'the reply after the fold', usage: { input: 9_000, output: 12 } },
   ])
   const first = await drive(ctx, seed)

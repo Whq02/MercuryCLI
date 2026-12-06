@@ -64,7 +64,7 @@ const { getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool
 const { createUserMessage, createAssistantMessage } = await import('../../src/engine/messages/messages.js')
 const { enableConfigs } = await import('../../src/platform/settings/config.js')
 enableConfigs()
-const api = await startFixtureApi([{ kind: 'text', text: 'The source was read and the requested change is still open. Keep the operator wording and verify the change before reporting it complete.' }])
+const api = await startFixtureApi([{ kind: 'text', text: 'Where Work Stands: The source was read and the requested change is still open. Keep the operator wording and verify the change before reporting it complete.' }])
 process.env.ANTHROPIC_BASE_URL = api.url
 const cancel = new AbortController()
 const reads = createFileStateCacheWithSizeLimit(20)

@@ -40,6 +40,7 @@ watchdog.unref?.()
 const CODER = 'coder-32k:latest'
 const TRAINED_MAX = 32_768
 const TAGS_DELAY_MS = 3_500
+const FOLD_ASK = 'Write the running record of this conversation'
 let tagsAnswered = 0
 const loaded = new Map<string, number>()
 const chats: Array<{ model: string; numCtx: number | undefined; chars: number; said: string }> = []
@@ -85,7 +86,7 @@ const ollama = await new Promise<{ server: Server; root: string }>(resolve => {
         loaded.set(model, options?.num_ctx ?? 4096)
         chats.push({ model, numCtx: options?.num_ctx, chars: raw.length, said: JSON.stringify(body.messages ?? []) })
         res.writeHead(200, { 'content-type': 'application/x-ndjson' })
-        res.write(`${JSON.stringify({ model, created_at: '2026-01-01T00:00:00Z', message: { role: 'assistant', content: 'ok.' }, done: false })}\n`)
+        res.write(`${JSON.stringify({ model, created_at: '2026-01-01T00:00:00Z', message: { role: 'assistant', content: raw.includes(FOLD_ASK) ? 'Where Work Stands: ok.' : 'ok.' }, done: false })}\n`)
         res.write(`${JSON.stringify({ model, created_at: '2026-01-01T00:00:00Z', message: { role: 'assistant', content: '' }, done: true, done_reason: 'stop', prompt_eval_count: Math.round(raw.length / 4), eval_count: 2 })}\n`)
         res.end()
         return

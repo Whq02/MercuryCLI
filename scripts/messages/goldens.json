@@ -23419,6 +23419,16 @@
   "type": "user",
   "uuid": "«u1»"
  },
+ "createHookContextMessage/basic": {
+  "isMeta": true,
+  "message": {
+   "content": "<system-reminder>\nthe ledger was copied before the fold\n</system-reminder>",
+   "role": "user"
+  },
+  "timestamp": "«ts»",
+  "type": "user",
+  "uuid": "«u1»"
+ },
  "createModelSwitchBreadcrumbs/basic": [
   {
    "isMeta": true,

@@ -10,7 +10,7 @@ import type { CapturedRequest, FixtureApi, ScriptedTurn } from '../lib/fixtureAp
 import { transcriptFiles } from '../daemon/dupline-world.ts'
 
 const FOLD = 'Write the running record of this conversation'
-const SUMMARY = '<summary>The notes of the earlier turn are recorded and nothing is open.</summary>'
+const SUMMARY = '<summary>Where Work Stands: The notes of the earlier turn are recorded and nothing is open.</summary>'
 const notes = Array.from({ length: 700 }, (_, i) => `Note ${i + 1}: module ${(i * 7919) % 1000} changed and its ${(i * 31) % 97} checks pass.`).join(' ')
 const long = (inputTokens: number): ScriptedTurn => ({ kind: 'text', text: notes, usage: { input_tokens: inputTokens, output_tokens: 8_000 } })
 const METER = 'createFoldMeter in src/engine/compaction/fold/foldMeasure.ts must count the conversation before the fold by the estimate it counts the fold with, never by the smaller of that estimate and the provider figure'

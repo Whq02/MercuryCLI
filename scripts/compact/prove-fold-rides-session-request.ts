@@ -45,7 +45,7 @@ const check = (name: string, ok: boolean, details: unknown = '', changeHint = ''
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : ` — ${JSON.stringify(details)}${changeHint ? ` | ${changeHint}` : ''}`}`)
 }
 const foldRequestWhere = 'change how the fold builds its request so it matches the session request: compactConversation (src/engine/compaction/foldConversation.ts) and the summary request in src/engine/compaction/fold/summarise.ts'
-const summary = 'The synthetic parser accepts quoted commas and its 14 checks passed. Preserve the test command and continue with CLI verification.'
+const summary = 'Where Work Stands: The synthetic parser accepts quoted commas and its 14 checks passed. Preserve the test command and continue with CLI verification.'
 const ENVELOPE_KEYS_OUTSIDE = new Set(['messages', 'input', 'system', 'instructions', 'tools', 'metadata', 'stream', 'stream_options', 'tool_choice', 'prompt_cache_key', 'previous_response_id', 'store', 'user', 'safety_identifier', 'model', 'max_tokens', 'max_completion_tokens', 'max_output_tokens', 'include', 'cache_control', 'n', 'contents', 'systemInstruction', 'toolConfig', 'max_tokens', 'max_completion_tokens', 'max_output_tokens'])
 type Body = Record<string, any>
 const posture = (body: Body | undefined): Record<string, unknown> => {

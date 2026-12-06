@@ -34,7 +34,7 @@ const read = (file: string): { kind: 'tool_use'; name: string; input: Record<str
 const api = await startFixtureApi([
   read('src/a.ts'),
   { kind: 'text', text: 'The first file was read.\n' + Array.from({ length: 1024 }, (_, index) => createHash('sha256').update(String(index)).digest('hex')).join('\n'), usage: { input_tokens: 35000, output_tokens: 24000 } },
-  { kind: 'text', text: 'One file was read. The requested work is still open; preserve the operator instructions.', usage: { input_tokens: 59000, output_tokens: 40 } },
+  { kind: 'text', text: 'Where Work Stands: One file was read. The requested work is still open; preserve the operator instructions.', usage: { input_tokens: 59000, output_tokens: 40 } },
   read('src/b.ts'),
   { kind: 'text', text: 'The second file was read.' },
   read('src/a.ts'),

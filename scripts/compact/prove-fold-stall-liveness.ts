@@ -46,7 +46,7 @@ guard.unref?.()
 
 const sse = (obj: unknown): string => `data: ${JSON.stringify(obj)}\n\n`
 const evt = (name: string, obj: unknown): string => `event: ${name}\n${sse(obj)}`
-const SUMMARY_TEXT = 'Fixture summary: the operator asked for a version bump, the suite ran green, and a changelog entry is the next step.'
+const SUMMARY_TEXT = 'Where Work Stands: Fixture summary: the operator asked for a version bump, the suite ran green, and a changelog entry is the next step.'
 
 type Plan = 'heartbeats' | 'dead' | 'late-first-byte' | 'late-content' | 'forever'
 type Seen = { n: number; plan: Plan; startedAt: number; closedAt?: number; finished: boolean; wrote: string[] }

@@ -234,8 +234,9 @@ const assistServer = Bun.serve({
         assist.inFlightRefusals -= 1
         return new Response([sse({ response: { candidates: [{ index: 0, content: { role: 'model', parts: [{ text: 'thinking ' }] } }] } }), sse({ error: { code: 400, message: 'Request contains an invalid argument.', status: 'INVALID_ARGUMENT' } })].join(''), { headers: { 'content-type': 'text/event-stream' } })
       }
+      const opening = JSON.stringify(entry.body ?? {}).includes('Write the running record of this conversation') ? 'Where Work Stands: OK from the ' : 'OK from the '
       const chunks = [
-        sse({ response: { candidates: [{ index: 0, content: { role: 'model', parts: [{ text: 'OK from the ' }] } }], modelVersion: model, responseId: 'resp-1' } }),
+        sse({ response: { candidates: [{ index: 0, content: { role: 'model', parts: [{ text: opening }] } }], modelVersion: model, responseId: 'resp-1' } }),
         sse({ response: { candidates: [{ index: 0, content: { role: 'model', parts: [{ text: 'plan fixture' }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 7, candidatesTokenCount: 4, totalTokenCount: 11 } }, traceId: 'trace-1' }),
       ]
       return new Response(chunks.join(''), { headers: { 'content-type': 'text/event-stream' } })

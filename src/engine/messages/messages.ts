@@ -28,6 +28,7 @@ export {
   createAssistantAPIErrorMessage,
   createAssistantMessage,
   createCommandAnswerMessage,
+  createHookContextMessage,
   createModelSwitchBreadcrumbs,
   createProgressMessage,
   createSyntheticUserCaveatMessage,

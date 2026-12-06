@@ -132,7 +132,7 @@ async function foldAndCompare(opts: { thinkingTokens: number; scale: number; wit
     updateAttributionState: () => {},
     agentId: undefined,
   }
-  fixture.script([{ text: '<summary>Notes 1 through 6 were written and verified.</summary>' }])
+  fixture.script([{ text: '<summary>Where Work Stands: Notes 1 through 6 were written and verified.</summary>' }])
   const folded = (await call('', ctx as never)) as Folded
   const post = buildPostFoldMessages(folded.foldHandoff) as AnyMsg[]
   const receiptAfter = folded.foldHandoff.truePostFoldTokenCount!

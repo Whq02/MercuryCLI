@@ -53,7 +53,7 @@ function stretch(rounds: number, resultChars: number, label: string): Message[] 
   }
   return rows
 }
-const api = await startFixtureApi(Array.from({ length: 6 }, () => ({ kind: 'text' as const, text: 'The notes files were read one by one; the operator asks ride whole beside this summary.' })))
+const api = await startFixtureApi(Array.from({ length: 6 }, () => ({ kind: 'text' as const, text: 'Where Work Stands: The notes files were read one by one; the operator asks ride whole beside this summary.' })))
 process.env.ANTHROPIC_BASE_URL = api.url
 const owner = makeOwnerKey({ workspace: process.cwd(), sessionId: 'fold-breaker-answers-proof', lane: 'main' })
 const context = (nonInteractive = false) => ({

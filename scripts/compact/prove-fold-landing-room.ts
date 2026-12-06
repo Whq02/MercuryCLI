@@ -68,7 +68,7 @@ function wideRound(label: string, saidChars: number, results: Array<[name: strin
 }
 const MODEL = 'claude-opus-4-8'
 const TAIL_BUDGET = getFoldTailTokenBudget(MODEL)
-const api = await startFixtureApi(Array.from({ length: 8 }, () => ({ kind: 'text' as const, text: 'The notes files were read one by one and summarised; the open asks are listed and the work stands at the last file read.' })))
+const api = await startFixtureApi(Array.from({ length: 8 }, () => ({ kind: 'text' as const, text: 'Where Work Stands: The notes files were read one by one and summarised; the open asks are listed and the work stands at the last file read.' })))
 process.env.ANTHROPIC_BASE_URL = api.url
 const owner = makeOwnerKey({ workspace: process.cwd(), sessionId: 'fold-landing-room-proof', lane: 'main' })
 const context = () => ({

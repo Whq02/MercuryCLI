@@ -69,7 +69,7 @@ try {
   assert.ok(await waitFor(() => (fold?.summaryTokens ?? 0) > first, 3000), `second reasoning delta did not advance summaryTokens past ${first} (got=${fold?.summaryTokens}); check compact stream progress`)
   assert.ok(await waitFor(() => /compacting context[^\n]*↓ ~?[\d.]+k?/.test(mounted.screen()), 3000), mounted.screen())
   console.log('THINK FRAME ' + mounted.lines().filter(Boolean).join('\n'))
-  const summary = 'The parser accepts quoted commas and all 14 checks passed. Preserve the test command and continue with CLI verification.'
+  const summary = 'Where Work Stands: The parser accepts quoted commas and all 14 checks passed. Preserve the test command and continue with CLI verification.'
   response!.write(chunk({ content: summary }))
   assert.ok(await waitFor(() => (fold?.summaryTokens ?? 0) >= Math.floor((thought.length * 2 + summary.length) / 4), 3000), `summary text delta did not advance summaryTokens=${fold?.summaryTokens} to expected >=${Math.floor((thought.length * 2 + summary.length) / 4)}; check compact stream progress`)
   response!.end(chunk({}, 'stop') + 'data: [DONE]\n\n')

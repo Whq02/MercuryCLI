@@ -621,7 +621,7 @@ if (!existsSync(DIST)) {
         ...Array.from({ length: 12 }, (_, i) => ({ kind: 'tool_use' as const, name: 'Read', input: {}, thinking: 'Read file ' + i, model })),
         { kind: 'text', text: 'PRUNE-READY', thinking: 'All files read.', model },
         { kind: 'error', status: 400, errorType: 'invalid_request_error', message: 'prompt is too long: 202000 tokens > 200000 maximum' },
-        { kind: 'text', text: 'SUMMARY: all twelve reference files were read; preserve the recent complete rounds and continue without new tool work.', model },
+        { kind: 'text', text: 'Where Work Stands: SUMMARY: all twelve reference files were read; preserve the recent complete rounds and continue without new tool work.', model },
         { kind: 'text', text: 'PRUNE-APPLIED', thinking: 'Reasoning after clearing.', model },
         { kind: 'text', text: 'PRUNE-NEXT', thinking: 'The following query.', model },
         { kind: 'text', text: 'PRUNE-RESUMED', thinking: 'The restored conversation.', model },
@@ -745,7 +745,7 @@ if (!existsSync(DIST)) {
       const DROP = { type: 'thinking_dropped', path: 'messages.1.content.0', reason: 'prefix_binding_mismatch' }
       const turns: ScriptedTurn[] = [
         { kind: 'text', text: 'S4-FAT-DONE', thinking: 'fat turn', usage: { input_tokens: 97_000 } },
-        { kind: 'text', text: 'Summary of the session so far: fixture summary body.' },
+        { kind: 'text', text: 'Where Work Stands: Summary of the session so far: fixture summary body.' },
         { kind: 'text', text: 'S4-POST-COMPACT-DONE', thinking: 'after the fold', inputTransformations: [DROP] },
       ]
       const fixture = await startFixtureApi(turns)
@@ -1093,7 +1093,7 @@ if (!existsSync(DIST)) {
 
     section("§7 the six-request proof — two admissions, apollo→flow, sub-agents off, an effort change, then a compaction: the prefix never moves until the fold; every deferral mark and the summariser's array ride frozen")
     {
-      const summary = 'S7 SUMMARY needle: the session found the fetch and browser tools, switched to flow, turned sub-agents off and lowered the effort.'
+      const summary = 'Where Work Stands: S7 SUMMARY needle: the session found the fetch and browser tools, switched to flow, turned sub-agents off and lowered the effort.'
       const turns: ScriptedTurn[] = [
         { kind: 'text', text: 'S7-T1', thinking: 's7 one', model: 'claude-fable-5-1' },
         { kind: 'tool_use', name: 'ToolSearch', input: { query: 'WebFetch' }, thinking: 's7 lookup one', model: 'claude-fable-5-1' },
@@ -1245,7 +1245,7 @@ if (!existsSync(DIST)) {
       const { ALL_MODEL_CONFIGS, newestGenerationKey } = await import('../../src/models/facts/builtInModelTable.ts')
       const SEAT = ALL_MODEL_CONFIGS[newestGenerationKey('opus')].firstParty
       const SEAT_DESCRIPTION = 'prefix-seat'
-      const summary = 'S9 SUMMARY needle: the main launched the seat and folded.'
+      const summary = 'Where Work Stands: S9 SUMMARY needle: the main launched the seat and folded.'
       const turns: ScriptedTurn[] = [
         { kind: 'tool_use', name: 'Crewmate', input: { description: SEAT_DESCRIPTION, prompt: 'prefix-seat: run three short shells, one per turn, then report in one line', crewmate_type: 'mercury-crew', run_in_background: true, model: SEAT_ALIAS }, thinking: 's9 launch', usage: { input_tokens: 97_000 }, model: FABLE, whenModel: 'fable' },
         { kind: 'paced', deltas: [summary], gapMs: 0, startDelayMs: 7000, whenModel: 'fable' },

@@ -10,6 +10,7 @@ interface FixtureHit {
 }
 
 export const CMA_STEER_TEXT = 'steer-note: adjust the alpha seat heading'
+const FOLD_ASK = 'Write the running record of this conversation'
 
 const sse = (obj: unknown): string => `data: ${JSON.stringify(obj)}\n\n`
 
@@ -157,6 +158,7 @@ export async function startCrossfamilyFixture(opts: CrossfamilyFixtureOpts): Pro
       })
     }
     if (closed) return emit({ final: `${marker === 'steer' ? 'steer' : marker}-done body.` })
+    if (serialized.includes(FOLD_ASK)) return emit({ final: `Where Work Stands: ${marker}-landed body.` })
     return emit({ final: `${marker}-landed body.` })
   }
 
