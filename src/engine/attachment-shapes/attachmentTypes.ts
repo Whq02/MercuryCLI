@@ -101,7 +101,6 @@ type TurnBodies = {
     commandMode?: string; origin?: MessageOrigin; isMeta?: boolean; sentAt?: string; deliveredAt?: string
     boardEventIds?: string[]
   }
-  compact_operator_messages: { messages: Array<{ ordinal: number; text: string; truncated?: boolean }>; omitted: number }
   task_reminder: { content: Task[]; itemCount: number }
   verify_plan_reminder: Record<never, never>
   hook: { outcome: HookRowOutcome; event: HookEvent; name: string; words: string; callId?: string; background?: true }

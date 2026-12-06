@@ -5,7 +5,6 @@ prove-checkpoint-pair-rows.ts
 prove-checkpoint-rewind.ts
 prove-compact-gauge-truth.ts
 prove-compact-identity.ts
-prove-compact-operator-messages.ts
 prove-compact-pruned-history-wire.ts
 prove-compact-receipt.ts
 prove-compact-roster-wire.ts
@@ -26,6 +25,7 @@ prove-fold-cache-owners.ts
 prove-fold-counts-what-comes-back.ts
 prove-fold-families-census.ts
 prove-fold-family-roads.ts
+prove-fold-hands-on-no-block.ts
 prove-fold-heartbeat-relay.ts
 prove-fold-in-parts.ts
 prove-fold-ladder-replay.ts
@@ -52,6 +52,7 @@ prove-fold-stall-liveness.ts
 prove-fold-stall-wire-budget.ts
 prove-fold-status.ts
 prove-fold-stream-progress.ts
+prove-fold-tail-by-tokens.ts
 prove-fold-that-shrinks-goes-through.ts
 prove-fold-thinking-feeds-watchdog.ts
 prove-fold-work-counts.ts
@@ -67,7 +68,6 @@ prove-manual-fold-never-grows.ts
 prove-memory-fold-work.ts
 prove-midturn-compact-wire-parity.ts
 prove-notice-rows-never-operator.ts
-prove-operator-block-law.ts
 prove-output-fit.ts
 prove-overflow-long-lane-shape.ts
 prove-overflow-phrasings.ts
@@ -100,7 +100,6 @@ prove-summary-request-roads.ts
 prove-switch-fold-after-size.ts
 prove-switch-then-compact.ts
 prove-switch-window-fold.ts
-prove-ten-complete-rounds.ts
 prove-window-result-budgets.ts
 prove-window-turn-reserve.ts
 prove-summary-dollar-patterns.ts

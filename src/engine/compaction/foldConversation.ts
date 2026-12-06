@@ -20,11 +20,11 @@ import { advanceContextEpoch, getContextEpoch } from '../run/contextEpochs.js'
 import { buildFoldLedger, renderFoldLedger, withKeptLedgerRows } from './foldLedger.js'
 import { ownerFromToolUseContext, rosterOwnerFromToolUseContext } from '../run-owner/resolveOwner.js'
 import { buildRunContinuationCapsule } from '../run/runContinuationCapsule.js'
-import { chosenBelowModel, getModelFoldThreshold, getTurnReserveTokens } from '../compaction-window/autoFoldWindow.js'
+import { chosenBelowModel, getFoldTailTokenBudget, getModelFoldThreshold, getTurnReserveTokens } from '../compaction-window/autoFoldWindow.js'
 import { settleHoldAfterFold } from './windowHold.js'
 import { getFoldPrompt, renderFoldedWork } from './summariserPrompt.js'
-import { computeVerbatimRecentTail, DEFAULT_KEEP_ROUNDS, foldLandingCeiling, foldableResults, foldedResultPlaceholder, isMercuryFoldKeepTailEnabled, withFoldedResults } from './verbatimTail.js'
-import { operatorTextOf, selectOperatorMessages } from '../compaction-window/operatorMessages.js'
+import { computeVerbatimRecentTail, foldLandingCeiling, foldableResults, foldedResultPlaceholder, isMercuryFoldKeepTailEnabled, verbatimTailTokens, withFoldedResults } from './verbatimTail.js'
+import { operatorTextOf } from '../compaction-window/operatorMessages.js'
 import { prepareFoldContext } from './foldTransaction.js'
 import { renderFoldMemory, retireFoldToMemory, withdrawFoldMemory } from './foldRetirement.js'
 import { carryFoldPrefix } from './cacheEpoch.js'
@@ -37,7 +37,7 @@ import { collectPreservedReadPaths, obligationsOverThresholdMessage, restoreRead
 import { foldBeforeHooks, foldAfterHooks } from './fold/hooks.js'
 import { notifyFoldError, restoreAfterFold, withEngineModel } from './fold/foldStatusAndRestore.js'
 import { summariseForFold, type FitsUnder } from './fold/foldSummary.js'
-import { chooseFoldTail } from './fold/foldTail.js'
+import { chooseFoldTail, type TailSelector } from './fold/foldTail.js'
 import { landFold } from './fold/foldLanding.js'
 import { composeFoldSummaryText, createFoldMeter } from './fold/foldMeasure.js'
 
@@ -156,8 +156,6 @@ function makeFitsUnder(params: {
   } = params
   return (limit, resultsFolded, prose, memoryNote) => keep => {
     if (limit === undefined) return true
-    const keptUuids = new Set(keep.map(row => row.uuid))
-    const candidateOperator = selectOperatorMessages(messages, { keptUuids })
     let candidateTail = stripThinkingFromIndex(keep, 0)
     if (resultsFolded) {
       const replacements = new Map<string, string>()
@@ -183,7 +181,6 @@ function makeFitsUnder(params: {
     })
     const candidateRows: Message[] = [
       probeBoundary,
-      ...(candidateOperator !== null ? [createAttachmentMessage(candidateOperator)] : []),
       candidateSummary,
       ...candidateTail,
       ...beforeHookRows,
@@ -199,6 +196,7 @@ function buildBoundaryAndSummary(params: {
   messagesToKeep: Message[] | undefined
   tailPrecedingUuid: Message['uuid'] | undefined
   recentRounds: FoldMetadata['recentRounds']
+  tailBudget: number
   memoryEnvelope: ReturnType<typeof retireFoldToMemory>
   memoryText: string
   gauge: ReturnType<typeof createFoldMeter>['gauge']
@@ -217,6 +215,7 @@ function buildBoundaryAndSummary(params: {
     messagesToKeep,
     tailPrecedingUuid,
     recentRounds,
+    tailBudget,
     memoryEnvelope,
     memoryText,
     gauge,
@@ -246,7 +245,7 @@ function buildBoundaryAndSummary(params: {
     }
   }
   boundaryMarker.compactMetadata.recentRounds = recentRounds ?? {
-    requested: DEFAULT_KEEP_ROUNDS,
+    budget: tailBudget,
     kept: 0,
     tokens: 0,
     reason: isMercuryFoldKeepTailEnabled() ? 'no-complete-tail' : 'disabled',
@@ -283,15 +282,13 @@ function checkFixedObligations(params: {
   ceiling: number | undefined
   boundaryTrigger: FoldMetadata['trigger']
   preFoldTokenCount: number
-  messages: Message[]
   ledger: ReturnType<typeof buildFoldLedger>
   beforeHookRows: Message[]
   count: (rows: Message[]) => number
 }): void {
-  const { ceiling, boundaryTrigger, preFoldTokenCount, messages, ledger, beforeHookRows, count } = params
+  const { ceiling, boundaryTrigger, preFoldTokenCount, ledger, beforeHookRows, count } = params
   if (ceiling === undefined) return
   const probeBoundary = createFoldBoundaryMessage(boundaryTrigger, preFoldTokenCount)
-  const probeOperator = selectOperatorMessages(messages)
   const probeLedger = createUserMessage({
     content: renderFoldLedger(ledger),
     isCompactSummary: true,
@@ -299,7 +296,6 @@ function checkFixedObligations(params: {
   })
   const fixedTokens = count([
     probeBoundary,
-    ...(probeOperator !== null ? [createAttachmentMessage(probeOperator)] : []),
     probeLedger,
     ...beforeHookRows,
   ])
@@ -464,7 +460,6 @@ export async function foldConversation(
       ceiling: wall ?? ceiling,
       boundaryTrigger,
       preFoldTokenCount: preFoldTokenCount,
-      messages,
       ledger,
       beforeHookRows,
       count: meter.count,
@@ -483,6 +478,9 @@ export async function foldConversation(
       count: meter.count,
     })
 
+    const tailBudget = getFoldTailTokenBudget(context.options.engineModel)
+    const selectTail: TailSelector = opts => computeVerbatimRecentTail(messages, { tokenBudget: tailBudget, density: gauge?.density.ratio, ...opts })
+
     const promptText = getFoldPrompt(effectiveInstructions, { runCapsulePresent: capsule !== null })
     const { splitRounds, response, rawSummary, proseSkipped, proseSkippedReceipt } = await summariseForFold({
       messages,
@@ -497,6 +495,7 @@ export async function foldConversation(
       ceiling,
       wall,
       fitsUnder,
+      selectTail,
     })
 
     if (overflow?.source === 'provider' && overflow.limitTokens !== undefined) {
@@ -528,9 +527,6 @@ export async function foldConversation(
     })
     const memoryText = renderFoldMemory(memoryEnvelope)
 
-    const selectTail = (opts: Parameters<typeof computeVerbatimRecentTail>[1]) =>
-      computeVerbatimRecentTail(messages, { keepRounds: DEFAULT_KEEP_ROUNDS, ...opts })
-
     let tailChoice: ReturnType<typeof chooseFoldTail>
     try {
       tailChoice = chooseFoldTail({ selectTail, fitsUnder, prose, memoryText, landing, ceiling, wall })
@@ -539,14 +535,6 @@ export async function foldConversation(
       throw new Error(`${ERROR_MESSAGE_POST_FOLD_OVER_THRESHOLD}: ${detail}`)
     }
     const { messagesToKeep, tailPrecedingUuid, recentRounds, foldTarget } = tailChoice
-
-    const keptUuids = messagesToKeep !== undefined ? new Set(messagesToKeep.map(row => row.uuid)) : undefined
-    const operatorAttachment = selectOperatorMessages(messages, keptUuids !== undefined ? { keptUuids } : undefined)
-    const operatorMessages = operatorAttachment !== null ? createAttachmentMessage(operatorAttachment) : undefined
-    if (operatorAttachment !== null) {
-      const kept = operatorAttachment.messages.length
-      logForDebugging(`compact: operator messages block carries ${kept} of ${kept + operatorAttachment.omitted} prompts verbatim`)
-    }
 
     const ledgerBeforeFold = [...context.readFileState.entries()]
     const nestedMemoryBeforeFold = context.loadedNestedMemoryPaths ? [...context.loadedNestedMemoryPaths] : undefined
@@ -569,6 +557,7 @@ export async function foldConversation(
       messagesToKeep,
       tailPrecedingUuid,
       recentRounds,
+      tailBudget,
       memoryEnvelope,
       memoryText,
       gauge,
@@ -593,7 +582,6 @@ export async function foldConversation(
 
     const initialPartial: FoldResult = {
       boundaryMarker,
-      ...(operatorMessages !== undefined ? { operatorMessages } : {}),
       summaryMessages: [summaryMessage],
       ...(messagesToKeep !== undefined ? { messagesToKeep } : {}),
       attachments,
@@ -634,6 +622,7 @@ export async function foldConversation(
       foldTarget,
       splitRounds,
       selectTail,
+      tailTokens: keep => verbatimTailTokens(keep, gauge?.density.ratio),
       landingCount: meter.count,
     })
     boundaryMarker.compactMetadata.ledger = withKeptLedgerRows(ledger, landed.messagesToKeep)

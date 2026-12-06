@@ -1,17 +1,11 @@
 import assert from 'node:assert/strict'
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
-const { selectOperatorMessages } = await import('../../src/engine/compaction-window/operatorMessages.js')
 const text = 'Keep this operator obligation verbatim.\r\n目標 😀 '.repeat(3000)
 const messages = [{ type: 'user', uuid: 'operator-1', message: { role: 'user', content: text } }] as never
-const selected = selectOperatorMessages(messages)
-assert.equal(selected?.messages[0]?.text, text, 'every operator byte survives, even beyond the former 20000-token block')
-assert.equal(selected?.omitted, 0)
-console.log('PASS complete operator byte equality')
 
 const { buildFoldLedger, renderFoldLedger, foldContentWitness } = await import('../../src/engine/compaction/foldLedger.js')
 const { makeOwnerKey } = await import('../../src/engine/run-owner/ownerKey.js')
 const { createFoldBoundaryMessage } = await import('../../src/engine/message-shapes/systemMessages.js')
-const { fitPostFoldUnderThreshold } = await import('../../src/engine/compaction/foldConversation.js')
 const owner = makeOwnerKey({ workspace: process.cwd(), sessionId: 'ledger-proof', lane: 'main' })
 const source = [
   ...messages,
@@ -50,9 +44,4 @@ assert.deepEqual([repeatedIndex.witnessesInBoundary.argumentHashes, repeatedInde
 assert.ok(!('openAsks' in repeatedIndex), 'no per-message open-ask rows ride in the index')
 const ids = chain.flatMap(l => l.sourceRecordIds.slice(l.version === 1 ? l.priorRecords : 0))
 assert.ok(ledger.tools.every(tool => tool.epoch === 1) && ids.length === 5 && new Set(ids).size === 5 && repeated.priorRecords === 4, 'buildFoldLedger must preserve five distinct source IDs across both boundaries, four prior records and epoch 1 on first-fold tools; check foldLedger.ts')
-const operatorAttachment = { type: 'attachment', attachment: selected } as never
-const fit = fitPostFoldUnderThreshold({ boundaryMarker: boundary, summaryMessages: [], attachments: [], hookResults: [], operatorMessages: operatorAttachment, preFoldTokenCount: 100, postFoldTokenCount: 0 }, 10)
-assert.equal(fit.result.operatorMessages, operatorAttachment)
-assert.ok(fit.estimate >= 10, `fitPostCompactUnderThreshold returned estimate=${fit.estimate}, expected >=10 when unsheddable operator block remains; check compact fit estimator`)
-assert.throws(() => selectOperatorMessages(messages, { tokenBudget: 1 }), /original context is kept/)
-console.log('PASS source-ID coverage, operator witnesses, actual rc/unknown outcomes, observed file anchors, repeated folds and unsheddable operator block')
+console.log('PASS source-ID coverage, operator witnesses, actual rc/unknown outcomes, observed file anchors and repeated folds')

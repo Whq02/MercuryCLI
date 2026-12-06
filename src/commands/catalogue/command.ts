@@ -106,7 +106,6 @@ export type Command = PromptCommand | LocalCommand | LocalJSXCommand
 
 type FoldHandoff = {
   boundaryMarker: Message
-  operatorMessages?: Message
   summaryMessages: Message[]
   messagesToKeep?: Message[]
   attachments: Message[]

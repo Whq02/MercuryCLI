@@ -917,13 +917,32 @@ a later turn. See [TRUST.md](TRUST.md).
 Mercury sends every tool result whole: nothing is pruned before a summary.
 When the estimated context reaches the automatic-fold threshold, the fold
 runs first with the complete history in front of the summariser, keeps the
-last ten complete rounds when they fit under the window, keeps your own
-messages word for word, moves the run's state to project memory with a
-pointer it has read back (when memory is on and the run has state to
-move), and writes an exact receipt on the boundary row:
-the rounds kept, the operator messages kept whole, what moved to memory,
-what was pruned (nothing, for a fold) and the context before and after.
-A cancelled or failed fold keeps the original context whole and says so.
+newest complete rounds word for word, moves the run's state to project
+memory with a pointer it has read back (when memory is on and the run has
+state to move), and writes an exact receipt on the boundary row: the rounds
+kept and how much of the kept tail they fill, what moved to memory, what was
+pruned (nothing, for a fold) and the context before and after. A cancelled
+or failed fold keeps the original context whole and says so.
+
+What a fold keeps word for word is a tail of the newest rounds, measured in
+tokens as Mercury counts the request for the model in use: 30,000 on a
+window of 1,000,000 tokens or more. A smaller window keeps less (about 23,900 at 400,000, 20,100 at 200,000 and 16,900 at
+100,000) and never more than a fifth of the window. The cut falls between
+rounds, so a tool call never parts from its result, and the newest round
+always stays, even when it alone is larger than the tail. When the tail would
+leave no room under the fold's threshold it is narrowed, and after that its
+largest tool results are replaced by a line that names the tool and the file.
+Everything older becomes the summary: one-line notes of what you want, what
+is still open, the files touched, what is true now after a correction and
+where the work stopped. An ask you still wait on stays in the summary until
+it is done. Your earlier messages are not carried word for word beside it,
+and what the instruction files, skills and hooks say is left out, since they
+load again; the complete transcript stays on disk, and the summary names the
+folder. **Recent turns kept on compact** in `/config` (`compactTailTokens`
+in the global config) moves the 30,000 between 5,000 and 200,000 in steps of
+5,000. While a conversation fits inside that tail, `/compact` has nothing to
+fold and says so; lower the setting to fold a smaller conversation.
+`MERCURY_COMPACT_KEEP_TAIL=0` keeps no tail.
 
 Only when a fold cannot bring the context under its threshold, or the
 provider refuses the request despite the estimate, does the emergency prune

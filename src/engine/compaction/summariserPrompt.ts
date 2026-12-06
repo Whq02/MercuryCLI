@@ -8,82 +8,59 @@ const NO_TOOLS_PREAMBLE = `Reply with prose only — no tool calls of any kind. 
 
 const NO_TOOLS_TRAILER = `Remember: prose only, no tool calls. Produce the summary now.`
 
-const OUTPUT_EXAMPLE = `Output format:
-<summary>
-1. Operator Intent:
-   [...]
-2. Technical Ground:
-   [...]
-3. Files and Code Touched:
-   [...]
-4. Errors and Corrections:
-   [...]
-5. Problems Worked:
-   [...]
-6. Operator Messages:
-   [...]
-7. Open Work:
-   [...]
-8. Where Work Stands:
-   [...]
-9. Next Move (optional):
-   [...]
-10. Agents in flight:
-   [...]
-</summary>`
+type SummaryScope = 'whole' | 'prefix'
 
-export const SUMMARY_SECTION_TITLES: ReadonlyArray<string> = [
-  'Operator Intent',
-  'Technical Ground',
-  'Files and Code Touched',
-  'Errors and Corrections',
-  'Problems Worked',
-  'Operator Messages',
-  'Open Work',
-  'Where Work Stands',
-  'Next Move (optional)',
-  'Agents in flight',
-  'Delivered This Stretch',
-  'Context to Carry',
+type SummarySection = { title: string; holds: string; scope?: SummaryScope }
+
+const SUMMARY_SECTIONS: readonly SummarySection[] = [
+  { title: 'Operator Intent', holds: `what the operator wants now: goal, scope, constraints, decisions made.` },
+  { title: 'Technical Ground', holds: `stack, patterns and facts in play that the files do not state.` },
+  { title: 'Files and Code Touched', holds: `path, what changed or was learned there, why it matters. No code: the file is on disk.` },
+  { title: 'Corrections in Force', holds: `what is true now because of a correction: the fact or rule that stands, not the miss.` },
+  { title: 'Problems Worked', holds: `solved: cause and fix. Unsolved: what is ruled out and what is left to try.` },
+  { title: 'Open Work', holds: `every operator ask not yet done, with its scope words. An ask stays here until it is done.` },
+  { title: 'Where Work Stands', holds: `what was in hand at the cut: file, symbol, step.`, scope: 'whole' },
+  { title: 'Next Move (optional)', holds: `the next step in line with the operator's newest ask and the task in flight; nothing tangential, nothing already done.`, scope: 'whole' },
+  { title: 'Delivered This Stretch', holds: `what was finished by the end of this prefix.`, scope: 'prefix' },
+  { title: 'Context to Carry', holds: `decisions and state the later messages lean on.`, scope: 'prefix' },
+  { title: 'Agents in flight', holds: `every agent still running or owed a result at the turnover — crewmates, background shells — with the name or id a message reaches it by (its CrewBoard address), what it was asked, and what is owed back (a result not yet retrieved, a notification pending). A running agent is never re-spawned; a pending result is collected, not re-derived. Write "none" when nothing runs.` },
 ]
+
+export const SUMMARY_SECTION_TITLES: ReadonlyArray<string> = SUMMARY_SECTIONS.map(section => section.title)
+
+const SUMMARY_MAX_WORDS = 1_200
+const SUMMARY_MAX_BULLETS = 8
+const SUMMARY_BULLET_WORDS = 20
+
+const SUMMARY_RULES = `Rules for every section:
+- Style: one-line bullets, caveman: nouns, verbs, numbers, paths. No articles, no filler, no pleasantries.
+- Size: at most ${SUMMARY_MAX_BULLETS} bullets a section, about ${SUMMARY_BULLET_WORDS} words a bullet, about ${SUMMARY_MAX_WORDS.toLocaleString('en-US')} words in all. The summary rides in every request from here on and the transcript on disk keeps the rest. An open ask or an agent in flight is never cut for size.
+- Newest stands: where two statements disagree, write the newest and drop the stale one, with no history of the change. An earlier summary at the head of the conversation is brought up to date, not quoted.
+- Leave out whatever the instruction files (MERCURY.md, MERCURY.local.md, AGENTS.md), skills, the system prompt and hook rules say: they load again after the turnover.
+- Keep exact: ids, paths, numbers, model names, quoted words, and every word that sets scope or negates ("not", "only", "all", "never", "first").
+- The operator's words are what the operator typed. Monitor lines, background-task notices, hook output and board posts are machine traffic, never an operator ask.
+- No blame, no apology, no list of misses.`
+
+function sectionsFor(scope: SummaryScope): SummarySection[] {
+  return SUMMARY_SECTIONS.filter(section => section.scope === undefined || section.scope === scope)
+}
+
+function sectionBrief(scope: SummaryScope): string {
+  const sections = sectionsFor(scope)
+  const asked = sections.map((section, index) => `${index + 1}. ${section.title}: ${section.holds}`)
+  const shape = sections.map((section, index) => `${index + 1}. ${section.title}:\n   [...]`)
+  return `Your summary holds these ${sections.length} numbered sections:\n${asked.join('\n')}\n\n${SUMMARY_RULES}\n\nOutput format:\n<summary>\n${shape.join('\n')}\n</summary>`
+}
+
+export function summarySkeleton(): string {
+  return sectionsFor('whole').map((section, index) => `${index + 1}. ${section.title}:`).join('\n')
+}
 
 const EXTRA_INSTRUCTIONS_NOTE = `Follow any summarisation instructions present in context (such as MERCURY.md rules or operator notes).`
 
-const AGENTS_IN_FLIGHT_SECTION = `10. Agents in flight: every agent still running or owed a result at the turnover — crewmates, background shells — with the name or id a message reaches it by (its CrewBoard address), what it was asked, and what is owed back (a result not yet retrieved, a notification pending). A running agent is never re-spawned; a pending result is collected, not re-derived. Write "none" when nothing runs.`
+const FULL_BRIEF = `Write the running record of this conversation: what the next stretch needs to carry the work on, and nothing it can read again.
 
-const SUMMARY_SECTIONS = `Your summary must contain these ten numbered sections:
-1. Operator Intent: every explicit request, in detail.
-2. Technical Ground: technologies, patterns and frameworks in play.
-3. Files and Code Touched: files examined, modified or created — with particular attention to the most recent messages, full code snippets where applicable, and a note on why each file matters.
-4. Errors and Corrections: every error hit, how it was fixed, and any operator feedback about it.
-5. Problems Worked: problems solved and any ongoing troubleshooting.
-6. Operator Messages: every message the operator sent that is not a tool result.
-7. Open Work: work the operator explicitly asked for that is not yet done.
-8. Where Work Stands: precisely what was being worked on most recently, with file names and code snippets.
-9. Next Move (optional): the next step directly in line with the operator's most recent explicit request and the task in flight. Do not start tangential or already-completed work without confirming first. Include verbatim quotes from the most recent conversation showing exactly what task was in hand and where it stopped.
-${AGENTS_IN_FLIGHT_SECTION}`
-
-export function summarySkeleton(): string {
-  return SUMMARY_SECTIONS.split('\n').flatMap(line => /^\d{1,2}\. [^:]+:/.exec(line)?.[0] ?? []).join('\n')
-}
-
-const UP_TO_SECTIONS = `Your summary must contain these ten numbered sections:
-1. Operator Intent: every explicit request, in detail.
-2. Technical Ground: technologies, patterns and frameworks in play.
-3. Files and Code Touched: files examined, modified or created — with full code snippets where applicable and a note on why each file matters.
-4. Errors and Corrections: every error hit, how it was fixed, and any operator feedback.
-5. Problems Worked: problems solved and ongoing troubleshooting.
-6. Operator Messages: every message the operator sent that is not a tool result.
-7. Open Work: work the operator explicitly asked for that is not yet done.
-8. Delivered This Stretch: what was finished by the end of this prefix.
-9. Context to Carry: context, decisions and state needed to understand and continue the subsequent messages.
-${AGENTS_IN_FLIGHT_SECTION}`
-
-const FULL_BRIEF = `Write the running record of this conversation: a summary detailed enough that development continues without losing context. Weigh the operator's explicit requests and your own prior actions heavily, and keep the technical grain — code patterns, architectural decisions, exact detail.
-
-${SUMMARY_SECTIONS}
-
-${OUTPUT_EXAMPLE}
+${sectionBrief('whole')}
 
 ${EXTRA_INSTRUCTIONS_NOTE}`
 
@@ -106,17 +83,13 @@ export function getFoldPrompt(
 
 const FROM_TEMPLATE = `Summarise ONLY the recent portion of this conversation — the messages after the retained earlier context. The earlier messages are being kept intact and need no summary.
 
-${SUMMARY_SECTIONS}
-
-${OUTPUT_EXAMPLE}
+${sectionBrief('whole')}
 
 ${EXTRA_INSTRUCTIONS_NOTE}`
 
 const UP_TO_TEMPLATE = `Summarise this prefix of the conversation: your summary will sit at the start of a continuing session ahead of newer unseen messages, so keep everything needed to continue seamlessly alongside them.
 
-${UP_TO_SECTIONS}
-
-${OUTPUT_EXAMPLE}
+${sectionBrief('prefix')}
 
 ${EXTRA_INSTRUCTIONS_NOTE}`
 
@@ -136,6 +109,8 @@ export const NEWEST_MESSAGE_HAS_THE_FLOOR =
 
 const TURNOVER_INTRO = `The context window turned over; this session carries on from an earlier stretch of the same conversation. The summary below holds the earlier portion.`
 
+const SUMMARY_STYLE_NOTE = `The summary is terse by design. That style is the summary's alone: write to the operator in normal prose.`
+
 const PRESERVED_TURNS = `The most recent messages of the conversation are preserved verbatim after this summary.`
 
 const DIRECT_RESUMPTION = `Pick the work up exactly where it stopped, with no questions back to the operator. Resume directly — no acknowledgement of the summary, no recap of what was happening, no "I'll continue" preface. Carry the last task on as if the break never happened.`
@@ -154,7 +129,7 @@ export function getFoldUserSummaryMessage(
   recentMessagesPreserved?: boolean,
   newestMessageFollows?: boolean,
 ): string {
-  const parts = [TURNOVER_INTRO, cleanedSummary(summary)]
+  const parts = [TURNOVER_INTRO, cleanedSummary(summary), SUMMARY_STYLE_NOTE]
   if (transcriptPath !== undefined && transcriptPath !== '') {
     parts.push(`When a precise artifact from before the turnover matters — an exact snippet, an error text, something you wrote — the complete transcript is on disk: the parts before each turnover in ${historyPartDir(transcriptPath)}, the live part at ${transcriptPath}`)
   }

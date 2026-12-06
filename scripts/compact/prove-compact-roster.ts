@@ -28,7 +28,7 @@ const j = (v: unknown): string => JSON.stringify(v) ?? ''
 const rosterHint = ' | fix getAgentRosterAttachment in src/engine/attachments/agentRoster.ts'
 const queueHint = ' | fix queuedNoticeTaskIds in src/engine/attachments/agentRoster.ts'
 const projectHint = ' | fix normalizeAttachmentForAPI in src/engine/messages/attachmentText.ts'
-const promptHint = ' | fix getCompactPrompt and getPartialCompactPrompt in src/engine/compaction/summariserPrompt.ts'
+const promptHint = ' | fix SUMMARY_SECTIONS and sectionBrief in src/engine/compaction/summariserPrompt.ts'
 const foldHint = ' | fix compactConversation in src/engine/compaction/foldConversation.ts'
 
 const guard = setTimeout(() => {
@@ -153,27 +153,14 @@ check('…the two laws close the roster', text.includes('A running agent is neve
 check('an empty roster projects nothing', normalizeAttachmentForAPI({ type: 'agent_roster', rows: [] } as never).length === 0)
 check('the roster is registered null-rendering (transcript-only, never painted)', (NULL_RENDERING_ATTACHMENT_TYPES as readonly string[]).includes('agent_roster') && isNullRenderingAttachment(createAttachmentMessage(out[0] as never) as never), 'agent_roster must be listed in NULL_RENDERING_ATTACHMENT_TYPES in src/screen/messages/nullRenderingAttachments.ts')
 
-section('§4 the summary template carries the tenth section')
-const NINE = [
-  '1. Operator Intent: every explicit request, in detail.',
-  '2. Technical Ground: technologies, patterns and frameworks in play.',
-  '3. Files and Code Touched: files examined, modified or created — with particular attention to the most recent messages, full code snippets where applicable, and a note on why each file matters.',
-  '4. Errors and Corrections: every error hit, how it was fixed, and any operator feedback about it.',
-  '5. Problems Worked: problems solved and any ongoing troubleshooting.',
-  '6. Operator Messages: every message the operator sent that is not a tool result.',
-  '7. Open Work: work the operator explicitly asked for that is not yet done.',
-  '8. Where Work Stands: precisely what was being worked on most recently, with file names and code snippets.',
-  "9. Next Move (optional): the next step directly in line with the operator's most recent explicit request and the task in flight. Do not start tangential or already-completed work without confirming first. Include verbatim quotes from the most recent conversation showing exactly what task was in hand and where it stopped.",
-]
-const full = getFoldPrompt()
-check('the full prompt asks for ten numbered sections', full.includes('these ten numbered sections'), 'the full prompt lacks the ten-section line' + promptHint)
-check('…the nine sections before the tenth are byte-identical', NINE.every(line => full.includes(line)), 'missing: ' + NINE.filter(line => !full.includes(line)).map(line => line.slice(0, 30)).join(' / ') + promptHint)
-check('…the tenth is Agents in flight: the address, what it was asked, what is owed', /10\. Agents in flight: every agent still running or owed a result at the turnover/.test(full) && full.includes('its CrewBoard address') && full.includes('what is owed back'), 'the tenth section text is absent or changed' + promptHint)
-check('…with the two laws', full.includes('A running agent is never re-spawned; a pending result is collected, not re-derived.'), 'the two laws line is absent' + promptHint)
-check('…and the output example shows it', full.includes('10. Agents in flight:\n   [...]'), 'the output example lacks the tenth section' + promptHint)
+section('§4 every summary template carries the Agents in flight section')
 const fromPrompt = getPartialFoldPrompt(undefined, 'from')
-const upToPrompt = getPartialFoldPrompt(undefined, 'up_to')
-check('the partial prompts carry the tenth section too (from, up_to)', /10\. Agents in flight/.test(fromPrompt) && /10\. Agents in flight/.test(upToPrompt) && upToPrompt.includes('these ten numbered sections'), 'the partial prompts lack the tenth section' + promptHint)
+for (const [name, prompt] of [['full', getFoldPrompt()], ['from', fromPrompt], ['up_to', getPartialFoldPrompt(undefined, 'up_to')]] as const) {
+  const asked = /(\d+)\. Agents in flight: every agent still running or owed a result at the turnover/.exec(prompt)
+  check(`${name}: the section is asked for: the address, what it was asked, what is owed`, asked !== null && prompt.includes('its CrewBoard address') && prompt.includes('what is owed back'), 'the Agents in flight section is absent or changed' + promptHint)
+  check(`${name}: …with the two laws`, prompt.includes('A running agent is never re-spawned; a pending result is collected, not re-derived.'), 'the two laws line is absent' + promptHint)
+  check(`${name}: …and the output shape lists it under the same number`, asked !== null && prompt.includes(`${asked[1]}. Agents in flight:\n   [...]`), 'the output shape lacks the section' + promptHint)
+}
 check('the from-prompt keeps its recent-messages scope', fromPrompt.includes('Summarise ONLY the recent portion'))
 
 

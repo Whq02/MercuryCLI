@@ -1,6 +1,5 @@
 import type { Message } from '../message-shapes/message.js'
 import { COMMAND_MESSAGE_TAG, COMMAND_NAME_TAG, LOCAL_COMMAND_CAVEAT_TAG, LOCAL_COMMAND_STDERR_TAG, LOCAL_COMMAND_STDOUT_TAG } from '../message-shapes/messageTags.js'
-import { OPERATOR_MESSAGES_ATTACHMENT_TYPE } from '../compaction-window/operatorMessages.js'
 
 function textOf(row: Message | undefined): string {
   if (row?.type === 'user' && typeof row.message.content === 'string') return row.message.content
@@ -8,14 +7,19 @@ function textOf(row: Message | undefined): string {
   return ''
 }
 
-function foldHeadRow(row: Message): boolean {
-  return (row.type === 'user' && row.isCompactSummary === true) || (row.type === 'attachment' && row.attachment.type === OPERATOR_MESSAGES_ATTACHMENT_TYPE)
+type FoldHead = 'line' | 'summary' | null
+
+function foldHeadAfter(head: FoldHead, row: Message): FoldHead {
+  if (row.type === 'system' && row.subtype === 'compact_boundary') return 'line'
+  if (head !== null && row.type === 'user' && row.isCompactSummary === true) return 'summary'
+  return head === 'line' && row.type === 'attachment' ? 'line' : null
 }
 
 export function placeLocalCommandRows(rows: readonly Message[]): readonly Message[] {
   const placed: Array<{ at: number; rows: readonly Message[] }> = []
   let moved = false
   let floor = 0
+  let head: FoldHead = 'summary'
   for (let i = 0; i < rows.length; i++) {
     const first = rows[i]!
     const caveat = textOf(first).startsWith(`<${LOCAL_COMMAND_CAVEAT_TAG}>`)
@@ -32,10 +36,11 @@ export function placeLocalCommandRows(rows: readonly Message[]): readonly Messag
         moved = true
       } else placed.push(group)
       i += count - 1
+      head = null
     } else {
-      const underHeader = floor === placed.length
       placed.push({ at, rows: [first] })
-      if ((first.type === 'system' && first.subtype === 'compact_boundary') || (underHeader && foldHeadRow(first))) floor = placed.length
+      head = foldHeadAfter(head, first)
+      if (head !== null) floor = placed.length
     }
   }
   return moved ? placed.flatMap(entry => entry.rows) : rows

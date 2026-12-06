@@ -4,9 +4,8 @@ import { isMercurySubstrateProfileOn } from '../../platform/settings/config.js'
 import { isEnvTruthy } from '../../platform/environment/envUtils.js'
 import { groupMessagesByApiRound } from './groupByApiRound.js'
 import { roughTokenCountEstimationForMessages } from '../../models/facts/tokenEstimation.js'
+import { stripThinkingFromIndex } from '../messages/apiFilters.js'
 
-export const DEFAULT_KEEP_ROUNDS = 10
-export const DEFAULT_TAIL_TOKEN_BUDGET = Infinity
 export const MIN_HEAD_ROUNDS = 2
 export const LANDING_ROOM_FLOOR_TOKENS = 20_000
 export const LANDING_ROOM_MAX_SHARE = 2
@@ -22,9 +21,9 @@ type VerbatimTailResult = {
   keep: Message[]
   precedingUuid: Message['uuid'] | undefined
   roundsKept: number
-  roundsRequested: number
+  tokenBudget: number
   estimatedTokens: number
-  reason: 'requested-rounds-fit' | 'available-rounds' | 'request-budget'
+  reason: 'tail-budget' | 'available-rounds' | 'request-budget' | 'over-budget'
 }
 
 function preservable(row: Message): boolean {
@@ -45,24 +44,37 @@ function closedTail(messages: readonly Message[]): boolean {
   return [...calls].every(id => results.has(id)) && [...results].every(id => calls.has(id))
 }
 
+export function verbatimTailTokens(rows: readonly Message[], density = 1): number {
+  const scale = Number.isFinite(density) && density > 0 ? density : 1
+  return Math.ceil(roughTokenCountEstimationForMessages(stripThinkingFromIndex([...rows], 0)) * scale)
+}
+
 export function computeVerbatimRecentTail(
   messages: Message[],
-  opts?: { keepRounds?: number; tailTokenBudget?: number; fits?: (keep: Message[]) => boolean; minRounds?: number },
+  opts: { tokenBudget: number; density?: number; maxRounds?: number; fits?: (keep: Message[]) => boolean },
 ): VerbatimTailResult | null {
-  const requested = Math.max(1, opts?.keepRounds ?? DEFAULT_KEEP_ROUNDS)
-  const budget = Math.max(0, opts?.tailTokenBudget ?? DEFAULT_TAIL_TOKEN_BUDGET)
+  const budget = Math.max(0, opts.tokenBudget)
   const groups = groupMessagesByApiRound(messages)
-  const available = Math.min(requested, groups.length - MIN_HEAD_ROUNDS)
+  const available = Math.min(Math.max(1, opts.maxRounds ?? Infinity), groups.length - MIN_HEAD_ROUNDS)
   if (available <= 0) return null
-  const floor = Math.max(1, Math.min(available, opts?.minRounds ?? 1))
-  for (let n = available; n >= floor; n--) {
+  const carriedTokens = (rows: Message[]): number => verbatimTailTokens(rows, opts.density)
+  const roundTokens = (fromEnd: number): number => carriedTokens(groups[groups.length - fromEnd]!.filter(preservable))
+  let within = 1
+  let tokens = roundTokens(1)
+  for (let n = 2; n <= available; n++) {
+    tokens += roundTokens(n)
+    if (tokens > budget) break
+    within = n
+  }
+  for (let n = within; n >= 1; n--) {
     const keep = groups.slice(-n).flat().filter(preservable)
     if (!closedTail(keep)) throw new Error('The recent round is incomplete; the original context is kept.')
-    const estimatedTokens = roughTokenCountEstimationForMessages(keep)
-    if (estimatedTokens > budget || opts?.fits?.(keep) === false) continue
+    if (opts.fits?.(keep) === false) continue
+    const estimatedTokens = carriedTokens(keep)
     const first = messages.findIndex(row => row.uuid === keep[0]?.uuid)
     const precedingUuid = messages.slice(0, first).filter(row => row.type !== 'progress').at(-1)?.uuid
-    return { keep, precedingUuid, roundsKept: n, roundsRequested: requested, estimatedTokens, reason: n < available ? 'request-budget' : available < requested ? 'available-rounds' : 'requested-rounds-fit' }
+    const reason = n < within ? 'request-budget' : estimatedTokens > budget ? 'over-budget' : within < available ? 'tail-budget' : 'available-rounds'
+    return { keep, precedingUuid, roundsKept: n, tokenBudget: budget, estimatedTokens, reason }
   }
   throw new Error('The latest complete round does not fit with the fold obligations; the original context is kept.')
 }

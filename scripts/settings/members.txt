@@ -9,6 +9,7 @@ prove-cleanup-retention-guard.ts
 prove-conditional-rule-anchors.ts
 prove-config-advisor.ts
 prove-config-background-launch-row.ts
+prove-config-compact-tail-row.ts
 prove-config-compact-window-row.ts
 prove-config-contention-refusal.ts
 prove-config-field-shape.ts

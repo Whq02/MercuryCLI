@@ -5,7 +5,7 @@ import { stripThinkingFromIndex } from '../../messages/apiFilters.js'
 import { computeVerbatimRecentTail, isMercuryFoldKeepTailEnabled } from '../verbatimTail.js'
 import type { FitsUnder } from './foldSummary.js'
 
-export type TailSelector = (opts: Parameters<typeof computeVerbatimRecentTail>[1]) => ReturnType<typeof computeVerbatimRecentTail>
+export type TailSelector = (opts?: Omit<Parameters<typeof computeVerbatimRecentTail>[1], 'tokenBudget' | 'density'>) => ReturnType<typeof computeVerbatimRecentTail>
 
 interface TailNeeds {
   selectTail: TailSelector
@@ -44,7 +44,7 @@ export function chooseFoldTail({ selectTail, fitsUnder, prose, memoryText, landi
     if (tail !== null && tail.keep.length > 0) {
       messagesToKeep = stripThinkingFromIndex(tail.keep, 0)
       tailPrecedingUuid = tail.precedingUuid
-      recentRounds = { requested: tail.roundsRequested, kept: tail.roundsKept, tokens: tail.estimatedTokens, reason: tail.reason }
+      recentRounds = { budget: tail.tokenBudget, kept: tail.roundsKept, tokens: tail.estimatedTokens, reason: tail.reason }
       logForDebugging(`compact: verbatim tail keeps ${tail.roundsKept} rounds (${tail.keep.length} messages)`)
     }
   }

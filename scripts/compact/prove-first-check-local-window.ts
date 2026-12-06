@@ -42,7 +42,7 @@ const TRAINED_MAX = 32_768
 const TAGS_DELAY_MS = 3_500
 let tagsAnswered = 0
 const loaded = new Map<string, number>()
-const chats: Array<{ model: string; numCtx: number | undefined; chars: number }> = []
+const chats: Array<{ model: string; numCtx: number | undefined; chars: number; said: string }> = []
 const hits: Array<{ at: number; url: string }> = []
 const startedAtMs = Date.now()
 function json(res: ServerResponse, status: number, body: unknown): void {
@@ -83,7 +83,7 @@ const ollama = await new Promise<{ server: Server; root: string }>(resolve => {
         const options = body.options as { num_ctx?: number } | undefined
         const model = String(body.model ?? '')
         loaded.set(model, options?.num_ctx ?? 4096)
-        chats.push({ model, numCtx: options?.num_ctx, chars: raw.length })
+        chats.push({ model, numCtx: options?.num_ctx, chars: raw.length, said: JSON.stringify(body.messages ?? []) })
         res.writeHead(200, { 'content-type': 'application/x-ndjson' })
         res.write(`${JSON.stringify({ model, created_at: '2026-01-01T00:00:00Z', message: { role: 'assistant', content: 'ok.' }, done: false })}\n`)
         res.write(`${JSON.stringify({ model, created_at: '2026-01-01T00:00:00Z', message: { role: 'assistant', content: '' }, done: true, done_reason: 'stop', prompt_eval_count: Math.round(raw.length / 4), eval_count: 2 })}\n`)
@@ -136,7 +136,9 @@ function makeHistory(model: string): Message[] {
   }
 }
 
-async function headlessTurn(model: string, history: Message[]): Promise<{ outcome: Record<string, unknown> | undefined; chatsBefore: number }> {
+const ASK_IN_HAND = 'and now write the changelog entry'
+
+async function headlessTurn(model: string, history: Message[], ask = ASK_IN_HAND): Promise<{ outcome: Record<string, unknown> | undefined; chatsBefore: number }> {
   let appState: Record<string, unknown> = { ...(getDefaultAppState() as unknown as Record<string, unknown>), effortValue: 'high' }
   const conversation = new Conversation({
     cwd: proofHome,
@@ -158,7 +160,7 @@ async function headlessTurn(model: string, history: Message[]): Promise<{ outcom
   })
   const chatsBefore = chats.length
   let outcome: Record<string, unknown> | undefined
-  for await (const row of conversation.turn('and now write the changelog entry')) {
+  for await (const row of conversation.turn(ask)) {
     const draft = row as unknown as Record<string, unknown>
     if (draft.type === 'outcome') outcome = draft
   }
@@ -202,6 +204,25 @@ section("§1 a fresh process on a `-c` history of 35k tokens: the first auto-com
   check(`the first check read the 32,768-token window (effectiveWindow ${fmt(TRAINED_MAX - 8_192)}), not the 200k default (180,000)`, effective === TRAINED_MAX - 8_192, `shouldAutoCompact in src/engine/compaction/autoFold.ts must read the local model window from src/models/roads/local/localWindow.ts, not the default · ${first ?? 'no autoCompact line in the debug log'}`)
   check('no request larger than its own num_ctx reached the server (the 35k prompt was never sent at num_ctx 32768)', oversize.length === 0, `a prompt larger than num_ctx was sent: the first check must fold or refuse before the call, see src/engine/compaction/autoFold.ts and src/models/roads/local/localCallModel.ts · ${JSON.stringify(oversize)}`)
   check('the turn folded the history or refused with the class context_limit — never a silent send', ran.outcome?.status === 'completed' || (ran.outcome?.status === 'failed' && error?.class === 'context_limit'), `the turn must fold the history or fail with class context_limit, see src/engine/compaction/autoFold.ts · ${JSON.stringify(ran.outcome)}`)
+  const parts = sent.slice(0, -2)
+  record(`the requests, in tokens by the proof's count: ${sent.map(chat => Math.ceil(chat.chars / 4)).join(' · ')}`)
+  check('the first round alone outweighs the window, so it is summarised in parts: several part requests, each under num_ctx, then one summary request and the turn', ran.outcome?.status === 'completed' && parts.length >= 2 && sent.every(chat => chat.numCtx !== undefined && Math.ceil(chat.chars / 4) <= chat.numCtx), `foldOldestIntoParts in src/engine/compaction/fold/summariserFit.ts must fold a head that alone is over the summariser's budget as text in parts (foldAllAsText, src/engine/compaction/fold/ladder.ts) · ${JSON.stringify(sent.map(chat => chat.chars))}`)
+  check('the ask in hand rides word for word in the request after the fold and in no summariser request', sent.at(-1)?.said.includes(ASK_IN_HAND) === true && sent.slice(0, -1).every(chat => !chat.said.includes(ASK_IN_HAND)), `the newest operator message is carried around the fold, never summarised: see splitCarriedOperatorTail in src/engine/compaction/overflowRecovery.ts and the fold call in src/engine/compaction/autoFold.ts · ${JSON.stringify(sent.map(chat => chat.said.includes(ASK_IN_HAND)))}`)
+}
+
+section('§1b the ask in hand is never summarised: a newest message that alone outweighs the 32,768-token window ends the turn with the class context_limit, before any request')
+{
+  const settled = [createUserMessage({ content: 'keep the changelog short' }), createAssistantMessage({ content: 'Understood: short entries.' })] as Message[]
+  ;(settled[1] as { message: { model?: string } }).message.model = CODER_MODEL
+  const paste = `read this log and say what failed: ${'a pasted log line that must ride whole. '.repeat(3_600)}`
+  record(`the ask in hand is ≈${fmt(tokenCountWithEstimation([createUserMessage({ content: paste })] as never))} tokens by the pre-flight's count`)
+  const ran = await headlessTurn(CODER_MODEL, settled, paste)
+  const sent = chats.slice(ran.chatsBefore)
+  const error = ran.outcome?.error as { message?: string; class?: string } | undefined
+  record(`outcome ${JSON.stringify(ran.outcome?.status)} ${JSON.stringify(error?.class ?? '')} · ${sent.length} chat request(s)`)
+  if (error?.message !== undefined) record(`the outcome's sentence: ${error.message}`)
+  check('no request reached the server: neither a summary of the ask nor the ask itself', sent.length === 0, `a message that alone is larger than the window is refused before any call, see the blocking_limit refusal in src/engine/turnDoor.ts · ${JSON.stringify(sent.map(chat => chat.chars))}`)
+  check('the turn ends failed with the class context_limit', ran.outcome?.status === 'failed' && error?.class === 'context_limit', `the turn must fail with class context_limit, see src/engine/turnDoor.ts · ${JSON.stringify(ran.outcome)}`)
 }
 
 section('§2 a window the process cannot know makes no check against a default: a local id no server lists is left alone, a 200k model is unchanged')

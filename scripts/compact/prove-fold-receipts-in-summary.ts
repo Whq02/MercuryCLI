@@ -20,6 +20,8 @@ const prompts = (await import('../../src/engine/compaction/summariserPrompt.ts')
 const renderFoldedWork = prompts.renderFoldedWork ?? (() => null)
 const { getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool.ts')
 const { getEngineModel } = await import('../../src/models/catalogue/engineModel.ts')
+const { getFoldTailTokenBudget } = await import('../../src/engine/compaction-window/autoFoldWindow.ts')
+const RESULT_WORDS = 'done '.repeat(Math.floor((getFoldTailTokenBudget(getEngineModel()) / 9.5) * 4 / 5))
 
 let failures = 0
 let checks = 0
@@ -35,7 +37,7 @@ const assistant = (content: unknown): Message => ({ type: 'assistant', uuid: ran
 function round(name: string, input: Record<string, unknown> = {}, lines?: string[], error = false): Message[] {
   const id = randomUUID()
   const call = assistant([{ type: 'tool_use', id, name, input }])
-  const result = user([{ type: 'tool_result', tool_use_id: id, content: 'done', ...(error ? { is_error: true } : {}) }])
+  const result = user([{ type: 'tool_result', tool_use_id: id, content: RESULT_WORDS, ...(error ? { is_error: true } : {}) }])
   if (lines) Object.assign(result, { toolUseResult: { filePath: input.file_path, structuredPatch: [{ lines }] } })
   return [call, result]
 }
@@ -102,7 +104,7 @@ try {
   check('the model\'s words are there', summary.includes(SUMMARY_WORDS))
   check('the folded-work block follows them', summary.indexOf('## Folded work') > summary.indexOf(SUMMARY_WORDS), summary.slice(0, 200))
   const kept = folded.messagesToKeep ?? []
-  check('the verbatim tail keeps the last rounds, so the fold covers only the earlier ones', kept.length > 0 && kept.length < history.length, String(kept.length))
+  check('the verbatim tail keeps the nine newest rounds its token budget holds, so the fold covers only the two before them', kept.length === 19 && folded.boundaryMarker.compactMetadata.recentRounds?.reason === 'tail-budget', `${kept.length} ${JSON.stringify(folded.boundaryMarker.compactMetadata.recentRounds)}`)
   const boundaryWork = folded.boundaryMarker.compactMetadata.work
   const toolLine = summary.split('\n').find(l => l.startsWith('Operator turns folded')) ?? ''
   const fileLine = summary.split('\n').find(l => l.startsWith('Files the folded tools touched')) ?? ''

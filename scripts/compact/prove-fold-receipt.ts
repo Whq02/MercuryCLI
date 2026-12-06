@@ -23,6 +23,7 @@ const { acceptUserRequest, noteRunEvent } = await import('../../src/engine/run/r
 const { createFileStateCacheWithSizeLimit } = await import('../../src/platform/files/fileStateCache.ts')
 const { overflowRecoveryNotice, overflowRefusalText } = await import('../../src/engine/compaction/overflowRecovery.ts')
 const { formatTokens } = await import('../../src/platform/text/format.ts')
+const { getFoldTailTokenBudget } = await import('../../src/engine/compaction-window/autoFoldWindow.ts')
 const { pendingRows } = await import('../../src/sessions/mneme/mnemeBuffer.ts')
 const { mnemeLibraryDir } = await import('../../src/sessions/mneme/mnemeGates.ts')
 
@@ -46,7 +47,7 @@ function rounds(count: number): Message[] {
   for (let index = 0; index < count; index++) {
     const id = randomUUID()
     rows.push(assistant([{ type: 'tool_use', id, name: 'Read', input: { file_path: `/repo/source${index}.ts` } }]))
-    rows.push(user([{ type: 'tool_result', tool_use_id: id, content: `line ${index} `.repeat(400) }]))
+    rows.push(user([{ type: 'tool_result', tool_use_id: id, content: `line ${index} `.repeat(4_000) }]))
   }
   return rows
 }
@@ -77,25 +78,30 @@ try {
   const receipt = foldReceipt(meta)
   check('the boundary records the post-fold estimate the result reports', meta.postTokens === result.truePostFoldTokenCount && typeof meta.postTokens === 'number', `${String(meta.postTokens)}; ${hintBoundary}`)
   check('the receipt reads the trigger and the before/after counts from the committed boundary', receipt.trigger === 'auto' && receipt.before === meta.preTokens && receipt.after?.tokens === meta.postTokens && receipt.after.source === 'estimate', hintBoundary)
-  check('the receipt\'s kept rounds equal the committed tail', receipt.rounds !== null && meta.recentRounds !== undefined && receipt.rounds.kept === meta.recentRounds.kept && receipt.rounds.requested === meta.recentRounds.requested && receipt.rounds.reason === meta.recentRounds.reason && receipt.rounds.kept === 10, `${JSON.stringify(receipt.rounds)}; ${hintBoundary}`)
+  const budget = getFoldTailTokenBudget('claude-opus-4-8')
+  check('the receipt\'s kept rounds equal the committed tail, cut by the token budget', receipt.rounds !== null && meta.recentRounds !== undefined && receipt.rounds.kept === meta.recentRounds.kept && receipt.rounds.budget === budget && meta.recentRounds.budget === budget && receipt.rounds.tokens === meta.recentRounds.tokens && receipt.rounds.reason === 'tail-budget' && receipt.rounds.kept >= 1 && receipt.rounds.kept < 12 && receipt.rounds.tokens <= budget, `${JSON.stringify(receipt.rounds)}; ${hintBoundary}`)
   check('the kept tail the result carries is exactly those rounds', (result.messagesToKeep?.length ?? 0) === receipt.rounds!.kept * 2, hintBoundary)
-  check('the receipt\'s operator count equals the ledger\'s witnesses and the operator block', receipt.operator?.messages === 2 && receipt.operator.messages === meta.ledger?.operator.length && (result.operatorMessages?.attachment as { messages?: unknown[] } | undefined)?.messages?.length === 2, `${JSON.stringify(receipt.operator)}; ${hintBoundary}`)
   check('the receipt\'s memory move equals the committed envelope', meta.memory?.state === 'committed' && receipt.memory?.state === 'committed' && receipt.memory.id === meta.memory.pointer.id && pendingRows(mnemeLibraryDir()).some(row => `pending:${row.ts}` === receipt.memory?.id), `${JSON.stringify(receipt.memory)}; ${hintBoundary}`)
   check('a fold prunes nothing and the receipt says so', receipt.prunedBodies === 0, hintReceiptRead)
   const words = foldReceiptWords(receipt)
-  check('the words name kept rounds, operator messages, the memory move, nothing pruned and the before → after estimate, in that order',
-    words.length === 5 && words[0] === 'last 10 rounds kept whole' && words[1] === '2 operator messages kept whole' && words[2] === `1 fact moved to memory [${receipt.memory!.id}]` && words[3] === 'nothing pruned' && words[4] === `${formatTokens(meta.preTokens)} → ${formatTokens(meta.postTokens!)} tokens (estimate)`, `${JSON.stringify(words)}; ${hintReceiptRead}`)
+  check('the words name the kept rounds with their share of the tail, the memory move, nothing pruned and the before → after estimate, in that order, and nothing else',
+    words.length === 4 && words[0] === `last ${receipt.rounds!.kept} rounds kept whole (${formatTokens(receipt.rounds!.tokens)} of ${formatTokens(budget)} tokens)` && words[1] === `1 fact moved to memory [${receipt.memory!.id}]` && words[2] === 'nothing pruned' && words[3] === `${formatTokens(meta.preTokens)} → ${formatTokens(meta.postTokens!)} tokens (estimate)`, `${JSON.stringify(words)}; ${hintReceiptRead}`)
   const landed = foldReceiptWords(foldReceipt(meta, { input: 57_900 }))
-  check('once the first post-fold response lands, the after count reads the provider\'s input, not the estimate', landed[4] === `${formatTokens(meta.preTokens)} → ${formatTokens(57_900)} tokens (provider)`, `${landed[4]}; ${hintReceiptRead}`)
+  check('once the first post-fold response lands, the after count reads the provider\'s input, not the estimate', landed[3] === `${formatTokens(meta.preTokens)} → ${formatTokens(57_900)} tokens (provider)`, `${landed[3]}; ${hintReceiptRead}`)
 
-  const partial = foldReceiptWords(foldReceipt({ ...meta, recentRounds: { requested: 10, kept: 4, tokens: 1, reason: 'request-budget' } }))
-  check('a partial keep names the count and the reason', partial[0] === 'last 4 of 10 rounds kept whole (the request budget)', `${partial[0]}; ${hintReceiptRead}`)
-  const fewer = foldReceiptWords(foldReceipt({ ...meta, recentRounds: { requested: 10, kept: 8, tokens: 1, reason: 'available-rounds' } }))
-  check('fewer rounds than requested because fewer existed reads as all there were', fewer[0] === 'last 8 of 10 rounds kept whole (all there were)', `${fewer[0]}; ${hintReceiptRead}`)
-  const none = foldReceiptWords(foldReceipt({ ...meta, recentRounds: { requested: 10, kept: 0, tokens: 0, reason: 'no-complete-tail' } }))
+  const narrowed = foldReceiptWords(foldReceipt({ ...meta, recentRounds: { budget: 30_000, kept: 4, tokens: 12_000, reason: 'request-budget' } }))
+  check('a tail the request narrowed names the count and the reason', narrowed[0] === 'last 4 rounds kept whole (the request budget)', `${narrowed[0]}; ${hintReceiptRead}`)
+  const fewer = foldReceiptWords(foldReceipt({ ...meta, recentRounds: { budget: 30_000, kept: 8, tokens: 9_000, reason: 'available-rounds' } }))
+  check('every round beyond the head inside the tail reads as all there were', fewer[0] === 'last 8 rounds kept whole (all there were)', `${fewer[0]}; ${hintReceiptRead}`)
+  const over = foldReceiptWords(foldReceipt({ ...meta, recentRounds: { budget: 30_000, kept: 1, tokens: 41_200, reason: 'over-budget' } }))
+  check('a newest round larger than the tail is kept and the words say by how much', over[0] === 'last 1 round kept whole (41.2k tokens, over the 30k tail)', `${over[0]}; ${hintReceiptRead}`)
+  const none = foldReceiptWords(foldReceipt({ ...meta, recentRounds: { budget: 30_000, kept: 0, tokens: 0, reason: 'no-complete-tail' } }))
   check('no kept rounds says so with the reason', none[0] === 'no recent rounds kept whole (no complete round)', `${none[0]}; ${hintReceiptRead}`)
   const off = foldReceiptWords(foldReceipt({ ...meta, memory: { ...meta.memory!, state: 'failed', reason: 'memory is off — nothing was stored' } as never }))
-  check('memory off reads as nothing moved with the reason, never a claimed move', off[2] === 'nothing moved to memory (memory is off — nothing was stored)', `${off[2]}; ${hintReceiptRead}`)
+  check('memory off reads as nothing moved with the reason, never a claimed move', off[1] === 'nothing moved to memory (memory is off — nothing was stored)', `${off[1]}; ${hintReceiptRead}`)
+  const counted = foldReceiptWords(foldReceipt({ ...meta, recentRounds: { requested: 10, kept: 10, tokens: 200_000, reason: 'requested-rounds-fit' } }))
+  const countedShort = foldReceiptWords(foldReceipt({ ...meta, recentRounds: { requested: 10, kept: 4, tokens: 1, reason: 'request-budget' } }))
+  check('a boundary record written when the tail was a count of rounds still reads as it was written', counted[0] === 'last 10 rounds kept whole' && countedShort[0] === 'last 4 of 10 rounds kept whole (the request budget)' && counted.length === 4, `${JSON.stringify([counted, countedShort])}; ${hintReceiptRead}`)
   const old = foldReceiptWords(foldReceipt({ trigger: 'auto', preTokens: 180_000 }))
   check('an older record without the typed fields speaks only its folded weight and claims nothing about pruning or memory', old.length === 1 && old[0] === `folded ${formatTokens(180_000)} tokens of history`, `${JSON.stringify(old)}; ${hintReceiptRead}`)
   check('an older record with no count speaks nothing', foldReceiptWords(foldReceipt({ trigger: 'manual', preTokens: 0 })).length === 0, hintReceiptRead)

@@ -46,7 +46,7 @@ try {
 
   for (const [label, prompt] of [['full', prompts.getFoldPrompt()], ['capsule', prompts.getFoldPrompt(undefined, { runCapsulePresent: true })], ['from', prompts.getPartialFoldPrompt(undefined, 'from')], ['up_to', prompts.getPartialFoldPrompt(undefined, 'up_to')]]) {
     check(`${label} summary never asks to show thinking in an analysis block`, !requiresReasoning(prompt!))
-    check(`${label} summary retains all ten handoff sections`, Array.from({ length: 10 }, (_, i) => `${i + 1}. `).every(section => prompt!.includes(section)))
+    check(`${label} summary retains all nine handoff sections`, Array.from({ length: 9 }, (_, i) => `${i + 1}. `).every(section => prompt!.includes(section)))
     check(`${label} summary still forbids tools and asks for the summary now`, prompt!.startsWith('Reply with prose only — no tool calls of any kind.') && prompt!.endsWith('Produce the summary now.'))
   }
   const custom = 'Preserve the exact pending test command and its last observed result.'

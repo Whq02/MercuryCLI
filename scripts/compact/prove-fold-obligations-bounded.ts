@@ -17,8 +17,10 @@ enableConfigs()
 const { startFixtureApi } = await import('../lib/fixtureApi.ts')
 const { foldConversation, buildPostFoldMessages, ERROR_MESSAGE_POST_FOLD_OVER_THRESHOLD } = await import('../../src/engine/compaction/foldConversation.ts')
 const { renderFoldLedger } = await import('../../src/engine/compaction/foldLedger.ts')
-const { operatorMessagesBlockText } = await import('../../src/engine/compaction-window/operatorMessages.ts')
-const { roughTokenCountEstimation } = await import('../../src/models/facts/tokenEstimation.ts')
+const { bindRequestGauge } = await import('../../src/engine/run/requestGauge.ts')
+const { calibrationKeyFor } = await import('../../src/engine/run/contextCalibration.ts')
+const { declaredRouteOf } = await import('../../src/models/roads/routeLaw.ts')
+const { normalizeMessagesForAPI } = await import('../../src/engine/messages/apiView.ts')
 const { getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool.ts')
 const { makeOwnerKey } = await import('../../src/engine/run-owner/ownerKey.ts')
 const { createFileStateCacheWithSizeLimit } = await import('../../src/platform/files/fileStateCache.ts')
@@ -31,7 +33,7 @@ const check = (label: string, condition: boolean, detail = '', changeHint = ''):
   console.log(`[${condition ? 'PASS' : 'FAIL'}] ${label}${condition || !(detail || changeHint) ? '' : `: ${[detail, changeHint].filter(Boolean).join(' | ')}`}`)
 }
 const ledgerWhere = 'change the fold ledger index built in compactConversation (src/engine/compaction/foldConversation.ts) or rendered by renderFoldLedger (src/engine/compaction/foldLedger.ts)'
-const operatorBlockWhere = 'change how the fold builds the operator messages block in compactConversation (src/engine/compaction/foldConversation.ts) or operatorMessagesBlockText (src/engine/compaction-window/operatorMessages.ts)'
+const handOnWhere = 'change what the fold hands the model: buildPostFoldMessages (src/engine/compaction/fold/foldResult.ts) carries the boundary, the summary and the kept rounds, and the request built from them (normalizeMessagesForAPI, src/engine/messages/apiView.ts) holds no ask a second time'
 const refuseWhere = 'change the over-threshold refusal in compactConversation (src/engine/compaction/foldConversation.ts), ERROR_MESSAGE_POST_COMPACT_OVER_THRESHOLD'
 
 let clock = Date.UTC(2026, 9, 16)
@@ -48,7 +50,7 @@ function stretch(rounds: number, askChars: number, label: string): Message[] {
   }
   return rows
 }
-const api = await startFixtureApi(Array.from({ length: 8 }, () => ({ kind: 'text' as const, text: 'The stretch was folded; the operator asks are carried whole in the block and the summary names what was done about each.' })))
+const api = await startFixtureApi(Array.from({ length: 8 }, () => ({ kind: 'text' as const, text: 'The stretch was folded; the summary names each open ask and what was done about the others.' })))
 process.env.ANTHROPIC_BASE_URL = api.url
 const owner = makeOwnerKey({ workspace: process.cwd(), sessionId: 'fold-obligations-proof', lane: 'main' })
 type Progress = { type: string; stage?: string; hookType?: string }
@@ -58,40 +60,47 @@ const context = (events: Progress[] = [], abort = new AbortController()) => ({
   readFileState: createFileStateCacheWithSizeLimit(20),
   loadedNestedMemoryPaths: new Set<string>(),
   getAppState: () => ({ toolPermissionContext: getEmptyToolPermissionContext(), sessionHooks: new Map(), tasks: {}, mcp: { tools: [], clients: [], commands: [], resources: {} } }),
-  options: { tools: [], mcpClients: [], commands: [], agentDefinitions: { activeAgents: [] }, engineModel: 'claude-opus-4-8', thinkingConfig: { type: 'disabled' }, isNonInteractiveSession: true },
+  options: { tools: [], mcpClients: [], commands: [], agentDefinitions: { activeAgents: [] }, engineModel: MODEL, thinkingConfig: { type: 'disabled' }, isNonInteractiveSession: true },
   onFoldProgress: (event: Progress) => { events.push(event) },
 }) as never
 const fold = (messages: Message[], ctx: unknown, ceiling?: number) =>
   foldConversation(messages, ctx as never, { systemPrompt: ['fixture'], userContext: {}, systemContext: {}, toolUseContext: ctx as never, forkContextMessages: [] }, true, undefined, true, ceiling === undefined ? undefined : { autoFoldThreshold: ceiling } as never)
 const indexOf = (result: Awaited<ReturnType<typeof fold>>) => renderFoldLedger(result.boundaryMarker.compactMetadata.ledger!)
 const indexJson = (result: Awaited<ReturnType<typeof fold>>) => JSON.parse(indexOf(result).split('\n\n')[1]!) as Record<string, any>
-const blockOf = (result: Awaited<ReturnType<typeof fold>>) => (result.operatorMessages?.attachment as { messages: Array<{ ordinal: number; text: string }>; omitted: number } | undefined)
+const MODEL = 'claude-opus-4-8'
+const asksOf = (rows: readonly Message[]): string[] => rows.flatMap(row => row.type === 'user' && typeof row.message.content === 'string' && / ask \d+: /.test(row.message.content) ? [row.message.content] : [])
+const timesHandedOn = (result: Awaited<ReturnType<typeof fold>>, ask: string): number => JSON.stringify(normalizeMessagesForAPI(buildPostFoldMessages(result) as never, [])).split(JSON.stringify(ask).slice(1, -1)).length - 1
+const headOf = (result: Awaited<ReturnType<typeof fold>>): boolean => {
+  const post = buildPostFoldMessages(result)
+  const kept = result.messagesToKeep ?? []
+  return post[0] === result.boundaryMarker && post[1] === result.summaryMessages[0] && kept.every((row, index) => post[2 + index] === row)
+}
 const postCompactHooks = (events: Progress[]) => events.filter(event => event.type === 'hooks_start' && event.hookType === 'post_compact').length
 const keptAsks = (result: Awaited<ReturnType<typeof fold>>, label: string) => (result.messagesToKeep ?? []).filter(row => row.type === 'user' && typeof row.message.content === 'string' && row.message.content.startsWith(`${label} ask `)).length
 
 try {
-  const first = await fold([...stretch(14, 1_200, 'one')], context())
+  const one = stretch(14, 1_200, 'one')
+  const first = await fold([...one], context())
   const firstIndex = indexJson(first)
-  const firstBlock = blockOf(first)
   check('fold 1: the index covers its own stretch (14 tools) with nothing earlier', firstIndex.tools.length === 14 && firstIndex.earlierFolds.tools === 0 && firstIndex.earlierFolds.operatorMessages === 0 && firstIndex.earlierFolds.records === 0, JSON.stringify(firstIndex.earlierFolds), ledgerWhere)
   const keptOne = keptAsks(first, 'one')
-  check(`fold 1: the operator block carries whole every ask that leaves the context (${14 - keptOne}; the ${keptOne} in the kept rounds ride in the tail)`, firstBlock !== undefined && keptOne > 0 && firstBlock.messages.length === 14 - keptOne && firstBlock.omitted === 0 && firstBlock.messages.every(entry => entry.text.startsWith('one ask ')), JSON.stringify(firstBlock?.messages.map(m => m.ordinal)), operatorBlockWhere)
+  check(`fold 1: the boundary, the summary and the kept rounds are handed on, in that order; the ${keptOne} asks in the kept rounds ride once and the ${14 - keptOne} that left the context are carried by the summary alone`, headOf(first) && keptOne > 0 && keptOne < 14 && asksOf(one).filter(ask => timesHandedOn(first, ask) === 1).length === keptOne && asksOf(one).filter(ask => timesHandedOn(first, ask) === 0).length === 14 - keptOne, JSON.stringify(asksOf(one).map(ask => timesHandedOn(first, ask))), handOnWhere)
   check('fold 1: the index carries no per-message open-ask rows', !('openAsks' in firstIndex), '', ledgerWhere)
 
-  const second = await fold([...buildPostFoldMessages(first), ...stretch(14, 1_200, 'two')], context())
+  const two = stretch(14, 1_200, 'two')
+  const second = await fold([...buildPostFoldMessages(first), ...two], context())
   const secondIndex = indexJson(second)
-  const secondBlock = blockOf(second)
   const secondLedger = second.boundaryMarker.compactMetadata.ledger!
   check('fold 2: the index covers only the second stretch (14 new tools) and counts the earlier fold', secondIndex.tools.length === 14 && secondIndex.tools.every((tool: { command?: string }) => tool.command?.startsWith('two-command-')) && secondIndex.earlierFolds.tools === 14, JSON.stringify({ tools: secondIndex.tools.length, earlier: secondIndex.earlierFolds }), ledgerWhere)
   const pair = [first.boundaryMarker.compactMetadata.ledger!, secondLedger]
   const calls = pair.flatMap(l => l.tools.filter(t => l.version !== 1 || t.epoch === l.epoch).map(t => t.id))
   const asks = pair.flatMap(l => l.operator.filter(t => l.version !== 1 || t.epoch === l.epoch).map(t => t.sourceId))
   check('fold 2: the earlier operator messages are counted, not repeated, and the boundary chain carries every receipt whole', secondIndex.earlierFolds.operatorMessages === 14 && calls.length === 28 && new Set(calls).size === 28 && asks.length === 28 && new Set(asks).size === 28 && secondIndex.witnessesInBoundary.argumentHashes === 28, JSON.stringify(secondIndex.witnessesInBoundary), ledgerWhere)
-  const keptTwo = keptAsks(second, 'two')
-  check(`fold 2: the operator block carries whole every ask leaving the context now (the ${keptOne} that rode in fold 1's tail and the ${14 - keptTwo} new ones) and fold 1's ${14 - keptOne} with them, within the budget — each ask once, nothing omitted`, secondBlock !== undefined && secondBlock.messages.length === 28 - keptTwo && secondBlock.omitted === 0 && secondBlock.messages.filter(entry => entry.text.startsWith('one ask ')).length === 14 && secondBlock.messages.filter(entry => entry.text.startsWith('two ask ')).length === 14 - keptTwo && secondBlock.messages[0]!.ordinal === 28 - keptTwo && secondBlock.messages.at(-1)!.ordinal === 1 && operatorMessagesBlockText(secondBlock as never).includes(`(all ${28 - keptTwo} of them)`), JSON.stringify({ omitted: secondBlock?.omitted, ordinals: secondBlock?.messages.map(m => m.ordinal) }), operatorBlockWhere)
+  const handedOn = [...asksOf(one), ...asksOf(two)].map(ask => timesHandedOn(second, ask))
+  check(`fold 2: no ask is handed on twice, and the ${14 - keptOne} that fold 1 folded do not come back: each of the 28 asks rides once in the kept rounds or not at all`, headOf(second) && handedOn.every(times => times <= 1) && handedOn.filter(times => times === 1).length === asksOf(second.messagesToKeep ?? []).length && asksOf(one).filter(ask => timesHandedOn(first, ask) === 0).every(ask => timesHandedOn(second, ask) === 0), JSON.stringify(handedOn), handOnWhere)
   const indexBytes = [Buffer.byteLength(indexOf(first)), Buffer.byteLength(indexOf(second))]
-  const blockBytes = [Buffer.byteLength(operatorMessagesBlockText(firstBlock as never)), Buffer.byteLength(operatorMessagesBlockText(secondBlock as never))]
-  check(`the index stays bounded per fold (${indexBytes[0]} → ${indexBytes[1]} bytes) and the block grows only to the session's asks within its 20k-token budget (${blockBytes[0]} → ${blockBytes[1]} bytes)`, indexBytes[1] < indexBytes[0] * 1.5 && blockBytes[1] <= 20_000 * 4 + 2_000, `index bytes ${indexBytes.join(' -> ')}, block bytes ${blockBytes.join(' -> ')}`, ledgerWhere + ' (index size) or ' + operatorBlockWhere + ' (block budget)')
+  const summaryBytes = [first, second].map(result => Buffer.byteLength(result.summaryMessages[0]!.message.content as string))
+  check(`what a fold adds beside the kept rounds stays bounded fold after fold: the index (${indexBytes[0]} → ${indexBytes[1]} bytes) and the whole summary message (${summaryBytes[0]} → ${summaryBytes[1]} bytes)`, indexBytes[1]! < indexBytes[0]! * 1.5 && summaryBytes[1]! < summaryBytes[0]! * 1.5, `index bytes ${indexBytes.join(' -> ')}, summary bytes ${summaryBytes.join(' -> ')}`, ledgerWhere + ' (index size) or ' + handOnWhere)
   const second2 = (first.summaryMessages[0]!.message.content as string)
   check('the summary message opens with the summary and ends with the stretch\'s index', second2.startsWith('The context window turned over') && second2.includes('## Fold ledger'), second2.slice(0, 120), 'change how compactConversation (src/engine/compaction/foldConversation.ts) assembles the summary message and appends the ledger')
 
@@ -102,22 +111,16 @@ try {
   const smallWindow = 40_000
   const bigAsks = stretch(12, 6_000, 'wide')
   const third = await fold(bigAsks, context(), smallWindow)
-  const thirdBlock = blockOf(third)
-  const thirdBlockTokens = thirdBlock ? thirdBlock.messages.reduce((n, m) => n + roughTokenCountEstimation(m.text), 0) : 0
-  check(`a small window: fold 1 of a wide stretch lands under ${smallWindow} tokens with its block whole`, third.truePostFoldTokenCount !== undefined && third.truePostFoldTokenCount < smallWindow && thirdBlock !== undefined && thirdBlock.omitted === 0, String(third.truePostFoldTokenCount), 'change how compactConversation (src/engine/compaction/foldConversation.ts) fits the fold and its operator block under the autoFoldThreshold option')
-  const fourthInput = [...buildPostFoldMessages(third), ...stretch(12, 6_000, 'wider')]
-  const fourth = await fold(fourthInput, context(), smallWindow)
-  const fourthBlock = blockOf(fourth)
-  const fourthBlockTokens = fourthBlock ? fourthBlock.messages.reduce((n, m) => n + roughTokenCountEstimation(m.text), 0) : 0
-  const keptWide = keptAsks(third, 'wide')
-  const keptWider = keptAsks(fourth, 'wider')
-  const currentAsks = fourthBlock?.messages.filter(entry => entry.text.startsWith('wider ask ')) ?? []
-  const earlierAsks = fourthBlock?.messages.filter(entry => entry.text.startsWith('wide ask ')) ?? []
-  check(`fold 46ao: fold 2 lands under ${smallWindow}, keeps every retiring ask whole and carries earlier asks within the 20k budget`, fourth.truePostFoldTokenCount !== undefined && fourth.truePostFoldTokenCount < smallWindow && fourthBlock !== undefined && fourthBlock.omitted === 24 - keptWider - fourthBlock.messages.length && currentAsks.length === 12 - keptWider && earlierAsks.length >= keptWide && fourthBlockTokens <= 20_000 && fourthBlock.messages.every(entry => fourthInput.some(row => row.type === 'user' && row.message.content === entry.text) || thirdBlock?.messages.some(prior => prior.text === entry.text)) && (fourth.boundaryMarker.compactMetadata.recentRounds?.kept ?? 0) >= 1 && thirdBlockTokens > 0, JSON.stringify({ rounds: fourth.boundaryMarker.compactMetadata.recentRounds, omitted: fourthBlock?.omitted, current: currentAsks.length, earlier: earlierAsks.length }), operatorBlockWhere + ' (earlier asks within the 20k budget)')
+  check(`a small window: fold 1 of a wide stretch lands under ${smallWindow} tokens with a round kept and nothing beside the summary`, third.truePostFoldTokenCount !== undefined && third.truePostFoldTokenCount < smallWindow && headOf(third) && (third.boundaryMarker.compactMetadata.recentRounds?.kept ?? 0) >= 1, String(third.truePostFoldTokenCount), 'change how compactConversation (src/engine/compaction/foldConversation.ts) fits the fold under the autoFoldThreshold option')
+  const wider = stretch(12, 6_000, 'wider')
+  const fourth = await fold([...buildPostFoldMessages(third), ...wider], context(), smallWindow)
+  const widerHandedOn = [...asksOf(bigAsks), ...asksOf(wider)].map(ask => timesHandedOn(fourth, ask))
+  check(`fold 46ao: fold 2 lands under ${smallWindow} with a round kept, and the asks that left the context are not carried again`, fourth.truePostFoldTokenCount !== undefined && fourth.truePostFoldTokenCount < smallWindow && headOf(fourth) && (fourth.boundaryMarker.compactMetadata.recentRounds?.kept ?? 0) >= 1 && widerHandedOn.every(times => times <= 1) && widerHandedOn.filter(times => times === 1).length === asksOf(fourth.messagesToKeep ?? []).length, JSON.stringify({ rounds: fourth.boundaryMarker.compactMetadata.recentRounds, handedOn: widerHandedOn }), handOnWhere)
 
   const paidBefore = api.messageRequests().length
   const events: Progress[] = []
   const heavy = stretch(12, 20_000, 'heavy')
+  bindRequestGauge(heavy, calibrationKeyFor(declaredRouteOf(MODEL) ?? 'unrecognised', MODEL), 1, { digest: 'fixture-heavy', tokens: 12_000 })
   const before = JSON.stringify(heavy)
   const ctxHeavy = context(events)
   ;(ctxHeavy as { readFileState: Map<string, unknown> }).readFileState.set('kept.ts', { content: 'original', timestamp: 1 } as never)
