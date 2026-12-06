@@ -6,8 +6,9 @@ const has = key => args.includes(key)
 const capture = has('--capture') ? value('--capture') : undefined
 const build = has('--stand-in-build') ? value('--stand-in-build') : '12977'
 const newFlags = ['--sleep-idle-seconds', '--override-tensor', '--load-mode', '--lazy-mode', '--temp', '--top-p', '--top-k', '--min-p', '--spec-type', '--no-mmproj-offload', '--ubatch-size']
+const second = has('--stand-in-engine') && value('--stand-in-engine') === 'second' ? JSON.parse(readFileSync(new URL('./llama-projections.json', import.meta.url), 'utf8')).second : undefined
 if (has('--version')) {
-  console.error(`version: 1.1.1-dev (build ${build}, commit 1579b0254)`)
+  console.error(second?.version ?? `version: 1.1.1-dev (build ${build}, commit 1579b0254)`)
   process.exit(0)
 }
 if (has('--help')) {
@@ -41,7 +42,7 @@ if (has('-lv')) {
     }
     const today = head && !has('--spec-draft-n-max')
     const key = `${window}.${cache}.d${head ? 1 : 0}${has('--no-mmproj-offload') ? '.cpu' : ''}${has('--ubatch-size') ? '.ub' + value('--ubatch-size') : ''}`
-    const lines = today ? kept.today[window] : kept.lines[key]
+    const lines = today ? (second ?? kept).today[window] : (second ?? kept).lines[key]
     if (lines === undefined || device === 38338) return lines ?? []
     const projected = Number(/projected to use (\d+) MiB/.exec(lines.join('\n'))[1])
     const target = Number(/(?:>= |target of )(\d+) MiB/.exec(lines.join('\n'))[1])
