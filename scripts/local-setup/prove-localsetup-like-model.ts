@@ -438,6 +438,39 @@ try {
   })
   await stopServers()
 
+  await point('51 · a fetched llama-server the loader refuses: the engine line gives the loader\'s own line, the library\'s name whole, as the engine\'s install does, and the next look finds that binary in Mercury\'s folder and says the same of it, never "no llama.cpp on this machine"', 'fetchLlamaEngine and readLlamaEngine in src/models/local-setup/llamaEngine.ts say what llamaServerStartsOutcome (src/models/local-engine/server/llama.ts) says, and llamaEngineFor refuses such a binary in its words', async () => {
+    port = await free()
+    const LOADER = 'llama-server: error while loading shared libraries: libgomp.so.1: cannot open shared object file: No such file or directory'
+    const stage = join(proofHome, 'unstartable/llama-b12977')
+    mkdirSync(stage, { recursive: true })
+    writeFileSync(join(stage, 'llama-server'), `#!/bin/sh\necho "${LOADER}" >&2\nexit 127\n`)
+    chmodSync(join(stage, 'llama-server'), 0o755)
+    const archive = join(proofHome, 'unstartable/llama-b12977-bin-ubuntu-arm64.tar.gz')
+    const packed = spawnSync('tar', ['-czf', archive, '-C', join(proofHome, 'unstartable'), 'llama-b12977'])
+    expect(packed.status === 0, `tar could not pack the stand-in release: ${packed.stderr}`)
+    const bytes = readFileSync(archive)
+    const release = createServer((_req, res) => { res.writeHead(200); res.end(bytes) })
+    await new Promise<void>(resolve => release.listen(0, '127.0.0.1', resolve))
+    const asset = { name: 'llama-b12977-bin-ubuntu-arm64.tar.gz', url: 'http://127.0.0.1:' + (release.address() as { port: number }).port + '/llama-b12977-bin-ubuntu-arm64.tar.gz', bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }
+    const runtime = join(proofHome, '.local/share/mercury-host/runtime/llama.cpp/build/bin/llama-server')
+    try {
+      let asked = 0
+      const run = await drive({ kind: 'bank', recipe: qwenRecipe }, ask => {
+        if (ask.line !== 'engine') return keep(ask)
+        asked++
+        return asked === 1 ? { value: 'fetch' } : asked === 2 ? { value: 'look' } : 'stop'
+      }, seam(port, { serverCommand: undefined, serverArgs: undefined, which: async () => undefined, release: { asset } }))
+      const [, afterFetch, afterLook] = run.asks.filter(ask => ask.line === 'engine')
+      const says = `llama-server does not start on this machine (${LOADER})`
+      expect(afterFetch?.words.includes(says) === true && !afterFetch.words.includes('name a llama-server instead'), `after the fetch the engine line says "${afterFetch?.words}"`)
+      expect(afterLook?.words.includes(says) === true && afterLook.words.includes(runtime) && !afterLook.words.includes('no llama.cpp on this machine'), `after looking again the engine line says "${afterLook?.words}"`)
+    } finally {
+      rmSync(join(proofHome, '.local'), { recursive: true, force: true })
+      await new Promise<void>(resolve => release.close(() => resolve()))
+    }
+  })
+  await stopServers()
+
   await point('11 · a llama-server the user names is checked with --version before it is remembered, then shown and forgettable', 'nameLlamaServer, namedLlamaServer and forgetLlamaServer in src/models/local-setup/llamaEngine.ts', async () => {
     const { nameLlamaServer, namedLlamaServer, forgetLlamaServer } = await import('../../src/models/local-setup/llamaEngine.ts')
     const notAServer = join(tools, 'not-a-server')
