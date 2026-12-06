@@ -15,12 +15,13 @@ const instructions = await import('../../src/sessions/instructions/instructionFi
 let refused = true
 const writes: boolean[] = []
 const files = Promise.resolve([])
+const writeSettings = settings.updateSettingsForSource
 mock.module('../../src/sessions/instructions/instructionFiles.js', () => ({ ...instructions, getInstructionFiles: () => files }))
 mock.module('../../src/platform/settings/settings.js', () => ({
   ...settings,
   updateSettingsForSource: (source: 'userSettings', patch: { memory: { enabled: boolean } }) => {
     writes.push(patch.memory.enabled)
-    return refused ? { error: new Error('fixture write refused') } : settings.updateSettingsForSource(source, patch)
+    return refused ? { error: new Error('fixture write refused') } : writeSettings(source, patch)
   },
 }))
 const { InstructionFileSelector } = await import('../../src/screen/memory/InstructionFileSelector.js')

@@ -10,7 +10,9 @@ import { KEY, mountOffscreen, pinScratchHome, releaseScratchHome, settle, waitFo
 const AS_SCREEN = '--as-screen'
 const SELF = realpathSync(process.argv[1]!)
 const asScreen = process.argv.includes(AS_SCREEN)
-const HOME = asScreen ? process.env.MERCURY_CONFIG_DIR! : realpathSync(pinScratchHome('memory-switch'))
+const chatHome = process.env.MERCURY_CONFIG_DIR ?? ''
+const pinned = pinScratchHome('memory-switch')
+const HOME = asScreen ? chatHome : realpathSync(pinned)
 process.env.MERCURY_CONFIG_DIR = HOME
 process.env.MERCURY_CREDENTIAL_STORE = 'file'
 process.env.MERCURY_EMBED_ENGINE = 'off'
@@ -45,6 +47,7 @@ if (asScreen) {
   enableConfigs()
   const said = await say(process.argv[process.argv.indexOf(AS_SCREEN) + 1] ?? '')
   process.stdout.write(`${said.receipt ?? (said.popup ? '(no receipt: the Memory Centre opened)' : '(no receipt)')}\n`)
+  await releaseScratchHome(pinned)
   process.exit(0)
 }
 
@@ -547,7 +550,7 @@ try {
   check('the chat opened its lineage entry while memory was on', opened !== undefined && opened.endedAt === null, j(opened))
   check('closed while off, it writes nothing: the entry it opened stays open and no byte under the project\'s records moves', closed !== null && movedSince(beforeClose).length === 0 && j(after) === j(opened), `moved: ${movedSince(beforeClose).join(', ')} · ${j(after)}`)
 } finally {
-  await releaseScratchHome(HOME)
+  await releaseScratchHome(pinned)
 }
 
 console.log(`\n${failures === 0 ? '✅' : '❌'} memory switch: ${checks - failures}/${checks} checks pass`)
