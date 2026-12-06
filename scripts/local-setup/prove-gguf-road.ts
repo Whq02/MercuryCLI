@@ -217,7 +217,7 @@ try {
   const drafted = await run({ kind: 'found', found: qwen }, ask => (ask.line === 'window' ? { value: ask.choices[1]!.value } : keep(ask)), metal)
   assert.equal(drafted.done.reason, 'finished', drafted.done.words)
   assert.equal(drafted.lines.window?.words, '524,288 tokens with an 8-bit cache and the draft head')
-  assert.equal(startedWith(), '--spec-type draft-mtp --ctx-size 524288 --cache-type-k q8_0 --cache-type-v q8_0 --spec-draft-n-max 2 --spec-draft-type-k q4_0 --spec-draft-type-v q4_0 --spec-draft-n-ubatch 64', 'src/models/local-setup/ggufServer.ts ggufServerPlan: a drafted choice starts the draft head at depth 2 with a 4-bit draft cache and a draft batch of 64')
+  assert.equal(startedWith(), '--spec-type draft-mtp --ctx-size 524288 --cache-type-k q8_0 --cache-type-v q8_0 --spec-draft-n-max 1 --spec-draft-type-k q4_0 --spec-draft-type-v q4_0 --spec-draft-n-ubatch 64', 'src/models/local-setup/ggufServer.ts ggufServerPlan: a drafted choice starts the draft head at depth 1 (GGUF_DRAFT in src/models/local-setup/ggufFit.ts) with a 4-bit draft cache and a draft batch of 64')
   assert.equal(drafted.done.ready?.model, 'local/Qwen4-35B-A3B-UD-Q4_K_XL')
   await stopService(proofHome, 'local-gguf')
   const shortsAt = async (limitGib: number): Promise<(string | undefined)[]> => (await run({ kind: 'found', found: qwen }, ask => (ask.line === 'window' ? 'stop' : keep(ask)), { machine: { limitBytes: limitGib * GiB, source: 'the proof' } })).asks.find(ask => ask.line === 'window')!.choices.slice(0, -1).map(choice => choice.short)

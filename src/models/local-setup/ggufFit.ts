@@ -25,7 +25,7 @@ export const GGUF_FIT_REACH_WORDS = `larger windows are worked out for ${GGUF_DE
 const GGUF_INPUT_TENSORS: readonly string[] = ['token_embd.', 'per_layer_token_embd.']
 export const GGUF_LAZY_TENSOR = 'per_layer_token_embd'
 export const GGUF_DRAFT_HEAD_TENSOR = /\.nextn\.eh_proj\.weight$/
-export const GGUF_DRAFT: { readonly depth: number; readonly cache: GgufCacheType; readonly ubatch: number } = { depth: 2, cache: 'q4_0', ubatch: 64 }
+export const GGUF_DRAFT: { readonly depth: number; readonly cache: GgufCacheType; readonly ubatch: number } = { depth: 1, cache: 'q4_0', ubatch: 64 }
 
 export interface GgufMachine { limitBytes: number; source: string }
 interface GgufFitParts { weights: number; caches: number; recurrent: number; compute: number; projector: number; draft: number; margin: number }
