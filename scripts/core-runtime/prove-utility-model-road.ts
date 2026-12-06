@@ -25,10 +25,12 @@ process.env.MERCURY_AGENT_NEEDS_YOU_LLM = '1'
 
 let failures = 0
 let checks = 0
-const check = (label: string, ok: boolean, detail = ''): void => {
+const UTILITY_ROAD_FIX = 'fix the utility call road: floorEffort and utilityCallFor in src/models/catalogue/utilityModel.ts pick the seat model and its floor effort, and each site named in the label must call through it'
+const TITLE_CAP_FIX = 'fix the cap generateSessionTitle passes in src/screen/concourse-model/sessionTitle.ts: 1,024 output tokens when the utility model is local, none of its own on any other road'
+const check = (label: string, ok: boolean, detail = '', fix = UTILITY_ROAD_FIX): void => {
   checks++
   if (!ok) failures++
-  console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${!ok && detail ? ` — ${detail.slice(0, 600)}` : ''}${ok ? '' : ' (fix the utility call road: floorEffort and utilityCallFor in src/models/catalogue/utilityModel.ts pick the seat model and its floor effort, and each site named in the label must call through it)'}`)
+  console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${!ok && detail ? ` — ${detail.slice(0, 600)}` : ''}${ok ? '' : ` (${fix})`}`)
 }
 const section = (t: string): void => console.log('\n' + '─'.repeat(76) + '\n' + t + '\n' + '─'.repeat(76))
 const j = (v: unknown): string => JSON.stringify(v)
@@ -97,6 +99,10 @@ const wireEffortOf = (entry: Captured): string | undefined => {
   if (entry.dialect === 'responses') return body.reasoning?.effort
   if (entry.dialect === 'gemini') return body.generationConfig?.thinkingConfig?.thinkingLevel
   return body.reasoning_effort
+}
+const wireCapOf = (entry: Captured): unknown => {
+  const body = entry.body as { max_tokens?: unknown; max_completion_tokens?: unknown; max_output_tokens?: unknown; generationConfig?: { maxOutputTokens?: unknown } }
+  return body.max_tokens ?? body.max_completion_tokens ?? body.max_output_tokens ?? body.generationConfig?.maxOutputTokens
 }
 
 const appState = { toolPermissionContext: getEmptyToolPermissionContext() }
@@ -246,6 +252,7 @@ for (const { road, model, floor, serves } of ROADS) {
   console.log(`  the seat's wire: ${reference.dialect} ${reference.path} model=${seatModel} effort=${seatEffort ?? 'none'}; the floor: ${lowest ?? 'none (no effort control)'}; the ladder words the road selects from: ${j(resolveEffortTruth(model, undefined).selectable)}`)
   check(`${road}: the seat's wire names its model`, typeof seatModel === 'string' && seatModel !== '', j(reference.body))
   if (lowest !== undefined) check(`${road}: the session dial (max) rides the turn above the floor, so a utility call at the floor is told apart`, seatEffort !== undefined && seatEffort !== lowest, j({ seatEffort, lowest }))
+  const caps = new Map<string, unknown>()
   for (const site of SITES) {
     const from = fixture.captured.length
     fixture.script(() => ({ text: site.reply }))
@@ -264,7 +271,12 @@ for (const { road, model, floor, serves } of ROADS) {
     check(`${road} · ${site.name}: requests the main seat's model (${seatModel})`, wireModelOf(request) === seatModel, j({ requested: wireModelOf(request), seat: seatModel }))
     if (site.name === 'hook question') check(`${road} · ${site.name}: the answer shape rides the wire without a $schema meta-reference`, !JSON.stringify(request.body).includes('"$schema"'), JSON.stringify(request.body).slice(0, 300))
     check(`${road} · ${site.name}: at the floor (${lowest ?? 'none'})`, wireEffortOf(request) === lowest, j({ requested: wireEffortOf(request) ?? null, lowest: lowest ?? null, seat: seatEffort ?? null }))
+    caps.set(site.name, wireCapOf(request))
   }
+  const titleCap = caps.get('session title')
+  const renameCap = caps.get('session rename')
+  if (road === 'local') check('local · session title: the ask carries max_tokens 1024; the seat\'s own turn and the session rename carry no cap', titleCap === 1024 && wireCapOf(reference) === undefined && renameCap === undefined, j({ title: titleCap, turn: wireCapOf(reference), rename: renameCap }), TITLE_CAP_FIX)
+  else check(`${road} · session title: the ask carries the cap the session rename carries, as it did before a local title was capped`, titleCap === renameCap, j({ title: titleCap, rename: renameCap }), TITLE_CAP_FIX)
 }
 
 section('the two Anthropic-wire probes: the seat\'s model at its floor on an Anthropic seat, the Sonnet family default at its floor elsewhere, the count endpoint off-road null')

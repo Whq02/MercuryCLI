@@ -2,6 +2,8 @@ import { z } from 'zod/v4'
 
 import { getIsNonInteractiveSession } from '../../boot/process-state/processState.js'
 import { callUtilityModel } from '../../models/roads/anthropic/streamCore.js'
+import { utilityCallFor } from '../../models/catalogue/utilityModel.js'
+import { isLocalModelId } from '../../models/roads/local/localCatalogue.js'
 import type { Message } from '../../engine/message-shapes/message.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { extractTextContent } from '../../engine/messages/messages.js'
@@ -54,6 +56,8 @@ const TITLE_OUTPUT_FORMAT = {
   },
 }
 
+const TITLE_LOCAL_MAX_TOKENS = 1024
+
 export async function generateSessionTitle(description: string, signal: AbortSignal): Promise<string | null> {
   if (description.trim() === '') return null
   try {
@@ -68,6 +72,7 @@ export async function generateSessionTitle(description: string, signal: AbortSig
         hasAppendSystemPrompt: false,
         agents: [],
         mcpTools: [],
+        ...(isLocalModelId(utilityCallFor().model) ? { maxOutputTokensOverride: TITLE_LOCAL_MAX_TOKENS } : {}),
       },
     })
     const text = extractTextContent(response.message.content, '\n')
