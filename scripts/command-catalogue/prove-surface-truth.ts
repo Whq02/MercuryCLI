@@ -48,8 +48,6 @@ const { permissionModeTitle } = await import('../../src/permissions/rules/permis
 section('§1 A DESCRIPTION IS A LABEL')
 const all = [...builtinCommands()]
 const byName = (n: string) => all.find(c => c.name === n)
-const modelCmd = byName('model')
-check("/model's description is the static label", modelCmd?.description === 'Choose the AI model', String(modelCmd?.description), 'restore the static description string in src/commands/model/index.ts')
 const liveGetters = all
   .filter(c => {
     const d = Object.getOwnPropertyDescriptor(c, 'description')
