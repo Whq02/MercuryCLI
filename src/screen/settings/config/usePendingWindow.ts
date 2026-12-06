@@ -5,6 +5,10 @@ import { saveGlobalConfig, type GlobalConfig } from '../../../platform/settings/
 import { formatTokens } from '../../../platform/text/format.js'
 
 export const WINDOW_REST_MS = 20_000
+let windowRestOverrideMs: number | null = null
+export function setWindowRestForTests(restMs: number | null): void {
+  windowRestOverrideMs = restMs
+}
 const WINDOW_STEP = 100_000
 const WINDOW_TOP = 1_000_000
 
@@ -52,7 +56,7 @@ export function usePendingWindow({
   }
   useTimer(() => {
     if (held === null) return
-    const timer = startTimeout(apply, WINDOW_REST_MS)
+    const timer = startTimeout(apply, windowRestOverrideMs ?? WINDOW_REST_MS)
     return () => stopTimeout(timer)
   }, [held])
   useMount(() => () => {

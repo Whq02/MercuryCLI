@@ -4890,6 +4890,7 @@ src/screen/settings/config/configItems.ts	CREWMATE_INHERIT_ROW	process	module	Lo
 src/screen/settings/config/configItems.ts	SESSION_CEILING_LADDER	process	module	Load-time list with no local writer
 src/screen/settings/config/configItems.ts	THEME_LABELS	process	module	Load-time table with no local writer
 src/screen/settings/config/configRowFacts.ts	CONFIG_PROVIDER_PRESENTATION	process	module	Load-time table with no local writer
+src/screen/settings/config/usePendingWindow.ts	windowRestOverrideMs	test	module	test-only rest window override for the pending auto-compact window row (setWindowRestForTests)
 src/screen/settings/usage/anthropicSection.tsx	askedOpens	process	module	bounded set (cap 64) of Settings open tokens already queried for usage refresh
 src/screen/settings/usage/lines.tsx	UsageLayoutContext	process	module	Load-time definition shared by all callers
 src/screen/settings/usage/lines.tsx	resetLineOf	reset-export

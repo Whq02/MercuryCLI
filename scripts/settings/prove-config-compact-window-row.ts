@@ -89,7 +89,9 @@ console.log('§1 the /config row exists and shows the saved rung')
 }
 
 const { getGlobalMercuryFile } = await import('../../src/platform/environment/env.js')
-const { WINDOW_REST_MS } = await import('../../src/screen/settings/config/usePendingWindow.js')
+const { setWindowRestForTests } = await import('../../src/screen/settings/config/usePendingWindow.js')
+const REST_MS = 3_000
+setWindowRestForTests(REST_MS)
 const onDisk = (): number | undefined => {
   const file = getGlobalMercuryFile()
   return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as { autoCompactWindow?: number }).autoCompactWindow : undefined
@@ -182,28 +184,28 @@ console.log('§2b Enter writes the value the row rests on at once; esc drops it;
   check('leaving the screen with 400k pending writes 400,000 on the way out', written, told(written, { before: pendingAtLeave, after: onDisk() ?? null }))
 }
 
-console.log(`§2c with no Enter, the value is written once the row has rested on it for ${WINDOW_REST_MS / 1000} seconds`)
+console.log(`§2c with no Enter, the value is written once the row has rested on it for ${REST_MS / 1000} seconds`)
 {
   const m = await openOn(undefined)
   await press(m, KEY.right, 2)
-  await settle(WINDOW_REST_MS - 3_000)
+  await settle(REST_MS - 1_000)
   const early = onDisk() ?? null
-  await settle(5_000)
+  await settle(2_000)
   const rested = early === null && onDisk() === 200_000 && shown(m) === '200k'
-  check('a pending 200k is still unwritten 17 seconds on, and written by 22 seconds, when the row shows 200k as saved', rested, told(rested, { at17s: early, at22s: onDisk() ?? null, row: firstRow(m) }))
+  check(`a pending 200k is still unwritten ${(REST_MS - 1_000) / 1000} seconds on, and written by ${(REST_MS + 1_000) / 1000} seconds, when the row shows 200k as saved`, rested, told(rested, { early, late: onDisk() ?? null, row: firstRow(m) }))
   await closeAndUnmount(m)
 }
 
-console.log('§2d a walk from auto through 100K to 500K inside 20 seconds never writes 100K')
+console.log(`§2d a walk from auto through 100K to 500K, each step inside ${REST_MS / 1000} seconds, never writes 100K`)
 {
   const m = await openOn(undefined)
   const seen = new Set<number | null>()
   const watch = setInterval(() => seen.add(onDisk() ?? null), 100)
   for (let step = 0; step < 5; step++) {
     m.push(KEY.right)
-    await settle(1_000)
+    await settle(500)
   }
-  await settle(WINDOW_REST_MS + 1_500)
+  await settle(REST_MS + 1_500)
   clearInterval(watch)
   seen.add(onDisk() ?? null)
   const values = [...seen]
@@ -225,6 +227,7 @@ console.log('§3 the row writes what the auto-compact resolver reads')
   check('the absent setting resolves as auto', auto.source === 'auto', JSON.stringify(auto))
 }
 
+setWindowRestForTests(null)
 await releaseScratchHome(HOME)
 if (failures > 0) {
   console.error(`\nprove-config-compact-window-row: ${failures} FAILED`)
