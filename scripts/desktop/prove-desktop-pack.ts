@@ -43,6 +43,7 @@ const driverContract = await import('../../src/integrations/desktop/driver.js')
 
 const PLATFORM = pack.nativePlatform()
 const PACK_DIR = pack.nativePackDirFor(ROOT, PLATFORM)
+const NATIVE_DIR = join(ROOT, pack.NATIVE_WORKSPACE_PATH, 'desktop')
 const BUN = process.execPath
 const SESSION_KINDS = ['desktop', 'no-display', 'wayland', 'locked', 'service', 'unknown']
 const GRANTS = ['granted', 'denied', 'not-required', 'unknown']
@@ -167,6 +168,12 @@ check(`the licence records ride beside the addon: png, napi and ${platformCrate}
 const notices = existsSync(join(PACK_DIR, 'NOTICES.json')) ? (JSON.parse(readFileSync(join(PACK_DIR, 'NOTICES.json'), 'utf8')) as { crates?: Array<{ name: string; license: string }> }) : null
 check('NOTICES.json inventories every crate with its licence', notices !== null && (notices.crates ?? []).length === (manifest?.crates.length ?? -1) && (notices.crates ?? []).some(c => c.name === 'png' && /MIT|Apache/.test(c.license)), `${BUILD_HINT} (NOTICES.json written into the pack); ${JSON.stringify(notices?.crates?.slice(0, 3))}`)
 check('a pack of another platform reads as a mismatch, never ok', pack.checkNativePackDir(PACK_DIR, { platform: 'fixture-os-fixture-arch' }).state === 'mismatch', 'fix checkNativePackDir in src/platform/native/pack.ts to return mismatch when the manifest platform differs')
+
+console.log('\n[2b] the source pins')
+const sourceFiles = readdirSync(join(NATIVE_DIR, 'src')).filter(f => f.endsWith('.rs'))
+const sources = new Map(sourceFiles.map(f => [f, readFileSync(join(NATIVE_DIR, 'src', f), 'utf8')]))
+const allSource = [...sources.values()].join('\n')
+check('the addon never writes to the terminal (no println!, eprintln! or dbg!)', !/\b(println|eprintln|dbg)!/.test(allSource), 'remove println!, eprintln! and dbg! from the Rust sources under native/desktop/src')
 
 console.log('\n[3] the addon loads and answers')
 const load = nativeLoader.loadNativePack('desktop')
