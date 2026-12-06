@@ -211,7 +211,7 @@ export async function readSetupTensorFold(seam: GgufSetupIo = {}): Promise<Setup
   const inventory = await readTensorFoldInventory(engine, tensorfold).catch(passedOverAs([]))
   const rows = inventory.map((row): SetupRow => {
     const fits = row.fit.verdict === 'fits'
-    const state = row.state === 'serving' ? 'serving' : fits ? `fits · ${ggufWindowWords(row.window)} ctx` : `does not fit · needs ${row.fit.neededGib} GiB of ${row.fit.availableGib}`
+    const state = row.state === 'serving' ? 'serving' : fits ? `fits · ${ggufWindowWords(row.window)} ctx` : `does not fit · needs ${gibWords(row.fit.neededGib * 1024 ** 3)} of ${gibWords(row.fit.availableGib * 1024 ** 3)}`
     return { id: `tensorfold:${row.repo}`, group: 'tensorfold', name: row.label, size: bytesWords(row.downloadBytes ?? row.bytesOnDisk ?? 0), state, ctx: fits ? `${ggufWindowWords(row.window)} ctx` : '', enter: fits ? 'open' : SETUP_WHY_WORDS, dim: !fits, tag: `${row.label} · ${state} · ↵ opens /tensorfold ${row.repo}`, act: fits ? { kind: 'tensorfold', repo: row.repo } : { kind: 'none', words: `${row.label}: ${state}` } }
   })
   return { heading: { group: 'tensorfold', status: `${where}${engine === null ? ' · not installed' : ''} — ↵ opens /tensorfold`, act: { value: 'tensorfold', words: 'opens /tensorfold' } }, rows }
