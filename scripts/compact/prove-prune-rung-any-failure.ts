@@ -267,6 +267,61 @@ await pruneAfter('The summariser produced no summary: the answer had no text (st
 section('Q3 the operator\'s own cancel is not a failure the prune answers')
 await pruneAfter(ERROR_MESSAGE_USER_ABORT, 'cancel', false)
 
+const SUMMARY_TOO_LARGE = { wasFolded: false, consecutiveFailures: 1, refusal: ERROR_MESSAGE_POST_FOLD_OVER_THRESHOLD }
+
+section('P1 the owner\'s shape — the breaker tripped, the view over the limit by a small gap, every prunable result before the anchor: the prune rung clears the old results and the retry GOES OUT')
+{
+  const seed = seedLongLane(20, 776_000, 16_000)
+  const estimate = tokenCountWithEstimation(seed as never, MODEL)
+  const saving = projectTimeBasedPrune(seed as never, 'sdk', { pressure: true })?.tokensSaved ?? 0
+  check(`the view is anchored on the last reply's usage and over the limit by a small gap (${fmt(estimate)} > ${fmt(BLOCKING)}; gap ${fmt(estimate - BLOCKING)})`, estimate > BLOCKING && estimate - BLOCKING < 10_000, `${estimate}; the seed from seedLongLane no longer lands just over the limit, so check tokenCountWithEstimation in src/engine/context-window/contextTokenCount.ts or change the anchor tokens in this file`)
+  check(`the prune rung's projected saving covers the gap and brings the view under the limit (~${fmt(saving)} tokens)`, saving >= (estimate - BLOCKING) * 1.2 && estimate - saving < BLOCKING, `${saving}; projectTimeBasedMicrocompact in src/engine/compaction/pruneToolResults.ts must clear enough old tool results under pressure to cover the gap`)
+  const r = await run({ seed, script: [[ping(), asstText('the retry after the prune')]], compactAnswer: SUMMARY_TOO_LARGE })
+  const refusals = errorYields(r.yields).map(textOf)
+  check('the retry after the prune went out: one model call, terminal completed', r.terminal.reason === 'completed' && r.calls.length === 1, `${JSON.stringify(r.terminal)} calls=${r.calls.length} refusals=${JSON.stringify(refusals)}; the prune rung in src/engine/loop/turn/makeRequest.ts must clear results and send the retry instead of refusing`)
+  check('the transition names the prune rung from the estimate', JSON.stringify(settledTransitions(r.events)).includes('"reason":"overflow_recovery","rung":"prune","source":"estimate"'), JSON.stringify(settledTransitions(r.events)) + '; the transition built in src/engine/loop/turn/makeRequest.ts must carry reason overflow_recovery, rung prune and source estimate')
+  const notice = noticeTexts(r.yields).find(t => t.startsWith('context overflowed (estimated '))
+  check(`the notice names the estimate, the count and the reclaimed tokens`, notice !== undefined && /^context overflowed \(estimated [\d,]+ tokens > 777,000\) — pruned \d+ superseded tool-result bod(?:y|ies) \(about [\d,]+ tokens by Mercury's estimate, net of placeholders; no summary written, nothing moved to memory\) and retrying$/.test(notice), JSON.stringify(noticeTexts(r.yields)) + '; the notice wording comes from overflowRecoveryNotice in src/engine/compaction/overflowRecovery.ts, change it or this pattern so they agree')
+  const cleared = r.calls[0] !== undefined ? toolResultsOf(r.calls[0].messages).filter(x => isPlaceholder(x.content)) : []
+  check(`the request on the wire carries the placeholders of the cleared results (${cleared.length} cleared) and the newest results whole`, r.calls[0] !== undefined && cleared.length >= 5 && !isPlaceholder(toolResultsOf(r.calls[0].messages).at(-1)?.content), JSON.stringify(cleared.map(c => c.id)) + '; the pruned messages must reach the model call, see the prune branch in src/engine/loop/turn/makeRequest.ts')
+  check('no refusal row ever yields — the number moved, the breaker was never asked', refusals.length === 0, JSON.stringify(refusals) + '; the prune rung in src/engine/loop/turn/makeRequest.ts must skip the compaction call so no refusal row is yielded')
+  check('no fold was forced past the breaker', r.compact.every(c => c.forced === undefined), JSON.stringify(r.compact.map(c => c.forced)) + '; the prune rung in src/engine/loop/turn/makeRequest.ts must not call autocompact with a forced fold')
+  check('the last settled assistant is the reply', textOf(r.yields.filter(y => y.type === 'assistant').at(-1)) === 'the retry after the prune', 'the reply of the retried model call is not the last assistant message yielded; see src/engine/loop/turn/makeRequest.ts')
+}
+
+section('P2 the compaction gate reads the same credit — the freed tokens ride the decision on the pruned iteration only; a fresh anchor after the reply carries none')
+{
+  const seed = seedLongLane(20, 776_000, 16_000)
+  const replyWithUsage = {
+    type: 'assistant',
+    uuid: '00000000-0000-4000-a000-000000000900',
+    timestamp: new Date().toISOString(),
+    requestId: 'req_reply',
+    message: {
+      id: 'msg_reply',
+      type: 'message',
+      role: 'assistant',
+      model: MODEL,
+      content: [{ type: 'tool_use', id: 'toolu_after_prune', name: 'Read', input: { file_path: '/tmp/lane/next.ts' } }],
+      stop_reason: 'tool_use',
+      stop_sequence: null,
+      usage: { input_tokens: 2, output_tokens: 20, cache_creation_input_tokens: 500, cache_read_input_tokens: 602_000 },
+    },
+  }
+  const r = await run({ seed, script: [[ping(), replyWithUsage], [ping(), asstText('the round after the prune')]], compactAnswer: SUMMARY_TOO_LARGE })
+  check('two model calls: the pruned retry, then the round after its tool result; terminal completed', r.terminal.reason === 'completed' && r.calls.length === 2, `${JSON.stringify(r.terminal)} calls=${r.calls.length}; after the pruned retry the loop must run the tool round and call the model again, see src/engine/loop/turn/makeRequest.ts`)
+  check('the gate runs before recovery and after the fresh reply, not again during the emergency prune', r.compact.length === 2, String(r.compact.length) + '; autocompact should be asked once before recovery and once after the fresh reply, see src/engine/loop/turn/makeRequest.ts')
+  const [first, second] = r.compact
+  check('the first ask carried no credit (nothing was pruned yet)', first !== undefined && (first.snip ?? 0) === 0, JSON.stringify(first?.snip) + '; the snip credit passed to autocompact in src/engine/loop/turn/makeRequest.ts must be 0 before anything is pruned')
+  const notice = noticeTexts(r.yields).find(t => t.startsWith('context overflowed (estimated ')) ?? ''
+  const reclaimed = Number((/\(about ([\d,]+) tokens by Mercury's estimate/.exec(notice)?.[1] ?? '0').replace(/,/g, ''))
+  check('the receipt names a real reduction but the projected gauge needs no subtraction', reclaimed > 0 && r.compact.every(call => (call.snip ?? 0) === 0), `reclaimed=${reclaimed}; the notice must report tokens reclaimed (overflowRecoveryNotice in src/engine/compaction/overflowRecovery.ts) and no autocompact call may carry a snip credit (src/engine/loop/turn/makeRequest.ts)`)
+  check('the next gate carries no stale credit after the fresh usage anchor', second !== undefined && (second.snip ?? 0) === 0, JSON.stringify(second?.snip) + '; the snip credit in src/engine/loop/turn/makeRequest.ts must not carry over to the gate after a fresh usage anchor')
+  const retry = r.calls[1]
+  const retryCount = retry !== undefined ? tokenCountWithEstimation(retry.messages as never, MODEL) : -1
+  check(`the round after the reply counts from the fresh anchor (${fmt(retryCount)}, under the limit) with the placeholders still in place`, retry !== undefined && retryCount > 600_000 && retryCount < BLOCKING && toolResultsOf(retry.messages).some(x => isPlaceholder(x.content)), `${retryCount}; the second request must count from the fresh usage anchor (tokenCountWithEstimation in src/engine/context-window/contextTokenCount.ts) and keep the pruned placeholders`)
+}
+
 clearTimeout(guard)
 console.log(`\n${failures === 0 ? 'ALL PASS' : `${failures} FAIL`} — ${checks} checks`)
 process.exit(failures === 0 ? 0 : 1)
