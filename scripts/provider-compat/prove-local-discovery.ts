@@ -458,6 +458,84 @@ section('11 · the silent-truncation guard (proven live: Ollama truncates /v1 pr
   windows.writeLocalWindowSetting({ id: 'qwen3:8b' }, undefined)
 }
 
+section('12 · a llama.cpp server started without --alias lists its model by the file\'s path: Mercury knows it by the file\'s name, and the path still resolves')
+{
+  const WIN = 'C:\\Users\\sam\\.cache\\huggingface\\hub\\models--unsloth--Qwen3.5-2B-GGUF\\snapshots\\f6d5376be1ed\\Qwen3.5-2B-Q4_K_M.gguf'
+  const POSIX = '/Users/sam/models/unsloth/Gemma-4-4B-Q4_K_M.gguf'
+  const TWIN = '/Volumes/other/Qwen3.5-2B-Q4_K_M.gguf'
+  const heard: string[] = []
+  const pathServer = (id: string): ReturnType<typeof serve> => serve((req, body, res) => {
+    if (req.url === '/v1/models') return json(res, 200, { object: 'list', data: [{ id, aliases: [id], object: 'model', created: 1, owned_by: 'llamacpp', meta: { n_ctx_train: 262144, n_params: 2_000_000_000, size: 1_280_835_840 } }] })
+    if (req.url === '/props') return json(res, 200, { default_generation_settings: { n_ctx: 32768 }, total_slots: 1, model_path: id, modalities: { vision: false }, build_info: 'b13024-2ed8d0971' })
+    if (req.url !== '/v1/chat/completions') return false
+    heard.push(String((JSON.parse(body || '{}') as { model?: unknown }).model))
+    res.writeHead(200, { 'content-type': 'text/event-stream' })
+    res.end(sse({ id: 'chatcmpl-1', object: 'chat.completion.chunk', created: 1, model: id, choices: [{ index: 0, delta: { role: 'assistant', content: 'Hi there' }, finish_reason: 'stop' }] }) + sse({ id: 'chatcmpl-1', object: 'chat.completion.chunk', created: 1, model: id, choices: [], usage: { prompt_tokens: 9, completion_tokens: 3, total_tokens: 12 } }) + 'data: [DONE]\n\n')
+    return true
+  })
+  const many = await serve((req, _body, res) => req.url === '/v1/models' && json(res, 200, { object: 'list', data: Array.from({ length: 30 }, (_, at) => ({ id: `many-${String(at + 1).padStart(2, '0')}`, object: 'model', owned_by: 'vllm', max_model_len: 32768 })) }))
+  const [win, posix, twin] = [await pathServer(WIN), await pathServer(POSIX), await pathServer(TWIN)]
+  const { routedCallModel } = await import('../../src/models/roads/callModelRouter.ts')
+  const { asSystemPrompt } = await import('../../src/engine/system-prompt/systemPromptType.ts')
+  const { createUserMessage } = await import('../../src/engine/messages/messages.ts')
+  const { getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool.ts')
+  const { resolveCurrentRowId } = await import('../../src/commands/model/picker/rows.ts')
+  const { readSetupRunning } = await import('../../src/models/local-setup/setupList.ts')
+  const { helperModelChoices } = await import('../../src/models/roads/local/helperModel.ts')
+  const { localWindowSettingOf } = await import('../../src/models/roads/local/localWindow.ts')
+  const { getGlobalConfig } = await import('../../src/platform/config/globalConfig.ts')
+  const turn = async (model: string): Promise<{ said: string; wire: string[] }> => {
+    const from = heard.length
+    const said: string[] = []
+    for await (const row of routedCallModel({ messages: [createUserMessage({ content: 'hi' })] as never, systemPrompt: asSystemPrompt(['proof']), thinkingConfig: { type: 'disabled' }, tools: [] as never, signal: new AbortController().signal, options: { model, querySource: 'sdk', agents: [], isNonInteractiveSession: true, hasAppendSystemPrompt: false, mcpTools: [], enablePromptCaching: false, getToolPermissionContext: async () => getEmptyToolPermissionContext() } as never })) {
+      const message = row as { type?: string; message?: { content?: Array<{ text?: string }> } }
+      if (message.type === 'assistant') said.push((message.message?.content ?? []).map(block => block.text ?? '').join(''))
+    }
+    return { said: said.join(' '), wire: heard.slice(from) }
+  }
+  const discover = async (...targets: string[]): Promise<void> => {
+    __resetLocalDiscoveryForTest()
+    process.env.MERCURY_LOCAL_PROBE_TARGETS = targets.join(',')
+    await refreshLocalDiscovery({ force: true })
+  }
+  const SHORT = 'local/Qwen3.5-2B-Q4_K_M'
+  const SHORT_POSIX = 'local/Gemma-4-4B-Q4_K_M'
+
+  await discover(`llamacpp=${win.root}`, `llamacpp=${posix.root}`)
+  const rows = getLocalModelOptions()
+  check('/model lists each by the file\'s name without .gguf, a Windows path and a POSIX one alike', JSON.stringify(rows.map(r => [r.value, r.label])) === JSON.stringify([[SHORT, 'Qwen3.5-2B-Q4_K_M'], [SHORT_POSIX, 'Gemma-4-4B-Q4_K_M']]), JSON.stringify(rows.map(r => [r.value, r.label])))
+  const record = localRecordFor(SHORT)
+  check('--model local/<file name> resolves to the server\'s record, bare and server-qualified, and the record keeps the server\'s own id', record?.id === WIN && record.baseUrl === `${win.root}/v1` && localRecordFor('local/llamacpp/Qwen3.5-2B-Q4_K_M') === record && localRecordFor(SHORT_POSIX)?.id === POSIX, JSON.stringify([record?.id, localRecordFor(SHORT_POSIX)?.id]))
+  const short = await turn(SHORT)
+  check('a turn on the short name is answered, and the wire carries the server\'s own id', short.said.includes('Hi there') && JSON.stringify(short.wire) === JSON.stringify([WIN]), JSON.stringify(short))
+  const long = await turn(`local/${WIN}`)
+  check('a 1.1.4 home\'s setting, local/<the full path>, selects the same record and sends the same id, for both paths', record !== undefined && localRecordFor(`local/${WIN}`) === record && localRecordFor(`local/${POSIX}`)?.id === POSIX && long.said.includes('Hi there') && JSON.stringify(long.wire) === JSON.stringify([WIN]), JSON.stringify(long))
+  check('a window that home stored under the full path still applies, and neither turn wrote a setting under any spelling', record !== undefined && localWindowSettingOf(record, { localModelWindows: { [`local/${WIN}`]: 65536 } }) === 65536 && !JSON.stringify(getGlobalConfig()).includes('Qwen3.5-2B-Q4_K_M'), JSON.stringify(getGlobalConfig().localModelWindows ?? {}))
+  check('/model marks the row current for that home: the full-path setting finds the short row', resolveCurrentRowId(rows.map(r => ({ id: r.value!, name: r.label, ctx: '', tag: '', group: r.group! })) as never, `local/${WIN}`) === SHORT, resolveCurrentRowId(rows.map(r => ({ id: r.value!, name: r.label, ctx: '', tag: '', group: r.group! })) as never, `local/${WIN}`))
+  const dispatchOf = (id: string): Promise<string> => resolveEngineDispatch(id).then(d => `${d?.backend} ${d?.model} ${d?.displayLabel}`, error => (error instanceof Error ? error.message : String(error)))
+  const dispatched = [await dispatchOf(SHORT), await dispatchOf(`local/${WIN}`)]
+  check('a crewmate named by either spelling is dispatched on the short name', dispatched.every(d => d === `local ${SHORT} Qwen3.5-2B-Q4_K_M`), JSON.stringify(dispatched))
+  const running = (await readSetupRunning()).rows.find(row => row.act.kind === 'gguf' && row.act.pick.kind === 'server' && row.act.pick.wireId === WIN)
+  check('/localsetup\'s RUNNING HERE row is named by the file, lands for a session on either spelling, and keeps the server\'s id for the wire', running?.name === 'Qwen3.5-2B-Q4_K_M' && running.selects?.includes(SHORT) === true && running.selects.includes(`local/${WIN}`), JSON.stringify([running?.name, running?.selects]))
+  const helper = helperModelChoices({ usable: 64 * 1024 ** 3, session: record ?? null, banked4b: false, twoBOnDisk: false, engine: { found: true } }).find(choice => choice.size === 'session')
+  check('the Helper model row names the session\'s model by the file', helper?.label === 'Qwen3.5-2B-Q4_K_M (llama.cpp)', String(helper?.label))
+  const unlisted = await turn('local/Nobody-Q4_K_M')
+  check('a name no server lists, while these two answer: the refusal names what they list and tells nobody to start a server', unlisted.said.includes(`no local server lists this model (discovered: ${SHORT}, ${SHORT_POSIX}); /model re-probes on open.`) && !unlisted.said.includes('start Ollama') && unlisted.wire.length === 0, unlisted.said)
+
+  await discover(`llamacpp=${win.root}`, `llamacpp=${twin.root}`)
+  const twins = getLocalModelOptions().map(r => r.value)
+  check('two paths ending in the same file: each keeps its full path, as 1.1.4 listed it, and the shared short name selects neither', JSON.stringify(twins) === JSON.stringify([`local/${WIN}`, `local/${TWIN}`]) && localRecordFor(SHORT) === undefined && localRecordFor(`local/${WIN}`)?.baseUrl === `${win.root}/v1` && localRecordFor(`local/${TWIN}`)?.baseUrl === `${twin.root}/v1`, JSON.stringify([twins, localRecordFor(SHORT)?.baseUrl]))
+  const shared = await turn(SHORT)
+  check('the shared short name is refused with both full paths named, and nothing is sent', shared.said.includes(`(discovered: local/${WIN}, local/${TWIN})`) && shared.wire.length === 0, shared.said)
+
+  await discover(`llamacpp=${win.root}`, `vllm=${many.root}`)
+  const crowded = await turn('local/Nobody-Q4_K_M')
+  const refusedDispatch = await dispatchOf('local/Nobody-Q4_K_M')
+  const bounded = `(discovered: ${SHORT}, ${Array.from({ length: 7 }, (_, at) => `local/many-0${at + 1}`).join(', ')} and 23 more)`
+  check('with 31 models discovered the refusal names eight and counts the rest, in a turn and in a crewmate\'s dispatch alike', crowded.said.includes(bounded) && refusedDispatch.includes(bounded), `${crowded.said} · ${refusedDispatch}`)
+  for (const s of [win.server, posix.server, twin.server, many.server]) s.close()
+}
+
 for (const s of [ollama.server, lmstudio.server, lmstudioOld.server, vllm.server, llamacpp.server]) s.close()
 console.log(`\n${failures === 0 ? 'ALL GREEN' : `${failures} FAILURE(S)`}`)
 process.exit(failures === 0 ? 0 : 1)
