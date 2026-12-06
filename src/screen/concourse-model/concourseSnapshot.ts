@@ -13,6 +13,7 @@ import { getCwd } from '../../platform/files/cwd.js'
 import { getDisplayedEffortLevel, getInitialEffortSetting, isEffortLevel, parseEffortValue } from '../../models/effort/effort.js'
 import { renderModelChip } from '../../models/catalogue/engineModel.js'
 import { bootBirthFacts, nextBirthModel } from '../../daemon/switchboard/bootBirthFacts.js'
+import { RUNNER_ARGV_TOKEN_MAX } from '../../daemon/switchboard/runnerArgv.js'
 import { sessionDefaultsKeyOn } from '../../daemon/switchboard/sessionDefaultsKey.js'
 import { saturnSoonestFireMs } from '../../daemon/saturn/saturn.js'
 import {
@@ -245,7 +246,7 @@ const decodeOverrides = (raw: unknown): ConcourseSeedOverridesV1 | undefined => 
     out.projectDir = p === '~' ? homedir() : p.startsWith('~/') ? join(homedir(), p.slice(2)) : p
     if (typeof r.projectDirAt === 'number' && Number.isFinite(r.projectDirAt)) out.projectDirAt = r.projectDirAt
   }
-  if (typeof r.modelKey === 'string' && r.modelKey.length > 0) out.modelKey = r.modelKey.slice(0, 128)
+  if (typeof r.modelKey === 'string' && r.modelKey.length > 0 && r.modelKey.length <= RUNNER_ARGV_TOKEN_MAX) out.modelKey = r.modelKey
   if (typeof r.effort === 'string' && isEffortLevel(r.effort)) out.effort = r.effort
   if (typeof r.title === 'string' && r.title.length > 0) out.title = r.title.slice(0, 200)
   if (r.isolation === 'isolated-worktree' || r.isolation === 'exclusive' || r.isolation === 'shared-read-only')

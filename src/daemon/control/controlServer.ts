@@ -1,5 +1,5 @@
 
-import { refuseRunnerArgv } from '../switchboard/runnerArgv.js'
+import { RUNNER_ARGV_TOKEN_MAX, refuseRunnerArgv } from '../switchboard/runnerArgv.js'
 import { validateUuid } from '../../platform/primitives/uuid.js'
 import net from 'node:net'
 import { existsSync, readFileSync } from 'node:fs'
@@ -1143,6 +1143,11 @@ function readSessionControl(deps: ControlServerDeps, sock: net.Socket, raw: Cont
   if (action === undefined || !sessionId || !by) {
     return answer(sock, { ok: false, code: 'EUNKNOWN', error: UNKNOWN_CONTROL_ACTION_ERROR })
   }
+  for (const [value, named] of [[raw.model, 'the model id'], [raw.words, 'the typed model'], [raw.replacedDefault, 'the replaced default']] as const) {
+    if (typeof value === 'string' && value.length > RUNNER_ARGV_TOKEN_MAX) {
+      return answer(sock, { ok: false, code: 'EUNKNOWN', error: `${named} is ${value.length} characters, longer than the ${RUNNER_ARGV_TOKEN_MAX} a model id may be` })
+    }
+  }
   let boardPost: BoardPostRequestV1 | undefined
   if (action === SESSION_VERBS.postBoard.daemon.action) {
     const p = raw.boardPost && typeof raw.boardPost === 'object' && !Array.isArray(raw.boardPost) ? (raw.boardPost as Record<string, unknown>) : undefined
@@ -1248,9 +1253,9 @@ async function answerSessionControl(deps: DepsWith<'concourseControl'>, sock: ne
     ...(typeof raw.requestId === 'string' && raw.requestId ? { requestId: raw.requestId.slice(0, 128) } : {}),
     ...(typeof raw.allow === 'boolean' ? { allow: raw.allow } : {}),
     ...(answerPayload !== undefined ? { answer: answerPayload } : {}),
-    ...(typeof raw.model === 'string' && raw.model ? { model: raw.model.slice(0, 128) } : {}),
-    ...(typeof raw.words === 'string' && raw.words ? { words: raw.words.slice(0, 200) } : {}),
-    ...(typeof raw.replacedDefault === 'string' && raw.replacedDefault ? { replacedDefault: raw.replacedDefault.slice(0, 128) } : {}),
+    ...(typeof raw.model === 'string' && raw.model ? { model: raw.model } : {}),
+    ...(typeof raw.words === 'string' && raw.words ? { words: raw.words } : {}),
+    ...(typeof raw.replacedDefault === 'string' && raw.replacedDefault ? { replacedDefault: raw.replacedDefault } : {}),
     ...(typeof raw.effort === 'string' && raw.effort ? { effort: raw.effort.slice(0, 32) } : {}),
     ...(typeof raw.mode === 'string' && raw.mode ? { mode: raw.mode.slice(0, 64) } : {}),
     ...(typeof raw.title === 'string' && raw.title ? { title: raw.title.slice(0, 200) } : {}),

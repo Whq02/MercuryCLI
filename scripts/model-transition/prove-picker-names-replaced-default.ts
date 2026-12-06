@@ -2,6 +2,7 @@
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import net from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
@@ -9,7 +10,9 @@ import { removeScratch } from '../lib/removeScratch.ts'
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'picker-replaced-default-')))
 const home = join(scratch, 'home')
 mkdirSync(home, { recursive: true })
+mkdirSync(join(scratch, 'daemon'), { recursive: true })
 process.env.MERCURY_CONFIG_DIR = home
+process.env.MERCURY_DAEMON_DIR = join(scratch, 'daemon')
 process.env.MERCURY_CREDENTIAL_STORE = 'file'
 process.env.ANTHROPIC_API_KEY = 'sk-ant-picker-default-proof'
 delete process.env.MERCURY_HOME
@@ -38,6 +41,8 @@ const { applyOnSeat } = await import('../../src/commands/model/picker/apply.js')
 const { bindSeatVerbs } = await import('../../src/daemon/runner/boot/bindSeatVerbs.js')
 const { enableConfigs } = await import('../../src/platform/settings/config.js')
 const { setSessionPersistenceDisabled } = await import('../../src/boot/process-state/processState.js')
+const { startControlServer } = await import('../../src/daemon/control/controlServer.js')
+const { controlFrame } = await import('../../src/engine/connector/daemon/controlCarrier.js')
 enableConfigs()
 setSessionPersistenceDisabled(true)
 
@@ -186,6 +191,85 @@ try {
     const sameDefault = await runPickerPick(SONNET, SONNET, HAIKU)
     const wantSameRe = new RegExp(`^<local-command-stdout>Model now: Haiku 5\\.5 · ${CLOCK} · saved as your default for new sessions — /model ${SONNET} switches back to Sonnet 5\\.5</local-command-stdout>$`)
     check('when replaced default IS the session model, runner breadcrumb is unchanged byte for byte', wantSameRe.test(sameDefault.row), `row=${JSON.stringify(sameDefault.row)}`, fix)
+  }
+
+  section('§4 a model id as long as a Windows GGUF path crosses the daemon whole, and the line says what /model saved')
+  {
+    const fix = 'carry model, words and replacedDefault whole in answerSessionControl and refuse one past the bound in readSessionControl (src/daemon/control/controlServer.ts)'
+    delete process.env.MERCURY_MODEL
+    const GGUF = String.raw`local/C:\Users\someone\.cache\huggingface\hub\models--unsloth--Qwen3.5-2B-GGUF\snapshots\f6d5376be1edb4d416d56da11e5397a961aca8ae\Qwen3.5-2B-Q4_K_M.gguf`
+    const KEY = 'picker-default-key'
+    const rows: string[] = []
+    const seen: Array<{ model?: string; words?: string; replacedDefault?: string }> = []
+    const live = { activeModel: SONNET as string }
+    const seatVerbs = (await bindSeatVerbs.run({
+      enqueueRow: (row: { text?: string }) => { if (typeof row.text === 'string') rows.push(row.text) },
+      live,
+      liveScope: () => ({ sessionId: '00000000-0000-4000-8000-000000000011' }),
+      messages: [],
+      modelInfos: [
+        { value: OPUS, display_name: 'Opus 5.5' },
+        { value: SONNET, display_name: 'Sonnet 5.5' },
+        { value: HAIKU, display_name: 'Haiku 5.5' },
+      ],
+      setAppState: () => {},
+    } as never)) as { applySeatModel: (model: string, words?: string, replacedDefault?: string) => Promise<void> }
+    const socketPath = join(scratch, 'daemon', 'proof.sock')
+    const handle = await startControlServer({
+      roster: { has: () => ({ present: true, alive: true, ready: true }) },
+      breaker: { shouldSuppressFire: () => false },
+      dir: join(scratch, 'daemon'),
+      startedAt: Date.now(),
+      maxInflight: 1,
+      controlKey: KEY,
+      isReady: () => true,
+      onShutdown: () => ({ reaped: 0, workers: [] }),
+      concourseControl: async (req: { model?: string; words?: string; replacedDefault?: string }) => {
+        seen.push({ model: req.model, words: req.words, replacedDefault: req.replacedDefault })
+        resetSettingsCache()
+        await seatVerbs.applySeatModel(String(req.model), req.words, req.replacedDefault)
+        return { outcome: 'applied' as const }
+      },
+    } as never, { socketPath })
+    const send = (fields: Record<string, unknown>): Promise<Record<string, unknown>> => new Promise(resolve => {
+      const c = net.createConnection(socketPath)
+      let text = ''
+      c.on('connect', () => c.write(`${JSON.stringify({ ...controlFrame('setModel', '00000000-0000-4000-8000-000000000011', fields), proto: 3, auth: KEY })}\n`))
+      c.on('data', b => {
+        text += b.toString('utf8')
+        const nl = text.indexOf('\n')
+        if (nl < 0) return
+        c.destroy()
+        resolve(JSON.parse(text.slice(0, nl)) as Record<string, unknown>)
+      })
+      c.on('error', error => resolve({ ok: false, error: String(error) }))
+    })
+    try {
+      writeSettings(OPUS)
+      const choice = persistModelChoice(GGUF)
+      check(`/model on the ${GGUF.length}-character path saves it whole as the default`, choice.outcome === 'saved' && choice.replacedDefault === OPUS, JSON.stringify(choice), 'src/commands/model/persistModelChoice.ts')
+      const reply = await send({ model: GGUF, words: GGUF, replacedDefault: OPUS })
+      check('the daemon answers the switch', reply.ok === true, JSON.stringify(reply), fix)
+      check('the model id reaches the session whole, not cut', seen.at(-1)?.model === GGUF && live.activeModel === GGUF, `seen=${JSON.stringify(seen.at(-1)?.model)} · live=${JSON.stringify(live.activeModel)}`, fix)
+      check('the typed words reach the session whole', seen.at(-1)?.words === GGUF, JSON.stringify(seen.at(-1)?.words), fix)
+      const row = rows.at(-1) ?? ''
+      check('the line says what /model did: saved as your default for new sessions (it was Opus 5.5), never "for this chat only"', row.includes(' · saved as your default for new sessions (it was Opus 5.5) — ') && !row.includes('for this chat only'), JSON.stringify(row), fix)
+
+      const back = persistModelChoice(HAIKU)
+      const replacedReply = await send({ model: HAIKU, replacedDefault: back.replacedDefault ?? undefined })
+      check('a replaced default that is the long path reaches the session whole', replacedReply.ok === true && back.replacedDefault === GGUF && seen.at(-1)?.replacedDefault === GGUF, `choice=${JSON.stringify(back.replacedDefault)} · seen=${JSON.stringify(seen.at(-1)?.replacedDefault)}`, fix)
+
+      const atBound = `local/${'m'.repeat(8192 - 'local/'.length)}`
+      const boundReply = await send({ model: atBound })
+      check('an id of exactly 8192 characters crosses whole', boundReply.ok === true && seen.at(-1)?.model === atBound, `${JSON.stringify(boundReply)} · seen ${seen.at(-1)?.model?.length}`, fix)
+      for (const [field, words] of [['model', 'the model id'], ['words', 'the typed model'], ['replacedDefault', 'the replaced default']] as const) {
+        const before = seen.length
+        const past = await send({ model: HAIKU, [field]: `${atBound}x` })
+        check(`${field} of 8193 characters is refused at the daemon's door in words that say so, and nothing reaches the session`, past.ok === false && past.error === `${words} is 8193 characters, longer than the 8192 a model id may be` && seen.length === before, `${JSON.stringify(past)} · handler calls ${seen.length - before}`, fix)
+      }
+    } finally {
+      await handle.close()
+    }
   }
 } finally {
   removeScratch(scratch)

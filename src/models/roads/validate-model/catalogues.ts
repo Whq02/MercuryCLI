@@ -1,5 +1,6 @@
 import type { ValidateModelResult } from './result.js'
 import { passedOverAs } from '../../../platform/errors/passedOver.js'
+import { capitalize } from '../../../platform/text/strings.js'
 
 export async function validateHuggingfaceModel(trimmed: string): Promise<ValidateModelResult & { skipCache?: boolean }> {
   const { resolveHuggingfaceApiKey } = await import(
@@ -32,10 +33,8 @@ export async function validateLocalModel(trimmed: string): Promise<ValidateModel
   const { refreshLocalDiscovery } = await import('../local/localDiscovery.js')
   if (!localRecordFor(trimmed)) await refreshLocalDiscovery({ force: true }).catch(passedOverAs(null))
   if (!localRecordFor(trimmed)) {
-    return {
-      valid: false,
-      error: `No local server lists "${trimmed}" — start Ollama/LM Studio/vLLM/llama.cpp-server or set MERCURY_LOCAL_BASE_URL; /model re-probes on open.`,
-    }
+    const { undiscoveredLocalHint } = await import('../local/localCallModel.js')
+    return { valid: false, error: capitalize(undiscoveredLocalHint(trimmed)) }
   }
   return { valid: true, skipCache: true }
 }
