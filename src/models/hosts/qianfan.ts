@@ -16,14 +16,15 @@ export const host: KeyHost = {
     { id: 'ernie-5.5-flash-preview', contextWindow: 1000000, maxOutputTokens: 1000000, efforts: ['low', 'medium', 'high'] },
     { id: 'deepseek-v3.2', contextWindow: 128000, maxOutputTokens: 32000 },
   ],
+  needsReplyCap: true,
   liveList: true,
   skip: ['embedding', 'rerank', '^bge-', '^tao-', 'image', 'ocr', 'wizshot'],
   note: 'needs a key made for all apps, or one naming the app it calls',
   sources: [
     { url: 'https://cloud.baidu.com/doc/qianfan-api/s/ym9chdsy5', read: '2026-12-04' },
-    { url: 'https://cloud.baidu.com/doc/qianfan-api/s/wmwbl48n4', read: '2026-12-04' },
+    { url: 'https://cloud.baidu.com/doc/qianfan-api/s/wmwbl48n4', read: '2026-12-06' },
     { url: 'https://cloud.baidu.com/doc/qianfan-api/s/Dmba8k71y', read: '2026-12-04' },
-    { url: 'https://cloud.baidu.com/doc/qianfan-docs/s/7m95lyy43', read: '2026-12-04' },
+    { url: 'https://cloud.baidu.com/doc/qianfan-docs/s/7m95lyy43', read: '2026-12-06' },
     { url: 'https://cloud.baidu.com/doc/qianfan-docs/s/Wm95lyynv', read: '2026-12-04' },
   ],
 }

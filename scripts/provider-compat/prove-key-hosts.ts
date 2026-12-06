@@ -313,6 +313,45 @@ try {
     delete process.env.MERCURY_COMPAT_MODELS
     for (const host of walked) delete process.env[host.keyEnv[0]!]
   }
+
+  console.log('\n6 · where a vendor documents a short or required output limit, every file model sends a reply cap above it on an ordinary turn')
+  const shortDefaults: readonly { host: string; vendorDefault: number; page: string }[] = [
+    { host: 'arkanecloud', vendorDefault: 512, page: 'https://docs.arkanecloud.com/arkane-cloud/api-reference/api-reference/chat-completions.md' },
+    { host: 'baseten', vendorDefault: 4096, page: 'https://docs.baseten.co/reference/inference-api/chat-completions' },
+    { host: 'gmi-cloud', vendorDefault: 2000, page: 'https://docs.gmicloud.ai/inference-engine/api-reference/llm-api-reference.md' },
+    { host: 'novita', vendorDefault: 0, page: 'https://docs.novita.ai/api-reference/model-apis-llm-create-chat-completion' },
+    { host: 'qianfan', vendorDefault: 4096, page: 'https://cloud.baidu.com/doc/qianfan-docs/s/7m95lyy43' },
+    { host: 'singularityapi-dev', vendorDefault: 8192, page: 'https://docs.singularityapi.dev/get-started/models-pricing.md' },
+  ]
+  for (const row of shortDefaults) {
+    const host = walked.find(entry => entry.id === row.host)
+    check(`${row.host} is a built-in key host the walker carries`, host !== undefined, `src/models/hosts/${row.host}.ts is gone or its shape is faulty; mend the shape, or drop its row here if the host is gone`)
+    if (host === undefined) continue
+    current = host
+    stray = []
+    listed = host.models.map(model => ({ id: model.id, object: 'model' }))
+    const envName = host.keyEnv[0]!
+    process.env[envName] = `walker-key-${host.id}`
+    try {
+      await refreshCompatCatalogues({ name: host.id, force: true })
+      const capName = host.replyCapField ?? 'max_tokens'
+      const owed = row.vendorDefault === 0 ? 'the cap the vendor requires' : `a cap above the vendor's default of ${row.vendorDefault}`
+      for (const model of host.models) {
+        api.switchSession(randomUUID())
+        const before = engine.captures.length
+        await turn(api, `compat/${host.id}/${model.id}`, [api.createUserMessage({ content: 'Say hello.' })], { owner: `walker-${host.id}-reply-default` })
+        const body: Record<string, unknown> = engine.captures.slice(before)[0]?.body ?? {}
+        const cap = body[capName]
+        check(`${host.id}: an ordinary turn on ${model.id} sends ${owed} as ${capName}${model.maxOutputTokens !== undefined ? `, at most ${model.maxOutputTokens}` : ''}`,
+          typeof cap === 'number' && cap > row.vendorDefault && (model.maxOutputTokens === undefined || cap <= model.maxOutputTokens),
+          `the turn sent ${capName}: ${JSON.stringify(cap)}; ${row.page} gives a reply ${row.vendorDefault === 0 ? 'no default' : `${row.vendorDefault} tokens`} when none is sent, so src/models/hosts/${host.id}.ts needs needsReplyCap: true (read by hostRequestFacts in src/models/roads/openaicompat/hostRequest.ts)`)
+      }
+      check(`${host.id}: nothing left loopback while its reply caps were read`, stray.length === 0, `asked for ${stray.join(', ')}`)
+    } finally {
+      delete process.env[envName]
+    }
+  }
+  current = undefined
 } finally {
   globalThis.fetch = fetchBefore
   engine.close()
