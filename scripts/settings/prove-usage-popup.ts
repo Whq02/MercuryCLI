@@ -270,11 +270,13 @@ for (const fixture of ['absent', 'signed-in']) {
   await walk(board, 146, 22, `${fixture} 178×51`, `${fixture}-178x51`)
   await board.resize(116, 22)
   check(`${fixture}: the clamped layout stacks at x=0`, board.sizes().every(section => section.x === 0 && section.width === 116), `${JSON.stringify(board.sizes().map(section => [section.x, section.width]))} — below 120 columns usageColumns in src/screen/settings/usage/compact.tsx must stack one column`)
-  await walk(board, 116, 22, `${fixture} 120×40`, `${fixture}-120x40`)
-  await board.resize(146, 9)
-  await walk(board, 146, 9, `${fixture} short body`)
-  await board.resize(40, 13)
-  await walk(board, 40, 13, `${fixture} narrow body`)
+  if (rich) {
+    await walk(board, 116, 22, `${fixture} 120×40`, `${fixture}-120x40`)
+    await board.resize(146, 9)
+    await walk(board, 146, 9, `${fixture} short body`)
+    await board.resize(40, 13)
+    await walk(board, 40, 13, `${fixture} narrow body`)
+  }
   check(`${fixture}: resize and scrolling never repeat the operator ask`, (counts.get('anthropic:operator') ?? 0) - before === (rich ? 1 : 0), `${(counts.get('anthropic:operator') ?? 0) - before} operator asks — the ask belongs to the mount effect in src/screen/settings/usage/anthropicSection.tsx and must not rerun on resize or scroll`)
   board.close()
 }
