@@ -56,7 +56,7 @@ function llamaFlagsOf(help: string): Set<string> {
 
 const read = new Map<string, LlamaEngine>()
 
-async function readLlamaEngine(path: string, where: LlamaEngine['where'], seam: SetupIo & { serverArgs?: string[] } = {}): Promise<LlamaEngine | undefined> {
+async function readLlamaEngine(path: string, where: LlamaEngine['where'], seam: SetupIo & { serverArgs?: string[] } = {}, retry = 'look again'): Promise<LlamaEngine | undefined> {
   const io = resolveSetupIo(seam)
   let stamp = ''
   try {
@@ -72,7 +72,7 @@ async function readLlamaEngine(path: string, where: LlamaEngine['where'], seam: 
   const said = llamaBuildOf(version.stdout + '\n' + version.stderr)
   if (said.build === undefined && said.commit === undefined) {
     const loader = version.stderr.trim().split('\n')[0]!
-    const unstartable = llamaServerStartsOutcome({ code: version.rc, ...(loader !== '' ? { failed: loader } : {}) }, io.platform)
+    const unstartable = llamaServerStartsOutcome({ code: version.rc, ...(loader !== '' ? { failed: loader } : {}) }, io.platform, retry)
     return unstartable === undefined ? undefined : { path, where, flags: new Set(), unstartable }
   }
   const help = await io.exec(path, [...(seam.serverArgs ?? []), '--help'], { timeoutMs: 15_000 })
@@ -88,7 +88,7 @@ export async function nameLlamaServer(path: string, seam: SetupIo = {}): Promise
   const io = resolveSetupIo(seam)
   const file = path.trim()
   if (file === '' || !io.exists(file)) throw new Error(`No file at ${file || 'that path'}: type the full path of a llama-server, such as /opt/llama.cpp/build/bin/llama-server.`)
-  const engine = await readLlamaEngine(file, 'named', seam)
+  const engine = await readLlamaEngine(file, 'named', seam, 'name it again')
   if (engine?.unstartable !== undefined) throw new Error(`${file}: ${engine.unstartable}`)
   if (engine === undefined) throw new Error(`${file} did not answer --version as llama.cpp's llama-server does: name the llama-server of a llama.cpp build.`)
   publishAtomicSync(named(), JSON.stringify({ path: file }) + '\n', { mode: 0o600 })

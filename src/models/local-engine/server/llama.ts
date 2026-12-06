@@ -78,8 +78,8 @@ function runLlamaServer(binary: string, args: readonly string[], env: NodeJS.Pro
 
 const STATUS_DLL_NOT_FOUND = 3221225781
 
-function notStartingWords(server: string, start: LlamaStart, asked: string, platform: NodeJS.Platform): string {
-  if (platform === 'win32' && (start.code === STATUS_DLL_NOT_FOUND || start.code === STATUS_DLL_NOT_FOUND - 2 ** 32)) return `${server} needs the Microsoft Visual C++ 2015-2022 x64 runtime (vc_redist.x64.exe from microsoft.com); install it, then /model again`
+function notStartingWords(server: string, start: LlamaStart, asked: string, platform: NodeJS.Platform, retry = '/model again'): string {
+  if (platform === 'win32' && (start.code === STATUS_DLL_NOT_FOUND || start.code === STATUS_DLL_NOT_FOUND - 2 ** 32)) return `${server} needs the Microsoft Visual C++ 2015-2022 x64 runtime (vc_redist.x64.exe from microsoft.com); install it, then ${retry}`
   return `${server} does not start on this machine (${start.failed ?? `${asked} exited ${start.code ?? 'without a code'}`})`
 }
 
@@ -176,8 +176,8 @@ type LlamaInstallIo = LlamaFetchIo & {
 
 export class LlamaInstallError extends Error {}
 
-export function llamaServerStartsOutcome(start: LlamaStart, platform: NodeJS.Platform): string | undefined {
-  return start.code === 0 ? undefined : notStartingWords(executableName('llama-server', platform), start, '--version', platform)
+export function llamaServerStartsOutcome(start: LlamaStart, platform: NodeJS.Platform, retry?: string): string | undefined {
+  return start.code === 0 ? undefined : notStartingWords(executableName('llama-server', platform), start, '--version', platform, retry)
 }
 
 function untarInto(archive: string, into: string, env: NodeJS.ProcessEnv): Promise<string | undefined> {
