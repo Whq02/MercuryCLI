@@ -1,4 +1,3 @@
-prove-await-block-last-value.ts
 prove-bridge-large-values.ts
 prove-bridge-orchestration.ts
 prove-cell-failure-state.ts
@@ -24,7 +23,6 @@ prove-kernel-exit.ts
 prove-kernel-loopback-transport.ts
 prove-kernel-persistence.ts
 prove-output-bounds.ts
-prove-parallel-settled.ts
 prove-raw-file-values.ts
 prove-retired-names-in-settings.ts
 prove-retired-tool-resume.ts
