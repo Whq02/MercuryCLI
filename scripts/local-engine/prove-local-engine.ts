@@ -968,6 +968,17 @@ section("llama-server is the judge of a GPU seat: the front asks it before it sp
   const keptRows = await rowsOf(past, 16)
   const refusedRung = rungOf(keptRows, Q27.repo, 262_144)
   check("a kept verdict wins on the row: before any start the 27B's 256k rung reads the table's estimate (fits on Metal at full precision); after the start the server refused, it reads does not fit with the server's need of what the GPU has, the row opens at 128k, and no ask is made to say so", estimate.verdict === 'fits' && estimate.backend === 'metal' && refusedRung.verdict === 'too-big' && refusedRung.neededGib.toFixed(2) === '38.11' && refusedRung.availableGib.toFixed(2) === '37.44' && keptRows.find(row => row.repo === Q27.repo)!.window === 131_072 && rungOf(keptRows, Q27.repo, 131_072).verdict === 'fits' && (await servedOn('kept-3', undefined, 16, [Q27], 262_144, [], identity.LLAMACPP_RELEASE, undefined, past)).asked.length === 0, JSON.stringify({ estimate: [estimate.verdict, estimate.backend], kept: [refusedRung.verdict, refusedRung.neededGib, refusedRung.availableGib], opens: keptRows.find(row => row.repo === Q27.repo)!.window }))
+  {
+    const ladder27 = keptRows.find(row => row.repo === Q27.repo)!.ladder
+    const cacheAt = (window: number): number => ladder27.find(rung => rung.window === window)!.fit.parts.cacheGib
+    const said = refusal.readEngineRefusal(firstNo.lines.at(-1)!, { window: 262_144, ladder: ladder27 })
+    const room = 37.44 - (38.11 - cacheAt(262_144))
+    const under = (gib: number): number | undefined => [...ladder27].reverse().find(rung => rung.window < 262_144 && rung.fit.parts.cacheGib <= gib)?.window
+    const farPast = refusal.readEngineRefusal(`${SPEAKER}: qwen3_8: llama.cpp projects that one stream at a 262144-token window needs ${(38.44 + cacheAt(262_144)).toFixed(2)} GiB of the 37.44 GiB the GPU has; lower --context`, { window: 262_144, ladder: ladder27 })
+    check("the window named after llama-server's own refusal is one that reading does not rule out: the line gives the whole need and the whole GPU, so the room for the cache is the GPU less what the line's other parts hold (the need less the cache at the window asked), and the figures the row and the feed say are the cache asked and that room; here 128k's cache is under the GPU's whole and over the room, so 64k is named; and where the other parts alone fill the GPU no window is named", said.kind === 'memory' && under(37.44) === 131_072 && under(room) === 65_536 && said.nextWindow === 65_536 && said.cacheGibAt === cacheAt(65_536) && said.needGib === cacheAt(262_144) && Math.abs(said.leftGib! - room) < 0.001 && farPast.kind === 'memory' && farPast.nextWindow === undefined && farPast.leftGib === 0, JSON.stringify({ said, farPast, cache256k: cacheAt(262_144), cache128k: cacheAt(131_072), room }))
+    const unread = refusal.readEngineRefusal(firstNo.lines.at(-1)!, { window: 262_144 })
+    check('with no ladder to say what the cache takes the line is read for its need alone: no room is claimed and no window named', unread.kind === 'memory' && unread.needGib === 38.11 && unread.leftGib === undefined && unread.nextWindow === undefined, JSON.stringify(unread))
+  }
   const moved = judged('seat', [QWEN_2B], 48, 'f16:38000')
   const movedLog = join(moved.root, 'llama.log')
   const movedFile = join(moved.home, 'served.json')

@@ -39,9 +39,7 @@ export function readEngineRefusal(stderr: string, context: { window?: number; la
   if (/is not in the Hugging Face cache/.test(line)) return { kind: 'not-pulled', line }
   if (/no backend for/.test(line)) return { kind: 'family', line }
   if (/more than the .* left under the load limit|lower --context/.test(line)) {
-    const gibs = gibsOf(line)
-    const needGib = gibs[0]
-    const leftGib = gibs.length > 1 ? gibs[1] : undefined
+    const { needGib, leftGib } = /GiB the GPU has/.test(line) ? cacheRoom(gibsOf(line), context.ladder?.find(rung => rung.window === context.window)?.fit.parts.cacheGib) : { needGib: gibsOf(line)[0], leftGib: gibsOf(line)[1] }
     const window = Number(/(?<!\d)(\d+)-token/.exec(line)?.[1]) || context.window
     const next = nextWindowUnder(context.ladder, context.window, leftGib)
     return {
@@ -75,6 +73,11 @@ function signalNumber(signal: string): number | string {
 
 function signalName(signal: string): string {
   return SIGNAL_WORDS[signal] ?? signal.toLowerCase()
+}
+
+function cacheRoom([needs, has]: number[], cacheGib: number | undefined): { needGib: number | undefined; leftGib: number | undefined } {
+  if (needs === undefined || has === undefined || cacheGib === undefined) return { needGib: needs, leftGib: undefined }
+  return { needGib: cacheGib, leftGib: Math.max(0, has - (needs - cacheGib)) }
 }
 
 function nextWindowUnder(ladder: readonly EngineLadderRung[] | undefined, window: number | undefined, leftGib: number | undefined): { window: number; cacheGib: number } | undefined {
