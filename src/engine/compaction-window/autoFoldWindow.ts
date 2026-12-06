@@ -62,13 +62,20 @@ export function getFoldTailTokenBudget(model: string, settingsTail?: number): nu
   return foldTailBudgetAt(resolveAutoFoldWindow(model).window, resolveFoldTailSetting(settingsTail))
 }
 
-function effectiveSizeOf(model: string, window: number): number {
-  const reserve = Math.min(
+function summaryReserveOf(model: string, window: number): number {
+  return Math.min(
     getModelMaxOutputTokens(model).upperLimit,
     SUMMARY_OUTPUT_RESERVE_TOKENS,
     Math.floor(window / SUMMARY_RESERVE_MAX_WINDOW_DIVISOR),
   )
-  return window - reserve
+}
+
+export function getSummaryReserveTokens(model: string): number {
+  return summaryReserveOf(model, resolveAutoFoldWindow(model).window)
+}
+
+function effectiveSizeOf(model: string, window: number): number {
+  return window - summaryReserveOf(model, window)
 }
 
 export function getEffectiveContextWindowSize(model: string, settingsWindow?: number): number {

@@ -925,8 +925,12 @@ pruned (nothing, for a fold) and the context before and after. When the
 model's answer to the fold is not a summary, the row says `no summary taken`:
 the fold still lands on Mercury's own records of the stretch, and a short
 answer that held none of the summary's sections is kept beside them as the
-model wrote it. A cancelled or failed fold keeps the original context whole
-and says so.
+model wrote it. On a local model the summary request carries an output cap,
+the room the fold keeps for the summary: a quarter of the window and never
+more than 20,000 tokens (8,192 at a 32,768 window), the model's thinking
+included. An answer that reaches the cap is not a summary and is asked for
+again on half the input. A cancelled or failed fold keeps the original
+context whole and says so.
 
 What a fold keeps word for word is a tail of the newest rounds, measured in
 tokens as Mercury counts the request for the model in use: 30,000 on a window

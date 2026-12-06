@@ -36,6 +36,7 @@ const { rosterOwnerFromToolUseContext } = await import('../../src/engine/run-own
 const { getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool.ts')
 const { ReadTool } = await import('../../src/tools/read/ReadTool.ts')
 const { foldConversation, shouldRideCacheSharingFork } = await import('../../src/engine/compaction/foldConversation.ts')
+const { getSummaryReserveTokens } = await import('../../src/engine/compaction-window/autoFoldWindow.ts')
 
 let failures = 0
 let checks = 0
@@ -56,6 +57,7 @@ const posture = (body: Body | undefined): Record<string, unknown> => {
 }
 const ceilingOf = (body: Body | undefined): unknown => body === undefined ? undefined : (body.max_tokens ?? body.max_completion_tokens ?? body.max_output_tokens ?? body.generationConfig?.maxOutputTokens ?? null)
 const ceilingFollows = (fold: unknown, session: unknown): boolean => JSON.stringify(fold) === JSON.stringify(session) || (typeof fold === 'number' && typeof session === 'number' && fold <= session && session - fold < 4_000)
+const localReserve = (road: { lane: string; model: string }): number | undefined => (road.lane === 'local' ? getSummaryReserveTokens(road.model) : undefined)
 const ceilingsNear = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b) || (typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) < 4_000)
 const assistantRows = (body: Body | undefined): Array<{ at: number; row: unknown }> => {
   if (body === undefined) return []
@@ -119,13 +121,14 @@ async function drive(road: { lane: string; model: string; dialect: string }, eff
   return { reference, fold, error, result }
 }
 
-function compare(label: string, reference: Body | undefined, fold: Body | undefined, messagesRef: any[], expectSameTail: boolean, ownRowsAfter = false): void {
+function compare(label: string, reference: Body | undefined, fold: Body | undefined, messagesRef: any[], expectSameTail: boolean, ownRowsAfter = false, reserve?: number): void {
   check(`${label}: a request was built on both sides`, reference !== undefined && fold !== undefined, { reference: reference !== undefined, fold: fold !== undefined }, foldRequestWhere + ' so it sends a request on the declared wire')
   if (reference === undefined || fold === undefined) return
   const refPosture = posture(reference)
   const foldPosture = posture(fold)
   check(`${label}: every effort and thinking field outside the envelope is the session request's`, JSON.stringify(refPosture) === JSON.stringify(foldPosture), { session: refPosture, fold: foldPosture }, foldRequestWhere + ' (effort and thinking fields)')
-  check(`${label}: the output ceiling is the session request's, or the fit's answer for the fold prompt's few extra tokens (under 4,000 lower, never higher)`, ceilingFollows(ceilingOf(fold), ceilingOf(reference)), { session: ceilingOf(reference), fold: ceilingOf(fold) }, foldRequestWhere + ' (output ceiling)')
+  if (reserve !== undefined) check(`${label}: the session's request carries no output ceiling and the fold's carries its own summary reserve`, ceilingOf(reference) === null && ceilingOf(fold) === reserve, { session: ceilingOf(reference), fold: ceilingOf(fold), reserve }, 'on the local road the summary request must carry getSummaryReserveTokens(model) (src/engine/compaction-window/autoFoldWindow.ts) as its output cap: see summarizeDirect in src/engine/compaction/fold/summarise.ts')
+  else check(`${label}: the output ceiling is the session request's, or the fit's answer for the fold prompt's few extra tokens (under 4,000 lower, never higher)`, ceilingFollows(ceilingOf(fold), ceilingOf(reference)), { session: ceilingOf(reference), fold: ceilingOf(fold) }, foldRequestWhere + ' (output ceiling)')
   const refRows = assistantRows(reference)
   const foldRows = assistantRows(fold)
   check(`${label}: every preserved thinking block rides byte-identically at its original position`, JSON.stringify(refRows) === JSON.stringify(ownRowsAfter ? foldRows.slice(0, refRows.length) : foldRows), { session: refRows, fold: foldRows }, foldRequestWhere + ' (preserved thinking blocks)')
@@ -155,7 +158,7 @@ try {
           const label = `${road.lane} · effort ${effort} · thinking ${thinkingConfig.type}${'budgetTokens' in thinkingConfig ? ` ${thinkingConfig.budgetTokens}` : ''} · ${continued ? 'continued' : 'fresh'} history`
           const driven = await drive(road, effort, thinkingConfig, { continued, redacted: road.dialect === 'anthropic' })
           check(`${label}: the fold made one request on its declared wire and settled`, driven.fold.length === 1 && driven.error === undefined && driven.result?.summaryMessages.some(row => String(row.message.content).includes(summary)) === true, { requests: driven.fold.length, error: driven.error }, foldRequestWhere + ' so the fold makes one request and settles')
-          compare(label, driven.reference, driven.fold.at(-1), [], true)
+          compare(label, driven.reference, driven.fold.at(-1), [], true, false, localReserve(road))
         }
       }
     }
@@ -184,7 +187,7 @@ try {
     for (const road of roads.filter(r => ['anthropic-adaptive', 'anthropic-budget', 'anthropic', 'zai', 'moonshot', 'deepseek', 'openai', 'openrouter', 'gemini', 'local', 'xai'].includes(r.lane))) {
       const thinkingConfig = road.lane === 'anthropic-budget' ? { type: 'enabled' } : { type: 'adaptive' }
       const driven = await drive(road, 'max', thinkingConfig, { continued: true, redacted: false })
-      compare(`${road.lane} · MERCURY_MAX_OUTPUT_TOKENS=${pinned} · thinking ${thinkingConfig.type}`, driven.reference, driven.fold.at(-1), [], true)
+      compare(`${road.lane} · MERCURY_MAX_OUTPUT_TOKENS=${pinned} · thinking ${thinkingConfig.type}`, driven.reference, driven.fold.at(-1), [], true, false, localReserve(road))
     }
     delete process.env.MERCURY_MAX_OUTPUT_TOKENS
   }
