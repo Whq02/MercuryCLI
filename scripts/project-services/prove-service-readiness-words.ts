@@ -14,6 +14,8 @@ function check(label: string, ok: boolean, detail = ''): void {
   console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${!ok && detail ? ` — ${detail}` : ''}`)
 }
 
+const prompt = await ServiceTool.prompt({} as never)
+check('the description stays under 250 bytes without a second schema or sibling tool', !/Operations:|Bash|Inspect|readiness:/.test(prompt) && Buffer.byteLength(prompt) <= 250, `${prompt}; the prompt text of ServiceTool in src/tools/service/ServiceTool.ts must stay under 250 bytes and name no Bash, Inspect or readiness`)
 const { zodToJsonSchema } = await import('../../src/platform/primitives/zodToJsonSchema.ts')
 const field = (zodToJsonSchema(ServiceTool.inputSchema) as any).properties.readiness
 check('the schema itself owns the readiness array and five variants', field.type === 'array' && field.maxItems === 8 && field.items.anyOf.length === 5, 'the readiness field in src/tools/service/ServiceTool.ts must stay z.array of the readiness schema with max 8 and five variants')
