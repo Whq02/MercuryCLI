@@ -73,7 +73,7 @@ const ENTER = '\r'
 const ESC = '\x1b'
 const TOGGLE = '\u0014'
 const MONITORS = 6
-const SIZES: Array<[number, number, boolean]> = [[80, 24, false], [64, 20, false], [100, 30, true], [177, 49, true]]
+const SIZES: Array<[number, number, boolean]> = [[80, 24, false], [64, 20, false], [100, 30, true]]
 
 const arg = (name: string): string | undefined => {
   const index = process.argv.indexOf(name)

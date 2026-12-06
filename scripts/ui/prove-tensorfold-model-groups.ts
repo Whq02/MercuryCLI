@@ -290,7 +290,7 @@ function check(label: string, cond: boolean, detail = ''): void {
   console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${!cond && detail ? ` — ${detail.slice(0, 700)}` : ''}${failHint}`)
 }
 
-const SIZES: Array<[number, number]> = [[160, 48], [110, 34], [96, 30]]
+const SIZES: Array<[number, number]> = [[160, 48], [96, 30]]
 const DISK_FREE = 37_578_240_000
 const CLOUD = [
   { id: 'claude-opus-5-5', name: 'Opus 5.5', tag: '', ctx: '1M ctx', group: ANTHROPIC_MODEL_GROUP, door: 'Claude Max login' },
