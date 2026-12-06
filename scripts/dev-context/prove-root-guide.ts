@@ -1,8 +1,8 @@
 #!/usr/bin/env bun
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
 const ROOT = join(import.meta.dir, '..', '..')
 let failures = 0
@@ -63,6 +63,44 @@ section('(4) the commit-msg hook: a message passes as written, the attribution t
   const d = runHook(clean + '\nCo-Authored-By: Mercury <https://mercury-cli.com>\n')
   check('a misspelled attribution trailer is refused (exit 1)', d.status === 1, '', 'scripts/git-hooks/commit-msg must exit 1 for a Mercury trailer that is not spelled exactly as Co-Authored-By: Mercury <https://mercury-cli.ai>')
   rmSync(hookDir, { recursive: true, force: true })
+}
+
+section('(5) the committed commit-msg hook: one sentence of at most 100 characters')
+{
+  const HOOK = '.githooks/commit-msg'
+  const CHECK = 'scripts/verify/commit-message.mjs'
+  const hint = `change ${CHECK}, which ${HOOK} runs on every commit message`
+  const repo = mkdtempSync(join(tmpdir(), 'commit-message-'))
+  for (const rel of [HOOK, CHECK]) {
+    mkdirSync(dirname(join(repo, rel)), { recursive: true })
+    copyFileSync(join(ROOT, rel), join(repo, rel))
+  }
+  const env = { ...process.env, GIT_AUTHOR_NAME: 'proof', GIT_AUTHOR_EMAIL: 'proof@invalid', GIT_COMMITTER_NAME: 'proof', GIT_COMMITTER_EMAIL: 'proof@invalid' }
+  const git = (...args: string[]) => spawnSync('git', ['-c', 'core.hooksPath=.githooks', '-c', 'commit.gpgsign=false', ...args], { cwd: repo, env, encoding: 'utf8' })
+  git('init', '-q')
+  const commit = (message: string): { landed: boolean; said: string } => {
+    writeFileSync(join(repo, 'message.txt'), message)
+    const run = git('commit', '-q', '--allow-empty', '-F', 'message.txt')
+    return { landed: run.status === 0, said: `${run.stderr}${run.stdout}`.trim() }
+  }
+  const lands = (label: string, message: string): void => {
+    const run = commit(message)
+    check(label, run.landed, run.landed ? '' : `the hook refused it: ${run.said}`, hint)
+  }
+  const refused = (label: string, message: string, words: string): void => {
+    const run = commit(message)
+    check(label, !run.landed && run.said.includes(words), run.landed ? 'the commit landed' : run.said.includes(words) ? '' : `it was refused without "${words}": ${run.said}`, hint)
+  }
+  lands('one sentence that says what changed and where lands', 'scripts/gate/suites-for-diff.ts names every suite a diff reaches.\n')
+  lands('a line of exactly 100 characters lands', `${'x'.repeat(99)}.\n`)
+  lands('a revert carries its one line of provenance', `Revert the suite selector in scripts/gate.\n\nThis reverts commit ${'a'.repeat(40)}.\n`)
+  lands('the diff under the scissors of git commit -v is not read', 'scripts/gate/suites-for-diff.ts reads the head tree.\n# ------------------------ >8 ------------------------\ndiff --git a/x b/x\n')
+  lands('a message of non-ASCII words is counted in characters', `${'é'.repeat(99)}.\n`)
+  refused('a line over 100 characters is refused, naming its length', `${'x'.repeat(100)}.\n`, '101 characters long (100 at most)')
+  refused('a second sentence is refused', 'The selector reads the head tree. It also lists stored screens.\n', 'more than one sentence')
+  refused('a body is refused', 'The selector reads the head tree.\n\nIt also lists stored screens.\n', '1 more line(s) after the first')
+  refused('a message of comments only is refused', '# nothing but a comment\n', 'it is empty')
+  rmSync(repo, { recursive: true, force: true })
 }
 
 console.log('\n' + '='.repeat(60))

@@ -234,6 +234,12 @@ function scriptFacts(tree: Tree, rel: string): Facts {
     }
   }
   const place = (n: ts.Node, s: string, run: boolean): boolean => {
+    const call = tree.dirs.has(s) && !s.includes('/') ? handedTo(n) : null
+    const lister = call === null ? undefined : calleeName(call)
+    if (lister !== undefined && WALKER.test(lister) && !/^git/i.test(lister)) {
+      facts.walks.add(s)
+      return true
+    }
     const r = relOf(s)
     if (r === null) return false
     if (r === 'dist' || r.startsWith('dist/')) {
@@ -401,7 +407,13 @@ function wholeScope(walk: string): string | null {
   return m ? (m[1] ?? '') : null
 }
 
-function readWatchGraph(root: string, tracked: string[], named: Map<string, string[]>, listings: Map<string, string[]>) {
+function covers(walk: string, path: string): boolean {
+  const scope = wholeScope(walk)
+  if (scope !== null) return scope === '' || path.startsWith(`${scope}/`)
+  return walk.includes('*') ? globOf(walk).match(path) : path.startsWith(`${walk}/`)
+}
+
+function graphOf(root: string, tracked: string[]) {
   const tree = treeOf(root, tracked)
   const memo = new Map<string, Facts>()
   const unread: string[] = []
@@ -444,12 +456,22 @@ function readWatchGraph(root: string, tracked: string[], named: Map<string, stri
     }
     return seen
   }
-  const suites = runnerLaunches(root).map(row => {
+  return { tree, memo, unread, factsAt, reach }
+}
+
+function launchesOf(root: string, tree: Tree) {
+  return runnerLaunches(root).map(row => {
     const runner = `scripts/${row.suite}/run-all.sh`
     const executed = row.launched.map(slash).filter(f => tree.files.has(f))
     const runnerFacts = tree.files.has(runner) ? shellFacts(tree, runner, true) : blank()
     const folder = (tree.files.has(runner) ? LIST_FOLDER.exec(readFileSync(join(root, runner), 'utf8'))?.[1] : undefined) ?? row.suite
-    const sourced = runnerFacts.edges.map(e => e.to)
+    return { suite: row.suite, runner, executed, runnerFacts, folder, sourced: runnerFacts.edges.map(e => e.to) }
+  })
+}
+
+function readWatchGraph(root: string, tracked: string[], named: Map<string, string[]>, listings: Map<string, string[]>) {
+  const { tree, memo, unread, factsAt, reach } = graphOf(root, tracked)
+  const suites = launchesOf(root, tree).map(({ suite, runner, executed, runnerFacts, folder, sourced }) => {
     const start = [...new Set([...executed, ...sourced])]
     const eager = reach(start, EAGER)
     const value = reach(start, VALUE)
@@ -486,7 +508,7 @@ function readWatchGraph(root: string, tracked: string[], named: Map<string, stri
     }
     read(runner, runnerFacts)
     for (const f of [...value.keys()].sort()) if (!f.startsWith('src/')) read(f, factsAt(f))
-    return { suite: row.suite, folder, members: executed, deps, typed: every.size - value.size, naming, bundle: [] as string[], whole, blind }
+    return { suite, folder, members: executed, deps, typed: every.size - value.size, naming, bundle: [] as string[], whole, blind }
   })
   const back = new Map<string, string[]>()
   for (const [from, facts] of memo) {
@@ -584,8 +606,7 @@ function keepRead(store: string, tree: string, read: ComputedRead): void {
   }
 }
 
-export function watchGraphOf(root: string) {
-  const listed = listedFiles(root)
+function fenceOf(root: string, listed: string[]) {
   const fence = factsOf(root, { scripts: listed.filter(f => f.startsWith('scripts/')), src: srcOf(listed), listed: true })
   const named = new Map<string, string[]>()
   const listings = new Map<string, string[]>()
@@ -600,7 +621,143 @@ export function watchGraphOf(root: string) {
     const held = [...facts.listed.keys()].flatMap(folder => (folders.has(folder) ? [`${folders.get(folder)}/*`] : []))
     if (held.length > 0) listings.set(script, held)
   }
-  return { ...readWatchGraph(root, listed, named, listings), listed, fence: { opened, onlyNamed, scripts: named.size, listers: listings.size } }
+  return { named, listings, fence: { opened, onlyNamed, scripts: named.size, listers: listings.size } }
+}
+
+export function watchGraphOf(root: string) {
+  const listed = listedFiles(root)
+  const { named, listings, fence } = fenceOf(root, listed)
+  return { ...readWatchGraph(root, listed, named, listings), listed, fence }
+}
+
+export type RoadHow = Exclude<EdgeKind, 'type'> | 'text' | 'walk' | 'product' | 'bundle' | 'runner' | 'preload'
+export type Road = Array<{ how: RoadHow; file: string }>
+
+export function proofsReaching(root: string, changed: string[]) {
+  const listed = listedFiles(root)
+  const { named, listings } = fenceOf(root, listed)
+  const present = new Set(listed)
+  const gone = changed.filter(f => !present.has(f))
+  const { tree, unread, factsAt } = graphOf(root, [...listed, ...gone])
+  const launches = launchesOf(root, tree)
+  const bunfig = present.has('bunfig.toml') ? readFileSync(join(root, 'bunfig.toml'), 'utf8') : ''
+  const preloads = ['bunfig.toml', ...[...(/^\s*preload\s*=\s*\[([^\]]*)\]/m.exec(bunfig)?.[1] ?? '').matchAll(/["']([^"']+)["']/g)].map(m => posix.normalize(m[1]!))].filter(f => tree.files.has(f))
+  const bundleEntries = ['build.ts', ...Object.values(BUNDLE_ENTRIES)].filter(f => tree.files.has(f))
+  const back = new Map<string, Array<{ from: string; how: RoadHow }>>()
+  const walkers: Array<{ from: string; walk: string }> = []
+  const seen = new Set<string>()
+  const queue: string[] = []
+  const toward = (from: string, to: string, how: RoadHow): void => {
+    const list = back.get(to)
+    if (list) list.push({ from, how })
+    else back.set(to, [{ from, how }])
+  }
+  const visit = (f: string): void => {
+    if (seen.has(f)) return
+    seen.add(f)
+    queue.push(f)
+  }
+  for (const s of launches) for (const f of [...s.executed, ...s.sourced]) visit(f)
+  while (queue.length > 0) {
+    const f = queue.pop()!
+    if (f === BUNDLE) {
+      for (const entry of bundleEntries) {
+        toward(f, entry, 'bundle')
+        visit(entry)
+      }
+      continue
+    }
+    if (RUNNER.test(f)) continue
+    const facts = factsAt(f)
+    for (const e of facts.edges) {
+      if (e.kind === 'type') continue
+      toward(f, e.to, e.kind)
+      visit(e.to)
+    }
+    if (f.startsWith('src/')) continue
+    if (CODE.test(f)) {
+      for (const p of preloads) {
+        toward(f, p, 'preload')
+        visit(p)
+      }
+    }
+    for (const name of [...facts.names, ...(named.get(f) ?? [])]) toward(f, name, 'text')
+    for (const walk of [...facts.walks, ...(listings.get(f) ?? [])]) if (wholeScope(walk) !== '') walkers.push({ from: f, walk })
+    if (facts.bundle || f === BUILT_HELPER) {
+      toward(f, BUNDLE, 'product')
+      visit(BUNDLE)
+    }
+  }
+  const built = new Set<string>()
+  const pending = [...bundleEntries]
+  while (pending.length > 0) {
+    const f = pending.pop()!
+    if (built.has(f)) continue
+    built.add(f)
+    const facts = factsAt(f)
+    pending.push(...facts.edges.filter(e => e.kind !== 'type').map(e => e.to), ...(f.startsWith('src/') ? [] : facts.names))
+  }
+  type Next = Map<string, { how: RoadHow; file: string } | null>
+  const spread = (seeds: string[]): { next: Next; bundled: Next } => {
+    const wanted = new Set(seeds)
+    const bundled: Next = new Map()
+    const inside = seeds.filter(c => built.has(c))
+    for (const c of inside) bundled.set(c, null)
+    for (let i = 0; i < inside.length && !bundled.has(BUNDLE); i++) {
+      const at = inside[i]!
+      for (const { from, how } of back.get(at) ?? []) {
+        if (bundled.has(from) || !(built.has(from) || from === BUNDLE)) continue
+        bundled.set(from, { how, file: at })
+        inside.push(from)
+      }
+    }
+    const next: Next = new Map()
+    const order: string[] = []
+    for (const c of [...seeds, ...(bundled.has(BUNDLE) ? [BUNDLE] : [])]) {
+      next.set(c, null)
+      order.push(c)
+    }
+    for (const { from, walk } of walkers) {
+      const hit = next.has(from) ? undefined : seeds.find(c => covers(walk, c))
+      if (hit === undefined) continue
+      next.set(from, { how: 'walk', file: hit })
+      order.push(from)
+    }
+    for (let i = 0; i < order.length; i++) {
+      const at = order[i]!
+      for (const { from, how } of back.get(at) ?? []) {
+        if (next.has(from) || how === 'bundle' || (how === 'text' && !wanted.has(at)) || (how === 'lazy' && from.startsWith('src/'))) continue
+        next.set(from, { how, file: at })
+        order.push(from)
+      }
+    }
+    return { next, bundled }
+  }
+  const { next, bundled } = spread(changed)
+  const roadOf = (f: string): Road => {
+    const road: Road = []
+    let steps = next
+    for (let step = steps.get(f); step; step = steps.get(step.file)) {
+      road.push(step)
+      if (step.file === BUNDLE) steps = bundled
+    }
+    return road
+  }
+  const wanted = new Set(changed)
+  const runs = launches.map(s => ({ ...s, lists: [s.runner, ...s.runnerFacts.names, ...(named.get(s.runner) ?? [])] }))
+  const suites = runs.map(s => {
+    const list = s.lists.find(f => wanted.has(f))
+    const source = s.sourced.find(f => next.has(f))
+    const shared: Road | null = list === s.runner ? [] : list !== undefined ? [{ how: 'text', file: list }] : source !== undefined ? [{ how: 'run', file: source }, ...roadOf(source)] : null
+    const proofs = s.executed.flatMap(proof => (next.has(proof) ? [{ proof, road: roadOf(proof) }] : shared === null ? [] : [{ proof, road: [{ how: 'runner' as const, file: s.runner }, ...shared] }]))
+    return { suite: s.suite, folder: s.folder, members: s.executed, proofs }
+  })
+  const starts = runs.flatMap(s => [...s.executed, ...s.sourced, ...s.lists])
+  const reached = changed.filter(c => {
+    const one = spread([c]).next
+    return starts.some(f => one.has(f))
+  })
+  return { suites, reached, unread: unread.filter(row => !gone.some(f => row.startsWith(`${f}: `))).sort() }
 }
 
 function computedRead(root: string): ComputedRead {

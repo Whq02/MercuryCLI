@@ -2,7 +2,7 @@
 
 The editor-side half of Mercury's Unity bridge: a token-authed, loopback-only
 NDJSON/TCP listener inside the Unity editor, speaking protocol version 1
-(the contract lives in Mercury's `src/services/unity/bridgeProtocol.ts`).
+(the contract lives in Mercury's `src/integrations/unity-protocol/bridgeProtocol.ts`).
 Verbs: `play_state` · `play_enter` · `play_exit` · `play_pause` ·
 `scene_list` · `scene_open` · `hierarchy_read` · `console_tail` ·
 `tests_run`. Every mutation-free verb is read-only in the editor; play and

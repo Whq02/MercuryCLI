@@ -294,6 +294,27 @@ const crewmateTypeMentions = [
 const badAgentTypes = [...new Set(crewmateTypeMentions.filter(t => !builtInAgentTypes.has(t)))]
 check('every crewmate_type named in code font exists in getBuiltInAgents()', crewmateTypeMentions.length >= 2 && badAgentTypes.length === 0, { crewmateTypeMentions, badAgentTypes })
 
+const { MERCURY_SCOUT_AGENT_TYPE } = await import('../../src/tools/kit/names/crewmate.ts')
+const { restrictScoutTools } = await import('../../src/tools/crewmate/scoutPolicy.ts')
+const { resolveAgentTools } = await import('../../src/tools/crewmate/crewmateLifecycle.ts')
+const rosterOf = (type: string): Set<string> => {
+  const definition = getBuiltInAgents().find(agent => agent.agentType === type)
+  if (definition === undefined) return new Set()
+  const tools = resolveAgentTools(definition, allTools, false).resolvedTools
+  return new Set((type === MERCURY_SCOUT_AGENT_TYPE ? restrictScoutTools(tools) : tools).map(tool => tool.name))
+}
+const rosterClaims = [...bothTexts.matchAll(/`(mercury-[a-z0-9-]+)` (has neither|has no|has|holds) `([A-Za-z]+)`(?: nor `([A-Za-z]+)`)?/g)]
+const wrongClaims = rosterClaims.flatMap(m => {
+  const roster = rosterOf(m[1]!)
+  const lacks = m[2] === 'has neither' || m[2] === 'has no'
+  return [m[3]!, ...(m[4] === undefined ? [] : [m[4]])].filter(tool => roster.has(tool) === lacks).map(tool => `${m[1]} ${m[2]} ${tool}`)
+})
+check(
+  'every tool a skill says a crewmate type has or lacks agrees with the roster that type is given',
+  wrongClaims.length === 0,
+  wrongClaims.length === 0 ? '' : `${wrongClaims.join('; ')} — correct the sentence in mercury-skills/deep-research/SKILL.md or mercury-skills/code-review/SKILL.md to the roster resolveAgentTools (src/tools/crewmate/crewmateLifecycle.ts) and restrictScoutTools (src/tools/crewmate/scoutPolicy.ts) give, then run bun scripts/skills/gen-bundled.ts`,
+)
+
 const crewmateParamMentions = [
   'description',
   'prompt',

@@ -150,7 +150,7 @@ cache reads and writes count toward the prompt length. These are the
 [model facts](https://platform.claude.com/docs/en/models/haiku-5-5/overview),
 [effort levels](https://platform.claude.com/docs/en/build-with-claude/effort)
 and [prices](https://platform.claude.com/docs/en/about-claude/pricing)
-read on 2026-10-08.
+read on 2026-10-31.
 
 A new Anthropic model runs before its catalogue row lands: any id inside the
 first-party space (`claude-…`) starts from every door (the home screen's new

@@ -12,7 +12,7 @@ Mercury's own test pool — runs-in-Blender is the written Mac drill.
 A token-authed, loopback-only (127.0.0.1) NDJSON control surface for the
 Mercury terminal harness: scene/objects/render truth, `blend_open`,
 `render_still`, a report tail, and `python_run`. The wire contract is
-`src/services/blender/bridgeProtocol.ts` (protocol version 1); version skew
+`src/integrations/blender-protocol/bridgeProtocol.ts` (protocol version 1); version skew
 is refused from both sides.
 
 ## Enabling (your act — Mercury never automates it)

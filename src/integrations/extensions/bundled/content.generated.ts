@@ -407,9 +407,9 @@ export const bundledMetadata: Record<string, { digest: string; contentHash: stri
     }
   },
   "paraphrase": {
-    "digest": "c9fe4f2a9d872bff",
-    "contentHash": "sha256:07902954c43ecdf30af6a0dbe8b5d54b647935f78e87550166fb16af151510a7",
-    "contributionsHash": "sha256:b241f7d82b0406e9f25a80337662117f71691cde028629179f2d3e5d49425992",
+    "digest": "e818f46b9ab681d9",
+    "contentHash": "sha256:989f3d2102ac491175054badc7a480336032cff3c48b223a70a8494af1602078",
+    "contributionsHash": "sha256:50216cae7b101d9e89c8ec2bf4c0846e12ce4ed47d9a3dd383e671a681c410c2",
     "manifest": {
       "name": "paraphrase",
       "version": "1.0.0",
@@ -495,6 +495,6 @@ export const bundledPayloads: Record<string, Record<string, string | { base64: s
   },
   "paraphrase": {
     "mercury-extension.json": "{\n  \"name\": \"paraphrase\",\n  \"version\": \"1.0.0\",\n  \"description\": \"Paraphrase prose: the text is sent to scribbr.co.uk, whose tool runs on QuillBot, in pieces of up to 125 words. Scribbr's terms do not permit automated use: turning this on is at your own risk.\",\n  \"contributes\": {\n    \"skills\": [\"./skills\"]\n  },\n  \"needs\": {\n    \"network\": [\"www.scribbr.co.uk\", \"quillbot.scribbr.co.uk\"]\n  }\n}\n",
-    "skills/paraphrase/SKILL.md": "---\nname: paraphrase\ndescription: \"Paraphrase user-facing prose: the text is sent to scribbr.co.uk, whose tool runs on QuillBot; a piece is up to 125 words and longer text goes in pieces; their terms apply. Use when the user asks to paraphrase or wants copy to read less like a model wrote it.\"\nargument-hint: \"[prose or file]\"\n---\n\n# Paraphrase\n\nText passed to `Paraphrase` is sent to scribbr.co.uk, whose paraphrasing tool runs on QuillBot. A piece is up to 125 words and longer text goes in pieces; their terms apply.\n\nUse this skill when the user asks for `/paraphrase` or asks for copy to read less like a model wrote it:\n\n- User-facing prose only: never send code, identifiers, commands, or anything inside a code block.\n- Call `ParaphraseStatus` first only if browser readiness or page reachability is in doubt; otherwise call `Paraphrase` with the plain prose.\n- Put what comes back in place.\n- Read the check line beside the result for any missing or changed name, number, or link; correct only what broke, the way you would correct a person's draft, with the smallest change, and never rewrite it in your own voice.\n"
+    "skills/paraphrase/SKILL.md": "---\nname: paraphrase\ndescription: \"Paraphrase prose: the text is sent to scribbr.co.uk, whose tool runs on QuillBot; a piece is up to 125 words and longer text goes in pieces; their terms apply. Use when the user asks to paraphrase or wants copy to read less like a model wrote it.\"\nargument-hint: \"[prose or file]\"\n---\n\n# Paraphrase\n\nText passed to `Paraphrase` is sent to scribbr.co.uk, whose paraphrasing tool runs on QuillBot. A piece is up to 125 words and longer text goes in pieces; their terms apply.\n\nUse this skill when the user asks for `/paraphrase` or asks for copy to read less like a model wrote it:\n\n- User-facing prose only: never send code, identifiers, commands, or anything inside a code block.\n- Call `ParaphraseStatus` first only if browser readiness or page reachability is in doubt; otherwise call `Paraphrase` with the plain prose.\n- Put what comes back in place.\n- Read the check line beside the result for any missing or changed name, number, or link; correct only what broke, the way you would correct a person's draft, with the smallest change, and never rewrite it in your own voice.\n"
   }
 }

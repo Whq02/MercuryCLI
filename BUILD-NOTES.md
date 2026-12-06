@@ -416,7 +416,7 @@ the release workflow under `.github/workflows/`.
 
 The repository also carries the source-checkout launcher
 (`scripts/ops/launcher-mercury.sh`) and the runtime publisher
-(`scripts/ops/deploy-runtime.sh`) that `AGENTS.md` installs;
+(`scripts/ops/deploy-runtime.sh`);
 `docs/TERMINAL-RUNTIME.md` describes that runtime surface.
 
 ## TypeScript configuration
@@ -445,6 +445,6 @@ Pins with a reason visible in the source:
 
 - `zod ~4.6.7` — the source imports the `zod/v4` API surface throughout.
 - `commander ~15.0.0` (+ `@commander-js/extra-typings`) — the pinned major.
-  The `-d2e, --debug-to-stderr` debug flag is a raw argv read
+  The `--log-stderr` debug flag is a raw argv read
   (`src/platform/logs/debugLog.ts`), so nothing in the source leans on the parser
   beyond the bounded range; an upgrade is a deliberate decision.
