@@ -373,5 +373,4 @@ on disk is kept. `/memory on` brings the same text back. A memory tool the
 model calls in a turn that began before the switch is refused. When a
 project's settings, managed settings, `--config` or `--lean` decide
 otherwise, the receipt says that memory stays as it is and names what
-decides. Your own setting is written all the same, and the receipt says what
-it now reads: it holds wherever nothing outranks it.
+decides. Nothing is written then: your own setting is left as it was.
