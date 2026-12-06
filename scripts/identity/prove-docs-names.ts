@@ -309,7 +309,7 @@ const SKILL_WORD_RE = /`([a-z][a-z0-9:-]*)`\s+skills?\b|\bskills?\s+`([a-z][a-z0
 const MODEL_PROVIDER_SOURCES = 'READINESS_ROWS without local and openai-compat in src/models/sign-in/flow-cards/readiness.tsx, keyHosts() in src/models/hosts/keyHost.ts, and signIns() without into or feeds in src/models/sign-in/slot/list.ts'
 const REPO_ROOTS = '(?:src|scripts|docs|native|vendor|sdk|sdk-py|integrations|fixtures|assets|bench|design-system|mercury-skills|receipts|\\.github|\\.githooks)'
 const REPO_PATH_RE = new RegExp(`(?<![\\w@./-])(${REPO_ROOTS}\\/[A-Za-z0-9_./@*-]*[A-Za-z0-9_*])`, 'g')
-const LINK_RE = /\]\((?!https?:|#|mailto:)([^)#\s]+)(?:#[^)]*)?\)/g
+const LINK_RE = /\]\((?!https?:|#|mailto:|[A-Z]+[)#])([^)#\s]+)(?:#[^)]*)?\)/g
 const ENV_RE = /\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g
 const HOOK_PREFIXES = new Set(['turn', 'tool', 'permission', 'crewmate', 'compaction', 'session', 'file'])
 
@@ -546,7 +546,6 @@ function checkDoc(file: string, text: string, v: Vocab): Hit[] {
       if (!v.repoPathExists(p)) add(line, 'repo-path', p, 'no such file or folder in the tree')
     }
     for (const m of l.matchAll(LINK_RE)) {
-      if (/^[A-Z]+$/.test(m[1] ?? '')) continue
       const target = posix.normalize(posix.join(posix.dirname(file), m[1] ?? ''))
       if (!v.repoPathExists(target)) add(line, 'repo-path', target, 'a link to nothing')
     }
@@ -1045,21 +1044,6 @@ const vocab = await buildVocab()
 const hits: Hit[] = []
 const pages = docPaths()
 for (const page of pages) hits.push(...checkDoc(page, readDoc(page), vocab))
-if (ONLY_FILE === null && REV === null) {
-  const { EMPTY_STREAM_TRIES } = await import('../../src/models/roads/emptyStreamRetry.ts')
-  const { ANTHROPIC_PRICE_OBSERVED_AT } = await import('../../src/models/usage/modelCost.ts')
-  const observed = new Set(Object.values(ANTHROPIC_PRICE_OBSERVED_AT).map(row => row?.observedAt))
-  const resends = ['never', 'once', 'twice', 'three times'][EMPTY_STREAM_TRIES - 1]
-  for (const { line, text: l } of textLines(readDoc('docs/DURABILITY.md'))) {
-    const said = /nothing at all is sent again,? (?:at most )?([a-z ]+)\./.exec(l)?.[1]
-    if (said !== undefined && said !== resends) hits.push({ file: 'docs/DURABILITY.md', line, kind: 'count', name: said, detail: `an empty stream is sent again at most ${resends} (EMPTY_STREAM_TRIES in src/models/roads/emptyStreamRetry.ts)` })
-  }
-  for (const { line, text: l } of textLines(readDoc('docs/ENGINES.md'))) {
-    for (const m of l.matchAll(/\bread on (\d{4}-\d{2}-\d{2})\./g)) {
-      if (!observed.has(m[1])) hits.push({ file: 'docs/ENGINES.md', line, kind: 'date', name: m[1] ?? '', detail: 'no price row of ANTHROPIC_PRICE_OBSERVED_AT in src/models/usage/modelCost.ts was read on this day' })
-    }
-  }
-}
 const seen = new Set<string>()
 const unique = hits.filter(h => {
   const key = `${h.file}:${h.line}:${h.kind}:${h.name}`

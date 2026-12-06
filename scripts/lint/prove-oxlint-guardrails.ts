@@ -122,7 +122,7 @@ try {
     check('bans ts-ignore via typescript(ban-ts-comment)', (codes.get('typescript(ban-ts-comment)') ?? 0) >= 1, summary)
     check('bans debugger via eslint(no-debugger)', (codes.get('eslint(no-debugger)') ?? 0) >= 1, summary)
     check('bans eval via eslint(no-eval)', (codes.get('eslint(no-eval)') ?? 0) >= 1, summary)
-    check('bans an import nothing reads via mercury(no-unused-imports)', (codes.get('mercury(no-unused-imports)') ?? 0) === 1, `${summary} — the rule is no-unused-imports in scripts/lint/mercury-plugin.mjs`)
+    check('bans an import nothing reads via mercury(no-unused-imports)', (codes.get('mercury(no-unused-imports)') ?? 0) === 1, `${summary} — the rule is no-unused-imports in the rules module scripts/lint/oxlint.json loads`)
 
     const cleanFile = join(work, 'clean.ts')
     writeFileSync(
