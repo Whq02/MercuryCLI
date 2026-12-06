@@ -163,7 +163,6 @@ export function setupHubReading(text: string): SetupGroupRead {
 }
 
 export async function readSetupHub(setup: SetupMachine, seam: GgufSetupIo = {}): Promise<SetupGroupRead> {
-  const io = resolveSetupIo(seam)
   const token = huggingFaceTokenRead()
   const signedIn = token.state === 'ok' ? 'signed in' : token.state === 'unread' ? huggingFaceTokenUnreadWords(token.error) : 'not signed in'
   const { models, said } = await pinnedSuggestions(setup, seam)
