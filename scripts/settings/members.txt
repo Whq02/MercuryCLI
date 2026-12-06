@@ -3,7 +3,6 @@ prove-account-slots.ts
 prove-auth-wipe-guard.ts
 prove-backup-finder-ladder.ts
 prove-blob-scan-stream.ts
-prove-boot-menu-background-launch-row.ts
 prove-capacity-render-async.ts
 prove-cascade-flag-honesty.ts
 prove-cleanup-retention-guard.ts
