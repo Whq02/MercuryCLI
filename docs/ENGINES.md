@@ -1,8 +1,8 @@
 # Engines: the provider estate
 
-Mercury runs models across 24 sign-in provider families plus local servers
-and custom endpoints, with per-family credentials, model lists, usage meters
-and web tools.
+Mercury runs models from 85 providers: 24 sign-in provider families and
+61 more hosts and sign-ins, plus local servers and custom endpoints, with
+per-family credentials, model lists, usage meters and web tools.
 
 One pure law decides
 which family serves an id, one dispatch seam routes the call, and each family's runtime
