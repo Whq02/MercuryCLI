@@ -33,6 +33,8 @@ const { BashTool } = await import('../../src/tools/shell/BashTool.tsx')
 const cachePrimedByTheTool = getSessionSettingsCache() !== null
 const { describeTimeout, describeMaxOutputChars, getSimplePrompt } = await import('../../src/tools/shell/prompt.ts')
 const { resolveShellEngine } = await import('../../src/platform/shell/engineSession.ts')
+const { getDefaultBashTimeoutMs, getMaxBashTimeoutMs } = await import('../../src/tools/kit/timeouts.ts')
+const { getMaxOutputLength, getMinOutputLength } = await import('../../src/platform/shell/outputLimits.ts')
 
 type Field = { type?: string; description?: string; exclusiveMinimum?: number; maximum?: number }
 type Schema = { $schema?: string; type?: string; properties?: Record<string, Field>; required?: string[]; additionalProperties?: boolean }
@@ -54,7 +56,12 @@ const schemaBytes = bytes(schema)
 check(`the compact schema is ≤ 1,500 bytes (${schemaBytes})`, schemaBytes <= 1500, `${schemaBytes} bytes | shorten the field texts in buildModelSchema (src/tools/shell/BashTool.tsx) or the describe functions in src/tools/shell/prompt.ts`)
 console.log(`  bytes per field: ${Object.entries(props).map(([k, v]) => `${k} ${bytes({ [k]: v })}`).join(' · ')}`)
 
-section('§3 the max_output_chars text has one owner')
+section('§3 the timeout and max_output_chars texts read their limits')
+const defaultMs = getDefaultBashTimeoutMs()
+const maxMs = getMaxBashTimeoutMs()
+check('timeout says what the number is and its default and max from the timeout accessors', field('timeout').startsWith(`Milliseconds the call waits (default ${defaultMs}, max ${maxMs}).`), field('timeout') + ' | describeTimeout in src/tools/shell/prompt.ts must open with the defaults from getDefaultBashTimeoutMs and getMaxBashTimeoutMs')
+check('timeout is the exact text', field('timeout') === `Milliseconds the call waits (default ${defaultMs}, max ${maxMs}). When it passes, the command moves to the background and keeps running, and the result names the task id TaskStop takes; a \`sleep\`-first command, or any command under the shell engine, is killed instead.`, field('timeout') + schemaWhere)
+check('max_output_chars states the budget, the cap, the floor and the clamp from the output limits', field('max_output_chars') === `Inline character budget: a longer output comes back as its head and tail around a notice of the cut. Default and cap ${getMaxOutputLength()}, floor ${getMinOutputLength()}; a value outside is clamped and the result says so. Ignored by run_in_background.`, field('max_output_chars') + ' | edit describeMaxOutputChars in src/tools/shell/prompt.ts')
 check('the max_output_chars text has one owner the schema reads', field('max_output_chars') === describeMaxOutputChars(), field('max_output_chars') + ' | buildModelSchema in src/tools/shell/BashTool.tsx must describe max_output_chars with describeMaxOutputChars() and nothing else')
 
 section('§4 the schema reads no settings when it is built: the engine\'s truth lives in the per-request description')
