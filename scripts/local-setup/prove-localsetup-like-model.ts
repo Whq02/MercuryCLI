@@ -1095,6 +1095,16 @@ try {
         expect(await waitFor(() => !drawn(m).some(line => line.startsWith('/ ' + twinRepo)) && m.screen().includes('BANK ·'), 5_000) && popup.settingsPopupRequest() !== null, `after esc: ${drawn(m).slice(1, 6).join(' | ')}`)
       } finally { await closeScreen(m) }
     })
+    await point('50 · with MERCURY_LOCAL_PROBE_TARGETS set and no hub named for a proof, the HUGGING FACE group says the search is off and names that variable, on the open list and for a typed name alike', 'HF_PROOF_WORDS in src/models/hosting/hfRecipes.ts takes the variable from the predicate\'s own words in src/models/roads/privacyLevel.ts', async () => {
+      const { readSetupMachine, readSetupHub, searchSetupHub } = await import('../../src/models/local-setup/setupList.ts')
+      const io = { ...seam(await free()), hubBase: undefined }
+      const machine = await readSetupMachine(io as never)
+      const OFF = 'Hugging Face search is off while MERCURY_LOCAL_PROBE_TARGETS is set'
+      const from = hubHits.length
+      const open = (await readSetupHub(machine, io as never)).heading.status
+      const typed = (await searchSetupHub(twinName, machine, io as never)).heading.status
+      expect(open === `${OFF} · type a repository id to try again` && typed === OFF && hubHits.length === from, `the open list says "${open}", a typed name "${typed}", and the hub was asked ${hubHits.length - from} times`)
+    })
     await point(`49 · ${hubSaidName} typed as a name lists the hub's most downloaded GGUF repositories of that name whatever pipeline tag they carry, as the hub answered on 2026-12-06: ${hubSaid['filter=gguf']![0]!.id} and ${hubSaid['filter=gguf']![1]!.id} first; and a name of speech models lists none of them`, 'the query searchSetupHub (src/models/local-setup/setupList.ts) hands searchHuggingFace (src/models/hosting/hfRecipes.ts), and the pipelines it keeps', async () => {
       const { readSetupMachine, searchSetupHub } = await import('../../src/models/local-setup/setupList.ts')
       const io = seam(await free())
