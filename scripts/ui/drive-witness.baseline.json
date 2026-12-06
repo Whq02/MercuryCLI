@@ -147,7 +147,6 @@
     "scripts/transcript-rows/prove-clear-empties-transcript.ts": 6,
     "scripts/transcript-rows/prove-live-read-search-collapse-drive.ts": 1,
     "scripts/transcript-rows/prove-local-result-band-drive.ts": 3,
-    "scripts/transcript-rows/prove-size-prune-drive.ts": 1,
     "scripts/ui/capture-chat-first-seconds.ts": 1,
     "scripts/ui/capture-model-picker-appearances.ts": 4,
     "scripts/ui/measure-idle-cpu.ts": 1,
