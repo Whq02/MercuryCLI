@@ -62,16 +62,13 @@ export function memoryOffRefusal(): string | null {
   return inForce.on ? null : `Memory is off: ${inForce.yours ? MEMORY_ON_STEP : inForce.decidedBy}.`
 }
 
-export function memorySwitchLanded(on: boolean): MemorySwitchOutcome {
-  const inForce = memoryInForce()
-  return inForce.on === on ? { kind: 'switched', on } : { kind: 'overruled', inForce }
-}
-
 export function setMemory(on: boolean): MemorySwitchOutcome {
   resetSettingsCache()
-  if (isMnemeEnabled() === on) return { kind: 'already', on }
+  const inForce = memoryInForce()
+  if (inForce.on === on) return { kind: 'already', on }
+  if (!inForce.yours) return { kind: 'overruled', inForce }
   const { error } = updateSettingsForSource('userSettings', { memory: { enabled: on } })
-  return error === null ? memorySwitchLanded(on) : { kind: 'failed', error }
+  return error === null ? { kind: 'switched', on } : { kind: 'failed', error }
 }
 
 export function memorySwitchReceipt(outcome: MemorySwitchOutcome): string {
@@ -81,7 +78,7 @@ export function memorySwitchReceipt(outcome: MemorySwitchOutcome): string {
     case 'already':
       return `Memory is already ${word(outcome.on)}.`
     case 'overruled':
-      return `Memory stays ${word(outcome.inForce.on)}.\n${outcome.inForce.decidedBy.charAt(0).toUpperCase()}${outcome.inForce.decidedBy.slice(1)}.\nYour own setting now reads ${word(!outcome.inForce.on)} and holds where nothing outranks it.`
+      return `Memory stays ${word(outcome.inForce.on)}.\n${outcome.inForce.decidedBy.charAt(0).toUpperCase()}${outcome.inForce.decidedBy.slice(1)}.`
     case 'failed':
       return outcome.error.message
   }

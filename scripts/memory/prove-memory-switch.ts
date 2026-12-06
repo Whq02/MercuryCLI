@@ -66,6 +66,7 @@ setTimeout(() => {
 }, 240_000).unref()
 
 const FIX_WORDS = '/memory off|on are answered in src/commands/memory/memory.tsx (call) through setMemory and memorySwitchReceipt in src/sessions/mneme/memorySwitch.ts'
+const FIX_OUTRANKED = 'setMemory in src/sessions/mneme/memorySwitch.ts writes only where your own setting decides: when memoryInForce() is not yours it answers overruled with no write, and the /config row (src/screen/settings/config/configRowsMemory.tsx) asks memoryInForce() before writeSource'
 const FIX_PROMPT = 'the memory, memory_at_start, project_estate and local_estate sections of src/engine/system-prompt/defaultSystemPrompt.ts are keyed on mnemeEnabled() the way entry_page is'
 const FIX_TOOLS = 'the four memory tools refuse in validateInput (src/tools/memory/MemoryTools.ts) with memoryOffRefusal of src/sessions/mneme/memorySwitch.ts; Journal refuses through journalStageRefusal in src/sessions/mneme/journal.ts'
 const FIX_SEAM = 'runTurn in src/daemon/runner/runnerTurn.ts calls resetSettingsCache() beside applyLiveBootMenuEnv() so the turn reads the settings files again'
@@ -355,15 +356,21 @@ try {
   mkdirSync(join(PROJECT, '.mercury'), { recursive: true })
   writeFileSync(PROJECT_FILE, `${JSON.stringify({ memory: { enabled: true } })}\n`)
   resetSettingsCache()
+  const ownSettings = readFileSync(USER_FILE, 'utf8')
+  const ownUntouched = (): boolean => readFileSync(USER_FILE, 'utf8') === ownSettings
   const overruled = await say('off')
   console.log(shown(overruled.receipt))
-  check('with the project\'s settings setting memory.enabled true, /memory off lands in the user settings, memory stays on, and the receipt names the project\'s settings and says what your own setting now reads', rawUser().memory?.enabled === false && isMnemeEnabled() && typeof overruled.receipt === 'string' && overruled.receipt === 'Memory stays on.\nThe project\'s settings (.mercury/settings.json) set memory.enabled to true, and they outrank yours.\nYour own setting now reads off and holds where nothing outranks it.', `${j(rawUser().memory)} · ${String(overruled.receipt)}`, FIX_WORDS)
+  check('with the project\'s settings setting memory.enabled true, /memory off writes nothing: your settings file is byte for byte what it was, memory stays on, and the two-line receipt names the project\'s settings', ownUntouched() && isMnemeEnabled() && overruled.receipt === 'Memory stays on.\nThe project\'s settings (.mercury/settings.json) set memory.enabled to true, and they outrank yours.', `${j(rawUser().memory)} · ${String(overruled.receipt)}`, FIX_OUTRANKED)
+  const undone = await say('on')
+  check('…and /memory on after it says memory is already on, your settings file still byte for byte as before both', undone.receipt === 'Memory is already on.' && ownUntouched() && isMnemeEnabled(), `${j(rawUser().memory)} · ${String(undone.receipt)}`, FIX_OUTRANKED)
   rmSync(PROJECT_FILE)
   writeFileSync(LOCAL_FILE, `${JSON.stringify({ memory: { enabled: false } })}\n`)
   resetSettingsCache()
   const localOverruled = await say('on')
   console.log(shown(localOverruled.receipt))
-  check('with the project\'s local settings setting it false, /memory on lands, memory stays off, and the receipt names them and says what your own setting now reads', rawUser().memory?.enabled === true && !isMnemeEnabled() && typeof localOverruled.receipt === 'string' && localOverruled.receipt === 'Memory stays off.\nThe project\'s local settings (.mercury/settings.local.json) set memory.enabled to false, and they outrank yours.\nYour own setting now reads on and holds where nothing outranks it.', `${j(rawUser().memory)} · ${String(localOverruled.receipt)}`, FIX_WORDS)
+  check('with the project\'s local settings setting it false, /memory on writes nothing, memory stays off, and the two-line receipt names them', ownUntouched() && !isMnemeEnabled() && localOverruled.receipt === 'Memory stays off.\nThe project\'s local settings (.mercury/settings.local.json) set memory.enabled to false, and they outrank yours.', `${j(rawUser().memory)} · ${String(localOverruled.receipt)}`, FIX_OUTRANKED)
+  const localUndone = await say('off')
+  check('…and /memory off after it says memory is already off, your settings file as before both', localUndone.receipt === 'Memory is already off.' && ownUntouched(), `${j(rawUser().memory)} · ${String(localUndone.receipt)}`, FIX_OUTRANKED)
   const overruledRetain = await retain('the kestrel box sits in rack two')
   check('a memory tool called while a project setting keeps memory off names what decides and offers no /memory on', typeof overruledRetain.refused === 'string' && /memory is off/i.test(overruledRetain.refused) && overruledRetain.refused.includes('the project\'s local settings') && !overruledRetain.refused.includes('/memory on'), j(overruledRetain), FIX_TOOLS)
   const centreOverruled = (await buildCentreRows('overview', ''))[0]?.overview
@@ -373,9 +380,9 @@ try {
   process.env.MERCURY_BARE = '1'
   const lean = await say('on')
   console.log(shown(lean.receipt))
-  check('in a session started with --lean, /memory on lands in the user settings, says memory stays off, names --lean and never the environment variable, and says what your own setting now reads', !isMnemeEnabled() && rawUser().memory?.enabled === true && lean.receipt === 'Memory stays off.\nThis session was started with --lean, which runs without memory.\nYour own setting now reads on and holds where nothing outranks it.', String(lean.receipt), FIX_WORDS)
+  check('in a session started with --lean, /memory on writes nothing, says memory stays off and names --lean, never the environment variable', ownUntouched() && !isMnemeEnabled() && lean.receipt === 'Memory stays off.\nThis session was started with --lean, which runs without memory.', String(lean.receipt), FIX_OUTRANKED)
   const leanOff = await say('off')
-  check('…and /memory off there says it is already off', leanOff.receipt === 'Memory is already off.', String(leanOff.receipt), FIX_WORDS)
+  check('…and /memory off there says it is already off, your settings file as it was', leanOff.receipt === 'Memory is already off.' && ownUntouched(), String(leanOff.receipt), FIX_OUTRANKED)
   delete process.env.MERCURY_BARE
   resetSettingsCache()
   const kept = readFileSync(USER_FILE, 'utf8')
@@ -484,15 +491,29 @@ try {
   section('row 7 · the /config row: it writes, it shows what is in force, escape undoes it')
   const React = await import('react')
   const { Box } = await import('../../src/screen/themedRenderer.ts')
-  const { AppStateProvider } = await import('../../src/screen/app-state/AppState.tsx')
+  const { AppStateProvider, useAppStateStore } = await import('../../src/screen/app-state/AppState.tsx')
   const { ThemeProvider } = await import('../../src/screen/theme/ThemeProvider.tsx')
   const { SettingsPopupSlot } = await import('../../src/screen/overlays/SettingsPopupSlot.tsx')
   const { configPopupRequest } = await import('../../src/commands/config/config.tsx')
   const { CONFIG_POPUP_HINT, CONFIG_ROW_MARK } = await import('../../src/screen/settings/Config.tsx')
   const COLS = 178
   const ROWS = 51
+  let notices: string[] = []
+  function NoticeTap(): null {
+    const appState = useAppStateStore()
+    React.useLayoutEffect(() => {
+      const read = (): void => {
+        const held = appState.getState().notifications as { current?: { text: string } | null; queue?: Array<{ text: string }> } | undefined
+        for (const notice of [...(held?.current ? [held.current] : []), ...(held?.queue ?? [])]) if (!notices.includes(notice.text)) notices.push(notice.text)
+      }
+      read()
+      return appState.subscribe(read)
+    }, [appState])
+    return null
+  }
   const openConfig = async (): Promise<Mounted> => {
-    const element = React.createElement(AppStateProvider as never, {}, React.createElement(ThemeProvider as never, {}, React.createElement(Box, { flexDirection: 'column', width: COLS, height: ROWS }, React.createElement(SettingsPopupSlot, { overlay: true }))))
+    notices = []
+    const element = React.createElement(AppStateProvider as never, {}, React.createElement(NoticeTap), React.createElement(ThemeProvider as never, {}, React.createElement(Box, { flexDirection: 'column', width: COLS, height: ROWS }, React.createElement(SettingsPopupSlot, { overlay: true }))))
     const mounted = await mountOffscreen(element, COLS, ROWS)
     popupStore.openSettingsPopup(configPopupRequest({ messages: [], options: {} } as never))
     await waitFor(() => mounted.screen().includes(CONFIG_POPUP_HINT), 4000)
@@ -529,11 +550,46 @@ try {
   {
     writeFileSync(PROJECT_FILE, `${JSON.stringify({ memory: { enabled: true } })}\n`)
     resetSettingsCache()
+    const own = readFileSync(USER_FILE, 'utf8')
+    const untouched = (): boolean => readFileSync(USER_FILE, 'utf8') === own
     const mounted = await openConfig()
     mounted.push(KEY.right)
     await settle(200)
-    check('with the project\'s settings setting it true, the row still reads on after → (what is in force) and names what decides', rawUser().memory?.enabled === false && isMnemeEnabled() && rowOf(mounted).endsWith(' on') && /the project's settings/.test(mounted.screen().replace(/\s+/g, ' ')), `${j(rawUser().memory)} · ${rowOf(mounted)}`, FIX_ROW)
+    check('with the project\'s settings setting it true, → writes nothing: your settings file is byte for byte what it was, the row still reads on and names what decides', untouched() && isMnemeEnabled() && rowOf(mounted).endsWith(' on') && /the project's settings/.test(mounted.screen().replace(/\s+/g, ' ')), `${j(rawUser().memory)} · ${rowOf(mounted)}`, FIX_OUTRANKED)
+    mounted.push(KEY.esc)
+    await settle(200)
+    check('escape then has nothing to undo: your settings file is as it was', untouched(), j(rawUser().memory), FIX_OUTRANKED)
     await closeConfig(mounted)
+    const saved = await openConfig()
+    saved.push(KEY.right)
+    await settle(200)
+    saved.push(KEY.enter)
+    await waitFor(() => !popupStore.isSettingsPopupOpen(), 4000)
+    await settle(200)
+    check('saving closes on the overruled receipt, its two lines, with your settings file still as it was', notices.includes('Memory stays on.\nThe project\'s settings (.mercury/settings.json) set memory.enabled to true, and they outrank yours.') && untouched(), j(notices), FIX_OUTRANKED)
+    await closeConfig(saved)
+
+    const { InstructionFileSelector } = await import('../../src/screen/memory/InstructionFileSelector.tsx')
+    const { KeybindingSetup } = await import('../../src/screen/keys/KeybindingProviderSetup.tsx')
+    const { Text } = await import('../../src/screen/themedRenderer.ts')
+    const picker = await mountOffscreen(
+      React.createElement(AppStateProvider as never, {}, React.createElement(ThemeProvider as never, {}, React.createElement(KeybindingSetup as never, {}, React.createElement(Box, { flexDirection: 'column', width: 100, height: 32 }, React.createElement(React.Suspense, { fallback: React.createElement(Text, {}, 'loading') }, React.createElement(InstructionFileSelector, { onSelect: () => {}, onCancel: () => {} })))))),
+      100,
+      32,
+    )
+    const painted = await waitFor(() => picker.screen().includes('Memory: on'), 4000)
+    await settle(200)
+    picker.push(KEY.up)
+    const focused = await waitFor(() => {
+      const y = picker.lines().findIndex(line => line.includes('Memory: '))
+      const x = y < 0 ? -1 : picker.lines()[y]!.indexOf('Memory: ')
+      return x >= 0 && picker.styleAt(x, y)?.inverse === true
+    }, 3000)
+    picker.push(KEY.enter)
+    await settle(400)
+    check('the /memory files row under the same project setting: it paints on, takes focus, and Enter writes nothing; your settings file is as it was and the row keeps what is in force', painted && focused && untouched() && isMnemeEnabled() && picker.screen().includes('Memory: on'), `${j({ painted, focused })} · ${j(rawUser().memory)}`, FIX_OUTRANKED)
+    picker.unmount()
+    await settle(40)
     rmSync(PROJECT_FILE)
     resetSettingsCache()
   }
