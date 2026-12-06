@@ -91,6 +91,8 @@ const manyReads = { now: 0, most: 0 }
 const MANY_HEADER_MS = 120
 const hubRepos: Record<string, [string, Buffer][]> = { [hubRepo]: diskFiles, [draftRepo]: [...qwenFiles, draftHeadFile], [twinRepo]: twinFiles, [manyRepo]: manyFiles }
 const hubRevision = 'c'.repeat(40)
+const hubSaid = JSON.parse(readFileSync(join(import.meta.dir, 'fixtures', 'hub-search-2026-12-06.json'), 'utf8')) as Record<string, { id: string; downloads: number; pipeline_tag?: string }[]>
+const hubSaidName = 'Qwen3.5-2B'
 const hubHits: string[] = []
 const hubHold: { on: boolean; release?: () => void } = { on: false }
 const weightsAsked = (): string[] => hubHits.filter(hit => hit.includes('/resolve/'))
@@ -100,6 +102,11 @@ const hub = createServer((req, res) => {
   const json = (data: unknown): void => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(data)) }
   if (url.pathname === '/api/models' && url.searchParams.get('search') === twinName) return json([twinRepo, twinOther].map((id, at) => ({ id, downloads: 100 - at, pipeline_tag: 'text-generation', tags: ['gguf'], siblings: twinFiles.map(([path]) => ({ rfilename: path })) })))
   if (url.pathname === '/api/models' && url.searchParams.get('search') === hubNoneName) return json([])
+  if (url.pathname === '/api/models' && url.searchParams.get('search') === hubSaidName && url.searchParams.get('pipeline_tag') === 'text-generation') return json(hubSaid['pipeline_tag=text-generation'])
+  if (url.pathname === '/api/models' && url.searchParams.get('pipeline_tag') === null && url.searchParams.get('filter') === 'gguf') {
+    const said = url.searchParams.get('search') === hubSaidName ? hubSaid['filter=gguf'] : url.searchParams.get('search') === 'whisper' ? hubSaid['whisper filter=gguf'] : undefined
+    if (said !== undefined) return json(said)
+  }
   for (const [repo, files] of Object.entries(hubRepos)) {
     if (url.pathname === '/api/models/' + repo && repo === twinRepo && hubHold.on) { hubHold.release = () => json({ sha: hubRevision }); return }
     if (url.pathname === '/api/models/' + repo) return json({ sha: hubRevision })
@@ -1087,6 +1094,26 @@ try {
         m.push(KEY.esc)
         expect(await waitFor(() => !drawn(m).some(line => line.startsWith('/ ' + twinRepo)) && m.screen().includes('BANK ·'), 5_000) && popup.settingsPopupRequest() !== null, `after esc: ${drawn(m).slice(1, 6).join(' | ')}`)
       } finally { await closeScreen(m) }
+    })
+    await point(`49 · ${hubSaidName} typed as a name lists the hub's most downloaded GGUF repositories of that name whatever pipeline tag they carry, as the hub answered on 2026-12-06: ${hubSaid['filter=gguf']![0]!.id} and ${hubSaid['filter=gguf']![1]!.id} first; and a name of speech models lists none of them`, 'the query searchSetupHub (src/models/local-setup/setupList.ts) hands searchHuggingFace (src/models/hosting/hfRecipes.ts), and the pipelines it keeps', async () => {
+      const { readSetupMachine, searchSetupHub } = await import('../../src/models/local-setup/setupList.ts')
+      const io = seam(await free())
+      const machine = await readSetupMachine(io as never)
+      const chat = hubSaid['filter=gguf']!
+      const m = await screenAt(120, 40)
+      try {
+        const heading = `${chat.length} repositories for "${hubSaidName}"`
+        const top = chat.slice(0, 2).map(row => row.id.slice(0, 22))
+        m.push(hubSaidName)
+        await waitFor(() => unlisted(m, heading, top) === '', 10_000)
+        expect(unlisted(m, heading, top) === '', unlisted(m, heading, top))
+      } finally { await closeScreen(m) }
+      const named = await searchSetupHub(hubSaidName, machine, io as never)
+      expect(named.rows.map(row => row.name).join(' ') === chat.map(row => row.id).join(' '), `the search answers "${named.heading.status}" over ${named.rows.map(row => row.name).join(' ')}`)
+      const speech = hubSaid['whisper filter=gguf']!
+      const untagged = speech.filter(row => row.pipeline_tag === undefined).map(row => row.id)
+      const whisper = await searchSetupHub('whisper', machine, io as never)
+      expect(untagged.length === 2 && speech.length === 20 && whisper.rows.map(row => row.name).join(' ') === untagged.join(' '), `of the hub's ${speech.length} GGUF repositories for "whisper", ${speech.length - untagged.length} tagged as speech, the search lists: ${whisper.rows.map(row => row.name).join(' ')} under "${whisper.heading.status}"`)
     })
     await point(`48 · while the hub's answer to a search is out the HUGGING FACE heading reads "reading…" over the search row, and the repositories the name search found are off the list: ↵ on ${twinRepo} with the hub held, then its two files when the hub answers`, 'onFilter in SetupList (src/commands/localsetup/SetupList.tsx) draws the hub group as being read from the moment it asks', async () => {
       const m = await screenAt(120, 40)

@@ -1,0 +1,1141 @@
+{
+ "read": "2026-12-06",
+ "query": {
+  "search": "Qwen3.5-2B"
+ },
+ "pipeline_tag=text-generation": [
+  {
+   "id": "Xylolabs/Qwen3.5-2B-GGUF",
+   "downloads": 23688,
+   "gated": false,
+   "private": false,
+   "library_name": "gguf",
+   "pipeline_tag": "text-generation",
+   "tags": [
+    "gguf",
+    "text-generation"
+   ],
+   "siblings": [
+    {
+     "rfilename": "Qwen3.5-2B-BF16.gguf"
+    },
+    {
+     "rfilename": "Qwen3.5-2B-IQ2_M.gguf"
+    }
+   ]
+  },
+  {
+   "id": "Jackrong/Qwen3.5-2B-Claude-4.6-Opus-Reasoning-Distilled-GGUF",
+   "downloads": 20392,
+   "gated": false,
+   "private": false,
+   "pipeline_tag": "text-generation",
+   "tags": [
+    "gguf",
+    "text-generation"
+   ],
+   "siblings": [
+    {
+     "rfilename": "Qwen3.5-2B.Q3_K_M.gguf"
+    },
+    {
+     "rfilename": "Qwen3.5-2B.Q4_K_M.gguf"
+    }
+   ]
+  },
+  {
+   "id": "reaperdoesntknow/Qwen3.5-2B-CyberSec-GGUF",
+   "downloads": 11617,
+   "gated": false,
+   "private": false,
+   "library_name": "gguf",
+   "pipeline_tag": "text-generation",
+   "tags": [
+    "gguf",
+    "text-generation"
+   ],
+   "siblings": [
+    {
+     "rfilename": "Qwen3.5-2B.BF16-mmproj.gguf"
+    },
+    {
+     "rfilename": "Qwen3.5-2B.BF16.gguf"
+    }
+   ]
+  },
+  {
+   "id": "litert-community/Qwen3.5-2B",
+   "downloads": 9549,
+   "gated": false,
+   "private": false,
+   "library_name": "litert-lm",
+   "pipeline_tag": "text-generation",
+   "tags": [
+    "text-generation"
+   ],
+   "siblings": [
+    {
+     "rfilename": ".gitattributes"
+    }
+   ]
+  },
+  {
+   "id": "bayliner1980/Qwen3.5-2B-MoE-A1.3B-GGUF",
+   "downloads": 6950,
+   "gated": false,
+   "private": false,
+   "pipeline_tag": "text-generation",
+   "tags": [
+    "gguf",
+    "text-generation"
+   ],
+   "siblings": [
+    {
+     "rfilename": "Qwen35-2B-MoE-A1.3B-Q4_K_M.gguf"
+    },
+    {
+     "rfilename": "Qwen35-2B-MoE-A1.3B-bf16.gguf"
+    }
+   ]
+  },
+  {
+   "id": "saidutta69/Qwen3.5-2B-heretic",
+   "downloads": 5998,
+   "gated": false,
+   "private": false,
+   "pipeline_tag": "text-generation",
+   "tags": [
+    "gguf",
+    "text-generation"
+   ],
+   "siblings": [
+    {
+     "rfilename": "Qwen3.5-2B-heretic-F16.gguf"
+    },
+    {
+     "rfilename": "Qwen3.5-2B-heretic-IQ3_S.gguf"
+    }
+   ]
+  },
+  {
+   "id": "devvexus/Qwen3.5-2B-MS",
+   "downloads": 5355,
+   "gated": false,
+   "private": false,
+   "pipeline_tag": "text-generation",
+   "tags": [
+    "gguf",
+    "text-generation"
+   ],
+   "siblings": [
+    {
+     "rfilename": "MS2.7/Qwen3.5-2B-MS2.7.gguf"
+    },
+    {
+     "rfilename": "MS3.5/Qwen3.5-2B-MS3.5.gguf"
+    }
+   ]
+  },
+  {
+   "id": "AlioLeuchtmann/qwen-3.5-sql-27B-Distill-2B",
+   "downloads": 4624,
+   "gated": false,
+   "private": false,
+   "pipeline_tag": "text-generation",
+   "tags": [
+    "text-generation"
+   ],
+   "siblings": [
+    {
+     "rfilename": ".gitattributes"
+    }
+   ]
+  },
+  {
+   "id": "tvall43/Qwen3.5-2B-heretic-QSA-experiments",
+   "downloads": 2902,
+   "gated": false,
+   "private": false,
+   "library_name": "pytorch",
+   "pipeline_tag": "text-generation",
+   "tags": [
+    "gguf",
+    "text-generation"
+   ],
+   "siblings": [
+    {
+     "rfilename": "gguf/qwen35-2b-heretic-qsa-32kopencode-g125-q8_0.gguf"
+    },
+    {
+     "rfilename": "gguf/qwen35-2b-heretic-qsa-phase2-16k-q8_0.gguf"
+    }
+   ]
+  },
+  {
+   "id": "SoftMaxRD/Qwen3.5-2B-Kurdish-Sorani",
+   "downloads": 2507,
+   "gated": false,
+   "private": false,
+   "library_name": "transformers",
+   "pipeline_tag": "text-generation",
+   "tags": [
+    "gguf",
+    "text-generation"
+   ],
+   "siblings": [
+    {
+     "rfilename": "gguf/qwen3.5-2b-sorani-imatrix.gguf"
+    },
+    {
+     "rfilename": "gguf/qwen3.5-2b-sorani-q4_k_m.gguf"
+    }
+   ]
+  },
+  {
+   "id": "arjhinety/OpenGrad-Qwen3.5-2B-M1-DPO-CanonicalV2-Final-v2-GGUF",
+   "downloads": 2218,
+   "gated": false,
+   "private": false,
+   "library_name": "gguf",
+   "pipeline_tag": "text-generation",
+   "tags": [
+    "gguf",
+    "text-generation"
+   ],
+   "siblings": [
+    {
+     "rfilename": "m1-v2-IQ3_M.gguf"
+    },
+    {
+     "rfilename": "m1-v2-IQ4_XS.gguf"
+    }
+   ]
+  },
+  {
+   "id": "reaperdoesntknow/Qwen3.5-2B-CyberSec",
+   "downloads": 2196,
+   "gated": false,
+   "private": false,
+   "library_name": "transformers",
+   "pipeline_tag": "text-generation",
+   "tags": [
+    "text-generation"
+   ],
+   "siblings": [
+    {
+     "rfilename": ".gitattributes"
+    }
+   ]
+  },
+  {
+   "id": "reaperdoesntknow/Qwen3.5-2B-Opus-Distil",
+   "downloads": 2110,
+   "gated": false,
+   "private": false,
+   "library_name": "transformers",
+   "pipeline_tag": "text-generation",
+   "tags": [
+    "text-generation"
+   ],
+   "siblings": [
+    {
+     "rfilename": ".gitattributes"
+    }
+   ]
+  },
+  {
+   "id": "luvette/Qwen3.5-2B-MoE-A1.3B-abliterated-GGUF",
+   "downloads": 1789,
+   "gated": false,
+   "private": false,
+   "library_name": "gguf",
+   "pipeline_tag": "text-generation",
+   "tags": [
+    "gguf",
+    "text-generation"
+   ],
+   "siblings": [
+    {
+     "rfilename": "Qwen3.5-2B-MoE-A1.3B-abliterated-Q4_K_M.gguf"
+    },
+    {
+     "rfilename": "Qwen3.5-2B-MoE-A1.3B-abliterated-bf16.gguf"
+    }
+   ]
+  },
+  {
+   "id": "AkiMizuki/Qwen3.5-2B-Uncensored-Zero-Refusal-GGUF",
+   "downloads": 1771,
+   "gated": false,
+   "private": false,
+   "library_name": "transformers",
+   "pipeline_tag": "text-generation",
+   "tags": [
+    "gguf",
+    "text-generation"
+   ],
+   "siblings": [
+    {
+     "rfilename": "Qwen3.5-2B-Uncensored-Zero-Refusal-F16.gguf"
+    },
+    {
+     "rfilename": "Qwen3.5-2B-Uncensored-Zero-Refusal-Q4_K_M.gguf"
+    }
+   ]
+  },
+  {
+   "id": "AaryanK/Qwen3.5-2B-GGUF",
+   "downloads": 1707,
+   "gated": false,
+   "private": false,
+   "library_name": "gguf",
+   "pipeline_tag": "text-generation",
+   "tags": [
+    "gguf",
+    "text-generation"
+   ],
+   "siblings": [
+    {
+     "rfilename": "Qwen3.5-2B.fp16.gguf"
+    },
+    {
+     "rfilename": "Qwen3.5-2B.q2_k.gguf"
+    }
+   ]
+  },
+  {
+   "id": "DreamFast/Qwen3.5-2B-Uncensored-HauhauCS-Aggressive-Safetensor-Benchmark",
+   "downloads": 1586,
+   "gated": false,
+   "private": false,
+   "library_name": "transformers",
+   "pipeline_tag": "text-generation",
+   "tags": [
+    "text-generation"
+   ],
+   "siblings": [
+    {
+     "rfilename": ".gitattributes"
+    }
+   ]
+  },
+  {
+   "id": "staccs/Qwen3.5-2B-qwencoin",
+   "downloads": 1501,
+   "gated": false,
+   "private": false,
+   "library_name": "transformers",
+   "pipeline_tag": "text-generation",
+   "tags": [
+    "text-generation"
+   ],
+   "siblings": [
+    {
+     "rfilename": ".gitattributes"
+    }
+   ]
+  },
+  {
+   "id": "jstarks/Qwen3.5-2B-Weight-Space-Programming",
+   "downloads": 1468,
+   "gated": false,
+   "private": false,
+   "library_name": "transformers",
+   "pipeline_tag": "text-generation",
+   "tags": [
+    "gguf",
+    "text-generation"
+   ],
+   "siblings": [
+    {
+     "rfilename": "Qwen3.5-2B-Q4_K_M.gguf"
+    },
+    {
+     "rfilename": "adapters/wsp_s1_think.gguf"
+    }
+   ]
+  },
+  {
+   "id": "AI45Research/AgentDoG-Jev-FG-Qwen3.5-2B",
+   "downloads": 1264,
+   "gated": false,
+   "private": false,
+   "library_name": "transformers",
+   "pipeline_tag": "text-generation",
+   "tags": [
+    "text-generation"
+   ],
+   "siblings": [
+    {
+     "rfilename": ".gitattributes"
+    }
+   ]
+  }
+ ],
+ "filter=gguf": [
+  {
+   "id": "turintech/Qwen3.5-2B-Artemis-GGUF",
+   "downloads": 1030106,
+   "gated": false,
+   "private": false,
+   "library_name": "gguf",
+   "pipeline_tag": "image-text-to-text",
+   "tags": [
+    "gguf",
+    "image-text-to-text"
+   ],
+   "siblings": [
+    {
+     "rfilename": "Qwen3.5-2B-Artemis-Q4_K_M.gguf"
+    },
+    {
+     "rfilename": "Qwen3.5-2B-Artemis-Q5_K_M.gguf"
+    }
+   ]
+  },
+  {
+   "id": "unsloth/Qwen3.5-2B-GGUF",
+   "downloads": 716555,
+   "gated": false,
+   "private": false,
+   "library_name": "transformers",
+   "pipeline_tag": "image-text-to-text",
+   "tags": [
+    "gguf",
+    "image-text-to-text"
+   ],
+   "siblings": [
+    {
+     "rfilename": "Qwen3.5-2B-BF16.gguf"
+    },
+    {
+     "rfilename": "Qwen3.5-2B-IQ4_NL.gguf"
+    }
+   ]
+  },
+  {
+   "id": "HauhauCS/Qwen3.5-2B-Uncensored-HauhauCS-Aggressive",
+   "downloads": 96527,
+   "gated": false,
+   "private": false,
+   "tags": [
+    "gguf"
+   ],
+   "siblings": [
+    {
+     "rfilename": "Qwen3.5-2B-Uncensored-HauhauCS-Aggressive-BF16.gguf"
+    },
+    {
+     "rfilename": "Qwen3.5-2B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf"
+    }
+   ]
+  },
+  {
+   "id": "lmstudio-community/Qwen3.5-2B-GGUF",
+   "downloads": 74990,
+   "gated": false,
+   "private": false,
+   "tags": [
+    "gguf"
+   ],
+   "siblings": [
+    {
+     "rfilename": "Qwen3.5-2B-Q4_K_M.gguf"
+    },
+    {
+     "rfilename": "Qwen3.5-2B-Q6_K.gguf"
+    }
+   ]
+  },
+  {
+   "id": "bartowski/Qwen_Qwen3.5-2B-GGUF",
+   "downloads": 69086,
+   "gated": false,
+   "private": false,
+   "pipeline_tag": "image-text-to-text",
+   "tags": [
+    "gguf",
+    "image-text-to-text"
+   ],
+   "siblings": [
+    {
+     "rfilename": "Qwen_Qwen3.5-2B-IQ2_M.gguf"
+    },
+    {
+     "rfilename": "Qwen_Qwen3.5-2B-IQ3_M.gguf"
+    }
+   ]
+  },
+  {
+   "id": "mradermacher/Huihui-Qwen3.5-2B-abliterated-GGUF",
+   "downloads": 47549,
+   "gated": false,
+   "private": false,
+   "library_name": "transformers",
+   "tags": [
+    "gguf"
+   ],
+   "siblings": [
+    {
+     "rfilename": "Huihui-Qwen3.5-2B-abliterated.IQ4_XS.gguf"
+    },
+    {
+     "rfilename": "Huihui-Qwen3.5-2B-abliterated.Q2_K.gguf"
+    }
+   ]
+  },
+  {
+   "id": "gguf/Qwen3.5-2B-GGUF",
+   "downloads": 30522,
+   "gated": false,
+   "private": false,
+   "tags": [
+    "gguf"
+   ],
+   "siblings": [
+    {
+     "rfilename": "mmproj-qwen3.5-2b-F16.gguf"
+    },
+    {
+     "rfilename": "qwen3.5-2b-Q2_K.gguf"
+    }
+   ]
+  },
+  {
+   "id": "Xylolabs/Qwen3.5-2B-GGUF",
+   "downloads": 23688,
+   "gated": false,
+   "private": false,
+   "library_name": "gguf",
+   "pipeline_tag": "text-generation",
+   "tags": [
+    "gguf",
+    "text-generation"
+   ],
+   "siblings": [
+    {
+     "rfilename": "Qwen3.5-2B-BF16.gguf"
+    },
+    {
+     "rfilename": "Qwen3.5-2B-IQ2_M.gguf"
+    }
+   ]
+  },
+  {
+   "id": "unsloth/Qwen3.5-2B-MTP-GGUF",
+   "downloads": 21868,
+   "gated": false,
+   "private": false,
+   "library_name": "transformers",
+   "pipeline_tag": "image-text-to-text",
+   "tags": [
+    "gguf",
+    "image-text-to-text"
+   ],
+   "siblings": [
+    {
+     "rfilename": "Qwen3.5-2B-BF16.gguf"
+    },
+    {
+     "rfilename": "Qwen3.5-2B-IQ4_NL.gguf"
+    }
+   ]
+  },
+  {
+   "id": "Jackrong/Qwen3.5-2B-Claude-4.6-Opus-Reasoning-Distilled-GGUF",
+   "downloads": 20392,
+   "gated": false,
+   "private": false,
+   "pipeline_tag": "text-generation",
+   "tags": [
+    "gguf",
+    "text-generation"
+   ],
+   "siblings": [
+    {
+     "rfilename": "Qwen3.5-2B.Q3_K_M.gguf"
+    },
+    {
+     "rfilename": "Qwen3.5-2B.Q4_K_M.gguf"
+    }
+   ]
+  },
+  {
+   "id": "weareapexcreators/Qwen3.5-2B-MTP-LocalAI",
+   "downloads": 18974,
+   "gated": false,
+   "private": false,
+   "tags": [
+    "gguf"
+   ],
+   "siblings": [
+    {
+     "rfilename": "Qwen3.5-2B-Q4_K_M.gguf"
+    },
+    {
+     "rfilename": "Qwen3.5-2B-Q5_K_M.gguf"
+    }
+   ]
+  },
+  {
+   "id": "mradermacher/Qwen3.5-2B-Claude-4.6-OS-Auto-Variable-HERETIC-UNCENSORED-THINKING-GGUF",
+   "downloads": 18859,
+   "gated": false,
+   "private": false,
+   "library_name": "transformers",
+   "tags": [
+    "gguf"
+   ],
+   "siblings": [
+    {
+     "rfilename": "Qwen3.5-2B-Claude-4.6-OS-Auto-Variable-HERETIC-UNCENSORED-THINKING.IQ4_XS.gguf"
+    },
+    {
+     "rfilename": "Qwen3.5-2B-Claude-4.6-OS-Auto-Variable-HERETIC-UNCENSORED-THINKING.Q2_K.gguf"
+    }
+   ]
+  },
+  {
+   "id": "reaperdoesntknow/Qwen3.5-2B-CyberSec-GGUF",
+   "downloads": 11617,
+   "gated": false,
+   "private": false,
+   "library_name": "gguf",
+   "pipeline_tag": "text-generation",
+   "tags": [
+    "gguf",
+    "text-generation"
+   ],
+   "siblings": [
+    {
+     "rfilename": "Qwen3.5-2B.BF16-mmproj.gguf"
+    },
+    {
+     "rfilename": "Qwen3.5-2B.BF16.gguf"
+    }
+   ]
+  },
+  {
+   "id": "mradermacher/Qwen3.5-2B-EmperoAI-Qwen3.8-Distill-Heretic-Abliterated-GGUF",
+   "downloads": 7576,
+   "gated": false,
+   "private": false,
+   "library_name": "transformers",
+   "tags": [
+    "gguf"
+   ],
+   "siblings": [
+    {
+     "rfilename": "Qwen3.5-2B-EmperoAI-Qwen3.8-Distill-Heretic-Abliterated.IQ4_XS.gguf"
+    },
+    {
+     "rfilename": "Qwen3.5-2B-EmperoAI-Qwen3.8-Distill-Heretic-Abliterated.Q2_K.gguf"
+    }
+   ]
+  },
+  {
+   "id": "mradermacher/Qwen3.5-2B-Uncensored-Abliterix-SOM-i1-GGUF",
+   "downloads": 7541,
+   "gated": false,
+   "private": false,
+   "library_name": "transformers",
+   "tags": [
+    "gguf"
+   ],
+   "siblings": [
+    {
+     "rfilename": "Qwen3.5-2B-Uncensored-Abliterix-SOM.i1-IQ1_M.gguf"
+    },
+    {
+     "rfilename": "Qwen3.5-2B-Uncensored-Abliterix-SOM.i1-IQ1_S.gguf"
+    }
+   ]
+  },
+  {
+   "id": "mradermacher/Qwen3.5-2B-MoE-A1.3B-abliterated-i1-GGUF",
+   "downloads": 7218,
+   "gated": false,
+   "private": false,
+   "library_name": "transformers",
+   "tags": [
+    "gguf"
+   ],
+   "siblings": [
+    {
+     "rfilename": "Qwen3.5-2B-MoE-A1.3B-abliterated.i1-IQ1_M.gguf"
+    },
+    {
+     "rfilename": "Qwen3.5-2B-MoE-A1.3B-abliterated.i1-IQ1_S.gguf"
+    }
+   ]
+  },
+  {
+   "id": "mradermacher/vox-mens-qwen3.5-2b-i1-GGUF",
+   "downloads": 6998,
+   "gated": false,
+   "private": false,
+   "library_name": "transformers",
+   "tags": [
+    "gguf"
+   ],
+   "siblings": [
+    {
+     "rfilename": "vox-mens-qwen3.5-2b.i1-IQ1_M.gguf"
+    },
+    {
+     "rfilename": "vox-mens-qwen3.5-2b.i1-IQ1_S.gguf"
+    }
+   ]
+  },
+  {
+   "id": "bayliner1980/Qwen3.5-2B-MoE-A1.3B-GGUF",
+   "downloads": 6950,
+   "gated": false,
+   "private": false,
+   "pipeline_tag": "text-generation",
+   "tags": [
+    "gguf",
+    "text-generation"
+   ],
+   "siblings": [
+    {
+     "rfilename": "Qwen35-2B-MoE-A1.3B-Q4_K_M.gguf"
+    },
+    {
+     "rfilename": "Qwen35-2B-MoE-A1.3B-bf16.gguf"
+    }
+   ]
+  },
+  {
+   "id": "mradermacher/Huihui-Qwen3.5-2B-abliterated-i1-GGUF",
+   "downloads": 6169,
+   "gated": false,
+   "private": false,
+   "library_name": "transformers",
+   "tags": [
+    "gguf"
+   ],
+   "siblings": [
+    {
+     "rfilename": "Huihui-Qwen3.5-2B-abliterated.i1-IQ1_M.gguf"
+    },
+    {
+     "rfilename": "Huihui-Qwen3.5-2B-abliterated.i1-IQ1_S.gguf"
+    }
+   ]
+  },
+  {
+   "id": "mradermacher/Qwen3.5-2B-MultiDistill-Megamix-6xMerge-UNCENSORED-heretic-i1-GGUF",
+   "downloads": 6147,
+   "gated": false,
+   "private": false,
+   "library_name": "transformers",
+   "pipeline_tag": "image-text-to-text",
+   "tags": [
+    "gguf",
+    "image-text-to-text"
+   ],
+   "siblings": [
+    {
+     "rfilename": "Qwen3.5-2B-MultiDistill-Megamix-6xMerge-UNCENSORED-heretic.i1-IQ3_M.gguf"
+    },
+    {
+     "rfilename": "Qwen3.5-2B-MultiDistill-Megamix-6xMerge-UNCENSORED-heretic.i1-IQ3_S.gguf"
+    }
+   ]
+  }
+ ],
+ "whisper filter=gguf": [
+  {
+   "id": "handy-computer/whisper-large-v3-gguf",
+   "downloads": 1225288,
+   "gated": false,
+   "private": false,
+   "library_name": "transcribe.cpp",
+   "pipeline_tag": "automatic-speech-recognition",
+   "tags": [
+    "gguf",
+    "automatic-speech-recognition"
+   ],
+   "siblings": [
+    {
+     "rfilename": "whisper-large-v3-F16.gguf"
+    },
+    {
+     "rfilename": "whisper-large-v3-Q4_K_M.gguf"
+    }
+   ]
+  },
+  {
+   "id": "handy-computer/whisper-large-v3-turbo-gguf",
+   "downloads": 753624,
+   "gated": false,
+   "private": false,
+   "library_name": "transcribe.cpp",
+   "pipeline_tag": "automatic-speech-recognition",
+   "tags": [
+    "gguf",
+    "automatic-speech-recognition"
+   ],
+   "siblings": [
+    {
+     "rfilename": "whisper-large-v3-turbo-F16.gguf"
+    },
+    {
+     "rfilename": "whisper-large-v3-turbo-Q4_K_M.gguf"
+    }
+   ]
+  },
+  {
+   "id": "handy-computer/whisper-medium-gguf",
+   "downloads": 178759,
+   "gated": false,
+   "private": false,
+   "library_name": "transcribe.cpp",
+   "pipeline_tag": "automatic-speech-recognition",
+   "tags": [
+    "gguf",
+    "automatic-speech-recognition"
+   ],
+   "siblings": [
+    {
+     "rfilename": "whisper-medium-F16.gguf"
+    },
+    {
+     "rfilename": "whisper-medium-F32.gguf"
+    }
+   ]
+  },
+  {
+   "id": "handy-computer/whisper-small-gguf",
+   "downloads": 59430,
+   "gated": false,
+   "private": false,
+   "library_name": "transcribe.cpp",
+   "pipeline_tag": "automatic-speech-recognition",
+   "tags": [
+    "gguf",
+    "automatic-speech-recognition"
+   ],
+   "siblings": [
+    {
+     "rfilename": "whisper-small-F16.gguf"
+    },
+    {
+     "rfilename": "whisper-small-F32.gguf"
+    }
+   ]
+  },
+  {
+   "id": "handy-computer/whisper-large-v2-gguf",
+   "downloads": 10953,
+   "gated": false,
+   "private": false,
+   "library_name": "transcribe.cpp",
+   "pipeline_tag": "automatic-speech-recognition",
+   "tags": [
+    "gguf",
+    "automatic-speech-recognition"
+   ],
+   "siblings": [
+    {
+     "rfilename": "whisper-large-v2-F16.gguf"
+    },
+    {
+     "rfilename": "whisper-large-v2-F32.gguf"
+    }
+   ]
+  },
+  {
+   "id": "handy-computer/whisper-base-gguf",
+   "downloads": 10352,
+   "gated": false,
+   "private": false,
+   "library_name": "transcribe.cpp",
+   "pipeline_tag": "automatic-speech-recognition",
+   "tags": [
+    "gguf",
+    "automatic-speech-recognition"
+   ],
+   "siblings": [
+    {
+     "rfilename": "whisper-base-F16.gguf"
+    },
+    {
+     "rfilename": "whisper-base-F32.gguf"
+    }
+   ]
+  },
+  {
+   "id": "handy-computer/whisper-tiny-gguf",
+   "downloads": 8736,
+   "gated": false,
+   "private": false,
+   "library_name": "transcribe.cpp",
+   "pipeline_tag": "automatic-speech-recognition",
+   "tags": [
+    "gguf",
+    "automatic-speech-recognition"
+   ],
+   "siblings": [
+    {
+     "rfilename": "whisper-tiny-F16.gguf"
+    },
+    {
+     "rfilename": "whisper-tiny-F32.gguf"
+    }
+   ]
+  },
+  {
+   "id": "xkeyC/whisper-large-v3-turbo-gguf",
+   "downloads": 8584,
+   "gated": false,
+   "private": false,
+   "library_name": "transformers",
+   "pipeline_tag": "automatic-speech-recognition",
+   "tags": [
+    "gguf",
+    "automatic-speech-recognition"
+   ],
+   "siblings": [
+    {
+     "rfilename": "model_q4_1.gguf"
+    },
+    {
+     "rfilename": "model_q4_k.gguf"
+    }
+   ]
+  },
+  {
+   "id": "handy-computer/whisper-large-gguf",
+   "downloads": 6255,
+   "gated": false,
+   "private": false,
+   "library_name": "transcribe.cpp",
+   "pipeline_tag": "automatic-speech-recognition",
+   "tags": [
+    "gguf",
+    "automatic-speech-recognition"
+   ],
+   "siblings": [
+    {
+     "rfilename": "whisper-large-F16.gguf"
+    },
+    {
+     "rfilename": "whisper-large-F32.gguf"
+    }
+   ]
+  },
+  {
+   "id": "handy-computer/whisper-tiny.en-gguf",
+   "downloads": 5511,
+   "gated": false,
+   "private": false,
+   "library_name": "transcribe.cpp",
+   "pipeline_tag": "automatic-speech-recognition",
+   "tags": [
+    "gguf",
+    "automatic-speech-recognition"
+   ],
+   "siblings": [
+    {
+     "rfilename": "whisper-tiny.en-F16.gguf"
+    },
+    {
+     "rfilename": "whisper-tiny.en-F32.gguf"
+    }
+   ]
+  },
+  {
+   "id": "handy-computer/whisper-medium.en-gguf",
+   "downloads": 5403,
+   "gated": false,
+   "private": false,
+   "library_name": "transcribe.cpp",
+   "pipeline_tag": "automatic-speech-recognition",
+   "tags": [
+    "gguf",
+    "automatic-speech-recognition"
+   ],
+   "siblings": [
+    {
+     "rfilename": "whisper-medium.en-F16.gguf"
+    },
+    {
+     "rfilename": "whisper-medium.en-F32.gguf"
+    }
+   ]
+  },
+  {
+   "id": "FL33TW00D-HF/whisper-tiny",
+   "downloads": 5353,
+   "gated": false,
+   "private": false,
+   "library_name": "transformers",
+   "pipeline_tag": "automatic-speech-recognition",
+   "tags": [
+    "gguf",
+    "automatic-speech-recognition"
+   ],
+   "siblings": [
+    {
+     "rfilename": "tiny_f32.gguf"
+    },
+    {
+     "rfilename": "tiny_q4k.gguf"
+    }
+   ]
+  },
+  {
+   "id": "lmz/candle-whisper",
+   "downloads": 5151,
+   "gated": false,
+   "private": false,
+   "tags": [
+    "gguf"
+   ],
+   "siblings": [
+    {
+     "rfilename": "model-tiny-en-q40.gguf"
+    },
+    {
+     "rfilename": "model-tiny-en-q80.gguf"
+    }
+   ]
+  },
+  {
+   "id": "oxide-lab/whisper-large-v3-turbo-GGUF",
+   "downloads": 4890,
+   "gated": false,
+   "private": false,
+   "pipeline_tag": "automatic-speech-recognition",
+   "tags": [
+    "gguf",
+    "automatic-speech-recognition"
+   ],
+   "siblings": [
+    {
+     "rfilename": "whisper-large-v3-turbo-q4_0.gguf"
+    },
+    {
+     "rfilename": "whisper-large-v3-turbo-q4_1.gguf"
+    }
+   ]
+  },
+  {
+   "id": "handy-computer/whisper-small.en-gguf",
+   "downloads": 3714,
+   "gated": false,
+   "private": false,
+   "library_name": "transcribe.cpp",
+   "pipeline_tag": "automatic-speech-recognition",
+   "tags": [
+    "gguf",
+    "automatic-speech-recognition"
+   ],
+   "siblings": [
+    {
+     "rfilename": "whisper-small.en-F16.gguf"
+    },
+    {
+     "rfilename": "whisper-small.en-F32.gguf"
+    }
+   ]
+  },
+  {
+   "id": "mradermacher/whispernow-nemotron-bolt-e4b-i1-GGUF",
+   "downloads": 3581,
+   "gated": false,
+   "private": false,
+   "library_name": "transformers",
+   "tags": [
+    "gguf"
+   ],
+   "siblings": [
+    {
+     "rfilename": "whispernow-nemotron-bolt-e4b.i1-IQ1_M.gguf"
+    },
+    {
+     "rfilename": "whispernow-nemotron-bolt-e4b.i1-IQ1_S.gguf"
+    }
+   ]
+  },
+  {
+   "id": "handy-computer/whisper-base.en-gguf",
+   "downloads": 3570,
+   "gated": false,
+   "private": false,
+   "library_name": "transcribe.cpp",
+   "pipeline_tag": "automatic-speech-recognition",
+   "tags": [
+    "gguf",
+    "automatic-speech-recognition"
+   ],
+   "siblings": [
+    {
+     "rfilename": "whisper-base.en-F16.gguf"
+    },
+    {
+     "rfilename": "whisper-base.en-F32.gguf"
+    }
+   ]
+  },
+  {
+   "id": "oxide-lab/whisper-base-GGUF",
+   "downloads": 2854,
+   "gated": false,
+   "private": false,
+   "pipeline_tag": "automatic-speech-recognition",
+   "tags": [
+    "gguf",
+    "automatic-speech-recognition"
+   ],
+   "siblings": [
+    {
+     "rfilename": "whisper-base-q4_0.gguf"
+    },
+    {
+     "rfilename": "whisper-base-q4_1.gguf"
+    }
+   ]
+  },
+  {
+   "id": "oxide-lab/whisper-tiny-GGUF",
+   "downloads": 2168,
+   "gated": false,
+   "private": false,
+   "pipeline_tag": "automatic-speech-recognition",
+   "tags": [
+    "gguf",
+    "automatic-speech-recognition"
+   ],
+   "siblings": [
+    {
+     "rfilename": "model-tiny-q80.gguf"
+    },
+    {
+     "rfilename": "whisper-tiny-q4_0.gguf"
+    }
+   ]
+  },
+  {
+   "id": "oxide-lab/whisper-small-GGUF",
+   "downloads": 2081,
+   "gated": false,
+   "private": false,
+   "pipeline_tag": "automatic-speech-recognition",
+   "tags": [
+    "gguf",
+    "automatic-speech-recognition"
+   ],
+   "siblings": [
+    {
+     "rfilename": "whisper-small-q4_0.gguf"
+    },
+    {
+     "rfilename": "whisper-small-q4_1.gguf"
+    }
+   ]
+  }
+ ]
+}
