@@ -14,11 +14,8 @@ the device the llama.cpp found serves on, by that llama.cpp's own list of
 devices: a graphics card less a tenth of its memory (1 GiB at most), or all the
 memory where it lists no card or no llama.cpp is found. A file larger than that
 share reads `does not fit` before anything is asked; off the Mac with no
-llama.cpp found, no file is refused for its size until one is. A fit Mercury
-works out from the file is measured against that share; the other fits keep the
-share they had before (three quarters of a Mac's memory). What is free at the
-moment never changes a fit, and a row that does not fit says what it was
-measured against.
+llama.cpp found, no file is refused for its size until one is. A row that does
+not fit says what it needs and what it was measured against.
 
 - **RUNNING HERE**: models a server on this machine is serving now. Enter on a
   row proves it with one turn and selects it; on a server `/localsetup` started,
@@ -52,7 +49,9 @@ there is a real choice:
 - **the model**: a Bank model is checked against the Bank's checksums. A
   Hugging Face pick whose files are already under the Bank folder is checked
   against Hugging Face's sha256 and registered with no second download. Otherwise
-  the pull asks first, with its size and the Bank folder.
+  the pull asks first, with its size and the Bank folder; before it asks, the
+  llama.cpp chosen is asked about the file from its header alone, so a file
+  that does not fit says so with nothing downloaded.
 - **the engine**: the first llama.cpp that knows the file's architecture and
   pre-tokenizer, looked for in this order: a `llama-server` you named, Mercury's
   own folder (`~/.local/share/mercury-host/runtime/llama.cpp`), `PATH`, then
@@ -68,26 +67,34 @@ there is a real choice:
   build instead. The build named is the first tagged llama.cpp release that
   holds the name; a build made between two release tags is judged by the later
   one, so it can be called too old when it already knows the name.
-- **the window**: for `qwen4exp` files, on whichever llama.cpp loads them,
-  Mercury works the fit out from the file itself: the weights, both attention
-  caches, the recurrent state, the compute buffer and the vision projector, with
-  1 GiB to spare. The model gets the window it was trained for when the machine
-  can hold it, with an 8-bit or 4-bit cache where full precision does not fit,
-  and the line says which; smaller windows are offered beside it. Other files
-  keep the largest fitting 32k, 64k or 128k rung (256k only when you pin it in
-  `/config`), and the row says the larger windows are worked out for `qwen4exp`
-  only.
+- **the window**: for every architecture, the llama.cpp chosen says what each
+  line needs: the window the model was trained for and the powers of two under
+  it down to 32k, at full precision, with an 8-bit cache and with a 4-bit
+  cache. The lines that fit are offered, and each says what it takes of the
+  share for models. A `qwen4exp` file opens on its largest window, with the
+  line it had before last; any other file opens on the line it had before (the
+  largest fitting 32k, 64k or 128k rung at full precision; 256k only when you
+  pin it in `/config`), with the larger windows under it. Where only one line
+  fits, it is taken without a question. The answers are kept in
+  `local-setup/fit-projections.json` in Mercury's config home, by file,
+  llama.cpp and device: the list asks nothing, shows the fit of a row already
+  answered, and reads `↵ works out what fits` on the others
+  (`↵ fetches llama.cpp, then works out what fits` where no llama.cpp is found
+  and a release exists for the machine). A llama.cpp that gives no such answer
+  leaves the file on the line it had before.
 - **start it**: the server listens only on `127.0.0.1:8080`, and an occupied
   port is not replaced. When less memory is free than the window needs, the
   line says how much it needs and how much is free, and the start goes on while
-  the system makes room from other apps. When the engine's `--help` lists the
-  flags, the server sleeps after 15 minutes idle and gives its memory back, and
-  starts with the sampling the file's own keys give. A model's draft head is
-  loaded only where the fit holds it. If llama.cpp answers "Compute error",
-  Mercury stops the server it started and starts it again after 20, 40 and 60
-  seconds. If it still fails, the line says what the window you picked needs
-  and that memory must be freed for it, and names the next smaller window for
-  you to choose; nothing starts a smaller window on its own.
+  the system makes room from other apps; a llama.cpp that serves on a graphics
+  card is not held against the machine's free memory. When the engine's
+  `--help` lists the flags, the server sleeps after 15 minutes idle and gives
+  its memory back, and starts with the sampling the file's own keys give. A
+  model's draft head is loaded only where the fit holds it. If llama.cpp
+  answers "Compute error", Mercury stops the server it started and starts it
+  again after 20, 40 and 60 seconds. If it still fails, the line says what the
+  window you picked needs and that memory must be freed for it, and names the
+  next smaller window for you to choose; nothing starts a smaller window on its
+  own.
 - **prove it**: one turn that reads `notes.txt` with a tool. A model that
   answers without calling the tool stays selectable, and the line says Mercury's
   tools may not work with it. The model is then selected as
