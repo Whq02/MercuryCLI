@@ -47,6 +47,7 @@ export type ModelChoice = {
   choice?: string
   rest?: boolean
   key?: string
+  foundBy?: string
   engine?: EngineChoice
   cells?: PickerCells
   enter?: string
