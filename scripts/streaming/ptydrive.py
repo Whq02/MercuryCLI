@@ -58,7 +58,7 @@ def main() -> None:
                     help="needle — once every send, after-send, resize and walk step has fired, the "
                          "capture ends when one row of the emulated screen holds `needle` and the output "
                          "then holds still; a needle that begins with ~ is a regular expression a row must "
-                         "match. A needle never on the screen leaves the deadline as the end.")
+                         "match. A needle never on the screen, or no emulator, leaves the deadline as the end.")
     ap.add_argument("--send-file")
     ap.add_argument("--out")
     ap.add_argument("cmd", nargs=argparse.REMAINDER)
@@ -121,7 +121,7 @@ def main() -> None:
         end = {"needle": a.end_text, "pattern": re.compile(a.end_text[1:]) if a.end_text.startswith("~") else None,
                "seen_ms": None, "armed_ms": None, "still_ms": None, "ceiling": False}
         if screen is None:
-            screen, walk_stream = emulated_screen(a.cols, a.rows, True)
+            screen, walk_stream = emulated_screen(a.cols, a.rows, False)
     sends.sort(key=lambda x: x[0])
     anchor = None
     if a.anchor:
@@ -179,7 +179,7 @@ def main() -> None:
             out.flush()
 
     def end_shown():
-        if last_read_ms is None or si < len(sends) or resizes or not all(af["fired"] for af in afters):
+        if screen is None or last_read_ms is None or si < len(sends) or resizes or not all(af["fired"] for af in afters):
             return False
         if walk is not None and walk.index < len(walk.steps):
             return False
