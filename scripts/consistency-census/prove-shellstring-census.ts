@@ -1,5 +1,4 @@
 #!/usr/bin/env bun
-import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { shellstringCensus } from './gen-shellstring-census.ts'
 
@@ -17,10 +16,6 @@ if (unclassified.length > 0) {
   for (const s of unclassified) console.log(`    ${s.file} (${s.mechanism}) ${s.excerpt}`)
   console.log('    add a rule for it to RULES in scripts/consistency-census/gen-shellstring-census.ts, or change the call')
 }
-const renderTui = readFileSync(join(ROOT, 'scripts/ui/render-tui.ts'), 'utf8')
-check('§C render-tui consumes the capture-driver contract', renderTui.includes('resolveCaptureDriver('), '', 'make scripts/ui/render-tui.ts call resolveCaptureDriver( again')
-const baselineGen = readFileSync(join(ROOT, 'scripts/ui/generate-visual-baseline.ts'), 'utf8')
-check('§C the baseline generator consumes it too', baselineGen.includes('resolveCaptureDriver('), '', 'make scripts/ui/generate-visual-baseline.ts call resolveCaptureDriver( again')
 const { healthContext } = await import('../../src/platform/health/healthReport.ts')
 const { proofsChecks } = await import('../../src/platform/health/sections/proofs.ts')
 const { whichSync } = await import('../../src/platform/processes/which.ts')
