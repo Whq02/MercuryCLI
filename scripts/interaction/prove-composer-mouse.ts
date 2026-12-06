@@ -264,7 +264,7 @@ globalThis.fetch = (input, init) => {
       aim('fox jumps', 0, PRESS),
       aim('fox jumps', 2, MOVE),
       aim('fox jumps', 2, RELEASE),
-      { afterPrevTicks: 4, data: '\x7f' },
+      { afterPrevTicks: 4, targetText: 'fox jumps', data: '\x7f' },
       mark('after-delete'),
     ])
     if (a) {
