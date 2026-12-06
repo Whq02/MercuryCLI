@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -15,6 +15,8 @@ process.env.ANTHROPIC_API_KEY ??= 'proof-key-ci-gate-not-a-real-key'
 const { enableConfigs } = await import('../../src/platform/config/globalConfig.ts')
 enableConfigs()
 const { startFixtureApi } = await import('../lib/fixtureApi.ts')
+const { encodeSeedTranscript } = await import('../lib/seedTranscript.ts')
+const { readTranscriptChainSince, _resetTranscriptReaderForTesting } = await import('../../src/sessions/transcripts/transcriptReader.ts')
 const { foldConversation, buildPostFoldMessages, ERROR_MESSAGE_POST_FOLD_OVER_THRESHOLD } = await import('../../src/engine/compaction/foldConversation.ts')
 const { getFoldTailTokenBudget } = await import('../../src/engine/compaction-window/autoFoldWindow.ts')
 const { verbatimTailTokens } = await import('../../src/engine/compaction/verbatimTail.ts')
@@ -83,7 +85,7 @@ type Part = { type?: string; text?: string }
 type Turn = { role: string; texts: string[] }
 const turnsOf = (rows: readonly Message[]): Turn[] => (normalizeMessagesForAPI([...rows] as never, []) as unknown as Array<{ message: { role: string; content: string | Part[] } }>).map(row => ({ role: row.message.role, texts: typeof row.message.content === 'string' ? [row.message.content] : row.message.content.flatMap(part => (part.type === 'text' && typeof part.text === 'string' ? [part.text] : [])) }))
 const wireOf = (rows: readonly Message[]): string => j(normalizeMessagesForAPI([...rows] as never, []))
-const carriedOf = (result: Folded): Array<{ isMeta?: boolean; uuid: string; message: { content: Part[] } }> => result.summaryMessages.slice(1) as never
+const carriedOf = (result: Folded): Array<{ isMeta?: boolean; isTurnAsk?: boolean; uuid: string; message: { content: Part[] } }> => result.summaryMessages.slice(1) as never
 const reminder = (text: string | undefined): boolean => text !== undefined && text.startsWith('<system-reminder>') && text.trimEnd().endsWith('</system-reminder>') && text.includes('opened the turn in flight')
 
 const ASK = `TURN-ASK: move the parser to two files; do not touch the lexer, only the parser, and run all its checks first. ${'Keep every exported name as it is. '.repeat(260)}`
@@ -98,7 +100,7 @@ try {
     const carried = carriedOf(first)
     const kept = first.messagesToKeep ?? []
     const rounds = first.boundaryMarker.compactMetadata.recentRounds!
-    check('the fold writes one row after its summary: a machine note, then the message as it was typed', carried.length === 1 && carried[0]!.isMeta === true && carried[0]!.message.content.length === 2 && reminder(carried[0]!.message.content[0]!.text) && carried[0]!.message.content[1]!.text === ASK, j(carried.map(row => row.message.content.map(part => String(part.text).slice(0, 60)))))
+    check('the fold writes one row after its summary: a machine note, then the message as it was typed', carried.length === 1 && carried[0]!.isMeta === true && carried[0]!.isTurnAsk === true && carried[0]!.message.content.length === 2 && reminder(carried[0]!.message.content[0]!.text) && carried[0]!.message.content[1]!.text === ASK, j(carried.map(row => row.message.content.map(part => String(part.text).slice(0, 60)))))
     check('it stands between the summary and the kept rounds', post[1]?.uuid === first.summaryMessages[0]!.uuid && post[2]?.uuid === carried[0]?.uuid && post[3]?.uuid === kept[0]?.uuid && kept[0]?.type === 'assistant', j(post.slice(0, 4).map(row => row.type)))
     const turns = turnsOf(post)
     const opening = turns[0]?.texts ?? []
@@ -132,12 +134,36 @@ try {
     check('a reload reads the same order: the fold line, the summary, the carried message, the kept rounds, then what came after', j(reloaded) === j([first.boundaryMarker.uuid, first.summaryMessages[0]!.uuid, carried[0]!.uuid, ...kept.map(row => row.uuid), after.uuid]), `${reloaded.length} rows against ${kept.length + 4}`, 'the kept rounds are relinked to the boundary\'s preservedSegment.anchorUuid by applyPreservedSegmentRelinks in src/sessions/transcripts/chain.ts; buildBoundaryAndSummary in src/engine/compaction/foldConversation.ts must name the carried row as that anchor')
   }
 
-  section('C2 the same turn folded a second time: the message is carried again, once')
+  section('C2 the same turn folded again: in the same process, after a resume from the transcript, and with a note in other words')
   {
     const again = await fold([...buildPostFoldMessages(first), ...work(40, 6_000, 'later')])
     const carried = carriedOf(again)
     const post = buildPostFoldMessages(again)
     check('the second fold finds the copy the first one wrote and writes it again as it was: one note, the message, nothing doubled', carried.length === 1 && j(carried[0]!.message.content) === j(carriedOf(first)[0]!.message.content) && times(wireOf(post), ASK) === 1 && times(wireOf(post), 'opened the turn in flight') === 1, j(carried.map(row => row.message.content.map(part => String(part.text).slice(0, 60)))))
+    const sessionId = randomUUID()
+    const file = join(home, `${sessionId}.jsonl`)
+    const entries: Array<Record<string, unknown>> = []
+    let parent: string | null = null
+    for (const row of longTurn) {
+      entries.push({ ...row, parentUuid: parent, cwd: home, sessionId, version: '1.1.4', isSidechain: false })
+      parent = row.uuid
+    }
+    parent = null
+    for (const row of [first.boundaryMarker, ...first.summaryMessages] as Message[]) {
+      entries.push({ ...row, parentUuid: parent, cwd: home, sessionId, version: '1.1.4', isSidechain: false })
+      parent = row.uuid
+    }
+    writeFileSync(file, encodeSeedTranscript(entries, sessionId, stamp()))
+    _resetTranscriptReaderForTesting()
+    const read = await readTranscriptChainSince(file, null)
+    const loaded = [...read.rows] as unknown as Message[]
+    const marked = loaded.filter(row => row.type === 'user' && (row as { isTurnAsk?: boolean }).isTurnAsk === true)
+    check('the transcript keeps the mark on the carried row: a reload reads the fold line, the summary, that row and the kept rounds', read.view.refusal === null && marked.length === 1 && marked[0]!.uuid === carriedOf(first)[0]!.uuid && j(loaded.map(row => row.uuid)) === j([first.boundaryMarker, ...first.summaryMessages, ...(first.messagesToKeep ?? [])].map(row => row.uuid)), `${String(read.view.refusal)} · ${marked.length} marked of ${loaded.length} rows`, 'the mark is isTurnAsk on the user row (createUserMessage in src/engine/message-shapes/factories.ts); the transcript keeps a user row\'s other fields as annotations (entryToRecord and recordToEntry in src/sessions/fabric/entryCodec.ts)')
+    const resumed = await fold([...loaded, ...work(40, 6_000, 'resumed')])
+    check('a session resumed from that transcript in the middle of the turn carries the message at its next fold, once', carriedOf(resumed).length === 1 && j(carriedOf(resumed)[0]!.message.content) === j(carriedOf(first)[0]!.message.content) && times(wireOf(buildPostFoldMessages(resumed)), ASK) === 1, j(resumed.summaryMessages.length))
+    const reworded = buildPostFoldMessages(first).map(row => (row.uuid === carriedOf(first)[0]!.uuid && row.type === 'user' ? { ...row, message: { ...row.message, content: [{ type: 'text', text: '<system-reminder>\nWhat the operator asked at the start of this turn:\n</system-reminder>' }, ...(row.message.content as Part[]).slice(1)] } } : row)) as Message[]
+    const later = await fold([...reworded, ...work(40, 6_000, 'later')])
+    check('the row is known by its mark, not by the words of its note: a carried row whose note reads otherwise is found and carried, with this build\'s note and the message once', carriedOf(later).length === 1 && j(carriedOf(later)[0]!.message.content) === j(carriedOf(first)[0]!.message.content) && times(wireOf(buildPostFoldMessages(later)), ASK) === 1 && !wireOf(buildPostFoldMessages(later)).includes('What the operator asked at the start of this turn'), j(carriedOf(later).map(row => row.message.content.map(part => String(part.text).slice(0, 60)))))
   }
 
   section('C3 a fold between turns, a newest message nothing has answered, and a turn whose opening message is inside the tail carry nothing extra')
@@ -152,7 +178,7 @@ try {
     check('a turn in flight whose opening message the tail holds carries nothing extra: the message rides once, in the tail', inside.summaryMessages.length === 1 && (inside.messagesToKeep ?? []).some(row => row.type === 'user' && row.message.content === ASK) && times(wireOf(buildPostFoldMessages(inside)), ASK) === 1, `${inside.summaryMessages.length} · ${times(wireOf(buildPostFoldMessages(inside)), ASK)}`)
   }
 
-  section('C4 a turn the operator did not open, a turn he cut, and the tail switched off carry nothing')
+  section('C4 a turn the operator did not open and a turn he cut carry nothing; a steer is not carried; the tail switched off still carries the message')
   {
     const monitor = typed('<monitor task="b7k2" name="release watch">\nrelease 1.1.5 published\n</monitor>')
     const event = await fold([...settled(2, 'older'), typed(ASK), said('The parser is in two files.'), monitor, ...work(40, 6_000, 'loop')])
@@ -170,7 +196,9 @@ try {
     process.env.MERCURY_COMPACT_KEEP_TAIL = '0'
     const off = await fold(longTurn)
     delete process.env.MERCURY_COMPACT_KEEP_TAIL
-    check('with MERCURY_COMPACT_KEEP_TAIL=0 nothing is kept word for word, the message included', off.summaryMessages.length === 1 && off.messagesToKeep === undefined, j(off.summaryMessages.length))
+    const offTurns = turnsOf(buildPostFoldMessages(off))
+    check('with MERCURY_COMPACT_KEEP_TAIL=0 no round is kept and the message is still carried: alone after the summary, once in the request', off.messagesToKeep === undefined && carriedOf(off).length === 1 && offTurns.length === 1 && offTurns[0]!.texts.at(-1) === ASK && reminder(offTurns[0]!.texts.at(-2)) && times(wireOf(buildPostFoldMessages(off)), ASK) === 1 && off.boundaryMarker.compactMetadata.recentRounds?.kept === 0 && off.boundaryMarker.compactMetadata.recentRounds?.turnAsk === true, j({ kept: off.messagesToKeep?.length ?? 0, carried: carriedOf(off).length, turns: offTurns.length, rounds: off.boundaryMarker.compactMetadata.recentRounds }))
+    check('and the receipt says both', foldReceiptWords(foldReceipt(off.boundaryMarker.compactMetadata))[0] === `the turn's opening message kept whole, no recent rounds (tail disabled)`, foldReceiptWords(foldReceipt(off.boundaryMarker.compactMetadata))[0] ?? '', 'the words are roundWords in src/engine/compaction/foldReceipt.ts')
   }
 
   section('C5 a message with a picture, and a message larger than the tail')

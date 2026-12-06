@@ -185,6 +185,7 @@ export type UserMessage = {
   heldFor?: 'compaction'
   batchUuids?: string[]
   isCompactSummary?: true
+  isTurnAsk?: true
   summarizeMetadata?: {
     messagesSummarized: number
     userContext?: string

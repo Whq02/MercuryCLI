@@ -473,7 +473,7 @@ export async function foldConversation(
     })
 
     const newestMessageFollows = (cacheSafeParams.postFoldCarry ?? []).some((row: Message) => operatorTextOf(row) !== null)
-    const turnAsk = newestMessageFollows || !isMercuryFoldKeepTailEnabled() ? null : turnAskInFlight(messages)
+    const turnAsk = newestMessageFollows ? null : turnAskInFlight(messages)
     const fitsUnder = makeFitsUnder({
       messages,
       boundaryTrigger,
@@ -638,8 +638,9 @@ export async function foldConversation(
     })
     boundaryMarker.compactMetadata.ledger = withKeptLedgerRows(ledger, landed.messagesToKeep)
     const rounds = boundaryMarker.compactMetadata.recentRounds
-    if (rounds !== undefined && turnAskRows(turnAsk, landed.messagesToKeep ?? []).length > 0) {
-      boundaryMarker.compactMetadata.recentRounds = { ...rounds, turnAsk: true }
+    const asked = turnAskRows(turnAsk, landed.messagesToKeep ?? [])
+    if (rounds !== undefined && asked.length > 0) {
+      boundaryMarker.compactMetadata.recentRounds = { ...rounds, ...(rounds.kept === 0 ? { tokens: verbatimTailTokens(asked, gauge?.density.ratio) } : {}), turnAsk: true }
     }
 
     if (refoldInfo?.mustShrink && landed.truePostFoldTokenCount >= meter.before) {

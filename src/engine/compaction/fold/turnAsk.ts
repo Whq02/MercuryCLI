@@ -12,9 +12,7 @@ const TURN_ASK_NOTE = `The operator's message that opened the turn in flight fol
 export type TurnAsk = { opener: UserMessage; row: UserMessage }
 
 function carriedBlocks(row: Message): ContentBlockParam[] | null {
-  if (row.type !== 'user' || row.isMeta !== true || !Array.isArray(row.message.content)) return null
-  const [note, ...blocks] = row.message.content
-  return note?.type === 'text' && note.text === wrapInSystemReminder(TURN_ASK_NOTE) ? blocks : null
+  return row.type === 'user' && row.isTurnAsk === true && Array.isArray(row.message.content) ? row.message.content.slice(1) : null
 }
 
 function opensAnotherTurn(row: Message): boolean {
@@ -37,7 +35,7 @@ export function turnAskInFlight(messages: readonly Message[]): TurnAsk | null {
   if (closed) return null
   const content = opener.message.content
   const blocks = carried ?? (typeof content === 'string' ? [{ type: 'text' as const, text: content }] : content)
-  return { opener, row: createUserMessage({ content: [{ type: 'text', text: wrapInSystemReminder(TURN_ASK_NOTE) }, ...blocks], isMeta: true }) }
+  return { opener, row: createUserMessage({ content: [{ type: 'text', text: wrapInSystemReminder(TURN_ASK_NOTE) }, ...blocks], isMeta: true, isTurnAsk: true }) }
 }
 
 export function turnAskRows(ask: TurnAsk | null | undefined, keep: readonly Message[]): UserMessage[] {

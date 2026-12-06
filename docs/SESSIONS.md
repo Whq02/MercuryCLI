@@ -945,7 +945,8 @@ folder. **Recent turns kept on compact** in `/config` (`compactTailTokens` in
 the global config) moves the 30,000 between 5,000 and 200,000 in steps of
 5,000. While a conversation fits inside that tail, `/compact` has nothing to
 fold and says so; lower the setting to fold a smaller conversation.
-`MERCURY_COMPACT_KEEP_TAIL=0` keeps no tail.
+`MERCURY_COMPACT_KEEP_TAIL=0` keeps no tail; the message that opened a turn in
+flight is still carried.
 
 Only when a fold cannot bring the context under its threshold, or the
 provider refuses the request despite the estimate, does the emergency prune

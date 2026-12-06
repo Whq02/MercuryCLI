@@ -61,7 +61,7 @@ export async function projectManualFold(
   const ledger = buildFoldLedger(messages, owner, getContextEpoch(owner).epoch + 1)
   const landing = ceiling === undefined ? undefined : foldLandingCeiling(ceiling, messages, meter.gauge?.density.ratio ?? 1, meter.gauge?.density.residuals, getTurnReserveTokens(context.options.engineModel))
   const newestMessageFollows = (cacheSafeParams.postFoldCarry ?? []).some(row => operatorTextOf(row) !== null)
-  const turnAsk = newestMessageFollows || !isMercuryFoldKeepTailEnabled() ? null : turnAskInFlight(messages)
+  const turnAsk = newestMessageFollows ? null : turnAskInFlight(messages)
   const previousSummaries = messages.filter(row => row.type === 'user' && row.isCompactSummary === true)
   const standIn = `<summary>\n${summarySkeleton()}\n${'summary '.repeat(Math.ceil(Math.max(DEGRADED_SUMMARY_LENGTH / 4, roughTokenCountEstimationForMessages(previousSummaries)) / 2))}</summary>`
   const marker = createFoldBoundaryMessage('manual', meter.context)
