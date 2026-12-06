@@ -186,7 +186,7 @@ export function helperModelChoices(reads: { usable?: number; session?: LocalMode
   }
   const sessionChoice: HelperModelChoice = session === undefined
     ? { size: 'session', label: 'the session\'s local model', available: false, reason: HELPER_NO_SESSION_LOCAL_REASON }
-    : { size: 'session', label: `${session.id} (${localServerName(session)})`, ...(session.server === 'mercury' || session.server === 'llamacpp' ? { engine: session.server } : {}), ...(session.servedBytes !== undefined ? { memory: `${gibWords(session.servedBytes)} in use` } : {}), available: true, modelId: `${LOCAL_MODEL_PREFIX}${session.id}` }
+    : { size: 'session', label: `${session.id} (${localServerName(session)})`, ...(session.server === 'mercury' || session.server === 'llamacpp' ? { engine: session.server } : {}), ...(session.servedBytes !== undefined && gibWords(session.servedBytes) !== gibWords(0) ? { memory: `${gibWords(session.servedBytes)} in use` } : {}), available: true, modelId: `${LOCAL_MODEL_PREFIX}${session.id}` }
   return [{ size: 'off', label: 'off', available: true }, twoB, fourB, sessionChoice]
 }
 
