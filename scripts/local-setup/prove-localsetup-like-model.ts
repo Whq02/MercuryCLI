@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { ggufBytes, plainModelHeader, qwen4DraftHead, qwen4Header } from './fixtures/ggufFixture.mjs'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
@@ -515,6 +515,53 @@ try {
     rmSync(unstated, { force: true })
     expect(states.join(' | ') === '↵ works out what fits | ↵ works out what fits | ↵ fetches llama.cpp, then works out what fits', `a llama.cpp found that cannot be checked, none found and no release, none found and a release: ${states.join(' | ')}`)
   })
+
+  await point('54 · off the Mac, before llama-server is asked, a file is refused for its size only against the device the found llama.cpp serves on: beside an 8 GiB NVIDIA card and 64 GiB of memory a CPU build is judged by the memory and a build that lists the card by the card less a tenth; with none found no file is refused for its size; a card larger than the PC\'s memory holds what the memory would not', 'readGgufMachine (src/models/local-setup/ggufFit.ts) gives the memory off the Mac, and llamaDevice (src/models/local-setup/llamaEngine.ts) gives a found build its card from its own --list-devices, read by llamaGpuOf (src/models/local-engine/server/llama.ts); the machine line and ggufRow in src/models/local-setup/setupList.ts go through it', async () => {
+    const { readSetupMachine, readSetupBank } = await import('../../src/models/local-setup/setupList.ts')
+    const smi = join(tools, 'card/nvidia-smi')
+    mkdirSync(join(smi, '..'), { recursive: true })
+    writeFileSync(smi, '#!/bin/sh\necho "NVIDIA GeForce RTX 3070, 8192"\n')
+    chmodSync(smi, 0o755)
+    const path = process.env.PATH
+    process.env.PATH = join(smi, '..') + delimiter + path
+    try {
+      const sceneOf = async (over: Record<string, unknown>): Promise<string> => {
+        const io = seam(await free(), { machine: undefined, ...over })
+        const setup = await readSetupMachine(io as never)
+        const rows = (await readSetupBank(setup, io as never)).rows
+        const stateOf = (name: string): string => rows.find(row => row.name.includes(name))?.state ?? 'no row'
+        return `${/· ([\d.]+ GiB for models) ·/.exec(setup.line)?.[1]} | Small ${stateOf('Small')} | Big ${stateOf('Big')}`
+      }
+      const beside = { platform: 'linux', totalMemoryBytes: 64 * GiB }
+      const lists = (tag: string, mib: number): string[] => [standIn, '--capture', capture, '--stand-in-device', tag, '--stand-in-device-mib', String(mib)]
+      const asset = { name: 'llama-b12977-bin-ubuntu-x64.tar.gz', url: 'http://127.0.0.1:9/llama-b12977-bin-ubuntu-x64.tar.gz', bytes: 1, sha256: '0'.repeat(64) }
+      const unsized = '↵ works out what fits'
+      const fetched = '↵ fetches llama.cpp, then works out what fits'
+      const scenes: [string, string, string][] = [
+        ['a CPU build beside the card', await sceneOf(beside), `64.0 GiB for models | Small ${unsized} | Big ${unsized}`],
+        ['a build that lists the card', await sceneOf({ ...beside, serverArgs: lists('CUDA0', 8192) }), `7.2 GiB for models | Small ${unsized} | Big does not fit · needs 41.0 GiB of 7.2 GiB`],
+        ['no llama.cpp found', await sceneOf({ ...beside, serverCommand: undefined, serverArgs: undefined, release: { asset } }), `64.0 GiB for models | Small ${fetched} | Big ${fetched}`],
+        ['a PC with 32 GiB and a 48 GiB card', await sceneOf({ platform: 'win32', totalMemoryBytes: 32 * GiB, serverArgs: lists('CUDA0', 49152) }), `47.0 GiB for models | Small ${unsized} | Big ${unsized}`],
+      ]
+      const wrong = scenes.filter(([, read, held]) => read !== held)
+      expect(wrong.length === 0, `${wrong.length} of ${scenes.length} scenes, ${wrong.map(([scene]) => scene).join(', ')}; the first reads "${wrong[0]?.[1]}", not "${wrong[0]?.[2]}"`)
+    } finally {
+      process.env.PATH = path
+      rmSync(smi, { force: true })
+    }
+  })
+
+  await point('55 · once llama-server has answered for a line, the note and the start line are about the device that build serves on: on a card the note sets what the model takes against the card\'s share, never the memory\'s, and the start line does not hold the card\'s need against free memory', 'the note and the start line of runGgufChecklist in src/models/local-setup/ggufRoad.ts take the device llamaDevice (src/models/local-setup/llamaEngine.ts) gives the engine chosen', async () => {
+    port = await free()
+    const { bankedHostRecipes } = await import('../../src/models/hosting/bank.ts')
+    const small = bankedHostRecipes(bank).find(recipe => recipe.id === 'planted-small')
+    const run = await drive({ kind: 'bank', recipe: small }, keep, seam(port, { platform: 'linux', totalMemoryBytes: 64 * GiB, machine: undefined, availableMemory: async () => 2 * GiB, serverArgs: [standIn, '--capture', capture, '--stand-in-device', 'Vulkan0', '--stand-in-device-mib', '16384'] }))
+    const starts = run.events.filter(event => event.type === 'line' && event.line === 'start').map(event => event.words)
+    expect(run.done?.reason === 'finished', `the checklist ended ${run.done?.reason}: ${run.done?.words}`)
+    const noted = run.notes.length > 0 && run.notes.every(note => note.includes('of the 15.0 GiB for models'))
+    expect(noted && !starts.some(words => words?.includes('free now')), `beside a 16 GiB card, with 64 GiB of memory and 2 GiB of it free, the note reads "${run.notes.join(' | ')}" and the start line read "${starts.join(' | ')}"`)
+  })
+  await stopServers()
 
   await point('11 · a llama-server the user names is checked with --version before it is remembered, then shown and forgettable', 'nameLlamaServer, namedLlamaServer and forgetLlamaServer in src/models/local-setup/llamaEngine.ts', async () => {
     const { nameLlamaServer, namedLlamaServer, forgetLlamaServer } = await import('../../src/models/local-setup/llamaEngine.ts')
