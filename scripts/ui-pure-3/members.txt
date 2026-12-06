@@ -15,9 +15,7 @@ prove-diff-line-budget.ts
 prove-diff-wrap-frames.ts
 prove-effort-chip-first-frame.ts
 prove-field-findings-cards.ts
-prove-field-findings-concourse-2.ts
 prove-field-findings-measure.ts
-prove-field-findings-strips.ts
 prove-field-findings-transcript-v.ts
 prove-file-open.ts
 prove-footer-dedup.ts
@@ -59,7 +57,6 @@ prove-tui-weight.ts
 prove-ui-clock.ts
 prove-usage-error-humanized.ts
 prove-usage-limit-honesty.ts
-prove-width-oracle-sot.ts
 prove-model-picker-popup-frames.ts
 prove-agent-view-frames.ts
 prove-silent-command-surface.ts

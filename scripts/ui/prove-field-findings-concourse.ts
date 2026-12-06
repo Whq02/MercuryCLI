@@ -45,6 +45,13 @@ try {
       'remove the ↵ row from the live entry of CONCOURSE_REGION_KEYS in src/screen/concourse/controlManifest.ts',
     )
   }
+  console.log('§5 SP-1 — the chat pane ↵ waits out a landing; the legend says so')
+  {
+    const { regionKeysFor } = await import('../../src/screen/concourse/controlManifest.ts')
+    const landing = regionKeysFor('chat', { newSession: true, chatSession: true, landing: true })
+    check('during a landing the chat legend prints no ↵ row (a printed key that does not fire is a lie)', landing.every(k => k.keys !== '↵') && landing.some(k => k.keys === 's'), 'regionKeysFor in src/screen/concourse/controlManifest.ts must omit the ↵ row for the chat region when landing is true, and keep the s row')
+    check("with a session focused the row reads '↵ full chat'; with none, '↵ new session'", regionKeysFor('chat', { newSession: true, chatSession: true }).some(k => k.keys === '↵' && k.label === 'full chat') && regionKeysFor('chat', { newSession: true, chatSession: false }).some(k => k.keys === '↵' && k.label === 'new session'), 'regionKeysFor in src/screen/concourse/controlManifest.ts must label the chat ↵ row full chat when chatSession is true and new session when it is false')
+  }
 } finally {
   rmSync(scratch, { recursive: true, force: true })
 }

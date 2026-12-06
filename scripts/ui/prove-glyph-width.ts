@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 import { GLYPH, SPARK } from '../../src/screen/theme/glyphs.js'
-import { charWidth, displayWidth, padTo } from '../../src/screen/theme/glyphs.js'
+import { charWidth, displayWidth, padTo, truncateToWidth } from '../../src/screen/theme/glyphs.js'
 import { stringWidth } from '../../src/screen/renderer/stringWidth.js'
+import { truncateToWidth as rigorousTruncateToWidth } from '../../src/platform/text/truncate.js'
 
 let failures = 0
 function check(label: string, cond: boolean, detail = ''): void {
@@ -37,6 +38,27 @@ for (const s of ['a', GLYPH.ok, GLYPH.fail, '世', 'café', '👨‍👩‍👧'
   check(`charWidth("${s}") === stringWidth`, charWidth(s.length ? [...s][0]! : '') === stringWidth(s.length ? [...s][0]! : ''))
   check(`displayWidth("${s}") === stringWidth("${s}")`, displayWidth(s) === stringWidth(s))
 }
+
+section('one width oracle: glyphs.ts agrees with stringWidth and the rigorous truncator over mixed samples')
+const widthSamples = ['', 'a', 'hello', '漢', '日本語テスト', 'e\u0301', '\u200b', '🚀', '👩‍💻', '⚠️', '\x1b[31mred\x1b[0m', '\x1b[1;32m✓ ok\x1b[0m']
+const widthDrift = widthSamples.filter(s => charWidth(s) !== stringWidth(s) || displayWidth(s) !== stringWidth(s))
+check(
+  'glyphs.ts charWidth/displayWidth agree with stringWidth',
+  widthDrift.length === 0,
+  widthDrift.map(s => JSON.stringify(s)).join(', '),
+)
+const truncDrift: string[] = []
+for (const s of widthSamples) {
+  if (truncateToWidth(s, 0) !== '' || truncateToWidth(s, -1) !== '') truncDrift.push(`${JSON.stringify(s)}@<=0`)
+  for (const max of [1, 2, 3, 5, 8, 20]) {
+    if (truncateToWidth(s, max) !== rigorousTruncateToWidth(s, max)) truncDrift.push(`${JSON.stringify(s)}@${max}`)
+  }
+}
+check(
+  'glyphs.ts truncateToWidth agrees with the rigorous truncator',
+  truncDrift.length === 0,
+  truncDrift.join(', '),
+)
 
 section('padTo aligns to the SAME width the renderer measures')
 check('padTo("●", 4) yields display width 4', displayWidth(padTo(GLYPH.ok, 4)) === 4)
