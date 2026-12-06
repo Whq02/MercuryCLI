@@ -43,6 +43,9 @@ section('§1 the block form, first party')
   const BLOCK = 'claude-sonnet-5-5'
   check(`${BLOCK} rides the block form`, deferralWireFormFor(BLOCK).form === 'block')
   const text = await ToolSearchTool.prompt({ model: BLOCK })
+  check('it never calls the list name-only', !text.includes('name-only'))
+  check('it carries no worked query examples: the grammar is the query field\'s', !text.includes('select:') && !text.includes('Query forms'))
+  check('it pre-empts no miss and explains no mechanism: the result names a miss at call time', !text.includes('loads nothing') && !text.includes('Shape of the result') && !text.includes('all you hold'))
   check('the input schema is unchanged', JSON.stringify(ToolSearchTool.inputSchema.shape ? Object.keys(ToolSearchTool.inputSchema.shape).sort() : []) === JSON.stringify(['max_results', 'query']))
   console.log(`  block text: ${Buffer.byteLength(text, 'utf8')} bytes`)
 }
@@ -61,6 +64,7 @@ section('§3 the text-append form')
   check(`${KIMI} is a Kimi id the dynamic-tool-loading pin admits`, kimiSupportsDynamicToolLoading(KIMI))
   check(`${KIMI} rides the text-append form`, deferralWireFormFor(KIMI).form === 'text-append', deferralWireFormFor(KIMI).form)
   const text = await ToolSearchTool.prompt({ model: KIMI })
+  check('it does not carry the text form\'s clause', !text.includes('from that request on'))
 }
 
 section('§4 every form: one paragraph under 500 bytes, and the lines the Fallback permission card prints')
@@ -69,6 +73,7 @@ section('§4 every form: one paragraph under 500 bytes, and the lines the Fallba
     const text = getPrompt(form)
     check(`${form}: one paragraph after the head, under 500 bytes`, text.split('\n\n').length === 2 && Buffer.byteLength(text) <= 500, `${Buffer.byteLength(text)} bytes`)
     check(`${form}: never names <available-deferred-tools>`, !text.includes('<available-deferred-tools>'))
+    check(`${form}: the query forms do not say again what the query and max_results fields say (the exact names, the best matches, the result bound)`, !text.includes('pull exactly the tools named') && !text.includes('best matches') && !text.includes('max_results'))
     const spec = form === 'block' ? SPEC_BLOCK : form === 'text' ? SPEC_TEXT : SPEC_TEXT_APPEND
     check(`${form}: the first three lines — all the Fallback permission card prints under an explicit ask rule — are the specification's`, text.split('\n').slice(0, 3).join('\n') === spec.split('\n').slice(0, 3).join('\n'), text.split('\n').slice(0, 3).join('\n').slice(0, 160))
   }

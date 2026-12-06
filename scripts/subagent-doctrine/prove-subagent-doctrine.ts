@@ -36,6 +36,8 @@ const exemptStock = JSON.stringify(buildCrewmateMercurySections({ agentDefinitio
 setStamp(true)
 check('mercury-crew: bare-stamped === full-stamped', gpStock === JSON.stringify(buildCrewmateMercurySections({ agentDefinition: GP })), '', 'buildSubagentMercurySections in src/tools/crewmate/crewmateDoctrine.ts must not read the MACRO stamp')
 
+const seatSub = join(buildCrewmateMercurySections({ agentDefinition: GP }))
+check('never both seat words', !seatSub.includes('or a crewmate'), '', 'remove the old seat word from mercurySubagentContract in src/engine/system-prompt/mercuryContract.ts')
 check('no capital for emphasis in the three contracts', !/\b[A-Z]{2,}\b/.test(mercuryCrewmateContract()), '', 'write the emphasised word in lower case in mercurySubagentContract in src/engine/system-prompt/mercuryContract.ts')
 check('exempt agent: bare-stamped === full-stamped', exemptStock === JSON.stringify(buildCrewmateMercurySections({ agentDefinition: { agentType: 'mercury-scout' } })))
 
@@ -77,6 +79,7 @@ section('(e1) memory front page — the verb sentence rides only with a reader t
     const emptyCrew = memoryOf(buildCrewmateMercurySections({ agentDefinition: GP }))
     const emptyScout = memoryOf(buildCrewmateMercurySections({ agentDefinition: { agentType: 'mercury-scout' } }))
     check('an empty library is the heading and one sentence for every agent — no index, no pinned tier painted', emptyCrew.split('\n').length === 2 && emptyScout.split('\n').length === 2 && !emptyCrew.includes('## Index') && !emptyCrew.includes('## Pinned'), emptyCrew, 'the front page in src/sessions/mneme/mnemeFrontPage.ts must be a heading and one sentence when the library is empty')
+    check('the scout\'s empty page carries no when-rule and no Retain', !emptyScout.includes('written only when') && !emptyScout.includes('Retain'), emptyScout, 'the front page in src/sessions/mneme/mnemeFrontPage.ts must give the when-rule only to a reader that can write memory')
     check('the two empty pages differ only by the when-rule', emptyCrew.replace(' Memory is written only when the user asks for something to be remembered;', '') === emptyScout)
     const { appendObservation } = await import('../../src/sessions/mneme/mnemeBuffer.js')
     const { maybeConsolidate } = await import('../../src/sessions/mneme/mnemeConsolidate.js')

@@ -49,6 +49,7 @@ const page = composeEntryPage(key, 'next-3', { journal: () => ({ at: atClose, te
 
 console.log('\nan entry no session can claim is labelled as the model\'s own account')
 const orphan = composeEntryPage(key, 'next-3', { journal: () => ({ at: new Date(T + 900_000).toISOString(), text: 'An entry from a session the ledger does not hold.' }) }) ?? ''
+check("the heading of an entry no session can claim names no session", !orphan.includes("session 2's own account"), `${orphan.split('\n').find(l => l.startsWith('## The journal')) ?? ''}; change composeEntryPage in src/sessions/mneme/entryPage.ts so an entry no session can claim names no session in its heading`)
 check('the no-note line stays plain when the entry is not the last session\'s', orphan.includes(`${NO_NOTE_LEFT}.`) && !orphan.includes('its journal entry is below'), `change composeEntryPage in src/sessions/mneme/entryPage.ts so the no-note line stays plain when the journal entry is not the last sessions; page: ${orphan}`)
 
 console.log('\nno journal: the page is as before')

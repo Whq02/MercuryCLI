@@ -37,6 +37,7 @@ section('§3 THE CHECKPOINT RESULT — the count, the goal, an ISO stamp')
   const before = Date.now()
   const result = await CheckpointTool.call({ goal: 'first' } as never, { messages: [{ type: 'user' }, { type: 'assistant' }] } as never)
   const data = (result as { data: { message: string; goal: string; messageCount: number; takenAt: string } }).data
+  check('the message counts the messages', data.message.includes('(2 messages)'), data.message)
   check('the goal and count ride along with an ISO stamp of now', data.goal === 'first' && data.messageCount === 2 && Date.parse(data.takenAt) >= before - 1000 && data.takenAt.endsWith('Z'), j(data))
   const none = await CheckpointTool.call({ goal: 'bare' } as never, {} as never)
   check('a context without messages counts zero', (none as { data: { messageCount: number } }).data.messageCount === 0)
