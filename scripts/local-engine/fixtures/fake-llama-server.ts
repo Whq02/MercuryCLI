@@ -140,6 +140,7 @@ if (!import.meta.main) {
   process.stderr.write(`${fakeLlamaVersionLine(played())}\nbuilt with fake for the proofs\n`)
 } else if (args.includes('--model')) {
   if (env.FAKE_LLAMA_DIE === '1') {
+    await new Promise(resolve => setTimeout(resolve, Number(env.FAKE_LLAMA_DIE_AFTER_MS ?? 0)))
     process.stderr.write('srv  load_model: failed to load model\nerror: failed to allocate the KV cache (fake)\n')
     process.exit(1)
   }

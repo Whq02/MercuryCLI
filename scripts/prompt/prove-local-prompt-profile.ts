@@ -91,7 +91,7 @@ function contractHolds(local: ChatFunction, full: ChatFunction): string | null {
   return null
 }
 
-section('§1 the local wire — mercury run on a TensorFold fixture: the profile\'s system prompt and core tools')
+section('§1 the local wire — mercury run on a local server fixture: the profile\'s system prompt and core tools')
 const local = await captureRoad({ road: 'local', task: 'Delegate one fixture task to a crewmate.', reply: mainScript(), maxTurns: 4, mode: 'flow' })
 const outcome = lastOutcome(frameLines(local.stdout))
 check('the run completes on the local road with the main answer', local.code === 0 && answeredWith(local.stdout, 'MAIN-DONE'), `${JSON.stringify(outcome ?? null).slice(0, 300)} ${local.stderr.slice(-300)}`)
@@ -107,7 +107,7 @@ const reminderBytes = first ? reminderTextsOf(first).reduce((total, text) => tot
 console.log(`  [INFO] system ${systemBytes} B · tools ${toolBytes} B in ${first?.tools?.length ?? 0} definitions · reminders ${reminderBytes} B · estimate ${Math.round((systemBytes + toolBytes) / 3.9)} tokens for system and tools (bytes/3.9)`)
 check('RED ON A TREE WITHOUT THE PROFILE: the local system prompt is the profile — the head, then the local law', system.startsWith(head + localLaw(LOCAL_MODEL)), JSON.stringify(system.slice(0, 160)))
 check('the law keeps the loop reminder first and explains the reminder blocks (FACTS P18, P27, Q17, L7, Q18)', system.includes('- You work in a loop: call a tool, read its result, call the next, until the task is done.') && system.includes('- Blocks wrapped in <system-reminder> tags are notes from the harness'))
-check('on TensorFold the law keeps the batching sentence (FACTS T11)', system.includes(BATCH) && !system.includes(ONE_CALL))
+check('on a server that is not llama.cpp the law keeps the batching sentence (FACTS T11)', system.includes(BATCH) && !system.includes(ONE_CALL))
 check('RED ON A TREE WITHOUT THE PROFILE: the local prompt is not the cloud composition (neither constitution rides)', !system.includes(firstLine(MERCURY_HEADLESS_CONSTITUTION)) && !system.includes(firstLine(MERCURY_CONSTITUTION)))
 check('the cloud-only sections are gone (model currency, the harness map)', !system.includes('Model currency:') && !system.includes('# Mercury harness map'))
 check('the unattended posture rides in the profile\'s words and names how to load AskUserQuestion', system.includes(LOCAL_POSTURE_WORDS.unattended) && LOCAL_POSTURE_WORDS.unattended.includes('select:AskUserQuestion'))
@@ -189,16 +189,11 @@ const controlSystem = controlFirst ? systemTextOf(controlFirst) : ''
 check('the switched-off local request carries the headless constitution, the git status in its system text and the full tools', controlSystem.includes(MERCURY_HEADLESS_CONSTITUTION) && controlSystem.includes('gitStatus:') && controlFirst !== undefined && toolNamesOf(controlFirst).includes('Crewmate'), controlFirst ? toolNamesOf(controlFirst).join(',') : 'no request')
 console.log(`  [INFO] control arm: system ${bytes(control.normalize(controlSystem))} B · tools ${controlFirst ? bytes(JSON.stringify(controlFirst.tools ?? [])) : 0} B`)
 
-section('§8 off the local route — a rented pod running the TensorFold recipe gets the profile; a vLLM pod keeps today\'s composition')
+section('§8 off the local route — a rented vLLM pod keeps the cloud composition')
 const podTask = 'Read README.md and state its first heading.'
 const podReply = (): ScriptedReply => ({ kind: 'text', text: 'POD-DONE' })
-const tfPod = await captureRoad({ road: 'pod', podEngine: 'tensorfold', task: podTask, reply: podReply, maxTurns: 2 })
-const tfPodFirst = tfPod.requests[0]
-const tfPodSystem = tfPodFirst ? systemTextOf(tfPodFirst) : ''
-check('the TensorFold pod turn completes on the compat road', tfPod.code === 0 && answeredWith(tfPod.stdout, 'POD-DONE'), `${tfPod.stderr.slice(-300)}`)
-check('RED ON A TREE WITHOUT THE POD ARM: the TensorFold pod is sent the profile — the head, the local law, the core seven in their short forms', tfPodSystem.startsWith(`Working directory: ${tfPod.cwd}\n\n${localLaw(LOCAL_MODEL)}`) && tfPodFirst !== undefined && toolNamesOf(tfPodFirst).join(',') === CORE.join(','), tfPodFirst ? `${JSON.stringify(tfPodSystem.slice(0, 120))} · ${toolNamesOf(tfPodFirst).join(',')}` : 'no request')
-const vllmPod = await captureRoad({ road: 'pod', podEngine: 'vllm', task: podTask, reply: podReply, maxTurns: 2 })
-const vllmPodOff = await captureRoad({ road: 'pod', podEngine: 'vllm', task: podTask, reply: podReply, maxTurns: 2, env: { MERCURY_LOCAL_PROMPT_PROFILE: '0' } })
+const vllmPod = await captureRoad({ road: 'pod', task: podTask, reply: podReply, maxTurns: 2 })
+const vllmPodOff = await captureRoad({ road: 'pod', task: podTask, reply: podReply, maxTurns: 2, env: { MERCURY_LOCAL_PROMPT_PROFILE: '0' } })
 const vllmFirst = vllmPod.requests[0]
 check('the vLLM pod keeps the cloud composition and the cloud roster (ChangeSet in full, which the profile never loads)', vllmPod.code === 0 && systemTextOf(vllmFirst ?? { model: '', messages: [] }).includes(MERCURY_HEADLESS_CONSTITUTION) && vllmFirst !== undefined && toolNamesOf(vllmFirst).includes('ChangeSet'), vllmFirst ? toolNamesOf(vllmFirst).join(',') : vllmPod.stderr.slice(-300))
 check('the vLLM pod request is the same request with the profile switched off, byte for byte', shape(vllmPod, vllmFirst) !== '' && shape(vllmPod, vllmFirst) === shape(vllmPodOff, vllmPodOff.requests[0]), firstDifference(shape(vllmPod, vllmFirst), shape(vllmPodOff, vllmPodOff.requests[0])))
