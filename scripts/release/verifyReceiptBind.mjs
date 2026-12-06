@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { answersWholeTree } from '../gate/wholeVerdict.mjs'
 
 export const RECEIPT_SAFE_PREFIXES = ['docs/', 'scripts/gate/gate-ledger.jsonl', 'scripts/gate/duration-seed.tsv']
 
@@ -9,8 +10,6 @@ const isReceiptSafePath = (p) => RECEIPT_SAFE_PREFIXES.some((pre) => p.startsWit
 export const isReceiptSafeDiff = (paths) => paths.every(isReceiptSafePath)
 
 const short = (tree) => String(tree).slice(0, 12) + '…'
-
-const ADVISORY_KINDS = ['hosted-drives']
 
 export function readLedgerRows(text) {
   return text
@@ -23,7 +22,7 @@ export function readLedgerRows(text) {
         return null
       }
     })
-    .filter((r) => r && r.ok === true && typeof r.commit === 'string' && !ADVISORY_KINDS.includes(r.kind))
+    .filter((r) => answersWholeTree(r) && typeof r.commit === 'string')
     .reverse()
 }
 

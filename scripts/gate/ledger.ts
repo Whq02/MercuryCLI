@@ -4,6 +4,10 @@ import { createHash } from 'node:crypto'
 import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
+import type { SliceAnchor } from '../verify/sliceCore.ts'
+import { ADVISORY_KINDS as ADVISORY, answersWholeTree } from './wholeVerdict.mjs'
+
+export { answersWholeTree }
 
 export const LEDGER_PATH = 'scripts/gate/gate-ledger.jsonl'
 
@@ -31,7 +35,7 @@ type ShardStatus = 'success' | 'failure' | 'missing' | 'duplicated'
 type LedgerKind = 'local' | 'hosted' | 'hosted-drives' | 'windows-ui' | 'windows-functional' | 'windows-launcher'
 const LEDGER_KINDS: readonly LedgerKind[] = ['local', 'hosted', 'hosted-drives', 'windows-ui', 'windows-functional', 'windows-launcher']
 
-export const ADVISORY_KINDS: readonly LedgerKind[] = ['hosted-drives']
+export const ADVISORY_KINDS = ADVISORY as readonly LedgerKind[]
 export const isAdvisoryKind = (kind: string): boolean => (ADVISORY_KINDS as readonly string[]).includes(kind)
 
 type VerdictScope = 'release' | 'drives' | 'all' | 'suites'
@@ -65,24 +69,37 @@ function stampedBlob(blob: string, stamp: RegExp): string {
   return `stamped:${createHash('sha256').update(body.replace(stamp, '')).digest('hex')}`
 }
 
+function codeTreeEntries(rev: string, schema: LedgerSchema): Map<string, string> {
+  const entries = new Map<string, string>()
+  for (const line of git(['ls-tree', '-r', '--full-tree', rev]).split('\n')) {
+    if (!line) continue
+    const tab = line.indexOf('\t')
+    if (tab === -1) {
+      entries.set(line, line)
+      continue
+    }
+    const path = line.slice(tab + 1)
+    if (CODE_TREE_EXCLUDED.includes(path)) continue
+    if (schema >= 2 && CODE_TREE_EXCLUDED_PREFIXES.some(prefix => path.startsWith(prefix))) continue
+    const stamp = schema >= 3 ? RELEASE_STAMPS.get(path) : undefined
+    if (stamp === undefined) {
+      entries.set(path, line)
+      continue
+    }
+    const [mode, type, blob] = line.slice(0, tab).split(' ')
+    entries.set(path, `${mode} ${type} ${stampedBlob(blob!, stamp)}\t${path}`)
+  }
+  return entries
+}
+
 export function computeCodeTree(rev = 'HEAD', schema: LedgerSchema = LEDGER_SCHEMA): string {
-  const raw = git(['ls-tree', '-r', '--full-tree', rev])
-  const lines = raw
-    .split('\n')
-    .filter(Boolean)
-    .flatMap(line => {
-      const tab = line.indexOf('\t')
-      if (tab === -1) return [line]
-      const path = line.slice(tab + 1)
-      if (CODE_TREE_EXCLUDED.includes(path)) return []
-      if (schema >= 2 && CODE_TREE_EXCLUDED_PREFIXES.some(prefix => path.startsWith(prefix))) return []
-      const stamp = schema >= 3 ? RELEASE_STAMPS.get(path) : undefined
-      if (stamp === undefined) return [line]
-      const [mode, type, blob] = line.slice(0, tab).split(' ')
-      return [`${mode} ${type} ${stampedBlob(blob!, stamp)}\t${path}`]
-    })
-    .sort()
-  return createHash('sha256').update(lines.join('\n')).digest('hex')
+  return createHash('sha256').update([...codeTreeEntries(rev, schema).values()].sort().join('\n')).digest('hex')
+}
+
+function codeTreeMoves(from: string, to: string): string[] {
+  const before = codeTreeEntries(from, LEDGER_SCHEMA)
+  const after = codeTreeEntries(to, LEDGER_SCHEMA)
+  return [...new Set([...before.keys(), ...after.keys()])].filter(path => before.get(path) !== after.get(path)).sort()
 }
 
 function lockfileDigest(rev = 'HEAD'): string {
@@ -117,6 +134,18 @@ export function declaredToolchain(rev = 'HEAD'): { node: string; bun: string } {
   } catch {
   }
   return { node, bun }
+}
+
+const ranDeclaredToolchain = (row: GateLedgerRow, declared: { node: string; bun: string }): boolean =>
+  (row.toolchain.node === declared.node || row.toolchain.node === `v${declared.node}`) && row.toolchain.bun === declared.bun
+
+function isAncestor(commit: string, of: string): boolean {
+  try {
+    execFileSync('git', ['merge-base', '--is-ancestor', commit, of], { cwd: ROOT, stdio: 'ignore' })
+    return true
+  } catch {
+    return false
+  }
 }
 
 function ledgerFile(): string {
@@ -164,7 +193,7 @@ function findVerdict(q: EligibilityQuery = {}): EligibilityResult {
   if (kind !== 'any' && isAdvisoryKind(kind)) {
     return { eligible: false, reason: `a "${kind}" verdict is advisory — it reports the drives and verifies nothing`, codeTree }
   }
-  const rows = readLedger().filter(r => r.ok && !isAdvisoryKind(r.kind) && r.scope !== 'suites' && r.codeTree === treeBySchema[schemaOf(r)])
+  const rows = readLedger().filter(r => answersWholeTree(r) && r.codeTree === treeBySchema[schemaOf(r)])
   if (rows.length === 0) {
     return { eligible: false, reason: 'no green verdict recorded for this codeTree', codeTree }
   }
@@ -185,12 +214,7 @@ function findVerdict(q: EligibilityQuery = {}): EligibilityResult {
     }
   }
   if (q.requireDeclaredToolchain) {
-    const ok = byLock.filter(
-      r =>
-        (r.toolchain.node === declared.node ||
-          r.toolchain.node === `v${declared.node}`) &&
-        r.toolchain.bun === declared.bun,
-    )
+    const ok = byLock.filter(r => ranDeclaredToolchain(r, declared))
     if (ok.length === 0) {
       const seen = byLock.map(r => `${r.toolchain.node}/${r.toolchain.bun}`).join(', ')
       return {
@@ -209,54 +233,51 @@ type CarryResult =
   | { carried: true; base: GateLedgerRow; moved: string[]; suites: Array<{ suite: string; runId: string | null }>; codeTree: string }
   | { carried: false; reason: string; codeTree: string }
 
-function codeTreeMoves(from: string, to: string): string[] {
-  const paths = git(['diff', '--name-only', '-z', from, to]).split('\0').filter(Boolean)
-  return paths.filter(path => {
-    if (CODE_TREE_EXCLUDED.includes(path) || CODE_TREE_EXCLUDED_PREFIXES.some(prefix => path.startsWith(prefix))) return false
-    const stamp = RELEASE_STAMPS.get(path)
-    if (stamp === undefined) return true
-    const blob = (rev: string): string | null => {
-      try {
-        return stampedBlob(git(['show', `${rev}:${path}`]), stamp)
-      } catch {
-        return null
-      }
-    }
-    return blob(from) !== blob(to)
-  })
-}
+const suitesAt = (rev: string): string[] =>
+  git(['ls-tree', '-r', '--name-only', rev, '--', 'scripts']).split('\n').flatMap(line => /^scripts\/([^/]+)\/run-all\.sh$/.exec(line)?.[1] ?? [])
 
 export async function carryVerdict(rev = 'HEAD'): Promise<CarryResult> {
   const codeTree = computeCodeTree(rev, LEDGER_SCHEMA)
+  const refuse = (reason: string): CarryResult => ({ carried: false, reason, codeTree })
   const target = git(['rev-parse', rev]).trim()
-  const head = git(['rev-parse', 'HEAD']).trim()
-  if (target !== head) return { carried: false, reason: 'a carry reads the watch lines of the checked-out tree: check out the tip first', codeTree }
-  const rows = readLedger().filter(r => r.ok && r.kind === 'hosted' && r.schema === LEDGER_SCHEMA)
-  const bases = rows.filter(r => r.scope !== 'suites' && (() => {
-    try {
-      execFileSync('git', ['merge-base', '--is-ancestor', r.commit, target], { cwd: ROOT, stdio: 'ignore' })
-      return true
-    } catch {
-      return false
-    }
-  })())
-  const base = bases[bases.length - 1]
-  if (base === undefined) return { carried: false, reason: 'no green hosted verdict of the whole tree on an ancestor of this tip', codeTree }
-  const moved = codeTreeMoves(base.commit, target)
-  const { loadImpactManifest, selectImpact } = await import('../verify/impactManifest.ts')
-  const selection = selectImpact(loadImpactManifest(ROOT), moved)
-  if (selection.unclassified.length > 0) {
-    return { carried: false, reason: `files no suite watches moved since ${base.commit.slice(0, 12)}, so the whole tree is read again: ${selection.unclassified.slice(0, 5).join(', ')}`, codeTree }
+  if (target !== git(['rev-parse', 'HEAD']).trim()) return refuse('a carry plans with the watch lines of the checked-out tree: check out the tip first')
+  const lockfile = lockfileDigest(rev)
+  const declared = declaredToolchain(rev)
+  const hosted = readLedger().filter(r => r.ok === true && r.kind === 'hosted' && r.schema === LEDGER_SCHEMA && ranDeclaredToolchain(r, declared))
+  const base = hosted.filter(r => answersWholeTree(r) && isAncestor(r.commit, target)).at(-1)
+  if (base === undefined) {
+    return refuse(`no green hosted verdict of the whole tree, run on the toolchain this tree pins (node ${declared.node}, bun ${declared.bun}), on an ancestor of this tip`)
   }
-  const fresh = rows.filter(r => r.codeTree === codeTree && r.lockfileDigest === lockfileDigest(rev))
-  const suites = [...selection.suites].sort().map(suite => {
-    const row = [...fresh].reverse().find(r => r.shardResults.some(shard => shard.name === suite && shard.status === 'success'))
-    return { suite, runId: row === undefined ? undefined : row.runId }
-  })
-  const owed = suites.filter(entry => entry.runId === undefined).map(entry => entry.suite)
-  if (owed.length > 0) return { carried: false, reason: `the verdict of ${base.commit.slice(0, 12)} carries but for ${owed.length} suite(s) the moved files reach, read on this tree: ${owed.join(' ')}`, codeTree }
-  if (base.lockfileDigest !== lockfileDigest(rev)) return { carried: false, reason: 'the lockfile moved since the carried verdict', codeTree }
-  return { carried: true, base, moved, suites: suites.map(entry => ({ suite: entry.suite, runId: entry.runId ?? null })), codeTree }
+  const from = `the verdict of ${base.commit.slice(0, 12)} (run ${base.runId ?? 'local'})`
+  if (base.lockfileDigest !== lockfile) return refuse(`the lockfile moved since ${from}`)
+  const moved = codeTreeMoves(base.commit, target)
+  const anchor: SliceAnchor = {
+    treeSha: git(['rev-parse', `${base.commit}^{tree}`]).trim(),
+    source: `hosted verdict ${base.runId ?? 'local'}`,
+    headSha: base.commit,
+    ageCommits: Number(git(['rev-list', '--count', `${base.commit}..${target}`]).trim()),
+    read: base.shardResults.filter(shard => shard.status === 'success').map(shard => shard.name),
+    present: suitesAt(base.commit),
+    fullRunS: null,
+  }
+  const { planReading, seedDurations } = await import('../verify/planReading.ts')
+  let plan: Awaited<ReturnType<typeof planReading>>
+  try {
+    plan = await planReading(ROOT, moved, anchor, seedDurations(ROOT))
+  } catch (error) {
+    return refuse(`the computed watch map could not be read (${error instanceof Error ? error.message.split('\n')[0] : String(error)}), so the whole tree is read again`)
+  }
+  if (plan.kind !== 'run') {
+    const unclassified = plan.ledger.selection?.unclassified ?? []
+    return refuse(
+      `the planner reads the whole tree for the ${moved.length} file(s) moved since ${from} (${plan.reason}): ${plan.message}${unclassified.length > 0 ? `: ${unclassified.slice(0, 5).join(', ')}` : ''}`,
+    )
+  }
+  const fresh = hosted.filter(r => r.codeTree === codeTree && r.lockfileDigest === lockfile)
+  const suites = plan.suites.map(suite => ({ suite, row: fresh.findLast(r => r.shardResults.some(shard => shard.name === suite && shard.status === 'success')) }))
+  const owed = suites.filter(entry => entry.row === undefined).map(entry => entry.suite)
+  if (owed.length > 0) return refuse(`${from} carries but for ${owed.length} suite(s) the moved files reach, read on this tree: ${owed.join(' ')}`)
+  return { carried: true, base, moved, suites: suites.map(entry => ({ suite: entry.suite, runId: entry.row?.runId ?? null })), codeTree }
 }
 
 
@@ -304,7 +325,7 @@ function rowFromVerdict(opts: RecordOptions): GateLedgerRow {
   if (v.ok !== true) throw new Error('gate ledger: refusing to record a verdict that is not green')
   const scope: VerdictScope = v.scope === undefined ? 'all' : (v.scope as VerdictScope)
   if (!VERDICT_SCOPES.includes(scope)) {
-    throw new Error(`gate ledger: verdict scope "${String(v.scope)}" is not release|drives|all`)
+    throw new Error(`gate ledger: verdict scope "${String(v.scope)}" is not ${VERDICT_SCOPES.join('|')}`)
   }
   if (opts.kind === 'hosted-drives' && scope !== 'drives') {
     throw new Error(`gate ledger: --kind hosted-drives records a drives-scope verdict; this one is scope "${scope}"`)
@@ -332,7 +353,7 @@ function rowFromVerdict(opts: RecordOptions): GateLedgerRow {
     }
   }
 
-  const previous = readLedger().filter(r => r.ok)
+  const previous = readLedger().filter(answersWholeTree)
   const last = previous[previous.length - 1] ?? null
   let commits = 0
   if (last) {
