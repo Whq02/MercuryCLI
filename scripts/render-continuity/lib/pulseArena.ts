@@ -91,6 +91,7 @@ interface PulseArenaOpts {
   seedCwd?: Record<string, string>
   seedConfig?: Record<string, string>
   extraEnv?: Record<string, string>
+  endText?: string
 }
 
 function requireDist(): void {
@@ -147,6 +148,7 @@ export async function runPulseArena(opts: PulseArenaOpts): Promise<PulseRun> {
   }
   sendArgs.push('--anchor', `${COMPOSER_READY_NEEDLE}:${COMPOSER_NOMINAL_MS}`)
   for (const r of opts.resizes ?? []) sendArgs.push('--resize', r)
+  if (opts.endText !== undefined) sendArgs.push('--end-text', opts.endText)
 
   const child = spawn(
     ptyDriverPython('the pulse arena'),
