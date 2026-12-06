@@ -2780,6 +2780,7 @@ src/models/sign-in/slot/gitlab-duo/signIn.ts	signIn	process	module	load-time dat
 src/models/sign-in/slot/google-vertex/signIn.ts	EXPRESS_SEEDS	process	module	load-time data; no local writer
 src/models/sign-in/slot/google-vertex/signIn.ts	GEMINI_4_EFFORTS	process	module	load-time data; no local writer
 src/models/sign-in/slot/google-vertex/signIn.ts	LOCATION_NAMES	process	module	load-time data; no local writer
+src/models/sign-in/slot/google-vertex/signIn.ts	MULTI_REGIONS	process	module	load-time lookup; no local writer
 src/models/sign-in/slot/google-vertex/signIn.ts	PROJECT_NAMES	process	module	load-time data; no local writer
 src/models/sign-in/slot/google-vertex/signIn.ts	PROJECT_SEEDS	process	module	load-time data; no local writer
 src/models/sign-in/slot/google-vertex/signIn.ts	TOKEN_NAMES	process	module	load-time data; no local writer
