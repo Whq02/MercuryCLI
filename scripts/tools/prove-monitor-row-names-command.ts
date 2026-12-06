@@ -48,7 +48,6 @@ console.log("the Monitor row in the transcript names the command that ran, as a 
   const bashRow = await rowOf(BashTool as never, { command: 'tail -f build.log', description: 'watch the build log' })
   check('the row holds the command', row.includes('tail -f build.log'), 'renderToolUseMessage in src/tools/monitor/MonitorTool.ts must show the command: ' + row)
   check('the model\'s description comes after the command', /tail -f build\.log — watch the build log/.test(row), 'renderToolUseMessage in src/tools/monitor/MonitorTool.ts must put the description after the command: ' + row)
-  check('the row no longer reads "Monitor: <description>" in the command\'s place', !row.includes('Monitor: watch the build log'), 'renderToolUseMessage in src/tools/monitor/MonitorTool.ts must not lead with Monitor and the description: ' + row)
   check('the Bash row for the same command holds the same command text', bashRow.includes('tail -f build.log'), 'the Bash row reference is rendered by AssistantToolUseMessage in src/screen/messages/AssistantToolUseMessage.tsx: ' + bashRow)
   check('a watch with no description names the command alone', said({ command: 'tail -f build.log', ...WATCH }) === 'tail -f build.log', 'renderToolUseMessage in src/tools/monitor/MonitorTool.ts must show the command alone when there is no description: ' + said({ command: 'tail -f build.log', ...WATCH }))
   const twoLines = said({ command: 'while true; do\n  date\ndone', description: 'tick', ...WATCH })

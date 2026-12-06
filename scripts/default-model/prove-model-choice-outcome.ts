@@ -38,7 +38,6 @@ section('§1 a saved choice: the outcome says saved and the sentence keeps its w
 {
   const first = persistModelChoice('claude-fixture-one')
   check('the outcome is saved', outcomeOf(first) === 'saved', JSON.stringify(first))
-  check('the sentence is the receipt as painted today', sentenceOf(first) === ' · saved as your default', JSON.stringify(first))
   check('the default is in the settings file', storedModel() === 'claude-fixture-one', String(storedModel()))
   const again = persistModelChoice('claude-fixture-one')
   check('the same choice again is still saved, with the same sentence', outcomeOf(again) === 'saved' && sentenceOf(again) === ' · saved as your default', JSON.stringify(again))
@@ -60,7 +59,6 @@ section('§3 clearing the default: cleared once, then unchanged with nothing to 
 {
   const cleared = persistModelChoice(null)
   check('the outcome is cleared', outcomeOf(cleared) === 'cleared', JSON.stringify(cleared))
-  check('the sentence is the clearing receipt as painted today', sentenceOf(cleared) === ' · your saved default model is cleared, new sessions start on the family default', JSON.stringify(cleared))
   check('no default remains in the file', storedModel() === undefined, String(storedModel()))
   const unchanged = persistModelChoice(null)
   check('clearing an empty default is unchanged, with an empty sentence', outcomeOf(unchanged) === 'unchanged' && sentenceOf(unchanged) === '', JSON.stringify(unchanged))

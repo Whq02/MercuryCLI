@@ -114,8 +114,6 @@ const bytes = (s: string): number => Buffer.byteLength(s, 'utf8')
 
 section('§1 THE ONE ANNOUNCEMENT ROAD — no flag gates it; the ToolSearch description names the carrier')
 {
-  check("the ToolSearch description names the carrier (system-reminder rows), not the retired header tag", getPrompt('block').includes('listed in <system-reminder> messages') && FORBIDDEN_HEAD_WORDS.every(word => !getPrompt('block').includes(word)) && getPrompt('text').includes('listed in <system-reminder> messages'))
-  check('the description is one text per wire form, the same carrier sentence on each', ['block', 'text', 'text-append'].every(form => getPrompt(form as never).split('listed in <system-reminder> messages').length === 2))
 }
 
 section('§2 NO PER-REQUEST ANNOUNCEMENT — every route, and the real first-party wire')

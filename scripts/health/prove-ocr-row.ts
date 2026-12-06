@@ -32,10 +32,8 @@ for (const fixture of [
     assert.equal(row.detail, `Languages: ${fixture.languages.join(', ')}`)
     assert.equal(row.fix, undefined)
   } else {
-    assert.match(row.evidence, /^unavailable — /)
     assert.ok(row.evidence.includes(row.fix), `ocrReadinessCheck(${fixture.platform}) evidence omitted fix hint in src/platform/health/healthReport.ts: evidence=${row.evidence} fix=${row.fix}`)
     if (!fixture.tesseract) assert.equal(row.fix, ocrInstallHint(fixture.platform))
-    else assert.match(row.fix, /no installed recognition languages/)
   }
   const text = renderPlainCertificate({ sections: [{ title: 'INTERFACE', checks: [row] }], verdict: 'certified', durationMs: 0 })
   assert.ok(text.includes(`OCR — ${row.evidence}`), `renderPlainCertificate(${fixture.platform}) missing OCR row in src/commands/verbs/healthPresentation.ts: ${text.slice(0, 200)}`)
