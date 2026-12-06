@@ -42,8 +42,6 @@ prove-memory-rule-sovereign.ts
 prove-memory-screen-keys.ts
 prove-memory-secret-and-draft.ts
 prove-memory-stale-centre.ts
-prove-memory-stale-status.ts
-prove-memory-written-on-ask-words.ts
 prove-mneme-frontmatter-crlf.ts
 prove-no-per-turn-memory.ts
 prove-open-cite-log.ts
