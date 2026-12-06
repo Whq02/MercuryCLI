@@ -51,15 +51,16 @@ there is a real choice:
   own folder (`~/.local/share/mercury-host/runtime/llama.cpp`), `PATH`, then
   Homebrew. If none of them is known to load the file, because it is too old or
   does not say its build, the line says what it found and asks. The first choice
-  fetches llama.cpp's pinned release (macOS on Apple silicon, Windows x64) into
-  Mercury's own folder, checked by size and sha256 before it is used. A
-  `llama-server` already in that folder is kept beside the new one, under a name
-  that carries its build and commit or its date, and the choice says so. The
-  others take a `llama-server` you name (checked with `--version` first) or use
-  one Mercury cannot check. On Linux it says which build to install for your
-  GPU. The build named is the first tagged llama.cpp release that holds the
-  name; a build made between two release tags is judged by the later one, so it
-  can be called too old when it already knows the name.
+  fetches llama.cpp's pinned release for this machine (macOS, Windows and
+  Linux, on x64 and ARM) into Mercury's own folder, checked by size and sha256
+  before it is used. A `llama-server` already in that folder is kept beside the
+  new one, under a name that carries its build and commit or its date, and the
+  choice says so. The others take a `llama-server` you name (checked with
+  `--version` first) or use one Mercury cannot check. Where no release build
+  can start on the machine the first choice says which llama.cpp to install or
+  build instead. The build named is the first tagged llama.cpp release that
+  holds the name; a build made between two release tags is judged by the later
+  one, so it can be called too old when it already knows the name.
 - **the window**: for `qwen4exp` files, on whichever llama.cpp loads them,
   Mercury works the fit out from the file itself: the weights, both attention
   caches, the recurrent state, the compute buffer and the vision projector, with
@@ -151,12 +152,29 @@ the checkpoint, serves it and switches the session to it; `s` stops what
 Mercury started. A model the engine serves is listed once, on that row.
 
 While `llama.cpp` is absent, an `install llama.cpp` row
-(`llama.cpp release b12977 · checksum verified`) stands first. On Windows x64
-and Apple silicon, `↵` on it downloads the pinned release from
-`github.com/ggml-org/llama.cpp`, checks its size and SHA-256 digest, then
-unpacks it into `~/.local/share/mercury-host/runtime/llama.cpp/build/bin`.
-On other machines the row says the engine needs a `llama-server` in that
-folder or on `PATH`. An older build is refused with
+(`llama.cpp release b12977 · checksum verified`) stands first. `↵` on it
+downloads the pinned release's build for this machine from
+`github.com/ggml-org/llama.cpp` (macOS, Windows and Linux, on x64 and ARM;
+beside an NVIDIA card the CUDA build and its CUDA runtime, else the Vulkan
+build where a Vulkan device is found, else the CPU build), checks its size and
+SHA-256 digest, then unpacks it into
+`~/.local/share/mercury-host/runtime/llama.cpp/build/bin`.
+
+On Linux a release build is fetched only where the machine's glibc
+(`getconf GNU_LIBC_VERSION`) is at least what that build's files need; the
+first build in that order the machine can start is the one fetched. Where it
+can start none, nothing is downloaded and the row reads, for example,
+`needs a llama-server built from the tag b12977 on PATH, or in <folder> ·
+llama.cpp b12977 needs glibc 2.38 on linux arm64 and this machine has glibc
+2.36 · then /model again`. Building one is
+`cmake -S . -B build -DCMAKE_BUILD_TYPE=Release` and
+`cmake --build build --target llama-server` in a checkout of that tag;
+`-DGGML_NATIVE=OFF` builds where the compiler refuses the native flags. Where
+llama.cpp publishes no build for the machine the row says the engine needs a
+`llama-server` in that folder or on `PATH`. A `llama-server` that cannot start
+is refused with `<path> does not start on this machine (<the loader's first
+line>)`, which names a missing library such as `libgomp.so.1`. An older build
+is refused with
 `<path> is build <N>; Mercury's engine needs llama.cpp b11829 or newer`.
 A build that does not state a release number (one built from a source archive
 or a shallow clone says build 0, 1 or 2) is taken when its `--help` lists

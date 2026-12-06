@@ -74,6 +74,10 @@ export async function readGraphicsDrivers(io: Pick<AcceleratorIo, 'run'> = {}): 
   return { ...(nvidia !== undefined ? { nvidia } : {}), ...(vulkanDevice !== undefined ? { vulkanDevice } : {}) }
 }
 
+export async function readGlibcVersion(io: Pick<AcceleratorIo, 'run'> = {}): Promise<string | undefined> {
+  return /^glibc (\d+(?:\.\d+)+)\s*$/.exec((await (io.run ?? runForOutput)('getconf', ['GNU_LIBC_VERSION'])) ?? '')?.[1]
+}
+
 function cudaReserveBytes(cardBytes: number): number {
   return Math.max(GIB, Math.round(cardBytes / 32))
 }

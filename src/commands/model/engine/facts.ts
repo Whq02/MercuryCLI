@@ -43,6 +43,7 @@ type FactsIo = EngineIo & InventoryIo & Pick<ServeIo, 'servedFile' | 'helperFile
   engine?: LocalEngine
   arch?: string
   drivers?: () => Promise<GraphicsDrivers>
+  glibc?: () => Promise<string | undefined>
   localModels?: () => readonly LocalModelRecord[]
   diskFreeBytes?: (path: string) => number | undefined
 }
@@ -90,7 +91,7 @@ export async function readEngineFacts(io: FactsIo = {}, acts: Readonly<Record<st
     platform,
     engine,
     machine,
-    install: await llamaCppInstallPlan(engine, { platform, ...(io.arch !== undefined ? { arch: io.arch } : {}), ...(io.home !== undefined ? { home: io.home } : {}), ...(io.drivers !== undefined ? { drivers: io.drivers } : {}) }),
+    install: await llamaCppInstallPlan(engine, { platform, ...(io.arch !== undefined ? { arch: io.arch } : {}), ...(io.home !== undefined ? { home: io.home } : {}), ...(io.drivers !== undefined ? { drivers: io.drivers } : {}), ...(io.glibc !== undefined ? { glibc: io.glibc } : {}) }),
     rows,
     served,
     ownPorts: [...served, ...helperServed(io)].map(row => row.port),

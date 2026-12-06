@@ -6,8 +6,8 @@ import { pullIntoBank } from '../hosting/bankPull.js'
 import { huggingFaceTokenRead, huggingFaceTokenUnreadNote, type HfFile } from '../hosting/hfRecipes.js'
 import type { HostRunner } from '../hosting/ssh.js'
 import type { HostRecipe } from '../hosting/recipes.js'
-import { LLAMACPP_RELEASE, type LlamaReleaseAsset } from '../local-engine/server/identity.js'
-import { pickLlamaReleaseAsset } from '../local-engine/server/llama.js'
+import { LLAMACPP_RELEASE, type LlamaGlibcShort, type LlamaReleasePick } from '../local-engine/server/identity.js'
+import { llamaGlibcWords, pickLlamaRelease } from '../local-engine/server/llama.js'
 import type { LocalServerKind } from '../roads/local/localDiscovery.js'
 import { gibWords, tokensWords } from '../local-server/localServerMemory.js'
 import { GGUF_CACHE_WORDS, ggufCacheWords, ggufOptionWords, ggufRoomWords, readGgufMachine, type GgufMachine } from './ggufFit.js'
@@ -41,7 +41,7 @@ export type GgufPick =
   | { kind: 'found'; found: FoundGguf }
   | { kind: 'hub'; repo: string; revision: string; model: GgufModel; projectors: HfFile[] }
   | { kind: 'server'; root: string; server: LocalServerKind; wireId: string; label: string; window?: number }
-export interface GgufSetupIo extends GgufServerIo { hubBase?: string; bankRunner?: HostRunner; machine?: GgufMachine; asset?: LlamaReleaseAsset }
+export interface GgufSetupIo extends GgufServerIo { hubBase?: string; bankRunner?: HostRunner; machine?: GgufMachine; release?: LlamaReleasePick }
 
 const SETUP_ASK_KEEPS = '↵ keeps it'
 const SETUP_PULL_VALUE = 'pull'
@@ -51,7 +51,10 @@ const SETUP_LOOK_VALUE = 'look'
 const SETUP_KEEP_VALUE = 'keep'
 const SETUP_STOP_VALUE = SETUP_STOP
 const SETUP_USE_VALUE = 'use:'
-const SETUP_OWN_ENGINE_WORDS = `install llama.cpp ${LLAMACPP_RELEASE.build} or newer from github.com/ggml-org/llama.cpp (it publishes no build that Mercury fetches for this machine), then look again`
+const ownEngineWords = (short: LlamaGlibcShort | undefined): string =>
+  short !== undefined
+    ? `build llama.cpp ${LLAMACPP_RELEASE.build} or newer from github.com/ggml-org/llama.cpp (${llamaGlibcWords(short, 'its release')}), then look again`
+    : `install llama.cpp ${LLAMACPP_RELEASE.build} or newer from github.com/ggml-org/llama.cpp (it publishes no build that Mercury fetches for this machine), then look again`
 
 const idleWords = `sleeps after ${GGUF_IDLE_SECONDS / 60} minutes idle`
 const roomWords = (needBytes: number, freeBytes: number): string => `needs ${gibWords(needBytes)}, ${gibWords(freeBytes)} free now · other apps make room`
@@ -149,11 +152,11 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
     let engine = choice.known?.engine
     let verdict = choice.known?.verdict.words
     while (engine === undefined) {
-      const asset = seam.asset ?? (await pickLlamaReleaseAsset({ platform: io.platform }))
+      const { asset, short } = seam.release ?? (await pickLlamaRelease({ platform: io.platform }))
       const judged = [...choice.refused, ...choice.unchecked].map(row => `${row.verdict.words} (${row.engine.path})`)
       const words = [said, ...judged].filter(Boolean).join(' · ') || 'no llama.cpp on this machine'
       const pinLoads = llamaPinLoads(headers)
-      const look: SetupChoice = { value: SETUP_LOOK_VALUE, words: asset === undefined && pinLoads ? SETUP_OWN_ENGINE_WORDS : 'look again' }
+      const look: SetupChoice = { value: SETUP_LOOK_VALUE, words: asset === undefined && pinLoads ? ownEngineWords(short) : 'look again' }
       const fetch: SetupChoice[] = asset !== undefined && pinLoads ? [{ value: SETUP_FETCH_VALUE, ...(await llamaFetchChoice(asset, seam)) }] : []
       const choices: SetupChoice[] = [
         ...(asset === undefined ? [look] : fetch),

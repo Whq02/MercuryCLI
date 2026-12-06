@@ -2055,6 +2055,7 @@ src/models/local-engine/server/identity.ts	LLAMACPP_RELEASE_ASSETS	process	modul
 src/models/local-engine/server/identity.ts	LLAMACPP_RUNTIME_BIN	process	module	load-time data; no local writer
 src/models/local-engine/server/llama.ts	LLAMA_GPU_DEVICES	process	module	load-time data; no local writer
 src/models/local-engine/server/llama.ts	machineDrivers	process	module	process-wide one read of this machine's GPU drivers (nvidia-smi, vulkaninfo), kept so a second llama.cpp build pick does not run them again
+src/models/local-engine/server/llama.ts	machineGlibc	process	module	process-wide one read of this machine glibc version (getconf GNU_LIBC_VERSION), kept so a second llama.cpp build pick does not run it again
 src/models/local-engine/server/models.ts	ENGINE_BACKEND_WORDS	process	module	load-time data; no local writer
 src/models/local-engine/server/models.ts	ENGINE_CHECKPOINTS	process	module	load-time data; no local writer
 src/models/local-engine/server/models.ts	KV_SHARE	process	module	load-time data; no local writer

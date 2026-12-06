@@ -53,7 +53,7 @@ const LLAMA_FOUND = { found: true, binary: join(RUNTIME, 'llama-server'), pinned
 const LLAMA_ABSENT = { found: false, runtime: RUNTIME, release: LLAMA_FOUND.release, words: 'llama.cpp' } as const
 const ENTRY = '/dist/local-engine.mjs'
 
-async function factsFor(next: { ramGib?: number; platform?: NodeJS.Platform; arch?: string; card?: { driver: string; computeCap: number }; llama?: typeof LLAMA_FOUND | typeof LLAMA_ABSENT; served?: Served[]; acts?: Parameters<typeof facts.readEngineFacts>[1]; discovered?: Parameters<typeof facts.readEngineFacts>[0] extends infer Io ? Io extends { localModels?: () => infer R } ? R : never : never } = {}): Promise<EngineFacts> {
+async function factsFor(next: { ramGib?: number; platform?: NodeJS.Platform; arch?: string; card?: { driver: string; computeCap: number }; glibc?: string; llama?: typeof LLAMA_FOUND | typeof LLAMA_ABSENT; served?: Served[]; acts?: Parameters<typeof facts.readEngineFacts>[1]; discovered?: Parameters<typeof facts.readEngineFacts>[0] extends infer Io ? Io extends { localModels?: () => infer R } ? R : never : never } = {}): Promise<EngineFacts> {
   const platform = next.platform ?? 'darwin'
   return facts.readEngineFacts(
     {
@@ -66,6 +66,7 @@ async function factsFor(next: { ramGib?: number; platform?: NodeJS.Platform; arc
       localModels: () => next.discovered ?? [],
       diskFreeBytes: () => 412 * 1e9,
       drivers: async () => (next.card !== undefined ? { nvidia: next.card } : {}),
+      glibc: async () => next.glibc ?? '2.39',
       home: SOMEONE,
       cacheRoot: HUB,
     },
@@ -267,6 +268,10 @@ section('§5 llama.cpp absent: the install row stands first where Mercury instal
   await walkTo(cuda.m, 'install llama.cpp')
   check('on Linux the plan fetches the CPU build, and beside an NVIDIA card with driver 580 the row names the CUDA build and the CUDA runtime it unpacks with it', linux.install?.kind === 'fetch' && linux.install.archive === 'llama-b12977-bin-ubuntu-x64.tar.gz' && lineWith(cuda.m, 'install llama.cpp').includes('llama.cpp release b12977 · checksum verified') && flat(cuda.m).replace(/\s+/g, ' ').includes('fetches llama-b12977-bin-ubuntu-cuda-13.5-x64.tar.gz and cudart-llama-b12977-bin-ubuntu-cuda-13.5-x64.tar.gz (678 MB) from github.com/ggml-org/llama.cpp') && footer(cuda.m).includes('↵ install'), flat(cuda.m))
   cuda.m.unmount()
+  const debian = await open(await factsFor({ llama: LLAMA_ABSENT, platform: 'linux', arch: 'arm64', glibc: '2.36' }), 'claude-opus-5-5')
+  await walkTo(debian.m, 'install llama.cpp')
+  check("on Linux where the machine's glibc is under what the release's build needs the row is unavailable, says the need, what the machine has and the road that works, and ↵ fetches nothing", lineWith(debian.m, 'install llama.cpp').includes("Mercury's engine needs it") && lineWith(debian.m, 'install llama.cpp').includes('unavailable') && says(debian.m, `needs     a llama-server built from the tag b12977 on PATH, or in ${RUNTIME} · llama.cpp b12977 needs glibc 2.38 on linux arm64 and this machine has glibc 2.36 · then /model again`) && !footer(debian.m).includes('↵ install'), flat(debian.m))
+  debian.m.unmount()
   const strange = await open(await factsFor({ llama: LLAMA_ABSENT, platform: 'freebsd', arch: 'x64' }), 'claude-opus-5-5')
   await walkTo(strange.m, 'install llama.cpp')
   check('where llama.cpp publishes no build the row is unavailable and says what to put where; ↵ installs nothing', lineWith(strange.m, 'install llama.cpp').includes("Mercury's engine needs it") && lineWith(strange.m, 'install llama.cpp').includes('unavailable') && says(strange.m, `needs     a llama-server on PATH, or in ${RUNTIME} · then /model again`) && !footer(strange.m).includes('↵ install'), flat(strange.m))

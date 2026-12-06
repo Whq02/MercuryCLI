@@ -33,6 +33,7 @@ export const LLAMACPP_RELEASE_ASSETS = {
     url: 'https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-ubuntu-cuda-13.5-x64.tar.gz',
     bytes: 233_670_050,
     sha256: '2681e4e0c6ce86cd6ff90130b830a8afbeeb8da66ecb31003c22fd9b3e12b043',
+    glibc: '2.38',
     runtime: {
       name: 'cudart-llama-b12977-bin-ubuntu-cuda-13.5-x64.tar.gz',
       url: 'https://github.com/ggml-org/llama.cpp/releases/download/b12977/cudart-llama-b12977-bin-ubuntu-cuda-13.5-x64.tar.gz',
@@ -45,6 +46,7 @@ export const LLAMACPP_RELEASE_ASSETS = {
     url: 'https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-ubuntu-cuda-12.8-x64.tar.gz',
     bytes: 229_754_183,
     sha256: '894a5a682bf6dd95782b2f3225da8eb042ec99dc1d934b0d6d8ac1088a2b9ef9',
+    glibc: '2.38',
     runtime: {
       name: 'cudart-llama-b12977-bin-ubuntu-cuda-12.8-x64.tar.gz',
       url: 'https://github.com/ggml-org/llama.cpp/releases/download/b12977/cudart-llama-b12977-bin-ubuntu-cuda-12.8-x64.tar.gz',
@@ -57,18 +59,21 @@ export const LLAMACPP_RELEASE_ASSETS = {
     url: 'https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-ubuntu-vulkan-x64.tar.gz',
     bytes: 36_505_403,
     sha256: '0c594d3959fc30b3bec61f7a6a488552bc78d97f3793ebd9e96400a4c168381a',
+    glibc: '2.34',
   },
   'linux-x64-cpu': {
     name: 'llama-b12977-bin-ubuntu-x64.tar.gz',
     url: 'https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-ubuntu-x64.tar.gz',
     bytes: 23_770_604,
     sha256: '59087e9af2e630a53bc41949c297b69a34d8c2b5aa6b60e1aa1fe11804d0a76b',
+    glibc: '2.34',
   },
   'linux-arm64-cuda-13.5': {
     name: 'llama-b12977-bin-ubuntu-cuda-13.5-arm64.tar.gz',
     url: 'https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-ubuntu-cuda-13.5-arm64.tar.gz',
     bytes: 228_562_021,
     sha256: 'add44c88a3ba71f6738f7d8532786d1281a93606410e6e1cd53dd219828e0ca1',
+    glibc: '2.38',
     runtime: {
       name: 'cudart-llama-b12977-bin-ubuntu-cuda-13.5-arm64.tar.gz',
       url: 'https://github.com/ggml-org/llama.cpp/releases/download/b12977/cudart-llama-b12977-bin-ubuntu-cuda-13.5-arm64.tar.gz',
@@ -81,6 +86,7 @@ export const LLAMACPP_RELEASE_ASSETS = {
     url: 'https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-ubuntu-arm64.tar.gz',
     bytes: 19_314_037,
     sha256: '529eec8ca95e3efda5bfe0adc5d9b14ea034dfeb43d6916028f75e74aa071b8d',
+    glibc: '2.38',
   },
   'win32-x64-cuda-13.5': {
     name: 'llama-b12977-bin-win-cuda-13.5-x64.zip',
@@ -128,20 +134,31 @@ export const LLAMACPP_RELEASE_ASSETS = {
 export const LLAMACPP_RUNTIME_BIN = ['.local', 'share', 'mercury-host', 'runtime', 'llama.cpp', 'build', 'bin'] as const
 
 export type LlamaReleaseFile = { name: string; url: string; bytes: number; sha256: string }
-export type LlamaReleaseAsset = LlamaReleaseFile & { runtime?: LlamaReleaseFile }
+export type LlamaReleaseAsset = LlamaReleaseFile & { runtime?: LlamaReleaseFile; glibc?: string }
 export type GraphicsDrivers = { nvidia?: { driver: string; computeCap: number }; vulkanDevice?: string }
+export type LlamaGlibcShort = { needs: string; has?: string; platform: NodeJS.Platform; arch: string }
+export type LlamaReleasePick = { asset: LlamaReleaseAsset; short?: undefined } | { asset?: undefined; short?: LlamaGlibcShort }
 
 const CUDA_BUILDS: ReadonlyArray<{ driver: number; computeCap: number; names: readonly string[] }> = [
   { driver: 580, computeCap: 7.5, names: ['cuda-13.5'] },
   { driver: 525, computeCap: 5, names: ['cuda-12.8', 'cuda-12.4'] },
 ]
 
-export function llamaReleaseAsset(platform: NodeJS.Platform, arch: string, drivers: GraphicsDrivers = {}): LlamaReleaseAsset | undefined {
-  const card = drivers.nvidia
+function versionOrder(a: string, b: string): number {
+  const [left, right] = [a, b].map(version => version.split('.').map(Number)) as [number[], number[]]
+  for (let at = 0; at < Math.max(left.length, right.length); at++) if ((left[at] ?? 0) !== (right[at] ?? 0)) return (left[at] ?? 0) - (right[at] ?? 0)
+  return 0
+}
+
+export function llamaReleasePick(platform: NodeJS.Platform, arch: string, machine: { drivers?: GraphicsDrivers; glibc?: string } = {}): LlamaReleasePick {
+  const card = machine.drivers?.nvidia
   const cuda = card === undefined ? [] : CUDA_BUILDS.flatMap(build => (Number(card.driver.split('.')[0]) >= build.driver && card.computeCap >= build.computeCap ? build.names : []))
-  const builds = ['metal', ...cuda, ...(drivers.vulkanDevice !== undefined ? ['vulkan'] : []), 'cpu']
-  const key = builds.map(build => `${platform}-${arch}-${build}`).find(name => Object.hasOwn(LLAMACPP_RELEASE_ASSETS, name))
-  return key === undefined ? undefined : LLAMACPP_RELEASE_ASSETS[key as keyof typeof LLAMACPP_RELEASE_ASSETS]
+  const builds = ['metal', ...cuda, ...(machine.drivers?.vulkanDevice !== undefined ? ['vulkan'] : []), 'cpu']
+  const published: LlamaReleaseAsset[] = builds.map(build => `${platform}-${arch}-${build}`).filter(name => Object.hasOwn(LLAMACPP_RELEASE_ASSETS, name)).map(name => LLAMACPP_RELEASE_ASSETS[name as keyof typeof LLAMACPP_RELEASE_ASSETS])
+  const asset = published.find(row => row.glibc === undefined || (machine.glibc !== undefined && versionOrder(machine.glibc, row.glibc) >= 0))
+  if (asset !== undefined) return { asset }
+  const needs = published.flatMap(row => (row.glibc !== undefined ? [row.glibc] : [])).sort(versionOrder)[0]
+  return needs === undefined ? {} : { short: { needs, ...(machine.glibc !== undefined ? { has: machine.glibc } : {}), platform, arch } }
 }
 
 export function llamaReleaseFiles(asset: LlamaReleaseAsset): LlamaReleaseFile[] {

@@ -3,9 +3,9 @@ import { createHash } from 'node:crypto'
 import { closeSync, constants, copyFileSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
-import { ENGINE_USER_AGENT, LLAMACPP_BUILD_FLOOR, LLAMACPP_RUNTIME_BIN, executable, llamaReleaseAsset, llamaReleaseFiles, llamaStanding, type GraphicsDrivers, type LlamaReleaseAsset, type LlamaReleaseFile } from './identity.js'
+import { ENGINE_USER_AGENT, LLAMACPP_BUILD_FLOOR, LLAMACPP_RELEASE, LLAMACPP_RUNTIME_BIN, executable, llamaReleaseFiles, llamaReleasePick, llamaStanding, type GraphicsDrivers, type LlamaGlibcShort, type LlamaReleaseAsset, type LlamaReleaseFile, type LlamaReleasePick } from './identity.js'
 import { GIB, type EngineGpu } from './models.js'
-import { readGraphicsDrivers } from '../../local-server/acceleratorTruth.js'
+import { readGlibcVersion, readGraphicsDrivers } from '../../local-server/acceleratorTruth.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { envPathDirs, executableName } from '../../../platform/host-os/programs.js'
 
@@ -16,6 +16,7 @@ type LlamaIo = {
   home?: string
   exists?: (path: string) => boolean
   drivers?: () => Promise<GraphicsDrivers>
+  glibc?: () => Promise<string | undefined>
 }
 
 export type LlamaServerVersion = { version?: string; build?: string; commit?: string }
@@ -82,7 +83,12 @@ export async function resolveLlamaServer(io: LlamaIo & { needs: readonly LlamaNe
   return { found: false, ...(refusals.length > 0 ? { refused: `${refusals.join('; ')}${old ? `; Mercury's engine needs llama.cpp b${LLAMACPP_BUILD_FLOOR} or newer` : ''}` } : {}) }
 }
 
-export function llamaNoBuildWords(platform: NodeJS.Platform, arch: string): string {
+export function llamaGlibcWords(short: LlamaGlibcShort, release: string = `llama.cpp ${LLAMACPP_RELEASE.build}`): string {
+  return `${release} needs glibc ${short.needs} on ${short.platform} ${short.arch} and this machine has ${short.has !== undefined ? `glibc ${short.has}` : 'none that getconf GNU_LIBC_VERSION names'}`
+}
+
+export function llamaNoFetchWords(pick: LlamaReleasePick, platform: NodeJS.Platform, arch: string): string {
+  if (pick.short !== undefined) return `${llamaGlibcWords(pick.short)}; build llama-server from the tag ${LLAMACPP_RELEASE.build} and put it on PATH`
   return `llama.cpp publishes no build that Mercury installs on ${platform} ${arch}; put a llama-server on PATH (build ${LLAMACPP_BUILD_FLOOR} or newer)`
 }
 
@@ -179,10 +185,13 @@ function untarInto(archive: string, into: string, env: NodeJS.ProcessEnv): Promi
 }
 
 let machineDrivers: Promise<GraphicsDrivers> | undefined
+let machineGlibc: Promise<string | undefined> | undefined
 
-export async function pickLlamaReleaseAsset(io: LlamaIo = {}): Promise<LlamaReleaseAsset | undefined> {
+export async function pickLlamaRelease(io: LlamaIo = {}): Promise<LlamaReleasePick> {
   const platform = io.platform ?? process.platform
-  return llamaReleaseAsset(platform, io.arch ?? process.arch, platform === 'darwin' ? {} : await (io.drivers?.() ?? (machineDrivers ??= readGraphicsDrivers())))
+  const drivers = platform === 'darwin' ? {} : await (io.drivers?.() ?? (machineDrivers ??= readGraphicsDrivers()))
+  const glibc = platform === 'linux' ? await (io.glibc?.() ?? (machineGlibc ??= readGlibcVersion())) : undefined
+  return llamaReleasePick(platform, io.arch ?? process.arch, { drivers, ...(glibc !== undefined ? { glibc } : {}) })
 }
 
 const keptDay = (ms: number): string => {
@@ -288,8 +297,9 @@ export async function fetchLlamaRelease(asset: LlamaReleaseAsset, io: LlamaFetch
 
 export async function installLlamaServer(io: LlamaInstallIo = {}): Promise<LlamaServerFound> {
   const platform = io.platform ?? process.platform
-  const asset = io.asset ?? (await pickLlamaReleaseAsset(io))
-  if (asset === undefined) throw new LlamaInstallError(llamaNoBuildWords(platform, io.arch ?? process.arch))
+  const pick: LlamaReleasePick = io.asset !== undefined ? { asset: io.asset } : await pickLlamaRelease(io)
+  if (pick.asset === undefined) throw new LlamaInstallError(llamaNoFetchWords(pick, platform, io.arch ?? process.arch))
+  const asset = pick.asset
   const say = io.onLine ?? (() => undefined)
   const env = io.env ?? hostEnv()
   const megabytes = (bytes: number): string => (bytes / 1e6).toFixed(1)

@@ -8,7 +8,7 @@ import { ggufOnDisk, ggufPaths, hfCacheRoot } from '../hfCache.js'
 import { getProcessStartTokenAsync } from '../../../daemon/control/ownerWatch.js'
 import { subprocessEnv } from '../../../platform/processes/subprocessEnv.js'
 import { ENGINE_CHILD_PREFIX, ENGINE_FLAG, ENGINE_OWNER, ENGINE_SERVED_BY, ENGINE_SPEAKER, ENGINE_VERSION, cpuModelWords, engineChildPidFile, llamaCppWords } from './identity.js'
-import { llamaNoBuildWords, namedLlamaServer, pickLlamaReleaseAsset, resolveLlamaServer, type LlamaNeed, type LlamaServerVersion } from './llama.js'
+import { llamaNoFetchWords, namedLlamaServer, pickLlamaRelease, resolveLlamaServer, type LlamaNeed, type LlamaServerVersion } from './llama.js'
 import { ENGINE_ADMISSION_SHARE, ENGINE_BACKEND_WORDS, ENGINE_CHECKPOINTS, GIB, engineCheckpointOf, engineDrafterOf, placeEngine, type EngineBackend, type EngineCheckpoint, type EngineDraft, type EngineGpu, type EngineKv, type EnginePlacement, type EngineSeat } from './models.js'
 import { askLlamaProjection, keepLlamaProjection, llamaProjectionKey, llamaProjectionNeeds, llamaProjectionRefuses, llamaProjectionsFile, readLlamaProjections, type LlamaProjection } from './projection.js'
 import { pollUntil } from '../../../platform/async/deadline.js'
@@ -31,6 +31,7 @@ type ServeIo = {
   spawnImpl?: typeof spawn
   readyPollMs?: number
   ramBytes?: number
+  glibc?: () => Promise<string | undefined>
 }
 
 const ENGINE_EFFORTS = ['max', 'xhigh', 'high', 'medium', 'low', 'minimal', 'none'] as const
@@ -366,6 +367,11 @@ export async function rememberChild(port: number, pid: number, startToken: (pid:
 
 type FrontState = 'loading' | 'ready' | 'draining'
 
+async function noLlamaHint(platform: NodeJS.Platform, io: ServeIo): Promise<string> {
+  const pick = await pickLlamaRelease({ platform, ...(io.glibc !== undefined ? { glibc: io.glibc } : {}) })
+  return pick.asset !== undefined ? '/model installs it' : llamaNoFetchWords(pick, platform, process.arch)
+}
+
 export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<number> {
   const env = io.env ?? hostEnv()
   const platform = io.platform ?? process.platform
@@ -376,7 +382,7 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
   const root = hfCacheRoot(env, io.home)
   if (!ggufOnDisk(root, point.gguf).complete) throw refusal(`${point.repo} is not in the Hugging Face cache; the engine does not download: run mercury ${ENGINE_FLAG} pull ${point.repo} first`)
   const resolved = io.llamaServer !== undefined ? await namedLlamaServer(io.llamaServer, env) : await resolveLlamaServer({ env, platform, needs: ENGINE_LINE_NEEDS, ...(io.home !== undefined ? { home: io.home } : {}) })
-  if (!resolved.found) throw refusal(resolved.refused ?? `llama.cpp is not installed on this machine; ${(await pickLlamaReleaseAsset({ platform })) !== undefined ? '/model installs it' : llamaNoBuildWords(platform, process.arch)}`)
+  if (!resolved.found) throw refusal(resolved.refused ?? `llama.cpp is not installed on this machine; ${await noLlamaHint(platform, io)}`)
   const llamaBinary = resolved.binary
   const gpu = args.backend === 'cpu' ? undefined : resolved.gpu
   const build = Number(resolved.build)

@@ -136,16 +136,17 @@ section('the verbs in-process: --version, models --json; llama.cpp pinned in the
   const bareEngine = await engine.findLocalEngine({ env: bare.env, home: bare.home, platform: 'win32' })
   check('without llama.cpp anywhere the road finds none and names the runtime folder an install fills', !bareEngine.llamacpp.found && bareEngine.llamacpp.runtime === bare.runtimeBin && bareEngine.llamacpp.words === 'llama.cpp', JSON.stringify(bareEngine.llamacpp))
   const noDrivers = async (): Promise<Record<string, never>> => ({})
+  const glibc239 = async (): Promise<string> => '2.39'
   const builds = identity.LLAMACPP_RELEASE_ASSETS
   const winPlan = await install.llamaCppInstallPlan(bareEngine, { platform: 'win32', arch: 'x64', home: bare.home, drivers: noDrivers })
   const macPlan = await install.llamaCppInstallPlan(bareEngine, { platform: 'darwin', arch: 'arm64', home: bare.home })
-  const linuxPlan = await install.llamaCppInstallPlan(bareEngine, { platform: 'linux', arch: 'x64', home: bare.home, drivers: noDrivers })
-  const cudaPlan = await install.llamaCppInstallPlan(bareEngine, { platform: 'linux', arch: 'x64', home: bare.home, drivers: async () => ({ nvidia: { driver: '580.65.06', computeCap: 12 } }) })
+  const linuxPlan = await install.llamaCppInstallPlan(bareEngine, { platform: 'linux', arch: 'x64', home: bare.home, drivers: noDrivers, glibc: glibc239 })
+  const cudaPlan = await install.llamaCppInstallPlan(bareEngine, { platform: 'linux', arch: 'x64', home: bare.home, drivers: async () => ({ nvidia: { driver: '580.65.06', computeCap: 12 } }), glibc: glibc239 })
   const strangePlan = await install.llamaCppInstallPlan(bareEngine, { platform: 'freebsd', arch: 'x64', home: bare.home, drivers: noDrivers })
   check('the install plan: Windows x64, Apple silicon and Linux x64 each fetch their pinned archive through the engine\'s own install verb; a platform llama.cpp publishes nothing for says what it needs; with llama.cpp found there is no plan', winPlan?.kind === 'fetch' && winPlan.commands[0] === 'mercury --local-engine install' && winPlan.archive === builds['win32-x64-cpu'].name && winPlan.commands[1]!.endsWith('into ~\\.local\\share\\mercury-host\\runtime\\llama.cpp\\build\\bin') && macPlan?.kind === 'fetch' && macPlan.archive === builds['darwin-arm64-metal'].name && macPlan.commands[1]!.endsWith('into ~/.local/share/mercury-host/runtime/llama.cpp/build/bin') && linuxPlan?.kind === 'fetch' && linuxPlan.archive === builds['linux-x64-cpu'].name && strangePlan?.kind === 'needs-llamacpp' && strangePlan.needs === `a llama-server on PATH, or in ${bare.runtimeBin} · then /model again` && (await install.llamaCppInstallPlan(found)) === null, JSON.stringify({ winPlan, macPlan, linuxPlan, strangePlan }))
   const cuda = builds['linux-x64-cuda-13.5']
   check('on Linux with an NVIDIA R580 driver the plan names the CUDA 13.5 build and the CUDA runtime that is unpacked beside it, both digests and their size together', cudaPlan?.kind === 'fetch' && cudaPlan.archive === cuda.name && cudaPlan.commands[1] === `fetches ${cuda.name} and ${cuda.runtime.name} (${((cuda.bytes + cuda.runtime.bytes) / 1e6).toFixed(0)} MB) from github.com/ggml-org/llama.cpp · sha256 ${cuda.sha256.slice(0, 12)}… and ${cuda.runtime.sha256.slice(0, 12)}… · into ~/.local/share/mercury-host/runtime/llama.cpp/build/bin`, JSON.stringify(cudaPlan))
-  const pick = (platform: NodeJS.Platform, arch: string, drivers: { nvidia?: { driver: string; computeCap: number }; vulkanDevice?: string } = {}): string | undefined => identity.llamaReleaseAsset(platform, arch, drivers)?.name.replace(`llama-${identity.LLAMACPP_RELEASE.build}-bin-`, '')
+  const pick = (platform: NodeJS.Platform, arch: string, drivers: { nvidia?: { driver: string; computeCap: number }; vulkanDevice?: string } = {}, glibc = '2.39'): string | undefined => identity.llamaReleasePick(platform, arch, { drivers, glibc }).asset?.name.replace(`llama-${identity.LLAMACPP_RELEASE.build}-bin-`, '')
   const card = (driver: string, computeCap: number): { nvidia: { driver: string; computeCap: number } } => ({ nvidia: { driver, computeCap } })
   const picks = [pick('darwin', 'arm64'), pick('darwin', 'x64'), pick('linux', 'x64', { ...card('580.65.06', 12), vulkanDevice: 'NVIDIA GeForce RTX 5090' }), pick('linux', 'x64', card('550.144.03', 8.6)), pick('linux', 'x64', { ...card('580.65.06', 6.1), vulkanDevice: 'NVIDIA GeForce GTX 1080 Ti' }), pick('linux', 'x64', { ...card('470.256.02', 7.5), vulkanDevice: 'NVIDIA GeForce GTX 1650' }), pick('linux', 'x64', { vulkanDevice: 'AMD Radeon RX 7900 XTX (RADV NAVI31)' }), pick('linux', 'x64', card('470.256.02', 3.5)), pick('linux', 'x64'), pick('linux', 'arm64', card('580.65.06', 12.1)), pick('linux', 'arm64'), pick('win32', 'x64', card('581.29', 8.9)), pick('win32', 'x64', card('560.94', 8.6)), pick('win32', 'x64', { ...card('576.88', 5.2), vulkanDevice: 'NVIDIA GeForce GTX 965M' }), pick('win32', 'x64', { vulkanDevice: 'Intel(R) Arc(TM) B580 Graphics' }), pick('win32', 'x64'), pick('win32', 'arm64'), pick('freebsd', 'x64')]
   check('the build is picked by the machine: Metal on Apple silicon, the CPU build on an Intel Mac; an NVIDIA card takes CUDA 13.5 at driver 580 or newer and compute capability 7.5 or more (the lowest that build is compiled for), CUDA 12.8 on Linux or 12.4 on Windows at driver 525 or newer and capability 5.0 or more (a GTX 1080 Ti on driver 580, a GTX 965M on 576); an older driver or another discrete card takes Vulkan; otherwise the CPU build', picks.join(' | ') === 'macos-arm64.tar.gz | macos-x64.tar.gz | ubuntu-cuda-13.5-x64.tar.gz | ubuntu-cuda-12.8-x64.tar.gz | ubuntu-cuda-12.8-x64.tar.gz | ubuntu-vulkan-x64.tar.gz | ubuntu-vulkan-x64.tar.gz | ubuntu-x64.tar.gz | ubuntu-x64.tar.gz | ubuntu-cuda-13.5-arm64.tar.gz | ubuntu-arm64.tar.gz | win-cuda-13.5-x64.zip | win-cuda-12.4-x64.zip | win-cuda-12.4-x64.zip | win-vulkan-x64.zip | win-cpu-x64.zip | win-cpu-arm64.zip | ', picks.join(' | '))
@@ -334,7 +335,8 @@ section('the refusals from the serve verb: not pulled, port in use, an unknown m
   check('a port in use: cannot listen … (AddressInUse), nothing spawned', busy.code === 1 && busy.last === `${SPEAKER}: cannot listen on 127.0.0.1:${busyPort} (AddressInUse)` && !existsSync(pulled.llamaLog), busy.last)
   const noLlama = worldWithLlama('engine-refuse-nollama', { pinned: false, env: { PATH: '/usr/bin:/bin' } })
   const missing = await run(['serve', QWEN_2B.repo, '--port', String(await freePort())], { ...noLlama.env, HOME: noLlama.home })
-  check('llama.cpp missing: the refusal names where it is installed', missing.code === 1 && missing.last === `${SPEAKER}: llama.cpp is not installed on this machine; /model installs it`, missing.last)
+  const here = await serverLlama.pickLlamaRelease()
+  check("llama.cpp missing: the refusal says what this machine's own install would do, '/model installs it' wherever a pinned build can start on it", missing.code === 1 && missing.last === `${SPEAKER}: llama.cpp is not installed on this machine; ${here.asset !== undefined ? '/model installs it' : serverLlama.llamaNoFetchWords(here, process.platform, process.arch)}`, missing.last)
   const dying = worldWithLlama('engine-refuse-die', { env: { FAKE_LLAMA_DIE: '1' } })
   const died = await run(['serve', QWEN_2B.repo, '--port', String(await freePort())], { ...dying.env, HOME: dying.home })
   check("the child dying before ready: the engine exits with its code and speaks the child's last line (the road's exited reader)", died.code === 1 && died.last === `${SPEAKER}: llama.cpp exited 1 · error: failed to allocate the KV cache (fake)`, died.last)
@@ -452,6 +454,7 @@ section('install: the pinned archive fetched, its size and sha256 verified befor
   const pinnedTar = identity.LLAMACPP_RELEASE_ASSETS['darwin-arm64-metal']
   const pinnedCuda = identity.LLAMACPP_RELEASE_ASSETS['linux-x64-cuda-13.5']
   const noDrivers = async (): Promise<Record<string, never>> => ({})
+  const glibc239 = async (): Promise<string> => '2.39'
   const fileOf = (name: string, url: string, bytes: Buffer): { name: string; url: string; bytes: number; sha256: string } => ({ name, url, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') })
   const asset = fileOf(pinnedZip.name, 'http://fixture/llama.zip', zip)
   const fetchImpl = (async (url: string | URL | Request) => new Response(String(url) === asset.url ? zip : 'nope', { status: String(url) === asset.url ? 200 : 404 })) as typeof fetch
@@ -497,7 +500,7 @@ section('install: the pinned archive fetched, its size and sha256 verified befor
   const cudaLines: string[] = []
   const cuda = await serverLlama.installLlamaServer({ platform: 'linux', arch: 'x64', home: cudaWorld.home, env: cudaWorld.env, drivers: r580, fetchImpl: cudaFetch, asset: cudaAsset, onLine: line => cudaLines.push(line) })
   const megabytes = (bytes: number): string => (bytes / 1e6).toFixed(1)
-  check(`on Linux with an NVIDIA R580 card the verb fetches the CUDA 13.5 build and its CUDA runtime, verifies both before either is unpacked, unpacks the runtime beside llama-server, and its --version says build ${pinnedBuild}`, cuda.binary === join(cudaWorld.runtimeBin, 'llama-server') && cuda.build === pinnedBuild && ['libggml-cuda.so', 'libcudart.so.13', 'libcublas.so.13'].every(name => existsSync(join(cudaWorld.runtimeBin, name))) && cudaLines.filter(line => !/^downloading [\d.]+ of /.test(line)).join('\n') === [`downloading ${cudaAsset.name} (${megabytes(cudaAsset.bytes)} MB) from ${cudaAsset.url}`, `sha256 verified · ${cudaAsset.sha256.slice(0, 12)}…`, `downloading ${cudaAsset.runtime.name} (${megabytes(cudaAsset.runtime.bytes)} MB) from ${cudaAsset.runtime.url}`, `sha256 verified · ${cudaAsset.runtime.sha256.slice(0, 12)}…`, `unpacked into ${cudaWorld.runtimeBin}`].join('\n') && (await serverLlama.pickLlamaReleaseAsset({ platform: 'linux', arch: 'x64', drivers: r580 })) === pinnedCuda, JSON.stringify({ cuda, cudaLines }))
+  check(`on Linux with an NVIDIA R580 card the verb fetches the CUDA 13.5 build and its CUDA runtime, verifies both before either is unpacked, unpacks the runtime beside llama-server, and its --version says build ${pinnedBuild}`, cuda.binary === join(cudaWorld.runtimeBin, 'llama-server') && cuda.build === pinnedBuild && ['libggml-cuda.so', 'libcudart.so.13', 'libcublas.so.13'].every(name => existsSync(join(cudaWorld.runtimeBin, name))) && cudaLines.filter(line => !/^downloading [\d.]+ of /.test(line)).join('\n') === [`downloading ${cudaAsset.name} (${megabytes(cudaAsset.bytes)} MB) from ${cudaAsset.url}`, `sha256 verified · ${cudaAsset.sha256.slice(0, 12)}…`, `downloading ${cudaAsset.runtime.name} (${megabytes(cudaAsset.runtime.bytes)} MB) from ${cudaAsset.runtime.url}`, `sha256 verified · ${cudaAsset.runtime.sha256.slice(0, 12)}…`, `unpacked into ${cudaWorld.runtimeBin}`].join('\n') && (await serverLlama.pickLlamaRelease({ platform: 'linux', arch: 'x64', drivers: r580, glibc: glibc239 })).asset === pinnedCuda, JSON.stringify({ cuda, cudaLines }))
   const halfWorld = worldWithLlama('engine-install-half', { pinned: false, gguf: false })
   const half = await serverLlama.installLlamaServer({ platform: 'linux', arch: 'x64', home: halfWorld.home, env: halfWorld.env, drivers: r580, fetchImpl: cudaFetch, asset: { ...cudaAsset, runtime: { ...cudaAsset.runtime, sha256: 'b'.repeat(64) } } }).then(() => undefined, error => error as Error)
   check('a CUDA runtime whose sha256 is not the pinned one installs nothing: the build that was verified before it is not unpacked either', half instanceof serverLlama.LlamaInstallError && half.message.startsWith(`${cudaAsset.runtime.name} does not match its published sha256`) && !existsSync(join(halfWorld.runtimeBin, 'llama-server')) && !existsSync(join(halfWorld.runtimeBin, 'libggml-cuda.so')), String(half))
@@ -508,11 +511,64 @@ section('install: the pinned archive fetched, its size and sha256 verified befor
   check(`given no asset, the install verb fetches release ${identity.LLAMACPP_RELEASE.build}'s pinned win-cpu-x64 zip and says its size and address`, unanswered instanceof serverLlama.LlamaInstallError && unanswered.message === `${pinnedZip.url} answered 404; nothing was installed` && asked.join(' ') === pinnedZip.url && said[0] === `downloading ${pinnedZip.name} (${megabytes(pinnedZip.bytes)} MB) from ${pinnedZip.url}`, JSON.stringify({ asked, said, error: String(unanswered) }))
   asked.length = 0
   await serverLlama.installLlamaServer({ platform: 'darwin', arch: 'x64', home: fakeWorld('engine-install-intel').home, fetchImpl: gone }).catch(() => undefined)
-  await serverLlama.installLlamaServer({ platform: 'linux', arch: 'x64', home: fakeWorld('engine-install-linux').home, drivers: r580, fetchImpl: gone }).catch(() => undefined)
-  await serverLlama.installLlamaServer({ platform: 'linux', arch: 'arm64', home: fakeWorld('engine-install-arm').home, drivers: noDrivers, fetchImpl: gone }).catch(() => undefined)
+  await serverLlama.installLlamaServer({ platform: 'linux', arch: 'x64', home: fakeWorld('engine-install-linux').home, drivers: r580, glibc: glibc239, fetchImpl: gone }).catch(() => undefined)
+  await serverLlama.installLlamaServer({ platform: 'linux', arch: 'arm64', home: fakeWorld('engine-install-arm').home, drivers: noDrivers, glibc: glibc239, fetchImpl: gone }).catch(() => undefined)
   check('the same verb installs on an Intel Mac, on Linux with an NVIDIA card and on Linux on ARM: each asks for its own pinned build', asked.join(' ') === [identity.LLAMACPP_RELEASE_ASSETS['darwin-x64-cpu'].url, pinnedCuda.url, identity.LLAMACPP_RELEASE_ASSETS['linux-arm64-cpu'].url].join(' '), asked.join(' '))
   const strange = await serverLlama.installLlamaServer({ platform: 'freebsd', arch: 'x64', home: world.home, drivers: noDrivers, fetchImpl }).then(() => undefined, error => error as Error)
   check('where llama.cpp publishes no build the verb says so and what the machine needs instead', strange instanceof serverLlama.LlamaInstallError && strange.message === 'llama.cpp publishes no build that Mercury installs on freebsd x64; put a llama-server on PATH (build 11829 or newer)', String(strange))
+}
+
+section("a Linux build is fetched only where the machine's glibc meets what its files need: the need is on each pinned row, the machine's is read with getconf, and under it nothing is downloaded")
+{
+  const { readGlibcVersion } = await import('../../src/models/local-server/acceleratorTruth.ts')
+  const builds: Record<string, { name: string; url: string; glibc?: string }> = identity.LLAMACPP_RELEASE_ASSETS
+  const tag = identity.LLAMACPP_RELEASE.build
+  const world = worldWithLlama('engine-glibc', { pinned: false, env: { PATH: '/usr/bin:/bin' } })
+  const absent = await engine.findLocalEngine({ env: world.env, home: world.home, platform: 'linux' })
+  const noCard = async (): Promise<Record<string, never>> => ({})
+  const has = (version: string | undefined) => async (): Promise<string | undefined> => version
+  const asked: string[] = []
+  const gone = (async (url: string | URL | Request) => { asked.push(String(url)); return new Response('gone', { status: 404 }) }) as typeof fetch
+  const planAt = (arch: string, version: string | undefined, drivers: () => Promise<{ nvidia?: { driver: string; computeCap: number }; vulkanDevice?: string }> = noCard) => install.llamaCppInstallPlan(absent, { platform: 'linux', arch, home: world.home, drivers, glibc: has(version) })
+  const verbAt = (arch: string, version: string | undefined): Promise<string> => serverLlama.installLlamaServer({ platform: 'linux', arch, home: world.home, env: world.env, drivers: noCard, glibc: has(version), fetchImpl: gone }).then(() => 'installed', error => (error instanceof serverLlama.LlamaInstallError ? error.message : `threw ${String(error)}`))
+  const armNeeds = builds['linux-arm64-cpu']!.glibc!
+  const x64Needs = builds['linux-x64-cpu']!.glibc!
+  const linux = Object.entries(builds).filter(([key]) => key.startsWith('linux-'))
+  check('every Linux build Mercury pins carries the glibc its files need, and no macOS or Windows build carries one', linux.length === 6 && linux.every(([, row]) => /^2\.\d+$/.test(row.glibc ?? '')) && Object.entries(builds).every(([key, row]) => key.startsWith('linux-') || row.glibc === undefined), JSON.stringify(Object.entries(builds).map(([key, row]) => [key, row.glibc])))
+  check("the machine's glibc is what getconf GNU_LIBC_VERSION prints, and no answer is no glibc", (await readGlibcVersion({ run: async (file, args) => (file === 'getconf' && args.join(' ') === 'GNU_LIBC_VERSION' ? 'glibc 2.36\n' : undefined) })) === '2.36' && (await readGlibcVersion({ run: async () => undefined })) === undefined && (await readGlibcVersion({ run: async () => 'getconf: GNU_LIBC_VERSION: unknown variable\n' })) === undefined)
+  let read = 0
+  const counted = async (): Promise<string> => { read += 1; return '2.39' }
+  await serverLlama.pickLlamaRelease({ platform: 'darwin', arch: 'arm64', glibc: counted })
+  await serverLlama.pickLlamaRelease({ platform: 'win32', arch: 'x64', drivers: noCard, glibc: counted })
+  check('it is read on Linux only', read === 0 && (await serverLlama.pickLlamaRelease({ platform: 'linux', arch: 'arm64', drivers: noCard, glibc: counted })).asset === builds['linux-arm64-cpu'] && read === 1, String(read))
+  const debian = await planAt('arm64', '2.36')
+  const debianVerb = await verbAt('arm64', '2.36')
+  const armWords = `llama.cpp ${tag} needs glibc ${armNeeds} on linux arm64 and this machine has glibc 2.36`
+  check(`Debian 12 on ARM (glibc 2.36, where the release's build was seen not to start) is offered no fetch: the row says what the release needs, what the machine has and the road that works, and the install verb says the same and downloads nothing`, debian?.kind === 'needs-llamacpp' && debian.needs === `a llama-server built from the tag ${tag} on PATH, or in ${world.runtimeBin} · ${armWords} · then /model again` && debianVerb === `${armWords}; build llama-server from the tag ${tag} and put it on PATH` && asked.length === 0, JSON.stringify({ debian, debianVerb, asked }))
+  const hint = await serverServe.runServe(serverServe.parseServeArgs([QWEN_2B.repo]), { env: world.env, home: world.home, platform: 'linux', glibc: has('2.36') }).then(() => '', error => (error as Error).message)
+  const newHint = await serverServe.runServe(serverServe.parseServeArgs([QWEN_2B.repo]), { env: world.env, home: world.home, platform: 'linux', glibc: has('2.39') }).then(() => '', error => (error as Error).message)
+  const hintNeeds = identity.llamaReleasePick('linux', process.arch, {}).short?.needs
+  check("serve's hint is true for that machine too: it names the need and the road where /model would fetch nothing, and '/model installs it' where it would", hint === `${SPEAKER}: llama.cpp is not installed on this machine; llama.cpp ${tag} needs glibc ${hintNeeds} on linux ${process.arch} and this machine has glibc 2.36; build llama-server from the tag ${tag} and put it on PATH` && newHint === `${SPEAKER}: llama.cpp is not installed on this machine; /model installs it`, JSON.stringify([hint, newHint]))
+  const atNeed = await planAt('arm64', armNeeds)
+  const ubuntu = await planAt('arm64', '2.39')
+  await verbAt('arm64', '2.39')
+  check(`at the build's own need (${armNeeds}) and on Ubuntu 24.04 (2.39) the install is offered as before, and the verb asks for the pinned build`, atNeed?.kind === 'fetch' && ubuntu?.kind === 'fetch' && ubuntu.archive === builds['linux-arm64-cpu']!.name && asked.join(' ') === builds['linux-arm64-cpu']!.url, JSON.stringify({ atNeed, ubuntu, asked }))
+  const r580 = async (): Promise<{ nvidia: { driver: string; computeCap: number }; vulkanDevice?: string }> => ({ nvidia: { driver: '580.65.06', computeCap: 12 } })
+  const r580Vulkan = async (): Promise<{ nvidia: { driver: string; computeCap: number }; vulkanDevice: string }> => ({ nvidia: { driver: '580.65.06', computeCap: 12 }, vulkanDevice: 'NVIDIA GeForce RTX 5090' })
+  const archives = [await planAt('x64', '2.36'), await planAt('x64', '2.36', r580Vulkan), await planAt('x64', '2.36', r580), await planAt('x64', '2.39', r580Vulkan)].map(plan => (plan?.kind === 'fetch' ? plan.archive : plan?.needs))
+  check(`a machine is offered the first build in the order that it can start: Debian 12 on x64 takes the CPU build (it needs ${x64Needs}); beside an R580 card it takes the Vulkan build where there is a Vulkan device and the CPU build where there is none, the CUDA build needing ${builds['linux-x64-cuda-13.5']!.glibc}; at 2.39 the same card takes CUDA`, JSON.stringify(archives) === JSON.stringify([builds['linux-x64-cpu']!.name, builds['linux-x64-vulkan']!.name, builds['linux-x64-cpu']!.name, builds['linux-x64-cuda-13.5']!.name]), JSON.stringify(archives))
+  asked.length = 0
+  const old = await verbAt('x64', '2.31')
+  const musl = await verbAt('x64', undefined)
+  check('where no build can start the least need is the one named (Ubuntu 20.04, glibc 2.31), and a machine whose getconf names no glibc reads that; neither downloads a byte', old === `llama.cpp ${tag} needs glibc ${x64Needs} on linux x64 and this machine has glibc 2.31; build llama-server from the tag ${tag} and put it on PATH` && musl === `llama.cpp ${tag} needs glibc ${x64Needs} on linux x64 and this machine has none that getconf GNU_LIBC_VERSION names; build llama-server from the tag ${tag} and put it on PATH` && asked.length === 0, JSON.stringify({ old, musl, asked }))
+  const under = (version: string): string => `2.${Number(version.split('.')[1]) - 1}`
+  const cards = { cpu: {}, vulkan: { vulkanDevice: 'a device' }, 'cuda-13.5': { nvidia: { driver: '580.65.06', computeCap: 12 } }, 'cuda-12.8': { nvidia: { driver: '550.144.03', computeCap: 8.6 } } } as const
+  const held = linux.map(([key, row]) => {
+    const [, arch, ...build] = key.split('-') as [string, string, ...string[]]
+    const drivers = cards[build.join('-') as keyof typeof cards]
+    return [key, identity.llamaReleasePick('linux', arch, { drivers, glibc: row.glibc! }).asset === row, identity.llamaReleasePick('linux', arch, { drivers, glibc: under(row.glibc!) }).asset === row]
+  })
+  check('row by row, read from the rows: each Linux build is picked at its own need and never one version under it', held.every(([, at, below]) => at === true && below === false), JSON.stringify(held))
 }
 
 section("the road end to end: the inventory → startEngine (a mercury-engine project service running the entry under process.execPath) → the probe → the picker's facts → stopEngine")

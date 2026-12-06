@@ -388,7 +388,7 @@ try {
         fetches++
         if (fetches === 2) served = bytes
         return fetches <= 2 ? { value: 'fetch' } : 'stop'
-      }, seam(port, { serverCommand: undefined, serverArgs: undefined, which: async () => old, asset }))
+      }, seam(port, { serverCommand: undefined, serverArgs: undefined, which: async () => old, release: { asset } }))
       const first = run.asks.find(ask => ask.line === 'engine')
       expect(first?.choices[0]?.words.includes('b12977') === true && first.choices[0]!.note?.includes('llama-b12977-bin-macos-arm64.tar.gz') === true && first.choices[0]!.note.includes('sha256'), `the engine line offers "${first?.choices[0]?.words}" with the note "${first?.choices[0]?.note}"`)
       expect(first.words.includes('b12969 or newer'), `the engine line says "${first.words}"`)
@@ -556,7 +556,7 @@ try {
         if (ask.line !== 'engine') return keep(ask)
         fetches++
         return fetches === 1 ? { value: 'fetch' } : 'stop'
-      }, seam(port, { serverCommand: undefined, serverArgs: undefined, which: async () => old, asset }))
+      }, seam(port, { serverCommand: undefined, serverArgs: undefined, which: async () => old, release: { asset } }))
       const refused = run.asks[1]?.words ?? ''
       expect(refused.includes(`${LOOPBACK_REFUSAL} GET https://llamacpp.example.invalid/${pinned.name}`) && refused.includes('nothing was installed'), `after the fetch the engine line says "${refused}"`)
       expect(run.done?.reason === 'stopped' && !existsSync(runtime), `the checklist ended ${run.done?.reason}, and ${existsSync(runtime) ? runtime + ' was made' : 'nothing was installed'}`)
@@ -593,7 +593,7 @@ try {
     const asset = { ...pinned, url: 'https://llamacpp.example.invalid/' + pinned.name }
     const old = engineScript(join(tools, 'brew/llama-server'), '11146')
     try {
-      const run = await drive({ kind: 'bank', recipe: qwenRecipe }, ask => (ask.line === 'engine' ? 'stop' : keep(ask)), seam(await free(), { serverCommand: undefined, serverArgs: undefined, which: async () => old, asset }))
+      const run = await drive({ kind: 'bank', recipe: qwenRecipe }, ask => (ask.line === 'engine' ? 'stop' : keep(ask)), seam(await free(), { serverCommand: undefined, serverArgs: undefined, which: async () => old, release: { asset } }))
       const asked = run.asks.find(ask => ask.line === 'engine')
       expect(asked !== undefined && asked.words.includes('b11146') && asked.words.includes('b12969'), `the engine line says "${asked?.words}"`)
       expect(asked.choices[0]?.value === 'fetch' && asked.choices[0].note?.includes(pinned.name) === true, `the engine line offers "${asked.choices.map(choice => choice.words).join(' | ')}" with the note "${asked.choices[0]?.note}"`)
@@ -724,7 +724,7 @@ try {
 
   const squash = (text: string): string => text.replace(/\s+/g, '')
   const whole = (m: Mounted, text: string): boolean => squash(unboxed(m).join('')).includes(squash(text))
-  const { LLAMACPP_RELEASE_ASSETS: assets } = await import('../../src/models/local-engine/server/identity.ts')
+  const { LLAMACPP_RELEASE: pin, LLAMACPP_RELEASE_ASSETS: assets } = await import('../../src/models/local-engine/server/identity.ts')
   const fetchable = { ...assets['darwin-arm64-metal']!, url: 'https://llamacpp.example.invalid/' + assets['darwin-arm64-metal']!.name }
   for (const [columns, rows, host] of [[80, 21, undefined], [80, 22, undefined], [80, 24, undefined], [120, 40, appHost]] as const) {
     const size = `${columns}×${rows}${host !== undefined ? ' as the app lays it out beside the workbench' : ''}`
@@ -740,10 +740,12 @@ try {
       rmSync(join(proofHome, '.local'), { recursive: true, force: true })
       const refused = engineScript(join(tools, 'brew/llama-server'), '11146')
       const unchecked = engineScript(join(proofHome, '.local/share/mercury-host/runtime/llama.cpp/build/bin/llama-server'), '1')
-      const engines = { serverCommand: undefined, serverArgs: undefined, which: async () => refused, asset: fetchable }
+      const engines = { serverCommand: undefined, serverArgs: undefined, which: async () => refused, release: { asset: fetchable } }
       try {
         const asked = (await drive({ kind: 'bank', recipe: qwenRecipe }, ask => (ask.line === 'engine' ? 'stop' : keep(ask)), seam(await free(), engines))).asks.find(ask => ask.line === 'engine')
         expect(asked !== undefined && asked.words.includes('b11146') && asked.words.includes('does not say its build') && asked.choices[0]?.value === 'fetch', `the engine question reads "${asked?.words}" with "${asked?.choices.map(choice => choice.words).join(' | ')}"`)
+        const short = (await drive({ kind: 'bank', recipe: qwenRecipe }, ask => (ask.line === 'engine' ? 'stop' : keep(ask)), seam(await free(), { ...engines, release: { short: { needs: '2.38', has: '2.36', platform: 'linux', arch: 'arm64' } } }))).asks.find(ask => ask.line === 'engine')
+        expect(short !== undefined && !short.choices.some(choice => choice.value === 'fetch') && short.choices[0]?.words === `build llama.cpp ${pin.build} or newer from github.com/ggml-org/llama.cpp (its release needs glibc 2.38 on linux arm64 and this machine has glibc 2.36), then look again`, `where the machine's glibc is under what the release's build needs, the engine question offers "${short?.choices.map(choice => choice.words).join(' | ')}"`)
         const m = await screenAt(columns, rows, engines, host)
         try {
           expect(await walkTo(m, 'Qwen4-35B-A3B · UD'), `the cursor never reached the Qwen 4 row: ${cursorLine(m).trim()}`)
@@ -819,7 +821,7 @@ try {
   for (const [columns, rows, host] of [[80, 24, undefined], [120, 40, appHost]] as const) {
     const size = `${columns}×${rows}${host !== undefined ? ' as the app lays it out beside the workbench' : ''}`
     await point(`31 · ${size}: a line that asks is marked ?, never ✗: the engine question of a plain model whose two engines Mercury cannot check, and Qwen 4's window question, each read "❯ ?", no line on screen is marked ✗, and the road sets no failed state on the line it asks about`, 'the mark of an asked line in checklistRows (src/commands/localsetup/SetupChecklist.tsx); the engine loop of runGgufChecklist (src/models/local-setup/ggufRoad.ts) sets no failed state before it asks', async () => {
-      const engines = { ...uncheckedOnly(), asset: fetchable }
+      const engines = { ...uncheckedOnly(), release: { asset: fetchable } }
       try {
         const run = await drive({ kind: 'bank', recipe: plain }, ask => (ask.line === 'engine' ? 'stop' : keep(ask)), seam(await free(), engines))
         expect(run.asks.some(ask => ask.line === 'engine') && !run.events.some(event => event.type === 'line' && event.line === 'engine' && event.state === 'failed'), `the engine line was set failed around its question: ${run.events.filter(event => event.line === 'engine').map(event => `${event.state}: ${event.words}`).join(' | ')}`)
@@ -857,13 +859,13 @@ try {
     rmSync(capture, { force: true })
     const { asset, close } = await servedRelease()
     try {
-      const engines = { ...uncheckedOnly(), asset }
+      const engines = { ...uncheckedOnly(), release: { asset } }
       const first = await drive({ kind: 'bank', recipe: plain }, ask => (ask.line === 'engine' ? { value: ask.choices[0]!.value } : keep(ask)), seam(await free(), engines))
       const asked = first.asks.find(ask => ask.line === 'engine')
       expect(asked?.choices[0]?.value === 'fetch' && asked.choices.slice(1).some(choice => choice.words.includes('though Mercury cannot check it')), `the engine question offers ${asked?.choices.map(choice => choice.words).join(' | ') ?? 'nothing'}`)
       expect(first.done?.reason === 'finished' && first.lines.engine?.words?.includes('b12977') === true, `after ↵ on the fetch the checklist ended ${first.done?.reason}: ${first.done?.words} · the engine line reads "${first.lines.engine?.words}"`)
       await stopServers()
-      const second = await drive({ kind: 'bank', recipe: plain }, keep, seam(await free(), { serverCommand: undefined, serverArgs: undefined, which: (engines as { which: unknown }).which, asset }))
+      const second = await drive({ kind: 'bank', recipe: plain }, keep, seam(await free(), { serverCommand: undefined, serverArgs: undefined, which: (engines as { which: unknown }).which, release: { asset } }))
       expect(!second.asks.some(ask => ask.line === 'engine') && second.done?.reason === 'finished', `the second start asked "${second.asks.map(ask => ask.words).join(' | ')}" and ended ${second.done?.reason}: ${second.done?.words}`)
     } finally {
       await stopServers()
@@ -899,7 +901,7 @@ try {
     const noteOf = (run: Drive): string => run.asks.find(ask => ask.line === 'engine')?.choices[0]?.note ?? ''
     try {
       const { own, below } = ownFolder()
-      const engines = { serverCommand: undefined, serverArgs: undefined, which: async () => below, asset }
+      const engines = { serverCommand: undefined, serverArgs: undefined, which: async () => below, release: { asset } }
       const was = { bytes: readFileSync(own), mode: statSync(own).mode }
       const first = await drive({ kind: 'bank', recipe: plain }, fetchFirst, seam(await free(), engines))
       const kept = join(linked, 'llama-server.b1-184f653')
@@ -928,7 +930,7 @@ try {
     const { asset, close } = await servedRelease()
     try {
       const { below } = ownFolder()
-      const m = await screenAt(80, 24, { serverCommand: undefined, serverArgs: undefined, which: async () => below, asset })
+      const m = await screenAt(80, 24, { serverCommand: undefined, serverArgs: undefined, which: async () => below, release: { asset } })
       try {
         expect(await walkTo(m, 'Small · Q6_K'), `the cursor never reached the plain model's row: ${cursorLine(m).trim()}`)
         m.push(KEY.enter)
@@ -952,7 +954,7 @@ try {
     try {
       clearOwnFolder()
       const below = engineScript(join(tools, 'below-floor/llama-server'), '11146')
-      const run = await drive({ kind: 'bank', recipe: plain }, fetchFirst, seam(await free(), { serverCommand: undefined, serverArgs: undefined, which: async () => below, asset }))
+      const run = await drive({ kind: 'bank', recipe: plain }, fetchFirst, seam(await free(), { serverCommand: undefined, serverArgs: undefined, which: async () => below, release: { asset } }))
       expect(run.done?.reason === 'finished' && run.lines.engine?.words === fetchedWords, `the engine line reads "${run.lines.engine?.words}" and the checklist ended ${run.done?.reason}: ${run.done?.words}`)
     } finally {
       await stopServers()
