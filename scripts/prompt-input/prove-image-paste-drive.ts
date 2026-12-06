@@ -271,7 +271,7 @@ const sends = [
   { afterPrevTicks: 2, atTick: 465, data: '\r' },
   { awaitText: 'Seen both.', atTick: 600, data: '', mark: 'reply' },
 ]
-writeFileSync(cfgPath, JSON.stringify({ argv: ['node', BIN, '--resume', SID, '--model', 'claude-sonnet-5'], cwd: cfg.cwd, sends, readyText: 'Seen both.', total: 610, cols: 120, rows: 40, out }))
+writeFileSync(cfgPath, JSON.stringify({ argv: ['node', BIN, '--resume', SID, '--model', 'claude-sonnet-5'], cwd: cfg.cwd, sends, total: 610, cols: 120, rows: 40, out }))
 const res = await runCapture(cfgPath, childEnv, vshotBudgetMs(240_000))
 let payload: Grid | null = null
 try {
