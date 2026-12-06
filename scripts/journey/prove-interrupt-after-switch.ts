@@ -31,6 +31,7 @@ if (!existsSync(DIST)) {
 
 const GPT_REPLY = 'sol answers from the fixture'
 const LONG_THINK_ASK = 'think long please'
+const OPUS_REPLY = 'opus picked up cleanly'
 const TEARDOWN_BUDGET_MS = 1_000
 
 const RUN_HOME = path.join(realpathSync(tmpdir()), `mercury-interruptlive-${process.pid}`)
@@ -106,10 +107,11 @@ const cfg = {
     { atTick: 200, minTick: 8, awaitText: 'Model switch preview', awaitSettleTicks: 2, data: '\r', mark: 'switch-confirmed' },
     { atTick: 260, minTick: 10, awaitText: 'ready · Opus 5 ·', requireAwait: true, awaitSettleTicks: 2, data: `${LONG_THINK_ASK}\r`, mark: 'think-sent' },
     { afterPrevTicks: 20, atTick: 320, data: '\x1b', mark: 'esc-sent' },
+    { requireAwait: true, minTick: 5, awaitText: 'Interrupted', awaitStableTicks: 4, awaitSettleTicks: 2, data: 'pick up from gpt pls\r', mark: 'interrupted' },
   ],
-  readyText: ['Interrupted'],
+  readyText: [OPUS_REPLY],
   stableTicks: 4,
-  total: 420,
+  total: 520,
   cols: 110,
   rows: 34,
   out,
@@ -185,6 +187,11 @@ section('L2 — the switched turn DISPATCHES on the Anthropic wire, and is OPEN 
       JSON.stringify(c.body ?? {}).includes(LONG_THINK_ASK),
   )
   check('the Anthropic loopback received the switched request (tools aboard, the ask in the body)', main !== undefined, `anthropic calls=${wire.filter(c => c.kind === 'anthropic').length} — the turn after the switch was not sent to the Anthropic loopback with tools and the ask; check ANTHROPIC_BASE_URL in childEnv and the model switch path`)
+  if (main) {
+    const bodyText = JSON.stringify(main.body)
+    check('the GPT-leg history rides the switched request', bodyText.includes('hello sol') && bodyText.includes(GPT_REPLY), `${bodyText.slice(0, 300)} — the request after the switch must carry the GPT turn's prompt and reply`)
+    check('no thinking blocks ride the switched wire (cross-family strip)', !bodyText.includes('"type":"thinking"'))
+  }
   if (main) check('the switched request targets claude-opus-5', String(main.body?.model ?? '').startsWith('claude-opus-5'), `${String(main.body?.model)} — the request after /model claude-opus-5 carried another model; the switch did not reach the request builder`)
   const opened = wire.find(c => c.kind === 'anthropic-open')
   check('the thinking phase was open BEFORE the esc (the request the esc must tear down)', opened !== undefined && escAt > 0 && opened.at < escAt, `open ${opened?.at} esc ${escAt} — the fixture never saw the thinking request open before the esc; the ask ${LONG_THINK_ASK} must reach switch-fixture-server.ts before the esc fires`)
@@ -203,11 +210,17 @@ section('L4 — THE ROW TELLS THE TRUTH after the interrupt')
 {
   const before = markGrids.get('esc-sent') ?? ''
   const status = before.split('\n').find(line => line.includes('esc interrupts')) ?? ''
+  const interrupted = markGrids.get('interrupted') ?? ''
   check('the live status row shows Opus 5 and high effort with the esc hint, without a phase or ready label', status.includes('Opus 5 · high') && status.includes('esc interrupts · ⇧← back') && !/thinking|ready ·/.test(status), `${status} — the status row at the esc must show the model, effort and esc hint without a phase label; see statusLine in src/screen/chat/SwitchboardTagBar.tsx and escRungHint in src/screen/composer/input-core/escRung.ts`)
-  check('the interruption painted (⨯ Interrupted)', /Interrupted/.test(gridText), `${gridText.split('\n').slice(-12).join('\n')}\n — no Interrupted line painted after the esc; the interrupted turn must write its notice into the transcript`)
-  check('the composer returned', /╭─+╮\n│❯\s[^\n]*│\n╰─+╯/.test(gridText), `${gridText.split('\n').slice(-8).join('\n')}\n — the composer did not come back after the interrupt; read the last rows above`)
-  check("the status row reads ready — no 'interrupting' left standing", /ready · [^\n]*← back/.test(gridText) && !/interrupting —/.test(gridText), `${gridText.split('\n').slice(-8).join('\n')}\n — the interrupting label stayed on the status row; its source is statusLine in src/screen/chat/SwitchboardTagBar.tsx (s.interrupting must clear once the turn ends)`)
-  check("no 'thinking' stands over a stream that ended", !/thinking for|· thinking/.test(gridText), `${gridText.split('\n').slice(-8).join('\n')}\n — a thinking label still stands after the stream ended; the status row must drop it once the turn is interrupted`)
+  check('the interruption painted (⨯ Interrupted)', /Interrupted/.test(interrupted), `${interrupted.split('\n').slice(-12).join('\n')}\n — no Interrupted line painted after the esc; the interrupted turn must write its notice into the transcript`)
+  check('the composer returned', /╭─+╮\n│❯\s[^\n]*│\n╰─+╯/.test(interrupted), `${interrupted.split('\n').slice(-8).join('\n')}\n — the composer did not come back after the interrupt; read the last rows above`)
+  check("the status row reads ready — no 'interrupting' left standing", /ready · [^\n]*← back/.test(interrupted) && !/interrupting —/.test(interrupted), `${interrupted.split('\n').slice(-8).join('\n')}\n — the interrupting label stayed on the status row; its source is statusLine in src/screen/chat/SwitchboardTagBar.tsx (s.interrupting must clear once the turn ends)`)
+  check("no 'thinking' stands over a stream that ended", !/thinking for|· thinking/.test(interrupted), `${interrupted.split('\n').slice(-8).join('\n')}\n — a thinking label still stands after the stream ended; the status row must drop it once the turn is interrupted`)
+}
+
+section('L4b — after the interrupt the switched session picks up: the Opus reply paints (the wedge shape is dead)')
+{
+  check('the Opus reply painted', gridText.includes(OPUS_REPLY), gridText.split('\n').slice(-12).join('\n'))
 }
 
 section('L5 — flow mode: the hosted session ran the flow posture')

@@ -14,4 +14,3 @@ prove-signin-receipt-drive.ts
 prove-status-card-ci-drive.ts
 prove-steer-echo-single.ts
 prove-switch-back-local-drive.ts
-prove-switch-pickup-live.ts
