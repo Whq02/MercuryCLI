@@ -211,6 +211,20 @@ t.section('§6 — the flat-ground pair-law (no vignette sampler)')
     )
   }
   {
+    const driver = readFileSync(DRIVER_PATH, 'utf8')
+    t.check(
+      'no vignette machinery in the pair (declaration census)',
+      !src.includes('function vignetteToneAt') &&
+        !src.includes('function vignetteCellTone') &&
+        !src.includes('const GRAD_BAND =') &&
+        !src.includes('const GRAD_EDGE =') &&
+        !driver.includes('function canvasRowSGRRuns') &&
+        !driver.includes('function bodyOnCanvas') &&
+        !driver.includes('GRADIENT_ON'),
+      'retired clean',
+    )
+  }
+  {
     const voidTone = grab('VOID') as number[]
     t.check('VOID (== GROUND == the plate) is NIGHT #0D181B byte-exactly', JSON.stringify(voidTone) === JSON.stringify([13, 24, 27]), JSON.stringify(voidTone))
   }

@@ -79,12 +79,13 @@ try {
   const absent = await drive(StructureTool, { op: 'apply', previewId: 'sp-000000000000' }, prover)
   check('absent preview names its process lifetime and the next step', absent.isError && absent.text === "apply refused [absent]: no preview 'sp-000000000000' in this conversation — previews live only in the process that made them, 16 at a time; run the query and the preview again", absent.text)
   check('AstEdit and AstSearch both stay deferred, neither loaded in full on cloud', AstEditTool.shouldDefer === true && !AstEditTool.loadInFullOnCloud && AstSearchTool.shouldDefer === true && !AstSearchTool.loadInFullOnCloud)
-  for (const tool of [StructureTool, AstSearchTool, AstEditTool]) {
+  for (const [tool, ceiling] of [[StructureTool, 2600], [AstSearchTool, 3659], [AstEditTool, 3050]] as const) {
     const wire = await toolToAPISchema(tool as never, { ...options, deferLoading: tool.name !== 'AstSearch' }) as any
     const bytes = Buffer.byteLength(JSON.stringify(wire))
     const reference = { ...wire }
     if (tool.name === 'AstEdit') delete reference.defer_loading
     const referenceBytes = Buffer.byteLength(JSON.stringify(reference))
+    check(`${tool.name}: reference definition <= ${ceiling} bytes`, referenceBytes <= ceiling, `${referenceBytes} reference bytes; ${bytes} wire bytes`)
     if (tool.name === 'AstEdit') {
       if (toolReferenceWireAccepted()) check('AstEdit retains exactly the inherited 21-byte defer mark on the block-form wire', wire.defer_loading === true && bytes - referenceBytes === 21, `${bytes - referenceBytes} mark bytes`)
       else check('AstEdit carries no defer mark on a text-form wire (the mark rides the block form only)', wire.defer_loading === undefined && bytes === referenceBytes, `${bytes - referenceBytes} mark bytes`)

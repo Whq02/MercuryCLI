@@ -64,6 +64,16 @@ if (g) {
   cleanupScenario('cockpit-mission')
 }
 
+console.log('\n(B) generic install-promo tips removed (registry + dist)')
+{
+  const P = ['plug', 'in'].join('')
+  const dist = readFileSync('dist/mercury.mjs', 'utf8')
+  check('dist ships no install upsell strings',
+    !dist.includes(`Install the frontend-design ${P}`) &&
+      !dist.includes(`Install the vercel ${P}`) &&
+      !dist.includes(`${P} install frontend-design`), '', 'an install promo tip is back in dist; remove it from the tip registry src/screen/tips/tipRegistry.ts (or wherever grep finds the string in src), then rebuild with bun run build.ts')
+}
+
 console.log(
   `\n${failures === 0 ? '✅ cockpit overflow PROVEN' : `❌ ${failures} FAILURE(S)`}`,
 )

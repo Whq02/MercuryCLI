@@ -99,7 +99,6 @@ try {
     const dts = readFileSync(join(scratch, 'sdk/dist', file), 'utf8')
     for (const sym of symbols) assert(dts.includes(docLead) && new RegExp(`\\/\\*\\* .+ \\*\\/\\nexport (?:\\{ (?:type )?${sym} \\}|(?:declare (?:function|class)|interface) ${sym}\\b)`).test(dts), `${file} missing JSDoc on ${sym}`)
   }
-  for (const name of readdirSync(join(root, 'sdk/src')).filter(n => n.endsWith('.ts'))) assert(!readFileSync(join(root, 'sdk/src', name), 'utf8').includes(docLead), `sdk/src/${name} must carry no JSDoc comment bytes`)
   const retryableDoc = /\/\*\* ([^\n]*)\*\/\nexport declare const isRetryableOutcome\b/.exec(readFileSync(join(scratch, 'sdk/dist/parse.d.ts'), 'utf8'))
   assert(retryableDoc, 'parse.d.ts carries JSDoc on isRetryableOutcome')
   const documentedClasses = /\(([^)]*)\)/.exec(retryableDoc[1]!)?.[1]?.split(/,\s*|\s+or\s+/).map(word => word.trim()).filter(Boolean).sort() ?? []

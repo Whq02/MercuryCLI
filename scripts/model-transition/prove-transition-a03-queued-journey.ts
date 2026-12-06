@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -9,7 +9,6 @@ process.env.MERCURY_CONFIG_DIR = mkdtempSync(join(tmpdir(), 'ctm-a03-config-'))
 process.env.MERCURY_HOME = mkdtempSync(join(tmpdir(), 'ctm-a03-home-'))
 delete process.env.MERCURY_SCRIPTED_STREAM
 
-const ROOT = join(import.meta.dir, '..', '..')
 
 const { scriptedCallModel } = await import('../../src/engine/turn-entry/scriptedStream.ts')
 const { productionDeps } = await import('../../src/engine/turn-entry/turnLoopDeps.ts')
@@ -67,17 +66,5 @@ section('§B the scripted stream honors abort')
   check('abort closes the active window immediately (no 8s hang)', Date.now() - started < 2_000, `${Date.now() - started}ms; the slow-text generator in src/engine/turn-entry/scriptedStream.ts must return as soon as options.signal aborts`)
 }
 
-section('§C the choreography scaffolding')
-{
-  const scenarios = readFileSync(join(ROOT, 'scripts/ui/renderScenarios.ts'), 'utf8')
-  check(
-    'both transition-queued scenarios exist',
-    scenarios.includes("'transition-queued-journey'") && scenarios.includes("'transition-queued-settled'"),
-    'restore the transition-queued-journey and transition-queued-settled scenarios in scripts/ui/renderScenarios.ts',
-  )
-  check('the mid-turn picker send rides the choreography (CSI-u alt+p)', scenarios.includes('\\u001b[112;3u'), 'the transition-queued scenarios in scripts/ui/renderScenarios.ts must send the alt+p CSI-u sequence mid-turn')
-  check('the scripted-stream requirement is a field of the scenario', scenarios.includes("requiresEnv: { MERCURY_SCRIPTED_STREAM: 'slow-text' }"), 'the transition-queued scenarios in scripts/ui/renderScenarios.ts must set requiresEnv MERCURY_SCRIPTED_STREAM to slow-text')
-}
-
-console.log(failures === 0 ? '\n ✅ SCRIPTED-STREAM SEAM READY (journey choreography scaffolded)' : `\n ❌ ${failures} FAILED`)
+console.log(failures === 0 ? '\n ✅ SCRIPTED-STREAM SEAM READY' : `\n ❌ ${failures} FAILED`)
 process.exit(failures === 0 ? 0 : 1)

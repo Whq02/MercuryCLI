@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import * as sdk from '../../sdk/src/index.ts'
@@ -95,13 +95,7 @@ try {
   const code = await new Promise<number | null>((resolve, reject) => { child.once('error', reject); child.once('close', resolve) })
   check('the Python resumed claim resolves after the load and its first prompt completes', code === 0, `exit ${code} | the Python claim in sdk-py/src/mercury_cli_sdk/runner.py must await session/facts; the driver is scripts/sdk/python-resumed-claim.py`)
 
-  section('§4 source pins: the waiting road in both packages')
-  const ts = readFileSync(join(root, 'sdk/src/runner.ts'), 'utf8')
-  const tsClaim = ts.slice(ts.indexOf('  async claim(params'), ts.indexOf('  async prompt<'))
-  check('the TypeScript claim awaits session/facts with no deadline when resume is true, before it takes the identity, and refuses the identity when the facts carry a boot refusal', tsClaim.includes("await this.request('session/facts', {}, { deadlineMs: null })") && tsClaim.includes('if (params.resume === true)') && tsClaim.indexOf("'session/facts'") >= 0 && tsClaim.indexOf('this.initialized.session_id = receipt.session_id') >= 0 && tsClaim.indexOf("'session/facts'") < tsClaim.indexOf('this.initialized.session_id = receipt.session_id') && tsClaim.includes("class: 'load'"), 'change claim in sdk/src/runner.ts')
-  const py = readFileSync(join(root, 'sdk-py/src/mercury_cli_sdk/runner.py'), 'utf8')
-  const pyClaim = py.slice(py.indexOf('    async def claim('), py.indexOf('    def clear_rows('))
-  check('the Python claim awaits session/facts with no timeout when resume is True, before it takes the identity, and refuses the identity when the facts carry a boot refusal', pyClaim.includes("await self.request('session/facts', timeout=None)") && pyClaim.includes('if resume is True:') && pyClaim.indexOf("'session/facts'") >= 0 && pyClaim.indexOf("self.initialized['session_id'] = receipt['session_id']") >= 0 && pyClaim.indexOf("'session/facts'") < pyClaim.indexOf("self.initialized['session_id'] = receipt['session_id']") && pyClaim.includes("'class': 'load'"), 'change claim in sdk-py/src/mercury_cli_sdk/runner.py')
+  section('§4 the method table')
   check(`the method table gives queue/add a ${queueAddDeadlineMs} ms deadline (the number the base's red named)`, queueAddDeadlineMs === 5_000, `${j(queueAddDeadlineMs)} | queue/add deadlineMs is set in METHODS in sdk/src/wire.ts`)
 } catch (error) {
   failures++

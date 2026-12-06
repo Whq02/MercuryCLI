@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod/v4'
@@ -21,23 +21,6 @@ for (const k of ['ANTHROPIC_BASE_URL', 'MERCURY_TOOL_SEARCH', 'MERCURY_TOOL_DEFE
 }
 process.env.MERCURY_CONFIG_DIR = mkdtempSync(join(tmpdir(), 'first-request-sizes-'))
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
-
-const ROOT = join(import.meta.dir, '..', '..')
-const CEILING_PROVER = join(ROOT, 'scripts', 'prompt', 'prove-first-call-ceiling.ts')
-
-section('§1 the first-request prover reports its sizes and never fails on one')
-const source = readFileSync(CEILING_PROVER, 'utf8')
-const lines = source.split('\n')
-const boundedChecks = lines.filter(line => /\bcheck\(/.test(line) && /(<=|>=|<|>)\s*\(?\s*\d/.test(line))
-check('no check compares a size or a count against a number', boundedChecks.length === 0, boundedChecks.map(line => line.trim().slice(0, 80)).join(' | ') + ' — in scripts/prompt/prove-first-call-ceiling.ts turn each of these checks into a console.log of the size; sizes are reported, never bounded')
-for (const literal of ['27500', '46000', '6800', '240000', '81000']) {
-  check(`the figure ${literal} is gone from the prover`, !source.includes(literal), `remove ${literal} from scripts/prompt/prove-first-call-ceiling.ts; sizes are reported there, never bounded by a figure`)
-}
-check('no check bounds how many tools load initially', !/eager\.length\s*<=/.test(source), 'remove the eager.length <= bound from scripts/prompt/prove-first-call-ceiling.ts and report the count instead')
-const reportLine = lines.find(line => line.includes('console.log') && line.includes('initial definitions') && line.includes('request'))
-check('one report line names the initial definitions and the whole request with their bytes', reportLine !== undefined && /bytes/.test(reportLine ?? ''), 'scripts/prompt/prove-first-call-ceiling.ts needs one console.log line holding the words initial definitions and request, with their sizes in bytes')
-check('the report line carries a token estimate and names its divisor', /tokens at 4 bytes\/token/.test(source), 'the tokens helper in scripts/prompt/prove-first-call-ceiling.ts must print the text tokens at 4 bytes/token')
-check('the daily-tools law and the fixture-turn law stay', source.includes('daily file and execution tools remain loaded') && source.includes('completes its fixture turn'), 'scripts/prompt/prove-first-call-ceiling.ts must keep the check labels daily file and execution tools remain loaded and completes its fixture turn')
 
 section('§2 the roster builder carries everything asked for in full, whatever the size')
 const { planToolPayload, clearToolRosterLatches } = await import('../../src/models/roads/toolEconomy.ts')

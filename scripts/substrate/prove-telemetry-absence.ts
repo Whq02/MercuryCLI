@@ -1,8 +1,9 @@
 #!/usr/bin/env bun
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+const ROOT = join(import.meta.dir, '..', '..')
 const SCRATCH = mkdtempSync(join(tmpdir(), 'mercury-telemetry-absence-'))
 process.env.MERCURY_CONFIG_DIR = SCRATCH
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
@@ -17,11 +18,33 @@ console.log('============================================================')
 console.log(' Telemetry absence (SM-J-P5) — structural proof')
 console.log('============================================================')
 
+console.log('\n§2 no OpenTelemetry dependency or import anywhere in the product')
+const pkg = readFileSync(join(ROOT, 'package.json'), 'utf8')
+check('zero @opentelemetry deps in package.json', !pkg.includes('@opentelemetry'))
+
 console.log('\n§3 error classes carry no telemetry wrapper or properties')
 try {
-  const { McpToolCallError } = (await import('../../src/integrations/mcp/client.ts')) as {
-    McpToolCallError: new (message: string, mcpMeta?: Record<string, unknown>) => Error & { mcpMeta?: Record<string, unknown> }
-  }
+  const errorsMod: Record<string, unknown> = await import('../../src/platform/errors/errors.ts')
+  const badErrorExports = Object.keys(errorsMod).filter(k => /telemetry|i_verified/i.test(k))
+  check(
+    'src/platform/errors/errors.ts exports no telemetry error class',
+    badErrorExports.length === 0,
+    badErrorExports.length === 0 ? '' : `found ${badErrorExports.join(', ')} — remove TelemetrySafeError_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS from src/platform/errors/errors.ts`,
+  )
+
+  const mcpErrorsMod: Record<string, unknown> = await import('../../src/integrations/mcp/client/errors.ts')
+  const mcpClientMod: Record<string, unknown> = await import('../../src/integrations/mcp/client.ts')
+  const badMcpExports = [
+    ...Object.keys(mcpErrorsMod).filter(k => /telemetry|i_verified/i.test(k)),
+    ...Object.keys(mcpClientMod).filter(k => /telemetry|i_verified/i.test(k)),
+  ]
+  check(
+    'MCP error modules export no telemetry-suffixed class',
+    badMcpExports.length === 0,
+    badMcpExports.length === 0 ? '' : `found ${badMcpExports.join(', ')} — rename to McpToolCallError in src/integrations/mcp/client/errors.ts and src/integrations/mcp/client.ts`,
+  )
+
+  const McpToolCallError = mcpClientMod.McpToolCallError as new (message: string, mcpMeta?: Record<string, unknown>) => Error & { mcpMeta?: Record<string, unknown> }
   const toolErr = new McpToolCallError('boom', { tag: 1 })
   check(
     'McpToolCallError carries mcpMeta without telemetry properties',
@@ -34,6 +57,12 @@ try {
   )
 
   const mcpUtilsMod = await import('../../src/integrations/mcp/utils.ts')
+  const badUtilsExports = Object.keys(mcpUtilsMod).filter(k => /telemetry/i.test(k))
+  check(
+    'src/integrations/mcp/utils.ts exports no telemetry constant',
+    badUtilsExports.length === 0,
+    badUtilsExports.length === 0 ? '' : `found ${badUtilsExports.join(', ')} — replace MCP_CONNECT_TIMEOUT_TELEMETRY with McpConnectTimeoutError in src/integrations/mcp/utils.ts`,
+  )
   const McpConnectTimeoutErrorCtor = (mcpUtilsMod as Record<string, unknown>).McpConnectTimeoutError
   if (typeof McpConnectTimeoutErrorCtor === 'function') {
     const deadline = Reflect.construct(McpConnectTimeoutErrorCtor, [
