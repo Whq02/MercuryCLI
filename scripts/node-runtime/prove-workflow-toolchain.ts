@@ -41,9 +41,9 @@ check('dispatch-only trigger untouched', gate.includes('workflow_dispatch:') && 
 
 section('private-release.yml — verify + every packaging OS')
 const rel = readFileSync(join(REPO, '.github/workflows/private-release.yml'), 'utf8').replace(/\r\n/g, '\n')
-check('setup-node v7 (SHA-pinned) in verify + core-suites + package + bridge-gate (4 uses)', countPinned(rel, 'actions/setup-node', 'v7') === 4, `${countPinned(rel, 'actions/setup-node', 'v7')}`)
+check('setup-node v7 (SHA-pinned) in verify + core-suites + update-journey + package + bridge-gate (5 uses)', countPinned(rel, 'actions/setup-node', 'v7') === 5, `${countPinned(rel, 'actions/setup-node', 'v7')}`)
 check('every third-party action is pinned to an immutable SHA', floatingRefs(rel).length === 0, floatingRefs(rel).join(', '))
-check('all four select the calibration pin via node-version-file', count(rel, 'node-version-file: .node-version') === 4)
+check('all five select the calibration pin via node-version-file', count(rel, 'node-version-file: .node-version') === 5)
 check('verify + package print the selected node', count(rel, 'run: node --version') === 2)
 check('release notes say the archive carries its own Node 24 LTS runtime, the range read from package.json engines (no literal)', rel.includes('carries its own Node 24 LTS runtime') && rel.includes('["engines"]["node"]') && !/>=24\.\d+\.\d+ <25/.test(rel))
 check('the publish job selects no Node (sha256sum + gh only)', selectsNoNode(jobBlock(rel, 'release')) && jobBlock(rel, 'release').includes('sha256sum mercury-') && jobBlock(rel, 'release').includes('gh release create'))
