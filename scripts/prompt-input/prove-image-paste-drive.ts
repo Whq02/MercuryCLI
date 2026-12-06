@@ -145,8 +145,8 @@ if (ROAD === 'obligation') {
     { awaitText: 'I received the image.', atTick: 470, afterPrevTicks: 60, data: '', mark: 'f-120x40' },
     { afterPrevTicks: 20, atTick: 500, data: '', mark: 'f-80x14' },
   ]
-  const resizes = [{ atTick: 485, cols: 80, rows: 14 }]
-  writeFileSync(cfgPath, JSON.stringify({ argv: ['node', BIN, '--resume', SID, '--model', 'claude-sonnet-5'], cwd: cfg.cwd, sends, resizes, total: 540, cols: 120, rows: 40, out }))
+  const resizes = [{ afterMark: 'f-120x40', afterMs: 1000, cols: 80, rows: 14 }]
+  writeFileSync(cfgPath, JSON.stringify({ argv: ['node', BIN, '--resume', SID, '--model', 'claude-sonnet-5'], cwd: cfg.cwd, sends, resizes, readyText: '❯', total: 540, cols: 120, rows: 40, out }))
   const res = await runCapture(cfgPath, childEnv, vshotBudgetMs(240_000))
   let payload: Grid | null = null
   try {
@@ -271,7 +271,7 @@ const sends = [
   { afterPrevTicks: 2, atTick: 465, data: '\r' },
   { awaitText: 'Seen both.', atTick: 600, data: '', mark: 'reply' },
 ]
-writeFileSync(cfgPath, JSON.stringify({ argv: ['node', BIN, '--resume', SID, '--model', 'claude-sonnet-5'], cwd: cfg.cwd, sends, total: 610, cols: 120, rows: 40, out }))
+writeFileSync(cfgPath, JSON.stringify({ argv: ['node', BIN, '--resume', SID, '--model', 'claude-sonnet-5'], cwd: cfg.cwd, sends, readyText: 'Seen both.', total: 610, cols: 120, rows: 40, out }))
 const res = await runCapture(cfgPath, childEnv, vshotBudgetMs(240_000))
 let payload: Grid | null = null
 try {

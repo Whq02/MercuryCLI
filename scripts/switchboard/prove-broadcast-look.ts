@@ -93,7 +93,7 @@ const env = {
   ]
   const out = join(OUT_DIR, 'broadcast-140x40.json')
   const cfgPath = join(scratch, 'vshot-broadcast.json')
-  writeFileSync(cfgPath, JSON.stringify({ argv: ['node', BIN], cwd: REPO, sends, total: 120, cols: 140, rows: 40, out }))
+  writeFileSync(cfgPath, JSON.stringify({ argv: ['node', BIN], cwd: REPO, sends, readyText: 'sent to', total: 120, cols: 140, rows: 40, out }))
   const res = spawnSync('/usr/bin/python3', [VSHOT, cfgPath], { encoding: 'utf8', timeout: vshotBudgetMs(240_000), env })
   if (res.status !== 0) {
     console.error(`✗ vshot (140×40) failed: ${(res.stderr ?? '').slice(-600)}`)
