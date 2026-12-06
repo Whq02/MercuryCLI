@@ -142,10 +142,24 @@ section('the verbs in-process: --version, capabilities --json (llama.cpp pinned 
   const none = JSON.parse(out[0] ?? '{}') as { llamacpp: { found: boolean; runtime: string } }
   check(`without llama.cpp anywhere: found false, the runtime folder named, a warning on stderr that /model installs release ${identity.LLAMACPP_RELEASE.build}`, !none.llamacpp.found && none.llamacpp.runtime === bare.runtimeBin && err[0] === `warning: llama.cpp is not installed; /model installs release ${identity.LLAMACPP_RELEASE.build} into ${bare.runtimeBin}\n`, JSON.stringify({ none, err }))
   const bareEngine = await engine.findLocalEngine({ env: bare.env, home: bare.home, platform: 'win32' })
-  const winPlan = install.llamaCppInstallPlan(bareEngine, { platform: 'win32', arch: 'x64', home: bare.home })
-  const macPlan = install.llamaCppInstallPlan(bareEngine, { platform: 'darwin', arch: 'arm64', home: bare.home })
-  const linuxPlan = install.llamaCppInstallPlan(bareEngine, { platform: 'linux', arch: 'x64', home: bare.home })
-  check('the install plan: Windows x64 and Apple silicon fetch the pinned archive through the engine\'s own install verb; Linux says what it needs; with llama.cpp found there is no plan', winPlan?.kind === 'fetch' && winPlan.commands[0] === 'mercury --local-engine install' && winPlan.archive === 'llama-b12977-bin-win-cpu-x64.zip' && winPlan.commands[1]!.endsWith('into ~\\.local\\share\\mercury-host\\runtime\\llama.cpp\\build\\bin') && macPlan?.kind === 'fetch' && macPlan.archive === 'llama-b12977-bin-macos-arm64.tar.gz' && macPlan.commands[1]!.endsWith('into ~/.local/share/mercury-host/runtime/llama.cpp/build/bin') && linuxPlan?.kind === 'needs-llamacpp' && linuxPlan.needs === `a llama-server on PATH, or in ${bare.runtimeBin} · then /model again` && install.llamaCppInstallPlan(found) === null, JSON.stringify({ winPlan, macPlan, linuxPlan }))
+  const noDrivers = async (): Promise<Record<string, never>> => ({})
+  const builds = identity.LLAMACPP_RELEASE_ASSETS
+  const winPlan = await install.llamaCppInstallPlan(bareEngine, { platform: 'win32', arch: 'x64', home: bare.home, drivers: noDrivers })
+  const macPlan = await install.llamaCppInstallPlan(bareEngine, { platform: 'darwin', arch: 'arm64', home: bare.home })
+  const linuxPlan = await install.llamaCppInstallPlan(bareEngine, { platform: 'linux', arch: 'x64', home: bare.home, drivers: noDrivers })
+  const cudaPlan = await install.llamaCppInstallPlan(bareEngine, { platform: 'linux', arch: 'x64', home: bare.home, drivers: async () => ({ nvidiaDriver: '580.65.06' }) })
+  const strangePlan = await install.llamaCppInstallPlan(bareEngine, { platform: 'freebsd', arch: 'x64', home: bare.home, drivers: noDrivers })
+  check('the install plan: Windows x64, Apple silicon and Linux x64 each fetch their pinned archive through the engine\'s own install verb; a platform llama.cpp publishes nothing for says what it needs; with llama.cpp found there is no plan', winPlan?.kind === 'fetch' && winPlan.commands[0] === 'mercury --local-engine install' && winPlan.archive === builds['win32-x64-cpu'].name && winPlan.commands[1]!.endsWith('into ~\\.local\\share\\mercury-host\\runtime\\llama.cpp\\build\\bin') && macPlan?.kind === 'fetch' && macPlan.archive === builds['darwin-arm64-metal'].name && macPlan.commands[1]!.endsWith('into ~/.local/share/mercury-host/runtime/llama.cpp/build/bin') && linuxPlan?.kind === 'fetch' && linuxPlan.archive === builds['linux-x64-cpu'].name && strangePlan?.kind === 'needs-llamacpp' && strangePlan.needs === `a llama-server on PATH, or in ${bare.runtimeBin} · then /model again` && (await install.llamaCppInstallPlan(found)) === null, JSON.stringify({ winPlan, macPlan, linuxPlan, strangePlan }))
+  const cuda = builds['linux-x64-cuda-13.5']
+  check('on Linux with an NVIDIA R580 driver the plan names the CUDA 13.5 build and the CUDA runtime that is unpacked beside it, both digests and their size together', cudaPlan?.kind === 'fetch' && cudaPlan.archive === cuda.name && cudaPlan.commands[1] === `fetches ${cuda.name} and ${cuda.runtime.name} (${((cuda.bytes + cuda.runtime.bytes) / 1e6).toFixed(0)} MB) from github.com/ggml-org/llama.cpp · sha256 ${cuda.sha256.slice(0, 12)}… and ${cuda.runtime.sha256.slice(0, 12)}… · into ~/.local/share/mercury-host/runtime/llama.cpp/build/bin`, JSON.stringify(cudaPlan))
+  const pick = (platform: NodeJS.Platform, arch: string, drivers: { nvidiaDriver?: string; vulkanDevice?: string } = {}): string | undefined => identity.llamaReleaseAsset(platform, arch, drivers)?.name.replace(`llama-${identity.LLAMACPP_RELEASE.build}-bin-`, '')
+  const picks = [pick('darwin', 'arm64'), pick('darwin', 'x64'), pick('linux', 'x64', { nvidiaDriver: '580.65.06', vulkanDevice: 'NVIDIA GeForce RTX 5090' }), pick('linux', 'x64', { nvidiaDriver: '550.144.03' }), pick('linux', 'x64', { nvidiaDriver: '470.256.02', vulkanDevice: 'NVIDIA GeForce GTX 780' }), pick('linux', 'x64', { vulkanDevice: 'AMD Radeon RX 7900 XTX (RADV NAVI31)' }), pick('linux', 'x64'), pick('linux', 'arm64', { nvidiaDriver: '580.65.06' }), pick('linux', 'arm64'), pick('win32', 'x64', { nvidiaDriver: '581.29' }), pick('win32', 'x64', { nvidiaDriver: '560.94' }), pick('win32', 'x64', { vulkanDevice: 'Intel(R) Arc(TM) B580 Graphics' }), pick('win32', 'x64'), pick('win32', 'arm64'), pick('freebsd', 'x64')]
+  check('the build is picked by the machine: Metal on Apple silicon, the CPU build on an Intel Mac; an NVIDIA driver of 580 or newer takes CUDA 13.5, 525 or newer CUDA 12.8 on Linux and 12.4 on Windows; an older driver or another discrete card takes Vulkan; otherwise the CPU build', picks.join(' | ') === 'macos-arm64.tar.gz | macos-x64.tar.gz | ubuntu-cuda-13.5-x64.tar.gz | ubuntu-cuda-12.8-x64.tar.gz | ubuntu-vulkan-x64.tar.gz | ubuntu-vulkan-x64.tar.gz | ubuntu-x64.tar.gz | ubuntu-cuda-13.5-arm64.tar.gz | ubuntu-arm64.tar.gz | win-cuda-13.5-x64.zip | win-cuda-12.4-x64.zip | win-vulkan-x64.zip | win-cpu-x64.zip | win-cpu-arm64.zip | ', picks.join(' | '))
+  const { readGraphicsDrivers } = await import('../../src/models/local-server/acceleratorTruth.ts')
+  const tools = (answers: Record<string, string>) => ({ run: async (file: string): Promise<string | undefined> => answers[file] })
+  const vulkanSummary = (type: string, name: string): string => `Devices:\n========\nGPU0:\n\tapiVersion         = 1.4.303\n\tdeviceType         = PHYSICAL_DEVICE_TYPE_${type}\n\tdeviceName         = ${name}\n`
+  const read = [await readGraphicsDrivers(tools({ 'nvidia-smi': '580.65.06\n', vulkaninfo: vulkanSummary('DISCRETE_GPU', 'NVIDIA GeForce RTX 5090') })), await readGraphicsDrivers(tools({ vulkaninfo: vulkanSummary('INTEGRATED_GPU', 'Intel(R) Iris(R) Xe Graphics') + vulkanSummary('CPU', 'llvmpipe (LLVM 19.1.7, 256 bits)').replace('GPU0', 'GPU1') })), await readGraphicsDrivers(tools({ vulkaninfo: vulkanSummary('DISCRETE_GPU', 'AMD Radeon RX 7900 XTX (RADV NAVI31)') })), await readGraphicsDrivers(tools({}))]
+  check('the machine is read with nvidia-smi and vulkaninfo: the driver version as nvidia-smi prints it, a discrete Vulkan card by name; an integrated GPU and a software rasteriser are no Vulkan device; no answer is no driver', JSON.stringify(read) === JSON.stringify([{ nvidiaDriver: '580.65.06', vulkanDevice: 'NVIDIA GeForce RTX 5090' }, {}, { vulkanDevice: 'AMD Radeon RX 7900 XTX (RADV NAVI31)' }, {}]), JSON.stringify(read))
   const old = worldWithLlama('engine-oldllama', { pinned: false })
   const oldBin = join(old.root, 'old-bin')
   mkdirSync(oldBin, { recursive: true })
@@ -375,44 +389,76 @@ section('pull: the HF-hub layout under the GGUF repository, Range resume, the pi
   hub.close()
 }
 
-section('install: the pinned archive fetched, its sha256 verified, unpacked flat into the runtime folder ggufServer.ts reads, llama-server --version run after; a wrong digest or an escaping entry is refused')
+section('install: the pinned archive fetched, its size and sha256 verified before anything is unpacked, unpacked into the runtime folder ggufServer.ts reads, the llama-server that stood there kept, llama-server --version run after; a wrong digest or an escaping entry is refused')
 {
   const world = worldWithLlama('engine-install', { pinned: false, gguf: false })
   const exe = Buffer.from('MZ fake llama-server.exe')
   const zip = Buffer.from(zipSync({ 'llama-server.exe': new Uint8Array(exe), 'ggml-cpu-haswell.dll': new Uint8Array(Buffer.from('dll')), 'LICENSE-LLVM-OpenMP': new Uint8Array(Buffer.from('licence')) }))
-  const pinnedZip = identity.llamaReleaseAsset('win32', 'x64')!
-  const pinnedTar = identity.llamaReleaseAsset('darwin', 'arm64')!
-  const asset = { name: pinnedZip.name, url: 'http://fixture/llama.zip', bytes: zip.length, sha256: createHash('sha256').update(zip).digest('hex') }
+  const pinnedZip = identity.LLAMACPP_RELEASE_ASSETS['win32-x64-cpu']
+  const pinnedTar = identity.LLAMACPP_RELEASE_ASSETS['darwin-arm64-metal']
+  const pinnedCuda = identity.LLAMACPP_RELEASE_ASSETS['linux-x64-cuda-13.5']
+  const noDrivers = async (): Promise<Record<string, never>> => ({})
+  const fileOf = (name: string, url: string, bytes: Buffer): { name: string; url: string; bytes: number; sha256: string } => ({ name, url, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') })
+  const asset = fileOf(pinnedZip.name, 'http://fixture/llama.zip', zip)
   const fetchImpl = (async (url: string | URL | Request) => new Response(String(url) === asset.url ? zip : 'nope', { status: String(url) === asset.url ? 200 : 404 })) as typeof fetch
   const lines: string[] = []
   const found = await serverLlama.installLlamaServer({ platform: 'win32', arch: 'x64', home: world.home, env: world.env, fetchImpl, asset, onLine: line => lines.push(line), startCheck: async () => 0, exists: path => existsSync(path) })
-  check('the install unpacks the zip flat into ~/.local/share/mercury-host/runtime/llama.cpp/build/bin (the folder ggufServer.ts checks first), names the digest and the count, and returns the binary', found.binary === join(world.runtimeBin, 'llama-server.exe') && readFileSync(found.binary).equals(exe) && existsSync(join(world.runtimeBin, 'ggml-cpu-haswell.dll')) && lines[0]!.startsWith(`downloading ${pinnedZip.name}`) && lines[1] === `sha256 verified · ${asset.sha256.slice(0, 12)}…` && lines[2] === `unpacked 3 files into ${world.runtimeBin}`, JSON.stringify({ found, lines }))
-  const bad = await serverLlama.installLlamaServer({ platform: 'win32', arch: 'x64', home: fakeWorld('engine-install-bad').home, fetchImpl, asset: { ...asset, sha256: 'a'.repeat(64) }, startCheck: async () => 0 }).then(() => undefined, error => error as Error)
-  check('a zip whose sha256 is not the pinned one installs nothing', bad instanceof serverLlama.LlamaInstallError && bad.message.includes('does not match the sha256 Mercury measured'), String(bad))
+  check('the install unpacks the zip flat into ~/.local/share/mercury-host/runtime/llama.cpp/build/bin (the folder ggufServer.ts checks first), names the download, its bytes, the digest and the count, and returns the binary', found.binary === join(world.runtimeBin, 'llama-server.exe') && readFileSync(found.binary).equals(exe) && existsSync(join(world.runtimeBin, 'ggml-cpu-haswell.dll')) && lines.join('\n') === [`downloading ${pinnedZip.name} (${(zip.length / 1e6).toFixed(1)} MB) from ${asset.url}`, `downloading ${(zip.length / 1e6).toFixed(1)} of ${(zip.length / 1e6).toFixed(1)} MB`, `sha256 verified · ${asset.sha256.slice(0, 12)}…`, `unpacked 3 files into ${world.runtimeBin}`].join('\n'), JSON.stringify({ found, lines }))
+  const badHome = fakeWorld('engine-install-bad').home
+  const bad = await serverLlama.installLlamaServer({ platform: 'win32', arch: 'x64', home: badHome, fetchImpl, asset: { ...asset, sha256: 'a'.repeat(64) }, startCheck: async () => 0 }).then(() => undefined, error => error as Error)
+  check('a zip whose sha256 is not the pinned one installs nothing, and says both digests', bad instanceof serverLlama.LlamaInstallError && bad.message === `${asset.name} does not match its published sha256 (${asset.sha256.slice(0, 12)}… for aaaaaaaaaaaa…); nothing was installed` && !existsSync(join(badHome, '.local', 'share', 'mercury-host', 'runtime', 'llama.cpp')), String(bad))
+  const short = await serverLlama.installLlamaServer({ platform: 'win32', arch: 'x64', home: badHome, fetchImpl, asset: { ...asset, bytes: asset.bytes + 1 }, startCheck: async () => 0 }).then(() => undefined, error => error as Error)
+  check('a zip of another size than the release publishes installs nothing', short instanceof serverLlama.LlamaInstallError && short.message === `${asset.name} is ${asset.bytes} bytes, not the ${asset.bytes + 1} its release publishes; nothing was installed`, String(short))
   const escaping = Buffer.from(zipSync({ '../escape.exe': new Uint8Array(exe) }))
-  const escapeAsset = { ...asset, bytes: escaping.length, sha256: createHash('sha256').update(escaping).digest('hex') }
+  const escapeAsset = fileOf(asset.name, asset.url, escaping)
   const escaped = await serverLlama.installLlamaServer({ platform: 'win32', arch: 'x64', home: fakeWorld('engine-install-escape').home, fetchImpl: (async () => new Response(escaping)) as typeof fetch, asset: escapeAsset, startCheck: async () => 0 }).then(() => undefined, error => error as Error)
   check('a zip entry that escapes its folder is refused by the hardened reader', escaped instanceof Error && /unsafe path|traversal/i.test(escaped.message), String(escaped))
   const dll = await serverLlama.installLlamaServer({ platform: 'win32', arch: 'x64', home: fakeWorld('engine-install-dll').home, fetchImpl, asset, startCheck: async () => 3221225781, exists: path => existsSync(path) }).then(() => undefined, error => error as Error)
   check('llama-server.exe dying with STATUS_DLL_NOT_FOUND after the unpack names the Visual C++ runtime as the fix', dll instanceof serverLlama.LlamaInstallError && dll.message === serverLlama.VC_REDIST_WORDS, String(dll))
+  const tarballOf = (root: string, top: string, files: Record<string, string>): Buffer => {
+    const stage = join(root, 'stage', top)
+    mkdirSync(stage, { recursive: true })
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(stage, name), text, { mode: 0o755 })
+    const tarball = join(root, `${top}.tar.gz`)
+    const packed = spawnSync('tar', ['-czf', tarball, '-C', join(root, 'stage'), top], { encoding: 'utf8' })
+    if (packed.status !== 0) throw new Error(`tar could not pack ${top}: ${packed.stderr}`)
+    return readFileSync(tarball)
+  }
+  const versionScript = (build: string, commit: string): string => `#!/bin/sh\necho "version: 1.1.1-dev (build ${build}, commit ${commit})" >&2\n`
+  const pinnedScript = versionScript(pinnedBuild, identity.LLAMACPP_RELEASE.commit.slice(0, 7))
   const macWorld = worldWithLlama('engine-install-mac', { pinned: false, gguf: false })
-  const stage = join(macWorld.root, 'stage', 'llama-b12977')
-  mkdirSync(stage, { recursive: true })
-  writeFileSync(join(stage, 'llama-server'), '#!/bin/sh\necho "version: 1.1.1-dev (build 12977, commit 1579b02)" >&2\n', { mode: 0o755 })
-  writeFileSync(join(stage, 'libllama.dylib'), 'dylib')
-  const tarball = join(macWorld.root, pinnedTar.name)
-  const packed = spawnSync('tar', ['-czf', tarball, '-C', join(macWorld.root, 'stage'), 'llama-b12977'], { encoding: 'utf8' })
-  const tarBytes = readFileSync(tarball)
-  const tarAsset = { name: pinnedTar.name, url: 'http://fixture/llama.tar.gz', bytes: tarBytes.length, sha256: createHash('sha256').update(tarBytes).digest('hex') }
+  writeFileSync(join(macWorld.runtimeBin, 'llama-server'), versionScript('1', '184f653'), { mode: 0o755 })
+  const tarBytes = tarballOf(macWorld.root, `llama-${identity.LLAMACPP_RELEASE.build}`, { 'llama-server': pinnedScript, 'libllama.dylib': 'dylib' })
+  const tarAsset = fileOf(pinnedTar.name, 'http://fixture/llama.tar.gz', tarBytes)
   const macLines: string[] = []
   const mac = await serverLlama.installLlamaServer({ platform: 'darwin', arch: 'arm64', home: macWorld.home, env: macWorld.env, fetchImpl: (async () => new Response(tarBytes)) as typeof fetch, asset: tarAsset, onLine: line => macLines.push(line) })
-  check('on Apple silicon the same verb unpacks the pinned tar.gz into the same folder, strips its top folder, removes the archive, runs llama-server --version and reads its build', packed.status === 0 && mac.binary === join(macWorld.runtimeBin, 'llama-server') && mac.build === '12977' && existsSync(join(macWorld.runtimeBin, 'libllama.dylib')) && !existsSync(join(macWorld.runtimeBin, pinnedTar.name)) && macLines[2] === `unpacked into ${macWorld.runtimeBin}`, JSON.stringify({ mac, macLines, tar: packed.stderr }))
-  const linux = await serverLlama.installLlamaServer({ platform: 'linux', arch: 'x64', home: world.home, fetchImpl }).then(() => undefined, error => error as Error)
-  check('where Mercury pins no archive the verb says what it installs and what the machine needs instead', linux instanceof serverLlama.LlamaInstallError && linux.message === 'Mercury installs llama.cpp on Windows x64 and Apple silicon; on linux x64 put a llama-server on PATH (build 11829 or newer)', String(linux))
+  check('on Apple silicon the same verb unpacks the pinned tar.gz into the same folder, strips its top folder, leaves no archive behind, keeps the llama-server that stood there under its build and commit, runs llama-server --version and reads its build', mac.binary === join(macWorld.runtimeBin, 'llama-server') && mac.build === pinnedBuild && existsSync(join(macWorld.runtimeBin, 'libllama.dylib')) && !existsSync(join(macWorld.runtimeBin, pinnedTar.name)) && readFileSync(join(macWorld.runtimeBin, 'llama-server.b1-184f653'), 'utf8') === versionScript('1', '184f653') && macLines.at(-1) === `unpacked into ${macWorld.runtimeBin}`, JSON.stringify({ mac, macLines }))
+  const cudaWorld = worldWithLlama('engine-install-cuda', { pinned: false, gguf: false })
+  const cudaBytes = tarballOf(cudaWorld.root, `llama-${identity.LLAMACPP_RELEASE.build}`, { 'llama-server': pinnedScript, 'libggml-cuda.so': 'cuda' })
+  const runtimeBytes = tarballOf(cudaWorld.root, pinnedCuda.runtime.name.replace('.tar.gz', ''), { 'libcudart.so.13': 'cudart', 'libcublas.so.13': 'cublas' })
+  const cudaAsset = { ...fileOf(pinnedCuda.name, 'http://fixture/cuda.tar.gz', cudaBytes), runtime: fileOf(pinnedCuda.runtime.name, 'http://fixture/cudart.tar.gz', runtimeBytes) }
+  const served: Record<string, Buffer> = { [cudaAsset.url]: cudaBytes, [cudaAsset.runtime.url]: runtimeBytes }
+  const cudaFetch = (async (url: string | URL | Request) => (served[String(url)] !== undefined ? new Response(served[String(url)]) : new Response('gone', { status: 404 }))) as typeof fetch
+  const r580 = async (): Promise<{ nvidiaDriver: string }> => ({ nvidiaDriver: '580.65.06' })
+  const cudaLines: string[] = []
+  const cuda = await serverLlama.installLlamaServer({ platform: 'linux', arch: 'x64', home: cudaWorld.home, env: cudaWorld.env, drivers: r580, fetchImpl: cudaFetch, asset: cudaAsset, onLine: line => cudaLines.push(line) })
+  const megabytes = (bytes: number): string => (bytes / 1e6).toFixed(1)
+  check(`on Linux with an NVIDIA R580 card the verb fetches the CUDA 13.5 build and its CUDA runtime, verifies both before either is unpacked, unpacks the runtime beside llama-server, and its --version says build ${pinnedBuild}`, cuda.binary === join(cudaWorld.runtimeBin, 'llama-server') && cuda.build === pinnedBuild && ['libggml-cuda.so', 'libcudart.so.13', 'libcublas.so.13'].every(name => existsSync(join(cudaWorld.runtimeBin, name))) && cudaLines.filter(line => !/^downloading [\d.]+ of /.test(line)).join('\n') === [`downloading ${cudaAsset.name} (${megabytes(cudaAsset.bytes)} MB) from ${cudaAsset.url}`, `sha256 verified · ${cudaAsset.sha256.slice(0, 12)}…`, `downloading ${cudaAsset.runtime.name} (${megabytes(cudaAsset.runtime.bytes)} MB) from ${cudaAsset.runtime.url}`, `sha256 verified · ${cudaAsset.runtime.sha256.slice(0, 12)}…`, `unpacked into ${cudaWorld.runtimeBin}`].join('\n') && (await serverLlama.pickLlamaReleaseAsset({ platform: 'linux', arch: 'x64', drivers: r580 })) === pinnedCuda, JSON.stringify({ cuda, cudaLines }))
+  const halfWorld = worldWithLlama('engine-install-half', { pinned: false, gguf: false })
+  const half = await serverLlama.installLlamaServer({ platform: 'linux', arch: 'x64', home: halfWorld.home, env: halfWorld.env, drivers: r580, fetchImpl: cudaFetch, asset: { ...cudaAsset, runtime: { ...cudaAsset.runtime, sha256: 'b'.repeat(64) } } }).then(() => undefined, error => error as Error)
+  check('a CUDA runtime whose sha256 is not the pinned one installs nothing: the build that was verified before it is not unpacked either', half instanceof serverLlama.LlamaInstallError && half.message.startsWith(`${cudaAsset.runtime.name} does not match its published sha256`) && !existsSync(join(halfWorld.runtimeBin, 'llama-server')) && !existsSync(join(halfWorld.runtimeBin, 'libggml-cuda.so')), String(half))
   const asked: string[] = []
   const said: string[] = []
-  const unanswered = await serverLlama.installLlamaServer({ platform: 'win32', arch: 'x64', home: fakeWorld('engine-install-pinned').home, fetchImpl: (async (url: string | URL | Request) => { asked.push(String(url)); return new Response('gone', { status: 404 }) }) as typeof fetch, onLine: line => said.push(line), startCheck: async () => 0 }).then(() => undefined, error => error as Error)
-  check(`given no asset, the install verb fetches release ${identity.LLAMACPP_RELEASE.build}'s pinned win-cpu-x64 zip and says its size and address`, unanswered instanceof serverLlama.LlamaInstallError && unanswered.message === 'the download answered 404' && asked.join(' ') === pinnedZip.url && said[0] === `downloading ${pinnedZip.name} (${(pinnedZip.bytes / 1e6).toFixed(1)} MB) from ${pinnedZip.url}`, JSON.stringify({ asked, said, error: String(unanswered) }))
+  const gone = (async (url: string | URL | Request) => { asked.push(String(url)); return new Response('gone', { status: 404 }) }) as typeof fetch
+  const unanswered = await serverLlama.installLlamaServer({ platform: 'win32', arch: 'x64', home: fakeWorld('engine-install-pinned').home, drivers: noDrivers, fetchImpl: gone, onLine: line => said.push(line), startCheck: async () => 0 }).then(() => undefined, error => error as Error)
+  check(`given no asset, the install verb fetches release ${identity.LLAMACPP_RELEASE.build}'s pinned win-cpu-x64 zip and says its size and address`, unanswered instanceof serverLlama.LlamaInstallError && unanswered.message === `${pinnedZip.url} answered 404; nothing was installed` && asked.join(' ') === pinnedZip.url && said[0] === `downloading ${pinnedZip.name} (${megabytes(pinnedZip.bytes)} MB) from ${pinnedZip.url}`, JSON.stringify({ asked, said, error: String(unanswered) }))
+  asked.length = 0
+  await serverLlama.installLlamaServer({ platform: 'darwin', arch: 'x64', home: fakeWorld('engine-install-intel').home, fetchImpl: gone }).catch(() => undefined)
+  await serverLlama.installLlamaServer({ platform: 'linux', arch: 'x64', home: fakeWorld('engine-install-linux').home, drivers: r580, fetchImpl: gone }).catch(() => undefined)
+  await serverLlama.installLlamaServer({ platform: 'linux', arch: 'arm64', home: fakeWorld('engine-install-arm').home, drivers: noDrivers, fetchImpl: gone }).catch(() => undefined)
+  check('the same verb installs on an Intel Mac, on Linux with an NVIDIA card and on Linux on ARM: each asks for its own pinned build', asked.join(' ') === [identity.LLAMACPP_RELEASE_ASSETS['darwin-x64-cpu'].url, pinnedCuda.url, identity.LLAMACPP_RELEASE_ASSETS['linux-arm64-cpu'].url].join(' '), asked.join(' '))
+  const strange = await serverLlama.installLlamaServer({ platform: 'freebsd', arch: 'x64', home: world.home, drivers: noDrivers, fetchImpl }).then(() => undefined, error => error as Error)
+  check('where llama.cpp publishes no build the verb says so and what the machine needs instead', strange instanceof serverLlama.LlamaInstallError && strange.message === 'llama.cpp publishes no build that Mercury installs on freebsd x64; put a llama-server on PATH (build 11829 or newer)', String(strange))
 }
 
 section("the road end to end: the inventory → startEngine (a mercury-engine project service running the entry under process.execPath) → the probe → the picker's facts → stopEngine")

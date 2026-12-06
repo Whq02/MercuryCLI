@@ -1,9 +1,10 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, constants, copyFileSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
-import { ENGINE_USER_AGENT, LLAMACPP_RELEASE, LLAMACPP_RUNTIME_BIN, executable, llamaReleaseAsset, type LlamaReleaseAsset } from './identity.js'
+import { ENGINE_USER_AGENT, LLAMACPP_RELEASE, LLAMACPP_RUNTIME_BIN, executable, llamaReleaseAsset, llamaReleaseFiles, type GraphicsDrivers, type LlamaReleaseAsset, type LlamaReleaseFile } from './identity.js'
+import { readGraphicsDrivers } from '../../local-server/acceleratorTruth.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { envPathDirs, executableName } from '../../../platform/host-os/programs.js'
 
@@ -13,6 +14,7 @@ type LlamaIo = {
   env?: NodeJS.ProcessEnv
   home?: string
   exists?: (path: string) => boolean
+  drivers?: () => Promise<GraphicsDrivers>
 }
 
 export type LlamaServerVersion = { version?: string; build?: string; commit?: string }
@@ -57,8 +59,8 @@ export async function resolveLlamaServer(io: LlamaIo = {}): Promise<LlamaResolut
 function parseLlamaServerVersion(text: string | undefined): LlamaServerVersion {
   const line = (text ?? '').split('\n').find(row => /version:/i.test(row)) ?? ''
   const version = /version:\s*([^\s(]+)/i.exec(line)?.[1]
-  const build = /build\s+(\d+)/i.exec(line)?.[1]
-  const commit = /commit\s+([0-9a-f]{7,40})/i.exec(line)?.[1]
+  const build = /build\s+(\d+)/i.exec(line)?.[1] ?? /version:\s*(\d+)\s*\(/i.exec(line)?.[1]
+  const commit = /commit\s+([0-9a-f]{7,40})/i.exec(line)?.[1] ?? /version:\s*\d+\s*\(([0-9a-f]{7,40})\)/i.exec(line)?.[1]
   return { ...(version !== undefined ? { version } : {}), ...(build !== undefined ? { build } : {}), ...(commit !== undefined ? { commit } : {}) }
 }
 
@@ -72,12 +74,18 @@ export function readLlamaServerVersion(binary: string, env: NodeJS.ProcessEnv = 
   })
 }
 
-type LlamaInstallIo = LlamaIo & {
+type LlamaFetchStep = { step: 'file'; file: LlamaReleaseFile } | { step: 'bytes'; got: number; of: number } | { step: 'verified'; file: LlamaReleaseFile }
+
+type LlamaFetchIo = LlamaIo & {
   fetchImpl?: typeof fetch
-  asset?: LlamaReleaseAsset
   untar?: (archive: string, into: string, env: NodeJS.ProcessEnv) => Promise<string | undefined>
-  onLine?: (line: string) => void
+  onStep?: (step: LlamaFetchStep) => void
   signal?: AbortSignal
+}
+
+type LlamaInstallIo = LlamaFetchIo & {
+  asset?: LlamaReleaseAsset
+  onLine?: (line: string) => void
   startCheck?: (binary: string, env: NodeJS.ProcessEnv) => Promise<number | null>
 }
 
@@ -112,54 +120,138 @@ function untarInto(archive: string, into: string, env: NodeJS.ProcessEnv): Promi
   })
 }
 
+let machineDrivers: Promise<GraphicsDrivers> | undefined
+
+export async function pickLlamaReleaseAsset(io: LlamaIo = {}): Promise<LlamaReleaseAsset | undefined> {
+  const platform = io.platform ?? process.platform
+  return llamaReleaseAsset(platform, io.arch ?? process.arch, platform === 'darwin' ? {} : await (io.drivers?.() ?? (machineDrivers ??= readGraphicsDrivers())))
+}
+
+const keptDay = (ms: number): string => {
+  const at = new Date(ms)
+  return [at.getFullYear(), at.getMonth() + 1, at.getDate()].map(part => String(part).padStart(2, '0')).join('-')
+}
+
+export async function keptLlamaServer(io: LlamaIo = {}): Promise<{ server: string; kept: string; already: boolean } | undefined> {
+  const platform = io.platform ?? process.platform
+  const bin = llamaRuntimeBin(io.home ?? homedir())
+  const server = join(bin, executableName('llama-server', platform))
+  const stat = statSync(server, { throwIfNoEntry: false })
+  if (stat === undefined || !stat.isFile()) return undefined
+  const said = await readLlamaServerVersion(server, io.env ?? hostEnv())
+  const tag = [said.build !== undefined ? `b${said.build}` : '', said.commit?.slice(0, 7) ?? ''].filter(Boolean).join('-') || keptDay(stat.mtimeMs)
+  const bytes = readFileSync(server)
+  for (let copy = 1; ; copy++) {
+    const kept = join(bin, executableName(`llama-server.${tag}${copy > 1 ? `-${copy}` : ''}`, platform))
+    if (statSync(kept, { throwIfNoEntry: false }) === undefined) return { server, kept, already: false }
+    if (readFileSync(kept).equals(bytes)) return { server, kept, already: true }
+  }
+}
+
+export async function fetchLlamaRelease(asset: LlamaReleaseAsset, io: LlamaFetchIo = {}): Promise<{ binary: string; kept?: string; placed?: number }> {
+  const platform = io.platform ?? process.platform
+  const env = io.env ?? hostEnv()
+  const fetchImpl = io.fetchImpl ?? fetch
+  const step = io.onStep ?? (() => undefined)
+  const bin = llamaRuntimeBin(io.home ?? homedir())
+  const stage = `${join(bin, '..', '..')}.fetch-${process.pid}`
+  const files = llamaReleaseFiles(asset)
+  const of = files.reduce((sum, file) => sum + file.bytes, 0)
+  let got = 0
+  let said = 0
+  try {
+    for (const file of files) {
+      step({ step: 'file', file })
+      let response: Response
+      try {
+        response = await fetchImpl(file.url, { headers: { 'user-agent': ENGINE_USER_AGENT }, ...(io.signal !== undefined ? { signal: io.signal } : {}) })
+      } catch (error) {
+        io.signal?.throwIfAborted()
+        throw new LlamaInstallError(`${file.name} did not download (${error instanceof Error ? error.message : String(error)})`)
+      }
+      if (!response.ok || response.body === null) throw new LlamaInstallError(`${file.url} answered ${response.status}`)
+      mkdirSync(stage, { recursive: true })
+      const hash = createHash('sha256')
+      const part = openSync(join(stage, file.name), 'w')
+      let size = 0
+      try {
+        const reader = response.body.getReader()
+        for (let read = await reader.read(); !read.done; read = await reader.read()) {
+          writeSync(part, read.value)
+          hash.update(read.value)
+          size += read.value.length
+          got += read.value.length
+          if (got - said >= 1_000_000 || got === of) {
+            said = got
+            step({ step: 'bytes', got, of })
+          }
+        }
+      } catch (error) {
+        io.signal?.throwIfAborted()
+        throw new LlamaInstallError(`${file.name} did not download (${error instanceof Error ? error.message : String(error)})`)
+      } finally {
+        closeSync(part)
+      }
+      if (size !== file.bytes) throw new LlamaInstallError(`${file.name} is ${size} bytes, not the ${file.bytes} its release publishes`)
+      const digest = hash.digest('hex')
+      if (digest !== file.sha256) throw new LlamaInstallError(`${file.name} does not match its published sha256 (${digest.slice(0, 12)}… for ${file.sha256.slice(0, 12)}…)`)
+      step({ step: 'verified', file })
+    }
+    const keep = await keptLlamaServer(io)
+    if (keep !== undefined && !keep.already) {
+      try {
+        copyFileSync(keep.server, keep.kept, constants.COPYFILE_EXCL)
+      } catch (error) {
+        throw new LlamaInstallError(`The llama-server in ${bin} could not be kept as ${basename(keep.kept)} (${error instanceof Error ? error.message : String(error)})`)
+      }
+    }
+    mkdirSync(bin, { recursive: true })
+    let placed: number | undefined
+    for (const file of files) {
+      const archive = join(stage, file.name)
+      if (file.name.endsWith('.zip')) {
+        const { unzipFile } = await import('../../../platform/archive/zip.js')
+        placed ??= 0
+        for (const [name, data] of Object.entries(await unzipFile(readFileSync(archive)))) {
+          if (name.endsWith('/') || basename(name) === '') continue
+          writeFileSync(join(bin, basename(name)), data)
+          placed += 1
+        }
+      } else {
+        const failed = await (io.untar ?? untarInto)(archive, bin, env)
+        if (failed !== undefined) throw new LlamaInstallError(`tar could not unpack ${file.name} (${failed})`)
+      }
+    }
+    return { binary: join(bin, executableName('llama-server', platform)), ...(keep !== undefined ? { kept: basename(keep.kept) } : {}), ...(placed !== undefined ? { placed } : {}) }
+  } finally {
+    rmSync(stage, { recursive: true, force: true })
+  }
+}
+
 export async function installLlamaServer(io: LlamaInstallIo = {}): Promise<LlamaServerFound> {
   const platform = io.platform ?? process.platform
-  const arch = io.arch ?? process.arch
-  const asset = io.asset ?? llamaReleaseAsset(platform, arch)
-  if (asset === undefined) throw new LlamaInstallError(`Mercury installs llama.cpp on Windows x64 and Apple silicon; on ${platform} ${arch} put a llama-server on PATH (build ${LLAMACPP_BUILD_FLOOR} or newer)`)
-  const fetchImpl = io.fetchImpl ?? fetch
+  const asset = io.asset ?? (await pickLlamaReleaseAsset(io))
+  if (asset === undefined) throw new LlamaInstallError(`llama.cpp publishes no build that Mercury installs on ${platform} ${io.arch ?? process.arch}; put a llama-server on PATH (build ${LLAMACPP_BUILD_FLOOR} or newer)`)
   const say = io.onLine ?? (() => undefined)
   const env = io.env ?? hostEnv()
-  say(`downloading ${asset.name} (${(asset.bytes / 1e6).toFixed(1)} MB) from ${asset.url}`)
-  let response: Response
-  try {
-    response = await fetchImpl(asset.url, { headers: { 'user-agent': ENGINE_USER_AGENT }, ...(io.signal !== undefined ? { signal: io.signal } : {}) })
-  } catch (error) {
-    throw new LlamaInstallError(`the download did not answer: ${error instanceof Error ? error.message : String(error)}`)
+  const megabytes = (bytes: number): string => (bytes / 1e6).toFixed(1)
+  const onStep = (step: LlamaFetchStep): void => {
+    if (step.step === 'file') say(`downloading ${step.file.name} (${megabytes(step.file.bytes)} MB) from ${step.file.url}`)
+    else if (step.step === 'bytes') say(`downloading ${megabytes(step.got)} of ${megabytes(step.of)} MB`)
+    else say(`sha256 verified · ${step.file.sha256.slice(0, 12)}…`)
   }
-  if (!response.ok) throw new LlamaInstallError(`the download answered ${response.status}`)
-  const bytes = Buffer.from(await response.arrayBuffer())
-  if (bytes.length !== asset.bytes) throw new LlamaInstallError(`${asset.name} is ${bytes.length} bytes, not the ${asset.bytes} Mercury measured; nothing was installed`)
-  const digest = createHash('sha256').update(bytes).digest('hex')
-  if (digest !== asset.sha256) throw new LlamaInstallError(`${asset.name} does not match the sha256 Mercury measured (${digest.slice(0, 12)}… instead of ${asset.sha256.slice(0, 12)}…); nothing was installed`)
-  say(`sha256 verified · ${asset.sha256.slice(0, 12)}…`)
   const bin = llamaRuntimeBin(io.home ?? homedir())
-  mkdirSync(bin, { recursive: true })
-  const server = executableName('llama-server', platform)
-  let placed: number | undefined
-  if (asset.name.endsWith('.zip')) {
-    const { unzipFile } = await import('../../../platform/archive/zip.js')
-    placed = 0
-    for (const [name, data] of Object.entries(await unzipFile(bytes))) {
-      if (name.endsWith('/') || basename(name) === '') continue
-      writeFileSync(join(bin, basename(name)), data)
-      placed += 1
-    }
-  } else {
-    const archive = join(bin, asset.name)
-    writeFileSync(archive, bytes)
-    try {
-      const failed = await (io.untar ?? untarInto)(archive, bin, env)
-      if (failed !== undefined) throw new LlamaInstallError(`tar could not unpack ${asset.name} (${failed}); nothing was installed`)
-    } finally {
-      rmSync(archive, { force: true })
-    }
+  let fetched: Awaited<ReturnType<typeof fetchLlamaRelease>>
+  try {
+    fetched = await fetchLlamaRelease(asset, { ...io, onStep })
+  } catch (error) {
+    if (error instanceof LlamaInstallError) throw new LlamaInstallError(`${error.message}; nothing was installed`)
+    throw error
   }
-  const binary = join(bin, server)
-  const unpacked = placed === undefined ? 'unpacked' : `unpacked ${placed} files`
-  if (!(io.exists ?? executable)(binary)) throw new LlamaInstallError(`${asset.name} held no ${server}; ${unpacked} into ${bin}`)
+  const unpacked = fetched.placed === undefined ? 'unpacked' : `unpacked ${fetched.placed} files`
+  if (!(io.exists ?? executable)(fetched.binary)) throw new LlamaInstallError(`${asset.name} held no ${basename(fetched.binary)}; ${unpacked} into ${bin}`)
   say(`${unpacked} into ${bin}`)
-  const outcome = llamaServerStartsOutcome(await (io.startCheck ?? llamaServerExitCode)(binary, env), platform)
+  const outcome = llamaServerStartsOutcome(await (io.startCheck ?? llamaServerExitCode)(fetched.binary, env), platform)
   if (outcome !== undefined) throw new LlamaInstallError(outcome)
-  return { binary, ...(await readLlamaServerVersion(binary, env)) }
+  return { binary: fetched.binary, ...(await readLlamaServerVersion(fetched.binary, env)) }
 }

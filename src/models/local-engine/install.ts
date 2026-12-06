@@ -3,7 +3,8 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
 import { ENGINE_COMMAND_WORDS, engineCommand, type LocalEngine } from './engine.js'
-import { LLAMACPP_RELEASE, LLAMACPP_RUNTIME_BIN, llamaReleaseAsset } from './server/identity.js'
+import { LLAMACPP_RELEASE, LLAMACPP_RUNTIME_BIN, llamaReleaseFiles, type GraphicsDrivers } from './server/identity.js'
+import { pickLlamaReleaseAsset } from './server/llama.js'
 import { homeDisplayPath } from '../../platform/host-os/paths.js'
 
 export type LlamaCppInstallPlan =
@@ -12,17 +13,18 @@ export type LlamaCppInstallPlan =
 
 export const LLAMACPP_INSTALL_WORDS = `llama.cpp release ${LLAMACPP_RELEASE.build} · checksum verified`
 
-export function llamaCppInstallPlan(engine: Pick<LocalEngine, 'entry' | 'llamacpp'>, io: { platform?: NodeJS.Platform; arch?: string; home?: string } = {}): LlamaCppInstallPlan | null {
+export async function llamaCppInstallPlan(engine: Pick<LocalEngine, 'entry' | 'llamacpp'>, io: { platform?: NodeJS.Platform; arch?: string; home?: string; drivers?: () => Promise<GraphicsDrivers> } = {}): Promise<LlamaCppInstallPlan | null> {
   if (engine.llamacpp.found) return null
   const platform = io.platform ?? process.platform
-  const asset = llamaReleaseAsset(platform, io.arch ?? process.arch)
+  const asset = await pickLlamaReleaseAsset(io)
   if (asset === undefined) return { kind: 'needs-llamacpp', needs: `a llama-server on PATH, or in ${join(io.home ?? homedir(), ...LLAMACPP_RUNTIME_BIN)} · then /model again`, found: engine.llamacpp.refused ?? 'llama.cpp not installed' }
-  const megabytes = (asset.bytes / 1e6).toFixed(0)
+  const files = llamaReleaseFiles(asset)
+  const megabytes = (files.reduce((sum, file) => sum + file.bytes, 0) / 1e6).toFixed(0)
   return {
     kind: 'fetch',
     entry: engine.entry,
     archive: asset.name,
-    commands: [`${ENGINE_COMMAND_WORDS} install`, `fetches ${asset.name} (${megabytes} MB) from github.com/ggml-org/llama.cpp · sha256 ${asset.sha256.slice(0, 12)}… · into ${homeDisplayPath(LLAMACPP_RUNTIME_BIN, platform)}`],
+    commands: [`${ENGINE_COMMAND_WORDS} install`, `fetches ${files.map(file => file.name).join(' and ')} (${megabytes} MB) from github.com/ggml-org/llama.cpp · sha256 ${files.map(file => `${file.sha256.slice(0, 12)}…`).join(' and ')} · into ${homeDisplayPath(LLAMACPP_RUNTIME_BIN, platform)}`],
     found: `llama.cpp not installed · release ${LLAMACPP_RELEASE.build} (${megabytes} MB) · ↵ installs it`,
   }
 }

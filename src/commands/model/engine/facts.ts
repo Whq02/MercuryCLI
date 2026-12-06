@@ -14,7 +14,7 @@ import { bestEngineFit, hfCacheWords, readEngineInventory, type InventoryIo } fr
 import { pullPercent } from '../../../models/local-engine/pull.js'
 import type { EngineRefusal } from '../../../models/local-engine/refusal.js'
 import { ENGINE_DEFAULT_PORT, ENGINE_HOST, rememberedEnginePort, servedByEngine, type ServeIo } from '../../../models/local-engine/serve.js'
-import { ENGINE_WORDS } from '../../../models/local-engine/server/identity.js'
+import { ENGINE_WORDS, type GraphicsDrivers } from '../../../models/local-engine/server/identity.js'
 import type { EnginePickerFacts, EngineRowAct } from '../../../screen/local-engine/engineRows.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
@@ -42,6 +42,7 @@ export type EngineFacts = {
 export type FactsIo = EngineIo & InventoryIo & Pick<ServeIo, 'servedFile' | 'helperFile'> & {
   engine?: LocalEngine
   arch?: string
+  drivers?: () => Promise<GraphicsDrivers>
   localModels?: () => readonly LocalModelRecord[]
   diskFreeBytes?: (path: string) => number | undefined
 }
@@ -89,7 +90,7 @@ export async function readEngineFacts(io: FactsIo = {}, acts: Readonly<Record<st
     platform,
     engine,
     machine,
-    install: llamaCppInstallPlan(engine, { platform, ...(io.arch !== undefined ? { arch: io.arch } : {}), ...(io.home !== undefined ? { home: io.home } : {}) }),
+    install: await llamaCppInstallPlan(engine, { platform, ...(io.arch !== undefined ? { arch: io.arch } : {}), ...(io.home !== undefined ? { home: io.home } : {}), ...(io.drivers !== undefined ? { drivers: io.drivers } : {}) }),
     rows,
     served,
     ownPorts: [...served, ...helperServed(io)].map(row => row.port),

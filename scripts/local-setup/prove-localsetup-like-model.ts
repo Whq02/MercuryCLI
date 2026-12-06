@@ -358,7 +358,7 @@ try {
   })
   await stopServers()
 
-  await point('10 · no llama.cpp here loads the file: the engine line offers the pinned release with its size, refuses an archive whose sha256 differs and installs nothing, then fetches the right one into Mercury\'s folder and goes on', 'fetchLlamaRelease and llamaFetchWords in src/models/local-setup/llamaEngine.ts, the engine line of runGgufChecklist', async () => {
+  await point('10 · no llama.cpp here loads the file: the engine line offers the pinned release with its size, refuses an archive whose sha256 differs and installs nothing, then fetches the right one into Mercury\'s folder and goes on', 'fetchLlamaRelease in src/models/local-engine/server/llama.ts, fetchLlamaEngine and llamaFetchWords in src/models/local-setup/llamaEngine.ts, the engine line of runGgufChecklist', async () => {
     rmSync(capture, { force: true })
     port = await free()
     const stage = join(proofHome, 'release/llama-b12977')
@@ -534,11 +534,11 @@ try {
     forgetGgufServer('http://192.168.1.20:11434')
     expect(!localProbeTargets({}).some(target => target.root === 'http://192.168.1.20:11434'), 'the forgotten address is still probed')
   })
-  await point('18 · a road that turns to the pinned fetch inside a proof is refused in words before anything leaves this machine, and nothing is installed', 'loopbackFetch in scripts/local-setup/fixtures/loopbackFetch.ts, the fetchImpl every local-setup proof hands the road, and fetchLlamaRelease in src/models/local-setup/llamaEngine.ts', async () => {
+  await point('18 · a road that turns to the pinned fetch inside a proof is refused in words before anything leaves this machine, and nothing is installed', 'loopbackFetch in scripts/local-setup/fixtures/loopbackFetch.ts, the fetchImpl every local-setup proof hands the road, and fetchLlamaRelease in src/models/local-engine/server/llama.ts', async () => {
     rmSync(capture, { force: true })
     port = await free()
     const { LLAMACPP_RELEASE_ASSETS } = await import('../../src/models/local-engine/server/identity.ts')
-    const pinned = LLAMACPP_RELEASE_ASSETS['darwin-arm64']!
+    const pinned = LLAMACPP_RELEASE_ASSETS['darwin-arm64-metal']!
     const asset = { ...pinned, url: 'https://llamacpp.example.invalid/' + pinned.name }
     const old = engineScript(join(tools, 'brew/llama-server'), '12774')
     const runtime = join(proofHome, '.local/share/mercury-host/runtime/llama.cpp')
@@ -582,7 +582,7 @@ try {
 
   await point('21 · a llama-server older than the first build that loads the file is refused with both builds named, and the pinned fetch is offered', 'buildVerdict in src/models/hosting/ggufHeader.ts and the engine line of runGgufChecklist (src/models/local-setup/ggufRoad.ts)', async () => {
     const { LLAMACPP_RELEASE_ASSETS } = await import('../../src/models/local-engine/server/identity.ts')
-    const pinned = LLAMACPP_RELEASE_ASSETS['darwin-arm64']!
+    const pinned = LLAMACPP_RELEASE_ASSETS['darwin-arm64-metal']!
     const asset = { ...pinned, url: 'https://llamacpp.example.invalid/' + pinned.name }
     const old = engineScript(join(tools, 'brew/llama-server'), '11146')
     try {
@@ -718,7 +718,7 @@ try {
   const squash = (text: string): string => text.replace(/\s+/g, '')
   const whole = (m: Mounted, text: string): boolean => squash(unboxed(m).join('')).includes(squash(text))
   const { LLAMACPP_RELEASE_ASSETS: assets } = await import('../../src/models/local-engine/server/identity.ts')
-  const fetchable = { ...assets['darwin-arm64']!, url: 'https://llamacpp.example.invalid/' + assets['darwin-arm64']!.name }
+  const fetchable = { ...assets['darwin-arm64-metal']!, url: 'https://llamacpp.example.invalid/' + assets['darwin-arm64-metal']!.name }
   for (const [columns, rows, host] of [[80, 21, undefined], [80, 22, undefined], [80, 24, undefined], [120, 40, appHost]] as const) {
     const size = `${columns}×${rows}${host !== undefined ? ' as the app lays it out beside the workbench' : ''}`
     await point(`29 · ${size}: nothing on the checklist is cut: Qwen 4's window choices, the engine question with one engine refused and one unchecked and the fetch's detail in its note, whole or not drawn at all, and a finished checklist's engine and prove lines are whole on screen`, 'checklistRows in src/commands/localsetup/SetupChecklist.tsx wraps every line and choice under the words column, and lets the lines not asked give way first; llamaFetchChoice in src/models/local-setup/llamaEngine.ts', async () => {
@@ -885,7 +885,7 @@ try {
     return { own, below: engineScript(join(tools, 'below-floor/llama-server'), '11146') }
   }
   const fetchFirst = (ask: Ask): Answer => (ask.line === 'engine' ? { value: ask.choices[0]!.value } : keep(ask))
-  await point('33 · the fetch never destroys a llama-server that stands in Mercury\'s own folder: a b1 build there, through a link to another drive as on the owner\'s Mac, is named in the fetch\'s note before ↵ as kept as llama-server.b1-184f653, and after the fetch stands under that name beside the release with the bytes and mode it had; a second fetch over a rebuilt b1 keeps that one as llama-server.b1-184f653-2 and leaves the first as it is', 'keptLlamaServer and the keep before the unpack in fetchLlamaRelease, and the note of llamaFetchChoice (src/models/local-setup/llamaEngine.ts)', async () => {
+  await point('33 · the fetch never destroys a llama-server that stands in Mercury\'s own folder: a b1 build there, through a link to another drive as on the owner\'s Mac, is named in the fetch\'s note before ↵ as kept as llama-server.b1-184f653, and after the fetch stands under that name beside the release with the bytes and mode it had; a second fetch over a rebuilt b1 keeps that one as llama-server.b1-184f653-2 and leaves the first as it is', 'keptLlamaServer and the keep before the unpack in fetchLlamaRelease and keptLlamaServer (src/models/local-engine/server/llama.ts), and the note of llamaFetchChoice (src/models/local-setup/llamaEngine.ts)', async () => {
     rmSync(capture, { force: true })
     const { asset, close } = await servedRelease()
     const holds = (): string => readdirSync(linked).sort().join(', ')
@@ -916,7 +916,7 @@ try {
   })
 
   const fetchedWords = "llama.cpp b12977 (Mercury's own folder) · new enough for this model"
-  await point('34 · 80×24: after a fetch that kept the llama-server standing in Mercury\'s folder, the engine\'s finished line says the one that was there is kept and its name, whole on screen where the fetch\'s note could not stand', 'the engine\'s done line in runGgufChecklist (src/models/local-setup/ggufRoad.ts), from the name fetchLlamaRelease (src/models/local-setup/llamaEngine.ts) kept', async () => {
+  await point('34 · 80×24: after a fetch that kept the llama-server standing in Mercury\'s folder, the engine\'s finished line says the one that was there is kept and its name, whole on screen where the fetch\'s note could not stand', 'the engine\'s done line in runGgufChecklist (src/models/local-setup/ggufRoad.ts), from the name fetchLlamaRelease (src/models/local-engine/server/llama.ts) kept', async () => {
     rmSync(capture, { force: true })
     const { asset, close } = await servedRelease()
     try {

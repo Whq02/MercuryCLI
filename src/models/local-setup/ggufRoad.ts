@@ -6,7 +6,8 @@ import { pullIntoBank } from '../hosting/bankPull.js'
 import { huggingFaceTokenRead, huggingFaceTokenUnreadNote, type HfFile } from '../hosting/hfRecipes.js'
 import type { HostRunner } from '../hosting/ssh.js'
 import type { HostRecipe } from '../hosting/recipes.js'
-import { LLAMACPP_RELEASE, llamaReleaseAsset, type LlamaReleaseAsset } from '../local-engine/server/identity.js'
+import { LLAMACPP_RELEASE, type LlamaReleaseAsset } from '../local-engine/server/identity.js'
+import { pickLlamaReleaseAsset } from '../local-engine/server/llama.js'
 import type { LocalServerKind } from '../roads/local/localDiscovery.js'
 import { gibWords, tokensWords } from '../local-server/localServerMemory.js'
 import { GGUF_CACHE_WORDS, ggufCacheWords, ggufOptionWords, readGgufMachine, type GgufMachine } from './ggufFit.js'
@@ -16,7 +17,7 @@ import { GGUF_RECOVERY_PAUSES_MS, ggufGaveUpWords, ggufRestartedWords, ggufResta
 import { ggufComputeFault, ggufGpuMemorySaid } from './ggufRecover.js'
 import { availableGgufMemory, GGUF_IDLE_SECONDS, ggufServerPlan, startGgufServer, stopGgufServer, type GgufServerIo } from './ggufServer.js'
 import { ggufServiceOf } from './ggufServers.js'
-import { fetchLlamaRelease, LLAMA_SLEEP_FLAG, llamaEngineCandidates, llamaEngineFor, llamaEngineWords, llamaFetchChoice, llamaFetchWords, llamaPinLoads, nameLlamaServer, type LlamaFetched } from './llamaEngine.js'
+import { fetchLlamaEngine, LLAMA_SLEEP_FLAG, llamaEngineCandidates, llamaEngineFor, llamaEngineWords, llamaFetchChoice, llamaFetchWords, llamaPinLoads, nameLlamaServer, type LlamaFetched } from './llamaEngine.js'
 import { resolveSetupIo } from './setupIo.js'
 import { pickAndProve } from './setupProve.js'
 import { streamed } from './setupRoad.js'
@@ -49,7 +50,7 @@ const SETUP_LOOK_VALUE = 'look'
 const SETUP_KEEP_VALUE = 'keep'
 const SETUP_STOP_VALUE = SETUP_STOP
 const SETUP_USE_VALUE = 'use:'
-const SETUP_LINUX_ENGINE_WORDS = `install llama.cpp ${LLAMACPP_RELEASE.build} or newer for your GPU from github.com/ggml-org/llama.cpp (no one build suits every Linux GPU), then look again`
+const SETUP_OWN_ENGINE_WORDS = `install llama.cpp ${LLAMACPP_RELEASE.build} or newer from github.com/ggml-org/llama.cpp (it publishes no build that Mercury fetches for this machine), then look again`
 
 const idleWords = `sleeps after ${GGUF_IDLE_SECONDS / 60} minutes idle`
 const roomWords = (needBytes: number, freeBytes: number): string => `needs ${gibWords(needBytes)}, ${gibWords(freeBytes)} free now · other apps make room`
@@ -138,11 +139,11 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
     let engine = choice.known?.engine
     let verdict = choice.known?.verdict.words
     while (engine === undefined) {
-      const asset = seam.asset ?? llamaReleaseAsset(io.platform, process.arch)
+      const asset = seam.asset ?? (await pickLlamaReleaseAsset({ platform: io.platform }))
       const judged = [...choice.refused, ...choice.unchecked].map(row => `${row.verdict.words} (${row.engine.path})`)
       const words = [said, ...judged].filter(Boolean).join(' · ') || 'no llama.cpp on this machine'
       const pinLoads = llamaPinLoads(headers)
-      const look: SetupChoice = { value: SETUP_LOOK_VALUE, words: asset === undefined && pinLoads ? SETUP_LINUX_ENGINE_WORDS : 'look again' }
+      const look: SetupChoice = { value: SETUP_LOOK_VALUE, words: asset === undefined && pinLoads ? SETUP_OWN_ENGINE_WORDS : 'look again' }
       const fetch: SetupChoice[] = asset !== undefined && pinLoads ? [{ value: SETUP_FETCH_VALUE, ...(await llamaFetchChoice(asset, seam)) }] : []
       const choices: SetupChoice[] = [
         ...(asset === undefined ? [look] : fetch),
@@ -161,7 +162,7 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
       try {
         if (answer.value === SETUP_FETCH_VALUE && asset !== undefined) {
           yield line('engine', 'running', llamaFetchWords(asset, io.home))
-          const fetched = yield* streamed<ChecklistEvent, LlamaFetched>(emit => fetchLlamaRelease(asset, { ...seam, signal, onLine: words => emit(line('engine', 'running', words)) }))
+          const fetched = yield* streamed<ChecklistEvent, LlamaFetched>(emit => fetchLlamaEngine(asset, { ...seam, signal, onLine: words => emit(line('engine', 'running', words)) }))
           engines = [fetched.engine, ...engines.filter(row => row.path !== fetched.engine.path)]
           keptAs = fetched.kept ?? ''
         } else if (answer.value === SETUP_NAME_VALUE) {

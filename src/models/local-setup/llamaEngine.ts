@@ -1,5 +1,4 @@
-import { createHash } from 'node:crypto'
-import { constants, copyFileSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { readFileSync, rmSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
@@ -8,7 +7,8 @@ import { logError } from '../../platform/logs/errorLog.js'
 import { executableName } from '../../platform/host-os/programs.js'
 import { compareGgufWithEngine } from '../hosting/ggufHeader.js'
 import { bytesWords } from '../hosting/bank.js'
-import { LLAMACPP_RELEASE, LLAMACPP_RUNTIME_BIN, type LlamaReleaseAsset } from '../local-engine/server/identity.js'
+import { LLAMACPP_RELEASE, LLAMACPP_RUNTIME_BIN, llamaReleaseFiles, type LlamaReleaseAsset } from '../local-engine/server/identity.js'
+import { fetchLlamaRelease, keptLlamaServer, LlamaInstallError } from '../local-engine/server/llama.js'
 import type { GgufHeader } from './ggufFit.js'
 import { resolveSetupIo } from './setupIo.js'
 import type { SetupIo } from './setupTypes.js'
@@ -125,90 +125,43 @@ export function llamaEngineWords(engine: LlamaEngine): string {
   return `llama.cpp ${engine.build !== undefined ? 'b' + engine.build : engine.commit !== undefined ? engine.commit.slice(0, 7) : 'of unknown build'} (${LLAMA_ENGINE_WHERE_WORDS[engine.where]})${engine.flags.has(LLAMA_SLEEP_FLAG) ? '' : ' · does not sleep when idle'}`
 }
 
-const llamaFetchSource = (asset: LlamaReleaseAsset, home: string): string => `from github.com/ggml-org/llama.cpp · sha256 ${asset.sha256.slice(0, 12)}… · into ${join(home, ...LLAMACPP_RUNTIME_BIN)}`
+const llamaFetchSource = (asset: LlamaReleaseAsset, home: string): string => `from github.com/ggml-org/llama.cpp · sha256 ${llamaReleaseFiles(asset).map(file => `${file.sha256.slice(0, 12)}…`).join(' and ')} · into ${join(home, ...LLAMACPP_RUNTIME_BIN)}`
+const llamaFetchBytes = (asset: LlamaReleaseAsset): number => llamaReleaseFiles(asset).reduce((sum, file) => sum + file.bytes, 0)
+const llamaFetchNames = (asset: LlamaReleaseAsset): string => llamaReleaseFiles(asset).map(file => file.name).join(' and ')
 
 export function llamaFetchWords(asset: LlamaReleaseAsset, home: string): string {
-  return `fetches ${asset.name} (${bytesWords(asset.bytes)}) ${llamaFetchSource(asset, home)}`
-}
-
-const keptDay = (ms: number): string => {
-  const at = new Date(ms)
-  return [at.getFullYear(), at.getMonth() + 1, at.getDate()].map(part => String(part).padStart(2, '0')).join('-')
-}
-
-async function keptLlamaServer(seam: SetupIo): Promise<{ server: string; kept: string; already: boolean } | undefined> {
-  const io = resolveSetupIo(seam)
-  const bin = join(io.home, ...LLAMACPP_RUNTIME_BIN)
-  const server = join(bin, executableName('llama-server', io.platform))
-  const stat = statSync(server, { throwIfNoEntry: false })
-  if (stat === undefined || !stat.isFile()) return undefined
-  const said = await readLlamaEngine(server, 'mercury', { ...seam, serverArgs: [] })
-  const tag = said === undefined ? keptDay(stat.mtimeMs) : [said.build !== undefined ? `b${said.build}` : '', said.commit?.slice(0, 7) ?? ''].filter(Boolean).join('-')
-  const bytes = readFileSync(server)
-  for (let copy = 1; ; copy++) {
-    const kept = join(bin, executableName(`llama-server.${tag}${copy > 1 ? `-${copy}` : ''}`, io.platform))
-    if (statSync(kept, { throwIfNoEntry: false }) === undefined) return { server, kept, already: false }
-    if (readFileSync(kept).equals(bytes)) return { server, kept, already: true }
-  }
+  return `fetches ${llamaFetchNames(asset)} (${bytesWords(llamaFetchBytes(asset))}) ${llamaFetchSource(asset, home)}`
 }
 
 export async function llamaFetchChoice(asset: LlamaReleaseAsset, seam: SetupIo): Promise<{ words: string; note: string }> {
-  const keep = await keptLlamaServer(seam)
-  return { words: `fetch llama.cpp ${LLAMACPP_RELEASE.build} (${bytesWords(asset.bytes)}) to Mercury's own folder`, note: `${asset.name} ${llamaFetchSource(asset, resolveSetupIo(seam).home)}${keep !== undefined ? ` · the llama-server there is kept as ${basename(keep.kept)}` : ''}` }
+  const io = resolveSetupIo(seam)
+  const keep = await keptLlamaServer({ platform: io.platform, home: io.home, env: io.env })
+  return { words: `fetch llama.cpp ${LLAMACPP_RELEASE.build} (${bytesWords(llamaFetchBytes(asset))}) to Mercury's own folder`, note: `${llamaFetchNames(asset)} ${llamaFetchSource(asset, io.home)}${keep !== undefined ? ` · the llama-server there is kept as ${basename(keep.kept)}` : ''}` }
 }
 
-export async function fetchLlamaRelease(asset: LlamaReleaseAsset, seam: SetupIo & { onLine?: (line: string) => void } = {}): Promise<LlamaFetched> {
+export async function fetchLlamaEngine(asset: LlamaReleaseAsset, seam: SetupIo & { onLine?: (line: string) => void } = {}): Promise<LlamaFetched> {
   const io = resolveSetupIo(seam)
   const say = seam.onLine ?? (() => {})
   const bin = join(io.home, ...LLAMACPP_RUNTIME_BIN)
-  const nothing = 'nothing was installed; ↵ tries again, or name a llama-server'
-  let response: Response
+  let fetched: Awaited<ReturnType<typeof fetchLlamaRelease>>
   try {
-    response = await io.fetchImpl(asset.url, { ...(io.signal !== undefined ? { signal: io.signal } : {}) })
+    fetched = await fetchLlamaRelease(asset, {
+      platform: io.platform,
+      home: io.home,
+      env: io.env,
+      fetchImpl: io.fetchImpl,
+      ...(io.signal !== undefined ? { signal: io.signal } : {}),
+      onStep: step => {
+        if (step.step === 'bytes') say(`downloading ${bytesWords(step.got)} of ${bytesWords(step.of)}`)
+        else if (step.step === 'verified') say(`sha256 verified · ${step.file.sha256.slice(0, 12)}…`)
+      },
+    })
   } catch (error) {
-    io.signal?.throwIfAborted()
-    throw new Error(`${asset.name} did not download (${errorMessage(error)}): ${nothing}`)
+    if (error instanceof LlamaInstallError) throw new Error(`${error.message}: nothing was installed; ↵ tries again, or name a llama-server`)
+    throw error
   }
-  if (!response.ok || response.body === null) throw new Error(`${asset.url} answered ${response.status}: ${nothing}`)
-  const parts: Uint8Array[] = []
-  const reader = response.body.getReader()
-  let got = 0
-  let said = 0
-  for (let read = await reader.read(); !read.done; read = await reader.read()) {
-    parts.push(read.value)
-    got += read.value.length
-    if (got - said >= 1_000_000 || got === asset.bytes) {
-      said = got
-      say(`downloading ${bytesWords(got)} of ${bytesWords(asset.bytes)}`)
-    }
-  }
-  const bytes = Buffer.concat(parts)
-  if (bytes.length !== asset.bytes) throw new Error(`${asset.name} is ${bytes.length} bytes, not the ${asset.bytes} its release publishes: ${nothing}`)
-  const digest = createHash('sha256').update(bytes).digest('hex')
-  if (digest !== asset.sha256) throw new Error(`${asset.name} does not match its published sha256 (${digest.slice(0, 12)}… for ${asset.sha256.slice(0, 12)}…): ${nothing}`)
-  say(`sha256 verified · ${asset.sha256.slice(0, 12)}…`)
-  const keep = await keptLlamaServer(seam)
-  if (keep !== undefined && !keep.already) {
-    try {
-      copyFileSync(keep.server, keep.kept, constants.COPYFILE_EXCL)
-    } catch (error) {
-      throw new Error(`The llama-server in ${bin} could not be kept as ${basename(keep.kept)} (${errorMessage(error)}): ${nothing}`)
-    }
-  }
-  mkdirSync(bin, { recursive: true })
-  if (asset.name.endsWith('.zip')) {
-    const { unzipFile } = await import('../../platform/archive/zip.js')
-    for (const [name, data] of Object.entries(await unzipFile(bytes))) if (!name.endsWith('/') && basename(name) !== '') writeFileSync(join(bin, basename(name)), data)
-  } else {
-    const archive = join(bin, asset.name)
-    writeFileSync(archive, bytes)
-    try {
-      const unpacked = await io.exec('tar', ['-xzf', archive, '-C', bin, '--strip-components=1'], { timeoutMs: 120_000 })
-      if (unpacked.rc !== 0) throw new Error(`tar could not unpack ${asset.name} (${unpacked.lastLine}): ${nothing}`)
-    } finally { rmSync(archive, { force: true }) }
-  }
-  const engine = await readLlamaEngine(join(bin, executableName('llama-server', io.platform)), 'mercury', seam)
+  const engine = await readLlamaEngine(fetched.binary, 'mercury', seam)
   if (engine === undefined) throw new Error(`${asset.name} was unpacked into ${bin}, but its llama-server did not answer --version: name a llama-server instead`)
   say(`unpacked into ${bin} · ${llamaEngineWords(engine)}`)
-  return { engine, ...(keep !== undefined ? { kept: basename(keep.kept) } : {}) }
+  return { engine, ...(fetched.kept !== undefined ? { kept: fetched.kept } : {}) }
 }

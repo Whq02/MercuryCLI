@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { totalmem } from 'node:os'
 import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
-import { cpuModelWords } from '../local-engine/server/identity.js'
+import { cpuModelWords, type GraphicsDrivers } from '../local-engine/server/identity.js'
 
 const GIB = 1024 ** 3
 const ADMISSION_SHARE = 0.7
@@ -53,6 +53,21 @@ function parseNvidiaSmiLine(text: string | undefined): { name: string; memoryByt
   const memory = positive(mib)
   if (!name || memory === undefined) return undefined
   return { name, memoryBytes: Math.round(memory * 1024 * 1024) }
+}
+
+function parseVulkanDevice(text: string | undefined): string | undefined {
+  for (const device of (text ?? '').split(/^GPU\d+:/m).slice(1)) {
+    const name = /deviceName\s*=\s*(.+)/.exec(device)?.[1]?.trim()
+    if (name && /deviceType\s*=\s*PHYSICAL_DEVICE_TYPE_DISCRETE_GPU/.test(device)) return name
+  }
+  return undefined
+}
+
+export async function readGraphicsDrivers(io: Pick<AcceleratorIo, 'run'> = {}): Promise<GraphicsDrivers> {
+  const run = io.run ?? runForOutput
+  const nvidiaDriver = (await run('nvidia-smi', ['--query-gpu=driver_version', '--format=csv,noheader']))?.split('\n').map(row => row.trim()).find(row => /^\d+(\.\d+)+$/.test(row))
+  const vulkanDevice = parseVulkanDevice(await run('vulkaninfo', ['--summary']))
+  return { ...(nvidiaDriver !== undefined ? { nvidiaDriver } : {}), ...(vulkanDevice !== undefined ? { vulkanDevice } : {}) }
 }
 
 function cudaReserveBytes(cardBytes: number): number {
