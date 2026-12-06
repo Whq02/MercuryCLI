@@ -6,6 +6,8 @@ import { API_ERROR_MESSAGE_PREFIX } from '../../requests/apiErrorRows.js'
 import { SUMMARY_SECTION_TITLES, summarySkeleton } from '../summariserPrompt.js'
 import { ERROR_MESSAGE_INCOMPLETE_RESPONSE, PROVIDER_FINISH_FAULT_PREFIX, PROVIDER_TERMINATION_NOTE, ERROR_MESSAGE_NO_SUMMARY, MODEL_REFUSAL_STOP_KEY } from './foldLimits.js'
 
+const NO_SECTION_CAUSE = "the answer carried none of the summary's sections"
+
 export function summaryAnswerFault(response: AssistantMessage, instructed: boolean): string | null {
   if (response.isApiErrorMessage === true) {
     const details = typeof response.errorDetails === 'string' ? response.errorDetails : ''
@@ -25,8 +27,12 @@ export function summaryAnswerFault(response: AssistantMessage, instructed: boole
   if (PROVIDER_TERMINATION_NOTE.test(body)) return `the provider ended the response before a summary: ${JSON.stringify(body.slice(0, 120))}`
   if (summarySaysNothing(body)) return "the answer carried the summary's headings and nothing under them"
   if (summaryRefusesInProse(body)) return `the answer refused in prose: ${JSON.stringify(body.slice(0, 120))}`
-  if (!instructed && summaryHoldsNoSection(body)) return `the answer carried none of the summary's sections: ${JSON.stringify(body.slice(0, 120))}`
+  if (!instructed && summaryHoldsNoSection(body)) return `${NO_SECTION_CAUSE}: ${JSON.stringify(body.slice(0, 120))}`
   return null
+}
+
+export function unsectionedAnswerOf(response: AssistantMessage, instructed: boolean): string | null {
+  return summaryAnswerFault(response, instructed)?.startsWith(NO_SECTION_CAUSE) === true ? summaryBody(getAssistantMessageText(response) ?? '') : null
 }
 
 export function summaryRefusedByModel(response: AssistantMessage): boolean {
