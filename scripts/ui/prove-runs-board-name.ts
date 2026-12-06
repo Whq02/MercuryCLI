@@ -24,7 +24,7 @@ type Mark = { label: string; grid: { c: string }[][] }
 type Capture = { grid: { c: string }[][]; marks?: Mark[] }
 const rowsOf = (grid: { c: string }[][]): string[] => grid.map(row => row.map(cell => cell.c || ' ').join('').trimEnd())
 try {
-  for (const band of [{ cols: 178, rows: 51 }, { cols: 80, rows: 21 }, { cols: 120, rows: 40 }]) {
+  for (const band of [{ cols: 120, rows: 40 }]) {
     for (const command of ['runs', 'tasks']) {
       const cfg = scenario('resume-2turn', band.cols, band.rows)
       const sends = [

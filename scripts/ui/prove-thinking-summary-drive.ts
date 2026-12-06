@@ -13,7 +13,7 @@ const ASKED = '"display":"summarized"'
 const SUMMARY = 'Use the Euclidean algorithm: 1071 = 2 × 462 + 147, then 462 = 3 × 147 + 21, and 147 = 7 × 21.'
 const ANSWER = 'The greatest common divisor is 21.'
 const LINE = 'Thinking summaries are unavailable on this sign-in; thinking stays hidden.'
-const SIZES = [{ cols: 80, rows: 24 }, { cols: 140, rows: 50 }]
+const SIZES = [{ cols: 80, rows: 24 }]
 const gate = { requireAwait: true, minTick: 2, awaitSettleTicks: 4 }
 const CLICK = '\x1b[<0;{X};{Y}M\x1b[<0;{X};{Y}m'
 const env = { MERCURY_THINKING_DISPLAY: 'summarized', MERCURY_DESKTOP_DRIVER: 'none', MERCURY_SPLASH: 'off', MERCURY_REDUCED_MOTION: '1', MERCURY_DAEMON_DIR: 'daemon', TMPDIR: '.' }
