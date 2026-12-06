@@ -148,7 +148,6 @@
     "scripts/switchboard/prove-split-view-look.ts": 2,
     "scripts/switchboard/prove-strip-bridge-drive.ts": 29,
     "scripts/switchboard/prove-surface-truth-drive.ts": 1,
-    "scripts/switchboard/prove-switch-seamless-journey.ts": 1,
     "scripts/transcript-rows/prove-clear-empties-transcript.ts": 6,
     "scripts/transcript-rows/prove-live-read-search-collapse-drive.ts": 1,
     "scripts/transcript-rows/prove-local-result-band-drive.ts": 3,
