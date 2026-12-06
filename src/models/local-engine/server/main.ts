@@ -1,8 +1,8 @@
 import { homedir } from 'node:os'
 import { ggufOnDisk, hfCacheRoot } from '../hfCache.js'
-import { ENGINE_SERVED_BY, ENGINE_SPEAKER, ENGINE_VERSION, LLAMACPP_RELEASE, cpuModelWords, engineVersionLine, llamaCppWords } from './identity.js'
+import { ENGINE_SERVED_BY, ENGINE_SPEAKER, LLAMACPP_RELEASE, engineVersionLine, llamaCppWords } from './identity.js'
 import { LlamaInstallError, installLlamaServer, llamaRuntimeBin, namedLlamaServer, resolveLlamaServer, type LlamaServerVersion } from './llama.js'
-import { ENGINE_CHECKPOINTS, engineCheckpointOf, engineFamilies, type EngineGpu } from './models.js'
+import { ENGINE_CHECKPOINTS, engineCheckpointOf, type EngineGpu } from './models.js'
 import { GgufPullError, pullGguf } from './pull.js'
 import { ServeRefusal, parseServeArgs, runServe } from './serve.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
@@ -19,26 +19,9 @@ type EngineServerIo = {
   ramBytes?: number
 }
 
-const ENGINE_SERVE_FLAGS = ['--name', '--context', '--port', '--prompt-cache-gib', '--host', '--api-key-file', '--drain-seconds', '--backend'] as const
-const ENGINE_ENV = ['HF_HOME', 'HF_HUB_CACHE', 'HF_ENDPOINT', 'HF_TOKEN'] as const
-const USAGE = 'usage: mercury --local-engine --version | capabilities --json | models [--json] | pull REPO | serve MODEL [flags] | install'
+const USAGE = 'usage: mercury --local-engine --version | models [--json] | pull REPO | serve MODEL [flags] | install'
 
 export type EngineLlamaFacts = { found: boolean; binary?: string; pinned?: boolean; refused?: string; gpu?: EngineGpu; runtime: string; release: typeof LLAMACPP_RELEASE } & LlamaServerVersion
-
-export function capabilitiesJson(facts: { chip?: string; llama: EngineLlamaFacts; version?: string }): Record<string, unknown> {
-  return {
-    schema: 1,
-    engine: ENGINE_SERVED_BY,
-    served_by: ENGINE_SERVED_BY,
-    version: facts.version ?? ENGINE_VERSION,
-    chip: facts.chip ?? null,
-    backends: [facts.llama.gpu?.backend ?? 'cpu'],
-    families: engineFamilies(),
-    serve: { flags: Object.fromEntries(ENGINE_SERVE_FLAGS.map(flag => [flag, {}])) },
-    env: [...ENGINE_ENV],
-    llamacpp: { ...facts.llama, words: llamaCppWords(facts.llama) },
-  }
-}
 
 export async function readLlamaFacts(io: EngineServerIo = {}): Promise<EngineLlamaFacts> {
   const env = io.env ?? hostEnv()
@@ -68,13 +51,6 @@ function modelsText(root: string): string {
   return `${rows.join('\n')}\n`
 }
 
-export async function engineCapabilities(io: EngineServerIo = {}): Promise<{ stdout: string; stderr: string; code: number }> {
-  const llama = await readLlamaFacts(io)
-  const stderr = llama.found ? '' : `warning: ${llama.refused !== undefined ? `${llama.refused}; ` : 'llama.cpp is not installed; '}/model installs release ${LLAMACPP_RELEASE.build} into ${llama.runtime}\n`
-  const chip = cpuModelWords()
-  return { stdout: `${JSON.stringify(capabilitiesJson({ ...(chip !== undefined ? { chip } : {}), llama }))}\n`, stderr, code: 0 }
-}
-
 export async function runLocalEngine(argv: readonly string[], io: EngineServerIo = {}): Promise<number> {
   const out = io.stdout ?? ((text: string) => process.stdout.write(text))
   const err = io.stderr ?? ((text: string) => process.stderr.write(text))
@@ -84,16 +60,6 @@ export async function runLocalEngine(argv: readonly string[], io: EngineServerIo
   try {
     if (verb === '--version' || verb === 'version') {
       out(`${engineVersionLine()}\n`)
-      return 0
-    }
-    if (verb === 'capabilities') {
-      if (rest[0] !== '--json' || rest.length !== 1) {
-        err(`${USAGE}\n`)
-        return 2
-      }
-      const answer = await engineCapabilities(io)
-      if (answer.stderr !== '') err(answer.stderr)
-      out(answer.stdout)
       return 0
     }
     if (verb === 'models') {

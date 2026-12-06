@@ -95,15 +95,6 @@ export function engineCheckpointOf(model: string): EngineCheckpoint | undefined 
   return ENGINE_CHECKPOINTS.find(point => point.repo.toLowerCase() === wanted || point.shortName === wanted)
 }
 
-export function engineFamilies(): Record<string, string[]> {
-  const families: Record<string, string[]> = {}
-  for (const point of ENGINE_CHECKPOINTS) {
-    const format = `gguf-${point.gguf.quant.toLowerCase()}`
-    families[point.family] = [...new Set([...(families[point.family] ?? []), format])]
-  }
-  return families
-}
-
 export function ggufWords(point: EngineCheckpoint): string {
   return `${point.gguf.repo} · ${point.gguf.file} (${point.gguf.quant})`
 }

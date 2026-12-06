@@ -115,20 +115,15 @@ function engineProcess(args: string[], env: NodeJS.ProcessEnv): Child {
   return { pid: child.pid!, lines, exit, kill: signal => child.kill(signal) }
 }
 
-section('the verbs in-process: --version, capabilities --json (llama.cpp pinned in the runtime folder), models --json')
+section('the verbs in-process: --version, models --json; llama.cpp pinned in the runtime folder')
 {
   const world = worldWithLlama('engine-verbs')
   const out: string[] = []
   const err: string[] = []
   const io = { env: world.env, home: world.home, stdout: (text: string) => out.push(text), stderr: (text: string) => err.push(text) }
   check("--version names Mercury's engine and Mercury's version", (await serverMain.runLocalEngine(['--version'], io)) === 0 && out[0] === 'Mercury engine 1.0.6\n', JSON.stringify(out))
-  out.length = 0
-  const code = await serverMain.runLocalEngine(['capabilities', '--json'], io)
-  const caps = JSON.parse(out[0] ?? '{}') as Record<string, unknown>
-  const llama = caps.llamacpp as Record<string, unknown>
-  check(`capabilities --json: engine and served_by mercury-llamacpp, the CPU backend, the table families, the serve flags the road passes, llama.cpp found in the runtime folder (pinned) at build ${pinnedBuild}`, code === 0 && caps.served_by === 'mercury-llamacpp' && caps.engine === 'mercury-llamacpp' && (caps.backends as string[])[0] === 'cpu' && JSON.stringify(caps.families) === JSON.stringify({ qwen3_5: ['gguf-q4_k_m'], nemotron_h: ['gguf-ud-q4_k_m'] }) && JSON.stringify(Object.keys((caps.serve as { flags: Record<string, unknown> }).flags)) === JSON.stringify(['--name', '--context', '--port', '--prompt-cache-gib', '--host', '--api-key-file', '--drain-seconds', '--backend']) && llama.found === true && llama.pinned === true && llama.build === pinnedBuild && llama.words === pinnedWords && err.length === 0, JSON.stringify(caps))
   const found = await engine.findLocalEngine({ env: world.env, home: world.home, platform: 'darwin' })
-  check('the road reads the same llama.cpp facts without a process: found, pinned, the build and its words; the entry is the one the build ships', found.entry === ENTRY && found.llamacpp.found === true && found.llamacpp.pinned === true && found.llamacpp.build === pinnedBuild && found.llamacpp.words === pinnedWords, JSON.stringify(found))
+  check('the road reads llama.cpp without a process: found in the runtime folder, pinned, its build and words, no GPU listed; the entry is the one the build ships', found.entry === ENTRY && found.llamacpp.found === true && found.llamacpp.pinned === true && found.llamacpp.build === pinnedBuild && found.llamacpp.words === pinnedWords && found.llamacpp.binary === join(world.runtimeBin, 'llama-server') && found.llamacpp.gpu === undefined, JSON.stringify(found))
   out.length = 0
   await serverMain.runLocalEngine(['models', '--json'], io)
   const listed = JSON.parse(out[0] ?? '{}') as { models: Array<{ repo: string; name: string; on_disk: boolean; bytes: number; gguf: { repo: string; sha256: string } }> }
@@ -137,12 +132,8 @@ section('the verbs in-process: --version, capabilities --json (llama.cpp pinned 
   err.length = 0
   check('an unknown verb is a usage error (exit 2)', (await serverMain.runLocalEngine(['frobnicate'], io)) === 2 && err[0]!.startsWith('usage: mercury --local-engine '))
   const bare = worldWithLlama('engine-nollama', { pinned: false, env: { PATH: '/usr/bin:/bin' } })
-  out.length = 0
-  err.length = 0
-  await serverMain.runLocalEngine(['capabilities', '--json'], { ...io, env: bare.env, home: bare.home })
-  const none = JSON.parse(out[0] ?? '{}') as { llamacpp: { found: boolean; runtime: string } }
-  check(`without llama.cpp anywhere: found false, the runtime folder named, a warning on stderr that /model installs release ${identity.LLAMACPP_RELEASE.build}`, !none.llamacpp.found && none.llamacpp.runtime === bare.runtimeBin && err[0] === `warning: llama.cpp is not installed; /model installs release ${identity.LLAMACPP_RELEASE.build} into ${bare.runtimeBin}\n`, JSON.stringify({ none, err }))
   const bareEngine = await engine.findLocalEngine({ env: bare.env, home: bare.home, platform: 'win32' })
+  check('without llama.cpp anywhere the road finds none and names the runtime folder an install fills', !bareEngine.llamacpp.found && bareEngine.llamacpp.runtime === bare.runtimeBin && bareEngine.llamacpp.words === 'llama.cpp', JSON.stringify(bareEngine.llamacpp))
   const noDrivers = async (): Promise<Record<string, never>> => ({})
   const builds = identity.LLAMACPP_RELEASE_ASSETS
   const winPlan = await install.llamaCppInstallPlan(bareEngine, { platform: 'win32', arch: 'x64', home: bare.home, drivers: noDrivers })
@@ -505,14 +496,10 @@ section('the engine on the GPU: the backend read from the llama-server found, th
   const twoCards = serverLlama.llamaGpuOf(listing('CUDA0: NVIDIA GeForce RTX 5090 (32607 MiB, 31000 MiB free)|CUDA1: NVIDIA GeForce RTX 3060 (12288 MiB, 12000 MiB free)'))!
   check("llama-server --list-devices is read: Metal's device is its working set whole, a card keeps 1 GiB or a thirty-second of itself back, two cards of one backend add up, and BLAS alone is no GPU", JSON.stringify(metal) === JSON.stringify({ backend: 'metal', name: 'Apple M5 Pro', usableBytes: 38_338 * MIB, freeBytes: 38_338 * MIB }) && JSON.stringify(smallCard) === JSON.stringify({ backend: 'vulkan', name: 'NVIDIA GeForce GTX 965M', usableBytes: 1024 * MIB, freeBytes: 1707 * MIB }) && twoCards.backend === 'cuda' && twoCards.usableBytes === (32_607 - 1024 + 12_288 - 1024) * MIB && twoCards.freeBytes === 43_000 * MIB && serverLlama.llamaGpuOf(listing('BLAS: Accelerate (0 MiB, 0 MiB free)')) === undefined, JSON.stringify({ metal, smallCard, twoCards }))
   const world = worldWithLlama('engine-metal', { env: { FAKE_LLAMA_DEVICES: METAL_DEVICES } })
-  const out: string[] = []
-  await serverMain.runLocalEngine(['capabilities', '--json'], { env: world.env, home: world.home, stdout: text => out.push(text), stderr: () => undefined })
-  const caps = JSON.parse(out[0] ?? '{}') as { backends: string[]; llamacpp: { gpu?: { backend: string; usableBytes: number } } }
   const plain = worldWithLlama('engine-nogpu')
-  out.length = 0
-  await serverMain.runLocalEngine(['capabilities', '--json'], { env: plain.env, home: plain.home, stdout: text => out.push(text), stderr: () => undefined })
-  const plainCaps = JSON.parse(out[0] ?? '{}') as { backends: string[]; llamacpp: { gpu?: unknown } }
-  check('capabilities --json says the backend of the llama-server it found: metal where it lists MTL0, with what the device holds; cpu where it lists no GPU', JSON.stringify(caps.backends) === '["metal"]' && caps.llamacpp.gpu?.backend === 'metal' && caps.llamacpp.gpu.usableBytes === 38_338 * MIB && JSON.stringify(plainCaps.backends) === '["cpu"]' && plainCaps.llamacpp.gpu === undefined, JSON.stringify({ caps: caps.backends, gpu: caps.llamacpp.gpu, plain: plainCaps.backends }))
+  const seen = (await engine.findLocalEngine({ env: world.env, home: world.home })).llamacpp
+  const unseen = (await engine.findLocalEngine({ env: plain.env, home: plain.home })).llamacpp
+  check('the road reads the backend of the llama-server it found: metal where it lists MTL0, with what the device holds; none where it lists no GPU', seen.gpu?.backend === 'metal' && seen.gpu.usableBytes === 38_338 * MIB && seen.gpu.name === 'Apple M5 Pro' && unseen.found && unseen.gpu === undefined, JSON.stringify({ seen: seen.gpu, unseen: unseen.gpu }))
   check('the llama-server line on a GPU: every layer on the device and no --device; on the CPU, --device none as before', serverServe.llamaServerArgs('/m.gguf', 'qwen3.5-4b', 131_072, 40001, 1, 'metal').join(' ') === '--model /m.gguf --alias qwen3.5-4b --host 127.0.0.1 --port 40001 --ctx-size 131072 --parallel 1 --jinja --flash-attn on --cache-type-k f16 --cache-type-v f16 --n-gpu-layers all --cache-ram 1024 --no-webui' && serverServe.llamaServerArgs('/m.gguf', 'qwen3.5-4b', 131_072, 40001, 1, 'cpu').includes('--device'))
   const heavy = { ...models.engineCheckpointOf('nemotron-lightning')!, weightsBytes: 31 * GIB }
   const onMetal = serverServe.admission(heavy, 262_144, 1, 48 * GIB, metal)
