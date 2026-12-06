@@ -297,6 +297,11 @@ section('§2c a start the engine refuses is told by /health in every process of 
   await ended
   const after = await helper.readHelperHealth()
   check('that process gone, its failure is no longer told: the row is starting when first needed again', after?.status === 'info' && after.evidence.includes('starting when first needed'), JSON.stringify(after))
+  helper.writeHelperModelSetting({ size: '4b' })
+  await helper.ensureHelperServing()
+  helper.writeHelperModelSetting({ size: '2b' })
+  const otherSize = await helper.readHelperHealth()
+  check("a refusal met for one size is never told under another's label: the 4B's failed start leaves the 2B's row at starting when first needed", otherSize?.status === 'info' && otherSize.evidence.includes('starting when first needed'), JSON.stringify(otherSize))
   let refuse = true
   helper.__pinHelperServeSeamForTest(() => ({
     start: async request => {
