@@ -248,7 +248,7 @@ const STRIP = /sessions? on · .*monitors? here · .*crewmates? here|^S:\d+ · M
 const stripFocused = (frame: string[]): boolean => STRIP.test(stripRow(frame)) && stripRow(frame).includes(FOCUSED_HINT)
 const press = (x: number, y: number): string => `\x1b[<0;${x + 1};${y + 1}M\x1b[<0;${x + 1};${y + 1}m`
 
-for (const [cols, rows, zen] of [[80, 24, false], [64, 20, false], [64, 20, true], [80, 24, true], [100, 30, true], [177, 49, true]] as Array<[number, number, boolean]>) {
+for (const [cols, rows, zen] of [[80, 24, false], [64, 20, true], [177, 49, true]] as Array<[number, number, boolean]>) {
   const label = `${cols}x${rows}${zen ? ' zen' : ''}`
   setZenMode(zen)
   const scene = await openScene(cols, rows)

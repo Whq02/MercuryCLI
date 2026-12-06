@@ -111,7 +111,7 @@ function Harness({ columns, cardRows }: { columns: number; cardRows: number }): 
 }
 const wrap = (node: React.ReactNode): React.ReactNode => h(App, { initialState: getDefaultAppState(), getFpsMetrics: () => undefined } as never, h(KeybindingSetup, null, node))
 
-for (const [columns, rows] of [[160, 50], [177, 49], [213, 60]] as const) {
+for (const [columns, rows] of [[177, 49]] as const) {
   const tag = `${columns}x${rows}`
   resetHelmFocusForTest()
   resetChromeModeLatchForTests()

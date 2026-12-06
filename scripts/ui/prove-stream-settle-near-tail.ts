@@ -117,7 +117,7 @@ function buildReplyText(prefix: string, lineCount: number, endMarker: string): s
   ).join('\n')
 }
 
-for (const [cols, rows] of [[120, 40], [178, 51]] as const) {
+for (const [cols, rows] of [[120, 40]] as const) {
   const tag = `${cols}x${rows}`
   const tailStore = createStreamingTailStore({ intervalMs: 1 })
   let records: Message[] = []

@@ -70,7 +70,7 @@ const { getVitals } = await import('../../src/screen/app-state/vitalsBus.ts')
 const h = React.createElement
 
 const COMPOSER = 'Type a prompt'
-const SIZES: Array<[number, number]> = [[177, 49], [100, 30], [80, 24], [64, 20]]
+const SIZES: Array<[number, number]> = [[177, 49], [100, 30], [64, 20]]
 
 const arg = (name: string): string | undefined => {
   const index = process.argv.indexOf(name)

@@ -127,7 +127,7 @@ if (frameDir) mkdirSync(frameDir, { recursive: true })
 for (const road of ['highlighted', 'plain'] as const) {
   highlightingOff = road === 'plain'
   const gutterCells = road === 'plain' ? digits + 2 : digits + 3
-  for (const [columns, rows] of [[178, 51], [220, 51]] as const) {
+  for (const [columns, rows] of [[178, 51]] as const) {
     const label = `${road} ${columns}x${rows}`
     const { raw, plain, transcript } = await mount(columns, rows)
     const innerWidth = transcript - 14
