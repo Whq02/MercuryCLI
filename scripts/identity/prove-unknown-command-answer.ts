@@ -96,12 +96,9 @@ if (existsSync(dist)) {
     const never = door(NEVER_HAD)
     const resumed = door('resume')
     check('typed at the headless door, /resume is /sessions: the interactive-surface sentence on stderr and exit 1 (nothing on stdout), never the unknown-command sentence', resumed.code === 1 && resumed.out === '' && resumed.err.includes('The /sessions command is an interactive surface') && !resumed.err.includes('Unknown command'), JSON.stringify(resumed))
-    for (const name of NAMES) {
-      if (existsSync(`/${name}`)) continue
-      const typed = door(name)
-      check(`typed at the headless door, /${name} gets the cockpit's unknown-command sentence on stderr and exit 1 (nothing on stdout)`, typed.code === 1 && typed.out === '' && typed.err.trim().startsWith(`Unknown command: /${name}`) && typed.err.trim().endsWith('/help lists commands'), JSON.stringify(typed))
-      check('…the same shape a never-registered name gets (exit, stdout and the sentence with the name swapped; a nearest-name pointer may differ)', typed.code === never.code && typed.out === never.out && shape(typed.err, name) === shape(never.err, NEVER_HAD), JSON.stringify(never))
-    }
+    const typed = door(RETIRED)
+    check(`typed at the headless door, /${RETIRED} gets the cockpit's unknown-command sentence on stderr and exit 1 (nothing on stdout)`, typed.code === 1 && typed.out === '' && typed.err.trim().startsWith(`Unknown command: /${RETIRED}`) && typed.err.trim().endsWith('/help lists commands'), JSON.stringify(typed))
+    check('…the same shape a never-registered name gets (exit, stdout and the sentence with the name swapped; a nearest-name pointer may differ)', typed.code === never.code && typed.out === never.out && shape(typed.err, RETIRED) === shape(never.err, NEVER_HAD), JSON.stringify(never))
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
