@@ -48,4 +48,3 @@ scripts/ui/prove-model-picker-reader-census.ts	1	14	0a412bdac388	scan	scans trac
 scripts/updater/prove-node-pack.ts	1	2	d448b8e7fefe	owner	guards Node.js runtime notice entry in THIRD_PARTY_NOTICES.md
 scripts/updater/prove-python-pack.ts	1	2	d448b8e7fefe	owner	guards Python runtime notice entry in THIRD_PARTY_NOTICES.md
 scripts/updater/prove-version-contract.ts	1	1	d448b8e7fefe	contract	checks root package version appears in THIRD_PARTY_NOTICES.md
-scripts/wards/prove-floors-spellings.ts	1	16	201dbf0e07fc	owner	guards credential and runtime floor promises in docs/TRUST.md

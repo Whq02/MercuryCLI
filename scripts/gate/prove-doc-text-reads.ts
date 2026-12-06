@@ -69,7 +69,6 @@ const KEPT: ReadonlyArray<readonly [script: string, kind: Kind, why: string]> = 
   ['scripts/updater/prove-node-pack.ts', 'owner', 'guards Node.js runtime notice entry in THIRD_PARTY_NOTICES.md'],
   ['scripts/updater/prove-python-pack.ts', 'owner', 'guards Python runtime notice entry in THIRD_PARTY_NOTICES.md'],
   ['scripts/updater/prove-version-contract.ts', 'contract', 'checks root package version appears in THIRD_PARTY_NOTICES.md'],
-  ['scripts/wards/prove-floors-spellings.ts', 'owner', 'guards credential and runtime floor promises in docs/TRUST.md'],
 ]
 const REASONS = new Map<string, Reason>(KEPT.map(([script, kind, why]) => [script, { kind, why }]))
 
