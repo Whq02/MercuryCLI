@@ -5,7 +5,7 @@ import { KEY, mountOffscreen, settle, waitFor, type Mounted } from '../lib/setti
 import stringWidth from 'string-width'
 import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { delimiter, join } from 'node:path'
 import { ggufBytes, plainModelHeader, qwen4DraftHead, qwen4Header } from './fixtures/ggufFixture.mjs'
@@ -548,6 +548,25 @@ try {
     } finally {
       process.env.PATH = path
       rmSync(smi, { force: true })
+    }
+  })
+
+  await point('56 · on a card a file is not refused for its size where llama-server keeps part of it off the card: a 6 GB file that carries per_layer_token_embd, which a build that takes --override-tensor reads from the CPU, is left for llama-server to answer on a 4 GiB card, and a 6 GB file without it is refused there', 'llamaSizeLimit in src/models/local-setup/llamaEngine.ts gives no size limit where ggufLazyOnCpu (src/models/local-setup/ggufModels.ts) says the build keeps a tensor on the CPU', async () => {
+    const { readSetupMachine, readSetupBank } = await import('../../src/models/local-setup/setupList.ts')
+    const lazy = { kv: smallHeader.kv, tensors: [...smallHeader.tensors, ['per_layer_token_embd.weight', 12, 256, 262144]] }
+    const planted: [string, { kv: unknown; tensors: unknown[] }][] = [['Whole', smallHeader], ['Lazy', lazy]]
+    const folders = planted.map(([name]) => join(bank, `fixture-${name}-GGUF`))
+    try {
+      for (const [at, [name, header]] of planted.entries()) {
+        plant(folders[at]!, [[`${name}-Q8_0.gguf`, ggufBytes(header)]])
+        truncateSync(join(folders[at]!, `${name}-Q8_0.gguf`), 6e9)
+      }
+      const io = seam(await free(), { machine: undefined, platform: 'win32', totalMemoryBytes: 16 * GiB, serverArgs: [standIn, '--capture', capture, '--stand-in-device', 'CUDA0', '--stand-in-device-mib', '4096'] })
+      const rows = (await readSetupBank(await readSetupMachine(io as never), io as never)).rows
+      const states = planted.map(([name]) => `${name} ${rows.find(row => row.name.includes(name))?.state ?? 'no row'}`).join(' | ')
+      expect(states === 'Whole does not fit · needs 5.6 GiB of 3.6 GiB | Lazy ↵ works out what fits', `on a 4 GiB card the two 6 GB files read: ${states}`)
+    } finally {
+      for (const folder of folders) rmSync(folder, { recursive: true, force: true })
     }
   })
 
