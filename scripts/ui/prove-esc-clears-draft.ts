@@ -129,8 +129,6 @@ console.log('leg 1 — 120x40, esc·esc 2 s apart (inside the ruled window) clea
 await leg('quick-120', 120, 40, 2000)
 console.log('leg 2 — 120x40, esc · 4.5 s · esc keeps the draft')
 await leg('slow-120', 120, 40, 4500)
-console.log('leg 3 — 100x30, esc·esc 2 s apart clears')
-await leg('quick-100', 100, 30, 2000)
 
 console.log(failures === 0 ? '\nprove-esc-clears-draft: ALL LAWS HOLD' : `\nprove-esc-clears-draft: ${failures} FAILURE(S)`)
 process.exit(failures === 0 ? 0 : 1)

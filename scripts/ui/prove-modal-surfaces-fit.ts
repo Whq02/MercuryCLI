@@ -107,30 +107,17 @@ if (driver.kind !== 'posix-pty') {
       { afterPrevTicks: 4, data: '\r' },
       { requireAwait: true, awaitText: 'Mercury · logins', awaitStableTicks: 3, mark: 'top', data: '' },
       { requireAwait: true, awaitText: lastRow, awaitPattern: `(?s)(?=.*❯ ${lastRow})(?=.*esc back)`, awaitStableTicks: 3, repeatEveryTicks: 3, mark: 'paged', data: '\u001b[6~' },
-      { afterPrevTicks: 3, data: '\u001b' },
-    ], 70)
+      { requireAwait: true, awaitText: lastRow, awaitPattern: `❯ ${lastRow}`, awaitStableTicks: 2, data: '\u001b[B' },
+      { requireAwait: true, awaitText: 'OpenAI — ChatGPT', awaitPattern: '❯ OpenAI — ChatGPT', awaitStableTicks: 3, mark: 'wrapped', data: '' },
+      { requireAwait: true, awaitText: 'esc back', awaitSettleTicks: 2, data: '\u001b' },
+    ], 400, 'Type a prompt')
     check('/logins drive delivered every send', r.status === 0, `exit ${r.status}: ${r.stderr.trim().slice(-200)}`)
     const top = r.marks.top ?? ''
     const paged = r.marks.paged ?? ''
     check('/logins at 100x30: the footer is on screen with the menu (esc back)', top.includes('esc back') && top.includes('Sign in'))
     check('/logins at 100x30: the menu is the sign-in rows alone and its last row starts below the fold', !top.includes('Provider readiness') && !top.includes(lastRow))
     check('PageDown pages the rows: the last one is selected, the footer stays and nothing stands below it', paged.includes(`❯ ${lastRow}`) && paged.includes('esc back') && !paged.includes('Provider readiness'))
-  }
-  {
-    const r = capture('logins-wrap', [
-      { requireAwait: true, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, minTick: 3, awaitSettleTicks: 2, data: '\r' },
-      { requireAwait: true, awaitText: 'Type a prompt', minTick: 5, awaitSettleTicks: 2, data: '/logins' },
-      { requireAwait: true, awaitText: '❯ /logins', awaitSettleTicks: 2, data: '\r' },
-      { requireAwait: true, awaitText: 'Mercury · logins', awaitStableTicks: 3, data: '' },
-      { requireAwait: true, awaitText: lastRow, awaitPattern: `❯ ${lastRow}`, awaitStableTicks: 2, repeatEveryTicks: 2, mark: 'last', data: '\u001b[B' },
-      { requireAwait: true, awaitText: 'OpenAI — ChatGPT', awaitPattern: '❯ OpenAI — ChatGPT', awaitStableTicks: 3, mark: 'wrapped', data: '' },
-      { requireAwait: true, awaitText: 'esc back', awaitSettleTicks: 2, data: '\u001b' },
-    ], 400, 'Type a prompt')
-    check('/logins wrap drive delivered every send', r.status === 0, `exit ${r.status}: ${r.stderr.trim().slice(-200)}`)
-    const last = r.marks.last ?? ''
-    const wrapped = r.marks.wrapped ?? ''
-    check('↓ walks the list to its last row with the body scrolled to show it', last.includes(`❯ ${lastRow}`) && last.includes('esc back'))
-    check('↓ on the last row wraps to the first row AND the body scrolls up to show it (a focused row is never off screen)', wrapped.includes('❯ OpenAI — ChatGPT') && wrapped.includes('esc back'))
+    check('↓ on the last row wraps to the first row AND the body scrolls up to show it (a focused row is never off screen)', (r.marks.wrapped ?? '').includes('❯ OpenAI — ChatGPT') && (r.marks.wrapped ?? '').includes('esc back'))
   }
   {
     const r = capture('help', [
