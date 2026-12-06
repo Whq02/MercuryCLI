@@ -32,7 +32,7 @@ export function jevEvalTokenEstimate(text: string): number {
   return Math.ceil(Buffer.byteLength(text, 'utf8') / JEV_EVAL_BYTES_PER_TOKEN)
 }
 
-export function jevEvalWireQuestion(question: JevEvalQuestion): JevQuestion {
+function jevEvalWireQuestion(question: JevEvalQuestion): JevQuestion {
   if (question.kind === 'noul') return { type: 'noul', instructions: question.ask }
   if (question.kind === 'choice') {
     const criteria: Record<string, string | null> = { ...(question.options ?? {}) }

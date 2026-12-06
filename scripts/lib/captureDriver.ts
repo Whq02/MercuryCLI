@@ -16,7 +16,7 @@ type CaptureDriver =
 
 export type AvailableCaptureDriver = Exclude<CaptureDriver, { kind: 'unavailable' }>
 
-export const CAPTURE_ENGINE_ENTRY = {
+const CAPTURE_ENGINE_ENTRY = {
   'posix-pty': 'scripts/ui/vshot.py',
   'windows-conpty': 'scripts/winreg/vshot-win.py',
 } as const

@@ -38,28 +38,6 @@ interface JevStandin {
 
 type Question = { type?: unknown; instructions?: unknown; criteria?: unknown }
 
-const STANDIN_FIXTURE_ID = /fixture-id:([A-Za-z0-9_-]+)/g
-
-const RED_ROAD_FIXTURES: Readonly<Record<string, Readonly<Record<string, number>>>> = Object.freeze({
-  'red-road-killed': { killed: 0.92, starved: 0.2 },
-  'red-road-starved': { killed: 0.12, starved: 0.73 },
-  'red-road-product': { killed: 0.03, starved: 0.05 },
-  'red-road-unsure': { killed: 0.31, starved: 0.22 },
-})
-
-export const LEAD_WAKE_FIXTURES: Readonly<Record<string, Readonly<Record<string, number>>>> = Object.freeze({
-  'lead-wake-scope': { needs_answer: 0.93 },
-  'lead-wake-blocked': { needs_answer: 0.91 },
-  'lead-wake-question': { needs_answer: 0.82 },
-  'lead-wake-finding': { needs_answer: 0.41 },
-  'lead-wake-status': { needs_answer: 0.12 },
-  'lead-wake-landing': { needs_answer: 0.08 },
-})
-
-function fixtureIdsIn(text: string): string[] {
-  return [...text.matchAll(STANDIN_FIXTURE_ID)].map(m => m[1]!)
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -124,48 +102,6 @@ function defaultResponseFor(body: unknown, rawBody: string, nouls: Readonly<Reco
     model: STANDIN_MODEL,
     answers,
     usage: { input_tokens: STANDIN_TOKEN_FLOOR + Math.ceil(Buffer.byteLength(rawBody, 'utf8') / 4), output_tokens: STANDIN_OUTPUT_TOKENS },
-  }
-}
-
-export function fixtureAnswerer(table: Readonly<Record<string, Readonly<Record<string, number>>>>): StandinAnswerer {
-  return (body, rawBody) => {
-    const id = fixtureIdsIn(rawBody).find(found => found in table)
-    return id === undefined ? undefined : defaultResponseFor(body, rawBody, table[id])
-  }
-}
-
-interface StandinChoice {
-  choice: string
-  probabilities: Readonly<Record<string, number>>
-  confidence: number
-  nouls?: Readonly<Record<string, number>>
-}
-
-export const RED_ROAD_CHOICE_FIXTURES: Readonly<Record<string, StandinChoice>> = Object.freeze({
-  'red-road-stale': { choice: 'stale', probabilities: { product: 0.04, stale: 0.9, run: 0.03, hosted: 0.01, none: 0.02 }, confidence: 0.9, nouls: { real: 0.94 } },
-  'red-road-product': { choice: 'product', probabilities: { product: 0.8, stale: 0.1, run: 0.05, hosted: 0.03, none: 0.02 }, confidence: 0.8, nouls: { real: 0.88 } },
-  'red-road-split': { choice: 'stale', probabilities: { product: 0.42, stale: 0.5, run: 0.04, hosted: 0.02, none: 0.02 }, confidence: 0.3, nouls: { real: 0.91 } },
-  'red-road-killed': { choice: 'run', probabilities: { product: 0.03, stale: 0.02, run: 0.85, hosted: 0.05, none: 0.05 }, confidence: 0.85, nouls: { real: 0.08 } },
-  'red-road-hosted': { choice: 'hosted', probabilities: { product: 0.02, stale: 0.02, run: 0.05, hosted: 0.9, none: 0.01 }, confidence: 0.9, nouls: { real: 0.12 } },
-  'red-road-unsure': { choice: 'run', probabilities: { product: 0.3, stale: 0.2, run: 0.35, hosted: 0.05, none: 0.1 }, confidence: 0.4, nouls: { real: 0.5 } },
-  'red-road-none': { choice: 'none', probabilities: { product: 0.1, stale: 0.1, run: 0.1, hosted: 0.05, none: 0.65 }, confidence: 0.7, nouls: { real: 0.45 } },
-})
-
-export function fixtureChoiceAnswerer(table: Readonly<Record<string, StandinChoice>>): StandinAnswerer {
-  return (body, rawBody) => {
-    const id = fixtureIdsIn(rawBody).find(found => found in table)
-    if (id === undefined) return undefined
-    const fixture = table[id]!
-    const answer = defaultResponseFor(body, rawBody, fixture.nouls ?? {}) as { answers: Record<string, unknown> }
-    const questions = isRecord(body) && isRecord(body.questions) ? body.questions : {}
-    for (const [qid, question] of Object.entries(questions)) {
-      const q = (isRecord(question) ? question : {}) as Question
-      if (q.type !== 'choice' || !isRecord(q.criteria)) continue
-      const probabilities: Record<string, number> = {}
-      for (const label of Object.keys(q.criteria)) probabilities[label] = fixture.probabilities[label] ?? 0
-      answer.answers[qid] = { type: 'choice', choice: fixture.choice, probabilities, confidence: fixture.confidence }
-    }
-    return answer
   }
 }
 

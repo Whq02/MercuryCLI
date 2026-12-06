@@ -5,8 +5,6 @@ import { join, resolve } from 'node:path'
 
 export const ROOT = resolve(import.meta.dir, '..', '..')
 export const HOME = proofHome
-const FIXTURES = join(import.meta.dir, 'fixtures')
-export const TWO_DISPLAYS_SCENE = join(FIXTURES, 'two-displays.json')
 
 process.env.MERCURY_DAEMON_DIR = join(proofHome, 'daemon')
 process.env.BROWSER = '/usr/bin/true'
@@ -41,18 +39,6 @@ export function freshSignal(): AbortSignal {
   return new AbortController().signal
 }
 
-export function abortAfter(ms: number): AbortSignal {
-  const controller = new AbortController()
-  setTimeout(() => controller.abort(), ms)
-  return controller.signal
-}
-
-export function abortedSignal(): AbortSignal {
-  const controller = new AbortController()
-  controller.abort()
-  return controller.signal
-}
-
 export function sourceText(relativePath: string): string {
   return readFileSync(join(ROOT, relativePath), 'utf8')
 }
@@ -61,10 +47,4 @@ export function scratchDir(name: string): string {
   const dir = join(proofHome, name)
   mkdirSync(dir, { recursive: true })
   return dir
-}
-
-const PNG_SIGNATURE_BYTES = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const
-
-export function isPng(bytes: Buffer): boolean {
-  return bytes.length >= 8 && PNG_SIGNATURE_BYTES.every((b, i) => bytes[i] === b)
 }

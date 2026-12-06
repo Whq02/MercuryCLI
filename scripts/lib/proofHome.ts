@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { seedFirstRun } from './firstRunSeed.ts'
 import { keepProofScratch } from './proofScratch.cjs'
 
-export const RECORDER_TERM_PROGRAM = 'kitty'
+const RECORDER_TERM_PROGRAM = 'kitty'
 const RECORDER_TERM_OVERRIDES = [
   'TERM_PROGRAM_VERSION',
   '__CFBundleIdentifier',
