@@ -1,14 +1,21 @@
 import { spawn, type ChildProcess } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { readFileSync, statSync } from 'node:fs'
 import { createServer } from 'node:net'
+import { join } from 'node:path'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
+import { isENOENT } from '../../../platform/errors/errors.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { subprocessEnv } from '../../../platform/processes/subprocessEnv.js'
+import { publishAtomicSync } from '../../../platform/substrate/fileStore.js'
 
 const MIB = 1024 ** 2
 const LLAMA_PROJECTION_ARGS: readonly string[] = ['-lv', '4']
 const LLAMA_PROJECTION_WAIT_MS = 20_000
 const CARD_KEPT_SHARE = 10
 const CARD_KEPT_MOST_BYTES = 1024 * MIB
+const PROJECTIONS_KEPT = 512
+const PROJECTION_FIELDS: readonly (keyof LlamaProjection)[] = ['totalBytes', 'freeBytes', 'projectedBytes', 'targetBytes']
 const BREAKDOWN_HEAD = /memory breakdown \[MiB\]/
 const DEVICE_ROW = /\|\s+- (\S+) \((.*)\)\s*\|\s*(\d+) =\s*(\d+) \+ \(/
 const PROJECTED = /projected to use (\d+) MiB of device memory vs\. (\d+) MiB of free device memory/
@@ -70,6 +77,45 @@ export function llamaProjectionRefuses(projection: LlamaProjection): boolean {
   if (projection.memory === 'shared') return !projection.meetsTarget
   const { needBytes, limitBytes } = llamaProjectionNeeds(projection)
   return projection.memory === 'own' && needBytes > limitBytes
+}
+
+type LlamaProjections = Record<string, LlamaProjection>
+
+export function llamaProjectionsFile(configHome: string): string {
+  return join(configHome, 'local-setup', 'fit-projections.json')
+}
+
+export function readLlamaProjections(file: string): LlamaProjections {
+  try {
+    const rows: unknown = JSON.parse(readFileSync(file, 'utf8'))
+    if (typeof rows !== 'object' || rows === null || Array.isArray(rows)) return {}
+    return Object.fromEntries(Object.entries(rows as LlamaProjections).filter(([, row]) => typeof row === 'object' && row !== null && typeof row.device === 'string' && typeof row.meetsTarget === 'boolean' && PROJECTION_FIELDS.every(field => Number.isFinite(row[field]))))
+  } catch (error) {
+    if (!isENOENT(error) && !(error instanceof SyntaxError)) passedOver(error)
+    return {}
+  }
+}
+
+export function keepLlamaProjection(file: string, key: string, projection: LlamaProjection): void {
+  const rows = Object.entries({ ...readLlamaProjections(file), [key]: projection }).slice(-PROJECTIONS_KEPT)
+  try {
+    publishAtomicSync(file, JSON.stringify(Object.fromEntries(rows)) + '\n', { mode: 0o600 })
+  } catch (error) {
+    passedOver(error)
+  }
+}
+
+export function llamaProjectionKey(server: { path: string; build?: string | number; commit?: string }, deviceBytes: number, files: readonly string[], args: readonly string[]): string | undefined {
+  try {
+    const stats = files.map(path => {
+      const stat = statSync(path)
+      return [path, stat.size, stat.mtimeMs]
+    })
+    return createHash('sha256').update(JSON.stringify([server.path, String(server.build ?? ''), server.commit ?? '', deviceBytes, stats, args])).digest('hex')
+  } catch (error) {
+    if (isENOENT(error)) return undefined
+    throw error
+  }
 }
 
 function freePort(): Promise<number | undefined> {

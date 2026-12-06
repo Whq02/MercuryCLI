@@ -526,9 +526,9 @@ section("the road end to end: the inventory → startEngine (a mercury-engine pr
 
 const listing = (devices: string): string => `Available devices:\n${devices.split('|').map(device => `  ${device}`).join('\n')}\n`
 type Served = { argv: string; asked: string[]; backend: unknown; device: unknown; ready: string; lines: string[]; exit: number | null }
-async function servedOn(label: string, devices: string | undefined, ramGib: number, points: readonly { repo: string; gguf: (typeof QWEN_2B)['gguf'] }[], window: number, extra: string[] = [], release: { build: string; commit: string } = identity.LLAMACPP_RELEASE, projected?: string): Promise<Served> {
-  const at = fakeWorld(`engine-gpu-${label}`, { ggufSeeds: points.map(point => point.gguf), env: { FAKE_LLAMA_BUN: NODE!, ...fakeLlamaEnv(release), ...(devices !== undefined ? { FAKE_LLAMA_DEVICES: devices } : {}), ...(projected !== undefined ? { FAKE_LLAMA_PROJECTED: projected } : {}), FAKE_ENGINE_RAM_BYTES: String(ramGib * GIB) } })
-  const log = join(at.root, 'llama.log')
+async function servedOn(label: string, devices: string | undefined, ramGib: number, points: readonly { repo: string; gguf: (typeof QWEN_2B)['gguf'] }[], window: number, extra: string[] = [], release: { build: string; commit: string } = identity.LLAMACPP_RELEASE, projected?: string, world?: ReturnType<typeof fakeWorld>): Promise<Served> {
+  const at = world ?? fakeWorld(`engine-gpu-${label}`, { ggufSeeds: points.map(point => point.gguf), env: { FAKE_LLAMA_BUN: NODE!, ...fakeLlamaEnv(release), ...(devices !== undefined ? { FAKE_LLAMA_DEVICES: devices } : {}), ...(projected !== undefined ? { FAKE_LLAMA_PROJECTED: projected } : {}), FAKE_ENGINE_RAM_BYTES: String(ramGib * GIB) } })
+  const log = join(at.root, `llama-${label}.log`)
   const port = await freePort()
   const child = spawn(process.execPath, [ENGINE_ENTRY, identity.ENGINE_FLAG, 'serve', points[0]!.repo, '--context', String(window), '--port', String(port), '--drain-seconds', '0', ...extra], { env: { ...at.env, HOME: at.home, FAKE_LLAMA_LOG: log }, stdio: ['ignore', 'pipe', 'pipe'] })
   const lines: string[] = []
@@ -718,6 +718,29 @@ section("llama-server is the judge of a GPU seat: the front asks it before it sp
   const onCard = await servedOn('judge-card', CARD, 48, [QWEN_2B], 32_768, [], identity.LLAMACPP_RELEASE, 'f16:10000')
   const pastCard = await servedOn('judge-card-past', CARD, 48, [QWEN_2B], 32_768, [], identity.LLAMACPP_RELEASE, 'f16:11500')
   check('a card is held to its total less a tenth (capped at 1,024 MiB), not to what the server calls free: 10,000 MiB of 12,282 with 9,000 free stays on the card; 11,500 goes to the CPU with the figures', onCard.backend === 'cuda' && onCard.argv.includes('--n-gpu-layers all') && pastCard.backend === 'cpu' && pastCard.lines.includes(`[${SPEAKER}] llama.cpp projects that one stream at a 32768-token window needs 12.23 GiB of the 11.99 GiB the GPU has: serving on the CPU`), JSON.stringify({ onCard: onCard.backend, pastCard: pastCard.lines.slice(0, 3) }))
+  const judged = (label: string, points: readonly [typeof QWEN_2B, ...(typeof QWEN_2B)[]], ramGib: number, projected: string): ReturnType<typeof fakeWorld> => fakeWorld(`engine-judge-${label}`, { ggufSeeds: points.map(point => point.gguf), env: { FAKE_LLAMA_BUN: NODE!, ...fakeLlamaEnv(identity.LLAMACPP_RELEASE), FAKE_LLAMA_DEVICES: METAL_DEVICES, FAKE_LLAMA_PROJECTED: projected, FAKE_ENGINE_RAM_BYTES: String(ramGib * GIB) } })
+  const rowsOf = async (world: ReturnType<typeof fakeWorld>, ramGib: number): Promise<ReturnType<typeof inventory.readEngineInventory>> => {
+    const io = { env: world.env, home: world.home, ramBytes: ramGib * GIB }
+    return inventory.readEngineInventory({ cacheRoot: world.cache, machine: engine.engineMachineOf(io, await serverMain.readLlamaFacts(io)), served: [], env: world.env, home: world.home })
+  }
+  const rungOf = (rows: ReturnType<typeof inventory.readEngineInventory>, repo: string, window: number) => rows.find(row => row.repo === repo)!.ladder.find(rung => rung.window === window)!.fit
+  const past = judged('kept', [Q27], 16, 'f16:39000,q8_0:38000')
+  const estimate = rungOf(await rowsOf(past, 16), Q27.repo, 262_144)
+  const firstNo = await servedOn('kept-1', undefined, 16, [Q27], 262_144, [], identity.LLAMACPP_RELEASE, undefined, past)
+  const secondNo = await servedOn('kept-2', undefined, 16, [Q27], 262_144, [], identity.LLAMACPP_RELEASE, undefined, past)
+  check('a second start of the same line asks llama-server nothing: its answers are kept in <config-home>/local-setup/fit-projections.json, and the refusal is word for word the first', firstNo.exit === 1 && firstNo.asked.length === 2 && secondNo.exit === 1 && secondNo.asked.length === 0 && secondNo.lines.at(-1) === firstNo.lines.at(-1) && firstNo.lines.at(-1)!.includes('needs 38.11 GiB of the 37.44 GiB the GPU has'), JSON.stringify({ first: firstNo.asked.length, second: secondNo.asked.length, line: secondNo.lines.at(-1) }))
+  const keptRows = await rowsOf(past, 16)
+  const refusedRung = rungOf(keptRows, Q27.repo, 262_144)
+  check("a kept verdict wins on the row: before any start the 27B's 256k rung reads the table's estimate (fits on Metal at full precision); after the start the server refused, it reads does not fit with the server's need of what the GPU has, the row opens at 128k, and no ask is made to say so", estimate.verdict === 'fits' && estimate.backend === 'metal' && refusedRung.verdict === 'too-big' && refusedRung.neededGib.toFixed(2) === '38.11' && refusedRung.availableGib.toFixed(2) === '37.44' && keptRows.find(row => row.repo === Q27.repo)!.window === 131_072 && rungOf(keptRows, Q27.repo, 131_072).verdict === 'fits' && (await servedOn('kept-3', undefined, 16, [Q27], 262_144, [], identity.LLAMACPP_RELEASE, undefined, past)).asked.length === 0, JSON.stringify({ estimate: [estimate.verdict, estimate.backend], kept: [refusedRung.verdict, refusedRung.neededGib, refusedRung.availableGib], opens: keptRows.find(row => row.repo === Q27.repo)!.window }))
+  const moved = judged('seat', [QWEN_2B], 48, 'f16:38000')
+  const movedLog = join(moved.root, 'llama.log')
+  const movedFile = join(moved.home, 'served.json')
+  const movedIo = { entry: ENGINE_ENTRY, cwd: moved.cwd, sessionId: 'proof', env: { ...moved.env, HOME: moved.home }, home: moved.home, ramBytes: 48 * GIB, serviceEnv: { ...moved.serviceEnv, HOME: moved.home, FAKE_LLAMA_LOG: movedLog }, servedFile: movedFile, freeMemoryBytes: async () => 44 * GIB, rememberPort: () => undefined, rememberWindow: () => undefined, forgetPort: () => undefined }
+  const before = rungOf(await rowsOf(moved, 48), QWEN_2B.repo, 32_768)
+  const onCpu = await serve.startEngine({ repo: QWEN_2B.repo, window: 32_768, port: await freePort() }, movedIo)
+  const after = rungOf(await rowsOf(moved, 48), QWEN_2B.repo, 32_768)
+  check("the seat the front took is the seat the road records and the row shows: the 2B's 32k rung reads Metal by the table; the server refuses it there, the front serves on the CPU, the served record says cpu, and the rung reads CPU from then on", before.backend === 'metal' && onCpu.backend === 'cpu' && serve.servedByEngine({ servedFile: movedFile })[0]?.backend === 'cpu' && after.verdict === 'fits' && after.backend === 'cpu', JSON.stringify({ before: before.backend, served: onCpu.backend, record: serve.servedByEngine({ servedFile: movedFile })[0]?.backend, after: [after.verdict, after.backend] }))
+  await serve.stopEngine('qwen3.5-2b', { servedFile: movedFile, forgetPort: () => undefined })
 }
 
 section('what the road remembers: a stopped model opens at the window it was last served at, and a start whose port is taken moves to the next free one')

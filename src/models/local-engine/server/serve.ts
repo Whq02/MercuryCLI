@@ -10,11 +10,12 @@ import { subprocessEnv } from '../../../platform/processes/subprocessEnv.js'
 import { ENGINE_CHILD_PREFIX, ENGINE_FLAG, ENGINE_OWNER, ENGINE_SERVED_BY, ENGINE_SPEAKER, ENGINE_VERSION, cpuModelWords, engineChildPidFile, llamaCppWords } from './identity.js'
 import { namedLlamaServer, resolveLlamaServer, type LlamaServerVersion } from './llama.js'
 import { ENGINE_ADMISSION_SHARE, ENGINE_BACKEND_WORDS, ENGINE_CHECKPOINTS, GIB, engineCheckpointOf, engineDrafterOf, placeEngine, type EngineBackend, type EngineCheckpoint, type EngineDraft, type EngineGpu, type EngineKv, type EnginePlacement, type EngineSeat } from './models.js'
-import { askLlamaProjection, llamaProjectionNeeds, llamaProjectionRefuses, type LlamaProjection } from './projection.js'
+import { askLlamaProjection, keepLlamaProjection, llamaProjectionKey, llamaProjectionNeeds, llamaProjectionRefuses, llamaProjectionsFile, readLlamaProjections, type LlamaProjection } from './projection.js'
 import { pollUntil } from '../../../platform/async/deadline.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { isENOENT } from '../../../platform/errors/errors.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
+import { getMercuryHome } from '../../../platform/environment/envUtils.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
 import { processQueryTool } from '../../../platform/host-os/processes.js'
@@ -153,6 +154,31 @@ export function llamaServerArgs(serve: LlamaServe): string[] {
     String(Math.round(serve.promptCacheGib * 1024)),
     '--no-webui',
   ]
+}
+
+type EngineLine = { name: string; window: number; promptCacheGib: number }
+type EngineVerdictIo = { root: string; configHome: string; llama: { binary: string; build?: string; commit?: string }; deviceBytes: number }
+
+export function engineVerdicts(io: EngineVerdictIo) {
+  const file = llamaProjectionsFile(io.configHome)
+  const kept = readLlamaProjections(file)
+  const argsOf = (point: EngineCheckpoint, line: EngineLine, seat: EngineSeat, port = 0): string[] =>
+    llamaServerArgs({ model: ggufPaths(io.root, point.gguf).snapshotFile, ...line, port, backend: seat.backend, kv: seat.kv, ...(seat.draft !== undefined ? { draft: seat.draft.type === 'draft-mtp' ? seat.draft : { ...seat.draft, file: ggufPaths(io.root, seat.draft.gguf).snapshotFile } } : {}) })
+  const keyOf = (point: EngineCheckpoint, line: EngineLine, seat: EngineSeat): string | undefined =>
+    llamaProjectionKey({ path: io.llama.binary, ...(io.llama.build !== undefined ? { build: io.llama.build } : {}), ...(io.llama.commit !== undefined ? { commit: io.llama.commit } : {}) }, io.deviceBytes, [ggufPaths(io.root, point.gguf).snapshotFile, ...(seat.draft?.type === 'draft-dflash2' ? [ggufPaths(io.root, seat.draft.gguf).snapshotFile] : [])], argsOf(point, line, seat))
+  return {
+    argsOf,
+    said(point: EngineCheckpoint, line: EngineLine, seat: EngineSeat): LlamaProjection | undefined {
+      const key = keyOf(point, line, seat)
+      return key === undefined ? undefined : kept[key]
+    },
+    keep(point: EngineCheckpoint, line: EngineLine, seat: EngineSeat, projection: LlamaProjection): void {
+      const key = keyOf(point, line, seat)
+      if (key === undefined) return
+      kept[key] = projection
+      keepLlamaProjection(file, key, projection)
+    },
+  }
 }
 
 type Rec = Record<string, unknown>
@@ -355,19 +381,22 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
   if (args.drafter !== undefined && drafter === undefined) throw refusal(`${args.drafter} is no drafter of ${point.repo} on Mercury's engine${point.drafters !== undefined ? `; it drafts with ${point.drafters.map(row => row.repo).join(', ')}` : ''}`)
   if (drafter !== undefined && !ggufOnDisk(root, drafter.gguf).complete) throw refusal(`${drafter.repo} is not in the Hugging Face cache; the engine does not download: run mercury ${ENGINE_FLAG} pull ${drafter.repo} first`)
   if (args.kv !== undefined && !point.kvCache.includes(args.kv)) throw refusal(`--kv-cache ${args.kv}: ${point.repo} is served with ${point.kvCache.join(' or ')}`)
-  const model = ggufPaths(root, point.gguf).snapshotFile
   const name = args.name ?? point.shortName
-  const lineOf = (seat: EngineSeat, port: number): string[] => llamaServerArgs({ model, name, window: args.window, port, promptCacheGib: args.promptCacheGib, backend: seat.backend, kv: seat.kv, ...(seat.draft !== undefined ? { draft: seat.draft.type === 'draft-mtp' ? seat.draft : { ...seat.draft, file: ggufPaths(root, seat.draft.gguf).snapshotFile } } : {}) })
-  const said = new Map<string, LlamaProjection>()
-  const projected = (seat: EngineSeat): LlamaProjection | undefined => said.get(lineOf(seat, 0).join(' '))
+  const line: EngineLine = { name, window: args.window, promptCacheGib: args.promptCacheGib }
+  const verdicts = engineVerdicts({ root, configHome: getMercuryHome(), llama: { binary: llamaBinary, ...(resolved.build !== undefined ? { build: resolved.build } : {}), ...(resolved.commit !== undefined ? { commit: resolved.commit } : {}) }, deviceBytes: gpu?.usableBytes ?? 0 })
+  let refusedOnGpu: LlamaProjection | undefined
+  const projected = (seat: EngineSeat): LlamaProjection | undefined => {
+    const said = verdicts.said(point, line, seat)
+    if (said !== undefined && llamaProjectionRefuses(said)) refusedOnGpu = said
+    return said
+  }
   const admit = (): ReturnType<typeof admission> => admission({ ...point, ...(drafter !== undefined ? { draft: drafter } : {}), ...(args.kv !== undefined ? { kvCache: [args.kv] } : {}) }, args.window, args.promptCacheGib, io.ramBytes ?? totalmem(), gpu, Number.isInteger(build) ? build : undefined, projected)
   let fit = admit()
-  let refusedOnGpu: LlamaProjection | undefined
   while (fit.line === undefined && fit.backend !== 'cpu' && projected(fit) === undefined) {
-    const projection = await askLlamaProjection(llamaBinary, lineOf(fit, 0), { env: childEnv(env) })
+    const projection = await askLlamaProjection(llamaBinary, verdicts.argsOf(point, line, fit), { env: childEnv(env) })
     if (projection === undefined) break
-    said.set(lineOf(fit, 0).join(' '), projection)
-    if (llamaProjectionRefuses(projection)) refusedOnGpu = projection
+    verdicts.keep(point, line, fit, projection)
+    if (projected(fit) === undefined) break
     fit = admit()
   }
   if (fit.line !== undefined) throw refusal(fit.line)
@@ -493,7 +522,7 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
 
   await reapStaleChild(args.port, platform, say)
   const launch = io.spawnImpl ?? spawn
-  child = launch(llamaBinary, lineOf(fit, innerPort), { env: childEnv(env), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+  child = launch(llamaBinary, verdicts.argsOf(point, line, fit, innerPort), { env: childEnv(env), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
   if (child.pid !== undefined) {
     void rememberChild(args.port, child.pid).catch(error => {
       logForDebugging(`${ENGINE_SPEAKER}: could not record llama-server pid on port ${args.port}: ${error instanceof Error ? error.message : String(error)}`, { level: 'warn' })

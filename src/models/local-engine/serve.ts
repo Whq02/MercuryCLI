@@ -243,7 +243,9 @@ export async function startEngine(request: EngineServeRequest, io: ServeIo = {})
   const cwd = io.cwd ?? getCwd()
   const sessionId = io.sessionId ?? getSessionId()
   const pause = io.sleep ?? sleep
-  const machine = io.machine ?? engineMachineOf(io, (await findLocalEngine(io)).llamacpp)
+  const llama = io.machine === undefined ? (await findLocalEngine(io)).llamacpp : undefined
+  const machine = io.machine ?? engineMachineOf(io, llama!)
+  const line = { point, window: request.window, name }
   let existing: ReturnType<typeof servedEngineRecordStrict>
   try {
     existing = servedEngineRecordStrict(scoped)
@@ -256,9 +258,10 @@ export async function startEngine(request: EngineServeRequest, io: ServeIo = {})
     return { ...served, pid: liveService.pid ?? served.pid, warnings }
   }
   const other = servedEngineRecord({ ...scoped, role: otherRole(role) })
-  const alone = placeEngine(point, request.window, engineLimits(machine))
+  const alone = placeEngine(point, request.window, engineLimits(machine, line))
   const shared = machine.gpu === undefined ? undefined : { ...machine.gpu, usableBytes: machine.gpu.usableBytes - heldBytesOf(other, LIVE_STATES, 'gpu') }
-  const beside = placeEngine(point, request.window, engineLimits({ ...machine, ...(shared !== undefined ? { gpu: shared } : {}) }))
+  const besideOf = (at: EngineMachine): ReturnType<typeof placeEngine> => placeEngine(point, request.window, engineLimits({ ...at, ...(shared !== undefined ? { gpu: shared } : {}) }, line))
+  const beside = besideOf(machine)
   const cardHolds = shared === undefined || !onCard(beside.backend) || beside.needBytes <= shared.freeBytes + heldBytesOf(live, LIVE_STATES, 'gpu') - heldBytesOf(other, ['starting'], 'gpu')
   const placed = cardHolds ? beside : placeEngine(point, request.window, { cpuBytes: machine.usableBytes })
   const needBytes = placed.needBytes
@@ -332,6 +335,12 @@ export async function startEngine(request: EngineServeRequest, io: ServeIo = {})
       logForDebugging(`local-engine: ${detail}`, { level: 'error' })
       warnings.push(`the window for ${name} could not be saved — the next start may offer the earlier window`)
     }
+  }
+  const settled = cardHolds && llama !== undefined ? besideOf(engineMachineOf(io, llama)) : placed
+  if (settled.fits && (settled.backend !== record.backend || settled.kv !== record.kv)) {
+    record.backend = settled.backend
+    record.kv = settled.kv
+    writeServedRecord(record, scoped)
   }
   const { project: _project, busy: _busy, ...served } = record
   return { ...served, pid: readRecord(cwd, service)?.pid ?? record.pid, warnings }

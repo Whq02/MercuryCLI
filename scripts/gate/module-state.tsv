@@ -2064,6 +2064,7 @@ src/models/local-engine/server/models.ts	QWEN_27B_GGUF	process	module	load-time 
 src/models/local-engine/server/models.ts	QWEN_2B_GGUF	process	module	load-time data; no local writer
 src/models/local-engine/server/models.ts	QWEN_4B_GGUF	process	module	load-time data; no local writer
 src/models/local-engine/server/projection.ts	LLAMA_PROJECTION_ARGS	process	module	load-time data; no local writer
+src/models/local-engine/server/projection.ts	PROJECTION_FIELDS	process	module	load-time data; no local writer
 src/models/local-engine/server/serve.ts	ENGINE_EFFORTS	process	module	load-time data; no local writer
 src/models/local-server/localServerApply.ts	APP_OPEN_ARGV	process	module	Load-time list with no local writer
 src/models/local-server/localServerApply.ts	APP_QUIT_ARGV	process	module	Load-time list with no local writer
@@ -2098,7 +2099,6 @@ src/models/local-setup/ggufRoad.ts	waiting	process	module	load-time data; no loc
 src/models/local-setup/ggufServer.ts	GGUF_DRAFT_ARGS	process	module	load-time data; no local writer
 src/models/local-setup/ggufServer.ts	GGUF_SAMPLING_FLAGS	process	module	load-time data; no local writer
 src/models/local-setup/ggufServers.ts	KINDS	process	module	load-time data; no local writer
-src/models/local-setup/ggufSizing.ts	PROJECTION_FIELDS	process	module	load-time data; no local writer
 src/models/local-setup/llamaEngine.ts	LLAMA_ENGINE_WHERE_WORDS	process	module	load-time data; no local writer
 src/models/local-setup/llamaEngine.ts	read	process	module	process-wide cache of llama-server --version and --help reads, keyed by path, modification time and arguments
 src/models/local-setup/setupChoose.ts	SETUP_PULL_CANDIDATES	process	module	Load-time list with no local writer

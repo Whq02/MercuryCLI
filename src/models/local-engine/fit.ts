@@ -2,7 +2,10 @@ import { totalmem } from 'node:os'
 import { localWindowRungs } from '../local-server/localWindowFit.js'
 import type { EngineFit, EngineLadderRung } from './contracts.js'
 import { cpuModelWords } from './server/identity.js'
-import { ENGINE_ADMISSION_SHARE, ENGINE_AGENT_FLOOR, GIB, placeEngine, type EngineCheckpoint, type EngineGpu } from './server/models.js'
+import { ENGINE_ADMISSION_SHARE, ENGINE_AGENT_FLOOR, GIB, placeEngine, type EngineCheckpoint, type EngineGpu, type EngineSeat } from './server/models.js'
+import type { LlamaProjection } from './server/projection.js'
+
+export type EngineVerdicts = (point: EngineCheckpoint, window: number, name?: string) => (seat: EngineSeat) => LlamaProjection | undefined
 
 export type EngineMachine = {
   platform: NodeJS.Platform
@@ -11,6 +14,7 @@ export type EngineMachine = {
   chip: string
   gpu?: EngineGpu
   llamaBuild?: number
+  verdicts?: EngineVerdicts
 }
 
 export type MachineIo = {
@@ -30,12 +34,13 @@ function gibOf(bytes: number): number {
   return bytes / GIB
 }
 
-export function engineLimits(machine: Pick<EngineMachine, 'usableBytes' | 'gpu' | 'llamaBuild'>): { cpuBytes: number; gpu?: EngineGpu; llamaBuild?: number } {
-  return { cpuBytes: machine.usableBytes, ...(machine.gpu !== undefined ? { gpu: machine.gpu } : {}), ...(machine.llamaBuild !== undefined ? { llamaBuild: machine.llamaBuild } : {}) }
+export function engineLimits(machine: Pick<EngineMachine, 'usableBytes' | 'gpu' | 'llamaBuild' | 'verdicts'>, line?: { point: EngineCheckpoint; window: number; name?: string }): Parameters<typeof placeEngine>[2] {
+  const projected = line === undefined ? undefined : machine.verdicts?.(line.point, line.window, line.name)
+  return { cpuBytes: machine.usableBytes, ...(machine.gpu !== undefined ? { gpu: machine.gpu } : {}), ...(machine.llamaBuild !== undefined ? { llamaBuild: machine.llamaBuild } : {}), ...(projected !== undefined ? { projected } : {}) }
 }
 
 function fitEngine(point: EngineCheckpoint, window: number, machine: EngineMachine): EngineFit {
-  const placed = placeEngine(point, window, engineLimits(machine))
+  const placed = placeEngine(point, window, engineLimits(machine, { point, window }))
   return {
     verdict: placed.fits ? 'fits' : 'too-big',
     neededGib: gibOf(placed.needBytes),

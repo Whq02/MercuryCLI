@@ -135,6 +135,8 @@ try {
   const stubs = join(proofHome, 'local-setup', 'stubs')
   const modelOf = (row: Asked): string => row.asked![row.asked!.indexOf('--model') + 1]!
   assert.ok(askedRows().length > 0 && askedRows().every(row => modelOf(row).startsWith(join(stubs, selected.recipe.id)) && row.file!.magic === 'GGUF' && row.file!.bytes === bytes.length), `src/models/local-setup/ggufSizing.ts stubGgufModel: before the pull is asked for, llama-server is asked about a stub of the file under <config-home>/local-setup/stubs: ${JSON.stringify(askedRows().slice(0, 2))}`)
+  const { hostRecipeSchema } = await import('../../src/models/hosting/recipesFile.ts')
+  assert.ok(/^local-[0-9a-f]{20}$/.test(selected.recipe.id) && hostRecipeSchema.safeParse(selected.recipe).success && ['a/b', '../a', '..', '.a', 'a\\b', ''].every(id => !hostRecipeSchema.safeParse({ ...selected.recipe, id }).success), `src/models/local-setup/ggufSizing.ts stubGgufModel names its folder by the recipe's id: a Hugging Face pick's id is "local-" and 20 hex digits (ggufLocalRecipe in src/models/local-setup/ggufModels.ts), and hostRecipeSchema in src/models/hosting/recipesFile.ts lets no id through that holds a path separator or starts with a dot: ${selected.recipe.id}`)
   const holed = listing.models.find(model => model.recipe.weightFile === 'Any-Q8_0.gguf')!
   const beforeHoled = askedRows().length
   const sparse = await run({ ...pick, model: holed }, () => 'stop')
