@@ -26,7 +26,6 @@ scripts/identity/prove-flow-judge-words-gone.ts	1	1	0a412bdac388	scan	scans trac
 scripts/identity/prove-hook-spellings-retired.ts	1	0	0a412bdac388	scan	scans tracked src, scripts and docs for retired hook spellings
 scripts/identity/prove-readme-headless-words.ts	1	10	17231eb035a5	contract	checks row vocabulary, RPC schema and runnable initialize line in docs/AUTOMATION.md
 scripts/identity/prove-second-sign-in-words-gone.ts	2	3	bdadcda47869	scan	scans README.md and docs for retired sign-in spellings
-scripts/identity/prove-tester-door.ts	1	1	b33563055168	owner	guards install-counter privacy promise in README.md
 scripts/identity/prove-unknown-command-answer.ts	1	1	b33563055168	scan	scans README.md for retired slash commands
 scripts/identity/prove-verb-help-words.ts	5	15	d148b020c8ca	scan	scans docs for retired verb flags and platform claims
 scripts/media/prove-host-docs.ts	2	1	02a7830add59	owner	checks pinned media runtime revision and privacy terms in docs/MEDIA.md and docs/LLM-HOST.md
