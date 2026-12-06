@@ -127,25 +127,20 @@ const LEGS: PtyLeg[] = [
   { name: 'palette', cmd: '/palette', markers: ['type to fuzzy-match', '↑↓ select · ↵ run'] },
 ]
 
-function runLeg(leg: PtyLeg, withEsc: boolean): string | null {
+function runLeg(leg: PtyLeg): { mounted: string; closed: string } | null {
   writeSyntheticSession('short')
-  const tag = `${leg.name}${withEsc ? '-close' : '-mount'}`
+  const tag = leg.name
   const out = path.join(RUN_HOME, `grid-${tag}.json`)
   const cfg = {
     argv: ['node', dist, '--resume', SID],
     sends: [
       { atTick: 180, minTick: 5, awaitText: 'Type a prompt', requireAwait: true, data: leg.cmd },
       { afterPrevTicks: 6, data: '\r' },
-      ...(withEsc
-        ? [
-            { requireAwait: true, awaitText: leg.markers[0], awaitSettleTicks: 4, data: '\x1b' },
-            { requireAwait: true, awaitText: 'Type a prompt', awaitPattern: `\\A(?![\\s\\S]*${leg.markers[0]})`, data: '' },
-          ]
-        : []),
+      { requireAwait: true, awaitText: leg.markers[0], awaitSettleTicks: 4, data: '\x1b', mark: 'mounted' },
+      { requireAwait: true, awaitText: 'Type a prompt', awaitPattern: `\\A(?![\\s\\S]*${leg.markers[0]})`, data: '' },
     ],
-    ...(withEsc ? {} : { readyText: leg.markers }),
     stableTicks: 4,
-    total: withEsc ? 240 : 220,
+    total: 240,
     cols: 100,
     rows: 32,
     out,
@@ -164,13 +159,16 @@ function runLeg(leg: PtyLeg, withEsc: boolean): string | null {
     check(`${leg.cmd} PTY capture (${tag}) runs`, false, res.stderr?.slice(0, 200) ?? `status ${res.status}`)
     return null
   }
-  const payload = JSON.parse(readFileSync(out, 'utf8')) as { grid: Array<Array<{ c: string }>> }
-  return payload.grid.map(row => row.map(c => c.c).join('')).join('\n')
+  type Grid = Array<Array<{ c: string }>>
+  const text = (grid: Grid | undefined): string => (grid ?? []).map(row => row.map(c => c.c).join('')).join('\n')
+  const payload = JSON.parse(readFileSync(out, 'utf8')) as { grid: Grid; marks?: Array<{ label: string; grid: Grid }> }
+  return { mounted: text(payload.marks?.find(m => m.label === 'mounted')?.grid), closed: text(payload.grid) }
 }
 
 for (const leg of LEGS) {
-  const mounted = runLeg(leg, false)
-  if (mounted !== null) {
+  const run = runLeg(leg)
+  if (run !== null) {
+    const { mounted, closed } = run
     for (const m of leg.markers) {
       check(`${leg.cmd} mounts its live frame (“${m}”)`, mounted.includes(m), `the frame did not show the marker; check the ${leg.cmd} command under src/commands/${leg.name}`)
     }
@@ -181,9 +179,6 @@ for (const leg of LEGS) {
         `none of ${leg.anyOf.join(' / ')} on screen; check the ${leg.cmd} command under src/commands/${leg.name}`,
       )
     }
-  }
-  const closed = runLeg(leg, true)
-  if (closed !== null) {
     check(`${leg.cmd} esc returns to the composer`, /❯/.test(closed), `no prompt marker in the final frame; escape must close the ${leg.cmd} screen and return to the composer, see src/commands/${leg.name}`)
   }
 }
