@@ -4,6 +4,8 @@ Mercury runs models from 85 providers: 24 sign-in provider families and
 61 more hosts and sign-ins, plus local servers and custom endpoints, with
 per-family credentials, model lists, usage meters and web tools.
 
+Each provider's own terms say how its account may be used: check them before you sign in.
+
 One pure law decides
 which family serves an id, one dispatch seam routes the call, and each family's runtime
 owns its own wire, credentials, and refusals. Nothing ever falls through from one

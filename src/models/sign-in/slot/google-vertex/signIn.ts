@@ -9,7 +9,8 @@ const TOKEN_HOST = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.googleapis\.com$/
 const PROJECT_NAMES = ['GOOGLE_CLOUD_PROJECT', 'GCP_PROJECT', 'GCLOUD_PROJECT']
 const LOCATION_NAMES = ['GOOGLE_CLOUD_LOCATION', 'GOOGLE_VERTEX_LOCATION', 'VERTEX_LOCATION']
 const TOKEN_NAMES = ['GOOGLE_CLOUD_ACCESS_TOKEN', 'CLOUDSDK_AUTH_ACCESS_TOKEN']
-const LOCATION_WORDS = 'global, or a region such as us-central1'
+const LOCATION_WORDS = 'global, us, eu, or a region such as us-central1'
+const MULTI_REGIONS: ReadonlyMap<string, string> = new Map([['us', 'aiplatform.us.rep.googleapis.com'], ['eu', 'aiplatform.eu.rep.googleapis.com']])
 const GEMINI_4_EFFORTS = ['low', 'medium', 'high']
 
 const PROJECT_SEEDS: readonly SignInModel[] = [
@@ -37,7 +38,7 @@ export function adcPaths(env: SignInEnv, home: string, windows: boolean): string
   return named ? [named, gcloud] : [gcloud]
 }
 
-const apiHost = (location: string): string | undefined => (location === 'global' ? GLOBAL : REGION.test(location) ? `${location}-${GLOBAL}` : undefined)
+const apiHost = (location: string): string | undefined => (location === 'global' ? GLOBAL : MULTI_REGIONS.get(location) ?? (REGION.test(location) ? `${location}-${GLOBAL}` : undefined))
 
 function locationOf(typed: string | undefined): string | undefined {
   const location = typed?.trim().toLowerCase() || 'global'
