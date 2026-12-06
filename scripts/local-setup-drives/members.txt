@@ -1,1 +1,2 @@
 prove-local-setup-drive.ts --dist $dist
+prove-local-title-ask-gives-way-drive.ts --dist $dist
