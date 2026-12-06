@@ -24,7 +24,7 @@ const { createAssistantMessage, createUserMessage, formatCommandInputTags } = aw
 const { createCommandInputMessage, createFoldBoundaryMessage } = await import('../../src/engine/message-shapes/systemMessages.ts')
 const { createAttachmentMessage } = await import('../../src/engine/attachment-shapes/attachmentMessage.ts')
 
-const HINT = "placeLocalCommandRows in src/engine/connector/localCommandRows.ts (called from paint in src/engine/connector/daemon/transcript.ts) lifts a command's rows only among the rows behind the newest fold's own head rows: its floor must stand past the fold line, the operator block and the summary"
+const HINT = "placeLocalCommandRows in src/engine/connector/localCommandRows.ts (called from paint in src/engine/connector/daemon/transcript.ts) lifts a command's rows only among the rows behind the newest fold's own head rows: its floor must stand past the fold line and the summary, and past an attachment row an older build wrote between them"
 const counts = { checks: 0, failures: 0 }
 function check(label: string, ok: boolean, detail = ''): void {
   counts.checks++
@@ -81,7 +81,7 @@ try {
   check('after the second fold the screen holds the loaded rows, row for row', j(ids(second.shown)) === j(ids(second.loaded)), shape(second.shown))
   const keptIds = new Set(ids(before.shown).filter(id => ids(second.shown).includes(id)))
   check('every row the second fold keeps stands in the order it stood on the screen before that fold', keptIds.size >= 20 && j(ids(second.shown).filter(id => keptIds.has(id))) === j(ids(before.shown).filter(id => keptIds.has(id))), `${keptIds.size} kept rows, ${shape(second.shown)}`)
-  check('the fold line, the operator block and the summary head the screen, in that order, with no row between them', j(second.shown.slice(0, 3).map(nameOf)) === j(['fold line', 'compact_operator_messages', 'summary']), shape(second.shown.slice(0, 6)))
+  check('the fold line and the summary head the screen, in that order, with no row between them', j(second.shown.slice(0, 2).map(nameOf)) === j(['fold line', 'summary']), shape(second.shown.slice(0, 6)))
 
   section('the mounted frame after each fold, at 100 columns')
   const firstFrame = frames.get('after the first fold')!
@@ -121,13 +121,14 @@ try {
   section('at the function: a command recorded late is still lifted to the moment it was typed, among the kept rows and no higher')
   const stamped = <T extends Message>(row: T, tick: number): T => ({ ...row, timestamp: new Date(Date.UTC(2026, 0, 1, 10, 0, tick)).toISOString() })
   const line = stamped(createFoldBoundaryMessage('manual', 50_000), 30)
-  const operator = stamped(createAttachmentMessage({ type: 'compact_operator_messages', messages: [{ ordinal: 1, text: 'an earlier prompt' }], omitted: 0 }), 30)
+  const olderRow = stamped(createAttachmentMessage({ type: 'compact_operator_messages', messages: [{ ordinal: 1, text: 'an earlier prompt' }], omitted: 0 } as never), 30)
   const summary = stamped(createUserMessage({ content: 'the earlier stretch', isCompactSummary: true }), 30)
   const keptReply = stamped(createAssistantMessage({ content: 'KEPT-REPLY' }), 10)
   const laterPrompt = stamped(createUserMessage({ content: 'LATER-PROMPT' }), 14)
   const echo = stamped(createUserMessage({ content: formatCommandInputTags('late', '') }), 12)
   const answered = stamped(createCommandInputMessage('<local-command-stdout>LATE-ANSWER</local-command-stdout>'), 16)
-  const heads: Array<[string, Message[]]> = [['the fold line, the operator block and the summary', [line, operator, summary]], ['the fold line and the summary', [line, summary]], ['no fold at all', []]]
+  const carried = stamped(createUserMessage({ content: [{ type: 'text', text: '<system-reminder>\nThe note of a carried message.\n</system-reminder>' }, { type: 'text', text: 'THE-TURN-ASK' }], isMeta: true, isTurnAsk: true }), 30)
+  const heads: Array<[string, Message[]]> = [['the fold line and the summary', [line, summary]], ['the fold line, the summary and the message a fold carried for the turn in flight', [line, summary, carried]], ['the head of a transcript an older build wrote, a row of a retired kind between the fold line and the summary', [line, olderRow, summary]], ['no fold at all', []]]
   for (const [label, head] of heads) {
     const placed = placeLocalCommandRows([...head, keptReply, laterPrompt, echo, answered])
     check(`behind ${label}: the late command stands between the kept reply and the later prompt`, j(ids(placed)) === j(ids([...head, keptReply, echo, answered, laterPrompt])), shape(placed))

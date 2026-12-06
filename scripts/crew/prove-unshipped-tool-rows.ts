@@ -71,7 +71,7 @@ const at = (offsetMs: number): string => new Date(Date.now() - 60_000 + offsetMs
 const CALL_ID = 'toolu_old_frobnicate'
 const NOTE_ID = 'toolu_old_note'
 const OLD_NOTICE = `<task-notification>\n<task-id>a1b2c3</task-id>\n<status>message</status>\n<summary>Crewmate "Read the parser" sent a message</summary>\n<message>OLD-SEAT-NOTE which file first?</message>\n</task-notification>`
-const OLD_HISTORY = Array.from({ length: 700 }, (_, i) => `Note ${i + 1}: module ${(i * 7919) % 1000} changed and its ${(i * 31) % 97} checks pass.`).join(' ')
+const OLD_HISTORY = Array.from({ length: 3_200 }, (_, i) => `Note ${i + 1}: module ${(i * 7919) % 1000} changed and its ${(i * 31) % 97} checks pass.`).join(' ')
 type Row = Record<string, unknown>
 const rows: Row[] = []
 let ordinal = 0
@@ -106,16 +106,16 @@ message({ role: 'assistant', model: LEAD_MODEL }, { kind: 'output', model: LEAD_
 const noteResult = { success: true, message: 'Delivered to harbour (id a1b2c3); it reads it at its next tool boundary.' }
 message({ role: 'operator' }, { kind: 'input', content: [{ kind: 'tool-result', callId: NOTE_ID, body: [{ kind: 'text', text: noteResult.message }] }], meta: { msgRest: { role: 'user' } } }, { toolUseResult: noteResult, sourceToolAssistantUUID: parent })
 message({ role: 'system' }, { kind: 'attachment', attachmentType: 'queued_command', fields: { prompt: OLD_NOTICE, commandMode: 'task-notification', isMeta: true } }, {})
-message({ role: 'assistant', model: LEAD_MODEL }, { kind: 'output', model: LEAD_MODEL, content: [{ kind: 'text', text: OLD_HISTORY }], usage: { ...usage, inputTokens: 25_000 }, outcome: { result: 'completed', stopReason: 'end_turn', stopSequence: null }, providerMessageId: 'msg_old_2' }, {})
+message({ role: 'assistant', model: LEAD_MODEL }, { kind: 'output', model: LEAD_MODEL, content: [{ kind: 'text', text: OLD_HISTORY }], usage: { ...usage, inputTokens: 60_000 }, outcome: { result: 'completed', stopReason: 'end_turn', stopSequence: null }, providerMessageId: 'msg_old_2' }, {})
 for (let turn = 1; turn <= 10; turn++) {
   message({ role: 'operator' }, { kind: 'input', content: `note ${turn} more`, meta: { msgRest: { role: 'user' } } }, { permissionMode: 'default' })
-  message({ role: 'assistant', model: LEAD_MODEL }, { kind: 'output', model: LEAD_MODEL, content: [{ kind: 'text', text: `NOTED-${turn}` }], usage: { ...usage, inputTokens: 25_000 }, outcome: { result: 'completed', stopReason: 'end_turn', stopSequence: null }, providerMessageId: `msg_old_note_${turn}` }, {})
+  message({ role: 'assistant', model: LEAD_MODEL }, { kind: 'output', model: LEAD_MODEL, content: [{ kind: 'text', text: `NOTED-${turn}` }], usage: { ...usage, inputTokens: 60_000 }, outcome: { result: 'completed', stopReason: 'end_turn', stopSequence: null }, providerMessageId: `msg_old_note_${turn}` }, {})
 }
 message({ role: 'operator' }, { kind: 'input', content: 'frobnicate the old widget', meta: { msgRest: { role: 'user' } } }, { permissionMode: 'default' })
 message({ role: 'assistant', model: LEAD_MODEL }, { kind: 'output', model: LEAD_MODEL, content: [{ kind: 'tool-use', callId: CALL_ID, name: UNSHIPPED, input: { widget: 'old-widget', description: 'the old widget' } }], usage, outcome: { result: 'completed', stopReason: 'tool_use', stopSequence: null }, providerMessageId: 'msg_old_3' }, {})
 const callResult = { widget: 'old-widget', frobnicated: true }
 message({ role: 'operator' }, { kind: 'input', content: [{ kind: 'tool-result', callId: CALL_ID, body: [{ kind: 'text', text: JSON.stringify(callResult) }] }], meta: { msgRest: { role: 'user' } } }, { toolUseResult: callResult, sourceToolAssistantUUID: parent })
-message({ role: 'assistant', model: LEAD_MODEL }, { kind: 'output', model: LEAD_MODEL, content: [{ kind: 'text', text: 'OLD-WIDGET-FROBNICATED' }], usage: { ...usage, inputTokens: 25_000 }, outcome: { result: 'completed', stopReason: 'end_turn', stopSequence: null }, providerMessageId: 'msg_old_4' }, {})
+message({ role: 'assistant', model: LEAD_MODEL }, { kind: 'output', model: LEAD_MODEL, content: [{ kind: 'text', text: 'OLD-WIDGET-FROBNICATED' }], usage: { ...usage, inputTokens: 60_000 }, outcome: { result: 'completed', stopReason: 'end_turn', stopSequence: null }, providerMessageId: 'msg_old_4' }, {})
 const transcriptPath = join(projectDir, `${sessionId}.jsonl`)
 writeFileSync(transcriptPath, rows.map(row => JSON.stringify(row)).join('\n') + '\n')
 record('old-transcript.jsonl', readFileSync(transcriptPath, 'utf8'))

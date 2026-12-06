@@ -135,13 +135,12 @@ const SUMMARY_TEXT = [
   `1. Operator Intent: ${SUMMARY_MARK} — launch the survey.`,
   '2. Technical Ground: the loopback fixture.',
   '3. Files and Code Touched: none.',
-  '4. Errors and Corrections: none.',
+  '4. Corrections in Force: none.',
   '5. Problems Worked: none.',
-  `6. Operator Messages: "${ASK}".`,
-  '7. Open Work: the survey.',
-  '8. Where Work Stands: the launches landed.',
-  '9. Next Move (optional): wait for the agents.',
-  `10. Agents in flight: the sub-agents ${LONG_DESCRIPTION} and ${PLAIN_DESCRIPTION}, the shell.`,
+  '6. Open Work: the survey.',
+  '7. Where Work Stands: the launches landed.',
+  '8. Next Move (optional): wait for the agents.',
+  `9. Agents in flight: the sub-agents ${LONG_DESCRIPTION} and ${PLAIN_DESCRIPTION}, the shell.`,
   '</summary>',
 ].join('\n')
 
@@ -336,16 +335,16 @@ if (!existsSync(DIST)) {
 
     section('W1 the summariser asks for the agents in flight')
     const promptText = summary?.lastUserText ?? ''
-    check('the prompt lists ten numbered sections', promptText.includes('ten numbered sections'), promptText.slice(promptText.indexOf('numbered sections') - 40, promptText.indexOf('numbered sections') + 40) + `; ${hintSummaryPrompt}`)
-    check('…the tenth is Agents in flight', /10\. Agents in flight/.test(promptText), hintSummaryPrompt)
+    const asked = /(\d+)\. Agents in flight: every agent still running or owed a result at the turnover/.exec(promptText)
+    check('the prompt asks for a numbered section Agents in flight', asked !== null, promptText.slice(promptText.indexOf('numbered sections') - 40, promptText.indexOf('numbered sections') + 40) + `; ${hintSummaryPrompt}`)
     check('…and it says a running agent is never re-spawned and a pending result is collected, not re-derived', /never re-spawn/i.test(promptText) && /collected, not re-derived/i.test(promptText), hintSummaryPrompt)
-    check('…the output example shows the tenth section', /10\. Agents in flight:\n\s+\[\.\.\.\]/.test(promptText), hintSummaryPrompt)
+    check('…the output example shows the section under the same number', asked !== null && promptText.includes(`${asked[1]}. Agents in flight:\n   [...]`), hintSummaryPrompt)
 
     section('W2 the post-fold request carries ONE roster naming every agent')
     const postTexts = post !== undefined ? userTextsOf(itemsOf(post.body)) : []
     const postAll = postTexts.join('\n')
     check('the post-fold request starts from the summary row (the fold happened)', postAll.includes('The context window turned over'), `the summary row text is built by getCompactUserSummaryMessage in src/engine/compaction/summariserPrompt.ts; ${hintFold}`)
-    check('…and carries the summary whole, the tenth section included', postAll.includes(SUMMARY_MARK) && postAll.includes('10. Agents in flight'), `the summary body must reach the post-fold request whole; ${hintFold}`)
+    check('…and carries the summary whole, its last section included', postAll.includes(SUMMARY_MARK) && postAll.includes('9. Agents in flight'), `the summary body must reach the post-fold request whole; ${hintFold}`)
     const reminders = postAll.split('<system-reminder>').filter(t => t.includes('Agents in flight at the context turnover'))
     const roster = reminders[0] ?? ''
     for (const line of roster.split('\n').filter(l => l.startsWith('- '))) console.log(`  roster: ${line.slice(0, 260)}`)

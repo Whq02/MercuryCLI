@@ -30,7 +30,7 @@ const FOLD_DELTAS = [
   '<analysis>the walk</analysis>',
   '<summary>1. Operator Intent: ',
   'the operator asked for tool rounds. ',
-  '2. Technical Ground: none. 3. Files and Code Touched: none. 4. Errors and Corrections: none. 5. Problems Worked: none. 6. Operator Messages: tool rounds. 7. Open Work: none. 8. Where Work Stands: idle. 9. Next Move (optional): none. 10. Agents in flight: none.',
+  '2. Technical Ground: none. 3. Files and Code Touched: none. 4. Corrections in Force: none. 5. Problems Worked: none. 6. Open Work: none. 7. Where Work Stands: idle. 8. Next Move (optional): none. 9. Agents in flight: none.',
   '</summary>',
 ]
 

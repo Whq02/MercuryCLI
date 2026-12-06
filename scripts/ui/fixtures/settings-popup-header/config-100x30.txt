@@ -2,23 +2,23 @@ workbench           ╭───────────────────
   no prompts yet    │                                                                              │
                     │ ╭──────────────────────────────────────────────────────────────────────────╮ │
 next                │ │ Mercury · config                                                         │ │
-  /health           │ │ orchard · 87 settings · 1 set by you                                     │ │
+  /health           │ │ orchard · 88 settings · 1 set by you                                     │ │
                     │ │                                                                          │ │
 files · orchard     │ │ / Search settings…                                                       │ │
   ↵ browse          │ │                                                                          │ │
                     │ │ › Auto-compact                      on                                   │ │
 usage               │ │   Auto-compact window               auto                                 │ │
-  spend —           │ │   Session Manager                   on                                   │ │
-  ctx — · —         │ │   Seats                             17 · this machine's reading          │ │
-  health — run…     │ │   Tips                              on                                   │ │
+  spend —           │ │   Recent turns kept on compact      30k                                  │ │
+  ctx — · —         │ │   Session Manager                   on                                   │ │
+  health — run…     │ │   Seats                             17 · this machine's reading          │ │
+                    │ │   Tips                              on                                   │ │
                     │ │   Reduced motion                    off                                  │ │
                     │ │   Ping                              on                                   │ │
                     │ │   Account identity                  shown                                │ │
                     │ │   Zen mode — rails hidden           off                                  │ │
                     │ │   Motion                            auto · off                           │ │
-                    │ │   DuckDuckGo page scraping          on                                   │ │
-                    │ │   JEV                               off · official                     ↓ │ │
-                    │ │ ↓ 75 more                                                                │ │
+                    │ │   DuckDuckGo page scraping          on                                 ↓ │ │
+                    │ │ ↓ 76 more                                                                │ │
                     │ │                                                                          │ │
                     │ │ ↑↓ select · pgup/pgdn page · ←/→ change · ↵ save · / search · esc closes │ │
                     │ ╰──────────────────────────────────────────────────────────────────────────╯ │

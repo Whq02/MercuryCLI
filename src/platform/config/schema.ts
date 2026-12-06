@@ -194,6 +194,7 @@ type ModelChoices = {
   responseProfile?: 'balanced' | 'concise'
   autoCompactEnabled: boolean
   autoCompactWindow?: number
+  compactTailTokens?: number
   localModelBatch?: Record<string, number>
   localModelWindows?: Record<string, 'server' | 'max' | number>
   agents?: {

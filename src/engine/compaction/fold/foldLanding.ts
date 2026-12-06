@@ -1,16 +1,14 @@
 import type { FoldMetadata, Message, SystemFoldBoundaryMessage } from '../../message-shapes/message.js'
-import { createAttachmentMessage } from '../../attachments/turnAttachments.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { stripThinkingFromIndex } from '../../messages/apiFilters.js'
-import { roughTokenCountEstimationForMessages } from '../../../models/facts/tokenEstimation.js'
 import type { FoldLedger } from '../foldLedger.js'
 import { renderFoldedWork } from '../summariserPrompt.js'
 import { foldableResults, foldedResultPlaceholder, withFoldedResults } from '../verbatimTail.js'
-import { selectOperatorMessages } from '../../compaction-window/operatorMessages.js'
 import { type FoldResult, buildPostFoldMessages, annotateBoundaryWithPreservedSegment, foldedWorkOf, annotateBoundaryWithWork } from './foldResult.js'
 import { fitPostFoldUnderThreshold, postFoldOverThresholdMessage } from './foldAttachments.js'
 import { composeFoldSummaryText, isRestoredFileAttachment, withoutRestoredFiles } from './foldMeasure.js'
 import type { TailSelector } from './foldTail.js'
+import { turnAskRows, type TurnAsk } from './turnAsk.js'
 
 interface LandingNeeds {
   messages: Message[]
@@ -21,6 +19,7 @@ interface LandingNeeds {
   memoryText: string
   suppressFollowUpQuestions: boolean
   newestMessageFollows: boolean
+  turnAsk: TurnAsk | null
   before: number
   landing: number | undefined
   ceiling: number | undefined
@@ -28,10 +27,11 @@ interface LandingNeeds {
   foldTarget: number | undefined
   splitRounds: number
   selectTail: TailSelector
+  tailTokens: (keep: Message[]) => number
   landingCount: (rows: Message[]) => number
 }
 
-export function landFold(partial: FoldResult, messagesToKeep: Message[] | undefined, recentRounds: FoldMetadata['recentRounds'], { messages, boundary, ledger, prose, capsule, memoryText, suppressFollowUpQuestions, newestMessageFollows, before, landing, ceiling, wall, foldTarget, splitRounds, selectTail, landingCount }: LandingNeeds): { partial: FoldResult; messagesToKeep: Message[] | undefined; truePostFoldTokenCount: number; folded: Map<string, string> } {
+export function landFold(partial: FoldResult, messagesToKeep: Message[] | undefined, recentRounds: FoldMetadata['recentRounds'], { messages, boundary, ledger, prose, capsule, memoryText, suppressFollowUpQuestions, newestMessageFollows, turnAsk, before, landing, ceiling, wall, foldTarget, splitRounds, selectTail, tailTokens, landingCount }: LandingNeeds): { partial: FoldResult; messagesToKeep: Message[] | undefined; truePostFoldTokenCount: number; folded: Map<string, string> } {
   let truePostFoldTokenCount = landingCount(buildPostFoldMessages(partial))
   const room = landing ?? ceiling
   if (room !== undefined && truePostFoldTokenCount >= room) {
@@ -62,7 +62,6 @@ export function landFold(partial: FoldResult, messagesToKeep: Message[] | undefi
     messagesToKeep = keep
     recentRounds = rounds
     boundary.compactMetadata.recentRounds = rounds
-    const selection = selectOperatorMessages(messages, { keptUuids: new Set(keep.map(row => row.uuid)) })
     const work = renderFoldedWork(foldedWorkOf(messages, keep, boundary.uuid))
     const summaryText = composeFoldSummaryText({
       prose,
@@ -74,7 +73,8 @@ export function landFold(partial: FoldResult, messagesToKeep: Message[] | undefi
       keptTail: true,
       newestMessageFollows,
     })
-    partial = { ...partial, messagesToKeep: keep, operatorMessages: selection ? createAttachmentMessage(selection) : undefined, summaryMessages: partial.summaryMessages.map((row, index) => index === 0 ? { ...row, message: { ...row.message, content: summaryText } } : row) }
+    const summary = partial.summaryMessages[0]!
+    partial = { ...partial, messagesToKeep: keep, summaryMessages: [{ ...summary, message: { ...summary.message, content: summaryText } }, ...turnAskRows(turnAsk, keep)] }
     annotateBoundaryWithPreservedSegment(boundary, partial.summaryMessages.at(-1)!.uuid, keep)
     annotateBoundaryWithWork(boundary, messages, keep, partial.summaryMessages.at(-1)!.uuid)
     const fitted = fitPostFoldUnderThreshold(partial, room ?? Infinity, landingCount)
@@ -83,10 +83,10 @@ export function landFold(partial: FoldResult, messagesToKeep: Message[] | undefi
   }
   const widest = { partial, messagesToKeep, recentRounds, logicalParentUuid: boundary.logicalParentUuid, estimate: truePostFoldTokenCount }
   while (room !== undefined && foldTarget === undefined && truePostFoldTokenCount >= room && recentRounds !== undefined && recentRounds.kept > Math.max(1, splitRounds)) {
-    const narrower = selectTail({ keepRounds: recentRounds.kept - 1 })
+    const narrower = selectTail({ maxRounds: recentRounds.kept - 1 })
     if (narrower === null) break
     boundary.logicalParentUuid = narrower.precedingUuid
-    rekeep(stripThinkingFromIndex(narrower.keep, 0), { requested: recentRounds.requested, kept: narrower.roundsKept, tokens: narrower.estimatedTokens, reason: 'request-budget' })
+    rekeep(stripThinkingFromIndex(narrower.keep, 0), { budget: narrower.tokenBudget, kept: narrower.roundsKept, tokens: narrower.estimatedTokens, reason: 'request-budget' })
   }
   if (room !== undefined && messagesToKeep !== undefined && recentRounds !== undefined) {
     const whole = messagesToKeep
@@ -95,7 +95,7 @@ export function landFold(partial: FoldResult, messagesToKeep: Message[] | undefi
       if (truePostFoldTokenCount < target) break
       folded.set(result.toolUseId, foldedResultPlaceholder(result))
       const keep = withFoldedResults(whole, folded)
-      rekeep(keep, { ...recentRounds, tokens: roughTokenCountEstimationForMessages(keep), folded: folded.size })
+      rekeep(keep, { ...recentRounds, tokens: tailTokens(keep), reason: 'request-budget', folded: folded.size })
     }
   }
   if (landing !== undefined && truePostFoldTokenCount >= landing && recentRounds !== undefined) {

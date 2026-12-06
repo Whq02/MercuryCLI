@@ -5,7 +5,8 @@ import { passedOver } from '../../../platform/errors/passedOver.js'
 import type { CacheSafeParams } from '../../../crew/agents/forkedAgent.js'
 import type { OverflowSignal } from '../../requests/overflowSignal.js'
 import { estimateRequestGauge, type readRequestGauge } from '../../run/requestGauge.js'
-import { computeVerbatimRecentTail, isMercuryFoldKeepTailEnabled } from '../verbatimTail.js'
+import { isMercuryFoldKeepTailEnabled } from '../verbatimTail.js'
+import type { TailSelector } from './foldTail.js'
 import { SPLIT_STAND_IN_FLOOR_TOKENS, SPLIT_STAND_IN_LANDING_SHARE } from './foldLimits.js'
 import { validateSummary } from './summaryCheck.js'
 import { newFoldLadder, foldLadderExhausted, proseSkippedNote, proseSkippedLine, summarizeWithPtlRetry } from './ladder.js'
@@ -26,6 +27,7 @@ type SummaryNeeds = {
   ceiling?: number
   wall?: number
   fitsUnder: FitsUnder
+  selectTail: TailSelector
 }
 
 export async function summariseForFold({
@@ -41,6 +43,7 @@ export async function summariseForFold({
   ceiling,
   wall,
   fitsUnder,
+  selectTail,
 }: SummaryNeeds): Promise<{
   splitRounds: number
   response: AssistantMessage | undefined
@@ -89,9 +92,7 @@ export async function summariseForFold({
         ]
         for (const [limit, resultsFolded] of probes) {
           try {
-            const tail = computeVerbatimRecentTail(messages, {
-              fits: fitsUnder(limit, resultsFolded, standInProse, null),
-            })
+            const tail = selectTail({ fits: fitsUnder(limit, resultsFolded, standInProse, null) })
             if (tail !== null && tail.keep.length > 0) {
               const firstKeptIndex = messages.findIndex(row => row.uuid === tail.keep[0]!.uuid)
               if (firstKeptIndex > 0) {

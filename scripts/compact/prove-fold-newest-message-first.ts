@@ -139,7 +139,7 @@ const textOfYield = (m: unknown): string => {
 section('N1 a fresh operator message on a history over the threshold: the fold carries it around, the post-fold request ends on it, and the summary message gives it the floor')
 {
   fixture.script((request: Captured): Turn => {
-    if (isSummariser(request.body)) return { text: '<summary>\n1. Operator Intent: summarise the notes files; an opening message gave a name and a code word (not repeated here).\n2. Technical Ground: the notes.\n3. Files and Code Touched: none.\n4. Errors and Corrections: none.\n5. Problems Worked: none.\n6. Operator Messages: the opening message; eight asks.\n7. Open Work: none.\n8. Where Work Stands: the eighth notes file was summarised.\n9. Next Move (optional): summarise the next notes file.\n10. Agents in flight: none.\n</summary>' }
+    if (isSummariser(request.body)) return { text: '<summary>\n1. Operator Intent: summarise the notes files; an opening message gave a name and a code word (not repeated here).\n2. Technical Ground: the notes.\n3. Files and Code Touched: none.\n4. Corrections in Force: none.\n5. Problems Worked: none.\n6. Open Work: none.\n7. Where Work Stands: the eighth notes file was summarised.\n8. Next Move (optional): summarise the next notes file.\n9. Agents in flight: none.\n</summary>' }
     const last = userTexts(request.body).at(-1) ?? ''
     if (last.trim().endsWith(QUESTION)) return { text: 'Your first message was quoted from the record.' }
     return { text: 'resumed the notes task instead', usage: { input: 600, output: 10 } }
@@ -157,7 +157,7 @@ section('N1 a fresh operator message on a history over the threshold: the fold c
   check('the post-fold request ENDS on the operator\'s newest message, verbatim: the last text block of the last user message, after the summary and the preserved rounds', (lastBlocks.at(-1) ?? '').trim() === QUESTION && postTexts.findIndex(t => t.includes('The context window turned over')) < postTexts.length - 1, JSON.stringify(lastBlocks.map(t => t.slice(0, 60))), newestFirstWhere + ' so the post-fold request ends on the newest message')
   const summaryRow = postTexts.find(t => t.includes('The context window turned over')) ?? ''
   check('the summary message says the newest message has the floor: answer it first, the task in flight only afterwards (red on the base: "carry the last task on as if the break never happened")', summaryRow.includes(FLOOR) && !summaryRow.includes(RESUME_WORDS), summaryRow.slice(-400), 'change the summary message wording built by the fold (src/engine/compaction/foldConversation.ts, src/engine/compaction/summariserPrompt.ts) so the newest message has the floor and the resume words are dropped')
-  check('the opening message rides whole in the post-fold request (the operator block)', postTexts.some(t => t.includes(FIRST)))
+  check('the folded opening message is not handed on word for word: the post-fold request holds the summary and the kept rounds, and no list of operator messages beside them', post !== undefined && !JSON.stringify(post.body).includes('MARIGOLD-PANGOLIN-9') && postTexts[0]!.startsWith('The context window turned over'), postTexts.map(t => t.slice(0, 60)).join(' | '), 'buildPostFoldMessages in src/engine/compaction/fold/foldResult.ts must hand on the boundary, the summary and the kept rounds only')
   check('the reply answered the question, not the task', textOfYield(r.yields.filter(y => y.type === 'assistant').at(-1)) === 'Your first message was quoted from the record.', textOfYield(r.yields.filter(y => y.type === 'assistant').at(-1)))
   const boundary = r.yields.find(y => y.type === 'system' && (y as { subtype?: string }).subtype === 'compact_boundary') as { compactMetadata?: { preTokens?: number; postTokens?: number } } | undefined
   check('one boundary, with its own before and after figures', boundary !== undefined && typeof boundary.compactMetadata?.preTokens === 'number' && typeof boundary.compactMetadata?.postTokens === 'number' && boundary.compactMetadata.postTokens < boundary.compactMetadata.preTokens, JSON.stringify(boundary?.compactMetadata), newestFirstWhere + ' (the compact_boundary row carries preTokens and postTokens)')
@@ -166,7 +166,7 @@ section('N1 a fresh operator message on a history over the threshold: the fold c
 section('N3 the decision counts the whole view: a history under the threshold plus a just-sent message that crosses the blocking limit folds at the head and answers')
 {
   fixture.script((request: Captured): Turn => {
-    if (isSummariser(request.body)) return { text: '<summary>\n1. Operator Intent: summarise the notes.\n2. Technical Ground: notes.\n3. Files and Code Touched: none.\n4. Errors and Corrections: none.\n5. Problems Worked: none.\n6. Operator Messages: asks.\n7. Open Work: the rest.\n8. Where Work Stands: midway.\n9. Next Move (optional): go on.\n10. Agents in flight: none.\n</summary>' }
+    if (isSummariser(request.body)) return { text: '<summary>\n1. Operator Intent: summarise the notes.\n2. Technical Ground: notes.\n3. Files and Code Touched: none.\n4. Corrections in Force: none.\n5. Problems Worked: none.\n6. Open Work: the rest.\n7. Where Work Stands: midway.\n8. Next Move (optional): go on.\n9. Agents in flight: none.\n</summary>' }
     const last = userTexts(request.body).at(-1) ?? ''
     if (last.includes(BIG_ASK_HEAD)) return { text: 'the big ask was answered after the fold' }
     return { text: 'resumed', usage: { input: 600, output: 10 } }
@@ -209,7 +209,7 @@ section('N4 a lone message with no history behind it: nothing is folded (no summ
 section('N2 a fold with no fresh operator message (the view ends in the model\'s own reply) keeps the resume words')
 {
   fixture.script((request: Captured): Turn => {
-    if (isSummariser(request.body)) return { text: '<summary>\n1. Operator Intent: summarise the notes.\n2. Technical Ground: notes.\n3. Files and Code Touched: none.\n4. Errors and Corrections: none.\n5. Problems Worked: none.\n6. Operator Messages: asks.\n7. Open Work: the rest.\n8. Where Work Stands: midway.\n9. Next Move (optional): go on.\n10. Agents in flight: none.\n</summary>' }
+    if (isSummariser(request.body)) return { text: '<summary>\n1. Operator Intent: summarise the notes.\n2. Technical Ground: notes.\n3. Files and Code Touched: none.\n4. Corrections in Force: none.\n5. Problems Worked: none.\n6. Open Work: the rest.\n7. Where Work Stands: midway.\n8. Next Move (optional): go on.\n9. Agents in flight: none.\n</summary>' }
     return { text: 'carried on', usage: { input: 600, output: 10 } }
   })
   process.env.MERCURY_BLOCKING_LIMIT_OVERRIDE = '40000'

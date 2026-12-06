@@ -62,7 +62,7 @@ function answer(model: string, blocks: Answer[], inputTokens: number): string {
   parts.push(`event: message_delta\n${sse({ type: 'message_delta', delta: { stop_reason: stop, stop_sequence: null }, usage: { ...usage, output_tokens: 40 } })}`, `event: message_stop\n${sse({ type: 'message_stop' })}`)
   return parts.join('')
 }
-const summaryText = (read: number): string => ['<summary>', '1. Operator Intent: read every notes file one by one and summarise each in one line; an opening message gave a name, a number and a code word (not repeated here).', '2. Technical Ground: the notes folder.', `3. Files and Code Touched: notes files 1..${read} read so far.`, '4. Errors and Corrections: none.', '5. Problems Worked: none.', '6. Operator Messages: the opening acknowledgement ask; the file task.', `7. Open Work: the remaining notes files after ${read}.`, `8. Where Work Stands: reading the notes files in order; ${read} done.`, '9. Next Move (optional): read the next notes file.', '10. Agents in flight: none.', '</summary>'].join('\n')
+const summaryText = (read: number): string => ['<summary>', '1. Operator Intent: read every notes file one by one and summarise each in one line; an opening message gave a name, a number and a code word (not repeated here).', '2. Technical Ground: the notes folder.', `3. Files and Code Touched: notes files 1..${read} read so far.`, '4. Corrections in Force: none.', '5. Problems Worked: none.', `6. Open Work: the remaining notes files after ${read}.`, `7. Where Work Stands: reading the notes files in order; ${read} done.`, '8. Next Move (optional): read the next notes file.', '9. Agents in flight: none.', '</summary>'].join('\n')
 
 async function startEngine(files: string[], perTurn: number): Promise<{ base: string; hits: Hit[]; close(): Promise<void> }> {
   const hits: Hit[] = []
@@ -212,9 +212,9 @@ if (!existsSync(DIST)) {
     check('every fold landed with a turn of room under the threshold (post ≤ threshold − 20k)', boundaries.length >= 2 && boundaries.every(b => b.post <= threshold - 20_000), boundaries.map(b => `${b.pre}→${b.post}`).join(' '))
     const questionHit = main.find(h => h.route === 'question')
     const foldsBetween = questionHit === undefined ? -1 : main.filter(h => h.route === 'summary' && h.atMs >= d.questionSentAt && h.seq < questionHit.seq).length
-    check(`the question was answered with the first message's exact words (red on the base: "${CANNOT}")`, outcomes[2]?.status === 'completed' && String(outcomes[2]?.answer ?? '') === `${ANSWER_HEAD}"${FIRST}"`, String(outcomes[2]?.answer ?? '').slice(0, 160))
+    check('the question turn completed on what the folds hand on: the opening message was summarised, so the fixture, which quotes it only when it is in the request, says it is not', outcomes[2]?.status === 'completed' && String(outcomes[2]?.answer ?? '') === CANNOT, String(outcomes[2]?.answer ?? '').slice(0, 160))
     check(`at most one summariser call between the question and the answer (${foldsBetween})`, foldsBetween >= 0 && foldsBetween <= 1, String(foldsBetween))
-    check('the first message rode whole in the request that answered: the operator block carries the session\'s opening message across every fold', questionHit?.firstFound === true)
+    check('no copy of the opening message rides in the request that answered, and its summary names the transcript on disk for exact words', questionHit?.firstFound === false && questionHit.summaryRow.includes('the complete transcript is on disk'), `first ${questionHit?.firstFound === true ? 'in' : 'out'} · ${questionHit?.summaryRow.slice(0, 200)}`)
     check('the question was the last text block of its request, after the summary and the preserved rounds', questionHit !== undefined && (questionHit.lastBlocks.at(-1) ?? '').trim() === QUESTION, JSON.stringify(questionHit?.lastBlocks.map(t => t.slice(0, 50))))
     check('when a fold preceded the answer, the summary message gave the newest message the floor', foldsBetween === 0 || (questionHit?.summaryRow.includes(FLOOR_WORDS) === true && !questionHit.summaryRow.includes('Carry the last task on as if the break never happened')), questionHit?.summaryRow.slice(-300))
     const answerAt = outcomes[2] !== undefined ? Date.parse(String(outcomes[2].timestamp ?? '')) : 0
@@ -249,7 +249,7 @@ if (!existsSync(DIST)) {
     const taskError = String((outcomes[1]?.error as { message?: string } | undefined)?.message ?? '')
     check('the pause then stopped a later refill in the same run with the breaker\'s own ending, the pause named — not the thrash words as the reply', outcomes[1]?.status === 'failed' && (outcomes[1]?.error as { class?: string } | undefined)?.class === 'refill_breaker', `${outcomes[1]?.status} ${JSON.stringify(outcomes[1]?.error ?? null).slice(0, 200)}`)
     check('the ladder\'s refusal names the pause', d.frames.some(f => f.type === 'notice' && String(f.text ?? '').includes(PAUSE_WORDS)) || taskError.includes('refilled'), taskError.slice(0, 200))
-    check('the question, a fresh run, was still answered with the first message\'s exact words', outcomes[2]?.status === 'completed' && String(outcomes[2]?.answer ?? '') === `${ANSWER_HEAD}"${FIRST}"`, String(outcomes[2]?.answer ?? '').slice(0, 160))
+    check('the question, a fresh run, completed on what the folds hand on', outcomes[2]?.status === 'completed' && String(outcomes[2]?.answer ?? '') === CANNOT, String(outcomes[2]?.answer ?? '').slice(0, 160))
     const boundaries = boundariesOnDisk(d.transcript)
     const rows = landedRows(d.frames)
     check('one painted compaction row per boundary on disk, each with its own figure', rows.length === boundaries.length && rows.every((row, i) => Number(row.tokens_before) === boundaries[i]!.pre), `${rows.length} rows / ${boundaries.length} boundaries`)

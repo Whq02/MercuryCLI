@@ -1,6 +1,5 @@
 import type { ToolUseContext } from '../../../tools/kit/tool.js'
 import type { Message, UserMessage } from '../../message-shapes/message.js'
-import { createAttachmentMessage } from '../../attachments/turnAttachments.js'
 import type { CacheSafeParams } from '../../../crew/agents/forkedAgent.js'
 import { createFoldBoundaryMessage, createUserMessage } from '../../messages/messages.js'
 import { getContextEpoch } from '../../run/contextEpochs.js'
@@ -8,18 +7,19 @@ import { buildFoldLedger } from '../foldLedger.js'
 import { ownerFromToolUseContext } from '../../run-owner/resolveOwner.js'
 import { buildRunContinuationCapsule } from '../../run/runContinuationCapsule.js'
 import { roughTokenCountEstimationForMessages } from '../../../models/facts/tokenEstimation.js'
-import { getTurnReserveTokens } from '../../compaction-window/autoFoldWindow.js'
+import { getFoldTailTokenBudget, getTurnReserveTokens } from '../../compaction-window/autoFoldWindow.js'
 import { groupMessagesByApiRound } from '../groupByApiRound.js'
 import { estimateContextTokens } from '../pruneToolResults.js'
 import { renderFoldedWork, summarySkeleton } from '../summariserPrompt.js'
 import { computeVerbatimRecentTail, foldLandingCeiling, foldableResults, foldedResultPlaceholder, isMercuryFoldKeepTailEnabled, MIN_HEAD_ROUNDS, withFoldedResults } from '../verbatimTail.js'
-import { operatorTextOf, selectOperatorMessages } from '../../compaction-window/operatorMessages.js'
+import { operatorTextOf } from '../../compaction-window/operatorMessages.js'
 import { stripThinkingFromIndex } from '../../messages/apiFilters.js'
 import { previewFoldMemoryText } from '../foldRetirement.js'
 import { DEGRADED_SUMMARY_LENGTH, type NothingToFoldReason } from './foldLimits.js'
 import { foldedWorkOf, type FoldResult } from './foldResult.js'
 import { assembleAttachments } from './foldAttachments.js'
 import { composeFoldSummaryText, createFoldMeter, isRestoredFileAttachment, withoutRestoredFiles } from './foldMeasure.js'
+import { turnAskInFlight, turnAskRows } from './turnAsk.js'
 
 export type ManualFoldProjection = {
   context: number
@@ -61,6 +61,7 @@ export async function projectManualFold(
   const ledger = buildFoldLedger(messages, owner, getContextEpoch(owner).epoch + 1)
   const landing = ceiling === undefined ? undefined : foldLandingCeiling(ceiling, messages, meter.gauge?.density.ratio ?? 1, meter.gauge?.density.residuals, getTurnReserveTokens(context.options.engineModel))
   const newestMessageFollows = (cacheSafeParams.postFoldCarry ?? []).some(row => operatorTextOf(row) !== null)
+  const turnAsk = newestMessageFollows ? null : turnAskInFlight(messages)
   const previousSummaries = messages.filter(row => row.type === 'user' && row.isCompactSummary === true)
   const standIn = `<summary>\n${summarySkeleton()}\n${'summary '.repeat(Math.ceil(Math.max(DEGRADED_SUMMARY_LENGTH / 4, roughTokenCountEstimationForMessages(previousSummaries)) / 2))}</summary>`
   const marker = createFoldBoundaryMessage('manual', meter.context)
@@ -86,22 +87,18 @@ export async function projectManualFold(
     })
     return createUserMessage({ content: text, isCompactSummary: true })
   }
-  const operatorBlock = (keep: Message[]) => {
-    const operator = selectOperatorMessages(messages, { keptUuids: new Set(keep.map(row => row.uuid)) })
-    return operator ? createAttachmentMessage(operator) : undefined
-  }
   const allFolded = (keep: Message[]): Message[] => withFoldedResults(keep, new Map(foldableResults(keep).map(result => [result.toolUseId, foldedResultPlaceholder(result)])))
   const fits = (limit: number | undefined, resultsFolded: boolean) => (keep: Message[]): boolean => {
     if (limit === undefined) return true
-    const operator = operatorBlock(keep)
-    return meter.count([marker, ...(operator ? [operator] : []), summaryOf(keep), ...stripThinkingFromIndex(resultsFolded ? allFolded(keep) : keep, 0)]) < limit
+    return meter.count([marker, summaryOf(keep), ...turnAskRows(turnAsk, keep), ...stripThinkingFromIndex(resultsFolded ? allFolded(keep) : keep, 0)]) < limit
   }
   let keep: Message[] = []
   if (isMercuryFoldKeepTailEnabled()) {
+    const tokenBudget = getFoldTailTokenBudget(context.options.engineModel)
     let tail: ReturnType<typeof computeVerbatimRecentTail> | undefined
     for (const [limit, resultsFolded] of [[landing, false], [ceiling, false], [landing, true], [ceiling, true]] as const) {
       try {
-        tail = computeVerbatimRecentTail(messages, { fits: fits(limit, resultsFolded) })
+        tail = computeVerbatimRecentTail(messages, { tokenBudget, density: meter.gauge?.density.ratio, turnAsk, fits: fits(limit, resultsFolded) })
         break
       } catch {
         tail = undefined
@@ -120,8 +117,7 @@ export async function projectManualFold(
   const attachments = await assembleAttachments(snapshot, context, keep, 'compact_full', [...context.readFileState.entries()], { userContext: cacheSafeParams.userContext })
   const projectedResult = (rows: typeof attachments): FoldResult => ({
     boundaryMarker: marker,
-    operatorMessages: operatorBlock(keep),
-    summaryMessages: [summaryOf(keep)],
+    summaryMessages: [summaryOf(keep), ...turnAskRows(turnAsk, keep)],
     messagesToKeep: keep.length > 0 ? keep : undefined,
     attachments: rows,
     hookResults: [],

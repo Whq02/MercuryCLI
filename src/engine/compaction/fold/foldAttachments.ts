@@ -222,7 +222,6 @@ export type PostFoldFit = {
 function describeAttachment(message: AttachmentMessage): string {
   const attachment = message.attachment as { type: string; filename?: string }
   if (attachment.type === 'file' || attachment.type === 'compact_file_reference') return `file ${attachment.filename ?? '?'}`
-  if (attachment.type === 'compact_operator_messages') return 'operator messages'
   return attachment.type
 }
 
@@ -255,7 +254,7 @@ export function fitPostFoldUnderThreshold(result: FoldResult, threshold: number,
 export function obligationsOverThresholdMessage(estimate: number, threshold: number): string {
   return (
     `${ERROR_MESSAGE_POST_FOLD_OVER_THRESHOLD}: the fixed material (${estimate} tokens: the system prompt, the tool definitions ` +
-    `and this stretch's messages) exceeds the window's ceiling (${threshold} tokens) — ` +
+    `and the fold ledger) exceeds the window's ceiling (${threshold} tokens) — ` +
     `compaction cannot run here, so no summary was requested and the original context is kept whole; nothing moved. Start a fresh conversation with /clear, ` +
     `or switch to a model with a larger window.`
   )

@@ -23,6 +23,7 @@ import { hookProgressMessage, hookRowsOfResult } from '../../integrations/event-
 import { extractTextContent, getLastAssistantMessage } from '../messages/messages.js'
 import { createUserInterruptionMessage, createUserMessage } from '../message-shapes/factories.js'
 import { createSystemMessage } from '../message-shapes/systemMessages.js'
+import { wrapInSystemReminder } from '../message-shapes/text.js'
 
 type StopHookOutcome = {
   blockingErrors: Message[]
@@ -72,7 +73,7 @@ export async function* handleStopHooks(
   const owner = ownerFromToolUseContext(toolUseContext)
   const pendingVerification = takeUnscoredVerification(owner)
   if (pendingVerification !== undefined) {
-    yield createUserMessage({ content: pendingVerification, isMeta: true })
+    yield createUserMessage({ content: wrapInSystemReminder(pendingVerification), isMeta: true })
   }
 
   const guardKey = toolUseContext.agentId ?? getSessionId()
@@ -162,8 +163,9 @@ export async function* handleStopHooks(
     }
 
     const contextRows: UserMessage[] = []
+    const endsTurn = result.answer.block === undefined
     for (const context of result.answer.contexts) {
-      const row = createUserMessage({ content: context, isMeta: true })
+      const row = createUserMessage({ content: endsTurn ? wrapInSystemReminder(context) : context, isMeta: true })
       contextRows.push(row)
       yield row
     }

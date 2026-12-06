@@ -50,6 +50,8 @@ const { stripThinkingFromIndex } = await import('../../src/engine/messages/apiFi
 const { createUserMessage } = await import('../../src/engine/messages/messages.ts')
 const { getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool.ts')
 const { FileStateCache, READ_FILE_STATE_CACHE_SIZE } = await import('../../src/platform/files/fileStateCache.ts')
+const { computeVerbatimRecentTail } = await import('../../src/engine/compaction/verbatimTail.ts')
+const { getFoldTailTokenBudget } = await import('../../src/engine/compaction-window/autoFoldWindow.ts')
 
 const MODEL = 'claude-opus-4-8'
 type AnyMsg = Record<string, unknown> & { type?: string }
@@ -205,7 +207,8 @@ async function withSummaryServer<T>(summary: string, run: (asked: () => number) 
   }
 }
 
-function windowsShapedSession(): { messages: AnyMsg[]; reads: InstanceType<typeof FileStateCache> } {
+const GAUGE_DENSITY = 1.25
+function windowsShapedSession(readRepeats = recentReadRepeats()): { messages: AnyMsg[]; reads: InstanceType<typeof FileStateCache> } {
   const messages: AnyMsg[] = []
   const reads = new FileStateCache(READ_FILE_STATE_CACHE_SIZE, 25 * 1024 * 1024)
   const f1 = join(scratch, 'pricing.js')
@@ -240,7 +243,7 @@ function windowsShapedSession(): { messages: AnyMsg[]; reads: InstanceType<typeo
   for (let i = 0; i < 10; i++) {
     messages.push(createUserMessage({ content: `Recent ask ${i}` }) as AnyMsg)
     const isLast = i === 9
-    const body = i === 2 ? 'SESSIONS DOCS CONTENT LINE '.repeat(4_500) : `Recent reply ${i}. ${'note '.repeat(40)}`
+    const body = i === 2 ? 'SESSIONS DOCS CONTENT LINE '.repeat(readRepeats) : `Recent reply ${i}. ${'note '.repeat(40)}`
     const prefixDigest = isLast ? requestGaugeDigest(messages as never) : undefined
     messages.push({
       type: 'assistant',
@@ -267,7 +270,7 @@ function windowsShapedSession(): { messages: AnyMsg[]; reads: InstanceType<typeo
           digest: prefixDigest!,
           rawTokens: 42_000,
           fixed: { digest: 'f', tokens: 24_000 },
-          density: { ratio: 1.25, samples: 8, residuals: [500] },
+          density: { ratio: GAUGE_DENSITY, samples: 8, residuals: [500] },
           sample: { eligible: true, denominator: 2_000, measured: 2_500, reason: 'matched-request-tail' },
         },
       } : {}),
@@ -276,7 +279,18 @@ function windowsShapedSession(): { messages: AnyMsg[]; reads: InstanceType<typeo
   return { messages, reads }
 }
 
-section('2 Windows SUBMIT 352 shape (RequestGauge + high-effort thinking + large recent read + restored files): the summariser is asked, and the fold lands smaller or not at all')
+let fittedReadRepeats: number | undefined
+function recentReadRepeats(): number {
+  if (fittedReadRepeats !== undefined) return fittedReadRepeats
+  const tokenBudget = getFoldTailTokenBudget(MODEL)
+  for (let repeats = 4_500; repeats > 0; repeats -= 5) {
+    const tail = computeVerbatimRecentTail(windowsShapedSession(repeats).messages as never, { tokenBudget, density: GAUGE_DENSITY })
+    if (tail !== null && tail.keep.length === 19) return (fittedReadRepeats = repeats)
+  }
+  throw new Error('no recent read fits the tail budget with the ten recent rounds: resize windowsShapedSession in this file')
+}
+
+section('2 Windows SUBMIT 352 shape (RequestGauge + high-effort thinking + a recent read that fills the kept tail + restored files): the summariser is asked, and the fold lands smaller or not at all')
 {
   const hintJudged = 'compactConversation in src/engine/compaction/foldConversation.ts must judge the real summary by the one estimate of createFoldMeter in src/engine/compaction/fold/foldMeasure.ts: land the fold without its restored files when that is smaller than the conversation, and keep the conversation when it is not'
   const short = windowsShapedSession()

@@ -111,12 +111,12 @@ const plainOf = (result: CompactCallResult): string => (result.displayText ?? ''
 const summaryRequests = (): number => fixture.captured.filter(hit => hit.lane.startsWith('anthropic')).length
 
 section('A an unfolded long history: /compact folds it as today (the summariser is asked once, the context shrinks)')
-const long = makeMessages(40, 1_500, 22_000)
+const long = makeMessages(40, 6_000, 62_000)
 const first = (await call('', makeCommandContext(long) as never)) as CompactCallResult
 const post = buildPostFoldMessages(first.foldHandoff) as AnyMsg[]
 {
   const requests = summaryRequests()
-  check('the fold landed with a receipt that shrinks', first.type === 'compact' && /context 22\.1k → \d+(\.\d+)?k tokens/.test(plainOf(first)), plainOf(first), 'the first /compact must fold and print a receipt of the form context Nk → Mk tokens; see call in src/commands/compact/compact.ts')
+  check('the fold landed with a receipt that shrinks', first.type === 'compact' && /context 62\.1k → \d+(\.\d+)?k tokens/.test(plainOf(first)), plainOf(first), 'the first /compact must fold and print a receipt of the form context Nk → Mk tokens; see call in src/commands/compact/compact.ts')
   check('ONE summariser request went out', requests === 1, String(requests), 'a first fold of a long history asks the summariser exactly once; see call in src/commands/compact/compact.ts')
   check('the folded context is smaller by the same estimator', estimateContextTokens(post as never) < estimateContextTokens(long as never), `${estimateContextTokens(post as never)} vs ${estimateContextTokens(long as never)}`, 'the fold must leave a smaller context; see buildPostCompactMessages in src/engine/compaction/foldConversation.ts')
 }
@@ -138,7 +138,7 @@ section('B /compact straight after that fold: one line, no summariser request, t
   check('the context is unchanged', JSON.stringify(post) === snapshot && (context.messages as AnyMsg[]) === post, '', hintManualRefusal)
   const projection = typeof projectManualFold === 'function' ? await projectManualFold(post as never, context as never, { systemPrompt: [], userContext: {}, systemContext: {}, toolUseContext: context, forkContextMessages: post } as never, undefined) : null
   check('the line carries the context size the gauge shows', projection !== null && threw === nothingToFoldLine(projection.context), `threw=${threw ?? 'no'} projection=${JSON.stringify(projection)}`, 'the refusal line must use projection.context from projectManualFold (src/engine/compaction/fold/projection.ts) through nothingToCompactLine (src/engine/compaction/fold/foldLimits.ts)')
-  check('the projection says why: by one estimate the fold would not land smaller than what stands', projection !== null && manualFoldHasNothingToFold(projection) && projection.after >= projection.before, JSON.stringify(projection), 'manualFoldHasNothingToFold and projectManualFold in src/engine/compaction/fold/projection.ts must report an after estimate not smaller than before')
+  check('the projection says why: fewer working rounds stand outside the kept tail than a fold takes', projection !== null && manualFoldHasNothingToFold(projection) && projection.workingRoundsFolded < 2 && projection.kept > 0, JSON.stringify(projection), 'manualFoldHasNothingToFold and projectManualFold in src/engine/compaction/fold/projection.ts must count the working rounds outside the kept tail and refuse under two (MIN_HEAD_ROUNDS, src/engine/compaction/verbatimTail.ts)')
 }
 
 section('C a first fold that would grow the conversation refuses before the summariser')

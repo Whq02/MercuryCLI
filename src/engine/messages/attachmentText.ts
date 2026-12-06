@@ -9,7 +9,6 @@ import { TASK_CREATE_TOOL_NAME } from '../../tools/kit/names/taskCreate.js'
 import { TASK_STOP_TOOL_NAME } from '../../tools/kit/names/taskStop.js'
 import { TASK_UPDATE_TOOL_NAME } from '../../tools/kit/names/taskUpdate.js'
 import { DiagnosticTrackingService } from '../../integrations/lsp/diagnosticTracking.js'
-import { operatorMessagesBlockText } from '../compaction-window/operatorMessages.js'
 import { attachedInstructionText } from '../../sessions/instructions/attachedText.js'
 import { DEFERRED_TOOLS_ANNOUNCEMENT_HEAD } from '../../tools/kit/names/toolSearch.js'
 import type { Attachment } from '../attachment-shapes/attachmentTypes.js'
@@ -234,7 +233,6 @@ const renderers: Renderers = {
   hook: hookRows,
   critical_system_reminder: item => reminders(item.content),
   user_context: item => [meta(item.body)],
-  compact_operator_messages: item => item.messages.length ? [meta(operatorMessagesBlockText(item))] : [],
   loop_stopped: item => notice(item.message),
   date_change: item => reminders(`The local date is now ${item.newDate}; the session context above still names the earlier one.`),
   budget_usd: item => notice(`Budget — spent $${item.used} of $${item.total} · $${item.remaining} left`),

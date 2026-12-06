@@ -94,7 +94,7 @@ async function seedWorld(): Promise<{ home: string; cwd: string }> {
   const { getProjectDir } = await import('../../src/sessions/transcripts/sessionStoragePortable.ts')
   const projDir = join(home, 'projects', basename(getProjectDir(cwd)))
   mkdirSync(projDir, { recursive: true })
-  for (const key of ['fold', 'cancel', 'refuse'] as const) writeFileSync(join(projDir, `${SID[key]}.jsonl`), seedRows(SID[key], cwd, 30, 30, 900))
+  for (const key of ['fold', 'cancel', 'refuse'] as const) writeFileSync(join(projDir, `${SID[key]}.jsonl`), seedRows(SID[key], cwd, 30, 60, 900))
   writeFileSync(join(projDir, `${SID.auto}.jsonl`), seedRows(SID.auto, cwd, 60, 6, 16_000))
   return { home, cwd }
 }
@@ -112,12 +112,12 @@ function summaryText(): string {
     '1. Operator Intent: survey every ledger station and report each one, in order, with the same care at each station.',
     '2. Technical Ground: a station ledger walked in order; each station reports the row as it stands against the baseline.',
     '3. Files and Code Touched: none — the survey read the ledger only, and no file was opened or changed during it.',
-    '4. Errors and Corrections: none reported; no station returned a discrepancy and no correction was asked for.',
+    '4. Corrections in Force: none; no station returned a discrepancy and no correction was asked for.',
     '5. Problems Worked: the survey itself — keeping the pace across every station without losing the order.',
-    '6. Operator Messages: the station requests, one per station, each asking for the ledger row and a report.',
-    '7. Open Work: nothing outstanding; every requested station was surveyed and reported back.',
-    '8. Where Work Stands: every station surveyed and reported; the ledger stands steady against the baseline.',
-    '9. Next Move: await the next station request and continue the survey along the marked stations.',
+    '6. Open Work: nothing outstanding; every requested station was surveyed and reported back.',
+    '7. Where Work Stands: every station surveyed and reported; the ledger stands steady against the baseline.',
+    '8. Next Move: await the next station request and continue the survey along the marked stations.',
+    '9. Agents in flight: none; the survey ran in this conversation alone and no agent or background task is owed.',
   ]
   return `<analysis>The conversation is a station-by-station survey of a ledger; every station was surveyed and reported in turn, the rows held steady against the recorded baseline, and nothing outstanding remains.</analysis>\n<summary>\n${sections.join('\n')}\n</summary>`
 }

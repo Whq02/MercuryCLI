@@ -22,6 +22,8 @@ const { normalizeMessages } = await import('../../src/engine/message-shapes/norm
 const { buildAwayRecap } = await import('../../src/screen/cockpit/awaySummary.ts')
 const { getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool.ts')
 const { getEngineModel } = await import('../../src/models/catalogue/engineModel.ts')
+const { getFoldTailTokenBudget } = await import('../../src/engine/compaction-window/autoFoldWindow.ts')
+const RESULT_WORDS = 'done '.repeat(Math.floor((getFoldTailTokenBudget(getEngineModel()) / 9.5) * 4 / 5))
 const { encodeSeedTranscript } = await import('../lib/seedTranscript.ts')
 const { readTranscriptChainSince } = await import('../../src/sessions/transcripts/transcriptReader.ts')
 
@@ -39,7 +41,7 @@ const assistant = (content: unknown): Message => ({ type: 'assistant', uuid: ran
 function round(name: string, input: Record<string, unknown> = {}, lines?: string[], error = false): Message[] {
   const id = randomUUID()
   const call = assistant([{ type: 'tool_use', id, name, input }])
-  const result = user([{ type: 'tool_result', tool_use_id: id, content: 'done', ...(error ? { is_error: true } : {}) }])
+  const result = user([{ type: 'tool_result', tool_use_id: id, content: RESULT_WORDS, ...(error ? { is_error: true } : {}) }])
   if (lines) Object.assign(result, { toolUseResult: { filePath: input.file_path, structuredPatch: [{ lines }] } })
   return [call, result]
 }
@@ -100,7 +102,7 @@ try {
   check('fixture is the full reported turn', before[0]?.fileEdits === 3 && before[0]?.adds === 14 && before[0]?.dels === 2 && before[0]?.reads === 3 && before[0]?.searches === 1 && before[0]?.commands === 7, JSON.stringify(before))
   const result = await fold(history)
   const after = buildPostFoldMessages(result)
-  check('fold prunes part of the turn', (result.messagesToKeep?.length ?? 0) > 0 && result.messagesToKeep!.length < history.length)
+  check('fold prunes part of the turn: the tail budget keeps the nine newest rounds and the closing reply', result.messagesToKeep?.length === 19, String(result.messagesToKeep?.length))
   check('work line retains the full turn after the fold', equal(counts(after), before), JSON.stringify(counts(after)))
   check('resume card retains the full work after the fold', equal(recap(after), recap(history)), JSON.stringify(recap(after)))
   const cold = await resumed(history, result)

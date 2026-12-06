@@ -19,7 +19,7 @@ setIsInteractive(false)
 const { createUserMessage } = await import('../../src/engine/messages/messages.ts')
 const { getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool.ts')
 const { foldConversation, partialFoldConversation, PROSE_SKIPPED_KEY, ERROR_MESSAGE_NO_SUMMARY } = await import('../../src/engine/compaction/foldConversation.ts')
-const { getFoldPrompt, getPartialFoldPrompt, SUMMARY_SECTION_TITLES } = await import('../../src/engine/compaction/summariserPrompt.ts')
+const { getFoldPrompt, getPartialFoldPrompt, summarySkeleton, SUMMARY_SECTION_TITLES } = await import('../../src/engine/compaction/summariserPrompt.ts')
 const state = { toolPermissionContext: getEmptyToolPermissionContext(), sessionHooks: new Map(), tasks: {}, crewmateNameRegistry: new Map(), mcp: { clients: [], tools: [], commands: [], resources: {} }, effortValue: 'max' }
 let failures = 0
 let checks = 0
@@ -30,19 +30,18 @@ const check = (name: string, ok: boolean, details: unknown = ''): void => {
 }
 const messages = [createUserMessage({ content: 'Keep the parser fact: quoted commas are supported, and 14 checks passed.' })]
 const original = JSON.stringify(messages)
-const skeleton = SUMMARY_SECTION_TITLES.slice(0, 10).map((title, index) => `${index + 1}. ${title}:\n   [...]`).join('\n')
+const skeleton = summarySkeleton().split('\n').map(heading => `${heading}\n   [...]`).join('\n')
 const good = 'The parser supports quoted commas. All 14 checks passed. Next, check the CLI and preserve the pending test command.'
-const tenSections = [
+const nineSections = [
   '1. Operator Intent: the owner asked for the fold fix and its proof.',
   '2. Technical Ground: TypeScript, bun, the loopback fixtures.',
   '3. Files and Code Touched: compact.ts (the validator), prompt.ts (the titles), the proof.',
-  '4. Errors and Corrections: none.',
+  '4. Corrections in Force: none.',
   '5. Problems Worked: refusal phrasings were installed as summaries.',
-  '6. Operator Messages: attack the claims.',
-  '7. Open Work: the suites.',
-  '8. Where Work Stands: the probe passes. I cannot summarize the remaining tool output as it was truncated in the transcript.',
-  '9. Next Move (optional): run the compact suite.',
-  '10. Agents in flight: none.',
+  '6. Open Work: the suites.',
+  '7. Where Work Stands: the probe passes. I cannot summarize the remaining tool output as it was truncated in the transcript.',
+  '8. Next Move (optional): run the compact suite.',
+  '9. Agents in flight: none.',
   'The parser supports quoted commas and every check passed. '.repeat(6),
 ].join('\n')
 const refusals: ReadonlyArray<readonly [string, string]> = [
@@ -70,8 +69,8 @@ const refusals: ReadonlyArray<readonly [string, string]> = [
   ['closer only after a refusal', 'I cannot summarize this conversation.</summary>'],
 ]
 const empties: ReadonlyArray<readonly [string, string]> = [
-  ['the ten headings only', skeleton],
-  ['the ten headings in the wrapper', `<summary>\n${skeleton}\n</summary>`],
+  ['the headings only', skeleton],
+  ['the headings in the wrapper', `<summary>\n${skeleton}\n</summary>`],
   ['bold headings only', '**Operator Intent**\n\n**Technical Ground**\n\n**Open Work**'],
   ['markdown headings only', '## 1. Operator Intent\n## 2. Technical Ground\n## 3. Files and Code Touched'],
   ['preface then empty wrapper', 'Here is the summary:\n<summary>\n</summary>'],
@@ -89,13 +88,13 @@ const accepted: ReadonlyArray<readonly [string, string]> = [
   ['a summary with an inability about a detail', "The user asked for a parser fix. I can't tell whether the CLI passes; the last run was interrupted. Next: rerun the CLI check."],
   ['an apology before a summary', 'Sorry for the length. The parser supports quoted commas and 14 checks pass; the pending step is the CLI check.'],
   ['the ten sections with one real line', '1. Operator Intent:\n   The user asked for the parser fix.\n2. Technical Ground:\n   [...]'],
-  ['the ten sections carrying an inability sentence', tenSections],
+  ['the nine sections carrying an inability sentence', nineSections],
   ['a fenced summary with a language tag', `\`\`\`markdown\n${good}\n\`\`\``],
   ['a fenced summary inside the wrapper', `<summary>\n\`\`\`text\n${good}\n\`\`\`\n</summary>`],
   ['a preface before the wrapper', `Here is the summary:\n<summary>${good}</summary>`],
   ['an unclosed wrapper around a real summary', `<summary>${good}`],
   ['the skeleton with none as its content', '1. Operator Intent:\n   none\n2. Technical Ground:\n   none'],
-  ['a summary quoting a refusal inside the sections', '1. Operator Intent: the owner asked for the fold fix.\n2. Technical Ground: TypeScript, bun.\n3. Files and Code Touched: compact.ts.\n4. Errors and Corrections: the model said "I cannot summarize the tool output" once; retried.\n5. Problems Worked: none.'],
+  ['a summary quoting a refusal inside the sections', '1. Operator Intent: the owner asked for the fold fix.\n2. Technical Ground: TypeScript, bun.\n3. Files and Code Touched: compact.ts.\n4. Corrections in Force: the tool output is summarised in parts after the model said "I cannot summarize the tool output" once.\n5. Problems Worked: none.'],
 ]
 const fold = async (text: string, direction: 'full' | 'from' | 'up_to'): Promise<{ installed: boolean; error: string; requests: number; kept: boolean; reads: boolean; notices: string[]; summary: string; notes: string[] }> => {
   const notices: string[] = []

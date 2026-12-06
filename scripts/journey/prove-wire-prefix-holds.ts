@@ -46,7 +46,7 @@ type Reply =
   | { kind: 'tool_use'; name: string; input: Record<string, unknown>; thinking: string }
 
 const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex')
-const FOLD_PADDING = Array.from({ length: 250 }, (_, n) => `Record ${n}: ${sha256(`wire-prefix-record-${n}`)}.`).join('\n')
+const FOLD_PADDING = Array.from({ length: 500 }, (_, n) => `Record ${n}: ${sha256(`wire-prefix-record-${n}`)}.`).join('\n')
 const sse = (event: string, data: unknown): string => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
 
 function canonicalPrefix(body: WireBody, upToMessage?: number): string {
@@ -491,6 +491,7 @@ async function drive(): Promise<void> {
       lastOnboardingVersion: '99.0.0',
       numStartups: 10,
       theme: 'dark',
+      compactTailTokens: 5_000,
       projects: { [FIXTURE_CWD]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } },
       customApiKeyResponses: { approved: [PROBE_KEY.slice(-20)], rejected: [] },
     }),

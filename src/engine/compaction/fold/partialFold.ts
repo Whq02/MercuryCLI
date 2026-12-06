@@ -17,7 +17,6 @@ import { buildFoldLedger, renderFoldLedger, withKeptLedgerRows } from '../foldLe
 import { ownerFromToolUseContext, rosterOwnerFromToolUseContext } from '../../run-owner/resolveOwner.js'
 import { estimateContextTokens } from '../pruneToolResults.js'
 import { getFoldUserSummaryMessage, getPartialFoldPrompt, renderFoldedWork } from '../summariserPrompt.js'
-import { selectOperatorMessages } from '../../compaction-window/operatorMessages.js'
 import { prepareFoldContext } from '../foldTransaction.js'
 import { carryFoldPrefix } from '../cacheEpoch.js'
 import { restoreBoundPrefixFromMessages } from '../../../models/roads/anthropic/boundPrefixRecord.js'
@@ -166,9 +165,6 @@ export async function partialFoldConversation(
       reAppendSessionMetadata()
     }
 
-    const operatorAttachment = selectOperatorMessages(summarize)
-    const operatorMessages = operatorAttachment !== null ? createAttachmentMessage(operatorAttachment) : undefined
-
     const rawUsage = response.message.usage
     const foldUsage: NonNullableUsage | undefined = rawUsage
       ? {
@@ -194,7 +190,6 @@ export async function partialFoldConversation(
 
     const partialResult: FoldResult = {
       boundaryMarker,
-      ...(operatorMessages !== undefined ? { operatorMessages } : {}),
       summaryMessages: [summaryMessage],
       ...(kept.length > 0 ? { messagesToKeep: kept } : {}),
       attachments,
