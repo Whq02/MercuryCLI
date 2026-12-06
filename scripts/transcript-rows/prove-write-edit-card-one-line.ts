@@ -56,6 +56,7 @@ let checks = 0
 let failures = 0
 const CARD_FIX = "the settled first line is settledToolUseHead in src/tools/write/rows.tsx and src/tools/edit/rows.tsx, drawn by AssistantToolUseMessage in src/screen/messages/AssistantToolUseMessage.tsx; the line under it is CreateResult in src/tools/write/rows.tsx and EditUpdatedMessage in src/tools/edit/EditUpdatedMessage.tsx, which drop their summary only where the first line says it"
 const WORDS_FIX = 'the words are CREW_ASK_WAIT_WORDS in src/engine/connector/crewFacts.ts'
+const BOARD_FIX = "the board's words are ASK_TILE_WAIT_WORDS in src/screen/concourse/liveTiles.ts: the operator answers a session under NEEDS YOU"
 function check(label: string, good: boolean, detail: string, fix = CARD_FIX): void {
   checks++
   if (!good) failures++
@@ -306,7 +307,7 @@ section('§5 the settled line is one row at 80 columns, at 64 (the narrowest siz
   same('80 columns, a short path: the whole card', await card(settled('e80', 'Edit', editUpdate()), { columns: 80, rows: 24 }, 'rewritten'), [`${HEAD}Updated notes/plan.md · +2/-1`, '    └  1  line 1 of the plan', '       2 -line 2 of the plan', '       2 +line 2, rewritten', '       3 +line 3, added'])
 }
 
-section('§6 a crewmate with an ask pending reads "waiting for an answer" in each of the four places')
+section('§6 a crewmate with an ask pending reads "waiting for an answer" on its two rows; a session under NEEDS YOU on the board keeps "waiting for your answer"')
 {
   const WANT = 'waiting for an answer'
   const NOW = Date.now()
@@ -330,6 +331,7 @@ section('§6 a crewmate with an ask pending reads "waiting for an answer" in eac
   console.log(`  the background tasks list:${show(taskRow)}`)
   check('the background tasks list (src/screen/tasks/background-tasks/rows.tsx)', taskRow.some(line => line.includes(`ivy · ${WANT}`) && line.endsWith(` · ${WANT}`)) && !taskRow.join(' ').includes('your'), j(taskRow), WORDS_FIX)
 
+  const YOURS = 'waiting for your answer'
   _resetConcourseCapsuleForTesting()
   const snapshot = JSON.parse(JSON.stringify(referenceFixtureSnapshot()))
   const working = snapshot.groups.find((g: { id: string }) => g.id === 'working')
@@ -341,7 +343,7 @@ section('§6 a crewmate with an ask pending reads "waiting for an answer" in eac
   snapshot.peek = null
   const nowCell = await drawn(h(LiveNowCell, { row: asking, ask: QUESTION }), 100, 4, 'waiting')
   console.log(`  the board row's NOW cell:${show(nowCell)}`)
-  check("the board row's NOW cell (src/screen/concourse/LiveNowCell.tsx)", nowCell.length === 1 && nowCell[0] === `${WANT} · run Read — allow?`, j(nowCell), WORDS_FIX)
+  check("the board row's NOW cell is the frame it was (src/screen/concourse/LiveNowCell.tsx)", nowCell.length === 1 && nowCell[0] === `${YOURS} · run Read — allow?`, j(nowCell), BOARD_FIX)
   const callbacks = new Proxy({}, { get: (_target, key) => (key === 'enterBootSettings' ? () => false : () => {}) })
   const board = await mountOffscreen(h(AppStateProvider, { children: h(ThemeProvider, {}, h(ConcourseScreen, { snapshot, callbacks })) }), 160, 44)
   try {
@@ -351,7 +353,7 @@ section('§6 a crewmate with an ask pending reads "waiting for an answer" in eac
     await painted(300)
     const peek = board.lines().filter(line => line.includes(' · run Read — allow?')).map(line => line.replace(/^[\s│]+|[\s│]+$/g, ''))
     console.log(`  the board's peek pane:${show(peek)}`)
-    check("the board's peek pane (src/screen/concourse/screen/fullTree.tsx)", peek.length === 1 && peek[0] === `${WANT} · run Read — allow?`, j(peek), WORDS_FIX)
+    check("the board's peek pane is the frame it was (src/screen/concourse/screen/fullTree.tsx)", peek.length === 1 && peek[0] === `${YOURS} · run Read — allow?`, j(peek), BOARD_FIX)
   } finally {
     board.unmount()
   }
