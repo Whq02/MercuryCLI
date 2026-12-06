@@ -139,7 +139,7 @@ pinned GGUF checkpoints kept in the Hugging Face cache
 
 - **`Qwen3.5 4B`**: `unsloth/Qwen3.5-4B-GGUF` · `Qwen3.5-4B-Q4_K_M.gguf` (`2.7 GB`).
 - **`Qwen3.5 2B`**: `unsloth/Qwen3.5-2B-GGUF` · `Qwen3.5-2B-Q4_K_M.gguf` (`1.3 GB`). It also backs the `2B (Mercury's engine)` helper model.
-- **`Nemotron Lightning`**: `unsloth/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF` · `NVIDIA-Nemotron-3.5-Lightning-30B-A3B-UD-Q4_K_M.gguf` (`25.3 GB`); Mercury has not qualified it on its engine.
+- **`Nemotron Lightning`**: `unsloth/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF` · `NVIDIA-Nemotron-3.5-Lightning-30B-A3B-UD-Q4_K_M.gguf` (`25.3 GB`); Mercury has not qualified it on its engine, and its row is listed once the file is in the cache.
 
 A row shows its state (`↓ 2.7 GB`, `on disk`, `pulling 41%`, `starting`,
 `serving`, `current`, `refused` or `does not fit`) and its memory. Its card
@@ -165,7 +165,7 @@ SHA-256 digest. The engine translates the `reasoning_effort` and
 and `thinking_budget_tokens`, and the chat feed names who serves
 (`Mercury's engine serves <name> · <window> on 127.0.0.1:<port> · this session's model`).
 The served model is recorded in `<config home>/local-engine/served.json`; the
-port and the window a model was last served at are kept in
+window a model was last served at is kept in
 `<config home>/local-engine/remembered.json`, so a stopped model opens at that
 window.
 
