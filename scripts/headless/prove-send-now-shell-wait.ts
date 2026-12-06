@@ -19,7 +19,7 @@ const MAIN_ASK = 'send-now shell probe: run the long command and wait for it'
 const MESSAGE = 'the operator says: stop waiting on the command, read this now'
 const HEARD = 'heard the operator:'
 const NOT_YET = 'no operator message in hand'
-const HOLD_SECONDS = 16
+const HOLD_SECONDS = 8
 const MOVED_WORDS = 'The operator moved this command to the background as task'
 
 type Frame = Record<string, unknown> & { atMs: number }
