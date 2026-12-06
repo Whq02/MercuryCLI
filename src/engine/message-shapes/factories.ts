@@ -7,6 +7,7 @@ import { MESSAGE_STAMPER } from '../rows/project.js'
 import { NO_CONTENT_MESSAGE } from './noContentMessage.js'
 import { COMMAND_ARGS_TAG, COMMAND_MESSAGE_TAG, COMMAND_NAME_TAG, LOCAL_COMMAND_CAVEAT_TAG, LOCAL_COMMAND_STDOUT_TAG } from './messageTags.js'
 import { CANCEL_MESSAGE, INTERRUPT_MESSAGE, INTERRUPT_MESSAGE_FOR_TOOL_USE, NO_RESPONSE_REQUESTED, REJECT_MESSAGE, turnCutLine, turnCutOf } from './rejectionText.js'
+import { wrapInSystemReminder } from './text.js'
 
 function fields<T, K extends keyof T>(record: T, names: readonly K[]): Pick<T, K> {
   return Object.fromEntries(names.map(name => [name, record[name]])) as Pick<T, K>
@@ -127,8 +128,12 @@ export function engineSwitchNoticeText(modelId: string, resolvedDisplay: string,
 }
 
 export function createEngineSwitchNotice(modelId: string, resolvedDisplay: string, at: string): UserMessage {
-  const content = engineSwitchNoticeText(modelId, resolvedDisplay, at)
+  const content = wrapInSystemReminder(engineSwitchNoticeText(modelId, resolvedDisplay, at))
   return createUserMessage({ isMeta: true, content })
+}
+
+export function createHookContextMessage(words: string): UserMessage {
+  return createUserMessage({ isMeta: true, content: wrapInSystemReminder(words) })
 }
 
 export function createProgressMessage<P extends Progress>(input: {

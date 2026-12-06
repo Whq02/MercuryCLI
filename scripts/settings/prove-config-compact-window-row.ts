@@ -16,7 +16,7 @@ function check(label: string, ok: boolean, detail = '', hint = compactRowHint): 
 
 const React = await import('react')
 const { Box } = await import('../../src/screen/themedRenderer.js')
-const { AppStateProvider } = await import('../../src/screen/app-state/AppState.js')
+const { AppStateProvider, getDefaultAppState } = await import('../../src/screen/app-state/AppState.js')
 const { ThemeProvider } = await import('../../src/screen/theme/ThemeProvider.js')
 const { SettingsPopupSlot } = await import('../../src/screen/overlays/SettingsPopupSlot.js')
 const store = await import('../../src/screen/cockpit/settingsPopup.js')
@@ -37,10 +37,10 @@ const innerRow = (m: Mounted, at: number): string => Array.from(m.lines()[TOP + 
 const firstRow = (m: Mounted): string => innerRow(m, 0)
 const shown = (m: Mounted): string => firstRow(m).replace(`${CONFIG_ROW_MARK} ${ROW}`, '').trim()
 
-async function openPopup(): Promise<Mounted> {
+async function openPopup(model?: string): Promise<Mounted> {
   const element = React.createElement(
     AppStateProvider as never,
-    {},
+    model === undefined ? {} : { initialState: { ...getDefaultAppState(), engineModel: model } },
     React.createElement(ThemeProvider as never, {}, React.createElement(Box, { flexDirection: 'column', width: COLS, height: ROWS }, React.createElement(SettingsPopupSlot, { overlay: true }))),
   )
   const m = await mountOffscreen(element, COLS, ROWS)
@@ -232,9 +232,9 @@ const tailOnDisk = (): number | undefined => {
   const file = getGlobalMercuryFile()
   return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as { compactTailTokens?: number }).compactTailTokens : undefined
 }
-async function openOnTail(saved: number | undefined): Promise<Mounted> {
+async function openOnTail(saved: number | undefined, model: string = TAIL_MODEL): Promise<Mounted> {
   saveGlobalConfig(prev => ({ ...prev, compactTailTokens: saved }))
-  const m = await openPopup()
+  const m = await openPopup(model)
   await selectRow(m, 'kept on compact')
   return m
 }
@@ -308,6 +308,45 @@ console.log('§6 ↵ keeps the steps and esc takes them back; the fold reads wha
   check(`after two steps up and ↵ the fold keeps what the curve gives 40,000 at the window of ${TAIL_MODEL}`, tailOnDisk() === 40_000 && getFoldTailTokenBudget(TAIL_MODEL) === foldTailBudgetAt(window, 40_000) && getFoldTailTokenBudget(TAIL_MODEL) > foldTailBudgetAt(window, 30_000), JSON.stringify({ disk: tailOnDisk() ?? null, budget: getFoldTailTokenBudget(TAIL_MODEL), window }), tailHint)
   saveGlobalConfig(prev => ({ ...prev, compactTailTokens: undefined }))
   check('the absent setting keeps the default', getFoldTailTokenBudget(TAIL_MODEL) === foldTailBudgetAt(window, 30_000), String(getFoldTailTokenBudget(TAIL_MODEL)), tailHint)
+}
+
+console.log('§7 the value says what this session keeps, and a step back onto the default leaves no setting behind')
+{
+  const { formatTokens } = await import('../../src/platform/text/format.js')
+  const NARROW_MODEL = 'claude-opus-4-6'
+  const narrow = windowOf(NARROW_MODEL).window
+  const kept = (setting: number): string => formatTokens(foldTailBudgetAt(narrow, setting))
+  const sessionHint = `the row's value (configFoldRows in src/screen/settings/config/configRowsView.tsx) must add " · this session: <tokens>" when the session model's window keeps less than the setting (foldTailBudgetAt at resolveAutoFoldWindow(model).window, src/engine/compaction-window/autoFoldWindow.ts), and say the setting alone when it keeps all of it; Config.tsx passes the session's model`
+  const setByYou = (m: Mounted): number => Number(/(\d+) set by you/.exec(m.screen())?.[1] ?? -1)
+  const defaultHint = 'a step that lands on the default (configFoldRows in src/screen/settings/config/configRowsView.tsx) must drop compactTailTokens from the global config, as the Auto-compact window row drops its key at auto, and a hand-set value must step to the next multiple of 5,000 so the default can be reached'
+  const wide = await openOnTail(undefined)
+  check(`on ${TAIL_MODEL}, whose window keeps the whole setting, the value is the setting alone`, tailShown(wide) === '30k', firstRow(wide), sessionHint)
+  await closeAndUnmount(wide)
+  const m = await openOnTail(undefined, NARROW_MODEL)
+  check(`on ${NARROW_MODEL} (a ${formatTokens(narrow)} window) the value says the setting and what this session keeps`, kept(30_000) !== '30k' && tailShown(m) === `30k · this session: ${kept(30_000)}`, firstRow(m), sessionHint)
+  const up = await pressTail(m, KEY.right, 1)
+  check('a step moves both figures', up.words[0] === `35k · this session: ${kept(35_000)}`, JSON.stringify(up), sessionHint)
+  await closeAndUnmount(m)
+  const back = await openOnTail(undefined)
+  const before = setByYou(back)
+  const stepped = await pressTail(back, KEY.right, 1)
+  const counted = setByYou(back)
+  const home = await pressTail(back, KEY.left, 1)
+  check('one step up is a setting of yours; the step back onto 30k drops the key and the header counts it no more', stepped.disk[0] === 35_000 && counted === before + 1 && home.words[0] === '30k' && home.disk[0] === null && setByYou(back) === before, JSON.stringify({ stepped, home, header: [before, counted, setByYou(back)] }), defaultHint)
+  await closeAndUnmount(back)
+  const above = await openOnTail(35_000)
+  const down = await pressTail(above, KEY.left, 1)
+  check('a saved 35,000 stepped down lands on the default and is dropped too', down.words[0] === '30k' && down.disk[0] === null, JSON.stringify(down), defaultHint)
+  await closeAndUnmount(above)
+  const hand = await openOnTail(12_345)
+  const snapped = await pressTail(hand, KEY.right, 4)
+  check('a hand-set 12,345 steps to the next multiples of 5,000 and reaches the default', JSON.stringify(snapped.words) === JSON.stringify(['15k', '20k', '25k', '30k']) && snapped.disk.at(-1) === null, JSON.stringify(snapped), defaultHint)
+  await closeAndUnmount(hand)
+  const handDown = await openOnTail(12_345)
+  const lower = await pressTail(handDown, KEY.left, 1)
+  check('…and down to the multiple below it', lower.words[0] === '10k' && lower.disk[0] === 10_000, JSON.stringify(lower), defaultHint)
+  await closeAndUnmount(handDown)
+  saveGlobalConfig(prev => ({ ...prev, compactTailTokens: undefined }))
 }
 
 

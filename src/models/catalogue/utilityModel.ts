@@ -39,6 +39,13 @@ function servingLocalHelper(): string | undefined {
   }
 }
 
+const LOCAL_LABEL_MAX_TOKENS = 1024
+
+export function labelCallFor(): UtilityCall & { maxOutputTokensOverride?: number } {
+  const call = utilityCallFor()
+  return declaredRouteOf(call.model) === 'local' ? { ...call, thinkingConfig: { type: 'disabled' }, maxOutputTokensOverride: LOCAL_LABEL_MAX_TOKENS } : call
+}
+
 export function utilityCallFor(seatModel: string = getEngineModel(), reads: { named?: boolean } = {}): UtilityCall {
   const model = reads.named !== true ? (servingLocalHelper() ?? seatModel) : seatModel
   const route = declaredRouteOf(model)

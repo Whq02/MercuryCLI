@@ -386,6 +386,7 @@ async function finishCommittedFold(params: {
     hookResults,
     truePostFoldTokenCount: tokensAfter,
   }
+  if (proseSkippedReceipt !== undefined) finalResult.boundaryMarker.compactMetadata.proseSkipped = true
   restoreBoundPrefixFromMessages(buildPostFoldMessages(finalResult), { fold: true })
 
   advanceContextEpoch(owner, {
@@ -505,6 +506,7 @@ export async function foldConversation(
       wall,
       fitsUnder,
       selectTail,
+      instructed: customInstructions !== undefined && customInstructions.trim() !== '',
     })
 
     if (overflow?.source === 'provider' && overflow.limitTokens !== undefined) {

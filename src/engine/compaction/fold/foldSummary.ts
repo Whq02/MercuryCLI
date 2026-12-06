@@ -28,6 +28,7 @@ type SummaryNeeds = {
   wall?: number
   fitsUnder: FitsUnder
   selectTail: TailSelector
+  instructed: boolean
 }
 
 export async function summariseForFold({
@@ -44,6 +45,7 @@ export async function summariseForFold({
   wall,
   fitsUnder,
   selectTail,
+  instructed,
 }: SummaryNeeds): Promise<{
   splitRounds: number
   response: AssistantMessage | undefined
@@ -52,7 +54,7 @@ export async function summariseForFold({
   proseSkippedReceipt: string | undefined
 }> {
   const fit = await summariserFitFor(summaryContext, summaryCacheSafeParams, promptText, gauge, preFoldTokenCount)
-  const ladder = newFoldLadder(fit.budgetTokens)
+  const ladder = newFoldLadder(instructed, fit.budgetTokens)
   const requestTokens = estimateRequestGauge(
     messages,
     { digest: '', tokens: 0 },
@@ -127,13 +129,13 @@ export async function summariseForFold({
       summaryContext,
       ladder,
     )
-    rawSummary = validateSummary(response, true)
+    rawSummary = validateSummary(response, true, ladder.instructed)
   } catch (err) {
     if (!foldLadderExhausted(err) || context.abortController.signal.aborted) {
       throw err
     }
     const message = err instanceof Error ? err.message : String(err)
-    proseSkipped = proseSkippedLine(message)
+    proseSkipped = proseSkippedLine(message, ladder.unsectioned)
     proseSkippedReceipt = proseSkippedNote(message)
     response = undefined
     rawSummary = ''

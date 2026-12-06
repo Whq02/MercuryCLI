@@ -1,16 +1,17 @@
 import type { ToolUseContext } from '../../../tools/kit/tool.js'
 import type { AssistantMessage, Message, UserMessage } from '../../message-shapes/message.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
+import { boundSeamContext } from '../../../integrations/event-hooks/contextBound.js'
 import type { CacheSafeParams } from '../../../crew/agents/forkedAgent.js'
 import { createUserMessage, getAssistantMessageText } from '../../messages/messages.js'
 import { PROMPT_TOO_LONG_ERROR_MESSAGE, getPromptTooLongTokenGap } from '../../requests/apiErrorRows.js'
 import { overflowGapTokens, overflowSignalOf } from '../../requests/overflowSignal.js'
 import { groupMessagesByApiRound } from '../groupByApiRound.js'
 import { estimateContextTokens } from '../pruneToolResults.js'
-import { ERROR_MESSAGE_PROMPT_TOO_LONG, PTL_RETRY_LIMIT, NO_SUMMARY_RETRY_LIMIT, ERROR_MESSAGE_NO_SUMMARY, PROSE_SKIPPED_KEY, PART_SUMMARY_MARKER, PART_TEXT_CHUNK_CHARS, PART_TEXT_CHUNK_FLOOR_CHARS } from './foldLimits.js'
+import { ERROR_MESSAGE_PROMPT_TOO_LONG, PTL_RETRY_LIMIT, NO_SUMMARY_RETRY_LIMIT, ERROR_MESSAGE_NO_SUMMARY, PROSE_SKIPPED_KEY, UNSECTIONED_ANSWER_LABEL, UNSECTIONED_ANSWER_CAP_CHARS, PART_SUMMARY_MARKER, PART_TEXT_CHUNK_CHARS, PART_TEXT_CHUNK_FLOOR_CHARS } from './foldLimits.js'
 import { isPtlMarkerMessage, isFoldCapsuleMessage } from './summariserInput.js'
 import { runSummarization } from './summarise.js'
-import { summaryAnswerFault, validateSummary } from './summaryCheck.js'
+import { summaryAnswerFault, unsectionedAnswerOf, validateSummary } from './summaryCheck.js'
 
 function summaryRefused(response: AssistantMessage): boolean {
   const text = getAssistantMessageText(response) ?? ''
@@ -22,10 +23,16 @@ function overflowGapOf(response: AssistantMessage): number | undefined {
   return getPromptTooLongTokenGap(response) ?? (signal !== null ? overflowGapTokens(signal) : undefined)
 }
 
-export type FoldLadder = { noSummaryRetries: number; budgetTokens?: number }
+export type FoldLadder = { noSummaryRetries: number; instructed: boolean; budgetTokens?: number; unsectioned?: string }
 
-export function newFoldLadder(budgetTokens?: number): FoldLadder {
-  return { noSummaryRetries: 0, ...(budgetTokens !== undefined ? { budgetTokens } : {}) }
+export function newFoldLadder(instructed: boolean, budgetTokens?: number): FoldLadder {
+  return { noSummaryRetries: 0, instructed, ...(budgetTokens !== undefined ? { budgetTokens } : {}) }
+}
+
+function faultOn(ladder: FoldLadder, response: AssistantMessage): string | null {
+  const unsectioned = ladder.unsectioned === undefined ? unsectionedAnswerOf(response, ladder.instructed) : null
+  if (unsectioned !== null) ladder.unsectioned = unsectioned
+  return summaryAnswerFault(response, ladder.instructed)
 }
 
 export function foldLadderExhausted(error: unknown): boolean {
@@ -46,8 +53,11 @@ export function proseSkippedNote(cause: string): string {
   return `${PROSE_SKIPPED_KEY}: ${why}.`
 }
 
-export function proseSkippedLine(cause: string): string {
-  return `${proseSkippedNote(cause)} The earlier stretch is preserved in the records below.`
+export function proseSkippedLine(cause: string, unsectioned?: string): string {
+  const note = proseSkippedNote(cause)
+  const line = `${note} The earlier stretch is preserved in the records below.`
+  if (unsectioned === undefined || note.includes(JSON.stringify(unsectioned))) return line
+  return `${line}\n${UNSECTIONED_ANSWER_LABEL}\n${boundSeamContext(unsectioned, 'fold-unsectioned-answer', UNSECTIONED_ANSWER_CAP_CHARS).text}`
 }
 
 export function isPartSummaryMessage(message: Message): boolean {
@@ -98,9 +108,9 @@ async function summarizeTextInParts(
 ): Promise<string | null> {
   const summaries: string[] = []
   for (const chunk of splitTextForFold(text, chunkChars)) {
-    const response = await runSummarization([createUserMessage({ content: chunk })], cacheSafeParams, createUserMessage({ content: promptText }), context, ladder.noSummaryRetries > 0)
-    if (!summaryRefused(response) && summaryAnswerFault(response) === null) {
-      summaries.push(validateSummary(response, false))
+    const response = await runSummarization([createUserMessage({ content: chunk })], cacheSafeParams, createUserMessage({ content: promptText }), context, ladder.noSummaryRetries > 0, ladder.instructed)
+    if (!summaryRefused(response) && faultOn(ladder, response) === null) {
+      summaries.push(validateSummary(response, false, ladder.instructed))
       continue
     }
     if (!summaryRefused(response) && ++ladder.noSummaryRetries > NO_SUMMARY_RETRY_LIMIT) return null
@@ -164,7 +174,7 @@ async function foldHeadIntoCapsule(
       const working = workingOf(head)
       if (working.length > 0) {
         const partResponse = await summarizeWithPtlRetry(working, cacheSafeParams, promptText, context, ladder)
-        const capsule = partCapsule(validateSummary(partResponse, false))
+        const capsule = partCapsule(validateSummary(partResponse, false, ladder.instructed))
         return [...head.filter(isFoldCapsuleMessage), capsule, ...groups.slice(dropCount).flat()]
       }
     }
@@ -177,7 +187,7 @@ export async function summarizeWithPtlRetry(
   cacheSafeParams: CacheSafeParams,
   promptText: string,
   context: ToolUseContext,
-  ladder: FoldLadder = newFoldLadder(),
+  ladder: FoldLadder,
 ): Promise<AssistantMessage> {
   let messages = initialMessages
   let before = estimateContextTokens(messages)
@@ -187,7 +197,7 @@ export async function summarizeWithPtlRetry(
   for (let attempt = 0; attempt <= bound; attempt++) {
     if (attempt > 0) context.onFoldProgress?.({ type: 'retry', attempt: attempt + 1 })
     const promptMessage = createUserMessage({ content: promptText })
-    const response = await runSummarization(messages, cacheSafeParams, promptMessage, context, ladder.noSummaryRetries > 0)
+    const response = await runSummarization(messages, cacheSafeParams, promptMessage, context, ladder.noSummaryRetries > 0, ladder.instructed)
     let folded: Message[] | null
     if (summaryRefused(response)) {
       fault = null
@@ -195,7 +205,7 @@ export async function summarizeWithPtlRetry(
       if (attempt === bound) break
       folded = await foldHeadIntoCapsule(messages, lastGap, cacheSafeParams, promptText, context, ladder)
     } else {
-      fault = summaryAnswerFault(response)
+      fault = faultOn(ladder, response)
       if (fault === null) return response
       if (ladder.noSummaryRetries >= NO_SUMMARY_RETRY_LIMIT || attempt === bound) break
       ladder.noSummaryRetries++

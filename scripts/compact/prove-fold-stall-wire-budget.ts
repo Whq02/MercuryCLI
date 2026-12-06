@@ -43,7 +43,7 @@ guard.unref?.()
 
 const sse = (obj: unknown): string => `data: ${JSON.stringify(obj)}\n\n`
 const evt = (name: string, obj: unknown): string => `event: ${name}\n${sse(obj)}`
-const SUMMARY_TEXT = 'Fixture summary: the lane worked through the modules, the suite ran green, and the changelog entry is the next step.'
+const SUMMARY_TEXT = 'Where Work Stands: Fixture summary: the lane worked through the modules, the suite ran green, and the changelog entry is the next step.'
 const SILENCE_MS = 4_000
 const FLAT_STALL_MS = 120_000
 const SHORT_FLOOR_MS = 1_000

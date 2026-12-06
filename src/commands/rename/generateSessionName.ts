@@ -35,6 +35,7 @@ export async function generateSessionName(
         },
       },
       signal,
+      label: true,
       options: {
         querySource: 'rename_generate_name',
         isNonInteractiveSession: true,

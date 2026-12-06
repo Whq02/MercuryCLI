@@ -64,7 +64,7 @@ function stretch(rounds: number, label: string, askChars = 0, resultChars = 24_0
   return rows
 }
 const asksOf = (rows: readonly Message[]): string[] => rows.flatMap(row => row.type === 'user' && typeof row.message.content === 'string' && / ask \d\d: /.test(row.message.content) ? [row.message.content] : [])
-const api = await startFixtureApi(Array.from({ length: 16 }, () => ({ kind: 'text' as const, text: 'The notes were read one by one; the open asks are listed and the work stands at the last note read.' })))
+const api = await startFixtureApi(Array.from({ length: 16 }, () => ({ kind: 'text' as const, text: 'Where Work Stands: The notes were read one by one; the open asks are listed and the work stands at the last note read.' })))
 process.env.ANTHROPIC_BASE_URL = api.url
 const owner = makeOwnerKey({ workspace: process.cwd(), sessionId: 'fold-hands-on-proof', lane: 'main' })
 const context = () => ({

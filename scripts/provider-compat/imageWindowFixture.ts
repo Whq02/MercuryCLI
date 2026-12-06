@@ -10,7 +10,7 @@ export async function imageWindowFixture() {
   process.env.MERCURY_CREDENTIAL_STORE = 'file'
   process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
   for (const name of ['MERCURY_HOME', 'MERCURY_LOCAL_BASE_URL', 'MERCURY_LOCAL_API_KEY', 'MERCURY_SCRIPTED_STREAM']) delete process.env[name]
-  const state = { window: 8500, vision: true, reply: '<summary>The page has nine screenshot artifacts. Continue from the latest capture; all source edits and file paths remain in the transcript.</summary>' }
+  const state = { window: 8500, vision: true, reply: '<summary>Where Work Stands: The page has nine screenshot artifacts. Continue from the latest capture; all source edits and file paths remain in the transcript.</summary>' }
   const requests: Array<Record<string, any>> = []
   const model = 'local/vision-fixture'
   process.env.MERCURY_MODEL = model

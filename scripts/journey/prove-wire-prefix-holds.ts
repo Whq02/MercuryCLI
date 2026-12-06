@@ -35,7 +35,7 @@ const OTHER_MODEL = 'claude-opus-5'
 const TOOL_SEARCH = 'ToolSearch'
 const FORBIDDEN_HEAD_WORDS = ['<available-deferred-tools>', '</available-deferred-tools>']
 const BASH = 'Bash'
-const SUMMARY_TEXT = 'Summary of the session so far: five fixture turns — two tool lookups, one shell command, one plain turn — nothing left open.'
+const SUMMARY_TEXT = 'Where Work Stands: Summary of the session so far: five fixture turns — two tool lookups, one shell command, one plain turn — nothing left open.'
 const PREFERRED_LOOKUPS = ['WebFetch', 'NotebookEdit', 'WebSearch', 'Monitor', 'StructureTool']
 
 

@@ -2,7 +2,7 @@
 process.env.MERCURY_DESKTOP_DRIVER = 'none'
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, symlinkSync, mkdirSync } from 'fs'
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, symlinkSync, mkdirSync, writeFileSync } from 'fs'
 import { spawnSync } from 'child_process'
 import { tmpdir } from 'os'
 import { join, resolve } from 'path'
@@ -52,14 +52,23 @@ section('(A) no rg + no opt-in → the build FAILS with a remedy, no manifest')
   check('no manifest.json lands (absence = do-not-ship)', !existsSync(join(out, 'manifest.json')), buildGateHint)
 }
 
-section('(B) no rg + MERCURY_BUILD_ALLOW_NO_RG=1 → loud degraded build, honest manifest')
+section('(B) no rg + MERCURY_BUILD_ALLOW_NO_RG=1 → loud degraded build, honest manifest; a bundle the tree no longer makes leaves the out-folder')
 {
   const out = mkdtempSync(join(tmpdir(), 'build-norg-allow-'))
+  const sweepHint = 'fix the sweep in build.ts after the splash pair is copied: it removes a top-level .mjs no BUNDLE_FILES entry (scripts/build/bundleEntries.ts) or SPLASH_PAIR names, and touches nothing else'
+  writeFileSync(join(out, 'tensorfold-adapter.mjs'), 'stale\n')
+  writeFileSync(join(out, 'local-engine.mjs'), 'stale\n')
+  writeFileSync(join(out, 'notes.txt'), 'kept\n')
+  mkdirSync(join(out, 'vendor', 'kept'), { recursive: true })
+  writeFileSync(join(out, 'vendor', 'kept', 'keep.mjs'), 'kept\n')
   const r = runBuild(out, { MERCURY_BUILD_NO_VENDOR_RG: '1', MERCURY_BUILD_ALLOW_NO_RG: '1' })
   const all = (r.stdout ?? '') + (r.stderr ?? '')
   check('exit code is zero', r.status === 0, `${all.slice(-300)} — ${buildGateHint}`)
   check('prints the DEGRADED BUILD warning', all.includes('DEGRADED BUILD'), buildGateHint)
   check('bundle lands', existsSync(join(out, 'mercury.mjs')), buildGateHint)
+  check('a stray top-level bundle planted before the build is gone after it', !existsSync(join(out, 'tensorfold-adapter.mjs')), sweepHint)
+  check('every bundle the list names and the splash pair are kept', ['mercury.mjs', 'local-engine.mjs', 'crew-board.mjs', 'shell-parent-guard.mjs', 'verify-artifact.mjs', 'splash.mjs', 'splash-core.mjs'].every(name => existsSync(join(out, name))) && readFileSync(join(out, 'local-engine.mjs'), 'utf8') !== 'stale\n', sweepHint)
+  check('a file that is not a bundle and a bundle under vendor/ are left as they were', readFileSync(join(out, 'notes.txt'), 'utf8') === 'kept\n' && readFileSync(join(out, 'vendor', 'kept', 'keep.mjs'), 'utf8') === 'kept\n', sweepHint)
   const mp = join(out, 'manifest.json')
   check('manifest.json lands', existsSync(mp), buildGateHint)
   if (existsSync(mp)) {

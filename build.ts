@@ -3,7 +3,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSy
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
-import { BUNDLE_ENTRIES } from './scripts/build/bundleEntries.ts';
+import { BUNDLE_ENTRIES, BUNDLE_FILES } from './scripts/build/bundleEntries.ts';
 
 const ROOT = import.meta.dir;
 const SRC = resolve(ROOT, 'src');
@@ -129,7 +129,7 @@ try {
 const boardResult = await Bun.build({
   entrypoints: [resolve(ROOT, BUNDLE_ENTRIES.board)],
   outdir: OUT,
-  naming: 'crew-board.mjs',
+  naming: BUNDLE_FILES.board,
   target: 'node',
   format: 'esm',
   minify: process.env.MERCURY_BUILD_MINIFY === 'oracle' ? { whitespace: true, syntax: true, identifiers: false } : true,
@@ -139,7 +139,7 @@ if (!boardResult.success) throw new Error(`Crew board build failed: ${boardResul
 const guardResult = await Bun.build({
   entrypoints: [resolve(ROOT, BUNDLE_ENTRIES.guard)],
   outdir: OUT,
-  naming: 'shell-parent-guard.mjs',
+  naming: BUNDLE_FILES.guard,
   target: 'node',
   format: 'esm',
   minify: process.env.MERCURY_BUILD_MINIFY === 'oracle' ? { whitespace: true, syntax: true, identifiers: false } : true,
@@ -149,7 +149,7 @@ if (!guardResult.success) throw new Error(`Shell parent guard build failed: ${gu
 const engineResult = await Bun.build({
   entrypoints: [resolve(ROOT, BUNDLE_ENTRIES.engine)],
   outdir: OUT,
-  naming: 'local-engine.mjs',
+  naming: BUNDLE_FILES.engine,
   target: 'node',
   format: 'esm',
   minify: process.env.MERCURY_BUILD_MINIFY === 'oracle' ? { whitespace: true, syntax: true, identifiers: false } : true,
@@ -164,7 +164,7 @@ if (!engineResult.success) throw new Error(`Local engine build failed: ${engineR
 const result = await Bun.build({
   entrypoints: [resolve(ROOT, BUNDLE_ENTRIES.cli)],
   outdir: OUT,
-  naming: 'mercury.mjs',
+  naming: BUNDLE_FILES.cli,
   target: 'node',
   format: 'esm',
   sourcemap: 'none',
@@ -1160,7 +1160,7 @@ const documentLibraries = await vendorDocumentLibraries(ROOT, OUT);
   const verifier = await Bun.build({
     entrypoints: [resolve(ROOT, BUNDLE_ENTRIES.verifier)],
     outdir: OUT,
-    naming: 'verify-artifact.mjs',
+    naming: BUNDLE_FILES.verifier,
     target: 'node',
     format: 'esm',
     sourcemap: 'none',
@@ -1206,6 +1206,13 @@ for (const member of SPLASH_PAIR) {
     process.exit(1);
   }
   copyFileSync(member.src, resolve(OUT, member.name));
+}
+
+{
+  const written = new Set<string>([...Object.values(BUNDLE_FILES), ...SPLASH_PAIR.map((member) => member.name)]);
+  for (const entry of readdirSync(OUT, { withFileTypes: true })) {
+    if (entry.isFile() && entry.name.endsWith('.mjs') && !written.has(entry.name)) rmSync(resolve(OUT, entry.name), { force: true });
+  }
 }
 
 {

@@ -65,7 +65,7 @@ function work(rounds: number, resultChars: number, label: string): Message[] {
 }
 const settled = (turns: number, label: string): Message[] => Array.from({ length: turns }, (_, at) => [typed(`${label} ask ${at}: tidy module ${at}`), said(`${label} reply ${at}: module ${at} is tidy. ${'its checks pass and the notes are filed. '.repeat(60)}`)]).flat()
 
-const api = await startFixtureApi(Array.from({ length: 24 }, () => ({ kind: 'text' as const, text: 'The modules were tidied and the notes read; the work stands at the last note read.' })))
+const api = await startFixtureApi(Array.from({ length: 24 }, () => ({ kind: 'text' as const, text: 'Where Work Stands: The modules were tidied and the notes read; the work stands at the last note read.' })))
 process.env.ANTHROPIC_BASE_URL = api.url
 const owner = makeOwnerKey({ workspace: process.cwd(), sessionId: 'fold-carries-turn-ask-proof', lane: 'main' })
 const context = () => ({
@@ -235,7 +235,7 @@ try {
     })
     const replies: ScriptedTurn[] = [
       ...notes.slice(0, 7).map((file, at): ScriptedTurn => ({ kind: 'tool_use', name: 'Read', input: { file_path: file }, usage: { input_tokens: 10_000 + 6_000 * (at + 1), output_tokens: 50 } })),
-      { kind: 'text', text: '<summary>RUN-SUMMARY: the first notes were read; they name the lead and two seats.</summary>', whenBody: FOLD_ASK },
+      { kind: 'text', text: '<summary>Where Work Stands: RUN-SUMMARY: the first notes were read; they name the lead and two seats.</summary>', whenBody: FOLD_ASK },
       ...notes.slice(7).map((file): ScriptedTurn => ({ kind: 'tool_use', name: 'Read', input: { file_path: file } })),
       { kind: 'text', text: 'RUN-DONE: the nine notes name the lead and two seats.' },
     ]

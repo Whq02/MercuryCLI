@@ -364,7 +364,7 @@ section('P1 the prune rung, then the automatic compaction — the summariser\'s 
 {
   fixture.script([
     { error: { status: 400, body: OVERFLOW_SMALL_GAP } },
-    { text: 'SUMMARY: the notes files were read; the station keeps its notes tidy and its checks green; the operator asks what to keep.' },
+    { text: 'Where Work Stands: SUMMARY: the notes files were read; the station keeps its notes tidy and its checks green; the operator asks what to keep.' },
     { text: 'the recovered answer', usage: { input: 700, output: 12 } },
   ])
   const priorReplacements = (ctxA.contentReplacementState as { replacements: Map<string, string> }).replacements
@@ -405,8 +405,8 @@ section('P2 the summariser itself overflows — the truncated retry answers ever
   fixture.script([
     { error: { status: 400, body: OVERFLOW_SMALL_GAP } },
     { error: { status: 400, body: OVERFLOW_SMALL_GAP } },
-    { text: 'PART SUMMARY: the first notes files were read.' },
-    { text: 'SUMMARY after the fold in parts: the later notes files were read.' },
+    { text: 'Where Work Stands: PART SUMMARY: the first notes files were read.' },
+    { text: 'Where Work Stands: SUMMARY after the fold in parts: the later notes files were read.' },
     { text: 'the recovered answer after a compaction in parts', usage: { input: 700, output: 12 } },
   ])
   const r = await drive(ctxB, [...historyB, createUserMessage({ content: SECOND_ASK })])
@@ -442,7 +442,7 @@ section('P3 with the provider\'s own input rule armed, the whole run goes throug
   const historyC = transcriptAfter(seedC, a)
   fixture.script([
     { error: { status: 400, body: OVERFLOW_SMALL_GAP } },
-    { text: 'SUMMARY under the rule: the notes files were read.' },
+    { text: 'Where Work Stands: SUMMARY under the rule: the notes files were read.' },
     { text: 'the recovered answer under the rule', usage: { input: 700, output: 12 } },
   ])
   const r = await drive(ctxC, [...historyC, createUserMessage({ content: SECOND_ASK })])

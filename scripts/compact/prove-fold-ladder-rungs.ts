@@ -1,8 +1,9 @@
 #!/usr/bin/env bun
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
+import { mock } from 'bun:test'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 
 delete process.env.NODE_ENV
@@ -102,8 +103,19 @@ const { requestGaugeDigest } = await import('../../src/engine/run/requestGauge.t
 const { createUserMessage } = await import('../../src/engine/messages/messages.ts')
 const { getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool.ts')
 const { FileStateCache, READ_FILE_STATE_CACHE_SIZE } = await import('../../src/platform/files/fileStateCache.ts')
+let hookInstructions: string | null = null
+const fire = await import('../../src/integrations/event-hooks/fire.ts')
+const realFireHooks = fire.fireHooks
+mock.module('../../src/integrations/event-hooks/fire.ts', () => ({
+  ...fire,
+  fireHooks: async (...args: Parameters<typeof realFireHooks>) => {
+    const result = await realFireHooks(...args)
+    return hookInstructions !== null && args[0] === 'compaction.before' ? { ...result, answer: { ...result.answer, instructions: hookInstructions } } : result
+  },
+}))
 const compactModule = await import('../../src/engine/compaction/foldConversation.ts')
 const { foldConversation, partialFoldConversation, buildPostFoldMessages, PROSE_SKIPPED_KEY, ERROR_MESSAGE_NO_SUMMARY, summaryAnswerFault, FOLD_WINDOW_REFUSAL_KEY } = compactModule
+const faultOf = (response: Parameters<typeof summaryAnswerFault>[0]): string | null => summaryAnswerFault(response, false)
 const { refreshLocalDiscovery } = await import('../../src/models/roads/local/localDiscovery.ts')
 const { localRecordFor } = await import('../../src/models/roads/local/localCatalogue.ts')
 const windowModule = await import('../../src/models/roads/local/localWindow.ts')
@@ -166,12 +178,12 @@ function makeContext(model: string, messages: Message[]): Record<string, unknown
   }
 }
 type Drive = { landed: boolean; error?: string; pre?: number; post?: number; kept?: number; notes?: string[]; summaryText?: string; result?: Awaited<ReturnType<typeof foldConversation>>; ms: number }
-async function fold(model: string, messages: Message[], road: 'auto' | 'manual' = 'manual'): Promise<Drive> {
+async function fold(model: string, messages: Message[], road: 'auto' | 'manual' = 'manual', typed?: string): Promise<Drive> {
   const context = makeContext(model, messages)
   const cache = { systemPrompt: ['fixture system prompt'], userContext: {}, systemContext: {}, toolUseContext: context, forkContextMessages: messages } as never
   const started = Date.now()
   try {
-    const result = await foldConversation(messages, context as never, cache, road === 'auto', undefined, road === 'auto', { isRefold: false, turnsSincePreviousFold: -1, autoFoldThreshold: getAutoFoldThreshold(model) }, undefined, model)
+    const result = await foldConversation(messages, context as never, cache, road === 'auto', typed, road === 'auto', { isRefold: false, turnsSincePreviousFold: -1, autoFoldThreshold: getAutoFoldThreshold(model) }, undefined, model)
     const summary = result.summaryMessages[0]
     return { landed: true, pre: result.preFoldTokenCount, post: result.truePostFoldTokenCount, kept: result.messagesToKeep?.length ?? 0, notes: result.notes, summaryText: summary !== undefined && typeof summary.message.content === 'string' ? summary.message.content : '', result, ms: Date.now() - started }
   } catch (error) {
@@ -179,6 +191,10 @@ async function fold(model: string, messages: Message[], road: 'auto' | 'manual' 
   }
 }
 const SUMMARY: Turn = { text: '<summary>1. Operator Intent: read the sources and write the memo.\n8. Where Work Stands: the sources are read.\n10. Agents in flight: none.</summary>', usage: { input: 1000, output: 60 } }
+const PLAIN_SUMMARY = 'The parser now supports quoted commas and escaped quotes, and fourteen checks pass on the tip. The operator asked for case-insensitive deduplication next. The command-line check comes after it, then the notes for the release.'
+const NOT_A_SUMMARY_FIX = "summaryAnswerFault in src/engine/compaction/fold/summaryCheck.ts must call an answer a fault when it holds none of SUMMARY_SECTION_TITLES and has fewer words than the headings summarySkeleton gives (src/engine/compaction/summariserPrompt.ts), and pass every answer that holds a title or has as many words"
+const NOT_SUMMARIES = ['f07: 260162\nNow reading f08.txt:', 'f08: 268081\nNow reading f10.txt:', 'The operator has stopped me. The operator said to stop.', 'f10.txt - last line: 0110 keel pier storm shoal net harbour anchor deck chart dawn beacon\nLet me continue reading f11.txt:']
+const wordsOf = (text: string): number => Array.from(new Intl.Segmenter(undefined, { granularity: 'word' }).segment(text)).filter(segment => segment.isWordLike).length
 const thinkingLevelOf = (request: Captured): string => String(((request.body.generationConfig as { thinkingConfig?: { thinkingLevel?: string } } | undefined)?.thinkingConfig?.thinkingLevel) ?? 'none')
 const keepsGenerationSettings = (requests: Captured[]): boolean => requests.length > 0 && thinkingLevelOf(requests[0]!) === 'HIGH' && requests.every(request => JSON.stringify(request.body.generationConfig) === JSON.stringify(requests[0]!.body.generationConfig))
 
@@ -286,12 +302,12 @@ section('R6 the floor names its cause: the partial fold (no rung 3) and the answ
   record(`the partial fold's error: ${error}`)
   check('the partial road still refuses, and the sentence names the cause (red on the base: the generic "Failed to generate a conversation summary.")', error === `${ERROR_MESSAGE_NO_SUMMARY}: the answer had no text (stop reason end_turn; 0 thinking blocks, 0 tool calls)`, error)
   const row = (content: unknown[], stop: string | null): AssistantMessage => assistantRow(GEMINI, 'msg_x', content, { input: 10, output: 5 }, stop as string)
-  check('a max_tokens answer names the output limit', (summaryAnswerFault(row([{ type: 'text', text: 'partial' }], 'max_tokens')) ?? '').startsWith('the answer hit its output limit before a summary (stop reason max_tokens; 7 characters of text, 0 thinking blocks)'), summaryAnswerFault(row([{ type: 'text', text: 'partial' }], 'max_tokens')) ?? 'null')
-  check('a thinking-only answer names the thinking blocks', summaryAnswerFault(row([{ type: 'thinking', thinking: 'hmm', signature: 's' }], 'end_turn')) === 'the answer had no text (stop reason end_turn; 1 thinking block, 0 tool calls)', summaryAnswerFault(row([{ type: 'thinking', thinking: 'hmm', signature: 's' }], 'end_turn')) ?? 'null')
-  check('the headings alone are named as such', summaryAnswerFault(row([{ type: 'text', text: '1. Operator Intent:\n2. Technical Ground:' }], 'end_turn')) === "the answer carried the summary's headings and nothing under them")
-  check('a refusal in prose is quoted', (summaryAnswerFault(row([{ type: 'text', text: 'I cannot summarize this conversation.' }], 'end_turn')) ?? '').startsWith('the answer refused in prose: "I cannot summarize'))
-  check('a summary is no fault', summaryAnswerFault(row([{ type: 'text', text: 'The parser supports quoted commas; 14 checks pass. Next: the CLI check.' }], 'end_turn')) === null)
-  check('an unsettled answer (no stop reason) is the incomplete road, not a fault', summaryAnswerFault(row([{ type: 'text', text: '' }], null)) === null)
+  check('a max_tokens answer names the output limit', (faultOf(row([{ type: 'text', text: 'partial' }], 'max_tokens')) ?? '').startsWith('the answer hit its output limit before a summary (stop reason max_tokens; 7 characters of text, 0 thinking blocks)'), faultOf(row([{ type: 'text', text: 'partial' }], 'max_tokens')) ?? 'null')
+  check('a thinking-only answer names the thinking blocks', faultOf(row([{ type: 'thinking', thinking: 'hmm', signature: 's' }], 'end_turn')) === 'the answer had no text (stop reason end_turn; 1 thinking block, 0 tool calls)', faultOf(row([{ type: 'thinking', thinking: 'hmm', signature: 's' }], 'end_turn')) ?? 'null')
+  check('the headings alone are named as such', faultOf(row([{ type: 'text', text: '1. Operator Intent:\n2. Technical Ground:' }], 'end_turn')) === "the answer carried the summary's headings and nothing under them")
+  check('a refusal in prose is quoted', (faultOf(row([{ type: 'text', text: 'I cannot summarize this conversation.' }], 'end_turn')) ?? '').startsWith('the answer refused in prose: "I cannot summarize'))
+  check('a summary in plain prose, with as many words as the nine headings, is no fault', faultOf(row([{ type: 'text', text: PLAIN_SUMMARY }], 'end_turn')) === null, `${faultOf(row([{ type: 'text', text: PLAIN_SUMMARY }], 'end_turn')) ?? 'null'}; ${NOT_A_SUMMARY_FIX}`)
+  check('an unsettled answer (no stop reason) is the incomplete road, not a fault', faultOf(row([{ type: 'text', text: '' }], null)) === null)
 }
 
 section('R7 (a) under the budget nothing is shaped: the summariser reads the whole conversation as the session sent it, every result whole, the newest round included')
@@ -331,11 +347,11 @@ section('R8 a provider that ends the response under its own policy is rung 2, th
   record(`chat dialect content_filter once: ${filtered.landed ? 'LANDED' : `FAILED (${filtered.error})`} after ${requests.length} request(s) on the ${requests.map(r => r.dialect).join(', ')} wire`)
   check('a chat-dialect content_filter finish is rung 2 too: the fold lands with the model\'s prose, the provider\'s note never installed as the summary', filtered.landed && requests.length === 3 && (filtered.summaryText ?? '').includes('Where Work Stands') && !(filtered.summaryText ?? '').includes('the provider ended this response') && !(filtered.summaryText ?? '').includes(PROSE_SKIPPED_KEY), filtered.error ?? `${requests.length} · ${(filtered.summaryText ?? '').slice(0, 200)}`)
   const note = assistantRow(CHAT, 'msg_note', [{ type: 'text', text: '[zai] the provider ended this response under its content filter — the turn is incomplete by provider policy, not finished.' }], { input: 10, output: 5 }, 'end_turn')
-  check('the classifier names a provider-termination note as a fault, not a summary', (summaryAnswerFault(note) ?? '').startsWith('the provider ended the response before a summary: "[zai] the provider ended this response under its content filter'), summaryAnswerFault(note) ?? 'null')
+  check('the classifier names a provider-termination note as a fault, not a summary', (faultOf(note) ?? '').startsWith('the provider ended the response before a summary: "[zai] the provider ended this response under its content filter'), faultOf(note) ?? 'null')
   const faultRow = { ...assistantRow(GEMINI, 'msg_fault', [{ type: 'text', text: 'API Error: Gemini stream fault (finish:SAFETY) — Gemini ended the response: SAFETY' }], { input: 10, output: 5 }, 'end_turn'), isApiErrorMessage: true, errorDetails: 'finish:SAFETY' } as unknown as AssistantMessage
-  check('…and a provider-termination fault row (errorDetails finish:SAFETY) as a fault naming the finish reason', summaryAnswerFault(faultRow) === 'the provider ended the response before a summary (finish reason SAFETY)', summaryAnswerFault(faultRow) ?? 'null')
+  check('…and a provider-termination fault row (errorDetails finish:SAFETY) as a fault naming the finish reason', faultOf(faultRow) === 'the provider ended the response before a summary (finish reason SAFETY)', faultOf(faultRow) ?? 'null')
   const otherFault = { ...assistantRow(GEMINI, 'msg_other', [{ type: 'text', text: 'API Error: 500 upstream' }], { input: 10, output: 5 }, 'end_turn'), isApiErrorMessage: true, errorDetails: 'http:500' } as unknown as AssistantMessage
-  check('every other error row keeps its typed road (no fault classification)', summaryAnswerFault(otherFault) === null, summaryAnswerFault(otherFault) ?? 'null')
+  check('every other error row keeps its typed road (no fault classification)', faultOf(otherFault) === null, faultOf(otherFault) ?? 'null')
 }
 
 section('R9 the text road is bounded by the same ladder: one round larger than a 32,768 window on a model that answers nothing makes a handful of requests, then rung 3 — and the epoch ledger records the skipped prose as the cause')
@@ -367,6 +383,101 @@ section('R9 the text road is bounded by the same ladder: one round larger than a
   check('the text road made at most 1 + 2 + 1 requests — the chunk halving stops where the ladder\'s retries stop (red on 41304f7c53: the halving walked 40k → 2k chars, six requests and more, before the final request)', localHits.length <= 4, String(localHits.length))
   const epoch = getContextEpoch(ownerFromToolUseContext(context as never))
   check('the epoch ledger records the skipped prose as the degraded capsule\'s reason, the receipt\'s own sentence (red on 41304f7c53: "semantic summary under 200 chars")', epoch.capsule.state === 'degraded' && notes.length === 1 && epoch.capsule.reason === notes[0] && epoch.degraded.at(-1) === `epoch ${epoch.epoch}: ${notes[0]}`, JSON.stringify({ capsule: epoch.capsule, notes, last: epoch.degraded.at(-1) }))
+}
+
+section('R10 an answer that is not a summary is a fault, never stored as one: the four answers the 2B gave on a 32,768 window (two on the Air, one on 1.1.4, one on Windows)')
+{
+  const row = (text: string): AssistantMessage => assistantRow(GEMINI, 'msg_n', [{ type: 'text', text }], { input: 10, output: 5 }, 'end_turn')
+  for (const answer of NOT_SUMMARIES) {
+    const fault = faultOf(row(answer))
+    check(`${JSON.stringify(answer)} is named as carrying none of the summary's sections, quoted to 120 characters`, fault === `the answer carried none of the summary's sections: ${JSON.stringify(answer.slice(0, 120))}`, `${fault ?? 'null'}; ${NOT_A_SUMMARY_FIX}`)
+  }
+  const messages = conversation({ rounds: 6, resultChars: 4_000, model: GEMINI, lastUsage: { input: 9_000, output: 300 } })
+  let before = fixture.captured.length
+  fixture.script(() => ({ text: NOT_SUMMARIES[0]! }))
+  const stuck = await fold(GEMINI, messages, 'auto')
+  let requests = fixture.captured.slice(before)
+  const line = `${PROSE_SKIPPED_KEY}: the answer carried none of the summary's sections: ${JSON.stringify(NOT_SUMMARIES[0])}.`
+  record(`${stuck.landed ? 'LANDED' : `FAILED (${stuck.error})`} after ${requests.length} request(s)`)
+  check('a model that answers with its next step whatever it is sent: the ladder retries twice and no more, then the fold lands with its prose skipped and says why', stuck.landed && requests.length >= 3 && requests.length <= 4 && (stuck.summaryText ?? '').includes(line) && (stuck.notes ?? []).some(note => note.startsWith(line)), `${requests.length} request(s) · ${(stuck.summaryText ?? stuck.error ?? '').slice(0, 300)}; ${NOT_A_SUMMARY_FIX}; the retries are summarizeWithPtlRetry and the line is proseSkippedLine in src/engine/compaction/fold/ladder.ts`)
+  before = fixture.captured.length
+  fixture.script([{ text: NOT_SUMMARIES[2]! }, SUMMARY, SUMMARY, SUMMARY])
+  const once = await fold(GEMINI, messages, 'auto')
+  requests = fixture.captured.slice(before)
+  check('one such answer and then a summary: the retry answers and the fold carries the model\'s prose, nothing skipped', once.landed && requests.length === 3 && (once.summaryText ?? '').includes('Where Work Stands') && !(once.summaryText ?? '').includes(PROSE_SKIPPED_KEY) && !(once.summaryText ?? '').includes(NOT_SUMMARIES[2]!), `${requests.length} request(s) · ${(once.summaryText ?? once.error ?? '').slice(0, 300)}; ${NOT_A_SUMMARY_FIX}`)
+  const nine = ['Operator Intent', 'Technical Ground', 'Files and Code Touched', 'Corrections in Force', 'Problems Worked', 'Open Work', 'Where Work Stands', 'Next Move', 'Agents in flight']
+  const shapes: Array<[string, string]> = [
+    ['the nine numbered sections', nine.map((title, at) => `${at + 1}. ${title}:\n   - none`).join('\n')],
+    ['each heading on a line of its own with its content under it', nine.map(title => `${title}\nnone`).join('\n\n')],
+    ['one heading with its content on the same line', 'Open Work: read f09.txt to f12.txt.'],
+    ['one heading in bold with two words under it', '**Where Work Stands**\nf08 read'],
+    ['a prefix summary\'s own section', 'Delivered This Stretch: f01 to f06 read.'],
+    ['plain prose with as many words as the nine headings', PLAIN_SUMMARY],
+  ]
+  for (const [shape, text] of shapes) check(`no fault: ${shape}`, faultOf(row(text)) === null && faultOf(row(`<summary>\n${text}\n</summary>`)) === null, `${faultOf(row(text)) ?? 'null'}; ${NOT_A_SUMMARY_FIX}`)
+  const { summarySkeleton } = await import('../../src/engine/compaction/summariserPrompt.ts')
+  const headings = wordsOf(summarySkeleton())
+  const plain = (words: number): string => Array.from({ length: words }, () => 'ledger').join(' ')
+  record(`the nine headings hold ${headings} words; the longest of the four answers holds ${Math.max(...NOT_SUMMARIES.map(wordsOf))}`)
+  check('the line between the two is the headings\' own word count: one word fewer with no title is a fault, as many is none', headings > Math.max(...NOT_SUMMARIES.map(wordsOf)) && faultOf(row(plain(headings - 1))) !== null && faultOf(row(plain(headings))) === null, `${headings} words in the headings; ${faultOf(row(plain(headings))) ?? 'null'}; ${NOT_A_SUMMARY_FIX}`)
+  const limits = (await import('../../src/engine/compaction/fold/foldLimits.ts')) as { UNSECTIONED_ANSWER_LABEL?: string; UNSECTIONED_ANSWER_CAP_CHARS?: number }
+  const LABEL = limits.UNSECTIONED_ANSWER_LABEL ?? '(no label: UNSECTIONED_ANSWER_LABEL is not exported)'
+  const CAP = limits.UNSECTIONED_ANSWER_CAP_CHARS ?? 0
+  const WHOLE_FIX = "where a fold lands with its prose skipped, the first answer that carried none of the summary's sections must ride whole in the summary text: the ladder keeps it (FoldLadder in src/engine/compaction/fold/ladder.ts) and proseSkippedLine writes it under UNSECTIONED_ANSWER_LABEL unless the line's own quote already holds it whole; past UNSECTIONED_ANSWER_CAP_CHARS (src/engine/compaction/fold/foldLimits.ts) it keeps the head and the tail and saves the whole, through boundSeamContext (src/integrations/event-hooks/contextBound.ts); the receipt's note keeps its 120-character quote"
+  const FIVE_NOTES = ['f01.txt read. Last line: 212648', 'f02.txt read. Last line: 220567', 'f03.txt read. Last line: 228486', 'f04.txt read. Last line: 236405', 'f05.txt read. Last line: 244324'].join('\n')
+  const answering = async (answer: (request: number) => string): Promise<{ run: Drive; requests: number }> => {
+    const from = fixture.captured.length
+    let request = 0
+    fixture.script(() => ({ text: answer(request++) }))
+    const run = await fold(GEMINI, messages, 'auto')
+    return { run, requests: fixture.captured.length - from }
+  }
+  const textOf = (drive: { run: Drive }): string => drive.run.summaryText ?? drive.run.error ?? ''
+  check(`the Air's five lines of notes (${wordsOf(FIVE_NOTES)} words, no title) are a fault by the rule, quoted to 120 characters`, wordsOf(FIVE_NOTES) < headings && faultOf(row(FIVE_NOTES)) === `the answer carried none of the summary's sections: ${JSON.stringify(FIVE_NOTES.slice(0, 120))}`, `${faultOf(row(FIVE_NOTES)) ?? 'null'}; ${NOT_A_SUMMARY_FIX}`)
+  const notes = await answering(() => FIVE_NOTES)
+  const cutLine = `${PROSE_SKIPPED_KEY}: the answer carried none of the summary's sections: ${JSON.stringify(FIVE_NOTES.slice(0, 120))}.`
+  check('a model that gives those notes every time: the fold lands with its prose skipped, and its summary text holds all five lines under a label that says what they are', notes.run.landed && notes.requests >= 3 && textOf(notes).includes(cutLine) && textOf(notes).includes(`${LABEL}\n${FIVE_NOTES}`), `${notes.requests} request(s) · ${textOf(notes).slice(0, 500)}; ${WHOLE_FIX}`)
+  check('…and the receipt\'s note is as it was: the cause with its 120-character quote, not the whole answer', (notes.run.notes ?? []).length === 1 && (notes.run.notes ?? [])[0] === cutLine && !(notes.run.notes ?? []).join('').includes('f05.txt'), `${JSON.stringify(notes.run.notes)}; ${WHOLE_FIX}`)
+  const firstThenStep = await answering(request => (request === 0 ? FIVE_NOTES : NOT_SUMMARIES[0]!))
+  check('the notes on the whole input, then a next step on the retries: the line names the last answer and the summary text carries the first, whole', firstThenStep.run.landed && textOf(firstThenStep).includes(`${PROSE_SKIPPED_KEY}: the answer carried none of the summary's sections: ${JSON.stringify(NOT_SUMMARIES[0])}.`) && textOf(firstThenStep).includes(`${LABEL}\n${FIVE_NOTES}`), `${firstThenStep.requests} request(s) · ${textOf(firstThenStep).slice(0, 500)}; ${WHOLE_FIX}`)
+  const firstThenNothing = await answering(request => (request === 0 ? FIVE_NOTES : ''))
+  check('the notes, then answers with no text: the line names the empty answer and the notes still ride whole', firstThenNothing.run.landed && textOf(firstThenNothing).includes(`${PROSE_SKIPPED_KEY}: the answer had no text`) && textOf(firstThenNothing).includes(`${LABEL}\n${FIVE_NOTES}`), `${firstThenNothing.requests} request(s) · ${textOf(firstThenNothing).slice(0, 500)}; ${WHOLE_FIX}`)
+  check('a short answer the line already quotes whole is not written a second time', (stuck.summaryText ?? '').includes(line) && !(stuck.summaryText ?? '').includes(LABEL), `${(stuck.summaryText ?? '').slice(0, 400)}; ${WHOLE_FIX}`)
+  const RUN = 'a'.repeat(CAP) + 'z'.repeat(3_000)
+  const blob = await answering(() => RUN)
+  const headChars = Math.floor(CAP * 0.7)
+  const cut = new RegExp(`${LABEL.replace(/[.*+?^$()|[\]{}\\]/g, '\\$&')}\\na{${headChars}}\\n\\[\\.\\.\\. 3,000 characters omitted — the complete output \\(${RUN.length.toLocaleString('en-US')} characters\\) is saved at (.+) — read it in chunks if it matters \\.\\.\\.\\]\\nz{${CAP - headChars}}(?!z)`).exec(textOf(blob))
+  check(`one enormous word keeps ${CAP.toLocaleString('en-US')} characters, its head and its tail, with the cut marked and the whole saved where the text says`, CAP > 0 && blob.run.landed && cut !== null && readFileSync(cut[1]!, 'utf8') === RUN, `${textOf(blob).length} characters · ${textOf(blob).slice(0, 300)}; ${WHOLE_FIX}`)
+}
+
+section('R11 a fold the operator typed instructions for keeps its answer whatever its shape; an automatic fold and a hook\'s instructions do not')
+{
+  const ONE_LINE = 'f01 to f06 read; six files left.'
+  const ASKED = 'Answer in one line.'
+  const SHAPE_FIX = "where the operator typed instructions for the fold (customInstructions of compactConversation in src/engine/compaction/foldConversation.ts, the feedback of a partial fold), the fold's ladder carries it (FoldLadder in src/engine/compaction/fold/ladder.ts) and summaryAnswerFault (src/engine/compaction/fold/summaryCheck.ts) leaves the no-section case out; a hook's instructions do not set it, and every other fault still judges"
+  const skipped = `${PROSE_SKIPPED_KEY}: the answer carried none of the summary's sections: ${JSON.stringify(ONE_LINE)}.`
+  const messages = conversation({ rounds: 6, resultChars: 4_000, model: GEMINI, lastUsage: { input: 9_000, output: 300 } })
+  const drive = async (road: 'auto' | 'manual', typed: string | undefined, text: string): Promise<{ run: Drive; requests: number; asked: boolean }> => {
+    const before = fixture.captured.length
+    fixture.script(() => ({ text }))
+    const run = await fold(GEMINI, messages, road, typed)
+    const sent = fixture.captured.slice(before)
+    return { run, requests: sent.length, asked: sent.some(request => JSON.stringify(request.body).includes(ASKED)) }
+  }
+  const typed = await drive('manual', ASKED, ONE_LINE)
+  check('/compact with typed instructions and a one-line answer: one request carrying the instructions, and that line is the summary', typed.run.landed && typed.requests === 1 && typed.asked && (typed.run.summaryText ?? '').includes(ONE_LINE) && !(typed.run.summaryText ?? '').includes(PROSE_SKIPPED_KEY) && (typed.run.notes ?? []).length === 0, `${typed.requests} request(s) · ${(typed.run.summaryText ?? typed.run.error ?? '').slice(0, 300)}; ${SHAPE_FIX}`)
+  const bare = await drive('manual', undefined, ONE_LINE)
+  check('/compact with nothing typed: the same answer is retried and the fold lands with its prose skipped', bare.run.landed && bare.requests >= 3 && (bare.run.summaryText ?? '').includes(skipped), `${bare.requests} request(s) · ${(bare.run.summaryText ?? bare.run.error ?? '').slice(0, 300)}; ${SHAPE_FIX}`)
+  const auto = await drive('auto', undefined, ONE_LINE)
+  check('an automatic fold: the same answer is the fault it was', auto.run.landed && auto.requests >= 3 && (auto.run.summaryText ?? '').includes(skipped), `${auto.requests} request(s) · ${(auto.run.summaryText ?? auto.run.error ?? '').slice(0, 300)}; ${SHAPE_FIX}`)
+  hookInstructions = ASKED
+  const hooked = await drive('auto', undefined, ONE_LINE)
+  hookInstructions = null
+  check('an automatic fold whose compaction.before hook gives the same instructions to the summariser: still the fault', hooked.run.landed && hooked.asked && !auto.asked && hooked.requests >= 3 && (hooked.run.summaryText ?? '').includes(skipped), `${hooked.requests} request(s) · ${(hooked.run.summaryText ?? hooked.run.error ?? '').slice(0, 300)}; ${SHAPE_FIX}`)
+  const empty = await drive('manual', ASKED, '')
+  check('typed instructions lift only that case: an answer with no text is still retried and skipped', empty.run.landed && empty.requests >= 3 && (empty.run.summaryText ?? '').includes(`${PROSE_SKIPPED_KEY}: the answer had no text`), `${empty.requests} request(s) · ${(empty.run.summaryText ?? empty.run.error ?? '').slice(0, 300)}; ${SHAPE_FIX}`)
+  const refused = await drive('manual', ASKED, 'I cannot summarize this conversation.')
+  check('…and a refusal in prose is still named as one', refused.run.landed && (refused.run.summaryText ?? '').includes(`${PROSE_SKIPPED_KEY}: the answer refused in prose`), `${refused.requests} request(s) · ${(refused.run.summaryText ?? refused.run.error ?? '').slice(0, 300)}; ${SHAPE_FIX}`)
 }
 
 ollama.server.close()

@@ -1,5 +1,5 @@
 import { getCachedProviderDiscovery, primeLocalDiscovery } from '../providerDiscovery.js'
-import { cachedLocalModels, getCachedLocalDiscovery } from './localDiscovery.js'
+import { cachedLocalModels, getCachedLocalDiscovery, localModelName } from './localDiscovery.js'
 import { LOCAL_MODEL_PREFIX } from './localCatalogue.js'
 import type {
   ProviderCatalogueEntry,
@@ -17,8 +17,8 @@ const ALL_ROLES: readonly SpecialistRole[] = SPECIALIST_ROLES
 
 export function localLiveCatalogue(): ProviderCatalogueEntry[] {
   return cachedLocalModels().map(record => ({
-    id: `${LOCAL_MODEL_PREFIX}${record.id}`,
-    displayLabel: record.displayName ?? record.id,
+    id: `${LOCAL_MODEL_PREFIX}${localModelName(record)}`,
+    displayLabel: record.displayName ?? localModelName(record),
     modelClass: 'local' as const,
     ...(record.contextWindow ? { contextWindow: record.contextWindow.tokens } : {}),
     efforts: record.thinking?.values.filter((value): value is string => typeof value === 'string') ?? [],

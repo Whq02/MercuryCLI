@@ -74,7 +74,7 @@ try {
       handoffTurn('The note.'),
       { kind: 'text', text: 'FORK-ANSWER', thinking: 'Fork thinking.', model: 'claude-opus-4-8' },
       handoffTurn('The fork note.'),
-      { kind: 'text', text: '<summary>The work continues after the fold.</summary>', model: 'claude-opus-4-8' },
+      { kind: 'text', text: '<summary>Where Work Stands: The work continues after the fold.</summary>', model: 'claude-opus-4-8' },
       { kind: 'text', text: 'AFTER-COMPACT', thinking: 'A fresh prefix.', model: 'claude-opus-4-8' },
       handoffTurn('The compacted note.'),
     ], { bindingCheck: true })

@@ -25,7 +25,7 @@ import { type FoldResult, foldDefersNow, buildPostFoldMessages, annotateBoundary
 import { boundedHookInstructions } from './summariserInput.js'
 import { snapshotAndClearReadState, assembleAttachments } from './foldAttachments.js'
 import { validateSummary } from './summaryCheck.js'
-import { summarizeWithPtlRetry } from './ladder.js'
+import { newFoldLadder, summarizeWithPtlRetry } from './ladder.js'
 import { foldBeforeHooks, foldAfterHooks } from './hooks.js'
 import { notifyFoldError, restoreAfterFold } from './foldStatusAndRestore.js'
 
@@ -91,13 +91,15 @@ export async function partialFoldConversation(
     context.onFoldProgress?.({ type: 'compact_start' })
 
     const promptText = getPartialFoldPrompt(combinedInstructions, direction)
+    const ladder = newFoldLadder(feedbackOrUndefined !== undefined)
     const response = await summarizeWithPtlRetry(
       isFrom ? allMessages : summarize,
       cacheSafeParams,
       promptText,
       context,
+      ladder,
     )
-    const rawSummary = validateSummary(response, false)
+    const rawSummary = validateSummary(response, false, ladder.instructed)
 
     const readFileLedger = Array.from(context.readFileState.entries())
     const readFileSnapshot = snapshotAndClearReadState(context)

@@ -803,7 +803,7 @@ section('§6 the fold bounds, measured — a cut stream is never a summary (the 
   type Paced = { n: number; bytes: number; startedAt: number; endedAt?: number; cutAfterMs?: number; complete: boolean; chunksSent: number }
   const paced: Paced[] = []
   const sse = (obj: unknown): string => `data: ${JSON.stringify(obj)}\n\n`
-  const CHUNKS = ['paced ', 'summary ', 'body: ', 'the ', 'stream ', 'is ', 'healthy ', 'but ', 'longer ', 'than ', 'the ', 'stall.']
+  const CHUNKS = ['Where Work Stands: paced ', 'summary ', 'body: ', 'the ', 'stream ', 'is ', 'healthy ', 'but ', 'longer ', 'than ', 'the ', 'stall.']
   const PACE_MS = 200
   const STALL_MS = 600
   let plan: 'healthy' | 'wedge' = 'healthy'

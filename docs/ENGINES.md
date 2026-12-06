@@ -33,7 +33,7 @@ arm.
 | `openrouter` | `openrouter/<vendor-slug>` (qualified; stripped because OpenRouter ids are vendor/model slugs, so the namespace disambiguates them) | OpenRouter |
 | `orcarouter` | `orcarouter/<vendor>/<model>` or `orcarouter/<alias>`; named routers use `orcarouter/orcarouter/<name>` | OrcaRouter |
 | `huggingface` | `huggingface/<org>/<model>[:provider\|:policy]` (qualified) | Hugging Face |
-| `local` | `local/<model>` (qualified; the model as the discovered local server lists it) | Local models |
+| `local` | `local/<model>` (qualified; the model as the discovered local server lists it, or its GGUF file's name without `.gguf` when the server lists a path) | Local models |
 | `mistral` | `mistral-*`, `ministral-*`, `codestral-*`, `zai-glm-*`, the hosted id `deepseek-v4-1-flash-1017`, alias `mistral` (the embedding, OCR, moderation and audio ids refuse here) | Mistral |
 | `nous` | `nous/<vendor>/<model>` (qualified; stripped because the Portal's ids are vendor/model slugs, so the namespace disambiguates them; the `~vendor/<name>-latest` alias rows ride the same way) | Nous Portal |
 | `zen` | `zen/<model-id>` (qualified; stripped before the request is sent because the gateway's own ids are bare vendor names such as `glm-5.3` or `gpt-5.5`, so the namespace tells a Zen row from the native family's) | OpenCode Zen |
@@ -1052,7 +1052,9 @@ session's live list, GLM, a road that grades its thinking), otherwise the
 served word nearest to `low`, the cheaper one when two are equally near
 (`medium` on a `none`/`medium`/`high` list; `none` on a `none`/`high` list,
 Mistral Medium 3.5's and Cohere Command A+'s shape), and no effort word on a
-road without effort control. No second model id is ever asked for, and the
+road without effort control. On a local model the chat's title and the name a
+bare `/rename` makes are asked with thinking off, in the server's own word for
+it, and within 1,024 output tokens. No second model id is ever asked for, and the
 session's effort dial (`/effort`, `MERCURY_EFFORT_LEVEL`) governs the turn,
 never a side job (the one case below excepted). A hook that names its own model runs that model at the
 same `low` floor: the hook reads that road's model list first, within a bounded
@@ -1229,7 +1231,8 @@ silently fall through to another provider; each runtime returns typed refusals:
   readers, results returned as `<tool_result>` blocks. A model with native tool
   calling is sent them on the wire as before;
 - an undiscovered `local/<id>` refuses with the probe route and the pull (`ollama
-  pull <id>` when an Ollama server answers) instead of guessing a port; a
+  pull <id>` when an Ollama server answers; the names the discovered servers
+  list when another server answers) instead of guessing a port; a
   request larger than a local model's stated served window refuses before the
   send, naming the window, its source and the in-app road that raises it, since
   the server would silently truncate it;

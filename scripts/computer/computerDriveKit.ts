@@ -159,6 +159,7 @@ export function childEnv(leg: Leg, extra: Record<string, string | undefined> = {
     MERCURY_OPERATOR: 'sam',
     MERCURY_LOCAL_PROBE_TARGETS: 'none',
     MERCURY_DAEMON_DIR: join(leg.home, 'daemon'),
+    MERCURY_HEALTH_STATE_DIR: join(leg.home, 'health-state'),
     MERCURY_DISABLE_NONESSENTIAL_TRAFFIC: '1',
     MERCURY_CRITTER_IDLE: '0',
     MERCURY_CRITTER_GAZE: '0',

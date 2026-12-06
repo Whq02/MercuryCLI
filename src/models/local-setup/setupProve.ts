@@ -1,6 +1,6 @@
 import { resolveLocalApiKey } from '../roads/local/localAccounts.js'
 import { cachedLocalModels, localModelRecord, refreshLocalDiscovery, type LocalModelRecord, type LocalServerKind } from '../roads/local/localDiscovery.js'
-import { LOCAL_MODEL_PREFIX, localContextSourceWords } from '../roads/local/localCatalogue.js'
+import { LOCAL_MODEL_PREFIX, localContextSourceWords, localModelIdOf } from '../roads/local/localCatalogue.js'
 import { chooseLocalBatch, decideLocalWindow, localBatchSettingOf, localWindowSettingOf } from '../roads/local/localWindow.js'
 import { ollamaChatBody, ollamaChatUrl, streamOllamaChat, type OllamaChatKnobs } from '../roads/local/ollamaChatTransport.js'
 import { streamCompatChat, type CompatChatRequest, type CompatStreamEvent, type CompatStreamOptions } from '../roads/openaicompat/compatChatClient.js'
@@ -45,7 +45,7 @@ export function proveKnobsOf(record: LocalModelRecord): OllamaChatKnobs & { wind
 }
 
 export function proveWillRun(record: LocalModelRecord): string {
-  const model = setupModelIdOf(record.id, record.server)
+  const model = localModelIdOf(record)
   const request = proveRequestOf(record)
   if (record.server === 'ollama') {
     const { window: _window, ...knobs } = proveKnobsOf(record)
@@ -204,7 +204,7 @@ export async function pickAndProve(tag: string, seam: ProveIo = {}): Promise<Pro
     const model = `${LOCAL_MODEL_PREFIX}${tag}`
     return { model, wireId: tag, server: seam.server ?? 'ollama', settled: 'unavailable', settledBy: 'none', settledDetail: `${tag} is not listed by any local server`, saved: '', ok: false, toolCalled: false, firstLine: '', fault: `${tag} is not listed by any local server`, timings: { totalMs: io.now() - started }, words: `${tag} is not listed by any local server` }
   }
-  const model = setupModelIdOf(record.id, record.server)
+  const model = localModelIdOf(record)
   let switched: SessionSwitch = seam.pickAfterReply ? { settled: 'unavailable', settledBy: 'none' } : await switchSessionModel(model, io)
   let saved = seam.pickAfterReply || switched.settled === 'refused' ? '' : io.persist(model).sentence
   const request = proveRequestOf(record, seam.thinkingOff === true)

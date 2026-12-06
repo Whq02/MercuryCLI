@@ -20,7 +20,7 @@ const foldRoads = (): string[] =>
     .sort((a, b) => a.seq - b.seq)
     .map(row => `${row.road}:${row.outcome}${row.detail !== undefined ? ` (${row.detail})` : ''}`)
 
-const summary = 'The synthetic parser accepts quoted commas and its 14 checks passed. Preserve the test command and continue with CLI verification.'
+const summary = 'Where Work Stands: The synthetic parser accepts quoted commas and its 14 checks passed. Preserve the test command and continue with CLI verification.'
 const STALL_MS = 2_000
 const THINK_MS = 6_500
 const BEAT_MS = 400

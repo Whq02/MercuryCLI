@@ -5,6 +5,7 @@ import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { createAttachmentMessage } from '../attachment-shapes/attachmentMessage.js'
 import {
   createFoldBoundaryMessage,
+  createHookContextMessage,
   createUserMessage,
   findLastFoldBoundaryIndex,
   isFoldBoundaryMessage,
@@ -257,7 +258,7 @@ export async function trySessionNotesFold(
     )
     const hookResults: Message[] = [
       ...hookRowsOfResult(afterHook).map(row => createAttachmentMessage(row)),
-      ...afterHook.answer.contexts.map(text => createUserMessage({ content: text, isMeta: true })),
+      ...afterHook.answer.contexts.map(text => createHookContextMessage(text)),
     ]
 
     const result: FoldResult = {

@@ -921,8 +921,12 @@ newest complete rounds word for word, moves the run's state to project
 memory with a pointer it has read back (when memory is on and the run has
 state to move), and writes an exact receipt on the boundary row: the rounds
 kept and how much of the kept tail they fill, what moved to memory, what was
-pruned (nothing, for a fold) and the context before and after. A cancelled
-or failed fold keeps the original context whole and says so.
+pruned (nothing, for a fold) and the context before and after. When the
+model's answer to the fold is not a summary, the row says `no summary taken`:
+the fold still lands on Mercury's own records of the stretch, and a short
+answer that held none of the summary's sections is kept beside them as the
+model wrote it. A cancelled or failed fold keeps the original context whole
+and says so.
 
 What a fold keeps word for word is a tail of the newest rounds, measured in
 tokens as Mercury counts the request for the model in use: 30,000 on a window
@@ -943,7 +947,9 @@ and what the instruction files, skills and hooks say is left out, since they
 load again; the complete transcript stays on disk, and the summary names the
 folder. **Recent turns kept on compact** in `/config` (`compactTailTokens` in
 the global config) moves the 30,000 between 5,000 and 200,000 in steps of
-5,000. While a conversation fits inside that tail, `/compact` has nothing to
+5,000; a step back onto 30,000 removes the setting. Where the session's window
+keeps less than the setting, the row shows both, as `30k · this session:
+20.1k`. While a conversation fits inside that tail, `/compact` has nothing to
 fold and says so; lower the setting to fold a smaller conversation.
 `MERCURY_COMPACT_KEEP_TAIL=0` keeps no tail; the message that opened a turn in
 flight is still carried.

@@ -564,18 +564,33 @@ export function cachedLocalModels(): LocalModelRecord[] {
   return cached ? cached.servers.flatMap(s => s.models) : []
 }
 
+function ggufFileName(id: string): string | undefined {
+  const name = /\.gguf$/i.test(id) ? id.slice(0, -'.gguf'.length).split(/[\\/]/).at(-1) : undefined
+  return name === '' ? undefined : name
+}
+
+export function localModelName(record: Pick<LocalModelRecord, 'id' | 'baseUrl'>, all: readonly LocalModelRecord[] = cachedLocalModels()): string {
+  const name = ggufFileName(record.id)
+  if (name === undefined) return record.id
+  const lower = name.toLowerCase()
+  const shared = all.some(m => (m.id !== record.id || m.baseUrl !== record.baseUrl) && (m.id.toLowerCase() === lower || ggufFileName(m.id)?.toLowerCase() === lower))
+  return shared ? record.id : name
+}
+
 export function localModelRecord(wireId: string): LocalModelRecord | undefined {
   const lower = wireId.trim().toLowerCase()
+  const all = cachedLocalModels()
+  const known = (models: readonly LocalModelRecord[], text: string): LocalModelRecord | undefined =>
+    models.find(m => m.id.toLowerCase() === text) ?? models.find(m => localModelName(m, all).toLowerCase() === text)
   const slash = lower.indexOf('/')
   if (slash > 0) {
     const kind = lower.slice(0, slash)
     if (isOneOf(KINDS, kind)) {
-      const rest = lower.slice(slash + 1)
-      const qualified = cachedLocalModels().find(m => m.server === kind && m.id.toLowerCase() === rest)
+      const qualified = known(all.filter(m => m.server === kind), lower.slice(slash + 1))
       if (qualified) return qualified
     }
   }
-  return cachedLocalModels().find(m => m.id.toLowerCase() === lower)
+  return known(all, lower)
 }
 
 export interface ServedWindowLoad {

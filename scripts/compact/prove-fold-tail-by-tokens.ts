@@ -57,7 +57,7 @@ function reads(rounds: number, resultChars: number, label: string): Message[] {
   }
   return rows
 }
-const api = await startFixtureApi(Array.from({ length: 16 }, () => ({ kind: 'text' as const, text: 'The notes were read two by two and summarised; the open asks are listed and the work stands at the last pair read.' })))
+const api = await startFixtureApi(Array.from({ length: 16 }, () => ({ kind: 'text' as const, text: 'Where Work Stands: The notes were read two by two and summarised; the open asks are listed and the work stands at the last pair read.' })))
 process.env.ANTHROPIC_BASE_URL = api.url
 const owner = makeOwnerKey({ workspace: process.cwd(), sessionId: 'fold-tail-by-tokens-proof', lane: 'main' })
 const context = (messages: Message[] = []) => ({

@@ -90,9 +90,8 @@ export function Config({
   )
 
   const servedModel = useFocusedServedModel()
-  const mainRoute = declaredRouteOf(
-    servedModel ?? appState.engineModelForSession ?? appState.engineModel ?? getEngineModel(),
-  )
+  const sessionModel = servedModel ?? appState.engineModelForSession ?? appState.engineModel ?? getEngineModel()
+  const mainRoute = declaredRouteOf(sessionModel)
   const providerScoped = (item: SettingsItem, appliesTo: 'anthropic' | 'openrouter'): SettingsItem => {
     const applicability = configRowApplicability(appliesTo, mainRoute ?? 'unrecognised')
     if (applicability.applies) return item
@@ -109,7 +108,7 @@ export function Config({
   const items: SettingsItem[] = []
 
   const windowStep = usePendingWindow({ writeGlobal, recordSet })
-  items.push(...configFoldRows({ ...rowKit, windowStep }))
+  items.push(...configFoldRows({ ...rowKit, windowStep, sessionModel }))
   const [seatFacts, setSeatFacts] = useState<SeatCeilingFacts | null>(null)
   const configStamp = useSyncExternalStore(subscribeGlobalConfigCache, getGlobalConfigCacheStamp, getGlobalConfigCacheStamp)
   useLoad(signal => {

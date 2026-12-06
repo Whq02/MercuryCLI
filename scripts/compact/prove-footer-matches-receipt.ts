@@ -56,7 +56,7 @@ async function foldInTheProduct(usageOf: (turn: number) => { input_tokens: numbe
   const seen = { receipt: '', before: null as number | null, footer: null as number | null, source: null as string | null, refusal: '', summaries: -1, settled: null as number | null, settledSource: null as string | null }
   const turns: Turn[] = [
     ...[0, 1, 2, 3].map(turn => ({ kind: 'text' as const, text: notes, usage: usageOf(turn) })),
-    { kind: 'text', text: '<summary>The notes of the earlier turns are recorded and nothing is open.</summary>', whenBody: FOLD, usage: usageOf(4) },
+    { kind: 'text', text: '<summary>Where Work Stands: The notes of the earlier turns are recorded and nothing is open.</summary>', whenBody: FOLD, usage: usageOf(4) },
     { kind: 'text', text: 'carried on', usage: usageOf(5) },
   ]
   await withFixtureRunner(turns, async (runner, api) => {

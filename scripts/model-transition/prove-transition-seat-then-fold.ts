@@ -359,7 +359,7 @@ function makeCtx(model: string, messages: unknown[]): Record<string, unknown> {
   }
 }
 async function foldSeatedOn(seat: string): Promise<{ landed: number; post: unknown[]; wire: string; outcome: string }> {
-  fixture.script([{ text: 'SUMMARY BY OPUS: the five modules were read and the design note was written; the operator asks to carry on from the note on the local model.' }, { text: 'never reached' }])
+  fixture.script([{ text: 'Where Work Stands: SUMMARY BY OPUS: the five modules were read and the design note was written; the operator asks to carry on from the note on the local model.' }, { text: 'never reached' }])
   const before = fixture.captured.length
   const messages = seed()
   let outcome: string

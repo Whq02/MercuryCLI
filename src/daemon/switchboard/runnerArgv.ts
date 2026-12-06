@@ -50,12 +50,14 @@ export function runnerArgvFromBoot(argv: readonly string[]): string[] {
   return out
 }
 
+export const RUNNER_ARGV_TOKEN_MAX = 8192
+
 export function refuseRunnerArgv(argv: unknown): string | null {
   if (!Array.isArray(argv)) return 'runnerArgv must be a list of tokens'
   if (argv.length > 64) return 'runnerArgv carries more than 64 tokens'
   for (const token of argv) {
     if (typeof token !== 'string' || token.length === 0) return 'runnerArgv tokens must be non-empty strings'
-    if (token.length > 8192) return 'a runnerArgv token exceeds 8192 characters'
+    if (token.length > RUNNER_ARGV_TOKEN_MAX) return `a runnerArgv token exceeds ${RUNNER_ARGV_TOKEN_MAX} characters`
   }
   const tokens = argv as string[]
   for (let i = 0; i < tokens.length; i++) {

@@ -13,7 +13,7 @@ import { transcriptFiles } from '../daemon/dupline-world.ts'
 const FOLD = 'Write the running record of this conversation'
 const OLD = 'keep the copper label'
 const NEW = 'keep the silver label'
-const SUMMARY = '<summary>The notes have been recorded. The next step is to finish the open request.</summary>'
+const SUMMARY = '<summary>Where Work Stands: The notes have been recorded. The next step is to finish the open request.</summary>'
 const history = Array.from({ length: 700 }, (_, i) => `Note ${i + 1}: module ${(i * 7919) % 1000} changed and its ${(i * 31) % 97} checks pass.`).join(' ')
 let failures = 0
 function check(label: string, ok: boolean, detail: unknown = ''): void {

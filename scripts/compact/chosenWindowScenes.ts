@@ -11,7 +11,7 @@ import type { HostedRunner } from '../lib/runnerHost.ts'
 
 const MODEL = 'claude-fable-5-2'
 export const FOLD = 'Write the running record of this conversation'
-export const SUMMARY = '<summary>The notes of the earlier turns are recorded and nothing is open.</summary>'
+export const SUMMARY = '<summary>Where Work Stands: The notes of the earlier turns are recorded and nothing is open.</summary>'
 export const CHOSEN = 100_000
 export const CHOSEN_FOLD_LINE = 64_500
 export const CHOSEN_BLOCKING_LIMIT = 77_000

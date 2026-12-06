@@ -65,7 +65,7 @@ try {
     const api = await startFixtureApi([
       ...['src/a.ts', 'sub/a.ts', 'own/a.ts'].map(file => ({ kind: 'tool_use' as const, name: 'Read', input: { file_path: join(project, file) } })),
       { kind: 'text', text: 'All three sources were read.\n' + Array.from({ length: 1024 }, (_, index) => createHash('sha256').update(String(index)).digest('hex')).join('\n'), usage: { input_tokens: 35000, output_tokens: 24000 } },
-      { kind: 'text', text: 'The three files were read. The requested work is still open; preserve the operator instructions and verify changes before reporting completion.', usage: { input_tokens: 59000, output_tokens: 40 } },
+      { kind: 'text', text: 'Where Work Stands: The three files were read. The requested work is still open; preserve the operator instructions and verify changes before reporting completion.', usage: { input_tokens: 59000, output_tokens: 40 } },
       handoffTurn(),
     ])
     const env = { PATH: process.env.PATH ?? '', HOME: home, USERPROFILE: home, DRV_HOME: home, MERCURY_CONFIG_DIR: config, MERCURY_TMPDIR: join(home, 'tmp'), MERCURY_DAEMON_DIR: join(home, 'daemon'), MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none', MERCURY_SESSION_KIND: kind, MERCURY_COMPACT_KEEP_TAIL: '0', ANTHROPIC_API_KEY: FIXTURE_API_KEY, ANTHROPIC_BASE_URL: api.url }

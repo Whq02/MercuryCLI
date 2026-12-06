@@ -51,7 +51,14 @@ const oldDist = ((): string => {
   const cache = mkdtempSync(join(realpathSync(tmpdir()), `mercury-release-${OLD_SHA}-`))
   const dist = join(cache, 'dist')
   process.once('exit', () => rmSync(cache, { recursive: true, force: true }))
-  execFileSync('sh', ['-c', `git -C "${ROOT}" archive ${OLD_SHA} | tar -x -C "${cache}"`], { stdio: 'inherit' })
+  const tarball = join(cache, `${OLD_SHA}.tar`)
+  const archived = spawnSync('git', ['-C', ROOT, 'archive', '--format=tar', '-o', tarball, OLD_SHA], { encoding: 'utf8' })
+  if (archived.status !== 0) {
+    console.error(`✗ git could not archive the ${OLD_SHA} tree from this clone: ${archived.error?.message ?? archived.stderr.trim()}`)
+    process.exit(1)
+  }
+  execFileSync('tar', ['-x', '-f', tarball, '-C', cache], { stdio: 'inherit' })
+  rmSync(tarball)
   const install = spawnSync(process.execPath, ['install', '--frozen-lockfile'], {
     cwd: cache, encoding: 'utf8', env: { ...process.env, BUN_INSTALL_CACHE_DIR: join(cache, '.bun-cache') },
   })

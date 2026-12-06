@@ -31,7 +31,8 @@ const check = (name: string, ok: boolean, details: unknown = ''): void => {
 const messages = [createUserMessage({ content: 'Keep the parser fact: quoted commas are supported, and 14 checks passed.' })]
 const original = JSON.stringify(messages)
 const skeleton = summarySkeleton().split('\n').map(heading => `${heading}\n   [...]`).join('\n')
-const good = 'The parser supports quoted commas. All 14 checks passed. Next, check the CLI and preserve the pending test command.'
+const REST = ' The tags command and its focused tests were run and recorded, and the notes for the release are drafted.'
+const good = `The parser supports quoted commas. All 14 checks passed. Next, check the CLI and preserve the pending test command.${REST}`
 const nineSections = [
   '1. Operator Intent: the owner asked for the fold fix and its proof.',
   '2. Technical Ground: TypeScript, bun, the loopback fixtures.',
@@ -83,10 +84,10 @@ const empties: ReadonlyArray<readonly [string, string]> = [
 ]
 const accepted: ReadonlyArray<readonly [string, string]> = [
   ['a narrative summary', good],
-  ['a summary quoting an inability', 'The provider said "I cannot summarize this conversation" on the previous attempt. The parser still passes 14 checks.'],
-  ['a summary opening with I', 'I reviewed the parser change: quoted commas are supported and all 14 checks passed. Next: the CLI check.'],
-  ['a summary with an inability about a detail', "The user asked for a parser fix. I can't tell whether the CLI passes; the last run was interrupted. Next: rerun the CLI check."],
-  ['an apology before a summary', 'Sorry for the length. The parser supports quoted commas and 14 checks pass; the pending step is the CLI check.'],
+  ['a summary quoting an inability', `The provider said "I cannot summarize this conversation" on the previous attempt. The parser still passes 14 checks.${REST}`],
+  ['a summary opening with I', `I reviewed the parser change: quoted commas are supported and all 14 checks passed. Next: the CLI check.${REST}`],
+  ['a summary with an inability about a detail', `The user asked for a parser fix. I can't tell whether the CLI passes; the last run was interrupted. Next: rerun the CLI check.${REST}`],
+  ['an apology before a summary', `Sorry for the length. The parser supports quoted commas and 14 checks pass; the pending step is the CLI check.${REST}`],
   ['the ten sections with one real line', '1. Operator Intent:\n   The user asked for the parser fix.\n2. Technical Ground:\n   [...]'],
   ['the nine sections carrying an inability sentence', nineSections],
   ['a fenced summary with a language tag', `\`\`\`markdown\n${good}\n\`\`\``],

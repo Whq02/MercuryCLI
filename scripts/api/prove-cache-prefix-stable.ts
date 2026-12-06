@@ -339,7 +339,7 @@ if (!existsSync(DIST)) {
     section('§5 the system block is frozen for the session: a compaction mid-turn in a repository whose status moved re-composes it once, on the request that re-writes the context anyway; every later request (the rest of the turn, the next turn) sends the same bytes')
     {
       const SID = 'c0ffee00-0000-4000-8000-00000000f01d'
-      const summary: ScriptedTurn = { kind: 'text', text: 'Summary: the operator asked for the note to be read and the repository to be touched; the read is done.', whenBody: 'Produce the summary now.', model: MODEL }
+      const summary: ScriptedTurn = { kind: 'text', text: 'Where Work Stands: Summary: the operator asked for the note to be read and the repository to be touched; the read is done.', whenBody: 'Produce the summary now.', model: MODEL }
       const turns: ScriptedTurn[] = [
         U('Bash', { command: 'touch changed.txt' }),
         { ...U('Read', { file_path: 'big.txt' }), usage: { input_tokens: 150_000, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } } as ScriptedTurn,

@@ -47,8 +47,8 @@ import {
   isHuggingfaceModelId,
 } from '../../models/facts/pins/huggingfacePins.js'
 import { huggingfaceLiveModel, refreshHuggingfaceCatalogue } from '../../models/roads/huggingface/huggingfaceCatalogue.js'
-import { isLocalModelId, localRecordFor, localWireId, LOCAL_MODEL_PREFIX } from '../../models/roads/local/localCatalogue.js'
-import { refreshLocalDiscovery } from '../../models/roads/local/localDiscovery.js'
+import { isLocalModelId, localDiscoveredWords, localRecordFor, localWireId, LOCAL_MODEL_PREFIX } from '../../models/roads/local/localCatalogue.js'
+import { localModelName, refreshLocalDiscovery } from '../../models/roads/local/localDiscovery.js'
 import { getEngineModel, parseUserSpecifiedModel, parseUserSpecifiedModelRaw } from '../../models/catalogue/engineModel.js'
 import { bareFamilyListWords, bareFamilyWordOf, bareFamilyWordOfRoute, bareModelIdOf } from '../../models/catalogue/bareFamilyWords.js'
 import { isModelAlias } from '../../models/facts/aliases.js'
@@ -541,12 +541,12 @@ async function resolveLocalExactModel(id: string): Promise<EngineDispatch> {
   if (!localRecordFor(id)) await refreshLocalDiscovery({ force: true }).catch(passedOverAs(null))
   const record = localRecordFor(id)
   if (!record) {
-    const listed = localLiveCatalogue().map(e => e.id)
+    const discovered = localDiscoveredWords()
     throw new Error(
-      `No local server lists '${id}'${listed.length > 0 ? ` (discovered: ${listed.join(', ')})` : ' (no local server answered)'} — never dispatching an undiscovered id. mercury://models lists the discovered models; name one of them, or ask the operator for the model id; never switch to another provider on your own.`,
+      `No local server lists '${id}'${discovered !== undefined ? ` (${discovered})` : ' (no local server answered)'} — never dispatching an undiscovered id. mercury://models lists the discovered models; name one of them, or ask the operator for the model id; never switch to another provider on your own.`,
     )
   }
-  return { backend: 'local', model: `${LOCAL_MODEL_PREFIX}${record.id}`, displayLabel: record.displayName ?? record.id }
+  return { backend: 'local', model: `${LOCAL_MODEL_PREFIX}${localModelName(record)}`, displayLabel: record.displayName ?? localModelName(record) }
 }
 
 export async function resolveEngineDispatch(

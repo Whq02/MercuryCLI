@@ -16,7 +16,7 @@ const driver = requireCaptureDriver('midturn-compact-row')
 const COLS = 120
 const ROWS = 50
 const FOLD_NEEDLE = 'Write the running record of this conversation'
-const SUMMARY = '<summary>The conversation was compacted after the seed history.</summary>'
+const SUMMARY = '<summary>Where Work Stands: The conversation was compacted after the seed history.</summary>'
 const SEED_NOTES = Array.from({ length: 900 }, (_, n) => `note ${n}: the crew keeps a ledger of what each seat holds and what it waits for.`).join('\n') + '\n'
 const COMPACT_ROW = '❯ /compact'
 const COMPACTED = 'Compacted —'

@@ -52,7 +52,7 @@ function stretch(n: number): Message[] {
       createAssistantMessage({ content: `Finished ${id}.` })]
   }).flat()
 }
-const api = await startFixtureApi(Array.from({ length: 8 }, () => ({ kind: 'text' as const, text: 'The sample files were read and the requested observations are complete. The next request can proceed.' })))
+const api = await startFixtureApi(Array.from({ length: 8 }, () => ({ kind: 'text' as const, text: 'Where Work Stands: The sample files were read and the requested observations are complete. The next request can proceed.' })))
 process.env.ANTHROPIC_BASE_URL = api.url
 let failed = 0
 function check(label: string, fn: () => void) {

@@ -9,7 +9,7 @@ import { NOUS_MODEL_GROUP, getNousFullModelOptions } from '../../../models/roads
 import { qualifiedIdSpaceOf } from '../../../models/roads/idSpaces.js'
 import { anthropicDoors, anthropicListedModel, type AnthropicDoor } from '../../../models/roads/anthropic/anthropicCatalogue.js'
 import { HUGGINGFACE_MODEL_GROUP, getHuggingfaceFullModelOptions } from '../../../models/roads/huggingface/huggingfaceCatalogue.js'
-import { isLocalModelId, LOCAL_MODEL_GROUP, localRecordFor } from '../../../models/roads/local/localCatalogue.js'
+import { isLocalModelId, LOCAL_MODEL_GROUP, localModelIdOf, localRecordFor } from '../../../models/roads/local/localCatalogue.js'
 import { loopbackPortOf } from '../engine/facts.js'
 import { parseGptModelId, withGptServedWindowSuffix } from '../../../models/facts/pins/gptPins.js'
 import { liveGptContextCeiling } from '../../../models/roads/openai/openaiCatalogue.js'
@@ -38,6 +38,8 @@ function fmtCtx(windowSize: number, local = false): string {
 
 export function resolveCurrentRowId(models: ModelChoice[], served: string): string {
   if (models.some(m => m.id === served)) return served
+  const local = localRecordFor(served)
+  if (local !== undefined && models.some(m => m.id === localModelIdOf(local))) return localModelIdOf(local)
   const target = stripContext1m(parseUserSpecifiedModel(served))
   const rows = models.filter(m => !m.gated && !m.pending && !m.action)
   const resolvedOf = (id: string): string | null => {

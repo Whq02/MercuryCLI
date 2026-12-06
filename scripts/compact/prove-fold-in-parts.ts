@@ -171,7 +171,7 @@ function windowServer(limitChars: number, numbers: boolean): (request: Captured)
     if (!lastText.includes(OPERATOR_ASK)) {
       parts += 1
       const asks = [...wireText(request.body).matchAll(/ask (\d+): adjust module/g)].map(m => m[1])
-      return { text: `SUMMARY ${parts}: asks ${asks.join(',')} folded` }
+      return { text: `Where Work Stands: SUMMARY ${parts}: asks ${asks.join(',')} folded` }
     }
     return { text: 'the recovered answer', usage: { input: 600, output: 10 } }
   }
