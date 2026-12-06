@@ -225,6 +225,9 @@ cold-starts a helper server.
   The 2B and the 4B run on a separate server process, so helper calls never
   evict the main session's prompt cache.
 
+A size the machine cannot hold reads `does not fit` and is offered no pull or
+install.
+
 Choosing a size in `/config` only writes the setting; until the helper serves,
 the line under the row reads `starts with the next small job` with the size's
 memory estimate (`~5.0 GiB · an estimate` for the 2B) ahead of the jobs line.
