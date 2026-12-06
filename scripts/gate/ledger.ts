@@ -260,9 +260,13 @@ export async function carryVerdict(rev = 'HEAD'): Promise<CarryResult> {
     present: suitesAt(base.commit),
     fullRunS: null,
   }
-  const { planReading, seedDurations } = await import('../verify/planReading.ts')
-  let plan: Awaited<ReturnType<typeof planReading>>
+  let plan: Awaited<ReturnType<typeof import('../verify/planReading.ts').planReading>>
   try {
+    const unread = moved.length === 0 ? [] : (await import('../verify/watchGraph.ts')).computedUnread(ROOT)
+    if (unread.length > 0) {
+      return refuse(`the watch reader could not read ${unread.length} file(s), so what reaches through them is unknown; make each readable, or read the whole tree: ${unread.slice(0, 5).join(' · ')}`)
+    }
+    const { planReading, seedDurations } = await import('../verify/planReading.ts')
     plan = await planReading(ROOT, moved, anchor, seedDurations(ROOT))
   } catch (error) {
     return refuse(`the computed watch map could not be read (${error instanceof Error ? error.message.split('\n')[0] : String(error)}), so the whole tree is read again`)

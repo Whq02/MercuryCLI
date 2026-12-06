@@ -558,20 +558,22 @@ function treeDigest(root: string): string | null {
   return hash.digest('hex')
 }
 
-function keptWatch(store: string, tree: string): Record<string, string[]> | null {
+type ComputedRead = { watch: Record<string, string[]>; unread: string[] }
+
+function keptRead(store: string, tree: string): ComputedRead | null {
   try {
-    const kept = JSON.parse(readFileSync(store, 'utf8')) as { tree?: string; watch?: Record<string, string[]> }
-    return kept.tree === tree && kept.watch !== undefined ? kept.watch : null
+    const kept = JSON.parse(readFileSync(store, 'utf8')) as { tree?: string; watch?: Record<string, string[]>; unread?: string[] }
+    return kept.tree === tree && kept.watch !== undefined && Array.isArray(kept.unread) ? { watch: kept.watch, unread: kept.unread } : null
   } catch {
     return null
   }
 }
 
-function keepWatch(store: string, tree: string, watch: Record<string, string[]>): void {
+function keepRead(store: string, tree: string, read: ComputedRead): void {
   try {
     mkdirSync(dirname(store), { recursive: true })
     const draft = `${store}.${process.pid}`
-    writeFileSync(draft, JSON.stringify({ tree, watch }))
+    writeFileSync(draft, JSON.stringify({ tree, ...read }))
     renameSync(draft, store)
   } catch {
     return
@@ -597,21 +599,30 @@ export function watchGraphOf(root: string) {
   return { ...readWatchGraph(root, listed, named, listings), listed, fence: { opened, onlyNamed, scripts: named.size, listers: listings.size } }
 }
 
-export function computedWatch(root: string): Record<string, string[]> {
+function computedRead(root: string): ComputedRead {
   const tree = treeDigest(root)
   const store = join(root, STORE)
-  const kept = tree === null ? null : keptWatch(store, tree)
+  const kept = tree === null ? null : keptRead(store, tree)
   if (kept !== null) return kept
   const watch: Record<string, string[]> = {}
-  const suites = watchGraphOf(root).suites
+  const graph = watchGraphOf(root)
   const shared = new Map<string, Set<string>>()
-  for (const s of suites) {
+  for (const s of graph.suites) {
     watch[s.suite] = [...s.deps].filter(([, dep]) => dep.how !== 'lazy' && !(dep.how === 'import' && dep.hops > 0)).map(([file]) => file)
     const source = shared.get(s.folder) ?? new Set<string>()
     shared.set(s.folder, source)
     for (const file of watch[s.suite]!) if (file.startsWith('src/')) source.add(file)
   }
-  for (const s of suites) watch[s.suite] = [...new Set([...watch[s.suite]!, ...shared.get(s.folder)!])].sort()
-  if (tree !== null) keepWatch(store, tree, watch)
-  return watch
+  for (const s of graph.suites) watch[s.suite] = [...new Set([...watch[s.suite]!, ...shared.get(s.folder)!])].sort()
+  const read = { watch, unread: graph.unread }
+  if (tree !== null) keepRead(store, tree, read)
+  return read
+}
+
+export function computedWatch(root: string): Record<string, string[]> {
+  return computedRead(root).watch
+}
+
+export function computedUnread(root: string): string[] {
+  return computedRead(root).unread
 }
