@@ -471,6 +471,31 @@ try {
   })
   await stopServers()
 
+  await point('52 · a llama-server that states no release number is named and judged as Mercury\'s engine names and judges it: by its commit with "(build not stated)", never "b2"; the floor commit and a clone at the pin are taken as those builds, and the machine\'s line says the same', 'llamaEngineWords and llamaEngineFor in src/models/local-setup/llamaEngine.ts go through llamaCppWords and llamaStanding (src/models/local-engine/server/identity.ts); the machine line in readSetupMachine (src/models/local-setup/setupList.ts)', async () => {
+    const { llamaEngineWords, llamaEngineFor } = await import('../../src/models/local-setup/llamaEngine.ts')
+    const { llamaCppWords, LLAMACPP_RELEASE } = await import('../../src/models/local-engine/server/identity.ts')
+    const { readSetupMachine } = await import('../../src/models/local-setup/setupList.ts')
+    const said = [{ build: 2, commit: 'c37bd65' }, { build: 1, commit: '184f653' }, { build: 0 }, { build: 12977, commit: '1579b0254' }]
+    const engineOf = (version: { build: number; commit?: string }): never => ({ path: '/x/llama-server', where: 'named', ...version, flags: new Set(['--sleep-idle-seconds']) }) as never
+    const words = said.map(version => llamaEngineWords(engineOf(version)))
+    const engines = said.map(version => `${llamaCppWords({ build: String(version.build), ...(version.commit !== undefined ? { commit: version.commit } : {}) })} (the llama-server you named)`)
+    expect(words.join(' | ') === engines.join(' | ') && words[0] === 'llama.cpp c37bd65 (build not stated) (the llama-server you named)', `/localsetup says ${words.join(' | ')}; /model and /health say ${engines.join(' | ')}`)
+    const { localGgufHeaders } = await import('../../src/models/local-setup/ggufModels.ts')
+    const headers = await localGgufHeaders(join(bank, 'fixture--Small-GGUF'), 'Small-Q6_K.gguf')
+    const standing = [{ build: 1, commit: '184f653' }, { build: 1, commit: LLAMACPP_RELEASE.commit.slice(0, 9) }, { build: 2, commit: 'c37bd65' }].map(version => {
+      const choice = llamaEngineFor([engineOf(version)], headers as never)
+      return choice.known !== undefined ? 'known' : choice.unchecked.length > 0 ? 'not checked' : 'refused'
+    })
+    expect(standing.join(', ') === 'known, known, not checked', `the floor commit, a clone at the pin and a build of neither are judged: ${standing.join(', ')}`)
+    const floor = join(tools, 'floor/llama-server')
+    mkdirSync(join(floor, '..'), { recursive: true })
+    writeFileSync(floor, `#!/bin/sh\nif [ "$1" = --version ]; then echo "version: 1 (184f653)" >&2; exit 0; fi\nexec "${process.execPath}" "${standIn}" --stand-in-build 1 "$@"\n`)
+    chmodSync(floor, 0o755)
+    const line = (await readSetupMachine(seam(await free(), { serverCommand: undefined, serverArgs: undefined, which: async () => floor }) as never)).line
+    rmSync(floor, { force: true })
+    expect(line.includes('llama.cpp 184f653 (PATH)') && !line.includes('llama.cpp b1 '), `the machine's line reads "${line}"`)
+  })
+
   await point('11 · a llama-server the user names is checked with --version before it is remembered, then shown and forgettable', 'nameLlamaServer, namedLlamaServer and forgetLlamaServer in src/models/local-setup/llamaEngine.ts', async () => {
     const { nameLlamaServer, namedLlamaServer, forgetLlamaServer } = await import('../../src/models/local-setup/llamaEngine.ts')
     const notAServer = join(tools, 'not-a-server')
