@@ -44,8 +44,8 @@ const release = readFileSync(join(ROOT, '.github', 'workflows', 'private-release
 const suiteSteps = [...release.matchAll(/bash (scripts\/[A-Za-z0-9_-]+\/run-all\.sh)/g)].map(m => m[1]!)
 check('private-release names at least the build + substrate suites', suiteSteps.includes('scripts/build/run-all.sh') && suiteSteps.includes('scripts/substrate/run-all.sh'), suiteSteps.join(', '))
 check('every suite step in private-release resolves to a run-all.sh on disk', suiteSteps.every(s => existsSync(join(ROOT, s))), suiteSteps.filter(s => !existsSync(join(ROOT, s))).join(', '))
-type Step = { run?: string; env?: Record<string, string> }
-type Job = { needs?: string | string[]; if?: string; outputs?: Record<string, string>; strategy?: { matrix?: { include?: Array<Record<string, string>> } }; steps?: Step[] }
+type Step = { name?: string; run?: string; env?: Record<string, string> }
+type Job = { needs?: string | string[]; if?: string; 'continue-on-error'?: boolean; outputs?: Record<string, string>; strategy?: { matrix?: { include?: Array<Record<string, string>> } }; steps?: Step[] }
 const graph = parse(release) as { jobs: Record<string, Job> }
 const needsOf = (job: string): string[] => [graph.jobs[job]?.needs ?? []].flat()
 const upstream = (job: string, seen = new Set<string>()): Set<string> => {
@@ -70,6 +70,13 @@ check(
   "the update journey runs in one job beside packaging, on each target's runner, on a bundle built with its package leg's build time; bridge-gate needs it and still runs the journey on the archive's bundle",
   journeyJobs.length === 1 && upstream(journeyJob).has('verify') && !upstream(journeyJob).has('package') && runnersOf(journeyJob) === runnersOf('bridge-gate') && runnersOf(journeyJob) !== '[]' && graph.jobs.verify?.outputs?.build_time !== undefined && stampOf('package') === '${{ needs.verify.outputs.build_time }}' && stampOf(journeyJob) === stampOf('package') && needsOf('bridge-gate').includes(journeyJob) && stepsRunning('bridge-gate', 'scripts/updater/prove-update-journey.ts').some(step => step.run?.includes('MERCURY_JOURNEY_DIST=') === true),
   `jobs that run it beside bridge-gate: ${journeyJobs.join(', ') || '(none)'}; package stamps ${stampOf('package') ?? 'nothing'}; bridge-gate needs ${needsOf('bridge-gate').join(', ')}`,
+)
+const probeJobs = Object.keys(graph.jobs).filter(job => (graph.jobs[job]?.steps ?? []).some(step => step.name === 'Read the legacy extractor on this runner'))
+const probeJob = probeJobs[0] ?? ''
+check(
+  'the legacy-extractor probe runs in one job of its own after package, unable to fail the run, and no job waits for it',
+  probeJobs.length === 1 && probeJob !== 'package' && upstream(probeJob).has('package') && graph.jobs[probeJob]?.['continue-on-error'] === true && Object.keys(graph.jobs).every(job => !upstream(job).has(probeJob)),
+  `jobs that hold it: ${probeJobs.join(', ') || '(none)'}; jobs that wait for it: ${Object.keys(graph.jobs).filter(job => upstream(job).has(probeJob)).join(', ') || 'none'}`,
 )
 check('private-release runs the packager for each target it publishes', release.includes('node scripts/release/package.mjs --target ${{ matrix.target }}'))
 check('private-release runs the bridge gate (previous shipped reader consumes the candidate)', release.includes('scripts/updater/prove-release-bridge.ts'))
