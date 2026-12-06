@@ -77,7 +77,11 @@ plant(diskDir, diskFiles)
 
 const hubRepo = 'fixture/Disk-GGUF'
 const draftRepo = 'fixture/Qwen4-GGUF'
-const hubRepos: Record<string, [string, Buffer][]> = { [hubRepo]: diskFiles, [draftRepo]: [...qwenFiles, draftHeadFile] }
+const twinRepo = 'fixture/Twin-GGUF'
+const twinName = 'Twin-GGUF'
+const twinOther = 'fixture/Twin-Instruct-GGUF'
+const twinFiles: [string, Buffer][] = [['Twin-Q4_K_M.gguf', ggufBytes(smallHeader)], ['Twin-Q8_0.gguf', ggufBytes(smallHeader)]]
+const hubRepos: Record<string, [string, Buffer][]> = { [hubRepo]: diskFiles, [draftRepo]: [...qwenFiles, draftHeadFile], [twinRepo]: twinFiles }
 const hubRevision = 'c'.repeat(40)
 const hubHits: string[] = []
 const weightsAsked = (): string[] => hubHits.filter(hit => hit.includes('/resolve/'))
@@ -85,6 +89,7 @@ const hub = createServer((req, res) => {
   hubHits.push(req.url!)
   const url = new URL(req.url!, 'http://127.0.0.1')
   const json = (data: unknown): void => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(data)) }
+  if (url.pathname === '/api/models' && url.searchParams.get('search') === twinName) return json([twinRepo, twinOther].map((id, at) => ({ id, downloads: 100 - at, pipeline_tag: 'text-generation', tags: ['gguf'], siblings: twinFiles.map(([path]) => ({ rfilename: path })) })))
   for (const [repo, files] of Object.entries(hubRepos)) {
     if (url.pathname === '/api/models/' + repo) return json({ sha: hubRevision })
     if (url.pathname === '/api/models/' + repo + '/tree/' + hubRevision) return json(files.map(([path, data]) => ({ type: 'file', path, size: data.length, lfs: { size: data.length, oid: createHash('sha256').update(data).digest('hex') } })))
@@ -189,9 +194,9 @@ try {
   const popup = await import('../../src/screen/cockpit/settingsPopup.ts')
   const command = await import('../../src/commands/localsetup/localsetup.tsx')
   const slotIn = (host?: Record<string, unknown>) => React.createElement(AppStateProvider as never, {}, React.createElement(ThemeProvider as never, {}, React.createElement(SettingsPopupSlot, { overlay: true, ...(host !== undefined ? { host: host as never } : {}) })))
-  const screenAt = async (columns: number, rows: number, over: Record<string, unknown> = {}, host?: Record<string, unknown>): Promise<Mounted> => {
+  const screenAt = async (columns: number, rows: number, over: Record<string, unknown> = {}, host?: Record<string, unknown>, repo?: string): Promise<Mounted> => {
     const m = await mountOffscreen(slotIn(host), columns, rows)
-    popup.openSettingsPopup(command.localSetupPopupRequest(undefined, { seam: seam(await free(), over) } as never))
+    popup.openSettingsPopup(command.localSetupPopupRequest(undefined, { seam: seam(await free(), over), ...(repo !== undefined ? { repo } : {}) } as never))
     await waitFor(() => m.screen().includes('Qwen4-35B-A3B · UD') && !m.screen().includes('reading'), 20000)
     await settle(400)
     return m
@@ -953,6 +958,71 @@ try {
       await close()
     }
   })
+
+  {
+    const HUB_FIX = 'matchesPickerFilter in src/models/facts/modelPickerGroups.ts filters the rows, searchSetupHub in src/models/local-setup/setupList.ts finds them, and onFilter in src/commands/localsetup/SetupList.tsx asks the hub'
+    const HUB_IDLE_MS = 3_000
+    const twinHeading = `${twinRepo} · 2 GGUF files`
+    const twinRows = ['Twin · Q4_K_M', 'Twin · Q8_0']
+    const drawn = (m: Mounted): string[] => m.lines().map(line => line.replace(/^\s*│/, '').replace(/│\s*$/, '').trim()).filter(line => line !== '')
+    const unlisted = (m: Mounted, heading: string, rows: readonly string[]): string => {
+      const lines = drawn(m)
+      const at = lines.findIndex(line => line.includes('HUGGING FACE') && line.includes(heading))
+      const missing = rows.filter(row => !lines.slice(at + 1).some(line => line.includes(row)))
+      return at < 0 ? `no HUGGING FACE heading reads "${heading}"; the list draws: ${lines.slice(1, -1).join(' | ')}` : missing.length > 0 ? `under "${lines[at]}" ${missing.join(' and ')} ${missing.length === 1 ? 'is' : 'are'} not drawn; the list draws: ${lines.slice(at, -1).join(' | ')}` : ''
+    }
+    const hubAsksWhileIdle = async (): Promise<number> => {
+      const from = hubHits.length
+      await settle(HUB_IDLE_MS)
+      return hubHits.length - from
+    }
+    await point(`36 · searchSetupHub answers ${twinRepo} with its two GGUF files under "${twinHeading}"`, HUB_FIX, async () => {
+      const { readSetupMachine, searchSetupHub } = await import('../../src/models/local-setup/setupList.ts')
+      const io = seam(await free())
+      const answer = await searchSetupHub(twinRepo, await readSetupMachine(io as never), io as never)
+      expect(answer.heading.status === twinHeading && answer.rows.map(row => row.name).join(', ') === twinRows.join(', '), `it answers "${answer.heading.status}" over ${answer.rows.map(row => row.name).join(', ') || 'no rows'}`)
+    })
+    const screens: Mounted[] = []
+    const typed = (): Mounted => screens[0]!
+    try {
+      await point(`37 · the list, open with nothing typed, asks the hub nothing more in ${HUB_IDLE_MS / 1000} s`, HUB_FIX, async () => {
+        screens.push(await screenAt(120, 40))
+        const idle = await hubAsksWhileIdle()
+        expect(idle === 0, `${idle} hub asks while nothing was typed`)
+      })
+      await point(`38 · ${twinRepo} typed into the search draws "HUGGING FACE · ${twinHeading}" and its two file rows (${twinRows.join(', ')})`, HUB_FIX, async () => {
+        typed().push(twinRepo)
+        await waitFor(() => unlisted(typed(), twinHeading, twinRows) === '', 10_000)
+        expect(unlisted(typed(), twinHeading, twinRows) === '', unlisted(typed(), twinHeading, twinRows))
+      })
+      await point('39 · the other groups keep their filtering: none of them draws a row or heading for the id, which none of their rows holds', HUB_FIX, async () => {
+        const others = drawn(typed()).filter(line => GROUPS.some(group => group !== 'HUGGING FACE' && line.includes(group + ' ·')))
+        expect(others.length === 0, `drawn: ${others.join(' | ')}`)
+      })
+      await point(`40 · with ${twinRepo} in the search the hub is asked nothing more in ${HUB_IDLE_MS / 1000} s once its answer is drawn`, HUB_FIX, async () => {
+        const asked = await hubAsksWhileIdle()
+        expect(asked === 0, `${asked} hub asks for the same text: ${[...new Set(hubHits.slice(-asked))].join(' ')}`)
+      })
+    } finally {
+      for (const m of screens) await closeScreen(m)
+    }
+    await point(`41 · /localsetup ${twinRepo}, the id as the command's argument, draws the same heading and file rows`, HUB_FIX, async () => {
+      const m = await screenAt(120, 40, {}, undefined, twinRepo)
+      try {
+        await waitFor(() => unlisted(m, twinHeading, twinRows) === '', 10_000)
+        expect(unlisted(m, twinHeading, twinRows) === '', unlisted(m, twinHeading, twinRows))
+      } finally { await closeScreen(m) }
+    })
+    await point(`42 · ${twinName} typed as a name draws both repositories the search found, ${twinOther} among them though its id does not hold the text`, HUB_FIX, async () => {
+      const m = await screenAt(120, 40)
+      try {
+        const heading = `2 repositories for "${twinName}"`
+        m.push(twinName)
+        await waitFor(() => unlisted(m, heading, [twinRepo, twinOther]) === '', 10_000)
+        expect(unlisted(m, heading, [twinRepo, twinOther]) === '', unlisted(m, heading, [twinRepo, twinOther]))
+      } finally { await closeScreen(m) }
+    })
+  }
 } finally {
   await stopServers()
   await new Promise<void>(resolve => hub.close(() => resolve()))
