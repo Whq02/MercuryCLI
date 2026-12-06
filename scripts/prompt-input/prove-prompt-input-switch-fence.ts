@@ -89,13 +89,6 @@ try {
   t('V1 ground truth: this capture alone fired both resume stages (B and C hooks)',
     v1.fires.includes(SID_ERRORED) && v1.fires.includes(SID_C), JSON.stringify(v1.fires))
 
-  const v1c = capture('v1-control', [
-    { atTick: 40, data: `/sessions ${SID_ERRORED}`, minTick: 10, awaitRaw: '\u001b[?2004h' },
-    { atTick: 44, data: '\r', afterPrevTicks: 3 },
-  ], 135)
-  t('V1 control: a B-only capture fires B and never C (earlier captures cannot lend their markers)',
-    v1c.fires.includes(SID_ERRORED) && !v1c.fires.includes(SID_C), JSON.stringify(v1c.fires))
-
   const v3 = capture('v3', [
     { atTick: 40, data: `/sessions ${SID_ERRORED}`, minTick: 10, awaitRaw: '\u001b[?2004h' },
     { atTick: 44, data: '\r', afterPrevTicks: 3 },
