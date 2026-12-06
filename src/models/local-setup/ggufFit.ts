@@ -14,7 +14,7 @@ export const GGUF_CACHE_WORDS: Readonly<Record<GgufCacheType, string>> = { f16: 
 export const GGUF_LARGEST_FIRST: readonly string[] = ['qwen4exp']
 export const GGUF_LAZY_TENSOR = 'per_layer_token_embd'
 export const GGUF_DRAFT_HEAD_TENSOR = /\.nextn\.eh_proj\.weight$/
-export const GGUF_DRAFT: { readonly depth: number; readonly cache: GgufCacheType; readonly ubatch: number } = { depth: 1, cache: 'q4_0', ubatch: 64 }
+export const GGUF_DRAFT: { readonly depth: number; readonly cache: GgufCacheType; readonly ubatch: number } = { depth: 2, cache: 'q4_0', ubatch: 64 }
 
 export interface GgufMachine { limitBytes: number; source: string }
 interface GgufRoom { projector?: 'cpu'; ubatch?: number; depth?: number }
