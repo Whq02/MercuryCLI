@@ -81,7 +81,7 @@ export function memorySwitchReceipt(outcome: MemorySwitchOutcome): string {
     case 'already':
       return `Memory is already ${word(outcome.on)}.`
     case 'overruled':
-      return `Memory stays ${word(outcome.inForce.on)}.\n${outcome.inForce.decidedBy.charAt(0).toUpperCase()}${outcome.inForce.decidedBy.slice(1)}.`
+      return `Memory stays ${word(outcome.inForce.on)}.\n${outcome.inForce.decidedBy.charAt(0).toUpperCase()}${outcome.inForce.decidedBy.slice(1)}.\nYour own setting now reads ${word(!outcome.inForce.on)} and holds where nothing outranks it.`
     case 'failed':
       return outcome.error.message
   }
