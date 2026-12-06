@@ -106,12 +106,12 @@ const m = await mountOffscreen(h(App, { initialState: getDefaultAppState(), getF
 await waitFor(() => composerRow(m).includes(PLACEHOLDER), 8000)
 await settle(300)
 
-section(`§1 a landed session at ${COLS}x${ROWS}: a paste and then Enter, at two distances`)
+section(`§1 a landed session at ${COLS}x${ROWS}: a paste and then Enter, at five distances`)
 check('the composer painted its empty prompt row', composerRow(m).includes(PLACEHOLDER), composerRow(m))
 const marks = ['Alder', 'Birch', 'Cedar', 'Dogwood', 'Elm', 'Fir', 'Gum', 'Hazel', 'Ivy', 'Juniper', 'Kauri', 'Larch']
 let markAt = 0
 for (const how of ['a bracketed paste', 'one burst with no brackets'] as const) {
-  for (const waitMs of [0, 1500]) {
+  for (const waitMs of [0, 100, 300, 600, 1500]) {
     const text = body(marks[markAt++ % marks.length]!)
     const before = handed.length
     m.push(how === 'a bracketed paste' ? bracketed(text) : text)
