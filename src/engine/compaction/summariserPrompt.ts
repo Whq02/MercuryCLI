@@ -6,7 +6,7 @@ import { plural } from '../../platform/text/strings.js'
 
 const NO_TOOLS_PREAMBLE = `Reply with prose only — no tool calls of any kind. Do not invoke Read, Bash, Grep, Glob, Edit, Write, Crewmate, or any other tool: tool calls are refused, and with only one turn a refused call fails this summarisation. Everything needed is in the conversation below.`
 
-const NO_TOOLS_TRAILER = `Remember: prose only, no tool calls. Produce the summary now.`
+export const NO_TOOLS_TRAILER = `Remember: prose only, no tool calls. Produce the summary now.`
 
 type SummaryScope = 'whole' | 'prefix'
 

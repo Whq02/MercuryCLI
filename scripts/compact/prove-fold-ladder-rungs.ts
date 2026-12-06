@@ -549,6 +549,65 @@ section('R13 an answer that calls a tool and carries none of the summary\'s sect
   check('a model that answers the fold with that step and a call every time: the fold lands with no summary taken, names the call as the cause, and carries the step whole under its label', run.landed && requests >= 3 && (run.summaryText ?? '').includes(`${PROSE_SKIPPED_KEY}: ${cause}.`) && (run.summaryText ?? '').includes(`whole (the model's own words, not a summary):\n${NEXT_STEP}`) && (run.notes ?? []).some(note => note.startsWith(`${PROSE_SKIPPED_KEY}: ${cause}.`)), `${requests} request(s) · notes ${JSON.stringify(run.notes ?? null)} · ${(run.summaryText ?? run.error ?? '').slice(0, 400)}; ${CALL_FIX}`)
 }
 
+section('R14 an answer that holds tool calls is asked once more on the same input, with the answer and a refusal for each call after it, before any halving')
+{
+  const RUNG_FIX = "where the summariser's answer holds tool calls and is no summary, the ladder must ask once more on the same input before it halves anything: the request in summarizeWithPtlRetry and summarizeTextInParts (src/engine/compaction/fold/ladder.ts) is followed by one more whose messages are the first's, then the answer as it came, a tool result refusing each call (FOLD_CALL_REFUSAL in src/engine/compaction/fold/foldLimits.ts) and the prompt's closing line (NO_TOOLS_TRAILER in src/engine/compaction/summariserPrompt.ts); it is not one of the no-summary retries, and its answer is judged like any other"
+  const { FOLD_CALL_REFUSAL } = (await import('../../src/engine/compaction/fold/foldLimits.ts')) as { FOLD_CALL_REFUSAL?: string }
+  const { NO_TOOLS_TRAILER } = (await import('../../src/engine/compaction/summariserPrompt.ts')) as { NO_TOOLS_TRAILER?: string }
+  const REFUSAL = FOLD_CALL_REFUSAL ?? 'no refusal words are exported'
+  const TRAILER = NO_TOOLS_TRAILER ?? 'no closing line is exported'
+  const TAKEN = 'Where Work Stands: f01 to f06 read, six files left.\nOpen Work: read f07.txt to f12.txt, then write SUMMARY.md.'
+  const CALL = { id: 'call_refused_1', name: 'Read', args: '{"file_path":"/fixture/f07.txt"}' }
+  type Row = Record<string, any>
+  const rowsOf = (request: Captured): Row[] => ((request.dialect === 'responses' ? request.body.input : request.dialect === 'gemini' ? request.body.contents : request.body.messages) ?? []) as Row[]
+  const refused = (request: Captured): boolean => JSON.stringify(request.body).includes(JSON.stringify(REFUSAL).slice(1, -1))
+  const wellFormed = (dialect: string, tail: Row[]): boolean => {
+    const text = JSON.stringify(tail)
+    if (!(text.indexOf(JSON.stringify(REFUSAL).slice(1, -1)) >= 0 && text.indexOf(JSON.stringify(REFUSAL).slice(1, -1)) < text.lastIndexOf(JSON.stringify(TRAILER).slice(1, -1)))) return false
+    if (dialect === 'chat') {
+      const asked = tail.findIndex(row => row.role === 'assistant' && Array.isArray(row.tool_calls) && row.tool_calls.some((call: Row) => call.function?.name === CALL.name))
+      const id = asked < 0 ? undefined : tail[asked]!.tool_calls[0].id
+      return asked >= 0 && tail[asked + 1]?.role === 'tool' && tail[asked + 1]?.tool_call_id === id && String(tail[asked + 1]?.content).includes(REFUSAL) && tail.at(-1)?.role === 'user' && JSON.stringify(tail.at(-1)).includes(TRAILER)
+    }
+    if (dialect === 'responses') {
+      const asked = tail.findIndex(row => row.type === 'function_call' && row.name === CALL.name)
+      const answered = tail.findIndex(row => row.type === 'function_call_output' && row.call_id === tail[asked]?.call_id)
+      return asked >= 0 && answered > asked && JSON.stringify(tail[answered]).includes(JSON.stringify(REFUSAL).slice(1, -1)) && JSON.stringify(tail.at(-1)).includes(TRAILER)
+    }
+    const asked = tail.findIndex(row => row.role === 'model' && (row.parts ?? []).some((part: Row) => part.functionCall?.name === CALL.name))
+    const answered = tail.findIndex(row => row.role === 'user' && (row.parts ?? []).some((part: Row) => part.functionResponse?.name === CALL.name && JSON.stringify(part.functionResponse).includes(JSON.stringify(REFUSAL).slice(1, -1))))
+    return asked >= 0 && answered > asked && JSON.stringify(tail.slice(answered)).includes(TRAILER)
+  }
+  const drive = async (model: string, script: Turn[] | ((request: Captured) => Turn), road: 'auto' | 'manual' = 'auto', typed?: string): Promise<{ run: Drive; sent: Captured[] }> => {
+    const messages = conversation({ rounds: 6, resultChars: 4_000, model, lastUsage: { input: 9_000, output: 300 } })
+    const before = fixture.captured.length
+    fixture.script(script)
+    const run = await fold(model, messages, road, typed)
+    return { run, sent: fixture.captured.slice(before) }
+  }
+  for (const [dialect, model] of [['chat', 'glm-5.2'], ['responses', 'gpt-5.6-sol'], ['gemini', GEMINI]] as const) {
+    const { run, sent } = await drive(model, [{ calls: [CALL] }, { text: TAKEN }, { text: TAKEN }, { text: TAKEN }])
+    const [first, second] = [sent[0], sent[1]]
+    const head = first === undefined ? [] : rowsOf(first)
+    const next = second === undefined ? [] : rowsOf(second)
+    record(`${dialect} (${model}): ${run.landed ? 'LANDED' : `FAILED (${run.error})`} after ${sent.length} request(s); rows ${head.length} then ${next.length}`)
+    check(`${dialect}: a call, then a summary once the call is refused: the fold is taken on two requests, on the whole input`, run.landed && sent.length === 2 && sent.every(request => request.dialect === dialect) && (run.summaryText ?? '').includes('six files left') && !(run.summaryText ?? '').includes(PROSE_SKIPPED_KEY), `${sent.length} request(s) on ${sent.map(request => request.dialect).join(',')} · ${(run.summaryText ?? run.error ?? '').slice(0, 200)}; ${RUNG_FIX}`)
+    check(`${dialect}: the second request's messages begin with the first's, byte for byte`, head.length > 0 && next.length > head.length && JSON.stringify(next.slice(0, head.length)) === JSON.stringify(head), `${head.length} rows then ${next.length}; ${RUNG_FIX}`)
+    check(`${dialect}: after them come the call as it was made, its refusal as that wire's own tool result, and the prompt's closing line as the user's words`, wellFormed(dialect, next.slice(head.length)), `${JSON.stringify(next.slice(head.length)).slice(0, 600)}; ${RUNG_FIX}`)
+  }
+  const again = await drive(GEMINI, () => ({ calls: [CALL] }))
+  const pairs = again.sent.map(refused)
+  record(`a model that calls every time: ${again.run.landed ? 'LANDED' : `FAILED (${again.run.error})`} after ${again.sent.length} request(s), the refusal carried on ${JSON.stringify(pairs)}`)
+  check('a model that calls again after every refusal: each of the ladder\'s three requests is asked once more and no more (six requests, the bound being twice the ladder\'s own), then the fold lands with no summary taken', again.run.landed && again.sent.length === 6 && JSON.stringify(pairs) === JSON.stringify([false, true, false, true, false, true]) && (again.run.summaryText ?? '').includes(`${PROSE_SKIPPED_KEY}: the answer had no text`), `${again.sent.length} request(s) ${JSON.stringify(pairs)} · ${(again.run.summaryText ?? again.run.error ?? '').slice(0, 200)}; ${RUNG_FIX}`)
+  const both = await drive(GEMINI, [{ text: TAKEN, calls: [CALL] }, { text: 'never asked' }])
+  check('an answer that holds the sections and also a call is taken as it is, on one request', both.run.landed && both.sent.length === 1 && (both.run.summaryText ?? '').includes('six files left'), `${both.sent.length} request(s) · ${(both.run.summaryText ?? both.run.error ?? '').slice(0, 200)}; ${RUNG_FIX}`)
+  const ONE_LINE = 'f01 to f06 read; six files left.'
+  const typed = await drive(GEMINI, [{ text: 'Continuing with f07.txt:', calls: [CALL] }, { text: ONE_LINE }, { text: 'never asked' }], 'manual', 'Answer in one line.')
+  check('typed instructions: the call is refused once like any other, and the one line that comes back is kept as the summary', typed.run.landed && typed.sent.length === 2 && refused(typed.sent[1]!) && (typed.run.summaryText ?? '').includes(ONE_LINE) && !(typed.run.summaryText ?? '').includes('Continuing with f07.txt') && !(typed.run.summaryText ?? '').includes(PROSE_SKIPPED_KEY), `${typed.sent.length} request(s) · ${(typed.run.summaryText ?? typed.run.error ?? '').slice(0, 200)}; ${RUNG_FIX}`)
+  const untyped = await drive(GEMINI, [{ text: 'Continuing with f07.txt:', calls: [CALL] }, { text: ONE_LINE }, { text: TAKEN }, { text: TAKEN }, { text: TAKEN }])
+  check('nothing typed: the same one line after the refusal is the fault it always was, and the ladder goes on to half the input', untyped.run.landed && untyped.sent.length === 4 && refused(untyped.sent[1]!) && !refused(untyped.sent[2]!) && (untyped.run.summaryText ?? '').includes('six files left') && !(untyped.run.summaryText ?? '').includes(PROSE_SKIPPED_KEY), `${untyped.sent.length} request(s) · ${(untyped.run.summaryText ?? untyped.run.error ?? '').slice(0, 200)}; ${RUNG_FIX}`)
+}
+
 ollama.server.close()
 await fixture.close()
 console.log(`\n${failures === 0 ? '✅' : '❌'} prove-fold-ladder-rungs — ${failures === 0 ? 'all checks pass' : `${failures} check(s) failed`}`)

@@ -63,6 +63,8 @@ export const ERROR_MESSAGE_NO_SUMMARY = 'The summariser produced no summary'
 export const PROSE_SKIPPED_KEY = 'The prose summary was skipped'
 export const UNSECTIONED_ANSWER_LABEL = "The first answer that carried none of the summary's sections, whole (the model's own words, not a summary):"
 export const UNSECTIONED_ANSWER_CAP_CHARS = 2000
+export const FOLD_CALL_REFUSAL =
+  'Error: this call was refused and did not run. The conversation is being compacted, and no tool can run until the summary is written. Do not call a tool. Write the summary of the conversation now, as text, under the section headings asked for; the task carries on after it.'
 export const PART_SUMMARY_MARKER = '[earlier turns folded into this summary for the compaction]'
 export const PART_TEXT_CHUNK_CHARS = 40_000
 export const PART_TEXT_CHUNK_FLOOR_CHARS = 2_000

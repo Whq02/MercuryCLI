@@ -8,7 +8,8 @@ import { PROMPT_TOO_LONG_ERROR_MESSAGE, getPromptTooLongTokenGap } from '../../r
 import { overflowGapTokens, overflowSignalOf } from '../../requests/overflowSignal.js'
 import { groupMessagesByApiRound } from '../groupByApiRound.js'
 import { estimateContextTokens } from '../pruneToolResults.js'
-import { ERROR_MESSAGE_PROMPT_TOO_LONG, PTL_RETRY_LIMIT, NO_SUMMARY_RETRY_LIMIT, ERROR_MESSAGE_NO_SUMMARY, PROSE_SKIPPED_KEY, UNSECTIONED_ANSWER_LABEL, UNSECTIONED_ANSWER_CAP_CHARS, PART_SUMMARY_MARKER, PART_TEXT_CHUNK_CHARS, PART_TEXT_CHUNK_FLOOR_CHARS } from './foldLimits.js'
+import { NO_TOOLS_TRAILER } from '../summariserPrompt.js'
+import { ERROR_MESSAGE_PROMPT_TOO_LONG, PTL_RETRY_LIMIT, NO_SUMMARY_RETRY_LIMIT, ERROR_MESSAGE_NO_SUMMARY, PROSE_SKIPPED_KEY, UNSECTIONED_ANSWER_LABEL, UNSECTIONED_ANSWER_CAP_CHARS, FOLD_CALL_REFUSAL, PART_SUMMARY_MARKER, PART_TEXT_CHUNK_CHARS, PART_TEXT_CHUNK_FLOOR_CHARS } from './foldLimits.js'
 import { isPtlMarkerMessage, isFoldCapsuleMessage } from './summariserInput.js'
 import { runSummarization } from './summarise.js'
 import { summaryAnswerFault, unsectionedAnswerOf, validateSummary } from './summaryCheck.js'
@@ -33,6 +34,28 @@ function faultOn(ladder: FoldLadder, response: AssistantMessage): string | null 
   const unsectioned = ladder.unsectioned === undefined ? unsectionedAnswerOf(response, ladder.instructed) : null
   if (unsectioned !== null) ladder.unsectioned = unsectioned
   return summaryAnswerFault(response, ladder.instructed)
+}
+
+async function summariseRefusingCalls(
+  messages: Message[],
+  cacheSafeParams: CacheSafeParams,
+  promptMessage: UserMessage,
+  context: ToolUseContext,
+  ladder: FoldLadder,
+): Promise<AssistantMessage> {
+  const response = await runSummarization(messages, cacheSafeParams, promptMessage, context, ladder.noSummaryRetries > 0, ladder.instructed)
+  if (response.isApiErrorMessage === true || response.message.stop_reason === 'max_tokens' || !Array.isArray(response.message.content)) return response
+  const calls = (response.message.content as Array<{ type?: string; id?: string }>).filter(block => block.type === 'tool_use' && typeof block.id === 'string')
+  if (calls.length === 0 || summaryAnswerFault(response, false) === null) return response
+  faultOn(ladder, response)
+  const refusals = calls.map(call =>
+    createUserMessage({
+      content: [{ type: 'tool_result', content: FOLD_CALL_REFUSAL, is_error: true, tool_use_id: call.id as string }],
+      toolUseResult: FOLD_CALL_REFUSAL,
+      sourceToolAssistantUUID: response.uuid,
+    }),
+  )
+  return runSummarization([...messages, promptMessage, response, ...refusals], cacheSafeParams, createUserMessage({ content: NO_TOOLS_TRAILER }), context, true, ladder.instructed)
 }
 
 export function foldLadderExhausted(error: unknown): boolean {
@@ -108,7 +131,7 @@ async function summarizeTextInParts(
 ): Promise<string | null> {
   const summaries: string[] = []
   for (const chunk of splitTextForFold(text, chunkChars)) {
-    const response = await runSummarization([createUserMessage({ content: chunk })], cacheSafeParams, createUserMessage({ content: promptText }), context, ladder.noSummaryRetries > 0, ladder.instructed)
+    const response = await summariseRefusingCalls([createUserMessage({ content: chunk })], cacheSafeParams, createUserMessage({ content: promptText }), context, ladder)
     if (!summaryRefused(response) && faultOn(ladder, response) === null) {
       summaries.push(validateSummary(response, false, ladder.instructed))
       continue
@@ -197,7 +220,7 @@ export async function summarizeWithPtlRetry(
   for (let attempt = 0; attempt <= bound; attempt++) {
     if (attempt > 0) context.onFoldProgress?.({ type: 'retry', attempt: attempt + 1 })
     const promptMessage = createUserMessage({ content: promptText })
-    const response = await runSummarization(messages, cacheSafeParams, promptMessage, context, ladder.noSummaryRetries > 0, ladder.instructed)
+    const response = await summariseRefusingCalls(messages, cacheSafeParams, promptMessage, context, ladder)
     let folded: Message[] | null
     if (summaryRefused(response)) {
       fault = null

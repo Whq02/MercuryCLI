@@ -929,8 +929,12 @@ model wrote it. On a local model the summary request carries an output cap,
 the room the fold keeps for the summary: a quarter of the window and never
 more than 20,000 tokens (8,192 at a 32,768 window), the model's thinking
 included. An answer that reaches the cap is not a summary and is asked for
-again on half the input. A cancelled or failed fold keeps the original
-context whole and says so.
+again on half the input. When the answer is a tool call instead of a summary,
+on any model, Mercury refuses each call as a tool result, repeats the fold's
+closing line and asks once more on the same request before it shortens
+anything; an answer that still calls a tool and holds none of the summary's
+sections is not a summary, however long it is. A cancelled or failed fold
+keeps the original context whole and says so.
 
 What a fold keeps word for word is a tail of the newest rounds, measured in
 tokens as Mercury counts the request for the model in use: 30,000 on a window
