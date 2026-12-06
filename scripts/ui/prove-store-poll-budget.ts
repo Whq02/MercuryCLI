@@ -12,7 +12,7 @@ if (!existsSync(BIN)) {
   process.exit(1)
 }
 
-const IDLE_S = 30
+const IDLE_S = 75
 const SETTLE_S = 30
 const BUDGET_PER_MIN: Record<string, number> = { tui: 600, runner: 200, daemon: 100 }
 const CONNECTOR_STATS_PER_MIN = 60
