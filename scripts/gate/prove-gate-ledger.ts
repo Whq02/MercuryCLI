@@ -398,7 +398,7 @@ section('§12 — a whole-tree verdict carries across a mend only to what the pl
 
   write('scripts/alpha/run-all.sh', runner('scripts/kit/alpha/**'))
   write('scripts/alpha/prove-a.ts', "import { helper } from '../kit/shared/helper.ts'\nconsole.log(helper)\n")
-  write('scripts/beta/run-all.sh', runner('scripts/kit/beta/** docs/README.md THIRD_PARTY_NOTICES.md src/models/** package.json build.ts scripts/kit/build-helper.ts scripts/kit/named.json native/**'))
+  write('scripts/beta/run-all.sh', runner('scripts/kit/beta/** docs/README.md docs/zz-replay-page.md THIRD_PARTY_NOTICES.md src/models/** package.json build.ts scripts/kit/build-helper.ts scripts/kit/named.json native/**'))
   write('scripts/beta/prove-b.ts', 'console.log(2)\n')
   write('scripts/gamma/run-all.sh', runner('scripts/kit/gamma/**'))
   write('scripts/gamma/prove-g.ts', 'console.log(3)\n')
@@ -410,6 +410,7 @@ section('§12 — a whole-tree verdict carries across a mend only to what the pl
   write('build.ts', buildTs())
   write('scripts/kit/build-helper.ts', 'export const x = 1\n')
   write('scripts/kit/named.json', '{"named":1}\n')
+  write('docs/zz-replay-page.md', '# a page the packer takes\n')
   for (const entry of entries) write(entry, 'export {}\n')
   write('native/addon/lib.rs', 'fn main() {}\n')
   write('scripts/gate/duration-seed.tsv', 'alpha\t10\nbeta\t20\ngamma\t30\nheavy\t900\nidentity\t5\n')
@@ -473,6 +474,13 @@ section('§12 — a whole-tree verdict carries across a mend only to what the pl
     write(path, restored)
     commitAll(`§12 ${path}: revert`)
   }
+  g('rm', '-q', 'docs/zz-replay-page.md')
+  const pageGone = commitAll('§12 a packed page is deleted')
+  suitesRow(pageGone, ['alpha', 'beta'], String(productRun++))
+  const deletedPage = carryWith({})
+  check('a packed page deleted never carries, though the tip no longer holds it, and the refusal names it', deletedPage.status === 1 && deletedPage.stdout.includes('docs/zz-replay-page.md'), `${deletedPage.status} ${deletedPage.stdout.trim()}`)
+  write('docs/zz-replay-page.md', '# a page the packer takes\n')
+  commitAll('§12 the page is back')
 
   write('scripts/identity/run-all.sh', runner('scripts/kit/identity/** scripts/kit/beta/** scripts/kit/shared/** scripts/kit/data.json scripts/kit/lazy.ts scripts/lib/**'))
   write('scripts/identity/prove-i.ts', 'console.log(4)\n')
@@ -506,8 +514,8 @@ section('§12 — a whole-tree verdict carries across a mend only to what the pl
   check('a renamed file owes the suites of both its paths', renamed.code === 1 && owes(renamed.out, 'alpha', 'beta', 'identity'), renamed.out.trim())
 
   suitesRow(moved, ['alpha', 'identity'], '1230')
-  const betaRunner = runner('scripts/kit/beta/** docs/README.md THIRD_PARTY_NOTICES.md src/models/** package.json build.ts scripts/kit/build-helper.ts scripts/kit/named.json native/**')
-  write('scripts/beta/run-all.sh', runner('docs/README.md THIRD_PARTY_NOTICES.md src/models/** package.json build.ts scripts/kit/build-helper.ts scripts/kit/named.json native/**'))
+  const betaRunner = runner('scripts/kit/beta/** docs/README.md docs/zz-replay-page.md THIRD_PARTY_NOTICES.md src/models/** package.json build.ts scripts/kit/build-helper.ts scripts/kit/named.json native/**')
+  write('scripts/beta/run-all.sh', runner('docs/README.md docs/zz-replay-page.md THIRD_PARTY_NOTICES.md src/models/** package.json build.ts scripts/kit/build-helper.ts scripts/kit/named.json native/**'))
   const narrowed = ledger('carry')
   check('a watch line narrowed on disk and not committed refuses the carry, which names the path, for the plan reads the disk', narrowed.code === 1 && reason(narrowed.out).includes('scripts/beta/run-all.sh'), narrowed.out.trim())
   write('scripts/beta/run-all.sh', betaRunner)
