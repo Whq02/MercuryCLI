@@ -2,9 +2,8 @@ import React from 'react'
 import { Text } from '../themedRenderer.js'
 import { fireDeltaWords } from '../boot-face/BootSaturnScreen.js'
 import { useMercuryTokens } from '../widgets/useMercuryTokens.js'
-import { CREW_ASK_WAIT_WORDS } from '../../engine/connector/crewFacts.js'
 import { concourseWaitCopy, type ConcourseRowV1 } from './contracts.js'
-import { askTileCopy, useLiveTile } from './liveTiles.js'
+import { ASK_TILE_WAIT_WORDS, askTileCopy, useLiveTile } from './liveTiles.js'
 
 
 export const LiveNowCell = React.memo(function LiveNowCell({
@@ -49,7 +48,7 @@ export const LiveNowCell = React.memo(function LiveNowCell({
         {headlessLead(true)}
         {workflowsLead(true)}
         {nextFireLead(true)}
-        <Text color={t.warning}>{CREW_ASK_WAIT_WORDS} · {question}</Text>
+        <Text color={t.warning}>{ASK_TILE_WAIT_WORDS} · {question}</Text>
       </Text>
     )
   }
