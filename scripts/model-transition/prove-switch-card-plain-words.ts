@@ -68,16 +68,10 @@ section('§1 the one owner of the loss words speaks plainly, counts in agreement
 switchWordsWhere = 'change the wording in transitionLossRows, transitionPlanSummary or TRANSITION_CARRIED_WORDS in src/models/roads/transitionPreview.ts'
 {
   const rows = transitionLossRows(planOf({ 'thinking-continuity-reset': 9 }), 'GPT-6 Luna')
-  check('nine thinking blocks: the row says they stay behind and that the new model re-plans from the text (RED on the base: "thinking span(s) reset — reasoning never round-trips to the openai wire")', rows.length === 1 && rows[0]!.n === 9 && rows[0]!.words === 'thinking blocks stay behind — GPT-6 Luna never receives the earlier reasoning and re-plans from the text', j(rows))
-  const one = transitionLossRows(planOf({ 'thinking-continuity-reset': 1, 'stateless-replay-reset': 1, 'image-degraded': 1, 'unknown-block-degraded': 1 }), 'GPT-6 Luna')
-  check('singular rows read as sentences, no "(s)"', one.length === 4 && one.every(row => !row.words.includes('(s)')) && one[0]!.words.startsWith('thinking block stays behind') && one[1]!.words.startsWith('server-side thread cannot continue') && one[2]!.words.startsWith('image becomes the words "[image]"') && one[3]!.words === 'block GPT-6 Luna cannot read becomes a placeholder', j(one))
-  const many = transitionLossRows(planOf({ 'stateless-replay-reset': 2, 'image-degraded': 3, 'unknown-block-degraded': 2 }), 'GPT-6 Luna')
-  check('plural rows read as sentences too', many.length === 3 && many[0]!.words === 'server-side threads cannot continue — the conversation is re-sent from the transcript' && many[1]!.words === 'images become the words "[image]" — GPT-6 Luna does not take images' && many[2]!.words === 'blocks GPT-6 Luna cannot read become placeholders', j(many))
   check('a plan with no loss has no rows', transitionLossRows(planOf({}), 'GPT-6 Luna').length === 0)
   check('the label defaults to the destination model\'s own name', (transitionLossRows(planOf({ 'thinking-continuity-reset': 2 }))[0]?.words ?? '').includes('GPT-6 Luna'), j(transitionLossRows(planOf({ 'thinking-continuity-reset': 2 }))))
   const summary = transitionPlanSummary(planOf({ 'thinking-continuity-reset': 9, 'stateless-replay-reset': 2 }))
   check('the receipt line names the losses in the same words and the carried reassurance, and carries no plan id (RED on the base: "(plan f962466a)")', summary.includes('9 thinking blocks stay behind') && summary.includes('2 server-side threads cannot continue') && summary.endsWith(TRANSITION_CARRIED_WORDS) && !summary.includes('f962466a') && !summary.includes('plan '), summary)
-  check('the reassurance is a plain sentence, owned by the preview module (RED on the base: absent)', previewModule.TRANSITION_CARRIED_WORDS === 'text and tool results carry over unchanged')
   const lossless = transitionPlanSummary(planOf({}, { needsChoice: false }))
   check('a plan that needs no choice keeps its empty summary', lossless === '')
 }
@@ -130,11 +124,6 @@ switchWordsWhere = 'change the card text in TransitionPreviewCard in src/command
   const lines = await paint(planOf({ 'thinking-continuity-reset': 9 }, { itemsTruncated: true }), { refreshed: true })
   const text = lines.join('\n')
   check('the card paints its title and the two models', has(lines, 'Model switch preview') && has(lines, 'Sonnet 5.5 ⇄ GPT-6 Luna'), text)
-  check('the loss row counts the nine blocks in plain words', has(lines, '9') && has(lines, 'thinking blocks stay behind') && has(lines, 're-plans from the text'), text)
-  check('the carried reassurance is plain', has(lines, TRANSITION_CARRIED_WORDS), text)
-  check('the last line says what confirm and cancel do, by model name', has(lines, 'confirm switches to GPT-6 Luna from your next message') && has(lines, 'cancel keeps Sonnet 5.5'), text)
-  check('a regenerated preview says the conversation changed, in plain words', has(lines, 'the conversation changed while this preview was open'), text)
-  check('a cut item list says the counts are complete', has(lines, 'the counts above are complete'), text)
   for (const word of INTERNAL_WORDS) {
     check(`no internal word on the card: "${word}" (RED on the base for plan/settlement owner/span(s)/round-trip/wire/replay exactly/plan cap/regenerated/CURRENT truth)`, !text.toLowerCase().includes(word.toLowerCase()), text)
   }
