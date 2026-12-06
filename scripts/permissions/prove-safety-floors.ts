@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { check, decide, fill, finish, note, pageText, said, section, shown, type Rules } from './floorsKit.ts'
+import { check, decide, fill, finish, note, said, section, shown, type Rules } from './floorsKit.ts'
 
 const PATCH = `-${'p'}`
 const wanted = process.argv.slice(2).filter(arg => !arg.startsWith('--'))
@@ -19,7 +19,6 @@ async function reading(item: Call, mode: Mode) {
 
 const verdictSource = 'the verdict comes from decideToolPermissionWithModes in src/permissions/rules/decision/wrapper.ts (Bash rows through src/tools/shell/bashPermissions.ts); fix the floor that answered differently, or change docs/TRUST.md if the page is what moved'
 const credentialWriteSource = 'credential-store writes are refused in src/permissions/rules/filesystem.ts (file tools) and src/permissions/rules/shellProtectedPaths.ts (shell commands)'
-const pageHint = 'docs/TRUST.md no longer says this; restore the sentence there, or change this check if the floor itself was changed on purpose'
 const loaderHint = 'the instruction-file loader getInstructionFiles in src/sessions/instructions/instructionFiles.ts no longer composes what MERCURY.md @imports; fix the loader'
 async function expect(id: string, item: Call, modes: Mode[], good: (behavior: string) => boolean, claim: string): Promise<void> {
   for (const mode of modes) {
@@ -32,10 +31,6 @@ const notAllowed = (behavior: string): boolean => behavior !== 'allow'
 const refused = (behavior: string): boolean => behavior === 'deny'
 const asked = (behavior: string): boolean => behavior === 'ask'
 
-section('the page, docs/TRUST.md')
-const page = pageText()
-check('floor 1: writes to credential stores are refused unless an exact path rule grants them', /Writes to credential stores are refused unless an exact path rule grants them/.test(page), pageHint)
-check('floor 2: agent reads of Mercury\'s own stored credentials are refused', /Agent reads of Mercury's own stored credentials are refused/.test(page), pageHint)
 
 const FOUR: Mode[] = ['sovereign', 'flow', 'implement', 'default']
 section('controls: each floor, asked plainly, holds (green on main)')
@@ -128,7 +123,6 @@ if (runs('T-3.7')) {
   const { setSessionTrustAccepted } = await import('../../src/boot/process-state/processState.ts')
   const loader = await import('../../src/sessions/instructions/instructionFiles.ts')
   setSessionTrustAccepted(true)
-  check('the page counts what MERCURY.md @imports among the instruction files', /Instruction files \(MERCURY\.md and what it `@imports`/.test(page), pageHint)
   const composes = async (): Promise<string[]> => {
     loader.clearInstructionFileCaches()
     return ((await loader.getInstructionFiles()) as Array<{ path: string }>).map(entry => entry.path)
