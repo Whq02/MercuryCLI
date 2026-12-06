@@ -80,6 +80,9 @@ const draftRepo = 'fixture/Qwen4-GGUF'
 const twinRepo = 'fixture/Twin-GGUF'
 const twinName = 'Twin-GGUF'
 const twinOther = 'fixture/Twin-Instruct-GGUF'
+const hubGoneRepo = 'fixture/None-GGUF'
+const hubDeadName = 'Offline-GGUF'
+const hubNoneName = 'Nothing-GGUF'
 const twinFiles: [string, Buffer][] = [['Twin-Q4_K_M.gguf', ggufBytes(smallHeader)], ['Twin-Q8_0.gguf', ggufBytes(smallHeader)]]
 const hubRepos: Record<string, [string, Buffer][]> = { [hubRepo]: diskFiles, [draftRepo]: [...qwenFiles, draftHeadFile], [twinRepo]: twinFiles }
 const hubRevision = 'c'.repeat(40)
@@ -91,6 +94,7 @@ const hub = createServer((req, res) => {
   const url = new URL(req.url!, 'http://127.0.0.1')
   const json = (data: unknown): void => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(data)) }
   if (url.pathname === '/api/models' && url.searchParams.get('search') === twinName) return json([twinRepo, twinOther].map((id, at) => ({ id, downloads: 100 - at, pipeline_tag: 'text-generation', tags: ['gguf'], siblings: twinFiles.map(([path]) => ({ rfilename: path })) })))
+  if (url.pathname === '/api/models' && url.searchParams.get('search') === hubNoneName) return json([])
   for (const [repo, files] of Object.entries(hubRepos)) {
     if (url.pathname === '/api/models/' + repo && repo === twinRepo && hubHold.on) { hubHold.release = () => json({ sha: hubRevision }); return }
     if (url.pathname === '/api/models/' + repo) return json({ sha: hubRevision })
@@ -1058,6 +1062,29 @@ try {
         m.push(KEY.esc)
         expect(await waitFor(() => !drawn(m).some(line => line.startsWith('/ ' + twinRepo)) && m.screen().includes('BANK ·'), 5_000) && popup.settingsPopupRequest() !== null, `after esc: ${drawn(m).slice(1, 6).join(' | ')}`)
       } finally { await closeScreen(m) }
+    })
+    const SAID_FIX = 'searchSetupHub in src/models/local-setup/setupList.ts marks the search row under a heading with no found row by the text searched, so matchesPickerFilter (src/models/facts/modelPickerGroups.ts) keeps the heading'
+    const unsaidWhenTyped = async (text: string): Promise<string> => {
+      const { readSetupMachine, searchSetupHub } = await import('../../src/models/local-setup/setupList.ts')
+      const io = seam(await free())
+      const said = (await searchSetupHub(text, await readSetupMachine(io as never), io as never)).heading.status
+      const m = await screenAt(120, 40)
+      try {
+        const heading = (): boolean => drawn(m).some(line => line.includes('HUGGING FACE') && line.includes(said))
+        m.push(text)
+        await waitFor(heading, 10_000)
+        return heading() ? '' : `the search for ${text} answers "${said}" and the list draws: ${drawn(m).slice(1, -1).join(' | ')}`
+      } finally { await closeScreen(m) }
+    }
+    await point(`45 · a typed search that fails says why under HUGGING FACE: ${hubGoneRepo}, an id the hub does not have, and ${hubDeadName}, a name it does not answer`, SAID_FIX, async () => {
+      for (const text of [hubGoneRepo, hubDeadName]) {
+        const unsaid = await unsaidWhenTyped(text)
+        expect(unsaid === '', unsaid)
+      }
+    })
+    await point(`46 · a typed name that finds no repository says so under HUGGING FACE: ${hubNoneName}`, SAID_FIX, async () => {
+      const unsaid = await unsaidWhenTyped(hubNoneName)
+      expect(unsaid === '', unsaid)
     })
   }
 } finally {
