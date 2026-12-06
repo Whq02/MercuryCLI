@@ -20,7 +20,6 @@ prove-transition-e-reconnect.ts
 prove-transition-fieldfix-p0.ts
 prove-transition-g03-pending-projection.ts
 prove-transition-g05-recordid-law.ts
-prove-transition-g07-corpus.ts
 prove-transition-g08-cachebreak-reconnected.ts
 prove-transition-r01-gitbash-native.ts
 prove-transition-r02-entry.ts
