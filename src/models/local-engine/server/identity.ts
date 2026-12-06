@@ -131,12 +131,15 @@ export type LlamaReleaseFile = { name: string; url: string; bytes: number; sha25
 export type LlamaReleaseAsset = LlamaReleaseFile & { runtime?: LlamaReleaseFile }
 export type GraphicsDrivers = { nvidia?: { driver: string; computeCap: number }; vulkanDevice?: string }
 
-const NVIDIA_DRIVER_BUILDS: ReadonlyArray<readonly [number, readonly string[]]> = [[580, ['cuda-13.5']], [525, ['cuda-12.8', 'cuda-12.4']]]
-const CUDA_COMPUTE_FLOOR = 7.5
+const CUDA_BUILDS: ReadonlyArray<{ driver: number; computeCap: number; names: readonly string[] }> = [
+  { driver: 580, computeCap: 7.5, names: ['cuda-13.5'] },
+  { driver: 525, computeCap: 5, names: ['cuda-12.8', 'cuda-12.4'] },
+]
 
 export function llamaReleaseAsset(platform: NodeJS.Platform, arch: string, drivers: GraphicsDrivers = {}): LlamaReleaseAsset | undefined {
-  const driver = drivers.nvidia !== undefined && drivers.nvidia.computeCap >= CUDA_COMPUTE_FLOOR ? Number(drivers.nvidia.driver.split('.')[0]) : Number.NaN
-  const builds = ['metal', ...NVIDIA_DRIVER_BUILDS.flatMap(([floor, names]) => (driver >= floor ? names : [])), ...(drivers.vulkanDevice !== undefined ? ['vulkan'] : []), 'cpu']
+  const card = drivers.nvidia
+  const cuda = card === undefined ? [] : CUDA_BUILDS.flatMap(build => (Number(card.driver.split('.')[0]) >= build.driver && card.computeCap >= build.computeCap ? build.names : []))
+  const builds = ['metal', ...cuda, ...(drivers.vulkanDevice !== undefined ? ['vulkan'] : []), 'cpu']
   const key = builds.map(build => `${platform}-${arch}-${build}`).find(name => Object.hasOwn(LLAMACPP_RELEASE_ASSETS, name))
   return key === undefined ? undefined : LLAMACPP_RELEASE_ASSETS[key as keyof typeof LLAMACPP_RELEASE_ASSETS]
 }
