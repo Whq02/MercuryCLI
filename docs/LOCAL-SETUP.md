@@ -24,8 +24,10 @@ and a row that does not fit says what it was measured against.
   lives; `/llmhost` uses the same Bank, so its list moves with it.
 - **HUGGING FACE**: pinned GGUF models that fit this machine, and a search. Type
   a repository id such as `author/model-GGUF` to list its files, or a name to
-  find repositories. `/localsetup author/model-GGUF` opens with that search. If
-  Hugging Face does not answer, the heading says so.
+  find repositories. `/localsetup author/model-GGUF` opens with that search.
+  While a search is out the heading reads `reading…`; a repository's files can
+  take ten seconds or more, since each file's header is read. If Hugging Face
+  does not answer, the heading says so.
 - **OLLAMA**: models on the Ollama server. Enter on the heading runs Ollama's
   own steps (below).
 - **A SERVER ALREADY RUNNING**: Enter, then type a server's address. Mercury

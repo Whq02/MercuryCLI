@@ -157,6 +157,10 @@ const hubFailed = (words: string): string => {
 
 const searchRow: SetupRow = { id: 'hub:search', group: 'hub', name: SETUP_SEARCH_WORDS, size: '', state: '', ctx: '', enter: 'search', dim: false, tag: SETUP_SEARCH_WORDS, action: true, act: { kind: 'search' } }
 
+export function setupHubReading(text: string): SetupGroupRead {
+  return { heading: { group: 'hub', status: SETUP_READING_WORDS }, rows: [{ ...searchRow, foundBy: text }] }
+}
+
 export async function readSetupHub(setup: SetupMachine, seam: GgufSetupIo = {}): Promise<SetupGroupRead> {
   const io = resolveSetupIo(seam)
   const token = huggingFaceTokenRead()
