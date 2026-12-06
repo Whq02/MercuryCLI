@@ -216,19 +216,19 @@ function helperFailureFile(): string {
   return serve.helperFailureFile(serveIo)
 }
 
-function readHelperFailure(): string | undefined {
+function readHelperFailure(size: HelperModelSize): string | undefined {
   try {
-    const record = JSON.parse(readFileSync(helperFailureFile(), 'utf8')) as { reason?: unknown; pid?: unknown } | null
-    return typeof record?.reason === 'string' && typeof record.pid === 'number' && pidAlive(record.pid) ? record.reason : undefined
+    const record = JSON.parse(readFileSync(helperFailureFile(), 'utf8')) as { reason?: unknown; size?: unknown; pid?: unknown } | null
+    return typeof record?.reason === 'string' && record.size === size && typeof record.pid === 'number' && pidAlive(record.pid) ? record.reason : undefined
   } catch (error) {
     if (!isENOENT(error)) passedOver(error)
     return undefined
   }
 }
 
-function writeHelperFailure(reason: string): void {
+function writeHelperFailure(reason: string, size: HelperModelSize): void {
   try {
-    publishAtomicSync(helperFailureFile(), JSON.stringify({ reason, pid: process.pid, at: new Date().toISOString() }) + '\n', { mode: 0o600 })
+    publishAtomicSync(helperFailureFile(), JSON.stringify({ reason, size, pid: process.pid, at: new Date().toISOString() }) + '\n', { mode: 0o600 })
   } catch (error) {
     passedOver(error)
   }
@@ -304,7 +304,7 @@ export async function readHelperHealth(): Promise<{ status: 'ok' | 'warn' | 'inf
   const choice = helperModelChoices().find(row => row.size === setting.size)
   if (choice === undefined) return undefined
   if (!choice.available) return { status: 'warn', evidence: `${helperChoiceWords(choice)} · not running`, fix: '/config → Helper model' }
-  const failure = readHelperFailure()
+  const failure = readHelperFailure(setting.size)
   if (failure !== undefined) return { status: 'warn', evidence: `${choice.label} · ${failure}`, fix: '/config → Helper model' }
   const snapshot = getCachedLocalDiscovery() ?? (await refreshLocalDiscovery())
   const state = readHelperModelState()
@@ -436,16 +436,17 @@ async function start4b(): Promise<void> {
 export async function ensureHelperServing(): Promise<void> {
   const setting = readHelperModelSetting()
   if (setting.size === 'off' || setting.size === 'session') return
-  if (helperServing(setting.size) !== undefined) return
+  const size = setting.size
+  if (helperServing(size) !== undefined) return
   if (helperStarting !== undefined) return helperStarting
   helperStarting = (async () => {
     try {
-      if (setting.size === '2b' && pinnedEngine === undefined) {
+      if (size === '2b' && pinnedEngine === undefined) {
         await refreshHelperEngine()
         if (helperEngine?.found === false) return
       }
-      if (setting.size === '4b' || !adopt2b()) {
-        if (setting.size === '2b') await start2b()
+      if (size === '4b' || !adopt2b()) {
+        if (size === '2b') await start2b()
         else await start4b()
         registerOwnerDisposer(processMainOwner(), HELPER_SERVICE_NAME, stopHelperServing)
       }
@@ -453,7 +454,7 @@ export async function ensureHelperServing(): Promise<void> {
       await refreshLocalDiscovery({ force: true })
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
-      writeHelperFailure(reason)
+      writeHelperFailure(reason, size)
       logForDebugging(`helper model: ${reason}`)
     } finally {
       helperStarting = undefined
