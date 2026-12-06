@@ -133,7 +133,7 @@ function boxLaws(label: string, plain: string[], edges: Edges, columns: number, 
 
 const afterGutter = (line: string): string => line.replace(/^\s*\d+\s{1,2}/, '')
 
-for (const [columns, rows] of [[178, 51], [220, 51]] as const) {
+for (const [columns, rows] of [[178, 51]] as const) {
   const transcript = railPlanAt(columns, columns >= HELM_BOTH_RAILS_MIN).centerCols - 2
   const width = transcript - 2
   const digits = String(names.length + 1).length

@@ -24,11 +24,11 @@ const watchdog = setTimeout(() => {
 }, 120_000)
 watchdog.unref?.()
 
-async function listenBlackHole(): Promise<{ server: Server; port: number }> {
+async function listenBlackHole(from = 37060): Promise<{ server: Server; port: number }> {
   const server = createServer(socket => {
     socket.on('error', () => {})
   })
-  for (let port = 37060; port < 37100; port++) {
+  for (let port = from; port < 37100; port++) {
     const landed = await new Promise<boolean>(resolve => {
       server.once('error', () => resolve(false))
       server.listen(port, '127.0.0.1', () => resolve(true))
@@ -122,9 +122,9 @@ section('§2b caller cancel stays a cancel; a breach beside a quiet caller signa
   }
 }
 
-section('§3 the openrouter catalogue against the black hole (15s bound)')
-{
-  const { server, port } = await listenBlackHole()
+const openrouterCatalogue = async (): Promise<void> => {
+  section('§3 the openrouter catalogue against the black hole (15s bound)')
+  const { server, port } = await listenBlackHole(37060)
   const { fetchOpenrouterLiveModels } = await import(join(REPO, 'src/models/roads/openrouter/openrouterCatalogue.ts'))
   const started = Date.now()
   const outcome = await Promise.race([
@@ -142,10 +142,9 @@ section('§3 the openrouter catalogue against the black hole (15s bound)')
   t('§3 the catalogue request SETTLES (base hangs forever)', outcome !== 'pending', `still pending after ${wall}ms; fetchOpenrouterLiveModels in src/models/roads/openrouter/openrouterCatalogue.ts must fetch through fetchWithProviderDeadline`)
   t('§3 the failure carries the honest line', typeof outcome === 'string' && outcome.includes('timed out after 15s — openrouter did not answer'), `${String(outcome)}; fetchOpenrouterLiveModels in src/models/roads/openrouter/openrouterCatalogue.ts must surface the deadlineBreachLine text with a 15s bound`)
 }
-
-section('§3b the OpenAI catalogue against the black hole (15s bound)')
-{
-  const { server, port } = await listenBlackHole()
+const openaiCatalogue = async (): Promise<void> => {
+  section('§3b the OpenAI catalogue against the black hole (15s bound)')
+  const { server, port } = await listenBlackHole(37070)
   const { fetchOpenaiLiveModels } = await import(join(REPO, 'src/models/roads/openai/openaiClient.ts'))
   const started = Date.now()
   const outcome = await Promise.race([
@@ -163,10 +162,9 @@ section('§3b the OpenAI catalogue against the black hole (15s bound)')
   t('§3b the OpenAI catalogue request SETTLES (base hangs forever)', outcome !== 'pending', `still pending after ${wall}ms; fetchOpenaiLiveModels in src/models/roads/openai/openaiClient.ts must fetch through fetchWithProviderDeadline`)
   t('§3b the failure carries the honest line', typeof outcome === 'string' && outcome.includes('timed out after 15s — openai did not answer'), `${String(outcome)}; fetchOpenaiLiveModels in src/models/roads/openai/openaiClient.ts must surface the deadlineBreachLine text with a 15s bound`)
 }
-
-section('§3c the OpenRouter /key probe against the black hole (10s bound)')
-{
-  const { server, port } = await listenBlackHole()
+const openrouterKeyProbe = async (): Promise<void> => {
+  section('§3c the OpenRouter /key probe against the black hole (10s bound)')
+  const { server, port } = await listenBlackHole(37080)
   const usage = await import(join(REPO, 'src/models/roads/openrouter/openrouterUsageState.ts'))
   usage.__resetOpenrouterUsageStateForTest()
   process.env.OPENROUTER_API_KEY = 'sk-or-fixture-probe'
@@ -189,7 +187,7 @@ section('§3c the OpenRouter /key probe against the black hole (10s bound)')
   t('§3c the honest line lands in the stale-but-labelled channel', typeof observed.lastError === 'string' && observed.lastError.includes('timed out after 10s — openrouter did not answer'), `${String(observed.lastError)}; refreshOpenrouterKeyUsage in src/models/roads/openrouter/openrouterUsageState.ts must store the deadlineBreachLine text (10s bound) in lastError`)
   t('§3c nothing was fabricated for the key', observed.usage === null, 'refreshOpenrouterKeyUsage in src/models/roads/openrouter/openrouterUsageState.ts must leave usage null when the probe times out')
 }
-
+await Promise.all([openrouterCatalogue(), openaiCatalogue(), openrouterKeyProbe()])
 
 console.log(failures === 0 ? '\nPASS prove-provider-deadlines' : `\nFAIL prove-provider-deadlines (${failures})`)
 process.exit(failures === 0 ? 0 : 1)

@@ -121,7 +121,7 @@ journey-6	2	73
 journey-7	2	57
 journey-8	1	280
 journey-9	1	161
-journey-drives	17	1010
+journey-drives	16	1010
 language-sidecars	17	109
 lint	1	4
 local-setup	8	151
@@ -268,4 +268,4 @@ wallet	2	1
 wards	38	73
 winreg	18	5
 wrapper	2	1
-total	5117	57767
+total	5116	57767

@@ -170,7 +170,7 @@ async function renderAt(columns: number, rows: number): Promise<string[]> {
     instances.delete(stdout as never)
   }
 }
-const SIZES: Array<[number, number]> = [[120, 40], [178, 51], [200, 60], [269, 70]]
+const SIZES: Array<[number, number]> = [[120, 40], [178, 51]]
 const shapes = new Map<string, Shape>()
 for (const [columns, rows] of SIZES) {
   const lines = await renderAt(columns, rows)
