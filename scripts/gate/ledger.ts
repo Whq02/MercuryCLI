@@ -265,10 +265,15 @@ export async function carryVerdict(rev = 'HEAD'): Promise<CarryResult> {
     fullRunS: null,
   }
   let plan: Awaited<ReturnType<typeof import('../verify/planReading.ts').planReading>>
+  let deep: Record<string, string[]> = {}
   try {
-    const unread = moved.length === 0 ? [] : (await import('../verify/watchGraph.ts')).computedUnread(ROOT)
-    if (unread.length > 0) {
-      return refuse(`the watch reader could not read ${unread.length} file(s), so what reaches through them is unknown; make each readable, or read the whole tree: ${unread.slice(0, 5).join(' · ')}`)
+    if (moved.length > 0) {
+      const { computedDeep, computedUnread } = await import('../verify/watchGraph.ts')
+      const unread = computedUnread(ROOT)
+      if (unread.length > 0) {
+        return refuse(`the watch reader could not read ${unread.length} file(s), so what reaches through them is unknown; make each readable, or read the whole tree: ${unread.slice(0, 5).join(' · ')}`)
+      }
+      deep = computedDeep(ROOT)
     }
     const { planReading, seedDurations } = await import('../verify/planReading.ts')
     plan = await planReading(ROOT, moved, anchor, seedDurations(ROOT))
@@ -281,8 +286,10 @@ export async function carryVerdict(rev = 'HEAD'): Promise<CarryResult> {
       `the planner reads the whole tree for the ${moved.length} file(s) moved since ${from} (${plan.reason}): ${plan.message}${unclassified.length > 0 ? `: ${unclassified.slice(0, 5).join(', ')}` : ''}`,
     )
   }
+  const read = new Set(anchor.read)
+  const behind = Object.entries(deep).filter(([suite, files]) => read.has(suite) && files.some(file => moved.includes(file))).map(([suite]) => suite)
   const fresh = hosted.filter(r => r.codeTree === codeTree && r.lockfileDigest === lockfile)
-  const suites = plan.suites.map(suite => ({ suite, row: fresh.findLast(r => r.shardResults.some(shard => shard.name === suite && shard.status === 'success')) }))
+  const suites = [...new Set([...plan.suites, ...behind])].sort().map(suite => ({ suite, row: fresh.findLast(r => r.shardResults.some(shard => shard.name === suite && shard.status === 'success')) }))
   const owed = suites.filter(entry => entry.row === undefined).map(entry => entry.suite)
   if (owed.length > 0) return refuse(`${from} carries but for ${owed.length} suite(s) the moved files reach, read on this tree: ${owed.join(' ')}`)
   return { carried: true, base, moved, suites: suites.map(entry => ({ suite: entry.suite, runId: entry.row?.runId ?? null })), codeTree }
