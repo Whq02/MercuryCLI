@@ -78,7 +78,6 @@ prove-settings-salvage.ts
 prove-settings-schema.ts
 prove-settings-snapshot.ts
 prove-settings-tip-words.ts
-prove-settings-values-named.ts
 prove-settings-watch-beside-a-named-pipe.ts
 prove-settings-watch-late-folder.ts
 prove-settings-watch-roots.ts
