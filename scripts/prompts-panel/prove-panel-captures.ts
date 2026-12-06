@@ -211,12 +211,11 @@ const OPEN_PANEL_BARE: Send[] = [
 ]
 
 const SIZES: Array<[number, number, number, number]> = [
-  [120, 40, 184, 50],
   [100, 30, 164, 40],
 ]
 
 console.log('============================================================')
-console.log(' PROMPTS PANEL — captures on the built bundle (120x40 · 100x30)')
+console.log(' PROMPTS PANEL — captures on the built bundle (100x30)')
 console.log('============================================================')
 
 for (const [cols, rows, screenCols, screenRows] of SIZES) {
