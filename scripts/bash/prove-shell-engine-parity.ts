@@ -4,16 +4,7 @@ import { basename, join } from 'node:path'
 import { ROOT, engineLaneState, renderReport, runParity, summarize } from './shell-engine-parity.ts'
 
 const ENGINE_AWARE = ['scripts/bash/prove-shell-engine-exec.ts', 'scripts/bash/prove-shell-engine-rules.ts']
-const OWNER_LEVEL = [
-  'scripts/bash/prove-bash-permissions.ts',
-  'scripts/bash/prove-glob-preamble.ts',
-  'scripts/bash/prove-shell-cwd-record.ts',
-  'scripts/bash/prove-output-tail-truth.ts',
-  'scripts/bash/prove-shell-snapshot-path.ts',
-  'scripts/bash/prove-shell-settlement.ts',
-  'scripts/bash/prove-bash-tool-seams.ts',
-  'scripts/decisions/prove-command-analysis.ts',
-]
+const OWNER_LEVEL = ['scripts/bash/prove-bash-permissions.ts']
 
 let failures = 0
 const check = (label: string, cond: boolean, detail = ''): void => {

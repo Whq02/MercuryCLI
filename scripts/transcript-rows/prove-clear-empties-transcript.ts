@@ -141,6 +141,7 @@ try {
             { data: '', atTick: 999, awaitText: 'CLEARED-TURN-DONE', requireAwait: true, minTick: 4, awaitSettleTicks: 3, mark: 'later' },
           ],
           total: 220,
+          readyText: 'CLEARED-TURN-DONE',
           cols: 120,
           rows: 40,
           out,

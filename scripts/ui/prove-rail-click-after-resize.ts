@@ -87,7 +87,7 @@ for (const shape of SHAPES) {
   const out = join(SCRATCH, `${shape.tag}.json`)
   const cfg = {
     argv: ['node', join(ROOT, 'dist/mercury.mjs')],
-    cols: shape.cols, rows: shape.rows, total: 250,
+    cols: shape.cols, rows: shape.rows, total: 250, readyText: '❯ ◆ relay probe',
     out,
     resizes: [
       { atTick: SHRINK_AT, ...shape.shrink },

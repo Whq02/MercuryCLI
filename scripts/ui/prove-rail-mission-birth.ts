@@ -50,6 +50,7 @@ const cfg = {
   cols: 120,
   rows: 40,
   total: 200,
+  readyText: MISSION,
   out,
   liveSeat: true,
   sends: [
