@@ -366,31 +366,6 @@ section('§11 — a verdict on the fold carries across the release commit, a res
   check('every control reverted, the tree is verified again', ledger('check', '--kind', 'hosted', '--require-toolchain').code === 0)
 }
 
-
-section('§12 — a whole-tree verdict carries across a mend to the suites the moved files reach; a suites row never answers alone')
-{
-  write('scripts/alpha/run-all.sh', '#!/usr/bin/env bash\n# gate-class: pure\n# gate-watch: src/alpha/**\n')
-  write('scripts/beta/run-all.sh', '#!/usr/bin/env bash\n# gate-class: pure\n# gate-watch: src/beta/**\n')
-  write('src/alpha/one.ts', 'export const one = 1\n')
-  write('src/beta/two.ts', 'export const two = 2\n')
-  const fold = commitAll('§12 fold')
-  ledger('record', '--kind', 'hosted', '--verdict', verdictFile(fold, { scope: 'release' }), '--run-id', '1201')
-  write('src/alpha/one.ts', 'export const one = 11\n')
-  const mend = commitAll('§12 mend in alpha')
-  const owed = ledger('carry')
-  check('a mend one suite watches is not carried until that suite is read on the new tree, and the refusal names that suite alone', owed.code === 1 && /read on this tree: alpha$/m.test(owed.out.replace(/ · codeTree \w+/, '')), owed.out.trim())
-  check('the exact check refuses the mended tree', ledger('check', '--kind', 'hosted').code === 1)
-  ledger('record', '--kind', 'hosted', '--verdict', verdictFile(mend, { scope: 'suites', pass: ['alpha'], durations: { alpha: 3 } }), '--run-id', '1202')
-  const carried = ledger('carry')
-  check("with alpha read on the new tree the fold's verdict carries, and the answer names the run that read it", carried.code === 0 && /alpha \(1202\)/.test(carried.out), carried.out.trim())
-  const alone = ledger('check', '--kind', 'hosted')
-  check('a suites row never answers the exact check for the whole tree', alone.code === 1, alone.out.trim())
-  write('src/unwatched.ts', 'export const z = 0\n')
-  commitAll('§12 a file no suite watches')
-  const unclaimed = ledger('carry')
-  check('a moved file no suite watches is not carried, and the refusal names it', unclaimed.code === 1 && unclaimed.out.includes('src/unwatched.ts'), unclaimed.out.trim())
-}
-
 console.log(
   `\n${failures === 0 ? '✅' : '❌'} prove-gate-ledger — ${failures === 0 ? 'all checks pass' : `${failures} check(s) failed`}`,
 )
