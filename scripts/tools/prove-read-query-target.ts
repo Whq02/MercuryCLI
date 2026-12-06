@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -47,26 +47,22 @@ if (!given) {
       return String(ReadTool.mapToolResultToToolResultBlockParam(reply.data, 'query').content)
     } catch (error) { return String(error) }
   }
-  const routeFile = join(src, 'tools/read/readQueryTarget.ts')
-  check('shared query target module exists', existsSync(routeFile))
-  if (existsSync(routeFile)) {
-    const { parseReadQueryTarget, formatReadQueryTarget } = await import(routeFile)
-    const parsed = parseReadQueryTarget(`${file}#read?raw=1&q=.n+1 % 2`)
-    check('filter preserves plus and modulo verbatim', parsed?.parameters.q === '.n+1 % 2')
-    check('source is separate from selector', parsed?.source === file)
-    check('division and recursion do not normalize the filter into a directory', parseReadQueryTarget(`${file}#read?q=./../.`)?.source === file)
-    const query = '.x | select(. == "a&b%3F+?#read?q=x")'
-    const encoded = formatReadQueryTarget(file, { q: query, compact: '1', offset: '2' })
-    check('continuation keeps the terminal filter verbatim', parseReadQueryTarget(encoded)?.parameters.q === query && encoded.endsWith(`q=${query}`))
-    check('unknown selector stays ordinary', parseReadQueryTarget(`${file}#read?unrelated=1`) === null)
-    check('ordinary resource q retains its owner', parseReadQueryTarget('mercury://file/a.json?q=needle&lines=1-5') === null)
-    const resource = parseReadQueryTarget('mercury://file/a.json?q=needle#read?q=.rows')
-    check('resource query remains in source', resource?.source === 'mercury://file/a.json?q=needle')
-    check('remote source peels without decoding path bytes', parseReadQueryTarget('ssh://host/a%3Fb.json#read?q=.x')?.source === 'ssh://host/a%3Fb.json')
-    check('modifier-only selects query identity', parseReadQueryTarget(`${file}#read?compact=1`)?.parameters.compact === '1')
-    check('Windows drive remains in source', parseReadQueryTarget('C:\\data\\rows.json#read?q=.x')?.source === 'C:\\data\\rows.json')
-    check('archive entry remains in source', parseReadQueryTarget('/a.zip:rows.json#read?q=.x')?.source === '/a.zip:rows.json')
-  }
+  const { parseReadQueryTarget, formatReadQueryTarget } = await import(join(src, 'tools/read/readQueryTarget.ts'))
+  const parsed = parseReadQueryTarget(`${file}#read?raw=1&q=.n+1 % 2`)
+  check('filter preserves plus and modulo verbatim', parsed?.parameters.q === '.n+1 % 2')
+  check('source is separate from selector', parsed?.source === file)
+  check('division and recursion do not normalize the filter into a directory', parseReadQueryTarget(`${file}#read?q=./../.`)?.source === file)
+  const query = '.x | select(. == "a&b%3F+?#read?q=x")'
+  const encoded = formatReadQueryTarget(file, { q: query, compact: '1', offset: '2' })
+  check('continuation keeps the terminal filter verbatim', parseReadQueryTarget(encoded)?.parameters.q === query && encoded.endsWith(`q=${query}`))
+  check('unknown selector stays ordinary', parseReadQueryTarget(`${file}#read?unrelated=1`) === null)
+  check('ordinary resource q retains its owner', parseReadQueryTarget('mercury://file/a.json?q=needle&lines=1-5') === null)
+  const resource = parseReadQueryTarget('mercury://file/a.json?q=needle#read?q=.rows')
+  check('resource query remains in source', resource?.source === 'mercury://file/a.json?q=needle')
+  check('remote source peels without decoding path bytes', parseReadQueryTarget('ssh://host/a%3Fb.json#read?q=.x')?.source === 'ssh://host/a%3Fb.json')
+  check('modifier-only selects query identity', parseReadQueryTarget(`${file}#read?compact=1`)?.parameters.compact === '1')
+  check('Windows drive remains in source', parseReadQueryTarget('C:\\data\\rows.json#read?q=.x')?.source === 'C:\\data\\rows.json')
+  check('archive entry remains in source', parseReadQueryTarget('/a.zip:rows.json#read?q=.x')?.source === '/a.zip:rows.json')
   const response = await invoke(`${file}#read?q=.n`)
   check('Read dispatches JSON query entry', response.includes('target: JSON query'), response)
   check('entry identifies generated output', response.includes('not the file\'s bytes') && response.includes('no edit anchor') && response.includes('does not count as reading the file'), response)
@@ -80,10 +76,7 @@ if (!given) {
     writeFileSync(literal, 'literal punctuation wins\n')
     const text = await invoke(literal)
     check('existing literal filename beats query punctuation', text.includes('1\tliteral punctuation wins') && !text.includes('target: JSON query'), text)
-    if (existsSync(routeFile)) {
-      const { parseReadQueryTarget } = await import(routeFile)
-      check('a literal filename can itself receive a query suffix', parseReadQueryTarget(`${literal}#read?q=.n`)?.source === literal)
-    }
+    check('a literal filename can itself receive a query suffix', parseReadQueryTarget(`${literal}#read?q=.n`)?.source === literal)
   }
   rules = { ...rules, alwaysDenyRules: { session: ['Read(rows.jsonl)'] } }
   const denied = await invoke(`${file}#read?q=.n`)
