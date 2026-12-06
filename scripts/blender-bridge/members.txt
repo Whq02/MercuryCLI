@@ -1,6 +1,7 @@
 prove-blender-bridge-contract.ts
 prove-blender-bridge-gates.ts
 prove-blender-bridge-install.ts
+prove-blender-bridge-package.ts
 prove-blender-bridge-protocol.ts
 prove-blender-bridge-session.ts
 prove-blender-bridge-slow-version.ts
