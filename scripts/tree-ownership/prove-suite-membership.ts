@@ -210,30 +210,41 @@ for (const dir of readdirSync(SCRIPTS)) {
 }
 const budget = new Map<string, { members: number; seconds: number }>()
 const [budgetHead, ...budgetRows] = readFileSync(join(ROOT, BUDGET), 'utf8').trimEnd().split('\n')
+const totalRow = /^total\t(\d+)\t(\d+)$/.exec(budgetRows.at(-1) ?? '')
 const unreadRows = budgetHead === 'suite\tmembers\tseconds'
-  ? budgetRows.filter(row => {
+  ? (totalRow ? budgetRows.slice(0, -1) : budgetRows).filter(row => {
       const m = /^([\w-]+)\t(\d+)\t(\d+)$/.exec(row)
       if (!m || budget.has(m[1]!)) return true
       budget.set(m[1]!, { members: Number(m[2]), seconds: Number(m[3]) })
       return false
     })
   : [`the first line is not "suite<TAB>members<TAB>seconds"`]
-check(`${BUDGET} reads as a header and one row a suite: its name, its members and its seconds as whole numbers`, unreadRows.length === 0, unreadRows.join(' · '))
+check(`${BUDGET} reads as a header, one row a suite and a last row named total: a name, its members and its seconds as whole numbers`, unreadRows.length === 0, unreadRows.join(' · '))
 const suitesNamed = [...new Set([...counted.keys(), ...budget.keys()])].sort()
 const memberDrift = suitesNamed.filter(s => (counted.get(s) ?? 0) !== (budget.get(s)?.members ?? 0)).map(s => `${s}: ${counted.has(s) ? `members.txt holds ${counted.get(s)}` : 'no such suite'}, its row ${budget.has(s) ? `says ${budget.get(s)!.members}` : 'is missing'}`)
 check(
   `every suite's members are the count its row in ${BUDGET} holds (${memberDrift.length} differ)`,
   memberDrift.length === 0,
-  `${memberDrift.join(' · ')} — set the row in ${BUDGET} to the members.txt count in the commit that changes the list: a cut lowers it, a new member or suite raises it, a removed suite takes its row out`,
+  `${memberDrift.join(' · ')} — set the row in ${BUDGET} to the members.txt count in the commit that changes the list; a removed suite takes its row out`,
 )
 const secondsOver = [...counted.keys()].sort().filter(s => (seeded.get(s) ?? 0) > (budget.get(s)?.seconds ?? 0)).map(s => `${s}: ${seeded.get(s)} s in ${SEED}, its row allows ${budget.get(s)?.seconds ?? 0} s`)
 const secondsSlack = [...counted.keys()].filter(s => budget.has(s) && (seeded.get(s) ?? 0) < budget.get(s)!.seconds).length
 check(
   `no suite's seconds in ${SEED} rise above its row in ${BUDGET} (${secondsOver.length} do)`,
   secondsOver.length === 0,
-  `${secondsOver.join(' · ')} — make the suite faster, or raise its row in ${BUDGET} in the same commit that raises ${SEED}`,
+  `${secondsOver.join(' · ')} — make the suite faster; its row's seconds rise only when another row's fall by as much in the same commit, since the total row never rises`,
 )
 const budgetTotal = [...budget.values()].reduce((t, r) => ({ members: t.members + r.members, seconds: t.seconds + r.seconds }), { members: 0, seconds: 0 })
+const held = totalRow ? { members: Number(totalRow[1]), seconds: Number(totalRow[2]) } : undefined
+check(
+  `the rows of ${BUDGET} sum to its total row, which may only fall (${budgetTotal.members} members · ${budgetTotal.seconds} s)`,
+  held !== undefined && held.members === budgetTotal.members && held.seconds === budgetTotal.seconds,
+  held === undefined
+    ? `${BUDGET} ends without a total row — add "total<TAB>${budgetTotal.members}<TAB>${budgetTotal.seconds}" as its last row`
+    : budgetTotal.members > held.members || budgetTotal.seconds > held.seconds
+      ? `the rows sum to ${budgetTotal.members} members · ${budgetTotal.seconds} s and the total row holds ${held.members} · ${held.seconds} — the total never rises: for a member added, cut one in the same commit or put its checks into a member that already runs; for seconds added, make a suite faster (scripts/gate/test-inventory.ts lists what each member costs in a reading)`
+      : `the rows sum to ${budgetTotal.members} members · ${budgetTotal.seconds} s and the total row holds ${held.members} · ${held.seconds} — lower the total row to the sum in this commit`,
+)
 console.log(`  ${BUDGET}: ${budgetTotal.members} members · ${budgetTotal.seconds} s over ${budget.size} suites${secondsSlack > 0 ? ` · ${secondsSlack} rows above their seed seconds (lower them to the seed)` : ''}`)
 console.log('════════════════════════════════════════════════════════════════════════════')
 if (failures > 0) {
