@@ -21,9 +21,9 @@ const foldRoads = (): string[] =>
     .map(row => `${row.road}:${row.outcome}${row.detail !== undefined ? ` (${row.detail})` : ''}`)
 
 const summary = 'The synthetic parser accepts quoted commas and its 14 checks passed. Preserve the test command and continue with CLI verification.'
-const STALL_MS = 2_000
-const THINK_MS = 6_500
-const BEAT_MS = 400
+const STALL_MS = 1_000
+const THINK_MS = 3_250
+const BEAT_MS = 200
 type Shape = 'anthropic-thinking' | 'anthropic-silent' | 'chat-reasoning' | 'chat-comments' | 'responses-summary'
 let shape: Shape = 'anthropic-thinking'
 let requests = 0
