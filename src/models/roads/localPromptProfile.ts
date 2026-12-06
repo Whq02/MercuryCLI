@@ -5,32 +5,10 @@ import { forcedShortForm } from '../../engine/messages/editForm.js'
 import { MERCURY_PROJECT_DIR } from '../../platform/settings/projectConfig.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-const tensorFoldPodVerdicts = new Map<string, boolean>()
-
-function onTensorFoldPod(model: string): boolean {
-  const known = tensorFoldPodVerdicts.get(model)
-  if (known !== undefined) return known
-  try {
-    const { compatModelEndpoint } = require('./openaicompat/compatAccounts.js') as typeof import('./openaicompat/compatAccounts.js')
-    const podId = compatModelEndpoint(model)?.endpoint.hostPodId
-    if (podId === undefined) return false
-    const { readBox } = require('../hosting/boxes.js') as typeof import('../hosting/boxes.js')
-    const { isTensorFoldPodBox, tensorFoldPodHostName } = require('../hosting/tensorfoldPod.js') as typeof import('../hosting/tensorfoldPod.js')
-    const box = readBox(tensorFoldPodHostName(podId))
-    const verdict = box !== undefined && isTensorFoldPodBox(box)
-    tensorFoldPodVerdicts.set(model, verdict)
-    return verdict
-  } catch (error) {
-    passedOver(error)
-    return false
-  }
-}
-
 export function onLocalPromptRoute(model: string | undefined): boolean {
   if (model === undefined || model.trim() === '') return false
   const verdict = classifyModelRoute(model)
-  if (verdict.kind !== 'route') return false
-  return verdict.route === 'local' || (verdict.route === 'openai-compat' && onTensorFoldPod(model))
+  return verdict.kind === 'route' && verdict.route === 'local'
 }
 
 export function localPromptProfileApplies(model: string | undefined): boolean {
@@ -38,12 +16,10 @@ export function localPromptProfileApplies(model: string | undefined): boolean {
 }
 
 export function localServerKind(model: string): string | undefined {
-  const verdict = classifyModelRoute(model)
-  if (verdict.kind === 'route' && verdict.route === 'openai-compat') return onTensorFoldPod(model) ? 'tensorfold' : undefined
   try {
     const { localRecordFor } = require('./local/localCatalogue.js') as typeof import('./local/localCatalogue.js')
     const record = localRecordFor(model)
-    return record?.servedBy === 'mercury-llamacpp' ? 'llamacpp' : record?.server
+    return record?.server === 'mercury' ? 'llamacpp' : record?.server
   } catch (error) {
     passedOver(error)
     return undefined

@@ -116,7 +116,7 @@ export type FoldModelChoice = { model: string; source: 'seated' | 'history' | 'h
 
 function helperFoldModel(): string | undefined {
   try {
-    const { helperFoldModelId } = require('../../models/roads/local/tensorfoldHelper.js') as typeof import('../../models/roads/local/tensorfoldHelper.js')
+    const { helperFoldModelId } = require('../../models/roads/local/helperModel.js') as typeof import('../../models/roads/local/helperModel.js')
     return helperFoldModelId()
   } catch (error) {
     passedOver(error)

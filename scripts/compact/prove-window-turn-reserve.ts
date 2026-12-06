@@ -24,7 +24,7 @@ const { ollamaChatBody } = await import('../../src/models/roads/local/ollamaChat
 const model = 'local/window-proof:9b'
 const fetchImpl: typeof fetch = (async (url: string | URL | Request) => {
   const path = new URL(String(url)).pathname
-  return Response.json(path === '/api/tags' ? { models: [{ name: 'window-proof:9b', size: 6_000_000_000 }] }
+  return Response.json(path === '/api/tags' ? { models: [{ name: 'window-proof:9b', size: 6_000_000_000, digest: 'f1x7ure0d1ge5' }] }
     : path === '/api/show' ? { model_info: { 'general.architecture': 'qwen35', 'qwen35.context_length': 262144 }, capabilities: ['completion', 'tools', 'thinking'] }
     : path === '/api/version' ? { version: 'fixture' } : { models: [] })
 }) as typeof fetch

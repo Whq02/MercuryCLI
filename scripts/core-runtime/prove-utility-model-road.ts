@@ -1,8 +1,8 @@
 #!/usr/bin/env bun
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 process.chdir(ROOT)
@@ -25,10 +25,12 @@ process.env.MERCURY_AGENT_NEEDS_YOU_LLM = '1'
 
 let failures = 0
 let checks = 0
-const check = (label: string, ok: boolean, detail = ''): void => {
+const UTILITY_ROAD_FIX = 'fix the utility call road: floorEffort and utilityCallFor in src/models/catalogue/utilityModel.ts pick the seat model and its floor effort, and each site named in the label must call through it'
+const TITLE_CAP_FIX = 'fix the cap generateSessionTitle passes in src/screen/concourse-model/sessionTitle.ts: 1,024 output tokens when the utility model is local, none of its own on any other road'
+const check = (label: string, ok: boolean, detail = '', fix = UTILITY_ROAD_FIX): void => {
   checks++
   if (!ok) failures++
-  console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${!ok && detail ? ` — ${detail.slice(0, 600)}` : ''}${ok ? '' : ' (fix the utility call road: floorEffort and utilityCallFor in src/models/catalogue/utilityModel.ts pick the seat model and its floor effort, and each site named in the label must call through it)'}`)
+  console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${!ok && detail ? ` — ${detail.slice(0, 600)}` : ''}${ok ? '' : ` (${fix})`}`)
 }
 const section = (t: string): void => console.log('\n' + '─'.repeat(76) + '\n' + t + '\n' + '─'.repeat(76))
 const j = (v: unknown): string => JSON.stringify(v)
@@ -47,7 +49,18 @@ const probeAnswer = (request: Captured, response: import('node:http').ServerResp
   response.end(JSON.stringify({ id: 'msg_probe', type: 'message', role: 'assistant', model: request.body.model, content: [{ type: 'text', text: 'ok' }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 7, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } }))
   return true
 }
-const fixture = await startOverflowFixture({ openaiModels: SOL_LIST, stream: probeAnswer })
+const heldTitles: Array<{ path: string; closed: boolean }> = []
+let holdTitles = false
+const holdTitle = (request: Captured, response: import('node:http').ServerResponse): boolean => {
+  if (!holdTitles || !JSON.stringify(request.body).includes('Write a concise title for this coding session')) return false
+  const ask = { path: request.path, closed: false }
+  response.on('close', () => {
+    ask.closed = true
+  })
+  heldTitles.push(ask)
+  return true
+}
+const fixture = await startOverflowFixture({ openaiModels: SOL_LIST, stream: (request, response) => holdTitle(request, response) || probeAnswer(request, response) })
 Object.assign(process.env, fixture.env)
 
 const { enableConfigs } = await import('../../src/platform/config/globalConfig.ts')
@@ -97,6 +110,10 @@ const wireEffortOf = (entry: Captured): string | undefined => {
   if (entry.dialect === 'responses') return body.reasoning?.effort
   if (entry.dialect === 'gemini') return body.generationConfig?.thinkingConfig?.thinkingLevel
   return body.reasoning_effort
+}
+const wireCapOf = (entry: Captured): unknown => {
+  const body = entry.body as { max_tokens?: unknown; max_completion_tokens?: unknown; max_output_tokens?: unknown; generationConfig?: { maxOutputTokens?: unknown } }
+  return body.max_tokens ?? body.max_completion_tokens ?? body.max_output_tokens ?? body.generationConfig?.maxOutputTokens
 }
 
 const appState = { toolPermissionContext: getEmptyToolPermissionContext() }
@@ -246,6 +263,7 @@ for (const { road, model, floor, serves } of ROADS) {
   console.log(`  the seat's wire: ${reference.dialect} ${reference.path} model=${seatModel} effort=${seatEffort ?? 'none'}; the floor: ${lowest ?? 'none (no effort control)'}; the ladder words the road selects from: ${j(resolveEffortTruth(model, undefined).selectable)}`)
   check(`${road}: the seat's wire names its model`, typeof seatModel === 'string' && seatModel !== '', j(reference.body))
   if (lowest !== undefined) check(`${road}: the session dial (max) rides the turn above the floor, so a utility call at the floor is told apart`, seatEffort !== undefined && seatEffort !== lowest, j({ seatEffort, lowest }))
+  const caps = new Map<string, unknown>()
   for (const site of SITES) {
     const from = fixture.captured.length
     fixture.script(() => ({ text: site.reply }))
@@ -264,7 +282,12 @@ for (const { road, model, floor, serves } of ROADS) {
     check(`${road} · ${site.name}: requests the main seat's model (${seatModel})`, wireModelOf(request) === seatModel, j({ requested: wireModelOf(request), seat: seatModel }))
     if (site.name === 'hook question') check(`${road} · ${site.name}: the answer shape rides the wire without a $schema meta-reference`, !JSON.stringify(request.body).includes('"$schema"'), JSON.stringify(request.body).slice(0, 300))
     check(`${road} · ${site.name}: at the floor (${lowest ?? 'none'})`, wireEffortOf(request) === lowest, j({ requested: wireEffortOf(request) ?? null, lowest: lowest ?? null, seat: seatEffort ?? null }))
+    caps.set(site.name, wireCapOf(request))
   }
+  const titleCap = caps.get('session title')
+  const renameCap = caps.get('session rename')
+  if (road === 'local') check('local · session title: the ask carries max_tokens 1024; the seat\'s own turn and the session rename carry no cap', titleCap === 1024 && wireCapOf(reference) === undefined && renameCap === undefined, j({ title: titleCap, turn: wireCapOf(reference), rename: renameCap }), TITLE_CAP_FIX)
+  else check(`${road} · session title: the ask carries the cap the session rename carries, as it did before a local title was capped`, titleCap === renameCap, j({ title: titleCap, rename: renameCap }), TITLE_CAP_FIX)
 }
 
 section('the two Anthropic-wire probes: the seat\'s model at its floor on an Anthropic seat, the Sonnet family default at its floor elsewhere, the count endpoint off-road null')
@@ -309,7 +332,95 @@ section('the helper: the main seat\'s model at low, read directly')
   }
 }
 
+section('the title mint: a local seat\'s ask gives its server to the turn, is asked again at the turn\'s end and is closed by /exit; a hosted seat\'s ask is left alone')
+{
+  const MINT_FIX = 'fix startSessionTitleMintWatch in src/screen/concourse-model/sessionTitleMint.ts (the gate on the turn, the close at a turn\'s start, the ask again at its end) or the close leaveNoteAtExit makes in src/commands/exit/ExitHandoff.tsx'
+  const { noSessionConnector } = await import('../../src/engine/connector/noSessionConnector.ts')
+  const { releaseFocusedSessionConnector, setFocusedSessionConnector } = await import('../../src/engine/connector/focusedConnector.ts')
+  const { workerTranscriptPath } = await import('../../src/screen/concourse-model/workerTranscript.ts')
+  const { startSessionTitleMintWatch } = await import('../../src/screen/concourse-model/sessionTitleMint.ts')
+  const { leaveNoteAtExit } = await import('../../src/commands/exit/ExitHandoff.tsx')
+  const { encodeSeedTranscript } = await import('../lib/seedTranscript.ts')
+  const { untilAsync } = await import('../lib/untilAsync.ts')
+  const TICK_MS = 20
+  const work = mkdtempSync(join(tmpdir(), 'utility-model-road-mint-'))
+  HOMES.push(work)
+  let inFlight = true
+  let turnReads = 0
+  const hearers = new Set<() => void>()
+  const turn = (on: boolean): void => {
+    inFlight = on
+    for (const hear of [...hearers]) hear()
+  }
+  setFocusedSessionConnector({
+    ...noSessionConnector(),
+    turnActive: () => {
+      turnReads++
+      return inFlight
+    },
+    subscribeLive: (hear: () => void) => {
+      hearers.add(hear)
+      return () => hearers.delete(hear)
+    },
+    live: () => undefined,
+    status: () => undefined,
+    tail: () => undefined,
+    leave: async () => ({ note: 'skipped' }),
+  } as never)
+  const watch = (model: string, name: string): ReturnType<typeof startSessionTitleMintWatch> => {
+    process.env.MERCURY_MODEL = model
+    heldTitles.length = 0
+    turnReads = 0
+    const sessionId = `00000000-cccc-4000-8000-${name.padStart(12, '0')}`
+    const recordsDir = join(work, name)
+    mkdirSync(recordsDir)
+    writeFileSync(join(recordsDir, 'concourse-workers.json'), `${JSON.stringify({ version: 1, workers: { 'concourse-w1': { schema: 1, runnerId: 'concourse-w1', sessionId, workspaceId: work, isolation: 'exclusive', modelKey: 'fable', spawnedAt: Date.now(), lastLiveAt: Date.now(), pid: process.pid } } })}\n`)
+    const row = (n: number, type: 'user' | 'assistant', text: string): Record<string, unknown> => ({
+      isSidechain: false,
+      entrypoint: 'cli',
+      cwd: work,
+      sessionId,
+      version: '1.0.0',
+      gitBranch: 'main',
+      parentUuid: null,
+      uuid: `00000000-0000-4000-8000-00000000000${n}`,
+      timestamp: new Date().toISOString(),
+      type,
+      message: type === 'user' ? { role: 'user', content: text } : { id: `msg_${n}`, type: 'message', role: 'assistant', model: 'fixture', content: [{ type: 'text', text }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } },
+    })
+    const transcript = workerTranscriptPath({ sessionId, workspaceId: work })
+    mkdirSync(dirname(transcript), { recursive: true })
+    writeFileSync(transcript, encodeSeedTranscript([row(1, 'user', 'mend the parser'), row(2, 'assistant', 'Reading it.'), row(3, 'assistant', 'Mended.')] as never, sessionId))
+    return startSessionTitleMintWatch({ recordsDir, tickMs: TICK_MS })
+  }
+  const arrives = (count: number): Promise<boolean> => untilAsync(() => heldTitles.length >= count, 10_000, TICK_MS)
+  const closes = (at: number, ms = 10_000): Promise<boolean> => untilAsync(() => heldTitles[at]?.closed === true, ms, TICK_MS)
+  holdTitles = true
 
+  const hosted = watch('glm-5.2', 'hosted')
+  check('title mint · a hosted seat: the title is asked on the seat\'s own road while a turn is in flight', (await arrives(1)) && heldTitles[0]!.path.startsWith('/zai/'), j(heldTitles), MINT_FIX)
+  turn(true)
+  check('title mint · a hosted seat: a turn\'s start leaves that ask open', !(await closes(0, 20 * TICK_MS)), j(heldTitles), MINT_FIX)
+  hosted.dispose()
+  await closes(0)
+
+  const local = watch('local/fixture-local', 'local')
+  check('title mint · a local seat: no title is asked while a turn is in flight, through four sweeps', (await untilAsync(() => turnReads >= 4, 10_000, TICK_MS)) && heldTitles.length === 0, j({ turnReads, asks: heldTitles }), MINT_FIX)
+  turn(false)
+  check('title mint · a local seat: the turn ends and the title is asked of the seat\'s own server', (await arrives(1)) && heldTitles[0]!.path === '/v1/chat/completions', j(heldTitles), MINT_FIX)
+  const before = turnReads
+  turn(true)
+  check('title mint · a local seat: a turn starts and the ask is closed at the server', await closes(0), j(heldTitles), MINT_FIX)
+  check('title mint · a local seat: the closed ask is held back like one not yet sent (the next sweep reads the turn again and asks nothing)', (await untilAsync(() => turnReads >= before + 3, 10_000, TICK_MS)) && heldTitles.length === 1, j({ readsSinceTheTurnStarted: turnReads - before, asks: heldTitles.length }), MINT_FIX)
+  turn(false)
+  check('title mint · a local seat: that turn ends and the title is asked again, not 15 minutes later', await arrives(2), j(heldTitles), MINT_FIX)
+  await leaveNoteAtExit(new AbortController().signal)
+  check('title mint · a local seat: /exit closes the ask before the handoff note', await closes(1), j(heldTitles), MINT_FIX)
+  check('title mint · a local seat: after /exit\'s close the title is not asked again', !(await untilAsync(() => heldTitles.length > 2, 20 * TICK_MS, TICK_MS)), j(heldTitles), MINT_FIX)
+  local.dispose()
+  holdTitles = false
+  releaseFocusedSessionConnector()
+}
 await fixture.close()
 await meliousLane.close()
 await openrouterLane.close()

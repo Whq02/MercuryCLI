@@ -294,7 +294,7 @@ const fixture = createServer((req: IncomingMessage, res: ServerResponse) => {
     const results = items.filter(isToolResultItem).flatMap(it => resultTexts(it.content))
     recordedReqs.push({ n, at: Date.now(), items, ask, step, results })
     if (raw.includes(FOLD_MARKER)) {
-      return answerText(res, n, model, '<analysis>the walk</analysis><summary>1. Operator Intent: the operator armed watches and kept talking. 2. Technical Ground: none. 3. Files and Code Touched: none. 4. Errors and Corrections: none. 5. Problems Worked: none. 6. Operator Messages: the words so far. 7. Open Work: none. 8. Where Work Stands: idle. 9. Next Move (optional): none. 10. Agents in flight: none.</summary>')
+      return answerText(res, n, model, '<analysis>the walk</analysis><summary>1. Operator Intent: the operator armed watches and kept talking. 2. Technical Ground: none. 3. Files and Code Touched: none. 4. Corrections in Force: none. 5. Problems Worked: none. 6. Open Work: none. 7. Where Work Stands: idle. 8. Next Move (optional): none. 9. Agents in flight: none.</summary>')
     }
     if (ask.includes(ARM_PROMPT)) {
       if (step === 0) return answerTool(res, n, model, `toolu_mon_${n}`, 'Monitor', { description: WATCH_NAME, command: WATCH_CMD, persistent: true })

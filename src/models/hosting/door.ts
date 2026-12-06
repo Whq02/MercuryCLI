@@ -5,7 +5,7 @@ import { heavyWeights, hostShortStorageWords } from './costs.js'
 import { HOST_VENDORS, vendorKey, vendorLabel, vendorSetup, vendorStorage, vendorKeyNotice, type HostVendorId } from './vendors/client.js'
 import { vendorKeyRows } from './vendorKeys.js'
 import { HOST_VENDOR_INFO } from './vendors/vendor.js'
-import { bankRowWords, bankState, weightsLine } from './bank.js'
+import { bankRowWords, bankState, bytesWords, forgetBankEntry, shortFolder, unservedBankEntries, weightsLine } from './bank.js'
 import { BANK_KEYS, type BankActionKind } from './fastLoad.js'
 import { LLM_HOST_SEARCH_MIN_CHARS, LLM_HOST_WORDS } from '../../commands/llmhost/words.js'
 import { getFocusedSessionConnector } from '../../engine/connector/focusedConnector.js'
@@ -146,7 +146,7 @@ export function hostRunModelRows(boxes: readonly DoorBox[] = []): { id: string; 
   const records = hostRecords()
   const endpoints = configuredCompatEndpoints()
   const recipes = currentHostRecipes()
-  return [...new Set(recipes.filter(recipe => recipe.engine !== 'tensorfold').map(modelTitle))].filter(title => !records.some(record => record.status === 'RUNNING' && record.provider && endpoints.some(endpoint => endpoint.name === record.provider) && recipes.some(recipe => recipe.id === record.recipe && modelTitle(recipe) === title))).map(title => ({ id: 'host-run:' + title, name: title, tag: 'run it → /llmhost' + (boxes.some(box => box.kind === 'this-computer' && /darwin|mac/i.test(box.os) && recipes.some(recipe => modelTitle(recipe) === title && fits(box, recipe))) ? ' · run it on this Mac →' : ''), ctx: '', group: 'Run a model', action: true, searchableAction: true }))
+  return [...new Set(recipes.map(modelTitle))].filter(title => !records.some(record => record.status === 'RUNNING' && record.provider && endpoints.some(endpoint => endpoint.name === record.provider) && recipes.some(recipe => recipe.id === record.recipe && modelTitle(recipe) === title))).map(title => ({ id: 'host-run:' + title, name: title, tag: 'run it → /llmhost' + (boxes.some(box => box.kind === 'this-computer' && /darwin|mac/i.test(box.os) && recipes.some(recipe => modelTitle(recipe) === title && fits(box, recipe))) ? ' · run it on this Mac →' : ''), ctx: '', group: 'Run a model', action: true, searchableAction: true }))
 }
 
 export function hostEndpointChoice<T extends { id: string; name: string; tag: string; action?: boolean }>(row: T): T[] {
@@ -165,9 +165,9 @@ export async function removeHostEndpoint(name: string): Promise<string> {
   if (!endpoint) return 'This endpoint is no longer registered.'
   if (!cachedCompatCatalogue(endpoint)?.error) return 'This server is answering or has not been checked. Remove it in /llmhost → A server that’s already running → Remove.'
   try {
-    const { removeLlmHostProvider, tensorFoldUnregisterFailedNote } = await import('../llm-host/index.js')
-    const removed = await removeLlmHostProvider(name)
-    return 'Removed custom endpoint ' + name + (removed.tensorFoldUnregisterError ? ' · ' + tensorFoldUnregisterFailedNote(removed.tensorFoldUnregisterError) : ' · nothing else changed')
+    const { removeLlmHostProvider } = await import('../llm-host/index.js')
+    removeLlmHostProvider(name)
+    return 'Removed custom endpoint ' + name + ' · nothing else changed'
   } catch (error) {
     return 'Could not remove custom endpoint ' + name + ' · ' + String(error)
   }
@@ -453,6 +453,19 @@ async function modelDoor(ask: Ask, emit: Emit, signal: AbortSignal, deps: ModelD
           focus = { vendor, recipe, ...(choice.startsWith('watch:') ? { watch: true } : {}) }
           title = modelTitle(recipe)
           break
+        }
+        if (choice.startsWith('unserved:')) {
+          const entry = unservedBankEntries().find(row => row.name === choice.slice(9))
+          landing = choice
+          if (!entry) continue
+          const held = shortFolder(entry.path) + ' · ' + bytesWords(entry.bytes)
+          const answer = await ask({ step: 'door-bank-unserved', title: entry.name, found: held, willRun: 'No recipe of this release serves these weights. Forgetting takes them off the Bank’s list; the folder stays on the drive.', rows: [{ value: 'forget', label: 'Forget · the folder stays on the drive' }, { value: 'cancel', label: 'Keep it listed' }] })
+          if (answer === 'forget') {
+            forgetBankEntry(entry.key)
+            landing = 'heading:host:bank'
+            notice = entry.name + ' is off the Bank’s list · ' + held + ' stays on the drive'
+          }
+          continue
         }
         if (choice.startsWith('banked:')) {
           const recipe = currentHostRecipes().find(row => row.id === choice.slice(7))

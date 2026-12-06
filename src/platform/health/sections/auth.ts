@@ -3,7 +3,7 @@ import { buildProviderSnapshot } from '../../../models/roads/modelRegistry.js'
 import { getEngineModel, getUserSpecifiedModelSetting } from '../../../models/catalogue/engineModel.js'
 import { computedDefault, mostRecentSignInFamily } from '../../../models/catalogue/computedDefault.js'
 import { signInStandIn } from '../../../models/sign-in/slot/reach.js'
-import { tensorFoldHealthChecks, unresolvedDefaultRow, type CheckSpec } from '../healthReport.js'
+import { helperModelHealthChecks, unresolvedDefaultRow, type CheckSpec } from '../healthReport.js'
 import { passedOver } from '../../errors/passedOver.js'
 
 const PROVIDER_AUTH_PRESENTATION: Record<string, { label: string; signIn: string }> = {
@@ -345,6 +345,6 @@ function signInStandInChecks(): CheckSpec[] {
 }
 
 export async function authChecks(): Promise<CheckSpec[]> {
-  const tensorFoldChecks = await tensorFoldHealthChecks()
-  return [...providerAuthChecks(), ...signInStandInChecks(), ...providerUsageChecks(), ...tensorFoldChecks, providerSlotsCheck(), modelListsCheck(), webSearchDoorCheck(), extraCaCertsCheck()]
+  const helperChecks = await helperModelHealthChecks()
+  return [...providerAuthChecks(), ...signInStandInChecks(), ...providerUsageChecks(), ...helperChecks, providerSlotsCheck(), modelListsCheck(), webSearchDoorCheck(), extraCaCertsCheck()]
 }

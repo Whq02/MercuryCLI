@@ -9,7 +9,6 @@ import { defersUnderLaw } from '../../../models/roads/toolEconomy.js'
 
 export type FoldResult = {
   boundaryMarker: SystemFoldBoundaryMessage
-  operatorMessages?: AttachmentMessage
   summaryMessages: UserMessage[]
   messagesToKeep?: Message[]
   attachments: AttachmentMessage[]
@@ -41,10 +40,9 @@ export function foldDefersNow(context: ToolUseContext): (name: string) => boolea
 }
 
 export function buildPostFoldMessages(result: FoldResult): Message[] {
-  const { boundaryMarker, operatorMessages, summaryMessages, messagesToKeep, attachments, hookResults } = result
+  const { boundaryMarker, summaryMessages, messagesToKeep, attachments, hookResults } = result
   return [
     boundaryMarker,
-    ...(operatorMessages !== undefined ? [operatorMessages] : []),
     ...summaryMessages,
     ...(messagesToKeep ?? []),
     ...attachments,

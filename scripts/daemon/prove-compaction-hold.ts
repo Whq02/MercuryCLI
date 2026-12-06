@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { BLOCK_HEADER, BLOCK_MARK, SUMMARY_HEADER, SUMMARY_MARK, TOOL_RESULT_MARK } from './compaction-hold-fixture-words.ts'
+import { SUMMARY_HEADER, SUMMARY_MARK, TOOL_RESULT_MARK } from './compaction-hold-fixture-words.ts'
 import { hostRunner } from '../lib/runnerHost.ts'
 import type { Message } from '../../src/engine/message-shapes/message.ts'
 
@@ -97,17 +97,10 @@ section('F4 the wiring — the seat, the roster, the daemon, the hint row, the c
   check('the normalizer carries the held dress beside the queued one onto the row the plate reads', dressed[0]?.queued === true && dressed[0]?.heldFor === 'compaction' && dressed[1]?.queued === undefined && dressed[1]?.heldFor === undefined, 'normalizeMessages in src/engine/message-shapes/normalize.ts must copy heldFor beside queued onto the normalized user row; got ' + j(dressed))
 }
 
-section("F5 a context block is known by its header and its isMeta mark, never by its words — the fixture's recognisers are the product's own")
+section("F5 the summary row is known by its header — the fixture's recogniser is the product's own")
 {
-  const { operatorMessagesBlockText } = await import(join(SRC, 'engine/compaction-window/operatorMessages.ts'))
-  const { normalizeAttachmentForAPI } = await import(join(SRC, 'engine/messages/attachmentText.ts'))
   const { getFoldUserSummaryMessage } = await import(join(SRC, 'engine/compaction/summariserPrompt.ts'))
-  const block = { type: 'compact_operator_messages', messages: [{ ordinal: 2, text: 'second held words' }, { ordinal: 1, text: 'first held words' }], omitted: 0 }
-  const projected = normalizeAttachmentForAPI(block as never) as Array<{ isMeta?: boolean; message: { content: unknown } }>
-  const projectedText = projected.length === 1 && typeof projected[0]!.message.content === 'string' ? projected[0]!.message.content : ''
-  check("the operator block projects to ONE meta user row headed by the fixture's block header", projected.length === 1 && projected[0]!.isMeta === true && projectedText.startsWith(BLOCK_HEADER) && operatorMessagesBlockText(block as never).startsWith(BLOCK_HEADER), projectedText.slice(0, 120) + ' — normalizeAttachmentForAPI (src/engine/messages/attachmentText.ts) and operatorMessagesBlockText (src/engine/compaction-window/operatorMessages.ts) must produce one isMeta user row starting with BLOCK_HEADER; if the header was changed on purpose, update compaction-hold-fixture-words.ts to match')
-  check('…the header stands whatever the entries say (a different block, the same head)', operatorMessagesBlockText({ ...block, messages: [{ ordinal: 1, text: 'other words entirely' }] } as never).startsWith(BLOCK_HEADER), 'operatorMessagesBlockText in src/engine/compaction-window/operatorMessages.ts must start with BLOCK_HEADER whatever the entries say')
-  check("the summary row opens with the fixture's summary header", getFoldUserSummaryMessage('the stretch').startsWith(SUMMARY_HEADER) && !getFoldUserSummaryMessage('the stretch').startsWith(BLOCK_HEADER), 'getFoldUserSummaryMessage in src/engine/compaction/summariserPrompt.ts must open with SUMMARY_HEADER and never with BLOCK_HEADER; if the header was changed on purpose, update compaction-hold-fixture-words.ts to match')
+  check("the summary row opens with the fixture's summary header", getFoldUserSummaryMessage('the stretch').startsWith(SUMMARY_HEADER), 'getFoldUserSummaryMessage in src/engine/compaction/summariserPrompt.ts must open with SUMMARY_HEADER; if the header was changed on purpose, update compaction-hold-fixture-words.ts to match')
 }
 
 rmSync(SCRATCH, { recursive: true, force: true })
@@ -327,34 +320,32 @@ if (!existsSync(DIST)) {
   check('the automatic fold ended once — exit landed, trigger auto, the size before the fold on the row; no second ended row cleared the word', auto.ended.length === 1 && auto.ended[0]!.exit === 'landed' && auto.ended[0]!.trigger === 'auto' && typeof auto.ended[0]!.tokens_before === 'number', j(auto.ended) + ' — the automatic fold must write exactly one ended compaction row carrying exit, trigger auto and tokens_before')
   await reap()
 
-  type Wire = { kind: string; n?: number; ask?: string; order?: string[]; last?: string[]; block?: string[]; parts?: string[]; twice?: string[]; tools?: number; at: number }
+  type Wire = { kind: string; n?: number; ask?: string; order?: string[]; last?: string[]; parts?: string[]; twice?: string[]; tools?: number; at: number }
   const wire: Wire[] = readFileSync(captureFile, 'utf8')
     .split('\n')
     .filter(l => l.trim() !== '')
     .map(l => JSON.parse(l) as Wire)
-  for (const c of wire) console.log(`  #${c.n ?? '-'} ${c.kind} ask=${j((c.ask ?? '').slice(0, 40))} last=${j(c.last ?? [])} block=${j(c.block ?? [])} parts=${j(c.parts ?? [])}`)
+  for (const c of wire) console.log(`  #${c.n ?? '-'} ${c.kind} ask=${j((c.ask ?? '').slice(0, 40))} last=${j(c.last ?? [])} parts=${j(c.parts ?? [])}`)
   const asks = wire.filter(w => (w.kind === 'anthropic' || w.kind === 'tool-turn') && (w.tools ?? 0) > 0)
   const carrying = (words: string): Wire[] => asks.filter(c => (c.last ?? []).includes(words))
   const partsOf = (c: Wire | undefined): string[] => c?.parts ?? []
   const foldLanded = wire.filter(w => w.kind === 'fold-landed')
-  section('the wire: delivered once, in order, behind nothing newer — a context block, known by its header, is not a delivery')
+  section('the wire: delivered once, in order, behind nothing newer — a round kept whole behind a summary is not a delivery')
   check('the fold landed twice on the wire (the manual fold, the automatic one)', foldLanded.length === 2, j(foldLanded) + ' — the fixture server (compaction-hold-fixture-server.ts) saw a different number of fold requests than the two the run drives; see the manual and automatic fold sections above')
   const heldRequest = carrying(FIRST)[0]
-  check('exactly one request delivers the held lines, after the manual fold landed, first before second (the block that carries them again after the automatic fold is not a delivery)', carrying(FIRST).length === 1 && heldRequest !== undefined && heldRequest.at > foldLanded[0]!.at && j(heldRequest.last) === j([FIRST, SECOND]), j(carrying(FIRST).map(c => [c.n, c.last])) + ' — the runner must send the held lines once, in one request after the fold landed, first before second')
+  check('exactly one request delivers the held lines, after the manual fold landed, first before second', carrying(FIRST).length === 1 && heldRequest !== undefined && heldRequest.at > foldLanded[0]!.at && j(heldRequest.last) === j([FIRST, SECOND]), j(carrying(FIRST).map(c => [c.n, c.last])) + ' — the runner must send the held lines once, in one request after the fold landed, first before second')
   check('no request ever delivered the withdrawn words', carrying(WITHDRAWN).length === 0, 'a withdrawn line still reached the model; the runner must drop it from its queue on queue/withdraw (verb declared in src/daemon/runner-wire/sessionVerbs.ts)')
-  check('the later line rode behind the held ones — its own request, after theirs (its words inside a later block are not a delivery)', carrying(LATER).length === 1 && carrying(LATER)[0]!.n! > heldRequest!.n!, j(carrying(LATER).map(c => c.n)) + ' — a line sent after the held ones must go in its own later request')
+  check('the later line rode behind the held ones — its own request, after theirs', carrying(LATER).length === 1 && carrying(LATER)[0]!.n! > heldRequest!.n!, j(carrying(LATER).map(c => c.n)) + ' — a line sent after the held ones must go in its own later request')
   const autoRequest = carrying(AUTO1)[0]
   check('the automatic fold: one request delivers both auto-held lines, in order, after that fold landed', carrying(AUTO1).length === 1 && autoRequest !== undefined && autoRequest.at > foldLanded[1]!.at && j(autoRequest.last) === j([AUTO1, AUTO2]), j(carrying(AUTO1).map(c => [c.n, c.last])) + ' — lines held during an automatic fold must go out once, together, in send order, after that fold landed')
-  section("the block's own law: once per request, ahead of the summary, never the last user text; no line twice outside it")
+  section('what a fold hands on: the summary first, no list of the lines beside it, and no line twice')
   const firstAfter = foldLanded.map(fold => asks.find(c => c.at > fold.at))
-  check('the first request after each fold carries the block, ahead of the summary', firstAfter.length === 2 && firstAfter.every(c => partsOf(c).indexOf(BLOCK_MARK) >= 0 && partsOf(c).indexOf(BLOCK_MARK) < partsOf(c).indexOf(SUMMARY_MARK)), j(firstAfter.map(c => [c?.n, c?.parts])) + ' — the first request after each fold must carry the operator-messages block (see operatorMessagesBlockText in src/engine/compaction-window/operatorMessages.ts) ahead of the summary')
-  const withBlock = asks.filter(c => partsOf(c).includes(BLOCK_MARK))
-  check('every request carrying the block carries it once, and the summary after it', withBlock.length >= 2 && withBlock.every(c => partsOf(c).filter(p => p === BLOCK_MARK).length === 1 && partsOf(c).indexOf(BLOCK_MARK) >= 0 && partsOf(c).indexOf(BLOCK_MARK) < partsOf(c).indexOf(SUMMARY_MARK)), j(withBlock.map(c => [c.n, c.parts])) + ' — a request must carry the operator-messages block once, before the summary')
-  check('the block is never the last user text: the delivered lines ride last after it — the held lines as one batched text, the later line, the auto-held lines', withBlock.every(c => partsOf(c).at(-1) !== BLOCK_MARK) && partsOf(heldRequest).at(-1) === `${FIRST}\n${SECOND}` && partsOf(carrying(LATER)[0]).at(-1) === LATER && partsOf(autoRequest).at(-1) === `${AUTO1}\n${AUTO2}`, j(withBlock.map(c => [c.n, partsOf(c).at(-1)])) + ' — the block must never be the last user text; delivered lines ride after it, batched in one text')
+  check('the first request after each fold opens on the summary, once', firstAfter.length === 2 && firstAfter.every(c => partsOf(c)[0] === SUMMARY_MARK && partsOf(c).filter(part => part === SUMMARY_MARK).length === 1), j(firstAfter.map(c => [c?.n, c?.parts])) + ' — the first user text after a fold must be the summary row (buildPostFoldMessages in src/engine/compaction/fold/foldResult.ts: the boundary, the summary, the kept rounds)')
+  check('the delivered lines ride last — the held lines as one batched text, the later line, the auto-held lines', partsOf(heldRequest).at(-1) === `${FIRST}\n${SECOND}` && partsOf(carrying(LATER)[0]).at(-1) === LATER && partsOf(autoRequest).at(-1) === `${AUTO1}\n${AUTO2}`, j([heldRequest, carrying(LATER)[0], autoRequest].map(c => [c?.n, partsOf(c).at(-1)])) + ' — delivered lines ride after the summary and the kept rounds, batched in one text')
   const afterAutoFold = firstAfter[1]
   const behindSummary = partsOf(afterAutoFold).slice(partsOf(afterAutoFold).indexOf(SUMMARY_MARK) + 1)
-  check('after the fold inside a running turn nothing is delivered: the folded lines ride only inside the block, and behind the summary rides only the running turn\'s own round kept whole (its ask, then its tool result)', afterAutoFold !== undefined && (afterAutoFold.last ?? []).length === 0 && [FIRST, SECOND, LATER].every(w => (afterAutoFold.block ?? []).includes(w)) && j(behindSummary) === j([afterAutoFold.ask, TOOL_RESULT_MARK]), j(afterAutoFold) + ' — after a fold inside a running turn nothing may be delivered again outside the block; only the running turn\'s ask and tool result ride behind the summary')
-  check('no line rides twice in one request outside the block', asks.every(c => (c.twice ?? []).length === 0), j(asks.filter(c => (c.twice ?? []).length > 0).map(c => [c.n, c.twice])) + ' — a held line must appear once per request outside the block')
+  check('after the fold inside a running turn nothing is delivered: behind the summary ride whole kept rounds, the running turn\'s own round last (its ask, then its tool result)', afterAutoFold !== undefined && (afterAutoFold.last ?? []).length === 0 && j(behindSummary.slice(-2)) === j([afterAutoFold.ask, TOOL_RESULT_MARK]), j(afterAutoFold) + ' — after a fold inside a running turn nothing may be delivered again; the running turn\'s ask and tool result close the kept rounds behind the summary')
+  check('no line rides twice in one request: a line is in a kept round or in the summary\'s stretch, never carried again beside them', asks.every(c => (c.twice ?? []).length === 0), j(asks.filter(c => (c.twice ?? []).length > 0).map(c => [c.n, c.twice])) + ' — a line must appear at most once per request')
   if (failures === 0) rmSync(RUN_HOME, { recursive: true, force: true })
   else {
     console.log(`[forensics] world kept: ${RUN_HOME}`)

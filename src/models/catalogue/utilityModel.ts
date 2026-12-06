@@ -31,7 +31,7 @@ export function floorEffort(vocabulary: readonly string[]): string | undefined {
 
 function servingLocalHelper(): string | undefined {
   try {
-    const { helperModelId } = require('../roads/local/tensorfoldHelper.js') as typeof import('../roads/local/tensorfoldHelper.js')
+    const { helperModelId } = require('../roads/local/helperModel.js') as typeof import('../roads/local/helperModel.js')
     return helperModelId()
   } catch (error) {
     passedOver(error)

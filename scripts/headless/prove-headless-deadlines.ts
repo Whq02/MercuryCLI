@@ -273,7 +273,7 @@ failHint = 'the belt (MERCURY_HEADLESS_IDLE_MINUTES, FLAG_REGISTRY and src/daemo
 section('§4b — a fold in the middle of a turn: its stream is the turn\'s progress, its silence is not')
 failHint = 'the belt in src/daemon/runner/runnerTurn.ts must count the fold summary stream as turn progress and still cut a fold that goes silent'
 {
-  const SUMMARY = ['<summary>', '1. Operator Intent: list the markdown files here and say one line.', '2. Technical Ground: an empty folder.', '3. Files and Code Touched: none.', '4. Errors and Corrections: none.', '5. Problems Worked: none.', '6. Operator Messages: the one ask.', '7. Open Work: the one line.', '8. Where Work Stands: the listing came back.', '9. Next Move (optional): answer.', '10. Agents in flight: none.', '</summary>']
+  const SUMMARY = ['<summary>', '1. Operator Intent: list the markdown files here and say one line.', '2. Technical Ground: an empty folder.', '3. Files and Code Touched: none.', '4. Corrections in Force: none.', '5. Problems Worked: none.', '6. Open Work: the one line.', '7. Where Work Stands: the listing came back.', '8. Next Move (optional): answer.', '9. Agents in flight: none.', '</summary>']
   const LIMIT_MS = 3_000
   const foldEnv = { MERCURY_HEADLESS_IDLE_MINUTES: '0.05', MERCURY_BLOCKING_LIMIT_OVERRIDE: '40000' }
   const listing = { kind: 'tool_use' as const, name: 'Glob', input: { pattern: '*.md' }, usage: { input_tokens: 30_000, output_tokens: 20 } }

@@ -20,8 +20,6 @@ import { runSetupRoad } from '../../models/local-setup/setupRoad.js'
 import { bankMoveWords, connectSetupAddress, type SetupRow } from '../../models/local-setup/setupList.js'
 import { forgetGgufServer } from '../../models/local-setup/ggufServers.js'
 import { bankFolder, rememberBankFolder } from '../../models/hosting/bank.js'
-import { closeSettingsPopup } from '../../screen/cockpit/settingsPopup.js'
-import { requestCommandDispatch } from '../../screen/cockpit/helmFocus.js'
 import { SetupChecklist, type ChecklistRoad } from './SetupChecklist.js'
 import { SetupList, type SetupListPick } from './SetupList.js'
 import { SetupInput, SETUP_ADDRESS_PLACEHOLDER, SETUP_ADDRESS_WORDS, SETUP_FOLDER_PLACEHOLDER } from './SetupInput.js'
@@ -175,10 +173,7 @@ export function LocalSetupPopupBody({ geometry, road, io }: { geometry: Settings
   const pick = ({ act, row }: SetupListPick): void => {
     if (act.kind === 'gguf') setPhase({ kind: 'checklist', pick: act.pick, title: setupPickTitle(row, act.pick) })
     else if (act.kind === 'ollama') setPhase({ kind: 'ollama' })
-    else if (act.kind === 'tensorfold') {
-      closeSettingsPopup()
-      requestCommandDispatch('/tensorfold' + (act.repo !== undefined ? ' ' + act.repo : ''))
-    } else if (act.kind === 'folder' || act.kind === 'address') setPhase({ kind: 'input', act: act.kind, said: act.kind === 'folder' ? bankMoveWords(bankFolder()) : SETUP_ADDRESS_WORDS })
+    else if (act.kind === 'folder' || act.kind === 'address') setPhase({ kind: 'input', act: act.kind, said: act.kind === 'folder' ? bankMoveWords(bankFolder()) : SETUP_ADDRESS_WORDS })
     else if (act.kind === 'forget') { forgetGgufServer(act.root); back() }
     else if (act.kind === 'none') frame.setLine(act.words)
   }

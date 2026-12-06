@@ -91,7 +91,7 @@ try {
   const client = new ModalClient(modal.key, { pollMs: 5, readyTimeoutMs: 2000 })
   const offers = await client.offers(signal)
   check('offers are Mercury’s recipes at Modal’s GPU list price, by the second', offers.find((row: any) => row.recipe.id === 'qwen38-27b-h200')?.price === 0.001386 * 3600 && offers.find((row: any) => row.recipe.id === 'gpt-oss-120b-h100')?.price === 0.001192 * 3600 && offers.find((row: any) => row.recipe.id === 'mimo26-flash-h200')?.price === 0.001386 * 3600 * 4)
-  check('B300, B200, RTX PRO 6000, several machines and TensorFold are left out and named', offers.length > 0 && offers.every((row: any) => ['H200', 'H100'].includes(row.recipe.gpu) && (row.recipe.nodes ?? 1) === 1 && row.recipe.engine !== 'tensorfold') && ['B300', 'B200', 'RTX PRO 6000', 'several machines', 'TensorFold', 'sleeps after 15 min idle'].every(word => client.offersNote().includes(word)))
+  check('B300, B200, RTX PRO 6000 and several machines are left out and named', offers.length > 0 && offers.every((row: any) => ['H200', 'H100'].includes(row.recipe.gpu) && (row.recipe.nodes ?? 1) === 1) && ['B300', 'B200', 'RTX PRO 6000', 'several machines', 'sleeps after 15 min idle'].every(word => client.offersNote().includes(word)))
   check('the confirm lines say the price is the GPU’s list price with its date and what the idle tail costs', client.priceLines(4.99).join(' ').includes('$4.99/hr: the GPU list price of 4 Dec 2026, billed by the second, + CPU and memory as used') && client.priceLines(4.99)[1].includes('stays up 15 min (about $1.25), then sleeps at $0'))
 
   const React = await import('react')

@@ -29,7 +29,6 @@ import { MODAL_VOLUME_ROW, listModalVolumes, modalVolumeDeleteDoor } from './mod
 import { hostMachineOf } from './reliability.js'
 import { WEIGHTS_SOURCE_ROW, chooseWeightsSource, weightsSourceDefault, weightsSourceWords, type WeightsSource, type WeightsSourceContext } from './weightsSource.js'
 import { huggingfaceStoredTokens, resolveHuggingfaceApiKey } from '../roads/huggingface/huggingfaceAccounts.js'
-import { isTensorFoldPodBox } from './tensorfoldPod.js'
 import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 
@@ -48,13 +47,12 @@ const keepWords = (pod: HostPod, vendor: HostVendorId, api?: HostVendor): string
 
 async function forgetEndedPods(live: readonly HostPod[]): Promise<string[]> {
   const { configuredCompatEndpoints } = await import('../roads/openaicompat/compatAccounts.js')
-  const { removeLlmHostProvider, tensorFoldUnregisterFailedNote } = await import('../llm-host/index.js')
+  const { removeLlmHostProvider } = await import('../llm-host/index.js')
   const lines: string[] = []
   const listed = (id: string): boolean => live.some(row => row.id === id || row.nodes?.some(node => node.id === id))
-  const removed = async (name: string): Promise<void> => {
-    const outcome = await removeLlmHostProvider(name)
-    const note = outcome.tensorFoldUnregisterError ? ' · ' + tensorFoldUnregisterFailedNote(outcome.tensorFoldUnregisterError) : ''
-    lines.push(name + ' is no longer in the account — its model entry was removed' + note)
+  const removed = (name: string): void => {
+    removeLlmHostProvider(name)
+    lines.push(name + ' is no longer in the account — its model entry was removed')
   }
   for (const record of hostRecords()) {
     if (record.jobKind === 'watch' || record.jobKind === 'bank' || record.creating) continue
@@ -113,7 +111,7 @@ export function createHostRoad(options: HostOptions = {}): LlmHostRoad {
         rentVendor: (client, offer, rentAsk, rentEmit, rentSignal) => rentDoorVendor(createHostRoad({ ...options, rental: { client: clientFor(client.vendor as HostVendorId), offer } }), client, offer, rentAsk, rentEmit, rentSignal),
         records: hostRecords,
         road: createHostRoad(options),
-        boxes: () => listBoxes().filter(box => !isTensorFoldPodBox(box)).map(box => ({ ...box, models: currentHostRecipes().filter(recipe => BOX_RECIPES.some(row => sameModelTitle(row.label.split(' · ')[0]!, modelTitle(recipe)))).map(modelTitle) })),
+        boxes: () => listBoxes().map(box => ({ ...box, models: currentHostRecipes().filter(recipe => BOX_RECIPES.some(row => sameModelTitle(row.label.split(' · ')[0]!, modelTitle(recipe)))).map(modelTitle) })),
         startBox: (box, boxRecipe, boxAsk, boxEmit, boxSignal) => {
           const preset: Record<string, string | undefined> = { boxes: box.name, 'box-controls': 'model', 'box-recipes': boxRecipe }
           return createBoxRoad(runner)(plan => { const answer = preset[plan.step]; if (answer !== undefined && (!plan.rows || plan.rows.some(row => row.value === answer))) { delete preset[plan.step]; return Promise.resolve(answer) } return boxAsk(plan) }, boxEmit, boxSignal)
@@ -247,7 +245,7 @@ export function createHostRoad(options: HostOptions = {}): LlmHostRoad {
           } else if (modelOffers.length === 1 && !forceShapeList) {
             offer = modelOffers[0]!
           } else {
-            const selectedShape = await question({ step: 'offers', title: run.vendor === 'runpod' ? words.shapes : 'Choose a GPU shape · live ' + run.api.label + ' stock', found: (placementFailure ? placementFailure + '\n' : '') + chosenModel + ' · ' + (modelOffers.length ? stockWords : 'no stock now'), willRun: '', initial: modelOffers.length ? '0' : undefined, rows: [...modelOffers.map((row, index) => ({ value: String(index), label: formatHostOfferLabel(row.recipe, shape(row.recipe) + ' · ' + price(row.price) + (heavyWeights(row.recipe) ? ' · ' + hostShortStorageWords(row.recipe) : '') + ' · ' + (run.vendor === 'runpod' ? 'Secure Cloud' : run.api!.label) + (row.dataCenter ? ' · ' + row.dataCenter : '') + (row.hostingType ? ' · ' + row.hostingType : '') + (budget ? ' · ~' + (budget / row.price).toFixed(1) + 'h for $' + budget : '') + (row.machineId ? ' · machine ' + row.machineId + (row.recipe.engine !== 'tensorfold' && vastKeptVolumes().some(volume => volume.state === 'kept' && volume.machineId === row.machineId && volume.model === row.recipe.model && volume.include === (row.recipe.include ?? '')) ? ' · boots from your volume' : '') : '')) })), ...(modelOffers.length === 0 ? [{ value: 'watch', label: words.watchConfirm }] : []), { value: 'models', label: 'Choose another model' }, { value: 'refresh', label: 'Refresh stock and prices' }, { value: 'cancel', label: words.cancel }] })
+            const selectedShape = await question({ step: 'offers', title: run.vendor === 'runpod' ? words.shapes : 'Choose a GPU shape · live ' + run.api.label + ' stock', found: (placementFailure ? placementFailure + '\n' : '') + chosenModel + ' · ' + (modelOffers.length ? stockWords : 'no stock now'), willRun: '', initial: modelOffers.length ? '0' : undefined, rows: [...modelOffers.map((row, index) => ({ value: String(index), label: formatHostOfferLabel(row.recipe, shape(row.recipe) + ' · ' + price(row.price) + (heavyWeights(row.recipe) ? ' · ' + hostShortStorageWords(row.recipe) : '') + ' · ' + (run.vendor === 'runpod' ? 'Secure Cloud' : run.api!.label) + (row.dataCenter ? ' · ' + row.dataCenter : '') + (row.hostingType ? ' · ' + row.hostingType : '') + (budget ? ' · ~' + (budget / row.price).toFixed(1) + 'h for $' + budget : '') + (row.machineId ? ' · machine ' + row.machineId + (vastKeptVolumes().some(volume => volume.state === 'kept' && volume.machineId === row.machineId && volume.model === row.recipe.model && volume.include === (row.recipe.include ?? '')) ? ' · boots from your volume' : '') : '')) })), ...(modelOffers.length === 0 ? [{ value: 'watch', label: words.watchConfirm }] : []), { value: 'models', label: 'Choose another model' }, { value: 'refresh', label: 'Refresh stock and prices' }, { value: 'cancel', label: words.cancel }] })
             placementFailure = undefined
             if (!selectedShape || selectedShape === 'cancel') return stopped()
             if (selectedShape === 'models') { chosenModel = undefined; forceShapeList = false; continue }
@@ -267,7 +265,7 @@ export function createHostRoad(options: HostOptions = {}): LlmHostRoad {
             else if (run.vendor === 'vast' && client instanceof VastClient) {
               const mount = await vastRentalVolume(client, row.recipe, row, signal)
               volume = mount ? readKeptVolume(mount.id) : undefined
-              const elsewhere = volume || row.recipe.engine === 'tensorfold' ? undefined : vastKeptVolumes().find(kept => kept.state === 'kept' && kept.model === row.recipe.model && kept.include === (row.recipe.include ?? ''))
+              const elsewhere = volume ? undefined : vastKeptVolumes().find(kept => kept.state === 'kept' && kept.model === row.recipe.model && kept.include === (row.recipe.include ?? ''))
               if (elsewhere) volumeReason = 'your Vast.ai volume ' + elsewhere.id + ' lives on machine ' + elsewhere.machineId + ', not this one (' + (row.machineId ?? 'machine unknown') + '); it stays there and bills ' + vastVolumeBilling(elsewhere)
             }
             const remembered = sources.get(row.recipe.id)
@@ -340,7 +338,7 @@ export function createHostRoad(options: HostOptions = {}): LlmHostRoad {
         target = { host: host.trim(), ...(user.trim() ? { user: user.trim() } : {}), ...(port.trim() ? { port: Number(port) } : {}), key: localKeyPath(path.trim()) }
         const hardware = await inspectSsh(target, runner, signal)
         docker = hardware.docker
-        const fits = currentHostRecipes().filter(row => fitsSsh(row, hardware.gpus) && (docker || Boolean(row.pythonInstall) || row.engine === 'tensorfold'))
+        const fits = currentHostRecipes().filter(row => fitsSsh(row, hardware.gpus) && (docker || Boolean(row.pythonInstall)))
         const selected = await question({ step: 'ssh-recipe', title: 'Models for this SSH box', found: hardware.gpus.map(gpu => gpu.name + ' ' + gpu.memory + ' GB').join(' · '), willRun: fits.length ? '' : 'No model fits these GPUs and installed engines.', rows: fits.map(row => ({ value: row.id, label: row.label + ' · ' + shape(row) })) })
         if (!selected) return stopped()
         recipe = fits.find(row => row.id === selected)!
@@ -630,13 +628,9 @@ function hostRoadControls(run: HostRoadRun, { options, ask, emit, lifetimeSignal
         }
         closeHostTunnel(run.pod.id)
         const { configuredCompatEndpoints } = await import('../roads/openaicompat/compatAccounts.js')
-        const { removeLlmHostProvider, tensorFoldUnregisterFailedNote } = await import('../llm-host/index.js')
-        let unregisterNote = ''
+        const { removeLlmHostProvider } = await import('../llm-host/index.js')
         for (const endpoint of configuredCompatEndpoints()) {
-          if (endpoint.hostPodId === run.pod.id || endpoint.name === run.record?.provider) {
-            const removed = await removeLlmHostProvider(endpoint.name)
-            if (removed.tensorFoldUnregisterError && !unregisterNote) unregisterNote = ' · ' + tensorFoldUnregisterFailedNote(removed.tensorFoldUnregisterError)
-          }
+          if (endpoint.hostPodId === run.pod.id || endpoint.name === run.record?.provider) removeLlmHostProvider(endpoint.name)
         }
         let restoreNote = ''
         if (run.record) {
@@ -648,13 +642,13 @@ function hostRoadControls(run: HostRoadRun, { options, ask, emit, lifetimeSignal
         if (weightsChoice === 'delete' && volumeId) {
           const vastApi = vastClient()
           try { if (readKeptVolume(volumeId)?.kind === 'vast' && vastApi) await deleteVastKeptVolume(vastApi, volumeId); else await deleteKeptVolume(runpodOnly(run.api, 'Fast-load weights disks'), volumeId) } catch (error) {
-            const detail = words.terminatedPod + ' · weights disk ' + volumeId + ' deletion is not verified and it may still bill. Machines I’m paying for → Delete. ' + String(error) + restoreNote + unregisterNote
+            const detail = words.terminatedPod + ' · weights disk ' + volumeId + ' deletion is not verified and it may still bill. Machines I’m paying for → Delete. ' + String(error) + restoreNote
             emit({ title: words.manage, words: detail, host: { id: run.pod.id, price: 0, startedAt: run.pod.createdAt, status: 'TERMINATED' } })
             return { ok: false, words: detail }
           }
         }
         const spent = hostSpendSoFar([{ status: 'RUNNING', cost: run.pod.cost, startedAt: run.pod.startedAt, createdAt: run.pod.createdAt }])
-        const endedWords = (control ? control.terminate.ended + '.' : run.api.capabilities.managed ? vendorResourceWord(run.vendor) + ' terminated · no compute bills.' : words.terminatedPod.replace(/\.$/, '') + ' · ~$' + spent.toFixed(2) + ' + storage.') + restoreNote + unregisterNote
+        const endedWords = (control ? control.terminate.ended + '.' : run.api.capabilities.managed ? vendorResourceWord(run.vendor) + ' terminated · no compute bills.' : words.terminatedPod.replace(/\.$/, '') + ' · ~$' + spent.toFixed(2) + ' + storage.') + restoreNote
         emit({ title: words.manage, words: endedWords, host: { id: run.pod.id, managed: run.api.capabilities.managed, stateWords: run.api.stateWords?.({ status: 'TERMINATED', cost: run.pod.cost }).words, price: 0, startedAt: run.pod.createdAt, status: 'TERMINATED' } })
         return { ...(run.saved ?? { ok: true }), words: endedWords }
       }
@@ -676,7 +670,6 @@ function hostRoadControls(run: HostRoadRun, { options, ask, emit, lifetimeSignal
       }
       closeHostTunnel(run.pod.id)
       if (run.record) { run.record.status = run.pod.status; if (run.api.capabilities.managed) run.record.step = 'Paused · no compute bills'; writeHostRecord(run.record) }
-      if (run.record) { const { tensorFoldPodFacts, tensorFoldPodHostName } = await import('./tensorfoldPod.js'); if (tensorFoldPodFacts(run.record, undefined) !== undefined) { const { forgetTensorFoldHost } = await import('../roads/local/tensorfoldHosts.js'); const podId = run.pod.id; await forgetTensorFoldHost(tensorFoldPodHostName(podId)).catch((error: unknown) => emit({ title: words.manage, words: podId + ' · stopped · its TensorFold host entry could not be removed (' + plain(error) + '), so this machine still lists it as a TensorFold host' })) } }
     }
   }
   return { stopped, question, connect, paidPods, paidCount, paidSummary, mark, finish }

@@ -30,35 +30,12 @@ export type LoginFamilyValue =
   | 'devin'
   | 'bedrock'
 
-export const TENSORFOLD_FAMILY_VALUE = 'tensorfold'
 export const ADD_ENDPOINT_ROW_VALUE = 'compat-add' as const
 export const ADD_ENDPOINT_TITLE = 'Add an OpenAI-compatible endpoint'
 
 export interface LoginFamilyRow {
   label: string
-  value: LoginFamilyValue | `compat/${string}` | typeof ADD_ENDPOINT_ROW_VALUE | typeof TENSORFOLD_FAMILY_VALUE
-}
-
-export type TensorFoldOffer =
-  | { kind: 'host' }
-  | { kind: 'served'; model: string; version: string; servedBy?: string }
-  | { kind: 'ready' | 'install'; label: string; place: 'mac' | 'gpu' | 'adapter' }
-
-export const ADAPTER_PLACE_WORDS = "this machine with Mercury's engine"
-
-export function tensorFoldFamilyRow(offer: TensorFoldOffer): LoginFamilyRow {
-  const place = (where: 'mac' | 'gpu' | 'adapter'): string => (where === 'mac' ? 'this Mac' : where === 'adapter' ? ADAPTER_PLACE_WORDS : "this machine's NVIDIA GPU")
-  const words =
-    offer.kind === 'host'
-      ? 'on a host: a server on your network or a rented GPU pod'
-      : offer.kind === 'served'
-        ? offer.servedBy !== undefined
-          ? `run ${offer.model} on ${ADAPTER_PLACE_WORDS}, no account`
-          : `run ${offer.model} on TensorFold ${offer.version}, no account`
-        : offer.kind === 'ready'
-          ? `run ${offer.label} on ${place(offer.place)}, no account`
-          : `install and run ${offer.label} on ${place(offer.place)}, no account`
-  return { label: `TensorFold — ${words} (/tensorfold)`, value: TENSORFOLD_FAMILY_VALUE }
+  value: LoginFamilyValue | `compat/${string}` | typeof ADD_ENDPOINT_ROW_VALUE
 }
 
 export const META_LOGIN_FAMILY_LABEL = `Meta — ${META_SIGN_IN_ROADS}`
@@ -97,8 +74,7 @@ export function loginFamilySectionOf(row: LoginFamilyRow): 'endpoint' | 'host' |
   return configuredCompatEndpoints().some(endpoint => endpoint.named && endpoint.name === name) ? 'endpoint' : 'provider'
 }
 
-export function loginFamilyRows({ engineLegs, tensorfold }: { engineLegs: boolean; tensorfold?: TensorFoldOffer | null }): LoginFamilyRow[] {
-  const offered = tensorfold === undefined || tensorfold === null ? undefined : tensorFoldFamilyRow(tensorfold)
+export function loginFamilyRows({ engineLegs }: { engineLegs: boolean }): LoginFamilyRow[] {
   return [
     ...(engineLegs
       ? [{ label: 'OpenAI — ChatGPT subscription or API key', value: 'openai' as const }]
@@ -140,7 +116,6 @@ export function loginFamilyRows({ engineLegs, tensorfold }: { engineLegs: boolea
           ...hostRows(),
         ]
       : []),
-    ...(offered !== undefined ? [offered] : []),
   ]
 }
 
@@ -268,6 +243,6 @@ export function firstRunLoginFamilyRows(rows: LoginFamilyRow[]): LoginFamilyRow[
   return rows.filter(row => row.value !== ADD_ENDPOINT_ROW_VALUE && loginFamilySectionOf(row) !== 'host' && loginFamilySectionOf(row) !== 'sign-in')
 }
 
-export function connectableLoginFamilyCount(tensorfold = false): number {
-  return firstRunLoginFamilyRows(loginFamilyRows({ engineLegs: true })).filter(row => row.value !== 'openai' && row.value !== 'anthropic').length + (tensorfold ? 1 : 0)
+export function connectableLoginFamilyCount(): number {
+  return firstRunLoginFamilyRows(loginFamilyRows({ engineLegs: true })).filter(row => row.value !== 'openai' && row.value !== 'anthropic').length
 }

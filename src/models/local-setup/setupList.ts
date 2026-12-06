@@ -8,11 +8,7 @@ import { defaultMachineTruth } from '../local-server/localServerTruth.js'
 import { LOCAL_MODEL_PREFIX, LOCAL_SERVER_NAMES } from '../roads/local/localCatalogue.js'
 import { discoverLocalServers, refreshLocalDiscovery, type LocalServerKind } from '../roads/local/localDiscovery.js'
 import { flagPair } from '../../platform/substrate/flagRegistry.js'
-import { passedOverAs } from '../../platform/errors/passedOver.js'
-import { findTensorFoldEngine } from '../tensorfold/engine.js'
-import { readTensorFoldInventory } from '../tensorfold/inventory.js'
 import { hostOsFamily } from '../../platform/host-os/programs.js'
-import { tensorFoldHasNativeEngine } from '../../platform/host-os/tensorfold.js'
 import { isCopyeditModel } from '../../tools/copyedit/engines/table.js'
 import { GGUF_CACHE_WORDS, ggufFitRowWords, ggufWindowWords, readGgufMachine, type GgufMachine } from './ggufFit.js'
 import { foundGgufs, GGUF_FOUND_WORDS } from './ggufFound.js'
@@ -24,10 +20,9 @@ import { LLAMA_ENGINE_WHERE_WORDS, llamaEngineCandidates } from './llamaEngine.j
 import { findOllamaInstall } from './setupInstall.js'
 import { resolveSetupIo } from './setupIo.js'
 
-export type SetupGroup = 'running' | 'bank' | 'hub' | 'ollama' | 'tensorfold' | 'address'
-const SETUP_GROUPS: readonly SetupGroup[] = ['running', 'bank', 'hub', 'ollama', 'tensorfold', 'address']
-export const setupGroupsFor = (platform: NodeJS.Platform): SetupGroup[] => SETUP_GROUPS.filter(group => group !== 'tensorfold' || tensorFoldHasNativeEngine(platform))
-export const SETUP_GROUP_NAMES: Readonly<Record<SetupGroup, string>> = { running: 'RUNNING HERE', bank: 'BANK', hub: 'HUGGING FACE', ollama: 'OLLAMA', tensorfold: 'TENSORFOLD', address: 'A SERVER ALREADY RUNNING' }
+export type SetupGroup = 'running' | 'bank' | 'hub' | 'ollama' | 'address'
+export const SETUP_GROUPS: readonly SetupGroup[] = ['running', 'bank', 'hub', 'ollama', 'address']
+export const SETUP_GROUP_NAMES: Readonly<Record<SetupGroup, string>> = { running: 'RUNNING HERE', bank: 'BANK', hub: 'HUGGING FACE', ollama: 'OLLAMA', address: 'A SERVER ALREADY RUNNING' }
 export const SETUP_READING_WORDS = 'reading…'
 const SETUP_FOLDER_WORDS = 'Another folder — ↵ chooses where the Bank lives'
 const SETUP_SEARCH_WORDS = 'Search Hugging Face — type a repository id or a name above'
@@ -35,7 +30,6 @@ const SETUP_WHY_WORDS = 'says what it needs'
 export type SetupAct =
   | { kind: 'gguf'; pick: GgufPick }
   | { kind: 'ollama' }
-  | { kind: 'tensorfold'; repo?: string }
   | { kind: 'folder' }
   | { kind: 'address' }
   | { kind: 'forget'; root: string }
@@ -201,20 +195,6 @@ export async function readSetupOllama(setup: SetupMachine, seam: GgufSetupIo = {
   const rows = (server?.models ?? []).map((model): SetupRow => ({ selects: sessionIds(model.id, 'ollama'), id: `ollama:${model.id}`, group: 'ollama', name: model.id, size: model.weightsBytes !== undefined ? bytesWords(model.weightsBytes) : '', state: 'on the server', ctx: model.contextWindow !== undefined ? `${ggufWindowWords(model.contextWindow.tokens)} ctx` : '', enter: 'set up', dim: false, tag: `${model.id} · on the server · ${measured}`, act: { kind: 'ollama' } }))
   const status = server === undefined ? `installed, not serving — ↵ starts it · ${measured}` : `${server.version ?? ''} on ${hostOf(server.root)} · ${rows.length} model${rows.length === 1 ? '' : 's'} · ${measured}`.trim()
   return { heading: { group: 'ollama', status, act: { value: 'ollama', words: server === undefined ? 'starts it' : 'sets one up' } }, rows }
-}
-
-export async function readSetupTensorFold(seam: GgufSetupIo = {}): Promise<SetupGroupRead> {
-  const io = resolveSetupIo(seam)
-  const where = io.platform === 'darwin' ? 'MLX on this Mac' : "on this machine's NVIDIA GPU"
-  const tensorfold = { env: io.env, home: io.home, platform: io.platform, ramBytes: io.totalMemoryBytes, ...(seam.exists !== undefined ? { exists: seam.exists } : {}) }
-  const engine = await findTensorFoldEngine(tensorfold).catch(passedOverAs(null))
-  const inventory = await readTensorFoldInventory(engine, tensorfold).catch(passedOverAs([]))
-  const rows = inventory.map((row): SetupRow => {
-    const fits = row.fit.verdict === 'fits'
-    const state = row.state === 'serving' ? 'serving' : fits ? `fits · ${ggufWindowWords(row.window)} ctx` : `does not fit · needs ${gibWords(row.fit.neededGib * 1024 ** 3)} of ${gibWords(row.fit.availableGib * 1024 ** 3)}`
-    return { id: `tensorfold:${row.repo}`, group: 'tensorfold', name: row.label, size: bytesWords(row.downloadBytes ?? row.bytesOnDisk ?? 0), state, ctx: fits ? `${ggufWindowWords(row.window)} ctx` : '', enter: fits ? 'open' : SETUP_WHY_WORDS, dim: !fits, tag: `${row.label} · ${state} · ↵ opens /tensorfold ${row.repo}`, act: fits ? { kind: 'tensorfold', repo: row.repo } : { kind: 'none', words: `${row.label}: ${state}` } }
-  })
-  return { heading: { group: 'tensorfold', status: `${where}${engine === null ? ' · not installed' : ''} — ↵ opens /tensorfold`, act: { value: 'tensorfold', words: 'opens /tensorfold' } }, rows }
 }
 
 export async function readSetupAddresses(seam: GgufSetupIo = {}): Promise<SetupGroupRead> {

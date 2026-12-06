@@ -395,8 +395,8 @@ export function endpointRemoveLine(name: string): string {
 
 export async function removeEndpoint(name: string): Promise<{ ok: boolean; receipt: string }> {
   try {
-    const outcome = await removeLlmHostProvider(name)
-    return { ok: true, receipt: outcome.tensorFoldUnregisterError === undefined ? `${name} removed: its settings block and its stored key.` : `${name} removed; ${outcome.tensorFoldUnregisterError}` }
+    removeLlmHostProvider(name)
+    return { ok: true, receipt: `${name} removed: its settings block and its stored key.` }
   } catch (error) {
     return { ok: false, receipt: errorMessage(error) }
   }

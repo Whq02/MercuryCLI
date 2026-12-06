@@ -24,7 +24,6 @@ const { decodeTranscriptBuffer } = await import('../../src/sessions/fabric/trans
 const { startFixtureApi } = await import('../lib/fixtureApi.ts')
 const { foldConversation, partialFoldConversation, buildPostFoldMessages } = await import('../../src/engine/compaction/foldConversation.ts')
 const { buildFoldLedger, renderFoldLedger, withKeptLedgerRows } = await import('../../src/engine/compaction/foldLedger.ts')
-const { foldReceipt } = await import('../../src/engine/compaction/foldReceipt.ts')
 const { getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool.ts')
 const { makeOwnerKey } = await import('../../src/engine/run-owner/ownerKey.ts')
 const { createFileStateCacheWithSizeLimit } = await import('../../src/platform/files/fileStateCache.ts')
@@ -49,7 +48,7 @@ function stretch(n: number): Message[] {
     const id = `${n}-${i}`
     return [createUserMessage({ content: `Record ${id}.` }),
       createAssistantMessage({ content: [{ type: 'tool_use', name: 'Read', id, input: { file_path: `sample-${id}.ts` } }] }),
-      createUserMessage({ content: [{ type: 'tool_result', tool_use_id: id, content: 'observed' }], toolUseResult: { file: { filePath: `sample-${id}.ts`, anchor: 'fa:0123456789ab' } } }),
+      createUserMessage({ content: [{ type: 'tool_result', tool_use_id: id, content: 'observed '.repeat(1_500) }], toolUseResult: { file: { filePath: `sample-${id}.ts`, anchor: 'fa:0123456789ab' } } }),
       createAssistantMessage({ content: `Finished ${id}.` })]
   }).flat()
 }
@@ -87,7 +86,7 @@ try {
       const bridge = buildFoldLedger([marker('one', saved), steer], owner, 2)
       const next = bridge.version === 2 ? withKeptLedgerRows(bridge, [steer]) : bridge
       const last = buildFoldLedger([marker('two', next), steer, ask], owner, 3)
-      assert.deepEqual(foldReceipt({ trigger: 'manual', preTokens: 100, ledger: last }).operator, { messages: 1, bytes: 23 })
+      assert.deepEqual(last.totals.operator, { messages: 1, bytes: 23 })
     })
     check('pending and background calls survive a fold without results and close exactly once in a later boundary', () => {
       const bridge = buildFoldLedger([marker('bridge', legacy)], owner, 2)
@@ -145,7 +144,7 @@ try {
         const n = (i + 1) * rounds
         assert.deepEqual(idx.witnessesInBoundary, { sourceIds: counts[i], operatorHashes: n, argumentHashes: n, deniedFilePaths: 0 })
         assert.deepEqual([idx.earlierFolds.records, idx.earlierFolds.tools, idx.earlierFolds.files, idx.earlierFolds.operatorMessages], [counts[i - 1] ?? 0, n - rounds, n - rounds, n - rounds])
-        assert.deepEqual(foldReceipt(rows[i]!.compactMetadata).operator, { messages: n, bytes: Buffer.byteLength(Array.from({ length: i + 1 }, (_, j) => Array.from({ length: rounds }, (_, k) => `Record ${j + 1}-${k}.`).join('')).join('')) })
+        assert.deepEqual(ledgers[i]!.version === 2 ? ledgers[i]!.totals.operator : null, { messages: n, bytes: Buffer.byteLength(Array.from({ length: i + 1 }, (_, j) => Array.from({ length: rounds }, (_, k) => `Record ${j + 1}-${k}.`).join('')).join('')) })
       }
       assert.equal(ledgers.flatMap(l => l.tools).length, rounds * ledgers.length)
     })

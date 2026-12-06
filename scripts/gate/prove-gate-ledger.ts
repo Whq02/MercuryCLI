@@ -392,7 +392,7 @@ section('§12 — a whole-tree verdict carries across a mend only to what the pl
     `{\n  "name": "mercury",\n  "version": "${version}",\n  "dependencies": {\n    "semver": "${semver}"\n  }\n}\n`
   const buildTs = (plus = ''): string =>
     `import { readFileSync } from 'node:fs'\nconst { x } = await import('./scripts/kit/build-helper.ts')\nexport const build = x${plus}\nexport const named = readFileSync('scripts/kit/named.json', 'utf8')\n`
-  const entries = ['src/crew/board/implementation.ts', 'src/boot/entrypoints/shellParentGuard.ts', 'src/boot/entrypoints/tensorfoldAdapter.ts', 'src/boot/entrypoints/cli.tsx', 'src/platform/update-channel/verifyArtifactStandalone.ts']
+  const entries = ['src/crew/board/implementation.ts', 'src/boot/entrypoints/shellParentGuard.ts', 'src/boot/entrypoints/localEngine.ts', 'src/boot/entrypoints/cli.tsx', 'src/platform/update-channel/verifyArtifactStandalone.ts']
   const oauth = (asOf: string, version: string): string =>
     `export const ANTHROPIC_CLIENT_CONTRACT_VERSION = '${version}'\nexport const ANTHROPIC_CLIENT_CONTRACT_AS_OF = '${asOf}'\n`
 

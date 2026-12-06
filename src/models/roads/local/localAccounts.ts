@@ -2,7 +2,7 @@ import { getCachedLocalDiscovery } from './localDiscovery.js'
 import { resolveLocalApiKey } from './localApiKey.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
-export { resolveLocalApiKey, resolveLocalApiKeyFor, sharedTensorFoldKey, type LocalApiKeyReads } from './localApiKey.js'
+export { resolveLocalApiKey } from './localApiKey.js'
 
 export const LOCAL_PULL_RECOMMENDATION = 'ollama pull qwen3.5:9b (tool-capable, ~6.6 GB; qwen3.5:27b for 48 GB and up)'
 export const LOCAL_SETUP_WORDS = '/localsetup sets one up (Ollama, LM Studio, vLLM, llama.cpp)'

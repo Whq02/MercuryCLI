@@ -11,7 +11,6 @@ const P = await import(join(root, 'src/engine/messages/apiPlan.ts'))
 const C = await import(join(root, 'src/engine/message-shapes/rejectionText.ts'))
 const E = await import(join(root, 'src/engine/requests/apiErrorRows.ts'))
 const T = await import(join(root, 'src/engine/request-parts/transportEvidence.ts'))
-const O = await import(join(root, 'src/engine/compaction-window/operatorMessages.ts'))
 const N = await import(join(root, 'src/engine/message-shapes/noContentMessage.ts'))
 const X = await import(join(root, 'src/engine/message-shapes/messageTags.ts'))
 const I = await import(join(root, 'src/engine/message-shapes/imageRequestFit.ts'))
@@ -278,16 +277,6 @@ test('date_change', () => {
   assert.equal(bodyOf({ type: 'date_change', newDate: '2026-10-12' }), reminder('The local date is now 2026-10-12; the session context above still names the earlier one.'))
   assert.equal(bodyOf({ type: 'user_context', body: '<system-reminder>already wrapped</system-reminder>' }), '<system-reminder>already wrapped</system-reminder>')
   assert.equal(bodyOf({ type: 'loop_stopped', message: '' }), reminder(''))
-})
-
-test('compact_operator_messages', () => {
-  assert.deepEqual(render({ type: 'compact_operator_messages', messages: [], omitted: 0 }), [])
-  const item = { type: 'compact_operator_messages', messages: [{ ordinal: 2, text: 'exact operator words' }], omitted: 1 }
-  const rows = render(item)
-  assert.equal(rows.length, 1)
-  assert.equal(rows[0].isMeta, true)
-  assert.equal(rows[0].message.content, O.operatorMessagesBlockText(item))
-  assert(!(rows[0].message.content as string).startsWith('<system-reminder>'), 'normalizeAttachmentForAPI(compact_operator_messages) in src/engine/messages/attachmentText.ts must not wrap in <system-reminder>')
 })
 
 test('stripTargetsOf', () => {

@@ -818,7 +818,7 @@ Routes that support deferral announce the remaining tools (among them `Crewmate`
 the announcement carries a one-line summary of each tool in an interactive session,
 and in an unattended run the names alone except for `Crewmate`, `Skill`, `Test`,
 `LspRead`, `AstSearch`, `Eval` and `ChangeSet`, which keep their summary in every posture. Under the
-local prompt profile (`MERCURY_LOCAL_PROMPT_PROFILE`, on by default; [TENSORFOLD.md](TENSORFOLD.md#the-local-prompt-profile)), a local model
+local prompt profile (`MERCURY_LOCAL_PROMPT_PROFILE`, on by default; [LOCAL-SETUP.md](LOCAL-SETUP.md#the-local-prompt-profile)), a local model
 loads the core tools in full (`Bash` or `PowerShell`, `Read`, `Edit`, `Write`, `Glob`, `Grep`, `ToolSearch`, and `StructuredOutput` when requested) and announces the
 remaining tools behind `ToolSearch` with the same seven summaries (`MERCURY_LOCAL_PROMPT_PROFILE=0` sends the cloud composition and loads `Eval`, `Crewmate`, `Skill`, and `Test` when a test runner profile or Python test signal is detected, in full). A deferrable tool discovered after the first request (such as a debug adapter)
 is announced and loadable at once; a tool that loads in full and is
@@ -917,13 +917,36 @@ a later turn. See [TRUST.md](TRUST.md).
 Mercury sends every tool result whole: nothing is pruned before a summary.
 When the estimated context reaches the automatic-fold threshold, the fold
 runs first with the complete history in front of the summariser, keeps the
-last ten complete rounds when they fit under the window, keeps your own
-messages word for word, moves the run's state to project memory with a
-pointer it has read back (when memory is on and the run has state to
-move), and writes an exact receipt on the boundary row:
-the rounds kept, the operator messages kept whole, what moved to memory,
-what was pruned (nothing, for a fold) and the context before and after.
-A cancelled or failed fold keeps the original context whole and says so.
+newest complete rounds word for word, moves the run's state to project
+memory with a pointer it has read back (when memory is on and the run has
+state to move), and writes an exact receipt on the boundary row: the rounds
+kept and how much of the kept tail they fill, what moved to memory, what was
+pruned (nothing, for a fold) and the context before and after. A cancelled
+or failed fold keeps the original context whole and says so.
+
+What a fold keeps word for word is a tail of the newest rounds, measured in
+tokens as Mercury counts the request for the model in use: 30,000 on a window
+of 1,000,000 tokens or more. A smaller window keeps less (about 23,900 at
+400,000, 20,100 at 200,000 and 16,900 at 100,000) and never more than a fifth
+of the window. The cut falls between rounds, so a tool call never parts from
+its result, and the newest round always stays, even when it alone is larger
+than the tail. When the tail would leave no room under the fold's threshold it
+is narrowed, and after that its largest tool results are replaced by a line
+that names the tool and the file. Everything older becomes the summary:
+one-line notes of what you want, what is still open, the files touched, what
+is true now after a correction and where the work stopped. An ask you still
+wait on stays in the summary until it is done. When a fold falls in the middle
+of a turn and the tail does not reach back to the message that opened it, that
+one message is carried word for word after the summary and counts against the
+tail. Your earlier messages are not carried word for word beside the summary,
+and what the instruction files, skills and hooks say is left out, since they
+load again; the complete transcript stays on disk, and the summary names the
+folder. **Recent turns kept on compact** in `/config` (`compactTailTokens` in
+the global config) moves the 30,000 between 5,000 and 200,000 in steps of
+5,000. While a conversation fits inside that tail, `/compact` has nothing to
+fold and says so; lower the setting to fold a smaller conversation.
+`MERCURY_COMPACT_KEEP_TAIL=0` keeps no tail; the message that opened a turn in
+flight is still carried.
 
 Only when a fold cannot bring the context under its threshold, or the
 provider refuses the request despite the estimate, does the emergency prune

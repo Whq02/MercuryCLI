@@ -46,7 +46,7 @@ const server = Bun.serve({
   hostname: '127.0.0.1', port: 0,
   fetch(req) {
     const path = new URL(req.url).pathname
-    if (path === '/api/tags') return Response.json({ models: [...windows.keys()].map(name => ({ name })) })
+    if (path === '/api/tags') return Response.json({ models: [...windows.keys()].map(name => ({ name, digest: 'f1x7ure0d1ge5' })) })
     if (path === '/api/ps') return Response.json({ models: [...windows].map(([name, context_length]) => ({ name, model: name, context_length })) })
     if (path === '/api/show') return Response.json({ capabilities: ['tools'] })
     if (path === '/api/version') return Response.json({ version: 'fixture' })

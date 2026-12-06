@@ -34,7 +34,7 @@ const sectionFixHints: Record<string, string> = {
   '7': `${warmModuleFixHint} (a later switch must cancel the in-flight warm)`,
   '8': `${warmModuleFixHint} (whether a switch warms depends on the conversation rows and the served set)`,
   '9': `${warmModuleFixHint} (a failed warm must stay quiet and stop the touches)`,
-  '10': 'the helper model must start only for a claimed runner: check the live gate in armLocalWarm in src/models/roads/local/localWarm.ts and src/models/roads/local/tensorfoldHelper.ts',
+  '10': 'the helper model must start only for a claimed runner: check the live gate in armLocalWarm in src/models/roads/local/localWarm.ts and src/models/roads/local/helperModel.ts',
 }
 let sectionFixHint = ''
 function check(label: string, cond: boolean, detail = ''): void {
@@ -497,15 +497,16 @@ section('9 · a warm that fails says nothing: the server goes away, the warm fai
 
 section('10 · an unclaimed warm runner (live false) never starts the helper model; once claimed (live true), the helper starts')
 {
-  const helperModule = await import('../../src/models/roads/local/tensorfoldHelper.ts')
+  const helperModule = await import('../../src/models/roads/local/helperModel.ts')
   helperModule.__resetHelperForTest()
-  helperModule.__pinHelperReadsForTest({ engineFound: true, twoBOnDisk: true })
+  helperModule.__pinHelper2bOnDiskForTest(true)
+  helperModule.__pinHelperEngineForTest({ found: true })
   let helperStarts = 0
-  let helperRecord: { repo: string; name: string; port: number; window: number; pid: number; startedAt: string } | undefined
+  let helperRecord: { repo: string; name: string; port: number; window: number; pid: number; startedAt: string; promptCacheGib: number } | undefined
   helperModule.__pinHelperServeSeamForTest(() => ({
     start: async request => {
       helperStarts += 1
-      helperRecord = { repo: request.repo, name: request.name ?? 'qwen3.5-2b', port: request.port ?? 52175, window: request.window, pid: 777, startedAt: new Date(fixtureNow()).toISOString() }
+      helperRecord = { repo: request.repo, name: request.name ?? 'qwen3.5-2b', port: request.port ?? 52175, window: request.window, pid: 777, startedAt: new Date(fixtureNow()).toISOString(), promptCacheGib: 1 }
       return helperRecord
     },
     stop: async () => {
@@ -530,7 +531,8 @@ section('10 · an unclaimed warm runner (live false) never starts the helper mod
   disarmHelper?.()
   helperModule.__resetHelperForTest()
   helperModule.__pinHelperServeSeamForTest(undefined)
-  helperModule.__pinHelperReadsForTest(undefined)
+  helperModule.__pinHelper2bOnDiskForTest(undefined)
+  helperModule.__pinHelperEngineForTest(undefined)
   helperModule.writeHelperModelSetting({ size: 'off' })
 }
 

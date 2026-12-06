@@ -6,7 +6,7 @@ import { MercuryModelPicker, type ModelChoice } from '../model/picker/MercuryMod
 import type { PickerColumns, ProviderHeading } from '../../models/facts/modelPickerGroups.js'
 import type { GgufSetupIo } from '../../models/local-setup/ggufRoad.js'
 import { resolveSetupIo } from '../../models/local-setup/setupIo.js'
-import { readSetupAddresses, readSetupBank, readSetupHub, readSetupMachine, readSetupOllama, readSetupRunning, readSetupTensorFold, searchSetupHub, SETUP_GROUP_NAMES, SETUP_READING_WORDS, setupGroupsFor, type SetupAct, type SetupGroup, type SetupGroupRead, type SetupMachine, type SetupRow } from '../../models/local-setup/setupList.js'
+import { readSetupAddresses, readSetupBank, readSetupHub, readSetupMachine, readSetupOllama, readSetupRunning, searchSetupHub, SETUP_GROUP_NAMES, SETUP_READING_WORDS, SETUP_GROUPS, type SetupAct, type SetupGroup, type SetupGroupRead, type SetupMachine, type SetupRow } from '../../models/local-setup/setupList.js'
 
 const SETUP_LIST_WORDS = { search: 'type to search a model or a Hugging Face repository id', searching: 'searching Hugging Face…', open: 'serve', exit: 'esc keeps your model' }
 const SETUP_MACHINE_READING = 'reading this machine…'
@@ -37,7 +37,7 @@ function setupFoldedOnOpen(groups: readonly SetupGroup[], reads: Partial<Record<
 export type SetupListPick = { act: SetupAct; row?: SetupRow }
 
 export function SetupList({ io, width, rowBudget, onLegend, onLine, onPick, onClose, query }: { io: GgufSetupIo; width: number; rowBudget: number; onLegend: (legend: string) => void; onLine: (line: string) => void; onPick: (pick: SetupListPick) => void; onClose: () => void; query?: string }): React.ReactNode {
-  const groups = setupGroupsFor(io.platform ?? process.platform)
+  const groups = SETUP_GROUPS
   const [reads, setReads] = useState<Partial<Record<SetupGroup, SetupGroupRead>>>({})
   const [machine, setMachine] = useState<SetupMachine | undefined>(undefined)
   const searchRef = useRef<{ timer?: NodeJS.Timeout; text: string }>({ text: '' })
@@ -50,7 +50,6 @@ export function SetupList({ io, width, rowBudget, onLegend, onLine, onPick, onCl
       void run().then(result => { if (lands()) put(group, result) }, error => { if (lands()) failed(group, error) })
     }
     read('running', () => readSetupRunning(seam))
-    if (groups.includes('tensorfold')) read('tensorfold', () => readSetupTensorFold(seam))
     read('address', () => readSetupAddresses(seam))
     void readSetupMachine(seam).then(found => {
       if (signal.aborted) return
@@ -80,7 +79,6 @@ export function SetupList({ io, width, rowBudget, onLegend, onLine, onPick, onCl
     const row = rows.find(known => known.id === value)
     if (row !== undefined) { onPick({ act: row.act, row }); return }
     if (value === 'ollama') onPick({ act: { kind: 'ollama' } })
-    else if (value === 'tensorfold') onPick({ act: { kind: 'tensorfold' } })
     else if (value === 'address') onPick({ act: { kind: 'address' } })
   }
   return (

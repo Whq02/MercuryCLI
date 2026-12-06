@@ -159,8 +159,6 @@ async function makeWorld(size: string): Promise<World> {
   const bin = join(root, 'bin')
   const state = join(root, 'state')
   for (const dir of [home, userHome, cwd, bin, state, join(userHome, 'Library', 'LaunchAgents'), join(userHome, 'Applications'), join(userHome, 'Downloads')]) mkdirSync(dir, { recursive: true })
-  copyFileSync(join(REPO, 'scripts', 'tensorfold', 'fixtures', 'bin', 'tensorfold'), join(bin, 'tensorfold'))
-  chmodSync(join(bin, 'tensorfold'), 0o755)
   seedFirstRun(home, [cwd])
   writeFileSync(join(home, 'settings.json'), JSON.stringify({ view: { reducedMotion: true }, activity: { tips: { enabled: false } } }))
   writeFileSync(join(cwd, 'README.md'), 'a fixture folder for the local set-up drive\n')
@@ -181,8 +179,6 @@ function childEnv(world: World): NodeJS.ProcessEnv {
     MERCURY_LOCAL_PROBE_TARGETS: `ollama=http://127.0.0.1:${world.port}`,
     OLLAMA_HOST: `127.0.0.1:${world.port}`,
     FAKE_OLLAMA_BIN: world.bin,
-    FAKE_TENSORFOLD_BUN: process.execPath,
-    FAKE_TENSORFOLD_SCRIPT: join(REPO, 'scripts', 'tensorfold', 'fixtures', 'fake-tensorfold.ts'),
     FAKE_OLLAMA_STATE: world.state,
     FAKE_OLLAMA_BUN: process.execPath,
     FAKE_OLLAMA_SCRIPT: SERVER,

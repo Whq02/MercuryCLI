@@ -1420,7 +1420,54 @@ for (const signIn of shaped) {
   }
 }
 
-console.log('\n6 · no shared table names a sign-in')
+console.log('\n6 · Google Vertex AI takes the multi-region locations us and eu, on their own hosts')
+{
+  const vertex = all.googleVertex!
+  const at = `${AT}/google-vertex/signIn.ts`
+  const page = 'https://docs.cloud.google.com/gemini-enterprise-agent-platform/resources/locations'
+  const project = 'walker-project'
+  const key = 'walker-google-vertex-key-0001-zz'
+  const multiRegions: Readonly<Record<string, string>> = { us: 'aiplatform.us.rep.googleapis.com', eu: 'aiplatform.eu.rep.googleapis.com' }
+  const turnPath = /^\/v1\/projects\/walker-project\/locations\/([a-z0-9-]+)\/publishers\/google\/models\/[^/]+:streamGenerateContent$/
+  const strayBefore = stray.length
+  const vertexSlots = (): { id: string }[] => deriveFamilySlotGroups().flatMap((group: { slots: { id: string }[] }) => group.slots).filter((slot: { id: string }) => slot.id === 'openai-compat:google-vertex:sign-in')
+  standIns.reset()
+  standIns.secrets.add(key)
+  standIns.serve({
+    id: 'google-vertex',
+    answer(seen) {
+      const location = turnPath.exec(seen.path)?.[1]
+      const served = seen.method === 'POST' && location !== undefined && (seen.host === multiRegions[location] || seen.host === `${location}-aiplatform.googleapis.com` || (location === 'global' && seen.host === 'aiplatform.googleapis.com'))
+      if (!served) return undefined
+      if (seen.headers.get('x-goog-api-key') !== key) return Response.json({ error: { code: 401, message: 'API key not valid.', status: 'UNAUTHENTICATED' } }, { status: 401 })
+      const frame = { candidates: [{ index: 0, content: { role: 'model', parts: [{ functionCall: { name: 'WarmthEcho', args: { text: 'hello' } } }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 12, candidatesTokenCount: 4, totalTokenCount: 16 } }
+      return new Response(`data: ${JSON.stringify(frame)}\r\n\r\n`, { headers: { 'content-type': 'text/event-stream' } })
+    },
+  })
+  for (const location of ['us', 'eu']) {
+    const host = multiRegions[location]!
+    const outcome = await runSignIn(vertex, surfaceFor({ road: 'key', key, project, location: location.toUpperCase() }).ui)
+    check(`google-vertex: the sign-in takes ${location}, which Google lists as a multi-region location`, outcome.ok, `${outcome.words} — locationOf and apiHost in ${at} take global and a region only; ${page} lists us and eu`)
+    if (!outcome.ok) continue
+    const fields = { road: 'key', location, project }
+    check(`google-vertex: signed in at ${location}, its hosts name ${host}`, vertex.hosts(fields).includes(host), `${vertex.hosts(fields).join(', ')} — hosts() in ${at}`)
+    check(`google-vertex: signed in at ${location}, its wire is https://${host}/v1/projects/${project}/locations/${location}`, vertex.wire?.({ accessToken: key, fields }).baseUrl === `https://${host}/v1/projects/${project}/locations/${location}`, `wire() in ${at}`)
+    await catalogue.refreshCompatCatalogues({ name: 'google-vertex', force: true })
+    const said = await ask('compat/google-vertex/gemini-4-argon', `walker-google-vertex-${location}`)
+    check(`google-vertex: signed in at ${location}, a turn on gemini-4-argon goes to ${host} with the key in x-goog-api-key and comes back whole`, echoed(said.rows) && said.sent.length === 1 && said.sent[0]!.host === host && said.sent[0]!.path === `/v1/projects/${project}/locations/${location}/publishers/google/models/gemini-4-argon:streamGenerateContent`, `${said.sent.map(seen => `${seen.host}${seen.path}`).join(', ') || 'no request'} · ${wordsOf(said.rows, true)} — wire().stream in ${at}`)
+    for (const slot of vertexSlots()) executeSlotRemoval(slot)
+  }
+  const ambient = vertex.ambient?.({ GOOGLE_CLOUD_API_KEY: key, GOOGLE_CLOUD_PROJECT: project, GOOGLE_CLOUD_LOCATION: 'eu' })
+  check('google-vertex: GOOGLE_CLOUD_LOCATION=eu signs in with the key there', ambient !== undefined && 'login' in ambient && ambient.login.fields?.location === 'eu', `${JSON.stringify(ambient)} — ambient() in ${at}`)
+  const region = { road: 'key', location: 'us-central1', project }
+  check('google-vertex: a region still goes to its own regional host', vertex.wire?.({ accessToken: key, fields: region }).baseUrl === `https://us-central1-aiplatform.googleapis.com/v1/projects/${project}/locations/us-central1`, `wire() in ${at}`)
+  check('google-vertex: global still goes to aiplatform.googleapis.com', vertex.wire?.({ accessToken: key, fields: { ...region, location: 'global' } }).baseUrl === `https://aiplatform.googleapis.com/v1/projects/${project}/locations/global`, `wire() in ${at}`)
+  const refused = await runSignIn(vertex, surfaceFor({ road: 'key', key, project, location: 'constructor' }).ui)
+  check('google-vertex: a word that is no location is still refused before anything is stored', !refused.ok && refused.words.includes('is not a location Mercury reaches') && vertexSlots().length === 0, `${refused.words} — locationOf in ${at}`)
+  check('google-vertex: none of these requests left loopback', stray.length === strayBefore, stray.slice(strayBefore).join(', '))
+}
+
+console.log('\n7 · no shared table names a sign-in')
 {
   const tables: [string, readonly string[]][] = [
     ['PROVIDER_CREDENTIAL_ENV_VARS', Object.keys(PROVIDER_CREDENTIAL_ENV_VARS)],

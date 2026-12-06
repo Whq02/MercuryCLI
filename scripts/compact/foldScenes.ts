@@ -12,6 +12,8 @@ const FOLD_ASK = 'Write the running record of this conversation'
 const MODEL = 'claude-opus-4-6'
 const pad = (n: number): string => String(n).padStart(2, '0')
 const notes = (tag: string, count: number): string => Array.from({ length: count }, (_, i) => `${tag} note ${i + 1}: module ${(i * 7919) % 1000} changed and its ${(i * 31) % 97} checks pass.`).join(' ')
+const NOTE_TOKENS = 14
+const weighing = (tag: string, tokens: number): string => notes(tag, Math.ceil(tokens / NOTE_TOKENS))
 const said = (text: string): ScriptedTurn => ({ kind: 'text', text })
 const summary = (words: string): ScriptedTurn => ({ kind: 'text', text: `<summary>${words}</summary>`, whenBody: FOLD_ASK })
 const read = (file: string): ScriptedTurn => ({ kind: 'tool_use', name: 'Read', input: { file_path: file } })
@@ -37,6 +39,10 @@ export const FIRE_REPLY = 'FIRE-DONE.'
 type Step<M extends string> = { say: string; mark?: M; origin?: { kind: 'saturn'; fire: 'cron'; firedAt: string } }
 type FoldScene<M extends string> = { steps: Step<M>[]; replies: ScriptedTurn[] }
 
+const { getFoldTailTokenBudget } = await import('../../src/engine/compaction-window/autoFoldWindow.ts')
+const TAIL = getFoldTailTokenBudget(MODEL)
+const TWO_FOLDS_WEIGHTS: Record<number, number> = { 1: 2_800, 2: TAIL * 0.09, 3: TAIL * 0.45, 10: TAIL * 0.2, 11: TAIL * 0.2, 12: TAIL * 0.2 }
+
 export const TWO_FOLDS: FoldScene<'after the first fold' | 'before the second fold' | 'after the second fold'> = {
   steps: [
     { say: ask(1) }, { say: ask(2) }, { say: ask(3) }, { say: KEPT_COMMAND }, { say: ask(4) }, { say: ask(5) }, { say: ask(6) },
@@ -46,7 +52,7 @@ export const TWO_FOLDS: FoldScene<'after the first fold' | 'before the second fo
     { say: '/compact', mark: 'after the second fold' },
   ],
   replies: [
-    ...Array.from({ length: 13 }, (_, i) => said(i < 3 ? `${answer(i + 1)} ${notes(`A${i + 1}`, 200)}` : answer(i + 1))),
+    ...Array.from({ length: 13 }, (_, i) => said(TWO_FOLDS_WEIGHTS[i + 1] === undefined ? answer(i + 1) : `${answer(i + 1)} ${weighing(`A${i + 1}`, TWO_FOLDS_WEIGHTS[i + 1]!)}`)),
     summary('FIRST-SUMMARY: the notes were recorded.'),
     summary('SECOND-SUMMARY: the notes were recorded and the questions answered.'),
   ],

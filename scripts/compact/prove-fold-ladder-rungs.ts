@@ -218,7 +218,7 @@ section('R2 (c, the provider answers nothing whatever it is sent): rung 2 halves
   check('the receipt carries the same line as its note', (run.notes ?? []).some(note => note.startsWith(line)), `${JSON.stringify(run.notes)} — the receipt note must equal the card line; see proseSkippedNote in src/engine/compaction/fold/ladder.ts`)
   const post = run.result === undefined ? [] : buildPostFoldMessages(run.result)
   const kinds = post.map(row => (row.type === 'system' ? `system:${(row as { subtype?: string }).subtype ?? ''}` : row.type === 'attachment' ? `attachment:${(row as { attachment: { type: string } }).attachment.type}` : row.type))
-  check('the records carry the fold: the boundary, the operator messages, the summary row with the fold ledger, the kept tail', kinds[0] === 'system:compact_boundary' && kinds.includes('attachment:compact_operator_messages') && (run.summaryText ?? '').includes('Folded work') && (run.kept ?? 0) > 0, `${kinds.slice(0, 6).join(' · ')} — buildPostCompactMessages in src/engine/compaction/fold/foldResult.ts must emit the boundary, operator messages and summary row with the fold ledger, then the kept tail`)
+  check('the records carry the fold: the boundary, the summary row with the fold ledger, the kept tail', kinds[0] === 'system:compact_boundary' && kinds[1] === 'user' && (run.summaryText ?? '').includes('Folded work') && (run.kept ?? 0) > 0, `${kinds.slice(0, 6).join(' · ')} — buildPostFoldMessages in src/engine/compaction/fold/foldResult.ts must emit the boundary and the summary row with the fold ledger, then the kept tail`)
   check('the post-fold context is under the threshold', (run.post ?? Infinity) < getAutoFoldThreshold(GEMINI), String(run.post))
 }
 

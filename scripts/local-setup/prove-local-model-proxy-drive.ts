@@ -8,7 +8,6 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
-import { startTensorFoldPromptFixture } from '../provider-compat/tensorfoldPromptFixture.ts'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const at = process.argv.indexOf('--dist')
@@ -21,7 +20,6 @@ if (!existsSync(dist) || !existsSync(node)) {
 const ELSEWHERE = 'http://proxy-elsewhere.invalid:3128'
 const FIXTURES = join(ROOT, 'scripts', 'provider-compat', 'fixtures', 'llamacpp-single-model')
 const MODEL = 'qwen3.5:9b'
-const TENSORFOLD_MODEL = 'qwen3.5-2b'
 const ASKED = 'what are you'
 let failures = 0
 const LOCAL_RULE = 'the rule lives in localFetchOptions of src/models/roads/local/localFetch.ts, which a request its road marks localRoad takes in sendCompatRequest of src/models/roads/openaicompat/compatChatClient.ts'
@@ -74,7 +72,7 @@ async function recordingProxy(host: string): Promise<Recording> {
   return { url: `http://${host}:${port}`, seen, close: () => proxy.close() }
 }
 
-type Model = { kind: 'ollama' | 'llamacpp' | 'tensorfold'; root: string; chats: () => number; close: () => void }
+type Model = { kind: 'ollama' | 'llamacpp'; root: string; chats: () => number; close: () => void }
 async function ollama(host: string): Promise<Model> {
   const port = await freePort(host)
   const log = join(scratch, `ollama-${host}-${port}.jsonl`)
@@ -117,10 +115,6 @@ async function llamacpp(host: string): Promise<Model & { heard: string[] }> {
   })
   const port = await listen(server, host)
   return { kind: 'llamacpp', root: `http://${host}:${port}`, chats: () => chats, heard, close: () => server.close() }
-}
-function tensorfold(): Model & { background: () => number } {
-  const engine = startTensorFoldPromptFixture({ model: TENSORFOLD_MODEL, template: 'after-last-user', capabilities: { prompt_cache: true, warm_turns: false } })
-  return { kind: 'tensorfold', root: engine.root, chats: () => engine.requests.filter(request => !request.background).length, background: () => engine.requests.filter(request => request.background).length, close: () => engine.stop() }
 }
 function forwardTo(root: string, request: IncomingMessage, response: ServerResponse): void {
   const forward = httpRequest(`${root}${request.url ?? '/'}`, { method: request.method, headers: request.headers }, answer => {
@@ -250,10 +244,6 @@ check('the same on the OpenAI-compatible road (llama.cpp): the turn reaches the 
 const onLoop = await turn(loopOllama, near)
 check('a proxy that is itself on loopback still sees the turn, its chat request included, and the turn answers, as before', onLoop.proxied.some(line => line.includes('/api/chat')) && answered(onLoop, loopOllama), JSON.stringify({ proxied: onLoop.proxied, answer: onLoop.answer.slice(-300) }))
 
-const engine = tensorfold()
-const offEngine = await turn(engine, ELSEWHERE, { id: `local/${TENSORFOLD_MODEL}`, heldAfterMs: 4_000 })
-check('a proxy on another host: a turn on a TensorFold engine that ends is followed by its read-ahead, and both reach the engine direct', offEngine.direct === 1 && engine.background() >= 1, JSON.stringify({ direct: offEngine.direct, readAhead: engine.background(), answer: offEngine.answer.slice(-300) }), `the read-ahead's options are built by readAhead in src/models/roads/local/tensorfoldPrefill.ts and must carry localRoad; ${LOCAL_RULE}`)
-
 const REDIRECT_RULE = 'a local road\'s hop that leaves this machine is sent through the proxy by stayingHere in src/models/roads/local/localFetch.ts, and its hop.onLeave drops the local road\'s patience in streamCompatChatRaw (compatChatClient.ts) and streamOllamaChat (ollamaChatTransport.ts); its fault is retried by openTurnRetries in src/engine/requests/withRetry.ts as any hosted fault is, and compatChatCallModel ends the turn with the sentence offMachineFault wrote'
 const NOWHERE = 'http://model-elsewhere.invalid:8099'
 const asAway = (url: string): string => url.replace('://127.0.0.1:', '://0.0.0.0:')
@@ -334,7 +324,7 @@ check('a configured llama.cpp endpoint on this machine follows the proxy whole, 
 const nearEndpoint = await turn(endpoint, near, asEndpoint)
 check('a proxy on this machine sees that endpoint\'s slot read and its chat, as before', nearEndpoint.proxied.some(line => line.includes('/props')) && nearEndpoint.proxied.some(line => line.includes('/v1/chat/completions')), JSON.stringify(nearEndpoint.proxied), ENDPOINT_RULE)
 
-for (const each of [loopOllama, loopLlama, engine, endpoint, ...fronts]) each.close()
+for (const each of [loopOllama, loopLlama, endpoint, ...fronts]) each.close()
 near.close()
 away.close()
 console.log(`\n${failures === 0 ? 'OK' : 'FAIL'} prove-local-model-proxy-drive: ${failures} failure(s)`)

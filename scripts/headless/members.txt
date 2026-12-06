@@ -68,3 +68,4 @@ prove-toolset-roster.ts
 prove-turn-driver-ports.ts
 prove-turn-ordinal.ts
 prove-variadic-prompt-boundary.ts
+prove-earlier-home-boots.ts

@@ -5,7 +5,7 @@ import { formatDuration } from '../../platform/text/format.js'
 import { BOX_RECIPES, boxFitWords, fitsBox } from './boxRecipes.js'
 import type { HostBox } from './boxes.js'
 import { readBoxService } from './boxService.js'
-import { bankFolder, bankFree, bankState, bootMinutes, bytesWords, shortFolder, sizeWords } from './bank.js'
+import { bankFolder, bankFree, bankState, bootMinutes, bytesWords, shortFolder, sizeWords, unservedBankEntries } from './bank.js'
 import { fastLoadRecipes } from './fastLoad.js'
 import { matchesVolume, volumePrice, type KeptVolume } from './volumes.js'
 import { vastBootMinutes } from './vastVolumes.js'
@@ -70,7 +70,6 @@ export const doorVendorGroup = groupOf
 export const doorReading = (read: { state: string; refreshing?: true }): boolean => read.state === 'reading' || read.refreshing === true
 
 function keptFor(vendor: HostVendorId, offer: HostOffer, kept: readonly KeptVolume[]): KeptVolume | undefined {
-  if (offer.recipe.engine === 'tensorfold') return undefined
   const own = kept.filter(volume => volume.state === 'kept' && matchesVolume(volume, offer.recipe))
   if (vendor === 'runpod') return own.find(volume => volume.kind !== 'vast' && (volume.kind === 'global' || !offer.dataCenter || volume.dataCenter === offer.dataCenter))
   if (vendor === 'vast') return own.find(volume => volume.kind === 'vast' && volume.machineId === offer.machineId)
@@ -204,6 +203,8 @@ function computersGroup(facts: DoorListFacts): LlmHostListGroup {
   return { id, name: 'MY COMPUTERS', status, rows: [...shown(entries.map(item => item.entry)), action('boxes', 'This computer or another over SSH →', 'Read this computer again, or add a computer you reach over SSH', 'read or add a computer')] }
 }
 
+const BANK_UNSERVED_WORDS = 'no recipe serves it'
+
 function bankGroup(facts: DoorListFacts): LlmHostListGroup {
   const id = 'host:bank'
   const folder = bankFolder()
@@ -222,6 +223,11 @@ function bankGroup(facts: DoorListFacts): LlmHostListGroup {
     const where = volume ? (volume.state === 'kept' ? 'kept on ' : volume.state + ' on ') + (volume.kind === 'vast' ? 'Vast.ai machine ' + volume.machineId : 'Runpod ' + volume.dataCenter) : remote ? 'kept on ' + vendorLabel(remote) : 'on this drive only'
     return [row('banked:' + recipe.id, titled(recipe), [titled(recipe), held, where, ...(volume ? [volumePrice(volume)] : [])].join(' · '), 'open the Bank', { needs: held, weights: where, price: volume ? volumePrice(volume).split(' + ')[0]!.replace('/month', '/mo') : '' })]
   })
+  for (const entry of unservedBankEntries(folder)) {
+    bytes += entry.bytes
+    const held = bytesWords(entry.bytes)
+    rows.push(row('unserved:' + entry.name, entry.name, [entry.name, held, 'on this drive only', BANK_UNSERVED_WORDS].join(' · '), 'open it', { needs: held, weights: BANK_UNSERVED_WORDS }))
+  }
   const free = bankFree(folder)
   return { id, name: 'BANK', status: [shortFolder(folder), plural(rows.length, 'model'), ...(bytes ? [bytesWords(bytes)] : []), ...(free === undefined ? [] : [bytesWords(free) + ' free'])].join(' · '), act: { value: 'bank', words: 'open the Bank' }, rows: shown(rows) }
 }

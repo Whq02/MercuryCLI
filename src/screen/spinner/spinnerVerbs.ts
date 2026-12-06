@@ -38,18 +38,7 @@ export function isQuicksilverLine(verb: string): boolean {
   return verbData().quicksilverLines.has(verb)
 }
 
-const TENSORFOLD_VERB = 'Tensorfolding'
-const TENSORFOLD_VERB_WEIGHT = 12
-
-export function isTensorFoldTurn(opts?: { model?: string; tensorfold?: boolean }): boolean {
-  if (opts?.tensorfold !== undefined) return opts.tensorfold
-  const model = (opts?.model ?? getInitialSettings().engine?.model ?? flagEnv('MERCURY_MODEL') ?? '').trim().toLowerCase()
-  if (model.includes('tensorfold')) return true
-  if (model === 'local/qwen3.5-2b' || model === 'local/qwen3.8-27b' || model === 'local/nemotron-lightning') return true
-  return false
-}
-
-function vocabulary(opts?: { model?: string; tensorfold?: boolean }): { general: string[]; added: string[]; tagged: boolean } {
+function vocabulary(): { general: string[]; added: string[]; tagged: boolean } {
   const { of, quicksilver } = verbData()
   const desertOn = flagEnv('MERCURY_DESERT_VERBS') !== '0'
   const mode = quicksilverMode()
@@ -57,13 +46,12 @@ function vocabulary(opts?: { model?: string; tensorfold?: boolean }): { general:
   const builtIn = mode === 'off' ? desert : mode === 'only' ? quicksilver : [...desert, ...quicksilver]
   const setting = getInitialSettings().activity?.verbs
   if (setting?.mode === 'replace' && setting.verbs.length > 0) return { general: [...setting.verbs], added: [], tagged: false }
-  const tensorfold = desertOn && mode !== 'only' && isTensorFoldTurn(opts) ? Array<string>(TENSORFOLD_VERB_WEIGHT).fill(TENSORFOLD_VERB) : []
-  const added = [...tensorfold, ...(setting?.verbs ?? [])]
+  const added = setting?.verbs ?? []
   return { general: [...builtIn, ...added], added, tagged: desertOn && mode === 'mixed' }
 }
 
-export function getSpinnerVerbs(opts?: { model?: string; tensorfold?: boolean }): string[] {
-  return vocabulary(opts).general
+export function getSpinnerVerbs(): string[] {
+  return vocabulary().general
 }
 
 const LONG_TURN_MS = 5 * 60_000
@@ -85,8 +73,8 @@ const RECENT_PICKS: string[] = []
 const RECENT_WINDOW = 48
 const MOMENT_DRAWS_IN_THREE = 2
 
-export function sampleSpinnerVerb(pool?: string[], opts?: { model?: string; tensorfold?: boolean }, tags: readonly SpinnerVerbTag[] = []): string {
-  const { general, added, tagged } = pool === undefined ? vocabulary(opts) : { general: pool, added: [], tagged: false }
+export function sampleSpinnerVerb(pool?: string[], tags: readonly SpinnerVerbTag[] = []): string {
+  const { general, added, tagged } = pool === undefined ? vocabulary() : { general: pool, added: [], tagged: false }
   const { of } = verbData()
   const moment = tagged ? tags.flatMap(tag => of(tag)) : []
   const effectivePool = moment.length > 0 && randomInt(3) < MOMENT_DRAWS_IN_THREE ? [...moment, ...added] : tagged ? [...general, ...of('any')] : general

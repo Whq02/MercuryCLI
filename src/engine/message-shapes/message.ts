@@ -78,7 +78,7 @@ export type FoldMetadata = {
   ledger?: FoldLedger
   memory?: FoldMemoryEnvelope
   cacheEpoch?: FoldCacheEpoch
-  recentRounds?: { requested: number; kept: number; tokens: number; reason: string; folded?: number }
+  recentRounds?: { requested?: number; budget?: number; kept: number; tokens: number; reason: string; folded?: number; turnAsk?: true }
   requestGauge?: Pick<RequestGaugeAnchor, 'key' | 'epoch' | 'fixed' | 'density'>
   preservedSegment?: {
     headUuid: UUID
@@ -139,7 +139,6 @@ export type AssistantMessage = {
   effortAdjusted?: EffortAdjustedV1
   effort?: EffortStampV1
   thinkingPrefix?: string
-  outputLimit?: number
   inReplyTo?: ReplyMark[]
   geminiProviderTurn?: {
     model: string
@@ -185,6 +184,7 @@ export type UserMessage = {
   heldFor?: 'compaction'
   batchUuids?: string[]
   isCompactSummary?: true
+  isTurnAsk?: true
   summarizeMetadata?: {
     messagesSummarized: number
     userContext?: string

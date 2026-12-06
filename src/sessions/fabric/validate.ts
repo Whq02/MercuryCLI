@@ -222,7 +222,6 @@ const ATTACHMENT_BODY_SHAPES: Record<string, z.ZodType> = {
   images_left_out: z.looseObject({ count: z.number(), images: z.number(), sidePx: z.number() }),
   bagel_console: z.looseObject({ errorCount: z.number(), warningCount: z.number(), sample: z.string() }),
   user_context: z.looseObject({ body: z.string() }),
-  compact_operator_messages: z.looseObject({ messages: z.array(z.looseObject({ ordinal: z.number(), text: z.string() })), omitted: z.number() }),
 } satisfies Record<Attachment['type'], z.ZodType>
 
 const NOTICE_BODY_SHAPES: Record<string, z.ZodType> = {

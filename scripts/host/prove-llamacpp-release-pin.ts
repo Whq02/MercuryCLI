@@ -6,11 +6,11 @@ type PinnedAsset = { name: string; url: string; bytes: number; sha256: string }
 type ReleaseRecord = { address: string; read: string; tag_name: string; target_commitish: string; published_at: string; assets: { name: string; size: number; digest: string; browser_download_url: string }[] }
 
 const root = resolve(import.meta.dir, '../..')
-const { LLAMACPP_RELEASE, LLAMACPP_RELEASE_ASSETS } = await import('../../src/models/tensorfold/adapter/identity.ts')
+const { LLAMACPP_RELEASE, LLAMACPP_RELEASE_ASSETS } = await import('../../src/models/local-engine/server/identity.ts')
 const build = LLAMACPP_RELEASE.build
 const address = 'https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/' + build
 const recordPath = 'scripts/host/fixtures/llama-' + build + '-release.json'
-const failureHint = ' · set LLAMACPP_RELEASE and LLAMACPP_RELEASE_ASSETS in src/models/tensorfold/adapter/identity.ts to what the release publishes; when the pin moves, read ' + address + ' and keep its tag_name, target_commitish, published_at and each pinned asset\'s name, size, digest and browser_download_url, with that address and the time read, in ' + recordPath
+const failureHint = ' · set LLAMACPP_RELEASE and LLAMACPP_RELEASE_ASSETS in src/models/local-engine/server/identity.ts to what the release publishes; when the pin moves, read ' + address + ' and keep its tag_name, target_commitish, published_at and each pinned asset\'s name, size, digest and browser_download_url, with that address and the time read, in ' + recordPath
 let checks = 0
 const check = (name: string, value: unknown, detail = '') => { assert.ok(value, name + (detail ? ' · ' + detail : '') + failureHint); checks++; console.log('PASS ' + name) }
 

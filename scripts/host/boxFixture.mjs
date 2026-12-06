@@ -83,7 +83,7 @@ createServer(async(req,res)=>{
  const json=x=>{res.setHeader('content-type','application/json');res.end(JSON.stringify(x))}
  if(path==='/fixture/pull'){model=body;writeFileSync(file,model);return json({ok:true})}
  if(path==='/api/generate'){loaded=true;return json({done:true})}
- if(path==='/api/tags')return json({models:model?[{name:model}]:[]})
+ if(path==='/api/tags')return json({models:model?[{name:model,digest:'f1x7ure0d1ge5'}]:[]})
  if(path==='/api/ps')return json({models:loaded?[{name:model,context_length:Number(process.env.OLLAMA_CONTEXT_LENGTH||262144)}]:[]})
  if(path==='/v1/models')return json({data:model?[{id:model}]:[]})
  res.statusCode=404;res.end('fixture not found')

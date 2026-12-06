@@ -103,11 +103,9 @@ composer under the error line and are sent again on their own once `/logins`
 lands a credential (or `/model` moves the session to a family that is signed
 in) while the composer still holds them unchanged.
 
-When TensorFold is installed, serving, exited or running under
-`TensorFold.app`, AUTH also carries the `TensorFold` (`tensorfold`) and
-`support` (`tensorfold-support`) rows; whenever `Helper model` is enabled in
-`/config`, AUTH carries the `Helper model` (`helper-model`) row
-([TENSORFOLD.md](TENSORFOLD.md#the-support-line-and-health)).
+Whenever `Helper model` is enabled in `/config`, AUTH carries the
+`Helper model` (`helper-model`) row
+([LOCAL-SETUP.md](LOCAL-SETUP.md#the-helper-model)).
 
 INTERFACE's `Terminal profile` row (`iface-terminal`) reads the window the
 check runs in ([TERMINAL-PROFILE.md](TERMINAL-PROFILE.md)): `ok` for a full

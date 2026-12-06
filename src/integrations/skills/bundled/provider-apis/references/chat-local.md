@@ -1,9 +1,9 @@
 # Custom, local and rented engines
 
-Paths are relative to `src/models/roads/` unless prefixed with `src/` (code map 2026-11-22; TensorFold **CODE inspected 2026-11-13**; engine URLs in `live-sources.md`). Verify the actual engine version and chat template rather than trusting an OpenAI-compatible label.
+Paths are relative to `src/models/roads/` unless prefixed with `src/` (code map 2026-11-22; engine URLs in `live-sources.md`). Verify the actual engine version and chat template rather than trusting an OpenAI-compatible label.
 
 - **Compat & Responses:** `openaicompat/compatCallModel.ts`, `openaicompat/compatAccounts.ts`, `openaicompat/compatProbe.ts`, `openaicompat/compatWire.ts` and `openaicompat/compatPrefixCache.ts` own configured/rented endpoints, dialect probing and prefix-cache reuse; Responses uses `openaicompat/compatResponsesTransport.ts`.
-- **TensorFold:** `local/localDiscovery.ts`, `local/tensorfoldHealth.ts`, `local/tensorfoldUsage.ts`, `src/models/tensorfold/serve.ts`, `src/models/tensorfold/adapter/serve.ts` (Windows `llama.cpp` adapter), `src/daemon/lan/pairing.ts`, `src/daemon/lan/announcer.ts` and `src/models/hosting/tensorfoldPod.ts` own Metal/CUDA servers, LAN pairing and rented pods.
+- **Mercury's engine:** `local/localDiscovery.ts`, `local/helperModel.ts`, `src/models/local-engine/serve.ts` and `src/models/local-engine/server/serve.ts` own the `llama.cpp` server Mercury starts itself and the helper model.
 - **vLLM:** discovered models, chat template and supported reasoning effort govern request assembly.
 - **SGLang:** uses `model_info` and `chat_template_kwargs` for thinking/history (**UNRESOLVED** across all model templates; check engine/model version).
 - **llama.cpp:** `slots`/`props`, `cache_prompt` and template effort come from the server profile (`props` vision support is distinct from model-name heuristics; slots never authorize cross-conversation replay).

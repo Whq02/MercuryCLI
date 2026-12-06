@@ -41,6 +41,7 @@ const fixture = await startOverflowFixture()
 Object.assign(process.env, fixture.env)
 
 const { enableConfigs } = await import('../../src/platform/config/globalConfig.ts')
+const { formatTokens } = await import('../../src/platform/text/format.ts')
 enableConfigs()
 const bootstrap = await import('../../src/boot/process-state/processState.ts')
 bootstrap.setIsInteractive(false)
@@ -141,7 +142,7 @@ section('1 a fold that serves a switch: six notes measured by one model, the ses
   check('the outgoing model measured more than the incoming model will carry: the before figure holds its own fixed material', before > estimateContextTokens(messages as never, SEATED) + FIXED / 2, `${before} against ${estimateContextTokens(messages as never, SEATED)}`, 'the fixture of this proof: sixNotesMeasuredBy must stamp usage that includes the fixed material')
   check("the after size on the fold's record is the seated model's own count of what stands after it", recorded !== undefined && recorded === seatedCount && result?.truePostFoldTokenCount === seatedCount, JSON.stringify({ recorded, result: result?.truePostFoldTokenCount, seatedCount, before }), METER)
   check(`it lands under half the seated window of ${WINDOW.toLocaleString('en-US')}`, recorded !== undefined && recorded < WINDOW / 2, String(recorded), METER)
-  check('the receipt prints that figure', /^Compacted — folded \d+ messages into the summary · context 92k → 20\.\dk tokens/.test(receiptOf(folded)), receiptOf(folded), METER)
+  check('the receipt prints that figure', recorded !== undefined && new RegExp(`^Compacted — folded \\d+ messages into the summary · context 92k → ${formatTokens(recorded).replace('.', '\\.')} tokens`).test(receiptOf(folded)), receiptOf(folded), METER)
   const stored = [...messages, ...post]
   check('the gauge of the stored conversation reads the same figure for the seated model: the folded rows are not counted again', contextFill(stored as never, SEATED).tokens === recorded && contextFillView(stored as never, SEATED).usedTokens === recorded, JSON.stringify({ gauge: contextFill(stored as never, SEATED), view: contextFillView(stored as never, SEATED).usedTokens, recorded }), GAUGE)
 }

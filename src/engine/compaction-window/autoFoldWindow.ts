@@ -8,6 +8,13 @@ export const MAX_AUTO_FOLD_WINDOW = 1_000_000
 export const WARNING_THRESHOLD_BUFFER_TOKENS = 20_000
 export const MANUAL_FOLD_BUFFER_TOKENS = 3_000
 export const AUTO_FOLD_BUFFER_TOKENS = 20_000
+export const DEFAULT_FOLD_TAIL_TOKENS = 30_000
+export const MIN_FOLD_TAIL_TOKENS = 5_000
+export const MAX_FOLD_TAIL_TOKENS = 200_000
+
+const FOLD_TAIL_FULL_WINDOW = 1_000_000
+const FOLD_TAIL_WINDOW_EXPONENT = 0.25
+const FOLD_TAIL_MAX_WINDOW_SHARE = 0.2
 
 const SUMMARY_OUTPUT_RESERVE_TOKENS = 20_000
 
@@ -38,6 +45,21 @@ export function resolveAutoFoldWindow(
     return { window: Math.min(configured, modelMax), configured, source: 'settings' }
   }
   return { window: modelMax, configured: modelMax, source: 'auto' }
+}
+
+export function resolveFoldTailSetting(settingsTail?: number): number {
+  const fromSettings = settingsTail ?? getGlobalConfig().compactTailTokens
+  if (typeof fromSettings !== 'number' || !(fromSettings > 0)) return DEFAULT_FOLD_TAIL_TOKENS
+  return Math.min(Math.max(Math.floor(fromSettings), MIN_FOLD_TAIL_TOKENS), MAX_FOLD_TAIL_TOKENS)
+}
+
+export function foldTailBudgetAt(window: number, setting: number): number {
+  const scaled = setting * Math.min(1, (window / FOLD_TAIL_FULL_WINDOW) ** FOLD_TAIL_WINDOW_EXPONENT)
+  return Math.floor(Math.min(scaled, FOLD_TAIL_MAX_WINDOW_SHARE * window))
+}
+
+export function getFoldTailTokenBudget(model: string, settingsTail?: number): number {
+  return foldTailBudgetAt(resolveAutoFoldWindow(model).window, resolveFoldTailSetting(settingsTail))
 }
 
 function effectiveSizeOf(model: string, window: number): number {

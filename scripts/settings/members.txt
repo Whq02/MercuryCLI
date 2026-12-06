@@ -97,9 +97,6 @@ prove-usage-oauth-credits-words.ts
 prove-usage-plan-popup.ts
 prove-usage-popup.ts
 prove-usage-session-tally.ts
-prove-usage-tensorfold-other-server.ts
-prove-usage-tensorfold-pod-rows.ts
-prove-usage-tensorfold-rows.ts
 prove-watchers-ignore-special-files.ts
 prove-xai-usage-popup.ts
 prove-zen-usage-popup.ts

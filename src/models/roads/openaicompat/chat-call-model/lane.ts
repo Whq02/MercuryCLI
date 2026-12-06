@@ -18,7 +18,6 @@ import { compatModelImageReading } from '../compatProbe.js'
 import {
   type CompatFault,
   type CompatLivenessReading,
-  type CompatRuntimeReading,
   type CompatStreamEvent,
   type CompatStreamOptions,
   type CompatUsage,
@@ -83,7 +82,6 @@ export interface CompatLaneProfile {
   } | undefined
   effortOnWire?(extra: Record<string, unknown>): EffortWireFact
   usageForSettlement?(usage: CompatUsage): CompatUsage
-  noteRuntime?(reading: { runtime: CompatRuntimeReading | undefined; usage: CompatUsage | undefined; served: string | undefined }): void
   policyFaultNote?(fault: CompatFault, extra: Record<string, unknown> | undefined): string | undefined
   classifyFault?(fault: CompatFault): NonNullable<AssistantMessage['error']> | undefined
   recordsSignInRefusal?(fault: CompatFault): boolean
@@ -119,7 +117,6 @@ export interface CompatLaneProfile {
     cacheDomainKey?: string
     crewmate?: boolean
   }): Record<string, unknown>
-  refusesEffort?(wireEffort: string): boolean
   keepsReasoningHistory?(wireModel: string, thinkingEnabled?: boolean): boolean
   keepsReasoningOnContinuations?(wireModel: string): boolean
   keepsReasoningThroughEdits?(wireModel: string): boolean
@@ -138,7 +135,7 @@ export interface CompatCallModelParams {
 }
 
 export function laneExtrasWithOperatorEffort(
-  profile: Pick<CompatLaneProfile, 'lane' | 'buildExtras' | 'refusesEffort'>,
+  profile: Pick<CompatLaneProfile, 'lane' | 'buildExtras'>,
   effortView: ReturnType<typeof effortVocabularyFor>,
   args: Parameters<CompatLaneProfile['buildExtras']>[0],
 ): Record<string, unknown> {
@@ -153,7 +150,7 @@ export function laneExtrasWithOperatorEffort(
           : undefined
       : undefined
   const builtExtras = profile.buildExtras(args)
-  return profile.lane !== 'openai-compat' && operatorEffort !== undefined && profile.refusesEffort?.(operatorEffort) !== true && builtExtras.reasoning_effort === undefined && builtExtras.reasoning === undefined
+  return profile.lane !== 'openai-compat' && operatorEffort !== undefined && builtExtras.reasoning_effort === undefined && builtExtras.reasoning === undefined
     ? { ...builtExtras, reasoning_effort: operatorEffort }
     : builtExtras
 }

@@ -157,7 +157,7 @@ export function SpinnerWithVerb({
           : null
   const drawn = useRef<{ at: number; verb: string } | null>(null)
   const stood = drawn.current === null ? WHIMSY_ROTATE_MS : elapsedMs - drawn.current.at
-  if (label === null && (stood < 0 || stood >= WHIMSY_ROTATE_MS)) drawn.current = { at: elapsedMs, verb: sampleSpinnerVerb(undefined, undefined, spinnerVerbTags(mode, elapsedMs, lastToolKind)) }
+  if (label === null && (stood < 0 || stood >= WHIMSY_ROTATE_MS)) drawn.current = { at: elapsedMs, verb: sampleSpinnerVerb(undefined, spinnerVerbTags(mode, elapsedMs, lastToolKind)) }
   const rawMessage = label ?? drawn.current?.verb ?? ''
   const message =
     still || rawMessage.endsWith('…') ? rawMessage : `${rawMessage}…`

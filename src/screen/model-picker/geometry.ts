@@ -29,8 +29,6 @@ type GeometryArgs = {
   tokens: ReturnType<typeof useMercuryTokens>
   ctxNotice: string | null
   notice: string | undefined
-  panelView: boolean
-  live: string | undefined
   shedMeters: boolean
   hasEffort: boolean
   efforts: string[] | undefined
@@ -41,7 +39,7 @@ type GeometryArgs = {
   framed: { note: string | undefined } | undefined
 }
 
-export function pickerGeometry({ inner, lines, compact, i, focusedModel, listed, currentRow, current, pendingNext, focusedLocal, windowTyping, tokens, ctxNotice, notice, panelView, live, shedMeters, hasEffort, efforts, effort, availRows, localOffer, totalLines, framed }: GeometryArgs) {
+export function pickerGeometry({ inner, lines, compact, i, focusedModel, listed, currentRow, current, pendingNext, focusedLocal, windowTyping, tokens, ctxNotice, notice, shedMeters, hasEffort, efforts, effort, availRows, localOffer, totalLines, framed }: GeometryArgs) {
   const cardWidth = inner - 4
   const tagWidth = Math.max(1, inner - ROW_PAD_RIGHT - TAG_LEAD)
   const linePaint = (idx: number): number => {
@@ -49,7 +47,7 @@ export function pickerGeometry({ inner, lines, compact, i, focusedModel, listed,
     if (!line) return 0
     if (line.kind !== 'row') return 1
     if (framed !== undefined || compact || idx !== i) return 1
-    if (line.row.tensorfold !== undefined) return 1 + line.row.tensorfold.card(cardWidth).length
+    if (line.row.engine !== undefined) return 1 + line.row.engine.card(cardWidth).length
     const tag = line.row.tag
     return tag === '' ? 1 : 1 + wrapText(tag, tagWidth, 'wrap').split('\n').length
   }
@@ -82,14 +80,13 @@ export function pickerGeometry({ inner, lines, compact, i, focusedModel, listed,
       : reasonLines !== null
         ? reasonLines
         : [...(localWindowLine !== null ? wrapPlain(localWindowLine, inner) : []), ...(notice ? wrapPlain(notice, inner) : [])]
-  const liveLine = panelView && live !== undefined && live !== ''
   const chromeBase = framed !== undefined
     ? 1 + (compact ? 0 : 1) + (framed.note ? wrapPlain(framed.note, inner).length : 0)
-    : 2 + 1 + (compact ? 0 : 2) + (panelView ? (liveLine ? 1 : 0) : shedMeters ? 0 : 1) + 2 +
+    : 2 + 1 + (compact ? 0 : 2) + (shedMeters ? 0 : 1) + 2 +
       (pendingLine !== null ? painted(pendingLine.map(part => part.text).join('')) : 0) +
       noticeLines.length + (localOffer ? 1 : 0)
-  const effortPaint = framed === undefined && hasEffort && !panelView ? (compact ? 1 : painted(effortStripText(efforts!, effort))) : 0
-  const shedPageHint = framed !== undefined || panelView || (compact && availRows - chromeBase - 1 - effortPaint < 4)
+  const effortPaint = framed === undefined && hasEffort ? (compact ? 1 : painted(effortStripText(efforts!, effort))) : 0
+  const shedPageHint = framed !== undefined || (compact && availRows - chromeBase - 1 - effortPaint < 4)
   const chromePaint = chromeBase + (shedPageHint ? 0 : 1)
   const shedEffort = compact && effortPaint > 0 && availRows - chromePaint - effortPaint < 4
   const room = availRows - chromePaint - (shedEffort ? 0 : effortPaint)
@@ -109,5 +106,5 @@ export function pickerGeometry({ inner, lines, compact, i, focusedModel, listed,
     return sum
   }
   const win = fitMeasuredWindow(totalLines, paintBudget, span => paneWindow(totalLines, i, span), windowPaint)
-  return { cardWidth, tagWidth, reasonLines, pendingLine, localWindowLine, noticeInk, noticeLines, liveLine, shedPageHint, shedEffort, paintBudget, markersOn, headingAbove, windowPaint, win }
+  return { cardWidth, tagWidth, reasonLines, pendingLine, localWindowLine, noticeInk, noticeLines, shedPageHint, shedEffort, paintBudget, markersOn, headingAbove, windowPaint, win }
 }

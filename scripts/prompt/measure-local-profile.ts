@@ -152,7 +152,7 @@ function readChunk(step: Step, line: string): void {
   try {
     const chunk = record(JSON.parse(text))
     const usage = record(chunk?.usage)
-    const runtime = record(chunk?.tensorfold)
+    const runtime = record(chunk?.timings)
     if (usage !== undefined) step.usage = usage
     if (runtime !== undefined) step.runtime = runtime
   } catch {}
@@ -262,7 +262,7 @@ async function measureArm(model: string, arm: string, run: number): Promise<ArmR
         completion: count(usage.completion_tokens),
         reasoning: count(record(usage.completion_tokens_details)?.reasoning_tokens),
         seconds: seconds((step.endedAt ?? Date.now()) - step.startedAt),
-        ...(runtime !== undefined ? { ttft: count(runtime.time_to_first_token), prefill: count(runtime.prefill_seconds), tokensPerSecond: count(runtime.tokens_per_second) } : {}),
+        ...(runtime !== undefined ? { ttft: count(runtime.prompt_ms) / 1000, prefill: count(runtime.prompt_ms) / 1000, tokensPerSecond: count(runtime.predicted_per_second) } : {}),
         ...(step.status !== undefined ? { status: step.status } : {}),
       }
     })
