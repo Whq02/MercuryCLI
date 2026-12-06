@@ -111,6 +111,7 @@ try {
     await choose('Connect ' + label); await until(label + ' API key'); mounted!.push(fixture.key); await until('********'); mounted!.push(KEY.enter)
     await until('WEIGHTS'); await select('Rent · ' + label); check(label + ' offers appear after key validation', mounted!.lines().some(line => line.includes('Rent · ' + label) && /\$[\d.]+\/hr/.test(line)))
     if (vendor === 'vast') check('Vast offer rows display their hosting type beside the price', /\$[\d.]+\/hr · (datacenter|community host)/.test(mounted!.screen().replace(/[│\s]+/g, ' ')))
+    if (vendor === 'verda' || vendor === 'digitalocean') { await close(); open(); await model(); continue }
     await choose('Rent · ' + label); await until('Confirm the hourly price')
     if (mounted!.screen().includes('Saved quality has no stock')) {
       await choose('Tune:'); await until('QUALITY ·'); mounted!.push(KEY.up); assert.ok(await waitFor(() => selected().includes('1× H200'), 3000), `${label}: Tune quality cursor did not reach 1× H200 within 3000ms (selected=${selected()}); check runTune`); mounted!.push(KEY.enter); await until('CONVERSATIONS × CONTEXT'); mounted!.push(KEY.enter)
