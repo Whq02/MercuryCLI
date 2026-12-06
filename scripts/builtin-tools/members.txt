@@ -30,7 +30,6 @@ prove-git-tool-folder.ts
 prove-glob-separator-door.ts
 prove-journeys.ts
 prove-kinds-on-every-entry.ts
-prove-structure-artifact.ts
 prove-structure-query.ts
 prove-structure-transform.ts
 prove-toolsearch-capability.ts

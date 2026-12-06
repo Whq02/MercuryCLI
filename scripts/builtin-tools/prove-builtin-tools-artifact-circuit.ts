@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -55,6 +55,21 @@ function findCheck(cert: Cert, id: string): Check | undefined {
 }
 
 try {
+  console.log('── build manifest declares the vendored compiler ──')
+  const manifest = JSON.parse(readFileSync(join(repoRoot, 'dist', 'manifest.json'), 'utf8')) as {
+    typescript?: { vendored: boolean; version?: string; compilerEntry?: string }
+    degraded?: string[]
+  }
+  check('manifest.typescript.vendored', manifest.typescript?.vendored === true, JSON.stringify(manifest.typescript))
+  check(
+    'vendored compiler file exists beside the bundle',
+    existsSync(join(repoRoot, 'dist', 'vendor', 'typescript', 'typescript.js')),
+  )
+  check(
+    "no 'structural-intelligence' degradation",
+    !(manifest.degraded ?? []).includes('structural-intelligence'),
+  )
+
   console.log('── ONE integrated deep pass inside the artifact, outside the repo ──')
   const cert = runHealth()
 
