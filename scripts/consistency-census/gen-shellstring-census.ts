@@ -129,7 +129,7 @@ export function shellstringCensus(root = DEFAULT_ROOT): {
       }
       if (!/\.(ts|tsx|mjs)$/.test(name)) continue
       const rel = relative(root, full)
-      if (rel.startsWith('scripts/consistency-census/gen-') || rel === 'scripts/consistency-census/prove-census-comment-invariance.ts') continue
+      if (rel.startsWith('scripts/consistency-census/gen-')) continue
       if (rel === 'src/integrations/extensions/bundled/content.generated.ts') continue
       const lines = codeOnlyLines(rel, readFileSync(full, 'utf8'))
       for (const text of lines) {
