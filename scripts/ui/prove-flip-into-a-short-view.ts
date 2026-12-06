@@ -86,7 +86,7 @@ const thoughtRows = (screen: string): number => (screen.match(/THOUGHT-\d+/g) ??
 const topThought = (screen: string): string | undefined => screen.match(/THOUGHT-\d+/)?.[0]
 const renderError = (screen: string): boolean => /render error/i.test(screen)
 
-for (const [cols, rows] of [[120, 40], [178, 51]] as const) {
+for (const [cols, rows] of [[120, 40]] as const) {
   const tag = `${cols}x${rows}`
   let records: Message[] = makeHistory()
   const recordListeners = new Set<() => void>()

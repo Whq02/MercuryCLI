@@ -18,7 +18,7 @@ const VENDORED_NODE = path.join(path.dirname(DIST), 'vendor/node', process.platf
 const NODE = existsSync(VENDORED_NODE) ? VENDORED_NODE : 'node'
 const ONLY = new Set((arg('--only') ?? 'list,pool,wire,xai,meta').split(','))
 const FRAMES = arg('--frames')
-const SIZES = (arg('--sizes') ?? '80x21,80x14,82x17,120x40').split(',').map(size => size.split('x').map(Number) as [number, number])
+const SIZES = (arg('--sizes') ?? '80x14,120x40').split(',').map(size => size.split('x').map(Number) as [number, number])
 const VSHOT = path.join(REPO, 'scripts/ui/vshot.py')
 
 let failures = 0

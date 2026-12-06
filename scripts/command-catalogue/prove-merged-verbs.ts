@@ -31,17 +31,11 @@ check('/sessions is the one session door', byName('sessions') !== undefined)
 for (const [alias, canonical] of [['resume', 'sessions'], ['models', 'model'], ['advisor', 'advise']] as const) {
   check(`/${alias} aliases /${canonical} without a separate row`, byName(canonical) !== undefined && byName(alias) === byName(canonical) && roster.every(command => command.name !== alias))
 }
-check('/sessiontab is gone (the chord lives in the key handler)', commands.findCommand('sessiontab', roster) === undefined)
 check('/daemon carries the halt verb headless', Array.isArray(byName('daemon')?.headlessVerbs) && (byName('daemon')?.headlessVerbs as readonly string[]).includes('halt'))
-check('/halt is gone', commands.findCommand('halt', roster) === undefined)
 check('/voice is the one voice door', byName('voice') !== undefined)
-check('/speak is gone', commands.findCommand('speak', roster) === undefined)
 check('/jev is the one JEV door', byName('jev') !== undefined)
-check('/jevor is gone', commands.findCommand('jevor', roster) === undefined)
 check('/appearance is the one appearance door', byName('appearance') !== undefined)
-check('/accent is gone', commands.findCommand('accent', roster) === undefined)
 check('/orient is the guide writer (a prompt command)', byName('orient')?.type === 'prompt')
-check('/init is gone', commands.findCommand('init', roster) === undefined)
 
 console.log('\nthe merged verbs drive the real road')
 

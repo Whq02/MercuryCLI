@@ -18,18 +18,6 @@ if (!existsSync(dist)) {
   process.exit(1)
 }
 
-console.log('\nS. polyglot lane exists inside the artifact')
-const bundle = readFileSync(dist, 'utf8')
-for (const [label, marker] of [
-  ['flag MERCURY_STRUCTURE_POLYGLOT read', 'MERCURY_STRUCTURE_POLYGLOT'],
-  ['flag MERCURY_TREESITTER_VENDOR_DIR read', 'MERCURY_TREESITTER_VENDOR_DIR'],
-  ['metavariable encoder', '__MVM_'],
-  ['pattern-lane refusal grammar', 'the pattern does not parse as'],
-  ['engine loader entry', 'tree-sitter.js'],
-] as const) {
-  check(label, bundle.includes(marker), `marker '${marker}' absent — stale dist? (bun run build.ts)`)
-}
-
 console.log('\nM. manifest + vendored engine assets')
 const manifest = JSON.parse(readFileSync(join(repoRoot, 'dist', 'manifest.json'), 'utf8')) as {
   treeSitter?: { vendored: boolean; path: string; version?: string }

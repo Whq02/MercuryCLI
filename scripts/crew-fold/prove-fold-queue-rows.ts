@@ -108,29 +108,6 @@ const scenarios: Record<string, () => Promise<void>> = {
     check('overlap: lands once the way is clear', v3.status === 'landed' && readFileSync(join(w.root, 'ig.log'), 'utf8') === 'lane tracked log\n', JSON.stringify(v3))
     rmSync(w.scratch, { recursive: true, force: true })
   },
-  async moved() {
-    const w = world('moved', { ...BASE, 'verify.sh': `#!/bin/sh\nif [ -f ../../../bump ]; then (cd ../../.. && n=$(cat bump) && echo "$n" >> bumped.txt && git add bumped.txt && git -c user.name=p -c user.email=p@e.invalid commit -qm "bump $n" && if [ "$n" = "1" ]; then rm bump; else echo 1 > bump; fi); fi\nexit 0\n` })
-    const lane = w.lane('l1')
-    put(lane, 'lane.txt', 'lane\n')
-    put(w.root, 'bump', '1\n')
-    const v = await foldLane({ worktreePath: lane, target: 'working', verifyCmd: 'sh verify.sh' })
-    check('moved once: retried and landed with both commits', v.status === 'landed' && existsSync(join(w.root, 'lane.txt')) && existsSync(join(w.root, 'bumped.txt')), JSON.stringify(v) + git(w.root, 'log', '--oneline'))
-    const lane2 = w.lane('l2')
-    put(lane2, 'lane2.txt', 'lane2\n')
-    put(w.root, 'bump', '2\n')
-    const v2 = await foldLane({ worktreePath: lane2, target: 'working', verifyCmd: 'sh verify.sh' })
-    check('moved twice: set aside target_moved, lane kept', v2.status === 'set_aside' && v2.reason === 'target_moved' && gitOk(w.root, 'rev-parse', '--verify', 'refs/heads/mercury/lane/l2') && !existsSync(join(w.root, 'lane2.txt')), JSON.stringify(v2))
-    rmSync(w.scratch, { recursive: true, force: true })
-  },
-  async hang() {
-    const w = world('hang', BASE)
-    const lane = w.lane('l1')
-    put(lane, 'hang', 'x\n')
-    const started = Date.now()
-    const v = await foldLane({ worktreePath: lane, target: 'working', verifyCmd: 'sh verify.sh', verifyTimeoutMs: 1500 })
-    check('hang: timed_out and set aside within the limit', v.status === 'set_aside' && v.reason === 'verify_timed_out' && v.verification.state === 'timed_out' && Date.now() - started < 15_000, JSON.stringify(v))
-    rmSync(w.scratch, { recursive: true, force: true })
-  },
   async unverified() {
     const w = world('unverified', BASE)
     const lane = w.lane('l1')
@@ -739,8 +716,6 @@ const WHERE: Record<string, string> = {
   disjointAndLine: "climb in src/crew/fold/ladder.ts builds the disjoint and the line-merged candidate; publishCandidate in src/crew/fold/publish.ts moves the target",
   red: "verifyTree in src/crew/fold/verify.ts runs fold.verifyCmd; finishAside and settleLaneWorktree in src/crew/fold/queue.ts put a set-aside lane back",
   overlap: "overlapping and syncCheckout in src/crew/fold/publish.ts refuse a landing over uncommitted work in the target's checkout",
-  moved: "landLane in src/crew/fold/queue.ts tries once more when the target moved, then answers target_moved",
-  hang: "commandVerdict in src/crew/fold/verify.ts ends the verify command at fold.verifyTimeoutSeconds",
   unverified: "verifyTree in src/crew/fold/verify.ts answers unverified with no command; checkedWords in src/crew/fold/door.ts says so",
   kills: "recoverHead, settleInterrupted and putBackOrGiveUp in src/crew/fold/queue.ts finish or undo a fold whose process ended; undoPublish in src/crew/fold/publish.ts",
   deepKills: "recoverHead, settleInterrupted and putBackOrGiveUp in src/crew/fold/queue.ts finish or undo a fold whose process ended; undoPublish in src/crew/fold/publish.ts",

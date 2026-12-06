@@ -11,12 +11,14 @@ delete process.env.MERCURY_HOME
 
 let failures = 0
 let checks = 0
+const windowOwnerFixHint =
+  'fix in src/models/roads/anthropic/anthropicLimits.ts (foldUtilizationFromEndpoint, getRawUtilization, resetLimitsForCredentialSwitch: the slot stamp on the folded record) or in quotaWindows in src/screen/cockpit-gauges/quota.ts (what a window reads under the active slot)'
 const verdictOwnerFixHint =
   'fix in src/models/roads/anthropic/anthropicLimits.ts (anthropicLimitVerdict, anthropicWindowObserved, resetLimitsForCredentialSwitch, extractQuotaStatusFromError) for the verdict and its account stamp, or in src/models/roads/providerUsability.ts (resolveProviderUsability, delegationDispatchBlocker) for the lane and refusal text'
-const check = (label: string, ok: boolean, detail = ''): void => {
+const check = (label: string, ok: boolean, detail = '', hint = verdictOwnerFixHint): void => {
   checks++
   if (!ok) failures++
-  console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${!ok ? ` — ${detail ? `${detail} | ` : ''}${verdictOwnerFixHint}` : ''}`)
+  console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${!ok ? ` — ${detail ? `${detail} | ` : ''}${hint}` : ''}`)
 }
 const section = (t: string): void => {
   console.log('\n' + '─'.repeat(76) + '\n' + t + '\n' + '─'.repeat(76))
@@ -128,6 +130,56 @@ limits.__setAnthropicOwnerResolverForTest(null)
 limits.resetLimitsForCredentialSwitch()
 mock.setMockRateLimitScenario('clear')
 delete process.env.MERCURY_MOCK_LIMITS
+
+section('§6 the window meters follow the slot that observed them: a flipped slot reads absence, the observing slot its own numbers')
+{
+  const { quotaWindows: windows } = await import('../../src/screen/cockpit-gauges/quota.ts')
+  const resetsAtIso = new Date(Date.now() + 3_600_000).toISOString()
+
+  {
+    limits.resetLimitsForCredentialSwitch()
+    limits.__setAnthropicOwnerResolverForTest(() => 'anthropic:oauth:slot-a')
+    check('a never-stamped record reads empty without tripping the gate', Object.keys(limits.getRawUtilization()).length === 0, '', windowOwnerFixHint)
+  }
+
+  {
+    limits.foldUtilizationFromEndpoint({
+      five_hour: { utilization: 41, resets_at: resetsAtIso },
+      seven_day: { utilization: 12, resets_at: resetsAtIso },
+    })
+    const w = windows()
+    check('slot A observes and slot A reads: both windows live', w.fiveHour.state === 'live' && w.sevenDay.state === 'live', '', windowOwnerFixHint)
+    check('…with the observed numbers', Math.round(w.fiveHour.usedPct ?? -1) === 41, '', windowOwnerFixHint)
+  }
+
+  {
+    limits.__setAnthropicOwnerResolverForTest(() => 'anthropic:oauth:slot-b')
+    const w = windows()
+    check(
+      'the flipped slot reads honest absence, never the departed numbers',
+      w.fiveHour.state === 'unavailable' && w.sevenDay.state === 'unavailable',
+      JSON.stringify(w),
+      windowOwnerFixHint,
+    )
+  }
+
+  {
+    limits.__setAnthropicOwnerResolverForTest(() => 'anthropic:oauth:slot-a')
+    const w = windows()
+    check('the observing slot returns and its record stands (attribution, never destruction)', w.fiveHour.state === 'live' && Math.round(w.fiveHour.usedPct ?? -1) === 41, '', windowOwnerFixHint)
+  }
+
+  {
+    limits.resetLimitsForCredentialSwitch()
+    const w = windows()
+    check('after the credential-switch reset the meters are empty', w.fiveHour.state === 'unavailable', '', windowOwnerFixHint)
+    limits.__setAnthropicOwnerResolverForTest(() => 'anthropic:oauth:slot-b')
+    limits.foldUtilizationFromEndpoint({ five_hour: { utilization: 7, resets_at: resetsAtIso }, seven_day: null })
+    check('…and the new slot re-stamps with its own observation', Math.round(windows().fiveHour.usedPct ?? -1) === 7, '', windowOwnerFixHint)
+  }
+  limits.__setAnthropicOwnerResolverForTest(null)
+  limits.resetLimitsForCredentialSwitch()
+}
 
 console.log(`\n ${checks} checks, ${failures} failures`)
 process.exit(failures === 0 ? 0 : 1)

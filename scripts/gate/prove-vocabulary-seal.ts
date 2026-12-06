@@ -299,7 +299,6 @@ const ALLOW: Array<[string, string, string]> = [
   ['scripts/identity/prove-unknown-command-answer.ts', 'daemon-word', 'names the slash word it proves unknown'],
   ['scripts/identity/prove-key-entry-one-home.ts', 'route-flags', 'names the flags it proves unknown to the registry'],
   ['scripts/gate/prove-vocabulary-seal.ts', '*', 'the seal itself: it spells the words it refuses in its rules and its self-tests'],
-  ['scripts/gate/prove-seal-in-gate.ts', '*', 'the gate proof plants retired words in a fixture tree to read the seal go red'],
 ]
 function allowed(path: string, rule: string): boolean {
   for (const [prefix, rules] of ALLOW) {

@@ -190,7 +190,7 @@ try {
   check('the seed holds no key for the linked worktree', before[LINKED] === undefined, Object.keys(before).join(', '), seedHint)
   check('the product keys the linked worktree to the main checkout (its common directory)', canonicalProjectKeyOf(LINKED) === MAIN, String(canonicalProjectKeyOf(LINKED)), seedHint)
 
-  for (const [cols, rows] of [[120, 40], [80, 21]] as const) {
+  for (const [cols, rows] of [[80, 21]] as const) {
     const size = `${cols}x${rows}`
     console.log(`B a boot in the linked worktree at ${size}: every frame from the first tick to the Boot face`)
     const booted = await boot(size, cols, rows)

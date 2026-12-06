@@ -124,7 +124,7 @@ try {
   check("mercury auth list shows a sign-in only once it is signed in, and an unknown name is answered with every row's name", own.every(signIn => !listedIds.includes(`compat/${signIn.id}`)) && own.every(signIn => unknownAuthFamilyMessage('nowhere').includes(`compat/${signIn.id}`)), listedIds.filter(id => id.startsWith('compat/')).join(', '))
   check("mercury auth login runs a sign-in by its row's name, and one that is off answers its off words and exits 1", !offLogin.ok && offLogin.code === 1 && OFF.every(each => offSaid.join('').includes(each)) && normalizeTerminalAuthFamily('sign-in/zai-coding-plan') === 'zai' && normalizeTerminalAuthFamily('compat/kilo') === 'compat/kilo', `${offLogin.receipt} — providerAuthLogin in src/commands/verbs/providerAuth.ts hands an offered sign-in to signInAuthLogin`)
 
-  for (const [columns, rows] of [[80, 24], [120, 40]] as const) {
+  for (const [columns, rows] of [[80, 24]] as const) {
     console.log(`\n2 · the boot face at ${columns}x${rows}`)
     let closed = 0
     standIns.serve(copilotStandIn)

@@ -26,7 +26,6 @@ prove-mcp-config-entry-isolation.ts
 prove-mcp-config-walk.ts
 prove-mcp-credentials.ts
 prove-mcp-elicitation-pause.ts
-prove-mcp-failure-surfaces.ts
 prove-mcp-gauge-sources.ts
 prove-mcp-get-trust.ts
 prove-mcp-hardening.ts

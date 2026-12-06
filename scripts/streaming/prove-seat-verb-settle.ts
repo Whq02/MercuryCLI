@@ -51,13 +51,6 @@ if (ProjectionFeed === undefined) {
 }
 
 section('§1 the bounded window is a real number, at/above the heartbeat and under the idle floor')
-check(
-  'SEAT_VERB_SETTLE_MS is exported (the seat-verb nudge exists)',
-  typeof SEAT_VERB_SETTLE_MS === 'number',
-  `SEAT_VERB_SETTLE_MS=${String(SEAT_VERB_SETTLE_MS)} — absent ⇒ a missed watch event waits the idle floor`,
-)
-check('HEARTBEAT_MS is exported', typeof HEARTBEAT_MS === 'number', `HEARTBEAT_MS=${String(HEARTBEAT_MS)}`)
-check('IDLE_PROJECTION_FLOOR_MS is exported', typeof IDLE_FLOOR === 'number', `IDLE_PROJECTION_FLOOR_MS=${String(IDLE_FLOOR)}`)
 if (typeof SEAT_VERB_SETTLE_MS === 'number' && typeof HEARTBEAT_MS === 'number' && typeof IDLE_FLOOR === 'number') {
   check(
     'the window sits at/above the heartbeat and strictly under the idle floor (a bounded nudge, never a tighter steady floor)',

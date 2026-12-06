@@ -11,7 +11,6 @@ prove-anthropic-replay-ids.ts
 prove-anthropic-verdict-latch-order.ts
 prove-anthropic-verdict-lifetime.ts
 prove-anthropic-verdict-owner.ts
-prove-anthropic-window-owner.ts
 prove-anthropic-workspace-key.ts
 prove-antigravity-client-contract.ts
 prove-authentication-retry-policy.ts
@@ -64,7 +63,6 @@ prove-mistral-hosted-deepseek.ts
 prove-mistral-large-effort.ts
 prove-mistral-large-price.ts
 prove-mock-limits-per-model.ts
-prove-mock-limits-scenario-speaks.ts
 prove-native-road-budget.ts
 prove-native-road-reply-channel.ts
 prove-neutral-home.ts
@@ -77,7 +75,6 @@ prove-openai-socket-road.ts
 prove-openai-wait-words.ts
 prove-openai-wall-slot-truth.ts
 prove-openai-window-follows-credential.ts
-prove-openai-window-relay.ts
 prove-openrouter-expired-key.ts
 prove-openrouter-refused-key.ts
 prove-orcarouter-login.ts

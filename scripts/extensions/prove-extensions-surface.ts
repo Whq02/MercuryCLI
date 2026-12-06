@@ -660,6 +660,9 @@ for (const [cols, rows] of [
   })
 }
 
+const WIDE_KEPT = ['installed-seven-states-120x40', 'card-plain-120x40']
+drives.splice(0, drives.length, ...drives.filter(drive => drive.cols !== 120 || WIDE_KEPT.includes(drive.id)))
+
 for (const anchor of ['installed-seven-states', 'card-plain'] as const) {
   const base = drives.find(d => d.id === `${anchor}-120x40`)!
   drives.push({ ...base, id: `${anchor}-120x40-dark`, theme: 'dark' })

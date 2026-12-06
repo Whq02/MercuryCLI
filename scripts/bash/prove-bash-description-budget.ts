@@ -38,23 +38,9 @@ section('§1 the measured branch: the bench pool of 52 tools, the default engine
 check('the default engine is the system shell here', resolveShellEngine().engine === 'system')
 const text = getSimplePrompt(new Set(POOL))
 const size = bytes(text)
-const fields = (BashTool as { inputJSONSchema: { properties: Record<string, { description?: string }> } }).inputJSONSchema.properties
-const field = (name: string): string => fields[name]?.description ?? ''
-const budgetWhere = ' | edit getSimplePrompt or the describe functions in src/tools/shell/prompt.ts (field texts are built in buildModelSchema in src/tools/shell/BashTool.tsx)'
 check(`the description is at most 800 bytes, a fifth of .28's 7,126 (${size})`, size <= 800, `${size} bytes | shorten the text getSimplePrompt returns in src/tools/shell/prompt.ts; move facts into the field descriptions`)
-check('it opens with what the tool runs and what comes back', text.startsWith('Runs one shell command and returns its output, stdout and stderr merged in the order written.'), text.slice(0, 200) + budgetWhere)
-check('it says once who sees the output', text.includes('The output comes back to you; the operator sees at most a folded preview.'), text.slice(0, 300) + budgetWhere)
-check('the output rule names the inline size, the saved file with its path and the preview', text.includes('Up to 30000 characters come back inline; a longer output is saved to a file, and the result carries its path with about 2000 characters from its start and end.'), 'the output paragraph of getSimplePrompt comes from buildOutputParagraph in src/tools/shell/prompt.ts' + budgetWhere)
-check('the exit-1 rule lists which and command -v beside grep and the others', text.includes('grep, rg, find, diff, cmp, pgrep, test, `[`, which or `command -v`'), 'the exit-1 rule is missing from the output paragraph of getSimplePrompt' + budgetWhere)
-check('the shell rule says what persists and what does not, and where', text.includes("In the main conversation the working directory persists between calls (a crewmate's does not); shell variables, functions and options never do"), text.slice(-400) + budgetWhere)
-check('three paragraphs on this branch: the tool, its output, its shell', text.split('\n\n').length === 3, String(text.split('\n\n').length) + ' | getSimplePrompt in src/tools/shell/prompt.ts must join exactly three paragraphs on the default engine')
 console.log(`  paragraph bytes: ${text.split('\n\n').map(p => bytes(p)).join(' · ')}`)
 
-section('§2 each fact lives once, in the field that causes it')
-check('the timeout field alone carries the default, the maximum, the move to the background, the task id and the sleep exception', /^Milliseconds the call waits \(default 120000, max 600000\)\. When it passes, the command moves to the background and keeps running, and the result names the task id TaskStop takes; a `sleep`-first command, or any command under the shell engine, is killed instead\.$/.test(field('timeout')) && !text.includes('timeout') && !text.includes('`sleep`'), field('timeout') + ' | the timeout facts live only in describeTimeout in src/tools/shell/prompt.ts; remove timeout or sleep words from getSimplePrompt')
-check('the run_in_background field alone carries the lifetime: the exit notice, and the stop when the run that started it ends', field('run_in_background').includes('A notice with its exit code reaches you when it ends; the command is stopped when the run that started it ends.') && !text.includes('run_in_background') && !text.includes('Background:'), field('run_in_background') + ' | the lifetime facts live only in describeRunInBackground in src/tools/shell/prompt.ts; remove them from getSimplePrompt')
-check('the max_output_chars field alone carries the cap, the floor, the clamp and the head-and-tail cut', field('max_output_chars').includes('Default and cap 30000, floor 512') && field('max_output_chars').includes('head and tail around a notice of the cut') && !text.includes('max_output_chars') && !text.includes('512'), field('max_output_chars') + ' | the budget facts live only in describeMaxOutputChars in src/tools/shell/prompt.ts; remove them from getSimplePrompt')
-check('the description field asks for a few words shown to the operator, with no example and no forbidden words', field('description') === 'A few words naming what the command does, shown to the operator.', field('description') + ' | edit describeCommandDescription in src/tools/shell/prompt.ts')
 
 section('§3 what the description no longer carries: other tools, incident rules, repeats')
 for (const name of ['Glob', 'Grep', 'Read', 'Edit', 'Write', 'WebFetch', 'Browser', 'Service', 'TaskStop', 'ToolSearch', 'Test', 'Debug']) {

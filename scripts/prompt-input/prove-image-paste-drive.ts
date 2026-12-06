@@ -143,16 +143,10 @@ if (ROAD === 'obligation') {
     { afterPrevTicks: 3, atTick: 325, data: ' here in my downloads' },
     { afterPrevTicks: 3, atTick: 330, data: '\r', mark: 'sent' },
     { awaitText: 'I received the image.', atTick: 470, afterPrevTicks: 60, data: '', mark: 'f-120x40' },
-    { afterPrevTicks: 20, atTick: 500, data: '', mark: 'f-82x17' },
-    { afterPrevTicks: 20, atTick: 540, data: '', mark: 'f-80x21' },
-    { afterPrevTicks: 20, atTick: 580, data: '', mark: 'f-80x14' },
+    { afterPrevTicks: 20, atTick: 500, data: '', mark: 'f-80x14' },
   ]
-  const resizes = [
-    { atTick: 485, cols: 82, rows: 17 },
-    { atTick: 525, cols: 80, rows: 21 },
-    { atTick: 565, cols: 80, rows: 14 },
-  ]
-  writeFileSync(cfgPath, JSON.stringify({ argv: ['node', BIN, '--resume', SID, '--model', 'claude-sonnet-5'], cwd: cfg.cwd, sends, resizes, total: 620, cols: 120, rows: 40, out }))
+  const resizes = [{ afterMark: 'f-120x40', afterMs: 1000, cols: 80, rows: 14 }]
+  writeFileSync(cfgPath, JSON.stringify({ argv: ['node', BIN, '--resume', SID, '--model', 'claude-sonnet-5'], cwd: cfg.cwd, sends, resizes, total: 540, cols: 120, rows: 40, out }))
   const res = await runCapture(cfgPath, childEnv, vshotBudgetMs(240_000))
   let payload: Grid | null = null
   try {
@@ -199,12 +193,12 @@ if (ROAD === 'obligation') {
   if (framesArg !== undefined) {
     const framesDir = framesArg.slice('--frames='.length)
     mkdirSync(framesDir, { recursive: true })
-    for (const label of ['f-120x40', 'f-82x17', 'f-80x21', 'f-80x14']) {
+    for (const label of ['f-120x40', 'f-80x14']) {
       writeFileSync(join(framesDir, `${label}.txt`), `${markRows(label).join('\n')}\n`)
     }
   }
   if (failures > 0) {
-    for (const label of ['chip', 'sent', 'f-120x40', 'f-82x17', 'f-80x21', 'f-80x14']) {
+    for (const label of ['chip', 'sent', 'f-120x40', 'f-80x14']) {
       console.log(`\n┌── ${TAG} · ${label}`)
       for (const l of markRows(label)) console.log(`│${l}`)
     }

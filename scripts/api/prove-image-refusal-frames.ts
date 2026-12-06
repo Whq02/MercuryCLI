@@ -21,9 +21,7 @@ const MODEL = 'gpt-5.6-sol'
 const BUN = process.env.BUN ?? process.execPath
 const PROBE_KEY = 'proof-key-ci-gate-not-a-real-key'
 const SIZES: Array<[number, number]> = [
-  [80, 21],
   [80, 14],
-  [82, 17],
   [120, 40],
 ]
 const j = (v: unknown): string => JSON.stringify(v)

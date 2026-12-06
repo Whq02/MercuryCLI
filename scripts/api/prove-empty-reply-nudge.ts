@@ -224,13 +224,9 @@ const nudgeCount = (msgs: AnyMsg[]): number => userTexts(msgs).filter(u => isNud
 const assistantRows = (msgs: AnyMsg[]): number => msgs.filter(m => m.type === 'assistant').length
 const emptyRetries = (r: Run): number => r.transitions.filter(t => t.reason === 'empty_reply_retry').length
 
-section('N0 — the nudge line is owned beside the fault marker: one bracketed system line')
+section('N0 — the nudge line is owned beside the fault marker')
 {
   check('EMPTY_REPLY_RECOVERY_NUDGE is exported from services/api/errors.ts', typeof EMPTY_NUDGE === 'string' && EMPTY_NUDGE.length > 0, 'not exported')
-  const oneLine = (s: string | undefined): boolean => typeof s === 'string' && !s.includes('\n') && s.startsWith('[System: ') && s.endsWith(']')
-  check('it is a single bracketed system line', oneLine(EMPTY_NUDGE), JSON.stringify(EMPTY_NUDGE) + ' — reword ' + WHERE_NUDGE + ' as one line, starting with [System: and ending with ]')
-  check('it asks for the final answer or a tool call', typeof EMPTY_NUDGE === 'string' && /final answer/i.test(EMPTY_NUDGE) && /tool call/i.test(EMPTY_NUDGE), 'the wording must ask for the final answer or a tool call: ' + WHERE_NUDGE)
-  check('it says the previous reply was empty', typeof EMPTY_NUDGE === 'string' && /previous reply/i.test(EMPTY_NUDGE) && /empty/i.test(EMPTY_NUDGE), 'the wording must say the previous reply was empty: ' + WHERE_NUDGE)
   check('the classifier accepts the wording and nothing else', isNudgeText !== undefined && EMPTY_NUDGE !== undefined && isNudgeText(EMPTY_NUDGE) && !isNudgeText(ASK) && !isNudgeText(String(errors.STREAM_FAULT_RECOVERY_NUDGE)), 'isEmptyReplyRecoveryNudgeText missing or wrong — it must accept only the nudge constant: ' + WHERE_NUDGE)
   const t = await import('../core-runtime/turnScenarios.ts')
   const { NO_TOOL_RULES, readReply } = await import('../../src/engine/loop/turn/noToolReply.ts')

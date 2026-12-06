@@ -411,14 +411,28 @@ section('S13 the names are checked by the tool, and a wrong one is answered in o
   check('[G2] the manual carries the names and their shapes', manual.includes('Its emulation, kept by the page until reset with sizes as given, takes device (a name from devices), userAgent, mobile, touch, landscape, timezone, locale, cpuSlowdown, network (slow3g, fast3g, slow4g, fast4g or {download, upload, latency} in bytes/s and ms), offline, geolocation {latitude, longitude, accuracy}, colorScheme (dark, light, no-preference), reducedMotion, headers (every request, including other origins), credentials {username, password or secret (a registered name)}, reset; devices lists the names.'), manual)
 }
 
+const crewmate = { agentId: 'emulation-crewmate' }
 section('S14 a crewmate has every operation the lead has')
 {
-  const crewmate = { agentId: 'emulation-crewmate' }
   await run({ op: 'open', url: `${A.origin}/env` }, crewmate)
   const applied = await emulate({ device: 'Pixel 5', timezone: 'Asia/Tokyo' }, {}, crewmate)
   const theirs = await facts(crewmate)
   const mine = await run({ op: 'open', url: `${A.origin}/env` })
   check('[M13] a crewmate emulates as the lead does', applied.outcome === 'succeeded' && theirs.inner[0] === 393 && theirs.timeZone === 'Asia/Tokyo' && /Pixel 5/.test(theirs.userAgent), applied.result)
   check('[M11] and its emulation is its page’s alone: the lead’s page is the baseline', mine.outcome === 'succeeded' && (await facts()).inner[0] === 1280 && (await facts()).timeZone === baseline.timeZone)
-  await finish('prove-browser-emulation', [lead, crewmate])
 }
+
+section('S15 a pre-cancelled emulation changes nothing and releases its waiter')
+{
+  const cancelFixture = await serve(27289, (_req, res) => { res.end('<title>cancel</title>') })
+  await run({ op: 'open', url: cancelFixture.origin })
+  const before = await pageOf().evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone)
+  const abortController = new AbortController()
+  abortController.abort()
+  const answer = await run({ op: 'viewport', emulation: { timezone: 'Asia/Tokyo', headers: { 'x-cancelled': 'yes' } } }, { abortController })
+  check('a pre-cancelled emulation answers with the existing interruption sentence', answer.outcome === 'failed' && answer.result.startsWith('viewport interrupted'), answer.result)
+  check('the cancelled call did not change the page or its reported environment', (await pageOf().evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone)) === before && !(await run({ op: 'info' })).result.includes('emulation:'))
+  check('the cancelled call releases its waiter immediately', answer.ms < 1000, String(answer.ms))
+}
+
+await finish('prove-browser-emulation', [lead, crewmate])

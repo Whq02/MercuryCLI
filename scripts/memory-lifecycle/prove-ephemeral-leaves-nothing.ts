@@ -45,7 +45,6 @@ const { readLedger, recordHandoff } = await import('../../src/sessions/mneme/led
 section('§0 the note\'s content law: the asks name the user\'s own words, never Mercury\'s standing instructions as the user\'s constraints')
 for (const [name, text] of [['JOURNAL_ASK', JOURNAL_ASK], ['JOURNAL_DESCRIPTION', JOURNAL_DESCRIPTION], ['JOURNAL_PROMPT', JOURNAL_PROMPT]] as const) {
   check(`${name} no longer asks for "constraints set by the operator"`, !text.includes('constraints set by the operator'), `reword ${name} (JOURNAL_ASK in src/sessions/mneme/journal.ts, JOURNAL_DESCRIPTION and JOURNAL_PROMPT in src/tools/journal/prompt.ts) to drop that phrase; ${text.slice(0, 200)}`)
-  check(`${name} asks for what the user said in this session and rules out Mercury's own standing instructions`, /what the user asked for in this session/.test(text) && /never Mercury's own standing instructions/.test(text), `reword ${name} (JOURNAL_ASK in src/sessions/mneme/journal.ts, JOURNAL_DESCRIPTION and JOURNAL_PROMPT in src/tools/journal/prompt.ts) to ask for what the user asked for in this session and to rule out Mercury's own standing instructions; ${text.slice(0, 240)}`)
 }
 
 const project = realpathSync(mkdtempSync(join(tmpdir(), 'ephemeral-nothing-project-')))

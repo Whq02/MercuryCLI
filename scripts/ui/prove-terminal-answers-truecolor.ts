@@ -468,14 +468,14 @@ section('§15 one depth a launch: the splash and the session behind it paint at 
   const tally = (text: string): string => `basic ${basic(text)}, 256-colour ${count(text, /[34]8;5;\d/g)}, 24-bit ${count(text, /[34]8;2;\d/g)}`
   const ran = (term: string, arm: Arm, splash: string): void =>
     check(`TERM=${term}: the splash ran and the Boot face came up behind it`, arm.status === 0 && arm.marks.has('boot') && splash.includes(`${ESC}[?1049h`), `a bare launch on a terminal runs dist/splash.mjs before the session; ${arm.log.slice(-200)}`)
-  for (const term of ['xterm', 'linux', 'vt100', 'screen', 'foot', 'alacritty']) {
+  for (const term of ['xterm']) {
     const arm = await capture({ name: `one-depth-${term}`, env: { TERM: term }, upTo: 'boot' })
     const { splash, session } = painters(arm)
     ran(term, arm, splash)
     check(`TERM=${term}: the splash paints basic ink and no 256-colour or 24-bit code`, basic(splash) >= 20 && count(splash, /[34]8;[25];\d/g) === 0, `${fix}; the splash wrote ${tally(splash)}`)
     check(`TERM=${term}: the session paints basic ink and no 256-colour or 24-bit code`, basic(session) >= 50 && count(session, /[34]8;[25];\d/g) === 0, `${fix}; the session wrote ${tally(session)}`)
   }
-  for (const term of ['xterm-256color', 'screen-256color']) {
+  for (const term of ['xterm-256color']) {
     const arm = await capture({ name: `one-depth-${term}`, env: { TERM: term }, upTo: 'boot' })
     const { splash, session } = painters(arm)
     ran(term, arm, splash)

@@ -496,6 +496,7 @@ try {
         after(55, 'stuck'),
         after(40, 'end'),
       ],
+      readyText: 'HDR-STUCK-DONE',
       total: 1100,
     },
     driveEnv(home, fixture.base),

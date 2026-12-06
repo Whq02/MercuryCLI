@@ -164,6 +164,11 @@ const required = ['build.ts', 'package.json', 'bun.lock', 'bunfig.toml', 'tsconf
 for (const path of new Set(required)) {
   check(`.dockerignore re-includes ${path}`, included.includes(path))
 }
+const builderImports = [...readFileSync(join(ROOT, 'build.ts'), 'utf8').matchAll(/['"]\.\/(scripts\/[^'"]+)['"]/g)].map(m => m[1]!)
+check('build.ts imports at least one file under scripts/', builderImports.length > 0)
+for (const file of new Set(builderImports)) {
+  check(`.dockerignore re-includes ${file}, which build.ts imports`, included.some(path => file === path || file.startsWith(`${path}/`)))
+}
 const outside = patchFiles.filter(file => !included.some(path => file === path || file.startsWith(`${path}/`)))
 check('.dockerignore re-includes every patch the manifest names', outside.length === 0, outside.join(', '))
 for (const never of ['.git', 'node_modules', 'dist', 'bench', '.mercury', 'vendor/node', 'vendor/brush', 'vendor/pyright', 'vendor/debugpy', 'vendor/js-debug', 'vendor/grammars', 'release-out', 'ci-gate-out']) {

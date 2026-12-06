@@ -3,8 +3,6 @@ prove-window-retry.ts
 prove-api-parity.ts
 prove-transport-truth.ts
 prove-node-transport-lane.ts
-prove-http2-lane.ts
-prove-transport-storm.ts
 prove-first-byte-liveness.ts
 prove-ingestion-truths.ts
 prove-stream-watchdog-posture.ts

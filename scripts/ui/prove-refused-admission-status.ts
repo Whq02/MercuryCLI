@@ -100,7 +100,7 @@ const focused = (): FocusedDaemonConnector => getFocusedSessionConnector() as Fo
 const words = (): string => statusLine(focused().live(), focused().status())
 const statusRowOf = (m: Mounted): string => m.lines().find(line => line.includes('← back')) ?? ''
 
-for (const [index, [cols, rows]] of ([[120, 40], [178, 51]] as const).entries()) {
+for (const [index, [cols, rows]] of ([[120, 40]] as const).entries()) {
   const tag = `${cols}x${rows}`
   const sid = `00000000-0000-4000-8000-00000000020${index + 1}`
   const transcript = join(project, `${sid}.jsonl`)

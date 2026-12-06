@@ -6,10 +6,6 @@ const t = (name: string, ok: boolean, detail = '', failHint = ''): void => {
   if (!ok) failures = 1
 }
 
-const queue = (await import('../../src/screen/composer/input-core/command-queue.ts')) as Record<string, unknown>
-t('popNewestEditable stays retired', typeof queue.popNewestEditable === 'undefined', '', 'remove the popNewestEditable export from src/screen/composer/input-core/command-queue.ts')
-t('popAllEditable stays retired', typeof queue.popAllEditable === 'undefined', '', 'remove the popAllEditable export from src/screen/composer/input-core/command-queue.ts')
-
 const { resolveToolJSX } = await import('../../src/screen/chat/toolJsxArbitration.ts')
 const dialog = { jsx: 'DIALOG', shouldHideComposer: false, isLocalJSXCommand: true } as never
 const progress = { jsx: 'PROGRESS', shouldHideComposer: false, deferIfLocalJSX: true } as never

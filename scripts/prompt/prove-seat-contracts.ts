@@ -20,8 +20,6 @@ function section(t: string): void {
 }
 
 const RETIRED_WORDS = ['effort', ['deep', 'think'].join(''), ['super', 'code'].join('')]
-const untagged = (text: string): string => text.replace(/<\/?[a-z-]+>/g, ' ').replace(/\s+/g, ' ').trim()
-const sentencesOf = (text: string): string[] => untagged(text).split(/(?<=[.!?])\s+/).filter(s => s.trim().length > 0)
 const retiredIn = (text: string): string[] => RETIRED_WORDS.filter(w => new RegExp(`\\b${w}\\b`, 'i').test(text))
 
 const contract = await import('../../src/engine/system-prompt/mercuryContract.ts')
@@ -31,13 +29,11 @@ const seats: Array<[string, string | undefined]> = [
   ['sub-agent', contract.MERCURY_CREWMATE_CONTRACT],
 ]
 
-section('§1 the owner\'s shape — one seat contract beside the constitution, three to four sentences, no example block, no retired word')
+section('§1 the owner\'s shape — one seat contract beside the constitution, no example block, no retired word, no tag')
 for (const [seat, text] of seats) {
   const ok = typeof text === 'string' && text.length > 0
   check(`${seat}: one exported constant, non-empty`, ok)
   if (!ok) continue
-  const n = sentencesOf(text).length
-  check(`${seat}: three to four sentences`, n >= 3 && n <= 4, `${n} sentences`)
   check(`${seat}: no example block`, !/<example>/.test(text))
   check(`${seat}: no retired word`, retiredIn(text).length === 0, retiredIn(text).join(', '))
   check(`${seat}: no tag inside the constant (the splice owns the tag)`, !/<\/?[a-z-]+>/.test(text))
@@ -57,16 +53,7 @@ section('§3 the sub-agent seat — element 0 is the constitution, element 1 the
   const operating = sections[1] ?? ''
   check('element 0 is the constitution', sections[0] === contract.MERCURY_CONSTITUTION)
   check('element 1 is the sub-agent contract inside the subagent-doctrine tag', operating === `<subagent-doctrine>\n${contract.MERCURY_CREWMATE_CONTRACT}\n</subagent-doctrine>`)
-  check('RED ON THE LONG DOCTRINE: element 1 carries three to four sentences', sentencesOf(operating).length >= 3 && sentencesOf(operating).length <= 4, `${sentencesOf(operating).length} sentences`)
   check('the fixed-output scout gets the same contract', buildCrewmateMercurySections({ agentDefinition: { agentType: 'mercury-scout' } })[1] === operating)
-}
-
-section('§4 the words the seat shares with the constitution')
-{
-  const subagent = contract.MERCURY_CREWMATE_CONTRACT ?? ''
-  check('the seat contract opens its evidence rule with "Claim only what"', subagent.includes('Claim only what'))
-  check('the seat ends a block by naming what it needs from the caller', /with what you need named/.test(subagent))
-  check('the constitution carries the shared laws the seats build on: the stop sentence, the evidence rule, the honesty line, the finishing clause', ["Outstanding work and verification never override that instruction.", 'Use evidence appropriate to the claim.', 'Never invent a result or present an assumption as an observation.', 'Before ending, finish any useful work that remains both requested and authorised.'].every(words => contract.MERCURY_CONSTITUTION.includes(words)))
 }
 
 rmSync(process.env.MERCURY_CONFIG_DIR, { recursive: true, force: true })

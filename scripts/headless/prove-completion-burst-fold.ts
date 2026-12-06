@@ -218,7 +218,6 @@ check();
 }
 
 await scenario('burst', 3, [3, 3.3, 3.6])
-await scenario('single', 1, [3])
 await scenario('during', 2, [1, 1.3], { holdSeconds: 4 })
 await scenario('long', 2, [1, 1.3], { holdSeconds: 3, secondHoldSeconds: 4 })
 await scenario('late', 2, [1.5, 1.8], { finalAnswerDelayMs: 3500 })

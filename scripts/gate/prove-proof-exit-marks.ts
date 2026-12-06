@@ -129,7 +129,7 @@ try {
     copiedRunners.set(name, runner)
     const text = readFileSync(join(root, 'scripts', name, 'run-all.sh'), 'utf8')
     writeFileSync(runner, text)
-    const list = listOf(name)
+    const list = [...listOf(name), ...files.filter(file => file.startsWith('journey-'))]
     if (list.length > 0) writeFileSync(join(dir, 'members.txt'), `${list.join('\n')}\n`)
     for (const file of [...files, ...list.map(fileOf)]) writeFileSync(join(dir, file), fixture)
     const count = promisedMarks(text, ['run-all.sh', ...files]) + list.length
@@ -177,7 +177,7 @@ try {
   const refusedApi = spawnSync('bash', [copiedRunners.get('api')!], { cwd: estate, env: { ...env(0), MERCURY_MODEL: 'foreign-fixture' }, encoding: 'utf8', timeout: RUNNER_BOUND_MS })
   check('the API runner refuses foreign environment before any command executes', refusedApi.status === 78 && marks(refusedApi.stdout).length === 0 && !refusedApi.stdout.includes('diagnostic wording'))
   const attentionRed = spawnSync('bash', [copiedRunners.get('attention')!], { cwd: estate, env: { ...env(3), TMPDIR: scratch }, encoding: 'utf8', timeout: RUNNER_BOUND_MS })
-  const journey = listOf('attention').map(fileOf).find(row => row.startsWith('journey-')) ?? 'no journey in the list'
+  const journey = 'journey-fixture.ts'
   check('a machine-gated journey that exits non-zero is red with its actual code in the mark and no skip wording', attentionRed.status === 1 && marks(attentionRed.stdout).some(row => row.path.endsWith(`/${journey}`) && row.code === 3) && !/SKIP/.test(attentionRed.stdout))
   writeFileSync(stub, '#!/bin/sh\ncase "$*" in *journey-*) printf "  [SKIP] journey-fixture: this machine lacks the install the journey drives\\n"; exit 0;; esac\nprintf "FAIL  diagnostic wording is not the result\\n"\nexit "$PROOF_FIXTURE_RC"\n')
   const attentionSkip = spawnSync('bash', [copiedRunners.get('attention')!], { cwd: estate, env: { ...env(0), TMPDIR: scratch }, encoding: 'utf8', timeout: RUNNER_BOUND_MS })

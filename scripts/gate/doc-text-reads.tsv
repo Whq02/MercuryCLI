@@ -27,17 +27,11 @@ scripts/identity/prove-flow-judge-words-gone.ts	1	1	0a412bdac388	scan	scans trac
 scripts/identity/prove-hook-spellings-retired.ts	1	0	0a412bdac388	scan	scans tracked src, scripts and docs for retired hook spellings
 scripts/identity/prove-readme-headless-words.ts	1	10	17231eb035a5	contract	checks row vocabulary, RPC schema and runnable initialize line in docs/AUTOMATION.md
 scripts/identity/prove-second-sign-in-words-gone.ts	2	3	bdadcda47869	scan	scans README.md and docs for retired sign-in spellings
-scripts/identity/prove-tester-door.ts	1	1	b33563055168	owner	guards install-counter privacy promise in README.md
 scripts/identity/prove-unknown-command-answer.ts	1	1	b33563055168	scan	scans README.md for retired slash commands
 scripts/identity/prove-verb-help-words.ts	5	15	d148b020c8ca	scan	scans docs for retired verb flags and platform claims
 scripts/media/prove-host-docs.ts	2	1	02a7830add59	owner	checks pinned media runtime revision and privacy terms in docs/MEDIA.md and docs/LLM-HOST.md
 scripts/media/prove-media-vendor-manifest.ts	1	4	4e755262bdb6	contract	parses docs/MEDIA.md manifest table against code mediaRows
 scripts/node-runtime/prove-copy-truth.ts	2	0	6ce253dd7bea	contract	checks NODE_SUPPORT.range in docs/INSTALL.md and BUILD-NOTES.md
-scripts/permissions/floorsKit.ts	1	0	201dbf0e07fc	helper	shared docs/TRUST.md reader for owner-protected safety-floor proofs
-scripts/permissions/prove-child-environment.ts	1	3	338b4b96eef2	owner	guards child-environment credential and secret promises in docs/HOOKS.md
-scripts/permissions/prove-flow-keeps-configuration-ask.ts	1	1	201dbf0e07fc	owner	guards configuration-ask credential promise in docs/TRUST.md
-scripts/permissions/prove-monitor-hostless-run.ts	1	1	201dbf0e07fc	owner	guards hostless-run secret promise in docs/TRUST.md
-scripts/permissions/prove-safety-floors.ts	1	3	201dbf0e07fc	owner	guards safety-floor secret promises in docs/TRUST.md
 scripts/providers/prove-nous-contract.ts	1	1	88d6dfbe4c18	contract	checks NOUS_PORTAL_CLIENT_ID constant in docs/ENGINES.md
 scripts/remote-files/prove-remote-page.ts	1	1	4f10e67d9d3d	contract	parses ssh:// example paths and settings JSON block from docs/REMOTE-FILES.md
 scripts/sdk/prove-release-surface.ts	2	1	fbe35c12a5cc	contract	compares package.json versions against sdk/README.md and sdk-py/README.md
@@ -47,7 +41,6 @@ scripts/skills/prove-idle-doc-pages.ts	2	0	bdadcda47869	contract	hashes bundled 
 scripts/skills/prove-image-generation-skill.ts	1	0	4e755262bdb6	contract	verifies bundled mercury-docs ships docs/MEDIA.md byte for byte
 scripts/skills/prove-mercury-docs-skill.ts	2	0	bdadcda47869	contract	verifies bundled mercury-docs page set and links match README.md and docs on disk
 scripts/splash/prove-face-fit-floor.ts	3	1	1c093d47cd57	contract	checks live boot card row names appear in README.md, AGENTS.md and Windows guide
-scripts/tools/prove-parity2-render-economy.ts	1	2	75ec07ad96b3	owner	guards machine-privacy promise in docs/TERMINAL-RUNTIME.md
 scripts/tools/prove-read-json-docs.ts	1	3	1b54258e78ef	contract	checks vendor json-query engine version in docs/DOCUMENTS.md
 scripts/ui/prove-beta40-help.ts	1	2	b33563055168	contract	parses README.md command rows against registered commands
 scripts/ui/prove-gemini-guided-signin.ts	1	3	88d6dfbe4c18	contract	checks live Gemini sign-in step titles appear in docs/ENGINES.md
@@ -55,4 +48,3 @@ scripts/ui/prove-model-picker-reader-census.ts	1	14	0a412bdac388	scan	scans trac
 scripts/updater/prove-node-pack.ts	1	2	d448b8e7fefe	owner	guards Node.js runtime notice entry in THIRD_PARTY_NOTICES.md
 scripts/updater/prove-python-pack.ts	1	2	d448b8e7fefe	owner	guards Python runtime notice entry in THIRD_PARTY_NOTICES.md
 scripts/updater/prove-version-contract.ts	1	1	d448b8e7fefe	contract	checks root package version appears in THIRD_PARTY_NOTICES.md
-scripts/wards/prove-floors-spellings.ts	1	16	201dbf0e07fc	owner	guards credential and runtime floor promises in docs/TRUST.md

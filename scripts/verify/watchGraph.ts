@@ -4,6 +4,7 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 
 import { dirname, isAbsolute, join, posix, relative, resolve } from 'node:path'
 import ts from 'typescript'
 import { calleeName, declarationOf, parseSource, slash, stringText, unwrap } from '../gate/sourceCensus.ts'
+import { BUNDLE_ENTRIES } from '../build/bundleEntries.ts'
 import { runnerLaunches } from '../lib/runnerLaunches.ts'
 import { factsOf, srcOf } from '../lib/sourceTextReads.ts'
 
@@ -532,7 +533,8 @@ function readWatchGraph(root: string, tracked: string[], named: Map<string, stri
   let edges = 0
   for (const facts of memo.values()) edges += facts.edges.length
   const targets = (rel: string): string[] => factsAt(rel).edges.map(e => e.to)
-  return { suites, targets, unread: unread.sort(), edges, files: { src: parsed.filter(f => f.startsWith('src/')).length, other: parsed.filter(f => !f.startsWith('src/')).length } }
+  const names = (rel: string): string[] => [...factsAt(rel).names, ...(named.get(rel) ?? [])].filter(name => tree.files.has(name))
+  return { suites, targets, names, unread: unread.sort(), edges, files: { src: parsed.filter(f => f.startsWith('src/')).length, other: parsed.filter(f => !f.startsWith('src/')).length } }
 }
 
 function walkedFiles(root: string): string[] {
@@ -580,20 +582,24 @@ function treeDigest(root: string): string | null {
   return hash.digest('hex')
 }
 
-function keptWatch(store: string, tree: string): Record<string, string[]> | null {
+type ComputedRead = { watch: Record<string, string[]>; unread: string[]; deep: Record<string, string[]>; built: string[] }
+
+function keptRead(store: string, tree: string): ComputedRead | null {
   try {
-    const kept = JSON.parse(readFileSync(store, 'utf8')) as { tree?: string; watch?: Record<string, string[]> }
-    return kept.tree === tree && kept.watch !== undefined ? kept.watch : null
+    const kept = JSON.parse(readFileSync(store, 'utf8')) as { tree?: string; watch?: Record<string, string[]>; unread?: string[]; deep?: Record<string, string[]>; built?: string[] }
+    return kept.tree === tree && kept.watch !== undefined && Array.isArray(kept.unread) && kept.deep !== undefined && Array.isArray(kept.built)
+      ? { watch: kept.watch, unread: kept.unread, deep: kept.deep, built: kept.built }
+      : null
   } catch {
     return null
   }
 }
 
-function keepWatch(store: string, tree: string, watch: Record<string, string[]>): void {
+function keepRead(store: string, tree: string, read: ComputedRead): void {
   try {
     mkdirSync(dirname(store), { recursive: true })
     const draft = `${store}.${process.pid}`
-    writeFileSync(draft, JSON.stringify({ tree, watch }))
+    writeFileSync(draft, JSON.stringify({ tree, ...read }))
     renameSync(draft, store)
   } catch {
     return
@@ -744,21 +750,52 @@ export function proofsReaching(root: string, changed: string[]) {
   return { suites, reached, unread: unread.filter(row => !gone.some(f => row.startsWith(`${f}: `))).sort() }
 }
 
-export function computedWatch(root: string): Record<string, string[]> {
+function computedRead(root: string): ComputedRead {
   const tree = treeDigest(root)
   const store = join(root, STORE)
-  const kept = tree === null ? null : keptWatch(store, tree)
+  const kept = tree === null ? null : keptRead(store, tree)
   if (kept !== null) return kept
   const watch: Record<string, string[]> = {}
-  const suites = watchGraphOf(root).suites
+  const deep: Record<string, string[]> = {}
+  const graph = watchGraphOf(root)
   const shared = new Map<string, Set<string>>()
-  for (const s of suites) {
-    watch[s.suite] = [...s.deps].filter(([, dep]) => dep.how !== 'lazy' && !(dep.how === 'import' && dep.hops > 0)).map(([file]) => file)
+  const shallow = (dep: Dep): boolean => dep.how !== 'lazy' && !(dep.how === 'import' && dep.hops > 0)
+  for (const s of graph.suites) {
+    watch[s.suite] = [...s.deps].filter(([, dep]) => shallow(dep)).map(([file]) => file)
+    deep[s.suite] = [...s.deps].filter(([file, dep]) => !shallow(dep) && !file.startsWith('src/')).map(([file]) => file).sort()
     const source = shared.get(s.folder) ?? new Set<string>()
     shared.set(s.folder, source)
     for (const file of watch[s.suite]!) if (file.startsWith('src/')) source.add(file)
   }
-  for (const s of suites) watch[s.suite] = [...new Set([...watch[s.suite]!, ...shared.get(s.folder)!])].sort()
-  if (tree !== null) keepWatch(store, tree, watch)
-  return watch
+  for (const s of graph.suites) watch[s.suite] = [...new Set([...watch[s.suite]!, ...shared.get(s.folder)!])].sort()
+  const built = new Set<string>()
+  const building = graph.listed.includes('build.ts')
+  const entries = building ? ['build.ts', ...Object.values(BUNDLE_ENTRIES)] : []
+  const unread = [...graph.unread, ...entries.filter(entry => !graph.listed.includes(entry)).map(entry => `${entry}: build.ts hands it to the bundler and it is no tracked file`)].sort()
+  const queue = entries.filter(entry => graph.listed.includes(entry))
+  while (queue.length > 0) {
+    const file = queue.pop()!
+    if (built.has(file)) continue
+    built.add(file)
+    queue.push(...graph.targets(file), ...graph.names(file))
+  }
+  const read = { watch, unread, deep, built: [...built].filter(file => !file.startsWith('src/')).sort() }
+  if (tree !== null) keepRead(store, tree, read)
+  return read
+}
+
+export function computedWatch(root: string): Record<string, string[]> {
+  return computedRead(root).watch
+}
+
+export function computedUnread(root: string): string[] {
+  return computedRead(root).unread
+}
+
+export function computedDeep(root: string): Record<string, string[]> {
+  return computedRead(root).deep
+}
+
+export function computedBuilt(root: string): string[] {
+  return computedRead(root).built
 }

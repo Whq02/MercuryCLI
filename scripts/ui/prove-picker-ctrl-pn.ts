@@ -50,6 +50,7 @@ writeFileSync(
       { afterPrevTicks: 4, mark: 'after-down', data: '' },
     ],
     total: 200,
+    readyText: 'Mercury · model',
     cols: 120,
     rows: 40,
     out: grid,

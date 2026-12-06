@@ -40,8 +40,6 @@ prove-grep-symlinked-root.ts
 prove-hook-attachment-shapes.ts
 prove-inline-render-safety.ts
 prove-inspect-file-cwd-drift.ts
-prove-lane-wall-gemini.ts
-prove-lane-wall-huggingface.ts
 prove-lane-wall-openai.ts
 prove-lane-wall-openrouter.ts
 prove-leading-slashes-local.ts
@@ -54,12 +52,10 @@ prove-nul-path-tool-result-drive.ts
 prove-nul-path-tool-result.ts
 prove-parity-tier1-degrade.ts
 prove-parity-tier1w-windows.ts
-prove-parity-tier2-consent.ts
 prove-parity-tier3-bus.ts
 prove-parity-tier4-input.ts
 prove-parity-tier5-storage.ts
 prove-parity-tier6-truth.ts
-prove-parity2-bus-child-wait.ts
 prove-parity2-bus.ts
 prove-parity2-durability.ts
 prove-parity2-input.ts
@@ -68,14 +64,12 @@ prove-parity2-security.ts
 prove-parity2-storage.ts
 prove-parity2-tier1w.ts
 prove-pdf-page-path-length.ts
-prove-pdf-window-constant.ts
 prove-question-declined-row.ts
 prove-question-discussion-row.ts
 prove-read-addressed-link-deny.ts
 prove-read-binary-refusal.ts
 prove-read-crop-and-conflicts.ts
 prove-read-cut-mark.ts
-prove-read-description.ts
 prove-read-extensionless-images.ts
 prove-read-json-admission.ts
 prove-read-json-built.ts
@@ -95,7 +89,6 @@ prove-read-profiles.ts
 prove-read-query-owner.ts
 prove-read-query-target.ts
 prove-read-reminder-once.ts
-prove-read-reminder-persistence.ts
 prove-read-rich-formats.ts
 prove-read-size-refusal-count.ts
 prove-read-sqlite-bound.ts

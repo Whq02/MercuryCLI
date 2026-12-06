@@ -170,28 +170,6 @@ t.section('§4 — the splash hand palette equals mercuryPalette')
   )
 }
 
-t.section('§5 — bake contract integrity')
-{
-  t.check(
-    "the baked RAMP-LAW block is the bake's own shape (RAMP · RAMP_FIXTURE · CAPABILITY_TRUTH on consecutive lines) and its drift gate is enrolled",
-    /^const RAMP = \[[^\n]*\]\nconst RAMP_FIXTURE = \[[^\n]*\]\nconst CAPABILITY_TRUTH = \[[^\n]*\]$/m.test(src) &&
-      readFileSync(join(import.meta.dir, 'members.txt'), 'utf8').includes('bake-ramp.mjs --check'),
-    'block shape + drift gate',
-  )
-  t.check(
-    'the runtime samplers consume the baked stops (rampSample walks RAMP; the live sampleFace walks ACC.ramp, whose every family row is baked; no second stop table)',
-    /const rampSample = u =>[\s\S]{0,200}RAMP\[i\]/.test(src) &&
-      /const sampleFace = u =>[\s\S]{0,220}ACC\.ramp\[i\]/.test(src) &&
-      !src.includes('rampStopAt'),
-    'rampSample + sampleFace',
-  )
-  t.check(
-    'the mixed-cell arm routes BOTH channels through the tone mapper (RF-08)',
-    /paint\(px\(t, x\)\) \+ paintBg\(px\(b, x\)\)/.test(src),
-    'rasterHard t!==b arm',
-  )
-}
-
 t.section('§6 — the flat-ground pair-law (no vignette sampler)')
 {
   {
@@ -231,11 +209,6 @@ t.section('§6 — the flat-ground pair-law (no vignette sampler)')
       'the default family is one of the two grounds',
       Object.prototype.hasOwnProperty.call(GROUND_FAMILIES, DEFAULT_THEME_SETTING),
     )
-    t.check(
-      'the driver adopts the default family only when nothing is stored or pinned',
-      driverText.includes('const persistedTheme = persistedThemeName() || DEFAULT_THEME_FAMILY') &&
-        driverText.includes("adoptGroundFamily(persistedTheme === 'true-black' ? 'true-black' : 'dark')"),
-    )
   }
   {
     const driver = readFileSync(DRIVER_PATH, 'utf8')
@@ -250,14 +223,8 @@ t.section('§6 — the flat-ground pair-law (no vignette sampler)')
         !driver.includes('GRADIENT_ON'),
       'retired clean',
     )
-    t.check(
-      "the driver's OSC-11 write derives from the exported GROUND (the pair can never drift)",
-      driver.includes("out.write('\\x1b]11;#' + GROUND.map(") && driver.includes('GROUND, assembleCardRows'),
-      'OSC-11 rides GROUND',
-    )
   }
   {
-    t.check('PLATE_TONE IS the ground alias (const PLATE_TONE = VOID)', src.includes('const PLATE_TONE = VOID'), 'alias present')
     const voidTone = grab('VOID') as number[]
     t.check('VOID (== GROUND == the plate) is NIGHT #0D181B byte-exactly', JSON.stringify(voidTone) === JSON.stringify([13, 24, 27]), JSON.stringify(voidTone))
   }

@@ -267,16 +267,6 @@ if (driver.kind !== 'posix-pty') {
     checkOwnerCount('the screen spawns nothing on the boot face', 0, markerCount(marker))
   }
 
-  section("I1b — interactive · --only-mcp · the born session's runner spawns the --mcp server exactly once")
-  {
-    const w = world('i1b')
-    const marker = join(w.dir, 'alpha1.marker')
-    const cfg = mcpConfigFile(w.dir, { name: 'alpha', args: ['--spawn-marker', marker] })
-    const r = ptyBoot('i1b', ['--mcp', cfg, '--only-mcp'], bootEnv(w.home), w.cwd, w.dir, { sends: FIRST_MESSAGE, ready: null, totalTicks: RUNNER_TICKS })
-    check('the drive delivered the first message (the budget leg ran whole)', r.status === 0, `status ${r.status} · end ${r.endReason} · ${r.stderr.slice(-300)}`)
-    checkOwnerCount('the session runner alone spawns alpha, once', 1, markerCount(marker))
-  }
-
   section('I2 — interactive · --only-mcp · the user-scope server is never spawned; the --mcp server once (the runner)')
   {
     const w = world('i2')

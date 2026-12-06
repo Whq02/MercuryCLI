@@ -43,7 +43,7 @@ import { composeFoldSummaryText, createFoldMeter } from './fold/foldMeasure.js'
 
 export { POST_FOLD_MAX_FILES_TO_RESTORE, POST_FOLD_TOKEN_BUDGET, POST_FOLD_MAX_TOKENS_PER_FILE, POST_FOLD_MAX_TOKENS_PER_SKILL, POST_FOLD_SKILLS_TOKEN_BUDGET, ERROR_MESSAGE_NOT_ENOUGH_MESSAGES, NO_MESSAGES_TO_FOLD, NOTHING_TO_FOLD_KEY, isNothingToFoldMessage, nothingToFoldLine, ERROR_MESSAGE_POST_FOLD_OVER_THRESHOLD, ERROR_MESSAGE_PROMPT_TOO_LONG, ERROR_MESSAGE_USER_ABORT, ERROR_MESSAGE_INCOMPLETE_RESPONSE, ERROR_MESSAGE_NO_SUMMARY, PROSE_SKIPPED_KEY, MODEL_REFUSAL_STOP_KEY } from './fold/foldLimits.js'
 export { malformedHistoryRefusalOf, foldRefusedForHistoryText, foldPausedForHistoryText, foldRemedyIsHeadless, FOLD_WINDOW_REFUSAL_KEY, foldWindowRefusalText, FoldRefusedForHistoryError } from './fold/refusals.js'
-export { ERROR_MESSAGE_FOLD_TIMEOUT, setFoldBoundsForTests, foldStallMsFor, foldFirstByteAllowanceMs, shouldRideCacheSharingFork, foldFamilyOf } from './fold/foldBound.js'
+export { ERROR_MESSAGE_FOLD_TIMEOUT, setFoldBoundsForTests, setFoldFloorForTests, foldStallMsFor, foldFirstByteAllowanceMs, shouldRideCacheSharingFork, foldFamilyOf } from './fold/foldBound.js'
 export type { FoldBounds, FoldCut } from './fold/foldBound.js'
 export { buildPostFoldMessages, annotateBoundaryWithPreservedSegment, foldedWorkOf, annotateBoundaryWithWork } from './fold/foldResult.js'
 export type { FoldResult, RefoldInfo } from './fold/foldResult.js'

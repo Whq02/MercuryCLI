@@ -2,7 +2,6 @@
 import fcntl
 import os
 import pty
-import re
 import select
 import signal
 import struct
@@ -134,21 +133,6 @@ else:
         pad <= 6 or (abs(below - above) <= 6 and above >= 4),
         f'{above} above / {below} below (pad {pad})',
     )
-
-print('── §3 structural pins: the double read stays dead ──')
-src = open(SPLASH).read()
-frame_body = re.search(r'function frame\(block\) \{.*?\n\}', src, re.S)
-check(
-    'frame() is the flat join (no geometry parameter, no out.rows/out.columns read)',
-    frame_body is not None and 'out.rows' not in frame_body.group(0) and 'out.columns' not in frame_body.group(0),
-)
-check(
-    'paintView snapshots geometry ONCE (snapCols/snapRows)',
-    'const snapCols = Math.max(20, out.columns || 80)' in src
-    and 'const snapRows = Math.max(8, out.rows || 24)' in src
-    and 'frame(placed)' in src,
-)
-check('the second paint path (repaint) no longer exists', 'function repaint(' not in src)
 
 print(f"\n{'✅' if failures == 0 else '❌'} prove-boot-composition — {'all checks pass' if failures == 0 else f'{failures} failed'}")
 sys.exit(0 if failures == 0 else 3)

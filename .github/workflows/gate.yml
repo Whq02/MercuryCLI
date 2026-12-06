@@ -2,6 +2,12 @@ name: gate
 
 on:
   workflow_dispatch:
+    inputs:
+      suites:
+        description: 'The suites to read on this tree, space-separated, as `bun scripts/gate/ledger.ts carry --owed` names them; empty reads the whole release class'
+        required: false
+        default: ''
+        type: string
 
 concurrency:
   group: gate-${{ github.ref }}
@@ -19,6 +25,7 @@ env:
   ANTHROPIC_API_KEY: proof-key-ci-gate-not-a-real-key
   MERCURY_SUITE_TIMEOUT: '3000'
   MERCURY_VSHOT_BUDGET_SCALE: '3'
+  GATE_SUITES: ${{ inputs.suites }}
 
 jobs:
   build:
@@ -93,7 +100,7 @@ jobs:
       - name: Read darwin straggler list (the release class)
         id: plan
         run: |
-          list=$(bash scripts/gate/ci-shard.sh darwin 24 --class release --plan-only | paste -sd' ' - || true)
+          list=$(bash scripts/gate/ci-shard.sh darwin 24 --class release --suites "$GATE_SUITES" --plan-only | paste -sd' ' - || true)
           echo "darwin_suites=$list" >> "$GITHUB_OUTPUT"
 
   shard:
@@ -143,7 +150,7 @@ jobs:
       - name: Allow the managed browser's sandbox (unprivileged user namespaces)
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Run shard suites (the release class)
-        run: bash scripts/gate/ci-shard.sh "${{ matrix.shard }}" 24 --class release
+        run: bash scripts/gate/ci-shard.sh "${{ matrix.shard }}" 24 --class release --suites "$GATE_SUITES"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         if: always()
         with:
@@ -207,7 +214,7 @@ jobs:
       - name: Build dist (platform-correct vendoring)
         run: ~/.bun/bin/bun run build.ts
       - name: Run darwin suites (the release class)
-        run: bash scripts/gate/ci-shard.sh darwin 24 --class release
+        run: bash scripts/gate/ci-shard.sh darwin 24 --class release --suites "$GATE_SUITES"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         if: always()
         with:
@@ -237,8 +244,13 @@ jobs:
           path: results
       - name: Skip census (a count, never a verdict)
         run: /usr/bin/python3 scripts/gate/skip-census.py --aggregate results
-      - name: Aggregate (release scope — the deferred drives are named, never counted)
-        run: /usr/bin/python3 scripts/gate/ci-verdict.py results --scope release
+      - name: Aggregate (release scope, or the suites the dispatch names — the deferred drives are named, never counted)
+        run: |
+          if [ -n "$GATE_SUITES" ]; then
+            /usr/bin/python3 scripts/gate/ci-verdict.py results --scope suites --suites "$GATE_SUITES"
+          else
+            /usr/bin/python3 scripts/gate/ci-verdict.py results --scope release
+          fi
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         if: always()
         with:

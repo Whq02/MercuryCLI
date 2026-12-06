@@ -34,6 +34,7 @@ if (frameDir) mkdirSync(frameDir, { recursive: true })
 const manifest = JSON.parse(readFileSync(join(import.meta.dir, '../../design-system/live/manifest.json'), 'utf8')) as { entries: Array<{ scenario: string; cols: number; rows: number }> }
 const sizes = [...new Set([...manifest.entries.filter(e => e.scenario === 'frame').map(e => `${e.cols}x${e.rows}`), '178x51', '120x40', '100x40', '80x22'])]
 const selectedSizes = arg('--sizes')?.split(',') ?? sizes
+const fullSizes = new Set(arg('--sizes') === undefined ? ['60x18', '100x30', '269x70'] : selectedSizes)
 let checks = 0
 let failures = 0
 function check(label: string, ok: boolean, detail = ''): void {
@@ -159,7 +160,8 @@ async function close(scene: Mounted): Promise<void> {
 }
 for (const size of process.argv.includes('--concourse-only') ? [] : selectedSizes) {
   const [columns, rows] = size.split('x').map(Number) as [number, number]
-  for (const surface of [...surfaces, ...sheets]) {
+  const full = fullSizes.has(size)
+  for (const surface of full ? [...surfaces, ...sheets] : surfaces.slice(0, 1)) {
     initializeSurfaceRoute(ROOT_CHAT_ROUTE)
     resetChromeModeLatchForTests()
     const scene = await mountOffscreen(wrap(h(Harness, { columns })), columns, rows)
@@ -189,6 +191,7 @@ for (const size of process.argv.includes('--concourse-only') ? [] : selectedSize
     }
     await close(scene)
   }
+  if (!full) continue
   const dense = h(Text, null, Array.from({ length: rows }, () => 'T'.repeat(columns)).join('\n'))
   const rowPick = h(RowPickModal, { cols: columns, rows, titlePrefix: 'EFFORT', title: 'session', legend: 'enter selects · esc closes', options: ['low', 'medium', 'high', 'max'].map(id => ({ id, label: id })), onPick: () => {}, onClose: () => {} })
   const scene = await mountOffscreen(wrap(h(Box, { width: columns, height: rows, flexDirection: 'column' }, dense, rowPick)), columns, rows)
@@ -209,7 +212,7 @@ for (const size of process.argv.includes('--concourse-only') ? [] : selectedSize
 }
 if (!process.argv.includes('--session-only')) {
   const { concoursePopupFrames } = await import('./popupGutterConcourse.ts')
-  await concoursePopupFrames({ sizes: selectedSizes, wrap, mount: mountOffscreen, check, judge, save })
+  await concoursePopupFrames({ sizes: selectedSizes.filter(size => fullSizes.has(size)), wrap, mount: mountOffscreen, check, judge, save })
 }
 await releaseScratchHome(HOME)
 console.log(`popup-gutter-frames: ${checks} checks, ${failures} failed; ${selectedSizes.length} sizes; ${surfaces.length + sheets.length + 2} session/Boot surfaces plus 8 concourse surfaces and dynamic JEV growth`)

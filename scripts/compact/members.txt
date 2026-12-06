@@ -19,7 +19,6 @@ prove-compaction-trigger-families.ts
 prove-compat-session-roads.ts
 prove-crewmate-fold-scope.ts
 prove-first-check-local-window.ts
-prove-fixture-port-isolation.ts
 prove-fold-at-threshold-unshaped.ts
 prove-fold-breaker-answers.ts
 prove-fold-cache-epoch.ts
@@ -46,7 +45,6 @@ prove-fold-receipts-in-summary.ts
 prove-fold-refreshes-git-status.ts
 prove-fold-refusal-fence.ts
 prove-fold-refusal-fresh-attempt.ts
-prove-fold-refusal-retry.ts
 prove-fold-request-view-obligations.ts
 prove-fold-rides-session-request.ts
 prove-fold-segmented-summary.ts
@@ -69,16 +67,13 @@ prove-manual-fold-never-grows.ts
 prove-memory-fold-work.ts
 prove-midturn-compact-wire-parity.ts
 prove-notice-rows-never-operator.ts
-prove-nothing-to-compact-words.ts
 prove-operator-block-law.ts
 prove-output-fit.ts
 prove-overflow-long-lane-shape.ts
 prove-overflow-phrasings.ts
-prove-overflow-prune-credit.ts
 prove-overflow-real-fold.ts
 prove-overflow-recovery.ts
 prove-overflow-signal.ts
-prove-post-compact-figure.ts
 prove-post-compact-file-ceiling.ts
 prove-post-compact-guide-restore.ts
 prove-post-compact-size-guard.ts

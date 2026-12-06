@@ -15,7 +15,6 @@ attention-drives	6	bundle,lazy,unseen
 bash	20	bundle,deep,unseen
 bash-drives	4	bundle,unseen
 behaviour-laws	1	deep
-bench	2	unseen
 blender-bridge	6	deep,future,unseen
 browser	3	deep,lazy,unseen
 build	6	bundle,unseen
@@ -24,7 +23,6 @@ builtin-tools	14	bundle,deep,lazy,unseen
 builtin-tools-drives	24	lazy,unseen
 cache	3	unseen
 changesets	7	deep,lazy,unseen
-changesets-drives	6	bundle,lazy,unseen
 cockpit-interaction	34	bundle,deep,lazy,unseen
 cockpit-interaction-drives	27	bundle,deep,lazy,unseen
 command-catalogue	12	bundle,deep,future,lazy,unseen
@@ -94,7 +92,6 @@ host	24	bundle,deep,unseen
 host-2	50	deep,lazy,unseen
 host-drives	58	bundle,deep,lazy,unseen
 ide	12	bundle,deep,future,lazy,unseen
-ide-drives	43	deep,lazy,unseen
 identity	7	deep,unseen
 idiom	18	bundle,deep,lazy
 ink-runtime	1	unseen
@@ -258,5 +255,4 @@ vulcan	3	deep,unseen
 wallet	8	deep,lazy,unseen
 wards	6	bundle,deep,unseen
 winreg	12	bundle,lazy,unseen
-winreg-drives	11	bundle,lazy,unseen
 wrapper	1	bundle

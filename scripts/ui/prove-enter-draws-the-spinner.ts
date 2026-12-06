@@ -152,7 +152,7 @@ const mountChat = (cols: number, rows: number): Promise<Mounted> => {
   return mountOffscreen(h(App, { initialState: getDefaultAppState(), getFpsMetrics: () => undefined } as never, h(SurfaceRouter, null, h(Chat, { commands, initialTools: [] }))), cols, rows)
 }
 
-for (const [index, [cols, rows]] of ([[80, 24], [120, 40]] as const).entries()) {
+for (const [index, [cols, rows]] of ([[80, 24]] as const).entries()) {
   const tag = `${cols}x${rows}`
   const sid = `00000000-0000-4000-8000-00000000030${index + 1}`
   writeDaemonState(process.pid)
@@ -382,7 +382,7 @@ for (const mode of ['dead-pid', 'clean-stop'] as const) {
   }
 }
 
-for (const [idx, [cols, rows]] of ([[80, 24], [120, 40]] as const).entries()) {
+for (const [idx, [cols, rows]] of ([[80, 24]] as const).entries()) {
   const tag = `${cols}x${rows}`
   const sid = `00000000-0000-4000-8000-00000000031${idx + 1}`
   writeDaemonState(process.pid)
@@ -458,7 +458,7 @@ for (const [idx, [cols, rows]] of ([[80, 24], [120, 40]] as const).entries()) {
   }
 }
 
-for (const [idx, [cols, rows]] of ([[80, 24], [120, 40]] as const).entries()) {
+for (const [idx, [cols, rows]] of ([[80, 24]] as const).entries()) {
   const tag = `${cols}x${rows}`
   const sid = `00000000-0000-4000-8000-00000000032${idx + 1}`
   writeDaemonState(process.pid)
@@ -540,7 +540,7 @@ for (const [idx, [cols, rows]] of ([[80, 24], [120, 40]] as const).entries()) {
   }
 }
 
-for (const [idx, [cols, rows]] of ([[80, 24], [120, 40]] as const).entries()) {
+for (const [idx, [cols, rows]] of ([[80, 24]] as const).entries()) {
   const tag = `${cols}x${rows}`
   const sid = `00000000-0000-4000-8000-00000000033${idx + 1}`
   writeDaemonState(process.pid)

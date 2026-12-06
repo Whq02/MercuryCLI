@@ -1152,21 +1152,17 @@ function scenarioInner(name: string, cols: number, rows: number) {
       cols, rows,
     }
   }
-  if (name === 'cockpit-link' || name === 'cockpit-link-resize') {
+  if (name === 'cockpit-link-resize') {
     process.env.TERM_PROGRAM = 'iTerm.app'
     writeSyntheticSession('link')
     return {
       argv: ['node', BIN, '--resume', SID],
       sends: [],
-      ...(name === 'cockpit-link-resize'
-        ? {
-            resizes: [
-              { atTick: 50, cols: 100, rows: 40 },
-              { atTick: 65, cols: cols, rows: rows },
-            ],
-            total: 90,
-          }
-        : { total: 45 }),
+      resizes: [
+        { atTick: 50, cols: 100, rows: 40 },
+        { atTick: 65, cols: cols, rows: rows },
+      ],
+      total: 90,
       cols, rows,
     }
   }

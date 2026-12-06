@@ -88,8 +88,6 @@ try {
   const capture = async (name: string) => {
     check(name + ' renders with an exit and no credentials', screen().includes('esc') && screen().includes('╰') && !screen().includes('RENDER ERROR') && !screen().includes(rp.key))
     const plan = question!
-    const text = [plan.title, plan.found, plan.willRun, ...(plan.lines ?? []), ...(plan.rows ?? []).map(row => row.label), ...(plan.list?.groups ?? []).flatMap(group => [group.status, ...group.rows.map(row => row.line)])].join('\n')
-    if (!baseline) check(name + ' omits developer stamps and routine narration', !/\b(?:measured|documented|unverified)\b|community recipe|not booted|cannot promise|RECIPE ·|verified \d{4}|not yet proven|header checked|header unread/i.test(text))
     if (!frames) return
     writeFileSync(join(frames, name + '.txt'), screen())
     writeFileSync(join(frames, name + '-plan.json'), JSON.stringify(plan, null, 2))

@@ -20,3 +20,17 @@ try {
   console.log('FAIL: split-turn folding splits resumed assistant text into character strings')
   throw error
 }
+const { mergeAssistantMessages } = await import(`${root}/src/engine/messages/merge.ts`)
+const mergeLeft = { ...model, message: { ...model.message, content: 'left text' } }
+const mergeRight = { ...model, message: { ...model.message, content: [{ type: 'text', text: 'right text', citations: [] }] } }
+const merged = mergeAssistantMessages(mergeLeft, mergeRight)
+try {
+  assert.deepEqual(merged.message.content, [{ type: 'text', text: 'left text', citations: [] }, { type: 'text', text: 'right text', citations: [] }])
+  assert.equal(merged.uuid, mergeLeft.uuid)
+  assert.equal(merged.message.id, mergeLeft.message.id)
+  assert.equal(mergeLeft.message.content, 'left text')
+  console.log('PASS: merging a resumed string-shaped assistant turn keeps whole text blocks, never character strings')
+} catch (error) {
+  console.log('FAIL: merging a resumed string-shaped assistant turn emits character strings instead of content blocks; fix mergeAssistantMessages in src/engine/messages/merge.ts so string content becomes whole text blocks and the left uuid, message id and content stay untouched')
+  throw error
+}

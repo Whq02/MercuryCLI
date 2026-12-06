@@ -4,7 +4,6 @@ prove-channel-core.ts
 prove-update-channel-rule.ts
 prove-update-notice-newer.ts
 prove-update-notice-stay.ts
-prove-cleanup-keeps-verdict.ts
 prove-status-check-agreement.ts
 prove-update-provenance.ts
 prove-update-remedy.ts

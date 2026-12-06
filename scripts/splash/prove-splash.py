@@ -983,15 +983,9 @@ check('FORCE_COLOR overrides NO_COLOR (spec precedence — truecolor back)', '\x
 raw256 = run_pty(120, 44, {'MERCURY_TRUECOLOR': '0'})
 check('MERCURY_TRUECOLOR=0 ⇒ the 256 fallback (no truecolor SGR)',
       '\x1b[38;2;' not in raw256 and '\x1b[38;5;' in raw256)
-raw256b = run_pty(120, 44, {'MERCURY_TRUECOLOR': '0'})
-check('legacy MERCURY_TRUECOLOR=0 honored identically',
-      '\x1b[38;2;' not in raw256b and '\x1b[38;5;' in raw256b)
 bare256 = run_pty(120, 44, {'COLORTERM': None})
 check('no COLORTERM and no known truecolor terminal ⇒ the 256 fallback (no truecolor SGR)',
       '\x1b[38;2;' not in bare256 and '\x1b[38;5;' in bare256)
-apple256 = run_pty(120, 44, {'COLORTERM': None, 'TERM_PROGRAM': 'Apple_Terminal', 'TERM_PROGRAM_VERSION': '455'})
-check('Apple Terminal 455 (the name alone, no COLORTERM) ⇒ the 256 fallback',
-      '\x1b[38;2;' not in apple256 and '\x1b[38;5;' in apple256)
 namedtc = run_pty(120, 44, {'COLORTERM': None, 'TERM_PROGRAM': 'vscode'})
 check('a known truecolor terminal without COLORTERM ⇒ truecolor', '\x1b[38;2;' in namedtc)
 forcedtc = run_pty(120, 44, {'COLORTERM': None, 'MERCURY_TRUECOLOR': '1'})

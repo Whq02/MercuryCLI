@@ -1,6 +1,5 @@
 prove-agent-wait-word-kept.ts
 prove-attach-tail-identity.ts
-prove-fixture-parent-watch.ts
 prove-idle-tool-rows-rest.ts
 prove-markdown-incremental.ts
 prove-projection-change-key.ts

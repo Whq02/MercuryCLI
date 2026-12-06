@@ -104,7 +104,7 @@ const textRows = (grid: Grid): string[] => grid.map(row => row.map(c => c.c).joi
 const tailRow = (rows: string[]): string => rows.find(r => r.includes(keyHintLabel('⇧← back'))) ?? ''
 const composerRow = (rows: string[]): string => rows.find(r => /^│❯ /.test(r)) ?? ''
 
-async function capture(tag: string, keyOn: boolean, sends: unknown[], aside?: (leg: Leg, tee: string) => Promise<Hold>): Promise<{ marks: Map<string, Mark>; status: number | null; log: string; leg: Leg; hold: Hold | null }> {
+async function capture(tag: string, keyOn: boolean, sends: unknown[], readyText?: string, aside?: (leg: Leg, tee: string) => Promise<Hold>): Promise<{ marks: Map<string, Mark>; status: number | null; log: string; leg: Leg; hold: Hold | null }> {
   const leg = await startLeg(tag, [
     { kind: 'paced_tool_use', preDeltas: ['Running ', 'the long ', 'command ', 'now, ', LAST_WORDS], gapMs: 1500, tools: [{ name: 'Bash', input: { command: COMMAND, description: 'a long command' } }] },
     { kind: 'text', text: `${FINISHED}.` },
@@ -114,7 +114,7 @@ async function capture(tag: string, keyOn: boolean, sends: unknown[], aside?: (l
   const cfgPath = join(scratch, `${tag}-config.json`)
   const log = join(scratch, `${tag}-engine.log`)
   const tee = join(scratch, `${tag}-tee.bin`)
-  writeFileSync(cfgPath, JSON.stringify({ argv: [productNode(), DIST, ...SOVEREIGN_ARGV], cwd: ROOT, cols: COLS, rows: ROWS, sends, resizes: [], total: 360, out }))
+  writeFileSync(cfgPath, JSON.stringify({ argv: [productNode(), DIST, ...SOVEREIGN_ARGV], cwd: ROOT, cols: COLS, rows: ROWS, sends, resizes: [], total: 360, readyText, out }))
   const child = spawn(driver.python, [captureEngineEntry(driver, ROOT), cfgPath], { cwd: ROOT, env: childEnv(leg, { MERCURY_DESKTOP_DRIVER: 'none', MERCURY_CRITTER: 'clam', VSHOT_TEE: tee }), stdio: ['ignore', 'pipe', 'pipe'] })
   const startedAtMs = Date.now()
   const holding = aside === undefined ? null : aside(leg, tee)
@@ -153,7 +153,7 @@ console.log(`shell background key artifacts: ${scratch} (dist: ${DIST})`)
     { atTick: 999, awaitText: 'background the command', minTick: 2, awaitSettleTicks: 2, requireAwait: true, data: '', mark: 'running' },
     { afterPrevTicks: 2, data: 'B' },
     { atTick: 999, awaitText: FINISHED, minTick: 2, awaitSettleTicks: 3, requireAwait: true, data: '', mark: 'done' },
-  ])
+  ], FINISHED)
   try {
     check('on: the boot, the plain call, the running shell and the continued turn all painted (engine exit 0)', run.status === 0 && ['plain', 'running', 'done'].every(l => run.marks.has(l)), `exit=${run.status}; engine log ${run.log} says which awaited text never painted; the hint and chord live in src/screen/composer/ComposerFooterLeftSide.tsx and src/screen/chat/interruptKeys.ts`)
     const plain = run.marks.get('plain')
@@ -223,7 +223,7 @@ console.log(`shell background key artifacts: ${scratch} (dist: ${DIST})`)
     { afterPrevTicks: 5, data: '', mark: 'pressed' },
     { atTick: 999, awaitText: REFUSAL, minTick: 2, awaitSettleTicks: 1, requireAwait: true, data: '', mark: 'refused' },
     { afterPrevTicks: wallTicks(15), data: '', mark: 'later' },
-  ], holdRunnerOnceItsShellRuns)
+  ], REFUSAL, holdRunnerOnceItsShellRuns)
   try {
     check('refused: the boot, the plain call, the running shell, the press and the answer all painted (engine exit 0)', run.status === 0 && ['running', 'pressed', 'refused', 'later'].every(l => run.marks.has(l)), `exit=${run.status}; engine log ${run.log} says which awaited text never painted; the refusal sentence is the seat answer to the background-shell request, find it with grep in src/`)
     const pressed = run.marks.get('pressed')

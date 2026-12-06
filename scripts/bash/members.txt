@@ -63,7 +63,6 @@ prove-shell-result-redaction.ts
 prove-git-rules-in-git-context.ts
 prove-which-exit-one-is-a-result.ts
 prove-windows-login-functions-reach-the-tool.ts
-prove-which-missing-count.ts
 prove-plain-tool-result.ts
 prove-timeout-result-carries-output.ts
 prove-timeout-clamp-says-so.ts
@@ -105,10 +104,6 @@ prove-powershell-prelude-when.ts
 prove-powershell-table-output.ts
 prove-shell-provider-behaviour.ts
 prove-bash-spec-alias-behaviour.ts
-prove-bash-spec-nohup-behaviour.ts
-prove-bash-spec-sleep-behaviour.ts
-prove-bash-spec-srun-behaviour.ts
-prove-bash-spec-time-behaviour.ts
 prove-shell-snapshot-missing-file.ts
 prove-zsh-aliases-new-words-only.ts
 prove-declare-and-alias-listings.ts

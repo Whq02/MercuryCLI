@@ -107,7 +107,7 @@ async function driveScene(route: 'openai' | 'anthropic', arm: 'plain' | 'note'):
     { requireAwait: true, minTick: 5, awaitText: FIRST_WORDS, awaitSettleTicks: 1, data: `${QUEUED}\r`, mark: 'first-delta' },
   ]
   for (let n = 1; n <= MARKS; n++) sends.push({ afterPrevTicks: 5, data: '', mark: `t+${n}` })
-  const cfg = { argv: ['node', DIST, '--model', model], cwd: FIXTURE_CWD, sends, total: 160, cols: 120, rows: 40, out }
+  const cfg = { argv: ['node', DIST, '--model', model], cwd: FIXTURE_CWD, sends, readyText: '← back', total: 160, cols: 120, rows: 40, out }
   const cfgPath = path.join(RUN_HOME, 'cfg.json')
   writeFileSync(cfgPath, JSON.stringify(cfg))
 

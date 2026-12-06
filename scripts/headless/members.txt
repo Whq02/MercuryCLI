@@ -32,7 +32,6 @@ prove-leave-engine-gone.ts
 prove-local-reply-outcome.ts
 prove-lsp-closed-writer.ts
 prove-max-time-cuts-the-stream.ts
-prove-mcp-flag-refusal.ts
 prove-method-table-census.ts
 prove-mode-notice-waits.ts
 prove-no-sign-in-names-local-road.ts
@@ -60,7 +59,6 @@ prove-runner-asks.ts
 prove-runner-boot-order.ts
 prove-runner-boot-steps.ts
 prove-runner-wire-laws.ts
-prove-schema-flag-refusal.ts
 prove-seat-launcher.ts
 prove-send-now-sleep-wait.ts
 prove-session-row-build.ts

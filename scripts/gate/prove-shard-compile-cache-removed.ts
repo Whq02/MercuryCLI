@@ -20,8 +20,8 @@ function section(t: string): void {
 const work = mkdtempSync(join(tmpdir(), 'shard-cache-'))
 const cachesIn = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir).filter(name => name.startsWith(PREFIX)) : [])
 
-type Shard = { status: number | null; log: string; seen: string; stood: boolean; temp: string; world: string }
-function runShard(tag: string, suiteExit: number, extra: Record<string, string>): Shard {
+type Shard = { status: number | null; log: string; seen: string; cache: string; stood: boolean; home: string; homeStood: boolean; temp: string; world: string }
+function runShard(tag: string, suiteExit: number, extra: Record<string, string>, tempAsHanded: (temp: string) => string = temp => temp, runnerHome = false): Shard {
   const world = join(work, tag)
   const temp = join(world, 'tmp')
   const suites = join(world, 'suites')
@@ -30,14 +30,14 @@ function runShard(tag: string, suiteExit: number, extra: Record<string, string>)
   mkdirSync(join(suites, 'cache-reader'), { recursive: true })
   writeFileSync(
     join(suites, 'cache-reader', 'run-all.sh'),
-    `#!/usr/bin/env bash\n# gate-class: pure\nprintf '%s\\n' "\${NODE_COMPILE_CACHE:-}" >'${seenFile}'\n[ -d "\${NODE_COMPILE_CACHE:-}" ] && printf 'stood\\n' >>'${seenFile}'\nexit ${suiteExit}\n`,
+    `#!/usr/bin/env bash\n# gate-class: pure\nprintf '%s\\n%s\\n' "\${NODE_COMPILE_CACHE:-}" "\${MERCURY_CONFIG_DIR:-}" >'${seenFile}'\n[ -d "\${NODE_COMPILE_CACHE:-}" ] && printf 'stood\\n' >>'${seenFile}'\n[ -d "\${MERCURY_CONFIG_DIR:-}" ] && printf 'home stood\\n' >>'${seenFile}'\nexit ${suiteExit}\n`,
   )
   chmodSync(join(suites, 'cache-reader', 'run-all.sh'), 0o755)
   writeFileSync(join(world, 'seed.tsv'), 'cache-reader\t5\n')
   writeFileSync(join(world, 'ceilings.tsv'), '')
   const env: NodeJS.ProcessEnv = {
     ...process.env,
-    TMPDIR: temp,
+    TMPDIR: tempAsHanded(temp),
     MERCURY_CONFIG_DIR: join(world, 'home'),
     MERCURY_CREDENTIAL_STORE: 'file',
     MERCURY_CI_SHARD_SUITES_DIR: suites,
@@ -46,10 +46,11 @@ function runShard(tag: string, suiteExit: number, extra: Record<string, string>)
     MERCURY_CI_SHARD_OUT: join(world, 'out'),
   }
   for (const name of ['RUNNER_TEMP', 'NODE_COMPILE_CACHE', 'NODE_OPTIONS', 'MERCURY_SUITE_TIMEOUT', 'MERCURY_SUITE_TIMEOUT_FLOOR', 'MERCURY_SUITE_CEILING']) delete env[name]
+  if (runnerHome) for (const name of ['MERCURY_CONFIG_DIR', 'MERCURY_HOME']) delete env[name]
   Object.assign(env, extra)
   const shard = spawnSync('bash', ['scripts/gate/ci-shard.sh', '0', '1'], { cwd: ROOT, env, encoding: 'utf8', timeout: 120_000, killSignal: 'SIGKILL' })
   const lines = existsSync(seenFile) ? readFileSync(seenFile, 'utf8').split('\n') : []
-  return { status: shard.status, log: `${shard.stdout}${shard.stderr}`.slice(-400), seen: nativeSpelling(lines[0] ?? ''), stood: lines[1] === 'stood', temp, world }
+  return { status: shard.status, log: `${shard.stdout}${shard.stderr}`.slice(-400), seen: nativeSpelling(lines[0] ?? ''), cache: lines[0] ?? '', stood: lines.includes('stood'), home: lines[1] ?? '', homeStood: lines.includes('home stood'), temp, world }
 }
 
 console.log('============================================================')
@@ -93,6 +94,18 @@ section("§4 a cache the caller named is the caller's: read by the suite, never 
   check("the suite read the caller's cache", shard.seen === named && shard.stood, `seen ${JSON.stringify(shard.seen)}`)
   check("the caller's cache and its file stand after the runner exits", existsSync(join(named, 'kept.txt')) && readFileSync(join(named, 'kept.txt'), 'utf8') === 'the caller wrote this\n', 'scripts/gate/ci-shard.sh must never remove a NODE_COMPILE_CACHE the caller named; only the one it made itself')
   check('the runner made no cache of its own', cachesIn(shard.temp).length === 0, cachesIn(shard.temp).join(' '))
+}
+
+section('§5 a temp root spelled with and without a trailing slash: the runner-made config home and cache hold no doubled slash')
+for (const [tag, words, tempAsHanded] of [
+  ['plain', 'a temp root with no trailing slash', (temp: string) => temp],
+  ['slash', 'a temp root that ends in a slash, as macOS hands TMPDIR', (temp: string) => `${temp}/`],
+] as const) {
+  const shard = runShard(`spelling-${tag}`, 0, {}, tempAsHanded, true)
+  const mend = 'scripts/gate/ci-shard.sh takes its temp root from RUNNER_TEMP or TMPDIR: strip a trailing slash before a folder name is joined to it'
+  check(`${words}: the shard ran green and its suite stood in a config home the runner made`, shard.status === 0 && shard.homeStood, `scripts/gate/ci-shard.sh must exit 0 and export a MERCURY_CONFIG_DIR that exists; rc ${shard.status} ${shard.log}`)
+  check(`${words}: the config home holds no doubled slash and equals its own resolved spelling`, shard.home !== '' && !shard.home.includes('//') && nativeSpelling(shard.home) === resolve(nativeSpelling(shard.home)), `${JSON.stringify(shard.home)} · ${mend}`)
+  check(`${words}: the compile cache holds no doubled slash and equals its own resolved spelling`, shard.cache !== '' && !shard.cache.includes('//') && nativeSpelling(shard.cache) === resolve(nativeSpelling(shard.cache)), `${JSON.stringify(shard.cache)} · ${mend}`)
 }
 
 rmSync(work, { recursive: true, force: true })

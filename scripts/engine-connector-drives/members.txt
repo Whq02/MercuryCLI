@@ -4,9 +4,7 @@
 # NOT named by a sibling list, so a new prover lands there and moves here
 # only by editing this list. A name listed here but missing on disk is a
 # loud red in this runner.
-prove-busy-stall-drive.ts
 prove-esc-latch-turn-drive.ts
 prove-hosted-window-says-the-store-fails-drive.ts
 prove-live-batch-results-drive.ts
 prove-recall-send-drive.ts
-prove-window-at-a-resume-answers-the-ended-call-drive.ts

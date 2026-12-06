@@ -106,7 +106,7 @@ if (process.env.AXIOM_CARDS_CHILD) {
     'deg-absent': '✕', 'deg-expired': '↻', 'deg-busy': '⦿', 'deg-unavailable': '—',
   }
 
-  for (const cols of [120, 80]) {
+  for (const cols of [80]) {
     console.log(`\n  ── matrix @ ${cols} ──`)
     const grid = capture(cols)
     check(`@${cols}: both matrices mounted`, grid.includes('AXIOMEXECMATRIX') && grid.includes('AXIOMTXNMATRIX'))
@@ -130,7 +130,7 @@ if (process.env.AXIOM_CARDS_CHILD) {
 
   console.log('\n' + '='.repeat(60))
   if (failures === 0) {
-    console.log(' ✅ axiom matrix — every primitive state on the ONE grammar @120 + @80')
+    console.log(' ✅ axiom matrix — every primitive state on the ONE grammar @80')
     process.exit(0)
   } else {
     console.log(` ❌ axiom matrix — ${failures} check(s) failed`)

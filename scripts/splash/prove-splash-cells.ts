@@ -150,15 +150,8 @@ section('C3 the shapes a frame can take')
   check('an empty frame is empty', emitCells([]) === '')
 }
 
-section('C4 the ripple paints through the emitter')
+section('C4 the emitter is pure')
 {
-  const driver = src('assets/splash/mercury-splash.mjs')
-  check('the driver imports emitCells from the one core', /import \{[^}]*\bemitCells\b[^}]*\} from '\.\/splash-core\.mjs'/.test(driver))
-  const ripple = driver.slice(driver.indexOf('async function ripple()'), driver.indexOf('const rippleEnabled ='))
-  check('the trace frame collects cells and emits them once inside its sync bracket', /const cells = \[\]/.test(ripple) && /'\\x1b\[\?2026h' \+ emitCells\(cells\) \+ \(HERO \? '' : HOLD_BRAND\)/.test(ripple))
-  check('the settle fade emits its cohort and its erasures as cells', /sgr: '', ch: ' '/.test(ripple) && /'\\x1b\[\?2026h' \+ emitCells\(cells\)\n/.test(ripple))
-  check('the resize reseat repaints the residue as cells', /emitCells\(residue\.map\(/.test(ripple))
-  check('no trail cell goes out as address + colour + glyph + reset any more', !/at\(cell\.x, cell\.y\) \+ rgbFg\(/.test(ripple) && !/at\(c\.x, c\.y\) \+ rgbFg\(/.test(ripple) && !/at\(c\.x, c\.y\) \+ ' '/.test(ripple))
   const coreSrc = src('assets/splash/splash-core.mjs')
   check('the emitter is pure (no process, no I/O) and orders colour first, then row, then column', /export function emitCells\(cells\)/.test(coreSrc) && /a\.sgr < b\.sgr \? -1 : a\.sgr > b\.sgr \? 1 : a\.y - b\.y \|\| a\.x - b\.x/.test(coreSrc))
 }

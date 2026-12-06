@@ -7,6 +7,7 @@ import { journalEnabled, readJournal } from '../../../sessions/mneme/journal.js'
 import { listTopicDocs } from '../../../sessions/mneme/mnemeLibrary.js'
 import { pinnedTextLimit, readPins } from '../../../sessions/mneme/mnemeUsage.js'
 import { getMnemeHome, mnemeProjectKey } from '../../../sessions/mneme/paths.js'
+import { memoryOffStep } from '../../../sessions/mneme/memorySwitch.js'
 import { readLedger } from '../../../sessions/mneme/ledger.js'
 import { conversationIdHere } from '../../../engine/connector/focusedConnector.js'
 import { conventionHits, conventionRowLabel, humanStamp, lineageRows, newestOf, overviewCells, overviewRows } from '../memoryCentreLayout.js'
@@ -70,6 +71,7 @@ export async function buildCentreRows(view: View, query: string): Promise<Centre
   const receipt = st.enabled ? readHandoverReceipt() : null
   const rows = overviewRows({
     enabled: st.enabled,
+    offStep: memoryOffStep(),
     entryCount: st.entryCount,
     recent: st.buffered + st.pendingConsuming,
     historyCount: st.historyCount,

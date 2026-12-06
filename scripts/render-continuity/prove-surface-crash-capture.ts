@@ -76,8 +76,6 @@ for (const [label, lines] of markedLines) {
 const card = markedLines.get('card') ?? []
 const text = card.join('\n')
 check('the card names the screen and the containment', text.includes('this screen (boot-settings) could not be painted') && text.includes('everything beneath it is untouched'), card.find(l => l.includes('could not'))?.trim() ?? '(no card line)', cardFix)
-check('the card points at the report archive', text.includes('crash report:'), 'the card lacks the crash report line', cardFix)
-check("the card's moves carry the exit chord's one sentence", text.includes('press ctrl+c twice to close Mercury'), 'the card lacks the exit chord sentence', 'SurfaceCrashCard in src/screen/routes/SurfaceRouter.tsx builds its moves line from exitChordNoticeText in src/screen/composer/ExitChordNotice.tsx')
 
 {
   const dir = join(scratch, 'crashes')

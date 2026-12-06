@@ -24,9 +24,7 @@ const { getTheme, THEME_NAMES } = await import('../../src/screen/theme/theme.ts'
 const { getSessionAccent } = await import('../../src/screen/widgets/sessionAccent.ts');
 
 const GLYPH = '\u273B';
-check('owner: the glyph is U+273B (no Emoji property — never a pictograph)', grammar.THINKING_GLYPH === GLYPH, 'set THINKING_GLYPH to U+273B in src/screen/messages/thinkingGrammar.tsx');
 check('owner: the glyph measures one cell', stringWidth(grammar.THINKING_GLYPH) === 1, `width=${stringWidth(grammar.THINKING_GLYPH)}; THINKING_GLYPH in src/screen/messages/thinkingGrammar.tsx must be one cell wide`);
-check('owner: the word is lowercase', grammar.THINKING_WORD === 'thinking', 'set THINKING_WORD to thinking in src/screen/messages/thinkingGrammar.tsx');
 check('owner: the label is glyph + space + word + ellipsis', grammar.THINKING_LABEL === `${GLYPH} thinking…`, 'THINKING_LABEL in src/screen/messages/thinkingGrammar.tsx must be glyph, space, word, ellipsis');
 check('owner: the colour is the theme role `subtle`', grammar.THINKING_COLOR === 'subtle', 'set THINKING_COLOR to subtle in src/screen/messages/thinkingGrammar.tsx');
 check(

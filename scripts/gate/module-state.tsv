@@ -709,6 +709,7 @@ src/engine/compaction/autoFold.ts	advanceState	owner	store	Owner compact progres
 src/engine/compaction/autoFold.ts	fixedMaterialSkipState	owner	store	Owner compact skip state released on full owner disposal or shutdown
 src/engine/compaction/fold/foldAttachments.ts	POST_FOLD_SHEDDABLE_ATTACHMENT_TYPES	process	module	Load-time list with no local writer
 src/engine/compaction/fold/foldBound.ts	foldBoundsOverride	test	module	test-only fold timeout bounds override (setFoldBoundsForTests)
+src/engine/compaction/fold/foldBound.ts	foldFloorOverrideMs	test	module	test-only fold stall floor override (setFoldFloorForTests)
 src/engine/compaction/fold/refusals.ts	PAIRING_COMPLAINTS	process	module	Load-time list with no local writer
 src/engine/compaction/fold/summaryCheck.ts	OPENING_REFUSAL	process	module	Load-time lookup with no local writer
 src/engine/compaction/fold/summaryCheck.ts	SECTION_TITLE_LINE	process	module	Load-time lookup with no local writer
@@ -5111,6 +5112,7 @@ src/sessions/mneme/memoryPinIntent.ts	MEMORY_ASK_SCAN	process	module	Load-time l
 src/sessions/mneme/memoryPinIntent.ts	MEMORY_ASK_WORDS	process	module	Load-time definition shared by all callers
 src/sessions/mneme/memoryPinIntent.ts	NOT_AN_ASK	process	module	Load-time definition shared by all callers
 src/sessions/mneme/memoryPinIntent.ts	WITHDRAWN	process	module	Load-time definition shared by all callers
+src/sessions/mneme/memorySwitchTurn.ts	lastTurnOn	process	module	the memory switch as the last turn of this process read it, compared at the next turn head to release the latched roster
 src/sessions/mneme/memoryVerbs.ts	seenFullRows	owner	module	Conversation read history retained in the module
 src/sessions/mneme/memoryVerbs.ts	seenPendingRows	owner	module	Conversation pending-row read history retained in the module
 src/sessions/mneme/memoryVerbs.ts	sessionRetained	owner	module	session (module, missing end); deduplicates Retain observations within a session (cross-checked against dir pending rows, never evicted)

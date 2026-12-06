@@ -2,7 +2,7 @@
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
 import { spawn } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -11,27 +11,29 @@ delete process.env.MERCURY_SERVICES
 
 let failures = 0
 const serviceStopWhere = 'fix decideServiceStrike, stopService (strike only a pid whose start token matches) or startService (records pid and startToken) in src/tools/engines/project-services/serviceManager.ts'
-function check(label: string, cond: boolean, detail = ''): void {
+function check(label: string, cond: boolean, detail = '', where = serviceStopWhere): void {
   if (!cond) failures++
-  console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${!cond ? ` — ${detail ? `${detail}; ` : ''}${serviceStopWhere}` : ''}`)
+  console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${!cond ? ` — ${detail ? `${detail}; ` : ''}${where}` : ''}`)
 }
 function section(t: string): void {
   console.log('\n' + '─'.repeat(76) + '\n' + t + '\n' + '─'.repeat(76))
 }
 
 const manager = await import('../../src/tools/engines/project-services/serviceManager.ts')
-const { readRecord, servicesDir, startService, stopService } = manager as unknown as {
+const { readRecord, servicesDir, startService, stopService, restartService } = manager as unknown as {
   readRecord: (cwd: string, name: string) => Record<string, unknown> | null
   servicesDir: (cwd: string) => string
   startService: (a: { sessionId: string; spec: Record<string, unknown> }) => Promise<Record<string, unknown>>
   stopService: (cwd: string, name: string) => Promise<Record<string, unknown>>
+  restartService: (cwd: string, name: string, sessionId: string) => Promise<Record<string, unknown>>
 }
+const { processStartProbeKind } = await import('../../src/platform/host-os/processes.ts')
 function writeRecord(cwd: string, record: Record<string, unknown>): void {
   const name = (record.spec as { name: string }).name
   writeFileSync(join(servicesDir(cwd), `${name}.json`), JSON.stringify(record, null, 2))
 }
 const decideServiceStrike = (manager as Record<string, unknown>).decideServiceStrike as
-  | ((facts: { pid: number | null; startToken: string | null; currentToken: string | null }) => string)
+  | ((facts: { pid: number | null; startToken: string | null; currentToken: string | null; ownedHandle?: boolean }) => string)
   | undefined
 
 const workDir = mkdtempSync(join(tmpdir(), 'prove-svc-ownership-'))
@@ -204,6 +206,134 @@ section('§4 a service Mercury can prove is its own is still stopped, tree and a
     check('its CHILD is gone too (the strike is a tree kill)', !alive(kidPid))
     if (alive(kidPid)) process.kill(kidPid, 'SIGKILL')
   }
+}
+
+
+const restartWhere = 'fix: stop and restart behaviour is in src/tools/engines/project-services/serviceManager.ts: decideServiceStrike decides strike or refuse, stopService clears the record and sets stopNote, restartService returns the restart failed error, and the start-token backfill runs after startService'
+const RESTART_SESSION = 'restart-truth'
+const spec = (cwd: string, name: string, script = 'setTimeout(() => {}, 30000)'): Record<string, unknown> => ({
+  name,
+  command: process.execPath,
+  args: ['-e', script],
+  cwd,
+  readiness: [],
+  readinessMode: 'all',
+  restart: 'never',
+  lifecycle: 'session',
+})
+const kill = (pid: number | undefined | null): void => {
+  try {
+    if (pid) process.kill(pid, 'SIGKILL')
+  } catch {
+  }
+}
+
+section('§5 decideServiceStrike — a held child is a strike without a probe')
+{
+  check('the pure decision is exported', typeof decideServiceStrike === 'function', '', restartWhere)
+  if (decideServiceStrike) {
+    const d = decideServiceStrike
+    check('a held child with NO token and NO probe ⇒ STRIKE (the handle is the identity)', d({ pid: 4242, startToken: null, currentToken: null, ownedHandle: true }) === 'strike', '', restartWhere)
+    check('a held child beats a probe that could not answer', d({ pid: 4242, startToken: 'x', currentToken: null, ownedHandle: true }) === 'strike', '', restartWhere)
+    check('no pid is still nothing to strike, handle or not', d({ pid: null, startToken: null, currentToken: null, ownedHandle: true }) === 'no-process', '', restartWhere)
+    check('the old table stands: no token, no handle ⇒ refuse', d({ pid: 4242, startToken: null, currentToken: 'x' }) === 'refuse-unverified', '', restartWhere)
+    check('…and a false handle claim changes nothing', d({ pid: 4242, startToken: null, currentToken: 'x', ownedHandle: false }) === 'refuse-unverified', '', restartWhere)
+  }
+}
+
+section('§6 a restart whose stop cannot prove the pid FAILS and starts nothing')
+{
+  const bystander = spawn(NODE, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore', windowsHide: true, env: { ...process.env } })
+  await sleep(400)
+  check('the bystander is running', bystander.pid !== undefined && alive(bystander.pid), '', restartWhere)
+  await startService({ sessionId: RESTART_SESSION, spec: spec(workDir, 'foreign') })
+  const real = readRecord(workDir, 'foreign')
+  const realPid = Number(real?.pid)
+  check('the real service started', Number.isInteger(realPid) && realPid > 0, '', restartWhere)
+  writeRecord(workDir, { ...(real as Record<string, unknown>), pid: bystander.pid, startToken: null, state: 'running', restartCount: 3 })
+
+  const result = await restartService(workDir, 'foreign', RESTART_SESSION)
+  const error = String((result as { error?: string }).error ?? '')
+  check('THE RESTART FAILS (the base returned a record and printed "restarted")', 'error' in result, JSON.stringify(result), restartWhere)
+  check('…as a restart failure the tool classifies as one', /^restart failed:/.test(error), error || '(no error)', restartWhere)
+  check('…that carries the refusal (the pid could not be confirmed)', /could not be confirmed|not force-stopped/.test(error), error, restartWhere)
+  const after = readRecord(workDir, 'foreign')
+  check('NO SECOND COPY: the record is stopped with no pid', after?.state === 'stopped' && after?.pid === null, `${String(after?.state)} pid=${String(after?.pid)}`, restartWhere)
+  check('the restart count did not bump', after?.restartCount === 3, String(after?.restartCount), restartWhere)
+  check('the bystander survives', bystander.pid !== undefined && alive(bystander.pid), '', restartWhere)
+  check('the refusal is on the record too', /could not be confirmed/.test(String(after?.stopNote ?? '')), String(after?.stopNote), restartWhere)
+  kill(bystander.pid)
+  kill(realPid)
+}
+
+section('§7 a service this session spawned with no token on its record is stopped and restarted honestly')
+{
+  await startService({ sessionId: RESTART_SESSION, spec: spec(workDir, 'mine') })
+  await sleep(300)
+  const first = readRecord(workDir, 'mine')
+  const firstPid = Number(first?.pid)
+  check('the service is running', Number.isInteger(firstPid) && firstPid > 0 && alive(firstPid), '', restartWhere)
+  writeRecord(workDir, { ...(first as Record<string, unknown>), startToken: null })
+  check('the record carries no token (the fixture)', readRecord(workDir, 'mine')?.startToken === null, restartWhere)
+
+  const restarted = await restartService(workDir, 'mine', RESTART_SESSION)
+  const record = (restarted as { record?: Record<string, unknown> }).record
+  check('THE RESTART SUCCEEDS (the base refused the stop and started a second copy)', record !== undefined, JSON.stringify(restarted), restartWhere)
+  const secondPid = Number(record?.pid)
+  check('the service came back on a NEW pid', Number.isInteger(secondPid) && secondPid > 0 && secondPid !== firstPid, `${firstPid} → ${secondPid}`, restartWhere)
+  {
+    const deadline = Date.now() + 5000
+    while (alive(firstPid) && Date.now() < deadline) await sleep(50)
+  }
+  check('THE OLD PROCESS IS GONE (the strike ran: the handle proved it ours)', !alive(firstPid), '', restartWhere)
+  check('the restart count bumped once', record?.restartCount === 1, String(record?.restartCount), restartWhere)
+  check('no refusal note rode the record', (readRecord(workDir, 'mine') as Record<string, unknown> | null)?.stopNote === undefined, '', restartWhere)
+
+  writeRecord(workDir, { ...(readRecord(workDir, 'mine') as Record<string, unknown>), startToken: null })
+  const stopped = await stopService(workDir, 'mine')
+  {
+    const deadline = Date.now() + 5000
+    while (alive(secondPid) && Date.now() < deadline) await sleep(50)
+  }
+  check('a plain stop over the token-less record ends the process', !alive(secondPid), '', restartWhere)
+  check('…with no refusal', (stopped as { note?: string }).note === undefined, String((stopped as { note?: string }).note), restartWhere)
+  kill(firstPid)
+  kill(secondPid)
+}
+
+section('§8 the token backfill retries a probe that could not answer')
+{
+  const emptyDir = join(workDir, 'empty-path')
+  mkdirSync(emptyDir, { recursive: true })
+  const savedPath = process.env.PATH
+  const savedPlatform = Object.getOwnPropertyDescriptor(process, 'platform')
+  const probeReadsProc = processStartProbeKind() === 'linux-proc' && savedPlatform !== undefined
+  const probeAnswers = (): void => {
+    process.env.PATH = savedPath
+    if (probeReadsProc && savedPlatform) Object.defineProperty(process, 'platform', savedPlatform)
+  }
+  process.env.PATH = emptyDir
+  if (probeReadsProc) Object.defineProperty(process, 'platform', { ...savedPlatform, value: 'darwin' })
+  let started: Record<string, unknown>
+  try {
+    started = await startService({ sessionId: RESTART_SESSION, spec: spec(workDir, 'late') })
+  } finally {
+    setTimeout(probeAnswers, 300).unref?.()
+  }
+  const record = (started as { record?: Record<string, unknown> }).record
+  const pid = Number(record?.pid)
+  check('the service started with no identity token (the probe could not run)', record !== undefined && record?.startToken === null, JSON.stringify(record?.startToken), restartWhere)
+  let token: unknown = null
+  const deadline = Date.now() + 8000
+  while (Date.now() < deadline) {
+    token = readRecord(workDir, 'late')?.startToken ?? null
+    if (typeof token === 'string' && token.length > 0) break
+    await sleep(100)
+  }
+  probeAnswers()
+  check('THE TOKEN LANDS ON THE RECORD once the probe can answer (the base gave the backfill one shot)', typeof token === 'string' && token.length > 0, 'still null after 8s', restartWhere)
+  await stopService(workDir, 'late')
+  kill(pid)
 }
 
 

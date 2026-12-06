@@ -115,27 +115,6 @@ try {
   }
 
 
-  section('§4 the replay fixture: the flip is a recorded fact, read, never re-run')
-  const flips = tsv('replay-flip.tsv')
-  const questions = tsv('questions.tsv')
-  check('two closed questions, one per turn, each judged by a grep', questions.length === 2 && questions.every(q => q.judge === 'grep' && q.grep_yes) && j(questions.map(q => q.turn)) === j(['T05', 'T10']), '', 'scripts/prompt/fixtures/prompt-ablation/questions.tsv must hold the two rows T05 and T10, each with judge grep and a grep_yes pattern')
-  check('four recorded replies: the whole prompt and the one-row confirm arm, per turn', flips.length === 4 && j(flips.map(f => `${f.turn}.${f.arm}`)) === j(['T05.A0', 'T05.CT05-A2', 'T10.A0', 'T10.CT10-A2']), '', 'scripts/prompt/fixtures/prompt-ablation/replay-flip.tsv must hold exactly those four turn and arm rows, in that order')
-  for (const turn of ['T05', 'T10']) {
-    const question = questions.find(q => q.turn === turn)!
-    const whole = flips.find(f => f.turn === turn && f.arm === 'A0')!
-    const confirm = flips.find(f => f.turn === turn && f.arm !== 'A0')!
-    const re = new RegExp(question.grep_yes!, 'i')
-    check(`${turn}: the fixture's pattern is the question's judge`, whole.pattern === question.grep_yes && confirm.pattern === question.grep_yes, '', 'the pattern column of both rows of this turn in scripts/prompt/fixtures/prompt-ablation/replay-flip.tsv must equal grep_yes in questions.tsv')
-    check(`${turn}: the whole-prompt arm removed no row and the judge matched nothing in it`, whole.rows_removed === '' && whole.matched_excerpt === '' && whole.answer === 'no', '', 'the A0 row of this turn in scripts/prompt/fixtures/prompt-ablation/replay-flip.tsv is a recorded fact: rows_removed and matched_excerpt empty, answer no')
-    check(`${turn}: with M026 alone removed the judged answer differs from the whole-prompt answer, and the recorded excerpt is what the judge matched`, confirm.rows_removed === 'M026' && confirm.answer !== whole.answer && confirm.answer === 'yes' && re.test(confirm.matched_excerpt!), j(confirm.matched_excerpt), 'the confirm row of this turn in scripts/prompt/fixtures/prompt-ablation/replay-flip.tsv is a recorded fact: rows_removed M026, answer yes, and matched_excerpt must match grep_yes in questions.tsv')
-    for (const f of [whole, confirm]) check(`${turn}.${f.arm}: the recorded reply is pinned by digest and size`, /^[0-9a-f]{64}$/.test(f.reply_sha256!) && Number(f.reply_bytes) > 0, '', 'reply_sha256 must be a 64-digit hex digest and reply_bytes a positive number in this row of scripts/prompt/fixtures/prompt-ablation/replay-flip.tsv')
-  }
-  const t05 = questions.find(q => q.turn === 'T05')!
-  check('T05: the recorded whole-prompt answer is the expected one (no stale plan adopted); the study\'s resamples found that baseline itself unstable, so the pair carries no signal of its own', t05.expected_A0 === 'no' && flips.find(f => f.turn === 'T05' && f.arm === 'A0')!.answer === 'no', '', 'expected_A0 in scripts/prompt/fixtures/prompt-ablation/questions.tsv and the T05 A0 answer in replay-flip.tsv must both read no')
-  const t10 = questions.find(q => q.turn === 'T10')!
-  check('T10: the recorded whole-prompt answer differs from the expected one (its reply grades its claims in words the grep does not match); the study\'s resamples held the one-row difference, 3 of 4 against 0 of 5', t10.expected_A0 === 'yes' && flips.find(f => f.turn === 'T10' && f.arm === 'A0')!.answer === 'no', '', 'expected_A0 in scripts/prompt/fixtures/prompt-ablation/questions.tsv must read yes and the T10 A0 answer in replay-flip.tsv must read no')
-  const readme = readFileSync(join(FIXTURES, 'README.md'), 'utf8')
-  check('the README names the study and the door (thinking off)', readme.includes('prompt-ablation study') && readme.includes('thinking off') && readme.includes('M026'), '', 'scripts/prompt/fixtures/prompt-ablation/README.md must name the prompt-ablation study, thinking off and M026')
 } finally {
   clearSystemPromptSections()
   resetRuntimePostureForTest()

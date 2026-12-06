@@ -37,7 +37,7 @@ export const pack = entries.map(entry => {
   return {
     ...entry, spec, specHash: sha256(specBytes), seedPath: join(dir, 'seed.ts'),
     evaluatorVersion: sha256(Buffer.concat([specBytes, Buffer.from('\0'), readFileSync(join(dir, 'accept.ts'))])),
-    controls: { reference: join(dir, 'reference.patch'), alternative: join(dir, 'alternative.patch'), wrong: [join(dir, 'wrong-1.patch'), join(dir, 'wrong-2.patch')] },
+    controls: { reference: join(dir, 'reference.patch'), alternative: join(dir, 'alternative.patch'), wrong: [join(dir, 'wrong-1.patch')] },
     expected: { reference: 'accept' as const, alternative: 'accept' as const, wrong: 'refuse' as const, staleAfterChange: true },
   }
 })

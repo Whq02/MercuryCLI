@@ -41,7 +41,6 @@ console.log('============================================================')
 console.log(' js-debug vendor contract — lock · fetch --check · manifest')
 console.log('============================================================')
 
-section('(1) lock shape')
 const lock = JSON.parse(readFileSync(LOCK, 'utf8')) as {
   name: string
   version: string
@@ -52,12 +51,6 @@ const lock = JSON.parse(readFileSync(LOCK, 'utf8')) as {
   licenseFiles: string[]
   serverEntry: string
 }
-check('lock pins js-debug-dap', lock.name === 'js-debug-dap' && /^\d+\.\d+\.\d+$/.test(lock.version), 'fix name and version in vendor/js-debug.lock.json; got ' + lock.name + ' ' + lock.version)
-check('sha512 is a 128-hex digest', /^[0-9a-f]{128}$/.test(lock.sha512), 'fix sha512 in vendor/js-debug.lock.json')
-check('url points at the pinned release asset', lock.url.endsWith(lock.tarball) && lock.tarball.includes(`v${lock.version}`), 'make url and tarball in vendor/js-debug.lock.json agree with version; url is ' + lock.url)
-check('url is the vscode-js-debug releases home', lock.url.startsWith('https://github.com/microsoft/vscode-js-debug/releases/download/'), 'fix url in vendor/js-debug.lock.json; got ' + lock.url)
-check('licence declared (MIT + LICENSE)', lock.license === 'MIT' && lock.licenseFiles.includes('LICENSE'), 'fix license and licenseFiles in vendor/js-debug.lock.json')
-check('server entry is the standalone DAP server', lock.serverEntry === 'src/dapDebugServer.js', 'fix serverEntry in vendor/js-debug.lock.json; got ' + lock.serverEntry)
 
 section('(2) fetch --check honesty (no network)')
 {

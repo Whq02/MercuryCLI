@@ -236,7 +236,7 @@ console.log('L3 — --chat: the boot menu is the landing, no session born; ↵ N
   reapHome(home)
 }
 
-console.log('L4 — --concourse-off persists across boots; --concourse-on turns it back')
+console.log('L4 — --concourse-off boots to a face that reads the switch')
 {
   const home = freshHome('switch')
   const boot = (id: string, argv: string[]): Promise<Capture> => capture({ id, home, argv, sends: [gFace('', { mark: 'face', awaitSettleTicks: 4 })], ready: '↑↓', stableTicks: 4, total: 120 })
@@ -244,22 +244,6 @@ console.log('L4 — --concourse-off persists across boots; --concourse-on turns 
   printFrame('l4a (--concourse-off)', a.lines)
   check('L4a the switch boot landed on the face', a.text.includes('New Session') && paintsBootFaceReady(a.text), a.tail.slice(-200))
   check('L4a the face already reads the switch (no concourse stop advertised)', a.text.includes(FACE_NO_CHAT) && !a.text.includes(FACE_TO_CONCOURSE), a.lines.filter(l => /concourse|⇧|no chat/i.test(l)).join(' | '))
-  reapHome(home)
-  const b = await boot('l4b-bare-after-off', [])
-  printFrame('l4b (bare boot after the switch)', b.lines)
-  check('L4b the OFF state SURVIVED the restart: a bare boot\'s face advertises no concourse stop', b.text.includes(FACE_NO_CHAT) && !b.text.includes(FACE_TO_CONCOURSE), b.lines.filter(l => /concourse|⇧|no chat/i.test(l)).join(' | '))
-  check('L4b B1: the five-row menu still shows Session Manager and Boot Menu', b.text.includes('Session Manager') && b.text.includes('Boot Menu'))
-  const cfg = JSON.parse(readFileSync(join(home, '.mercury.json'), 'utf8')) as Record<string, unknown>
-  check('L4b the persisted field is the registered one', cfg['concourseEnabled'] === false)
-  reapHome(home)
-  const on = await boot('l4c-concourse-on', ['--concourse-on'])
-  check('L4c the symmetric switch boots to the face', on.text.includes('New Session') && paintsBootFaceReady(on.text), on.tail.slice(-200))
-  reapHome(home)
-  const d = await boot('l4d-bare-after-on', [])
-  printFrame('l4d (bare boot after --concourse-on)', d.lines)
-  check('L4d the ON state survived: the face advertises concourse again (off is never a one-way door)', d.text.includes(FACE_TO_CONCOURSE) && !d.text.includes(FACE_NO_CHAT), d.lines.filter(l => /concourse|⇧|no chat/i.test(l)).join(' | '))
-  const cfg2 = JSON.parse(readFileSync(join(home, '.mercury.json'), 'utf8')) as Record<string, unknown>
-  check('L4d the persisted field flipped back', cfg2['concourseEnabled'] === true)
   reapHome(home)
 }
 

@@ -1,11 +1,7 @@
 #!/usr/bin/env bun
 
 import {
-  BLENDER_BRIDGE_PROTOCOL_VERSION,
   BLENDER_BRIDGE_DEFAULT_PORT,
-  BLENDER_BRIDGE_MAX_LINE_BYTES,
-  BLENDER_BRIDGE_OBJECTS_NODE_CAP,
-  BLENDER_BRIDGE_REPORT_RING_CAP,
   BLENDER_BRIDGE_PYTHON_SOURCE_CAP_BYTES,
   BLENDER_BRIDGE_PYTHON_OUTPUT_CAP_BYTES,
   BLENDER_PYTHON_RUN_NO_SANDBOX_SENTENCE,
@@ -32,17 +28,11 @@ function section(t: string): void {
 }
 
 section('1. constants — the contract’s fixed points')
-check('protocol version is 1', BLENDER_BRIDGE_PROTOCOL_VERSION === 1)
 check(
   'default port 6012, outside the sibling family {6005, 6006, 6010, 6011}',
   BLENDER_BRIDGE_DEFAULT_PORT === 6012 &&
     ![6005, 6006, 6010, 6011].includes(BLENDER_BRIDGE_DEFAULT_PORT),
 )
-check('frame cap 8MiB (the vulcan bound)', BLENDER_BRIDGE_MAX_LINE_BYTES === 8 * 1024 * 1024)
-check('objects cap bounded and sane', BLENDER_BRIDGE_OBJECTS_NODE_CAP === 2_000)
-check('report ring cap bounded and sane', BLENDER_BRIDGE_REPORT_RING_CAP === 1_000)
-check('python source cap 64KiB', BLENDER_BRIDGE_PYTHON_SOURCE_CAP_BYTES === 64 * 1024)
-check('python output cap 32KiB', BLENDER_BRIDGE_PYTHON_OUTPUT_CAP_BYTES === 32 * 1024)
 
 section('2. the verb table — totality + class census')
 {

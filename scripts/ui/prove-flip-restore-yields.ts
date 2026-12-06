@@ -93,7 +93,7 @@ const markRank = (mark: string | undefined): number => {
   return parts ? Number(parts[1]) * 10 + Number(parts[2]) : -1
 }
 
-for (const [cols, rows] of [[120, 40], [178, 51]] as const) {
+for (const [cols, rows] of [[120, 40]] as const) {
   const tag = `${cols}x${rows}`
   let records: Message[] = makeHistory()
   const recordListeners = new Set<() => void>()

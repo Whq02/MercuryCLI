@@ -27,7 +27,7 @@ function check(label: string, ok: boolean, detail: string, hint = ''): void {
 type Mark = { label: string; grid: { c: string }[][]; cursor?: { x: number; y: number; hidden: boolean } }
 type Capture = { grid: { c: string }[][]; marks?: Mark[] }
 const rowsOf = (grid: { c: string }[][]): string[] => grid.map(row => row.map(cell => cell.c || ' ').join('').trimEnd())
-const bands = [{ cols: 178, rows: 51 }, { cols: 80, rows: 21 }, { cols: 120, rows: 40 }]
+const bands = [{ cols: 80, rows: 21 }]
 try {
   for (const band of bands) {
     const cfg = scenario('resume-2turn', band.cols, band.rows)

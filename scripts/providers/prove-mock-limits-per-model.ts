@@ -125,6 +125,57 @@ check("leaving the per-model scenario re-folds the env payload: the Opus pool is
 delete process.env.MERCURY_MOCK_USAGE_PAYLOAD
 mock.setMockRateLimitScenario('clear')
 
+const SCENARIO_HINT = 'fix the scenario headers and setters in src/models/roads/anthropic/mockRateLimits.ts (setMockRateLimitScenario, setMockUsagePercent, getMockHeaders), the decoding in extractQuotaStatusFromHeaders (src/models/roads/anthropic/anthropicLimits.ts), the tier percents in src/models/roads/usageTiers.ts, observedFamilyWindow (src/models/roads/capFailover.ts) or providerLimitWarningFacts (src/models/roads/limitWarning.ts), whichever this label names'
+const { observedFamilyWindow, decideCapAction } = await import('../../src/models/roads/capFailover.ts')
+delete process.env.ANTHROPIC_BASE_URL
+{
+  const SCENARIO = 'approaching-weekly-limit'
+  const LATCH_RED = 'RED WHERE THE SCENARIO SETS A BARE LATCH THE DECODER DEMOTES'
+  const quietReads = (): Reads => ({
+    route: () => 'anthropic',
+    activeEntry: () => entry,
+    spend: () => ({ inputTokens: 0, outputTokens: 0, costUSD: 0, models: 0 }),
+    anthropicPlan: () => 'max',
+    anthropicLimits: () => limits.currentLimits,
+    anthropicWindows: () => ({
+      fiveHour: { key: '5h', state: 'live', usedPct: 12, resetsAtMs: weekAhead * 1000 },
+      sevenDay: { key: '7d', state: 'live', usedPct: 36, resetsAtMs: weekAhead * 1000 },
+    }),
+    anthropicPoolWindows: () => [],
+  }) as unknown as Reads
+
+  section('§6 the seam road: approaching-weekly-limit through the real ingestion')
+  armScenario(SCENARIO)
+  check('the E9 read still names the scenario from its headers', mock.getCurrentMockScenario() === SCENARIO, j(mock.getCurrentMockScenario()), SCENARIO_HINT)
+  const headers = mock.getMockHeaders() ?? {}
+  check(`${LATCH_RED}: the scenario speaks the 7d utilization at the first tier, the percent the tiers speak at`, Number(headers['anthropic-ratelimit-unified-7d-utilization']) * 100 === tiers.FIRST_WARNING_PCT && Number(headers['anthropic-ratelimit-unified-7d-reset']) > Math.floor(Date.now() / 1000), j(headers), SCENARIO_HINT)
+  const latch = limits.currentLimits
+  check(`${LATCH_RED}: the decoder keeps the latch — allowed_warning on the weekly window with its utilization`, latch.status === 'allowed_warning' && latch.rateLimitType === 'seven_day' && latch.utilization !== undefined && Math.round(latch.utilization * 100) === tiers.FIRST_WARNING_PCT, j(latch), SCENARIO_HINT)
+  check('the tier owner reads the first tier off it', tiers.usageWarningTier((latch.utilization ?? 0) * 100) === tiers.FIRST_WARNING_PCT && tiers.usageWindowState((latch.utilization ?? 0) * 100) === 'warning', j({ utilization: latch.utilization }), SCENARIO_HINT)
+
+  section('§7 the tier owner\'s road: the resolver, the strip and the card read the scenario as the first warning')
+  const fact = observedFamilyWindow('anthropic', { now: Date.now, anthropicWindows: () => [], anthropicPools: () => [] }, { model: 'fable' })
+  check(`${LATCH_RED}: the resolver reads 'warning' at the first tier on the weekly limit`, fact.state === 'warning' && fact.warningTier === tiers.FIRST_WARNING_PCT && fact.usedPct === tiers.FIRST_WARNING_PCT && fact.windowName === limits.getRateLimitDisplayName('seven_day'), j(fact), SCENARIO_HINT)
+  check('a warning never offers a handoff, on any posture', (['off', 'offer', 'auto'] as const).every(p => decideCapAction(p, fact.state).kind === 'none'), '', SCENARIO_HINT)
+  const facts = providerLimitWarningFacts({ model: 'fable', reads: quietReads() })
+  check(`${LATCH_RED}: the strip warns in the one grammar at the first tier, the header's percent beating the quiet meters`, facts !== null && facts.tier === tiers.FIRST_WARNING_PCT && facts.pct === tiers.FIRST_WARNING_PCT && new RegExp(`^Anthropic: ${tiers.FIRST_WARNING_PCT}% of the weekly limit used · resets `).test(facts.view.text), j(facts), SCENARIO_HINT)
+
+  section('§8 the controls: the other scenarios and the 7d setter keep their shapes')
+  mock.setMockRateLimitScenario('normal')
+  limits.extractQuotaStatusFromHeaders(new globalThis.Headers())
+  check("'normal' reads allowed with no utilization", limits.currentLimits.status === 'allowed' && limits.currentLimits.utilization === undefined, j(limits.currentLimits), SCENARIO_HINT)
+  mock.setMockRateLimitScenario('weekly-limit-reached')
+  limits.extractQuotaStatusFromHeaders(new globalThis.Headers())
+  check("'weekly-limit-reached' still reads rejected on the weekly window", limits.currentLimits.status === 'rejected' && limits.currentLimits.rateLimitType === 'seven_day', j(limits.currentLimits), SCENARIO_HINT)
+  mock.setMockUsagePercent('7d', tiers.SECOND_WARNING_PCT)
+  limits.extractQuotaStatusFromHeaders(new globalThis.Headers())
+  check('the 7d usage setter speaks the second tier through the same ingestion', limits.currentLimits.status === 'allowed_warning' && Math.round((limits.currentLimits.utilization ?? 0) * 100) === tiers.SECOND_WARNING_PCT, j(limits.currentLimits), SCENARIO_HINT)
+  armScenario(SCENARIO)
+  check('the scenario re-arms after the 7d setter, byte for byte the first tier again', limits.currentLimits.status === 'allowed_warning' && Math.round((limits.currentLimits.utilization ?? 0) * 100) === tiers.FIRST_WARNING_PCT && mock.getCurrentMockScenario() === SCENARIO, j(limits.currentLimits), SCENARIO_HINT)
+  mock.setMockRateLimitScenario('clear')
+  check('clear disarms', mock.getMockHeaders() === null || mock.shouldProcessMockLimits() === false, '', SCENARIO_HINT)
+}
+
 rmSync(HOME, { recursive: true, force: true })
 console.log(`\n${failures === 0 ? '✅' : '❌'} the per-model warning scenarios speak: ${checks - failures}/${checks} checks passed`)
 process.exit(failures === 0 ? 0 : 1)

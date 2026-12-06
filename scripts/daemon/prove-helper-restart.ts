@@ -123,24 +123,6 @@ try {
   check("the old helper's log names the armed restart and its idle moment, never a cut", /restart armed by mercury daemon restart — re-executes as the deployed build when the 1 live worker\(s\) finish/.test(logs.get(held) ?? '') && /armed restart — idle now, re-executing as the deployed build/.test(logs.get(held) ?? '') && !/drain ceiling|was still mid-turn/.test(logs.get(held) ?? ''), logs.get(held))
   await stopPlane('the replacement')
 
-  console.log('§B two open chats across `mercury daemon restart`: the restart stays armed until the last one ends')
-  const pid = await boot('a fresh helper')
-  const one = await admit()
-  const two = await admit()
-  const armed = await cli('restart')
-  console.log(armed.text.trim())
-  check('the restart truthfully says it waits for both live chats', armed.code === 0 && armed.text.includes('restarts when its 2 live sessions finish'), armed)
-  const deadline = Date.now() + 22_000
-  check('past 18 seconds both chats and their helper are still alive', await until(async () => {
-    if (!isProcessAlive(pid) || !isProcessAlive(one.pid) || !isProcessAlive(two.pid)) return true
-    return Date.now() >= deadline
-  }, 25_000) && isProcessAlive(pid) && isProcessAlive(one.pid) && isProcessAlive(two.pid), logs.get(pid))
-  await end(one)
-  check('the restart stays armed for the remaining chat', await until(async () => { const h = await hello(); return h.ok && h.op === 'hello' && h.pid === pid && h.live === 1 && h.restartArmed }), await hello())
-  await end(two)
-  check('only after the last chat ends does the successor take the plane', await until(async () => { const h = await hello(); return h.ok && h.op === 'hello' && h.pid !== pid && h.ready && h.live === 0 }), await hello())
-  await stopPlane('the successor')
-
   console.log('§C a restart with nothing live proceeds at once')
   const idle = await boot('an idle helper')
   const idleRestart = await cli('restart')

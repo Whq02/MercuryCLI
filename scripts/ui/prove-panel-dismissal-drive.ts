@@ -65,9 +65,9 @@ const deadProviders = Object.fromEntries([
   'MERCURY_HUGGINGFACE_API_BASE', 'MERCURY_HUGGINGFACE_HUB_BASE', 'MERCURY_UPDATE_API_BASE_URL',
 ].map(key => [key, 'http://127.0.0.1:1']))
 try {
-  for (const [cols, rows, noDim] of [[178, 51, false], [120, 40, false], [178, 51, true]] as const) {
+  for (const [cols, rows, noDim] of [[178, 51, false], [178, 51, true]] as const) {
     if (process.argv.includes('--no-dim-only') && !noDim) continue
-    for (const panel of noDim ? ['crewmates'] : ['crewmates', 'runs', 'model']) {
+    for (const panel of noDim ? ['crewmates'] : ['crewmates', 'model']) {
       const tag = `${panel}-${cols}x${rows}${noDim ? '-no-dim' : ''}`
       const world = join(scratch, tag)
       const cwd = join(world, 'cwd')

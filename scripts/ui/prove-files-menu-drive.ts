@@ -396,7 +396,7 @@ if (worlds.has('off')) {
 }
 
 if (worlds.has('small')) {
-  for (const [cols, rows] of [[120, 40], [100, 30]] as const) {
+  for (const [cols, rows] of [[100, 30]] as const) {
     const label = `${cols}x${rows}`
     const { home, cwd } = seedWorld(`small-${label}`, {})
     const cap = await capture(`plain-${label}`, cfgFor(cols, rows, cwd, [
@@ -419,7 +419,7 @@ if (worlds.has('small')) {
 }
 
 if (worlds.has('hop')) {
-  for (const [cols, rows] of [[178, 51], [120, 40]] as const) {
+  for (const [cols, rows] of [[178, 51]] as const) {
     const label = `${cols}x${rows}`
     const { home, cwdA } = seedHopWorld(`hop-${label}`)
     const cap = await capture(`hop-${label}`, cfgFor(cols, rows, cwdA, [

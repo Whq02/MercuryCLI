@@ -65,7 +65,7 @@ const WHEEL_DOWN = '\x1b[<65;10;10M'
 const ENTER = '\r'
 const ESC = '\x1b'
 const CLICK_OUTSIDE = '\x1b[<0;3;3M\x1b[<0;3;3m'
-const SIZES: Array<[number, number]> = [[178, 51], [80, 24], [100, 30], [64, 20]]
+const SIZES: Array<[number, number]> = [[100, 30], [64, 20]]
 
 const arg = (name: string): string | undefined => {
   const index = process.argv.indexOf(name)

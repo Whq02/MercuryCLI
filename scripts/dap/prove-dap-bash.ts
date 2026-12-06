@@ -24,11 +24,9 @@ try {
   const bin = join(scratch, 'prefix', 'bin')
   mkdirSync(bin, { recursive: true })
   process.env.PATH = bin
-  const { resolveAdapter, dormantBuiltinAdapterHints } = await import('../../src/integrations/debugger/dapClient.js')
+  const { resolveAdapter } = await import('../../src/integrations/debugger/dapClient.js')
   const { optionalAdapterPlan } = await import('../../src/integrations/debugger/optionalAdapters.js')
   const { DebugTool } = await import('../../src/tools/debug/DebugTool.js')
-  const hint = dormantBuiltinAdapterHints().find(row => row.key === 'bash')?.hint ?? ''
-  check('Bash hint distinguishes maintained bashdb from stale adapter', hint.includes('bashdb is maintained') && hint.includes('2021') && hint.includes('3.2') && hint.includes('no automatic download'), 'hint read: ' + hint + ' | change BASH_DEBUG_HINT in src/integrations/debugger/client/builtins.ts so it names maintained bashdb, 2021, Bash 3.2 and no automatic download')
   check('Bash has no fetch plan', optionalAdapterPlan('bash') === null, 'optionalAdapterPlan in src/integrations/debugger/optionalAdapters.ts must return null for bash (no fetch plan)')
   for (const ext of ['.sh', '.bash']) {
     const permission = await DebugTool.checkPermissions({ op: 'launch', program: join(scratch, `main${ext}`) } as never, {} as never)

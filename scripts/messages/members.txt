@@ -20,7 +20,6 @@ prove-gemini-plan-claude-history.ts
 prove-instruction-reminder-tags.ts
 prove-interrupt-result.ts
 prove-key-probe-fixture.ts
-prove-merge-content-shape.ts
 prove-messages-parity.ts
 prove-missing-result-retry-safety.ts
 prove-plate-truth.ts

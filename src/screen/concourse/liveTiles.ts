@@ -59,6 +59,8 @@ export function lastLineOf(text: string): string {
   return ''
 }
 
+export const ASK_TILE_WAIT_WORDS = 'waiting for your answer'
+
 export function askTileCopy(title: string, question: string): string {
   const lead = `"${title}" asks to `
   return question.startsWith(lead) ? question.slice(lead.length) : question

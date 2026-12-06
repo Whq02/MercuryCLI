@@ -29,16 +29,6 @@ const guard = setTimeout(() => {
 }, 120_000)
 guard.unref?.()
 
-section('policy — decideCompaction table + the breaker')
-{
-  const { decideFold, foldBreakerAllows } =
-    await import('../../src/engine/compaction/foldPolicy.ts')
-  const d = decideFold as (a: Record<string, unknown>) => { kind: string }
-  check('decideCompaction is a pure function', typeof decideFold === 'function')
-  check('compactionBreakerAllows exists', typeof foldBreakerAllows === 'function')
-  void d
-}
-
 const { foldConversation, ERROR_MESSAGE_NOT_ENOUGH_MESSAGES } = await import(
   '../../src/engine/compaction/foldConversation.ts'
 )

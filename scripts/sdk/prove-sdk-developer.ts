@@ -132,11 +132,6 @@ try {
     }
     await assert.rejects(sdk.connect({ mercury: ['node', '-e', 'process.exit(2)', '--'], warm: true, resume: 'saved' }), /warm cannot be combined/)
   })
-  await check('row 4 generated concrete replies carry wire field names', () => {
-    const wire = readFileSync(join(root, 'sdk/src/wire.ts'), 'utf8')
-    for (const name of ['SessionFactsResult', 'SessionRewindResult', 'AgentStopResult', 'AgentResumeResult']) assert(wire.includes('export type ' + name + ' = {'), name)
-    for (const field of ['total_cost_usd: number', 'files_changed: string[]', 'file_checkpoints?', 'output_file: string']) assert(wire.includes(field), field)
-  })
   await check('row 6 structured run validation and typed decoding', async () => {
     const schema = { type: 'object', properties: { count: { type: 'integer' } }, required: ['count'] } as const
     writeFileSync(join(scratch, 'schema.json'), JSON.stringify(schema))

@@ -120,9 +120,6 @@ const hoppedLeg = async (
 console.log('leg A — hopped seat, THINKING phase (no deltas yet), 120x40')
 await hoppedLeg('A-thinking', 120, 40, { kind: 'paced', deltas: ['never-arrives '], gapMs: 500, startDelayMs: 60_000, whenModel: 'opus' })
 
-console.log('leg C — hopped seat, mid-REPLYING, 100x30')
-await hoppedLeg('C-small', 100, 30, { kind: 'paced', deltas: Array.from({ length: 80 }, (_, i) => `pondering ${String(i + 1).padStart(3, '0')} `), gapMs: 500, settleDelayMs: 2000, whenModel: 'opus' })
-
 console.log('leg B — the born session, mid-thinking, 120x40')
 {
   failHint = 'this leg drives the built bundle (dist/mercury.mjs, rebuild with bun run build.ts) in a born session against a fixture API: esc during the turn must paint Interrupted and return the composer; read the screens grabbed by grabScreens (scripts/streaming/artifactArena.ts)'

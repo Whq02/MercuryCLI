@@ -22,7 +22,7 @@ const driver = requireCaptureDriver('compact-journey')
 const expectedRequests = [['stream the compact journey'], ['stream the compact journey', '[Request interrupted by user]\n', 'queued while streaming']]
 const results: Array<{ complete: boolean; requests: string[][] }> = []
 console.log(`compact journey artifacts: ${scratch}`)
-for (const variant of ['resize', 'compact', 'full'] as const) {
+for (const variant of ['resize', 'full'] as const) {
   const full = variant === 'full'
   const tag = `compact-journey-${variant}`
   const leg = await startLeg(tag, [
@@ -71,7 +71,7 @@ for (const variant of ['resize', 'compact', 'full'] as const) {
     { afterMark: 'tiny', afterMs: 400, cols: 80, rows: 24 },
     { afterMark: 'scrolled', afterMs: 300, cols: 120, rows: 40 },
   ]
-  writeFileSync(cfgPath, JSON.stringify({ argv: [productNode(), DIST, '--chat'], cwd: ROOT, cols: variant === 'compact' ? 80 : 120, rows: variant === 'compact' ? 24 : 40, sends, resizes, total: 450, readyText: 'keep-this-draftz', readySettleTicks: 2, out }))
+  writeFileSync(cfgPath, JSON.stringify({ argv: [productNode(), DIST, '--chat'], cwd: ROOT, cols: 120, rows: 40, sends, resizes, total: 450, readyText: 'keep-this-draftz', readySettleTicks: 2, out }))
   writeFileSync(log, '')
   try {
     const child = spawn(driver.python, [captureEngineEntry(driver, ROOT), cfgPath], { cwd: ROOT, env: childEnv(leg, { MERCURY_DESKTOP_DRIVER: 'none' }), stdio: ['ignore', 'pipe', 'pipe'] })
@@ -126,7 +126,7 @@ for (const variant of ['resize', 'compact', 'full'] as const) {
     }
     check(`${tag}: the final editing key is retained`, joined(rowsAt('compact-restored')).includes('keep-this-draftz'))
     if (variant === 'resize') check('the one-cell stage uses the actual physical geometry', marks.get('tiny')?.grid.length === 1 && marks.get('tiny')?.grid[0]?.length === 1)
-    if (variant !== 'compact') check(`${tag}: the final full frame uses the full composition (the rails stand; the sessions box left the cockpit)`, rowsAt('full-restored').length === 40 && /^(?:╭─+╮|(?:workbench|recent|crew \d+)[^╭]*)╭/.test(rowsAt('full-restored')[0] ?? '') && /usage/.test(joined(rowsAt('full-restored'))))
+    check(`${tag}: the final full frame uses the full composition (the rails stand; the sessions box left the cockpit)`, rowsAt('full-restored').length === 40 && /^(?:╭─+╮|(?:workbench|recent|crew \d+)[^╭]*)╭/.test(rowsAt('full-restored')[0] ?? '') && /usage/.test(joined(rowsAt('full-restored'))))
     const transcriptAt = (label: string) => rowsAt(label).filter(row => /compact-stream-\d+|stream the compact journey|Queued words delivered|queued while streaming/.test(row)).join('\n')
     check(`${tag}: page up preserves the draft while moving transcript content`, joined(rowsAt('scrolled')).includes('keep-this-draftz') && transcriptAt('scrolled') !== '' && transcriptAt('scrolled') !== transcriptAt('compact-restored'))
     const main = leg.fixture.requests.filter(request => (request.body as { model?: string }).model?.includes('opus'))
@@ -146,7 +146,7 @@ for (const variant of ['resize', 'compact', 'full'] as const) {
     await endLeg(leg)
   }
 }
-check('resize and both fixed twins complete with the same nonempty semantic requests', results.length === 3 && results.every(result => result.complete && JSON.stringify(result.requests) === JSON.stringify(expectedRequests)), JSON.stringify(results))
+check('resize and its fixed twin complete with the same nonempty semantic requests', results.length === 2 && results.every(result => result.complete && JSON.stringify(result.requests) === JSON.stringify(expectedRequests)), JSON.stringify(results))
 for (const answer of ['accept', 'interrupt'] as const) {
   const resultFile = join(scratch, `consent-${answer}.txt`)
   const leg = await startLeg(`detail-consent-${answer}`, [

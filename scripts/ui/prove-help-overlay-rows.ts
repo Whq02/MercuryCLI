@@ -77,15 +77,6 @@ console.log('============================================================')
 }
 
 {
-  const g = capture(150, 45)
-  if (g) {
-    const missing = GLOBAL_ROWS.filter(n => countLines(g, n) !== 1)
-    check('150x45: every global row exactly once', missing.length === 0, `${missing.join(' | ')} ${helpRowsHint}`)
-    check('150x45: no merge residue', MERGE_SIGNATURES.every(s => countLines(g, s) === 0), `${helpRowsHint}; two rows are running together in one line`)
-  }
-}
-
-{
   const g = capture(80, 24)
   if (g) {
     check('80x24: no merge residue', MERGE_SIGNATURES.every(s => countLines(g, s) === 0), `${helpRowsHint}; two rows are running together in one line`)

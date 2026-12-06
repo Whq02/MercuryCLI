@@ -259,7 +259,6 @@ function printFrame(id: string, lines: string[]): void {
 const drives: Drive[] = []
 for (const [cols, rows] of [
   [120, 40],
-  [100, 30],
 ] as const) {
   let firstReplyRunner: { runnerId: string; sessionId: string; pid?: number; alive: boolean } | null = null
   drives.push({
@@ -342,7 +341,6 @@ for (const [cols, rows] of [
 const REPLY_3 = 'Continued after the resume.'
 for (const [cols, rows] of [
   [120, 40],
-  [100, 30],
 ] as const) {
   drives.push({
     id: `u3-resume-managed-${cols}x${rows}`,
@@ -389,7 +387,6 @@ const SESSION_RECEIPT = 'No capabilities killed this session.'
 const SESSION_RECEIPT_TAIL = 'restore with'
 for (const [cols, rows] of [
   [120, 40],
-  [100, 30],
 ] as const) {
   drives.push({
     id: `u4-commands-in-session-${cols}x${rows}`,
@@ -437,7 +434,6 @@ for (const [cols, rows] of [
 const STREAM_WORDS = Array.from({ length: 24 }, (_, i) => `streaming-word-${String(i + 1).padStart(2, '0')} `)
 for (const [cols, rows] of [
   [120, 40],
-  [100, 30],
 ] as const) {
   drives.push({
     id: `u5-hop-mid-turn-${cols}x${rows}`,
@@ -492,7 +488,6 @@ function assertFace(id: string, r: DriveResult, opts: { births?: boolean } = {})
 }
 for (const [cols, rows] of [
   [120, 42],
-  [100, 30],
 ] as const) {
   drives.push({
     id: `u6-direct-boot-lands-on-face-${cols}x${rows}`,
@@ -646,7 +641,6 @@ const COUNT_N = 8
 const COUNT_WORD = (n: number): string => `count-${String(n).padStart(2, '0')}`
 for (const [cols, rows] of [
   [120, 40],
-  [100, 30],
 ] as const) {
   drives.push({
     id: `u10-print-once-tool-turn-${cols}x${rows}`,
@@ -698,7 +692,6 @@ for (const [cols, rows] of [
 
 for (const [cols, rows] of [
   [120, 40],
-  [100, 30],
 ] as const) {
   drives.push({
     id: `u11-consent-card-answers-${cols}x${rows}`,

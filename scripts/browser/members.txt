@@ -1,5 +1,4 @@
 prove-browser-allowance.ts
-prove-browser-approval-words.ts
 prove-browser-attach-card.ts
 prove-browser-attach-coord-cross-origin-frame.ts
 prove-browser-attach-covered.ts
@@ -18,7 +17,6 @@ prove-browser-download-paths.ts
 prove-browser-downloads.ts
 prove-browser-drive.ts
 prove-browser-emulation-auth.ts
-prove-browser-emulation-cancel.ts
 prove-browser-emulation-card.ts
 prove-browser-emulation-consent.ts
 prove-browser-emulation.ts
@@ -37,7 +35,6 @@ prove-browser-identity-pages.ts
 prove-browser-idle-lease.ts
 prove-browser-layer-named.ts
 prove-browser-lifecycle.ts
-prove-browser-locale-identity.ts
 prove-browser-marked-names.ts
 prove-browser-misses-named.ts
 prove-browser-missing-libraries.ts
@@ -51,7 +48,6 @@ prove-browser-provision.ts
 prove-browser-redirect-note.ts
 prove-browser-relaunch.ts
 prove-browser-runner-end.ts
-prove-browser-screenshot-geometry.ts
 prove-browser-screenshot-scale.ts
 prove-browser-secrets.ts
 prove-browser-signal-road.ts

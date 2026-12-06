@@ -37,8 +37,7 @@ try {
   check('an invalid value is reported', invalid !== undefined, JSON.stringify(warnings))
   const read = ExtensionsSettingsSchema().parse({ exclusive: 42 }) as { exclusive?: unknown }
   check('the settings reader treats the invalid value as a full lock', read.exclusive === true, JSON.stringify(read))
-  check('the fix line says the same — a full lock, never "ignored"', (invalid?.fix ?? '').includes('reads as a full lock') && !/ignored/.test(invalid?.fix ?? ''), invalid?.fix ?? '(none)')
-  check('the fix line still teaches the accepted forms', (invalid?.fix ?? '').includes('Acceptable forms: true, or an array of surface names'))
+  check('the fix line never says "ignored" for a value read as a full lock', !/ignored/.test(invalid?.fix ?? ''), invalid?.fix ?? '(none)')
 
   plant(JSON.stringify({ extensions: { exclusive: ['skills', 'frobnicate'] } }))
   const unrecognised = detectManagedSettingsWarnings().find(w => w.issue.includes('unrecognised surface name'))

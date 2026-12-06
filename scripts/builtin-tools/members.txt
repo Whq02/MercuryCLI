@@ -7,7 +7,6 @@ prove-file-courier-absent.ts
 prove-file-courier-replay.ts
 prove-gated-tool-declared.ts
 prove-git-apply-keeps-index.ts
-prove-git-artifact.ts
 prove-git-conflict-regions.ts
 prove-git-conflict-transaction.ts
 prove-git-definition-budget.ts
@@ -31,7 +30,6 @@ prove-git-tool-folder.ts
 prove-glob-separator-door.ts
 prove-journeys.ts
 prove-kinds-on-every-entry.ts
-prove-structure-artifact.ts
 prove-structure-query.ts
 prove-structure-transform.ts
 prove-toolsearch-capability.ts

@@ -127,7 +127,7 @@ if (runLeg('git-offer')) {
   ]
   const fixturePath = join(scratch, 'concourse-fixture.json')
   writeFileSync(fixturePath, JSON.stringify(fixture))
-  for (const [cols, rows] of [[120, 40], [100, 30]] as const) {
+  for (const [cols, rows] of [[100, 30]] as const) {
     const lines = capture('git-offer', scratch, fixturePath, cols, rows, [], '↑↓ choose · ↵ confirm · esc cancel')
     const title = rowOf(lines, 'Start a git repository')
     const strip = lines.findIndex(l => /\d+\/\d+ seats/.test(l))

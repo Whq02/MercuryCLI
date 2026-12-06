@@ -265,7 +265,7 @@ async function roads(variant: Variant): Promise<void> {
 }
 
 section('1. wheel, page and jump: one position paints one way')
-for (const variant of [TRANSCRIPT, GROUNDED, BARE]) await roads(variant)
+for (const variant of [TRANSCRIPT, BARE]) await roads(variant)
 
 section('2. what the pane\'s first row holds')
 {

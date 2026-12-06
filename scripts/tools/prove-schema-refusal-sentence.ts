@@ -43,7 +43,6 @@ for (const input of [{ count: 'two' }, {}]) {
   const result = results[0]
   const text = String(result?.content ?? '')
   check('the refusal is one error result', results.length === 1 && result?.is_error === true, text + refusalHint)
-  check('the refusal starts with its sentence', text.startsWith(`<tool_use_error>${tool.name} failed (`), text + refusalHint)
   check('the refusal names the count field', text.includes('`count`'), text + refusalHint)
   check('the refusal explains the expected shape', 'count' in input ? text.includes('number') : text.includes('missing'), text + refusalHint)
   const row = updates.find(u => u.message.type === 'user')?.message

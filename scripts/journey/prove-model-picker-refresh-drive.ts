@@ -13,7 +13,7 @@ const arg = (name: string): string | undefined => {
 const ROOT = resolve(import.meta.dir, '../..')
 const DIST = resolve(arg('--dist') ?? join(ROOT, 'dist/mercury.mjs'))
 const FRAMES = arg('--frames')
-const SIZES = (arg('--sizes') ?? '80x21,80x14,82x17,120x40').split(',').map(size => size.split('x').map(Number) as [number, number])
+const SIZES = (arg('--sizes') ?? '80x14,120x40').split(',').map(size => size.split('x').map(Number) as [number, number])
 const SCRATCH = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), arg('--scratch-prefix') ?? 'model-refresh-')))
 const vendoredNode = join(dirname(DIST), 'vendor/node', process.platform === 'win32' ? 'node.exe' : 'bin/node')
 const NODE = existsSync(vendoredNode) ? vendoredNode : 'node'

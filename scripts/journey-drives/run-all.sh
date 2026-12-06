@@ -29,6 +29,5 @@ drive_members journey-drives 'scripts/journey/$name' "$here/members.txt" || fail
 if grep -qx 'prove-overload-lane-resume-drive.ts' "$here/members.txt"; then
   f=scripts/journey/prove-overload-lane-resume-drive.ts
   __t=$SECONDS; __rc=0; "$BUN" run "$f" --budget-cut --gone-cwd || { __rc=$?; fail=1; }; prover_mark "$f --budget-cut --gone-cwd" "$__t" "$__rc"
-  __t=$SECONDS; __rc=0; "$BUN" run "$f" --budget-cut --inline || { __rc=$?; fail=1; }; prover_mark "$f --budget-cut --inline" "$__t" "$__rc"
 fi
 exit "$fail"

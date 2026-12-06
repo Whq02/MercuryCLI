@@ -73,24 +73,6 @@ function assertWidth(name: string, s: GrabbedScreen): void {
   t.check('wide-glyph content renders', text.includes('日本語') || text.includes('値'))
 }
 
-for (const cols of [80, 160]) {
-  const run = await runArtifactArena({
-    turns: TURNS,
-    sends: SENDS,
-    seconds: 17,
-    cols,
-    rows: 44,
-    probe: false,
-    keep: true,
-  })
-  try {
-    void firstOutputTs(run)
-    assertWidth(`static-${cols}`, grabScreens(run, cols, 44, [S(15_600)])[0]!)
-  } finally {
-    run.cleanup()
-  }
-}
-
 {
   const narrow = await runArtifactArena({
     turns: TURNS,

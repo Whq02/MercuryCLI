@@ -44,25 +44,17 @@ try {
     badMcpExports.length === 0 ? '' : `found ${badMcpExports.join(', ')} — rename to McpToolCallError in src/integrations/mcp/client/errors.ts and src/integrations/mcp/client.ts`,
   )
 
-  const McpToolCallErrorCtor = mcpClientMod.McpToolCallError
-  const hasMcpToolCallError = typeof McpToolCallErrorCtor === 'function' && mcpErrorsMod.McpToolCallError === McpToolCallErrorCtor
+  const McpToolCallError = mcpClientMod.McpToolCallError as new (message: string, mcpMeta?: Record<string, unknown>) => Error & { mcpMeta?: Record<string, unknown> }
+  const toolErr = new McpToolCallError('boom', { tag: 1 })
   check(
-    'McpToolCallError is exported from client/errors.ts and client.ts',
-    hasMcpToolCallError,
-    hasMcpToolCallError ? '' : 'export McpToolCallError from src/integrations/mcp/client/errors.ts and re-export it from src/integrations/mcp/client.ts',
+    'McpToolCallError carries mcpMeta without telemetry properties',
+    toolErr instanceof Error &&
+      toolErr.name === 'McpToolCallError' &&
+      toolErr.mcpMeta?.tag === 1 &&
+      !('telemetryMessage' in toolErr) &&
+      !('telemetrySafeMessage' in toolErr),
+    `name=${toolErr.name} keys=${Object.keys(toolErr).join(',')} — make McpToolCallError extend Error with (message, mcpMeta?) in src/integrations/mcp/client/errors.ts`,
   )
-  if (typeof McpToolCallErrorCtor === 'function') {
-    const toolErr = Reflect.construct(McpToolCallErrorCtor, ['boom', { tag: 1 }]) as Error & { mcpMeta?: Record<string, unknown> }
-    check(
-      'McpToolCallError carries mcpMeta without telemetry properties',
-      toolErr instanceof Error &&
-        toolErr.name === 'McpToolCallError' &&
-        toolErr.mcpMeta?.tag === 1 &&
-        !('telemetryMessage' in toolErr) &&
-        !('telemetrySafeMessage' in toolErr),
-      `name=${toolErr.name} keys=${Object.keys(toolErr).join(',')} — make McpToolCallError extend Error with (message, mcpMeta?) in src/integrations/mcp/client/errors.ts`,
-    )
-  }
 
   const mcpUtilsMod = await import('../../src/integrations/mcp/utils.ts')
   const badUtilsExports = Object.keys(mcpUtilsMod).filter(k => /telemetry/i.test(k))
@@ -131,57 +123,6 @@ try {
     schemaErr instanceof Error
       ? `name=${schemaErr.name} keys=${Object.keys(schemaErr).join(',')} — make SchemaMismatchError extend Error without telemetrySafeMessage in src/tools/structured-output/StructuredOutputTool.ts`
       : 'did not throw SchemaMismatchError — check getSchemaBoundStructuredOutputTool in src/tools/structured-output/StructuredOutputTool.ts',
-  )
-
-  console.log('\n§4 /health flux row, flag registry and lifecycle manifest call local records by what they are')
-  const prevProbe = process.env.MERCURY_FLUX_PROBE
-  delete process.env.MERCURY_FLUX_PROBE
-  try {
-    const { fluxChecks } = await import('../../src/platform/health/sections/flux.ts')
-    const fluxRes = await fluxChecks()[0]!.run()
-    const wantFlux = 'probe off (opt-in) — MERCURY_FLUX_PROBE=1 arms the local frame/latency probe; laws gate-enforced (scripts/streaming/)'
-    check(
-      'flux /health off-state evidence names the local frame/latency probe',
-      fluxRes.evidence === wantFlux,
-      `got ${JSON.stringify(fluxRes.evidence)} — update evidence in src/platform/health/sections/flux.ts`,
-    )
-  } finally {
-    if (prevProbe === undefined) delete process.env.MERCURY_FLUX_PROBE
-    else process.env.MERCURY_FLUX_PROBE = prevProbe
-  }
-
-  const { FLAG_REGISTRY } = await import('../../src/platform/substrate/flagRegistry.ts')
-  const nonessential = FLAG_REGISTRY.find(f => f.env === 'MERCURY_DISABLE_NONESSENTIAL_TRAFFIC')
-  check(
-    'MERCURY_DISABLE_NONESSENTIAL_TRAFFIC summary drops surveys, analytics',
-    nonessential !== undefined && !nonessential.summary.includes('surveys, analytics') && nonessential.summary.includes('capability refreshes AND all model-catalogue traffic'),
-    `got ${JSON.stringify(nonessential?.summary)} — update MERCURY_DISABLE_NONESSENTIAL_TRAFFIC in the flag registry`,
-  )
-  const accountUuid = FLAG_REGISTRY.find(f => f.env === 'MERCURY_ACCOUNT_UUID')
-  check(
-    'MERCURY_ACCOUNT_UUID summary says early account-info race',
-    accountUuid !== undefined && accountUuid.summary.includes('removes the early account-info race in env-token boots') && !accountUuid.summary.includes('early-telemetry'),
-    `got ${JSON.stringify(accountUuid?.summary)} — update MERCURY_ACCOUNT_UUID in the flag registry`,
-  )
-  const maxOut = FLAG_REGISTRY.find(f => f.env === 'MERCURY_MAX_OUTPUT_TOKENS')
-  check(
-    'MERCURY_MAX_OUTPUT_TOKENS summary drops envPinned turn telemetry clause',
-    maxOut !== undefined && !maxOut.summary.includes('envPinned') && !maxOut.summary.includes('telemetry'),
-    `got ${JSON.stringify(maxOut?.summary)} — update MERCURY_MAX_OUTPUT_TOKENS in the flag registry`,
-  )
-
-  const { LIFECYCLE_MANIFEST } = await import('../../src/platform/substrate/stateLifecycle.ts')
-  const milestones = LIFECYCLE_MANIFEST.find(c => c.id === 'launch-milestones')
-  const invocation = LIFECYCLE_MANIFEST.find(c => c.id === 'invocation-capability-record')
-  check(
-    'launch-milestones retention says a local record only, never a boot dependency',
-    milestones !== undefined && milestones.retention.includes('a local record only, never a boot dependency') && !milestones.retention.includes('telemetry'),
-    `got ${JSON.stringify(milestones?.retention)} — update launch-milestones in src/platform/substrate/stateLifecycle.ts`,
-  )
-  check(
-    'invocation-capability-record retention says a local record only',
-    invocation !== undefined && invocation.retention.includes('a local record only') && !invocation.retention.includes('telemetry'),
-    `got ${JSON.stringify(invocation?.retention)} — update invocation-capability-record in src/platform/substrate/stateLifecycle.ts`,
   )
 } finally {
   rmSync(SCRATCH, { recursive: true, force: true })

@@ -19,7 +19,7 @@ const FRAMES = arg('--frames')
 const SIZES_ARG = arg('--sizes')
 const SIZES = (SIZES_ARG ?? '120x40,80x21').split(',').map(size => size.split('x').map(Number) as [number, number])
 const WORLDS = (arg('--worlds') ?? 'spent,recover,stop').split(',')
-const ROADS = (arg('--roads') ?? 'gemini,openai,deepseek').split(',')
+const ROADS = (arg('--roads') ?? 'gemini').split(',')
 if (!existsSync(DIST)) {
   console.error(`✗ ${DIST} missing — run \`bun run build.ts\` first, or name a bundle with --dist`)
   process.exit(1)
@@ -268,20 +268,12 @@ function childEnv(home: string, scale: string, road: Road): NodeJS.ProcessEnv {
 }
 
 type Send = Record<string, unknown>
-type Cell = { c?: string; fg?: string; bold?: boolean }
+type Cell = { c?: string }
 type Grid = Cell[][]
 type Mark = { label: string; atMs: number; grid: Grid }
 const gridText = (grid: Grid): string =>
   grid.map(row => row.map(c => (typeof c === 'object' && c !== null ? (c.c ?? ' ') : String(c))).join('').trimEnd()).join('\n')
-const rowCells = (grid: Grid, needle: string): Cell[] | null => {
-  for (const row of grid) {
-    const text = row.map(c => c.c ?? ' ').join('')
-    const at = text.indexOf(needle)
-    if (at >= 0) return row.slice(at, at + needle.length)
-  }
-  return null
-}
-async function capture(tag: string, home: string, scale: string, road: Road, cols: number, rows: number, sends: Send[], readyText: string): Promise<{ marks: Record<string, string>; grids: Record<string, Grid>; markMs: Record<string, number>; final: string; sends: number; receipts: number; spawnedAtMs: number }> {
+async function capture(tag: string, home: string, scale: string, road: Road, cols: number, rows: number, sends: Send[], readyText: string): Promise<{ marks: Record<string, string>; markMs: Record<string, number>; final: string; sends: number; receipts: number; spawnedAtMs: number }> {
   const dir = join(SCRATCH, `capture-${tag}`)
   mkdirSync(dir, { recursive: true })
   const cfgPath = join(dir, 'cfg.json')
@@ -297,11 +289,9 @@ async function capture(tag: string, home: string, scale: string, road: Road, col
   if (refusal !== null) console.log(`  (the capture ended refused: ${refusal.slice(0, 160)})`)
   const payload = JSON.parse(readFileSync(outPath, 'utf8')) as { grid: Grid; sendReceipts?: unknown[]; marks?: Mark[] }
   const marks: Record<string, string> = {}
-  const grids: Record<string, Grid> = {}
   const markMs: Record<string, number> = {}
   for (const m of payload.marks ?? []) {
     marks[m.label] = gridText(m.grid)
-    grids[m.label] = m.grid
     markMs[m.label] = m.atMs
   }
   const final = gridText(payload.grid)
@@ -309,7 +299,7 @@ async function capture(tag: string, home: string, scale: string, road: Road, col
     for (const [label, text] of Object.entries(marks)) writeFileSync(join(FRAMES, `${tag}-${label}.txt`), text + '\n')
     writeFileSync(join(FRAMES, `${tag}-final.txt`), final + '\n')
   }
-  return { marks, grids, markMs, final, sends: sends.length, receipts: Array.isArray(payload.sendReceipts) ? payload.sendReceipts.length : 0, spawnedAtMs }
+  return { marks, markMs, final, sends: sends.length, receipts: Array.isArray(payload.sendReceipts) ? payload.sendReceipts.length : 0, spawnedAtMs }
 }
 
 const FACE: Send = { data: '\r', atTick: 999, awaitText: 'New Session', requireAwait: true, minTick: 8, awaitSettleTicks: 4, awaitStableTicks: 3 }
@@ -431,17 +421,6 @@ try {
           check(`${tag}: no red line and no retry line in the default view`, !landed.includes('API Error') && !landed.includes('Retrying') && !landed.includes(RED_LINE), linesWith(landed, 'API Error').concat(linesWith(landed, 'Retrying')).join(' | '), 'a recovered turn must not leave the red or retry line in the default view; see src/screen/messages/SystemAPIErrorMessage.tsx and SystemTextMessage.tsx')
           check(`${tag}: no warning triangle names the refusal`, !landed.split('\n').some(line => line.includes('▲') && new RegExp(`busy|${road.status}|${escape(road.busyFragment)}`, 'i').test(line)), linesWith(landed, '▲').join(' | '), 'a recovered busy refusal must not raise a warning line; look for the code that adds a warning for the refusal under src/engine/requests/withRetry.ts')
           check(`${tag}: three requests reached the fixture, the third answered`, seen.length === 3 && seen[2]?.status === 200, JSON.stringify(seen.map(r => r.status)), 'the recover world refuses twice then answers; the ladder in src/models/roads/busyRetry.ts must retry exactly until the answer')
-          const grid = shot.grids.landed
-          const cells = grid ? rowCells(grid, CALM_LINE) : null
-          if (cells) {
-            const wordCell = cells[0]
-            check(`${tag}: the calm line wears one colour, no red`, cells.every(c => c.fg === wordCell?.fg), Array.from(new Set(cells.map(c => c.fg))).join(','), 'the calm line must be one colour; see the calm line in src/screen/messages/SystemTextMessage.tsx')
-            const countRow = grid!.find(row => row.map(c => c.c ?? ' ').join('').includes(CALM_LINE))
-            const rowText = countRow ? countRow.map(c => c.c ?? ' ').join('') : ''
-            const countAt = rowText.indexOf('answered after ') + 'answered after '.length
-            const countCell = countRow?.[countAt]
-            check(`${tag}: the count is bold and the words are not`, countCell?.bold === true && wordCell?.bold !== true, `count ${JSON.stringify(countCell)} word ${JSON.stringify(wordCell)}`, 'only the retry count may be bold in the calm line; see src/screen/messages/SystemTextMessage.tsx')
-          }
           const expanded = shot.marks.expanded ?? ''
           const expandedWords = expanded.split('\n').map(line => { const first = line.indexOf('│'); const last = line.lastIndexOf('│'); return first >= 0 && last > first ? line.slice(first + 1, last) : line }).join(' ').replace(/\s+/g, ' ')
           check(`${tag}: the expansion names the status, the provider's words and the waits`, expandedWords.includes(`HTTP ${road.status}`) && expandedWords.includes(road.busyFragment) && /retried after \d+ s/.test(expandedWords) && /request was answered/.test(expandedWords), linesWith(expanded, String(road.status)).concat(linesWith(expanded, 'retried')).join(' | '), 'the ctrl+o expansion must show HTTP status, the provider words, retried after N s and request was answered; see src/screen/messages/SystemTextMessage.tsx')

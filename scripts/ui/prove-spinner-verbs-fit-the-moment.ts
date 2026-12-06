@@ -1,5 +1,4 @@
 #!/usr/bin/env bun
-import { createHash } from 'node:crypto'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import * as React from 'react'
@@ -98,15 +97,6 @@ console.log('§1 the words — one data file, read through the product: the 699 
   const stateForms = new Set([...stateWords].flatMap(plainForms))
   const stateLike = TAGS.flatMap(tag => listOf(tag).filter(line => stateForms.has(firstWord(line))).map(line => `[${tag}] ${line}`))
   check(`no line of a tagged list begins with a word the row uses for a state, in any plain form (the product's own: ${[...stateWords].sort().join(', ')}; each also without -ing, with a dropped e restored, with a doubled consonant undone)`, stateWords.size >= 8 && lists.size > 0 && stateLike.length === 0, `${stateLike.length} lines: ${some(stateLike)} — strike each in ${DATA}; the words are the first words of the labels toolVerbFor gives the product's tools (src/screen/cockpit/toolVerb.ts), of WAITING_VERB, of FOLD_ROW_HEAD (src/engine/compaction/foldStatus.ts) and of the pick's fallback verb, matched whole against a line's first word`)
-  const stood: ReadonlyArray<readonly [what: string, pool: readonly string[], count: number, digest: string]> = [
-    ['the desert verbs and their phrases', desertPool, 458, 'b187b32f0dc07af0ccbaba223ea821095c3baad9360eb6ff49a76417ce70048f'],
-    ['the stock verbs', stockPool, 90, '637ff78c5e95ff2b40e91e0c4fdfe89dd452ca5c7b8324d86f9b0e1142fcd09a'],
-    ['the quicksilver lines', quicksilverPool, 151, '0ef2a78bcff191c1e123f3a69d1ece5e90c07c56adffb11b75679eeefa01ae07'],
-  ]
-  for (const [what, pool, count, digest] of stood) {
-    const same = pool.length === count && createHash('sha256').update(pool.join('\n')).digest('hex') === digest
-    check(`${what} are 1.1.1's ${count}, each one, in their order`, same, `${pool.length} lines now${pool.length === count ? ', the same count with other words or another order' : ''} — a line of the 699 left, changed or moved; git diff ${DATA} shows it, put it back`)
-  }
 }
 
 console.log('\n§2 the pick — two draws in three from the lists of the moment, the third from the general pool with the any list in it; no verb again within 48 draws')

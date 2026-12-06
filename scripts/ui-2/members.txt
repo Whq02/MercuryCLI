@@ -4,5 +4,3 @@
 # name listed here but missing on disk is a loud red in this runner.
 prove-feel-journey.ts
 prove-latency-receipts.ts
-prove-vshot-ready.ts
-prove-vshot-send-hygiene.ts

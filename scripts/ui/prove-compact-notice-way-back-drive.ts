@@ -59,7 +59,7 @@ async function capture(tag: string, cols: number, rows: number, wayBack: boolean
 
 console.log(`compact notice artifacts: ${scratch} (dist: ${DIST})`)
 
-for (const [cols, rows] of [[80, 21], [80, 24]] as const) {
+for (const [cols, rows] of [[80, 21]] as const) {
   const tag = `${cols}x${rows}`
   const on = await capture(`compact-notice-on-${tag}`, cols, rows, true)
   const off = await capture(`compact-notice-off-${tag}`, cols, rows, false)

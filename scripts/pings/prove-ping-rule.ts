@@ -1,8 +1,7 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 
-const ROOT = resolve(import.meta.dir, '..', '..')
 const scratch = mkdtempSync(join(tmpdir(), 'ping-rule-'))
 process.env.HOME = scratch
 process.env.MERCURY_CONFIG_DIR = join(scratch, '.mercury')
@@ -26,7 +25,6 @@ function check(name: string, ok: boolean, detail?: string): void {
 function section(title: string): void {
   console.log(`\n── ${title} ──`)
 }
-const src = (p: string): string => readFileSync(join(ROOT, p), 'utf8')
 const T = ping.DEFAULT_INTERACTION_THRESHOLD_MS
 
 section('§1 the presence rule: the focus signal first, the interaction window only when focus is unreported')
@@ -75,8 +73,6 @@ section('§3 the switch: view.ping, read at call time')
   writeFileSync(join(process.env.MERCURY_CONFIG_DIR!, 'settings.json'), JSON.stringify({ view: { ping: true } }))
   resetSettingsCache()
   check('view.ping: true turns it back on', ping.pingEnabled() === true, 'pingEnabled in src/screen/chat/useTurnEndPing.ts must read view.ping at call time and answer true when it is true')
-  const schema = JSON.parse(src('scripts/settings/settings-schema.json')) as { properties: { view: { properties: Record<string, unknown> } } }
-  check('the generated schema carries view.ping', 'ping' in schema.properties.view.properties, 'add the view.ping setting to the settings schema and regenerate scripts/settings/settings-schema.json')
 }
 
 

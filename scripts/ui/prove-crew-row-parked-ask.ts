@@ -182,10 +182,10 @@ section('§4 the crew view paints the sentence on the row')
   const wide = await paint(220)
   const narrow = await paint(160)
   _resetFocusedSessionConnectorForTesting()
-  check('the row stands with the status cell the count already gave it', wide.includes('waiting for your answer'), `${wide} · the row status cell for pendingAsks is painted by src/screen/widgets/faces/CrewView.tsx`)
+  check('the row stands with the status cell the count already gave it', wide.includes('waiting for an answer'), `${wide} · the row status cell for pendingAsks is painted by src/screen/widgets/faces/CrewView.tsx`)
   check('RED ON THE BASE: the row says what the crewmate asks to run', wide.includes('asks to run Read — allow?'), `${wide} · CrewView in src/screen/widgets/faces/CrewView.tsx must paint the crewAskWaitDetail sentence on the row`)
   check("…and the clock in the row's own grammar", /refused by itself at \d\d:\d\d \(in \d+m\)/.test(wide), `${wide} · the row must carry the clock words from askClockWords in src/permissions/rules/askWords.ts`)
-  check('the ask sits on the tail after the elapsed time', wide.indexOf('asks to run Read') > wide.indexOf('waiting for your answer'), `${wide} · the ask sentence goes after the status cell on the row in src/screen/widgets/faces/CrewView.tsx`)
+  check('the ask sits on the tail after the elapsed time', wide.indexOf('asks to run Read') > wide.indexOf('waiting for an answer'), `${wide} · the ask sentence goes after the status cell on the row in src/screen/widgets/faces/CrewView.tsx`)
   check('at 160 columns the words still stand and the tail sheds the clock last', narrow.includes('asks to run Read — allow?'), `${narrow} · at 160 columns the row in src/screen/widgets/faces/CrewView.tsx must shed the clock before the ask words`)
 
   section('§5 a seat parked on the board keeps one row, and the usage keeps one column')
@@ -217,7 +217,7 @@ section('§4 the crew view paints the sentence on the row')
   const rowHint = 'CrewmateRow and crewRowStatus in src/screen/widgets/faces/CrewView.tsx draw the row; boardWaitWords in src/crew/board/waits.ts words the wait'
   check('each crewmate is one row, and no row spills onto a line of its own', rowsOf(drawn, 'fjord').length === 1 && rowsOf(drawn, 'reef').length === 1 && rowsOf(drawn, 'tarn').length === 1 && !drawn.some(line => /^[│\s]*…/.test(line)), `${drawn.join('\n')} · ${rowHint}`)
   check("at 116 columns the parked row keeps its state and its usage whole, and a wait with no room is left out, not cut to a stub", /\bparked\s+495\.5k context/.test(reef) && reef.includes('2.4m cached') && !reef.includes('wait'), `${reef} · ${rowHint}`)
-  check('with room the wait follows the usage, as one line of its subject alone', reefRoomy.includes('2.4m cached') && reefRoomy.indexOf('waiting on about lead113') > reefRoomy.indexOf('cached') && !reefRoomy.includes('Your seq'), `${reefRoomy} · ${rowHint}`)
+  check('with room the wait follows the usage, as one line of its subject alone', reefRoomy.includes('2.4m cached') && reefRoomy.indexOf('cached') !== -1 && reefRoomy.indexOf('waiting on about lead113') > reefRoomy.indexOf('cached') && !reefRoomy.includes('Your seq'), `${reefRoomy} · ${rowHint}`)
   check('the usage starts in one column on every row', usageAt(reef) > 0 && usageAt(reef) === usageAt(rowsOf(drawn, 'fjord')[0]) && usageAt(reef) === usageAt(rowsOf(drawn, 'tarn')[0]), `${drawn.filter(line => /context/.test(line)).join('\n')} · crewRowWidths in src/screen/widgets/faces/CrewView.tsx gives one status width to the rows in view`)
 }
 

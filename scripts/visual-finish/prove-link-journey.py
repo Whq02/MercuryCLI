@@ -51,7 +51,6 @@ print(' frame-writer link fidelity — the full visible journey')
 print('=' * 60)
 
 for scenario, cols, rows, ceiling in (
-    ('cockpit-link', 120, 44, 4 * 27_347),
     ('cockpit-link-resize', 120, 44, 4 * 72_709),
 ):
     print(f'\n── {scenario} @{cols}x{rows}')

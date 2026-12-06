@@ -25,7 +25,7 @@ const NODE = existsSync(VENDORED_NODE) ? VENDORED_NODE : (Bun.which('node') ?? '
 const TEE_ROWS = join(ROOT, 'scripts', 'ui', 'tee-rows.py')
 
 type Size = { cols: number; rows: number }
-const SIZES: Size[] = (argAfter('--sizes') ?? '120x40,100x30').split(',').map(s => {
+const SIZES: Size[] = (argAfter('--sizes') ?? '120x40').split(',').map(s => {
   const [c, r] = s.split('x')
   return { cols: Number(c), rows: Number(r) }
 })

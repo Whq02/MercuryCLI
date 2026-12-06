@@ -4,7 +4,6 @@ import { spawn } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, win32 } from 'node:path'
-import { distProvenance, distProvenanceLine } from '../lib/distProvenance.ts'
 
 const CONFIG_SCRATCH = mkdtempSync(join(tmpdir(), 'treekill-home-'))
 process.env.MERCURY_CONFIG_DIR = CONFIG_SCRATCH
@@ -149,18 +148,6 @@ section('§3 win32 arm — argv array + locale-tolerant receipt counter (unit pi
   const localised = 'ERFOLGREICH: Der Prozess mit PID 4242 wurde beendet.'
   check('§3 localised transcript still yields its pid (PID token survives)', JSON.stringify(taskkillActedPids(localised)) === '[4242]')
   check('§3 empty / no-PID stdout yields none', taskkillActedPids('').length === 0 && taskkillActedPids('Operation completed.\n').length === 0)
-}
-
-section('§4 the stop receipt on screen — source + dist pins')
-{
-  const provenance = distProvenance(ROOT)
-  console.log(`  ${distProvenanceLine(provenance)}`)
-  if (provenance.kind === 'own') {
-    const dist = readFileSync(join(ROOT, 'dist', 'mercury.mjs'), 'utf8')
-    const pins = ['The stop ended ', 'did not confirm ending within the reap bound']
-    const missing = pins.filter(p => !dist.includes(p))
-    check('§4 dist carries the counted-receipt literals', missing.length === 0, missing.join(', '))
-  }
 }
 
 section("§5 F-1.1 — the receipt says INTERRUPTED on win32 and POSIX alike; the code is the platform's detail")

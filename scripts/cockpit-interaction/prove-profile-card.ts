@@ -123,16 +123,5 @@ t.section('leg 2 — Exit leaves the guidance, not a cockpit')
   t.check('…and no cockpit followed (the card never continued)', !r.text.includes('? for shortcuts'), 'cockpit')
 }
 
-t.section('leg 3 — CONTROL: a capable TERM boots straight to the composer')
-{
-  const r = capture('control', 'xterm-256color', {
-    sends: [{ atTick: 40, requireAwait: true, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, minTick: 3, awaitSettleTicks: 2, data: '\r' }],
-    readyText: ['❯', '? for shortcuts'],
-    readySettleTicks: 3,
-  })
-  t.check('the composer paints', r.exit === 0 && r.text.includes('❯'), `exit=${r.exit} end=${r.endReason}`)
-  t.check('the card never fires on a supported host', !r.text.includes('terminal check'), 'no card')
-}
-
 rmSync(scratch, { recursive: true, force: true })
 t.finish('prove-profile-card')

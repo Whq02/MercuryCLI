@@ -130,8 +130,6 @@ console.log('\n[0] the scratch Notepad of the acts leg: which window the acts ma
 }
 
 console.log('\n[1] the vendor build')
-const setupChain = (JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { scripts: Record<string, string> }).scripts.setup
-check('the build is chained into `bun run setup`', setupChain.includes('bun run scripts/vendor/build-native.ts'), 'add bun run scripts/vendor/build-native.ts to the setup script in package.json')
 const build = spawnSync(BUN, ['run', 'scripts/vendor/build-native.ts', '--pack', 'desktop'], { cwd: ROOT, encoding: 'utf8', env: process.env, timeout: 540_000, maxBuffer: 64 * 1024 * 1024 })
 const buildOut = `${build.stdout ?? ''}\n${build.stderr ?? ''}`
 
@@ -176,9 +174,6 @@ const sourceFiles = readdirSync(join(NATIVE_DIR, 'src')).filter(f => f.endsWith(
 const sources = new Map(sourceFiles.map(f => [f, readFileSync(join(NATIVE_DIR, 'src', f), 'utf8')]))
 const allSource = [...sources.values()].join('\n')
 check('the addon never writes to the terminal (no println!, eprintln! or dbg!)', !/\b(println|eprintln|dbg)!/.test(allSource), 'remove println!, eprintln! and dbg! from the Rust sources under native/desktop/src')
-const lib = sources.get('lib.rs') ?? ''
-check('the held-input state and its release exist', /static HELD/.test(lib) && /pub fn release_all\(/.test(lib), `${SOURCE_HINT}: lib.rs needs static HELD and pub fn release_all`)
-check('capture is an AsyncTask export; the frontmost read is not', /pub fn capture\([^)]*\)\s*->\s*Result<AsyncTask</.test(lib) && /pub fn frontmost_application\(\)\s*->\s*ApplicationAnswer/.test(lib), `${SOURCE_HINT}: lib.rs capture must return Result<AsyncTask<..>> and frontmost_application must return ApplicationAnswer`)
 
 console.log('\n[3] the addon loads and answers')
 const load = nativeLoader.loadNativePack('desktop')

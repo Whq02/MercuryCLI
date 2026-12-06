@@ -6,6 +6,7 @@ import { isENOENT } from '../../platform/errors/errors.js'
 import { getInitialSettings } from '../../platform/settings/settings.js'
 import { journalSettingOn } from './journalSetting.js'
 import { ledgerClock } from './ledger.js'
+import { memoryOffRefusal } from './memorySwitch.js'
 import { clearMnemeUnread, recordMnemeUnread } from './mnemeUnread.js'
 import { isMnemeEnabled, mnemeProjectKey, projectRecordsDir } from './paths.js'
 import { registerSessionCloseAsk, registerSessionCloser, type SessionCloseAsk, type SessionCloseContext } from './sessionClose.js'
@@ -109,6 +110,8 @@ let closerInstalled: (() => void) | null = null
 const EPHEMERAL_JOURNAL_REFUSAL = 'this run is ephemeral (--ephemeral): nothing of it is kept, the journal included'
 
 function journalStageRefusal(text: string): string | null {
+  const memoryOff = memoryOffRefusal()
+  if (memoryOff !== null) return memoryOff
   if (!journalEnabled()) return 'the session journal is off (memory.journal in /config)'
   if (isSessionPersistenceDisabled()) return EPHEMERAL_JOURNAL_REFUSAL
   const body = text.trim()

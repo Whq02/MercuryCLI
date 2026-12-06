@@ -352,7 +352,7 @@ try {
     encoding: 'utf8',
   })
   const colour = stamped.stdout.split('\n')[2] ?? ''
-  check(stamped.status === 0 && colour === '', 'a scripts/ entry launched under an inherited NO_COLOR=1 FORCE_COLOR=0 runs with neither set (the capture rows of scripts/ui/prove-visual-baseline.ts read the styled cells)', `rc=${stamped.status} colour=${JSON.stringify(colour)}`)
+  check(stamped.status === 0 && colour === '', 'a scripts/ entry launched under an inherited NO_COLOR=1 FORCE_COLOR=0 runs with neither set (a capture reads the styled cells)', `rc=${stamped.status} colour=${JSON.stringify(colour)}`)
   check(/delete process\.env\.NO_COLOR\n\s*delete process\.env\.FORCE_COLOR/.test(code('scripts/lib/proofHomePreload.ts')), 'scripts/lib/proofHomePreload.ts drops the pair beside its probe pin for every scripts/ entry')
 
   section("a caller's git redirection never reaches a proof: a fixture repository a proof makes lands in its scratch, not on the caller's repository")

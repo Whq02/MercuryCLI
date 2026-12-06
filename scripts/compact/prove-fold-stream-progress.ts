@@ -86,6 +86,7 @@ try {
   result = undefined
   process.env.MERCURY_STREAM_IDLE_TIMEOUT_MS = '1000'
   process.env.MERCURY_SILENT_AFTER_HEADERS_MS = '1000'
+  setFoldBoundsForTests({ stallMs: 1000, ingestMsPer1kTokens: 0 })
   pending = withFoldStatus(context, scoped => foldConversation(messages, scoped, cache as never, false), { trigger: 'manual', sessionMemory: false, microcompaction: false }).then(value => { result = value }, error => { failure = error })
   await pending
   assert.equal(result, undefined)

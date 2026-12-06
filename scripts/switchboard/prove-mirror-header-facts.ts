@@ -156,6 +156,7 @@ function capture(cols: number, rows: number): Map<string, string[]> {
       { afterPrevTicks: 3, data: DOWN, awaitPattern: `▸ [^│\\n]*${WORKING.slice(0, 12)}` },
       { data: '', awaitText: `${RESTING} ·`, requireAwait: true, awaitSettleTicks: 4, mark: 'resting' },
     ],
+    readyText: `${RESTING} ·`,
     total: 120,
     cols,
     rows,

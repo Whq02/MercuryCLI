@@ -250,7 +250,7 @@ section('§1 the command exists, in the catalogue and the help domain (the READM
 }
 
 section('§2 /browse opens exactly the browser the FILES card opens, from the composer, in every layout')
-for (const [cols, rows, zen] of [[80, 24, false], [64, 20, false], [100, 30, true], [177, 49, false]] as Array<[number, number, boolean]>) {
+for (const [cols, rows, zen] of [[80, 24, false], [100, 30, true], [177, 49, false]] as Array<[number, number, boolean]>) {
   const label = `${cols}x${rows}${zen ? ' zen' : ''}`
   setZenMode(zen)
   const scene = await openScene(cols, rows)

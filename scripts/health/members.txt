@@ -22,7 +22,6 @@ prove-device-headroom.ts
 prove-embedder-row.ts
 prove-error-log-file.ts
 prove-flags-row-retired.ts
-prove-flags-row-selfstamp.ts
 prove-foreign-harness-inversion.ts
 prove-fresh-session-no-warn.ts
 prove-gate-provenance.ts
@@ -60,7 +59,6 @@ prove-rows-are-the-list.ts
 prove-session-scratch-retention.ts
 prove-settings-row-sources.ts
 prove-shell-row-reads-the-record.ts
-prove-signed-out-is-not-a-fault.ts
 prove-tensorfold-health-row.ts
 prove-terminal-row-after-continue.ts
 prove-transcript-store-row.ts

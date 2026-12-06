@@ -249,7 +249,7 @@ covers both folders. A bare tool name covers every use of that tool.
 | `files.honourGitignore` | Whether file suggestions respect `.gitignore`. |
 | `files.suggester` | A file-suggestion helper, shaped as `{ "type": "command", "command": "…" }`. |
 | `records.retentionDays` | Retention for recordings and tool results, in days; 30 by default. Session transcripts are not aged out by this sweep. `0` turns transcript writing off: no new transcript is written and no lineage entry is written, and the ones already on disk stay. |
-| `memory.enabled` | Mneme memory is on unless this is `false`. |
+| `memory.enabled` | Mneme memory is on unless this is `false` (`/config` row **Memory**; `/memory off` and `/memory on` write it to your settings). A chat that is already running follows it from your next message: nothing is recalled or saved, the memory tools are no longer offered, and the memory page with your pinned rules leaves the prompt. The library on disk is kept ([MNEME.md](MNEME.md)). |
 | `memory.directory` | A custom memory directory. Checked-in project settings cannot choose it. |
 | `memory.pinnedLimit` | The pinned shelf's text limit in characters, at least 1000; 8000 by default. Every pinned rule still loads above the limit. |
 | `memory.startLimit` | How much memory text rides at the start of a session (`# Memory at start`) beyond the pinned rules, in characters, at least 1000; 4000 by default (`/config` row **Memory at start, beyond the pins**). The pinned rules always ride whole and never count against it; the allowance takes the facts and earlier notes most relevant to the branch, the files touched lately and the last note. What is left out is a Recall away. |

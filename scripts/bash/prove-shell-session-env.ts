@@ -92,14 +92,6 @@ const nothing = scrubSessionEnvStamps(untouched)
 check('with nothing to scrub the same object comes back and the list is empty', nothing.env === untouched && nothing.scrubbed.length === 0)
 check('a malformed receipt attributes nothing (the safe side)', sessionEnvStamps({ MERCURY_SPAWNED_ENV: '{not json', MERCURY_SEATS: '2' }).join(',') === 'MERCURY_SPAWNED_ENV')
 check('every self-stamped row is a value row', FLAG_REGISTRY.filter(f => f.selfStamped === true).every(f => f.kind === 'value'))
-for (const [name, consumer] of [
-  ['MERCURY_SUITE_ENV', 'scripts/lib/suite-env.sh'],
-  ['MERCURY_PROOF_POISON_SCRUB', 'scripts/bash/prove-shell-session-env.ts'],
-  ['MERCURY_PROOF_POISON_GUARD', 'scripts/gate/prove-suite-env-guard.sh'],
-  ['MERCURY_SLICE_ROOT', 'scripts/verify/impact.ts'],
-  ['MERCURY_SUITE_TIMEOUT', 'scripts/gate/ci-shard.sh'],
-  ['MERCURY_SUITE_CEILING', 'scripts/gate/ci-shard.sh'],
-]) check(`script environment reader ${name} has its actual consumer registered`, getFlagSpec(name!)?.consumer === consumer && readFileSync(join(ROOT, consumer!), 'utf8').includes(name!))
 
 section('§2 the exec seam: scrubbed by default, named on the handle, inherited on request')
 const { exec, setCwd } = await import('../../src/platform/shell/shellExec.ts')

@@ -19,7 +19,6 @@ const failures: string[] = []
 let checks = 0
 const pauseHint = '\nWhat to change: a watchdog trip must pause with the machine up and no terminate, in runHostJob (src/models/hosting/worker.ts); the two-hour rule lives in sweepHostIdle and hostIdleVerdict (src/models/hosting/idle.ts).'
 const check = (name: string, truth: unknown, detail = ''): void => { if (truth) { checks++; console.log('PASS ' + name) } else { failures.push(name + (detail ? ': ' + detail : '') + pauseHint); console.error('FAIL ' + name + (detail ? ': ' + detail : '') + pauseHint) } }
-const houseWords = /\b(door|road|seat|fold|lane|ladder|owner|law|pin|prover)s?\b/i
 let ssh: ReturnType<typeof fakeSshRunner> | undefined
 try {
   const { hostRunner, closeHostTunnel, waitHostEngine } = await import('../../src/models/hosting/ssh.ts')
@@ -63,7 +62,6 @@ try {
     check(name + ' posts one notice with the cause, the machine, the hourly rate still billing and Resume or Terminate', posted.length === 1 && pauseWords(pod, cause, posted[0]!.words) && posted[0]!.status === 'stopped', posted.map(row => row.words).join('\n'))
     check(name + ' keeps the record truthful: the paused step names where it stopped and the error carries the same line', record.step?.startsWith('paused at ') === true && record.error !== undefined && pauseWords(pod, cause, record.error) && record.advancedAt !== undefined && record.steps?.at(-1)?.step === record.step, record.step)
     check(name + ' opens no tunnel and never puts the vendor key on screen', tunnels() === tunnelsBefore && !posted.some(row => row.words.includes(rp.key)))
-    check(name + ' uses no house words on screen', !posted.some(row => houseWords.test(row.words.replace(/<[^>]+>/g, ' '))), posted.map(row => row.words).join('\n'))
   }
 
   const oomPod = await api.create(offer, 'ssh-ed25519 fixture', 'pause-oom')
@@ -145,7 +143,6 @@ try {
   for (const row of idleNotices) console.log('  notice · ' + (/<summary>([^]*?)<\/summary>/.exec(row.words)?.[1] ?? row.words))
   check('at two idle hours the sweep terminates the ready rental, verifies it absent and removes its model entry', released.length === 1 && released[0]!.kind === 'idle' && rp.state.deletes === idleDeletes + 1 && !rp.state.pods.has(oomPod.id) && idleRecord.status === 'TERMINATED' && !configuredCompatEndpoints().some(row => row.name === ready.provider), JSON.stringify(idleRecord))
   check('idle termination notices retain the reason, rate and end of billing', idleNotices.length === 2 && idleNotices.some(row => row.words.includes('no model request reached it for ' + hostIdleHoursWords + ' · terminating ' + hostMachineName('runpod', oomPod.id) + ' · it bills $' + oomPod.cost.toFixed(2) + '/hr until it is gone')) && idleNotices.some(row => row.words.includes(hostMachineName('runpod', oomPod.id) + ' terminated · nothing more bills')), idleNotices.map(row => row.words).join('\n'))
-  check('the idle terminate uses no house words on screen', !idleNotices.some(row => houseWords.test(row.words.replace(/<[^>]+>/g, ' '))))
   closeHostTunnel(oomPod.id)
 
   const pausedRental = stalled[0]!

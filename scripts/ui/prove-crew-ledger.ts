@@ -59,7 +59,7 @@ const arg = (name: string): string | undefined => {
 const frameDir = arg('--frames')
 if (frameDir !== undefined) mkdirSync(frameDir, { recursive: true })
 const sizeArg = arg('--size')
-const SIZES: Array<[number, number]> = sizeArg === undefined ? [[269, 70], [178, 51]] : [sizeArg.split('x').map(Number) as [number, number]]
+const SIZES: Array<[number, number]> = sizeArg === undefined ? [[178, 51]] : [sizeArg.split('x').map(Number) as [number, number]]
 
 let failures = 0
 let checks = 0

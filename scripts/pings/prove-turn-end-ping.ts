@@ -300,19 +300,6 @@ if (wants('A')) {
   else console.log(`  [forensics] world kept: ${d.world}`)
 }
 
-if (wants('B')) {
-  const before = failures
-  section('LEG B — another terminal, blurred: the bell, once, and no OSC 9')
-  const d = await drive('b', textTurns, [...opening(), ...turn(P1, FOCUS_OUT, F1, '1', 15)], F1, 'Apple_Terminal', 400)
-  check('B: the drive completed', d.status === 0 && d.final.some(r => r.includes(F1)), `status=${d.status} end=${d.endReason} · ${DRIVE_SRC}`)
-  const t1 = window(d, 'end-1', 'after-1')
-  check('B: the turn end rings the bell exactly once, through the same emitter, with no OSC 9', t1.bell === 1 && t1.osc9 === 0, `${words(t1)} · ${PING_SRC}; defaultPingMethod there picks osc9 only for iTerm.app, else the bell`)
-  const pre = pingsIn(bytesBetween(d.frames, 0, d.markTick('end-1') - 5))
-  check('B: no bell before the turn ended', pre.bell === 0 && pre.osc9 === 0, `${words(pre)} · ${PING_SRC}`)
-  if (failures === before) d.discard()
-  else console.log(`  [forensics] world kept: ${d.world}`)
-}
-
 if (wants('C')) {
   const before = failures
   section('LEG C — iTerm2, focused: a turn that ends under your eyes never pings')

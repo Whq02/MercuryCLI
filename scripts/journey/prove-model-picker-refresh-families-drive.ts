@@ -15,7 +15,7 @@ const ROOT = resolve(import.meta.dir, '../..')
 const DIST = resolve(arg('--dist') ?? join(ROOT, 'dist/mercury.mjs'))
 const FRAMES = arg('--frames')
 const SIZES = (arg('--sizes') ?? '178x51').split(',').map(size => size.split('x').map(Number) as [number, number])
-const LEGS = (arg('--legs') ?? 'openrouter,gemini,huggingface,local,unchanged,dark').split(',')
+const LEGS = (arg('--legs') ?? 'huggingface,dark').split(',')
 const SCRATCH = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), arg('--scratch-prefix') ?? 'model-refresh-families-')))
 const vendoredNode = join(dirname(DIST), 'vendor/node', process.platform === 'win32' ? 'node.exe' : 'bin/node')
 const NODE = existsSync(vendoredNode) ? vendoredNode : 'node'

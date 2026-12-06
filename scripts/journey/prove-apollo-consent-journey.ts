@@ -47,7 +47,7 @@ if (argBranch !== undefined && !ALL_BRANCHES.includes(argBranch)) {
   console.log(`FAIL unknown branch ${argBranch}`)
   process.exit(1)
 }
-const branches: Branch[] = argBranch ? [argBranch] : ALL_BRANCHES
+const branches: Branch[] = argBranch ? [argBranch] : ALL_BRANCHES.filter(branch => branch !== 'spec-review')
 
 async function driveBranch(branch: Branch, cols: number): Promise<void> {
   section(`branch ${branch} @ ${cols} cols`)

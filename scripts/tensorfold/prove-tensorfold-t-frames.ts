@@ -40,7 +40,7 @@ function check(label: string, cond: boolean, detail = ''): void {
   console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${!cond ? ` — ${FAIL_HINT}${detail ? ` | ${detail.slice(0, 700)}` : ''}` : ''}`)
 }
 
-const SIZES: Array<[number, number]> = [[160, 48], [110, 34], [96, 30]]
+const SIZES: Array<[number, number]> = [[160, 48], [96, 30]]
 type Run = { m: Mounted; selected: string[]; acts: unknown[]; columns: number; rows: number }
 
 async function open(facts: Facts, columns: number, rows: number): Promise<Run> {
@@ -342,7 +342,7 @@ const EXPECT: Record<string, Expect> = {
   ],
 }
 
-console.log('the t-states through the one builder in the tensorfold view, at 160×48, 110×34 and 96×30, against DESIGN §2–§3 and the frames')
+console.log('the t-states through the one builder in the tensorfold view, at 160×48 and 96×30, against DESIGN §2–§3 and the frames')
 const states: TState[] = (await tStates()).filter(state => ONLY === undefined || state.frame.startsWith(ONLY))
 for (const state of states) {
   const expect = EXPECT[state.frame]

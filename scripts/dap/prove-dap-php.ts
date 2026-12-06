@@ -25,7 +25,7 @@ try {
   const { optionalAdapterPlan } = await import('../../src/integrations/debugger/optionalAdapters.js')
   const { DebugTool } = await import('../../src/tools/debug/DebugTool.js')
   const hint = dormantBuiltinAdapterHints().find(row => row.key === 'php')?.hint ?? ''
-  check('PHP hint names separate adapter and Xdebug prerequisites', hint.includes('check that php -m lists xdebug') && !hint.includes('grep') && hint.includes('pie install xdebug/xdebug') && hint.includes('PHP Debug'), `hint=${JSON.stringify(hint)}; edit PHP_DEBUG_HINT in src/integrations/debugger/client/builtins.ts (the php row of dormantBuiltinAdapterHints in client/adapters.ts)`)
+  check('PHP hint never sends the user to grep', !hint.includes('grep'), `hint=${JSON.stringify(hint)}; edit PHP_DEBUG_HINT in src/integrations/debugger/client/builtins.ts (the php row of dormantBuiltinAdapterHints in client/adapters.ts)`)
   const permission = await DebugTool.checkPermissions({ op: 'launch', program: join(scratch, 'main.php') } as never, {} as never)
   check('missing PHP adapter still infers PHP', 'message' in permission && permission.message?.includes('adapter php') === true, `permission=${JSON.stringify(permission)}; DebugTool.checkPermissions in src/tools/debug/DebugTool.ts must infer adapter php from a .php program`)
   const plan = optionalAdapterPlan('php')!

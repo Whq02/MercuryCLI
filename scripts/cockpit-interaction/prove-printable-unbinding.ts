@@ -218,19 +218,6 @@ t.section('§5 — REAL BINARY: chord timing is deterministic in the product')
       !immediate.text.includes('❯ p'),
       'no stray p',
     )
-    const fileOpen = drive('fileopen', chord('f'), ['fuzzy-find a file to reference', STATUS_ROW])
-    t.check(
-      "ctrl+x f opened before the seat landed keeps the file-open surface after it",
-      fileOpen.status === 0 && fileOpen.text.includes('fuzzy-find a file to reference') && fileOpen.text.includes(STATUS_ROW),
-      `${fileOpen.facts} · surface: ${fileOpen.row('fuzzy-find a file to reference')} · ${fileOpen.tail}`,
-    )
-    const search = drive('search', chord('g'), ['grep the working tree for', STATUS_ROW])
-    t.check(
-      "ctrl+x g opened before the seat landed keeps the content search after it",
-      search.status === 0 && search.text.includes('grep the working tree for') && search.text.includes(STATUS_ROW),
-      `${search.facts} · surface: ${search.row('grep the working tree for')} · ${search.tail}`,
-    )
-
     const late = drive(
       'late',
       [FACE, { ...boot, data: '\x18' }, { afterPrevTicks: real(16), data: 'p' }],

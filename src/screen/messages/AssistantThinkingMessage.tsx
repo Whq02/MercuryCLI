@@ -53,4 +53,39 @@ export function AssistantThinkingMessage({
   )
 }
 
+export function AssistantThinkingRun({
+  thoughts,
+  addMargin = false,
+  verbose = false,
+  isTranscriptMode = false,
+}: {
+  thoughts: readonly string[]
+  addMargin?: boolean
+  verbose?: boolean
+  isTranscriptMode?: boolean
+}): React.ReactNode {
+  if (!verbose && !isTranscriptMode) {
+    return (
+      <Box marginTop={addMargin ? 1 : 0}>
+        <ThinkingLabel count={thoughts.length}>
+          {' '}
+          <CtrlOToExpand />
+        </ThinkingLabel>
+      </Box>
+    )
+  }
+  return (
+    <Box flexDirection="column" marginTop={addMargin ? 1 : 0}>
+      <ThinkingLabel count={thoughts.length} />
+      <Box paddingLeft={2} flexDirection="column" gap={1}>
+        {thoughts.map((thinking, index) => (
+          <Markdown key={index} color={THINKING_COLOR}>
+            {thinking}
+          </Markdown>
+        ))}
+      </Box>
+    </Box>
+  )
+}
+
 export default AssistantThinkingMessage

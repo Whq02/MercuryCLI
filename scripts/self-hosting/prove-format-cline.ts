@@ -9,7 +9,6 @@ const scoped = (patterns: string[], body: string): string => `---\npaths:\n${pat
 
 try {
   rulesBattery({ world, check, section, convention: 'cline', folder: '.clinerules', ext: '.md', always, scoped, nearestOnly: true })
-  rulesBattery({ world, check, section, convention: 'cline', folder: '.cline/rules', ext: '.md', always, scoped, nearestOnly: true })
 
   section('.clinerules as one file')
   const p1 = world.project({ '.clinerules': 'single-file-needle\nSee @docs/x.md\n', 'docs/x.md': 'mentioned-needle\n', 'sub/.clinerules': 'nested-single-needle\n', 'sub/a.ts': '\n' })

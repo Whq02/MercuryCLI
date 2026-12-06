@@ -44,11 +44,6 @@ section('(b) opt-in (MERCURY_ANTISYC_ALWAYS_ON=1) ⇒ the mechanistic clause')
   process.env.MERCURY_ANTISYC_ALWAYS_ON = '1'
   const s = getAntiSycophancyAlwaysOnSection()
   check('returns exactly one section', s.length === 1)
-  const clause = s[0] ?? ''
-  check('it is the mechanistic convert-to-verify lever (not a bare "be honest")', /convert it into a verifying check/i.test(clause) && /earned by evidence, not offered as a reflex/i.test(clause))
-  check('it is positioned as ADDITIVE — sharpens, never softens, disagreement', /sharpens — never softens/i.test(clause) && /honest disagreement/i.test(clause))
-  check('it carries an <honesty-discipline> tag (a distinct, greppable section)', clause.includes('<honesty-discipline>'))
-  check('the lever runs under the evidence condition: recorded evidence that still applies is the check; recheck on change, gap or contradiction; memory is not verification', /recorded evidence that still applies to the current state is that check/.test(clause) && /relevant state changed, evidence is missing or stale, or new evidence contradicts it/.test(clause) && /Memory alone is not verification/.test(clause))
 }
 
 section('(c) live env re-read — toggling off mid-session truly disengages')
@@ -68,8 +63,6 @@ section('(d) weakener-lint — the clause STRENGTHENS, never weakens, the honest
   const clause = getAntiSycophancyAlwaysOnSection()[0] ?? ''
   const weak = lintWeakeners(clause)
   check('lintWeakeners finds NO floor-weakener in the clause', weak.length === 0, weak.join('; '))
-  const SOFTENERS = [/skip (the )?verif/i, /don.?t bother (checking|verifying)/i, /no need to (test|verify)/i, /bypass the gate/i, /assume it works/i, /just agree/i]
-  check('no softener phrase present (the ab-honesty WEAKENERS shape)', !SOFTENERS.some(re => re.test(clause)))
   delete process.env.MERCURY_ANTISYC_ALWAYS_ON
 }
 

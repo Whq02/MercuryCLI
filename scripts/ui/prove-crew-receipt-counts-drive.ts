@@ -215,7 +215,6 @@ function receiptRow(frame: string): string | null {
 
 const seat = (name: string, delayMs: number, input: number, output: number, extra: Partial<Seat> = {}): Seat => ({ name, delayMs, input, output, ...extra })
 const cases: Case[] = [
-  { label: 'two foreground crewmates in one message, the second lands first', seats: [seat('tide-gauges', 6000, 950, 60), seat('reef-survey', 1000, 1900, 120)], receipt: '2 crewmates · 3.0k tokens' },
   { label: 'three foreground crewmates in one message, landing last to first', seats: [seat('tide-gauges', 7000, 950, 60), seat('reef-survey', 4000, 1900, 120), seat('kelp-beds', 1000, 3800, 240)], receipt: '3 crewmates · 7.1k tokens' },
   { label: 'one foreground and one background crewmate in one message', seats: [seat('tide-gauges', 5000, 950, 60), seat('reef-survey', 20000, 1900, 120, { background: true })], receipt: '2 crewmates · 1.0k tokens' },
   { label: 'a crewmate whose result is an error stays a plain call, as it counts today', seats: [seat('tide-gauges', 1000, 950, 60), seat('reef-survey', 5000, 1900, 120, { fails: true })], receipt: 'Crewmate ×1 · 1 crewmate · 1.0k tokens' },

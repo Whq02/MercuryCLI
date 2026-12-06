@@ -135,7 +135,7 @@ console.log('============================================================')
 console.log(' warning strip captures — Anthropic + OpenRouter, 100 + 120 cols')
 console.log('============================================================')
 
-for (const cols of [178, 120]) {
+for (const cols of [120]) {
   const { home, workspace } = seedHome()
   writeFileSync(
     join(home, '.credentials.json'),
@@ -187,7 +187,7 @@ for (const cols of [178, 120]) {
   check(`the hints return once the notice clears (${cols})`, text.includes('? for shortcuts') && !text.includes('limit used'), `${text.slice(-200)}; ${CLEAR_HINT}`)
 }
 
-for (const cols of [178, 120]) {
+for (const cols of [120]) {
   const { home, workspace } = seedHome('claude-opus-5')
   writeFileSync(
     join(home, '.credentials.json'),

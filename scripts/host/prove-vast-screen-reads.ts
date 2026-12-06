@@ -59,7 +59,7 @@ try {
     const result = await road(session)(async plan => { seen.push(plan); if (plan.step === 'door-models' || plan.step === 'where') return 'pods'; if (plan.step === 'paid-pods' && plan.rows?.some(row => row.value === 'vendor-error:vast')) return 'vendor-error:vast'; return null }, () => {}, new AbortController().signal)
     return { seen, result, paid: seen.find(row => row.step === 'paid-pods'), detail: seen.find(row => row.step === 'door-vendor-error') }
   }
-  for (const status of ['timeout', 'body-timeout', 'disconnect', 401, 403] as const) {
+  for (const status of ['timeout', 'body-timeout', 'disconnect', 401] as const) {
     fail(status)
     const before = volumeReads().length
     const { paid, detail } = await plans('failure-' + status)

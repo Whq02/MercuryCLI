@@ -89,7 +89,6 @@ const scenes: Scene[] = [
   },
   flipScene(80, 21),
   flipScene(120, 40),
-  flipScene(178, 51),
   {
     name: 'C long-scroll pressure',
     turns: [

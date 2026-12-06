@@ -2,7 +2,7 @@
 import '../lib/hermetic.ts'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
@@ -23,8 +23,6 @@ const check = (label: string, ok: boolean, detail = ''): void => {
   console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${!ok && detail ? ` — ${detail.slice(0, 700)}` : ''}`)
 }
 const section = (title: string): void => console.log(`\n${'─'.repeat(76)}\n${title}`)
-const ROOT = resolve(import.meta.dir, '..', '..')
-const source = (relative: string): string => readFileSync(join(ROOT, relative), 'utf8')
 
 const { getProjectDir, getProjectsDir } = await import('../../src/sessions/transcripts/paths.ts')
 const door = await import('../../src/daemon/switchboard/transcriptPruneDoor.ts')
@@ -92,15 +90,10 @@ const run = async (given: string, options: { yes?: boolean } = {}, interactive =
 }
 const text = (r: Run): string => [...r.out, ...r.err].join('\n')
 
-section('§0 the verb exists and rides the one delete door')
+section('§0 the verb is registered')
 {
-  check('the verb module exists (src/commands/verbs/sessionsVerb.ts)', verb !== null, 'src/commands/verbs/sessionsVerb.ts did not import; restore it and its export sessionsDeleteCli (every later check then fails with rc -1)')
   const { builtHelp } = await import('../lib/builtProduct.ts')
   check('main.tsx registers `sessions delete <id>` with --yes', builtHelp('sessions').includes('delete [options] <id>') && builtHelp('sessions', 'delete').includes('Usage: mercury sessions delete [options] <id>') && builtHelp('sessions', 'delete').includes('--yes'), 'register the sessions delete <id> subcommand with a --yes option in src/boot/main/subcommands.ts (it calls sessionsDeleteCli)')
-  check('the door offers a named session without an age window (buildSessionDeleteOffer)', typeof door.buildSessionDeleteOffer === 'function', 'export buildSessionDeleteOffer from src/daemon/switchboard/transcriptPruneDoor.ts')
-  for (const file of ['assets/completions/mercury.bash', 'assets/completions/_mercury', 'assets/completions/mercury.fish']) {
-    check(`${file} completes the sessions verb`, /\bsessions\b/.test(source(file)), `${file}: add the sessions verb to this completion file`)
-  }
 }
 
 section('§1 refusals: a live session, a session with a live runner, an unknown id, a non-id, no terminal without --yes; a parked session is deleted')

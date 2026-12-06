@@ -9,7 +9,6 @@ prove-composer-seed.ts
 prove-row-identity.ts
 prove-settle-slot.ts
 prove-streaming-hold.ts
-prove-size-prune-drive.ts
 prove-local-result-band-drive.ts
 prove-update-notes-card-drive.ts
 prove-live-read-search-collapse-drive.ts

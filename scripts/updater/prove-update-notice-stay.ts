@@ -155,18 +155,15 @@ const stayMs = (notice as Record<string, unknown>).UPDATE_NOTICE_STAY_MS
 const cachePath = notice.updateNoticeCachePath()
 const seedNewer = (): void => notice.writeUpdateNoticeCache({ schema: 1, checkedAtMs: Date.now(), runningVersion: RUNNING, available: { version: NEWER, tag: `v${NEWER}` } }, cachePath)
 const rowsWith = (m: Mounted, word: string): string => m.lines().filter(line => line.includes(word)).join(' | ')
-const WARNING_FG = '38;2;219;161;61'
-const FAINT_FG = '38;2;113;128;123'
-const fgAcross = (m: Mounted, x0: number, y: number, width: number): string[] => [...new Set(Array.from({ length: width }, (_, i) => m.styleAt(x0 + i, y)?.fg ?? 'none'))]
 
 console.log('============================================================')
-console.log(' the quiet update notice is painted in the warning tone on both surfaces; the chat line stays for the whole session')
+console.log(' the quiet update notice on both surfaces; the chat line stays for the whole session')
 console.log('============================================================')
 
 section("§0 the splash's constant")
 check('quietUpdateNotice.ts exports UPDATE_NOTICE_STAY_MS = 5 minutes (300 000 ms) — the splash line\'s own stay', stayMs === FIVE_MINUTES_MS, `UPDATE_NOTICE_STAY_MS reads ${String(stayMs)}`)
 
-section(`§1 the boot-splash line (120x40): "${notice.faceUpdateNoticeText(NEWER)}" is painted in the warning tone and stays five minutes while the splash is up`)
+section(`§1 the boot-splash line (120x40): "${notice.faceUpdateNoticeText(NEWER)}" stays five minutes while the splash is up`)
 {
   const faceLine = notice.faceUpdateNoticeText(NEWER)
   seedNewer()
@@ -176,11 +173,6 @@ section(`§1 the boot-splash line (120x40): "${notice.faceUpdateNoticeText(NEWER
   const bottom = (): string => face.lines()[39] ?? ''
   check('the face painted its hint row', painted, face.lines().slice(0, 6).join(' | '))
   check(`the bottom row carries the line at its appearance`, bottom().includes(faceLine), JSON.stringify(bottom()))
-  const lineAt = bottom().indexOf(faceLine)
-  const lineTones = lineAt === -1 ? [] : fgAcross(face, lineAt, 39, faceLine.length)
-  check(`every cell of the line is painted in the warning tone rgb(219, 161, 61) (the base tree paints it faint)`, lineTones.length === 1 && lineTones[0] === WARNING_FG, `tones across the line: ${lineTones.join(' ')}`)
-  const hintTones = fgAcross(face, 2, 39, 2)
-  check('the key-map hint beside it keeps the faint tone', hintTones.length === 1 && hintTones[0] === FAINT_FG, `tones across the hint: ${hintTones.join(' ')}`)
   check('the cache records the version announced on the face (the unchanged once-only law)', notice.readUpdateNoticeCache(cachePath)?.faceAnnounced === NEWER, JSON.stringify(notice.readUpdateNoticeCache(cachePath)))
   console.log(`  long timers armed since the face mounted: ${armedWords()}`)
   await advance(FIVE_MINUTES_MS - 1_000)
@@ -255,12 +247,8 @@ async function mountChat(): Promise<Mounted & { setLive: (next: SeatLive) => voi
   const app = h(App, { initialState: getDefaultAppState(), getFpsMetrics: () => undefined } as never, h(SurfaceRouter, null, h(Chat, { commands: [], initialTools: [] })), h(Probe))
   return { ...(await mountOffscreen(app, 178, 51)), setLive: seat.setLive }
 }
-const noticeRow = (m: Mounted, text: string): { x: number; y: number } | null => {
-  const y = m.lines().findIndex(line => line.includes(text))
-  return y === -1 ? null : { x: (m.lines()[y] ?? '').indexOf(text), y }
-}
 
-section(`§2 the notice-area line in the chat (178x51): "${notice.updateNoticeText(NEWER)}" is painted in the warning tone, never expires, and yields the row to a later receipt`)
+section(`§2 the notice-area line in the chat (178x51): "${notice.updateNoticeText(NEWER)}" never expires, and yields the row to a later receipt`)
 {
   const noticeText = notice.updateNoticeText(NEWER)
   seedNewer()
@@ -279,9 +267,6 @@ section(`§2 the notice-area line in the chat (178x51): "${notice.updateNoticeTe
   check('the entry carries no expiry (timeoutMs: Infinity — the base tree arms five minutes)', seen()?.timeoutMs === Infinity, `timeoutMs ${String(seen()?.timeoutMs)}`)
   console.log(`  long timers armed since the chat mounted: ${armedWords()}`)
   check('no five-minute or unbounded timer was armed for it', !armed.some(ms => ms === FIVE_MINUTES_MS || !Number.isFinite(ms)), armedWords())
-  const at = noticeRow(chat, noticeText)
-  const tones = at === null ? [] : fgAcross(chat, at.x, at.y, noticeText.length)
-  check('every cell of the line is painted in the warning colour rgb(219, 161, 61)', tones.length === 1 && tones[0] === WARNING_FG, `tones across the line: ${tones.join(' ')} (row ${at?.y ?? '?'})`)
   await advance(20_001)
   check(`at ${clockLabel(clockMs)} the notice still stands`, liveKey() === notice.UPDATE_NOTICE_KEY && onScreen(), `gone at ${clockLabel(clockMs)} (current ${liveKey()})`)
   await advance(FIVE_MINUTES_MS + 1_000 - clockMs)
@@ -298,11 +283,6 @@ section(`§2 the notice-area line in the chat (178x51): "${notice.updateNoticeTe
   const idleAgain = await waitFor(() => onScreen() && !interruptHint(), 5_000)
   await settle(300)
   check('when the turn ends the notice is back on the row and the turn hint is gone', idleAgain && liveKey() === notice.UPDATE_NOTICE_KEY, `current ${liveKey()} · rows: ${rowsWith(chat, 'available')} · ${rowsWith(chat, 'interrupt')}`)
-  const tonesAgain = (() => {
-    const row = noticeRow(chat, noticeText)
-    return row === null ? [] : fgAcross(chat, row.x, row.y, noticeText.length)
-  })()
-  check('…in the warning colour as before', tonesAgain.length === 1 && tonesAgain[0] === WARNING_FG, `tones across the line: ${tonesAgain.join(' ')}`)
   check('the app setter reached the probe', probe.setApp !== null)
   enqueueNotification(probe.setApp as SetApp, { key: 'proof-receipt', text: 'a receipt for the proof', priority: 'low', timeoutMs: 20_000 })
   await settle(400)

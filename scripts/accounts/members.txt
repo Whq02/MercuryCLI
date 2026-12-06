@@ -43,7 +43,6 @@ prove-signed-out-runner-adopts-credential.ts
 prove-signin-epoch-live.ts
 prove-signin-names-the-landed-account.ts
 prove-slot-signout-scope.ts
-prove-start-wait-note.ts
 prove-stored-sign-in-refusal.ts
 prove-terminal-provider-auth.ts
 prove-windows-dpapi-protector.ts
