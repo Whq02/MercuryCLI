@@ -4,7 +4,6 @@
 # NOT named by a sibling list, so a new prover lands there and moves here
 # only by editing this list. A name listed here but missing on disk is a
 # loud red in this runner.
-prove-broadcast-look.ts
 prove-cross-project-drive.ts
 prove-finish-mark-drive.ts
 prove-folder-project-drive.ts
