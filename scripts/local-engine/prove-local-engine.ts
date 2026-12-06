@@ -127,7 +127,7 @@ section('the verbs in-process: --version, models --json; llama.cpp pinned in the
   out.length = 0
   await serverMain.runLocalEngine(['models', '--json'], io)
   const listed = JSON.parse(out[0] ?? '{}') as { models: Array<{ repo: string; name: string; on_disk: boolean; bytes: number; gguf: { repo: string; sha256: string } }> }
-  check('models --json: the table in rank order (4B, 2B, Lightning), each keyed by its own GGUF repository, the 2B on disk from the GGUF cache, the pinned digest on every row', listed.models.map(row => row.name).join(',') === 'qwen3.5-4b,qwen3.5-2b,nemotron-lightning' && listed.models.every(row => row.repo === row.gguf.repo) && listed.models[1]!.on_disk && !listed.models[0]!.on_disk && listed.models[0]!.repo === 'unsloth/Qwen3.5-4B-GGUF' && listed.models[0]!.gguf.sha256.length === 64 && listed.models[0]!.bytes === 2_740_937_888, JSON.stringify(listed))
+  check('models --json: the table in rank order (4B, 2B, 27B, Lightning), each keyed by its own GGUF repository, the 2B on disk from the GGUF cache, the pinned digest on every row', listed.models.map(row => row.name).join(',') === 'qwen3.5-4b,qwen3.5-2b,qwen3.8-27b,nemotron-lightning' && listed.models.every(row => row.repo === row.gguf.repo) && listed.models[1]!.on_disk && !listed.models[0]!.on_disk && listed.models[0]!.repo === 'unsloth/Qwen3.5-4B-GGUF' && listed.models[0]!.gguf.sha256.length === 64 && listed.models[0]!.bytes === 2_740_937_888, JSON.stringify(listed))
   out.length = 0
   err.length = 0
   check('an unknown verb is a usage error (exit 2)', (await serverMain.runLocalEngine(['frobnicate'], io)) === 2 && err[0]!.startsWith('usage: mercury --local-engine '))
@@ -197,9 +197,9 @@ section('the admission and the refusal lines, read by refusal.ts')
   check("the usage chunk: cached_tokens from llama.cpp's cache_n, llama.cpp's own timings passed through untouched, no block of another engine's name", (chunk.usage as { prompt_tokens_details: { cached_tokens: number } }).prompt_tokens_details.cached_tokens === 12 && JSON.stringify(chunk.timings) === JSON.stringify(FAKE_LLAMA_TIMINGS) && JSON.stringify(Object.keys(chunk)) === '["choices","usage","timings"]', JSON.stringify(chunk))
   const env = serverServe.childEnv({ PATH: '/x', LLAMA_ARG_API_KEY: 'secret', LLAMA_API_KEY: 'secret', LLAMA_ARG_CTX_SIZE: '1' })
   check('the child never inherits LLAMA_ARG_* or LLAMA_API_KEY; colours off', env.LLAMA_ARG_API_KEY === undefined && env.LLAMA_API_KEY === undefined && env.LLAMA_ARG_CTX_SIZE === undefined && env.PATH === '/x' && env.LLAMA_LOG_COLORS === '0')
-  check('the llama-server line: the GGUF, the alias, loopback, the window, one slot, jinja, flash attention, f16 KV, no GPU device, --cache-ram from the prompt cache in MiB, no web UI', serverServe.llamaServerArgs('/m.gguf', 'qwen3.5-4b', 131_072, 40001, 1, 'cpu').join(' ') === '--model /m.gguf --alias qwen3.5-4b --host 127.0.0.1 --port 40001 --ctx-size 131072 --parallel 1 --jinja --flash-attn on --cache-type-k f16 --cache-type-v f16 --device none --cache-ram 1024 --no-webui')
+  check('the llama-server line: the GGUF, the alias, loopback, the window, one slot, jinja, flash attention, f16 KV, no GPU device, --cache-ram from the prompt cache in MiB, no web UI', serverServe.llamaServerArgs({ model: '/m.gguf', name: 'qwen3.5-4b', window: 131_072, port: 40001, promptCacheGib: 1, backend: 'cpu', kv: 'f16' }).join(' ') === '--model /m.gguf --alias qwen3.5-4b --host 127.0.0.1 --port 40001 --ctx-size 131072 --parallel 1 --jinja --flash-attn on --cache-type-k f16 --cache-type-v f16 --device none --cache-ram 1024 --no-webui')
   const usageError = (args: string[]): boolean => { try { serverServe.parseServeArgs(args); return false } catch (error) { return (error as { code: number }).code === 2 } }
-  check("parseServeArgs reads the road's serve line with its drain; a flag the engine does not have (--drafter, --parallel, --bogus) is a usage error", JSON.stringify(serverServe.parseServeArgs([QWEN_2B.repo, '--name', 'qwen3.5-2b', '--context', '262144', '--prompt-cache-gib', '1', '--port', '8080', '--drain-seconds', '4'])) === JSON.stringify({ repo: QWEN_2B.repo, window: 262_144, port: 8080, host: '127.0.0.1', promptCacheGib: 1, drainSeconds: 4, backend: 'auto', name: 'qwen3.5-2b' }) && usageError([QWEN_2B.repo, '--bogus', '1']) && usageError([QWEN_2B.repo, '--drafter', 'z']) && usageError([QWEN_2B.repo, '--parallel', '2']) && usageError([QWEN_2B.repo, '--host', '0.0.0.0']))
+  check("parseServeArgs reads the road's serve line with its drain; a flag the engine does not have (--parallel, --bogus) is a usage error", JSON.stringify(serverServe.parseServeArgs([QWEN_2B.repo, '--name', 'qwen3.5-2b', '--context', '262144', '--prompt-cache-gib', '1', '--port', '8080', '--drain-seconds', '4'])) === JSON.stringify({ repo: QWEN_2B.repo, window: 262_144, port: 8080, host: '127.0.0.1', promptCacheGib: 1, drainSeconds: 4, backend: 'auto', name: 'qwen3.5-2b' }) && usageError([QWEN_2B.repo, '--bogus', '1']) && usageError([QWEN_2B.repo, '--parallel', '2']) && usageError([QWEN_2B.repo, '--host', '0.0.0.0']))
   const keyed = join(fakeWorld('engine-key').home, 'api-key')
   writeFileSync(keyed, '# a comment\nmercury[inference]: KEY-ONE\nbare-key\n')
   check('a key file in the name[scope]: KEY form reads its keys; comments skipped', JSON.stringify(serverServe.readKeyFile(keyed)) === '["KEY-ONE","bare-key"]')
@@ -294,10 +294,10 @@ section('the refusals from the serve verb: not pulled, port in use, an unknown m
   }
   const notPulled = await run(['serve', QWEN_4B.repo, '--port', '1'])
   check('a model not in the cache refuses before any spawn and names the pull verb (the road reads not-pulled)', notPulled.code === 1 && notPulled.last === `${SPEAKER}: ${QWEN_4B.repo} is not in the Hugging Face cache; the engine does not download: run mercury --local-engine pull ${QWEN_4B.repo} first`, notPulled.last)
-  const drafter = await run(['serve', QWEN_2B.repo, '--drafter', 'z-lab/Some-Drafter', '--port', '1'])
-  check('--drafter is not a flag of this engine: a usage error, exit 2', drafter.code === 2 && drafter.last === `${SPEAKER}: unknown flag --drafter`, drafter.last)
+  const parallel = await run(['serve', QWEN_2B.repo, '--parallel', '2', '--port', '1'])
+  check('--parallel is not a flag of this engine: a usage error, exit 2', parallel.code === 2 && parallel.last === `${SPEAKER}: unknown flag --parallel`, parallel.last)
   const unknown = await run(['serve', 'someone/Other-MLX-4bit', '--port', '1'])
-  check("an unknown model: no backend for it on Mercury's engine, the table named by its GGUF repositories (the road reads family)", unknown.code === 1 && unknown.last === `${SPEAKER}: no backend for someone/Other-MLX-4bit on Mercury's engine; it serves unsloth/Qwen3.5-4B-GGUF, unsloth/Qwen3.5-2B-GGUF, unsloth/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF`, unknown.last)
+  check("an unknown model: no backend for it on Mercury's engine, the table named by its GGUF repositories (the road reads family)", unknown.code === 1 && unknown.last === `${SPEAKER}: no backend for someone/Other-MLX-4bit on Mercury's engine; it serves unsloth/Qwen3.5-4B-GGUF, unsloth/Qwen3.5-2B-GGUF, unsloth/Qwen3.8-27B-GGUF, unsloth/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF`, unknown.last)
   const byName = await run(['serve', 'qwen3.5-4b', '--port', '1'])
   check('a checkpoint is also named by its short name: the same not-pulled refusal for its repository', byName.code === 1 && byName.last.startsWith(`${SPEAKER}: ${QWEN_4B.repo} is not in the Hugging Face cache`), byName.last)
   const pulled = worldWithLlama('engine-refuse-port')
@@ -459,7 +459,7 @@ section("the road end to end: the inventory → startEngine (a mercury-engine pr
   const world = worldWithLlama('engine-road')
   const servedFile = join(world.home, 'served.json')
   const rows = inventory.readEngineInventory({ cacheRoot: world.cache, machine: MACHINE_16, served: [], env: world.env, home: world.home })
-  check('the inventory is the table: the 4B first (best fit at 128k), the 2B on disk from the GGUF cache, Lightning unqualified and past this machine', rows.map(row => `${row.shortName}:${row.state}:${row.window}:${row.qualified}:${row.fit.verdict}`).join(',') === 'qwen3.5-4b:not-pulled:131072:true:fits,qwen3.5-2b:on-disk:262144:true:fits,nemotron-lightning:not-pulled:32768:false:too-big' && rows[1]!.bytesOnDisk === QWEN_2B.gguf.bytes && rows[1]!.quantisation === 'Q4_K_M' && rows[0]!.downloadBytes === QWEN_4B.downloadBytes && inventory.bestEngineFit(rows)?.repo === QWEN_4B.repo, rows.map(row => [row.shortName, row.state, row.window, row.qualified, row.fit.verdict]).join(' | '))
+  check('the inventory is the table: the 4B first (best fit at 128k), the 2B on disk from the GGUF cache, the 27B and unqualified Lightning past this machine', rows.map(row => `${row.shortName}:${row.state}:${row.window}:${row.qualified}:${row.fit.verdict}`).join(',') === 'qwen3.5-4b:not-pulled:131072:true:fits,qwen3.5-2b:on-disk:262144:true:fits,qwen3.8-27b:not-pulled:32768:true:too-big,nemotron-lightning:not-pulled:32768:false:too-big' && rows[1]!.bytesOnDisk === QWEN_2B.gguf.bytes && rows[1]!.quantisation === 'Q4_K_M' && rows[0]!.downloadBytes === QWEN_4B.downloadBytes && inventory.bestEngineFit(rows)?.repo === QWEN_4B.repo, rows.map(row => [row.shortName, row.state, row.window, row.qualified, row.fit.verdict]).join(' | '))
   check("the card's will-run lines name the engine's own verbs and GGUF repositories", serve.engineWillRun(rows[0]!, 131_072).join('\n') === `mercury --local-engine pull ${QWEN_4B.repo}\nmercury --local-engine serve ${QWEN_4B.repo} --name qwen3.5-4b --context 131072 --prompt-cache-gib 1 --port 8080` && serve.engineWillRun(rows[1]!, 262_144)[0] === `mercury --local-engine serve ${QWEN_2B.repo} --name qwen3.5-2b --context 262144 --prompt-cache-gib 1 --port 8080`, serve.engineWillRun(rows[0]!, 131_072).join(' / '))
   const port = await freePort()
   process.env.PATH = world.env.PATH!
@@ -487,10 +487,34 @@ section("the road end to end: the inventory → startEngine (a mercury-engine pr
   check('stopEngine through stopService ends the engine and its llama-server child; the port is free and forgotten; the pid file is gone', serve.servedByEngine({ servedFile }).length === 0 && !alive(served.pid) && !alive(childPid) && (await status(`http://127.0.0.1:${port}/health`)) === 0 && !existsSync(identity.engineChildPidFile(port)) && remembered[remembered.length - 1] === `forgot ${port}`, JSON.stringify({ engine: alive(served.pid), child: alive(childPid), pidFile: existsSync(identity.engineChildPidFile(port)), remembered }))
 }
 
+const listing = (devices: string): string => `Available devices:\n${devices.split('|').map(device => `  ${device}`).join('\n')}\n`
+type Served = { argv: string; backend: unknown; device: unknown; ready: string; lines: string[]; exit: number | null }
+async function servedOn(label: string, devices: string | undefined, ramGib: number, points: readonly { repo: string; gguf: (typeof QWEN_2B)['gguf'] }[], window: number, extra: string[] = [], release: { build: string; commit: string } = identity.LLAMACPP_RELEASE): Promise<Served> {
+  const at = fakeWorld(`engine-gpu-${label}`, { ggufSeeds: points.map(point => point.gguf), env: { FAKE_LLAMA_BUN: NODE!, ...fakeLlamaEnv(release), ...(devices !== undefined ? { FAKE_LLAMA_DEVICES: devices } : {}), FAKE_ENGINE_RAM_BYTES: String(ramGib * GIB) } })
+  const log = join(at.root, 'llama.log')
+  const port = await freePort()
+  const child = spawn(process.execPath, [ENGINE_ENTRY, identity.ENGINE_FLAG, 'serve', points[0]!.repo, '--context', String(window), '--port', String(port), '--drain-seconds', '0', ...extra], { env: { ...at.env, HOME: at.home, FAKE_LLAMA_LOG: log }, stdio: ['ignore', 'pipe', 'pipe'] })
+  const lines: string[] = []
+  const take = (chunk: Buffer): void => void lines.push(...String(chunk).split(/\r?\n/).filter(line => line.trim() !== ''))
+  child.stdout.on('data', take)
+  child.stderr.on('data', take)
+  const exited = new Promise<number | null>(resolve => child.once('exit', code => resolve(code)))
+  try {
+    await until(async () => child.exitCode !== null || (await status(`http://127.0.0.1:${port}/health`)) === 200, 20_000)
+    if (child.exitCode !== null) return { argv: '', backend: undefined, device: undefined, ready: '', lines, exit: child.exitCode }
+    const health = await fetch(`http://127.0.0.1:${port}/health`).then(r => r.json() as Promise<Record<string, unknown>>, () => ({} as Record<string, unknown>))
+    await until(async () => lines.some(line => line.startsWith('serving ')), 3_000)
+    const argv = existsSync(log) ? (JSON.parse(readFileSync(log, 'utf8').split('\n').find(line => line.startsWith('args '))!.slice(5)) as string[]).join(' ') : ''
+    return { argv, backend: health.backend, device: health.device, ready: lines.find(line => line.startsWith('serving ')) ?? lines.join(' | '), lines, exit: null }
+  } finally {
+    child.kill('SIGTERM')
+    await exited
+  }
+}
+
 section('the engine on the GPU: the backend read from the llama-server found, the fit against what the device holds, the CPU kept where the device does not hold the model')
 {
   const MIB = 1024 ** 2
-  const listing = (devices: string): string => `Available devices:\n${devices.split('|').map(device => `  ${device}`).join('\n')}\n`
   const metal = serverLlama.llamaGpuOf(listing(METAL_DEVICES))!
   const smallCard = serverLlama.llamaGpuOf(listing('Vulkan0: NVIDIA GeForce GTX 965M (2048 MiB, 1707 MiB free)'))!
   const twoCards = serverLlama.llamaGpuOf(listing('CUDA0: NVIDIA GeForce RTX 5090 (32607 MiB, 31000 MiB free)|CUDA1: NVIDIA GeForce RTX 3060 (12288 MiB, 12000 MiB free)'))!
@@ -500,7 +524,7 @@ section('the engine on the GPU: the backend read from the llama-server found, th
   const seen = (await engine.findLocalEngine({ env: world.env, home: world.home })).llamacpp
   const unseen = (await engine.findLocalEngine({ env: plain.env, home: plain.home })).llamacpp
   check('the road reads the backend of the llama-server it found: metal where it lists MTL0, with what the device holds; none where it lists no GPU', seen.gpu?.backend === 'metal' && seen.gpu.usableBytes === 38_338 * MIB && seen.gpu.name === 'Apple M5 Pro' && unseen.found && unseen.gpu === undefined, JSON.stringify({ seen: seen.gpu, unseen: unseen.gpu }))
-  check('the llama-server line on a GPU: every layer on the device and no --device; on the CPU, --device none as before', serverServe.llamaServerArgs('/m.gguf', 'qwen3.5-4b', 131_072, 40001, 1, 'metal').join(' ') === '--model /m.gguf --alias qwen3.5-4b --host 127.0.0.1 --port 40001 --ctx-size 131072 --parallel 1 --jinja --flash-attn on --cache-type-k f16 --cache-type-v f16 --n-gpu-layers all --cache-ram 1024 --no-webui' && serverServe.llamaServerArgs('/m.gguf', 'qwen3.5-4b', 131_072, 40001, 1, 'cpu').includes('--device'))
+  check('the llama-server line on a GPU: every layer on the device and no --device; on the CPU, --device none as before', serverServe.llamaServerArgs({ model: '/m.gguf', name: 'qwen3.5-4b', window: 131_072, port: 40001, promptCacheGib: 1, backend: 'metal', kv: 'f16' }).join(' ') === '--model /m.gguf --alias qwen3.5-4b --host 127.0.0.1 --port 40001 --ctx-size 131072 --parallel 1 --jinja --flash-attn on --cache-type-k f16 --cache-type-v f16 --n-gpu-layers all --cache-ram 1024 --no-webui' && serverServe.llamaServerArgs({ model: '/m.gguf', name: 'qwen3.5-4b', window: 131_072, port: 40001, promptCacheGib: 1, backend: 'cpu', kv: 'f16' }).includes('--device'))
   const heavy = { ...models.engineCheckpointOf('nemotron-lightning')!, weightsBytes: 31 * GIB }
   const onMetal = serverServe.admission(heavy, 262_144, 1, 48 * GIB, metal)
   const onCpu = serverServe.admission(heavy, 262_144, 1, 48 * GIB)
@@ -517,33 +541,13 @@ section('the engine on the GPU: the backend read from the llama-server found, th
   check("the road's ladder on a Metal machine agrees with the server's admission at every rung: the same bytes, limit, verdict and backend", ladder.length > 0 && ladder.every(rung => { const server = serverServe.admission(heavy, rung.window, 1, mac.ramBytes, metal); return (rung.fit.verdict === 'fits') === (server.line === undefined) && rung.fit.backend === server.backend && Math.abs(rung.fit.neededGib * GIB - server.needBytes) < 1 && Math.abs(rung.fit.availableGib * GIB - server.limitBytes) < 1 }) && ladder.at(-1)!.fit.backend === 'metal' && fit.engineLadder(QWEN_4B, { ...MACHINE_16, gpu: smallCard }).every(rung => rung.fit.backend === 'cpu'), JSON.stringify(ladder.map(rung => [rung.window, rung.fit.verdict, rung.fit.backend])))
   const usage = (args: string[]): boolean => { try { serverServe.parseServeArgs(args); return false } catch (error) { return (error as { code: number }).code === 2 } }
   check('the serve verb takes --backend auto or cpu, auto when none is given; another value is a usage error', serverServe.parseServeArgs([QWEN_2B.repo]).backend === 'auto' && serverServe.parseServeArgs([QWEN_2B.repo, '--backend', 'cpu']).backend === 'cpu' && usage([QWEN_2B.repo, '--backend', 'metal']))
-  const servedOn = async (label: string, devices: string | undefined, ramGib: number, point: typeof QWEN_2B, window: number, extra: string[] = []): Promise<{ argv: string; backend: unknown; device: unknown; ready: string }> => {
-    const at = fakeWorld(`engine-gpu-${label}`, { ggufSeeds: [point.gguf], env: { FAKE_LLAMA_BUN: NODE!, ...fakeLlamaEnv(identity.LLAMACPP_RELEASE), ...(devices !== undefined ? { FAKE_LLAMA_DEVICES: devices } : {}), FAKE_ENGINE_RAM_BYTES: String(ramGib * GIB) } })
-    const log = join(at.root, 'llama.log')
-    const port = await freePort()
-    const child = spawn(process.execPath, [ENGINE_ENTRY, identity.ENGINE_FLAG, 'serve', point.repo, '--context', String(window), '--port', String(port), '--drain-seconds', '0', ...extra], { env: { ...at.env, HOME: at.home, FAKE_LLAMA_LOG: log }, stdio: ['ignore', 'pipe', 'pipe'] })
-    const lines: string[] = []
-    const take = (chunk: Buffer): void => void lines.push(...String(chunk).split(/\r?\n/).filter(line => line.trim() !== ''))
-    child.stdout.on('data', take)
-    child.stderr.on('data', take)
-    try {
-      await until(async () => (await status(`http://127.0.0.1:${port}/health`)) === 200, 20_000)
-      const health = await fetch(`http://127.0.0.1:${port}/health`).then(r => r.json() as Promise<Record<string, unknown>>, () => ({} as Record<string, unknown>))
-      await until(async () => lines.some(line => line.startsWith('serving ')), 3_000)
-      const argv = existsSync(log) ? (JSON.parse(readFileSync(log, 'utf8').split('\n').find(line => line.startsWith('args '))!.slice(5)) as string[]).join(' ') : ''
-      return { argv, backend: health.backend, device: health.device, ready: lines.find(line => line.startsWith('serving ')) ?? lines.join(' | ') }
-    } finally {
-      child.kill('SIGTERM')
-      await new Promise(resolve => child.once('exit', resolve))
-    }
-  }
-  const metalServed = await servedOn('metal', METAL_DEVICES, 48, QWEN_2B, 32_768)
+  const metalServed = await servedOn('metal', METAL_DEVICES, 48, [QWEN_2B], 32_768)
   check("in a world whose llama-server lists MTL0 the child gets --n-gpu-layers all and no --device, /health says backend metal and the device's name, and the ready line says on Metal", metalServed.argv.includes('--n-gpu-layers all') && !metalServed.argv.includes('--device') && metalServed.backend === 'metal' && metalServed.device === 'Apple M5 Pro' && metalServed.ready.includes(`(Mercury's engine: ${pinnedWords} on Metal; context: 32768;`), JSON.stringify(metalServed))
-  const cpuAsked = await servedOn('metal-cpu', METAL_DEVICES, 48, QWEN_2B, 32_768, ['--backend', 'cpu'])
-  const noGpu = await servedOn('none', undefined, 48, QWEN_2B, 32_768)
+  const cpuAsked = await servedOn('metal-cpu', METAL_DEVICES, 48, [QWEN_2B], 32_768, ['--backend', 'cpu'])
+  const noGpu = await servedOn('none', undefined, 48, [QWEN_2B], 32_768)
   check('--backend cpu in that world, and a world that lists no GPU, keep the CPU: --device none, backend cpu, on the CPU', [cpuAsked, noGpu].every(row => row.argv.includes('--device none') && !row.argv.includes('--n-gpu-layers') && row.backend === 'cpu' && row.ready.includes('on the CPU;')), JSON.stringify({ cpuAsked, noGpu }))
-  const smallServed = await servedOn('small-card', 'Vulkan0: NVIDIA GeForce GTX 965M (2048 MiB, 1707 MiB free)', 16, QWEN_4B, 65_536)
-  const cardServed = await servedOn('card', 'CUDA0: NVIDIA GeForce RTX 3060 (12288 MiB, 12000 MiB free)', 16, QWEN_4B, 65_536)
+  const smallServed = await servedOn('small-card', 'Vulkan0: NVIDIA GeForce GTX 965M (2048 MiB, 1707 MiB free)', 16, [QWEN_4B], 65_536)
+  const cardServed = await servedOn('card', 'CUDA0: NVIDIA GeForce RTX 3060 (12288 MiB, 12000 MiB free)', 16, [QWEN_4B], 65_536)
   check("16 GiB of memory and a 2 GiB card: the 4B at 64k is served on the CPU with the argv it has today; with a 12 GiB card it is served on the card, and each ready line says which it took", smallServed.argv.endsWith('--ctx-size 65536 --parallel 1 --jinja --flash-attn on --cache-type-k f16 --cache-type-v f16 --device none --cache-ram 1024 --no-webui') && smallServed.backend === 'cpu' && smallServed.ready.includes('on the CPU;') && cardServed.argv.endsWith('--cache-type-k f16 --cache-type-v f16 --n-gpu-layers all --cache-ram 1024 --no-webui') && cardServed.backend === 'cuda' && cardServed.device === 'NVIDIA GeForce RTX 3060' && cardServed.ready.includes('on CUDA;'), JSON.stringify({ smallServed, cardServed }))
   const m4 = 'MTL0: Apple M4 (16384 MiB, 16384 MiB free)'
   const small = { ...machineOf(24, 'darwin', 'Apple M4'), gpu: serverLlama.llamaGpuOf(listing(m4))! }
@@ -601,6 +605,48 @@ section("a GPU fault under Mercury's engine: llama.cpp's Compute error restarts 
     process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
     await serve.stopEngine('qwen3.5-2b', { forgetPort: () => undefined })
   }
+}
+
+section("the 27B on Mercury's engine: its row, an 8-bit cache for the rung full precision cannot hold, its own draft head from llama.cpp b13024, and a separate drafter by name")
+{
+  const Q27 = models.engineCheckpointOf('qwen3.8-27b')!
+  const DFLASH = 'z-lab/Qwen3.8-27B-DFlash2-GGUF'
+  const B13024 = { build: 'b13024', commit: '2ed8d0971bdc7b488dd58d21fd6ce1a0dc2b5737' }
+  const world = worldWithLlama('engine-27b')
+  const out: string[] = []
+  await serverMain.runLocalEngine(['models', '--json'], { env: world.env, home: world.home, stdout: text => out.push(text), stderr: () => undefined })
+  const row = (JSON.parse(out[0] ?? '{}') as { models: Array<Record<string, any>> }).models.find(model => model.name === 'qwen3.8-27b')
+  check("models --json lists the 27B with its GGUF, size and digest, the cache types it may take, its draft head and the drafter it can be given", row?.repo === 'unsloth/Qwen3.8-27B-GGUF' && row.gguf.file === 'Qwen3.8-27B-UD-Q4_K_M.gguf' && row.gguf.revision === '4af51b3542f775b0a8e4b310bfb3f17e01c306c9' && row.gguf.sha256 === '1bce504dfecd84153666928a41d8a66706f0158d3a317bc5196b72819d7dc529' && row.bytes === 16_564_259_744 && row.qualified === true && JSON.stringify(row.kv_cache) === '["f16","q8_0"]' && JSON.stringify(row.draft) === '{"type":"draft-mtp","depth":3,"since_build":13024}' && row.drafters[0].repo === DFLASH && row.drafters[0].gguf.sha256 === '1a25c56858e1ebe93f2718ac1d49d1151f9323325c1bbfd6209370f4db131ebd' && models.engineGgufOf(DFLASH)?.bytes === 1_143_006_816, JSON.stringify(row))
+  const metal30 = serverLlama.llamaGpuOf(listing('MTL0: Apple M4 Pro (30720 MiB, 30720 MiB free)'))!
+  const metal37 = serverLlama.llamaGpuOf(listing(METAL_DEVICES))!
+  const before = serverServe.admission({ ...Q27, kvCache: ['f16'] }, 262_144, 1, 48 * GIB, metal30, 12_977)
+  const tight = serverServe.admission(Q27, 262_144, 1, 48 * GIB, metal30, 12_977)
+  const drafted = serverServe.admission(Q27, 262_144, 1, 48 * GIB, metal30, 13_024)
+  const roomy = serverServe.admission(Q27, 262_144, 1, 48 * GIB, metal37, 13_024)
+  check("at 256k on a 30 GiB working set full precision needs 34.4 GiB and is refused; the 8-bit cache admits it at 26.9 GiB, 27.5 with the draft head's own layer from b13024; on 37.44 GiB the cache stays at full precision with the head (35.4 GiB)", before.line !== undefined && (before.needBytes / GIB).toFixed(1) === '34.4' && tight.line === undefined && tight.kv === 'q8_0' && tight.draft === undefined && (tight.needBytes / GIB).toFixed(1) === '26.9' && drafted.line === undefined && drafted.kv === 'q8_0' && drafted.draft?.type === 'draft-mtp' && (drafted.needBytes / GIB).toFixed(1) === '27.5' && roomy.kv === 'f16' && roomy.draft?.type === 'draft-mtp' && roomy.backend === 'metal' && (roomy.needBytes / GIB).toFixed(1) === '35.4', JSON.stringify({ before, tight, drafted, roomy }))
+  const onCpu = serverServe.admission(Q27, 65_536, 1, 64 * GIB, undefined, 13_024)
+  check('on the CPU the head is left off and full precision is taken where memory holds it', onCpu.backend === 'cpu' && onCpu.kv === 'f16' && onCpu.draft === undefined && onCpu.line === undefined, JSON.stringify(onCpu))
+  const mac = { ...machineOf(48), gpu: metal30, llamaBuild: 13_024 }
+  const ladder = fit.engineLadder(Q27, mac)
+  check("the road's ladder agrees with the server at every rung of the 27B: bytes, limit, verdict, backend and cache type; 32k to 128k at full precision, 256k at 8-bit", ladder.every(rung => { const server = serverServe.admission(Q27, rung.window, 1, mac.ramBytes, metal30, 13_024); return (rung.fit.verdict === 'fits') === (server.line === undefined) && rung.fit.backend === server.backend && rung.fit.kv === server.kv && Math.abs(rung.fit.neededGib * GIB - server.needBytes) < 1 }) && ladder.map(rung => rung.fit.kv).join(',') === 'f16,f16,f16,q8_0', JSON.stringify(ladder.map(rung => [rung.window, rung.fit.verdict, rung.fit.kv, rung.fit.neededGib.toFixed(1)])))
+  const macRows = inventory.readEngineInventory({ cacheRoot: world.cache, machine: mac, served: [], env: world.env, home: world.home })
+  const winRows = inventory.readEngineInventory({ cacheRoot: world.cache, machine: MACHINE_16, served: [], env: world.env, home: world.home })
+  const card = engineRows.enginePickerRows({ rows: macRows, served: [], acts: {}, engineWords: 'llama.cpp b13024', best: inventory.bestEngineFit(macRows)!.repo }, {}).find(choice => choice.id === 'local/qwen3.8-27b')!.engine!.card(100).map(line => line.map(cell => cell.text).join('')).join('\n')
+  check("on a Mac whose GPU holds it the 27B is the best fit, offered at 256k, and its card names the parts with the smaller cache; on 16 GiB without a GPU the best fit stays the 4B and the 27B reads as past the machine", inventory.bestEngineFit(macRows)?.repo === Q27.repo && macRows[0]!.repo === Q27.repo && macRows[0]!.window === 262_144 && card.includes('memory    weights 15.4 + cache 9 + prompt cache 1 + runtime 2 GiB') && card.includes("engine    served by Mercury's engine on this machine · Metal") && card.includes('weights   unsloth/Qwen3.8-27B-GGUF · Qwen3.8-27B-UD-Q4_K_M.gguf (UD-Q4_K_M)') && inventory.bestEngineFit(winRows)?.repo === QWEN_4B.repo && winRows.find(model => model.repo === Q27.repo)!.fit.verdict === 'too-big', card)
+  check('the llama-server line for that rung: the 8-bit cache, then the draft head at depth 3 with its own cache at the same type', serverServe.llamaServerArgs({ model: '/m.gguf', name: 'qwen3.8-27b', window: 262_144, port: 40001, promptCacheGib: 1, backend: 'metal', kv: 'q8_0', draft: Q27.draft! }).join(' ') === '--model /m.gguf --alias qwen3.8-27b --host 127.0.0.1 --port 40001 --ctx-size 262144 --parallel 1 --jinja --flash-attn on --cache-type-k q8_0 --cache-type-v q8_0 --spec-type draft-mtp --spec-draft-n-max 3 --spec-draft-type-k q8_0 --spec-draft-type-v q8_0 --n-gpu-layers all --cache-ram 1024 --no-webui')
+  const drafter = Q27.drafters![0]!
+  const served30 = await servedOn('27b-30', 'MTL0: Apple M4 Pro (30720 MiB, 30720 MiB free)', 48, [Q27], 262_144, [], B13024)
+  const served37 = await servedOn('27b-37', METAL_DEVICES, 48, [Q27], 262_144, [], B13024)
+  const servedPin = await servedOn('27b-pin', 'MTL0: Apple M4 Pro (30720 MiB, 30720 MiB free)', 48, [Q27], 262_144)
+  check("the child's argv for the 27B at 256k: on a 30 GiB working set with llama.cpp b13024 the 8-bit cache and --spec-type draft-mtp --spec-draft-n-max 3; on 37.44 GiB full precision with the head; with the pinned build the 8-bit cache and no draft flag", served30.argv.includes('--cache-type-k q8_0 --cache-type-v q8_0 --spec-type draft-mtp --spec-draft-n-max 3 ') && served30.backend === 'metal' && served37.argv.includes('--cache-type-k f16 --cache-type-v f16 --spec-type draft-mtp --spec-draft-n-max 3 ') && (pinnedBuild === '13024' ? servedPin.argv === served30.argv.replace(/--port \d+/, servedPin.argv.match(/--port \d+/)![0]) : servedPin.argv.includes('--cache-type-k q8_0 --cache-type-v q8_0 --n-gpu-layers all') && !servedPin.argv.includes('--spec-')), JSON.stringify({ a: served30.argv, b: served37.argv, c: servedPin.argv }))
+  const withDrafter = await servedOn('27b-dflash', METAL_DEVICES, 48, [Q27, drafter], 262_144, ['--drafter', DFLASH], B13024)
+  const drafterFile = hfCache.ggufPaths('', drafter.gguf).snapshotFile
+  check('serve --drafter with the 27B and its DFlash2 drafter on disk: -md with the drafter file, draft-dflash2 at depth 7, and no draft head beside it', withDrafter.argv.includes(`${drafterFile} --spec-type draft-dflash2 --spec-draft-n-max 7 --n-gpu-layers all`) && withDrafter.argv.includes(' -md ') && !withDrafter.argv.includes('draft-mtp'), withDrafter.argv)
+  const notPulled = await servedOn('27b-nodrafter', METAL_DEVICES, 48, [Q27], 262_144, ['--drafter', DFLASH], B13024)
+  const stranger = await servedOn('27b-stranger', METAL_DEVICES, 48, [Q27], 262_144, ['--drafter', 'someone/Else-GGUF'], B13024)
+  const onCpuAsked = await servedOn('27b-dflash-cpu', undefined, 64, [Q27, drafter], 65_536, ['--drafter', DFLASH], B13024)
+  const noDrafters = await servedOn('2b-drafter', METAL_DEVICES, 48, [QWEN_2B], 32_768, ['--drafter', DFLASH], B13024)
+  check('a drafter that is not pulled, one that is not this model\'s, and a start that lands on the CPU are each refused in words and start nothing', notPulled.exit === 1 && notPulled.lines.at(-1) === `${SPEAKER}: ${DFLASH} is not in the Hugging Face cache; the engine does not download: run mercury --local-engine pull ${DFLASH} first` && stranger.exit === 1 && stranger.lines.at(-1) === `${SPEAKER}: someone/Else-GGUF is no drafter of ${Q27.repo} on Mercury's engine; it drafts with ${DFLASH}` && onCpuAsked.exit === 1 && onCpuAsked.lines.at(-1) === `${SPEAKER}: --drafter drafts on a GPU with llama.cpp b12977 or newer; this start is llama.cpp b13024 on the CPU` && noDrafters.exit === 1 && noDrafters.lines.at(-1) === `${SPEAKER}: ${DFLASH} is no drafter of ${QWEN_2B.repo} on Mercury's engine`, JSON.stringify({ notPulled: notPulled.lines.at(-1), stranger: stranger.lines.at(-1), onCpuAsked: onCpuAsked.lines.at(-1) }))
 }
 
 console.log(`\n${failures === 0 ? 'GREEN' : `RED (${failures})`}: Mercury's engine — verbs, surfaces, pull, install, the road`)

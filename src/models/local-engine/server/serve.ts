@@ -9,7 +9,7 @@ import { getProcessStartTokenAsync } from '../../../daemon/control/ownerWatch.js
 import { subprocessEnv } from '../../../platform/processes/subprocessEnv.js'
 import { ENGINE_CHILD_PREFIX, ENGINE_FLAG, ENGINE_OWNER, ENGINE_SERVED_BY, ENGINE_SPEAKER, ENGINE_VERSION, cpuModelWords, engineChildPidFile, llamaCppWords } from './identity.js'
 import { namedLlamaServer, resolveLlamaServer, type LlamaServerVersion } from './llama.js'
-import { ENGINE_ADMISSION_SHARE, ENGINE_BACKEND_WORDS, ENGINE_CHECKPOINTS, GIB, engineCheckpointOf, placeEngine, type EngineBackend, type EngineCheckpoint, type EngineGpu } from './models.js'
+import { ENGINE_ADMISSION_SHARE, ENGINE_BACKEND_WORDS, ENGINE_CHECKPOINTS, GIB, engineCheckpointOf, engineDrafterOf, placeEngine, type EngineBackend, type EngineCheckpoint, type EngineDraft, type EngineGpu, type EngineKv, type EnginePlacement } from './models.js'
 import { pollUntil } from '../../../platform/async/deadline.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { isENOENT } from '../../../platform/errors/errors.js'
@@ -18,7 +18,7 @@ import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
 import { processQueryTool } from '../../../platform/host-os/processes.js'
 
-type ServeArgs = { repo: string; name?: string; window: number; port: number; host: string; promptCacheGib: number; apiKeyFile?: string; drainSeconds: number; backend: 'auto' | 'cpu' }
+type ServeArgs = { repo: string; name?: string; window: number; port: number; host: string; promptCacheGib: number; apiKeyFile?: string; drainSeconds: number; backend: 'auto' | 'cpu'; drafter?: string }
 
 type ServeIo = {
   env?: NodeJS.ProcessEnv
@@ -76,6 +76,9 @@ export function parseServeArgs(argv: readonly string[]): ServeArgs {
         if (value !== 'auto' && value !== 'cpu') throw new ServeRefusal('--backend is auto or cpu', 2)
         out.backend = value
         break
+      case '--drafter':
+        out.drafter = value
+        break
       default:
         throw new ServeRefusal(`unknown flag ${flag}`, 2)
     }
@@ -89,12 +92,11 @@ export function parseServeArgs(argv: readonly string[]): ServeArgs {
 
 const gib2 = (bytes: number): string => (bytes / GIB).toFixed(2)
 
-export function admission(point: EngineCheckpoint, window: number, promptCacheGib: number, ramBytes: number, gpu?: EngineGpu): { needBytes: number; limitBytes: number; backend: EngineBackend; line?: string } {
-  const cache = point.kvBytesPerToken * window
-  const { fits, ...placed } = placeEngine({ ...point, promptCacheGib }, window, { cpuBytes: Math.round(ramBytes * ENGINE_ADMISSION_SHARE), ...(gpu !== undefined ? { gpu } : {}) })
+export function admission(point: EngineCheckpoint, window: number, promptCacheGib: number, ramBytes: number, gpu?: EngineGpu, llamaBuild?: number): Omit<EnginePlacement, 'fits'> & { line?: string } {
+  const { fits, ...placed } = placeEngine({ ...point, promptCacheGib }, window, { cpuBytes: Math.round(ramBytes * ENGINE_ADMISSION_SHARE), ...(gpu !== undefined ? { gpu } : {}), ...(llamaBuild !== undefined ? { llamaBuild } : {}) })
   if (fits) return placed
-  const left = Math.max(0, placed.limitBytes - (placed.needBytes - cache))
-  return { ...placed, line: `${point.family}: one stream at a ${window}-token window takes ${gib2(cache)} GiB, more than the ${gib2(left)} GiB left under the load limit; lower --context` }
+  const left = Math.max(0, placed.limitBytes - (placed.needBytes - placed.parts.cache))
+  return { ...placed, line: `${point.family}: one stream at a ${window}-token window takes ${gib2(placed.parts.cache)} GiB, more than the ${gib2(left)} GiB left under the load limit; lower --context` }
 }
 
 export function readKeyFile(path: string): string[] {
@@ -108,30 +110,40 @@ export function readKeyFile(path: string): string[] {
   return keys
 }
 
-export function llamaServerArgs(model: string, name: string, window: number, innerPort: number, promptCacheGib: number, backend: EngineBackend): string[] {
+type LlamaDraft = Pick<Extract<EngineDraft, { type: 'draft-mtp' }>, 'type' | 'depth'> | (Pick<Extract<EngineDraft, { type: 'draft-dflash2' }>, 'type' | 'depth'> & { file: string })
+type LlamaServe = { model: string; name: string; window: number; port: number; promptCacheGib: number; backend: EngineBackend; kv: EngineKv; draft?: LlamaDraft }
+
+export function llamaServerArgs(serve: LlamaServe): string[] {
+  const draft =
+    serve.draft === undefined
+      ? []
+      : serve.draft.type === 'draft-mtp'
+        ? ['--spec-type', serve.draft.type, '--spec-draft-n-max', String(serve.draft.depth), '--spec-draft-type-k', serve.kv, '--spec-draft-type-v', serve.kv]
+        : ['-md', serve.draft.file, '--spec-type', serve.draft.type, '--spec-draft-n-max', String(serve.draft.depth)]
   return [
     '--model',
-    model,
+    serve.model,
     '--alias',
-    name,
+    serve.name,
     '--host',
     '127.0.0.1',
     '--port',
-    String(innerPort),
+    String(serve.port),
     '--ctx-size',
-    String(window),
+    String(serve.window),
     '--parallel',
     '1',
     '--jinja',
     '--flash-attn',
     'on',
     '--cache-type-k',
-    'f16',
+    serve.kv,
     '--cache-type-v',
-    'f16',
-    ...(backend === 'cpu' ? ['--device', 'none'] : ['--n-gpu-layers', 'all']),
+    serve.kv,
+    ...draft,
+    ...(serve.backend === 'cpu' ? ['--device', 'none'] : ['--n-gpu-layers', 'all']),
     '--cache-ram',
-    String(Math.round(promptCacheGib * 1024)),
+    String(Math.round(serve.promptCacheGib * 1024)),
     '--no-webui',
   ]
 }
@@ -331,8 +343,13 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
   if (!resolved.found) throw refusal(resolved.refused ?? 'llama.cpp is not installed on this machine; /model installs it')
   const llamaBinary = resolved.binary
   const gpu = args.backend === 'cpu' ? undefined : resolved.gpu
-  const fit = admission(point, args.window, args.promptCacheGib, io.ramBytes ?? totalmem(), gpu)
+  const build = Number(resolved.build)
+  const drafter = args.drafter === undefined ? undefined : engineDrafterOf(point, args.drafter)
+  if (args.drafter !== undefined && drafter === undefined) throw refusal(`${args.drafter} is no drafter of ${point.repo} on Mercury's engine${point.drafters !== undefined ? `; it drafts with ${point.drafters.map(row => row.repo).join(', ')}` : ''}`)
+  if (drafter !== undefined && !ggufOnDisk(root, drafter.gguf).complete) throw refusal(`${drafter.repo} is not in the Hugging Face cache; the engine does not download: run mercury ${ENGINE_FLAG} pull ${drafter.repo} first`)
+  const fit = admission(drafter !== undefined ? { ...point, draft: drafter } : point, args.window, args.promptCacheGib, io.ramBytes ?? totalmem(), gpu, Number.isInteger(build) ? build : undefined)
   if (fit.line !== undefined) throw refusal(fit.line)
+  if (drafter !== undefined && fit.draft === undefined) throw refusal(`--drafter drafts on a GPU with llama.cpp b${drafter.sinceBuild} or newer; this start is ${llamaCppWords(resolved)} on ${fit.backend === 'cpu' ? 'the CPU' : ENGINE_BACKEND_WORDS[fit.backend]}`)
   const keys = args.apiKeyFile !== undefined ? readKeyFile(args.apiKeyFile) : undefined
   const name = args.name ?? point.shortName
   const llama: LlamaServerVersion = { ...(resolved.version !== undefined ? { version: resolved.version } : {}), ...(resolved.build !== undefined ? { build: resolved.build } : {}), ...(resolved.commit !== undefined ? { commit: resolved.commit } : {}) }
@@ -455,7 +472,7 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
 
   await reapStaleChild(args.port, platform, say)
   const launch = io.spawnImpl ?? spawn
-  child = launch(llamaBinary, llamaServerArgs(model, name, args.window, innerPort, args.promptCacheGib, fit.backend), { env: childEnv(env), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+  child = launch(llamaBinary, llamaServerArgs({ model, name, window: args.window, port: innerPort, promptCacheGib: args.promptCacheGib, backend: fit.backend, kv: fit.kv, ...(fit.draft !== undefined ? { draft: fit.draft.type === 'draft-mtp' ? fit.draft : { ...fit.draft, file: ggufPaths(root, fit.draft.gguf).snapshotFile } } : {}) }), { env: childEnv(env), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
   if (child.pid !== undefined) {
     void rememberChild(args.port, child.pid).catch(error => {
       logForDebugging(`${ENGINE_SPEAKER}: could not record llama-server pid on port ${args.port}: ${error instanceof Error ? error.message : String(error)}`, { level: 'warn' })

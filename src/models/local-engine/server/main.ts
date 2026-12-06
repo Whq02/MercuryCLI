@@ -2,7 +2,7 @@ import { homedir } from 'node:os'
 import { ggufOnDisk, hfCacheRoot } from '../hfCache.js'
 import { ENGINE_SERVED_BY, ENGINE_SPEAKER, LLAMACPP_RELEASE, engineVersionLine, llamaCppWords } from './identity.js'
 import { LlamaInstallError, installLlamaServer, llamaRuntimeBin, namedLlamaServer, resolveLlamaServer, type LlamaServerVersion } from './llama.js'
-import { ENGINE_CHECKPOINTS, engineCheckpointOf, type EngineGpu } from './models.js'
+import { ENGINE_CHECKPOINTS, engineGgufOf, type EngineGpu } from './models.js'
 import { GgufPullError, pullGguf } from './pull.js'
 import { ServeRefusal, parseServeArgs, runServe } from './serve.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
@@ -38,7 +38,7 @@ function modelsJson(root: string): Record<string, unknown> {
     cache: root,
     models: ENGINE_CHECKPOINTS.map(point => {
       const disk = ggufOnDisk(root, point.gguf)
-      return { repo: point.repo, name: point.shortName, label: point.label, family: point.family, gguf: point.gguf, on_disk: disk.complete, bytes_on_disk: disk.bytes, bytes: point.gguf.bytes, qualified: point.qualified }
+      return { repo: point.repo, name: point.shortName, label: point.label, family: point.family, gguf: point.gguf, on_disk: disk.complete, bytes_on_disk: disk.bytes, bytes: point.gguf.bytes, qualified: point.qualified, kv_cache: point.kvCache, ...(point.draft !== undefined ? { draft: { type: point.draft.type, depth: point.draft.depth, since_build: point.draft.sinceBuild } } : {}), ...(point.drafters !== undefined ? { drafters: point.drafters.map(drafter => ({ repo: drafter.repo, type: drafter.type, depth: drafter.depth, gguf: drafter.gguf })) } : {}) }
     }),
   }
 }
@@ -77,20 +77,20 @@ export async function runLocalEngine(argv: readonly string[], io: EngineServerIo
         err(`${USAGE}\n`)
         return 2
       }
-      const point = engineCheckpointOf(spec)
-      if (point === undefined) {
+      const gguf = engineGgufOf(spec)
+      if (gguf === undefined) {
         err(`${ENGINE_SPEAKER}: no backend for ${spec} on Mercury's engine; it serves ${ENGINE_CHECKPOINTS.map(row => row.repo).join(', ')}\n`)
         return 1
       }
       const root = hfCacheRoot(env, home)
-      out(`[${ENGINE_SPEAKER}] downloading ${point.gguf.repo}@${point.gguf.revision.slice(0, 7)} ${point.gguf.file} (${(point.gguf.bytes / 1e9).toFixed(2)} GB) from Hugging Face\n`)
+      out(`[${ENGINE_SPEAKER}] downloading ${gguf.repo}@${gguf.revision.slice(0, 7)} ${gguf.file} (${(gguf.bytes / 1e9).toFixed(2)} GB) from Hugging Face\n`)
       const controller = new AbortController()
       const stop = (): void => controller.abort()
       process.once('SIGTERM', stop)
       process.once('SIGINT', stop)
       try {
-        const outcome = await pullGguf(root, point.gguf, { env, signal: controller.signal, ...(io.fetchImpl !== undefined ? { fetchImpl: io.fetchImpl } : {}) })
-        out(`[${ENGINE_SPEAKER}] ${point.gguf.repo}: ${outcome.bytes} bytes on disk · sha256 verified${outcome.downloaded ? '' : ' · already in the cache'}\n`)
+        const outcome = await pullGguf(root, gguf, { env, signal: controller.signal, ...(io.fetchImpl !== undefined ? { fetchImpl: io.fetchImpl } : {}) })
+        out(`[${ENGINE_SPEAKER}] ${gguf.repo}: ${outcome.bytes} bytes on disk · sha256 verified${outcome.downloaded ? '' : ' · already in the cache'}\n`)
         return 0
       } catch (error) {
         if (error instanceof GgufPullError && error.stopped) return 143

@@ -5,6 +5,11 @@ export const ENGINE_RUNTIME_MARGIN = 2 * GIB
 export const ENGINE_AGENT_FLOOR = 65_536
 export const ENGINE_ADMISSION_SHARE = 0.7
 
+export type EngineKv = 'f16' | 'q8_0'
+export type EngineDraft =
+  | { type: 'draft-mtp'; depth: number; sinceBuild: number; kvBytesPerToken: number }
+  | { type: 'draft-dflash2'; depth: number; sinceBuild: number; repo: string; weightsBytes: number; kvBytes: number; gguf: GgufSource }
+
 export type EngineCheckpoint = {
   repo: string
   label: string
@@ -14,6 +19,9 @@ export type EngineCheckpoint = {
   weightsBytes: number
   downloadBytes: number
   kvBytesPerToken: number
+  kvCache: readonly EngineKv[]
+  draft?: EngineDraft
+  drafters?: readonly Extract<EngineDraft, { type: 'draft-dflash2' }>[]
   trainedMax: number
   promptCacheGib: number
   qualified: boolean
@@ -22,25 +30,39 @@ export type EngineCheckpoint = {
 
 export type EngineBackend = 'metal' | 'cuda' | 'vulkan' | 'cpu'
 export type EngineGpu = { backend: Exclude<EngineBackend, 'cpu'>; name: string; usableBytes: number; freeBytes: number }
-export type EnginePlacement = { backend: EngineBackend; needBytes: number; limitBytes: number; fits: boolean }
+export type EngineParts = { weights: number; cache: number; promptCache: number; runtime: number }
+export type EnginePlacement = { backend: EngineBackend; kv: EngineKv; draft?: EngineDraft; needBytes: number; limitBytes: number; parts: EngineParts; fits: boolean }
 export const ENGINE_BACKEND_WORDS: Readonly<Record<EngineBackend, string>> = { metal: 'Metal', cuda: 'CUDA', vulkan: 'Vulkan', cpu: 'CPU' }
 
-type EngineLoad = Pick<EngineCheckpoint, 'weightsBytes' | 'kvBytesPerToken' | 'promptCacheGib'>
+const KV_SHARE: Readonly<Record<EngineKv, number>> = { f16: 1, q8_0: 17 / 32 }
 
-export function engineNeedBytes(point: EngineLoad, window: number): number {
-  return point.weightsBytes + ENGINE_RUNTIME_MARGIN + point.kvBytesPerToken * window + point.promptCacheGib * GIB
+export type EngineLoad = Pick<EngineCheckpoint, 'weightsBytes' | 'kvBytesPerToken' | 'kvCache' | 'promptCacheGib' | 'draft'>
+type EngineLimits = { cpuBytes: number; gpu?: Pick<EngineGpu, 'backend' | 'usableBytes'>; llamaBuild?: number }
+type EngineSeat = { backend: EngineBackend; kv: EngineKv; draft?: EngineDraft }
+
+export function engineParts(load: EngineLoad, window: number, seat: EngineSeat): EngineParts {
+  const drafter = seat.draft?.type === 'draft-dflash2' ? seat.draft : undefined
+  const head = seat.draft?.type === 'draft-mtp' ? seat.draft.kvBytesPerToken : 0
+  return {
+    weights: load.weightsBytes + (drafter?.weightsBytes ?? 0),
+    cache: Math.round((load.kvBytesPerToken + head) * window * KV_SHARE[seat.kv]) + (drafter?.kvBytes ?? 0),
+    promptCache: load.promptCacheGib * GIB,
+    runtime: ENGINE_RUNTIME_MARGIN,
+  }
 }
 
-export function engineDeviceBytes(point: EngineLoad, window: number, backend: EngineBackend): number {
-  return engineNeedBytes(point, window) - (backend === 'cuda' || backend === 'vulkan' ? point.promptCacheGib * GIB : 0)
+export function engineDeviceBytes(load: EngineLoad, window: number, seat: EngineSeat): number {
+  const parts = engineParts(load, window, seat)
+  return parts.weights + parts.cache + parts.runtime + (seat.backend === 'cuda' || seat.backend === 'vulkan' ? 0 : parts.promptCache)
 }
 
-export function placeEngine(point: EngineLoad, window: number, limits: { cpuBytes: number; gpu?: Pick<EngineGpu, 'backend' | 'usableBytes'> }): EnginePlacement {
-  const onCpu = { backend: 'cpu' as const, needBytes: engineNeedBytes(point, window), limitBytes: limits.cpuBytes }
-  const onGpu = limits.gpu === undefined ? undefined : { backend: limits.gpu.backend, needBytes: engineDeviceBytes(point, window, limits.gpu.backend), limitBytes: limits.gpu.usableBytes }
-  if (onGpu !== undefined && onGpu.needBytes <= onGpu.limitBytes) return { ...onGpu, fits: true }
-  if (onCpu.needBytes <= onCpu.limitBytes) return { ...onCpu, fits: true }
-  return { ...(onGpu !== undefined && onGpu.limitBytes > onCpu.limitBytes ? onGpu : onCpu), fits: false }
+export function placeEngine(load: EngineLoad, window: number, limits: EngineLimits): EnginePlacement {
+  const drafts = load.draft !== undefined && (limits.llamaBuild ?? 0) >= load.draft.sinceBuild ? load.draft : undefined
+  const seats = [...(limits.gpu !== undefined ? [{ backend: limits.gpu.backend, limitBytes: limits.gpu.usableBytes, ...(drafts !== undefined ? { draft: drafts } : {}) }] : []), { backend: 'cpu' as const, limitBytes: limits.cpuBytes }]
+  const tried = seats.flatMap(({ limitBytes, ...at }) => load.kvCache.map(kv => ({ ...at, kv, limitBytes, needBytes: engineDeviceBytes(load, window, { ...at, kv }), parts: engineParts(load, window, { ...at, kv }) })))
+  const held = tried.find(seat => seat.needBytes <= seat.limitBytes)
+  if (held !== undefined) return { ...held, fits: true }
+  return { ...tried.reduce((nearest, seat) => (seat.limitBytes - seat.needBytes > nearest.limitBytes - nearest.needBytes ? seat : nearest)), fits: false }
 }
 
 export const QWEN_2B_GGUF: EngineCheckpoint = {
@@ -52,6 +74,7 @@ export const QWEN_2B_GGUF: EngineCheckpoint = {
   weightsBytes: 1_280_835_840,
   downloadBytes: 1_280_835_840,
   kvBytesPerToken: 12_288,
+  kvCache: ['f16'],
   trainedMax: 262_144,
   promptCacheGib: 1,
   qualified: true,
@@ -67,6 +90,7 @@ const QWEN_4B_GGUF: EngineCheckpoint = {
   weightsBytes: 2_740_937_888,
   downloadBytes: 2_740_937_888,
   kvBytesPerToken: 32_768,
+  kvCache: ['f16'],
   trainedMax: 262_144,
   promptCacheGib: 1,
   qualified: true,
@@ -82,13 +106,51 @@ const LIGHTNING_GGUF: EngineCheckpoint = {
   weightsBytes: 25_266_255_936,
   downloadBytes: 25_266_255_936,
   kvBytesPerToken: 6_144,
+  kvCache: ['f16'],
   trainedMax: 262_144,
   promptCacheGib: 1,
   qualified: false,
   gguf: { repo: 'unsloth/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF', file: 'NVIDIA-Nemotron-3.5-Lightning-30B-A3B-UD-Q4_K_M.gguf', quant: 'UD-Q4_K_M', revision: 'f2d3fe3694501008786e81e5f20360cbf715496a', sha256: 'edcb5d4650796ed2fb412498de6f83b585862312c747ddb74f0ea04b22206181', bytes: 25_266_255_936 },
 }
 
-export const ENGINE_CHECKPOINTS: readonly EngineCheckpoint[] = [QWEN_4B_GGUF, QWEN_2B_GGUF, LIGHTNING_GGUF]
+const QWEN_27B_DFLASH2 = {
+  type: 'draft-dflash2',
+  depth: 7,
+  sinceBuild: 12_977,
+  repo: 'z-lab/Qwen3.8-27B-DFlash2-GGUF',
+  weightsBytes: 1_143_006_816,
+  kvBytes: 41_943_040,
+  gguf: { repo: 'z-lab/Qwen3.8-27B-DFlash2-GGUF', file: 'Qwen3.8-27B-DFlash2-Q4_K_M.gguf', quant: 'Q4_K_M', revision: '2d9571f8ce46e151f61c6499c99dee6079e1d610', sha256: '1a25c56858e1ebe93f2718ac1d49d1151f9323325c1bbfd6209370f4db131ebd', bytes: 1_143_006_816 },
+} as const
+
+const QWEN_27B_GGUF: EngineCheckpoint = {
+  repo: 'unsloth/Qwen3.8-27B-GGUF',
+  label: 'Qwen3.8 27B',
+  shortName: 'qwen3.8-27b',
+  family: 'qwen3_5',
+  architecture: 'qwen35',
+  weightsBytes: 16_564_259_744,
+  downloadBytes: 16_564_259_744,
+  kvBytesPerToken: 65_536,
+  kvCache: ['f16', 'q8_0'],
+  draft: { type: 'draft-mtp', depth: 3, sinceBuild: 13_024, kvBytesPerToken: 4_096 },
+  drafters: [QWEN_27B_DFLASH2],
+  trainedMax: 262_144,
+  promptCacheGib: 1,
+  qualified: true,
+  gguf: { repo: 'unsloth/Qwen3.8-27B-GGUF', file: 'Qwen3.8-27B-UD-Q4_K_M.gguf', quant: 'UD-Q4_K_M', revision: '4af51b3542f775b0a8e4b310bfb3f17e01c306c9', sha256: '1bce504dfecd84153666928a41d8a66706f0158d3a317bc5196b72819d7dc529', bytes: 16_564_259_744 },
+}
+
+export const ENGINE_CHECKPOINTS: readonly EngineCheckpoint[] = [QWEN_4B_GGUF, QWEN_2B_GGUF, QWEN_27B_GGUF, LIGHTNING_GGUF]
+
+export function engineDrafterOf(point: EngineCheckpoint, repo: string): Extract<EngineDraft, { type: 'draft-dflash2' }> | undefined {
+  return point.drafters?.find(drafter => drafter.repo.toLowerCase() === repo.toLowerCase())
+}
+
+export function engineGgufOf(repo: string): GgufSource | undefined {
+  const wanted = repo.toLowerCase()
+  return engineCheckpointOf(repo)?.gguf ?? ENGINE_CHECKPOINTS.flatMap(point => point.drafters ?? []).find(drafter => drafter.repo.toLowerCase() === wanted)?.gguf
+}
 
 export function engineCheckpointOf(model: string): EngineCheckpoint | undefined {
   const wanted = model.toLowerCase()

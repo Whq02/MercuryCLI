@@ -53,5 +53,7 @@ export function readEngineInventory(io: InventoryIo = {}): EngineModelRow[] {
 }
 
 export function bestEngineFit(rows: readonly EngineModelRow[]): EngineModelRow | null {
-  return rows.find(row => row.qualified && reachesAgentFloor(row.ladder)) ?? rows.find(row => row.repo === QWEN_2B_GGUF.repo) ?? rows[0] ?? null
+  const onGpu = rows.filter(row => row.qualified && reachesAgentFloor(row.ladder.filter(rung => rung.fit.backend !== 'cpu')))
+  const largest = onGpu.reduce<EngineModelRow | undefined>((held, row) => (held === undefined || row.fit.parts.weightsGib > held.fit.parts.weightsGib ? row : held), undefined)
+  return largest ?? rows.find(row => row.qualified && reachesAgentFloor(row.ladder)) ?? rows.find(row => row.repo === QWEN_2B_GGUF.repo) ?? rows[0] ?? null
 }

@@ -16,13 +16,13 @@ import type { ServiceRecord, ServiceSpec } from '../../tools/engines/project-ser
 import { readRecord, reconcileRecord, startService, stopService, waitForReady } from '../../tools/engines/project-services/serviceManager.js'
 import type { OwnerKey } from '../../engine/run-owner/ownerKey.js'
 import type { EngineModelRow, EngineServeRequest, EngineServeRole, EngineServed } from './contracts.js'
-import { ENGINE_COMMAND_WORDS, engineCommand, engineEntry, findLocalEngine, type EngineIo } from './engine.js'
-import { engineLadder, readEngineMachine, type EngineMachine } from './fit.js'
+import { ENGINE_COMMAND_WORDS, engineCommand, engineEntry, engineMachineOf, findLocalEngine, type EngineIo } from './engine.js'
+import { engineLadder, engineLimits, type EngineMachine } from './fit.js'
 import { pullCommandLine } from './pull.js'
 import { readEngineRefusal, type EngineRefusal } from './refusal.js'
 import { forgetEnginePort, rememberEnginePort, rememberEngineWindow } from './remembered.js'
 import { engineChildPidFile } from './server/identity.js'
-import { engineCheckpointOf, engineDeviceBytes, engineNeedBytes, placeEngine, type EngineBackend, type EngineCheckpoint } from './server/models.js'
+import { engineCheckpointOf, engineDeviceBytes, placeEngine, type EngineBackend, type EngineCheckpoint } from './server/models.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 export const ENGINE_SERVICES: Readonly<Record<EngineServeRole, string>> = { session: 'mercury-engine', helper: 'mercury-engine-helper' }
@@ -154,10 +154,9 @@ function heldBytesOf(record: (EngineServedRecord & { service: ServiceRecord }) |
   if (record === null || !states.includes(record.service.state)) return 0
   const point = engineCheckpointOf(record.repo)
   if (point === undefined) return 0
-  const load = { ...point, promptCacheGib: record.promptCacheGib }
   const backend = record.backend ?? 'cpu'
-  if (where === 'gpu') return backend === 'cpu' ? 0 : engineDeviceBytes(load, record.window, backend)
-  return onCard(backend) ? 0 : engineNeedBytes(load, record.window)
+  if (where === 'gpu' ? backend === 'cpu' : onCard(backend)) return 0
+  return engineDeviceBytes({ ...point, promptCacheGib: record.promptCacheGib }, record.window, { backend, kv: record.kv ?? 'f16' })
 }
 
 type ServePoint = Pick<EngineCheckpoint, 'repo' | 'shortName' | 'promptCacheGib'>
@@ -244,8 +243,7 @@ export async function startEngine(request: EngineServeRequest, io: ServeIo = {})
   const cwd = io.cwd ?? getCwd()
   const sessionId = io.sessionId ?? getSessionId()
   const pause = io.sleep ?? sleep
-  const found = io.machine === undefined ? (await findLocalEngine(io)).llamacpp.gpu : undefined
-  const machine = io.machine ?? readEngineMachine({ ...io, ...(found !== undefined ? { gpu: found } : {}) })
+  const machine = io.machine ?? engineMachineOf(io, (await findLocalEngine(io)).llamacpp)
   let existing: ReturnType<typeof servedEngineRecordStrict>
   try {
     existing = servedEngineRecordStrict(scoped)
@@ -258,13 +256,12 @@ export async function startEngine(request: EngineServeRequest, io: ServeIo = {})
     return { ...served, pid: liveService.pid ?? served.pid, warnings }
   }
   const other = servedEngineRecord({ ...scoped, role: otherRole(role) })
-  const limits = { cpuBytes: machine.usableBytes }
-  const alone = placeEngine(point, request.window, { ...limits, ...(machine.gpu !== undefined ? { gpu: machine.gpu } : {}) })
+  const alone = placeEngine(point, request.window, engineLimits(machine))
   const shared = machine.gpu === undefined ? undefined : { ...machine.gpu, usableBytes: machine.gpu.usableBytes - heldBytesOf(other, LIVE_STATES, 'gpu') }
-  const beside = placeEngine(point, request.window, { ...limits, ...(shared !== undefined ? { gpu: shared } : {}) })
+  const beside = placeEngine(point, request.window, engineLimits({ ...machine, ...(shared !== undefined ? { gpu: shared } : {}) }))
   const cardHolds = shared === undefined || !onCard(beside.backend) || beside.needBytes <= shared.freeBytes + heldBytesOf(live, LIVE_STATES, 'gpu') - heldBytesOf(other, ['starting'], 'gpu')
-  const placed = cardHolds ? beside : placeEngine(point, request.window, limits)
-  const needBytes = engineNeedBytes(point, request.window)
+  const placed = cardHolds ? beside : placeEngine(point, request.window, { cpuBytes: machine.usableBytes })
+  const needBytes = placed.needBytes
   const raw = io.freeMemoryBytes !== undefined ? await io.freeMemoryBytes() : await defaultFreeMemory(machine.platform)
   const freeBytes = Math.max(0, raw + heldBytesOf(live, LIVE_STATES, 'memory') - heldBytesOf(other, ['starting'], 'memory'))
   if (!(placed.fits && onCard(placed.backend)) && raw > 0 && freeBytes + ENGINE_MEMORY_TIGHT_GIB * 1024 ** 3 < needBytes) {
@@ -288,7 +285,7 @@ export async function startEngine(request: EngineServeRequest, io: ServeIo = {})
     project: cwd,
     ...(pick.busy !== undefined ? { busy: pick.busy } : {}),
     promptCacheGib: point.promptCacheGib,
-    ...(placed.fits ? { backend: placed.backend } : {}),
+    ...(placed.fits ? { backend: placed.backend, kv: placed.kv } : {}),
   }
   writeServedRecord(record, scoped)
   const begun = Date.now()

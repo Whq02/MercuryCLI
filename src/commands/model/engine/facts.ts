@@ -6,8 +6,8 @@ import { localServerName } from '../../../models/roads/local/localCatalogue.js'
 import { cachedLocalModels, type LocalModelRecord } from '../../../models/roads/local/localDiscovery.js'
 import { isLoopbackUrl } from '../../../models/roads/privacyLevel.js'
 import type { EngineModelRow, EngineServed } from '../../../models/local-engine/contracts.js'
-import { findLocalEngine, type EngineIo, type LocalEngine } from '../../../models/local-engine/engine.js'
-import { readEngineMachine, type EngineMachine } from '../../../models/local-engine/fit.js'
+import { engineMachineOf, findLocalEngine, type EngineIo, type LocalEngine } from '../../../models/local-engine/engine.js'
+import type { EngineMachine } from '../../../models/local-engine/fit.js'
 import { hfCacheRoot } from '../../../models/local-engine/hfCache.js'
 import { llamaCppInstallPlan, type LlamaCppInstallPlan } from '../../../models/local-engine/install.js'
 import { bestEngineFit, hfCacheWords, readEngineInventory, type InventoryIo } from '../../../models/local-engine/inventory.js'
@@ -79,7 +79,7 @@ function helperServed(io: FactsIo): readonly EngineServed[] {
 export async function readEngineFacts(io: FactsIo = {}, acts: Readonly<Record<string, EngineRoadAct>> = {}): Promise<EngineFacts> {
   const platform = io.platform ?? process.platform
   const engine = io.engine ?? (await findLocalEngine(io))
-  const machine = io.machine ?? readEngineMachine({ ...io, ...(engine.llamacpp.gpu !== undefined ? { gpu: engine.llamacpp.gpu } : {}) })
+  const machine = io.machine ?? engineMachineOf(io, engine.llamacpp)
   const served = io.served ?? servedByEngine(io)
   const rows = readEngineInventory({ ...io, machine, served })
   const preferred = served[0]?.port ?? rememberedEnginePort(io) ?? ENGINE_DEFAULT_PORT

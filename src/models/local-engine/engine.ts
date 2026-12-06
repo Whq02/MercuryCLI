@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { MachineIo } from './fit.js'
+import { readEngineMachine, type EngineMachine, type MachineIo } from './fit.js'
 import { ENGINE_BUNDLE, ENGINE_FLAG, llamaCppWords } from './server/identity.js'
 import type { EngineLlamaFacts } from './server/main.js'
 
@@ -22,6 +22,11 @@ export function engineCommand(entry: string): { command: string; args: string[] 
 }
 
 export const ENGINE_COMMAND_WORDS = `mercury ${ENGINE_FLAG}`
+
+export function engineMachineOf(io: MachineIo, llama: Pick<EngineLlamaFacts, 'gpu' | 'build'>): EngineMachine {
+  const build = Number(llama.build)
+  return readEngineMachine({ ...io, ...(llama.gpu !== undefined ? { gpu: llama.gpu } : {}), ...(Number.isInteger(build) ? { llamaBuild: build } : {}) })
+}
 
 export type LocalEngine = {
   entry: string
