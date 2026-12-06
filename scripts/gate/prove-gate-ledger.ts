@@ -433,7 +433,7 @@ section('§12 — a whole-tree verdict carries across a mend only to what the pl
   const beside = ledger('carry')
   check('a change in a stamped file beyond its stamp moves the file and owes the suite that watches it', beside.code === 1 && owes(beside.out, 'alpha', 'beta'), beside.out.trim())
 
-  write('scripts/identity/run-all.sh', runner('src/identity/** src/beta/** src/shared/**'))
+  write('scripts/identity/run-all.sh', runner('src/identity/** src/beta/** src/shared/** scripts/lib/**'))
   write('scripts/identity/prove-i.ts', 'console.log(4)\n')
   const joined = commitAll('§12 a whole-tree ratchet joins')
   whole(joined, '1210')
@@ -472,8 +472,17 @@ section('§12 — a whole-tree verdict carries across a mend only to what the pl
   const unclaimed = ledger('carry')
   check('a moved file no suite watches sends the whole tree to be read, and the refusal names it', unclaimed.code === 1 && unclaimed.out.includes('src/unwatched.ts'), unclaimed.out.trim())
 
+  write('scripts/lib/lazy.ts', 'export const lazy = 1\n')
+  write('scripts/gamma/prove-g.ts', "async function late(): Promise<number> {\n  return (await import('../lib/lazy.ts')).lazy\n}\nconsole.log(await late())\n")
+  const lazied = commitAll('§12 a member of gamma imports a helper inside a function')
+  whole(lazied, '1235')
+  write('scripts/lib/lazy.ts', 'export const lazy = 2\n')
+  const late = commitAll('§12 a mend in that helper')
+  suitesRow(late, ['identity'], '1236')
+  const lazy = ledger('carry')
+  check("a helper outside src that a member imports only inside a function owes that member's suite, though the plan reads no such edge", lazy.code === 1 && owes(lazy.out, 'gamma'), lazy.out.trim())
+
   write('scripts/alpha/prove-a.ts', "import { helper } from '../lib/bridge.ts'\nconsole.log(helper)\n")
-  mkdirSync(join(SCRATCH, 'scripts/lib'), { recursive: true })
   symlinkSync('bridge-target.ts', join(SCRATCH, 'scripts/lib/bridge.ts'))
   const bridged = commitAll('§12 a member reaches the helper through a file the reader cannot read')
   whole(bridged, '1240')
