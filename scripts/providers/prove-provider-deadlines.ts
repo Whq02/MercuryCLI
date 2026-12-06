@@ -24,11 +24,11 @@ const watchdog = setTimeout(() => {
 }, 120_000)
 watchdog.unref?.()
 
-async function listenBlackHole(): Promise<{ server: Server; port: number }> {
+async function listenBlackHole(from = 37060): Promise<{ server: Server; port: number }> {
   const server = createServer(socket => {
     socket.on('error', () => {})
   })
-  for (let port = 37060; port < 37100; port++) {
+  for (let port = from; port < 37100; port++) {
     const landed = await new Promise<boolean>(resolve => {
       server.once('error', () => resolve(false))
       server.listen(port, '127.0.0.1', () => resolve(true))
@@ -124,7 +124,7 @@ section('§2b caller cancel stays a cancel; a breach beside a quiet caller signa
 
 const openrouterCatalogue = async (): Promise<void> => {
   section('§3 the openrouter catalogue against the black hole (15s bound)')
-  const { server, port } = await listenBlackHole()
+  const { server, port } = await listenBlackHole(37060)
   const { fetchOpenrouterLiveModels } = await import(join(REPO, 'src/models/roads/openrouter/openrouterCatalogue.ts'))
   const started = Date.now()
   const outcome = await Promise.race([
@@ -144,7 +144,7 @@ const openrouterCatalogue = async (): Promise<void> => {
 }
 const openaiCatalogue = async (): Promise<void> => {
   section('§3b the OpenAI catalogue against the black hole (15s bound)')
-  const { server, port } = await listenBlackHole()
+  const { server, port } = await listenBlackHole(37070)
   const { fetchOpenaiLiveModels } = await import(join(REPO, 'src/models/roads/openai/openaiClient.ts'))
   const started = Date.now()
   const outcome = await Promise.race([
@@ -164,7 +164,7 @@ const openaiCatalogue = async (): Promise<void> => {
 }
 const openrouterKeyProbe = async (): Promise<void> => {
   section('§3c the OpenRouter /key probe against the black hole (10s bound)')
-  const { server, port } = await listenBlackHole()
+  const { server, port } = await listenBlackHole(37080)
   const usage = await import(join(REPO, 'src/models/roads/openrouter/openrouterUsageState.ts'))
   usage.__resetOpenrouterUsageStateForTest()
   process.env.OPENROUTER_API_KEY = 'sk-or-fixture-probe'
