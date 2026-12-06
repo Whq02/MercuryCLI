@@ -1,4 +1,3 @@
-prove-fixture-port-isolation.ts
 prove-glob-depth.ts
 prove-glob-ignore-default.ts
 prove-glob-search-root-anchor.ts
