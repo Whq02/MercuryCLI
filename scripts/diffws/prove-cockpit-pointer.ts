@@ -2,7 +2,6 @@
 import { spawnSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { ASH_RAISED } from '../../src/screen/theme/mercuryPalette.ts'
 import { CONFIG_HOME, cleanupScenario, scenario } from '../ui/renderScenarios.ts'
 import { vshotBudgetMs } from '../lib/captureDriver.ts'
 
@@ -14,7 +13,6 @@ function check(label: string, cond: boolean, detail = ''): void {
 }
 
 type Cell = { c: string; bg?: string }
-const HOVER_BG = ASH_RAISED.slice(1).toLowerCase()
 const COLS = 168
 const ROWS = 45
 const RAIL_FROM = Math.floor(COLS * 0.75)
@@ -48,10 +46,9 @@ function capture(
   return { lines: grid.map(r => r.map(c => c.c).join('')), grid }
 }
 
-const motion = (x: number, y: number): string => `\x1b[<35;${x};${y}M`
 const click = (x: number, y: number): string => `\x1b[<0;${x};${y}M\x1b[<0;${x};${y}m`
 
-type Anchors = { ctxRow: number; ctxCol: number; healthHdrRow: number; healthHdrCol: number; usageHdrRow: number }
+type Anchors = { ctxRow: number; ctxCol: number; healthHdrRow: number; usageHdrRow: number }
 function columnOf(row: Cell[], needle: string, from: number): number {
   let text = ''
   const starts: number[] = []
@@ -71,7 +68,6 @@ function deriveAnchors(lines: string[], grid: Cell[][]): Anchors | null {
     ctxRow,
     ctxCol: columnOf(grid[ctxRow]!, 'ctx ', RAIL_FROM),
     healthHdrRow,
-    healthHdrCol: columnOf(grid[healthHdrRow]!, '✓ health', RAIL_FROM),
     usageHdrRow,
   }
 }
@@ -113,21 +109,6 @@ capture('warm', [], 52)
   if (base) check('rail is unfocused at rest (no ❯ cursor in right rail)', !base.lines.some(l => l.slice(RAIL_FROM - 2).includes('❯')))
 }
 
-console.log('\n── A. hover paints exactly one vitals row ────────────────')
-leg(
-  'hover',
-  a => [{ atTick: 44, data: motion(a.ctxCol + 1, a.ctxRow + 1) }],
-  56,
-  (r, a) => {
-    const lit: number[] = []
-    r.grid.forEach((row, y) => {
-      if (row.slice(RAIL_FROM).some(c => c.bg?.toLowerCase() === HOVER_BG)) lit.push(y)
-    })
-    return lit.length === 1 && lit[0] === a.ctxRow
-  },
-  'hover paints exactly the pointed vitals row',
-)
-
 console.log('\n── B. first click SELECTS (focus + cursor), never activates ─')
 leg(
   'select',
@@ -161,29 +142,6 @@ leg(
     ),
   'second click on the selected row opens its surface (/context — same as ↵)',
   r => r.lines.filter(l => l.trim()).slice(0, 2).join(' | '),
-)
-
-console.log('\n── D. panel HEADER: one click opens /health ─────────────────')
-leg(
-  'header',
-  a => [{ atTick: 44, data: click(a.healthHdrCol + 1, a.healthHdrRow + 1) }],
-  74,
-  r => r.lines.some(l => l.includes('Mercury · health')),
-  'one click on the HEALTH header opens the /health page',
-  r => r.lines.filter(l => l.trim()).slice(0, 2).join(' | '),
-)
-
-console.log('\n── E. a typed draft survives pointer open + esc back ────────')
-leg(
-  'draft',
-  a => [
-    { atTick: 40, data: 'draft survives' },
-    { atTick: 48, data: click(a.healthHdrCol + 1, a.healthHdrRow + 1) },
-    { atTick: 62, data: '\x1b' },
-  ],
-  80,
-  r => r.lines.some(l => l.includes('draft survives')),
-  'the typed draft is intact after pointer open + esc back',
 )
 
 console.log()

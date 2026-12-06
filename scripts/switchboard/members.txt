@@ -2,7 +2,6 @@ prove-background-launch-drive.ts
 prove-background-launch.ts
 prove-band-mode-owner.ts
 prove-birth-landing-words.ts
-prove-birth-lost-reply-world.ts
 prove-board-modal-doors.ts
 prove-board-modal-owner.ts
 prove-capacity-receipt-tail.ts

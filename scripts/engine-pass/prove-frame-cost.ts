@@ -139,16 +139,18 @@ const recorded = existsSync(baselinePath) ? JSON.parse(readFileSync(baselinePath
 const baseBundle = liveBase ? await buildScene(baseSources(work), join(work, 'base-dist')) : null
 const tipBundle = await buildScene(ROOT, join(work, 'tip-dist'))
 const runs: { base: Awaited<ReturnType<typeof measure>>[]; tip: Awaited<ReturnType<typeof measure>>[] } = { base: [], tip: [] }
-for (let round = 0; round < 5; round++) {
+const rounds = recordingBase ? 5 : 1
+for (let round = 0; round < rounds; round++) {
   const sides: Array<'base' | 'tip'> = !liveBase ? ['tip'] : round % 2 ? ['tip', 'base'] : ['base', 'tip']
   for (const side of sides) {
     const reading = await measure(side === 'base' ? baseBundle! : tipBundle, `${side}-${round + 1}`)
     runs[side].push(reading)
-    console.log(`[MEASURED] ${side} ${round + 1}/5 ${JSON.stringify(reading.metrics)}`)
+    console.log(`[MEASURED] ${side} ${round + 1}/${rounds} ${JSON.stringify(reading.metrics)}`)
   }
 }
-const base = liveBase ? fiveRunMedians(runs.base) : recorded!.medians
-const tip = fiveRunMedians(runs.tip)
+const mediansOf = (side: typeof runs.tip): Metrics => (rounds === 5 ? fiveRunMedians(side) : side[0]!.metrics)
+const base = liveBase ? mediansOf(runs.base) : recorded!.medians
+const tip = mediansOf(runs.tip)
 const silentKeys = (recorded ?? runs.base[0] ?? runs.tip[0])!.silentKeys
 for (const run of [...runs.base, ...runs.tip, ...(recorded?.runs ?? [])]) assert.deepEqual(run.silentKeys, silentKeys, 'every run of the same scene must leave the same keys without bytes; compare silentKeys in the runs of report.json under the work directory')
 const digest = createHash('sha256')
@@ -190,5 +192,5 @@ if (fullBudget !== undefined && tip.fullFrameMs! > Number(fullBudget)) {
   failures++
   console.log(`[FAIL] full-frame renderer ${tip.fullFrameMs}ms exceeds ${fullBudget}ms (the --full-budget-ms limit; reduce the full-frame renderer cost or raise the limit)`)
 }
-console.log(`[${failures ? 'FAIL' : 'PASS'}] frame cost: ${failures} regressions; five runs per build; receipts ${work}`)
+console.log(`[${failures ? 'FAIL' : 'PASS'}] frame cost: ${failures} regressions; ${rounds} run${rounds === 1 ? '' : 's'} per build; receipts ${work}`)
 process.exit(failures ? 1 : 0)

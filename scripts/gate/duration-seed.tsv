@@ -102,7 +102,6 @@ builtin-tools-drives	5
 visual-contract	3
 operator-identity	0
 changesets	10
-changesets-drives	44
 substrate	78
 reliability	37
 updater	396
@@ -199,7 +198,6 @@ subagent-doctrine	4
 topic-memory	3
 wrapper	1
 attachments	103
-audit-fixes	1
 hooks	104
 mission	3
 onboarding	86

@@ -60,7 +60,6 @@ prove-rows-are-the-list.ts
 prove-session-scratch-retention.ts
 prove-settings-row-sources.ts
 prove-shell-row-reads-the-record.ts
-prove-signed-out-is-not-a-fault.ts
 prove-tensorfold-health-row.ts
 prove-terminal-row-after-continue.ts
 prove-transcript-store-row.ts

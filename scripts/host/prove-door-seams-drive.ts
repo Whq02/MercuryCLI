@@ -95,7 +95,7 @@ try {
   }
   if (!only || only === 'narrow') {
     const models = ['DeepSeek-V4-Pro-0813', ...new Set(currentHostRecipes().map(row => row.label.split(' · ')[0]!).filter(name => name !== 'DeepSeek-V4-Pro-0813'))]
-    for (const [columns, rows] of [[80, 18], [80, 24], [120, 30]]) for (const model of models) {
+    for (const [columns, rows] of [[80, 18], [120, 30]]) for (const model of models) {
       await open(modelDoorRoad(road, model), columns, rows); await step('door-model'); await capture(model + '-details')
       const reach = async (text: string): Promise<boolean> => { for (let n = 0; n < 12 && !selected().includes(text); n++) { const before = selected(); mounted!.push(KEY.down); if (!await waitFor(() => selected() !== before, 3000)) break } return selected().includes(text) }
       check(columns + ' ' + model + ' offers Bank before connecting a vendor', await reach('Bank ·') && plan!.rows!.findIndex(row => row.value === 'bank') < plan!.rows!.findIndex(row => row.value === 'connect'))

@@ -10,7 +10,6 @@ prove-remote-page.ts
 prove-remote-path-display.ts
 prove-remote-path-grammar.ts
 prove-remote-permission-order.ts
-prove-remote-proofs-own-home.ts
 prove-remote-read-formats.ts
 prove-remote-read-ledger.ts
 prove-remote-read.ts

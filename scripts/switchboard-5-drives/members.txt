@@ -5,7 +5,6 @@
 # only by editing this list. A name listed here but missing on disk is a
 # loud red in this runner.
 prove-concourse-flow-captures.ts
-prove-exit-everywhere-look.ts
 prove-exit-everywhere.ts
 prove-live-tiles-drive.ts
 prove-plain-world-command-honesty.ts

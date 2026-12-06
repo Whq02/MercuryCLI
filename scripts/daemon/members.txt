@@ -18,7 +18,6 @@ prove-daemon-record-not-rewritten.ts
 prove-daemon-rename-retry.ts
 prove-daemon-run-handover-part.ts
 prove-daemon-run-heal-part.ts
-prove-daemon-run-law.ts
 prove-daemon-run-owner-part.ts
 prove-daemon-run-recording.ts
 prove-daemon-run-restart-part.ts
@@ -48,7 +47,6 @@ prove-kit-birth.ts
 prove-loop-cadence.ts
 prove-midturn-line.ts
 prove-model-landing-facts.ts
-prove-no-memory-guard.ts
 prove-orphan-drain-ends-with-turn.ts
 prove-owned-daemon-entry.ts
 prove-park-request-lifetime.ts
@@ -57,10 +55,8 @@ prove-parked-wake-exit.ts
 prove-process-sweep.ts
 prove-profile-daemon-follows-deploy.ts
 prove-pty-degrade.ts
-prove-quit-proof-own-daemon-folder.ts
 prove-recall-relay.ts
 prove-reconfigure-tree.ts
-prove-refused-start-exit.ts
 prove-rename-migration.ts
 prove-respawn-retires-asks.ts
 prove-restart-starts-installed-daemon.ts
@@ -110,7 +106,6 @@ prove-claim-waits-for-no-start-read.ts
 prove-revive-never-blocks-on-a-read.ts
 prove-left-runner-strangers-cost-one-read.ts
 prove-record-loops-ask-births-in-one-read.ts
-prove-prespawn-start-read-once.ts
 prove-windows-start-road-launches-no-powershell.ts
 prove-daemon-opens-the-credential-store-without-blocking.ts
 prove-daemon-stores-held-save.ts

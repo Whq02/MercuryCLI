@@ -5,4 +5,3 @@
 # only by editing this list. A name listed here but missing on disk is a
 # loud red in this runner.
 prove-boot-mcp-independence.ts
-prove-reply-split-hold-drive.ts

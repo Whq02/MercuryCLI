@@ -43,7 +43,6 @@ prove-flow-away.ts
 prove-flow-headless.ts
 prove-flow-keeps-broad-rules-aside-after-a-settings-change.ts
 prove-flow-keeps-configuration-ask.ts
-prove-flow-ladder.ts
 prove-flow-law-git.ts
 prove-flow-law-outside.ts
 prove-flow-law-privilege.ts

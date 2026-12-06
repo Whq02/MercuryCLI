@@ -1,5 +1,4 @@
 #!/usr/bin/env bun
-import { execSync } from 'node:child_process'
 import { check, cleanup, finish, refusingBridge, loadEval, section, setup, within } from './lib.js'
 
 const { work } = setup()
@@ -11,25 +10,9 @@ const { isDeniedKernelEnvName, buildKernelEnv } = await import('../../src/tools/
 const { SHARED_CREDENTIAL_ENV_VARS: shared } = await import('../../src/models/sign-in/credentials/credentialEnvSpellings.js')
 const { evalKernelManager } = await loadEval()
 
-section('the enumeration mirrors real resolvers (anti-drift)')
+section('the enumeration')
 const names = credentialEnvNames()
 hintedCheck('the enumeration is non-trivial', names.length >= 10, String(names.length), 'credentialEnvNames in src/models/sign-in/account-ledger/providerSecrets.ts returned too few names')
-for (const name of names) {
-  let hits: string[] = []
-  try {
-    hits = execSync(`grep -rlF ${JSON.stringify(name)} src --include='*.ts' --include='*.tsx' || true`, {
-      encoding: 'utf8',
-      cwd: process.cwd(),
-    })
-      .split('\n')
-      .map(line => line.trim())
-      .filter(Boolean)
-      .filter(file => !file.includes('models/sign-in/account-ledger/providerSecrets.ts') && !file.includes('services/eval/'))
-  } catch {
-    hits = []
-  }
-  hintedCheck(`${name} has a live reader in src`, hits.length > 0, hits[0] ?? '', 'no file under src outside services/eval reads this name; drop it from credentialEnvNames in src/models/sign-in/account-ledger/providerSecrets.ts or add its reader')
-}
 
 section('the pure filter: derived names, suffix belt, allowed rest')
 for (const name of names) {

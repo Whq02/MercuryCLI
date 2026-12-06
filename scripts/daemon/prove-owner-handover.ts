@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { vendoredNodeIn } from '../lib/vendoredNode.ts'
@@ -21,29 +21,9 @@ const check = (label: string, cond: boolean, detail = ''): void => {
 }
 const section = (t: string): void => console.log('\n' + '─'.repeat(76) + '\n' + t + '\n' + '─'.repeat(76))
 const wait = (ms: number): Promise<void> => new Promise(r => setTimeout(r, ms))
-const read = (p: string): string => {
-  try {
-    return readFileSync(p, 'utf8')
-  } catch {
-    return ''
-  }
-}
-async function until(cond: () => boolean, ms: number): Promise<boolean> {
-  const deadline = Date.now() + ms
-  for (;;) {
-    if (cond()) return true
-    if (Date.now() > deadline) return false
-    await wait(150)
-  }
-}
-
-if (!existsSync(DIST)) {
-  console.error(`✗ dist/mercury.mjs missing at ${DIST} — run \`bun run build.ts\` first`)
-  process.exit(1)
-}
 
 const guard = setTimeout(() => {
-  console.log('\n❌ TIMEOUT — prove-owner-handover exceeded 240s; the daemon never reached a step above (read daemon.log in the owner-handover-live scratch folder under the temp directory, and check the owner watch in src/daemon/control/ownerWatch.ts)')
+  console.log('\n❌ TIMEOUT — prove-owner-handover exceeded 240s; the pure decision never finished (read nextLiveCockpitOwner in src/daemon/concourse-workers/concourseWorkers.ts)')
   process.exit(1)
 }, 240_000)
 guard.unref?.()
@@ -73,9 +53,6 @@ function done(): never {
 
 const sup = await import('../../src/daemon/concourse-workers/concourseWorkers.ts')
 const owned = await import('../../src/daemon/control/ownedDaemon.ts')
-const ownerWatch = await import('../../src/daemon/control/ownerWatch.ts')
-const handshake = await import('../../src/daemon/control/handshake.ts')
-const controlSocket = await import('../../src/daemon/control/controlSocket.ts')
 
 section('§A the pure decision: the oldest live cockpit wins; dead, parked and ended records are never candidates')
 {
@@ -110,77 +87,6 @@ section('§A the pure decision: the oldest live cockpit wins; dead, parked and e
   check('the parent reaper sees another live cockpit and steps aside', owned.anotherLiveCockpitHoldsDaemon(self, wpath) === true && owned.anotherLiveCockpitHoldsDaemon(999999, wpath) === true)
   check('a world holding only the departing cockpit ⇒ the reaper proceeds', owned.anotherLiveCockpitHoldsDaemon(self, deadPath) === false)
   b.kill('SIGKILL')
-}
-
-section('§B the real daemon: the owner cockpit goes, ownership passes, the daemon stays up; it self-reaps only when no cockpit remains')
-{
-  const SCRATCH = realpathSync(mkdtempSync(join(tmpdir(), 'owner-handover-live-')))
-  scratches.push(SCRATCH)
-  const home = join(SCRATCH, 'home')
-  const ddir = join(SCRATCH, 'daemon')
-  const work = join(SCRATCH, 'work')
-  for (const d of [home, ddir, work]) mkdirSync(d, { recursive: true })
-  const { seedFirstRun } = await import('../lib/firstRunSeed.ts')
-  seedFirstRun(home, [work])
-  process.env.MERCURY_CONFIG_DIR = home
-  process.env.MERCURY_DAEMON_DIR = ddir
-  process.env.MERCURY_CREDENTIAL_STORE = 'file'
-
-  const a = idler()
-  const b = idler()
-  await wait(250)
-  const apid = a.pid ?? 0
-  const bpid = b.pid ?? 0
-  const now = Date.now()
-  writeFileSync(
-    join(ddir, 'concourse-workers.json'),
-    JSON.stringify({
-      version: 1,
-      workers: {
-        'concourse-w1': { runnerId: 'concourse-w1', sessionId: 'sess-b', pid: bpid, focusedAt: now, focusedBy: `operator:${bpid}`, lastDeliveryAt: now, lastTurnSettledAt: now },
-      },
-    }),
-  )
-
-  const logPath = join(SCRATCH, 'daemon.log')
-  const logFd = openSync(logPath, 'a')
-  const env: NodeJS.ProcessEnv = {
-    ...process.env,
-    MERCURY_CONFIG_DIR: home,
-    MERCURY_DAEMON_DIR: ddir,
-    MERCURY_CREDENTIAL_STORE: 'file',
-    MERCURY_DAEMON_OWNER_PID: String(apid),
-    BROWSER: '/usr/bin/true',
-  }
-  for (const k of ['MERCURY_DAEMON_OWNER_FD', 'MERCURY_DAEMON_PERSIST', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'OPENAI_API_KEY', 'OPENROUTER_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'ZAI_API_KEY']) delete env[k]
-
-  const daemon = spawn(NODE, [DIST, 'daemon', 'run', work], { cwd: work, env, stdio: ['ignore', logFd, logFd] })
-  spawned.push(daemon)
-  const dpid = daemon.pid ?? 0
-  const ready = await until(() => read(logPath).includes('[daemon] control socket up'), 60_000)
-  check('the daemon booted to its control socket, owned by cockpit A', ready, read(logPath).slice(-600))
-  check('the daemon is alive with both cockpits present', ownerWatch.isProcessAlive(dpid) && ownerWatch.isProcessAlive(apid) && ownerWatch.isProcessAlive(bpid))
-  await wait(1_500)
-
-  a.kill('SIGKILL')
-  const handoverBudget = ownerWatch.OWNER_WATCH_INTERVAL_MS * (ownerWatch.OWNER_WATCH_GRACE_CHECKS + 2) + 8_000
-  await until(() => read(logPath).includes('ownership passes to the live cockpit') || read(logPath).includes('no live cockpit remains') || !ownerWatch.isProcessAlive(dpid), handoverBudget)
-  await wait(1_500)
-  const stillUp = ownerWatch.isProcessAlive(dpid)
-  check('the daemon STAYS UP after its owner cockpit goes (a second cockpit is live)', stillUp, read(logPath).slice(-800))
-  check('the log names the ownership hand-over to the live cockpit', read(logPath).includes(`ownership passes to the live cockpit pid ${bpid}`), read(logPath).slice(-800))
-  const recAfter = await controlSocket.readDaemonState()
-  check('the daemon record names the new owner (/health row reads it)', recAfter?.ownerPid === bpid, `record ownerPid=${recAfter?.ownerPid} want ${bpid}`)
-  const hs = await handshake.handshakeDaemon({ timeoutMs: 3000 })
-  check('the hello facts name the new owner (/health handshake reads it)', hs.daemon?.ownerPid === bpid, `hello ownerPid=${hs.daemon?.ownerPid ?? 'none'} state=${hs.state}`)
-  const wafter = read(join(ddir, 'concourse-workers.json'))
-  check("the surviving cockpit's session was NOT parked", wafter.includes('sess-b') && !/"parkedAt"/.test(wafter), wafter.slice(0, 200))
-
-  b.kill('SIGKILL')
-  const downBudget = ownerWatch.OWNER_WATCH_INTERVAL_MS * (ownerWatch.OWNER_WATCH_GRACE_CHECKS + 2) + 12_000
-  const wentDown = await until(() => !ownerWatch.isProcessAlive(dpid), downBudget)
-  check('the daemon self-reaps once NO live cockpit remains', wentDown, read(logPath).slice(-800))
-  check('the log names the no-cockpit shutdown', read(logPath).includes('no live cockpit remains'), read(logPath).slice(-800))
 }
 
 

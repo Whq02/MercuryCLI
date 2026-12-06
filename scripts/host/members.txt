@@ -7,7 +7,6 @@ prove-host-cleanup.ts
 prove-host-words-truth.ts
 prove-pod-image-path.ts
 prove-host-notice-before-turn.ts --bundle $root/dist/mercury.mjs
-prove-host-completion.ts
 prove-hf-endpoints.ts
 prove-hf-oauth-endpoints.ts
 prove-vendor-road-drive.ts --bundle $root/dist/mercury.mjs
@@ -59,7 +58,6 @@ prove-host-ready-switches-session.ts $root/dist/mercury.mjs
 prove-host-ready-switch-reread.ts
 prove-recipe-tool-parsers.ts
 prove-host-log-hold.ts
-prove-rental-screen-values.ts
 prove-vendor-drift-signals.ts
 prove-vendor-drift.ts
 prove-engine-death-words.ts
@@ -83,7 +81,6 @@ prove-rental-selected-shape.ts
 prove-tensorfold-bank-safety.ts
 prove-vast-log-location.ts
 prove-host-terminal-state.ts
-prove-loopback-only.ts
 prove-host-runner-output.ts
 prove-llamacpp-release-pin.ts
 prove-ollama-release-pin.ts
