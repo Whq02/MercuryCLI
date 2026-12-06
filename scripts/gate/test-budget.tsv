@@ -256,7 +256,7 @@ update-reliability	1	0
 updater-drives	8	163
 updater	54	396
 usage-drives	1	11
-usage-warning-drives	4	339
+usage-warning-drives	3	339
 usage-warning	5	9
 usage	2	1
 verify-drives	2	1089
