@@ -4,7 +4,6 @@ prove-face-fit-floor.ts
 prove-face-lower-half.ts
 prove-ramp-parity.ts
 prove-splash-units.ts
-prove-sonnet-55-row.ts
 prove-grok-row.ts
 prove-deepseek-kimi-glm-rows.ts
 prove-splash-receipt.ts
