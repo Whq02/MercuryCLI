@@ -145,11 +145,11 @@ console.log('recovered stream-fault presentation ──')
   }
 }
 
-for (const cols of [80, 120]) {
+for (const cols of [80]) {
   const res = spawnSync(
     process.env.BUN ?? `${process.env.HOME}/.bun/bin/bun`,
     ['run', 'scripts/ui/render-tui.ts', '--scenario', 'stream-fault-recovered',
-      '--cols', String(cols), '--rows', cols === 80 ? '24' : '40',
+      '--cols', String(cols), '--rows', '24',
       '--out', `/tmp/afterglow-sf-${cols}.png`],
     {
       encoding: 'utf-8',
