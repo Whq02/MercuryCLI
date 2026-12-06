@@ -16,6 +16,16 @@ if (has('--help')) {
   process.exit(0)
 }
 if (!existsSync(value('--model')) || has('--mmproj') && !existsSync(value('--mmproj'))) process.exit(2)
+if (has('-lv')) {
+  if (capture) appendFileSync(capture, JSON.stringify({ asked: args }) + '\n')
+  const projection = has('--stand-in-projection') ? value('--stand-in-projection') : 'none'
+  if (projection === 'exits') process.exit(1)
+  const cases = JSON.parse(readFileSync(new URL('./llama-projections.json', import.meta.url), 'utf8')).cases
+  const lines = projection === 'silent' ? [] : cases.find(row => row.name === projection)?.lines ?? ['0.00.853.155 I load_tensors: loading model tensors, this can take a while... (load_mode = mmap)']
+  for (const line of lines) console.error(line)
+  setInterval(() => {}, 60_000)
+  await new Promise(() => {})
+}
 if (capture) appendFileSync(capture, JSON.stringify({ args }) + '\n')
 if (has('--fail')) process.exit(3)
 const brokenFile = has('--stand-in-broken') ? value('--stand-in-broken') : undefined

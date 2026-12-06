@@ -18,7 +18,7 @@ import type { SetupIo } from './setupTypes.js'
 export const GGUF_IDLE_SECONDS = 900
 const GGUF_SAMPLING_FLAGS: ReadonlyArray<readonly [string, string]> = [['temp', '--temp'], ['top_p', '--top-p'], ['top_k', '--top-k'], ['min_p', '--min-p']]
 const GGUF_DRAFT_ARGS: readonly string[] = ['--spec-draft-n-max', String(GGUF_DRAFT.depth), '--spec-draft-type-k', GGUF_DRAFT.cache, '--spec-draft-type-v', GGUF_DRAFT.cache, '--spec-draft-n-ubatch', String(GGUF_DRAFT.ubatch)]
-export interface GgufServerIo extends SetupIo { cwd?: string; port?: number; owner?: OwnerKey; serverCommand?: string; serverArgs?: string[]; availableMemory?: () => Promise<number>; engine?: LlamaEngine }
+export interface GgufServerIo extends SetupIo { cwd?: string; port?: number; owner?: OwnerKey; serverCommand?: string; serverArgs?: string[]; availableMemory?: () => Promise<number>; engine?: LlamaEngine; projectionWaitMs?: number }
 export async function findLlamaServer(seam: GgufServerIo = {}): Promise<string | undefined> {
   if (seam.serverCommand) return seam.serverCommand
   return (await llamaServerPaths(seam))[0]?.path

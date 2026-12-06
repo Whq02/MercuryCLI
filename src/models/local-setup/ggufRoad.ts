@@ -8,12 +8,13 @@ import type { HostRunner } from '../hosting/ssh.js'
 import type { HostRecipe } from '../hosting/recipes.js'
 import { LLAMACPP_RELEASE, type LlamaReleaseAsset } from '../local-engine/server/identity.js'
 import { pickLlamaReleaseAsset } from '../local-engine/server/llama.js'
+import { askLlamaProjection, llamaProjectionRefuses } from '../local-engine/server/projection.js'
 import type { LocalServerKind } from '../roads/local/localDiscovery.js'
 import { gibWords, tokensWords } from '../local-server/localServerMemory.js'
 import { GGUF_CACHE_WORDS, ggufCacheWords, ggufOptionWords, readGgufMachine, type GgufMachine } from './ggufFit.js'
 import { adoptGgufOnDisk, GGUF_FOUND_WORDS, ggufOnDisk, type FoundGguf } from './ggufFound.js'
 import { bankGgufModel, folderGgufModel, ggufCarriesDraftHead, ggufChoices, ggufModelName, ggufPlanOf, ggufRowName, localGgufHeaders, withProjector, type GgufChoice, type GgufModel, type GgufSizing } from './ggufModels.js'
-import { GGUF_RECOVERY_PAUSES_MS, ggufGaveUpWords, ggufRestartedWords, ggufRestartWords } from './ggufFault.js'
+import { GGUF_RECOVERY_PAUSES_MS, ggufGaveUpWords, ggufProjectedWords, ggufRestartedWords, ggufRestartWords } from './ggufFault.js'
 import { ggufComputeFault, ggufGpuMemorySaid } from './ggufRecover.js'
 import { availableGgufMemory, GGUF_IDLE_SECONDS, ggufServerPlan, startGgufServer, stopGgufServer, type GgufServerIo } from './ggufServer.js'
 import { ggufServiceOf } from './ggufServers.js'
@@ -62,6 +63,14 @@ function windowChoiceWords(model: GgufModel, choice: GgufChoice): { words: strin
   const head = ggufCarriesDraftHead(model) ? ' with the draft head' : ''
   if (model.derived === undefined) return { words: `${window} tokens ${GGUF_CACHE_WORDS.f16}${head}`, short: `${window} ${GGUF_CACHE_WORDS.f16}${head}` }
   return { words: `${window} tokens ${GGUF_CACHE_WORDS.f16}${head}, as before`, short: `${window} as before` }
+}
+
+function nextChoiceWords(model: GgufModel, picked: GgufChoice): string | undefined {
+  if (picked.kind !== 'derived') return undefined
+  const option = picked.option
+  const rungs = model.derived![option.draft ? 'drafted' : 'options']
+  const next = (option.draft ? model.derived!.options.find(row => row.window === option.window) : undefined) ?? rungs[rungs.indexOf(option) + 1]
+  return next !== undefined ? windowChoiceWords(model, { kind: 'derived', option: next }).words : undefined
 }
 
 function choiceValue(choice: GgufChoice): string {
@@ -249,6 +258,9 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
     const spec = await ggufServerPlan(model, folder, serverSeam, picked)
     const free = await availableGgufMemory(seam).catch(passedOverAs(undefined))
     yield line('start', 'running', free !== undefined && free < plan.needBytes ? roomWords(plan.needBytes, free) : `starting on 127.0.0.1:${port}${idles ? ', ' + idleWords : ''}`)
+    const projection = await askLlamaProjection(spec.command, spec.args, { signal, ...(seam.projectionWaitMs !== undefined ? { waitMs: seam.projectionWaitMs } : {}) })
+    signal.throwIfAborted()
+    if (projection !== undefined && llamaProjectionRefuses(projection)) throw new Error(ggufProjectedWords(windowChoiceWords(model, picked).words, projection, nextChoiceWords(model, picked)))
     let restarts = 0
     let gpuMemory = false
     for (;;) {
@@ -258,11 +270,7 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
       await started.stop()
       started = undefined
       if (restarts === GGUF_RECOVERY_PAUSES_MS.length) {
-        const option = picked.kind === 'derived' ? picked.option : undefined
-        const rungs = option === undefined ? [] : model.derived![option.draft ? 'drafted' : 'options']
-        const undrafted = option?.draft === true ? model.derived!.options.find(row => row.window === option.window) : undefined
-        const smaller = undrafted ?? (option !== undefined ? rungs[rungs.indexOf(option) + 1] : undefined)
-        throw new Error(ggufGaveUpWords(windowChoiceWords(model, picked).words, plan.needBytes, restarts + 1, smaller !== undefined ? windowChoiceWords(model, { kind: 'derived', option: smaller }).words : undefined))
+        throw new Error(ggufGaveUpWords(windowChoiceWords(model, picked).words, plan.needBytes, restarts + 1, nextChoiceWords(model, picked)))
       }
       const pause = GGUF_RECOVERY_PAUSES_MS[restarts]!
       restarts++

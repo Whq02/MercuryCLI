@@ -229,6 +229,61 @@ try {
   assert.equal(starved.done.reason, 'ended')
   assert.ok(starved.done.words.startsWith('524,288 tokens with an 8-bit cache and the draft head needs 35.5 GiB') && starved.done.words.includes(', or choose 524,288 tokens with an 8-bit cache in /localsetup'), `src/models/local-setup/ggufRoad.ts runGgufChecklist: a drafted window that cannot get its GPU memory names the same window without the head: ${starved.done.words}`)
   console.log('PASS a qwen4exp file with a draft head offers its worked-out windows drafted where the head fits, sized with the head, and starts the one picked with the draft flags')
+  const { LLAMACPP_RELEASE } = await import('../../src/models/local-engine/server/identity.ts')
+  const { askLlamaProjection, llamaProjectionRefuses, parseLlamaProjection } = await import('../../src/models/local-engine/server/projection.ts')
+  const projections: { cases: { name: string; build: string; lines: string[] }[] } = JSON.parse(readFileSync(join(import.meta.dir, 'fixtures/llama-projections.json'), 'utf8'))
+  const said = (name: string): string => projections.cases.find(row => row.name === name)!.lines.join('\n')
+  const pinned = `build ${LLAMACPP_RELEASE.build.slice(1)} (${LLAMACPP_RELEASE.commit.slice(0, 9)})`
+  const metalCases = projections.cases.filter(row => row.name.startsWith('metal-'))
+  assert.ok(metalCases.length === 4 && metalCases.every(row => row.build === LLAMACPP_RELEASE.build && row.lines.some(line => line.includes(pinned))), `scripts/local-setup/fixtures/llama-projections.json: the Metal cases are llama-server's own lines from the pinned build, each with its "${pinned}" line; when LLAMACPP_RELEASE moves in src/models/local-engine/server/identity.ts, start that build's llama-server with each case's flags and -lv 4 and keep its lines up to "fitting params to free memory took": ${metalCases.map(row => row.name + ' ' + row.build).join(', ')}`)
+  const GIB_OF = (bytes: number): number => Math.round(bytes / 1024 ** 2)
+  const read = (name: string): string => { const row = parseLlamaProjection(said(name))!; return [row.device, row.memory, GIB_OF(row.totalBytes), GIB_OF(row.freeBytes), GIB_OF(row.projectedBytes), GIB_OF(row.targetBytes), row.meetsTarget, llamaProjectionRefuses(row) ? 'refused' : 'goes on'].join(' ') }
+  assert.deepEqual(projections.cases.map(row => read(row.name)), [
+    'Apple M5 Pro shared 38338 38338 34472 2129 true goes on',
+    'Apple M5 Pro shared 38338 38338 38014 2129 false refused',
+    'Apple M5 Pro shared 38338 38338 38012 1024 false refused',
+    'Apple M5 Pro shared 38338 38338 37076 1024 true goes on',
+    'GTX 965M own 2047 1660 1698 1024 false goes on',
+    'GTX 965M own 2047 1660 3783 1024 false refused',
+    'GTX 965M own 2211 1910 1698 1024 false goes on',
+    'GTX 965M own 2211 1910 3783 1024 false refused',
+  ], 'src/models/local-engine/server/projection.ts parseLlamaProjection and llamaProjectionRefuses: memory shared with the system (an MTL row) is refused where the server cannot meet its free memory target; a card with its own memory (a CUDA or Vulkan row) is refused only where the projection is over the row\'s total')
+  const otherDevice = said('cuda-4b').replace('CUDA0', 'SYCL0')
+  assert.ok(parseLlamaProjection(otherDevice)?.memory === undefined && !llamaProjectionRefuses(parseLlamaProjection(otherDevice)!), 'src/models/local-engine/server/projection.ts llamaProjectionRefuses: a device row of a kind it does not know refuses nothing')
+  for (const [words, text] of [['no verdict line', said('metal-1m-head').replace(/^.*cannot meet.*$/m, '')], ['no projected line', said('metal-1m-head').replace(/^.*projected to use.*$/m, '')], ['no device row', said('metal-1m-head').replace(/^.*MTL0 \(.*$/gm, '')], ['other lines', 'load_tensors: loading model tensors, this can take a while... (load_mode = mmap)'], ['nothing', '']] as const) assert.equal(parseLlamaProjection(text), undefined, `src/models/local-engine/server/projection.ts parseLlamaProjection: ${words} is no projection`)
+  assert.equal(await askLlamaProjection(join(proofHome, 'no-such-llama-server'), ['--model', 'x']), undefined, 'src/models/local-engine/server/projection.ts askLlamaProjection: a llama-server that cannot be spawned gives no projection and throws nothing')
+  console.log('PASS the pinned build\'s own lines are read: shared memory is held to the server\'s target, a card to its total, and anything else is no projection')
+  const rows = (): { args?: string[]; asked?: string[] }[] => readFileSync(capture, 'utf8').trim().split('\n').map(line => JSON.parse(line))
+  const projected = async (projection: string, pickAt: number, more: Partial<GgufSetupIo> = {}): Promise<{ run: Run; asked: string[][]; started: string[][] }> => {
+    await stopService(proofHome, 'local-gguf')
+    const before = rows().length
+    const result = await run({ kind: 'found', found: qwen }, ask => (ask.line === 'window' ? { value: ask.choices[pickAt]!.value } : keep(ask)), { ...metal, serverArgs: [...io.serverArgs!, '--stand-in-projection', projection], ...more })
+    const after = rows().slice(before)
+    return { run: result, asked: after.flatMap(row => (row.asked ? [row.asked] : [])), started: after.flatMap(row => (row.args ? [row.args] : [])) }
+  }
+  const headRefused = await projected('metal-1m-head', 1, { machine: { limitBytes: 40 * GiB, source: 'the proof' } })
+  assert.equal(headRefused.run.done.reason, 'ended')
+  assert.equal(headRefused.run.lines.window?.words, '1,048,576 tokens with a 4-bit cache and the draft head')
+  assert.equal(headRefused.run.lines.start?.state, 'failed')
+  assert.equal(headRefused.run.done.words, '1,048,576 tokens with a 4-bit cache and the draft head does not fit: llama.cpp projects 37.1 GiB for it and keeps 2.1 GiB free, and the GPU has 37.4 GiB · choose 1,048,576 tokens with a 4-bit cache in /localsetup', 'src/models/local-setup/ggufFault.ts ggufProjectedWords and src/models/local-setup/ggufRoad.ts runGgufChecklist: the trained window with the head at the default batch, which a fit that admits it would start, is refused at the start line with what was asked, what the server projects against what the device has, and the same window without the head')
+  assert.deepEqual([headRefused.asked.length, headRefused.started.length], [1, 0], 'src/models/local-setup/ggufRoad.ts runGgufChecklist: a refused line is asked once and never started')
+  assert.deepEqual(headRefused.asked[0]!.slice(-2), ['-lv', '4'])
+  const underDevice = await projected('metal-1m-head-cpu-projector', 0)
+  assert.equal(underDevice.run.done.words, '1,048,576 tokens with a 4-bit cache does not fit: llama.cpp projects 37.1 GiB for it and keeps 1.0 GiB free, and the GPU has 37.4 GiB · choose 524,288 tokens with an 8-bit cache in /localsetup', 'src/models/local-setup/ggufRoad.ts runGgufChecklist: a line 327 MiB under the device and short of the server\'s margin (it ran at 4 tok/s) is refused, naming the next window down')
+  assert.equal(underDevice.started.length, 0)
+  for (const name of ['metal-1m', 'metal-1m-head-cpu-projector-ub352', 'cuda-2b', 'vulkan-2b', 'none', 'silent', 'exits']) {
+    const passed = await projected(name, 0, { projectionWaitMs: 300 })
+    assert.equal(passed.run.done.reason, 'finished', `src/models/local-setup/ggufRoad.ts runGgufChecklist: the start goes on when the server ${name === 'none' ? 'prints other lines' : name === 'silent' ? 'says nothing in time' : name === 'exits' ? 'ends before it speaks' : 'passes ' + name}: ${passed.run.done.words}`)
+    assert.deepEqual([passed.asked.length, passed.started.length], [1, 1], name)
+    assert.deepEqual(passed.asked[0]!.slice(0, -2).filter(arg => arg !== '--stand-in-projection' && arg !== name), passed.started[0]!.filter(arg => arg !== '--stand-in-projection' && arg !== name), 'src/models/local-setup/ggufRoad.ts runGgufChecklist: the server is asked about the exact line it is then started with')
+    assert.equal(flagsOf(passed.started[0]!), '--ctx-size 1048576 --cache-type-k q4_0 --cache-type-v q4_0', 'src/models/local-setup/ggufRoad.ts runGgufChecklist: a start the server passes, or whose projection cannot be read, is the start of before')
+  }
+  for (const name of ['cuda-4b', 'vulkan-4b']) {
+    const over = await projected(name, 0)
+    assert.equal(over.run.done.words, '1,048,576 tokens with a 4-bit cache does not fit: llama.cpp projects 3.7 GiB for it and the GTX 965M holds ' + (name === 'cuda-4b' ? '2.0' : '2.2') + ' GiB · choose 524,288 tokens with an 8-bit cache in /localsetup', 'src/models/local-setup/ggufFault.ts ggufProjectedWords: a line over the card is refused with the card\'s name and what it holds')
+    assert.equal(over.started.length, 0)
+  }
+  console.log('PASS the start asks the server before it loads: a line it places past its margin (or over a card) is refused by name, and a line it passes or cannot speak for starts as before')
   assert.deepEqual(engineAsked, [], `src/models/local-setup/ggufRoad.ts asked the engine line here, which this proof never answers: ${engineAsked.join(' | ')}`)
   console.log('PASS no run asked the engine line, so no download was answered')
 } finally {
