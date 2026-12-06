@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 ;(globalThis as Record<string, unknown>)['MACRO'] = { VERSION: '1.0.0' }
-const { getSpinnerVerbs, isTensorFoldTurn, sampleSpinnerVerb, spinnerVerbLists } = await import('../../src/screen/spinner/spinnerVerbs.ts')
+const { getSpinnerVerbs, sampleSpinnerVerb, spinnerVerbLists } = await import('../../src/screen/spinner/spinnerVerbs.ts')
 
 let failures = 0
 function check(label: string, cond: boolean, detail = ''): void {
@@ -101,7 +101,7 @@ function poolFor(hip: string | undefined, desertOn: string | undefined): string[
   else process.env.MERCURY_HIP = hip
   if (desertOn === undefined) delete process.env.MERCURY_DESERT_VERBS
   else process.env.MERCURY_DESERT_VERBS = desertOn
-  return getSpinnerVerbs({ tensorfold: false })
+  return getSpinnerVerbs()
 }
 
 const desertAll = poolFor('0', undefined)
@@ -167,18 +167,11 @@ check('the existing cadence laws still read the verbs alone (the phrase list is 
   check('MERCURY_DESERT_VERBS=0 drops the phrases with the desert verbs: every draw is stock or quicksilver', draw(300).every(v => stockSet.has(v) || quicksilver.has(v)), 'with MERCURY_DESERT_VERBS=0 vocabulary in src/screen/spinner/spinnerVerbs.ts must drop both the desert verbs and the desert phrases')
   delete process.env.MERCURY_DESERT_VERBS
   check(
-    'the six owner-added verbs are present in the pool in house form',
-    ['Tensorfolding', 'Open-sourcing', 'Flatlining', 'Microsofting'].every(v => desertSet.has(v)) &&
+    'the five owner-added verbs are present in the pool in house form',
+    ['Open-sourcing', 'Flatlining', 'Microsofting'].every(v => desertSet.has(v)) &&
       quicksilver.has("Chippin' in") &&
       quicksilver.has('Klepping high-grade chrome'),
     'restore the missing verb under [desert] or the quicksilver sections in src/screen/spinner/spinnerVerbs.txt',
-  )
-  const plainCount = getSpinnerVerbs({ tensorfold: false }).filter(v => v === 'Tensorfolding').length
-  const tfCount = getSpinnerVerbs({ tensorfold: true }).filter(v => v === 'Tensorfolding').length
-  check(
-    'Tensorfolding favours turns whose model is on TensorFold while respecting quicksilver-only and stock modes',
-    plainCount === 1 && tfCount > plainCount && isTensorFoldTurn({ model: 'local/qwen3.8-27b' }) && !isTensorFoldTurn({ model: 'claude-opus-5-5' }),
-    `plain=${plainCount} tf=${tfCount} — check isTensorFoldTurn and the tensorfold weighting in vocabulary in src/screen/spinner/spinnerVerbs.ts`,
   )
 }
 
