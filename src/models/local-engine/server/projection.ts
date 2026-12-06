@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
+import { createServer } from 'node:net'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { subprocessEnv } from '../../../platform/processes/subprocessEnv.js'
@@ -6,6 +7,8 @@ import { subprocessEnv } from '../../../platform/processes/subprocessEnv.js'
 const MIB = 1024 ** 2
 const LLAMA_PROJECTION_ARGS: readonly string[] = ['-lv', '4']
 const LLAMA_PROJECTION_WAIT_MS = 20_000
+const CARD_KEPT_SHARE = 10
+const CARD_KEPT_MOST_BYTES = 1024 * MIB
 const BREAKDOWN_HEAD = /memory breakdown \[MiB\]/
 const DEVICE_ROW = /\|\s+- (\S+) \((.*)\)\s*\|\s*(\d+) =\s*(\d+) \+ \(/
 const PROJECTED = /projected to use (\d+) MiB of device memory vs\. (\d+) MiB of free device memory/
@@ -57,18 +60,38 @@ export function parseLlamaProjection(text: string): LlamaProjection | undefined 
   }
 }
 
-export function llamaProjectionRefuses(projection: LlamaProjection): boolean {
-  if (projection.memory === 'shared') return !projection.meetsTarget
-  if (projection.memory === 'own') return projection.projectedBytes > projection.totalBytes
-  return false
+export function llamaProjectionNeeds(projection: LlamaProjection): { needBytes: number; limitBytes: number } {
+  if (projection.memory === 'shared') return { needBytes: projection.projectedBytes + projection.targetBytes, limitBytes: projection.freeBytes }
+  if (projection.memory === 'own') return { needBytes: projection.projectedBytes + Math.min(projection.totalBytes / CARD_KEPT_SHARE, CARD_KEPT_MOST_BYTES), limitBytes: projection.totalBytes }
+  return { needBytes: projection.projectedBytes, limitBytes: projection.totalBytes }
 }
 
-export function askLlamaProjection(command: string, args: readonly string[], io: { signal?: AbortSignal; waitMs?: number } = {}): Promise<LlamaProjection | undefined> {
+export function llamaProjectionRefuses(projection: LlamaProjection): boolean {
+  if (projection.memory === 'shared') return !projection.meetsTarget
+  const { needBytes, limitBytes } = llamaProjectionNeeds(projection)
+  return projection.memory === 'own' && needBytes > limitBytes
+}
+
+function freePort(): Promise<number | undefined> {
+  return new Promise(resolve => {
+    const probe = createServer()
+    probe.once('error', () => resolve(undefined))
+    probe.listen(0, '127.0.0.1', () => {
+      const address = probe.address()
+      probe.close(() => resolve(typeof address === 'object' && address !== null ? address.port : undefined))
+    })
+  })
+}
+
+export async function askLlamaProjection(command: string, args: readonly string[], io: { signal?: AbortSignal; waitMs?: number } = {}): Promise<LlamaProjection | undefined> {
+  const port = await freePort()
+  const at = args.indexOf('--port')
+  const asked = at < 0 || port === undefined ? [...args] : [...args.slice(0, at + 1), String(port), ...args.slice(at + 2)]
   return new Promise(resolve => {
     let said = ''
     let child: ChildProcess
     try {
-      child = spawn(command, [...args, ...LLAMA_PROJECTION_ARGS], { env: subprocessEnv(), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+      child = spawn(command, [...asked, ...LLAMA_PROJECTION_ARGS], { env: subprocessEnv(), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
     } catch (error) {
       passedOver(error)
       resolve(undefined)

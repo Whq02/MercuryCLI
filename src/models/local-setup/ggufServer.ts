@@ -8,8 +8,8 @@ import { startService, stopService, waitForReady } from '../../tools/engines/pro
 import type { ServiceSpec } from '../../tools/engines/project-services/contracts.js'
 import { probeLlamaCpp } from '../roads/local/localDiscovery.js'
 import type { OwnerKey } from '../../engine/run-owner/ownerKey.js'
-import { GGUF_DRAFT, GGUF_LAZY_TENSOR } from './ggufFit.js'
-import { ggufCarriesDraftHead, ggufDefaultChoice, ggufModelName, ggufPlanOf, type GgufChoice, type GgufModel } from './ggufModels.js'
+import { GGUF_DRAFT, GGUF_LAZY_TENSOR, type GgufLine } from './ggufFit.js'
+import { ggufCarriesDraftHead, ggufDefaultChoice, ggufLargestFirst, ggufModelName, ggufPlanOf, type GgufChoice, type GgufModel } from './ggufModels.js'
 import { forgetGgufServer, ggufServiceOf, rememberGgufServer } from './ggufServers.js'
 import { llamaEngineCandidates, llamaServerPaths, type LlamaEngine } from './llamaEngine.js'
 import { resolveSetupIo } from './setupIo.js'
@@ -50,35 +50,39 @@ function ggufSamplingArgs(model: GgufModel, flags: ReadonlySet<string>): string[
     return typeof value === 'number' && Number.isFinite(value) && flags.has(flag) ? [flag, flagNumber(value)] : []
   })
 }
+export function ggufServerArgs(model: GgufModel, directory: string, port: number, flags: ReadonlySet<string>, line: GgufLine | 'today', serverArgs: readonly string[] = []): string[] {
+  const today = line === 'today'
+  const window = today ? model.fit!.window : line.window
+  const cache = today ? model.fit!.cacheType : line.cache
+  const asBefore = today && ggufLargestFirst(model)
+  const drafted = !today && line.draft
+  const draft = drafted || (today && ggufCarriesDraftHead(model))
+  const lazy = !today && (model.headers ?? []).some(header => header.tensors.some(name => name.startsWith(GGUF_LAZY_TENSOR + '.'))) && flags.has('--override-tensor')
+  return [
+    ...serverArgs,
+    '--model', join(directory, model.recipe.weightFile!),
+    ...(model.recipe.mmproj ? ['--mmproj', join(directory, model.recipe.mmproj)] : []),
+    '--alias', ggufModelName(model.recipe), '--host', '127.0.0.1', '--port', String(port), '--jinja',
+    ...(model.recipe.chatTemplateFile ? ['--chat-template-file', join(directory, model.recipe.chatTemplateFile)] : []),
+    ...(draft ? ['--spec-type', 'draft-mtp'] : []),
+    '--n-gpu-layers', 'all', '--ctx-size', String(window), '--parallel', '1', '--flash-attn', 'on',
+    '--cache-type-k', cache, '--cache-type-v', cache,
+    ...(drafted ? GGUF_DRAFT_ARGS : []),
+    ...(lazy ? ['--override-tensor', GGUF_LAZY_TENSOR + '=CPU', ...(flags.has('--load-mode') ? ['--load-mode', 'mmap'] : []), ...(flags.has('--lazy-mode') ? ['--lazy-mode', 'on'] : [])] : []),
+    ...(asBefore ? [] : ggufSamplingArgs(model, flags)),
+    ...(!asBefore && flags.has('--sleep-idle-seconds') ? ['--sleep-idle-seconds', String(GGUF_IDLE_SECONDS)] : []),
+  ]
+}
 export async function ggufServerPlan(model: GgufModel, folder: string, seam: GgufServerIo, choice: GgufChoice | undefined = ggufDefaultChoice(model)): Promise<ServiceSpec> {
   const plan = ggufPlanOf(model, choice)
-  if (plan === undefined || !plan.fits) throw new Error(model.error ?? 'This model does not fit. Choose another file or free memory.')
-  const directory = model.folder ?? bankModelPath(folder, model.recipe)
+  if (choice === undefined || plan === undefined || !plan.fits) throw new Error(model.error ?? 'This model does not fit. Choose another file or free memory.')
   const port = seam.port ?? 8080
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Choose a port from 1024 to 65535.')
   const { command, flags } = await engineOf(seam)
-  const asBefore = model.derived !== undefined && choice?.kind === 'today'
-  const derived = model.derived !== undefined && choice?.kind === 'derived'
-  const drafted = choice?.kind === 'derived' && choice.option.draft
-  const draft = drafted || (!derived && ggufCarriesDraftHead(model))
-  const lazy = derived && model.derived!.lazyTable && flags.has('--override-tensor')
   return {
     name: 'local-gguf',
     command,
-    args: [
-      ...(seam.serverArgs ?? []),
-      '--model', join(directory, model.recipe.weightFile!),
-      ...(model.recipe.mmproj ? ['--mmproj', join(directory, model.recipe.mmproj)] : []),
-      '--alias', ggufModelName(model.recipe), '--host', '127.0.0.1', '--port', String(port), '--jinja',
-      ...(model.recipe.chatTemplateFile ? ['--chat-template-file', join(directory, model.recipe.chatTemplateFile)] : []),
-      ...(draft ? ['--spec-type', 'draft-mtp'] : []),
-      '--n-gpu-layers', 'all', '--ctx-size', String(plan.window), '--parallel', '1', '--flash-attn', 'on',
-      '--cache-type-k', plan.cache, '--cache-type-v', plan.cache,
-      ...(drafted ? GGUF_DRAFT_ARGS : []),
-      ...(lazy ? ['--override-tensor', GGUF_LAZY_TENSOR + '=CPU', ...(flags.has('--load-mode') ? ['--load-mode', 'mmap'] : []), ...(flags.has('--lazy-mode') ? ['--lazy-mode', 'on'] : [])] : []),
-      ...(asBefore ? [] : ggufSamplingArgs(model, flags)),
-      ...(!asBefore && flags.has('--sleep-idle-seconds') ? ['--sleep-idle-seconds', String(GGUF_IDLE_SECONDS)] : []),
-    ],
+    args: ggufServerArgs(model, model.folder ?? bankModelPath(folder, model.recipe), port, flags, choice.kind === 'today' ? 'today' : choice.option, seam.serverArgs),
     cwd: seam.cwd ?? getCwd(),
     lifecycle: 'project',
     readiness: [{ kind: 'http', url: 'http://127.0.0.1:' + port + '/health' }],

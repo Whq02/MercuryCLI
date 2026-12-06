@@ -23,7 +23,6 @@ const MiB = 1024 ** 2
 const GiB = 1024 ** 3
 const METAL = 38_338 * MiB
 const MACHINE = 48 * GiB
-const RECEIPT = { weights: 22_724 * MiB, caches: 7_200 * MiB, recurrent: 63 * MiB, compute: 4_479 * MiB }
 const MEASURED_WAKE_MS = 16_000
 const standIn = join(import.meta.dir, 'fixtures/gguf-server.mjs')
 const results: { label: string; ok: boolean; detail: string }[] = []
@@ -176,10 +175,14 @@ async function bankRecipe(): Promise<unknown> {
 try {
   const qwenRecipe = await bankRecipe().catch(error => { console.log(`  planting the Bank failed: ${error instanceof Error ? error.message : String(error)}`); return undefined })
   const { gibWords } = await import('../../src/models/local-server/localServerMemory.ts')
-  const qwenModel = async (): Promise<Record<string, any>> => {
+  const sizedModel = async (recipe: unknown): Promise<Record<string, any>> => {
     const { bankGgufModel } = await import('../../src/models/local-setup/ggufModels.ts')
-    return (bankGgufModel as (...args: unknown[]) => Promise<Record<string, any>>)(qwenRecipe, bank, MACHINE, 'darwin', { machine: { limitBytes: METAL, source: "Metal's working set" } })
+    const { sizeGgufModel } = await import('../../src/models/local-setup/ggufSizing.ts')
+    const { llamaEngineCandidates } = await import('../../src/models/local-setup/llamaEngine.ts')
+    const io = seam(await free())
+    return sizeGgufModel(await bankGgufModel(recipe as never, bank, MACHINE, 'darwin'), bank, (await llamaEngineCandidates(io as never))[0]!, METAL, io as never)
   }
+  const qwenModel = (): Promise<Record<string, any>> => sizedModel(qwenRecipe)
 
 
   const React = await import('react')
@@ -227,7 +230,7 @@ try {
         const screen = m.screen()
         expect(screen.includes('THIS MAC · 48.0 GiB · 37.4 GiB for models'), 'the machine line is not drawn')
         const qwen = m.lines().find(line => line.includes('Qwen4-35B-A3B · UD'))
-        expect(qwen?.includes('fits · 1M ctx with a 4-bit cache') === true, `the Qwen 4 row reads "${qwen?.trim()}"`)
+        expect(qwen?.includes('↵ works out what fits') === true, `before it is picked the Qwen 4 row reads "${qwen?.trim()}"`)
         expect(m.lines().length <= rows && m.lines().every(line => stringWidth(line) <= columns) && !screen.includes('RENDER ERROR'), `${m.lines().length} lines, widest ${Math.max(...m.lines().map(line => stringWidth(line)))}`)
         const seen = GROUPS.map(group => screen.indexOf(group + ' ·'))
         const drawn = seen.filter(index => index >= 0)
@@ -292,14 +295,18 @@ try {
     } finally { await closeScreen(m) }
   })
 
-  await point('5 · the fit: a 1,048,576-token GGUF on a 48 GB Mac fits at its trained window with the 4-bit cache, offers 524,288 at 8-bit and 262,144 at full precision, and its parts agree with the receipts', 'ggufDerivedFit and qwen4expCompute in src/models/local-setup/ggufFit.ts, ggufModelRow in src/models/local-setup/ggufModels.ts', async () => {
-    const { bankGgufModel } = await import('../../src/models/local-setup/ggufModels.ts')
-    const model = await (bankGgufModel as (...args: unknown[]) => Promise<Record<string, any>>)(qwenRecipe, bank, MACHINE, 'darwin', { machine: { limitBytes: METAL, source: "Metal's working set" } })
+  await point('5 · the fit: a 1,048,576-token GGUF on a 48 GB Mac fits at its trained window with the 4-bit cache, offers 524,288 at 8-bit and 262,144 at full precision, each line needs what llama-server projects for it, and once sized its row on the list says so', 'ggufProjectedFit and ggufOptionOf in src/models/local-setup/ggufFit.ts, sizeGgufModel in src/models/local-setup/ggufSizing.ts, ggufRow in src/models/local-setup/setupList.ts', async () => {
+    const model = await qwenModel()
     expect(String(model.words).includes('fits · 1M ctx with a 4-bit cache'), `the row reads "${model.words}"`)
     const options = (model.derived?.options ?? []).map((option: { window: number; cache: string }) => `${option.window}:${option.cache}`)
     expect(options.join(' ') === '1048576:q4_0 524288:q8_0 262144:f16', `the window choices are ${options.join(' ') || 'none'}`)
-    const parts = model.derived.chosen.parts
-    for (const [name, receipt] of Object.entries(RECEIPT)) expect(Math.abs(parts[name] - receipt) <= receipt * 0.01, `${name} is ${(parts[name] / MiB).toFixed(0)} MiB, the receipt ${(receipt / MiB).toFixed(0)} MiB`)
+    const chosen = model.derived.chosen
+    expect(chosen.needBytes === (34_472 + 2_129) * MiB && chosen.takesBytes === (34_472 + 1_105) * MiB && chosen.limitBytes === 38_338 * MiB, `the trained window needs ${chosen.needBytes / MiB} MiB and takes ${chosen.takesBytes / MiB} of ${chosen.limitBytes / MiB}; llama-server projects 34,472 MiB, keeps 2,129 free (1,024 and the projector's 1,105) and counts 38,338`)
+    const m = await screenAt(120, 40)
+    try {
+      const qwen = m.lines().find(line => line.includes('Qwen4-35B-A3B · UD'))
+      expect(qwen?.includes('fits · 1M ctx with a 4-bit cache') === true && qwen.includes('1M ctx'), `once sized the Qwen 4 row reads "${qwen?.trim()}"`)
+    } finally { await closeScreen(m) }
   })
 
   let port = await free()
@@ -335,15 +342,15 @@ try {
   })
   await stopServers()
 
-  await point('8 · the fit\'s reach is the architecture alone: Qwen 4 gets its derived windows with no build asked, and a file of another architecture keeps today\'s fit, its row naming the reach with no build in it', 'GGUF_DERIVED_ARCHITECTURES and GGUF_FIT_REACH_WORDS in src/models/local-setup/ggufFit.ts, ggufReaches in src/models/local-setup/ggufModels.ts', async () => {
-    const { bankGgufModel } = await import('../../src/models/local-setup/ggufModels.ts')
+  await point('8 · the fit reaches every architecture: a file that is not Qwen 4 is sized by llama-server too and keeps the line it had first, and Qwen 4 keeps its largest window first', 'sizeGgufModel in src/models/local-setup/ggufSizing.ts, ggufChoices and ggufLargestFirst in src/models/local-setup/ggufModels.ts', async () => {
+    const { ggufChoices } = await import('../../src/models/local-setup/ggufModels.ts')
     const { bankedHostRecipes } = await import('../../src/models/hosting/bank.ts')
-    const small = bankedHostRecipes(bank).find(recipe => recipe.id === 'planted-small')!
-    const other = await (bankGgufModel as (...args: unknown[]) => Promise<Record<string, any>>)(small, bank, MACHINE, 'darwin', { machine: { limitBytes: METAL, source: "Metal's working set" } })
-    expect(other.derived === undefined && String(other.words).endsWith(' · larger windows are worked out for qwen4exp only'), `the other architecture's row reads "${other.words}"`)
+    const other = await sizedModel(bankedHostRecipes(bank).find(recipe => recipe.id === 'planted-small')!)
+    const kinds = ggufChoices(other as never).map(choice => choice.kind)
+    expect(other.derived !== undefined && kinds[0] === 'today' && String(other.words).endsWith(' · fits · 128k ctx at full precision'), `the other architecture's row reads "${other.words}" and its choices are ${kinds.join(', ')}`)
     const qwen = await qwenModel()
     const options = (qwen.derived?.options ?? []).map((option: { window: number; cache: string }) => `${option.window}:${option.cache}`).join(' ')
-    expect(options === '1048576:q4_0 524288:q8_0 262144:f16' && qwen.derived.chosen.window === 1_048_576 && qwen.derived.chosen.cache === 'q4_0', `with no build asked, Qwen 4's windows are ${options || 'none'}`)
+    expect(options === '1048576:q4_0 524288:q8_0 262144:f16' && ggufChoices(qwen as never)[0]!.kind === 'derived' && qwen.derived.chosen.window === 1_048_576 && qwen.derived.chosen.cache === 'q4_0', `Qwen 4's windows are ${options || 'none'}`)
   })
 
   await point('9 · the engine: the first llama.cpp that loads the file is chosen, not the first found', 'llamaEngineFor in src/models/local-setup/llamaEngine.ts and the engine line of runGgufChecklist (src/models/local-setup/ggufRoad.ts)', async () => {
@@ -642,7 +649,7 @@ try {
     } finally { await closeScreen(m) }
   })
 
-  await point('26 · the fit\'s reach asks no build: with a llama-server at b12990 on PATH and none in Mercury\'s folder, the window step offers what b12977 gets, 1,048,576 tokens with the 4-bit cache first, and ↵ starts it; no download is asked and the engine line names b12990', 'ggufReaches in src/models/local-setup/ggufModels.ts and the sizing in runGgufChecklist (src/models/local-setup/ggufRoad.ts), which hand the fit no build', async () => {
+  await point('26 · the fit\'s reach asks no build: with a llama-server at b12990 on PATH and none in Mercury\'s folder, the window step offers what b12977 gets, 1,048,576 tokens with the 4-bit cache first, and ↵ starts it; no download is asked and the engine line names b12990', 'sizeGgufModel in src/models/local-setup/ggufSizing.ts, which asks the llama-server the engine line chose whatever its build', async () => {
     rmSync(join(proofHome, '.local'), { recursive: true, force: true })
     const windowsAt = async (build: string): Promise<{ run: Drive; offered: string[] }> => {
       rmSync(capture, { force: true })

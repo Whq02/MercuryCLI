@@ -18,10 +18,36 @@ if (has('--help')) {
 if (!existsSync(value('--model')) || has('--mmproj') && !existsSync(value('--mmproj'))) process.exit(2)
 if (has('-lv')) {
   if (capture) appendFileSync(capture, JSON.stringify({ asked: args }) + '\n')
-  const projection = has('--stand-in-projection') ? value('--stand-in-projection') : 'none'
+  const projection = has('--stand-in-projection') ? value('--stand-in-projection') : 'answers'
   if (projection === 'exits') process.exit(1)
-  const cases = JSON.parse(readFileSync(new URL('./llama-projections.json', import.meta.url), 'utf8')).cases
-  const lines = projection === 'silent' ? [] : cases.find(row => row.name === projection)?.lines ?? ['0.00.853.155 I load_tensors: loading model tensors, this can take a while... (load_mode = mmap)']
+  const kept = JSON.parse(readFileSync(new URL('./llama-projections.json', import.meta.url), 'utf8'))
+  const device = has('--stand-in-device-mib') ? Number(value('--stand-in-device-mib')) : 38338
+  const verdict = (projected, target) => device - projected >= target ? [`0.00.380.000 I common_params_fit_impl: will leave ${device - projected} >= ${target} MiB of free device memory, no changes needed`] : [`0.00.380.000 I common_params_fit_impl: cannot meet free memory target of ${target} MiB, need to reduce device memory by ${target - (device - projected)} MiB`]
+  const window = Number(value('--ctx-size'))
+  const cache = value('--cache-type-k')
+  const head = has('--spec-type')
+  const answers = () => {
+    if (!value('--model').includes('Qwen4-35B-A3B')) {
+      const tag = has('--stand-in-device') ? value('--stand-in-device') : 'MTL0'
+      const context = Math.round((window / 1024) * { f16: 25, q8_0: 13, q4_0: 7 }[cache])
+      const compute = 64 + Math.round((window / 1024) * 4)
+      const projected = 2000 + context + compute + (head ? 100 + Math.round((window / 1024) * 2) : 0)
+      return [
+        '0.00.250.000 I common_memory_breakdown_print: | memory breakdown [MiB] | total   free    self   model   context   compute    unaccounted |',
+        `0.00.250.000 I common_memory_breakdown_print: |   - ${tag} (Stand-in)   | ${device} = ${device} + (${2000 + context + compute} =  2000 + ${context} + ${compute}) + ${-(2000 + context + compute)} |`,
+        `0.00.380.000 I common_params_fit_impl: projected to use ${projected} MiB of device memory vs. ${device} MiB of free device memory`,
+        ...verdict(projected, has('--mmproj') ? 1124 : 1024),
+      ]
+    }
+    const today = head && !has('--spec-draft-n-max')
+    const key = `${window}.${cache}.d${head ? 1 : 0}${has('--no-mmproj-offload') ? '.cpu' : ''}${has('--ubatch-size') ? '.ub' + value('--ubatch-size') : ''}`
+    const lines = today ? kept.today[window] : kept.lines[key]
+    if (lines === undefined || device === 38338) return lines ?? []
+    const projected = Number(/projected to use (\d+) MiB/.exec(lines.join('\n'))[1])
+    const target = Number(/(?:>= |target of )(\d+) MiB/.exec(lines.join('\n'))[1])
+    return lines.filter(line => !/will leave|cannot meet|context size set by user|failed to fit|successfully fit/.test(line)).flatMap(line => (/projected to use/.test(line) ? [line.replace('vs. 38338 MiB', `vs. ${device} MiB`), ...verdict(projected, target)] : [line.replace('38338 = 38338 +', `${device} = ${device} +`)]))
+  }
+  const lines = projection === 'silent' ? [] : projection === 'other' ? ['0.00.853.155 I load_tensors: loading model tensors, this can take a while... (load_mode = mmap)'] : (kept.cards.find(row => row.name === projection)?.lines ?? answers())
   for (const line of lines) console.error(line)
   setInterval(() => {}, 60_000)
   await new Promise(() => {})

@@ -8,13 +8,13 @@ import type { HostRunner } from '../hosting/ssh.js'
 import type { HostRecipe } from '../hosting/recipes.js'
 import { LLAMACPP_RELEASE, type LlamaReleaseAsset } from '../local-engine/server/identity.js'
 import { pickLlamaReleaseAsset } from '../local-engine/server/llama.js'
-import { askLlamaProjection, llamaProjectionRefuses } from '../local-engine/server/projection.js'
 import type { LocalServerKind } from '../roads/local/localDiscovery.js'
 import { gibWords, tokensWords } from '../local-server/localServerMemory.js'
 import { GGUF_CACHE_WORDS, ggufCacheWords, ggufOptionWords, readGgufMachine, type GgufMachine } from './ggufFit.js'
 import { adoptGgufOnDisk, GGUF_FOUND_WORDS, ggufOnDisk, type FoundGguf } from './ggufFound.js'
-import { bankGgufModel, folderGgufModel, ggufCarriesDraftHead, ggufChoices, ggufModelName, ggufPlanOf, ggufRowName, localGgufHeaders, withProjector, type GgufChoice, type GgufModel, type GgufSizing } from './ggufModels.js'
-import { GGUF_RECOVERY_PAUSES_MS, ggufGaveUpWords, ggufProjectedWords, ggufRestartedWords, ggufRestartWords } from './ggufFault.js'
+import { bankGgufModel, folderGgufModel, ggufCarriesDraftHead, ggufChoices, ggufLargestFirst, ggufModelName, ggufPlanOf, ggufRowName, localGgufHeaders, withProjector, type GgufChoice, type GgufModel } from './ggufModels.js'
+import { sizeGgufModel } from './ggufSizing.js'
+import { GGUF_RECOVERY_PAUSES_MS, ggufGaveUpWords, ggufRestartedWords, ggufRestartWords } from './ggufFault.js'
 import { ggufComputeFault, ggufGpuMemorySaid } from './ggufRecover.js'
 import { availableGgufMemory, GGUF_IDLE_SECONDS, ggufServerPlan, startGgufServer, stopGgufServer, type GgufServerIo } from './ggufServer.js'
 import { ggufServiceOf } from './ggufServers.js'
@@ -61,7 +61,7 @@ function windowChoiceWords(model: GgufModel, choice: GgufChoice): { words: strin
   if (choice.kind === 'derived') return { words: `${choice.option.window.toLocaleString('en-US')} tokens ${ggufCacheWords(choice.option)}`, short: ggufOptionWords(choice.option) }
   const window = model.fit!.window.toLocaleString('en-US')
   const head = ggufCarriesDraftHead(model) ? ' with the draft head' : ''
-  if (model.derived === undefined) return { words: `${window} tokens ${GGUF_CACHE_WORDS.f16}${head}`, short: `${window} ${GGUF_CACHE_WORDS.f16}${head}` }
+  if (!ggufLargestFirst(model)) return { words: `${window} tokens ${GGUF_CACHE_WORDS.f16}${head}`, short: `${window} ${GGUF_CACHE_WORDS.f16}${head}` }
   return { words: `${window} tokens ${GGUF_CACHE_WORDS.f16}${head}, as before`, short: `${window} as before` }
 }
 
@@ -192,11 +192,11 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
     const port = seam.port ?? 8080
     const sleeps = engine.flags.has(LLAMA_SLEEP_FLAG)
     yield line('start', 'waiting', `serves on 127.0.0.1:${port}${sleeps ? ', ' + idleWords : ''}`)
-    const sizing: GgufSizing = { machineBytes: io.totalMemoryBytes, platform: io.platform, machine }
+    const serverSeam: GgufServerIo = { ...seam, signal, engine }
     current = 'model'
     let model: GgufModel
     if (pick.kind === 'found') {
-      model = await folderGgufModel(recipe, pick.found.directory, sizing, signal)
+      model = await folderGgufModel(recipe, pick.found.directory, { machineBytes: io.totalMemoryBytes, platform: io.platform }, signal)
       yield line('model', 'done', `${bytesWords(recipe.weightsGb * 1e9)} on this drive · ${GGUF_FOUND_WORDS}`)
     } else {
       const size = bytesWords(recipe.weightsGb * 1e9)
@@ -227,10 +227,12 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
         yield line('model', 'running', "checking the files against the Bank's SHA256SUMS")
         yield* streamed<ChecklistEvent, unknown>(emit => verifyBank(recipe, folder, signal, said => emit(line('model', 'running', said))))
       }
-      model = await bankGgufModel(recipe, folder, io.totalMemoryBytes, io.platform, { signal, ...sizing })
+      model = await bankGgufModel(recipe, folder, io.totalMemoryBytes, io.platform, signal)
       yield line('model', 'done', words)
     }
     current = 'window'
+    model = await sizeGgufModel(model, folder, engine, machine.limitBytes, serverSeam)
+    signal.throwIfAborted()
     const choices = ggufChoices(model)
     if (choices.length === 0) {
       yield line('window', 'failed', model.error ?? model.words)
@@ -239,7 +241,7 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
     }
     const noteOf = (choice: GgufChoice): string => {
       const plan = ggufPlanOf(model, choice)!
-      return `It takes about ${gibWords(plan.takesBytes)} of the ${gibWords(machine.limitBytes)} for models while it works${sleeps && !(model.derived !== undefined && choice.kind === 'today') ? ', and gives the memory back when it sleeps' : ''}.`
+      return `It takes about ${gibWords(plan.takesBytes)} of the ${gibWords(machine.limitBytes)} for models while it works${sleeps && !(ggufLargestFirst(model) && choice.kind === 'today') ? ', and gives the memory back when it sleeps' : ''}.`
     }
     let picked = choices[0]!
     if (choices.length > 1) {
@@ -250,17 +252,13 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
       picked = choices.find(row => choiceValue(row) === answer.value) ?? picked
     }
     const plan = ggufPlanOf(model, picked)!
-    const idles = sleeps && !(model.derived !== undefined && picked.kind === 'today')
+    const idles = sleeps && !(ggufLargestFirst(model) && picked.kind === 'today')
     yield line('window', 'done', windowChoiceWords(model, picked).words)
     yield { type: 'note', words: noteOf(picked) }
     current = 'start'
-    const serverSeam: GgufServerIo = { ...seam, signal, engine }
     const spec = await ggufServerPlan(model, folder, serverSeam, picked)
     const free = await availableGgufMemory(seam).catch(passedOverAs(undefined))
     yield line('start', 'running', free !== undefined && free < plan.needBytes ? roomWords(plan.needBytes, free) : `starting on 127.0.0.1:${port}${idles ? ', ' + idleWords : ''}`)
-    const projection = await askLlamaProjection(spec.command, spec.args, { signal, ...(seam.projectionWaitMs !== undefined ? { waitMs: seam.projectionWaitMs } : {}) })
-    signal.throwIfAborted()
-    if (projection !== undefined && llamaProjectionRefuses(projection)) throw new Error(ggufProjectedWords(windowChoiceWords(model, picked).words, projection, nextChoiceWords(model, picked)))
     let restarts = 0
     let gpuMemory = false
     for (;;) {

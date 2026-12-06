@@ -8,14 +8,14 @@ import { HOST_RECIPES, type HostRecipe } from '../hosting/recipes.js'
 import { hostRecipeSchema, hostWeightManifestSchema } from '../hosting/recipesFile.js'
 import { fitLocalWindow, type LocalWindowFit } from '../local-server/localWindowFit.js'
 import { cappedLocalWindowFit } from '../roads/local/localWindow.js'
-import { gibWords, kvGeometryOf, tokensWords } from '../local-server/localServerMemory.js'
+import { kvGeometryOf, tokensWords } from '../local-server/localServerMemory.js'
 import { defaultMachineTruth } from '../local-server/localServerTruth.js'
 import { errorMessage, isENOENT } from '../../platform/errors/errors.js'
-import { GGUF_DERIVED_ARCHITECTURES, GGUF_DRAFT_HEAD_TENSOR, GGUF_FIT_MARGIN_BYTES, GGUF_FIT_REACH_WORDS, ggufDerivedFit, ggufFitRowWords, ggufTodayStartNeed, type GgufFit, type GgufFitOption, type GgufHeader, type GgufMachine } from './ggufFit.js'
+import { GGUF_CACHE_WORDS, GGUF_DRAFT_HEAD_TENSOR, GGUF_LARGEST_FIRST, ggufFitRowWords, type GgufFit, type GgufFitOption, type GgufHeader } from './ggufFit.js'
 
-export interface GgufModel { recipe: HostRecipe; header?: GgufHeader; headers?: GgufHeader[]; projector?: GgufHeader; fit?: LocalWindowFit; derived?: GgufFit; todayNeedBytes?: number; folder?: string; words: string; error?: string }
-interface GgufPlan { window: number; cache: string; fits: boolean; needBytes: number; takesBytes: number; words: string }
-export interface GgufSizing { machineBytes: number; platform: NodeJS.Platform; machine?: GgufMachine }
+export interface GgufModel { recipe: HostRecipe; header?: GgufHeader; headers?: GgufHeader[]; fit?: LocalWindowFit; derived?: GgufFit; today?: GgufFitOption; folder?: string; words: string; error?: string }
+interface GgufPlan { window: number; cache: string; fits: boolean; needBytes: number; takesBytes: number }
+export interface GgufSizing { machineBytes: number; platform: NodeJS.Platform }
 export const GGUF_PROJECTOR = /(^|\/)mmproj[^/]*\.gguf$/i
 export const ggufModelName = (recipe: HostRecipe): string => basename(recipe.weightFile!).replace(/-00001-of-\d{5}\.gguf$/i, '').replace(/\.gguf$/i, '')
 export function ggufRowName(recipe: HostRecipe): string {
@@ -37,50 +37,55 @@ function ggufFit(recipe: HostRecipe, header: GgufHeader, machineBytes: number, p
   return cappedLocalWindowFit(fitLocalWindow({ name: ggufModelName(recipe), weightsBytes: recipe.weightsGb * 1e9, geometry, trainedMax, machineBytes, usableBytes: defaultMachineTruth(platform, machineBytes).usableMemoryBytes, cacheType: 'f16', slots: 1 }))
 }
 
-const ggufReaches = (header: GgufHeader | undefined, sizing: GgufSizing): boolean => sizing.machine !== undefined && header?.architecture !== undefined && GGUF_DERIVED_ARCHITECTURES.includes(header.architecture)
-
 export function ggufDraftHeadOnly(headers: readonly GgufHeader[]): boolean {
   const nextn = headers[0]?.kv[headers[0].architecture + '.nextn_predict_layers']
   return typeof nextn === 'number' && nextn > 0 && headers.every(header => !header.tensors.some(name => name.startsWith('blk.0.')))
 }
 
 export const ggufCarriesDraftHead = (model: GgufModel): boolean => model.header?.tensors.some(name => GGUF_DRAFT_HEAD_TENSOR.test(name)) === true
+export const ggufLargestFirst = (model: GgufModel): boolean => model.header?.architecture !== undefined && GGUF_LARGEST_FIRST.includes(model.header.architecture)
+export const ggufSizeWords = (recipe: HostRecipe): string => bytesWords(recipe.weightsGb * 1e9)
 
-function ggufModelRow(recipe: HostRecipe, headers: readonly GgufHeader[], sizing: GgufSizing, error?: string, projector?: GgufHeader): GgufModel {
+function ggufModelRow(recipe: HostRecipe, headers: readonly GgufHeader[], sizing: GgufSizing, error?: string): GgufModel {
   const header = headers[0]
-  const input = ggufReaches(header, sizing) ? { headers, ...(projector !== undefined ? { projector } : {}), machine: sizing.machine! } : undefined
-  const derived = input !== undefined ? ggufDerivedFit(input) : undefined
   const fit = header ? ggufFit(recipe, header, sizing.machineBytes, sizing.platform) : undefined
-  const todayNeedBytes = input !== undefined && derived !== undefined && fit?.fits === true ? ggufTodayStartNeed(input, fit.window) : undefined
-  const size = bytesWords(recipe.weightsGb * 1e9)
-  const memory = derived !== undefined ? ggufFitRowWords(derived) : fit ? gibWords(fit.totalBytes) + ' memory · ' + (fit.fits ? 'fits · ' + tokensWords(fit.window) : 'does not fit') + ' · ' + GGUF_FIT_REACH_WORDS : 'select to inspect memory'
-  const fault = error ?? (derived === undefined && fit === undefined ? 'The GGUF header does not state the context and cache geometry needed to size this model.' : undefined)
-  return { recipe, ...(header ? { header, headers: [...headers] } : {}), ...(projector ? { projector } : {}), ...(fit ? { fit } : {}), ...(derived ? { derived } : {}), ...(todayNeedBytes !== undefined ? { todayNeedBytes } : {}), words: size + ' · ' + memory, ...(fault !== undefined ? { error: fault } : {}) }
+  const fault = error ?? (fit === undefined ? 'The GGUF header does not state the context and cache geometry needed to size this model.' : undefined)
+  return { recipe, ...(header ? { header, headers: [...headers] } : {}), ...(fit ? { fit } : {}), words: ggufSizeWords(recipe), ...(fault !== undefined ? { error: fault } : {}) }
+}
+
+export function ggufSized(model: GgufModel, derived: GgufFit, today: GgufFitOption | undefined): GgufModel {
+  const sized: GgufModel = { ...model, derived, ...(today !== undefined ? { today } : {}) }
+  return { ...sized, words: `${ggufSizeWords(model.recipe)} · ${ggufFitWords(sized)}` }
 }
 
 export type GgufChoice = { kind: 'derived'; option: GgufFitOption } | { kind: 'today' }
 
-export function ggufDefaultChoice(model: GgufModel): GgufChoice | undefined {
-  if (model.derived?.chosen !== undefined) return { kind: 'derived', option: model.derived.chosen }
-  if (model.derived === undefined && model.fit !== undefined) return { kind: 'today' }
-  return undefined
-}
-
 function ggufTodayOffered(model: GgufModel): boolean {
-  if (model.fit?.fits !== true) return false
-  return model.derived === undefined || (model.todayNeedBytes !== undefined && model.todayNeedBytes <= model.derived.limitBytes)
+  return model.fit?.fits === true && (model.derived === undefined || model.today?.fits === true)
 }
 
 export function ggufChoices(model: GgufModel): GgufChoice[] {
+  const today: GgufChoice[] = ggufTodayOffered(model) ? [{ kind: 'today' }] : []
   const [largest, ...smaller] = model.derived?.options ?? []
-  const derived: GgufChoice[] = [...(largest !== undefined ? [largest] : []), ...(model.derived?.drafted ?? []), ...smaller].map(option => ({ kind: 'derived', option }))
-  return ggufTodayOffered(model) ? [...derived, { kind: 'today' }] : derived
+  const ladder: GgufChoice[] = [...(largest !== undefined ? [largest] : []), ...(model.derived?.drafted ?? []), ...smaller].map(option => ({ kind: 'derived', option }))
+  if (ggufLargestFirst(model) || today.length === 0) return [...ladder, ...today]
+  return [...today, ...ladder.filter(row => row.kind === 'derived' && row.option.window > model.fit!.window)]
+}
+
+export function ggufDefaultChoice(model: GgufModel): GgufChoice | undefined {
+  return ggufChoices(model)[0]
+}
+
+export function ggufFitWords(model: GgufModel): string | undefined {
+  if (model.derived === undefined) return undefined
+  return ggufDefaultChoice(model)?.kind === 'today' ? `fits · ${tokensWords(model.fit!.window)} ctx ${GGUF_CACHE_WORDS.f16}` : ggufFitRowWords(model.derived)
 }
 
 export function ggufPlanOf(model: GgufModel, choice: GgufChoice | undefined = ggufDefaultChoice(model)): GgufPlan | undefined {
-  if (choice?.kind === 'derived') return { window: choice.option.window, cache: choice.option.cache, fits: choice.option.fits, needBytes: choice.option.needBytes, takesBytes: choice.option.needBytes - choice.option.parts.margin, words: ggufFitRowWords(model.derived!) }
-  if (choice?.kind === 'today' && model.fit !== undefined) return { window: model.fit.window, cache: model.fit.cacheType, fits: model.fit.fits, needBytes: model.fit.totalBytes, takesBytes: model.todayNeedBytes !== undefined ? model.todayNeedBytes - GGUF_FIT_MARGIN_BYTES : model.fit.totalBytes, words: model.fit.words }
-  if (model.derived !== undefined) return { window: model.derived.smallest.window, cache: model.derived.smallest.cache, fits: false, needBytes: model.derived.smallest.needBytes, takesBytes: model.derived.smallest.needBytes - model.derived.smallest.parts.margin, words: ggufFitRowWords(model.derived) }
+  if (choice?.kind === 'derived') return { window: choice.option.window, cache: choice.option.cache, fits: choice.option.fits, needBytes: choice.option.needBytes, takesBytes: choice.option.takesBytes }
+  if (choice?.kind === 'today' && model.fit !== undefined) return { window: model.fit.window, cache: model.fit.cacheType, fits: model.fit.fits, needBytes: model.today?.needBytes ?? model.fit.totalBytes, takesBytes: model.today?.takesBytes ?? model.fit.totalBytes }
+  if (model.derived?.smallest !== undefined) return { window: model.derived.smallest.window, cache: model.derived.smallest.cache, fits: false, needBytes: model.derived.smallest.needBytes, takesBytes: model.derived.smallest.takesBytes }
+  if (model.fit !== undefined) return { window: model.fit.window, cache: model.fit.cacheType, fits: false, needBytes: model.fit.totalBytes, takesBytes: model.fit.totalBytes }
   return undefined
 }
 
@@ -100,7 +105,7 @@ async function localGgufHeader(path: string, signal?: AbortSignal): Promise<Gguf
   } finally { await file.close() }
 }
 
-const ggufShardPaths = (first: string): string[] => {
+export const ggufShardPaths = (first: string): string[] => {
   const parts = /-00001-of-(\d{5})\.gguf$/i.exec(first)
   if (!parts) return [first]
   return Array.from({ length: Number(parts[1]) }, (_, index) => first.replace(/-00001-of-(\d{5})\.gguf$/i, (_match, total: string) => '-' + String(index + 1).padStart(5, '0') + '-of-' + total + '.gguf'))
@@ -123,13 +128,11 @@ export async function localGgufHeaders(directory: string, weightFile: string, si
 }
 
 export async function folderGgufModel(recipe: HostRecipe, directory: string, sizing: GgufSizing, signal?: AbortSignal): Promise<GgufModel> {
-  const headers = await localGgufHeaders(directory, recipe.weightFile!, signal)
-  const projector = ggufReaches(headers[0], sizing) && recipe.mmproj ? await localGgufHeader(join(directory, recipe.mmproj), signal) : undefined
-  return { ...ggufModelRow(recipe, headers, sizing, undefined, projector), folder: directory }
+  return { ...ggufModelRow(recipe, await localGgufHeaders(directory, recipe.weightFile!, signal), sizing), folder: directory }
 }
 
-export async function bankGgufModel(recipe: HostRecipe, folder: string, machineBytes: number, platform: NodeJS.Platform, more: { signal?: AbortSignal; machine?: GgufMachine } = {}): Promise<GgufModel> {
-  return folderGgufModel(recipe, bankModelPath(folder, recipe), { machineBytes, platform, ...(more.machine !== undefined ? { machine: more.machine } : {}) }, more.signal)
+export async function bankGgufModel(recipe: HostRecipe, folder: string, machineBytes: number, platform: NodeJS.Platform, signal?: AbortSignal): Promise<GgufModel> {
+  return folderGgufModel(recipe, bankModelPath(folder, recipe), { machineBytes, platform }, signal)
 }
 
 export function withProjector(recipe: HostRecipe, file: HfFile): HostRecipe {
@@ -158,16 +161,10 @@ export async function hubGgufModel(repo: string, revision: string, recipe: HostR
   for (const [index, shard] of shards.entries()) {
     if (index === 0) continue
     const next = await readGgufHeader(hubFileUrl(base, repo, revision, shard), options)
-    if (!next.ok) return ggufModelRow(recipe, headers, { machineBytes: options.machineBytes, platform: options.platform }, `${shardWords(index, shards)} was not read: ${next.words}`)
+    if (!next.ok) return ggufModelRow(recipe, headers, options, `${shardWords(index, shards)} was not read: ${next.words}`)
     headers.push(next.header)
   }
-  let projector: GgufHeader | undefined
-  if (ggufReaches(read.header, options) && recipe.mmproj) {
-    const next = await readGgufHeader(hubFileUrl(base, repo, revision, recipe.mmproj), options)
-    if (!next.ok) return ggufModelRow(recipe, headers, { machineBytes: options.machineBytes, platform: options.platform }, next.words)
-    projector = next.header
-  }
-  return ggufModelRow(recipe, headers, options, undefined, projector)
+  return ggufModelRow(recipe, headers, options)
 }
 
 export async function listGgufModels(repo: string, options: HfHubOptions & GgufSizing): Promise<{ models: GgufModel[]; projectors: HfFile[]; revision: string }> {

@@ -1,4 +1,3 @@
-import type { LlamaProjection } from '../local-engine/server/projection.js'
 import { gibWords } from '../local-server/localServerMemory.js'
 
 export const GGUF_RECOVERY_PAUSES_MS: readonly number[] = [20_000, 40_000, 60_000]
@@ -25,11 +24,6 @@ export function ggufRestartedWords(attempts: number, gpuMemory: boolean): string
 
 export function ggufGaveUpWords(picked: string, needBytes: number, starts: number, smaller?: string): string {
   return `${picked} needs ${gibWords(needBytes)}: free memory for it by closing apps that use the GPU, then try again${smaller !== undefined ? `, or choose ${smaller} in /localsetup` : ''} · llama.cpp could not get its GPU memory ${starts} times in a row`
-}
-
-export function ggufProjectedWords(picked: string, projection: LlamaProjection, smaller?: string): string {
-  const against = projection.memory === 'own' ? `and the ${projection.device} holds ${gibWords(projection.totalBytes)}` : `and keeps ${gibWords(projection.targetBytes)} free, and the GPU has ${gibWords(projection.freeBytes)}`
-  return `${picked} does not fit: llama.cpp projects ${gibWords(projection.projectedBytes)} for it ${against} · choose ${smaller ?? 'a smaller file'} in /localsetup`
 }
 
 export function ggufTurnRestartWords(root: string, waitMs: number, gpuMemory: boolean): string {

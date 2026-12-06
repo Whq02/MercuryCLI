@@ -2087,18 +2087,17 @@ src/models/local-server/localServerTruth.ts	pinned	test	module	test-only overrid
 src/models/local-server/localServerTruth.ts	stamp	process	module	monotonic revision counter bumped when local server truth cache updates
 src/models/local-server/localWindowFit.ts	LOCAL_WINDOW_LADDER	process	module	Load-time list with no local writer
 src/models/local-setup/ggufFault.ts	GGUF_RECOVERY_PAUSES_MS	process	module	load-time data; no local writer
-src/models/local-setup/ggufFit.ts	GGML_TYPE_BLOCKS	process	module	load-time data; no local writer
 src/models/local-setup/ggufFit.ts	GGUF_CACHE_TYPES	process	module	load-time data; no local writer
 src/models/local-setup/ggufFit.ts	GGUF_CACHE_WORDS	process	module	load-time data; no local writer
-src/models/local-setup/ggufFit.ts	GGUF_DERIVED_ARCHITECTURES	process	module	load-time data; no local writer
 src/models/local-setup/ggufFit.ts	GGUF_DRAFT	process	module	load-time data; no local writer
-src/models/local-setup/ggufFit.ts	GGUF_INPUT_TENSORS	process	module	load-time data; no local writer
+src/models/local-setup/ggufFit.ts	GGUF_LARGEST_FIRST	process	module	load-time data; no local writer
 src/models/local-setup/ggufRoad.ts	SETUP_LINES	process	module	load-time data; no local writer
 src/models/local-setup/ggufRoad.ts	SETUP_LINE_WORDS	process	module	load-time data; no local writer
 src/models/local-setup/ggufRoad.ts	waiting	process	module	load-time data; no local writer
 src/models/local-setup/ggufServer.ts	GGUF_DRAFT_ARGS	process	module	load-time data; no local writer
 src/models/local-setup/ggufServer.ts	GGUF_SAMPLING_FLAGS	process	module	load-time data; no local writer
 src/models/local-setup/ggufServers.ts	KINDS	process	module	load-time data; no local writer
+src/models/local-setup/ggufSizing.ts	PROJECTION_FIELDS	process	module	load-time data; no local writer
 src/models/local-setup/llamaEngine.ts	LLAMA_ENGINE_WHERE_WORDS	process	module	load-time data; no local writer
 src/models/local-setup/llamaEngine.ts	read	process	module	process-wide cache of llama-server --version and --help reads, keyed by path, modification time and arguments
 src/models/local-setup/setupChoose.ts	SETUP_PULL_CANDIDATES	process	module	Load-time list with no local writer
