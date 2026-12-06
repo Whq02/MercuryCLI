@@ -190,7 +190,7 @@ if (child) {
       console.log(`${stem}.png`)
       check(`${cols} ${scene}: rendered nonblank without a render fault`, text.trim().length > 0 && !text.includes('RENDER ERROR'))
       if (['crew-view', 'permission-ask', 'provider-error'].includes(scene)) {
-        if (scene === 'crew-view') check(`${cols}: both running lanes and pending ask remain`, text.includes('layout') && text.includes('checks') && /ask|permission|waiting for your answer/.test(text))
+        if (scene === 'crew-view') check(`${cols}: both running lanes and pending ask remain`, text.includes('layout') && text.includes('checks') && /ask|permission|waiting for an answer/.test(text))
         if (scene === 'permission-ask') check(`${cols}: consent choices remain`, text.includes('Yes') && text.includes('No') && text.includes('fixture'))
         if (scene === 'provider-error') check(`${cols}: provider failure and recovery remain`, text.includes('Fixture provider unavailable') && text.includes('Retrying'))
       } else if (before) {
