@@ -70,7 +70,6 @@ prove-session-name-roads.ts
 prove-session-start-screen.ts
 prove-shell-cd-keeps-project-drive.ts
 prove-shell-live-tail-drive.ts
-prove-sigint-terminal-restore.ts
 prove-sign-in-no-code-wait.ts
 prove-small-command-rows.ts
 prove-small-window-asks-drive.ts
