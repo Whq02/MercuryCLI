@@ -6,6 +6,7 @@ import { boundHookContext } from '../../../integrations/event-hooks/contextBound
 import { hookRowsOfResult } from '../../../integrations/event-hooks/rows.js'
 import { getSessionId } from '../../../boot/process-state/processState.js'
 import { createUserMessage } from '../../messages/messages.js'
+import { wrapInSystemReminder } from '../../message-shapes/text.js'
 
 function foldHookScope(context: ToolUseContext): { sessionId: string; crewmateId?: string } {
   return { sessionId: String(getSessionId()), ...(context.agentId !== undefined ? { crewmateId: context.agentId } : {}) }
@@ -24,6 +25,6 @@ export async function foldAfterHooks(context: ToolUseContext, facts: { method: '
     { scope: foldHookScope(context), signal: context.abortController.signal, toolUseContext: context },
   )
   const rows: Message[] = hookRowsOfResult(result).map(row => createAttachmentMessage(row))
-  for (const words of result.answer.contexts) rows.push(createUserMessage({ content: boundHookContext(words, 'compaction-after-context').text, isMeta: true }))
+  for (const words of result.answer.contexts) rows.push(createUserMessage({ content: wrapInSystemReminder(boundHookContext(words, 'compaction-after-context').text), isMeta: true }))
   return rows
 }

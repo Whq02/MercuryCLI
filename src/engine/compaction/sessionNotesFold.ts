@@ -1,4 +1,5 @@
 import type { AssistantMessage, Message, UserMessage } from '../message-shapes/message.js'
+import { wrapInSystemReminder } from '../message-shapes/text.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { isEnvTruthy } from '../../platform/environment/envUtils.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
@@ -257,7 +258,7 @@ export async function trySessionNotesFold(
     )
     const hookResults: Message[] = [
       ...hookRowsOfResult(afterHook).map(row => createAttachmentMessage(row)),
-      ...afterHook.answer.contexts.map(text => createUserMessage({ content: text, isMeta: true })),
+      ...afterHook.answer.contexts.map(text => createUserMessage({ content: wrapInSystemReminder(text), isMeta: true })),
     ]
 
     const result: FoldResult = {
