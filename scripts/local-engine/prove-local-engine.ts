@@ -1052,9 +1052,13 @@ if (process.platform !== 'win32') {
     const io = { entry: ENGINE_ENTRY, cwd: world.cwd, sessionId: 'proof', env: { ...world.env, HOME: world.home }, serviceEnv: { ...world.serviceEnv, HOME: world.home }, servedFile, machine: MACHINE_16, freeMemoryBytes: async () => 12 * GIB, rememberPort: () => undefined, rememberWindow: () => undefined, forgetPort: () => undefined }
     const served = await startEngine({ repo: QWEN_2B.repo, window: 32_768, port: await freePort() }, io)
     const childPid = serverServe.readChildPidFile(served.port)?.pid ?? 0
+    const root = `http://127.0.0.1:${served.port}`
+    const whileLive = serve.engineServiceOf(root, { servedFile })
     process.kill(served.pid, 'SIGKILL')
     await until(async () => !alive(served.pid), 3_000)
     const left = alive(childPid)
+    const onceDead = serve.engineServiceOf(root, { servedFile })
+    check("a record whose process has ended names no service of Mercury's: asked whose server answers at that address, the engine says its own only while its service lives (the record a closed window leaves behind is passed over, whatever listens on that port next)", whileLive?.name === 'mercury-engine' && whileLive.cwd === world.cwd && onceDead === undefined && serve.readServedRecord({ servedFile })?.port === served.port, JSON.stringify({ whileLive, onceDead }))
     const stopped = await serve.stopEngine('qwen3.5-2b', { servedFile, forgetPort: () => undefined })
     const reaped = await until(async () => !alive(childPid), 3_000)
     if (!reaped) process.kill(childPid, 'SIGKILL')

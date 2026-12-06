@@ -134,8 +134,8 @@ function servedEngineRecordStrict(io: RoleIo = {}): (EngineServedRecord & { serv
 
 export function engineServiceOf(root: string, io: Pick<RoleIo, 'servedFile' | 'helperFile'> = {}): { cwd: string; name: string } | undefined {
   for (const role of ['session', 'helper'] as const) {
-    const record = readServedRecord({ ...io, role })
-    if (record !== null && root === `http://${ENGINE_HOST}:${record.port}`) return { cwd: record.project, name: ENGINE_SERVICES[role] }
+    const record = servedEngineRecord({ ...io, role })
+    if (record !== null && LIVE_STATES.includes(record.service.state) && root === `http://${ENGINE_HOST}:${record.port}`) return { cwd: record.project, name: ENGINE_SERVICES[role] }
   }
   return undefined
 }
