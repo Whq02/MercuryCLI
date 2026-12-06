@@ -609,7 +609,7 @@ try {
   const linkedFolder = join(HOME, 'home-folder-linked')
   const linkedSpelling = join(HOME, 'home-link')
   mkdirSync(join(linkedFolder, '.mercury'), { recursive: true })
-  symlinkSync(linkedFolder, linkedSpelling)
+  symlinkSync(linkedFolder, linkedSpelling, process.platform === 'win32' ? 'junction' : 'dir')
   const throughLink = startedIn(linkedFolder, join(linkedSpelling, '.mercury'))
   const linkOff = throughLink('off')
   const linkOn = throughLink('on')
