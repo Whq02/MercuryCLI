@@ -11,6 +11,7 @@ prove-dialect-native-streams.ts
 prove-dialect-openai-responses.ts
 prove-dialect-two-model-fold.ts
 prove-effort-stamp.ts
+prove-end-of-turn-note-stays-apart.ts
 prove-error-result-text-only.ts
 prove-expansion-survives-view-switch.ts
 prove-factory-stamper.ts
