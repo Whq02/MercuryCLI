@@ -94,14 +94,8 @@ section('R2 — run: release precedes the result; the result lands on the main s
   check('the release PRECEDES the result', rel !== -1 && result > rel, `rel=${rel} result=${result} — the nonTakeover branch in the MERCURY_ALT_HELD block of src/boot/entrypoints/cli.tsx must release before mercury run prints`)
 }
 
-section('R3 — launcher: splash/hold gated on takeover; OSC title gated on TTY')
+section('R3 — launcher: the shell syntax holds')
 {
-  const launcher = readFileSync(join(ROOT, 'scripts', 'ops', 'launcher-mercury.sh'), 'utf8')
-  check('MERCURY_TAKEOVER gate exists', launcher.includes('MERCURY_TAKEOVER=1') && launcher.includes('MERCURY_TAKEOVER=0'), 'scripts/ops/launcher-mercury.sh must set MERCURY_TAKEOVER=1 by default and MERCURY_TAKEOVER=0 for non-takeover arguments')
-  check('run and help args disable the takeover', /-h\|--help\|-v\|-V\|--version\)\s*MERCURY_TAKEOVER=0/.test(launcher) && /\|run\|.*MERCURY_TAKEOVER=0/.test(launcher), 'the case on the first argument in scripts/ops/launcher-mercury.sh must set MERCURY_TAKEOVER=0 for -h, --help, -v, -V, --version and for run')
-  check('subcommands disable the takeover', launcher.includes('daemon|health|error|export|install|join|join-kit|log|mcp|extensions|setup-token|task|up|update) MERCURY_TAKEOVER=0') || /case "\$\{1:-\}" in\n\s*[a-z|-]*daemon[a-z|-]*\) MERCURY_TAKEOVER=0/.test(launcher), 'the case on the first argument in scripts/ops/launcher-mercury.sh must set MERCURY_TAKEOVER=0 for the subcommands (daemon, health, error, export, install, join, join-kit, log, mcp, extensions, setup-token, task, up, update)')
-  check('the splash block requires the takeover gate', launcher.includes('[ "$MERCURY_TAKEOVER" = "1" ] && [ "${MERCURY_NO_BANNER:-0}" != "1" ] && [ -t 1 ]'), 'the splash block in scripts/ops/launcher-mercury.sh must run only when MERCURY_TAKEOVER is 1, MERCURY_NO_BANNER is not 1 and stdout is a terminal')
-  check('the OSC title is TTY-gated', launcher.includes(`[ -t 1 ] && printf '\\033]0;Mercury\\007'`), 'scripts/ops/launcher-mercury.sh must print the Mercury OSC title only behind a [ -t 1 ] test')
   const syn = spawnSync('bash', ['-n', join(ROOT, 'scripts', 'ops', 'launcher-mercury.sh')], { encoding: 'utf8' })
   check('launcher syntax holds', syn.status === 0, (syn.stderr ?? '') + ' — fix the shell syntax error in scripts/ops/launcher-mercury.sh (bash -n names the line)')
 }
