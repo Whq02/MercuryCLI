@@ -86,6 +86,7 @@
     "scripts/journey/prove-status-card-ci-drive.ts": 5,
     "scripts/journey/prove-steer-echo-single.ts": 1,
     "scripts/journey/prove-switch-agents-live.ts": 9,
+    "scripts/journey/prove-switch-pickup-live.ts": 1,
     "scripts/journey/prove-token-ring-drive.ts": 3,
     "scripts/journey/prove-wire-prefix-holds.ts": 18,
     "scripts/mcp/prove-mcp-live-connect.ts": 1,

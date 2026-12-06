@@ -10,6 +10,7 @@
 !assets/host
 !docs/*.md
 !docs/templates
+!scripts/build/bundleEntries.ts
 !scripts/lib
 !scripts/vendor
 !vendor/*.lock.json

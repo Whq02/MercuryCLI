@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync, appendFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { isInside } from '../lib/platformPath.ts'
@@ -13,7 +13,7 @@ const SCRATCH = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), 'keel-ledg
 const OUTBOX = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), 'keel-ledger-out-')))
 
 const LEDGER_FAIL_HINT =
-  'change scripts/gate/ledger.ts (the record and check commands, findVerdict, rowFromVerdict, computeCodeTree, the exclusion lists and RELEASE_STAMPS); for the release bind change readLedgerRows in scripts/release/verifyReceiptBind.mjs'
+  'change scripts/gate/ledger.ts (the record, check and carry commands, findVerdict, carryVerdict, rowFromVerdict, computeCodeTree, the exclusion lists and RELEASE_STAMPS); which rows answer for a whole tree is answersWholeTree in scripts/gate/wholeVerdict.mjs, read by findVerdict, readLedgerRows in scripts/release/verifyReceiptBind.mjs and ledgerGreenTrees in scripts/verify/fast.ts; what a mend reaches is planReading in scripts/verify/planReading.ts'
 
 let failures = 0
 function check(label: string, cond: boolean, detail = ''): void {
@@ -364,6 +364,210 @@ section('§11 — a verdict on the fold carries across the release commit, a res
     commitAll(`${label}: revert`)
   }
   check('every control reverted, the tree is verified again', ledger('check', '--kind', 'hosted', '--require-toolchain').code === 0)
+}
+
+
+section('§12 — a whole-tree verdict carries across a mend only to what the planner says the mend reaches; a suites row answers for nothing else')
+{
+  const ledgerPath = join(SCRATCH, 'scripts/gate/gate-ledger.jsonl')
+  const runner = (watch: string): string => `#!/usr/bin/env bash\n# gate-class: pure\n# gate-watch: ${watch}\nfor f in "$(dirname "$0")"/prove-*.ts; do bun run "$f"; done\n`
+  const reason = (out: string): string => out.trim().replace(/ · codeTree \w+$/, '')
+  const owes = (out: string, ...suites: string[]): boolean => /read on this tree: (.+)$/.exec(reason(out))?.[1] === suites.join(' ')
+  const whole = (commit: string, runId: string, ...extra: string[]): void => {
+    ledger('record', '--kind', 'hosted', '--verdict', verdictFile(commit, { scope: 'release', pass: ['alpha', 'beta', 'gamma', 'heavy', 'identity'].filter(suite => existsSync(join(SCRATCH, 'scripts', suite))) }), '--run-id', runId, ...extra)
+    commitAll(`§12 row ${runId}`)
+  }
+  const suitesRow = (commit: string, pass: string[], runId: string, ...extra: string[]): void => {
+    ledger('record', '--kind', 'hosted', '--verdict', verdictFile(commit, { scope: 'suites', pass }), '--run-id', runId, ...extra)
+    commitAll(`§12 row ${runId}`)
+  }
+  const carryWith = (env: Record<string, string>): ReturnType<typeof spawnSync> & { stdout: string; stderr: string } =>
+    spawnSync(BUN, ['run', LEDGER_CLI, 'carry'], { cwd: SCRATCH, encoding: 'utf8', env: { ...process.env, ...env } }) as ReturnType<typeof spawnSync> & { stdout: string; stderr: string }
+  const docsReadme = (sentence: string, extra = ''): string =>
+    `# Docs\n\n- Releases: [releases/README.md](releases/README.md) lists the release pages,\n  each naming what was added and fixed. ${sentence}\n  \`/update-notes\` shows the running release's notes.\n${extra}`
+  const notices = (version: string, extra = ''): string =>
+    `# Third-party notices\n\nGenerated from package.json and bun.lock for Mercury ${version}. Regenerate after any dependency change.\n\n## Bundled runtime packages\n${extra}`
+  const packedSentence = '[1.1.4](releases/1.1.4.md)\n  is the newest tag; [1.1.5](releases/1.1.5.md) is queued.'
+  const pkgJson = (version: string, semver: string): string =>
+    `{\n  "name": "mercury",\n  "version": "${version}",\n  "dependencies": {\n    "semver": "${semver}"\n  }\n}\n`
+  const buildTs = (plus = ''): string =>
+    `import { readFileSync } from 'node:fs'\nconst { x } = await import('./scripts/kit/build-helper.ts')\nexport const build = x${plus}\nexport const named = readFileSync('scripts/kit/named.json', 'utf8')\n`
+  const entries = ['src/crew/board/implementation.ts', 'src/boot/entrypoints/shellParentGuard.ts', 'src/boot/entrypoints/tensorfoldAdapter.ts', 'src/boot/entrypoints/cli.tsx', 'src/platform/update-channel/verifyArtifactStandalone.ts']
+  const oauth = (asOf: string, version: string): string =>
+    `export const ANTHROPIC_CLIENT_CONTRACT_VERSION = '${version}'\nexport const ANTHROPIC_CLIENT_CONTRACT_AS_OF = '${asOf}'\n`
+
+  write('scripts/alpha/run-all.sh', runner('scripts/kit/alpha/**'))
+  write('scripts/alpha/prove-a.ts', "import { helper } from '../kit/shared/helper.ts'\nconsole.log(helper)\n")
+  write('scripts/beta/run-all.sh', runner('scripts/kit/beta/** docs/README.md docs/zz-replay-page.md THIRD_PARTY_NOTICES.md src/models/** package.json build.ts scripts/kit/build-helper.ts scripts/kit/named.json native/**'))
+  write('scripts/beta/prove-b.ts', 'console.log(2)\n')
+  write('scripts/gamma/run-all.sh', runner('scripts/kit/gamma/**'))
+  write('scripts/gamma/prove-g.ts', 'console.log(3)\n')
+  write('scripts/heavy/run-all.sh', runner('scripts/kit/heavy/**'))
+  write('scripts/heavy/prove-h.ts', 'console.log(5)\n')
+  write('scripts/kit/alpha/one.ts', 'export const one = 1\n')
+  write('scripts/kit/beta/two.ts', 'export const two = 2\n')
+  write('scripts/kit/shared/helper.ts', 'export const helper = 1\n')
+  write('build.ts', buildTs())
+  write('scripts/kit/build-helper.ts', 'export const x = 1\n')
+  write('scripts/kit/named.json', '{"named":1}\n')
+  write('docs/zz-replay-page.md', '# a page the packer takes\n')
+  for (const entry of entries) write(entry, 'export {}\n')
+  write('native/addon/lib.rs', 'fn main() {}\n')
+  write('scripts/gate/duration-seed.tsv', 'alpha\t10\nbeta\t20\ngamma\t30\nheavy\t900\nidentity\t5\n')
+  const fold = commitAll('§12 fold')
+  whole(fold, '1201')
+
+  write('scripts/kit/alpha/one.ts', 'export const one = 11\n')
+  const mend = commitAll('§12 a mend in alpha')
+  const owed = ledger('carry')
+  check('a mend one suite watches does not carry until that suite is read on the new tree, and the refusal names that suite alone', owed.code === 1 && owes(owed.out, 'alpha'), owed.out.trim())
+  suitesRow(mend, ['alpha'], '1202')
+  const carried = ledger('carry')
+  check("with alpha read on the new tree the fold's verdict carries, and the answer names the run that read it", carried.code === 0 && carried.out.includes('alpha (1202)'), carried.out.trim())
+
+  check('the exact check never takes a suites row for the whole tree', ledger('check', '--kind', 'hosted').code === 1)
+  const bind = (await import('../release/verifyReceiptBind.mjs')) as { readLedgerRows: (t: string) => Array<{ runId?: string | null }> }
+  const bound = bind.readLedgerRows(readFileSync(ledgerPath, 'utf8'))
+  check('the release bind never takes a suites row', bound.some(r => r.runId === '1201') && !bound.some(r => r.runId === '1202'), bound.map(r => r.runId).join(','))
+  const fast = spawnSync(BUN, ['run', join(REPO, 'scripts/verify/fast.ts'), '--plan'], { cwd: SCRATCH, encoding: 'utf8', env: { ...process.env, MERCURY_SLICE_ROOT: SCRATCH, MERCURY_SLICE_NO_CI: '1' } })
+  const anchored = /base: last full-green tree \(gate ledger \(hosted\)\) ([0-9a-f]{12})/.exec(fast.stdout ?? '')?.[1]
+  check(
+    'the slice planner never anchors on a suites row',
+    fast.status === 0 && anchored === g('rev-parse', `${fold}^{tree}`).slice(0, 12),
+    `${(fast.stdout ?? '').split('\n').find(line => line.includes('base:'))?.trim() ?? 'no base line'}${fast.stderr ? ` · ${fast.stderr.trim().split('\n')[0]}` : ''}`,
+  )
+
+  write('scripts/kit/shared/helper.ts', 'export const helper = 2\n')
+  const helper = commitAll('§12 a mend in a helper no watch line names')
+  const edge = ledger('carry')
+  check('a moved helper that a member imports and no watch line names owes the suite whose member imports it', edge.code === 1 && owes(edge.out, 'alpha'), edge.out.trim())
+  suitesRow(helper, ['alpha'], '1203')
+
+  write('THIRD_PARTY_NOTICES.md', notices('1.1.5'))
+  commitAll('§12 a restamp')
+  const restamp = ledger('carry')
+  check('a restamp moves nothing: the verdict carries with the suites already read', restamp.code === 0 && restamp.out.includes('alpha (1203)'), restamp.out.trim())
+  write('THIRD_PARTY_NOTICES.md', notices('1.1.5', '\n- semver 7.7.2 (ISC)\n'))
+  commitAll('§12 a change beside the stamp')
+  const beside = ledger('carry')
+  check('a change in a stamped file beyond its stamp moves the file and owes the suite that watches it', beside.code === 1 && owes(beside.out, 'alpha', 'beta'), beside.out.trim())
+
+  let productRun = 1250
+  for (const [path, changed, restored] of [
+    ['build.ts', buildTs(' + 1'), buildTs()],
+    ['scripts/kit/build-helper.ts', 'export const x = 2\n', 'export const x = 1\n'],
+    ['scripts/kit/named.json', '{"named":2}\n', '{"named":1}\n'],
+    ['docs/README.md', docsReadme(packedSentence, '- Guides: one more line.\n'), docsReadme(packedSentence)],
+    ['native/addon/lib.rs', 'fn main() { }\n', 'fn main() {}\n'],
+    ['package.json', pkgJson('1.1.5', '7.7.3'), pkgJson('1.1.5', '7.7.2')],
+    ['src/models/sign-in/oauth/oauth.ts', oauth('2026-12-07', '2.1.337'), oauth('2026-12-07', '2.1.336')],
+  ] as const) {
+    write(path, changed)
+    const at = commitAll(`§12 a mend in ${path}`)
+    suitesRow(at, ['alpha', 'beta'], String(productRun++))
+    const product = carryWith({ MERCURY_SLICE_HUB_CEILING: '1000' })
+    check(
+      `a mend in ${path}, which the bundle or its packs are built from, never carries, whatever the planner settings in the environment, and the refusal names it`,
+      product.status === 1 && product.stdout.includes(path),
+      `${product.status} ${product.stdout.trim()}`,
+    )
+    write(path, restored)
+    commitAll(`§12 ${path}: revert`)
+  }
+  g('rm', '-q', 'docs/zz-replay-page.md')
+  const pageGone = commitAll('§12 a packed page is deleted')
+  suitesRow(pageGone, ['alpha', 'beta'], String(productRun++))
+  const deletedPage = carryWith({})
+  check('a packed page deleted never carries, though the tip no longer holds it, and the refusal names it', deletedPage.status === 1 && deletedPage.stdout.includes('docs/zz-replay-page.md'), `${deletedPage.status} ${deletedPage.stdout.trim()}`)
+  write('docs/zz-replay-page.md', '# a page the packer takes\n')
+  commitAll('§12 the page is back')
+
+  write('scripts/identity/run-all.sh', runner('scripts/kit/identity/** scripts/kit/beta/** scripts/kit/shared/** scripts/kit/data.json scripts/kit/lazy.ts scripts/lib/**'))
+  write('scripts/identity/prove-i.ts', 'console.log(4)\n')
+  const joined = commitAll('§12 a whole-tree ratchet joins')
+  whole(joined, '1210')
+  write('scripts/kit/alpha/one.ts', 'export const one = 12\n')
+  const third = commitAll('§12 a mend after the ratchet joined')
+  suitesRow(third, ['alpha'], '1211')
+  const ratchet = ledger('carry')
+  check('a whole-tree ratchet is owed by every mend, though no moved file is its own', ratchet.code === 1 && owes(ratchet.out, 'identity'), ratchet.out.trim())
+  const listed = spawnSync(BUN, ['run', LEDGER_CLI, 'carry', '--owed'], { cwd: SCRATCH, encoding: 'utf8' })
+  check('carry --owed prints the owed suites alone on stdout, for the dispatch to read', listed.status === 1 && listed.stdout.trim() === 'identity' && listed.stderr.includes('not carried'), `${listed.status} ${JSON.stringify(listed.stdout)} ${listed.stderr.trim()}`)
+  suitesRow(third, ['identity'], '1212')
+  const both = ledger('carry')
+  check('with the ratchet read too the verdict carries', both.code === 0 && both.out.includes('alpha (1211)') && both.out.includes('identity (1212)'), both.out.trim())
+  const tuned = carryWith({ MERCURY_SLICE_HUB_CEILING: '1', MERCURY_SLICE_RATIO: '0.0001' })
+  check('the planner settings in the environment are not the carry\'s: with a slice ratio no plan meets the verdict still carries', tuned.status === 0, `${tuned.status} ${tuned.stdout.trim()}`)
+
+  write('scripts/kit/alpha/one.ts', 'export const one = 13\n')
+  const fourth = commitAll('§12 a mend read off the pinned toolchain')
+  suitesRow(fourth, ['alpha', 'identity'], '1220', '--toolchain', 'v0.0.1/0.0.1')
+  const offPin = ledger('carry')
+  check('a suites row run off the pinned toolchain reads nothing for the carry', offPin.code === 1 && owes(offPin.out, 'alpha', 'identity'), offPin.out.trim())
+  whole(fourth, '1221', '--toolchain', 'v0.0.1/0.0.1')
+  const offBase = ledger('carry')
+  check('a whole-tree verdict run off the pinned toolchain is never the base of a carry', offBase.code === 1 && reason(offBase.out).includes('(run 1210)'), offBase.out.trim())
+
+  g('mv', 'scripts/kit/beta/two.ts', 'scripts/kit/alpha/two.ts')
+  const moved = commitAll('§12 a file moves from beta to alpha')
+  const renamed = ledger('carry')
+  check('a renamed file owes the suites of both its paths', renamed.code === 1 && owes(renamed.out, 'alpha', 'beta', 'identity'), renamed.out.trim())
+
+  suitesRow(moved, ['alpha', 'identity'], '1230')
+  const betaRunner = runner('scripts/kit/beta/** docs/README.md docs/zz-replay-page.md THIRD_PARTY_NOTICES.md src/models/** package.json build.ts scripts/kit/build-helper.ts scripts/kit/named.json native/**')
+  write('scripts/beta/run-all.sh', runner('docs/README.md docs/zz-replay-page.md THIRD_PARTY_NOTICES.md src/models/** package.json build.ts scripts/kit/build-helper.ts scripts/kit/named.json native/**'))
+  const narrowed = ledger('carry')
+  check('a watch line narrowed on disk and not committed refuses the carry, which names the path, for the plan reads the disk', narrowed.code === 1 && reason(narrowed.out).includes('scripts/beta/run-all.sh'), narrowed.out.trim())
+  write('scripts/beta/run-all.sh', betaRunner)
+
+  write('scripts/kit/unwatched.ts', 'export const z = 0\n')
+  commitAll('§12 a file no suite watches')
+  const unclaimed = ledger('carry')
+  check('a moved file no suite watches sends the whole tree to be read, and the refusal names it', unclaimed.code === 1 && unclaimed.out.includes('scripts/kit/unwatched.ts'), unclaimed.out.trim())
+
+  write('scripts/kit/lazy.ts', 'export const lazy = 1\n')
+  write('scripts/gamma/prove-g.ts', "async function late(): Promise<number> {\n  return (await import('../kit/lazy.ts')).lazy\n}\nconsole.log(await late())\n")
+  const lazied = commitAll('§12 a member of gamma imports a helper inside a function')
+  whole(lazied, '1233')
+  write('scripts/kit/lazy.ts', 'export const lazy = 2\n')
+  const late = commitAll('§12 a mend in that helper')
+  suitesRow(late, ['identity'], '1234')
+  const lazy = ledger('carry')
+  check("a helper that a member imports only inside a function owes that member's suite", lazy.code === 1 && owes(lazy.out, 'gamma'), lazy.out.trim())
+
+  write('scripts/kit/data.json', '{"n":1}\n')
+  write('src/reads-data.ts', "import data from '../scripts/kit/data.json'\nexport const n = data.n\n")
+  write('scripts/gamma/prove-g.ts', "import { n } from '../../src/reads-data.ts'\nconsole.log(n)\n")
+  const deepened = commitAll('§12 a member of gamma reaches a data file only through src')
+  whole(deepened, '1235')
+  write('scripts/kit/data.json', '{"n":2}\n')
+  const through = commitAll('§12 a mend in that data file')
+  suitesRow(through, ['identity'], '1236')
+  const deep = ledger('carry')
+  check("a file outside src that src code imports owes the suite whose member reaches it through src, though the plan's map stops at src's first file", deep.code === 1 && owes(deep.out, 'gamma'), deep.out.trim())
+
+  const entry = 'src/platform/update-channel/verifyArtifactStandalone.ts'
+  g('rm', '-q', entry)
+  const entryless = commitAll('§12 a bundle entry build.ts hands the bundler is gone')
+  whole(entryless, '1238')
+  write('scripts/kit/alpha/one.ts', 'export const one = 14\n')
+  const afterEntry = commitAll('§12 a mend while that entry is gone')
+  suitesRow(afterEntry, ['alpha', 'identity'], '1239')
+  const lost = ledger('carry')
+  check('a bundle entry that resolves to no file refuses the carry, and the refusal names it', lost.code === 1 && reason(lost.out).includes(entry), lost.out.trim())
+  write(entry, 'export {}\n')
+  commitAll('§12 the entry is back')
+
+  write('scripts/alpha/prove-a.ts', "import { helper } from '../lib/bridge.ts'\nconsole.log(helper)\n")
+  mkdirSync(join(SCRATCH, 'scripts/lib'), { recursive: true })
+  symlinkSync('bridge-target.ts', join(SCRATCH, 'scripts/lib/bridge.ts'))
+  const bridged = commitAll('§12 a member reaches the helper through a file the reader cannot read')
+  whole(bridged, '1240')
+  write('scripts/kit/shared/helper.ts', 'export const helper = 3\n')
+  const hidden = commitAll('§12 a mend in the helper behind it')
+  suitesRow(hidden, ['identity'], '1241')
+  const unread = ledger('carry')
+  check('a file the watch reader cannot read, on the road from a member to a moved helper, refuses the carry and names the file', unread.code === 1 && reason(unread.out).includes('scripts/lib/bridge.ts'), unread.out.trim())
 }
 
 console.log(

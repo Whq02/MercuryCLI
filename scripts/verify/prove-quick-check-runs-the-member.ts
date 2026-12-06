@@ -40,6 +40,7 @@ const env = {
   MERCURY_CONFIG_DIR: join(scratch, 'config-home'),
   MERCURY_HOME: join(scratch, 'proof-home'),
   BROWSER: '/usr/bin/true',
+  MERCURY_SUITE_MEMBER: '',
 }
 function fast(args: string[]): { status: number | null; out: string } {
   const r = spawnSync(process.execPath, ['run', join(REPO, 'scripts/verify/fast.ts'), ...args], { cwd: scratch, encoding: 'utf8', timeout: 180_000, env })

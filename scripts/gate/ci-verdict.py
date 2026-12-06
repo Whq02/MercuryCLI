@@ -8,6 +8,7 @@ import sys
 import time
 
 scope = "all"
+named = None
 positional = []
 argv = sys.argv[1:]
 i = 0
@@ -20,10 +21,21 @@ while i < len(argv):
         scope = argv[i].split("=", 1)[1]
         i += 1
         continue
+    if argv[i] == "--suites":
+        named = argv[i + 1].split() if i + 1 < len(argv) else []
+        i += 2
+        continue
+    if argv[i].startswith("--suites="):
+        named = argv[i].split("=", 1)[1].split()
+        i += 1
+        continue
     positional.append(argv[i])
     i += 1
-if scope not in ("release", "drives", "all"):
-    print(f"ci-verdict: --scope wants release|drives|all (got '{scope}')", file=sys.stderr)
+if scope not in ("release", "drives", "all", "suites"):
+    print(f"ci-verdict: --scope wants release|drives|all|suites (got '{scope}')", file=sys.stderr)
+    sys.exit(2)
+if (scope == "suites") != bool(named):
+    print("ci-verdict: --scope suites judges the suites --suites names, and --suites goes with --scope suites alone", file=sys.stderr)
     sys.exit(2)
 results_dir = positional[0] if positional else "results"
 
@@ -64,8 +76,8 @@ runners = {os.path.basename(os.path.dirname(p)): p for p in glob.glob("scripts/*
 estate = sorted(runners)
 declared = {d: class_of(runners[d]) for d in estate}
 unclassed = [d for d in estate if declared[d] == "undeclared"]
-in_scope = SCOPES[scope]
-expected = sorted(d for d in estate if declared[d] in in_scope)
+in_scope = SCOPES.get(scope, set())
+expected = sorted(set(named)) if scope == "suites" else sorted(d for d in estate if declared[d] in in_scope)
 deferred = {}
 if scope in OTHER:
     deferred[OTHER[scope]] = sorted(d for d in estate if declared[d] in SCOPES[OTHER[scope]])
@@ -100,7 +112,7 @@ for tsv in sorted(glob.glob(os.path.join(results_dir, "**", "notes.tsv"), recurs
 
 missing = [d for d in expected if d not in rows]
 unknown = sorted(d for d in rows if d not in estate)
-misplanned = sorted(d for d in rows if d in estate and declared[d] not in in_scope)
+misplanned = sorted(d for d in rows if d in estate and (d not in expected if scope == "suites" else declared[d] not in in_scope))
 passed, failed, flakes = [], [], []
 for dom, r in sorted(rows.items()):
     final_rc = r["rc"] if r["retryRc"] is None else r["retryRc"]
@@ -147,7 +159,7 @@ with open("ci-verdict.json", "w") as f:
     json.dump(verdict, f, indent=2)
 
 summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
-title = {"release": "Gate verdict (release scope)", "drives": "Drives verdict", "all": "Gate verdict"}[scope]
+title = {"release": "Gate verdict (release scope)", "drives": "Drives verdict", "all": "Gate verdict", "suites": "Gate verdict (the named suites)"}[scope]
 lines = []
 lines.append(f"# {title} — " + ("✅ ALL GREEN" if ok else "❌ RED"))
 lines.append("")

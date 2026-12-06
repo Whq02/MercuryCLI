@@ -73,7 +73,7 @@ export function distProvenanceLine(p: DistProvenance): string {
   }
 }
 
-const NOT_A_BUILD_INPUT = /^(docs\/|design-system\/|scripts\/(?!vendor\/)|field\/|\.claude\/|\.mercury\/|\.github\/|[^/]+\.md$|(?:.+\/)?\.gitignore$)/
+const NOT_A_BUILD_INPUT = /^(docs\/|design-system\/|scripts\/(?!vendor\/|build\/bundleEntries\.ts$)|field\/|\.claude\/|\.mercury\/|\.github\/|[^/]+\.md$|(?:.+\/)?\.gitignore$)/
 
 export function distBuildInputs(root: string): { stale: boolean; line: string } {
   const p = distProvenance(root)

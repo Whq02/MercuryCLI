@@ -1,3 +1,2 @@
 prove-current-work.ts
 prove-delivery-artifact.ts
-prove-parity.ts

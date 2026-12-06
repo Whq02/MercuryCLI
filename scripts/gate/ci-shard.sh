@@ -10,6 +10,7 @@ shift 2
 CLASS=all
 WITHOUT_CLASS=
 ONLY_CLASS=
+NAMED=
 PLAN_ONLY=0
 PLAN_TABLE=0
 while [ $# -gt 0 ]; do
@@ -20,9 +21,11 @@ while [ $# -gt 0 ]; do
     (--without-class=*) WITHOUT_CLASS=${1#--without-class=}; shift ;;
     (--only-class) ONLY_CLASS=${2:?--only-class wants pure|cpu|pty|exclusive}; shift 2 ;;
     (--only-class=*) ONLY_CLASS=${1#--only-class=}; shift ;;
+    (--suites) NAMED=${2?--suites wants the suite names, space-separated}; shift 2 ;;
+    (--suites=*) NAMED=${1#--suites=}; shift ;;
     (--plan-only) PLAN_ONLY=1; shift ;;
     (--plan-table) PLAN_ONLY=1; PLAN_TABLE=1; shift ;;
-    (*) echo "ci-shard: unknown argument '$1' (usage: ci-shard.sh <idx|darwin> <total> [--class release|drives|all] [--without-class <suite class>|--only-class <suite class>] [--plan-only|--plan-table])" >&2; exit 2 ;;
+    (*) echo "ci-shard: unknown argument '$1' (usage: ci-shard.sh <idx|darwin> <total> [--class release|drives|all] [--without-class <suite class>|--only-class <suite class>] [--suites '<suite …>'] [--plan-only|--plan-table])" >&2; exit 2 ;;
   esac
 done
 case "$CLASS" in (release | drives | all) ;; (*) echo "ci-shard: --class wants release|drives|all (got '$CLASS')" >&2; exit 2 ;; esac
@@ -95,13 +98,14 @@ budget_note_of() {
   fi
 }
 
-PLAN_OUT=$("$py" - "$IDX" "$TOTAL" "$SUITES_DIR" "$SEED_FILE" "$CLASS" "$WITHOUT_CLASS" "$ONLY_CLASS" <<'PYEOF'
+PLAN_OUT=$("$py" - "$IDX" "$TOTAL" "$SUITES_DIR" "$SEED_FILE" "$CLASS" "$WITHOUT_CLASS" "$ONLY_CLASS" "$NAMED" <<'PYEOF'
 import glob, os, re, sys
 sys.stdout.reconfigure(newline="")
 
 idx, total = sys.argv[1], int(sys.argv[2])
 suites_dir, seed_file, wanted = sys.argv[3], sys.argv[4], sys.argv[5]
 without, only = sys.argv[6], sys.argv[7]
+named = sys.argv[8].split()
 
 CLASSES = {
     "release": {"pure", "cpu", "exclusive"},
@@ -133,6 +137,16 @@ if wanted != "all":
         if classes[d] == "undeclared":
             print(f"ci-shard: UNCLASSED suite {d} falls outside every plan — declare '# gate-class: pure|cpu|pty|exclusive' in {runners[d]}", file=sys.stderr)
 planned = [d for d in suites if classes[d] in CLASSES and classes[d] != without and (only == "" or classes[d] == only)]
+if named:
+    absent = sorted(set(named) - set(suites))
+    outside = sorted(d for d in set(named) & set(suites) if d not in planned)
+    if absent:
+        print(f"ci-shard: --suites names {' '.join(absent)}, which no {suites_dir}/<suite>/run-all.sh holds", file=sys.stderr)
+    if outside:
+        print(f"ci-shard: --suites names {' '.join(outside)}, outside the {wanted} plan (class {', '.join(classes[d] for d in outside)})", file=sys.stderr)
+    if absent or outside:
+        sys.exit(2)
+    planned = [d for d in planned if d in named]
 
 if idx == "darwin":
     for dom in planned:
