@@ -26,7 +26,7 @@ const bash = (marker: string, description: string): ScriptedTurn => ({ kind: 'to
 
 function walked(run: ArenaRun, check: Check, tag: string, steps: string): void {
   const unfired = run.outcome.report?.unfired ?? []
-  check(`${tag}: the capture completed and every step of the walk fired (${steps})`, run.outcome.complete && unfired.length === 0, `${run.outcome.reason ?? ''} · unfired: ${unfired.join('; ')} · ${run.driverOut.slice(-300)}`)
+  check(`${tag}: the capture ran to its deadline and every step of the walk fired (${steps})`, run.outcome.complete && unfired.length === 0, `${run.outcome.reason ?? ''} · unfired: ${unfired.join('; ')} · ${run.driverOut.slice(-300)}`)
 }
 
 function typedInOrder(run: ArenaRun, check: Check, tag: string, rows: string[], want: string, glued: string, answered: string[]): void {
@@ -56,7 +56,6 @@ async function oneCard(check: Check): Promise<void> {
       { awaitText: ANSWER, text: '', afterPrevMs: 800 },
     ],
     seconds: 36,
-    endText: ANSWER,
     keep: true,
   })
   try {
@@ -95,7 +94,6 @@ async function twoCards(check: Check): Promise<void> {
       { awaitText: ANSWER, text: '', afterPrevMs: 800 },
     ],
     seconds: 48,
-    endText: ANSWER,
     keep: true,
   })
   try {

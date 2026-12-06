@@ -71,7 +71,6 @@ const run = await runArtifactArena({
     { awaitText: 'type to search by name or id', text: '' },
   ],
   seconds: 50,
-  endText: 'type to search by name or id',
   cols: COLS,
   rows: ROWS,
   keep: true,

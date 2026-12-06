@@ -23,7 +23,7 @@ if (bundle) {
     { awaitText: '❯ /llmhost', text: '\r' },
     { awaitText: ['MODELS · attach a key to see stock and prices', 'GLM-5.3-Flash', 'pgup/pgdn'], text: '\x1b[6~' },
     { awaitText: ['MY COMPUTERS', 'MORE ·'], text: '' },
-  ], seconds: 14, endText: 'MY COMPUTERS', cols: 120, rows: 44, keep: true })
+  ], seconds: 14, cols: 120, rows: 44, keep: true })
   try {
     const steps = arena.sendLog.filter(row => row.step !== undefined)
     if (frames) {

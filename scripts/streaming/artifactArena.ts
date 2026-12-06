@@ -102,7 +102,7 @@ interface DriverReport {
   sends: number
   unfired: string[]
   skipped: string[]
-  ended: 'deadline' | 'eof' | 'read-error' | 'end-text'
+  ended: 'deadline' | 'eof' | 'read-error'
   elapsed_ms: number
 }
 
@@ -136,7 +136,6 @@ export interface ArenaOpts {
   extraEnv?: Record<string, string>
   anchor?: { needle: string; atMs: number } | null
   passBootFace?: boolean
-  endText?: string
 }
 
 export function requireDist(): void {
@@ -196,7 +195,6 @@ export async function runArtifactArena(opts: ArenaOpts): Promise<ArenaRun> {
     sendArgs.push('--send-file', walkFile)
   }
   for (const r of opts.resizes ?? []) sendArgs.push('--resize', r)
-  if (opts.endText !== undefined) sendArgs.push('--end-text', opts.endText)
 
   const child = spawn(
     ptyDriverPython('the artifact arena'),
@@ -340,7 +338,7 @@ export function driverOutcome(input: {
           sends: typeof rec.sends === 'number' ? rec.sends : 0,
           unfired: rec.unfired as string[],
           skipped: Array.isArray(rec.skipped) ? (rec.skipped as string[]) : [],
-          ended: rec.ended === 'eof' || rec.ended === 'read-error' || rec.ended === 'end-text' ? rec.ended : 'deadline',
+          ended: rec.ended === 'eof' || rec.ended === 'read-error' ? rec.ended : 'deadline',
           elapsed_ms: typeof rec.elapsed_ms === 'number' ? rec.elapsed_ms : input.elapsedMs,
         }
         break
@@ -352,7 +350,7 @@ export function driverOutcome(input: {
   else if (input.signal !== null) reason = `the driver died by ${input.signal} after ${input.elapsedMs} ms`
   else if (input.exitCode !== 0) reason = `the driver exited ${input.exitCode} after ${input.elapsedMs} ms: ${input.driverOut.trim().slice(-300)}`
   else if (report === null) reason = `the driver exited 0 but wrote no closing report: ${input.driverOut.trim().slice(-300)}`
-  else if (report.ended === 'eof' || report.ended === 'read-error') reason = `the capture ended by ${report.ended} at ${report.elapsed_ms} ms, before the authored deadline (the child left the pty early)`
+  else if (report.ended !== 'deadline') reason = `the capture ended by ${report.ended} at ${report.elapsed_ms} ms, before the authored deadline (the child left the pty early)`
   return {
     exitCode: input.exitCode,
     signal: input.signal,

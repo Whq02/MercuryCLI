@@ -55,7 +55,6 @@ section('provision — the card for the one-time browser download names the buil
     sends: ['after:Type a prompt:300:hello', 'after:hello:400:\\r', `after:${CARD_UP}:1500:${ESC}`],
     anchor: { needle: CARD_UP, atMs: 9000 },
     seconds: 26,
-    endText: 'Understood, nothing was downloaded.',
     keep: true,
   })
   const escs = escSends(run)
@@ -98,7 +97,6 @@ section('first visit — the origin card says what a yes covers: the origin for 
     sends: ['after:Type a prompt:300:hello', 'after:hello:400:\\r', `after:${CARD_UP}:1500:${ESC}`],
     anchor: { needle: CARD_UP, atMs: 9000 },
     seconds: 26,
-    endText: 'Understood, the page was not opened.',
     keep: true,
   })
   const escs = escSends(run)
@@ -140,7 +138,6 @@ section('attach — the card names the endpoint, says what Mercury will see, and
     sends: ['after:Type a prompt:300:hello', 'after:hello:400:\\r', `after:${CARD_UP}:1500:${ESC}`],
     anchor: { needle: CARD_UP, atMs: 9000 },
     seconds: 26,
-    endText: 'Understood, nothing was attached.',
     keep: true,
   })
   const escs = escSends(run)

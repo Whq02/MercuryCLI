@@ -54,7 +54,6 @@ const run = await runArtifactArena({
   ],
   anchor: null,
   seconds: 40,
-  endText: CLOSING,
   keep: true,
 })
 try {

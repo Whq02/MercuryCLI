@@ -110,7 +110,7 @@ let said = ''
 await new Promise<void>(done => {
   const child = spawn(
     driver.python,
-    [join(ROOT, 'scripts', 'streaming', 'ptydrive.py'), '--cols', String(COLS), '--rows', String(ROWS), '--seconds', String(Math.ceil(vshotBudgetMs(75_000) / 1000)), '--end-text', 'Unknown command: /paraphrase', '--out', log, ...sends.flatMap(send => ['--send', send]), '--', nodeBin, dist, '--model', 'claude-opus-4-8'],
+    [join(ROOT, 'scripts', 'streaming', 'ptydrive.py'), '--cols', String(COLS), '--rows', String(ROWS), '--seconds', String(Math.ceil(vshotBudgetMs(75_000) / 1000)), '--out', log, ...sends.flatMap(send => ['--send', send]), '--', nodeBin, dist, '--model', 'claude-opus-4-8'],
     { cwd, env },
   )
   child.stdout.on('data', chunk => (said += chunk))

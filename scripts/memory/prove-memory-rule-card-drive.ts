@@ -73,7 +73,6 @@ for (const scene of [
     turns,
     sends: ['after:Type a prompt:300:' + PROMPT, `after:${PROMPT}:400:\\r`, `after:~No, keep the rule:1500:${scene.key}`],
     seconds: 30,
-    endText: 'Done.',
     keep: true,
   })
   const answer = run.sendLog.find(s => Buffer.from((s as { b64?: string }).b64 ?? '', 'base64').toString('latin1') === scene.key)

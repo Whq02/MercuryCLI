@@ -104,7 +104,6 @@ const outcome = await new Promise<{ exit: number | null; out: string }>(resolveR
       '--send', afterBootFace(900, '\\r'),
       '--send', 'after:Type a prompt:800:run the guard probe',
       '--send', 'after:run the guard probe:600:\\r',
-      '--end-text', 'guard-probe: done',
       '--', nodeBin, dist, '--sovereign', '--model', MODEL,
     ],
     { cwd, env },

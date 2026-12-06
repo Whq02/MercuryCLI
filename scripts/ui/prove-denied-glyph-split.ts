@@ -66,7 +66,7 @@ function capture(): Cell[][] | null {
   const cfg = scenario('denied-transcript', 80, 40)
   const gridPath = `/tmp/deny-split-${process.pid}.json`
   const cfgPath = `/tmp/deny-split-cfg-${process.pid}.json`
-  writeFileSync(cfgPath, JSON.stringify({ ...cfg, out: gridPath, endText: ['prod-rollout.ts', 'missing-manifest.ts', 'Error: ENOENT'] }))
+  writeFileSync(cfgPath, JSON.stringify({ ...cfg, out: gridPath }))
   const res = spawnSync('/usr/bin/python3', [join(import.meta.dir, 'vshot.py'), cfgPath], {
     encoding: 'utf8',
     timeout: vshotBudgetMs(120_000),

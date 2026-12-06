@@ -60,7 +60,6 @@ async function scene(answer: '1' | '2', closing: string): Promise<ArenaRun> {
     ],
     anchor: { needle: NEEDLE, atMs: 8000 },
     seconds: 26,
-    ...(answer === '1' ? { endText: closing } : {}),
     keep: true,
   })
 }

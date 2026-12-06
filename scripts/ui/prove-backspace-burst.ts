@@ -58,7 +58,7 @@ for (const c of chosen) {
   sends.push({ awaitText: 'WHEEL_C_35', text: marker, afterPrevMs: 3000, settleMs: 0 })
   sends.push({ awaitText: 'WHEEL_C_35', text: '\x7fZ', afterPrevMs: 1500, settleMs: 0 })
   sends.push({ awaitText: 'WHEEL_C_35', text: '', afterPrevMs: 1500, settleMs: 0 })
-  const run = await runArtifactArena({ turns: [], sends, seconds: c.paced ? 27 : 23, cols: 120, rows: 30, keep: true, distPath, endText: 'WHEEL_C_35' })
+  const run = await runArtifactArena({ turns: [], sends, seconds: c.paced ? 27 : 23, cols: 120, rows: 30, keep: true, distPath })
   try {
     const final = grabScreens(run, 120, 30, [-1])[0]!
     const before = run.sendLog.find(s => s.step === beforeDelete)?.screen?.slice(-10).join('\n') ?? ''

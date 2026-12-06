@@ -383,28 +383,12 @@ if isinstance(ready_texts, str):
     ready_texts = [ready_texts]
 ready_settle = _scaled(int(cfg.get("readySettleTicks", 2)))
 ready_at = None
-end_texts = cfg.get("endText")
-if isinstance(end_texts, str):
-    end_texts = [end_texts]
-end_at = None
 ready_seen_pre_sends = False
 last_output_tick = -1
 end_reason = "budget"
 ended_at_tick = 0
 stable_need = int(cfg.get("stableTicks", 0))
 stable_region = cfg.get("stableRegion")
-if end_texts is not None and not (end_texts and all(end_texts)):
-    sys.stderr.write(
-        "[vshot] END-TEXT-EMPTY: endText names no text, so it would end the capture at its last "
-        "send. Name the text the last send causes, never one already on the grid.\n")
-    sys.exit(9)
-if end_texts and (ready_texts or stable_need):
-    sys.stderr.write(
-        "[vshot] END-TEXT-ALONE: endText ends a capture that has no other end gate, and this "
-        "config also declares %s. Keep readyText where an unseen text must exit 3; otherwise "
-        "drop it and stableTicks and keep endText.\n"
-        % " and ".join(k for k, v in (("readyText", ready_texts), ("stableTicks", stable_need)) if v))
-    sys.exit(9)
 if cfg.get("liveSeat"):
     _whole_grid = [
         "send %d (%r)" % (i, str(s.get("awaitText") or s.get("awaitRaw") or s.get("data", ""))[:40])
@@ -656,12 +640,10 @@ else:
                 send_redraw_tick = -1
                 hold_repeat_tick = None
                 sent += 1
-        if (ready_texts or end_texts or stable_need) and sent >= len(sends) and resized >= len(resizes):
+        if (ready_texts or stable_need) and sent >= len(sends) and resized >= len(resizes):
             text = grid_text()
             if ready_texts and ready_at is None and all(s in text for s in ready_texts):
                 ready_at = tick
-            if end_texts and end_at is None and all(s in text for s in end_texts):
-                end_at = tick
             if stable_need and tick > last_stable_eval_tick:
                 last_stable_eval_tick = tick
                 sta_text = grid_text(stable_region)
@@ -674,9 +656,6 @@ else:
                 break
         elif ready_at is not None and tick >= ready_at + ready_settle:
             ended_at_tick, end_reason = tick, "ready"
-            break
-        elif end_at is not None and tick >= end_at + ready_settle:
-            ended_at_tick, end_reason = tick, "endText"
             break
     drain_hard_deadline = time.monotonic() + 2.0 * _scale
     quiet_deadline = time.monotonic() + 0.3 * _scale
@@ -703,7 +682,6 @@ else:
     payload = {"cols": cols, "rows": rows, "grid": grid,
                "cursor": snap_cursor(),
                "readyAt": ready_at,
-               "endTextAt": end_at,
                "endedAtTick": ended_at_tick,
                "endReason": end_reason,
                "lastOutputTick": last_output_tick,
