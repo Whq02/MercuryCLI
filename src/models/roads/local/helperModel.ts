@@ -73,7 +73,8 @@ function refreshHelperEngine(): Promise<void> {
     try {
       const { findLocalEngine } = await import('../../local-engine/engine.js')
       const { llamaCppInstallPlan } = await import('../../local-engine/install.js')
-      const plan = await llamaCppInstallPlan(await findLocalEngine({ ...(serveIo?.env !== undefined ? { env: serveIo.env } : {}), ...(serveIo?.home !== undefined ? { home: serveIo.home } : {}) }))
+      const home = serveIo?.home !== undefined ? { home: serveIo.home } : {}
+      const plan = await llamaCppInstallPlan(await findLocalEngine({ ...(serveIo?.env !== undefined ? { env: serveIo.env } : {}), ...home }), home)
       if (world === helperEngineWorld) helperEngine = plan === null ? { found: true } : { found: false, reason: plan.kind === 'fetch' ? HELPER_2B_NEEDS_LLAMACPP_REASON : `needs ${plan.needs}` }
     } catch (error) {
       passedOver(error)

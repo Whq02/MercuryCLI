@@ -22,8 +22,9 @@ function setupColumns(rowWidth: number): PickerColumns {
 }
 
 function setupChoiceOf(row: SetupRow): ModelChoice {
-  if (row.action === true) return { id: row.id, group: row.group, name: row.name, ctx: '', tag: row.tag, action: true, searchableAction: true, ...(row.enter !== '' ? { enter: row.enter } : {}) }
-  return { id: row.id, group: row.group, name: row.name, ctx: row.ctx, tag: row.tag, cells: { id: { text: row.size }, state: { text: row.state, ...(row.dim ? { tone: 'faint' as const } : {}) }, tail: { text: row.enter !== '' && !row.dim ? '↵ ' + row.enter : '' }, dim: row.dim }, ...(row.enter !== '' ? { enter: row.enter } : {}) }
+  const foundBy = row.foundBy !== undefined ? { foundBy: row.foundBy } : {}
+  if (row.action === true) return { id: row.id, group: row.group, name: row.name, ctx: '', tag: row.tag, action: true, searchableAction: true, ...(row.enter !== '' ? { enter: row.enter } : {}), ...foundBy }
+  return { id: row.id, group: row.group, name: row.name, ctx: row.ctx, tag: row.tag, cells: { id: { text: row.size }, state: { text: row.state, ...(row.dim ? { tone: 'faint' as const } : {}) }, tail: { text: row.enter !== '' && !row.dim ? '↵ ' + row.enter : '' }, dim: row.dim }, ...(row.enter !== '' ? { enter: row.enter } : {}), ...foundBy }
 }
 
 function setupHeadingOf(group: SetupGroup, read: SetupGroupRead | undefined): ProviderHeading {
@@ -41,12 +42,14 @@ export function SetupList({ io, width, rowBudget, onLegend, onLine, onPick, onCl
   const [reads, setReads] = useState<Partial<Record<SetupGroup, SetupGroupRead>>>({})
   const [machine, setMachine] = useState<SetupMachine | undefined>(undefined)
   const searchRef = useRef<{ timer?: NodeJS.Timeout; text: string }>({ text: '' })
+  const [opened, setOpened] = useState({ search: '', turn: 0 })
   const put = (group: SetupGroup, read: SetupGroupRead): void => setReads(prev => ({ ...prev, [group]: read }))
   const failed = (group: SetupGroup, error: unknown): void => put(group, { heading: { group, status: `could not be read: ${error instanceof Error ? error.message : String(error)}` }, rows: [] })
   useLoad(signal => {
     const seam = { ...io, signal }
     const read = (group: SetupGroup, run: () => Promise<SetupGroupRead>): void => {
-      void run().then(result => { if (!signal.aborted) put(group, result) }, error => { if (!signal.aborted) failed(group, error) })
+      const lands = (): boolean => !signal.aborted && (group !== 'hub' || searchRef.current.text === '')
+      void run().then(result => { if (lands()) put(group, result) }, error => { if (lands()) failed(group, error) })
     }
     read('running', () => readSetupRunning(seam))
     read('address', () => readSetupAddresses(seam))
@@ -61,12 +64,12 @@ export function SetupList({ io, width, rowBudget, onLegend, onLine, onPick, onCl
   }, [io, query])
   const onFilter = (text: string): void => {
     const search = searchRef.current
+    const asked = text.trim()
+    if (machine === undefined || asked === search.text) return
     if (search.timer !== undefined) stopTimeout(search.timer)
-    search.text = text.trim()
-    if (machine === undefined) return
+    search.text = asked
     const found = machine
     search.timer = startTimeout(() => {
-      const asked = search.text
       void (asked.length < 3 ? readSetupHub(found, io) : searchSetupHub(asked, found, io)).then(result => { if (searchRef.current.text === asked) put('hub', result) }, error => failed('hub', error))
     }, SEARCH_PAUSE_MS)
   }
@@ -76,12 +79,15 @@ export function SetupList({ io, width, rowBudget, onLegend, onLine, onPick, onCl
   const landing = rows.find(row => typeof current === 'string' && row.selects?.includes(current) === true)?.id ?? 'heading:' + groups[0]
   const select = (value: string): void => {
     const row = rows.find(known => known.id === value)
+    if (row?.act.kind === 'repo') { const search = row.act.repo; setOpened(prev => ({ search, turn: prev.turn + 1 })); return }
     if (row !== undefined) { onPick({ act: row.act, row }); return }
     if (value === 'ollama') onPick({ act: { kind: 'ollama' } })
     else if (value === 'address') onPick({ act: { kind: 'address' } })
   }
   return (
     <MercuryModelPicker
+      key={opened.turn}
+      initialFilter={opened.search}
       models={rows.map(setupChoiceOf)}
       headings={headings}
       onSelect={select}
