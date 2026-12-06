@@ -486,6 +486,9 @@ section('12 · a llama.cpp server started without --alias lists its model by the
   const { helperModelChoices } = await import('../../src/models/roads/local/helperModel.ts')
   const { localWindowSettingOf } = await import('../../src/models/roads/local/localWindow.ts')
   const { getGlobalConfig } = await import('../../src/platform/config/globalConfig.ts')
+  const { validateModel } = await import('../../src/models/roads/validateModel.ts')
+  const modelDoor = async (model: string): Promise<string> => (await validateModel(model)).error ?? '(accepted)'
+  const sameWords = (door: string, said: string): boolean => said.includes(door.charAt(0).toLowerCase() + door.slice(1))
   const turn = async (model: string): Promise<{ said: string; wire: string[] }> => {
     const from = heard.length
     const said: string[] = []
@@ -523,18 +526,29 @@ section('12 · a llama.cpp server started without --alias lists its model by the
   check('the Helper model row names the session\'s model by the file', helper?.label === 'Qwen3.5-2B-Q4_K_M (llama.cpp)', String(helper?.label))
   const unlisted = await turn('local/Nobody-Q4_K_M')
   check('a name no server lists, while these two answer: the refusal names what they list and tells nobody to start a server', unlisted.said.includes(`no local server lists this model (discovered: ${SHORT}, ${SHORT_POSIX}); /model re-probes on open.`) && !unlisted.said.includes('start Ollama') && unlisted.wire.length === 0, unlisted.said)
+  const unlistedDoor = await modelDoor('local/Nobody-Q4_K_M')
+  check('/model on that name says the same sentence as the turn: what the servers list, and no server to start', unlistedDoor === `No local server lists this model (discovered: ${SHORT}, ${SHORT_POSIX}); /model re-probes on open.` && sameWords(unlistedDoor, unlisted.said), `${unlistedDoor} · the turn: ${unlisted.said}`)
 
   await discover(`llamacpp=${win.root}`, `llamacpp=${twin.root}`)
   const twins = getLocalModelOptions().map(r => r.value)
   check('two paths ending in the same file: each keeps its full path, as 1.1.4 listed it, and the shared short name selects neither', JSON.stringify(twins) === JSON.stringify([`local/${WIN}`, `local/${TWIN}`]) && localRecordFor(SHORT) === undefined && localRecordFor(`local/${WIN}`)?.baseUrl === `${win.root}/v1` && localRecordFor(`local/${TWIN}`)?.baseUrl === `${twin.root}/v1`, JSON.stringify([twins, localRecordFor(SHORT)?.baseUrl]))
   const shared = await turn(SHORT)
   check('the shared short name is refused with both full paths named, and nothing is sent', shared.said.includes(`(discovered: local/${WIN}, local/${TWIN})`) && shared.wire.length === 0, shared.said)
+  const sharedDoor = await modelDoor(SHORT)
+  check('/model on the shared short name names both full paths, in the turn\'s words', sharedDoor.includes(`(discovered: local/${WIN}, local/${TWIN})`) && sameWords(sharedDoor, shared.said), `${sharedDoor} · the turn: ${shared.said}`)
 
   await discover(`llamacpp=${win.root}`, `vllm=${many.root}`)
   const crowded = await turn('local/Nobody-Q4_K_M')
   const refusedDispatch = await dispatchOf('local/Nobody-Q4_K_M')
   const bounded = `(discovered: ${SHORT}, ${Array.from({ length: 7 }, (_, at) => `local/many-0${at + 1}`).join(', ')} and 23 more)`
   check('with 31 models discovered the refusal names eight and counts the rest, in a turn and in a crewmate\'s dispatch alike', crowded.said.includes(bounded) && refusedDispatch.includes(bounded), `${crowded.said} · ${refusedDispatch}`)
+  const crowdedDoor = await modelDoor('local/Nobody-Q4_K_M')
+  check('/model names the same eight and counts the rest', crowdedDoor.includes(bounded) && sameWords(crowdedDoor, crowded.said), crowdedDoor)
+
+  await discover(`ollama=${deadRoot}`)
+  const silentDoor = await modelDoor('local/Nobody-Q4_K_M')
+  const silent = await turn('local/Nobody-Q4_K_M')
+  check('where no server answers, /model and the turn alike still say which servers to start', silentDoor.includes('start Ollama (:11434), LM Studio (:1234), vLLM (:8000) or llama.cpp-server (:8080)') && sameWords(silentDoor, silent.said), `${silentDoor} · the turn: ${silent.said}`)
   for (const s of [win.server, posix.server, twin.server, many.server]) s.close()
 }
 
