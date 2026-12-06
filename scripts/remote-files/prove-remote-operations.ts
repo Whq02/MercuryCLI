@@ -59,7 +59,7 @@ const FILES: Array<[string, Buffer]> = [
   ['many', Buffer.from(Array.from({ length: 5000 }, (_, index) => `line ${index + 1} ${'y'.repeat(index % 70)}`).join('\n') + '\n')],
 ]
 
-const SSHD_FILES = ['not-utf8', 'long-line', 'many']
+const SSHD_FILES = ['one-newline', 'not-utf8', 'long-line', 'many']
 
 async function reads(world: RemoteWorld): Promise<void> {
   const name = world.transport
