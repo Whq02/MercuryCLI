@@ -3,6 +3,7 @@ import { buildProviderSnapshot } from '../../../models/roads/modelRegistry.js'
 import { getEngineModel, getUserSpecifiedModelSetting } from '../../../models/catalogue/engineModel.js'
 import { computedDefault, mostRecentSignInFamily } from '../../../models/catalogue/computedDefault.js'
 import { signInStandIn } from '../../../models/sign-in/slot/reach.js'
+import { LOCAL_SETUP_WORDS } from '../../../models/roads/local/localAccounts.js'
 import { helperModelHealthChecks, unresolvedDefaultRow, type CheckSpec } from '../healthReport.js'
 import { passedOver } from '../../errors/passedOver.js'
 
@@ -61,6 +62,7 @@ const PROVIDER_AUTH_PRESENTATION: Record<string, { label: string; signIn: string
     label: 'Custom endpoint',
     signIn: 'Set MERCURY_COMPAT_BASE_URL (key optional — MERCURY_COMPAT_API_KEY)',
   },
+  local: { label: 'local', signIn: LOCAL_SETUP_WORDS },
 }
 
 function routedAuthFamily(): string {
@@ -159,7 +161,7 @@ function providerAuthChecks(): CheckSpec[] {
             return {
               status: 'warn' as const,
               evidence: `not signed in — ${account.label} (the session routes to ${routedFamily}; no turn can run until you sign in)`,
-              fix: `${meta.signIn} — no turn can run until you sign in.`,
+              fix: provider.id === 'local' ? `${meta.signIn}.` : `${meta.signIn} — no turn can run until you sign in.`,
             }
           }
           return {
