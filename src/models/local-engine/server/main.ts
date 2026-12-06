@@ -4,7 +4,7 @@ import { ENGINE_SERVED_BY, ENGINE_SPEAKER, LLAMACPP_RELEASE, engineVersionLine, 
 import { LlamaInstallError, installLlamaServer, llamaRuntimeBin, namedLlamaServer, resolveLlamaServer, type LlamaServerVersion } from './llama.js'
 import { ENGINE_CHECKPOINTS, engineGgufOf, type EngineGpu } from './models.js'
 import { GgufPullError, pullGguf } from './pull.js'
-import { ServeRefusal, parseServeArgs, runServe } from './serve.js'
+import { ENGINE_LINE_NEEDS, ServeRefusal, parseServeArgs, runServe } from './serve.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
 type EngineServerIo = {
@@ -28,7 +28,7 @@ export async function readLlamaFacts(io: EngineServerIo = {}): Promise<EngineLla
   const home = io.home ?? homedir()
   const runtime = llamaRuntimeBin(home)
   if (io.llamaServer !== undefined) return { ...(await namedLlamaServer(io.llamaServer, env)), runtime, release: LLAMACPP_RELEASE }
-  const resolved = await resolveLlamaServer({ env, home, ...(io.platform !== undefined ? { platform: io.platform } : {}) })
+  const resolved = await resolveLlamaServer({ env, home, needs: ENGINE_LINE_NEEDS, ...(io.platform !== undefined ? { platform: io.platform } : {}) })
   return { ...resolved, runtime, release: LLAMACPP_RELEASE }
 }
 

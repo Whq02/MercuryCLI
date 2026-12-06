@@ -158,6 +158,10 @@ unpacks it into `~/.local/share/mercury-host/runtime/llama.cpp/build/bin`.
 On other machines the row says the engine needs a `llama-server` in that
 folder or on `PATH`. An older build is refused with
 `<path> is build <N>; Mercury's engine needs llama.cpp b11829 or newer`.
+A build that does not state a release number (one built from a source archive
+or a shallow clone says build 0, 1 or 2) is taken when its `--help` lists
+every flag the engine passes, and is otherwise refused with
+`<path> does not take <flag>, which Mercury's engine passes`.
 
 A pull downloads the GGUF with HTTP `Range` resume and verifies its pinned
 SHA-256 digest. The engine translates the `reasoning_effort` and

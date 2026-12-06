@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { closeSync, constants, copyFileSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
-import { ENGINE_USER_AGENT, LLAMACPP_RELEASE, LLAMACPP_RUNTIME_BIN, executable, llamaReleaseAsset, llamaReleaseFiles, type GraphicsDrivers, type LlamaReleaseAsset, type LlamaReleaseFile } from './identity.js'
+import { ENGINE_USER_AGENT, LLAMACPP_BUILD_FLOOR, LLAMACPP_RUNTIME_BIN, executable, llamaReleaseAsset, llamaReleaseFiles, llamaStanding, type GraphicsDrivers, type LlamaReleaseAsset, type LlamaReleaseFile } from './identity.js'
 import { GIB, type EngineGpu } from './models.js'
 import { readGraphicsDrivers } from '../../local-server/acceleratorTruth.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
@@ -36,28 +36,54 @@ function llamaServerCandidates(io: LlamaIo = {}): string[] {
   return [...new Set(dirs.map(dir => join(dir, name)))]
 }
 
-const LLAMACPP_BUILD_FLOOR = 11829
-const LLAMACPP_FLOOR_COMMIT = '184f6536024668e8908ab8c86033d56708e62b40'
-
 type LlamaResolution = { found: true; binary: string; pinned: boolean; gpu?: EngineGpu } & LlamaServerVersion | { found: false; refused?: string }
+export type LlamaNeed = { flag: string; word?: string }
 
-export async function resolveLlamaServer(io: LlamaIo = {}): Promise<LlamaResolution> {
+function llamaLacks(help: string, needs: readonly LlamaNeed[]): string[] {
+  const lines = help.split(/\r?\n/)
+  const names = (line: string, flag: string): boolean => new RegExp(`(^|[\\s,])${flag}([\\s,=]|$)`).test(line)
+  return needs.flatMap(need => {
+    const at = lines.findIndex(line => names(line, need.flag))
+    if (at < 0) return [need.flag]
+    if (need.word === undefined) return []
+    const end = lines.findIndex((line, index) => index > at && /^\s*-/.test(line))
+    return new RegExp(`\\b${need.word}\\b`).test(lines.slice(at, end < 0 ? undefined : end).join(' ')) ? [] : [`${need.flag} ${need.word}`]
+  })
+}
+
+function runLlamaServer(binary: string, args: readonly string[], env: NodeJS.ProcessEnv): Promise<{ said: string; failed?: string }> {
+  return new Promise(resolve => {
+    try {
+      execFile(binary, [...args], { encoding: 'utf8', timeout: 15_000, maxBuffer: 1 << 22, windowsHide: true, env }, (error, stdout, stderr) => resolve({ said: `${String(stdout)}\n${String(stderr)}`, ...(error !== null ? { failed: (String(stderr).trim() || error.message).split('\n')[0]! } : {}) }))
+    } catch (error) {
+      resolve({ said: '', failed: error instanceof Error ? error.message : String(error) })
+    }
+  })
+}
+
+export async function resolveLlamaServer(io: LlamaIo & { needs: readonly LlamaNeed[] }): Promise<LlamaResolution> {
   const exists = io.exists ?? executable
   const env = io.env ?? hostEnv()
   const runtime = llamaRuntimeBin(io.home ?? homedir())
   const refusals: string[] = []
+  let old = false
   for (const binary of llamaServerCandidates(io).filter(exists)) {
     const version = await readLlamaServerVersion(binary, env)
-    const build = Number(version.build)
-    const atPin = version.commit !== undefined && LLAMACPP_RELEASE.commit.startsWith(version.commit)
-    const atFloor = (Number.isInteger(build) && build >= LLAMACPP_BUILD_FLOOR) || (version.commit !== undefined && LLAMACPP_FLOOR_COMMIT.startsWith(version.commit))
-    if (atPin || atFloor) {
+    const standing = llamaStanding(version)
+    const help = standing === 'not-stated' ? await runLlamaServer(binary, ['--help'], env) : undefined
+    const lacks = help === undefined ? [] : llamaLacks(help.said, io.needs)
+    if (standing !== 'old' && lacks.length === 0) {
       const gpu = await readLlamaGpu(binary, env)
-      return { found: true, binary, pinned: binary.startsWith(runtime) && atPin, ...version, ...(gpu !== undefined ? { gpu } : {}) }
+      return { found: true, binary, pinned: binary.startsWith(runtime) && standing === 'pin', ...version, ...(gpu !== undefined ? { gpu } : {}) }
     }
-    refusals.push(`${binary} is ${version.build !== undefined && version.build !== '1' ? `build ${version.build}` : version.commit !== undefined ? `commit ${version.commit}` : 'an unknown build'}`)
+    old ||= standing === 'old'
+    refusals.push(standing === 'old' ? `${binary} is build ${version.build}` : help!.failed !== undefined && lacks.length === io.needs.length ? `${binary} does not start on this machine (${help!.failed})` : `${binary} does not take ${lacks.join(', ')}, which Mercury's engine passes`)
   }
-  return { found: false, ...(refusals.length > 0 ? { refused: `${refusals.join('; ')}; Mercury's engine needs llama.cpp b${LLAMACPP_BUILD_FLOOR} or newer` } : {}) }
+  return { found: false, ...(refusals.length > 0 ? { refused: `${refusals.join('; ')}${old ? `; Mercury's engine needs llama.cpp b${LLAMACPP_BUILD_FLOOR} or newer` : ''}` } : {}) }
+}
+
+export function llamaNoBuildWords(platform: NodeJS.Platform, arch: string): string {
+  return `llama.cpp publishes no build that Mercury installs on ${platform} ${arch}; put a llama-server on PATH (build ${LLAMACPP_BUILD_FLOOR} or newer)`
 }
 
 export async function namedLlamaServer(binary: string, env: NodeJS.ProcessEnv = hostEnv()): Promise<Extract<LlamaResolution, { found: true }>> {
@@ -263,7 +289,7 @@ export async function fetchLlamaRelease(asset: LlamaReleaseAsset, io: LlamaFetch
 export async function installLlamaServer(io: LlamaInstallIo = {}): Promise<LlamaServerFound> {
   const platform = io.platform ?? process.platform
   const asset = io.asset ?? (await pickLlamaReleaseAsset(io))
-  if (asset === undefined) throw new LlamaInstallError(`llama.cpp publishes no build that Mercury installs on ${platform} ${io.arch ?? process.arch}; put a llama-server on PATH (build ${LLAMACPP_BUILD_FLOOR} or newer)`)
+  if (asset === undefined) throw new LlamaInstallError(llamaNoBuildWords(platform, io.arch ?? process.arch))
   const say = io.onLine ?? (() => undefined)
   const env = io.env ?? hostEnv()
   const megabytes = (bytes: number): string => (bytes / 1e6).toFixed(1)

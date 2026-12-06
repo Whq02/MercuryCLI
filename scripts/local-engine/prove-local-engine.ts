@@ -158,20 +158,44 @@ section('the verbs in-process: --version, models --json; llama.cpp pinned in the
   const oldBin = join(old.root, 'old-bin')
   mkdirSync(oldBin, { recursive: true })
   writeFileSync(join(oldBin, 'llama-server'), '#!/bin/sh\necho "version: 0.5.0 (build 11146, commit abcdef0)" >&2\n', { mode: 0o755 })
-  const resolved = await serverLlama.resolveLlamaServer({ env: { ...old.env, PATH: `${oldBin}:/usr/bin:/bin` }, home: old.home, platform: 'darwin' })
+  const NEEDS = serverServe.ENGINE_LINE_NEEDS
+  const resolved = await serverLlama.resolveLlamaServer({ env: { ...old.env, PATH: `${oldBin}:/usr/bin:/bin` }, home: old.home, platform: 'darwin', needs: NEEDS })
   check('a llama-server on PATH older than b11829 is refused by name and build; the runtime folder is the pinned road', !resolved.found && resolved.refused === `${join(oldBin, 'llama-server')} is build 11146; Mercury's engine needs llama.cpp b11829 or newer`, JSON.stringify(resolved))
-  const onPath = await serverLlama.resolveLlamaServer({ env: { ...old.env, PATH: `${FAKE_BIN}:/usr/bin:/bin` }, home: old.home, platform: 'darwin' })
+  const onPath = await serverLlama.resolveLlamaServer({ env: { ...old.env, PATH: `${FAKE_BIN}:/usr/bin:/bin` }, home: old.home, platform: 'darwin', needs: NEEDS })
   check('a llama-server on PATH at b11829 or newer is accepted, marked unpinned', onPath.found && !onPath.pinned && onPath.build === pinnedBuild, JSON.stringify(onPath))
   const builtBin = join(old.root, 'built-bin')
   mkdirSync(builtBin, { recursive: true })
   for (const commit of ['184f6536024668e8908ab8c86033d56708e62b40', '184f65360']) {
     writeFileSync(join(builtBin, 'llama-server'), `#!/bin/sh\necho "version: 0.7.0-dev (build 1, commit ${commit})" >&2\n`, { mode: 0o755 })
-    const built = await serverLlama.resolveLlamaServer({ env: { ...old.env, PATH: `${builtBin}:/usr/bin:/bin` }, home: old.home, platform: 'darwin' })
+    const built = await serverLlama.resolveLlamaServer({ env: { ...old.env, PATH: `${builtBin}:/usr/bin:/bin` }, home: old.home, platform: 'darwin', needs: NEEDS })
     check(`a llama-server built from the floor's own commit, whose shallow clone counts build 1 (commit ${commit}), is accepted, marked unpinned`, built.found && !built.pinned && built.build === '1' && built.commit === commit, JSON.stringify(built))
   }
-  writeFileSync(join(builtBin, 'llama-server'), '#!/bin/sh\necho "version: 0.6.0-dev (build 1, commit abcdef0123)" >&2\n', { mode: 0o755 })
-  const elsewhere = await serverLlama.resolveLlamaServer({ env: { ...old.env, PATH: `${builtBin}:/usr/bin:/bin` }, home: old.home, platform: 'darwin' })
-  check('one built from any other commit with build 1 is refused by its commit', !elsewhere.found && elsewhere.refused === `${join(builtBin, 'llama-server')} is commit abcdef0123; Mercury's engine needs llama.cpp b11829 or newer`, JSON.stringify(elsewhere))
+  const help = spawnSync(process.execPath, [FAKE_LLAMA_SCRIPT, '--help'], { encoding: 'utf8', env: { ...process.env, ...fakeLlamaEnv(identity.LLAMACPP_RELEASE) } }).stdout
+  const built = async (version: string, helps: string = help): Promise<Awaited<ReturnType<typeof serverLlama.resolveLlamaServer>>> => {
+    writeFileSync(join(builtBin, 'help.txt'), helps)
+    writeFileSync(join(builtBin, 'llama-server'), `#!/bin/sh\ncase "$1" in\n  --version) echo "${version}" >&2 ;;\n  --help) cat "${join(builtBin, 'help.txt')}" ;;\nesac\n`, { mode: 0o755 })
+    return serverLlama.resolveLlamaServer({ env: { ...old.env, PATH: `${builtBin}:/usr/bin:/bin` }, home: old.home, platform: 'darwin', needs: NEEDS })
+  }
+  const builtAt = join(builtBin, 'llama-server')
+  check("the engine's own line is what a build must take: every flag llamaServerArgs passes on either seat, and the three words it passes them", JSON.stringify(NEEDS.map(need => need.flag + (need.word !== undefined ? ' ' + need.word : ''))) === JSON.stringify(['--model', '--alias', '--host', '--port', '--ctx-size', '--parallel', '--jinja', '--flash-attn on', '--cache-type-k', '--cache-type-v', '--device none', '--cache-ram', '--no-webui', '--n-gpu-layers all']), JSON.stringify(NEEDS))
+  const atPin = await built(`version: 1.1.1-dev (build 1, commit ${identity.LLAMACPP_RELEASE.commit.slice(0, 7)})`, '')
+  check("a shallow clone at the pin's own commit says build 1 and is taken by its commit, with no --help asked of it", atPin.found && !atPin.pinned && identity.llamaCppWords(atPin) === `llama.cpp ${identity.LLAMACPP_RELEASE.commit.slice(0, 7)}`, JSON.stringify(atPin))
+  const unstated = ['version: 1.1.1-dev (build 0, commit unknown)', 'version: 1.1.1-dev (build 1, commit abcdef0)', 'version: 1.1.1-dev (build 2, commit c37bd65)']
+  const taken = []
+  for (const version of unstated) taken.push(await built(version))
+  check("a build that cannot say its number (a source archive: build 0; a shallow clone off the pin: build 1; a local commit on one, the owner's patched build: build 2) is never compared with the floor: its --help holds the engine's line, so it is taken, unpinned, and named by its commit with 'build not stated'", taken.every(row => row.found && !row.pinned) && JSON.stringify(taken.map(row => identity.llamaCppWords(row))) === JSON.stringify(['llama.cpp (build not stated)', 'llama.cpp abcdef0 (build not stated)', 'llama.cpp c37bd65 (build not stated)']), JSON.stringify(taken))
+  const lacking = []
+  for (const version of unstated) lacking.push(await built(version, help.split('\n').filter(line => !line.includes('--cache-ram')).join('\n')))
+  const wordless = await built(unstated[2]!, help.replace("or 'all' ", ''))
+  check('the same three with a --help that lacks one flag of the line are refused with the flag named, and one whose --n-gpu-layers does not take the word all with the word named; none is told a build number it never claimed', lacking.every(row => !row.found && row.refused === `${builtAt} does not take --cache-ram, which Mercury's engine passes`) && !wordless.found && wordless.refused === `${builtAt} does not take --n-gpu-layers all, which Mercury's engine passes`, JSON.stringify([...lacking, wordless]))
+  const stated = await built('version: 0.6.0-dev (build 11000, commit abcdef0)')
+  check('a build that states a release number under the floor is refused as before, by its build', !stated.found && stated.refused === `${builtAt} is build 11000; Mercury's engine needs llama.cpp b11829 or newer`, JSON.stringify(stated))
+  writeFileSync(builtAt, "#!/bin/sh\necho \"$0: /lib/x86_64-linux-gnu/libc.so.6: version 'GLIBC_2.38' not found\" >&2\nexit 1\n", { mode: 0o755 })
+  const unstartable = await serverLlama.resolveLlamaServer({ env: { ...old.env, PATH: `${builtBin}:/usr/bin:/bin` }, home: old.home, platform: 'darwin', needs: NEEDS })
+  check('a llama-server that does not start on this machine is refused with what the loader said, not as an old build', !unstartable.found && unstartable.refused === `${builtAt} does not start on this machine (${builtAt}: /lib/x86_64-linux-gnu/libc.so.6: version 'GLIBC_2.38' not found)`, JSON.stringify(unstartable))
+  const noLlama = { ...old.env, PATH: '/usr/bin:/bin' }
+  const hintOf = async (platform: NodeJS.Platform): Promise<string> => serverServe.runServe(serverServe.parseServeArgs([QWEN_2B.repo]), { env: noLlama, home: old.home, platform }).then(() => '', error => (error as Error).message)
+  check("with no llama-server anywhere the hint is true for the platform: '/model installs it' where Mercury has a build to install, and where llama.cpp publishes none for the platform, that and where to put one", (await hintOf('darwin')) === `${SPEAKER}: llama.cpp is not installed on this machine; /model installs it` && (await hintOf('freebsd')) === `${SPEAKER}: llama.cpp is not installed on this machine; llama.cpp publishes no build that Mercury installs on freebsd ${process.arch}; put a llama-server on PATH (build 11829 or newer)`, JSON.stringify([await hintOf('darwin'), await hintOf('freebsd')]))
 }
 
 section('the admission and the refusal lines, read by refusal.ts')

@@ -8,7 +8,7 @@ import { ggufOnDisk, ggufPaths, hfCacheRoot } from '../hfCache.js'
 import { getProcessStartTokenAsync } from '../../../daemon/control/ownerWatch.js'
 import { subprocessEnv } from '../../../platform/processes/subprocessEnv.js'
 import { ENGINE_CHILD_PREFIX, ENGINE_FLAG, ENGINE_OWNER, ENGINE_SERVED_BY, ENGINE_SPEAKER, ENGINE_VERSION, cpuModelWords, engineChildPidFile, llamaCppWords } from './identity.js'
-import { namedLlamaServer, resolveLlamaServer, type LlamaServerVersion } from './llama.js'
+import { llamaNoBuildWords, namedLlamaServer, pickLlamaReleaseAsset, resolveLlamaServer, type LlamaNeed, type LlamaServerVersion } from './llama.js'
 import { ENGINE_ADMISSION_SHARE, ENGINE_BACKEND_WORDS, ENGINE_CHECKPOINTS, GIB, engineCheckpointOf, engineDrafterOf, placeEngine, type EngineBackend, type EngineCheckpoint, type EngineDraft, type EngineGpu, type EngineKv, type EnginePlacement, type EngineSeat } from './models.js'
 import { askLlamaProjection, keepLlamaProjection, llamaProjectionKey, llamaProjectionNeeds, llamaProjectionRefuses, llamaProjectionsFile, readLlamaProjections, type LlamaProjection } from './projection.js'
 import { pollUntil } from '../../../platform/async/deadline.js'
@@ -155,6 +155,9 @@ export function llamaServerArgs(serve: LlamaServe): string[] {
     '--no-webui',
   ]
 }
+
+const ENGINE_LINE_WORDS: Readonly<Record<string, string>> = { '--flash-attn': 'on', '--n-gpu-layers': 'all', '--device': 'none' }
+export const ENGINE_LINE_NEEDS: readonly LlamaNeed[] = [...new Set((['cpu', 'metal'] as const).flatMap(backend => llamaServerArgs({ model: '', name: '', window: 0, port: 0, promptCacheGib: 0, backend, kv: 'f16' }).filter(arg => arg.startsWith('--'))))].map(flag => ({ flag, ...(ENGINE_LINE_WORDS[flag] !== undefined ? { word: ENGINE_LINE_WORDS[flag]! } : {}) }))
 
 type EngineLine = { name: string; window: number; promptCacheGib: number }
 type EngineVerdictIo = { root: string; configHome: string; llama: { binary: string; build?: string; commit?: string }; deviceBytes: number }
@@ -372,8 +375,8 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
   if (point === undefined) throw refusal(`no backend for ${args.repo} on Mercury's engine; it serves ${ENGINE_CHECKPOINTS.map(row => row.repo).join(', ')}`)
   const root = hfCacheRoot(env, io.home)
   if (!ggufOnDisk(root, point.gguf).complete) throw refusal(`${point.repo} is not in the Hugging Face cache; the engine does not download: run mercury ${ENGINE_FLAG} pull ${point.repo} first`)
-  const resolved = io.llamaServer !== undefined ? await namedLlamaServer(io.llamaServer, env) : await resolveLlamaServer({ env, platform, ...(io.home !== undefined ? { home: io.home } : {}) })
-  if (!resolved.found) throw refusal(resolved.refused ?? 'llama.cpp is not installed on this machine; /model installs it')
+  const resolved = io.llamaServer !== undefined ? await namedLlamaServer(io.llamaServer, env) : await resolveLlamaServer({ env, platform, needs: ENGINE_LINE_NEEDS, ...(io.home !== undefined ? { home: io.home } : {}) })
+  if (!resolved.found) throw refusal(resolved.refused ?? `llama.cpp is not installed on this machine; ${(await pickLlamaReleaseAsset({ platform })) !== undefined ? '/model installs it' : llamaNoBuildWords(platform, process.arch)}`)
   const llamaBinary = resolved.binary
   const gpu = args.backend === 'cpu' ? undefined : resolved.gpu
   const build = Number(resolved.build)

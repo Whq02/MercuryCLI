@@ -53,7 +53,7 @@ try {
   const release = compareGgufWithEngine([qwen4], 12977)
   check('b12969, where llama.cpp added Qwen 4 (#33626), and v1.1.1 (b12977) know the file, each named by its build: ' + release.words, compareGgufWithEngine([qwen4], 12969).state === 'known' && release.state === 'known' && release.firstBuild === 12969 && release.words === 'header read · architecture qwen4exp · 1 tensors in 1 families, all known to llama.cpp b12977')
   check('a pre-tokenizer no build Mercury has read knows is refused for a build it has read and not judged for a newer one', compareGgufWithEngine([bpeHeader('qwen2', 'mystery-pre')], 12900).state === 'unknown' && compareGgufWithEngine([bpeHeader('qwen2', 'mystery-pre')], 99999).state === 'unchecked')
-  check('a llama-server that does not say its build (a shallow source build says build 1) is not judged', compareGgufWithEngine([qwen4], 1).state === 'unchecked')
+  check('a llama-server that does not say its build (a source archive says build 0, a shallow clone 1, a local commit on one 2) is not judged, and is never told a release is newer than it; one that states a release\'s number under the file\'s first build is', [0, 1, 2, 999].every(build => compareGgufWithEngine([qwen4], build).words === 'not checked: this llama-server does not say its build') && compareGgufWithEngine([qwen4], 11_000).state === 'unknown', JSON.stringify([0, 1, 2, 999, 11_000].map(build => compareGgufWithEngine([qwen4], build).words)))
 
   const fixtures = JSON.parse(readFileSync(join(import.meta.dir, 'fixtures/gguf-headers.json'), 'utf8')) as { headers: Record<string, { repo: string; architecture: string; tensors: string[]; shards: number }> }
   for (const [name, fixture] of Object.entries(fixtures.headers)) {

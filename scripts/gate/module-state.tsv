@@ -2066,6 +2066,8 @@ src/models/local-engine/server/models.ts	QWEN_4B_GGUF	process	module	load-time d
 src/models/local-engine/server/projection.ts	LLAMA_PROJECTION_ARGS	process	module	load-time data; no local writer
 src/models/local-engine/server/projection.ts	PROJECTION_FIELDS	process	module	load-time data; no local writer
 src/models/local-engine/server/serve.ts	ENGINE_EFFORTS	process	module	load-time data; no local writer
+src/models/local-engine/server/serve.ts	ENGINE_LINE_NEEDS	process	module	load-time data: the flags and value words of the engine own llama-server line, read once from llamaServerArgs; no local writer
+src/models/local-engine/server/serve.ts	ENGINE_LINE_WORDS	process	module	load-time data; no local writer
 src/models/local-server/localServerApply.ts	APP_OPEN_ARGV	process	module	Load-time list with no local writer
 src/models/local-server/localServerApply.ts	APP_QUIT_ARGV	process	module	Load-time list with no local writer
 src/models/local-server/localServerApply.ts	PLIST_ESCAPES	process	module	Load-time table with no local writer

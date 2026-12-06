@@ -146,6 +146,31 @@ async function serve(): Promise<void> {
 if (!import.meta.main) {
 } else if (args[0] === '--version') {
   process.stderr.write(`${fakeLlamaVersionLine(played())}\nbuilt with fake for the proofs\n`)
+} else if (args[0] === '--help') {
+  const without = (env.FAKE_LLAMA_HELP_WITHOUT ?? '').split(',')
+  process.stdout.write(
+    [
+      '-m,    --model FNAME                    model path to load',
+      '-a,    --alias STRING                   set model name aliases',
+      '--host HOST                             ip address to listen',
+      '--port PORT                             port to listen (default: 8080)',
+      '-c,    --ctx-size N                     size of the prompt context',
+      '-np,   --parallel N                     number of server slots',
+      '--jinja, --no-jinja                     whether to use jinja template engine for chat',
+      "-fa,   --flash-attn [on|off|auto]       set Flash Attention use ('on', 'off', or 'auto', default: 'auto')",
+      '-ctk,  --cache-type-k TYPE              KV cache data type for K',
+      '-ctv,  --cache-type-v TYPE              KV cache data type for V',
+      "-dev,  --device <dev1,dev2,..>          comma-separated list of devices to use for offloading (none = don't",
+      '                                        offload)',
+      '-ngl,  --gpu-layers, --n-gpu-layers N   max. number of layers to store in VRAM, either an exact number,',
+      "                                        'auto', or 'all' (default: auto)",
+      '-cram, --cache-ram N                    set the maximum cache size in MiB',
+      '--ui, --no-ui, --webui, --no-webui      whether to enable the Web UI',
+    ]
+      .filter(line => !without.some(flag => flag !== '' && line.includes(flag)))
+      .map(line => (without.includes('all') ? line.replace("or 'all' ", '') : line))
+      .join('\n') + '\n',
+  )
 } else if (args[0] === '--list-devices') {
   process.stdout.write(`Available devices:\n${(env.FAKE_LLAMA_DEVICES ?? FAKE_LLAMA_CPU_DEVICES).split('|').map(device => `  ${device}`).join('\n')}\n`)
 } else if (args.includes('-lv')) {
@@ -174,6 +199,6 @@ if (!import.meta.main) {
   }
   await serve()
 } else {
-  process.stderr.write('usage: llama-server --version | --list-devices | --model FILE [flags]\n')
+  process.stderr.write('usage: llama-server --version | --help | --list-devices | --model FILE [flags]\n')
   process.exit(2)
 }

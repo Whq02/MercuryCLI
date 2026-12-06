@@ -162,11 +162,27 @@ export function executable(path: string): boolean {
   }
 }
 
+export const LLAMACPP_BUILD_FLOOR = 11829
+const LLAMACPP_FLOOR_COMMIT = '184f6536024668e8908ab8c86033d56708e62b40'
+const LLAMACPP_RELEASE_BUILDS_FROM = 1000
+
+export function llamaBuildStated(build: number): boolean {
+  return Number.isInteger(build) && build >= LLAMACPP_RELEASE_BUILDS_FROM
+}
+
+export function llamaStanding(version: { build?: string; commit?: string }): 'pin' | 'floor' | 'old' | 'not-stated' {
+  const build = Number(version.build)
+  if (version.commit !== undefined && LLAMACPP_RELEASE.commit.startsWith(version.commit)) return 'pin'
+  if (llamaBuildStated(build)) return build >= LLAMACPP_BUILD_FLOOR ? 'floor' : 'old'
+  return version.commit !== undefined && LLAMACPP_FLOOR_COMMIT.startsWith(version.commit) ? 'floor' : 'not-stated'
+}
+
 export function llamaCppWords(engine: { build?: string; commit?: string } | undefined): string {
   if (engine === undefined) return 'llama.cpp'
-  const build = engine.build !== undefined && engine.build !== '1' ? `b${engine.build.replace(/^b/, '')}` : undefined
+  const build = engine.build !== undefined && llamaBuildStated(Number(engine.build.replace(/^b/, ''))) ? `b${engine.build.replace(/^b/, '')}` : undefined
   const commit = engine.commit?.slice(0, 7)
-  return ['llama.cpp', build ?? commit].filter(part => part !== undefined).join(' ')
+  const said = engine.build !== undefined || engine.commit !== undefined
+  return ['llama.cpp', build ?? commit, ...(said && llamaStanding(engine) === 'not-stated' ? ['(build not stated)'] : [])].filter(part => part !== undefined).join(' ')
 }
 
 export function engineVersionLine(): string {

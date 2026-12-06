@@ -1,5 +1,6 @@
 import engineTable from '../../../assets/host/llamacpp-engine.json' with { type: 'json' }
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { llamaBuildStated } from '../local-engine/server/identity.js'
 
 type GgufValue = string | number | boolean | Array<number | boolean>
 interface GgufHeader { version: number; tensorCount: number; architecture?: string; kv: Record<string, GgufValue>; tensors: string[]; types?: number[]; offsets?: number[]; dims?: number[][]; headerBytes: number }
@@ -146,7 +147,7 @@ function pinFault(header: GgufHeader | undefined, table: EngineTable, ownEngine:
 function buildVerdict(header: GgufHeader | undefined, build: number, table: EngineTable): GgufEngineVerdict {
   const { floor, through } = table.builds
   const at = 'llama.cpp b' + build
-  if (!Number.isInteger(build) || build <= 1) return { state: 'unchecked', words: 'not checked: this llama-server does not say its build' }
+  if (!llamaBuildStated(build)) return { state: 'unchecked', words: 'not checked: this llama-server does not say its build' }
   if (!header?.architecture) return { state: 'unknown', words: 'engine cannot load this file: its header names no architecture' }
   const names = engineNames(header, header.architecture, table)
   const unread = names.find(name => name.first === undefined)
