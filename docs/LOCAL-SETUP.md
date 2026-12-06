@@ -13,9 +13,10 @@ On a Mac the share is Metal's working-set limit. Elsewhere it is the memory of
 the device the llama.cpp found serves on, by that llama.cpp's own list of
 devices: a graphics card less a tenth of its memory (1 GiB at most), or all the
 memory where it lists no card or no llama.cpp is found. A file larger than that
-share reads `does not fit` before anything is asked; off the Mac with no
-llama.cpp found, no file is refused for its size until one is. A row that does
-not fit says what it needs and what it was measured against.
+share reads `does not fit` before anything is asked. Off the Mac, no file is
+refused for its size until a llama.cpp is found, and a file that llama.cpp
+keeps partly off a card is left for it to answer. A row that does not fit says
+what it needs and what it was measured against.
 
 - **RUNNING HERE**: models a server on this machine is serving now. Enter on a
   row proves it with one turn and selects it; on a server `/localsetup` started,
