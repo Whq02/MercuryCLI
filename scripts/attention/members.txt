@@ -7,3 +7,4 @@ prove-c3-perf-slate.ts
 prove-dispatch-actions.ts
 prove-paste-survives-refused-send.ts
 prove-relations.ts
+prove-review-anchor-honesty.ts

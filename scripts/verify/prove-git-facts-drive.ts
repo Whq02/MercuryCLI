@@ -26,6 +26,9 @@ const SETTLE_TICKS = 100
 const TOUCH_TICKS = 25
 const BOUND_TICKS = 175
 const IDLE_CEILING_PER_120S = 2
+const DIGEST_CEILING_PER_MIN = 1
+const TOTAL_CEILING_PER_MIN = 8
+const OUTSIDE_TEXT = 'moved from outside\n'
 
 const REAL_GIT = spawnSync('which', ['git'], { encoding: 'utf8' }).stdout.trim()
 function git(cwd: string, ...args: string[]): string {
@@ -53,6 +56,7 @@ function countObjects(dir: string): { count: number; size: number } {
   const num = (k: string): number => Number(new RegExp(`^${k}: (\\d+)$`, 'm').exec(out)?.[1] ?? NaN)
   return { count: num('count'), size: num('size') }
 }
+const objectList = (dir: string): string[] => git(dir, 'cat-file', '--batch-all-objects', '--batch-check=%(objectname) %(objectsize)').trim().split('\n').filter(Boolean).sort()
 
 makeRepo(FIX, 5000)
 mkdirSync(TEMPLATE, { recursive: true })
@@ -142,6 +146,10 @@ type Surface = {
   touchAt: number | null
   before: { count: number; size: number }
   after: { count: number; size: number }
+  objectsBefore: string[]
+  objectsAfter: string[]
+  ownBlob: string | null
+  lines: string[]
   endReason: unknown
   status: string
   syncBoot: number
@@ -194,6 +202,8 @@ async function idleOn(surface: 'face' | 'chat' | 'board'): Promise<Surface> {
   const outPath = join(SCRATCH, `grid-${surface}.json`)
   writeFileSync(cfgPath, JSON.stringify({ argv: ['node', BIN, '--model', 'claude-sonnet-5'], cwd: FIX, cols: 120, rows: 40, sends, total: SETTLE_TICKS + idleTicks + BOUND_TICKS + warmTicks + TOUCH_TICKS + 300, out: outPath }))
   const before = countObjects(FIX)
+  const objectsBefore = objectList(FIX)
+  let ownBlob: string | null = null
   const child = spawn(driver.python, [join(REPO, 'scripts', 'ui', 'vshot.py'), cfgPath], {
     env: {
       ...process.env,
@@ -223,7 +233,8 @@ async function idleOn(surface: 'face' | 'chat' | 'board'): Promise<Surface> {
     const delay = (BOUND_TICKS + warmTicks + SETTLE_TICKS + idleTicks) * 200
     const timer = setTimeout(() => {
       try {
-        writeFileSync(join(FIX, 'outside.txt'), 'moved from outside\n')
+        writeFileSync(join(FIX, 'outside.txt'), OUTSIDE_TEXT)
+        ownBlob = `${git(FIX, 'hash-object', 'outside.txt').trim()} ${Buffer.byteLength(OUTSIDE_TEXT)}`
         git(FIX, 'add', 'outside.txt')
         resolvePromise(Date.now())
       } catch {
@@ -237,6 +248,7 @@ async function idleOn(surface: 'face' | 'chat' | 'board'): Promise<Surface> {
   })
   await new Promise<void>(r => (child.exitCode !== null ? r() : child.on('close', () => r())))
   const after = countObjects(FIX)
+  const objectsAfter = objectList(FIX)
   reapHome(home)
   try {
     await api.close()
@@ -247,6 +259,8 @@ async function idleOn(surface: 'face' | 'chat' | 'board'): Promise<Surface> {
     payload = JSON.parse(readFileSync(outPath, 'utf8')) as Record<string, unknown>
   } catch {
   }
+  const grid = (payload.grid as Array<Array<{ c: string }>> | undefined) ?? []
+  const lines = grid.map(row => row.map(cell => cell.c).join('').replace(/\s+$/, ''))
   const receipts = (payload.sendReceipts as Array<{ atTick: number; ts: number }> | undefined) ?? []
   const idx = sends.findIndex(s => s.mark === 'surface')
   const idxEnd = sends.findIndex(s => s.mark === 'surface-end')
@@ -280,9 +294,10 @@ async function idleOn(surface: 'face' | 'chat' | 'board'): Promise<Surface> {
   } catch {
   }
   const status = git(FIX, 'status', '--porcelain').trim()
-  return { surface, idleRows, idleMinutes, touchRows, touchAt: touchAtMs, before, after, endReason: payload.endReason, status, syncBoot, syncIdle, syncTouch }
+  return { surface, idleRows, idleMinutes, touchRows, touchAt: touchAtMs, before, after, objectsBefore, objectsAfter, ownBlob, lines, endReason: payload.endReason, status, syncBoot, syncIdle, syncTouch }
 }
 
+const isDigestStep = (argv: string): boolean => /^(read-tree HEAD|add -A -- \.|reset -q -- |write-tree)/.test(argv)
 function shapeOf(argv: string): string {
   const toks = argv.split(' ')
   const out: string[] = []
@@ -325,7 +340,20 @@ for (const r of results) {
   console.log(`      synchronous git spawns (every process): boot ${r.syncBoot} · idle window ${r.syncIdle} · after the index move ${r.syncTouch}`)
   check(`G4 ${r.surface}: nothing spawns git synchronously inside the idle window`, r.syncIdle === 0, `${r.syncIdle}`)
   check(`G4 ${r.surface}: the index move is answered without a synchronous spawn`, r.syncTouch === 0, `${r.syncTouch}`)
+  const perMin = (n: number): number => n / Math.max(r.idleMinutes, 0.01)
+  const digests = r.idleRows.filter(x => x.argv.startsWith('add -A -- .')).length
+  const strayDigests = r.idleRows.filter(x => isDigestStep(x.argv) && x.cwd !== FIX)
+  check(`D1 ${r.surface}: the fingerprint runs at most ${DIGEST_CEILING_PER_MIN}/min at idle`, perMin(digests) <= DIGEST_CEILING_PER_MIN, `${digests} in ${r.idleMinutes.toFixed(2)} min${perMin(digests) <= DIGEST_CEILING_PER_MIN ? '' : '; an idle surface rescans the tree too often: look at what calls computeWorkingTreeDigest or computeWorkingTreeDigestAsync in src/platform/verification/verificationState.ts while nothing changes, and keep its scan budget in force'}`)
+  check(`D1 ${r.surface}: every digest step that ran was one of the four (no stray shapes)`, strayDigests.length === 0, strayDigests.length === 0 ? '' : 'a digest git step ran outside the fixture folder: ' + strayDigests.slice(0, 3).map(x => x.cwd + ' ' + x.argv).join(' | '))
+  check(`D2 ${r.surface}: all git calls stay under ${TOTAL_CEILING_PER_MIN}/min at idle`, perMin(r.idleRows.length) <= TOTAL_CEILING_PER_MIN, `${r.idleRows.length} in ${r.idleMinutes.toFixed(2)} min`)
+  const expectedObjects = [...new Set([...r.objectsBefore, ...(r.ownBlob === null ? [] : [r.ownBlob])])].sort()
+  const sameObjects = r.objectsAfter.length === expectedObjects.length && r.objectsAfter.every((row, i) => row === expectedObjects[i])
+  check(`D3 ${r.surface}: the repository gained no object but the prover's own blob (the exact object list)`, sameObjects, sameObjects ? `${r.objectsBefore.length}→${r.objectsAfter.length}` : `gained ${r.objectsAfter.filter(row => !expectedObjects.includes(row)).slice(0, 3).join(' | ')}; something at boot or idle wrote git objects into the launch repository: find the git call in the shape list above that writes, and point it at a private index or object store`)
 }
+
+const chat = results.find(r => r.surface === 'chat')
+const vfy = chat?.lines.filter(l => /\bvfy\b/.test(l)) ?? []
+check('D4 the chat frame carries no vfy word on a measurable tree', chat !== undefined && vfy.length === 0, chat === undefined ? 'the chat surface never ran: read the drive output above for its end reason' : vfy.length === 0 ? '' : `${vfy.join(' | ')}; the vfy word shows on a tree that is measured: check the vfy node in src/screen/frame-chips/MercuryFrame.tsx and what feeds it`)
 
 if (process.env.MERCURY_GIT_DRIVE_KEEP !== '1') rmSync(SCRATCH, { recursive: true, force: true })
 console.log(failures === 0 ? '\nprove-git-facts-drive: ALL LAWS HOLD' : `\nprove-git-facts-drive: ${failures} FAILURE(S)`)

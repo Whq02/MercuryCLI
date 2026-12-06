@@ -109,6 +109,7 @@
     "scripts/streaming/prove-turn-end-queue.ts": 16,
     "scripts/switchboard/prove-birth-lost-reply-drive.ts": 6,
     "scripts/switchboard/prove-board-controls-look.ts": 2,
+    "scripts/switchboard/prove-broadcast-look.ts": 9,
     "scripts/switchboard/prove-chat-mode-drive.ts": 17,
     "scripts/switchboard/prove-close-chord.ts": 5,
     "scripts/switchboard/prove-command-privacy-drive.ts": 1,
@@ -239,7 +240,6 @@
     "scripts/ui/visualBaseline.ts": 1,
     "scripts/usage-warning/prove-usage-freshness-captures.ts": 5,
     "scripts/verify/prove-git-facts-drive.ts": 10,
-    "scripts/verify/prove-tree-fingerprint-drive.ts": 9,
     "scripts/visual-contract/prove-degradation-order.ts": 5,
     "scripts/visual-contract/prove-paste-safety.ts": 3
   }
