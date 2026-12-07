@@ -55,8 +55,12 @@ function servingLocalHelper(): string | undefined {
 const LOCAL_LABEL_MAX_TOKENS = 1024
 
 export function labelCallFor(): UtilityCall & { maxOutputTokensOverride?: number } {
-  const call = utilityCallFor()
-  return declaredRouteOf(call.model) === 'local' ? { ...call, thinkingConfig: { type: 'disabled' }, maxOutputTokensOverride: LOCAL_LABEL_MAX_TOKENS } : call
+  const seat = getEngineModel()
+  const route = declaredRouteOf(seat)
+  if (route === 'local') return { ...utilityCallFor(seat), thinkingConfig: { type: 'disabled' }, maxOutputTokensOverride: LOCAL_LABEL_MAX_TOKENS }
+  if (route === null || isAgyModel(seat)) return utilityCallFor(seat, { named: true })
+  const { labelModelOnRoute } = require('./providerFrontier.js') as typeof import('./providerFrontier.js')
+  return utilityCallFor(labelModelOnRoute(seat, route), { named: true })
 }
 
 export function utilityCallFor(seatModel: string = getEngineModel(), reads: { named?: boolean } = {}): UtilityCall {

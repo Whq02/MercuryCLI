@@ -1,4 +1,6 @@
-import type { CallModelRoute } from '../roads/routeLaw.js'
+import { canonicalWireModelId, declaredRouteOf, type CallModelRoute } from '../roads/routeLaw.js'
+import { GEMINI_TIER_ROW } from '../facts/pins/geminiPins.js'
+import { isModelAllowed } from './modelAllowlist.js'
 import { GPT_DISPLAY_PINS, gptDisplayName, parseGptModelId } from '../facts/pins/gptPins.js'
 import { frontierOperatorDecision } from './frontierPolicy.js'
 import {
@@ -194,5 +196,62 @@ export function providerLightFact(route: CallModelRoute): ProviderFrontierFact |
   } catch (error) {
     passedOver(error)
     return undefined
+  }
+}
+
+function labelCandidates(route: CallModelRoute): string[] {
+  switch (route) {
+    case 'anthropic': {
+      const { isClaudeAISubscriber, getAuthTokenSource } = require('../sign-in/credentials/auth.js') as typeof import('../sign-in/credentials/auth.js')
+      const { getCachedAnthropicDoorCatalogue } = require('../roads/anthropic/anthropicCatalogue.js') as typeof import('../roads/anthropic/anthropicCatalogue.js')
+      const door = isClaudeAISubscriber() ? 'subscription' : getAuthTokenSource().source === 'ANTHROPIC_AUTH_TOKEN' ? 'bearer' : 'api-key'
+      return getCachedAnthropicDoorCatalogue(door)?.models.map(row => row.id) ?? []
+    }
+    case 'openai': return openaiServedIds() ?? []
+    case 'gemini': {
+      const { resolveGeminiAccount } = require('../roads/gemini/geminiAccounts.js') as typeof import('../roads/gemini/geminiAccounts.js')
+      const { geminiGenerateModels, getCachedGeminiCatalogue } = require('../roads/gemini/geminiCatalogue.js') as typeof import('../roads/gemini/geminiCatalogue.js')
+      const source = resolveGeminiAccount()?.kind
+      return source ? geminiGenerateModels(getCachedGeminiCatalogue(source)).map(row => row.id) : []
+    }
+    case 'openrouter': {
+      const { resolveOpenrouterAccount } = require('../roads/openrouter/openrouterAccounts.js') as typeof import('../roads/openrouter/openrouterAccounts.js')
+      const { getCachedOpenrouterCatalogue } = require('../roads/openrouter/openrouterCatalogue.js') as typeof import('../roads/openrouter/openrouterCatalogue.js')
+      const account = resolveOpenrouterAccount()
+      return account ? getCachedOpenrouterCatalogue(account.keySource)?.models.filter(row => row.outputModalities?.includes('text')).map(row => `openrouter/${row.id}`) ?? [] : []
+    }
+    case 'nous': {
+      const { getCachedNousCatalogue } = require('../roads/nous/nousCatalogue.js') as typeof import('../roads/nous/nousCatalogue.js')
+      return getCachedNousCatalogue()?.models.map(row => `nous/${row.id}`) ?? []
+    }
+    case 'huggingface':
+    case 'openai-compat':
+    case 'local': return []
+    default: return keyLanePins(route).filter(row => row.listedLive).map(row => row.id)
+  }
+}
+
+export function labelModelOnRoute(seat: string, route: CallModelRoute): string {
+  try {
+    const { resolveModelPricing } = require('../usage/modelCost.js') as typeof import('../usage/modelCost.js')
+    const price = (id: string) => resolveModelPricing(route === 'gemini' ? id.replace(GEMINI_TIER_ROW, '') : id)
+    const ceiling = price(seat)
+    if (ceiling.basis !== 'recorded') return seat
+    let best = seat
+    let lowest = ceiling.costs.inputTokens + ceiling.costs.outputTokens
+    for (const id of labelCandidates(route)) {
+      if (id === seat || declaredRouteOf(id) !== route || !canonicalWireModelId(id).ok || !isModelAllowed(id)) continue
+      const { costs, basis } = price(id)
+      if (basis !== 'recorded' || costs.inputTokens > ceiling.costs.inputTokens || costs.outputTokens > ceiling.costs.outputTokens) continue
+      const rate = costs.inputTokens + costs.outputTokens
+      if (rate < lowest) {
+        best = id
+        lowest = rate
+      }
+    }
+    return best
+  } catch (error) {
+    passedOver(error)
+    return seat
   }
 }
