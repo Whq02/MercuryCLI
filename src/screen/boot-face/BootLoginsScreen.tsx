@@ -199,7 +199,7 @@ export function BootLoginsScreen({ onClose, onSignedIn, family, fullScene, facts
     list.moveTo(Math.max(0, arms.findIndex(arm => arm.row.value === search.kept)));
   }, [search.filter]);
 
-  useAgyRowFacts({ readOnMount: false });
+  const agyFacts = useAgyRowFacts({ readOnMount: false });
   const pickOptions = flow?.kind === 'pick' ? loginsPickOptions(flow.pick) : [];
   const pickList = useInteractiveList<{ label: string; value: string }>({
     rows: pickOptions,
@@ -300,7 +300,7 @@ export function BootLoginsScreen({ onClose, onSignedIn, family, fullScene, facts
           }
         : {}),
     });
-  }, [facts, search.filter, search.filterFocus, columns, list.selectedIndex, list.note, mainModel, flow, pickList.selectedIndex, model.flow, model.pastePromptUp, model.copied, model.copyNote, model.shadowWarning, model.accountLabel, draft, wordGlow?.peakCell, wordGlow?.gainLevel]);
+  }, [facts, search.filter, search.filterFocus, columns, list.selectedIndex, list.note, mainModel, flow, pickList.selectedIndex, model.flow, model.pastePromptUp, model.copied, model.copyNote, model.shadowWarning, model.accountLabel, draft, wordGlow?.peakCell, wordGlow?.gainLevel, agyFacts]);
 
   const composition = useBootComposition(core, columns, rows, menuM);
   const addressRows = useMemo(

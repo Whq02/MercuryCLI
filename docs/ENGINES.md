@@ -1272,6 +1272,22 @@ during setup:
 - **Amazon Bedrock:** an API key from the Amazon Bedrock console (`/logins bedrock`, or `AWS_BEARER_TOKEN_BEDROCK`).
 - **Mistral**, **Nous Portal**, **OpenCode Zen**, **Together AI**, **Cohere**, **Groq**, **Cerebras**, **Fireworks AI**, **Melious AI** and **OrcaRouter:** sign in or API key through `/logins`; any family's key can also come from a command named in `credentials.keyCommands.<family>`.
 
+Google's agy (the Antigravity CLI you install yourself) is not a model under
+Mercury's loop: a session runs it as its agent. The Connect Google Gemini card
+has a Google's agy row: with no agy found, ↵ shows Google's install command
+(Mercury never downloads, installs or updates agy); with agy found, the row
+reads its version and ↵ opens a session on it. Mercury starts `agy acp` (with
+`--process-per-session`, because it lends agy a local MCP server) in the
+session's folder with its ordinary environment, names itself in `clientInfo`,
+and sends each prompt as your words and attachments alone, with no system
+prompt. agy signs you in and keeps the sign-in; Mercury never reads or stores
+a Google token. Mercury lends agy only tools agy lacks (Recall, LspRead and
+LspRename, when they are on), on 127.0.0.1 with a bearer token per session,
+and answers each lent call within 170 seconds. An account error agy reports
+(a suspension, a refusal, a used-up quota, a missing sign-in) ends the turn as
+failed with agy's own words; nothing is retried or moved to another provider,
+and after a suspension Mercury sends agy nothing more until it is next
+started.
 Provider access remains subject to the provider's own terms and availability.
 
 Run `/accounts` to see every connected account and API key across all providers:

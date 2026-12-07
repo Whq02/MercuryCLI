@@ -46,6 +46,8 @@ export async function loginsRowRows(road: Road): Promise<void> {
   const spyLog = road.nextLog('row-spy')
   process.env.STANDIN_AGY_LOG = spyLog
   const runs = (): number => metaOf(readStandInLog(spyLog), 'started').filter(entry => entry.argv?.[0] === '--version').length
+  const versionRead = (): string | undefined => agyRowFacts()?.found?.version
+  const bump = (): void => void spawnSync(repaintShim, ['update'], { stdio: 'ignore' })
   const { agyRowFacts, runAgyRow } = await import('../../src/models/sign-in/agy-connect/agyConnectRow.ts')
   const { getAgyModelOptions } = await import('../../src/models/catalogue/agyModel.ts')
   const { getModelOptions } = await import('../../src/models/catalogue/modelOptions.ts')
@@ -54,17 +56,22 @@ export async function loginsRowRows(road: Road): Promise<void> {
     getAgyModelOptions()
     getModelOptions()
   }
-  t.check('computing the row and the picker a hundred times starts no process', runs() === 0, `${runs()} runs of agy --version — agyRowFacts, agyConnectRow and getAgyModelOptions in ${where} and src/models/catalogue/agyModel.ts must only read what is known`)
-  const mounted = await mountOffscreen(React.createElement(RowHost), 140, 4)
-  await waitFor(() => runs() >= 1, 5_000)
-  mounted.unmount()
-  t.check('the card\'s mount reads agy once', runs() === 1, `${runs()} runs — useAgyRowFacts({ readOnMount: true }) reads on mount`)
+  bump()
   await refreshAgyRowFacts()
-  t.check('the boot face\'s pick opening reads agy once more', runs() === 2, `${runs()} runs — refreshAgyRowFacts is the one read the pick's opening calls`)
+  t.check('computing the row and the picker a hundred times starts no process: the next settled read is the only run, and it reads the binary as it is now', runs() === 1 && versionRead() === '1.5.27', `${json({ runs: runs(), version: versionRead() })} — a read started by agyRowFacts, agyConnectRow or getAgyModelOptions (${where}, src/models/catalogue/agyModel.ts) would be shared by this read and show 1.5.26, or be counted twice`)
+  bump()
+  const mounted = await mountOffscreen(React.createElement(RowHost), 140, 4)
+  const settledOnMount = await waitFor(() => mounted.screen().includes("Google's agy 1.5.28 — "), 5_000)
+  mounted.unmount()
+  t.check('the card\'s mount reads agy once, and the row shows that settled read', settledOnMount && runs() === 2, `${json({ settledOnMount, runs: runs() })} — useAgyRowFacts({ readOnMount: true }) reads on mount`)
+  bump()
+  await refreshAgyRowFacts()
+  t.check('the boot face\'s pick opening reads agy once more, settled', runs() === 3 && versionRead() === '1.5.29', `${json({ runs: runs(), version: versionRead() })} — refreshAgyRowFacts is the one read the pick's opening calls`)
+  bump()
   noteAgyFailure({ kind: 'suspended', text: 'disabled for the spy' })
   const pressed = await runAgyRow()
   liftAgySuspension()
-  t.check('↵ on the row reads agy once more before it acts', runs() === 3 && pressed.ok === false && pressed.lines[0] === 'disabled for the spy', `${json({ runs: runs(), pressed })} — runAgyRow re-reads with refreshAgyRowFacts, then shows the message or opens the session`)
+  t.check('↵ on the row reads agy once more, settled, before it acts', runs() === 4 && versionRead() === '1.5.30' && pressed.ok === false && pressed.lines[0] === 'disabled for the spy', `${json({ runs: runs(), version: versionRead(), pressed })} — runAgyRow re-reads with refreshAgyRowFacts, then shows the message or opens the session`)
 
   installStandIn(binDir, '1.5.25', node)
   const words = 'This service has been disabled in this account for violation of Terms of Service. Please submit an appeal to continue using this product.'

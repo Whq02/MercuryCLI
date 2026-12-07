@@ -236,6 +236,16 @@ Every ↵ on New Session opens another session; whatever the chat held keeps
 running and shows on the board. If the daemon that hosts sessions is not up,
 the row says so, and ↵ again starts it and retries.
 
+A session can run Google's `agy` (the Antigravity CLI you installed) as its
+agent instead of Mercury's own loop: `Google's agy` in the model picker, or ↵
+on the Google's agy row of Logins (which opens a new session on it). Each
+prompt you send goes to `agy acp` as your words and attachments alone; agy
+runs its own loop, tools, rules and quota, and the chat shows its replies,
+its thinking, its steps with their diffs and its permission asks as cards.
+Esc cancels its turn. The agy process lives as long as the session's runner;
+`Google's agy · <model>` rows appear once agy has offered its models in a
+session, and picking one asks agy to switch.
+
 The active background daemon hosts the terminal's session seats, warm
 runners and named crewmates as `mercury runner` children from its own build.
 It sends their prompts, reads their rows and holds their permission asks,
