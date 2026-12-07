@@ -223,7 +223,7 @@ New Session で `Enter` を押すと、既定のモデルを使って現在の�
 - **OpenAI：** ChatGPT のサブスクリプション、または API キー。
 - **Anthropic：** Claude のサブスクリプション、Console でのサインイン、または API キー。
 - **OpenRouter：** OAuth または API キーでモデルのカタログにアクセスします。モデルへのリクエストではデータ収集を拒否し、最初からすべてのパラメーターを必須にします。`/config → OpenRouter routing policy` では、フォールバックとゼロデータ保持（zero-data-retention）の選択肢を設定します。open を選ぶと、ポリシーを緩めてルーティングを OpenRouter に任せられます。
-- **Google Gemini：** API キー、または自分の OAuth クライアント。Sign in with Google は、自己責任で `credentials.googleSignInAtOwnRisk` を有効にしない限りオフです（[docs/ENGINES.md](../ENGINES.md#auth)）。Sign in with Google では、Google アカウントが持つプラン（無料アカウント、Google AI Pro、Google AI Ultra）のクォータを使い、Google 独自の Antigravity クライアント経由で Gemini を実行します。プロンプト、ツールスキーマ、ツールの結果は、そのクライアントとサインイン済みアカウントのもとで Google の Code Assist エンドポイントに送られます。`/model` には、そのアカウントに Google が提供するモデルの一覧が表示されます。API キーまたは自分の OAuth クライアントを使う場合は、代わりに Cloud プロジェクトに課金されます。
+- **Google Gemini：** API キー、または自分の OAuth クライアント。Sign in with Google は誰でも選べます。最初に ↵ を押すと、利用中のプランに適用される Google の最新の規約を確認するよう促すメッセージが 1 行表示されます。20 秒以内にあと 2 回 ↵ を押すとログインが始まります（[docs/ENGINES.md](../ENGINES.md#auth)）。Sign in with Google では、Google アカウントが持つプラン（無料アカウント、Google AI Pro、Google AI Ultra）のクォータを使い、Google 独自の Antigravity クライアント経由で Gemini を実行します。プロンプト、ツールスキーマ、ツールの結果は、そのクライアントとサインイン済みアカウントのもとで Google の Code Assist エンドポイントに送られます。`/model` には、そのアカウントに Google が提供するモデルの一覧が表示されます。API キーまたは自分の OAuth クライアントを使う場合は、代わりに Cloud プロジェクトに課金されます。
 - **Hugging Face：** デバイスコードによるサインイン、または Hub トークン。
 - **Kimi（Moonshot）：** デバイスコードによるサインイン、または API キー。
 - **GLM（Z.AI）：** GLM Coding Plan のサブスクリプションキー、または従量課金の一般的な API キー。`/logins zai` でどちらも保存でき、プランも記録されます。`ZAI_API_KEY` も使えます。その場合、`ZAI_KEY_PLAN=coding|general` でプランを指定します（未設定の場合、Mercury はキー自身のモデル一覧からプランを読み取ります）。
