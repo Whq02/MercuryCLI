@@ -247,11 +247,31 @@ function json(response: ServerResponse, status: number, body: unknown, headers: 
   response.end(text)
 }
 
+const REQUEST_BODY_MAX_BYTES = 64 * 1024 ** 2
+
+class RequestTooLarge extends Error {}
+
 function readBody(request: IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
-    const parts: Buffer[] = []
-    request.on('data', chunk => parts.push(chunk as Buffer))
-    request.on('end', () => resolve(Buffer.concat(parts).toString('utf8')))
+    if (Number(request.headers['content-length']) > REQUEST_BODY_MAX_BYTES) {
+      reject(new RequestTooLarge())
+      return
+    }
+    let parts: Buffer[] | undefined = []
+    let held = 0
+    request.on('data', (chunk: Buffer) => {
+      if (parts === undefined) return
+      held += chunk.length
+      if (held <= REQUEST_BODY_MAX_BYTES) {
+        parts.push(chunk)
+        return
+      }
+      parts = undefined
+      reject(new RequestTooLarge())
+    })
+    request.on('end', () => {
+      if (parts !== undefined) resolve(Buffer.concat(parts).toString('utf8'))
+    })
     request.on('error', reject)
   })
 }
@@ -535,7 +555,10 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
       let body: Rec | undefined
       try {
         body = rec(JSON.parse(await readBody(request)))
-      } catch {
+      } catch (error) {
+        if (error instanceof RequestTooLarge) {
+          return json(response, 413, { error: { message: `the request body is larger than ${REQUEST_BODY_MAX_BYTES / 1024 ** 2} MiB`, type: 'invalid_request_error', param: null, code: 'request_too_large' } }, { connection: 'close' })
+        }
         body = undefined
       }
       if (body === undefined) return json(response, 400, { error: { message: 'the request body is not a JSON object', type: 'invalid_request_error', param: null, code: 'invalid_json' } })

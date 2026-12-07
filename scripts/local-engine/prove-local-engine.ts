@@ -4,7 +4,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
-import { createServer as createNetServer } from 'node:net'
+import { connect as netConnect, createServer as createNetServer } from 'node:net'
 import { delimiter, join } from 'node:path'
 import { zipSync } from 'fflate'
 import { ENGINE_ENTRY, FAKE_BIN, FAKE_LLAMA_SCRIPT, FIXTURES, GIB, MACHINE_16, METAL_DEVICES, fakeWorld, machineOf } from './fixtures/world.ts'
@@ -347,6 +347,35 @@ section("serve against the fake llama-server: 503 while loading, the engine's ow
   writeFileSync(slow.env.FAKE_LLAMA_RESET, '')
   const resetReply = await fetch(`http://127.0.0.1:${slowPort}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'qwen3.5-2b', stream: true, messages: [{ role: 'user', content: 'hi' }] }) }).then(r => r.text(), () => '')
   const resetSeen = await until(async () => readFileSync(slow.llamaLog, 'utf8').includes('reset the stream'), 3_000)
+  const MIB = 1024 ** 2
+  const rawPost = (headers: string, send: (socket: ReturnType<typeof netConnect>) => void): Promise<string> =>
+    new Promise(resolve => {
+      let reply = ''
+      const socket = netConnect(slowPort, '127.0.0.1', () => {
+        socket.write(`POST /v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\n${headers}\r\n\r\n`)
+        send(socket)
+      })
+      socket.on('data', chunk => { reply += String(chunk) })
+      socket.on('error', () => undefined)
+      socket.on('close', () => resolve(reply))
+      setTimeout(() => socket.destroy(), 10_000).unref()
+    })
+  const overDeclared = await rawPost(`Content-Length: ${64 * MIB + 1}`, () => undefined)
+  let streamedMib = 0
+  const overStreamed = await rawPost('Transfer-Encoding: chunked', socket => {
+    const piece = Buffer.concat([Buffer.from(`${MIB.toString(16)}\r\n`), Buffer.alloc(MIB, 0x61), Buffer.from('\r\n')])
+    const more = (): void => {
+      if (socket.destroyed || streamedMib === 80) {
+        if (!socket.destroyed) socket.write('0\r\n\r\n')
+        return
+      }
+      streamedMib += 1
+      socket.write(piece, more)
+    }
+    more()
+  })
+  const afterTooLarge = await status(`http://127.0.0.1:${slowPort}/health`)
+  check('a request body past 64 MiB is refused with 413 and never held: one that declares 64 MiB + 1 byte is answered before a byte of it is read, one streamed without a length is cut at the cap, and the front still answers', overDeclared.startsWith('HTTP/1.1 413 ') && overDeclared.includes('"code":"request_too_large"') && overStreamed.startsWith('HTTP/1.1 413 ') && streamedMib >= 65 && streamedMib < 80 && afterTooLarge === 200, JSON.stringify({ declared: overDeclared.slice(0, 40), streamed: overStreamed.slice(0, 40), streamedMib, afterTooLarge }))
   await sleep(200)
   slowChild.kill('SIGTERM')
   await slowChild.exit
