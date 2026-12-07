@@ -18,8 +18,11 @@ type GridPools = { charPool: CharPool; hyperlinkPool: HyperlinkPool }
 export type Screen = Size & CellPlanes & GridPools & { emptyStyleId: number; damage: Rectangle | undefined; softWrap: Int32Array }
 
 const STYLE_OFFSET = 17
+const STYLE_SLOTS = 1 << (31 - STYLE_OFFSET)
+const STYLE_RECLAIM_FLOOR = STYLE_SLOTS >> 2
 const LINK_OFFSET = 2
 const LINK_MASK = 0x7fff
+const LINK_RECLAIM_AT = (LINK_MASK + 1) >> 1
 const WIDTH_BITS = 3
 const SPACE_VISIBLE_MASK = 0x3fffc
 const BLANK_GLYPH = 0
@@ -35,6 +38,11 @@ const spacer = (width: number): boolean => width === CellWidth.SpacerTail || wid
 interface Interning<Value> {
   intern(value: Value): number
   get(slot: number): Value
+}
+
+export type StyleHolder = {
+  eachStyle(seen: (styleId: number) => void): void
+  moveStyles(moved: (styleId: number) => number): void
 }
 
 const ASCII_END = 0x80
@@ -88,6 +96,10 @@ export class HyperlinkPool implements Interning<string | undefined> {
     const known = this.slotOf.get(link)
     if (known !== undefined) return known
     const slot = this.slotOf.size + 1
+    if (slot > LINK_MASK) {
+      warn.once(`hyperlink pool is full — a link past the ${LINK_MASK}th is drawn as plain text until the pools are next reset`)
+      return 0
+    }
     this.slotOf.set(link, slot)
     this.links[slot] = link
     return slot
@@ -95,6 +107,10 @@ export class HyperlinkPool implements Interning<string | undefined> {
 
   get(slot: number): string | undefined {
     return slot === 0 ? undefined : this.links[slot]
+  }
+
+  get crowded(): boolean {
+    return this.slotOf.size >= LINK_RECLAIM_AT
   }
 }
 
@@ -111,6 +127,13 @@ const UNDERLINE_CODE: AnsiCode = { type: 'ansi', code: '\x1b[4m', endCode: UNDER
 const MATCH_FG_CODE: AnsiCode = { type: 'ansi', code: '\x1b[33m', endCode: FG_END }
 const EMPHASIS_CODES: ReadonlyArray<readonly [string, AnsiCode]> = [[INVERSE_END, INVERSE_CODE], [BOLD_END, BOLD_CODE], [UNDERLINE_END, UNDERLINE_CODE]]
 const PAIR_KEY_SPAN = 0x100000
+
+const styleKey = (codes: readonly AnsiCode[]): string => {
+  let key = codes.length === 0 ? '' : codes[0]!.code
+  for (let at = 1; at < codes.length; at++) key += '\0' + codes[at]!.code
+  return key
+}
+const styleIdAt = (slot: number, codes: readonly AnsiCode[]): number => (slot << 1) | (codes.some(code => VISIBLE_ON_SPACE.has(code.endCode)) ? 1 : 0)
 
 const dropEnds = (codes: readonly AnsiCode[], ...ends: string[]): AnsiCode[] => codes.filter(code => !ends.includes(code.endCode))
 const carriesEnd = (codes: readonly AnsiCode[], end: string): boolean => codes.some(code => code.endCode === end)
@@ -144,16 +167,61 @@ export class StylePool implements Interning<AnsiCode[]> {
   private recessOf = new Map<number, number>()
   private recessIds = new Set<number>()
   private recessBudgetWarned = false
+  private reclaimAt = STYLE_RECLAIM_FLOOR
+  epoch = 0
 
   intern(codes: AnsiCode[]): number {
-    let key = codes.length === 0 ? '' : codes[0]!.code
-    for (let at = 1; at < codes.length; at++) key += '\0' + codes[at]!.code
+    const key = styleKey(codes)
     const known = this.idOfKey.get(key)
     if (known !== undefined) return known
-    const id = (this.styles.length << 1) | (codes.some(code => VISIBLE_ON_SPACE.has(code.endCode)) ? 1 : 0)
+    if (this.styles.length === STYLE_SLOTS) {
+      warn.once(`style pool is full — a style past the ${STYLE_SLOTS}th is drawn plain until the pool is next reclaimed`)
+      return this.none
+    }
+    const id = styleIdAt(this.styles.length, codes)
     this.styles.push(codes.length === 0 ? [] : codes)
     this.idOfKey.set(key, id)
     return id
+  }
+
+  get crowded(): boolean {
+    return this.styles.length >= this.reclaimAt
+  }
+
+  reclaim(holders: readonly StyleHolder[]): void {
+    const slots = this.styles.length
+    const live = new Uint8Array(slots)
+    live[0] = 1
+    for (const holder of holders) {
+      holder.eachStyle(styleId => {
+        live[styleId >>> 1] = 1
+      })
+    }
+    const slotAfter = new Int32Array(slots).fill(-1)
+    const kept: Array<AnsiCode[]> = []
+    for (let slot = 0; slot < slots; slot++) {
+      if (live[slot] === 0) continue
+      slotAfter[slot] = kept.length
+      kept.push(this.styles[slot]!)
+    }
+    const stands = (styleId: number): boolean => (slotAfter[styleId >>> 1] ?? -1) !== -1
+    const moved = (styleId: number): number => (stands(styleId) ? (slotAfter[styleId >>> 1]! << 1) | (styleId & 1) : this.none)
+    const carried = (pairs: Map<number, number>): Map<number, number> => {
+      const out = new Map<number, number>()
+      for (const [from, to] of pairs) if (stands(from) && stands(to)) out.set(moved(from), moved(to))
+      return out
+    }
+    for (const holder of holders) holder.moveStyles(moved)
+    this.inverseOf = carried(this.inverseOf)
+    this.currentMatchOf = carried(this.currentMatchOf)
+    this.selectionBgOf = carried(this.selectionBgOf)
+    this.recessOf = carried(this.recessOf)
+    this.recessIds = new Set([...this.recessIds].filter(stands).map(moved))
+    this.styles = kept
+    this.idOfKey = new Map(kept.map((codes, slot) => [styleKey(codes), styleIdAt(slot, codes)]))
+    this.transitions.clear()
+    this.reclaimAt = Math.min(STYLE_SLOTS, Math.max(STYLE_RECLAIM_FLOOR, kept.length << 1))
+    this.epoch++
   }
 
   get(styleId: number): AnsiCode[] {
@@ -175,7 +243,7 @@ export class StylePool implements Interning<AnsiCode[]> {
     const known = cache.get(baseId)
     if (known !== undefined) return known
     const derived = build(this.get(baseId))
-    cache.set(baseId, derived)
+    if (this.styles.length < STYLE_SLOTS) cache.set(baseId, derived)
     return derived
   }
 
@@ -553,6 +621,22 @@ export function setCellAt(grid: Screen, column: number, row: number, cell: Cell)
     words[at + 3] = packWord(grid.emptyStyleId, 0, CellWidth.SpacerTail)
   }
   touch(grid, leftmostMended, row, tailWritten ? column + 2 : column + 1, row + 1)
+}
+
+export function screenStyles(grid: Screen): StyleHolder {
+  const words = grid.cells
+  const end = (grid.width * grid.height) << 1
+  return {
+    eachStyle(seen) {
+      for (let at = 1; at < end; at += 2) seen(words[at]! >>> STYLE_OFFSET)
+    },
+    moveStyles(moved) {
+      for (let at = 1; at < end; at += 2) {
+        const word = words[at]!
+        words[at] = packWord(moved(word >>> STYLE_OFFSET), linkOf(word), word & WIDTH_BITS)
+      }
+    },
+  }
 }
 
 export function setCellStyleId(grid: Screen, column: number, row: number, styleId: number): void {

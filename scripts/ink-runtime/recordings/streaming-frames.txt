@@ -2,3 +2,4 @@ stream-120x40 frames=240 commits=720 cells=2f0678727d86cdf4 bytes=0c5b5beb8ba3d2
 stream-80x24 frames=160 commits=160 cells=6cee136d65830807 bytes=a111dbc78dd5d2f2 wire=180273
 stream-200x60 frames=160 commits=640 cells=3d8c5c3fa3ddc282 bytes=04c51dc0d83f9c9c wire=805801
 runs-100x30 frames=24 commits=24 cells=e1019edabfe27a73 bytes=545e10b0efdbf715 wire=3251
+styles-100x30 frames=64 commits=64 cells=299acd32c7d81351 bytes=fce1c0144ccc5d0e wire=228658

@@ -239,7 +239,7 @@ function renderFrame(this: RenderFrameReads): void {
   this.glassOverlay = overlayRecord.size > 0 ? overlayRecord : null
   this.ledger.commitFrame(patches.length > 0)
 
-  if (Date.now() - this.lastPoolReset > POOL_RESET_INTERVAL_MS) this.resetPools()
+  if (Date.now() - this.lastPoolReset > POOL_RESET_INTERVAL_MS || this.stylePool.crowded || this.hyperlinkPool.crowded) this.resetPools()
 
   const flickers: FlickerRecord[] = []
   for (const patch of patches) {

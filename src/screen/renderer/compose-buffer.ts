@@ -204,11 +204,13 @@ export default class ComposeBuffer {
   private clusterCache: Map<string, ClusteredChar[]> = new Map()
   private sliceCache: Map<string, string> = new Map()
   private fillStyleCache: Map<string, number> = new Map()
+  private stylesEpoch: number
 
   constructor(options: Options) {
     this.width = options.width
     this.height = options.height
     this.stylePool = options.stylePool
+    this.stylesEpoch = options.stylePool.epoch
     this.screen = options.screen
     resetScreen(this.screen, this.width, this.height)
   }
@@ -218,6 +220,11 @@ export default class ComposeBuffer {
     this.height = height
     this.screen = screen
     this.operations.length = 0
+    if (this.stylesEpoch !== this.stylePool.epoch) {
+      this.clusterCache.clear()
+      this.fillStyleCache.clear()
+      this.stylesEpoch = this.stylePool.epoch
+    }
     if (this.clusterCache.size > CLUSTER_CACHE_LIMIT) this.clusterCache.clear()
     if (this.sliceCache.size > SLICE_CACHE_LIMIT) this.sliceCache.clear()
     if (this.fillStyleCache.size > FILL_STYLE_CACHE_LIMIT) this.fillStyleCache.clear()
