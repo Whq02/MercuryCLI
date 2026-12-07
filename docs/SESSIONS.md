@@ -242,9 +242,10 @@ on the Google's agy row of Logins (which opens a new session on it). Each
 prompt you send goes to `agy acp` as your words and attachments alone; agy
 runs its own loop, tools, rules and quota, and the chat shows its replies,
 its thinking, its steps with their diffs and its permission asks as cards.
-Esc cancels its turn. The agy process lives as long as the session's runner;
-`Google's agy · <model>` rows appear once agy has offered its models in a
-session, and picking one asks agy to switch.
+Esc cancels its turn. If the pending prompt has not settled two seconds after
+Esc, Mercury closes the agy process and its tool server. Otherwise a live agy
+process is reused across turns. `Google's agy · <model>` rows appear once agy
+has listed its models in a session, and picking one asks agy to switch.
 
 The active background daemon hosts the terminal's session seats, warm
 runners and named crewmates as `mercury runner` children from its own build.
@@ -285,13 +286,16 @@ because there is nothing to resume.
 
 A session's name updates in three stages: when created, `"new session ·
 <project> · ready"`; at your first message, the first line of
-the prompt; and once its second reply lands, a short generated title (the
-session's own model, at `low` effort, writes one once per session, and only when no custom title is set,
-so a title you typed is never overwritten and title generation never runs twice; if
-generation cannot run offline or is refused, the existing title stays). A name
-never regresses to an earlier stage. `/title <words>` names the focused
+the prompt; and after at least two assistant replies, a short generated title
+if no title has been set. The request uses the current model, or the local
+helper if it is serving, with an effort near `low` where supported. On a
+local model it disables thinking and caps the request at 1,024 output tokens.
+A failed attempt leaves the title unchanged and can retry after 15 minutes.
+A name never regresses to an earlier stage. `/title <words>` names the focused
 session yourself (a typed name outranks and outlives the generated title), and a
-bare `/title` asks the model to generate one again; `r` on a board row
+bare `/title` asks the model to generate one again. For an agy session Mercury
+skips automatic titles, and bare `/title` or `/rename` asks you to name it
+instead without sending the chat to another model. `r` on a board row
 renames it there. The worker id appears only in the detail column and never as a
 session's title. `/rename <words>` names the session from the
 chat. The name lives in the terminal's title, in the Session Manager and in
@@ -923,6 +927,9 @@ enters the session's conversation, never starts a turn and never travels on
 a later turn. See [TRUST.md](TRUST.md).
 
 ## Before the context fills
+
+agy manages its own context: Mercury does not fold an agy session
+automatically or in response to `/compact`.
 
 Mercury sends every tool result whole: nothing is pruned before a summary.
 When the estimated context reaches the automatic-fold threshold, the fold
