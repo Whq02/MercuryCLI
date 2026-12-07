@@ -495,6 +495,7 @@ async function postGoogleToken(
       },
       body: body.toString(),
       ...(getProxyFetchOptions() as Record<string, unknown>),
+      redirect: 'error',
     } as RequestInit)
   } catch (error) {
     throw new Error(`google token endpoint unreachable (${url}): ${errorMessageWithCause(error)}`)
