@@ -37,9 +37,9 @@ function rebaseReads(live: ReadFileState, before: readonly ReadRow[], staged: Re
   const seen = new Map(before)
   const current = new Map(oldestFirstReads(live))
   const after = oldestFirstReads(staged)
-  const kept = new Set(after.map(([path]) => path))
+  const held = new Map(after)
   for (const [path, state] of before) {
-    if (!kept.has(path) && current.get(path) === state) live.delete(path)
+    if (held.get(path) !== state && current.get(path) === state) live.delete(path)
   }
   for (const [path, state] of after.slice(untouchedPrefix(before, after))) {
     if (seen.get(path) === state && current.get(path) !== state) continue

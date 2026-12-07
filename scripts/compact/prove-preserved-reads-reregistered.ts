@@ -274,6 +274,40 @@ console.log('L11 4000 seeded interleavings')
   check(`a fold alone publishes its staged order exactly (${serial} rounds), an idle fold changes nothing`, unequal === 0 && serial >= 1000, `${unequal} unequal`)
 }
 
+console.log('L12 a fold alone publishes every read it kept when the cache is at its byte bound')
+{
+  const BOUND = 25
+  const sized = (bytes: number, timestamp = 1): State => state('x'.repeat(bytes), timestamp)
+  const alone = (kept: number, was: readonly [number, number], now: readonly [number, number]): { live: string; published: boolean } => {
+    const reads = createFileStateCacheWithSizeLimit(20, BOUND)
+    const held = sized(kept)
+    reads.set('/w/p', held)
+    reads.set('/w/a', sized(was[0]))
+    reads.set('/w/b', sized(was[1]))
+    const tx = prepareFoldContext(contextOf(reads))
+    const staged = tx.context.readFileState
+    staged.clear()
+    staged.set('/w/p', held)
+    staged.set('/w/b', sized(now[1], 2))
+    staged.set('/w/a', sized(now[0], 2))
+    tx.commit()
+    const want = oldestFirstReads(staged)
+    const after = oldestFirstReads(reads)
+    return { live: order(reads), published: after.length === want.length && after.every(([path, value], index) => want[index]![0] === path && want[index]![1] === value) }
+  }
+  const witness = alone(5, [10, 9], [1, 18])
+  check('a 5-byte read the fold kept stays while an 18-byte re-read lands over a 9-byte one under a 25-byte bound', witness.published && witness.live === '/w/p /w/b /w/a', `${witness.live} | ${OWNER} must drop the state a fold replaced before it writes the replacements`)
+  let rounds = 0
+  let crossing = 0
+  let unpublished = 0
+  for (let kept = 1; kept <= 6; kept++) for (let a = 1; a <= 12; a += 3) for (let b = 1; b <= 12; b += 3) for (let reA = 1; reA <= 19; reA += 3) for (let reB = 1; reB <= 19; reB += 3) {
+    if (kept + a + b > BOUND || kept + reA + reB > BOUND) continue
+    rounds++
+    if (kept + a + reB > BOUND) crossing++
+    if (!alone(kept, [a, b], [reA, reB]).published) unpublished++
+  }
+  check(`${rounds} sizes that fit before and after the fold, ${crossing} of them over the bound while a replaced state still stands: each publishes the staged reads exactly`, unpublished === 0 && crossing > 0, `${unpublished} unpublished | ${OWNER} must drop the state a fold replaced before it writes the replacements`)
+}
 
 console.log(failures === 0 ? '\nprove-preserved-reads-reregistered: ALL PASS' : `\nprove-preserved-reads-reregistered: ${failures} FAIL`)
 process.exit(failures === 0 ? 0 : 1)
