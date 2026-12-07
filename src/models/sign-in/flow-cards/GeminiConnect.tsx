@@ -8,7 +8,8 @@ import { errorMessageWithCause } from '../../../platform/errors/errors.js'
 import { openBrowser } from '../../../platform/host-os/browser.js'
 import { useTerminalSize } from '../../../screen/fullscreen-layout/useTerminalSize.js'
 import { LAYOUT_BREAKPOINTS } from '../../../screen/fullscreen-layout/useLayoutTier.js'
-import { useLoad } from '../../../screen/effects/effects.js'
+import { useLayoutClaim, useLoad } from '../../../screen/effects/effects.js'
+import { useSettingsPopupFrameIfAny } from '../../../screen/settings/Settings.js'
 import { useMercuryTokens } from '../../../screen/widgets/useMercuryTokens.js'
 import {
   beginGeminiAiPlanBrowserConnect,
@@ -155,6 +156,12 @@ export function GeminiConnect({
   const [listenerNote, setListenerNote] = useState<string | undefined>(undefined)
   const planGateRef = useRef<GeminiPlanGate | undefined>(undefined)
   const [planGateShown, setPlanGateShown] = useState(false)
+  const frame = useSettingsPopupFrameIfAny()
+  useLayoutClaim(() => {
+    if (!frame || !planGateShown || leg !== 'choice') return
+    frame.setWarning(GEMINI_PLAN_GATE_LINE)
+    return () => frame.setWarning(null)
+  }, [frame, planGateShown, leg])
   const agy = useAgyRowFacts({ readOnMount: true })
   const [agyFocused, setAgyFocused] = useState(false)
   const [agyLines, setAgyLines] = useState<string[] | null>(null)
@@ -394,7 +401,7 @@ export function GeminiConnect({
           }}
           onCancel={() => settle(GEMINI_CONNECT_CANCELLED_RECEIPT)}
         />
-        {planGateShown ? <Text color={tokens.warning}>{GEMINI_PLAN_GATE_LINE}</Text> : null}
+        {planGateShown && !frame ? <Text color={tokens.warning}>{GEMINI_PLAN_GATE_LINE}</Text> : null}
         {agyLines !== null ? agyLines.map((line, index) => <Text key={index} wrap="wrap">{line}</Text>) : agyFocused ? <Text color={tokens.textSecondary} wrap="wrap">{AGY_HELP_LINE}</Text> : null}
       </Box>
     )

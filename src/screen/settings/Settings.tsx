@@ -29,6 +29,7 @@ export type SettingsPopupFrame = {
   close: (summary?: string) => void
   setLine: (line: string | null) => void
   setHint: (hint: string | null) => void
+  setWarning: (warning: string | null) => void
   setOwnsEscape: (owns: boolean) => void
   setMarker: (marker: string | null) => void
   setSubtitle: (subtitle: string | null) => void
@@ -86,6 +87,7 @@ export function Settings({
   const { addNotification } = useNotifications()
   const [line, setLine] = useState<string | null>(null)
   const [hint, setHint] = useState<string | null>(null)
+  const [warning, setWarning] = useState<string | null>(null)
   const [marker, setMarker] = useState<string | null>(null)
   const [subtitle, setSubtitle] = useState<string | null>(null)
   const [search, setSearch] = useState<SettingsPopupSearch | null>(null)
@@ -98,7 +100,7 @@ export function Settings({
     },
     [view, addNotification],
   )
-  const frame = useMemo<SettingsPopupFrame>(() => ({ close, setLine, setHint, setOwnsEscape, setMarker, setSubtitle, setSearch }), [close])
+  const frame = useMemo<SettingsPopupFrame>(() => ({ close, setLine, setHint, setWarning, setOwnsEscape, setMarker, setSubtitle, setSearch }), [close])
   const compactFrame = useMemo(() => ({ compact: geometry.compact && (geometry.rows === null || geometry.rows > SETTINGS_POPUP_COMPACT_CHROME_ROWS), setMarker }), [geometry.compact, geometry.rows])
   useKeybinding(
     'confirm:no',
@@ -120,7 +122,8 @@ export function Settings({
   const hintLines = wrapSettingsPopupHint(hintText, Math.max(1, inner))
   const hintRows = compact ? 0 : Math.min(Math.max(1, geometry.rowBudget), hintLines.length)
   const searchRow = search !== null && !tight
-  const bodyBudget = Math.max(1, geometry.rowBudget - Math.max(0, hintRows - 1) - (searchRow && compact ? 1 : 0))
+  const warningLines = warning === null ? [] : wrapSettingsPopupHint(warning, Math.max(1, inner))
+  const bodyBudget = Math.max(1, geometry.rowBudget - warningLines.length - Math.max(0, hintRows - 1) - (searchRow && compact ? 1 : 0))
   if (request.bodyOwnsFrame === true) {
     return (
       <Box ref={surfaceRef} flexDirection="column" width={geometry.width} {...(fixed ? { height: geometry.rows as number } : {})} flexShrink={0} overflow="hidden">
@@ -170,6 +173,7 @@ export function Settings({
           </PopupCompactContext.Provider>
         </SettingsPopupFrameContext.Provider>
       </Box>
+      {warningLines.map((text, index) => <Text key={index} color={tok.warning}>{text}</Text>)}
       <Box height={folded ? 0 : 1} flexShrink={0} />
       <Box height={hintRows} flexShrink={0} width={inner} overflow="hidden" flexDirection="column">
         {hintLines.slice(0, Math.max(1, hintRows)).map((text, index) => (
