@@ -4,6 +4,7 @@ cd "$(dirname "$0")/.." || exit 1
 . scripts/lib/project-home.sh
 . scripts/gate/suite-grants.sh
 . scripts/lib/python3.sh
+. scripts/lib/dead-letter-env.sh
 
 SUITES_DIR=${MERCURY_GATE_SUITES_DIR:-scripts}
 HERMETIC=0
@@ -279,12 +280,14 @@ cleanup() {
   local p
   for p in ${running_pids[@]+"${running_pids[@]}"}; do kill "$p" 2>/dev/null; done
   for p in ${running_pids[@]+"${running_pids[@]}"}; do wait "$p" 2>/dev/null; done
+  [ -n "${dead_letter_pid:-}" ] && kill "$dead_letter_pid" 2>/dev/null
   rm -rf "$outdir"
 }
 trap cleanup EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
 trap 'exit 129' HUP
+dead_letter_fence "$outdir" "$py" || { echo "the dead-letter box did not start (scripts/gate/dead-letter.py): no suite runs where a proof could reach a real host; check that $py runs it"; exit 78; }
 
 declare -a PASS=() FAIL=() PRINTED=()
 was_printed() { local d; for d in ${PRINTED[@]+"${PRINTED[@]}"}; do [ "$d" = "$1" ] && return 0; done; return 1; }

@@ -94,8 +94,9 @@ cpSync(join(REPO, 'scripts/run-all-suites.sh'), join(scratch, 'scripts/run-all-s
 cpSync(join(REPO, 'scripts/gate/run-suite.sh'), join(scratch, 'scripts/gate/run-suite.sh'))
 cpSync(join(REPO, 'scripts/gate/suite-grants.sh'), join(scratch, 'scripts/gate/suite-grants.sh'))
 cpSync(join(REPO, 'scripts/gate/timeline.py'), join(scratch, 'scripts/gate/timeline.py'))
+cpSync(join(REPO, 'scripts/gate/dead-letter.py'), join(scratch, 'scripts/gate/dead-letter.py'))
 mkdirSync(join(scratch, 'scripts', 'lib'), { recursive: true })
-for (const file of ['suite-env.sh', 'firstRunSeed.ts', 'project-home.sh', 'process-ledger.sh', 'proofScratch.cjs', 'proofBrowser.cjs', 'box_shape.py', 'python3.sh']) cpSync(join(REPO, 'scripts/lib', file), join(scratch, 'scripts/lib', file))
+for (const file of ['suite-env.sh', 'firstRunSeed.ts', 'project-home.sh', 'process-ledger.sh', 'proofScratch.cjs', 'proofBrowser.cjs', 'box_shape.py', 'python3.sh', 'dead-letter-env.sh']) cpSync(join(REPO, 'scripts/lib', file), join(scratch, 'scripts/lib', file))
 writeFileSync(
   join(scratch, 'scripts/gate/duration-seed.tsv'),
   'alpha\t5\nbeta\t5\ngamma\t5\ntypecheck\t5\nomega\t300\n',

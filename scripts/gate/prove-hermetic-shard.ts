@@ -44,7 +44,9 @@ const HS_FIX_HINTS: Array<[string, string]> = [
   ['the refresh road makes no', 'route the host named in the detail through the two pins ANTHROPIC_BASE_URL and MERCURY_ANTHROPIC_OAUTH_BASE'],
   ['the refresh went to the box', 'the refresh-road turn must connect to the box port set by MERCURY_ANTHROPIC_OAUTH_BASE'],
   ['the box answered the token', 'fix scripts/gate/dead-letter.py so it records POST /v1/oauth/token in its ledger'],
-  ['the shard pins the sign-in', 'add export MERCURY_ANTHROPIC_OAUTH_BASE="$HERMETIC_DEAD_BASE" to scripts/gate/ci-shard.sh'],
+  ['a suite run alone', 'fix suite_dead_letter_fence in scripts/lib/suite-env.sh so suite_env_guard exports every name of DEAD_LETTER_BASES (scripts/lib/dead-letter-env.sh) at a box it starts'],
+  ['the box of a suite run alone', 'fix suite_home_cleanup in scripts/lib/suite-env.sh so the EXIT trap of the runner ends the box its fence started (dead_letter_pid); scripts/gate/dead-letter.py ends itself too once its parent is gone'],
+  ['the local pool', 'fix scripts/run-all-suites.sh so it calls dead_letter_fence once before the first suite and every suite inherits MERCURY_GATE_DEAD_LETTER'],
 ]
 
 let failures = 0
@@ -338,8 +340,57 @@ section('§4 — the sign-in refresh road under the pin: a home seeded expired-w
   check('the refresh went to the box (the census names its port)', refreshLines.some(l => l.endsWith(`tcp ${BOX_HOST}:${readTrim(portFile)}`)), refreshLines.slice(0, 6).join(' · '))
   const ledger = censusOf(`${portFile}.ledger`)
   check('the box answered the token refresh itself (POST /v1/oauth/token in its ledger)', ledger.some(l => l === 'POST /v1/oauth/token'), ledger.join(' · ') || '(empty ledger)')
-  const shard = readFileSync(join(ROOT, 'scripts', 'gate', 'ci-shard.sh'), 'utf8')
-  check('the shard pins the sign-in endpoint to its box beside the messages base', shard.includes('export MERCURY_ANTHROPIC_OAUTH_BASE="$HERMETIC_DEAD_BASE"'))
+}
+
+section('§5 — a suite run alone, and the local pool, stand behind the fence the shard stands behind')
+{
+  const fenced = Object.keys(dump).filter(name => dump[name] === box && name !== 'MERCURY_GATE_DEAD_LETTER').sort()
+  const dumpOf = (file: string): Record<string, string> => Object.fromEntries(readTrim(file).split('\n').flatMap(line => (line.indexOf('=') > 0 ? [[line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]] : [])))
+  const runner = (envFile: string, more = ''): string => `#!/usr/bin/env bash\n# gate-class: pure\nset -u\n. '${join(ROOT, 'scripts', 'lib', 'suite-env.sh')}' || exit 78; suite_env_guard "$0"\nenv >'${envFile}'\n${more}exit 0\n`
+  const answers = (base: string): number => Number(spawnSync('curl', ['-s', '-o', '/dev/null', '-w', '%{http_code}', '--max-time', '3', '-X', 'POST', '-d', '{}', `${base}/v1/messages`], { encoding: 'utf8' }).stdout || 0)
+  const lone = { env: join(work, 'lone-env.txt'), answer: join(work, 'lone-answer.txt') }
+  mkdirSync(join(work, 'alone', 'lone'), { recursive: true })
+  writeFileSync(join(work, 'alone', 'lone', 'run-all.sh'), runner(lone.env, `curl -s -o /dev/null -w '%{http_code}' --max-time 3 -X POST -d '{}' "$ANTHROPIC_BASE_URL/v1/messages" >'${lone.answer}'\n`))
+  const scrubbed: NodeJS.ProcessEnv = { ...baseEnv, ANTHROPIC_BASE_URL: INHERITED_GATEWAY }
+  for (const k of Object.keys(scrubbed)) if (/^MERCURY_(?:GATE|CI|SUITE)_/.test(k)) delete scrubbed[k]
+  const alone = spawnSync('bash', [join(work, 'alone', 'lone', 'run-all.sh')], { cwd: ROOT, env: scrubbed, encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' })
+  const loneDump = dumpOf(lone.env)
+  const loneBox = loneDump.ANTHROPIC_BASE_URL ?? ''
+  const loneOpen = fenced.filter(name => loneDump[name] !== loneBox)
+  check(
+    `a suite run alone has every base the shard fences at one loopback box of its own (${fenced.length} names)`,
+    alone.status === 0 && /^http:\/\/127\.0\.0\.1:\d+$/.test(loneBox) && loneBox !== box && fenced.length >= 49 && loneOpen.length === 0,
+    alone.status !== 0 ? (alone.stdout + alone.stderr).slice(-300) : loneOpen.length > 0 ? `not at the box ${loneBox || '(unset)'}: ${loneOpen.join(' ')}` : `box ${loneBox || '(unset)'}, ${fenced.length} names`,
+  )
+  check('a suite run alone gets the 401 of the box from inside the suite', readTrim(lone.answer) === '401', `HTTP ${readTrim(lone.answer) || '(no answer)'}`)
+  let gone = false
+  for (let n = 0; n < 24 && !gone; n++) {
+    gone = answers(loneBox) === 0
+    if (!gone) await new Promise(r => setTimeout(r, 250))
+  }
+  check('the box of a suite run alone exits with its runner', gone, `${loneBox} still answers`)
+
+  const pool = { one: join(work, 'pool-one.txt'), two: join(work, 'pool-two.txt'), verdict: join(work, 'pool-verdict.json') }
+  for (const [name, file] of [['one', pool.one], ['two', pool.two]] as const) {
+    mkdirSync(join(work, 'pool', name), { recursive: true })
+    writeFileSync(join(work, 'pool', name, 'run-all.sh'), runner(file))
+  }
+  const pooled = spawnSync('bash', ['scripts/run-all-suites.sh'], {
+    cwd: ROOT,
+    env: { ...scrubbed, MERCURY_GATE_SUITES_DIR: join(work, 'pool'), MERCURY_GATE_NO_PREBUILD: '1', MERCURY_GATE_JOBS: '2', MERCURY_GATE_VERDICT_FILE: pool.verdict },
+    encoding: 'utf8',
+    timeout: 120_000,
+    killSignal: 'SIGKILL',
+  })
+  const one = dumpOf(pool.one)
+  const two = dumpOf(pool.two)
+  const poolBox = one.ANTHROPIC_BASE_URL ?? ''
+  const poolOpen = fenced.filter(name => one[name] !== poolBox || two[name] !== poolBox)
+  check(
+    'the local pool starts one box, and both of its suites have every fenced base at it',
+    pooled.status === 0 && /^http:\/\/127\.0\.0\.1:\d+$/.test(poolBox) && poolOpen.length === 0 && one.MERCURY_GATE_DEAD_LETTER === poolBox && two.MERCURY_GATE_DEAD_LETTER === poolBox,
+    pooled.status !== 0 ? (pooled.stdout + pooled.stderr).slice(-300) : `box ${poolBox || '(unset)'}; not at it: ${poolOpen.join(' ') || 'none'}; the second suite's box ${two.ANTHROPIC_BASE_URL ?? '(unset)'}`,
+  )
 }
 
 clearTimeout(guard)

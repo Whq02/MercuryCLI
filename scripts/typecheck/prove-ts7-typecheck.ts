@@ -200,6 +200,8 @@ try {
   mkdirSync(join(missingTree, 'node_modules'), { recursive: true })
   copyFileSync(RUNNER, join(missingTree, 'scripts', 'typecheck', 'run-all.sh'))
   cpSync(join(REPO, 'scripts', 'lib'), join(missingTree, 'scripts', 'lib'), { recursive: true })
+  mkdirSync(join(missingTree, 'scripts', 'gate'))
+  copyFileSync(join(REPO, 'scripts', 'gate', 'dead-letter.py'), join(missingTree, 'scripts', 'gate', 'dead-letter.py'))
   const missingEnv: NodeJS.ProcessEnv = {}
   for (const [k, v] of Object.entries(process.env)) {
     if (k.startsWith('MERCURY_') && k !== 'MERCURY_CONFIG_DIR') continue

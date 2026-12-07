@@ -15,6 +15,7 @@ suite_env_guard() {
   suite_scratch_init "$runner"
   export MERCURY_LOCAL_PROBE_TARGETS="${MERCURY_LOCAL_PROBE_TARGETS:-none}"
   [ "${MERCURY_SUITE_ENV:-}" = "any" ] && return 0
+  suite_dead_letter_fence "$runner"
   if [ ! -r "$runner" ]; then
     echo "suite environment: cannot read runner declarations: $runner" >&2
     exit 78
@@ -51,6 +52,17 @@ suite_env_guard() {
   [ -z "$foreign" ] && return 0
   echo "suite $(basename "$dir"): refusing to start — foreign MERCURY_* in the environment:$foreign" >&2
   echo "  a proof never reads the machine: unset them (a Mercury session's tool shell scrubs its own stamps by default), or MERCURY_SUITE_ENV=any for a deliberate run" >&2
+  exit 78
+}
+
+suite_dead_letter_fence() {
+  . "$(dirname "${BASH_SOURCE[0]}")/dead-letter-env.sh"
+  if dead_letter_fence "$MERCURY_SUITE_TMPDIR"; then
+    [ -z "$dead_letter_pid" ] || trap suite_home_cleanup EXIT
+    return 0
+  fi
+  echo "suite $(basename "$(dirname "$1")"): refusing to start — the dead-letter box did not start (scripts/gate/dead-letter.py), so a proof could reach a real provider host" >&2
+  echo "  it needs a Python 3 on PATH; MERCURY_SUITE_ENV=any runs the suite on the machine's own environment for a deliberate run" >&2
   exit 78
 }
 
@@ -131,6 +143,10 @@ suite_home_guard() {
 }
 
 suite_home_cleanup() {
+  if [ -n "${dead_letter_pid:-}" ]; then
+    kill "$dead_letter_pid" 2>/dev/null
+    rm -rf "$dead_letter_dir"
+  fi
   [ -n "${__suite_home_scratch:-}" ] && rm -rf "$__suite_home_scratch"
   if [ -n "${__suite_temp_scratch:-}" ]; then
     suite_browser_cleanup >&2
