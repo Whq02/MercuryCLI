@@ -111,6 +111,14 @@ export function agyConfigOf(options: readonly SessionConfigOption[] | null | und
   }
 }
 
+export function matchAgyChoice(word: string, choices: readonly AgyChoice[]): { choice: AgyChoice } | { matches: AgyChoice[] } {
+  const wanted = word.trim().toLowerCase()
+  const exact = choices.find(c => c.value.toLowerCase() === wanted || c.name.toLowerCase() === wanted)
+  if (exact !== undefined) return { choice: exact }
+  const matches = choices.filter(c => c.value.toLowerCase().includes(wanted) || c.name.toLowerCase().includes(wanted))
+  return matches.length === 1 ? { choice: matches[0]! } : { matches }
+}
+
 function refuseWhenSuspended(): void {
   const held = agySuspension()
   if (held !== null) throw new AgyFailureError(held)
