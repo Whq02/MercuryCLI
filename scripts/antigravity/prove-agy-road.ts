@@ -18,6 +18,8 @@ t.section('control: the tripwire refuses a request that leaves loopback')
 
 const { processRows } = await import('./process-rows.ts')
 await processRows(road)
+const { seatRows } = await import('./seat-rows.ts')
+await seatRows(road)
 
 t.section('nothing left loopback, and Mercury opened nothing under ~/.gemini')
 t.check('no request left loopback during the whole road', road.trips.length === 0, JSON.stringify(road.trips))
