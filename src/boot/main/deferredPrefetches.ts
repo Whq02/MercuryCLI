@@ -18,6 +18,9 @@ export function startDeferredPrefetches(): void {
   void import('../../engine/requests/clientContractLearned.js')
     .then(({ startClientContractPeek }) => startClientContractPeek())
     .catch((error: unknown) => logForDebugging(`client contract: the daily peek did not start: ${String(error)}`))
+  void import('../../models/roads/gemini/antigravityClientContract.js')
+    .then(({ startAntigravityClientPeek }) => startAntigravityClientPeek())
+    .catch((error: unknown) => logForDebugging(`antigravity client contract: the daily peek did not start: ${String(error)}`))
   void (async () => {
     try {
       void getUserContext().catch(passedOver)

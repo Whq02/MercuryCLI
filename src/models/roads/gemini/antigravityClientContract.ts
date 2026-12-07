@@ -9,6 +9,7 @@ import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/pro
 import { getEssentialTrafficOnlyReason, isLoopbackUrl, isProofShapeRun, proofShapeReason } from '../privacyLevel.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
+import { sleep } from '../../../platform/async/sleep.js'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
 import { compareClientContractVersions, readAnswerText } from '../../../engine/requests/clientContractLearned.js'
 
@@ -248,4 +249,10 @@ export function peekAntigravityClient(io?: AntigravityClientIo & { force?: boole
   })
   peekInFlight = work
   return work
+}
+
+export async function startAntigravityClientPeek(): Promise<AntigravityClientPeek | undefined> {
+  const { geminiPlanConnected } = await import('./geminiAccounts.js')
+  if (!geminiPlanConnected()) return undefined
+  return sleep(0, undefined, { unref: true }).then(() => peekAntigravityClient())
 }
