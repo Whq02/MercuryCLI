@@ -27,12 +27,12 @@ const { createAssistantMessage, createUserMessage, createProgressMessage } = awa
 const { createSystemMessage, createCommandInputMessage, createFoldBoundaryMessage } = await import('../../src/engine/message-shapes/systemMessages.ts')
 const { createAttachmentMessage } = await import('../../src/engine/attachments/turnAttachments.ts')
 const { getTranscriptPath, recordTranscript, recordSidechainTranscript, registerCrewmateTranscriptDestination, flushSessionStorage, resetProjectForTesting } = await import('../../src/sessions/transcripts/sessionStorage.ts')
-const { settleTranscriptMessage, getSessionMessages } = await import('../../src/sessions/transcripts/writer.ts')
+const { settleTranscriptMessage, getSessionMessages, closeCrewmateTranscript } = await import('../../src/sessions/transcripts/writer.ts')
 const { loadConversationForResume } = await import('../../src/sessions/resume/conversationRecovery.ts')
 const { buildScreenConversation, cleanForTranscript, removeExtraFields } = await import('../../src/sessions/transcripts/chain.ts')
 const { loadTranscriptFile } = await import('../../src/sessions/transcripts/loading.ts')
 const { _resetTranscriptReaderForTesting } = await import('../../src/sessions/transcripts/transcriptReader.ts')
-const { listCrewmateTranscriptPaths } = await import('../../src/sessions/transcripts/paths.ts')
+const { listCrewmateTranscriptPaths, getCrewmateTranscriptPath } = await import('../../src/sessions/transcripts/paths.ts')
 const { historyHead, historyLines, historyPartDir } = await import('../../src/sessions/transcripts/historyParts.ts')
 const { pairConversationMessages } = await import('../../src/engine/message-shapes/resultPairing.ts')
 const { planApiConversation } = await import('../../src/engine/messages/apiPlan.ts')
@@ -721,6 +721,48 @@ try {
     _resetTranscriptReaderForTesting()
     const copyLoaded = existsSync(copyFile) ? await loadTranscriptFile(copyFile, { throwOnError: true }) : undefined
     check(`damaged boundary before row (${kind})`, 'recording a loaded damaged fold line ahead of another row keeps order, leaves keptUuids untouched and loads cleanly', !copyThrew && copyIds.indexOf(prior.uuid) >= 0 && copyIds.indexOf(prior.uuid) < copyIds.indexOf(keeps.uuid) && isDeepStrictEqual(copyPrior?.payload?.fields?.compactMetadata?.preservedSegment?.keptUuids, badList) && Boolean(copyLoaded?.messages.has(prior.uuid) && copyLoaded?.messages.has(keeps.uuid)))
+  }
+  {
+    const sid = start()
+    const bounds = 'the writer keeps what it knows of each transcript in bounded caches with an owner end: getSessionMessages, registerCrewmateTranscriptDestination and closeCrewmateTranscript in src/sessions/transcripts/writer.ts'
+    const owned = (ok: boolean, demand: string): void => {
+      check('writer cache bounds', demand, ok)
+      if (!ok) console.log(`  ${bounds}`)
+    }
+    for (let at = 0; at < 300; at++) await getSessionMessages(asSessionId(randomUUID()))
+    const held = (getSessionMessages.cache as { size: number }).size
+    owned(held <= 64, `300 sessions asked for their record ids leave at most 64 sets held (${held} held)`)
+    switchSession(sid)
+
+    const agent = asAgentId('a1234568a'), pinned = join(home, 'crew-closed.jsonl')
+    registerCrewmateTranscriptDestination(agent, pinned)
+    const opening = user('Open the seat.'), answer = reply('Seat answer.')
+    await recordSidechainTranscript([opening, answer], agent)
+    closeCrewmateTranscript(agent)
+    registerCrewmateTranscriptDestination(agent, pinned)
+    await recordSidechainTranscript([opening, answer], agent)
+    await flushSessionStorage()
+    const once = raw(pinned).map(row => row.recordId).filter(id => id === opening.uuid || id === answer.uuid)
+    owned(isDeepStrictEqual(once, [opening.uuid, answer.uuid]), `a seat closed with rows still queued and reopened at once writes each row once (${once.length} rows of the 2 messages)`)
+
+    const beside = reply('Written by another writer.')
+    appendFileSync(pinned, encodeTranscriptLine(pinned, { ...beside, parentUuid: answer.uuid, isSidechain: true, agentId: agent, sessionId: sid, cwd: home, version: '1.0.0' }).line)
+    closeCrewmateTranscript(agent)
+    await flushSessionStorage()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    registerCrewmateTranscriptDestination(agent, pinned)
+    await recordSidechainTranscript([beside], agent, answer.uuid)
+    await flushSessionStorage()
+    const reread = raw(pinned).filter(row => row.recordId === beside.uuid).length
+    owned(reread === 1, `a closed seat's record ids are dropped once its rows are on disk: reopened, it reads the file as it stands and does not write a row already there again (${reread} copies)`)
+
+    closeCrewmateTranscript(agent)
+    await flushSessionStorage()
+    const late = reply('After the seat closed.')
+    await recordSidechainTranscript([late], agent, beside.uuid)
+    await flushSessionStorage()
+    const underSession = getCrewmateTranscriptPath(agent)
+    owned(!raw(pinned).some(row => row.recordId === late.uuid) && existsSync(underSession) && raw(underSession).some(row => row.recordId === late.uuid), 'a closed seat no longer holds its pinned destination: a row for it lands in its transcript under the session')
   }
 } finally {
   await api.close()
