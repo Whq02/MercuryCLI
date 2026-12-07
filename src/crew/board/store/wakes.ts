@@ -26,8 +26,9 @@ export function complete(ctx: StoreContext, p: BoardPrincipal, outcome: BoardSet
     const seat = seats().find(seat => seat.agent === p.author.agentId)!
     if (!wakes.complete(seat, p.author.executionId, latest(), outcome)) return undefined
     db.prepare('UPDATE seat_state SET active = 0 WHERE agent = ?').run(p.author.agentId)
-    if (outcome !== 'completed') return undefined
+    if (outcome !== 'completed' && outcome !== 'failed') return undefined
     wakes.unread(seat, unreadBy(ctx, seat.agent))
+    if (outcome === 'failed') return undefined
     const wait = wakes.wait(seat.agent)
     return wait ? { kind: 'parked', event: boardWaitWords(wait.predicate) } : { kind: 'done' }
   })

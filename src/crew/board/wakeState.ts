@@ -37,6 +37,8 @@ export function createWakeState(db: Database, readOnly: boolean) {
     db.prepare('DELETE FROM wake_events WHERE agent = ? AND version = ?').run(agent, version)
   }
   const state = (agent: string): 'running' | 'parked' => exists() && db.prepare('SELECT state FROM wake_seats WHERE agent = ?').get(agent)?.state === 'parked' ? 'parked' : 'running'
+  const failed = (agent: string): boolean => db.prepare('SELECT outcome FROM wake_seats WHERE agent = ?').get(agent)?.outcome === 'failed'
+  const intervenes = (event: BoardEvent): boolean => event.author.agentId === 'main' || event.authorRole === 'owner'
   const candidate = (row: Record<string, unknown>): BoardWake => ({ agent: String(row.agent), eventId: String(row.event), seq: Number(row.seq), version: Number(row.version) })
   const pending = (): BoardWake[] => exists() ? db.prepare("SELECT e.* FROM wake_events e JOIN wake_seats s USING (agent) WHERE s.state = 'parked' AND s.outcome IN ('completed', 'failed') AND NOT EXISTS (SELECT 1 FROM wake_claims c WHERE c.agent = e.agent) AND NOT EXISTS (SELECT 1 FROM seen_events v WHERE v.agent = e.agent AND v.event = e.event) AND (e.version = 0 OR EXISTS (SELECT 1 FROM wake_waits w WHERE w.agent = e.agent AND w.version = e.version AND w.armed = 1)) ORDER BY e.seq").all().map(candidate) : []
   return {
@@ -90,6 +92,7 @@ export function createWakeState(db: Database, readOnly: boolean) {
     posted(event: BoardEvent, seats: readonly WakeSeat[]): string[] {
       const recipients: string[] = []
       for (const seat of seats) {
+        if (failed(seat.agent) && !intervenes(event)) continue
         const current = wait(seat.agent)
         const matches = current !== undefined && (!current.standing || state(seat.agent) === 'parked') && matchesBoardWait(event, current, seat.agent)
         const named = state(seat.agent) === 'parked' && boardNamesSeat(event, seat)
@@ -100,8 +103,15 @@ export function createWakeState(db: Database, readOnly: boolean) {
       return recipients
     },
     unread(seat: WakeSeat, events: readonly BoardEvent[]): void {
+      const held = failed(seat.agent)
+      if (held) {
+        const kept = new Set(events.filter(intervenes).map(event => event.eventId))
+        for (const row of db.prepare('SELECT event FROM wake_events WHERE agent = ?').all(seat.agent)) {
+          if (!kept.has(String(row.event))) db.prepare('DELETE FROM wake_events WHERE agent = ? AND event = ?').run(seat.agent, String(row.event))
+        }
+      }
       for (const event of events) {
-        if (boardNamesSeat(event, seat)) db.prepare('INSERT OR IGNORE INTO wake_events VALUES (?, ?, ?, 0)').run(seat.agent, event.eventId, event.seq)
+        if (boardNamesSeat(event, seat) && (!held || intervenes(event))) db.prepare('INSERT OR IGNORE INTO wake_events VALUES (?, ?, ?, 0)').run(seat.agent, event.eventId, event.seq)
       }
     },
     presented(agent: string, ids: readonly string[]): void {
