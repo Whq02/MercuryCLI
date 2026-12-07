@@ -135,6 +135,20 @@ section('§4 the notice while it waits, and ctrl-c skips it')
   check('nothing was stored for the skipped ask', entry?.handoff === null, `${j(entry?.handoff)}; a ctrl-c-skipped ask must leave the entry handoff null (src/sessions/mneme/exitHandoff.ts, src/commands/exit/ExitHandoff.tsx)`)
 }
 
+section('exit handoff uses only the current session and its current engine')
+for (const [i, next] of ['agy', 'another-session', 'another-engine'].entries()) {
+  freshSession(`00000000-0000-4000-8000-00000000e01${i}`)
+  noteSessionEngine('agy')
+  noteSessionEngine('claude-sonnet-4-6')
+  forked.saveCacheSafeParams({ ...fakeParams, forkContextMessages: [reply('Stand-in agy did: first fixture passage')] })
+  if (next === 'another-session') state.switchSession('00000000-0000-4000-8000-00000000e005' as never)
+  noteSessionEngine(next === 'another-session' ? 'claude-sonnet-4-6' : next === 'another-engine' ? 'local/test' : 'agy')
+  const due = exitNoteDue()
+  let calls = 0
+  const result = await leaveNoteBeforeExit({ run: (async () => { calls++; return { messages: [reply('unexpected handoff')], terminal: { reason: 'completed' } } }) as never })
+  check(`after switching to ${next}, exit does not ask from the previous turn's cache`, !due && result === 'skipped' && calls === 0, `${j({ due, result, calls })}; leaveNoteBeforeExit must match the cached turn to the open lineage before any ask`)
+}
+
 console.log('\n============================================================')
 if (failures === 0) {
   console.log(` ✅ EXIT HANDOFF GREEN (${checks} checks)`)
