@@ -242,31 +242,42 @@ try {
     const stored = existsSync(authFile) ? JSON.parse(readFileSync(authFile, 'utf8')) as { plan?: { projectId?: string; email?: string; tokens?: { refreshToken?: string } }; preferredSource?: string } : {}
     check(`${id}: the grant is stored auth-scoped with the project, the e-mail and a refresh token, as the active source`, stored.plan?.projectId === 'project-fixture-123' && stored.plan.email === EMAIL && stored.plan.tokens?.refreshToken === '1//refresh-fixture' && stored.preferredSource === 'plan', `${JSON.stringify({ ...stored, plan: stored.plan ? { ...stored.plan, tokens: 'masked' } : undefined })} · the stored grant is written by src/models/roads/gemini/geminiAccounts.ts and must carry projectId, email, a refresh token and preferredSource plan`)
   }
-  {
-    const id = 'agy-120x40'
+  const agyBin = join(ROOT, 'agy-bin')
+  const agyHome = join(ROOT, 'agy-home')
+  mkdirSync(agyHome, { recursive: true })
+  installStandIn(agyBin, '1.5.25', NODE)
+  writeFileSync(join(CWD, 'hello.txt'), 'hello\n')
+  const AGY_ROW = "Google's agy 1.5.25 — Gemini on your plan"
+  const PROMPT = 'Add agy to hello.txt'
+  for (const door of ['picker', 'logins'] as const) {
+    const id = `agy-${door}-120x40`
     const home = join(ROOT, id)
-    const agyBin = join(ROOT, 'agy-bin')
-    const agyHome = join(ROOT, 'agy-home')
-    const agyLog = join(ROOT, 'agy.jsonl')
-    mkdirSync(agyHome, { recursive: true })
-    installStandIn(agyBin, '1.5.25', NODE)
-    writeFileSync(join(CWD, 'hello.txt'), 'hello\n')
+    const agyLog = join(ROOT, `${id}.agy.jsonl`)
     seedFirstRun(home, [CWD])
     writeFileSync(join(home, 'settings.json'), JSON.stringify({ view: { reducedMotion: true }, activity: { tips: { enabled: false } } }))
     const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${agyBin}:${process.env.PATH ?? ''}`, MERCURY_AGY_PATH: join(agyBin, 'agy'), HOME: agyHome, STANDIN_AGY_LOG: agyLog, STANDIN_AGY_SCENARIO: 'turn', ANTHROPIC_API_KEY: FIXTURE_API_KEY, MERCURY_CONFIG_DIR: home, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_DAEMON_DIR: join(home, 'daemon'), MERCURY_HOME: join(home, 'home'), MERCURY_HEALTH_STATE_DIR: join(home, 'health'), MERCURY_BOOT_PREFLIGHT: '0', MERCURY_LOCAL_PROBE_TARGETS: 'none', MERCURY_LIVE_GLYPHS: '0', MERCURY_LIVE_CLOCK: '0', MERCURY_CRITTER_GAZE: '0', MERCURY_CRITTER_IDLE: '0', MERCURY_CRITTER_SLEEP: '0', TERM_PROGRAM: 'vscode' }
     for (const k of ['ANTHROPIC_AUTH_TOKEN', 'OPENAI_API_KEY', 'GOOGLE_API_KEY', 'GEMINI_API_KEY', 'MERCURY_OAUTH_TOKEN', 'MERCURY_MODEL', 'NODE_ENV']) delete env[k]
-    const PROMPT = 'Add agy to hello.txt'
-    const sends: Send[] = [
-      { requireAwait: true, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, awaitSettleTicks: 3, data: 'm' },
-      { ...gate("Google's agy", click, 'picker'), targetText: "Google's agy" },
-      gate("Google's agy", '\r', 'picked'),
-      { requireAwait: true, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, awaitSettleTicks: 6, data: '\r' },
-      gate('Type a prompt', `${PROMPT}\r`, 'chat'),
-      witness(`Stand-in agy did: ${PROMPT}`, 'replied'),
-    ]
+    const opening: Send[] = door === 'picker'
+      ? [
+          { requireAwait: true, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, awaitSettleTicks: 3, data: 'm' },
+          { ...gate("Google's agy", click, 'picker'), targetText: "Google's agy" },
+          gate("Google's agy", '\r', 'picked'),
+          { requireAwait: true, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, awaitSettleTicks: 6, data: '\r' },
+        ]
+      : [
+          { requireAwait: true, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, awaitSettleTicks: 3, data: SHIFT_RIGHT },
+          gate('+ new · n', 'm'),
+          { ...gate('Gemini — sign in', click), targetText: 'Gemini — sign in' },
+          gate('Gemini — sign in', '\r'),
+          witness(`❯ ${GEMINI_ROW}`, 'landed'),
+          gate('↵ sign in · tab to search · esc back', '\r'),
+          gate(AGY_ROW, `${ESC}[B${ESC}[B${ESC}[B`, 'card'),
+          gate('Mercury starts the agy you', '\r', 'help'),
+        ]
+    const sends: Send[] = [...opening, gate('Type a prompt', `${PROMPT}\r`, 'chat'), witness(`Stand-in agy did: ${PROMPT}`, 'replied')]
     const out = join(ROOT, `${id}.json`)
     const cfg = join(ROOT, `${id}.cfg.json`)
-    writeFileSync(cfg, JSON.stringify({ argv: [NODE, BIN], cwd: CWD, cols: 120, rows: 40, total: 560, sends, readyText: 'ready · agy', stableTicks: 3, out }))
+    writeFileSync(cfg, JSON.stringify({ argv: [NODE, BIN], cwd: CWD, cols: 120, rows: 40, total: 640, sends, readyText: 'ready · agy', stableTicks: 3, out }))
     const result = await capture(cfg, env, vshotBudgetMs(240_000))
     await endOwnedDaemon(home)
     const captured = existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')) as { marks?: Array<{ label: string; grid: Grid }> } : null
@@ -275,7 +286,14 @@ try {
     const flat = (text: string): string => text.replace(/[│╭╮╰╯─]/g, ' ').replace(/\s+/g, ' ').trim()
     const agyEntries = readStandInLog(agyLog)
     check(`${id}: every send delivered`, result.status === 0, `${result.stderr.slice(-800)} · rerun with --frames <dir> and read the marks to see which screen stalled`)
-    check(`${id}: the model picker lists Google's agy with the agy installed on PATH`, flat(marks.get('picker') ?? '').includes("Google's agy"), `${flat(marks.get('picker') ?? '').slice(0, 400)} · getAgyModelOptions in src/models/catalogue/agyModel.ts lists the row when agy is found`)
+    if (door === 'picker') {
+      check(`${id}: the model picker lists Google's agy with the agy installed on PATH`, flat(marks.get('picker') ?? '').includes("Google's agy"), `${flat(marks.get('picker') ?? '').slice(0, 400)} · getAgyModelOptions in src/models/catalogue/agyModel.ts lists the row when agy is found`)
+    } else {
+      const card = flat(marks.get('card') ?? '')
+      check(`${id}: the Gemini pick ends with the Google's agy row, read when the pick opened, with no key pressed`, card.includes(AGY_ROW) && card.indexOf(AGY_ROW) > card.indexOf('Sign in with Google'), `${card.slice(0, 600)} · geminiPickOptions in src/screen/boot-face/logins/pickLines.ts appends agyConnectRow (src/models/sign-in/agy-connect/agyConnectRow.ts); the pick's lines must repaint when the read lands`)
+      const pane = (marks.get('help') ?? '').split('\n').map(line => line.slice(Math.max(line.lastIndexOf('│'), line.lastIndexOf('╮'), line.lastIndexOf('╯')) + 1)).join(' ').replace(/\s+/g, ' ').trim()
+      check(`${id}: with the row focused the pane shows the help line`, pane.includes('Mercury starts the agy you installed and shows its work.') && pane.includes('agy signs you in and keeps the sign-in') && pane.includes("its agent, tools and quota are Google's."), `${pane.slice(0, 600)} · loginsPickPaneLines in src/screen/boot-face/logins/pickLines.ts shows AGY_HELP_LINE for the agy row`)
+    }
     const replied = flat(marks.get('replied') ?? '')
     check(`${id}: a new session on agy shows agy's reply and its step`, replied.includes(`Stand-in agy did: ${PROMPT}`) && replied.includes('Edit hello.txt') && !replied.includes('API Error'), `${replied.slice(-600)} · the session's turn must go through agyTurnEvents (src/engine/loop/agyTurn.ts) in the built bundle`)
     const prompts = sentBy(agyEntries, 'session/prompt').map(entry => (entry.msg?.params as { prompt?: unknown }).prompt)
