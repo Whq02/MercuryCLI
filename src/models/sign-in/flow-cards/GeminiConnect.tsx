@@ -11,8 +11,10 @@ import { LAYOUT_BREAKPOINTS } from '../../../screen/fullscreen-layout/useLayoutT
 import { useLoad } from '../../../screen/effects/effects.js'
 import { useMercuryTokens } from '../../../screen/widgets/useMercuryTokens.js'
 import {
+  beginGeminiAiPlanBrowserConnect,
   beginGeminiBrowserConnect,
   beginGeminiPlanBrowserConnect,
+  disconnectGeminiAiPlanAtGoogle,
   geminiOauthClientConfig,
   writeGeminiOauthClientConfig,
   type GeminiConnectHandles,
@@ -21,19 +23,19 @@ import {
   GEMINI_CONNECT_CANCELLED_RECEIPT,
   GEMINI_CONNECT_STOPPED_RECEIPT,
   activateGeminiSource,
+  finishGeminiAiPlanConnect,
   finishGeminiOauthConnect,
   finishGeminiPlanConnect,
   geminiConnectFailedReceipt,
   storeGeminiApiKeyLogin,
 } from '../../roads/gemini/geminiLogin.js'
 import { keyPasteGuardNote } from '../../../screen/widgets/faces/keyPasteGuards.js'
-import { getGlobalConfig, saveGlobalConfig } from '../../../platform/config/globalConfig.js'
 import {
   GEMINI_API_KEY_PAGE,
   GEMINI_CONNECT_INTRO,
   GEMINI_CONNECT_COMPACT_INTRO,
   GEMINI_CONNECT_TITLE,
-  GEMINI_PLAN_BACK_NOTE,
+  GEMINI_PLAN_GATE_LINE,
   GEMINI_KEY_BILLING_NOTE,
   geminiConnectRowAction,
   geminiConnectRows,
@@ -42,17 +44,21 @@ import {
   geminiGuidePaneLines,
   geminiGuideReturnStep,
   geminiGuideStep,
+  geminiAiPlanLegLines,
   geminiKeyLegLines,
   geminiPlanLegLines,
   liveGeminiConnectFacts,
+  pressGeminiPlanGate,
   type GeminiConnectFacts,
   type GeminiGuideLine,
   type GeminiGuideOpenState,
   type GeminiGuideStepNumber,
+  type GeminiPlanGate,
 } from '../gemini-connect/geminiConnectGuide.js'
 import { KeyCardTitle } from './KeyCardTitle.js'
 import { usePopupCompact } from '../../../screen/overlays/popupFormContext.js'
 import { geminiClientSteps } from '../gemini-connect/clientSteps.js'
+import { AGY_HELP_LINE, AGY_ROW_VALUE, agyConnectRow, runAgyRow, useAgyRowFacts } from '../agy-connect/agyConnectRow.js'
 
 function GuideLines({ lines }: { lines: GeminiGuideLine[] }): React.ReactNode {
   const tokens = useMercuryTokens()
@@ -129,7 +135,7 @@ export function GeminiConnect({
   const size = useTerminalSize()
   const compact = size.columns < LAYOUT_BREAKPOINTS.cockpitMin || size.rows < LAYOUT_BREAKPOINTS.cockpitMinRows
   const popupCompact = usePopupCompact().compact
-  const [leg, setLeg] = useState<'choice' | 'key' | 'guide' | 'plan'>('choice')
+  const [leg, setLeg] = useState<'choice' | 'key' | 'guide' | 'plan' | 'ai-plan'>('choice')
   const [facts, setFacts] = useState<GeminiConnectFacts>(() => liveGeminiConnectFacts())
   const [step, setStep] = useState<GeminiGuideStepNumber>(1)
   const [opened, setOpened] = useState<GeminiGuideOpenState | undefined>(undefined)
@@ -147,13 +153,22 @@ export function GeminiConnect({
   const [cursorOffset, setCursorOffset] = useState(0)
   const [phase, setPhase] = useState<'starting' | 'waiting' | 'exchanging'>('starting')
   const [listenerNote, setListenerNote] = useState<string | undefined>(undefined)
-  const [backNote, setBackNote] = useState(false)
+  const planGateRef = useRef<GeminiPlanGate | undefined>(undefined)
+  const [planGateShown, setPlanGateShown] = useState(false)
+  const agy = useAgyRowFacts({ readOnMount: true })
+  const [agyFocused, setAgyFocused] = useState(false)
+  const [agyLines, setAgyLines] = useState<string[] | null>(null)
   const [authorizeUrl, setAuthorizeUrl] = useState<string | undefined>(undefined)
   const copying = useSignInCopy()
   const handlesRef = useRef<GeminiConnectHandles | undefined>(undefined)
   const settledRef = useRef(false)
   const openRunRef = useRef(0)
   const stepFiveBackRef = useRef<'step4' | 'choice'>('step4')
+
+  const holdPlanGate = (gate: GeminiPlanGate | undefined): void => {
+    planGateRef.current = gate
+    setPlanGateShown(gate !== undefined)
+  }
 
   const settle = (receipt: string, ok = false): void => {
     if (settledRef.current) return
@@ -205,29 +220,32 @@ export function GeminiConnect({
   }
 
   useLoad(signal => {
-    if (leg !== 'guide' && leg !== 'plan') return
+    if (leg !== 'guide' && leg !== 'plan' && leg !== 'ai-plan') return
     if (leg === 'guide' && step <= 4) {
       openStepPage(step)
       return
     }
     if (leg === 'guide' && step !== 6) return
-    const plan = leg === 'plan'
-    const handles = plan
-      ? beginGeminiPlanBrowserConnect({ onListenerIssue: message => setListenerNote(message) })
-      : beginGeminiBrowserConnect({ onListenerIssue: message => setListenerNote(message) })
+    const onListenerIssue = (message: string): void => setListenerNote(message)
+    const handles =
+      leg === 'plan'
+        ? beginGeminiPlanBrowserConnect({ onListenerIssue })
+        : leg === 'ai-plan'
+          ? beginGeminiAiPlanBrowserConnect({ onListenerIssue, onAuthorizeUrl: url => setAuthorizeUrl(url) })
+          : beginGeminiBrowserConnect({ onListenerIssue })
     handlesRef.current = handles
     setAuthorizeUrl(handles.authorizeUrl || undefined)
     setPhase('waiting')
     handles.result
       .then(async () => {
         if (signal.aborted || settledRef.current) return
-        const outcome = plan ? await finishGeminiPlanConnect() : await finishGeminiOauthConnect()
+        const outcome = leg === 'plan' ? await finishGeminiPlanConnect() : leg === 'ai-plan' ? finishGeminiAiPlanConnect() : await finishGeminiOauthConnect()
         if (!signal.aborted) settle(outcome.receipt, outcome.ok)
       })
       .catch(error => {
         if (signal.aborted || settledRef.current) return
         const failure = errorMessageWithCause(error)
-        const back = plan ? undefined : geminiGuideReturnStep(failure)
+        const back = leg === 'guide' ? geminiGuideReturnStep(failure) : undefined
         if (back === undefined) {
           settle(geminiConnectFailedReceipt(error))
           return
@@ -241,9 +259,9 @@ export function GeminiConnect({
   }, [leg, step])
 
   useInput((input, key, event) => {
-    if ((leg !== 'guide' && leg !== 'plan') || (leg === 'guide' && step === 5)) return
+    if ((leg !== 'guide' && leg !== 'plan' && leg !== 'ai-plan') || (leg === 'guide' && step === 5)) return
     if (key.escape) {
-      if (step === 6 || leg === 'plan') {
+      if (step === 6 || leg === 'plan' || leg === 'ai-plan') {
         handlesRef.current?.cancel('cancelled from the connect surface')
         settle(GEMINI_CONNECT_STOPPED_RECEIPT)
         return
@@ -315,18 +333,45 @@ export function GeminiConnect({
           {popupCompact ? GEMINI_CONNECT_COMPACT_INTRO : GEMINI_CONNECT_INTRO}
         </Text>
         <Select
-          options={geminiConnectRows(facts)}
+          options={[...geminiConnectRows(facts), agyConnectRow(agy)]}
+          onFocus={value => {
+            setAgyFocused(value === AGY_ROW_VALUE)
+            setAgyLines(null)
+          }}
           onChange={value => {
-            if (value !== 'client' && geminiConnectRowAction(facts, value) === 'activate') {
-              const outcome = activateGeminiSource(value === 'key' ? 'api-key' : value === 'plan' ? 'plan' : 'oauth')
+            if (value === AGY_ROW_VALUE) {
+              holdPlanGate(undefined)
+              void runAgyRow().then(run => (run.ok ? settle(run.lines[0]!, true) : setAgyLines(run.lines)))
+              return
+            }
+            if (value !== 'plan') holdPlanGate(undefined)
+            if (value !== 'client' && value !== 'ai-plan-off' && geminiConnectRowAction(facts, value) === 'activate') {
+              const outcome = activateGeminiSource(value === 'key' ? 'api-key' : value === 'google' ? 'oauth' : value)
               settle(outcome.receipt, outcome.ok)
               return
             }
+            if (value === 'ai-plan-off') {
+              void disconnectGeminiAiPlanAtGoogle().then(outcome => settle(outcome.receipt, outcome.ok))
+              return
+            }
+            if (value === 'ai-plan') {
+              setPhase('starting')
+              setAuthorizeUrl(undefined)
+              setListenerNote(undefined)
+              setPaste('')
+              setCursorOffset(0)
+              setLeg('ai-plan')
+              return
+            }
             if (value === 'plan') {
-              if (getGlobalConfig().hasSeenGoogleSignInNote !== true) {
-                setBackNote(true)
-                saveGlobalConfig(config => ({ ...config, hasSeenGoogleSignInNote: true }))
+              const gate = pressGeminiPlanGate(planGateRef.current, lapsed => {
+                if (planGateRef.current?.firstAtMs === lapsed.firstAtMs) holdPlanGate(undefined)
+              })
+              if (gate !== 'go') {
+                holdPlanGate(gate)
+                return
               }
+              holdPlanGate(undefined)
               setPhase('starting')
               setAuthorizeUrl(undefined)
               setListenerNote(undefined)
@@ -349,6 +394,8 @@ export function GeminiConnect({
           }}
           onCancel={() => settle(GEMINI_CONNECT_CANCELLED_RECEIPT)}
         />
+        {planGateShown ? <Text color={tokens.warning}>{GEMINI_PLAN_GATE_LINE}</Text> : null}
+        {agyLines !== null ? agyLines.map((line, index) => <Text key={index} wrap="wrap">{line}</Text>) : agyFocused ? <Text color={tokens.textSecondary} wrap="wrap">{AGY_HELP_LINE}</Text> : null}
       </Box>
     )
   }
@@ -357,12 +404,12 @@ export function GeminiConnect({
     return <GeminiKeyLeg onResult={settle} onBack={backToChoice} />
   }
 
-  if (leg === 'plan') {
+  if (leg === 'plan' || leg === 'ai-plan') {
+    const legLines = leg === 'plan' ? geminiPlanLegLines : geminiAiPlanLegLines
     return (
       <Box flexDirection="column" paddingX={popupCompact ? 0 : 1}>
-        {popupCompact ? null : <GuideLines lines={geminiPlanLegLines(phase === 'waiting' ? 'opened' : undefined)} />}
+        {popupCompact ? null : <GuideLines lines={legLines(phase === 'waiting' ? 'opened' : undefined)} />}
         {phase === 'exchanging' ? <Text color={tokens.textSecondary}>Exchanging the authorization code and reading your plan…</Text> : null}
-        {backNote ? <Text color={tokens.warning}>{GEMINI_PLAN_BACK_NOTE}</Text> : null}
         {listenerNote ? <Text color={tokens.warning}>{listenerNote}</Text> : null}
         {authorizeUrl && phase !== 'exchanging' ? (
           <>

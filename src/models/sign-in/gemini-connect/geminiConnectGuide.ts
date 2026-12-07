@@ -1,4 +1,5 @@
-import { geminiOauthClientConfig, geminiOauthConnected, geminiPlanFacts, resolveGeminiAccount, resolveGeminiApiKey } from '../../roads/gemini/geminiAccounts.js'
+import { geminiAiPlanFacts, geminiExpiredSignIns, geminiOauthClientConfig, geminiOauthConnected, geminiPlanFacts, resolveGeminiAccount, resolveGeminiApiKey, type GeminiSourceKind } from '../../roads/gemini/geminiAccounts.js'
+import { GEMINI_AI_PLAN_LABEL, GEMINI_AI_PLAN_TERMS_PAGE, geminiAiPlanClient } from '../../roads/gemini/geminiAiPlan.js'
 import { geminiPlanTierWords } from '../../roads/gemini/geminiPlanAccess.js'
 import { geminiPlanUsageFigures } from '../../roads/providerUsage.js'
 import { geminiLaneModelsByLastUse } from '../../roads/gemini/geminiPlanQuota.js'
@@ -6,6 +7,7 @@ import { geminiPlanActiveQuotaWords } from '../../../screen/settings/usageLine.j
 import { focusedSessionModelFacts } from '../../../engine/connector/focusedConnector.js'
 import { formatAge } from '../../../platform/health/healthCertCore.js'
 import { KEY_PAGES } from '../flow-cards/loginFamilyRows.js'
+import { startTimeout } from '../../../platform/async/timers.js'
 
 interface GeminiGuidePage {
   address: string
@@ -99,20 +101,25 @@ export interface GeminiConnectFacts {
   planTier?: string
   planTierReadAtMs?: number
   planActiveQuota?: string
-  active?: 'oauth' | 'api-key' | 'plan'
+  aiPlanClient?: boolean
+  aiPlanConnected?: boolean
+  aiPlanEmail?: string
+  aiPlanEnded?: boolean
+  active?: GeminiSourceKind
 }
 
 type GeminiConnectRowAction = 'activate' | 'enter'
 
-type GeminiConnectRowValue = 'plan' | 'key' | 'google' | 'client'
+type GeminiConnectRowValue = 'plan' | 'ai-plan' | 'ai-plan-off' | 'key' | 'google' | 'client'
 
 function storedSourceCount(facts: GeminiConnectFacts): number {
-  return (facts.planConnected ? 1 : 0) + (facts.oauthConnected ? 1 : 0) + (facts.keySource !== undefined ? 1 : 0)
+  return (facts.planConnected ? 1 : 0) + (facts.aiPlanConnected ? 1 : 0) + (facts.oauthConnected ? 1 : 0) + (facts.keySource !== undefined ? 1 : 0)
 }
 
 export function geminiConnectRowAction(facts: GeminiConnectFacts, value: GeminiConnectRowValue): GeminiConnectRowAction {
   if (storedSourceCount(facts) < 2) return 'enter'
   if (value === 'plan') return facts.planConnected && facts.active !== 'plan' ? 'activate' : 'enter'
+  if (value === 'ai-plan') return facts.aiPlanConnected && facts.active !== 'ai-plan' ? 'activate' : 'enter'
   if (value === 'key') return facts.keySource !== undefined && facts.active !== 'api-key' ? 'activate' : 'enter'
   if (value === 'google') return facts.oauthConnected && facts.active !== 'oauth' ? 'activate' : 'enter'
   return 'enter'
@@ -125,6 +132,17 @@ export const GEMINI_CONNECT_COMPACT_INTRO = "Google sign-in: your plan's quota; 
 export const GEMINI_KEY_BILLING_NOTE = 'Cloud project: free Flash ~20/day, Pro 0; pay for more.'
 export const GEMINI_KEY_ROW = 'API key — the easiest: create one in AI Studio, paste it here'
 export const GEMINI_PLAN_ROW = "Sign in with Google — your plan's quota: AI Pro, AI Ultra or a free account"
+export const GEMINI_AI_PLAN_ROW = "Sign in with Google (AI Ultra) — Gemini on your Google AI Ultra plan's daily quota"
+export const GEMINI_AI_PLAN_OFF_ROW = `Disconnect the ${GEMINI_AI_PLAN_LABEL} — Google revokes Mercury's access`
+
+export function geminiAiPlanRowLabel(facts: GeminiConnectFacts): string {
+  if (facts.aiPlanEnded && !facts.aiPlanConnected) return `${GEMINI_AI_PLAN_LABEL} — the sign-in has ended · ↵ signs in again`
+  if (!facts.aiPlanConnected) return GEMINI_AI_PLAN_ROW
+  const who = facts.aiPlanEmail ? ` (${facts.aiPlanEmail})` : ''
+  return geminiConnectRowAction(facts, 'ai-plan') === 'activate'
+    ? `${GEMINI_AI_PLAN_LABEL} — connected${who}, not active · ↵ makes it active`
+    : `${GEMINI_AI_PLAN_LABEL} — connected${who} · ↵ signs in again`
+}
 
 function geminiPlanTierWordsWithAge(facts: Pick<GeminiConnectFacts, 'planTier' | 'planTierReadAtMs'>, now: number = Date.now()): string {
   const tier = facts.planTier ?? 'tier unknown'
@@ -162,9 +180,11 @@ export function geminiConnectRows(facts: GeminiConnectFacts): Array<{ label: str
         : 'Google account — six steps, each opens its Console page'
   const rows: Array<{ label: string; value: GeminiConnectRowValue }> = [
     { label: geminiPlanRowLabel(facts), value: 'plan' },
+    ...(facts.aiPlanClient ? [{ label: geminiAiPlanRowLabel(facts), value: 'ai-plan' as const }] : []),
     { label: keyRow, value: 'key' },
     { label: googleRow, value: 'google' },
   ]
+  if (facts.aiPlanClient && facts.aiPlanConnected) rows.push({ label: GEMINI_AI_PLAN_OFF_ROW, value: 'ai-plan-off' })
   if (facts.clientSource === 'stored') rows.push({ label: 'Change the stored client id (step 5 again)', value: 'client' })
   return rows
 }
@@ -254,9 +274,52 @@ export function geminiKeyLegLines(opened: GeminiGuideOpenState | undefined): Gem
 }
 
 export const GEMINI_PLAN_LEG_TITLE = 'Sign in with Google'
-export const GEMINI_PLAN_BACK_NOTE = "Google sign-in is re-enabled · check Google's terms before you sign in"
 export const GEMINI_PLAN_LEG_DETAIL =
   "Google's sign-in page opens in your browser: pick the account that holds your plan and allow access. Mercury uses Google's own Antigravity client (no Cloud project or custom client needed), and Gemini runs on that plan's quota."
+
+export const GEMINI_PLAN_GATE_LINE = "Check Google's latest terms for your plan · ↵ twice signs in"
+const GEMINI_PLAN_GATE_MS = 20_000
+const GEMINI_PLAN_GATE_PRESSES = 3
+
+export interface GeminiPlanGate {
+  firstAtMs: number
+  presses: number
+}
+
+type GeminiPlanGateClock = { now: () => number; after: (ms: number, run: () => void) => void }
+
+const GEMINI_PLAN_GATE_CLOCK: GeminiPlanGateClock = {
+  now: () => Date.now(),
+  after: (ms, run) => {
+    startTimeout(run, ms).unref()
+  },
+}
+
+let geminiPlanGateClock = GEMINI_PLAN_GATE_CLOCK
+
+export function _setGeminiPlanGateClockForProofs(clock?: GeminiPlanGateClock): void {
+  geminiPlanGateClock = clock ?? GEMINI_PLAN_GATE_CLOCK
+}
+
+export function pressGeminiPlanGate(gate: GeminiPlanGate | undefined, onLapse: (lapsed: GeminiPlanGate) => void): GeminiPlanGate | 'go' {
+  const now = geminiPlanGateClock.now()
+  if (gate !== undefined && now - gate.firstAtMs < GEMINI_PLAN_GATE_MS) {
+    return gate.presses + 1 < GEMINI_PLAN_GATE_PRESSES ? { firstAtMs: gate.firstAtMs, presses: gate.presses + 1 } : 'go'
+  }
+  const first = { firstAtMs: now, presses: 1 }
+  geminiPlanGateClock.after(GEMINI_PLAN_GATE_MS, () => onLapse(first))
+  return first
+}
+
+export const GEMINI_AI_PLAN_LEG_TITLE = 'Sign in with Google (AI Ultra)'
+export const GEMINI_AI_PLAN_LEG_DETAIL =
+  "Google's sign-in page opens in your browser: pick the account with your Google AI Ultra plan and allow access. Requests follow the Gemini API Unpaid Services Terms: Google may use your prompts, code and replies to improve its products, and reviewers may read them."
+
+export function geminiAiPlanLegLines(opened: GeminiGuideOpenState | undefined): GeminiGuideLine[] {
+  const lines: GeminiGuideLine[] = [{ text: GEMINI_AI_PLAN_LEG_TITLE, tone: 'title' }, { text: GEMINI_AI_PLAN_LEG_DETAIL, tone: 'detail' }, { text: GEMINI_AI_PLAN_TERMS_PAGE, tone: 'address' }]
+  if (opened) lines.push({ text: geminiGuideOpenWords(opened), tone: opened === 'failed' ? 'note' : 'status' })
+  return lines
+}
 
 export function geminiPlanLegLines(opened: GeminiGuideOpenState | undefined): GeminiGuideLine[] {
   const lines: GeminiGuideLine[] = [{ text: GEMINI_PLAN_LEG_TITLE, tone: 'title' }, { text: GEMINI_PLAN_LEG_DETAIL, tone: 'detail' }]
@@ -268,6 +331,8 @@ export function liveGeminiConnectFacts(): GeminiConnectFacts {
   const key = resolveGeminiApiKey()
   const client = geminiOauthClientConfig()
   const plan = geminiPlanFacts()
+  const aiPlanClient = geminiAiPlanClient() !== undefined
+  const aiPlan = aiPlanClient ? geminiAiPlanFacts() : undefined
   const active = resolveGeminiAccount()?.kind
   const facts = focusedSessionModelFacts()
   const planActiveQuota = plan !== undefined && active === 'plan'
@@ -281,6 +346,7 @@ export function liveGeminiConnectFacts(): GeminiConnectFacts {
     planConnected: plan !== undefined,
     ...(plan ? { planTier: geminiPlanTierWords(plan.tier) } : {}),
     ...(plan?.tierReadAtMs !== undefined ? { planTierReadAtMs: plan.tierReadAtMs } : {}),
+    ...(aiPlanClient ? { aiPlanClient, aiPlanConnected: aiPlan !== undefined, ...(aiPlan?.email ? { aiPlanEmail: aiPlan.email } : {}), ...(geminiExpiredSignIns().aiPlan ? { aiPlanEnded: true } : {}) } : {}),
     ...(active !== undefined ? { active } : {}),
   }
 }

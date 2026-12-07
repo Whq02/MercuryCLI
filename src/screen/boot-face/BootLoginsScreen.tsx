@@ -33,6 +33,7 @@ import { openFlowOf, resolvePickOf } from './logins/picks.js';
 import { submitKeyOf, keyEscapeOf } from './logins/keyLegs.js';
 import { receiptFlowKeys, deviceFlowKeys, handlesFlowKeys, opdeviceFlowKeys, clientFlowKeys, keyFlowKeys, compatFlowKeys, anthropicFlowKeys, addressDragGesture, type AddressPress } from './logins/flowKeys.js';
 import type { LoginsFlowContext } from './logins/context.js';
+import { useAgyRowFacts } from '../../models/sign-in/agy-connect/agyConnectRow.js';
 export type { LoginsScreenFactsV1, LoginsArmV1, LoginsRowStateV1, LoginsEntry } from './logins/facts.js';
 export { collectLoginsScreenFacts, loginsCatalogue, loginsFamilyCounts, loginsExpiredFamilies, loginsGlance, loginsArmSlots, loginsSwitchableFamily, loginsRowStateOf, loginsSortedArms, loginsEntryOf, loginsDetailLines, lateSettleNotice, loginsSummaryRows, loginsStatusLine, loginsFlowReady, loginsLegendOf } from './logins/facts.js';
 export { maskedDraftLine, wrapHard, wrapClauses, anthropicFlowPaneLines, anthropicFlowLegendOf, anthropicFlowStatusOf, receiptPaneLines, signedInWayOut, signedInStatusWayOut } from './logins/anthropicLines.js';
@@ -198,6 +199,7 @@ export function BootLoginsScreen({ onClose, onSignedIn, family, fullScene, facts
     list.moveTo(Math.max(0, arms.findIndex(arm => arm.row.value === search.kept)));
   }, [search.filter]);
 
+  useAgyRowFacts({ readOnMount: false });
   const pickOptions = flow?.kind === 'pick' ? loginsPickOptions(flow.pick) : [];
   const pickList = useInteractiveList<{ label: string; value: string }>({
     rows: pickOptions,

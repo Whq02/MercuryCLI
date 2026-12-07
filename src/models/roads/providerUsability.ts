@@ -83,7 +83,7 @@ export interface ProviderUsabilityReads {
   localAccount?: () => { label: string; modelCount: number } | undefined
   openrouterKeyPresent?: () => boolean
   openrouterKeyRefused?: () => string | undefined
-  geminiAccount?: () => { kind: 'oauth' | 'api-key' | 'plan' } | undefined
+  geminiAccount?: () => { kind: 'oauth' | 'api-key' | 'plan' | 'ai-plan' } | undefined
   openaiLimitWindow?: () => { state: 'limited' | 'clear' }
   openrouterLimitWindow?: () => { state: 'limited' | 'clear' }
   geminiLimitWindow?: () => { state: 'limited' | 'clear' }

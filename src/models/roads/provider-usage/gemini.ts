@@ -42,7 +42,7 @@ export function geminiUsageView(provider: 'gemini', spend: ProviderSessionSpend,
   const planNote = plan ? geminiPlanQuotaReadNote(getCachedGeminiCatalogue('plan')) : undefined
   return {
     provider,
-    sourceKind: account.kind === 'plan' ? 'oauth' : account.kind,
+    sourceKind: account.kind === 'plan' || account.kind === 'ai-plan' ? 'oauth' : account.kind,
     label: account.kind === 'api-key' ? 'API usage' : 'Gemini usage',
     shape: 'api-spend',
     windows: [],

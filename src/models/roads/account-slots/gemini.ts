@@ -1,6 +1,7 @@
 import { looksLikeProofFixtureKey, label } from './keyLane.js'
 import type { AccountSlotReads, AccountSlot } from './shapes.js'
-import { geminiExpiredSignIns, geminiOauthConnected, geminiPlanFacts, resolveGeminiAccount, geminiPlanLabel } from '../gemini/geminiAccounts.js'
+import { geminiAiPlanFacts, geminiExpiredSignIns, geminiOauthConnected, geminiPlanFacts, resolveGeminiAccount, geminiPlanLabel } from '../gemini/geminiAccounts.js'
+import { GEMINI_AI_PLAN_LABEL } from '../gemini/geminiAiPlan.js'
 import { readStoredGeminiApiKey } from '../../sign-in/account-ledger/providerSecrets.js'
 import { maskedKeyTail } from '../../sign-in/account-ledger/credentialIdentity.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
@@ -19,6 +20,8 @@ export function geminiSlots(reads: AccountSlotReads): AccountSlot[] {
   const plan = (reads.geminiPlanFacts ?? geminiPlanFacts)()
   const expired = (reads.geminiExpiredSignIns ?? geminiExpiredSignIns)()
   const planRow = plan ?? expired.plan
+  const aiPlan = (reads.geminiAiPlanFacts ?? geminiAiPlanFacts)()
+  const aiPlanRow = aiPlan ?? expired.aiPlan
   const active = (reads.geminiActiveAccount ?? resolveGeminiAccount)()
   const envGoogle = reads.geminiEnvGoogleKey
     ? reads.geminiEnvGoogleKey()
@@ -42,6 +45,22 @@ export function geminiSlots(reads: AccountSlotReads): AccountSlot[] {
       signedIn: plan !== undefined,
       ...(plan === undefined ? { expired: true, stateNote: GEMINI_SIGNIN_EXPIRED_NOTE } : {}),
       removal: { route: 'gemini-plan' },
+    })
+  }
+  if (aiPlanRow) {
+    slots.push({
+      family: 'gemini',
+      id: 'gemini:ai-plan',
+      name: 'google',
+      kind: 'subscription',
+      kindLabel: GEMINI_AI_PLAN_LABEL,
+      identity: label([GEMINI_AI_PLAN_LABEL, aiPlanRow.email]),
+      ...(aiPlanRow.email ? { signInEmail: aiPlanRow.email } : {}),
+      active: active?.kind === 'ai-plan',
+      envPinned: false,
+      signedIn: aiPlan !== undefined,
+      ...(aiPlan === undefined ? { expired: true, stateNote: GEMINI_SIGNIN_EXPIRED_NOTE } : {}),
+      removal: { route: 'gemini-ai-plan' },
     })
   }
   if (oauthConnected || expired.oauth) {

@@ -1,7 +1,9 @@
 import { activateMetaSource, liveMetaConnectFacts, metaConnectRowAction } from '../../../models/roads/meta/metaLogin.js';
 import { moonshotStoredRegion } from '../../../models/roads/moonshot/moonshotAccounts.js';
 import { activateGeminiSource } from '../../../models/roads/gemini/geminiLogin.js';
-import { GEMINI_API_KEY_PAGE, geminiGuideOpeningStep, liveGeminiConnectFacts, geminiConnectRowAction } from '../../../models/sign-in/gemini-connect/geminiConnectGuide.js';
+import { disconnectGeminiAiPlanAtGoogle } from '../../../models/roads/gemini/geminiAccounts.js';
+import { AGY_ROW_VALUE, refreshAgyRowFacts, runAgyRow } from '../../../models/sign-in/agy-connect/agyConnectRow.js';
+import { GEMINI_API_KEY_PAGE, geminiGuideOpeningStep, liveGeminiConnectFacts, geminiConnectRowAction, pressGeminiPlanGate } from '../../../models/sign-in/gemini-connect/geminiConnectGuide.js';
 import { openBrowser } from '../../../platform/host-os/browser.js';
 import type { LoginsArmV1 } from './facts.js';
 import { ADD_ENDPOINT_ROW_VALUE } from '../../../models/sign-in/flow-cards/loginFamilyRows.js';
@@ -103,13 +105,14 @@ export function openFlowOf(ctx: LoginsFlowContext, arm: LoginsArmV1): void {
       openPick('devin');
       return;
     case 'gemini':
+      void refreshAgyRowFacts();
       openPick('gemini');
       return;
   }
 }
 
 export function resolvePickOf(ctx: LoginsFlowContext, pick: LoginsPickId, value: string): void {
-  const { setFlow, setDraft, startDeviceRun, openGuideStep, startHandlesRun, model, openPick } = ctx;
+  const { flowRef, setFlow, setDraft, startDeviceRun, openGuideStep, startHandlesRun, model, openPick } = ctx;
   setDraft('');
   const kept = offeredSignIn(value);
   if (kept !== undefined) {
@@ -185,12 +188,27 @@ export function resolvePickOf(ctx: LoginsFlowContext, pick: LoginsPickId, value:
       startHandlesRun(value === 'browser' ? 'openrouter-browser' : 'openrouter-headless');
       return;
     case 'gemini':
-      if ((value === 'key' || value === 'google' || value === 'plan') && geminiConnectRowAction(liveGeminiConnectFacts(), value) === 'activate') {
-        setFlow({ kind: 'receipt', ...activateGeminiSource(value === 'key' ? 'api-key' : value === 'plan' ? 'plan' : 'oauth') });
+      if (value === AGY_ROW_VALUE) {
+        void runAgyRow().then(run => setFlow({ kind: 'receipt', receipt: run.lines.join(' '), ok: run.ok, whole: true }));
+        return;
+      }
+      if ((value === 'key' || value === 'google' || value === 'plan' || value === 'ai-plan') && geminiConnectRowAction(liveGeminiConnectFacts(), value) === 'activate') {
+        setFlow({ kind: 'receipt', ...activateGeminiSource(value === 'key' ? 'api-key' : value === 'google' ? 'oauth' : value) });
+        return;
+      }
+      if (value === 'ai-plan') {
+        startHandlesRun('gemini-ai-plan');
+        return;
+      }
+      if (value === 'ai-plan-off') {
+        void disconnectGeminiAiPlanAtGoogle().then(outcome => setFlow({ kind: 'receipt', ...outcome }));
         return;
       }
       if (value === 'plan') {
-        startHandlesRun('gemini-plan');
+        const held = flowRef.current?.kind === 'pick' ? flowRef.current.planGate : undefined;
+        const gate = pressGeminiPlanGate(held, lapsed => setFlow(f => (f?.kind === 'pick' && f.planGate?.firstAtMs === lapsed.firstAtMs ? { kind: 'pick', pick: f.pick } : f)));
+        if (gate === 'go') startHandlesRun('gemini-plan');
+        else setFlow({ kind: 'pick', pick: 'gemini', planGate: gate });
         return;
       }
       if (value === 'key') {

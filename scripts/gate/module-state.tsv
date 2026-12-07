@@ -2265,9 +2265,13 @@ src/models/roads/gemini/antigravityClientContract.ts	ANTIGRAVITY_OAUTH_SCOPE	pro
 src/models/roads/gemini/antigravityClientContract.ts	peekInFlight	process	module	single-flight deduplication promise for Google Code Assist contract peek
 src/models/roads/gemini/geminiAccounts.ts	SECRET_SHAPES	process	module	Load-time list with no local writer
 src/models/roads/gemini/geminiAccounts.ts	authFileUnreadSaid	process	module	one-time log dedupe string for unreadable provider auth file
+src/models/roads/gemini/geminiAccounts.ts	refreshAiPlan	process	module	the locked-refresh instance of the Google AI plan sign-in: the refresh calls joined per auth file, a new pair whose write failed, and the refresh tokens Google refused
 src/models/roads/gemini/geminiAccounts.ts	refreshOauth	process	module	the locked-refresh instance of the bring-your-own Google sign-in: the refresh calls joined per auth file, a new pair whose write failed, and the refresh tokens Google refused
 src/models/roads/gemini/geminiAccounts.ts	refreshPlan	process	module	the locked-refresh instance of the Google plan sign-in: the refresh calls joined per auth file, a new pair whose write failed, and the refresh tokens Google refused
 src/models/roads/gemini/geminiAdapter.ts	geminiProviderAdapter	process	module	Load-time table with no local writer
+src/models/roads/gemini/geminiAiPlan.ts	ENDING_CODES	process	module	load-time lookup; no local writer
+src/models/roads/gemini/geminiAiPlan.ts	ID_TOKEN_ISSUERS	process	module	load-time lookup; no local writer
+src/models/roads/gemini/geminiAiPlanDpop.ts	P256	process	module	load-time data; no local writer
 src/models/roads/gemini/geminiCallModel.ts	geminiLaneProfile	process	module	Load-time table with no local writer
 src/models/roads/gemini/geminiCallModel.ts	planLastGoodBase	process	module	process-wide map of last working Code Assist base URL keyed by projectId
 src/models/roads/gemini/geminiCatalogue.ts	EMPTY_LIVE_IDS	process	module	Load-time lookup with no local writer
@@ -2738,6 +2742,8 @@ src/models/sign-in/flow-cards/loginFamilyRows.ts	openaiArmPickRows	process	modul
 src/models/sign-in/flow-cards/readiness.tsx	READINESS_ROWS	process	module	Load-time list with no local writer
 src/models/sign-in/gemini-connect/geminiConnectGuide.ts	GEMINI_API_KEY_PAGE	process	module	Load-time table with no local writer
 src/models/sign-in/gemini-connect/geminiConnectGuide.ts	GEMINI_GOOGLE_ACCOUNT_STEPS	process	module	Load-time list with no local writer
+src/models/sign-in/gemini-connect/geminiConnectGuide.ts	GEMINI_PLAN_GATE_CLOCK	process	module	load-time data; no local writer
+src/models/sign-in/gemini-connect/geminiConnectGuide.ts	geminiPlanGateClock	test	module	test-only clock override for the Sign in with Google gate installed by _setGeminiPlanGateClockForProofs
 src/models/sign-in/lifecycle/oauthLifecycle.ts	clearOAuthTokenCache	reset-export
 src/models/sign-in/lifecycle/oauthLifecycle.ts	in401	process	module	Pending account recovery requests reused until they settle
 src/models/sign-in/lifecycle/oauthLifecycle.ts	lastCredentialsMtimeMs	process	module	Last modification time observed for the account credential file

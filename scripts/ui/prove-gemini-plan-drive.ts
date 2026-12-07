@@ -27,6 +27,7 @@ const ESC = '\x1b'
 const SHIFT_RIGHT = `${ESC}[1;2C`
 const click = `${ESC}[<0;{X};{Y}M${ESC}[<0;{X};{Y}m`
 const PLAN_ROW = "Sign in with Google — your plan's quota: AI Pro, AI Ultra or a free account"
+const GATE_LINE = "Check Google's latest terms for your plan · ↵ twice signs in"
 const GEMINI_ROW = 'Google Gemini — Google sign-in, API key'
 const EMAIL = 'owner@example.invalid'
 type Send = Record<string, unknown>
@@ -176,6 +177,8 @@ try {
       gate('↵ sign in · tab to search · esc back', '\r'),
       witness("your plan's quota", 'card'),
       gate("your plan's quota", '\r'),
+      gate(GATE_LINE, '\r', 'gated'),
+      gate(GATE_LINE, '\r'),
       gate('If nothing opened, visit:', 'c', 'wait'),
       witness('Gemini connected: Google sign-in', 'receipt'),
       gate('↵ returns to the picker', '\r'),
@@ -221,6 +224,8 @@ try {
     check(`${id}: the sign-in layer opened on the Gemini family`, landed.includes('Families') && landed.includes(`❯ ${GEMINI_ROW}`), excerpt(landed))
     const card = marks.get('card') ?? ''
     check(`${id}: the Gemini card offers Sign in with Google first, the key second, the own client third`, card.includes(PLAN_ROW.slice(0, 40)) && card.indexOf('Sign in with Google') >= 0 && card.indexOf('Sign in with Google') < card.indexOf('API key — the easiest') && card.includes('Google account — six steps'), excerpt(card))
+    const gated = marks.get('gated') ?? ''
+    check(`${id}: the first ↵ on Sign in with Google shows the warning line whole under its row and starts nothing`, gated.split('\n').some(line => line.includes(`▲ ${GATE_LINE}`)) && gated.indexOf(GATE_LINE) > gated.indexOf("your plan's quota") && !gated.includes('If nothing opened, visit:'), `${excerpt(gated)} · the line is GEMINI_PLAN_GATE_LINE in src/models/sign-in/gemini-connect/geminiConnectGuide.ts, shown by the gemini pick in src/screen/boot-face/logins/picks.ts`)
     const wait = rightPane(marks.get('wait') ?? '')
     check(`${id}: the browser wait says what Sign in with Google is and where the page opened`, wait.includes("Sign in with Google: Google's sign-in page opens in your browser") && wait.includes("Google's own Antigravity client") && wait.includes('If nothing opened, visit:'), excerpt(marks.get('wait') ?? ''))
     const exchange = hits.find(h => h.url === '/token')

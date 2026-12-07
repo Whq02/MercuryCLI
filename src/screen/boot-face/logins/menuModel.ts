@@ -2,6 +2,7 @@ import figures from 'figures';
 import type { BootMenuData } from '../../../../assets/splash/splash-core.mjs';
 import { loginsSwitchableFamily, loginsEntryOf, loginsLegendOf, loginsSummaryRows, loginsStatusLine, type LoginsScreenFactsV1, loginsSortedArms, loginsDetailLines } from './facts.js';
 import { loginsPickOptions } from './pickLines.js';
+import { GEMINI_PLAN_GATE_LINE } from '../../../models/sign-in/gemini-connect/geminiConnectGuide.js';
 import { loginRowMatches } from '../../../models/sign-in/flow-cards/loginFamilyRows.js';
 import { loginsSearchCount, loginsSearchPlaceholder, type LoginsSearch } from '../../../models/sign-in/flow-cards/loginsSearch.js';
 import type { useAnthropicLoginModel } from '../../widgets/faces/anthropicLoginModel.js';
@@ -73,6 +74,7 @@ export function loginsMenuModelOf(
             valueIsDefault: true,
             pinnedVal: null,
             detail: null,
+            ...(pick.planGated === true && option.value === 'plan' ? { warn: GEMINI_PLAN_GATE_LINE } : {}),
           }))
         : arms.map(a => loginsEntryOf(a, facts)),
     selIdx: pick !== null ? pick.pickSel : opts.selIdx,
@@ -104,7 +106,7 @@ export function loginsFlowPaneOf(flow: OpenFlowState, model: ReturnType<typeof u
           ...(onSignedIn !== undefined ? { backToPicker: true } : {}),
         }
       : flow.kind === 'pick'
-        ? { kind: 'pick' as const, pick: flow.pick, pickSel: pickList.selectedIndex }
+        ? { kind: 'pick' as const, pick: flow.pick, pickSel: pickList.selectedIndex, ...(flow.planGate !== undefined ? { planGated: true as const } : {}) }
         : flow.kind === 'key'
           ? { kind: 'key' as const, leg: flow.leg, note: flow.note, draftLen: draft.length, storing: flow.storing, ...(flow.opened ? { opened: flow.opened } : {}), ...(flow.page ? { page: flow.page } : {}) }
           : flow.kind === 'device'
