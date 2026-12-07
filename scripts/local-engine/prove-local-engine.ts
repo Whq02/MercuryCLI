@@ -319,11 +319,25 @@ section("serve against the fake llama-server: 503 while loading, the engine's ow
   check("the prompt profile sees the engine underneath: localServerKind is llamacpp for the engine's model (one call per message; declared tools only)", localServerKind('local/qwen3.5-2b') === 'llamacpp', String(localServerKind('local/qwen3.5-2b')))
   const retired = await refreshLocalDiscovery({ force: true, env: { ...process.env, MERCURY_LOCAL_PROBE_TARGETS: `${RETIRED_ENGINE_PROBE_KIND}=${root}` } })
   check('a probe target written for the retired engine kind is unknown input: it names no target and nothing is probed', retired.targetCount === 0 && retired.servers.length === 0, JSON.stringify(retired))
-  const slow = worldWithLlama('engine-slow', { env: { FAKE_LLAMA_SLOW_MS: '400' } })
+  const slow = worldWithLlama('engine-slow', { env: { FAKE_LLAMA_SLOW_MS: '400', FAKE_LLAMA_LOAD_MS: '0' } })
   const slowPort = await freePort()
   slow.env.FAKE_LLAMA_RESET = join(slow.root, 'reset')
+  const slowTools = join(slow.root, 'tools')
+  mkdirSync(slowTools)
+  const tokenRead = join(slow.root, 'token-read')
+  writeFileSync(join(slowTools, 'ps'), `#!/bin/sh\ncase "$*" in *"lstart= -p $PPID") ;; *lstart=*) while [ ! -e '${tokenRead}' ]; do sleep 0.05; done ;; esac\nexec /bin/ps "$@"\n`, { mode: 0o755 })
+  slow.env.PATH = `${slowTools}${delimiter}${slow.env.PATH}`
   const slowChild = engineProcess(['serve', QWEN_2B.repo, '--name', 'qwen3.5-2b', '--context', '4096', '--port', String(slowPort), '--drain-seconds', '1'], { ...slow.env, HOME: slow.home })
-  await until(async () => (await status(`http://127.0.0.1:${slowPort}/health`)) === 200, 15_000)
+  const frontReady = async (): Promise<boolean> => (await status(`http://127.0.0.1:${slowPort}/health`)) === 200
+  const childReady = await until(async () => {
+    const inner = /"--port","(\d+)"/.exec(existsSync(slow.llamaLog) ? readFileSync(slow.llamaLog, 'utf8') : '')?.[1]
+    return inner !== undefined && (await status(`http://127.0.0.1:${inner}/health`)) === 200
+  }, 15_000, 20)
+  const readyUnrecorded = await until(frontReady, 600, 20)
+  writeFileSync(tokenRead, '')
+  await until(frontReady, 15_000, 20)
+  const atReady = serverServe.readChildPidFile(slowPort)
+  check("the front answers ready only once its llama-server is on the port's record: while the child's start token is still being read (a ps that has not answered) a healthy llama-server leaves /health at 503, and the first 200 finds the pid and its token on the record", childReady && !readyUnrecorded && atReady !== undefined && alive(atReady.pid) && atReady.token !== '', JSON.stringify({ childReady, readyUnrecorded, atReady }))
   const controller = new AbortController()
   const aborted = fetch(`http://127.0.0.1:${slowPort}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'qwen3.5-2b', stream: true, messages: [{ role: 'user', content: 'hi' }] }), signal: controller.signal }).then(async r => { await r.body?.getReader().read(); controller.abort() }).catch(() => undefined)
   await aborted
@@ -410,10 +424,19 @@ section('the stale-child reaper: a remembered pid is killed only when its start 
   await serverServe.rememberChild(reapPort, stray.pid!, async () => 'T1')
   const notLlama = await serverServe.reapStaleChild(reapPort, 'darwin', line => said.push(line), { startToken: async () => 'T1', isLlamaServer: async () => false })
   check('a matching token on a process that is not a llama-server is left alone', !notLlama && alive(stray.pid!))
-  await serverServe.rememberChild(reapPort, stray.pid!, async () => 'T1')
-  const reaped = await serverServe.reapStaleChild(reapPort, 'darwin', line => said.push(line), { startToken: async () => 'T1', isLlamaServer: async () => true })
+  const unread = await serverServe.reapStaleChild(reapPort, 'darwin', line => said.push(line), { startToken: async () => null, isLlamaServer: async () => true })
+  check("a pid whose start token cannot be read just now is left alone and stays on the port's record, as the one whose image could not be read did", !unread && alive(stray.pid!) && serverServe.readChildPidFile(reapPort)?.pid === stray.pid && said.length === 0, JSON.stringify(serverServe.readChildPidFile(reapPort)))
+  const next = spawn('sleep', ['60'], { stdio: 'ignore' })
+  await serverServe.rememberChild(reapPort, next.pid!, async () => 'T7')
+  const onRecord = (): string => (existsSync(identity.engineChildPidFile(reapPort)) ? readFileSync(identity.engineChildPidFile(reapPort), 'utf8') : '')
+  const both = onRecord()
+  check("the next serve's child goes on the record first and the stray it could not read stays under it", serverServe.readChildPidFile(reapPort)?.pid === next.pid && both === `${next.pid}\nT7\n${stray.pid}\nT1\n`, JSON.stringify(both))
+  const reaped = await serverServe.reapStaleChild(reapPort, 'darwin', line => said.push(line), { startToken: async pid => (pid === stray.pid ? 'T1' : null), isLlamaServer: async () => true })
   const signal = await strayExit
-  check('pid, token and image all matching: the stray is stopped and the engine says so', reaped && signal === 'SIGTERM' && said[0] === `[${SPEAKER}] stopped a llama-server left behind by an earlier serve on port ${reapPort} (pid ${stray.pid})`, JSON.stringify({ reaped, signal, said }))
+  const kept = onRecord()
+  check('pid, token and image all matching: the stray is stopped and the engine says so, once; the child beside it on the record stays there', reaped && signal === 'SIGTERM' && said.length === 1 && said[0] === `[${SPEAKER}] stopped a llama-server left behind by an earlier serve on port ${reapPort} (pid ${stray.pid})` && alive(next.pid!) && kept === `${next.pid}\nT7\n`, JSON.stringify({ reaped, signal, said, kept }))
+  next.kill('SIGKILL')
+  rmSync(identity.engineChildPidFile(reapPort), { force: true })
 }
 
 section('pull: the HF-hub layout under the GGUF repository, Range resume, the pinned sha256, a hard link into the snapshot')
