@@ -230,11 +230,31 @@ function isHumanTurnFrame(frame: FrameShape): boolean {
   )
 }
 
-function humanTurnBoundaryOf(messages: readonly unknown[] | undefined): string | null {
+const TURN_END_ATTACHMENTS = new Set<unknown>(['loop_stopped', 'max_turns_reached'])
+
+function callsTool(frame: FrameShape): boolean {
+  const content = frame.message?.content
+  return Array.isArray(content) && content.some(block => (block as { type?: unknown })?.type === 'tool_use')
+}
+
+function opensTurnAfterSettledReply(messages: readonly unknown[], at: number): boolean {
+  if ((messages[at] as FrameShape | undefined)?.attachment?.type !== 'queued_command') return false
+  for (let index = at - 1; index >= 0; index--) {
+    const frame = messages[index] as FrameShape | undefined
+    if (frame === undefined || frame === null) continue
+    if (frame.type === 'assistant') return !callsTool(frame)
+    if (frame.type === 'user') return false
+    if (frame.type === 'attachment' && TURN_END_ATTACHMENTS.has(frame.attachment?.type)) return true
+  }
+  return false
+}
+
+function turnBoundaryOf(messages: readonly unknown[] | undefined): string | null {
   if (messages === undefined) return null
   for (let index = messages.length - 1; index >= 0; index--) {
     const frame = messages[index] as FrameShape | undefined
-    if (frame === undefined || frame === null || !isHumanTurnFrame(frame)) continue
+    if (frame === undefined || frame === null) continue
+    if (!isHumanTurnFrame(frame) && !opensTurnAfterSettledReply(messages, index)) continue
     return typeof frame.uuid === 'string' ? frame.uuid : String(index)
   }
   return null
@@ -391,11 +411,15 @@ function switchRound(state: LoopGuardState, roundID: string): void {
 }
 
 function settleBoundary(state: LoopGuardState, messages: readonly unknown[] | undefined): void {
-  const boundary = humanTurnBoundaryOf(messages)
+  const boundary = turnBoundaryOf(messages)
   if (state.boundary !== boundary) {
     Object.assign(state, freshState())
     state.boundary = boundary
   }
+}
+
+function settleEndedTurn(state: LoopGuardState): void {
+  Object.assign(state, freshState(), { boundary: state.boundary })
 }
 
 export function openRoundCall(owner: OwnerKey, roundID: string, toolUseID: string, ordinal: number, parentHandle: string | null, messages: readonly unknown[] | undefined): string {
@@ -577,6 +601,7 @@ export function closeRound(owner: OwnerKey, roundID: string, complete = true): L
       const message = `Stopped after ${FAILED_CALL_LIMIT} failed ${failingCall.toolName} calls with the same arguments (${failingCall.preview}):\n${failingCall.errorText}`
       const cycle = { length: 1, tools: [failingCall.toolName], detection: 1 }
       logForDebugging(`[loop-guard] ${message}`, { level: 'warn' })
+      settleEndedTurn(state)
       return {
         run: FAILED_CALL_LIMIT, step, cycle, endTurn: true,
         messages: [
@@ -605,7 +630,9 @@ export function closeRound(owner: OwnerKey, roundID: string, complete = true): L
         }),
       )
       messages.push(createSystemMessage(rowText(cycle, true, stopEnabled), 'warning', last.toolUseID))
-      return { run: state.run, step, cycle, endTurn, messages }
+      const run = state.run
+      settleEndedTurn(state)
+      return { run, step, cycle, endTurn, messages }
     }
     const parts = [...reminders]
     if (cycle !== null && !(cycle.length === 1 && step !== null)) parts.push(cycleNudgeText(cycle, state.run, stopEnabled))

@@ -115,6 +115,60 @@ try {
   check('captain replacement cancels the old standing arm and creates the new one', wakes.wait(writer.agent) === undefined && wakes.wait(other.agent)?.standing === true)
   check('the lead open-waits packet can name each canonical event', wakes.open([reader, writer, other]).some(row => row.seat === 'Other' && row.event === 'team view posts'))
 } finally { db.close() }
+{
+  const failedDb = new Database(':memory:')
+  failedDb.exec('CREATE TABLE seen_events (agent TEXT NOT NULL, event TEXT NOT NULL, PRIMARY KEY(agent, event))')
+  const held = createWakeState(failedDb, false)
+  const FAILED_WHERE = 'posted and unread in src/crew/board/wakeState.ts hold a failed seat for the lead and the owner'
+  const names = (eventId: string, seq: number, extra: Parameters<typeof event>[0] = {}) => event({ eventId, seq, kind: 'ask', addresses: ['Reader'], recipients: [reader], ...extra })
+  const fromLead = { author: { sessionId: 'session', agentId: 'main', executionId: 'lead' }, authorName: 'main' }
+  const pendingIds = (): string => held.pending().map(wake => wake.eventId).join(',')
+  try {
+    held.enroll(reader.agent, 'fails-first')
+    held.complete(reader, 'fails-first', 60, 'failed')
+    held.unread(reader, [])
+    const storm = [61, 62, 63].map(seq => held.posted(names(`peer-names-failed-${seq}`, seq), seats).length)
+    check(`three peer posts that name a failed seat queue no wake (${FAILED_WHERE})`, storm.join(',') === '0,0,0' && held.pending().length === 0 && held.state(reader.agent) === 'parked')
+    held.posted(names('lead-names-failed', 64, fromLead), seats)
+    check(`the lead's post that names a failed seat wakes it (${FAILED_WHERE})`, pendingIds() === 'lead-names-failed')
+    held.presented(reader.agent, ['lead-names-failed'])
+    held.posted(names('owner-names-failed', 65, { authorRole: 'owner', mentions: [reader.agent, 'main'], channel: { kind: 'whisper', target: 'Reader' }, author: { sessionId: 'session', agentId: 'owner', executionId: 'lead' } }), seats)
+    check(`the owner's whisper to a failed seat wakes it (${FAILED_WHERE})`, pendingIds() === 'owner-names-failed')
+    held.enroll(reader.agent, 'resumed-by-lead')
+    held.presented(reader.agent, ['owner-names-failed'])
+    held.complete(reader, 'resumed-by-lead', 66, 'completed')
+    held.unread(reader, [])
+    held.posted(names('peer-names-resumed', 67), seats)
+    check('a resumed seat that then completes is woken by a peer again: the hold ends with the failed run', pendingIds() === 'peer-names-resumed')
+    held.presented(reader.agent, ['peer-names-resumed'])
+
+    held.enroll(reader.agent, 'fails-with-unread')
+    held.declare(reader.agent, event({ eventId: 'wait-before-failure', seq: 70 }), byKind.predicate)
+    const peerMatch = event({ eventId: 'peer-match-before-failure', seq: 71 })
+    const peerNames = names('peer-names-before-failure', 72)
+    const leadNames = names('lead-names-before-failure', 73, fromLead)
+    for (const posted of [peerMatch, peerNames, leadNames]) held.posted(posted, seats)
+    held.complete(reader, 'fails-with-unread', 74, 'failed')
+    held.unread(reader, [peerMatch, peerNames, leadNames])
+    check(`a seat that fails with unread posts is woken by the lead's alone, not by the peer match its wait queued (${FAILED_WHERE}; the settlement is complete in src/crew/board/store/wakes.ts)`, pendingIds() === 'lead-names-before-failure')
+    failedDb.query('INSERT INTO seen_events VALUES (?, ?)').run(reader.agent, 'lead-names-before-failure')
+    check('a lead post the failed seat has already seen wakes nothing', held.pending().length === 0)
+
+    held.enroll(writer.agent, 'completes-with-unread')
+    held.declare(writer.agent, event({ eventId: 'wait-before-completion', seq: 80, author: { sessionId: 'session', agentId: writer.agent, executionId: 'completes-with-unread' } }), byKind.predicate)
+    const toWriter = (eventId: string, seq: number, extra: Parameters<typeof event>[0] = {}) => event({ eventId, seq, author: { sessionId: 'session', agentId: other.agent, executionId: 'run' }, authorName: other.name, ...extra })
+    const completedUnread = [toWriter('peer-match-before-completion', 81), toWriter('peer-names-before-completion', 82, { kind: 'ask', addresses: ['Writer One'], recipients: [writer] })]
+    for (const posted of completedUnread) held.posted(posted, seats)
+    held.complete(writer, 'completes-with-unread', 83, 'completed')
+    held.unread(writer, completedUnread)
+    check('a seat that completes keeps every peer wake: its queued match and the unread post that names it', held.pending().filter(wake => wake.agent === writer.agent).map(wake => wake.eventId).join(',') === 'peer-match-before-completion,peer-names-before-completion')
+
+    held.enroll(other.agent, 'stopped-run')
+    held.complete(other, 'stopped-run', 90, 'stopped')
+    held.posted(event({ eventId: 'lead-names-stopped', seq: 91, kind: 'ask', addresses: ['Other'], recipients: [other], ...fromLead }), seats)
+    check('a stopped seat stays held for ResumeCrewmate, even from the lead', !held.pending().some(wake => wake.agent === other.agent))
+  } finally { failedDb.close() }
+}
 const home = process.env.MERCURY_CONFIG_DIR
 assert(home, 'run with a scratch MERCURY_CONFIG_DIR')
 const statePath = join(home, 'parked-wake.sqlite')
@@ -166,6 +220,23 @@ try {
     const ownerPacket = ownerBoard.wakePacket(lead, ownerClaim)!
     check('an owner wake carries its trusted role and channel with one body', ownerPacket.text.includes('"authorRole":"owner"') && ownerPacket.text.includes('"channel":{"kind":"whisper","target":"B"}') && ownerPacket.text.includes('[owner]: Work with this, mentioning @A does not widen it.') && ownerPacket.text.split('Work with this, mentioning @A does not widen it.').length === 2)
   } finally { ownerBoard.close() }
+  const failedBoard = open(join(home, 'failed-wake.sqlite'), 'failed-wake')
+  const seat = (agent: string) => ({ author: { sessionId: 'failed-wake', agentId: agent, executionId: 'run' }, name: agent })
+  const main = seat('main'), failing = seat('A'), peer = seat('B')
+  try {
+    for (const member of [main, failing, peer]) failedBoard.enroll(member)
+    const leadBefore = failedBoard.post(main, { clientOpId: 'lead-before', kind: 'ask', text: 'Take the parser next.', mentions: ['A'] })
+    const peerBefore = failedBoard.post(peer, { clientOpId: 'peer-before', kind: 'ask', text: 'Look at this.', mentions: ['A'] })
+    assert(leadBefore.ok && peerBefore.ok, `failed-wake: board.post failed in src/crew/board/store/posting.ts: ${JSON.stringify([leadBefore, peerBefore])}`)
+    failedBoard.complete(failing, 'failed')
+    check('the real board wakes a seat that failed with unread posts for the lead\'s post alone (complete in src/crew/board/store/wakes.ts)', failedBoard.pendingWakes().map(wake => `${wake.agent}:${wake.eventId}`).join(',') === `A:${leadBefore.eventId}`)
+    const claim = failedBoard.claimWake(main, failedBoard.pendingWakes()[0]!)!
+    const packet = failedBoard.wakePacket(main, claim)!
+    check('the wake packet of the failed seat still carries the peer post it did not wake for', packet.eventIds.includes(leadBefore.eventId) && packet.eventIds.includes(peerBefore.eventId))
+    failedBoard.holdWake(main, claim, 'fixture: the resume is not started')
+    const peerAfter = [1, 2, 3].map(n => failedBoard.post(peer, { clientOpId: `peer-after-${n}`, kind: 'ask', text: `Are you there? ${n}`, mentions: ['A'] }))
+    check('peer posts that name the failed seat afterwards queue no wake and are told the seat is held', peerAfter.every(receipt => receipt.ok && receipt.reach?.wakes.length === 0 && receipt.reach.held.join(',') === 'A' && /cannot be woken by a post/.test(receipt.note ?? '')) && failedBoard.pendingWakes().length === 0)
+  } finally { failedBoard.close() }
 }
 const boot = await import('../../src/boot/process-state/processState.ts')
 boot.setOriginalCwd(home); boot.setCwdState(home); boot.setProjectRoot(home)
