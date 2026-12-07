@@ -208,32 +208,36 @@ export function translateReply(chunk: Rec): Rec {
   return { ...chunk, usage: { ...usage, prompt_tokens_details: { ...(rec(usage.prompt_tokens_details) ?? {}), cached_tokens: cached ?? 0 } } }
 }
 
-class SseTransformer {
+const USAGE_KEY = '"usage"'
+
+function translateSseLine(line: string): string {
+  if (!line.startsWith('data: ') || !line.includes(USAGE_KEY)) return `${line}\n`
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(line.slice('data: '.length))
+  } catch {
+    return `${line}\n`
+  }
+  const chunk = rec(parsed)
+  if (chunk === undefined) return `${line}\n`
+  return `data: ${JSON.stringify(translateReply(chunk))}\n`
+}
+
+export class SseTransformer {
   private rest = ''
 
   push(text: string): string {
-    const lines = (this.rest + text).split('\n')
-    this.rest = lines.pop() ?? ''
-    return lines.map(line => this.line(line)).join('')
+    const whole = this.rest + text
+    const end = whole.lastIndexOf('\n') + 1
+    this.rest = whole.slice(end)
+    const lines = whole.slice(0, end)
+    return lines.includes(USAGE_KEY) ? lines.slice(0, -1).split('\n').map(translateSseLine).join('') : lines
   }
 
   flush(): string {
     const tail = this.rest
     this.rest = ''
-    return tail === '' ? '' : this.line(tail)
-  }
-
-  private line(line: string): string {
-    if (!line.startsWith('data: ') || line.trim() === 'data: [DONE]') return `${line}\n`
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(line.slice('data: '.length))
-    } catch {
-      return `${line}\n`
-    }
-    const chunk = rec(parsed)
-    if (chunk === undefined) return `${line}\n`
-    return `data: ${JSON.stringify(translateReply(chunk))}\n`
+    return tail === '' ? '' : translateSseLine(tail)
   }
 }
 
