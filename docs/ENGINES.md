@@ -1391,8 +1391,7 @@ Run `/accounts` to see every connected account and API key across all providers:
   comes from a newer version learned from Antigravity's update manifest, or
   the shipped 2.38.0. Browser sign-in checks the manifest with a five-second
   deadline, skips it under traffic-off and waits a day between successful
-  reads, because Google gates
-  newer models on it; the request wraps the Gemini request with the project
+  reads, because Google gates newer models on it; the request wraps the Gemini request with the project
   and a request id, the system instruction tagged as a user part, the tools'
   schemas in the shape the endpoint accepts. What leaves the machine on this
   road: the prompt, the tool schemas and the tool results, under Google's
@@ -1422,14 +1421,15 @@ Run `/accounts` to see every connected account and API key across all providers:
   client (`MERCURY_GEMINI_AI_PLAN_CLIENT_ID`, with an optional
   `MERCURY_GEMINI_AI_PLAN_CLIENT_SECRET` from your environment or your own
   settings, never project settings). It uses the Gemini API
-  `interactions:createPerUserQuota`, not Code Assist. `/model` offers Gemini
-  4 Neon, Gemini 4 Hydrogen, Gemini 4 Carbon and Gemini 3.5 Flash-Lite on
+  `interactions:createPerUserQuota` instead of Code Assist. `/model` offers
+  Gemini 4 Neon, Gemini 4 Hydrogen, Gemini 4 Carbon and Gemini 3.5 Flash-Lite on
   this source; each has its own daily quota. Requests follow the Gemini API
   Unpaid Services Terms: Google may use your prompts, code and replies to
   improve its products, and reviewers may read them.
   The API key and Google account (your own OAuth client) follow. Choosing
-  the API key opens https://aistudio.google.com/apikey in the browser, prints
-  the address for a box without one, and takes the key by one paste. The
+  `API key — the easiest: create one in AI Studio, paste it here` opens
+  https://aistudio.google.com/apikey in the browser, prints the address for
+  a box without one, and takes the key by one paste. The
   Google account has six numbered steps, each opening its Console page: 1. Create a Google Cloud project;
   2. Enable the Gemini API on it (that page picks the project, or creates one);
   3. Set up the consent screen for testing (on the Audience page: the user type
