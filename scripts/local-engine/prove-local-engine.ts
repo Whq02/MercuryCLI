@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { createServer as createNetServer } from 'node:net'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { zipSync } from 'fflate'
 import { ENGINE_ENTRY, FAKE_BIN, FAKE_LLAMA_SCRIPT, FIXTURES, GIB, MACHINE_16, METAL_DEVICES, fakeWorld, machineOf } from './fixtures/world.ts'
 import { FAKE_LLAMA_REPLY, FAKE_LLAMA_TIMINGS, fakeLlamaEnv } from './fixtures/fake-llama-server.ts'
@@ -95,7 +95,12 @@ const ENTRY = engine.engineEntry()
 const ROOT = join(FIXTURES, '..', '..', '..')
 const CHILD_VERSION = (JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { version: string }).version
 const DIST_ENTRY = join(ROOT, 'dist', identity.ENGINE_BUNDLE)
-const NODE = [join(ROOT, 'vendor', 'node', 'extracted', `${process.platform}-${process.arch}`, 'bin', 'node'), ...(process.env.PATH ?? '').split(':').map(dir => join(dir, 'node'))].find(path => path !== '' && existsSync(path))
+const { nodePackPlatform, runtimeBinaryFor } = await import('../../src/platform/update-channel/vendoredRuntime.ts')
+const NODE_PACK = nodePackPlatform(process.platform, process.arch)
+const NODE = [
+  NODE_PACK === null ? '' : join(ROOT, 'vendor', 'node', 'extracted', NODE_PACK, ...runtimeBinaryFor(NODE_PACK).split('/')),
+  ...(process.env.PATH ?? '').split(delimiter).map(dir => join(dir, process.platform === 'win32' ? 'node.exe' : 'node')),
+].find(path => path !== '' && existsSync(path))
 if (!existsSync(DIST_ENTRY) || NODE === undefined) {
   console.log(`  [FAIL] ${existsSync(DIST_ENTRY) ? 'no node runtime found (vendor/node or PATH)' : `dist/${identity.ENGINE_BUNDLE} missing — run bun run build.ts first`}; the serve legs run the shipped shape (node + dist/${identity.ENGINE_BUNDLE})`)
   process.exit(1)
