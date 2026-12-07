@@ -13,6 +13,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
+import { debugpyDebugSymbols } from './debugpyPack.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const LOCK_PATH = join(ROOT, 'vendor', 'debugpy.lock.json')
@@ -39,6 +40,7 @@ interface VendorManifest {
   wheelSha256: string
   fileCount: number
   treeDigest: string
+  leftOut?: { debugSymbols: { files: number; bytes: number } }
 }
 
 const checkOnly = process.argv.includes('--check')
@@ -77,6 +79,23 @@ function walkFiles(dir: string, base = dir): Array<{ rel: string; sha256: string
   return out
 }
 
+function leaveOutDebugSymbols(dir: string): { files: number; bytes: number } {
+  const left = { files: 0, bytes: 0 }
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, entry.name)
+    if (entry.isDirectory()) {
+      const under = leaveOutDebugSymbols(p)
+      left.files += under.files
+      left.bytes += under.bytes
+    } else if (entry.isFile() && debugpyDebugSymbols(p)) {
+      left.files += 1
+      left.bytes += statSync(p).size
+      rmSync(p)
+    }
+  }
+  return left
+}
+
 function computeTreeDigest(files: Array<{ rel: string; sha256: string }>): string {
   const lines = files
     .map(f => `${f.rel} ${f.sha256}`)
@@ -95,6 +114,7 @@ function cacheInvalidReason(lock: Lock): string | null {
   }
   if (manifest.version !== lock.version) return `cache is ${manifest.version}, lock wants ${lock.version}`
   if (manifest.wheelSha256 !== lock.sha256) return 'cache wheelSha256 does not match the lock'
+  if (manifest.leftOut === undefined) return "cache still carries the wheel's .pdb debug symbols (extracted before they were left out)"
   const entry = join(EXTRACT_DIR, lock.adapterEntry, '__main__.py')
   if (!existsSync(entry)) return `adapter entry missing: ${lock.adapterEntry}/__main__.py`
   for (const lf of lock.licenseFiles) {
@@ -152,6 +172,7 @@ function extractWheel(lock: Lock, wheelPath: string): void {
       fail(`extracted tree is missing the licence/notice file ${lf} — refusing to install`)
     }
   }
+  const debugSymbols = leaveOutDebugSymbols(tmp)
   const files = walkFiles(tmp)
   const manifest: VendorManifest = {
     name: lock.name,
@@ -159,12 +180,13 @@ function extractWheel(lock: Lock, wheelPath: string): void {
     wheelSha256: lock.sha256,
     fileCount: files.length,
     treeDigest: computeTreeDigest(files),
+    leftOut: { debugSymbols },
   }
   writeFileSync(join(tmp, '.vendor-manifest.json'), JSON.stringify(manifest, null, 2) + '\n')
   rmSync(EXTRACT_DIR, { recursive: true, force: true })
   renameSync(tmp, EXTRACT_DIR)
   console.log(
-    `fetch-debugpy: extracted ${files.length} files → vendor/debugpy/extracted (treeDigest ${manifest.treeDigest.slice(0, 12)}…)`,
+    `fetch-debugpy: extracted ${files.length} files → vendor/debugpy/extracted (treeDigest ${manifest.treeDigest.slice(0, 12)}…; left out ${debugSymbols.files} .pdb debug-symbol files, ${debugSymbols.bytes} bytes)`,
   )
 }
 

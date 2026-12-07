@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
+import { debugpyBinaryPlatform, debugpyDebugSymbols, debugpyShips } from '../vendor/debugpyPack.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const LOCK = join(ROOT, 'vendor', 'debugpy.lock.json')
@@ -77,6 +78,7 @@ if (existsSync(join(EXTRACT, '.vendor-manifest.json'))) {
     wheelSha256: string
     fileCount: number
     treeDigest: string
+    leftOut?: { debugSymbols: { files: number; bytes: number } }
   }
   check('vendor manifest matches the lock', vman.version === lock.version && vman.wheelSha256 === lock.sha256, 'the extracted cache is stale against vendor/debugpy.lock.json: rerun bun run scripts/vendor/fetch-debugpy.ts')
   const files = walkFiles(EXTRACT)
@@ -84,6 +86,22 @@ if (existsSync(join(EXTRACT, '.vendor-manifest.json'))) {
   const digest = sha256(files.map(f => `${f.rel} ${f.sha256}`).sort().join('\n'))
   check('treeDigest recomputes identically from the bytes', digest === vman.treeDigest, digest.slice(0, 16))
   check('adapter entry present', existsSync(join(EXTRACT, lock.adapterEntry, '__main__.py')), 'the extracted cache lacks the adapter: rerun bun run scripts/vendor/fetch-debugpy.ts')
+  const symbols = vman.leftOut?.debugSymbols
+  check(
+    `the cache carries none of the wheel's .pdb debug symbols, which no line of debugpy opens (${symbols?.files ?? 0} files, ${symbols?.bytes ?? 0} bytes left out)`,
+    symbols !== undefined && symbols.files > 0 && symbols.bytes > 0 && !files.some(f => debugpyDebugSymbols(f.rel)) && !files.some(f => f.rel.endsWith('.py') && readFileSync(join(EXTRACT, f.rel), 'utf8').includes('.pdb')),
+    'the extraction in scripts/vendor/fetch-debugpy.ts must leave out every file debugpyDebugSymbols names and record the count in the manifest: rerun bun run scripts/vendor/fetch-debugpy.ts',
+  )
+  const binaries = files.filter(f => /\.(dll|exe|pyd|dylib|so)$/.test(f.rel))
+  const targets = ['darwin', 'linux', 'win32'] as const
+  const shipped = Object.fromEntries(targets.map(target => [target, binaries.filter(f => debugpyShips(target)(join(EXTRACT, f.rel)))])) as Record<(typeof targets)[number], typeof binaries>
+  check(
+    `each native binary of the wheel names one operating system and ships to that target alone (${targets.map(target => `${shipped[target].length} ${target}`).join(', ')}); every other file ships to all three`,
+    binaries.length > 0 &&
+      binaries.every(f => debugpyBinaryPlatform(f.rel) !== undefined && targets.filter(target => shipped[target].includes(f)).join() === debugpyBinaryPlatform(f.rel)) &&
+      targets.every(target => shipped[target].length > 0 && files.filter(f => !binaries.includes(f)).every(f => debugpyShips(target)(join(EXTRACT, f.rel)))),
+    `${binaries.filter(f => debugpyBinaryPlatform(f.rel) === undefined).map(f => f.rel).join(', ')}; debugpyBinaryPlatform in scripts/vendor/debugpyPack.ts must name the operating system of every binary the pinned wheel carries`,
+  )
   for (const lf of lock.licenseFiles) {
     check(`licence/notice preserved: ${lf}`, existsSync(join(EXTRACT, lf)), 'the extracted cache lacks this file: rerun bun run scripts/vendor/fetch-debugpy.ts or fix licenseFiles in vendor/debugpy.lock.json')
   }
@@ -106,6 +124,7 @@ if (existsSync(DIST_MANIFEST)) {
     check("degraded[] carries no 'python-debugger'", !m.degraded.includes('python-debugger'), 'build.ts lists python-debugger in degraded only when debugpy is not vendored')
     const shippedVman = join(DIST_VENDOR, '.vendor-manifest.json')
     check('the shipped tree carries its vendor manifest', existsSync(shippedVman))
+    check('the shipped tree carries no .pdb debug symbols', !walkFiles(DIST_VENDOR).some(f => debugpyDebugSymbols(f.rel)), 'dist/vendor/debugpy was built from a cache extracted before the symbols were left out: rerun bun run scripts/vendor/fetch-debugpy.ts, then bun run build.ts')
   } else {
     check("not-vendored claim ⇒ degraded[] carries 'python-debugger'", m.degraded.includes('python-debugger') === true, 'build.ts must add python-debugger to degraded when debugpy is not vendored')
     check('not-vendored claim ⇒ no tree ships', !existsSync(DIST_VENDOR), 'dist/vendor/debugpy exists though the manifest says not vendored: rebuild dist with bun run build.ts')
