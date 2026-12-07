@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createElement } from 'react'
 import { beginGeminiAiPlanBrowserConnect, disconnectGeminiAiPlanAtGoogle, geminiAuthPathForDisplay, maskGeminiSecrets, noteGeminiAiPlanConsentNeeded, resolveGeminiAccount, resolveGeminiRequestAuth, writePreferredGeminiSource, type GeminiConnectHandles } from '../../../src/models/roads/gemini/geminiAccounts.ts'
+import * as aiPlanFacts from '../../../src/models/roads/gemini/geminiAiPlan.ts'
 import { geminiAiPlanClient } from '../../../src/models/roads/gemini/geminiAiPlan.ts'
 import { activateGeminiSource, finishGeminiAiPlanConnect } from '../../../src/models/roads/gemini/geminiLogin.ts'
 import { geminiSlots } from '../../../src/models/roads/account-slots/gemini.ts'
@@ -120,7 +121,7 @@ export async function rows(proof: AiPlanProof): Promise<void> {
     const planted = seed({ accessToken: 'ya29.fixture-copied', expiresAtMs: Date.now() - 1, nonce: google.nonce })
     seedGeminiAiPlanSignIn(home, { accessToken: 'ya29.fixture-copied', expiresAtMs: Date.now() - 1, refreshToken: planted.refreshToken, key: seededDpopKey(), nonce: google.nonce })
     const copied = await ask()
-    proof.check('a sign-in copied to another machine (the refresh token with another key) is refused every refresh and answers no bearer', copied === undefined && tokenHits().at(-1)?.error === 'invalid_dpop_proof' && stored().aiPlan?.tokens.refreshToken === planted.refreshToken, `${JSON.stringify(copied)} · ${tokenHits().at(-1)?.error}`)
+    proof.check('a refresh token presented with a key other than the one Google bound it to is refused every refresh and answers no bearer (copying the whole auth file copies the key too: the binding is to the key, not the machine)', copied === undefined && tokenHits().at(-1)?.error === 'invalid_dpop_proof' && stored().aiPlan?.tokens.refreshToken === planted.refreshToken, `${JSON.stringify(copied)} · ${tokenHits().at(-1)?.error}`)
 
     seed({ accessToken: 'ya29.fixture-other-client', expiresAtMs: Date.now() + HOUR })
     process.env.MERCURY_GEMINI_AI_PLAN_CLIENT_ID = 'another-client.apps.googleusercontent.example'
@@ -140,6 +141,7 @@ export async function rows(proof: AiPlanProof): Promise<void> {
     writeFileSync(browser, ['#!/bin/sh', `printf '%s\\n' "$1" >> '${opened}'`, 'exit 0', ''].join('\n'))
     chmodSync(browser, 0o755)
     process.env.BROWSER = browser
+    await addressRows(proof, google, home)
     await signInRows(proof, google, stored as () => Record<string, any>)
     await screenRows(proof, google, home, opened)
   } finally {
@@ -340,5 +342,84 @@ async function screenRows(proof: AiPlanProof, google: GoogleStandIn, home: strin
     const facing = await waitFor(() => flat(shownFace).includes('If nothing opened, visit:'), 3000)
     proof.check(`↵ on it in the boot face at ${columns}x${rows} starts the sign-in at once and shows the wait with the plan's words`, facing && flat(shownFace).replace(/\s+/g, '').includes('SigninwithGoogle(AIUltra):'), flat(shownFace))
     shownFace.unmount()
+  }
+}
+
+async function addressRows(proof: AiPlanProof, google: GoogleStandIn, home: string): Promise<void> {
+  const geminiAiPlanAddress = (aiPlanFacts as Partial<typeof aiPlanFacts>).geminiAiPlanAddress ?? ((_kind: string, configured: string): string | undefined => configured)
+  proof.hint('to fix, every address of the AI plan passes geminiAiPlanAddress in src/models/roads/gemini/geminiAiPlan.ts before anything is sent: Google\'s own address exactly, or a canonical loopback address in a proof-shape run')
+  const port = new URL(google.base).port
+  const official = { authorize: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', revoke: 'https://oauth2.googleapis.com/revoke', api: 'https://generativelanguage.googleapis.com/v1beta' } as const
+  const refused = [
+    'https://evil.example/token',
+    'https://oauth2.googleapis.com.evil.example/token',
+    'https://oauth2.googleapis.com@evil.example/token',
+    'https://user:pass@oauth2.googleapis.com/token',
+    'http://oauth2.googleapis.com/token',
+    'https://oauth2.googleapis.com:443/token',
+    'https://OAUTH2.googleapis.com/token',
+    'https://oauth2.googleapis.com/token?x=1',
+    `http://2130706433:${port}/token`,
+    `http://0x7f.0.0.1:${port}/token`,
+    `http://127.1:${port}/token`,
+    `http://017700000001:${port}/token`,
+    `http://localhost:${port}/token`,
+    `http://127.0.0.2:${port}/token`,
+    `http://user@127.0.0.1:${port}/token`,
+    `http://127.0.0.1/token`,
+    `http://127.0.0.1:${port}/token#x`,
+    'file:///etc/passwd',
+    'not a url',
+  ]
+  const kinds = ['authorize', 'token', 'revoke', 'api'] as const
+  proof.check('Google\'s own address of each kind passes as it is', kinds.every(kind => geminiAiPlanAddress(kind, official[kind]) === official[kind]))
+  const passed = refused.flatMap(address => kinds.filter(kind => geminiAiPlanAddress(kind, address) !== undefined).map(kind => `${kind}: ${address}`))
+  proof.check('another origin, a lookalike host, userinfo, plain http, an explicit default port, other letter case, a query or fragment, a numeric or short spelling of loopback, localhost, another loopback address, or no port: none passes for any kind', passed.length === 0, passed.join(' · '))
+  proof.check('a canonical 127.0.0.1 address with a port passes in this proof-shape run', geminiAiPlanAddress('token', `${google.base}/token`) === `${google.base}/token` && geminiAiPlanAddress('api', `http://[::1]:${port}/v1beta`) === `http://[::1]:${port}/v1beta`)
+  const shape = process.env.MERCURY_LOCAL_PROBE_TARGETS
+  delete process.env.MERCURY_LOCAL_PROBE_TARGETS
+  const outside = kinds.map(kind => geminiAiPlanAddress(kind, `${google.base}/${kind}`))
+  const officialOutside = kinds.every(kind => geminiAiPlanAddress(kind, official[kind]) === official[kind])
+  if (shape === undefined) delete process.env.MERCURY_LOCAL_PROBE_TARGETS
+  else process.env.MERCURY_LOCAL_PROBE_TARGETS = shape
+  proof.check('outside a proof-shape run no loopback address passes either: only Google\'s own', outside.every(address => address === undefined) && officialOutside, JSON.stringify(outside))
+
+  const elsewhere = await startGoogleStandIn()
+  try {
+    for (const [name, value] of [['MERCURY_GEMINI_OAUTH_TOKEN_BASE', `http://2130706433:${new URL(elsewhere.base).port}/token`], ['MERCURY_GEMINI_OAUTH_TOKEN_BASE', 'https://evil.example/token']] as const) {
+      const kept = process.env[name]
+      process.env[name] = value
+      const planted = seedGeminiAiPlanSignIn(home, { accessToken: 'ya29.fixture-address-stale', expiresAtMs: Date.now() - 1, refreshToken: `1//fixture-address-${value.length}` })
+      google.bind(planted.refreshToken, planted.key)
+      const before = elsewhere.hits.length + google.hits.length
+      const answered = await resolveGeminiRequestAuth({ sourceKind: 'ai-plan' })
+      const started = beginGeminiAiPlanBrowserConnect({ skipBrowserOpen: true })
+      const said = await Promise.race([settled(started), painted(1500).then(() => ({ ok: false as const, error: `the sign-in started and waited on port ${started.boundLoopbackPort()}` }))])
+      started.cancel('the proof is done with it')
+      proof.check(`${name}=${value}: the refresh sends nothing and answers no bearer; the sign-in refuses to start and says why`, answered === undefined && elsewhere.hits.length + google.hits.length === before && !said.ok && said.error === "The Google AI Ultra plan talks only to Google's own addresses, and MERCURY_GEMINI_OAUTH_TOKEN_BASE names another, so nothing was sent." && started.boundLoopbackPort() === undefined, `${JSON.stringify(answered)} · ${JSON.stringify(said)}`)
+      if (kept === undefined) delete process.env[name]
+      else process.env[name] = kept
+    }
+    const keptApi = process.env.MERCURY_GEMINI_API_BASE
+    process.env.MERCURY_GEMINI_API_BASE = 'https://generativelanguage.googleapis.com.evil.example/v1beta'
+    seedGeminiAiPlanSignIn(home, { accessToken: 'ya29.fixture-address-fresh', expiresAtMs: Date.now() + HOUR })
+    const before = google.hits.length
+    proof.check('MERCURY_GEMINI_API_BASE naming another origin: no bearer is answered for the wire, and nothing is refreshed', (await resolveGeminiRequestAuth({ sourceKind: 'ai-plan' })) === undefined && google.hits.length === before)
+    process.env.MERCURY_GEMINI_API_BASE = keptApi
+
+    google.script.redirectTo = `${elsewhere.base}/token`
+    const planted = seedGeminiAiPlanSignIn(home, { accessToken: 'ya29.fixture-redirected', expiresAtMs: Date.now() - 1, refreshToken: '1//fixture-redirected-refresh' })
+    google.bind(planted.refreshToken, planted.key)
+    const elsewhereBefore = elsewhere.hits.length
+    const redirected = await resolveGeminiRequestAuth({ sourceKind: 'ai-plan' })
+    const revokeKept = process.env.MERCURY_GEMINI_OAUTH_REVOKE_BASE
+    process.env.MERCURY_GEMINI_OAUTH_REVOKE_BASE = `${google.base}/revoke`
+    const revoked = await disconnectGeminiAiPlanAtGoogle()
+    process.env.MERCURY_GEMINI_OAUTH_REVOKE_BASE = revokeKept
+    google.script.redirectTo = undefined
+    proof.check('a token or revoke answer that redirects elsewhere is not followed: the refresh token and the proof reach no other server', redirected === undefined && elsewhere.hits.length === elsewhereBefore && !revoked.ok && google.hits.filter(hit => hit.answered === 307).length >= 2, `${elsewhere.hits.length - elsewhereBefore} reached elsewhere · ${revoked.receipt}`)
+  } finally {
+    elsewhere.close()
+    rmSync(geminiAuthPathForDisplay(), { force: true })
   }
 }
