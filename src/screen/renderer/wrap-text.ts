@@ -1,8 +1,14 @@
 import sliceAnsi from '../../platform/text/sliceAnsi.js'
+import { lineWidth } from './line-width-cache.js'
+import { RecentCache } from './recent-cache.js'
 import { stringWidth } from './stringWidth.js'
 import { wrapAnsi } from './wrapAnsi.js'
 
 const ELLIPSIS = '…'
+const WRAPPED_TEXTS = 4096
+const WRAPPED_UNITS = 1 << 21
+const JOINER_RE = /[\u200C\u200D]/
+const wrappedTexts = new RecentCache<string>(WRAPPED_TEXTS, WRAPPED_UNITS, (key, wrapped) => key.length + wrapped.length)
 
 function leadingSlice(text: string, width: number): string {
   if (width <= 0) return ''
@@ -46,14 +52,14 @@ function stripSoftBreakIndent(line: string): string {
 
 function stripSoftWrapLeadingSpaces(input: string, wrapped: string): string {
   if (!wrapped.includes('\n')) return wrapped
-  const paragraphWidths = input.split('\n').map(p => stringWidth(p))
+  const paragraphWidths = input.split('\n').map(lineWidth)
   const lines = wrapped.split('\n')
   const out: string[] = []
   let paragraph = 0
   let consumed = 0
   for (const line of lines) {
     out.push(consumed > 0 ? stripSoftBreakIndent(line) : line)
-    consumed += stringWidth(line)
+    consumed += lineWidth(line)
     if (paragraph < paragraphWidths.length && consumed >= paragraphWidths[paragraph]!) {
       consumed = 0
       paragraph++
@@ -80,13 +86,22 @@ export function truncateParts(
   return { lead: leadingSlice(text, room), ellipsis: true, trail: '' }
 }
 
+function wrapped(text: string, maxWidth: number, wrapType: string): string {
+  if (wrapType === 'wrap') return stripSoftWrapLeadingSpaces(text, wrapAnsi(text, maxWidth, { hard: true, trim: false }))
+  if (wrapType === 'wrap-trim') return wrapAnsi(text, maxWidth, { hard: true, trim: true })
+  const parts = truncateParts(text, maxWidth, wrapType)
+  return parts === null ? text : parts.lead + (parts.ellipsis ? ELLIPSIS : '') + parts.trail
+}
+
 export default function wrapText(
   text: string,
   maxWidth: number,
   wrapType: string,
 ): string {
-  if (wrapType === 'wrap') return stripSoftWrapLeadingSpaces(text, wrapAnsi(text, maxWidth, { hard: true, trim: false }))
-  if (wrapType === 'wrap-trim') return wrapAnsi(text, maxWidth, { hard: true, trim: true })
-  const parts = truncateParts(text, maxWidth, wrapType)
-  return parts === null ? text : parts.lead + (parts.ellipsis ? ELLIPSIS : '') + parts.trail
+  const key = `${wrapType}\u0000${maxWidth}\u0000${text}`
+  const known = wrappedTexts.get(key)
+  if (known !== undefined) return known
+  const fresh = wrapped(text, maxWidth, wrapType)
+  if (!JOINER_RE.test(text)) wrappedTexts.set(key, fresh)
+  return fresh
 }

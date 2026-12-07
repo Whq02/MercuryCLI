@@ -1,6 +1,6 @@
 import indentString from 'indent-string'
 import { fluxMark } from '../../integrations/media-flux/fluxProbe.js'
-import { applyTextStyles } from './colorize.js'
+import { applyTextStyles, paintState } from './colorize.js'
 import { expandTabsWithColumn } from './tabstops.js'
 import type { DOMElement as FrameNode } from './dom.js'
 import getMaxWidth from './get-max-width.js'
@@ -11,7 +11,7 @@ import type ComposeBuffer from './compose-buffer.js'
 import renderBorder from './render-border.js'
 import type { Screen } from './cell-grid.js'
 import squashTextNodes, { type StyledSegment, squashTextNodesToSegments } from './squash-text-nodes.js'
-import type { Color } from './styles.js'
+import type { Color, TextStyles } from './styles.js'
 import { isXtermJs } from './terminal-session/capabilities.js'
 import { widestLine } from './widest-line.js'
 import wrapText, { truncateParts } from './wrap-text.js'
@@ -181,33 +181,64 @@ function styleRun(segments: StyledSegment[], owner: number, runText: string): st
   return segment.hyperlink ? linkWrapped(styled, segment.hyperlink) : styled
 }
 
-function buildCharToSegmentMap(runs: StyledSegment[]): number[] {
-  const owners: number[] = []
-  runs.forEach((segment, index) => {
-    for (let unit = 0; unit < segment.text.length; unit++) owners.push(index)
-  })
-  return owners
+function segmentEnds(runs: StyledSegment[]): number[] {
+  const ends: number[] = []
+  let end = 0
+  for (const segment of runs) ends.push((end += segment.text.length))
+  return ends
+}
+
+function ownerAt(ends: readonly number[], position: number): number | undefined {
+  let low = 0
+  let high = ends.length
+  while (low < high) {
+    const mid = (low + high) >> 1
+    if (ends[mid]! > position) high = mid
+    else low = mid + 1
+  }
+  return low < ends.length ? low : undefined
 }
 
 const wrapperInputForm = (text: string): string => text.normalize('NFC').replace(/\r\n/g, '\n')
 
-function wrapperNormalForm(segments: StyledSegment[], plainText: string): { plain: string; charToSegment: number[] } {
-  const plain = wrapperInputForm(plainText)
-  if (plain === plainText) return { plain, charToSegment: buildCharToSegmentMap(segments) }
-  const charToSegment: number[] = []
-  let through = ''
-  segments.forEach((segment, index) => {
-    through += segment.text
-    const upto = wrapperInputForm(through).length
-    while (charToSegment.length < upto) charToSegment.push(index)
-  })
-  return { plain, charToSegment }
+function lastPrintableAscii(text: string): number {
+  for (let at = text.length - 1; at >= 0; at--) {
+    const unit = text.charCodeAt(at)
+    if (unit >= 0x20 && unit <= 0x7e) return at
+  }
+  return -1
 }
 
-function applyStylesToWrappedText(wrappedPlain: string, segments: StyledSegment[], charToSegment: number[], originalPlain: string, trimEnabled: boolean = false, softWrap?: readonly boolean[]): string {
+function wrapperNormalForm(segments: StyledSegment[], plainText: string): { plain: string; ends: number[] } {
+  const plain = wrapperInputForm(plainText)
+  if (plain === plainText) return { plain, ends: segmentEnds(segments) }
+  const ends: number[] = []
+  let settled = 0
+  let tail = ''
+  let reached = 0
+  for (const segment of segments) {
+    const cut = lastPrintableAscii(segment.text)
+    if (cut < 0) {
+      tail += segment.text
+    } else {
+      settled += wrapperInputForm(tail + segment.text.slice(0, cut)).length
+      tail = segment.text.slice(cut)
+    }
+    reached = Math.max(reached, settled + wrapperInputForm(tail).length)
+    ends.push(reached)
+  }
+  return { plain, ends }
+}
+
+function applyStylesToWrappedText(wrappedPlain: string, segments: StyledSegment[], ends: readonly number[], originalPlain: string, trimEnabled: boolean = false, softWrap?: readonly boolean[]): string {
   const outputLines = wrappedPlain.split('\n')
   const styledLines: string[] = []
   let sourceAt = 0
+  let cursor = 0
+  const ownerFrom = (position: number): number | undefined => {
+    while (cursor < ends.length && ends[cursor]! <= position) cursor++
+    return cursor < ends.length ? cursor : undefined
+  }
   outputLines.forEach((outputLine, lineIndex) => {
     if (trimEnabled && outputLine.length > 0) {
       const lineOpensWithSpace = WHITESPACE.test(outputLine[0]!)
@@ -219,15 +250,19 @@ function applyStylesToWrappedText(wrappedPlain: string, segments: StyledSegment[
     }
     let styledOutput = ''
     let runFrom = 0
-    let runOwner = charToSegment[sourceAt] ?? 0
-    for (let at = 0; at < outputLine.length; at++) {
-      const owner = charToSegment[sourceAt] ?? runOwner
+    let runOwner = ownerFrom(sourceAt) ?? 0
+    let at = 0
+    while (at < outputLine.length) {
+      const owner = ownerFrom(sourceAt) ?? runOwner
       if (owner !== runOwner) {
         styledOutput += styleRun(segments, runOwner, outputLine.slice(runFrom, at))
         runFrom = at
         runOwner = owner
       }
-      sourceAt++
+      const left = outputLine.length - at
+      const step = cursor < ends.length ? Math.min(left, ends[cursor]! - sourceAt) : left
+      at += step
+      sourceAt += step
     }
     styledOutput += styleRun(segments, runOwner, outputLine.slice(runFrom))
     styledLines.push(styledOutput)
@@ -244,41 +279,42 @@ function applyStylesToWrappedText(wrappedPlain: string, segments: StyledSegment[
   return styledLines.join('\n')
 }
 
-function styleSourceRange(plainText: string, segments: StyledSegment[], charToSegment: number[], from: number, to: number): string {
+function styleSourceRange(plainText: string, segments: StyledSegment[], ends: readonly number[], from: number, to: number): string {
   let rangeStyled = ''
   let runFrom = from
-  let runOwner = charToSegment[from] ?? 0
-  const flush = (end: number): void => {
-    if (end > runFrom) rangeStyled += styleRun(segments, runOwner, plainText.slice(runFrom, end))
-  }
-  for (let at = from; at < to; at++) {
-    const owner = charToSegment[at] ?? runOwner
+  let cursor = ownerAt(ends, from) ?? ends.length
+  let runOwner = cursor < ends.length ? cursor : 0
+  let at = from
+  while (at < to) {
+    while (cursor < ends.length && ends[cursor]! <= at) cursor++
+    const owner = cursor < ends.length ? cursor : runOwner
     if (owner !== runOwner) {
-      flush(at)
+      if (at > runFrom) rangeStyled += styleRun(segments, runOwner, plainText.slice(runFrom, at))
       runFrom = at
       runOwner = owner
     }
+    at = cursor < ends.length ? Math.min(to, ends[cursor]!) : to
   }
-  flush(to)
+  if (to > runFrom) rangeStyled += styleRun(segments, runOwner, plainText.slice(runFrom, to))
   return rangeStyled
 }
 
-function styleTruncatedLines(plainText: string, segments: StyledSegment[], charToSegment: number[], maxWidth: number, textWrap: string): string {
+function styleTruncatedLines(plainText: string, segments: StyledSegment[], ends: readonly number[], maxWidth: number, textWrap: string): string {
   const styledLines: string[] = []
   let base = 0
   for (const line of plainText.split('\n')) {
     const end = base + line.length
     const parts = truncateParts(line, maxWidth, textWrap)
     if (parts === null) {
-      styledLines.push(styleSourceRange(plainText, segments, charToSegment, base, end))
+      styledLines.push(styleSourceRange(plainText, segments, ends, base, end))
     } else {
       const leadEnd = base + parts.lead.length
       const trailStart = end - parts.trail.length
       const cutAt = Math.max(base, Math.min(leadEnd, end - 1))
-      const cutOwner = segments[charToSegment[cutAt] ?? 0]
-      const lead = styleSourceRange(plainText, segments, charToSegment, base, leadEnd)
+      const cutOwner = segments[ownerAt(ends, cutAt) ?? 0]
+      const lead = styleSourceRange(plainText, segments, ends, base, leadEnd)
       const ellipsis = parts.ellipsis ? (cutOwner ? applyTextStyles('…', cutOwner.styles) : '…') : ''
-      styledLines.push(lead + ellipsis + styleSourceRange(plainText, segments, charToSegment, trailStart, end))
+      styledLines.push(lead + ellipsis + styleSourceRange(plainText, segments, ends, trailStart, end))
     }
     base = end + 1
   }
@@ -307,17 +343,15 @@ const firstChildOffset = (node: FrameNode): { left: number; top: number } | null
   return layout ? { left: layout.getComputedLeft(), top: layout.getComputedTop() } : null
 }
 
-const alignSoftWrapFlags = (flags: boolean[] | undefined, rowsAbove: number): void => {
-  if (flags && rowsAbove > 0) flags.unshift(...new Array<boolean>(rowsAbove).fill(false))
-}
+const alignedSoftWrap = (flags: boolean[] | undefined, rowsAbove: number): boolean[] | undefined =>
+  flags && rowsAbove > 0 ? [...new Array<boolean>(rowsAbove).fill(false), ...flags] : flags
 
 const belowRows = (text: string, rowsAbove: number): string => (rowsAbove > 0 ? '\n'.repeat(rowsAbove) + text : text)
 
-function applyPaddingToText(node: FrameNode, text: string, softWrap?: boolean[]): string {
+function applyPaddingToText(node: FrameNode, text: string, softWrap: boolean[] | undefined): { text: string; softWrap: boolean[] | undefined } {
   const offset = firstChildOffset(node)
-  if (!offset) return text
-  alignSoftWrapFlags(softWrap, offset.top)
-  return belowRows(indentString(text, offset.left), offset.top)
+  if (!offset) return { text, softWrap }
+  return { text: belowRows(indentString(text, offset.left), offset.top), softWrap: alignedSoftWrap(softWrap, offset.top) }
 }
 
 type RowGround = (row: number) => Color | undefined
@@ -559,14 +593,14 @@ function styledTextFor(segments: StyledSegment[], plainText: string, maxWidth: n
     const wrapped = wrapWithSoftWrap(plainText, maxWidth, textWrap)
     return { text: wrapped.wrapped.split('\n').map(line => styleRun(segments, 0, line)).join('\n'), softWrap: wrapped.softWrap }
   } else if (needsWrapping && textWrap.startsWith('truncate')) {
-    return { text: styleTruncatedLines(plainText, segments, buildCharToSegmentMap(segments), maxWidth, textWrap), softWrap: undefined }
+    return { text: styleTruncatedLines(plainText, segments, segmentEnds(segments), maxWidth, textWrap), softWrap: undefined }
   } else if (needsWrapping && segments.length > 1) {
     const wraps = textWrap === 'wrap' || textWrap === 'wrap-trim'
-    const form = wraps ? wrapperNormalForm(segments, plainText) : { plain: plainText, charToSegment: buildCharToSegmentMap(segments) }
+    const form = wraps ? wrapperNormalForm(segments, plainText) : { plain: plainText, ends: segmentEnds(segments) }
     const wrapped = wrapWithSoftWrap(form.plain, maxWidth, textWrap)
     const softWrap = wrapped.softWrap
     const text = applyStylesToWrappedText(
-      wrapped.wrapped, segments, form.charToSegment, form.plain, textWrap === 'wrap-trim',
+      wrapped.wrapped, segments, form.ends, form.plain, textWrap === 'wrap-trim',
       textWrap === 'wrap' ? softWrap : undefined,
     )
     return { text, softWrap }
@@ -574,8 +608,40 @@ function styledTextFor(segments: StyledSegment[], plainText: string, maxWidth: n
   return { text: segments.map((segment, index) => styleRun(segments, index, segment.text)).join(''), softWrap: undefined }
 }
 
-function composeText(node: FrameNode, walk: Walk, x: number, y: number, layoutNode: LayoutNode, inheritedBackgroundColor: Color | undefined, inheritedRowBg?: RowGround): PaintedExtent | undefined {
-  let segments = squashTextNodesToSegments(node, inheritedBackgroundColor ? { backgroundColor: inheritedBackgroundColor } : undefined)
+type TextBlock = { runs: StyledSegment[]; maxWidth: number; textWrap: TextWrapMode; paint: number; widest: number; text: string; softWrap: boolean[] | undefined }
+
+const TEXT_STYLE_KEYS = Object.keys({ color: true, backgroundColor: true, dim: true, bold: true, italic: true, underline: true, strikethrough: true, inverse: true } satisfies Record<keyof TextStyles, true>) as (keyof TextStyles)[]
+const TEXT_BLOCKS_PER_NODE = 2
+const JOINER = /[\u200C\u200D]/
+const textBlocks = new WeakMap<FrameNode, TextBlock[]>()
+
+function sameTextStyles(a: TextStyles, b: TextStyles): boolean {
+  if (a === b) return true
+  for (const key of TEXT_STYLE_KEYS) if (a[key] !== b[key]) return false
+  return true
+}
+
+function sameRuns(a: StyledSegment[], b: StyledSegment[]): boolean {
+  if (a.length !== b.length) return false
+  for (let at = 0; at < a.length; at++) {
+    const one = a[at]!
+    const other = b[at]!
+    if (one.text !== other.text || one.hyperlink !== other.hyperlink || !sameTextStyles(one.styles, other.styles)) return false
+  }
+  return true
+}
+
+function textBlockFor(node: FrameNode, inherited: TextStyles | undefined, maxWidth: number): TextBlock | undefined {
+  const runs = squashTextNodesToSegments(node, inherited)
+  const { textWrap = 'wrap' } = node.style
+  const paint = paintState()
+  const held = textBlocks.get(node)
+  if (held !== undefined) {
+    for (const block of held) {
+      if (block.maxWidth === maxWidth && block.textWrap === textWrap && block.paint === paint && sameRuns(block.runs, runs)) return block
+    }
+  }
+  let segments = runs
   if (segments.some(s => s.text.includes('\t'))) {
     let column: number = 0
     segments = segments.map(s => {
@@ -586,11 +652,17 @@ function composeText(node: FrameNode, walk: Walk, x: number, y: number, layoutNo
   }
   const plainText = segments.map(run => run.text).join('')
   if (plainText.length === 0) return undefined
-  const maxWidth = Math.min(getMaxWidth(layoutNode), walk.buffer.width - x)
-  const { textWrap = 'wrap' } = node.style
   const widest = widestLine(plainText)
   const { text, softWrap } = styledTextFor(segments, plainText, maxWidth, textWrap, widest > maxWidth)
-  const padded = applyPaddingToText(node, text, softWrap)
+  const block: TextBlock = { runs, maxWidth, textWrap, paint, widest, text, softWrap }
+  if (!JOINER.test(plainText)) textBlocks.set(node, held === undefined ? [block] : [block, ...held].slice(0, TEXT_BLOCKS_PER_NODE))
+  return block
+}
+
+function composeText(node: FrameNode, walk: Walk, x: number, y: number, layoutNode: LayoutNode, inheritedBackgroundColor: Color | undefined, inheritedRowBg?: RowGround): PaintedExtent | undefined {
+  const block = textBlockFor(node, inheritedBackgroundColor ? { backgroundColor: inheritedBackgroundColor } : undefined, Math.min(getMaxWidth(layoutNode), walk.buffer.width - x))
+  if (block === undefined) return undefined
+  const { text: padded, softWrap } = applyPaddingToText(node, block.text, block.softWrap)
   const sampled = inheritedRowBg !== undefined && inheritedBackgroundColor === undefined
   const grounded = sampled ? padded.split('\n').map((line, k) => rowGrounded(line, inheritedRowBg(y + k))).join('\n') : padded
   walk.buffer.write(x, y, grounded, softWrap)
@@ -600,7 +672,7 @@ function composeText(node: FrameNode, walk: Walk, x: number, y: number, layoutNo
   }
   const offsetLeft = firstChildOffset(node)?.left ?? 0
   const layoutWidth = layoutNode.getComputedWidth()
-  const paintedWidth = offsetLeft + widest > layoutWidth ? widestLine(padded) : layoutWidth
+  const paintedWidth = offsetLeft + block.widest > layoutWidth ? widestLine(padded) : layoutWidth
   return { width: paintedWidth, height: paintedHeight }
 }
 
@@ -1212,27 +1284,14 @@ function measureLeafExtent(node: FrameNode, layoutNode: LayoutNode, maxBufWidth:
     return { width: rawW > width ? rawW : widestLine(rawText), height: rows }
   }
   if (node.nodeName === 'ink-text') {
-    let segments = squashTextNodesToSegments(node)
-    if (segments.some(s => s.text.includes('\t'))) {
-      let column = 0
-      segments = segments.map(s => {
-        const expanded = expandTabsWithColumn(s.text, column)
-        column = expanded.column
-        return expanded.text === s.text ? s : { ...s, text: expanded.text }
-      })
-    }
-    const plainText = segments.map(run => run.text).join('')
-    if (plainText.length === 0) return undefined
-    const maxWidth = Math.min(getMaxWidth(layoutNode), maxBufWidth - x)
-    const { textWrap = 'wrap' } = node.style
-    const widest = widestLine(plainText)
-    const { text, softWrap } = styledTextFor(segments, plainText, maxWidth, textWrap, widest > maxWidth)
-    const padded = applyPaddingToText(node, text, softWrap)
+    const block = textBlockFor(node, undefined, Math.min(getMaxWidth(layoutNode), maxBufWidth - x))
+    if (block === undefined) return undefined
+    const padded = applyPaddingToText(node, block.text, block.softWrap).text
     let paintedHeight = 1
     for (let i = 0; i < padded.length; i++) if (padded.charCodeAt(i) === 10) paintedHeight++
     const offsetLeft = firstChildOffset(node)?.left ?? 0
     const layoutWidth = layoutNode.getComputedWidth()
-    return { width: offsetLeft + widest > layoutWidth ? widestLine(padded) : layoutWidth, height: paintedHeight }
+    return { width: offsetLeft + block.widest > layoutWidth ? widestLine(padded) : layoutWidth, height: paintedHeight }
   }
   return undefined
 }
