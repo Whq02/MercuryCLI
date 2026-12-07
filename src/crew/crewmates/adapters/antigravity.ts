@@ -1,6 +1,6 @@
 import { join, resolve as resolvePath } from 'node:path'
 import type { RequestPermissionRequest, RequestPermissionResponse, SessionUpdate } from '@agentclientprotocol/sdk'
-import { startAgy, type AgyClient } from '../../../integrations/antigravity/agyClient.js'
+import { matchAgyChoice, startAgy, type AgyChoice, type AgyClient, type AgyConfig } from '../../../integrations/antigravity/agyClient.js'
 import { AgyFailureError, agyFailureLine, agySuspension } from '../../../integrations/antigravity/agyFailures.js'
 import { AGY_ASK_CANCELLED, agyPermissionVerdict } from '../../../integrations/antigravity/agyPermission.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
@@ -28,7 +28,7 @@ const MAX_TURN_REPLY_OVERFLOW_CHARS = 524_288
 
 interface AgySeatTurn {
   gen: number
-  sessionId: string | null
+  sessionId: string
   clientMessageId: string
   settled: boolean
   replyChunks: string[]
@@ -41,8 +41,29 @@ type TurnSettledListener = (settlement: Omit<SeatTurnSettlement, 'seatId'>) => v
 interface AgySeatOptions {
   path: string
   cwd?: string
+  model?: string
+  thoughtLevel?: string
   spawnImpl?: SpawnImpl
   getPermissionContext?: () => ToolPermissionContext
+}
+
+export interface AgySeatTransport extends ExternalSeatTransport {
+  runsOn(): { model?: string; thoughtLevel?: string }
+}
+
+function pickAdvertised(word: string, choices: readonly AgyChoice[], what: string): AgyChoice {
+  if (choices.length === 0) throw new Error(`agy offers no ${what} choice for this session`)
+  const found = matchAgyChoice(word, choices)
+  if ('choice' in found) return found.choice
+  if (found.matches.length === 0) {
+    throw new Error(`agy offers no ${what} matching '${word}'; it offers: ${choices.map(c => c.value).join(', ')}`)
+  }
+  throw new Error(`'${word}' matches more than one ${what} agy offers: ${found.matches.map(c => c.value).join(', ')}`)
+}
+
+function nameOf(choices: readonly AgyChoice[], current: string | undefined): string | undefined {
+  if (current === undefined) return undefined
+  return choices.find(c => c.value === current)?.name ?? current
 }
 
 function errorText(error: unknown): string {
@@ -50,18 +71,18 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-export function antigravitySeatTransport(opts: AgySeatOptions): ExternalSeatTransport {
+export function antigravitySeatTransport(opts: AgySeatOptions): AgySeatTransport {
   const seatCwd = resolvePath(opts.cwd ?? getCwd())
   let client: AgyClient | null = null
   let gen = 0
   let sessionId: string | null = null
+  let config: AgyConfig | null = null
   let turn: AgySeatTurn | null = null
   let seatCtx: ExternalSeatHostContext | null = null
   let eventSeq = 0
   let askSeq = 0
   const eventListeners = new Set<(evt: SeatEvent) => void>()
   const lifecycleListeners = new Set<(s: 'connected' | 'disconnected' | 'exited') => void>()
-  const sessionIdentityListeners = new Set<(externalSessionId: string) => void>()
   const turnSettledListeners = new Set<TurnSettledListener>()
 
   const tell = <T>(listeners: Set<(value: T) => void>, value: T): void => {
@@ -114,7 +135,7 @@ export function antigravitySeatTransport(opts: AgySeatOptions): ExternalSeatTran
     t.settled = true
     if (turn === t) turn = null
     tell(turnSettledListeners, {
-      ...(t.sessionId !== null ? { sessionId: t.sessionId } : {}),
+      sessionId: t.sessionId,
       clientMessageId: t.clientMessageId,
       status,
       ...(extra.stopReason !== undefined ? { stopReason: extra.stopReason } : {}),
@@ -196,16 +217,27 @@ export function antigravitySeatTransport(opts: AgySeatOptions): ExternalSeatTran
     if (g !== gen) return
     client = null
     sessionId = null
+    config = null
     if (turn !== null) settle(turn, 'exited', { reason: reason ?? `agy exited (code ${String(code)})` })
     tell(lifecycleListeners, 'exited')
   }
 
-  const handshakeOf = (c: AgyClient): SeatHandshakeResult => ({
+  const handshakeOf = (c: AgyClient, sid: string): SeatHandshakeResult => ({
     protocol: 'acp@1',
     revision: `${c.agent.name}/${c.agent.version}`,
+    externalSessionId: sid,
     declared: acpDeclaredCapabilities(c.init),
     raw: { agentInfo: c.init.agentInfo, agentCapabilities: c.init.agentCapabilities },
   })
+
+  const chooseOptions = async (c: AgyClient, sid: string, advertised: AgyConfig): Promise<AgyConfig> => {
+    const model = opts.model === undefined ? undefined : pickAdvertised(opts.model, advertised.models, 'model')
+    const level = opts.thoughtLevel === undefined ? undefined : pickAdvertised(opts.thoughtLevel, advertised.thoughtLevels, 'thinking level')
+    let now = advertised
+    if (model !== undefined) now = await c.setConfig(sid, 'model', model.value)
+    if (level !== undefined) now = await c.setConfig(sid, 'thought_level', level.value)
+    return now
+  }
 
   return {
     adapterKind: ADAPTER_KIND,
@@ -214,11 +246,17 @@ export function antigravitySeatTransport(opts: AgySeatOptions): ExternalSeatTran
     bindSeat(ctx) {
       seatCtx = ctx
     },
+    runsOn() {
+      const model = config === null ? undefined : nameOf(config.models, config.model)
+      const thoughtLevel = config === null ? undefined : nameOf(config.thoughtLevels, config.thoughtLevel)
+      return { ...(model !== undefined ? { model } : {}), ...(thoughtLevel !== undefined ? { thoughtLevel } : {}) }
+    },
     async handshake(): Promise<SeatHandshakeResult> {
-      if (client !== null) return handshakeOf(client)
+      if (client !== null && sessionId !== null) return handshakeOf(client, sessionId)
       const g = ++gen
+      let c: AgyClient
       try {
-        client = await startAgy({
+        c = await startAgy({
           path: opts.path,
           cwd: seatCwd,
           mcpServers: [],
@@ -230,7 +268,18 @@ export function antigravitySeatTransport(opts: AgySeatOptions): ExternalSeatTran
       } catch (error) {
         throw new Error(`${DISPLAY_NAME} ACP handshake failed: ${errorText(error)}`)
       }
-      return handshakeOf(client)
+      try {
+        const opened = await c.newSession()
+        config = await chooseOptions(c, opened.sessionId, opened.config)
+        client = c
+        sessionId = opened.sessionId
+      } catch (error) {
+        gen++
+        config = null
+        await c.close()
+        throw new Error(errorText(error))
+      }
+      return handshakeOf(c, sessionId)
     },
     async deliver(req: SeatDeliveryRequest): Promise<SeatDeliveryOutcome> {
       if (req.disposition !== 'start-turn') {
@@ -239,14 +288,14 @@ export function antigravitySeatTransport(opts: AgySeatOptions): ExternalSeatTran
       const held = agySuspension()
       if (held !== null) return { result: 'rejected', reason: agyFailureLine(held) }
       const c = client
-      const g = gen
-      if (c === null) return { result: 'rejected', reason: `${DISPLAY_NAME} process is not connected` }
+      const sid = sessionId
+      if (c === null || sid === null) return { result: 'rejected', reason: `${DISPLAY_NAME} process is not connected` }
       if (turn !== null && !turn.settled) {
         return { result: 'rejected', reason: `${DISPLAY_NAME} already has a turn in progress — cancel or wait for it to settle` }
       }
       const t: AgySeatTurn = {
-        gen: g,
-        sessionId,
+        gen,
+        sessionId: sid,
         clientMessageId: req.clientMessageId,
         settled: false,
         replyChunks: [],
@@ -254,27 +303,8 @@ export function antigravitySeatTransport(opts: AgySeatOptions): ExternalSeatTran
         replyTotalChars: 0,
       }
       turn = t
-      if (sessionId === null) {
-        try {
-          const opened = await c.newSession()
-          if (g === gen) {
-            sessionId = opened.sessionId
-            tell(sessionIdentityListeners, opened.sessionId)
-          }
-        } catch (error) {
-          t.settled = true
-          if (turn === t) turn = null
-          return { result: 'rejected', reason: errorText(error) }
-        }
-      }
-      if (g !== gen || client !== c || turn !== t || t.settled || sessionId === null) {
-        t.settled = true
-        if (turn === t) turn = null
-        return { result: 'rejected', reason: `${DISPLAY_NAME} disconnected before prompt dispatch` }
-      }
-      t.sessionId = sessionId
       const { prompt, attachments } = buildPromptBlocks(req, seatCwd)
-      void c.prompt(sessionId, prompt).then(
+      void c.prompt(sid, prompt).then(
         end => {
           if (end.failure !== null) {
             settle(t, 'failed', { ...(end.stopReason !== null ? { stopReason: end.stopReason } : {}), reason: agyFailureLine(end.failure) })
@@ -289,7 +319,7 @@ export function antigravitySeatTransport(opts: AgySeatOptions): ExternalSeatTran
     async cancelTurn(): Promise<SeatDeliveryOutcome> {
       const c = client
       const t = turn
-      if (c === null || t === null || t.settled || t.gen !== gen || t.sessionId === null) {
+      if (c === null || t === null || t.settled || t.gen !== gen) {
         return { result: 'rejected', reason: `no active ${DISPLAY_NAME} turn in flight` }
       }
       try {
@@ -307,10 +337,6 @@ export function antigravitySeatTransport(opts: AgySeatOptions): ExternalSeatTran
       lifecycleListeners.add(listener)
       return () => lifecycleListeners.delete(listener)
     },
-    onSessionIdentity(listener) {
-      sessionIdentityListeners.add(listener)
-      return () => sessionIdentityListeners.delete(listener)
-    },
     onTurnSettled(listener) {
       turnSettledListeners.add(listener)
       return () => turnSettledListeners.delete(listener)
@@ -321,7 +347,8 @@ export function antigravitySeatTransport(opts: AgySeatOptions): ExternalSeatTran
       gen++
       client = null
       sessionId = null
-      if (c !== null && t !== null && !t.settled && t.sessionId !== null) await c.cancel(t.sessionId).catch(passedOver)
+      config = null
+      if (c !== null && t !== null && !t.settled) await c.cancel(t.sessionId).catch(passedOver)
       if (t !== null) settle(t, 'cancelled', { reason: 'seat detached' })
       await c?.close()
     },

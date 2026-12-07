@@ -212,6 +212,100 @@ export async function seatRows(road: Road): Promise<void> {
     t.check('/crew detach stops the agy process', !alive, `pid ${String(pid)}`)
   }
 
+  t.section('The seat’s model and thinking level: agy’s own options, chosen from what agy advertises')
+  {
+    const attachWith = async (label: string, words: string, scenario = 'turn') => {
+      const log = road.nextLog(label)
+      process.env.STANDIN_AGY_LOG = log
+      process.env.STANDIN_AGY_SCENARIO = scenario
+      const line = await text(`attach antigravity${words}`)
+      const seat = bridge.listAttachedSeats().find(s => s.adapterKind === 'antigravity')
+      const entries = () => readStandInLog(log)
+      const sets = () => sentBy(entries(), 'session/set_config_option').map(e => e.msg?.params)
+      return { line, seat, entries, sets }
+    }
+    const head = (seatId: string, agentId: string) => `· attached Google's agy — seat ${seatId} · agent ${agentId} · acp@1 · Antigravity ACP Server/1.5.25`
+    const firstLine = (line: string) => line.split('\n')[0]
+    const stopped = async (entries: () => ReturnType<typeof readStandInLog>) => {
+      const pid = metaOf(entries(), 'started').find(e => e.argv?.[0] === 'acp')?.pid
+      return until(() => {
+        try {
+          process.kill(pid ?? 0, 0)
+          return false
+        } catch {
+          return true
+        }
+      })
+    }
+
+    const plain = await attachWith('seat-plain', '')
+    t.check(
+      'with no words nothing is set: agy’s own default runs and the attach line names it as agy does',
+      plain.seat !== undefined && firstLine(plain.line) === `${head(plain.seat.seatId, plain.seat.agentId)} · model Gemini Stand-in Pro · thinking Medium` && plain.sets().length === 0,
+      json({ line: plain.line, sets: plain.sets() }),
+    )
+    if (plain.seat) await text(`detach ${plain.seat.seatId}`)
+
+    const flash = await attachWith('seat-flash', ' flash')
+    if (flash.seat) {
+      const settled: SeatTurnSettlement[] = []
+      const unsub = bridge.onSeatTurnSettled(flash.seat.seatId, s => settled.push(s))
+      await text(`send ${flash.seat.seatId} hello on flash`)
+      await until(() => settled.length === 1)
+      unsub()
+      const methods = sentBy(flash.entries()).map(e => e.msg?.method)
+      t.check(
+        'a short word unambiguous against the advertised models picks that one: one session/set_config_option before any prompt, and the line names it',
+        firstLine(flash.line) === `${head(flash.seat.seatId, flash.seat.agentId)} · model Gemini Stand-in Flash · thinking Medium` &&
+          json(flash.sets()) === json([{ sessionId: flash.seat.externalSessionId, configId: 'model', value: 'gemini-standin-flash' }]) &&
+          methods.indexOf('session/set_config_option') < methods.indexOf('session/prompt') &&
+          settled[0]?.status === 'completed',
+        json({ line: flash.line, sets: flash.sets(), methods }),
+      )
+      await text(`detach ${flash.seat.seatId}`)
+    } else {
+      t.check('a short word unambiguous against the advertised models picks that one', false, flash.line)
+    }
+
+    const both = await attachWith('seat-flash-high', ' flash high')
+    t.check(
+      'a model and a thinking level: both set from agy’s values, and the line names both',
+      both.seat !== undefined &&
+        firstLine(both.line) === `${head(both.seat.seatId, both.seat.agentId)} · model Gemini Stand-in Flash · thinking High` &&
+        json(both.sets().map(p => [p?.configId, p?.value])) === json([['model', 'gemini-standin-flash'], ['thought_level', 'high']]),
+      json({ line: both.line, sets: both.sets() }),
+    )
+    if (both.seat) await text(`detach ${both.seat.seatId}`)
+
+    const refusals: Array<[string, string, string]> = [
+      ['seat-unknown', ' neon', "· attach refused — agy offers no model matching 'neon'; it offers: gemini-standin-pro, gemini-standin-flash"],
+      ['seat-ambiguous', ' gemini', "· attach refused — 'gemini' matches more than one model agy offers: gemini-standin-pro, gemini-standin-flash"],
+      ['seat-level', ' flash ultra', "· attach refused — agy offers no thinking level matching 'ultra'; it offers: low, medium, high, extra, max"],
+    ]
+    for (const [label, words, expected] of refusals) {
+      const refused = await attachWith(label, words)
+      t.check(
+        `/crew attach antigravity${words} is refused with what agy offers; nothing is set, no prompt goes, no seat stays and agy is stopped`,
+        refused.line === expected &&
+          refused.seat === undefined &&
+          refused.sets().length === 0 &&
+          sentBy(refused.entries(), 'session/prompt').length === 0 &&
+          (await stopped(refused.entries)),
+        json({ line: refused.line, sets: refused.sets() }),
+      )
+    }
+
+    const signedOut = await attachWith('seat-signed-out', ' flash', 'sign-in')
+    t.check(
+      'a signed-out agy refuses the attach with the not-signed-in line; Mercury sends no authenticate',
+      signedOut.line === "· attach refused — agy is not signed in: sign in from Google's agy in Logins, or run agy once in a terminal — Authentication required" &&
+        signedOut.seat === undefined &&
+        sentBy(signedOut.entries(), 'authenticate').length === 0 &&
+        (await stopped(signedOut.entries)),
+      signedOut.line,
+    )
+  }
+
   t.section('The seat’s permission door: allow and deny reach agy as option ids; a path deny rule refuses with no card')
   {
     const cards = await mountCards()
