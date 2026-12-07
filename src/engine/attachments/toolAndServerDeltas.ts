@@ -21,7 +21,7 @@ import { DEFERRED_TOOLS_ANNOUNCEMENT_HEAD } from '../../tools/kit/names/toolSear
 import type { Attachment } from '../attachment-shapes/attachmentTypes.js'
 
 export const SERVER_SEARCH_ANNOUNCEMENT_HEAD =
-  'The following tools are available in this session but their definitions are not loaded yet. Before calling one, load it with the tool-search tool: pass the tool name as the pattern (a plain unanchored name such as WebFetch — the pattern is matched against the name and description together, so never use ^ or $), then call the tool as usual:'
+  'The following tools are available in this session but their definitions are not loaded yet. Before the first call to one, load it with the tool-search tool: pass the tool name as the pattern (a plain unanchored name such as WebFetch — the pattern is matched against the name and description together, so never use ^ or $), then call the tool as usual. A tool the search has returned stays loaded: call it directly from then on. A later search that returns nothing for it means it is already loaded, not that it is gone. The tools:'
 
 export async function getPlannedDeferredToolsAttachment(
   context: ToolUseContext,

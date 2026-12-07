@@ -149,7 +149,7 @@ function responsesSse(turn: Turn, seen: Seen, ordinal: number): string {
   }
   reasoning('a')
   if (turn.search !== undefined) {
-    const found = functionEntries(seen.body, 'responses').filter(e => e.deferred && turn.search!.includes(e.name))
+    const found = functionEntries(seen.body, 'responses').filter(e => e.deferred && turn.search!.includes(e.name) && !seen.loaded.includes(e.name))
     seen.searchFound = found.map(e => e.name)
     out.push(sse({ type: 'response.output_item.added', item: { type: 'tool_search_call', id: `tsc_${ordinal}`, status: 'in_progress' } }))
     out.push(sse({ type: 'response.output_item.done', item: { type: 'tool_search_call', id: `tsc_${ordinal}`, call_id: null, execution: 'server', status: 'completed', arguments: { paths: turn.search } } }))
@@ -563,6 +563,77 @@ for (const road of roads) {
     check('(g) after the fold the tool is still offered deferred and a fresh search finds it', first !== undefined && first.deferredMarks.includes(COMPUTER) && first.loaded.length === 0 && (road.form === 'openai-native' ? first.searchFound?.join(',') === COMPUTER : g.wire[1]?.loaded.includes(COMPUTER) === true), `${JSON.stringify({ marks: first?.deferredMarks, loaded: first?.loaded, found: first?.searchFound, next: g.wire[1]?.loaded })} | ${hintFold}`)
   }
   check('(g) the call was admitted and ran after the fold', ranComputer(g) && g.wire.every(s => s.violations.length === 0), `${JSON.stringify({ results: toolResultsOf(g), refusals: refusalsOf(g), violations: g.wire.map(s => s.violations) }).slice(0, 400)} | ${hintFold}`)
+}
+
+if (only.length === 0 || only.some(o => o === 'openai-native' || o === 'repeat-search')) {
+  section('openai-native · the live sequence: a loaded tool is searched for again, the server answers with no tools, and the tool is still called on every later turn')
+  const BROWSER = 'Browser'
+  const FETCH = 'WebFetch'
+  const model = 'gpt-6-astra'
+  delete process.env.MERCURY_TOOL_SEARCH
+  clearToolRosterLatches()
+  __resetOpenaiCatalogueForTest()
+  probe._resetGatewayProbeFlightsForTesting?.()
+  probe.recordGatewayProbe(probe.openaiGatewayProbeKey(`127.0.0.1:${port}`), { verdict: 'openai-native', evidence: 'http 200: fixture pass-through', status: 200, probedAt: new Date().toISOString() })
+  const ctx = makeCtx(model)
+  const hintReplay = 'a reply replays from its turn record: settleAttemptUsage in src/models/roads/openai/call-model/attemptSettle.ts writes it, toBridgeMessages in src/models/roads/openai/call-model/bridgeMessages.ts reads it'
+  const hintHead = 'SERVER_SEARCH_ANNOUNCEMENT_HEAD in src/engine/attachments/toolAndServerDeltas.ts is what the model is told about loading'
+  const ran = (run: Drive, text: string): boolean => toolResultsOf(run).some(r => r.text.includes(text) && !r.isError) && refusalsOf(run).length === 0
+  const itemTypes = (seen: Seen | undefined): string => (seen ? inputItems(seen.body).map(i => String(i.type)).join(',') : '')
+  const sequence: Seen[] = []
+  let history: Message[] = []
+  const turn = async (ask: string, turns: Turn[]): Promise<Drive> => {
+    script = turns
+    scriptCursor = 0
+    history.push(createUserMessage({ content: ask }) as Message)
+    const run = await drive(ctx, history)
+    history = transcriptAfter(history, run)
+    sequence.push(...run.wire)
+    return run
+  }
+  const browser = (action: string): Call => ({ id: callId('call_browser'), name: BROWSER, args: { url: action } })
+
+  const first = await turn('Open the docs page. Use Browser.', [
+    { calls: [{ id: callId('call_bash'), name: 'Bash', args: { command: 'ls' } }], search: [BROWSER] },
+    { calls: [browser('open')] },
+    { text: 'The page is open.' },
+  ])
+  check('(h) the first search loads Browser and the next reply calls it: three requests, no throw, no refusal', first.threw === undefined && first.wire.length === 3 && first.wire[0]?.searchFound?.join(',') === BROWSER && ran(first, 'the browser'), `${first.threw ?? JSON.stringify({ requests: first.wire.length, found: first.wire[0]?.searchFound, results: toolResultsOf(first), refusals: refusalsOf(first) }).slice(0, 400)} | ${hintWire}`)
+
+  const again = await turn('Read the page with Browser.', [
+    { calls: [browser('extract')], search: [BROWSER] },
+    { text: 'The page says hello.' },
+  ])
+  check('(i) a second search for the loaded tool comes back with no tools, as the live server answers it', again.wire[0]?.searchFound?.length === 0 && again.wire[0].loaded.includes(BROWSER), `${JSON.stringify({ found: again.wire[0]?.searchFound, loaded: again.wire[0]?.loaded })} | the fixture server in this proof answers a search with the deferred tools no earlier tool_search_output of the request has loaded`)
+  check('(i) the call that follows the empty search in the same reply is admitted and runs', again.threw === undefined && again.wire.length === 2 && ran(again, 'the browser'), `${again.threw ?? JSON.stringify({ requests: again.wire.length, results: toolResultsOf(again), refusals: refusalsOf(again) }).slice(0, 400)} | ${hintWire}`)
+  check('(i) the request after the empty search still replays the first search output: Browser stays loaded', again.wire[1] !== undefined && again.wire[1].loaded.includes(BROWSER) && itemTypes(again.wire[1]).split('tool_search_output').length === 3, `${JSON.stringify(again.wire[1]?.loaded)} ${itemTypes(again.wire[1])} | ${hintReplay}`)
+
+  const pair = await turn('Fetch the release notes and list the folder.', [
+    { calls: [{ id: callId('call_fetch'), name: FETCH, args: { url: 'https://example.test/notes' } }, { id: callId('call_bash'), name: 'Bash', args: { command: 'ls' } }], search: [FETCH, BROWSER] },
+    { text: 'Fetched and listed.' },
+  ])
+  check('(j) a search for a loaded and an unloaded tool returns the unloaded one alone', pair.wire[0]?.searchFound?.join(',') === FETCH, `${JSON.stringify(pair.wire[0]?.searchFound)} | the fixture server in this proof`)
+  check('(j) both calls of the reply that searched ran', pair.threw === undefined && pair.wire.length === 2 && ran(pair, 'the page') && ran(pair, 'ok'), `${pair.threw ?? JSON.stringify({ requests: pair.wire.length, results: toolResultsOf(pair), refusals: refusalsOf(pair) }).slice(0, 400)} | ${hintWire}`)
+  const pairReply = pair.wire[1] ? inputItems(pair.wire[1].body) : []
+  const pairAt = pairReply.findIndex(item => item.type === 'reasoning' && item.encrypted_content === `enc-${pair.wire[0]?.n}-a`)
+  check('(j) the two-call reply replays whole from its record: its reasoning, the search and its output, both calls, then both outputs', pairAt >= 0 && pairReply.slice(pairAt).map(i => String(i.type)).join(',').startsWith('reasoning,tool_search_call,tool_search_output,reasoning,function_call,function_call,function_call_output,function_call_output'), `${pairReply.slice(Math.max(0, pairAt)).map(i => String(i.type)).join(',')} | ${hintReplay}`)
+
+  const later: Array<[string, Turn[], string]> = [
+    ['Scroll the page with Browser.', [{ calls: [browser('scroll')] }, { text: 'Scrolled.' }], 'the browser'],
+    ['Fetch the changelog.', [{ calls: [{ id: callId('call_fetch'), name: FETCH, args: { url: 'https://example.test/changelog' } }] }, { text: 'Fetched.' }], 'the page'],
+    ['Close the page with Browser.', [{ calls: [browser('close')] }, { text: 'Closed.' }], 'the browser'],
+  ]
+  for (const [ask, turns, result] of later) {
+    const run = await turn(ask, turns)
+    check(`(k) "${ask}": the definition is on the wire and the direct call runs, no search`, run.threw === undefined && run.wire.length === 2 && run.wire.every(s => s.loaded.includes(BROWSER) && s.loaded.includes(FETCH) && s.searchFound === undefined) && ran(run, result), `${run.threw ?? JSON.stringify({ requests: run.wire.length, loaded: run.wire.map(s => s.loaded), results: toolResultsOf(run), refusals: refusalsOf(run) }).slice(0, 400)} | ${hintWire}; ${hintReplay}`)
+  }
+
+  const afterLoad = sequence.slice(1)
+  check(`(l) every one of the ${afterLoad.length} requests after the load carries Browser's definition, and no call reached a wire without one`, afterLoad.length === 12 && afterLoad.every(s => s.loaded.includes(BROWSER)) && sequence.every(s => s.violations.length === 0), `${afterLoad.length} requests; missing at ${afterLoad.filter(s => !s.loaded.includes(BROWSER)).map(s => s.n).join(',')}; violations ${sequence.map(s => s.violations.join('/')).join(' ')} | ${hintReplay}`)
+  const toolsOnWire = sequence.map(s => JSON.stringify(toolsArrayOf(s.body)))
+  check('(l) the tools array is the same bytes on every request: a loaded tool keeps its deferred mark, so the cached prefix never moves', toolsOnWire.every(tools => tools === toolsOnWire[0]) && sequence.every(s => s.deferredMarks.includes(BROWSER)), `${new Set(toolsOnWire).size} distinct tools arrays | ${hintWire}`)
+  const told = sequence.flatMap(s => inputItems(s.body)).flatMap(item => (Array.isArray(item.content) ? (item.content as Array<Record<string, unknown>>).map(part => String(part.text ?? '')) : [])).find(text => text.includes('their definitions are not loaded yet'))
+  check('(m) the announcement the model reads says a loaded tool is called directly and an empty repeat search means already loaded', told !== undefined && /stays loaded/.test(told) && /already loaded/.test(told), `${(told ?? 'no announcement reached a request').slice(0, 420)} | ${hintHead}`)
 }
 
 if (only.length === 0 || only.includes('writer')) {
