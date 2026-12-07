@@ -29,7 +29,7 @@ import { qwenTemplateEffort, qwenTemplateEfforts, qwenTemplateSteps } from '../.
 import { LOCAL_PULL_RECOMMENDATION, resolveLocalApiKey } from './localAccounts.js'
 import { configuredProviderKeyCommand, recoverProviderKeyCommand } from '../providerKeyCommand.js'
 import { enginesOwnLocalModel, localContextSourceWords, localDiscoveredWords, localFitRefusalSentence, localRecordFor, localServerName, localSharedNameWords, localWireId } from './localCatalogue.js'
-import { confirmServedWindow, ensureServedWindow, getCachedLocalDiscovery, localModelRecord, refreshLocalDiscovery, residentServedWindow, type LocalDiscoveryIo, type LocalModelRecord } from './localDiscovery.js'
+import { confirmServedWindow, ensureServedWindow, getCachedLocalDiscovery, refreshLocalDiscovery, residentServedWindow, type LocalDiscoveryIo, type LocalModelRecord } from './localDiscovery.js'
 import { adoptableLocalWindow, adoptLocalWindow, decideLocalWindow, ensureLocalWindowTruth, heldLocalKnobs, heldLocalWindow, localPlannedWindow, localWindowApplication, localWindowDecisionLine, localWindowFits, localWindowSettingOf, localWindowSourceWords, releaseOutgrownLocalWindow, type HeldLocalWindow } from './localWindow.js'
 import { ollamaChatTransport, ollamaChatUrl } from './ollamaChatTransport.js'
 import type { CompatCallModelParams as LocalCallParams } from '../openaicompat/compatChatCallModel.js'
@@ -319,7 +319,7 @@ export async function* localCallModel(params: CallModelParams): CallModelStream 
   let record = localRecordFor(params.options.model)
   if (!record) {
     await refreshLocalDiscovery({ force: true }).catch(passedOverAs(undefined))
-    record = localModelRecord(localWireId(params.options.model))
+    record = localRecordFor(params.options.model)
   }
   let confirmAfter = false
   if (record) {
