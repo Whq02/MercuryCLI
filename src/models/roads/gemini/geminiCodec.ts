@@ -47,7 +47,7 @@ function record(value: unknown): Record<string, unknown> | undefined {
 
 function replayItem(value: unknown, model: string, row: CompatMessage): GeminiTurnItem | undefined {
   const item = record(value)
-  if (item?.model !== model || !Array.isArray(item.parts) || !Array.isArray(item.calls) || item.projection !== JSON.stringify(row)) return undefined
+  if (item?.wire !== undefined || item?.model !== model || !Array.isArray(item.parts) || !Array.isArray(item.calls) || item.projection !== JSON.stringify(row)) return undefined
   for (const raw of item.calls) {
     const call = record(raw)
     if (typeof call?.id !== 'string' || typeof call.name !== 'string' || (call.nativeId !== undefined && typeof call.nativeId !== 'string')) return undefined
@@ -63,7 +63,7 @@ function replayItem(value: unknown, model: string, row: CompatMessage): GeminiTu
   return value as GeminiTurnItem
 }
 
-function contentParts(content: CompatMessage['content']): GeminiPart[] {
+export function geminiContentParts(content: CompatMessage['content']): GeminiPart[] {
   const turn = requestTurnOf('user', content)
   if (turn.stringContent !== undefined) return turn.stringContent === '' ? [] : [{ text: turn.stringContent }]
   return turn.items.map(item => {
@@ -236,7 +236,7 @@ export function buildGeminiRequest(request: CompatChatRequest, messages: readonl
   for (const row of request.messages) {
     if (!('content' in row)) continue
     if (row.role === 'system') {
-      for (const part of contentParts(row.content)) if (part.text !== undefined) systems.push({ text: part.text })
+      for (const part of geminiContentParts(row.content)) if (part.text !== undefined) systems.push({ text: part.text })
       continue
     }
     const role = row.role === 'assistant' ? 'model' : 'user'
@@ -257,7 +257,7 @@ export function buildGeminiRequest(request: CompatChatRequest, messages: readonl
           if (call) refusedResults.push(responsePart(call, { error: refusal.reason }))
         }
       } else {
-        parts = contentParts(row.content)
+        parts = geminiContentParts(row.content)
         const imported = geminiValidatesSignatures(request.model) ? GEMINI_SKIP_SIGNATURE_VALIDATION : undefined
         for (const [index, call] of (row.tool_calls ?? []).entries()) {
           const nativeId = claudeRow ? anthropicToolCallId(call.id) : undefined
@@ -274,7 +274,7 @@ export function buildGeminiRequest(request: CompatChatRequest, messages: readonl
       if (payloads?.length) awaiting.push({ part, payloads: [...payloads] })
       parts = [part]
     } else {
-      parts = contentParts(row.content)
+      parts = geminiContentParts(row.content)
       if (awaiting.length) parts = parts.filter(part => !nests(part))
     }
     if (parts.length === 0) continue

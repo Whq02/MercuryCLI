@@ -142,6 +142,7 @@ export type AssistantMessage = {
   thinkingPrefix?: string
   inReplyTo?: ReplyMark[]
   geminiProviderTurn?: {
+    wire?: 'interactions'
     model: string
     parts: unknown[]
     calls: Array<{ id: string; name: string; nativeId?: string }>
