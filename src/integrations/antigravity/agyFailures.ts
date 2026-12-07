@@ -5,9 +5,9 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { isRecord } from '../../platform/primitives/isRecord.js'
 import { randomUUID } from '../../platform/primitives/crypto.js'
 import { adoptAgyGeneration, agyExemptGeneration } from '../../platform/environment/agyRunGeneration.js'
-import { lock } from '../../platform/storage/lockfile.js'
-import { publishAtomicSync, STORE_LOCK_OPTIONS } from '../../platform/substrate/fileStore.js'
+import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
 import { selfWrittenFlagEnv } from '../../platform/substrate/flagRegistry.js'
+import { acquirePidLock, noteLockRelease, releasePidLock } from '../../platform/substrate/pidLock.js'
 
 type AgyFailureKind = 'suspended' | 'forbidden' | 'quota' | 'not-signed-in' | 'agy-error'
 
@@ -120,12 +120,18 @@ export async function noteAgyFailure(failure: AgyFailure): Promise<void> {
   if (failure.kind !== 'suspended') return
   const path = suspensionRecordPath()
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
-  const release = await lock(path, { ...STORE_LOCK_OPTIONS, realpath: false })
+  const lockPath = `${path}.lock`
+  const owner = `agy-stop ${randomUUID()}`
+  let held = await acquirePidLock(lockPath, owner, { liveness: 'assume-alive' })
+  for (let i = 0; !held.held && i < 20; i++) {
+    await new Promise(resolve => setTimeout(resolve, 25))
+    held = await acquirePidLock(lockPath, owner, { liveness: 'assume-alive' })
+  }
   try {
     if (agySuspension() !== null) return
     publishAtomicSync(path, JSON.stringify({ kind: failure.kind, text: failure.text, generation: randomUUID(), at: new Date().toISOString() }), { mode: 0o600 })
   } finally {
-    await release()
+    if (held.held) noteLockRelease(`agy suspension lock ${lockPath}`, await releasePidLock(lockPath, owner))
   }
 }
 
