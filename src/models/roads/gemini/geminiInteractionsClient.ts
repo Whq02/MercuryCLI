@@ -49,6 +49,37 @@ function stepKindOfDelta(type: unknown): OpenStep['kind'] | undefined {
   return type === 'text' ? 'text' : type === 'arguments_delta' ? 'call' : type === 'thought_summary' || type === 'thought_signature' ? 'thought' : undefined
 }
 
+function refusalFault(options: GeminiInteractionsStreamOptions, safe: (value: string) => string, httpStatus: number, text: string, headers?: Headers): CompatFault {
+  const body = googleErrorBody(text)
+  const status = googleErrorStatus(body, httpStatus)
+  const base = mapCompatHttpFailure(status, body ?? { message: text || `HTTP ${status}` }, headers)
+  const refusal = classifyGeminiAiPlanRefusal({ status, text, model: options.request.model, ...(base.retryAfterMs !== undefined ? { retryAfterMs: base.retryAfterMs } : {}) })
+  options.onRefusal({
+    ...refusal,
+    said: safe(refusal.said),
+    ...(refusal.link !== undefined ? { link: safe(refusal.link) } : {}),
+  })
+  const fault: CompatFault = { ...base, message: safe(base.message) }
+  delete fault.retryAfterMs
+  switch (refusal.case) {
+    case 'limited':
+      return { ...fault, retryable: true, classification: 'rate_limit', retryAfterMs: base.retryAfterMs ?? GEMINI_AI_PLAN_LIMITED_WAIT_MS }
+    case 'daily-limit':
+      return { ...fault, retryable: false, classification: 'rate_limit' }
+    case 'no-plan':
+      return { ...fault, retryable: false, classification: 'billing_error' }
+    case 'permission-off':
+    case 'client-refused':
+    case 'signed-out':
+      return { ...fault, retryable: false, classification: 'authentication_failed' }
+    case 'location':
+    case 'model-not-served':
+      return { ...fault, retryable: false, classification: 'invalid_request' }
+    case 'other':
+      return base.retryAfterMs !== undefined ? { ...fault, retryAfterMs: base.retryAfterMs } : fault
+  }
+}
+
 export async function* streamGeminiInteractions(options: GeminiInteractionsStreamOptions): AsyncGenerator<CompatStreamEvent> {
   const idleMs = Math.max(options.idleTimeoutMs ?? 0, GEMINI_AI_PLAN_ANSWER_MS)
   const controller = new AbortController()
@@ -81,36 +112,6 @@ export async function* streamGeminiInteractions(options: GeminiInteractionsStrea
   const safe = (value: string): string => {
     const masked = maskGeminiSecrets(value)
     return options.apiKey ? masked.split(options.apiKey).join('«masked»') : masked
-  }
-  const refusalFault = (httpStatus: number, text: string, headers?: Headers): CompatFault => {
-    const body = googleErrorBody(text)
-    const status = googleErrorStatus(body, httpStatus)
-    const base = mapCompatHttpFailure(status, body ?? { message: text || `HTTP ${status}` }, headers)
-    const refusal = classifyGeminiAiPlanRefusal({ status, text, model: options.request.model, ...(base.retryAfterMs !== undefined ? { retryAfterMs: base.retryAfterMs } : {}) })
-    options.onRefusal({
-      ...refusal,
-      said: safe(refusal.said),
-      ...(refusal.link !== undefined ? { link: safe(refusal.link) } : {}),
-    })
-    const fault: CompatFault = { ...base, message: safe(base.message) }
-    delete fault.retryAfterMs
-    switch (refusal.case) {
-      case 'limited':
-        return { ...fault, retryable: true, classification: 'rate_limit', retryAfterMs: base.retryAfterMs ?? GEMINI_AI_PLAN_LIMITED_WAIT_MS }
-      case 'daily-limit':
-        return { ...fault, retryable: false, classification: 'rate_limit' }
-      case 'no-plan':
-        return { ...fault, retryable: false, classification: 'billing_error' }
-      case 'permission-off':
-      case 'client-refused':
-      case 'signed-out':
-        return { ...fault, retryable: false, classification: 'authentication_failed' }
-      case 'location':
-      case 'model-not-served':
-        return { ...fault, retryable: false, classification: 'invalid_request' }
-      case 'other':
-        return base.retryAfterMs !== undefined ? { ...fault, retryAfterMs: base.retryAfterMs } : fault
-    }
   }
   const startStep = (index: number, kind: OpenStep['kind'], raw: Record<string, unknown>): OpenStep => {
     const signature = typeof raw.signature === 'string' && raw.signature !== '' ? raw.signature : undefined
@@ -242,7 +243,7 @@ export async function* streamGeminiInteractions(options: GeminiInteractionsStrea
       }
       case 'error':
         failed = true
-        yield { type: 'stream-fault', fault: { ...refusalFault(500, JSON.stringify(event)), inStream: true } }
+        yield { type: 'stream-fault', fault: { ...refusalFault(options, safe, 500, JSON.stringify(event)), inStream: true } }
         return
       default:
         return
@@ -277,7 +278,7 @@ export async function* streamGeminiInteractions(options: GeminiInteractionsStrea
     watchdog = createStreamIdleWatchdog({ timeoutMs: idleMs, silentAfterHeadersMs: null })
     if (!response.ok) {
       const text = await watchdog.guard(response.text())
-      yield { type: 'stream-fault', fault: refusalFault(response.status, text, response.headers) }
+      yield { type: 'stream-fault', fault: refusalFault(options, safe, response.status, text, response.headers) }
       return
     }
     if (!response.body) {
