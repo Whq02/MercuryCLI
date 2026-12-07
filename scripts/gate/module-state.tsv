@@ -787,6 +787,9 @@ src/engine/execution-plane/executionPlane.ts	domainHooksMap	process	module	lazy-
 src/engine/execution-plane/executionPlane.ts	store	owner	store	agent; OwnerScopedStore 'execution-plane', registered with registerOwnerScopedStore, cap 64 owners, settled ring cap 128, disposed on owner end
 src/engine/execution-plane/executionPlane.ts	subscribers	process	module	process-wide pub/sub event bus carrying owner: OwnerKey on every OrderedExecutionEvent, bounded by caller unsubscribe
 src/engine/execution-plane/externalProjection.ts	REGISTERABLE	process	module	Load-time lookup with no local writer
+src/engine/loop/agyTurn.ts	NO_DELTA_USAGE	process	module	load-time data; no local writer
+src/engine/loop/agyTurn.ts	agyStepTool	process	module	load-time data; no local writer
+src/engine/loop/agyTurn.ts	links	process	module	the agy process, bridge and ACP session each Mercury session of this runner opened, dropped when agy exits or the session closes
 src/engine/loop/model-lane.ts	resetForRetry	reset-export
 src/engine/loop/pauseGate.ts	operatorPauseGate	process	module	process-level operator pause gate shared across main seat and crewmates on purpose (keyed per seat inside gate)
 src/engine/loop/turn-machine.ts	STEPS_BEFORE_THE_LAST	process	module	Load-time list with no local writer
@@ -1423,6 +1426,7 @@ src/integrations/mcp-shapes/mcpServerRecords.ts	ConfigScopeSchema	process	module
 src/integrations/mcp-shapes/mcpServerRecords.ts	McpServerConfigSchema	process	module	once() pure lazy Zod schema singleton
 src/integrations/mcp-shapes/mcpServerRecords.ts	TransportSchema	process	module	once() pure lazy Zod schema singleton
 src/integrations/mcp-shapes/toolPolicy.ts	RISK_RANK	process	module	load-time data; no local writer
+src/integrations/mcp/agyBridge.ts	AGY_LENT_TOOLS	process	module	load-time data; no local writer
 src/integrations/mcp/anthropicConnectors.ts	clearAnthropicConnectorsCache	reset-export
 src/integrations/mcp/anthropicConnectors.ts	fetchAnthropicConnectorsIfEligible	process	module	memoized claude.ai MCP connector list for single account OAuth sign-in
 src/integrations/mcp/auth.ts	INVALID_GRANT_ALIASES	process	module	Load-time lookup with no local writer
