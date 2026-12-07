@@ -6,6 +6,7 @@ import { basename, join } from 'node:path'
 import { ENGINE_USER_AGENT, LLAMACPP_BUILD_FLOOR, LLAMACPP_RELEASE, LLAMACPP_RUNTIME_BIN, executable, llamaReleaseFiles, llamaReleasePick, llamaStanding, type GraphicsDrivers, type LlamaGlibcShort, type LlamaReleaseAsset, type LlamaReleaseFile, type LlamaReleasePick } from './identity.js'
 import type { EngineGpu } from './models.js'
 import { llamaCardKeptBytes } from './projection.js'
+import { sha256OfFile } from './pull.js'
 import { readGlibcVersion, readGraphicsDrivers } from '../../local-server/acceleratorTruth.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { envPathDirs, executableName } from '../../../platform/host-os/programs.js'
@@ -282,10 +283,13 @@ export async function fetchLlamaRelease(asset: LlamaReleaseAsset, io: LlamaFetch
     let placed: number | undefined
     for (const file of files) {
       const archive = join(stage, file.name)
-      if (file.name.endsWith('.zip')) {
+      const zipped = file.name.endsWith('.zip') ? readFileSync(archive) : undefined
+      const reread = zipped !== undefined ? createHash('sha256').update(zipped).digest('hex') : await sha256OfFile(archive)
+      if (reread !== file.sha256) throw new LlamaInstallError(`${file.name} changed on disk after its sha256 was verified (${reread.slice(0, 12)}… for ${file.sha256.slice(0, 12)}…)`)
+      if (zipped !== undefined) {
         const { unzipFile } = await import('../../../platform/archive/zip.js')
         placed ??= 0
-        for (const [name, data] of Object.entries(await unzipFile(readFileSync(archive), { maxEntryBytes: 2048 * MIB, maxTotalBytes: 4096 * MIB }))) {
+        for (const [name, data] of Object.entries(await unzipFile(zipped, { maxEntryBytes: 2048 * MIB, maxTotalBytes: 4096 * MIB }))) {
           if (name.endsWith('/') || basename(name) === '') continue
           writeFileSync(join(bin, basename(name)), data)
           placed += 1
