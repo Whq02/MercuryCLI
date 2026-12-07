@@ -27,13 +27,14 @@ guard.unref?.()
 
 const savedEnv = { ...process.env }
 function restoreEnv(): void {
-  for (const k of ['MERCURY_PYTHON', 'VIRTUAL_ENV', 'CONDA_PREFIX', 'MERCURY_DEBUGPY_VENDOR_DIR']) {
+  for (const k of ['MERCURY_PYTHON', 'MERCURY_PYTHON_VENDOR_DIR', 'VIRTUAL_ENV', 'CONDA_PREFIX', 'MERCURY_DEBUGPY_VENDOR_DIR']) {
     if (savedEnv[k] === undefined) delete process.env[k]
     else process.env[k] = savedEnv[k]
   }
   process.env.PATH = savedEnv.PATH
 }
 delete process.env.MERCURY_PYTHON
+delete process.env.MERCURY_PYTHON_VENDOR_DIR
 delete process.env.VIRTUAL_ENV
 delete process.env.CONDA_PREFIX
 
@@ -115,6 +116,51 @@ try {
     proj._resetPythonProjectForTesting()
     const system = proj.selectPythonInterpreter(bare)
     check('A7 bare dir falls to PATH python3 (system rung)', system.state === 'ok' && system.envKind === 'system', JSON.stringify(system).slice(0, 160) + ' — selectPythonInterpreter in src/integrations/ide/pythonProject.ts must fall to PATH python3 as envKind system')
+
+    const SHIPPED = join(ROOT, 'dist', 'vendor', 'python')
+    const shippedPy = join(SHIPPED, process.platform === 'win32' ? 'python.exe' : 'bin/python3')
+    if (!existsSync(shippedPy)) {
+      console.log('  [SKIP — LOUD] dist/vendor/python absent — build with the vendor cache first (fetch-python + build).')
+      failures++
+    } else {
+      const noPython = join(arena, 'no-python-on-path')
+      mkdirSync(noPython, { recursive: true })
+      const hostPath = process.env.PATH
+      const fixHere = ' — selectPythonInterpreter in src/integrations/ide/pythonProject.ts must try the shipped Python last, after python3 and python on PATH, and never beside a MERCURY_PYTHON pin'
+      process.env.PATH = noPython
+      proj._resetPythonProjectForTesting()
+      const none = proj.selectPythonInterpreter(bare)
+      check('A8 no Python on PATH and none shipped beside the bundle ⇒ unavailable, as before', none.state === 'unavailable' && none.detail.startsWith('no viable Python interpreter') && none.remedy.startsWith('install Python 3'), JSON.stringify(none).slice(0, 200) + fixHere)
+
+      process.env.MERCURY_PYTHON_VENDOR_DIR = SHIPPED
+      const shipped = proj.selectPythonInterpreter(bare)
+      check('A9 no Python on PATH but the pack Mercury ships is there ⇒ that interpreter is selected and runs (the bundled rung, picked up with no reset)', shipped.state === 'ok' && shipped.command === shippedPy && shipped.envKind === 'bundled' && /^3\.\d+\.\d+/.test(shipped.version) && shipped.source === 'the Python Mercury ships', JSON.stringify(shipped).slice(0, 220) + fixHere)
+
+      const tests = await import('../../src/integrations/ide/pythonTests.js')
+      tests._resetPytestProbeForTesting()
+      const pytestOnShipped = tests.probePytest(bare)
+      const pytestRun = await tests.runPythonTests({ from: bare, framework: 'pytest' })
+      check('A10 the shipped Python carries no pip, so a pytest run on it is unavailable with a way out that can be taken: install Python 3 with pytest, or run under unittest', !pytestOnShipped.available && pytestOnShipped.detail === `pytest not importable on ${shippedPy} (install Python 3 with pytest)` && pytestRun.state === 'unavailable' && pytestRun.remedy === 'install Python 3 with pytest, or pass framework: "unittest"', JSON.stringify({ pytestOnShipped, pytestRun }).slice(0, 300) + ' — the pytest words in src/integrations/ide/pythonTests.ts must not offer pip on the bundled rung')
+      const stdlibOnly = join(arena, 'stdlib-only')
+      mkdirSync(join(stdlibOnly, 'tests'), { recursive: true })
+      writeFileSync(join(stdlibOnly, 'pyproject.toml'), '[project]\nname = "stdlib-only"\nversion = "0.0.1"\n')
+      writeFileSync(join(stdlibOnly, 'tests', '__init__.py'), '')
+      writeFileSync(join(stdlibOnly, 'tests', 'test_sum.py'), 'import unittest\n\nclass TestSum(unittest.TestCase):\n    def test_sum(self):\n        self.assertEqual(sum([2, 3]), 5)\n')
+      proj._resetPythonProjectForTesting()
+      const unittestRun = await tests.runPythonTests({ from: stdlibOnly, framework: 'unittest', selectionLabel: 'all' })
+      check('A11 a unittest run on that machine goes through on the shipped Python: one test, passed', unittestRun.state === 'ok' && unittestRun.record.counts.passed === 1 && unittestRun.record.counts.failed === 0, JSON.stringify(unittestRun).slice(0, 300) + fixHere)
+
+      process.env.MERCURY_PYTHON = '/nonexistent/python-pin'
+      const pinnedAway = proj.selectPythonInterpreter(bare)
+      check('A12 a broken MERCURY_PYTHON pin is still unavailable naming the pin: the shipped Python never stands in for one', pinnedAway.state === 'unavailable' && pinnedAway.detail.includes('MERCURY_PYTHON'), JSON.stringify(pinnedAway).slice(0, 200) + fixHere)
+      delete process.env.MERCURY_PYTHON
+
+      process.env.PATH = hostPath
+      proj._resetPythonProjectForTesting()
+      const stillSystem = proj.selectPythonInterpreter(bare)
+      check('A13 with a Python on PATH the shipped one is not chosen: the system rung keeps its place', stillSystem.state === 'ok' && stillSystem.envKind === 'system', JSON.stringify(stillSystem).slice(0, 160) + fixHere)
+      delete process.env.MERCURY_PYTHON_VENDOR_DIR
+    }
   }
 
 

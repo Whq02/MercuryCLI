@@ -77,6 +77,13 @@ const OUTPUT_TAIL_LINES = 40
 const RUN_TIMEOUT_MS = 300_000
 
 
+const PYTEST_NEEDS_PYTHON = 'install Python 3 with pytest'
+
+function onShippedPython(from: string): boolean {
+  const selection = selectPythonInterpreter(from)
+  return selection.state === 'ok' && selection.envKind === 'bundled'
+}
+
 let pytestProbeCache: { at: number; key: string; result: { available: boolean; version?: string; detail: string } } | null = null
 
 export function probePytest(from: string = getCwd()): { available: boolean; version?: string; detail: string } {
@@ -99,7 +106,7 @@ export function probePytest(from: string = getCwd()): { available: boolean; vers
     result =
       r.status === 0
         ? { available: true, version: (r.stdout ?? '').trim(), detail: `pytest ${(r.stdout ?? '').trim()} on ${selection.command}` }
-        : { available: false, detail: `pytest not importable on ${selection.command} (pip install pytest)` }
+        : { available: false, detail: `pytest not importable on ${selection.command} (${selection.envKind === 'bundled' ? PYTEST_NEEDS_PYTHON : 'pip install pytest'})` }
   } catch (e) {
     result = { available: false, detail: `pytest probe failed: ${e instanceof Error ? e.message : String(e)}` }
   }
@@ -135,7 +142,7 @@ export function pytestFallbackNote(from: string = getCwd(), uncollected?: readon
     if (probe.available) return null
     return (
       `NOTE: pytest is configured (${pytest.evidence ?? 'project markers'}) but ${probe.detail} — ` +
-      `fell back to unittest. pip install pytest (into the selected interpreter) restores the pytest lane.`
+      `fell back to unittest. ${onShippedPython(from) ? `To restore the pytest lane, ${PYTEST_NEEDS_PYTHON}.` : 'pip install pytest (into the selected interpreter) restores the pytest lane.'}`
     )
   }
   const skipped = uncollected ?? profile.testFrameworks.bareFiles
@@ -143,8 +150,8 @@ export function pytestFallbackNote(from: string = getCwd(), uncollected?: readon
   return `NOTE: ${uncollectedNote(from, skipped)}`
 }
 
-function pytestMissingWhy(interpreter: string): string {
-  return `pytest is not importable for ${interpreter}; install it (pip install pytest) or name the framework`
+function pytestMissingWhy(interpreter: string, shipped: boolean): string {
+  return `pytest is not importable for ${interpreter}; ${shipped ? PYTEST_NEEDS_PYTHON : 'install it (pip install pytest)'} or name the framework`
 }
 
 const UNITTEST_COLLECTS = 'the unittest lane collects unittest.TestCase classes from test*.py files only'
@@ -152,7 +159,7 @@ const UNITTEST_COLLECTS = 'the unittest lane collects unittest.TestCase classes 
 function uncollectedWhy(from: string): string {
   const profile = buildPythonProjectProfile(from)
   const interpreter = profile.interpreter.state === 'ok' ? profile.interpreter.command : 'the selected interpreter'
-  return probePytest(from).available ? 'pass framework: "pytest" to run them under pytest' : pytestMissingWhy(interpreter)
+  return probePytest(from).available ? 'pass framework: "pytest" to run them under pytest' : pytestMissingWhy(interpreter, onShippedPython(from))
 }
 
 function uncollectedNote(from: string, skipped: readonly string[]): string {
@@ -162,7 +169,7 @@ function uncollectedNote(from: string, skipped: readonly string[]): string {
 function zeroRunNote(from: string, framework: TestFramework, interpreter: string, testFiles: readonly string[], runnerWords: string): string {
   const why =
     framework === 'unittest' && !probePytest(from).available
-      ? pytestMissingWhy(interpreter)
+      ? pytestMissingWhy(interpreter, onShippedPython(from))
       : framework === 'unittest'
         ? `${UNITTEST_COLLECTS} — ${runnerWords}; pass framework: "pytest" to run them under pytest`
         : runnerWords
@@ -586,7 +593,7 @@ export async function discoverPythonTests(opts?: {
   }
   const framework = resolveFramework(from, opts?.framework)
   if (framework === 'pytest' && !probePytest(from).available) {
-    return { state: 'unavailable', reason: probePytest(from).detail, remedy: 'pip install pytest (into the selected interpreter), or pass framework: "unittest"' }
+    return { state: 'unavailable', reason: probePytest(from).detail, remedy: `${selection.envKind === 'bundled' ? PYTEST_NEEDS_PYTHON : 'pip install pytest (into the selected interpreter)'}, or pass framework: "unittest"` }
   }
   const scratch = mkdtempSync(path.join(tmpdir(), 'mercury-test-'))
   const report = path.join(scratch, 'report.ndjson')
@@ -686,7 +693,7 @@ export async function runPythonTests(opts?: RunOptions): Promise<TestRunOutcome>
     return {
       state: 'unavailable',
       reason: probePytest(from).detail,
-      remedy: 'pip install pytest (into the selected interpreter), or pass framework: "unittest"',
+      remedy: `${selection.envKind === 'bundled' ? PYTEST_NEEDS_PYTHON : 'pip install pytest (into the selected interpreter)'}, or pass framework: "unittest"`,
     }
   }
 
@@ -882,7 +889,7 @@ export function buildDebugTestShim(nodeId: string, opts?: { from?: string; frame
   const { root } = findPythonProjectRoot(from)
   const framework = resolveFramework(from, opts?.framework)
   if (framework === 'pytest' && !probePytest(from).available) {
-    return { state: 'unavailable', reason: probePytest(from).detail, remedy: 'pip install pytest, or pass framework: "unittest"' }
+    return { state: 'unavailable', reason: probePytest(from).detail, remedy: `${onShippedPython(from) ? PYTEST_NEEDS_PYTHON : 'pip install pytest'}, or pass framework: "unittest"` }
   }
   const scratch = mkdtempSync(path.join(tmpdir(), 'mercury-test-debug-'))
   const program = path.join(scratch, 'mercury_debug_test.py')
