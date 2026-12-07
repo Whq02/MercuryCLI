@@ -6,7 +6,7 @@ import {
 } from '../openaicompat/compatChatCallModel.js'
 import { buildGeminiExtras } from '../openaicompat/compatWire.js'
 import { createHash } from 'node:crypto'
-import { geminiApiBase, maskGeminiSecrets, resolveGeminiAccount, resolveGeminiRequestAuth } from './geminiAccounts.js'
+import { geminiApiBase, maskGeminiSecrets, noteGeminiAiPlanConsentNeeded, resolveGeminiAccount, resolveGeminiRequestAuth } from './geminiAccounts.js'
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
 import { geminiEffortVocabularyFor, geminiOutputTokenLimitFor, geminiPlanRosterKin, geminiPlanRosterKinWords, geminiPlanWireModel, getCachedGeminiCatalogue, refreshGeminiCatalogue, type GeminiPlanRosterKin } from './geminiCatalogue.js'
 import { geminiLaneModelsByLastUse } from './geminiPlanQuota.js'
@@ -305,6 +305,14 @@ export interface GeminiAiPlanIo {
   resolveAuth(opts: { forceRefresh?: boolean; signal?: AbortSignal }): Promise<{ bearer: string; baseUrl: string } | undefined>
 }
 
+const geminiAiPlanIo: GeminiAiPlanIo = {
+  resolveAuth: async opts => {
+    const auth = await resolveGeminiRequestAuth({ sourceKind: 'ai-plan', ...(opts.forceRefresh ? { forceRefresh: true } : {}), ...(opts.signal ? { signal: opts.signal } : {}) })
+    const authorization = auth?.headers.authorization
+    return auth && authorization?.startsWith('Bearer ') ? { bearer: authorization.slice('Bearer '.length), baseUrl: auth.baseUrl } : undefined
+  },
+}
+
 const GEMINI_AI_PLAN_CREDENTIAL_HINT = 'no Google AI Ultra plan sign-in for Gemini — /logins → Sign in with Google (AI Ultra).'
 const GEMINI_AI_PLAN_AUTH_REMEDY =
   "the Google AI Ultra plan sign-in's token was refused · /logins → Sign in with Google (AI Ultra) signs in again; /model picks another model meanwhile."
@@ -360,6 +368,7 @@ export async function* geminiAiPlanCallModel(params: CallModelParams, io: Gemini
           refusal = seen
           if (seen.case === 'limited') limitedTries++
           if (seen.case === 'daily-limit') recordGeminiAiPlanDailyLimit(row.id, seen.resetsInMs)
+          if (seen.case === 'permission-off') noteGeminiAiPlanConsentNeeded()
           logForDebugging(`[gemini ai-plan] ${seen.case} · HTTP ${seen.status} · the wire said: ${maskGeminiSecrets(seen.said)}`)
         },
       })
@@ -399,6 +408,10 @@ export async function* geminiCallModel(params: CallModelParams): CallModelStream
   const kind = resolveGeminiAccount()?.kind
   if (kind === 'plan') {
     yield* geminiPlanCallModel(params)
+    return
+  }
+  if (kind === 'ai-plan') {
+    yield* geminiAiPlanCallModel(params, geminiAiPlanIo)
     return
   }
   if (kind === undefined) {

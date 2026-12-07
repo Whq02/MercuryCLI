@@ -1,10 +1,11 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { geminiAiPlanCallModel, type GeminiAiPlanIo } from '../../../src/models/roads/gemini/geminiCallModel.ts'
 import { geminiAiPlanUserAgent, streamGeminiInteractions, GEMINI_AI_PLAN_ANSWER_MS } from '../../../src/models/roads/gemini/geminiInteractionsClient.ts'
 import { geminiAiPlanDailyLimits, __resetGeminiAiPlanRefusalsForTest } from '../../../src/models/roads/gemini/geminiAiPlanRefusals.ts'
 import { getUserAgent } from '../../../src/models/roads/requestHeaders.ts'
+import { geminiAuthPathForDisplay } from '../../../src/models/roads/gemini/geminiAccounts.ts'
 import { asSystemPrompt } from '../../../src/engine/system-prompt/systemPromptType.ts'
 import { getEmptyToolPermissionContext } from '../../../src/tools/kit/tool.ts'
 import { entryToRecord, recordToEntry } from '../../../src/sessions/fabric/entryCodec.ts'
@@ -261,8 +262,11 @@ export async function rows(proof: AiPlanProof): Promise<void> {
     const zeroValue = await drive([user('Hello?')])
     check('no eligible plan (a per-day quota failure whose value is 0)', errorOf(zeroValue.minted) === noPlanWords('https://one.google.com/ai') && zeroValue.sent.length === 1, errorOf(zeroValue.minted))
     reset()
+    const consentBefore = existsSync(geminiAuthPathForDisplay()) ? (JSON.parse(readFileSync(geminiAuthPathForDisplay(), 'utf8')) as { aiPlanConsent?: unknown }).aiPlanConsent : undefined
     script.push(() => Response.json([{ error: { code: 403, message: 'Request had insufficient authentication scopes.', status: 'PERMISSION_DENIED', details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'ACCESS_TOKEN_SCOPE_INSUFFICIENT', domain: 'googleapis.com', metadata: { service: 'generativelanguage.googleapis.com' } }] } }], { status: 403 }))
     const scope = await drive([user('Hello?')])
+    const consentAfter = existsSync(geminiAuthPathForDisplay()) ? (JSON.parse(readFileSync(geminiAuthPathForDisplay(), 'utf8')) as { aiPlanConsent?: unknown }).aiPlanConsent : undefined
+    check('the plan permission off marks the next AI plan sign-in to ask for consent again', consentBefore === undefined && consentAfter !== undefined, `${j(consentBefore)} → ${j(consentAfter)}`)
     check('the plan permission off (403 ACCESS_TOKEN_SCOPE_INSUFFICIENT, a one-element array): says to sign in again and approve it; no refresh, no retry', errorOf(scope.minted) === "API Error: the Gemini permission is off for this Google sign-in · /logins → Sign in with Google (AI Ultra) signs in again; approve the Gemini permission on Google's page." && scope.sent.length === 1 && !asked.some(entry => entry.forceRefresh), `${errorOf(scope.minted)} · ${scope.sent.length} · ${j(asked)}`)
     reset()
     script.push(googleError(403, { message: 'OAuth client is not authorized to use the per-user quota of this API.', status: 'PERMISSION_DENIED' }))
