@@ -1,9 +1,10 @@
-import { chmodSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import type { McpServer } from '@agentclientprotocol/sdk'
 import { realNdjsonChild } from '../../src/crew/crewmates/adapters/ndjsonChild.ts'
-import { agyInstallCommand, findAgy } from '../../src/integrations/antigravity/agyBinary.ts'
+import { agyCandidates, agyInstallCommand, agyLookupCandidates, findAgy } from '../../src/integrations/antigravity/agyBinary.ts'
+import { isProofShapeRun } from '../../src/models/roads/privacyLevel.ts'
 import type { AgyStartOptions } from '../../src/integrations/antigravity/agyClient.ts'
 import { AgyFailureError } from '../../src/integrations/antigravity/agyFailures.ts'
 import { subprocessEnv } from '../../src/platform/processes/subprocessEnv.ts'
@@ -62,8 +63,9 @@ export async function processRows(road: Road): Promise<void> {
   try {
     t.section('Found: the user’s own agy, read by its version; without it, Google’s command and nothing fetched')
     {
+      const shim = join(binDir, 'agy')
       const missing = await findAgy()
-      t.check('with no agy on PATH or in ~/.local/bin, findAgy() is null', missing === null, json(missing))
+      t.check('with the named agy absent, findAgy() is null', process.env.MERCURY_AGY_PATH === shim && missing === null, json(missing))
       t.check(
         "Google's install command is the text Google publishes for each platform",
         agyInstallCommand('darwin') === 'curl -fsSL https://antigravity.google/cli/install.sh | bash' &&
@@ -73,28 +75,69 @@ export async function processRows(road: Road): Promise<void> {
       )
       t.check('looking for agy fetched nothing', wire.trips.length === 0, json(wire.trips))
 
+      const world = { platform: process.platform, path: process.env.PATH ?? '', home }
       const homeBin = join(home, '.local', 'bin')
       installStandIn(homeBin, '1.5.24', node)
-      const versionLog = nextLog('found-home')
-      process.env.STANDIN_AGY_LOG = versionLog
-      const atHome = await findAgy()
-      t.check('agy only in ~/.local/bin (Google’s default place) is found there with its version', atHome?.path === join(homeBin, 'agy') && atHome.version === '1.5.24', json(atHome))
+      process.env.STANDIN_AGY_LOG = nextLog('found-home')
+      const atHome = await findAgy(agyLookupCandidates(world))
+      t.check('the ordinary lookup finds agy only in ~/.local/bin (Google’s default place), with its version', atHome?.path === join(homeBin, 'agy') && atHome.version === '1.5.24', json(atHome))
 
-      writeFileSync(join(binDir, 'agy'), '#!/bin/sh\nexit 1\n')
-      chmodSync(join(binDir, 'agy'), 0o755)
-      const pastBroken = await findAgy()
+      writeFileSync(shim, '#!/bin/sh\nexit 1\n')
+      chmodSync(shim, 0o755)
+      const pastBroken = await findAgy(agyLookupCandidates(world))
       t.check('an agy on PATH whose --version fails is passed over for the one in ~/.local/bin', pastBroken?.path === join(homeBin, 'agy'), json(pastBroken))
 
       installStandIn(binDir, '1.5.25', node)
       const onPathLog = nextLog('found-path')
       process.env.STANDIN_AGY_LOG = onPathLog
-      const onPath = await findAgy()
+      const onPath = await findAgy(agyLookupCandidates(world))
       const runs = metaOf(readStandInLog(onPathLog), 'started')
       t.check(
         'agy first on PATH is found before ~/.local/bin, and its version is read from `agy --version` alone',
-        onPath?.path === join(binDir, 'agy') && onPath.version === '1.5.25' && runs.length === 1 && json(runs[0]?.argv) === json(['--version']),
+        onPath?.path === shim && onPath.version === '1.5.25' && runs.length === 1 && json(runs[0]?.argv) === json(['--version']),
         json({ onPath, argv: runs.map(r => r.argv) }),
       )
+
+      const winBin = join(road.scratch, 'win-bin')
+      const localAppData = join(road.scratch, 'LocalAppData')
+      mkdirSync(winBin, { recursive: true })
+      writeFileSync(join(winBin, 'agy.exe'), '')
+      t.check(
+        'on Windows the ordinary lookup is agy.exe on PATH, then %LOCALAPPDATA%\\agy\\bin\\agy.exe (computed, nothing run)',
+        json(agyLookupCandidates({ platform: 'win32', path: winBin, home, localAppData })) === json([join(winBin, 'agy.exe'), join(localAppData, 'agy', 'bin', 'agy.exe')]) &&
+          json(agyLookupCandidates({ platform: 'win32', path: '', home })) === json([join(home, 'AppData', 'Local', 'agy', 'bin', 'agy.exe')]),
+        json(agyLookupCandidates({ platform: 'win32', path: winBin, home, localAppData })),
+      )
+    }
+
+    t.section('No proof can reach an agy it did not put down: under the proof shape only the named seam is looked at')
+    {
+      const shim = join(binDir, 'agy')
+      const ruleLog = nextLog('rule')
+      process.env.STANDIN_AGY_LOG = ruleLog
+      process.env.MERCURY_AGY_PATH = 'none'
+      const underDefault = { candidates: agyCandidates(), found: await findAgy() }
+      delete process.env.MERCURY_AGY_PATH
+      const unset = { proofShape: isProofShapeRun(), candidates: agyCandidates(), found: await findAgy() }
+      t.check(
+        'a real-looking agy first on PATH and in the home’s .local/bin: with the preload’s default (none) nothing is found and nothing is run',
+        underDefault.candidates.length === 0 && underDefault.found === null && readStandInLog(ruleLog).length === 0,
+        json({ underDefault, runs: readStandInLog(ruleLog).length }),
+      )
+      t.check(
+        'the same with no seam at all: the proof shape alone means nothing is looked for and nothing is run',
+        unset.proofShape && unset.candidates.length === 0 && unset.found === null && readStandInLog(ruleLog).length === 0,
+        json({ unset, runs: readStandInLog(ruleLog).length }),
+      )
+      process.env.MERCURY_AGY_PATH = join(home, '.local', 'bin', 'agy')
+      const named = await findAgy()
+      const runs = metaOf(readStandInLog(ruleLog), 'started')
+      t.check(
+        'a seam that names a path makes it the only candidate: that one is run and nothing else',
+        json(agyCandidates()) === json([join(home, '.local', 'bin', 'agy')]) && named?.version === '1.5.24' && runs.length === 1,
+        json({ named, runs: runs.length }),
+      )
+      process.env.MERCURY_AGY_PATH = shim
     }
 
     t.section('A turn: agy acp with Mercury’s honest name, the user’s words alone, agy’s own events')

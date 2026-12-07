@@ -64,17 +64,21 @@ const call: LocalCommandCall = async (args: string, context) => {
         typeof context?.getAppState === 'function'
           ? () => context.getAppState().toolPermissionContext
           : undefined
+      const [model, thoughtLevel] = rest.slice(1)
+      const transport = antigravitySeatTransport({
+        path: found.path,
+        cwd: getCwd(),
+        ...(model !== undefined ? { model } : {}),
+        ...(thoughtLevel !== undefined ? { thoughtLevel } : {}),
+        ...(getPermissionContext !== undefined ? { getPermissionContext } : {}),
+      })
       try {
-        const seat = await attachExternalSeat(
-          antigravitySeatTransport({
-            path: found.path,
-            cwd: getCwd(),
-            ...(getPermissionContext !== undefined ? { getPermissionContext } : {}),
-          }),
-        )
+        const seat = await attachExternalSeat(transport)
+        const runsOn = transport.runsOn()
+        const runs = `${runsOn.model !== undefined ? ` · model ${runsOn.model}` : ''}${runsOn.thoughtLevel !== undefined ? ` · thinking ${runsOn.thoughtLevel}` : ''}`
         return {
           type: 'text',
-          value: `· attached ${seat.displayName} — seat ${seat.seatId} · agent ${seat.agentId} · ${seat.protocol} · ${seat.revision}\n  ${seat.displayName} runs its own tools and permissions; Mercury only handles permission requests ${seat.displayName} sends and enforces your path deny rules on them.`,
+          value: `· attached ${seat.displayName} — seat ${seat.seatId} · agent ${seat.agentId} · ${seat.protocol} · ${seat.revision}${runs}\n  ${seat.displayName} runs its own tools and permissions; Mercury only handles permission requests ${seat.displayName} sends and enforces your path deny rules on them.`,
         }
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e)
@@ -86,7 +90,7 @@ const call: LocalCommandCall = async (args: string, context) => {
     }
     return {
       type: 'text',
-      value: `/crew attach <codex|opencode|goose|antigravity> — '${kind ?? ''}' is not an attachable adapter`,
+      value: `/crew attach <codex|opencode|goose> or /crew attach antigravity [model] [thinking level] — '${kind ?? ''}' is not an attachable adapter`,
     }
   }
 

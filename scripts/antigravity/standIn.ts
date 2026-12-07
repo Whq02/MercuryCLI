@@ -57,6 +57,7 @@ export function openRoad(prefix: string): Road {
   for (const key of Object.keys(process.env)) {
     if (/^(AGY_|GEMINI_|GOOGLE_)/.test(key) || key === 'SSH_TTY') delete process.env[key]
   }
+  process.env.MERCURY_AGY_PATH = join(binDir, 'agy')
   let logSeq = 0
   return {
     t: checker(),
