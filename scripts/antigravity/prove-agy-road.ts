@@ -1,0 +1,38 @@
+#!/usr/bin/env bun
+import { openRoad } from './standIn.ts'
+
+const road = openRoad('agy-road')
+const { t } = road
+
+t.section('control: the tripwire refuses a request that leaves loopback')
+{
+  let refused = false
+  try {
+    await fetch('https://antigravity.google/')
+  } catch {
+    refused = true
+  }
+  t.check('a fetch to a Google host from this proof is refused and logged', refused && road.trips.length === 1, JSON.stringify(road.trips))
+  road.trips.length = 0
+}
+
+const { processRows } = await import('./process-rows.ts')
+await processRows(road)
+const { clientRows } = await import('./client-rows.ts')
+await clientRows(road)
+const { liftRows } = await import('./lift-rows.ts')
+await liftRows(road)
+const { seatRows } = await import('./seat-rows.ts')
+await seatRows(road)
+const { sessionRows } = await import('./session-rows.ts')
+await sessionRows(road)
+const { bridgeRows } = await import('./bridge-rows.ts')
+await bridgeRows(road)
+const { loginsRowRows } = await import('./logins-row-rows.ts')
+await loginsRowRows(road)
+
+t.section('nothing left loopback, and Mercury opened nothing under ~/.gemini')
+t.check('no request left loopback during the whole road', road.trips.length === 0, JSON.stringify(road.trips))
+t.check('Mercury opened nothing under the scratch ~/.gemini', road.geminiTouched.length === 0, JSON.stringify(road.geminiTouched))
+
+t.finish('prove-agy-road')

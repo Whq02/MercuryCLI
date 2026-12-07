@@ -21,6 +21,7 @@ import { resolveMcpConfigs } from './mcpConfigs.js'
 import { interactiveLaunch } from './interactiveLaunch.js'
 import { runLaunch } from './runLaunch.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { liftAgySuspensionAtStart } from '../../integrations/antigravity/agyFailures.js'
 
 export async function defaultAction(inputPromptArg: string | undefined, opts: RootOptions): Promise<void> {
   if ((opts as { version?: boolean }).version) {
@@ -32,6 +33,7 @@ export async function defaultAction(inputPromptArg: string | undefined, opts: Ro
   } catch (error) {
     passedOver(error)
   }
+  liftAgySuspensionAtStart()
   const cliName = binaryName()
   const isNonInteractiveSession = !getIsInteractive()
   const runMode = Boolean(opts.runMode)

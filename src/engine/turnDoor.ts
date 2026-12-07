@@ -6,6 +6,8 @@ import {
 import type { Terminal } from './turn-entry/transitions.js'
 import { runEventCore, type TurnParams } from './loop/turn-machine.js'
 import type { RunEvent } from './loop/events.js'
+import { agyTurnEvents } from './loop/agyTurn.js'
+import { isAgyModel } from '../models/catalogue/agyModel.js'
 import {
   projectLegacyYields,
   type LegacyTurnYield,
@@ -20,7 +22,9 @@ export async function* turnDoorEvents(
   const consumedCommandUuids: string[] = []
   let terminal: Terminal | undefined
   try {
-    terminal = yield* runEventCore(params, consumedCommandUuids)
+    terminal = params.toolUseContext.agentId === undefined && isAgyModel(params.toolUseContext.options.engineModel)
+      ? yield* agyTurnEvents(params)
+      : yield* runEventCore(params, consumedCommandUuids)
     for (const uuid of consumedCommandUuids) {
       notifyCommandLifecycle(uuid, 'completed')
     }

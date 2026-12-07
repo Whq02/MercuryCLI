@@ -787,6 +787,9 @@ src/engine/execution-plane/executionPlane.ts	domainHooksMap	process	module	lazy-
 src/engine/execution-plane/executionPlane.ts	store	owner	store	agent; OwnerScopedStore 'execution-plane', registered with registerOwnerScopedStore, cap 64 owners, settled ring cap 128, disposed on owner end
 src/engine/execution-plane/executionPlane.ts	subscribers	process	module	process-wide pub/sub event bus carrying owner: OwnerKey on every OrderedExecutionEvent, bounded by caller unsubscribe
 src/engine/execution-plane/externalProjection.ts	REGISTERABLE	process	module	Load-time lookup with no local writer
+src/engine/loop/agyTurn.ts	NO_DELTA_USAGE	process	module	load-time data; no local writer
+src/engine/loop/agyTurn.ts	agyStepTool	process	module	load-time data; no local writer
+src/engine/loop/agyTurn.ts	links	process	module	the agy process, bridge and ACP session each Mercury session of this runner opened, dropped when agy exits or the session closes
 src/engine/loop/model-lane.ts	resetForRetry	reset-export
 src/engine/loop/pauseGate.ts	operatorPauseGate	process	module	process-level operator pause gate shared across main seat and crewmates on purpose (keyed per seat inside gate)
 src/engine/loop/turn-machine.ts	STEPS_BEFORE_THE_LAST	process	module	Load-time list with no local writer
@@ -1073,6 +1076,9 @@ src/integrations/acp/ideToolBridge.ts	virtualGenerations	process	module	resolved
 src/integrations/acp/server/attach.ts	TASK_PLAN_TOOLS	process	module	Load-time lookup with no local writer
 src/integrations/acp/server/modes.ts	savedModeStore	process	module	stateless defineStore disk-store factory keyed by explicit file path
 src/integrations/acp/server/toolWire.ts	TOOL_KINDS	process	module	Load-time table with no local writer
+src/integrations/antigravity/agyFailures.ts	FAILURE_WORDS	process	module	load-time data; no local writer
+src/integrations/antigravity/agyFailures.ts	suspensionListeners	process	module	in-process listeners told when this process records or lifts the agy suspension record, bounded by caller unsubscribe
+src/integrations/antigravity/agyPermission.ts	AGY_ASK_CANCELLED	process	module	load-time data; no local writer
 src/integrations/aseprite/asepriteApp.ts	SKIP_DIRS	process	module	Load-time lookup with no local writer
 src/integrations/aseprite/asepriteApp.ts	versionCache	process	module	30s TTL single-slot memo of aseprite --version checked against binary path (has _resetAsepriteVersionProbeForTesting)
 src/integrations/aseprite/gates.ts	contextCache	process	module	30s TTL single-slot memo of sprite file discovery checked against resolved cwd (has _resetAsepriteContextCacheForTesting)
@@ -1420,6 +1426,7 @@ src/integrations/mcp-shapes/mcpServerRecords.ts	ConfigScopeSchema	process	module
 src/integrations/mcp-shapes/mcpServerRecords.ts	McpServerConfigSchema	process	module	once() pure lazy Zod schema singleton
 src/integrations/mcp-shapes/mcpServerRecords.ts	TransportSchema	process	module	once() pure lazy Zod schema singleton
 src/integrations/mcp-shapes/toolPolicy.ts	RISK_RANK	process	module	load-time data; no local writer
+src/integrations/mcp/agyBridge.ts	AGY_LENT_TOOLS	process	module	load-time data; no local writer
 src/integrations/mcp/anthropicConnectors.ts	clearAnthropicConnectorsCache	reset-export
 src/integrations/mcp/anthropicConnectors.ts	fetchAnthropicConnectorsIfEligible	process	module	memoized claude.ai MCP connector list for single account OAuth sign-in
 src/integrations/mcp/auth.ts	INVALID_GRANT_ALIASES	process	module	Load-time lookup with no local writer
@@ -2695,6 +2702,10 @@ src/models/sign-in/account-ledger/signInLedger.ts	epoch	process	module	process-w
 src/models/sign-in/account-ledger/signInLedger.ts	epochListeners	process	module	process-wide subscriber set for credential-change epoch notifications, bounded by caller unsubscribe
 src/models/sign-in/account-ledger/signInLedger.ts	fanOutQueued	process	module	microtask coalescing latch for sign-in epoch listener fan-out
 src/models/sign-in/accounts/signInFreshness.ts	bootCheck	process	module	one-shot boot-time sign-in freshness check memoized across the process for the shared account
+src/models/sign-in/agy-connect/agyConnectRow.ts	found	process	module	the last agy binary and version read for the Logins row, read again each time the row mounts
+src/models/sign-in/agy-connect/agyConnectRow.ts	listeners	process	module	screens that draw the agy Logins row, told when a read lands, bounded by unsubscribe
+src/models/sign-in/agy-connect/agyConnectRow.ts	reading	process	module	single-flight read of agy --version for the Logins row
+src/models/sign-in/agy-connect/agyConnectRow.ts	snapshot	process	module	the row facts last handed to React, kept so an unchanged read keeps its identity
 src/models/sign-in/credentials/auth.ts	SUBSCRIPTION_NAMES	process	module	Load-time table with no local writer
 src/models/sign-in/credentials/auth.ts	clearApiKeyHelperCache	reset-export
 src/models/sign-in/credentials/auth.ts	clearAuthCredentialMemos	reset-export

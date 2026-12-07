@@ -46,6 +46,7 @@ import { getPinnedModelIds } from '../facts/pinnedModelIds.js'
 import { deriveLiveModelName, providerDisplayNameFromOption } from '../facts/liveModelName.js'
 import { CANONICAL_ID_TO_KEY, DECLARED_GENERATION_STEMS, familyDefaultsModel, mirrorTwinOf, parseFirstPartyGeneration, previousGenerationKeys } from '../facts/builtInModelTable.js'
 import { isModelAllowed } from './modelAllowlist.js'
+import { getAgyModelOptions } from './agyModel.js'
 import { isClaudeAISubscriber, isMaxSubscriber, isCrewPremiumSubscriber } from '../sign-in/credentials/auth.js'
 import { modelRefusalWords } from '../roads/anthropic/modelRefusal.js'
 import type { AnthropicLiveRow } from '../roads/anthropic/anthropicCatalogue.js'
@@ -1218,6 +1219,9 @@ export function getModelOptions(reads: ModelOptionReads = {}): ModelOption[] {
     pushIfAbsent(options, row)
   }
   for (const row of getNousModelOptions()) {
+    pushIfAbsent(options, row)
+  }
+  for (const row of getAgyModelOptions()) {
     pushIfAbsent(options, row)
   }
 

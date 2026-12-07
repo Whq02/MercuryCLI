@@ -49,6 +49,26 @@ export async function buildServePermissionContext(): Promise<ReturnType<typeof g
   return applyPermissionRulesToPermissionContext(context, loadAllPermissionRulesFromDisk())
 }
 
+export async function describeServedTool(tool: Tool, pool: readonly Tool[], toolPermissionContext: ReturnType<typeof getEmptyToolPermissionContext>): Promise<McpTool> {
+  const description = await tool.prompt({
+    getToolPermissionContext: async () => toolPermissionContext,
+    tools: pool,
+    agents: [],
+  })
+  const inputSchema = zodToJsonSchema(tool.inputSchema) as McpTool['inputSchema']
+  const convertedOutput = tool.outputSchema ? zodToJsonSchema(tool.outputSchema, 'output') : undefined
+  const outputSchema =
+    convertedOutput !== undefined && convertedOutput.type === 'object'
+      ? convertedOutput
+      : undefined
+  return {
+    name: tool.name,
+    description,
+    inputSchema,
+    ...(outputSchema !== undefined ? { outputSchema } : {}),
+  }
+}
+
 export async function startMCPServer(
   cwd: string,
   debug: boolean,
@@ -76,27 +96,7 @@ export async function startMCPServer(
     const toolPermissionContext = await buildServePermissionContext()
     const pool = getTools(toolPermissionContext)
     const eligible = pool.filter(tool => !isToolKilled(tool) && tool.name !== COMPUTER_TOOL_NAME)
-    const tools: McpTool[] = await Promise.all(
-      eligible.map(async tool => {
-        const description = await tool.prompt({
-          getToolPermissionContext: async () => toolPermissionContext,
-          tools: pool,
-          agents: [],
-        })
-        const inputSchema = zodToJsonSchema(tool.inputSchema) as McpTool['inputSchema']
-        const convertedOutput = tool.outputSchema ? zodToJsonSchema(tool.outputSchema, 'output') : undefined
-        const outputSchema =
-          convertedOutput !== undefined && convertedOutput.type === 'object'
-            ? convertedOutput
-            : undefined
-        return {
-          name: tool.name,
-          description,
-          inputSchema,
-          ...(outputSchema !== undefined ? { outputSchema } : {}),
-        }
-      }),
-    )
+    const tools: McpTool[] = await Promise.all(eligible.map(tool => describeServedTool(tool, pool, toolPermissionContext)))
     return { tools }
   })
 
