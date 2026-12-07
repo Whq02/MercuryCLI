@@ -8,11 +8,12 @@ typing searches. Escape clears a search, then keeps your current model and
 closes.
 
 The line above the groups is this machine: its memory, the share models may use,
-what is free now, the newest llama.cpp found and whether Ollama is installed.
-On a Mac the share is Metal's working-set limit. Elsewhere it is the memory of
-the device the llama.cpp found serves on, by that llama.cpp's own list of
-devices: a graphics card less a tenth of its memory (1 GiB at most), or all the
-memory where it lists no card or no llama.cpp is found. A file larger than that
+what is free now, the llama.cpp that Enter takes first (a `llama-server` you
+named, then Mercury's own folder, `PATH`, Homebrew) and whether Ollama is
+installed. On a Mac the share is Metal's working-set limit. Elsewhere it is the
+memory of the device that llama.cpp serves on, by its own list of devices: a
+graphics card less a tenth of its memory (1 GiB at most), or all the memory
+where it lists no card or no llama.cpp is found. A file larger than that
 share reads `does not fit` before anything is asked. Off the Mac, no file is
 refused for its size until a llama.cpp is found, and a file that llama.cpp
 keeps partly off a card is left for it to answer. A row that does not fit says

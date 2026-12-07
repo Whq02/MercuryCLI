@@ -130,7 +130,7 @@ export function llamaPinLoads(headers: readonly GgufHeader[]): boolean {
 
 const llamaVersionOf = (engine: LlamaEngine): { build?: string; commit?: string } => ({ ...(engine.build !== undefined ? { build: String(engine.build) } : {}), ...(engine.commit !== undefined ? { commit: engine.commit } : {}) })
 
-export function llamaJudgedBuild(engine: LlamaEngine): number | undefined {
+function llamaJudgedBuild(engine: LlamaEngine): number | undefined {
   const standing = llamaStanding(llamaVersionOf(engine))
   if (standing === 'pin') return LLAMA_PIN_BUILD
   if (engine.build !== undefined && llamaBuildStated(engine.build)) return engine.build
