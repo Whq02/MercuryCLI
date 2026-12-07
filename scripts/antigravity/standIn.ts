@@ -24,7 +24,7 @@ export function scratchHomeRun(prefix: string): { scratch: string; home: string;
   const node = nodeBinPath()
   const child = spawnSync(process.execPath, [Bun.main, ...process.argv.slice(2)], {
     stdio: 'inherit',
-    env: { ...process.env, HOME: join(scratch, 'home'), [SCRATCH_ENV]: scratch, [NODE_ENV]: node },
+    env: { ...process.env, PATH: [join(scratch, 'bin'), process.env.PATH].join(delimiter), HOME: join(scratch, 'home'), [SCRATCH_ENV]: scratch, [NODE_ENV]: node },
   })
   removeScratch(scratch)
   process.exit(child.status ?? 1)
