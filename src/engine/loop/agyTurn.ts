@@ -8,6 +8,7 @@ import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
 import { AGY_MODEL, agyModelValueOf, isAgyModel, writeAgyOffer } from '../../models/catalogue/agyModel.js'
 import { getSessionId } from '../../boot/process-state/processState.js'
 import { getCwd } from '../../platform/files/cwd.js'
+import { passedOver } from '../../platform/errors/passedOver.js'
 import { Stream } from '../../platform/async/stream.js'
 import { isRecord } from '../../platform/primitives/isRecord.js'
 import { MCPTool } from '../../tools/mcp/MCPTool.js'
@@ -30,6 +31,7 @@ type LinkTurn = {
 type AgyLink = {
   client: AgyClient
   bridge: AgyBridge
+  close: () => Promise<void>
   permission: typeof import('../../integrations/antigravity/agyPermission.js')
   session: AgySessionOpened | null
   turn: LinkTurn | null
@@ -39,21 +41,27 @@ const AGY_SIGN_IN_NOTICE = "agy is opening Google's sign-in in your browser; the
 
 const links = new Map<string, Promise<AgyLink>>()
 
-async function openLink(key: string, cwd: string, saved: string | undefined): Promise<AgyLink> {
+async function openLink(cwd: string, signal: AbortSignal, forget: () => void): Promise<AgyLink> {
   const [{ agyInstallCommand, findAgy }, { startAgy }, permission, { startAgyBridge }] = await Promise.all([
     import('../../integrations/antigravity/agyBinary.js'),
     import('../../integrations/antigravity/agyClient.js'),
     import('../../integrations/antigravity/agyPermission.js'),
     import('../../integrations/mcp/agyBridge.js'),
   ])
+  signal.throwIfAborted()
   const found = await findAgy()
+  signal.throwIfAborted()
   if (found === null) throw new Error(`Google's agy is not installed. Install it with: ${agyInstallCommand()}`)
   const bridge = await startAgyBridge()
   let link: AgyLink | undefined
   let unregister = (): void => {}
+  const abortBridge = (): void => { void bridge.close().catch(passedOver) }
+  signal.addEventListener('abort', abortBridge, { once: true })
   try {
+    signal.throwIfAborted()
     const client = await startAgy({
       path: found.path,
+      signal,
       cwd,
       mcpServers: [bridge.entry],
       onUpdate: (sessionId, update) => {
@@ -62,25 +70,29 @@ async function openLink(key: string, cwd: string, saved: string | undefined): Pr
       onPermission: (req, signal) => link?.turn?.ask(req, signal) ?? Promise.resolve(permission.AGY_ASK_CANCELLED),
       onExit: () => {
         unregister()
-        links.delete(key)
-        void bridge.close()
+        forget()
+        abortBridge()
       },
     })
-    unregister = registerCleanup(async () => {
-      await client.close()
-      await bridge.close()
-    })
-    const session = await openSession(client, saved).catch(async (error: unknown) => {
-      if (error instanceof AgyFailureError && error.failure.kind === 'not-signed-in') return null
-      await client.close()
-      throw error
-    })
-    link = { client, bridge, permission, session, turn: null }
+    let closing: Promise<void> | undefined
+    const close = (): Promise<void> => {
+      forget()
+      unregister()
+      closing ??= Promise.all([bridge.close(), client.close()]).then(() => {})
+      return closing
+    }
+    link = { client, bridge, close, permission, session: null, turn: null }
+    unregister = registerCleanup(close)
+    if (signal.aborted) {
+      await close()
+      signal.throwIfAborted()
+    }
     return link
   } catch (error) {
-    unregister()
     await bridge.close()
     throw error
+  } finally {
+    signal.removeEventListener('abort', abortBridge)
   }
 }
 
@@ -102,21 +114,24 @@ async function reopened(client: AgyClient, saved: string | undefined): Promise<A
   }
 }
 
-async function openSession(client: AgyClient, saved: string | undefined): Promise<AgySessionOpened> {
-  const opened = (await reopened(client, saved)) ?? (await client.newSession())
+async function openSession(client: AgyClient, saved: string | undefined, signal: AbortSignal): Promise<AgySessionOpened> {
+  signal.throwIfAborted()
+  const resumed = await reopened(client, saved)
+  signal.throwIfAborted()
+  const opened = resumed ?? await client.newSession()
+  signal.throwIfAborted()
   writeAgyOffer({ version: client.agent.version, models: opened.config.models })
   return opened
 }
 
-function linkFor(cwd: string, saved: string | undefined): Promise<AgyLink> {
+function linkFor(cwd: string, signal: AbortSignal): Promise<AgyLink> {
   const key = getSessionId()
   const held = links.get(key)
   if (held !== undefined) return held
-  const opening = openLink(key, cwd, saved)
+  const forget = (): void => { if (links.get(key) === opening) links.delete(key) }
+  const opening = openLink(cwd, signal, forget)
   links.set(key, opening)
-  opening.catch(() => {
-    if (links.get(key) === opening) links.delete(key)
-  })
+  opening.catch(forget)
   return opening
 }
 
@@ -204,26 +219,48 @@ async function* agyTurnBody(params: TurnParams, emit: EventMint): AsyncGenerator
     return { reason: 'model_error', error: new Error(text) }
   }
 
-  let link: AgyLink
+  const interrupted = function* (): Generator<RunEvent, Terminal> {
+    yield emit({ kind: 'interruption', phase: 'stream', steer: false, message: createUserInterruptionMessage({ toolUse: false, reason: signal.reason }) })
+    return { reason: 'aborted_streaming' }
+  }
+  let setupLink: AgyLink | undefined
   let session: AgySessionOpened
+  const abortSetup = (): void => { void setupLink?.close().catch(passedOver) }
+  signal.addEventListener('abort', abortSetup, { once: true })
   try {
-    link = await linkFor(getCwd(), savedAgySessionOf(params.messages))
-    let opened = link.session
-    if (opened === null) {
-      yield emit({ kind: 'notice', message: createSystemMessage(AGY_SIGN_IN_NOTICE, 'warning') })
-      await link.client.authenticate()
-      opened = await openSession(link.client, savedAgySessionOf(params.messages))
-      link.session = opened
+    signal.throwIfAborted()
+    setupLink = await linkFor(getCwd(), signal)
+    signal.throwIfAborted()
+    if (setupLink.session === null) {
+      const saved = savedAgySessionOf(params.messages)
+      try {
+        setupLink.session = await openSession(setupLink.client, saved, signal)
+      } catch (error) {
+        signal.throwIfAborted()
+        if (!(error instanceof AgyFailureError) || error.failure.kind !== 'not-signed-in') throw error
+        yield emit({ kind: 'notice', message: createSystemMessage(AGY_SIGN_IN_NOTICE, 'warning') })
+        signal.throwIfAborted()
+        await setupLink.client.authenticate(signal)
+        setupLink.session = await openSession(setupLink.client, saved, signal)
+      }
     }
-    session = opened
+    session = setupLink.session
+    signal.throwIfAborted()
     const wanted = agyModelValueOf(model)
-    if (wanted !== undefined && wanted !== session.config.model) session.config = await link.client.setConfig(session.sessionId, 'model', wanted)
+    if (wanted !== undefined && wanted !== session.config.model) session.config = await setupLink.client.setConfig(session.sessionId, 'model', wanted)
+    signal.throwIfAborted()
     const effort = toolUseContext.getAppState().effortValue
-    if (typeof effort === 'string' && effort !== session.config.thoughtLevel && session.config.thoughtLevels.some(level => level.value === effort)) session.config = await link.client.setConfig(session.sessionId, 'thought_level', effort)
+    if (typeof effort === 'string' && effort !== session.config.thoughtLevel && session.config.thoughtLevels.some(level => level.value === effort)) session.config = await setupLink.client.setConfig(session.sessionId, 'thought_level', effort)
+    signal.throwIfAborted()
   } catch (error) {
+    await setupLink?.close()
+    if (signal.aborted) return yield* interrupted()
     return yield* failed(wordsOf(error))
+  } finally {
+    signal.removeEventListener('abort', abortSetup)
   }
 
+  const link = setupLink
   const items = new Stream<Item>()
   link.turn = {
     update: update => items.enqueue({ kind: 'update', update }),
@@ -329,8 +366,7 @@ async function* agyTurnBody(params: TurnParams, emit: EventMint): AsyncGenerator
         }
         yield* settle()
         if (item.stopReason !== 'cancelled' && !signal.aborted) return { reason: 'completed' }
-        yield emit({ kind: 'interruption', phase: 'stream', steer: false, message: createUserInterruptionMessage({ toolUse: false, reason: signal.reason }) })
-        return { reason: 'aborted_streaming' }
+        return yield* interrupted()
       }
     }
     throw new Error('agy ended the turn without answering the prompt')

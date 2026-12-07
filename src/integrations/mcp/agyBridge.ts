@@ -11,6 +11,7 @@ import { runToolUse } from '../../engine/tool-dispatch/toolExecution.js'
 import { toolResultBlockOf } from '../../engine/tool-dispatch/loopGuard.js'
 import { createAssistantMessage } from '../../engine/message-shapes/factories.js'
 import type { ToolResultBlockParam } from '../../engine/message-shapes/wire.js'
+import { withDeadline } from '../../platform/async/deadline.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 import { isRecord } from '../../platform/primitives/isRecord.js'
 import { buildServePermissionContext, describeServedTool, describeToolError } from './mcpServer.js'
@@ -119,6 +120,7 @@ export async function startAgyBridge(): Promise<AgyBridge> {
     return server
   })
 
+  const shutdown = new AbortController()
   const serve = async (incoming: IncomingMessage, outgoing: ServerResponse): Promise<void> => {
     const reject = (status: number, text: string): void => { outgoing.writeHead(status, { 'content-type': 'text/plain', ...(status === 401 ? { 'www-authenticate': 'Bearer' } : {}) }); outgoing.end(text) }
     if (!hosts.includes(incoming.headers.host ?? '')) { reject(403, 'Host not allowed'); return }
@@ -137,7 +139,7 @@ export async function startAgyBridge(): Promise<AgyBridge> {
       const request = new Request(new URL('/mcp', origin), {
         method: incoming.method,
         headers,
-        signal: controller.signal,
+        signal: AbortSignal.any([shutdown.signal, controller.signal]),
         ...(incoming.method === 'GET' || incoming.method === 'HEAD' ? {} : { body: Readable.toWeb(incoming) as ReadableStream<Uint8Array>, duplex: 'half' }),
       })
       const response = await handler.fetch(request)
@@ -166,19 +168,21 @@ export async function startAgyBridge(): Promise<AgyBridge> {
     lend: turn => {
       current = turn
       return () => {
-        if (current === turn) current = null
+        if (current !== turn) return
+        current = null
         for (const call of calls) call.abort(TURN_ENDED_WORDS)
       }
     },
     close: () => {
       closing ??= (async () => {
+        const closed = new Promise<void>((resolve, reject) => listener.close(error => error ? reject(error) : resolve()))
         current = null
         for (const call of calls) call.abort(CLOSED_WORDS)
-        await Promise.all(serving)
-        const closed = new Promise<void>((resolve, reject) => listener.close(error => error ? reject(error) : resolve()))
-        await handler.close()
+        const drained = Promise.allSettled([...serving])
+        await withDeadline(drained, 250, () => undefined)
+        shutdown.abort()
         listener.closeAllConnections()
-        await closed
+        await withDeadline(Promise.all([closed, handler.close(), drained]), 1_000, () => undefined)
       })()
       return closing
     },
