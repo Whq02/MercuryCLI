@@ -14,6 +14,7 @@ import { startOnStandIn } from './agyHarness.ts'
 import { AGY_DEFAULT_PLACE, agyDefaultDir, agyIn, installFailingAgy, installStandIn, metaOf, readStandInLog, sentBy, type Road } from './standIn.ts'
 
 const json = (value: unknown): string => JSON.stringify(value)
+const WINDOWS_STDIN_CLOSER = "Add-Type -Namespace W -Name K -MemberDefinition '[DllImport(\"kernel32.dll\")] public static extern bool CloseHandle(IntPtr h); [DllImport(\"kernel32.dll\")] public static extern IntPtr GetStdHandle(int n);'; [void][W.K]::CloseHandle([W.K]::GetStdHandle(-10)); [Console]::Out.WriteLine($PID); [Console]::Out.Flush(); while ($true) { Start-Sleep -Seconds 60 }"
 
 export async function processRows(road: Road): Promise<void> {
   const { t, binDir, workspace, home, node, nextLog } = road
@@ -81,8 +82,12 @@ export async function processRows(road: Road): Promise<void> {
     }
 
     {
-      const child = realNdjsonChild(node, ['-e', "require('node:fs').closeSync(0); process.on('SIGTERM', () => {}); console.log(process.pid); setInterval(() => {}, 60000)"], { cwd: workspace })
-      const ready = await awaitLine(child, pid => typeof pid === 'number', 5000)
+      const [peer, peerArgs, announceMs]: [string, string[], number] =
+        process.platform === 'win32'
+          ? [join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_STDIN_CLOSER], 15000]
+          : [node, ['-e', "require('node:fs').closeSync(0); process.on('SIGTERM', () => {}); console.log(process.pid); setInterval(() => {}, 60000)"], 5000]
+      const child = realNdjsonChild(peer, peerArgs, { cwd: workspace })
+      const ready = await awaitLine(child, pid => typeof pid === 'number', announceMs)
       if (!ready.ok || typeof ready.parsed !== 'number') throw new Error('the closed-stdin fixture did not announce its PID')
       const pid = ready.parsed
       const alive = (): boolean => {
