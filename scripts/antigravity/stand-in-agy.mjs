@@ -120,7 +120,8 @@ function configOptions(s) {
 
 function saveSession(id, s) {
   mkdirSync(sessionDir, { recursive: true })
-  writeFileSync(join(sessionDir, `${id}.json`), JSON.stringify({ model: s.model, thought: s.thought, history: s.history }))
+  const snapshot = { modelValue: s.model, thought: s.thought, history: s.history }
+  writeFileSync(join(sessionDir, `${id}.json`), JSON.stringify(snapshot))
 }
 function readSession(id) {
   const file = join(sessionDir, `${id}.json`)
@@ -197,7 +198,7 @@ async function openSession(msg, id, restored, replay) {
   }
   const mcp = []
   for (const server of servers) if (server.type === 'http') mcp.push(await connectMcp(server))
-  const s = { cwd: params.cwd ?? process.cwd(), model: restored?.model ?? MODELS[0].value, thought: restored?.thought ?? 'medium', history: restored?.history ?? [], mcp }
+  const s = { cwd: params.cwd ?? process.cwd(), model: restored?.modelValue ?? MODELS[0].value, thought: restored?.thought ?? 'medium', history: restored?.history ?? [], mcp }
   sessions.set(id, s)
   if (replay) {
     for (const turn of s.history) {
