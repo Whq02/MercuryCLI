@@ -1,4 +1,4 @@
-import { geminiOauthClientConfig, geminiOauthConnected, geminiPlanFacts, resolveGeminiAccount, resolveGeminiApiKey } from '../../roads/gemini/geminiAccounts.js'
+import { geminiOauthClientConfig, geminiOauthConnected, geminiPlanFacts, resolveGeminiAccount, resolveGeminiApiKey, type GeminiSourceKind } from '../../roads/gemini/geminiAccounts.js'
 import { geminiPlanTierWords } from '../../roads/gemini/geminiPlanAccess.js'
 import { geminiPlanUsageFigures } from '../../roads/providerUsage.js'
 import { geminiLaneModelsByLastUse } from '../../roads/gemini/geminiPlanQuota.js'
@@ -100,7 +100,7 @@ export interface GeminiConnectFacts {
   planTier?: string
   planTierReadAtMs?: number
   planActiveQuota?: string
-  active?: 'oauth' | 'api-key' | 'plan'
+  active?: GeminiSourceKind
 }
 
 type GeminiConnectRowAction = 'activate' | 'enter'
