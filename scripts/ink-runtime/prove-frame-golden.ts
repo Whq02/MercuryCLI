@@ -7,6 +7,7 @@ import {
   makeContext,
   screenLines,
 } from './frameHarness.js'
+import { streamingFrameFaults } from './streamingFrames.ts'
 
 const GOLDEN = join(import.meta.dir, 'goldens', 'frame-golden.json')
 const record = process.argv.includes('--record')
@@ -159,6 +160,9 @@ if (record) {
     check('all composed grids match the golden', mismatches === 0, `${mismatches} scenes diverged; if the new grid is the intended output, re-record with bun scripts/ink-runtime/prove-frame-golden.ts --record, otherwise fix the composition in src/screen/renderer/renderer.ts (createRenderer)`)
   }
 }
+
+const streamed = await streamingFrameFaults()
+check('every cell and every byte of the streaming frames equal their recording', streamed.faults.length === 0, streamed.faults.join(' · '))
 
 if (failures > 0) {
   console.log(`\nbedrock frame golden: RED (${failures} failure${failures === 1 ? '' : 's'})`)
