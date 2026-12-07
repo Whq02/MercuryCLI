@@ -9,6 +9,7 @@ import { asSystemPrompt } from '../../../src/engine/system-prompt/systemPromptTy
 import { getEmptyToolPermissionContext } from '../../../src/tools/kit/tool.ts'
 import { entryToRecord, recordToEntry } from '../../../src/sessions/fabric/entryCodec.ts'
 import type { AssistantMessage, Message } from '../../../src/engine/message-shapes/message.ts'
+import { buildGeminiInteractionsRequest } from '../../../src/models/roads/gemini/geminiInteractionsCodec.ts'
 import type { CompatStreamEvent } from '../../../src/models/roads/openaicompat/compatChatClient.ts'
 import type { AiPlanProof } from './proof.ts'
 
@@ -153,6 +154,20 @@ export async function rows(proof: AiPlanProof): Promise<void> {
     check('turn two replays the thought step with its summary and signature unchanged, in its place', same(thinkTwo.sent[0]?.body.input, [{ type: 'user_input', content: [{ type: 'text', text: 'Think, then answer.' }] }, { type: 'thought', signature: 'sig-think-one', summary: [{ type: 'text', text: 'Weighing the words.' }] }, { type: 'model_output', content: [{ type: 'text', text: 'Done.' }] }, { type: 'user_input', content: [{ type: 'text', text: 'Once more.' }] }]), j(thinkTwo.sent[0]?.body.input))
     const thinkingOff = await drive([user('No thinking shown, please.')], { thinking: false })
     check('with thinking off, no thought summaries are asked for', thinkingOff.sent[0]?.body.generation_config?.thinking_summaries === undefined, j(thinkingOff.sent[0]?.body.generation_config))
+    const offLevels: Record<string, string> = {}
+    for (const model of ['gemini-4-neon', 'gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-3.5-flash-lite']) offLevels[model] = String((await drive([user('Thinking off.')], { model, thinking: false })).sent[0]?.body.generation_config?.thinking_level)
+    check('with thinking off each model is sent the lowest level it takes, so Flash-Lite, which cannot stop thinking, gets minimal', j(offLevels) === j({ 'gemini-4-neon': 'low', 'gemini-4-hydrogen': 'low', 'gemini-4-carbon': 'low', 'gemini-3.5-flash-lite': 'minimal' }), j(offLevels))
+    const levelsSent: Record<string, Record<string, string>> = {}
+    for (const model of ['gemini-4-neon', 'gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-3.5-flash-lite']) {
+      levelsSent[model] = {}
+      for (const level of ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']) levelsSent[model]![level] = String(buildGeminiInteractionsRequest({ model, messages: [{ role: 'user', content: 'hi' }], extra: { reasoning_effort: level } }, []).generation_config.thinking_level)
+    }
+    check('a level a model does not take is never sent: the request carries the level only where the model takes it', j(levelsSent) === j({
+      'gemini-4-neon': { none: 'undefined', minimal: 'undefined', low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'undefined' },
+      'gemini-4-hydrogen': { none: 'undefined', minimal: 'undefined', low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'undefined' },
+      'gemini-4-carbon': { none: 'undefined', minimal: 'undefined', low: 'low', medium: 'medium', high: 'high', xhigh: 'undefined', max: 'undefined' },
+      'gemini-3.5-flash-lite': { none: 'undefined', minimal: 'minimal', low: 'low', medium: 'medium', high: 'high', xhigh: 'undefined', max: 'undefined' },
+    }), j(levelsSent))
 
     console.log('── (c) a tool call, its result, and the reply after it ──')
     proof.hint('to fix, change how a function_call step becomes a tool call (stopStep in src/models/roads/gemini/geminiInteractionsClient.ts) or how its result goes back (buildGeminiInteractionsRequest in src/models/roads/gemini/geminiInteractionsCodec.ts)')
