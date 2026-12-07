@@ -8,6 +8,7 @@ import { enterRootChat } from '../../../screen/routes/surfaceRoute.js'
 export const AGY_ROW_VALUE = 'agy'
 export const AGY_HELP_LINE = "Mercury starts the agy you installed and shows its work. agy signs you in and keeps the sign-in; its agent, tools and quota are Google's."
 export const AGY_LOOKING_ROW = "Google's agy — looking for it on this computer"
+export const AGY_SESSION_RECEIPT = "Started a session with Google's agy"
 
 export interface AgyRowFacts {
   found: AgyFound | null
@@ -73,10 +74,12 @@ export function agyRowAction(facts: AgyRowFacts | null): AgyRowAction {
   return { kind: 'session' }
 }
 
-export async function startAgySession(): Promise<string | null> {
+export async function runAgyRow(facts: AgyRowFacts | null): Promise<{ ok: boolean; lines: string[] }> {
+  const action = agyRowAction(facts)
+  if (action.kind === 'lines') return { ok: false, lines: action.lines }
   const { bornSession } = await import('../../../daemon/switchboard/bornSession.js')
   const born = await bornSession({ workspaceDir: getCwd(), model: AGY_MODEL })
-  if (!born.ok) return born.reason
+  if (!born.ok) return { ok: false, lines: [born.reason] }
   enterRootChat()
-  return null
+  return { ok: true, lines: [AGY_SESSION_RECEIPT] }
 }
