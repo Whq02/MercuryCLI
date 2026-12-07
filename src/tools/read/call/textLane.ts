@@ -183,7 +183,7 @@ export async function readTextLane(
     },
   }
 
-  if (anchored && range.content.length > 0) {
+  if (anchored && shown.count > 0) {
     resultLineAnchors.add(data)
   }
   if (outlineBody !== null) {

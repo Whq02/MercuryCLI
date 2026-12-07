@@ -110,7 +110,7 @@ export async function readMultiRangeTextLane(
       totalLines,
       ...(input.lossless ? { lossless: true } : {}),
     }
-    if (slice.content === '') {
+    if (slice.content === '' && (totalLines === 0 || shown.count === 0)) {
       if (totalLines > 0 && startLine > totalLines) {
         blocks.push(`<system-reminder>Warning: the file exists but is shorter than the requested offset. Read was requested to start at line ${startLine}, but the file has only ${totalLines} ${totalLines === 1 ? 'line' : 'lines'}.</system-reminder>`)
       } else {
