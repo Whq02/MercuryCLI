@@ -10,11 +10,11 @@ import { checker } from '../engine-durability/harness.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
-export const STAND_IN_SCRIPT = join(import.meta.dir, 'stand-in-agy.mjs')
+const STAND_IN_SCRIPT = join(import.meta.dir, 'stand-in-agy.mjs')
 const SCRATCH_ENV = 'STANDIN_AGY_PROOF_SCRATCH'
 const NODE_ENV = 'STANDIN_AGY_NODE'
 
-export function scratchHomeRun(prefix: string): { scratch: string; home: string; node: string } {
+function scratchHomeRun(prefix: string): { scratch: string; home: string; node: string } {
   const pinned = process.env[SCRATCH_ENV]
   if (pinned !== undefined && process.env.HOME === join(pinned, 'home')) {
     return { scratch: pinned, home: join(pinned, 'home'), node: process.env[NODE_ENV] ?? nodeBinPath() }
@@ -117,7 +117,7 @@ export const metaOf = (entries: StandInEntry[], event: string): StandInEntry[] =
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '[::1]', 'localhost'])
 
-export function installTripwire(): { trips: string[] } {
+function installTripwire(): { trips: string[] } {
   const trips: string[] = []
   const originalConnect = net.Socket.prototype.connect
   net.Socket.prototype.connect = function (this: net.Socket, ...args: unknown[]) {
@@ -153,7 +153,7 @@ export function installTripwire(): { trips: string[] } {
   return { trips }
 }
 
-export function installFolderSpy(folder: string): { touched: string[] } {
+function installFolderSpy(folder: string): { touched: string[] } {
   const touched: string[] = []
   const root = resolve(folder)
   const watch = (value: unknown): void => {

@@ -2,7 +2,7 @@ import { API_ERROR_MESSAGE_PREFIX } from '../../../engine/requests/apiErrorRows.
 import { providerWaitWords } from '../../../engine/requests/recoveryBudget.js'
 import { geminiAiPlanModelList } from './geminiAiPlanModels.js'
 
-export type GeminiAiPlanRefusalCase =
+type GeminiAiPlanRefusalCase =
   | 'daily-limit'
   | 'limited'
   | 'no-plan'

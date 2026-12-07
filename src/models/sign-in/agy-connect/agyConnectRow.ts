@@ -8,15 +8,15 @@ import { enterRootChat } from '../../../screen/routes/surfaceRoute.js'
 
 export const AGY_ROW_VALUE = 'agy'
 export const AGY_HELP_LINE = "Mercury starts the agy you installed and shows its work. agy signs you in and keeps the sign-in; its agent, tools and quota are Google's."
-export const AGY_LOOKING_ROW = "Google's agy — looking for it on this computer"
-export const AGY_SESSION_RECEIPT = "Started a session with Google's agy"
+const AGY_LOOKING_ROW = "Google's agy — looking for it on this computer"
+const AGY_SESSION_RECEIPT = "Started a session with Google's agy"
 
-export interface AgyRowFacts {
+interface AgyRowFacts {
   found: AgyFound | null
   suspension: AgyFailure | null
 }
 
-export type AgyRowAction = { kind: 'lines'; lines: string[] } | { kind: 'session' }
+type AgyRowAction = { kind: 'lines'; lines: string[] } | { kind: 'session' }
 
 let found: { read: AgyFound | null } | null = null
 let reading: Promise<AgyRowFacts | null> | null = null

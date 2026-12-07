@@ -9,9 +9,9 @@ import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
 import type { ModelOption } from './modelOptions.js'
 
 export const AGY_MODEL = 'agy'
-export const AGY_MODEL_GROUP = "Google's agy"
+const AGY_MODEL_GROUP = "Google's agy"
 
-export interface AgyOffer {
+interface AgyOffer {
   version: string
   models: AgyChoice[]
 }
