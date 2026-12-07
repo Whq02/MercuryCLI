@@ -153,6 +153,7 @@ const REPO_PATHS_NOT_IN_TREE = new Map<string, string>([
   ['src/foo/bar.js', 'an example import specifier'],
   ['vendor/bash/archive/msys2', 'fetched by scripts/vendor/fetch-bash-win.ts'],
   ['vendor/bash/win-x64', 'laid out by scripts/vendor/fetch-bash-win.ts'],
+  ['vendor/bash', 'built by scripts/vendor/build-bash.ts'],
   ['vendor/platform-packages', 'filled by build.ts from the bun.lock pins'],
   ['vendor/model', 'fetched by setup'],
   ['vendor/node/bin/node', 'fetched by setup'],
