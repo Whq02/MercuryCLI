@@ -285,7 +285,7 @@ export async function fetchLlamaRelease(asset: LlamaReleaseAsset, io: LlamaFetch
       if (file.name.endsWith('.zip')) {
         const { unzipFile } = await import('../../../platform/archive/zip.js')
         placed ??= 0
-        for (const [name, data] of Object.entries(await unzipFile(readFileSync(archive)))) {
+        for (const [name, data] of Object.entries(await unzipFile(readFileSync(archive), { maxEntryBytes: 2048 * MIB, maxTotalBytes: 4096 * MIB }))) {
           if (name.endsWith('/') || basename(name) === '') continue
           writeFileSync(join(bin, basename(name)), data)
           placed += 1

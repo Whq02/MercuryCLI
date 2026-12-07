@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import '../lib/hermetic.ts'
 import { spawn, spawnSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { createServer as createNetServer } from 'node:net'
@@ -559,6 +559,21 @@ section('install: the pinned archive fetched, its size and sha256 verified befor
   const escapeAsset = fileOf(asset.name, asset.url, escaping)
   const escaped = await serverLlama.installLlamaServer({ platform: 'win32', arch: 'x64', home: fakeWorld('engine-install-escape').home, fetchImpl: (async () => new Response(escaping)) as typeof fetch, asset: escapeAsset, startCheck: async () => ({ code: 0 }) }).then(() => undefined, error => error as Error)
   check('a zip entry that escapes its folder is refused by the hardened reader', escaped instanceof Error && /unsafe path|traversal/i.test(escaped.message), String(escaped))
+  const declaredAs = (bytes: Buffer, name: string, size: number): Buffer => {
+    const out = Buffer.from(bytes)
+    const central = Buffer.from('PK\x01\x02', 'latin1')
+    for (let at = out.lastIndexOf(central); at >= 0; at = out.lastIndexOf(central, at - 1)) {
+      if (out.toString('utf8', at + 46, at + 46 + out.readUInt16LE(at + 28)) === name) {
+        out.writeUInt32LE(size, at + 24)
+        return out
+      }
+    }
+    throw new Error(`the fixture zip holds no ${name}`)
+  }
+  const cudaSized = declaredAs(Buffer.from(zipSync({ 'llama-server.exe': new Uint8Array(exe), 'pad.bin': new Uint8Array(randomBytes(16 * 1024 * 1024)), 'ggml-cuda.dll': new Uint8Array(Buffer.from('cuda')) }, { level: 0 })), 'ggml-cuda.dll', 600 * 1024 * 1024)
+  const cudaSizedAsset = fileOf(asset.name, asset.url, cudaSized)
+  const largeEntry = await serverLlama.installLlamaServer({ platform: 'win32', arch: 'x64', home: fakeWorld('engine-install-large-entry').home, fetchImpl: (async () => new Response(cudaSized)) as typeof fetch, asset: cudaSizedAsset, startCheck: async () => ({ code: 0 }), exists: path => existsSync(path) }).then(installed => installed.binary, error => error as Error)
+  check('a pinned archive with an entry over 512 MiB is unpacked, as the Windows CUDA release must be (its ggml-cuda.dll is 772 MiB): the 512 MiB cap is for archives nobody pinned', typeof largeEntry === 'string', String(largeEntry))
   const dll = await serverLlama.installLlamaServer({ platform: 'win32', arch: 'x64', home: fakeWorld('engine-install-dll').home, fetchImpl, asset, startCheck: async () => ({ code: 3221225781 }), exists: path => existsSync(path) }).then(() => undefined, error => error as Error)
   check('llama-server.exe dying with STATUS_DLL_NOT_FOUND after the unpack names the Visual C++ runtime as the fix', dll instanceof serverLlama.LlamaInstallError && dll.message === VC_RUNTIME_WORDS, String(dll))
   const tarballOf = (root: string, top: string, files: Record<string, string>): Buffer => {

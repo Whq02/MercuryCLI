@@ -3,8 +3,6 @@ import { logForDebugging } from '../logs/debugLog.js'
 import { containsPathTraversal } from '../files/path.js'
 
 const MAX_FILES = 100_000
-const MAX_ENTRY_BYTES = 512 * 1024 * 1024
-const MAX_TOTAL_BYTES = 1024 * 1024 * 1024
 const MAX_COMPRESSION_RATIO = 50
 const MIB = 1024 * 1024
 
@@ -13,13 +11,18 @@ const CENTRAL_DIR_SIGNATURE = 0x02014b50
 const EOCD_MIN_LEN = 22
 const MAX_ZIP_COMMENT_LEN = 65_535
 
+export interface ZipLimits {
+  maxEntryBytes: number
+  maxTotalBytes: number
+}
+
 type ZipRun = {
   count: number
   sum: number
   readonly archiveBytes: number
 }
 
-function entryFailure(run: ZipRun, name: string, size: number): string | undefined {
+function entryFailure(run: ZipRun, name: string, size: number, limits: ZipLimits): string | undefined {
   run.count += 1
   let reason: string | undefined
   if (run.count > MAX_FILES) {
@@ -28,12 +31,12 @@ function entryFailure(run: ZipRun, name: string, size: number): string | undefin
   if (containsPathTraversal(name) || isAbsolute(normalize(name))) {
     reason = `Zip entry has an unsafe path: ${name} (path traversal and absolute paths are not allowed)`
   }
-  if (size > MAX_ENTRY_BYTES) {
-    reason = `Zip entry ${name} is too large (${Math.round(size / MIB)}MB > 512MB)`
+  if (size > limits.maxEntryBytes) {
+    reason = `Zip entry ${name} is too large (${Math.round(size / MIB)}MB > ${Math.round(limits.maxEntryBytes / MIB)}MB)`
   }
   run.sum += size
-  if (run.sum > MAX_TOTAL_BYTES) {
-    reason = `Zip uncompressed total is too large (${Math.round(run.sum / MIB)}MB > 1024MB)`
+  if (run.sum > limits.maxTotalBytes) {
+    reason = `Zip uncompressed total is too large (${Math.round(run.sum / MIB)}MB > ${Math.round(limits.maxTotalBytes / MIB)}MB)`
   }
   if (run.archiveBytes > 0 && run.sum / run.archiveBytes > MAX_COMPRESSION_RATIO) {
     reason = `Zip compression ratio is suspicious (${(run.sum / run.archiveBytes).toFixed(1)}:1 > ${MAX_COMPRESSION_RATIO}:1); this may be a zip bomb`
@@ -41,12 +44,12 @@ function entryFailure(run: ZipRun, name: string, size: number): string | undefin
   return reason
 }
 
-export async function unzipFile(zipData: Buffer): Promise<Record<string, Uint8Array>> {
+export async function unzipFile(zipData: Buffer, limits: ZipLimits = { maxEntryBytes: 512 * MIB, maxTotalBytes: 1024 * MIB }): Promise<Record<string, Uint8Array>> {
   const { unzipSync } = await import('fflate')
   const run: ZipRun = { count: 0, sum: 0, archiveBytes: zipData.byteLength }
   const unzipped = unzipSync(zipData, {
     filter(file) {
-      const reason = entryFailure(run, file.name, file.originalSize)
+      const reason = entryFailure(run, file.name, file.originalSize, limits)
       if (reason !== undefined) throw new Error(reason)
       return true
     },
