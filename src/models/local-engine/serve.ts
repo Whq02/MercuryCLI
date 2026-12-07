@@ -199,7 +199,7 @@ export async function defaultFreeMemory(platform: NodeJS.Platform): Promise<numb
   return counts.reduce((sum, value) => sum + value, 0) * page
 }
 
-export function memoryOffers(records: readonly { name: string }[], ollamaRunning: boolean): string[] {
+function memoryOffers(records: readonly { name: string }[], ollamaRunning: boolean): string[] {
   const offers: string[] = []
   if (ollamaRunning) offers.push('ollama stop frees its model')
   if (records.some(record => record.name === 'local-gguf')) offers.push("s on Mercury's own llama.cpp server stops it")

@@ -66,8 +66,8 @@ const GEMINI_OAUTH_SCOPE =
   'https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/generative-language.retriever'
 const GEMINI_REDIRECT_PORT = 1457
 const GEMINI_REDIRECT_URI = `http://127.0.0.1:${GEMINI_REDIRECT_PORT}/oauth2/callback`
-export const GEMINI_PLAN_REDIRECT_PORT = 51121
-export const GEMINI_PLAN_REDIRECT_PATH = '/oauth-callback'
+const GEMINI_PLAN_REDIRECT_PORT = 51121
+const GEMINI_PLAN_REDIRECT_PATH = '/oauth-callback'
 export const GEMINI_PLAN_REDIRECT_URI = `http://127.0.0.1:${GEMINI_PLAN_REDIRECT_PORT}${GEMINI_PLAN_REDIRECT_PATH}`
 const GOOGLE_USERINFO_BASE = 'https://www.googleapis.com'
 
@@ -94,19 +94,19 @@ function googleUserinfoBase(env: NodeJS.ProcessEnv = hostEnv()): string {
 const GEMINI_AUTH_VERSION = 1
 const AUTH_FILE_NAME = '.gemini-auth.json'
 
-export interface GeminiStoredTokens {
+interface GeminiStoredTokens {
   accessToken: string
   refreshToken: string
   accessTokenExpiresAtMs?: number
   scope?: string
 }
 
-export interface GeminiOauthClientConfig {
+interface GeminiOauthClientConfig {
   clientId: string
   clientSecret?: string
 }
 
-export interface GeminiPlanStored {
+interface GeminiPlanStored {
   tokens: GeminiStoredTokens
   projectId: string
   email?: string
@@ -115,7 +115,7 @@ export interface GeminiPlanStored {
   lastRefreshMs?: number
 }
 
-export interface GeminiAiPlanStored {
+interface GeminiAiPlanStored {
   tokens: GeminiStoredTokens
   subject: string
   email?: string
@@ -250,7 +250,7 @@ export function writeGeminiOauthClientConfig(config: GeminiOauthClientConfig | n
 }
 
 
-export type GeminiKeySource = 'env-google' | 'env-gemini' | 'stored'
+type GeminiKeySource = 'env-google' | 'env-gemini' | 'stored'
 
 export interface GeminiAccountRef {
   provider: 'gemini'
@@ -259,7 +259,7 @@ export interface GeminiAccountRef {
   keySource?: GeminiKeySource
 }
 
-export interface GeminiPlanFacts {
+interface GeminiPlanFacts {
   email?: string
   tier?: GeminiPlanTierFacts
   tierReadAtMs?: number
@@ -295,7 +295,7 @@ export function geminiExpiredSignIns(env: NodeJS.ProcessEnv = hostEnv()): { plan
   }
 }
 
-export interface GeminiAiPlanFacts {
+interface GeminiAiPlanFacts {
   subject: string
   email?: string
 }
@@ -690,7 +690,7 @@ export function disconnectGeminiOauth(): void {
 }
 
 
-export interface GeminiRequestAuth {
+interface GeminiRequestAuth {
   account: GeminiAccountRef
   baseUrl: string
   headers: Record<string, string>
@@ -846,7 +846,7 @@ function geminiRefusalAnswer(code: string): SignInRefusalAnswer {
   return { nextStep: { beforeCommand: 'Fix the OAuth client in Google Cloud Console, then run', command: '/logins', afterCommand: 'in Mercury.' } }
 }
 
-export interface GeminiConnectOptions {
+interface GeminiConnectOptions {
   fetchImpl?: typeof fetch
   env?: NodeJS.ProcessEnv
   skipBrowserOpen?: boolean
@@ -1085,7 +1085,7 @@ export function beginGeminiBrowserConnect(opts?: GeminiConnectOptions): GeminiCo
   )
 }
 
-export const GEMINI_PLAN_NO_REFRESH_TOKEN_WORDS =
+const GEMINI_PLAN_NO_REFRESH_TOKEN_WORDS =
   'Google returned no refresh token for the plan sign-in — sign in again and let the consent screen complete'
 
 function buildGeminiPlanAuthorizeUrl(env: NodeJS.ProcessEnv, challenge: string, state: string): string {
@@ -1264,7 +1264,7 @@ export function beginGeminiAiPlanBrowserConnect(opts?: GeminiConnectOptions): Ge
   )
 }
 
-export async function rereadGeminiPlanTier(opts?: { fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; now?: () => number }): Promise<GeminiPlanFacts | undefined> {
+async function rereadGeminiPlanTier(opts?: { fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; now?: () => number }): Promise<GeminiPlanFacts | undefined> {
   const env = opts?.env ?? hostEnv()
   const tokens = await currentGeminiPlanTokens({ ...(opts?.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}), env })
   const before = planOf(readAuthFile())

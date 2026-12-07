@@ -26,45 +26,45 @@ export const ANTIGRAVITY_CLIENT_CONTRACT_VERSION = '2.38.0'
 export const ANTIGRAVITY_CLIENT_CONTRACT_CHANGELIST = '1035709027'
 export const ANTIGRAVITY_CLIENT_CONTRACT_AS_OF = '2026-12-06'
 export const ANTIGRAVITY_CLIENT_OS = 'darwin'
-export const ANTIGRAVITY_CLIENT_ARCH = 'arm64'
+const ANTIGRAVITY_CLIENT_ARCH = 'arm64'
 export const ANTIGRAVITY_MANIFEST_DEFAULT_BASE = 'https://antigravity-hub-auto-updater-974169037036.us-central1.run.app'
-export const ANTIGRAVITY_MANIFEST_PATH = '/manifest/latest-arm64-mac.yml'
+const ANTIGRAVITY_MANIFEST_PATH = '/manifest/latest-arm64-mac.yml'
 export const ANTIGRAVITY_CLIENT_CONTRACT_FILE = '.antigravity-client-contract.json'
 export const ANTIGRAVITY_MANIFEST_DEADLINE_MS = 5_000
-export const ANTIGRAVITY_CLIENT_PEEK_EVERY_MS = 24 * 60 * 60 * 1000
+const ANTIGRAVITY_CLIENT_PEEK_EVERY_MS = 24 * 60 * 60 * 1000
 
 const RECORD_MAX_BYTES = 8_192
 const ANSWER_MAX_BYTES = 64 * 1024
 const VERSION_SHAPE = /^(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})$/
 const VERSION_LINE = /^\s*version\s*:\s*(?:"([^"]*)"|'([^']*)'|([^\s#]+))\s*(?:#.*)?$/
 
-export interface LearnedAntigravityClient {
+interface LearnedAntigravityClient {
   version: string
   learnedAtMs: number
   from: string
 }
 
-export type AntigravityClientPresented = { version: string; changelist: string; source: 'constant' | 'learned'; asOf: string }
+type AntigravityClientPresented = { version: string; changelist: string; source: 'constant' | 'learned'; asOf: string }
 
-export interface AntigravityClientRecord {
+interface AntigravityClientRecord {
   learned?: LearnedAntigravityClient
   lastPeekAtMs?: number
   lastFailure?: { atMs: number; words: string }
 }
 
-export type AntigravityManifestAnswer = { ok: true; version: string; from: string } | { ok: false; words: string }
+type AntigravityManifestAnswer = { ok: true; version: string; from: string } | { ok: false; words: string }
 
-export type AntigravityClientPeek =
+type AntigravityClientPeek =
   | { kind: 'read'; answer: AntigravityManifestAnswer; learned: boolean }
   | { kind: 'skipped'; why: 'traffic-off' | 'today' | 'in-flight' | 'proof-shape' }
 
-export interface AntigravityClientIo {
+interface AntigravityClientIo {
   env?: NodeJS.ProcessEnv
   fetchImpl?: typeof fetch
   now?: () => number
 }
 
-export function antigravityIsoDay(ms: number): string {
+function antigravityIsoDay(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10)
 }
 
@@ -88,7 +88,7 @@ function decodeLearned(value: unknown): LearnedAntigravityClient | undefined {
   return { version: row.version, learnedAtMs: row.learnedAtMs, from }
 }
 
-export function decodeAntigravityClientRecord(value: unknown): AntigravityClientRecord {
+function decodeAntigravityClientRecord(value: unknown): AntigravityClientRecord {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return {}
   const raw = value as Record<string, unknown>
   const record: AntigravityClientRecord = {}
@@ -139,7 +139,7 @@ function writeAntigravityClientRecord(next: AntigravityClientRecord): void {
   durableAtomicPublishSync(antigravityClientContractPath(), JSON.stringify({ ...next, version: 1 }) + '\n', { mode: 0o600 })
 }
 
-export function learnedAntigravityClient(): LearnedAntigravityClient | null {
+function learnedAntigravityClient(): LearnedAntigravityClient | null {
   return readAntigravityClientRecord().learned ?? null
 }
 
@@ -155,7 +155,7 @@ export function antigravityUserAgent(presented: AntigravityClientPresented = pre
   return `antigravity/hub/${presented.version} (aidev_client; os_type=${ANTIGRAVITY_CLIENT_OS}; arch=${ANTIGRAVITY_CLIENT_ARCH}; cl=${presented.changelist})`
 }
 
-export function antigravityManifestBase(env: NodeJS.ProcessEnv = hostEnv()): string {
+function antigravityManifestBase(env: NodeJS.ProcessEnv = hostEnv()): string {
   const pinned = (env === hostEnv() ? flagEnv('MERCURY_ANTIGRAVITY_MANIFEST_BASE') : flagEnv('MERCURY_ANTIGRAVITY_MANIFEST_BASE', env))?.trim()
   return pinned && /^https?:\/\//i.test(pinned) ? pinned.replace(/\/+$/, '') : ANTIGRAVITY_MANIFEST_DEFAULT_BASE
 }

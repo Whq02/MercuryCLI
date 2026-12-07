@@ -10,7 +10,7 @@ import {
 import { sanitizeExternalCardText, type ExternalPermissionOption } from '../../permissions/cards/externalSeatAsk.js'
 import type { ToolPermissionContext } from '../../tools/kit/tool.js'
 
-export interface AgyPermissionAsk {
+interface AgyPermissionAsk {
   toolCallId: string
   title: string
   toolKind?: string
@@ -20,7 +20,7 @@ export interface AgyPermissionAsk {
   choose: (optionId: string) => RequestPermissionResponse
 }
 
-export type AgyPermissionVerdict = { answer: RequestPermissionResponse } | { ask: AgyPermissionAsk }
+type AgyPermissionVerdict = { answer: RequestPermissionResponse } | { ask: AgyPermissionAsk }
 
 export const AGY_ASK_CANCELLED: RequestPermissionResponse = { outcome: { outcome: 'cancelled' } }
 

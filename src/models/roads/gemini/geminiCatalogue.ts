@@ -31,7 +31,7 @@ const CATALOGUE_FETCH_TIMEOUT_MS = 15_000
 export type { GeminiSourceKind }
 
 
-export interface GeminiLiveModel {
+interface GeminiLiveModel {
   id: string
   displayName?: string
   description?: string
@@ -45,22 +45,22 @@ export interface GeminiLiveModel {
   quota?: { remainingFraction?: number; resetTime?: string }
 }
 
-export const GEMINI_PLAN_DISABLED_SUFFIX = '-disabled'
-export const ANTIGRAVITY_PLAN_TABLE = 'antigravity.google/docs/models'
+const GEMINI_PLAN_DISABLED_SUFFIX = '-disabled'
+const ANTIGRAVITY_PLAN_TABLE = 'antigravity.google/docs/models'
 
-export function geminiPlanTierInView(): string {
+function geminiPlanTierInView(): string {
   const tier = geminiPlanFacts()?.tier
   const words = geminiPlanTierWords(tier)
   return words === 'free' ? 'the free plan' : words
 }
 
-export function geminiPlanDisabledWords(model: Pick<GeminiLiveModel, 'id' | 'displayName'>, tier: string = geminiPlanTierInView()): string {
+function geminiPlanDisabledWords(model: Pick<GeminiLiveModel, 'id' | 'displayName'>, tier: string = geminiPlanTierInView()): string {
   return `withheld from ${tier} today — Google's roster names it ${model.id}${model.displayName ? ` (${model.displayName})` : ''} and answers 404 to the id; ${ANTIGRAVITY_PLAN_TABLE} says which plans include it; not offered as runnable`
 }
 
-export const GEMINI_PLAN_ROSTER_PREFIX = 'google/'
+const GEMINI_PLAN_ROSTER_PREFIX = 'google/'
 
-export function geminiPlanRosterId(rosterId: string): string {
+function geminiPlanRosterId(rosterId: string): string {
   return declaredRouteOf(rosterId) === 'gemini' ? rosterId : `${GEMINI_PLAN_ROSTER_PREFIX}${rosterId}`
 }
 
@@ -123,11 +123,11 @@ function googleErrorWords(body: string): string | undefined {
   }
 }
 
-export function geminiCredentialRefused(status: number, body: string): boolean {
+function geminiCredentialRefused(status: number, body: string): boolean {
   return status === 401 || status === 403 || (status === 400 && GOOGLE_KEY_REFUSAL.test(body))
 }
 
-export class GeminiCatalogueHttpError extends Error {
+class GeminiCatalogueHttpError extends Error {
   readonly status: number
   readonly body: string
   readonly refused: boolean
@@ -395,7 +395,7 @@ export function geminiEffortVocabularyFor(
 }
 
 
-export type GeminiDisabledWhy =
+type GeminiDisabledWhy =
   | 'no-account'
   | 'auth-invalid'
   | 'catalogue-pending'
@@ -403,7 +403,7 @@ export type GeminiDisabledWhy =
   | 'no-generate-models'
   | 'traffic-off'
 
-export type GeminiAvailability =
+type GeminiAvailability =
   | { state: 'disabled'; why: GeminiDisabledWhy; reason: string }
   | {
       state: 'ready'
@@ -439,7 +439,7 @@ export function newestGeminiGenerationFirst<T>(rows: readonly T[], idOf: (row: T
   })
 }
 
-export function geminiDisabledRosterModels(snapshot: GeminiCatalogueSnapshot | null): GeminiLiveModel[] {
+function geminiDisabledRosterModels(snapshot: GeminiCatalogueSnapshot | null): GeminiLiveModel[] {
   if (!snapshot) return []
   return snapshot.models.filter(m => m.disabled === true && m.supportedGenerationMethods?.includes('generateContent'))
 }
@@ -459,7 +459,7 @@ export function geminiPlanRosterKin(model: string, env: NodeJS.ProcessEnv = host
   }
 }
 
-export type GeminiEffortSuffix = 'low' | 'medium' | 'high' | 'xhigh'
+type GeminiEffortSuffix = 'low' | 'medium' | 'high' | 'xhigh'
 
 export function geminiPlanEffortSuffix(effort: string | undefined): GeminiEffortSuffix {
   switch ((effort ?? '').trim().toLowerCase()) {

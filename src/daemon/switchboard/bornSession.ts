@@ -10,11 +10,11 @@ import { getInitialEffortSetting } from '../../models/effort/effort.js'
 import type { SessionKitV1 } from '../session-seat/sessionKit.js'
 import type { BootBirthFacts } from './bootBirthFacts.js'
 
-export type BirthOutcome =
+type BirthOutcome =
   | { ok: true; sessionId: string; title: string }
   | { ok: false; reason: string; modelRefused?: true }
 
-export interface BirthRequest {
+interface BirthRequest {
   workspaceDir: string
   model?: string | null
   title?: string | null
@@ -22,7 +22,7 @@ export interface BirthRequest {
   vacatingSessionId?: string
 }
 
-export const DAEMON_DID_NOT_START =
+const DAEMON_DID_NOT_START =
   'the daemon that hosts sessions did not become ready — ↵ retries; if it keeps waiting, `mercury daemon stop` clears a daemon that holds the pipe but never answers'
 
 export function bornSession(req: BirthRequest): Promise<BirthOutcome> {
@@ -30,7 +30,7 @@ export function bornSession(req: BirthRequest): Promise<BirthOutcome> {
 }
 
 export const SEAT_WAIT_MS = 20_000
-export const SEAT_LEVERS = 'stop or park a session in the Session Manager, or /seats N raises the ceiling'
+const SEAT_LEVERS = 'stop or park a session in the Session Manager, or /seats N raises the ceiling'
 
 function seatReasonParts(reply: Record<string, unknown>): { head: string; tail: string } {
   const reason = String(reply.error ?? 'every seat is taken')
@@ -38,7 +38,7 @@ function seatReasonParts(reply: Record<string, unknown>): { head: string; tail: 
   return cut < 0 ? { head: reason, tail: '' } : { head: reason.slice(0, cut), tail: reason.slice(cut + 3) }
 }
 
-export function seatRefusalWords(reply: Record<string, unknown>): string {
+function seatRefusalWords(reply: Record<string, unknown>): string {
   const { head, tail } = seatReasonParts(reply)
   return `${SEAT_LEVERS} — ${head}${tail === '' ? '' : ` — ${tail}`} · ↵ waits for a seat again`
 }

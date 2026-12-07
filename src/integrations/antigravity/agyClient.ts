@@ -52,7 +52,7 @@ export interface AgySessionOpened {
   config: AgyConfig
 }
 
-export interface AgyTurnEnd {
+interface AgyTurnEnd {
   stopReason: StopReason | null
   failure: AgyFailure | null
 }
@@ -83,7 +83,7 @@ export interface AgyClient {
   close(): Promise<void>
 }
 
-export function agyArgs(mcpServers: readonly McpServer[]): string[] {
+function agyArgs(mcpServers: readonly McpServer[]): string[] {
   return mcpServers.some(server => 'type' in server && server.type === 'http') ? ['acp', '--process-per-session'] : ['acp']
 }
 
@@ -104,7 +104,7 @@ function choicesOf(option: SessionConfigOption | undefined): { choices: AgyChoic
   return { choices, current: option.currentValue }
 }
 
-export function agyConfigOf(options: readonly SessionConfigOption[] | null | undefined): AgyConfig {
+function agyConfigOf(options: readonly SessionConfigOption[] | null | undefined): AgyConfig {
   const model = choicesOf(options?.find(o => o.id === 'model'))
   const thought = choicesOf(options?.find(o => o.id === 'thought_level'))
   return {

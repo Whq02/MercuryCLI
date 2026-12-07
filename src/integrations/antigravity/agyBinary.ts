@@ -13,7 +13,7 @@ export interface AgyFound {
   version: string
 }
 
-export interface AgyLookupWorld {
+interface AgyLookupWorld {
   platform: NodeJS.Platform
   path: string
   home: string
@@ -38,7 +38,7 @@ export function agyCandidates(): string[] {
   return agyLookupCandidates({ ...agyLaunchRoots, platform: process.platform })
 }
 
-export async function readAgyVersion(path: string, signal?: AbortSignal): Promise<string | null> {
+async function readAgyVersion(path: string, signal?: AbortSignal): Promise<string | null> {
   if (signal?.aborted) throw abortedError(signal)
   const run = await execFileNoThrowWithCwd(path, ['--version'], { timeout: VERSION_TIMEOUT_MS, abortSignal: signal })
   if (signal?.aborted) throw abortedError(signal)

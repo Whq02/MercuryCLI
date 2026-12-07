@@ -24,9 +24,9 @@ const LIMIT_WORDS = 'Mercury stopped this call at agy’s three-minute limit for
 const TURN_ENDED_WORDS = 'The Mercury turn ended, so the call was stopped.'
 const CLOSED_WORDS = 'The Mercury session closed, so the call was stopped.'
 
-export type AgyBridgeEntry = McpServerHttp & { type: 'http' }
+type AgyBridgeEntry = McpServerHttp & { type: 'http' }
 
-export type AgyBridgeTurn = { toolUseContext: ToolUseContext; canUseTool: CanUseToolFn }
+type AgyBridgeTurn = { toolUseContext: ToolUseContext; canUseTool: CanUseToolFn }
 
 export type AgyBridge = {
   entry: AgyBridgeEntry

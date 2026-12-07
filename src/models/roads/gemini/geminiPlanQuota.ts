@@ -68,7 +68,7 @@ export function geminiPlanSessionWindows(
   return [...unreported, ...[...(view.active !== undefined ? [view.active] : []), ...view.used].flatMap(figure => geminiPlanQuotaMeter(figure)?.window ?? [])]
 }
 
-export function geminiSessionModelUsage(): Readonly<Record<string, { lastUsedAtMs?: number }>> {
+function geminiSessionModelUsage(): Readonly<Record<string, { lastUsedAtMs?: number }>> {
   const rows = getFocusedSessionConnector().usage().modelSpend
   if (rows === undefined) return getModelUsage()
   const usage: Record<string, { lastUsedAtMs?: number }> = {}

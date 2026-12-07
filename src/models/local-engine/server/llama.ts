@@ -126,7 +126,7 @@ function parseLlamaServerVersion(text: string | undefined): LlamaServerVersion {
   return { ...(version !== undefined ? { version } : {}), ...(build !== undefined ? { build } : {}), ...(commit !== undefined ? { commit } : {}) }
 }
 
-export function readLlamaServerVersion(binary: string, env: NodeJS.ProcessEnv = hostEnv()): Promise<LlamaServerVersion> {
+function readLlamaServerVersion(binary: string, env: NodeJS.ProcessEnv = hostEnv()): Promise<LlamaServerVersion> {
   return new Promise(resolve => {
     try {
       execFile(binary, ['--version'], { encoding: 'utf8', timeout: 15_000, maxBuffer: 1 << 20, windowsHide: true, env }, (_error, stdout, stderr) => resolve(parseLlamaServerVersion(`${String(stdout)}\n${String(stderr)}`)))

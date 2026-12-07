@@ -27,7 +27,7 @@ export function engineCommand(entry: string): { command: string; args: string[] 
 
 export const ENGINE_COMMAND_WORDS = `mercury ${ENGINE_FLAG}`
 
-export function keptEngineVerdicts(io: Pick<EngineIo, 'env' | 'home'>, llama: Pick<EngineLlamaFacts, 'gpu' | 'build' | 'binary' | 'commit'>): EngineVerdicts | undefined {
+function keptEngineVerdicts(io: Pick<EngineIo, 'env' | 'home'>, llama: Pick<EngineLlamaFacts, 'gpu' | 'build' | 'binary' | 'commit'>): EngineVerdicts | undefined {
   if (llama.binary === undefined || llama.gpu === undefined) return undefined
   const kept = engineVerdicts({ root: hfCacheRoot(io.env ?? hostEnv(), io.home), configHome: getMercuryHome(), llama: { binary: llama.binary, ...(llama.build !== undefined ? { build: llama.build } : {}), ...(llama.commit !== undefined ? { commit: llama.commit } : {}) }, deviceBytes: llama.gpu.usableBytes })
   return (point, window, name = point.shortName) => seat => kept.said(point, { name, window, promptCacheGib: point.promptCacheGib }, seat)

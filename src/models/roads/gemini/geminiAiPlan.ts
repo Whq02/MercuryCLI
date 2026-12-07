@@ -17,7 +17,7 @@ const GEMINI_AI_PLAN_ADDRESSES = {
   api: { official: 'https://generativelanguage.googleapis.com/v1beta', setting: 'MERCURY_GEMINI_API_BASE' },
 } as const
 
-export type GeminiAiPlanAddressKind = keyof typeof GEMINI_AI_PLAN_ADDRESSES
+type GeminiAiPlanAddressKind = keyof typeof GEMINI_AI_PLAN_ADDRESSES
 
 function canonicalLoopback(configured: string): boolean {
   const url = URL.parse(configured)
@@ -47,7 +47,7 @@ const TOKEN_DEADLINE_MS = 30_000
 export const GEMINI_AI_PLAN_REFRESH_DEADLINE_MS = 3 * TOKEN_DEADLINE_MS
 const ENDING_CODES: ReadonlySet<string> = new Set(['invalid_grant', 'unauthorized_client'])
 
-export interface GeminiAiPlanClient {
+interface GeminiAiPlanClient {
   clientId: string
   clientSecret?: string
   source: 'mercury' | 'env'
@@ -74,7 +74,7 @@ export class GeminiAiPlanTokenError extends Error {
   }
 }
 
-export interface GeminiAiPlanTokens {
+interface GeminiAiPlanTokens {
   accessToken: string
   expiresAtMs: number
   refreshToken?: string
@@ -82,7 +82,7 @@ export interface GeminiAiPlanTokens {
   idToken?: string
 }
 
-export interface TokenRoad {
+interface TokenRoad {
   tokenUrl: string
   fetchImpl: typeof fetch
   client: Omit<GeminiAiPlanClient, 'source'>
@@ -114,7 +114,7 @@ function tokensOf(body: Record<string, unknown>, nowMs: number): GeminiAiPlanTok
   return { accessToken, expiresAtMs: nowMs + expiresIn * 1000, ...(refreshToken ? { refreshToken } : {}), ...(scope ? { scope } : {}), ...(idToken ? { idToken } : {}) }
 }
 
-export async function postGeminiAiPlanToken(road: TokenRoad, form: Record<string, string>, proof: { jti: string; nonce?: string; iatS?: number }): Promise<TokenAnswer> {
+async function postGeminiAiPlanToken(road: TokenRoad, form: Record<string, string>, proof: { jti: string; nonce?: string; iatS?: number }): Promise<TokenAnswer> {
   const iat = proof.iatS ?? Math.floor(road.now() / 1000)
   const dpop = await signGeminiAiPlanDpopProof(road.key, { url: road.tokenUrl, jti: proof.jti, iat, ...(proof.nonce ? { nonce: proof.nonce } : {}) })
   const body = new URLSearchParams({ ...form, client_id: road.client.clientId, ...(road.client.clientSecret ? { client_secret: road.client.clientSecret } : {}) })
@@ -153,7 +153,7 @@ export async function postGeminiAiPlanToken(road: TokenRoad, form: Record<string
   }
 }
 
-export function geminiAiPlanGoogleSaid(answer: Pick<TokenAnswer, 'status' | 'code' | 'description'>): string {
+function geminiAiPlanGoogleSaid(answer: Pick<TokenAnswer, 'status' | 'code' | 'description'>): string {
   return answer.description ?? answer.code ?? `HTTP ${answer.status}`
 }
 

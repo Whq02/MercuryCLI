@@ -9,7 +9,7 @@ import { lock } from '../../platform/storage/lockfile.js'
 import { publishAtomicSync, STORE_LOCK_OPTIONS } from '../../platform/substrate/fileStore.js'
 import { selfWrittenFlagEnv } from '../../platform/substrate/flagRegistry.js'
 
-export type AgyFailureKind = 'suspended' | 'forbidden' | 'quota' | 'not-signed-in' | 'agy-error'
+type AgyFailureKind = 'suspended' | 'forbidden' | 'quota' | 'not-signed-in' | 'agy-error'
 
 export interface AgyFailure {
   kind: AgyFailureKind
