@@ -940,11 +940,12 @@ Three wire families serve the providers:
   base-URL proxy.
 - **Native wires**: Z.AI, OpenAI through its Responses API (a shape a Grok
   subscription sign-in, OpenRouter's Responses models, OpenCode Zen's Responses
-  rows and a custom Responses endpoint ride on their own transports), and Gemini
-  through `streamGenerateContent` (used by Sign in with Google, your own OAuth
-  client, and Gemini API keys under `x-goog-api-key`, preserving signed
-  `thought_signature` parts across tool rounds on every Gemini credential),
-  and Devin through its own streamed ConnectRPC call.
+  rows and a custom Responses endpoint ride on their own transports), Gemini
+  through `streamGenerateContent` for Sign in with Google, your own OAuth
+  client and API keys under `x-goog-api-key`, and through Interactions for the
+  separate Google AI Ultra plan sign-in. The generation road preserves
+  `thoughtSignature` parts across tool rounds; the Interactions road replays
+  signed steps. Devin uses its own streamed ConnectRPC call.
 - **The OpenAI-compatible chat wire**: Moonshot/Kimi, DeepSeek, xAI's Grok
   models on an API key, Meta, Mistral, Nous Portal, OpenCode Zen (chat-completions rows),
   MiniMax, Together AI, Cohere, Groq, Melious AI, Cerebras, Fireworks AI, Qwen,
