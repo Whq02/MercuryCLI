@@ -394,6 +394,7 @@ rl.on('line', line => {
   }
   if (msg.id === undefined) {
     if (msg.method === 'session/cancel' && active && active.sessionId === msg.params?.sessionId) {
+      if (scenarios.includes('ignore-cancel')) return
       if (pending) {
         record({ dir: 'meta', event: 'ask-abandoned', askId: pending.id })
         abandoned.add(pending.id)
