@@ -1,4 +1,5 @@
-import { useEffect, useSyncExternalStore } from 'react'
+import { useSyncExternalStore } from 'react'
+import { useLoad } from '../../../screen/effects/effects.js'
 import { agyInstallCommand, findAgy, type AgyFound } from '../../../integrations/antigravity/agyBinary.js'
 import { agySuspension, type AgyFailure } from '../../../integrations/antigravity/agyFailures.js'
 import { AGY_MODEL } from '../../catalogue/agyModel.js'
@@ -52,7 +53,7 @@ function subscribe(listener: () => void): () => void {
 
 export function useAgyRowFacts(options: { readOnMount: boolean }): AgyRowFacts | null {
   const { readOnMount } = options
-  useEffect(() => {
+  useLoad(() => {
     if (readOnMount) void refreshAgyRowFacts()
   }, [readOnMount])
   return useSyncExternalStore(subscribe, agyRowFacts, agyRowFacts)
