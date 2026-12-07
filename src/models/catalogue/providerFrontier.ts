@@ -220,6 +220,10 @@ function labelCandidates(route: CallModelRoute): string[] {
       const account = resolveOpenrouterAccount()
       return account ? getCachedOpenrouterCatalogue(account.keySource)?.models.filter(row => row.outputModalities?.includes('text')).map(row => `openrouter/${row.id}`) ?? [] : []
     }
+    case 'melious': {
+      const { getCachedMeliousCatalogue } = require('../roads/melious/meliousCatalogue.js') as typeof import('../roads/melious/meliousCatalogue.js')
+      return getCachedMeliousCatalogue()?.models.map(row => `melious/${row.id}`) ?? []
+    }
     case 'nous': {
       const { getCachedNousCatalogue } = require('../roads/nous/nousCatalogue.js') as typeof import('../roads/nous/nousCatalogue.js')
       return getCachedNousCatalogue()?.models.map(row => `nous/${row.id}`) ?? []
@@ -231,18 +235,32 @@ function labelCandidates(route: CallModelRoute): string[] {
   }
 }
 
+function labelPrice(id: string, route: CallModelRoute): { inputTokens: number; outputTokens: number } | undefined {
+  if (route === 'melious') {
+    const { meliousListedModel } = require('../roads/melious/meliousCatalogue.js') as typeof import('../roads/melious/meliousCatalogue.js')
+    const rate = meliousListedModel(id)?.pricing
+    return rate && { inputTokens: rate.inputPerMtokEUR, outputTokens: rate.outputPerMtokEUR }
+  }
+  if (route === 'together') {
+    const { getCachedTogetherCatalogue, togetherListedModel } = require('../roads/together/togetherCatalogue.js') as typeof import('../roads/together/togetherCatalogue.js')
+    const rate = togetherListedModel(getCachedTogetherCatalogue(), id)?.pricing
+    if (rate?.input !== undefined && rate.output !== undefined) return { inputTokens: rate.input, outputTokens: rate.output }
+  }
+  const { resolveModelPricing } = require('../usage/modelCost.js') as typeof import('../usage/modelCost.js')
+  const { basis, costs } = resolveModelPricing(route === 'gemini' ? id.replace(GEMINI_TIER_ROW, '') : id)
+  return basis === 'recorded' ? costs : undefined
+}
+
 export function labelModelOnRoute(seat: string, route: CallModelRoute): string {
   try {
-    const { resolveModelPricing } = require('../usage/modelCost.js') as typeof import('../usage/modelCost.js')
-    const price = (id: string) => resolveModelPricing(route === 'gemini' ? id.replace(GEMINI_TIER_ROW, '') : id)
-    const ceiling = price(seat)
-    if (ceiling.basis !== 'recorded') return seat
+    const ceiling = labelPrice(seat, route)
+    if (!ceiling) return seat
     let best = seat
-    let lowest = ceiling.costs.inputTokens + ceiling.costs.outputTokens
+    let lowest = ceiling.inputTokens + ceiling.outputTokens
     for (const id of labelCandidates(route)) {
       if (id === seat || declaredRouteOf(id) !== route || !canonicalWireModelId(id).ok || !isModelAllowed(id)) continue
-      const { costs, basis } = price(id)
-      if (basis !== 'recorded' || costs.inputTokens > ceiling.costs.inputTokens || costs.outputTokens > ceiling.costs.outputTokens) continue
+      const costs = labelPrice(id, route)
+      if (!costs || costs.inputTokens > ceiling.inputTokens || costs.outputTokens > ceiling.outputTokens) continue
       const rate = costs.inputTokens + costs.outputTokens
       if (rate < lowest) {
         best = id
