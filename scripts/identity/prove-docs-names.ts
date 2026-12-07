@@ -866,8 +866,7 @@ async function buildVocab(): Promise<Vocab> {
   const tracked = new Set(git(['ls-files']).split('\n'))
   const repoPathExists = (p: string): boolean => {
     const clean = p.replace(/\/+$/, '')
-    if (tracked.has(clean) || existsSync(join(ROOT, clean))) return true
-    return [...tracked].some(t => t.startsWith(`${clean}/`))
+    return tracked.has(clean) || [...tracked].some(t => t.startsWith(`${clean}/`))
   }
   const pkg = JSON.parse(readText('package.json')) as { scripts: Record<string, string> }
 
@@ -1035,6 +1034,10 @@ const vocab = await buildVocab()
   const declared = (word: string): boolean => vocab.slash.has(word) || vocab.skills.has(word)
   if (!declared('paraphrase') || declared('paraphrase-undeclared')) {
     console.error(`self-test FAILED: bundled extension slash vocabulary (paraphrase=${declared('paraphrase')}, paraphrase-undeclared=${declared('paraphrase-undeclared')})`)
+    process.exit(1)
+  }
+  if (vocab.repoPathExists('dist/mercury.mjs') || !vocab.repoPathExists('scripts/identity')) {
+    console.error(`self-test FAILED: a repo path is a path git tracks, the same on every tree (the built dist/mercury.mjs counted: ${vocab.repoPathExists('dist/mercury.mjs')}, the tracked folder scripts/identity counted: ${vocab.repoPathExists('scripts/identity')}); fix repoPathExists in scripts/identity/prove-docs-names.ts so it reads git ls-files alone, and list a built folder a page names in REPO_PATHS_NOT_IN_TREE`)
     process.exit(1)
   }
 }
