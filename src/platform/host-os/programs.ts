@@ -21,7 +21,7 @@ export function pickWin32ExecutableLine(lines: readonly string[]): string | null
   return spawnable ?? listed[0] ?? null
 }
 
-function searchDirs(pathValue: string, platform: string): string[] {
+export function programSearchDirs(pathValue: string, platform: string): string[] {
   const entries = pathValue.split(platform === 'win32' ? ';' : ':')
   if (platform === 'win32') {
     return entries.map(entry => (entry.startsWith('"') && entry.endsWith('"') ? entry.slice(1, -1) : entry)).filter(entry => entry !== '')
@@ -81,7 +81,7 @@ export function resolveProgramInPath(command: string, pathValue: string, platfor
   }
   if (platform === 'win32') {
     const listed: string[] = []
-    for (const dir of searchDirs(pathValue, platform)) {
+    for (const dir of programSearchDirs(pathValue, platform)) {
       for (const spelling of spellings) {
         const candidate = path.resolve(dir, spelling)
         if (isExecutableFile(candidate, platform)) listed.push(candidate)
@@ -90,7 +90,7 @@ export function resolveProgramInPath(command: string, pathValue: string, platfor
     }
     return pickWin32ExecutableLine(listed)
   }
-  for (const dir of searchDirs(pathValue, platform)) {
+  for (const dir of programSearchDirs(pathValue, platform)) {
     const candidate = path.resolve(dir, command)
     if (isExecutableFile(candidate, platform)) return candidate
   }
