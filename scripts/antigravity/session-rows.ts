@@ -163,6 +163,19 @@ export async function sessionRows(road: Road): Promise<void> {
     if (!address) return false
     return fetch(address, { signal: AbortSignal.timeout(2_000) }).then(() => false, () => true)
   }
+  fresh('hold,ignore-cancel')
+  const ignored = turn('stop the stand-in even if cancel is unanswered', { interruptOnAsk: true })
+  const { withDeadline } = await import('../../src/platform/async/deadline.ts')
+  const finished = await withDeadline(ignored, 10_000, () => null)
+  const standInPid = metaOf(entries(), 'started').find(entry => entry.argv?.[0] === 'acp' && entry.cwd === workspace)?.pid
+  let stillRunning = false
+  if (standInPid !== undefined) {
+    try { process.kill(standInPid, 0); stillRunning = true } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error }
+  }
+  const listenerGone = await bridgeStopped()
+  if (stillRunning && standInPid !== undefined) process.kill(standInPid, 'SIGTERM')
+  if (finished === null) await ignored
+  t.check('an unanswered cancel interrupts the turn, reaps its stand-in and closes the bridge', finished?.outcome?.status === 'interrupted' && count('session/cancel') === 1 && standInPid !== undefined && !stillRunning && listenerGone, `${json({ status: finished?.outcome?.status, cancels: count('session/cancel'), stillRunning, listenerGone })} — after the cancellation grace close the owned link in src/engine/loop/agyTurn.ts`)
   fresh('sign-in,turn')
   const cancelledSetup = await turn('do not send after Esc', { interruptOnSignIn: true })
   t.check('Esc at the sign-in notice closes the pending link before authentication or prompt', cancelledSetup.outcome?.status === 'interrupted' && count('authenticate') === 0 && count('session/prompt') === 0 && await bridgeStopped(), `${json({ outcome: cancelledSetup.outcome, auths: count('authenticate'), prompts: count('session/prompt') })} — cancellation covers setup and closes the session bridge`)
