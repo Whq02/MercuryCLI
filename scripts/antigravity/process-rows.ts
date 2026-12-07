@@ -1,13 +1,14 @@
 import { chmodSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { join } from 'node:path'
-import type { McpServer, RequestPermissionRequest, RequestPermissionResponse, SessionUpdate } from '@agentclientprotocol/sdk'
+import type { McpServer } from '@agentclientprotocol/sdk'
 import { realNdjsonChild } from '../../src/crew/crewmates/adapters/ndjsonChild.ts'
 import { agyInstallCommand, findAgy } from '../../src/integrations/antigravity/agyBinary.ts'
-import { startAgy, type AgyStartOptions } from '../../src/integrations/antigravity/agyClient.ts'
+import type { AgyStartOptions } from '../../src/integrations/antigravity/agyClient.ts'
 import { AgyFailureError } from '../../src/integrations/antigravity/agyFailures.ts'
 import { subprocessEnv } from '../../src/platform/processes/subprocessEnv.ts'
-import { installStandIn, metaOf, readStandInLog, sentBy, type Road, type StandInEntry } from './standIn.ts'
+import { startOnStandIn } from './agyHarness.ts'
+import { installStandIn, metaOf, readStandInLog, sentBy, type Road } from './standIn.ts'
 
 const json = (value: unknown): string => JSON.stringify(value)
 
@@ -17,38 +18,7 @@ export async function processRows(road: Road): Promise<void> {
   const wire = { trips: road.trips }
   const SHELL_ADDED = new Set(['PWD', 'OLDPWD', 'SHLVL', '_'])
 
-  interface Started {
-    client: Awaited<ReturnType<typeof startAgy>>
-    log: string
-    updates: Array<{ sessionId: string; update: SessionUpdate }>
-    asks: RequestPermissionRequest[]
-    entries: () => StandInEntry[]
-  }
-
-  async function start(
-    label: string,
-    scenario: string,
-    extra: Partial<AgyStartOptions> = {},
-    answer: (req: RequestPermissionRequest, signal: AbortSignal) => Promise<RequestPermissionResponse> = async () => ({ outcome: { outcome: 'cancelled' } }),
-  ): Promise<Started> {
-    const log = nextLog(label)
-    process.env.STANDIN_AGY_LOG = log
-    process.env.STANDIN_AGY_SCENARIO = scenario
-    const updates: Started['updates'] = []
-    const asks: RequestPermissionRequest[] = []
-    const client = await startAgy({
-      path: join(binDir, 'agy'),
-      cwd: workspace,
-      mcpServers: [],
-      onUpdate: (sessionId, update) => updates.push({ sessionId, update }),
-      onPermission: (req, signal) => {
-        asks.push(req)
-        return answer(req, signal)
-      },
-      ...extra,
-    })
-    return { client, log, updates, asks, entries: () => readStandInLog(log) }
-  }
+  const start = (label: string, scenario: string, extra: Partial<AgyStartOptions> = {}) => startOnStandIn(road, label, scenario, extra)
 
   const mcpSeen: Array<{ method: string; headers: Record<string, string | string[] | undefined> }> = []
   const fixture = createServer((req: IncomingMessage, res: ServerResponse) => {
