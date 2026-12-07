@@ -26,7 +26,7 @@ import { settleHoldAfterFold } from './windowHold.js'
 import { getFoldPrompt, renderFoldedWork } from './summariserPrompt.js'
 import { computeVerbatimRecentTail, foldLandingCeiling, foldableResults, foldedResultPlaceholder, isMercuryFoldKeepTailEnabled, verbatimTailTokens, withFoldedResults } from './verbatimTail.js'
 import { operatorTextOf } from '../compaction-window/operatorMessages.js'
-import { prepareFoldContext } from './foldTransaction.js'
+import { oldestFirstReads, prepareFoldContext } from './foldTransaction.js'
 import { renderFoldMemory, retireFoldToMemory, withdrawFoldMemory } from './foldRetirement.js'
 import { carryFoldPrefix } from './cacheEpoch.js'
 import { restoreBoundPrefixFromMessages } from '../../models/roads/anthropic/boundPrefixRecord.js'
@@ -554,7 +554,7 @@ export async function foldConversation(
     }
     const { messagesToKeep, tailPrecedingUuid, recentRounds, foldTarget } = tailChoice
 
-    const ledgerBeforeFold = [...context.readFileState.entries()]
+    const ledgerBeforeFold = oldestFirstReads(context.readFileState)
     const nestedMemoryBeforeFold = context.loadedNestedMemoryPaths ? [...context.loadedNestedMemoryPaths] : undefined
     const readSnapshot = snapshotAndClearReadState(context)
     const attachments = await assembleAttachments(

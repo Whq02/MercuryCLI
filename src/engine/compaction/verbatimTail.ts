@@ -63,14 +63,15 @@ export function computeVerbatimRecentTail(
   const ask = opts.turnAsk ?? null
   const askRound = ask === null ? Infinity : groups.length - groups.findIndex(group => group.some(row => row.uuid === ask.opener.uuid))
   const askTokens = ask === null ? 0 : carriedTokens([ask.row])
-  let within = 1
+  const counts = [1]
   let tokens = roundTokens(1)
   for (let n = 2; n <= available; n++) {
     tokens += roundTokens(n)
-    if (tokens + (n < askRound ? askTokens : 0) > budget) break
-    within = n
+    if (tokens > budget) break
+    if (n >= askRound || tokens + askTokens <= budget) counts.push(n)
   }
-  for (let n = within; n >= 1; n--) {
+  const within = counts.at(-1)!
+  for (const n of counts.reverse()) {
     const keep = groups.slice(-n).flat().filter(preservable)
     if (!closedTail(keep)) throw new Error('The recent round is incomplete; the original context is kept.')
     if (opts.fits?.(keep) === false) continue
