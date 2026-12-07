@@ -252,6 +252,8 @@ try {
   }
   const agyBin = join(ROOT, 'agy-bin')
   const agyHome = join(ROOT, 'agy-home')
+  const preload = join(REPO, 'scripts', 'antigravity', 'drive-tripwire.cjs')
+  const version = (JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')) as { version: string }).version
   mkdirSync(agyHome, { recursive: true })
   installStandIn(agyBin, '1.5.25', NODE)
   writeFileSync(join(CWD, 'hello.txt'), 'hello\n')
@@ -262,9 +264,11 @@ try {
     const id = `agy-${door}-${cols}x${rows}`
     const home = join(ROOT, id)
     const agyLog = join(ROOT, `${id}.agy.jsonl`)
+    const tripLog = join(ROOT, `${id}.trips.jsonl`)
+    writeFileSync(tripLog, '')
     seedFirstRun(home, [CWD])
     writeFileSync(join(home, 'settings.json'), JSON.stringify({ view: { reducedMotion: true }, activity: { tips: { enabled: false } } }))
-    const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${agyBin}:${process.env.PATH ?? ''}`, MERCURY_AGY_PATH: join(agyBin, 'agy'), HOME: agyHome, STANDIN_AGY_LOG: agyLog, STANDIN_AGY_SCENARIO: 'turn', MERCURY_DISABLE_NONESSENTIAL_TRAFFIC: '1', ANTHROPIC_API_KEY: FIXTURE_API_KEY, ANTHROPIC_BASE_URL: `http://127.0.0.1:${(anthropic.address() as { port: number }).port}`, MERCURY_CONFIG_DIR: home, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_DAEMON_DIR: join(home, 'daemon'), MERCURY_HOME: join(home, 'home'), MERCURY_HEALTH_STATE_DIR: join(home, 'health'), MERCURY_BOOT_PREFLIGHT: '0', MERCURY_LOCAL_PROBE_TARGETS: 'none', MERCURY_LIVE_GLYPHS: '0', MERCURY_LIVE_CLOCK: '0', MERCURY_CRITTER_GAZE: '0', MERCURY_CRITTER_IDLE: '0', MERCURY_CRITTER_SLEEP: '0', TERM_PROGRAM: 'vscode' }
+    const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${agyBin}:${process.env.PATH ?? ''}`, MERCURY_AGY_PATH: join(agyBin, 'agy'), HOME: agyHome, NODE_OPTIONS: `--require=${JSON.stringify(preload)}`, AGY_DRIVE_TRIPLOG: tripLog, STANDIN_AGY_LOG: agyLog, STANDIN_AGY_SCENARIO: 'turn', MERCURY_DISABLE_NONESSENTIAL_TRAFFIC: '1', ANTHROPIC_API_KEY: FIXTURE_API_KEY, ANTHROPIC_BASE_URL: `http://127.0.0.1:${(anthropic.address() as { port: number }).port}`, MERCURY_CONFIG_DIR: home, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_DAEMON_DIR: join(home, 'daemon'), MERCURY_HOME: join(home, 'home'), MERCURY_HEALTH_STATE_DIR: join(home, 'health'), MERCURY_BOOT_PREFLIGHT: '0', MERCURY_LOCAL_PROBE_TARGETS: 'none', MERCURY_LIVE_GLYPHS: '0', MERCURY_LIVE_CLOCK: '0', MERCURY_CRITTER_GAZE: '0', MERCURY_CRITTER_IDLE: '0', MERCURY_CRITTER_SLEEP: '0', TERM_PROGRAM: 'vscode' }
     for (const k of ['ANTHROPIC_AUTH_TOKEN', 'OPENAI_API_KEY', 'GOOGLE_API_KEY', 'GEMINI_API_KEY', 'MERCURY_OAUTH_TOKEN', 'MERCURY_MODEL', 'NODE_ENV']) delete env[k]
     const opening: Send[] = door === 'picker'
       ? [
@@ -306,6 +310,11 @@ try {
     const replied = flat(marks.get('replied') ?? '')
     check(`${id}: a new session on agy shows agy's reply and its step`, replied.includes(`Stand-in agy did: ${PROMPT}`) && replied.includes('Edit hello.txt') && !replied.includes('API Error'), `${replied.slice(-600)} · the session's turn must go through agyTurnEvents (src/engine/loop/agyTurn.ts) in the built bundle`)
     check(`${id}: with agy's reply painted, nothing of the agy session went to another provider: the Anthropic recorder saw no request`, replied.includes(`Stand-in agy did: ${PROMPT}`) && sideCalls.length === 0, `${JSON.stringify(sideCalls)} · a side call of the agy session (the title mint in src/screen/concourse-model/sessionTitleMint.ts, any call through dispatchRoute in src/models/roads/callModelRouter.ts) must ask no model`)
+    const info = (sentBy(agyEntries, 'initialize')[0]?.msg?.params as { clientInfo?: { name?: string; title?: string; version?: string } } | undefined)?.clientInfo
+    check(`${id}: ACP identifies Mercury to agy with the build's version`, info?.name === 'mercury' && info.title === 'Mercury' && info.version === version, `${JSON.stringify(info)} · agyClientInfo in src/integrations/antigravity/agyClient.ts`)
+    const evidence = readFileSync(tripLog, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line) as { startedAcp?: boolean; refused?: string })
+    const refused = evidence.flatMap(row => row.refused === undefined ? [] : [row.refused])
+    check(`${id}: the runner started the named stand-in, without off-loopback traffic, keychain access, another agy, or a Mercury read under ~/.gemini`, evidence.some(row => row.startedAcp) && refused.length === 0, `${JSON.stringify(evidence)} · check the bundle child's NODE_OPTIONS and the refused operations in scripts/antigravity/drive-tripwire.cjs`)
     const prompts = sentBy(agyEntries, 'session/prompt').map(entry => (entry.msg?.params as { prompt?: unknown }).prompt)
     check(`${id}: the bundle sends agy the user's words alone, over \`agy acp --process-per-session\` with the bridge`, JSON.stringify(prompts) === JSON.stringify([[{ type: 'text', text: PROMPT }]]) && JSON.stringify(metaOf(agyEntries, 'started').find(entry => entry.argv?.[0] === 'acp')?.argv) === JSON.stringify(['acp', '--process-per-session']) && metaOf(agyEntries, 'mcp-tools').length === 1, `${JSON.stringify({ prompts, started: metaOf(agyEntries, 'started').map(entry => entry.argv) })} · openLink and agyPromptOf in src/engine/loop/agyTurn.ts`)
   }

@@ -50,7 +50,7 @@ async function openLink(cwd: string, signal: AbortSignal, forget: () => void): P
     import('../../integrations/mcp/agyBridge.js'),
   ])
   signal.throwIfAborted()
-  const found = await findAgy()
+  const found = await findAgy(undefined, signal)
   signal.throwIfAborted()
   if (found === null) throw new Error(`Google's agy is not installed. Install it with: ${agyInstallCommand()}`)
   const bridge = await startAgyBridge()
@@ -270,21 +270,26 @@ async function* agyTurnBody(params: TurnParams, emit: EventMint): AsyncGenerator
   const release = link.bridge.lend({ toolUseContext, canUseTool: params.canUseTool })
   let grace: ReturnType<typeof startTimeout> | undefined
   let pending = true
+  const settled = Promise.withResolvers<void>()
+  const deliver = (item: Extract<Item, { kind: 'done' | 'error' }>): void => {
+    items.enqueue(item)
+    settled.resolve()
+  }
   const finish = (item: Extract<Item, { kind: 'done' | 'error' }>): void => {
     if (!pending) return
     pending = false
     stopTimeout(grace)
-    items.enqueue(item)
+    deliver(item)
   }
   const onAbort = (): void => {
     release()
-    if (!pending) return
+    if (!pending || grace !== undefined) return
     grace = startTimeout(() => {
       if (!pending) return
       pending = false
       void link.close().then(
-        () => items.enqueue({ kind: 'done', stopReason: 'cancelled', failure: null }),
-        (error: unknown) => items.enqueue({ kind: 'error', error }),
+        () => deliver({ kind: 'done', stopReason: 'cancelled', failure: null }),
+        (error: unknown) => deliver({ kind: 'error', error }),
       )
     }, AGY_CANCEL_GRACE_MS)
     grace.unref?.()
@@ -393,11 +398,13 @@ async function* agyTurnBody(params: TurnParams, emit: EventMint): AsyncGenerator
     }
     throw new Error('agy ended the turn without answering the prompt')
   } finally {
-    pending = false
-    stopTimeout(grace)
     signal.removeEventListener('abort', onAbort)
+    const unfinished = pending
+    if (unfinished) onAbort()
     release()
     link.turn = null
+    await settled.promise
+    if (unfinished) await link.close()
     items.done()
   }
 }
