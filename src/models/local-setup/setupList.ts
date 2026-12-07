@@ -224,7 +224,8 @@ export async function connectSetupAddress(text: string, seam: GgufSetupIo = {}):
   const io = resolveSetupIo(seam)
   const root = text.trim().replace(/\/+$/, '').replace(/\/v1$/, '')
   const snapshot = await discoverLocalServers({ env: { ...io.env, ...flagPair('MERCURY_LOCAL_PROBE_TARGETS', ADDRESS_KINDS.map(kind => `${kind}=${root}`).join(',')) }, fetchImpl: io.fetchImpl, ...(io.signal !== undefined ? { signal: io.signal } : {}) })
-  const server = snapshot.servers.find(row => row.models.length > 0) ?? snapshot.servers[0]
+  const answered = snapshot.servers.filter(row => row.root === root)
+  const server = answered.find(row => row.models.length > 0) ?? answered[0]
   if (server === undefined) throw new Error(`Nothing answered at ${root}: check the address and that its server is up, then type it again.`)
   rememberServerAddress(root, server.kind)
   return `${LOCAL_SERVER_NAMES[server.kind]} at ${root} · ${server.models.length} model${server.models.length === 1 ? '' : 's'} · remembered`
