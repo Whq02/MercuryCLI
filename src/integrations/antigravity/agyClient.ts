@@ -57,6 +57,7 @@ export interface AgyTurnEnd {
 }
 
 export interface AgyStartOptions {
+  signal?: AbortSignal
   path: string
   cwd: string
   mcpServers: McpServer[]
@@ -133,18 +134,19 @@ function failureOf(error: unknown): unknown {
   return new AgyFailureError(failure)
 }
 
-function deadline<T>(work: Promise<T>, limitMs: number, what: string): Promise<T> {
+function deadline<T>(work: Promise<T>, limitMs: number, what: string, signal?: AbortSignal): Promise<T> {
   return withDeadline(
     work,
     limitMs,
     () => {
       throw new Error(`agy did not answer ${what} within ${limitMs / 1000}s`)
     },
-    { unref: true },
+    { signal, unref: true },
   )
 }
 
 export async function startAgy(opts: AgyStartOptions): Promise<AgyClient> {
+  if (opts.signal?.aborted) throw abortedError(opts.signal)
   refuseWhenSuspended()
   const spawnImpl = opts.spawnImpl ?? realNdjsonChild
   const child: NdjsonChildLike = spawnImpl(opts.path, agyArgs(opts.mcpServers), { cwd: opts.cwd, env: subprocessEnv() })
@@ -236,7 +238,9 @@ export async function startAgy(opts: AgyStartOptions): Promise<AgyClient> {
       }),
       INITIALIZE_TIMEOUT_MS,
       methods.agent.initialize,
+      opts.signal,
     )
+    if (opts.signal?.aborted) throw abortedError(opts.signal)
   } catch (error) {
     await stop()
     throw failureOf(error)

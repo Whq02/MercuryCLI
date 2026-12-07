@@ -3,6 +3,7 @@ import { withDeadline } from '../../src/platform/async/deadline.ts'
 import { statSync } from 'node:fs'
 import { join } from 'node:path'
 import type { RequestPermissionRequest, RequestPermissionResponse } from '@agentclientprotocol/sdk'
+import { realNdjsonChild, type NdjsonChildLike } from '../../src/crew/crewmates/adapters/ndjsonChild.ts'
 import { waitUntil } from '../engine-durability/harness.ts'
 import { findAgy, runAgyUpdate } from '../../src/integrations/antigravity/agyBinary.ts'
 import { startAgy } from '../../src/integrations/antigravity/agyClient.ts'
@@ -45,6 +46,27 @@ export async function clientRows(road: Road): Promise<void> {
   const { t } = road
   const user = (text: string) => [{ type: 'text' as const, text }]
   installStandIn(road.binDir, '1.5.25', road.node)
+
+  for (const before of [true, false]) {
+    const controller = new AbortController()
+    let child: NdjsonChildLike | undefined
+    let exited = false
+    if (before) controller.abort()
+    const work = rejected(startOnStandIn(road, 'initialize-abort', 'init-wait', {
+      signal: controller.signal,
+      spawnImpl: (cmd, args, opts) => child = realNdjsonChild(cmd, args, opts),
+      onExit: () => { exited = true },
+    }))
+    if (!before) {
+      await until(() => sentBy(readStandInLog(process.env.STANDIN_AGY_LOG!), 'initialize').length === 1)
+      controller.abort()
+    }
+    const reason = await withDeadline(work, 1500, () => null)
+    t.check(before ? 'an already-aborted start spawns no agy' : 'aborting during initialize stops the pending child',
+      reason instanceof Error && reason.name === 'AbortError' && (before ? child === undefined : exited), json({ reason: String(reason), exited }))
+    await child?.killAndWait?.()
+    await work
+  }
 
   t.section('Sign-in: agy’s own; Mercury sends authenticate only when asked, and only oauth-personal')
   {
