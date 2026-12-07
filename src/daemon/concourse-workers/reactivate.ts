@@ -230,6 +230,7 @@ export async function reactivateConcourseSession(
     args.by,
     reviveRoster,
     {
+      ...(args.agyGeneration !== undefined ? { agyGeneration: args.agyGeneration } : {}),
       allowStopped: true,
       clearCrash: true,
       kitOverride: kit,

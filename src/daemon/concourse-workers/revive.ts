@@ -253,6 +253,7 @@ type ReviveRoster = {
 }
 
 type ReviveOptions = {
+  agyGeneration?: string
   allowStopped?: boolean
   clearCrash?: boolean
   kitOverride?: SessionKitV1
@@ -330,6 +331,7 @@ function spawnRevivedRunner(sessionId: string, by: string, roster: ReviveRoster 
     sessionId: rec.sessionId,
     workspaceId: rec.workspaceId,
     modelKey: reviveModel,
+    ...(opts?.agyGeneration !== undefined ? { agyGeneration: opts.agyGeneration } : {}),
     modelSignOuts: opts?.modelOverride !== undefined ? choiceSignOuts(reviveModel) : carriedSignOuts(reviveModel, rec.modelSignOuts),
     ...(rec.effort !== undefined ? { effort: rec.effort } : {}),
     ...(rec.title !== undefined ? { title: rec.title } : {}),
