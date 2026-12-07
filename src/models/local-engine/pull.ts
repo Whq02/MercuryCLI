@@ -11,6 +11,7 @@ import { engineCheckpointOf } from './server/models.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { startInterval, stopInterval } from '../../platform/async/timers.js'
+import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
 
 export type PullIo = EngineIo & {
   cacheRoot?: string
@@ -79,6 +80,7 @@ export async function pullCheckpoint(repo: string, onProgress: (progress: Engine
     child.kill('SIGTERM')
   }
   io.signal?.addEventListener('abort', abort, { once: true })
+  const unregister = registerCleanup(async () => abort())
   const report = (): void => onProgress({ repo, bytes: cacheBytesOf(root, point.repo), totalBytes: point.downloadBytes })
   report()
   const poll = startInterval(report, io.pollMs ?? 500)
@@ -92,8 +94,9 @@ export async function pullCheckpoint(repo: string, onProgress: (progress: Engine
     if (exit.code !== 0) throw new EnginePullError(`the pull exited ${exit.code ?? 'without a code'}`, repo, false)
   } finally {
     stopInterval(poll)
+    unregister()
     io.signal?.removeEventListener('abort', abort)
-    pulls.delete(repo)
+    if (pulls.get(repo) === child) pulls.delete(repo)
   }
 }
 

@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { copyFileSync, createReadStream, createWriteStream, existsSync, linkSync, mkdirSync, renameSync, rmSync, statSync, symlinkSync } from 'node:fs'
 import { dirname, relative } from 'node:path'
 import { Readable } from 'node:stream'
@@ -7,6 +7,7 @@ import { ggufOnDisk, ggufPaths, hubEndpoint, type GgufSource } from '../hfCache.
 import { ENGINE_USER_AGENT } from './identity.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
+import { acquirePidLock, noteLockRelease, releasePidLock } from '../../../platform/substrate/pidLock.js'
 
 type GgufPullIo = {
   fetchImpl?: typeof fetch
@@ -67,8 +68,6 @@ function ggufDownloadUrl(gguf: GgufSource, env: NodeJS.ProcessEnv = hostEnv()): 
 }
 
 export async function pullGguf(root: string, gguf: GgufSource, io: GgufPullIo = {}): Promise<GgufPullOutcome> {
-  const env = io.env ?? hostEnv()
-  const fetchImpl = io.fetchImpl ?? fetch
   const paths = ggufPaths(root, gguf)
   mkdirSync(dirname(paths.blob), { recursive: true })
   mkdirSync(paths.snapshotDir, { recursive: true })
@@ -77,6 +76,22 @@ export async function pullGguf(root: string, gguf: GgufSource, io: GgufPullIo = 
     return { path: paths.snapshotFile, bytes: gguf.bytes, downloaded }
   }
   if (ggufOnDisk(root, gguf).complete) return settle(false)
+  const lockPath = `${paths.incomplete}.lock`
+  const owner = `pull ${randomUUID()}`
+  const held = await acquirePidLock(lockPath, owner, { liveness: 'assume-alive' })
+  if (!held.held) throw new GgufPullError(held.by !== undefined ? `another pull of ${gguf.repo} is downloading it (pid ${held.by.pid}); this one leaves its download alone` : `the download lock ${lockPath} could not be taken`)
+  try {
+    if (ggufOnDisk(root, gguf).complete) return settle(false)
+    await downloadGguf(paths, gguf, io)
+    return settle(true)
+  } finally {
+    noteLockRelease(`pull lock ${lockPath}`, await releasePidLock(lockPath, owner))
+  }
+}
+
+async function downloadGguf(paths: ReturnType<typeof ggufPaths>, gguf: GgufSource, io: GgufPullIo): Promise<void> {
+  const env = io.env ?? hostEnv()
+  const fetchImpl = io.fetchImpl ?? fetch
   let have = sizeOf(paths.incomplete)
   if (have > gguf.bytes) {
     rmSync(paths.incomplete, { force: true })
@@ -123,5 +138,4 @@ export async function pullGguf(root: string, gguf: GgufSource, io: GgufPullIo = 
     throw new GgufPullError(`${gguf.file} did not match its pinned sha256 (${digest.slice(0, 12)}… instead of ${gguf.sha256.slice(0, 12)}…); the download was discarded`)
   }
   renameSync(paths.incomplete, paths.blob)
-  return settle(true)
 }
