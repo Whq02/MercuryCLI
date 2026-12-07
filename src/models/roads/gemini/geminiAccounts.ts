@@ -341,11 +341,6 @@ export function geminiPlanLabel(facts: Pick<GeminiPlanFacts, 'tier'> | undefined
   return `Google sign-in (${geminiPlanTierWords(facts?.tier)})`
 }
 
-function planSourceOf(file: GeminiAuthFile | null): GeminiAccountRef | undefined {
-  const plan = planOf(file)
-  return plan === undefined ? undefined : { provider: 'gemini', kind: 'plan', label: geminiPlanLabel(planFactsOf(plan)) }
-}
-
 export function disconnectGeminiPlan(): void {
   writeAuthFile(file => {
     const next = { ...file }
@@ -437,9 +432,11 @@ export function writePreferredGeminiSource(kind: GeminiSourceKind | null): void 
   })
 }
 
-export function resolveGeminiAccount(
-  env: NodeJS.ProcessEnv = hostEnv(),
-): GeminiAccountRef | undefined {
+export const GEMINI_PLAN_ENDED_WORDS = 'Your Google sign-in ended. Sign in again or choose your Gemini API key in /logins.'
+
+type GeminiActiveSource = GeminiAccountRef | { kind: 'ended-plan' } | undefined
+
+export function activeGeminiSource(env: NodeJS.ProcessEnv = hostEnv()): GeminiActiveSource {
   const oauth = geminiOauthRef()
   const key = resolveGeminiApiKey(env)
   const keyRef = (): GeminiAccountRef | undefined =>
@@ -457,15 +454,22 @@ export function resolveGeminiAccount(
         }
       : undefined
   const file = readAuthFile()
-  const plan = planSourceOf(file)
-  const aiPlan: GeminiAccountRef | undefined = shownAiPlanOf(aiPlanOf(file), env) ? { provider: 'gemini', kind: 'ai-plan', label: GEMINI_AI_PLAN_LABEL } : undefined
-  const preferred = readPreferredGeminiSource()
+  const stored = storedPlanOf(file)
+  const planRef = (kind: 'plan' | 'ai-plan', label: string, tokens?: GeminiStoredTokens): GeminiActiveSource =>
+    tokens === undefined ? undefined : tokens.refreshToken ? { provider: 'gemini', kind, label } : { kind: 'ended-plan' }
+  const plan = planRef('plan', geminiPlanLabel(stored), stored?.tokens)
+  const aiPlan = planRef('ai-plan', GEMINI_AI_PLAN_LABEL, shownAiPlanOf(storedAiPlanOf(file), env)?.tokens)
+  const preferred = file?.preferredSource
   if (preferred === 'api-key') return keyRef() ?? plan ?? aiPlan ?? oauth
   if (preferred === 'oauth') return oauth ?? plan ?? aiPlan ?? keyRef()
   if (preferred === 'ai-plan') return aiPlan ?? plan ?? oauth ?? keyRef()
   return plan ?? aiPlan ?? oauth ?? keyRef()
 }
 
+export function resolveGeminiAccount(env: NodeJS.ProcessEnv = hostEnv()): GeminiAccountRef | undefined {
+  const source = activeGeminiSource(env)
+  return source?.kind === 'ended-plan' ? undefined : source
+}
 
 const REFRESH_SKEW_MS = 5 * 60_000
 const refreshOauth = lockedRefresh<GeminiStoredTokens>()
@@ -569,7 +573,7 @@ async function refreshedGoogleTokens(
         const raw = await postGoogleToken(body, opts?.fetchImpl ?? getApiFetch(), env)
         return { state: 'refreshed', pair: tokensFromTokenResponse(raw, old.refreshToken, now) }
       } catch (error) {
-        if (error instanceof Error && /\binvalid_grant\b/.test(error.message)) return { state: 'dead', error }
+        if (error instanceof Error && (/\(invalid_grant\)$/.test(error.message) || (refresh === refreshPlan && /\(unauthorized_client\)$/.test(error.message)))) return { state: 'dead', error }
         throw error
       }
     },

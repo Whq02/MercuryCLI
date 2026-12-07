@@ -6,7 +6,7 @@ import {
 } from '../openaicompat/compatChatCallModel.js'
 import { buildGeminiExtras } from '../openaicompat/compatWire.js'
 import { createHash } from 'node:crypto'
-import { geminiApiBase, maskGeminiSecrets, noteGeminiAiPlanConsentNeeded, resolveGeminiAccount, resolveGeminiRequestAuth } from './geminiAccounts.js'
+import { geminiApiBase, maskGeminiSecrets, noteGeminiAiPlanConsentNeeded, activeGeminiSource, GEMINI_PLAN_ENDED_WORDS, resolveGeminiRequestAuth } from './geminiAccounts.js'
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
 import { geminiEffortVocabularyFor, geminiOutputTokenLimitFor, geminiPlanRosterKin, geminiPlanRosterKinWords, geminiPlanWireModel, getCachedGeminiCatalogue, refreshGeminiCatalogue, type GeminiPlanRosterKin } from './geminiCatalogue.js'
 import { geminiLaneModelsByLastUse } from './geminiPlanQuota.js'
@@ -404,14 +404,25 @@ async function rosterReadBounded(force: boolean, waitMs: number, signal?: AbortS
   await withDeadline(read, waitMs, () => undefined, { signal, onAbort: () => undefined, unref: true })
 }
 
+function endedGoogleSignIn() {
+  return createAssistantAPIErrorMessage({ content: `${API_ERROR_MESSAGE_PREFIX}: ${GEMINI_PLAN_ENDED_WORDS}`, error: 'authentication_failed' })
+}
+
 export async function* geminiCallModel(params: CallModelParams): CallModelStream {
-  const kind = resolveGeminiAccount()?.kind
-  if (kind === 'plan') {
-    yield* geminiPlanCallModel(params)
+  const kind = activeGeminiSource()?.kind
+  if (kind === 'ended-plan') {
+    yield endedGoogleSignIn()
     return
   }
-  if (kind === 'ai-plan') {
-    yield* geminiAiPlanCallModel(params, geminiAiPlanIo)
+  if (kind === 'plan' || kind === 'ai-plan') {
+    const turn = kind === 'plan' ? geminiPlanCallModel(params) : geminiAiPlanCallModel(params, geminiAiPlanIo)
+    for await (const item of turn) {
+      if (item.type === 'assistant' && item.isApiErrorMessage && activeGeminiSource()?.kind === 'ended-plan') {
+        yield endedGoogleSignIn()
+        return
+      }
+      yield item
+    }
     return
   }
   if (kind === undefined) {

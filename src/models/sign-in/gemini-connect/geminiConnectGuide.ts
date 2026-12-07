@@ -1,4 +1,4 @@
-import { geminiAiPlanFacts, geminiExpiredSignIns, geminiOauthClientConfig, geminiOauthConnected, geminiPlanFacts, resolveGeminiAccount, resolveGeminiApiKey, type GeminiSourceKind } from '../../roads/gemini/geminiAccounts.js'
+import { geminiAiPlanFacts, geminiExpiredSignIns, geminiOauthClientConfig, geminiOauthConnected, geminiPlanFacts, activeGeminiSource, resolveGeminiApiKey, type GeminiSourceKind } from '../../roads/gemini/geminiAccounts.js'
 import { GEMINI_AI_PLAN_LABEL, GEMINI_AI_PLAN_TERMS_PAGE, geminiAiPlanClient } from '../../roads/gemini/geminiAiPlan.js'
 import { geminiPlanTierWords } from '../../roads/gemini/geminiPlanAccess.js'
 import { geminiPlanUsageFigures } from '../../roads/providerUsage.js'
@@ -105,7 +105,7 @@ export interface GeminiConnectFacts {
   aiPlanConnected?: boolean
   aiPlanEmail?: string
   aiPlanEnded?: boolean
-  active?: GeminiSourceKind
+  active?: GeminiSourceKind | 'ended-plan'
 }
 
 type GeminiConnectRowAction = 'activate' | 'enter'
@@ -117,7 +117,7 @@ function storedSourceCount(facts: GeminiConnectFacts): number {
 }
 
 export function geminiConnectRowAction(facts: GeminiConnectFacts, value: GeminiConnectRowValue): GeminiConnectRowAction {
-  if (storedSourceCount(facts) < 2) return 'enter'
+  if (facts.active !== 'ended-plan' && storedSourceCount(facts) < 2) return 'enter'
   if (value === 'plan') return facts.planConnected && facts.active !== 'plan' ? 'activate' : 'enter'
   if (value === 'ai-plan') return facts.aiPlanConnected && facts.active !== 'ai-plan' ? 'activate' : 'enter'
   if (value === 'key') return facts.keySource !== undefined && facts.active !== 'api-key' ? 'activate' : 'enter'
@@ -333,7 +333,7 @@ export function liveGeminiConnectFacts(): GeminiConnectFacts {
   const plan = geminiPlanFacts()
   const aiPlanClient = geminiAiPlanClient() !== undefined
   const aiPlan = aiPlanClient ? geminiAiPlanFacts() : undefined
-  const active = resolveGeminiAccount()?.kind
+  const active = activeGeminiSource()?.kind
   const facts = focusedSessionModelFacts()
   const planActiveQuota = plan !== undefined && active === 'plan'
     ? geminiPlanActiveQuotaWords(geminiPlanUsageFigures(plan), { ...(facts?.effective !== undefined ? { model: facts.effective } : {}), ...(typeof facts?.effort === 'string' ? { effort: facts.effort } : {}), usedModels: geminiLaneModelsByLastUse() })

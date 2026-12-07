@@ -11,6 +11,8 @@ import { catalogueTrafficVerdict, connectToBrowseReason } from '../catalogueGate
 import { declaredRouteOf } from '../routeLaw.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import {
+  activeGeminiSource,
+  GEMINI_PLAN_ENDED_WORDS,
   geminiPlanFacts,
   geminiSourceIdentity,
   maskGeminiSecrets,
@@ -557,7 +559,8 @@ function httpStatusIn(message: string): number | undefined {
 }
 
 export function getGeminiAvailability(env: NodeJS.ProcessEnv = hostEnv()): GeminiAvailability {
-  const account = resolveGeminiAccount(env)
+  const account = activeGeminiSource(env)
+  if (account?.kind === 'ended-plan') return { state: 'disabled', why: 'auth-invalid', reason: GEMINI_PLAN_ENDED_WORDS }
   if (!account) {
     return {
       state: 'disabled',
