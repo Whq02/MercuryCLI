@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto'
+import { hash, randomBytes } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -8,7 +8,7 @@ import type { Message } from '../message-shapes/message.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { logError } from '../../platform/logs/errorLog.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
-import { jsonStringify } from '../../platform/logs/slowOperations.js'
+import { jsonParse, jsonStringify } from '../../platform/logs/slowOperations.js'
 import {
   diffPrefixFingerprints,
   fingerprintCacheablePrefix,
@@ -126,29 +126,37 @@ type PendingChanges = {
   previousEffort: string
   newEffort: string
   extraBodyChanged: boolean
-  previousRenderPrompt: () => string
+  previousPrompt: PromptRecord
   firstPrefixDivergence?: PrefixDivergence
+}
+
+type PromptPart = { digest: string; text: string }
+
+type PromptRecord = {
+  model: string
+  system: PromptPart[]
+  tools: Array<{ name: string; part: PromptPart }>
 }
 
 type LaneState = {
   callCount: number
   lane: CacheLane
   model: string
-  systemHash: number
+  systemHash: string
   systemTextLength: number
-  systemCacheControlHash: number
-  toolSchemasHash: number
+  systemCacheControlHash: string
+  toolSchemasHash: string
   toolNames: string[]
-  toolHashes: Map<string, number>
+  toolHashes: Map<string, string>
   cacheStrategy: string
   sortedBetas: string[]
   isFlow: boolean
   isUsingOverage: boolean
   effortValue: string
-  extraBodyHash: number
+  extraBodyHash: string
   callReferenceDigest?: string
   prefixFingerprint: PrefixFingerprint | null
-  renderPrompt: () => string
+  prompt: PromptRecord
   prevCacheReadTokens: number | null
   pendingChanges: PendingChanges | null
 }
@@ -183,17 +191,8 @@ function safeStringify(value: unknown): string {
   return result === undefined ? '' : result
 }
 
-function fastHash(input: string): number {
-  const bunGlobal = (globalThis as { Bun?: { hash?: (data: string) => number | bigint } }).Bun
-  if (typeof bunGlobal?.hash === 'function') {
-    const hashed = bunGlobal.hash(input)
-    return typeof hashed === 'bigint' ? Number(hashed & 0xffffffffn) : hashed >>> 0
-  }
-  let hash = 5381
-  for (let i = 0; i < input.length; i++) {
-    hash = ((hash << 5) + hash + input.charCodeAt(i)) >>> 0
-  }
-  return hash >>> 0
+function digestOf(input: string): string {
+  return hash('sha256', input, 'hex').slice(0, 32)
 }
 
 function stripCacheControl<T extends { cache_control?: unknown }>(record: T): Omit<T, 'cache_control'> {
@@ -209,34 +208,35 @@ function arraysEqual(a: readonly string[], b: readonly string[]): boolean {
   return true
 }
 
-function makeLazyRenderer(
-  model: string,
-  system: ReadonlyArray<{ text: string }>,
-  toolSchemas: ReadonlyArray<{ name: string; description?: string; input_schema?: unknown }>,
-): () => string {
-  const capturedSystem = system.map(block => (typeof block.text === 'string' ? block.text : ''))
-  const capturedTools = toolSchemas.map(tool => ({
-    name: typeof tool.name === 'string' ? tool.name : '[non-string-name]',
-    description: typeof tool.description === 'string' ? tool.description : '',
-    schema: tool.input_schema !== undefined ? safeStringify(tool.input_schema) : '',
-  }))
-  let cached: string | null = null
-  return () => {
-    if (cached !== null) return cached
-    const sortedTools = [...capturedTools].sort((a, b) => a.name.localeCompare(b.name))
-    const lines: string[] = [
-      `model: ${model}`,
-      '',
-      capturedSystem.join('\n\n'),
-      '',
-      `## tools (${sortedTools.length})`,
-    ]
-    for (const tool of sortedTools) {
-      lines.push('', `### ${tool.name}`, tool.description, tool.schema)
-    }
-    cached = lines.join('\n')
-    return cached
+function heldParts(pick: (prompt: PromptRecord) => readonly PromptPart[]): Map<string, PromptPart> {
+  const held = new Map<string, PromptPart>()
+  for (const state of laneStates.values()) {
+    for (const part of pick(state.prompt)) held.set(part.digest, part)
+    if (state.pendingChanges !== null) for (const part of pick(state.pendingChanges.previousPrompt)) held.set(part.digest, part)
   }
+  return held
+}
+
+function heldPart(held: Map<string, PromptPart>, digest: string, text: string): PromptPart {
+  let part = held.get(digest)
+  if (part === undefined) held.set(digest, (part = { digest, text }))
+  return part
+}
+
+function renderPrompt(prompt: PromptRecord): string {
+  const sortedTools = [...prompt.tools].sort((a, b) => a.name.localeCompare(b.name))
+  const lines: string[] = [
+    `model: ${prompt.model}`,
+    '',
+    prompt.system.map(part => part.text).join('\n\n'),
+    '',
+    `## tools (${sortedTools.length})`,
+  ]
+  for (const tool of sortedTools) {
+    const shape = jsonParse(tool.part.text) as { description?: unknown; input_schema?: unknown }
+    lines.push('', `### ${tool.name}`, typeof shape.description === 'string' ? shape.description : '', shape.input_schema !== undefined ? safeStringify(shape.input_schema) : '')
+  }
+  return lines.join('\n')
 }
 
 function randomDiffId(): string {
@@ -316,11 +316,11 @@ function formatUnchangedReason(ageMs: number | null): string {
 }
 
 async function writeDiffPatch(
-  renderBefore: () => string,
-  renderAfter: () => string,
+  before: PromptRecord,
+  after: PromptRecord,
 ): Promise<string | undefined> {
   try {
-    const patch = createTwoFilesPatch('prompt-state', 'prompt-state', renderBefore(), renderAfter(), 'before', 'after')
+    const patch = createTwoFilesPatch('prompt-state', 'prompt-state', renderPrompt(before), renderPrompt(after), 'before', 'after')
     const dir = join(tmpdir(), 'mercury')
     await mkdir(dir, { recursive: true })
     const filePath = join(dir, `cache-break-${randomDiffId()}.diff`)
@@ -338,25 +338,30 @@ export function recordPromptState(snapshot: PromptStateSnapshot): void {
     if (key === null) return
 
     const lane: CacheLane = snapshot.lane ?? 'anthropic'
-    const strippedSystem = snapshot.system.map(stripCacheControl)
-    const systemHash = fastHash(safeStringify(strippedSystem))
-    const systemCacheControls = snapshot.system.map(block => block.cache_control ?? null)
-    const systemCacheControlHash = fastHash(safeStringify(systemCacheControls))
+    const heldSystem = heldParts(prompt => prompt.system)
+    const prompt: PromptRecord = { model: snapshot.model, system: [], tools: [] }
     let systemTextLength = 0
     for (const block of snapshot.system) {
-      if (typeof block.text === 'string') systemTextLength += block.text.length
+      const text = typeof block.text === 'string' ? block.text : ''
+      systemTextLength += text.length
+      prompt.system.push(heldPart(heldSystem, digestOf(safeStringify(stripCacheControl(block))), text))
     }
+    const systemHash = digestOf(prompt.system.map(part => part.digest).join(' '))
+    const systemCacheControls = snapshot.system.map(block => block.cache_control ?? null)
+    const systemCacheControlHash = digestOf(safeStringify(systemCacheControls))
 
-    const strippedTools = snapshot.toolSchemas.map(stripCacheControl)
-    const toolSchemasHash = fastHash(safeStringify(strippedTools))
+    const heldTools = heldParts(prompt => prompt.tools.map(tool => tool.part))
     const toolNames: string[] = []
-    const toolHashes = new Map<string, number>()
-    for (let i = 0; i < snapshot.toolSchemas.length; i++) {
-      const rawTool = snapshot.toolSchemas[i]!
+    const toolHashes = new Map<string, string>()
+    for (const rawTool of snapshot.toolSchemas) {
       const name = typeof rawTool.name === 'string' ? rawTool.name : '[non-string-name]'
+      const stripped = safeStringify(stripCacheControl(rawTool))
+      const part = heldPart(heldTools, digestOf(stripped), stripped)
       toolNames.push(name)
-      toolHashes.set(name, fastHash(safeStringify(strippedTools[i])))
+      toolHashes.set(name, part.digest)
+      prompt.tools.push({ name, part })
     }
+    const toolSchemasHash = digestOf(prompt.tools.map(tool => tool.part.digest).join(' '))
 
     const cacheStrategy = snapshot.globalCacheStrategy ?? ''
     const sortedBetas = snapshot.betas ? [...snapshot.betas].sort() : []
@@ -364,7 +369,7 @@ export function recordPromptState(snapshot: PromptStateSnapshot): void {
     const isUsingOverage = snapshot.overageInUse === true
     const effortValue = snapshot.effortValue ?? ''
     const extraBodyHash =
-      snapshot.extraBodyParams !== undefined ? fastHash(safeStringify(snapshot.extraBodyParams)) : 0
+      snapshot.extraBodyParams !== undefined ? digestOf(safeStringify(snapshot.extraBodyParams)) : ''
     const callReferenceDigest = snapshot.callReference?.digest
 
     let prefixFingerprint: PrefixFingerprint | null = null
@@ -378,7 +383,6 @@ export function recordPromptState(snapshot: PromptStateSnapshot): void {
       prefixFingerprint = null
     }
 
-    const renderPrompt = makeLazyRenderer(snapshot.model, snapshot.system, snapshot.toolSchemas)
     const prev = laneStates.get(key)
 
     if (prev === undefined) {
@@ -404,7 +408,7 @@ export function recordPromptState(snapshot: PromptStateSnapshot): void {
         extraBodyHash,
         ...(callReferenceDigest !== undefined ? { callReferenceDigest } : {}),
         prefixFingerprint,
-        renderPrompt,
+        prompt,
         prevCacheReadTokens: null,
         pendingChanges: null,
       })
@@ -488,7 +492,7 @@ export function recordPromptState(snapshot: PromptStateSnapshot): void {
         previousEffort: prev.effortValue,
         newEffort: effortValue,
         extraBodyChanged,
-        previousRenderPrompt: prev.renderPrompt,
+        previousPrompt: prev.prompt,
         ...(firstPrefixDivergence !== undefined ? { firstPrefixDivergence } : {}),
       }
     }
@@ -510,7 +514,7 @@ export function recordPromptState(snapshot: PromptStateSnapshot): void {
     prev.extraBodyHash = extraBodyHash
     prev.callReferenceDigest = callReferenceDigest
     prev.prefixFingerprint = prefixFingerprint
-    prev.renderPrompt = renderPrompt
+    prev.prompt = prompt
     prev.pendingChanges = pendingChanges
   } catch (error) {
     logError(error)
@@ -551,7 +555,7 @@ export async function checkResponseForCacheBreak(
 
     let diffPath: string | undefined
     if (pending !== null) {
-      diffPath = await writeDiffPatch(pending.previousRenderPrompt, state.renderPrompt)
+      diffPath = await writeDiffPatch(pending.previousPrompt, state.prompt)
     }
     const diffClause = diffPath !== undefined ? `, diff: ${diffPath}` : ''
     logForDebugging(

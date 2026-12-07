@@ -149,6 +149,58 @@ section('§C ring bounds, reset, untracked sources')
   check('untracked sources stay untracked (no state, no receipt)', det.recentCacheBreakReceipts().length === before)
 }
 
+section('§D every change is seen, the diff is the whole prompt state, lanes share what they hold')
+{
+  const { readFileSync } = await import('node:fs')
+  const { createTwoFilesPatch } = await import('diff')
+  const schema = (words: string): Record<string, unknown> => ({ type: 'object', properties: { path: { type: 'string', description: words } }, required: ['path'] })
+  const tool = (name: string, description: string, words = 'a path'): Record<string, unknown> => ({ name, description, input_schema: schema(words) })
+
+  for (const [what, a, b] of [
+    ['a tool description', baseSnap({ toolSchemas: [tool('Alpha', 'Aa')] as never }), baseSnap({ toolSchemas: [tool('Alpha', 'B@')] as never })],
+    ['the system prompt', baseSnap({ system: [{ text: 'rule Aa' }] }), baseSnap({ system: [{ text: 'rule B@' }] })],
+    ['a tool schema', baseSnap({ toolSchemas: [tool('Alpha', 'same', 'Aa')] as never }), baseSnap({ toolSchemas: [tool('Alpha', 'same', 'B@')] as never })],
+    ['the extra body', baseSnap({ extraBodyParams: { tag: 'Aa' } }), baseSnap({ extraBodyParams: { tag: 'B@' } })],
+  ] as const) {
+    det.resetPromptCacheBreakDetection()
+    await drive(a, 50_000)
+    await drive(b, 5_000)
+    const receipt = det.recentCacheBreakReceipts().at(-1)
+    check(`${what} that goes from "Aa" to "B@" is a change (the two spellings a 32-bit additive hash cannot tell apart)`, receipt?.classes !== undefined && !receipt.reason.includes('unchanged'), `${receipt?.reason} — the prompt-state digests in recordPromptState are node:crypto hashes of the serialized state`)
+  }
+
+  det.resetPromptCacheBreakDetection()
+  const beforeTools = [tool('Zulu', 'last by name'), tool('Alpha', 'reads a file')]
+  const afterTools = [tool('Zulu', 'last by name'), tool('Alpha', 'reads a file whole'), { name: 'Mike' }]
+  await drive(baseSnap({ system: [{ text: 'first block' }, { text: 'second block' }], toolSchemas: beforeTools as never }), 50_000)
+  await drive(baseSnap({ system: [{ text: 'first block' }, { text: 'second block, reworded' }], toolSchemas: afterTools as never }), 5_000)
+  const rendered = (system: string[], tools: Array<Record<string, unknown>>): string =>
+    [
+      'model: claude-opus-5',
+      '',
+      system.join('\n\n'),
+      '',
+      `## tools (${tools.length})`,
+      ...[...tools].sort((x, y) => String(x.name).localeCompare(String(y.name))).flatMap(t => ['', `### ${t.name}`, typeof t.description === 'string' ? t.description : '', t.input_schema !== undefined ? JSON.stringify(t.input_schema) : '']),
+    ].join('\n')
+  const want = createTwoFilesPatch('prompt-state', 'prompt-state', rendered(['first block', 'second block'], beforeTools), rendered(['first block', 'second block, reworded'], afterTools), 'before', 'after')
+  const diffPath = det.recentCacheBreakReceipts().at(-1)?.diffPath
+  const wrote = diffPath === undefined ? '' : readFileSync(diffPath, 'utf8')
+  check('the diff written at the break is the patch between the two whole prompt states: model, system blocks, tools by name with description and schema', wrote === want && wrote.includes('-reads a file\n+reads a file whole'), `${diffPath ?? 'no diff written'} — renderPrompt builds each side from the parts the lane state holds`)
+
+  det.resetPromptCacheBreakDetection()
+  const settle = (): number => {
+    Bun.gc(true)
+    return process.memoryUsage().heapUsed
+  }
+  const wide = Array.from({ length: 64 }, (_, at) => tool(`Tool${at}`, `tool ${at}`, `${at} `.repeat(16_000)))
+  const serialized = JSON.stringify(wide).length
+  const floor = settle()
+  for (let lane = 0; lane < 10; lane++) det.recordPromptState(baseSnap({ agentId: `agent-${lane}`, querySource: 'agent:custom', toolSchemas: wide.map(row => ({ ...row })) as never }))
+  const held = settle() - floor
+  check(`ten lanes that record the same ${Math.round(serialized / 1024)} KiB of tool schemas hold them once (${Math.round(held / 1024)} KiB held)`, held < serialized * 3, 'a lane state holds digests and references to prompt parts shared by every lane (heldParts), not its own serialization of each schema')
+}
+
 console.log(
   failures === 0
     ? '\n ✅ CACHE-BREAK DETECTOR RECONNECTED (three lanes, Mercury-native receipts)'
