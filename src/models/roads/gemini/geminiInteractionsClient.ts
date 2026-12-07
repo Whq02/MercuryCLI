@@ -87,7 +87,11 @@ export async function* streamGeminiInteractions(options: GeminiInteractionsStrea
     const status = googleErrorStatus(body, httpStatus)
     const base = mapCompatHttpFailure(status, body ?? { message: text || `HTTP ${status}` }, headers)
     const refusal = classifyGeminiAiPlanRefusal({ status, text, model: options.request.model, ...(base.retryAfterMs !== undefined ? { retryAfterMs: base.retryAfterMs } : {}) })
-    options.onRefusal(refusal)
+    options.onRefusal({
+      ...refusal,
+      said: safe(refusal.said),
+      ...(refusal.link !== undefined ? { link: safe(refusal.link) } : {}),
+    })
     const fault: CompatFault = { ...base, message: safe(base.message) }
     delete fault.retryAfterMs
     switch (refusal.case) {

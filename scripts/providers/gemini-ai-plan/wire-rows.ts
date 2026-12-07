@@ -276,6 +276,21 @@ export async function rows(proof: AiPlanProof): Promise<void> {
     script.push(googleError(400, { message: 'User location is not supported for the API use.', status: 'FAILED_PRECONDITION' }))
     const place = await drive([user('Hello?')])
     check('not available in this place: says so in Google\'s words', errorOf(place.minted) === 'API Error: Google does not serve the Google AI Ultra plan in this location: "User location is not supported for the API use."' && place.sent.length === 1, errorOf(place.minted))
+    const linkMarker = '1//fixture-link-redaction-marker'
+    for (const [label, status, message, expected] of [
+      ['client refusal', 403, `OAuth client is not authorized: Bearer ${access}`, 'OAuth client is not authorized: Bearer «masked»'],
+      ['location refusal', 400, `User location is not supported for key ${apiKey}`, 'User location is not supported for key «masked»'],
+      ['plan link', 403, `An active subscription is required: https://one.google.com/ai?token=${linkMarker}`, 'plans are at https://one.google.com/ai?token=«masked»'],
+    ] as const) {
+      reset()
+      script.push(googleError(status, { message }))
+      const { minted } = await drive([user('Check my plan.')])
+      const visible = errorOf(minted) ?? ''
+      const stored = j(minted.map(entry => entryToRecord(entry, { sessionId: 'fixture-session' as never, nextOrdinal: () => String(++ordinal) as never, observedAt: entry.timestamp, source: { channel: 'sdk' } })))
+      for (const [surface, value] of [['visible error', visible], ['transcript record', stored]] as const) {
+        check(`${label}: quoted credentials are masked in the ${surface}`, value.includes(expected) && ![access, apiKey, linkMarker].some(marker => value.includes(marker)), 'mask the refusal before onRefusal in geminiInteractionsClient.ts')
+      }
+    }
     const servesWords = (model: string) => `API Error: the Google AI Ultra plan does not serve '${model}' · it serves gemini-4-neon, gemini-4-hydrogen, gemini-4-carbon and gemini-3.5-flash-lite; /model picks one.`
     reset()
     script.push(googleError(404, { message: 'Requested entity was not found.', status: 'NOT_FOUND' }))
