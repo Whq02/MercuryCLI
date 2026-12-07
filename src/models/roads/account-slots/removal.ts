@@ -13,7 +13,8 @@ import { disconnectOpenaiSubscription, openaiAuthPathForDisplay, resolveOpenaiAp
 import { writeStoredOpenaiApiKey, writeStoredZaiApiKey, writeStoredOpenrouterApiKey, writeStoredGeminiApiKey, writeStoredMoonshotApiKey, writeStoredMetaApiKey, writeStoredZenApiKey, writeStoredMinimaxApiKey, writeStoredTogetherApiKey, writeStoredCohereApiKey, writeStoredGroqApiKey, writeStoredMeliousApiKey, writeStoredOrcarouterApiKey, writeStoredCerebrasApiKey, writeStoredDevinApiKey, writeStoredBedrockApiKey, writeStoredFireworksApiKey, writeStoredQwenApiKey, writeStoredDeepseekApiKey, writeStoredXaiApiKey, writeStoredXaiManagementApiKey, writeStoredNousApiKey, writeStoredCompatApiKey, writeStoredHuggingfaceApiKey, writeStoredLocalApiKey, writeStoredMistralApiKey, writeStoredMistralAdminApiKey, clearEveryStoredCompatKey, credentialFileUnwritten, probeCredentialJson, refuseUnreadSecretsStore, takeCredentialKeptAside } from '../../sign-in/account-ledger/providerSecrets.js'
 import { disconnectOpenrouterOauthKey, openrouterAuthPathForDisplay } from '../openrouter/openrouterAccounts.js'
 import { devinAuthPathForDisplay, disconnectDevinSignIn } from '../devin/devinAccounts.js'
-import { disconnectGeminiOauth, disconnectGeminiPlan, geminiAuthPathForDisplay } from '../gemini/geminiAccounts.js'
+import { disconnectGeminiAiPlan, disconnectGeminiOauth, disconnectGeminiPlan, geminiAuthPathForDisplay } from '../gemini/geminiAccounts.js'
+import { GEMINI_AI_PLAN_CONNECTIONS_PAGE, GEMINI_AI_PLAN_LABEL } from '../gemini/geminiAiPlan.js'
 import { disconnectMoonshotOauth, moonshotAuthPathForDisplay } from '../moonshot/moonshotAccounts.js'
 import { disconnectMetaMuseCode, metaAuthPathForDisplay } from '../meta/metaAccounts.js'
 import { clearStoredXaiSubscription, xaiAuthPathForDisplay } from '../xai/xaiOauth.js'
@@ -109,7 +110,7 @@ export function executeSlotRemoval(
 }
 
 const ACCOUNT_FILE_SIGN_OUTS: Readonly<Record<string, { path: () => string; signOuts: ReadonlyArray<() => void> }>> = {
-  gemini: { path: geminiAuthPathForDisplay, signOuts: [disconnectGeminiOauth, disconnectGeminiPlan] },
+  gemini: { path: geminiAuthPathForDisplay, signOuts: [disconnectGeminiOauth, disconnectGeminiPlan, disconnectGeminiAiPlan] },
   huggingface: { path: huggingfaceAuthPathForDisplay, signOuts: [disconnectHuggingfaceOauth] },
   moonshot: { path: moonshotAuthPathForDisplay, signOuts: [disconnectMoonshotOauth] },
   meta: { path: metaAuthPathForDisplay, signOuts: [disconnectMetaMuseCode] },
@@ -280,6 +281,12 @@ function routeSlotRemoval(
         note: 'Google sign-in dropped — full revocation lives at myaccount.google.com → Security → Third-party access',
         mutated: true,
       }
+    case 'gemini-ai-plan':
+      ;(owners.disconnectGeminiAiPlan ?? disconnectGeminiAiPlan)()
+      return {
+        note: `${GEMINI_AI_PLAN_LABEL} signed out on this device — Google keeps the grant until it ends; /logins gemini disconnects it, or ${GEMINI_AI_PLAN_CONNECTIONS_PAGE}`,
+        mutated: true,
+      }
     case 'gemini-stored-key':
       ;(owners.clearStoredGeminiKey ?? (() => writeStoredGeminiApiKey(null)))()
       return { note: 'stored Gemini API key cleared from the auth-scoped store', mutated: true }
@@ -391,6 +398,7 @@ export function signOutEveryEngineCredential(owners: SlotRemovalOwners = {}): st
     ['openrouter-stored-key', owners.clearStoredOpenrouterKey ?? (() => writeStoredOpenrouterApiKey(null))],
     ['gemini-oauth', owners.disconnectGeminiOauth ?? disconnectGeminiOauth],
     ['gemini-plan', owners.disconnectGeminiPlan ?? disconnectGeminiPlan],
+    ['gemini-ai-plan', owners.disconnectGeminiAiPlan ?? disconnectGeminiAiPlan],
     ['gemini-stored-key', owners.clearStoredGeminiKey ?? (() => writeStoredGeminiApiKey(null))],
     ['moonshot-oauth', owners.disconnectMoonshotOauth ?? disconnectMoonshotOauth],
     ['moonshot-stored-key', owners.clearStoredMoonshotKey ?? (() => writeStoredMoonshotApiKey(null))],

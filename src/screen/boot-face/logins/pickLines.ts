@@ -9,7 +9,7 @@ import { QWEN_KEY_KINDS_SHORT } from '../../../models/roads/qwen/qwenLogin.js';
 import { DEVIN_CONNECT_INTRO, DEVIN_CONNECT_ROWS } from '../../../models/roads/devin/devinLogin.js';
 import { DEVIN_ENV_KEY } from '../../../models/roads/devin/devinAccounts.js';
 import { bedrockKeyStoreLine } from '../../../models/roads/bedrock/bedrockLogin.js';
-import { GEMINI_CONNECT_INTRO, GEMINI_KEY_BILLING_NOTE, geminiConnectRows, geminiKeyLegLines, liveGeminiConnectFacts, type GeminiConnectFacts, type GeminiGuideOpenState } from '../../../models/sign-in/gemini-connect/geminiConnectGuide.js';
+import { GEMINI_AI_PLAN_LEG_DETAIL, GEMINI_CONNECT_INTRO, GEMINI_KEY_BILLING_NOTE, geminiConnectRows, geminiKeyLegLines, liveGeminiConnectFacts, type GeminiConnectFacts, type GeminiGuideOpenState } from '../../../models/sign-in/gemini-connect/geminiConnectGuide.js';
 import { wrapPlain } from '../BootHealthScreen.js';
 import { anthropicArmPickRows, keyPageLine, openaiArmPickRows } from '../../../models/sign-in/flow-cards/loginFamilyRows.js';
 import { keyPageOf, type KeyPageId } from '../../../models/sign-in/flow-cards/keyPage.js';
@@ -143,8 +143,10 @@ export function loginsPickPaneLines(pick: LoginsPickId, pickSel = 0): string[] {
         return 'The choice picks the sign-in host and the base your turns ride; it is remembered with the login.';
       case 'openrouter':
         return "One credential unlocks OpenRouter's whole multi-model catalogue (credits-billed).";
-      case 'gemini':
-        return pickSel === 1 ? GEMINI_KEY_BILLING_NOTE : GEMINI_CONNECT_INTRO;
+      case 'gemini': {
+        const row = geminiPickOptions(liveGeminiConnectFacts())[pickSel]?.value;
+        return row === 'key' ? GEMINI_KEY_BILLING_NOTE : row === 'ai-plan' ? GEMINI_AI_PLAN_LEG_DETAIL : GEMINI_CONNECT_INTRO;
+      }
     }
   })();
   return [

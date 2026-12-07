@@ -11,8 +11,8 @@ import { finishOpenrouterConnect, openrouterConnectFailedReceipt } from '../../.
 import { beginOpenrouterConnect } from '../../../models/roads/openrouter/openrouterAccounts.js';
 import { beginDevinConnect } from '../../../models/roads/devin/devinAccounts.js';
 import { devinConnectFailedReceipt, finishDevinConnect } from '../../../models/roads/devin/devinLogin.js';
-import { finishGeminiPlanConnect, finishGeminiOauthConnect, geminiConnectFailedReceipt } from '../../../models/roads/gemini/geminiLogin.js';
-import { beginGeminiPlanBrowserConnect, beginGeminiBrowserConnect, geminiOauthClientConfig } from '../../../models/roads/gemini/geminiAccounts.js';
+import { finishGeminiAiPlanConnect, finishGeminiPlanConnect, finishGeminiOauthConnect, geminiConnectFailedReceipt } from '../../../models/roads/gemini/geminiLogin.js';
+import { beginGeminiAiPlanBrowserConnect, beginGeminiPlanBrowserConnect, beginGeminiBrowserConnect, geminiOauthClientConfig } from '../../../models/roads/gemini/geminiAccounts.js';
 import { geminiGuideReturnStep, geminiGuideStep } from '../../../models/sign-in/gemini-connect/geminiConnectGuide.js';
 import { errorMessage, errorMessageWithCause } from '../../../platform/errors/errors.js';
 import { openBrowser } from '../../../platform/host-os/browser.js';
@@ -171,7 +171,7 @@ export function startHandlesRunOf(ctx: LoginsFlowContext, leg: HandlesLegId): vo
     setFlow(f => (f?.kind === 'handles' ? { kind: 'handles', handles: { ...f.handles, authorizeUrl } } : f));
   };
   const devinLeg = leg === 'devin-browser' || leg === 'devin-headless';
-  const legFamily = leg === 'openai-browser' ? 'openai' : leg === 'gemini-oauth' || leg === 'gemini-plan' ? 'gemini' : devinLeg ? 'devin' : 'openrouter';
+  const legFamily = leg === 'openai-browser' ? 'openai' : leg === 'gemini-oauth' || leg === 'gemini-plan' || leg === 'gemini-ai-plan' ? 'gemini' : devinLeg ? 'devin' : 'openrouter';
   const onSettledAfterCancel = (): void => discloseLateSettle(lateSettleNotice(legFamily));
   const handles =
     leg === 'openai-browser'
@@ -180,7 +180,9 @@ export function startHandlesRunOf(ctx: LoginsFlowContext, leg: HandlesLegId): vo
         ? beginGeminiBrowserConnect({ onListenerIssue, onSettledAfterCancel })
         : leg === 'gemini-plan'
           ? beginGeminiPlanBrowserConnect({ onListenerIssue, onSettledAfterCancel })
-          : devinLeg
+          : leg === 'gemini-ai-plan'
+            ? beginGeminiAiPlanBrowserConnect({ onListenerIssue, onAuthorizeUrl, onSettledAfterCancel })
+            : devinLeg
             ? beginDevinConnect({ mode: leg === 'devin-browser' ? 'browser' : 'headless', onListenerIssue, onAuthorizeUrl, onSettledAfterCancel })
             : beginOpenrouterConnect({ mode: leg === 'openrouter-browser' ? 'browser' : 'headless', onListenerIssue, onAuthorizeUrl, onSettledAfterCancel });
   handlesRef.current = { cancel: reason => handles.cancel(reason), completeWithRedirect: pasted => handles.completeWithRedirect(pasted) };
@@ -201,6 +203,10 @@ export function startHandlesRunOf(ctx: LoginsFlowContext, leg: HandlesLegId): vo
   } else if (leg === 'gemini-plan') {
     (handles.result as Promise<unknown>)
       .then(async () => land(await finishGeminiPlanConnect()))
+      .catch(error => land({ ok: false, receipt: geminiConnectFailedReceipt(error) }));
+  } else if (leg === 'gemini-ai-plan') {
+    (handles.result as Promise<unknown>)
+      .then(() => land(finishGeminiAiPlanConnect()))
       .catch(error => land({ ok: false, receipt: geminiConnectFailedReceipt(error) }));
   } else if (leg === 'gemini-oauth') {
     (handles.result as Promise<unknown>)
