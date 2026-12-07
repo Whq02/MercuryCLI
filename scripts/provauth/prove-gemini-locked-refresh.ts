@@ -188,7 +188,7 @@ try {
   const deadPlan = await accounts.currentGeminiPlanTokens()
   check('the plan sign-in: invalid_grant answers no tokens after one grant', deadPlan === undefined && server.grants.length === before + 1, `${server.grants.length - before} grants`)
   check('the plan block stands with its project and e-mail, the refresh token blank', file().plan?.email === EMAIL && file().plan?.projectId === 'project-fixture-123' && file().plan?.tokens.refreshToken === '' && file().plan?.tokens.accessToken === 'ya29.plan-old', JSON.stringify(file().plan))
-  check('every other reader sees what it saw after 1.1.0 dropped the block: not connected, no facts, the next source active', accounts.geminiPlanConnected() === false && accounts.geminiPlanFacts() === undefined && accounts.resolveGeminiAccount()?.kind === 'oauth', JSON.stringify(accounts.resolveGeminiAccount()))
+  check('an ended plan stops instead of silently falling through to another source: not connected, no facts, active source is ended-plan', accounts.geminiPlanConnected() === false && accounts.geminiPlanFacts() === undefined && accounts.activeGeminiSource()?.kind === 'ended-plan' && accounts.resolveGeminiAccount() === undefined, JSON.stringify({ active: accounts.activeGeminiSource(), resolved: accounts.resolveGeminiAccount() }))
   const planRow = slot('gemini:plan')
   check('/accounts keeps the Google sign-in row, not signed in, not active, with its e-mail and the expired words', planRow?.signedIn === false && planRow.active === false && planRow.identity.includes(EMAIL) && planRow.signInEmail === EMAIL && planRow.stateNote === EXPIRED_NOTE && planRow.removal.route === 'gemini-plan', JSON.stringify(planRow))
   const planAgain = await accounts.currentGeminiPlanTokens()

@@ -282,9 +282,9 @@ try {
         ? [{ requireAwait: true, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, awaitSettleTicks: 3, data: '\r' }]
         : [
             { requireAwait: true, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, awaitSettleTicks: 3, data: click, targetText: 'Logins/Keys' },
-            { afterPrevTicks: 4, data: '\r' },
+            gate('Logins/Keys', '\r'),
             { ...gate('Google Gemini', click), targetText: 'Google Gemini' },
-            { afterPrevTicks: 4, data: '\r' },
+            gate('Google Gemini', '\r'),
             gate(AGY_ROW, `${ESC}[B${ESC}[B${ESC}[B`, 'card'),
             gate(`❯ ${AGY_ROW}`, '\r', 'help'),
           ]
