@@ -52,7 +52,8 @@ export function googleErrorBody(text: string): Record<string, unknown> | undefin
     let parsed: unknown
     try {
       parsed = JSON.parse(trimmed)
-    } catch {
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error
       continue
     }
     const status = record(Array.isArray(parsed) ? parsed[0] : parsed)

@@ -20,12 +20,8 @@ const GEMINI_AI_PLAN_ADDRESSES = {
 export type GeminiAiPlanAddressKind = keyof typeof GEMINI_AI_PLAN_ADDRESSES
 
 function canonicalLoopback(configured: string): boolean {
-  let url: URL
-  try {
-    url = new URL(configured)
-  } catch {
-    return false
-  }
+  const url = URL.parse(configured)
+  if (url === null) return false
   return (
     url.protocol === 'http:' &&
     (url.hostname === '127.0.0.1' || url.hostname === '[::1]') &&
