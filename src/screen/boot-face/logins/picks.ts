@@ -1,7 +1,7 @@
 import { activateMetaSource, liveMetaConnectFacts, metaConnectRowAction } from '../../../models/roads/meta/metaLogin.js';
 import { moonshotStoredRegion } from '../../../models/roads/moonshot/moonshotAccounts.js';
 import { activateGeminiSource } from '../../../models/roads/gemini/geminiLogin.js';
-import { GEMINI_API_KEY_PAGE, geminiGuideOpeningStep, liveGeminiConnectFacts, geminiConnectRowAction } from '../../../models/sign-in/gemini-connect/geminiConnectGuide.js';
+import { GEMINI_API_KEY_PAGE, geminiGuideOpeningStep, liveGeminiConnectFacts, geminiConnectRowAction, pressGeminiPlanGate } from '../../../models/sign-in/gemini-connect/geminiConnectGuide.js';
 import { openBrowser } from '../../../platform/host-os/browser.js';
 import type { LoginsArmV1 } from './facts.js';
 import { ADD_ENDPOINT_ROW_VALUE } from '../../../models/sign-in/flow-cards/loginFamilyRows.js';
@@ -109,7 +109,7 @@ export function openFlowOf(ctx: LoginsFlowContext, arm: LoginsArmV1): void {
 }
 
 export function resolvePickOf(ctx: LoginsFlowContext, pick: LoginsPickId, value: string): void {
-  const { setFlow, setDraft, startDeviceRun, openGuideStep, startHandlesRun, model, openPick } = ctx;
+  const { flowRef, setFlow, setDraft, startDeviceRun, openGuideStep, startHandlesRun, model, openPick } = ctx;
   setDraft('');
   const kept = offeredSignIn(value);
   if (kept !== undefined) {
@@ -190,7 +190,10 @@ export function resolvePickOf(ctx: LoginsFlowContext, pick: LoginsPickId, value:
         return;
       }
       if (value === 'plan') {
-        startHandlesRun('gemini-plan');
+        const held = flowRef.current?.kind === 'pick' ? flowRef.current.planGate : undefined;
+        const gate = pressGeminiPlanGate(held, lapsed => setFlow(f => (f?.kind === 'pick' && f.planGate?.firstAtMs === lapsed.firstAtMs ? { kind: 'pick', pick: f.pick } : f)));
+        if (gate === 'go') startHandlesRun('gemini-plan');
+        else setFlow({ kind: 'pick', pick: 'gemini', planGate: gate });
         return;
       }
       if (value === 'key') {

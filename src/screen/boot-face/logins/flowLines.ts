@@ -1,6 +1,6 @@
 import type { AnthropicLoginSnapshot } from '../../widgets/faces/anthropicLoginModel.js';
 import { GEMINI_CLIENT_STORED_UNVERIFIED_NOTE } from '../../../models/roads/gemini/geminiAccounts.js';
-import { geminiGuidePaneLines, geminiGuideStep, type GeminiGuideOpenState, GEMINI_PLAN_LEG_DETAIL, GEMINI_PLAN_LEG_TITLE } from '../../../models/sign-in/gemini-connect/geminiConnectGuide.js';
+import { geminiGuidePaneLines, geminiGuideStep, type GeminiGuideOpenState, type GeminiPlanGate, GEMINI_PLAN_LEG_DETAIL, GEMINI_PLAN_LEG_TITLE } from '../../../models/sign-in/gemini-connect/geminiConnectGuide.js';
 import { wrapPlain } from '../BootHealthScreen.js';
 import { META_LOGIN_FAMILY_LABEL } from '../../../models/sign-in/flow-cards/loginFamilyRows.js';
 import { DEVIN_HEADLESS_WORDS } from '../../../models/roads/devin/devinLogin.js';
@@ -225,7 +225,7 @@ function signInCardNotice(state: SignInCardStateV1, draft: string): string {
 
 export type LoginsFlowPaneV1 =
   | { kind: 'anthropic'; snap: AnthropicLoginSnapshot; draftLen: number; backToPicker?: boolean }
-  | { kind: 'pick'; pick: LoginsPickId; pickSel: number }
+  | { kind: 'pick'; pick: LoginsPickId; pickSel: number; planGated?: true }
   | { kind: 'key'; leg: FaceKeyLegId; note: string | null; draftLen: number; storing: boolean; opened?: GeminiGuideOpenState; page?: KeyPageAsk }
   | { kind: 'device'; device: DeviceWaitStateV1; nowMs: number }
   | { kind: 'handles'; handles: HandlesWaitStateV1; draftLen: number }
@@ -464,7 +464,7 @@ export function loginsFlowPaneLines(pane: LoginsFlowPaneV1, width = DETAIL_W): s
 
 export type OpenFlowState =
   | { kind: 'anthropic' }
-  | { kind: 'pick'; pick: LoginsPickId }
+  | { kind: 'pick'; pick: LoginsPickId; planGate?: GeminiPlanGate }
   | { kind: 'key'; leg: FaceKeyLegId; note: string | null; storing: boolean; opened?: GeminiGuideOpenState; page?: KeyPageAsk }
   | { kind: 'device'; device: DeviceWaitStateV1 }
   | { kind: 'handles'; handles: HandlesWaitStateV1 }

@@ -1279,8 +1279,10 @@ Run `/accounts` to see every connected account and API key across all providers:
 - **anthropic**: the account scope ring plus the API-key ladder, source-honest;
 - **openai**: the subscription store and the stored key, both shown when both exist;
 - **gemini**: Sign in with Google (your plan's quota), an API key, or your
-  own OAuth client. The first time you pick Sign in with Google, one line says
-  it is re-enabled and asks you to check Google's terms before you sign in.
+  own OAuth client. ↵ on Sign in with Google shows one line asking you to
+  check Google's latest terms for your plan; ↵ twice more within 20 seconds
+  signs in. It asks at every sign-in; ↵ that makes a stored sign-in active
+  does not ask.
   Sign in with Google runs Gemini on the plan of the Google
   account you pick (a free account, Google AI Pro, Google AI Ultra, or a
   Gemini Code Assist licence) the way Google's own Antigravity client does:

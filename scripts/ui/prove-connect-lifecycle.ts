@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { mock } from 'bun:test'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createElement } from 'react'
@@ -15,9 +15,6 @@ process.env.MERCURY_CONFIG_DIR = home
 
 const geminiAccounts = await import('../../src/models/roads/gemini/geminiAccounts.js')
 const geminiLogin = await import('../../src/models/roads/gemini/geminiLogin.js')
-const { GEMINI_PLAN_BACK_NOTE } = await import('../../src/models/sign-in/gemini-connect/geminiConnectGuide.js')
-const { enableConfigs } = await import('../../src/platform/config/globalConfig.js')
-enableConfigs()
 const hfLogin = await import('../../src/models/roads/huggingface/huggingfaceLogin.js')
 const kimiLogin = await import('../../src/models/roads/moonshot/moonshotLogin.js')
 
@@ -94,9 +91,8 @@ for (const leg of ['plan', 'oauth'] as const) {
   try {
     await settle(150)
     if (leg === 'oauth') { await press(board, KEY.down); await press(board, KEY.down) }
-    await press(board, KEY.enter)
+    for (let at = 0; at < (leg === 'plan' ? 3 : 1); at++) await press(board, KEY.enter)
     assert(await waitFor(() => board.screen().includes('paste the redirected URL'), 2000), `src/models/sign-in/flow-cards/GeminiConnect.tsx ${leg} browser connect did not paint 'paste the redirected URL': ${board.screen().slice(0, 140)}`)
-    assert.equal(board.screen().includes(GEMINI_PLAN_BACK_NOTE), leg === 'plan', `src/models/sign-in/flow-cards/GeminiConnect.tsx ${leg}: the re-enabled line shows under Sign in with Google the first time it is picked, and under no other row: ${board.screen().slice(0, 200)}`)
     await press(board, 'fixture-authorization-code')
     assert(!board.screen().includes('fixture-authorization-code'), `${leg}: redirect code masked`)
     await press(board, KEY.enter)
@@ -107,17 +103,6 @@ for (const leg of ['plan', 'oauth'] as const) {
     assert.equal(cancelCount, before + 1, `${leg}: listener cancelled`)
     assert.equal(results.length, 0, `${leg}: unmount cancellation cannot settle the parent`)
     console.log(`PASS ${leg}: masked redirect, original submitted, cancelled listener, stale rejection`)
-  } finally { board.unmount() }
-}
-
-{
-  const board = await mount(GeminiConnect, [])
-  try {
-    await settle(150)
-    await press(board, KEY.enter)
-    assert(await waitFor(() => board.screen().includes('paste the redirected URL'), 2000), `src/models/sign-in/flow-cards/GeminiConnect.tsx: a second Sign in with Google did not reach the browser step: ${board.screen().slice(0, 140)}`)
-    assert(!board.screen().includes(GEMINI_PLAN_BACK_NOTE), 'src/models/sign-in/flow-cards/GeminiConnect.tsx: the re-enabled line shows once for a config home (hasSeenGoogleSignInNote), not at every sign-in')
-    console.log('PASS the re-enabled line shows once')
   } finally { board.unmount() }
 }
 

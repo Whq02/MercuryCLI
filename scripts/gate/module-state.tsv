@@ -2727,6 +2727,8 @@ src/models/sign-in/flow-cards/loginFamilyRows.ts	openaiArmPickRows	process	modul
 src/models/sign-in/flow-cards/readiness.tsx	READINESS_ROWS	process	module	Load-time list with no local writer
 src/models/sign-in/gemini-connect/geminiConnectGuide.ts	GEMINI_API_KEY_PAGE	process	module	Load-time table with no local writer
 src/models/sign-in/gemini-connect/geminiConnectGuide.ts	GEMINI_GOOGLE_ACCOUNT_STEPS	process	module	Load-time list with no local writer
+src/models/sign-in/gemini-connect/geminiConnectGuide.ts	GEMINI_PLAN_GATE_CLOCK	process	module	load-time data; no local writer
+src/models/sign-in/gemini-connect/geminiConnectGuide.ts	geminiPlanGateClock	test	module	test-only clock override for the Sign in with Google gate installed by _setGeminiPlanGateClockForProofs
 src/models/sign-in/lifecycle/oauthLifecycle.ts	clearOAuthTokenCache	reset-export
 src/models/sign-in/lifecycle/oauthLifecycle.ts	in401	process	module	Pending account recovery requests reused until they settle
 src/models/sign-in/lifecycle/oauthLifecycle.ts	lastCredentialsMtimeMs	process	module	Last modification time observed for the account credential file
