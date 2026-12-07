@@ -87,7 +87,7 @@ export function transcriptHeadFacts(rec: { sessionId: string; workspaceId: strin
 
 async function mintOne(rec: ConcourseWorkerRecordV1, description: string, signal: AbortSignal): Promise<boolean> {
   const { generateSessionTitle } = await import('./sessionTitle.js')
-  const title = await generateSessionTitle(description, signal)
+  const title = await generateSessionTitle(description, signal, rec.modelKey)
   if (title === null) return false
   try {
     const { daemonControlRpc } = await import('../../daemon/control/controlSocket.js')

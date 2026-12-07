@@ -1,3 +1,4 @@
+import { agyOwnsTranscript } from '../../models/catalogue/utilityModel.js'
 import type { ToolUseContext } from '../../tools/kit/tool.js'
 import { beginQueuedFold } from '../../screen/composer/input-core/command-queue.js'
 import type { AssistantMessage, Message } from '../message-shapes/message.js'
@@ -474,6 +475,7 @@ export async function autoFoldIfNeeded(
     ...extra,
   })
 
+  if (agyOwnsTranscript(toolUseContext.options?.engineModel)) return notFolded()
   if (!flagEnabled('MERCURY_COMPACT')) {
     return notFolded(forced ? { refusal: 'compaction is disabled (MERCURY_COMPACT=0)' } : undefined)
   }

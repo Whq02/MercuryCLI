@@ -1,3 +1,4 @@
+import { AGY_NAME_WORDS, agyOwnsTranscript, focusedTranscriptModel } from '../../models/catalogue/utilityModel.js'
 import type { UUID } from 'node:crypto'
 import type { LocalJSXCommandContext, LocalJSXCommandOnDone } from '../catalogue/command.js'
 import { getSessionId } from '../../boot/process-state/processState.js'
@@ -15,6 +16,10 @@ export async function call(
   const focusedSessionId = hasFocusedSession() ? getFocusedSessionConnector().sessionId() : ''
   let rawName = (args ?? '').trim()
   if (rawName === '') {
+    if (agyOwnsTranscript(focusedTranscriptModel(context.options?.engineModel))) {
+      onDone(AGY_NAME_WORDS, { display: 'system' })
+      return null
+    }
     const messages = context.messages ?? []
     let startIdx = 0
     for (let i = messages.length - 1; i >= 0; i--) {

@@ -207,6 +207,42 @@ export async function sessionRows(road: Road): Promise<void> {
     const reply = await callWithModel({ systemPrompt: asSystemPrompt([]), userPrompt: PROMPT, signal: new AbortController().signal, options: { model, querySource: 'session_title', isNonInteractiveSession: true, agents: [], mcpTools: [], hasAppendSystemPrompt: false } as never })
     t.check(`a side call naming ${model} is refused before any request, and nothing reaches a provider`, reply.isApiErrorMessage === true && reached.length === 0 && road.trips.length === tripsBefore, `${json({ reached, trips: road.trips.slice(tripsBefore), reply: reply.message.content })} — dispatchRoute in src/models/roads/callModelRouter.ts must refuse an agy id before it is taken for an unrecognised Anthropic id`)
   }
+  t.section("the focused agy session owns its transcript, even when the process model is not agy")
+  const { call: rename } = await import('../../src/commands/rename/rename.ts')
+  const { call: compact } = await import('../../src/commands/compact/compact.ts')
+  const { autoFoldIfNeeded } = await import('../../src/engine/compaction/autoFold.ts')
+  const { callUtilityModel } = await import('../../src/models/roads/anthropic/streamCore.ts')
+  const { NoSessionConnector } = await import('../../src/engine/connector/noSessionConnector.ts')
+  const { setFocusedSessionConnector, releaseFocusedSessionConnector } = await import('../../src/engine/connector/focusedConnector.ts')
+  const previousModel = bootstrap.getEngineModelOverride()
+  bootstrap.setEngineModelOverride('claude-opus-5')
+  const focus = new NoSessionConnector()
+  const ambient = focus.modelFacts()
+  setFocusedSessionConnector(Object.assign(focus, { modelFacts: () => ({ ...ambient, effective: 'agy', effectiveSource: 'record' as const }) }))
+  const state = getDefaultAppState()
+  const context = { messages: carried, getAppState: () => state, setAppState() {}, options: { engineModel: ambient.effective, isNonInteractiveSession: true, tools: [], commands: [] }, abortController: new AbortController() }
+  try {
+    const seen = (before: number): string => json(reached.slice(before))
+    let at = reached.length
+    let words = ''
+    await rename(text => { words = text ?? '' }, context as never, '')
+    t.check('bare /rename keeps the transcript on the agy road and points to an explicit name', words === "Use /rename <name> to name this agy session without sending its chat to another model." && reached.length === at, `${words} · recorder ${seen(at)} — the focused session owns the command, not the ambient model`)
+    at = reached.length
+    await rename(text => { words = text ?? '' }, context as never, 'Fixture name')
+    t.check('/rename with an explicit name still works and asks no model', words === 'Renamed this session to Fixture name' && reached.length === at, `${words} · recorder ${seen(at)}`)
+    at = reached.length
+    const manual = await compact('', context as never).catch(error => ({ type: 'error', value: String(error) }))
+    t.check('/compact leaves context with agy and asks no model', manual.type === 'text' && manual.value === "agy manages this session's context, so Mercury did not compact it." && reached.length === at, `${json(manual)} · recorder ${seen(at)}`)
+    at = reached.length
+    const auto = await autoFoldIfNeeded(carried, { ...context, options: { ...context.options, engineModel: 'agy' } } as never, { toolUseContext: context, forkContextMessages: carried } as never, 'repl_main_thread', undefined, 0, { kind: 'overflow' } as never).catch(() => null)
+    t.check('even forced overflow runs no automatic fold for an agy session', auto?.wasFolded === false && auto.refusal === undefined && reached.length === at, `${json(auto)} · recorder ${seen(at)}`)
+    at = reached.length
+    const utility = await callUtilityModel({ userPrompt: PROMPT, signal: context.abortController.signal, label: true, options: { querySource: 'rename_generate_name', isNonInteractiveSession: true, agents: [], mcpTools: [], hasAppendSystemPrompt: false } })
+    t.check('the utility door itself refuses before selecting a helper or ambient provider', utility.isApiErrorMessage === true && json(utility.message.content).includes("nothing was sent to another model") && reached.length === at, `recorder ${seen(at)} — callUtilityModel checks the owning session before resolving the label model`)
+  } finally {
+    releaseFocusedSessionConnector()
+    bootstrap.setEngineModelOverride(previousModel)
+  }
   recorder.close()
   if (keptEnv.key === undefined) delete process.env.ANTHROPIC_API_KEY
   else process.env.ANTHROPIC_API_KEY = keptEnv.key
