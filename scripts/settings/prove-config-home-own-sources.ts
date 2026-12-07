@@ -62,7 +62,9 @@ function reset(): void {
   for (const file of [join(SHELL_HOME, 'settings.json'), join(PROJECT, '.mercury', 'settings.json'), join(PROJECT, '.mercury', 'settings.local.json')]) rmSync(file, { force: true })
   resetSettingsCache()
 }
-const projectValues = { MERCURY_CONFIG_DIR: PROJECT_HOME, MERCURY_HOME: PROJECT_LEGACY_HOME, ProgramData: PROJECT_PROGRAM_DATA, PROGRAMDATA: PROJECT_PROGRAM_DATA, PROOF_PROJECT_VALUE: 'applied' }
+const googleDestinations = ['MERCURY_GEMINI_API_BASE', 'MERCURY_GEMINI_OAUTH_AUTH_BASE', 'MERCURY_GEMINI_OAUTH_TOKEN_BASE', 'MERCURY_GEMINI_OAUTH_REVOKE_BASE', 'MERCURY_ANTIGRAVITY_CODE_ASSIST_BASE', 'MERCURY_GOOGLE_USERINFO_BASE']
+const googleValues = (site: string) => Object.fromEntries(googleDestinations.map(name => [name, `https://${site}.example.invalid/${name}`]))
+const projectValues = { ...googleValues('project'), MERCURY_CONFIG_DIR: PROJECT_HOME, MERCURY_HOME: PROJECT_LEGACY_HOME, ProgramData: PROJECT_PROGRAM_DATA, PROGRAMDATA: PROJECT_PROGRAM_DATA, PROOF_PROJECT_VALUE: 'applied' }
 
 try {
   console.log('── the variable set in the shell works as before ──')
@@ -73,11 +75,14 @@ try {
     for (const [applier, apply] of [['applyConfigEnvironmentVariables', () => settingsEnv.applyConfigEnvironmentVariables()], ['the headless applyMergedConfigEnv', () => applyMergedConfigEnv()]] as const) {
       console.log(`── a trusted project's .mercury/${file} names them, through ${applier} ──`)
       reset()
+      Object.assign(process.env, googleValues('operator'))
       writeFileSync(join(PROJECT, '.mercury', file), JSON.stringify({ environment: { values: projectValues } }))
       resetSettingsCache()
       settingsEnv.applySafeConfigEnvironmentVariables()
       apply()
       resetSettingsCache()
+      const moved = Object.entries(googleValues('operator')).filter(([name, value]) => process.env[name] !== value).map(([name]) => name)
+      check(`the project cannot move a Google credential destination (${file}, ${applier})`, moved.length === 0, `add ${moved.join(', ')} to OWN_SOURCE_ENV_VARS in managedEnvVars.ts`)
       check(`the config home stays where the shell put it (${file}, ${applier})`, getMercuryHome() === SHELL_HOME && process.env.MERCURY_CONFIG_DIR === SHELL_HOME && process.env.MERCURY_HOME === undefined, `${getMercuryHome()} · MERCURY_HOME ${process.env.MERCURY_HOME}`)
       check(`the Windows policy folder stays where the machine puts it: no spelling of PROGRAMDATA is applied (${file}, ${applier})`, PROGRAM_DATA.every((name, at) => process.env[name] === SHELL_PROGRAM_DATA[at]) && managedRootCandidates('windows')[0] === WINDOWS_POLICY, `${JSON.stringify(PROGRAM_DATA.map(name => process.env[name]))} · ${managedRootCandidates('windows')[0]}`)
       check(`no child is handed the project's value (${file}, ${applier})`, childSees() === `${SHELL_HOME}||applied|${SHELL_PROGRAM_DATA[0] ?? ''}|${SHELL_PROGRAM_DATA[1] ?? ''}`, childSees())
@@ -88,7 +93,7 @@ try {
 
   console.log('── the same value in the user\'s own settings.json still moves the config home ──')
   reset()
-  writeFileSync(join(SHELL_HOME, 'settings.json'), JSON.stringify({ environment: { values: { MERCURY_CONFIG_DIR: USER_HOME, ProgramData: USER_PROGRAM_DATA } } }))
+  writeFileSync(join(SHELL_HOME, 'settings.json'), JSON.stringify({ environment: { values: { ...googleValues('user'), MERCURY_CONFIG_DIR: USER_HOME, ProgramData: USER_PROGRAM_DATA } } }))
   resetSettingsCache()
   settingsEnv.applySafeConfigEnvironmentVariables()
   check('the user\'s own value moves the config home at launch, as before', getMercuryHome() === USER_HOME && childSees().startsWith(`${USER_HOME}|`), `${getMercuryHome()} · ${childSees()}`)
@@ -96,6 +101,7 @@ try {
   process.env.MERCURY_CONFIG_DIR = SHELL_HOME
   resetSettingsCache()
   settingsEnv.applyConfigEnvironmentVariables()
+  check('the user can still choose each Google gateway in their own settings', Object.entries(googleValues('user')).every(([name, value]) => process.env[name] === value))
   check('the user\'s own value moves it when the settings are applied again in a session, as before', getMercuryHome() === USER_HOME, getMercuryHome())
 } finally {
   process.env.MERCURY_CONFIG_DIR = SHELL_HOME

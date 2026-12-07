@@ -2,6 +2,7 @@ import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import type { McpServer } from '@agentclientprotocol/sdk'
+import { acpSeatTransport, streamOfNdjsonChild } from '../../src/crew/crewmates/adapters/acpProfile.ts'
 import { realNdjsonChild } from '../../src/crew/crewmates/adapters/ndjsonChild.ts'
 import { agyCandidates, agyInstallCommand, agyLookupCandidates, findAgy } from '../../src/integrations/antigravity/agyBinary.ts'
 import { isProofShapeRun } from '../../src/models/roads/privacyLevel.ts'
@@ -61,6 +62,22 @@ export async function processRows(road: Road): Promise<void> {
   }
 
   try {
+    t.section('A child that exits before reading cannot crash the ACP host')
+    {
+      const child = realNdjsonChild(node, ['-e', 'process.exit(7)'], { cwd: workspace })
+      await new Promise<void>(resolve => child.onExit(() => resolve()))
+      const writer = streamOfNdjsonChild(child).writable.getWriter()
+      const failedWrite = await writer.write({ jsonrpc: '2.0', id: 1, method: 'initialize' }).then(() => null, String)
+      writer.releaseLock()
+      t.check('writing after child exit never throws from the SDK output stream', failedWrite === null, String(failedWrite))
+
+      const missing = join(workspace, 'absent-acp-peer')
+      const seat = acpSeatTransport('goose', 'goose', { command: [missing, 'acp'], cwd: workspace })
+      const seatFailure = await seat.handshake().then(() => '', String)
+      const sessionFailure = await start('missing-peer', 'turn', { path: missing }).then(() => '', String)
+      t.check('both the crew seat and the agy session report the failed spawn to the caller', /ENOENT/i.test(seatFailure) && /ENOENT/i.test(sessionFailure), json({ seatFailure, sessionFailure }))
+    }
+
     t.section('Found: the user’s own agy, read by its version; without it, Google’s command and nothing fetched')
     {
       const shim = join(binDir, 'agy')

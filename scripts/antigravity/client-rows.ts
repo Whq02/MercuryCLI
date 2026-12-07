@@ -1,3 +1,5 @@
+import { jest } from 'bun:test'
+import { withDeadline } from '../../src/platform/async/deadline.ts'
 import { statSync } from 'node:fs'
 import { join } from 'node:path'
 import type { RequestPermissionRequest, RequestPermissionResponse } from '@agentclientprotocol/sdk'
@@ -64,6 +66,34 @@ export async function clientRows(road: Road): Promise<void> {
       json({ auth: auth.map(a => a.msg?.params), end }),
     )
     await run.client.close()
+  }
+
+  for (const cut of ['before', 'during', 'deadline'] as const) {
+    let exited = false
+    const run = await startOnStandIn(road, `auth-${cut}`, 'auth-wait', { onExit: () => { exited = true } })
+    const controller = new AbortController()
+    try {
+      if (cut === 'before') controller.abort()
+      if (cut === 'deadline') jest.useFakeTimers()
+      const outcome = rejected(run.client.authenticate(controller.signal))
+      if (cut === 'during') {
+        await until(() => sentBy(run.entries(), 'authenticate').length === 1)
+        controller.abort()
+      }
+      if (cut === 'deadline') {
+        jest.advanceTimersByTime(300_000)
+        jest.useRealTimers()
+      }
+      const reason = await withDeadline(outcome, 2000, () => null)
+      const requests = sentBy(run.entries(), 'authenticate').length
+      t.check(`an authentication ${cut === 'deadline' ? 'timeout' : `aborted ${cut} dispatch`} stops its child without sending a prompt`,
+        reason instanceof Error && (cut === 'deadline' ? reason.message.includes('authenticate within 300s') : reason.name === 'AbortError') && exited &&
+          (cut === 'before' ? requests === 0 : cut === 'during' ? requests === 1 : requests <= 1) && sentBy(run.entries(), 'session/prompt').length === 0,
+        json({ reason: String(reason), exited, requests }))
+    } finally {
+      if (cut === 'deadline') jest.useRealTimers()
+      await run.client.close()
+    }
   }
 
   t.section('Account errors: recognised, shown with agy’s words, never retried')
@@ -156,7 +186,7 @@ export async function clientRows(road: Road): Promise<void> {
       agyFailureLine({ kind: 'suspended', text: SUSPENSION_WORDS }) === `Google has disabled Antigravity on this account; Mercury sends agy nothing more this run — ${SUSPENSION_WORDS}` &&
         agyFailureLine({ kind: 'forbidden', text: 'x' }) === "Google refused agy's request (403) — x" &&
         agyFailureLine({ kind: 'quota', text: QUOTA_WORDS, resetsIn: '4h33m33s' }) === `agy's quota is used up; it resets in 4h33m33s — ${QUOTA_WORDS}` &&
-        agyFailureLine({ kind: 'not-signed-in', text: 'Authentication required' }) === "agy is not signed in: sign in from Google's agy in Logins, or run agy once in a terminal — Authentication required" &&
+        agyFailureLine({ kind: 'not-signed-in', text: 'Authentication required' }) === "agy is not signed in: in Logins choose Google Gemini → Google's agy, or run agy once in a terminal — Authentication required" &&
         agyFailureLine({ kind: 'agy-error', text: 'x' }) === 'agy reported an error — x',
       agyFailureLine({ kind: 'quota', text: QUOTA_WORDS, resetsIn: '4h33m33s' }),
     )
