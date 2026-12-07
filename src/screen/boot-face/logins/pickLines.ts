@@ -118,6 +118,8 @@ function familyPickOptions(
 }
 
 export function loginsPickPaneLines(pick: LoginsPickId, pickSel = 0): string[] {
+  const geminiRow = pick === 'gemini' ? geminiPickOptions(liveGeminiConnectFacts())[pickSel]?.value : undefined;
+  if (geminiRow === AGY_ROW_VALUE) return wrapPlain(AGY_HELP_LINE, DETAIL_W);
   const body = ((): string => {
     switch (pick) {
       case 'xai':
@@ -144,10 +146,8 @@ export function loginsPickPaneLines(pick: LoginsPickId, pickSel = 0): string[] {
         return 'The choice picks the sign-in host and the base your turns ride; it is remembered with the login.';
       case 'openrouter':
         return "One credential unlocks OpenRouter's whole multi-model catalogue (credits-billed).";
-      case 'gemini': {
-        const row = geminiPickOptions(liveGeminiConnectFacts())[pickSel]?.value;
-        return row === AGY_ROW_VALUE ? AGY_HELP_LINE : row === 'key' ? GEMINI_KEY_BILLING_NOTE : row === 'ai-plan' ? GEMINI_AI_PLAN_LEG_DETAIL : GEMINI_CONNECT_INTRO;
-      }
+      case 'gemini':
+        return geminiRow === 'key' ? GEMINI_KEY_BILLING_NOTE : geminiRow === 'ai-plan' ? GEMINI_AI_PLAN_LEG_DETAIL : GEMINI_CONNECT_INTRO;
     }
   })();
   return [
