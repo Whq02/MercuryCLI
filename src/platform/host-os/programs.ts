@@ -175,7 +175,7 @@ export function missingSpawnCommandError(
     return missing()
   }
   const pathValue = envValueInsensitive(env, 'PATH') ?? envValueInsensitive(hostEnv(), 'PATH') ?? ''
-  const dirs = [cwd ?? process.cwd(), ...searchDirs(pathValue, platform)]
+  const dirs = [cwd ?? process.cwd(), ...programSearchDirs(pathValue, platform)]
   for (const dir of dirs) {
     for (const spelling of spellings) {
       const candidate = path.resolve(dir, spelling)
