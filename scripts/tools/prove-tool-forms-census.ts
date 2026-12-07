@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 process.env.MERCURY_DESKTOP_DRIVER = 'none'
+import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -148,6 +149,29 @@ for (const fixture of fixtures) {
 section(`§1 the roster: ${catalogued} tools in the scratch catalogue, ${roster.size - catalogued - fixtures.length} more reached through their modules, ${fixtures.length} MCP-shaped fixtures`)
 t('the catalogue is the real one (more than 40 tools)', catalogued > 40, String(catalogued), 'getAllBaseTools in src/tools/kit/toolList.ts returned too few tools; check the tool catalogue it assembles')
 for (const core of ['Read', 'Edit', 'Write', 'Bash', 'Glob', 'Grep', 'ChangeSet', 'WebFetch', 'Crewmate', 'AskUserQuestion']) t(`roster carries ${core}`, roster.has(core), '', 'the tool is missing from getAllBaseTools in src/tools/kit/toolList.ts, or its module under src/tools no longer exports it by that name')
+const LOADED_FIRST: Array<[name: string, file: string, inBaseRoster: boolean]> = [
+  ['Sleep', 'sleep/SleepTool.tsx', true],
+  ['Monitor', 'monitor/MonitorTool.ts', true],
+  ['RecordConvention', 'record-convention/RecordConventionTool.ts', true],
+  ['ResumeCrewmate', 'resume-crewmate/ResumeCrewmateTool.ts', true],
+  ['PowerShell', 'powershell/PowerShellTool.tsx', process.platform === 'win32'],
+]
+for (const [name, file, inBaseRoster] of LOADED_FIRST) {
+  const entry = `globalThis.MACRO = { VERSION: '1.0.0' }
+await import(${JSON.stringify(join(toolsFolder, file))})
+const { getAllBaseTools, offeredToolNames } = await import(${JSON.stringify(join(toolsFolder, 'kit/toolList.ts'))})
+const tools = getAllBaseTools()
+console.log(JSON.stringify({ tools: tools.length, holes: tools.filter(tool => tool === undefined || typeof tool.name !== 'string').length, listed: tools.some(tool => tool?.name === ${JSON.stringify(name)}), offered: offeredToolNames().has(${JSON.stringify(name)}) }))`
+  const ran = spawnSync(process.execPath, ['-e', entry], { encoding: 'utf8', env: process.env })
+  const said = ran.stdout.trim().split('\n').at(-1) ?? ''
+  const read = ran.status === 0 && said.startsWith('{') ? (JSON.parse(said) as { tools: number; holes: number; listed: boolean; offered: boolean }) : undefined
+  t(
+    `a process that loads ${file} before the catalogue still gets every tool, ${name} among them`,
+    read !== undefined && read.holes === 0 && read.tools === catalogued && read.offered && read.listed === inBaseRoster,
+    read === undefined ? `the process ended with ${ran.status ?? ran.signal}: ${ran.stderr.trim().slice(-400)}` : `${read.tools} tools against ${catalogued}, ${read.holes} of them undefined, ${name} listed ${read.listed}, offered ${read.offered}`,
+    `the catalogue in src/tools/kit/toolList.ts was read before ${file} finished loading: an import that runs at load joins the two files in a cycle; bun scripts/gate/prove-outside-the-import-cycle.ts names the import to cut`,
+  )
+}
 
 const PUBLISHED_FORMATS = new Set(['date-time', 'time', 'date', 'duration', 'email', 'hostname', 'ipv4', 'ipv6', 'uuid'])
 const PUBLISHED_TYPES = new Set(['string', 'number', 'boolean', 'integer', 'object', 'array', 'null'])
