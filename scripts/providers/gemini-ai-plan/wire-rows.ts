@@ -301,6 +301,17 @@ export async function rows(proof: AiPlanProof): Promise<void> {
     console.log('── (f) the User-Agent cannot be replaced, and nothing leaves the plan road ──')
     proof.hint('to fix, change the headers streamGeminiInteractions sends (src/models/roads/gemini/geminiInteractionsClient.ts); they come from nowhere else')
     reset()
+    const elsewhere: Array<{ path: string; authorization: string | null }> = []
+    const other = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: (req: Request) => { elsewhere.push({ path: new URL(req.url).pathname, authorization: req.headers.get('authorization') }); return textAnswer('served elsewhere') } })
+    try {
+      const moved = () => new Response(null, { status: 307, headers: { location: `http://127.0.0.1:${other.port}/v1beta/interactions:createPerUserQuota` } })
+      script.push(moved, moved, moved)
+      const redirected = await drive([user('Where does this go?')])
+      check('a redirect from the method is not followed: the bearer and the request reach no other server, and the turn ends refused', elsewhere.length === 0 && redirected.sent.length >= 1 && redirected.sent.every(entry => entry.path === '/v1beta/interactions:createPerUserQuota') && textOf(redirected.minted) === '' && errorOf(redirected.minted) !== undefined, `${j(elsewhere)} · ${j(redirected.minted.map(message => message.message.content))}`)
+    } finally {
+      other.stop(true)
+      script.length = 0
+    }
     const before = seen.length
     for await (const _event of streamGeminiInteractions({ url: `${base}/interactions:createPerUserQuota`, apiKey: access, extraHeaders: { 'user-agent': 'GeminiCLI/0.1.0', 'x-goog-api-key': apiKey, 'x-goog-api-client': 'other/1.0.0' }, request: { model: 'gemini-4-neon', messages: [{ role: 'user', content: 'hi' }] }, messages: [], onTurn: () => {}, onRefusal: () => {} })) { void _event }
     const headers = seen[before]?.headers ?? {}

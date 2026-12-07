@@ -263,7 +263,7 @@ export async function* streamGeminiInteractions(options: GeminiInteractionsStrea
     const response = await (options.fetchImpl ?? getApiFetch())(options.url, {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'text/event-stream', authorization: `Bearer ${options.apiKey ?? ''}`, 'user-agent': geminiAiPlanUserAgent() },
-      body, signal: controller.signal,
+      body, signal: controller.signal, redirect: 'error',
       ...(options.fetchImpl ? {} : getProxyFetchOptions()),
     })
     headersReceived = true
