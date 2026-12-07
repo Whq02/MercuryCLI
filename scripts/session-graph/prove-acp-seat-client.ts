@@ -453,8 +453,8 @@ try {
       const retiredRes = await call('attach devin', localCallContext)
       const retiredText = retiredRes.type === 'text' ? retiredRes.value : ''
       t.check(
-        '/crew attach devin, with a devin program on PATH, is an unknown adapter: the usage line names codex, opencode and goose, no child starts and no seat attaches',
-        retiredText === "/crew attach <codex|opencode|goose> — 'devin' is not an attachable adapter" && readStubLog(retiredLog).length === 0 && bridge.listAttachedSeats().length === 0,
+        '/crew attach devin, with a devin program on PATH, is an unknown adapter: the usage line names codex, opencode, goose and antigravity, no child starts and no seat attaches',
+        retiredText === "/crew attach <codex|opencode|goose|antigravity> — 'devin' is not an attachable adapter" && readStubLog(retiredLog).length === 0 && bridge.listAttachedSeats().length === 0,
         `${retiredText} — remove the kind from the attach branch of src/commands/crew/index.ts and from AcpAdapterKind in src/crew/crewmates/adapters/acpProfile.ts`,
       )
       for (const [kind, label] of [['opencode', 'OpenCode'], ['goose', 'goose']] as const) {
