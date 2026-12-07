@@ -1260,6 +1260,7 @@ during setup:
 - **Anthropic:** Claude subscription, Console sign-in or API key.
 - **OpenRouter:** catalogue access through OAuth or an API key; model requests deny data collection and require every parameter from the start.
 - **Google Gemini:** Sign in with Google, an API key, or your own OAuth client.
+  The separate Google AI Ultra plan sign-in is offered only when its OAuth client is configured.
 - **Hugging Face:** device-code sign-in or Hub token.
 - **Kimi (Moonshot):** device-code sign-in or API key.
 - **GLM (Z.AI):** a GLM Coding Plan subscription key or a general pay-as-you-go API key (`/logins zai` or `ZAI_API_KEY` with `ZAI_KEY_PLAN=coding|general`).
@@ -1294,8 +1295,9 @@ Run `/accounts` to see every connected account and API key across all providers:
 
 - **anthropic**: the account scope ring plus the API-key ladder, source-honest;
 - **openai**: the subscription store and the stored key, both shown when both exist;
-- **gemini**: Sign in with Google (your plan's quota), an API key, or your
-  own OAuth client. ↵ on Sign in with Google shows one line asking you to
+- **gemini**: Sign in with Google (Code Assist quota), an API key, your
+  own OAuth client, or the separate Google AI Ultra plan sign-in when configured.
+  ↵ on Sign in with Google shows one line asking you to
   check Google's latest terms for your plan; ↵ twice more within 20 seconds
   signs in. It asks at every sign-in; ↵ that makes a stored sign-in active
   does not ask.
@@ -1386,8 +1388,10 @@ Run `/accounts` to see every connected account and API key across all providers:
   model the roster names but Google does not serve answers 404 in Google's
   words. A chat goes to that endpoint's `streamGenerateContent` under
   Antigravity's own User-Agent (`antigravity/hub/<version> …`), whose version
-  follows Antigravity's update manifest (one bounded read a day, the shipped
-  2.34.0 as the fallback, skipped under traffic-off) because Google gates
+  comes from a newer version learned from Antigravity's update manifest, or
+  the shipped 2.38.0. Browser sign-in checks the manifest with a five-second
+  deadline, skips it under traffic-off and waits a day between successful
+  reads, because Google gates
   newer models on it; the request wraps the Gemini request with the project
   and a request id, the system instruction tagged as a user part, the tools'
   schemas in the shape the endpoint accepts. What leaves the machine on this
@@ -1404,7 +1408,7 @@ Run `/accounts` to see every connected account and API key across all providers:
   a refusal from the endpoint carries Google's words (an ineligible account
   with its validation link, an exhausted quota with Google's retry words, a
   model Google does not serve the account as a 404 naming the roster). The
-  terminal UI, daemon and session runner read the three sources from the same
+  terminal UI, daemon and session runner read the Gemini sources from the same
   auth-scoped store; the latest sign-in action is the active source (a
   pasted key makes the key active, and a completed Google sign-in makes that
   grant active), every receipt names the source requests ride, `/logins` and
@@ -1413,11 +1417,20 @@ Run `/accounts` to see every connected account and API key across all providers:
   The `/logins` card lists Sign in with Google first, as
   `Sign in with Google — your plan's quota: AI Pro, AI Ultra or a free account`
   (the browser opens Google's consent page for the Antigravity client; the
-  receipt names the tier, the e-mail and the roster count), the API key second, as
-  `API key — the easiest: create one in AI Studio, paste it here`: choosing it
-  opens https://aistudio.google.com/apikey in the browser, prints the address
-  for a box without one, and takes the key by one paste. The Google account (your own OAuth client) is third,
-  six numbered steps, each opening its Console page: 1. Create a Google Cloud project;
+  receipt names the tier, the e-mail and the roster count). When configured,
+  `Sign in with Google (AI Ultra)` comes next. It uses its own desktop OAuth
+  client (`MERCURY_GEMINI_AI_PLAN_CLIENT_ID`, with an optional
+  `MERCURY_GEMINI_AI_PLAN_CLIENT_SECRET` from your environment or your own
+  settings, never project settings). It uses the Gemini API
+  `interactions:createPerUserQuota`, not Code Assist. `/model` offers Gemini
+  4 Neon, Gemini 4 Hydrogen, Gemini 4 Carbon and Gemini 3.5 Flash-Lite on
+  this source; each has its own daily quota. Requests follow the Gemini API
+  Unpaid Services Terms: Google may use your prompts, code and replies to
+  improve its products, and reviewers may read them.
+  The API key and Google account (your own OAuth client) follow. Choosing
+  the API key opens https://aistudio.google.com/apikey in the browser, prints
+  the address for a box without one, and takes the key by one paste. The
+  Google account has six numbered steps, each opening its Console page: 1. Create a Google Cloud project;
   2. Enable the Gemini API on it (that page picks the project, or creates one);
   3. Set up the consent screen for testing (on the Audience page: the user type
   External, and your own Google address under Test users, because
@@ -1996,7 +2009,10 @@ Google states no account spend or credit balance for the sign-in, and the absenc
 plan's own page. The compact view's one figures line keeps the same order
 with the rest counted, and the popup's header line and the `/logins` row
 carry the session model's own figure (`gemini-4-argon-high 42% left`) beside
-the tier and the read's age. A Google account signed in with your own OAuth client shows its
+the tier and the read's age. The separate Google AI Ultra plan sign-in has
+no usage figure; `/usage` shows a model's limit and any reset time Google
+reports only once that model reaches its daily quota. A Google account
+signed in with your own OAuth client shows its
 credits line and an absence line naming the view (the Cloud console Quotas
 page for the Generative Language API, or Google AI Studio), because Google
 states no usage, quota or credit figure to it: the Gemini API has no usage
