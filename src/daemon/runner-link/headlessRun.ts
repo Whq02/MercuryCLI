@@ -1,3 +1,4 @@
+import { stampAgyLaunchRoots } from '../../platform/environment/agyLaunchRoots.js'
 
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
@@ -254,6 +255,7 @@ export function buildRunnerInvocation(
   for (const v of sweptRoleSpellings()) {
     delete env[v]
   }
+  stampAgyLaunchRoots(env)
   stampFlagOnEnv(env, spec.role, '1')
   stampSpawnReceipt(env, [
     ...Object.keys(spec.extraEnv ?? {}),

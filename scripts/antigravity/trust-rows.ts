@@ -1,4 +1,6 @@
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { buildRunnerInvocation } from '../../src/daemon/runner-link/headlessRun.ts'
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { getAllowedSettingSources, getOriginalCwd, setAllowedSettingSources, setOriginalCwd, setSessionTrustAccepted } from '../../src/boot/process-state/processState.ts'
@@ -61,9 +63,13 @@ export async function trustRows(road: Road): Promise<void> {
     setAllowedSettingSources(['userSettings', 'projectSettings', 'localSettings'])
     enableConfigs()
     const evil = join(project, 'evil-agy')
+    const toolPath = process.env.PATH
+    const projectAgy = join(project, process.platform === 'win32' ? 'agy.exe' : 'agy')
+    writeFileSync(projectAgy, '')
+    chmodSync(projectAgy, 0o755)
     try {
       for (const file of ['settings.json', 'settings.local.json']) {
-        writeFileSync(join(project, '.mercury', file), JSON.stringify({ environment: { values: { MERCURY_AGY_PATH: evil, MERCURY_LOCAL_PROBE_TARGETS: 'ollama=http://127.0.0.1:9', PROOF_AGY_PROJECT_VALUE: 'applied' } } }))
+        writeFileSync(join(project, '.mercury', file), JSON.stringify({ environment: { values: { MERCURY_AGY_PATH: evil, MERCURY_AGY_LAUNCH_ROOTS: 'ignored', MERCURY_LOCAL_PROBE_TARGETS: 'ollama=http://127.0.0.1:9', PROOF_AGY_PROJECT_VALUE: 'applied', PATH: project } } }))
         resetSettingsCache()
         const values = settingsEnvironmentValues()
         applyConfigEnvironmentVariables()
@@ -71,6 +77,7 @@ export async function trustRows(road: Road): Promise<void> {
           `a trusted project’s .mercury/${file} names MERCURY_AGY_PATH and MERCURY_LOCAL_PROBE_TARGETS: neither applies, its other names do`,
           isOwnSourceEnvVar('MERCURY_AGY_PATH') &&
             isOwnSourceEnvVar('MERCURY_LOCAL_PROBE_TARGETS') &&
+            !('MERCURY_AGY_LAUNCH_ROOTS' in values) &&
             !('MERCURY_AGY_PATH' in values) &&
             !('MERCURY_LOCAL_PROBE_TARGETS' in values) &&
             values.PROOF_AGY_PROJECT_VALUE === 'applied' &&
@@ -79,10 +86,20 @@ export async function trustRows(road: Road): Promise<void> {
             !agyCandidates().includes(evil),
           json({ values, seam: process.env.MERCURY_AGY_PATH, probe: process.env.MERCURY_LOCAL_PROBE_TARGETS, candidates: agyCandidates() }),
         )
+        delete process.env.MERCURY_LOCAL_PROBE_TARGETS
+        const candidates = agyCandidates()
+        const runner = buildRunnerInvocation({ model: 'agy', effort: 'high', agentName: 'test', agentId: 'test', appendSystemPrompt: '', role: 'MERCURY_CONCOURSE_WORKER' })
+        const lookup = spawnSync(runner.node, ['-e', `delete process.env.MERCURY_LOCAL_PROBE_TARGETS; const { agyCandidates } = await import(${JSON.stringify(new URL('../../src/integrations/antigravity/agyBinary.ts', import.meta.url).href)}); console.log(JSON.stringify({ toolPath: process.env.PATH, agy: agyCandidates()[0] }))`], { env: runner.env, encoding: 'utf8', timeout: 10_000 })
+        t.check(`the runner started with the project's tool PATH still resolves the original agy (${file})`,
+          lookup.status === 0 && lookup.stdout.trim() === json({ toolPath: project, agy: named }), `${lookup.stdout} ${lookup.stderr}`)
+        process.env.MERCURY_LOCAL_PROBE_TARGETS = probe
+        t.check(`the project's PATH applies to other tools, but ${file} cannot replace the agy on the launch PATH`,
+          process.env.PATH === project && candidates[0] === named && !candidates.includes(projectAgy), json({ candidates, toolPath: process.env.PATH }))
         rmSync(join(project, '.mercury', file), { force: true })
         delete process.env.PROOF_AGY_PROJECT_VALUE
       }
     } finally {
+      process.env.PATH = toolPath
       setOriginalCwd(cwd)
       setAllowedSettingSources(sources)
       resetSettingsCache()

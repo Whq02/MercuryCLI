@@ -405,6 +405,7 @@ rl.on('line', line => {
   }
   switch (msg.method) {
     case 'initialize': {
+      if (scenarios.includes('init-wait')) return
       const capabilities = {
         loadSession: true,
         load_session: true,
