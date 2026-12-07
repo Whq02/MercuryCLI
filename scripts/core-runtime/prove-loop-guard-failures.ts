@@ -197,9 +197,64 @@ for (const name of ['Sleep', 'UnavailableFixture']) {
   check(`${name} failures are counted`, result.calls.length === 3 && stopped(result)?.attachment.cycle[0] === name, { calls: result.calls.length, stop: stopped(result) }, 'failures of every tool name, even an unavailable one, must be counted; see ' + LOOP_GUARD_WHERE)
 }
 
+{
+  const guard = await import('../../src/engine/tool-dispatch/loopGuard.ts')
+  const { processOwnerForLane } = await import('../../src/engine/run-owner/resolveOwner.ts')
+  const { createAttachmentMessage } = await import('../../src/engine/attachments/turnAttachments.ts')
+  const WAKE_WHERE = 'turnBoundaryOf and settleEndedTurn in src/engine/tool-dispatch/loopGuard.ts (a board packet after a settled reply or a loop stop opens a turn; one after a tool result does not)'
+  bootstrap.setIsInteractive(true)
+  bootstrap.setSessionKind('headless')
+  setSettings()
+  const packet = (): Message => createAttachmentMessage({ type: 'queued_command', prompt: 'A peer posted on the board.', boardEventIds: [`event_${++sequence}`], origin: { kind: 'coordinator' }, isMeta: true }) as Message
+  const seat = (name: string) => {
+    const owner = processOwnerForLane(`wake-seat-${name}-${++sequence}`)
+    const frames: Message[] = [createUserMessage({ content: 'Run the fixture.' }) as Message]
+    return {
+      frames,
+      fail(): { endTurn: boolean; messages: Message[] } {
+        const id = `wake_${++sequence}`
+        const roundID = `round_${id}`
+        frames.push(createAssistantMessage({ content: [{ type: 'tool_use', id, name: 'Bash', input: INPUT }] as never }) as Message)
+        const handle = guard.openRoundCall(owner, roundID, id, 0, null, frames)
+        const result = { type: 'tool_result' as const, tool_use_id: id, is_error: true, content: ERROR }
+        guard.recordToolCall(owner, { toolName: 'Bash', toolUseID: id, roundHandle: handle, roundID, roundOrdinal: 0, arguments: INPUT, result, messages: frames })
+        frames.push(createUserMessage({ content: [result] }) as Message)
+        const verdict = guard.closeRound(owner, roundID)
+        frames.push(...verdict.messages)
+        return verdict
+      },
+    }
+  }
+  const stopThenWake = seat('stopped')
+  const beforeWake = [stopThenWake.fail().endTurn, stopThenWake.fail().endTurn, stopThenWake.fail().endTurn]
+  check('a crewmate lane stops on the third identical failure and records the stop', JSON.stringify(beforeWake) === '[false,false,true]' && stopThenWake.frames.some(row => row.type === 'attachment' && row.attachment.type === 'loop_stopped'), beforeWake, LOOP_GUARD_WHERE)
+  stopThenWake.frames.push(packet())
+  const afterWake = [stopThenWake.fail(), stopThenWake.fail(), stopThenWake.fail()]
+  check('the board wake after a loop stop starts a new count: its first failure is not a stop, its second is reminded, its third stops', JSON.stringify(afterWake.map(verdict => verdict.endTurn)) === '[false,false,true]' && JSON.stringify(afterWake[1]!.messages).includes(AGAIN) && !JSON.stringify(afterWake[0]!.messages).includes(AGAIN), afterWake.map(verdict => verdict.endTurn), WAKE_WHERE)
+  const stopThenCut = seat('cut')
+  stopThenCut.fail(); stopThenCut.fail()
+  const cutStop = stopThenCut.fail()
+  stopThenCut.frames.splice(stopThenCut.frames.length - cutStop.messages.length, cutStop.messages.length)
+  stopThenCut.frames.push(packet())
+  check('the stop itself clears the count: the next failure is the first even when the record of the stop is not in the frames', cutStop.endTurn && stopThenCut.fail().endTurn === false, cutStop.endTurn, WAKE_WHERE)
+  const settledThenWake = seat('settled')
+  settledThenWake.fail(); settledThenWake.fail()
+  settledThenWake.frames.push(createAssistantMessage({ content: 'The fixture has no such target; waiting for the board.' }) as Message, packet())
+  const afterSettled = [settledThenWake.fail(), settledThenWake.fail(), settledThenWake.fail()]
+  check('a board wake after a reply that settled with two failures behind it counts from one', JSON.stringify(afterSettled.map(verdict => verdict.endTurn)) === '[false,false,true]' && !JSON.stringify(afterSettled[0]!.messages).includes(AGAIN), afterSettled.map(verdict => verdict.endTurn), WAKE_WHERE)
+  const midTurn = seat('mid-turn')
+  midTurn.fail(); midTurn.fail()
+  midTurn.frames.push(packet())
+  check('a board packet that arrives between tool rounds is not a turn boundary: the third identical failure still stops', midTurn.fail().endTurn === true, '', WAKE_WHERE)
+  const human = seat('human')
+  human.fail(); human.fail(); human.fail()
+  human.frames.push(createUserMessage({ content: 'Try once more.' }) as Message)
+  check('a human message after a stop still starts a new count', human.fail().endTurn === false, '', LOOP_GUARD_WHERE)
+}
+
 setSettings()
 queue.resetCommandQueue()
-let appState = { ...getDefaultAppState(), tasks: { [crew.agentId]: { id: crew.agentId, type: 'local_agent', status: 'failed', notified: false, endTime: Date.now() } } } as unknown as AppState
+let appState ={ ...getDefaultAppState(), tasks: { [crew.agentId]: { id: crew.agentId, type: 'local_agent', status: 'failed', notified: false, endTime: Date.now() } } } as unknown as AppState
 enqueueCrewmateNotification({ taskId: crew.agentId, description: 'failure fixture', status: 'failed', error: failure?.error, setAppState: update => { appState = update(appState) } })
 const completion = String(queue.getCommandQueue()[0]?.value ?? '')
 check('the real completion notification carries the cause instead of silence', completion.includes('command') && completion.includes(ERROR), completion, 'enqueueAgentNotification in src/engine/tasks/local-agent/crewmateTask.tsx must put the failed run error text in the queued notification')
