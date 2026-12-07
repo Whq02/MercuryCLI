@@ -42,7 +42,7 @@ async function bundle(scratch: string, name: string, ref?: string): Promise<stri
     target: 'node',
     format: 'esm',
     define: { 'process.env.NODE_ENV': JSON.stringify('production'), MACRO: JSON.stringify({ VERSION: '0.0.0' }) },
-    plugins: ref === undefined ? [stageResolves] : [stageResolves, sourcesAt(ref)],
+    plugins: [stageResolves, ...(ref === undefined ? [] : [sourcesAt(ref)])],
   })
   if (!built.success) throw new Error(`${SELF}: the stage${ref === undefined ? '' : ` over the product source of ${ref}`} did not bundle for Node: ${built.logs.join('\n')}`)
   return join(outdir, 'streamingFramesStage.js')
