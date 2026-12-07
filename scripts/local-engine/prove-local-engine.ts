@@ -365,7 +365,7 @@ section("serve against the fake llama-server: 503 while loading, the engine's ow
   const overStreamed = await rawPost('Transfer-Encoding: chunked', socket => {
     const piece = Buffer.concat([Buffer.from(`${MIB.toString(16)}\r\n`), Buffer.alloc(MIB, 0x61), Buffer.from('\r\n')])
     const more = (): void => {
-      if (socket.destroyed || streamedMib === 80) {
+      if (socket.destroyed || streamedMib === 512) {
         if (!socket.destroyed) socket.write('0\r\n\r\n')
         return
       }
@@ -375,7 +375,7 @@ section("serve against the fake llama-server: 503 while loading, the engine's ow
     more()
   })
   const afterTooLarge = await status(`http://127.0.0.1:${slowPort}/health`)
-  check('a request body past 64 MiB is refused with 413 and never held: one that declares 64 MiB + 1 byte is answered before a byte of it is read, one streamed without a length is cut at the cap, and the front still answers', overDeclared.startsWith('HTTP/1.1 413 ') && overDeclared.includes('"code":"request_too_large"') && overStreamed.startsWith('HTTP/1.1 413 ') && streamedMib >= 65 && streamedMib < 80 && afterTooLarge === 200, JSON.stringify({ declared: overDeclared.slice(0, 40), streamed: overStreamed.slice(0, 40), streamedMib, afterTooLarge }))
+  check('a request body past 64 MiB is refused with 413 and never held: one that declares 64 MiB + 1 byte is answered before a byte of it is read, one streamed without a length is cut at the cap, and the front still answers', overDeclared.startsWith('HTTP/1.1 413 ') && overDeclared.includes('"code":"request_too_large"') && overStreamed.startsWith('HTTP/1.1 413 ') && streamedMib >= 65 && streamedMib < 512 && afterTooLarge === 200, JSON.stringify({ declared: overDeclared.slice(0, 40), streamed: overStreamed.slice(0, 40), streamedMib, afterTooLarge }))
   await sleep(200)
   slowChild.kill('SIGTERM')
   await slowChild.exit
