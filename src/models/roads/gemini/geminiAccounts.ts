@@ -1,6 +1,7 @@
 import { createServer, type Server } from 'node:http'
 import { createSignInResultSlot, type SignInRefusalAnswer } from '../../../platform/network/signInResultSlot.js'
 import { signInPageLook } from '../../../screen/widgets/signInPageLook.js'
+import { googleRedirectWords, isGoogleRedirect } from './geminiRedirect.js'
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
 import { chmodSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -1103,13 +1104,19 @@ function buildGeminiPlanAuthorizeUrl(env: NodeJS.ProcessEnv, challenge: string, 
 }
 
 async function readGoogleAccountEmail(accessToken: string, fetchImpl: typeof fetch, env: NodeJS.ProcessEnv): Promise<string | undefined> {
+  const response = await fetchWithProviderDeadline(fetchImpl, 'gemini', LOGIN_EXCHANGE_TIMEOUT_MS, `${googleUserinfoBase(env)}/oauth2/v2/userinfo`, {
+    method: 'GET',
+    headers: { authorization: `Bearer ${accessToken}`, accept: 'application/json', 'user-agent': getUserAgent() },
+    ...(getProxyFetchOptions() as Record<string, unknown>),
+    redirect: 'manual',
+  } as RequestInit).catch(passedOverAs(undefined))
+  if (!response) return undefined
+  if (isGoogleRedirect(response.status)) {
+    await response.body?.cancel().catch(passedOver)
+    throw new Error(googleRedirectWords(response.status, 'MERCURY_GOOGLE_USERINFO_BASE'))
+  }
+  if (!response.ok) return undefined
   try {
-    const response = await fetchWithProviderDeadline(fetchImpl, 'gemini', LOGIN_EXCHANGE_TIMEOUT_MS, `${googleUserinfoBase(env)}/oauth2/v2/userinfo`, {
-      method: 'GET',
-      headers: { authorization: `Bearer ${accessToken}`, accept: 'application/json', 'user-agent': getUserAgent() },
-      ...(getProxyFetchOptions() as Record<string, unknown>),
-    } as RequestInit)
-    if (!response.ok) return undefined
     const body = (await response.json()) as Record<string, unknown>
     return typeof body.email === 'string' && body.email.includes('@') && body.email.length < 256 ? body.email : undefined
   } catch (error) {

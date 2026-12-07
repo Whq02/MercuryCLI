@@ -151,11 +151,19 @@ async function capture(host: 'google' | 'assist', req: Request): Promise<Capture
   return entry
 }
 
+let redirectPath: string | undefined
+let redirectReplies = 0
+let redirectTargetHits = 0
+function redirectAnswer(): Response {
+  redirectReplies++
+  return Response.redirect(new URL('/redirect-target', sandboxServer.url), 307)
+}
 const googleServer = Bun.serve({
   hostname: '127.0.0.1',
   port: 0,
   async fetch(req) {
     const entry = await capture('google', req)
+    if (entry.path === redirectPath) return redirectAnswer()
     if (entry.path === '/token') {
       const grant = entry.form?.grant_type
       if (grant === 'refresh_token') {
@@ -179,6 +187,7 @@ const assistServer = Bun.serve({
   port: 0,
   async fetch(req) {
     const entry = await capture('assist', req)
+    if (entry.path === redirectPath) return redirectAnswer()
     if ((entry.headers.authorization ?? '').startsWith('Bearer ya29.plan-') === false) return Response.json({ error: { code: 401, message: 'Request had invalid authentication credentials.', status: 'UNAUTHENTICATED' } }, { status: 401 })
     if (entry.path === '/v1internal:loadCodeAssist') {
       assist.loads += 1
@@ -247,7 +256,8 @@ const assistServer = Bun.serve({
 const sandboxServer = Bun.serve({
   hostname: '127.0.0.1',
   port: 0,
-  fetch() {
+  fetch(req) {
+    if (new URL(req.url).pathname === '/redirect-target') redirectTargetHits++
     return new Response('sandbox fixture does not serve this proof', { status: 404 })
   },
 })
@@ -272,8 +282,8 @@ const guide = await import('../../src/models/sign-in/gemini-connect/geminiConnec
 const slots = await import('../../src/models/roads/accountSlots.ts')
 const sleep = async (): Promise<void> => {}
 
-async function signIn(): Promise<{ flow: 'resolved' | 'rejected' | 'timed-out'; error?: string }> {
-  const handles = accounts.beginGeminiPlanBrowserConnect({ skipBrowserOpen: true, loopbackPort: 0, sleep })
+async function signIn(fetchImpl?: typeof fetch): Promise<{ flow: 'resolved' | 'rejected' | 'timed-out'; error?: string }> {
+  const handles = accounts.beginGeminiPlanBrowserConnect({ skipBrowserOpen: true, loopbackPort: 0, sleep, ...(fetchImpl ? { fetchImpl } : {}) })
   await new Promise(resolve => setTimeout(resolve, 30))
   const port = handles.boundLoopbackPort()
   const state = new URL(handles.authorizeUrl).searchParams.get('state') ?? ''
@@ -818,6 +828,26 @@ try {
   const forbidden = await signIn()
   check('a 403 from loadCodeAssist is said with the status and Google\'s body, nothing stored', forbidden.flow === 'rejected' && (forbidden.error ?? '').includes('HTTP 403') && (forbidden.error ?? '').includes('loadCodeAssist') && accounts.geminiPlanConnected() === false, JSON.stringify(forbidden))
   assist.loadStatus = 200
+  const counterFetch = (async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : String(input))
+    if (url.pathname !== redirectPath) return fetch(input, init)
+    return fetch(url, { method: init?.method, redirect: init?.redirect })
+  }) as typeof fetch
+  for (const [path, setting] of [
+    ['/oauth2/v2/userinfo', 'MERCURY_GOOGLE_USERINFO_BASE'],
+    ['/v1internal:loadCodeAssist', 'MERCURY_ANTIGRAVITY_CODE_ASSIST_BASE'],
+    ['/v1internal:fetchAvailableModels', 'MERCURY_ANTIGRAVITY_CODE_ASSIST_BASE'],
+  ] as const) {
+    redirectPath = path
+    const before = redirectReplies
+    const targetBefore = redirectTargetHits
+    const words = `The Google address answered with a redirect (HTTP 307), so nothing more was sent. Set ${setting} to the final address.`
+    const said = path === '/v1internal:fetchAvailableModels'
+      ? await access.fetchGeminiPlanRoster({ accessToken: 'ya29.plan-fixture', fetchImpl: counterFetch }).then(() => '', error => String(error.message))
+      : (await signIn(counterFetch)).error
+    check(`${path}: a gateway redirect ends at the chosen address and names the setting to change`, redirectReplies === before + 1 && redirectTargetHits === targetBefore && said === words, `first ${redirectReplies - before}, second ${redirectTargetHits - targetBefore}, refusal ${said}`)
+  }
+  redirectPath = undefined
   const ok = await signIn()
   check('a good sign-in after the refusals lands', ok.flow === 'resolved' && accounts.geminiPlanConnected())
   assist.rosterStatus = 403

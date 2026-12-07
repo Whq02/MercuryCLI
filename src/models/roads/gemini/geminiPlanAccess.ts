@@ -3,6 +3,7 @@ import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/pro
 import { errorMessageWithCause } from '../../../platform/errors/errors.js'
 import { sleep } from '../../../platform/async/sleep.js'
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
+import { googleRedirectWords, isGoogleRedirect } from './geminiRedirect.js'
 import { antigravityUserAgent } from './antigravityClientContract.js'
 import { passedOverAs } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
@@ -90,6 +91,8 @@ export class GeminiPlanHttpError extends Error {
     this.method = method
   }
 }
+
+class GeminiPlanRedirectError extends Error {}
 
 class GeminiPlanIneligibleError extends Error {
   readonly reasonMessage: string
@@ -230,9 +233,14 @@ async function codeAssistCall(io: GeminiPlanIo, base: string, method: string, bo
       },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
       ...(io.fetchImpl ? {} : (getProxyFetchOptions() as Record<string, unknown>)),
+      redirect: 'manual',
     } as RequestInit)
   } catch (error) {
     throw new Error(`Google's Code Assist endpoint did not answer ${method} (${new URL(url).host}): ${errorMessageWithCause(error)}`)
+  }
+  if (isGoogleRedirect(response.status)) {
+    await response.body?.cancel().catch(passedOverAs(undefined))
+    throw new GeminiPlanRedirectError(googleRedirectWords(response.status, 'MERCURY_ANTIGRAVITY_CODE_ASSIST_BASE'))
   }
   if (!response.ok) {
     const text = (await boundedText(response).catch(passedOverAs(''))).replace(/\s+/g, ' ').trim().slice(0, ERROR_BODY_LIMIT)
@@ -248,7 +256,7 @@ async function codeAssistCall(io: GeminiPlanIo, base: string, method: string, bo
 
 function transient(error: unknown): boolean {
   if (error instanceof GeminiPlanHttpError) return error.status === 429 || error.status >= 500
-  return !(error instanceof GeminiPlanIneligibleError)
+  return !(error instanceof GeminiPlanIneligibleError || error instanceof GeminiPlanRedirectError)
 }
 
 async function overBases<T>(io: GeminiPlanIo, work: (base: string) => Promise<T>): Promise<{ answer: T; base: string }> {
