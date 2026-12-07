@@ -1285,8 +1285,8 @@ try {
       } finally { await closeScreen(m) }
     })
     await point('50 · with MERCURY_LOCAL_PROBE_TARGETS set and no hub named for a proof, the HUGGING FACE group says the search is off and names that variable, on the open list and for a typed name alike', 'HF_PROOF_WORDS in src/models/hosting/hfRecipes.ts takes the variable from the predicate\'s own words in src/models/roads/privacyLevel.ts', async () => {
-      const prevHubBase = process.env.MERCURY_HUGGINGFACE_HUB_BASE
-      delete process.env.MERCURY_HUGGINGFACE_HUB_BASE
+      const prevHubBase = process.env.MERCURY_HOST_HF_API_BASE
+      delete process.env.MERCURY_HOST_HF_API_BASE
       try {
         const { readSetupMachine, readSetupHub, searchSetupHub } = await import('../../src/models/local-setup/setupList.ts')
         const io = { ...seam(await free()), hubBase: undefined }
@@ -1297,7 +1297,7 @@ try {
         const typed = (await searchSetupHub(twinName, machine, io as never)).heading.status
         expect(open === `${OFF} · type a repository id to try again` && typed === OFF && hubHits.length === from, `the open list says "${open}", a typed name "${typed}", and the hub was asked ${hubHits.length - from} times`)
       } finally {
-        if (prevHubBase !== undefined) process.env.MERCURY_HUGGINGFACE_HUB_BASE = prevHubBase
+        if (prevHubBase !== undefined) process.env.MERCURY_HOST_HF_API_BASE = prevHubBase
       }
     })
     await point(`49 · ${hubSaidName} typed as a name lists the hub's most downloaded GGUF repositories of that name whatever pipeline tag they carry, as the hub answered on 2026-12-06: ${hubSaid['filter=gguf']![0]!.id} and ${hubSaid['filter=gguf']![1]!.id} first; and a name of speech models lists none of them`, 'the query searchSetupHub (src/models/local-setup/setupList.ts) hands searchHuggingFace (src/models/hosting/hfRecipes.ts), and the pipelines it keeps', async () => {
