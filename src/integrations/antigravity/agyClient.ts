@@ -32,6 +32,7 @@ const INITIALIZE_TIMEOUT_MS = 20_000
 const SESSION_OPEN_TIMEOUT_MS = 60_000
 const CONFIG_TIMEOUT_MS = 20_000
 const AUTH_TIMEOUT_MS = 5 * 60_000
+export const AGY_CANCEL_GRACE_MS = 2_000
 const TURN_TEXT_TAIL_CHARS = 65_536
 
 export interface AgyChoice {
