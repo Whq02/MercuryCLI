@@ -119,6 +119,90 @@ try {
       check('three unsafe calls retain each full wait', shortest >= delay - 2 && elapsed >= delay * count - count * 2, detail)
     }
   }
+  {
+    type Marked = { trail?: string[] }
+    const waits = new Map<string, Promise<void>>()
+    const tool = {
+      name: 'MarkFixture',
+      inputSchema: z.object({ mark: z.string() }),
+      async description() { return 'Leaves a mark on the context' },
+      async prompt() { return 'Leaves a mark on the context' },
+      userFacingName: () => 'MarkFixture',
+      isEnabled: () => true,
+      isConcurrencySafe: () => true,
+      isReadOnly: () => true,
+      isMcp: false,
+      needsPermissions: () => false,
+      async validateInput() { return { result: true } },
+      async call(input: { mark: string }) {
+        await waits.get(input.mark)
+        return { data: input.mark, contextModifier: (context: Marked) => ({ ...context, trail: [...(context.trail ?? []), input.mark] }) }
+      },
+      mapToolResultToToolResultBlockParam: (data: string, id: string) => ({ type: 'tool_result', tool_use_id: id, content: data }),
+    }
+    const marking = () => {
+      let appState = getDefaultAppState()
+      return {
+        abortController: new AbortController(),
+        options: { commands: [], tools: [tool], engineModel: 'claude-fable-5-1', thinkingConfig: { type: 'disabled' }, mcpClients: [], mcpResources: {}, isNonInteractiveSession: true, debug: false, verbose: false, agentDefinitions: { activeAgents: [], allAgents: [] } },
+        getAppState: () => appState,
+        setAppState: (update: (prev: typeof appState) => typeof appState) => { appState = update(appState) },
+        messages: [],
+        readFileState: createFileStateCacheWithSizeLimit(100),
+        setInProgressToolUseIDs: () => {}, setResponseLength: () => {}, updateFileHistoryState: () => {}, updateAttributionState: () => {},
+      }
+    }
+    const allow = async (_tool: unknown, input: unknown) => ({ behavior: 'allow', updatedInput: input, decisionReason: { type: 'other', reason: 'fixture' } })
+    const marks = (names: string[]) => names.map(mark => ({ type: 'tool_use', id: `call-${mark}`, name: tool.name, input: { mark } }))
+    const settledIds = (message: unknown): string[] => {
+      const content = (message as { message?: { content?: unknown } } | undefined)?.message?.content
+      return Array.isArray(content) ? content.filter(block => block?.type === 'tool_result').map(block => block.tool_use_id as string) : []
+    }
+    const MODIFIERS = 'the shared batch in runTools (src/engine/tool-dispatch/toolOrchestration.ts) applies every context change a finished call returned, in call order, and hands the result to its reader before an error from another call leaves the batch'
+
+    let releaseFirst = (): void => {}
+    waits.set('first', new Promise<void>(done => { releaseFirst = done }))
+    waits.set('second', Promise.resolve())
+    const pair = marks(['first', 'second'])
+    const order: string[] = []
+    let last: Marked = {}
+    for await (const update of runTools(pair as never, [createAssistantMessage({ content: pair as never })], allow as never, marking() as never)) {
+      last = update.newContext as Marked
+      for (const id of settledIds(update.message)) {
+        order.push(id)
+        if (id === 'call-second') releaseFirst()
+      }
+    }
+    check('two calls of one batch finish out of order and their context changes land in call order', order.join(',') === 'call-second,call-first' && (last.trail ?? []).join(',') === 'first,second', `finished ${order.join(',')}, trail ${(last.trail ?? []).join(',')}; ${MODIFIERS}`)
+
+    waits.set('done', Promise.resolve())
+    const broken = marks(['done', 'broken'])
+    const fault = new Error('the second call broke outside its tool')
+    let settle = (): void => {}
+    const firstSettled = new Promise<void>(done => { settle = done })
+    const early = {
+      roundID: 'round:batch-context-modifiers',
+      gate: allow,
+      ready: async () => {},
+      take: (id: string) => (id === 'call-broken' ? { updates: (async function* () { await firstSettled; throw fault })() } : undefined),
+    }
+    const seen: string[] = []
+    let held: Marked = {}
+    let thrown: unknown
+    try {
+      for await (const update of runTools(broken as never, [createAssistantMessage({ content: broken as never })], allow as never, marking() as never, early as never)) {
+        held = update.newContext as Marked
+        for (const id of settledIds(update.message)) {
+          seen.push(id)
+          if (id === 'call-done') settle()
+        }
+      }
+    } catch (error) {
+      thrown = error
+    }
+    check('a call that breaks outside its tool still raises its own error after the finished call settled', thrown === fault && seen.join(',') === 'call-done', `${String(thrown)}; settled ${seen.join(',')}`)
+    check('the context change of the finished call reaches the reader before that error', (held.trail ?? []).join(',') === 'done', `trail ${(held.trail ?? []).join(',') || '(none)'}; ${MODIFIERS}`)
+  }
 } finally {
   clearTimeout(watchdog)
   rmSync(scratch, { recursive: true, force: true })

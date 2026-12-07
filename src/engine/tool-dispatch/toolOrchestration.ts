@@ -188,22 +188,29 @@ export async function* runTools(
     }
     const snapshot = current
     const modifiers = new Map<string, Array<(context: ToolUseContext) => ToolUseContext>>()
-    for await (const update of all(batch.calls.map(call => updatesOf(call, snapshot)), CONCURRENT_CALLS_CEILING)) {
-      if (update.contextModifier !== undefined) {
-        modifiers.set(update.contextModifier.toolUseID, [...(modifiers.get(update.contextModifier.toolUseID) ?? []), update.contextModifier.modifier])
+    let broke: { error: unknown } | null = null
+    try {
+      for await (const update of all(batch.calls.map(call => updatesOf(call, snapshot)), CONCURRENT_CALLS_CEILING)) {
+        if (update.contextModifier !== undefined) {
+          modifiers.set(update.contextModifier.toolUseID, [...(modifiers.get(update.contextModifier.toolUseID) ?? []), update.contextModifier.modifier])
+        }
+        yield { message: update.message, newContext: snapshot }
       }
-      yield { message: update.message, newContext: snapshot }
-    }
-    for (const call of batch.calls) {
-      for (const modifier of modifiers.get(call.block.id) ?? []) {
-        try {
-          current = modifier(current)
-        } catch (error) {
-          logError(error)
+    } catch (error) {
+      broke = { error }
+    } finally {
+      for (const call of batch.calls) {
+        for (const modifier of modifiers.get(call.block.id) ?? []) {
+          try {
+            current = modifier(current)
+          } catch (error) {
+            logError(error)
+          }
         }
       }
     }
     yield { newContext: current }
+    if (broke !== null) throw broke.error
   }
 
   for (const message of closeRound(owner, roundID, !signal.aborted).messages) yield { message, newContext: current }
