@@ -28,6 +28,8 @@ const { sessionRows } = await import('./session-rows.ts')
 await sessionRows(road)
 const { bridgeRows } = await import('./bridge-rows.ts')
 await bridgeRows(road)
+const { loginsRowRows } = await import('./logins-row-rows.ts')
+await loginsRowRows(road)
 
 t.section('nothing left loopback, and Mercury opened nothing under ~/.gemini')
 t.check('no request left loopback during the whole road', road.trips.length === 0, JSON.stringify(road.trips))

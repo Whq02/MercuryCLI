@@ -2698,6 +2698,10 @@ src/models/sign-in/account-ledger/signInLedger.ts	epoch	process	module	process-w
 src/models/sign-in/account-ledger/signInLedger.ts	epochListeners	process	module	process-wide subscriber set for credential-change epoch notifications, bounded by caller unsubscribe
 src/models/sign-in/account-ledger/signInLedger.ts	fanOutQueued	process	module	microtask coalescing latch for sign-in epoch listener fan-out
 src/models/sign-in/accounts/signInFreshness.ts	bootCheck	process	module	one-shot boot-time sign-in freshness check memoized across the process for the shared account
+src/models/sign-in/agy-connect/agyConnectRow.ts	found	process	module	the last agy binary and version read for the Logins row, read again each time the row mounts
+src/models/sign-in/agy-connect/agyConnectRow.ts	listeners	process	module	screens that draw the agy Logins row, told when a read lands, bounded by unsubscribe
+src/models/sign-in/agy-connect/agyConnectRow.ts	reading	process	module	single-flight read of agy --version for the Logins row
+src/models/sign-in/agy-connect/agyConnectRow.ts	snapshot	process	module	the row facts last handed to React, kept so an unchanged read keeps its identity
 src/models/sign-in/credentials/auth.ts	SUBSCRIPTION_NAMES	process	module	Load-time table with no local writer
 src/models/sign-in/credentials/auth.ts	clearApiKeyHelperCache	reset-export
 src/models/sign-in/credentials/auth.ts	clearAuthCredentialMemos	reset-export
