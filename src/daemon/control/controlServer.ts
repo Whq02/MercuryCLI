@@ -698,7 +698,7 @@ async function routeControlRequest(
           return answer(sock, {
             ok: false,
             code: 'EUNKNOWN',
-            error: `${await modelRefusalWords(validated)} (got ${JSON.stringify(model)})`,
+            error: `${modelRefusalWords(validated)} (got ${JSON.stringify(model)})`,
           })
         }
         seatModel = validated.entry.modelId

@@ -20,7 +20,7 @@ for (const name of ['GOOGLE_API_KEY', 'GEMINI_API_KEY', 'MERCURY_GEMINI_OAUTH_CL
 process.env.OPENROUTER_API_KEY = 'proof-openrouter-fixture-key'
 process.env.HF_TOKEN = 'hf_proofFixtureToken0000000000000000'
 writeFileSync(join(proofHome, '.gemini-auth.json'), JSON.stringify({ version: 1, preferredSource: 'plan', plan: { tokens: { accessToken: 'ya29.plan-fixture', refreshToken: '1//refresh-fixture', accessTokenExpiresAtMs: Date.now() + 3_600_000 }, projectId: 'project-fixture-123', tier: { paid: { id: 'g1-ultra-tier', name: 'Google AI Ultra' } }, tierReadAtMs: Date.now() } }))
-writeFileSync(join(proofHome, 'settings.json'), JSON.stringify({ credentials: { googleSignInAtOwnRisk: true } }))
+
 const { enableConfigs } = await import('../../src/platform/settings/config.ts')
 enableConfigs()
 const { geminiCallModel } = await import('../../src/models/roads/gemini/geminiCallModel.ts')

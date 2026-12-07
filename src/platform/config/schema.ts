@@ -239,6 +239,7 @@ type ModelChoices = {
 type Hints = {
   tipsHistory: Record<string, number>
   hasSeenTasksHint?: boolean
+  hasSeenGoogleSignInNote?: boolean
   hasUsedStash?: boolean
   hasUsedBackslashReturn?: boolean
   hasAcknowledgedCostThreshold?: boolean
@@ -281,6 +282,7 @@ export function createDefaultGlobalConfig(): GlobalConfig {
     autoCompactEnabled: true,
     showTurnDuration: true,
     hasSeenTasksHint: false,
+    hasSeenGoogleSignInNote: false,
     hasUsedStash: false,
     expandedView: 'none',
     customApiKeyResponses: { approved: [], rejected: [] },

@@ -125,7 +125,7 @@ async function respawnOnModel(rec: ConcourseWorkerRecordV1, model: string, roste
   if (!validated.ok) {
     return {
       outcome: 'refused',
-      detail: `${goneRunnerWords(rec, row)} and cannot restart on ${model}: ${await modelRefusalWords(validated)}`,
+      detail: `${goneRunnerWords(rec, row)} and cannot restart on ${model}: ${modelRefusalWords(validated)}`,
     }
   }
   const name = ((): string => {

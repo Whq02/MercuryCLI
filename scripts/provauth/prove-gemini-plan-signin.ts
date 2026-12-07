@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { proofHome } from '../lib/hermetic.ts'
+import '../lib/hermetic.ts'
 import { readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import Ajv2020 from 'ajv/dist/2020.js'
@@ -259,7 +259,6 @@ process.env.MERCURY_GOOGLE_USERINFO_BASE = googleBase
 process.env.MERCURY_ANTIGRAVITY_CODE_ASSIST_BASE = assistBase
 process.env.MERCURY_ANTIGRAVITY_MANIFEST_BASE = 'https://example.invalid'
 
-writeFileSync(join(proofHome, 'settings.json'), JSON.stringify({ credentials: { googleSignInAtOwnRisk: true } }))
 const { enableConfigs } = await import('../../src/platform/settings/config.ts')
 enableConfigs()
 const accounts = await import('../../src/models/roads/gemini/geminiAccounts.ts')
@@ -273,14 +272,8 @@ const guide = await import('../../src/models/sign-in/gemini-connect/geminiConnec
 const slots = await import('../../src/models/roads/accountSlots.ts')
 const sleep = async (): Promise<void> => {}
 
-function planHandles() {
-  const start = accounts.beginGeminiPlanBrowserConnect({ skipBrowserOpen: true, loopbackPort: 0, sleep })
-  if ('off' in start) throw new Error(`${start.off} — this proof turns the setting on in its own scratch home before it signs in`)
-  return start.handles
-}
-
 async function signIn(): Promise<{ flow: 'resolved' | 'rejected' | 'timed-out'; error?: string }> {
-  const handles = planHandles()
+  const handles = accounts.beginGeminiPlanBrowserConnect({ skipBrowserOpen: true, loopbackPort: 0, sleep })
   await new Promise(resolve => setTimeout(resolve, 30))
   const port = handles.boundLoopbackPort()
   const state = new URL(handles.authorizeUrl).searchParams.get('state') ?? ''
@@ -294,7 +287,7 @@ async function signIn(): Promise<{ flow: 'resolved' | 'rejected' | 'timed-out'; 
 
 try {
   console.log('── the authorize URL: Google\'s own Antigravity client, the five scopes, PKCE, offline access, the consent prompt, the loopback callback ──')
-  const probe = planHandles()
+  const probe = accounts.beginGeminiPlanBrowserConnect({ skipBrowserOpen: true, loopbackPort: 0, sleep })
   const authorize = new URL(probe.authorizeUrl)
   const p = authorize.searchParams
   check('the sign-in goes to Google\'s authorize endpoint with the Antigravity client id', authorize.origin + authorize.pathname === `${googleBase}/auth` && p.get('client_id') === contract.ANTIGRAVITY_OAUTH_CLIENT_ID, probe.authorizeUrl)

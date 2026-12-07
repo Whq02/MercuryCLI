@@ -16,7 +16,6 @@ import type { LocalJSXCommandContext } from '../../src/commands/catalogue/comman
 
 const scratch = mkdtempSync(join(tmpdir(), 'mercury-logins-sign-in-small-'))
 process.env['MERCURY_CONFIG_DIR'] = scratch
-writeFileSync(join(scratch, 'settings.json'), JSON.stringify({ credentials: { googleSignInAtOwnRisk: true } }))
 process.env['MERCURY_CREDENTIAL_STORE'] = 'file'
 process.env['FORCE_COLOR'] = '0'
 process.env['MERCURY_CRITTER_IDLE'] = '0'
@@ -85,7 +84,7 @@ mock.module('../../src/models/roads/openai/openaiAccounts.js', () => ({
   beginOpenaiDeviceConnect: async () => ({ userCode: OPENAI_DEVICE_CODE, verifyHint: OPENAI_DEVICE_HINT, result: never() }),
 }))
 mock.module('../../src/models/roads/openrouter/openrouterAccounts.js', () => ({ ...openrouterAccounts, beginOpenrouterConnect: handlesOf(OPENROUTER_URL) }))
-mock.module('../../src/models/roads/gemini/geminiAccounts.js', () => ({ ...geminiAccounts, beginGeminiBrowserConnect: handlesOf(GEMINI_URL), beginGeminiPlanBrowserConnect: () => ({ handles: handlesOf(GEMINI_URL)() }) }))
+mock.module('../../src/models/roads/gemini/geminiAccounts.js', () => ({ ...geminiAccounts, beginGeminiBrowserConnect: handlesOf(GEMINI_URL), beginGeminiPlanBrowserConnect: handlesOf(GEMINI_URL) }))
 mock.module('../../src/models/roads/xai/xaiLogin.js', () => ({ ...xaiLogin, runXaiDeviceLogin: deviceRun }))
 mock.module('../../src/models/roads/meta/metaLogin.js', () => ({ ...metaLogin, runMetaDeviceLogin: deviceRun }))
 mock.module('../../src/models/roads/nous/nousLogin.js', () => ({ ...nousLogin, runNousDeviceLogin: deviceRun }))

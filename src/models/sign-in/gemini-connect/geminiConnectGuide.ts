@@ -1,4 +1,4 @@
-import { geminiOauthClientConfig, geminiOauthConnected, geminiPlanFacts, geminiPlanHeld, resolveGeminiAccount, resolveGeminiApiKey } from '../../roads/gemini/geminiAccounts.js'
+import { geminiOauthClientConfig, geminiOauthConnected, geminiPlanFacts, resolveGeminiAccount, resolveGeminiApiKey } from '../../roads/gemini/geminiAccounts.js'
 import { geminiPlanTierWords } from '../../roads/gemini/geminiPlanAccess.js'
 import { geminiPlanUsageFigures } from '../../roads/providerUsage.js'
 import { geminiLaneModelsByLastUse } from '../../roads/gemini/geminiPlanQuota.js'
@@ -96,7 +96,6 @@ export interface GeminiConnectFacts {
   clientSource?: 'env' | 'stored'
   oauthConnected: boolean
   planConnected?: boolean
-  planHeld?: boolean
   planTier?: string
   planTierReadAtMs?: number
   planActiveQuota?: string
@@ -108,7 +107,7 @@ type GeminiConnectRowAction = 'activate' | 'enter'
 type GeminiConnectRowValue = 'plan' | 'key' | 'google' | 'client'
 
 function storedSourceCount(facts: GeminiConnectFacts): number {
-  return (facts.planConnected || facts.planHeld ? 1 : 0) + (facts.oauthConnected ? 1 : 0) + (facts.keySource !== undefined ? 1 : 0)
+  return (facts.planConnected ? 1 : 0) + (facts.oauthConnected ? 1 : 0) + (facts.keySource !== undefined ? 1 : 0)
 }
 
 export function geminiConnectRowAction(facts: GeminiConnectFacts, value: GeminiConnectRowValue): GeminiConnectRowAction {
@@ -255,6 +254,7 @@ export function geminiKeyLegLines(opened: GeminiGuideOpenState | undefined): Gem
 }
 
 export const GEMINI_PLAN_LEG_TITLE = 'Sign in with Google'
+export const GEMINI_PLAN_BACK_NOTE = "Google sign-in is re-enabled · check Google's terms before you sign in"
 export const GEMINI_PLAN_LEG_DETAIL =
   "Google's sign-in page opens in your browser: pick the account that holds your plan and allow access. Mercury uses Google's own Antigravity client (no Cloud project or custom client needed), and Gemini runs on that plan's quota."
 
@@ -279,7 +279,6 @@ export function liveGeminiConnectFacts(): GeminiConnectFacts {
     ...(client ? { clientSource: client.source } : {}),
     oauthConnected: geminiOauthConnected(),
     planConnected: plan !== undefined,
-    ...(geminiPlanHeld() !== undefined ? { planHeld: true } : {}),
     ...(plan ? { planTier: geminiPlanTierWords(plan.tier) } : {}),
     ...(plan?.tierReadAtMs !== undefined ? { planTierReadAtMs: plan.tierReadAtMs } : {}),
     ...(active !== undefined ? { active } : {}),

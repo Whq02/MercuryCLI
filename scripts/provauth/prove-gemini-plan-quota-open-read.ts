@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { proofHome } from '../lib/hermetic.ts'
+import '../lib/hermetic.ts'
 import { writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
@@ -72,7 +72,6 @@ process.env.MERCURY_GOOGLE_USERINFO_BASE = googleBase
 process.env.MERCURY_ANTIGRAVITY_CODE_ASSIST_BASE = assistBase
 process.env.MERCURY_ANTIGRAVITY_MANIFEST_BASE = 'https://example.invalid'
 
-writeFileSync(resolve(proofHome, 'settings.json'), JSON.stringify({ credentials: { googleSignInAtOwnRisk: true } }))
 const { enableConfigs } = await import('../../src/platform/settings/config.ts')
 enableConfigs()
 const accounts = await import('../../src/models/roads/gemini/geminiAccounts.ts')
@@ -85,9 +84,7 @@ const stampHint = 'see usagePollTtlMs, usageStaleAfterMs and usageSourceWords in
 const accountHint = 'see beginGeminiPlanBrowserConnect and resolveGeminiAccount in src/models/roads/gemini/geminiAccounts.ts'
 
 async function signIn(): Promise<'resolved' | 'rejected' | 'timed-out'> {
-  const start = accounts.beginGeminiPlanBrowserConnect({ skipBrowserOpen: true, loopbackPort: 0, sleep })
-  if ('off' in start) throw new Error(`${start.off} — this proof turns the setting on in its own scratch home before it signs in`)
-  const handles = start.handles
+  const handles = accounts.beginGeminiPlanBrowserConnect({ skipBrowserOpen: true, loopbackPort: 0, sleep })
   await new Promise(resolve => setTimeout(resolve, 30))
   const port = handles.boundLoopbackPort()
   const state = new URL(handles.authorizeUrl).searchParams.get('state') ?? ''

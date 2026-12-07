@@ -17,7 +17,6 @@ import {
   writeGeminiOauthClientConfig,
   type GeminiConnectHandles,
 } from '../../roads/gemini/geminiAccounts.js'
-import { googleSignInOffWords, googleSignInOn } from '../../roads/gemini/googleSignIn.js'
 import {
   GEMINI_CONNECT_CANCELLED_RECEIPT,
   GEMINI_CONNECT_STOPPED_RECEIPT,
@@ -28,11 +27,13 @@ import {
   storeGeminiApiKeyLogin,
 } from '../../roads/gemini/geminiLogin.js'
 import { keyPasteGuardNote } from '../../../screen/widgets/faces/keyPasteGuards.js'
+import { getGlobalConfig, saveGlobalConfig } from '../../../platform/config/globalConfig.js'
 import {
   GEMINI_API_KEY_PAGE,
   GEMINI_CONNECT_INTRO,
   GEMINI_CONNECT_COMPACT_INTRO,
   GEMINI_CONNECT_TITLE,
+  GEMINI_PLAN_BACK_NOTE,
   GEMINI_KEY_BILLING_NOTE,
   geminiConnectRowAction,
   geminiConnectRows,
@@ -146,6 +147,7 @@ export function GeminiConnect({
   const [cursorOffset, setCursorOffset] = useState(0)
   const [phase, setPhase] = useState<'starting' | 'waiting' | 'exchanging'>('starting')
   const [listenerNote, setListenerNote] = useState<string | undefined>(undefined)
+  const [backNote, setBackNote] = useState(false)
   const [authorizeUrl, setAuthorizeUrl] = useState<string | undefined>(undefined)
   const copying = useSignInCopy()
   const handlesRef = useRef<GeminiConnectHandles | undefined>(undefined)
@@ -210,14 +212,9 @@ export function GeminiConnect({
     }
     if (leg === 'guide' && step !== 6) return
     const plan = leg === 'plan'
-    const start = plan
+    const handles = plan
       ? beginGeminiPlanBrowserConnect({ onListenerIssue: message => setListenerNote(message) })
-      : { handles: beginGeminiBrowserConnect({ onListenerIssue: message => setListenerNote(message) }) }
-    if ('off' in start) {
-      settle(start.off)
-      return
-    }
-    const handles = start.handles
+      : beginGeminiBrowserConnect({ onListenerIssue: message => setListenerNote(message) })
     handlesRef.current = handles
     setAuthorizeUrl(handles.authorizeUrl || undefined)
     setPhase('waiting')
@@ -326,9 +323,9 @@ export function GeminiConnect({
               return
             }
             if (value === 'plan') {
-              if (!googleSignInOn()) {
-                settle(googleSignInOffWords())
-                return
+              if (getGlobalConfig().hasSeenGoogleSignInNote !== true) {
+                setBackNote(true)
+                saveGlobalConfig(config => ({ ...config, hasSeenGoogleSignInNote: true }))
               }
               setPhase('starting')
               setAuthorizeUrl(undefined)
@@ -365,6 +362,7 @@ export function GeminiConnect({
       <Box flexDirection="column" paddingX={popupCompact ? 0 : 1}>
         {popupCompact ? null : <GuideLines lines={geminiPlanLegLines(phase === 'waiting' ? 'opened' : undefined)} />}
         {phase === 'exchanging' ? <Text color={tokens.textSecondary}>Exchanging the authorization code and reading your plan…</Text> : null}
+        {backNote ? <Text color={tokens.warning}>{GEMINI_PLAN_BACK_NOTE}</Text> : null}
         {listenerNote ? <Text color={tokens.warning}>{listenerNote}</Text> : null}
         {authorizeUrl && phase !== 'exchanging' ? (
           <>

@@ -31,7 +31,6 @@ import {
   peekAntigravityClient,
 } from './antigravityClientContract.js'
 import { antigravityCodeAssistBases, discoverGeminiPlan, geminiPlanTierWords, type GeminiPlanTierFacts } from './geminiPlanAccess.js'
-import { googleSignInOffWords, googleSignInOn } from './googleSignIn.js'
 import { usagePollTtlMs } from '../usageFreshness.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
@@ -112,17 +111,9 @@ function storedPlanOf(file: GeminiAuthFile | null): GeminiPlanStored | undefined
   return plan
 }
 
-function livePlanOf(file: GeminiAuthFile | null): GeminiPlanStored | undefined {
+function planOf(file: GeminiAuthFile | null): GeminiPlanStored | undefined {
   const plan = storedPlanOf(file)
   return plan?.tokens.refreshToken ? plan : undefined
-}
-
-function planOf(file: GeminiAuthFile | null): GeminiPlanStored | undefined {
-  return googleSignInOn() ? livePlanOf(file) : undefined
-}
-
-function heldPlanOf(file: GeminiAuthFile | null): GeminiPlanStored | undefined {
-  return googleSignInOn() ? undefined : livePlanOf(file)
 }
 
 function authFilePath(): string {
@@ -238,11 +229,6 @@ export function geminiPlanFacts(): GeminiPlanFacts | undefined {
   return plan ? planFactsOf(plan) : undefined
 }
 
-export function geminiPlanHeld(): GeminiPlanFacts | undefined {
-  const plan = heldPlanOf(readAuthFile())
-  return plan === undefined ? undefined : planFactsOf(plan)
-}
-
 export function geminiExpiredSignIns(): { plan?: GeminiPlanFacts; oauth: boolean } {
   const file = readAuthFile()
   const plan = storedPlanOf(file)
@@ -256,10 +242,9 @@ export function geminiPlanLabel(facts: Pick<GeminiPlanFacts, 'tier'> | undefined
   return `Google sign-in (${geminiPlanTierWords(facts?.tier)})`
 }
 
-function planSourceOf(file: GeminiAuthFile | null): GeminiAccountRef | null | undefined {
+function planSourceOf(file: GeminiAuthFile | null): GeminiAccountRef | undefined {
   const plan = planOf(file)
-  if (plan !== undefined) return { provider: 'gemini', kind: 'plan', label: geminiPlanLabel(planFactsOf(plan)) }
-  return heldPlanOf(file) === undefined ? undefined : null
+  return plan === undefined ? undefined : { provider: 'gemini', kind: 'plan', label: geminiPlanLabel(planFactsOf(plan)) }
 }
 
 export function disconnectGeminiPlan(): void {
@@ -366,11 +351,10 @@ export function resolveGeminiAccount(
         }
       : undefined
   const plan = planSourceOf(readAuthFile())
-  const first = (...sources: Array<GeminiAccountRef | null | undefined>): GeminiAccountRef | undefined => sources.find(source => source !== undefined) ?? undefined
   const preferred = readPreferredGeminiSource()
-  if (preferred === 'api-key') return first(keyRef(), plan, oauth)
-  if (preferred === 'oauth') return first(oauth, plan, keyRef())
-  return first(plan, oauth, keyRef())
+  if (preferred === 'api-key') return keyRef() ?? plan ?? oauth
+  if (preferred === 'oauth') return oauth ?? plan ?? keyRef()
+  return plan ?? oauth ?? keyRef()
 }
 
 
@@ -926,8 +910,7 @@ async function readGoogleAccountEmail(accessToken: string, fetchImpl: typeof fet
   }
 }
 
-export function beginGeminiPlanBrowserConnect(opts?: GeminiConnectOptions & { sleep?: (ms: number) => Promise<void> }): { off: string } | { handles: GeminiConnectHandles } {
-  if (!googleSignInOn()) return { off: googleSignInOffWords() }
+export function beginGeminiPlanBrowserConnect(opts?: GeminiConnectOptions & { sleep?: (ms: number) => Promise<void> }): GeminiConnectHandles {
   const env = opts?.env ?? hostEnv()
   const requestedPort = opts?.loopbackPort ?? GEMINI_PLAN_REDIRECT_PORT
   const verifier = generateCodeVerifier()
@@ -973,23 +956,21 @@ export function beginGeminiPlanBrowserConnect(opts?: GeminiConnectOptions & { sl
     return { provider: 'gemini', kind: 'plan', label: geminiPlanLabel({ tier: discovered.tier }) }
   }
 
-  return {
-    handles: runGoogleLoopbackConnect(
-      {
-        requestedPort,
-        callbackPath: GEMINI_PLAN_REDIRECT_PATH,
-        authorizeUrl,
-        state,
-        exchange,
-        ownClient: false,
-        landed: ref => {
-          const facts = geminiPlanFacts()
-          return facts?.email ? { accountLabel: facts.email, ...(facts.tier ? { planBadge: geminiPlanTierWords(facts.tier) } : {}) } : { accountLabel: ref.label }
-        },
+  return runGoogleLoopbackConnect(
+    {
+      requestedPort,
+      callbackPath: GEMINI_PLAN_REDIRECT_PATH,
+      authorizeUrl,
+      state,
+      exchange,
+      ownClient: false,
+      landed: ref => {
+        const facts = geminiPlanFacts()
+        return facts?.email ? { accountLabel: facts.email, ...(facts.tier ? { planBadge: geminiPlanTierWords(facts.tier) } : {}) } : { accountLabel: ref.label }
       },
-      opts,
-    ),
-  }
+    },
+    opts,
+  )
 }
 
 export async function rereadGeminiPlanTier(opts?: { fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; now?: () => number }): Promise<GeminiPlanFacts | undefined> {

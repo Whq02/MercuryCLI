@@ -62,23 +62,14 @@ export function resumeModelChoiceOf(sessionId: string, workspaceDir: string, dir
   return retained
 }
 
-export async function laneOffNote(refusal: string): Promise<string | undefined> {
-  if (refusal !== 'no-credential:gemini') return undefined
-  const { getGeminiAvailability } = await import('../../models/roads/gemini/geminiCatalogue.js')
-  const gemini = getGeminiAvailability()
-  return gemini.state === 'disabled' && gemini.why === 'sign-in-off' ? gemini.reason : undefined
-}
-
 export function dashJoined(clauses: readonly string[]): string {
   return clauses.map((clause, at) => (at < clauses.length - 1 ? clause.replace(/\.$/, '') : clause)).join(' — ')
 }
 
-export async function modelRefusalWords(refusal: { reason: string; action?: string; detail?: string }): Promise<string> {
-  const laneOff = await laneOffNote(refusal.reason)
-  const said = laneOff ?? refusal.detail
+export function modelRefusalWords(refusal: { reason: string; action?: string; detail?: string }): string {
   const family = refusal.reason.startsWith('no-credential:') ? refusal.reason.slice('no-credential:'.length) : undefined
-  const head = `model refused (${refusal.reason})${laneOff === undefined && refusal.action !== undefined ? ` · ${refusal.action}` : ''}`
-  return dashJoined([head, ...(said !== undefined ? [said] : []), ...(family !== undefined ? [describeSignInRead(family)] : [])])
+  const head = `model refused (${refusal.reason})${refusal.action !== undefined ? ` · ${refusal.action}` : ''}`
+  return dashJoined([head, ...(refusal.detail !== undefined ? [refusal.detail] : []), ...(family !== undefined ? [describeSignInRead(family)] : [])])
 }
 
 export function localModelNotServedNote(id: string): string {

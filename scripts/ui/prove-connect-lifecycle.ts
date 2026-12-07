@@ -12,10 +12,12 @@ pinSourceRef()
 for (const name of ['GOOGLE_API_KEY', 'GEMINI_API_KEY', 'MERCURY_GEMINI_OAUTH_CLIENT_ID', 'MERCURY_GEMINI_OAUTH_CLIENT_SECRET']) delete process.env[name]
 const home = mkdtempSync(join(tmpdir(), 'connect-lifecycle-'))
 process.env.MERCURY_CONFIG_DIR = home
-writeFileSync(join(home, 'settings.json'), JSON.stringify({ credentials: { googleSignInAtOwnRisk: true } }))
 
 const geminiAccounts = await import('../../src/models/roads/gemini/geminiAccounts.js')
 const geminiLogin = await import('../../src/models/roads/gemini/geminiLogin.js')
+const { GEMINI_PLAN_BACK_NOTE } = await import('../../src/models/sign-in/gemini-connect/geminiConnectGuide.js')
+const { enableConfigs } = await import('../../src/platform/config/globalConfig.js')
+enableConfigs()
 const hfLogin = await import('../../src/models/roads/huggingface/huggingfaceLogin.js')
 const kimiLogin = await import('../../src/models/roads/moonshot/moonshotLogin.js')
 
@@ -37,7 +39,7 @@ const begin = () => {
 mock.module('../../src/models/roads/gemini/geminiAccounts.js', () => ({
   ...geminiAccounts,
   beginGeminiBrowserConnect: begin,
-  beginGeminiPlanBrowserConnect: () => ({ handles: begin() }),
+  beginGeminiPlanBrowserConnect: begin,
 }))
 mock.module('../../src/models/roads/gemini/geminiLogin.js', () => ({ ...geminiLogin, storeGeminiApiKeyLogin: store }))
 const failDevice = async () => { throw new Error('fixture sign-in failed') }
@@ -94,6 +96,7 @@ for (const leg of ['plan', 'oauth'] as const) {
     if (leg === 'oauth') { await press(board, KEY.down); await press(board, KEY.down) }
     await press(board, KEY.enter)
     assert(await waitFor(() => board.screen().includes('paste the redirected URL'), 2000), `src/models/sign-in/flow-cards/GeminiConnect.tsx ${leg} browser connect did not paint 'paste the redirected URL': ${board.screen().slice(0, 140)}`)
+    assert.equal(board.screen().includes(GEMINI_PLAN_BACK_NOTE), leg === 'plan', `src/models/sign-in/flow-cards/GeminiConnect.tsx ${leg}: the re-enabled line shows under Sign in with Google the first time it is picked, and under no other row: ${board.screen().slice(0, 200)}`)
     await press(board, 'fixture-authorization-code')
     assert(!board.screen().includes('fixture-authorization-code'), `${leg}: redirect code masked`)
     await press(board, KEY.enter)
@@ -104,6 +107,17 @@ for (const leg of ['plan', 'oauth'] as const) {
     assert.equal(cancelCount, before + 1, `${leg}: listener cancelled`)
     assert.equal(results.length, 0, `${leg}: unmount cancellation cannot settle the parent`)
     console.log(`PASS ${leg}: masked redirect, original submitted, cancelled listener, stale rejection`)
+  } finally { board.unmount() }
+}
+
+{
+  const board = await mount(GeminiConnect, [])
+  try {
+    await settle(150)
+    await press(board, KEY.enter)
+    assert(await waitFor(() => board.screen().includes('paste the redirected URL'), 2000), `src/models/sign-in/flow-cards/GeminiConnect.tsx: a second Sign in with Google did not reach the browser step: ${board.screen().slice(0, 140)}`)
+    assert(!board.screen().includes(GEMINI_PLAN_BACK_NOTE), 'src/models/sign-in/flow-cards/GeminiConnect.tsx: the re-enabled line shows once for a config home (hasSeenGoogleSignInNote), not at every sign-in')
+    console.log('PASS the re-enabled line shows once')
   } finally { board.unmount() }
 }
 

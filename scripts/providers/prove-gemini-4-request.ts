@@ -16,7 +16,6 @@ process.env.MERCURY_ANTIGRAVITY_MANIFEST_BASE = 'https://manifest.fixture.invali
 for (const name of ['GOOGLE_API_KEY', 'GEMINI_API_KEY', 'MERCURY_GEMINI_OAUTH_CLIENT_ID', 'MERCURY_GEMINI_OAUTH_CLIENT_SECRET', 'MERCURY_DISABLE_NONESSENTIAL_TRAFFIC', 'MERCURY_EFFORT_LEVEL']) delete process.env[name]
 const key = 'AIzaFixtureGeminiFourRequest000000000000'
 
-writeFileSync(join(proofHome, 'settings.json'), JSON.stringify({ credentials: { googleSignInAtOwnRisk: true } }))
 const { enableConfigs } = await import('../../src/platform/settings/config.ts')
 enableConfigs()
 const { geminiCallModel, __resetGeminiPlanWireForTest } = await import('../../src/models/roads/gemini/geminiCallModel.ts')
