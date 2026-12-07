@@ -306,6 +306,31 @@ export async function seatRows(road: Road): Promise<void> {
     )
   }
 
+  {
+    const log = road.nextLog('seat-ignores-cancel')
+    process.env.STANDIN_AGY_LOG = log
+    process.env.STANDIN_AGY_SCENARIO = 'hold,ignore-cancel'
+    await text('attach antigravity')
+    const seat = bridge.listAttachedSeats().find(s => s.adapterKind === 'antigravity')!
+    const settled: SeatTurnSettlement[] = []
+    const unsub = bridge.onSeatTurnSettled(seat.seatId, s => settled.push(s))
+    try {
+      await text(`send ${seat.seatId} hold`)
+      await until(() => sentBy(readStandInLog(log), 'session/prompt').length === 1)
+      await text(`cancel ${seat.seatId}`)
+      const done = await until(() => settled.length > 0, 6000)
+      const pid = metaOf(readStandInLog(log), 'started').find(e => e.argv?.[0] === 'acp')!.pid
+      let alive = true
+      try { process.kill(pid, 0) } catch { alive = false }
+      t.check('a seat that ignores session/cancel is reaped after the grace and reports one cancelled turn',
+        done && !alive && settled.length === 1 && settled[0]?.status === 'cancelled' && sentBy(readStandInLog(log), 'session/cancel').length === 1,
+        json({ done, alive, settled }))
+    } finally {
+      unsub()
+      await text(`detach ${seat.seatId}`)
+    }
+  }
+
   t.section('The seat’s permission door: allow and deny reach agy as option ids; a path deny rule refuses with no card')
   {
     const cards = await mountCards()

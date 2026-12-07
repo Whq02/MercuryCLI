@@ -3,7 +3,8 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { join } from 'node:path'
 import type { McpServer } from '@agentclientprotocol/sdk'
 import { acpSeatTransport, streamOfNdjsonChild } from '../../src/crew/crewmates/adapters/acpProfile.ts'
-import { realNdjsonChild } from '../../src/crew/crewmates/adapters/ndjsonChild.ts'
+import { withDeadline } from '../../src/platform/async/deadline.ts'
+import { awaitLine, realNdjsonChild } from '../../src/crew/crewmates/adapters/ndjsonChild.ts'
 import { agyCandidates, agyInstallCommand, agyLookupCandidates, findAgy } from '../../src/integrations/antigravity/agyBinary.ts'
 import { isProofShapeRun } from '../../src/models/roads/privacyLevel.ts'
 import type { AgyStartOptions } from '../../src/integrations/antigravity/agyClient.ts'
@@ -76,6 +77,26 @@ export async function processRows(road: Road): Promise<void> {
       const seatFailure = await seat.handshake().then(() => '', String)
       const sessionFailure = await start('missing-peer', 'turn', { path: missing }).then(() => '', String)
       t.check('both the crew seat and the agy session report the failed spawn to the caller', /ENOENT/i.test(seatFailure) && /ENOENT/i.test(sessionFailure), json({ seatFailure, sessionFailure }))
+    }
+
+    {
+      const child = realNdjsonChild(node, ['-e', "require('node:fs').closeSync(0); process.on('SIGTERM', () => {}); console.log(process.pid); setInterval(() => {}, 60000)"], { cwd: workspace })
+      const ready = await awaitLine(child, pid => typeof pid === 'number', 5000)
+      if (!ready.ok || typeof ready.parsed !== 'number') throw new Error('the closed-stdin fixture did not announce its PID')
+      const pid = ready.parsed
+      const alive = (): boolean => {
+        try { process.kill(pid, 0); return true } catch { return false }
+      }
+      try {
+        const goneAtExit = new Promise<boolean>(resolve => child.onExit(() => resolve(!alive())))
+        child.write('write after stdin closed')
+        child.write('x'.repeat(512 * 1024))
+        const reallyExited = await withDeadline(goneAtExit, 5000, () => false)
+        await child.killAndWait!(100)
+        t.check('a broken stdin is not an OS exit: the still-running peer is reaped before onExit and killAndWait complete', reallyExited && !alive(), json({ pid, reallyExited, alive: alive() }))
+      } finally {
+        if (alive()) process.kill(pid, 'SIGKILL')
+      }
     }
 
     t.section('Found: the user’s own agy, read by its version; without it, Google’s command and nothing fetched')

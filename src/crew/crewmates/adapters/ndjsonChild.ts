@@ -101,39 +101,82 @@ export function realNdjsonChild(
       deliverLine(tail)
     }
   }
+  let fault: string | undefined
+  let started = false
+  let reaping: Promise<void> | undefined
+  child.once('spawn', () => { started = true })
+  const killAndWait = (graceMs = KILL_ESCALATION_GRACE_MS): Promise<void> => {
+    if (settled) return Promise.resolve()
+    if (reaping) return reaping
+    const signal = (sig: NodeJS.Signals): void => {
+      if (child.exitCode !== null || child.signalCode !== null) return
+      try {
+        child.kill(sig)
+      } catch (error) {
+        passedOver(error)
+      }
+    }
+    reaping = new Promise<void>((resolve, reject) => {
+      const escalation = startTimeout(() => signal('SIGKILL'), graceMs)
+      escalation.unref?.()
+      const hardBound = startTimeout(() => {
+        exitListeners.delete(finish)
+        if (child.exitCode !== null || child.signalCode !== null) resolve()
+        else reject(new Error(`ACP child ${String(child.pid)} did not exit after SIGKILL`))
+      }, graceMs + KILL_ESCALATION_GRACE_MS)
+      hardBound.unref?.()
+      const finish = (): void => {
+        exitListeners.delete(finish)
+        stopTimeout(escalation)
+        stopTimeout(hardBound)
+        resolve()
+      }
+      exitListeners.add(finish)
+      signal('SIGTERM')
+    })
+    return reaping
+  }
+  const kill = (): void => { void killAndWait().catch(passedOver) }
+  const brokenInput = (err: unknown): void => {
+    if (settled) return
+    fault ??= `stdin error: ${err instanceof Error ? err.message : String(err)}`
+    kill()
+  }
   child.on('close', code => {
     flushTrailingPartialLine()
-    settle(code)
+    settle(code, fault)
   })
   child.on('exit', code => {
     if (settled || exitCloseBackstop) return
     exitCloseBackstop = startTimeout(() => {
       exitCloseBackstop = null
       flushTrailingPartialLine()
-      settle(code)
+      settle(code, fault)
     }, EXIT_CLOSE_BACKSTOP_MS)
     exitCloseBackstop.unref?.()
   })
   child.on('error', err => {
     const msg = err instanceof Error ? err.message : String(err)
     logForDebugging(`[crew/ndjsonChild:${cmd}] child error: ${msg}`)
-    settle(null, msg)
+    if (!started) settle(null, msg)
+    else {
+      fault ??= msg
+      kill()
+    }
   })
-  child.stdin?.on('error', err => {
-    const msg = err instanceof Error ? err.message : String(err)
-    logForDebugging(`[crew/ndjsonChild:${cmd}] stdin error — settling as failed: ${msg}`)
-    settle(null, `stdin error: ${msg}`)
-  })
+  child.stdin?.on('error', brokenInput)
   return {
     write: line => {
-      if (settled || !child.stdin || child.stdin.destroyed || !child.stdin.writable) {
+      if (settled) return false
+      if (!child.stdin || child.stdin.destroyed || !child.stdin.writable) {
+        brokenInput('closed')
         return false
       }
       try {
-        child.stdin.write(line.endsWith('\n') ? line : `${line}\n`)
+        child.stdin.write(line.endsWith('\n') ? line : `${line}\n`, err => { if (err) brokenInput(err) })
         return true
-      } catch (e) {
-        logForDebugging(`[crew/ndjsonChild:${cmd}] write failed: ${e}`)
+      } catch (error) {
+        brokenInput(error)
         return false
       }
     },
@@ -150,55 +193,9 @@ export function realNdjsonChild(
       exitListeners.add(listener)
       return () => exitListeners.delete(listener)
     },
-    kill: () => {
-      try {
-        child.kill()
-      } catch (error) {
-        passedOver(error)
-      }
-    },
+    kill,
+    killAndWait,
     stderrTail: () => stderrRing,
-    killAndWait: (graceMs = KILL_ESCALATION_GRACE_MS) =>
-      new Promise<void>(resolve => {
-        if (settled) {
-          resolve()
-          return
-        }
-        let escalation: NodeJS.Timeout | null = null
-        let hardBound: NodeJS.Timeout | null = null
-        const finish = (): void => {
-          if (escalation) stopTimeout(escalation)
-          if (hardBound) stopTimeout(hardBound)
-          resolve()
-        }
-        const unsub = (() => {
-          const u = exitListeners
-          const listener = (): void => {
-            u.delete(listener)
-            finish()
-          }
-          u.add(listener)
-          return () => u.delete(listener)
-        })()
-        try {
-          child.kill('SIGTERM')
-        } catch (error) {
-          passedOver(error)
-        }
-        escalation = startTimeout(() => {
-          try {
-            child.kill('SIGKILL')
-          } catch (error) {
-            passedOver(error)
-          }
-        }, graceMs)
-        escalation.unref?.()
-        hardBound = startTimeout(() => {
-          unsub()
-          finish()
-        }, graceMs + KILL_ESCALATION_GRACE_MS)
-        hardBound.unref?.()
-      }),
     owned: true,
   }
 }

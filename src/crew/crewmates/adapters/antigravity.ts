@@ -1,6 +1,7 @@
 import { join, resolve as resolvePath } from 'node:path'
 import type { RequestPermissionRequest, RequestPermissionResponse, SessionUpdate } from '@agentclientprotocol/sdk'
-import { matchAgyChoice, startAgy, type AgyChoice, type AgyClient, type AgyConfig } from '../../../integrations/antigravity/agyClient.js'
+import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
+import { AGY_CANCEL_GRACE_MS, matchAgyChoice, startAgy, type AgyChoice, type AgyClient, type AgyConfig } from '../../../integrations/antigravity/agyClient.js'
 import { AgyFailureError, agyFailureLine, agySuspension } from '../../../integrations/antigravity/agyFailures.js'
 import { AGY_ASK_CANCELLED, agyPermissionVerdict } from '../../../integrations/antigravity/agyPermission.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
@@ -27,6 +28,8 @@ const MAX_TURN_REPLY_INLINE_CHARS = 4_000
 const MAX_TURN_REPLY_OVERFLOW_CHARS = 524_288
 
 interface AgySeatTurn {
+  cancelGrace?: NodeJS.Timeout
+  reaping?: boolean
   gen: number
   sessionId: string
   clientMessageId: string
@@ -132,6 +135,7 @@ export function antigravitySeatTransport(opts: AgySeatOptions): AgySeatTransport
     extra: { stopReason?: string; reason?: string } = {},
   ): void => {
     if (t.settled) return
+    if (t.cancelGrace) stopTimeout(t.cancelGrace)
     t.settled = true
     if (turn === t) turn = null
     tell(turnSettledListeners, {
@@ -218,7 +222,8 @@ export function antigravitySeatTransport(opts: AgySeatOptions): AgySeatTransport
     client = null
     sessionId = null
     config = null
-    if (turn !== null) settle(turn, 'exited', { reason: reason ?? `agy exited (code ${String(code)})` })
+    if (turn?.cancelGrace) settle(turn, 'cancelled', { stopReason: 'cancelled' })
+    else if (turn !== null) settle(turn, 'exited', { reason: reason ?? `agy exited (code ${String(code)})` })
     tell(lifecycleListeners, 'exited')
   }
 
@@ -306,13 +311,14 @@ export function antigravitySeatTransport(opts: AgySeatOptions): AgySeatTransport
       const { prompt, attachments } = buildPromptBlocks(req, seatCwd)
       void c.prompt(sid, prompt).then(
         end => {
+          if (t.reaping) return
           if (end.failure !== null) {
             settle(t, 'failed', { ...(end.stopReason !== null ? { stopReason: end.stopReason } : {}), reason: agyFailureLine(end.failure) })
           } else {
             settle(t, end.stopReason === 'cancelled' ? 'cancelled' : 'completed', end.stopReason !== null ? { stopReason: end.stopReason } : {})
           }
         },
-        error => settle(t, 'failed', { reason: errorText(error) }),
+        error => { if (!t.reaping) settle(t, 'failed', { reason: errorText(error) }) },
       )
       return { result: 'accepted', disposition: 'started-turn', attachments, adapterOutcome: 'acp:prompt-dispatched' }
     },
@@ -321,6 +327,17 @@ export function antigravitySeatTransport(opts: AgySeatOptions): AgySeatTransport
       const t = turn
       if (c === null || t === null || t.settled || t.gen !== gen) {
         return { result: 'rejected', reason: `no active ${DISPLAY_NAME} turn in flight` }
+      }
+      if (!t.cancelGrace) {
+        t.cancelGrace = startTimeout(() => {
+          if (t.settled || turn !== t || client !== c) return
+          t.reaping = true
+          void c.close().then(
+            () => settle(t, 'cancelled', { stopReason: 'cancelled' }),
+            error => settle(t, 'failed', { reason: errorText(error) }),
+          )
+        }, AGY_CANCEL_GRACE_MS)
+        t.cancelGrace.unref?.()
       }
       try {
         await c.cancel(t.sessionId)
