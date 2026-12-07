@@ -168,6 +168,7 @@ export function GeminiConnect({
   const handlesRef = useRef<GeminiConnectHandles | undefined>(undefined)
   const settledRef = useRef(false)
   const openRunRef = useRef(0)
+  const agyRunRef = useRef(false)
   const stepFiveBackRef = useRef<'step4' | 'choice'>('step4')
 
   const holdPlanGate = (gate: GeminiPlanGate | undefined): void => {
@@ -346,9 +347,12 @@ export function GeminiConnect({
           options={[...geminiConnectRows(facts), agyConnectRow(agy)]}
           onFocus={value => setAgyFocused(value === AGY_ROW_VALUE)}
           onChange={value => {
+            if (agyRunRef.current) return
             if (value === AGY_ROW_VALUE) {
+              agyRunRef.current = true
               holdPlanGate(undefined)
               void runAgyRow().then(run => {
+                agyRunRef.current = false
                 if (settledRef.current) return
                 if (run.ok) return settle(run.lines[0]!, true)
                 setAgyLines(run.lines)

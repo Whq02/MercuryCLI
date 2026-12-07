@@ -5,6 +5,7 @@ import { agySuspension, type AgyFailure } from '../../../integrations/antigravit
 import { AGY_MODEL } from '../../catalogue/agyModel.js'
 import { getCwd } from '../../../platform/files/cwd.js'
 import { enterRootChat } from '../../../screen/routes/surfaceRoute.js'
+import { errorMessageWithCause } from '../../../platform/errors/errors.js'
 
 export const AGY_ROW_VALUE = 'agy'
 export const AGY_HELP_LINE = "Mercury starts the agy you installed and shows its work. agy signs you in and keeps the sign-in; its agent, tools and quota are Google's."
@@ -77,7 +78,7 @@ export async function runAgyRow(): Promise<{ ok: boolean; lines: string[] }> {
   const action = agyRowAction(await refreshAgyRowFacts())
   if (action.kind === 'lines') return { ok: false, lines: action.lines }
   const { bornSession } = await import('../../../daemon/switchboard/bornSession.js')
-  const born = await bornSession({ workspaceDir: getCwd(), model: AGY_MODEL })
+  const born = await bornSession({ workspaceDir: getCwd(), model: AGY_MODEL }).catch((error: unknown) => ({ ok: false as const, reason: errorMessageWithCause(error) }))
   if (!born.ok) return { ok: false, lines: [born.reason] }
   enterRootChat()
   return { ok: true, lines: [AGY_SESSION_RECEIPT] }
