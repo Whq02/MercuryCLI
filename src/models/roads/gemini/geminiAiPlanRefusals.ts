@@ -2,7 +2,7 @@ import { API_ERROR_MESSAGE_PREFIX } from '../../../engine/requests/apiErrorRows.
 import { providerWaitWords } from '../../../engine/requests/recoveryBudget.js'
 import { geminiAiPlanModelList } from './geminiAiPlanModels.js'
 
-export type GeminiAiPlanRefusalCase =
+type GeminiAiPlanRefusalCase =
   | 'daily-limit'
   | 'limited'
   | 'no-plan'
@@ -52,7 +52,8 @@ export function googleErrorBody(text: string): Record<string, unknown> | undefin
     let parsed: unknown
     try {
       parsed = JSON.parse(trimmed)
-    } catch {
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error
       continue
     }
     const status = record(Array.isArray(parsed) ? parsed[0] : parsed)

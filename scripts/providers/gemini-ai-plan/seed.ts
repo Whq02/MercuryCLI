@@ -5,7 +5,7 @@ import { STAND_IN_CLIENT_ID, STAND_IN_CLIENT_SECRET, PLAN_SCOPE } from './google
 
 export const GEMINI_AI_PLAN_SEED_ENV = { MERCURY_GEMINI_AI_PLAN_CLIENT_ID: STAND_IN_CLIENT_ID, MERCURY_GEMINI_AI_PLAN_CLIENT_SECRET: STAND_IN_CLIENT_SECRET } as const
 
-export type SeededKey = { kty: 'EC'; crv: 'P-256'; x: string; y: string; d: string }
+type SeededKey = { kty: 'EC'; crv: 'P-256'; x: string; y: string; d: string }
 
 export function seededDpopKey(): SeededKey {
   const jwk = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'jwk' })

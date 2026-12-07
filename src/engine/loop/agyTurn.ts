@@ -142,7 +142,7 @@ function isTurnCut(message: UserMessage): boolean {
   return text !== null && turnCutOfText(text) !== null
 }
 
-export function agyPromptOf(messages: readonly Message[]): AcpContentBlock[] {
+function agyPromptOf(messages: readonly Message[]): AcpContentBlock[] {
   let start = 0
   for (let index = messages.length - 1; index >= 0; index--) {
     if (messages[index]!.type === 'assistant') {

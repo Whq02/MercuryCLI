@@ -50,7 +50,7 @@ interface AgySeatOptions {
   getPermissionContext?: () => ToolPermissionContext
 }
 
-export interface AgySeatTransport extends ExternalSeatTransport {
+interface AgySeatTransport extends ExternalSeatTransport {
   runsOn(): { model?: string; thoughtLevel?: string }
 }
 

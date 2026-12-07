@@ -6,7 +6,9 @@ import type { Terminal } from '../../engine/turn-entry/transitions.js'
 import type { CanUseToolFn } from '../../tools/kit/tool.js'
 import { accumulateUsage, updateUsage } from '../../models/roads/anthropic/cacheAndUsage.js'
 import { EMPTY_USAGE } from '../../engine/request-parts/emptyUsage.js'
-import { rosterOwnerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
+import { openLineageSession } from '../../sessions/mneme/lineageSession.js'
+import { parseOwnerKey } from '../../engine/run-owner/ownerKey.js'
+import { ownerFromToolUseContext, rosterOwnerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
 import type { AppState } from '../../screen/app-state/AppStateStore.js'
 import { advanceToolCallChain, type ToolUseContext } from '../../tools/kit/tool.js'
 import { withAllowedCommandRules } from '../../tools/crewmate/crewmatePermissionPosture.js'
@@ -89,14 +91,24 @@ type PreparedForkedContext = {
   promptMessages: Message[]
 }
 
-let lastCacheSafeParams: CacheSafeParams | null = null
+type CacheLineage = ReturnType<typeof openLineageSession>
+let lastCacheSafeParams: { params: CacheSafeParams; lineage: CacheLineage } | null = null
 
 export function saveCacheSafeParams(params: CacheSafeParams | null): void {
-  lastCacheSafeParams = params
+  if (params === null) {
+    lastCacheSafeParams = null
+    return
+  }
+  const lineage = openLineageSession()
+  const owner = parseOwnerKey(ownerFromToolUseContext(params.toolUseContext))
+  const engine = params.toolUseContext.options?.engineModel
+  const matches = lineage !== null && owner.sessionId === lineage.sessionId && (engine === undefined || engine === lineage.engine)
+  lastCacheSafeParams = { params, lineage: matches ? lineage : null }
 }
 
-export function getLastCacheSafeParams(): CacheSafeParams | null {
-  return lastCacheSafeParams
+export function getLastCacheSafeParams(lineage?: NonNullable<CacheLineage>): CacheSafeParams | null {
+  if (lineage !== undefined && lastCacheSafeParams?.lineage !== lineage) return null
+  return lastCacheSafeParams?.params ?? null
 }
 
 export function createCacheSafeParams(hookContext: TurnAnswerContext): CacheSafeParams {

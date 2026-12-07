@@ -3,7 +3,7 @@ import type { RequestPermissionRequest, RequestPermissionResponse, SessionUpdate
 import { startAgy, type AgyStartOptions } from '../../src/integrations/antigravity/agyClient.ts'
 import { readStandInLog, type Road, type StandInEntry } from './standIn.ts'
 
-export interface OnStandIn {
+interface OnStandIn {
   client: Awaited<ReturnType<typeof startAgy>>
   log: string
   updates: Array<{ sessionId: string; update: SessionUpdate }>
