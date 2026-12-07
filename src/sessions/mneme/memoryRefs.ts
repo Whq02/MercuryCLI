@@ -7,7 +7,7 @@ import { toPosixSeparators } from '../../platform/host-os/paths.js'
 import { mnemeEnabled, mnemeLibraryDir } from './mnemeGates.js'
 import { lookupTokens } from './mnemeLookup.js'
 import { escapeRegExp } from '../../platform/text/strings.js'
-import { catalogDocs, grepLibrary, grepPending, PENDING_SLUG } from './mnemeRetrieval.js'
+import { catalogDocs, grepLibrary, grepPending, libraryGrepPages, PENDING_SLUG } from './mnemeRetrieval.js'
 import type { LedgerEntry } from './types.js'
 import type { MnemeEntry } from './mnemeTopicDocs.js'
 import { lastUsedMs, readPins, readUsage, type PinRecord, type UsageRecord } from './mnemeUsage.js'
@@ -193,8 +193,9 @@ export function collectMemoryRefs(query: string, opts: CollectOpts = {}): Memory
       })
     }
   }
+  const pages = libraryGrepPages(dir)
   for (const { token: t, pattern } of matchers) {
-    for (const h of grepLibrary(pattern, { dir, maxHits: Infinity })) {
+    for (const h of grepLibrary(pattern, { pages, maxHits: Infinity })) {
       const sig = h.text.match(/<seq=(\d+), time=([^,>]+), source=([^,>]*?)[,>]/)
       const seq = h.entry?.seq ?? (sig ? Number(sig[1]) : null)
       const words = h.entry?.text ?? h.text.replace(/<seq=.*$/, '').replace(/^\s*-\s+/, '').trim()
