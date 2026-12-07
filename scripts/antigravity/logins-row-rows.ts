@@ -1,0 +1,76 @@
+import { rmSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import React from 'react'
+import { mountOffscreen, waitFor } from '../lib/settingsPopupHarness.ts'
+import { installStandIn, metaOf, readStandInLog, type Road } from './standIn.ts'
+
+export async function loginsRowRows(road: Road): Promise<void> {
+  const { t, binDir, node } = road
+  const { AGY_HELP_LINE, agyConnectRow, agyRowAction, refreshAgyRowFacts } = await import('../../src/models/sign-in/agy-connect/agyConnectRow.ts')
+  const { liftAgySuspension, noteAgyFailure } = await import('../../src/integrations/antigravity/agyFailures.ts')
+  const { agyInstallCommand } = await import('../../src/integrations/antigravity/agyBinary.ts')
+  const json = (value: unknown): string => JSON.stringify(value)
+  const where = 'src/models/sign-in/agy-connect/agyConnectRow.ts'
+
+  t.section('the Logins row for Google\'s agy: found, not found, disabled, and the help line')
+  const shim = installStandIn(binDir, '1.5.25', node)
+  const found = await refreshAgyRowFacts()
+  t.check('with agy on PATH the row reads its version and ↵ starts a session', agyConnectRow(found).label === "Google's agy 1.5.25 — Gemini on your plan, run by Google's own CLI · ↵ starts a session with it" && agyRowAction(found).kind === 'session', `${json({ row: agyConnectRow(found), action: agyRowAction(found) })} — agyConnectRow and agyRowAction in ${where}`)
+  t.check('the help line says who runs what', AGY_HELP_LINE === "Mercury starts the agy you installed and shows its work. agy signs you in and keeps the sign-in; its agent, tools and quota are Google's.", AGY_HELP_LINE)
+
+  spawnSync(shim, ['update'], { stdio: 'ignore' })
+  const updated = await refreshAgyRowFacts()
+  t.check('after agy updates itself the row reads the new version', agyConnectRow(updated).label.startsWith("Google's agy 1.5.26 — "), `${agyConnectRow(updated).label} — refreshAgyRowFacts reads agy --version afresh each time`)
+
+  rmSync(shim, { force: true })
+  const tripsBefore = road.trips.length
+  const absent = await refreshAgyRowFacts()
+  const absentAction = agyRowAction(absent)
+  t.check('with no agy the row says not found and ↵ shows Google\'s install command', agyConnectRow(absent).label === "Google's agy — not found · ↵ shows Google's install command" && absentAction.kind === 'lines' && absentAction.lines.includes(agyInstallCommand()), `${json({ row: agyConnectRow(absent), action: absentAction })} — ${where}`)
+  t.check('nothing is fetched when agy is absent', road.trips.length === tripsBefore, json(road.trips))
+
+  const repaintShim = installStandIn(binDir, '1.5.25', node)
+  await refreshAgyRowFacts()
+  spawnSync(repaintShim, ['update'], { stdio: 'ignore' })
+  const { useAgyRowFacts } = await import('../../src/models/sign-in/agy-connect/agyConnectRow.ts')
+  const { Text } = await import('../../src/screen/themedRenderer.ts')
+  function RowHost(): React.ReactNode {
+    return React.createElement(Text, null, agyConnectRow(useAgyRowFacts({ readOnMount: true })).label)
+  }
+  const view = await mountOffscreen(React.createElement(RowHost), 140, 4)
+  const repainted = await waitFor(() => view.screen().includes("Google's agy 1.5.26 — "), 5_000)
+  view.unmount()
+  t.check('the row repaints with the version read on mount, with no key pressed', repainted, `${view.screen()} — useAgyRowFacts in ${where} re-reads agy on mount and tells its subscribers when the read lands`)
+
+  t.section('the row and the picker start no process; agy --version runs on card mount, pick open and ↵ only')
+  const spyLog = road.nextLog('row-spy')
+  process.env.STANDIN_AGY_LOG = spyLog
+  const runs = (): number => metaOf(readStandInLog(spyLog), 'started').filter(entry => entry.argv?.[0] === '--version').length
+  const { agyRowFacts, runAgyRow } = await import('../../src/models/sign-in/agy-connect/agyConnectRow.ts')
+  const { getAgyModelOptions } = await import('../../src/models/catalogue/agyModel.ts')
+  const { getModelOptions } = await import('../../src/models/catalogue/modelOptions.ts')
+  for (let index = 0; index < 100; index++) {
+    agyConnectRow(agyRowFacts())
+    getAgyModelOptions()
+    getModelOptions()
+  }
+  t.check('computing the row and the picker a hundred times starts no process', runs() === 0, `${runs()} runs of agy --version — agyRowFacts, agyConnectRow and getAgyModelOptions in ${where} and src/models/catalogue/agyModel.ts must only read what is known`)
+  const mounted = await mountOffscreen(React.createElement(RowHost), 140, 4)
+  await waitFor(() => runs() >= 1, 5_000)
+  mounted.unmount()
+  t.check('the card\'s mount reads agy once', runs() === 1, `${runs()} runs — useAgyRowFacts({ readOnMount: true }) reads on mount`)
+  await refreshAgyRowFacts()
+  t.check('the boot face\'s pick opening reads agy once more', runs() === 2, `${runs()} runs — refreshAgyRowFacts is the one read the pick's opening calls`)
+  noteAgyFailure({ kind: 'suspended', text: 'disabled for the spy' })
+  const pressed = await runAgyRow()
+  liftAgySuspension()
+  t.check('↵ on the row reads agy once more before it acts', runs() === 3 && pressed.ok === false && pressed.lines[0] === 'disabled for the spy', `${json({ runs: runs(), pressed })} — runAgyRow re-reads with refreshAgyRowFacts, then shows the message or opens the session`)
+
+  installStandIn(binDir, '1.5.25', node)
+  const words = 'This service has been disabled in this account for violation of Terms of Service. Please submit an appeal to continue using this product.'
+  noteAgyFailure({ kind: 'suspended', text: words })
+  const disabled = await refreshAgyRowFacts()
+  const disabledAction = agyRowAction(disabled)
+  t.check('after a suspension the row shows the disabled state and ↵ shows agy\'s message', agyConnectRow(disabled).label === "Google's agy — Google has disabled Antigravity on this account · ↵ shows agy's message" && disabledAction.kind === 'lines' && json(disabledAction.lines) === json([words]), `${json({ row: agyConnectRow(disabled), action: disabledAction })} — the row reads agySuspension() from the record every process shares`)
+  liftAgySuspension()
+}

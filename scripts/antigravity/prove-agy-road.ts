@@ -1,8 +1,12 @@
 #!/usr/bin/env bun
 import { openRoad } from './standIn.ts'
 
+const preloadDefault = process.env.MERCURY_AGY_PATH
 const road = openRoad('agy-road')
 const { t } = road
+
+t.section('control: every proof starts with the agy seam at none, from the proof preload')
+t.check('MERCURY_AGY_PATH is none when this proof starts', preloadDefault === 'none', `${String(preloadDefault)} — scripts/lib/proofHomePreload.ts sets it in its entryTakesProofHome block`)
 
 t.section('control: the tripwire refuses a request that leaves loopback')
 {
@@ -24,6 +28,12 @@ const { liftRows } = await import('./lift-rows.ts')
 await liftRows(road)
 const { seatRows } = await import('./seat-rows.ts')
 await seatRows(road)
+const { sessionRows } = await import('./session-rows.ts')
+await sessionRows(road)
+const { bridgeRows } = await import('./bridge-rows.ts')
+await bridgeRows(road)
+const { loginsRowRows } = await import('./logins-row-rows.ts')
+await loginsRowRows(road)
 
 t.section('nothing left loopback, and Mercury opened nothing under ~/.gemini')
 t.check('no request left loopback during the whole road', road.trips.length === 0, JSON.stringify(road.trips))

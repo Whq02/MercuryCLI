@@ -55,6 +55,8 @@ export async function liftRows(road: Road): Promise<void> {
         TMPDIR: runDir,
         MERCURY_CONFIG_DIR: process.env.MERCURY_CONFIG_DIR,
         MERCURY_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+        MERCURY_LOCAL_PROBE_TARGETS: 'none',
+        MERCURY_AGY_PATH: 'none',
         NODE_OPTIONS: `--require=${preload}`,
         STANDIN_AGY_NETLOG: netlog,
         ...(inherited ? { MERCURY_ENTRYPOINT: 'cli' } : {}),
