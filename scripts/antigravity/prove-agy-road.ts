@@ -18,6 +18,10 @@ t.section('control: the tripwire refuses a request that leaves loopback')
 
 const { processRows } = await import('./process-rows.ts')
 await processRows(road)
+const { clientRows } = await import('./client-rows.ts')
+await clientRows(road)
+const { liftRows } = await import('./lift-rows.ts')
+await liftRows(road)
 const { seatRows } = await import('./seat-rows.ts')
 await seatRows(road)
 
