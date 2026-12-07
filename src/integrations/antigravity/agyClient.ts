@@ -13,6 +13,7 @@ import {
 } from '@agentclientprotocol/sdk'
 import { isValidStopReason, streamOfNdjsonChild, validateInitialize } from '../../crew/crewmates/adapters/acpProfile.js'
 import { realNdjsonChild, type NdjsonChildLike, type SpawnImpl } from '../../crew/crewmates/adapters/ndjsonChild.js'
+import { abortedError } from '../../platform/async/sleep.js'
 import { withDeadline } from '../../platform/async/deadline.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { isRecord } from '../../platform/primitives/isRecord.js'
@@ -30,6 +31,7 @@ import { AGY_ASK_CANCELLED } from './agyPermission.js'
 const INITIALIZE_TIMEOUT_MS = 20_000
 const SESSION_OPEN_TIMEOUT_MS = 60_000
 const CONFIG_TIMEOUT_MS = 20_000
+const AUTH_TIMEOUT_MS = 5 * 60_000
 const TURN_TEXT_TAIL_CHARS = 65_536
 
 export interface AgyChoice {
@@ -75,7 +77,7 @@ export interface AgyClient {
   setConfig(sessionId: string, configId: 'model' | 'thought_level', value: string): Promise<AgyConfig>
   prompt(sessionId: string, blocks: ContentBlock[]): Promise<AgyTurnEnd>
   cancel(sessionId: string): Promise<void>
-  authenticate(): Promise<void>
+  authenticate(signal?: AbortSignal): Promise<void>
   close(): Promise<void>
 }
 
@@ -329,11 +331,19 @@ export async function startAgy(opts: AgyStartOptions): Promise<AgyClient> {
       if (exited || !sessions.has(sessionId)) return
       await conn.agent.notify(methods.agent.session.cancel, { sessionId })
     },
-    async authenticate() {
+    async authenticate(signal) {
       refuseWhenSuspended()
+      const timeout = new Error(`agy did not answer authenticate within ${AUTH_TIMEOUT_MS / 1000}s`)
       try {
-        await conn.agent.request(methods.agent.authenticate, { methodId: 'oauth-personal' })
+        if (signal?.aborted) throw abortedError(signal)
+        await withDeadline(
+          conn.agent.request(methods.agent.authenticate, { methodId: 'oauth-personal' }),
+          AUTH_TIMEOUT_MS,
+          () => { throw timeout },
+          { signal, unref: true },
+        )
       } catch (error) {
+        if (signal?.aborted || error === timeout) await stop()
         throw failureOf(error)
       }
     },

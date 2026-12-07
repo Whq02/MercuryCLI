@@ -429,6 +429,7 @@ rl.on('line', line => {
       return
     }
     case 'authenticate':
+      if (scenarios.includes('auth-wait')) return
       if (msg.params?.methodId !== 'oauth-personal') {
         fail(msg.id, -32602, `stand-in signs in with oauth-personal only, not ${msg.params?.methodId}`)
         return
