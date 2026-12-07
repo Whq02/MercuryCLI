@@ -881,6 +881,7 @@ export interface MethodParams {
   session_id: string
   model?: string
   model_sign_outs?: number
+  agy_generation?: string
   mode?: string
   effort?: string
   resume?: boolean
@@ -1501,6 +1502,9 @@ export const METHODS: Record<MethodName, MethodSchema> = {
           "type": "integer",
           "minimum": 0,
           "maximum": 9007199254740991
+        },
+        "agy_generation": {
+          "type": "string"
         },
         "mode": {
           "type": "string"
