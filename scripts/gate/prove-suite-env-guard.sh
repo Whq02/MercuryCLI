@@ -37,6 +37,13 @@ check "…and the line says how to run deliberately" "$(case "$out" in *"MERCURY
 out="$(clean MERCURY_CONFIG_DIR="$scratch/home" MERCURY_HOME="$scratch/home" MERCURY_CREDENTIAL_STORE=file MERCURY_GATE_PREBUILT=1 MERCURY_GATE_CORES=2 MERCURY_SUITE_TIMEOUT=3000 MERCURY_CI_SHARD_OUT="$scratch/out" MERCURY_VSHOT_BUDGET_SCALE=3 MERCURY_OPENAI_API_BASE=http://127.0.0.1:1 MERCURY_ANTHROPIC_OAUTH_BASE=http://127.0.0.1:1 MERCURY_UPDATE_API_BASE_URL=http://127.0.0.1:1 MERCURY_DAEMON_DIR="$scratch/home" bash "$runner" 2>&1)"; rc=$?
 check "the pool's own environment line runs the suite" "$([ "$rc" = 0 ] && case "$out" in *"SYNTH RAN"*) echo 0;; *) echo 1;; esac || echo 1)" "rc=$rc $out"
 
+out="$(clean MERCURY_AGY_PATH=none bash "$runner" 2>&1)"; rc=$?
+check "a nested suite accepts the proof preload's no-agy value" "$([ "$rc" = 0 ] && echo 0 || echo 1)" "rc=$rc $out"
+for pin in MERCURY_AGY_PATH=/fixture/agy MERCURY_AGY_LAUNCH_ROOTS=/fixture/roots; do
+  out="$(clean "$pin" bash "$runner" 2>&1)"; rc=$?
+  check "an undeclared ${pin%%=*} cannot supply executable search paths to a suite" "$([ "$rc" = 78 ] && echo 0 || echo 1)" "rc=$rc $out"
+done
+
 mkdir -p "$scratch/unit"
 clean MERCURY_CONFIG_DIR="$scratch/home" MERCURY_HOME="$scratch/home" MERCURY_CREDENTIAL_STORE=file bash "$root/scripts/gate/run-suite.sh" "$runner" 60 "$scratch/unit" >/dev/null 2>&1; rc=$?
 out="$(cat "$scratch/unit/synth.out" 2>/dev/null)"
