@@ -16,7 +16,7 @@ import { MCPTool } from '../../tools/mcp/MCPTool.js'
 import type { Tool } from '../../tools/kit/tool.js'
 import { createAssistantAPIErrorMessage, createAssistantMessage, createUserMessage } from '../message-shapes/factories.js'
 import type { AssistantMessage, Message, UserMessage } from '../message-shapes/message.js'
-import type { ContentBlock } from '../message-shapes/wire.js'
+import type { ApiStreamEvent, ContentBlock } from '../message-shapes/wire.js'
 import { createSystemMessage, createUserInterruptionMessage } from '../messages/messages.js'
 import { isOperatorTurn } from '../message-shapes/operatorTurns.js'
 import { turnCutOfText } from '../message-shapes/turnCut.js'
@@ -303,7 +303,7 @@ async function* agyTurnBody(params: TurnParams, emit: EventMint): AsyncGenerator
 
   const live: { segment: Segment | null } = { segment: null }
   const steps = new Map<string, ToolCallContent[]>()
-  const stream = (event: Record<string, unknown>): RunEvent => emit({ kind: 'stream_delta', callId, raw: { type: 'stream_event', event } as never })
+  const stream = (event: ApiStreamEvent): RunEvent => emit({ kind: 'stream_delta', callId, raw: { type: 'stream_event', event } })
   const chunk = function* (of: 'text' | 'thinking', text: string): Generator<RunEvent> {
     if (live.segment === null) {
       live.segment = { id: `agy-${randomUUID()}`, blocks: [] }
