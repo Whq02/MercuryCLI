@@ -8,6 +8,7 @@ import { captureEngineEntry, resolveCaptureDriver, vshotBudgetMs } from '../lib/
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
 import { vendoredNodeIn } from '../lib/vendoredNode.ts'
+import { installStandIn, metaOf, readStandInLog, sentBy } from '../antigravity/standIn.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 const arg = (name: string): string | undefined => {
@@ -235,6 +236,45 @@ try {
     const authFile = join(home, '.gemini-auth.json')
     const stored = existsSync(authFile) ? JSON.parse(readFileSync(authFile, 'utf8')) as { plan?: { projectId?: string; email?: string; tokens?: { refreshToken?: string } }; preferredSource?: string } : {}
     check(`${id}: the grant is stored auth-scoped with the project, the e-mail and a refresh token, as the active source`, stored.plan?.projectId === 'project-fixture-123' && stored.plan.email === EMAIL && stored.plan.tokens?.refreshToken === '1//refresh-fixture' && stored.preferredSource === 'plan', `${JSON.stringify({ ...stored, plan: stored.plan ? { ...stored.plan, tokens: 'masked' } : undefined })} · the stored grant is written by src/models/roads/gemini/geminiAccounts.ts and must carry projectId, email, a refresh token and preferredSource plan`)
+  }
+  {
+    const id = 'agy-120x40'
+    const home = join(ROOT, id)
+    const agyBin = join(ROOT, 'agy-bin')
+    const agyHome = join(ROOT, 'agy-home')
+    const agyLog = join(ROOT, 'agy.jsonl')
+    mkdirSync(agyHome, { recursive: true })
+    installStandIn(agyBin, '1.5.25', NODE)
+    writeFileSync(join(CWD, 'hello.txt'), 'hello\n')
+    seedFirstRun(home, [CWD])
+    writeFileSync(join(home, 'settings.json'), JSON.stringify({ view: { reducedMotion: true }, activity: { tips: { enabled: false } } }))
+    const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${agyBin}:${process.env.PATH ?? ''}`, MERCURY_AGY_PATH: join(agyBin, 'agy'), HOME: agyHome, STANDIN_AGY_LOG: agyLog, STANDIN_AGY_SCENARIO: 'turn', ANTHROPIC_API_KEY: FIXTURE_API_KEY, MERCURY_CONFIG_DIR: home, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_DAEMON_DIR: join(home, 'daemon'), MERCURY_HOME: join(home, 'home'), MERCURY_HEALTH_STATE_DIR: join(home, 'health'), MERCURY_BOOT_PREFLIGHT: '0', MERCURY_LOCAL_PROBE_TARGETS: 'none', MERCURY_LIVE_GLYPHS: '0', MERCURY_LIVE_CLOCK: '0', MERCURY_CRITTER_GAZE: '0', MERCURY_CRITTER_IDLE: '0', MERCURY_CRITTER_SLEEP: '0', TERM_PROGRAM: 'vscode' }
+    for (const k of ['ANTHROPIC_AUTH_TOKEN', 'OPENAI_API_KEY', 'GOOGLE_API_KEY', 'GEMINI_API_KEY', 'MERCURY_OAUTH_TOKEN', 'MERCURY_MODEL', 'NODE_ENV']) delete env[k]
+    const PROMPT = 'Add agy to hello.txt'
+    const sends: Send[] = [
+      { requireAwait: true, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, awaitSettleTicks: 3, data: 'm' },
+      { ...gate("Google's agy", click, 'picker'), targetText: "Google's agy" },
+      gate("Google's agy", '\r', 'picked'),
+      { requireAwait: true, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, awaitSettleTicks: 6, data: '\r' },
+      gate('Type a prompt', `${PROMPT}\r`, 'chat'),
+      witness(`Stand-in agy did: ${PROMPT}`, 'replied'),
+    ]
+    const out = join(ROOT, `${id}.json`)
+    const cfg = join(ROOT, `${id}.cfg.json`)
+    writeFileSync(cfg, JSON.stringify({ argv: [NODE, BIN], cwd: CWD, cols: 120, rows: 40, total: 560, sends, readyText: 'ready · agy', stableTicks: 3, out }))
+    const result = await capture(cfg, env, vshotBudgetMs(240_000))
+    await endOwnedDaemon(home)
+    const captured = existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')) as { marks?: Array<{ label: string; grid: Grid }> } : null
+    const marks = new Map(captured?.marks?.map(m => [m.label, textOf(m.grid)]) ?? [])
+    if (FRAMES) for (const [mark, text] of marks) writeFileSync(join(FRAMES, `${id}-${mark}.txt`), text + '\n')
+    const flat = (text: string): string => text.replace(/[│╭╮╰╯─]/g, ' ').replace(/\s+/g, ' ').trim()
+    const agyEntries = readStandInLog(agyLog)
+    check(`${id}: every send delivered`, result.status === 0, `${result.stderr.slice(-800)} · rerun with --frames <dir> and read the marks to see which screen stalled`)
+    check(`${id}: the model picker lists Google's agy with the agy installed on PATH`, flat(marks.get('picker') ?? '').includes("Google's agy"), `${flat(marks.get('picker') ?? '').slice(0, 400)} · getAgyModelOptions in src/models/catalogue/agyModel.ts lists the row when agy is found`)
+    const replied = flat(marks.get('replied') ?? '')
+    check(`${id}: a new session on agy shows agy's reply and its step`, replied.includes(`Stand-in agy did: ${PROMPT}`) && replied.includes('Edit hello.txt') && !replied.includes('API Error'), `${replied.slice(-600)} · the session's turn must go through agyTurnEvents (src/engine/loop/agyTurn.ts) in the built bundle`)
+    const prompts = sentBy(agyEntries, 'session/prompt').map(entry => (entry.msg?.params as { prompt?: unknown }).prompt)
+    check(`${id}: the bundle sends agy the user's words alone, over \`agy acp --process-per-session\` with the bridge`, JSON.stringify(prompts) === JSON.stringify([[{ type: 'text', text: PROMPT }]]) && JSON.stringify(metaOf(agyEntries, 'started').find(entry => entry.argv?.[0] === 'acp')?.argv) === JSON.stringify(['acp', '--process-per-session']) && metaOf(agyEntries, 'mcp-tools').length === 1, `${JSON.stringify({ prompts, started: metaOf(agyEntries, 'started').map(entry => entry.argv) })} · openLink and agyPromptOf in src/engine/loop/agyTurn.ts`)
   }
 } finally {
   fixture.close()
