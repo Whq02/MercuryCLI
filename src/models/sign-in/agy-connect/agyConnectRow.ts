@@ -39,10 +39,7 @@ export function refreshAgyRowFacts(): Promise<AgyRowFacts | null> {
 }
 
 export function agyRowFacts(): AgyRowFacts | null {
-  if (found === null) {
-    void refreshAgyRowFacts()
-    return null
-  }
+  if (found === null) return null
   const suspension = agySuspension()
   if (snapshot === null || snapshot.found !== found.read || snapshot.suspension?.text !== suspension?.text) snapshot = { found: found.read, suspension }
   return snapshot
@@ -53,10 +50,11 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener)
 }
 
-export function useAgyRowFacts(): AgyRowFacts | null {
+export function useAgyRowFacts(options: { readOnMount: boolean }): AgyRowFacts | null {
+  const { readOnMount } = options
   useEffect(() => {
-    void refreshAgyRowFacts()
-  }, [])
+    if (readOnMount) void refreshAgyRowFacts()
+  }, [readOnMount])
   return useSyncExternalStore(subscribe, agyRowFacts, agyRowFacts)
 }
 
@@ -74,8 +72,8 @@ export function agyRowAction(facts: AgyRowFacts | null): AgyRowAction {
   return { kind: 'session' }
 }
 
-export async function runAgyRow(facts: AgyRowFacts | null): Promise<{ ok: boolean; lines: string[] }> {
-  const action = agyRowAction(facts)
+export async function runAgyRow(): Promise<{ ok: boolean; lines: string[] }> {
+  const action = agyRowAction(await refreshAgyRowFacts())
   if (action.kind === 'lines') return { ok: false, lines: action.lines }
   const { bornSession } = await import('../../../daemon/switchboard/bornSession.js')
   const born = await bornSession({ workspaceDir: getCwd(), model: AGY_MODEL })
