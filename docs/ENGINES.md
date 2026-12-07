@@ -1326,19 +1326,14 @@ Run `/accounts` to see every connected account and API key across all providers:
   own lane (`/model claude-…` stays the Anthropic lane). A roster row whose
   id ends in `-disabled` is a model Antigravity withholds from the plan:
   [Google's plan table](https://antigravity.google/docs/models), read
-  2026-10-25, lists Gemini 4 Argon on paid Google AI Pro plans (or trials
-  with eligible premium devices), Google AI Ultra and Enterprise, but not
-  Free or Google AI Plus; read again on 2026-11-11 it lists Gemini 4 Carbon
-  on Google AI Ultra and Enterprise alone; read again on 2026-11-20 it lists
-  Gemini 4 Hydrogen on paid Google AI Pro plans (not trials) and Gemini 4
-  Neon on paid Google AI Pro plans (or trials with eligible premium
-  devices), each of them on Ultra and Enterprise too and neither on Free or
-  Google AI Plus, both with a fourth thinking level (Extra, the row
-  `…-xhigh`). Claude Sonnet 5.5
-  and Opus 5.5 require non-trial Pro, Ultra or Enterprise; Sonnet 4.6, Opus
-  4.6 and GPT-OSS-120b leave the roster on November 30, 2026 (the table read
-  on 2026-11-22). A disabled row is
-  listed with its
+  2026-12-07, lists Gemini 4 Argon on Enterprise alone. Gemini 4 Carbon and
+  Neon are on paid Google AI Pro plans (or trials with eligible premium
+  devices), Google AI Ultra and Enterprise. Gemini 4 Hydrogen is on all
+  plans and is Antigravity's default on Free, Google AI Plus and standard
+  Google AI Pro trials. Neon and Hydrogen have a fourth thinking level
+  (Extra, the row `…-xhigh`). Claude Sonnet 5.5 and Opus 5.5 require
+  non-trial Pro, Ultra or Enterprise. The table no longer lists Sonnet 4.6,
+  Opus 4.6 or GPT-OSS-120b. A disabled row is listed with its
   state (`"withheld from Google AI Pro today — Google's roster names it …
   and answers 404 to the id; antigravity.google/docs/models says which plans
   include it; not offered as runnable"`) and is not selectable; a bare id
