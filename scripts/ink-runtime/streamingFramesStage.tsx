@@ -11,12 +11,13 @@ import { flushPendingSyncWork } from '../../src/screen/renderer/reconciler.js'
 import ScreenInstance from '../../src/screen/renderer/screenInstance.js'
 import { useVirtualScroll } from '../../src/screen/virtual-message-list/useVirtualScroll.js'
 
-export type StreamingScene = { name: string; columns: number; rows: number; history: number; frames: number; commitsPerFrame: number }
+export type StreamingScene = { name: string; columns: number; rows: number; history: number; frames: number; commitsPerFrame: number; runs?: number }
 
 export const STREAMING_SCENES: StreamingScene[] = [
   { name: 'stream-120x40', columns: 120, rows: 40, history: 2400, frames: 240, commitsPerFrame: 3 },
   { name: 'stream-80x24', columns: 80, rows: 24, history: 600, frames: 160, commitsPerFrame: 1 },
   { name: 'stream-200x60', columns: 200, rows: 60, history: 6000, frames: 160, commitsPerFrame: 4 },
+  { name: 'runs-100x30', columns: 100, rows: 30, history: 0, frames: 24, commitsPerFrame: 1, runs: 1536 },
 ]
 
 export type SceneReading = {
@@ -131,6 +132,22 @@ function historyRow(index: number): React.ReactNode {
   )
 }
 
+const RUN_PIECES = ['cafe\u0301 ', 'e\u0301te\u0301 ', 'line\r\nfeed ', 'plain words ', '\ud55c\u1100\u1161\u11a8 ', 'a\u0323\u0301b ', 'tail\r', '\nhead ', 'smile \ud83d', '\ude00 after ', '\u0301 mark first ', 'K\u212a ']
+
+function runsTree(scene: StreamingScene, count: Store<number>): React.ReactNode {
+  function Runs(): React.ReactNode {
+    const shown = useSyncExternalStore(count.subscribe, count.get)
+    const rand = seeded(977)
+    const runs: React.ReactNode[] = []
+    for (let at = 0; at < shown; at++) {
+      const piece = RUN_PIECES[Math.floor(rand() * RUN_PIECES.length)]!
+      runs.push(h(Text, { key: at, color: TINTS[at % TINTS.length], bold: at % 7 === 0 }, piece))
+    }
+    return h(Text, { wrap: scene.name.endsWith('trim') ? 'wrap-trim' : 'wrap' }, ...runs)
+  }
+  return h(Box, { flexDirection: 'column', width: scene.columns, height: scene.rows }, h(Runs))
+}
+
 type Store<T> = { get: () => T; set: (next: T) => void; subscribe: (listener: () => void) => () => void }
 
 function store<T>(initial: T): Store<T> {
@@ -226,7 +243,8 @@ export function playScene(scene: StreamingScene, gc: (() => void) | undefined): 
   const stdout = new Out(scene.columns, scene.rows)
   const ink = new ScreenInstance({ stdout: stdout as never, stdin: new In() as never, stderr: new Out(scene.columns, scene.rows) as never, exitOnCtrlC: false, patchConsole: false })
   ink.setAltScreenActive(true, false)
-  const { tree, streamed, spinner, status } = world(scene)
+  const runs = store(scene.runs ?? 0)
+  const { tree, streamed, spinner, status } = scene.runs === undefined ? world(scene) : { ...world(scene), tree: runsTree(scene, runs) }
   ink.render(tree)
   ink.onRender()
 
@@ -243,7 +261,9 @@ export function playScene(scene: StreamingScene, gc: (() => void) | undefined): 
     const started = performance.now()
     for (let commit = 0; commit < scene.commitsPerFrame; commit++) {
       const turn = commit % 4
-      if (turn === 0) {
+      if (scene.runs !== undefined) {
+        runs.set(runs.get() + 1)
+      } else if (turn === 0) {
         if (frame % 40 === 39) {
           prose = ''
           code.length = 0

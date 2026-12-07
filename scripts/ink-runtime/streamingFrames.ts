@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { execFileSync, spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { nodeBinPath } from '../lib/nodeBin.ts'
@@ -20,17 +20,31 @@ const stageResolves: import('bun').BunPlugin = {
   },
 }
 
-async function bundle(scratch: string, root: string, name: string): Promise<string> {
+function sourcesAt(ref: string): import('bun').BunPlugin {
+  const changed = execFileSync('git', ['-C', ROOT, 'diff', '--name-only', '--diff-filter=M', ref, '--', 'src'], { encoding: 'utf8' }).trim().split('\n').filter(file => /\.tsx?$/.test(file))
+  const sources = new Map(changed.map(file => [join(ROOT, file), execFileSync('git', ['-C', ROOT, 'show', `${ref}:${file}`], { encoding: 'utf8', maxBuffer: 1 << 28 })]))
+  return {
+    name: 'product-source-at-ref',
+    setup(build) {
+      build.onLoad({ filter: /\/src\/.*\.tsx?$/ }, args => {
+        const contents = sources.get(args.path)
+        return contents === undefined ? undefined : { contents, loader: args.path.endsWith('.tsx') ? 'tsx' : 'ts' }
+      })
+    },
+  }
+}
+
+async function bundle(scratch: string, name: string, ref?: string): Promise<string> {
   const outdir = join(scratch, name)
   const built = await Bun.build({
-    entrypoints: [join(root, STAGE)],
+    entrypoints: [join(ROOT, STAGE)],
     outdir,
     target: 'node',
     format: 'esm',
     define: { 'process.env.NODE_ENV': JSON.stringify('production'), MACRO: JSON.stringify({ VERSION: '0.0.0' }) },
-    plugins: [stageResolves],
+    plugins: ref === undefined ? [stageResolves] : [stageResolves, sourcesAt(ref)],
   })
-  if (!built.success) throw new Error(`${SELF}: the stage of ${root} did not bundle for Node: ${built.logs.join('\n')}`)
+  if (!built.success) throw new Error(`${SELF}: the stage${ref === undefined ? '' : ` over the product source of ${ref}`} did not bundle for Node: ${built.logs.join('\n')}`)
   return join(outdir, 'streamingFramesStage.js')
 }
 
@@ -46,16 +60,6 @@ function play(scratch: string, stage: string, rounds: number): SceneReading[] {
   return JSON.parse(readFileSync(out, 'utf8')) as SceneReading[]
 }
 
-function treeAt(scratch: string, ref: string): string {
-  const tree = join(scratch, 'against')
-  mkdirSync(join(tree, 'scripts', 'ink-runtime'), { recursive: true })
-  const archive = execFileSync('git', ['-C', ROOT, 'archive', ref, 'src'], { maxBuffer: 1 << 30 })
-  execFileSync('tar', ['-x', '-C', tree], { input: archive })
-  symlinkSync(join(ROOT, 'node_modules'), join(tree, 'node_modules'), 'dir')
-  copyFileSync(join(ROOT, STAGE), join(tree, STAGE))
-  return tree
-}
-
 const recordedLine = (reading: SceneReading): string => `${reading.name} frames=${reading.frames} commits=${reading.commits} cells=${reading.cells} bytes=${reading.bytes} wire=${reading.wire}`
 const kib = (bytes: number): string => `${(bytes / 1024).toFixed(0)} KiB`
 const shown = (reading: SceneReading): string => `${reading.name.padEnd(14)} ${reading.msPerFrame.toFixed(3)} ms/frame · p95 ${reading.p95Ms.toFixed(2)} ms · ${kib(reading.heapPerFrame)} allocated/frame · ${reading.frames} frames, ${reading.commits} commits, ${reading.wire} bytes to the terminal`
@@ -63,7 +67,7 @@ const shown = (reading: SceneReading): string => `${reading.name.padEnd(14)} ${r
 export async function streamingFrameFaults(rounds = 1): Promise<{ readings: SceneReading[]; faults: string[] }> {
   const scratch = mkdtempSync(join(tmpdir(), 'streaming-frames-'))
   try {
-    const readings = play(scratch, await bundle(scratch, ROOT, 'now'), rounds)
+    const readings = play(scratch, await bundle(scratch, 'now'), rounds)
     if (!existsSync(RECORDING)) return { readings, faults: [`${RECORDING} is missing; restore it from git, or record it with bun ${SELF} --write`] }
     const stored = readFileSync(RECORDING, 'utf8').trimEnd().split('\n')
     const fresh = readings.map(recordedLine)
@@ -92,7 +96,7 @@ if (import.meta.main) {
   }
   console.log(`streaming frames — the product's ScreenInstance, a virtual transcript and a streaming answer, played under Node (${nodeBinPath()})`)
   if (process.argv.includes('--write')) {
-    const readings = play(scratch, await bundle(scratch, ROOT, 'now'), rounds)
+    const readings = play(scratch, await bundle(scratch, 'now'), rounds)
     for (const reading of readings) console.log(`  ${shown(reading)}`)
     writeFileSync(RECORDING, `${readings.map(recordedLine).join('\n')}\n`)
     console.log(`  wrote ${RECORDING}`)
@@ -101,7 +105,7 @@ if (import.meta.main) {
     for (const reading of readings) console.log(`  ${shown(reading)}`)
     check('every cell of every frame, and every byte written, equal the recording', faults.length === 0, faults.join(' · '))
     if (against !== undefined) {
-      const before = play(scratch, await bundle(scratch, treeAt(scratch, against), 'before'), rounds)
+      const before = play(scratch, await bundle(scratch, 'before', against), rounds)
       console.log(`\nbefore (${against}) → now, best of ${rounds} rounds`)
       for (const reading of readings) {
         const was = before.find(other => other.name === reading.name)
