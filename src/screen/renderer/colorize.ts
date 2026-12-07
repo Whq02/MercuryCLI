@@ -138,6 +138,10 @@ export function colorStripped(): boolean {
   return monochromeTheme || chalk.level === 0
 }
 
+export function paintState(): number {
+  return chalk.level * 2 + (monochromeTheme ? 1 : 0)
+}
+
 export function paletteCollapsed(): boolean {
   return monochromeTheme || chalk.level <= 1
 }
