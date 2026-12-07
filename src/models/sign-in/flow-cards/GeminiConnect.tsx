@@ -187,6 +187,7 @@ export function GeminiConnect({
     openRunRef.current += 1
     setClientSecret('')
     setPaste('')
+    setAgyFocused(false)
     setFacts(liveGeminiConnectFacts())
     setNote(undefined)
     setLeg('choice')
@@ -348,6 +349,7 @@ export function GeminiConnect({
             if (value === AGY_ROW_VALUE) {
               holdPlanGate(undefined)
               void runAgyRow().then(run => {
+                if (settledRef.current) return
                 if (run.ok) return settle(run.lines[0]!, true)
                 setAgyLines(run.lines)
                 setLeg('agy')
