@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import type { McpServer } from '@agentclientprotocol/sdk'
@@ -11,7 +11,7 @@ import type { AgyStartOptions } from '../../src/integrations/antigravity/agyClie
 import { AgyFailureError } from '../../src/integrations/antigravity/agyFailures.ts'
 import { subprocessEnv } from '../../src/platform/processes/subprocessEnv.ts'
 import { startOnStandIn } from './agyHarness.ts'
-import { installStandIn, metaOf, readStandInLog, sentBy, type Road } from './standIn.ts'
+import { AGY_DEFAULT_PLACE, agyDefaultDir, agyIn, installFailingAgy, installStandIn, metaOf, readStandInLog, sentBy, type Road } from './standIn.ts'
 
 const json = (value: unknown): string => JSON.stringify(value)
 
@@ -76,7 +76,8 @@ export async function processRows(road: Road): Promise<void> {
       const seat = acpSeatTransport('goose', 'goose', { command: [missing, 'acp'], cwd: workspace })
       const seatFailure = await seat.handshake().then(() => '', String)
       const sessionFailure = await start('missing-peer', 'turn', { path: missing }).then(() => '', String)
-      t.check('both the crew seat and the agy session report the failed spawn to the caller', /ENOENT/i.test(seatFailure) && /ENOENT/i.test(sessionFailure), json({ seatFailure, sessionFailure }))
+      const spawnWords = /ENOENT|Executable not found/i
+      t.check('both the crew seat and the agy session report the failed spawn to the caller', spawnWords.test(seatFailure) && spawnWords.test(sessionFailure), json({ seatFailure, sessionFailure }))
     }
 
     {
@@ -101,7 +102,7 @@ export async function processRows(road: Road): Promise<void> {
 
     t.section('Found: the user’s own agy, read by its version; without it, Google’s command and nothing fetched')
     {
-      const shim = join(binDir, 'agy')
+      const shim = agyIn(binDir)
       const missing = await findAgy()
       t.check('with the named agy absent, findAgy() is null', process.env.MERCURY_AGY_PATH === shim && missing === null, json(missing))
       t.check(
@@ -114,16 +115,15 @@ export async function processRows(road: Road): Promise<void> {
       t.check('looking for agy fetched nothing', wire.trips.length === 0, json(wire.trips))
 
       const world = { platform: process.platform, path: process.env.PATH ?? '', home }
-      const homeBin = join(home, '.local', 'bin')
+      const homeBin = agyDefaultDir(home)
       installStandIn(homeBin, '1.5.24', node)
       process.env.STANDIN_AGY_LOG = nextLog('found-home')
       const atHome = await findAgy(agyLookupCandidates(world))
-      t.check('the ordinary lookup finds agy only in ~/.local/bin (Google’s default place), with its version', atHome?.path === join(homeBin, 'agy') && atHome.version === '1.5.24', json(atHome))
+      t.check(`the ordinary lookup finds agy only in ${AGY_DEFAULT_PLACE} (Google’s default place), with its version`, atHome?.path === agyIn(homeBin) && atHome.version === '1.5.24', json(atHome))
 
-      writeFileSync(shim, '#!/bin/sh\nexit 1\n')
-      chmodSync(shim, 0o755)
+      installFailingAgy(binDir)
       const pastBroken = await findAgy(agyLookupCandidates(world))
-      t.check('an agy on PATH whose --version fails is passed over for the one in ~/.local/bin', pastBroken?.path === join(homeBin, 'agy'), json(pastBroken))
+      t.check(`an agy on PATH whose --version fails is passed over for the one in ${AGY_DEFAULT_PLACE}`, pastBroken?.path === agyIn(homeBin), json(pastBroken))
 
       installStandIn(binDir, '1.5.25', node)
       const onPathLog = nextLog('found-path')
@@ -131,7 +131,7 @@ export async function processRows(road: Road): Promise<void> {
       const onPath = await findAgy(agyLookupCandidates(world))
       const runs = metaOf(readStandInLog(onPathLog), 'started')
       t.check(
-        'agy first on PATH is found before ~/.local/bin, and its version is read from `agy --version` alone',
+        `agy first on PATH is found before ${AGY_DEFAULT_PLACE}, and its version is read from \`agy --version\` alone`,
         onPath?.path === shim && onPath.version === '1.5.25' && runs.length === 1 && json(runs[0]?.argv) === json(['--version']),
         json({ onPath, argv: runs.map(r => r.argv) }),
       )
@@ -150,7 +150,7 @@ export async function processRows(road: Road): Promise<void> {
 
     t.section('No proof can reach an agy it did not put down: under the proof shape only the named seam is looked at')
     {
-      const shim = join(binDir, 'agy')
+      const shim = agyIn(binDir)
       const ruleLog = nextLog('rule')
       process.env.STANDIN_AGY_LOG = ruleLog
       process.env.MERCURY_AGY_PATH = 'none'
@@ -167,12 +167,12 @@ export async function processRows(road: Road): Promise<void> {
         unset.proofShape && unset.candidates.length === 0 && unset.found === null && readStandInLog(ruleLog).length === 0,
         json({ unset, runs: readStandInLog(ruleLog).length }),
       )
-      process.env.MERCURY_AGY_PATH = join(home, '.local', 'bin', 'agy')
+      process.env.MERCURY_AGY_PATH = agyIn(agyDefaultDir(home))
       const named = await findAgy()
       const runs = metaOf(readStandInLog(ruleLog), 'started')
       t.check(
         'a seam that names a path makes it the only candidate: that one is run and nothing else',
-        json(agyCandidates()) === json([join(home, '.local', 'bin', 'agy')]) && named?.version === '1.5.24' && runs.length === 1,
+        json(agyCandidates()) === json([agyIn(agyDefaultDir(home))]) && named?.version === '1.5.24' && runs.length === 1,
         json({ named, runs: runs.length }),
       )
       process.env.MERCURY_AGY_PATH = shim

@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { buildRunnerInvocation } from '../../src/daemon/runner-link/headlessRun.ts'
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { getAllowedSettingSources, getOriginalCwd, setAllowedSettingSources, setOriginalCwd, setSessionTrustAccepted } from '../../src/boot/process-state/processState.ts'
 import { agyCandidates, agyLookupCandidates, findAgy } from '../../src/integrations/antigravity/agyBinary.ts'
 import { isProofShapeRun } from '../../src/models/roads/privacyLevel.ts'
@@ -28,8 +28,7 @@ export async function trustRows(road: Road): Promise<void> {
   }
   const named = process.env.MERCURY_AGY_PATH
   const probe = process.env.MERCURY_LOCAL_PROBE_TARGETS
-  const fixture = join(road.scratch, 'fixture-bin', 'agy')
-  installStandIn(dirname(fixture), '1.5.30', road.node)
+  const fixture = installStandIn(join(road.scratch, 'fixture-bin'), '1.5.30', road.node)
 
   t.section('Only a trusted test environment names an agy; an ordinary run and a project cannot')
   {

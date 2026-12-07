@@ -1,7 +1,6 @@
-import { join } from 'node:path'
 import type { RequestPermissionRequest, RequestPermissionResponse, SessionUpdate } from '@agentclientprotocol/sdk'
 import { startAgy, type AgyStartOptions } from '../../src/integrations/antigravity/agyClient.ts'
-import { readStandInLog, type Road, type StandInEntry } from './standIn.ts'
+import { agyIn, readStandInLog, type Road, type StandInEntry } from './standIn.ts'
 
 interface OnStandIn {
   client: Awaited<ReturnType<typeof startAgy>>
@@ -26,7 +25,7 @@ export async function startOnStandIn(
   const updates: OnStandIn['updates'] = []
   const asks: RequestPermissionRequest[] = []
   const client = await startAgy({
-    path: join(road.binDir, 'agy'),
+    path: agyIn(road.binDir),
     cwd: road.workspace,
     mcpServers: [],
     onUpdate: (sessionId, update) => updates.push({ sessionId, update }),

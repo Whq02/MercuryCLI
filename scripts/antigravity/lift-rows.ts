@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { suspensionRows } from './suspension-rows.ts'
-import { installStandIn, type Road } from './standIn.ts'
+import { homeEnv, installStandIn, type Road } from './standIn.ts'
 
 const DIST = process.env.MERCURY_PROOF_DIST ?? join(import.meta.dir, '..', '..', 'dist', 'mercury.mjs')
 
@@ -65,7 +65,7 @@ export async function liftRows(road: Road): Promise<void> {
   writeFileSync(preload, TRIPWIRE)
   await suspensionRows(road, DIST, {
     PATH: process.env.PATH,
-    HOME: road.home,
+    ...homeEnv(road.home),
     TMPDIR: runDir,
     MERCURY_DISABLE_NONESSENTIAL_TRAFFIC: '1',
     MERCURY_LOCAL_PROBE_TARGETS: 'none',

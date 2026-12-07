@@ -19,7 +19,7 @@ import { permissionRuleValueFromString } from '../../src/permissions/rules/permi
 import { applyPermissionRulesToPermissionContext } from '../../src/permissions/rules/permissionDoor.ts'
 import { getEmptyToolPermissionContext, type ToolPermissionContext } from '../../src/tools/kit/tool.ts'
 import { startOnStandIn, type AskAnswer } from './agyHarness.ts'
-import { installStandIn, metaOf, readStandInLog, sentBy, shimVersion, type Road } from './standIn.ts'
+import { agyIn, installStandIn, metaOf, readStandInLog, sentBy, shimVersion, type Road } from './standIn.ts'
 
 const json = (value: unknown): string => JSON.stringify(value)
 const until = (pred: () => boolean, ms = 5000): Promise<boolean> => waitUntil(pred, { tries: Math.ceil(ms / 25), everyMs: 25 })
@@ -161,7 +161,7 @@ export async function clientRows(road: Road): Promise<void> {
       end.stopReason === 'end_turn' &&
         json(end.failure) === json({ kind: 'suspended', text: SUSPENSION_WORDS }) &&
         agySuspension()?.text === SUSPENSION_WORDS &&
-        (statSync(record).mode & 0o777) === 0o600,
+        (process.platform === 'win32' || (statSync(record).mode & 0o777) === 0o600),
       json({ end, held: agySuspension() }),
     )
     const again = await run.client.prompt(opened.sessionId, user('hello again'))
@@ -179,7 +179,7 @@ export async function clientRows(road: Road): Promise<void> {
     await run.client.close()
     const restartLog = road.nextLog('suspended-restart')
     process.env.STANDIN_AGY_LOG = restartLog
-    const restart = await rejected(startAgy({ path: join(road.binDir, 'agy'), cwd: road.workspace, mcpServers: [], onUpdate: () => {}, onPermission: async () => ({ outcome: { outcome: 'cancelled' } }) }))
+    const restart = await rejected(startAgy({ path: agyIn(road.binDir), cwd: road.workspace, mcpServers: [], onUpdate: () => {}, onPermission: async () => ({ outcome: { outcome: 'cancelled' } }) }))
     t.check(
       'agy is not started again in the same run',
       restart instanceof AgyFailureError && restart.failure.kind === 'suspended' && readStandInLog(restartLog).length === 0,
