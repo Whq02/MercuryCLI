@@ -1,5 +1,5 @@
 import { homedir } from 'node:os'
-import { posix, win32 } from 'node:path'
+import { pathModuleFor } from '../host-os/paths.js'
 import { programSearchDirs } from '../host-os/programs.js'
 import { passedOver } from '../errors/passedOver.js'
 import { isRecord } from '../primitives/isRecord.js'
@@ -10,7 +10,7 @@ import { hostEnv } from './hostEnv.js'
 const ROOTS_ENV = 'MERCURY_AGY_LAUNCH_ROOTS'
 
 export function agyLaunchPath(path: string, platform: NodeJS.Platform = process.platform, cwd?: string): string {
-  const paths = platform === 'win32' ? win32 : posix
+  const paths = pathModuleFor(platform)
   if (!path) return ''
   return programSearchDirs(path, platform).flatMap(dir => {
     try {

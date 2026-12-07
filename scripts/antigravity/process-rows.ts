@@ -109,7 +109,7 @@ export async function processRows(road: Road): Promise<void> {
         agyInstallCommand('darwin') === 'curl -fsSL https://antigravity.google/cli/install.sh | bash' &&
           agyInstallCommand('linux') === 'curl -fsSL https://antigravity.google/cli/install.sh | bash' &&
           agyInstallCommand('win32') === 'irm https://antigravity.google/cli/install.ps1 | iex',
-        `${agyInstallCommand('darwin')} · ${agyInstallCommand('win32')} — the texts live in agyInstallCommand in src/integrations/antigravity/agyBinary.ts`,
+        `${agyInstallCommand('darwin')} · ${agyInstallCommand('win32')} — the texts live in agyInstallCommand in src/platform/host-os/vendors.ts`,
       )
       t.check('looking for agy fetched nothing', wire.trips.length === 0, json(wire.trips))
 
