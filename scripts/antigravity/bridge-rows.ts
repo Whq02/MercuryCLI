@@ -148,6 +148,7 @@ export async function bridgeRows(road: Road): Promise<void> {
   t.check('a closed bridge takes no connection', await post(initialize).then(() => false, () => true), 'close must close the listener')
 
   t.section('agy calls a lent tool in a session, through the bridge')
+  bootstrap.regenerateSessionId()
   const log = nextLog('bridge-call')
   process.env.STANDIN_AGY_LOG = log
   process.env.STANDIN_AGY_SCENARIO = 'bridge-call'

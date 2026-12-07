@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import { createTwoFilesPatch } from 'diff'
 import type { ContentBlock as AcpContentBlock, RequestPermissionRequest, RequestPermissionResponse, SessionUpdate, StopReason, ToolCallContent } from '@agentclientprotocol/sdk'
-import type { AgyClient, AgyConfig } from '../../integrations/antigravity/agyClient.js'
+import type { AgyClient, AgySessionOpened } from '../../integrations/antigravity/agyClient.js'
 import { AgyFailureError, agyFailureLine, type AgyFailure } from '../../integrations/antigravity/agyFailures.js'
 import type { AgyBridge } from '../../integrations/mcp/agyBridge.js'
 import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
-import { AGY_MODEL, agyModelValueOf, writeAgyOffer } from '../../models/catalogue/agyModel.js'
+import { AGY_MODEL, agyModelValueOf, isAgyModel, writeAgyOffer } from '../../models/catalogue/agyModel.js'
 import { getSessionId } from '../../boot/process-state/processState.js'
 import { getCwd } from '../../platform/files/cwd.js'
 import { Stream } from '../../platform/async/stream.js'
@@ -13,10 +13,11 @@ import { isRecord } from '../../platform/primitives/isRecord.js'
 import { MCPTool } from '../../tools/mcp/MCPTool.js'
 import type { Tool } from '../../tools/kit/tool.js'
 import { createAssistantAPIErrorMessage, createAssistantMessage, createUserMessage } from '../message-shapes/factories.js'
-import type { AssistantMessage, Message } from '../message-shapes/message.js'
+import type { AssistantMessage, Message, UserMessage } from '../message-shapes/message.js'
 import type { ContentBlock } from '../message-shapes/wire.js'
 import { createSystemMessage, createUserInterruptionMessage } from '../messages/messages.js'
 import { isOperatorTurn } from '../message-shapes/operatorTurns.js'
+import { turnCutOfText } from '../message-shapes/turnCut.js'
 import type { Terminal } from '../turn-entry/transitions.js'
 import { createEventMint, type RunEvent } from './events.js'
 import type { TurnParams } from './turn-machine.js'
@@ -30,7 +31,7 @@ type AgyLink = {
   client: AgyClient
   bridge: AgyBridge
   permission: typeof import('../../integrations/antigravity/agyPermission.js')
-  session: { sessionId: string; config: AgyConfig } | null
+  session: AgySessionOpened | null
   turn: LinkTurn | null
 }
 
@@ -38,7 +39,7 @@ const AGY_SIGN_IN_NOTICE = "agy is opening Google's sign-in in your browser; the
 
 const links = new Map<string, Promise<AgyLink>>()
 
-async function openLink(key: string, cwd: string): Promise<AgyLink> {
+async function openLink(key: string, cwd: string, saved: string | undefined): Promise<AgyLink> {
   const [{ agyInstallCommand, findAgy }, { startAgy }, permission, { startAgyBridge }] = await Promise.all([
     import('../../integrations/antigravity/agyBinary.js'),
     import('../../integrations/antigravity/agyClient.js'),
@@ -69,13 +70,12 @@ async function openLink(key: string, cwd: string): Promise<AgyLink> {
       await client.close()
       await bridge.close()
     })
-    const session = await client.newSession().catch(async (error: unknown) => {
+    const session = await openSession(client, saved).catch(async (error: unknown) => {
       if (error instanceof AgyFailureError && error.failure.kind === 'not-signed-in') return null
       await client.close()
       throw error
     })
     link = { client, bridge, permission, session, turn: null }
-    if (session !== null) writeAgyOffer({ version: client.agent.version, models: session.config.models })
     return link
   } catch (error) {
     unregister()
@@ -84,16 +84,46 @@ async function openLink(key: string, cwd: string): Promise<AgyLink> {
   }
 }
 
-function linkFor(cwd: string): Promise<AgyLink> {
+function savedAgySessionOf(messages: readonly Message[]): string | undefined {
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index]!
+    if (message.type === 'assistant' && message.isApiErrorMessage !== true && isAgyModel(message.message.model) && typeof message.requestId === 'string') return message.requestId
+  }
+  return undefined
+}
+
+async function reopened(client: AgyClient, saved: string | undefined): Promise<AgySessionOpened | null> {
+  if (saved === undefined || (!client.canResume && !client.canLoad)) return null
+  try {
+    return await (client.canResume ? client.resumeSession(saved) : client.loadSession(saved))
+  } catch (error) {
+    if (error instanceof AgyFailureError) throw error
+    return null
+  }
+}
+
+async function openSession(client: AgyClient, saved: string | undefined): Promise<AgySessionOpened> {
+  const opened = (await reopened(client, saved)) ?? (await client.newSession())
+  writeAgyOffer({ version: client.agent.version, models: opened.config.models })
+  return opened
+}
+
+function linkFor(cwd: string, saved: string | undefined): Promise<AgyLink> {
   const key = getSessionId()
   const held = links.get(key)
   if (held !== undefined) return held
-  const opening = openLink(key, cwd)
+  const opening = openLink(key, cwd, saved)
   links.set(key, opening)
   opening.catch(() => {
     if (links.get(key) === opening) links.delete(key)
   })
   return opening
+}
+
+function isTurnCut(message: UserMessage): boolean {
+  const content = message.message.content
+  const text = typeof content === 'string' ? content : content.length === 1 && content[0]!.type === 'text' ? content[0]!.text : null
+  return text !== null && turnCutOfText(text) !== null
 }
 
 export function agyPromptOf(messages: readonly Message[]): AcpContentBlock[] {
@@ -106,7 +136,7 @@ export function agyPromptOf(messages: readonly Message[]): AcpContentBlock[] {
   }
   const blocks: AcpContentBlock[] = []
   for (const message of messages.slice(start)) {
-    if (message.type !== 'user' || !isOperatorTurn(message)) continue
+    if (message.type !== 'user' || !isOperatorTurn(message) || isTurnCut(message)) continue
     const content = message.message.content
     if (typeof content === 'string') {
       blocks.push({ type: 'text', text: content })
@@ -166,6 +196,7 @@ async function* agyTurnBody(params: TurnParams, emit: EventMint): AsyncGenerator
     message.message.id = id
     message.message.model = model
     message.message.stop_reason = blocks.some(block => block.type === 'tool_use') ? 'tool_use' : 'end_turn'
+    message.requestId = session.sessionId
     return message
   }
   const failed = function* (text: string): Generator<RunEvent, Terminal> {
@@ -174,20 +205,21 @@ async function* agyTurnBody(params: TurnParams, emit: EventMint): AsyncGenerator
   }
 
   let link: AgyLink
-  let session: { sessionId: string; config: AgyConfig }
+  let session: AgySessionOpened
   try {
-    link = await linkFor(getCwd())
+    link = await linkFor(getCwd(), savedAgySessionOf(params.messages))
     let opened = link.session
     if (opened === null) {
       yield emit({ kind: 'notice', message: createSystemMessage(AGY_SIGN_IN_NOTICE, 'warning') })
       await link.client.authenticate()
-      opened = await link.client.newSession()
+      opened = await openSession(link.client, savedAgySessionOf(params.messages))
       link.session = opened
-      writeAgyOffer({ version: link.client.agent.version, models: opened.config.models })
     }
     session = opened
     const wanted = agyModelValueOf(model)
     if (wanted !== undefined && wanted !== session.config.model) session.config = await link.client.setConfig(session.sessionId, 'model', wanted)
+    const effort = toolUseContext.getAppState().effortValue
+    if (typeof effort === 'string' && effort !== session.config.thoughtLevel && session.config.thoughtLevels.some(level => level.value === effort)) session.config = await link.client.setConfig(session.sessionId, 'thought_level', effort)
   } catch (error) {
     return yield* failed(wordsOf(error))
   }
