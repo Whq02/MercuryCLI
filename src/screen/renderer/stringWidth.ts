@@ -4,15 +4,6 @@ import stripAnsi from 'strip-ansi'
 import { getGraphemeSegmenter } from '../../platform/text/textSegments.js'
 import { terminalTextCells } from './terminal-session/terminalTextCells.js'
 
-type NativeStringWidth = (
-  input: string,
-  options?: { countAnsiEscapeCodes?: boolean; ambiguousIsNarrow?: boolean },
-) => number
-
-const nativeStringWidth: NativeStringWidth | undefined = (
-  globalThis as { Bun?: { stringWidth?: NativeStringWidth } }
-).Bun?.stringWidth
-
 function within(codePoint: number, first: number, last: number): boolean {
   return codePoint >= first && codePoint <= last
 }
@@ -30,13 +21,6 @@ export function isHebrewArabicCombiningMark(codePoint: number): boolean {
     codePoint === 0x0670
   )
 }
-
-const HEBREW_ARABIC_MARK_RE =
-  /[\u0591-\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5\u05C7\u064B-\u065F\u0670]/
-
-const DIRECTIONAL_FORMAT_RE = /[\u061C\u180E\u200C-\u200F\u202A-\u202E\u2066-\u2069]/
-
-const HANGUL_CONJOINING_RE = /[\u1160-\u11FF]/
 
 const EMOJI_TRIGGER_RE =
   /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{1F1E6}-\u{1F1FF}\u{FE00}-\u{FE0F}\u{200D}]/u
@@ -166,8 +150,5 @@ export function stringWidth(input: string): number {
   if (plainAscii) return cells
   const text = input.includes('\x1b') ? stripAnsi(input) : input
   if (text === '') return 0
-  if (nativeStringWidth && !HEBREW_ARABIC_MARK_RE.test(text) && !DIRECTIONAL_FORMAT_RE.test(text) && !HANGUL_CONJOINING_RE.test(text)) {
-    return nativeStringWidth(text, { countAnsiEscapeCodes: false, ambiguousIsNarrow: true })
-  }
   return correctedWidth(text)
 }

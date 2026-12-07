@@ -9,18 +9,6 @@ type WrapAnsiOptions = {
   trim?: boolean
 }
 
-type NativeWrapAnsi = (
-  input: string,
-  columns: number,
-  options?: WrapAnsiOptions,
-) => string
-
-const nativeWrapAnsi: NativeWrapAnsi | undefined = (
-  globalThis as { Bun?: { wrapAnsi?: NativeWrapAnsi } }
-).Bun?.wrapAnsi
-
-const VARIATION_SELECTOR_RE = /[\uFE00-\uFE0F]/
-const CONJOINING_HANGUL_RE = /[\u1160-\u11FF]/
 const JOINER_RE = /[\u200C\u200D]/
 
 export function wrapAnsi(
@@ -28,10 +16,7 @@ export function wrapAnsi(
   columns: number,
   options?: WrapAnsiOptions,
 ): string {
-  const wrapped =
-    nativeWrapAnsi && !VARIATION_SELECTOR_RE.test(input) && !CONJOINING_HANGUL_RE.test(input)
-      ? nativeWrapAnsi(input, columns, options)
-      : bundledWrapAnsi(input, columns, options)
+  const wrapped = bundledWrapAnsi(input, columns, options)
 
   const isHard = Boolean(options?.hard) || options?.wordWrap === false
   if (
