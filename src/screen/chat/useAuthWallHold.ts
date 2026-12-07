@@ -47,7 +47,6 @@ export function useAuthWallHold(
   model: () => string,
 ): AuthWallHoldHandle {
   const [openedAt] = useState(Date.now)
-  const prevLenRef = useRef(messages.length)
   const heldRef = useRef<HeldPrompt | null>(null)
   const seenRef = useRef<Set<string>>(new Set())
   const composerRef = useRef(composer)
@@ -59,9 +58,7 @@ export function useAuthWallHold(
   setAppStateRef.current = setAppState
 
   usePublish(() => {
-    const isHydration = prevLenRef.current === 0 && messages.length > 0
-    prevLenRef.current = messages.length
-    const hold = promptBehindAuthWall(messages, isHydration ? openedAt : undefined)
+    const hold = promptBehindAuthWall(messages, openedAt)
     if (hold === null || seenRef.current.has(hold.errorUuid)) return
     seenRef.current.add(hold.errorUuid)
     heldRef.current = { ...hold, epoch: signInLedgerEpoch(), model: modelRef.current() }
