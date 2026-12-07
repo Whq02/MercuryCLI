@@ -1,12 +1,16 @@
 import { isAbsolute, normalize } from 'node:path'
+import { crc32 } from 'node:zlib'
 import { logForDebugging } from '../logs/debugLog.js'
 import { containsPathTraversal } from '../files/path.js'
 
 const MAX_FILES = 100_000
 const MAX_COMPRESSION_RATIO = 50
+const STORED = 0
 const MIB = 1024 * 1024
 
 const EOCD_SIGNATURE = 0x06054b50
+const EOCD64_SIGNATURE = 0x06064b50
+const EOCD64_LOCATOR_SIGNATURE = 0x07064b50
 const CENTRAL_DIR_SIGNATURE = 0x02014b50
 const EOCD_MIN_LEN = 22
 const MAX_ZIP_COMMENT_LEN = 65_535
@@ -47,20 +51,30 @@ function entryFailure(run: ZipRun, name: string, size: number, limits: ZipLimits
 export async function unzipFile(zipData: Buffer, limits: ZipLimits = { maxEntryBytes: 512 * MIB, maxTotalBytes: 1024 * MIB }): Promise<Record<string, Uint8Array>> {
   const { unzipSync } = await import('fflate')
   const run: ZipRun = { count: 0, sum: 0, archiveBytes: zipData.byteLength }
+  const checksums = [...centralHeaders(zipData)].map(([view, at]) => view.getUint32(at + 16, true))
+  const declared = new Map<string, { bytes: number; checksum: number | undefined }>()
   const unzipped = unzipSync(zipData, {
     filter(file) {
+      if (file.compression === STORED && file.size !== file.originalSize) {
+        throw new Error(`Zip entry ${file.name} is stored uncompressed, yet its header gives ${file.size} bytes in the archive and ${file.originalSize} unpacked`)
+      }
       const reason = entryFailure(run, file.name, file.originalSize, limits)
       if (reason !== undefined) throw new Error(reason)
+      declared.set(file.name, { bytes: file.originalSize, checksum: checksums[run.count - 1] })
       return true
     },
   })
+  for (const [name, bytes] of Object.entries(unzipped)) {
+    const header = declared.get(name)
+    if (bytes.byteLength !== header?.bytes) throw new Error(`Zip entry ${name} unpacked to ${bytes.byteLength} bytes, not the ${header?.bytes} its header gives`)
+    if (crc32(bytes) !== header.checksum) throw new Error(`Zip entry ${name} does not match its CRC-32: the archive is damaged, or the entry holds more than its header gives`)
+  }
   logForDebugging(`unzipped ${run.count} files (${Math.round(run.sum / 1024)}KB uncompressed)`)
   return unzipped
 }
 
-export function parseZipModes(data: Uint8Array): Record<string, number> {
-  const modes: Record<string, number> = {}
-  if (data.byteLength < EOCD_MIN_LEN) return modes
+function* centralHeaders(data: Uint8Array): Generator<[view: DataView, at: number]> {
+  if (data.byteLength < EOCD_MIN_LEN) return
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength)
   const minPos = Math.max(0, data.byteLength - EOCD_MIN_LEN - MAX_ZIP_COMMENT_LEN)
   let eocdOffset = -1
@@ -70,19 +84,33 @@ export function parseZipModes(data: Uint8Array): Record<string, number> {
       break
     }
   }
-  if (eocdOffset === -1) return modes
+  if (eocdOffset === -1) return
 
-  const entryCount = view.getUint16(eocdOffset + 10, true)
+  let entryCount = view.getUint16(eocdOffset + 10, true)
   let offset = view.getUint32(eocdOffset + 16, true)
-  const decoder = new TextDecoder('utf-8')
+  if (eocdOffset >= 20 && view.getUint32(eocdOffset - 20, true) === EOCD64_LOCATOR_SIGNATURE) {
+    const eocd64 = view.getUint32(eocdOffset - 12, true)
+    if (eocd64 + 56 <= data.byteLength && view.getUint32(eocd64, true) === EOCD64_SIGNATURE) {
+      entryCount = view.getUint32(eocd64 + 32, true)
+      offset = view.getUint32(eocd64 + 48, true)
+    }
+  }
 
   for (let i = 0; i < entryCount; i++) {
-    if (offset + 46 > data.byteLength) break
-    if (view.getUint32(offset, true) !== CENTRAL_DIR_SIGNATURE) break
+    if (offset + 46 > data.byteLength) return
+    if (view.getUint32(offset, true) !== CENTRAL_DIR_SIGNATURE) return
+    yield [view, offset]
+    offset += 46 + view.getUint16(offset + 28, true) + view.getUint16(offset + 30, true) + view.getUint16(offset + 32, true)
+  }
+}
+
+export function parseZipModes(data: Uint8Array): Record<string, number> {
+  const modes: Record<string, number> = {}
+  const decoder = new TextDecoder('utf-8')
+
+  for (const [view, offset] of centralHeaders(data)) {
     const versionMadeBy = view.getUint16(offset + 4, true)
     const fileNameLen = view.getUint16(offset + 28, true)
-    const extraFieldLen = view.getUint16(offset + 30, true)
-    const commentLen = view.getUint16(offset + 32, true)
     const externalAttrs = view.getUint32(offset + 38, true)
     const nameStart = offset + 46
     const nameEnd = nameStart + fileNameLen
@@ -93,7 +121,6 @@ export function parseZipModes(data: Uint8Array): Record<string, number> {
     if (creator === 3 && mode !== 0) {
       modes[decoder.decode(data.subarray(nameStart, nameEnd))] = mode
     }
-    offset = nameEnd + extraFieldLen + commentLen
   }
 
   return modes
