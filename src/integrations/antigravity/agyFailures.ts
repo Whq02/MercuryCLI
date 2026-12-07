@@ -92,8 +92,6 @@ export function classifyAgyRpcError(error: unknown): AgyFailure | null {
   return { kind: 'agy-error', text: message }
 }
 
-const suspensionListeners = new Set<(failure: AgyFailure | null) => void>()
-
 function suspensionRecordPath(): string {
   return join(getMercuryHome(), 'antigravity', 'suspension.json')
 }
@@ -118,21 +116,6 @@ export function agySuspension(): AgyFailure | null {
   return stop !== null && stop.generation !== agyExemptGeneration() ? stop.failure : null
 }
 
-export function onAgySuspension(listener: (failure: AgyFailure | null) => void): () => void {
-  suspensionListeners.add(listener)
-  return () => suspensionListeners.delete(listener)
-}
-
-function tellSuspensionListeners(failure: AgyFailure | null): void {
-  for (const listener of [...suspensionListeners]) {
-    try {
-      listener(failure)
-    } catch (error) {
-      passedOver(error)
-    }
-  }
-}
-
 export async function noteAgyFailure(failure: AgyFailure): Promise<void> {
   if (failure.kind !== 'suspended') return
   const path = suspensionRecordPath()
@@ -144,12 +127,10 @@ export async function noteAgyFailure(failure: AgyFailure): Promise<void> {
   } finally {
     await release()
   }
-  tellSuspensionListeners(failure)
 }
 
 export function liftAgySuspension(): void {
   adoptAgyGeneration(readStop()?.generation ?? '')
-  tellSuspensionListeners(null)
 }
 
 export function liftAgySuspensionAtStart(): void {
