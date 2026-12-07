@@ -56,6 +56,7 @@ function nextPatch(v) {
 }
 
 if (args[0] === '--version') {
+  if (process.env.STANDIN_AGY_SCENARIO === 'hold-version') await new Promise(resolve => setTimeout(resolve, 60_000))
   process.stdout.write(`${version}\n`)
   process.exit(0)
 }
