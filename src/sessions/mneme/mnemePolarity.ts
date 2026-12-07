@@ -1,5 +1,3 @@
-import { wordsOf } from './mnemeText.js'
-
 export const POLARITY_PAIRS: ReadonlyArray<{ name: string; left: readonly string[]; right: readonly string[] }> = [
   { name: 'always/never', left: ['always'], right: ['never'] },
   { name: 'on/off', left: ['on'], right: ['off'] },
@@ -29,8 +27,4 @@ export function flippedPolarity(a: PolaritySides, b: PolaritySides): string | nu
     if ((left.left && !left.right && right.right && !right.left) || (left.right && !left.left && right.left && !right.right)) return pair.name
   }
   return null
-}
-
-export function polarityFlipBetween(left: string, right: string): string | null {
-  return flippedPolarity(polaritySides(wordsOf(left)), polaritySides(wordsOf(right)))
 }

@@ -27,7 +27,7 @@ import { listArchiveDocs, listTopicDocs, readLibraryMeta, writeDoc, writeLibrary
 import { tidyLibrary, type TidyResult } from './mnemeArchive.js'
 import { publishFrontPage } from './mnemeFrontPage.js'
 import { movePin, pinFact, readPins, readUsage, type PinRecord } from './mnemeUsage.js'
-import { mergeSimilar } from './mnemeSimilarity.js'
+import { mergeProfile, profilesMerge, type MergeProfile } from './mnemeSimilarity.js'
 import type { MemoryApplicability } from './memoryApplicability.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
@@ -419,6 +419,12 @@ function mergeRestatements(draft: MnemeDraft, rows: readonly AssignedRow[], docs
   const entries = draft.blocks.flatMap(b => b.entries)
   const claimed = new Set(entries.flatMap(e => e.supersedes ? expandSeqRange(e.supersedes) : []))
   const candidates = [...entries, ...docs.flatMap(d => d.sections.flatMap(s => s.entries))]
+  const profiles = new Map<MnemeEntry, MergeProfile>()
+  const profileOf = (entry: MnemeEntry): MergeProfile => {
+    let profile = profiles.get(entry)
+    if (profile === undefined) profiles.set(entry, (profile = mergeProfile(entry.text)))
+    return profile
+  }
   for (const newer of [...entries].sort((a, b) => b.time.localeCompare(a.time) || b.seq - a.seq)) {
     if (claimed.has(newer.seq) || newer.supersedes) continue
     const targets: number[] = []
@@ -427,7 +433,7 @@ function mergeRestatements(draft: MnemeDraft, rows: readonly AssignedRow[], docs
       const oldTime = Date.parse(older.time)
       const newTime = Date.parse(newer.time)
       if (!Number.isFinite(oldTime) || !Number.isFinite(newTime) || oldTime > newTime || (oldTime === newTime && older.seq > newer.seq)) continue
-      if (!mergeSimilar(older.text, newer.text)) continue
+      if (!profilesMerge(profileOf(older), profileOf(newer))) continue
       targets.push(older.seq)
       claimed.add(older.seq)
     }
