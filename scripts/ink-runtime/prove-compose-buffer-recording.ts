@@ -2,14 +2,17 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import ComposeBuffer, { lastComposeCounts } from '../../src/screen/renderer/compose-buffer.js'
+import { getGraphemeSegmenter } from '../../src/platform/text/textSegments.js'
 import {
   cellAt,
+  CellWidth,
   CharPool,
   createScreen,
   HyperlinkPool,
   type Screen,
   StylePool,
 } from '../../src/screen/renderer/cell-grid.js'
+import { stringWidth } from '../../src/screen/renderer/stringWidth.js'
 
 const RECORDING = join(import.meta.dirname, 'compose-buffer-recording.json')
 const WRITE = process.argv.includes('--write')
@@ -220,6 +223,26 @@ function check(label: string, cond: boolean, detail = ''): void {
 
 console.log('prove-compose-buffer-recording — ComposeBuffer recording')
 check('two runs in one process produce identical recordings', first === second, 'ComposeBuffer in src/screen/renderer/compose-buffer.ts keeps state between scenes (a pool, cache or reset path) that changes the second run; make reset and get start each scene clean')
+
+{
+  const { stylePool, charPool, hyperlinkPool } = makePools()
+  const printable = Array.from({ length: 0x7f - 0x20 }, (_, at) => String.fromCharCode(0x20 + at))
+  const pairs = printable.flatMap(a => printable.map(b => a + b)).join('')
+  const buf = new ComposeBuffer({ width: pairs.length, height: 1, stylePool, screen: createScreen(pairs.length, 1, stylePool, charPool, hyperlinkPool) })
+  buf.write(0, 0, pairs)
+  const composed = buf.get()
+  const segments = [...getGraphemeSegmenter().segment(pairs)].map(part => part.segment)
+  let differs = -1
+  for (let x = 0; x < pairs.length && differs < 0; x++) {
+    const cell = cellAt(composed, x, 0)
+    if (cell?.char !== segments[x] || cell.width !== CellWidth.Narrow || stringWidth(segments[x]!) !== 1) differs = x
+  }
+  check(
+    `every printable ASCII character, beside every other, lands as the one-cell grapheme the segmenter and stringWidth make of it (${printable.length} characters, ${printable.length ** 2} pairs)`,
+    segments.length === pairs.length && differs < 0,
+    `${segments.length} graphemes for ${pairs.length} characters; first cell that differs: column ${differs} (${JSON.stringify(pairs.slice(Math.max(0, differs - 1), differs + 2))}); the run of printable ASCII in clusterStyledLine (src/screen/renderer/compose-buffer.ts, PRINTABLE_ASCII_RUN) must make the clusters the segmenter makes`,
+  )
+}
 
 if (WRITE) {
   if (failures === 0) {

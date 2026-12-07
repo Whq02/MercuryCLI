@@ -103,6 +103,7 @@ type Options = {
 const CLUSTER_CACHE_LIMIT = 16384
 const SLICE_CACHE_LIMIT = 16384
 const FILL_STYLE_CACHE_LIMIT = 1024
+const PRINTABLE_ASCII_RUN = /^[\x20-\x7e]*$/
 
 function intersectBound(
   a: number | undefined,
@@ -487,6 +488,11 @@ function clusterStyledLine(line: string, pool: StylePool): ClusteredChar[] {
       hyperlink !== undefined ||
       runStyles.some(s => s.code.length >= OSC8_PREFIX.length && s.code.startsWith(OSC8_PREFIX))
     const styleId = pool.intern(hasOsc8 ? filterOutHyperlinkStyles(runStyles) : runStyles)
+    if (PRINTABLE_ASCII_RUN.test(buffer)) {
+      for (let at = 0; at < buffer.length; at++) out.push({ value: buffer[at]!, width: 1, styleId, hyperlink })
+      runChars = []
+      return
+    }
     for (const { segment } of getGraphemeSegmenter().segment(buffer)) {
       const width = stringWidth(segment)
       const parts = width > 2 && /[\u200C\u200D]/.test(segment) && terminalTextCells().joinerCells > 0
