@@ -1276,9 +1276,9 @@ Google's agy (the Antigravity CLI you install yourself) is not a model under
 Mercury's loop: a session runs it as its agent. The Connect Google Gemini card
 has a Google's agy row: with no agy found, ↵ shows Google's install command
 (Mercury never downloads, installs or updates agy); with agy found, the row
-reads its version and ↵ opens a session on it. Mercury starts `agy acp` (with
-`--process-per-session`, because it lends agy a local MCP server) in the
-session's folder with its ordinary environment, names itself in `clientInfo`,
+reads its version and ↵ opens a session on it. Mercury starts `agy acp` in the
+session's folder with its ordinary environment. It uses agy's process-per-session
+mode because it lends agy a local MCP server. Mercury names itself in `clientInfo`
 and sends each prompt as your words and attachments alone, with no system
 prompt. agy signs you in and keeps the sign-in; Mercury never reads or stores
 a Google token. Mercury lends agy only tools agy lacks (Recall, LspRead and
