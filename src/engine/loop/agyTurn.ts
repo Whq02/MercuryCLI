@@ -50,7 +50,7 @@ async function openLink(cwd: string, signal: AbortSignal, forget: () => void): P
     import('../../integrations/mcp/agyBridge.js'),
   ])
   signal.throwIfAborted()
-  const found = await findAgy()
+  const found = await findAgy(undefined, signal)
   signal.throwIfAborted()
   if (found === null) throw new Error(`Google's agy is not installed. Install it with: ${agyInstallCommand()}`)
   const bridge = await startAgyBridge()

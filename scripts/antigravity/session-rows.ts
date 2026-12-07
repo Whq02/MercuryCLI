@@ -178,6 +178,25 @@ export async function sessionRows(road: Road): Promise<void> {
   t.check('an unanswered cancel interrupts the turn, reaps its stand-in and closes the bridge', finished?.outcome?.status === 'interrupted' && count('session/cancel') === 1 && standInPid !== undefined && !stillRunning && listenerGone, `${json({ status: finished?.outcome?.status, cancels: count('session/cancel'), stillRunning, listenerGone })} — after the cancellation grace close the owned link in src/engine/loop/agyTurn.ts`)
   const { agyTurnEvents } = await import('../../src/engine/loop/agyTurn.ts')
   const { createUserMessage } = await import('../../src/engine/message-shapes/factories.ts')
+  {
+    fresh('hold-version')
+    const abortController = new AbortController()
+    const { waitUntil } = await import('../engine-durability/harness.ts')
+    const events = agyTurnEvents({ messages: [createUserMessage({ content: 'cancel before discovery finishes' })], querySource: 'repl_main_thread', toolUseContext: { abortController, options: { engineModel: 'agy', tools: [] }, getAppState: getDefaultAppState } } as never)
+    const consume = (async () => { for await (const event of events) if (event.kind === 'run_terminal') return event.terminal.reason; return undefined })()
+    const probe = () => metaOf(entries(), 'started').find(entry => entry.argv?.[0] === '--version')
+    await waitUntil(() => probe() !== undefined, { tries: 200, everyMs: 25 })
+    const pid = probe()?.pid
+    abortController.abort()
+    const reason = await withDeadline(consume, 2_000, () => null)
+    let reaped = false
+    if (pid !== undefined) {
+      try { process.kill(pid, 0) } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error; reaped = true }
+      if (!reaped) process.kill(pid, 'SIGTERM')
+    }
+    await consume
+    t.check('Esc ends a held session version probe before any ACP process starts', reason === 'aborted_streaming' && reaped && metaOf(entries(), 'started').length === 1, `${json({ reason, reaped, started: metaOf(entries(), 'started').map(e => e.argv) })} — openLink must forward the turn signal to findAgy`)
+  }
   for (const abortFirst of [false, true]) {
     fresh('hold,ignore-cancel')
     const abortController = new AbortController()
