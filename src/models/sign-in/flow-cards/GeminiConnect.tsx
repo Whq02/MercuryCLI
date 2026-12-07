@@ -125,6 +125,71 @@ function GuideLines({ lines }: { lines: GeminiGuideLine[] }): React.ReactNode {
   )
 }
 
+type GeminiPick = {
+  facts: GeminiConnectFacts
+  agyRunRef: { current: boolean }
+  settledRef: { current: boolean }
+  planGateRef: { current: GeminiPlanGate | undefined }
+  stepFiveBackRef: { current: 'step4' | 'choice' }
+  holdPlanGate: (gate: GeminiPlanGate | undefined) => void
+  settle: (receipt: string, ok?: boolean) => void
+  showAgy: (lines: string[]) => void
+  openLeg: (leg: 'key' | 'plan' | 'ai-plan') => void
+  enterStep: (next: GeminiGuideStepNumber) => void
+}
+
+function pickGeminiRow(value: Parameters<typeof geminiConnectRowAction>[1] | typeof AGY_ROW_VALUE, pick: GeminiPick): void {
+  if (pick.agyRunRef.current) return
+  if (value === AGY_ROW_VALUE) {
+    pick.agyRunRef.current = true
+    pick.holdPlanGate(undefined)
+    void runAgyRow().then(run => {
+      pick.agyRunRef.current = false
+      if (pick.settledRef.current) return
+      if (run.ok) return pick.settle(run.lines[0]!, true)
+      pick.showAgy(run.lines)
+    })
+    return
+  }
+  if (value !== 'plan') pick.holdPlanGate(undefined)
+  if (value !== 'client' && value !== 'ai-plan-off' && geminiConnectRowAction(pick.facts, value) === 'activate') {
+    const outcome = activateGeminiSource(value === 'key' ? 'api-key' : value === 'google' ? 'oauth' : value)
+    pick.settle(outcome.receipt, outcome.ok)
+    return
+  }
+  if (value === 'ai-plan-off') {
+    void disconnectGeminiAiPlanAtGoogle().then(outcome => pick.settle(outcome.receipt, outcome.ok))
+    return
+  }
+  if (value === 'ai-plan') {
+    pick.openLeg('ai-plan')
+    return
+  }
+  if (value === 'plan') {
+    const gate = pressGeminiPlanGate(pick.planGateRef.current, lapsed => {
+      if (pick.planGateRef.current?.firstAtMs === lapsed.firstAtMs) pick.holdPlanGate(undefined)
+    })
+    if (gate !== 'go') {
+      pick.holdPlanGate(gate)
+      return
+    }
+    pick.holdPlanGate(undefined)
+    pick.openLeg('plan')
+    return
+  }
+  if (value === 'key') {
+    pick.openLeg('key')
+    return
+  }
+  if (value === 'client') {
+    pick.stepFiveBackRef.current = 'choice'
+    pick.enterStep(5)
+    return
+  }
+  pick.stepFiveBackRef.current = 'step4'
+  pick.enterStep(geminiGuideOpeningStep(pick.facts))
+}
+
 export function GeminiConnect({
   onResult,
 }: {
@@ -182,6 +247,22 @@ export function GeminiConnect({
     setClientSecret('')
     setPaste('')
     onResult({ ok, receipt })
+  }
+
+  const openLeg = (next: 'key' | 'plan' | 'ai-plan'): void => {
+    if (next !== 'key') {
+      setPhase('starting')
+      setAuthorizeUrl(undefined)
+      setListenerNote(undefined)
+      setPaste('')
+      setCursorOffset(0)
+    }
+    setLeg(next)
+  }
+
+  const showAgy = (lines: string[]): void => {
+    setAgyLines(lines)
+    setLeg('agy')
   }
 
   const backToChoice = (): void => {
@@ -346,68 +427,7 @@ export function GeminiConnect({
         <Select
           options={[...geminiConnectRows(facts), agyConnectRow(agy)]}
           onFocus={value => setAgyFocused(value === AGY_ROW_VALUE)}
-          onChange={value => {
-            if (agyRunRef.current) return
-            if (value === AGY_ROW_VALUE) {
-              agyRunRef.current = true
-              holdPlanGate(undefined)
-              void runAgyRow().then(run => {
-                agyRunRef.current = false
-                if (settledRef.current) return
-                if (run.ok) return settle(run.lines[0]!, true)
-                setAgyLines(run.lines)
-                setLeg('agy')
-              })
-              return
-            }
-            if (value !== 'plan') holdPlanGate(undefined)
-            if (value !== 'client' && value !== 'ai-plan-off' && geminiConnectRowAction(facts, value) === 'activate') {
-              const outcome = activateGeminiSource(value === 'key' ? 'api-key' : value === 'google' ? 'oauth' : value)
-              settle(outcome.receipt, outcome.ok)
-              return
-            }
-            if (value === 'ai-plan-off') {
-              void disconnectGeminiAiPlanAtGoogle().then(outcome => settle(outcome.receipt, outcome.ok))
-              return
-            }
-            if (value === 'ai-plan') {
-              setPhase('starting')
-              setAuthorizeUrl(undefined)
-              setListenerNote(undefined)
-              setPaste('')
-              setCursorOffset(0)
-              setLeg('ai-plan')
-              return
-            }
-            if (value === 'plan') {
-              const gate = pressGeminiPlanGate(planGateRef.current, lapsed => {
-                if (planGateRef.current?.firstAtMs === lapsed.firstAtMs) holdPlanGate(undefined)
-              })
-              if (gate !== 'go') {
-                holdPlanGate(gate)
-                return
-              }
-              holdPlanGate(undefined)
-              setPhase('starting')
-              setAuthorizeUrl(undefined)
-              setListenerNote(undefined)
-              setPaste('')
-              setCursorOffset(0)
-              setLeg('plan')
-              return
-            }
-            if (value === 'key') {
-              setLeg('key')
-              return
-            }
-            if (value === 'client') {
-              stepFiveBackRef.current = 'choice'
-              enterStep(5)
-              return
-            }
-            stepFiveBackRef.current = 'step4'
-            enterStep(geminiGuideOpeningStep(facts))
-          }}
+          onChange={value => pickGeminiRow(value, { facts, agyRunRef, settledRef, planGateRef, stepFiveBackRef, holdPlanGate, settle, showAgy, openLeg, enterStep })}
           onCancel={() => settle(GEMINI_CONNECT_CANCELLED_RECEIPT)}
         />
         {planGateShown && !frame ? <Text color={tokens.warning}>{GEMINI_PLAN_GATE_LINE}</Text> : null}
@@ -417,13 +437,7 @@ export function GeminiConnect({
   }
 
   if (leg === 'agy') {
-    return (
-      <Box flexDirection="column" paddingX={popupCompact ? 0 : 1} gap={popupCompact ? 0 : 1}>
-        <Text bold color={tokens.accent}>Google's agy</Text>
-        {agyLines.map((line, index) => <Text key={index} wrap="wrap">{line}</Text>)}
-        <Text dimColor>esc back</Text>
-      </Box>
-    )
+    return <GeminiAgyLeg lines={agyLines} />
   }
 
   if (leg === 'key') {
@@ -444,6 +458,18 @@ export function GeminiConnect({
   }
 
   return geminiClientSteps({ GuideLines, step, tokens, compact, popupCompact, field, setField, clientId, setClientId, submitClientId, clientCursor, setClientCursor, stepFiveBackRef, backToChoice, enterStep, clientSecret, setClientSecret, submitClientSecret, note, setNote, phase, listenerNote, authorizeUrl, paste, setPaste, submitPaste, cursorOffset, setCursorOffset, handlesRef, settle, copying })
+}
+
+function GeminiAgyLeg({ lines }: { lines: string[] }): React.ReactNode {
+  const tokens = useMercuryTokens()
+  const { compact } = usePopupCompact()
+  return (
+    <Box flexDirection="column" paddingX={compact ? 0 : 1} gap={compact ? 0 : 1}>
+      <Text bold color={tokens.accent}>Google's agy</Text>
+      {lines.map((line, index) => <Text key={index} wrap="wrap">{line}</Text>)}
+      <Text dimColor>esc back</Text>
+    </Box>
+  )
 }
 
 function GeminiKeyLeg({
