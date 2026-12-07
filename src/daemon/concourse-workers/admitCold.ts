@@ -80,6 +80,7 @@ export function coldSpecOf({ req, records, workspaceId, sessionId, runnerId, wor
           .sort((a, b) => b.spawnedAt - a.spawnedAt)[0]?.runnerArgv
       : undefined)
   const spec = buildConcourseWorkerSpec({
+    agyGeneration: req.agyGeneration,
     runnerId,
     sessionId,
     workspaceId,

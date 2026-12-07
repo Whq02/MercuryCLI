@@ -349,7 +349,7 @@ export class TaskRoster {
 
   patchSeatClaim(
     short: string,
-    patch: { model: string; modelSignOuts?: number; effort: string; respawnExtraArgv: readonly string[]; permissionMode: SeatPermissionMode; permissionModeTyped?: true },
+    patch: { model: string; agyGeneration?: string; modelSignOuts?: number; effort: string; respawnExtraArgv: readonly string[]; permissionMode: SeatPermissionMode; permissionModeTyped?: true },
   ): RunnerChildSpec | null {
     return this.retargetPart.patchSeatClaim(short, patch)
   }

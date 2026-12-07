@@ -128,10 +128,10 @@ function refuseWhenSuspended(): void {
   if (held !== null) throw new AgyFailureError(held)
 }
 
-function failureOf(error: unknown): unknown {
+async function failureOf(error: unknown): Promise<unknown> {
   const failure = classifyAgyRpcError(error)
   if (failure === null) return error
-  noteAgyFailure(failure)
+  await noteAgyFailure(failure)
   return new AgyFailureError(failure)
 }
 
@@ -244,7 +244,7 @@ export async function startAgy(opts: AgyStartOptions): Promise<AgyClient> {
     if (opts.signal?.aborted) throw abortedError(opts.signal)
   } catch (error) {
     await stop()
-    throw failureOf(error)
+    throw await failureOf(error)
   }
   const checked = validateInitialize('agy', init)
   if (!checked.ok) {
@@ -270,7 +270,7 @@ export async function startAgy(opts: AgyStartOptions): Promise<AgyClient> {
       return { sessionId: sid, config: agyConfigOf(isRecord(res) ? res.configOptions : undefined) }
     } catch (error) {
       if (sessionId !== null) sessions.delete(sessionId)
-      throw failureOf(error)
+      throw await failureOf(error)
     }
   }
 
@@ -306,7 +306,7 @@ export async function startAgy(opts: AgyStartOptions): Promise<AgyClient> {
         )
         return agyConfigOf(res.configOptions)
       } catch (error) {
-        throw failureOf(error)
+        throw await failureOf(error)
       }
     },
     async prompt(sessionId, blocks) {
@@ -319,12 +319,12 @@ export async function startAgy(opts: AgyStartOptions): Promise<AgyClient> {
         const stopReason = isRecord(res) && isValidStopReason(res.stopReason) ? res.stopReason : null
         if (stopReason === null) throw new Error('agy returned no stopReason from session/prompt')
         const failure = classifyAgyText(turnText.get(sessionId) ?? '', stopReason)
-        if (failure !== null) noteAgyFailure(failure)
+        if (failure !== null) await noteAgyFailure(failure)
         return { stopReason, failure }
       } catch (error) {
         const failure = classifyAgyRpcError(error)
         if (failure === null) throw error
-        noteAgyFailure(failure)
+        await noteAgyFailure(failure)
         return { stopReason: null, failure }
       } finally {
         turnText.delete(sessionId)
@@ -349,7 +349,7 @@ export async function startAgy(opts: AgyStartOptions): Promise<AgyClient> {
         )
       } catch (error) {
         if (signal?.aborted || error === timeout) await stop()
-        throw failureOf(error)
+        throw await failureOf(error)
       }
     },
     close: stop,

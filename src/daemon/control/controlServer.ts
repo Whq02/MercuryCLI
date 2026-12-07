@@ -85,6 +85,7 @@ export interface ControlServerDeps {
     forward: (line: string) => Promise<DaemonReply>
   }
   concourseAdmit?: (req: {
+    agyGeneration?: string
     effort?: string
     workspaceDir: string
     isolation?: 'exclusive' | 'shared' | 'worktree-isolated' | 'read-only'
@@ -951,6 +952,7 @@ function readSessionAdmit(deps: ControlServerDeps, sock: net.Socket, raw: Contro
   const waitForSeatMs = typeof raw.waitForSeatMs === 'number' && Number.isFinite(raw.waitForSeatMs) ? Math.max(0, Math.min(raw.waitForSeatMs, 120_000)) : 0
   const admitRequest: Parameters<NonNullable<ControlServerDeps['concourseAdmit']>>[0] = {
     workspaceDir,
+    ...(typeof raw.agyGeneration === 'string' ? { agyGeneration: raw.agyGeneration } : {}),
     ...(typeof raw.birthKey === 'string' ? { birthKey: raw.birthKey } : {}),
     ...(isolation !== undefined ? { isolation } : {}),
     ...(named.model !== undefined ? { modelKey: named.model } : {}),

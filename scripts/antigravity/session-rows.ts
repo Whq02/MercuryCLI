@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { installStandIn, metaOf, readStandInLog, sentBy, type Road, type StandInEntry } from './standIn.ts'
 
@@ -20,7 +20,7 @@ export async function sessionRows(road: Road): Promise<void> {
   const { getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool.ts')
   const { createFileStateCacheWithSizeLimit } = await import('../../src/platform/files/fileStateCache.ts')
   const { flushSessionStorage } = await import('../../src/sessions/transcripts/sessionStorage.ts')
-  const { agySuspension } = await import('../../src/integrations/antigravity/agyFailures.ts')
+  const { agySuspension, liftAgySuspension } = await import('../../src/integrations/antigravity/agyFailures.ts')
   const { readAgyOffer } = await import('../../src/models/catalogue/agyModel.ts')
   const { getModelOptions } = await import('../../src/models/catalogue/modelOptions.ts')
   const { resolveHeadlessModel } = await import('../../src/daemon/runner/model.ts')
@@ -74,7 +74,6 @@ export async function sessionRows(road: Road): Promise<void> {
   const textOf = (rows: Row[]): string => rows.filter(row => row.type === 'text').map(row => String(row.text)).join('')
   const count = (method: string): number => sentBy(entries(), method).length
   const json = (value: unknown): string => JSON.stringify(value)
-  const liftSuspension = (): void => rmSync(join(process.env.MERCURY_CONFIG_DIR ?? '', 'antigravity', 'suspension.json'), { force: true })
   const seam = 'agyTurnEvents in src/engine/loop/agyTurn.ts, entered from the agy branch of turnDoorEvents in src/engine/turnDoor.ts'
 
   t.section('the session seam: an agy turn enters turnDoorEvents and fits RunEvent')
@@ -143,7 +142,7 @@ export async function sessionRows(road: Road): Promise<void> {
     t.check(`${scenario}: the run records the suspension for every process`, agySuspension() !== null, 'noteAgyFailure in src/integrations/antigravity/agyFailures.ts')
     const again = await turn('hello again')
     t.check(`${scenario}: a later prompt sends nothing: no prompt, no new session, no restart`, again.outcome?.status === 'failed' && count('session/prompt') === 1 && count('session/new') === 1 && metaOf(entries(), 'started').filter(entry => entry.argv?.[0] === 'acp').length === 1, `${json({ outcome: again.outcome, prompts: count('session/prompt'), sessions: count('session/new') })} — prompt in agyClient.ts refuses once suspended; agyTurn must not reopen agy`)
-    liftSuspension()
+    liftAgySuspension()
   }
 
   t.section('quota: shown with the reset as agy states it, never retried; the session stays')

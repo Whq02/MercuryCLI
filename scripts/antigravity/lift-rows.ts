@@ -1,11 +1,9 @@
-import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { agySuspension, liftAgySuspension } from '../../src/integrations/antigravity/agyFailures.ts'
-import { startOnStandIn } from './agyHarness.ts'
-import { installStandIn, sentBy, type Road } from './standIn.ts'
+import { suspensionRows } from './suspension-rows.ts'
+import { installStandIn, type Road } from './standIn.ts'
 
-const DIST = join(import.meta.dir, '..', '..', 'dist', 'mercury.mjs')
+const DIST = process.env.MERCURY_PROOF_DIST ?? join(import.meta.dir, '..', '..', 'dist', 'mercury.mjs')
 
 const TRIPWIRE = `'use strict'
 const fs = require('node:fs')
@@ -21,7 +19,7 @@ net.Socket.prototype.connect = function (...args) {
 }
 const children = require('node:child_process')
 const path = require('node:path')
-const denied = file => ['security', 'agy', 'agy.exe'].includes(path.basename(String(file)))
+const denied = file => path.basename(String(file)) === 'security' || (['agy', 'agy.exe'].includes(path.basename(String(file))) && file !== process.env.MERCURY_AGY_PATH)
 const spawnOf = children.ChildProcess.prototype.spawn
 children.ChildProcess.prototype.spawn = function (options) {
   if (options && denied(options.file)) {
@@ -59,65 +57,27 @@ export async function liftRows(road: Road): Promise<void> {
     t.check('the built bundle is there to start', false, `${DIST} is missing — run bun run build.ts first`)
     return
   }
-  installStandIn(road.binDir, '1.5.25', road.node)
+  const shim = installStandIn(road.binDir, '1.5.25', road.node)
   const runDir = join(road.scratch, 'lift')
   mkdirSync(join(runDir, 'ws'), { recursive: true })
   const preload = join(runDir, 'tripwire.cjs')
   const netlog = join(runDir, 'net.log')
   writeFileSync(preload, TRIPWIRE)
-  const record = join(process.env.MERCURY_CONFIG_DIR ?? '', 'antigravity', 'suspension.json')
-  const start = (inherited: boolean): number | null =>
-    spawnSync(road.node, [DIST, 'run', 'hello'], {
-      cwd: join(runDir, 'ws'),
-      stdio: ['ignore', 'pipe', 'pipe'],
-      timeout: 60_000,
-      env: {
-        PATH: '/usr/bin:/bin',
-        HOME: road.home,
-        TMPDIR: runDir,
-        MERCURY_CONFIG_DIR: process.env.MERCURY_CONFIG_DIR,
-        MERCURY_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-        MERCURY_LOCAL_PROBE_TARGETS: 'none',
-        MERCURY_AGY_PATH: 'none',
-        MERCURY_CREDENTIAL_STORE: 'file',
-        NODE_OPTIONS: `--require=${preload}`,
-        STANDIN_AGY_NETLOG: netlog,
-        ...(inherited ? { MERCURY_ENTRYPOINT: 'cli' } : {}),
-      },
-    }).status
-
-  const suspended = await startOnStandIn(road, 'lift-suspend', 'suspended-text')
-  await suspended.client.prompt((await suspended.client.newSession()).sessionId, [{ type: 'text', text: 'hello' }])
-  await suspended.client.close()
-  const written = existsSync(record) ? (JSON.parse(readFileSync(record, 'utf8')) as { kind?: string }).kind : undefined
-
-  const childExit = start(true)
+  await suspensionRows(road, DIST, {
+    PATH: process.env.PATH,
+    HOME: road.home,
+    TMPDIR: runDir,
+    MERCURY_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+    MERCURY_LOCAL_PROBE_TARGETS: 'none',
+    MERCURY_AGY_PATH: shim,
+    MERCURY_CREDENTIAL_STORE: 'file',
+    ANTHROPIC_BASE_URL: 'http://127.0.0.1:1',
+    NODE_OPTIONS: `--require=${preload}`,
+    STANDIN_AGY_NETLOG: netlog,
+  }, join(runDir, 'ws'))
   t.check(
-    'a session start that inherited the run’s MERCURY_ENTRYPOINT (the daemon, a runner) leaves the record',
-    written === 'suspended' && childExit !== null && existsSync(record) && agySuspension() !== null,
-    `written=${String(written)} exit=${String(childExit)} kept=${existsSync(record)}`,
-  )
-  const freshExit = start(false)
-  t.check(
-    'a session start that minted MERCURY_ENTRYPOINT itself (a new start) lifts it',
-    freshExit !== null && !existsSync(record) && agySuspension() === null,
-    `exit=${String(freshExit)} kept=${existsSync(record)} — liftAgySuspensionAtStart() runs on the session-start path in src/boot/main/defaultAction.ts`,
-  )
-
-  let retried = 'not tried'
-  try {
-    const retry = await startOnStandIn(road, 'lift-retry', 'turn')
-    const end = await retry.client.prompt((await retry.client.newSession()).sessionId, [{ type: 'text', text: 'hello again' }])
-    retried = end.stopReason === 'end_turn' && sentBy(retry.entries(), 'session/prompt').length === 1 ? 'reached' : JSON.stringify(end)
-    await retry.client.close()
-  } catch (error) {
-    retried = error instanceof Error ? error.message : String(error)
-  }
-  t.check('after the new start agy is tried once more and the prompt reaches it', retried === 'reached', retried)
-  t.check(
-    'neither start sent a request off loopback, asked the OS keychain helper or ran any agy (each is refused in the child)',
+    'no headless run sent a request off loopback, asked the OS keychain helper or ran any agy but its stand-in',
     !existsSync(netlog),
     existsSync(netlog) ? readFileSync(netlog, 'utf8') : '',
   )
-  liftAgySuspension()
 }

@@ -140,6 +140,7 @@ export type DaemonRequest =
     }
   | {
       op: DaemonOpFor<'sessionAdmit'>
+      agyGeneration?: string
       proto?: number
       auth?: string
       workspaceDir: string
