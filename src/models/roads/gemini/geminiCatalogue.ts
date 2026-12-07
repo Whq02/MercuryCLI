@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import type { ModelOption } from '../../catalogue/modelOptions.js'
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
+import { googleRedirectWords, isGoogleRedirect } from './geminiRedirect.js'
 import { getUserAgent } from '../requestHeaders.js'
 import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
 import { GEMINI_REASONING_EFFORTS } from '../openaicompat/compatWire.js'
@@ -131,13 +132,13 @@ export class GeminiCatalogueHttpError extends Error {
   readonly body: string
   readonly refused: boolean
   readonly said: string | undefined
-  constructor(status: number, body: string) {
+  constructor(status: number, body: string, message?: string) {
     const refused = geminiCredentialRefused(status, body)
     const said = refused && status === 400 ? googleErrorWords(body) : undefined
     super(
-      refused
+      message ?? (refused
         ? `gemini models endpoint refused the credential (HTTP ${status})${said ? ` — ${said}` : ''}`
-        : `gemini models endpoint returned HTTP ${status}`,
+        : `gemini models endpoint returned HTTP ${status}`),
     )
     this.name = 'GeminiCatalogueHttpError'
     this.status = status
@@ -169,9 +170,14 @@ export async function fetchGeminiLiveModels(opts: {
     if (pageToken) params.set('pageToken', pageToken)
     const response = await fetchWithProviderDeadline(fetchImpl, 'gemini', CATALOGUE_FETCH_TIMEOUT_MS, `${opts.baseUrl}/models?${params.toString()}`, {
       method: 'GET',
+      redirect: 'manual',
       headers: { ...opts.headers, 'user-agent': getUserAgent() },
       ...(getProxyFetchOptions() as Record<string, unknown>),
     } as RequestInit)
+    if (isGoogleRedirect(response.status)) {
+      await response.body?.cancel().catch(passedOver)
+      throw new GeminiCatalogueHttpError(response.status, '', googleRedirectWords(response.status, 'MERCURY_GEMINI_API_BASE'))
+    }
     if (!response.ok) {
       throw new GeminiCatalogueHttpError(response.status, await catalogueErrorBody(response))
     }

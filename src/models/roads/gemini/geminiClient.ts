@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Message } from '../../../engine/message-shapes/message.js'
 import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
+import { googleRedirectWords, isGoogleRedirect } from './geminiRedirect.js'
 import { getUserAgent } from '../requestHeaders.js'
 import { outageCauseOfFetchFailure } from '../../../engine/requests/reconnectLadder.js'
 import {
@@ -226,7 +227,7 @@ export async function* streamGeminiContent(options: GeminiStreamOptions): AsyncG
       try {
         response = await (options.fetchImpl ?? getApiFetch())(urls[attempt]!, {
           method: 'POST', headers: { 'content-type': 'application/json', accept: stream ? 'text/event-stream' : 'application/json', ...(options.apiKeyHeader ? { 'x-goog-api-key': options.apiKey ?? '' } : { authorization: `Bearer ${options.apiKey}` }), 'user-agent': plan?.userAgent ?? getUserAgent() },
-          body, signal: controller.signal,
+          body, signal: controller.signal, redirect: 'manual',
           ...(options.fetchImpl ? {} : getProxyFetchOptions()),
         })
       } catch (error) {
@@ -244,6 +245,11 @@ export async function* streamGeminiContent(options: GeminiStreamOptions): AsyncG
     stopTimeout(firstTimer)
     options.firstByte?.onWait?.(response.ok && stream ? { ...wait, phase: 'tokens' } : null)
     options.onResponseHeaders?.(response.headers, response.status)
+    if (isGoogleRedirect(response.status)) {
+      await response.body?.cancel().catch(passedOver)
+      yield { type: 'stream-fault', fault: { kind: 'http-error', status: response.status, code: `http-${response.status}`, retryable: false, classification: 'invalid_request', message: googleRedirectWords(response.status, plan ? 'MERCURY_ANTIGRAVITY_CODE_ASSIST_BASE' : 'MERCURY_GEMINI_API_BASE') } }
+      return
+    }
     watchdog = createStreamIdleWatchdog({ timeoutMs: idleMs, silentAfterHeadersMs: response.ok && stream ? options.silentAfterHeadersMs ?? null : null })
     if (!response.ok) {
       const text = safe(await watchdog.guard(response.text()))
