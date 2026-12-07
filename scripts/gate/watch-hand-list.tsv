@@ -4,6 +4,7 @@ agent-definitions	7	deep,lazy,unseen
 agent-dispatch	4	deep,unseen
 agent-experience	7	bundle,deep
 agents	17	bundle,deep,unseen
+antigravity	3	bundle,future,lazy
 api	21	bundle,deep,lazy,unseen
 api-drives	1	bundle
 apollo	9	bundle,deep,unseen
