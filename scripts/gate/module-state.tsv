@@ -2261,6 +2261,9 @@ src/models/roads/gemini/geminiAccounts.ts	authFileUnreadSaid	process	module	one-
 src/models/roads/gemini/geminiAccounts.ts	refreshOauth	process	module	the locked-refresh instance of the bring-your-own Google sign-in: the refresh calls joined per auth file, a new pair whose write failed, and the refresh tokens Google refused
 src/models/roads/gemini/geminiAccounts.ts	refreshPlan	process	module	the locked-refresh instance of the Google plan sign-in: the refresh calls joined per auth file, a new pair whose write failed, and the refresh tokens Google refused
 src/models/roads/gemini/geminiAdapter.ts	geminiProviderAdapter	process	module	Load-time table with no local writer
+src/models/roads/gemini/geminiAiPlanModels.ts	GEMINI_AI_PLAN_MODELS	process	module	load-time data; no local writer
+src/models/roads/gemini/geminiAiPlanRefusals.ts	GOOGLE_STATUS_CODES	process	module	load-time data; no local writer
+src/models/roads/gemini/geminiAiPlanRefusals.ts	dailyLimits	process	module	process-wide record of each Google AI Ultra plan model whose daily limit Google said is reached, read by /usage and cleared by a turn that model serves
 src/models/roads/gemini/geminiCallModel.ts	geminiLaneProfile	process	module	Load-time table with no local writer
 src/models/roads/gemini/geminiCallModel.ts	planLastGoodBase	process	module	process-wide map of last working Code Assist base URL keyed by projectId
 src/models/roads/gemini/geminiCatalogue.ts	EMPTY_LIVE_IDS	process	module	Load-time lookup with no local writer
@@ -2274,6 +2277,7 @@ src/models/roads/gemini/geminiCodec.ts	CODE_ASSIST_SUBSET_GRAMMAR	process	module
 src/models/roads/gemini/geminiCodec.ts	GEMINI_SCHEMA_GRAMMAR	process	module	Load-time lookup with no local writer
 src/models/roads/gemini/geminiCodec.ts	GEMINI_SCHEMA_SUBSCHEMA_KEYS	process	module	Load-time lookup with no local writer
 src/models/roads/gemini/geminiCodec.ts	GEMINI_SCHEMA_SUBSCHEMA_LIST_KEYS	process	module	Load-time lookup with no local writer
+src/models/roads/gemini/geminiInteractionsCodec.ts	REPLAYED_STEPS	process	module	load-time lookup; no local writer
 src/models/roads/gemini/geminiPlanAccess.ts	ANTIGRAVITY_CLIENT_METADATA	process	module	Derived collection initialized at load
 src/models/roads/gemini/geminiPlanAccess.ts	ANTIGRAVITY_CODE_ASSIST_BASES	process	module	Load-time list with no local writer
 src/models/roads/gemini/geminiUsageState.ts	clearGeminiUsageLimit	reset-export
