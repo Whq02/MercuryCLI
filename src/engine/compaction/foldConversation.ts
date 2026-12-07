@@ -1,3 +1,4 @@
+import { AGY_COMPACT_WORDS, agyOwnsTranscript } from '../../models/catalogue/utilityModel.js'
 import type { ToolUseContext } from '../../tools/kit/tool.js'
 import type { NonNullableUsage } from '../request-parts/emptyUsage.js'
 import type { ApiUsage } from '../message-shapes/wire.js'
@@ -415,6 +416,7 @@ export async function foldConversation(
   overflow?: OverflowSignal,
   summaryModel?: string,
 ): Promise<FoldResult> {
+  if (agyOwnsTranscript(incomingContext.options?.engineModel)) throw new Error(AGY_COMPACT_WORDS)
   const foldTx = prepareFoldContext(incomingContext)
   const context = foldTx.context
   const summaryContext = summaryModel !== undefined ? withEngineModel(context, summaryModel) : context
