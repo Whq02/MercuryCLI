@@ -424,7 +424,7 @@ src/daemon/concourse-workers/concourseDispatch.ts	CONTROL_OP_OUTCOMES	process	mo
 src/daemon/concourse-workers/concourseDispatch.ts	UNCONFIRMED	process	module	load-time data; no local writer
 src/daemon/concourse-workers/concourseDispatch.ts	concourseDispatchesStore	process	module	Shared definition for dispatch record stores selected by daemon directory
 src/daemon/concourse-workers/concourseDispatch.ts	deferredPublish	process	module	daemon-wide in-flight deferred disk publish queue keyed by ledger path, deleted on flush
-src/daemon/concourse-workers/concourseDispatch.ts	ledgerMemo	process	module	file stat-stamped memo of concourse-dispatches.json keyed by full file path
+src/daemon/concourse-workers/concourseDispatch.ts	ledgerMemo	process	module	file stat-stamped memo of concourse-dispatches.json keyed by full file path; LRU of 16 ledgers
 src/daemon/concourse-workers/concourseDispatch.ts	namedControlOpLedgers	process	module	daemon-wide warn-once set keyed by corrupt control-ops ledger file path
 src/daemon/concourse-workers/concourseLifecycle.ts	CONCOURSE_SESSION_STATES	process	module	Load-time list with no local writer
 src/daemon/concourse-workers/concourseLifecycle.ts	ENTRY_PROOF_OF	process	module	Load-time table with no local writer
@@ -1057,6 +1057,7 @@ src/engine/tool-dispatch/loopGuard.ts	ADDRESS_KEYS	process	module	Load-time look
 src/engine/tool-dispatch/loopGuard.ts	BOOKKEEPING_NAMES	process	module	Load-time lookup with no local writer
 src/engine/tool-dispatch/loopGuard.ts	BOOKKEEPING_PREFIXES	process	module	Load-time list with no local writer
 src/engine/tool-dispatch/loopGuard.ts	IDENTICAL_CALL_REMINDER_STEPS	process	module	Load-time list with no local writer
+src/engine/tool-dispatch/loopGuard.ts	TURN_END_ATTACHMENTS	process	module	load-time lookup; no local writer
 src/engine/tool-dispatch/loopGuard.ts	store	owner	store	agent/session level; OwnerScopedStore loop-guard (registered); cap 64, ends on disposeOwner/shutdown
 src/engine/tool-dispatch/toolBatching.ts	EXCLUSIVE	process	module	Load-time table with no local writer
 src/engine/tool-dispatch/toolBatching.ts	FREE	process	module	Load-time table with no local writer
@@ -4623,6 +4624,8 @@ src/screen/renderer/colorize.ts	NAMED_PAINTERS	process	module	Load-time table wi
 src/screen/renderer/colorize.ts	TRUECOLOR_FINGERPRINT	process	module	Load-time definition shared by all callers
 src/screen/renderer/colorize.ts	monochromeTheme	process	module	single-terminal monochrome theme rendering flag
 src/screen/renderer/compose-buffer.ts	lastComposeCounts	process	module	single-renderer per-frame compose operation counters read by renderer tee and proofs
+src/screen/renderer/compose-walk.ts	TEXT_STYLE_KEYS	process	module	load-time data; no local writer
+src/screen/renderer/compose-walk.ts	textBlocks	process	module	WeakMap of at most 2 styled text blocks per text DOMElement, matched on runs, width, wrap and paint state; collected with the node
 src/screen/renderer/dom.ts	LAYOUT_LESS_ELEMENTS	process	module	Load-time lookup with no local writer
 src/screen/renderer/dom.ts	clearLayoutNodeReferences	reset-export
 src/screen/renderer/elements/AlternateScreen.tsx	AltScreenDepthContext	process	module	Load-time definition shared by all callers
@@ -4716,7 +4719,7 @@ src/screen/renderer/layout/node.ts	MEASURE_MODES	process	module	Load-time list w
 src/screen/renderer/layout/node.ts	OVERFLOWS	process	module	Load-time list with no local writer
 src/screen/renderer/layout/node.ts	POSITION_TYPES	process	module	Load-time list with no local writer
 src/screen/renderer/layout/node.ts	WRAPS	process	module	Load-time list with no local writer
-src/screen/renderer/line-width-cache.ts	cache	process	module	pure bounded Map (cap 4096) memoizing stringWidth per line
+src/screen/renderer/line-width-cache.ts	cache	process	module	pure bounded recent cache (4096 lines, 2^20 units a generation) memoizing stringWidth per joiner-free line
 src/screen/renderer/node-cache.ts	absoluteRemovedRoots	process	module	WeakSet marking roots with removed absolute children
 src/screen/renderer/node-cache.ts	nestedScrollContents	process	module	WeakSet marking scroll content nodes containing nested scrollboxes
 src/screen/renderer/node-cache.ts	nodeCache	process	module	WeakMap caching committed layout rects per DOMElement
@@ -4870,6 +4873,7 @@ src/screen/renderer/termio/osc.ts	TERMINALS_WITHOUT_OSC52	process	module	Load-ti
 src/screen/renderer/termio/osc.ts	linuxTool	process	module	lazy process-wide probe of available Linux clipboard tool (wl-copy/xclip/xsel)
 src/screen/renderer/termio/osc.ts	receiptListeners	process	module	single-terminal clipboard receipt listener set (removed on unsubscribe)
 src/screen/renderer/warn.ts	onceSeen	process	module	process-wide deduplication set for one-time Ink debug warnings
+src/screen/renderer/wrap-text.ts	wrappedTexts	process	module	pure bounded recent cache (4096 texts, 2^21 units a generation) of wrapped joiner-free text keyed by wrap mode, width and text
 src/screen/rewind-picker/RewindPicker.tsx	COMPLETE_TAG_MARKERS	process	module	Load-time list with no local writer
 src/screen/rewind-picker/RewindPicker.tsx	mountClaimed	process	module	single-TUI singleton mount guard for MessageSelector overlay (released on unmount)
 src/screen/rewind-picker/RewindPicker.tsx	subscribeFocusedCheckpoints	process	module	Load-time definition shared by all callers
@@ -5248,15 +5252,15 @@ src/sessions/transcripts/vnext.ts	fileStates	process	module	file-path-keyed tran
 src/sessions/transcripts/vnext.ts	reportedReadFailures	process	module	file-path-keyed dedupe Set for transcript format read failure health notices
 src/sessions/transcripts/vnext.ts	resetTranscriptFormatCacheForTesting	reset-export
 src/sessions/transcripts/writer.ts	cleanupRegistered	process	module	one-shot guard registering transcript writer flush cleanup and exit-cliff seam
-src/sessions/transcripts/writer.ts	crewmateFileMessages	owner	module	Message identifiers retained by agent transcript path after a successful read
-src/sessions/transcripts/writer.ts	crewmateTranscriptDestinations	owner	module	agent; Map<agentId, filePath> routing subagent writes; never deleted on agent end; missing owner end
-src/sessions/transcripts/writer.ts	getSessionMessages	owner	module	session; memoize(sessionId) caching Promise<Set<UUID>>; cleared only via clearSessionMessagesCache; missing owner end
+src/sessions/transcripts/writer.ts	crewmateFileMessages	owner	module	agent; LRU (256 files) of message identifiers per agent transcript path after a successful read; dropped by closeCrewmateTranscript once the rows are on disk
+src/sessions/transcripts/writer.ts	crewmateTranscriptDestinations	owner	module	agent; LRU (4096) of agentId to filePath routing subagent writes; deleted by closeCrewmateTranscript
+src/sessions/transcripts/writer.ts	getSessionMessages	owner	module	session; LRU (64) of Promise<Set<UUID>> per sessionId; also cleared via clearSessionMessagesCache
 src/sessions/transcripts/writer.ts	project	owner	module	Session state retained in this module
-src/sessions/transcripts/writer.ts	reportedCrewmateReadFailures	process	module	file-path-keyed dedupe Set for agent transcript read failure health notices
+src/sessions/transcripts/writer.ts	reportedCrewmateReadFailures	process	module	file-path-keyed dedupe LRU (256) for agent transcript read failure health notices
 src/sessions/transcripts/writer.ts	resetProjectFlushStateForTesting	reset-export
 src/sessions/transcripts/writer.ts	resetProjectForTesting	reset-export
 src/sessions/transcripts/writer.ts	resetSessionFilePointer	reset-export
-src/sessions/transcripts/writer.ts	sessionRecordIds	owner	module	session; Map<filePath, Set<UUID>> of known record IDs per session transcript; never evicted; missing owner end
+src/sessions/transcripts/writer.ts	sessionRecordIds	owner	module	session; LRU (64) of filePath to Set<UUID> of known record IDs per session transcript
 src/sessions/transcripts/writer.ts	transcriptMessagesVisited	process	module	monotonic diagnostic counter of messages visited by transcript writer
 src/sessions/transcripts/writer/sealPart.ts	sticky	process	module	Fixed metadata kinds carried into the live transcript head
 src/sessions/transcripts/writer/storeHealth.ts	storeHealth	process	module	process-wide transcript store disk health status
