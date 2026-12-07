@@ -17,7 +17,7 @@ import { buildFoldLedger, renderFoldLedger, withKeptLedgerRows } from '../foldLe
 import { ownerFromToolUseContext, rosterOwnerFromToolUseContext } from '../../run-owner/resolveOwner.js'
 import { estimateContextTokens } from '../pruneToolResults.js'
 import { getFoldUserSummaryMessage, getPartialFoldPrompt, renderFoldedWork } from '../summariserPrompt.js'
-import { prepareFoldContext } from '../foldTransaction.js'
+import { oldestFirstReads, prepareFoldContext } from '../foldTransaction.js'
 import { carryFoldPrefix } from '../cacheEpoch.js'
 import { restoreBoundPrefixFromMessages } from '../../../models/roads/anthropic/boundPrefixRecord.js'
 import { stripThinkingFromIndex } from '../../messages/apiFilters.js'
@@ -101,7 +101,7 @@ export async function partialFoldConversation(
     )
     const rawSummary = validateSummary(response, false, ladder.instructed)
 
-    const readFileLedger = Array.from(context.readFileState.entries())
+    const readFileLedger = oldestFirstReads(context.readFileState)
     const readFileSnapshot = snapshotAndClearReadState(context)
     const attachments = await assembleAttachments(
       readFileSnapshot,
