@@ -298,7 +298,7 @@ export async function seatRows(road: Road): Promise<void> {
     const signedOut = await attachWith('seat-signed-out', ' flash', 'sign-in')
     t.check(
       'a signed-out agy refuses the attach with the not-signed-in line; Mercury sends no authenticate',
-      signedOut.line === "· attach refused — agy is not signed in: sign in from Google's agy in Logins, or run agy once in a terminal — Authentication required" &&
+      signedOut.line === "· attach refused — agy is not signed in: in Logins choose Google Gemini → Google's agy, or run agy once in a terminal — Authentication required" &&
         signedOut.seat === undefined &&
         sentBy(signedOut.entries(), 'authenticate').length === 0 &&
         (await stopped(signedOut.entries)),

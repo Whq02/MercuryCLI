@@ -27,7 +27,7 @@ const FAILURE_WORDS: Record<AgyFailureKind, string> = {
   suspended: 'Google has disabled Antigravity on this account; Mercury sends agy nothing more this run',
   forbidden: "Google refused agy's request (403)",
   quota: "agy's quota is used up",
-  'not-signed-in': "agy is not signed in: sign in from Google's agy in Logins, or run agy once in a terminal",
+  'not-signed-in': "agy is not signed in: in Logins choose Google Gemini → Google's agy, or run agy once in a terminal",
   'agy-error': 'agy reported an error',
 }
 

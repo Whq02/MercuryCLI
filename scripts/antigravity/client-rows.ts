@@ -186,7 +186,7 @@ export async function clientRows(road: Road): Promise<void> {
       agyFailureLine({ kind: 'suspended', text: SUSPENSION_WORDS }) === `Google has disabled Antigravity on this account; Mercury sends agy nothing more this run — ${SUSPENSION_WORDS}` &&
         agyFailureLine({ kind: 'forbidden', text: 'x' }) === "Google refused agy's request (403) — x" &&
         agyFailureLine({ kind: 'quota', text: QUOTA_WORDS, resetsIn: '4h33m33s' }) === `agy's quota is used up; it resets in 4h33m33s — ${QUOTA_WORDS}` &&
-        agyFailureLine({ kind: 'not-signed-in', text: 'Authentication required' }) === "agy is not signed in: sign in from Google's agy in Logins, or run agy once in a terminal — Authentication required" &&
+        agyFailureLine({ kind: 'not-signed-in', text: 'Authentication required' }) === "agy is not signed in: in Logins choose Google Gemini → Google's agy, or run agy once in a terminal — Authentication required" &&
         agyFailureLine({ kind: 'agy-error', text: 'x' }) === 'agy reported an error — x',
       agyFailureLine({ kind: 'quota', text: QUOTA_WORDS, resetsIn: '4h33m33s' }),
     )
