@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { sleep } from '../../platform/async/sleep.js'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { isRecord } from '../../platform/primitives/isRecord.js'
@@ -124,7 +125,7 @@ export async function noteAgyFailure(failure: AgyFailure): Promise<void> {
   const owner = `agy-stop ${randomUUID()}`
   let held = await acquirePidLock(lockPath, owner, { liveness: 'assume-alive' })
   for (let i = 0; !held.held && i < 20; i++) {
-    await new Promise(resolve => setTimeout(resolve, 25))
+    await sleep(25)
     held = await acquirePidLock(lockPath, owner, { liveness: 'assume-alive' })
   }
   try {
