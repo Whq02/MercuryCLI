@@ -49,6 +49,7 @@ export interface ConcourseAdmitDeps {
   dir?: string
   onSpawned?: (runnerId: string, spec: RunnerChildSpec, pid: number | undefined) => void
   claimWarm?: (args: {
+    agyGeneration?: string
     workspaceId: string
     sessionId: string
     modelKey: string
@@ -67,6 +68,7 @@ export interface ConcourseAdmitDeps {
 }
 
 export interface ConcourseAdmitRequest {
+  agyGeneration?: string
   workspaceDir: string
   isolation?: WorkspaceIsolation
   modelKey?: string
@@ -269,6 +271,7 @@ export function makeConcourseAdmitHandler(
         const reactivated = await reactivateConcourseSession(
           standing,
           {
+            agyGeneration: req.agyGeneration,
             modelKey,
             ...(modelSignOuts !== undefined ? { modelSignOuts } : {}),
             modelDisplayName,
@@ -349,6 +352,7 @@ export function makeConcourseAdmitHandler(
       const claimPosture = seatInitialPermissionMode(req.permissionMode)
       const claimStartedAt = Date.now()
       const claimed = await deps.claimWarm({
+        agyGeneration: req.agyGeneration,
         workspaceId,
         sessionId: claimSessionId,
         modelKey,

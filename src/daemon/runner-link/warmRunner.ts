@@ -1,3 +1,4 @@
+import { agyExemptGeneration } from '../../platform/environment/agyRunGeneration.js'
 import { createHash } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
@@ -88,7 +89,7 @@ export interface WarmRosterPort {
   onExit?(short: string, listener: () => void): () => void
   patchSeatClaim(
     short: string,
-    patch: { model: string; modelSignOuts?: number; effort: string; respawnExtraArgv: readonly string[]; permissionMode: SeatPermissionMode; permissionModeTyped?: true },
+    patch: { model: string; agyGeneration?: string; modelSignOuts?: number; effort: string; respawnExtraArgv: readonly string[]; permissionMode: SeatPermissionMode; permissionModeTyped?: true },
   ): RunnerChildSpec | null
 }
 
@@ -335,6 +336,7 @@ export type WarmClaimOutcome =
 
 export async function claimWarmRunner(
   args: {
+    agyGeneration?: string
     workspaceId: string
     sessionId: string
     modelKey: string
@@ -400,6 +402,7 @@ export async function claimWarmRunner(
         SESSION_VERBS.claim.runner.name,
         {
           session_id: args.sessionId,
+          agy_generation: args.agyGeneration ?? agyExemptGeneration(),
           model: args.modelKey,
           ...(args.modelSignOuts !== undefined ? { model_sign_outs: args.modelSignOuts } : {}),
           mode: args.permissionMode,
@@ -424,6 +427,7 @@ export async function claimWarmRunner(
   }
   pool.delete(args.workspaceId)
   const spec = roster.patchSeatClaim(entry.short, {
+    agyGeneration: args.agyGeneration ?? agyExemptGeneration(),
     model: args.modelKey,
     ...(args.modelSignOuts !== undefined ? { modelSignOuts: args.modelSignOuts } : {}),
     effort: args.effort,

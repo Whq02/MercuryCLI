@@ -1,9 +1,12 @@
-import { existsSync, readFileSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { isRecord } from '../../platform/primitives/isRecord.js'
-import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
+import { randomUUID } from '../../platform/primitives/crypto.js'
+import { adoptAgyGeneration, agyExemptGeneration } from '../../platform/environment/agyRunGeneration.js'
+import { lock } from '../../platform/storage/lockfile.js'
+import { publishAtomicSync, STORE_LOCK_OPTIONS } from '../../platform/substrate/fileStore.js'
 import { selfWrittenFlagEnv } from '../../platform/substrate/flagRegistry.js'
 
 export type AgyFailureKind = 'suspended' | 'forbidden' | 'quota' | 'not-signed-in' | 'agy-error'
@@ -95,18 +98,24 @@ function suspensionRecordPath(): string {
   return join(getMercuryHome(), 'antigravity', 'suspension.json')
 }
 
-export function agySuspension(): AgyFailure | null {
+function readStop(): { generation: string; failure: AgyFailure } | null {
   const path = suspensionRecordPath()
   if (!existsSync(path)) return null
   try {
     const record: unknown = JSON.parse(readFileSync(path, 'utf8'))
     if (isRecord(record) && record.kind === 'suspended' && typeof record.text === 'string') {
-      return { kind: 'suspended', text: record.text }
+      const generation = typeof record.generation === 'string' ? record.generation : `record:${String(record.at ?? '')}`
+      return { generation, failure: { kind: 'suspended', text: record.text } }
     }
   } catch (error) {
     passedOver(error)
   }
   return null
+}
+
+export function agySuspension(): AgyFailure | null {
+  const stop = readStop()
+  return stop !== null && stop.generation !== agyExemptGeneration() ? stop.failure : null
 }
 
 export function onAgySuspension(listener: (failure: AgyFailure | null) => void): () => void {
@@ -124,14 +133,22 @@ function tellSuspensionListeners(failure: AgyFailure | null): void {
   }
 }
 
-export function noteAgyFailure(failure: AgyFailure): void {
-  if (failure.kind !== 'suspended' || agySuspension() !== null) return
-  publishAtomicSync(suspensionRecordPath(), JSON.stringify({ kind: failure.kind, text: failure.text, at: new Date().toISOString() }), { mode: 0o600 })
+export async function noteAgyFailure(failure: AgyFailure): Promise<void> {
+  if (failure.kind !== 'suspended') return
+  const path = suspensionRecordPath()
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
+  const release = await lock(path, { ...STORE_LOCK_OPTIONS, realpath: false })
+  try {
+    if (agySuspension() !== null) return
+    publishAtomicSync(path, JSON.stringify({ kind: failure.kind, text: failure.text, generation: randomUUID(), at: new Date().toISOString() }), { mode: 0o600 })
+  } finally {
+    await release()
+  }
   tellSuspensionListeners(failure)
 }
 
 export function liftAgySuspension(): void {
-  rmSync(suspensionRecordPath(), { force: true })
+  adoptAgyGeneration(readStop()?.generation ?? '')
   tellSuspensionListeners(null)
 }
 

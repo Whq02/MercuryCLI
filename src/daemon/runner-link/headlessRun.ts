@@ -1,3 +1,4 @@
+import { stampAgyGeneration } from '../../platform/environment/agyRunGeneration.js'
 import { stampAgyLaunchRoots } from '../../platform/environment/agyLaunchRoots.js'
 
 import { spawn, type ChildProcess } from 'node:child_process'
@@ -164,6 +165,7 @@ export function runnerHeapArgv(
 
 
 export interface RunnerChildSpec {
+  agyGeneration?: string
   model: string
   modelSignOuts?: number
   keyless?: true
@@ -255,6 +257,7 @@ export function buildRunnerInvocation(
   for (const v of sweptRoleSpellings()) {
     delete env[v]
   }
+  stampAgyGeneration(env, spec.agyGeneration)
   stampAgyLaunchRoots(env)
   stampFlagOnEnv(env, spec.role, '1')
   stampSpawnReceipt(env, [

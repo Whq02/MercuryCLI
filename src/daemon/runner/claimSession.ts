@@ -1,3 +1,4 @@
+import { adoptAgyGeneration } from '../../platform/environment/agyRunGeneration.js'
 import type { Message } from '../../engine/message-shapes/message.js'
 import { isToolResultMessage } from '../../engine/messages/merge.js'
 import { isLocalCommandCaveat } from '../../engine/messages/apiPlan.js'
@@ -89,6 +90,7 @@ export async function claimSession(params: ParamsOf<typeof SESSION_VERBS.claim.r
     catch (error) { throw refused(errorMessage(error), 'claim') }
   }
   if (typeof params.restart_reason === 'string') live.runnerRestartReason = params.restart_reason
+  if (typeof params.agy_generation === 'string') adoptAgyGeneration(params.agy_generation)
   const boundAt = Date.now()
   const releaseSessionVerbs = peer?.holdScope('session') ?? null
   logForDebugging(`[session-runner] claim bound: session ${sid}${claimedModel !== undefined ? ` on ${claimedModel}` : ''}${params.resume === true ? ' — loading the conversation' : ''}`)

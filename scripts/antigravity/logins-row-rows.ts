@@ -70,14 +70,14 @@ export async function loginsRowRows(road: Road): Promise<void> {
   await refreshAgyRowFacts()
   t.check('the boot face\'s pick opening reads agy once more, settled', runs() === 3 && versionRead() === '1.5.29', `${json({ runs: runs(), version: versionRead() })} — refreshAgyRowFacts is the one read the pick's opening calls`)
   bump()
-  noteAgyFailure({ kind: 'suspended', text: 'disabled for the spy' })
+  await noteAgyFailure({ kind: 'suspended', text: 'disabled for the spy' })
   const pressed = await runAgyRow()
   liftAgySuspension()
   t.check('↵ on the row reads agy once more, settled, before it acts', runs() === 4 && versionRead() === '1.5.30' && pressed.ok === false && pressed.lines[0] === 'disabled for the spy', `${json({ runs: runs(), version: versionRead(), pressed })} — runAgyRow re-reads with refreshAgyRowFacts, then shows the message or opens the session`)
 
   installStandIn(binDir, '1.5.25', node)
   const words = 'This service has been disabled in this account for violation of Terms of Service. Please submit an appeal to continue using this product.'
-  noteAgyFailure({ kind: 'suspended', text: words })
+  await noteAgyFailure({ kind: 'suspended', text: words })
   const disabled = await refreshAgyRowFacts()
   const disabledAction = agyRowAction(disabled)
   t.check('after a suspension the row shows the disabled state and ↵ shows agy\'s message', agyConnectRow(disabled).label === "Google's agy — disabled by Google · ↵ shows agy's message" && disabledAction.kind === 'lines' && json(disabledAction.lines) === json([words]), `${json({ row: agyConnectRow(disabled), action: disabledAction })} — the row reads agySuspension() from the record every process shares`)
