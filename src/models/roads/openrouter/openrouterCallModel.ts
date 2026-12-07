@@ -1,7 +1,6 @@
 import type { CallModelParams, CallModelStream } from '../callModelContract.js'
 import {
   compatChatCallModel,
-  compatLaneLiveProofState,
   type CompatLaneProfile,
 } from '../openaicompat/compatChatCallModel.js'
 import { getProductUserAgent } from '../requestHeaders.js'
@@ -104,10 +103,6 @@ export const openrouterLaneProfile: CompatLaneProfile = {
     const key = resolveOpenrouterApiKey()
     if (key !== undefined && fault.status !== undefined) markOpenrouterKeyRefused(key, fault.status, fault.message)
   },
-}
-
-export function openrouterLiveProofState(): { at: number; model: string } | null {
-  return compatLaneLiveProofState('openrouter')
 }
 
 export async function* openrouterCallModel(params: CallModelParams): CallModelStream {

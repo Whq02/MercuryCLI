@@ -2,7 +2,7 @@ import type { CallModelParams, CallModelStream } from '../callModelContract.js'
 import { createAssistantAPIErrorMessage } from '../../../engine/messages/messages.js'
 import { API_ERROR_MESSAGE_PREFIX } from '../../../engine/requests/apiErrorRows.js'
 import { canonicalWireModelId } from '../routeLaw.js'
-import { compatChatCallModel, compatLaneLiveProofState, type CompatLaneProfile } from '../openaicompat/compatChatCallModel.js'
+import { compatChatCallModel, type CompatLaneProfile } from '../openaicompat/compatChatCallModel.js'
 import { streamCompatChat, type CompatFault, type CompatStreamEvent, type CompatStreamOptions } from '../openaicompat/compatChatClient.js'
 import { thinkingOffWireEffort, type LaneExtrasArgs } from '../openaicompat/compatWire.js'
 import { nearestSupportedWireEffort } from '../../facts/pins/gptPins.js'
@@ -131,10 +131,6 @@ function bedrockLaneProfile(pin: BedrockPin, region: string, model: string): Com
       return undefined
     },
   }
-}
-
-export function bedrockLiveProofState(): { at: number; model: string } | null {
-  return compatLaneLiveProofState('bedrock')
 }
 
 export async function* bedrockCallModel(params: CallModelParams): CallModelStream {

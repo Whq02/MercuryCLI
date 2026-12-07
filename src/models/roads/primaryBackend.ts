@@ -4,11 +4,10 @@ import { parseGptModelId } from '../facts/pins/gptPins.js'
 import { resolveOpenaiAccount } from './openai/openaiAccounts.js'
 import { classifyModelRoute, type CallModelRoute } from './callModelRouter.js'
 import { activeWalletEntry } from '../wallet/wallet.js'
-import { openrouterLiveProofState } from './openrouter/openrouterCallModel.js'
 import { resolveOpenrouterApiKey } from './openrouter/openrouterAccounts.js'
 import { resolveGeminiAccount } from './gemini/geminiAccounts.js'
-import { openaiLiveProofState } from './openai/openaiCallModel.js'
-import { zaiLiveProofState } from './zai/zaiCallModel.js'
+import { openaiLiveProofState } from './openai/call-model/turnSettled.js'
+import { zaiLiveProofState } from './zai/zaiLiveProof.js'
 import { moonshotDispatchSource } from './moonshot/moonshotAccounts.js'
 import { resolveDeepseekApiKey } from './deepseek/deepseekAccounts.js'
 import { resolveXaiCredentialSnapshot } from './xai/xaiAccounts.js'
@@ -26,14 +25,11 @@ import { resolveOrcarouterApiKey } from './orcarouter/orcarouterAccounts.js'
 import { resolveCerebrasApiKey } from './cerebras/cerebrasAccounts.js'
 import { resolveFireworksApiKey } from './fireworks/fireworksAccounts.js'
 import { resolveQwenCredentialSnapshot } from './qwen/qwenAccounts.js'
-import { devinLiveProofState } from './devin/devinCallModel.js'
-import { bedrockLiveProofState } from './bedrock/bedrockCallModel.js'
 import { resolveBedrockApiKey } from './bedrock/bedrockAccounts.js'
 import { resolveDevinAccount } from './devin/devinAccounts.js'
 import { compatLaneLiveProofState } from './openaicompat/compatChatCallModel.js'
 import { configuredCompatEndpoints } from './openaicompat/compatAccounts.js'
 import { resolveHuggingfaceApiKey } from './huggingface/huggingfaceAccounts.js'
-import { localLiveProofState } from './local/localCallModel.js'
 import { resolveLocalAccount } from './local/localAccounts.js'
 
 export const APEX_BACKEND_CONTRACT_VERSION = 1
@@ -355,7 +351,7 @@ const devinBackend: PrimaryAgentBackend = {
   readiness: (): BackendReadiness => {
     const account = resolveDevinAccount()
     if (!account) return { state: 'unavailable', reason: 'no Devin sign-in or API key (/logins devin, or WINDSURF_API_KEY)' }
-    const proof = devinLiveProofState()
+    const proof = compatLaneLiveProofState('devin')
     return proof
       ? { state: 'ready', detail: `live turn settled this session (${proof.model}) · ${account.label}` }
       : { state: 'configured', detail: `${account.label} · no live turn proven this session` }
@@ -365,7 +361,7 @@ const bedrockBackend: PrimaryAgentBackend = {
   id: 'bedrock-chat', provider: 'bedrock', label: 'Amazon Bedrock (bedrock-runtime, in-process)',
   readiness: (): BackendReadiness => {
     if (!resolveBedrockApiKey()) return { state: 'unavailable', reason: 'no API key (/logins bedrock, or AWS_BEARER_TOKEN_BEDROCK)' }
-    const proof = bedrockLiveProofState()
+    const proof = compatLaneLiveProofState('bedrock')
     return proof
       ? { state: 'ready', detail: `live turn settled this session (${proof.model})` }
       : { state: 'configured', detail: 'key present · no live turn proven this session' }
@@ -410,7 +406,7 @@ const localBackend: PrimaryAgentBackend = {
   readiness: (): BackendReadiness => {
     const account = resolveLocalAccount()
     if (!account) return { state: 'unavailable', reason: 'no local server discovered (Ollama :11434 · LM Studio :1234 · vLLM :8000 · llama.cpp :8080 · MERCURY_LOCAL_BASE_URL)' }
-    const proof = localLiveProofState()
+    const proof = compatLaneLiveProofState('local')
     return proof
       ? { state: 'ready', detail: `live turn settled this session (${proof.model}) · ${account.label}` }
       : {
@@ -429,7 +425,7 @@ const openrouterBackend: PrimaryAgentBackend = {
     if (!key) {
       return { state: 'unavailable', reason: 'no OpenRouter credential (/logins, or OPENROUTER_API_KEY)' }
     }
-    const proof = openrouterLiveProofState()
+    const proof = compatLaneLiveProofState('openrouter')
     const source =
       key.source === 'oauth' ? 'OAuth-minted key' : key.source === 'env' ? 'OPENROUTER_API_KEY' : 'stored key'
     return proof
