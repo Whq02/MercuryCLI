@@ -37,4 +37,9 @@ assert.equal(run('one\ntwo', 0, 'd1gj').text, 'two', 'd1gj must delete one displ
 assert.equal(run('one\ntwo\nthree', 0, 'd2gj').text, 'three', 'd2gj must delete two display lines; check the gj motion in src/screen/composer/vim/motions.ts and the count check in src/screen/composer/vim/operators.ts')
 assert.equal(run('one\ntwo', 0, 'd9j').text, '', 'd9j on logical lines must clamp to the last line and delete all; do not apply the display-line count guard in src/screen/composer/vim/operators.ts to j')
 assert.equal(run('one\ntwo', 0, '9gj').offset, 4, 'a plain 9gj must clamp to the last display line; check the gj motion in src/screen/composer/vim/motions.ts and the plain-motion path in src/screen/composer/vim/transitions.ts')
+const tabbed = 'ab\tcd efgh\tij\nkl\tm'
+const TAB_ROWS = 'MeasuredText.lines in src/screen/composer/vim/textCursor.ts must cut each display row out of the text itself, because the wrapper hands a tab back as spaces'
+assert.equal(run(tabbed, 0, 'gj', 7).offset, 6, 'gj must reach the second display row of a text that holds tabs; ' + TAB_ROWS)
+assert.equal(run(tabbed, 0, '2gj', 7).offset, 14, '2gj must reach the row after the line break of a text that holds tabs; ' + TAB_ROWS)
+assert.equal(run(tabbed, 14, 'gk', 7).offset, 6, 'gk must come back to the second display row of a text that holds tabs; ' + TAB_ROWS)
 console.log('PASS tui-05 display-line operators require the full count; plain motions and logical-line clamps are unchanged')

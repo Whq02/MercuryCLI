@@ -52,6 +52,8 @@ class WrappedLine {
 
 type WordBoundary = { start: number; end: number; isWordLike: boolean }
 
+const TAB_STAND_IN = '\v'
+
 
 export class MeasuredText {
   readonly text: string
@@ -72,7 +74,8 @@ export class MeasuredText {
 
   private lines(): WrappedLine[] {
     if (this.wrappedLines) return this.wrappedLines
-    const wrapped = wrapAnsi(this.text, Math.max(1, this.columns), {
+    const source = this.text.replaceAll('\t', TAB_STAND_IN)
+    const wrapped = wrapAnsi(source, Math.max(1, this.columns), {
       hard: true,
       trim: false,
     }).split('\n')
@@ -82,7 +85,7 @@ export class MeasuredText {
       const lineText = wrapped[i]!
       let start: number
       if (lineText.length > 0) {
-        const idx = this.text.indexOf(lineText, pos)
+        const idx = source.indexOf(lineText, pos)
         if (idx === -1) {
           throw new Error(
             `MeasuredText: wrapped line ${i} not found in source text`,
@@ -96,7 +99,7 @@ export class MeasuredText {
       const ends = this.text[end] === '\n'
       out.push(
         new WrappedLine(
-          lineText,
+          this.text.slice(start, end),
           start,
           i === 0 ? true : this.text[start - 1] === '\n',
           ends,
