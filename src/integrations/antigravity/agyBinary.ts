@@ -32,9 +32,10 @@ export function agyLookupCandidates(world: AgyLookupWorld): string[] {
 }
 
 export function agyCandidates(): string[] {
-  const named = flagEnv('MERCURY_AGY_PATH')
-  if (named !== undefined && named !== '') return named === 'none' ? [] : [named]
-  if (isProofShapeRun()) return []
+  if (isProofShapeRun()) {
+    const named = flagEnv('MERCURY_AGY_PATH')
+    return named === undefined || named === '' || named === 'none' ? [] : [named]
+  }
   return agyLookupCandidates({ platform: process.platform, path: hostEnv().PATH ?? '', home: homedir(), localAppData: hostEnv().LOCALAPPDATA })
 }
 
