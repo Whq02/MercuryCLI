@@ -20,7 +20,7 @@ import { durableAtomicPublish, DurablePublishError } from '../../platform/substr
 import { AtomicWriteRefusal } from '../../platform/files/file.js'
 import { isSettingSourceAllowedAtLaunch } from '../../platform/settings/settingSources.js'
 import { isRestrictedToExtensionsOnly } from '../../platform/settings/extensionOnlyPolicy.js'
-import { getInitialSettings, getSettingsForSource } from '../../platform/settings/settings.js'
+import { getEnabledSettingsForSource, getInitialSettings, getSettingsForSource } from '../../platform/settings/settings.js'
 import { settingsFaultLine } from '../../platform/settings/validation.js'
 import { getExtensionMcpServers } from '../extensions/load/servers.js'
 import { parseServerRuntimeName } from '../extensions/manifest.js'
@@ -32,6 +32,7 @@ import {
   type McpUnexpandedStrings,
   type ScopedMcpServerConfig,
 } from '../mcp-shapes/mcpServerRecords.js'
+import { normalizeNameForMCP } from '../mcp-shapes/normalization.js'
 import { getProjectMcpServerStatus, mcpVariableCarriesCode } from './utils.js'
 import { PROJECT_MCP_FILE, getEnterpriseMcpFilePath, projectMcpFilePath } from './configPaths.js'
 import { expandEnvVarsInString } from './envExpansion.js'
@@ -424,8 +425,13 @@ export function mcpServerSkippedForTrustLine(name: string, config: ScopedMcpServ
 
 export function mcpServerSkippedForApprovalLine(name: string, config: ScopedMcpServerConfig): string | null {
   if (config.scope !== 'project') return null
-  if (getProjectMcpServerStatus(name, config) === 'approved') return null
-  return `MCP server ${name} (project) skipped: not approved · open Mercury in this folder to approve it`
+  const status = getProjectMcpServerStatus(name, config)
+  if (status === 'approved') return null
+  if (status === 'pending') return `MCP server ${name} (project) skipped: not approved · open Mercury in this folder to approve it`
+  const declinedHere = (getEnabledSettingsForSource('localSettings')?.kit?.projectOff ?? []).some(entry => normalizeNameForMCP(entry) === normalizeNameForMCP(name))
+  return declinedHere
+    ? `MCP server ${name} (project) skipped: declined · run mercury mcp trust-reset (it resets every choice for this folder's servers), then open Mercury in this folder to approve it`
+    : `MCP server ${name} (project) skipped: declined in your user settings · remove it from kit.projectOff there, then open Mercury in this folder to approve it`
 }
 
 export function mcpServersSkippedForApprovalLines(): Array<{ name: string; line: string }> {
