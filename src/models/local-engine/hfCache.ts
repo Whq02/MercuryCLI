@@ -6,8 +6,9 @@ import { hostEnv } from '../../platform/environment/hostEnv.js'
 
 export function hfCacheRoot(env: NodeJS.ProcessEnv = hostEnv(), home: string = homedir()): string {
   if (env.HF_HUB_CACHE) return env.HF_HUB_CACHE
+  if (env.HUGGINGFACE_HUB_CACHE) return env.HUGGINGFACE_HUB_CACHE
   if (env.HF_HOME) return join(env.HF_HOME, 'hub')
-  return join(home, '.cache', 'huggingface', 'hub')
+  return join(env.XDG_CACHE_HOME || join(home, '.cache'), 'huggingface', 'hub')
 }
 
 export function cacheDirOfRepo(repo: string): string {
