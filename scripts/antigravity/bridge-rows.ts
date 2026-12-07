@@ -1,4 +1,4 @@
-import { request } from 'node:http'
+import { request, Server as HttpServer } from 'node:http'
 import { jest } from 'bun:test'
 import { z } from 'zod/v4'
 import { installStandIn, metaOf, readStandInLog, type Road } from './standIn.ts'
@@ -142,7 +142,12 @@ export async function bridgeRows(road: Road): Promise<void> {
   const closing = new Promise<void>(resolve => { reached = resolve })
   const lastCall = post(call('hold'))
   await closing
-  await bridge.close()
+  const stopListening = jest.spyOn(HttpServer.prototype, 'close')
+  const draining = bridge.close()
+  const stoppedBeforeDrain = stopListening.mock.calls.length === 1
+  await draining
+  stopListening.mockRestore()
+  t.check('the listener is closed before waiting for the in-flight reply to drain', stoppedBeforeDrain, 'close the listener first in src/integrations/mcp/agyBridge.ts')
   const closed = await lastCall
   t.check('closing the bridge answers the call in flight', rpcOf(closed.body).result?.isError === true && /session closed/.test(textOf(closed.body)), `${closed.body} — close must stop every call in flight before the listener closes`)
   t.check('a closed bridge takes no connection', await post(initialize).then(() => false, () => true), 'close must close the listener')

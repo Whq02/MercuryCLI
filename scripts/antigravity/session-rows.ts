@@ -5,7 +5,7 @@ import { installStandIn, metaOf, readStandInLog, sentBy, type Road, type StandIn
 type Row = Record<string, unknown> & { type?: string; status?: string; error?: { message?: string } }
 type Asked = { tool: string; input: Record<string, unknown>; forced: { behavior?: string } | undefined }
 type Decision = { behavior: 'allow'; updatedInput: Record<string, unknown> } | { behavior: 'deny'; message: string; decisionReason: { type: 'other'; reason: string } }
-type TurnOptions = { model?: string; effort?: string; deny?: string[]; answer?: (asked: Asked) => Promise<Decision>; interruptOnAsk?: boolean }
+type TurnOptions = { model?: string; effort?: string; deny?: string[]; answer?: (asked: Asked) => Promise<Decision>; interruptOnAsk?: boolean; interruptOnSignIn?: boolean }
 
 export async function sessionRows(road: Road): Promise<void> {
   const { t, binDir, workspace, node, nextLog } = road
@@ -63,7 +63,10 @@ export async function sessionRows(road: Road): Promise<void> {
       userSpecifiedModel: options.model ?? 'agy',
     })
     const rows: Row[] = []
-    for await (const row of conversation.turn(prompt)) rows.push(row as Row)
+    for await (const row of conversation.turn(prompt)) {
+      rows.push(row as Row)
+      if (options.interruptOnSignIn && row.type === 'notice' && String(row.text).includes("opening Google's sign-in")) conversation.interrupt()
+    }
     carried = [...conversation.getMessages()]
     await flushSessionStorage()
     return { rows, asked, outcome: rows.find(row => row.type === 'outcome') }
@@ -154,6 +157,15 @@ export async function sessionRows(road: Road): Promise<void> {
   t.check('Usage Limit Reached with refusal fails the turn once, with no retry', refusal.outcome?.status === 'failed' && /Usage Limit Reached/.test(String(refusal.outcome?.error?.message)) && count('session/prompt') === 1, `${json(refusal.outcome)} — classifyAgyText reads the refusal as quota`)
 
   t.section('sign-in: authenticate only on the user\'s prompt, oauth-personal only; signed out mid-session points to Logins')
+  const bridgeStopped = async (): Promise<boolean> => {
+    const params = sentBy(entries(), 'session/new')[0]?.msg?.params as { mcpServers?: Array<{ url?: string }> } | undefined
+    const address = params?.mcpServers?.[0]?.url
+    if (!address) return false
+    return fetch(address, { signal: AbortSignal.timeout(2_000) }).then(() => false, () => true)
+  }
+  fresh('sign-in,turn')
+  const cancelledSetup = await turn('do not send after Esc', { interruptOnSignIn: true })
+  t.check('Esc at the sign-in notice closes the pending link before authentication or prompt', cancelledSetup.outcome?.status === 'interrupted' && count('authenticate') === 0 && count('session/prompt') === 0 && await bridgeStopped(), `${json({ outcome: cancelledSetup.outcome, auths: count('authenticate'), prompts: count('session/prompt') })} — cancellation covers setup and closes the session bridge`)
   fresh('sign-in,turn')
   const signIn = await turn('hello after sign-in')
   const auths = sentBy(entries(), 'authenticate').map(entry => entry.msg?.params as { methodId?: string })
