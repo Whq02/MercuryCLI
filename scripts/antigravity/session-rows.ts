@@ -22,6 +22,7 @@ export async function sessionRows(road: Road): Promise<void> {
   const { flushSessionStorage } = await import('../../src/sessions/transcripts/sessionStorage.ts')
   const { agySuspension } = await import('../../src/integrations/antigravity/agyFailures.ts')
   const { readAgyOffer } = await import('../../src/models/catalogue/agyModel.ts')
+  const { getModelOptions } = await import('../../src/models/catalogue/modelOptions.ts')
   const { resolveHeadlessModel } = await import('../../src/daemon/runner/model.ts')
   const { subprocessEnv } = await import('../../src/platform/processes/subprocessEnv.ts')
   type Message = Parameters<typeof flushSessionStorage> extends never ? never : ReturnType<InstanceType<typeof Conversation>['getMessages']>[number]
@@ -170,6 +171,8 @@ export async function sessionRows(road: Road): Promise<void> {
   const configAt = entries().findIndex(entry => entry.dir === 'in' && entry.msg?.method === 'session/set_config_option')
   t.check('agy/<value> and the effort reach agy before the prompt', chosen.outcome?.status === 'completed' && configs.some(params => params.configId === 'model' && params.value === 'gemini-standin-flash') && configs.some(params => params.configId === 'thought_level' && params.value === 'high') && configAt >= 0 && configAt < promptAt, `${json(configs)} — agyTurnBody sets model and thought_level from the session's model and effort`)
   t.check('the models agy offered are kept for the picker', json(readAgyOffer()?.models.map(model => model.value)) === json(['gemini-standin-pro', 'gemini-standin-flash']), `${json(readAgyOffer())} — openSession writes the offer (writeAgyOffer in src/models/catalogue/agyModel.ts)`)
+  const listed = getModelOptions().filter(option => option.group === "Google's agy").map(option => `${option.value} = ${option.label}`)
+  t.check('the model picker lists Google\'s agy and each model agy offered', json(listed) === json(["agy = Google's agy", "agy/gemini-standin-pro = Google's agy · Gemini Stand-in Pro", "agy/gemini-standin-flash = Google's agy · Gemini Stand-in Flash"]), `${json(listed)} — getModelOptions in src/models/catalogue/modelOptions.ts takes getAgyModelOptions (src/models/catalogue/agyModel.ts)`)
   t.check('the runner takes an agy model where it refuses unknown ids', (await resolveHeadlessModel('agy/gemini-standin-flash')) === 'agy/gemini-standin-flash' && (await resolveHeadlessModel('agy')) === 'agy', 'resolveHeadlessModel in src/daemon/runner/model.ts passes isAgyModel before the provider gate')
 
   t.section('resume: a saved agy session reopens by its id, without a new session')
