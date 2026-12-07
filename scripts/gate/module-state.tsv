@@ -719,6 +719,7 @@ src/engine/compaction/foldStatus.ts	FOLD_STAGE_ORDER	process	module	Load-time li
 src/engine/compaction/foldStatus.ts	FOLD_STAGE_WORDS	process	module	Load-time table with no local writer
 src/engine/compaction/foldStatus.ts	FOLD_WIRE_KEYS	process	module	Load-time table with no local writer
 src/engine/compaction/foldStatus.ts	STAGE_WORDS	process	module	Load-time lookup with no local writer
+src/engine/compaction/foldTransaction.ts	STAGED_SETS	process	module	load-time data; no local writer
 src/engine/compaction/foldWarningSuppression.ts	clearFoldWarningSuppression	reset-export
 src/engine/compaction/foldWarningSuppression.ts	foldWarningStore	process	module	Load-time table with no local writer
 src/engine/compaction/foldWarningSuppression.ts	listeners	process	module	foreground TUI compact-warning subscriber Set
