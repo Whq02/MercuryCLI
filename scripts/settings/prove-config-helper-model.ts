@@ -155,7 +155,8 @@ section('§2 the setting: off by default; on, the helper\'s own process answers 
   check('2B: the call carries the helper\'s own road: thinking adaptive and the floor of the helper\'s ladder, not the seat\'s', utility.utilityCallFor('claude-opus-5-5').thinkingConfig.type === 'adaptive', JSON.stringify(utility.utilityCallFor('claude-opus-5-5')))
   check('2B: a hook that names the 4B gets the 4B at its own floor, never the slot, on a local seat', utility.utilityCallFor('local/qwen3.5-4b', { named: true }).model === 'local/qwen3.5-4b')
   process.env.MERCURY_MODEL = 'claude-opus-5-5'
-  check('2B: on an Anthropic seat the default selection is the slot and a named model is itself', utility.utilityCallFor().model === 'local/qwen3.5-2b' && utility.utilityCallFor('local/qwen3.5-4b', { named: true }).model === 'local/qwen3.5-4b' && utility.utilityCallFor('claude-opus-5-5', { named: true }).model === 'claude-opus-5-5')
+  const hostedLabel = utility.labelCallFor()
+  check('2B: on an Anthropic seat the default selection is the slot and a named model is itself', utility.utilityCallFor().model === 'local/qwen3.5-2b' && hostedLabel.model === 'local/qwen3.5-2b' && hostedLabel.thinkingConfig.type === 'disabled' && hostedLabel.maxOutputTokensOverride === 1024 && utility.utilityCallFor('local/qwen3.5-4b', { named: true }).model === 'local/qwen3.5-4b' && utility.utilityCallFor('claude-opus-5-5', { named: true }).model === 'claude-opus-5-5', JSON.stringify(hostedLabel))
   process.env.MERCURY_MODEL = 'local/qwen3.5-4b'
   check('2B: on a local seat the default selection is the slot and a named local model is itself', utility.utilityCallFor().model === 'local/qwen3.5-2b' && utility.utilityCallFor('local/qwen3.5-4b', { named: true }).model === 'local/qwen3.5-4b' && utility.utilityCallFor('local/qwen3.5-2b', { named: true }).model === 'local/qwen3.5-2b')
   delete process.env.MERCURY_MODEL

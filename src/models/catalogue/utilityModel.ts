@@ -56,9 +56,12 @@ const LOCAL_LABEL_MAX_TOKENS = 1024
 
 export function labelCallFor(): UtilityCall & { maxOutputTokensOverride?: number } {
   const seat = getEngineModel()
+  if (isAgyModel(seat)) return utilityCallFor(seat, { named: true })
+  const helper = servingLocalHelper()
+  if (helper !== undefined) return { ...utilityCallFor(helper, { named: true }), thinkingConfig: { type: 'disabled' }, maxOutputTokensOverride: LOCAL_LABEL_MAX_TOKENS }
   const route = declaredRouteOf(seat)
-  if (route === 'local') return { ...utilityCallFor(seat), thinkingConfig: { type: 'disabled' }, maxOutputTokensOverride: LOCAL_LABEL_MAX_TOKENS }
-  if (route === null || isAgyModel(seat)) return utilityCallFor(seat, { named: true })
+  if (route === 'local') return { ...utilityCallFor(seat, { named: true }), thinkingConfig: { type: 'disabled' }, maxOutputTokensOverride: LOCAL_LABEL_MAX_TOKENS }
+  if (route === null) return utilityCallFor(seat, { named: true })
   const { labelModelOnRoute } = require('./providerFrontier.js') as typeof import('./providerFrontier.js')
   return utilityCallFor(labelModelOnRoute(seat, route), { named: true })
 }

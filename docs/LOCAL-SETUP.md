@@ -156,13 +156,15 @@ addresses you typed. Discovery shows a model only while its server answers.
 ## Mercury's engine in `/model`
 
 Mercury has a local engine of its own: a `llama.cpp` server (`llama-server`,
-build `b11829` or newer) that it starts on this machine's CPU and serves on
-`127.0.0.1` only. Its models are rows of **LOCAL MODELS** in `/model`, three
-pinned GGUF checkpoints kept in the Hugging Face cache
-(`~/.cache/huggingface/hub`, `$HF_HUB_CACHE` or `$HF_HOME/hub`):
+build `b11829` or newer) that it starts on this machine (Metal, CUDA, Vulkan, or
+CPU) and serves on `127.0.0.1` only. Its models are rows of **LOCAL MODELS** in
+`/model`, four pinned GGUF checkpoints kept in the Hugging Face cache
+(`$HF_HUB_CACHE`, `$HUGGINGFACE_HUB_CACHE`, `$HF_HOME/hub`,
+`$XDG_CACHE_HOME/huggingface/hub`, or `~/.cache/huggingface/hub`):
 
 - **`Qwen3.5 4B`**: `unsloth/Qwen3.5-4B-GGUF` · `Qwen3.5-4B-Q4_K_M.gguf` (`2.7 GB`).
 - **`Qwen3.5 2B`**: `unsloth/Qwen3.5-2B-GGUF` · `Qwen3.5-2B-Q4_K_M.gguf` (`1.3 GB`). It also backs the `2B (Mercury's engine)` helper model.
+- **`Qwen3.8 27B`**: `unsloth/Qwen3.8-27B-GGUF` · `Qwen3.8-27B-UD-Q4_K_M.gguf` (`16.6 GB`).
 - **`Nemotron Lightning`**: `unsloth/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF` · `NVIDIA-Nemotron-3.5-Lightning-30B-A3B-UD-Q4_K_M.gguf` (`25.3 GB`); Mercury has not qualified it on its engine, and its row is listed once the file is in the cache.
 
 A row shows its state (`↓ 2.7 GB`, `on disk`, `pulling 41%`, `starting`,
