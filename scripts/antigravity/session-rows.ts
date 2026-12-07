@@ -185,4 +185,31 @@ export async function sessionRows(road: Road): Promise<void> {
   const resumed = await turn('and now')
   const reopenedWith = [...sentBy(entries(), 'session/resume'), ...sentBy(entries(), 'session/load')].map(entry => (entry.msg?.params as { sessionId?: string }).sessionId)
   t.check('the next runner reopens the saved agy session by its id, and opens no new one', firstId !== '' && json(reopenedWith) === json([firstId]) && count('session/new') === 0 && resumed.outcome?.status === 'completed', `${json({ firstId, reopenedWith, sessions: count('session/new'), outcome: resumed.outcome })} — savedAgySessionOf reads the agy session id kept on the reply (requestId); openSession resumes it`)
+
+  t.section('a call that names an agy model asks no provider: agy is the session\'s agent, never a model Mercury asks')
+  const { callWithModel } = await import('../../src/models/roads/anthropic/streamCore.ts')
+  const { asSystemPrompt } = await import('../../src/engine/system-prompt/systemPromptType.ts')
+  const { createServer } = await import('node:http')
+  const { FIXTURE_API_KEY } = await import('../lib/firstRunSeed.ts')
+  const reached: string[] = []
+  const recorder = createServer((req, res) => {
+    reached.push(`${req.method} ${req.url}`)
+    req.resume()
+    res.writeHead(404, { 'content-type': 'application/json' })
+    res.end('{}')
+  })
+  await new Promise<void>(resolve => recorder.listen(0, '127.0.0.1', () => resolve()))
+  const keptEnv = { key: process.env.ANTHROPIC_API_KEY, base: process.env.ANTHROPIC_BASE_URL }
+  process.env.ANTHROPIC_API_KEY = FIXTURE_API_KEY
+  process.env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${(recorder.address() as { port: number }).port}`
+  const tripsBefore = road.trips.length
+  for (const model of ['agy', 'agy/gemini-standin-flash']) {
+    const reply = await callWithModel({ systemPrompt: asSystemPrompt([]), userPrompt: PROMPT, signal: new AbortController().signal, options: { model, querySource: 'session_title', isNonInteractiveSession: true, agents: [], mcpTools: [], hasAppendSystemPrompt: false } as never })
+    t.check(`a side call naming ${model} is refused before any request, and nothing reaches a provider`, reply.isApiErrorMessage === true && reached.length === 0 && road.trips.length === tripsBefore, `${json({ reached, trips: road.trips.slice(tripsBefore), reply: reply.message.content })} — dispatchRoute in src/models/roads/callModelRouter.ts must refuse an agy id before it is taken for an unrecognised Anthropic id`)
+  }
+  recorder.close()
+  if (keptEnv.key === undefined) delete process.env.ANTHROPIC_API_KEY
+  else process.env.ANTHROPIC_API_KEY = keptEnv.key
+  if (keptEnv.base === undefined) delete process.env.ANTHROPIC_BASE_URL
+  else process.env.ANTHROPIC_BASE_URL = keptEnv.base
 }

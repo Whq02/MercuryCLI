@@ -60,9 +60,9 @@ export function useAgyRowFacts(options: { readOnMount: boolean }): AgyRowFacts |
 
 export function agyConnectRow(facts: AgyRowFacts | null): { label: string; value: typeof AGY_ROW_VALUE } {
   if (facts === null) return { label: AGY_LOOKING_ROW, value: AGY_ROW_VALUE }
-  if (facts.suspension !== null) return { label: "Google's agy — Google has disabled Antigravity on this account · ↵ shows agy's message", value: AGY_ROW_VALUE }
+  if (facts.suspension !== null) return { label: "Google's agy — disabled by Google · ↵ shows agy's message", value: AGY_ROW_VALUE }
   if (facts.found === null) return { label: "Google's agy — not found · ↵ shows Google's install command", value: AGY_ROW_VALUE }
-  return { label: `Google's agy ${facts.found.version} — Gemini on your plan, run by Google's own CLI · ↵ starts a session with it`, value: AGY_ROW_VALUE }
+  return { label: `Google's agy ${facts.found.version} · ↵ starts a session with it`, value: AGY_ROW_VALUE }
 }
 
 export function agyRowAction(facts: AgyRowFacts | null): AgyRowAction {

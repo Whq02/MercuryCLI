@@ -15,12 +15,14 @@ export async function loginsRowRows(road: Road): Promise<void> {
   t.section('the Logins row for Google\'s agy: found, not found, disabled, and the help line')
   const shim = installStandIn(binDir, '1.5.25', node)
   const found = await refreshAgyRowFacts()
-  t.check('with agy on PATH the row reads its version and ↵ starts a session', agyConnectRow(found).label === "Google's agy 1.5.25 — Gemini on your plan, run by Google's own CLI · ↵ starts a session with it" && agyRowAction(found).kind === 'session', `${json({ row: agyConnectRow(found), action: agyRowAction(found) })} — agyConnectRow and agyRowAction in ${where}`)
+  t.check('with agy on PATH the row reads its version and ↵ starts a session', agyConnectRow(found).label === "Google's agy 1.5.25 · ↵ starts a session with it" && agyRowAction(found).kind === 'session', `${json({ row: agyConnectRow(found), action: agyRowAction(found) })} — agyConnectRow and agyRowAction in ${where}`)
+  const widest = [agyConnectRow(found).label, agyConnectRow(null).label, "Google's agy — not found · ↵ shows Google's install command", "Google's agy — disabled by Google · ↵ shows agy's message"]
+  t.check('every state of the row fits the 59 columns the Logins box gives a row', widest.every(label => label.length <= 59), `${json(widest.map(label => label.length))} — the row's words in ${where} must stay whole in the boot face's 64-column box`)
   t.check('the help line says who runs what', AGY_HELP_LINE === "Mercury starts the agy you installed and shows its work. agy signs you in and keeps the sign-in; its agent, tools and quota are Google's.", AGY_HELP_LINE)
 
   spawnSync(shim, ['update'], { stdio: 'ignore' })
   const updated = await refreshAgyRowFacts()
-  t.check('after agy updates itself the row reads the new version', agyConnectRow(updated).label.startsWith("Google's agy 1.5.26 — "), `${agyConnectRow(updated).label} — refreshAgyRowFacts reads agy --version afresh each time`)
+  t.check('after agy updates itself the row reads the new version', agyConnectRow(updated).label === "Google's agy 1.5.26 · ↵ starts a session with it", `${agyConnectRow(updated).label} — refreshAgyRowFacts reads agy --version afresh each time`)
 
   rmSync(shim, { force: true })
   const tripsBefore = road.trips.length
@@ -38,7 +40,7 @@ export async function loginsRowRows(road: Road): Promise<void> {
     return React.createElement(Text, null, agyConnectRow(useAgyRowFacts({ readOnMount: true })).label)
   }
   const view = await mountOffscreen(React.createElement(RowHost), 140, 4)
-  const repainted = await waitFor(() => view.screen().includes("Google's agy 1.5.26 — "), 5_000)
+  const repainted = await waitFor(() => view.screen().includes("Google's agy 1.5.26 · "), 5_000)
   view.unmount()
   t.check('the row repaints with the version read on mount, with no key pressed', repainted, `${view.screen()} — useAgyRowFacts in ${where} re-reads agy on mount and tells its subscribers when the read lands`)
 
@@ -61,7 +63,7 @@ export async function loginsRowRows(road: Road): Promise<void> {
   t.check('computing the row and the picker a hundred times starts no process: the next settled read is the only run, and it reads the binary as it is now', runs() === 1 && versionRead() === '1.5.27', `${json({ runs: runs(), version: versionRead() })} — a read started by agyRowFacts, agyConnectRow or getAgyModelOptions (${where}, src/models/catalogue/agyModel.ts) would be shared by this read and show 1.5.26, or be counted twice`)
   bump()
   const mounted = await mountOffscreen(React.createElement(RowHost), 140, 4)
-  const settledOnMount = await waitFor(() => mounted.screen().includes("Google's agy 1.5.28 — "), 5_000)
+  const settledOnMount = await waitFor(() => mounted.screen().includes("Google's agy 1.5.28 · "), 5_000)
   mounted.unmount()
   t.check('the card\'s mount reads agy once, and the row shows that settled read', settledOnMount && runs() === 2, `${json({ settledOnMount, runs: runs() })} — useAgyRowFacts({ readOnMount: true }) reads on mount`)
   bump()
@@ -78,6 +80,6 @@ export async function loginsRowRows(road: Road): Promise<void> {
   noteAgyFailure({ kind: 'suspended', text: words })
   const disabled = await refreshAgyRowFacts()
   const disabledAction = agyRowAction(disabled)
-  t.check('after a suspension the row shows the disabled state and ↵ shows agy\'s message', agyConnectRow(disabled).label === "Google's agy — Google has disabled Antigravity on this account · ↵ shows agy's message" && disabledAction.kind === 'lines' && json(disabledAction.lines) === json([words]), `${json({ row: agyConnectRow(disabled), action: disabledAction })} — the row reads agySuspension() from the record every process shares`)
+  t.check('after a suspension the row shows the disabled state and ↵ shows agy\'s message', agyConnectRow(disabled).label === "Google's agy — disabled by Google · ↵ shows agy's message" && disabledAction.kind === 'lines' && json(disabledAction.lines) === json([words]), `${json({ row: agyConnectRow(disabled), action: disabledAction })} — the row reads agySuspension() from the record every process shares`)
   liftAgySuspension()
 }
