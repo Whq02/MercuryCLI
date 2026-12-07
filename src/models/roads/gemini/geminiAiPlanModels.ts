@@ -11,7 +11,6 @@ export const GEMINI_AI_PLAN_MODELS: readonly GeminiAiPlanModel[] = [
   { id: 'gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash-Lite', levels: ['minimal', 'low', 'medium', 'high'] },
 ]
 
-const GEMINI_AI_PLAN_DEFAULT_MODEL = 'gemini-4-neon'
 export const GEMINI_AI_PLAN_CONTEXT_TOKENS = 1_048_576
 export const GEMINI_AI_PLAN_OUTPUT_TOKENS = 65_536
 
