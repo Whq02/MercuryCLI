@@ -1,12 +1,16 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
 import { LineReader, type Frame } from '../lib/rows.ts'
 import { agyExemptGeneration } from '../../src/platform/environment/agyRunGeneration.ts'
 import { agySuspension, liftAgySuspension, noteAgyFailure } from '../../src/integrations/antigravity/agyFailures.ts'
 import { buildConcourseWorkerSpec } from '../../src/daemon/concourse-workers/spec.ts'
-import { buildRunnerInvocation } from '../../src/daemon/runner-link/headlessRun.ts'
+import { reactivateConcourseSession } from '../../src/daemon/concourse-workers/reactivate.ts'
+import { concourseTranscriptPath } from '../../src/daemon/concourse-workers/revive.ts'
+import { updateConcourseWorkers } from '../../src/daemon/concourse-workers/store.ts'
+import type { ConcourseWorkerRecordV1 } from '../../src/daemon/concourse-workers/record.ts'
+import { buildRunnerInvocation, type RunnerChildSpec } from '../../src/daemon/runner-link/headlessRun.ts'
 import { sentBy, readStandInLog, type Road } from './standIn.ts'
 
 export async function suspensionRows(road: Road, dist: string, env: NodeJS.ProcessEnv, cwd: string): Promise<void> {
@@ -29,6 +33,52 @@ export async function suspensionRows(road: Road, dist: string, env: NodeJS.Proce
   })
   road.t.check('the same daemon gives an old owner and a fresh owner different suspension views in their own runner children',
     views[0] === JSON.stringify(racing[0]) && views[1] === 'null', JSON.stringify(views))
+  {
+    const daemonDir = join(road.scratch, 'cold-resume-daemon')
+    mkdirSync(daemonDir, { recursive: true })
+    const coldSessionId = randomUUID()
+    const rec: ConcourseWorkerRecordV1 = {
+      schema: 1,
+      runnerId: 'cold-agy',
+      sessionId: coldSessionId,
+      workspaceId: cwd,
+      modelKey: 'agy',
+      effort: 'high',
+      isolation: 'shared',
+      spawnedAt: Date.now() - 10_000,
+      lastLiveAt: Date.now() - 10_000,
+      parkedAt: Date.now() - 5_000,
+      parkedBy: 'operator:1',
+    }
+    updateConcourseWorkers(workers => { workers[rec.runnerId] = rec }, daemonDir)
+    const transcript = concourseTranscriptPath(rec)
+    mkdirSync(dirname(transcript), { recursive: true })
+    writeFileSync(transcript, '')
+    let spawnedSpec: RunnerChildSpec | undefined
+    const requesterGeneration = `requester-${randomUUID()}`
+    const revived = await reactivateConcourseSession(
+      rec,
+      { agyGeneration: requesterGeneration, modelKey: 'agy', effort: 'high', by: 'operator:2' },
+      [],
+      {
+        dir: daemonDir,
+        roster: () => ({
+          list: () => [],
+          has: () => ({ present: false }),
+          kill: () => false,
+          registerLongLived: (_short, spec) => {
+            spawnedSpec = spec
+            return { ok: true, pid: 999_999 }
+          },
+        }),
+      },
+    )
+    road.t.check(
+      'cold-resuming a parked session through an older daemon spawns the worker with the requester’s agyGeneration',
+      revived.ok && spawnedSpec?.agyGeneration === requesterGeneration && spawnedSpec.agyGeneration !== agyExemptGeneration(),
+      JSON.stringify({ revived, spawned: spawnedSpec?.agyGeneration, daemon: agyExemptGeneration() }),
+    )
+  }
   const owners = new Set<() => Promise<void>>()
   const boot = (id: string, log: string, scenario = 'turn', resume = false, inherited: NodeJS.ProcessEnv = {}) => {
     const c = spawn(road.node, [dist, 'run', '--format', 'rows', '--input', 'rows', '--model', 'agy', resume ? '--resume' : '--session-id', id], {

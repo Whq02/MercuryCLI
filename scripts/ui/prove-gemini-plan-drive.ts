@@ -259,17 +259,18 @@ try {
   writeFileSync(join(CWD, 'hello.txt'), 'hello\n')
   const AGY_ROW = "Google's agy 1.5.25 · ↵ starts a session with it"
   const PROMPT = 'Add agy to hello.txt'
-  const worlds = [['picker', 120, 40, true], ['logins', 80, 24, false], ['logins', 100, 26, false], ['logins', 120, 40, true]] as const
-  for (const [door, cols, rows, paned] of worlds) {
-    const id = `agy-${door}-${cols}x${rows}`
+  const worlds = [['picker', 120, 40, true, true], ['logins', 80, 24, false, true], ['logins', 100, 26, false, true], ['logins', 120, 40, true, true], ['logins', 100, 26, false, false], ['saved', 100, 26, false, false], ['saved', 100, 26, false, true]] as const
+  for (const [door, cols, rows, paned, keyed] of worlds) {
+    const id = `agy-${door}-${keyed ? '' : 'keyless-'}${cols}x${rows}`
     const home = join(ROOT, id)
     const agyLog = join(ROOT, `${id}.agy.jsonl`)
     const tripLog = join(ROOT, `${id}.trips.jsonl`)
     writeFileSync(tripLog, '')
     seedFirstRun(home, [CWD])
-    writeFileSync(join(home, 'settings.json'), JSON.stringify({ view: { reducedMotion: true }, activity: { tips: { enabled: false } } }))
+    writeFileSync(join(home, 'settings.json'), JSON.stringify({ view: { reducedMotion: true }, activity: { tips: { enabled: false } }, ...(door === 'saved' ? { engine: { model: 'agy' } } : {}) }))
     const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${agyBin}:${process.env.PATH ?? ''}`, MERCURY_AGY_PATH: join(agyBin, 'agy'), HOME: agyHome, NODE_OPTIONS: `--require=${JSON.stringify(preload)}`, AGY_DRIVE_TRIPLOG: tripLog, STANDIN_AGY_LOG: agyLog, STANDIN_AGY_SCENARIO: 'turn', MERCURY_DISABLE_NONESSENTIAL_TRAFFIC: '1', ANTHROPIC_API_KEY: FIXTURE_API_KEY, ANTHROPIC_BASE_URL: `http://127.0.0.1:${(anthropic.address() as { port: number }).port}`, MERCURY_CONFIG_DIR: home, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_DAEMON_DIR: join(home, 'daemon'), MERCURY_HOME: join(home, 'home'), MERCURY_HEALTH_STATE_DIR: join(home, 'health'), MERCURY_BOOT_PREFLIGHT: '0', MERCURY_LOCAL_PROBE_TARGETS: 'none', MERCURY_LIVE_GLYPHS: '0', MERCURY_LIVE_CLOCK: '0', MERCURY_CRITTER_GAZE: '0', MERCURY_CRITTER_IDLE: '0', MERCURY_CRITTER_SLEEP: '0', TERM_PROGRAM: 'vscode' }
     for (const k of ['ANTHROPIC_AUTH_TOKEN', 'OPENAI_API_KEY', 'GOOGLE_API_KEY', 'GEMINI_API_KEY', 'MERCURY_OAUTH_TOKEN', 'MERCURY_MODEL', 'NODE_ENV']) delete env[k]
+    if (!keyed) for (const k of ['ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL', 'ZAI_API_KEY', 'OPENROUTER_API_KEY', 'MOONSHOT_API_KEY', 'KIMI_API_KEY', 'DEEPSEEK_API_KEY', 'HF_TOKEN']) delete env[k]
     const opening: Send[] = door === 'picker'
       ? [
           { requireAwait: true, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, awaitSettleTicks: 3, data: 'm' },
@@ -277,14 +278,16 @@ try {
           gate("Google's agy", '\r', 'picked'),
           { requireAwait: true, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, awaitSettleTicks: 6, data: '\r' },
         ]
-      : [
-          { requireAwait: true, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, awaitSettleTicks: 3, data: click, targetText: 'Logins/Keys' },
-          { afterPrevTicks: 4, data: '\r' },
-          { ...gate('Google Gemini', click), targetText: 'Google Gemini' },
-          { afterPrevTicks: 4, data: '\r' },
-          gate(AGY_ROW, `${ESC}[B${ESC}[B${ESC}[B`, 'card'),
-          gate(`❯ ${AGY_ROW}`, '\r', 'help'),
-        ]
+      : door === 'saved'
+        ? [{ requireAwait: true, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, awaitSettleTicks: 3, data: '\r' }]
+        : [
+            { requireAwait: true, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, awaitSettleTicks: 3, data: click, targetText: 'Logins/Keys' },
+            { afterPrevTicks: 4, data: '\r' },
+            { ...gate('Google Gemini', click), targetText: 'Google Gemini' },
+            { afterPrevTicks: 4, data: '\r' },
+            gate(AGY_ROW, `${ESC}[B${ESC}[B${ESC}[B`, 'card'),
+            gate(`❯ ${AGY_ROW}`, '\r', 'help'),
+          ]
     const sends: Send[] = [...opening, gate('Type a prompt', `${PROMPT}\r`, 'chat'), witness(`Stand-in agy did: ${PROMPT}`, 'replied')]
     const out = join(ROOT, `${id}.json`)
     const cfg = join(ROOT, `${id}.cfg.json`)
@@ -292,16 +295,21 @@ try {
     const seenBefore = anthropicSeen.length
     const result = await capture(cfg, env, vshotBudgetMs(240_000))
     await endOwnedDaemon(home)
-    const captured = existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')) as { marks?: Array<{ label: string; grid: Grid }> } : null
+    const captured = existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')) as { grid?: Grid; marks?: Array<{ label: string; grid: Grid }> } : null
     const marks = new Map(captured?.marks?.map(m => [m.label, textOf(m.grid)]) ?? [])
     if (FRAMES) for (const [mark, text] of marks) writeFileSync(join(FRAMES, `${id}-${mark}.txt`), text + '\n')
     const flat = (text: string): string => text.replace(/[│╭╮╰╯─]/g, ' ').replace(/\s+/g, ' ').trim()
     const agyEntries = readStandInLog(agyLog)
     const sideCalls = anthropicSeen.slice(seenBefore)
     check(`${id}: every send delivered`, result.status === 0, `${result.stderr.slice(-800)} · rerun with --frames <dir> and read the marks to see which screen stalled`)
+    const bornText = marks.get('chat') ?? (captured?.grid !== undefined ? textOf(captured.grid) : '')
+    const born = flat(bornText)
+    const bornLines = bornText.split('\n').filter(line => /model|agy|ready ·|▲|could not start|\/logins/.test(line)).map(line => flat(line)).join(' / ')
+    const how = door === 'logins' ? '↵ on the row' : door === 'picker' ? 'New Session after the pick' : 'New Session with agy saved as the default before the launch'
+    check(`${id}: the session is born on agy (${how}, ${keyed ? 'an Anthropic key in the home' : 'no key in the home'}): the card's model row, or its head at 80 columns, reads agy`, born.includes('model agy /model') || / · (ready · )?agy · /.test(born), `${bornLines} · agy keeps its own sign-in and needs no key of Mercury's, so the birth must carry it: bornSession and birthModelForSignedInFamily in src/daemon/switchboard/bornSession.ts, screenBirthModel in src/daemon/switchboard/bootBirthFacts.ts`)
     if (door === 'picker') {
       check(`${id}: the model picker lists Google's agy with the agy installed on PATH`, flat(marks.get('picker') ?? '').includes("Google's agy"), `${flat(marks.get('picker') ?? '').slice(0, 400)} · getAgyModelOptions in src/models/catalogue/agyModel.ts lists the row when agy is found`)
-    } else {
+    } else if (door === 'logins') {
       const card = flat(marks.get('card') ?? '')
       check(`${id}: the Gemini pick ends with the whole Google's agy row, read when the pick opened, with no key pressed`, card.includes(AGY_ROW) && card.indexOf(AGY_ROW) > card.indexOf('Sign in with Google'), `${card.slice(0, 600)} · geminiPickOptions in src/screen/boot-face/logins/pickLines.ts appends agyConnectRow (src/models/sign-in/agy-connect/agyConnectRow.ts); the pick's lines must repaint when the read lands`)
       const pane = (marks.get('help') ?? '').split('\n').map(line => line.slice(Math.max(line.lastIndexOf('│'), line.lastIndexOf('╮'), line.lastIndexOf('╯')) + 1)).join(' ').replace(/\s+/g, ' ').trim()

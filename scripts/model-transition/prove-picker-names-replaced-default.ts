@@ -114,6 +114,14 @@ try {
       model: HAIKU,
     } as Parameters<typeof factories.modelSwitchStdoutText>[1])
     check('chat-only switch never claims a replaced default ⇒ unchanged byte for byte', gotChatOnly === chatOnlyLine, `got=${JSON.stringify(gotChatOnly)}`, fix)
+
+    const gotFromPlaceholder = factories.modelSwitchStdoutText('Haiku 5.5', {
+      previousModel: 'choose-a-model',
+      previousDisplay: 'choose a model',
+      savedAsDefault: true,
+      model: HAIKU,
+    })
+    check('switching from choose-a-model omits the unusable /model choose-a-model switch-back', gotFromPlaceholder === 'Model now: Haiku 5.5 · saved as your default for new sessions', `got=${JSON.stringify(gotFromPlaceholder)}`, fix)
   }
 
   section('§2 persistModelChoice reports the replaced saved default')
