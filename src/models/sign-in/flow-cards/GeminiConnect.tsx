@@ -134,7 +134,7 @@ export function GeminiConnect({
   const size = useTerminalSize()
   const compact = size.columns < LAYOUT_BREAKPOINTS.cockpitMin || size.rows < LAYOUT_BREAKPOINTS.cockpitMinRows
   const popupCompact = usePopupCompact().compact
-  const [leg, setLeg] = useState<'choice' | 'key' | 'guide' | 'plan' | 'ai-plan'>('choice')
+  const [leg, setLeg] = useState<'choice' | 'key' | 'guide' | 'plan' | 'ai-plan' | 'agy'>('choice')
   const [facts, setFacts] = useState<GeminiConnectFacts>(() => liveGeminiConnectFacts())
   const [step, setStep] = useState<GeminiGuideStepNumber>(1)
   const [opened, setOpened] = useState<GeminiGuideOpenState | undefined>(undefined)
@@ -162,7 +162,7 @@ export function GeminiConnect({
   }, [frame, planGateShown, leg])
   const agy = useAgyRowFacts({ readOnMount: true })
   const [agyFocused, setAgyFocused] = useState(false)
-  const [agyLines, setAgyLines] = useState<string[] | null>(null)
+  const [agyLines, setAgyLines] = useState<string[]>([])
   const [authorizeUrl, setAuthorizeUrl] = useState<string | undefined>(undefined)
   const copying = useSignInCopy()
   const handlesRef = useRef<GeminiConnectHandles | undefined>(undefined)
@@ -264,7 +264,11 @@ export function GeminiConnect({
   }, [leg, step])
 
   useInput((input, key, event) => {
-    if ((leg !== 'guide' && leg !== 'plan' && leg !== 'ai-plan') || (leg === 'guide' && step === 5)) return
+    if (leg === 'agy') {
+      if (key.escape) backToChoice()
+      return
+    }
+    if (leg === 'choice' || leg === 'key' || (leg === 'guide' && step === 5)) return
     if (key.escape) {
       if (step === 6 || leg === 'plan' || leg === 'ai-plan') {
         handlesRef.current?.cancel('cancelled from the connect surface')
@@ -339,14 +343,15 @@ export function GeminiConnect({
         </Text>
         <Select
           options={[...geminiConnectRows(facts), agyConnectRow(agy)]}
-          onFocus={value => {
-            setAgyFocused(value === AGY_ROW_VALUE)
-            setAgyLines(null)
-          }}
+          onFocus={value => setAgyFocused(value === AGY_ROW_VALUE)}
           onChange={value => {
             if (value === AGY_ROW_VALUE) {
               holdPlanGate(undefined)
-              void runAgyRow().then(run => (run.ok ? settle(run.lines[0]!, true) : setAgyLines(run.lines)))
+              void runAgyRow().then(run => {
+                if (run.ok) return settle(run.lines[0]!, true)
+                setAgyLines(run.lines)
+                setLeg('agy')
+              })
               return
             }
             if (value !== 'plan') holdPlanGate(undefined)
@@ -400,7 +405,17 @@ export function GeminiConnect({
           onCancel={() => settle(GEMINI_CONNECT_CANCELLED_RECEIPT)}
         />
         {planGateShown && !frame ? <Text color={tokens.warning}>{GEMINI_PLAN_GATE_LINE}</Text> : null}
-        {agyLines !== null ? agyLines.map((line, index) => <Text key={index} wrap="wrap">{line}</Text>) : agyFocused ? <Text color={tokens.textSecondary} wrap="wrap">{AGY_HELP_LINE}</Text> : null}
+        {agyFocused ? <Text color={tokens.textSecondary} wrap="wrap">{AGY_HELP_LINE}</Text> : null}
+      </Box>
+    )
+  }
+
+  if (leg === 'agy') {
+    return (
+      <Box flexDirection="column" paddingX={popupCompact ? 0 : 1} gap={popupCompact ? 0 : 1}>
+        <Text bold color={tokens.accent}>Google's agy</Text>
+        {agyLines.map((line, index) => <Text key={index} wrap="wrap">{line}</Text>)}
+        <Text dimColor>esc back</Text>
       </Box>
     )
   }
