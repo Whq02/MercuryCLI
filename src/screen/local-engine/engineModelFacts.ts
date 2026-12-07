@@ -1,12 +1,15 @@
 import { useCallback, useRef, useState, useSyncExternalStore } from 'react'
-import { useClaim, useLoad, usePublish } from '../effects/effects.js'
+import { useClaim, useLoad, usePublish, useTimer } from '../effects/effects.js'
 import { enginePickerFactsOf, readEngineFacts, type EngineFacts } from '../../commands/model/engine/facts.js'
 import { engineRoadActs, engineRoadNotice, engineRoadVersion, subscribeEngineRoad } from '../../commands/model/engine/road.js'
+import type { EngineServed } from '../../models/local-engine/contracts.js'
 import type { LocalEngine } from '../../models/local-engine/engine.js'
+import { servedByEngine } from '../../models/local-engine/serve.js'
 import { localServerProbingOff } from '../../models/local-server/localServerTruth.js'
-import { getCachedLocalDiscovery } from '../../models/roads/local/localDiscovery.js'
+import { getCachedLocalDiscovery, refreshLocalDiscovery } from '../../models/roads/local/localDiscovery.js'
+import { subscribeUiClock } from '../cockpit/uiClock.js'
 import type { EnginePickerFacts } from './engineRows.js'
-import { passedOverAs } from '../../platform/errors/passedOver.js'
+import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
 
 type ModelEngine = {
   picker: EnginePickerFacts | undefined
@@ -14,7 +17,20 @@ type ModelEngine = {
   read: (again?: boolean) => Promise<EngineFacts>
 }
 
+const ENGINE_LIVENESS_MS = 1000
+
 let factsSnapshot: EngineFacts | undefined
+
+const servedWords = (served: readonly EngineServed[]): string => served.map(row => `${row.port} ${row.pid}`).join(',')
+
+function servedNow(): string | undefined {
+  try {
+    return servedWords(servedByEngine())
+  } catch (error) {
+    passedOver(error)
+    return undefined
+  }
+}
 
 export function useModelEngineFacts(onNotice: (words: string) => void): ModelEngine | undefined {
   const off = localServerProbingOff()
@@ -46,6 +62,19 @@ export function useModelEngineFacts(onNotice: (words: string) => void): ModelEng
   useLoad(() => {
     if (!off) void read().catch(passedOverAs(undefined))
   }, [off, read, version, discovery])
+  useTimer(() => {
+    if (off || facts === undefined) return
+    let asked = servedWords(facts.served)
+    return subscribeUiClock(ENGINE_LIVENESS_MS, () => {
+      const now = servedNow()
+      if (now === undefined || now === asked) return
+      asked = now
+      void refreshLocalDiscovery({ force: true })
+        .catch(passedOverAs(undefined))
+        .then(() => read())
+        .catch(passedOverAs(undefined))
+    })
+  }, [off, facts, read])
   const notice = useRef(engineRoadNotice())
   usePublish(() => {
     const next = engineRoadNotice()
