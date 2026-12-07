@@ -1,6 +1,6 @@
 import type { UUID } from 'crypto'
 import { dirname } from 'path'
-import memoize from 'lodash-es/memoize.js'
+import { LRUCache } from 'lru-cache'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { getSessionId, isSessionPersistenceDisabled } from '../../boot/process-state/processState.js'
 import { type AgentId, asAgentId } from './ids.js'
@@ -53,20 +53,30 @@ export function subscribeTranscriptFile(path: string, listener: () => void): () 
   return subscribeStorageFile(path, listener)
 }
 
-const sessionRecordIds = new Map<string, Set<UUID>>()
+const SESSION_RECORD_SETS = 64
+const CREWMATE_RECORD_SETS = 256
+const CREWMATE_DESTINATIONS = 4096
 
-export const getSessionMessages = memoize(
-  async (sessionId: UUID): Promise<Set<UUID>> => {
-    const path = sessionFilePath(sessionId)
-    let known = sessionRecordIds.get(path)
-    if (known === undefined) sessionRecordIds.set(path, (known = new Set()))
-    for (const id of await readTranscriptRecordIds(path)) known.add(id as UUID)
-    return known
+const sessionRecordIds = new LRUCache<string, Set<UUID>>({ max: SESSION_RECORD_SETS })
+
+async function readSessionMessages(sessionId: UUID): Promise<Set<UUID>> {
+  const path = sessionFilePath(sessionId)
+  let known = sessionRecordIds.get(path)
+  if (known === undefined) sessionRecordIds.set(path, (known = new Set()))
+  for (const id of await readTranscriptRecordIds(path)) known.add(id as UUID)
+  return known
+}
+
+export const getSessionMessages = Object.assign(
+  (sessionId: UUID): Promise<Set<UUID>> => {
+    let reading = getSessionMessages.cache.get(sessionId)
+    if (reading === undefined) getSessionMessages.cache.set(sessionId, (reading = readSessionMessages(sessionId)))
+    return reading
   },
-  (sessionId: UUID) => sessionId,
+  { cache: new LRUCache<UUID, Promise<Set<UUID>>>({ max: SESSION_RECORD_SETS }) },
 )
 
-const crewmateTranscriptDestinations = new Map<string, string>()
+const crewmateTranscriptDestinations = new LRUCache<string, string>({ max: CREWMATE_DESTINATIONS })
 
 export function registerCrewmateTranscriptDestination(
   agentId: string,
@@ -75,9 +85,9 @@ export function registerCrewmateTranscriptDestination(
   crewmateTranscriptDestinations.set(agentId, filePath)
 }
 
-const reportedCrewmateReadFailures = new Set<string>()
+const reportedCrewmateReadFailures = new LRUCache<string, true>({ max: CREWMATE_RECORD_SETS })
 
-const crewmateFileMessages = new Map<string, Set<string>>()
+const crewmateFileMessages = new LRUCache<string, Set<string>>({ max: CREWMATE_RECORD_SETS })
 
 async function getCrewmateFileMessages(filePath: string): Promise<Set<string>> {
   const cached = crewmateFileMessages.get(filePath)
@@ -93,7 +103,7 @@ async function getCrewmateFileMessages(filePath: string): Promise<Set<string>> {
     if (code !== 'ENOENT' && code !== 'ENOTDIR') {
       logForDebugging(`agent transcript read failed for ${filePath} (${code ?? 'unknown'})`, { level: 'error' })
       if (!reportedCrewmateReadFailures.has(filePath)) {
-        reportedCrewmateReadFailures.add(filePath)
+        reportedCrewmateReadFailures.set(filePath, true)
         setStoreHealth({
           failing: true,
           sentence: `Agent transcript at ${filePath} could not be read (${errorMessage(error)}), so entries may be duplicated — restore read permission on the file.`,
@@ -260,6 +270,13 @@ export function closeCrewmateTranscript(agentId: string): void {
     crewmateTranscriptDestinations.get(agentId) ??
     getCrewmateTranscriptPath(asAgentId(agentId))
   currentProject.closeTranscript(file)
+  crewmateTranscriptDestinations.delete(agentId)
+  const closed = crewmateFileMessages.peek(file)
+  if (closed === undefined) return
+  const recorded = closed.size
+  void currentProject.flush().then(() => {
+    if (crewmateFileMessages.peek(file) === closed && closed.size === recorded) crewmateFileMessages.delete(file)
+  }, passedOver)
 }
 
 export async function recordQueueOperation(queueOp: QueueOperationMessage): Promise<void> {

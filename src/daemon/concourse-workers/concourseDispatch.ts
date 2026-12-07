@@ -2,6 +2,7 @@ import { PendingQueueAck } from '../runner-link/runnerConnection.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+import { LRUCache } from 'lru-cache'
 import { partiallySanitizeUnicode } from '../../platform/text/unicodeSanitization.js'
 import { keepDamagedFileAsideSync, recordRefusedDurableFile } from '../../platform/substrate/storeRecovery.js'
 import { defineStore } from '../../platform/substrate/fileStore.js'
@@ -149,7 +150,7 @@ interface LedgerMemo {
   stamp: string
   map: Record<string, ConcourseDispatchRecordV1>
 }
-const ledgerMemo = new Map<string, LedgerMemo>()
+const ledgerMemo = new LRUCache<string, LedgerMemo>({ max: 16 })
 
 function ledgerStamp(path: string): string | null {
   try {

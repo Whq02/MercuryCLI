@@ -9,8 +9,13 @@ export type SseDecodeResult =
   | { kind: 'event'; event: SseEvent }
   | { kind: 'fault'; reason: 'dangling-event'; preview: string }
 
+function carriesNoField(openLine: string): boolean {
+  return openLine.length > 'event\r'.length && !openLine.startsWith('data:') && !openLine.startsWith('event:')
+}
+
 export class SseDecoder {
   private tail = ''
+  private passingLine = false
   private dataLines: string[] = []
   private eventType: string | undefined
   private readonly decoder = new StringDecoder('utf8')
@@ -20,6 +25,12 @@ export class SseDecoder {
     const out: SseDecodeResult[] = []
     const buf = this.tail === '' ? text : this.tail + text
     let pos = 0
+    if (this.passingLine) {
+      const nl = buf.indexOf('\n')
+      if (nl === -1) return out
+      this.passingLine = false
+      pos = nl + 1
+    }
     for (;;) {
       const nl = buf.indexOf('\n', pos)
       if (nl === -1) break
@@ -27,7 +38,9 @@ export class SseDecoder {
       this.consumeLine(buf.slice(pos, end), out)
       pos = nl + 1
     }
-    this.tail = pos === 0 ? buf : buf.slice(pos)
+    const open = pos === 0 ? buf : buf.slice(pos)
+    this.passingLine = carriesNoField(open)
+    this.tail = this.passingLine ? '' : open
     return out
   }
 
@@ -58,7 +71,9 @@ export class SseDecoder {
   flush(): SseDecodeResult[] {
     const finalText = this.decoder.end()
     const out: SseDecodeResult[] = []
-    if (finalText) {
+    if (this.passingLine) {
+      this.passingLine = false
+    } else if (finalText) {
       const line = (this.tail + finalText).replace(/\r$/, '')
       this.tail = ''
       if (line !== '') this.consumeLine(line, out)

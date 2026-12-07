@@ -191,8 +191,7 @@ export async function* planContext(run: RunCtx, state: TurnState, toolUseContext
   if (messagesForRequest.length < requestPlan.afterBoundaryCount) {
     emitFoldTrace('microcompact', { messagesBefore: requestPlan.afterBoundaryCount, messagesAfter: messagesForRequest.length })
   }
-  const fullSystemPrompt = asSystemPrompt(appendSystemContext(run.systemPrompt, run.systemContext, engine))
-  return { requestPlan, messagesForRequest, prunedTokensFreed, thinkingRecords, fullSystemPrompt }
+  return { requestPlan, messagesForRequest, prunedTokensFreed, thinkingRecords, fullSystemPrompt: asSystemPrompt(system) }
 }
 
 function foldCommandNoticeRows(

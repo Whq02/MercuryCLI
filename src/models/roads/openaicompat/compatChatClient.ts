@@ -46,6 +46,8 @@ import type { TimerHandle } from '../../../platform/async/timers.js'
 import { chatNamedToolChoice } from '../toolRules.js'
 
 const TOTAL_TIMEOUT_MS = 50 * 60_000
+const RAW_HEAD_SNIFF_CHARS = 64 * 1024
+const RAW_HEAD_JSON_CHARS = 32 * 1024 * 1024
 
 function unrefTimer(handle: TimerHandle | null): void {
   if (handle !== null && typeof handle === 'object') handle.unref?.()
@@ -598,6 +600,8 @@ async function* streamCompatChatRaw(
     const reader = response.body.getReader()
     const decoder = new SseDecoder()
     let rawHead = ''
+    let rawHeadRoom = RAW_HEAD_SNIFF_CHARS
+    let rawHeadOpened = false
     const bodyDecoder = new TextDecoder()
     let sawEvent = false
     let watchdog = local === undefined ? createStreamIdleWatchdog({ timeoutMs: idleMs, silentAfterHeadersMs: options.silentAfterHeadersMs ?? null }) : null
@@ -678,8 +682,15 @@ async function* streamCompatChatRaw(
         void reader.cancel().catch(passedOver)
         return
       }
-      if (!sawEvent) rawHead += bodyDecoder.decode(chunk.done ? undefined : chunk.value, { stream: !chunk.done })
-      const results = chunk.done ? decoder.flush() : decoder.push(Buffer.from(chunk.value!))
+      if (!sawEvent && rawHead.length < rawHeadRoom) {
+        const piece = bodyDecoder.decode(chunk.done ? undefined : chunk.value, { stream: !chunk.done })
+        if (!rawHeadOpened && piece.trim() !== '') {
+          rawHeadOpened = true
+          if (piece.trimStart().startsWith('{')) rawHeadRoom = RAW_HEAD_JSON_CHARS
+        }
+        rawHead += piece
+      }
+      const results = chunk.done ? decoder.flush() : decoder.push(Buffer.from(chunk.value.buffer, chunk.value.byteOffset, chunk.value.byteLength))
       if (results.some(item => item.kind === 'event')) {
         sawEvent = true
         rawHead = ''
@@ -805,6 +816,7 @@ async function* streamCompatChatRaw(
     }
   } finally {
     timers.clearTimeout(totalTimer)
+    if (s.firstByteTimer !== null) timers.clearTimeout(s.firstByteTimer)
     if (s.livenessTimer !== null) timers.clearTimeout(s.livenessTimer)
     idleWatchdog?.stop()
     silenceWatch?.stop()
