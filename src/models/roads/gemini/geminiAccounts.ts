@@ -31,6 +31,8 @@ import {
   peekAntigravityClient,
 } from './antigravityClientContract.js'
 import { antigravityCodeAssistBases, discoverGeminiPlan, geminiPlanTierWords, type GeminiPlanTierFacts } from './geminiPlanAccess.js'
+import { GEMINI_AI_PLAN_LABEL, GEMINI_AI_PLAN_REFRESH_DEADLINE_MS, GeminiAiPlanTokenError, geminiAiPlanClient, refreshGeminiAiPlanTokens } from './geminiAiPlan.js'
+import { geminiAiPlanDpopKeyOf, type GeminiAiPlanDpopKey } from './geminiAiPlanDpop.js'
 import { usagePollTtlMs } from '../usageFreshness.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
@@ -90,16 +92,42 @@ export interface GeminiPlanStored {
   lastRefreshMs?: number
 }
 
-export type GeminiSourceKind = 'oauth' | 'api-key' | 'plan'
+export interface GeminiAiPlanStored {
+  tokens: GeminiStoredTokens
+  subject: string
+  email?: string
+  clientId: string
+  dpopKey: GeminiAiPlanDpopKey
+  dpopNonce?: string
+  lastRefreshMs?: number
+}
+
+export type GeminiSourceKind = 'oauth' | 'api-key' | 'plan' | 'ai-plan'
 
 interface GeminiAuthFile {
   version: number
   client?: GeminiOauthClientConfig
   tokens?: GeminiStoredTokens
   plan?: GeminiPlanStored
+  aiPlan?: GeminiAiPlanStored
+  aiPlanConsent?: { email?: string }
   lastRefreshMs?: number
   preferredSource?: GeminiSourceKind
   [k: string]: unknown
+}
+
+function storedAiPlanOf(file: GeminiAuthFile | null): GeminiAiPlanStored | undefined {
+  const aiPlan = file?.aiPlan
+  if (!aiPlan || typeof aiPlan !== 'object') return undefined
+  const tokens = aiPlan.tokens
+  if (!tokens || typeof tokens.accessToken !== 'string' || typeof tokens.refreshToken !== 'string') return undefined
+  if (typeof aiPlan.subject !== 'string' || aiPlan.subject === '' || typeof aiPlan.clientId !== 'string' || aiPlan.clientId === '') return undefined
+  return geminiAiPlanDpopKeyOf(aiPlan.dpopKey) ? aiPlan : undefined
+}
+
+function aiPlanOf(file: GeminiAuthFile | null): GeminiAiPlanStored | undefined {
+  const aiPlan = storedAiPlanOf(file)
+  return aiPlan?.tokens.refreshToken ? aiPlan : undefined
 }
 
 function storedPlanOf(file: GeminiAuthFile | null): GeminiPlanStored | undefined {
@@ -292,13 +320,17 @@ export function geminiSourceIdentity(
     const plan = planOf(readAuthFile())
     return credentialFingerprint(plan?.tokens.refreshToken ?? plan?.tokens.accessToken)
   }
+  if (sourceKind === 'ai-plan') {
+    const aiPlan = aiPlanOf(readAuthFile())
+    return credentialFingerprint(aiPlan?.tokens.refreshToken ?? aiPlan?.tokens.accessToken)
+  }
   const tokens = readAuthFile()?.tokens
   return credentialFingerprint(tokens?.refreshToken ?? tokens?.accessToken)
 }
 
 export function geminiSourceMatchesCredential(sourceKind: GeminiSourceKind, credential: string): boolean {
   const file = readAuthFile()
-  const current = sourceKind === 'api-key' ? resolveGeminiApiKey()?.key : sourceKind === 'plan' ? planOf(file)?.tokens.accessToken : file?.tokens?.accessToken
+  const current = sourceKind === 'api-key' ? resolveGeminiApiKey()?.key : sourceKind === 'plan' ? planOf(file)?.tokens.accessToken : sourceKind === 'ai-plan' ? aiPlanOf(file)?.tokens.accessToken : file?.tokens?.accessToken
   return credential !== '' && credential === current
 }
 
@@ -312,6 +344,9 @@ export function maskGeminiSecrets(text: string, env: NodeJS.ProcessEnv = hostEnv
     file?.tokens?.refreshToken,
     file?.plan?.tokens?.accessToken,
     file?.plan?.tokens?.refreshToken,
+    file?.aiPlan?.tokens?.accessToken,
+    file?.aiPlan?.tokens?.refreshToken,
+    file?.aiPlan?.dpopKey?.d,
     file?.client?.clientSecret,
     file?.client?.clientId,
     resolveGeminiApiKey(env)?.key,
@@ -361,6 +396,7 @@ export function resolveGeminiAccount(
 const REFRESH_SKEW_MS = 5 * 60_000
 const refreshOauth = lockedRefresh<GeminiStoredTokens>()
 const refreshPlan = lockedRefresh<GeminiStoredTokens>()
+const refreshAiPlan = lockedRefresh<GeminiStoredTokens & { dpopNonce?: string }>()
 
 function tokensFresh(tokens: GeminiStoredTokens | undefined, nowMs: number): boolean {
   return Boolean(
@@ -500,6 +536,72 @@ export async function currentGeminiPlanTokens(opts?: GoogleRefreshOptions): Prom
   )
 }
 
+export function noteGeminiAiPlanConsentNeeded(): void {
+  writeAuthFile(file => {
+    const email = storedAiPlanOf(file)?.email
+    return { ...file, aiPlanConsent: email ? { email } : {} }
+  })
+}
+
+export async function currentGeminiAiPlanTokens(opts?: GoogleRefreshOptions): Promise<GeminiStoredTokens | undefined> {
+  const env = opts?.env ?? hostEnv()
+  const now = opts?.now ?? Date.now
+  const held = aiPlanOf(readAuthFile())
+  const client = geminiAiPlanClient(env)
+  if (!held || !client || client.clientId !== held.clientId) return undefined
+  const answer = await refreshAiPlan({
+    path: authFilePath(),
+    exchangeDeadlineMs: GEMINI_AI_PLAN_REFRESH_DEADLINE_MS,
+    force: opts?.force === true,
+    ...(opts?.signal ? { signal: opts.signal } : {}),
+    read: () => {
+      const aiPlan = aiPlanOf(readAuthFile())
+      return aiPlan && { ...aiPlan.tokens, ...(aiPlan.dpopNonce ? { dpopNonce: aiPlan.dpopNonce } : {}) }
+    },
+    write: ({ dpopNonce, ...tokens }) =>
+      writeAuthFile(file => {
+        const kept = storedAiPlanOf(file)
+        return kept ? { ...file, aiPlan: { ...kept, tokens, ...(dpopNonce ? { dpopNonce } : {}), lastRefreshMs: now() } } : file
+      }),
+    fresh: pair => tokensFresh(pair, now()),
+    exchange: async old => {
+      const key = storedAiPlanOf(readAuthFile())?.dpopKey ?? held.dpopKey
+      try {
+        const refreshed = await refreshGeminiAiPlanTokens(
+          { tokenUrl: googleOauthTokenBase(env), fetchImpl: opts?.fetchImpl ?? getApiFetch(), client, key, now, ...(opts?.signal ? { signal: opts.signal } : {}) },
+          { refreshToken: old.refreshToken, ...(old.dpopNonce ? { nonce: old.dpopNonce } : {}) },
+        )
+        const scope = refreshed.tokens.scope ?? old.scope
+        const dpopNonce = refreshed.nonce ?? old.dpopNonce
+        return {
+          state: 'refreshed',
+          pair: {
+            accessToken: refreshed.tokens.accessToken,
+            refreshToken: refreshed.tokens.refreshToken ?? old.refreshToken,
+            accessTokenExpiresAtMs: refreshed.tokens.expiresAtMs,
+            ...(scope ? { scope } : {}),
+            ...(dpopNonce ? { dpopNonce } : {}),
+          },
+        }
+      } catch (error) {
+        if (error instanceof GeminiAiPlanTokenError && error.ends) return { state: 'dead', error }
+        throw error
+      }
+    },
+  })
+  switch (answer.state) {
+    case 'refreshed':
+    case 'current':
+      return answer.pair
+    case 'busy':
+    case 'failed':
+      return answer.pair.accessTokenExpiresAtMs !== undefined && answer.pair.accessTokenExpiresAtMs > now() ? answer.pair : undefined
+    case 'absent':
+    case 'dead':
+      return undefined
+  }
+}
+
 export function disconnectGeminiOauth(): void {
   writeAuthFile(file => {
     const next = { ...file }
@@ -529,6 +631,20 @@ export async function resolveGeminiRequestAuth(opts?: {
   const account = resolveGeminiAccount(env)
   const kind = opts?.sourceKind ?? account?.kind
   if (!kind) return undefined
+  if (kind === 'ai-plan') {
+    const tokens = await currentGeminiAiPlanTokens({
+      ...(opts?.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
+      env,
+      ...(opts?.forceRefresh ? { force: true } : {}),
+      ...(opts?.signal ? { signal: opts.signal } : {}),
+    })
+    if (!tokens?.accessToken) return undefined
+    return {
+      account: { provider: 'gemini', kind: 'ai-plan', label: GEMINI_AI_PLAN_LABEL },
+      baseUrl: geminiApiBase(env),
+      headers: { authorization: `Bearer ${tokens.accessToken}`, 'user-agent': getUserAgent() },
+    }
+  }
   if (kind === 'plan') {
     const tokens = await currentGeminiPlanTokens({
       ...(opts?.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),

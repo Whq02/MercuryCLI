@@ -25,7 +25,7 @@ export function isProviderManagedEnvVar(key: string): boolean {
   return PROVIDER_MANAGED_EXACT.has(key.toUpperCase())
 }
 
-const OWN_SOURCE_ENV_VARS: ReadonlySet<string> = new Set(['MERCURY_CONFIG_DIR', 'MERCURY_HOME', 'MERCURY_EXTENSIONS_BUNDLED_FIXTURE', 'MERCURY_SIGN_IN_STAND_IN', 'PROGRAMDATA'])
+const OWN_SOURCE_ENV_VARS: ReadonlySet<string> = new Set(['MERCURY_CONFIG_DIR', 'MERCURY_HOME', 'MERCURY_EXTENSIONS_BUNDLED_FIXTURE', 'MERCURY_SIGN_IN_STAND_IN', 'MERCURY_GEMINI_AI_PLAN_CLIENT_ID', 'MERCURY_GEMINI_AI_PLAN_CLIENT_SECRET', 'PROGRAMDATA'])
 
 export function isOwnSourceEnvVar(key: string): boolean {
   return OWN_SOURCE_ENV_VARS.has(key.toUpperCase())

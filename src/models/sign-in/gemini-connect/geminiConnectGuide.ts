@@ -1,4 +1,4 @@
-import { geminiOauthClientConfig, geminiOauthConnected, geminiPlanFacts, resolveGeminiAccount, resolveGeminiApiKey } from '../../roads/gemini/geminiAccounts.js'
+import { geminiOauthClientConfig, geminiOauthConnected, geminiPlanFacts, resolveGeminiAccount, resolveGeminiApiKey, type GeminiSourceKind } from '../../roads/gemini/geminiAccounts.js'
 import { geminiPlanTierWords } from '../../roads/gemini/geminiPlanAccess.js'
 import { geminiPlanUsageFigures } from '../../roads/providerUsage.js'
 import { geminiLaneModelsByLastUse } from '../../roads/gemini/geminiPlanQuota.js'
@@ -6,6 +6,7 @@ import { geminiPlanActiveQuotaWords } from '../../../screen/settings/usageLine.j
 import { focusedSessionModelFacts } from '../../../engine/connector/focusedConnector.js'
 import { formatAge } from '../../../platform/health/healthCertCore.js'
 import { KEY_PAGES } from '../flow-cards/loginFamilyRows.js'
+import { startTimeout } from '../../../platform/async/timers.js'
 
 interface GeminiGuidePage {
   address: string
@@ -99,7 +100,7 @@ export interface GeminiConnectFacts {
   planTier?: string
   planTierReadAtMs?: number
   planActiveQuota?: string
-  active?: 'oauth' | 'api-key' | 'plan'
+  active?: GeminiSourceKind
 }
 
 type GeminiConnectRowAction = 'activate' | 'enter'
@@ -254,9 +255,42 @@ export function geminiKeyLegLines(opened: GeminiGuideOpenState | undefined): Gem
 }
 
 export const GEMINI_PLAN_LEG_TITLE = 'Sign in with Google'
-export const GEMINI_PLAN_BACK_NOTE = "Google sign-in is re-enabled · check Google's terms before you sign in"
 export const GEMINI_PLAN_LEG_DETAIL =
   "Google's sign-in page opens in your browser: pick the account that holds your plan and allow access. Mercury uses Google's own Antigravity client (no Cloud project or custom client needed), and Gemini runs on that plan's quota."
+
+export const GEMINI_PLAN_GATE_LINE = "Check Google's latest terms for your plan · ↵ twice signs in"
+const GEMINI_PLAN_GATE_MS = 20_000
+const GEMINI_PLAN_GATE_PRESSES = 3
+
+export interface GeminiPlanGate {
+  firstAtMs: number
+  presses: number
+}
+
+type GeminiPlanGateClock = { now: () => number; after: (ms: number, run: () => void) => void }
+
+const GEMINI_PLAN_GATE_CLOCK: GeminiPlanGateClock = {
+  now: () => Date.now(),
+  after: (ms, run) => {
+    startTimeout(run, ms).unref()
+  },
+}
+
+let geminiPlanGateClock = GEMINI_PLAN_GATE_CLOCK
+
+export function _setGeminiPlanGateClockForProofs(clock?: GeminiPlanGateClock): void {
+  geminiPlanGateClock = clock ?? GEMINI_PLAN_GATE_CLOCK
+}
+
+export function pressGeminiPlanGate(gate: GeminiPlanGate | undefined, onLapse: (lapsed: GeminiPlanGate) => void): GeminiPlanGate | 'go' {
+  const now = geminiPlanGateClock.now()
+  if (gate !== undefined && now - gate.firstAtMs < GEMINI_PLAN_GATE_MS) {
+    return gate.presses + 1 < GEMINI_PLAN_GATE_PRESSES ? { firstAtMs: gate.firstAtMs, presses: gate.presses + 1 } : 'go'
+  }
+  const first = { firstAtMs: now, presses: 1 }
+  geminiPlanGateClock.after(GEMINI_PLAN_GATE_MS, () => onLapse(first))
+  return first
+}
 
 export function geminiPlanLegLines(opened: GeminiGuideOpenState | undefined): GeminiGuideLine[] {
   const lines: GeminiGuideLine[] = [{ text: GEMINI_PLAN_LEG_TITLE, tone: 'title' }, { text: GEMINI_PLAN_LEG_DETAIL, tone: 'detail' }]
