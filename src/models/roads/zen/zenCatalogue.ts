@@ -1,8 +1,7 @@
+import { compatRoadCatalogue, type CompatRoadSnapshot } from '../openaicompat/compatRoadCatalogue.js'
 import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
 import { getProductUserAgent } from '../requestHeaders.js'
-import { credentialFingerprint } from '../../sign-in/account-ledger/credentialIdentity.js'
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
-import { bumpCatalogueEpoch } from '../catalogueEpoch.js'
 import { catalogueTrafficVerdict } from '../catalogueGate.js'
 import { catalogueBodyJson, modelsEndpointUnreachable } from '../catalogueBody.js'
 import { resolveZenApiKey, zenApiBase, zenFetch } from './zenAccounts.js'
@@ -57,78 +56,20 @@ export async function fetchZenLiveModels(opts: { baseUrl: string; key?: string; 
   return { models, fetchedAtMs: Date.now() }
 }
 
-interface ZenCatalogueSnapshot {
-  keySource: 'env' | 'stored'
-  models: ZenLiveModel[]
-  fetchedAtMs: number
-  lastAttemptAtMs?: number
-  lastError?: string
-}
+type ZenCatalogueSnapshot = CompatRoadSnapshot<ZenLiveModel>
 
-const cache = new Map<string, ZenCatalogueSnapshot>()
-const inFlight = new Map<string, Promise<ZenCatalogueSnapshot | null>>()
-function identityOf(env: NodeJS.ProcessEnv): string {
-  const key = resolveZenApiKey(env)
-  return key ? `${key.source}:${credentialFingerprint(key.key)}:${zenApiBase(env)}` : 'none'
-}
+const road = compatRoadCatalogue({
+  lane: 'zen', apiBase: zenApiBase, resolveApiKey: resolveZenApiKey, fetchLive: fetchZenLiveModels, refusal: ZenCatalogueHttpError,
+  liveIds: snapshot => dispatchableZenModels(snapshot).map(row => row.id.toLowerCase()),
+})
 
-export function getCachedZenCatalogue(env: NodeJS.ProcessEnv = hostEnv()): ZenCatalogueSnapshot | null {
-  return resolveZenApiKey(env) ? cache.get(identityOf(env)) ?? null : null
-}
+export const getCachedZenCatalogue = road.getCached
+export const refreshZenCatalogue = road.refresh
+export const cachedLiveIds = road.liveIds
+export const __resetZenCatalogueForTest = road.reset
 
 function dispatchableZenModels(snapshot: ZenCatalogueSnapshot | null): ZenLiveModel[] {
   return (snapshot?.models ?? []).filter(model => model.shape === 'chat' || model.shape === 'responses')
-}
-
-const EMPTY_IDS: ReadonlySet<string> = new Set()
-const liveIdSets = new WeakMap<ZenCatalogueSnapshot, ReadonlySet<string>>()
-export function cachedLiveIds(env: NodeJS.ProcessEnv = hostEnv()): ReadonlySet<string> {
-  if (cache.size === 0) return EMPTY_IDS
-  const snapshot = getCachedZenCatalogue(env)
-  if (!snapshot?.fetchedAtMs) return EMPTY_IDS
-  let ids = liveIdSets.get(snapshot)
-  if (!ids) {
-    ids = new Set(dispatchableZenModels(snapshot).map(row => row.id.toLowerCase()))
-    liveIdSets.set(snapshot, ids)
-  }
-  return ids
-}
-
-export function refreshZenCatalogue(opts?: { force?: boolean; fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; now?: () => number }): Promise<ZenCatalogueSnapshot | null> {
-  const env = opts?.env ?? hostEnv()
-  const now = opts?.now ?? Date.now
-  const key = resolveZenApiKey(env)
-  const identity = identityOf(env)
-  const cached = key ? cache.get(identity) ?? null : null
-  if (!key || !catalogueTrafficVerdict('zen', env).allowed) return Promise.resolve(cached)
-  const anchor = cached?.lastAttemptAtMs ?? cached?.fetchedAtMs ?? 0
-  if (!opts?.force && cached && now() - anchor < 300_000) return Promise.resolve(cached)
-  const running = inFlight.get(identity)
-  if (running) return running
-  const work = (async (): Promise<ZenCatalogueSnapshot | null> => {
-    try {
-      const result = await fetchZenLiveModels({ baseUrl: zenApiBase(env), key: key.key, ...(opts?.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}) })
-      const snapshot: ZenCatalogueSnapshot = { keySource: key.source, models: result.models, fetchedAtMs: now() }
-      cache.set(identity, snapshot)
-      return snapshot
-    } catch (error) {
-      const refused = error instanceof ZenCatalogueHttpError && (error.status === 401 || error.status === 403)
-      const snapshot: ZenCatalogueSnapshot = {
-        keySource: key.source,
-        models: refused ? [] : cached?.models ?? [],
-        fetchedAtMs: refused ? 0 : cached?.fetchedAtMs ?? 0,
-        lastAttemptAtMs: now(),
-        lastError: (error instanceof Error ? error.message : String(error)).split(key.key).join('[redacted]'),
-      }
-      cache.set(identity, snapshot)
-      return snapshot
-    } finally {
-      inFlight.delete(identity)
-      bumpCatalogueEpoch()
-    }
-  })()
-  inFlight.set(identity, work)
-  return work
 }
 
 export function kickZenCatalogue(opts?: { env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch }): boolean {
@@ -172,9 +113,4 @@ export function zenCatalogueRows(env: NodeJS.ProcessEnv = hostEnv()): { rows: Ze
   })
   rows.sort((a, b) => Number(a.free) - Number(b.free) || SHAPE_ORDER[a.shape] - SHAPE_ORDER[b.shape])
   return { rows, source: { kind: 'live', count: rows.length, otherShapes: snapshot.models.length - dispatchable.length, fetchedAtMs: snapshot.fetchedAtMs } }
-}
-
-export function __resetZenCatalogueForTest(): void {
-  cache.clear()
-  inFlight.clear()
 }

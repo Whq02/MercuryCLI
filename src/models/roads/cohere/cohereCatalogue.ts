@@ -1,9 +1,7 @@
+import { compatRoadCatalogue, type CompatRoadSnapshot } from '../openaicompat/compatRoadCatalogue.js'
 import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
 import { getUserAgent } from '../requestHeaders.js'
-import { credentialFingerprint } from '../../sign-in/account-ledger/credentialIdentity.js'
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
-import { bumpCatalogueEpoch } from '../catalogueEpoch.js'
-import { catalogueTrafficVerdict } from '../catalogueGate.js'
 import { catalogueBodyJson, modelsEndpointUnreachable } from '../catalogueBody.js'
 import { cohereApiBase, resolveCohereApiKey } from './cohereAccounts.js'
 import { COHERE_DISPLAY_PINS, isCohereChatModelId, cohereDisplayName, cohereDisplayPin } from '../../facts/pins/coherePins.js'
@@ -58,76 +56,20 @@ export async function fetchCohereLiveModels(opts: { baseUrl: string; key: string
   return { models, fetchedAtMs: Date.now() }
 }
 
-export interface CohereCatalogueSnapshot {
-  keySource: 'env' | 'stored'
-  models: CohereLiveModel[]
-  fetchedAtMs: number
-  lastAttemptAtMs?: number
-  lastError?: string
-}
+export type CohereCatalogueSnapshot = CompatRoadSnapshot<CohereLiveModel>
 
-const cache = new Map<string, CohereCatalogueSnapshot>()
-const inFlight = new Map<string, Promise<CohereCatalogueSnapshot | null>>()
-function identityOf(env: NodeJS.ProcessEnv): string {
-  const key = resolveCohereApiKey(env)
-  return key ? `${key.source}:${credentialFingerprint(key.key)}:${cohereApiBase(env)}` : 'none'
-}
+const road = compatRoadCatalogue({
+  lane: 'cohere', apiBase: cohereApiBase, resolveApiKey: resolveCohereApiKey, fetchLive: fetchCohereLiveModels, refusal: CohereCatalogueHttpError,
+})
 
-export function getCachedCohereCatalogue(env: NodeJS.ProcessEnv = hostEnv()): CohereCatalogueSnapshot | null {
-  return resolveCohereApiKey(env) ? cache.get(identityOf(env)) ?? null : null
-}
-
-const EMPTY_IDS: ReadonlySet<string> = new Set()
-const liveIdSets = new WeakMap<CohereCatalogueSnapshot, ReadonlySet<string>>()
-export function cachedLiveIds(env: NodeJS.ProcessEnv = hostEnv()): ReadonlySet<string> {
-  if (cache.size === 0) return EMPTY_IDS
-  const snapshot = getCachedCohereCatalogue(env)
-  if (!snapshot?.fetchedAtMs) return EMPTY_IDS
-  let ids = liveIdSets.get(snapshot)
-  if (!ids) {
-    ids = new Set(snapshot.models.map(row => row.id.toLowerCase()))
-    liveIdSets.set(snapshot, ids)
-  }
-  return ids
-}
+export const getCachedCohereCatalogue = road.getCached
+export const refreshCohereCatalogue = road.refresh
+export const cachedLiveIds = road.liveIds
+export const __resetCohereCatalogueForTest = road.reset
 
 export function cohereListedModel(snapshot: CohereCatalogueSnapshot | null, id: string): CohereLiveModel | undefined {
   const wanted = id.trim().toLowerCase()
   return snapshot?.models.find(row => row.id.toLowerCase() === wanted)
-}
-
-export function refreshCohereCatalogue(opts?: { force?: boolean; fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; now?: () => number }): Promise<CohereCatalogueSnapshot | null> {
-  const env = opts?.env ?? hostEnv()
-  const now = opts?.now ?? Date.now
-  const key = resolveCohereApiKey(env)
-  const identity = identityOf(env)
-  const cached = key ? cache.get(identity) ?? null : null
-  if (!key || !catalogueTrafficVerdict('cohere', env).allowed) return Promise.resolve(cached)
-  const anchor = cached?.lastAttemptAtMs ?? cached?.fetchedAtMs ?? 0
-  if (!opts?.force && cached && now() - anchor < 300_000) return Promise.resolve(cached)
-  const running = inFlight.get(identity)
-  if (running) return running
-  const work = (async (): Promise<CohereCatalogueSnapshot | null> => {
-    try {
-      const result = await fetchCohereLiveModels({ baseUrl: cohereApiBase(env), key: key.key, ...(opts?.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}) })
-      const snapshot: CohereCatalogueSnapshot = { keySource: key.source, models: result.models, fetchedAtMs: now() }
-      cache.set(identity, snapshot)
-      return snapshot
-    } catch (error) {
-      const refused = error instanceof CohereCatalogueHttpError && (error.status === 401 || error.status === 403)
-      const snapshot: CohereCatalogueSnapshot = {
-        keySource: key.source, models: refused ? [] : cached?.models ?? [], fetchedAtMs: refused ? 0 : cached?.fetchedAtMs ?? 0,
-        lastAttemptAtMs: now(), lastError: (error instanceof Error ? error.message : String(error)).split(key.key).join('[redacted]'),
-      }
-      cache.set(identity, snapshot)
-      return snapshot
-    } finally {
-      inFlight.delete(identity)
-      bumpCatalogueEpoch()
-    }
-  })()
-  inFlight.set(identity, work)
-  return work
 }
 
 export interface CohereCatalogueRow {
@@ -165,9 +107,4 @@ export function cohereModelFacts(id: string): { contextWindow?: number; outputMa
     ...(pin ? { contextWindow: pin.contextWindow, outputMax: pin.outputMax, reasoning: pin.reasoning, images: pin.images, tools: pin.tools } : {}),
     efforts: pin?.reasoning === true ? pin.efforts : [],
   }
-}
-
-export function __resetCohereCatalogueForTest(): void {
-  cache.clear()
-  inFlight.clear()
 }

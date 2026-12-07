@@ -1,9 +1,7 @@
+import { compatRoadCatalogue, type CompatRoadSnapshot } from '../openaicompat/compatRoadCatalogue.js'
 import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
 import { getUserAgent } from '../requestHeaders.js'
-import { credentialFingerprint } from '../../sign-in/account-ledger/credentialIdentity.js'
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
-import { bumpCatalogueEpoch } from '../catalogueEpoch.js'
-import { catalogueTrafficVerdict } from '../catalogueGate.js'
 import { catalogueBodyJson, modelsEndpointUnreachable } from '../catalogueBody.js'
 import { resolveTogetherApiKey, togetherApiBase } from './togetherAccounts.js'
 import { TOGETHER_DISPLAY_PINS, TOGETHER_OBSERVED_AT, togetherDisplayPin, togetherQualifiedId, togetherWireId } from '../../facts/pins/togetherPins.js'
@@ -75,77 +73,20 @@ export async function fetchTogetherLiveModels(opts: { baseUrl: string; key: stri
   return { models, otherKinds, fetchedAtMs: Date.now() }
 }
 
-export interface TogetherCatalogueSnapshot {
-  keySource: 'env' | 'stored'
-  models: TogetherLiveModel[]
-  otherKinds: number
-  fetchedAtMs: number
-  lastAttemptAtMs?: number
-  lastError?: string
-}
+export type TogetherCatalogueSnapshot = CompatRoadSnapshot<TogetherLiveModel, 'otherKinds'>
 
-const cache = new Map<string, TogetherCatalogueSnapshot>()
-const inFlight = new Map<string, Promise<TogetherCatalogueSnapshot | null>>()
-function identityOf(env: NodeJS.ProcessEnv): string {
-  const key = resolveTogetherApiKey(env)
-  return key ? `${key.source}:${credentialFingerprint(key.key)}:${togetherApiBase(env)}` : 'none'
-}
+const road = compatRoadCatalogue({
+  lane: 'together', apiBase: togetherApiBase, resolveApiKey: resolveTogetherApiKey, fetchLive: fetchTogetherLiveModels, refusal: TogetherCatalogueHttpError, tally: 'otherKinds',
+})
 
-export function getCachedTogetherCatalogue(env: NodeJS.ProcessEnv = hostEnv()): TogetherCatalogueSnapshot | null {
-  return resolveTogetherApiKey(env) ? cache.get(identityOf(env)) ?? null : null
-}
-
-const EMPTY_IDS: ReadonlySet<string> = new Set()
-const liveIdSets = new WeakMap<TogetherCatalogueSnapshot, ReadonlySet<string>>()
-export function cachedLiveIds(env: NodeJS.ProcessEnv = hostEnv()): ReadonlySet<string> {
-  if (cache.size === 0) return EMPTY_IDS
-  const snapshot = getCachedTogetherCatalogue(env)
-  if (!snapshot?.fetchedAtMs) return EMPTY_IDS
-  let ids = liveIdSets.get(snapshot)
-  if (!ids) {
-    ids = new Set(snapshot.models.map(row => row.id.toLowerCase()))
-    liveIdSets.set(snapshot, ids)
-  }
-  return ids
-}
+export const getCachedTogetherCatalogue = road.getCached
+export const refreshTogetherCatalogue = road.refresh
+export const cachedLiveIds = road.liveIds
+export const __resetTogetherCatalogueForTest = road.reset
 
 export function togetherListedModel(snapshot: TogetherCatalogueSnapshot | null, id: string): TogetherLiveModel | undefined {
   const wanted = togetherWireId(id).toLowerCase()
   return snapshot?.models.find(row => row.id.toLowerCase() === wanted)
-}
-
-export function refreshTogetherCatalogue(opts?: { force?: boolean; fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; now?: () => number }): Promise<TogetherCatalogueSnapshot | null> {
-  const env = opts?.env ?? hostEnv()
-  const now = opts?.now ?? Date.now
-  const key = resolveTogetherApiKey(env)
-  const identity = identityOf(env)
-  const cached = key ? cache.get(identity) ?? null : null
-  if (!key || !catalogueTrafficVerdict('together', env).allowed) return Promise.resolve(cached)
-  const anchor = cached?.lastAttemptAtMs ?? cached?.fetchedAtMs ?? 0
-  if (!opts?.force && cached && now() - anchor < 300_000) return Promise.resolve(cached)
-  const running = inFlight.get(identity)
-  if (running) return running
-  const work = (async (): Promise<TogetherCatalogueSnapshot | null> => {
-    try {
-      const result = await fetchTogetherLiveModels({ baseUrl: togetherApiBase(env), key: key.key, ...(opts?.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}) })
-      const snapshot: TogetherCatalogueSnapshot = { keySource: key.source, models: result.models, otherKinds: result.otherKinds, fetchedAtMs: now() }
-      cache.set(identity, snapshot)
-      return snapshot
-    } catch (error) {
-      const refused = error instanceof TogetherCatalogueHttpError && (error.status === 401 || error.status === 403)
-      const snapshot: TogetherCatalogueSnapshot = {
-        keySource: key.source, models: refused ? [] : cached?.models ?? [], otherKinds: cached?.otherKinds ?? 0, fetchedAtMs: refused ? 0 : cached?.fetchedAtMs ?? 0,
-        lastAttemptAtMs: now(), lastError: (error instanceof Error ? error.message : String(error)).split(key.key).join('[redacted]'),
-      }
-      cache.set(identity, snapshot)
-      return snapshot
-    } finally {
-      inFlight.delete(identity)
-      bumpCatalogueEpoch()
-    }
-  })()
-  inFlight.set(identity, work)
-  return work
 }
 
 interface TogetherCatalogueRow {
@@ -177,9 +118,4 @@ export function togetherCatalogueRows(env: NodeJS.ProcessEnv = hostEnv()): { row
 
 export function togetherContextWindowFor(model: string, env: NodeJS.ProcessEnv = hostEnv()): number | undefined {
   return togetherListedModel(getCachedTogetherCatalogue(env), model)?.contextLength ?? togetherDisplayPin(model)?.contextWindow
-}
-
-export function __resetTogetherCatalogueForTest(): void {
-  cache.clear()
-  inFlight.clear()
 }

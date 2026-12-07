@@ -1,9 +1,7 @@
+import { compatRoadCatalogue, type CompatRoadSnapshot } from '../openaicompat/compatRoadCatalogue.js'
 import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
 import { getUserAgent } from '../requestHeaders.js'
-import { credentialFingerprint } from '../../sign-in/account-ledger/credentialIdentity.js'
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
-import { bumpCatalogueEpoch } from '../catalogueEpoch.js'
-import { catalogueTrafficVerdict } from '../catalogueGate.js'
 import { catalogueBodyJson, modelsEndpointUnreachable } from '../catalogueBody.js'
 import { mistralApiBase, resolveMistralApiKey } from './mistralAccounts.js'
 import { MISTRAL_DISPLAY_PINS, isMistralChatModelId, mistralDisplayName, mistralDisplayPin } from '../../facts/pins/mistralPins.js'
@@ -74,76 +72,21 @@ export async function fetchMistralLiveModels(opts: { baseUrl: string; key: strin
   return { models, fetchedAtMs: Date.now() }
 }
 
-export interface MistralCatalogueSnapshot {
-  keySource: 'env' | 'stored'
-  models: MistralLiveModel[]
-  fetchedAtMs: number
-  lastAttemptAtMs?: number
-  lastError?: string
-}
+export type MistralCatalogueSnapshot = CompatRoadSnapshot<MistralLiveModel>
 
-const cache = new Map<string, MistralCatalogueSnapshot>()
-const inFlight = new Map<string, Promise<MistralCatalogueSnapshot | null>>()
-function identityOf(env: NodeJS.ProcessEnv): string {
-  const key = resolveMistralApiKey(env)
-  return key ? `${key.source}:${credentialFingerprint(key.key)}:${mistralApiBase(env)}` : 'none'
-}
+const road = compatRoadCatalogue({
+  lane: 'mistral', apiBase: mistralApiBase, resolveApiKey: resolveMistralApiKey, fetchLive: fetchMistralLiveModels, refusal: MistralCatalogueHttpError,
+  liveIds: snapshot => snapshot.models.flatMap(row => [row.id.toLowerCase(), ...row.aliases.map(alias => alias.toLowerCase())]),
+})
 
-export function getCachedMistralCatalogue(env: NodeJS.ProcessEnv = hostEnv()): MistralCatalogueSnapshot | null {
-  return resolveMistralApiKey(env) ? cache.get(identityOf(env)) ?? null : null
-}
-
-const EMPTY_IDS: ReadonlySet<string> = new Set()
-const liveIdSets = new WeakMap<MistralCatalogueSnapshot, ReadonlySet<string>>()
-export function cachedLiveIds(env: NodeJS.ProcessEnv = hostEnv()): ReadonlySet<string> {
-  if (cache.size === 0) return EMPTY_IDS
-  const snapshot = getCachedMistralCatalogue(env)
-  if (!snapshot?.fetchedAtMs) return EMPTY_IDS
-  let ids = liveIdSets.get(snapshot)
-  if (!ids) {
-    ids = new Set(snapshot.models.flatMap(row => [row.id.toLowerCase(), ...row.aliases.map(alias => alias.toLowerCase())]))
-    liveIdSets.set(snapshot, ids)
-  }
-  return ids
-}
+export const getCachedMistralCatalogue = road.getCached
+export const refreshMistralCatalogue = road.refresh
+export const cachedLiveIds = road.liveIds
+export const __resetMistralCatalogueForTest = road.reset
 
 export function mistralListedModel(snapshot: MistralCatalogueSnapshot | null, id: string): MistralLiveModel | undefined {
   const wanted = id.trim().toLowerCase()
   return snapshot?.models.find(row => row.id.toLowerCase() === wanted || row.aliases.some(alias => alias.toLowerCase() === wanted))
-}
-
-export function refreshMistralCatalogue(opts?: { force?: boolean; fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; now?: () => number }): Promise<MistralCatalogueSnapshot | null> {
-  const env = opts?.env ?? hostEnv()
-  const now = opts?.now ?? Date.now
-  const key = resolveMistralApiKey(env)
-  const identity = identityOf(env)
-  const cached = key ? cache.get(identity) ?? null : null
-  if (!key || !catalogueTrafficVerdict('mistral', env).allowed) return Promise.resolve(cached)
-  const anchor = cached?.lastAttemptAtMs ?? cached?.fetchedAtMs ?? 0
-  if (!opts?.force && cached && now() - anchor < 300_000) return Promise.resolve(cached)
-  const running = inFlight.get(identity)
-  if (running) return running
-  const work = (async (): Promise<MistralCatalogueSnapshot | null> => {
-    try {
-      const result = await fetchMistralLiveModels({ baseUrl: mistralApiBase(env), key: key.key, ...(opts?.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}) })
-      const snapshot: MistralCatalogueSnapshot = { keySource: key.source, models: result.models, fetchedAtMs: now() }
-      cache.set(identity, snapshot)
-      return snapshot
-    } catch (error) {
-      const refused = error instanceof MistralCatalogueHttpError && (error.status === 401 || error.status === 403)
-      const snapshot: MistralCatalogueSnapshot = {
-        keySource: key.source, models: refused ? [] : cached?.models ?? [], fetchedAtMs: refused ? 0 : cached?.fetchedAtMs ?? 0,
-        lastAttemptAtMs: now(), lastError: (error instanceof Error ? error.message : String(error)).split(key.key).join('[redacted]'),
-      }
-      cache.set(identity, snapshot)
-      return snapshot
-    } finally {
-      inFlight.delete(identity)
-      bumpCatalogueEpoch()
-    }
-  })()
-  inFlight.set(identity, work)
-  return work
 }
 
 export interface MistralCatalogueRow {
@@ -183,9 +126,4 @@ export function mistralModelFacts(id: string, env: NodeJS.ProcessEnv = hostEnv()
     ...((live?.tools ?? pin?.tools) !== undefined ? { tools: live?.tools ?? pin?.tools } : {}),
     efforts: reasoning === true ? pin?.efforts ?? ['none', 'high'] : [],
   }
-}
-
-export function __resetMistralCatalogueForTest(): void {
-  cache.clear()
-  inFlight.clear()
 }

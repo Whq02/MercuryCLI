@@ -1,9 +1,7 @@
+import { compatRoadCatalogue, type CompatRoadSnapshot } from '../openaicompat/compatRoadCatalogue.js'
 import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
 import { getUserAgent } from '../requestHeaders.js'
-import { credentialFingerprint } from '../../sign-in/account-ledger/credentialIdentity.js'
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
-import { bumpCatalogueEpoch } from '../catalogueEpoch.js'
-import { catalogueTrafficVerdict } from '../catalogueGate.js'
 import { catalogueBodyJson, modelsEndpointUnreachable } from '../catalogueBody.js'
 import { qualifiedWireId } from '../routeLaw.js'
 import { meliousApiBase, resolveMeliousApiKey } from './meliousAccounts.js'
@@ -86,53 +84,14 @@ export async function fetchMeliousLiveModels(opts: { baseUrl: string; key: strin
   return { models, otherLines, fetchedAtMs: Date.now() }
 }
 
-export interface MeliousCatalogueSnapshot {
-  keySource: 'env' | 'stored'
-  models: MeliousModel[]
-  otherLines: number
-  fetchedAtMs: number
-  lastAttemptAtMs?: number
-  lastError?: string
-}
-const cache = new Map<string, MeliousCatalogueSnapshot>()
-const inFlight = new Map<string, Promise<MeliousCatalogueSnapshot | null>>()
-function identityOf(env: NodeJS.ProcessEnv): string {
-  const key = resolveMeliousApiKey(env)
-  return key ? `${key.source}:${credentialFingerprint(key.key)}:${meliousApiBase(env)}` : 'none'
-}
-export function getCachedMeliousCatalogue(env: NodeJS.ProcessEnv = hostEnv()): MeliousCatalogueSnapshot | null {
-  return resolveMeliousApiKey(env) ? cache.get(identityOf(env)) ?? null : null
-}
-export function refreshMeliousCatalogue(opts?: { force?: boolean; fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; now?: () => number }): Promise<MeliousCatalogueSnapshot | null> {
-  const env = opts?.env ?? hostEnv()
-  const now = opts?.now ?? Date.now
-  const key = resolveMeliousApiKey(env)
-  const identity = identityOf(env)
-  const cached = key ? cache.get(identity) ?? null : null
-  if (!key || !catalogueTrafficVerdict('melious', env).allowed) return Promise.resolve(cached)
-  const anchor = cached?.lastAttemptAtMs ?? cached?.fetchedAtMs ?? 0
-  if (!opts?.force && cached && now() - anchor < 300_000) return Promise.resolve(cached)
-  const running = inFlight.get(identity)
-  if (running) return running
-  const work = (async (): Promise<MeliousCatalogueSnapshot | null> => {
-    try {
-      const result = await fetchMeliousLiveModels({ baseUrl: meliousApiBase(env), key: key.key, ...(opts?.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}) })
-      const snapshot = { keySource: key.source, ...result, fetchedAtMs: now() }
-      cache.set(identity, snapshot)
-      return snapshot
-    } catch (error) {
-      const refused = error instanceof MeliousCatalogueHttpError && (error.status === 401 || error.status === 403)
-      const snapshot: MeliousCatalogueSnapshot = {
-        keySource: key.source, models: refused ? [] : cached?.models ?? [], otherLines: cached?.otherLines ?? 0, fetchedAtMs: refused ? 0 : cached?.fetchedAtMs ?? 0,
-        lastAttemptAtMs: now(), lastError: (error instanceof Error ? error.message : String(error)).split(key.key).join('[redacted]'),
-      }
-      cache.set(identity, snapshot)
-      return snapshot
-    } finally { inFlight.delete(identity); bumpCatalogueEpoch() }
-  })()
-  inFlight.set(identity, work)
-  return work
-}
+export type MeliousCatalogueSnapshot = CompatRoadSnapshot<MeliousModel, 'otherLines'>
+
+const road = compatRoadCatalogue({
+  lane: 'melious', apiBase: meliousApiBase, resolveApiKey: resolveMeliousApiKey, fetchLive: fetchMeliousLiveModels, refusal: MeliousCatalogueHttpError, tally: 'otherLines',
+})
+
+export const getCachedMeliousCatalogue = road.getCached
+export const refreshMeliousCatalogue = road.refresh
 
 export function meliousListedModel(id: string, env: NodeJS.ProcessEnv = hostEnv()): MeliousModel | undefined {
   const models = getCachedMeliousCatalogue(env)?.models

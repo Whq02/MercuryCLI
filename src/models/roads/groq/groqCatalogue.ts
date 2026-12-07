@@ -1,9 +1,7 @@
+import { compatRoadCatalogue, type CompatRoadSnapshot } from '../openaicompat/compatRoadCatalogue.js'
 import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
 import { getUserAgent } from '../requestHeaders.js'
-import { credentialFingerprint } from '../../sign-in/account-ledger/credentialIdentity.js'
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
-import { bumpCatalogueEpoch } from '../catalogueEpoch.js'
-import { catalogueTrafficVerdict } from '../catalogueGate.js'
 import { catalogueBodyJson, modelsEndpointUnreachable } from '../catalogueBody.js'
 import { groqApiBase, resolveGroqApiKey } from './groqAccounts.js'
 import { GROQ_DISPLAY_PINS, GROQ_OBSERVED_AT, isGroqTextModelId, groqDisplayName, groqDisplayPin, groqWireId, groqQualifiedId } from '../../facts/pins/groqPins.js'
@@ -64,63 +62,19 @@ export async function fetchGroqLiveModels(opts: { baseUrl: string; key: string; 
   return { models, otherLines, fetchedAtMs: Date.now() }
 }
 
-export interface GroqCatalogueSnapshot {
-  keySource: 'env' | 'stored'
-  models: GroqLiveModel[]
-  otherLines: number
-  fetchedAtMs: number
-  lastAttemptAtMs?: number
-  lastError?: string
-}
+export type GroqCatalogueSnapshot = CompatRoadSnapshot<GroqLiveModel, 'otherLines'>
 
-const cache = new Map<string, GroqCatalogueSnapshot>()
-const inFlight = new Map<string, Promise<GroqCatalogueSnapshot | null>>()
-function identityOf(env: NodeJS.ProcessEnv): string {
-  const key = resolveGroqApiKey(env)
-  return key ? `${key.source}:${credentialFingerprint(key.key)}:${groqApiBase(env)}` : 'none'
-}
+const road = compatRoadCatalogue({
+  lane: 'groq', apiBase: groqApiBase, resolveApiKey: resolveGroqApiKey, fetchLive: fetchGroqLiveModels, refusal: GroqCatalogueHttpError, tally: 'otherLines',
+})
 
-export function getCachedGroqCatalogue(env: NodeJS.ProcessEnv = hostEnv()): GroqCatalogueSnapshot | null {
-  return resolveGroqApiKey(env) ? cache.get(identityOf(env)) ?? null : null
-}
+export const getCachedGroqCatalogue = road.getCached
+export const refreshGroqCatalogue = road.refresh
+export const __resetGroqCatalogueForTest = road.reset
 
 export function groqListedModel(snapshot: GroqCatalogueSnapshot | null, id: string): GroqLiveModel | undefined {
   const wanted = groqWireId(id).toLowerCase()
   return snapshot?.models.find(row => row.id.toLowerCase() === wanted)
-}
-
-export function refreshGroqCatalogue(opts?: { force?: boolean; fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; now?: () => number }): Promise<GroqCatalogueSnapshot | null> {
-  const env = opts?.env ?? hostEnv()
-  const now = opts?.now ?? Date.now
-  const key = resolveGroqApiKey(env)
-  const identity = identityOf(env)
-  const cached = key ? cache.get(identity) ?? null : null
-  if (!key || !catalogueTrafficVerdict('groq', env).allowed) return Promise.resolve(cached)
-  const anchor = cached?.lastAttemptAtMs ?? cached?.fetchedAtMs ?? 0
-  if (!opts?.force && cached && now() - anchor < 300_000) return Promise.resolve(cached)
-  const running = inFlight.get(identity)
-  if (running) return running
-  const work = (async (): Promise<GroqCatalogueSnapshot | null> => {
-    try {
-      const result = await fetchGroqLiveModels({ baseUrl: groqApiBase(env), key: key.key, ...(opts?.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}) })
-      const snapshot: GroqCatalogueSnapshot = { keySource: key.source, models: result.models, otherLines: result.otherLines, fetchedAtMs: now() }
-      cache.set(identity, snapshot)
-      return snapshot
-    } catch (error) {
-      const refused = error instanceof GroqCatalogueHttpError && (error.status === 401 || error.status === 403)
-      const snapshot: GroqCatalogueSnapshot = {
-        keySource: key.source, models: refused ? [] : cached?.models ?? [], otherLines: cached?.otherLines ?? 0, fetchedAtMs: refused ? 0 : cached?.fetchedAtMs ?? 0,
-        lastAttemptAtMs: now(), lastError: (error instanceof Error ? error.message : String(error)).split(key.key).join('[redacted]'),
-      }
-      cache.set(identity, snapshot)
-      return snapshot
-    } finally {
-      inFlight.delete(identity)
-      bumpCatalogueEpoch()
-    }
-  })()
-  inFlight.set(identity, work)
-  return work
 }
 
 interface GroqCatalogueRow {
@@ -162,9 +116,4 @@ export function groqContextWindowFor(model: string): number | undefined {
 
 export function groqOutputMaxFor(model: string): number | undefined {
   return groqListedModel(getCachedGroqCatalogue(), model)?.outputMax ?? groqDisplayPin(model)?.outputMax
-}
-
-export function __resetGroqCatalogueForTest(): void {
-  cache.clear()
-  inFlight.clear()
 }
