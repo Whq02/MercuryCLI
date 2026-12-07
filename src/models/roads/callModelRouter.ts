@@ -38,6 +38,7 @@ import { readStoredImageRefsForRequest } from '../../platform/images/imageStore.
 import { withBackupVote } from '../../engine/requests/backupEngines.js'
 import { CHOOSE_A_MODEL_DOOR, isChooseAModel } from '../catalogue/computedDefault.js'
 import { rosterRefusal } from '../catalogue/modelAllowlist.js'
+import { isAgyModel } from '../catalogue/agyModel.js'
 
 export {
   classifyModelRoute,
@@ -126,6 +127,10 @@ export async function* routedCallModel(params: CallModelParams): CallModelStream
 async function* dispatchRoute(params: CallModelParams): CallModelStream {
   if (isChooseAModel(params.options.model)) {
     yield createAssistantAPIErrorMessage({ content: CHOOSE_A_MODEL_DOOR, error: 'authentication_failed' })
+    return
+  }
+  if (isAgyModel(params.options.model)) {
+    yield createAssistantAPIErrorMessage({ content: `${API_ERROR_MESSAGE_PREFIX}: Google's agy runs this session as its own agent, so no model is asked for it and nothing was sent.`, error: 'invalid_request' })
     return
   }
   const outside = rosterRefusalOf(params.options.model)
