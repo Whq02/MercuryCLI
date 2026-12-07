@@ -289,7 +289,7 @@ A session's name updates in three stages: when created, `"new session ·
 the prompt; and after at least two assistant replies, a short generated title
 if no title has been set. The request uses the local helper if it is serving,
 otherwise a cheaper model offered by the same provider when one with known
-prices is listed, or the current model otherwise — always at an effort near
+prices is listed, or the current model otherwise, always at an effort near
 `low` where supported. On a local model it disables thinking and caps the
 request at 1,024 output tokens.
 A failed attempt leaves the title unchanged and can retry after 15 minutes.
