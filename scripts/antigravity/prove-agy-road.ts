@@ -1,8 +1,12 @@
 #!/usr/bin/env bun
 import { openRoad } from './standIn.ts'
 
+const preloadDefault = process.env.MERCURY_AGY_PATH
 const road = openRoad('agy-road')
 const { t } = road
+
+t.section('control: every proof starts with the agy seam at none, from the proof preload')
+t.check('MERCURY_AGY_PATH is none when this proof starts', preloadDefault === 'none', `${String(preloadDefault)} — scripts/lib/proofHomePreload.ts sets it in its entryTakesProofHome block`)
 
 t.section('control: the tripwire refuses a request that leaves loopback')
 {
