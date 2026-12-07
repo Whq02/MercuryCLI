@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { usePublish } from '../effects/effects.js'
 import { enqueueNotification } from '../notifications/notifications.js'
 import { credentialWallLineForModel } from '../../models/roads/credentialWall.js'
@@ -46,6 +46,7 @@ export function useAuthWallHold(
   composer: Composer,
   model: () => string,
 ): AuthWallHoldHandle {
+  const [openedAt] = useState(Date.now)
   const heldRef = useRef<HeldPrompt | null>(null)
   const seenRef = useRef<Set<string>>(new Set())
   const composerRef = useRef(composer)
@@ -57,12 +58,12 @@ export function useAuthWallHold(
   setAppStateRef.current = setAppState
 
   usePublish(() => {
-    const hold = promptBehindAuthWall(messages)
+    const hold = promptBehindAuthWall(messages, openedAt)
     if (hold === null || seenRef.current.has(hold.errorUuid)) return
     seenRef.current.add(hold.errorUuid)
     heldRef.current = { ...hold, epoch: signInLedgerEpoch(), model: modelRef.current() }
     if (composerRef.current.text().trim() === '') composerRef.current.restore(hold.text)
-  }, [messages])
+  }, [messages, openedAt])
 
   return useMemo<AuthWallHoldHandle>(
     () => ({

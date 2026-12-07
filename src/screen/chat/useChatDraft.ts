@@ -45,7 +45,7 @@ export function useChatDraft({
   }, []);
   const authWallHold = useAuthWallHold(
     messages,
-    { text: () => pendingInput.text(), restore: (text: string) => setInputValue(text) },
+    { text: () => pendingInput.text(), restore: (text: string) => pendingInput.edit(text, { restored: true }) },
     () => getFocusedSessionConnector().modelFacts().effective,
   );
   const insertTextRef = useRef<{ insert: (text: string) => void; setInputWithCursor: (value: string, cursor: number) => void; cursorOffset: number } | null>(null);
