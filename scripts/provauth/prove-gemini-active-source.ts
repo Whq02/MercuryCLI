@@ -41,6 +41,20 @@ check('the key receipt names no second source when none is stored', !keyOnly.rec
 secrets.writeStoredGeminiApiKey(null)
 writeFileSync(accounts.geminiAuthPathForDisplay(), JSON.stringify({ version: 1 }), { mode: 0o600 })
 await connectGoogleAccount(1)
+let firstPosts = 0
+let nextHits = 0
+const next = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => { nextHits++; return new Response(null, { status: 204 }) } })
+const first = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: req => {
+  if (req.method === 'POST' && new URL(req.url).pathname === '/token') firstPosts++
+  return Response.redirect(next.url, 303)
+} })
+try {
+  await accounts.currentGeminiTokens({ force: true, env: { ...process.env, MERCURY_GEMINI_OAUTH_TOKEN_BASE: new URL('/token', first.url).href } })
+  check('the chosen gateway receives the token POST but its redirect is not followed', firstPosts === 1 && nextHits === 0, `${firstPosts} token POST, ${nextHits} redirected requests; postGoogleToken in geminiAccounts.ts must refuse redirects`)
+} finally {
+  first.stop(true)
+  next.stop(true)
+}
 const oauthOnly = await login.finishGeminiOauthConnect(noCatalogue)
 check('a Google sign-in alone is the active source and its receipt says so', oauthOnly.ok && accounts.resolveGeminiAccount()?.kind === 'oauth' && oauthOnly.receipt.includes('the active source') && !oauthOnly.receipt.includes('An API key is also stored'), oauthOnly.receipt)
 
