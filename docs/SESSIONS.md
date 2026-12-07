@@ -399,13 +399,14 @@ refused for its size: it is shrunk to the provider's published limits
 (`/health` names the active image processor); the only refusal
 is an image whose smallest encoding still exceeds the limit, and the error
 names which limit and what size. Each provider's rule is its own: the Claude
-API caps an image at 10 MB of base64 and 8000 px a side, and at 2000 px a
-side once a request carries more than 20 images, while the OpenAI
-API caps a request at 512 MB and an image at 30,000 patches of 32 px, so a
-GPT session shrinks a large image to that patch count and never to a byte
-figure. The many-images cap is applied when each request is composed: the
-images the request carries are counted, the earlier turns' included, and
-every image over the cap that count implies rides as a sized copy while
+API caps an image at 10 MB of base64 and 8,000 px a side, with a stricter
+cap for requests with more than 20 images. For Claude, Mercury sizes images
+to 3,000 px a side from their first send and uses a smaller cap if a refusal
+states one for the conversation. The OpenAI API caps a request at 512 MB
+and an image at 30,000 patches of 32 px, so a GPT session shrinks a large
+image to that patch count and never to a byte figure. When Mercury composes
+a request it counts images from earlier turns as well as new ones. An image
+over the applicable cap rides as a sized copy while
 the conversation file keeps the original, so a long image-heavy session
 carries on past its twentieth image. An image the image library cannot
 size (a JPEG or an interlaced PNG where only the JavaScript road serves)
