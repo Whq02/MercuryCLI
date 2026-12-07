@@ -92,7 +92,7 @@ export function identityChecks(context: HealthContext): CheckSpec[] {
       id: 'command-on-path',
       label: 'Command on PATH',
       run: async () => {
-        const [{ resolveInstallProvenance }, { resolveLayoutRoots, readWindowsScriptPolicies, windowsScriptPolicyNotice, WIN32_POWERSHELL_ENTRY }, { commandOnPath, commandOnPathWarning, npmWrapperOnPath }] = await Promise.all([
+        const [{ resolveInstallProvenance }, { resolveLayoutRoots, readWindowsScriptPolicies, windowsScriptPolicyNotice, WIN32_POWERSHELL_ENTRY }, { commandOnPath, commandOnPathWarning, npmWrapperOnPath, staleStableCommandWarning }] = await Promise.all([
           import('../../update-channel/installProvenance.js'),
           import('../../update-channel/installLayout.js'),
           import('../../update-channel/installPath.js'),
@@ -118,6 +118,8 @@ export function identityChecks(context: HealthContext): CheckSpec[] {
         if (found.state === 'absent') {
           return { status: 'info', evidence: `no \`mercury\` is on your PATH; this Mercury runs from ${p.activeRoot}` }
         }
+        const stale = staleStableCommandWarning(roots, found, p)
+        if (stale !== null) return { status: 'warn', evidence: stale[0], fix: stale[1] }
         const managedWords =
           found.state === 'stable' ? ` — the stable command of the managed install${p.managedCoResident?.current ? ` (${p.managedCoResident.current})` : ''}` : ''
         return { status: 'info', evidence: `the \`mercury\` your shell runs is ${found.resolved}${managedWords}; this Mercury runs from ${p.activeRoot}` }

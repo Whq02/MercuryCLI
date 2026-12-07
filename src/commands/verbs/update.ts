@@ -199,6 +199,8 @@ async function installerRoad(
   }
 }
 
+const shellCommandWords = (lines: [fact: string, fix: string] | null): string => (lines ? `\n  ${lines[0]}\n  ${lines[1]}` : '')
+
 export async function update(options: UpdateCliOptions = {}): Promise<never> {
   const roots = resolveLayoutRoots()
   const provenance = resolveInstallProvenance()
@@ -206,7 +208,8 @@ export async function update(options: UpdateCliOptions = {}): Promise<never> {
   const sourceCheckout = provenance.kind === 'development' && readCurrentVersionState(roots).state === 'absent'
   const sourceCheckoutReason = `this Mercury is a source checkout at ${provenance.activeRoot} and no managed install lives under ${roots.versionsDir}; \`mercury update\` manages installs made by \`mercury install\` or the install script`
   const sourceCheckoutRemedy = 'rebuild it with `git pull && bun run build.ts`'
-  const npmWrapper = provenance.kind === 'managed' ? npmWrapperOnPath(commandOnPath(roots)) : null
+  const shellAtStart = provenance.kind === 'managed' ? commandOnPath(roots) : null
+  const npmWrapper = shellAtStart === null ? null : npmWrapperOnPath(shellAtStart)
   const reinstallCommand = updateReinstallCommand(provenance, npmWrapper)
   const { cliError, failJson } = refusalExits(reinstallCommand)
   const picked = [options.check, options.status, options.rollback].filter(Boolean).length
@@ -300,11 +303,11 @@ export async function update(options: UpdateCliOptions = {}): Promise<never> {
     if (ghWarning && !options.json) console.error(ghWarning)
     if (options.json) {
       const ok = check.state === 'update-available' || check.state === 'current' || check.state === 'no-releases'
-      return ok
-        ? emitJson({ mode: 'check', ...check, provenance: provenanceRecord })
-        : failJson({ mode: 'check', ...check, provenance: provenanceRecord })
+      const record = shellAtStart === null ? { mode: 'check', ...check, provenance: provenanceRecord } : { mode: 'check', ...check, provenance: provenanceRecord, commandOnPath: shellAtStart }
+      return ok ? emitJson(record) : failJson(record)
     }
     const thisMercury = provenance.kind !== 'managed' ? `\n  this Mercury: ${provenanceStatusWords(provenance, npmWrapper)}` : ''
+    const shellWords = shellAtStart === null ? '' : shellCommandWords(commandOnPathWarning(roots, shellAtStart))
     switch (check.state) {
       case 'update-available': {
         const next = installer
@@ -314,13 +317,13 @@ export async function update(options: UpdateCliOptions = {}): Promise<never> {
             : `run \`mercury update\` to install it${npmWrapper === null ? '' : ` (${NPM_WRAPPER_ROAD_WORDS})`}`
         const beside = !installer && !sourceCheckout ? thisMercury : ''
         return cliOk(
-          `update available: ${check.tag} (installed: ${check.installed})\n  asset: ${check.assetName}\n  channel: ${check.channelRepo} (${describeChannelRoad(check.road)})${beside}\n${next}`,
+          `update available: ${check.tag} (installed: ${check.installed})\n  asset: ${check.assetName}\n  channel: ${check.channelRepo} (${describeChannelRoad(check.road)})${beside}${shellWords}\n${next}`,
         )
       }
       case 'current':
-        return cliOk(`Mercury is current: ${check.installed} (channel: ${check.channelRepo}, ${describeChannelRoad(check.road)})${thisMercury}`)
+        return cliOk(`Mercury is current: ${check.installed} (channel: ${check.channelRepo}, ${describeChannelRoad(check.road)})${thisMercury}${shellWords}`)
       case 'no-releases':
-        return cliOk(`no releases found on ${check.channelRepo} (${describeChannelRoad(check.road)}); installed: ${check.installed}${thisMercury}`)
+        return cliOk(`no releases found on ${check.channelRepo} (${describeChannelRoad(check.road)}); installed: ${check.installed}${thisMercury}${shellWords}`)
       case 'access-unavailable':
         return cliError(`update check unavailable: ${check.access.note}\n  ${check.access.remedy}`)
       case 'unsupported-platform':
@@ -354,7 +357,7 @@ export async function update(options: UpdateCliOptions = {}): Promise<never> {
   const daemonLine = daemon === null ? '' : `\n${daemon.line}`
   const openWindows = result.state === 'updated' ? OPEN_WINDOWS_LINE : null
   const openWindowsLineText = openWindows === null ? '' : `\n${openWindows}`
-  const shellCommand = result.state === 'updated' ? commandOnPath(roots) : null
+  const shellCommand = installCurrent ? commandOnPath(roots) : null
   try {
     const { runLifecycleVerbOpportunity } = await import('../../platform/housekeeping/backgroundHousekeeping.js')
     await runLifecycleVerbOpportunity('update')
@@ -378,8 +381,7 @@ export async function update(options: UpdateCliOptions = {}): Promise<never> {
           : result.shim.state === 'written'
             ? `\n  stable command refreshed: ${result.shim.path}`
             : ''
-      const shellLines = shellCommand ? commandOnPathWarning(roots, shellCommand, 'the updated one') : null
-      const shellWords = shellLines ? `\n  ${shellLines[0]}\n  ${shellLines[1]}` : ''
+      const shellWords = shellCommand ? shellCommandWords(commandOnPathWarning(roots, shellCommand, 'the updated one')) : ''
       const prunedLine = result.pruned.length > 0 ? `\n  removed older versions: ${result.pruned.join(', ')}` : ''
       const leftLine = result.left.length > 0 ? `\n  older versions not removed whole (a file in them is still in use, or could not be deleted; the next update tries again): ${result.left.join(', ')}` : ''
       return cliOk(
@@ -389,7 +391,7 @@ export async function update(options: UpdateCliOptions = {}): Promise<never> {
     case 'no-update':
       switch (result.check.state) {
         case 'current':
-          return cliOk(`Mercury is current: ${result.check.installed} (channel: ${result.check.channelRepo}, ${describeChannelRoad(result.check.road)})${daemonLine}`)
+          return cliOk(`Mercury is current: ${result.check.installed} (channel: ${result.check.channelRepo}, ${describeChannelRoad(result.check.road)})${shellCommand ? shellCommandWords(commandOnPathWarning(roots, shellCommand)) : ''}${daemonLine}`)
         case 'no-releases':
           return cliOk(`no releases found on ${result.check.channelRepo} (${describeChannelRoad(result.check.road)}); installed: ${result.check.installed}`)
         case 'access-unavailable':

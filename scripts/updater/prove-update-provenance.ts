@@ -312,6 +312,30 @@ if (IS_WIN) {
   const r = run(bundle, ['update', '--allow-unsigned'], env(pathOf(binDir, otherBin)))
   check('(e) the stable command absent before the update and another `mercury` later on PATH: after the update writes the stable command first, nothing is said about the `mercury` the shell runs (the lookup is fresh, never the cached hit from before the update)', r.code === 0 && pointer() === V_NEW && existsSync(shim) && !r.stdout.includes('your shell runs') && !r.stdout.includes('is on your PATH'), r.all.slice(0, 600))
 }
+{
+  const bundle = seedInstalled(V_NEW, { realBundle: true })
+  const shadowed = [`the \`mercury\` your shell runs is ${foreignMercury}; the stable command is ${shim}`, aheadFix]
+  const r = run(bundle, ['update', '--allow-unsigned'], env(pathOf(otherBin, binDir)))
+  const lines = r.stdout.trim().split('\n').map(l => l.trim())
+  check(
+    '(f) already current with another `mercury` ahead of the stable command: the update says it is current, and under that line names both paths and the fix, as it does after an update',
+    r.code === 0 && pointer() === V_NEW && existsSync(shim) && lines[0]!.startsWith(`Mercury is current: ${V_NEW} `) && lines[1] === shadowed[0] && lines[2] === shadowed[1],
+    r.all.slice(0, 900),
+  )
+  const first = run(bundle, ['update', '--allow-unsigned'], env(pathOf(binDir, otherBin)))
+  check('(f) current and the stable command first on PATH: nothing is said about the `mercury` the shell runs', first.code === 0 && first.stdout.includes(`Mercury is current: ${V_NEW} `) && !first.stdout.includes('your shell runs'), first.all.slice(0, 500))
+  const checked = run(bundle, ['update', '--check'], env(pathOf(otherBin, binDir)))
+  const checkedLines = checked.stdout.trim().split('\n').map(l => l.trim())
+  check('(g) --check on a current install with another `mercury` ahead: the same two lines under the answer', checked.code === 0 && checkedLines[0]!.startsWith(`Mercury is current: ${V_NEW} `) && checkedLines[1] === shadowed[0] && checkedLines[2] === shadowed[1], checked.all.slice(0, 700))
+  const record = parse(run(bundle, ['update', '--check', '--json'], env(pathOf(otherBin, binDir))).stdout)
+  const found = record?.commandOnPath as { state?: string; resolved?: string } | undefined
+  check("(g) --check --json carries the shell's command beside the answer", record?.state === 'current' && found?.state === 'other' && found?.resolved === foreignMercury, JSON.stringify(record).slice(0, 300))
+  const older = seedInstalled(V_OLD, { realBundle: true })
+  const behind = run(older, ['update', '--check'], env(pathOf(otherBin, binDir)))
+  check('(g) --check that finds an update, with another `mercury` ahead: the two lines stand above the line that says what to run', behind.code === 0 && behind.stdout.includes(`update available: v${V_NEW} (installed: ${V_OLD})`) && behind.stdout.includes(`\n  ${shadowed[0]}\n  ${shadowed[1]}\nrun \`mercury update\` to install it`), behind.all.slice(0, 900))
+  const calm = run(older, ['update', '--check'], env(pathOf(binDir, otherBin)))
+  check('(g) --check with the stable command first on PATH says nothing about the `mercury` the shell runs', calm.code === 0 && calm.stdout.includes('update available:') && !calm.stdout.includes('your shell runs'), calm.all.slice(0, 500))
+}
 
 section('§4 THE HEALTH — the provenance row names the updating tool; the command-on-path row says whether the shell runs the stable command')
 const healthRow = (bundle: string, id: string, environment: Record<string, string>): { status?: string; evidence?: string; fix?: string } | null => {
@@ -347,6 +371,25 @@ const healthRow = (bundle: string, id: string, environment: Record<string, strin
     const absent = healthRow(bundle, 'command-on-path', env(pathOf()))
     check('no `mercury` on PATH: warn with the fix', absent?.status === 'warn' && absent?.evidence === `no \`mercury\` is on your PATH; the stable command is ${shim}` && absent?.fix === onFix, JSON.stringify(absent))
   }
+}
+{
+  const built = /^homebrew (\S+)/.exec(healthRow(kegBundle, 'install-provenance', env(pathOf()))?.evidence ?? '')?.[1] ?? ''
+  seedInstalled(V_NEW)
+  const beside = healthRow(kegBundle, 'command-on-path', env(pathOf(binDir)))
+  check(
+    'a Homebrew install whose shell runs the stable command of a managed install as new as it or newer: an observation, as before',
+    beside?.status === 'info' && beside?.evidence === `the \`mercury\` your shell runs is ${shim} — the stable command of the managed install (${V_NEW}); this Mercury runs from ${libexec}`,
+    JSON.stringify(beside),
+  )
+  seedInstalled('0.0.1')
+  const stale = healthRow(kegBundle, 'command-on-path', env(pathOf(binDir)))
+  check(
+    'the same install behind the stable command of an older managed install, the stale shim ahead on PATH: warn, naming the command the shell runs, both versions, where this Mercury runs from, and the two ways out',
+    built !== '' && stale?.status === 'warn' && stale?.evidence === `the \`mercury\` your shell runs is ${shim} — the stable command of the managed install (0.0.1), older than this Mercury (${built}), which runs from ${libexec}` && stale?.fix === 'run `mercury update` to bring that install up to date, or `mercury install --uninstall` to remove it',
+    JSON.stringify(stale),
+  )
+  const aside = healthRow(kegBundle, 'command-on-path', env(pathOf(otherBin, binDir)))
+  check('with another `mercury` ahead of that stale shim the row stays the observation it was: the stale one is not what the shell runs', aside?.status === 'info' && aside?.evidence === `the \`mercury\` your shell runs is ${foreignMercury}; this Mercury runs from ${libexec}`, JSON.stringify(aside))
 }
 
 await server.close()

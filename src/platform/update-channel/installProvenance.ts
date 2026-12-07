@@ -364,6 +364,10 @@ export function resolveInstallProvenance(): InstallProvenanceV1 {
   return memoized
 }
 
+export function isSourceCheckout(p: Pick<InstallProvenanceV1, 'kind' | 'evidence'>): boolean {
+  return p.kind === 'development' && !p.evidence.includes(DEPLOYED_SOURCE_EVIDENCE)
+}
+
 export function provenanceGuidance(p: InstallProvenanceV1): string {
   switch (p.kind) {
     case 'managed':
@@ -375,9 +379,7 @@ export function provenanceGuidance(p: InstallProvenanceV1): string {
     case 'npm':
       return `update with \`mercury update\` (it runs \`${NPM_UPDATE_COMMAND}\` after asking; \`--yes\` skips the question; check: \`mercury update --check\`)`
     case 'development':
-      return p.evidence.includes(DEPLOYED_SOURCE_EVIDENCE)
-        ? 'redeploy with scripts/ops/deploy-runtime.sh'
-        : 'rebuild with `git pull && bun run build.ts`'
+      return isSourceCheckout(p) ? 'rebuild with `git pull && bun run build.ts`' : 'redeploy with scripts/ops/deploy-runtime.sh'
     case 'extracted-release':
       return 'update by extracting a newer release archive in place, or adopt the managed layout with `mercury install`'
     case 'unknown':

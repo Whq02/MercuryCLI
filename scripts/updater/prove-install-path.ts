@@ -193,10 +193,29 @@ if (IS_WIN) console.log('  [SKIP] §1, §1b and §1c drive the POSIX decision wi
 else {
   const roots = posixRoots(HOME_P)
   {
+    const f = fakeIo({ home: HOME_P, env: { PATH: `${HOME_P}/.local/bin/:/usr/bin:/bin`, SHELL: '/bin/zsh' }, resolve: '/usr/bin/mercury' })
+    const out = ensureBinDirOnPath(roots, f.io)
+    check('the folder first on this process PATH (any spelling) ⇒ on-path, no lookup, no write', out.state === 'on-path' && f.resolves() === 0 && f.appends.length === 0)
+    check('the on-path line is calm', describePathOutcome(out, false, HOME_P) === `PATH: ${HOME_P}/.local/bin is already on your PATH`)
+  }
+  {
     const f = fakeIo({ home: HOME_P, env: { PATH: `/usr/bin:${HOME_P}/.local/bin/:/bin`, SHELL: '/bin/zsh' } })
     const out = ensureBinDirOnPath(roots, f.io)
-    check('the folder on this process PATH (any spelling) ⇒ on-path, no lookup, no write', out.state === 'on-path' && f.resolves() === 0 && f.appends.length === 0)
-    check('the on-path line is calm', describePathOutcome(out, false, HOME_P) === `PATH: ${HOME_P}/.local/bin is already on your PATH`)
+    check('the folder later on PATH with no `mercury` ahead of it ⇒ on-path, one lookup, no write, the same calm line', out.state === 'on-path' && f.resolves() === 1 && f.appends.length === 0 && describePathOutcome(out, false, HOME_P) === `PATH: ${HOME_P}/.local/bin is already on your PATH`)
+  }
+  {
+    const f = fakeIo({ home: HOME_P, env: { PATH: `/opt/other/bin:${HOME_P}/.local/bin:/bin`, SHELL: '/bin/zsh' }, resolve: '/opt/other/bin/mercury' })
+    const out = ensureBinDirOnPath(roots, f.io)
+    check(
+      'another `mercury` in a folder ahead of it on PATH ⇒ on-path still and no write, and under the line stand the command the shell runs, the stable command and the fix',
+      out.state === 'on-path' && f.appends.length === 0 && describePathOutcome(out, false, HOME_P) === [`PATH: ${HOME_P}/.local/bin is already on your PATH`, `the \`mercury\` your shell runs is /opt/other/bin/mercury; the stable command is ${roots.shimPath}`, `put ${HOME_P}/.local/bin ahead of it on PATH — in this terminal: ${out.line}`].join('\n'),
+      describePathOutcome(out, false, HOME_P),
+    )
+  }
+  {
+    const f = fakeIo({ home: HOME_P, env: { PATH: `/usr/bin:${HOME_P}/.local/bin:/opt/other/bin`, SHELL: '/bin/zsh' }, resolve: '/opt/other/bin/mercury' })
+    const plan = planBinDirOnPath(roots, f.io)
+    check('a `mercury` in a folder after it on PATH, found because the stable command is not written yet, is not named: once written the stable command is found first', plan.state === 'on-path' && describePathOutcome(plan, false, HOME_P) === `PATH: ${HOME_P}/.local/bin is already on your PATH`, describePathOutcome(plan, false, HOME_P))
   }
   {
     const f = fakeIo({ home: HOME_P, env: { SHELL: '/bin/zsh' }, resolve: '/opt/other/bin/mercury' })
