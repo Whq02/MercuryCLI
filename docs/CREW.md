@@ -928,7 +928,9 @@ background run alike: the wait names a ceiling (at most an hour, the same as
 the session's own) and ends the moment the shells that crewmate launched
 settle, so the notice is read at that boundary and never after a full timer.
 `/crew` shows the directory with presence and external seat attach/detach.
-To use an installed ACP v1 agent, run `/crew attach opencode` or `/crew attach goose`.
+To use an installed ACP v1 agent, run `/crew attach opencode`, `/crew attach goose` or
+`/crew attach antigravity [model] [thinking level]` (Google's agy, started as `agy acp`;
+the words pick from the models and levels agy offers; agy keeps its own sign-in).
 Send work with `/crew send <seat-id> <prompt>`, read the last reply with `/crew seats`,
 and interrupt it with `/crew cancel <seat-id>`. The agent runs its own tools; Mercury
 shows the permission requests it sends.
