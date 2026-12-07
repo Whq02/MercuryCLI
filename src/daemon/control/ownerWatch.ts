@@ -14,24 +14,29 @@ export const OWNER_PID_ENV = 'MERCURY_DAEMON_OWNER_PID'
 
 export const OWNER_FD_ENV = 'MERCURY_DAEMON_OWNER_FD'
 
-let win32PsExeCached: string | null = null
+let win32PsExes: string[] | null = null
+let win32PsExeStarted = false
+
 function win32PsExe(): string {
-  if (win32PsExeCached !== null) return win32PsExeCached
-  const fromPath = (hostEnv().PATH ?? '')
-    .split(delimiter)
-    .filter(Boolean)
-    .map(dir => join(dir, 'pwsh.exe'))
-    .find(p => {
-      try {
-        return existsSync(p)
-      } catch (error) {
-        passedOver(error)
-        return false
-      }
-    })
-  const fixed = join(hostEnv().ProgramFiles ?? 'C:\\Program Files', 'PowerShell', '7', 'pwsh.exe')
-  win32PsExeCached = fromPath ?? (existsSync(fixed) ? fixed : 'powershell.exe')
-  return win32PsExeCached
+  if (win32PsExes === null) {
+    const env = hostEnv()
+    const found = [
+      ...(env.PATH ?? '').split(delimiter).filter(Boolean).map(dir => join(dir, 'pwsh.exe')),
+      join(env.ProgramFiles ?? 'C:\\Program Files', 'PowerShell', '7', 'pwsh.exe'),
+      join(env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+    ].filter(exe => existsSync(exe))
+    win32PsExes = [...new Set(found), 'powershell.exe']
+  }
+  return win32PsExes[0]!
+}
+
+function win32PsExeSettled(exe: string, started: boolean): boolean {
+  if (started) win32PsExeStarted = true
+  if (win32PsExeStarted || win32PsExes === null) return true
+  const at = win32PsExes.indexOf(exe)
+  if (at === win32PsExes.length - 1) return true
+  win32PsExes = win32PsExes.slice(at + 1)
+  return false
 }
 
 function startProbeCwd(): string | undefined {
@@ -137,13 +142,16 @@ function readStartToken(pid: number, form: StartForm): string | null {
   try {
     const probe = processStartProbeKind()
     if (probe === 'win32-cim') {
-      const r = spawnSync(win32PsExe(), win32StartArgs(pid, form), {
-        encoding: 'utf-8',
-        timeout: 2000,
-        windowsHide: true,
-        env: { ...subprocessEnv() },
-      })
-      return invalidateDeadStartToken(pid, win32StartTokenVerdict({ ran: !r.error, exitCode: r.status, stdout: r.stdout, stderr: r.stderr }))
+      for (;;) {
+        const exe = win32PsExe()
+        const r = spawnSync(exe, win32StartArgs(pid, form), {
+          encoding: 'utf-8',
+          timeout: 2000,
+          windowsHide: true,
+          env: { ...subprocessEnv() },
+        })
+        if (win32PsExeSettled(exe, r.pid > 0)) return invalidateDeadStartToken(pid, win32StartTokenVerdict({ ran: !r.error, exitCode: r.status, stdout: r.stdout, stderr: r.stderr }))
+      }
     }
     if (probe === 'linux-proc') return invalidateDeadStartToken(pid, linuxProcessStartToken(pid))
     const r = spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
@@ -201,7 +209,7 @@ function ownStartFormsAsked(pid: number): Record<StartForm, Promise<string | nul
 }
 
 async function probeOwnStartForms(pid: number): Promise<Record<StartForm, string | null>> {
-  const reply = await runStartProbe(win32PsExe(), [
+  const reply = await runWin32StartProbe([
     '-NoProfile', '-NonInteractive', '-Command',
     `$ErrorActionPreference='Stop'; ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}" -ErrorAction Stop | ForEach-Object { [pscustomobject]@{ token=${WIN32_BATCH_TOKEN.token}; instant=${WIN32_BATCH_TOKEN.instant} } })`,
   ], performance.now() + OWN_START_PROBE_TIMEOUT_MS)
@@ -219,29 +227,18 @@ async function probeOwnStartForms(pid: number): Promise<Record<StartForm, string
 }
 
 function probeStartToken(pid: number, form: StartForm): Promise<string | null> {
+  const probe = processStartProbeKind()
+  if (probe === 'win32-cim') {
+    return runWin32StartProbe(win32StartArgs(pid, form), performance.now() + OWN_START_PROBE_TIMEOUT_MS).then(reply =>
+      invalidateDeadStartToken(pid, reply.kind === 'reply' ? win32StartTokenVerdict({ ran: true, exitCode: reply.code, stdout: reply.stdout, stderr: reply.stderr }) : null),
+    )
+  }
   return new Promise<string | null>(resolve => {
     const unknownErr = (err: unknown): boolean => {
       const e = err as NodeJS.ErrnoException & { killed?: boolean }
       return e?.code === 'ENOENT' || e?.killed === true
     }
     try {
-      const probe = processStartProbeKind()
-      if (probe === 'win32-cim') {
-        execFile(
-          win32PsExe(),
-          win32StartArgs(pid, form),
-          { encoding: 'utf-8', timeout: 3000, windowsHide: true, cwd: startProbeCwd(), env: { ...subprocessEnv() } },
-          (err, stdout, stderr) => {
-            if (err && unknownErr(err)) {
-              resolve(null)
-              return
-            }
-            const exitCode = err ? (typeof (err as { code?: unknown }).code === 'number' ? ((err as { code: number }).code) : 1) : 0
-            resolve(win32StartTokenVerdict({ ran: true, exitCode, stdout, stderr }))
-          },
-        )
-        return
-      }
       if (probe === 'linux-proc') {
         resolve(linuxProcessStartToken(pid))
         return
@@ -297,7 +294,7 @@ const PROCESS_START_CACHE_MS = 3000
 const PROCESS_START_PROBE_TIMEOUT_MS = 1500
 const OWN_START_PROBE_TIMEOUT_MS = 3000
 
-type StartProbeResult = { kind: 'reply'; code: number; stdout: string; stderr: string } | { kind: 'failed' | 'timeout' }
+type StartProbeResult = { kind: 'reply'; code: number; stdout: string; stderr: string } | { kind: 'unstarted' | 'failed' | 'timeout' }
 
 function runStartProbe(file: string, args: string[], deadline: number): Promise<StartProbeResult> {
   const remaining = Math.ceil(deadline - performance.now())
@@ -321,15 +318,23 @@ function runStartProbe(file: string, args: string[], deadline: number): Promise<
         env: { ...subprocessEnv(), LC_ALL: 'C' },
       }, (error, stdout, stderr) => {
         if (error && (error.killed || typeof error.code !== 'number')) {
-          finish({ kind: error.killed ? 'timeout' : 'failed' })
+          finish({ kind: error.killed ? 'timeout' : child?.pid === undefined ? 'unstarted' : 'failed' })
           return
         }
         finish({ kind: 'reply', code: typeof error?.code === 'number' ? error.code : 0, stdout, stderr })
       })
     } catch {
-      finish({ kind: 'failed' })
+      finish({ kind: 'unstarted' })
     }
   })
+}
+
+async function runWin32StartProbe(args: string[], deadline: number): Promise<StartProbeResult> {
+  for (;;) {
+    const exe = win32PsExe()
+    const reply = await runStartProbe(exe, args, deadline)
+    if (win32PsExeSettled(exe, reply.kind !== 'unstarted')) return reply
+  }
 }
 
 function parseStartBatch(pids: readonly number[], reply: StartProbeResult, windows: boolean): Map<number, string | null> | null {
@@ -364,18 +369,18 @@ async function probeStartTokens(pids: readonly number[], form: StartForm, patien
   if (probe === 'linux-proc') return new Map(pids.map(pid => [pid, linuxProcessStartToken(pid)]))
   const deadline = performance.now() + patienceMs
   const cim = probe === 'win32-cim'
-  const file = cim ? win32PsExe() : 'ps'
+  const run = (asked: string[]): Promise<StartProbeResult> => (cim ? runWin32StartProbe(asked, deadline) : runStartProbe('ps', asked, deadline))
   const args = cim ? [
     '-NoProfile', '-NonInteractive', '-Command',
     `$ErrorActionPreference='Stop'; ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process -Filter "${pids.map(pid => `ProcessId=${pid}`).join(' OR ')}" -ErrorAction Stop | ForEach-Object { [pscustomobject]@{ pid=[int]$_.ProcessId; token=${WIN32_BATCH_TOKEN[form]} } })`,
   ] : ['-o', 'pid=', '-o', 'lstart=', '-p', pids.join(',')]
-  const reply = await runStartProbe(file, args, deadline)
+  const reply = await run(args)
   const batch = parseStartBatch(pids, reply, cim)
   if (batch) return batch
   if (reply.kind === 'timeout' || performance.now() >= deadline) return new Map(pids.map(pid => [pid, null]))
   const tokens = new Map<number, string | null>()
   for (const pid of pids) {
-    const single = await runStartProbe(file, cim ? win32StartArgs(pid, form) : ['-o', 'lstart=', '-p', String(pid)], deadline)
+    const single = await run(cim ? win32StartArgs(pid, form) : ['-o', 'lstart=', '-p', String(pid)])
     const token = single.kind !== 'reply' ? null : cim
       ? win32StartTokenVerdict({ ran: true, exitCode: single.code, stdout: single.stdout, stderr: single.stderr })
       : single.code === 0 ? single.stdout.trim() : single.code === 1 && !single.stderr.trim() ? '' : null

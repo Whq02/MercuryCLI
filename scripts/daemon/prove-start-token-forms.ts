@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '0.0.0-prover' }
 
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 
@@ -66,7 +66,8 @@ else if (rows[pids[0]]) process.stdout.write(instant ? rows[pids[0]].instant + '
 `)
 chmodSync(join(bin, 'pwsh.exe'), 0o755)
 const GONE = 2_147_000_000
-writeFileSync(table, JSON.stringify({ [process.pid]: { text: BOX, instant: INSTANT } }))
+const PEER = 2_146_000_000
+writeFileSync(table, JSON.stringify({ [process.pid]: { text: BOX, instant: INSTANT }, [PEER]: { text: BOX, instant: INSTANT } }))
 const asked = (): Array<{ instant: boolean; batch: boolean; pids: number[]; cwd: string }> => readFileSync(calls, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line))
 
 const owner = await import('../../src/daemon/control/ownerWatch.ts')
@@ -94,9 +95,22 @@ const realPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!
 const realPath = process.env.PATH
 const realSystemRoot = process.env.SystemRoot
 try {
-  process.env.PATH = `${bin}${delimiter}${realPath ?? ''}`
   process.env.SystemRoot = systemRoot
   Object.defineProperty(process, 'platform', { value: 'win32', configurable: true })
+  const storeApps = join(scratch, 'WindowsApps')
+  mkdirSync(storeApps)
+  writeFileSync(join(storeApps, 'pwsh.exe'), '')
+  const unprobed = (name: string): Promise<typeof owner> => import(`../../src/daemon/control/ownerWatch.ts?${name}`)
+  process.env.PATH = `${storeApps}${delimiter}${bin}${delimiter}${realPath ?? ''}`
+  const [readsAtOnce, awaits, batches] = [await unprobed('unstartable-read'), await unprobed('unstartable-awaited'), await unprobed('unstartable-batch')]
+  check("the first pwsh.exe on PATH cannot be started (the Store's, run from another profile): each probe answers through the next PowerShell, whichever asks first in its process — the read at once, the awaited read and the batch", readsAtOnce.getProcessStartToken(process.pid) === BOX && (await awaits.getProcessStartTokenAsync(PEER)) === BOX && (await batches.getProcessStartTokensAsync([{ pid: process.pid, procStart: BOX }], 0)).get(process.pid) === BOX, j([readsAtOnce.getProcessStartToken(process.pid), await awaits.getProcessStartTokenAsync(PEER)]), 'fix win32PsExe and win32PsExeSettled in src/daemon/control/ownerWatch.ts: a PowerShell that could not be started must be passed over for the next one found, never asked again')
+  const windowsPowerShell = join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0')
+  mkdirSync(windowsPowerShell, { recursive: true })
+  copyFileSync(join(bin, 'pwsh.exe'), join(windowsPowerShell, 'powershell.exe'))
+  chmodSync(join(windowsPowerShell, 'powershell.exe'), 0o755)
+  process.env.PATH = `${storeApps}${delimiter}${realPath ?? ''}`
+  check("with no other pwsh.exe to be found the probe answers through Windows PowerShell in the system folder, by its full path", (await (await unprobed('unstartable-system')).getProcessStartTokenAsync(PEER)) === BOX, '', 'fix win32PsExe in src/daemon/control/ownerWatch.ts: after the pwsh.exe files found, try <SystemRoot>\\System32\\WindowsPowerShell\\v1.0\\powershell.exe')
+  process.env.PATH = `${bin}${delimiter}${realPath ?? ''}`
   check('with nothing recorded the probe answers in today\'s words, byte for byte what 1.0.8 records and compares', watch.getProcessStartToken(process.pid) === BOX && (await watch.getProcessStartTokenAsync(process.pid)) === BOX, j(watch.getProcessStartToken(process.pid)), 'fix getProcessStartToken and getProcessStartTokenAsync in src/daemon/control/ownerWatch.ts: on Windows with no recorded token they must answer in the date words')
   check("a record in today's words is answered in today's words: its own process compares equal, another's text does not", watch.getProcessStartToken(process.pid, BOX) === BOX && watch.getProcessStartToken(process.pid, '9 November 2026 10:00:00') === BOX && (await watch.getProcessStartTokenAsync(process.pid, BOX)) === BOX, '', 'fix getProcessStartToken and getProcessStartTokenAsync in src/daemon/control/ownerWatch.ts: on Windows a recorded token in date words must be answered in date words')
   check('a record in the new form is answered with the instant: its own process compares equal, another instant does not', watch.getProcessStartToken(process.pid, INSTANT) === INSTANT && watch.getProcessStartToken(process.pid, '2026-11-09T08:00:00.0000000Z') === INSTANT && (await watch.getProcessStartTokenAsync(process.pid, INSTANT)) === INSTANT, j(watch.getProcessStartToken(process.pid, INSTANT)), 'fix getProcessStartToken and getProcessStartTokenAsync in src/daemon/control/ownerWatch.ts: on Windows a recorded ISO instant must be answered with the instant')
