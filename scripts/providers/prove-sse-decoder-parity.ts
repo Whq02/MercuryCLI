@@ -103,6 +103,16 @@ const WIRES: Array<[string, string]> = [
   ['dangling event at EOF', 'data: {"a":1}\n\ndata: half-an-eve'],
   ['dangling with CR tail', 'data: x\n\ndata: y\r'],
   ['long line spanning many chunks', `data: ${'x'.repeat(4096)}\n\ndata: end\n\n`],
+  ['a long line of no field, then events', `<html>${'x'.repeat(4096)}</html>\ndata: after\n\n`],
+  ['a long comment and a long unknown field', `: ${'k'.repeat(900)}\nretry: ${'9'.repeat(900)}\ndata: kept\n\n`],
+  ['a long line of no field between data lines', `data: a\n${'{"error":"x"}'.repeat(40)}\ndata: b\n\n`],
+  ['lines one character off a field name', 'datax: 1\nevents: 2\ndata:x\nevent:y\n data: 3\n\n'],
+  ['bare fields with CR tails', 'data\r\nevent\r\ndata\r\r\nevent\r\r\ndata\rb\n\n'],
+  ['a long line of no field with CRs inside', `data: a\nxx\r\rxxxxxxxx\r\r\n\r\ndata: b\r\n\r\n`],
+  ['a body that is no event stream, no newline at all', '{"error":{"message":"The model is overloaded","code":503}}'],
+  ['a line of no field left open at EOF after an event', 'data: x\n\n<html><body>Bad Gateway'],
+  ['a bare field left open at EOF', 'data: x\n\nevent\r'],
+  ['a line of no field cut inside a multi-byte character at EOF', 'data: x\n\nnot a field ⚡'],
 ]
 
 function drive(
@@ -179,6 +189,46 @@ section('P3 · multi-byte UTF-8 split across chunk boundaries (parity + intact)'
     }
     if (cut === wire.length - 1) check('utf8 parity at every cut point', true)
   }
+}
+
+section('P4 · seeded wires over the field alphabet, seeded fragmentations')
+{
+  const ALPHABET = ['data', 'event', ':', ' ', '\r', '\n', '\n', 'x', 'd', 'e', 'ata', 'vent', 'xxxxxxxx', '⚡']
+  const rand = lcg(20261207)
+  let wires = 0
+  let apart = ''
+  for (; wires < 4000 && apart === ''; wires++) {
+    let text = ''
+    for (let at = 0, n = 1 + Math.floor(rand() * 40); at < n; at++) text += ALPHABET[Math.floor(rand() * ALPHABET.length)]!
+    const wire = Buffer.from(text, 'utf8')
+    const cuts = Array.from(new Set(Array.from({ length: Math.floor(rand() * 8) }, () => Math.floor(rand() * wire.length)))).sort((a, b) => a - b)
+    const { live, ref } = drive(wire, cuts)
+    if (JSON.stringify(live) !== JSON.stringify(ref)) apart = `${JSON.stringify(text)} cut at ${JSON.stringify(cuts)}: live=${JSON.stringify(live).slice(0, 200)} ref=${JSON.stringify(ref).slice(0, 200)}`
+  }
+  check(`parity on ${wires} seeded wires`, apart === '', `${apart}; ${H}`)
+}
+
+section('P5 · a line that can carry no field is not held while it arrives')
+{
+  const settle = (): number => {
+    Bun.gc(true)
+    return process.memoryUsage().heapUsed
+  }
+  const PIECE = 'x'.repeat(64 * 1024)
+  const PIECES = 1024
+  const live = new SseDecoder()
+  const floor = settle()
+  const started = performance.now()
+  for (let at = 0; at < PIECES; at++) live.push(PIECE)
+  const took = performance.now() - started
+  const held = settle() - floor
+  check(
+    `a ${(PIECE.length * PIECES) / 1048576} MiB body with no newline is not held by the decoder (${Math.round(held / 1048576)} MiB held, ${Math.round(took)} ms)`,
+    held < 4 * 1048576 && took < 5_000,
+    `a line longer than a bare field name that opens with neither "data:" nor "event:" can never yield an event: SseDecoder.push in src/models/roads/sseDecoder.ts passes over it as it arrives`,
+  )
+  const after = [...live.push('\ndata: after the flood\n\n'), ...live.flush()]
+  check('the stream decodes again from the next line', JSON.stringify(after) === JSON.stringify([{ kind: 'event', event: { data: 'after the flood' } }]), `${JSON.stringify(after).slice(0, 200)}; ${H}`)
 }
 
 console.log('\n' + '='.repeat(60))
