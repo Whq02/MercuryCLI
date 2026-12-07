@@ -20,6 +20,7 @@ import type { NonNullableUsage } from '../../engine/requests/apiCallLogging.js'
 import type { ApiMessageDeltaUsage, ApiStreamEvent } from '../../engine/message-shapes/wire.js'
 import type { PromptCommand } from '../../commands/catalogue/commands.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
+import { passedOver } from '../../platform/errors/passedOver.js'
 import { cloneFileStateCache, type FileStateCache } from '../../platform/files/fileStateCache.js'
 import { createChildAbortController } from '../../platform/async/abortController.js'
 import type { TurnAnswerContext } from '../../engine/turn-entry/turnAnswerContext.js'
@@ -100,9 +101,16 @@ export function saveCacheSafeParams(params: CacheSafeParams | null): void {
     return
   }
   const lineage = openLineageSession()
-  const owner = parseOwnerKey(ownerFromToolUseContext(params.toolUseContext))
-  const engine = params.toolUseContext.options?.engineModel
-  const matches = lineage !== null && owner.sessionId === lineage.sessionId && (engine === undefined || engine === lineage.engine)
+  let matches = false
+  if (lineage !== null) {
+    try {
+      const owner = parseOwnerKey(ownerFromToolUseContext(params.toolUseContext))
+      const engine = params.toolUseContext.options?.engineModel
+      matches = owner.sessionId === lineage.sessionId && (engine === undefined || engine === lineage.engine)
+    } catch (error) {
+      passedOver(error)
+    }
+  }
   lastCacheSafeParams = { params, lineage: matches ? lineage : null }
 }
 
