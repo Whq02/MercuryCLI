@@ -27,13 +27,12 @@ import {
   storeGeminiApiKeyLogin,
 } from '../../roads/gemini/geminiLogin.js'
 import { keyPasteGuardNote } from '../../../screen/widgets/faces/keyPasteGuards.js'
-import { getGlobalConfig, saveGlobalConfig } from '../../../platform/config/globalConfig.js'
 import {
   GEMINI_API_KEY_PAGE,
   GEMINI_CONNECT_INTRO,
   GEMINI_CONNECT_COMPACT_INTRO,
   GEMINI_CONNECT_TITLE,
-  GEMINI_PLAN_BACK_NOTE,
+  GEMINI_PLAN_GATE_LINE,
   GEMINI_KEY_BILLING_NOTE,
   geminiConnectRowAction,
   geminiConnectRows,
@@ -45,10 +44,12 @@ import {
   geminiKeyLegLines,
   geminiPlanLegLines,
   liveGeminiConnectFacts,
+  pressGeminiPlanGate,
   type GeminiConnectFacts,
   type GeminiGuideLine,
   type GeminiGuideOpenState,
   type GeminiGuideStepNumber,
+  type GeminiPlanGate,
 } from '../gemini-connect/geminiConnectGuide.js'
 import { KeyCardTitle } from './KeyCardTitle.js'
 import { usePopupCompact } from '../../../screen/overlays/popupFormContext.js'
@@ -147,13 +148,19 @@ export function GeminiConnect({
   const [cursorOffset, setCursorOffset] = useState(0)
   const [phase, setPhase] = useState<'starting' | 'waiting' | 'exchanging'>('starting')
   const [listenerNote, setListenerNote] = useState<string | undefined>(undefined)
-  const [backNote, setBackNote] = useState(false)
+  const planGateRef = useRef<GeminiPlanGate | undefined>(undefined)
+  const [planGateShown, setPlanGateShown] = useState(false)
   const [authorizeUrl, setAuthorizeUrl] = useState<string | undefined>(undefined)
   const copying = useSignInCopy()
   const handlesRef = useRef<GeminiConnectHandles | undefined>(undefined)
   const settledRef = useRef(false)
   const openRunRef = useRef(0)
   const stepFiveBackRef = useRef<'step4' | 'choice'>('step4')
+
+  const holdPlanGate = (gate: GeminiPlanGate | undefined): void => {
+    planGateRef.current = gate
+    setPlanGateShown(gate !== undefined)
+  }
 
   const settle = (receipt: string, ok = false): void => {
     if (settledRef.current) return
@@ -317,16 +324,21 @@ export function GeminiConnect({
         <Select
           options={geminiConnectRows(facts)}
           onChange={value => {
+            if (value !== 'plan') holdPlanGate(undefined)
             if (value !== 'client' && geminiConnectRowAction(facts, value) === 'activate') {
               const outcome = activateGeminiSource(value === 'key' ? 'api-key' : value === 'plan' ? 'plan' : 'oauth')
               settle(outcome.receipt, outcome.ok)
               return
             }
             if (value === 'plan') {
-              if (getGlobalConfig().hasSeenGoogleSignInNote !== true) {
-                setBackNote(true)
-                saveGlobalConfig(config => ({ ...config, hasSeenGoogleSignInNote: true }))
+              const gate = pressGeminiPlanGate(planGateRef.current, lapsed => {
+                if (planGateRef.current?.firstAtMs === lapsed.firstAtMs) holdPlanGate(undefined)
+              })
+              if (gate !== 'go') {
+                holdPlanGate(gate)
+                return
               }
+              holdPlanGate(undefined)
               setPhase('starting')
               setAuthorizeUrl(undefined)
               setListenerNote(undefined)
@@ -349,6 +361,7 @@ export function GeminiConnect({
           }}
           onCancel={() => settle(GEMINI_CONNECT_CANCELLED_RECEIPT)}
         />
+        {planGateShown ? <Text color={tokens.warning}>{GEMINI_PLAN_GATE_LINE}</Text> : null}
       </Box>
     )
   }
@@ -362,7 +375,6 @@ export function GeminiConnect({
       <Box flexDirection="column" paddingX={popupCompact ? 0 : 1}>
         {popupCompact ? null : <GuideLines lines={geminiPlanLegLines(phase === 'waiting' ? 'opened' : undefined)} />}
         {phase === 'exchanging' ? <Text color={tokens.textSecondary}>Exchanging the authorization code and reading your plan…</Text> : null}
-        {backNote ? <Text color={tokens.warning}>{GEMINI_PLAN_BACK_NOTE}</Text> : null}
         {listenerNote ? <Text color={tokens.warning}>{listenerNote}</Text> : null}
         {authorizeUrl && phase !== 'exchanging' ? (
           <>
