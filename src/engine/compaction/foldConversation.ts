@@ -405,6 +405,18 @@ async function finishCommittedFold(params: {
   return finalResult
 }
 
+function prepareFoldInputs(incomingContext: ToolUseContext, cacheSafeParams: CacheSafeParams, summaryModel?: string) {
+  if (agyOwnsTranscript(incomingContext.options?.engineModel)) throw new Error(AGY_COMPACT_WORDS)
+  const foldTx = prepareFoldContext(incomingContext)
+  const context = foldTx.context
+  const summaryContext = summaryModel !== undefined ? withEngineModel(context, summaryModel) : context
+  const summaryCacheSafeParams: CacheSafeParams =
+    summaryModel !== undefined
+      ? { ...cacheSafeParams, toolUseContext: withEngineModel(cacheSafeParams.toolUseContext, summaryModel) }
+      : cacheSafeParams
+  return { foldTx, context, summaryContext, summaryCacheSafeParams }
+}
+
 export async function foldConversation(
   messages: Message[],
   incomingContext: ToolUseContext,
@@ -416,14 +428,7 @@ export async function foldConversation(
   overflow?: OverflowSignal,
   summaryModel?: string,
 ): Promise<FoldResult> {
-  if (agyOwnsTranscript(incomingContext.options?.engineModel)) throw new Error(AGY_COMPACT_WORDS)
-  const foldTx = prepareFoldContext(incomingContext)
-  const context = foldTx.context
-  const summaryContext = summaryModel !== undefined ? withEngineModel(context, summaryModel) : context
-  const summaryCacheSafeParams: CacheSafeParams =
-    summaryModel !== undefined
-      ? { ...cacheSafeParams, toolUseContext: withEngineModel(cacheSafeParams.toolUseContext, summaryModel) }
-      : cacheSafeParams
+  const { foldTx, context, summaryContext, summaryCacheSafeParams } = prepareFoldInputs(incomingContext, cacheSafeParams, summaryModel)
   let writtenMemoryId: string | undefined
 
   try {
