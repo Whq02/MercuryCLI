@@ -1,8 +1,4 @@
-import { compatRoadCatalogue, type CompatRoadSnapshot } from '../openaicompat/compatRoadCatalogue.js'
-import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
-import { getUserAgent } from '../requestHeaders.js'
-import { fetchWithProviderDeadline } from '../fetchDeadline.js'
-import { catalogueBodyJson, modelsEndpointUnreachable } from '../catalogueBody.js'
+import { compatRoadCatalogue, fetchRoadModelsBody, type CompatRoadSnapshot } from '../openaicompat/compatRoadCatalogue.js'
 import { resolveTogetherApiKey, togetherApiBase } from './togetherAccounts.js'
 import { TOGETHER_DISPLAY_PINS, TOGETHER_OBSERVED_AT, togetherDisplayPin, togetherQualifiedId, togetherWireId } from '../../facts/pins/togetherPins.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
@@ -41,17 +37,7 @@ export class TogetherCatalogueHttpError extends Error {
 }
 
 export async function fetchTogetherLiveModels(opts: { baseUrl: string; key: string; fetchImpl?: typeof fetch }): Promise<{ models: TogetherLiveModel[]; otherKinds: number; fetchedAtMs: number }> {
-  let response: Response
-  try {
-    response = await fetchWithProviderDeadline(opts.fetchImpl ?? getApiFetch(), 'together', 15_000, `${opts.baseUrl.replace(/\/+$/, '')}/models`, {
-      method: 'GET', headers: { accept: 'application/json', authorization: `Bearer ${opts.key}`, 'user-agent': getUserAgent() },
-      ...(opts.fetchImpl ? {} : getProxyFetchOptions()),
-    } as RequestInit)
-  } catch (error) {
-    throw modelsEndpointUnreachable(error) ?? error
-  }
-  if (!response.ok) throw new TogetherCatalogueHttpError(response.status)
-  const parsed = await catalogueBodyJson(response)
+  const parsed = await fetchRoadModelsBody('together', TogetherCatalogueHttpError, opts)
   const list = Array.isArray(parsed) ? parsed : Array.isArray((parsed as Record<string, unknown> | null)?.data) ? (parsed as Record<string, unknown>).data as unknown[] : undefined
   if (!list) throw new Error('Together AI models endpoint returned neither a model array nor a data array')
   const seen = new Set<string>()

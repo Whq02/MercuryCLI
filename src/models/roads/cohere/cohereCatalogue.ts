@@ -1,8 +1,4 @@
-import { compatRoadCatalogue, type CompatRoadSnapshot } from '../openaicompat/compatRoadCatalogue.js'
-import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
-import { getUserAgent } from '../requestHeaders.js'
-import { fetchWithProviderDeadline } from '../fetchDeadline.js'
-import { catalogueBodyJson, modelsEndpointUnreachable } from '../catalogueBody.js'
+import { compatRoadCatalogue, fetchRoadModelsBody, type CompatRoadSnapshot } from '../openaicompat/compatRoadCatalogue.js'
 import { cohereApiBase, resolveCohereApiKey } from './cohereAccounts.js'
 import { COHERE_DISPLAY_PINS, isCohereChatModelId, cohereDisplayName, cohereDisplayPin } from '../../facts/pins/coherePins.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
@@ -28,17 +24,7 @@ export class CohereCatalogueHttpError extends Error {
 }
 
 export async function fetchCohereLiveModels(opts: { baseUrl: string; key: string; fetchImpl?: typeof fetch }): Promise<{ models: CohereLiveModel[]; fetchedAtMs: number }> {
-  let response: Response
-  try {
-    response = await fetchWithProviderDeadline(opts.fetchImpl ?? getApiFetch(), 'cohere', 15_000, `${opts.baseUrl.replace(/\/+$/, '')}/models`, {
-      method: 'GET', headers: { accept: 'application/json', authorization: `Bearer ${opts.key}`, 'user-agent': getUserAgent() },
-      ...(opts.fetchImpl ? {} : getProxyFetchOptions()),
-    } as RequestInit)
-  } catch (error) {
-    throw modelsEndpointUnreachable(error) ?? error
-  }
-  if (!response.ok) throw new CohereCatalogueHttpError(response.status)
-  const parsed = await catalogueBodyJson(response) as Record<string, unknown>
+  const parsed = await fetchRoadModelsBody('cohere', CohereCatalogueHttpError, opts) as Record<string, unknown>
   if (!Array.isArray(parsed?.data)) throw new Error('Cohere models endpoint returned no data array')
   const seen = new Set<string>()
   const models: CohereLiveModel[] = []

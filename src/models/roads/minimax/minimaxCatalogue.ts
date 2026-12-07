@@ -1,8 +1,4 @@
-import { compatRoadCatalogue, type CompatRoadSnapshot } from '../openaicompat/compatRoadCatalogue.js'
-import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
-import { getUserAgent } from '../requestHeaders.js'
-import { fetchWithProviderDeadline } from '../fetchDeadline.js'
-import { catalogueBodyJson, modelsEndpointUnreachable } from '../catalogueBody.js'
+import { compatRoadCatalogue, fetchRoadModelsBody, type CompatRoadSnapshot } from '../openaicompat/compatRoadCatalogue.js'
 import { minimaxApiBase, resolveMinimaxApiKey } from './minimaxAccounts.js'
 import { MINIMAX_DISPLAY_PINS, isMinimaxTextModelId, minimaxDisplayName, minimaxDisplayPin, type MinimaxThinkingDial } from '../../facts/pins/minimaxPins.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
@@ -46,17 +42,7 @@ export function minimaxPlanAnswerVerdict(vendor: { code: number; message: string
 }
 
 export async function fetchMinimaxLiveModels(opts: { baseUrl: string; key: string; fetchImpl?: typeof fetch }): Promise<{ models: MinimaxLiveModel[]; otherLines: number; fetchedAtMs: number }> {
-  let response: Response
-  try {
-    response = await fetchWithProviderDeadline(opts.fetchImpl ?? getApiFetch(), 'minimax', 15_000, `${opts.baseUrl.replace(/\/+$/, '')}/models`, {
-      method: 'GET', headers: { accept: 'application/json', authorization: `Bearer ${opts.key}`, 'user-agent': getUserAgent() },
-      ...(opts.fetchImpl ? {} : getProxyFetchOptions()),
-    } as RequestInit)
-  } catch (error) {
-    throw modelsEndpointUnreachable(error) ?? error
-  }
-  if (!response.ok) throw new MinimaxCatalogueHttpError(response.status)
-  const parsed = await catalogueBodyJson(response) as Record<string, unknown>
+  const parsed = await fetchRoadModelsBody('minimax', MinimaxCatalogueHttpError, opts) as Record<string, unknown>
   const refused = minimaxBaseRespFailure(parsed)
   if (refused) throw new MinimaxCatalogueHttpError(MINIMAX_AUTH_CODES.has(refused.code) ? 401 : 502)
   if (!Array.isArray(parsed?.data)) throw new Error('MiniMax models endpoint returned no data array')

@@ -1,8 +1,4 @@
-import { compatRoadCatalogue, type CompatRoadSnapshot } from '../openaicompat/compatRoadCatalogue.js'
-import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
-import { getUserAgent } from '../requestHeaders.js'
-import { fetchWithProviderDeadline } from '../fetchDeadline.js'
-import { catalogueBodyJson, modelsEndpointUnreachable } from '../catalogueBody.js'
+import { compatRoadCatalogue, fetchRoadModelsBody, type CompatRoadSnapshot } from '../openaicompat/compatRoadCatalogue.js'
 import { mistralApiBase, resolveMistralApiKey } from './mistralAccounts.js'
 import { MISTRAL_DISPLAY_PINS, isMistralChatModelId, mistralDisplayName, mistralDisplayPin } from '../../facts/pins/mistralPins.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
@@ -44,17 +40,7 @@ export class MistralCatalogueHttpError extends Error {
 }
 
 export async function fetchMistralLiveModels(opts: { baseUrl: string; key: string; fetchImpl?: typeof fetch }): Promise<{ models: MistralLiveModel[]; fetchedAtMs: number }> {
-  let response: Response
-  try {
-    response = await fetchWithProviderDeadline(opts.fetchImpl ?? getApiFetch(), 'mistral', 15_000, `${opts.baseUrl.replace(/\/+$/, '')}/models`, {
-      method: 'GET', headers: { accept: 'application/json', authorization: `Bearer ${opts.key}`, 'user-agent': getUserAgent() },
-      ...(opts.fetchImpl ? {} : getProxyFetchOptions()),
-    } as RequestInit)
-  } catch (error) {
-    throw modelsEndpointUnreachable(error) ?? error
-  }
-  if (!response.ok) throw new MistralCatalogueHttpError(response.status)
-  const parsed = await catalogueBodyJson(response) as Record<string, unknown>
+  const parsed = await fetchRoadModelsBody('mistral', MistralCatalogueHttpError, opts) as Record<string, unknown>
   if (!Array.isArray(parsed?.data)) throw new Error('Mistral models endpoint returned no data array')
   const seen = new Set<string>()
   const models: MistralLiveModel[] = []

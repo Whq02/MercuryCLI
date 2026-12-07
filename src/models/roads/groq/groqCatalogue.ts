@@ -1,8 +1,4 @@
-import { compatRoadCatalogue, type CompatRoadSnapshot } from '../openaicompat/compatRoadCatalogue.js'
-import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
-import { getUserAgent } from '../requestHeaders.js'
-import { fetchWithProviderDeadline } from '../fetchDeadline.js'
-import { catalogueBodyJson, modelsEndpointUnreachable } from '../catalogueBody.js'
+import { compatRoadCatalogue, fetchRoadModelsBody, type CompatRoadSnapshot } from '../openaicompat/compatRoadCatalogue.js'
 import { groqApiBase, resolveGroqApiKey } from './groqAccounts.js'
 import { GROQ_DISPLAY_PINS, GROQ_OBSERVED_AT, isGroqTextModelId, groqDisplayName, groqDisplayPin, groqWireId, groqQualifiedId } from '../../facts/pins/groqPins.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
@@ -32,17 +28,7 @@ export class GroqCatalogueHttpError extends Error {
 }
 
 export async function fetchGroqLiveModels(opts: { baseUrl: string; key: string; fetchImpl?: typeof fetch }): Promise<{ models: GroqLiveModel[]; otherLines: number; fetchedAtMs: number }> {
-  let response: Response
-  try {
-    response = await fetchWithProviderDeadline(opts.fetchImpl ?? getApiFetch(), 'groq', 15_000, `${opts.baseUrl.replace(/\/+$/, '')}/models`, {
-      method: 'GET', headers: { accept: 'application/json', authorization: `Bearer ${opts.key}`, 'user-agent': getUserAgent() },
-      ...(opts.fetchImpl ? {} : getProxyFetchOptions()),
-    } as RequestInit)
-  } catch (error) {
-    throw modelsEndpointUnreachable(error) ?? error
-  }
-  if (!response.ok) throw new GroqCatalogueHttpError(response.status)
-  const parsed = await catalogueBodyJson(response) as Record<string, unknown>
+  const parsed = await fetchRoadModelsBody('groq', GroqCatalogueHttpError, opts) as Record<string, unknown>
   if (!Array.isArray(parsed?.data)) throw new Error('Groq models endpoint returned no data array')
   const seen = new Set<string>()
   const models: GroqLiveModel[] = []

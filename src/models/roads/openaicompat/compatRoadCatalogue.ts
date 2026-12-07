@@ -2,6 +2,10 @@ import { credentialFingerprint } from '../../sign-in/account-ledger/credentialId
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { bumpCatalogueEpoch } from '../catalogueEpoch.js'
 import { catalogueTrafficVerdict, type CatalogueFamily } from '../catalogueGate.js'
+import { catalogueBodyJson, modelsEndpointUnreachable } from '../catalogueBody.js'
+import { fetchWithProviderDeadline } from '../fetchDeadline.js'
+import { getUserAgent } from '../requestHeaders.js'
+import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
 
 export type CompatRoadSnapshot<Model, Tally extends string = never, Source extends string = 'env' | 'stored'> = {
   keySource: Source
@@ -14,6 +18,20 @@ export type CompatRoadSnapshot<Model, Tally extends string = never, Source exten
 type RefreshOptions = { force?: boolean; fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; now?: () => number }
 
 const NO_IDS: ReadonlySet<string> = new Set()
+
+export async function fetchRoadModelsBody(lane: CatalogueFamily, refusal: new (status: number) => Error, opts: { baseUrl: string; key: string; fetchImpl?: typeof fetch }): Promise<unknown> {
+  let response: Response
+  try {
+    response = await fetchWithProviderDeadline(opts.fetchImpl ?? getApiFetch(), lane, 15_000, `${opts.baseUrl.replace(/\/+$/, '')}/models`, {
+      method: 'GET', headers: { accept: 'application/json', authorization: `Bearer ${opts.key}`, 'user-agent': getUserAgent() },
+      ...(opts.fetchImpl ? {} : getProxyFetchOptions()),
+    } as RequestInit)
+  } catch (error) {
+    throw modelsEndpointUnreachable(error) ?? error
+  }
+  if (!response.ok) throw new refusal(response.status)
+  return catalogueBodyJson(response)
+}
 
 export function compatRoadCatalogue<Model extends { id: string }, Tally extends string = never, Source extends string = 'env' | 'stored'>(road: {
   lane: CatalogueFamily
