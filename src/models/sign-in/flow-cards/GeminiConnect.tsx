@@ -58,6 +58,7 @@ import {
 import { KeyCardTitle } from './KeyCardTitle.js'
 import { usePopupCompact } from '../../../screen/overlays/popupFormContext.js'
 import { geminiClientSteps } from '../gemini-connect/clientSteps.js'
+import { AGY_HELP_LINE, AGY_ROW_VALUE, agyConnectRow, runAgyRow, useAgyRowFacts } from '../agy-connect/agyConnectRow.js'
 
 function GuideLines({ lines }: { lines: GeminiGuideLine[] }): React.ReactNode {
   const tokens = useMercuryTokens()
@@ -154,6 +155,9 @@ export function GeminiConnect({
   const [listenerNote, setListenerNote] = useState<string | undefined>(undefined)
   const planGateRef = useRef<GeminiPlanGate | undefined>(undefined)
   const [planGateShown, setPlanGateShown] = useState(false)
+  const agy = useAgyRowFacts({ readOnMount: true })
+  const [agyFocused, setAgyFocused] = useState(false)
+  const [agyLines, setAgyLines] = useState<string[] | null>(null)
   const [authorizeUrl, setAuthorizeUrl] = useState<string | undefined>(undefined)
   const copying = useSignInCopy()
   const handlesRef = useRef<GeminiConnectHandles | undefined>(undefined)
@@ -329,8 +333,17 @@ export function GeminiConnect({
           {popupCompact ? GEMINI_CONNECT_COMPACT_INTRO : GEMINI_CONNECT_INTRO}
         </Text>
         <Select
-          options={geminiConnectRows(facts)}
+          options={[...geminiConnectRows(facts), agyConnectRow(agy)]}
+          onFocus={value => {
+            setAgyFocused(value === AGY_ROW_VALUE)
+            setAgyLines(null)
+          }}
           onChange={value => {
+            if (value === AGY_ROW_VALUE) {
+              holdPlanGate(undefined)
+              void runAgyRow().then(run => (run.ok ? settle(run.lines[0]!, true) : setAgyLines(run.lines)))
+              return
+            }
             if (value !== 'plan') holdPlanGate(undefined)
             if (value !== 'client' && value !== 'ai-plan-off' && geminiConnectRowAction(facts, value) === 'activate') {
               const outcome = activateGeminiSource(value === 'key' ? 'api-key' : value === 'google' ? 'oauth' : value)
@@ -382,6 +395,7 @@ export function GeminiConnect({
           onCancel={() => settle(GEMINI_CONNECT_CANCELLED_RECEIPT)}
         />
         {planGateShown ? <Text color={tokens.warning}>{GEMINI_PLAN_GATE_LINE}</Text> : null}
+        {agyLines !== null ? agyLines.map((line, index) => <Text key={index} wrap="wrap">{line}</Text>) : agyFocused ? <Text color={tokens.textSecondary} wrap="wrap">{AGY_HELP_LINE}</Text> : null}
       </Box>
     )
   }

@@ -11,6 +11,7 @@ import { DEVIN_ENV_KEY } from '../../../models/roads/devin/devinAccounts.js';
 import { bedrockKeyStoreLine } from '../../../models/roads/bedrock/bedrockLogin.js';
 import { GEMINI_AI_PLAN_LEG_DETAIL, GEMINI_CONNECT_INTRO, GEMINI_KEY_BILLING_NOTE, geminiConnectRows, geminiKeyLegLines, liveGeminiConnectFacts, type GeminiConnectFacts, type GeminiGuideOpenState } from '../../../models/sign-in/gemini-connect/geminiConnectGuide.js';
 import { wrapPlain } from '../BootHealthScreen.js';
+import { AGY_HELP_LINE, AGY_ROW_VALUE, agyConnectRow, agyRowFacts } from '../../../models/sign-in/agy-connect/agyConnectRow.js';
 import { anthropicArmPickRows, keyPageLine, openaiArmPickRows } from '../../../models/sign-in/flow-cards/loginFamilyRows.js';
 import { keyPageOf, type KeyPageId } from '../../../models/sign-in/flow-cards/keyPage.js';
 import { signInRowsInto } from '../../../models/sign-in/slot/rows.js';
@@ -50,7 +51,7 @@ export type FaceKeyLegId =
   | `compat/${string}`;
 
 export function geminiPickOptions(facts: GeminiConnectFacts): Array<{ label: string; value: string }> {
-  return geminiConnectRows(facts);
+  return [...geminiConnectRows(facts), agyConnectRow(agyRowFacts())];
 }
 
 export function metaPickOptions(facts: MetaConnectFacts): Array<{ label: string; value: string }> {
@@ -145,7 +146,7 @@ export function loginsPickPaneLines(pick: LoginsPickId, pickSel = 0): string[] {
         return "One credential unlocks OpenRouter's whole multi-model catalogue (credits-billed).";
       case 'gemini': {
         const row = geminiPickOptions(liveGeminiConnectFacts())[pickSel]?.value;
-        return row === 'key' ? GEMINI_KEY_BILLING_NOTE : row === 'ai-plan' ? GEMINI_AI_PLAN_LEG_DETAIL : GEMINI_CONNECT_INTRO;
+        return row === AGY_ROW_VALUE ? AGY_HELP_LINE : row === 'key' ? GEMINI_KEY_BILLING_NOTE : row === 'ai-plan' ? GEMINI_AI_PLAN_LEG_DETAIL : GEMINI_CONNECT_INTRO;
       }
     }
   })();
