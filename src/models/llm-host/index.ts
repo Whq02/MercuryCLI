@@ -12,7 +12,6 @@ import { sessionThinkingConfig } from '../effort/thinking.js'
 import { bumpCatalogueEpoch } from '../roads/catalogueEpoch.js'
 import { compatKeyEnvName, configuredCompatEndpoints, resolveCompatApiKey, type CompatEndpoint } from '../roads/openaicompat/compatAccounts.js'
 import { cachedCompatCatalogue, rememberCompatCatalogue, refreshCompatCatalogues } from '../roads/openaicompat/compatCatalogue.js'
-import { compatCallModel } from '../roads/openaicompat/compatCallModel.js'
 import { storeCompatApiKeyLogin } from '../roads/openaicompat/compatLogin.js'
 import { CompatProbeError, compatServerBase, inspectCompatServer, type CompatDialect, type CompatServerReading } from '../roads/openaicompat/compatProbe.js'
 import { writeStoredCompatApiKey } from '../sign-in/account-ledger/providerSecrets.js'
@@ -110,6 +109,7 @@ async function checkLlmHostReply(model: string, signal: AbortSignal): Promise<Ll
   let fault: string | undefined
   let outputTokens: number | undefined
   let settled = false
+  const { compatCallModel } = await import('../roads/openaicompat/compatCallModel.js')
   for await (const event of compatCallModel({
     messages: [createUserMessage({ content: words.replyPrompt })],
     systemPrompt: asSystemPrompt([words.replySystem]),

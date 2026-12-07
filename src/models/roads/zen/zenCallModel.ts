@@ -5,7 +5,7 @@ import { createAssistantAPIErrorMessage } from '../../../engine/messages/message
 import { API_ERROR_MESSAGE_PREFIX } from '../../../engine/requests/apiErrorRows.js'
 import { readCatalogueIfPending } from '../catalogueOnDemand.js'
 import { modelNotOfferedByCatalogue } from '../catalogueAdmission.js'
-import { compatChatCallModel, compatLaneLiveProofState, type CompatLaneProfile } from '../openaicompat/compatChatCallModel.js'
+import { compatChatCallModel, type CompatLaneProfile } from '../openaicompat/compatChatCallModel.js'
 import { buildXaiExtras, type LaneExtrasArgs } from '../openaicompat/compatWire.js'
 import { KIMI_PRESERVED_THINKING_MODELS } from '../../facts/pins/kimiPins.js'
 import { refreshProviderUsage } from '../providerUsage.js'
@@ -52,10 +52,6 @@ const zenLaneProfile: CompatLaneProfile = {
     void refreshProviderUsage('zen', { reason: 'operator' }).catch(passedOver)
     void refreshZenCatalogue().catch(passedOver)
   },
-}
-
-export function zenLiveProofState(): { at: number; model: string } | null {
-  return compatLaneLiveProofState('zen')
 }
 
 export async function* zenCallModel(params: CallModelParams): CallModelStream {

@@ -1,5 +1,5 @@
 import type { CallModelParams, CallModelStream } from '../callModelContract.js'
-import { compatChatCallModel, compatLaneLiveProofState, type CompatLaneProfile } from '../openaicompat/compatChatCallModel.js'
+import { compatChatCallModel, type CompatLaneProfile } from '../openaicompat/compatChatCallModel.js'
 import { streamCompatChat, type CompatStreamOptions, type CompatStreamEvent } from '../openaicompat/compatChatClient.js'
 import type { LaneExtrasArgs } from '../openaicompat/compatWire.js'
 import { configuredProviderKeyCommand, recoverProviderKeyCommand } from '../providerKeyCommand.js'
@@ -64,10 +64,6 @@ const orcarouterLaneProfile: CompatLaneProfile = {
     void refreshOrcarouterCatalogue().catch(passedOver)
     void refreshOrcarouterUsage().catch(passedOver)
   },
-}
-
-export function orcarouterLiveProofState(): { at: number; model: string } | null {
-  return compatLaneLiveProofState('orcarouter')
 }
 
 export async function* orcarouterCallModel(params: CallModelParams): CallModelStream {

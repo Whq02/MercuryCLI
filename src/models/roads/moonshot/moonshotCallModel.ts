@@ -1,7 +1,6 @@
 import type { CallModelParams, CallModelStream } from '../callModelContract.js'
 import {
   compatChatCallModel,
-  compatLaneLiveProofState,
   type CompatLaneProfile,
 } from '../openaicompat/compatChatCallModel.js'
 import { buildMoonshotExtras } from '../openaicompat/compatWire.js'
@@ -55,10 +54,6 @@ export const moonshotLaneProfile: CompatLaneProfile = {
     recordMoonshotServedModel(requested, served, { identity: credential.accountIdentity })
   },
   toolDeclarationRow: toolDeclarationRowAsTools,
-}
-
-export function moonshotLiveProofState(): { at: number; model: string } | null {
-  return compatLaneLiveProofState('moonshot')
 }
 
 export async function* moonshotCallModel(params: CallModelParams): CallModelStream {

@@ -4,7 +4,7 @@ import { createAssistantAPIErrorMessage } from '../../../engine/messages/message
 import { API_ERROR_MESSAGE_PREFIX } from '../../../engine/requests/apiErrorRows.js'
 import { readCatalogueIfPending } from '../catalogueOnDemand.js'
 import { modelNotOfferedByCatalogue } from '../catalogueAdmission.js'
-import { compatChatCallModel, compatLaneLiveProofState, type CompatLaneProfile } from '../openaicompat/compatChatCallModel.js'
+import { compatChatCallModel, type CompatLaneProfile } from '../openaicompat/compatChatCallModel.js'
 import { buildXaiExtras } from '../openaicompat/compatWire.js'
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
 import { xaiChatCompletionsUrl, xaiGrokProxyChatHeaders, resolveXaiCredential, resolveXaiAccount } from './xaiAccounts.js'
@@ -38,9 +38,6 @@ export const xaiLaneProfile: CompatLaneProfile = {
   usageForSettlement: usage => ({ ...usage, outputTokens: Math.max(usage.outputTokens, (usage.totalTokens ?? 0) - usage.inputTokens) }),
   toolCapabilityRefusal: model => xaiModelFacts(model)?.tools === false ? `xAI model '${model}' does not support tool calls.` : undefined,
   buildExtras: args => buildXaiExtras({ ...args, vocabulary: xaiModelFacts(args.wireModel)?.efforts ?? [] }),
-}
-export function xaiLiveProofState(): { at: number; model: string } | null {
-  return compatLaneLiveProofState('xai')
 }
 export async function* xaiCallModel(params: CallModelParams): CallModelStream {
   if (params.signal.aborted) return

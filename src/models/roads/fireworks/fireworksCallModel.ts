@@ -3,7 +3,7 @@ import { createAssistantAPIErrorMessage } from '../../../engine/messages/message
 import { API_ERROR_MESSAGE_PREFIX } from '../../../engine/requests/apiErrorRows.js'
 import { readCatalogueIfPending } from '../catalogueOnDemand.js'
 import { canonicalWireModelId } from '../routeLaw.js'
-import { compatChatCallModel, compatLaneLiveProofState, type CompatLaneProfile } from '../openaicompat/compatChatCallModel.js'
+import { compatChatCallModel, type CompatLaneProfile } from '../openaicompat/compatChatCallModel.js'
 import { streamCompatChat } from '../openaicompat/compatChatClient.js'
 import { getSessionId } from '../../../boot/process-state/processState.js'
 import { thinkingOffWireEffort, type LaneExtrasArgs } from '../openaicompat/compatWire.js'
@@ -46,10 +46,6 @@ const fireworksLaneProfile: CompatLaneProfile = {
   extraHeaders: () => ({ 'x-session-affinity': getSessionId() }),
   keepsReasoningHistory: () => true,
   streamTransport: options => ({ events: streamCompatChat({ ...options, onResponseHeaders: (headers, status) => fireworksRecordHeaders(headers, status, options.apiKey, options.url) }) }),
-}
-
-export function fireworksLiveProofState(): { at: number; model: string } | null {
-  return compatLaneLiveProofState('fireworks')
 }
 
 export async function* fireworksCallModel(params: CallModelParams): CallModelStream {

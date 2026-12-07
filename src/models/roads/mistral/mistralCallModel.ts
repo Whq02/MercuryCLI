@@ -4,7 +4,7 @@ import { createAssistantAPIErrorMessage } from '../../../engine/messages/message
 import { API_ERROR_MESSAGE_PREFIX } from '../../../engine/requests/apiErrorRows.js'
 import { readCatalogueIfPending } from '../catalogueOnDemand.js'
 import { modelNotOfferedByCatalogue } from '../catalogueAdmission.js'
-import { compatChatCallModel, compatLaneLiveProofState, type CompatLaneProfile } from '../openaicompat/compatChatCallModel.js'
+import { compatChatCallModel, type CompatLaneProfile } from '../openaicompat/compatChatCallModel.js'
 import type { LaneExtrasArgs } from '../openaicompat/compatWire.js'
 import { mistralChatCompletionsUrl, resolveMistralAccount, resolveMistralApiKey } from './mistralAccounts.js'
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
@@ -44,10 +44,6 @@ export const mistralLaneProfile: CompatLaneProfile = {
   wireModelId: model => model,
   toolCapabilityRefusal: model => mistralModelFacts(model).tools === false ? `Mistral model '${model}' does not support tool calls.` : undefined,
   buildExtras: buildMistralExtras,
-}
-
-export function mistralLiveProofState(): { at: number; model: string } | null {
-  return compatLaneLiveProofState('mistral')
 }
 
 export async function* mistralCallModel(params: CallModelParams): CallModelStream {

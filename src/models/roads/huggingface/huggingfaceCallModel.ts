@@ -1,7 +1,6 @@
 import type { CallModelParams, CallModelStream } from '../callModelContract.js'
 import {
   compatChatCallModel,
-  compatLaneLiveProofState,
   type CompatLaneProfile,
 } from '../openaicompat/compatChatCallModel.js'
 import { buildHuggingfaceExtras } from '../openaicompat/compatWire.js'
@@ -63,10 +62,6 @@ export const huggingfaceLaneProfile: CompatLaneProfile = {
     if (status !== undefined && status >= 200 && status < 300) clearHuggingfaceUsageLimit()
     void refreshHuggingfaceCatalogue().catch(passedOver)
   },
-}
-
-export function huggingfaceLiveProofState(): { at: number; model: string } | null {
-  return compatLaneLiveProofState('huggingface')
 }
 
 export async function* huggingfaceCallModel(params: CallModelParams): CallModelStream {

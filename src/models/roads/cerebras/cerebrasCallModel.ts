@@ -3,7 +3,7 @@ import { createAssistantAPIErrorMessage } from '../../../engine/messages/message
 import { API_ERROR_MESSAGE_PREFIX } from '../../../engine/requests/apiErrorRows.js'
 import { readCatalogueIfPending } from '../catalogueOnDemand.js'
 import { canonicalWireModelId } from '../routeLaw.js'
-import { compatChatCallModel, compatLaneLiveProofState, type CompatLaneProfile } from '../openaicompat/compatChatCallModel.js'
+import { compatChatCallModel, type CompatLaneProfile } from '../openaicompat/compatChatCallModel.js'
 import { createHash } from 'node:crypto'
 import { streamCompatChat } from '../openaicompat/compatChatClient.js'
 import { getSessionId } from '../../../boot/process-state/processState.js'
@@ -43,10 +43,6 @@ const cerebrasLaneProfile: CompatLaneProfile = {
   wireModelId: cerebrasWireId,
   buildExtras: buildCerebrasExtras,
   streamTransport: options => ({ events: streamCompatChat({ ...options, onResponseHeaders: (headers, status) => cerebrasRecordHeaders(headers, status, options.apiKey, options.url) }) }),
-}
-
-export function cerebrasLiveProofState(): { at: number; model: string } | null {
-  return compatLaneLiveProofState('cerebras')
 }
 
 export async function* cerebrasCallModel(params: CallModelParams): CallModelStream {

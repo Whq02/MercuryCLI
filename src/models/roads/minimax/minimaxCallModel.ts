@@ -4,7 +4,7 @@ import { createAssistantAPIErrorMessage } from '../../../engine/messages/message
 import { API_ERROR_MESSAGE_PREFIX } from '../../../engine/requests/apiErrorRows.js'
 import { readCatalogueIfPending } from '../catalogueOnDemand.js'
 import { modelNotOfferedByCatalogue } from '../catalogueAdmission.js'
-import { compatChatCallModel, compatLaneLiveProofState, type CompatLaneProfile } from '../openaicompat/compatChatCallModel.js'
+import { compatChatCallModel, type CompatLaneProfile } from '../openaicompat/compatChatCallModel.js'
 import { thinkingOffWireEffort, type LaneExtrasArgs } from '../openaicompat/compatWire.js'
 import { nearestSupportedWireEffort } from '../../facts/pins/gptPins.js'
 import { refreshProviderUsage } from '../providerUsage.js'
@@ -54,10 +54,6 @@ const minimaxLaneProfile: CompatLaneProfile = {
     if (status === undefined || status < 200 || status >= 300) return
     void refreshProviderUsage('minimax', { reason: 'operator' }).catch(passedOver)
   },
-}
-
-export function minimaxLiveProofState(): { at: number; model: string } | null {
-  return compatLaneLiveProofState('minimax')
 }
 
 export async function* minimaxCallModel(params: CallModelParams): CallModelStream {

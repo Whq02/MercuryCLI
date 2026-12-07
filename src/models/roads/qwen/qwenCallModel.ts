@@ -4,7 +4,7 @@ import { createAssistantAPIErrorMessage } from '../../../engine/messages/message
 import { API_ERROR_MESSAGE_PREFIX } from '../../../engine/requests/apiErrorRows.js'
 import { readCatalogueIfPending } from '../catalogueOnDemand.js'
 import { modelNotOfferedByCatalogue } from '../catalogueAdmission.js'
-import { compatChatCallModel, compatLaneLiveProofState, type CompatLaneProfile } from '../openaicompat/compatChatCallModel.js'
+import { compatChatCallModel, type CompatLaneProfile } from '../openaicompat/compatChatCallModel.js'
 import type { LaneExtrasArgs } from '../openaicompat/compatWire.js'
 import { toolDeclarationRowInResult } from '../zai/zaiCodec.js'
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
@@ -71,10 +71,6 @@ function qwenLaneProfile(): CompatLaneProfile {
   toolDeclarationRow: toolDeclarationRowInResult,
   recordsSignInRefusal: fault => !(fault.status === 403 && isQwenUnpurchasedCode(fault.code)),
   }
-}
-
-export function qwenLiveProofState(): { at: number; model: string } | null {
-  return compatLaneLiveProofState('qwen')
 }
 
 export async function* qwenCallModel(params: CallModelParams): CallModelStream {

@@ -1,7 +1,6 @@
 import type { CallModelParams, CallModelStream } from '../callModelContract.js'
 import {
   compatChatCallModel,
-  compatLaneLiveProofState,
   type CompatLaneProfile,
 } from '../openaicompat/compatChatCallModel.js'
 import { buildOpenrouterExtras } from '../openaicompat/compatWire.js'
@@ -77,10 +76,6 @@ const nousSigninLaneProfile: CompatLaneProfile = {
 
 function nousSigninProfileNow(): CompatLaneProfile {
   return { ...nousSigninLaneProfile, credentialHint: nousSigninCredentialHint() }
-}
-
-export function nousLiveProofState(): { at: number; model: string } | null {
-  return compatLaneLiveProofState('nous')
 }
 
 export async function* nousCallModel(params: CallModelParams): CallModelStream {
