@@ -242,9 +242,10 @@ on the Google's agy row of Logins (which opens a new session on it). Each
 prompt you send goes to `agy acp` as your words and attachments alone; agy
 runs its own loop, tools, rules and quota, and the chat shows its replies,
 its thinking, its steps with their diffs and its permission asks as cards.
-Esc cancels its turn. The agy process lives as long as the session's runner;
-`Google's agy · <model>` rows appear once agy has offered its models in a
-session, and picking one asks agy to switch.
+Esc cancels its turn. If the pending prompt has not settled two seconds after
+Esc, Mercury closes the agy process and its tool server. Otherwise a live agy
+process is reused across turns. `Google's agy · <model>` rows appear once agy
+has listed its models in a session, and picking one asks agy to switch.
 
 The active background daemon hosts the terminal's session seats, warm
 runners and named crewmates as `mercury runner` children from its own build.
@@ -285,13 +286,16 @@ because there is nothing to resume.
 
 A session's name updates in three stages: when created, `"new session ·
 <project> · ready"`; at your first message, the first line of
-the prompt; and once its second reply lands, a short generated title (the
-session's own model, at `low` effort, writes one once per session, and only when no custom title is set,
-so a title you typed is never overwritten and title generation never runs twice; if
-generation cannot run offline or is refused, the existing title stays). A name
-never regresses to an earlier stage. `/title <words>` names the focused
+the prompt; and after at least two assistant replies, a short generated title
+if no title has been set. The request uses the current model, or the local
+helper if it is serving, with an effort near `low` where supported. On a
+local model it disables thinking and caps the request at 1,024 output tokens.
+A failed attempt leaves the title unchanged and can retry after 15 minutes.
+A name never regresses to an earlier stage. `/title <words>` names the focused
 session yourself (a typed name outranks and outlives the generated title), and a
-bare `/title` asks the model to generate one again; `r` on a board row
+bare `/title` asks the model to generate one again. For an agy session Mercury
+skips automatic titles, and bare `/title` or `/rename` asks you to name it
+instead without sending the chat to another model. `r` on a board row
 renames it there. The worker id appears only in the detail column and never as a
 session's title. `/rename <words>` names the session from the
 chat. The name lives in the terminal's title, in the Session Manager and in
@@ -395,13 +399,14 @@ refused for its size: it is shrunk to the provider's published limits
 (`/health` names the active image processor); the only refusal
 is an image whose smallest encoding still exceeds the limit, and the error
 names which limit and what size. Each provider's rule is its own: the Claude
-API caps an image at 10 MB of base64 and 8000 px a side, and at 2000 px a
-side once a request carries more than 20 images, while the OpenAI
-API caps a request at 512 MB and an image at 30,000 patches of 32 px, so a
-GPT session shrinks a large image to that patch count and never to a byte
-figure. The many-images cap is applied when each request is composed: the
-images the request carries are counted, the earlier turns' included, and
-every image over the cap that count implies rides as a sized copy while
+API caps an image at 10 MB of base64 and 8,000 px a side, with a stricter
+cap for requests with more than 20 images. For Claude, Mercury sizes images
+to 3,000 px a side from their first send and uses a smaller cap if a refusal
+states one for the conversation. The OpenAI API caps a request at 512 MB
+and an image at 30,000 patches of 32 px, so a GPT session shrinks a large
+image to that patch count and never to a byte figure. When Mercury composes
+a request it counts images from earlier turns as well as new ones. An image
+over the applicable cap rides as a sized copy while
 the conversation file keeps the original, so a long image-heavy session
 carries on past its twentieth image. An image the image library cannot
 size (a JPEG or an interlaced PNG where only the JavaScript road serves)
@@ -923,6 +928,9 @@ enters the session's conversation, never starts a turn and never travels on
 a later turn. See [TRUST.md](TRUST.md).
 
 ## Before the context fills
+
+agy manages its own context: Mercury does not fold an agy session
+automatically or in response to `/compact`.
 
 Mercury sends every tool result whole: nothing is pruned before a summary.
 When the estimated context reaches the automatic-fold threshold, the fold
