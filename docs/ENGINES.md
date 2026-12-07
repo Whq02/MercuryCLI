@@ -1386,9 +1386,9 @@ Run `/accounts` to see every connected account and API key across all providers:
   words. A chat goes to that endpoint's `streamGenerateContent` under
   Antigravity's own User-Agent (`antigravity/hub/<version> …`), whose version
   comes from a newer version learned from Antigravity's update manifest, or
-  the shipped 2.38.0. Browser sign-in checks the manifest with a five-second
-  deadline, skips it under traffic-off and waits a day between successful
-  reads, because Google gates newer models on it; the request wraps the Gemini request with the project
+  the shipped 2.38.0. Browser sign-in and startup while signed in check the
+  manifest with a five-second deadline, skip it under traffic-off and wait a
+  day between successful reads, because Google gates newer models on it; the request wraps the Gemini request with the project
   and a request id, the system instruction tagged as a user part, the tools'
   schemas in the shape the endpoint accepts. What leaves the machine on this
   road: the prompt, the tool schemas and the tool results, under Google's
