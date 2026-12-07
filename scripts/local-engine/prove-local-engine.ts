@@ -2,7 +2,7 @@
 import '../lib/hermetic.ts'
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { createServer as createNetServer } from 'node:net'
 import { delimiter, join } from 'node:path'
@@ -759,6 +759,14 @@ section("the road end to end: the inventory → startEngine (a mercury-engine pr
   check('too little free memory refuses before anything starts, with the bytes needed and free', tight instanceof serve.EngineStartError && tight.tight !== null && tight.message === '4.6 GiB needed · 1.0 GiB free' && readRecord(world.cwd, 'mercury-engine') === null, String(tight))
   const stranger = await startEngine({ repo: 'mlx-community/Qwen3.5-2B-MLX-4bit', window: 32_768, port }, io).then(() => undefined, error => error as Error)
   check('a repository that is no checkpoint of the engine starts nothing', stranger instanceof serve.EngineStartError && stranger.message === "Mercury's engine has no checkpoint named mlx-community/Qwen3.5-2B-MLX-4bit" && readRecord(world.cwd, 'mercury-engine') === null, String(stranger))
+  const tailWorld = worldWithLlama('engine-tail')
+  const tailIo = { ...io, cwd: tailWorld.cwd, env: { ...tailWorld.env, HOME: tailWorld.home }, serviceEnv: { ...tailWorld.serviceEnv, HOME: tailWorld.home }, servedFile: join(tailWorld.home, 'served.json') }
+  const unpulled = (): Promise<InstanceType<typeof serve.EngineStartError> | undefined> => startEngine({ repo: QWEN_4B.repo, window: 32_768, port }, tailIo).then(() => undefined, error => error as InstanceType<typeof serve.EngineStartError>)
+  const firstRefusal = await unpulled()
+  const earlier = '模型加载中：载入张量 …\n'.repeat(4096)
+  appendFileSync(readRecord(tailWorld.cwd, 'mercury-engine')!.logFile, earlier)
+  const laterRefusal = await unpulled()
+  check(`a refusal is read from the bytes this start wrote to the service's log: with ${Buffer.byteLength(earlier)} bytes of an earlier start's lines before it that are not ASCII (${earlier.length} characters), the second start reads the same not-pulled line as the first`, firstRefusal?.refusal?.kind === 'not-pulled' && laterRefusal?.refusal?.kind === 'not-pulled' && laterRefusal.message === firstRefusal.message, JSON.stringify([firstRefusal?.message, laterRefusal?.message]))
   const served = await startEngine({ repo: QWEN_2B.repo, window: 32_768, promptCacheGib: 1, port }, io)
   const record = readRecord(world.cwd, 'mercury-engine')
   check('the service record: named mercury-engine, the command is process.execPath, the args the entry, --local-engine, then the serve line with its drain; readiness on /health; the port and the window are remembered', record?.spec.command === process.execPath && record.spec.args.join(' ') === `${ENTRY} --local-engine serve ${QWEN_2B.repo} --name qwen3.5-2b --context 32768 --prompt-cache-gib 1 --port ${port} --drain-seconds 4` && record.spec.readiness[0]?.kind === 'http' && JSON.stringify(record.spec.env) === JSON.stringify({ ...world.serviceEnv, HOME: world.home }) && served.repo === QWEN_2B.repo && serve.servedByEngine({ servedFile })[0]?.port === port && remembered.join(',') === `port ${port},${QWEN_2B.repo} 32768`, JSON.stringify({ command: record?.spec.command, args: record?.spec.args, served, remembered }))

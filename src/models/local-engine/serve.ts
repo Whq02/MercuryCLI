@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from 'node:fs'
+import { closeSync, fstatSync, openSync, readFileSync, readSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { freemem } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -224,9 +224,15 @@ export function engineServiceSpec(entry: string, point: ServePoint, window: numb
 function logTail(record: ServiceRecord | null, bytes = 65_536): string {
   if (record === null) return ''
   try {
-    const size = statSync(record.logFile).size
-    const start = Math.max(record.logStartByte ?? 0, size - bytes)
-    return readFileSync(record.logFile, 'utf8').slice(start)
+    const log = openSync(record.logFile, 'r')
+    try {
+      const size = fstatSync(log).size
+      const start = Math.max(record.logStartByte ?? 0, size - bytes)
+      const tail = Buffer.alloc(Math.max(0, size - start))
+      return tail.toString('utf8', 0, readSync(log, tail, 0, tail.length, start))
+    } finally {
+      closeSync(log)
+    }
   } catch (error) {
     passedOver(error)
     return ''
