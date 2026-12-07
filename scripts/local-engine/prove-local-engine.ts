@@ -1226,6 +1226,14 @@ section('what the road remembers: a stopped model opens at the window it was las
   const whileServed = rowOf()
   await serve.stopEngine('qwen3.5-2b', { servedFile })
   const stopped = rowOf()
+  const wanted = await freePort()
+  const outbidPicks: number[] = []
+  let outbidder: ReturnType<typeof createNetServer> | undefined
+  const afterOutbid = await startEngine({ repo: QWEN_2B.repo, window: 65_536, port: wanted }, { ...io, onPort: pick => { outbidPicks.push(pick.port); outbidder ??= createNetServer().listen(pick.port, '127.0.0.1') } }).then(served => served, error => error as Error)
+  const outbidAnswers = afterOutbid instanceof Error ? 0 : await status(`http://127.0.0.1:${afterOutbid.port}/health`)
+  outbidder?.close()
+  check('a port another program binds after the engine found it free and before the engine bound it: the start moves to the next free port and serves there', !(afterOutbid instanceof Error) && outbidPicks.length === 2 && outbidPicks[0] === wanted && afterOutbid.port === outbidPicks[1] && afterOutbid.port > wanted && outbidAnswers === 200, afterOutbid instanceof Error ? afterOutbid.message : JSON.stringify({ wanted, outbidPicks, port: afterOutbid.port, outbidAnswers }))
+  if (!(afterOutbid instanceof Error)) await serve.stopEngine('qwen3.5-2b', { servedFile })
   check('before any start the 2B opens at the largest window that fits (256k); served at 64k it reads serving at 64k; stopped, its row is on disk again and opens at 64k, the window it was last served at', fresh.state === 'on-disk' && fresh.window === 262_144 && whileServed.state === 'serving' && whileServed.window === 65_536 && stopped.state === 'on-disk' && stopped.window === 65_536 && serve.servedByEngine({ servedFile }).length === 0, JSON.stringify({ fresh: [fresh.state, fresh.window], whileServed: [whileServed.state, whileServed.window], stopped: [stopped.state, stopped.window] }))
   const offLadder = inventory.readEngineInventory({ cacheRoot: world.cache, machine: MACHINE_16, served: [], env: world.env, home: world.home, lastWindow: () => 50_000 }).find(row => row.repo === QWEN_2B.repo)!
   check('a remembered window that is no rung of the ladder is passed over for the largest that fits', offLadder.window === 262_144, String(offLadder.window))
