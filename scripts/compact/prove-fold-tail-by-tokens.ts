@@ -205,6 +205,75 @@ try {
     const lowered = folded?.foldHandoff?.boundaryMarker.compactMetadata.recentRounds
     check(`the same conversation with the setting at ${MIN_FOLD_TAIL_TOKENS} folds: one summary, a tail inside ${MIN_FOLD_TAIL_TOKENS} tokens and the rest summarised`, folded?.type === 'compact' && lowered !== undefined && lowered.budget === MIN_FOLD_TAIL_TOKENS && lowered.kept >= 1 && lowered.tokens <= MIN_FOLD_TAIL_TOKENS && (folded.foldHandoff?.messagesToKeep?.length ?? 0) < small.length / 2 && api.messageRequests().length === before + 1, `${threw} ${JSON.stringify(lowered)} · ${api.messageRequests().length - before} request(s)`, CUT)
   }
+
+  section('T9 the tail search goes past the round that holds the opening message: the carried ask leaves the count there')
+  {
+    const { computeVerbatimRecentTail, verbatimTailTokens, MIN_HEAD_ROUNDS } = await import('../../src/engine/compaction/verbatimTail.ts')
+    const { turnAskInFlight, turnAskRows } = await import('../../src/engine/compaction/fold/turnAsk.ts')
+    const toolRounds = (results: readonly string[], openerAfter: number, opener = 'x'): Message[] => {
+      const rows: Message[] = []
+      for (const [at, result] of results.entries()) {
+        const id = `call-${at}`
+        rows.push(assistant(randomUUID(), [{ type: 'tool_use', id, name: 'r', input: {} }]))
+        rows.push({ ...user([{ type: 'tool_result', tool_use_id: id, content: result }]), toolUseResult: {} } as Message)
+        if (at + 1 === openerAfter) rows.push({ type: 'user', uuid: randomUUID(), message: { role: 'user', content: opener } } as Message)
+      }
+      return rows
+    }
+    const costsOf = (messages: Message[]): number[] => {
+      const ask = turnAskInFlight(messages)
+      const groups = groupMessagesByApiRound(messages)
+      const askRound = ask === null ? Infinity : groups.length - groups.findIndex(group => group.some(row => row.uuid === ask.opener.uuid))
+      const askTokens = ask === null ? 0 : verbatimTailTokens([ask.row])
+      const costs: number[] = []
+      let sum = 0
+      for (let n = 1; n <= groups.length - MIN_HEAD_ROUNDS; n++) {
+        sum += verbatimTailTokens(groups[groups.length - n]!)
+        costs.push(sum + (n < askRound ? askTokens : 0))
+      }
+      return costs
+    }
+    const PAST = `${CUT}: a count is tried on each side of the round that holds the opener, since the ask is carried only below it`
+
+    const measured = toolRounds(['x', 'x', 'x', 'x', 'x'.repeat(52413)], 3)
+    const ask = turnAskInFlight(measured)
+    const wide = computeVerbatimRecentTail(measured, { tokenBudget: 13107, turnAsk: ask })
+    check('the measured 64k tail: one, two and three rounds cost 13133, 13134 and 13107 tokens, and a budget of 13107 keeps the three', costsOf(measured).join(',') === '13133,13134,13107' && wide?.roundsKept === 3 && wide.estimatedTokens === 13107 && wide.reason === 'available-rounds' && ask !== null && turnAskRows(ask, wide.keep).length === 0, `costs ${costsOf(measured).join(',')}; kept ${wide?.roundsKept} rounds of ${wide?.estimatedTokens} tokens (${wide?.reason})`, PAST)
+
+    const small = toolRounds(['x', 'x', 'x', 'x', 'x'], 3)
+    const narrow = computeVerbatimRecentTail(small, { tokenBudget: 4, turnAsk: turnAskInFlight(small) })
+    check('the small witness: costs 30, 31 and 4 under a budget of 4 keep three rounds inside it', costsOf(small).join(',') === '30,31,4' && narrow?.roundsKept === 3 && narrow.estimatedTokens === 4 && narrow.reason !== 'over-budget', `costs ${costsOf(small).join(',')}; kept ${narrow?.roundsKept} rounds of ${narrow?.estimatedTokens} tokens (${narrow?.reason})`, PAST)
+
+    const offered: number[] = []
+    const refused = computeVerbatimRecentTail(small, { tokenBudget: 4, turnAsk: turnAskInFlight(small), fits: keep => (offered.push(groupMessagesByApiRound(keep).length), offered.at(-1)! < 3) })
+    check('when the request refuses the three, the latest round alone is tried next, never the two that cost 31', offered.join(',') === '3,1' && refused?.roundsKept === 1 && refused.reason === 'request-budget', `offered ${offered.join(',')}; kept ${refused?.roundsKept} (${refused?.reason})`, PAST)
+
+    let seed = 0x2545f491
+    const random = (below: number): number => {
+      seed ^= seed << 13
+      seed ^= seed >>> 17
+      seed ^= seed << 5
+      return (seed >>> 0) % below
+    }
+    let wrong = 0
+    let pastOpener = 0
+    let first = ''
+    for (let round = 0; round < 3000; round++) {
+      const count = 3 + random(7)
+      const history = toolRounds(Array.from({ length: count }, () => 'x'.repeat(1 + random(240))), random(count + 1), 'y'.repeat(1 + random(400)))
+      const costs = costsOf(history)
+      if (costs.length === 0) continue
+      const tokenBudget = random(Math.max(...costs) + 40)
+      const fitting = costs.map((cost, at) => (cost <= tokenBudget ? at + 1 : 0)).filter(n => n > 0)
+      const want = fitting.length === 0 ? 1 : Math.max(...fitting)
+      const tail = computeVerbatimRecentTail(history, { tokenBudget, turnAsk: turnAskInFlight(history) })
+      if (want > 1 && costs.slice(0, want - 1).some(cost => cost > tokenBudget)) pastOpener++
+      if (tail?.roundsKept === want) continue
+      wrong++
+      if (first === '') first = `costs ${costs.join(',')} budget ${tokenBudget}: kept ${tail?.roundsKept}, the largest fitting count is ${want}`
+    }
+    check(`3000 seeded histories against an exhaustive search: the largest count that fits is the one kept (${pastOpener} fit only past the opener)`, wrong === 0 && pastOpener > 0, `${wrong} wrong; ${first}`, PAST)
+  }
 } finally {
   await api.close()
   rmSync(home, { recursive: true, force: true })
