@@ -62,17 +62,20 @@ export function SetupList({ io, width, rowBudget, onLegend, onLine, onPick, onCl
     }, error => { if (!signal.aborted) for (const group of ['bank', 'hub', 'ollama'] as const) failed(group, error) })
     return () => { if (searchRef.current.timer !== undefined) stopTimeout(searchRef.current.timer) }
   }, [io, query])
-  const onFilter = (text: string): void => {
-    const search = searchRef.current
+  const onFilter = (text: string, immediate = false): void => {
+    const previous = searchRef.current
     const asked = text.trim()
-    if (machine === undefined || asked === search.text) return
-    if (search.timer !== undefined) stopTimeout(search.timer)
-    search.text = asked
-    const found = machine
-    search.timer = startTimeout(() => {
+    if (machine === undefined || (asked === previous.text && (!immediate || previous.timer === undefined))) return
+    if (previous.timer !== undefined) stopTimeout(previous.timer)
+    const search: typeof previous = { text: asked }
+    searchRef.current = search
+    const load = (): void => {
+      search.timer = undefined
       put('hub', setupHubReading(asked))
-      void (asked.length < 3 ? readSetupHub(found, io) : searchSetupHub(asked, found, io)).then(result => { if (searchRef.current.text === asked) put('hub', result) }, error => failed('hub', error))
-    }, SEARCH_PAUSE_MS)
+      void (asked.length < 3 ? readSetupHub(machine, io) : searchSetupHub(asked, machine, io)).then(result => { if (searchRef.current === search) put('hub', result) }, error => { if (searchRef.current === search) failed('hub', error) })
+    }
+    if (immediate) load()
+    else search.timer = startTimeout(load, SEARCH_PAUSE_MS)
   }
   const rows = groups.flatMap(group => reads[group]?.rows ?? [])
   const headings = Object.fromEntries(groups.map(group => [group, setupHeadingOf(group, reads[group])]))
@@ -80,7 +83,7 @@ export function SetupList({ io, width, rowBudget, onLegend, onLine, onPick, onCl
   const landing = rows.find(row => typeof current === 'string' && row.selects?.includes(current) === true)?.id ?? 'heading:' + groups[0]
   const select = (value: string): void => {
     const row = rows.find(known => known.id === value)
-    if (row?.act.kind === 'repo') { const search = row.act.repo; setOpened(prev => ({ search, turn: prev.turn + 1 })); return }
+    if (row?.act.kind === 'repo') { const search = row.act.repo; onFilter(search, true); setOpened(prev => ({ search, turn: prev.turn + 1 })); return }
     if (row !== undefined) { onPick({ act: row.act, row }); return }
     if (value === 'ollama') onPick({ act: { kind: 'ollama' } })
     else if (value === 'address') onPick({ act: { kind: 'address' } })
