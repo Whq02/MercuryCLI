@@ -26,6 +26,8 @@ const { clientRows } = await import('./client-rows.ts')
 await clientRows(road)
 const { liftRows } = await import('./lift-rows.ts')
 await liftRows(road)
+const { trustRows } = await import('./trust-rows.ts')
+await trustRows(road)
 const { seatRows } = await import('./seat-rows.ts')
 await seatRows(road)
 

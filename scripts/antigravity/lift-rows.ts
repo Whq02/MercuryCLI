@@ -19,6 +19,28 @@ net.Socket.prototype.connect = function (...args) {
   note('tcp ' + opts.host)
   throw new Error('tripwire: tcp ' + opts.host)
 }
+const children = require('node:child_process')
+const path = require('node:path')
+const denied = file => ['security', 'agy', 'agy.exe'].includes(path.basename(String(file)))
+const spawnOf = children.ChildProcess.prototype.spawn
+children.ChildProcess.prototype.spawn = function (options) {
+  if (options && denied(options.file)) {
+    note('spawn ' + options.file)
+    throw Object.assign(new Error('tripwire: spawn ' + options.file), { code: 'EPERM' })
+  }
+  return spawnOf.call(this, options)
+}
+for (const name of ['spawnSync', 'execFileSync']) {
+  const original = children[name]
+  children[name] = function (file, ...rest) {
+    if (denied(file)) {
+      note('spawn ' + file)
+      throw Object.assign(new Error('tripwire: spawn ' + file), { code: 'EPERM' })
+    }
+    return original.call(this, file, ...rest)
+  }
+}
+require('node:module').syncBuiltinESMExports()
 const fetched = globalThis.fetch
 globalThis.fetch = (input, init) => {
   const target = String((input && input.url) || input)
@@ -57,6 +79,7 @@ export async function liftRows(road: Road): Promise<void> {
         MERCURY_DISABLE_NONESSENTIAL_TRAFFIC: '1',
         MERCURY_LOCAL_PROBE_TARGETS: 'none',
         MERCURY_AGY_PATH: 'none',
+        MERCURY_CREDENTIAL_STORE: 'file',
         NODE_OPTIONS: `--require=${preload}`,
         STANDIN_AGY_NETLOG: netlog,
         ...(inherited ? { MERCURY_ENTRYPOINT: 'cli' } : {}),
@@ -91,6 +114,10 @@ export async function liftRows(road: Road): Promise<void> {
     retried = error instanceof Error ? error.message : String(error)
   }
   t.check('after the new start agy is tried once more and the prompt reaches it', retried === 'reached', retried)
-  t.check('neither start sent a request off loopback', !existsSync(netlog), existsSync(netlog) ? readFileSync(netlog, 'utf8') : '')
+  t.check(
+    'neither start sent a request off loopback, asked the OS keychain helper or ran any agy (each is refused in the child)',
+    !existsSync(netlog),
+    existsSync(netlog) ? readFileSync(netlog, 'utf8') : '',
+  )
   liftAgySuspension()
 }
