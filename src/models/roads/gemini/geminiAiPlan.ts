@@ -5,9 +5,48 @@ import { passedOver } from '../../../platform/errors/passedOver.js'
 import { getProxyFetchOptions } from '../../../platform/network/proxy.js'
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
 import { getUserAgent } from '../requestHeaders.js'
+import { isProofShapeRun } from '../privacyLevel.js'
 import { geminiAiPlanCodeJti, geminiAiPlanRandomJti, signGeminiAiPlanDpopProof, type GeminiAiPlanDpopKey } from './geminiAiPlanDpop.js'
 
 export const GEMINI_AI_PLAN_LABEL = 'Google AI Ultra plan'
+
+const GEMINI_AI_PLAN_ADDRESSES = {
+  authorize: { official: 'https://accounts.google.com/o/oauth2/v2/auth', setting: 'MERCURY_GEMINI_OAUTH_AUTH_BASE' },
+  token: { official: 'https://oauth2.googleapis.com/token', setting: 'MERCURY_GEMINI_OAUTH_TOKEN_BASE' },
+  revoke: { official: 'https://oauth2.googleapis.com/revoke', setting: 'MERCURY_GEMINI_OAUTH_REVOKE_BASE' },
+  api: { official: 'https://generativelanguage.googleapis.com/v1beta', setting: 'MERCURY_GEMINI_API_BASE' },
+} as const
+
+export type GeminiAiPlanAddressKind = keyof typeof GEMINI_AI_PLAN_ADDRESSES
+
+function canonicalLoopback(configured: string): boolean {
+  let url: URL
+  try {
+    url = new URL(configured)
+  } catch {
+    return false
+  }
+  return (
+    url.protocol === 'http:' &&
+    (url.hostname === '127.0.0.1' || url.hostname === '[::1]') &&
+    url.port !== '' &&
+    url.username === '' &&
+    url.password === '' &&
+    url.search === '' &&
+    url.hash === '' &&
+    `${url.origin}${url.pathname}` === configured
+  )
+}
+
+export function geminiAiPlanAddress(kind: GeminiAiPlanAddressKind, configured: string): string | undefined {
+  const { official } = GEMINI_AI_PLAN_ADDRESSES[kind]
+  if (configured === official) return official
+  return isProofShapeRun() && canonicalLoopback(configured) ? configured : undefined
+}
+
+export function geminiAiPlanAddressRefusedWords(kind: GeminiAiPlanAddressKind): string {
+  return `The ${GEMINI_AI_PLAN_LABEL} talks only to Google's own addresses, and ${GEMINI_AI_PLAN_ADDRESSES[kind].setting} names another, so nothing was sent.`
+}
 const TOKEN_DEADLINE_MS = 30_000
 export const GEMINI_AI_PLAN_REFRESH_DEADLINE_MS = 3 * TOKEN_DEADLINE_MS
 const ENDING_CODES: ReadonlySet<string> = new Set(['invalid_grant', 'unauthorized_client'])

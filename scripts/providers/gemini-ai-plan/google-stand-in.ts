@@ -17,6 +17,7 @@ export interface StandInScript {
   nonceChallenge: boolean
   clockAheadS: number
   revoke: 'ok' | 'refused'
+  redirectTo?: string
 }
 
 const segment = (value: unknown): string => Buffer.from(JSON.stringify(value)).toString('base64url')
@@ -147,6 +148,12 @@ export async function startGoogleStandIn(): Promise<GoogleStandIn> {
         codes.set(code, { challenge: q.get('code_challenge') ?? '', nonce: q.get('nonce') ?? '', redirect, clientId: q.get('client_id') ?? '' })
         hit.answered = 302
         res.writeHead(302, { location: `${redirect}?state=${encodeURIComponent(state)}&code=${encodeURIComponent(code)}&scope=${encodeURIComponent(PLAN_SCOPE)}` })
+        res.end()
+        return
+      }
+      if (script.redirectTo !== undefined && (url.pathname === '/token' || url.pathname === '/revoke')) {
+        hit.answered = 307
+        res.writeHead(307, { location: script.redirectTo })
         res.end()
         return
       }

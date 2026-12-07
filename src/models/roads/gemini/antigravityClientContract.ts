@@ -22,7 +22,7 @@ export const ANTIGRAVITY_OAUTH_SCOPE = [
   'https://www.googleapis.com/auth/experimentsandconfigs',
 ].join(' ')
 export const ANTIGRAVITY_CLIENT_CONTRACT_VERSION = '2.38.0'
-export const ANTIGRAVITY_CLIENT_CONTRACT_CHANGELIST = '963137146'
+export const ANTIGRAVITY_CLIENT_CONTRACT_CHANGELIST = '1035709027'
 export const ANTIGRAVITY_CLIENT_CONTRACT_AS_OF = '2026-12-06'
 export const ANTIGRAVITY_CLIENT_OS = 'darwin'
 export const ANTIGRAVITY_CLIENT_ARCH = 'arm64'

@@ -32,6 +32,7 @@ prove-expired-signin-not-counted.ts
 prove-extra-usage-reason-words.ts
 prove-first-byte-budget.ts
 prove-gemini-4-request.ts
+prove-gemini-ai-plan.ts
 prove-gemini-family-refusal.ts
 prove-gemini-plan-shape.ts
 prove-gemini-plan-turns.ts

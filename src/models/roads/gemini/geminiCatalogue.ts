@@ -20,6 +20,8 @@ import {
 } from './geminiAccounts.js'
 import { fetchGeminiPlanRoster, GeminiPlanHttpError, geminiPlanTierWords, type GeminiPlanRoster } from './geminiPlanAccess.js'
 import { GEMINI_TIER_ROW, geminiRequestPin } from '../../facts/pins/geminiPins.js'
+import { GEMINI_AI_PLAN_LABEL } from './geminiAiPlan.js'
+import { GEMINI_AI_PLAN_CONTEXT_TOKENS, GEMINI_AI_PLAN_MODELS, GEMINI_AI_PLAN_OUTPUT_TOKENS, geminiAiPlanModel } from './geminiAiPlanModels.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
@@ -198,6 +200,20 @@ export interface GeminiCatalogueSnapshot {
   lastSaid?: string
 }
 
+const GEMINI_AI_PLAN_SNAPSHOT: GeminiCatalogueSnapshot = {
+  sourceKind: 'ai-plan',
+  models: GEMINI_AI_PLAN_MODELS.map(row => ({
+    id: row.id,
+    displayName: row.name,
+    inputTokenLimit: GEMINI_AI_PLAN_CONTEXT_TOKENS,
+    outputTokenLimit: GEMINI_AI_PLAN_OUTPUT_TOKENS,
+    supportedGenerationMethods: ['generateContent'],
+    thinking: true,
+    images: true,
+  })),
+  fetchedAtMs: Date.now(),
+}
+
 const catalogueCache = new Map<string, GeminiCatalogueSnapshot>()
 const catalogueInFlight = new Map<string, Promise<GeminiCatalogueSnapshot | null>>()
 
@@ -213,6 +229,7 @@ export function getCachedGeminiCatalogue(
   sourceKind: GeminiSourceKind,
   env: NodeJS.ProcessEnv = hostEnv(),
 ): GeminiCatalogueSnapshot | null {
+  if (sourceKind === 'ai-plan') return GEMINI_AI_PLAN_SNAPSHOT
   return catalogueCache.get(catalogueIdentity(sourceKind, env)) ?? null
 }
 
@@ -220,6 +237,7 @@ export function refreshGeminiCatalogue(
   sourceKind: GeminiSourceKind,
   opts?: { force?: boolean; fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; now?: () => number },
 ): Promise<GeminiCatalogueSnapshot | null> {
+  if (sourceKind === 'ai-plan') return Promise.resolve(GEMINI_AI_PLAN_SNAPSHOT)
   const now = opts?.now ?? Date.now
   const identity = catalogueIdentity(sourceKind, opts?.env)
   const cached = catalogueCache.get(identity)
@@ -361,6 +379,7 @@ export function geminiEffortVocabularyFor(
   env: NodeJS.ProcessEnv = hostEnv(),
 ): readonly string[] {
   const account = resolveGeminiAccount(env)
+  if (account?.kind === 'ai-plan') return geminiAiPlanModel(model)?.levels ?? []
   const listed = geminiListedModel(model, env)
   const unread = account && account.kind !== 'plan' && (getCachedGeminiCatalogue(account.kind, env)?.models.length ?? 0) === 0
   if (unread) return geminiRequestPin(model)?.thinkingLevels ?? []
@@ -472,7 +491,9 @@ export function geminiPlanWireModel(model: string, effort: string | undefined, e
 }
 
 export function geminiPlanRideWords(model: string, effort: string | undefined, env: NodeJS.ProcessEnv = hostEnv()): string | undefined {
-  if (resolveGeminiAccount(env)?.kind !== 'plan') return undefined
+  const kind = resolveGeminiAccount(env)?.kind
+  if (kind === 'ai-plan') return geminiAiPlanModel(model) === undefined ? undefined : GEMINI_AI_PLAN_LABEL
+  if (kind !== 'plan') return undefined
   const row = geminiPlanEffortRow(model, effort, env)
   return row === undefined ? undefined : row.id
 }
@@ -656,7 +677,7 @@ export function getGeminiModelOptions(env: NodeJS.ProcessEnv = hostEnv()): Model
       value: model.id,
       label: label(model),
       description: '',
-      descriptionForModel: availability.sourceKind === 'plan' ? `${model.displayName ?? model.id} (${model.id}) — on the roster Google serves the connected ${availability.source}${model.id.startsWith(GEMINI_PLAN_ROSTER_PREFIX) ? `; Google's own id for it is ${model.id.slice(GEMINI_PLAN_ROSTER_PREFIX.length)}, served through the Google sign-in's Code Assist endpoint, never the vendor's own lane` : ''}.` : `${model.displayName ?? model.id} (${model.id}) — live-listed generateContent model on the connected ${availability.source}.`,
+      descriptionForModel: availability.sourceKind === 'ai-plan' ? `${model.displayName ?? model.id} (${model.id}) — one of the four models the connected ${availability.source} serves through Google's per-user quota; each model has a daily limit of its own.` : availability.sourceKind === 'plan' ? `${model.displayName ?? model.id} (${model.id}) — on the roster Google serves the connected ${availability.source}${model.id.startsWith(GEMINI_PLAN_ROSTER_PREFIX) ? `; Google's own id for it is ${model.id.slice(GEMINI_PLAN_ROSTER_PREFIX.length)}, served through the Google sign-in's Code Assist endpoint, never the vendor's own lane` : ''}.` : `${model.displayName ?? model.id} (${model.id}) — live-listed generateContent model on the connected ${availability.source}.`,
       group: GEMINI_MODEL_GROUP,
       ...(wireReady && routed ? {} : { unavailable: routed ? pendingReason : unroutableReason }),
       ...(model.inputTokenLimit !== undefined ? { statedContextWindow: model.inputTokenLimit } : {}),

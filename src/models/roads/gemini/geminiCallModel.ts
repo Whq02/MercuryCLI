@@ -6,7 +6,7 @@ import {
 } from '../openaicompat/compatChatCallModel.js'
 import { buildGeminiExtras } from '../openaicompat/compatWire.js'
 import { createHash } from 'node:crypto'
-import { geminiApiBase, resolveGeminiAccount, resolveGeminiRequestAuth } from './geminiAccounts.js'
+import { geminiApiBase, maskGeminiSecrets, noteGeminiAiPlanConsentNeeded, resolveGeminiAccount, resolveGeminiRequestAuth } from './geminiAccounts.js'
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
 import { geminiEffortVocabularyFor, geminiOutputTokenLimitFor, geminiPlanRosterKin, geminiPlanRosterKinWords, geminiPlanWireModel, getCachedGeminiCatalogue, refreshGeminiCatalogue, type GeminiPlanRosterKin } from './geminiCatalogue.js'
 import { geminiLaneModelsByLastUse } from './geminiPlanQuota.js'
@@ -14,6 +14,10 @@ import { clearGeminiUsageLimit, recordGeminiRateHeaders } from './geminiUsageSta
 import type { CompatStreamEvent } from '../openaicompat/compatChatClient.js'
 import { geminiPlanStreamUrl, streamGeminiContent, type GeminiPlanWire } from './geminiClient.js'
 import { geminiPlanServesClaude, type GeminiTurnItem } from './geminiCodec.js'
+import { geminiAiPlanModel, GEMINI_AI_PLAN_OUTPUT_TOKENS } from './geminiAiPlanModels.js'
+import { noteGeminiAiPlanServed, GEMINI_AI_PLAN_PLANS_URL, geminiAiPlanModelNotServedWords, geminiAiPlanRefusalWords, recordGeminiAiPlanDailyLimit, type GeminiAiPlanRefusal } from './geminiAiPlanRefusals.js'
+import { geminiInteractionsUrl, streamGeminiInteractions } from './geminiInteractionsClient.js'
+import type { GeminiInteractionsTurn } from './geminiInteractionsCodec.js'
 import { qualifiedWireId } from '../routeLaw.js'
 import { unansweredRefusals } from '../toolCallGate.js'
 import { mapMessagesToZai } from '../zai/zaiCodec.js'
@@ -297,6 +301,101 @@ async function* geminiPlanCallModel(params: CallModelParams): CallModelStream {
   }
 }
 
+export interface GeminiAiPlanIo {
+  resolveAuth(opts: { forceRefresh?: boolean; signal?: AbortSignal }): Promise<{ bearer: string; baseUrl: string } | undefined>
+}
+
+const geminiAiPlanIo: GeminiAiPlanIo = {
+  resolveAuth: async opts => {
+    const auth = await resolveGeminiRequestAuth({ sourceKind: 'ai-plan', ...(opts.forceRefresh ? { forceRefresh: true } : {}), ...(opts.signal ? { signal: opts.signal } : {}) })
+    const authorization = auth?.headers.authorization
+    return auth && authorization?.startsWith('Bearer ') ? { bearer: authorization.slice('Bearer '.length), baseUrl: auth.baseUrl } : undefined
+  },
+}
+
+const GEMINI_AI_PLAN_CREDENTIAL_HINT = 'no Google AI Ultra plan sign-in for Gemini — /logins → Sign in with Google (AI Ultra).'
+const GEMINI_AI_PLAN_AUTH_REMEDY =
+  "the Google AI Ultra plan sign-in's token was refused · /logins → Sign in with Google (AI Ultra) signs in again; /model picks another model meanwhile."
+const GEMINI_AI_PLAN_BILLING_REMEDY =
+  `the plan is Google's and cannot be changed from here · plans are at ${GEMINI_AI_PLAN_PLANS_URL}; /logins adds a Gemini API key meanwhile.`
+
+export async function* geminiAiPlanCallModel(params: CallModelParams, io: GeminiAiPlanIo): CallModelStream {
+  const model = qualifiedWireId(compatDispatchModelId(params.options.model))
+  const row = geminiAiPlanModel(model)
+  if (row === undefined) {
+    yield createAssistantAPIErrorMessage({ content: geminiAiPlanModelNotServedWords(model), error: 'invalid_request' })
+    return
+  }
+  let refusal: GeminiAiPlanRefusal | undefined
+  let limitedTries = 0
+  const credentialOf = async (forceRefresh: boolean) => {
+    const auth = await io.resolveAuth({ ...(forceRefresh ? { forceRefresh: true } : {}), signal: params.signal })
+    return auth ? { apiKey: auth.bearer, requestUrl: geminiInteractionsUrl(auth.baseUrl) } : undefined
+  }
+  const profile: CompatLaneProfile = {
+    lane: 'gemini',
+    providerLabel: 'Gemini',
+    credentialHint: GEMINI_AI_PLAN_CREDENTIAL_HINT,
+    authRemedy: GEMINI_AI_PLAN_AUTH_REMEDY,
+    billingRemedy: GEMINI_AI_PLAN_BILLING_REMEDY,
+    requestUrl: () => geminiInteractionsUrl(geminiApiBase()),
+    requestByteCeiling: GEMINI_IMAGE_LIMITS.maxRequestBytes,
+    wireModelId: () => row.id,
+    buildExtras: args => ({
+      ...buildGeminiExtras({ ...args, acceptsEffort: true, vocabulary: row.levels }),
+      ...(args.thinkingEnabled ? { thinking_summaries: 'auto' } : {}),
+    }),
+    resolveCredential: () => credentialOf(false),
+    recoverCredential: async () => (refusal === undefined || refusal.case === 'signed-out' ? credentialOf(true) : null),
+    streamTransport: (options, messages) => {
+      let turn: GeminiInteractionsTurn | undefined
+      refusal = undefined
+      const requested = options.request.extra?.max_tokens
+      const fit = fitOutputTokensForRequest({
+        asked: Math.min(typeof requested === 'number' ? requested : GEMINI_AI_PLAN_OUTPUT_TOKENS, GEMINI_AI_PLAN_OUTPUT_TOKENS),
+        messages,
+        model,
+        fixed: [options.request.messages.filter(message => message.role === 'system'), options.request.tools],
+      })
+      if (fit.clamped) logForDebugging(outputFitWords(fit, model))
+      const request = { ...options.request, extra: { ...options.request.extra, max_tokens: fit.tokens } }
+      const events = streamGeminiInteractions({
+        ...options,
+        request,
+        messages,
+        onTurn: item => { turn = item },
+        onRefusal: seen => {
+          refusal = seen
+          if (seen.case === 'limited') limitedTries++
+          if (seen.case === 'daily-limit') recordGeminiAiPlanDailyLimit(row.id, seen.resetsInMs)
+          if (seen.case === 'permission-off') noteGeminiAiPlanConsentNeeded()
+          logForDebugging(`[gemini ai-plan] ${seen.case} · HTTP ${seen.status} · the wire said: ${maskGeminiSecrets(seen.said)}`)
+        },
+      })
+      return {
+        events,
+        settle: minted => {
+          const last = minted.at(-1)
+          if (!last || !turn) return
+          noteGeminiAiPlanServed(row.id)
+          const content = minted.flatMap(message => message.message.content)
+          const projection = JSON.stringify(mapMessagesToZai(undefined, [{ role: 'assistant', content }])[0])
+          const refused = unansweredRefusals(minted).map(call => ({ id: call.id, reason: call.reason }))
+          last.geminiProviderTurn = { ...turn, projection, ...(refused.length ? { refused } : {}) }
+        },
+      }
+    },
+  }
+  for await (const item of compatChatCallModel(profile, params)) {
+    const words = item.type === 'assistant' && item.isApiErrorMessage && refusal !== undefined ? geminiAiPlanRefusalWords(refusal, row.id, limitedTries) : undefined
+    if (item.type === 'assistant' && words !== undefined) {
+      yield createAssistantAPIErrorMessage({ content: words, error: item.error, errorDetails: item.errorDetails })
+      continue
+    }
+    yield item
+  }
+}
+
 const GEMINI_PLAN_ROSTER_WAIT_MS = 2_000
 const GEMINI_PLAN_ROSTER_REREAD_MS = 5_000
 
@@ -309,6 +408,10 @@ export async function* geminiCallModel(params: CallModelParams): CallModelStream
   const kind = resolveGeminiAccount()?.kind
   if (kind === 'plan') {
     yield* geminiPlanCallModel(params)
+    return
+  }
+  if (kind === 'ai-plan') {
+    yield* geminiAiPlanCallModel(params, geminiAiPlanIo)
     return
   }
   if (kind === undefined) {

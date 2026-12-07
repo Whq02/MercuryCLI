@@ -41,6 +41,8 @@ import {
   GEMINI_AI_PLAN_SCOPE,
   GeminiAiPlanTokenError,
   exchangeGeminiAiPlanCode,
+  geminiAiPlanAddress,
+  geminiAiPlanAddressRefusedWords,
   geminiAiPlanAuthorizeUrl,
   geminiAiPlanClient,
   geminiAiPlanClientRefusedWords,
@@ -322,9 +324,12 @@ export function disconnectGeminiAiPlan(): void {
 
 export async function disconnectGeminiAiPlanAtGoogle(opts?: { fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; signal?: AbortSignal }): Promise<{ ok: boolean; receipt: string }> {
   const aiPlan = storedAiPlanOf(readAuthFile())
-  const revoked = aiPlan?.tokens.refreshToken
-    ? await revokeGeminiAiPlanGrant({ revokeUrl: googleOauthRevokeBase(opts?.env ?? hostEnv()), fetchImpl: opts?.fetchImpl ?? getApiFetch(), ...(opts?.signal ? { signal: opts.signal } : {}) }, aiPlan.tokens.refreshToken)
-    : { revoked: true as const }
+  const revokeUrl = geminiAiPlanAddress('revoke', googleOauthRevokeBase(opts?.env ?? hostEnv()))
+  const revoked = !aiPlan?.tokens.refreshToken
+    ? { revoked: true as const }
+    : revokeUrl === undefined
+      ? { revoked: false as const, said: geminiAiPlanAddressRefusedWords('revoke') }
+      : await revokeGeminiAiPlanGrant({ revokeUrl, fetchImpl: opts?.fetchImpl ?? getApiFetch(), ...(opts?.signal ? { signal: opts.signal } : {}) }, aiPlan.tokens.refreshToken)
   disconnectGeminiAiPlan()
   return revoked.revoked
     ? { ok: true, receipt: `Gemini: the ${GEMINI_AI_PLAN_LABEL} is disconnected — Google revoked Mercury's access and nothing of it stays on this device.` }
@@ -634,9 +639,11 @@ export async function currentGeminiAiPlanTokens(opts?: GoogleRefreshOptions): Pr
     fresh: pair => tokensFresh(pair, now()),
     exchange: async old => {
       const key = storedAiPlanOf(readAuthFile())?.dpopKey ?? held.dpopKey
+      const tokenUrl = geminiAiPlanAddress('token', googleOauthTokenBase(env))
+      if (tokenUrl === undefined) throw new Error(geminiAiPlanAddressRefusedWords('token'))
       try {
         const refreshed = await refreshGeminiAiPlanTokens(
-          { tokenUrl: googleOauthTokenBase(env), fetchImpl: opts?.fetchImpl ?? getApiFetch(), client, key, now, ...(opts?.signal ? { signal: opts.signal } : {}) },
+          { tokenUrl, fetchImpl: opts?.fetchImpl ?? getApiFetch(), client, key, now, ...(opts?.signal ? { signal: opts.signal } : {}) },
           { refreshToken: old.refreshToken, ...(old.dpopNonce ? { nonce: old.dpopNonce } : {}) },
         )
         const scope = refreshed.tokens.scope ?? old.scope
@@ -700,6 +707,8 @@ export async function resolveGeminiRequestAuth(opts?: {
   const kind = opts?.sourceKind ?? account?.kind
   if (!kind) return undefined
   if (kind === 'ai-plan') {
+    const baseUrl = geminiAiPlanAddress('api', geminiApiBase(env))
+    if (baseUrl === undefined) return undefined
     const tokens = await currentGeminiAiPlanTokens({
       ...(opts?.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
       env,
@@ -709,7 +718,7 @@ export async function resolveGeminiRequestAuth(opts?: {
     if (!tokens?.accessToken) return undefined
     return {
       account: { provider: 'gemini', kind: 'ai-plan', label: GEMINI_AI_PLAN_LABEL },
-      baseUrl: geminiApiBase(env),
+      baseUrl,
       headers: { authorization: `Bearer ${tokens.accessToken}`, 'user-agent': getUserAgent() },
     }
   }
@@ -1174,9 +1183,12 @@ export function beginGeminiPlanBrowserConnect(opts?: GeminiConnectOptions & { sl
 export function beginGeminiAiPlanBrowserConnect(opts?: GeminiConnectOptions): GeminiConnectHandles {
   const env = opts?.env ?? hostEnv()
   const client = geminiAiPlanClient(env)
-  if (!client) {
+  const authUrl = geminiAiPlanAddress('authorize', googleOauthAuthBase(env))
+  const tokenUrl = geminiAiPlanAddress('token', googleOauthTokenBase(env))
+  const refused = !client ? `No OAuth client is set for the ${GEMINI_AI_PLAN_LABEL}.` : authUrl === undefined ? geminiAiPlanAddressRefusedWords('authorize') : tokenUrl === undefined ? geminiAiPlanAddressRefusedWords('token') : undefined
+  if (!client || authUrl === undefined || tokenUrl === undefined) {
     const result = new Promise<GeminiAccountRef>((_resolve, reject) => {
-      startTimeout(() => reject(new Error(`No OAuth client is set for the ${GEMINI_AI_PLAN_LABEL}.`)), 0)
+      startTimeout(() => reject(new Error(refused)), 0)
     })
     return { authorizeUrl: '', result, completeWithRedirect: () => {}, cancel: () => {}, boundLoopbackPort: () => undefined }
   }
@@ -1190,7 +1202,7 @@ export function beginGeminiAiPlanBrowserConnect(opts?: GeminiConnectOptions): Ge
 
   const exchange = async (code: string): Promise<GeminiAccountRef> => {
     const key = await makeGeminiAiPlanDpopKey()
-    const road = { tokenUrl: googleOauthTokenBase(env), fetchImpl, client, key, now: Date.now }
+    const road = { tokenUrl, fetchImpl, client, key, now: Date.now }
     const tokens = await exchangeGeminiAiPlanCode(road, { code, verifier, redirectUri })
     const identity = verifyGeminiAiPlanIdToken(tokens.idToken, { clientId: client.clientId, nonce, nowMs: Date.now() })
     const planGranted = tokens.scope?.split(' ').includes(GEMINI_AI_PLAN_SCOPE) === true
@@ -1232,7 +1244,7 @@ export function beginGeminiAiPlanBrowserConnect(opts?: GeminiConnectOptions): Ge
       callbackPath: GEMINI_AI_PLAN_CALLBACK_PATH,
       authorizeUrl: port => {
         redirectUri = `http://127.0.0.1:${port}${GEMINI_AI_PLAN_CALLBACK_PATH}`
-        return geminiAiPlanAuthorizeUrl(googleOauthAuthBase(env), { clientId: client.clientId, redirectUri, challenge, state, nonce, ...(consent ? { consent } : {}) })
+        return geminiAiPlanAuthorizeUrl(authUrl, { clientId: client.clientId, redirectUri, challenge, state, nonce, ...(consent ? { consent } : {}) })
       },
       state,
       exchange,
