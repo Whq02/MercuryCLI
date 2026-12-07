@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path'
 import { getAllowedSettingSources, getOriginalCwd, setAllowedSettingSources, setOriginalCwd, setSessionTrustAccepted } from '../../src/boot/process-state/processState.ts'
 import { agyCandidates, agyLookupCandidates, findAgy } from '../../src/integrations/antigravity/agyBinary.ts'
 import { isProofShapeRun } from '../../src/models/roads/privacyLevel.ts'
+import { agyLaunchPath } from '../../src/platform/environment/agyLaunchRoots.ts'
 import { isOwnSourceEnvVar } from '../../src/platform/environment/managedEnvVars.ts'
 import { applyConfigEnvironmentVariables, settingsEnvironmentValues } from '../../src/platform/environment/settingsEnv.ts'
 import { enableConfigs } from '../../src/platform/settings/config.ts'
@@ -16,6 +17,15 @@ const json = (value: unknown): string => JSON.stringify(value)
 
 export async function trustRows(road: Road): Promise<void> {
   const { t } = road
+  {
+    const windowsRoot = 'C:\\workspace'
+    const win = agyLaunchPath('C:\\tools;;"C:\\Editor Tools";"";.;', 'win32', windowsRoot)
+    t.check('Windows PATH ignores empty and quoted-empty entries, removes enclosing quotes, and searches an explicit dot once',
+      win === `C:\\tools;C:\\Editor Tools;${windowsRoot}`, json(win))
+    const unix = agyLaunchPath('/tools::"editor tools":.:', 'darwin', '/workspace')
+    t.check('POSIX PATH keeps literal quotes and each empty component and explicit dot means the launch directory',
+      unix === '/tools:/workspace:/workspace/"editor tools":/workspace:/workspace', json(unix))
+  }
   const named = process.env.MERCURY_AGY_PATH
   const probe = process.env.MERCURY_LOCAL_PROBE_TARGETS
   const fixture = join(road.scratch, 'fixture-bin', 'agy')
