@@ -1,10 +1,9 @@
 import React, { createContext, useContext } from 'react'
 import Text from '../renderer/elements/Text.js'
 import type { Styles } from '../renderer/styles.js'
-import { getTheme, type Theme } from './theme.js'
-import { useSessionAccent } from '../widgets/sessionAccent.js'
+import type { Theme } from './theme.js'
 import { resolveThemeColor } from './color.js'
-import { useTheme } from './ThemeProvider.js'
+import { useThemeRoles } from './ThemeProvider.js'
 
 export const TextHoverColorContext = createContext<string | undefined>(
   undefined,
@@ -24,9 +23,7 @@ export type Props = {
 }
 
 export default function ThemedText({ backgroundColor, color, bold = false, dimColor = false, inverse = false, italic = false, strikethrough = false, underline = false, wrap = 'wrap', children }: Props): React.ReactNode {
-  const [name] = useTheme()
-  const theme = getTheme(name)
-  useSessionAccent()
+  const theme = useThemeRoles()
   const hover = useContext(TextHoverColorContext)
   const foreground = !color && hover ? resolveThemeColor(theme, hover)
     : dimColor ? resolveThemeColor(theme, 'inactive') : resolveThemeColor(theme, color)

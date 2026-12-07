@@ -10,10 +10,13 @@ import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { getGlobalConfig, saveGlobalConfig } from '../../platform/settings/config.js'
 import { DEFAULT_THEME_SETTING, resolveThemeSetting } from './systemTheme.js'
 import { syncOasisBgToTheme } from '../cockpit/oasisBg.js'
+import { useSessionAccent } from '../widgets/sessionAccent.js'
 import {
+  getTheme,
   isMonochromeTheme,
   REACHABLE_THEME_SETTINGS,
   THEME_SETTINGS,
+  type Theme,
   type ThemeName,
   type ThemeSetting,
 } from './theme.js'
@@ -21,6 +24,7 @@ import { isOneOf } from '../../platform/primitives/isOneOf.js'
 
 type ThemeContextValue = {
   resolvedTheme: ThemeName
+  theme: Theme | null
   themeSetting: ThemeSetting
   setThemeSetting: (setting: ThemeSetting) => void
   setPreviewTheme: (setting: ThemeSetting) => void
@@ -30,6 +34,7 @@ type ThemeContextValue = {
 
 const DEFAULT_CONTEXT: ThemeContextValue = {
   resolvedTheme: DEFAULT_THEME_SETTING,
+  theme: null,
   themeSetting: DEFAULT_THEME_SETTING,
   setThemeSetting: () => {},
   setPreviewTheme: () => {},
@@ -69,6 +74,8 @@ export function ThemeProvider({ children, initialState, onThemeSave }: {
     if (ownsMonochrome) return () => { setMonochromeTheme(false) }
   }, [ownsMonochrome])
   usePublish(() => { syncOasisBgToTheme(resolvedTheme) }, [resolvedTheme])
+  const { accent } = useSessionAccent()
+  const theme = useMemo(() => getTheme(resolvedTheme), [resolvedTheme, accent])
   const value = useMemo<ThemeContextValue>(() => {
     const setThemeSetting = (setting: ThemeSetting): void => {
       setSaved(setting)
@@ -78,13 +85,14 @@ export function ThemeProvider({ children, initialState, onThemeSave }: {
     }
     return {
       resolvedTheme,
+      theme,
       themeSetting,
       setThemeSetting,
       setPreviewTheme: setPreview,
       savePreview: () => { if (preview !== null) setThemeSetting(preview) },
       cancelPreview: () => setPreview(null),
     }
-  }, [resolvedTheme, themeSetting, preview, onThemeSave])
+  }, [resolvedTheme, theme, themeSetting, preview, onThemeSave])
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>
 }
 
@@ -94,6 +102,11 @@ export function useTheme(): readonly [
 ] {
   const context = useContext(ThemeContext)
   return [context.resolvedTheme, context.setThemeSetting] as const
+}
+
+export function useThemeRoles(): Theme {
+  const { resolvedTheme, theme } = useContext(ThemeContext)
+  return theme ?? getTheme(resolvedTheme)
 }
 
 export function useThemeSetting(): ThemeSetting {

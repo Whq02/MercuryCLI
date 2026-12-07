@@ -4,10 +4,9 @@ import type { DOMElement } from '../renderer/dom.js'
 import type { ClickEvent } from '../renderer/events/click-event.js'
 import type { FocusEvent } from '../renderer/events/focus-event.js'
 import type { KeyboardEvent } from '../renderer/events/keyboard-event.js'
-import { getTheme, type Theme } from './theme.js'
-import { useSessionAccent } from '../widgets/sessionAccent.js'
+import type { Theme } from './theme.js'
 import { resolveThemeColor } from './color.js'
-import { useTheme } from './ThemeProvider.js'
+import { useThemeRoles } from './ThemeProvider.js'
 
 type ThemeColor = (string & {}) | keyof Theme
 
@@ -37,9 +36,7 @@ type ThemedProps = { readonly [K in ThemedColorProp]?: ThemeColor } & {
 export type Props = Omit<BaseBoxProps, keyof ThemedProps> & ThemedProps
 
 export default function ThemedBox({ borderColor, borderTopColor, borderBottomColor, borderLeftColor, borderRightColor, backgroundColor, ...props }: React.PropsWithChildren<Props>): React.ReactNode {
-  const [name] = useTheme()
-  const theme = getTheme(name)
-  useSessionAccent()
+  const theme = useThemeRoles()
   const resolve = (color: ThemeColor | undefined) => resolveThemeColor(theme, color)
   return (
     <Box {...props} borderColor={resolve(borderColor)} borderTopColor={resolve(borderTopColor)}
