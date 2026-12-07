@@ -1,6 +1,7 @@
 import { getSessionId } from '../../boot/process-state/processState.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { readLogs, readRecord, startService, stopService, waitForReady } from '../../tools/engines/project-services/serviceManager.js'
+import { engineServiceOf } from '../local-engine/serve.js'
 import { ggufServiceOf } from './ggufServers.js'
 import { GGUF_GPU_MEMORY_LOG, isComputeError } from './ggufFault.js'
 import { resolveSetupIo } from './setupIo.js'
@@ -8,6 +9,10 @@ import type { SetupIo } from './setupTypes.js'
 
 interface GgufRestartIo extends SetupIo { readyWaitMs?: number }
 type GgufRestart = { ok: true; gpuMemory: boolean } | { ok: false; gpuMemory: boolean; words: string }
+
+export function startedServiceOf(root: string): { cwd: string; name: string } | undefined {
+  return ggufServiceOf(root) ?? engineServiceOf(root)
+}
 
 export async function ggufComputeFault(root: string, alias: string, seam: SetupIo = {}): Promise<boolean> {
   const io = resolveSetupIo(seam)
@@ -22,7 +27,7 @@ export async function ggufComputeFault(root: string, alias: string, seam: SetupI
 }
 
 export async function ggufGpuMemorySaid(root: string): Promise<boolean> {
-  const service = ggufServiceOf(root)
+  const service = startedServiceOf(root)
   if (service === undefined) return false
   const logs = await readLogs(service.cwd, service.name, { tail: true, limitLines: 400 })
   return !('error' in logs) && logs.lines.some(line => GGUF_GPU_MEMORY_LOG.test(line))
@@ -30,7 +35,7 @@ export async function ggufGpuMemorySaid(root: string): Promise<boolean> {
 
 export async function restartGgufServer(root: string, waitMs: number, seam: GgufRestartIo = {}): Promise<GgufRestart> {
   const io = resolveSetupIo(seam)
-  const service = ggufServiceOf(root)
+  const service = startedServiceOf(root)
   const gpuMemory = await ggufGpuMemorySaid(root)
   const spec = service === undefined ? undefined : readRecord(service.cwd, service.name)?.spec
   if (service === undefined || spec === undefined) return { ok: false, gpuMemory, words: `Mercury no longer holds how it started the server at ${root}: start it again from /localsetup.` }

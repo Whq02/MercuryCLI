@@ -6,25 +6,26 @@ import { localServerName } from '../../../models/roads/local/localCatalogue.js'
 import { cachedLocalModels, type LocalModelRecord } from '../../../models/roads/local/localDiscovery.js'
 import { isLoopbackUrl } from '../../../models/roads/privacyLevel.js'
 import type { EngineModelRow, EngineServed } from '../../../models/local-engine/contracts.js'
-import { findLocalEngine, type EngineIo, type LocalEngine } from '../../../models/local-engine/engine.js'
-import { readEngineMachine, type EngineMachine } from '../../../models/local-engine/fit.js'
+import { engineMachineOf, findLocalEngine, type EngineIo, type LocalEngine } from '../../../models/local-engine/engine.js'
+import type { EngineMachine } from '../../../models/local-engine/fit.js'
 import { hfCacheRoot } from '../../../models/local-engine/hfCache.js'
 import { llamaCppInstallPlan, type LlamaCppInstallPlan } from '../../../models/local-engine/install.js'
-import { bestEngineFit, hfCacheWords, readEngineInventory, type InventoryIo } from '../../../models/local-engine/inventory.js'
-import { pullPercent } from '../../../models/local-engine/pull.js'
+import { bestEngineFit, hfCacheWords, readEngineInventory, type EngineServedRow, type InventoryIo } from '../../../models/local-engine/inventory.js'
+import { pullPercent, type PullPace } from '../../../models/local-engine/pull.js'
 import type { EngineRefusal } from '../../../models/local-engine/refusal.js'
-import { ENGINE_DEFAULT_PORT, ENGINE_HOST, rememberedEnginePort, servedByEngine, type ServeIo } from '../../../models/local-engine/serve.js'
-import { ENGINE_WORDS } from '../../../models/local-engine/server/identity.js'
+import { ENGINE_DEFAULT_PORT, ENGINE_HOST, defaultFreeMemory, engineHeldBytes, rememberedEnginePort, servedByEngine, type ServeIo } from '../../../models/local-engine/serve.js'
+import { ENGINE_WORDS, type GraphicsDrivers } from '../../../models/local-engine/server/identity.js'
+import { engineCheckpointOf } from '../../../models/local-engine/server/models.js'
 import type { EnginePickerFacts, EngineRowAct } from '../../../screen/local-engine/engineRows.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
 export type EngineRoadAct =
   | { kind: 'installing'; line?: string }
-  | { kind: 'pulling'; percent?: number }
+  | { kind: 'pulling'; percent?: number; words: string }
   | { kind: 'starting'; name: string; port: number; seconds: number }
   | { kind: 'refused'; window: number; refusal: EngineRefusal }
-  | { kind: 'tight'; window: number; needBytes: number; freeBytes: number; offers: readonly string[] }
+  | { kind: 'tight'; window: number; needBytes: number; freeBytes: number; offers: readonly string[]; holds?: number }
 
 export type EngineFacts = {
   platform: NodeJS.Platform
@@ -39,9 +40,12 @@ export type EngineFacts = {
   disk?: { freeBytes: number; cacheWords: string }
 }
 
-type FactsIo = EngineIo & InventoryIo & Pick<ServeIo, 'servedFile' | 'helperFile'> & {
+type FactsIo = EngineIo & Omit<InventoryIo, 'served'> & Pick<ServeIo, 'servedFile' | 'helperFile' | 'freeMemoryBytes'> & {
+  served?: readonly EngineServed[]
   engine?: LocalEngine
   arch?: string
+  drivers?: () => Promise<GraphicsDrivers>
+  glibc?: () => Promise<string | undefined>
   localModels?: () => readonly LocalModelRecord[]
   diskFreeBytes?: (path: string) => number | undefined
 }
@@ -75,24 +79,38 @@ function helperServed(io: FactsIo): readonly EngineServed[] {
   }
 }
 
+function servedOutside(records: readonly LocalModelRecord[], served: readonly EngineServed[], own: readonly number[]): EngineServedRow[] {
+  return records.flatMap(record => {
+    const port = record.server === 'mercury' ? loopbackPortOf(record.baseUrl) : undefined
+    const point = engineCheckpointOf(record.id)
+    const window = record.contextWindow?.tokens
+    if (port === undefined || window === undefined || point === undefined || point.shortName !== record.id.toLowerCase() || own.includes(port) || served.some(row => row.repo === point.repo)) return []
+    return [{ repo: point.repo, port, window, promptCacheGib: point.promptCacheGib }]
+  })
+}
+
 export async function readEngineFacts(io: FactsIo = {}, acts: Readonly<Record<string, EngineRoadAct>> = {}): Promise<EngineFacts> {
   const platform = io.platform ?? process.platform
-  const machine = io.machine ?? readEngineMachine(io)
   const engine = io.engine ?? (await findLocalEngine(io))
   const served = io.served ?? servedByEngine(io)
-  const rows = readEngineInventory({ ...io, machine, served })
+  const free = io.machine !== undefined ? 0 : await (io.freeMemoryBytes?.() ?? defaultFreeMemory(platform))
+  const machine = io.machine ?? { ...engineMachineOf(io, engine.llamacpp), ...(free > 0 ? { freeBytes: free + served.reduce((sum, row) => sum + engineHeldBytes(row, 'memory'), 0) } : {}) }
+  const records = io.localModels?.() ?? cachedLocalModels()
+  const own = [...served, ...helperServed(io)].map(row => row.port)
+  const outside = servedOutside(records, served, own)
+  const rows = readEngineInventory({ ...io, machine, served: [...served, ...outside] }).map(row => (outside.some(live => live.repo === row.repo) ? { ...row, outside: true as const } : row))
   const preferred = served[0]?.port ?? rememberedEnginePort(io) ?? ENGINE_DEFAULT_PORT
-  const taken = served.length > 0 ? undefined : (io.localModels?.() ?? cachedLocalModels()).find(record => loopbackPortOf(record.baseUrl) === preferred)
+  const taken = served.length > 0 ? undefined : records.find(record => loopbackPortOf(record.baseUrl) === preferred)
   const root = io.cacheRoot ?? hfCacheRoot(io.env ?? hostEnv(), io.home ?? homedir())
   const freeBytes = (io.diskFreeBytes ?? defaultDiskFree)(root)
   return {
     platform,
     engine,
     machine,
-    install: llamaCppInstallPlan(engine, { platform, ...(io.arch !== undefined ? { arch: io.arch } : {}), ...(io.home !== undefined ? { home: io.home } : {}) }),
+    install: await llamaCppInstallPlan(engine, { platform, ...(io.arch !== undefined ? { arch: io.arch } : {}), ...(io.home !== undefined ? { home: io.home } : {}), ...(io.env !== undefined ? { env: io.env } : {}), ...(io.drivers !== undefined ? { drivers: io.drivers } : {}), ...(io.glibc !== undefined ? { glibc: io.glibc } : {}) }),
     rows,
     served,
-    ownPorts: [...served, ...helperServed(io)].map(row => row.port),
+    ownPorts: [...own, ...outside.map(row => row.port)],
     acts,
     port: taken === undefined ? { next: preferred } : { next: preferred + 1, busy: { port: preferred, answersAs: localServerName(taken) } },
     ...(freeBytes !== undefined ? { disk: { freeBytes, cacheWords: hfCacheWords(root, io.home ?? homedir()) } } : {}),
@@ -103,13 +121,24 @@ export function servedAddress(port: number): string {
   return `${ENGINE_HOST}:${port}`
 }
 
-export function pullActOf(bytes: number, totalBytes: number | undefined): EngineRoadAct {
-  const percent = pullPercent(bytes, totalBytes)
-  return { kind: 'pulling', ...(percent !== undefined ? { percent } : {}) }
+export function pullWords(bytes: number, totalBytes: number | undefined, pace: PullPace): string {
+  const gb = (value: number): string => `${(value / 1e9).toFixed(1)} GB`
+  return [
+    totalBytes !== undefined ? `${gb(bytes)} of ${gb(totalBytes)}` : gb(bytes),
+    ...(pace.bytesPerSecond !== undefined ? [`${Math.round(pace.bytesPerSecond / 1e6)} MB/s`] : []),
+    ...(pace.secondsLeft !== undefined ? [pace.secondsLeft < 90 ? 'under 2 min' : `about ${Math.round(pace.secondsLeft / 60)} min`] : []),
+  ].join(' · ')
 }
 
-function tightWords(act: { needBytes: number; freeBytes: number; offers: readonly string[] }, platform: NodeJS.Platform): string {
-  return [`${gibWords(act.needBytes)} needed · ${gibWords(act.freeBytes)} free on ${platform === 'darwin' ? 'this Mac' : 'this machine'}`, ...act.offers].join(' · ')
+export function pullActOf(bytes: number, totalBytes: number | undefined, pace: PullPace = {}): EngineRoadAct {
+  const percent = pullPercent(bytes, totalBytes)
+  return { kind: 'pulling', ...(percent !== undefined ? { percent } : {}), words: pullWords(bytes, totalBytes, pace) }
+}
+
+const holdsWords = (window: number | undefined): string[] => (window !== undefined ? [`${tokensWords(window)} starts with what is free`] : [])
+
+function tightWords(act: { needBytes: number; freeBytes: number; offers: readonly string[]; holds?: number }, platform: NodeJS.Platform): string {
+  return [`${gibWords(act.needBytes)} needed · ${gibWords(act.freeBytes)} free on ${platform === 'darwin' ? 'this Mac' : 'this machine'}`, ...holdsWords(act.holds), ...act.offers].join(' · ')
 }
 
 function refusedStripWords(refusal: EngineRefusal, row: EngineModelRow, window: number, usableGib: number): string {
@@ -127,7 +156,7 @@ function rowActOf(act: EngineRoadAct | undefined, row: EngineModelRow, facts: En
   if (act === undefined) return undefined
   switch (act.kind) {
     case 'pulling':
-      return { phase: 'pulling', ...(act.percent !== undefined ? { percent: act.percent } : {}) }
+      return { phase: 'pulling', ...(act.percent !== undefined ? { percent: act.percent } : {}), words: act.words }
     case 'starting':
       return { phase: 'starting', seconds: act.seconds }
     case 'refused': {
@@ -135,7 +164,7 @@ function rowActOf(act: EngineRoadAct | undefined, row: EngineModelRow, facts: En
       return { phase: 'refused', line: act.refusal.line, window, ...(window !== act.window ? { asked: act.window } : {}), strip: refusedStripWords(act.refusal, row, window, facts.machine.usableBytes / 1024 ** 3) }
     }
     case 'tight':
-      return { phase: 'refused', line: tightWords(act, facts.platform), window: act.window }
+      return { phase: 'refused', line: tightWords(act, facts.platform), window: act.holds ?? act.window, ...(act.holds !== undefined ? { asked: act.window } : {}) }
     case 'installing':
       return undefined
   }
@@ -144,7 +173,8 @@ function rowActOf(act: EngineRoadAct | undefined, row: EngineModelRow, facts: En
 export function enginePickerFactsOf(facts: EngineFacts): EnginePickerFacts {
   const acts: Record<string, EngineRowAct> = {}
   for (const row of facts.rows) {
-    const act = rowActOf(facts.acts[row.repo], row, facts)
+    const landed = facts.acts[row.repo]
+    const act = rowActOf(row.outside === true && (landed?.kind === 'tight' || landed?.kind === 'refused') ? undefined : landed, row, facts)
     if (act !== undefined) acts[row.repo] = act
   }
   const installing = facts.acts.install
@@ -152,7 +182,7 @@ export function enginePickerFactsOf(facts: EngineFacts): EnginePickerFacts {
     facts.install === null
       ? undefined
       : facts.install.kind === 'fetch'
-        ? { commands: facts.install.commands, ...(installing?.kind === 'installing' ? { state: 'installing' as const, ...(installing.line !== undefined ? { progress: installing.line } : {}) } : {}) }
+        ? { commands: facts.install.commands, ...(facts.install.replaces !== undefined ? { replaces: facts.install.replaces } : {}), ...(installing?.kind === 'installing' ? { state: 'installing' as const, ...(installing.line !== undefined ? { progress: installing.line } : {}) } : {}) }
         : { state: 'unavailable', commands: [], needs: facts.install.needs }
   const best = bestEngineFit(facts.rows)
   return {
@@ -170,7 +200,7 @@ export function enginePickerFactsOf(facts: EngineFacts): EnginePickerFacts {
 export const FEED = {
   serves: (name: string, window: number, port: number, switched = true): string => `${ENGINE_WORDS} serves ${name} · ${tokensWords(window)} on ${servedAddress(port)} · ${switched ? "this session's model" : 'your default model'}`,
   servesElsewhere: (name: string, port: number, busy: number, window: number, switched = true): string => `${ENGINE_WORDS} serves ${name} on ${servedAddress(port)} · ${busy} was in use · ${tokensWords(window)}${switched ? '' : ' · your default model'}`,
-  pulled: (label: string, bytes: number): string => `${ENGINE_WORDS} pulled ${label} · ${bytesWords(bytes)} · starting it`,
+  pulled: (label: string, bytes: number): string => `${ENGINE_WORDS} pulled ${label} · ${bytesWords(bytes)} · sha256 verified · starting it`,
   stopped: (name: string): string => `◌ ${ENGINE_WORDS} stopped ${name} · /model serves it again`,
   refused: (name: string, window: number, refusal: EngineRefusal): string => {
     const numbers = refusal.needGib !== undefined && refusal.leftGib !== undefined ? ` (needs ${refusal.needGib.toFixed(1)} GiB, ${refusal.leftGib.toFixed(1)} GiB left)` : ''
@@ -179,5 +209,5 @@ export const FEED = {
   portBusy: (port: number): string => `▲ ${ENGINE_WORDS} could not listen on ${servedAddress(port)} · /model takes the next free port`,
   exited: (name: string, port: number): string => `▲ ${ENGINE_WORDS} exited · ${name} on ${servedAddress(port)} · /model starts it again`,
   pullFailed: (label: string, line: string): string => `▲ ${ENGINE_WORDS} could not pull ${label} · ${line} · /model tries again`,
-  tight: (need: number, free: number, offers: readonly string[]): string => `▲ ${ENGINE_WORDS} needs ${gibWords(need)} · ${gibWords(free)} free${offers.length > 0 ? ` · ${offers.join(' · ')}` : ''}`,
+  tight: (need: number, free: number, offers: readonly string[], holds?: number): string => [`▲ ${ENGINE_WORDS} needs ${gibWords(need)} · ${gibWords(free)} free`, ...holdsWords(holds), ...offers].join(' · '),
 } as const

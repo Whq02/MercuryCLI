@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
@@ -49,11 +49,11 @@ const QWEN_4B = models.engineCheckpointOf('qwen3.5-4b')!
 const LIGHTNING = models.engineCheckpointOf('nemotron-lightning')!
 seedGgufCache(HUB, [QWEN_2B.gguf])
 const RUNTIME = join(SOMEONE, '.local', 'share', 'mercury-host', 'runtime', 'llama.cpp', 'build', 'bin')
-const LLAMA_FOUND = { found: true, binary: join(RUNTIME, 'llama-server'), pinned: true, build: '12977', commit: '1579b02', runtime: RUNTIME, release: { build: 'b12977', commit: '1579b02545274244eb159d204218d8dfab37baf0' }, words: 'llama.cpp b12977' } as const
+const LLAMA_FOUND = { found: true, binary: join(RUNTIME, 'llama-server'), pinned: true, build: '13024', commit: '2ed8d09', runtime: RUNTIME, release: { build: 'b13024', commit: '2ed8d0971bdc7b488dd58d21fd6ce1a0dc2b5737' }, words: 'llama.cpp b13024' } as const
 const LLAMA_ABSENT = { found: false, runtime: RUNTIME, release: LLAMA_FOUND.release, words: 'llama.cpp' } as const
 const ENTRY = '/dist/local-engine.mjs'
 
-async function factsFor(next: { ramGib?: number; platform?: NodeJS.Platform; arch?: string; llama?: typeof LLAMA_FOUND | typeof LLAMA_ABSENT; served?: Served[]; acts?: Parameters<typeof facts.readEngineFacts>[1]; discovered?: Parameters<typeof facts.readEngineFacts>[0] extends infer Io ? Io extends { localModels?: () => infer R } ? R : never : never } = {}): Promise<EngineFacts> {
+async function factsFor(next: { ramGib?: number; platform?: NodeJS.Platform; arch?: string; card?: { driver: string; computeCap: number }; glibc?: string; llama?: typeof LLAMA_FOUND | (typeof LLAMA_ABSENT & { refused?: string; refusals?: { binary: string; words: string; old: boolean }[] }); served?: Served[]; acts?: Parameters<typeof facts.readEngineFacts>[1]; discovered?: Parameters<typeof facts.readEngineFacts>[0] extends infer Io ? Io extends { localModels?: () => infer R } ? R : never : never } = {}): Promise<EngineFacts> {
   const platform = next.platform ?? 'darwin'
   return facts.readEngineFacts(
     {
@@ -65,6 +65,8 @@ async function factsFor(next: { ramGib?: number; platform?: NodeJS.Platform; arc
       servedFile: join(home, 'nothing-served.json'),
       localModels: () => next.discovered ?? [],
       diskFreeBytes: () => 412 * 1e9,
+      drivers: async () => (next.card !== undefined ? { nvidia: next.card } : {}),
+      glibc: async () => next.glibc ?? '2.39',
       home: SOMEONE,
       cacheRoot: HUB,
     },
@@ -78,7 +80,7 @@ const CLOUD = [
 ]
 const GGUF_SERVED = { id: 'local/proof-gguf', name: 'Proof GGUF', tag: '', ctx: '32k ctx', group: LOCAL_MODEL_GROUP }
 const NO_SERVER = { name: 'LOCAL MODELS', doors: [], reason: 'no local server answered' }
-const ONE_SERVER = { name: 'LOCAL MODELS', doors: [{ door: 'llama.cpp b12977' }] }
+const ONE_SERVER = { name: 'LOCAL MODELS', doors: [{ door: 'llama.cpp b13024' }] }
 
 type Run = { m: Mounted; acts: EngineAct[]; selected: string[] }
 const shell = (element: unknown, columns: number, rowsCount: number): unknown =>
@@ -140,7 +142,7 @@ section("§1 nothing served, llama.cpp found, 16 GiB: the engine's checkpoints a
   check('the cursor opens on the session model, a cloud row', cursorLine(run.m).includes('Opus 5.5'), cursorLine(run.m))
   check('the 4B is reached with ↓', await walkTo(run.m, 'Qwen3.5 4B'), cursorLine(run.m))
   const card = flat(run.m)
-  check('its card: the window strip with the chosen window marked, the memory in parts, who serves it, the GGUF it loads, where the pull goes, and the two commands that will run', card.includes('window    32k 64k [128k] 256k · ←→ changes it') && card.includes('memory    weights 2.6 + cache 4 + prompt cache 1 + runtime 2 GiB') && card.includes("engine    served by Mercury's engine on this machine") && card.includes('weights   unsloth/Qwen3.5-4B-GGUF · Qwen3.5-4B-Q4_K_M.gguf (Q4_K_M)') && card.includes('pull      into ~/.cache/huggingface/hub · 412 GB free on this disk') && card.includes('will run  mercury --local-engine pull unsloth/Qwen3.5-4B-GGUF') && says(run.m, 'mercury --local-engine serve unsloth/Qwen3.5-4B-GGUF --name qwen3.5-4b --context 131072 --prompt-cache-gib 1 --port 8080'), card)
+  check('its card: the window strip with the chosen window marked, the memory in parts, who serves it, the GGUF it loads, where the pull goes, and the two commands that will run', card.includes('window    32k 64k [128k] 256k · ←→ changes it') && card.includes('memory    weights 2.6 + cache 4 + prompt cache 1 + runtime 2 GiB') && card.includes("engine    served by Mercury's engine on this machine · CPU") && card.includes('weights   unsloth/Qwen3.5-4B-GGUF · Qwen3.5-4B-Q4_K_M.gguf (Q4_K_M)') && card.includes('pull      into ~/.cache/huggingface/hub · 412 GB free on this disk') && card.includes('will run  mercury --local-engine pull unsloth/Qwen3.5-4B-GGUF') && says(run.m, 'mercury --local-engine serve unsloth/Qwen3.5-4B-GGUF --name qwen3.5-4b --context 131072 --prompt-cache-gib 1 --port 8080'), card)
   check('the footer says what ↵ does there, and that ←→ change the window', footer(run.m).includes('↵ pull, serve and switch') && footer(run.m).includes('←→ window'), footer(run.m))
   run.m.push(KEY.left)
   await settle(120)
@@ -169,15 +171,25 @@ section('§2 a server already answers on the local road: its rows and the engine
   const headingAt = lines.findIndex(line => line.includes('LOCAL MODELS ·'))
   const servedAt = lines.findIndex(line => line.includes('Proof GGUF'))
   const engineAt = lines.findIndex(line => line.includes('Qwen3.5 4B'))
-  check('the heading names the server and counts the one live row; the discovered row stands first, the engine\'s rows after it', lines[headingAt]!.includes('LOCAL MODELS · llama.cpp b12977 · 1 live') && headingAt < servedAt && servedAt < engineAt, lines.slice(headingAt, engineAt + 1).join('\n'))
+  check('the heading names the server and counts the one live row; the discovered row stands first, the engine\'s rows after it', lines[headingAt]!.includes('LOCAL MODELS · llama.cpp b13024 · 1 live') && headingAt < servedAt && servedAt < engineAt, lines.slice(headingAt, engineAt + 1).join('\n'))
   run.m.unmount()
 }
 
 section('§3 pulling, starting, refused: the row says where the act stands')
 {
-  const pulling = await open(await factsFor({ acts: { [QWEN_4B.repo]: { kind: 'pulling', percent: 41 } } }), 'claude-opus-5-5')
+  const total = QWEN_4B.downloadBytes
+  const pulling = await open(await factsFor({ acts: { [QWEN_4B.repo]: facts.pullActOf(Math.ceil(total * 0.41), total, { bytesPerSecond: 2_100_000, secondsLeft: (total * 0.59) / 2_100_000 }) } }), 'claude-opus-5-5')
   await walkTo(pulling.m, 'Qwen3.5 4B')
   check('a pull shows its percent on the row, a bar on the card, and s stops it', lineWith(pulling.m, 'Qwen3.5 4B').includes('pulling 41%') && flat(pulling.m).includes('then serves at 128k and switches') && footer(pulling.m).includes('s stops, the download resumes next time'), flat(pulling.m))
+  check('under the bar the card says what is on disk of the total, the rate and the time left, as 1.1.4 said them', flat(pulling.m).includes('1.1 GB of 2.7 GB · 2 MB/s · about 13 min'), flat(pulling.m))
+  const nearly = await open(await factsFor({ acts: { [QWEN_4B.repo]: facts.pullActOf(total - 100_000_000, total, { bytesPerSecond: 2_100_000, secondsLeft: 48 }) } }), 'claude-opus-5-5')
+  await walkTo(nearly.m, 'Qwen3.5 4B')
+  check('under ninety seconds it says under 2 min', flat(nearly.m).includes('2.6 GB of 2.7 GB · 2 MB/s · under 2 min'), flat(nearly.m))
+  nearly.m.unmount()
+  const first = await open(await factsFor({ acts: { [QWEN_4B.repo]: facts.pullActOf(0, total) } }), 'claude-opus-5-5')
+  await walkTo(first.m, 'Qwen3.5 4B')
+  check('before a rate is known it says the bytes alone, and no rate or time is made up', flat(first.m).includes('0.0 GB of 2.7 GB') && !flat(first.m).includes('MB/s') && !flat(first.m).includes(' min'), flat(first.m))
+  first.m.unmount()
   pulling.m.push('s')
   await settle(100)
   check('s on a pull asks the road to stop it', pulling.acts.length === 1 && pulling.acts[0]!.kind === 'stop' && pulling.acts[0]!.row.repo === QWEN_4B.repo, JSON.stringify(pulling.acts.map(act => act.kind)))
@@ -195,6 +207,14 @@ section('§3 pulling, starting, refused: the row says where the act stands')
   await walkTo(tight.m, 'Qwen3.5 2B')
   check('too little free memory is a refusal in bytes, with what would free some', flat(tight.m).includes('refused   4.6 GiB needed · 1.0 GiB free on this Mac · ollama stop frees its model'), flat(tight.m))
   tight.m.unmount()
+  const named = await open(await factsFor({ platform: 'win32', arch: 'x64', acts: { [QWEN_2B.repo]: { kind: 'tight', window: 262_144, needBytes: 7.2 * GIB, freeBytes: 3 * GIB, offers: [], holds: 65_536 } } }), 'claude-opus-5-5')
+  await walkTo(named.m, 'Qwen3.5 2B')
+  check('where a smaller window starts with what is free the refusal names it, the row stands on it, and ↵ serves there', flat(named.m).includes('refused   7.2 GiB needed · 3.0 GiB free on this machine · 64k starts with what is free') && flat(named.m).includes('32k [64k] 128k 256k') && footer(named.m).includes('↵ serve at 64k and switch'), flat(named.m))
+  named.m.unmount()
+  const none = await open(await factsFor({ platform: 'win32', arch: 'x64', acts: { [QWEN_2B.repo]: { kind: 'tight', window: 32_768, needBytes: 4.6 * GIB, freeBytes: 1.6 * GIB, offers: [] } } }), 'claude-opus-5-5')
+  await walkTo(none.m, 'Qwen3.5 2B')
+  check('where no window starts with what is free it names none', flat(none.m).includes('refused   4.6 GiB needed · 1.6 GiB free on this machine') && !flat(none.m).includes('starts with what is free') && footer(none.m).includes('↵ serve at 32k and switch'), flat(none.m))
+  none.m.unmount()
 }
 
 section("§4 serving: the engine's own row is the served model; a second, discovered row for the same server is not listed")
@@ -221,7 +241,7 @@ section("§4 serving: the engine's own row is the served model; a second, discov
   const run = await open(read, 'local/qwen3.5-2b')
   check('the session opens on the served row, marked current, listed once', cursorLine(run.m).includes('Qwen3.5 2B') && cursorLine(run.m).includes('current') && body(run.m).filter(line => line.includes('local/qwen3.5-2b')).length === 1, cursorLine(run.m))
   const card = flat(run.m)
-  check('its card: where it serves, the strip that restarts it, the service with llama.cpp\'s build and the prompt cache, who serves it and the GGUF', card.includes('serving   on 127.0.0.1:8123') && card.includes('window    32k [64k] 128k 256k · ←→ restarts it at another window') && card.includes("service   Mercury's engine · llama.cpp b12977 · started by Mercury · prompt cache 1 GiB") && card.includes("engine    served by Mercury's engine on this machine") && card.includes('weights   unsloth/Qwen3.5-2B-GGUF · Qwen3.5-2B-Q4_K_M.gguf (Q4_K_M)'), card)
+  check('its card: where it serves, the strip that restarts it, the service with llama.cpp\'s build and the prompt cache, who serves it and the GGUF', card.includes('serving   on 127.0.0.1:8123') && card.includes('window    32k [64k] 128k 256k · ←→ restarts it at another window') && card.includes("service   Mercury's engine · llama.cpp b13024 · started by Mercury · prompt cache 1 GiB") && card.includes("engine    served by Mercury's engine on this machine · CPU") && card.includes('weights   unsloth/Qwen3.5-2B-GGUF · Qwen3.5-2B-Q4_K_M.gguf (Q4_K_M)'), card)
   check('the heading counts the served row as live', lineWith(run.m, 'LOCAL MODELS ·').includes('· 1 live'), lineWith(run.m, 'LOCAL MODELS ·'))
   run.m.push('s')
   await settle(120)
@@ -242,16 +262,57 @@ section("§4 serving: the engine's own row is the served model; a second, discov
   elsewhere.m.unmount()
 }
 
+
+section("§4b an engine started outside Mercury (from the command line: no record of ours) is the recipe's one row and carries the live state; a refusal an earlier ↵ left does not stand over it")
+{
+  const answering = createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify(req.url === '/health' ? { status: 'ok', model: 'qwen3.5-2b', version: '1.1.4', backend: 'cpu', served_by: 'mercury-llamacpp' } : { object: 'list', data: [{ id: 'qwen3.5-2b', object: 'model', created: 1, owned_by: 'mercury', served_by: 'mercury-llamacpp', context_length: 32_768 }] }))
+  })
+  await new Promise<void>(resolve => answering.listen(0, '127.0.0.1', resolve))
+  const port = (answering.address() as AddressInfo).port
+  process.env.MERCURY_LOCAL_PROBE_TARGETS = `mercury=http://127.0.0.1:${port}`
+  await discovery.refreshLocalDiscovery({ force: true })
+  const refusedBefore = { [QWEN_2B.repo]: { kind: 'tight' as const, window: 32_768, needBytes: Math.round(4.6 * 1024 ** 3), freeBytes: Math.round(2.3 * 1024 ** 3), offers: [] } }
+  const read = await factsFor({ ramGib: 8, served: [], discovered: discovery.cachedLocalModels(), acts: refusedBefore })
+  const row = read.rows.find(candidate => candidate.repo === QWEN_2B.repo)!
+  const own = { id: 'local/qwen3.5-2b', group: LOCAL_MODEL_GROUP }
+  check("the recipe's row is the live one: serving at the server's own port and window, first in the list, and the discovered row for that port is the one /model leaves out", read.rows[0]!.repo === QWEN_2B.repo && row.state === 'serving' && row.port === port && row.window === 32_768 && row.outside === true && read.served.length === 0 && rows.listedAsEngineRow(own, read.ownPorts), JSON.stringify({ first: read.rows[0]!.repo, state: row.state, port: row.port, window: row.window, outside: row.outside, ownPorts: read.ownPorts }))
+  const run = await open(read, 'local/qwen3.5-2b')
+  await walkTo(run.m, 'Qwen3.5 2B')
+  const card = flat(run.m)
+  check('it reads current, not refused, and its card says where it serves and that Mercury did not start it', lineWith(run.m, 'Qwen3.5 2B').includes('current') && !lineWith(run.m, 'Qwen3.5 2B').includes('refused') && !card.includes('refused') && card.includes(`serving   on 127.0.0.1:${port}`) && card.includes("service   Mercury's engine · started outside Mercury") && body(run.m).filter(line => line.includes('local/qwen3.5-2b')).length === 1, card)
+  check('Mercury offers no stop and no restart of a server it did not start', !footer(run.m).includes('s stops') && !footer(run.m).includes('↵ restart') && !card.includes('restarts it'), footer(run.m))
+  run.m.unmount()
+  const other = await open(read, 'claude-opus-5-5')
+  await walkTo(other.m, 'Qwen3.5 2B')
+  check('from another model ↵ switches to it', lineWith(other.m, 'Qwen3.5 2B').includes('serving') && footer(other.m).includes('↵ switch'), footer(other.m))
+  other.m.unmount()
+  process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
+  answering.close()
+  await discovery.refreshLocalDiscovery({ force: true })
+}
+
 section('§5 llama.cpp absent: the install row stands first where Mercury installs it in place, and says what the machine needs where it does not')
 {
   const mac = await open(await factsFor({ llama: LLAMA_ABSENT }), 'claude-opus-5-5')
   const lines = body(mac.m)
-  check('on Apple silicon the first row of the group installs the pinned release', lines.findIndex(line => line.includes('install llama.cpp — llama.cpp release b12977 · checksum verified')) > 0 && lines.findIndex(line => line.includes('install llama.cpp')) < lines.findIndex(line => line.includes('Qwen3.5 4B')), flat(mac.m))
+  check('on Apple silicon the first row of the group installs the pinned release', lines.findIndex(line => line.includes('install llama.cpp — llama.cpp release b13024 · checksum verified')) > 0 && lines.findIndex(line => line.includes('install llama.cpp')) < lines.findIndex(line => line.includes('Qwen3.5 4B')), flat(mac.m))
   await walkTo(mac.m, 'install llama.cpp')
-  check('its card names the verb and the archive, its size, its digest and the folder', flat(mac.m).includes('will run  mercury --local-engine install') && says(mac.m, 'fetches llama-b12977-bin-macos-arm64.tar.gz (17 MB) from github.com/ggml-org/llama.cpp · sha256 3eca6041c3a4… · into ~/.local/share/mercury-host/runtime/llama.cpp/build/bin') && footer(mac.m).includes('↵ install'), flat(mac.m))
+  check('its card names the verb and the archive, its size, its digest and the folder', flat(mac.m).includes('will run  mercury --local-engine install') && says(mac.m, 'fetches llama-b13024-bin-macos-arm64.tar.gz (17 MB) from github.com/ggml-org/llama.cpp · sha256 275b536fe986… · into ~/.local/share/mercury-host/runtime/llama.cpp/build/bin') && footer(mac.m).includes('↵ install'), flat(mac.m))
   mac.m.push(KEY.enter)
   await settle(100)
   check('↵ asks the road to install', mac.acts.length === 1 && mac.acts[0]!.kind === 'install')
+  check('with nothing in the folder the card names nothing to replace', !flat(mac.m).includes('replaces'), flat(mac.m))
+  mkdirSync(RUNTIME, { recursive: true })
+  const oldServer = join(RUNTIME, 'llama-server')
+  writeFileSync(oldServer, '#!/bin/sh\necho "version: 1.0.0 (build 11800, commit abcdef0)" >&2\n', { mode: 0o755 })
+  const refusals = [{ binary: oldServer, words: `${oldServer} is build 11800`, old: true }]
+  const over = await open(await factsFor({ llama: { ...LLAMA_ABSENT, refused: `${oldServer} is build 11800; Mercury's engine needs llama.cpp b11829 or newer`, refusals } }), 'claude-opus-5-5')
+  rmSync(oldServer)
+  await walkTo(over.m, 'install llama.cpp')
+  check("over an older llama-server in Mercury's folder the card says what is there, that ↵ replaces it, and that the llama-server alone is kept under its build and commit", says(over.m, `replaces  ${oldServer} is build 11800; Mercury's engine needs llama.cpp b11829 or newer · ↵ replaces it · its llama-server alone is kept, as llama-server.b11800-abcdef0`) && flat(over.m).includes('will run  mercury --local-engine install') && footer(over.m).includes('↵ install'), flat(over.m))
+  over.m.unmount()
   await walkTo(mac.m, 'Qwen3.5 4B')
   check('a model row then says ↵ installs first, and lists the install before the pull', footer(mac.m).includes('↵ install, pull, serve and switch') && flat(mac.m).indexOf('mercury --local-engine install') < flat(mac.m).indexOf('mercury --local-engine pull'), footer(mac.m))
   mac.m.unmount()
@@ -260,15 +321,24 @@ section('§5 llama.cpp absent: the install row stands first where Mercury instal
   check('while it installs the row says so with the last line of the fetch', lineWith(installing.m, 'install llama.cpp').includes('◐ installing') && flat(installing.m).includes('fetch     sha256 verified · 3eca6041c3a4…') && footer(installing.m).includes('esc closes, it keeps installing'), flat(installing.m))
   installing.m.unmount()
   const win = await factsFor({ llama: LLAMA_ABSENT, platform: 'win32', arch: 'x64' })
-  check('on Windows x64 the plan fetches the zip into the same folder, written the Windows way', win.install?.kind === 'fetch' && win.install.archive === 'llama-b12977-bin-win-cpu-x64.zip' && win.install.commands[1]!.endsWith('into ~\\.local\\share\\mercury-host\\runtime\\llama.cpp\\build\\bin'), JSON.stringify(win.install))
-  const linux = await open(await factsFor({ llama: LLAMA_ABSENT, platform: 'linux', arch: 'x64' }), 'claude-opus-5-5')
-  await walkTo(linux.m, 'install llama.cpp')
-  check('on Linux the row is unavailable and says what to put where; ↵ installs nothing', lineWith(linux.m, 'install llama.cpp').includes("Mercury's engine needs it") && lineWith(linux.m, 'install llama.cpp').includes('unavailable') && says(linux.m, `needs     a llama-server on PATH, or in ${RUNTIME} · then /model again`) && !footer(linux.m).includes('↵ install'), flat(linux.m))
-  linux.m.push(KEY.enter)
+  check('on Windows x64 the plan fetches the zip into the same folder, written the Windows way', win.install?.kind === 'fetch' && win.install.archive === 'llama-b13024-bin-win-cpu-x64.zip' && win.install.commands[1]!.endsWith('into ~\\.local\\share\\mercury-host\\runtime\\llama.cpp\\build\\bin'), JSON.stringify(win.install))
+  const linux = await factsFor({ llama: LLAMA_ABSENT, platform: 'linux', arch: 'x64' })
+  const cuda = await open(await factsFor({ llama: LLAMA_ABSENT, platform: 'linux', arch: 'x64', card: { driver: '580.65.06', computeCap: 12 } }), 'claude-opus-5-5')
+  await walkTo(cuda.m, 'install llama.cpp')
+  check('on Linux the plan fetches the CPU build, and beside an NVIDIA card with driver 580 the row names the CUDA build and the CUDA runtime it unpacks with it', linux.install?.kind === 'fetch' && linux.install.archive === 'llama-b13024-bin-ubuntu-x64.tar.gz' && lineWith(cuda.m, 'install llama.cpp').includes('llama.cpp release b13024 · checksum verified') && flat(cuda.m).replace(/\s+/g, ' ').includes('fetches llama-b13024-bin-ubuntu-cuda-13.5-x64.tar.gz and cudart-llama-b13024-bin-ubuntu-cuda-13.5-x64.tar.gz (678 MB) from github.com/ggml-org/llama.cpp') && footer(cuda.m).includes('↵ install'), flat(cuda.m))
+  cuda.m.unmount()
+  const debian = await open(await factsFor({ llama: LLAMA_ABSENT, platform: 'linux', arch: 'arm64', glibc: '2.36' }), 'claude-opus-5-5')
+  await walkTo(debian.m, 'install llama.cpp')
+  check("on Linux where the machine's glibc is under what the release's build needs the row is unavailable, says the need, what the machine has and the road that works, and ↵ fetches nothing", lineWith(debian.m, 'install llama.cpp').includes("Mercury's engine needs it") && lineWith(debian.m, 'install llama.cpp').includes('unavailable') && says(debian.m, `needs     a llama-server built from the tag b13024 on PATH, or in ${RUNTIME} · llama.cpp b13024 needs glibc 2.38 on linux arm64 and this machine has glibc 2.36 · then /model again`) && !footer(debian.m).includes('↵ install'), flat(debian.m))
+  debian.m.unmount()
+  const strange = await open(await factsFor({ llama: LLAMA_ABSENT, platform: 'freebsd', arch: 'x64' }), 'claude-opus-5-5')
+  await walkTo(strange.m, 'install llama.cpp')
+  check('where llama.cpp publishes no build the row is unavailable and says what to put where; ↵ installs nothing', lineWith(strange.m, 'install llama.cpp').includes("Mercury's engine needs it") && lineWith(strange.m, 'install llama.cpp').includes('unavailable') && says(strange.m, `needs     a llama-server on PATH, or in ${RUNTIME} · then /model again`) && !footer(strange.m).includes('↵ install'), flat(strange.m))
+  strange.m.push(KEY.enter)
   await settle(100)
-  await walkTo(linux.m, 'Qwen3.5 4B')
-  check('and there a model row offers no ↵ until llama.cpp is on the machine', linux.acts.length === 0 && !footer(linux.m).includes('↵ '), footer(linux.m))
-  linux.m.unmount()
+  await walkTo(strange.m, 'Qwen3.5 4B')
+  check('and there a model row offers no ↵ until llama.cpp is on the machine', strange.acts.length === 0 && !footer(strange.m).includes('↵ '), footer(strange.m))
+  strange.m.unmount()
 }
 
 section('§6 the 30B once its GGUF is on disk, and a machine it does not fit')

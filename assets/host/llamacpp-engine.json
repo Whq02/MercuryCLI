@@ -1,22 +1,22 @@
 {
   "generatedBy": "scripts/host/export-llamacpp-engine.ts",
-  "llamacpp": "1579b02545274244eb159d204218d8dfab37baf0",
-  "build": 12977,
-  "source": "https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/src/llama-arch.cpp",
+  "llamacpp": "2ed8d0971bdc7b488dd58d21fd6ce1a0dc2b5737",
+  "build": 13024,
+  "source": "https://github.com/ggml-org/llama.cpp/blob/2ed8d0971bdc7b488dd58d21fd6ce1a0dc2b5737/src/llama-arch.cpp",
   "sourceSha256": "2447b4d21c11e7f379d3d53c4042f105f9f066ab219fa9e89295e622682f347b",
-  "ggmlSource": "https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/ggml/include/ggml.h",
+  "ggmlSource": "https://github.com/ggml-org/llama.cpp/blob/2ed8d0971bdc7b488dd58d21fd6ce1a0dc2b5737/ggml/include/ggml.h",
   "ggmlSourceSha256": "b9d78326a718c78caadb2d64663026853f3995587bbce6faf1a35baf1057cbc1",
-  "vocabSource": "https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/src/llama-vocab.cpp",
+  "vocabSource": "https://github.com/ggml-org/llama.cpp/blob/2ed8d0971bdc7b488dd58d21fd6ce1a0dc2b5737/src/llama-vocab.cpp",
   "vocabSourceSha256": "b8478124a209cf71671ad067ac297935ac13baecdfece64755025e7b5f2760b3",
   "image": {
     "ref": "ghcr.io/whq02/mercury-llamacpp",
-    "digest": "sha256:139f76bad861c5501e861001df9566f074d97a1f9b9dfef66ef44db39112d1ac",
-    "manifest": "sha256:3d2d7aac6b366ffb83725ced48957c1f31e31d4bc31fb493213987042a364ffa",
-    "revision": "1579b02545274244eb159d204218d8dfab37baf0",
+    "digest": "sha256:3d0b901cdeb4d50e4a6823d66206a4279f48cf5c4f84d4bb1614144fc0ca585d",
+    "manifest": "sha256:9fb0aa00d4ea6d119c4de9da2dd72cb0c00f1e7eec9621d2d30b2d00d8eb67dc",
+    "revision": "2ed8d0971bdc7b488dd58d21fd6ce1a0dc2b5737",
     "cudaArchitectures": "100;103;120",
-    "created": "2026-12-05T00:51:30Z",
-    "readOn": "2026-12-05",
-    "evidence": "OCI labels of the linux/amd64 config read from ghcr.io on 2026-12-05 · says which commit and CUDA targets the binary was built with · not a boot test"
+    "created": "2026-12-06T13:48:43Z",
+    "readOn": "2026-12-06",
+    "evidence": "OCI labels of the linux/amd64 config read from ghcr.io on 2026-12-06 · says which commit and CUDA targets the binary was built with · not a boot test"
   },
   "typeCount": 44,
   "types": {
@@ -775,7 +775,7 @@
   ],
   "builds": {
     "floor": 11829,
-    "through": 12977,
+    "through": 13024,
     "architectures": {
       "afmoe": 11829,
       "apertus": 11829,

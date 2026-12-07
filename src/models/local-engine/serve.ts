@@ -1,4 +1,4 @@
-import { readFileSync, rmSync, statSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { freemem } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -16,13 +16,12 @@ import type { ServiceRecord, ServiceSpec } from '../../tools/engines/project-ser
 import { readRecord, reconcileRecord, startService, stopService, waitForReady } from '../../tools/engines/project-services/serviceManager.js'
 import type { OwnerKey } from '../../engine/run-owner/ownerKey.js'
 import type { EngineModelRow, EngineServeRequest, EngineServeRole, EngineServed } from './contracts.js'
-import { ENGINE_COMMAND_WORDS, engineCommand, engineEntry, type EngineIo } from './engine.js'
-import { engineLadder, engineProjectedBytes, readEngineMachine, type EngineMachine } from './fit.js'
+import { ENGINE_COMMAND_WORDS, engineCommand, engineEntry, engineMachineOf, findLocalEngine, type EngineIo } from './engine.js'
+import { engineLadder, engineLimits, engineStartTight, type EngineMachine } from './fit.js'
 import { pullCommandLine } from './pull.js'
 import { readEngineRefusal, type EngineRefusal } from './refusal.js'
 import { forgetEnginePort, rememberEnginePort, rememberEngineWindow } from './remembered.js'
-import { engineChildPidFile } from './server/identity.js'
-import { engineCheckpointOf, type EngineCheckpoint } from './server/models.js'
+import { cardRoomBytes, engineCheckpointOf, engineDeviceBytes, engineMemoryBytes, onCard, placeEngine, type EngineCheckpoint } from './server/models.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 export const ENGINE_SERVICES: Readonly<Record<EngineServeRole, string>> = { session: 'mercury-engine', helper: 'mercury-engine-helper' }
@@ -31,7 +30,6 @@ export const ENGINE_DEFAULT_PORT = 8080
 export const ENGINE_HOST = '127.0.0.1'
 const ENGINE_DRAIN_SECONDS = 4
 const ENGINE_START_WAIT_MS = 15 * 60_000
-const ENGINE_MEMORY_TIGHT_GIB = 2
 
 type EngineServedRecord = EngineServed & { project: string; busy?: { port: number } }
 
@@ -58,7 +56,7 @@ export type ServeIo = EngineIo & {
 }
 
 export class EngineStartError extends Error {
-  constructor(message: string, public readonly refusal: EngineRefusal | null, public readonly tight: { needBytes: number; freeBytes: number; offers: string[] } | null = null) {
+  constructor(message: string, public readonly refusal: EngineRefusal | null, public readonly tight: { needBytes: number; freeBytes: number; offers: string[]; window?: number } | null = null) {
     super(message)
   }
 }
@@ -77,6 +75,10 @@ function recordFile(io: RoleIo = {}): string {
   const served = io.servedFile ?? join(getMercuryHome(), 'local-engine', ENGINE_RECORD_FILES.session)
   if (roleOf(io) === 'session') return served
   return io.helperFile ?? join(dirname(served), ENGINE_RECORD_FILES.helper)
+}
+
+export function helperFailureFile(io: Pick<RoleIo, 'servedFile' | 'helperFile'> = {}): string {
+  return join(dirname(recordFile({ ...io, role: 'helper' })), 'helper-failure.json')
 }
 
 function readServedRecordStrict(io: RoleIo = {}): EngineServedRecord | null {
@@ -134,23 +136,36 @@ function servedEngineRecordStrict(io: RoleIo = {}): (EngineServedRecord & { serv
   return { ...record, service }
 }
 
+export function engineServiceOf(root: string, io: Pick<RoleIo, 'servedFile' | 'helperFile'> = {}): { cwd: string; name: string } | undefined {
+  for (const role of ['session', 'helper'] as const) {
+    const record = servedEngineRecord({ ...io, role })
+    if (record !== null && LIVE_STATES.includes(record.service.state) && root === `http://${ENGINE_HOST}:${record.port}`) return { cwd: record.project, name: ENGINE_SERVICES[role] }
+  }
+  return undefined
+}
+
 export function rememberedEnginePort(io: RoleIo = {}): number | undefined {
   return readServedRecord(io)?.port
 }
 
 const LIVE_STATES = ['starting', 'ready', 'running']
 
-function heldBytesOf(record: (EngineServedRecord & { service: ServiceRecord }) | null, states: readonly string[]): number {
-  if (record === null || !states.includes(record.service.state)) return 0
-  const point = engineCheckpointOf(record.repo)
+export function engineHeldBytes(served: Pick<EngineServed, 'repo' | 'window' | 'promptCacheGib' | 'backend' | 'kv'>, where: 'memory' | 'gpu'): number {
+  const point = engineCheckpointOf(served.repo)
   if (point === undefined) return 0
-  return engineProjectedBytes({ ...point, promptCacheGib: record.promptCacheGib }, record.window)
+  const backend = served.backend ?? 'cpu'
+  if (where === 'gpu' ? backend === 'cpu' : onCard(backend)) return 0
+  return (where === 'gpu' ? engineDeviceBytes : engineMemoryBytes)({ ...point, promptCacheGib: served.promptCacheGib }, served.window, { backend, kv: served.kv ?? 'f16' })
+}
+
+function heldBytesOf(record: (EngineServedRecord & { service: ServiceRecord }) | null, states: readonly string[], where: 'memory' | 'gpu'): number {
+  return record === null || !states.includes(record.service.state) ? 0 : engineHeldBytes(record, where)
 }
 
 type ServePoint = Pick<EngineCheckpoint, 'repo' | 'shortName' | 'promptCacheGib'>
 
-function serveArgs(point: ServePoint, window: number, port: number, name = point.shortName): string[] {
-  return ['serve', point.repo, '--name', name, '--context', String(window), '--prompt-cache-gib', String(point.promptCacheGib), '--port', String(port)]
+function serveArgs(point: ServePoint, window: number, port: number, name = point.shortName, held: readonly string[] = []): string[] {
+  return ['serve', point.repo, '--name', name, '--context', String(window), '--prompt-cache-gib', String(point.promptCacheGib), '--port', String(port), ...held]
 }
 
 export function engineWillRun(row: EngineModelRow, window: number): string[] {
@@ -175,7 +190,7 @@ export async function pickEnginePort(preferred: number, free: (port: number) => 
   throw new EngineStartError(`no free port from ${preferred} on`, null)
 }
 
-async function defaultFreeMemory(platform: NodeJS.Platform): Promise<number> {
+export async function defaultFreeMemory(platform: NodeJS.Platform): Promise<number> {
   if (platform !== 'darwin') return freemem()
   const text = (await runForOutput('/usr/bin/vm_stat', [])) ?? ''
   const page = Number(/page size of (\d+) bytes/.exec(text)?.[1])
@@ -191,12 +206,12 @@ export function memoryOffers(records: readonly { name: string }[], ollamaRunning
   return offers
 }
 
-export function engineServiceSpec(entry: string, point: ServePoint, window: number, port: number, cwd: string, name?: string, extraEnv: Record<string, string> = {}, role: EngineServeRole = 'session'): ServiceSpec {
+export function engineServiceSpec(entry: string, point: ServePoint, window: number, port: number, cwd: string, name?: string, extraEnv: Record<string, string> = {}, role: EngineServeRole = 'session', held: readonly string[] = []): ServiceSpec {
   const { command, args } = engineCommand(entry)
   return {
     name: ENGINE_SERVICES[role],
     command,
-    args: [...args, ...serveArgs(point, window, port, name), '--drain-seconds', String(ENGINE_DRAIN_SECONDS)],
+    args: [...args, ...serveArgs(point, window, port, name, held), '--drain-seconds', String(ENGINE_DRAIN_SECONDS)],
     cwd,
     env: extraEnv,
     readiness: [{ kind: 'http', url: `http://${ENGINE_HOST}:${port}/health` }],
@@ -231,7 +246,9 @@ export async function startEngine(request: EngineServeRequest, io: ServeIo = {})
   const cwd = io.cwd ?? getCwd()
   const sessionId = io.sessionId ?? getSessionId()
   const pause = io.sleep ?? sleep
-  const machine = io.machine ?? readEngineMachine(io)
+  const llama = io.machine === undefined ? (await findLocalEngine(io)).llamacpp : undefined
+  const machine = io.machine ?? engineMachineOf(io, llama!)
+  const line = { point, window: request.window, name }
   let existing: ReturnType<typeof servedEngineRecordStrict>
   try {
     existing = servedEngineRecordStrict(scoped)
@@ -243,18 +260,38 @@ export async function startEngine(request: EngineServeRequest, io: ServeIo = {})
     const { project: _project, busy: _busy, service: liveService, ...served } = live
     return { ...served, pid: liveService.pid ?? served.pid, warnings }
   }
-  const needBytes = engineProjectedBytes(point, request.window)
+  const other = servedEngineRecord({ ...scoped, role: otherRole(role) })
+  const alone = placeEngine(point, request.window, engineLimits(machine, line))
+  const shared = machine.gpu === undefined ? undefined : { ...machine.gpu, usableBytes: machine.gpu.usableBytes - heldBytesOf(other, LIVE_STATES, 'gpu') }
+  const besideAt = (window: number, at: EngineMachine = machine): ReturnType<typeof placeEngine> => placeEngine(point, window, engineLimits({ ...at, ...(shared !== undefined ? { gpu: shared } : {}) }, { ...line, window }))
+  const cardHoldsFor = (seat: ReturnType<typeof placeEngine>): boolean => shared === undefined || !onCard(seat.backend) || seat.needBytes <= cardRoomBytes(machine.gpu!) + heldBytesOf(live, LIVE_STATES, 'gpu') - heldBytesOf(other, ['starting'], 'gpu')
+  const placedAt = (window: number): ReturnType<typeof placeEngine> => {
+    const seat = besideAt(window)
+    return cardHoldsFor(seat) ? seat : placeEngine(point, window, { cpuBytes: machine.usableBytes })
+  }
+  const cardHolds = cardHoldsFor(besideAt(request.window))
+  const placed = placedAt(request.window)
+  const needBytes = placed.memoryBytes
   const raw = io.freeMemoryBytes !== undefined ? await io.freeMemoryBytes() : await defaultFreeMemory(machine.platform)
-  const freeBytes = Math.max(0, raw + heldBytesOf(live, LIVE_STATES) - heldBytesOf(servedEngineRecord({ ...scoped, role: otherRole(role) }), ['starting']))
-  if (raw > 0 && freeBytes + ENGINE_MEMORY_TIGHT_GIB * 1024 ** 3 < needBytes) {
+  const freeBytes = Math.max(0, raw + heldBytesOf(live, LIVE_STATES, 'memory') - heldBytesOf(other, ['starting'], 'memory'))
+  if (raw > 0 && engineStartTight(placed, freeBytes)) {
     const ollama = await portFree(11434).then(free => !free)
     const offers = memoryOffers(role === 'session' && readRecord(cwd, 'local-gguf') !== null ? [{ name: 'local-gguf' }] : [], ollama)
-    throw new EngineStartError(`${gibWords(needBytes)} needed · ${gibWords(freeBytes)} free${live !== null ? ` once ${live.name} stops` : ''}`, null, { needBytes, freeBytes, offers })
+    const holds = engineLadder(point, machine)
+      .map(rung => rung.window)
+      .filter(window => window < request.window)
+      .reverse()
+      .find(window => {
+        const seat = placedAt(window)
+        return seat.fits && !engineStartTight(seat, freeBytes)
+      })
+    throw new EngineStartError(`${gibWords(needBytes)} needed · ${gibWords(freeBytes)} free${live !== null ? ` once ${live.name} stops` : ''}`, null, { needBytes, freeBytes, offers, ...(holds !== undefined ? { window: holds } : {}) })
   }
   if (live !== null) warnings.push(...(await stopEngine(live.name, scoped)).warnings)
   const pick = await pickEnginePort(request.port ?? rememberedEnginePort(scoped) ?? ENGINE_DEFAULT_PORT)
   io.onPort?.(pick)
-  const spec = engineServiceSpec(entry, point, request.window, pick.port, cwd, name, io.serviceEnv ?? {}, role)
+  const held = [...(alone.fits && alone.backend !== 'cpu' && !(placed.fits && placed.backend !== 'cpu') ? ['--backend', 'cpu'] : []), ...(placed.fits && placed.kv !== alone.kv ? ['--kv-cache', placed.kv] : [])]
+  const spec = engineServiceSpec(entry, point, request.window, pick.port, cwd, name, io.serviceEnv ?? {}, role, held)
   const started = await startService({ spec, sessionId, ...(io.owner !== undefined ? { owner: io.owner } : {}) })
   if ('error' in started) throw new EngineStartError(started.error, null)
   const record: EngineServedRecord = {
@@ -267,6 +304,7 @@ export async function startEngine(request: EngineServeRequest, io: ServeIo = {})
     project: cwd,
     ...(pick.busy !== undefined ? { busy: pick.busy } : {}),
     promptCacheGib: point.promptCacheGib,
+    ...(placed.fits ? { backend: placed.backend, kv: placed.kv } : {}),
   }
   writeServedRecord(record, scoped)
   const begun = Date.now()
@@ -313,6 +351,12 @@ export async function startEngine(request: EngineServeRequest, io: ServeIo = {})
       warnings.push(`the window for ${name} could not be saved — the next start may offer the earlier window`)
     }
   }
+  const settled = cardHolds && llama !== undefined ? besideAt(request.window, engineMachineOf(io, llama)) : placed
+  if (settled.fits && (settled.backend !== record.backend || settled.kv !== record.kv)) {
+    record.backend = settled.backend
+    record.kv = settled.kv
+    writeServedRecord(record, scoped)
+  }
   const { project: _project, busy: _busy, ...served } = record
   return { ...served, pid: readRecord(cwd, service)?.pid ?? record.pid, warnings }
 }
@@ -330,7 +374,10 @@ export async function stopEngine(name: string, io: Pick<ServeIo, 'role' | 'serve
   if (record.name !== name && record.repo !== name) return { warnings: [] }
   const warnings: string[] = []
   const stopped = await stopService(record.project, ENGINE_SERVICES[roleOf(io)])
-  if (!('error' in stopped) && stopped.note === undefined) rmSync(engineChildPidFile(record.port), { force: true })
+  if (!('error' in stopped) && (await portFree(record.port))) {
+    const { reapStaleChild } = await import('./server/serve.js')
+    await reapStaleChild(record.port, process.platform, line => void warnings.push(line))
+  }
   writeServedRecord(null, io)
   try {
     ;(io.forgetPort ?? forgetEnginePort)(record.port)

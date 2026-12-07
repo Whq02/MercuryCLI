@@ -28,7 +28,7 @@ import { mapToolsToZai, toolDeclarationRowInResult, type ApiShapedTool } from '.
 import { qwenTemplateEffort, qwenTemplateEfforts, qwenTemplateSteps } from '../../facts/pins/qwenTemplate.js'
 import { LOCAL_PULL_RECOMMENDATION, resolveLocalApiKey } from './localAccounts.js'
 import { configuredProviderKeyCommand, recoverProviderKeyCommand } from '../providerKeyCommand.js'
-import { localContextSourceWords, localDiscoveredWords, localFitRefusalSentence, localRecordFor, localServerName, localWireId } from './localCatalogue.js'
+import { enginesOwnLocalModel, localContextSourceWords, localDiscoveredWords, localFitRefusalSentence, localRecordFor, localServerName, localSharedNameWords, localWireId } from './localCatalogue.js'
 import { confirmServedWindow, ensureServedWindow, getCachedLocalDiscovery, localModelRecord, refreshLocalDiscovery, residentServedWindow, type LocalDiscoveryIo, type LocalModelRecord } from './localDiscovery.js'
 import { adoptableLocalWindow, adoptLocalWindow, decideLocalWindow, ensureLocalWindowTruth, heldLocalKnobs, heldLocalWindow, localPlannedWindow, localWindowApplication, localWindowDecisionLine, localWindowFits, localWindowSettingOf, localWindowSourceWords, releaseOutgrownLocalWindow, type HeldLocalWindow } from './localWindow.js'
 import { ollamaChatTransport, ollamaChatUrl } from './ollamaChatTransport.js'
@@ -38,10 +38,10 @@ import { estimateRequestTokens } from '../../facts/tokenEstimation.js'
 import { localTurnTakesTheServer } from './localTurn.js'
 import { passedOverAs } from '../../../platform/errors/passedOver.js'
 import { localServerRoot } from '../localLiveness.js'
-import { ggufServiceOf } from '../../local-setup/ggufServers.js'
 import { GGUF_COMPUTE_ERROR_WORDS, GGUF_RECOVERY_PAUSES_MS, ggufForeignComputeErrorWords, ggufStillFailingWords, ggufTurnRestartWords, isComputeError } from '../../local-setup/ggufFault.js'
 import { createSystemAPIErrorMessage } from '../../../engine/message-shapes/systemMessages.js'
 import { getAssistantMessageText } from '../../../engine/message-shapes/text.js'
+import { ENGINE_WORDS } from '../../local-engine/server/identity.js'
 
 export function localModelAcceptsEffort(record: LocalModelRecord): boolean {
   if (record.server === 'ollama' || record.server === 'lmstudio' || record.server === 'mercury') return record.thinkingDeclared === true
@@ -285,6 +285,9 @@ export function localLaneProfileFor(record: LocalModelRecord): CompatLaneProfile
 
 export function undiscoveredLocalHint(modelId: string): string {
   const wire = localWireId(modelId)
+  if (enginesOwnLocalModel(modelId)) return `no local server lists this model — /model serves it on ${ENGINE_WORDS}.`
+  const shared = localSharedNameWords(wire)
+  if (shared !== undefined) return `${shared}; /model re-probes on open.`
   const ollama = getCachedLocalDiscovery()?.servers.find(server => server.kind === 'ollama')
   if (ollama) {
     return `no local server lists this model — ${ollama.label} answers but has not pulled '${wire}': ollama pull ${wire} (or ${LOCAL_PULL_RECOMMENDATION}); /model lists what is pulled and re-probes on open.`
@@ -341,13 +344,14 @@ export async function* localCallModel(params: CallModelParams): CallModelStream 
   }
   localTurnTakesTheServer(record)
   const profile = record ? localLaneProfileFor(record) : undiscoveredProfile(params.options.model)
-  if (record?.server === 'llamacpp') yield* llamaCppTurn(localServerRoot(record.baseUrl), profile, params)
+  if (record?.server === 'llamacpp' || record?.server === 'mercury') yield* llamaCppTurn(localServerRoot(record.baseUrl), record.server === 'mercury' ? '/model' : '/localsetup', profile, params)
   else yield* compatChatCallModel(profile, params)
   if (record && confirmAfter && !params.signal.aborted) await confirmServedWindow(record, { signal: params.signal })
 }
 
-async function* llamaCppTurn(root: string, profile: CompatLaneProfile, params: CallModelParams): CallModelStream {
-  const mine = ggufServiceOf(root) !== undefined
+async function* llamaCppTurn(root: string, windows: string, profile: CompatLaneProfile, params: CallModelParams): CallModelStream {
+  const { ggufGpuMemorySaid, restartGgufServer, startedServiceOf } = await import('../../local-setup/ggufRecover.js')
+  const mine = startedServiceOf(root) !== undefined
   let computeFault = false
   const noted = (words: (root: string) => string): CompatLaneProfile => ({
     ...profile,
@@ -363,7 +367,6 @@ async function* llamaCppTurn(root: string, profile: CompatLaneProfile, params: C
     else yield row
   }
   if (held === undefined || params.signal.aborted) return
-  const { ggufGpuMemorySaid, restartGgufServer } = await import('../../local-setup/ggufRecover.js')
   const pause = GGUF_RECOVERY_PAUSES_MS[0]!
   yield createSystemAPIErrorMessage(new Error(ggufTurnRestartWords(root, pause, await ggufGpuMemorySaid(root))), pause, 1, 1)
   const restarted = await restartGgufServer(root, pause, { signal: params.signal })
@@ -371,7 +374,7 @@ async function* llamaCppTurn(root: string, profile: CompatLaneProfile, params: C
     yield { ...held, message: { ...held.message, content: [{ type: 'text', text: `${getAssistantMessageText(held) ?? GGUF_COMPUTE_ERROR_WORDS} Mercury stopped the server it started at ${root} to start it again: ${restarted.words}` }] } }
     return
   }
-  yield* compatChatCallModel(noted(ggufStillFailingWords), params)
+  yield* compatChatCallModel(noted(at => ggufStillFailingWords(at, windows)), params)
 }
 
 export async function settleOllamaWindow(record: LocalModelRecord, decided: HeldLocalWindow, estTokens: number, io: LocalDiscoveryIo): Promise<boolean> {

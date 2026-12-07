@@ -1,7 +1,6 @@
 import { resolveSetupIo, seconds, shellArgv, type ResolvedSetupIo } from './setupIo.js'
 import { SETUP_EXEC_TIMEOUT_MS, SETUP_INSTALL_POLL_MS, type ExecResult, type InstallPlan, type InstallVia, type OllamaInstallFound, type SetupIo, type SetupPlatform } from './setupTypes.js'
-import { ollamaWindowsExeCandidate } from '../../platform/host-os/vendors.js'
-import { pathModuleFor } from '../../platform/host-os/paths.js'
+import { ollamaFixedPlaces, ollamaWindowsExeCandidate } from '../../platform/host-os/vendors.js'
 
 export type InstallDoc = { platform: SetupPlatform; via: InstallVia; url: string; excerpt: string; command: string }
 
@@ -41,10 +40,6 @@ export function windowsAppExe(env: NodeJS.ProcessEnv): string {
   return `${local || '%LOCALAPPDATA%'}\\Programs\\Ollama\\ollama app.exe`
 }
 
-function appPaths(io: ResolvedSetupIo): string[] {
-  return ['/Applications/Ollama.app', pathModuleFor(io.platform).join(io.home, 'Applications', 'Ollama.app')]
-}
-
 async function brewListing(io: ResolvedSetupIo): Promise<string | undefined> {
   const brew = await io.which('brew')
   if (!brew) return undefined
@@ -76,8 +71,9 @@ export async function findOllamaInstall(seam: SetupIo = {}): Promise<OllamaInsta
     const app = form === 'app' && real ? real.replace(/\/Contents\/Resources\/ollama.*$/, '') : undefined
     return done(form, app ?? onPath, `found ollama on PATH at ${onPath}${form === 'app' ? ` (the app ${app})` : form === 'brew' ? ' (Homebrew)' : ''}`)
   }
+  const places = ollamaFixedPlaces(io.env, io.home, io.platform)
   if (io.platform === 'darwin') {
-    for (const app of appPaths(io)) {
+    for (const app of places.apps) {
       looked.push(app)
       if (io.exists(app)) return done('app', app, `found the app at ${app}`)
     }
@@ -92,7 +88,7 @@ export async function findOllamaInstall(seam: SetupIo = {}): Promise<OllamaInsta
       const status = await io.exec(systemctl, ['status', 'ollama'], { timeoutMs: 10_000 })
       if (status.rc === 0 || status.rc === 3) return done('systemd', 'ollama.service', `found the systemd unit ollama.service (${status.rc === 0 ? 'active' : 'inactive'})`)
     }
-    for (const bin of ['/usr/local/bin/ollama', '/usr/bin/ollama']) {
+    for (const bin of places.bins) {
       looked.push(bin)
       if (io.exists(bin)) return done('path', bin, `found ${bin}`)
     }
@@ -132,7 +128,7 @@ export async function planInstall(platform: SetupPlatform, seam: SetupIo = {}): 
       command: d.command,
       says: ['downloads the app image to ~/Downloads and opens it; drag Ollama to Applications when the window shows', `the docs: ${d.excerpt}`],
       needsSudo: false,
-      waitsFor: '/Applications/Ollama.app',
+      waitsFor: ollamaFixedPlaces(io.env, io.home, platform).apps[0]!,
       source: { url: d.url, excerpt: d.excerpt },
     }
   }

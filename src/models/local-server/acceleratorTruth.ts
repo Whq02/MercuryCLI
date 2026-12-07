@@ -1,9 +1,9 @@
 import { execFile } from 'node:child_process'
 import { totalmem } from 'node:os'
 import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
-import { cpuModelWords } from '../local-engine/server/identity.js'
+import { cpuModelWords, type GraphicsDrivers } from '../local-engine/server/identity.js'
+import { llamaCardKeptBytes } from '../local-engine/server/projection.js'
 
-const GIB = 1024 ** 3
 const ADMISSION_SHARE = 0.7
 const METAL_WORKING_SET_SCRIPT = "ObjC.import('Metal'); var d = $.MTLCreateSystemDefaultDevice(); d ? String(d.recommendedMaxWorkingSetSize) + ' ' + d.name.js : ''"
 
@@ -55,8 +55,27 @@ function parseNvidiaSmiLine(text: string | undefined): { name: string; memoryByt
   return { name, memoryBytes: Math.round(memory * 1024 * 1024) }
 }
 
-function cudaReserveBytes(cardBytes: number): number {
-  return Math.max(GIB, Math.round(cardBytes / 32))
+function parseVulkanDevice(text: string | undefined): string | undefined {
+  for (const device of (text ?? '').split(/^GPU\d+:/m).slice(1)) {
+    const name = /deviceName\s*=\s*(.+)/.exec(device)?.[1]?.trim()
+    if (name && /deviceType\s*=\s*PHYSICAL_DEVICE_TYPE_DISCRETE_GPU/.test(device)) return name
+  }
+  return undefined
+}
+
+export async function readGraphicsDrivers(io: Pick<AcceleratorIo, 'run'> = {}): Promise<GraphicsDrivers> {
+  const run = io.run ?? runForOutput
+  const cards = ((await run('nvidia-smi', ['--query-gpu=driver_version,compute_cap', '--format=csv,noheader'])) ?? '').split('\n').flatMap(row => {
+    const [driver, computeCap] = row.split(',').map(cell => cell.trim())
+    return driver !== undefined && /^\d+(\.\d+)+$/.test(driver) && positive(computeCap) !== undefined ? [{ driver, computeCap: Number(computeCap) }] : []
+  })
+  const nvidia = cards.sort((a, b) => b.computeCap - a.computeCap)[0]
+  const vulkanDevice = parseVulkanDevice(await run('vulkaninfo', ['--summary']))
+  return { ...(nvidia !== undefined ? { nvidia } : {}), ...(vulkanDevice !== undefined ? { vulkanDevice } : {}) }
+}
+
+export async function readGlibcVersion(io: Pick<AcceleratorIo, 'run'> = {}): Promise<string | undefined> {
+  return /^glibc (\d+(?:\.\d+)+)\s*$/.exec((await (io.run ?? runForOutput)('getconf', ['GNU_LIBC_VERSION'])) ?? '')?.[1]
 }
 
 export async function readAcceleratorTruth(io: AcceleratorIo = {}): Promise<AcceleratorTruth> {
@@ -77,7 +96,7 @@ export async function readAcceleratorTruth(io: AcceleratorIo = {}): Promise<Acce
   }
   if (platform === 'linux') {
     const card = parseNvidiaSmiLine(await run('nvidia-smi', ['--query-gpu=name,memory.total', '--format=csv,noheader,nounits']))
-    if (card !== undefined) return { platform, ramBytes, chip: card.name, gpu: card, usableBytes: card.memoryBytes - cudaReserveBytes(card.memoryBytes), usableSource: 'cuda' }
+    if (card !== undefined) return { platform, ramBytes, chip: card.name, gpu: card, usableBytes: card.memoryBytes - llamaCardKeptBytes(card.memoryBytes), usableSource: 'cuda' }
     return { platform, ramBytes, chip: 'no NVIDIA GPU found', ...seventy }
   }
   return { platform, ramBytes, chip: platform === 'win32' ? (cpuModelWords() ?? 'Windows') : platform, ...seventy }

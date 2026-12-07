@@ -5,10 +5,10 @@ import { persistModelChoice } from '../persistModelChoice.js'
 import { pickAndProve, type ProveIo } from '../../../models/local-setup/setupProve.js'
 import type { SessionModelSetter } from '../../../models/local-setup/setupTypes.js'
 import { DEFAULT_LOCAL_PROBE_TARGETS, cachedLocalModels, refreshLocalDiscovery } from '../../../models/roads/local/localDiscovery.js'
-import type { EngineModelRow, EngineServed } from '../../../models/local-engine/contracts.js'
+import type { EngineModelRow, EnginePullProgress, EngineServed } from '../../../models/local-engine/contracts.js'
 import { findLocalEngine } from '../../../models/local-engine/engine.js'
 import { installLlamaCpp, type LlamaCppInstallPlan } from '../../../models/local-engine/install.js'
-import { EnginePullError, pullCheckpoint, stopEnginePull, type PullIo } from '../../../models/local-engine/pull.js'
+import { EnginePullError, pullCheckpoint, pullPace, stopEnginePull, type PullIo } from '../../../models/local-engine/pull.js'
 import { EngineStartError, readServedRecord, startEngine, stopEngine, type ServeIo } from '../../../models/local-engine/serve.js'
 import { ENGINE_WORDS } from '../../../models/local-engine/server/identity.js'
 import { mintImmediateReceipt } from '../../../models/facts/seatReceipts.js'
@@ -101,6 +101,8 @@ async function switchToEngine(served: EngineServed, io: RoadIo): Promise<SwitchO
   return { ok: result.ok, switched: result.settled === 'applied' || result.settled === 'queued' || result.settled === 'no-op', words: result.words }
 }
 
+const PULL_PACE_WINDOW_MS = 15_000
+
 async function serveEngineRow(row: EngineModelRow, window: number, io: RoadIo): Promise<void> {
   const key = row.repo
   const running = state.acts[key]
@@ -110,8 +112,14 @@ async function serveEngineRow(row: EngineModelRow, window: number, io: RoadIo): 
   try {
     if (row.state === 'not-pulled') {
       setAct(key, pullActOf(row.bytesOnDisk, row.downloadBytes))
+      const readings: { at: number; bytes: number }[] = []
+      const paced = (progress: EnginePullProgress): EngineRoadAct => {
+        readings.push({ at: Date.now(), bytes: progress.bytes })
+        while (readings.length > 2 && readings[readings.length - 1]!.at - readings[0]!.at > PULL_PACE_WINDOW_MS) readings.shift()
+        return pullActOf(progress.bytes, progress.totalBytes, pullPace(readings, progress.totalBytes))
+      }
       try {
-        await pullCheckpoint(row.repo, progress => setAct(key, pullActOf(progress.bytes, progress.totalBytes)), { ...io.pull, signal: controller.signal })
+        await pullCheckpoint(row.repo, progress => setAct(key, paced(progress)), { ...io.pull, signal: controller.signal })
       } catch (error) {
         setAct(key, undefined)
         if (error instanceof EnginePullError && error.stopped) {
@@ -152,8 +160,8 @@ async function serveEngineRow(row: EngineModelRow, window: number, io: RoadIo): 
         return
       }
       if (error instanceof EngineStartError && error.tight !== null) {
-        setAct(key, { kind: 'tight', window, needBytes: error.tight.needBytes, freeBytes: error.tight.freeBytes, offers: error.tight.offers })
-        warn(FEED.tight(error.tight.needBytes, error.tight.freeBytes, error.tight.offers))
+        setAct(key, { kind: 'tight', window, needBytes: error.tight.needBytes, freeBytes: error.tight.freeBytes, offers: error.tight.offers, ...(error.tight.window !== undefined ? { holds: error.tight.window } : {}) })
+        warn(FEED.tight(error.tight.needBytes, error.tight.freeBytes, error.tight.offers, error.tight.window))
         return
       }
       setAct(key, undefined)

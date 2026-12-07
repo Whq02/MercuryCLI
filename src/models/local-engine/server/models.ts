@@ -1,9 +1,18 @@
 import type { GgufSource } from '../hfCache.js'
+import { llamaProjectionNeeds, llamaProjectionRefuses, type LlamaProjection } from './projection.js'
 
 export const GIB = 1024 ** 3
-export const ENGINE_RUNTIME_MARGIN = 2 * GIB
+const MIB = 1024 ** 2
+const ENGINE_RUNTIME_MARGIN = 2 * GIB
+const ENGINE_SHARED_GPU_MARGIN = GIB
 export const ENGINE_AGENT_FLOOR = 65_536
 export const ENGINE_ADMISSION_SHARE = 0.7
+
+export type EngineKv = 'f16' | 'q8_0'
+type EngineOnGpu = { weightsBytes: number; contextBytes: number; computeBytes: number; computeBytesPerToken: number }
+export type EngineDraft =
+  | { type: 'draft-mtp'; depth: number; sinceBuild: number; kvBytesPerToken: number; weightsBytes: number; contextBytes: number }
+  | { type: 'draft-dflash2'; depth: number; sinceBuild: number; repo: string; weightsBytes: number; kvBytes: number; gguf: GgufSource }
 
 export type EngineCheckpoint = {
   repo: string
@@ -14,10 +23,76 @@ export type EngineCheckpoint = {
   weightsBytes: number
   downloadBytes: number
   kvBytesPerToken: number
+  onGpu: EngineOnGpu
+  kvCache: readonly EngineKv[]
+  draft?: EngineDraft
+  drafters?: readonly Extract<EngineDraft, { type: 'draft-dflash2' }>[]
   trainedMax: number
   promptCacheGib: number
   qualified: boolean
   gguf: GgufSource
+}
+
+export type EngineBackend = 'metal' | 'cuda' | 'vulkan' | 'cpu'
+export type EngineGpu = { backend: Exclude<EngineBackend, 'cpu'>; name: string; totalBytes: number; usableBytes: number; freeBytes: number }
+type EngineParts = { weights: number; cache: number; promptCache: number; runtime: number }
+export type EnginePlacement = { backend: EngineBackend; kv: EngineKv; draft?: EngineDraft; needBytes: number; limitBytes: number; memoryBytes: number; parts: EngineParts; fits: boolean; refused?: true }
+export const ENGINE_BACKEND_WORDS: Readonly<Record<EngineBackend, string>> = { metal: 'Metal', cuda: 'CUDA', vulkan: 'Vulkan', cpu: 'CPU' }
+
+export const onCard = (backend: EngineBackend | undefined): boolean => backend === 'cuda' || backend === 'vulkan'
+
+export function cardRoomBytes(gpu: Pick<EngineGpu, 'totalBytes' | 'usableBytes' | 'freeBytes'>): number {
+  return gpu.freeBytes + (gpu.totalBytes - gpu.usableBytes)
+}
+
+const KV_SHARE: Readonly<Record<EngineKv, number>> = { f16: 1, q8_0: 17 / 32 }
+
+type EngineLoad = Pick<EngineCheckpoint, 'weightsBytes' | 'kvBytesPerToken' | 'onGpu' | 'kvCache' | 'promptCacheGib' | 'draft'>
+export type EngineSeat = { backend: EngineBackend; kv: EngineKv; draft?: EngineDraft }
+type EngineLimits = { cpuBytes: number; gpu?: Pick<EngineGpu, 'backend' | 'usableBytes'>; llamaBuild?: number; projected?: (seat: EngineSeat) => LlamaProjection | undefined }
+
+function engineParts(load: EngineLoad, window: number, seat: EngineSeat): EngineParts {
+  const drafter = seat.draft?.type === 'draft-dflash2' ? seat.draft : undefined
+  const head = seat.draft?.type === 'draft-mtp' ? seat.draft : undefined
+  const cache = Math.round((load.kvBytesPerToken + (head?.kvBytesPerToken ?? 0)) * window * KV_SHARE[seat.kv]) + (drafter?.kvBytes ?? 0)
+  const promptCache = load.promptCacheGib * GIB
+  if (seat.backend === 'cpu') return { weights: load.weightsBytes + (drafter?.weightsBytes ?? 0), cache, promptCache, runtime: ENGINE_RUNTIME_MARGIN }
+  const compute = load.onGpu.computeBytes + load.onGpu.computeBytesPerToken * window
+  return {
+    weights: load.onGpu.weightsBytes + (head?.weightsBytes ?? 0) + (drafter?.weightsBytes ?? 0),
+    cache: load.onGpu.contextBytes + (head?.contextBytes ?? 0) + cache,
+    promptCache,
+    runtime: compute * (head !== undefined ? 2 : 1) + (seat.backend === 'metal' ? ENGINE_SHARED_GPU_MARGIN : 0),
+  }
+}
+
+export function engineDeviceBytes(load: EngineLoad, window: number, seat: EngineSeat): number {
+  const parts = engineParts(load, window, seat)
+  return parts.weights + parts.cache + parts.runtime + (seat.backend === 'cpu' ? parts.promptCache : 0)
+}
+
+function hostPromptCacheBytes(load: Pick<EngineLoad, 'promptCacheGib'>, backend: EngineBackend): number {
+  return backend === 'metal' ? load.promptCacheGib * GIB : 0
+}
+
+export function engineMemoryBytes(load: EngineLoad, window: number, seat: EngineSeat): number {
+  return engineDeviceBytes(load, window, seat) + hostPromptCacheBytes(load, seat.backend)
+}
+
+export function placeEngine(load: EngineLoad, window: number, limits: EngineLimits): EnginePlacement {
+  const drafts = load.draft !== undefined && (limits.llamaBuild ?? 0) >= load.draft.sinceBuild ? load.draft : undefined
+  const seats = [...(limits.gpu !== undefined ? [{ backend: limits.gpu.backend, limitBytes: limits.gpu.usableBytes, ...(drafts !== undefined ? { draft: drafts } : {}) }] : []), { backend: 'cpu' as const, limitBytes: limits.cpuBytes }]
+  const tried = seats.flatMap(({ limitBytes, ...at }) =>
+    load.kvCache.map(kv => {
+      const seat = { ...at, kv }
+      const said = seat.backend === 'cpu' ? undefined : limits.projected?.(seat)
+      const sized: Pick<EnginePlacement, 'needBytes' | 'limitBytes' | 'refused'> = said !== undefined && llamaProjectionRefuses(said) ? { ...llamaProjectionNeeds(said), refused: true } : { limitBytes, needBytes: engineDeviceBytes(load, window, seat) }
+      return { ...seat, ...sized, memoryBytes: sized.needBytes + hostPromptCacheBytes(load, seat.backend), parts: engineParts(load, window, seat) }
+    }),
+  )
+  const held = tried.find(seat => seat.refused !== true && seat.needBytes <= seat.limitBytes)
+  if (held !== undefined) return { ...held, fits: true }
+  return { ...tried.reduce((nearest, seat) => (seat.limitBytes - seat.needBytes > nearest.limitBytes - nearest.needBytes ? seat : nearest)), fits: false }
 }
 
 export const QWEN_2B_GGUF: EngineCheckpoint = {
@@ -29,6 +104,8 @@ export const QWEN_2B_GGUF: EngineCheckpoint = {
   weightsBytes: 1_280_835_840,
   downloadBytes: 1_280_835_840,
   kvBytesPerToken: 12_288,
+  onGpu: { weightsBytes: 1_211 * MIB, contextBytes: 21 * MIB, computeBytes: 36 * MIB, computeBytesPerToken: 3_072 },
+  kvCache: ['f16'],
   trainedMax: 262_144,
   promptCacheGib: 1,
   qualified: true,
@@ -44,6 +121,8 @@ const QWEN_4B_GGUF: EngineCheckpoint = {
   weightsBytes: 2_740_937_888,
   downloadBytes: 2_740_937_888,
   kvBytesPerToken: 32_768,
+  onGpu: { weightsBytes: 2_603 * MIB, contextBytes: 52 * MIB, computeBytes: 69 * MIB, computeBytesPerToken: 5_120 },
+  kvCache: ['f16'],
   trainedMax: 262_144,
   promptCacheGib: 1,
   qualified: true,
@@ -59,26 +138,57 @@ const LIGHTNING_GGUF: EngineCheckpoint = {
   weightsBytes: 25_266_255_936,
   downloadBytes: 25_266_255_936,
   kvBytesPerToken: 6_144,
+  onGpu: { weightsBytes: 22_796 * MIB, contextBytes: 49 * MIB, computeBytes: 79 * MIB, computeBytesPerToken: 2_048 },
+  kvCache: ['f16'],
   trainedMax: 262_144,
   promptCacheGib: 1,
   qualified: false,
   gguf: { repo: 'unsloth/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF', file: 'NVIDIA-Nemotron-3.5-Lightning-30B-A3B-UD-Q4_K_M.gguf', quant: 'UD-Q4_K_M', revision: 'f2d3fe3694501008786e81e5f20360cbf715496a', sha256: 'edcb5d4650796ed2fb412498de6f83b585862312c747ddb74f0ea04b22206181', bytes: 25_266_255_936 },
 }
 
-export const ENGINE_CHECKPOINTS: readonly EngineCheckpoint[] = [QWEN_4B_GGUF, QWEN_2B_GGUF, LIGHTNING_GGUF]
+const QWEN_27B_DFLASH2 = {
+  type: 'draft-dflash2',
+  depth: 7,
+  sinceBuild: 12_977,
+  repo: 'z-lab/Qwen3.8-27B-DFlash2-GGUF',
+  weightsBytes: 1_143_006_816,
+  kvBytes: 41_943_040,
+  gguf: { repo: 'z-lab/Qwen3.8-27B-DFlash2-GGUF', file: 'Qwen3.8-27B-DFlash2-Q4_K_M.gguf', quant: 'Q4_K_M', revision: '2d9571f8ce46e151f61c6499c99dee6079e1d610', sha256: '1a25c56858e1ebe93f2718ac1d49d1151f9323325c1bbfd6209370f4db131ebd', bytes: 1_143_006_816 },
+} as const
+
+const QWEN_27B_GGUF: EngineCheckpoint = {
+  repo: 'unsloth/Qwen3.8-27B-GGUF',
+  label: 'Qwen3.8 27B',
+  shortName: 'qwen3.8-27b',
+  family: 'qwen3_5',
+  architecture: 'qwen35',
+  weightsBytes: 16_564_259_744,
+  downloadBytes: 16_564_259_744,
+  kvBytesPerToken: 65_536,
+  onGpu: { weightsBytes: 14_769 * MIB, contextBytes: 155 * MIB, computeBytes: 124 * MIB, computeBytesPerToken: 5_120 },
+  kvCache: ['f16', 'q8_0'],
+  draft: { type: 'draft-mtp', depth: 3, sinceBuild: 13_024, kvBytesPerToken: 4_096, weightsBytes: 335 * MIB, contextBytes: 14 * MIB },
+  drafters: [QWEN_27B_DFLASH2],
+  trainedMax: 262_144,
+  promptCacheGib: 1,
+  qualified: true,
+  gguf: { repo: 'unsloth/Qwen3.8-27B-GGUF', file: 'Qwen3.8-27B-UD-Q4_K_M.gguf', quant: 'UD-Q4_K_M', revision: '4af51b3542f775b0a8e4b310bfb3f17e01c306c9', sha256: '1bce504dfecd84153666928a41d8a66706f0158d3a317bc5196b72819d7dc529', bytes: 16_564_259_744 },
+}
+
+export const ENGINE_CHECKPOINTS: readonly EngineCheckpoint[] = [QWEN_4B_GGUF, QWEN_2B_GGUF, QWEN_27B_GGUF, LIGHTNING_GGUF]
+
+export function engineDrafterOf(point: EngineCheckpoint, repo: string): Extract<EngineDraft, { type: 'draft-dflash2' }> | undefined {
+  return point.drafters?.find(drafter => drafter.repo.toLowerCase() === repo.toLowerCase())
+}
+
+export function engineGgufOf(repo: string): GgufSource | undefined {
+  const wanted = repo.toLowerCase()
+  return engineCheckpointOf(repo)?.gguf ?? ENGINE_CHECKPOINTS.flatMap(point => point.drafters ?? []).find(drafter => drafter.repo.toLowerCase() === wanted)?.gguf
+}
 
 export function engineCheckpointOf(model: string): EngineCheckpoint | undefined {
   const wanted = model.toLowerCase()
   return ENGINE_CHECKPOINTS.find(point => point.repo.toLowerCase() === wanted || point.shortName === wanted)
-}
-
-export function engineFamilies(): Record<string, string[]> {
-  const families: Record<string, string[]> = {}
-  for (const point of ENGINE_CHECKPOINTS) {
-    const format = `gguf-${point.gguf.quant.toLowerCase()}`
-    families[point.family] = [...new Set([...(families[point.family] ?? []), format])]
-  }
-  return families
 }
 
 export function ggufWords(point: EngineCheckpoint): string {

@@ -1,3 +1,5 @@
+import type { EngineBackend, EngineKv } from './server/models.js'
+
 type EngineModelState = 'serving' | 'loading' | 'on-disk' | 'not-pulled'
 
 type EngineFitVerdict = 'fits' | 'too-big'
@@ -13,7 +15,11 @@ export type EngineFit = {
   verdict: EngineFitVerdict
   neededGib: number
   availableGib: number
+  memoryGib: number
+  backend: EngineBackend
+  kv: EngineKv
   parts: EngineFitParts
+  tight?: true
 }
 
 export type EngineLadderRung = { window: number; fit: EngineFit }
@@ -32,6 +38,7 @@ export type EngineModelRow = {
   downloadBytes?: number
   ladder: readonly EngineLadderRung[]
   quantisation: string
+  outside?: true
 }
 
 export type EngineServeRole = 'session' | 'helper'
@@ -53,6 +60,8 @@ export type EngineServed = {
   pid: number
   startedAt: string
   promptCacheGib: number
+  backend?: EngineBackend
+  kv?: EngineKv
 }
 
 export type HelperModelSize = '2b' | '4b' | 'session'

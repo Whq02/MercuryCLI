@@ -113,7 +113,7 @@ try {
           return { status: 403, body: JSON.stringify({ error: 'gated' }) }
         },
         async baseUrl => {
-          const listed = await searchSetupHub('org/gated-chat', { line: '', machine: { limitBytes: 48 * 1024 ** 3, source: 'the proof' }, engines: [], ollama: false }, {
+          const listed = await searchSetupHub('org/gated-chat', { line: '', machine: { limitBytes: 48 * 1024 ** 3, source: 'the proof' }, engines: [], fetches: false, ollama: false }, {
             hubBase: baseUrl,
             home,
             platform: 'darwin',

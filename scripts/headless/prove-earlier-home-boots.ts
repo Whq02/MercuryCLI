@@ -100,16 +100,16 @@ async function session(name: string, settingsModel: string, argv: string[], say:
 type Outcome = { status?: string; error?: { message?: string; class?: string } }
 const outcomeOf = (ran: Ran): Outcome | undefined => ran.rows.find(row => row.type === 'outcome' && row.turn === 1) as Outcome | undefined
 const said = (ran: Ran): string => JSON.stringify(ran.rows.filter(row => row.type !== 'init' && row.type !== 'system'))
-const NEVER = 'local/frobnicate-1b'
+const NEVER = 'local/nemotron-lightning'
 
-section('1 · a home whose settings name the removed model: the session boots, and its turn is answered as any local model nobody serves')
+section('1 · a home whose settings name the removed model, a name Mercury\'s engine serves today: the session boots, and its turn is answered as any model of the engine that nothing serves')
 {
   const removed = await session('removed', RETIRED_ENGINE_MODEL, [], 'Deep blue waves crash endlessly.')
   const never = await session('never', NEVER, [], 'Deep blue waves crash endlessly.')
   const out = outcomeOf(removed)
   check('the session boots: the runner answers initialize and takes the turn on the model the settings name', removed.booted && removed.rows.some(row => row.type === 'turn' && row.state === 'started' && row.model === RETIRED_ENGINE_MODEL), removed.stderr + said(removed))
   check('the turn fails as a model failure that names /model, with no word of what the model once was', out?.status === 'failed' && out.error?.class === 'model' && out.error.message?.includes('/model') === true && out.error.message.includes(`'${RETIRED_ENGINE_MODEL}' cannot run`) && !/retired|removed|renamed|no longer/i.test(out.error.message), JSON.stringify(out))
-  check('it is the sentence a local model Mercury never had gets', out?.error?.message?.replaceAll(RETIRED_ENGINE_MODEL, '<id>') === outcomeOf(never)?.error?.message?.replaceAll(NEVER, '<id>') && outcomeOf(never)?.status === 'failed', JSON.stringify([out, outcomeOf(never)]))
+  check('it is the sentence another model of Mercury\'s engine gets when nothing serves it, none of its own', out?.error?.message?.replaceAll(RETIRED_ENGINE_MODEL, '<id>') === outcomeOf(never)?.error?.message?.replaceAll(NEVER, '<id>') && outcomeOf(never)?.status === 'failed', JSON.stringify([out, outcomeOf(never)]))
   check('what the earlier release left in the home is as it was written', !removed.stderr.includes('rewritten or gone'), removed.stderr)
 }
 

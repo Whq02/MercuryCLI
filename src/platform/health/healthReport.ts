@@ -474,6 +474,16 @@ export async function helperModelHealthChecks(): Promise<CheckSpec[]> {
   return row === undefined ? [] : [{ id: 'helper-model', label, run: () => row }]
 }
 
+export async function localEngineHealthChecks(): Promise<CheckSpec[]> {
+  try {
+    const { ENGINE_HEALTH_LABEL, readEngineHealth } = await import('../../models/roads/local/helperModel.js')
+    const row = await readEngineHealth()
+    return [{ id: 'local-engine', label: ENGINE_HEALTH_LABEL, run: () => row }]
+  } catch (error) {
+    return [{ id: 'local-engine', label: "Mercury's engine", run: () => { throw error } }]
+  }
+}
+
 export function ocrReadinessCheck(reads?: Parameters<typeof import('../../tools/kit/ocr.js').resolveOcrEngine>[0]): CheckSpec {
   return {
     id: 'iface-ocr',

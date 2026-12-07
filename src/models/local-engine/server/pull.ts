@@ -12,6 +12,7 @@ type GgufPullIo = {
   fetchImpl?: typeof fetch
   env?: NodeJS.ProcessEnv
   signal?: AbortSignal
+  onStart?: (have: number) => void
   onBytes?: (bytes: number) => void
 }
 
@@ -98,6 +99,7 @@ export async function pullGguf(root: string, gguf: GgufSource, io: GgufPullIo = 
       throw new GgufPullError(`Hugging Face answered ${response.status} for ${gguf.repo}/${gguf.file}`)
     }
     if (response.body === null) throw new GgufPullError('Hugging Face sent no body')
+    io.onStart?.(have)
     const out = createWriteStream(paths.incomplete, { flags: have > 0 ? 'a' : 'w' })
     try {
       for await (const chunk of Readable.fromWeb(response.body as NodeReadableStream)) {

@@ -1,5 +1,6 @@
 import engineTable from '../../../assets/host/llamacpp-engine.json' with { type: 'json' }
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { llamaBuildStated } from '../local-engine/server/identity.js'
 
 type GgufValue = string | number | boolean | Array<number | boolean>
 interface GgufHeader { version: number; tensorCount: number; architecture?: string; kv: Record<string, GgufValue>; tensors: string[]; types?: number[]; offsets?: number[]; dims?: number[][]; headerBytes: number }
@@ -7,7 +8,7 @@ interface EngineBuilds { floor: number; through: number; architectures: Record<s
 interface EngineTable { llamacpp: string; build: number; architectures: string[]; preTokenizers: string[]; bpeTokenizers: string[]; tensors: string[]; types: Record<string, number>; typeCount: number; builds: EngineBuilds }
 type GgufEngineVerdict = { state: 'known' | 'unknown' | 'unchecked'; words: string; firstBuild?: number }
 type GgufParse = { state: 'ok'; header: GgufHeader } | { state: 'more' } | { state: 'bad'; reason: string }
-type GgufHeaderRead = { ok: true; header: GgufHeader; bytes: number } | { ok: false; status?: number; words: string; bad?: boolean }
+type GgufHeaderRead = { ok: true; header: GgufHeader; bytes: number; raw: Uint8Array } | { ok: false; status?: number; words: string; bad?: boolean }
 export type GgufEngineCheck = { state: 'known' | 'unknown' | 'unread'; words: string }
 interface GgufReadOptions { token?: string; signal?: AbortSignal; timeoutMs?: number; fetch?: typeof fetch; firstChunk?: number; headerCap?: number }
 
@@ -146,7 +147,7 @@ function pinFault(header: GgufHeader | undefined, table: EngineTable, ownEngine:
 function buildVerdict(header: GgufHeader | undefined, build: number, table: EngineTable): GgufEngineVerdict {
   const { floor, through } = table.builds
   const at = 'llama.cpp b' + build
-  if (!Number.isInteger(build) || build <= 1) return { state: 'unchecked', words: 'not checked: this llama-server does not say its build' }
+  if (!llamaBuildStated(build)) return { state: 'unchecked', words: 'not checked: this llama-server does not say its build' }
   if (!header?.architecture) return { state: 'unknown', words: 'engine cannot load this file: its header names no architecture' }
   const names = engineNames(header, header.architecture, table)
   const unread = names.find(name => name.first === undefined)
@@ -266,7 +267,7 @@ export async function readGgufHeader(url: string, options: GgufReadOptions = {})
       else { const joined = new Uint8Array(have.length + read.bytes.length); joined.set(have); joined.set(read.bytes, have.length); have = joined }
       if (!have.length) return { ok: false, bad: true, words: 'the file is empty' }
       const parsed = parseGgufHeader(have)
-      if (parsed.state === 'ok') return { ok: true, header: parsed.header, bytes: have.length }
+      if (parsed.state === 'ok') return { ok: true, header: parsed.header, bytes: have.length, raw: have.subarray(0, parsed.header.headerBytes) }
       if (parsed.state === 'bad') return { ok: false, bad: true, words: parsed.reason }
       if (short) return { ok: false, bad: true, words: 'the file ends inside its header' }
       step = Math.min(step * 4, cap)

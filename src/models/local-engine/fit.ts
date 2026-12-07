@@ -2,41 +2,61 @@ import { totalmem } from 'node:os'
 import { localWindowRungs } from '../local-server/localWindowFit.js'
 import type { EngineFit, EngineLadderRung } from './contracts.js'
 import { cpuModelWords } from './server/identity.js'
-import { ENGINE_ADMISSION_SHARE, ENGINE_AGENT_FLOOR, ENGINE_RUNTIME_MARGIN, GIB, type EngineCheckpoint } from './server/models.js'
+import { ENGINE_ADMISSION_SHARE, ENGINE_AGENT_FLOOR, GIB, onCard, placeEngine, type EngineBackend, type EngineCheckpoint, type EngineGpu, type EngineSeat } from './server/models.js'
+import type { LlamaProjection } from './server/projection.js'
+
+export type EngineVerdicts = (point: EngineCheckpoint, window: number, name?: string) => (seat: EngineSeat) => LlamaProjection | undefined
 
 export type EngineMachine = {
   platform: NodeJS.Platform
   ramBytes: number
   usableBytes: number
   chip: string
+  gpu?: EngineGpu
+  llamaBuild?: number
+  verdicts?: EngineVerdicts
+  freeBytes?: number
 }
 
 export type MachineIo = {
   platform?: NodeJS.Platform
   ramBytes?: number
+  gpu?: EngineGpu
+  llamaBuild?: number
 }
 
 export function readEngineMachine(io: MachineIo = {}): EngineMachine {
   const platform = io.platform ?? process.platform
   const ramBytes = io.ramBytes ?? totalmem()
-  return { platform, ramBytes, usableBytes: Math.round(ramBytes * ENGINE_ADMISSION_SHARE), chip: cpuModelWords() ?? (platform === 'darwin' ? 'this Mac' : 'this machine') }
-}
-
-export function engineProjectedBytes(point: Pick<EngineCheckpoint, 'weightsBytes' | 'kvBytesPerToken' | 'promptCacheGib'>, window: number): number {
-  return point.weightsBytes + ENGINE_RUNTIME_MARGIN + point.kvBytesPerToken * window + point.promptCacheGib * GIB
+  return { platform, ramBytes, usableBytes: Math.round(ramBytes * ENGINE_ADMISSION_SHARE), chip: cpuModelWords() ?? (platform === 'darwin' ? 'this Mac' : 'this machine'), ...(io.gpu !== undefined ? { gpu: io.gpu } : {}), ...(io.llamaBuild !== undefined ? { llamaBuild: io.llamaBuild } : {}) }
 }
 
 function gibOf(bytes: number): number {
   return bytes / GIB
 }
 
+export function engineLimits(machine: Pick<EngineMachine, 'usableBytes' | 'gpu' | 'llamaBuild' | 'verdicts'>, line?: { point: EngineCheckpoint; window: number; name?: string }): Parameters<typeof placeEngine>[2] {
+  const projected = line === undefined ? undefined : machine.verdicts?.(line.point, line.window, line.name)
+  return { cpuBytes: machine.usableBytes, ...(machine.gpu !== undefined ? { gpu: machine.gpu } : {}), ...(machine.llamaBuild !== undefined ? { llamaBuild: machine.llamaBuild } : {}), ...(projected !== undefined ? { projected } : {}) }
+}
+
+const ENGINE_MEMORY_TIGHT_BYTES = 2 * GIB
+
+export function engineStartTight(placed: { fits: boolean; backend: EngineBackend; memoryBytes: number }, freeBytes: number): boolean {
+  return !(placed.fits && onCard(placed.backend)) && freeBytes + ENGINE_MEMORY_TIGHT_BYTES < placed.memoryBytes
+}
+
 function fitEngine(point: EngineCheckpoint, window: number, machine: EngineMachine): EngineFit {
-  const neededBytes = engineProjectedBytes(point, window)
+  const placed = placeEngine(point, window, engineLimits(machine, { point, window }))
   return {
-    verdict: neededBytes <= machine.usableBytes ? 'fits' : 'too-big',
-    neededGib: gibOf(neededBytes),
-    availableGib: gibOf(machine.usableBytes),
-    parts: { weightsGib: gibOf(point.weightsBytes), cacheGib: gibOf(point.kvBytesPerToken * window), promptCacheGib: point.promptCacheGib, runtimeGib: gibOf(ENGINE_RUNTIME_MARGIN) },
+    ...(machine.freeBytes !== undefined && engineStartTight(placed, machine.freeBytes) ? { tight: true as const } : {}),
+    verdict: placed.fits ? 'fits' : 'too-big',
+    neededGib: gibOf(placed.needBytes),
+    availableGib: gibOf(placed.limitBytes),
+    memoryGib: gibOf(placed.memoryBytes),
+    backend: placed.backend,
+    kv: placed.kv,
+    parts: { weightsGib: gibOf(placed.parts.weights), cacheGib: gibOf(placed.parts.cache), promptCacheGib: gibOf(placed.parts.promptCache), runtimeGib: gibOf(placed.parts.runtime) },
   }
 }
 
@@ -48,7 +68,8 @@ export function engineLadder(point: EngineCheckpoint, machine: EngineMachine): E
 
 export function chosenEngineWindow(ladder: readonly EngineLadderRung[]): number {
   const fitting = ladder.filter(rung => rung.fit.verdict === 'fits')
-  return fitting.length > 0 ? fitting[fitting.length - 1]!.window : (ladder[0]?.window ?? ENGINE_AGENT_FLOOR)
+  const starting = fitting.filter(rung => rung.fit.tight !== true)
+  return starting.at(-1)?.window ?? fitting.at(-1)?.window ?? ladder[0]?.window ?? ENGINE_AGENT_FLOOR
 }
 
 export function reachesAgentFloor(ladder: readonly EngineLadderRung[]): boolean {

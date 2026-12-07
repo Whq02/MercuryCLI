@@ -8,17 +8,19 @@ import { ggufOnDisk, ggufPaths, hfCacheRoot } from '../hfCache.js'
 import { getProcessStartTokenAsync } from '../../../daemon/control/ownerWatch.js'
 import { subprocessEnv } from '../../../platform/processes/subprocessEnv.js'
 import { ENGINE_CHILD_PREFIX, ENGINE_FLAG, ENGINE_OWNER, ENGINE_SERVED_BY, ENGINE_SPEAKER, ENGINE_VERSION, cpuModelWords, engineChildPidFile, llamaCppWords } from './identity.js'
-import { readLlamaServerVersion, resolveLlamaServer, type LlamaServerVersion } from './llama.js'
-import { ENGINE_ADMISSION_SHARE, ENGINE_CHECKPOINTS, ENGINE_RUNTIME_MARGIN, GIB, engineCheckpointOf, type EngineCheckpoint } from './models.js'
+import { llamaNoFetchWords, namedLlamaServer, pickLlamaRelease, resolveLlamaServer, type LlamaNeed, type LlamaServerVersion } from './llama.js'
+import { ENGINE_ADMISSION_SHARE, ENGINE_BACKEND_WORDS, ENGINE_CHECKPOINTS, GIB, cardRoomBytes, engineCheckpointOf, engineDrafterOf, onCard, placeEngine, type EngineBackend, type EngineCheckpoint, type EngineDraft, type EngineGpu, type EngineKv, type EnginePlacement, type EngineSeat } from './models.js'
+import { askLlamaProjection, keepLlamaProjection, llamaProjectionKey, llamaProjectionNeeds, llamaProjectionRefuses, llamaProjectionsFile, readLlamaProjections, type LlamaProjection } from './projection.js'
 import { pollUntil } from '../../../platform/async/deadline.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { isENOENT } from '../../../platform/errors/errors.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
+import { getMercuryHome } from '../../../platform/environment/envUtils.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
 import { processQueryTool } from '../../../platform/host-os/processes.js'
 
-type ServeArgs = { repo: string; name?: string; window: number; port: number; host: string; promptCacheGib: number; apiKeyFile?: string; drainSeconds: number }
+type ServeArgs = { repo: string; name?: string; window: number; port: number; host: string; promptCacheGib: number; apiKeyFile?: string; drainSeconds: number; backend: 'auto' | 'cpu'; kv?: EngineKv; drafter?: string }
 
 type ServeIo = {
   env?: NodeJS.ProcessEnv
@@ -29,6 +31,7 @@ type ServeIo = {
   spawnImpl?: typeof spawn
   readyPollMs?: number
   ramBytes?: number
+  glibc?: () => Promise<string | undefined>
 }
 
 const ENGINE_EFFORTS = ['max', 'xhigh', 'high', 'medium', 'low', 'minimal', 'none'] as const
@@ -44,7 +47,7 @@ export class ServeRefusal extends Error {
 export function parseServeArgs(argv: readonly string[]): ServeArgs {
   const repo = argv[0]
   if (repo === undefined || repo.startsWith('--')) throw new ServeRefusal('serve needs a model', 2)
-  const out: ServeArgs = { repo, window: 32_768, port: 8080, host: '127.0.0.1', promptCacheGib: DEFAULT_PROMPT_CACHE_GIB, drainSeconds: DEFAULT_DRAIN_SECONDS }
+  const out: ServeArgs = { repo, window: 32_768, port: 8080, host: '127.0.0.1', promptCacheGib: DEFAULT_PROMPT_CACHE_GIB, drainSeconds: DEFAULT_DRAIN_SECONDS, backend: 'auto' }
   for (let at = 1; at < argv.length; at += 2) {
     const flag = argv[at]!
     const value = argv[at + 1]
@@ -72,6 +75,17 @@ export function parseServeArgs(argv: readonly string[]): ServeArgs {
       case '--drain-seconds':
         out.drainSeconds = Number(value)
         break
+      case '--backend':
+        if (value !== 'auto' && value !== 'cpu') throw new ServeRefusal('--backend is auto or cpu', 2)
+        out.backend = value
+        break
+      case '--kv-cache':
+        if (value !== 'f16' && value !== 'q8_0') throw new ServeRefusal('--kv-cache is f16 or q8_0', 2)
+        out.kv = value
+        break
+      case '--drafter':
+        out.drafter = value
+        break
       default:
         throw new ServeRefusal(`unknown flag ${flag}`, 2)
     }
@@ -84,15 +98,14 @@ export function parseServeArgs(argv: readonly string[]): ServeArgs {
 }
 
 const gib2 = (bytes: number): string => (bytes / GIB).toFixed(2)
+const projectedWords = (window: number, seat: { needBytes: number; limitBytes: number }): string => `llama.cpp projects that one stream at a ${window}-token window needs ${gib2(seat.needBytes)} GiB of the ${gib2(seat.limitBytes)} GiB the GPU has`
 
-export function admission(point: EngineCheckpoint, window: number, promptCacheGib: number, ramBytes: number): { needBytes: number; limitBytes: number; line?: string } {
-  const cache = point.kvBytesPerToken * window
-  const fixed = point.weightsBytes + promptCacheGib * GIB + ENGINE_RUNTIME_MARGIN
-  const needBytes = fixed + cache
-  const limitBytes = Math.round(ramBytes * ENGINE_ADMISSION_SHARE)
-  if (needBytes <= limitBytes) return { needBytes, limitBytes }
-  const left = Math.max(0, limitBytes - fixed)
-  return { needBytes, limitBytes, line: `${point.family}: one stream at a ${window}-token window takes ${gib2(cache)} GiB, more than the ${gib2(left)} GiB left under the load limit; lower --context` }
+export function admission(point: EngineCheckpoint, window: number, promptCacheGib: number, ramBytes: number, gpu?: EngineGpu, llamaBuild?: number, projected?: (seat: EngineSeat) => LlamaProjection | undefined): Omit<EnginePlacement, 'fits'> & { line?: string } {
+  const { fits, ...placed } = placeEngine({ ...point, promptCacheGib }, window, { cpuBytes: Math.round(ramBytes * ENGINE_ADMISSION_SHARE), ...(gpu !== undefined ? { gpu } : {}), ...(llamaBuild !== undefined ? { llamaBuild } : {}), ...(projected !== undefined ? { projected } : {}) })
+  if (fits) return placed
+  if (placed.refused) return { ...placed, line: `${point.family}: ${projectedWords(window, placed)}; lower --context` }
+  const left = Math.max(0, placed.limitBytes - (placed.needBytes - placed.parts.cache))
+  return { ...placed, line: `${point.family}: one stream at a ${window}-token window takes ${gib2(placed.parts.cache)} GiB, more than the ${gib2(left)} GiB left under the load limit; lower --context` }
 }
 
 export function readKeyFile(path: string): string[] {
@@ -106,33 +119,70 @@ export function readKeyFile(path: string): string[] {
   return keys
 }
 
-export function llamaServerArgs(model: string, name: string, window: number, innerPort: number, promptCacheGib: number): string[] {
+type LlamaDraft = Pick<Extract<EngineDraft, { type: 'draft-mtp' }>, 'type' | 'depth'> | (Pick<Extract<EngineDraft, { type: 'draft-dflash2' }>, 'type' | 'depth'> & { file: string })
+type LlamaServe = { model: string; name: string; window: number; port: number; promptCacheGib: number; backend: EngineBackend; kv: EngineKv; draft?: LlamaDraft }
+
+export function llamaServerArgs(serve: LlamaServe): string[] {
+  const draft =
+    serve.draft === undefined
+      ? []
+      : serve.draft.type === 'draft-mtp'
+        ? ['--spec-type', serve.draft.type, '--spec-draft-n-max', String(serve.draft.depth), '--spec-draft-type-k', serve.kv, '--spec-draft-type-v', serve.kv]
+        : ['-md', serve.draft.file, '--spec-type', serve.draft.type, '--spec-draft-n-max', String(serve.draft.depth)]
   return [
     '--model',
-    model,
+    serve.model,
     '--alias',
-    name,
+    serve.name,
     '--host',
     '127.0.0.1',
     '--port',
-    String(innerPort),
+    String(serve.port),
     '--ctx-size',
-    String(window),
+    String(serve.window),
     '--parallel',
     '1',
     '--jinja',
     '--flash-attn',
     'on',
     '--cache-type-k',
-    'f16',
+    serve.kv,
     '--cache-type-v',
-    'f16',
-    '--device',
-    'none',
+    serve.kv,
+    ...draft,
+    ...(serve.backend === 'cpu' ? ['--device', 'none'] : ['--n-gpu-layers', 'all']),
     '--cache-ram',
-    String(Math.round(promptCacheGib * 1024)),
+    String(Math.round(serve.promptCacheGib * 1024)),
     '--no-webui',
   ]
+}
+
+const ENGINE_LINE_WORDS: Readonly<Record<string, string>> = { '--flash-attn': 'on', '--n-gpu-layers': 'all', '--device': 'none' }
+export const ENGINE_LINE_NEEDS: readonly LlamaNeed[] = [...new Set((['cpu', 'metal'] as const).flatMap(backend => llamaServerArgs({ model: '', name: '', window: 0, port: 0, promptCacheGib: 0, backend, kv: 'f16' }).filter(arg => arg.startsWith('--'))))].map(flag => ({ flag, ...(ENGINE_LINE_WORDS[flag] !== undefined ? { word: ENGINE_LINE_WORDS[flag]! } : {}) }))
+
+type EngineLine = { name: string; window: number; promptCacheGib: number }
+type EngineVerdictIo = { root: string; configHome: string; llama: { binary: string; build?: string; commit?: string }; deviceBytes: number }
+
+export function engineVerdicts(io: EngineVerdictIo) {
+  const file = llamaProjectionsFile(io.configHome)
+  const kept = readLlamaProjections(file)
+  const argsOf = (point: EngineCheckpoint, line: EngineLine, seat: EngineSeat, port = 0): string[] =>
+    llamaServerArgs({ model: ggufPaths(io.root, point.gguf).snapshotFile, ...line, port, backend: seat.backend, kv: seat.kv, ...(seat.draft !== undefined ? { draft: seat.draft.type === 'draft-mtp' ? seat.draft : { ...seat.draft, file: ggufPaths(io.root, seat.draft.gguf).snapshotFile } } : {}) })
+  const keyOf = (point: EngineCheckpoint, line: EngineLine, seat: EngineSeat): string | undefined =>
+    llamaProjectionKey({ path: io.llama.binary, ...(io.llama.build !== undefined ? { build: io.llama.build } : {}), ...(io.llama.commit !== undefined ? { commit: io.llama.commit } : {}) }, io.deviceBytes, [ggufPaths(io.root, point.gguf).snapshotFile, ...(seat.draft?.type === 'draft-dflash2' ? [ggufPaths(io.root, seat.draft.gguf).snapshotFile] : [])], argsOf(point, line, seat))
+  return {
+    argsOf,
+    said(point: EngineCheckpoint, line: EngineLine, seat: EngineSeat): LlamaProjection | undefined {
+      const key = keyOf(point, line, seat)
+      return key === undefined ? undefined : kept[key]
+    },
+    keep(point: EngineCheckpoint, line: EngineLine, seat: EngineSeat, projection: LlamaProjection): void {
+      const key = keyOf(point, line, seat)
+      if (key === undefined) return
+      kept[key] = projection
+      keepLlamaProjection(file, key, projection)
+    },
+  }
 }
 
 type Rec = Record<string, unknown>
@@ -317,6 +367,11 @@ export async function rememberChild(port: number, pid: number, startToken: (pid:
 
 type FrontState = 'loading' | 'ready' | 'draining'
 
+async function noLlamaHint(platform: NodeJS.Platform, io: ServeIo): Promise<string> {
+  const pick = await pickLlamaRelease({ platform, ...(io.glibc !== undefined ? { glibc: io.glibc } : {}) })
+  return pick.asset !== undefined ? '/model installs it' : llamaNoFetchWords(pick, platform, process.arch)
+}
+
 export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<number> {
   const env = io.env ?? hostEnv()
   const platform = io.platform ?? process.platform
@@ -326,27 +381,74 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
   if (point === undefined) throw refusal(`no backend for ${args.repo} on Mercury's engine; it serves ${ENGINE_CHECKPOINTS.map(row => row.repo).join(', ')}`)
   const root = hfCacheRoot(env, io.home)
   if (!ggufOnDisk(root, point.gguf).complete) throw refusal(`${point.repo} is not in the Hugging Face cache; the engine does not download: run mercury ${ENGINE_FLAG} pull ${point.repo} first`)
-  const resolved = io.llamaServer !== undefined ? { found: true as const, binary: io.llamaServer, pinned: true, ...(await readLlamaServerVersion(io.llamaServer, env)) } : await resolveLlamaServer({ env, platform, ...(io.home !== undefined ? { home: io.home } : {}) })
-  if (!resolved.found) throw refusal(resolved.refused ?? 'llama.cpp is not installed on this machine; /model installs it')
+  const resolved = io.llamaServer !== undefined ? await namedLlamaServer(io.llamaServer, env) : await resolveLlamaServer({ env, platform, needs: ENGINE_LINE_NEEDS, ...(io.home !== undefined ? { home: io.home } : {}) })
+  if (!resolved.found) throw refusal(resolved.refused ?? `llama.cpp is not installed on this machine; ${await noLlamaHint(platform, io)}`)
   const llamaBinary = resolved.binary
-  const fit = admission(point, args.window, args.promptCacheGib, io.ramBytes ?? totalmem())
-  if (fit.line !== undefined) throw refusal(fit.line)
-  const keys = args.apiKeyFile !== undefined ? readKeyFile(args.apiKeyFile) : undefined
+  const gpu = args.backend === 'cpu' ? undefined : resolved.gpu
+  const build = Number(resolved.build)
+  const drafter = args.drafter === undefined ? undefined : engineDrafterOf(point, args.drafter)
+  if (args.drafter !== undefined && drafter === undefined) throw refusal(`${args.drafter} is no drafter of ${point.repo} on Mercury's engine${point.drafters !== undefined ? `; it drafts with ${point.drafters.map(row => row.repo).join(', ')}` : ''}`)
+  if (drafter !== undefined && !ggufOnDisk(root, drafter.gguf).complete) throw refusal(`${drafter.repo} is not in the Hugging Face cache; the engine does not download: run mercury ${ENGINE_FLAG} pull ${drafter.repo} first`)
+  if (args.kv !== undefined && !point.kvCache.includes(args.kv)) throw refusal(`--kv-cache ${args.kv}: ${point.repo} is served with ${point.kvCache.join(' or ')}`)
   const name = args.name ?? point.shortName
-  const llama: LlamaServerVersion = { ...(resolved.version !== undefined ? { version: resolved.version } : {}), ...(resolved.build !== undefined ? { build: resolved.build } : {}), ...(resolved.commit !== undefined ? { commit: resolved.commit } : {}) }
-  const chip = cpuModelWords()
-  const model = ggufPaths(root, point.gguf).snapshotFile
-  const innerPort = await freePort()
-  const begun = Date.now()
+  const line: EngineLine = { name, window: args.window, promptCacheGib: args.promptCacheGib }
+  const verdicts = engineVerdicts({ root, configHome: getMercuryHome(), llama: { binary: llamaBinary, ...(resolved.build !== undefined ? { build: resolved.build } : {}), ...(resolved.commit !== undefined ? { commit: resolved.commit } : {}) }, deviceBytes: gpu?.usableBytes ?? 0 })
+  const cannotListen = (error: NodeJS.ErrnoException): ServeRefusal => new ServeRefusal(`${ENGINE_SPEAKER}: cannot listen on ${args.host}:${args.port} (${error.code === 'EADDRINUSE' ? 'AddressInUse' : (error.code ?? 'BindFailed')})`)
   let state: FrontState = 'loading'
   let inFlight = 0
-  let lastRss: { at: number; bytes: number | undefined } = { at: 0, bytes: undefined }
   let child: ChildProcess | undefined
-  let lastChildLine = ''
   let exitCode: number | undefined
-  let served = args.window
-
-  const front: Server = createServer(async (request, response) => {
+  let holdsPort = false
+  let stopping = false
+  const asking = new AbortController()
+  const stop = (signal: string): void => {
+    if (stopping) return
+    stopping = true
+    state = 'draining'
+    asking.abort()
+    say(`shutting down (${signal}): draining: new requests get 503; ${inFlight} request(s) in progress may finish within ${args.drainSeconds.toFixed(1)} s`)
+    const deadline = Date.now() + args.drainSeconds * 1000
+    const finish = (): void => {
+      const running = child
+      if (running === undefined || running.exitCode !== null || running.signalCode !== null) {
+        say('shutting down: drained')
+        process.exit(exitCode ?? 0)
+      }
+      running.kill()
+      const hard = startTimeout(() => running.kill('SIGKILL'), 3_000)
+      running.once('exit', () => {
+        stopTimeout(hard)
+        say('shutting down: drained')
+        process.exit(exitCode ?? 0)
+      })
+    }
+    const tick = (): void => {
+      if (inFlight === 0 || Date.now() >= deadline) finish()
+      else startTimeout(tick, 100)
+    }
+    tick()
+  }
+  process.on('SIGTERM', () => stop('SIGTERM'))
+  process.on('SIGINT', () => stop('SIGINT'))
+  process.on('exit', () => {
+    if (child !== undefined && child.exitCode === null && child.signalCode === null) child.kill()
+    if (holdsPort) rmSync(engineChildPidFile(args.port), { force: true })
+  })
+  const remember = (pid: number): void => {
+    void rememberChild(args.port, pid).catch(error => {
+      logForDebugging(`${ENGINE_SPEAKER}: could not record llama-server pid on port ${args.port}: ${error instanceof Error ? error.message : String(error)}`, { level: 'warn' })
+    })
+  }
+  let refusedOnGpu: LlamaProjection | undefined
+  const projected = (seat: EngineSeat): LlamaProjection | undefined => {
+    const said = verdicts.said(point, line, seat)
+    if (said !== undefined && llamaProjectionRefuses(said)) refusedOnGpu = said
+    return said
+  }
+  const gpuWithRoom = gpu !== undefined && onCard(gpu.backend) ? { ...gpu, usableBytes: Math.min(gpu.usableBytes, cardRoomBytes(gpu)) } : gpu
+  const admit = (): ReturnType<typeof admission> => admission({ ...point, ...(drafter !== undefined ? { draft: drafter } : {}), ...(args.kv !== undefined ? { kvCache: [args.kv] } : {}) }, args.window, args.promptCacheGib, io.ramBytes ?? totalmem(), gpuWithRoom, Number.isInteger(build) ? build : undefined, projected)
+  const keys = args.apiKeyFile !== undefined ? readKeyFile(args.apiKeyFile) : undefined
+  const listening: Server = createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', `http://${args.host}:${args.port}`)
     const path = url.pathname
     response.setHeader('server', `Mercury-engine/${ENGINE_VERSION}`)
@@ -360,8 +462,8 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
         model: name,
         memory: { active: lastRss.bytes ?? 0 },
         version: ENGINE_VERSION,
-        backend: 'cpu',
-        ...(chip !== undefined ? { device: chip } : {}),
+        backend: fit.backend,
+        ...(device !== undefined ? { device } : {}),
         served_by: ENGINE_SERVED_BY,
         engine: { name: 'llama.cpp', words: llamaCppWords(llama), ...llama, binary: llamaBinary },
       })
@@ -447,18 +549,42 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
   })
 
   await new Promise<void>((resolve, reject) => {
-    front.once('error', (error: NodeJS.ErrnoException) => reject(new ServeRefusal(`${ENGINE_SPEAKER}: cannot listen on ${args.host}:${args.port} (${error.code === 'EADDRINUSE' ? 'AddressInUse' : (error.code ?? 'BindFailed')})`)))
-    front.listen(args.port, '127.0.0.1', () => resolve())
+    listening.once('error', (error: NodeJS.ErrnoException) => reject(cannotListen(error)))
+    listening.listen(args.port, '127.0.0.1', () => resolve())
   })
-
+  holdsPort = true
   await reapStaleChild(args.port, platform, say)
-  const launch = io.spawnImpl ?? spawn
-  child = launch(llamaBinary, llamaServerArgs(model, name, args.window, innerPort, args.promptCacheGib), { env: childEnv(env), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
-  if (child.pid !== undefined) {
-    void rememberChild(args.port, child.pid).catch(error => {
-      logForDebugging(`${ENGINE_SPEAKER}: could not record llama-server pid on port ${args.port}: ${error instanceof Error ? error.message : String(error)}`, { level: 'warn' })
-    })
+  const seated = async (): Promise<ReturnType<typeof admit>> => {
+    let seat = admit()
+    while (seat.line === undefined && seat.backend !== 'cpu' && projected(seat) === undefined) {
+      const projection = await askLlamaProjection(llamaBinary, verdicts.argsOf(point, line, seat), { env: childEnv(env), signal: asking.signal, onChild: remember })
+      rmSync(engineChildPidFile(args.port), { force: true })
+      if (projection === undefined) break
+      verdicts.keep(point, line, seat, projection)
+      if (projected(seat) === undefined) break
+      seat = admit()
+    }
+    if (seat.line !== undefined) throw refusal(seat.line)
+    if (refusedOnGpu !== undefined && seat.backend === 'cpu') say(`[${ENGINE_SPEAKER}] ${projectedWords(args.window, llamaProjectionNeeds(refusedOnGpu))}: serving on the CPU`)
+    if (drafter !== undefined && seat.draft === undefined) throw refusal(`--drafter drafts on a GPU with llama.cpp b${drafter.sinceBuild} or newer; this start is ${llamaCppWords(resolved)} on ${seat.backend === 'cpu' ? 'the CPU' : ENGINE_BACKEND_WORDS[seat.backend]}`)
+    return seat
   }
+  const fit = await seated().catch(error => {
+    listening.close()
+    holdsPort = false
+    throw error
+  })
+  const llama: LlamaServerVersion = { ...(resolved.version !== undefined ? { version: resolved.version } : {}), ...(resolved.build !== undefined ? { build: resolved.build } : {}), ...(resolved.commit !== undefined ? { commit: resolved.commit } : {}) }
+  const device = fit.backend === 'cpu' ? cpuModelWords() : gpu?.name
+  const innerPort = await freePort()
+  const begun = Date.now()
+  let lastRss: { at: number; bytes: number | undefined } = { at: 0, bytes: undefined }
+  let lastChildLine = ''
+  let served = args.window
+
+  const launch = io.spawnImpl ?? spawn
+  child = launch(llamaBinary, verdicts.argsOf(point, line, fit, innerPort), { env: childEnv(env), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+  if (child.pid !== undefined) remember(child.pid)
   const take = (chunk: Buffer | string): void => {
     for (const line of String(chunk).split(/\r?\n/)) {
       const trimmed = line.trim()
@@ -469,41 +595,6 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
   }
   child.stdout?.on('data', take)
   child.stderr?.on('data', take)
-  const drainSeconds = args.drainSeconds
-  let stopping = false
-  const stop = (signal: string): void => {
-    if (stopping) return
-    stopping = true
-    state = 'draining'
-    say(`shutting down (${signal}): draining: new requests get 503; ${inFlight} request(s) in progress may finish within ${drainSeconds.toFixed(1)} s`)
-    const deadline = Date.now() + drainSeconds * 1000
-    const finish = (): void => {
-      front.close()
-      const running = child
-      if (running === undefined || running.exitCode !== null || running.signalCode !== null) {
-        say('shutting down: drained')
-        process.exit(exitCode ?? 0)
-      }
-      running.kill()
-      const hard = startTimeout(() => running.kill('SIGKILL'), 3_000)
-      running.once('exit', () => {
-        stopTimeout(hard)
-        say('shutting down: drained')
-        process.exit(exitCode ?? 0)
-      })
-    }
-    const tick = (): void => {
-      if (inFlight === 0 || Date.now() >= deadline) finish()
-      else startTimeout(tick, 100)
-    }
-    tick()
-  }
-  process.on('SIGTERM', () => stop('SIGTERM'))
-  process.on('SIGINT', () => stop('SIGINT'))
-  process.on('exit', () => {
-    if (child !== undefined && child.exitCode === null && child.signalCode === null) child.kill()
-    rmSync(engineChildPidFile(args.port), { force: true })
-  })
   process.on('uncaughtException', error => {
     say(`${ENGINE_SPEAKER}: ${error instanceof Error ? error.stack ?? error.message : String(error)}`)
     process.exit(1)
@@ -512,14 +603,14 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
     if (stopping) return
     exitCode = code ?? 1
     say(`${ENGINE_SPEAKER}: llama.cpp exited${signal !== null ? ` on ${signal}` : ` ${code ?? ''}`}${lastChildLine !== '' ? ` · ${lastChildLine}` : ''}`)
-    front.close()
+    listening.close()
     process.exit(exitCode)
   })
   child.once('error', error => {
     if (stopping) return
     exitCode = 1
     say(`${ENGINE_SPEAKER}: llama.cpp could not start: ${error.message}`)
-    front.close()
+    listening.close()
     process.exit(1)
   })
   const poll = io.readyPollMs ?? 250
@@ -536,6 +627,6 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
   if (exited !== null) return exited
   served = (await innerContext(innerPort)) ?? args.window
   state = 'ready'
-  say(`serving ${name} at http://${args.host}:${args.port}/v1 (Mercury's engine: ${llamaCppWords(llama)} on the CPU; context: ${served}; prompt cache: ${args.promptCacheGib} GiB; loaded in ${((Date.now() - begun) / 1000).toFixed(1)}s)`)
+  say(`serving ${name} at http://${args.host}:${args.port}/v1 (Mercury's engine: ${llamaCppWords(llama)} on ${fit.backend === 'cpu' ? 'the CPU' : ENGINE_BACKEND_WORDS[fit.backend]}; context: ${served}; prompt cache: ${args.promptCacheGib} GiB; loaded in ${((Date.now() - begun) / 1000).toFixed(1)}s)`)
   return new Promise<number>(() => undefined)
 }

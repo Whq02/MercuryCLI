@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { appendFileSync } from 'node:fs'
+import { appendFileSync, existsSync, rmSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 
 type PlayedRelease = { build: string; commit: string }
@@ -8,6 +8,7 @@ const shortCommit = (release: PlayedRelease): string => release.commit.slice(0, 
 export const fakeLlamaEnv = (release: PlayedRelease): Record<string, string> => ({ FAKE_LLAMA_BUILD: buildNumber(release), FAKE_LLAMA_COMMIT: shortCommit(release) })
 export const fakeLlamaVersionLine = (release: PlayedRelease): string => `version: 1.1.1-dev (build ${buildNumber(release)}, commit ${shortCommit(release)})`
 export const FAKE_LLAMA_REPLY = 'hello from llama.cpp'
+export const FAKE_LLAMA_CPU_DEVICES = 'BLAS: Accelerate (0 MiB, 0 MiB free)'
 export const FAKE_LLAMA_TIMINGS = { cache_n: 12, prompt_n: 40, prompt_ms: 210.5, prompt_per_token_ms: 5.26, prompt_per_second: 190.02, predicted_n: 4, predicted_ms: 48.2, predicted_per_token_ms: 12.05, predicted_per_second: 82.99 }
 
 const args = process.argv.slice(2)
@@ -61,6 +62,7 @@ async function serve(): Promise<void> {
   const buildInfo = `b${buildNumber(release)}-${shortCommit(release)}`
   const ready = Date.now() + loadMs
   const usage = { completion_tokens: 4, prompt_tokens: 40, total_tokens: 44, prompt_tokens_details: { cached_tokens: 12 } }
+  let broken = false
   const server = createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', `http://${host}:${port}`)
     if (request.method === 'GET' && url.pathname === '/health') {
@@ -71,6 +73,12 @@ async function serve(): Promise<void> {
     if (request.method === 'POST' && url.pathname === '/v1/chat/completions') {
       const body = await readBody(request)
       note(`request ${body}`)
+      if (env.FAKE_LLAMA_BREAK !== undefined && existsSync(env.FAKE_LLAMA_BREAK)) {
+        rmSync(env.FAKE_LLAMA_BREAK)
+        broken = true
+        process.stderr.write('error: Insufficient Memory (00000008:kIOGPUCommandBufferCallbackErrorOutOfMemory)\n')
+      }
+      if (broken) return json(response, 500, { error: { code: 500, message: 'Compute error.', type: 'server_error' } })
       let parsed: { stream?: boolean } = {}
       try {
         parsed = JSON.parse(body) as { stream?: boolean }
@@ -138,6 +146,54 @@ async function serve(): Promise<void> {
 if (!import.meta.main) {
 } else if (args[0] === '--version') {
   process.stderr.write(`${fakeLlamaVersionLine(played())}\nbuilt with fake for the proofs\n`)
+} else if (args[0] === '--help') {
+  const without = (env.FAKE_LLAMA_HELP_WITHOUT ?? '').split(',')
+  process.stdout.write(
+    [
+      '-m,    --model FNAME                    model path to load',
+      '-a,    --alias STRING                   set model name aliases',
+      '--host HOST                             ip address to listen',
+      '--port PORT                             port to listen (default: 8080)',
+      '-c,    --ctx-size N                     size of the prompt context',
+      '-np,   --parallel N                     number of server slots',
+      '--jinja, --no-jinja                     whether to use jinja template engine for chat',
+      "-fa,   --flash-attn [on|off|auto]       set Flash Attention use ('on', 'off', or 'auto', default: 'auto')",
+      '-ctk,  --cache-type-k TYPE              KV cache data type for K',
+      '-ctv,  --cache-type-v TYPE              KV cache data type for V',
+      "-dev,  --device <dev1,dev2,..>          comma-separated list of devices to use for offloading (none = don't",
+      '                                        offload)',
+      '-ngl,  --gpu-layers, --n-gpu-layers N   max. number of layers to store in VRAM, either an exact number,',
+      "                                        'auto', or 'all' (default: auto)",
+      '-cram, --cache-ram N                    set the maximum cache size in MiB',
+      '--ui, --no-ui, --webui, --no-webui      whether to enable the Web UI',
+    ]
+      .filter(line => !without.some(flag => flag !== '' && line.includes(flag)))
+      .map(line => (without.includes('all') ? line.replace("or 'all' ", '') : line))
+      .join('\n') + '\n',
+  )
+} else if (args[0] === '--list-devices') {
+  process.stdout.write(`Available devices:\n${(env.FAKE_LLAMA_DEVICES ?? FAKE_LLAMA_CPU_DEVICES).split('|').map(device => `  ${device}`).join('\n')}\n`)
+} else if (args.includes('-lv')) {
+  for (const stream of [process.stdout, process.stderr]) stream.on('error', () => undefined)
+  note(`asked ${JSON.stringify(args)}`)
+  note(`ask pid ${process.pid}`)
+  await new Promise(resolve => setTimeout(resolve, Number(env.FAKE_LLAMA_FIT_MS ?? 0)))
+  const device = /^(\S+?): (.*) \((\d+) MiB, (\d+) MiB free\)/.exec((env.FAKE_LLAMA_DEVICES ?? '').split('|')[0] ?? '')
+  const projected = Number(Object.fromEntries((env.FAKE_LLAMA_PROJECTED ?? '').split(',').map(row => row.split(':')))[flagValue('--cache-type-k') ?? ''])
+  if (device === null || !Number.isFinite(projected)) process.stderr.write('0.00.853.155 I load_tensors: loading model tensors, this can take a while... (load_mode = mmap)\n')
+  else {
+    const [, tag, name, total, free] = device
+    const spare = Number(free) - projected
+    process.stderr.write(
+      [
+        '0.00.250.000 I common_memory_breakdown_print: | memory breakdown [MiB] | total   free    self   model   context   compute    unaccounted |',
+        `0.00.250.000 I common_memory_breakdown_print: |   - ${tag} (${name}) | ${total} = ${free} + (${projected} = ${projected} + 0 + 0) + ${-projected} |`,
+        `0.00.380.000 I common_params_fit_impl: projected to use ${projected} MiB of device memory vs. ${free} MiB of free device memory`,
+        spare >= 1024 ? `0.00.380.000 I common_params_fit_impl: will leave ${spare} >= 1024 MiB of free device memory, no changes needed` : `0.00.380.000 I common_params_fit_impl: cannot meet free memory target of 1024 MiB, need to reduce device memory by ${1024 - spare} MiB`,
+      ].join('\n') + '\n',
+    )
+  }
+  setInterval(() => undefined, 60_000)
 } else if (args.includes('--model')) {
   if (env.FAKE_LLAMA_DIE === '1') {
     await new Promise(resolve => setTimeout(resolve, Number(env.FAKE_LLAMA_DIE_AFTER_MS ?? 0)))
@@ -146,6 +202,6 @@ if (!import.meta.main) {
   }
   await serve()
 } else {
-  process.stderr.write('usage: llama-server --version | --model FILE [flags]\n')
+  process.stderr.write('usage: llama-server --version | --help | --list-devices | --model FILE [flags]\n')
   process.exit(2)
 }

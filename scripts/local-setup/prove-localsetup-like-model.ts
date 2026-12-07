@@ -5,9 +5,9 @@ import { KEY, mountOffscreen, settle, waitFor, type Mounted } from '../lib/setti
 import stringWidth from 'string-width'
 import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { ggufBytes, plainModelHeader, qwen4DraftHead, qwen4Header } from './fixtures/ggufFixture.mjs'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
@@ -23,7 +23,6 @@ const MiB = 1024 ** 2
 const GiB = 1024 ** 3
 const METAL = 38_338 * MiB
 const MACHINE = 48 * GiB
-const RECEIPT = { weights: 22_724 * MiB, caches: 7_200 * MiB, recurrent: 63 * MiB, compute: 4_479 * MiB }
 const MEASURED_WAKE_MS = 16_000
 const standIn = join(import.meta.dir, 'fixtures/gguf-server.mjs')
 const results: { label: string; ok: boolean; detail: string }[] = []
@@ -84,8 +83,16 @@ const hubGoneRepo = 'fixture/None-GGUF'
 const hubDeadName = 'Offline-GGUF'
 const hubNoneName = 'Nothing-GGUF'
 const twinFiles: [string, Buffer][] = [['Twin-Q4_K_M.gguf', ggufBytes(smallHeader)], ['Twin-Q8_0.gguf', ggufBytes(smallHeader)]]
-const hubRepos: Record<string, [string, Buffer][]> = { [hubRepo]: diskFiles, [draftRepo]: [...qwenFiles, draftHeadFile], [twinRepo]: twinFiles }
+const manyRepo = 'fixture/Many-GGUF'
+const manyQuants = ['Q8_0', 'Q6_K', 'Q5_K_M', 'Q5_K_S', 'Q5_0', 'Q4_K_M', 'Q4_K_S', 'Q4_0', 'Q3_K_L', 'Q3_K_M', 'Q3_K_S', 'Q2_K']
+const manyUnread = 'Q5_0'
+const manyFiles: [string, Buffer][] = manyQuants.map(quant => [`Many-${quant}.gguf`, ggufBytes(smallHeader)])
+const manyReads = { now: 0, most: 0 }
+const MANY_HEADER_MS = 120
+const hubRepos: Record<string, [string, Buffer][]> = { [hubRepo]: diskFiles, [draftRepo]: [...qwenFiles, draftHeadFile], [twinRepo]: twinFiles, [manyRepo]: manyFiles }
 const hubRevision = 'c'.repeat(40)
+const hubSaid = JSON.parse(readFileSync(join(import.meta.dir, 'fixtures', 'hub-search-2026-12-06.json'), 'utf8')) as Record<string, { id: string; downloads: number; pipeline_tag?: string }[]>
+const hubSaidName = 'Qwen3.5-2B'
 const hubHits: string[] = []
 const hubHold: { on: boolean; release?: () => void } = { on: false }
 const weightsAsked = (): string[] => hubHits.filter(hit => hit.includes('/resolve/'))
@@ -95,11 +102,26 @@ const hub = createServer((req, res) => {
   const json = (data: unknown): void => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(data)) }
   if (url.pathname === '/api/models' && url.searchParams.get('search') === twinName) return json([twinRepo, twinOther].map((id, at) => ({ id, downloads: 100 - at, pipeline_tag: 'text-generation', tags: ['gguf'], siblings: twinFiles.map(([path]) => ({ rfilename: path })) })))
   if (url.pathname === '/api/models' && url.searchParams.get('search') === hubNoneName) return json([])
+  if (url.pathname === '/api/models' && url.searchParams.get('search') === hubSaidName && url.searchParams.get('pipeline_tag') === 'text-generation') return json(hubSaid['pipeline_tag=text-generation'])
+  if (url.pathname === '/api/models' && url.searchParams.get('pipeline_tag') === null && url.searchParams.get('filter') === 'gguf') {
+    const said = url.searchParams.get('search') === hubSaidName ? hubSaid['filter=gguf'] : url.searchParams.get('search') === 'whisper' ? hubSaid['whisper filter=gguf'] : undefined
+    if (said !== undefined) return json(said)
+  }
   for (const [repo, files] of Object.entries(hubRepos)) {
     if (url.pathname === '/api/models/' + repo && repo === twinRepo && hubHold.on) { hubHold.release = () => json({ sha: hubRevision }); return }
     if (url.pathname === '/api/models/' + repo) return json({ sha: hubRevision })
     if (url.pathname === '/api/models/' + repo + '/tree/' + hubRevision) return json(files.map(([path, data]) => ({ type: 'file', path, size: data.length, lfs: { size: data.length, oid: createHash('sha256').update(data).digest('hex') } })))
     const file = files.find(([path]) => url.pathname === '/' + repo + '/resolve/' + hubRevision + '/' + path)
+    if (file && repo === manyRepo) {
+      manyReads.now += 1
+      manyReads.most = Math.max(manyReads.most, manyReads.now)
+      setTimeout(() => {
+        manyReads.now -= 1
+        res.writeHead(file[0].includes(manyUnread) ? 500 : 206)
+        res.end(file[1])
+      }, MANY_HEADER_MS)
+      return
+    }
     if (file) { res.writeHead(206); res.end(file[1]); return }
   }
   res.writeHead(404).end()
@@ -187,10 +209,14 @@ async function bankRecipe(): Promise<unknown> {
 try {
   const qwenRecipe = await bankRecipe().catch(error => { console.log(`  planting the Bank failed: ${error instanceof Error ? error.message : String(error)}`); return undefined })
   const { gibWords } = await import('../../src/models/local-server/localServerMemory.ts')
-  const qwenModel = async (): Promise<Record<string, any>> => {
+  const sizedModel = async (recipe: unknown): Promise<Record<string, any>> => {
     const { bankGgufModel } = await import('../../src/models/local-setup/ggufModels.ts')
-    return (bankGgufModel as (...args: unknown[]) => Promise<Record<string, any>>)(qwenRecipe, bank, MACHINE, 'darwin', { machine: { limitBytes: METAL, source: "Metal's working set" } })
+    const { sizeGgufModel } = await import('../../src/models/local-setup/ggufSizing.ts')
+    const { llamaEngineCandidates } = await import('../../src/models/local-setup/llamaEngine.ts')
+    const io = seam(await free())
+    return sizeGgufModel(await bankGgufModel(recipe as never, bank, MACHINE, 'darwin'), bank, (await llamaEngineCandidates(io as never))[0]!, METAL, io as never)
   }
+  const qwenModel = (): Promise<Record<string, any>> => sizedModel(qwenRecipe)
 
 
   const React = await import('react')
@@ -238,7 +264,7 @@ try {
         const screen = m.screen()
         expect(screen.includes('THIS MAC · 48.0 GiB · 37.4 GiB for models'), 'the machine line is not drawn')
         const qwen = m.lines().find(line => line.includes('Qwen4-35B-A3B · UD'))
-        expect(qwen?.includes('fits · 1M ctx with a 4-bit cache') === true, `the Qwen 4 row reads "${qwen?.trim()}"`)
+        expect(qwen?.includes('↵ works out what fits') === true, `before it is picked the Qwen 4 row reads "${qwen?.trim()}"`)
         expect(m.lines().length <= rows && m.lines().every(line => stringWidth(line) <= columns) && !screen.includes('RENDER ERROR'), `${m.lines().length} lines, widest ${Math.max(...m.lines().map(line => stringWidth(line)))}`)
         const seen = GROUPS.map(group => screen.indexOf(group + ' ·'))
         const drawn = seen.filter(index => index >= 0)
@@ -303,14 +329,18 @@ try {
     } finally { await closeScreen(m) }
   })
 
-  await point('5 · the fit: a 1,048,576-token GGUF on a 48 GB Mac fits at its trained window with the 4-bit cache, offers 524,288 at 8-bit and 262,144 at full precision, and its parts agree with the receipts', 'ggufDerivedFit and qwen4expCompute in src/models/local-setup/ggufFit.ts, ggufModelRow in src/models/local-setup/ggufModels.ts', async () => {
-    const { bankGgufModel } = await import('../../src/models/local-setup/ggufModels.ts')
-    const model = await (bankGgufModel as (...args: unknown[]) => Promise<Record<string, any>>)(qwenRecipe, bank, MACHINE, 'darwin', { machine: { limitBytes: METAL, source: "Metal's working set" } })
+  await point('5 · the fit: a 1,048,576-token GGUF on a 48 GB Mac fits at its trained window with the 4-bit cache, offers 524,288 at 8-bit and 262,144 at full precision, each line needs what llama-server projects for it, and once sized its row on the list says so', 'ggufProjectedFit and ggufOptionOf in src/models/local-setup/ggufFit.ts, sizeGgufModel in src/models/local-setup/ggufSizing.ts, ggufRow in src/models/local-setup/setupList.ts', async () => {
+    const model = await qwenModel()
     expect(String(model.words).includes('fits · 1M ctx with a 4-bit cache'), `the row reads "${model.words}"`)
     const options = (model.derived?.options ?? []).map((option: { window: number; cache: string }) => `${option.window}:${option.cache}`)
     expect(options.join(' ') === '1048576:q4_0 524288:q8_0 262144:f16', `the window choices are ${options.join(' ') || 'none'}`)
-    const parts = model.derived.chosen.parts
-    for (const [name, receipt] of Object.entries(RECEIPT)) expect(Math.abs(parts[name] - receipt) <= receipt * 0.01, `${name} is ${(parts[name] / MiB).toFixed(0)} MiB, the receipt ${(receipt / MiB).toFixed(0)} MiB`)
+    const chosen = model.derived.chosen
+    expect(chosen.needBytes === (34_472 + 2_129) * MiB && chosen.takesBytes === (34_472 + 1_105) * MiB && chosen.limitBytes === 38_338 * MiB, `the trained window needs ${chosen.needBytes / MiB} MiB and takes ${chosen.takesBytes / MiB} of ${chosen.limitBytes / MiB}; llama-server projects 34,472 MiB, keeps 2,129 free (1,024 and the projector's 1,105) and counts 38,338`)
+    const m = await screenAt(120, 40)
+    try {
+      const qwen = m.lines().find(line => line.includes('Qwen4-35B-A3B · UD'))
+      expect(qwen?.includes('fits · 1M ctx with a 4-bit cache') === true && qwen.includes('1M ctx'), `once sized the Qwen 4 row reads "${qwen?.trim()}"`)
+    } finally { await closeScreen(m) }
   })
 
   let port = await free()
@@ -346,15 +376,15 @@ try {
   })
   await stopServers()
 
-  await point('8 · the fit\'s reach is the architecture alone: Qwen 4 gets its derived windows with no build asked, and a file of another architecture keeps today\'s fit, its row naming the reach with no build in it', 'GGUF_DERIVED_ARCHITECTURES and GGUF_FIT_REACH_WORDS in src/models/local-setup/ggufFit.ts, ggufReaches in src/models/local-setup/ggufModels.ts', async () => {
-    const { bankGgufModel } = await import('../../src/models/local-setup/ggufModels.ts')
+  await point('8 · the fit reaches every architecture: a file that is not Qwen 4 is sized by llama-server too and keeps the line it had first, and Qwen 4 keeps its largest window first', 'sizeGgufModel in src/models/local-setup/ggufSizing.ts, ggufChoices and ggufLargestFirst in src/models/local-setup/ggufModels.ts', async () => {
+    const { ggufChoices } = await import('../../src/models/local-setup/ggufModels.ts')
     const { bankedHostRecipes } = await import('../../src/models/hosting/bank.ts')
-    const small = bankedHostRecipes(bank).find(recipe => recipe.id === 'planted-small')!
-    const other = await (bankGgufModel as (...args: unknown[]) => Promise<Record<string, any>>)(small, bank, MACHINE, 'darwin', { machine: { limitBytes: METAL, source: "Metal's working set" } })
-    expect(other.derived === undefined && String(other.words).endsWith(' · larger windows are worked out for qwen4exp only'), `the other architecture's row reads "${other.words}"`)
+    const other = await sizedModel(bankedHostRecipes(bank).find(recipe => recipe.id === 'planted-small')!)
+    const kinds = ggufChoices(other as never).map(choice => choice.kind)
+    expect(other.derived !== undefined && kinds[0] === 'today' && String(other.words).endsWith(' · fits · 128k ctx at full precision'), `the other architecture's row reads "${other.words}" and its choices are ${kinds.join(', ')}`)
     const qwen = await qwenModel()
     const options = (qwen.derived?.options ?? []).map((option: { window: number; cache: string }) => `${option.window}:${option.cache}`).join(' ')
-    expect(options === '1048576:q4_0 524288:q8_0 262144:f16' && qwen.derived.chosen.window === 1_048_576 && qwen.derived.chosen.cache === 'q4_0', `with no build asked, Qwen 4's windows are ${options || 'none'}`)
+    expect(options === '1048576:q4_0 524288:q8_0 262144:f16' && ggufChoices(qwen as never)[0]!.kind === 'derived' && qwen.derived.chosen.window === 1_048_576 && qwen.derived.chosen.cache === 'q4_0', `Qwen 4's windows are ${options || 'none'}`)
   })
 
   await point('9 · the engine: the first llama.cpp that loads the file is chosen, not the first found', 'llamaEngineFor in src/models/local-setup/llamaEngine.ts and the engine line of runGgufChecklist (src/models/local-setup/ggufRoad.ts)', async () => {
@@ -369,19 +399,19 @@ try {
   })
   await stopServers()
 
-  await point('10 · no llama.cpp here loads the file: the engine line offers the pinned release with its size, refuses an archive whose sha256 differs and installs nothing, then fetches the right one into Mercury\'s folder and goes on', 'fetchLlamaRelease and llamaFetchWords in src/models/local-setup/llamaEngine.ts, the engine line of runGgufChecklist', async () => {
+  await point('10 · no llama.cpp here loads the file: the engine line offers the pinned release with its size, refuses an archive whose sha256 differs and installs nothing, then fetches the right one into Mercury\'s folder and goes on', 'fetchLlamaRelease in src/models/local-engine/server/llama.ts, fetchLlamaEngine and llamaFetchWords in src/models/local-setup/llamaEngine.ts, the engine line of runGgufChecklist', async () => {
     rmSync(capture, { force: true })
     port = await free()
-    const stage = join(proofHome, 'release/llama-b12977')
-    engineScript(join(stage, 'llama-server'), '12977')
-    const archive = join(proofHome, 'release/llama-b12977-bin-macos-arm64.tar.gz')
-    const packed = spawnSync('tar', ['-czf', archive, '-C', join(proofHome, 'release'), 'llama-b12977'])
+    const stage = join(proofHome, 'release/llama-b13024')
+    engineScript(join(stage, 'llama-server'), '13024')
+    const archive = join(proofHome, 'release/llama-b13024-bin-macos-arm64.tar.gz')
+    const packed = spawnSync('tar', ['-czf', archive, '-C', join(proofHome, 'release'), 'llama-b13024'])
     expect(packed.status === 0, `tar could not pack the stand-in release: ${packed.stderr}`)
     const bytes = readFileSync(archive)
     let served = bytes
     const release = createServer((_req, res) => { res.writeHead(200); res.end(served) })
     await new Promise<void>(resolve => release.listen(0, '127.0.0.1', resolve))
-    const asset = { name: 'llama-b12977-bin-macos-arm64.tar.gz', url: 'http://127.0.0.1:' + (release.address() as { port: number }).port + '/llama-b12977-bin-macos-arm64.tar.gz', bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }
+    const asset = { name: 'llama-b13024-bin-macos-arm64.tar.gz', url: 'http://127.0.0.1:' + (release.address() as { port: number }).port + '/llama-b13024-bin-macos-arm64.tar.gz', bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }
     const old = engineScript(join(tools, 'brew/llama-server'), '12774')
     const runtime = join(proofHome, '.local/share/mercury-host/runtime/llama.cpp/build/bin/llama-server')
     try {
@@ -392,19 +422,208 @@ try {
         fetches++
         if (fetches === 2) served = bytes
         return fetches <= 2 ? { value: 'fetch' } : 'stop'
-      }, seam(port, { serverCommand: undefined, serverArgs: undefined, which: async () => old, asset }))
+      }, seam(port, { serverCommand: undefined, serverArgs: undefined, which: async () => old, release: { asset } }))
       const first = run.asks.find(ask => ask.line === 'engine')
-      expect(first?.choices[0]?.words.includes('b12977') === true && first.choices[0]!.note?.includes('llama-b12977-bin-macos-arm64.tar.gz') === true && first.choices[0]!.note.includes('sha256'), `the engine line offers "${first?.choices[0]?.words}" with the note "${first?.choices[0]?.note}"`)
+      expect(first?.choices[0]?.words.includes('b13024') === true && first.choices[0]!.note?.includes('llama-b13024-bin-macos-arm64.tar.gz') === true && first.choices[0]!.note.includes('sha256'), `the engine line offers "${first?.choices[0]?.words}" with the note "${first?.choices[0]?.note}"`)
       expect(first.words.includes('b12969 or newer'), `the engine line says "${first.words}"`)
       const refused = run.asks[1]
       expect(refused?.words.includes('does not match its published sha256') === true && refused.words.includes('nothing was installed'), `after a bad archive the engine line says "${refused?.words}"`)
       expect(existsSync(runtime), `the fetched llama-server is not in ${runtime}`)
-      expect(run.lines.engine?.words?.includes('b12977') === true && run.done?.reason === 'finished', `the engine line reads "${run.lines.engine?.words}" and the checklist ended ${run.done?.reason}: ${run.done?.words}`)
+      expect(run.lines.engine?.words?.includes('b13024') === true && run.done?.reason === 'finished', `the engine line reads "${run.lines.engine?.words}" and the checklist ended ${run.done?.reason}: ${run.done?.words}`)
     } finally {
       rmSync(old, { force: true })
       rmSync(join(proofHome, '.local'), { recursive: true, force: true })
       await new Promise<void>(resolve => release.close(() => resolve()))
     }
+  })
+  await stopServers()
+
+  await point('51 · a fetched llama-server the loader refuses: the engine line gives the loader\'s own line, the library\'s name whole, as the engine\'s install does, and the next look finds that binary in Mercury\'s folder and says the same of it, never "no llama.cpp on this machine"', 'fetchLlamaEngine and readLlamaEngine in src/models/local-setup/llamaEngine.ts say what llamaServerStartsOutcome (src/models/local-engine/server/llama.ts) says, and llamaEngineFor refuses such a binary in its words', async () => {
+    port = await free()
+    const LOADER = 'llama-server: error while loading shared libraries: libgomp.so.1: cannot open shared object file: No such file or directory'
+    const stage = join(proofHome, 'unstartable/llama-b12977')
+    mkdirSync(stage, { recursive: true })
+    writeFileSync(join(stage, 'llama-server'), `#!/bin/sh\necho "${LOADER}" >&2\nexit 127\n`)
+    chmodSync(join(stage, 'llama-server'), 0o755)
+    utimesSync(join(stage, 'llama-server'), new Date('2026-01-02T03:04:05Z'), new Date('2026-01-02T03:04:05Z'))
+    const archive = join(proofHome, 'unstartable/llama-b12977-bin-ubuntu-arm64.tar.gz')
+    const packed = spawnSync('tar', ['-czf', archive, '-C', join(proofHome, 'unstartable'), 'llama-b12977'])
+    expect(packed.status === 0, `tar could not pack the stand-in release: ${packed.stderr}`)
+    const bytes = readFileSync(archive)
+    const release = createServer((_req, res) => { res.writeHead(200); res.end(bytes) })
+    await new Promise<void>(resolve => release.listen(0, '127.0.0.1', resolve))
+    const asset = { name: 'llama-b12977-bin-ubuntu-arm64.tar.gz', url: 'http://127.0.0.1:' + (release.address() as { port: number }).port + '/llama-b12977-bin-ubuntu-arm64.tar.gz', bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }
+    const runtime = join(proofHome, '.local/share/mercury-host/runtime/llama.cpp/build/bin/llama-server')
+    try {
+      let asked = 0
+      const run = await drive({ kind: 'bank', recipe: qwenRecipe }, ask => {
+        if (ask.line !== 'engine') return keep(ask)
+        asked++
+        return asked === 1 ? { value: 'fetch' } : asked === 2 ? { value: 'look' } : 'stop'
+      }, seam(port, { serverCommand: undefined, serverArgs: undefined, which: async () => undefined, release: { asset } }))
+      const [, afterFetch, afterLook] = run.asks.filter(ask => ask.line === 'engine')
+      const says = `llama-server does not start on this machine (${LOADER})`
+      expect(afterFetch?.words.includes(says) === true && !afterFetch.words.includes('name a llama-server instead'), `after the fetch the engine line says "${afterFetch?.words}"; the checklist ended ${run.done?.reason}: ${run.done?.words}`)
+      expect(afterLook?.words.includes(says) === true && afterLook.words.includes(runtime) && !afterLook.words.includes('no llama.cpp on this machine'), `after looking again the engine line says "${afterLook?.words}"`)
+    } finally {
+      rmSync(join(proofHome, '.local'), { recursive: true, force: true })
+      await new Promise<void>(resolve => release.close(() => resolve()))
+    }
+  })
+  await stopServers()
+
+  await point('52 · a llama-server that states no release number is named and judged as Mercury\'s engine names and judges it: by its commit with "(build not stated)", never "b2"; the floor commit and a clone at the pin are taken as those builds, and the machine\'s line says the same', 'llamaEngineWords and llamaEngineFor in src/models/local-setup/llamaEngine.ts go through llamaCppWords and llamaStanding (src/models/local-engine/server/identity.ts); the machine line in readSetupMachine (src/models/local-setup/setupList.ts)', async () => {
+    const { llamaEngineWords, llamaEngineFor } = await import('../../src/models/local-setup/llamaEngine.ts')
+    const { llamaCppWords, LLAMACPP_RELEASE } = await import('../../src/models/local-engine/server/identity.ts')
+    const { readSetupMachine } = await import('../../src/models/local-setup/setupList.ts')
+    const said = [{ build: 2, commit: 'c37bd65' }, { build: 1, commit: '184f653' }, { build: 0 }, { build: 12977, commit: '1579b0254' }]
+    const engineOf = (version: { build: number; commit?: string }): never => ({ path: '/x/llama-server', where: 'named', ...version, flags: new Set(['--sleep-idle-seconds']) }) as never
+    const words = said.map(version => llamaEngineWords(engineOf(version)))
+    const engines = said.map(version => `${llamaCppWords({ build: String(version.build), ...(version.commit !== undefined ? { commit: version.commit } : {}) })} (the llama-server you named)`)
+    expect(words.join(' | ') === engines.join(' | ') && words[0] === 'llama.cpp c37bd65 (build not stated) (the llama-server you named)', `/localsetup says ${words.join(' | ')}; /model and /health say ${engines.join(' | ')}`)
+    const { localGgufHeaders } = await import('../../src/models/local-setup/ggufModels.ts')
+    const headers = await localGgufHeaders(join(bank, 'fixture--Small-GGUF'), 'Small-Q6_K.gguf')
+    const standing = [{ build: 1, commit: '184f653' }, { build: 1, commit: LLAMACPP_RELEASE.commit.slice(0, 9) }, { build: 2, commit: 'c37bd65' }].map(version => {
+      const choice = llamaEngineFor([engineOf(version)], headers as never)
+      return choice.known !== undefined ? 'known' : choice.unchecked.length > 0 ? 'not checked' : 'refused'
+    })
+    expect(standing.join(', ') === 'known, known, not checked', `the floor commit, a clone at the pin and a build of neither are judged: ${standing.join(', ')}`)
+    const floor = join(tools, 'floor/llama-server')
+    mkdirSync(join(floor, '..'), { recursive: true })
+    writeFileSync(floor, `#!/bin/sh\nif [ "$1" = --version ]; then echo "version: 1 (184f653)" >&2; exit 0; fi\nexec "${process.execPath}" "${standIn}" --stand-in-build 1 "$@"\n`)
+    chmodSync(floor, 0o755)
+    const line = (await readSetupMachine(seam(await free(), { serverCommand: undefined, serverArgs: undefined, which: async () => floor }) as never)).line
+    rmSync(floor, { force: true })
+    expect(line.includes('llama.cpp 184f653 (PATH)') && !line.includes('llama.cpp b1 '), `the machine's line reads "${line}"`)
+  })
+
+  await point('53 · the list says "↵ fetches llama.cpp" only where ↵ offers that fetch: no llama.cpp found and a release for this machine; with a llama.cpp found that Mercury cannot check, or with no release for the machine, the row says "↵ works out what fits"', 'the state of ggufRow and the machine read in readSetupMachine (src/models/local-setup/setupList.ts)', async () => {
+    const { readSetupMachine, readSetupBank } = await import('../../src/models/local-setup/setupList.ts')
+    const { LLAMACPP_RELEASE_ASSETS } = await import('../../src/models/local-engine/server/identity.ts')
+    const unstated = join(tools, 'unstated/llama-server')
+    mkdirSync(join(unstated, '..'), { recursive: true })
+    writeFileSync(unstated, `#!/bin/sh\nif [ "$1" = --version ]; then echo "version: 2 (c37bd65)" >&2; exit 0; fi\nexec "${process.execPath}" "${standIn}" --stand-in-build 2 "$@"\n`)
+    chmodSync(unstated, 0o755)
+    const stateOf = async (over: Record<string, unknown>): Promise<string> => {
+      const io = seam(await free(), { serverCommand: undefined, serverArgs: undefined, ...over })
+      const rows = (await readSetupBank(await readSetupMachine(io as never), io as never)).rows
+      return rows.find(row => row.name.includes('Qwen4-35B-A3B'))?.state ?? 'no Qwen 4 row'
+    }
+    const asset = LLAMACPP_RELEASE_ASSETS['darwin-arm64-metal']!
+    const short = { needs: '2.38', has: '2.36', platform: 'linux', arch: 'arm64' }
+    const states = [await stateOf({ which: async () => unstated, release: { asset } }), await stateOf({ which: async () => undefined, release: { short } }), await stateOf({ which: async () => undefined, release: { asset } })]
+    rmSync(unstated, { force: true })
+    expect(states.join(' | ') === '↵ works out what fits | ↵ works out what fits | ↵ fetches llama.cpp, then works out what fits', `a llama.cpp found that cannot be checked, none found and no release, none found and a release: ${states.join(' | ')}`)
+  })
+
+  await point('54 · off the Mac, before llama-server is asked, a file is refused for its size only against the device the found llama.cpp serves on: beside an 8 GiB NVIDIA card and 64 GiB of memory a CPU build is judged by the memory and a build that lists the card by the card less a tenth; with none found no file is refused for its size; a card larger than the PC\'s memory holds what the memory would not', 'readGgufMachine (src/models/local-setup/ggufFit.ts) gives the memory off the Mac, and llamaDevice (src/models/local-setup/llamaEngine.ts) gives a found build its card from its own --list-devices, read by llamaGpuOf (src/models/local-engine/server/llama.ts); the machine line and ggufRow in src/models/local-setup/setupList.ts go through it', async () => {
+    const { readSetupMachine, readSetupBank } = await import('../../src/models/local-setup/setupList.ts')
+    const smi = join(tools, 'card/nvidia-smi')
+    mkdirSync(join(smi, '..'), { recursive: true })
+    writeFileSync(smi, '#!/bin/sh\necho "NVIDIA GeForce RTX 3070, 8192"\n')
+    chmodSync(smi, 0o755)
+    const path = process.env.PATH
+    process.env.PATH = join(smi, '..') + delimiter + path
+    try {
+      const sceneOf = async (over: Record<string, unknown>): Promise<string> => {
+        const io = seam(await free(), { machine: undefined, ...over })
+        const setup = await readSetupMachine(io as never)
+        const rows = (await readSetupBank(setup, io as never)).rows
+        const stateOf = (name: string): string => rows.find(row => row.name.includes(name))?.state ?? 'no row'
+        return `${/· ([\d.]+ GiB for models) ·/.exec(setup.line)?.[1]} | Small ${stateOf('Small')} | Big ${stateOf('Big')}`
+      }
+      const beside = { platform: 'linux', totalMemoryBytes: 64 * GiB }
+      const lists = (tag: string, mib: number): string[] => [standIn, '--capture', capture, '--stand-in-device', tag, '--stand-in-device-mib', String(mib)]
+      const asset = { name: 'llama-b12977-bin-ubuntu-x64.tar.gz', url: 'http://127.0.0.1:9/llama-b12977-bin-ubuntu-x64.tar.gz', bytes: 1, sha256: '0'.repeat(64) }
+      const unsized = '↵ works out what fits'
+      const fetched = '↵ fetches llama.cpp, then works out what fits'
+      const scenes: [string, string, string][] = [
+        ['a CPU build beside the card', await sceneOf(beside), `64.0 GiB for models | Small ${unsized} | Big ${unsized}`],
+        ['a build that lists the card', await sceneOf({ ...beside, serverArgs: lists('CUDA0', 8192) }), `7.2 GiB for models | Small ${unsized} | Big does not fit · needs 41.0 GiB of 7.2 GiB`],
+        ['no llama.cpp found', await sceneOf({ ...beside, serverCommand: undefined, serverArgs: undefined, release: { asset } }), `64.0 GiB for models | Small ${fetched} | Big ${fetched}`],
+        ['a PC with 32 GiB and a 48 GiB card', await sceneOf({ platform: 'win32', totalMemoryBytes: 32 * GiB, serverArgs: lists('CUDA0', 49152) }), `47.0 GiB for models | Small ${unsized} | Big ${unsized}`],
+      ]
+      const wrong = scenes.filter(([, read, held]) => read !== held)
+      expect(wrong.length === 0, `${wrong.length} of ${scenes.length} scenes, ${wrong.map(([scene]) => scene).join(', ')}; the first reads "${wrong[0]?.[1]}", not "${wrong[0]?.[2]}"`)
+    } finally {
+      process.env.PATH = path
+      rmSync(smi, { force: true })
+    }
+  })
+
+  await point('56 · on a card a file is not refused for its size where llama-server keeps part of it off the card: a 6 GB file that carries per_layer_token_embd, which a build that takes --override-tensor reads from the CPU, is left for llama-server to answer on a 4 GiB card, and a 6 GB file without it is refused there', 'llamaSizeLimit in src/models/local-setup/llamaEngine.ts gives no size limit where ggufLazyOnCpu (src/models/local-setup/ggufModels.ts) says the build keeps a tensor on the CPU', async () => {
+    const { readSetupMachine, readSetupBank } = await import('../../src/models/local-setup/setupList.ts')
+    const lazy = { kv: smallHeader.kv, tensors: [...smallHeader.tensors, ['per_layer_token_embd.weight', 12, 256, 262144]] }
+    const planted: [string, { kv: unknown; tensors: unknown[] }][] = [['Whole', smallHeader], ['Lazy', lazy]]
+    const folders = planted.map(([name]) => join(bank, `fixture-${name}-GGUF`))
+    try {
+      for (const [at, [name, header]] of planted.entries()) {
+        plant(folders[at]!, [[`${name}-Q8_0.gguf`, ggufBytes(header)]])
+        truncateSync(join(folders[at]!, `${name}-Q8_0.gguf`), 6e9)
+      }
+      const io = seam(await free(), { machine: undefined, platform: 'win32', totalMemoryBytes: 16 * GiB, serverArgs: [standIn, '--capture', capture, '--stand-in-device', 'CUDA0', '--stand-in-device-mib', '4096'] })
+      const rows = (await readSetupBank(await readSetupMachine(io as never), io as never)).rows
+      const states = planted.map(([name]) => `${name} ${rows.find(row => row.name.includes(name))?.state ?? 'no row'}`).join(' | ')
+      expect(states === 'Whole does not fit · needs 5.6 GiB of 3.6 GiB | Lazy ↵ works out what fits', `on a 4 GiB card the two 6 GB files read: ${states}`)
+    } finally {
+      for (const folder of folders) rmSync(folder, { recursive: true, force: true })
+    }
+  })
+
+  await point('57 · on Windows a llama-server.exe that lacks the Visual C++ runtime is told its next step in this checklist: "then look again" for one Mercury finds, "then name it again" for one just named, and never "/model again", which stays the engine\'s own door\'s', 'readLlamaEngine and nameLlamaServer in src/models/local-setup/llamaEngine.ts give llamaServerStartsOutcome (src/models/local-engine/server/llama.ts) the retry of their own door', async () => {
+    const { llamaEngineCandidates, llamaEngineFor, nameLlamaServer } = await import('../../src/models/local-setup/llamaEngine.ts')
+    const { llamaServerStartsOutcome } = await import('../../src/models/local-engine/server/llama.ts')
+    const { localGgufHeaders } = await import('../../src/models/local-setup/ggufModels.ts')
+    const DLL_NOT_FOUND = 3221225781
+    const NEEDS = 'llama-server.exe needs the Microsoft Visual C++ 2015-2022 x64 runtime (vc_redist.x64.exe from microsoft.com); install it, then '
+    const exe = join(proofHome, '.local/share/mercury-host/runtime/llama.cpp/build/bin/llama-server.exe')
+    mkdirSync(join(exe, '..'), { recursive: true })
+    writeFileSync(exe, '')
+    try {
+      const io = seam(await free(), { platform: 'win32', serverCommand: undefined, serverArgs: undefined, exec: async () => ({ rc: DLL_NOT_FOUND, stdout: '', stderr: '', lastLine: '' }) })
+      const headers = await localGgufHeaders(join(bank, 'fixture--Small-GGUF'), 'Small-Q6_K.gguf')
+      const found = llamaEngineFor(await llamaEngineCandidates(io as never), headers as never).refused.map(row => row.verdict.words).join(' | ')
+      const named = await nameLlamaServer(exe, io as never).then(() => 'it was taken', error => (error as Error).message)
+      const engines = llamaServerStartsOutcome({ code: DLL_NOT_FOUND }, 'win32')
+      expect(found === NEEDS + 'look again' && named === `${exe}: ${NEEDS}name it again` && engines === NEEDS + '/model again', `found: "${found}" · named: "${named}" · the engine's door: "${engines}"`)
+    } finally {
+      rmSync(join(proofHome, '.local'), { recursive: true, force: true })
+    }
+  })
+
+  await point('58 · with two llama.cpps whose devices differ, the machine\'s line measures and names the one ↵ takes first, the first in the search\'s order, so the line and the rows under it are about one engine: a CPU build in Mercury\'s folder before a newer card build on PATH, and the other way round', 'the engine named and measured by readSetupMachine in src/models/local-setup/setupList.ts is the first startable one of llamaEngineCandidates, the order llamaEngineFor walks', async () => {
+    const { readSetupMachine, readSetupBank } = await import('../../src/models/local-setup/setupList.ts')
+    const own = join(proofHome, '.local/share/mercury-host/runtime/llama.cpp/build/bin/llama-server')
+    const onPath = join(tools, 'newer/llama-server')
+    const card = ['--stand-in-device', 'CUDA0', '--stand-in-device-mib', '8192']
+    const sceneOf = async (ownExtra: string[], pathExtra: string[]): Promise<string> => {
+      engineScript(own, '13024', ownExtra)
+      engineScript(onPath, '13100', pathExtra)
+      const io = seam(await free(), { machine: undefined, platform: 'linux', totalMemoryBytes: 64 * GiB, serverCommand: undefined, serverArgs: undefined, which: async () => onPath })
+      const setup = await readSetupMachine(io as never)
+      const big = (await readSetupBank(setup, io as never)).rows.find(row => row.name.includes('Big'))?.state ?? 'no row'
+      return `${/· ([\d.]+ GiB for models) ·/.exec(setup.line)?.[1]} | ${/llama\.cpp [^·]*\)/.exec(setup.line)?.[0]} | Big ${big}`
+    }
+    try {
+      const cpuFirst = await sceneOf([], card)
+      const cardFirst = await sceneOf(card, [])
+      const held = ["64.0 GiB for models | llama.cpp b13024 (Mercury's own folder) | Big ↵ works out what fits", "7.2 GiB for models | llama.cpp b13024 (Mercury's own folder) | Big does not fit · needs 41.0 GiB of 7.2 GiB"]
+      expect(cpuFirst === held[0] && cardFirst === held[1], `a CPU build first: "${cpuFirst}" · a card build first: "${cardFirst}"`)
+    } finally {
+      rmSync(join(proofHome, '.local'), { recursive: true, force: true })
+      rmSync(onPath, { force: true })
+    }
+  })
+
+  await point('55 · once llama-server has answered for a line, the note and the start line are about the device that build serves on: on a card the note sets what the model takes against the card\'s share, never the memory\'s, and the start line does not hold the card\'s need against free memory', 'the note and the start line of runGgufChecklist in src/models/local-setup/ggufRoad.ts take the device llamaDevice (src/models/local-setup/llamaEngine.ts) gives the engine chosen', async () => {
+    port = await free()
+    const { bankedHostRecipes } = await import('../../src/models/hosting/bank.ts')
+    const small = bankedHostRecipes(bank).find(recipe => recipe.id === 'planted-small')
+    const run = await drive({ kind: 'bank', recipe: small }, keep, seam(port, { platform: 'linux', totalMemoryBytes: 64 * GiB, machine: undefined, availableMemory: async () => 2 * GiB, serverArgs: [standIn, '--capture', capture, '--stand-in-device', 'Vulkan0', '--stand-in-device-mib', '16384'] }))
+    const starts = run.events.filter(event => event.type === 'line' && event.line === 'start').map(event => event.words)
+    expect(run.done?.reason === 'finished', `the checklist ended ${run.done?.reason}: ${run.done?.words}`)
+    const noted = run.notes.length > 0 && run.notes.every(note => note.includes('of the 15.0 GiB for models'))
+    expect(noted && !starts.some(words => words?.includes('free now')), `beside a 16 GiB card, with 64 GiB of memory and 2 GiB of it free, the note reads "${run.notes.join(' | ')}" and the start line read "${starts.join(' | ')}"`)
   })
   await stopServers()
 
@@ -545,11 +764,11 @@ try {
     forgetGgufServer('http://192.168.1.20:11434')
     expect(!localProbeTargets({}).some(target => target.root === 'http://192.168.1.20:11434'), 'the forgotten address is still probed')
   })
-  await point('18 · a road that turns to the pinned fetch inside a proof is refused in words before anything leaves this machine, and nothing is installed', 'loopbackFetch in scripts/local-setup/fixtures/loopbackFetch.ts, the fetchImpl every local-setup proof hands the road, and fetchLlamaRelease in src/models/local-setup/llamaEngine.ts', async () => {
+  await point('18 · a road that turns to the pinned fetch inside a proof is refused in words before anything leaves this machine, and nothing is installed', 'loopbackFetch in scripts/local-setup/fixtures/loopbackFetch.ts, the fetchImpl every local-setup proof hands the road, and fetchLlamaRelease in src/models/local-engine/server/llama.ts', async () => {
     rmSync(capture, { force: true })
     port = await free()
     const { LLAMACPP_RELEASE_ASSETS } = await import('../../src/models/local-engine/server/identity.ts')
-    const pinned = LLAMACPP_RELEASE_ASSETS['darwin-arm64']!
+    const pinned = LLAMACPP_RELEASE_ASSETS['darwin-arm64-metal']!
     const asset = { ...pinned, url: 'https://llamacpp.example.invalid/' + pinned.name }
     const old = engineScript(join(tools, 'brew/llama-server'), '12774')
     const runtime = join(proofHome, '.local/share/mercury-host/runtime/llama.cpp')
@@ -560,7 +779,7 @@ try {
         if (ask.line !== 'engine') return keep(ask)
         fetches++
         return fetches === 1 ? { value: 'fetch' } : 'stop'
-      }, seam(port, { serverCommand: undefined, serverArgs: undefined, which: async () => old, asset }))
+      }, seam(port, { serverCommand: undefined, serverArgs: undefined, which: async () => old, release: { asset } }))
       const refused = run.asks[1]?.words ?? ''
       expect(refused.includes(`${LOOPBACK_REFUSAL} GET https://llamacpp.example.invalid/${pinned.name}`) && refused.includes('nothing was installed'), `after the fetch the engine line says "${refused}"`)
       expect(run.done?.reason === 'stopped' && !existsSync(runtime), `the checklist ended ${run.done?.reason}, and ${existsSync(runtime) ? runtime + ' was made' : 'nothing was installed'}`)
@@ -581,8 +800,8 @@ try {
     }
   })
 
-  for (const build of ['12977', '12969']) {
-    await point(`20 · the engine line judges both parts of the two-part Qwen 4 at llama.cpp b${build}, ${build === '12977' ? 'the pinned build' : 'a build that is not the pin'}, and takes it`, 'localGgufHeaders in src/models/local-setup/ggufModels.ts, handing every part to llamaEngineFor in src/models/local-setup/llamaEngine.ts', async () => {
+  for (const build of ['13024', '12969']) {
+    await point(`20 · the engine line judges both parts of the two-part Qwen 4 at llama.cpp b${build}, ${build === '13024' ? 'the pinned build' : 'a build that is not the pin'}, and takes it`, 'localGgufHeaders in src/models/local-setup/ggufModels.ts, handing every part to llamaEngineFor in src/models/local-setup/llamaEngine.ts', async () => {
       rmSync(capture, { force: true })
       port = await free()
       const run = await drive({ kind: 'bank', recipe: qwenRecipe }, ask => (ask.line === 'window' ? 'stop' : keep(ask)), seam(port, { serverArgs: [standIn, '--capture', capture, '--stand-in-build', build] }))
@@ -593,11 +812,11 @@ try {
 
   await point('21 · a llama-server older than the first build that loads the file is refused with both builds named, and the pinned fetch is offered', 'buildVerdict in src/models/hosting/ggufHeader.ts and the engine line of runGgufChecklist (src/models/local-setup/ggufRoad.ts)', async () => {
     const { LLAMACPP_RELEASE_ASSETS } = await import('../../src/models/local-engine/server/identity.ts')
-    const pinned = LLAMACPP_RELEASE_ASSETS['darwin-arm64']!
+    const pinned = LLAMACPP_RELEASE_ASSETS['darwin-arm64-metal']!
     const asset = { ...pinned, url: 'https://llamacpp.example.invalid/' + pinned.name }
     const old = engineScript(join(tools, 'brew/llama-server'), '11146')
     try {
-      const run = await drive({ kind: 'bank', recipe: qwenRecipe }, ask => (ask.line === 'engine' ? 'stop' : keep(ask)), seam(await free(), { serverCommand: undefined, serverArgs: undefined, which: async () => old, asset }))
+      const run = await drive({ kind: 'bank', recipe: qwenRecipe }, ask => (ask.line === 'engine' ? 'stop' : keep(ask)), seam(await free(), { serverCommand: undefined, serverArgs: undefined, which: async () => old, release: { asset } }))
       const asked = run.asks.find(ask => ask.line === 'engine')
       expect(asked !== undefined && asked.words.includes('b11146') && asked.words.includes('b12969'), `the engine line says "${asked?.words}"`)
       expect(asked.choices[0]?.value === 'fetch' && asked.choices[0].note?.includes(pinned.name) === true, `the engine line offers "${asked.choices.map(choice => choice.words).join(' | ')}" with the note "${asked.choices[0]?.note}"`)
@@ -653,7 +872,7 @@ try {
     } finally { await closeScreen(m) }
   })
 
-  await point('26 · the fit\'s reach asks no build: with a llama-server at b12990 on PATH and none in Mercury\'s folder, the window step offers what b12977 gets, 1,048,576 tokens with the 4-bit cache first, and ↵ starts it; no download is asked and the engine line names b12990', 'ggufReaches in src/models/local-setup/ggufModels.ts and the sizing in runGgufChecklist (src/models/local-setup/ggufRoad.ts), which hand the fit no build', async () => {
+  await point('26 · the fit\'s reach asks no build: with a llama-server at b12990 on PATH and none in Mercury\'s folder, the window step offers what b13024 gets, 1,048,576 tokens with the 4-bit cache first, and ↵ starts it; no download is asked and the engine line names b12990', 'sizeGgufModel in src/models/local-setup/ggufSizing.ts, which asks the llama-server the engine line chose whatever its build', async () => {
     rmSync(join(proofHome, '.local'), { recursive: true, force: true })
     const windowsAt = async (build: string): Promise<{ run: Drive; offered: string[] }> => {
       rmSync(capture, { force: true })
@@ -666,9 +885,9 @@ try {
         rmSync(server, { force: true })
       }
     }
-    const pinned = await windowsAt('12977')
+    const pinned = await windowsAt('13024')
     const later = await windowsAt('12990')
-    expect(later.offered.join(' | ') === pinned.offered.join(' | ') && later.offered[0]?.startsWith('1,048,576 tokens with a 4-bit cache') === true, `at b12990 the window step offers ${later.offered.join(' | ') || 'nothing'}; at b12977 ${pinned.offered.join(' | ')}`)
+    expect(later.offered.join(' | ') === pinned.offered.join(' | ') && later.offered[0]?.startsWith('1,048,576 tokens with a 4-bit cache') === true, `at b12990 the window step offers ${later.offered.join(' | ') || 'nothing'}; at b13024 ${pinned.offered.join(' | ')}`)
     expect(later.run.lines.engine?.words?.includes('b12990') === true, `the engine line reads "${later.run.lines.engine?.words}"`)
     expect(later.run.done?.reason === 'finished' && flagValue(argsOf(), '--ctx-size') === '1048576' && flagValue(argsOf(), '--cache-type-k') === 'q4_0', `the checklist ended ${later.run.done?.reason}: ${later.run.done?.words} · started with ${argsOf().join(' ')}`)
   })
@@ -728,8 +947,8 @@ try {
 
   const squash = (text: string): string => text.replace(/\s+/g, '')
   const whole = (m: Mounted, text: string): boolean => squash(unboxed(m).join('')).includes(squash(text))
-  const { LLAMACPP_RELEASE_ASSETS: assets } = await import('../../src/models/local-engine/server/identity.ts')
-  const fetchable = { ...assets['darwin-arm64']!, url: 'https://llamacpp.example.invalid/' + assets['darwin-arm64']!.name }
+  const { LLAMACPP_RELEASE: pin, LLAMACPP_RELEASE_ASSETS: assets } = await import('../../src/models/local-engine/server/identity.ts')
+  const fetchable = { ...assets['darwin-arm64-metal']!, url: 'https://llamacpp.example.invalid/' + assets['darwin-arm64-metal']!.name }
   for (const [columns, rows, host] of [[80, 21, undefined], [80, 22, undefined], [80, 24, undefined], [120, 40, appHost]] as const) {
     const size = `${columns}×${rows}${host !== undefined ? ' as the app lays it out beside the workbench' : ''}`
     await point(`29 · ${size}: nothing on the checklist is cut: Qwen 4's window choices, the engine question with one engine refused and one unchecked and the fetch's detail in its note, whole or not drawn at all, and a finished checklist's engine and prove lines are whole on screen`, 'checklistRows in src/commands/localsetup/SetupChecklist.tsx wraps every line and choice under the words column, and lets the lines not asked give way first; llamaFetchChoice in src/models/local-setup/llamaEngine.ts', async () => {
@@ -738,16 +957,18 @@ try {
         expect(await walkTo(window, 'Qwen4-35B-A3B · UD'), `the cursor never reached the Qwen 4 row: ${cursorLine(window).trim()}`)
         window.push(KEY.enter)
         expect(await waitFor(() => window.screen().includes('↵ keeps it'), 20000), `the checklist never asked the window: ${unboxed(window).filter(Boolean).slice(0, 12).join(' | ')}`)
-        const cut = ['1,048,576 tokens with a 4-bit cache · ↵ keeps it', '524,288 with an 8-bit cache · 262,144 at full precision · 65,536 as before'].filter(text => !whole(window, text))
+        const cut = ['1,048,576 tokens with a 4-bit cache · ↵ keeps it', '524,288 with an 8-bit cache and the draft head · 262,144 at full precision with the draft head · 524,288 with an 8-bit cache · 262,144 at full precision · 65,536 as before'].filter(text => !whole(window, text))
         expect(cut.length === 0, `at the window ask these are not whole: ${cut.join(' | ')} · the screen: ${unboxed(window).filter(Boolean).join(' / ')}`)
       } finally { await closeScreen(window) }
       rmSync(join(proofHome, '.local'), { recursive: true, force: true })
       const refused = engineScript(join(tools, 'brew/llama-server'), '11146')
       const unchecked = engineScript(join(proofHome, '.local/share/mercury-host/runtime/llama.cpp/build/bin/llama-server'), '1')
-      const engines = { serverCommand: undefined, serverArgs: undefined, which: async () => refused, asset: fetchable }
+      const engines = { serverCommand: undefined, serverArgs: undefined, which: async () => refused, release: { asset: fetchable } }
       try {
         const asked = (await drive({ kind: 'bank', recipe: qwenRecipe }, ask => (ask.line === 'engine' ? 'stop' : keep(ask)), seam(await free(), engines))).asks.find(ask => ask.line === 'engine')
         expect(asked !== undefined && asked.words.includes('b11146') && asked.words.includes('does not say its build') && asked.choices[0]?.value === 'fetch', `the engine question reads "${asked?.words}" with "${asked?.choices.map(choice => choice.words).join(' | ')}"`)
+        const short = (await drive({ kind: 'bank', recipe: qwenRecipe }, ask => (ask.line === 'engine' ? 'stop' : keep(ask)), seam(await free(), { ...engines, release: { short: { needs: '2.38', has: '2.36', platform: 'linux', arch: 'arm64' } } }))).asks.find(ask => ask.line === 'engine')
+        expect(short !== undefined && !short.choices.some(choice => choice.value === 'fetch') && short.choices[0]?.words === `build llama.cpp ${pin.build} or newer from github.com/ggml-org/llama.cpp (its release needs glibc 2.38 on linux arm64 and this machine has glibc 2.36), then look again`, `where the machine's glibc is under what the release's build needs, the engine question offers "${short?.choices.map(choice => choice.words).join(' | ')}"`)
         const m = await screenAt(columns, rows, engines, host)
         try {
           expect(await walkTo(m, 'Qwen4-35B-A3B · UD'), `the cursor never reached the Qwen 4 row: ${cursorLine(m).trim()}`)
@@ -823,7 +1044,7 @@ try {
   for (const [columns, rows, host] of [[80, 24, undefined], [120, 40, appHost]] as const) {
     const size = `${columns}×${rows}${host !== undefined ? ' as the app lays it out beside the workbench' : ''}`
     await point(`31 · ${size}: a line that asks is marked ?, never ✗: the engine question of a plain model whose two engines Mercury cannot check, and Qwen 4's window question, each read "❯ ?", no line on screen is marked ✗, and the road sets no failed state on the line it asks about`, 'the mark of an asked line in checklistRows (src/commands/localsetup/SetupChecklist.tsx); the engine loop of runGgufChecklist (src/models/local-setup/ggufRoad.ts) sets no failed state before it asks', async () => {
-      const engines = { ...uncheckedOnly(), asset: fetchable }
+      const engines = { ...uncheckedOnly(), release: { asset: fetchable } }
       try {
         const run = await drive({ kind: 'bank', recipe: plain }, ask => (ask.line === 'engine' ? 'stop' : keep(ask)), seam(await free(), engines))
         expect(run.asks.some(ask => ask.line === 'engine') && !run.events.some(event => event.type === 'line' && event.line === 'engine' && event.state === 'failed'), `the engine line was set failed around its question: ${run.events.filter(event => event.line === 'engine').map(event => `${event.state}: ${event.words}`).join(' | ')}`)
@@ -861,13 +1082,13 @@ try {
     rmSync(capture, { force: true })
     const { asset, close } = await servedRelease()
     try {
-      const engines = { ...uncheckedOnly(), asset }
+      const engines = { ...uncheckedOnly(), release: { asset } }
       const first = await drive({ kind: 'bank', recipe: plain }, ask => (ask.line === 'engine' ? { value: ask.choices[0]!.value } : keep(ask)), seam(await free(), engines))
       const asked = first.asks.find(ask => ask.line === 'engine')
       expect(asked?.choices[0]?.value === 'fetch' && asked.choices.slice(1).some(choice => choice.words.includes('though Mercury cannot check it')), `the engine question offers ${asked?.choices.map(choice => choice.words).join(' | ') ?? 'nothing'}`)
       expect(first.done?.reason === 'finished' && first.lines.engine?.words?.includes('b12977') === true, `after ↵ on the fetch the checklist ended ${first.done?.reason}: ${first.done?.words} · the engine line reads "${first.lines.engine?.words}"`)
       await stopServers()
-      const second = await drive({ kind: 'bank', recipe: plain }, keep, seam(await free(), { serverCommand: undefined, serverArgs: undefined, which: (engines as { which: unknown }).which, asset }))
+      const second = await drive({ kind: 'bank', recipe: plain }, keep, seam(await free(), { serverCommand: undefined, serverArgs: undefined, which: (engines as { which: unknown }).which, release: { asset } }))
       expect(!second.asks.some(ask => ask.line === 'engine') && second.done?.reason === 'finished', `the second start asked "${second.asks.map(ask => ask.words).join(' | ')}" and ended ${second.done?.reason}: ${second.done?.words}`)
     } finally {
       await stopServers()
@@ -878,11 +1099,11 @@ try {
 
   const ownBuild = (path: string, built: string): string => {
     mkdirSync(join(path, '..'), { recursive: true })
-    writeFileSync(path, `#!/bin/sh\nif [ "$1" = --version ]; then echo "version: 1 (184f653)" >&2; echo "built with ${built}" >&2; exit 0; fi\nexec "${process.execPath}" "${standIn}" --stand-in-build 1 "$@"\n`)
+    writeFileSync(path, `#!/bin/sh\nif [ "$1" = --version ]; then echo "version: 2 (c37bd65)" >&2; echo "built with ${built}" >&2; exit 0; fi\nexec "${process.execPath}" "${standIn}" --stand-in-build 2 "$@"\n`)
     chmodSync(path, 0o755)
     return path
   }
-  const linked = join(proofHome, 'other-drive/llama.cpp-184f6536/bin')
+  const linked = join(proofHome, 'other-drive/llama.cpp-c37bd65/bin')
   const clearOwnFolder = (): void => {
     rmSync(join(proofHome, '.local'), { recursive: true, force: true })
     rmSync(join(proofHome, 'other-drive'), { recursive: true, force: true })
@@ -896,28 +1117,28 @@ try {
     return { own, below: engineScript(join(tools, 'below-floor/llama-server'), '11146') }
   }
   const fetchFirst = (ask: Ask): Answer => (ask.line === 'engine' ? { value: ask.choices[0]!.value } : keep(ask))
-  await point('33 · the fetch never destroys a llama-server that stands in Mercury\'s own folder: a b1 build there, through a link to another drive as on the owner\'s Mac, is named in the fetch\'s note before ↵ as kept as llama-server.b1-184f653, and after the fetch stands under that name beside the release with the bytes and mode it had; a second fetch over a rebuilt b1 keeps that one as llama-server.b1-184f653-2 and leaves the first as it is', 'keptLlamaServer and the keep before the unpack in fetchLlamaRelease, and the note of llamaFetchChoice (src/models/local-setup/llamaEngine.ts)', async () => {
+  await point('33 · the fetch never destroys a llama-server that stands in Mercury\'s own folder: a build there that states no release number, through a link to another drive as on the owner\'s Mac, is named in the fetch\'s note before ↵ as kept as llama-server.b2-c37bd65, and after the fetch stands under that name beside the release with the bytes and mode it had; a second fetch over a rebuilt one keeps that one as llama-server.b2-c37bd65-2 and leaves the first as it is', 'keptLlamaServer and the keep before the unpack in fetchLlamaRelease and keptLlamaServer (src/models/local-engine/server/llama.ts), and the note of llamaFetchChoice (src/models/local-setup/llamaEngine.ts)', async () => {
     rmSync(capture, { force: true })
     const { asset, close } = await servedRelease()
     const holds = (): string => readdirSync(linked).sort().join(', ')
     const noteOf = (run: Drive): string => run.asks.find(ask => ask.line === 'engine')?.choices[0]?.note ?? ''
     try {
       const { own, below } = ownFolder()
-      const engines = { serverCommand: undefined, serverArgs: undefined, which: async () => below, asset }
+      const engines = { serverCommand: undefined, serverArgs: undefined, which: async () => below, release: { asset } }
       const was = { bytes: readFileSync(own), mode: statSync(own).mode }
       const first = await drive({ kind: 'bank', recipe: plain }, fetchFirst, seam(await free(), engines))
-      const kept = join(linked, 'llama-server.b1-184f653')
+      const kept = join(linked, 'llama-server.b2-c37bd65')
       const keptAt = statSync(kept, { throwIfNoEntry: false })
-      expect(keptAt !== undefined && keptAt.mode === was.mode && readFileSync(kept).equals(was.bytes), `after the fetch the linked folder holds ${holds()}${keptAt === undefined ? '' : `, llama-server.b1-184f653 with mode ${(keptAt.mode & 0o7777).toString(8)} and ${readFileSync(kept).equals(was.bytes) ? 'the bytes it had' : 'other bytes'}`} · before ↵ the fetch's note read "${noteOf(first)}"`)
-      expect(noteOf(first).endsWith(' · the llama-server there is kept as llama-server.b1-184f653'), `before ↵ the fetch's note read "${noteOf(first)}"`)
+      expect(keptAt !== undefined && keptAt.mode === was.mode && readFileSync(kept).equals(was.bytes), `after the fetch the linked folder holds ${holds()}${keptAt === undefined ? '' : `, llama-server.b2-c37bd65 with mode ${(keptAt.mode & 0o7777).toString(8)} and ${readFileSync(kept).equals(was.bytes) ? 'the bytes it had' : 'other bytes'}`} · before ↵ the fetch's note read "${noteOf(first)}"`)
+      expect(noteOf(first).endsWith(' · the llama-server there is kept as llama-server.b2-c37bd65'), `before ↵ the fetch's note read "${noteOf(first)}"`)
       expect(first.done?.reason === 'finished' && first.lines.engine?.words?.includes('b12977') === true, `after ↵ on the fetch the checklist ended ${first.done?.reason}: ${first.done?.words}`)
       await stopServers()
       const rebuilt = readFileSync(ownBuild(join(linked, 'llama-server'), 'Apple clang 17.0.0 for arm64-apple-darwin25, built again'))
       const second = await drive({ kind: 'bank', recipe: plain }, fetchFirst, seam(await free(), engines))
       const left = statSync(kept)
-      expect(left.mode === was.mode && left.mtimeMs === keptAt.mtimeMs && readFileSync(kept).equals(was.bytes), `the second fetch changed llama-server.b1-184f653: the linked folder holds ${holds()}`)
-      const again = join(linked, 'llama-server.b1-184f653-2')
-      expect(noteOf(second).endsWith(' · the llama-server there is kept as llama-server.b1-184f653-2') && existsSync(again) && readFileSync(again).equals(rebuilt), `before the second ↵ the fetch's note read "${noteOf(second)}"; after it the linked folder holds ${holds()}`)
+      expect(left.mode === was.mode && left.mtimeMs === keptAt.mtimeMs && readFileSync(kept).equals(was.bytes), `the second fetch changed llama-server.b2-c37bd65: the linked folder holds ${holds()}`)
+      const again = join(linked, 'llama-server.b2-c37bd65-2')
+      expect(noteOf(second).endsWith(' · the llama-server there is kept as llama-server.b2-c37bd65-2') && existsSync(again) && readFileSync(again).equals(rebuilt), `before the second ↵ the fetch's note read "${noteOf(second)}"; after it the linked folder holds ${holds()}`)
       expect(second.done?.reason === 'finished', `after the second fetch the checklist ended ${second.done?.reason}: ${second.done?.words}`)
     } finally {
       await stopServers()
@@ -927,19 +1148,19 @@ try {
   })
 
   const fetchedWords = "llama.cpp b12977 (Mercury's own folder) · new enough for this model"
-  await point('34 · 80×24: after a fetch that kept the llama-server standing in Mercury\'s folder, the engine\'s finished line says the one that was there is kept and its name, whole on screen where the fetch\'s note could not stand', 'the engine\'s done line in runGgufChecklist (src/models/local-setup/ggufRoad.ts), from the name fetchLlamaRelease (src/models/local-setup/llamaEngine.ts) kept', async () => {
+  await point('34 · 80×24: after a fetch that kept the llama-server standing in Mercury\'s folder, the engine\'s finished line says the one that was there is kept and its name, whole on screen where the fetch\'s note could not stand', 'the engine\'s done line in runGgufChecklist (src/models/local-setup/ggufRoad.ts), from the name fetchLlamaRelease (src/models/local-engine/server/llama.ts) kept', async () => {
     rmSync(capture, { force: true })
     const { asset, close } = await servedRelease()
     try {
       const { below } = ownFolder()
-      const m = await screenAt(80, 24, { serverCommand: undefined, serverArgs: undefined, which: async () => below, asset })
+      const m = await screenAt(80, 24, { serverCommand: undefined, serverArgs: undefined, which: async () => below, release: { asset } })
       try {
         expect(await walkTo(m, 'Small · Q6_K'), `the cursor never reached the plain model's row: ${cursorLine(m).trim()}`)
         m.push(KEY.enter)
         expect(await waitFor(() => m.screen().includes('use a llama-server I name'), 20000), `the engine question never came: ${unboxed(m).filter(Boolean).slice(0, 12).join(' | ')}`)
         m.push(KEY.enter)
         expect(await waitFor(() => m.screen().includes('ready · local/Small-Q6_K'), 30000), `the setup did not finish after ↵ on the fetch: ${unboxed(m).filter(Boolean).join(' / ')}`)
-        expect(whole(m, `${fetchedWords} · the one that was there is kept as llama-server.b1-184f653`), `the finished checklist reads: ${unboxed(m).filter(Boolean).join(' / ')}`)
+        expect(whole(m, `${fetchedWords} · the one that was there is kept as llama-server.b2-c37bd65`), `the finished checklist reads: ${unboxed(m).filter(Boolean).join(' / ')}`)
       } finally {
         await closeScreen(m)
         await stopServers()
@@ -956,7 +1177,7 @@ try {
     try {
       clearOwnFolder()
       const below = engineScript(join(tools, 'below-floor/llama-server'), '11146')
-      const run = await drive({ kind: 'bank', recipe: plain }, fetchFirst, seam(await free(), { serverCommand: undefined, serverArgs: undefined, which: async () => below, asset }))
+      const run = await drive({ kind: 'bank', recipe: plain }, fetchFirst, seam(await free(), { serverCommand: undefined, serverArgs: undefined, which: async () => below, release: { asset } }))
       expect(run.done?.reason === 'finished' && run.lines.engine?.words === fetchedWords, `the engine line reads "${run.lines.engine?.words}" and the checklist ended ${run.done?.reason}: ${run.done?.words}`)
     } finally {
       await stopServers()
@@ -1062,6 +1283,69 @@ try {
         m.push(KEY.esc)
         expect(await waitFor(() => !drawn(m).some(line => line.startsWith('/ ' + twinRepo)) && m.screen().includes('BANK ·'), 5_000) && popup.settingsPopupRequest() !== null, `after esc: ${drawn(m).slice(1, 6).join(' | ')}`)
       } finally { await closeScreen(m) }
+    })
+    await point('50 · with MERCURY_LOCAL_PROBE_TARGETS set and no hub named for a proof, the HUGGING FACE group says the search is off and names that variable, on the open list and for a typed name alike', 'HF_PROOF_WORDS in src/models/hosting/hfRecipes.ts takes the variable from the predicate\'s own words in src/models/roads/privacyLevel.ts', async () => {
+      const { readSetupMachine, readSetupHub, searchSetupHub } = await import('../../src/models/local-setup/setupList.ts')
+      const io = { ...seam(await free()), hubBase: undefined }
+      const machine = await readSetupMachine(io as never)
+      const OFF = 'Hugging Face search is off while MERCURY_LOCAL_PROBE_TARGETS is set'
+      const from = hubHits.length
+      const open = (await readSetupHub(machine, io as never)).heading.status
+      const typed = (await searchSetupHub(twinName, machine, io as never)).heading.status
+      expect(open === `${OFF} · type a repository id to try again` && typed === OFF && hubHits.length === from, `the open list says "${open}", a typed name "${typed}", and the hub was asked ${hubHits.length - from} times`)
+    })
+    await point(`49 · ${hubSaidName} typed as a name lists the hub's most downloaded GGUF repositories of that name whatever pipeline tag they carry, as the hub answered on 2026-12-06: ${hubSaid['filter=gguf']![0]!.id} and ${hubSaid['filter=gguf']![1]!.id} first; and a name of speech models lists none of them`, 'the query searchSetupHub (src/models/local-setup/setupList.ts) hands searchHuggingFace (src/models/hosting/hfRecipes.ts), and the pipelines it keeps', async () => {
+      const { readSetupMachine, searchSetupHub } = await import('../../src/models/local-setup/setupList.ts')
+      const io = seam(await free())
+      const machine = await readSetupMachine(io as never)
+      const chat = hubSaid['filter=gguf']!
+      const m = await screenAt(120, 40)
+      try {
+        const heading = `${chat.length} repositories for "${hubSaidName}"`
+        const top = chat.slice(0, 2).map(row => row.id.slice(0, 22))
+        m.push(hubSaidName)
+        await waitFor(() => unlisted(m, heading, top) === '', 10_000)
+        expect(unlisted(m, heading, top) === '', unlisted(m, heading, top))
+      } finally { await closeScreen(m) }
+      const named = await searchSetupHub(hubSaidName, machine, io as never)
+      expect(named.rows.map(row => row.name).join(' ') === chat.map(row => row.id).join(' '), `the search answers "${named.heading.status}" over ${named.rows.map(row => row.name).join(' ')}`)
+      const speech = hubSaid['whisper filter=gguf']!
+      const untagged = speech.filter(row => row.pipeline_tag === undefined).map(row => row.id)
+      const whisper = await searchSetupHub('whisper', machine, io as never)
+      expect(untagged.length === 2 && speech.length === 20 && whisper.rows.map(row => row.name).join(' ') === untagged.join(' '), `of the hub's ${speech.length} GGUF repositories for "whisper", ${speech.length - untagged.length} tagged as speech, the search lists: ${whisper.rows.map(row => row.name).join(' ')} under "${whisper.heading.status}"`)
+    })
+    await point(`48 · while the hub's answer to a search is out the HUGGING FACE heading reads "reading…" over the search row, and the repositories the name search found are off the list: ↵ on ${twinRepo} with the hub held, then its two files when the hub answers`, 'onFilter in SetupList (src/commands/localsetup/SetupList.tsx) draws the hub group as being read from the moment it asks', async () => {
+      const m = await screenAt(120, 40)
+      try {
+        const heading = `2 repositories for "${twinName}"`
+        m.push(twinName)
+        expect(await waitFor(() => unlisted(m, heading, [twinRepo, twinOther]) === '', 10_000), unlisted(m, heading, [twinRepo, twinOther]))
+        expect(await walkTo(m, twinRepo + ' '), `the cursor never reached the repository's row: ${cursorLine(m).trim()}`)
+        hubHold.on = true
+        m.push(KEY.enter)
+        expect(await waitFor(() => hubHold.release !== undefined, 20_000), 'the search for the repository never reached the hub')
+        await settle(300)
+        const out = drawn(m)
+        const hubLine = out.find(line => line.includes('HUGGING FACE')) ?? ''
+        expect(hubLine.includes('reading…') && !out.some(line => line.includes('repositories for') || line.includes(twinOther)) && out.some(line => line.includes('Search Hugging Face')), `with the answer out the list draws: ${out.slice(1, -1).join(' | ')}`)
+        hubHold.release!()
+        expect(await waitFor(() => unlisted(m, twinHeading, twinRows) === '', 10_000), `once the hub answered: ${unlisted(m, twinHeading, twinRows)}`)
+      } finally {
+        hubHold.on = false
+        hubHold.release = undefined
+        await closeScreen(m)
+      }
+    })
+    await point(`47 · ${manyRepo}, twelve files whose headers the hub takes ${MANY_HEADER_MS} ms each to give: they are read several at a time and never more than six, the rows stand in the listing's order, and the one header the hub refuses costs that row alone`, 'listGgufModels in src/models/local-setup/ggufModels.ts reads the files\' headers', async () => {
+      const { readSetupMachine, searchSetupHub } = await import('../../src/models/local-setup/setupList.ts')
+      const io = seam(await free())
+      manyReads.most = 0
+      const answer = await searchSetupHub(manyRepo, await readSetupMachine(io as never), io as never)
+      const names = answer.rows.map(row => row.name).join(', ')
+      const unread = answer.rows.filter(row => row.dim).map(row => `${row.name}: ${row.state}`)
+      expect(answer.heading.status === `${manyRepo} · 12 GGUF files` && names === manyQuants.map(quant => `Many · ${quant}`).join(', '), `it answers "${answer.heading.status}" over ${names || 'no rows'}`)
+      expect(unread.length === 1 && unread[0]!.startsWith(`Many · ${manyUnread}: `), `the rows that say they were not read: ${unread.join(' | ') || 'none'}`)
+      expect(manyReads.most > 1 && manyReads.most <= 6, `${manyReads.most} header${manyReads.most === 1 ? ' was' : 's were'} out at once at most`)
     })
     const SAID_FIX = 'searchSetupHub in src/models/local-setup/setupList.ts marks the search row under a heading with no found row by the text searched, so matchesPickerFilter (src/models/facts/modelPickerGroups.ts) keeps the heading'
     const unsaidWhenTyped = async (text: string): Promise<string> => {

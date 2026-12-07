@@ -8,10 +8,12 @@ import { servedByEngine } from './serve.js'
 import { ENGINE_CHECKPOINTS, QWEN_2B_GGUF, type EngineCheckpoint } from './server/models.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 
+export type EngineServedRow = Pick<EngineServed, 'repo' | 'window' | 'port' | 'promptCacheGib'>
+
 export type InventoryIo = EngineIo & {
   cacheRoot?: string
   machine?: EngineMachine
-  served?: readonly EngineServed[]
+  served?: readonly EngineServedRow[]
   lastWindow?: (repo: string) => number | undefined
 }
 
@@ -19,7 +21,7 @@ export function hfCacheWords(root: string, home: string = homedir()): string {
   return root.startsWith(home) ? `~${root.slice(home.length)}` : root
 }
 
-function rowOfCheckpoint(point: EngineCheckpoint, machine: EngineMachine, disk: { complete: boolean; bytes: number }, served: EngineServed | undefined, lastWindow: number | undefined): EngineModelRow {
+function rowOfCheckpoint(point: EngineCheckpoint, machine: EngineMachine, disk: { complete: boolean; bytes: number }, served: EngineServedRow | undefined, lastWindow: number | undefined): EngineModelRow {
   const ladder = engineLadder(point, machine)
   const window = served?.window ?? (lastWindow !== undefined && ladder.some(rung => rung.window === lastWindow) ? lastWindow : chosenEngineWindow(ladder))
   const fit = ladder.find(rung => rung.window === window)?.fit ?? ladder[0]!.fit
@@ -53,5 +55,7 @@ export function readEngineInventory(io: InventoryIo = {}): EngineModelRow[] {
 }
 
 export function bestEngineFit(rows: readonly EngineModelRow[]): EngineModelRow | null {
-  return rows.find(row => row.qualified && reachesAgentFloor(row.ladder)) ?? rows.find(row => row.repo === QWEN_2B_GGUF.repo) ?? rows[0] ?? null
+  const onGpu = rows.filter(row => row.qualified && reachesAgentFloor(row.ladder.filter(rung => rung.fit.backend !== 'cpu')))
+  const largest = onGpu.reduce<EngineModelRow | undefined>((held, row) => (held === undefined || row.fit.parts.weightsGib > held.fit.parts.weightsGib ? row : held), undefined)
+  return largest ?? rows.find(row => row.qualified && reachesAgentFloor(row.ladder)) ?? rows.find(row => row.repo === QWEN_2B_GGUF.repo) ?? rows[0] ?? null
 }

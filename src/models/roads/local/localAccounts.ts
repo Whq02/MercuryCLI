@@ -6,6 +6,7 @@ export { resolveLocalApiKey } from './localApiKey.js'
 
 export const LOCAL_PULL_RECOMMENDATION = 'ollama pull qwen3.5:9b (tool-capable, ~6.6 GB; qwen3.5:27b for 48 GB and up)'
 export const LOCAL_SETUP_WORDS = '/localsetup sets one up (Ollama, LM Studio, vLLM, llama.cpp)'
+export const LOCAL_NO_SERVER_ANSWERING = 'no local server answering'
 export const LOCAL_NO_MODEL_REMEDY = 'no model pulled yet — /localsetup pulls one'
 export const LOCAL_NO_SERVER_BLOCKER = `no local server discovered — ${LOCAL_SETUP_WORDS}, or start one and set MERCURY_LOCAL_BASE_URL`
 export const LOCAL_UNREACHABLE_REMEDY = `no local server discovered — start Ollama (:11434), LM Studio (:1234), vLLM (:8000) or llama.cpp-server (:8080), or set MERCURY_LOCAL_BASE_URL; then ${LOCAL_PULL_RECOMMENDATION}`

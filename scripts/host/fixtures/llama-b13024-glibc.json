@@ -1,0 +1,52 @@
+{
+  "what": "the newest glibc version that the ELF files of each pinned Linux archive name in .gnu.version_r, read by scripts/host/read-llamacpp-glibc.ts from the archive's own bytes after its size and sha256 were checked",
+  "read": "2026-12-06T21:20:17Z",
+  "build": "b13024",
+  "archives": {
+    "llama-b13024-bin-ubuntu-cuda-13.5-x64.tar.gz": {
+      "sha256": "bcb6c1956abc15b694744899d4e93e710612b306618e8a6003cc7eb2df7a7524",
+      "elf": 51,
+      "glibc": "2.38"
+    },
+    "cudart-llama-b13024-bin-ubuntu-cuda-13.5-x64.tar.gz": {
+      "sha256": "63cd9d0b854cb1567f96db2c84f343be5f97c7c72f32fa1dc18c2a9518b5b7cf",
+      "elf": 3,
+      "glibc": "2.17"
+    },
+    "llama-b13024-bin-ubuntu-cuda-12.8-x64.tar.gz": {
+      "sha256": "f8af3ef71741a4f5c74abcc53753a9ff5e83ed108f8a0e170bbee3a729e7d236",
+      "elf": 51,
+      "glibc": "2.38"
+    },
+    "cudart-llama-b13024-bin-ubuntu-cuda-12.8-x64.tar.gz": {
+      "sha256": "3c9026a42f4ee1b9fd800f715481aa24f8fe4aa0d69540067bb3b7a25e9a75e2",
+      "elf": 3,
+      "glibc": "2.27"
+    },
+    "llama-b13024-bin-ubuntu-vulkan-x64.tar.gz": {
+      "sha256": "3b90130dd02ba0f51e7c31248d559f1e08353ea6a7fe77bd2693f97f0579b68f",
+      "elf": 51,
+      "glibc": "2.34"
+    },
+    "llama-b13024-bin-ubuntu-x64.tar.gz": {
+      "sha256": "a0a13d30a81bd6ed7d801f11567c6768a4b91eed237ea513b6cebabbf3520a46",
+      "elf": 50,
+      "glibc": "2.34"
+    },
+    "llama-b13024-bin-ubuntu-cuda-13.5-arm64.tar.gz": {
+      "sha256": "d2c18acb2a998511a9ecbc08642c4e21b47260241fb25f9a386da683889758e0",
+      "elf": 45,
+      "glibc": "2.38"
+    },
+    "cudart-llama-b13024-bin-ubuntu-cuda-13.5-arm64.tar.gz": {
+      "sha256": "1a0bda468b93c5005030b6830affee1cb93e5e6736551b63671a20231885974c",
+      "elf": 3,
+      "glibc": "2.17"
+    },
+    "llama-b13024-bin-ubuntu-arm64.tar.gz": {
+      "sha256": "9b3db26eadaec0cb7d8abfb03516deaffdd43c733e5981023d803f3cfa13ac73",
+      "elf": 44,
+      "glibc": "2.38"
+    }
+  }
+}

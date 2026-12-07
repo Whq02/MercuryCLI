@@ -1,9 +1,13 @@
 import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { MachineIo } from './fit.js'
+import { getMercuryHome } from '../../platform/environment/envUtils.js'
+import { hostEnv } from '../../platform/environment/hostEnv.js'
+import { readEngineMachine, type EngineMachine, type EngineVerdicts, type MachineIo } from './fit.js'
+import { hfCacheRoot } from './hfCache.js'
 import { ENGINE_BUNDLE, ENGINE_FLAG, llamaCppWords } from './server/identity.js'
 import type { EngineLlamaFacts } from './server/main.js'
+import { engineVerdicts } from './server/serve.js'
 
 export type EngineIo = MachineIo & {
   env?: NodeJS.ProcessEnv
@@ -22,6 +26,18 @@ export function engineCommand(entry: string): { command: string; args: string[] 
 }
 
 export const ENGINE_COMMAND_WORDS = `mercury ${ENGINE_FLAG}`
+
+export function keptEngineVerdicts(io: Pick<EngineIo, 'env' | 'home'>, llama: Pick<EngineLlamaFacts, 'gpu' | 'build' | 'binary' | 'commit'>): EngineVerdicts | undefined {
+  if (llama.binary === undefined || llama.gpu === undefined) return undefined
+  const kept = engineVerdicts({ root: hfCacheRoot(io.env ?? hostEnv(), io.home), configHome: getMercuryHome(), llama: { binary: llama.binary, ...(llama.build !== undefined ? { build: llama.build } : {}), ...(llama.commit !== undefined ? { commit: llama.commit } : {}) }, deviceBytes: llama.gpu.usableBytes })
+  return (point, window, name = point.shortName) => seat => kept.said(point, { name, window, promptCacheGib: point.promptCacheGib }, seat)
+}
+
+export function engineMachineOf(io: MachineIo & Pick<EngineIo, 'env' | 'home'>, llama: Pick<EngineLlamaFacts, 'gpu' | 'build' | 'binary' | 'commit'>): EngineMachine {
+  const build = Number(llama.build)
+  const verdicts = keptEngineVerdicts(io, llama)
+  return { ...readEngineMachine({ ...io, ...(llama.gpu !== undefined ? { gpu: llama.gpu } : {}), ...(Number.isInteger(build) ? { llamaBuild: build } : {}) }), ...(verdicts !== undefined ? { verdicts } : {}) }
+}
 
 export type LocalEngine = {
   entry: string

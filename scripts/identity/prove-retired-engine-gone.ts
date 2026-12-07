@@ -69,8 +69,8 @@ section('§2 the retired command, probe kind, model, flags and recipe take the r
   check('a remembered server of the retired kind is not read; the row beside it is', JSON.stringify(servers.rememberedServerTargets()) === JSON.stringify([{ kind: 'llamacpp', root: 'http://127.0.0.1:8081' }]), 'entryOf in src/models/local-setup/ggufServers.ts skips a row whose kind is not in KINDS: keep the retired kind out of it', JSON.stringify(servers.rememberedServerTargets()))
 
   const admit = await import('../../src/daemon/concourse-workers/admitModel.ts')
-  const never = 'local/frobnicate-1b'
-  check('the removed model is a local model nobody serves: the sentence any unserved local model gets, and no record', admit.localModelNotServedNote(RETIRED_ENGINE_MODEL).replace(RETIRED_ENGINE_MODEL, '<id>') === admit.localModelNotServedNote(never).replace(never, '<id>') && discovery.localModelRecord(`${RETIRED_ENGINE_PROBE_KIND}/${RETIRED_ENGINE_MODEL.slice(6)}`) === undefined, 'localModelNotServedNote in src/daemon/concourse-workers/admitModel.ts and localModelRecord in src/models/roads/local/localDiscovery.ts: no sentence and no record for a removed model', admit.localModelNotServedNote(RETIRED_ENGINE_MODEL))
+  const never = 'local/qwen3.5-4b'
+  check('the removed model\'s name is one Mercury\'s engine serves today: the sentence any unserved model of the engine gets, none of its own, and no record', admit.localModelNotServedNote(RETIRED_ENGINE_MODEL).replace(RETIRED_ENGINE_MODEL, '<id>') === admit.localModelNotServedNote(never).replace(never, '<id>') && discovery.localModelRecord(`${RETIRED_ENGINE_PROBE_KIND}/${RETIRED_ENGINE_MODEL.slice(6)}`) === undefined, 'localModelNotServedNote in src/daemon/concourse-workers/admitModel.ts and localModelRecord in src/models/roads/local/localDiscovery.ts: no sentence and no record for a removed model', admit.localModelNotServedNote(RETIRED_ENGINE_MODEL))
 
   const flags = await import('../../src/platform/substrate/flagRegistry.ts')
   const known = Object.keys(RETIRED_ENGINE_ENV).filter(name => flags.getFlagSpec(name) !== undefined)
