@@ -1073,6 +1073,9 @@ src/integrations/acp/ideToolBridge.ts	virtualGenerations	process	module	resolved
 src/integrations/acp/server/attach.ts	TASK_PLAN_TOOLS	process	module	Load-time lookup with no local writer
 src/integrations/acp/server/modes.ts	savedModeStore	process	module	stateless defineStore disk-store factory keyed by explicit file path
 src/integrations/acp/server/toolWire.ts	TOOL_KINDS	process	module	Load-time table with no local writer
+src/integrations/antigravity/agyFailures.ts	FAILURE_WORDS	process	module	load-time data; no local writer
+src/integrations/antigravity/agyFailures.ts	suspensionListeners	process	module	in-process listeners told when this process records or lifts the agy suspension record, bounded by caller unsubscribe
+src/integrations/antigravity/agyPermission.ts	AGY_ASK_CANCELLED	process	module	load-time data; no local writer
 src/integrations/aseprite/asepriteApp.ts	SKIP_DIRS	process	module	Load-time lookup with no local writer
 src/integrations/aseprite/asepriteApp.ts	versionCache	process	module	30s TTL single-slot memo of aseprite --version checked against binary path (has _resetAsepriteVersionProbeForTesting)
 src/integrations/aseprite/gates.ts	contextCache	process	module	30s TTL single-slot memo of sprite file discovery checked against resolved cwd (has _resetAsepriteContextCacheForTesting)
