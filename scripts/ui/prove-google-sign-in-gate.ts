@@ -86,11 +86,14 @@ async function press(m: Mounted, data: string): Promise<void> {
 
 const context = { onChangeAPIKey() {}, setMessages() {}, getAppState: () => ({}), setAppState() {} } as never
 async function cardDoor(columns: number, rows: number): Promise<Door> {
+  const promptAndStatusRows = 5
+  const hostRows = rows - promptAndStatusRows
   const ref = React.createRef<DOMElement>()
   const m = await mountOffscreen(
     React.createElement(AppStateProvider as never, {}, React.createElement(ThemeProvider as never, {}, React.createElement(KeybindingSetup, {},
       React.createElement(Box, { width: columns, height: rows, flexDirection: 'column' },
-        React.createElement(Box, { ref, height: rows, flexDirection: 'column' }, ...Array.from({ length: rows }, (_, i) => React.createElement(Text, { key: i }, `CONTEXT ${i}`))),
+        React.createElement(Box, { ref, height: hostRows, flexDirection: 'column' }, ...Array.from({ length: hostRows }, (_, i) => React.createElement(Text, { key: i }, `CONTEXT ${i}`))),
+        React.createElement(Box, { height: promptAndStatusRows, flexShrink: 0 }),
         React.createElement(ScrollKeybindingHandler, { isActive: true, scrollRef: { current: null } }),
         React.createElement(PopupHost, { hostRef: ref, children: (host: unknown) => React.createElement(SettingsPopupSlot, { host, overlay: true } as never) }),
       )))),
@@ -103,7 +106,7 @@ async function cardDoor(columns: number, rows: number): Promise<Door> {
   await press(m, KEY.enter)
   if (m.screen().includes('Sign in / re-login')) await press(m, KEY.enter)
   await waitFor(() => m.screen().includes('Connect Google Gemini'), 2000)
-  return { name: `the card (/logins → Google Gemini) at ${columns}x${rows}`, m, close: () => { popup.closeSettingsPopup(); m.unmount() }, under: 'under the rows', lineRow: () => lastIndex(m, /Google account — /) }
+  return { name: `the card (/logins → Google Gemini) at ${columns}x${rows}`, m, close: () => { popup.closeSettingsPopup(); m.unmount() }, under: 'under the plan row', lineRow: () => lastIndex(m, PLAN_ROW) }
 }
 
 async function faceDoor(columns: number, rows: number): Promise<Door> {
@@ -133,8 +136,13 @@ try {
         await press(m, KEY.enter)
         const at = lineRows(m)
         const style = at.length === 1 ? m.styleAt(m.lines()[at[0]!]!.indexOf('Check Google'), at[0]!) : null
-        check(`${door.name}: the first ↵ shows the line whole on one screen row, ${door.under}, in the warning colour`, at.length === 1 && m.lines()[at[0]!]!.includes(LINE) && at[0]! > door.lineRow() && style?.fg === WARNING, `rows ${JSON.stringify(at)} under ${door.lineRow()} · fg ${style?.fg} · ${m.screen()}`)
+        check(`${door.name}: the first ↵ shows the line whole on one screen row, ${door.under}, in the warning colour`, at.length === 1 && m.lines()[at[0]!]!.includes(LINE) && door.lineRow() >= 0 && at[0]! > door.lineRow() && style?.fg === WARNING, `rows ${JSON.stringify(at)} under ${door.lineRow()} · fg ${style?.fg} · ${m.screen()}`)
         check(`${door.name}: the first ↵ starts no sign-in, no listener and no browser, and the rows stay`, planStarts === before.plan && opened === before.browser && !m.screen().includes(waitWords) && m.lines().some(line => PLAN_ROW.test(line)), `starts ${planStarts - before.plan} · browser ${opened - before.browser}`)
+        if (open === cardDoor) {
+          await press(m, KEY.down)
+          check(`${door.name}: the warning stays in view while navigating the list`, m.lines().some(line => line.includes(LINE)) && m.lines().some(line => line.includes('❯') && line.includes('API key')), m.screen())
+          await press(m, KEY.up)
+        }
         await advance(1_000)
         await press(m, KEY.enter)
         check(`${door.name}: the second ↵ starts nothing and the line stays`, planStarts === before.plan && opened === before.browser && lineRows(m).length === 1 && !m.screen().includes(waitWords), `starts ${planStarts - before.plan} · ${m.screen()}`)
