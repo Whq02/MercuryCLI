@@ -182,6 +182,12 @@ section('§2 the remedy\'s spelling follows whether a client can act on a slash 
   setAskChannel(saved)
   const ctxRun = await runFold(true)
   check('the fold seam on a flagged-non-interactive context still refuses in the plain words (the spelling is the ladder\'s, the key is the same)', (ctxRun.error ?? '').startsWith(FOLD_WINDOW_REFUSAL_KEY), ctxRun.error ?? '')
+
+  const { localFitRefusalFacts, localFitRefusalSentence } = await import('../../src/models/roads/local/localCatalogue.ts')
+  const { LOCAL_WINDOW_HELD_WORDS } = await import('../../src/models/roads/local/localWindow.ts')
+  const autoSentence = localFitRefusalSentence({ id: 'qwen3.5:9b', estTokens: 48_000, toolCount: 19, window: 32_768, sourceWords: LOCAL_WINDOW_HELD_WORDS })
+  const autoParsed = localFitRefusalFacts(autoSentence)
+  check('an auto-window refusal with parentheses in sourceWords round-trips cleanly through localFitRefusalFacts', autoParsed !== null && autoParsed.id === 'qwen3.5:9b' && autoParsed.window === 32_768 && autoParsed.toolCount === 19 && autoParsed.sourceWords === LOCAL_WINDOW_HELD_WORDS, JSON.stringify(autoParsed))
 }
 
 ollama.server.close()

@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 import '../lib/hermetic.ts'
 import { proofHome } from '../lib/hermetic.ts'
-import { statSync } from 'node:fs'
+import { rmSync, statSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
@@ -126,6 +127,35 @@ try {
   const offBoxRead = await contract.readAntigravityVersionFromManifest({ env: { ...process.env, MERCURY_ANTIGRAVITY_MANIFEST_BASE: 'https://example.invalid' } })
   check('the bounded read itself refuses a host off the box under the proof shape', !offBoxRead.ok && offBoxRead.words.includes('MERCURY_LOCAL_PROBE_TARGETS'))
   check('a peek within the day is skipped as today', (await contract.peekAntigravityClient({ now })).kind === 'skipped' && requests.length === countBefore)
+
+  console.log('── the startup check: runs only when a Google plan is signed in, once a day, never with traffic off ──')
+  const prevTraffic = process.env.MERCURY_DISABLE_NONESSENTIAL_TRAFFIC
+  const authPath = join(proofHome, '.gemini-auth.json')
+  const recordPath = join(proofHome, contract.ANTIGRAVITY_CLIENT_CONTRACT_FILE)
+  try {
+    rmSync(authPath, { force: true })
+    const noPlanReqs = requests.length
+    const noPlan = await contract.startAntigravityClientPeek()
+    check('without a stored Google plan, startup peek returns undefined and makes no request', noPlan === undefined && requests.length === noPlanReqs, JSON.stringify(noPlan))
+
+    writeFileSync(authPath, JSON.stringify({ plan: { tokens: { accessToken: 'tok', refreshToken: 'ref', expiresAt: Date.now() + 60_000 }, projectId: 'p' } }), { mode: 0o600 })
+    rmSync(recordPath, { force: true })
+    process.env.MERCURY_DISABLE_NONESSENTIAL_TRAFFIC = '1'
+    const quietStart = await contract.startAntigravityClientPeek()
+    check('with traffic off, startup peek skips without a request', quietStart?.kind === 'skipped' && quietStart.why === 'traffic-off' && requests.length === noPlanReqs, JSON.stringify(quietStart))
+
+    delete process.env.MERCURY_DISABLE_NONESSENTIAL_TRAFFIC
+    manifest.version = bump(CONSTANT, 8)
+    const liveStart = await contract.startAntigravityClientPeek()
+    check('with a stored Google plan and no record today, startup peek reads the manifest once', liveStart?.kind === 'read' && liveStart.answer.ok && liveStart.learned && requests.length === noPlanReqs + 1, JSON.stringify(liveStart))
+
+    const againStart = await contract.startAntigravityClientPeek()
+    check('a second startup peek within the day skips without another request', againStart?.kind === 'skipped' && againStart.why === 'today' && requests.length === noPlanReqs + 1, JSON.stringify(againStart))
+  } finally {
+    rmSync(authPath, { force: true })
+    if (prevTraffic === undefined) delete process.env.MERCURY_DISABLE_NONESSENTIAL_TRAFFIC
+    else process.env.MERCURY_DISABLE_NONESSENTIAL_TRAFFIC = prevTraffic
+  }
 } finally {
   server.stop(true)
 }

@@ -132,7 +132,9 @@ check('the boot Sign in with Google, key and Google-account selections carry the
 const { createElement } = await import('react')
 const { GeminiConnect } = await import('../../src/models/sign-in/flow-cards/GeminiConnect.tsx')
 const { PopupCompactContext } = await import('../../src/screen/overlays/popupFormContext.ts')
-const { mountOffscreen, waitFor } = await import('../lib/settingsPopupHarness.ts')
+const { KEY, mountOffscreen, settle, waitFor } = await import('../lib/settingsPopupHarness.ts')
+const { KeybindingSetup } = await import('../../src/screen/keys/KeybindingProviderSetup.tsx')
+const { AppStateProvider } = await import('../../src/screen/app-state/AppState.tsx')
 const framesAt = process.argv.indexOf('--frames')
 const frames = framesAt >= 0 ? process.argv[framesAt + 1] : undefined
 const { mkdirSync, writeFileSync } = await import('node:fs')
@@ -149,6 +151,34 @@ for (const [columns, rows, popupCompact] of [[64, 12, true], [80, 24, false], [1
     check(`${columns}x${rows}: the title and the three sign-in choices remain visible, Sign in with Google first`, words.includes('Connect Google Gemini') && words.indexOf('Sign in with Google — your plan') >= 0 && words.indexOf('Sign in with Google — your plan') < words.indexOf('API key — the easiest') && words.includes('Google account — six steps'), '', ggCardFix)
     if (popupCompact) check("the compact card has only its title, one note, three single-line choices and Google's agy row", board.lines().filter(l => l.trim()).length === 6, '', ggCardFix)
   } finally { board.unmount() }
+}
+const prevAgyPath = process.env.MERCURY_AGY_PATH
+const prevPath = process.env.PATH
+process.env.MERCURY_AGY_PATH = join(process.env.MERCURY_CONFIG_DIR ?? tmpdir(), 'missing-agy-binary')
+process.env.PATH = ''
+try {
+  for (const [columns, rows] of [[80, 24], [120, 40]] as const) {
+    const board = await mountOffscreen(
+      createElement(AppStateProvider, null, createElement(KeybindingSetup, null, createElement(GeminiConnect, { onResult: () => {} }))),
+      columns,
+      rows,
+    )
+    try {
+      await waitFor(() => board.screen().includes("Google's agy"), 2000)
+      for (let i = 0; i < 3; i++) { board.push(KEY.down); await settle(40) }
+      board.push(KEY.enter)
+      const shownAgy = await waitFor(() => board.screen().includes("Google's agy") && board.screen().includes('antigravity.google/cli/install'), 2000)
+      check(`${columns}x${rows}: selecting Google's agy when absent opens the agy detail leg with the full install command`, shownAgy && !board.screen().includes('RENDER ERROR'), board.lines().join('\n'))
+      board.push(KEY.esc)
+      const back = await waitFor(() => board.screen().includes('Sign in with Google — your plan'), 2000)
+      check(`${columns}x${rows}: Esc on the agy detail leg returns cleanly to the Gemini choice list`, back, board.lines().join('\n'))
+    } finally { board.unmount() }
+  }
+} finally {
+  if (prevAgyPath === undefined) delete process.env.MERCURY_AGY_PATH
+  else process.env.MERCURY_AGY_PATH = prevAgyPath
+  if (prevPath === undefined) delete process.env.PATH
+  else process.env.PATH = prevPath
 }
 const { composeLogins } = await import('./face-logins-stills.ts')
 for (const [columns, rows] of [[120, 40], [178, 51]] as const) {

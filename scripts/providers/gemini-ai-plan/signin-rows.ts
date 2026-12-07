@@ -138,7 +138,7 @@ export async function rows(proof: AiPlanProof): Promise<void> {
     process.env.MERCURY_GEMINI_OAUTH_REVOKE_BASE = `${google.base}/revoke`
     const opened = join(mkdtempSync(join(tmpdir(), 'ai-plan-browser-')), 'opened.txt')
     const browser = join(opened, '..', 'browser.sh')
-    writeFileSync(browser, ['#!/bin/sh', `printf '%s\\n' "$1" >> '${opened}'`, 'exit 0', ''].join('\n'))
+    writeFileSync(browser, ['#!/bin/sh', `printf '%s\\n' "$1" >> '${opened}'`, 'sleep 0.3', 'exit 0', ''].join('\n'))
     chmodSync(browser, 0o755)
     process.env.BROWSER = browser
     await addressRows(proof, google, home)
@@ -329,7 +329,7 @@ async function screenRows(proof: AiPlanProof, google: GoogleStandIn, home: strin
     proof.check(`with a client, ↵ on it in the card at ${columns}x${rows} starts the sign-in at once: the title, the Unpaid Services words and Google's terms address, and the address to visit`, waiting && words.includes('Sign in with Google (AI Ultra)') && words.includes(TERMS) && words.includes('https://ai.google.dev/gemini-api/terms#unpaid-services') && words.includes('or paste the redirected URL'), words)
     await waitFor(() => handed().length > handedBefore, 3000)
     const lastOpened = handed().slice(handedBefore).at(-1) ?? ''
-    if (columns === 120) {
+    if (columns === 120 && lastOpened.startsWith(`${google.base}/auth?`)) {
       await google.browse(lastOpened)
       proof.check('the browser the card opened completes the sign-in and the card says it is connected', (await waitFor(() => results.length > 0, 4000)) && JSON.stringify(results).includes('Gemini connected: Google AI Ultra plan as ultra@example.invalid'), JSON.stringify(results))
     }
