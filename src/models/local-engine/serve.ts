@@ -276,7 +276,7 @@ export async function startEngine(request: EngineServeRequest, io: ServeIo = {})
   const freeBytes = Math.max(0, raw + heldBytesOf(live, LIVE_STATES, 'memory') - heldBytesOf(other, ['starting'], 'memory'))
   if (raw > 0 && engineStartTight(placed, freeBytes)) {
     const ollama = await portFree(11434).then(free => !free)
-    const offers = memoryOffers(role === 'session' && readRecord(cwd, 'local-gguf') !== null ? [{ name: 'local-gguf' }] : [], ollama)
+    const offers = memoryOffers(role === 'session' && LIVE_STATES.includes(reconcileRecord(cwd, 'local-gguf')?.state ?? '') ? [{ name: 'local-gguf' }] : [], ollama)
     const holds = engineLadder(point, machine)
       .map(rung => rung.window)
       .filter(window => window < request.window)
