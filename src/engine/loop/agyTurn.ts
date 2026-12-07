@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { createTwoFilesPatch } from 'diff'
 import type { ContentBlock as AcpContentBlock, RequestPermissionRequest, RequestPermissionResponse, SessionUpdate, StopReason, ToolCallContent } from '@agentclientprotocol/sdk'
-import type { AgyClient, AgySessionOpened } from '../../integrations/antigravity/agyClient.js'
+import { AGY_CANCEL_GRACE_MS, type AgyClient, type AgySessionOpened } from '../../integrations/antigravity/agyClient.js'
+import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 import { AgyFailureError, agyFailureLine, type AgyFailure } from '../../integrations/antigravity/agyFailures.js'
 import type { AgyBridge } from '../../integrations/mcp/agyBridge.js'
 import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
@@ -267,11 +268,32 @@ async function* agyTurnBody(params: TurnParams, emit: EventMint): AsyncGenerator
     ask: (req, askSignal) => new Promise(answer => items.enqueue({ kind: 'ask', req, signal: askSignal, answer })),
   }
   const release = link.bridge.lend({ toolUseContext, canUseTool: params.canUseTool })
-  const onAbort = (): void => void link.client.cancel(session.sessionId)
+  let grace: ReturnType<typeof startTimeout> | undefined
+  let pending = true
+  const finish = (item: Extract<Item, { kind: 'done' | 'error' }>): void => {
+    if (!pending) return
+    pending = false
+    stopTimeout(grace)
+    items.enqueue(item)
+  }
+  const onAbort = (): void => {
+    release()
+    if (!pending) return
+    grace = startTimeout(() => {
+      if (!pending) return
+      pending = false
+      void link.close().then(
+        () => items.enqueue({ kind: 'done', stopReason: 'cancelled', failure: null }),
+        (error: unknown) => items.enqueue({ kind: 'error', error }),
+      )
+    }, AGY_CANCEL_GRACE_MS)
+    grace.unref?.()
+    void link.client.cancel(session.sessionId).catch(passedOver)
+  }
   signal.addEventListener('abort', onAbort, { once: true })
   link.client.prompt(session.sessionId, agyPromptOf(params.messages)).then(
-    result => items.enqueue({ kind: 'done', ...result }),
-    (error: unknown) => items.enqueue({ kind: 'error', error }),
+    result => finish({ kind: 'done', ...result }),
+    (error: unknown) => finish({ kind: 'error', error }),
   )
 
   const live: { segment: Segment | null } = { segment: null }
@@ -371,6 +393,8 @@ async function* agyTurnBody(params: TurnParams, emit: EventMint): AsyncGenerator
     }
     throw new Error('agy ended the turn without answering the prompt')
   } finally {
+    pending = false
+    stopTimeout(grace)
     signal.removeEventListener('abort', onAbort)
     release()
     link.turn = null
