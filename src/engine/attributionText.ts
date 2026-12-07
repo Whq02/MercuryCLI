@@ -5,22 +5,14 @@ type AttributionTexts = {
   pr: string
 }
 
-const DEFAULT_COMMIT_ATTRIBUTION = 'Co-Authored-By: Mercury <https://mercury-cli.ai>'
-const DEFAULT_PR_ATTRIBUTION = 'Generated with [Mercury CLI](https://mercury-cli.ai)'
+const MERCURY_COMMIT_ATTRIBUTION = 'Co-Authored-By: Mercury <https://mercury-cli.ai>'
+const MERCURY_PR_ATTRIBUTION = 'Generated with [Mercury CLI](https://mercury-cli.ai)'
 
 export function getAttributionTexts(): AttributionTexts {
   const credit = getInitialSettings().credit
-  if (credit?.lines != null) {
-    return {
-      commit: credit.lines.commit ?? DEFAULT_COMMIT_ATTRIBUTION,
-      pr: credit.lines.pr ?? DEFAULT_PR_ATTRIBUTION,
-    }
-  }
-  if (credit?.mercury === false) {
-    return { commit: '', pr: '' }
-  }
+  const mercury = credit?.mercury === true
   return {
-    commit: DEFAULT_COMMIT_ATTRIBUTION,
-    pr: DEFAULT_PR_ATTRIBUTION,
+    commit: credit?.lines?.commit ?? (mercury ? MERCURY_COMMIT_ATTRIBUTION : ''),
+    pr: credit?.lines?.pr ?? (mercury ? MERCURY_PR_ATTRIBUTION : ''),
   }
 }
