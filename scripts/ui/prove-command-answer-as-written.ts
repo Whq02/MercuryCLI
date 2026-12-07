@@ -300,7 +300,7 @@ console.log('\n§6 an answer that is Markdown on purpose, or that carries an age
     }
 
     const noSeat = await byScreen('/crew seats')
-    check('/crew seats with no seat attached answers plainly: its row is marked and keeps its <placeholder>', noSeat !== undefined && marked(noSeat) && has(await paint(noSeat, 100), '/crew attach <codex|opencode|goose>'), `${noSeat === undefined ? 'no receipt row' : j(noSeat).slice(0, 200)} — ${HELPER}`)
+    check('/crew seats with no seat attached answers plainly: its row is marked and keeps its <placeholder>', noSeat !== undefined && marked(noSeat) && has(await paint(noSeat, 100), '/crew attach <codex|opencode|goose|antigravity>'), `${noSeat === undefined ? 'no receipt row' : j(noSeat).slice(0, 200)} — ${HELPER}`)
     const settled: { hand: ((settlement: Omit<SeatTurnSettlement, 'seatId'>) => void) | null } = { hand: null }
     const transport: ExternalSeatTransport = {
       adapterKind: 'probe-adapter', displayName: 'Probe', mercuryOwnsProcess: true,

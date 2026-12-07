@@ -88,6 +88,7 @@ const sessionDir = join(homedir(), '.gemini', 'antigravity-cli', 'standin-sessio
 const sessions = new Map()
 let active = null
 let pending = null
+const abandoned = new Set()
 let nextOutboundId = 900
 
 function send(msg) {
@@ -385,12 +386,17 @@ rl.on('line', line => {
       const { onAnswer } = pending
       pending = null
       onAnswer(msg)
+    } else if (abandoned.delete(msg.id)) {
+      record({ dir: 'meta', event: 'ask-answer', late: true, outcome: msg.result?.outcome ?? null, error: msg.error ?? null })
     }
     return
   }
   if (msg.id === undefined) {
     if (msg.method === 'session/cancel' && active && active.sessionId === msg.params?.sessionId) {
-      if (pending) record({ dir: 'meta', event: 'ask-abandoned', askId: pending.id })
+      if (pending) {
+        record({ dir: 'meta', event: 'ask-abandoned', askId: pending.id })
+        abandoned.add(pending.id)
+      }
       active.abortCall?.()
       finishPrompt({ stopReason: 'cancelled' })
     }
