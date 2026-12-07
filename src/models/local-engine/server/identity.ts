@@ -133,6 +133,7 @@ export const LLAMACPP_RELEASE_ASSETS = {
   },
 } as const
 export const LLAMACPP_RUNTIME_BIN = ['.local', 'share', 'mercury-host', 'runtime', 'llama.cpp', 'build', 'bin'] as const
+export const LLAMACPP_RUNTIME_BIN_WIN32 = ['Mercury', 'host', 'runtime', 'llama.cpp', 'build', 'bin'] as const
 
 export type LlamaReleaseFile = { name: string; url: string; bytes: number; sha256: string }
 export type LlamaReleaseAsset = LlamaReleaseFile & { runtime?: LlamaReleaseFile; glibc?: string }

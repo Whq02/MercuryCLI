@@ -61,7 +61,8 @@ there is a real choice:
   that does not fit says so with nothing downloaded.
 - **the engine**: the first llama.cpp that knows the file's architecture and
   pre-tokenizer, looked for in this order: a `llama-server` you named, Mercury's
-  own folder (`~/.local/share/mercury-host/runtime/llama.cpp`), `PATH`, then
+  own folder (`~/.local/share/mercury-host/runtime/llama.cpp`; on Windows
+  `%LOCALAPPDATA%\Mercury\host\runtime\llama.cpp`), `PATH`, then
   Homebrew. If none of them is known to load the file, because it is too old or
   does not say its build, the line says what it found and asks. The first choice
   fetches llama.cpp's pinned release for this machine (macOS, Windows and
@@ -188,7 +189,10 @@ downloads the pinned release's build for this machine from
 beside an NVIDIA card the CUDA build and its CUDA runtime, else the Vulkan
 build where a Vulkan device is found, else the CPU build), checks its size and
 SHA-256 digest, then unpacks it into
-`~/.local/share/mercury-host/runtime/llama.cpp/build/bin`.
+`~/.local/share/mercury-host/runtime/llama.cpp/build/bin`, or on Windows
+`%LOCALAPPDATA%\Mercury\host\runtime\llama.cpp\build\bin`. A `llama-server.exe`
+that an earlier Mercury left in `~\.local\share\mercury-host` on Windows is
+still found.
 
 On Linux a release build is fetched only where the machine's glibc
 (`getconf GNU_LIBC_VERSION`) is at least what that build's files need; the

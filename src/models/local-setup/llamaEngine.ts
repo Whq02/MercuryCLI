@@ -7,12 +7,12 @@ import { logError } from '../../platform/logs/errorLog.js'
 import { executableName, hostOsFamily } from '../../platform/host-os/programs.js'
 import { compareGgufWithEngine } from '../hosting/ggufHeader.js'
 import { bytesWords } from '../hosting/bank.js'
-import { LLAMACPP_BUILD_FLOOR, LLAMACPP_RELEASE, LLAMACPP_RUNTIME_BIN, llamaBuildStated, llamaCppWords, llamaReleaseFiles, llamaStanding, type LlamaReleaseAsset } from '../local-engine/server/identity.js'
-import { fetchLlamaRelease, keptLlamaServer, llamaGpuOf, LlamaInstallError, llamaServerStartsOutcome } from '../local-engine/server/llama.js'
+import { LLAMACPP_BUILD_FLOOR, LLAMACPP_RELEASE, llamaBuildStated, llamaCppWords, llamaReleaseFiles, llamaStanding, type LlamaReleaseAsset } from '../local-engine/server/identity.js'
+import { fetchLlamaRelease, keptLlamaServer, llamaGpuOf, LlamaInstallError, llamaRuntimeBin, llamaRuntimeBins, llamaServerStartsOutcome } from '../local-engine/server/llama.js'
 import type { EngineGpu } from '../local-engine/server/models.js'
 import type { GgufHeader, GgufMachine } from './ggufFit.js'
 import { ggufLazyOnCpu } from './ggufModels.js'
-import { resolveSetupIo } from './setupIo.js'
+import { resolveSetupIo, type ResolvedSetupIo } from './setupIo.js'
 import type { SetupIo } from './setupTypes.js'
 
 export interface LlamaEngine { path: string; where: 'named' | 'mercury' | 'path' | 'homebrew'; build?: number; commit?: string; flags: ReadonlySet<string>; card?: EngineGpu; unstartable?: string }
@@ -106,8 +106,10 @@ export async function llamaServerPaths(seam: SetupIo & { serverCommand?: string 
   const add = (path: string | undefined, where: LlamaEngine['where']): void => { if (path !== undefined && !found.some(row => row.path === path)) found.push({ path, where }) }
   const remembered = namedLlamaServer()
   if (remembered !== undefined && io.exists(remembered)) add(remembered, 'named')
-  const built = join(io.home, ...LLAMACPP_RUNTIME_BIN, executableName('llama-server', io.platform))
-  if (io.exists(built)) add(built, 'mercury')
+  for (const bin of llamaRuntimeBins(io.home, io.platform, io.env)) {
+    const built = join(bin, executableName('llama-server', io.platform))
+    if (io.exists(built)) add(built, 'mercury')
+  }
   add(await io.which('llama-server'), 'path')
   if (io.platform === 'darwin') for (const path of ['/opt/homebrew/bin/llama-server', '/usr/local/bin/llama-server']) if (io.exists(path)) add(path, 'homebrew')
   return found
@@ -168,24 +170,24 @@ export function llamaEngineWords(engine: LlamaEngine): string {
   return `${llamaEngineName(engine)}${engine.flags.has(LLAMA_SLEEP_FLAG) ? '' : ' · does not sleep when idle'}`
 }
 
-const llamaFetchSource = (asset: LlamaReleaseAsset, home: string): string => `from github.com/ggml-org/llama.cpp · sha256 ${llamaReleaseFiles(asset).map(file => `${file.sha256.slice(0, 12)}…`).join(' and ')} · into ${join(home, ...LLAMACPP_RUNTIME_BIN)}`
+const llamaFetchSource = (asset: LlamaReleaseAsset, bin: string): string => `from github.com/ggml-org/llama.cpp · sha256 ${llamaReleaseFiles(asset).map(file => `${file.sha256.slice(0, 12)}…`).join(' and ')} · into ${bin}`
 const llamaFetchBytes = (asset: LlamaReleaseAsset): number => llamaReleaseFiles(asset).reduce((sum, file) => sum + file.bytes, 0)
 const llamaFetchNames = (asset: LlamaReleaseAsset): string => llamaReleaseFiles(asset).map(file => file.name).join(' and ')
 
-export function llamaFetchWords(asset: LlamaReleaseAsset, home: string): string {
-  return `fetches ${llamaFetchNames(asset)} (${bytesWords(llamaFetchBytes(asset))}) ${llamaFetchSource(asset, home)}`
+export function llamaFetchWords(asset: LlamaReleaseAsset, io: Pick<ResolvedSetupIo, 'home' | 'platform' | 'env'>): string {
+  return `fetches ${llamaFetchNames(asset)} (${bytesWords(llamaFetchBytes(asset))}) ${llamaFetchSource(asset, llamaRuntimeBin(io.home, io.platform, io.env))}`
 }
 
 export async function llamaFetchChoice(asset: LlamaReleaseAsset, seam: SetupIo): Promise<{ words: string; note: string }> {
   const io = resolveSetupIo(seam)
   const keep = await keptLlamaServer({ platform: io.platform, home: io.home, env: io.env })
-  return { words: `fetch llama.cpp ${LLAMACPP_RELEASE.build} (${bytesWords(llamaFetchBytes(asset))}) to Mercury's own folder`, note: `${llamaFetchNames(asset)} ${llamaFetchSource(asset, io.home)}${keep !== undefined ? ` · the llama-server there is kept as ${basename(keep.kept)}` : ''}` }
+  return { words: `fetch llama.cpp ${LLAMACPP_RELEASE.build} (${bytesWords(llamaFetchBytes(asset))}) to Mercury's own folder`, note: `${llamaFetchNames(asset)} ${llamaFetchSource(asset, llamaRuntimeBin(io.home, io.platform, io.env))}${keep !== undefined ? ` · the llama-server there is kept as ${basename(keep.kept)}` : ''}` }
 }
 
 export async function fetchLlamaEngine(asset: LlamaReleaseAsset, seam: SetupIo & { onLine?: (line: string) => void } = {}): Promise<LlamaFetched> {
   const io = resolveSetupIo(seam)
   const say = seam.onLine ?? (() => {})
-  const bin = join(io.home, ...LLAMACPP_RUNTIME_BIN)
+  const bin = llamaRuntimeBin(io.home, io.platform, io.env)
   let fetched: Awaited<ReturnType<typeof fetchLlamaRelease>>
   try {
     fetched = await fetchLlamaRelease(asset, {

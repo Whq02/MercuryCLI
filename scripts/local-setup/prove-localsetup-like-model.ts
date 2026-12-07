@@ -591,6 +591,27 @@ try {
     }
   })
 
+  await point("59 · on Windows this checklist looks for Mercury's own llama-server.exe where /model installs it, Mercury\\host under %LOCALAPPDATA%, and after it in ~\\.local\\share\\mercury-host, where an earlier Mercury put it; a fetch from here names the first folder", "llamaServerPaths and llamaFetchWords in src/models/local-setup/llamaEngine.ts take the folder from llamaRuntimeBins and llamaRuntimeBin (src/models/local-engine/server/llama.ts), the ones the engine's own install uses", async () => {
+    const { llamaServerPaths, llamaFetchWords } = await import('../../src/models/local-setup/llamaEngine.ts')
+    const { llamaRuntimeBin } = await import('../../src/models/local-engine/server/llama.ts')
+    const { LLAMACPP_RELEASE_ASSETS } = await import('../../src/models/local-engine/server/identity.ts')
+    const landed = join(llamaRuntimeBin(proofHome, 'win32', {}), 'llama-server.exe')
+    const earlier = join(proofHome, '.local/share/mercury-host/runtime/llama.cpp/build/bin/llama-server.exe')
+    for (const exe of [landed, earlier]) {
+      mkdirSync(join(exe, '..'), { recursive: true })
+      writeFileSync(exe, '')
+    }
+    try {
+      const io = seam(await free(), { platform: 'win32', env: {}, serverCommand: undefined, serverArgs: undefined })
+      const own = (await llamaServerPaths(io as never)).filter(row => row.where === 'mercury').map(row => row.path)
+      const words = llamaFetchWords(LLAMACPP_RELEASE_ASSETS['win32-x64-cpu'], { home: proofHome, platform: 'win32', env: {} })
+      expect(landed === join(proofHome, 'AppData/Local/Mercury/host/runtime/llama.cpp/build/bin/llama-server.exe') && own.join(' | ') === [landed, earlier].join(' | ') && words.endsWith(` · into ${join(landed, '..')}`), `Mercury's own: "${own.join(' | ')}" · the fetch: "${words}"`)
+    } finally {
+      rmSync(join(proofHome, '.local'), { recursive: true, force: true })
+      rmSync(join(proofHome, 'AppData'), { recursive: true, force: true })
+    }
+  })
+
   await point('58 · with two llama.cpps whose devices differ, the machine\'s line measures and names the one ↵ takes first, the first in the search\'s order, so the line and the rows under it are about one engine: a CPU build in Mercury\'s folder before a newer card build on PATH, and the other way round', 'the engine named and measured by readSetupMachine in src/models/local-setup/setupList.ts is the first startable one of llamaEngineCandidates, the order llamaEngineFor walks', async () => {
     const { readSetupMachine, readSetupBank } = await import('../../src/models/local-setup/setupList.ts')
     const own = join(proofHome, '.local/share/mercury-host/runtime/llama.cpp/build/bin/llama-server')
