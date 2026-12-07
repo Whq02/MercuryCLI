@@ -1353,13 +1353,14 @@ Run `/accounts` to see every connected account and API key across all providers:
   does not; a missing tier taking the nearest present)
   and the status row says the ride (`gemini-4-argon ▸ gemini-4-argon-high`);
   a crewmate named onto the bare id takes the high row. The roster is never
-  read only at sign-in: before a chat it is re-read when older than five
-  minutes (a bounded wait, the chat proceeds on the cached roster after two
-  seconds), and a bare id's 404 forces one re-read (a row that appeared
-  meanwhile is taken and the chat retried once, else the 404 words carry the
-  kin; never a loop). An INVALID_ARGUMENT Google gives without detail
-  ("Request contains an invalid argument."), whether in flight or as an HTTP
-  400 after the server worked on the request, is retried once with the same
+  read only at sign-in: before a chat a read older than five minutes is
+  refreshed in the background. The chat waits up to two seconds only when
+  it has no roster rows. A 404 forces a roster read with a wait of up to five
+  seconds. If the first attempt now resolves to a different row, the chat
+  retries on that row. If the same row has already answered in this session,
+  it can retry on the busy ladder. Otherwise the 404 names the roster's kin.
+  An INVALID_ARGUMENT during the stream, or an HTTP 400 without detail
+  ("Request contains an invalid argument."), is retried once with the same
   shape and once more with plain function calling (AUTO in place of
   VALIDATED); the words that end the turn say where it came from ("HTTP 400
   after 15 s, before any answer byte" or "in flight at 15 s") and which
@@ -1421,7 +1422,7 @@ Run `/accounts` to see every connected account and API key across all providers:
   client (`MERCURY_GEMINI_AI_PLAN_CLIENT_ID`, with an optional
   `MERCURY_GEMINI_AI_PLAN_CLIENT_SECRET` from your environment or your own
   settings, never project settings). It uses the Gemini API
-  `interactions:createPerUserQuota` instead of Code Assist. `/model` offers
+  `interactions:createPerUserQuota` instead of Code Assist. `/model` lists
   Gemini 4 Neon, Gemini 4 Hydrogen, Gemini 4 Carbon and Gemini 3.5 Flash-Lite on
   this source; each has its own daily quota. Requests follow the Gemini API
   Unpaid Services Terms: Google may use your prompts, code and replies to
