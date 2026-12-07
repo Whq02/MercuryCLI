@@ -92,7 +92,7 @@ export function agyClientInfo(): { name: string; title: string; version: string 
 }
 
 function choicesOf(option: SessionConfigOption | undefined): { choices: AgyChoice[]; current?: string } {
-  if (option?.type !== 'select') return { choices: [] }
+  if (option === undefined || !('options' in option)) return { choices: [] }
   const choices: AgyChoice[] = []
   for (const entry of option.options) {
     if ('group' in entry) {
