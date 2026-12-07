@@ -1045,7 +1045,7 @@ follows as a notification. If the
 outage outlasts the probing, the row marks the run failed and sending a message
 resumes it.
 
-A session's side jobs (the chat's title, the away summary, the tool-use
+A session's side jobs (the away summary, the tool-use
 summaries, the state read, the feedback card, a hook's default model, the
 date parser and the fetch tool's summary) ride the main seat's own model at
 `low` effort: `low` wherever the road serves it (the Anthropic ladder, a GPT
@@ -1053,11 +1053,16 @@ session's live list, GLM, a road that grades its thinking), otherwise the
 served word nearest to `low`, the cheaper one when two are equally near
 (`medium` on a `none`/`medium`/`high` list; `none` on a `none`/`high` list,
 Mistral Medium 3.5's and Cohere Command A+'s shape), and no effort word on a
-road without effort control. On a local model the chat's title and the name a
+road without effort control. The chat's title and a bare `/rename` follow the
+same `low` floor, taking the serving local helper first when enabled, otherwise
+a cheaper model offered on the same provider road when one with known prices
+is listed (falling back to the seat's own model when none is listed). On a
+local model the chat's title and the name a
 bare `/rename` makes are asked with thinking off, in the server's own word for
-it, and within 1,024 output tokens. No second model id is ever asked for, and the
+it, and within 1,024 output tokens. Except for that same-provider title choice
+and the helper below, no second model id is asked for, and the
 session's effort dial (`/effort`, `MERCURY_EFFORT_LEVEL`) governs the turn,
-never a side job (the one case below excepted). A hook that names its own model runs that model at the
+never a side job. A hook that names its own model runs that model at the
 same `low` floor: the hook reads that road's model list first, within a bounded
 wait, and when the list cannot be read in time a question rides the road's own
 default effort and a crewmate runs at the session's dial. The one exception is the

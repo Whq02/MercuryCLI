@@ -243,7 +243,9 @@ cold-starts a helper server.
 `Helper model` has four choices:
 
 - **`off`** (default): background jobs use the session's own model at `low`
-  effort.
+  effort (automatic titles and bare `/rename` use a cheaper model offered by
+  the same provider when one is listed, otherwise the session's own model at
+  `low` effort).
 - **`2B (Mercury's engine)`** (`~5.0 GiB · an estimate`): serves
   `unsloth/Qwen3.5-2B-GGUF` (`local/qwen3.5-2b`) at a `32k` window on Mercury's
   engine as a separate `mercury-engine-helper` session service on its own free

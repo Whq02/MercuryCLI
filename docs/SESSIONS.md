@@ -287,9 +287,11 @@ because there is nothing to resume.
 A session's name updates in three stages: when created, `"new session ·
 <project> · ready"`; at your first message, the first line of
 the prompt; and after at least two assistant replies, a short generated title
-if no title has been set. The request uses the current model, or the local
-helper if it is serving, with an effort near `low` where supported. On a
-local model it disables thinking and caps the request at 1,024 output tokens.
+if no title has been set. The request uses the local helper if it is serving,
+otherwise a cheaper model offered by the same provider when one with known
+prices is listed, or the current model otherwise — always at an effort near
+`low` where supported. On a local model it disables thinking and caps the
+request at 1,024 output tokens.
 A failed attempt leaves the title unchanged and can retry after 15 minutes.
 A name never regresses to an earlier stage. `/title <words>` names the focused
 session yourself (a typed name outranks and outlives the generated title), and a
