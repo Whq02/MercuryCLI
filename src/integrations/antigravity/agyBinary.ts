@@ -1,7 +1,6 @@
-import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { isProofShapeRun } from '../../models/roads/privacyLevel.js'
-import { hostEnv } from '../../platform/environment/hostEnv.js'
+import { agyLaunchRoots } from '../../platform/environment/agyLaunchRoots.js'
 import { resolveProgramInPath } from '../../platform/host-os/programs.js'
 import { execFileNoThrowWithCwd } from '../../platform/processes/execFileNoThrow.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
@@ -23,7 +22,7 @@ const UPDATE_TIMEOUT_MS = 10 * 60_000
 const VERSION_PATTERN = /\b(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)\b/
 
 export function agyLookupCandidates(world: AgyLookupWorld): string[] {
-  const onPath = resolveProgramInPath(world.platform === 'win32' ? 'agy.exe' : 'agy', world.path, world.platform)
+  const onPath = !world.path ? null : resolveProgramInPath(world.platform === 'win32' ? 'agy.exe' : 'agy', world.path, world.platform)
   const atHome =
     world.platform === 'win32'
       ? join(world.localAppData || join(world.home, 'AppData', 'Local'), 'agy', 'bin', 'agy.exe')
@@ -36,7 +35,7 @@ export function agyCandidates(): string[] {
     const named = flagEnv('MERCURY_AGY_PATH')
     return named === undefined || named === '' || named === 'none' ? [] : [named]
   }
-  return agyLookupCandidates({ platform: process.platform, path: hostEnv().PATH ?? '', home: homedir(), localAppData: hostEnv().LOCALAPPDATA })
+  return agyLookupCandidates({ ...agyLaunchRoots, platform: process.platform })
 }
 
 export async function readAgyVersion(path: string): Promise<string | null> {

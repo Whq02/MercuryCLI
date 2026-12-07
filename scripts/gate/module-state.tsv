@@ -3269,6 +3269,7 @@ src/platform/editor/externalEditor.ts	EDITOR_DISPLAY_NAMES	process	module	Load-t
 src/platform/editor/externalEditor.ts	GUI_EDITOR_ARGS	process	module	load-time data; no local writer
 src/platform/editor/externalEditor.ts	NON_EDITOR_NAMES	process	module	Load-time lookup with no local writer
 src/platform/editor/externalEditor.ts	getExternalEditor	process	module	memoized process external editor resolution from VISUAL/EDITOR/PATH
+src/platform/environment/agyLaunchRoots.ts	agyLaunchRoots	process	module	load-time data; no local writer
 src/platform/environment/env.ts	GLOBAL_CONFIG_NAMES	process	module	load-time data; no local writer
 src/platform/environment/env.ts	JETBRAINS_IDES	process	module	Load-time list with no local writer
 src/platform/environment/env.ts	detectDeploymentEnvironment	process	module	memoized host deployment environment classification from env and host markers
