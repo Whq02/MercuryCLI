@@ -1,5 +1,6 @@
 import { homedir } from 'node:os'
-import { delimiter, isAbsolute, resolve } from 'node:path'
+import { posix, win32 } from 'node:path'
+import { programSearchDirs } from '../host-os/programs.js'
 import { passedOver } from '../errors/passedOver.js'
 import { isRecord } from '../primitives/isRecord.js'
 import { spawnSelfStamped, stampSpawnReceipt } from '../substrate/envStamps.js'
@@ -8,18 +9,17 @@ import { hostEnv } from './hostEnv.js'
 
 const ROOTS_ENV = 'MERCURY_AGY_LAUNCH_ROOTS'
 
-function launchPath(path: string): string {
+export function agyLaunchPath(path: string, platform: NodeJS.Platform = process.platform, cwd?: string): string {
+  const paths = platform === 'win32' ? win32 : posix
   if (!path) return ''
-  return path.split(delimiter).flatMap(raw => {
-    const dir = process.platform === 'win32' ? raw.replace(/^"(.*)"$/, '$1') : raw
-    if (isAbsolute(dir)) return [dir]
+  return programSearchDirs(path, platform).flatMap(dir => {
     try {
-      return [resolve(dir || '.')]
+      return [paths.resolve(cwd ?? '.', dir)]
     } catch (error) {
       passedOver(error)
       return []
     }
-  }).join(delimiter)
+  }).join(paths.delimiter)
 }
 
 function readRoots(): { path: string; home: string; localAppData?: string } {
@@ -34,7 +34,7 @@ function readRoots(): { path: string; home: string; localAppData?: string } {
       passedOver(error)
     }
   }
-  return { path: launchPath(hostEnv().PATH ?? ''), home: homedir(), localAppData: hostEnv().LOCALAPPDATA }
+  return { path: agyLaunchPath(hostEnv().PATH ?? ''), home: homedir(), localAppData: hostEnv().LOCALAPPDATA }
 }
 
 export const agyLaunchRoots = Object.freeze(readRoots())

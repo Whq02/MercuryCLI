@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import { abortedError } from '../../platform/async/sleep.js'
 import { isProofShapeRun } from '../../models/roads/privacyLevel.js'
 import { agyLaunchRoots } from '../../platform/environment/agyLaunchRoots.js'
 import { resolveProgramInPath } from '../../platform/host-os/programs.js'
@@ -38,15 +39,19 @@ export function agyCandidates(): string[] {
   return agyLookupCandidates({ ...agyLaunchRoots, platform: process.platform })
 }
 
-export async function readAgyVersion(path: string): Promise<string | null> {
-  const run = await execFileNoThrowWithCwd(path, ['--version'], { timeout: VERSION_TIMEOUT_MS })
+export async function readAgyVersion(path: string, signal?: AbortSignal): Promise<string | null> {
+  if (signal?.aborted) throw abortedError(signal)
+  const run = await execFileNoThrowWithCwd(path, ['--version'], { timeout: VERSION_TIMEOUT_MS, abortSignal: signal })
+  if (signal?.aborted) throw abortedError(signal)
   if (run.code !== 0) return null
   return VERSION_PATTERN.exec(`${run.stdout}\n${run.stderr}`)?.[1] ?? null
 }
 
-export async function findAgy(candidates: readonly string[] = agyCandidates()): Promise<AgyFound | null> {
-  for (const path of candidates) {
-    const version = await readAgyVersion(path)
+export async function findAgy(candidates?: readonly string[], signal?: AbortSignal): Promise<AgyFound | null> {
+  if (signal?.aborted) throw abortedError(signal)
+  for (const path of candidates ?? agyCandidates()) {
+    const version = await readAgyVersion(path, signal)
+    if (signal?.aborted) throw abortedError(signal)
     if (version !== null) return { path, version }
   }
   return null

@@ -47,6 +47,38 @@ export async function clientRows(road: Road): Promise<void> {
   const user = (text: string) => [{ type: 'text' as const, text }]
   installStandIn(road.binDir, '1.5.25', road.node)
 
+  {
+    const first = installStandIn(join(road.scratch, 'slow-version'), '1.5.24', road.node)
+    const next = installStandIn(join(road.scratch, 'next-version'), '1.5.25', road.node)
+    const log = road.nextLog('abort-discovery')
+    const controller = new AbortController()
+    const previousScenario = process.env.STANDIN_AGY_SCENARIO
+    process.env.STANDIN_AGY_LOG = log
+    process.env.STANDIN_AGY_SCENARIO = 'hold-version'
+    const work = rejected(findAgy([first, next], controller.signal))
+    let pid: number | undefined
+    try {
+      await until(() => metaOf(readStandInLog(log), 'started').length > 0)
+      pid = metaOf(readStandInLog(log), 'started')[0]?.pid
+      process.env.STANDIN_AGY_SCENARIO = 'turn'
+      controller.abort()
+      const outcome = await withDeadline(work, 2000, () => null)
+      let gone = false
+      if (pid !== undefined) {
+        try { process.kill(pid, 0) } catch { gone = true }
+      }
+      t.check('Esc stops a slow agy --version and discovery never probes the next candidate',
+        gone && outcome instanceof Error && outcome.name === 'AbortError' && metaOf(readStandInLog(log), 'started').length === 1,
+        json({ pid, gone, outcome: String(outcome), probes: metaOf(readStandInLog(log), 'started').length }))
+      if (gone) pid = undefined
+    } finally {
+      if (pid !== undefined) { try { process.kill(pid, 'SIGKILL') } catch {} }
+      await work
+      if (previousScenario === undefined) delete process.env.STANDIN_AGY_SCENARIO
+      else process.env.STANDIN_AGY_SCENARIO = previousScenario
+    }
+  }
+
   for (const before of [true, false]) {
     const controller = new AbortController()
     let child: NdjsonChildLike | undefined
