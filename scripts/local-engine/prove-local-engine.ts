@@ -308,6 +308,7 @@ section("serve against the fake llama-server: 503 while loading, the engine's ow
   check('a probe target written for the retired engine kind is unknown input: it names no target and nothing is probed', retired.targetCount === 0 && retired.servers.length === 0, JSON.stringify(retired))
   const slow = worldWithLlama('engine-slow', { env: { FAKE_LLAMA_SLOW_MS: '400' } })
   const slowPort = await freePort()
+  slow.env.FAKE_LLAMA_RESET = join(slow.root, 'reset')
   const slowChild = engineProcess(['serve', QWEN_2B.repo, '--name', 'qwen3.5-2b', '--context', '4096', '--port', String(slowPort), '--drain-seconds', '1'], { ...slow.env, HOME: slow.home })
   await until(async () => (await status(`http://127.0.0.1:${slowPort}/health`)) === 200, 15_000)
   const controller = new AbortController()
@@ -316,8 +317,14 @@ section("serve against the fake llama-server: 503 while loading, the engine's ow
   const cutSeen = await until(async () => slowChild.lines.some(line => line === `[${SPEAKER}] the client dropped the reply; the request to llama.cpp was cut`), 5_000)
   const closedSeen = await until(async () => readFileSync(slow.llamaLog, 'utf8').includes('client closed before the end'), 3_000)
   check("a client that drops the stream (Esc, an interrupt) drops the child's generation too: the engine cut the request to llama.cpp and said so; the fake llama-server saw the close before its end", cutSeen && closedSeen, JSON.stringify({ cutSeen, closedSeen, lines: slowChild.lines.slice(-3), log: readFileSync(slow.llamaLog, 'utf8').slice(-200) }))
+  writeFileSync(slow.env.FAKE_LLAMA_RESET, '')
+  const resetReply = await fetch(`http://127.0.0.1:${slowPort}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'qwen3.5-2b', stream: true, messages: [{ role: 'user', content: 'hi' }] }) }).then(r => r.text(), () => '')
+  const resetSeen = await until(async () => readFileSync(slow.llamaLog, 'utf8').includes('reset the stream'), 3_000)
+  await sleep(200)
   slowChild.kill('SIGTERM')
   await slowChild.exit
+  const slowDraining = slowChild.lines.find(line => line.startsWith('shutting down (SIGTERM): draining')) ?? ''
+  check('a stream the client dropped and a stream llama.cpp reset part-way each left the count of requests in progress once: the stop counts 0 and drains without waiting', resetSeen && !resetReply.includes('[DONE]') && slowDraining.includes('; 0 request(s) in progress ') && slowChild.lines.includes('shutting down: drained'), JSON.stringify({ resetSeen, resetReply: resetReply.slice(-120), slowDraining }))
   const keyWorld = worldWithLlama('engine-keyed')
   const keyFile = join(keyWorld.home, 'api-key')
   writeFileSync(keyFile, 'mercury[inference]: SECRET-KEY\n')

@@ -119,6 +119,13 @@ async function serve(): Promise<void> {
           return
         }
         response.write(chunk([{ finish_reason: null, index: 0, delta: { content: `${word} ` } }]))
+        if (env.FAKE_LLAMA_RESET !== undefined && existsSync(env.FAKE_LLAMA_RESET)) {
+          rmSync(env.FAKE_LLAMA_RESET)
+          await new Promise(resolve => setTimeout(resolve, 50))
+          note('reset the stream')
+          request.socket.resetAndDestroy()
+          return
+        }
         if (slowMs > 0) await new Promise(resolve => setTimeout(resolve, slowMs))
       }
       if (closed) return

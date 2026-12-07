@@ -423,7 +423,7 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
       })
     }
     const tick = (): void => {
-      if (inFlight === 0 || Date.now() >= deadline) finish()
+      if (inFlight <= 0 || Date.now() >= deadline) finish()
       else startTimeout(tick, 100)
     }
     tick()
@@ -486,6 +486,12 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
       if (body === undefined) return json(response, 400, { error: { message: 'the request body is not a JSON object', type: 'invalid_request_error', param: null, code: 'invalid_json' } })
       const payload = JSON.stringify(translateRequest(body))
       inFlight += 1
+      let settled = false
+      const settle = (): void => {
+        if (settled) return
+        settled = true
+        inFlight -= 1
+      }
       const upstream = httpRequest({ host: '127.0.0.1', port: innerPort, path: '/v1/chat/completions', method: 'POST', headers: { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(payload)), accept: String(request.headers.accept ?? '*/*') } }, reply => {
         const streaming = String(reply.headers['content-type'] ?? '').includes('text/event-stream')
         if (streaming) {
@@ -496,18 +502,18 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
           reply.on('end', () => {
             response.write(transformer.flush())
             response.end()
-            inFlight -= 1
+            settle()
           })
           reply.on('error', () => {
             response.end()
-            inFlight -= 1
+            settle()
           })
           return
         }
         const parts: Buffer[] = []
         reply.on('data', chunk => parts.push(chunk as Buffer))
         reply.on('end', () => {
-          inFlight -= 1
+          settle()
           const text = Buffer.concat(parts).toString('utf8')
           let parsed: Rec | undefined
           try {
@@ -523,12 +529,13 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
           json(response, reply.statusCode ?? 200, translateReply(parsed))
         })
         reply.on('error', () => {
-          inFlight -= 1
+          settle()
           response.end()
         })
       })
+      upstream.on('close', settle)
       upstream.on('error', error => {
-        inFlight -= 1
+        settle()
         if (!response.headersSent) json(response, 502, { error: { message: `llama.cpp did not answer: ${error.message}`, type: 'server_error', param: null, code: 'upstream' } })
         else response.end()
       })
