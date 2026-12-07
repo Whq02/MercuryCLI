@@ -159,6 +159,9 @@ export function streamOfNdjsonChild(c: NdjsonChildLike): Stream {
       unsubExit?.()
     },
   })
+  const writeLine = (line: string): void => {
+    if (line.trim() !== '' && c.write(line) === false) c.kill()
+  }
   let outBuffer = ''
   const output = new WritableStream<Uint8Array>({
     write(chunk) {
@@ -167,18 +170,14 @@ export function streamOfNdjsonChild(c: NdjsonChildLike): Stream {
       while (nl >= 0) {
         const line = outBuffer.slice(0, nl)
         outBuffer = outBuffer.slice(nl + 1)
-        if (line.trim() !== '' && c.write(line) === false) {
-          throw new Error('ACP child stdin is closed')
-        }
+        writeLine(line)
         nl = outBuffer.indexOf('\n')
       }
     },
     close() {
       const tail = (outBuffer + decoder.decode()).trim()
       outBuffer = ''
-      if (tail !== '' && c.write(tail) === false) {
-        throw new Error('ACP child stdin is closed')
-      }
+      writeLine(tail)
     },
   })
   return ndJsonStream(output, input)
