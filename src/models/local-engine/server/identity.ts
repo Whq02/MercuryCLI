@@ -1,6 +1,7 @@
 import { accessSync, constants } from 'node:fs'
-import { cpus, tmpdir } from 'node:os'
+import { cpus } from 'node:os'
 import { join } from 'node:path'
+import { getMercuryHome } from '../../../platform/environment/envUtils.js'
 import { MERCURY_VERSION } from '../../../platform/product/product.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 
@@ -166,7 +167,7 @@ export function llamaReleaseFiles(asset: LlamaReleaseAsset): LlamaReleaseFile[] 
 }
 
 export function engineChildPidFile(port: number): string {
-  return join(tmpdir(), 'mercury-engine', `port-${port}.pid`)
+  return join(getMercuryHome(), 'mercury-engine', `port-${port}.pid`)
 }
 
 export function executable(path: string): boolean {

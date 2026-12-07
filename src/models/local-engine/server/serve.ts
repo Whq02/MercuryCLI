@@ -361,8 +361,8 @@ export async function reapStaleChild(port: number, platform: NodeJS.Platform, sa
 export async function rememberChild(port: number, pid: number, startToken: (pid: number) => Promise<string | null> = getProcessStartTokenAsync): Promise<void> {
   const token = (await startToken(pid)) ?? ''
   const file = engineChildPidFile(port)
-  mkdirSync(dirname(file), { recursive: true })
-  writeFileSync(file, `${pid}\n${token}\n`)
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
+  writeFileSync(file, `${pid}\n${token}\n`, { mode: 0o600 })
 }
 
 type FrontState = 'loading' | 'ready' | 'draining'
