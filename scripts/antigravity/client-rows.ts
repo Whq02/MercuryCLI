@@ -19,7 +19,7 @@ import { permissionRuleValueFromString } from '../../src/permissions/rules/permi
 import { applyPermissionRulesToPermissionContext } from '../../src/permissions/rules/permissionDoor.ts'
 import { getEmptyToolPermissionContext, type ToolPermissionContext } from '../../src/tools/kit/tool.ts'
 import { startOnStandIn, type AskAnswer } from './agyHarness.ts'
-import { installStandIn, metaOf, readStandInLog, sentBy, shimVersion, type Road } from './standIn.ts'
+import { agyIn, installStandIn, metaOf, readStandInLog, sentBy, shimVersion, type Road } from './standIn.ts'
 
 const json = (value: unknown): string => JSON.stringify(value)
 const until = (pred: () => boolean, ms = 5000): Promise<boolean> => waitUntil(pred, { tries: Math.ceil(ms / 25), everyMs: 25 })
@@ -46,6 +46,38 @@ export async function clientRows(road: Road): Promise<void> {
   const { t } = road
   const user = (text: string) => [{ type: 'text' as const, text }]
   installStandIn(road.binDir, '1.5.25', road.node)
+
+  {
+    const first = installStandIn(join(road.scratch, 'slow-version'), '1.5.24', road.node)
+    const next = installStandIn(join(road.scratch, 'next-version'), '1.5.25', road.node)
+    const log = road.nextLog('abort-discovery')
+    const controller = new AbortController()
+    const previousScenario = process.env.STANDIN_AGY_SCENARIO
+    process.env.STANDIN_AGY_LOG = log
+    process.env.STANDIN_AGY_SCENARIO = 'hold-version'
+    const work = rejected(findAgy([first, next], controller.signal))
+    let pid: number | undefined
+    try {
+      await until(() => metaOf(readStandInLog(log), 'started').length > 0)
+      pid = metaOf(readStandInLog(log), 'started')[0]?.pid
+      process.env.STANDIN_AGY_SCENARIO = 'turn'
+      controller.abort()
+      const outcome = await withDeadline(work, 2000, () => null)
+      let gone = false
+      if (pid !== undefined) {
+        try { process.kill(pid, 0) } catch { gone = true }
+      }
+      t.check('Esc stops a slow agy --version and discovery never probes the next candidate',
+        gone && outcome instanceof Error && outcome.name === 'AbortError' && metaOf(readStandInLog(log), 'started').length === 1,
+        json({ pid, gone, outcome: String(outcome), probes: metaOf(readStandInLog(log), 'started').length }))
+      if (gone) pid = undefined
+    } finally {
+      if (pid !== undefined) { try { process.kill(pid, 'SIGKILL') } catch {} }
+      await work
+      if (previousScenario === undefined) delete process.env.STANDIN_AGY_SCENARIO
+      else process.env.STANDIN_AGY_SCENARIO = previousScenario
+    }
+  }
 
   for (const before of [true, false]) {
     const controller = new AbortController()
@@ -129,7 +161,7 @@ export async function clientRows(road: Road): Promise<void> {
       end.stopReason === 'end_turn' &&
         json(end.failure) === json({ kind: 'suspended', text: SUSPENSION_WORDS }) &&
         agySuspension()?.text === SUSPENSION_WORDS &&
-        (statSync(record).mode & 0o777) === 0o600,
+        (process.platform === 'win32' || (statSync(record).mode & 0o777) === 0o600),
       json({ end, held: agySuspension() }),
     )
     const again = await run.client.prompt(opened.sessionId, user('hello again'))
@@ -147,7 +179,7 @@ export async function clientRows(road: Road): Promise<void> {
     await run.client.close()
     const restartLog = road.nextLog('suspended-restart')
     process.env.STANDIN_AGY_LOG = restartLog
-    const restart = await rejected(startAgy({ path: join(road.binDir, 'agy'), cwd: road.workspace, mcpServers: [], onUpdate: () => {}, onPermission: async () => ({ outcome: { outcome: 'cancelled' } }) }))
+    const restart = await rejected(startAgy({ path: agyIn(road.binDir), cwd: road.workspace, mcpServers: [], onUpdate: () => {}, onPermission: async () => ({ outcome: { outcome: 'cancelled' } }) }))
     t.check(
       'agy is not started again in the same run',
       restart instanceof AgyFailureError && restart.failure.kind === 'suspended' && readStandInLog(restartLog).length === 0,

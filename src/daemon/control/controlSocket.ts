@@ -1,3 +1,4 @@
+import { agyExemptGeneration } from '../../platform/environment/agyRunGeneration.js'
 
 import net from 'node:net'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
@@ -345,6 +346,7 @@ export async function daemonControlRpc(
 ): Promise<DaemonReply & { frameWritten?: boolean }> {
   const timeoutMs = opts.timeoutMs ?? 2000
   const outbound: DaemonRpcRequest & { proto?: number; auth?: string } = { ...req }
+  if (outbound.op === SESSION_VERBS.sessionAdmit.daemon.op) outbound.agyGeneration = agyExemptGeneration()
   const stamped = AUTH_STAMPED_OPS.has(req.op)
   if (stamped) {
     outbound.proto = protoToStamp()

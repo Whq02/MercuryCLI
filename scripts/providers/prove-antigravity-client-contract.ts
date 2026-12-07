@@ -67,7 +67,7 @@ try {
   const reads = requests.filter(r => r.path === '/manifest/latest-arm64-mac.yml')
   check('the read was one bounded GET as an update client, no credential', reads.length === 1 && reads[0]!.method === 'GET' && reads[0]!.headers['user-agent'] === 'electron-builder' && reads[0]!.headers.authorization === undefined, JSON.stringify(reads[0]?.headers))
   check('the daily peek holds within the day', (await contract.peekAntigravityClient({ now })).kind === 'skipped' && requests.filter(r => r.path === '/manifest/latest-arm64-mac.yml').length === 1)
-  check('the record is mode 600 and carries the peek stamp', (statSync(contract.antigravityClientContractPath()).mode & 0o777) === 0o600 && contract.readAntigravityClientRecord().lastPeekAtMs === clock)
+  check('the record is mode 600 and carries the peek stamp', (process.platform === 'win32' || (statSync(contract.antigravityClientContractPath()).mode & 0o777) === 0o600) && contract.readAntigravityClientRecord().lastPeekAtMs === clock)
 
   console.log('── the manifest answers a NEWER version: learned, stored, presented in the User-Agent ──')
   manifest.version = bump(CONSTANT, 7)

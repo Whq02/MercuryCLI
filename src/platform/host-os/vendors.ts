@@ -229,3 +229,22 @@ export function unityEditorExecutablePath(
   if (platform === 'win32') return path.join(versionDir, 'Editor', 'Unity.exe')
   return path.join(versionDir, 'Editor', 'Unity')
 }
+
+export function agyProgramName(platform: NodeJS.Platform = process.platform): string {
+  return platform === 'win32' ? 'agy.exe' : 'agy'
+}
+
+export function agyDefaultPlace(
+  home: string,
+  localAppData: string | undefined,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  if (platform === 'win32') return path.join(localAppData || path.join(home, 'AppData', 'Local'), 'agy', 'bin', 'agy.exe')
+  return path.join(home, '.local', 'bin', 'agy')
+}
+
+export function agyInstallCommand(platform: NodeJS.Platform = process.platform): string {
+  return platform === 'win32'
+    ? 'irm https://antigravity.google/cli/install.ps1 | iex'
+    : 'curl -fsSL https://antigravity.google/cli/install.sh | bash'
+}

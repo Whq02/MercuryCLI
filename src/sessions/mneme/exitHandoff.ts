@@ -1,3 +1,4 @@
+import { agyOwnsTranscript } from '../../models/catalogue/utilityModel.js'
 import { getLastCacheSafeParams } from '../../crew/agents/forkedAgent.js'
 import { isUnattendedRun } from '../../screen/cockpit/runtimePosture.js'
 import type { NonNullableUsage } from '../../engine/request-parts/emptyUsage.js'
@@ -22,22 +23,25 @@ export function exitFarewell(farewell: string, note: ExitNoteOutcome, chars: num
   return `${first}, note kept (${inThousands(chars)} characters).${rest.length > 0 ? ` ${rest.join('. ')}` : ''}`
 }
 
-export function exitNoteDue(): boolean {
-  if (!lineageJoined() || isUnattendedRun()) return false
+function exitHandoffInput() {
+  if (!lineageJoined() || isUnattendedRun()) return null
   const session = openLineageSession()
-  if (session === null || handoffAsked(session.sessionId)) return false
+  if (session === null || agyOwnsTranscript(session.engine) || handoffAsked(session.sessionId)) return null
   const entry = ledgerEntryOf(session.projectKey, session.sessionId)
-  if (entry === null || entry.handoff !== null) return false
-  return getLastCacheSafeParams() !== null
+  if (entry === null || entry.handoff !== null) return null
+  const cacheSafeParams = getLastCacheSafeParams(session)
+  return cacheSafeParams === null ? null : { cacheSafeParams, sessionId: session.sessionId }
+}
+
+export function exitNoteDue(): boolean {
+  return exitHandoffInput() !== null
 }
 
 export async function leaveNoteBeforeExit(opts: { signal?: AbortSignal; budgetMs?: number; run?: AskRunner; onNotice?: (text: string) => void; onUsage?: (usage: NonNullableUsage) => void } = {}): Promise<ExitNoteOutcome> {
-  if (!exitNoteDue()) return 'skipped'
-  const session = openLineageSession()!
-  const params = getLastCacheSafeParams()!
+  const input = exitHandoffInput()
+  if (input === null) return 'skipped'
   const note = await askForHandoff({
-    cacheSafeParams: params,
-    sessionId: session.sessionId,
+    ...input,
     signal: opts.signal,
     budgetMs: opts.budgetMs ?? HANDOFF_EXIT_BUDGET_MS,
     run: opts.run,

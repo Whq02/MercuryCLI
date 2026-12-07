@@ -10,20 +10,36 @@ import {
 } from '../../roads/gemini/geminiAccounts.js'
 import { GEMINI_CONNECT_CANCELLED_RECEIPT } from '../../roads/gemini/geminiLogin.js'
 import {
+  geminiAiPlanLegLines,
   geminiGuideHint,
   geminiGuidePaneLines,
+  geminiPlanLegLines,
   type GeminiGuideLine,
   type GeminiGuideStepNumber,
 } from './geminiConnectGuide.js'
 
 type Setter<T> = React.Dispatch<React.SetStateAction<T>>
 
-type ClientStepsArgs = {
+type BrowserWaitArgs = {
   GuideLines: (props: { lines: GeminiGuideLine[] }) => React.ReactNode
-  step: GeminiGuideStepNumber
   tokens: ReturnType<typeof useMercuryTokens>
   compact: boolean
   popupCompact: boolean
+  phase: 'starting' | 'waiting' | 'exchanging'
+  listenerNote: string | undefined
+  authorizeUrl: string | undefined
+  paste: string
+  setPaste: (next: string) => void
+  submitPaste: (raw: string) => void
+  cursorOffset: number
+  setCursorOffset: Setter<number>
+  handlesRef: { current: GeminiConnectHandles | undefined }
+  settle: (receipt: string, ok?: boolean) => void
+  copying: SignInCopySaid
+}
+
+type ClientStepsArgs = BrowserWaitArgs & {
+  step: GeminiGuideStepNumber
   field: 'id' | 'secret'
   setField: Setter<'id' | 'secret'>
   clientId: string
@@ -39,20 +55,10 @@ type ClientStepsArgs = {
   submitClientSecret: (raw: string) => void
   note: string | undefined
   setNote: Setter<string | undefined>
-  phase: 'starting' | 'waiting' | 'exchanging'
-  listenerNote: string | undefined
-  authorizeUrl: string | undefined
-  paste: string
-  setPaste: (next: string) => void
-  submitPaste: (raw: string) => void
-  cursorOffset: number
-  setCursorOffset: Setter<number>
-  handlesRef: { current: GeminiConnectHandles | undefined }
-  settle: (receipt: string, ok?: boolean) => void
-  copying: SignInCopySaid
 }
 
-export function geminiClientSteps({ GuideLines, step, tokens, compact, popupCompact, field, setField, clientId, setClientId, submitClientId, clientCursor, setClientCursor, stepFiveBackRef, backToChoice, enterStep, clientSecret, setClientSecret, submitClientSecret, note, setNote, phase, listenerNote, authorizeUrl, paste, setPaste, submitPaste, cursorOffset, setCursorOffset, handlesRef, settle, copying }: ClientStepsArgs): React.ReactNode {
+export function geminiClientSteps(args: ClientStepsArgs): React.ReactNode {
+  const { GuideLines, step, tokens, compact, field, setField, clientId, setClientId, submitClientId, clientCursor, setClientCursor, stepFiveBackRef, backToChoice, enterStep, clientSecret, setClientSecret, submitClientSecret, note, setNote } = args
   if (step === 5) {
     return (
       <Box flexDirection="column" paddingX={1}>
@@ -111,10 +117,15 @@ export function geminiClientSteps({ GuideLines, step, tokens, compact, popupComp
     )
   }
 
+  return geminiBrowserWait('guide', args)
+}
+
+export function geminiBrowserWait(leg: 'guide' | 'plan' | 'ai-plan', { GuideLines, tokens, compact, popupCompact, phase, listenerNote, authorizeUrl, paste, setPaste, submitPaste, cursorOffset, setCursorOffset, handlesRef, settle, copying }: BrowserWaitArgs): React.ReactNode {
+  const planLines = leg === 'plan' ? geminiPlanLegLines : geminiAiPlanLegLines
   return (
     <Box flexDirection="column" paddingX={popupCompact ? 0 : 1}>
-      {popupCompact ? null : <GuideLines lines={geminiGuidePaneLines({ step: 6, compact })} />}
-      {phase === 'exchanging' ? <Text color={tokens.textSecondary}>Exchanging the authorization code…</Text> : null}
+      {popupCompact ? null : <GuideLines lines={leg === 'guide' ? geminiGuidePaneLines({ step: 6, compact }) : planLines(phase === 'waiting' ? 'opened' : undefined)} />}
+      {phase === 'exchanging' ? <Text color={tokens.textSecondary}>{leg === 'guide' ? 'Exchanging the authorization code…' : 'Exchanging the authorization code and reading your plan…'}</Text> : null}
       {listenerNote ? <Text color={tokens.warning}>{listenerNote}</Text> : null}
       {authorizeUrl && phase !== 'exchanging' ? (
         <>

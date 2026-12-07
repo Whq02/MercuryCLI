@@ -281,6 +281,7 @@ async function signInRows(proof: AiPlanProof, google: GoogleStandIn, stored: () 
 
 async function screenRows(proof: AiPlanProof, google: GoogleStandIn, home: string, opened: string): Promise<void> {
   proof.hint('to fix, the rows are geminiConnectRows in src/models/sign-in/gemini-connect/geminiConnectGuide.ts, the card src/models/sign-in/flow-cards/GeminiConnect.tsx, the boot face src/screen/boot-face/logins/picks.ts and runs.ts')
+  const handed = (): string[] => (existsSync(opened) ? readFileSync(opened, 'utf8').split('\n').filter(Boolean) : [])
   const { GeminiConnect } = await import('../../../src/models/sign-in/flow-cards/GeminiConnect.tsx')
   const { BootLoginsScreen, collectLoginsScreenFacts } = await import('../../../src/screen/boot-face/BootLoginsScreen.tsx')
   const { AppStateProvider } = await import('../../../src/screen/app-state/AppState.tsx')
@@ -321,11 +322,13 @@ async function screenRows(proof: AiPlanProof, google: GoogleStandIn, home: strin
     proof.check(`with a client, the card at ${columns}x${rows} offers Sign in with Google (AI Ultra) second, under the present Sign in with Google`, flat(shownCard).includes(ROW) && flat(shownCard).indexOf('Sign in with Google — your plan') < flat(shownCard).indexOf(ROW) && flat(shownCard).indexOf(ROW) < flat(shownCard).indexOf('API key — the easiest'), flat(shownCard))
     shownCard.push(KEY.down)
     await painted(120)
+    const handedBefore = handed().length
     shownCard.push(KEY.enter)
     const waiting = await waitFor(() => flat(shownCard).includes(`${google.base}/auth?`), 3000)
     const words = flat(shownCard)
     proof.check(`with a client, ↵ on it in the card at ${columns}x${rows} starts the sign-in at once: the title, the Unpaid Services words and Google's terms address, and the address to visit`, waiting && words.includes('Sign in with Google (AI Ultra)') && words.includes(TERMS) && words.includes('https://ai.google.dev/gemini-api/terms#unpaid-services') && words.includes('or paste the redirected URL'), words)
-    const lastOpened = existsSync(opened) ? readFileSync(opened, 'utf8').trim().split('\n').at(-1) ?? '' : ''
+    await waitFor(() => handed().length > handedBefore, 3000)
+    const lastOpened = handed().slice(handedBefore).at(-1) ?? ''
     if (columns === 120) {
       await google.browse(lastOpened)
       proof.check('the browser the card opened completes the sign-in and the card says it is connected', (await waitFor(() => results.length > 0, 4000)) && JSON.stringify(results).includes('Gemini connected: Google AI Ultra plan as ultra@example.invalid'), JSON.stringify(results))

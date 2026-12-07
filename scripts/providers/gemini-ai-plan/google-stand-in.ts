@@ -7,10 +7,10 @@ export const PLAN_SCOPE = 'https://www.googleapis.com/auth/generative-language.p
 
 type Jwk = { kty: string; crv: string; x: string; y: string }
 type Proof = { header: { typ?: string; alg?: string; jwk?: Jwk }; claims: { jti?: string; htm?: string; htu?: string; iat?: number; nonce?: string }; thumb: string; verified: boolean }
-export type Hit = { method: string; path: string; query: URLSearchParams; form: URLSearchParams; headers: Record<string, string | string[] | undefined>; proof?: Proof; answered: number; error?: string }
+type Hit = { method: string; path: string; query: URLSearchParams; form: URLSearchParams; headers: Record<string, string | string[] | undefined>; proof?: Proof; answered: number; error?: string }
 type Grant = { refreshToken: string; thumb: string; clientId: string; alive: boolean }
 
-export interface StandInScript {
+interface StandInScript {
   authorize: 'grant' | 'access_denied' | 'unauthorized_client'
   exchange: 'tokens' | 'no-refresh' | 'no-scope' | 'unauthorized_client' | 'bad-nonce' | 'bad-audience'
   refresh: 'tokens' | 'invalid_grant' | 'unauthorized_client' | 'server-error'

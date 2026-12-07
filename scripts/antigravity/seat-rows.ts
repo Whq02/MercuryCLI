@@ -1,5 +1,4 @@
 import { existsSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
 import React from 'react'
 import { waitUntil } from '../engine-durability/harness.ts'
 import { pinRecorderTerminal } from '../lib/proofHome.ts'
@@ -9,6 +8,7 @@ import { setCwdState } from '../../src/boot/process-state/processState.ts'
 import crew from '../../src/commands/crew/index.ts'
 import * as bridge from '../../src/crew/crewmates/seatBridge.ts'
 import { capabilityStateOf } from '../../src/crew/crewmates/capabilities.ts'
+import { agyInstallCommand } from '../../src/integrations/antigravity/agyBinary.ts'
 import { agyFailureLine, agySuspension, liftAgySuspension } from '../../src/integrations/antigravity/agyFailures.ts'
 import { permissionRuleValueFromString } from '../../src/permissions/rules/permissionRuleParser.ts'
 import { applyPermissionRulesToPermissionContext } from '../../src/permissions/rules/permissionDoor.ts'
@@ -20,7 +20,7 @@ import { useChatAsks, useChatAsksCard } from '../../src/screen/chat/useChatAsks.
 import { KeybindingSetup } from '../../src/screen/keys/KeybindingProviderSetup.tsx'
 import { getEmptyToolPermissionContext, type ToolPermissionContext } from '../../src/tools/kit/tool.ts'
 import { getAllBaseTools } from '../../src/tools/kit/toolList.ts'
-import { installStandIn, metaOf, readStandInLog, sentBy, type Road } from './standIn.ts'
+import { agyDefaultDir, agyIn, installStandIn, metaOf, readStandInLog, sentBy, type Road } from './standIn.ts'
 
 type LocalJSXCommandContext = import('../../src/commands/catalogue/command.ts').LocalJSXCommandContext
 type SeatTurnSettlement = import('../../src/crew/crewmates/seatBridge.ts').SeatTurnSettlement
@@ -104,7 +104,7 @@ export async function seatRows(road: Road): Promise<void> {
     const res = await call(args, ctx)
     return res.type === 'text' ? res.value : ''
   }
-  for (const shim of [join(road.binDir, 'agy'), join(road.home, '.local', 'bin', 'agy')]) {
+  for (const shim of [agyIn(road.binDir), agyIn(agyDefaultDir(road.home))]) {
     if (existsSync(shim)) rmSync(shim)
   }
   bridge._resetSeatBridgeForTesting()
@@ -114,7 +114,7 @@ export async function seatRows(road: Road): Promise<void> {
     const refused = await text('attach antigravity')
     t.check(
       'with no agy installed, /crew attach antigravity says so, gives Google’s install command and attaches nothing',
-      refused === "· attach refused — Google's agy is not installed. Google's install command: curl -fsSL https://antigravity.google/cli/install.sh | bash" &&
+      refused === `· attach refused — Google's agy is not installed. Google's install command: ${agyInstallCommand()}` &&
         bridge.listAttachedSeats().length === 0,
       refused,
     )

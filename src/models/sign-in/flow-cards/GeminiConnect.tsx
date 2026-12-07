@@ -3,7 +3,7 @@ import { useRef, useState } from 'react'
 import { Box, Text, useInput } from '../../../screen/themedRenderer.js'
 import TextInput from '../../../screen/composer/text-input/TextInput.js'
 import { Select } from '../../../screen/select/index.js'
-import { SignInCopyLine, useSignInCopy } from './SignInCopyLine.js'
+import { useSignInCopy } from './SignInCopyLine.js'
 import { errorMessageWithCause } from '../../../platform/errors/errors.js'
 import { openBrowser } from '../../../platform/host-os/browser.js'
 import { useTerminalSize } from '../../../screen/fullscreen-layout/useTerminalSize.js'
@@ -45,9 +45,7 @@ import {
   geminiGuidePaneLines,
   geminiGuideReturnStep,
   geminiGuideStep,
-  geminiAiPlanLegLines,
   geminiKeyLegLines,
-  geminiPlanLegLines,
   liveGeminiConnectFacts,
   pressGeminiPlanGate,
   type GeminiConnectFacts,
@@ -58,7 +56,7 @@ import {
 } from '../gemini-connect/geminiConnectGuide.js'
 import { KeyCardTitle } from './KeyCardTitle.js'
 import { usePopupCompact } from '../../../screen/overlays/popupFormContext.js'
-import { geminiClientSteps } from '../gemini-connect/clientSteps.js'
+import { geminiBrowserWait, geminiClientSteps } from '../gemini-connect/clientSteps.js'
 import { AGY_HELP_LINE, AGY_ROW_VALUE, agyConnectRow, runAgyRow, useAgyRowFacts } from '../agy-connect/agyConnectRow.js'
 
 function GuideLines({ lines }: { lines: GeminiGuideLine[] }): React.ReactNode {
@@ -136,7 +134,7 @@ export function GeminiConnect({
   const size = useTerminalSize()
   const compact = size.columns < LAYOUT_BREAKPOINTS.cockpitMin || size.rows < LAYOUT_BREAKPOINTS.cockpitMinRows
   const popupCompact = usePopupCompact().compact
-  const [leg, setLeg] = useState<'choice' | 'key' | 'guide' | 'plan' | 'ai-plan'>('choice')
+  const [leg, setLeg] = useState<'choice' | 'key' | 'guide' | 'plan' | 'ai-plan' | 'agy'>('choice')
   const [facts, setFacts] = useState<GeminiConnectFacts>(() => liveGeminiConnectFacts())
   const [step, setStep] = useState<GeminiGuideStepNumber>(1)
   const [opened, setOpened] = useState<GeminiGuideOpenState | undefined>(undefined)
@@ -164,7 +162,7 @@ export function GeminiConnect({
   }, [frame, planGateShown, leg])
   const agy = useAgyRowFacts({ readOnMount: true })
   const [agyFocused, setAgyFocused] = useState(false)
-  const [agyLines, setAgyLines] = useState<string[] | null>(null)
+  const [agyLines, setAgyLines] = useState<string[]>([])
   const [authorizeUrl, setAuthorizeUrl] = useState<string | undefined>(undefined)
   const copying = useSignInCopy()
   const handlesRef = useRef<GeminiConnectHandles | undefined>(undefined)
@@ -189,6 +187,7 @@ export function GeminiConnect({
     openRunRef.current += 1
     setClientSecret('')
     setPaste('')
+    setAgyFocused(false)
     setFacts(liveGeminiConnectFacts())
     setNote(undefined)
     setLeg('choice')
@@ -266,7 +265,11 @@ export function GeminiConnect({
   }, [leg, step])
 
   useInput((input, key, event) => {
-    if ((leg !== 'guide' && leg !== 'plan' && leg !== 'ai-plan') || (leg === 'guide' && step === 5)) return
+    if (leg === 'agy') {
+      if (key.escape) backToChoice()
+      return
+    }
+    if (leg === 'choice' || leg === 'key' || (leg === 'guide' && step === 5)) return
     if (key.escape) {
       if (step === 6 || leg === 'plan' || leg === 'ai-plan') {
         handlesRef.current?.cancel('cancelled from the connect surface')
@@ -341,14 +344,16 @@ export function GeminiConnect({
         </Text>
         <Select
           options={[...geminiConnectRows(facts), agyConnectRow(agy)]}
-          onFocus={value => {
-            setAgyFocused(value === AGY_ROW_VALUE)
-            setAgyLines(null)
-          }}
+          onFocus={value => setAgyFocused(value === AGY_ROW_VALUE)}
           onChange={value => {
             if (value === AGY_ROW_VALUE) {
               holdPlanGate(undefined)
-              void runAgyRow().then(run => (run.ok ? settle(run.lines[0]!, true) : setAgyLines(run.lines)))
+              void runAgyRow().then(run => {
+                if (settledRef.current) return
+                if (run.ok) return settle(run.lines[0]!, true)
+                setAgyLines(run.lines)
+                setLeg('agy')
+              })
               return
             }
             if (value !== 'plan') holdPlanGate(undefined)
@@ -402,7 +407,17 @@ export function GeminiConnect({
           onCancel={() => settle(GEMINI_CONNECT_CANCELLED_RECEIPT)}
         />
         {planGateShown && !frame ? <Text color={tokens.warning}>{GEMINI_PLAN_GATE_LINE}</Text> : null}
-        {agyLines !== null ? agyLines.map((line, index) => <Text key={index} wrap="wrap">{line}</Text>) : agyFocused ? <Text color={tokens.textSecondary} wrap="wrap">{AGY_HELP_LINE}</Text> : null}
+        {agyFocused ? <Text color={tokens.textSecondary} wrap="wrap">{AGY_HELP_LINE}</Text> : null}
+      </Box>
+    )
+  }
+
+  if (leg === 'agy') {
+    return (
+      <Box flexDirection="column" paddingX={popupCompact ? 0 : 1} gap={popupCompact ? 0 : 1}>
+        <Text bold color={tokens.accent}>Google's agy</Text>
+        {agyLines.map((line, index) => <Text key={index} wrap="wrap">{line}</Text>)}
+        <Text dimColor>esc back</Text>
       </Box>
     )
   }
@@ -412,40 +427,7 @@ export function GeminiConnect({
   }
 
   if (leg === 'plan' || leg === 'ai-plan') {
-    const legLines = leg === 'plan' ? geminiPlanLegLines : geminiAiPlanLegLines
-    return (
-      <Box flexDirection="column" paddingX={popupCompact ? 0 : 1}>
-        {popupCompact ? null : <GuideLines lines={legLines(phase === 'waiting' ? 'opened' : undefined)} />}
-        {phase === 'exchanging' ? <Text color={tokens.textSecondary}>Exchanging the authorization code and reading your plan…</Text> : null}
-        {listenerNote ? <Text color={tokens.warning}>{listenerNote}</Text> : null}
-        {authorizeUrl && phase !== 'exchanging' ? (
-          <>
-            {popupCompact ? null : <Text color={tokens.textMuted}>If nothing opened, visit:</Text>}
-            <Text color={tokens.info} wrap={popupCompact && copying.copyNote === null ? 'truncate-end' : 'wrap'}>
-              {authorizeUrl}
-            </Text>
-            <Box>
-              <Text color={tokens.textMuted}>or paste the redirected URL: </Text>
-              <TextInput
-                value={paste}
-                onChange={setPaste}
-                onSubmit={submitPaste}
-                mask="*"
-                cursorOffset={cursorOffset}
-                onChangeCursorOffset={setCursorOffset}
-                columns={48}
-                onEscape={() => {
-                  handlesRef.current?.cancel('cancelled from the connect surface')
-                  settle(GEMINI_CONNECT_CANCELLED_RECEIPT)
-                }}
-              />
-            </Box>
-          </>
-        ) : null}
-        <SignInCopyLine said={copying} />
-        <Text dimColor>{geminiGuideHint(6)}</Text>
-      </Box>
-    )
+    return geminiBrowserWait(leg, { GuideLines, tokens, compact, popupCompact, phase, listenerNote, authorizeUrl, paste, setPaste, submitPaste, cursorOffset, setCursorOffset, handlesRef, settle, copying })
   }
 
   if (step <= 4) {

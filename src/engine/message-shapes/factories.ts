@@ -3,6 +3,7 @@ import type { ApiUsage as Usage, ContentBlock, ContentBlockParam, ToolResultBloc
 import type { Progress } from '../../tools/kit/tool.js'
 import type { AssistantMessage, AssistantMessageError, Message, MessageOrigin, PartialFoldDirection, ProgressMessage, UserMessage } from './message.js'
 import type { PermissionMode } from '../../permissions/rules/permissions.js'
+import { isChooseAModel } from '../../models/facts/chooseAModel.js'
 import { MESSAGE_STAMPER } from '../rows/project.js'
 import { NO_CONTENT_MESSAGE } from './noContentMessage.js'
 import { COMMAND_ARGS_TAG, COMMAND_MESSAGE_TAG, COMMAND_NAME_TAG, LOCAL_COMMAND_CAVEAT_TAG, LOCAL_COMMAND_STDOUT_TAG } from './messageTags.js'
@@ -109,6 +110,7 @@ export function modelSwitchStdoutText(resolvedDisplay: string, facts?: ModelSwit
     : 'for this chat only'
   const lead = facts.words !== undefined && facts.model !== undefined && facts.words !== facts.model ? `${facts.words} → ${facts.model}` : `Model now: ${resolvedDisplay}`
   const when = facts.at === undefined ? '' : ` · ${facts.at}`
+  if (isChooseAModel(facts.previousModel)) return `${lead}${when} · ${standing}`
   const back = replaced ? 'switches this session back to' : 'switches back to'
   return `${lead}${when} · ${standing} — /model ${facts.previousModel} ${back} ${facts.previousDisplay}`
 }

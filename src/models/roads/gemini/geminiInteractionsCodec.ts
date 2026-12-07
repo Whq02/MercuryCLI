@@ -3,9 +3,9 @@ import type { CompatChatRequest, CompatMessage } from '../openaicompat/compatCha
 import { codeAssistSchema, GEMINI_SCHEMA_GRAMMAR, GEMINI_SKIP_SIGNATURE_VALIDATION, geminiContentParts } from './geminiCodec.js'
 import { geminiAiPlanModel, GEMINI_AI_PLAN_OUTPUT_TOKENS } from './geminiAiPlanModels.js'
 
-export type GeminiInteractionsText = { type: 'text'; text: string }
+type GeminiInteractionsText = { type: 'text'; text: string }
 
-export type GeminiInteractionsContent = GeminiInteractionsText | { type: 'image' | 'document'; mime_type?: string; data?: string; uri?: string }
+type GeminiInteractionsContent = GeminiInteractionsText | { type: 'image' | 'document'; mime_type?: string; data?: string; uri?: string }
 
 export type GeminiInteractionsStep =
   | { type: 'user_input'; content: GeminiInteractionsContent[] }

@@ -4,6 +4,7 @@ import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { emitFocusedSessionConnectorChanged, getFocusedSessionConnector, subscribeFocusedSessionConnector, withLanding } from '../../engine/connector/focusedConnector.js'
 import { armLandingWords, birthFallbackModel, birthModelOf, bootBirthFacts, passedOverDefaultReceipt, carriedConsentOf, carriedKitOf, carriedTypedModeOf, screenBirthModel, settleLandingWords, takeBootTitle, takeWornPresetKit } from './bootBirthFacts.js'
 import { hopIntoBoardSession, paintAdmissionNote } from './hopIntoSession.js'
+import { isAgyModel } from '../../models/catalogue/agyModel.js'
 import { mintImmediateReceipt } from '../../models/facts/seatReceipts.js'
 import { getInitialEffortSetting } from '../../models/effort/effort.js'
 import type { SessionKitV1 } from '../session-seat/sessionKit.js'
@@ -111,7 +112,7 @@ function birthModelForSignedInFamily(resolved: string | undefined, screenRoad: b
     if (passedOver !== null || resolved === undefined) return { setting: resolved, receipt: passedOver }
     if (!savedDefaultRoad(resolved)) return { setting: resolved, receipt: null }
     const { declaredRouteOf, providerDisplayName } = require('../../models/roads/routeLaw.js') as typeof import('../../models/roads/routeLaw.js')
-    if (declaredRouteOf(resolved) === 'local') return { setting: resolved, receipt: null }
+    if (declaredRouteOf(resolved) === 'local' || isAgyModel(resolved)) return { setting: resolved, receipt: null }
     const { computedDefault } = require('../../models/catalogue/computedDefault.js') as typeof import('../../models/catalogue/computedDefault.js')
     const decision = computedDefault()
     const fallback =
@@ -142,7 +143,7 @@ async function birth(req: BirthRequest): Promise<BirthOutcome> {
     await readComputedDefaultCatalogue()
   }
   const screen = screenBirthModel()
-  const resolved = screen === undefined ? undefined : birthModelOf(facts, req.model ?? null, screen)
+  const resolved = screen === undefined && !isAgyModel(req.model ?? '') ? undefined : birthModelOf(facts, req.model ?? null, screen)
   const born = birthModelForSignedInFamily(resolved, facts.model === null && (req.model ?? null) === null)
   const model = born.setting
   const effort = facts.effort ?? getInitialEffortSetting() ?? null

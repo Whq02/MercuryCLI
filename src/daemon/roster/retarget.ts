@@ -125,7 +125,7 @@ export class RetargetPart {
 
   patchSeatClaim(
     short: string,
-    patch: { model: string; modelSignOuts?: number; effort: string; respawnExtraArgv: readonly string[]; permissionMode: SeatPermissionMode; permissionModeTyped?: true },
+    patch: { model: string; agyGeneration?: string; modelSignOuts?: number; effort: string; respawnExtraArgv: readonly string[]; permissionMode: SeatPermissionMode; permissionModeTyped?: true },
   ): RunnerChildSpec | null {
     const h = this.handles.get(short)
     if (!h?.longLived) return null
@@ -133,6 +133,7 @@ export class RetargetPart {
     const { modelSignOuts: _replaced, ...spec } = ll.spec
     ll.spec = {
       ...spec,
+      agyGeneration: patch.agyGeneration ?? spec.agyGeneration,
       model: patch.model,
       ...(patch.modelSignOuts !== undefined ? { modelSignOuts: patch.modelSignOuts } : {}),
       effort: patch.effort,

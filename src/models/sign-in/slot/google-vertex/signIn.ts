@@ -142,6 +142,7 @@ export const signIn: SignIn = {
           url: `${baseUrl}/publishers/google/models/${encodeURIComponent(options.request.model)}:streamGenerateContent?alt=sse`,
           messages,
           fetchImpl: io.fetch,
+          fetchOwnsRedirects: true,
           ...(fields.road === 'key' ? { apiKeyHeader: true } : {}),
           onTurn: () => undefined,
         })

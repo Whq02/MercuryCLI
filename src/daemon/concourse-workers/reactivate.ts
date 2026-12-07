@@ -62,6 +62,7 @@ function refuseReactivate(
 export async function reactivateConcourseSession(
   rec: ConcourseWorkerRecordV1,
   args: {
+    agyGeneration?: string
     modelKey: string
     modelSignOuts?: number
     modelDisplayName?: string
@@ -136,6 +137,7 @@ export async function reactivateConcourseSession(
     const claimStartedAt = Date.now()
     const claimPosture = seatInitialPermissionMode(args.permissionMode)
     const claimed = await deps.claimWarm({
+      agyGeneration: args.agyGeneration,
       workspaceId: rec.workspaceId,
       sessionId: rec.sessionId,
       modelKey: args.modelKey,
@@ -228,6 +230,7 @@ export async function reactivateConcourseSession(
     args.by,
     reviveRoster,
     {
+      ...(args.agyGeneration !== undefined ? { agyGeneration: args.agyGeneration } : {}),
       allowStopped: true,
       clearCrash: true,
       kitOverride: kit,
@@ -260,6 +263,7 @@ export async function reactivateConcourseSession(
   deps.onSpawned?.(
     rec.runnerId,
     buildConcourseWorkerSpec({
+      agyGeneration: args.agyGeneration,
       runnerId: rec.runnerId,
       sessionId: rec.sessionId,
       workspaceId: rec.workspaceId,

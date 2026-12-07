@@ -1,3 +1,4 @@
+import { agyExemptGeneration } from '../../platform/environment/agyRunGeneration.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { flagSpellings, flagPair, flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { foldLegacyWorkerModelKey } from '../../screen/concourse-model/workerModels.js'
@@ -45,6 +46,7 @@ export function seatInitialPermissionMode(override?: PermissionMode): SeatPermis
 }
 
 export function buildConcourseWorkerSpec(args: {
+  agyGeneration?: string
   runnerId: string
   sessionId?: string
   workspaceId: string
@@ -77,6 +79,7 @@ export function buildConcourseWorkerSpec(args: {
       "'Idle', 'wait', or 'stand by' means end your turn — the harness wakes you on the next delivery. Never hold a turn open with sleeps or timers to stay available.",
     ].join('\n'),
     role: 'MERCURY_CONCOURSE_WORKER',
+    agyGeneration: args.agyGeneration ?? agyExemptGeneration(),
     agentName: args.runnerId,
     agentId: `${args.runnerId}@concourse`,
     cwd: args.cwd ?? args.workspaceId,

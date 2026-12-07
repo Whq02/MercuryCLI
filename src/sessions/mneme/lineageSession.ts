@@ -89,7 +89,7 @@ export function noteSessionEngine(model: string): void {
     if (seen !== null && seen.sessionId === sessionId) {
       if (open !== null && open.engine !== model && lineageKept()) {
         recordEngine(open.projectKey, sessionId, model)
-        open.engine = model
+        open = { ...open, engine: model }
       }
       return
     }

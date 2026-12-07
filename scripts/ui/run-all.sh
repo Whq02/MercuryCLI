@@ -6,7 +6,6 @@
 # gate-watch: design-system/readme.md docs/ENGINES.md mercury-skills/provider-apis/SKILL.md
 # gate-watch: scripts/cockpit-interaction/prove-action-graph.ts
 # gate-watch: scripts/critters/prove-critter-mini-drive.ts
-# gate-watch: scripts/engine-durability/harness.ts
 # gate-watch: scripts/ink-runtime/prove-viewport-clamp.ts
 # gate-watch: scripts/lib/*
 # gate-watch: scripts/search/lib/bundle-for-node.ts

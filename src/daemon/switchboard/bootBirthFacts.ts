@@ -109,8 +109,9 @@ export function screenBirthModel(): string | undefined {
   if (getUserSpecifiedModelSetting() === null) return undefined
   const saved = getEngineModel()
   const { declaredRouteOf } = require('../../models/roads/routeLaw.js') as typeof import('../../models/roads/routeLaw.js')
+  const { isAgyModel } = require('../../models/catalogue/agyModel.js') as typeof import('../../models/catalogue/agyModel.js')
   const family = declaredRouteOf(saved)
-  if (family === 'local') return saved
+  if (family === 'local' || isAgyModel(saved)) return saved
   if (family === null || !decision.considered.some(credential => credential.family === family)) return undefined
   if (family !== 'openai-compat') return saved
   const { isCompatModelCredentialed } = require('../../models/roads/openaicompat/compatAccounts.js') as typeof import('../../models/roads/openaicompat/compatAccounts.js')

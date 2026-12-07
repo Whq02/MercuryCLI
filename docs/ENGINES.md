@@ -940,11 +940,12 @@ Three wire families serve the providers:
   base-URL proxy.
 - **Native wires**: Z.AI, OpenAI through its Responses API (a shape a Grok
   subscription sign-in, OpenRouter's Responses models, OpenCode Zen's Responses
-  rows and a custom Responses endpoint ride on their own transports), and Gemini
-  through `streamGenerateContent` (used by Sign in with Google, your own OAuth
-  client, and Gemini API keys under `x-goog-api-key`, preserving signed
-  `thought_signature` parts across tool rounds on every Gemini credential),
-  and Devin through its own streamed ConnectRPC call.
+  rows and a custom Responses endpoint ride on their own transports), Gemini
+  through `streamGenerateContent` for Sign in with Google, your own OAuth
+  client and API keys under `x-goog-api-key`, and through Interactions for the
+  separate Google AI Ultra plan sign-in. The generation road preserves
+  `thoughtSignature` parts across tool rounds; the Interactions road replays
+  signed steps. Devin uses its own streamed ConnectRPC call.
 - **The OpenAI-compatible chat wire**: Moonshot/Kimi, DeepSeek, xAI's Grok
   models on an API key, Meta, Mistral, Nous Portal, OpenCode Zen (chat-completions rows),
   MiniMax, Together AI, Cohere, Groq, Melious AI, Cerebras, Fireworks AI, Qwen,
@@ -1263,6 +1264,7 @@ during setup:
 - **Anthropic:** Claude subscription, Console sign-in or API key.
 - **OpenRouter:** catalogue access through OAuth or an API key; model requests deny data collection and require every parameter from the start.
 - **Google Gemini:** Sign in with Google, an API key, or your own OAuth client.
+  The separate Google AI Ultra plan sign-in is offered only when its OAuth client is configured.
 - **Hugging Face:** device-code sign-in or Hub token.
 - **Kimi (Moonshot):** device-code sign-in or API key.
 - **GLM (Z.AI):** a GLM Coding Plan subscription key or a general pay-as-you-go API key (`/logins zai` or `ZAI_API_KEY` with `ZAI_KEY_PLAN=coding|general`).
@@ -1279,9 +1281,9 @@ Google's agy (the Antigravity CLI you install yourself) is not a model under
 Mercury's loop: a session runs it as its agent. The Connect Google Gemini card
 has a Google's agy row: with no agy found, ↵ shows Google's install command
 (Mercury never downloads, installs or updates agy); with agy found, the row
-reads its version and ↵ opens a session on it. Mercury starts `agy acp` (with
-`--process-per-session`, because it lends agy a local MCP server) in the
-session's folder with its ordinary environment, names itself in `clientInfo`,
+reads its version and ↵ opens a session on it. Mercury starts `agy acp` in the
+session's folder with its ordinary environment. It uses agy's process-per-session
+mode because it lends agy a local MCP server. Mercury names itself in `clientInfo`
 and sends each prompt as your words and attachments alone, with no system
 prompt. agy signs you in and keeps the sign-in; Mercury never reads or stores
 a Google token. Mercury lends agy only tools agy lacks (Recall, LspRead and
@@ -1297,8 +1299,9 @@ Run `/accounts` to see every connected account and API key across all providers:
 
 - **anthropic**: the account scope ring plus the API-key ladder, source-honest;
 - **openai**: the subscription store and the stored key, both shown when both exist;
-- **gemini**: Sign in with Google (your plan's quota), an API key, or your
-  own OAuth client. ↵ on Sign in with Google shows one line asking you to
+- **gemini**: Sign in with Google (Code Assist quota), an API key, your
+  own OAuth client, or the separate Google AI Ultra plan sign-in when configured.
+  ↵ on Sign in with Google shows one line asking you to
   check Google's latest terms for your plan; ↵ twice more within 20 seconds
   signs in. It asks at every sign-in; ↵ that makes a stored sign-in active
   does not ask.
@@ -1327,19 +1330,14 @@ Run `/accounts` to see every connected account and API key across all providers:
   own lane (`/model claude-…` stays the Anthropic lane). A roster row whose
   id ends in `-disabled` is a model Antigravity withholds from the plan:
   [Google's plan table](https://antigravity.google/docs/models), read
-  2026-10-25, lists Gemini 4 Argon on paid Google AI Pro plans (or trials
-  with eligible premium devices), Google AI Ultra and Enterprise, but not
-  Free or Google AI Plus; read again on 2026-11-11 it lists Gemini 4 Carbon
-  on Google AI Ultra and Enterprise alone; read again on 2026-11-20 it lists
-  Gemini 4 Hydrogen on paid Google AI Pro plans (not trials) and Gemini 4
-  Neon on paid Google AI Pro plans (or trials with eligible premium
-  devices), each of them on Ultra and Enterprise too and neither on Free or
-  Google AI Plus, both with a fourth thinking level (Extra, the row
-  `…-xhigh`). Claude Sonnet 5.5
-  and Opus 5.5 require non-trial Pro, Ultra or Enterprise; Sonnet 4.6, Opus
-  4.6 and GPT-OSS-120b leave the roster on November 30, 2026 (the table read
-  on 2026-11-22). A disabled row is
-  listed with its
+  2026-12-07, lists Gemini 4 Argon on Enterprise alone. Gemini 4 Carbon and
+  Neon are on paid Google AI Pro plans (or trials with eligible premium
+  devices), Google AI Ultra and Enterprise. Gemini 4 Hydrogen is on all
+  plans and is Antigravity's default on Free, Google AI Plus and standard
+  Google AI Pro trials. Neon and Hydrogen have a fourth thinking level
+  (Extra, the row `…-xhigh`). Claude Sonnet 5.5 and Opus 5.5 require
+  non-trial Pro, Ultra or Enterprise. The table no longer lists Sonnet 4.6,
+  Opus 4.6 or GPT-OSS-120b. A disabled row is listed with its
   state (`"withheld from Google AI Pro today — Google's roster names it …
   and answers 404 to the id; antigravity.google/docs/models says which plans
   include it; not offered as runnable"`) and is not selectable; a bare id
@@ -1354,13 +1352,14 @@ Run `/accounts` to see every connected account and API key across all providers:
   does not; a missing tier taking the nearest present)
   and the status row says the ride (`gemini-4-argon ▸ gemini-4-argon-high`);
   a crewmate named onto the bare id takes the high row. The roster is never
-  read only at sign-in: before a chat it is re-read when older than five
-  minutes (a bounded wait, the chat proceeds on the cached roster after two
-  seconds), and a bare id's 404 forces one re-read (a row that appeared
-  meanwhile is taken and the chat retried once, else the 404 words carry the
-  kin; never a loop). An INVALID_ARGUMENT Google gives without detail
-  ("Request contains an invalid argument."), whether in flight or as an HTTP
-  400 after the server worked on the request, is retried once with the same
+  read only at sign-in: before a chat a read older than five minutes is
+  refreshed in the background. The chat waits up to two seconds only when
+  it has no roster rows. A 404 forces a roster read with a wait of up to five
+  seconds. If the first attempt now resolves to a different row, the chat
+  retries on that row. If the same row has already answered in this session,
+  it can retry on the busy ladder. Otherwise the 404 names the roster's kin.
+  An INVALID_ARGUMENT during the stream, or an HTTP 400 without detail
+  ("Request contains an invalid argument."), is retried once with the same
   shape and once more with plain function calling (AUTO in place of
   VALIDATED); the words that end the turn say where it came from ("HTTP 400
   after 15 s, before any answer byte" or "in flight at 15 s") and which
@@ -1389,9 +1388,10 @@ Run `/accounts` to see every connected account and API key across all providers:
   model the roster names but Google does not serve answers 404 in Google's
   words. A chat goes to that endpoint's `streamGenerateContent` under
   Antigravity's own User-Agent (`antigravity/hub/<version> …`), whose version
-  follows Antigravity's update manifest (one bounded read a day, the shipped
-  2.34.0 as the fallback, skipped under traffic-off) because Google gates
-  newer models on it; the request wraps the Gemini request with the project
+  comes from a newer version learned from Antigravity's update manifest, or
+  the shipped 2.38.0. Browser sign-in and startup while signed in check the
+  manifest with a five-second deadline, skip it under traffic-off and wait a
+  day between successful reads, because Google gates newer models on it; the request wraps the Gemini request with the project
   and a request id, the system instruction tagged as a user part, the tools'
   schemas in the shape the endpoint accepts. What leaves the machine on this
   road: the prompt, the tool schemas and the tool results, under Google's
@@ -1407,7 +1407,7 @@ Run `/accounts` to see every connected account and API key across all providers:
   a refusal from the endpoint carries Google's words (an ineligible account
   with its validation link, an exhausted quota with Google's retry words, a
   model Google does not serve the account as a 404 naming the roster). The
-  terminal UI, daemon and session runner read the three sources from the same
+  terminal UI, daemon and session runner read the Gemini sources from the same
   auth-scoped store; the latest sign-in action is the active source (a
   pasted key makes the key active, and a completed Google sign-in makes that
   grant active), every receipt names the source requests ride, `/logins` and
@@ -1416,11 +1416,21 @@ Run `/accounts` to see every connected account and API key across all providers:
   The `/logins` card lists Sign in with Google first, as
   `Sign in with Google — your plan's quota: AI Pro, AI Ultra or a free account`
   (the browser opens Google's consent page for the Antigravity client; the
-  receipt names the tier, the e-mail and the roster count), the API key second, as
-  `API key — the easiest: create one in AI Studio, paste it here`: choosing it
-  opens https://aistudio.google.com/apikey in the browser, prints the address
-  for a box without one, and takes the key by one paste. The Google account (your own OAuth client) is third,
-  six numbered steps, each opening its Console page: 1. Create a Google Cloud project;
+  receipt names the tier, the e-mail and the roster count). When configured,
+  `Sign in with Google (AI Ultra)` comes next. It uses its own desktop OAuth
+  client (`MERCURY_GEMINI_AI_PLAN_CLIENT_ID`, with an optional
+  `MERCURY_GEMINI_AI_PLAN_CLIENT_SECRET` from your environment or your own
+  settings, never project settings). It uses the Gemini API
+  `interactions:createPerUserQuota` instead of Code Assist. `/model` lists
+  Gemini 4 Neon, Gemini 4 Hydrogen, Gemini 4 Carbon and Gemini 3.5 Flash-Lite on
+  this source; each has its own daily quota. Requests follow the Gemini API
+  Unpaid Services Terms: Google may use your prompts, code and replies to
+  improve its products, and reviewers may read them.
+  The API key and Google account (your own OAuth client) follow. Choosing
+  `API key — the easiest: create one in AI Studio, paste it here` opens
+  https://aistudio.google.com/apikey in the browser, prints the address for
+  a box without one, and takes the key by one paste. The
+  Google account has six numbered steps, each opening its Console page: 1. Create a Google Cloud project;
   2. Enable the Gemini API on it (that page picks the project, or creates one);
   3. Set up the consent screen for testing (on the Audience page: the user type
   External, and your own Google address under Test users, because
@@ -1999,7 +2009,10 @@ Google states no account spend or credit balance for the sign-in, and the absenc
 plan's own page. The compact view's one figures line keeps the same order
 with the rest counted, and the popup's header line and the `/logins` row
 carry the session model's own figure (`gemini-4-argon-high 42% left`) beside
-the tier and the read's age. A Google account signed in with your own OAuth client shows its
+the tier and the read's age. The separate Google AI Ultra plan sign-in has
+no usage figure; `/usage` shows a model's limit and any reset time Google
+reports only once that model reaches its daily quota. A Google account
+signed in with your own OAuth client shows its
 credits line and an absence line naming the view (the Cloud console Quotas
 page for the Generative Language API, or Google AI Studio), because Google
 states no usage, quota or credit figure to it: the Gemini API has no usage

@@ -12,7 +12,6 @@ import { toolResultBlockOf } from '../../engine/tool-dispatch/loopGuard.js'
 import { createAssistantMessage } from '../../engine/message-shapes/factories.js'
 import type { ToolResultBlockParam } from '../../engine/message-shapes/wire.js'
 import { withDeadline } from '../../platform/async/deadline.js'
-import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 import { isRecord } from '../../platform/primitives/isRecord.js'
 import { buildServePermissionContext, describeServedTool, describeToolError } from './mcpServer.js'
 
@@ -97,17 +96,15 @@ export async function startAgyBridge(): Promise<AgyBridge> {
     const onTurnAbort = (): void => controller.abort(TURN_ENDED_WORDS)
     turnSignal.addEventListener('abort', onTurnAbort, { once: true })
     calls.add(controller)
-    const limit = startTimeout(() => controller.abort(LIMIT_WORDS), AGY_CALL_LIMIT_MS)
-    const stopped = new Promise<CallToolResult>(resolve => {
-      controller.signal.addEventListener('abort', () => resolve(failure(String(controller.signal.reason))), { once: true })
-    })
     try {
       if (turnSignal.aborted) return failure(TURN_ENDED_WORDS)
-      return await Promise.race([runLent(lent, rawArgs ?? {}, turn, controller), stopped])
+      return await withDeadline(runLent(lent, rawArgs ?? {}, turn, controller), AGY_CALL_LIMIT_MS, () => {
+        controller.abort(LIMIT_WORDS)
+        return failure(LIMIT_WORDS)
+      }, { signal: controller.signal, onAbort: () => failure(String(controller.signal.reason)) })
     } catch (error) {
       return failure(describeToolError(error))
     } finally {
-      stopTimeout(limit)
       calls.delete(controller)
       turnSignal.removeEventListener('abort', onTurnAbort)
     }

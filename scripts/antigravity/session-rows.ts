@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { installStandIn, metaOf, readStandInLog, sentBy, type Road, type StandInEntry } from './standIn.ts'
 
@@ -20,7 +20,7 @@ export async function sessionRows(road: Road): Promise<void> {
   const { getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool.ts')
   const { createFileStateCacheWithSizeLimit } = await import('../../src/platform/files/fileStateCache.ts')
   const { flushSessionStorage } = await import('../../src/sessions/transcripts/sessionStorage.ts')
-  const { agySuspension } = await import('../../src/integrations/antigravity/agyFailures.ts')
+  const { agySuspension, liftAgySuspension } = await import('../../src/integrations/antigravity/agyFailures.ts')
   const { readAgyOffer } = await import('../../src/models/catalogue/agyModel.ts')
   const { getModelOptions } = await import('../../src/models/catalogue/modelOptions.ts')
   const { resolveHeadlessModel } = await import('../../src/daemon/runner/model.ts')
@@ -74,7 +74,6 @@ export async function sessionRows(road: Road): Promise<void> {
   const textOf = (rows: Row[]): string => rows.filter(row => row.type === 'text').map(row => String(row.text)).join('')
   const count = (method: string): number => sentBy(entries(), method).length
   const json = (value: unknown): string => JSON.stringify(value)
-  const liftSuspension = (): void => rmSync(join(process.env.MERCURY_CONFIG_DIR ?? '', 'antigravity', 'suspension.json'), { force: true })
   const seam = 'agyTurnEvents in src/engine/loop/agyTurn.ts, entered from the agy branch of turnDoorEvents in src/engine/turnDoor.ts'
 
   t.section('the session seam: an agy turn enters turnDoorEvents and fits RunEvent')
@@ -143,7 +142,7 @@ export async function sessionRows(road: Road): Promise<void> {
     t.check(`${scenario}: the run records the suspension for every process`, agySuspension() !== null, 'noteAgyFailure in src/integrations/antigravity/agyFailures.ts')
     const again = await turn('hello again')
     t.check(`${scenario}: a later prompt sends nothing: no prompt, no new session, no restart`, again.outcome?.status === 'failed' && count('session/prompt') === 1 && count('session/new') === 1 && metaOf(entries(), 'started').filter(entry => entry.argv?.[0] === 'acp').length === 1, `${json({ outcome: again.outcome, prompts: count('session/prompt'), sessions: count('session/new') })} — prompt in agyClient.ts refuses once suspended; agyTurn must not reopen agy`)
-    liftSuspension()
+    liftAgySuspension()
   }
 
   t.section('quota: shown with the reset as agy states it, never retried; the session stays')
@@ -176,6 +175,55 @@ export async function sessionRows(road: Road): Promise<void> {
   if (stillRunning && standInPid !== undefined) process.kill(standInPid, 'SIGTERM')
   if (finished === null) await ignored
   t.check('an unanswered cancel interrupts the turn, reaps its stand-in and closes the bridge', finished?.outcome?.status === 'interrupted' && count('session/cancel') === 1 && standInPid !== undefined && !stillRunning && listenerGone, `${json({ status: finished?.outcome?.status, cancels: count('session/cancel'), stillRunning, listenerGone })} — after the cancellation grace close the owned link in src/engine/loop/agyTurn.ts`)
+  const { agyTurnEvents } = await import('../../src/engine/loop/agyTurn.ts')
+  const { createUserMessage } = await import('../../src/engine/message-shapes/factories.ts')
+  {
+    fresh('hold-version')
+    const abortController = new AbortController()
+    const { waitUntil } = await import('../engine-durability/harness.ts')
+    const events = agyTurnEvents({ messages: [createUserMessage({ content: 'cancel before discovery finishes' })], querySource: 'repl_main_thread', toolUseContext: { abortController, options: { engineModel: 'agy', tools: [] }, getAppState: getDefaultAppState } } as never)
+    const consume = (async () => { for await (const event of events) if (event.kind === 'run_terminal') return event.terminal.reason; return undefined })()
+    const probe = () => metaOf(entries(), 'started').find(entry => entry.argv?.[0] === '--version')
+    await waitUntil(() => probe() !== undefined, { tries: 200, everyMs: 25 })
+    const pid = probe()?.pid
+    abortController.abort()
+    const reason = await withDeadline(consume, 2_000, () => null)
+    let reaped = false
+    if (pid !== undefined) {
+      try { process.kill(pid, 0) } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error; reaped = true }
+      if (!reaped) process.kill(pid, 'SIGTERM')
+    }
+    await consume
+    t.check('Esc ends a held session version probe before any ACP process starts', reason === 'aborted_streaming' && reaped && metaOf(entries(), 'started').length === 1, `${json({ reason, reaped, started: metaOf(entries(), 'started').map(e => e.argv) })} — openLink must forward the turn signal to findAgy`)
+  }
+  for (const abortFirst of [false, true]) {
+    fresh('hold,ignore-cancel')
+    const abortController = new AbortController()
+    const events = agyTurnEvents({
+      messages: [createUserMessage({ content: 'end the consumer before the held prompt returns' })],
+      querySource: 'repl_main_thread',
+      toolUseContext: { abortController, options: { engineModel: 'agy', tools: [] }, getAppState: getDefaultAppState },
+      canUseTool: () => new Promise(() => {}),
+    } as never)
+    let sawStream = false
+    const consume = async (): Promise<void> => {
+      for await (const event of events) {
+        if (event.kind !== 'stream_delta') continue
+        sawStream = true
+        if (abortFirst) abortController.abort()
+        break
+      }
+    }
+    const disposed = await withDeadline(consume().then(() => true), 10_000, () => false)
+    const pid = metaOf(entries(), 'started').find(entry => entry.argv?.[0] === 'acp' && entry.cwd === workspace)?.pid
+    let reaped = false
+    if (pid !== undefined) {
+      try { process.kill(pid, 0) } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error; reaped = true }
+      if (!reaped) process.kill(pid, 'SIGTERM')
+    }
+    const stopped = await bridgeStopped()
+    t.check(`an early iterator return ${abortFirst ? 'after Esc' : 'without Esc'} cancels exactly once and finishes bounded cleanup`, sawStream && disposed && reaped && stopped && count('session/cancel') === 1, `${json({ sawStream, disposed, reaped, stopped, cancels: count('session/cancel') })} — agyTurnBody must own the unfinished prompt until it settles or the link closes`)
+  }
   fresh('sign-in,turn')
   const cancelledSetup = await turn('do not send after Esc', { interruptOnSignIn: true })
   t.check('Esc at the sign-in notice closes the pending link before authentication or prompt', cancelledSetup.outcome?.status === 'interrupted' && count('authenticate') === 0 && count('session/prompt') === 0 && await bridgeStopped(), `${json({ outcome: cancelledSetup.outcome, auths: count('authenticate'), prompts: count('session/prompt') })} — cancellation covers setup and closes the session bridge`)

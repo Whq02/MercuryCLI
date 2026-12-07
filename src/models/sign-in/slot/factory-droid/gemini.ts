@@ -47,5 +47,5 @@ export async function* droidGemini(options: CompatStreamOptions, messages: reado
     for (const [name, value] of Object.entries({ ...at.headers, ...routingHeaders(upstream, session, answered) })) headers.set(name, value)
     return io.fetch(input, { ...init, headers, ...(typeof init?.body === 'string' ? { body: droidBody(init.body, model, options.request.extra?.reasoning_effort) } : {}) })
   }) as typeof fetch
-  yield* streamGeminiContent({ ...options, url: `${at.api}/api/llm/g/v1/generate`, messages, fetchImpl: send, onTurn: () => undefined })
+  yield* streamGeminiContent({ ...options, url: `${at.api}/api/llm/g/v1/generate`, messages, fetchImpl: send, fetchOwnsRedirects: true, onTurn: () => undefined })
 }

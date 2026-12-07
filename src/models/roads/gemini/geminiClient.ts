@@ -41,6 +41,7 @@ export interface GeminiPlanWire extends GeminiPlanEnvelope {
 }
 
 type GeminiStreamOptions = CompatStreamOptions & {
+  fetchOwnsRedirects?: boolean
   messages: readonly Message[]
   stream?: boolean
   plan?: GeminiPlanWire
@@ -227,7 +228,8 @@ export async function* streamGeminiContent(options: GeminiStreamOptions): AsyncG
       try {
         response = await (options.fetchImpl ?? getApiFetch())(urls[attempt]!, {
           method: 'POST', headers: { 'content-type': 'application/json', accept: stream ? 'text/event-stream' : 'application/json', ...(options.apiKeyHeader ? { 'x-goog-api-key': options.apiKey ?? '' } : { authorization: `Bearer ${options.apiKey}` }), 'user-agent': plan?.userAgent ?? getUserAgent() },
-          body, signal: controller.signal, redirect: 'manual',
+          body, signal: controller.signal,
+          ...(!options.fetchOwnsRedirects ? { redirect: 'manual' as const } : {}),
           ...(options.fetchImpl ? {} : getProxyFetchOptions()),
         })
       } catch (error) {

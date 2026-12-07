@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # gate-class: pure
-# gate-watch: src/integrations/antigravity/** src/crew/crewmates/adapters/antigravity.ts src/crew/crewmates/adapters/acpProfile.ts
-# gate-watch: src/commands/crew/index.ts src/boot/main/defaultAction.ts
+# gate-watch: src/integrations/antigravity/** src/crew/crewmates/adapters/antigravity.ts
+# gate-watch: src/boot/main/defaultAction.ts
 set -uo pipefail
 . "$(dirname "$0")/../lib/suite-env.sh" || exit 78; suite_env_guard "$0"
 . "$(dirname "$0")/../lib/drive-members.sh" || exit 78
