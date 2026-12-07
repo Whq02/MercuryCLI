@@ -1262,7 +1262,7 @@ during setup:
 - **OpenAI:** ChatGPT subscription or API key.
 - **Anthropic:** Claude subscription, Console sign-in or API key.
 - **OpenRouter:** catalogue access through OAuth or an API key; model requests deny data collection and require every parameter from the start.
-- **Google Gemini:** an API key, or your own OAuth client; Sign in with Google is off unless you turn it on, at your own risk (`/accounts` below).
+- **Google Gemini:** Sign in with Google, an API key, or your own OAuth client.
 - **Hugging Face:** device-code sign-in or Hub token.
 - **Kimi (Moonshot):** device-code sign-in or API key.
 - **GLM (Z.AI):** a GLM Coding Plan subscription key or a general pay-as-you-go API key (`/logins zai` or `ZAI_API_KEY` with `ZAI_KEY_PLAN=coding|general`).
@@ -1275,6 +1275,22 @@ during setup:
 - **Amazon Bedrock:** an API key from the Amazon Bedrock console (`/logins bedrock`, or `AWS_BEARER_TOKEN_BEDROCK`).
 - **Mistral**, **Nous Portal**, **OpenCode Zen**, **Together AI**, **Cohere**, **Groq**, **Cerebras**, **Fireworks AI**, **Melious AI** and **OrcaRouter:** sign in or API key through `/logins`; any family's key can also come from a command named in `credentials.keyCommands.<family>`.
 
+Google's agy (the Antigravity CLI you install yourself) is not a model under
+Mercury's loop: a session runs it as its agent. The Connect Google Gemini card
+has a Google's agy row: with no agy found, ↵ shows Google's install command
+(Mercury never downloads, installs or updates agy); with agy found, the row
+reads its version and ↵ opens a session on it. Mercury starts `agy acp` (with
+`--process-per-session`, because it lends agy a local MCP server) in the
+session's folder with its ordinary environment, names itself in `clientInfo`,
+and sends each prompt as your words and attachments alone, with no system
+prompt. agy signs you in and keeps the sign-in; Mercury never reads or stores
+a Google token. Mercury lends agy only tools agy lacks (Recall, LspRead and
+LspRename, when they are on), on 127.0.0.1 with a bearer token per session,
+and answers each lent call within 170 seconds. An account error agy reports
+(a suspension, a refusal, a used-up quota, a missing sign-in) ends the turn as
+failed with agy's own words; nothing is retried or moved to another provider,
+and after a suspension Mercury sends agy nothing more until it is next
+started.
 Provider access remains subject to the provider's own terms and availability.
 
 Run `/accounts` to see every connected account and API key across all providers:
@@ -1282,34 +1298,10 @@ Run `/accounts` to see every connected account and API key across all providers:
 - **anthropic**: the account scope ring plus the API-key ladder, source-honest;
 - **openai**: the subscription store and the stored key, both shown when both exist;
 - **gemini**: Sign in with Google (your plan's quota), an API key, or your
-  own OAuth client. Sign in with Google is off unless you turn it on:
-  Google's Antigravity terms, changed on December 1, 2026, do not permit a
-  third-party tool to use Antigravity's sign-in. `credentials.googleSignInAtOwnRisk`
-  set to `true` in your own `settings.json` turns it on at your own risk
-  ([SETTINGS.md](SETTINGS.md)); a project's `.mercury/settings.json` or
-  `.mercury/settings.local.json` cannot turn it on. While it
-  is off, picking Sign in with Google (the Logins screen, `/logins`, the first
-  run and the ACP sign-in) opens no browser and starts no listener, and
-  answers one message: that it is off, that Google's terms do not permit a
-  third-party tool to use it, the setting that turns it on at your own risk,
-  and that a Gemini API key works today. A Google sign-in already stored
-  stays on disk unchanged and is not used: no token refresh, no usage or tier
-  read, no model list, no request, and no read of Antigravity's update
-  manifest. A turn on a model only that sign-in reaches (a `google/<id>` of
-  another vendor, or an effort row such as `gemini-4-neon-high`) is refused
-  before any request with the same message, and the session stays on its
-  model. A session resumed on such a model continues on the default model,
-  with a note that gives the same message and says what the session continues
-  on, and a launch that names such a model, or a switch to one in a session
-  whose runner has exited, is refused with the same message.
-  While that sign-in is the active Gemini source, no other Gemini
-  credential takes its place: a turn on any Gemini model is refused the same
-  way, and `/model`, the default-model choice, `/usage`, `/accounts`, the
-  health check and `mercury models` treat Gemini as not signed in and give
-  that message, until ↵ on the API key's or your own OAuth client's row in
-  `/logins` makes that one active. A sign-in whose refresh Google has refused
-  is passed over as before, and `/accounts` shows it as expired. An API key
-  and your own OAuth client work as before. With the setting on,
+  own OAuth client. ↵ on Sign in with Google shows one line asking you to
+  check Google's latest terms for your plan; ↵ twice more within 20 seconds
+  signs in. It asks at every sign-in; ↵ that makes a stored sign-in active
+  does not ask.
   Sign in with Google runs Gemini on the plan of the Google
   account you pick (a free account, Google AI Pro, Google AI Ultra, or a
   Gemini Code Assist licence) the way Google's own Antigravity client does:

@@ -96,7 +96,7 @@ export const OPENROUTER_ROAD: CatalogueRoad<OpenrouterCatalogueSnapshot> = {
   changed: (before, after) => !isDeepStrictEqual(before.models, after.models),
 }
 
-const geminiSourceKind = (): 'oauth' | 'api-key' | 'plan' | undefined => {
+const geminiSourceKind = (): 'oauth' | 'api-key' | 'plan' | 'ai-plan' | undefined => {
   const account = resolveGeminiAccount()
   return account?.kind
 }

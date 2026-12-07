@@ -133,7 +133,6 @@ export const SettingsSchema = lazySchema(() => {
       keyCommands: z.record(z.string().min(1), z.string()).optional(),
       signInRoute: z.enum(['claudeai', 'console']).optional(),
       organisation: z.string().optional(),
-      googleSignInAtOwnRisk: z.boolean().optional().describe("True turns on Sign in with Google, at your own risk: Google's terms do not permit a third-party tool to use it; off by default, and honoured from your own settings.json only"),
       zaiCodingPlanSignInAtOwnRisk: z.boolean().optional().describe('True turns on the Z.AI GLM Coding Plan sign-in, at your own risk: it makes an API key in your Z.AI account, and whether Z.AI bills that key to your Coding Plan or pay-as-you-go is not yet known; off by default, and honoured from your own settings.json only'),
     }).passthrough().optional(),
     files: z.object({

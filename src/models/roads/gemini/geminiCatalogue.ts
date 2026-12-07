@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import type { ModelOption } from '../../catalogue/modelOptions.js'
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
+import { googleRedirectWords, isGoogleRedirect } from './geminiRedirect.js'
 import { getUserAgent } from '../requestHeaders.js'
 import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
 import { GEMINI_REASONING_EFFORTS } from '../openaicompat/compatWire.js'
@@ -11,7 +12,6 @@ import { declaredRouteOf } from '../routeLaw.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import {
   geminiPlanFacts,
-  geminiPlanHeld,
   geminiSourceIdentity,
   maskGeminiSecrets,
   resolveGeminiAccount,
@@ -20,8 +20,9 @@ import {
   type GeminiSourceKind,
 } from './geminiAccounts.js'
 import { fetchGeminiPlanRoster, GeminiPlanHttpError, geminiPlanTierWords, type GeminiPlanRoster } from './geminiPlanAccess.js'
-import { googleSignInOffWords } from './googleSignIn.js'
 import { GEMINI_TIER_ROW, geminiRequestPin } from '../../facts/pins/geminiPins.js'
+import { GEMINI_AI_PLAN_LABEL } from './geminiAiPlan.js'
+import { GEMINI_AI_PLAN_CONTEXT_TOKENS, GEMINI_AI_PLAN_MODELS, GEMINI_AI_PLAN_OUTPUT_TOKENS, geminiAiPlanModel } from './geminiAiPlanModels.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
@@ -131,13 +132,13 @@ export class GeminiCatalogueHttpError extends Error {
   readonly body: string
   readonly refused: boolean
   readonly said: string | undefined
-  constructor(status: number, body: string) {
+  constructor(status: number, body: string, message?: string) {
     const refused = geminiCredentialRefused(status, body)
     const said = refused && status === 400 ? googleErrorWords(body) : undefined
     super(
-      refused
+      message ?? (refused
         ? `gemini models endpoint refused the credential (HTTP ${status})${said ? ` — ${said}` : ''}`
-        : `gemini models endpoint returned HTTP ${status}`,
+        : `gemini models endpoint returned HTTP ${status}`),
     )
     this.name = 'GeminiCatalogueHttpError'
     this.status = status
@@ -169,9 +170,14 @@ export async function fetchGeminiLiveModels(opts: {
     if (pageToken) params.set('pageToken', pageToken)
     const response = await fetchWithProviderDeadline(fetchImpl, 'gemini', CATALOGUE_FETCH_TIMEOUT_MS, `${opts.baseUrl}/models?${params.toString()}`, {
       method: 'GET',
+      redirect: 'manual',
       headers: { ...opts.headers, 'user-agent': getUserAgent() },
       ...(getProxyFetchOptions() as Record<string, unknown>),
     } as RequestInit)
+    if (isGoogleRedirect(response.status)) {
+      await response.body?.cancel().catch(passedOver)
+      throw new GeminiCatalogueHttpError(response.status, '', googleRedirectWords(response.status, 'MERCURY_GEMINI_API_BASE'))
+    }
     if (!response.ok) {
       throw new GeminiCatalogueHttpError(response.status, await catalogueErrorBody(response))
     }
@@ -200,6 +206,20 @@ export interface GeminiCatalogueSnapshot {
   lastSaid?: string
 }
 
+const GEMINI_AI_PLAN_SNAPSHOT: GeminiCatalogueSnapshot = {
+  sourceKind: 'ai-plan',
+  models: GEMINI_AI_PLAN_MODELS.map(row => ({
+    id: row.id,
+    displayName: row.name,
+    inputTokenLimit: GEMINI_AI_PLAN_CONTEXT_TOKENS,
+    outputTokenLimit: GEMINI_AI_PLAN_OUTPUT_TOKENS,
+    supportedGenerationMethods: ['generateContent'],
+    thinking: true,
+    images: true,
+  })),
+  fetchedAtMs: Date.now(),
+}
+
 const catalogueCache = new Map<string, GeminiCatalogueSnapshot>()
 const catalogueInFlight = new Map<string, Promise<GeminiCatalogueSnapshot | null>>()
 
@@ -215,6 +235,7 @@ export function getCachedGeminiCatalogue(
   sourceKind: GeminiSourceKind,
   env: NodeJS.ProcessEnv = hostEnv(),
 ): GeminiCatalogueSnapshot | null {
+  if (sourceKind === 'ai-plan') return GEMINI_AI_PLAN_SNAPSHOT
   return catalogueCache.get(catalogueIdentity(sourceKind, env)) ?? null
 }
 
@@ -222,6 +243,7 @@ export function refreshGeminiCatalogue(
   sourceKind: GeminiSourceKind,
   opts?: { force?: boolean; fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; now?: () => number },
 ): Promise<GeminiCatalogueSnapshot | null> {
+  if (sourceKind === 'ai-plan') return Promise.resolve(GEMINI_AI_PLAN_SNAPSHOT)
   const now = opts?.now ?? Date.now
   const identity = catalogueIdentity(sourceKind, opts?.env)
   const cached = catalogueCache.get(identity)
@@ -363,6 +385,7 @@ export function geminiEffortVocabularyFor(
   env: NodeJS.ProcessEnv = hostEnv(),
 ): readonly string[] {
   const account = resolveGeminiAccount(env)
+  if (account?.kind === 'ai-plan') return geminiAiPlanModel(model)?.levels ?? []
   const listed = geminiListedModel(model, env)
   const unread = account && account.kind !== 'plan' && (getCachedGeminiCatalogue(account.kind, env)?.models.length ?? 0) === 0
   if (unread) return geminiRequestPin(model)?.thinkingLevels ?? []
@@ -374,7 +397,6 @@ export function geminiEffortVocabularyFor(
 
 export type GeminiDisabledWhy =
   | 'no-account'
-  | 'sign-in-off'
   | 'auth-invalid'
   | 'catalogue-pending'
   | 'catalogue-error'
@@ -475,7 +497,9 @@ export function geminiPlanWireModel(model: string, effort: string | undefined, e
 }
 
 export function geminiPlanRideWords(model: string, effort: string | undefined, env: NodeJS.ProcessEnv = hostEnv()): string | undefined {
-  if (resolveGeminiAccount(env)?.kind !== 'plan') return undefined
+  const kind = resolveGeminiAccount(env)?.kind
+  if (kind === 'ai-plan') return geminiAiPlanModel(model) === undefined ? undefined : GEMINI_AI_PLAN_LABEL
+  if (kind !== 'plan') return undefined
   const row = geminiPlanEffortRow(model, effort, env)
   return row === undefined ? undefined : row.id
 }
@@ -535,7 +559,6 @@ function httpStatusIn(message: string): number | undefined {
 export function getGeminiAvailability(env: NodeJS.ProcessEnv = hostEnv()): GeminiAvailability {
   const account = resolveGeminiAccount(env)
   if (!account) {
-    if (geminiPlanHeld() !== undefined) return { state: 'disabled', why: 'sign-in-off', reason: googleSignInOffWords() }
     return {
       state: 'disabled',
       why: 'no-account',
@@ -612,7 +635,7 @@ export function geminiRowLabels(models: ReadonlyArray<Pick<GeminiLiveModel, 'id'
 export function getGeminiModelOptions(env: NodeJS.ProcessEnv = hostEnv()): ModelOption[] {
   const availability = getGeminiAvailability(env)
   if (availability.state === 'disabled') {
-    const signIn = availability.why === 'no-account' || availability.why === 'auth-invalid' || availability.why === 'sign-in-off'
+    const signIn = availability.why === 'no-account' || availability.why === 'auth-invalid'
     return [
       {
         value: GEMINI_CONNECT_OPTION_VALUE,
@@ -625,19 +648,15 @@ export function getGeminiModelOptions(env: NodeJS.ProcessEnv = hostEnv()): Model
               : availability.why === 'no-generate-models'
                 ? 'Gemini — no chat models served'
                 : 'Gemini — connecting…',
-        description: availability.why === 'sign-in-off'
-          ? `${availability.reason} ↵ runs /logins`
-          : signIn
-            ? `${connectToBrowseReason('gemini')} (Sign in with Google, an API key, or your own OAuth client) — ↵ runs /logins`
-            : availability.why === 'traffic-off'
-              ? availability.reason
-              : `rows appear when the live catalogue lands (${availability.reason})${availability.why === 'catalogue-pending' ? ' — ↵ retries now' : ''}`,
-        descriptionForModel:
-          availability.why === 'sign-in-off'
+        description: signIn
+          ? `${connectToBrowseReason('gemini')} (Sign in with Google, an API key, or your own OAuth client) — ↵ runs /logins`
+          : availability.why === 'traffic-off'
             ? availability.reason
-            : availability.why === 'traffic-off'
-              ? `Catalogue traffic is switched off (${availability.reason}); no model-list request is made and the live-only Gemini list stays empty until it is re-enabled.`
-              : 'The Gemini group is not connected — no catalogue is fetched while signed out; the operator signs in with /logins and the model list then derives live from the Gemini models endpoint.',
+            : `rows appear when the live catalogue lands (${availability.reason})${availability.why === 'catalogue-pending' ? ' — ↵ retries now' : ''}`,
+        descriptionForModel:
+          availability.why === 'traffic-off'
+            ? `Catalogue traffic is switched off (${availability.reason}); no model-list request is made and the live-only Gemini list stays empty until it is re-enabled.`
+            : 'The Gemini group is not connected — no catalogue is fetched while signed out; the operator signs in with /logins and the model list then derives live from the Gemini models endpoint.',
         group: GEMINI_MODEL_GROUP,
       },
     ]
@@ -664,7 +683,7 @@ export function getGeminiModelOptions(env: NodeJS.ProcessEnv = hostEnv()): Model
       value: model.id,
       label: label(model),
       description: '',
-      descriptionForModel: availability.sourceKind === 'plan' ? `${model.displayName ?? model.id} (${model.id}) — on the roster Google serves the connected ${availability.source}${model.id.startsWith(GEMINI_PLAN_ROSTER_PREFIX) ? `; Google's own id for it is ${model.id.slice(GEMINI_PLAN_ROSTER_PREFIX.length)}, served through the Google sign-in's Code Assist endpoint, never the vendor's own lane` : ''}.` : `${model.displayName ?? model.id} (${model.id}) — live-listed generateContent model on the connected ${availability.source}.`,
+      descriptionForModel: availability.sourceKind === 'ai-plan' ? `${model.displayName ?? model.id} (${model.id}) — one of the four models the connected ${availability.source} serves through Google's per-user quota; each model has a daily limit of its own.` : availability.sourceKind === 'plan' ? `${model.displayName ?? model.id} (${model.id}) — on the roster Google serves the connected ${availability.source}${model.id.startsWith(GEMINI_PLAN_ROSTER_PREFIX) ? `; Google's own id for it is ${model.id.slice(GEMINI_PLAN_ROSTER_PREFIX.length)}, served through the Google sign-in's Code Assist endpoint, never the vendor's own lane` : ''}.` : `${model.displayName ?? model.id} (${model.id}) — live-listed generateContent model on the connected ${availability.source}.`,
       group: GEMINI_MODEL_GROUP,
       ...(wireReady && routed ? {} : { unavailable: routed ? pendingReason : unroutableReason }),
       ...(model.inputTokenLimit !== undefined ? { statedContextWindow: model.inputTokenLimit } : {}),

@@ -14,6 +14,7 @@ import { hasSeatLive } from '../../engine/connector/seatLive.js'
 import { getEngineModel } from '../../models/catalogue/engineModel.js'
 import { utilityCallFor } from '../../models/catalogue/utilityModel.js'
 import { isLocalModelId } from '../../models/roads/local/localCatalogue.js'
+import { isAgyModel } from '../../models/catalogue/agyModel.js'
 
 const HEAD_BYTES = 48 * 1024
 const RETRY_MS = 15 * 60_000
@@ -86,7 +87,7 @@ export function transcriptHeadFacts(rec: { sessionId: string; workspaceId: strin
 
 async function mintOne(rec: ConcourseWorkerRecordV1, description: string, signal: AbortSignal): Promise<boolean> {
   const { generateSessionTitle } = await import('./sessionTitle.js')
-  const title = await generateSessionTitle(description, signal)
+  const title = await generateSessionTitle(description, signal, rec.modelKey)
   if (title === null) return false
   try {
     const { daemonControlRpc } = await import('../../daemon/control/controlSocket.js')
@@ -147,6 +148,7 @@ export function startSessionTitleMintWatch(opts: { recordsDir?: string; tickMs?:
         for (const rec of recs) {
           if (!alive) break
           if (!shouldMintTitle(rec, Number.POSITIVE_INFINITY)) continue
+          if (isAgyModel(rec.modelKey)) continue
           const last = attempted.get(rec.sessionId)
           if (last !== undefined && Date.now() - last < RETRY_MS) {
             noteRetryAt(last + RETRY_MS)

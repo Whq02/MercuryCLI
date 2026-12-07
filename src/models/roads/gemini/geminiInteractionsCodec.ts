@@ -1,0 +1,157 @@
+import type { Message } from '../../../engine/message-shapes/message.js'
+import type { CompatChatRequest, CompatMessage } from '../openaicompat/compatChatClient.js'
+import { codeAssistSchema, GEMINI_SCHEMA_GRAMMAR, GEMINI_SKIP_SIGNATURE_VALIDATION, geminiContentParts } from './geminiCodec.js'
+import { geminiAiPlanModel, GEMINI_AI_PLAN_OUTPUT_TOKENS } from './geminiAiPlanModels.js'
+
+export type GeminiInteractionsText = { type: 'text'; text: string }
+
+export type GeminiInteractionsContent = GeminiInteractionsText | { type: 'image' | 'document'; mime_type?: string; data?: string; uri?: string }
+
+export type GeminiInteractionsStep =
+  | { type: 'user_input'; content: GeminiInteractionsContent[] }
+  | { type: 'model_output'; content: GeminiInteractionsText[] }
+  | { type: 'thought'; signature?: string; summary?: GeminiInteractionsText[] }
+  | { type: 'function_call'; id: string; name: string; arguments: unknown; signature?: string }
+  | { type: 'function_result'; call_id: string; name: string; result: string; is_error?: true }
+
+type GeminiInteractionsToolChoice = 'any' | 'none' | { allowed_tools: { mode: 'any'; tools: string[] } }
+
+export interface GeminiInteractionsRequest {
+  model: string
+  input: GeminiInteractionsStep[]
+  stream: true
+  store: false
+  system_instruction?: string
+  tools?: Array<{ type: 'function'; name: string; description?: string; parameters: unknown }>
+  generation_config: {
+    max_output_tokens?: number
+    thinking_level?: string
+    thinking_summaries?: 'auto'
+    tool_choice?: GeminiInteractionsToolChoice
+  }
+}
+
+export type GeminiInteractionsTurn = {
+  wire: 'interactions'
+  model: string
+  parts: GeminiInteractionsStep[]
+  calls: Array<{ id: string; name: string }>
+  projection: string
+  refused?: Array<{ id: string; reason: string }>
+}
+
+const REPLAYED_STEPS: ReadonlySet<string> = new Set(['thought', 'model_output', 'function_call'])
+
+function record(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
+}
+
+function replayTurn(value: unknown, row: CompatMessage): GeminiInteractionsTurn | undefined {
+  const item = record(value)
+  if (item?.wire !== 'interactions' || typeof item.model !== 'string' || !Array.isArray(item.parts) || !Array.isArray(item.calls) || item.projection !== JSON.stringify(row)) return undefined
+  if (item.calls.some(call => typeof record(call)?.id !== 'string' || typeof record(call)?.name !== 'string')) return undefined
+  if (item.refused !== undefined && (!Array.isArray(item.refused) || item.refused.some(value => typeof record(value)?.id !== 'string' || typeof record(value)?.reason !== 'string'))) return undefined
+  for (const raw of item.parts) {
+    const step = record(raw)
+    if (typeof step?.type !== 'string' || !REPLAYED_STEPS.has(step.type)) return undefined
+    if (step.signature !== undefined && typeof step.signature !== 'string') return undefined
+    if (step.type === 'function_call' && (typeof step.id !== 'string' || typeof step.name !== 'string')) return undefined
+  }
+  return value as GeminiInteractionsTurn
+}
+
+function interactionContents(content: CompatMessage['content']): GeminiInteractionsContent[] {
+  return geminiContentParts(content).map((part): GeminiInteractionsContent => {
+    if (part.inlineData) return { type: part.inlineData.mimeType.startsWith('image/') ? 'image' : 'document', mime_type: part.inlineData.mimeType, data: part.inlineData.data }
+    if (part.fileData) return { type: 'image', uri: part.fileData.fileUri }
+    return { type: 'text', text: part.text ?? '' }
+  })
+}
+
+function erroredResults(messages: readonly Message[]): Set<string> {
+  const errored = new Set<string>()
+  for (const message of messages) {
+    if (message.type !== 'user' || !Array.isArray(message.message.content)) continue
+    for (const block of message.message.content) if (block.type === 'tool_result' && block.is_error === true) errored.add(block.tool_use_id)
+  }
+  return errored
+}
+
+function toolChoiceOf(choice: CompatChatRequest['tool_choice']): GeminiInteractionsToolChoice | undefined {
+  if (typeof choice === 'object') return { allowed_tools: { mode: 'any', tools: [choice.named] } }
+  return choice === 'none' ? 'none' : choice === 'required' ? 'any' : undefined
+}
+
+export function buildGeminiInteractionsRequest(request: CompatChatRequest, messages: readonly Message[]): GeminiInteractionsRequest {
+  const input: GeminiInteractionsStep[] = []
+  const systems: string[] = []
+  const assistants = messages.filter(message => message.type === 'assistant')
+  const errored = erroredResults(messages)
+  const names = new Map<string, string>()
+  let assistantIndex = 0
+  for (const row of request.messages) {
+    if (!('content' in row)) continue
+    if (row.role === 'system') {
+      for (const part of geminiContentParts(row.content)) if (part.text !== undefined) systems.push(part.text)
+      continue
+    }
+    if (row.role === 'assistant') {
+      const saved = replayTurn(assistants[assistantIndex++]?.geminiProviderTurn, row)
+      if (saved) {
+        input.push(...saved.parts)
+        for (const call of saved.calls) names.set(call.id, call.name)
+        for (const refusal of saved.refused ?? []) {
+          const name = names.get(refusal.id)
+          if (name !== undefined) input.push({ type: 'function_result', call_id: refusal.id, name, result: refusal.reason, is_error: true })
+        }
+        continue
+      }
+      const text = geminiContentParts(row.content).flatMap(part => (part.text ? [part.text] : [])).join('')
+      if (text !== '') input.push({ type: 'model_output', content: [{ type: 'text', text }] })
+      for (const call of row.tool_calls ?? []) {
+        names.set(call.id, call.function.name)
+        input.push({ type: 'function_call', id: call.id, name: call.function.name, arguments: JSON.parse(call.function.arguments), signature: GEMINI_SKIP_SIGNATURE_VALIDATION })
+      }
+      continue
+    }
+    if (row.role === 'tool') {
+      const id = row.tool_call_id ?? ''
+      const name = names.get(id)
+      if (name === undefined) throw new Error('a Gemini tool result has no matching function call')
+      input.push({ type: 'function_result', call_id: id, name, result: typeof row.content === 'string' ? row.content : JSON.stringify(row.content), ...(errored.has(id) ? { is_error: true as const } : {}) })
+      continue
+    }
+    const content = interactionContents(row.content)
+    if (content.length === 0) continue
+    const last = input.at(-1)
+    if (last?.type === 'user_input') last.content.push(...content)
+    else input.push({ type: 'user_input', content })
+  }
+  const levels = geminiAiPlanModel(request.model)?.levels ?? []
+  const effort = request.extra?.reasoning_effort
+  const asked = request.extra?.max_tokens
+  const toolChoice = request.tools?.length ? toolChoiceOf(request.tool_choice) : undefined
+  return {
+    model: request.model,
+    input,
+    stream: true,
+    store: false,
+    ...(systems.length ? { system_instruction: systems.join('\n\n') } : {}),
+    ...(request.tools?.length
+      ? {
+          tools: request.tools.map(tool => ({
+            type: 'function' as const,
+            name: tool.function.name,
+            ...(tool.function.description ? { description: tool.function.description } : {}),
+            parameters: codeAssistSchema(tool.function.parameters, GEMINI_SCHEMA_GRAMMAR),
+          })),
+        }
+      : {}),
+    generation_config: {
+      ...(typeof asked === 'number' ? { max_output_tokens: Math.min(asked, GEMINI_AI_PLAN_OUTPUT_TOKENS) } : {}),
+      ...(typeof effort === 'string' && levels.includes(effort) ? { thinking_level: effort } : {}),
+      ...(request.extra?.thinking_summaries === 'auto' ? { thinking_summaries: 'auto' as const } : {}),
+      ...(toolChoice !== undefined ? { tool_choice: toolChoice } : {}),
+    },
+  }
+}

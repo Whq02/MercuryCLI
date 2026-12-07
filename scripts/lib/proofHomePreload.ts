@@ -40,6 +40,7 @@ if (entryTakesProofHome) {
   for (const name of CALLER_REPOSITORY) delete process.env[name]
   installProofScratch({ ownHome: configHomeIsReal() })
   process.env.MERCURY_LOCAL_PROBE_TARGETS ??= 'none'
+  process.env.MERCURY_AGY_PATH ??= 'none'
   process.env.MERCURY_CREDENTIAL_STORE ||= 'file'
   process.env.BROWSER ||= '/usr/bin/true'
   delete process.env.NO_COLOR

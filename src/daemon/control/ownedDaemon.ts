@@ -1,3 +1,4 @@
+import { stampAgyLaunchRoots } from '../../platform/environment/agyLaunchRoots.js'
 import { daemonDir } from './controlSocket.js'
 import { spawn } from 'node:child_process'
 import { closeSync, mkdirSync, openSync, readFileSync, statSync } from 'node:fs'
@@ -319,6 +320,7 @@ export function spawnOwnedDaemon(
       outFd = 'ignore'
     }
     const ownerPipe = process.platform !== 'win32' && opts?.ownerPipe !== false
+    stampAgyLaunchRoots(env)
     if (ownerPipe) Object.assign(env, flagPair(OWNER_FD_ENV, String(OWNER_PIPE_STDIO_INDEX)))
     if (homeStamped) stampSpawnReceipt(env, ['MERCURY_CONFIG_DIR'])
     stampSpawnReceipt(env, [...flagSpellings(OWNER_PID_ENV), ...flagSpellings(OWNER_FD_ENV), ...Object.keys(opts?.extraEnv ?? {})])

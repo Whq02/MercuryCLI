@@ -678,8 +678,8 @@ try {
     const project = mkdtempSync(join(tmpdir(), 'walker-project-'))
     mkdirSync(join(project, '.mercury'))
     const cwdBefore: string = api.getOriginalCwd()
-    const off: SignIn = { ...ownSignIn, id: 'walker-off', warning: 'Walker Provider forbids other tools; an account may be suspended.', offUnless: 'credentials.googleSignInAtOwnRisk' }
-    const KEY_ON = { credentials: { googleSignInAtOwnRisk: true } }
+    const off: SignIn = { ...ownSignIn, id: 'walker-off', warning: 'Walker Provider forbids other tools; an account may be suspended.', offUnless: 'credentials.zaiCodingPlanSignInAtOwnRisk' }
+    const KEY_ON = { credentials: { zaiCodingPlanSignInAtOwnRisk: true } }
     const write = (user: object, inProject: object): void => {
       writeFileSync(join(proofHome, 'settings.json'), JSON.stringify(user))
       writeFileSync(join(project, '.mercury', 'settings.json'), JSON.stringify(inProject))
@@ -709,7 +709,7 @@ try {
     resetSettingsCache()
     store.forgetSignIn('walker-off')
     rmSync(project, { recursive: true, force: true })
-    const offSentence = `Walker Provider is off. To turn it on at your own risk, set credentials.googleSignInAtOwnRisk to true in `
+    const offSentence = `Walker Provider is off. To turn it on at your own risk, set credentials.zaiCodingPlanSignInAtOwnRisk to true in `
     check('a sign-in that is off by default stands for nothing: its variables are not read, its stored login is kept and not used, and it refuses to start with the key named', whileOff.standing === 'absent' && whileOff.kept === 'absent' && whileOff.file && !whileOff.run.ok && whileOff.run.words.startsWith(offSentence) && whileOff.run.words.endsWith('settings.json.') && asked.asked.length === 0 && whileOff.words.startsWith(`Model 'compat/walker-off/walker-large' is Walker Provider's. ${offSentence}`), JSON.stringify(whileOff))
     check('the key in a project\'s settings leaves it off, and in the user\'s own settings turns it on: the variable is read, and the stored login stands again', inProject === 'absent' && whileOn.state === 'signed-in' && whileOn.source === 'env' && storedOn.state === 'signed-in' && storedOn.source === 'stored', `${inProject} · ${whileOn.state} · ${storedOn.state}`)
   }

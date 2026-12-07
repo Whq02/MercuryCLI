@@ -16,7 +16,6 @@ import type { LocalJSXCommandContext } from '../../src/commands/catalogue/comman
 
 const scratch = mkdtempSync(join(tmpdir(), 'mercury-logins-sign-in-small-'))
 process.env['MERCURY_CONFIG_DIR'] = scratch
-writeFileSync(join(scratch, 'settings.json'), JSON.stringify({ credentials: { googleSignInAtOwnRisk: true } }))
 process.env['MERCURY_CREDENTIAL_STORE'] = 'file'
 process.env['FORCE_COLOR'] = '0'
 process.env['MERCURY_CRITTER_IDLE'] = '0'
@@ -85,7 +84,7 @@ mock.module('../../src/models/roads/openai/openaiAccounts.js', () => ({
   beginOpenaiDeviceConnect: async () => ({ userCode: OPENAI_DEVICE_CODE, verifyHint: OPENAI_DEVICE_HINT, result: never() }),
 }))
 mock.module('../../src/models/roads/openrouter/openrouterAccounts.js', () => ({ ...openrouterAccounts, beginOpenrouterConnect: handlesOf(OPENROUTER_URL) }))
-mock.module('../../src/models/roads/gemini/geminiAccounts.js', () => ({ ...geminiAccounts, beginGeminiBrowserConnect: handlesOf(GEMINI_URL), beginGeminiPlanBrowserConnect: () => ({ handles: handlesOf(GEMINI_URL)() }) }))
+mock.module('../../src/models/roads/gemini/geminiAccounts.js', () => ({ ...geminiAccounts, beginGeminiBrowserConnect: handlesOf(GEMINI_URL), beginGeminiPlanBrowserConnect: handlesOf(GEMINI_URL) }))
 mock.module('../../src/models/roads/xai/xaiLogin.js', () => ({ ...xaiLogin, runXaiDeviceLogin: deviceRun }))
 mock.module('../../src/models/roads/meta/metaLogin.js', () => ({ ...metaLogin, runMetaDeviceLogin: deviceRun }))
 mock.module('../../src/models/roads/nous/nousLogin.js', () => ({ ...nousLogin, runNousDeviceLogin: deviceRun }))
@@ -196,13 +195,13 @@ const holdsAddress = (frame: string, url: string): boolean => {
 }
 const uncut = (frame: string, tail: string): boolean => !frame.includes('taller terminal') && frame.replace(/\s+/g, ' ').includes(tail)
 
-type Road = { id: string; family: string; picks: RegExp[]; then?: string; says: string[]; tail: string; url?: string; code?: string }
+type Road = { id: string; family: string; picks: RegExp[]; presses?: number; then?: string; says: string[]; tail: string; url?: string; code?: string }
 const ROADS: Road[] = [
   { id: 'ChatGPT browser sign-in', family: 'openai', picks: [/browser sign-in/], says: ['Finish signing in in the browser.', 'If nothing opened, visit:', 'paste:'], tail: 'paste: ▌', url: OPENAI_URL },
   { id: 'ChatGPT device code', family: 'openai', picks: [/browser sign-in/], then: 'd', says: ['enter this one-time code:', OPENAI_DEVICE_HINT, 'Waiting for approval'], tail: 'c copies the code', code: OPENAI_DEVICE_CODE },
   { id: 'OpenRouter browser sign-in', family: 'openrouter', picks: [/Sign in with the browser/], says: ['Finish signing in in the browser.', 'If nothing opened, visit:'], tail: 'paste: ▌', url: OPENROUTER_URL },
   { id: 'OpenRouter headless', family: 'openrouter', picks: [/Headless/], says: ['Open this URL on any signed-in browser', 'URL:', 'code:'], tail: 'code: ▌', url: OPENROUTER_URL },
-  { id: 'Gemini plan sign-in', family: 'gemini', picks: [/Sign in with Google/], says: ['If nothing opened, visit:', 'paste:'], tail: 'paste: ▌', url: GEMINI_URL },
+  { id: 'Gemini plan sign-in', family: 'gemini', picks: [/Sign in with Google/], presses: 3, says: ['If nothing opened, visit:', 'paste:'], tail: 'paste: ▌', url: GEMINI_URL },
   { id: 'Kimi device code', family: 'moonshot', picks: [/Sign in with Kimi/, /Global/], says: ['On the sign-in page, enter this code:', 'If nothing opened, visit:'], tail: 'c copies the URL', url: DEVICE_URL, code: DEVICE_CODE },
   { id: 'Hugging Face device code', family: 'huggingface', picks: [/Sign in/], says: ['On the sign-in page, enter this code:', 'If nothing opened, visit:'], tail: 'c copies the URL', url: DEVICE_URL, code: DEVICE_CODE },
   { id: 'Grok device code', family: 'xai', picks: [/Sign in with your Grok account/], says: ['On the sign-in page, enter this code:', 'If nothing opened, visit:'], tail: 'c copies the URL', url: DEVICE_URL, code: DEVICE_CODE },
@@ -244,7 +243,7 @@ try {
           }
         }
         reached = reached && found
-        if (found) {
+        for (let press = 0; found && press < (road.presses ?? 1); press++) {
           m.push(KEY.enter)
           await painted(160)
         }
@@ -514,7 +513,7 @@ try {
           }
         }
         reached = reached && found
-        if (found) {
+        for (let press = 0; found && press < (road.presses ?? 1); press++) {
           m.push(KEY.enter)
           await painted(250)
         }
@@ -667,7 +666,10 @@ try {
       gemini.push(KEY.down)
       await painted(80)
     }
-    gemini.push(KEY.enter)
+    for (let press = 0; press < 3; press++) {
+      gemini.push(KEY.enter)
+      await painted(160)
+    }
     const waiting = await waitFor(() => words(gemini.screen()).includes('Sign in with Google:'), 2500)
     gemini.push('c')
     const answered = await waitFor(() => words(gemini.screen()).includes(SENT_URL), 2000)

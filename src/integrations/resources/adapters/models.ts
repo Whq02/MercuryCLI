@@ -50,7 +50,6 @@ export interface LiveModelsReference {
   readAt: string
   providers: LiveProviderPage[]
   notSignedIn: string[]
-  googleSignInOff?: string
 }
 
 export interface KnownProviderPage {
@@ -281,13 +280,7 @@ export async function liveModelsReference(ctx: Pick<ResourceContext, 'engineMode
     })
   }
   const notSignedIn = presences.filter(presence => !presenceSignedIn(presence, env) && isOneOf(SIGN_IN_FAMILIES, presence.id)).map(presence => providerDisplayName(presence.id))
-  const googleSignInOff = presences.some(presence => presence.id === 'gemini' && !presence.credentialed) ? await googleSignInOffIfHeld() : undefined
-  return { readAt: stampLocal(new Date().toISOString()), providers, notSignedIn, ...(googleSignInOff !== undefined ? { googleSignInOff } : {}) }
-}
-
-async function googleSignInOffIfHeld(): Promise<string | undefined> {
-  const [{ geminiPlanHeld }, { googleSignInOffWords }] = await Promise.all([import('../../../models/roads/gemini/geminiAccounts.js'), import('../../../models/roads/gemini/googleSignIn.js')])
-  return geminiPlanHeld() !== undefined ? googleSignInOffWords() : undefined
+  return { readAt: stampLocal(new Date().toISOString()), providers, notSignedIn }
 }
 
 import { MODEL_LOOKUP_LADDER, PROVIDER_MODEL_PAGES } from '../../../models/facts/modelLookup.js'
@@ -316,7 +309,6 @@ export function liveModelsReferenceText(reference: LiveModelsReference): string 
     }
   }
   if (reference.notSignedIn.length > 0) lines.push('', `not signed in: ${reference.notSignedIn.join(', ')} — /logins connects one; a model of these runs only after the operator signs in.`)
-  if (reference.googleSignInOff !== undefined) lines.push(`Gemini: ${reference.googleSignInOff}`)
   lines.push(
     '',
     "Name a model by its id above. A family word (grok, glm, kimi, deepseek, muse, mistral) runs that family's current default. When a provider's list could not be read, mercury://models/known lists what this build knows and the default that runs. " + MODEL_LOOKUP_LADDER,

@@ -216,6 +216,42 @@ async function client(fetchImpl: typeof fetch, extras: Record<string, unknown> =
   for await (const event of streamGeminiContent({ apiKey: access, url: `https://gemini.fixture.invalid/v1beta/models/${model}:streamGenerateContent?alt=sse`, request: { model, messages: [{ role: 'user', content: 'hello' }] }, messages: [], fetchImpl, idleTimeoutMs: 40, onTurn: turn => { turns.push(turn) }, ...extras })) events.push(event)
   return { events, turns }
 }
+{
+  const { fetchGeminiLiveModels } = await import('../../src/models/roads/gemini/geminiCatalogue.ts')
+  let followed = 0
+  const second = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch() { followed++; return Response.json({ models: [] }) } })
+  const elsewhere = `http://127.0.0.1:${second.port}`
+  const first: string[] = []
+  const gateway = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch(req: Request) {
+    const auth = req.headers.get('x-goog-api-key') === key ? 'key' : req.headers.get('authorization') === `Bearer ${access}` ? 'bearer' : 'missing'
+    first.push(`${req.method} ${auth}`)
+    return new Response(null, { status: 307, headers: { location: elsewhere } })
+  } })
+  const base = `http://127.0.0.1:${gateway.port}`
+  const localFetch = (async (url: RequestInfo | URL, init?: RequestInit) => {
+    if (![base, elsewhere].includes(new URL(url instanceof Request ? url.url : url).origin)) throw new Error('Gemini redirect proof left loopback')
+    return realFetch(url, init)
+  }) as typeof fetch
+  try {
+    for (const [method, source] of [['GET', 'key'], ['GET', 'oauth'], ['POST', 'key'], ['POST', 'oauth'], ['POST', 'plan']] as const) {
+      first.length = 0
+      followed = 0
+      let refusal: string | undefined
+      if (method === 'GET') {
+        try { await fetchGeminiLiveModels({ baseUrl: `${base}/v1beta`, headers: source === 'key' ? { 'x-goog-api-key': key } : { authorization: `Bearer ${access}` }, fetchImpl: localFetch }) }
+        catch (error) { refusal = error instanceof Error ? error.message : String(error) }
+      } else {
+        const { events } = await client(localFetch, { url: `${base}/v1beta/models/${model}:streamGenerateContent?alt=sse`, apiKeyHeader: source === 'key', apiKey: source === 'key' ? key : access, idleTimeoutMs: 2000, ...(source === 'plan' ? { plan: { bases: [base, elsewhere], projectId: 'fixture-project', sessionId: 'fixture-session', requestId: 'fixture-request', userAgent: 'fixture/1.0.0', labels: {} } } : {}) })
+        refusal = events.find(event => event.type === 'stream-fault' && event.fault.retryable === false)?.fault.message
+      }
+      const setting = source === 'plan' ? 'MERCURY_ANTIGRAVITY_CODE_ASSIST_BASE' : 'MERCURY_GEMINI_API_BASE'
+      check(`${source} ${method}: a 307 at the named gateway stops there and names the setting for the final address`, first.join() === `${method} ${source === 'key' ? 'key' : 'bearer'}` && followed === 0 && refusal === `The Google address answered with a redirect (HTTP 307), so nothing more was sent. Set ${setting} to the final address.`, `first: ${first.join()}; requests at second server: ${followed}; refusal: ${String(refusal)} — handle the redirect in ${method === 'GET' ? 'fetchGeminiLiveModels' : 'streamGeminiContent'}`)
+    }
+  } finally {
+    gateway.stop(true)
+    second.stop(true)
+  }
+}
 const responseFetch = (response: Response) => (async () => response) as typeof fetch
 const plain = await client(responseFetch(Response.json({ candidates: [{ content: { parts: [{ text: 'plain reply', thoughtSignature: 'plain-signature' }] }, finishReason: 'STOP' }] })), { stream: false })
 check('the non-streamed native road decodes a complete JSON reply', plain.events.some(event => event.type === 'text-delta' && event.text === 'plain reply') && plain.events.some(event => event.type === 'finish') && plain.turns[0]?.parts[0]?.thoughtSignature === 'plain-signature')

@@ -89,7 +89,7 @@ interface AcpClientState {
   turnSettledListeners: Set<(settlement: Omit<SeatTurnSettlement, 'seatId'>) => void>
 }
 
-function isValidStopReason(value: unknown): value is StopReason {
+export function isValidStopReason(value: unknown): value is StopReason {
   return (
     value === 'end_turn' ||
     value === 'max_tokens' ||
@@ -99,7 +99,7 @@ function isValidStopReason(value: unknown): value is StopReason {
   )
 }
 
-function acpDeclaredCapabilities(
+export function acpDeclaredCapabilities(
   init: InitializeResponse,
 ): Partial<Record<CapabilityKind, { state: CapabilityState; source: string }>> {
   const caps = isRecord(init.agentCapabilities) ? init.agentCapabilities : {}
@@ -129,7 +129,7 @@ function acpDeclaredCapabilities(
   }
 }
 
-function streamOfNdjsonChild(c: NdjsonChildLike): Stream {
+export function streamOfNdjsonChild(c: NdjsonChildLike): Stream {
   const encoder = new TextEncoder()
   const decoder = new TextDecoder()
   let unsubLine: (() => void) | null = null
@@ -159,6 +159,9 @@ function streamOfNdjsonChild(c: NdjsonChildLike): Stream {
       unsubExit?.()
     },
   })
+  const writeLine = (line: string): void => {
+    if (line.trim() !== '' && c.write(line) === false) c.kill()
+  }
   let outBuffer = ''
   const output = new WritableStream<Uint8Array>({
     write(chunk) {
@@ -167,24 +170,20 @@ function streamOfNdjsonChild(c: NdjsonChildLike): Stream {
       while (nl >= 0) {
         const line = outBuffer.slice(0, nl)
         outBuffer = outBuffer.slice(nl + 1)
-        if (line.trim() !== '' && c.write(line) === false) {
-          throw new Error('ACP child stdin is closed')
-        }
+        writeLine(line)
         nl = outBuffer.indexOf('\n')
       }
     },
     close() {
       const tail = (outBuffer + decoder.decode()).trim()
       outBuffer = ''
-      if (tail !== '' && c.write(tail) === false) {
-        throw new Error('ACP child stdin is closed')
-      }
+      writeLine(tail)
     },
   })
   return ndJsonStream(output, input)
 }
 
-function parsePermissionOptions(raw: RequestPermissionRequest['options']): ExternalPermissionOption[] {
+export function parsePermissionOptions(raw: RequestPermissionRequest['options']): ExternalPermissionOption[] {
   const seen = new Set<string>()
   const out: ExternalPermissionOption[] = []
   for (const item of raw) {
@@ -201,7 +200,7 @@ function parsePermissionOptions(raw: RequestPermissionRequest['options']): Exter
   return out
 }
 
-function failClosedResponse(options: readonly ExternalPermissionOption[]): RequestPermissionResponse {
+export function failClosedResponse(options: readonly ExternalPermissionOption[]): RequestPermissionResponse {
   const rejectOnce = options.find(opt => opt.kind === 'reject_once')
   if (rejectOnce) return { outcome: { outcome: 'selected', optionId: rejectOnce.optionId } }
   const rejectAlways = options.find(opt => opt.kind === 'reject_always')
@@ -209,7 +208,7 @@ function failClosedResponse(options: readonly ExternalPermissionOption[]): Reque
   return { outcome: { outcome: 'cancelled' } }
 }
 
-function extractConcretePaths(toolCall: RequestPermissionRequest['toolCall']): string[] {
+export function extractConcretePaths(toolCall: RequestPermissionRequest['toolCall']): string[] {
   const out: string[] = []
   const push = (value: unknown): void => {
     if (typeof value !== 'string') return
@@ -231,7 +230,7 @@ function extractConcretePaths(toolCall: RequestPermissionRequest['toolCall']): s
   return out
 }
 
-function readLivePermissionContext(
+export function readLivePermissionContext(
   getPermissionContext: (() => ToolPermissionContext | null | undefined) | undefined,
 ): ToolPermissionContext | null {
   if (getPermissionContext === undefined) return null
@@ -251,7 +250,7 @@ function readLivePermissionContext(
   }
 }
 
-function isDeniedByMercuryRules(
+export function isDeniedByMercuryRules(
   rawPaths: readonly string[],
   toolKind: string | undefined,
   seatCwd: string,
@@ -280,7 +279,7 @@ function isDeniedByMercuryRules(
   return false
 }
 
-function sanitizeRawInputDetail(rawInput: unknown): string | undefined {
+export function sanitizeRawInputDetail(rawInput: unknown): string | undefined {
   if (rawInput === undefined || rawInput === null) return undefined
   try {
     const text = typeof rawInput === 'string' ? rawInput : JSON.stringify(rawInput)
@@ -293,7 +292,7 @@ function sanitizeRawInputDetail(rawInput: unknown): string | undefined {
   }
 }
 
-function buildPromptBlocks(
+export function buildPromptBlocks(
   req: SeatDeliveryRequest,
   seatCwd: string,
 ): {
@@ -331,7 +330,7 @@ function buildPromptBlocks(
   return { prompt, attachments }
 }
 
-function validateInitialize(
+export function validateInitialize(
   displayName: string,
   result: InitializeResponse,
 ): { ok: true; init: InitializeResponse; revision: string } | { ok: false; reason: string } {

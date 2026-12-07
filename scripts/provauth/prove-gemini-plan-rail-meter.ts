@@ -5,7 +5,6 @@ import { mountOffscreen, pinScratchHome, pinSourceRef, releaseScratchHome, waitF
 
 pinSourceRef()
 const HOME = pinScratchHome('gemini-plan-rail-meter')
-writeFileSync(join(HOME, 'settings.json'), JSON.stringify({ credentials: { googleSignInAtOwnRisk: true } }))
 for (const name of Object.keys(process.env)) {
   if (/^(ANTHROPIC_|CLAUDE_|OPENAI_|ZAI_|OPENROUTER_|GOOGLE_|GEMINI_|MOONSHOT_|KIMI_|DEEPSEEK_|HF_|HUGGINGFACE_)/.test(name)) delete process.env[name]
 }
@@ -170,9 +169,7 @@ function liveEvent(inFlight: boolean = turn.live.inFlight): void {
 }
 
 async function signIn(): Promise<boolean> {
-  const start = accounts.beginGeminiPlanBrowserConnect({ skipBrowserOpen: true, loopbackPort: 0, sleep: async () => {} })
-  if ('off' in start) throw new Error(`${start.off} — this proof turns the setting on in its own scratch home before it signs in`)
-  const handles = start.handles
+  const handles = accounts.beginGeminiPlanBrowserConnect({ skipBrowserOpen: true, loopbackPort: 0, sleep: async () => {} })
   await new Promise(resolve => setTimeout(resolve, 30))
   const port = handles.boundLoopbackPort()
   if (port === undefined) return false

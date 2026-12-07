@@ -1,3 +1,4 @@
+import { AGY_NAME_WORDS, agyOwnsTranscript, focusedTranscriptModel } from '../../models/catalogue/utilityModel.js'
 import type { LocalJSXCommandContext, LocalJSXCommandOnDone } from '../catalogue/command.js'
 import { getFocusedSessionConnector, hasFocusedSession } from '../../engine/connector/focusedConnector.js'
 import { extractConversationText, generateSessionTitle } from '../../screen/concourse-model/sessionTitle.js'
@@ -14,6 +15,10 @@ export async function call(
   const sessionId = getFocusedSessionConnector().sessionId()
   let title = (args ?? '').trim()
   if (title === '') {
+    if (agyOwnsTranscript(focusedTranscriptModel(context.options?.engineModel))) {
+      onDone(AGY_NAME_WORDS, { display: 'system' })
+      return null
+    }
     const generated = await generateSessionTitle(
       extractConversationText(context.messages ?? []),
       context.abortController.signal,

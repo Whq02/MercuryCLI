@@ -54,7 +54,7 @@ const TITLE_OUTPUT_FORMAT = {
   },
 }
 
-export async function generateSessionTitle(description: string, signal: AbortSignal): Promise<string | null> {
+export async function generateSessionTitle(description: string, signal: AbortSignal, ownerModel?: string): Promise<string | null> {
   if (description.trim() === '') return null
   try {
     const response = await callUtilityModel({
@@ -63,6 +63,7 @@ export async function generateSessionTitle(description: string, signal: AbortSig
       outputFormat: TITLE_OUTPUT_FORMAT,
       signal,
       label: true,
+      ownerModel,
       options: {
         querySource: 'generate_session_title',
         isNonInteractiveSession: getIsNonInteractiveSession(),

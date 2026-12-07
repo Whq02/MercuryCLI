@@ -1,6 +1,6 @@
 import type { AnthropicLoginSnapshot } from '../../widgets/faces/anthropicLoginModel.js';
 import { GEMINI_CLIENT_STORED_UNVERIFIED_NOTE } from '../../../models/roads/gemini/geminiAccounts.js';
-import { geminiGuidePaneLines, geminiGuideStep, type GeminiGuideOpenState, GEMINI_PLAN_LEG_DETAIL, GEMINI_PLAN_LEG_TITLE } from '../../../models/sign-in/gemini-connect/geminiConnectGuide.js';
+import { geminiGuidePaneLines, geminiGuideStep, type GeminiGuideOpenState, type GeminiPlanGate, GEMINI_AI_PLAN_LEG_DETAIL, GEMINI_AI_PLAN_LEG_TITLE, GEMINI_PLAN_LEG_DETAIL, GEMINI_PLAN_LEG_TITLE } from '../../../models/sign-in/gemini-connect/geminiConnectGuide.js';
 import { wrapPlain } from '../BootHealthScreen.js';
 import { META_LOGIN_FAMILY_LABEL } from '../../../models/sign-in/flow-cards/loginFamilyRows.js';
 import { DEVIN_HEADLESS_WORDS } from '../../../models/roads/devin/devinLogin.js';
@@ -71,7 +71,7 @@ export function deviceWaitPaneLines(d: DeviceWaitStateV1, nowMs: number, width =
 }
 
 
-export type HandlesLegId = 'openai-browser' | 'openrouter-browser' | 'openrouter-headless' | 'gemini-oauth' | 'gemini-plan' | 'devin-browser' | 'devin-headless';
+export type HandlesLegId = 'openai-browser' | 'openrouter-browser' | 'openrouter-headless' | 'gemini-oauth' | 'gemini-plan' | 'gemini-ai-plan' | 'devin-browser' | 'devin-headless';
 
 export interface HandlesWaitStateV1 {
   leg: HandlesLegId;
@@ -97,7 +97,9 @@ export function handlesWaitPaneLines(h: HandlesWaitStateV1, draftLen: number, wi
         ? `${geminiGuideStep(6).title}: ${geminiGuideStep(6).detail}`
         : h.leg === 'gemini-plan'
           ? `${GEMINI_PLAN_LEG_TITLE}: ${GEMINI_PLAN_LEG_DETAIL}`
-          : 'Finish signing in in the browser.';
+          : h.leg === 'gemini-ai-plan'
+            ? `${GEMINI_AI_PLAN_LEG_TITLE}: ${GEMINI_AI_PLAN_LEG_DETAIL}`
+            : 'Finish signing in in the browser.';
   const lines: string[] = [...wrapPlain(opening, width)];
   if (h.listenerNote !== undefined) {
     const wrapped = wrapPlain(h.listenerNote, width);
@@ -225,7 +227,7 @@ function signInCardNotice(state: SignInCardStateV1, draft: string): string {
 
 export type LoginsFlowPaneV1 =
   | { kind: 'anthropic'; snap: AnthropicLoginSnapshot; draftLen: number; backToPicker?: boolean }
-  | { kind: 'pick'; pick: LoginsPickId; pickSel: number }
+  | { kind: 'pick'; pick: LoginsPickId; pickSel: number; planGated?: true }
   | { kind: 'key'; leg: FaceKeyLegId; note: string | null; draftLen: number; storing: boolean; opened?: GeminiGuideOpenState; page?: KeyPageAsk }
   | { kind: 'device'; device: DeviceWaitStateV1; nowMs: number }
   | { kind: 'handles'; handles: HandlesWaitStateV1; draftLen: number }
@@ -346,7 +348,7 @@ export function loginsFlowStatusOf(pane: LoginsFlowPaneV1): string {
     case 'handles':
       return pane.handles.phase === 'exchanging'
         ? 'Finishing sign-in…'
-        : pane.handles.leg === 'gemini-oauth' || pane.handles.leg === 'gemini-plan'
+        : pane.handles.leg === 'gemini-oauth' || pane.handles.leg === 'gemini-plan' || pane.handles.leg === 'gemini-ai-plan'
           ? 'waiting on the Google sign-in'
           : pane.handles.leg === 'openai-browser'
             ? 'waiting on the OpenAI sign-in'
@@ -464,7 +466,7 @@ export function loginsFlowPaneLines(pane: LoginsFlowPaneV1, width = DETAIL_W): s
 
 export type OpenFlowState =
   | { kind: 'anthropic' }
-  | { kind: 'pick'; pick: LoginsPickId }
+  | { kind: 'pick'; pick: LoginsPickId; planGate?: GeminiPlanGate }
   | { kind: 'key'; leg: FaceKeyLegId; note: string | null; storing: boolean; opened?: GeminiGuideOpenState; page?: KeyPageAsk }
   | { kind: 'device'; device: DeviceWaitStateV1 }
   | { kind: 'handles'; handles: HandlesWaitStateV1 }

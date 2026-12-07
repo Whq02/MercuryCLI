@@ -40,7 +40,7 @@ import { captureAPIRequest } from '../../../platform/logs/errorLog.js'
 import { processOwnerForLane } from '../../../engine/run-owner/resolveOwner.js'
 import { createAssistantAPIErrorMessage, createUserMessage } from '../../../engine/messages/messages.js'
 import { toolToAPISchema } from '../../../engine/messages/apiSystemAndToolSchema.js'
-import { labelCallFor, utilityCallFor } from '../../catalogue/utilityModel.js'
+import { agyOwnsTranscript, labelCallFor, utilityCallFor } from '../../catalogue/utilityModel.js'
 import type { SystemPrompt } from '../../../engine/system-prompt/systemPromptType.js'
 import { API_ERROR_MESSAGE_PREFIX, getErrorMessageIfRefusal, malformedStreamFrameText } from '../../../engine/requests/apiErrorRows.js'
 import { EMPTY_USAGE } from '../../../engine/requests/apiCallLogging.js'
@@ -759,6 +759,7 @@ export async function callUtilityModel({
   signal,
   options,
   label,
+  ownerModel,
 }: {
   systemPrompt: SystemPrompt
   userPrompt: string
@@ -766,7 +767,9 @@ export async function callUtilityModel({
   signal: AbortSignal
   options: UtilityOptions
   label?: true
+  ownerModel?: string
 }): Promise<AssistantMessage> {
+  if (agyOwnsTranscript(ownerModel)) return createAssistantAPIErrorMessage({ content: "Google's agy owns this session's context; nothing was sent to another model.", error: 'invalid_request' })
   const { thinkingConfig, ...utilityOptions } = label === true ? labelCallFor() : utilityCallFor()
   return callWithModel({
     systemPrompt,

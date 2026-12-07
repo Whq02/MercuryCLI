@@ -3,7 +3,7 @@ import type { ProviderFamilyPresence, ProviderFamilyReads } from '../providerUsa
 import type { ApiKeySource } from '../../sign-in/credentials/auth.js'
 import type { OpenaiAccountRef } from '../openai/openaiAccounts.js'
 import type { OpenrouterMintedKey } from '../openrouter/openrouterAccounts.js'
-import type { geminiExpiredSignIns, geminiPlanFacts, geminiPlanHeld, GeminiAccountRef } from '../gemini/geminiAccounts.js'
+import type { geminiAiPlanFacts, geminiExpiredSignIns, geminiPlanFacts, GeminiAccountRef } from '../gemini/geminiAccounts.js'
 import type { KimiRegion } from '../moonshot/moonshotAccounts.js'
 import type { xaiStoredTokens } from '../xai/xaiOauth.js'
 import type { nousStoredTokens } from '../nous/nousOauth.js'
@@ -22,6 +22,7 @@ export type SlotRemoval =
   | { route: 'openrouter-stored-key' }
   | { route: 'gemini-oauth' }
   | { route: 'gemini-plan' }
+  | { route: 'gemini-ai-plan' }
   | { route: 'gemini-stored-key' }
   | { route: 'moonshot-stored-key' }
   | { route: 'moonshot-oauth' }
@@ -98,7 +99,7 @@ export interface AccountSlotReads {
   openrouterStoredKey?: () => string | undefined
   geminiOauthConnected?: () => boolean
   geminiPlanFacts?: () => ReturnType<typeof geminiPlanFacts>
-  geminiPlanHeld?: () => ReturnType<typeof geminiPlanHeld>
+  geminiAiPlanFacts?: () => ReturnType<typeof geminiAiPlanFacts>
   geminiExpiredSignIns?: () => ReturnType<typeof geminiExpiredSignIns>
   geminiActiveAccount?: () => GeminiAccountRef | undefined
   geminiEnvGoogleKey?: () => string | undefined
@@ -175,6 +176,7 @@ export interface SlotRemovalOwners {
   clearStoredOpenrouterKey?: () => void
   disconnectGeminiOauth?: () => void
   disconnectGeminiPlan?: () => void
+  disconnectGeminiAiPlan?: () => void
   clearStoredGeminiKey?: () => void
   clearStoredMoonshotKey?: () => void
   disconnectMoonshotOauth?: () => void

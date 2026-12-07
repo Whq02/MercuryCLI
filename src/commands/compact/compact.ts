@@ -1,3 +1,4 @@
+import { AGY_COMPACT_WORDS, agyOwnsTranscript, focusedTranscriptModel } from '../../models/catalogue/utilityModel.js'
 import { APIUserAbortError } from '../../engine/request-parts/sdkErrors.js'
 import { getLastCacheSafeParams } from '../../crew/agents/forkedAgent.js'
 import {
@@ -198,6 +199,8 @@ export async function call(
   args: string,
   context: LocalJSXCommandContext,
 ): Promise<LocalCommandResult> {
+  const model = context.agentId === undefined ? focusedTranscriptModel(context.options?.engineModel) : context.options.engineModel
+  if (agyOwnsTranscript(model)) return { type: 'text', value: AGY_COMPACT_WORDS }
   return withFoldStatus(context, scoped => callUnderFoldStatus(args, scoped), {
     trigger: 'manual',
     sessionMemory: args.trim() === '' && shouldUseSessionNotesFold(),

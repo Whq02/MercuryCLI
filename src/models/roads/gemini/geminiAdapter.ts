@@ -3,8 +3,6 @@ import {
   primeGeminiDiscovery,
 } from '../providerDiscovery.js'
 import { getCachedGeminiCatalogue } from './geminiCatalogue.js'
-import { geminiPlanHeld } from './geminiAccounts.js'
-import { googleSignInOffWords } from './googleSignIn.js'
 import type {
   ProviderDescription,
   ProviderModelRef,
@@ -26,12 +24,12 @@ function describeGeminiProvider(): ProviderDescription {
     capabilities: ['usage-accounting'],
     roles: [],
     account: account
-      ? account.kind === 'oauth' || account.kind === 'plan'
+      ? account.kind === 'oauth' || account.kind === 'plan' || account.kind === 'ai-plan'
         ? { kind: 'provider-oauth', label: account.label }
         : { kind: 'api-key', label: account.label }
-      : { kind: 'none', label: geminiPlanHeld() !== undefined ? googleSignInOffWords() : 'no Gemini credential detected' },
+      : { kind: 'none', label: 'no Gemini credential detected' },
     catalogue: [],
-    ...(snapshot && snapshot.fetchedAtMs > 0
+    ...(snapshot && snapshot.fetchedAtMs > 0 && account?.kind !== 'ai-plan'
       ? { catalogueSource: 'live-discovery' as const, discoveredAtMs: snapshot.fetchedAtMs }
       : { catalogueSource: 'static-pin' as const }),
   }

@@ -4,8 +4,21 @@ import type { EffortValue } from '../effort/effort.js'
 import { EFFORT_LEVELS, type EffortLevel } from '../effort/effortLadder.js'
 import type { ThinkingConfig } from '../effort/thinking.js'
 import { effortVocabularyFor } from '../facts/capabilities.js'
+import { isAgyModel } from './agyModel.js'
+import { focusedSessionModelFacts } from '../../engine/connector/focusedConnector.js'
 import { getEngineModel } from './engineModel.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+
+export function focusedTranscriptModel(fallback?: string): string {
+  return focusedSessionModelFacts()?.effective ?? fallback ?? getEngineModel()
+}
+
+export function agyOwnsTranscript(ownerModel: string = focusedTranscriptModel()): boolean {
+  return isAgyModel(ownerModel)
+}
+
+export const AGY_COMPACT_WORDS = "agy manages this session's context, so Mercury did not compact it."
+export const AGY_NAME_WORDS = 'Use /rename <name> to name this agy session without sending its chat to another model.'
 
 export interface UtilityCall {
   model: string

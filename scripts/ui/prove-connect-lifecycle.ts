@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { mock } from 'bun:test'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createElement } from 'react'
@@ -12,7 +12,6 @@ pinSourceRef()
 for (const name of ['GOOGLE_API_KEY', 'GEMINI_API_KEY', 'MERCURY_GEMINI_OAUTH_CLIENT_ID', 'MERCURY_GEMINI_OAUTH_CLIENT_SECRET']) delete process.env[name]
 const home = mkdtempSync(join(tmpdir(), 'connect-lifecycle-'))
 process.env.MERCURY_CONFIG_DIR = home
-writeFileSync(join(home, 'settings.json'), JSON.stringify({ credentials: { googleSignInAtOwnRisk: true } }))
 
 const geminiAccounts = await import('../../src/models/roads/gemini/geminiAccounts.js')
 const geminiLogin = await import('../../src/models/roads/gemini/geminiLogin.js')
@@ -37,7 +36,7 @@ const begin = () => {
 mock.module('../../src/models/roads/gemini/geminiAccounts.js', () => ({
   ...geminiAccounts,
   beginGeminiBrowserConnect: begin,
-  beginGeminiPlanBrowserConnect: () => ({ handles: begin() }),
+  beginGeminiPlanBrowserConnect: begin,
 }))
 mock.module('../../src/models/roads/gemini/geminiLogin.js', () => ({ ...geminiLogin, storeGeminiApiKeyLogin: store }))
 const failDevice = async () => { throw new Error('fixture sign-in failed') }
@@ -92,7 +91,7 @@ for (const leg of ['plan', 'oauth'] as const) {
   try {
     await settle(150)
     if (leg === 'oauth') { await press(board, KEY.down); await press(board, KEY.down) }
-    await press(board, KEY.enter)
+    for (let at = 0; at < (leg === 'plan' ? 3 : 1); at++) await press(board, KEY.enter)
     assert(await waitFor(() => board.screen().includes('paste the redirected URL'), 2000), `src/models/sign-in/flow-cards/GeminiConnect.tsx ${leg} browser connect did not paint 'paste the redirected URL': ${board.screen().slice(0, 140)}`)
     await press(board, 'fixture-authorization-code')
     assert(!board.screen().includes('fixture-authorization-code'), `${leg}: redirect code masked`)

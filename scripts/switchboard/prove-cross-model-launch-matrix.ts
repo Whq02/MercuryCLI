@@ -207,7 +207,7 @@ section('§6 — the daemon preview refuses keyless typed and passes credentiale
   const { validateWorkerModelChoice: verdictOf } = await import('../../src/screen/concourse-model/workerModels.ts')
   const { modelRefusalWords } = await import('../../src/daemon/concourse-workers/admitModel.ts')
   const keylessVerdict = await verdictOf('gpt-5.2', 'session')
-  const launchWords = keylessVerdict.ok ? '(the fixture model was admitted)' : await modelRefusalWords(keylessVerdict)
+  const launchWords = keylessVerdict.ok ? '(the fixture model was admitted)' : modelRefusalWords(keylessVerdict)
   check(
     'the preview words that refusal as the launch itself will',
     refusal !== undefined && refusal.reason === launchWords,

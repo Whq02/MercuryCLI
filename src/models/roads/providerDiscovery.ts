@@ -39,7 +39,7 @@ export interface OpenrouterDiscovery {
 export interface GeminiDiscovery {
   provider: 'gemini'
   probedAtMs: number
-  account?: { kind: 'oauth' | 'api-key' | 'plan'; label: string }
+  account?: { kind: 'oauth' | 'api-key' | 'plan' | 'ai-plan'; label: string }
 }
 
 export interface MoonshotDiscovery {

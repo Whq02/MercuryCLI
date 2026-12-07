@@ -1,6 +1,7 @@
 import { createServer, type Server } from 'node:http'
 import { createSignInResultSlot, type SignInRefusalAnswer } from '../../../platform/network/signInResultSlot.js'
 import { signInPageLook } from '../../../screen/widgets/signInPageLook.js'
+import { googleRedirectWords, isGoogleRedirect } from './geminiRedirect.js'
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
 import { chmodSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -31,7 +32,26 @@ import {
   peekAntigravityClient,
 } from './antigravityClientContract.js'
 import { antigravityCodeAssistBases, discoverGeminiPlan, geminiPlanTierWords, type GeminiPlanTierFacts } from './geminiPlanAccess.js'
-import { googleSignInOffWords, googleSignInOn } from './googleSignIn.js'
+import {
+  GEMINI_AI_PLAN_CALLBACK_PATH,
+  GEMINI_AI_PLAN_CONNECTIONS_PAGE,
+  GEMINI_AI_PLAN_LABEL,
+  GEMINI_AI_PLAN_NO_REFRESH_WORDS,
+  GEMINI_AI_PLAN_NO_SCOPE_WORDS,
+  GEMINI_AI_PLAN_REFRESH_DEADLINE_MS,
+  GEMINI_AI_PLAN_SCOPE,
+  GeminiAiPlanTokenError,
+  exchangeGeminiAiPlanCode,
+  geminiAiPlanAddress,
+  geminiAiPlanAddressRefusedWords,
+  geminiAiPlanAuthorizeUrl,
+  geminiAiPlanClient,
+  geminiAiPlanClientRefusedWords,
+  refreshGeminiAiPlanTokens,
+  revokeGeminiAiPlanGrant,
+  verifyGeminiAiPlanIdToken,
+} from './geminiAiPlan.js'
+import { geminiAiPlanDpopKeyOf, makeGeminiAiPlanDpopKey, type GeminiAiPlanDpopKey } from './geminiAiPlanDpop.js'
 import { usagePollTtlMs } from '../usageFreshness.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
@@ -41,6 +61,7 @@ import { startTimeout } from '../../../platform/async/timers.js'
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta'
 const GOOGLE_OAUTH_AUTH_BASE = 'https://accounts.google.com/o/oauth2/v2/auth'
 const GOOGLE_OAUTH_TOKEN_BASE = 'https://oauth2.googleapis.com/token'
+const GOOGLE_OAUTH_REVOKE_BASE = 'https://oauth2.googleapis.com/revoke'
 const GEMINI_OAUTH_SCOPE =
   'https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/generative-language.retriever'
 const GEMINI_REDIRECT_PORT = 1457
@@ -60,6 +81,9 @@ function googleOauthAuthBase(env: NodeJS.ProcessEnv = hostEnv()): string {
 }
 function googleOauthTokenBase(env: NodeJS.ProcessEnv = hostEnv()): string {
   return flagEnv('MERCURY_GEMINI_OAUTH_TOKEN_BASE', env)?.trim() || GOOGLE_OAUTH_TOKEN_BASE
+}
+function googleOauthRevokeBase(env: NodeJS.ProcessEnv = hostEnv()): string {
+  return flagEnv('MERCURY_GEMINI_OAUTH_REVOKE_BASE', env)?.trim() || GOOGLE_OAUTH_REVOKE_BASE
 }
 function googleUserinfoBase(env: NodeJS.ProcessEnv = hostEnv()): string {
   const pinned = (env === hostEnv() ? flagEnv('MERCURY_GOOGLE_USERINFO_BASE') : flagEnv('MERCURY_GOOGLE_USERINFO_BASE', env))?.trim()
@@ -91,16 +115,46 @@ export interface GeminiPlanStored {
   lastRefreshMs?: number
 }
 
-export type GeminiSourceKind = 'oauth' | 'api-key' | 'plan'
+export interface GeminiAiPlanStored {
+  tokens: GeminiStoredTokens
+  subject: string
+  email?: string
+  clientId: string
+  dpopKey: GeminiAiPlanDpopKey
+  dpopNonce?: string
+  lastRefreshMs?: number
+}
+
+export type GeminiSourceKind = 'oauth' | 'api-key' | 'plan' | 'ai-plan'
 
 interface GeminiAuthFile {
   version: number
   client?: GeminiOauthClientConfig
   tokens?: GeminiStoredTokens
   plan?: GeminiPlanStored
+  aiPlan?: GeminiAiPlanStored
+  aiPlanConsent?: { email?: string }
   lastRefreshMs?: number
   preferredSource?: GeminiSourceKind
   [k: string]: unknown
+}
+
+function storedAiPlanOf(file: GeminiAuthFile | null): GeminiAiPlanStored | undefined {
+  const aiPlan = file?.aiPlan
+  if (!aiPlan || typeof aiPlan !== 'object') return undefined
+  const tokens = aiPlan.tokens
+  if (!tokens || typeof tokens.accessToken !== 'string' || typeof tokens.refreshToken !== 'string') return undefined
+  if (typeof aiPlan.subject !== 'string' || aiPlan.subject === '' || typeof aiPlan.clientId !== 'string' || aiPlan.clientId === '') return undefined
+  return geminiAiPlanDpopKeyOf(aiPlan.dpopKey) ? aiPlan : undefined
+}
+
+function aiPlanOf(file: GeminiAuthFile | null): GeminiAiPlanStored | undefined {
+  const aiPlan = storedAiPlanOf(file)
+  return aiPlan?.tokens.refreshToken ? aiPlan : undefined
+}
+
+function shownAiPlanOf(aiPlan: GeminiAiPlanStored | undefined, env: NodeJS.ProcessEnv): GeminiAiPlanStored | undefined {
+  return aiPlan !== undefined && geminiAiPlanClient(env)?.clientId === aiPlan.clientId ? aiPlan : undefined
 }
 
 function storedPlanOf(file: GeminiAuthFile | null): GeminiPlanStored | undefined {
@@ -112,17 +166,9 @@ function storedPlanOf(file: GeminiAuthFile | null): GeminiPlanStored | undefined
   return plan
 }
 
-function livePlanOf(file: GeminiAuthFile | null): GeminiPlanStored | undefined {
+function planOf(file: GeminiAuthFile | null): GeminiPlanStored | undefined {
   const plan = storedPlanOf(file)
   return plan?.tokens.refreshToken ? plan : undefined
-}
-
-function planOf(file: GeminiAuthFile | null): GeminiPlanStored | undefined {
-  return googleSignInOn() ? livePlanOf(file) : undefined
-}
-
-function heldPlanOf(file: GeminiAuthFile | null): GeminiPlanStored | undefined {
-  return googleSignInOn() ? undefined : livePlanOf(file)
 }
 
 function authFilePath(): string {
@@ -238,28 +284,66 @@ export function geminiPlanFacts(): GeminiPlanFacts | undefined {
   return plan ? planFactsOf(plan) : undefined
 }
 
-export function geminiPlanHeld(): GeminiPlanFacts | undefined {
-  const plan = heldPlanOf(readAuthFile())
-  return plan === undefined ? undefined : planFactsOf(plan)
-}
-
-export function geminiExpiredSignIns(): { plan?: GeminiPlanFacts; oauth: boolean } {
+export function geminiExpiredSignIns(env: NodeJS.ProcessEnv = hostEnv()): { plan?: GeminiPlanFacts; aiPlan?: GeminiAiPlanFacts; oauth: boolean } {
   const file = readAuthFile()
   const plan = storedPlanOf(file)
+  const aiPlan = shownAiPlanOf(storedAiPlanOf(file), env)
   return {
     ...(plan && plan.tokens.refreshToken === '' ? { plan: planFactsOf(plan) } : {}),
+    ...(aiPlan && aiPlan.tokens.refreshToken === '' ? { aiPlan: aiPlanFactsOf(aiPlan) } : {}),
     oauth: file?.tokens?.refreshToken === '',
   }
+}
+
+export interface GeminiAiPlanFacts {
+  subject: string
+  email?: string
+}
+
+function aiPlanFactsOf(aiPlan: GeminiAiPlanStored): GeminiAiPlanFacts {
+  return { subject: aiPlan.subject, ...(aiPlan.email ? { email: aiPlan.email } : {}) }
+}
+
+export function geminiAiPlanFacts(env: NodeJS.ProcessEnv = hostEnv()): GeminiAiPlanFacts | undefined {
+  const aiPlan = shownAiPlanOf(aiPlanOf(readAuthFile()), env)
+  return aiPlan ? aiPlanFactsOf(aiPlan) : undefined
+}
+
+export function geminiAiPlanConnected(env: NodeJS.ProcessEnv = hostEnv()): boolean {
+  return geminiAiPlanFacts(env) !== undefined
+}
+
+export function disconnectGeminiAiPlan(): void {
+  writeAuthFile(file => {
+    const next = { ...file }
+    delete next.aiPlan
+    delete next.aiPlanConsent
+    if (next.preferredSource === 'ai-plan') delete next.preferredSource
+    return next
+  })
+}
+
+export async function disconnectGeminiAiPlanAtGoogle(opts?: { fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; signal?: AbortSignal }): Promise<{ ok: boolean; receipt: string }> {
+  const aiPlan = storedAiPlanOf(readAuthFile())
+  const revokeUrl = geminiAiPlanAddress('revoke', googleOauthRevokeBase(opts?.env ?? hostEnv()))
+  const revoked = !aiPlan?.tokens.refreshToken
+    ? { revoked: true as const }
+    : revokeUrl === undefined
+      ? { revoked: false as const, said: geminiAiPlanAddressRefusedWords('revoke') }
+      : await revokeGeminiAiPlanGrant({ revokeUrl, fetchImpl: opts?.fetchImpl ?? getApiFetch(), ...(opts?.signal ? { signal: opts.signal } : {}) }, aiPlan.tokens.refreshToken)
+  disconnectGeminiAiPlan()
+  return revoked.revoked
+    ? { ok: true, receipt: `Gemini: the ${GEMINI_AI_PLAN_LABEL} is disconnected — Google revoked Mercury's access and nothing of it stays on this device.` }
+    : { ok: false, receipt: `Gemini: the ${GEMINI_AI_PLAN_LABEL} is signed out on this device, but Google did not confirm the disconnect (Google said: ${revoked.said}) — remove Mercury at ${GEMINI_AI_PLAN_CONNECTIONS_PAGE}.` }
 }
 
 export function geminiPlanLabel(facts: Pick<GeminiPlanFacts, 'tier'> | undefined): string {
   return `Google sign-in (${geminiPlanTierWords(facts?.tier)})`
 }
 
-function planSourceOf(file: GeminiAuthFile | null): GeminiAccountRef | null | undefined {
+function planSourceOf(file: GeminiAuthFile | null): GeminiAccountRef | undefined {
   const plan = planOf(file)
-  if (plan !== undefined) return { provider: 'gemini', kind: 'plan', label: geminiPlanLabel(planFactsOf(plan)) }
-  return heldPlanOf(file) === undefined ? undefined : null
+  return plan === undefined ? undefined : { provider: 'gemini', kind: 'plan', label: geminiPlanLabel(planFactsOf(plan)) }
 }
 
 export function disconnectGeminiPlan(): void {
@@ -295,7 +379,7 @@ export function geminiOauthRef(): GeminiAccountRef | undefined {
 
 export function readPreferredGeminiSource(): GeminiSourceKind | undefined {
   const value = readAuthFile()?.preferredSource
-  return value === 'oauth' || value === 'api-key' || value === 'plan' ? value : undefined
+  return value === 'oauth' || value === 'api-key' || value === 'plan' || value === 'ai-plan' ? value : undefined
 }
 
 export function geminiSourceIdentity(
@@ -307,13 +391,17 @@ export function geminiSourceIdentity(
     const plan = planOf(readAuthFile())
     return credentialFingerprint(plan?.tokens.refreshToken ?? plan?.tokens.accessToken)
   }
+  if (sourceKind === 'ai-plan') {
+    const aiPlan = aiPlanOf(readAuthFile())
+    return credentialFingerprint(aiPlan?.tokens.refreshToken ?? aiPlan?.tokens.accessToken)
+  }
   const tokens = readAuthFile()?.tokens
   return credentialFingerprint(tokens?.refreshToken ?? tokens?.accessToken)
 }
 
 export function geminiSourceMatchesCredential(sourceKind: GeminiSourceKind, credential: string): boolean {
   const file = readAuthFile()
-  const current = sourceKind === 'api-key' ? resolveGeminiApiKey()?.key : sourceKind === 'plan' ? planOf(file)?.tokens.accessToken : file?.tokens?.accessToken
+  const current = sourceKind === 'api-key' ? resolveGeminiApiKey()?.key : sourceKind === 'plan' ? planOf(file)?.tokens.accessToken : sourceKind === 'ai-plan' ? aiPlanOf(file)?.tokens.accessToken : file?.tokens?.accessToken
   return credential !== '' && credential === current
 }
 
@@ -327,6 +415,9 @@ export function maskGeminiSecrets(text: string, env: NodeJS.ProcessEnv = hostEnv
     file?.tokens?.refreshToken,
     file?.plan?.tokens?.accessToken,
     file?.plan?.tokens?.refreshToken,
+    file?.aiPlan?.tokens?.accessToken,
+    file?.aiPlan?.tokens?.refreshToken,
+    file?.aiPlan?.dpopKey?.d,
     file?.client?.clientSecret,
     file?.client?.clientId,
     resolveGeminiApiKey(env)?.key,
@@ -365,18 +456,21 @@ export function resolveGeminiAccount(
           keySource: key.source,
         }
       : undefined
-  const plan = planSourceOf(readAuthFile())
-  const first = (...sources: Array<GeminiAccountRef | null | undefined>): GeminiAccountRef | undefined => sources.find(source => source !== undefined) ?? undefined
+  const file = readAuthFile()
+  const plan = planSourceOf(file)
+  const aiPlan: GeminiAccountRef | undefined = shownAiPlanOf(aiPlanOf(file), env) ? { provider: 'gemini', kind: 'ai-plan', label: GEMINI_AI_PLAN_LABEL } : undefined
   const preferred = readPreferredGeminiSource()
-  if (preferred === 'api-key') return first(keyRef(), plan, oauth)
-  if (preferred === 'oauth') return first(oauth, plan, keyRef())
-  return first(plan, oauth, keyRef())
+  if (preferred === 'api-key') return keyRef() ?? plan ?? aiPlan ?? oauth
+  if (preferred === 'oauth') return oauth ?? plan ?? aiPlan ?? keyRef()
+  if (preferred === 'ai-plan') return aiPlan ?? plan ?? oauth ?? keyRef()
+  return plan ?? aiPlan ?? oauth ?? keyRef()
 }
 
 
 const REFRESH_SKEW_MS = 5 * 60_000
 const refreshOauth = lockedRefresh<GeminiStoredTokens>()
 const refreshPlan = lockedRefresh<GeminiStoredTokens>()
+const refreshAiPlan = lockedRefresh<GeminiStoredTokens & { dpopNonce?: string }>()
 
 function tokensFresh(tokens: GeminiStoredTokens | undefined, nowMs: number): boolean {
   return Boolean(
@@ -402,6 +496,7 @@ async function postGoogleToken(
       },
       body: body.toString(),
       ...(getProxyFetchOptions() as Record<string, unknown>),
+      redirect: 'error',
     } as RequestInit)
   } catch (error) {
     throw new Error(`google token endpoint unreachable (${url}): ${errorMessageWithCause(error)}`)
@@ -516,6 +611,74 @@ export async function currentGeminiPlanTokens(opts?: GoogleRefreshOptions): Prom
   )
 }
 
+export function noteGeminiAiPlanConsentNeeded(): void {
+  writeAuthFile(file => {
+    const email = storedAiPlanOf(file)?.email
+    return { ...file, aiPlanConsent: email ? { email } : {} }
+  })
+}
+
+export async function currentGeminiAiPlanTokens(opts?: GoogleRefreshOptions): Promise<GeminiStoredTokens | undefined> {
+  const env = opts?.env ?? hostEnv()
+  const now = opts?.now ?? Date.now
+  const held = aiPlanOf(readAuthFile())
+  const client = geminiAiPlanClient(env)
+  if (!held || !client || client.clientId !== held.clientId) return undefined
+  const answer = await refreshAiPlan({
+    path: authFilePath(),
+    exchangeDeadlineMs: GEMINI_AI_PLAN_REFRESH_DEADLINE_MS,
+    force: opts?.force === true,
+    ...(opts?.signal ? { signal: opts.signal } : {}),
+    read: () => {
+      const aiPlan = aiPlanOf(readAuthFile())
+      return aiPlan && { ...aiPlan.tokens, ...(aiPlan.dpopNonce ? { dpopNonce: aiPlan.dpopNonce } : {}) }
+    },
+    write: ({ dpopNonce, ...tokens }) =>
+      writeAuthFile(file => {
+        const kept = storedAiPlanOf(file)
+        return kept ? { ...file, aiPlan: { ...kept, tokens, ...(dpopNonce ? { dpopNonce } : {}), lastRefreshMs: now() } } : file
+      }),
+    fresh: pair => tokensFresh(pair, now()),
+    exchange: async old => {
+      const key = storedAiPlanOf(readAuthFile())?.dpopKey ?? held.dpopKey
+      const tokenUrl = geminiAiPlanAddress('token', googleOauthTokenBase(env))
+      if (tokenUrl === undefined) throw new Error(geminiAiPlanAddressRefusedWords('token'))
+      try {
+        const refreshed = await refreshGeminiAiPlanTokens(
+          { tokenUrl, fetchImpl: opts?.fetchImpl ?? getApiFetch(), client, key, now, ...(opts?.signal ? { signal: opts.signal } : {}) },
+          { refreshToken: old.refreshToken, ...(old.dpopNonce ? { nonce: old.dpopNonce } : {}) },
+        )
+        const scope = refreshed.tokens.scope ?? old.scope
+        const dpopNonce = refreshed.nonce ?? old.dpopNonce
+        return {
+          state: 'refreshed',
+          pair: {
+            accessToken: refreshed.tokens.accessToken,
+            refreshToken: refreshed.tokens.refreshToken ?? old.refreshToken,
+            accessTokenExpiresAtMs: refreshed.tokens.expiresAtMs,
+            ...(scope ? { scope } : {}),
+            ...(dpopNonce ? { dpopNonce } : {}),
+          },
+        }
+      } catch (error) {
+        if (error instanceof GeminiAiPlanTokenError && error.ends) return { state: 'dead', error }
+        throw error
+      }
+    },
+  })
+  switch (answer.state) {
+    case 'refreshed':
+    case 'current':
+      return answer.pair
+    case 'busy':
+    case 'failed':
+      return answer.pair.accessTokenExpiresAtMs !== undefined && answer.pair.accessTokenExpiresAtMs > now() ? answer.pair : undefined
+    case 'absent':
+    case 'dead':
+      return undefined
+  }
+}
+
 export function disconnectGeminiOauth(): void {
   writeAuthFile(file => {
     const next = { ...file }
@@ -545,6 +708,22 @@ export async function resolveGeminiRequestAuth(opts?: {
   const account = resolveGeminiAccount(env)
   const kind = opts?.sourceKind ?? account?.kind
   if (!kind) return undefined
+  if (kind === 'ai-plan') {
+    const baseUrl = geminiAiPlanAddress('api', geminiApiBase(env))
+    if (baseUrl === undefined) return undefined
+    const tokens = await currentGeminiAiPlanTokens({
+      ...(opts?.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
+      env,
+      ...(opts?.forceRefresh ? { force: true } : {}),
+      ...(opts?.signal ? { signal: opts.signal } : {}),
+    })
+    if (!tokens?.accessToken) return undefined
+    return {
+      account: { provider: 'gemini', kind: 'ai-plan', label: GEMINI_AI_PLAN_LABEL },
+      baseUrl,
+      headers: { authorization: `Bearer ${tokens.accessToken}`, 'user-agent': getUserAgent() },
+    }
+  }
   if (kind === 'plan') {
     const tokens = await currentGeminiPlanTokens({
       ...(opts?.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
@@ -672,6 +851,7 @@ export interface GeminiConnectOptions {
   env?: NodeJS.ProcessEnv
   skipBrowserOpen?: boolean
   onListenerIssue?: (message: string) => void
+  onAuthorizeUrl?: (authorizeUrl: string) => void
   onSettledAfterCancel?: (ref: GeminiAccountRef) => void
   loopbackPort?: number
 }
@@ -679,17 +859,20 @@ export interface GeminiConnectOptions {
 interface GoogleLoopbackRoad {
   requestedPort: number
   callbackPath: string
-  authorizeUrl: string
+  authorizeUrl: string | ((port: number) => string)
   state: string
   exchange: (code: string) => Promise<GeminiAccountRef>
   ownClient: boolean
   landed: (ref: GeminiAccountRef) => { accountLabel: string; planBadge?: string }
+  refusal?: (code: string, description?: string) => string
 }
 
 type GoogleExchangeEnd = { end: 'settled' | 'disclosed'; ref: GeminiAccountRef } | { end: 'failed'; failure: unknown } | { end: 'ignored' }
 
 function runGoogleLoopbackConnect(road: GoogleLoopbackRoad, opts: GeminiConnectOptions | undefined): GeminiConnectHandles {
-  const { requestedPort, authorizeUrl, state } = road
+  const { requestedPort, state } = road
+  const refusal = road.refusal ?? geminiOauthErrorRemedy
+  let authorizeUrl = typeof road.authorizeUrl === 'string' ? road.authorizeUrl : ''
   let settle!: (ref: GeminiAccountRef) => void
   let fail!: (error: Error) => void
   const result = new Promise<GeminiAccountRef>((resolve, reject) => {
@@ -777,7 +960,7 @@ function runGoogleLoopbackConnect(road: GoogleLoopbackRoad, opts: GeminiConnectO
       return { outcome: 'late', saved: ended.end === 'disclosed' }
     },
     refused: ({ word, query }) => {
-      failTerminal(new Error(geminiOauthErrorRemedy(word, query.get('error_description') ?? undefined)))
+      failTerminal(new Error(refusal(word, query.get('error_description') ?? undefined)))
       return road.ownClient ? geminiRefusalAnswer(word) : {}
     },
     shut: () => listener.close(),
@@ -786,23 +969,33 @@ function runGoogleLoopbackConnect(road: GoogleLoopbackRoad, opts: GeminiConnectO
   server = listener
   listener.on('error', error => {
     closeListener()
-    opts?.onListenerIssue?.(
-      `loopback listener unavailable (${error instanceof Error ? error.message : String(error)}) — finish by pasting the redirected URL`,
-    )
+    const said = error instanceof Error ? error.message : String(error)
+    if (authorizeUrl === '') {
+      failTerminal(new Error(`loopback listener unavailable (${said}) — the sign-in cannot start`))
+      return
+    }
+    opts?.onListenerIssue?.(`loopback listener unavailable (${said}) — finish by pasting the redirected URL`)
     if (!opts?.skipBrowserOpen) void openBrowser(authorizeUrl)
   })
   listener.listen(requestedPort, '127.0.0.1', () => {
+    if (typeof road.authorizeUrl !== 'string') {
+      const address = listener.address()
+      authorizeUrl = road.authorizeUrl(typeof address === 'object' && address !== null ? address.port : requestedPort)
+      opts?.onAuthorizeUrl?.(authorizeUrl)
+    }
     if (!opts?.skipBrowserOpen) void openBrowser(authorizeUrl)
   })
   listener.unref?.()
 
   return {
-    authorizeUrl,
+    get authorizeUrl(): string {
+      return authorizeUrl
+    },
     result,
     completeWithRedirect(pasted: string): void {
       const extracted = extractCode(pasted)
       if (extracted.error) {
-        failTerminal(new Error(geminiOauthErrorRemedy(extracted.error, extracted.errorDescription)))
+        failTerminal(new Error(refusal(extracted.error, extracted.errorDescription)))
         return
       }
       if (!extracted.code) {
@@ -911,13 +1104,19 @@ function buildGeminiPlanAuthorizeUrl(env: NodeJS.ProcessEnv, challenge: string, 
 }
 
 async function readGoogleAccountEmail(accessToken: string, fetchImpl: typeof fetch, env: NodeJS.ProcessEnv): Promise<string | undefined> {
+  const response = await fetchWithProviderDeadline(fetchImpl, 'gemini', LOGIN_EXCHANGE_TIMEOUT_MS, `${googleUserinfoBase(env)}/oauth2/v2/userinfo`, {
+    method: 'GET',
+    headers: { authorization: `Bearer ${accessToken}`, accept: 'application/json', 'user-agent': getUserAgent() },
+    ...(getProxyFetchOptions() as Record<string, unknown>),
+    redirect: 'manual',
+  } as RequestInit).catch(passedOverAs(undefined))
+  if (!response) return undefined
+  if (isGoogleRedirect(response.status)) {
+    await response.body?.cancel().catch(passedOver)
+    throw new Error(googleRedirectWords(response.status, 'MERCURY_GOOGLE_USERINFO_BASE'))
+  }
+  if (!response.ok) return undefined
   try {
-    const response = await fetchWithProviderDeadline(fetchImpl, 'gemini', LOGIN_EXCHANGE_TIMEOUT_MS, `${googleUserinfoBase(env)}/oauth2/v2/userinfo`, {
-      method: 'GET',
-      headers: { authorization: `Bearer ${accessToken}`, accept: 'application/json', 'user-agent': getUserAgent() },
-      ...(getProxyFetchOptions() as Record<string, unknown>),
-    } as RequestInit)
-    if (!response.ok) return undefined
     const body = (await response.json()) as Record<string, unknown>
     return typeof body.email === 'string' && body.email.includes('@') && body.email.length < 256 ? body.email : undefined
   } catch (error) {
@@ -926,8 +1125,7 @@ async function readGoogleAccountEmail(accessToken: string, fetchImpl: typeof fet
   }
 }
 
-export function beginGeminiPlanBrowserConnect(opts?: GeminiConnectOptions & { sleep?: (ms: number) => Promise<void> }): { off: string } | { handles: GeminiConnectHandles } {
-  if (!googleSignInOn()) return { off: googleSignInOffWords() }
+export function beginGeminiPlanBrowserConnect(opts?: GeminiConnectOptions & { sleep?: (ms: number) => Promise<void> }): GeminiConnectHandles {
   const env = opts?.env ?? hostEnv()
   const requestedPort = opts?.loopbackPort ?? GEMINI_PLAN_REDIRECT_PORT
   const verifier = generateCodeVerifier()
@@ -973,23 +1171,97 @@ export function beginGeminiPlanBrowserConnect(opts?: GeminiConnectOptions & { sl
     return { provider: 'gemini', kind: 'plan', label: geminiPlanLabel({ tier: discovered.tier }) }
   }
 
-  return {
-    handles: runGoogleLoopbackConnect(
-      {
-        requestedPort,
-        callbackPath: GEMINI_PLAN_REDIRECT_PATH,
-        authorizeUrl,
-        state,
-        exchange,
-        ownClient: false,
-        landed: ref => {
-          const facts = geminiPlanFacts()
-          return facts?.email ? { accountLabel: facts.email, ...(facts.tier ? { planBadge: geminiPlanTierWords(facts.tier) } : {}) } : { accountLabel: ref.label }
-        },
+  return runGoogleLoopbackConnect(
+    {
+      requestedPort,
+      callbackPath: GEMINI_PLAN_REDIRECT_PATH,
+      authorizeUrl,
+      state,
+      exchange,
+      ownClient: false,
+      landed: ref => {
+        const facts = geminiPlanFacts()
+        return facts?.email ? { accountLabel: facts.email, ...(facts.tier ? { planBadge: geminiPlanTierWords(facts.tier) } : {}) } : { accountLabel: ref.label }
       },
-      opts,
-    ),
+    },
+    opts,
+  )
+}
+
+export function beginGeminiAiPlanBrowserConnect(opts?: GeminiConnectOptions): GeminiConnectHandles {
+  const env = opts?.env ?? hostEnv()
+  const client = geminiAiPlanClient(env)
+  const authUrl = geminiAiPlanAddress('authorize', googleOauthAuthBase(env))
+  const tokenUrl = geminiAiPlanAddress('token', googleOauthTokenBase(env))
+  const refused = !client ? `No OAuth client is set for the ${GEMINI_AI_PLAN_LABEL}.` : authUrl === undefined ? geminiAiPlanAddressRefusedWords('authorize') : tokenUrl === undefined ? geminiAiPlanAddressRefusedWords('token') : undefined
+  if (!client || authUrl === undefined || tokenUrl === undefined) {
+    const result = new Promise<GeminiAccountRef>((_resolve, reject) => {
+      startTimeout(() => reject(new Error(refused)), 0)
+    })
+    return { authorizeUrl: '', result, completeWithRedirect: () => {}, cancel: () => {}, boundLoopbackPort: () => undefined }
   }
+  const verifier = generateCodeVerifier()
+  const challenge = generateCodeChallenge(verifier)
+  const state = generateState()
+  const nonce = generateState()
+  const consent = readAuthFile()?.aiPlanConsent
+  const fetchImpl = opts?.fetchImpl ?? getApiFetch()
+  let redirectUri = ''
+
+  const exchange = async (code: string): Promise<GeminiAccountRef> => {
+    const key = await makeGeminiAiPlanDpopKey()
+    const road = { tokenUrl, fetchImpl, client, key, now: Date.now }
+    const tokens = await exchangeGeminiAiPlanCode(road, { code, verifier, redirectUri })
+    const identity = verifyGeminiAiPlanIdToken(tokens.idToken, { clientId: client.clientId, nonce, nowMs: Date.now() })
+    const planGranted = tokens.scope?.split(' ').includes(GEMINI_AI_PLAN_SCOPE) === true
+    if (!tokens.refreshToken || !planGranted) {
+      writeAuthFile(file => ({ ...file, aiPlanConsent: identity.email ? { email: identity.email } : {} }))
+      throw new Error(tokens.refreshToken ? GEMINI_AI_PLAN_NO_SCOPE_WORDS : GEMINI_AI_PLAN_NO_REFRESH_WORDS)
+    }
+    const checked = await refreshGeminiAiPlanTokens(road, { refreshToken: tokens.refreshToken })
+    const signedAtMs = Date.now()
+    writeAuthFile(file => {
+      const next: GeminiAuthFile = {
+        ...file,
+        aiPlan: {
+          tokens: {
+            accessToken: checked.tokens.accessToken,
+            refreshToken: checked.tokens.refreshToken ?? tokens.refreshToken!,
+            accessTokenExpiresAtMs: checked.tokens.expiresAtMs,
+            scope: checked.tokens.scope ?? tokens.scope!,
+          },
+          subject: identity.subject,
+          ...(identity.email ? { email: identity.email } : {}),
+          clientId: client.clientId,
+          dpopKey: key,
+          ...(checked.nonce ? { dpopNonce: checked.nonce } : {}),
+          lastRefreshMs: signedAtMs,
+        },
+        preferredSource: 'ai-plan',
+      }
+      delete next.aiPlanConsent
+      return next
+    })
+    recordSignIn('gemini', 'subscription')
+    return { provider: 'gemini', kind: 'ai-plan', label: GEMINI_AI_PLAN_LABEL }
+  }
+
+  return runGoogleLoopbackConnect(
+    {
+      requestedPort: opts?.loopbackPort ?? 0,
+      callbackPath: GEMINI_AI_PLAN_CALLBACK_PATH,
+      authorizeUrl: port => {
+        redirectUri = `http://127.0.0.1:${port}${GEMINI_AI_PLAN_CALLBACK_PATH}`
+        return geminiAiPlanAuthorizeUrl(authUrl, { clientId: client.clientId, redirectUri, challenge, state, nonce, ...(consent ? { consent } : {}) })
+      },
+      state,
+      exchange,
+      ownClient: false,
+      landed: ref => ({ accountLabel: geminiAiPlanFacts(env)?.email ?? ref.label, planBadge: GEMINI_AI_PLAN_LABEL }),
+      refusal: (code, description) => (code === 'access_denied' ? `The ${GEMINI_AI_PLAN_LABEL} sign-in was cancelled on Google's page — nothing stored.` : geminiAiPlanClientRefusedWords(description ?? code)),
+    },
+    opts,
+  )
 }
 
 export async function rereadGeminiPlanTier(opts?: { fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; now?: () => number }): Promise<GeminiPlanFacts | undefined> {

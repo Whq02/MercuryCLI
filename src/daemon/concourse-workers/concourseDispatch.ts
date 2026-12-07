@@ -614,7 +614,7 @@ export async function preflightConcourseDispatch(
     }
   }
   if (!modelValidated.ok) {
-    refusals.push({ code: 'invalid-model', reason: await (await import('./admitModel.js')).modelRefusalWords(modelValidated) })
+    refusals.push({ code: 'invalid-model', reason: (await import('./admitModel.js')).modelRefusalWords(modelValidated) })
   }
   if (workspaceOk) {
     const workspaceId = canonicalWorkspaceId(req.workspaceDir)

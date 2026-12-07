@@ -8,6 +8,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { dirname, join, resolve } from 'node:path'
 import { captureEngineEntry, resolveCaptureDriver, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
+import { GEMINI_AI_PLAN_SEED_ENV, seedGeminiAiPlanSignIn } from '../providers/gemini-ai-plan/seed.ts'
 
 const arg = (name: string): string | undefined => {
   const at = process.argv.indexOf(name)
@@ -19,7 +20,7 @@ const FRAMES = arg('--frames')
 const SIZES_ARG = arg('--sizes')
 const SIZES = (SIZES_ARG ?? '120x40,80x21').split(',').map(size => size.split('x').map(Number) as [number, number])
 const WORLDS = (arg('--worlds') ?? 'spent,recover,stop').split(',')
-const ROADS = (arg('--roads') ?? 'gemini').split(',')
+const ROADS = (arg('--roads') ?? 'gemini,ai-plan').split(',')
 if (!existsSync(DIST)) {
   console.error(`✗ ${DIST} missing — run \`bun run build.ts\` first, or name a bundle with --dist`)
   process.exit(1)
@@ -63,6 +64,15 @@ const requests: Seen[] = []
 let refusalsBeforeAnswer = Infinity
 let worldRequests = 0
 const SLOW_ANSWER_MS = 1500
+const AI_PLAN_MODEL = 'gemini-4-neon'
+const AI_PLAN_PROMPT = 'read the readme with the tool'
+const AI_PLAN_REPLY = 'AI-PLAN-REPLY'
+const AI_PLAN_ACCESS = 'ya29.fixture-secret-access-ai-plan'
+const AI_PLAN_SIGNATURE = 'fixture-ai-plan-thought-signature'
+const AI_PLAN_RELEASE = /^\d+\.\d+\.\d+/.exec(String((JSON.parse(readFileSync(join(dirname(DIST), 'manifest.json'), 'utf8')) as { version?: unknown }).version))?.[0]
+type PlanSeen = { headers: IncomingMessage['headers']; body: { model?: string; store?: boolean; input?: Array<Record<string, unknown>> } }
+const planSeen: PlanSeen[] = []
+const planFrame = (event: Record<string, unknown>): string => `event: ${String(event.event_type)}\ndata: ${JSON.stringify(event)}\n\n`
 const sse = (obj: unknown): string => `data: ${JSON.stringify(obj)}\n\n`
 type Road = {
   name: string
@@ -156,6 +166,32 @@ const server = createServer((req: IncomingMessage, res: ServerResponse) => {
   req.on('data', c => chunks.push(c as Buffer))
   req.on('end', () => {
     const url = (req.url ?? '').split('?')[0] ?? ''
+    if (req.method === 'POST' && url === '/v1beta/interactions:createPerUserQuota') {
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as PlanSeen['body']
+      planSeen.push({ headers: req.headers, body })
+      const result = body.input?.find(step => step.type === 'function_result')
+      const frames = result === undefined
+        ? [
+            { event_type: 'interaction.created', interaction: { id: 'v1_ai_plan_call', status: 'in_progress' } },
+            { event_type: 'step.start', index: 0, step: { type: 'thought' } },
+            { event_type: 'step.delta', index: 0, delta: { type: 'thought_signature', signature: AI_PLAN_SIGNATURE } },
+            { event_type: 'step.stop', index: 0 },
+            { event_type: 'step.start', index: 1, step: { type: 'function_call', id: 'call-ai-plan-read', name: 'Read', arguments: {} } },
+            { event_type: 'step.delta', index: 1, delta: { type: 'arguments_delta', arguments: JSON.stringify({ file_path: join(work, 'README.md') }) } },
+            { event_type: 'step.stop', index: 1 },
+            { event_type: 'interaction.completed', interaction: { id: 'v1_ai_plan_call', status: 'requires_action', usage: { total_input_tokens: 40, total_output_tokens: 9, total_thought_tokens: 5, total_cached_tokens: 0 } } },
+          ]
+        : [
+            { event_type: 'interaction.created', interaction: { id: 'v1_ai_plan_reply', status: 'in_progress' } },
+            { event_type: 'step.start', index: 0, step: { type: 'model_output' } },
+            { event_type: 'step.delta', index: 0, delta: { type: 'text', text: `${AI_PLAN_REPLY}: the readme names a busy retry fixture` } },
+            { event_type: 'step.stop', index: 0 },
+            { event_type: 'interaction.completed', interaction: { id: 'v1_ai_plan_reply', status: 'completed', usage: { total_input_tokens: 60, total_output_tokens: 12, total_thought_tokens: 0, total_cached_tokens: 0 } } },
+          ]
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.end(`${frames.map(planFrame).join('')}event: done\ndata: [DONE]\n\n`)
+      return
+    }
     if (req.method === 'POST' && url === '/google/token') {
       res.writeHead(200, { 'content-type': 'application/json' })
       res.end(JSON.stringify({ access_token: ACCESS, expires_in: 3600 }))
@@ -434,6 +470,56 @@ try {
           check(`${tag}: no request left after the stop`, seen.every(r => r.atMs <= stopAt + 400), JSON.stringify(seen.map(r => r.atMs - stopAt)), 'the stop must cancel the pending retry wait; see src/engine/requests/withRetry.ts')
           check(`${tag}: exactly one request reached the fixture`, seen.length === 1, `${seen.length} requests`, 'after one refusal and the stop no second request may go out; see the retry wait in src/engine/requests/withRetry.ts')
         }
+      }
+    }
+  }
+  if (ROADS.includes('ai-plan')) {
+    const [cols, rows] = [120, 40]
+    for (const world of ['served', 'hidden'] as const) {
+      const tag = `ai-plan-${cols}x${rows}-${world}`
+      const road: Road = { ...roads[0]!, name: 'ai-plan', model: AI_PLAN_MODEL, env: base => ({ MERCURY_GEMINI_API_BASE: `${base}/v1beta`, ...(world === 'served' ? GEMINI_AI_PLAN_SEED_ENV : { MERCURY_GEMINI_AI_PLAN_CLIENT_ID: '', MERCURY_GEMINI_AI_PLAN_CLIENT_SECRET: '' }) }) }
+      const home = seedHome(`home-${tag}`, road)
+      seedGeminiAiPlanSignIn(home, { accessToken: AI_PLAN_ACCESS, expiresAtMs: Date.now() + 3_600_000, preferred: true })
+      console.log(`\n── ${tag}${world === 'served' ? ': a client in the environment, a tool call on gemini-4-neon and the reply after it' : ': the same stored sign-in with the client unset'}`)
+      const before = planSeen.length
+      const sends: Send[] = world === 'served'
+        ? [
+            FACE,
+            { data: '', atTick: 999, awaitText: '← back', requireAwait: true, minTick: 4, awaitSettleTicks: 4, awaitStableTicks: 3, mark: 'boot' },
+            { data: `${AI_PLAN_PROMPT}\r`, atTick: 999, awaitText: '← back', requireAwait: true, minTick: 2, awaitSettleTicks: 2 },
+            { data: '', atTick: 999, awaitText: AI_PLAN_REPLY, requireAwait: true, minTick: 2, awaitSettleTicks: 6, awaitStableTicks: 4, mark: 'replied' },
+          ]
+        : [
+            FACE,
+            { data: '', atTick: 999, awaitText: '← back', requireAwait: true, minTick: 4, awaitSettleTicks: 4, awaitStableTicks: 3, mark: 'boot' },
+            { data: `${AI_PLAN_PROMPT}\r`, atTick: 999, awaitText: '← back', requireAwait: true, minTick: 2, awaitSettleTicks: 2 },
+            { data: '', afterPrevTicks: 20, mark: 'after' },
+            { data: '/model\r', atTick: 999, awaitText: 'ready · ', requireAwait: true, minTick: 2, awaitSettleTicks: 3 },
+            { data: '', atTick: 999, awaitText: '↑↓', requireAwait: true, minTick: 3, awaitSettleTicks: 3, awaitStableTicks: 3, mark: 'picker' },
+          ]
+      let shot: Awaited<ReturnType<typeof capture>>
+      try {
+        shot = await capture(tag, home, '1', road, cols, rows, sends, world === 'served' ? AI_PLAN_REPLY : '↑↓')
+      } catch (err) {
+        check(`${tag}: the capture ran`, false, err instanceof Error ? err.message.slice(0, 400) : String(err), 'the PTY capture driver failed or timed out; run the printed bundle by hand and check scripts/lib/captureDriver.ts and that dist/mercury.mjs is built')
+        continue
+      }
+      const sent = planSeen.slice(before)
+      check(`${tag}: every send became due`, shot.receipts === shot.sends, `${shot.receipts}/${shot.sends}`, 'a scripted keystroke never fired; the awaitText of a send in this file was not painted in the PTY, see the frames kept with --frames')
+      if (world === 'served') {
+        const replied = shot.marks.replied ?? shot.final
+        const call = sent[1]?.body.input?.find(step => step.type === 'function_call')
+        const result = sent[1]?.body.input?.find(step => step.type === 'function_result')
+        check(`${tag}: the reply after the tool's result is painted`, replied.includes(AI_PLAN_REPLY), replied.slice(-400), 'the second request carries the Read result and is answered; see geminiAiPlanCallModel in src/models/roads/gemini/geminiCallModel.ts')
+        check(`${tag}: two requests went to the plan's method, both on gemini-4-neon with store false`, sent.length === 2 && sent.every(entry => entry.body.model === AI_PLAN_MODEL && entry.body.store === false), JSON.stringify(sent.map(entry => [entry.body.model, entry.body.store])), 'the ai-plan source dispatches in geminiCallModel (src/models/roads/gemini/geminiCallModel.ts)')
+        check(`${tag}: the bundle's User-Agent is exactly mercury/${AI_PLAN_RELEASE}`, AI_PLAN_RELEASE !== undefined && sent.length > 0 && sent.every(entry => entry.headers['user-agent'] === `mercury/${AI_PLAN_RELEASE}`), JSON.stringify(sent.map(entry => entry.headers['user-agent'])), 'the header is geminiAiPlanUserAgent in src/models/roads/gemini/geminiInteractionsClient.ts, from the bundle\'s MACRO.VERSION')
+        check(`${tag}: each request carries the stored sign-in's bearer and no key header`, sent.length > 0 && sent.every(entry => entry.headers.authorization === `Bearer ${AI_PLAN_ACCESS}` && entry.headers['x-goog-api-key'] === undefined), JSON.stringify(sent.map(entry => [entry.headers.authorization === `Bearer ${AI_PLAN_ACCESS}`, entry.headers['x-goog-api-key'] ?? null])), 'geminiAiPlanIo reads the bearer from resolveGeminiRequestAuth (src/models/roads/gemini/geminiCallModel.ts)')
+        check(`${tag}: the second request replays the signed thought and the call, then the Read result under the same call id`, call?.id === 'call-ai-plan-read' && call.name === 'Read' && result?.call_id === 'call-ai-plan-read' && result.name === 'Read' && String(result.result).includes('busy retry fixture') && sent[1]?.body.input?.some(step => step.type === 'thought' && step.signature === AI_PLAN_SIGNATURE) === true, JSON.stringify(sent[1]?.body.input), 'the replay is buildGeminiInteractionsRequest in src/models/roads/gemini/geminiInteractionsCodec.ts')
+        check(`${tag}: the plan's indicator is on screen beside the model while it serves the session`, replied.includes('▸ Google AI Ultra plan'), replied.split('\n').filter(line => line.includes('Gemini')).join(' | '), 'the indicator is geminiPlanRideWords in src/models/roads/gemini/geminiCatalogue.ts, drawn by useDisplayedSessionModel')
+      } else {
+        const screens = [shot.marks.boot ?? '', shot.marks.after ?? '', shot.marks.picker ?? '', shot.final]
+        check(`${tag}: nothing of the road is on screen, the session nor the model picker`, screens.every(screen => !screen.includes('AI Ultra') && !screen.includes('Gemini 4 Neon') && !screen.includes('Google AI Ultra plan')), screens.flatMap(screen => screen.split('\n').filter(line => /AI Ultra|Gemini 4 Neon/.test(line))).join(' | '), 'every AI plan row hangs on resolveGeminiAccount answering ai-plan, which needs geminiAiPlanClient (src/models/roads/gemini/geminiAccounts.ts)')
+        check(`${tag}: nothing reached the plan's method`, sent.length === 0, `${sent.length} requests`, 'with no client the ai-plan source never resolves, so geminiCallModel must not reach the plan wire')
       }
     }
   }

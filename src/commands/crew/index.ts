@@ -46,9 +46,51 @@ const call: LocalCommandCall = async (args: string, context) => {
         }
       }
     }
+    if (kind === 'antigravity') {
+      const { agyFailureLine, agySuspension } = await import('../../integrations/antigravity/agyFailures.js')
+      const held = agySuspension()
+      if (held !== null) return { type: 'text', value: `· attach refused — ${agyFailureLine(held)}` }
+      const { agyInstallCommand, findAgy } = await import('../../integrations/antigravity/agyBinary.js')
+      const found = await findAgy()
+      if (found === null) {
+        return {
+          type: 'text',
+          value: `· attach refused — Google's agy is not installed. Google's install command: ${agyInstallCommand()}`,
+        }
+      }
+      const { antigravitySeatTransport } = await import('../../crew/crewmates/adapters/antigravity.js')
+      const { getCwd } = await import('../../platform/files/cwd.js')
+      const getPermissionContext =
+        typeof context?.getAppState === 'function'
+          ? () => context.getAppState().toolPermissionContext
+          : undefined
+      const [model, thoughtLevel] = rest.slice(1)
+      const transport = antigravitySeatTransport({
+        path: found.path,
+        cwd: getCwd(),
+        ...(model !== undefined ? { model } : {}),
+        ...(thoughtLevel !== undefined ? { thoughtLevel } : {}),
+        ...(getPermissionContext !== undefined ? { getPermissionContext } : {}),
+      })
+      try {
+        const seat = await attachExternalSeat(transport)
+        const runsOn = transport.runsOn()
+        const runs = `${runsOn.model !== undefined ? ` · model ${runsOn.model}` : ''}${runsOn.thoughtLevel !== undefined ? ` · thinking ${runsOn.thoughtLevel}` : ''}`
+        return {
+          type: 'text',
+          value: `· attached ${seat.displayName} — seat ${seat.seatId} · agent ${seat.agentId} · ${seat.protocol} · ${seat.revision}${runs}\n  ${seat.displayName} runs its own tools and permissions; Mercury only handles permission requests ${seat.displayName} sends and enforces your path deny rules on them.`,
+        }
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e)
+        return {
+          type: 'text',
+          value: `· attach refused — ${msg}`,
+        }
+      }
+    }
     return {
       type: 'text',
-      value: `/crew attach <codex|opencode|goose> — '${kind ?? ''}' is not an attachable adapter`,
+      value: `/crew attach <codex|opencode|goose> or /crew attach antigravity [model] [thinking level] — '${kind ?? ''}' is not an attachable adapter`,
     }
   }
 
@@ -141,7 +183,7 @@ const call: LocalCommandCall = async (args: string, context) => {
     const { capabilitiesOf } = await import('../../crew/crewmates/capabilities.js')
     const seats = listAttachedSeats()
     if (seats.length === 0) {
-      return { type: 'text', value: 'no attached external seats — /crew attach <codex|opencode|goose>' }
+      return { type: 'text', value: 'no attached external seats — /crew attach <codex|opencode|goose|antigravity>' }
     }
     const lines = seats.map(s => {
       const caps = capabilitiesOf(s.seatId)

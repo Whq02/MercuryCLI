@@ -1,8 +1,10 @@
 import { API_BILLING_TIER, CREDITS_UNREPORTED } from './shared.js'
 import type { ActiveSourceUsage, ActiveUsageReads, ProviderSessionSpend, UsageFigureView } from '../providerUsage.js'
-import { GEMINI_PLAN_USAGE_ABSENCE_NOTE, GEMINI_USAGE_ABSENCE_NOTE, geminiLimitWindow } from '../gemini/geminiUsageState.js'
-import { geminiPlanFacts, geminiPlanHeld, resolveGeminiAccount } from '../gemini/geminiAccounts.js'
-import { googleSignInOffWords } from '../gemini/googleSignIn.js'
+import { GEMINI_AI_PLAN_USAGE_ABSENCE_NOTE, GEMINI_PLAN_USAGE_ABSENCE_NOTE, GEMINI_USAGE_ABSENCE_NOTE, geminiLimitWindow } from '../gemini/geminiUsageState.js'
+import { geminiPlanFacts, resolveGeminiAccount } from '../gemini/geminiAccounts.js'
+import { GEMINI_AI_PLAN_LABEL } from '../gemini/geminiAiPlan.js'
+import { geminiAiPlanDailyLimits } from '../gemini/geminiAiPlanRefusals.js'
+import { geminiAiPlanModel } from '../gemini/geminiAiPlanModels.js'
 import { geminiPlanQuotaReadNote } from '../gemini/geminiPlanQuota.js'
 import { geminiPlanTierWords } from '../gemini/geminiPlanAccess.js'
 import { getCachedGeminiCatalogue } from '../gemini/geminiCatalogue.js'
@@ -35,7 +37,30 @@ export function geminiPlanUsageFigures(plan: NonNullable<ReturnType<typeof gemin
 export function geminiUsageView(provider: 'gemini', spend: ProviderSessionSpend, reads: ActiveUsageReads | undefined): ActiveSourceUsage {
   const account = reads?.geminiAccount ? reads.geminiAccount() : resolveGeminiAccount()
   if (!account) {
-    return { provider, sourceKind: 'none', label: 'Gemini usage', shape: 'none', windows: [], pools: [], spend, whyNot: geminiPlanHeld() !== undefined ? googleSignInOffWords() : 'not connected — /logins adds Gemini' }
+    return { provider, sourceKind: 'none', label: 'Gemini usage', shape: 'none', windows: [], pools: [], spend, whyNot: 'not connected — /logins adds Gemini' }
+  }
+  if (account.kind === 'ai-plan') {
+    const limits: UsageFigureView[] = geminiAiPlanDailyLimits().map(limit => ({
+      key: `ai-plan-limit:${limit.model}`,
+      label: geminiAiPlanModel(limit.model)?.name ?? limit.model,
+      value: "today's limit reached",
+      observedAtMs: limit.observedAtMs,
+      ...(limit.resetsAtMs !== undefined ? { resetsAtMs: limit.resetsAtMs } : {}),
+      source: 'headers',
+    }))
+    return {
+      provider,
+      sourceKind: 'oauth',
+      label: 'Gemini usage',
+      shape: 'api-spend',
+      windows: [],
+      pools: [],
+      credits: CREDITS_UNREPORTED,
+      spend,
+      absence: GEMINI_AI_PLAN_USAGE_ABSENCE_NOTE,
+      ...(limits.length > 0 ? { figures: limits } : {}),
+      tier: GEMINI_AI_PLAN_LABEL,
+    }
   }
   const limitedWindow = (reads?.geminiLimited ?? geminiLimitWindow)()
   const plan = account.kind === 'plan' ? geminiPlanFacts() : undefined

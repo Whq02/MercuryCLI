@@ -3,6 +3,7 @@ import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { parseUserSpecifiedModel } from '../../models/catalogue/engineModel.js'
 import { CHOOSE_A_MODEL_WORDS, NO_SIGN_IN_ROW, NO_USABLE_ROW, isChooseAModel, keylessReason, resetComputedDefaultMemo, type LaneRowVerdict } from '../../models/catalogue/computedDefault.js'
 import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
+import { isAgyModel } from '../../models/catalogue/agyModel.js'
 
 type WorkerModelRefusal =
   | `no-credential:${string}`
@@ -396,6 +397,11 @@ export async function validateWorkerModelChoice(
   arm: WorkerDispatchArm,
   reads: WorkerRegistryReads = {},
 ): Promise<WorkerModelValidation> {
+  if (idOrKey !== undefined && isAgyModel(idOrKey)) {
+    const crew: WorkerArmAvailabilityV1 = { availability: 'refused', refusal: 'not-runnable:agy-agent', detail: "Google's agy runs a session as its own agent; /crew attach antigravity makes it a crew seat" }
+    const entry: WorkerModelEntryV1 = { modelId: idOrKey, displayName: idOrKey, session: { availability: 'available' }, crew }
+    return arm === 'session' ? { ok: true, entry } : { ok: false, reason: crew.refusal, detail: crew.detail }
+  }
   if (idOrKey !== undefined) {
     const family = await admissionNamesKeyedFamily(idOrKey)
     if (family !== null && (await (await import('../../models/roads/catalogueOnDemand.js')).readCatalogueIfPending(family))) {

@@ -21,7 +21,7 @@ import { partiallySanitizeUnicode } from '../../platform/text/unicodeSanitizatio
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { resolveEffectiveSettingsSnapshot } from '../../platform/substrate/startupMenu.js'
 import { seatInitialPermissionMode } from './spec.js'
-import { resumeModelChoiceOf, localModelNotServedNote, laneOffNote, dashJoined, modelRefusalWords } from './admitModel.js'
+import { resumeModelChoiceOf, localModelNotServedNote, dashJoined, modelRefusalWords } from './admitModel.js'
 import { carriedSignOuts, choiceSignOuts, withdrawnChoiceFamily, withdrawnChoiceWords } from '../../models/roads/providerUsage.js'
 import { rewarmAfterFirstLine, warmSeatAnswer } from './admitWarm.js'
 import { coldRunnerIdOf, coldSpecOf, coldSeatAnswer } from './admitCold.js'
@@ -185,7 +185,7 @@ export function makeConcourseAdmitHandler(
       else if (unnamed.ok) {
         admission = unnamed
         const continues = unnamed.keyless === true ? 'the first model send picks the neutral default; /model chooses' : `it continues on ${unnamed.entry.displayName} (the neutral default); /model chooses`
-        retainedNote = dashJoined([(await laneOffNote(validated.reason)) ?? withdrawnWords ?? `the session's model ${retainedModelKey} has no credential here`, continues])
+        retainedNote = dashJoined([withdrawnWords ?? `the session's model ${retainedModelKey} has no credential here`, continues])
       }
     }
     const named = req.modelKey ?? retainedModelKey
@@ -196,7 +196,7 @@ export function makeConcourseAdmitHandler(
       retainedNote = localModelNotServedNote(id)
     }
     if (!admission.ok) {
-      const error = `${await modelRefusalWords(admission)} (got ${JSON.stringify(req.modelKey ?? retainedModelKey ?? '(unset → registry default)')}${retainedModelKey !== undefined && req.modelKey === undefined ? ' — the model this session ran on; --model picks another' : ''})`
+      const error = `${modelRefusalWords(admission)} (got ${JSON.stringify(req.modelKey ?? retainedModelKey ?? '(unset → registry default)')}${retainedModelKey !== undefined && req.modelKey === undefined ? ' — the model this session ran on; --model picks another' : ''})`
       console.error(`[daemon] admission refused: ${error}`)
       return { ok: false, code: 'model-refused', error }
     }

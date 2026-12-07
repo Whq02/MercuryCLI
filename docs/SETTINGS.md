@@ -273,11 +273,10 @@ learned across sessions; [MNEME.md](MNEME.md) describes its tools and shelf.
 | `credentials.keyCommands` | A map of provider family names (`openai`, `openrouter`, `orcarouter`, `gemini`, `moonshot`, `deepseek`, `xai`, `meta`, `mistral`, `nous`, `zen`, `minimax`, `together`, `cohere`, `groq`, `melious`, `cerebras`, `fireworks`, `qwen`, `devin`, `bedrock`, `huggingface`, `local`, `zai`, `anthropic`, or `compat/<name>`) to shell commands supplying their API keys, under the same timeout, cache, back-off, 401 invalidation and workspace-trust rules. |
 | `credentials.signInRoute` | The required Anthropic sign-in route: `claudeai` or `console`. |
 | `credentials.organisation` | The required organisation for Anthropic sign-in. |
-| `credentials.googleSignInAtOwnRisk` | `true` turns on Sign in with Google for Gemini, at your own risk: Google's terms do not permit a third-party tool to use it. Off by default; read from your own `settings.json` only, never from a project's `settings.json` or `settings.local.json`. While it is off, a stored Google sign-in is kept and not used ([ENGINES.md](ENGINES.md#auth)). |
 | `credentials.zaiCodingPlanSignInAtOwnRisk` | `true` turns on the Z.AI GLM Coding Plan sign-in, at your own risk: it makes an API key in your Z.AI account, and whether Z.AI bills that key to your Coding Plan or pay-as-you-go is not yet known. Off by default; read from your own `settings.json` only, never from a project's `settings.json` or `settings.local.json`. A Coding Plan key pasted into `/logins zai` works without it. |
 | `environment.values` | Environment variable names and values for Mercury; string, number and boolean values become strings. `MERCURY_CONFIG_DIR`, `MERCURY_HOME` and `PROGRAMDATA`, in any letter case, are taken only from your own `settings.json`, `--config` and managed policy, never from a project's `settings.json` or `settings.local.json`. |
-| `credit.mercury` | Mercury's commit and pull-request attribution is on unless this is `false`. |
-| `credit.lines.commit`, `credit.lines.pr` | Custom attribution text. An empty string omits that line; when `credit.lines` is present, an omitted member uses its default. This object takes precedence over `credit.mercury`. |
+| `credit.mercury` | `true` adds Mercury's attribution to commits and pull requests. Off by default. |
+| `credit.lines.commit`, `credit.lines.pr` | Your own attribution text for commits and pull requests. A member that is set is used as written and takes precedence over `credit.mercury`; an empty string adds no line. A member left unset follows `credit.mercury`. |
 
 ## MCP servers, hooks and extensions
 

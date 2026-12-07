@@ -9,8 +9,9 @@ import { QWEN_KEY_KINDS_SHORT } from '../../../models/roads/qwen/qwenLogin.js';
 import { DEVIN_CONNECT_INTRO, DEVIN_CONNECT_ROWS } from '../../../models/roads/devin/devinLogin.js';
 import { DEVIN_ENV_KEY } from '../../../models/roads/devin/devinAccounts.js';
 import { bedrockKeyStoreLine } from '../../../models/roads/bedrock/bedrockLogin.js';
-import { GEMINI_CONNECT_INTRO, GEMINI_KEY_BILLING_NOTE, geminiConnectRows, geminiKeyLegLines, liveGeminiConnectFacts, type GeminiConnectFacts, type GeminiGuideOpenState } from '../../../models/sign-in/gemini-connect/geminiConnectGuide.js';
+import { GEMINI_AI_PLAN_LEG_DETAIL, GEMINI_CONNECT_INTRO, GEMINI_KEY_BILLING_NOTE, geminiConnectRows, geminiKeyLegLines, liveGeminiConnectFacts, type GeminiConnectFacts, type GeminiGuideOpenState } from '../../../models/sign-in/gemini-connect/geminiConnectGuide.js';
 import { wrapPlain } from '../BootHealthScreen.js';
+import { AGY_HELP_LINE, AGY_ROW_VALUE, agyConnectRow, agyRowFacts } from '../../../models/sign-in/agy-connect/agyConnectRow.js';
 import { anthropicArmPickRows, keyPageLine, openaiArmPickRows } from '../../../models/sign-in/flow-cards/loginFamilyRows.js';
 import { keyPageOf, type KeyPageId } from '../../../models/sign-in/flow-cards/keyPage.js';
 import { signInRowsInto } from '../../../models/sign-in/slot/rows.js';
@@ -50,7 +51,7 @@ export type FaceKeyLegId =
   | `compat/${string}`;
 
 export function geminiPickOptions(facts: GeminiConnectFacts): Array<{ label: string; value: string }> {
-  return geminiConnectRows(facts);
+  return [...geminiConnectRows(facts), agyConnectRow(agyRowFacts())];
 }
 
 export function metaPickOptions(facts: MetaConnectFacts): Array<{ label: string; value: string }> {
@@ -117,6 +118,8 @@ function familyPickOptions(
 }
 
 export function loginsPickPaneLines(pick: LoginsPickId, pickSel = 0): string[] {
+  const geminiRow = pick === 'gemini' ? geminiPickOptions(liveGeminiConnectFacts())[pickSel]?.value : undefined;
+  if (geminiRow === AGY_ROW_VALUE) return wrapPlain(AGY_HELP_LINE, DETAIL_W);
   const body = ((): string => {
     switch (pick) {
       case 'xai':
@@ -144,7 +147,7 @@ export function loginsPickPaneLines(pick: LoginsPickId, pickSel = 0): string[] {
       case 'openrouter':
         return "One credential unlocks OpenRouter's whole multi-model catalogue (credits-billed).";
       case 'gemini':
-        return pickSel === 1 ? GEMINI_KEY_BILLING_NOTE : GEMINI_CONNECT_INTRO;
+        return geminiRow === 'key' ? GEMINI_KEY_BILLING_NOTE : geminiRow === 'ai-plan' ? GEMINI_AI_PLAN_LEG_DETAIL : GEMINI_CONNECT_INTRO;
     }
   })();
   return [
