@@ -51,10 +51,13 @@ export async function readMultiRangeTextLane(
   const st = remoteHead !== null ? { size: remoteHead.totalBytes, mtimeMs: remoteHead.mtimeMs } : ideReadTextAvailable() ? { size: 0, mtimeMs: Date.now() } : await stat(resolvedPath)
   const useFastReverse = !readsElsewhere(resolvedPath) && st.size > 2 * 1024 * 1024 && parsedRanges.every(r => r.kind === 'tail') && !(bom[0] === 0xff && bom[1] === 0xfe)
   const wholeLines = (remoteHead === null && ideReadTextAvailable()) || st.size <= declared.maxSizeBytes ? undefined : 0
+  const localSnapshot = wholeLines === undefined && !readsElsewhere(resolvedPath)
+  const snapshotGeneration = localSnapshot ? fileGeneration(resolvedPath) : undefined
   const counted = useFastReverse
     ? null
     : (await readRangeElsewhere(resolvedPath, 0, wholeLines, undefined, context.abortController.signal)) ??
       (await readFileInRange(resolvedPath, 0, wholeLines, undefined, context.abortController.signal))
+  const lines = localSnapshot && counted !== null ? counted.content.split('\n') : undefined
   let totalLines = counted !== null ? realLineTotal(counted) : 0
   const anchor = counted !== null && wholeLines === undefined && changeTransactionEnabled() ? mintFileAnchor(counted.content) : undefined
   const anchored = lineAnchorsEnabled() && input.line_anchors === true
@@ -63,7 +66,7 @@ export async function readMultiRangeTextLane(
   let totalShownLines = 0
   let firstStartLine = 1
   const owner = ownerFromToolUseContext(context)
-  const generation = fileGeneration(resolvedPath)
+  const generation = snapshotGeneration === undefined ? fileGeneration(resolvedPath) : snapshotGeneration
   const displayed: { start: number; content: string }[] = []
 
   for (let i = 0; i < parsedRanges.length; i++) {
@@ -83,9 +86,16 @@ export async function readMultiRangeTextLane(
         sel.kind === 'tail'
           ? sel.count
           : (sel.limit ?? MAX_LINES_TO_READ)
-      slice =
-        (await readRangeElsewhere(resolvedPath, lineOffset, maxLines, undefined, context.abortController.signal)) ??
-        (await readFileInRange(resolvedPath, lineOffset, maxLines, undefined, context.abortController.signal))
+      if (lines !== undefined && counted !== null) {
+        context.abortController.signal.throwIfAborted()
+        const selected = lines.slice(lineOffset, lineOffset + maxLines)
+        const content = selected.join('\n')
+        slice = { ...counted, content, lineCount: selected.length, readBytes: Buffer.byteLength(content) }
+      } else {
+        slice =
+          (await readRangeElsewhere(resolvedPath, lineOffset, maxLines, undefined, context.abortController.signal)) ??
+          (await readFileInRange(resolvedPath, lineOffset, maxLines, undefined, context.abortController.signal))
+      }
     }
     const shown = shownWindow(slice, lineOffset)
     const startLine = lineOffset + 1
