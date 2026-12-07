@@ -5,7 +5,7 @@ import { passedOver } from '../../../platform/errors/passedOver.js'
 import { getProxyFetchOptions } from '../../../platform/network/proxy.js'
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
 import { getUserAgent } from '../requestHeaders.js'
-import { geminiAiPlanRandomJti, signGeminiAiPlanDpopProof, type GeminiAiPlanDpopKey } from './geminiAiPlanDpop.js'
+import { geminiAiPlanCodeJti, geminiAiPlanRandomJti, signGeminiAiPlanDpopProof, type GeminiAiPlanDpopKey } from './geminiAiPlanDpop.js'
 
 export const GEMINI_AI_PLAN_LABEL = 'Google AI Ultra plan'
 const TOKEN_DEADLINE_MS = 30_000
@@ -47,7 +47,7 @@ export interface GeminiAiPlanTokens {
   idToken?: string
 }
 
-interface TokenRoad {
+export interface TokenRoad {
   tokenUrl: string
   fetchImpl: typeof fetch
   client: Omit<GeminiAiPlanClient, 'source'>
@@ -142,4 +142,86 @@ export async function refreshGeminiAiPlanTokens(road: TokenRoad, held: { refresh
     answer.code,
     ends,
   )
+}
+
+export const GEMINI_AI_PLAN_SCOPE = 'https://www.googleapis.com/auth/generative-language.peruserquota'
+export const GEMINI_AI_PLAN_CALLBACK_PATH = '/oauth2callback'
+export const GEMINI_AI_PLAN_CONNECTIONS_PAGE = 'https://myaccount.google.com/connections'
+export const GEMINI_AI_PLAN_TERMS_PAGE = 'https://ai.google.dev/gemini-api/terms#unpaid-services'
+const ID_TOKEN_ISSUERS: ReadonlySet<string> = new Set(['https://accounts.google.com', 'accounts.google.com'])
+const ID_TOKEN_SKEW_MS = 60_000
+
+export const GEMINI_AI_PLAN_NO_REFRESH_WORDS = `Google gave no lasting access to the ${GEMINI_AI_PLAN_LABEL}, so it is not connected — sign in again and Google's consent screen asks once more.`
+export const GEMINI_AI_PLAN_NO_SCOPE_WORDS = `The Gemini permission was not granted, so the ${GEMINI_AI_PLAN_LABEL} is not connected — sign in again and allow it on Google's consent screen.`
+
+export function geminiAiPlanAuthorizeUrl(authUrl: string, opts: { clientId: string; redirectUri: string; challenge: string; state: string; nonce: string; consent?: { email?: string } }): string {
+  const params = new URLSearchParams({
+    client_id: opts.clientId,
+    redirect_uri: opts.redirectUri,
+    response_type: 'code',
+    scope: `openid email profile ${GEMINI_AI_PLAN_SCOPE}`,
+    access_type: 'offline',
+    code_challenge: opts.challenge,
+    code_challenge_method: 'S256',
+    state: opts.state,
+    nonce: opts.nonce,
+    ...(opts.consent ? { prompt: 'consent', ...(opts.consent.email ? { login_hint: opts.consent.email } : {}) } : {}),
+  })
+  return `${authUrl}?${params.toString()}`
+}
+
+export async function exchangeGeminiAiPlanCode(road: TokenRoad, grant: { code: string; verifier: string; redirectUri: string }): Promise<GeminiAiPlanTokens> {
+  const answer = await postGeminiAiPlanToken(road, { grant_type: 'authorization_code', code: grant.code, code_verifier: grant.verifier, redirect_uri: grant.redirectUri }, { jti: geminiAiPlanCodeJti(grant.code) })
+  if (answer.tokens) return answer.tokens
+  if (answer.code === 'unauthorized_client' || answer.code === 'invalid_client') throw new GeminiAiPlanTokenError(geminiAiPlanClientRefusedWords(geminiAiPlanGoogleSaid(answer)), answer.code, false)
+  throw new GeminiAiPlanTokenError(`Google did not complete the ${GEMINI_AI_PLAN_LABEL} sign-in (Google said: ${geminiAiPlanGoogleSaid(answer)}).`, answer.code, false)
+}
+
+export function geminiAiPlanClientRefusedWords(said: string): string {
+  return `Google refused this OAuth client for the ${GEMINI_AI_PLAN_LABEL} (Google said: ${said}).`
+}
+
+export function verifyGeminiAiPlanIdToken(idToken: string | undefined, expected: { clientId: string; nonce: string; nowMs: number }): { subject: string; email?: string } {
+  const refuse = (reason: string): never => {
+    throw new Error(`Google's sign-in answer did not check out (${reason}), so nothing was stored — sign in again.`)
+  }
+  if (!idToken) return refuse('no ID token')
+  let claims: Record<string, unknown>
+  try {
+    const parsed: unknown = JSON.parse(Buffer.from(idToken.split('.')[1] ?? '', 'base64url').toString('utf8'))
+    claims = typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>) : refuse('the ID token is unreadable')
+  } catch {
+    return refuse('the ID token is unreadable')
+  }
+  if (typeof claims.iss !== 'string' || !ID_TOKEN_ISSUERS.has(claims.iss)) refuse('issuer')
+  if (claims.aud !== expected.clientId) refuse('audience')
+  if (typeof claims.exp !== 'number' || claims.exp * 1000 + ID_TOKEN_SKEW_MS < expected.nowMs) refuse('expired')
+  if (claims.nonce !== expected.nonce) refuse('nonce')
+  const subject = words(claims.sub) ?? refuse('subject')
+  const email = words(claims.email)
+  return { subject, ...(email ? { email } : {}) }
+}
+
+export async function revokeGeminiAiPlanGrant(road: { revokeUrl: string; fetchImpl: typeof fetch; signal?: AbortSignal }, refreshToken: string): Promise<{ revoked: true } | { revoked: false; said: string }> {
+  try {
+    const response = await fetchWithProviderDeadline(road.fetchImpl, 'gemini', TOKEN_DEADLINE_MS, road.revokeUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json', 'user-agent': getUserAgent() },
+      body: new URLSearchParams({ token: refreshToken }).toString(),
+      redirect: 'error',
+      ...(road.signal ? { signal: road.signal } : {}),
+      ...(getProxyFetchOptions() as Record<string, unknown>),
+    } as RequestInit)
+    if (response.ok) return { revoked: true }
+    let said = `HTTP ${response.status}`
+    try {
+      const body = (await response.json()) as Record<string, unknown>
+      said = words(body.error_description) ?? words(body.error) ?? said
+    } catch (error) {
+      passedOver(error)
+    }
+    return { revoked: false, said }
+  } catch (error) {
+    return { revoked: false, said: errorMessageWithCause(error) }
+  }
 }

@@ -1,6 +1,7 @@
 import { activateMetaSource, liveMetaConnectFacts, metaConnectRowAction } from '../../../models/roads/meta/metaLogin.js';
 import { moonshotStoredRegion } from '../../../models/roads/moonshot/moonshotAccounts.js';
 import { activateGeminiSource } from '../../../models/roads/gemini/geminiLogin.js';
+import { disconnectGeminiAiPlanAtGoogle } from '../../../models/roads/gemini/geminiAccounts.js';
 import { GEMINI_API_KEY_PAGE, geminiGuideOpeningStep, liveGeminiConnectFacts, geminiConnectRowAction, pressGeminiPlanGate } from '../../../models/sign-in/gemini-connect/geminiConnectGuide.js';
 import { openBrowser } from '../../../platform/host-os/browser.js';
 import type { LoginsArmV1 } from './facts.js';
@@ -185,8 +186,16 @@ export function resolvePickOf(ctx: LoginsFlowContext, pick: LoginsPickId, value:
       startHandlesRun(value === 'browser' ? 'openrouter-browser' : 'openrouter-headless');
       return;
     case 'gemini':
-      if ((value === 'key' || value === 'google' || value === 'plan') && geminiConnectRowAction(liveGeminiConnectFacts(), value) === 'activate') {
-        setFlow({ kind: 'receipt', ...activateGeminiSource(value === 'key' ? 'api-key' : value === 'plan' ? 'plan' : 'oauth') });
+      if ((value === 'key' || value === 'google' || value === 'plan' || value === 'ai-plan') && geminiConnectRowAction(liveGeminiConnectFacts(), value) === 'activate') {
+        setFlow({ kind: 'receipt', ...activateGeminiSource(value === 'key' ? 'api-key' : value === 'google' ? 'oauth' : value) });
+        return;
+      }
+      if (value === 'ai-plan') {
+        startHandlesRun('gemini-ai-plan');
+        return;
+      }
+      if (value === 'ai-plan-off') {
+        void disconnectGeminiAiPlanAtGoogle().then(outcome => setFlow({ kind: 'receipt', ...outcome }));
         return;
       }
       if (value === 'plan') {

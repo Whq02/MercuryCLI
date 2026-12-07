@@ -2263,6 +2263,7 @@ src/models/roads/gemini/geminiAccounts.ts	refreshOauth	process	module	the locked
 src/models/roads/gemini/geminiAccounts.ts	refreshPlan	process	module	the locked-refresh instance of the Google plan sign-in: the refresh calls joined per auth file, a new pair whose write failed, and the refresh tokens Google refused
 src/models/roads/gemini/geminiAdapter.ts	geminiProviderAdapter	process	module	Load-time table with no local writer
 src/models/roads/gemini/geminiAiPlan.ts	ENDING_CODES	process	module	load-time lookup; no local writer
+src/models/roads/gemini/geminiAiPlan.ts	ID_TOKEN_ISSUERS	process	module	load-time lookup; no local writer
 src/models/roads/gemini/geminiAiPlanDpop.ts	P256	process	module	load-time data; no local writer
 src/models/roads/gemini/geminiAiPlanModels.ts	GEMINI_AI_PLAN_MODELS	process	module	load-time data; no local writer
 src/models/roads/gemini/geminiAiPlanRefusals.ts	GOOGLE_STATUS_CODES	process	module	load-time data; no local writer

@@ -1,7 +1,8 @@
 import { KEY_PAGES } from '../../sign-in/flow-cards/loginFamilyRows.js'
 import { errorMessageWithCause, getErrnoCode } from '../../../platform/errors/errors.js'
 import { credentialFileRestorer, dropCredentialFileLeftEmpty, probeCredentialJson, readStoredGeminiApiKey, signInRecordRestorer, writeStoredGeminiApiKey } from '../../sign-in/account-ledger/providerSecrets.js'
-import { geminiAuthPathForDisplay, geminiOauthConnected, geminiPlanConnected, geminiPlanFacts, readPreferredGeminiSource, resolveGeminiAccount, resolveGeminiApiKey, writePreferredGeminiSource, type GeminiSourceKind } from './geminiAccounts.js'
+import { geminiAiPlanConnected, geminiAiPlanFacts, geminiAuthPathForDisplay, geminiOauthConnected, geminiPlanConnected, geminiPlanFacts, readPreferredGeminiSource, resolveGeminiAccount, resolveGeminiApiKey, writePreferredGeminiSource, type GeminiSourceKind } from './geminiAccounts.js'
+import { GEMINI_AI_PLAN_LABEL } from './geminiAiPlan.js'
 import { geminiPlanTierWords } from './geminiPlanAccess.js'
 import { geminiGenerateModels, refreshGeminiCatalogue, type GeminiCatalogueSnapshot } from './geminiCatalogue.js'
 import { passedOverAs } from '../../../platform/errors/passedOver.js'
@@ -12,31 +13,34 @@ interface GeminiStoredSourceFacts {
   keySource?: 'env-google' | 'env-gemini' | 'stored'
   oauthConnected: boolean
   planConnected?: boolean
+  aiPlanConnected?: boolean
   active?: GeminiStoredSourceKind
 }
 
 const GEMINI_KEY_RIDES = 'requests ride generativelanguage.googleapis.com'
 const GEMINI_ACCOUNT_RIDES = "requests ride Google's native generation endpoint"
 const GEMINI_PLAN_RIDES = "requests ride Google's Code Assist endpoint under Google's own Antigravity client, on your plan's quota"
+const GEMINI_AI_PLAN_RIDES = "requests ride the Gemini API on your plan's own daily quota and follow the Gemini API Unpaid Services Terms"
 
 function keyWords(keySource: GeminiStoredSourceFacts['keySource']): string {
   return keySource === 'env-google' ? 'the API key (GOOGLE_API_KEY)' : keySource === 'env-gemini' ? 'the API key (GEMINI_API_KEY)' : 'the API key'
 }
 
 function sourceWords(kind: GeminiStoredSourceKind, facts: GeminiStoredSourceFacts): string {
-  return kind === 'api-key' ? keyWords(facts.keySource) : kind === 'plan' ? 'the Google sign-in' : 'the Google account'
+  return kind === 'api-key' ? keyWords(facts.keySource) : kind === 'plan' ? 'the Google sign-in' : kind === 'ai-plan' ? `the ${GEMINI_AI_PLAN_LABEL}` : 'the Google account'
 }
 
 function storedKinds(facts: GeminiStoredSourceFacts): GeminiStoredSourceKind[] {
   const kinds: GeminiStoredSourceKind[] = []
   if (facts.planConnected) kinds.push('plan')
+  if (facts.aiPlanConnected) kinds.push('ai-plan')
   if (facts.oauthConnected) kinds.push('oauth')
   if (facts.keySource !== undefined) kinds.push('api-key')
   return kinds
 }
 
 function otherStoredWords(kind: GeminiStoredSourceKind): string {
-  return kind === 'api-key' ? 'an API key' : kind === 'plan' ? 'the Google sign-in' : 'the Google account'
+  return kind === 'api-key' ? 'an API key' : kind === 'plan' ? 'the Google sign-in' : kind === 'ai-plan' ? `the ${GEMINI_AI_PLAN_LABEL}` : 'the Google account'
 }
 
 export function geminiStoredSourcesNote(facts: GeminiStoredSourceFacts): string | undefined {
@@ -54,6 +58,7 @@ export function liveGeminiStoredSourceFacts(): GeminiStoredSourceFacts {
     ...(key ? { keySource: key.source } : {}),
     oauthConnected: geminiOauthConnected(),
     planConnected: geminiPlanConnected(),
+    aiPlanConnected: geminiAiPlanConnected(),
     ...(active !== undefined ? { active } : {}),
   }
 }
@@ -70,7 +75,7 @@ function otherSourceTail(active: GeminiStoredSourceKind): string {
 }
 
 function geminiSourceRides(kind: GeminiStoredSourceKind): string {
-  return kind === 'api-key' ? GEMINI_KEY_RIDES : kind === 'plan' ? GEMINI_PLAN_RIDES : GEMINI_ACCOUNT_RIDES
+  return kind === 'api-key' ? GEMINI_KEY_RIDES : kind === 'plan' ? GEMINI_PLAN_RIDES : kind === 'ai-plan' ? GEMINI_AI_PLAN_RIDES : GEMINI_ACCOUNT_RIDES
 }
 
 export function activateGeminiSource(kind: GeminiStoredSourceKind): { ok: boolean; receipt: string } {
@@ -175,6 +180,14 @@ export async function finishGeminiPlanConnect(io?: {
   return {
     ok: true,
     receipt: `Gemini connected: Google sign-in${who} on ${geminiPlanTierWords(facts?.tier)} — the active source, ${GEMINI_PLAN_RIDES}${rosterNote}. The roster rows join /model; /accounts manages the sign-in.${otherSourceTail('plan')}`,
+  }
+}
+
+export function finishGeminiAiPlanConnect(): { ok: true; receipt: string } {
+  const email = geminiAiPlanFacts()?.email
+  return {
+    ok: true,
+    receipt: `Gemini connected: ${GEMINI_AI_PLAN_LABEL}${email ? ` as ${email}` : ''} — the active source; ${GEMINI_AI_PLAN_RIDES}: Google may use your prompts, code and replies to improve its products, and reviewers may read them. /accounts manages the sign-in.${otherSourceTail('ai-plan')}`,
   }
 }
 
