@@ -13,6 +13,7 @@ export function agyLaunchPath(path: string, platform: NodeJS.Platform = process.
   const paths = pathModuleFor(platform)
   if (!path) return ''
   return programSearchDirs(path, platform).flatMap(dir => {
+    if (paths.isAbsolute(dir)) return [dir]
     try {
       return [paths.resolve(cwd ?? '.', dir)]
     } catch (error) {

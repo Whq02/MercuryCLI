@@ -1,5 +1,4 @@
 import './noStartFolderLookup.js'
-import '../../platform/environment/agyLaunchRoots.js'
 import { mkdirSync, writeSync } from 'node:fs'
 import { constants, enableCompileCache } from 'node:module'
 import { join } from 'node:path'
@@ -110,6 +109,7 @@ async function main(): Promise<void> {
     process.exitCode = 1
     return
   }
+  await import('../../platform/environment/agyLaunchRoots.js')
 
   const { flagEnv, stampFlagEnv } = await import('../../platform/substrate/flagRegistry.js')
   const env = hostEnv()
