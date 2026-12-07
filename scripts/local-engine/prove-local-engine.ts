@@ -252,6 +252,19 @@ section('the admission and the refusal lines, read by refusal.ts')
   check('reasoning_effort none: enable_thinking false, no reasoning_effort and no budget sent', JSON.stringify(off) === '{"chat_template_kwargs":{"enable_thinking":false}}', JSON.stringify(off))
   const chunk = serverServe.translateReply({ choices: [], usage: { prompt_tokens: 40, completion_tokens: 4, total_tokens: 44 }, timings: FAKE_LLAMA_TIMINGS })
   check("the usage chunk: cached_tokens from llama.cpp's cache_n, llama.cpp's own timings passed through untouched, no block of another engine's name", (chunk.usage as { prompt_tokens_details: { cached_tokens: number } }).prompt_tokens_details.cached_tokens === 12 && JSON.stringify(chunk.timings) === JSON.stringify(FAKE_LLAMA_TIMINGS) && JSON.stringify(Object.keys(chunk)) === '["choices","usage","timings"]', JSON.stringify(chunk))
+  const sse = new serverServe.SseTransformer()
+  const delta = 'data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"caf\\u00e9 says \\"usage\\""}}],  "object":"chat.completion.chunk"}'
+  const usageLine = `data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 40, completion_tokens: 4, total_tokens: 44 }, timings: FAKE_LLAMA_TIMINGS })}`
+  const usageSent = `data: ${JSON.stringify(serverServe.translateReply(JSON.parse(usageLine.slice(6)) as Record<string, unknown>))}`
+  const parseJson = JSON.parse
+  let parses = 0
+  JSON.parse = ((text: string) => {
+    parses++
+    return parseJson(text)
+  }) as typeof JSON.parse
+  const proxied = sse.push(`${delta}\n\n${delta.slice(0, 20)}`) + sse.push(`${delta.slice(20)}\n\n${usageLine}\n\ndata: [DONE]\n`) + sse.push('\ndata: tail') + sse.flush()
+  JSON.parse = parseJson
+  check('a streamed chunk with no usage key reaches the client byte for byte and unparsed (its own spacing and escapes, a line split across two reads, a content that says "usage" in quotes); only the usage chunk is parsed, once, and gains cached_tokens; [DONE] and an unterminated tail pass as they came', proxied === `${delta}\n\n${delta}\n\n${usageSent}\n\ndata: [DONE]\n\ndata: tail\n` && usageSent.includes('"cached_tokens":12') && parses === 1, JSON.stringify({ parses, proxied }))
   const env = serverServe.childEnv({ PATH: '/x', LLAMA_ARG_API_KEY: 'secret', LLAMA_API_KEY: 'secret', LLAMA_ARG_CTX_SIZE: '1' })
   check('the child never inherits LLAMA_ARG_* or LLAMA_API_KEY; colours off', env.LLAMA_ARG_API_KEY === undefined && env.LLAMA_API_KEY === undefined && env.LLAMA_ARG_CTX_SIZE === undefined && env.PATH === '/x' && env.LLAMA_LOG_COLORS === '0')
   check('the llama-server line: the GGUF, the alias, loopback, the window, one slot, jinja, flash attention, f16 KV, no GPU device, --cache-ram from the prompt cache in MiB, no web UI', serverServe.llamaServerArgs({ model: '/m.gguf', name: 'qwen3.5-4b', window: 131_072, port: 40001, promptCacheGib: 1, backend: 'cpu', kv: 'f16' }).join(' ') === '--model /m.gguf --alias qwen3.5-4b --host 127.0.0.1 --port 40001 --ctx-size 131072 --parallel 1 --jinja --flash-attn on --cache-type-k f16 --cache-type-v f16 --device none --cache-ram 1024 --no-webui')
@@ -308,6 +321,7 @@ section("serve against the fake llama-server: 503 while loading, the engine's ow
   check('a probe target written for the retired engine kind is unknown input: it names no target and nothing is probed', retired.targetCount === 0 && retired.servers.length === 0, JSON.stringify(retired))
   const slow = worldWithLlama('engine-slow', { env: { FAKE_LLAMA_SLOW_MS: '400' } })
   const slowPort = await freePort()
+  slow.env.FAKE_LLAMA_RESET = join(slow.root, 'reset')
   const slowChild = engineProcess(['serve', QWEN_2B.repo, '--name', 'qwen3.5-2b', '--context', '4096', '--port', String(slowPort), '--drain-seconds', '1'], { ...slow.env, HOME: slow.home })
   await until(async () => (await status(`http://127.0.0.1:${slowPort}/health`)) === 200, 15_000)
   const controller = new AbortController()
@@ -316,8 +330,14 @@ section("serve against the fake llama-server: 503 while loading, the engine's ow
   const cutSeen = await until(async () => slowChild.lines.some(line => line === `[${SPEAKER}] the client dropped the reply; the request to llama.cpp was cut`), 5_000)
   const closedSeen = await until(async () => readFileSync(slow.llamaLog, 'utf8').includes('client closed before the end'), 3_000)
   check("a client that drops the stream (Esc, an interrupt) drops the child's generation too: the engine cut the request to llama.cpp and said so; the fake llama-server saw the close before its end", cutSeen && closedSeen, JSON.stringify({ cutSeen, closedSeen, lines: slowChild.lines.slice(-3), log: readFileSync(slow.llamaLog, 'utf8').slice(-200) }))
+  writeFileSync(slow.env.FAKE_LLAMA_RESET, '')
+  const resetReply = await fetch(`http://127.0.0.1:${slowPort}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'qwen3.5-2b', stream: true, messages: [{ role: 'user', content: 'hi' }] }) }).then(r => r.text(), () => '')
+  const resetSeen = await until(async () => readFileSync(slow.llamaLog, 'utf8').includes('reset the stream'), 3_000)
+  await sleep(200)
   slowChild.kill('SIGTERM')
   await slowChild.exit
+  const slowDraining = slowChild.lines.find(line => line.startsWith('shutting down (SIGTERM): draining')) ?? ''
+  check('a stream the client dropped and a stream llama.cpp reset part-way each left the count of requests in progress once: the stop counts 0 and drains without waiting', resetSeen && !resetReply.includes('[DONE]') && slowDraining.includes('; 0 request(s) in progress ') && slowChild.lines.includes('shutting down: drained'), JSON.stringify({ resetSeen, resetReply: resetReply.slice(-120), slowDraining }))
   const keyWorld = worldWithLlama('engine-keyed')
   const keyFile = join(keyWorld.home, 'api-key')
   writeFileSync(keyFile, 'mercury[inference]: SECRET-KEY\n')
