@@ -1,4 +1,5 @@
 import { getSessionId } from '../../boot/process-state/processState.js'
+import { withDeadline } from '../../platform/async/deadline.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { readLogs, readRecord, startService, stopService, waitForReady } from '../../tools/engines/project-services/serviceManager.js'
 import { engineServiceOf } from '../local-engine/serve.js'
@@ -39,15 +40,15 @@ export async function restartGgufServer(root: string, waitMs: number, seam: Gguf
   const gpuMemory = await ggufGpuMemorySaid(root)
   const spec = service === undefined ? undefined : readRecord(service.cwd, service.name)?.spec
   if (service === undefined || spec === undefined) return { ok: false, gpuMemory, words: `Mercury no longer holds how it started the server at ${root}: start it again from /localsetup.` }
+  if (io.signal?.aborted) return { ok: true, gpuMemory }
   const stopped = await stopService(service.cwd, service.name)
   if ('error' in stopped) return { ok: false, gpuMemory, words: 'Stop ' + service.name + ' with Service: ' + stopped.error }
-  await io.sleep(waitMs)
-  io.signal?.throwIfAborted()
+  await withDeadline(io.sleep(waitMs), Infinity, () => undefined, { ...(io.signal !== undefined ? { signal: io.signal } : {}), onAbort: () => undefined })
   const started = await startService({ spec, sessionId: getSessionId() })
   if ('error' in started) return { ok: false, gpuMemory, words: started.error }
   const deadline = io.now() + (seam.readyWaitMs ?? 10 * 60_000)
   while (io.now() < deadline) {
-    io.signal?.throwIfAborted()
+    if (io.signal?.aborted) return { ok: true, gpuMemory }
     const state = await waitForReady(service.cwd, service.name, 500)
     if (state.ready) return { ok: true, gpuMemory }
     if (!state.record || ['failed', 'stopped'].includes(state.record.state)) return { ok: false, gpuMemory, words: 'llama-server exited after the restart. Open Service logs for ' + service.name + '.' }
