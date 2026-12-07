@@ -5,7 +5,7 @@ type RoadRows = {
   source: { kind: 'live'; fetchedAtMs: number } | { kind: 'pins' | 'pin' | 'plan' | 'unread' }
 }
 
-export interface CompatRoadDescriptor {
+interface CompatRoadAdapterDescriptor {
   provider: ProviderFamilyId
   modelClass: ProviderModelClass
   specialists: string
@@ -21,7 +21,7 @@ export interface CompatRoadDescriptor {
   unreadSource?: 'live-discovery'
 }
 
-export function compatRoadAdapter(road: CompatRoadDescriptor): {
+export function compatRoadAdapter(road: CompatRoadAdapterDescriptor): {
   catalogueEntries: () => readonly ProviderCatalogueEntry[]
   catalogueEntry: (id: string) => ProviderCatalogueEntry | undefined
   providerAdapter: ProviderAdapter
