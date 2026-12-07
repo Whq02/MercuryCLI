@@ -85,7 +85,7 @@ The built artifact (`dist/mercury.mjs`) is a self-contained bundle that inlines 
 - **vscode-languageserver-protocol** 3.18.3 — https://github.com/Microsoft/vscode-languageserver-node.git
 - **vscode-languageserver-textdocument** 1.0.14 — https://github.com/Microsoft/vscode-languageserver-node.git
 - **wrap-ansi** 10.0.1 — chalk/wrap-ansi
-- **ws** 8.21.3 — https://github.com/websockets/ws
+- **ws** 8.23.0 — https://github.com/websockets/ws
 - **yaml-language-server** 1.24.0 — git+https://github.com/redhat-developer/yaml-language-server.git
 - **zod** 4.6.7 — https://zod.dev
 
@@ -3571,7 +3571,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### ws 8.21.3 — MIT (`LICENSE`)
+### ws 8.23.0 — MIT (`LICENSE`)
 
 ```text
 Copyright (c) 2011 Einar Otto Stangvik <einaros@gmail.com>
