@@ -137,8 +137,10 @@ export function pullActOf(bytes: number, totalBytes: number | undefined, pace: P
 
 const holdsWords = (window: number | undefined): string[] => (window !== undefined ? [`${tokensWords(window)} starts with what is free`] : [])
 
+const machineWords = (platform: NodeJS.Platform): string => (platform === 'darwin' ? 'this Mac' : 'this machine')
+
 function tightWords(act: { needBytes: number; freeBytes: number; offers: readonly string[]; holds?: number }, platform: NodeJS.Platform): string {
-  return [`${gibWords(act.needBytes)} needed · ${gibWords(act.freeBytes)} free on ${platform === 'darwin' ? 'this Mac' : 'this machine'}`, ...holdsWords(act.holds), ...act.offers].join(' · ')
+  return [`${gibWords(act.needBytes)} needed · ${gibWords(act.freeBytes)} free on ${machineWords(platform)}`, ...holdsWords(act.holds), ...act.offers].join(' · ')
 }
 
 function refusedStripWords(refusal: EngineRefusal, row: EngineModelRow, window: number, usableGib: number): string {
@@ -193,6 +195,7 @@ export function enginePickerFactsOf(facts: EngineFacts): EnginePickerFacts {
     ...(install !== undefined ? { install } : {}),
     ...(facts.port.busy !== undefined ? { port: { port: facts.port.next, taken: facts.port.busy.port, by: facts.port.busy.answersAs } } : {}),
     ...(facts.disk !== undefined ? { disk: { into: facts.disk.cacheWords, freeBytes: facts.disk.freeBytes } } : {}),
+    ...(facts.machine.freeBytes !== undefined ? { free: { bytes: facts.machine.freeBytes, on: machineWords(facts.platform) } } : {}),
     engineWords: facts.engine.llamacpp.words,
   }
 }

@@ -30,6 +30,7 @@ export type EnginePickerFacts = {
   install?: EngineInstallFacts
   port?: EnginePortNote
   disk?: { into: string; freeBytes?: number }
+  free?: { bytes: number; on: string }
   engineWords: string
 }
 
@@ -280,6 +281,8 @@ function modelChoice(facts: EnginePickerFacts, ui: EnginePickerUi, row: EngineMo
   }
   const pullLines = (width: number): CardLine[] =>
     pulled || facts.disk === undefined ? [] : kv('pull', `into ${facts.disk.into}${facts.disk.freeBytes !== undefined ? ` · ${bytesWords(facts.disk.freeBytes)} free on this disk` : ''}`, width)
+  const tightLines = (width: number): CardLine[] =>
+    fit?.tight === true && facts.free !== undefined ? kv('now', `${gib(fit.memoryGib)} needed · ${gibWords(facts.free.bytes)} free on ${facts.free.on} · the start is refused until that much is free`, width, 'amber') : []
   const blocked = facts.install?.state === 'unavailable'
   const enter = installNeeded(facts) ? (pulled ? '↵ install, serve and switch' : '↵ install, pull, serve and switch') : pulled ? '↵ serve and switch' : '↵ pull, serve and switch'
   return {
@@ -287,7 +290,7 @@ function modelChoice(facts: EnginePickerFacts, ui: EnginePickerUi, row: EngineMo
     engine: {
       state,
       memory: projected(),
-      card: width => [...note(width), strip(row, at, '←→ changes it'), ...memoryLine(fit, width), ...engineLines(row, fit?.backend, width), ...pullLines(width), ...willRun(willRunOf(facts, row, at), width), ...portLines(width)],
+      card: width => [...note(width), strip(row, at, '←→ changes it'), ...memoryLine(fit, width), ...tightLines(width), ...engineLines(row, fit?.backend, width), ...pullLines(width), ...willRun(willRunOf(facts, row, at), width), ...portLines(width)],
       keys: { ...(blocked ? {} : { enter: { words: enter, act: { kind: 'serve', row, window: at } } }), window },
     },
   }

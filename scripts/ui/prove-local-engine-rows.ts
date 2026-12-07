@@ -43,6 +43,7 @@ const discovery = await import('../../src/models/roads/local/localDiscovery.ts')
 type EngineAct = import('../../src/screen/local-engine/engineRows.ts').EngineAct
 type EngineFacts = Awaited<ReturnType<typeof facts.readEngineFacts>>
 type Served = EngineFacts['served'][number]
+type EngineMachine = import('../../src/models/local-engine/fit.ts').EngineMachine
 
 const QWEN_2B = models.QWEN_2B_GGUF
 const QWEN_4B = models.engineCheckpointOf('qwen3.5-4b')!
@@ -53,14 +54,14 @@ const LLAMA_FOUND = { found: true, binary: join(RUNTIME, 'llama-server'), pinned
 const LLAMA_ABSENT = { found: false, runtime: RUNTIME, release: LLAMA_FOUND.release, words: 'llama.cpp' } as const
 const ENTRY = '/dist/local-engine.mjs'
 
-async function factsFor(next: { ramGib?: number; platform?: NodeJS.Platform; arch?: string; card?: { driver: string; computeCap: number }; glibc?: string; llama?: typeof LLAMA_FOUND | (typeof LLAMA_ABSENT & { refused?: string; refusals?: { binary: string; words: string; old: boolean }[] }); served?: Served[]; acts?: Parameters<typeof facts.readEngineFacts>[1]; discovered?: Parameters<typeof facts.readEngineFacts>[0] extends infer Io ? Io extends { localModels?: () => infer R } ? R : never : never } = {}): Promise<EngineFacts> {
+async function factsFor(next: { ramGib?: number; machine?: EngineMachine; platform?: NodeJS.Platform; arch?: string; card?: { driver: string; computeCap: number }; glibc?: string; llama?: typeof LLAMA_FOUND | (typeof LLAMA_ABSENT & { refused?: string; refusals?: { binary: string; words: string; old: boolean }[] }); served?: Served[]; acts?: Parameters<typeof facts.readEngineFacts>[1]; discovered?: Parameters<typeof facts.readEngineFacts>[0] extends infer Io ? Io extends { localModels?: () => infer R } ? R : never : never } = {}): Promise<EngineFacts> {
   const platform = next.platform ?? 'darwin'
   return facts.readEngineFacts(
     {
       platform,
       arch: next.arch ?? 'arm64',
       engine: { entry: ENTRY, llamacpp: next.llama ?? LLAMA_FOUND },
-      machine: machineOf(next.ramGib ?? 16, platform),
+      machine: next.machine ?? machineOf(next.ramGib ?? 16, platform),
       served: next.served ?? [],
       servedFile: join(home, 'nothing-served.json'),
       localModels: () => next.discovered ?? [],
@@ -215,6 +216,28 @@ section('§3 pulling, starting, refused: the row says where the act stands')
   await walkTo(none.m, 'Qwen3.5 2B')
   check('where no window starts with what is free it names none', flat(none.m).includes('refused   4.6 GiB needed · 1.6 GiB free on this machine') && !flat(none.m).includes('starts with what is free') && footer(none.m).includes('↵ serve at 32k and switch'), flat(none.m))
   none.m.unmount()
+}
+
+section('§3b an 8 GB Mac with 1.1 GiB free: a window whose start would be refused for free memory says so before its pull, and the row still offers it')
+{
+  const MIB = 1024 ** 2
+  const air: EngineMachine = { ...machineOf(8, 'darwin', 'Apple M1'), gpu: { backend: 'metal', name: 'Apple M1', totalBytes: 5461 * MIB, usableBytes: 5461 * MIB, freeBytes: 5460 * MIB }, freeBytes: Math.round(1.1 * GIB) }
+  const short = await open(await factsFor({ machine: air }), 'claude-opus-5-5')
+  await walkTo(short.m, 'more · ↵ unfolds the rest')
+  short.m.push(KEY.enter)
+  await settle(150)
+  check('the 4B is reached with ↓ once the fold under the 2B is unfolded', await walkTo(short.m, 'Qwen3.5 4B'), cursorLine(short.m))
+  check('its row still offers the 32k window that fits Metal: ↓ 2.7 GB, 5.8 GiB', /Qwen3\.5 4B\s+local\/qwen3\.5-4b\s+↓ 2\.7 GB\s+32k ctx\s+5\.8 GiB/.test(lineWith(short.m, 'Qwen3.5 4B')), lineWith(short.m, 'Qwen3.5 4B'))
+  check('its card says, before the pull, what the start needs and what is free, in the words of the refusal', says(short.m, 'now 5.8 GiB needed · 1.1 GiB free on this Mac · the start is refused until that much is free'), flat(short.m))
+  check('↵ still pulls, serves and switches', footer(short.m).includes('↵ pull, serve and switch'), footer(short.m))
+  short.m.unmount()
+  const roomy = await open(await factsFor({ machine: { ...air, freeBytes: 6 * GIB } }), 'claude-opus-5-5')
+  await walkTo(roomy.m, 'more · ↵ unfolds the rest')
+  roomy.m.push(KEY.enter)
+  await settle(150)
+  check('with enough free, the 4B is reached the same way', await walkTo(roomy.m, 'Qwen3.5 4B'), cursorLine(roomy.m))
+  check('with enough free, the card says nothing of free memory', !says(roomy.m, 'free on this Mac'), flat(roomy.m))
+  roomy.m.unmount()
 }
 
 section("§4 serving: the engine's own row is the served model; a second, discovered row for the same server is not listed")
