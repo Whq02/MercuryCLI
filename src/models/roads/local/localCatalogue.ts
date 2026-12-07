@@ -1,3 +1,4 @@
+import { hash } from 'node:crypto'
 import type { ModelOption } from '../../catalogue/modelOptions.js'
 import { ENGINE_WORDS } from '../../local-engine/server/identity.js'
 import { engineCheckpointOf } from '../../local-engine/server/models.js'
@@ -21,11 +22,19 @@ export function isLocalModelId(model: string): boolean {
   return model.trim().toLowerCase().startsWith(LOCAL_MODEL_PREFIX)
 }
 
+function helperRouteName(record: LocalModelRecord): string {
+  return `helper@${hash('sha256', `${record.server}:${record.baseUrl}`)}/${record.id}`
+}
+
+function isHelperRoute(name: string): boolean {
+  return /^helper@[a-f0-9]{64}\//i.test(name)
+}
+
 export function localWireId(model: string): string {
   const trimmed = model.trim()
   const rest = trimmed.toLowerCase().startsWith(LOCAL_MODEL_PREFIX) ? trimmed.slice(LOCAL_MODEL_PREFIX.length) : trimmed
   const slash = rest.indexOf('/')
-  if (slash > 0 && Object.hasOwn(LOCAL_SERVER_NAMES, rest.slice(0, slash).toLowerCase())) {
+  if (slash > 0 && (isHelperRoute(rest) || Object.hasOwn(LOCAL_SERVER_NAMES, rest.slice(0, slash).toLowerCase()))) {
     return rest.slice(slash + 1)
   }
   return rest
@@ -38,12 +47,24 @@ export function enginesOwnLocalModel(model: string): boolean {
 
 export function localRecordFor(model: string): LocalModelRecord | undefined {
   if (!isLocalModelId(model)) return undefined
-  return localModelRecord(model.trim().slice(LOCAL_MODEL_PREFIX.length))
+  const name = model.trim().slice(LOCAL_MODEL_PREFIX.length)
+  if (isHelperRoute(name)) {
+    const lower = name.toLowerCase()
+    return cachedLocalModels().find(record => helperRouteName(record).toLowerCase() === lower)
+  }
+  return localModelRecord(name)
 }
 
 export function localModelIdOf(record: Pick<LocalModelRecord, 'id' | 'baseUrl' | 'server'>, all: readonly LocalModelRecord[] = cachedLocalModels()): string {
   const twins = all.filter(m => m.id.toLowerCase() === record.id.toLowerCase()).length
   return twins > 1 ? `${LOCAL_MODEL_PREFIX}${record.server}/${record.id}` : `${LOCAL_MODEL_PREFIX}${localModelName(record, all)}`
+}
+
+export function dedicatedHelperModelId(record: LocalModelRecord): string {
+  const all = cachedLocalModels()
+  return all.some(other => other.server === record.server && other.id.toLowerCase() === record.id.toLowerCase() && other.baseUrl !== record.baseUrl)
+    ? `${LOCAL_MODEL_PREFIX}${helperRouteName(record)}`
+    : localModelIdOf(record, all)
 }
 
 function localIdsWords(records: readonly LocalModelRecord[], all: readonly LocalModelRecord[]): string {

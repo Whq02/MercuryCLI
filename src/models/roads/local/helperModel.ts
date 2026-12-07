@@ -12,7 +12,7 @@ import { registerOwnerDisposer, unregisterOwnerDisposer } from '../../../engine/
 import { processMainOwner } from '../../../engine/run-owner/resolveOwner.js'
 import type { EngineServeRequest, EngineServeRole, EngineServed, HelperModelSize, HelperModelState } from '../../local-engine/contracts.js'
 import type { ServeIo } from '../../local-engine/serve.js'
-import { LOCAL_MODEL_PREFIX, localModelIdOf, localRecordFor, localServerName } from './localCatalogue.js'
+import { LOCAL_MODEL_PREFIX, dedicatedHelperModelId, localModelIdOf, localRecordFor, localServerName } from './localCatalogue.js'
 import { cachedLocalModels, getCachedLocalDiscovery, localModelName, refreshLocalDiscovery, type LocalModelRecord } from './localDiscovery.js'
 import { ENGINE_WORDS, LLAMACPP_RELEASE, type GraphicsDrivers } from '../../local-engine/server/identity.js'
 import { ENGINE_BACKEND_WORDS, ENGINE_CHECKPOINTS, QWEN_2B_GGUF } from '../../local-engine/server/models.js'
@@ -279,7 +279,7 @@ export function helperModelId(opts: { start?: boolean } = {}): string | undefine
     if (opts.start !== false) void ensureHelperServing().catch(passedOverAs(undefined))
     return undefined
   }
-  return localModelIdOf(serving)
+  return setting.size === 'session' ? localModelIdOf(serving) : dedicatedHelperModelId(serving)
 }
 
 export function helperFoldModelId(): string | undefined {
