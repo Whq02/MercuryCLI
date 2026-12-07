@@ -11,7 +11,7 @@ const CENTRAL_DIR_SIGNATURE = 0x02014b50
 const EOCD_MIN_LEN = 22
 const MAX_ZIP_COMMENT_LEN = 65_535
 
-export interface ZipLimits {
+interface ZipLimits {
   maxEntryBytes: number
   maxTotalBytes: number
 }
