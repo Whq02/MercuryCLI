@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import type { CallModelParams, CallModelStream } from '../callModelContract.js'
 import { normalizeModelStringForAPI } from '../../catalogue/engineModel.js'
 import { createAssistantAPIErrorMessage } from '../../../engine/messages/messages.js'
@@ -17,6 +18,7 @@ export function buildMistralExtras(args: LaneExtrasArgs, outputFormat?: CallMode
     ? args.effortValue ?? 'high'
     : facts.efforts.includes('none') ? 'none' : facts.efforts[0]
   return {
+    ...(args.conversationKey !== undefined ? { prompt_cache_key: createHash('sha256').update(args.conversationKey).digest('hex') } : {}),
     ...(outputFormat ? { response_format: { type: 'json_schema', json_schema: { name: 'response', schema: outputFormat.schema } } } : {}),
     ...(facts.reasoning === true && facts.efforts.length > 0 ? { reasoning_effort: effort } : {}),
     ...(args.maxOutputTokensOverride !== undefined ? { max_tokens: args.maxOutputTokensOverride } : {}),

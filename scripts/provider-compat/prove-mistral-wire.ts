@@ -12,7 +12,7 @@ const { ALL_PROVIDER_CREDENTIAL_ENV_VARS } = await import('../../src/models/sign
 for (const key of [...ALL_PROVIDER_CREDENTIAL_ENV_VARS, 'MERCURY_DISABLE_NONESSENTIAL_TRAFFIC']) delete process.env[key]
 process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
 process.env.MISTRAL_API_KEY = 'proof-key-mistral-wire-fixture-not-a-real-key'
-let mode: 'text' | 'tools' | 'malformed' | 'auth' | 'billing' | 'busy' | 'truncated' | 'invalid' = 'text'
+let mode: 'text' | 'tools' | 'malformed' | 'auth' | 'billing' | 'busy' | 'truncated' | 'invalid' | 'cache-refused' = 'text'
 let modelList: unknown[] = MISTRAL_FIXTURE_MODELS
 const captures: Array<{ path: string; body: Record<string, any>; bearer: boolean }> = []
 let listReads = 0
@@ -34,6 +34,7 @@ const server = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(req) {
     return Response.json({ object: 'error', message: status === 503 ? 'Service unavailable' : status === 402 ? 'Monthly usage limit reached' : 'Unauthorized', type: status === 503 ? 'server_error' : status === 402 ? 'rate_limit_error' : 'authentication_error', param: null, code: status === 401 ? 'invalid_api_key' : null }, { status, headers: { 'x-should-retry': 'false' } })
   }
   if (mode === 'invalid') return Response.json({ object: 'error', message: 'Unsupported parameter: top_p', type: 'invalid_request_error', param: 'top_p', code: 'unsupported_parameter' }, { status: 422 })
+  if (mode === 'cache-refused' && 'prompt_cache_key' in body) return Response.json({ object: 'error', message: 'Unsupported parameter: prompt_cache_key', type: 'invalid_request_error', param: 'prompt_cache_key', code: 'unsupported_parameter' }, { status: 422 })
   const chunk = (delta: unknown, finish: string | null = null, usage?: unknown): string => sse({ id: 'mistral-fixture', object: 'chat.completion.chunk', created: 1, model: body.model, choices: [{ index: 0, delta, finish_reason: finish }], ...(usage ? { usage } : {}) })
   let stream = chunk({ role: 'assistant', content: '' })
   if (mode === 'tools' || mode === 'malformed') {
@@ -87,6 +88,7 @@ try {
   check('the chat request carries function tools, auto choice and streaming, with no stream_options (Mistral states usage on the final chunk)', body.stream === true && !('stream_options' in body) && body.tools[0].function.name === 'FixtureEcho' && body.tool_choice === 'auto')
   check('thinking on sends reasoning_effort high, the vendor word for a visible thinking chunk, and no foreign thinking field', body.reasoning_effort === 'high' && !('thinking' in body) && !('reasoning' in body) && !('input' in body))
   check('an explicit output override rides max_tokens; sampling stays at the provider defaults', body.max_tokens === 512 && !('max_completion_tokens' in body) && !('temperature' in body) && !('top_p' in body))
+  check('the turn names its conversation for the prompt cache (docs.mistral.ai prompt caching, read 2026-12-08): a sha256 hex prompt_cache_key, never the owner key or its path (buildMistralExtras in src/models/roads/mistral/mistralCallModel.ts)', typeof body.prompt_cache_key === 'string' && /^[0-9a-f]{64}$/.test(body.prompt_cache_key))
   check('the chunk-list thinking decodes as a thinking block and the transition chunk loses no visible text', thinkingOf(first) === 'Weighing the fixture carefully.' && textOf(first) === 'MISTRAL-FIXTURE-SETTLED')
   const usage = first.at(-1)?.message.usage
   check('cached input tokens and completion tokens settle once from the final chunk', usage?.input_tokens === 28 && usage.cache_read_input_tokens === 4 && usage.output_tokens === 103)
@@ -112,6 +114,27 @@ try {
   await run(params('mistral-large-4', 'high', true, [...tools, createUserMessage({ content: [{ type: 'tool_result', tool_use_id: 'fixtur123', content: 'echo:hello' }] })]))
   const history = captures.at(-1)!.body.messages
   check('tool results replay with the matching assistant call and no private reasoning', history.some((row: any) => row.role === 'assistant' && row.tool_calls?.[0]?.id === 'fixtur123') && history.some((row: any) => row.role === 'tool' && row.tool_call_id === 'fixtur123') && history.every((row: any) => !('reasoning_content' in row)))
+  const opening = createUserMessage({ content: 'hello fixture' })
+  mode = 'tools'
+  const asked = await run(params('mistral-large-4', 'high', true, [opening]))
+  const conversationKey = captures.at(-1)!.body.prompt_cache_key
+  mode = 'text'
+  const answered = await run(params('mistral-large-4', 'high', true, [opening, ...asked, createUserMessage({ content: [{ type: 'tool_result', tool_use_id: 'fixtur123', content: 'echo:hello' }] })]))
+  const loopKey = captures.at(-1)!.body.prompt_cache_key
+  await run(params('mistral-large-4', 'high', true, [opening, ...asked, createUserMessage({ content: [{ type: 'tool_result', tool_use_id: 'fixtur123', content: 'echo:hello' }] }), ...answered, createUserMessage({ content: 'and again' })]))
+  check('the tool round and the next user turn of one conversation keep its key (buildMistralExtras in src/models/roads/mistral/mistralCallModel.ts hashes the conversation key, nothing per turn)', typeof conversationKey === 'string' && loopKey === conversationKey && captures.at(-1)!.body.prompt_cache_key === conversationKey)
+  const crewmate = params('mistral-large-4', 'high', true, [opening])
+  crewmate.options.agentId = 'fixture-crewmate' as never
+  await run(crewmate)
+  const crewKey = captures.at(-1)!.body.prompt_cache_key
+  check('a crewmate on the same opening is its own conversation: its own key, not the main thread\'s (the conversation key reaches buildMistralExtras in src/models/roads/mistral/mistralCallModel.ts)', typeof crewKey === 'string' && /^[0-9a-f]{64}$/.test(crewKey) && crewKey !== conversationKey)
+  mode = 'cache-refused'
+  const beforeRefusal = captures.length
+  const refusedKey = await run(params('mistral-large-4'))
+  const refusal = captures.slice(beforeRefusal)
+  check('an endpoint that refuses prompt_cache_key with Mistral\'s 422 loses no turn: one retry without the field, the reply and its effort and tools intact (fieldRefused in src/models/roads/cacheFieldRetry.ts reads the 422)', refusal.length === 2 && 'prompt_cache_key' in refusal[0]!.body && !('prompt_cache_key' in refusal[1]!.body) && refusal[1]!.body.reasoning_effort === 'high' && refusal[1]!.body.tools[0].function.name === 'FixtureEcho' && textOf(refusedKey) === 'MISTRAL-FIXTURE-SETTLED' && !refusedKey.some(row => row.isApiErrorMessage))
+  await run(params('mistral-large-4'))
+  check('the refusal is remembered for the endpoint: the next turn goes without the field at once (sendWithCacheField in src/models/roads/cacheFieldRetry.ts)', captures.length === beforeRefusal + 3 && !('prompt_cache_key' in captures.at(-1)!.body))
   mode = 'malformed'
   check('malformed tool arguments keep their call identity and receive an error result without execution', await assertRefusedCallResult(await run(), { id: 'fixtur123', name: 'FixtureEcho', raw: '{broken' }))
   mode = 'truncated'
