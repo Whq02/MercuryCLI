@@ -6,7 +6,7 @@ import {
 } from '../openaicompat/compatChatCallModel.js'
 import { buildGeminiExtras } from '../openaicompat/compatWire.js'
 import { createHash } from 'node:crypto'
-import { geminiApiBase, maskGeminiSecrets, noteGeminiAiPlanConsentNeeded, activeGeminiSource, GEMINI_PLAN_ENDED_WORDS, resolveGeminiRequestAuth } from './geminiAccounts.js'
+import { geminiApiBase, geminiKeyInteractionsRoad, maskGeminiSecrets, noteGeminiAiPlanConsentNeeded, activeGeminiSource, GEMINI_PLAN_ENDED_WORDS, resolveGeminiRequestAuth } from './geminiAccounts.js'
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
 import { geminiEffortVocabularyFor, geminiOutputTokenLimitFor, geminiPlanRosterKin, geminiPlanRosterKinWords, geminiPlanWireModel, getCachedGeminiCatalogue, refreshGeminiCatalogue, type GeminiPlanRosterKin } from './geminiCatalogue.js'
 import { geminiLaneModelsByLastUse } from './geminiPlanQuota.js'
@@ -16,8 +16,8 @@ import { geminiPlanStreamUrl, streamGeminiContent, type GeminiPlanWire } from '.
 import { geminiPlanServesClaude, type GeminiTurnItem } from './geminiCodec.js'
 import { geminiAiPlanModel, GEMINI_AI_PLAN_OUTPUT_TOKENS } from './geminiAiPlanModels.js'
 import { noteGeminiAiPlanServed, GEMINI_AI_PLAN_PLANS_URL, geminiAiPlanModelNotServedWords, geminiAiPlanRefusalWords, recordGeminiAiPlanDailyLimit, type GeminiAiPlanRefusal } from './geminiAiPlanRefusals.js'
-import { geminiInteractionsUrl, streamGeminiInteractions } from './geminiInteractionsClient.js'
-import type { GeminiInteractionsTurn } from './geminiInteractionsCodec.js'
+import { geminiInteractionsUrl, geminiKeyInteractionsUrl, streamGeminiInteractions } from './geminiInteractionsClient.js'
+import { geminiAiPlanRoad, type GeminiInteractionsTurn } from './geminiInteractionsCodec.js'
 import { qualifiedWireId } from '../routeLaw.js'
 import { unansweredRefusals } from '../toolCallGate.js'
 import { mapMessagesToZai } from '../zai/zaiCodec.js'
@@ -363,6 +363,7 @@ export async function* geminiAiPlanCallModel(params: CallModelParams, io: Gemini
         ...options,
         request,
         messages,
+        road: geminiAiPlanRoad(row.id),
         onTurn: item => { turn = item },
         onRefusal: seen => {
           refusal = seen
@@ -434,7 +435,8 @@ export async function* geminiCallModel(params: CallModelParams): CallModelStream
   let status: number | undefined
   let recovery: 'retried' | 'no-new-credential' | undefined
   let wireSaid: string | undefined
-  const nativeUrl = (base: string): string => `${base}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`
+  const keyRoad = geminiKeyInteractionsRoad(model)
+  const nativeUrl = (base: string): string => keyRoad !== undefined ? geminiKeyInteractionsUrl(base) : `${base}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`
   const profile: CompatLaneProfile = {
     ...geminiLaneProfile,
     ...(kind === 'oauth' ? { billingRemedy: GEMINI_ACCOUNT_BILLING_REMEDY } : {}),
@@ -468,8 +470,10 @@ export async function* geminiCallModel(params: CallModelParams): CallModelStream
       if (responseStatus !== undefined && responseStatus >= 200 && responseStatus < 300) clearGeminiUsageLimit()
     },
     streamTransport: (options, messages) => {
-      let turn: GeminiTurnItem | undefined
-      const upstream = streamGeminiContent({ ...options, messages, ...(kind === 'api-key' ? { apiKeyHeader: true } : {}), onTurn: item => { turn = item } })
+      let turn: GeminiTurnItem | GeminiInteractionsTurn | undefined
+      const upstream = keyRoad !== undefined
+        ? streamGeminiInteractions({ ...options, messages, road: keyRoad, apiKeyHeader: true, onTurn: item => { turn = item } })
+        : streamGeminiContent({ ...options, messages, ...(kind === 'api-key' ? { apiKeyHeader: true } : {}), onTurn: item => { turn = item } })
       async function* observed(): AsyncGenerator<CompatStreamEvent> {
         for await (const event of upstream) {
           if (event.type === 'stream-fault') wireSaid = event.fault.message ? `${event.fault.code}: ${event.fault.message}` : event.fault.code

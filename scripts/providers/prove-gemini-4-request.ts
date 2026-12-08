@@ -79,6 +79,7 @@ const plainAnswer = [{ candidates: [{ content: { role: 'model', parts: [{ text: 
 const realFetch = globalThis.fetch
 globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
   const url = String(input)
+  if (url.startsWith('http://127.0.0.1:')) return realFetch(input as RequestInfo, init)
   if (!/^https:\/\/(?:gemini|assist|manifest)\.fixture\.invalid\//.test(url)) throw new Error(`unpinned request ${url}`)
   if (url.endsWith('/token')) return Response.json({ access_token: 'ya29.plan-fixture', expires_in: 3600 })
   if (url.includes('/models?')) return listFails ? Response.json({ error: { code: 503, message: 'The service is currently unavailable.', status: 'UNAVAILABLE' } }, { status: 503 }) : Response.json({ models: liveList })
@@ -406,6 +407,8 @@ try {
   })
   check(`of ${gemini4.length} requests to a Gemini 4 model on the two roads, none carries a budget, MINIMAL, a sampling or penalty parameter, a candidate count, a level its model's page does not list, or a field no page of its road documents (no prefix-mismatch field)`, gemini4.length >= 60 && strays.length === 0 && !j(gemini4).includes('prefixMismatch'), j(strays.slice(0, 2)))
   check(`…and each of the ${sentLog.length} requests this proof sent ends on a user turn, never on a model turn`, sentLog.length >= 100 && sentLog.every(sent => (sent.request.contents as Content[]).at(-1)?.role === 'user'), `${sentLog.length}`)
+
+  await (await import('./gemini-4-request/key-interactions-rows.ts')).rows(check)
 } finally {
   globalThis.fetch = realFetch
 }

@@ -1,7 +1,8 @@
 import type { Message } from '../../../engine/message-shapes/message.js'
 import type { CompatChatRequest, CompatMessage } from '../openaicompat/compatChatClient.js'
-import { codeAssistSchema, GEMINI_SCHEMA_GRAMMAR, GEMINI_SKIP_SIGNATURE_VALIDATION, geminiContentParts } from './geminiCodec.js'
+import { codeAssistSchema, GEMINI_SCHEMA_GRAMMAR, GEMINI_SKIP_SIGNATURE_VALIDATION, geminiContentParts, toolResultMedia } from './geminiCodec.js'
 import { geminiAiPlanModel, GEMINI_AI_PLAN_OUTPUT_TOKENS } from './geminiAiPlanModels.js'
+import { geminiRequestPin } from '../../facts/pins/geminiPins.js'
 
 type GeminiInteractionsText = { type: 'text'; text: string }
 
@@ -12,7 +13,31 @@ export type GeminiInteractionsStep =
   | { type: 'model_output'; content: GeminiInteractionsText[] }
   | { type: 'thought'; signature?: string; summary?: GeminiInteractionsText[] }
   | { type: 'function_call'; id: string; name: string; arguments: unknown; signature?: string }
-  | { type: 'function_result'; call_id: string; name: string; result: string; is_error?: true }
+  | { type: 'function_result'; call_id: string; name: string; result: string | GeminiInteractionsContent[]; is_error?: true }
+
+export interface GeminiInteractionsRoad {
+  levels: readonly string[]
+  outputCeiling?: number
+  responseMedia?: readonly string[]
+}
+
+export function geminiKeyRoad(model: string): GeminiInteractionsRoad | undefined {
+  if (!['gemini-4-neon', 'gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-4-argon'].includes(model)) return undefined
+  const pin = geminiRequestPin(model)
+  return {
+    levels: pin?.thinkingLevels ?? [],
+    ...(pin?.segmentOutputTokens !== undefined ? { outputCeiling: pin.segmentOutputTokens } : {}),
+    ...(pin?.responseMedia !== undefined ? { responseMedia: pin.responseMedia } : {}),
+  }
+}
+
+export function geminiAiPlanRoad(model: string): GeminiInteractionsRoad {
+  return { levels: geminiAiPlanModel(model)?.levels ?? [], outputCeiling: GEMINI_AI_PLAN_OUTPUT_TOKENS }
+}
+
+function geminiInteractionsThinkingLevel(effort: unknown, road: GeminiInteractionsRoad): string | undefined {
+  return typeof effort === 'string' && road.levels.includes(effort) ? effort : undefined
+}
 
 type GeminiInteractionsToolChoice = 'any' | 'none' | { allowed_tools: { mode: 'any'; tools: string[] } }
 
@@ -68,6 +93,42 @@ function interactionContents(content: CompatMessage['content']): GeminiInteracti
   })
 }
 
+export function nestGeminiResultMedia(request: GeminiInteractionsRequest, messages: readonly Message[], accepted: readonly string[]): GeminiInteractionsRequest {
+  const media = toolResultMedia(messages)
+  if (media.size === 0) return request
+  const input: GeminiInteractionsStep[] = []
+  let awaiting: Array<{ step: Extract<GeminiInteractionsStep, { type: 'function_result' }>; payloads: string[] }> = []
+  const nests = (item: GeminiInteractionsContent): boolean => {
+    if (item.type === 'text' || item.data === undefined || item.mime_type === undefined || !accepted.includes(item.mime_type)) return false
+    for (const waiting of awaiting) {
+      const at = waiting.payloads.indexOf(item.data)
+      if (at === -1) continue
+      waiting.payloads.splice(at, 1)
+      const { result } = waiting.step
+      waiting.step.result = [...(typeof result === 'string' ? [{ type: 'text' as const, text: result }] : result), item]
+      return true
+    }
+    return false
+  }
+  for (const step of request.input) {
+    if (step.type === 'function_result') {
+      const own = { ...step }
+      const payloads = media.get(step.call_id)
+      if (payloads?.length) awaiting.push({ step: own, payloads: [...payloads] })
+      input.push(own)
+      continue
+    }
+    if (step.type !== 'user_input') {
+      awaiting = []
+      input.push(step)
+      continue
+    }
+    const content = awaiting.length ? step.content.filter(item => !nests(item)) : step.content
+    if (content.length) input.push({ ...step, content })
+  }
+  return { ...request, input }
+}
+
 function erroredResults(messages: readonly Message[]): Set<string> {
   const errored = new Set<string>()
   for (const message of messages) {
@@ -82,7 +143,7 @@ function toolChoiceOf(choice: CompatChatRequest['tool_choice']): GeminiInteracti
   return choice === 'none' ? 'none' : choice === 'required' ? 'any' : undefined
 }
 
-export function buildGeminiInteractionsRequest(request: CompatChatRequest, messages: readonly Message[]): GeminiInteractionsRequest {
+export function buildGeminiInteractionsRequest(request: CompatChatRequest, messages: readonly Message[], road: GeminiInteractionsRoad): GeminiInteractionsRequest {
   const input: GeminiInteractionsStep[] = []
   const systems: string[] = []
   const assistants = messages.filter(message => message.type === 'assistant')
@@ -127,8 +188,7 @@ export function buildGeminiInteractionsRequest(request: CompatChatRequest, messa
     if (last?.type === 'user_input') last.content.push(...content)
     else input.push({ type: 'user_input', content })
   }
-  const levels = geminiAiPlanModel(request.model)?.levels ?? []
-  const effort = request.extra?.reasoning_effort
+  const thinkingLevel = geminiInteractionsThinkingLevel(request.extra?.reasoning_effort, road)
   const asked = request.extra?.max_tokens
   const toolChoice = request.tools?.length ? toolChoiceOf(request.tool_choice) : undefined
   return {
@@ -148,8 +208,8 @@ export function buildGeminiInteractionsRequest(request: CompatChatRequest, messa
         }
       : {}),
     generation_config: {
-      ...(typeof asked === 'number' ? { max_output_tokens: Math.min(asked, GEMINI_AI_PLAN_OUTPUT_TOKENS) } : {}),
-      ...(typeof effort === 'string' && levels.includes(effort) ? { thinking_level: effort } : {}),
+      ...(typeof asked === 'number' ? { max_output_tokens: road.outputCeiling === undefined ? asked : Math.min(asked, road.outputCeiling) } : {}),
+      ...(thinkingLevel !== undefined ? { thinking_level: thinkingLevel } : {}),
       ...(request.extra?.thinking_summaries === 'auto' ? { thinking_summaries: 'auto' as const } : {}),
       ...(toolChoice !== undefined ? { tool_choice: toolChoice } : {}),
     },

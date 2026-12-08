@@ -24,7 +24,7 @@ import { fitWireImages } from '../../../engine/message-shapes/imageRequestFit.js
 import { GEMINI_IMAGE_LIMITS } from '../mediaLimits.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
-function dumpGeminiWire(url: string, model: string, body: string): void {
+export function dumpGeminiWire(url: string, model: string, body: string): void {
   const path = flagEnv('MERCURY_GEMINI_WIRE_DUMP')?.trim()
   if (!path) return
   try {

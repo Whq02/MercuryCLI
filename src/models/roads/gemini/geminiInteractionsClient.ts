@@ -3,7 +3,7 @@ import type { Message } from '../../../engine/message-shapes/message.js'
 import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
 import { outageCauseOfFetchFailure } from '../../../engine/requests/reconnectLadder.js'
 import {
-  createStreamActivityRelay, createStreamIdleWatchdog, firstByteTimeoutLine, StreamIdleTimeoutError, streamIdleFaultWords,
+  createStreamActivityRelay, createStreamIdleWatchdog, firstByteBudgetMs, firstByteTimeoutLine, streamIdleTimeoutMs, StreamIdleTimeoutError, streamIdleFaultWords,
   SILENT_AFTER_HEADERS_CODE, silentAfterHeadersFaultWords,
   type RequestWaitV1, type StreamIdleWatchdog,
 } from '../streamIdleBudget.js'
@@ -12,9 +12,12 @@ import {
   describeTransportFailure, mapCompatHttpFailure,
   type CompatCompletedToolCall, type CompatFault, type CompatStreamEvent, type CompatStreamOptions,
 } from '../openaicompat/compatChatClient.js'
-import { buildGeminiInteractionsRequest, type GeminiInteractionsRequest, type GeminiInteractionsStep, type GeminiInteractionsTurn } from './geminiInteractionsCodec.js'
+import { buildGeminiInteractionsRequest, nestGeminiResultMedia, type GeminiInteractionsRequest, type GeminiInteractionsRoad, type GeminiInteractionsStep, type GeminiInteractionsTurn } from './geminiInteractionsCodec.js'
 import { classifyGeminiAiPlanRefusal, GEMINI_AI_PLAN_LIMITED_WAIT_MS, googleErrorBody, googleErrorStatus, type GeminiAiPlanRefusal } from './geminiAiPlanRefusals.js'
 import { maskGeminiSecrets } from './geminiAccounts.js'
+import { getUserAgent } from '../requestHeaders.js'
+import { googleRedirectWords, isGoogleRedirect } from './geminiRedirect.js'
+import { dumpGeminiWire } from './geminiClient.js'
 import { fitWireImages } from '../../../engine/message-shapes/imageRequestFit.js'
 import { GEMINI_IMAGE_LIMITS } from '../mediaLimits.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
@@ -26,15 +29,19 @@ export function geminiInteractionsUrl(base: string): string {
   return `${base.replace(/\/+$/, '')}/interactions:createPerUserQuota`
 }
 
+export function geminiKeyInteractionsUrl(base: string): string {
+  return `${base.replace(/\/+$/, '')}/interactions`
+}
+
 export function geminiAiPlanUserAgent(version: string = MACRO.VERSION): string {
   return `mercury/${/^\d+\.\d+\.\d+/.exec(version)?.[0] ?? '0.0.0'}`
 }
 
 type GeminiInteractionsStreamOptions = CompatStreamOptions & {
   messages: readonly Message[]
+  road: GeminiInteractionsRoad
   onTurn(turn: GeminiInteractionsTurn): void
-  onRefusal(refusal: GeminiAiPlanRefusal): void
-}
+} & ({ apiKeyHeader: true } | { apiKeyHeader?: false; onRefusal(refusal: GeminiAiPlanRefusal): void })
 
 type OpenStep =
   | { kind: 'thought'; step: Extract<GeminiInteractionsStep, { type: 'thought' }> }
@@ -53,6 +60,7 @@ function refusalFault(options: GeminiInteractionsStreamOptions, safe: (value: st
   const body = googleErrorBody(text)
   const status = googleErrorStatus(body, httpStatus)
   const base = mapCompatHttpFailure(status, body ?? { message: text || `HTTP ${status}` }, headers)
+  if (options.apiKeyHeader) return { ...base, message: safe(base.message) }
   const refusal = classifyGeminiAiPlanRefusal({ status, text, model: options.request.model, ...(base.retryAfterMs !== undefined ? { retryAfterMs: base.retryAfterMs } : {}) })
   options.onRefusal({
     ...refusal,
@@ -81,7 +89,8 @@ function refusalFault(options: GeminiInteractionsStreamOptions, safe: (value: st
 }
 
 export async function* streamGeminiInteractions(options: GeminiInteractionsStreamOptions): AsyncGenerator<CompatStreamEvent> {
-  const idleMs = Math.max(options.idleTimeoutMs ?? 0, GEMINI_AI_PLAN_ANSWER_MS)
+  const idleMs = options.apiKeyHeader ? options.idleTimeoutMs ?? streamIdleTimeoutMs() : Math.max(options.idleTimeoutMs ?? 0, GEMINI_AI_PLAN_ANSWER_MS)
+  const budgetMs = options.apiKeyHeader ? firstByteBudgetMs({ cold: options.firstByte?.cold === true, promptTokens: options.firstByte?.promptTokens ?? 0, idleMs }) : GEMINI_AI_PLAN_ANSWER_MS
   const controller = new AbortController()
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
   const abort = () => { controller.abort(); void reader?.cancel().catch(passedOver) }
@@ -107,7 +116,7 @@ export async function* streamGeminiInteractions(options: GeminiInteractionsStrea
   }
   const wait: Extract<RequestWaitV1, { kind: 'first-byte' }> = {
     kind: 'first-byte', cold: options.firstByte?.cold === true, promptTokens: options.firstByte?.promptTokens ?? 0,
-    model: options.firstByte?.model ?? options.request.model, budgetMs: GEMINI_AI_PLAN_ANSWER_MS, sinceMs: Date.now(), attempt: options.firstByte?.attempt ?? 1,
+    model: options.firstByte?.model ?? options.request.model, budgetMs, sinceMs: Date.now(), attempt: options.firstByte?.attempt ?? 1,
   }
   const safe = (value: string): string => {
     const masked = maskGeminiSecrets(value)
@@ -256,26 +265,35 @@ export async function* streamGeminiInteractions(options: GeminiInteractionsStrea
     }
     let request: GeminiInteractionsRequest
     try {
-      request = buildGeminiInteractionsRequest(options.request, options.messages)
+      request = buildGeminiInteractionsRequest(options.request, options.messages, options.road)
     } catch (error) {
       yield { type: 'stream-fault', fault: { kind: 'api-error', code: 'gemini-request-codec', message: safe(error instanceof Error ? error.message : String(error)), retryable: false } }
       return
     }
-    const body = JSON.stringify(fitWireImages(request, GEMINI_IMAGE_LIMITS).request)
+    const fitted = fitWireImages(request, GEMINI_IMAGE_LIMITS).request
+    const body = JSON.stringify(options.road.responseMedia === undefined ? fitted : nestGeminiResultMedia(fitted, options.messages, options.road.responseMedia))
+    if (options.apiKeyHeader) dumpGeminiWire(options.url, options.request.model, body)
     options.firstByte?.onWait?.(wait)
-    firstTimer = startTimeout(() => { firstByteFired = true; controller.abort() }, GEMINI_AI_PLAN_ANSWER_MS)
+    firstTimer = startTimeout(() => { firstByteFired = true; controller.abort() }, budgetMs)
     firstTimer.unref?.()
     const response = await (options.fetchImpl ?? getApiFetch())(options.url, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', accept: 'text/event-stream', authorization: `Bearer ${options.apiKey ?? ''}`, 'user-agent': geminiAiPlanUserAgent() },
-      body, signal: controller.signal, redirect: 'error',
+      headers: options.apiKeyHeader
+        ? { 'content-type': 'application/json', accept: 'text/event-stream', 'x-goog-api-key': options.apiKey ?? '', 'user-agent': getUserAgent() }
+        : { 'content-type': 'application/json', accept: 'text/event-stream', authorization: `Bearer ${options.apiKey ?? ''}`, 'user-agent': geminiAiPlanUserAgent() },
+      body, signal: controller.signal, redirect: options.apiKeyHeader ? 'manual' : 'error',
       ...(options.fetchImpl ? {} : getProxyFetchOptions()),
     })
     headersReceived = true
     stopTimeout(firstTimer)
     options.firstByte?.onWait?.(response.ok ? { ...wait, phase: 'tokens' } : null)
     options.onResponseHeaders?.(response.headers, response.status)
-    watchdog = createStreamIdleWatchdog({ timeoutMs: idleMs, silentAfterHeadersMs: null })
+    if (isGoogleRedirect(response.status)) {
+      await response.body?.cancel().catch(passedOver)
+      yield { type: 'stream-fault', fault: { kind: 'http-error', status: response.status, code: `http-${response.status}`, retryable: false, classification: 'invalid_request', message: googleRedirectWords(response.status, 'MERCURY_GEMINI_API_BASE') } }
+      return
+    }
+    watchdog = createStreamIdleWatchdog({ timeoutMs: idleMs, silentAfterHeadersMs: response.ok && options.apiKeyHeader ? options.silentAfterHeadersMs ?? null : null })
     if (!response.ok) {
       const text = await watchdog.guard(response.text())
       yield { type: 'stream-fault', fault: refusalFault(options, safe, response.status, text, response.headers) }

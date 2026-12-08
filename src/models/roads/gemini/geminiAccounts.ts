@@ -52,6 +52,7 @@ import {
   verifyGeminiAiPlanIdToken,
 } from './geminiAiPlan.js'
 import { geminiAiPlanDpopKeyOf, makeGeminiAiPlanDpopKey, type GeminiAiPlanDpopKey } from './geminiAiPlanDpop.js'
+import { geminiKeyRoad, type GeminiInteractionsRoad } from './geminiInteractionsCodec.js'
 import { usagePollTtlMs } from '../usageFreshness.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
@@ -75,6 +76,11 @@ const LOGIN_EXCHANGE_TIMEOUT_MS = 15_000
 
 export function geminiApiBase(env: NodeJS.ProcessEnv = hostEnv()): string {
   return flagEnv('MERCURY_GEMINI_API_BASE', env)?.trim() || GEMINI_API_BASE
+}
+
+export function geminiKeyInteractionsRoad(model: string, env: NodeJS.ProcessEnv = hostEnv()): GeminiInteractionsRoad | undefined {
+  const road = geminiKeyRoad(model)
+  return road !== undefined && activeGeminiSource(env)?.kind === 'api-key' && geminiAiPlanAddress('api', geminiApiBase(env)) !== undefined ? road : undefined
 }
 function googleOauthAuthBase(env: NodeJS.ProcessEnv = hostEnv()): string {
   return flagEnv('MERCURY_GEMINI_OAUTH_AUTH_BASE', env)?.trim() || GOOGLE_OAUTH_AUTH_BASE
