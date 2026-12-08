@@ -47,7 +47,7 @@ export function planCursor(input: CursorPlanInput): CursorPlan {
 
   if (altScreen && hasDiff) {
     prelude.push(CURSOR_HOME_PATCH)
-    postlude.push(parkPatch)
+    if (target === null) postlude.push(parkPatch)
   } else if (!altScreen && hasDiff && parked !== null) {
     const restore = relativePatch(parked, prevCursor)
     if (restore !== null) prelude.push(restore)

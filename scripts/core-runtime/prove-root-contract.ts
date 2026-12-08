@@ -959,8 +959,8 @@ process.exit(0)
   check('cursor-plan: alt diff opens home, parks last',
     bytes(alt1.prelude) === `${ESC}[H` && bytes(alt1.postlude) === `${ESC}[10;1H`)
   const alt3 = planCursor({ ...base, altScreen: true, target: { x: 50, y: 20 } })
-  check('cursor-plan: alt declared CUP lands after the park, clamped',
-    bytes(alt3.postlude) === `${ESC}[10;1H|${ESC}[10;40H` && alt3.nextParked?.x === 50)
+  check('cursor-plan: alt declared CUP replaces the park, clamped',
+    bytes(alt3.postlude) === `${ESC}[10;40H` && alt3.nextParked?.x === 50, bytes(alt3.postlude))
   const alt4 = planCursor({ ...base, altScreen: true, hasDiff: false, target: { x: 2, y: 3 } })
   check('cursor-plan: alt empty diff emits no sandwich, only the declared CUP',
     alt4.prelude.length === 0 && bytes(alt4.postlude) === `${ESC}[4;3H`)

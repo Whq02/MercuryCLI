@@ -2817,7 +2817,7 @@ out \e[2;6H
 > a second field that declares nothing mounts
   timers: 16
 > 16 ms pass
-out \e[H\e[3;1Hfield\e[7Gtwo\e[6;1H\e[2;6H
+out \e[H\e[3;1Hfield\e[7Gtwo\e[2;6H
   frame 4: reads=13 renderer=1 diff=3 optimize=1 write=2 layout=1 commit=1 patches=4 nodes=28/2/16/8
   timers: none
   screen:
@@ -2830,7 +2830,7 @@ out \e[H\e[3;1Hfield\e[7Gtwo\e[6;1H\e[2;6H
 > the text changes while the cursor stays
   timers: 16
 > 16 ms pass
-out \e[H\e[1GABOVE\e[3;1H     \e[7G   \e[6;1H\e[2;6H
+out \e[H\e[1GABOVE\e[3;1H     \e[7G   \e[2;6H
   frame 5: reads=13 renderer=1 diff=3 optimize=1 write=2 layout=1 commit=1 patches=6 nodes=14/1/8/6
   timers: none
   screen:
@@ -2843,7 +2843,7 @@ out \e[H\e[1GABOVE\e[3;1H     \e[7G   \e[6;1H\e[2;6H
 > the field declares the cursor far beyond the right edge
   timers: 16
 > 16 ms pass
-out \e[H\e[1Gabove\e[6;1H\e[2;24H
+out \e[H\e[1Gabove\e[2;24H
   frame 6: reads=13 renderer=1 diff=3 optimize=1 write=2 layout=1 commit=1 patches=2 nodes=12/1/7/6
   timers: none
   screen:
