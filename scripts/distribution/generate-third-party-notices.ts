@@ -238,10 +238,11 @@ lines.push(
     `- **voice capture** (\`${native}/mercury_native_voice.<platform>.node\`) — statically links cpal (Apache-2.0 / MIT, https://github.com/RustAudio/cpal).`,
   )
   lines.push(
-    `- **on-device transcriber** (\`${native}/mercury_native_whisper.<platform>.node\`) — statically links whisper.cpp and ggml (The ggml authors, MIT, https://github.com/ggml-org/whisper.cpp) through whisper-rs (Unlicense, https://codeberg.org/tazz4843/whisper-rs); whisper.cpp's LICENSE (it covers ggml) ships under \`${native}/licenses/whisper.cpp-<version>/\`.`,
+    `- **on-device transcriber** (\`${native}/mercury_native_whisper.<platform>.node\`) — statically links whisper.cpp 1.9.6 and ggml (The ggml authors, MIT, https://github.com/ggml-org/whisper.cpp), including the Whisper and Parakeet decoders. The embedded Silero VAD 6.2.0 weights (Silero Team, MIT, https://github.com/snakers4/silero-vad) ship with their licence in the native pack. The engine licence and Mercury's source patch ship under \`${native}/licenses/whisper.cpp-<version>/\`.`,
   )
   lines.push(
     `- **Whisper speech models** (downloaded on first use into the config home, never in the archive) — OpenAI Whisper weights (Copyright (c) 2022 OpenAI, MIT, https://github.com/openai/whisper), converted to the ggml format by the whisper.cpp authors (https://huggingface.co/ggerganov/whisper.cpp, MIT). Receipt: vendor/whisper-models.lock.json (url · bytes · sha256 per model); the download verifies the digest before the file takes its name.`,
+    `- **Parakeet speech models** — NVIDIA Parakeet TDT 0.6B v3 (https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) is licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/); ggml-org converted and quantized the weights (https://huggingface.co/ggml-org/parakeet-GGUF). SHA-256 and file size are pinned in vendor/whisper-models.lock.json.`,
   )
   lines.push(
     `- **desktop driver** (\`${native}/mercury_native_desktop.<platform>.node\`) — drives the platform's own screen and input layers and statically links png (MIT OR Apache-2.0, https://github.com/image-rs/image-png), the objc2 family on macOS (MIT, https://github.com/madsmtm/objc2), the windows crate on Windows (MIT OR Apache-2.0, https://github.com/microsoft/windows-rs) and x11rb on Linux (MIT OR Apache-2.0, https://github.com/psychon/x11rb).`,
