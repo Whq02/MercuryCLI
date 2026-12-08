@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { modalComputeRate, runnerComputeSeconds } from '../../src/models/hosting/costs.js'
-import modalSandboxAction from '../../src/models/hosting/compute/modalSandbox.py' with { type: 'text' }
+import { fileURLToPath } from 'node:url'
 
 assert.throws(() => runnerComputeSeconds(0, modalComputeRate, 1000), /cannot buy/)
 assert.throws(() => runnerComputeSeconds(NaN, 0, 1000), /finite/)
@@ -82,7 +82,8 @@ class Sandbox:
  def terminate(self,wait=False): assert wait; open('terminated','w').write('1'); return 0
  def poll(self): return 0 if os.path.exists('terminated') else None
 `)
-  const run = (...args: string[]) => execFileSync('python3', ['-c', modalSandboxAction, ...args], { cwd: dir, encoding: 'utf8', env: { PATH: process.env.PATH, MODAL_TOKEN_SECRET: 'fixture-local-only' } })
+  const script = fileURLToPath(new URL('../../src/models/hosting/compute/modalSandbox.py', import.meta.url))
+  const run = (...args: string[]) => execFileSync('python3', [script, ...args], { cwd: dir, encoding: 'utf8', env: { PATH: process.env.PATH, PYTHONPATH: dir, MODAL_TOKEN_SECRET: 'fixture-local-only' } })
   const result = JSON.parse(run('open', 'run-fixture', 'im-fixture', 'ssh-ed25519 AAAAtest', String(seconds), '2', 'warm-cache'))
   assert.equal(result.id, 'sb-fixture'); const [argv, request] = JSON.parse(readFileSync(join(dir, 'request'), 'utf8'))
   assert.equal(request.timeout, seconds); assert.equal(request.idle_timeout, 2); assert.deepEqual(request.cpu, [2, 2]); assert.deepEqual(request.memory, [4096, 4096]); assert.equal(request.include_oidc_identity_token, false); assert.deepEqual(request.volumes, { '/mercury-cache': 'warm-cache' }); assert.ok(!JSON.stringify([argv, request]).includes('fixture-local-only'))
