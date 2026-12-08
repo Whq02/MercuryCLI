@@ -314,7 +314,7 @@ try {
     const bounds = bandRows(idle)
     const at = slotLeft(idle)
     check(`${cols}×${rows}: the idle sprite sits at the slot's left and fills the three band rows`, bounds.bottom - bounds.top === 3 && idle.slice(bounds.top, bounds.bottom).every(row => row.slice(at, at + 9).every(cell => cell.c === '▀' || cell.c === '▄')), `expected ${at},${bounds.top}`)
-    const busy = await capture(`busy-${cols}x${rows}`, homeFor(`busy-${cols}`), cols, rows, [onReady('hello fixture\r', 'idle')], 'gives up after', [], true)
+    const busy = await capture(`busy-${cols}x${rows}`, homeFor(`busy-${cols}`), cols, rows, [onReady('hello fixture\r', 'idle')], 'ingesting', [], true)
     const b = berthOf(busy.grid)
     check(`${cols}×${rows}: work paints beside the sprite`, b.workLeft > left && b.cells === 27, `work ${b.workLeft}, art cells ${b.cells}`)
     check(`${cols}×${rows}: the work column keeps its left`, b.workLeft === left + 16, `work ${b.workLeft}, expected ${left + 16}`)
@@ -324,7 +324,7 @@ try {
   for (const [cols, rows] of [[120, 40], [100, 30]] as const) {
     const legs: Array<[string, string, number, number]> = [['one', verbFor(cols), 1, ONE_LINE_COLS], ['stack', verbFor(cols), 2, cols], ['tall', TALL_VERB, cols === 120 ? 3 : 4, cols]]
     for (const [leg, verb, expectedWorkRows, legCols] of legs) {
-      const shot = await capture(`level-${leg}-${cols}x${rows}`, homeFor(`level-${leg}-${cols}`, verb), legCols, rows, [onReady('hello fixture\r', 'idle')], 'gives up after', [], true)
+      const shot = await capture(`level-${leg}-${cols}x${rows}`, homeFor(`level-${leg}-${cols}`, verb), legCols, rows, [onReady('hello fixture\r', 'idle')], 'ingesting', [], true)
       const b = berthOf(shot.grid)
       const expectedBand = Math.max(3, expectedWorkRows)
       check(`${legCols}×${rows} ${leg}: the unboxed work is ${expectedWorkRows} row(s) tall inside a ${expectedBand}-row band with the complete sprite beside it`, workRows(b) === expectedWorkRows && b.cells === 27 && bandInnerRows(b) === expectedBand, `work ${b.workTop}..${b.workBottom} (${workRows(b)} rows), band ${b.top}..${b.bottom} (${bandInnerRows(b)} inner rows), art cells ${b.cells}`)
@@ -332,8 +332,8 @@ try {
     }
     const grow = await capture(`grow-${cols}x${rows}`, homeFor(`grow-${cols}`, TALL_VERB), 120, rows, [
       onReady('hello fixture\r', 'idle'),
-      { requireAwait: true, awaitText: 'gives up after', awaitSettleTicks: 5, data: '', mark: 'three-row' },
-    ], 'gives up after', [{ afterMark: 'three-row', afterMs: 400, cols: 100, rows }], true)
+      { requireAwait: true, awaitText: 'ingesting', awaitSettleTicks: 5, data: '', mark: 'three-row' },
+    ], 'ingesting', [{ afterMark: 'three-row', afterMs: 400, cols: 100, rows }], true)
     const before = berthOf(grow.marks[`stage0:120x${rows}`]!)
     const after = berthOf(grow.grid)
     console.log(`  ${cols}×${rows} grow: the band is ${bandInnerRows(before)} rows at 120 columns and ${bandInnerRows(after)} rows at 100 (sprite top ${before.y} → ${after.y})`)

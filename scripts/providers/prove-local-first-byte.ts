@@ -254,7 +254,7 @@ section('L7 · a 27B record, a 65k-token cold prompt, the first byte at 400 s of
   check('one reply landed', run.text === 'Ping!' && run.events.some(e => e.type === 'finish'), JSON.stringify({ text: run.text, types: run.events.map(e => e.type) }) + ' — ' + HINT_LAW)
   const first = run.waits[0] as Record<string, unknown> | null
   check("the row's first line carried a promise sized from the 27B's default pace (65k ÷ 100 tokens/s × 1.25 ≈ 13m 33s), not a deadline", first !== null && first.promise === true && typeof first.budgetMs === 'number' && Math.abs((first.budgetMs as number) - 812_500) <= 1_000, JSON.stringify(first) + ' — ' + HINT_PACE)
-  check('the first line reads as a promise', spoken[0]?.startsWith('ingesting a 65k-token prompt on qwen3.5:27b — first byte expected in about 13m 3') === true, String(spoken[0]) + ' — ' + HINT_WORDS)
+  check('the first line names the prompt and the model and states no estimate', spoken[0] === 'ingesting a 65k-token prompt on qwen3.5:27b', String(spoken[0]) + ' — ' + HINT_WORDS)
   check('the promise was never up before the byte landed here (400 s < 13m 33s), so the row carried the promise and then the clear', spoken.length >= 2 && spoken.at(-1) === '<cleared>' && run.fixture.probes() === 0, JSON.stringify({ spoken, probes: run.fixture.probes() }) + ' — ' + HINT_WORDS)
 }
 
@@ -269,8 +269,10 @@ section('L7b · the same record with the pace remembered as 200 tokens/s: the pr
   const run = await play({ record: RECORD_27B, fx, runMs: 500_000 + 5_000 })
   const spoken = lines(run)
   check('no fault, one POST, one reply', faults(run).length === 0 && run.fixture.posts() === 1 && run.text === 'Ping!', JSON.stringify({ faults: faults(run), posts: run.fixture.posts(), text: run.text }) + ' — ' + HINT_LAW)
-  check('the promise read about 6m 46s (65k ÷ 200 × 1.25)', spoken[0] === 'ingesting a 65k-token prompt on qwen3.5:27b — first byte expected in about 6m 46s', String(spoken[0]) + ' — ' + HINT_PACE)
-  check('the promise ran out, the server answered its liveness probe once, and the row extended with the answer named', run.fixture.probes() === 1 && spoken[1]?.startsWith('still ingesting a 65k-token prompt on qwen3.5:27b — about 3m 23s more (its server answered at 6m 46s)') === true, JSON.stringify({ probes: run.fixture.probes(), spoken }) + ' — ' + HINT_WORDS)
+  const promised = run.waits[0] as Record<string, unknown> | null
+  check('the promise was about 6m 46s (65k ÷ 200 × 1.25), and the row states no estimate', Math.round(Number(promised?.budgetMs) / 1000) === 406 && spoken[0] === 'ingesting a 65k-token prompt on qwen3.5:27b', JSON.stringify(promised) + ' · ' + String(spoken[0]) + ' — ' + HINT_PACE)
+  const extended = run.waits[1] as Record<string, unknown> | null
+  check('the promise ran out, the server answered its liveness probe once, and the row extended by about 3m 23s with the answer named', run.fixture.probes() === 1 && Math.round((Number(extended?.budgetMs) - Number(extended?.checkedMs)) / 1000) === 203 && spoken[1] === 'still ingesting a 65k-token prompt on qwen3.5:27b (its server answered at 6m 46s)', JSON.stringify({ probes: run.fixture.probes(), extended, spoken }) + ' — ' + HINT_WORDS)
   check('the probe went to the cheap liveness door, never a generation', run.fixture.probeHits().every(u => u.endsWith('/api/version') || u.endsWith('/api/ps')), run.fixture.probeHits().join(' ') + ' — ' + HINT_PROBE)
   check('the line cleared at the first byte', spoken.at(-1) === '<cleared>', JSON.stringify(spoken) + ' — ' + HINT_LAW)
   if (liveness !== null) {
@@ -308,7 +310,8 @@ section('L6 · the 9B case: the first byte at 114 s lands unchanged')
   const fx = fixture({ firstByteAtMs: 114_000, body: [{ atMs: 10, chunks: REPLY_CHUNKS('pong') }], close: true, alive: () => true })
   const run = await play({ record: RECORD_9B, fx, runMs: 120_000 })
   check('no fault, one POST, the reply', faults(run).length === 0 && run.fixture.posts() === 1 && run.text === 'pong', JSON.stringify({ faults: faults(run), text: run.text }) + ' — ' + HINT_LAW)
-  check('the 9B promise reads from the small-class default (65k ÷ 300 × 1.25 ≈ 4m 31s)', lines(run)[0] === 'ingesting a 65k-token prompt on qwen3.5:9b-q4_K_M — first byte expected in about 4m 31s', String(lines(run)[0]) + ' — ' + HINT_PACE)
+  const promised = run.waits[0] as Record<string, unknown> | null
+  check('the 9B promise reads from the small-class default (65k ÷ 300 × 1.25 ≈ 4m 31s), and the row states no estimate', Math.round(Number(promised?.budgetMs) / 1000) === 271 && lines(run)[0] === 'ingesting a 65k-token prompt on qwen3.5:9b-q4_K_M', JSON.stringify(promised) + ' · ' + String(lines(run)[0]) + ' — ' + HINT_PACE)
 }
 
 section('L8 · a stream silent for 20 minutes after the first byte whose probe answers: no cut, the warning on the row, the reply lands when the bytes resume')

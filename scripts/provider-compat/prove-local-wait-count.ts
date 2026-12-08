@@ -216,8 +216,7 @@ const countOf = (row: string): number | null => {
 const show = (rows: Map<number, string>): string => [...rows].map(([at, row]) => `+${at}s ${JSON.stringify(row)}`).join(' · ')
 
 section('1 · a local server that sends its headers at once and a comment line every thirty seconds while it reads the prompt (llama.cpp since its SSE ping; the first token after 3m 35s)')
-const PROMISE = 'waiting for the first byte from qwen3.5-4b — expected in about 1m'
-const PASSED = 'waiting for the first byte from qwen3.5-4b'
+const WAITING = 'waiting for the first byte from qwen3.5-4b'
 const local = await play({ road: 'local', model: 'local/qwen3.5-4b', shown: 'qwen3.5-4b', keepAlives: [30, 60, 90, 120, 150, 180, 210], firstTokenAt: 215, samples: [7, 14, 28, 36, 43, 58, 61, 65, 94, 124, 153, 183, 190, 212] })
 {
   const first = local.waits[0]
@@ -234,21 +233,21 @@ section('2 · the status row of a window over that wait: one count, from the req
   const rows = local.rows
   const counts = [...rows].map(([at, row]) => [at, countOf(row)] as const)
   check('the count never starts again: at every reading it is the wait\'s own age', counts.every(([at, count]) => (at < 10 ? count === null : count === (at < 60 ? at : Math.floor(at / 60) * 60))), JSON.stringify(counts))
-  check('it passes thirty seconds (36s so far, where it read no count)', rows.get(36) === `${PROMISE} · 36s so far`, String(rows.get(36)))
-  check('it passes a minute (1m so far)', rows.get(65) === `${PASSED} · 1m so far` && rows.get(94) === `${PASSED} · 1m so far`, `${rows.get(65)} · ${rows.get(94)}`)
-  check('it passes three minutes (3m so far)', rows.get(183) === `${PASSED} · 3m so far` && rows.get(212) === `${PASSED} · 3m so far`, `${rows.get(183)} · ${rows.get(212)}`)
-  check('the estimate is gone once it has passed: no reading after the first minute states one', [...rows].every(([at, row]) => (at > 60 ? !row.includes('expected in about') && row.startsWith(`${PASSED} · `) : true)), show(rows))
-  check('before the first keep-alive every reading is as it was: the promise, the count beside it from ten seconds on', rows.get(7) === PROMISE && rows.get(14) === `${PROMISE} · 14s so far` && rows.get(28) === `${PROMISE} · 28s so far`, show(rows))
-  check('after a keep-alive and inside the estimate the words are still the promise\'s, the count the wait\'s age (43s so far, 58s so far)', rows.get(43) === `${PROMISE} · 43s so far` && rows.get(58) === `${PROMISE} · 58s so far`, show(rows))
+  check('it passes thirty seconds (36s so far, where it read no count)', rows.get(36) === `${WAITING} · 36s so far`, String(rows.get(36)))
+  check('it passes a minute (1m so far)', rows.get(65) === `${WAITING} · 1m so far` && rows.get(94) === `${WAITING} · 1m so far`, `${rows.get(65)} · ${rows.get(94)}`)
+  check('it passes three minutes (3m so far)', rows.get(183) === `${WAITING} · 3m so far` && rows.get(212) === `${WAITING} · 3m so far`, `${rows.get(183)} · ${rows.get(212)}`)
+  check('no reading states an estimate or a limit (no "expected in about", no "gives up after"): only the wait\'s words and its count', [...rows].every(([, row]) => (row === WAITING || row.startsWith(`${WAITING} · `)) && !/expected|gives up after/.test(row)), show(rows))
+  check('before the first keep-alive every reading is the wait\'s words, the count beside them from ten seconds on', rows.get(7) === WAITING && rows.get(14) === `${WAITING} · 14s so far` && rows.get(28) === `${WAITING} · 28s so far`, show(rows))
+  check('after a keep-alive the words stay the wait\'s, the count the wait\'s age (43s so far, 58s so far)', rows.get(43) === `${WAITING} · 43s so far` && rows.get(58) === `${WAITING} · 58s so far`, show(rows))
   check('once the first token arrives the row says nothing', local.after === '', local.after)
 }
 
 section('3 · a self-hosted endpoint on the compatible road (dialect llamacpp), held ninety seconds with a keep-alive every thirty')
-const WITHIN = 'waiting for the first byte from fixture-model — gives up after 1m 30s'
+const WITHIN = 'waiting for the first byte from fixture-model'
 const selfHosted = await play({ road: 'self-hosted compat', model: 'compat/lab/fixture-model', shown: 'fixture-model', keepAlives: [30, 60], firstTokenAt: 90, samples: [7, 14, 28, 36, 45, 58, 65, 89] })
 {
   const rows = selfHosted.rows
-  check('the road\'s own form stands, estimate included, for the whole wait', [...rows.values()].every(row => row === WITHIN || row.startsWith(`${WITHIN} · `)), show(rows))
+  check('the road\'s own form stands for the whole wait, no limit named under five minutes', [...rows.values()].every(row => row === WITHIN || row.startsWith(`${WITHIN} · `)), show(rows))
   check('its count is the wait\'s own age: it passes thirty (36s so far) and sixty (1m so far)', rows.get(36) === `${WITHIN} · 36s so far` && rows.get(45) === `${WITHIN} · 45s so far` && rows.get(65) === `${WITHIN} · 1m so far` && rows.get(89) === `${WITHIN} · 1m so far`, show(rows))
   check('before the first keep-alive it reads as it did', rows.get(7) === WITHIN && rows.get(14) === `${WITHIN} · 14s so far` && rows.get(28) === `${WITHIN} · 28s so far`, show(rows))
 }
@@ -277,8 +276,12 @@ section('5 · the row\'s words, reading by reading')
   check('past its estimate, a cold prompt: what it ingests, then the count', statusLine(live, seat({ ...promise, cold: true }, 5_000, 125_000)) === 'ingesting a 4k-token prompt on qwen3.5-4b · 2m so far' && statusLine(live, seat({ ...promise, cold: true }, 5_000, 125_000), null, true) === 'ingesting prompt · 2m so far', statusLine(live, seat({ ...promise, cold: true }, 5_000, 125_000)))
   check('a second attempt keeps its mark', statusLine(live, seat({ ...promise, attempt: 2 }, 5_000, 125_000)) === 'waiting for the first byte from qwen3.5-4b (attempt 2) · 2m so far', statusLine(live, seat({ ...promise, attempt: 2 }, 5_000, 125_000)))
   const extended: Wait = { ...promise, cold: true, budgetMs: 120_000, checkedMs: 60_000 }
-  check('the extended promise of a server that holds its headers stands as it was, its own clock and no count', statusLine(live, seat(extended, 5_000, 65_000)) === 'still ingesting a 4k-token prompt on qwen3.5-4b — about 1m more (its server answered at 1m)', statusLine(live, seat(extended, 5_000, 65_000)))
-  check('a wait that names no age of its own reads by the session\'s last event, as every hosted wait does', statusLine(live, seat({ ...promise, promise: undefined } as Wait, 14_000)) === 'waiting for the first byte from qwen3.5-4b — gives up after 1m · 14s so far', statusLine(live, seat({ ...promise, promise: undefined } as Wait, 14_000)))
+  check('the extended promise of a server that holds its headers names the server\'s answer, no estimate and no count', statusLine(live, seat(extended, 5_000, 65_000)) === 'still ingesting a 4k-token prompt on qwen3.5-4b (its server answered at 1m)', statusLine(live, seat(extended, 5_000, 65_000)))
+  check('a wait that names no age of its own reads by the session\'s last event, as every hosted wait does', statusLine(live, seat({ ...promise, promise: undefined } as Wait, 14_000)) === 'waiting for the first byte from qwen3.5-4b · 14s so far', statusLine(live, seat({ ...promise, promise: undefined } as Wait, 14_000)))
+  const deadline = { ...promise, promise: undefined, budgetMs: 900_000 } as Wait
+  const quietFor = (quietMs: number): string[] => [statusLine(live, seat(deadline, 5_000, quietMs)), statusLine(live, seat(deadline, 5_000, quietMs), null, true), statusLine(live, seat(deadline, quietMs)), statusLine(live, seat(deadline, quietMs), null, true)]
+  check('a deadline quiet for under five minutes names no limit: its own age and the session\'s last event alike (299,999 ms), full and compact', JSON.stringify(quietFor(299_999)) === JSON.stringify(['waiting for the first byte from qwen3.5-4b · 4m so far', 'waiting · 4m so far', 'waiting for the first byte from qwen3.5-4b · 4m so far', 'waiting · 4m so far']), JSON.stringify(quietFor(299_999)))
+  check('from five minutes of no activity the deadline names its limit: gives up after 15m, full and compact', JSON.stringify(quietFor(300_000)) === JSON.stringify(['waiting for the first byte from qwen3.5-4b — gives up after 15m · 5m so far', 'waiting — gives up after 15m · 5m so far', 'waiting for the first byte from qwen3.5-4b — gives up after 15m · 5m so far', 'waiting — gives up after 15m · 5m so far']), JSON.stringify(quietFor(300_000)))
 }
 
 section('6 · a row too narrow for the words: the count is what stays')
@@ -293,11 +296,11 @@ section('6 · a row too narrow for the words: the count is what stays')
   check('wide enough, the words stand whole', fit(past, 62) === past && fit(cold, 62) === cold)
   const loading = statusLine(live, seat({ ...lightning, phase: 'loading', sizeGb: 19 } as Wait, 5_000, 14_000))
   const promised = statusLine(live, seat(lightning, 5_000, 14_000))
-  check('a promised wait drops whole parts too, and a loading line is left to the row\'s own end', loading === 'loading nemotron-lightning (19 GB) · 14s so far' && fit(promised, 44) === 'waiting — expected in about 1m · 14s so far' && fit(loading, 30) === loading, `${fit(promised, 44)} · ${fit(loading, 30)}`)
+  check('a promised wait drops whole parts too, and a loading line is left to the row\'s own end', loading === 'loading nemotron-lightning (19 GB) · 14s so far' && fit(promised, 44) === 'waiting for the first byte · 14s so far' && fit(loading, 30) === loading, `${fit(promised, 44)} · ${fit(loading, 30)}`)
   const plan = (rest: string, columns: number): string => statusRowPlan({ columns, head: 'local/qwen3.5-4b · high', rest, samples: [], folder: 'proj', branch: null, backHint: 'esc interrupts · shift+← back' }).rest
-  const PROMISED = 'waiting for the first byte from qwen3.5-4b — expected in about 1m · 28s so far'
+  const PROMISED = 'waiting for the first byte from qwen3.5-4b · 28s so far'
   const WAITED = 'waiting for the first byte from qwen3.5-4b · 3m so far'
-  check('the whole row at a hundred and twenty columns: the promise drops whole parts with no word cut, the wait past its estimate whole', plan(PROMISED, 120) === 'waiting — expected in about 1m · 28s so far' && plan(WAITED, 120) === WAITED, `${plan(PROMISED, 120)} · ${plan(WAITED, 120)}`)
+  check('the whole row at a hundred and twenty columns: the promised wait and the wait past its estimate stand whole', plan(PROMISED, 120) === PROMISED && plan(WAITED, 120) === WAITED, `${plan(PROMISED, 120)} · ${plan(WAITED, 120)}`)
   check('the same row at a hundred columns: the wait past its estimate drops whole parts and keeps its count', plan(WAITED, 100) === 'waiting · 3m so far', plan(WAITED, 100))
 }
 

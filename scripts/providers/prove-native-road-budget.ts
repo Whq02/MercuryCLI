@@ -249,8 +249,9 @@ section('N1 · a 9B record, a 65k-token cold prompt, the headers held for 11 min
   check('exactly one POST, never torn down, never reissued', run.fixture.posts() === 1 && !run.fixture.aborted(), `posts=${run.fixture.posts()} aborted=${run.fixture.aborted()}`)
   check('the reply landed: the thinking, then the text, then the finish', run.text === 'Ping!' && run.events.some(e => e.type === 'reasoning-delta') && run.events.some(e => e.type === 'finish'), JSON.stringify({ text: run.text, types: run.events.map(e => e.type) }))
   check("the row's first line is a PROMISE sized from the 9B class pace (65k ÷ 300 tokens/s × 1.25 ≈ 4m 31s), not a fixed deadline", first !== null && first.promise === true && typeof first.budgetMs === 'number' && Math.abs((first.budgetMs as number) - 270_833) <= 1_000, JSON.stringify(first))
-  check('the first line reads as a promise', spoken[0] === `ingesting a 65k-token prompt on ${MODEL} — first byte expected in about 4m 31s`, spoken[0])
-  check('the promise ran out at 4m 31s, the server answered its liveness probe, and the row EXTENDED with the answer named', run.fixture.probes() >= 1 && spoken[1]?.startsWith(`still ingesting a 65k-token prompt on ${MODEL} — about 2m 15s more (its server answered at 4m 31s)`) === true, JSON.stringify({ probes: run.fixture.probes(), spoken }))
+  check('the first line names the prompt and the model and states no estimate', spoken[0] === `ingesting a 65k-token prompt on ${MODEL}`, spoken[0])
+  const extended = run.waits[1] as Record<string, unknown> | null
+  check('the promise ran out at 4m 31s, the server answered its liveness probe, and the row EXTENDED by about 2m 15s with the answer named', run.fixture.probes() >= 1 && Math.round((Number(extended?.budgetMs) - Number(extended?.checkedMs)) / 1000) === 135 && spoken[1] === `still ingesting a 65k-token prompt on ${MODEL} (its server answered at 4m 31s)`, JSON.stringify({ probes: run.fixture.probes(), extended, spoken }))
   check('the promise kept extending through the deadline while the server answered (three asks before the headers at 11 min)', run.fixture.probes() === 3, String(run.fixture.probes()))
   check('the probes went to the cheap liveness door, never a generation', run.fixture.probeHits().every(u => u.endsWith('/api/version')), run.fixture.probeHits().join(' '))
   check('the line cleared at the first byte', spoken.at(-1) === '<cleared>', JSON.stringify(spoken))
@@ -329,7 +330,7 @@ section('N5 · without the local law (the setup prover\'s road) the transport ke
   const run = await play({ fx, runMs: 200_000, local: false, idleMs: 120_000 })
   const fault = faults(run)[0]
   check('the generic first-byte budget (198 s for 65k on a 2-minute idle) fired as the typed first-byte fault, retryable', fault?.code === 'first-byte-timeout' && fault.retryable === true && fault.message === `no first byte from ${MODEL} after 3m 18s (a 65k-token prompt ingesting uncached)`, JSON.stringify(fault))
-  check('the row carried a deadline, never a promise', run.waits[0] !== null && (run.waits[0] as Record<string, unknown>).promise === undefined && lines(run)[0] === `ingesting a 65k-token prompt on ${MODEL} — gives up after 3m 18s`, lines(run)[0])
+  check('the row carried a deadline of 3m 18s, never a promise', run.waits[0] !== null && (run.waits[0] as Record<string, unknown>).promise === undefined && (run.waits[0] as Record<string, unknown>).budgetMs === 198_000 && lines(run)[0] === `ingesting a 65k-token prompt on ${MODEL}`, JSON.stringify(run.waits[0]) + ' · ' + lines(run)[0])
   const quiet = fixture({ firstByteAtMs: 1_000, body: [{ atMs: 10, chunks: [row({ model: MODEL, message: { role: 'assistant', content: 'partial' }, done: false })] }], close: false, alive: () => true })
   const silent = await play({ fx: quiet, runMs: 200_000, local: false, idleMs: 120_000 })
   const cut = faults(silent)[0]

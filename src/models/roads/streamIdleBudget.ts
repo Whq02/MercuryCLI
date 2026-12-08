@@ -216,8 +216,9 @@ const seconds = (ms: number): string => {
   return s < 60 ? `${s} s` : idleSeconds(ms)
 }
 const kTokens = (tokens: number): string => (tokens >= 1000 ? `${Math.round(tokens / 1000)}k-token` : `${tokens}-token`)
+const GIVE_UP_WORDS_AFTER_QUIET_MS = 300_000
 
-export function requestWaitLine(wait: RequestWaitV1, compact = false, pastEstimate = false): string {
+export function requestWaitLine(wait: RequestWaitV1, compact = false, quietMs = 0): string {
   if (wait.kind === 'retry') {
     if (wait.reconnecting) return `${wait.silentMs === undefined ? 'connection dropped' : `no tokens for ${streamSilenceDuration(wait.silentMs)}`} · reconnecting (${wait.attempt} of ${wait.of})`
     const delay = wait.delayMs > 0 ? ` · in ${seconds(wait.delayMs)}` : ''
@@ -236,19 +237,16 @@ export function requestWaitLine(wait: RequestWaitV1, compact = false, pastEstima
   if (wait.promise === true) {
     const prompt = compact ? 'prompt' : `a ${kTokens(wait.promptTokens)} prompt on ${wait.model}`
     if (wait.checkedMs !== undefined) {
-      const more = seconds(Math.max(1000, wait.budgetMs - wait.checkedMs))
       const answered = compact ? '' : ` (its server answered at ${seconds(wait.checkedMs)})`
-      return wait.cold ? `still ingesting ${prompt} — about ${more} more${answered}${again}` : `still waiting for the first byte from ${compact ? 'the model' : wait.model} — about ${more} more${answered}${again}`
+      return wait.cold ? `still ingesting ${prompt}${answered}${again}` : `still waiting for the first byte from ${compact ? 'the model' : wait.model}${answered}${again}`
     }
-    if (pastEstimate) return wait.cold ? `ingesting ${prompt}${again}` : `waiting for the first byte from ${compact ? 'the model' : wait.model}${again}`
-    return wait.cold
-      ? `ingesting ${prompt} — first byte expected in about ${seconds(wait.budgetMs)}${again}`
-      : `waiting for the first byte from ${compact ? 'the model' : wait.model} — expected in about ${seconds(wait.budgetMs)}${again}`
+    return wait.cold ? `ingesting ${prompt}${again}` : `waiting for the first byte from ${compact ? 'the model' : wait.model}${again}`
   }
-  if (compact) return `${wait.cold ? 'ingesting prompt' : 'waiting'} — gives up after ${seconds(wait.budgetMs)}${again}`
+  const giveUp = quietMs >= GIVE_UP_WORDS_AFTER_QUIET_MS ? ` — gives up after ${seconds(wait.budgetMs)}` : ''
+  if (compact) return `${wait.cold ? 'ingesting prompt' : 'waiting'}${giveUp}${again}`
   return wait.cold
-    ? `ingesting a ${kTokens(wait.promptTokens)} prompt on ${wait.model} — gives up after ${seconds(wait.budgetMs)}${again}`
-    : `waiting for the first byte from ${wait.model} — gives up after ${seconds(wait.budgetMs)}${again}`
+    ? `ingesting a ${kTokens(wait.promptTokens)} prompt on ${wait.model}${giveUp}${again}`
+    : `waiting for the first byte from ${wait.model}${giveUp}${again}`
 }
 
 const WAIT_ELAPSED_SUFFIX = / · \d+[sm] so far$/

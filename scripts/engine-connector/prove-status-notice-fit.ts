@@ -56,14 +56,14 @@ async function main(): Promise<void> {
   const resting: SeatStatusV1 = { title: 'hello sol', projectLabel: PROJECT, interrupting: false, hardStopping: false, wait: null, quietMs: null, watchdogMs: 3_000, phaseMs: null, toolBudgetMs: null, stuck: false }
   const statusWith = (over: Partial<SeatStatusV1>): SeatStatusV1 => ({ ...resting, ...over })
   const coldWait: RequestWaitV1 = { kind: 'first-byte', cold: true, promptTokens: 62_000, model: 'Opus 5', budgetMs: 78_000, sinceMs: t0, attempt: 1 }
-  const warmWait: RequestWaitV1 = { kind: 'first-byte', cold: false, promptTokens: 900, model: 'Opus 5', budgetMs: 120_000, sinceMs: t0, attempt: 1 }
+  const warmWait: RequestWaitV1 = { kind: 'first-byte', cold: false, promptTokens: 900, model: 'Opus 5', budgetMs: 360_000, sinceMs: t0, attempt: 1 }
   const retryWait: RequestWaitV1 = { kind: 'retry', attempt: 2, of: 5, reason: 'a 529', delayMs: 8_000, sinceMs: t0 }
   const reconnectWait: RequestWaitV1 = { kind: 'retry', attempt: 1, of: 6, reason: 'network unreachable (ENETUNREACH)', delayMs: 2_000, sinceMs: t0 }
-  const SENTENCE = 'ingesting a 62k-token prompt on Opus 5 — gives up after 1m 18s'
+  const SENTENCE = 'ingesting a 62k-token prompt on Opus 5'
   const notices: Array<[string, SessionLiveV1, SeatStatusV1]> = [
     ['cold ingest', thinking, statusWith({ wait: coldWait })],
     ['cold ingest past its budget', thinking, statusWith({ wait: coldWait, quietMs: 95_000 })],
-    ['warm first byte', thinking, statusWith({ wait: warmWait })],
+    ['warm first byte', thinking, statusWith({ wait: warmWait, quietMs: 300_000 })],
     ['retry wait', thinking, statusWith({ wait: retryWait })],
     ['reconnect wait', thinking, statusWith({ wait: reconnectWait })],
     ['stuck', thinking, statusWith({ stuck: true, quietMs: 45_000, watchdogMs: 60_000 })],
@@ -75,7 +75,7 @@ async function main(): Promise<void> {
   section('S1 the words of every notice, pure: the ingest sentence is whole, and the fit rule keeps its tail clause')
   {
     const line = bar.statusLine(thinking, notices[0]![2])
-    check('the cold ingest wait spells the prompt, the model and the budget, whole', line === SENTENCE, line, 'statusLine in src/screen/chat/SwitchboardTagBar.tsx must spell the prompt size, the model and the first-byte budget for a cold wait')
+    check('the cold ingest wait spells the prompt and the model, whole, and names no limit before five minutes of no activity', line === SENTENCE, line, 'statusLine in src/screen/chat/SwitchboardTagBar.tsx must spell the prompt size and the model for a cold wait, and no first-byte budget before five minutes of no activity')
     for (const [name, live, s] of notices) {
       const words = bar.statusLine(live, s)
       check(`${name}: the row has words`, words !== '', words, 'statusLine in src/screen/chat/SwitchboardTagBar.tsx must return words for this notice state')
@@ -83,12 +83,12 @@ async function main(): Promise<void> {
     const fixed = 1 + stringWidth(PROJECT) + 3 + 2 + stringWidth(bar.escBackHint(thinking, resting))
     check('at 150 columns the fit rule leaves the sentence untouched', bar.fitStatusLine(SENTENCE, 150, fixed) === SENTENCE, bar.fitStatusLine(SENTENCE, 150, fixed), 'fitStatusLine and statusLineBudget in src/screen/chat/SwitchboardTagBar.tsx must leave a line that fits untouched')
     const narrow = bar.fitStatusLine(SENTENCE, 60, fixed)
-    check("at 60 columns the fit rule cuts with an ellipsis and keeps the budget clause's tail", narrow !== SENTENCE && narrow.includes(ELLIPSIS) && narrow.endsWith('1m 18s') && stringWidth(narrow) <= bar.statusLineBudget(60, fixed), narrow, 'fitStatusLine in src/screen/chat/SwitchboardTagBar.tsx must cut with an ellipsis, keep the tail clause and stay within statusLineBudget')
+    check('at 60 columns the fit rule drops whole parts of the sentence: no ellipsis, no word cut', narrow === 'ingesting prompt' && stringWidth(narrow) <= bar.statusLineBudget(60, fixed), narrow, 'fitStatusLine in src/screen/chat/SwitchboardTagBar.tsx and shortenRequestWaitLine in src/models/roads/streamIdleBudget.ts must drop whole parts and stay within statusLineBudget')
     const fixedOn = (platform: string): number => 1 + stringWidth(PROJECT) + 3 + 2 + stringWidth(keyHintLabel('esc interrupts · ⇧← back', platform))
     const offMacFixed = fixedOn('linux')
     const warm = bar.statusLine(thinking, notices[2]![2])
     const floor = bar.fitStatusLine(warm, 60, offMacFixed)
-    check('off-mac the way back spells shift+ and the 60-column fixed cells are five wider: the warm wait hits the budget floor and the ellipsis still leads its tail', offMacFixed === fixedOn('macos') + 5 && floor.startsWith(ELLIPSIS) && floor.endsWith('after 2m') && stringWidth(floor) === bar.statusLineBudget(60, offMacFixed), `${floor} (budget ${bar.statusLineBudget(60, offMacFixed)})`, 'fitStatusLine and statusLineBudget in src/screen/chat/SwitchboardTagBar.tsx must put the ellipsis ahead of the tail clause at the budget floor, and keyHintLabel must spell shift+ off macOS')
+    check('off-mac the way back spells shift+ and the 60-column fixed cells are five wider: the warm wait quiet for five minutes hits the budget floor and the ellipsis still leads its tail', offMacFixed === fixedOn('macos') + 5 && floor.startsWith(ELLIPSIS) && floor.endsWith('5m so far') && stringWidth(floor) === bar.statusLineBudget(60, offMacFixed), `${floor} (budget ${bar.statusLineBudget(60, offMacFixed)})`, 'fitStatusLine and statusLineBudget in src/screen/chat/SwitchboardTagBar.tsx must put the ellipsis ahead of the tail clause at the budget floor, and keyHintLabel must spell shift+ off macOS')
   }
 
   const settle = async (): Promise<void> => {
@@ -240,7 +240,7 @@ async function main(): Promise<void> {
     check('178: the sentence whole after the model and effort, the folder and branch, the way back at the right edge', roomy.row.startsWith(` ${HEAD} · ${SENTENCE}`) && roomy.row.includes(' mercury ⌥ main  ') && rightEdge(roomy, 178), quote(roomy.row), 'FocusedSessionStatusRow and statusRowPlan in src/screen/chat/SwitchboardTagBar.tsx must paint the whole sentence, the folder and branch, and the way back at 178 columns')
     const small = (await paint(80, 21, 'status-row', cold)).get('cold ingest')!
     const fitted = planOf(small, 80).rest
-    check("80: whole parts drop cleanly (no mid-word cut, the limit kept), the way back at the right edge", small.row.startsWith(` ${HEAD} · ${fitted}`) && fitted === 'gives up after 1m 18s' && !fitted.includes(ELLIPSIS) && rightEdge(small, 80), `${quote(small.row)} fitted=${JSON.stringify(fitted)}`, 'fitStatusLine and statusRowPlan in src/screen/chat/SwitchboardTagBar.tsx must drop whole parts and keep the limit clause at 80 columns')
+    check("80: whole parts drop cleanly (no mid-word cut, no limit before five minutes of no activity), the way back at the right edge", small.row.startsWith(` ${HEAD} · ${fitted}`) && fitted === 'ingesting a 62k-token prompt' && !fitted.includes(ELLIPSIS) && rightEdge(small, 80), `${quote(small.row)} fitted=${JSON.stringify(fitted)}`, 'fitStatusLine and statusRowPlan in src/screen/chat/SwitchboardTagBar.tsx must drop whole parts at 80 columns')
   }
 }
 

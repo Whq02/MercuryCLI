@@ -82,8 +82,9 @@ interface Answered extends Asked {
 const lawOf = (asked: Asked): NonNullable<ReturnType<typeof pace.localStreamLawFor>> =>
   pace.localStreamLawFor({ wireModel: asked.wire, cold: asked.cold, promptTokens: asked.estimate, record: { id: asked.wire, server: asked.server, baseUrl: 'http://127.0.0.1:1/v1', loaded: true } as never, io: { fetchImpl: probeFetch } })!
 const rowOf = (asked: Asked): string => requestWaitLine({ kind: 'first-byte', cold: asked.cold, promptTokens: asked.estimate, model: `local/${asked.wire}`, budgetMs: lawOf(asked).promiseMs, sinceMs: 0, attempt: 1, promise: true })
+const promiseOf = (asked: Asked): number => Math.round(lawOf(asked).promiseMs / 1000)
 
-async function play(request: Answered): Promise<{ row: string; ended: boolean }> {
+async function play(request: Answered): Promise<{ row: string; promised: number | null; ended: boolean }> {
   virtual = 0
   queue.clear()
   let stream!: ReadableStreamDefaultController<Uint8Array>
@@ -142,7 +143,7 @@ async function play(request: Answered): Promise<{ row: string; ended: boolean }>
     moment.run()
   }
   await Promise.race([consumed, settle(3000)])
-  return { row: waits[0] === undefined ? '' : requestWaitLine(waits[0]), ended }
+  return { row: waits[0] === undefined ? '' : requestWaitLine(waits[0]), promised: waits[0]?.kind === 'first-byte' ? Math.round(waits[0].budgetMs / 1000) : null, ended }
 }
 
 const remembered = (wire: string): string => JSON.stringify(pace.rememberedLocalPace(wire))
@@ -166,7 +167,7 @@ try {
   section('S1 the box’s first request: 6,457 tokens read in 307.6 s, a comment line from 30.5 s on')
   {
     const first = await play({ ...ENGINE, cold: true, estimate: 6_240, firstTokenAt: 307_564, prompt: 6_457, cached: 0, written: 121 })
-    check('before any sample the row reads the box’s first row (holds on the parent too)', first.row === 'ingesting a 6k-token prompt on local/qwen3.5-4b — first byte expected in about 1m 18s', first.row)
+    check('before any sample the row reads the box’s first row and promises 1m 18s, stating no estimate (holds on the parent too)', first.row === 'ingesting a 6k-token prompt on local/qwen3.5-4b' && first.promised === 78, `${first.row} · ${first.promised} s`)
     check('the pace remembered is the engine’s own, 21.0 tokens a second (its log: 20.99), not the tokens over the time to the first comment line', first.ended && paceOf(BOX) === 21 && pace.rememberedLocalPace(BOX)?.samples === 1 && pace.rememberedLocalPace(BOX)?.lastPromptTokens === 6_457, remembered(BOX))
   }
 
@@ -174,7 +175,7 @@ try {
   {
     const fold = { ...ENGINE, cold: false, estimate: 19_000 }
     const row = rowOf(fold)
-    check('its row promises from that pace: 12,543 tokens past the last prompt, about twelve and a half minutes (the box read 1m 14s and waited 16 m 53 s)', row === 'waiting for the first byte from local/qwen3.5-4b — expected in about 12m 27s', row)
+    check('its row promises from that pace: 12,543 tokens past the last prompt, 12m 27s (the box read 1m 14s and waited 16 m 53 s), stating no estimate', row === 'waiting for the first byte from local/qwen3.5-4b' && promiseOf(fold) === 747, `${row} · ${promiseOf(fold)} s`)
     const before = paceOf(BOX)
     const played = await play({ ...fold, firstTokenAt: 1_012_413, prompt: 21_681, cached: 6_452, written: 92 })
     check('a request that is not cold leaves the pace alone and notes its prompt’s size (holds on the parent too)', played.ended && paceOf(BOX) === before && pace.rememberedLocalPace(BOX)?.samples === 1 && pace.rememberedLocalPace(BOX)?.lastPromptTokens === 21_681, remembered(BOX))
@@ -184,7 +185,7 @@ try {
   {
     const third = { ...ENGINE, cold: true, estimate: 5_400 }
     const played = await play({ ...third, firstTokenAt: 150_401, prompt: 6_048, cached: 3_176, written: 88 })
-    check('its row promises from the engine’s pace (the box read 1m and waited 2 m 30 s)', played.row === 'ingesting a 5k-token prompt on local/qwen3.5-4b — first byte expected in about 5m 21s', played.row)
+    check('its row promises 5m 21s from the engine’s pace (the box read 1m and waited 2 m 30 s), stating no estimate', played.row === 'ingesting a 5k-token prompt on local/qwen3.5-4b' && played.promised === 321, `${played.row} · ${played.promised} s`)
     const stored = (JSON.parse(readFileSync(pace.localPaceStorePath(), 'utf8')) as { models: Record<string, { paceTokensPerSec: number; samples: number; lastPromptTokens: number }> }).models[BOX]
     check('the file then holds 20.0 tokens a second from two samples, where the box’s file held 152.7', played.ended && stored?.paceTokensPerSec === 20 && stored.samples === 2 && stored.lastPromptTokens === 6_048, JSON.stringify(stored))
     const alone = await play({ ...third, wire: 'qwen3.5-4b-alone', firstTokenAt: 150_401, prompt: 6_048, cached: 3_176, written: 88 })
@@ -193,10 +194,12 @@ try {
 
   section('S4 the rows the box read next')
   {
-    const secondFold = rowOf({ wire: BOX, server: 'mercury', cold: false, estimate: 19_730 })
-    check('the second fold’s request (the box read 1m 52s; its engine was still reading after 19 m 18 s)', secondFold === 'waiting for the first byte from local/qwen3.5-4b — expected in about 14m 15s', secondFold)
-    const nextSession = rowOf({ wire: BOX, server: 'mercury', cold: true, estimate: 6_240 })
-    check('a new session’s first prompt (the box read 1m and waited 5 m 42 s)', nextSession === 'ingesting a 6k-token prompt on local/qwen3.5-4b — first byte expected in about 6m 30s', nextSession)
+    const secondFoldAsked: Asked = { wire: BOX, server: 'mercury', cold: false, estimate: 19_730 }
+    const secondFold = rowOf(secondFoldAsked)
+    check('the second fold’s request promises 14m 15s (the box read 1m 52s; its engine was still reading after 19 m 18 s), stating no estimate', secondFold === 'waiting for the first byte from local/qwen3.5-4b' && promiseOf(secondFoldAsked) === 855, `${secondFold} · ${promiseOf(secondFoldAsked)} s`)
+    const nextSessionAsked: Asked = { wire: BOX, server: 'mercury', cold: true, estimate: 6_240 }
+    const nextSession = rowOf(nextSessionAsked)
+    check('a new session’s first prompt promises 6m 30s (the box read 1m and waited 5 m 42 s), stating no estimate', nextSession === 'ingesting a 6k-token prompt on local/qwen3.5-4b' && promiseOf(nextSessionAsked) === 390, `${nextSession} · ${promiseOf(nextSessionAsked)} s`)
   }
 
   section('S5 a llama.cpp server met directly: its headers at once, a comment line every 30 s, the first token after 120 s')
@@ -213,7 +216,7 @@ try {
     pace.__resetLocalPaceForTest()
     check('a file of the first version is not read: nothing is remembered from it', pace.rememberedLocalPace(OLD) === null && pace.rememberedLocalPace('another-model') === null, `${remembered(OLD)} ${remembered('another-model')}`)
     const row = rowOf(kept)
-    check('the row then promises as on a new config folder, from the size class alone', row === 'ingesting a 6k-token prompt on local/qwen3.5-4b-kept — first byte expected in about 1m 18s', row)
+    check('the row then promises as on a new config folder, from the size class alone (1m 18s), stating no estimate', row === 'ingesting a 6k-token prompt on local/qwen3.5-4b-kept' && promiseOf(kept) === 78, `${row} · ${promiseOf(kept)} s`)
     const played = await play({ ...kept, answersAt: 30_547, commentEvery: 30_000, firstTokenAt: 307_564, prompt: 6_457, cached: 0, written: 121 })
     const written = JSON.parse(readFileSync(pace.localPaceStorePath(), 'utf8')) as { version: number; models: Record<string, { paceTokensPerSec: number; samples: number }> }
     check('the first sample replaces the file: the second version, holding that sample alone', played.ended && written.version === 2 && JSON.stringify(Object.keys(written.models)) === JSON.stringify([OLD]) && written.models[OLD]?.paceTokensPerSec === 21 && written.models[OLD].samples === 1, JSON.stringify(written))

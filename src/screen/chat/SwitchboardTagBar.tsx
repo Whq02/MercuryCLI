@@ -216,10 +216,10 @@ export function statusLine(live: SessionLiveV1, s: SeatStatusV1, crew: CrewClock
       const late = s.wait.kind === 'first-byte' && s.wait.promise !== true && s.quietMs !== null && s.quietMs > s.wait.budgetMs ? ' — the budget is up; the lane reissues or aborts now' : ''
       if (s.wait.kind === 'first-byte' && !ownClock && s.waitAgeMs !== undefined) {
         const age = s.waitAgeMs
-        return `${requestWaitLine(s.wait, compact, s.wait.promise === true && age > s.wait.budgetMs)}${age >= 10_000 ? ` · ${statusDuration(age)} so far` : ''}${late}`
+        return `${requestWaitLine(s.wait, compact, age)}${age >= 10_000 ? ` · ${statusDuration(age)} so far` : ''}${late}`
       }
       const waited = !ownClock && s.quietMs !== null && s.quietMs >= 10_000 ? ` · ${statusDuration(s.quietMs)} so far` : ''
-      return `${requestWaitLine(s.wait, compact)}${waited}${late}`
+      return `${requestWaitLine(s.wait, compact, s.quietMs ?? 0)}${waited}${late}`
     }
     if (live.phase === 'waiting') {
       if (compact) return 'waiting on background work'

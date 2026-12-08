@@ -501,8 +501,9 @@ background as a task whose output arrives as a notification; with a draft in
 the composer the key types its letter. `view.backgroundKey: false` in
 settings.json turns the key and both hints off, and esc keeps its meaning
 either way. The row's warnings stay its own: a request wait names what the
-runner waits on and the budget that fires (`"waiting for the first byte from
-Opus 5.5 — gives up after 6m"`); a held turn names what it waits on (`"waiting on 2
+runner waits on and, once nothing has arrived for five minutes, the budget
+that fires (`"waiting for the first byte from Opus 5.5 — gives up after 6m ·
+5m so far"`); a held turn names what it waits on (`"waiting on 2
 crewmates · 1 shell"`); an interrupt says the request is torn down. The row
 says the session may be stuck only when the runner's stream has carried no
 event of any kind (the provider's heartbeats included) for longer than its
