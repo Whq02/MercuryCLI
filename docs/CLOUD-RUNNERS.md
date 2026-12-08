@@ -3,10 +3,11 @@
 <!-- answers: Run a command, CI shards or a Mercury agent on a Linux machine you rent or own with `mercury cloud`, keep model keys and sign-ins on this computer, cap the spend, follow, reattach and stop a runner, and take its commits back. -->
 
 `mercury cloud` sends work to a Linux machine and brings the result back.
-`mercury cloud ci` runs a command there in parallel parts. `mercury cloud agent`
-runs a Mercury agent there whose model calls are made by this computer, so no
-key and no sign-in reaches the other machine. To serve a model from a GPU, see
-[LLM-HOST.md](LLM-HOST.md); that is a different feature with its own commands.
+`mercury cloud ci` runs a command there, and can start it several times in
+parallel as shards. `mercury cloud agent` runs a Mercury agent there whose model
+calls are made by this computer, so no key and no sign-in reaches the other
+machine. To serve a model from a GPU, see [LLM-HOST.md](LLM-HOST.md); that is a
+different feature with its own commands.
 
 ```sh
 mercury cloud ci --target box:NAME -- bun test

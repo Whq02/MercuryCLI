@@ -16,7 +16,7 @@ export const CLOUD_HELP = `Usage: mercury cloud ci --target <box:NAME|modal:im-I
        mercury cloud down <runner>
 
 Run a command or an agent on a Linux computer you rent or own, and bring the result back.
-  ci       Sends your commit and tracked changes, runs COMMAND in parallel parts, prints each part's log and result.
+  ci       Sends your commit and tracked changes and runs COMMAND. --shards N starts it N times in parallel; COMMAND takes its part from CI_SHARD_INDEX and CI_SHARD_TOTAL. Prints each start's log and result.
   agent    Sends your committed work and a task. The agent's model calls are made by this computer, so no key or sign-in reaches the other machine; once they have cost --model-budget this computer takes no new one. Its commits come back as refs/mercury/cloud/<runner>/head; nothing is merged or checked out.
   ls       Lists the runners this computer started.
   logs     Prints a runner's saved log from an event number on.

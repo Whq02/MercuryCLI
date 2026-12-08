@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { request } from 'node:http'
 import { connect, createServer, type Server, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -345,6 +345,9 @@ try {
   check('the guide and the skill give the same number of calls in flight as the door', pages.every(({ text }) => text.includes(`up to ${CLOUD_AGENT_CALLS_IN_FLIGHT} calls already running`)), pages.filter(({ text }) => !text.includes(`up to ${CLOUD_AGENT_CALLS_IN_FLIGHT} calls already running`)).map(({ page }) => page), 'CLOUD_AGENT_CALLS_IN_FLIGHT in src/models/agent-host/local/cloudAgent.ts is the one number; write it in both pages')
   const ciDeclined = await cloudCommand(['ci', '--target', 'box:proof', '--shards', '2', '--', 'true'], asking)
   check('the ci question names the parsed plan and bills nobody for a box', ciDeclined === 0 && questions.length === 2 && questions[1]!.includes('box:proof') && questions[1]!.includes('2 parts') && !/bill/i.test(questions[1]!), { ciDeclined, question: questions[1] }, 'ciQuestion() in src/commands/cloud/index.ts; runCloudCi() calls io.confirm after its parse')
+  const rentedDeclined = await cloudCommand(['agent', '--target', 'modal:im-example', '--cap-usd', '0.25', '--model', model, '--model-budget', '5', '--', 'a task'], asking)
+  const records = existsSync(join(home, 'host', 'runners')) ? readdirSync(join(home, 'host', 'runners')) : []
+  check('the agent question for a rented sandbox says who bills it and names its compute cap, and a no rents nothing', rentedDeclined === 0 && questions.length === 3 && questions[2]!.includes('modal:im-example') && questions[2]!.endsWith('Modal bills your account for the sandbox, up to the compute cap of $0.25.') && said.at(-1) === 'Nothing was started.' && records.length === 0, { rentedDeclined, question: questions[2], said: said.slice(-2), records }, 'rented() in src/commands/cloud/index.ts; runCloudAgent() must ask before openRunnerLease()')
   const offWords: string[] = []
   const offCode = await cloudCommand(['ci', '--target', 'box:proof', '--', 'true'], { cwd: repo, print: text => { offWords.push(text) }, write: () => {}, confirm: async () => true })
   check('with no setting, cloud runners are off whatever would answer the question', offCode === 1 && /Cloud runners are off/.test(offWords.join(' ')), { offCode, offWords })
