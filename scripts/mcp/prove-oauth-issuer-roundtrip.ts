@@ -110,6 +110,45 @@ try {
   const LOCK_FIX = 'withRefreshLock in src/integrations/mcp/auth.ts must not run the refresh once another process holds the lock through every attempt; it answers the stored tokens instead'
   check('a refresh whose lock another process holds through every attempt sends no refresh token and answers no tokens', tokenRequests === requestsBefore && unansweredTokens === undefined, `${tokenRequests - requestsBefore} token requests, answered ${unansweredTokens?.access_token}`, LOCK_FIX)
   check('…and answers the fresh tokens that process stored while it held the lock', answeredTokens?.access_token === 'holder-access', `answered ${answeredTokens?.access_token}`, LOCK_FIX)
+
+  const elsewhereKey = getServerKey('sibling-elsewhere', config)
+  const hereKey = getServerKey('sibling-here', config)
+  const elsewhereEntry = { serverName: 'sibling-elsewhere', serverUrl: config.url, accessToken: 'elsewhere-access', refreshToken: 'elsewhere-refresh', expiresAt: Date.now() + 3_600_000 }
+  const elsewhere = Bun.spawn(
+    [
+      process.execPath,
+      '-e',
+      [
+        `const { join } = await import('node:path')`,
+        `const { lockSync } = await import(${JSON.stringify(`${root}/src/platform/storage/lockfile.ts`)})`,
+        `const { getMercuryHome } = await import(${JSON.stringify(`${root}/src/platform/environment/envUtils.ts`)})`,
+        `const { getSecureStorage } = await import(${JSON.stringify(`${root}/src/platform/secure-storage/index.ts`)})`,
+        `const release = lockSync(join(getMercuryHome(), 'mcp-oauth-store'), { realpath: false })`,
+        `const data = getSecureStorage().read() ?? {}`,
+        `console.log('read')`,
+        `Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000)`,
+        `getSecureStorage().update({ ...data, mcpOAuth: { ...data.mcpOAuth, ${JSON.stringify(elsewhereKey)}: ${JSON.stringify(elsewhereEntry)} } })`,
+        `release()`,
+      ].join('\n'),
+    ],
+    { stdout: 'pipe', stderr: 'pipe' },
+  )
+  const said = elsewhere.stdout.getReader()
+  let heard = ''
+  while (!heard.includes('read')) {
+    const { value, done } = await said.read()
+    if (done) break
+    heard += new TextDecoder().decode(value)
+  }
+  provider('sibling-here').saveTokens({ ...tokens, access_token: 'here-access', issuer: origin })
+  await elsewhere.exited
+  const stored = getSecureStorage().read()?.mcpOAuth ?? {}
+  check(
+    "a token saved while another process reads and writes the store keeps both servers' tokens",
+    stored[elsewhereKey]?.accessToken === 'elsewhere-access' && stored[hereKey]?.accessToken === 'here-access',
+    `elsewhere ${stored[elsewhereKey]?.accessToken}, here ${stored[hereKey]?.accessToken}${heard.includes('read') ? '' : `; the other process did not read: ${await new Response(elsewhere.stderr).text()}`}`,
+    'writeEntry in src/integrations/mcp/auth.ts must change the credential store only under the mcp-oauth-store lock, reading the store again once it holds it',
+  )
 } finally {
   console.warn = warn
   server.stop(true)
