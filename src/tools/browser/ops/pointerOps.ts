@@ -67,7 +67,7 @@ export async function clickOp(s: LiveSession, { input, owner, signalFor }: OpRun
     await humanClickPoint(s, input.x!, input.y!)
     target = `(${input.x}, ${input.y})`
   }
-  await settleAfterAct(s, deadline, marks)
+  await settleAfterAct(s, deadline, marks, signalFor(s))
   const after = s.page.url()
   result =
     after === marks.url
@@ -214,7 +214,7 @@ export async function selectOp(s: LiveSession, { input, owner, signalFor }: OpRu
   return { result, outcome }
 }
 
-export async function pressOp(s: LiveSession, { input, owner }: OpRun): Promise<OpDone> {
+export async function pressOp(s: LiveSession, { input, owner, signalFor }: OpRun): Promise<OpDone> {
   let result: string
   let outcome: ToolEffectOutcome = 'no-change'
   const originGate = await actOriginGate(owner, s, input)
@@ -232,7 +232,7 @@ export async function pressOp(s: LiveSession, { input, owner }: OpRun): Promise<
   } finally {
     for (const m of [...mods].reverse()) await s.page.keyboard.up(m)
   }
-  await settleAfterAct(s, actDeadline(input), pressMarks)
+  await settleAfterAct(s, actDeadline(input), pressMarks, signalFor(s))
   result =
     s.page.url() === pressMarks.url
       ? `press ${[...mods, input.key].join('+')} at ${pageWhere(s)}`

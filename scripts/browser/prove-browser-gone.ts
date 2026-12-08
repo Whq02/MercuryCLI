@@ -22,6 +22,7 @@ const HINTS: Record<string, string> = {
   G5: GONE_AFTER_HINT,
   G6: ENDED_HINT,
   G7: 'the operator-interrupt words come from the catch in src/tools/browser/BrowserTool.ts and must not be replaced by the gone words',
+  G8: 'settleAfterAct in src/tools/browser/ops/settle.ts must wait on the op\'s abort signal (signalFor in src/tools/browser/BrowserTool.ts, passed by each act op), so an interrupt or a dead browser ends the settle at once',
   R1: GONE_HINT,
   R2: `${GONE_HINT}; the act's locator wait (resolveActTarget in src/tools/browser/ops/targets.ts) must stop on that op's abort signal`,
   R3: GONE_AFTER_HINT,
@@ -82,6 +83,8 @@ class FixtureChild {
     close: async () => undefined,
     title: async () => 'fixture',
     frames: () => [],
+    keyboard: { down: async () => undefined, press: async () => undefined, up: async () => undefined },
+    evaluate: async () => undefined,
     $: async () => null,
     $eval: () => this.wait(undefined, 'Protocol error (Runtime.callFunctionOn): Target closed'),
     waitForSelector: (selector: string, opts: { signal?: AbortSignal }) =>
@@ -184,7 +187,7 @@ function boxed(work: Promise<{ result: string; outcome: string; ms: number }>) {
 
 console.log('============================================================')
 console.log(' browser gone — a browser that dies mid-op settles every pending op at once with the gone word, and a close that kills really ends the process')
-console.log(' red on the base: G1/G2/G4 (the words are the driver\'s wrappers), G3 (the act wait never settles), G6 (the process outlives "was ended"); R1/R2/R4 the same on a real browser')
+console.log(' red on the base: G1/G2/G4 (the words are the driver\'s wrappers), G3 (the act wait never settles), G6 (the process outlives "was ended"), G8 (the settle after an act runs to its deadline); R1/R2/R4 the same on a real browser')
 console.log('============================================================')
 
 console.log('G1 a pending waitFor selector settles at once with the gone word when the browser dies')
@@ -311,6 +314,29 @@ console.log("G7 the operator's interrupt still reads as the interrupt, never as 
   const settled = await pending
   check('G7 the interrupted wait names the operator', settled.result === 'waitFor interrupted by the operator — the wait was released, nothing further was done', settled.result)
   check('G7 the browser is still live afterwards', session.activeSession(OWNER) !== null)
+  await session.disposeBrowserOwner(OWNER)
+}
+
+console.log('G8 a press whose page is still navigating: the settle after it ends at once on the operator\'s interrupt, and on the death of the browser')
+{
+  const lane = 'fixture-settle-ends'
+  const OWNER = processOwnerForLane(lane)
+  await session.ensureBrowserSession(OWNER)
+  const fixture = spawned[spawned.length - 1]!
+  session.activeSession(OWNER)!.navWatch.pendingUrl = 'http://127.0.0.1:9/still-loading'
+  const controller = new AbortController()
+  const interrupted = boxed(op(lane, { op: 'press', key: 'Enter', timeoutMs: 30_000 } as ToolInput, controller))
+  await tick(50)
+  const askedAt = Date.now()
+  controller.abort()
+  const asked = await interrupted
+  check('G8 the interrupt ends the settle at once and names the operator', asked.result === 'press interrupted by the operator — the wait was released, nothing further was done' && Date.now() - askedAt < 1_000, `${asked.result} after ${Date.now() - askedAt}ms`)
+  const dying = boxed(op(lane, { op: 'press', key: 'Enter', timeoutMs: 30_000 } as ToolInput))
+  await tick(50)
+  const diedAt = Date.now()
+  fixture.die()
+  const settled = await dying
+  check('G8 the death of the browser ends the settle at once with the gone word', settled.result === GONE_MID_OP('press') && Date.now() - diedAt < 1_000, `${settled.result} after ${Date.now() - diedAt}ms`)
   await session.disposeBrowserOwner(OWNER)
 }
 

@@ -117,7 +117,7 @@ export async function openOp({ input, owner, tab, context, sessionAtEntry, crash
       await errorPageSettled(s)
       throw relayNamedFailure(s, input.url!, err)
     }
-    await settleAfterAct(s, 1000, openMarks)
+    await settleAfterAct(s, 1000, openMarks, signalFor(s))
     if (s.downloads.count === openMarks.downloads || s.downloads.last === null) throw err
     const arrived = s.downloads.last.transfer
     if (arrived === null || arrived.state === 'failed') {

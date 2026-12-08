@@ -14,7 +14,7 @@ const { settleModelSelection } = await import('../../src/models/catalogue/modelT
 const { getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool.ts')
 let pressed = 0
 const page = { url: () => 'https://example.test/', on: () => {}, viewport: () => ({ width: 1280, height: 800 }), title: async () => 'fixture', evaluate: async () => undefined, keyboard: { press: async () => { pressed++ } } }
-const child = { connected: true, on: () => {}, process: () => null, pages: async () => [page], newPage: async () => page, close: async () => {} }
+const child = { connected: true, on: () => {}, off: () => {}, process: () => null, pages: async () => [page], newPage: async () => page, close: async () => {} }
 browser.setBrowserLaunchDriverForProof(async () => child as never)
 let state = { engineModel: 'claude-opus-5-5' as string | null, engineModelForSession: null as string | null, pendingModelSwitch: null }
 const context = (agentId = 'switch-fixture') => ({ agentId, options: { engineModel: state.engineModel }, abortController: new AbortController(), getAppState: () => ({ toolPermissionContext: getEmptyToolPermissionContext() }) }) as never
