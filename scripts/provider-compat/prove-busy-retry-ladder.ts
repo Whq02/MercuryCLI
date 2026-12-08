@@ -91,8 +91,8 @@ check('six retries on the rungs, then the ladder is spent', steps.slice(0, 6).ev
 check('every rung names its true place: attempt n of 6', steps.slice(0, 6).every((step, i) => step?.attempt === i + 1 && step.of === 6))
 check('the waits that begin inside the quiet window are quiet; the one that begins past it is not', steps.slice(0, 5).every(step => step?.quiet === true) && steps[5]?.quiet === false, JSON.stringify(steps.map(step => step?.quiet)))
 const asked = busy.openBusyRetryLadder(0, 1)
-const askedStep = busy.nextBusyRetry(asked, 120000, 0)
-check("a provider's own ask larger than the rung is the wait, charged whole, and names itself the last retry", askedStep?.waitMs === 120000 && askedStep.attempt === 1 && askedStep.of === 1 && busy.nextBusyRetry(asked, undefined, 130000) === null)
+const askedStep = busy.nextBusyRetry(asked, 61000, 0)
+check("a provider's own ask larger than the rung is the wait, charged whole, and names itself the last retry", askedStep?.waitMs === 61000 && askedStep.attempt === 1 && askedStep.of === 1 && busy.nextBusyRetry(asked, undefined, 130000) === null)
 const shortAsks = busy.openBusyRetryLadder(0, 1)
 const shortWaits: number[] = []
 for (let i = 0; i < 7; i++) {
@@ -216,7 +216,7 @@ try {
   const stoppedAfterMs = Date.now() - stopAt
   check("the operator's stop ends the first wait at once: one request, no red line, the road silent, well inside the 1 s rung", hits.length === 1 && redLines(stopped).length === 0 && notices(stopped).length === 0 && stoppedAfterMs < 1000, `${hits.length} requests, ${stoppedAfterMs} ms`)
 
-  reset('0.01', { retryAfter: '1' })
+  reset(String(1 / 61), { retryAfter: '1' })
   const askedRun = await drain(geminiCallModel(params()))
   const askedWait = hits.length === 2 ? hits[1]!.atMs - hits[0]!.atMs : -1
   check("a Retry-After inside the budget is honoured whole in place of the rung, spends the budget, and the next refusal ends the turn", hits.length === 2 && askedWait >= 990 && notices(askedRun).length === 0 && /stayed busy through 1 retry over 1 s/.test(redLines(askedRun)[0] ?? ''), `${hits.length} requests, ${askedWait} ms, ${redLines(askedRun)[0] ?? ''}`)
@@ -234,7 +234,7 @@ try {
   reset('0.01', { status: 429, body: { error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'quota reached' } }, refusals: 1, retryAfter: '1' })
   const rateAsked = await drain(geminiCallModel(params()))
   const rateAskedWait = hits.length === 2 ? hits[1]!.atMs - hits[0]!.atMs : -1
-  check("a 429 with a wait is said at once and waited whole: one notice of 1000 ms as attempt 1 of 10, the second request answered, no recovery stamp", hits.length === 2 && rateAskedWait >= 990 && notices(rateAsked).length === 1 && notices(rateAsked)[0]?.retryInMs === 1000 && notices(rateAsked)[0]?.retryAttempt === 1 && notices(rateAsked)[0]?.maxRetries === 10 && redLines(rateAsked).length === 0 && answered(rateAsked, 'native answer') && stamped(rateAsked).length === 0, `${hits.length} requests, ${rateAskedWait} ms, ${JSON.stringify(notices(rateAsked).map(n => [n.retryInMs, n.retryAttempt, n.maxRetries]))}, ${redLines(rateAsked)[0] ?? ''}`)
+  check("a 429 with a wait is said at once and waited whole: one notice of 1051 ms including jitter as attempt 1 of 10, the second request answered, no recovery stamp", hits.length === 2 && rateAskedWait >= 990 && notices(rateAsked).length === 1 && notices(rateAsked)[0]?.retryInMs === 1051 && notices(rateAsked)[0]?.retryAttempt === 1 && notices(rateAsked)[0]?.maxRetries === 10 && redLines(rateAsked).length === 0 && answered(rateAsked, 'native answer') && stamped(rateAsked).length === 0, `${hits.length} requests, ${rateAskedWait} ms, ${JSON.stringify(notices(rateAsked).map(n => [n.retryInMs, n.retryAttempt, n.maxRetries]))}, ${redLines(rateAsked)[0] ?? ''}`)
 
   const localProfile: CompatLaneProfile = localLaneProfileFor({ id: 'llama-fixture', server: 'ollama', baseUrl: 'https://local.fixture.invalid/v1' })
   const roads: Road[] = [
@@ -305,7 +305,7 @@ try {
     reset(LADDER_SCALE, { status: road.rate.status, body: road.rate.body, refusals: 1, retryAfter: '1' })
     const roadRateAsked = await drain(road.call(params(undefined, road.model)))
     const roadRateAskedWait = hits.length === 2 ? hits[1]!.atMs - hits[0]!.atMs : -1
-    check(`${road.name}: a rate limit with a wait is said at once and waited whole: one notice of 1000 ms as attempt 1 of 10, the second request answered, no recovery stamp`, hits.length === 2 && roadRateAskedWait >= 990 && notices(roadRateAsked).length === 1 && notices(roadRateAsked)[0]?.retryInMs === 1000 && notices(roadRateAsked)[0]?.retryAttempt === 1 && notices(roadRateAsked)[0]?.maxRetries === 10 && redLines(roadRateAsked).length === 0 && answered(roadRateAsked, ANSWER) && stamped(roadRateAsked).length === 0, `${hits.length} requests, ${roadRateAskedWait} ms, ${JSON.stringify(notices(roadRateAsked).map(n => [n.retryInMs, n.retryAttempt, n.maxRetries]))}, ${redLines(roadRateAsked)[0] ?? ''}`)
+    check(`${road.name}: a rate limit with a wait is said at once and waited whole: one notice of 1051 ms including jitter as attempt 1 of 10, the second request answered, no recovery stamp`, hits.length === 2 && roadRateAskedWait >= 990 && notices(roadRateAsked).length === 1 && notices(roadRateAsked)[0]?.retryInMs === 1051 && notices(roadRateAsked)[0]?.retryAttempt === 1 && notices(roadRateAsked)[0]?.maxRetries === 10 && redLines(roadRateAsked).length === 0 && answered(roadRateAsked, ANSWER) && stamped(roadRateAsked).length === 0, `${hits.length} requests, ${roadRateAskedWait} ms, ${JSON.stringify(notices(roadRateAsked).map(n => [n.retryInMs, n.retryAttempt, n.maxRetries]))}, ${redLines(roadRateAsked)[0] ?? ''}`)
   }
 
   console.log('── the ladder on the home road (the first-party wire): HTTP 529 overloaded_error')
