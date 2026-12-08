@@ -206,11 +206,12 @@ export declare namespace voice {
   export function lastCaptureErrors(handle: number): voice.CaptureErrors | null
   export function listInputDevices(): Array<string>
   export function packVersion(): string
-  export function startCapture(): number
-  export function stopCapture(handle: number): Buffer
+  export function startCapture(onPcm?: (pcm: Buffer) => void): Promise<number>
+  export function stopCapture(handle: number): Promise<Buffer>
 }
 
 export declare namespace whisper {
+  export function cancelStream(handle: number): void
   export function cpuFloor(): whisper.CpuFloorAnswer
   export interface CpuFloorAnswer {
     arch: string
@@ -219,13 +220,22 @@ export declare namespace whisper {
     missing: Array<string>
   }
   export function engineVersion(): string
-  export function loadModel(path: string, useGpu?: boolean | undefined | null): number
+  export function feedStream(handle: number, pcm: Buffer): void
+  export function finishStream(handle: number): Promise<TranscriptAnswer>
+  export function loadModel(path: string, useGpu?: boolean | undefined | null): Promise<number>
   export function modelInfo(handle: number): whisper.ModelInfo
   export interface ModelInfo {
+    backend: 'metal' | 'vulkan' | 'cpu'
+    engine: 'whisper' | 'parakeet'
     multilingual: boolean
     kind: string
   }
+  export function openStream(handle: number, options: whisper.StreamOptions): Promise<number>
   export function packVersion(): string
+  export interface StreamOptions {
+    language?: string
+    prompt?: string
+  }
   export function systemInfo(): string
   export function transcribe(handle: number, pcm: Buffer, options?: whisper.TranscribeOptions | undefined | null): Promise<TranscriptAnswer>
   export interface TranscribeOptions {
@@ -234,6 +244,7 @@ export declare namespace whisper {
     prompt?: string
   }
   export interface TranscriptAnswer {
+    phrases?: number
     text: string
     ms: number
     language: string

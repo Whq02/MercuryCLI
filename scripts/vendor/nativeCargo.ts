@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const NATIVE_WORKSPACE = join(ROOT, 'native')
@@ -53,37 +53,6 @@ function toolchainEnv(platform: string, arch: string): Record<string, string> {
   }
 }
 
-export function libclangFound(): string | null {
-  const named = process.env.LIBCLANG_PATH
-  if (named !== undefined && named !== '' && existsSync(named)) return named
-  const candidates: string[] = []
-  if (process.platform === 'darwin') {
-    candidates.push('/Library/Developer/CommandLineTools/usr/lib/libclang.dylib', '/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/libclang.dylib', '/opt/homebrew/opt/llvm/lib/libclang.dylib', '/usr/local/opt/llvm/lib/libclang.dylib')
-  } else if (process.platform === 'win32') {
-    candidates.push('C:\\Program Files\\LLVM\\bin\\libclang.dll')
-  } else {
-    for (const dir of ['/usr/lib', '/usr/lib64', '/usr/lib/x86_64-linux-gnu', '/usr/lib/aarch64-linux-gnu', '/usr/local/lib']) {
-      try {
-        for (const name of readdirSync(dir)) if (/^libclang(-\d+(\.\d+)*)?\.so(\.\d+)*$/.test(name)) candidates.push(join(dir, name))
-      } catch {
-      }
-    }
-    try {
-      for (const name of readdirSync('/usr/lib')) {
-        if (/^llvm-\d+$/.test(name)) {
-          try {
-            for (const lib of readdirSync(join('/usr/lib', name, 'lib'))) if (/^libclang.*\.so/.test(lib)) candidates.push(join('/usr/lib', name, 'lib', lib))
-          } catch {
-          }
-        }
-      }
-    } catch {
-    }
-  }
-  const found = candidates.find(c => existsSync(c))
-  return found === undefined ? null : dirname(found)
-}
-
 interface NativeBuildFacts {
   packs: readonly string[]
   command: string
@@ -94,7 +63,6 @@ interface NativeBuildFacts {
   triple: string | null
   cargo: boolean
   cmake: boolean
-  libclang: boolean
   targetInstalled: boolean
 }
 
@@ -107,7 +75,6 @@ export function nativeHindrance(facts: NativeBuildFacts): { why: string; remedy:
     const install = facts.host === 'darwin' ? 'brew install cmake' : facts.host === 'win32' ? 'winget install Kitware.CMake' : 'apt-get install cmake (or your package manager)'
     return { why: 'no cmake on PATH (whisper.cpp compiles through it)', remedy: `; install cmake (${install}) and re-run ${facts.command}.` }
   }
-  if (transcriber && facts.system === 'win32' && !facts.libclang) return { why: 'no libclang found (the bindings whisper-rs ships are generated for Linux and do not compile for Windows)', remedy: `; install LLVM (winget install LLVM.LLVM) or set LIBCLANG_PATH to its bin folder, and re-run ${facts.command}.` }
   return null
 }
 
@@ -121,12 +88,10 @@ export function sourcePathMaps(platform: string, targetDirectory: string): strin
 }
 
 export function transcriberBuildEnv(platform: string, arch: string, maps: readonly string[]): Record<string, string> {
-  const libclang = libclangFound()
   const withMaps = (given: string | undefined): string => [given, ...maps].filter(Boolean).join(' ')
   return {
     ...transcriberPlanEnv(platform, arch),
     ...(maps.length === 0 ? {} : { CFLAGS: withMaps(process.env.CFLAGS), CXXFLAGS: withMaps(process.env.CXXFLAGS) }),
-    ...(libclang === null ? { WHISPER_DONT_GENERATE_BINDINGS: '1' } : { LIBCLANG_PATH: libclang }),
   }
 }
 

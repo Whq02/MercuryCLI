@@ -2,13 +2,13 @@
 name = "mercury_whisper"
 version = "0.1.0"
 edition.workspace = true
-description = "Mercury's on-device transcriber, as a Node-API module: whisper.cpp, statically linked through whisper-rs, over a 16 kHz mono take held in memory — a loaded model answers a transcript on a background thread, and nothing leaves the machine"
+description = "Mercury's on-device transcriber, as a Node-API module: whisper.cpp, statically linked, over a 16 kHz mono take held in memory — a loaded model answers a transcript on a background thread, and nothing leaves the machine"
 publish.workspace = true
 
 [dependencies]
 napi.workspace = true
 mercury_boundary.workspace = true
-whisper-rs = { version = "0.16", default-features = false }
+num_cpus = "1.17"
 
-[target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
-whisper-rs = { version = "0.16", default-features = false, features = ["metal"] }
+[build-dependencies]
+cmake = "0.1.58"
