@@ -18,6 +18,7 @@ import { maskGeminiSecrets } from './geminiAccounts.js'
 import { getUserAgent } from '../requestHeaders.js'
 import { googleRedirectWords, isGoogleRedirect } from './geminiRedirect.js'
 import { dumpGeminiWire } from './geminiClient.js'
+import { pinGeminiFiles } from './geminiFiles.js'
 import { fitWireImages } from '../../../engine/message-shapes/imageRequestFit.js'
 import { GEMINI_IMAGE_LIMITS } from '../mediaLimits.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
@@ -295,8 +296,9 @@ export async function* streamGeminiInteractions(options: GeminiInteractionsStrea
       yield { type: 'stream-fault', fault: { kind: 'api-error', code: 'gemini-request-codec', message: safe(error instanceof Error ? error.message : String(error)), retryable: false } }
       return
     }
-    const fitted = fitWireImages(request, GEMINI_IMAGE_LIMITS).request
-    const body = JSON.stringify(options.road.responseMedia === undefined ? fitted : nestGeminiResultMedia(fitted, options.messages, options.road.responseMedia))
+    const pinned = options.apiKeyHeader ? await pinGeminiFiles(request, { interactionsUrl: options.url, apiKey: options.apiKey ?? '', signal: controller.signal, ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}) }) : { request, pinnedSources: new Map<string, string>() }
+    const fitted = fitWireImages(pinned.request, GEMINI_IMAGE_LIMITS).request
+    const body = JSON.stringify(options.road.responseMedia === undefined ? fitted : nestGeminiResultMedia(fitted, options.messages, options.road.responseMedia, pinned.pinnedSources))
     if (options.apiKeyHeader) dumpGeminiWire(options.url, options.request.model, body)
     options.firstByte?.onWait?.(wait)
     firstTimer = startTimeout(() => { firstByteFired = true; controller.abort() }, budgetMs)

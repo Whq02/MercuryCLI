@@ -409,6 +409,7 @@ try {
   check(`…and each of the ${sentLog.length} requests this proof sent ends on a user turn, never on a model turn`, sentLog.length >= 100 && sentLog.every(sent => (sent.request.contents as Content[]).at(-1)?.role === 'user'), `${sentLog.length}`)
 
   await (await import('./gemini-4-request/key-interactions-rows.ts')).rows(check)
+  await (await import('./gemini-4-request/key-files-rows.ts')).rows(check)
 } finally {
   globalThis.fetch = realFetch
 }

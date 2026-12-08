@@ -6,7 +6,11 @@ import { geminiRequestPin } from '../../facts/pins/geminiPins.js'
 
 type GeminiInteractionsText = { type: 'text'; text: string }
 
-type GeminiInteractionsContent = GeminiInteractionsText | { type: 'image' | 'document'; mime_type?: string; data?: string; uri?: string }
+export type GeminiInteractionsInline = { type: 'image' | 'document'; mime_type: string; data: string }
+
+type GeminiInteractionsLinked = { type: 'image' | 'document'; uri: string; mime_type?: string }
+
+export type GeminiInteractionsContent = GeminiInteractionsText | GeminiInteractionsInline | GeminiInteractionsLinked
 
 export type GeminiInteractionsStep =
   | { type: 'user_input'; content: GeminiInteractionsContent[] }
@@ -128,15 +132,17 @@ function interactionContents(content: CompatMessage['content']): GeminiInteracti
   })
 }
 
-export function nestGeminiResultMedia(request: GeminiInteractionsRequest, messages: readonly Message[], accepted: readonly string[]): GeminiInteractionsRequest {
+export function nestGeminiResultMedia(request: GeminiInteractionsRequest, messages: readonly Message[], accepted: readonly string[], pinnedSources: ReadonlyMap<string, string>): GeminiInteractionsRequest {
   const media = toolResultMedia(messages)
   if (media.size === 0) return request
   const input: GeminiInteractionsStep[] = []
   let awaiting: Array<{ step: Extract<GeminiInteractionsStep, { type: 'function_result' }>; payloads: string[] }> = []
   const nests = (item: GeminiInteractionsContent): boolean => {
-    if (item.type === 'text' || item.data === undefined || item.mime_type === undefined || !accepted.includes(item.mime_type)) return false
+    if (item.type === 'text' || item.mime_type === undefined || !accepted.includes(item.mime_type)) return false
+    const payload = 'data' in item ? item.data : pinnedSources.get(item.uri)
+    if (payload === undefined) return false
     for (const waiting of awaiting) {
-      const at = waiting.payloads.indexOf(item.data)
+      const at = waiting.payloads.indexOf(payload)
       if (at === -1) continue
       waiting.payloads.splice(at, 1)
       const { result } = waiting.step
