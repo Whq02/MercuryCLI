@@ -78,14 +78,14 @@ export function frameChordKeys(input: string, key: InputKey, event: InputEvent, 
   return true
 }
 
-export function engineKeys(input: string, key: InputKey, event: InputEvent, { rowAxis, onEngine, stopConfirm, setStopConfirm, focusedEngine, filtering, stepWindow, filterFocus, pastOpenEvent }: PickerKeys): boolean {
+export function engineKeys(input: string, key: InputKey, event: InputEvent, { rowAxis, onEngine, stopConfirm, setStopConfirm, focusedEngine, stepWindow, filterFocus, pastOpenEvent }: PickerKeys): boolean {
   if (rowAxis === 'cancel' && stopConfirm !== null) {
     event.stopImmediatePropagation()
     setStopConfirm(null)
     return true
   }
   const keys = focusedEngine?.keys
-  if ((rowAxis === 'enterChild' || rowAxis === 'leaveChild') && !filtering && keys?.window !== undefined) {
+  if ((rowAxis === 'enterChild' || rowAxis === 'leaveChild') && !filterFocus && keys?.window !== undefined) {
     event.stopImmediatePropagation()
     stepWindow(keys.window, rowAxis === 'enterChild' ? 1 : -1)
     return true

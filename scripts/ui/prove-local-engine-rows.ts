@@ -168,6 +168,20 @@ section("§1 nothing served, llama.cpp found, 16 GiB: the engine's checkpoints a
   run.m.unmount()
 }
 
+section('§1b a search typed, then Tab back to the rows: ←→ change the window there too, as the footer says')
+{
+  const run = await open(await factsFor(), 'claude-opus-5-5')
+  for (const ch of 'qwen3.5-4b') run.m.push(ch)
+  await settle(150)
+  run.m.push(KEY.tab)
+  await settle(120)
+  check('the search finds the 4B, Tab puts the cursor on its row, and the footer offers ←→ for the window', cursorLine(run.m).includes('Qwen3.5 4B') && footer(run.m).includes('←→ window') && flat(run.m).includes('window    32k 64k [128k] 256k · ←→ changes it'), `${cursorLine(run.m)} · ${footer(run.m)}`)
+  run.m.push(KEY.left)
+  await settle(120)
+  check('← steps that window down: the strip marks 64k and the serve line follows', flat(run.m).includes('window    32k [64k] 128k 256k · ←→ changes it') && says(run.m, '--name qwen3.5-4b --context 65536 --prompt-cache-gib 1'), `${lineWith(run.m, 'window')} — engineKeys in src/screen/model-picker/keys.ts steps the window only while no search is typed`)
+  run.m.unmount()
+}
+
 section('§2 a server already answers on the local road: its rows and the engine\'s rows share the one group, and its heading names the server')
 {
   const run = await open(await factsFor(), 'claude-opus-5-5', { local: true })
