@@ -1,13 +1,15 @@
-import { resolve } from 'node:path'
+import { extname, resolve } from 'node:path'
 import { createHash } from 'node:crypto'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { withConfinedCodeAction } from '../../../integrations/lsp/confinedCodeAction.js'
+import { checkReadPermissionForTool } from '../../../permissions/rules/filesystem.js'
 import type { ServerCapabilities } from 'vscode-languageserver-protocol'
-import { type LspRangeLike, type WorkspaceEditLike } from '../../../integrations/lsp/workspaceEditApply.js'
+import { type LspRangeLike, type WorkspaceEditLike, normalizeWorkspaceEdit } from '../../../integrations/lsp/workspaceEditApply.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import type { MercuryLspOpInput, MercuryLspOpOutput, OpEnv } from './types.js'
 import { displayPathFor, type LspWireDiagnostic, syncFileFromDisk } from './shared.js'
 import { pullFileDiagnostics } from './pull.js'
-import { prepareApply } from './prepare.js'
+import { prepareApply, type PreparedApply } from './prepare.js'
 import { previewOf } from './preview.js'
 import { applyPrepared } from './apply.js'
 
@@ -16,7 +18,16 @@ export type WireCodeAction = {
   kind?: string
   edit?: WorkspaceEditLike
   command?: unknown
+  arguments?: unknown[]
+  disabled?: { reason: string }
   data?: unknown
+}
+
+function commandOf(action: WireCodeAction): { command: string; arguments?: unknown[] } | undefined {
+  const value = typeof action.command === 'string' ? action : action.command
+  if (!value || typeof value !== 'object' || !('command' in value) || typeof value.command !== 'string') return undefined
+  if ('arguments' in value && !Array.isArray(value.arguments)) return undefined
+  return { command: value.command, ...('arguments' in value ? { arguments: value.arguments as unknown[] } : {}) }
 }
 
 function actionShape(action: WireCodeAction): 'edit' | 'command-only' | 'lazy' {
@@ -26,7 +37,7 @@ function actionShape(action: WireCodeAction): 'edit' | 'command-only' | 'lazy' {
 }
 
 export function actionIdentity(action: WireCodeAction): string {
-  const material = JSON.stringify([action.title, action.kind ?? '', actionShape(action)])
+  const material = JSON.stringify([action.title, action.kind ?? '', actionShape(action), ...(!action.edit && action.command ? [commandOf(action)] : [])])
   return `ca-${createHash('sha256').update(material).digest('hex').slice(0, 8)}`
 }
 
@@ -35,10 +46,10 @@ async function fetchCodeActions(
   range: LspRangeLike,
   contextDiagnostics: LspWireDiagnostic[],
   only?: string[],
+  request = <R>(method: string, params: unknown) => env.manager.sendRequest<R>(env.absolutePath, method, params),
 ): Promise<WireCodeAction[]> {
   const uri = pathToFileURL(resolve(env.absolutePath)).href
-  const response = await env.manager.sendRequest<Array<WireCodeAction | null> | null>(
-    env.absolutePath,
+  const response = await request<Array<WireCodeAction | null> | null>(
     'textDocument/codeAction',
     {
       textDocument: { uri },
@@ -59,28 +70,28 @@ async function fetchCodeActions(
 async function resolveActionEdit(
   env: OpEnv,
   action: WireCodeAction,
-): Promise<{ edit?: WorkspaceEditLike; resolveFailure?: string }> {
+  capabilities = env.manager.getServerForFile(env.absolutePath)?.capabilities as ServerCapabilities | undefined,
+  request = <R>(method: string, params: unknown) => env.manager.sendRequest<R>(env.absolutePath, method, params),
+): Promise<{ edit?: WorkspaceEditLike; command?: ReturnType<typeof commandOf>; resolveFailure?: string }> {
   if (action.edit) return { edit: action.edit }
-  const claimant = env.manager.getServerForFile(env.absolutePath)
-  const capabilities = claimant?.capabilities as ServerCapabilities | undefined
   const resolveProvider = Boolean(
     (capabilities?.codeActionProvider as { resolveProvider?: boolean } | undefined)
       ?.resolveProvider,
   )
-  if (!resolveProvider) return {}
+  if (!resolveProvider || typeof action.command === 'string') return { command: commandOf(action) }
   try {
-    const resolved = await env.manager.sendRequest<WireCodeAction | null>(
-      env.absolutePath,
+    const resolved = await request<WireCodeAction | null>(
       'codeAction/resolve',
       action,
     )
-    return resolved?.edit ? { edit: resolved.edit } : {}
+    return resolved?.edit ? { edit: resolved.edit } : { command: commandOf(resolved ?? action) }
   } catch (error) {
     const failure = error instanceof Error ? error.message : String(error)
     logForDebugging(
       `lsp ops: codeAction/resolve failed for "${action.title}": ${failure}`,
     )
-    return { resolveFailure: failure }
+    const command = commandOf(action)
+    return command ? { command } : { resolveFailure: failure }
   }
 }
 
@@ -112,7 +123,7 @@ export const CODE_ACTION_RERUN_HINT =
 export async function opCodeActions(env: OpEnv): Promise<MercuryLspOpOutput> {
   const input = env.input
   const display = displayPathFor(env.cwd, env.absolutePath)
-  await syncFileFromDisk(env.manager, env.absolutePath, env.context)
+  const source = await syncFileFromDisk(env.manager, env.absolutePath, env.context)
   const range = inputRange(input)
   const kind = input.kind?.trim() || undefined
   const only = kind !== undefined ? [kind] : undefined
@@ -242,18 +253,62 @@ export async function opCodeActions(env: OpEnv): Promise<MercuryLspOpOutput> {
       },
     }
   }
-  if (!selectedResolution.edit) {
-    return {
-      result: `Apply refused: "${selected.title}" carries no workspace edit (a command-only action). Mercury refuses command execution via LSP — apply an edit-shaped action or make the change directly.`,
-      resultCount: 0,
-      fileCount: 0,
-      applied: false,
-      effect: {
-        outcome: 'failed',
-        changedPaths: [],
-        evidence: 'command-only action refused',
-      },
+  const finish = async (prepared: PreparedApply): Promise<MercuryLspOpOutput> => {
+    if (!prepared.ok) {
+      return {
+        result: `${input.apply === true ? 'Apply' : 'Preview'} failed for "${selected.title}": ${prepared.reason}`,
+        resultCount: 0,
+        fileCount: 0,
+        applied: false,
+        effect: {
+          outcome: 'failed',
+          changedPaths: [],
+          evidence: 'code-action preparation failed — nothing written',
+        },
+      }
     }
+    if (input.apply !== true) {
+      const preview = previewOf(env, 'codeActions', prepared.files, prepared.snapshots, `and actionId: "${actionIdentity(selected)}" to apply it`)
+      return { ...preview, result: `"${selected.title}" (${actionIdentity(selected)})\n${preview.result}` }
+    }
+    const applied = await applyPrepared(
+      env,
+      'codeActions',
+      prepared.files,
+      prepared.snapshots,
+      `"${selected.title}" (${actionIdentity(selected)})\n`,
+    )
+    return applied.output
+  }
+  if (selected.disabled) return finish({ ok: false, reason: selected.disabled.reason })
+  if (!selectedResolution.edit) {
+    const selectedCommand = selectedResolution.command
+    const server = env.manager.getServerForFile(env.absolutePath)
+    if (!selectedCommand || !server) return finish({ ok: false, reason: 'the selected action has neither an edit nor a server command' })
+    return finish(await prepareApply(env, snapshots => withConfinedCodeAction(server, env.cwd, env.context.abortController?.signal, async connection => {
+      for (const [abs, text] of snapshots) {
+        const languageId = server.config.extensionToLanguage[extname(abs).toLowerCase()]
+        if (languageId) await connection.notify('textDocument/didOpen', { textDocument: { uri: pathToFileURL(abs).href, languageId, version: 1, text } })
+      }
+      const fresh = await fetchCodeActions(env, range, contextDiagnostics, only, connection.request)
+      const matches = fresh.filter(action => actionIdentity(action) === actionIdentity(selected))
+      if (matches.length !== 1 || matches[0]!.disabled) throw new Error('the selected action is no longer offered unambiguously in the confined session')
+      const { command } = await resolveActionEdit(env, matches[0]!, connection.capabilities, connection.request)
+      if (!command || JSON.stringify(command) !== JSON.stringify(selectedCommand)) throw new Error('the selected command changed in the confined session')
+      const edit = await connection.capture(command)
+      const normalized = normalizeWorkspaceEdit(edit)
+      if (!normalized.ok) throw new Error(normalized.reason)
+      for (const entry of edit.documentChanges ?? []) {
+        const doc = (entry as { textDocument?: { version?: number | null; uri: string } }).textDocument
+        if (doc?.version != null && (doc.version !== 1 || !snapshots.has(fileURLToPath(doc.uri)))) throw new Error('command edit refers to a different document version')
+      }
+      for (const { uri } of normalized.files) {
+        const path = fileURLToPath(uri)
+        const decision = checkReadPermissionForTool(env.tool, { filePath: path }, env.context.getAppState().toolPermissionContext)
+        if (decision.behavior === 'deny' || (decision.behavior !== 'allow' && path !== env.absolutePath)) throw new Error(`permission to read ${path} was not granted`)
+      }
+      return edit
+    }), { synced: [env.absolutePath, source] }))
   }
 
   const selectedTitle = selected.title
@@ -272,30 +327,5 @@ export async function opCodeActions(env: OpEnv): Promise<MercuryLspOpOutput> {
     if (!match) return null
     return (await resolveActionEdit(env, match)).edit ?? null
   }
-  const prepared = await prepareApply(env, requestEdit)
-  if (!prepared.ok) {
-    return {
-      result: `${input.apply === true ? 'Apply' : 'Preview'} failed for "${selected.title}": ${prepared.reason}`,
-      resultCount: 0,
-      fileCount: 0,
-      applied: false,
-      effect: {
-        outcome: 'failed',
-        changedPaths: [],
-        evidence: 'code-action preparation failed — nothing written',
-      },
-    }
-  }
-  if (input.apply !== true) {
-    const preview = previewOf(env, 'codeActions', prepared.files, prepared.snapshots, `and actionId: "${actionIdentity(selected)}" to apply it`)
-    return { ...preview, result: `"${selected.title}" (${actionIdentity(selected)})\n${preview.result}` }
-  }
-  const applied = await applyPrepared(
-    env,
-    'codeActions',
-    prepared.files,
-    prepared.snapshots,
-    `"${selected.title}" (${actionIdentity(selected)})\n`,
-  )
-  return applied.output
+  return finish(await prepareApply(env, requestEdit))
 }

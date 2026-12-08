@@ -127,7 +127,7 @@ section('§8 the screen: the collapsed line shows the cause, and a failed result
   const React = (await import('react')).default
   const { renderToString } = await import(path.join(import.meta.dir, '../../src/screen/renderer/staticRender.tsx'))
   const { renderToolUseErrorMessage, renderToolResultMessage } = await import(path.join(import.meta.dir, '../../src/tools/lsp/rows.tsx'))
-  const tagged = '<tool_use_error>diagnostics requires paths (up to 50 files or directories) or filePath for one file; neither was given. Example: {"operation":"diagnostics","paths":["/absolute/path/a.ts","/absolute/path/src"]}. Nothing was sent to a language server.</tool_use_error>'
+  const tagged = '<tool_use_error>diagnostics requires paths (up to 500 files or directories) or filePath for one file; neither was given. Example: {"operation":"diagnostics","paths":["/absolute/path/a.ts","/absolute/path/src"]}. Nothing was sent to a language server.</tool_use_error>'
   const collapsed = await renderToString(React.createElement(React.Fragment, null, renderToolUseErrorMessage(tagged, { verbose: false })), 160)
   check('the collapsed error line names the cause', /LspRead: diagnostics requires paths/.test(collapsed), collapsed)
   check('…and no longer says the bare "LSP operation failed"', !/LSP operation failed/.test(collapsed), collapsed)
@@ -147,6 +147,53 @@ await withServer('fail-then-ok', { env: { FAILING_LSP_MODE: 'fail-then-ok', FAIL
   check('both files checked, one error found', /^2 of 2 file\(s\) checked — 1 error\(s\)/.test(out.text), out.text)
   check('the fixture’s diagnostic is listed', /main\.ts:2:14 fixture-ts 2322/.test(out.text), out.text)
 })
+
+section('a large refactor checks each file once in bounded parallel pulls, reporting in path order')
+await withServer('slow-diagnostics', {}, async door => {
+  const names = Array.from({ length: 120 }, (_, i) => `${String(i).padStart(3, '0')}.ts`)
+  const bulk = writeProject(project, 'bulk', Object.fromEntries(names.map(name => [name, 'export {}\n'])))
+  const start = performance.now()
+  for (let i = 0; i < 100; i += 50) {
+    await door.drive({ operation: 'diagnostics', paths: names.slice(i, i + 50).map(name => path.join(bulk, name)) })
+  }
+  console.log(`  100 files (two 50-file batches): ${Math.round(performance.now() - start)} ms`)
+  const scan = await door.drive({ operation: 'diagnostics', paths: [bulk, path.join(bulk, names[0]!)] })
+  const rows = [...scan.text.matchAll(/bulk\/(\d+\.ts):2:14 fixture-ts 2322 pending (\d+)/g)]
+  const peak = Math.max(...rows.map(row => Number(row[2])))
+  check('120 exact findings despite overlapping paths', !scan.isError && scan.text.startsWith('120 of 120 file(s) checked — 120 error(s)') && JSON.stringify(rows.map(row => row[1])) === JSON.stringify(names), scan.text.slice(0, 350))
+  check('the server saw simultaneous but bounded pulls', peak > 1 && peak <= 8, `peak ${peak}`)
+})
+
+section('command-backed actions send edits through the same transaction as literal edits')
+process.env.MERCURY_LSP_SERVERS = JSON.stringify(fixtureServer('command', FAILING_SERVER, { FAILING_LSP_MODE: 'command-action' }, '.ts', 'typescript'))
+{
+  const door = await openToolDoor(project, 'LspCodeAction')
+  try {
+    const initial = readFileSync(lib, 'utf8')
+    const select = { filePath: lib, line: 1, character: 1, actionIndex: 0 }
+    const resolved = await door.drive({ ...select, actionIndex: 3 })
+    check('command-bearing literals resolve to edits without data or an executable command', typeof resolved.data?.plan === 'string' && resolved.text.includes('// resolved') && readFileSync(lib, 'utf8') === initial, resolved.text)
+    const preview = await door.drive(select)
+    if (process.platform === 'win32' || (process.platform === 'linux' && /write confinement unavailable/.test(preview.text))) {
+      check('unavailable write confinement fails closed', preview.isError && /write confinement unavailable/.test(preview.text), preview.text)
+    } else {
+      check('preview captures the reverse request and writes nothing', typeof preview.data?.plan === 'string' && readFileSync(lib, 'utf8') === initial, preview.text)
+      const unread = await door.drive({ ...select, apply: true })
+      check('an unread command target is refused without a write', /read-before-edit/.test(unread.text) && readFileSync(lib, 'utf8') === initial, unread.text)
+      const stale = await door.drive({ ...select, apply: true, plan: 'lsp-stale' })
+      check('a stale command plan writes nothing', /no longer matches/.test(stale.text) && readFileSync(lib, 'utf8') === initial, stale.text)
+      for (const apply of [false, true]) {
+        const double = await door.drive({ ...select, actionIndex: 2, apply, plan: preview.data?.plan })
+        check(`two reverse edits are refused before either write, apply=${apply}`, /multiple workspace edits/.test(double.text) && readFileSync(lib, 'utf8') === initial, double.text)
+      }
+      const applied = await door.drive({ ...select, apply: true, plan: preview.data?.plan })
+      check('the previewed command edit applies through the transaction', applied.data?.applied === true && readFileSync(lib, 'utf8') === '// fixed\n' + initial, applied.text)
+      const none = await door.drive({ ...select, actionIndex: 1 })
+      check('command with no reverse request is reported honestly', /emitted no workspace edit/.test(none.text), none.text)
+    }
+    check('the server cannot write an unreviewed neighbouring file', !existsSync(path.join(project, 'unreviewed.txt')))
+  } finally { await door.close() }
+}
 
 cleanup(scratch)
 finish('prove-lsp-failure-words')

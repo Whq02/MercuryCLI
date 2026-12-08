@@ -13,8 +13,6 @@ const MAX_LSP_FILE_BYTES = 10_000_000
 
 export const PREPARE_ROUNDS = 3
 
-export const WORKSPACE_DIAG_FILE_CAP = 50
-
 export const PATH_RENAME_FILE_CAP = 100
 
 export const SERVER_SYNC_DEADLINE_MS = 4_000

@@ -64,8 +64,9 @@ Positions use the 1-based `line` and `character` that Read shows.
 - `documentSymbol` takes `filePath`.
 - `workspaceSymbol` takes `query`, optionally `limit` (default 50, at most 200)
   and `filePath` to choose a language server.
-- `diagnostics` takes `filePath` for one file, or `paths` for up to 50 files or
-  directories. Directories expand to files covered by configured servers.
+- `diagnostics` takes `filePath` for one file, or `paths` for up to 500 files or
+  directories. A scan checks up to 500 distinct files covered by configured
+  servers and reports when it reaches that limit.
 - `serverStatus` lists each server's state, restarts, last error and capabilities;
   optional `filePath` marks the server that covers it.
 
@@ -162,8 +163,10 @@ Pass `filePath`, `line` and `character`, optionally `endLine` and
 - `apply: true` with an action selector applies it; a kind that leaves exactly
   one action can select that action itself. `actionIndex` is positional;
   `actionId` is the safer selector.
-- Command-only actions are refused. A refactor requiring declaration movement
-  belongs to `LspMoveSymbol`.
+- A command-backed action runs in a separate read-only server on supported
+  macOS and Linux hosts. Mercury captures one workspace edit for the same
+  preview and apply checks. If confinement is unavailable, or the command
+  returns no edit or multiple edits, nothing is applied.
 
 ## LspFormat and LspRequest
 

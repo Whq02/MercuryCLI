@@ -38,12 +38,12 @@ try {
   check('diagnostics paths expands directories and keeps the public operation', !workspace.isError && /2 of 2 file\(s\) checked/.test(workspace.text) && workspace.data?.operation === 'diagnostics', workspace.text)
   const empty = await door.drive({ operation: 'diagnostics', paths: [], filePath: main })
   check('empty paths takes the single-file road', !empty.isError && /1 diagnostics/.test(empty.text), empty.text)
-  const tooMany = await door.drive({ operation: 'diagnostics', paths: Array(51).fill(main) })
-  check('51 paths is a schema refusal', tooMany.isError && /50/.test(tooMany.text), tooMany.text)
+  const tooMany = await door.drive({ operation: 'diagnostics', paths: Array(501).fill(main) })
+  check('501 paths is a schema refusal', tooMany.isError && /500/.test(tooMany.text), tooMany.text)
   const missingMessages = [
     [{ operation: 'documentSymbol' }, 'documentSymbol reads filePath, which is missing. Example: {"operation":"documentSymbol","filePath":"/absolute/path/file.ts"}. Nothing was sent to a language server.'],
     [{ operation: 'workspaceSymbol' }, 'workspaceSymbol requires a non-empty query (a symbol name or substring). Example: {"operation":"workspaceSymbol","query":"parseConfig"}. Nothing was sent to a language server.'],
-    [{ operation: 'diagnostics' }, 'diagnostics requires paths (up to 50 files or directories) or filePath for one file; neither was given. Example: {"operation":"diagnostics","paths":["/absolute/path/a.ts","/absolute/path/src"]}. Nothing was sent to a language server.'],
+    [{ operation: 'diagnostics' }, 'diagnostics requires paths (up to 500 files or directories) or filePath for one file; neither was given. Example: {"operation":"diagnostics","paths":["/absolute/path/a.ts","/absolute/path/src"]}. Nothing was sent to a language server.'],
   ] as const
   for (const [input, expected] of missingMessages) {
     const answer = await door.drive(input)

@@ -51,7 +51,7 @@ function check(name: string, ok: boolean, detail?: string): void {
     LspRename: '7ce7e31decab00a564947aca7518da973b200dc5398b82d97a8e5023aaad7350',
     LspMoveSymbol: 'd06e6490705f7f8fc0f8b7190ccee3b6a0e306d13c8462a88d6c66f1fae9ab93',
     LspMoveFile: 'a26e776bb09eec4ee1d7a127e121b65fcb3454b8aab1c59468220c21af6f8bed',
-    LspCodeAction: '6b3f0fd4e2496b6c2b7534e3075363cf0561248bc6c6417189b2988697f7c0ff',
+    LspCodeAction: 'eb9a731038d42126f1ce8c02e5e6a4946090e15b3c67a3ecd6a03a15f15fddee',
     LspFormat: '512eb9b28f3d5c64d6ce670279d9c649fc26cfe5bea02db2c9b155e8a47fb29f',
     LspRequest: 'b533e047b9e67711d4696e07a4b9a03f3a7dc1540e118be2c7fe886a7da5f091',
   }
