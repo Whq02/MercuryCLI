@@ -79,24 +79,19 @@ export async function runWebLspSidecar(
 ): Promise<number> {
   const log = opts.log ?? (() => {})
 
-  const [
-    { getCSSLanguageService, getLESSLanguageService, getSCSSLanguageService },
-    { getLanguageService: getHtmlLanguageService },
-    { getLanguageService: getJsonLanguageService },
-    { getLanguageService: getYamlLanguageService },
-  ] = await Promise.all([
+  const [css, html, json, yaml] = await Promise.all([
     import('vscode-css-languageservice/lib/esm/cssLanguageService.js'),
     import('vscode-html-languageservice/lib/esm/htmlLanguageService.js'),
     import('vscode-json-languageservice/lib/esm/jsonLanguageService.js'),
     import('yaml-language-server/lib/esm/languageservice/yamlLanguageService.js'),
   ])
-  const htmlService = getHtmlLanguageService()
-  const cssService = getCSSLanguageService()
-  const scssService = getSCSSLanguageService()
-  const lessService = getLESSLanguageService()
-  const jsonService = getJsonLanguageService({ schemaRequestService: schemaRequest })
+  const htmlService = html.getLanguageService()
+  const cssService = css.getCSSLanguageService()
+  const scssService = css.getSCSSLanguageService()
+  const lessService = css.getLESSLanguageService()
+  const jsonService = json.getLanguageService({ schemaRequestService: schemaRequest })
   const yamlService = (
-    getYamlLanguageService as unknown as (
+    yaml.getLanguageService as unknown as (
       schemaRequestService: (uri: string) => Promise<string>,
       workspaceContext: { resolveRelativePath(relative: string, resource: string): string },
     ) => YamlServiceShape
