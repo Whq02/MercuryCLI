@@ -447,6 +447,26 @@ async function main(): Promise<void> {
       check('an overlong column stays on its line ' + JSON.stringify(newline), pastEnd === null, JSON.stringify(pastEnd) + '; a hover at a column past the end of its line must return null, so clamp the position to that line in the sidecar position conversion under src/integrations/lsp/ts-sidecar/sidecar')
     }
 
+    const { navTreeToSymbols } = await import('../../src/integrations/lsp/ts-sidecar/sidecar/convert.ts')
+    const endings = ['\n', '\r\n', '\r']
+    let wide = ''
+    const declared: { text: string; kind: string; kindModifiers: string; spans: { start: number; length: number }[]; nameSpan: { start: number; length: number } }[] = []
+    const placedAt: { line: number; character: number }[] = []
+    for (let i = 0; i < 4_000; i++) {
+      const lead = i % 400 === 7 ? '/* 名前😀 */ ' : ''
+      const declaration = `export const s${i}: number = ${i}`
+      const start = wide.length + lead.length
+      declared.push({ text: `s${i}`, kind: 'const', kindModifiers: 'export', spans: [{ start, length: declaration.length }], nameSpan: { start: start + 13, length: `s${i}`.length } })
+      placedAt.push({ line: i, character: lead.length + 13 })
+      wide += lead + declaration + endings[i % 3]
+    }
+    const began = performance.now()
+    const converted = navTreeToSymbols(wide, declared as never)
+    const tookMs = performance.now() - began
+    const misplaced = converted.findIndex((symbol, i) => symbol.selectionRange.start.line !== placedAt[i]?.line || symbol.selectionRange.start.character !== placedAt[i]?.character)
+    check('documentSymbol: 4,000 declarations over \\n, \\r\\n and \\r, some after CJK and an emoji, each at its line and UTF-16 column', converted.length === 4_000 && misplaced === -1, `${converted.length} symbols; first misplaced ${misplaced} ${JSON.stringify(converted[misplaced]?.selectionRange)}; fix the position conversion in src/integrations/lsp/ts-sidecar/sidecar/lsp.ts`)
+    check(`documentSymbol: the 4,000 are placed in one pass over the text (${tookMs.toFixed(1)} ms, under 200 ms)`, tookMs < 200, 'navTreeToSymbols in src/integrations/lsp/ts-sidecar/sidecar/convert.ts must find the line starts once per text (linesOf in src/integrations/lsp/ts-sidecar/sidecar/lsp.ts), not twice per symbol')
+
     await client.request('shutdown', null, 5000)
     client.notify('exit', null)
     const code = await client.waitForExit()

@@ -69,33 +69,48 @@ function lineStartsOf(text: string): number[] {
   return starts
 }
 
-export function offsetAt(text: string, pos: LspPosition): number {
+export interface TextLines {
+  offsetAt(pos: LspPosition): number
+  positionAt(offset: number): LspPosition
+  spanToRange(start: number, length: number): LspRange
+}
+
+export function linesOf(text: string): TextLines {
   const starts = lineStartsOf(text)
-  if (pos.line >= starts.length) return text.length
-  const lineStart = starts[pos.line] ?? text.length
-  let lineEnd = pos.line + 1 < starts.length ? (starts[pos.line + 1] ?? text.length) : text.length
-  while (lineEnd > lineStart && (text[lineEnd - 1] === '\n' || text[lineEnd - 1] === '\r')) lineEnd--
-  return Math.min(lineStart + Math.max(0, pos.character), lineEnd)
+  const positionAt = (offset: number): LspPosition => {
+    const clamped = Math.max(0, Math.min(offset, text.length))
+    let lo = 0
+    let hi = starts.length - 1
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2)
+      if ((starts[mid] ?? 0) <= clamped) lo = mid
+      else hi = mid - 1
+    }
+    return { line: lo, character: clamped - (starts[lo] ?? 0) }
+  }
+  return {
+    offsetAt(pos) {
+      if (pos.line >= starts.length) return text.length
+      const lineStart = starts[pos.line] ?? text.length
+      let lineEnd = pos.line + 1 < starts.length ? (starts[pos.line + 1] ?? text.length) : text.length
+      while (lineEnd > lineStart && (text[lineEnd - 1] === '\n' || text[lineEnd - 1] === '\r')) lineEnd--
+      return Math.min(lineStart + Math.max(0, pos.character), lineEnd)
+    },
+    positionAt,
+    spanToRange: (start, length) => ({ start: positionAt(start), end: positionAt(start + length) }),
+  }
+}
+
+export function offsetAt(text: string, pos: LspPosition): number {
+  return linesOf(text).offsetAt(pos)
 }
 
 export function positionAt(text: string, offset: number): LspPosition {
-  const clamped = Math.max(0, Math.min(offset, text.length))
-  const starts = lineStartsOf(text)
-  let lo = 0
-  let hi = starts.length - 1
-  while (lo < hi) {
-    const mid = Math.ceil((lo + hi) / 2)
-    if ((starts[mid] ?? 0) <= clamped) lo = mid
-    else hi = mid - 1
-  }
-  return { line: lo, character: clamped - (starts[lo] ?? 0) }
+  return linesOf(text).positionAt(offset)
 }
 
 export function spanToRange(text: string, start: number, length: number): LspRange {
-  return {
-    start: positionAt(text, start),
-    end: positionAt(text, start + length),
-  }
+  return linesOf(text).spanToRange(start, length)
 }
 
 export function toUri(file: string): string {
