@@ -219,11 +219,7 @@ impl Model {
                     .collect::<Vec<_>>()
                     .join(" "),
                 start_ms: unsafe { asr_t0(raw, i) } as f64 * 10.,
-                end_ms: if self.info.engine == "parakeet" && segments == 1 {
-                    samples.len() as f64 / 16.
-                } else {
-                    (unsafe { asr_t1(raw, i) } as f64 * 10.).min(samples.len() as f64 / 16.)
-                },
+                end_ms: (unsafe { asr_t1(raw, i) } as f64 * 10.).min(samples.len() as f64 / 16.),
             })
             .collect::<Vec<_>>();
         let language = text(unsafe { asr_language(raw) });

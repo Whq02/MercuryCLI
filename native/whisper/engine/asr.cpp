@@ -1,5 +1,5 @@
 #include "whisper.h"
-#include "parakeet.h"
+#include "parakeet-segments.h"
 #include <algorithm>
 #include <cstring>
 #include <new>
@@ -14,6 +14,7 @@ struct Decoder {
     Model *model;
     whisper_state *w = nullptr;
     parakeet_state *p = nullptr;
+    std::vector<SpeechSegment> sentences;
     ~Decoder() { if (w) whisper_free_state(w); if (p) parakeet_free_state(p); }
 };
 
@@ -67,7 +68,9 @@ int asr_decode(Decoder *s, const float *samples, int len, int threads, const cha
         p.abort_callback_user_data = data;
         p.n_threads = threads;
         p.no_context = true;
-        return parakeet_full_with_state(s->model->p, s->p, p, samples, len);
+        const int code = parakeet_full_with_state(s->model->p, s->p, p, samples, len);
+        if (code != 0) return code;
+        return split_parakeet(s->model->p, s->p, len, s->sentences) ? 0 : -10;
     }
     auto p = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
     p.abort_callback = abort;
@@ -81,11 +84,11 @@ int asr_decode(Decoder *s, const float *samples, int len, int threads, const cha
     p.initial_prompt = prompt;
     return whisper_full_with_state(s->model->w, s->w, p, samples, len);
 }
-int asr_segments(Decoder *s) { return s->p ? parakeet_full_n_segments_from_state(s->p) : whisper_full_n_segments_from_state(s->w); }
+int asr_segments(Decoder *s) { return s->p ? static_cast<int>(s->sentences.size()) : whisper_full_n_segments_from_state(s->w); }
 const char *asr_language(Decoder *s) { return s->p ? "" : whisper_lang_str(whisper_full_lang_id_from_state(s->w)); }
-const char *asr_text(Decoder *s, int i) { return s->p ? parakeet_full_get_segment_text_from_state(s->p,i) : whisper_full_get_segment_text_from_state(s->w,i); }
-int64_t asr_t0(Decoder *s, int i) { return s->p ? parakeet_full_get_segment_t0_from_state(s->p,i) : whisper_full_get_segment_t0_from_state(s->w,i); }
-int64_t asr_t1(Decoder *s, int i) { return s->p ? parakeet_full_get_segment_t1_from_state(s->p,i) : whisper_full_get_segment_t1_from_state(s->w,i); }
+const char *asr_text(Decoder *s, int i) { return s->p ? s->sentences[i].text.c_str() : whisper_full_get_segment_text_from_state(s->w,i); }
+int64_t asr_t0(Decoder *s, int i) { return s->p ? s->sentences[i].start : whisper_full_get_segment_t0_from_state(s->w,i); }
+int64_t asr_t1(Decoder *s, int i) { return s->p ? s->sentences[i].end : whisper_full_get_segment_t1_from_state(s->w,i); }
 whisper_vad_context *asr_vad_load(const uint8_t *bytes, size_t len) {
     struct Input { const uint8_t *at; size_t remaining; } input{bytes, len};
     whisper_model_loader loader{&input,

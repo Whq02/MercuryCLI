@@ -39,6 +39,12 @@ async function main() {
   await batch
   assert.equal(take.text, (await a.transcribe(h, pcm.subarray(0, 2 * take.samples), opts)).text)
   const withPause = Buffer.concat([pcm, Buffer.alloc(48000)])
+  if (a.modelInfo(h).engine === 'parakeet') {
+    const two = await a.transcribe(h, Buffer.concat([withPause, pcm]), opts)
+    assert.ok(two.timedSegments.length >= 2, 'Parakeet returned one whole-take timestamp for separated speech')
+    assert.equal(two.timedSegments.map(s => s.text).join(' '), two.text)
+    for (let i = 1; i < two.timedSegments.length; i++) assert.ok(two.timedSegments[i].startMs >= two.timedSegments[i - 1].endMs)
+  }
   for (const resume of [false, true]) {
     const stream = await a.openStream(h, opts)
     a.feedStream(stream, withPause)
