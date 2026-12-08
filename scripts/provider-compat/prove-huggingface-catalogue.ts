@@ -289,8 +289,7 @@ section('5 · the wire')
   check('parseRateLimitHeader reads the lowest remaining across policies', parseRateLimitHeader('"a";r=9;t=5, "b";r=2;t=50')?.remaining === 2 && parseRateLimitHeader(null) === undefined)
 
   __resetHuggingfaceUsageStateForTest()
-  const { getSessionId } = await import('../../src/boot/process-state/processState.ts')
-  const { UUID_REGEX } = await import('../../src/platform/primitives/uuid.ts')
+  const { processOwnerForLane } = await import('../../src/engine/run-owner/resolveOwner.ts')
   const { createUserMessage } = await import('../../src/engine/messages/messages.ts')
   const { asSystemPrompt } = await import('../../src/engine/system-prompt/systemPromptType.ts')
   const sent: Array<{ session: string | null; billTo: string | null }> = []
@@ -307,19 +306,24 @@ section('5 · the wire')
   const routerBase = process.env.MERCURY_HUGGINGFACE_API_BASE
   process.env.MERCURY_HUGGINGFACE_API_BASE = `http://127.0.0.1:${router.port}/v1`
   process.env.MERCURY_HUGGINGFACE_BILL_TO = 'my-org'
-  const opening = createUserMessage({ content: 'hello router' })
-  const turn = async (messages: unknown[], agentId?: string) => {
+  const turn = async (messages: unknown[], seat: { agentId?: string; ownerKey?: string } = {}) => {
     const rows: Array<{ type: string; isApiErrorMessage?: boolean }> = []
-    for await (const row of huggingfaceCallModel({ messages, systemPrompt: asSystemPrompt(['Fixture']), tools: [], thinkingConfig: { type: 'disabled' }, signal: new AbortController().signal, options: { model: 'huggingface/openai/gpt-oss-120b', querySource: 'main_thread', isNonInteractiveSession: true, getToolPermissionContext: async () => ({}), agents: [], hasAppendSystemPrompt: false, mcpTools: [], ...(agentId !== undefined ? { agentId } : {}) } } as never)) rows.push(row as { type: string; isApiErrorMessage?: boolean })
+    for await (const row of huggingfaceCallModel({ messages, systemPrompt: asSystemPrompt(['Fixture']), tools: [], thinkingConfig: { type: 'disabled' }, signal: new AbortController().signal, options: { model: 'huggingface/openai/gpt-oss-120b', querySource: 'main_thread', isNonInteractiveSession: true, getToolPermissionContext: async () => ({}), agents: [], hasAppendSystemPrompt: false, mcpTools: [], ...seat } } as never)) rows.push(row as { type: string; isApiErrorMessage?: boolean })
     return rows.filter(row => row.type === 'assistant')
   }
   try {
+    const opening = createUserMessage({ content: 'hello router' })
     const answered = await turn([opening])
     await turn([opening, ...answered, createUserMessage({ content: 'and again' })])
-    await turn([opening], 'fixture-crewmate')
-    await turn([opening], 'fixture-crewmate')
-    check('the router keeps each conversation on one provider (huggingface.co/docs/inference-providers prompt caching, read 2026-12-08): every turn sends X-HF-Session-Id as a UUID, the session\'s own on the main thread', sent.length === 4 && sent.every(row => row.session !== null && UUID_REGEX.test(row.session)) && sent[0]!.session === getSessionId() && sent[1]!.session === getSessionId(), `${JSON.stringify(sent)} — huggingfaceCallModel in src/models/roads/huggingface/huggingfaceCallModel.ts must send X-HF-Session-Id on every turn`)
-    check('a crewmate is its own conversation: a stable UUID of its own, beside the bill-to org', sent[2]!.session === sent[3]!.session && sent[2]!.session !== getSessionId() && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(sent[2]!.session ?? '') && sent.every(row => row.billTo === 'my-org'), `${JSON.stringify(sent)} — huggingfaceCallModel in src/models/roads/huggingface/huggingfaceCallModel.ts must derive the crewmate's id from the session and its agent id`)
+    await turn([createUserMessage({ content: 'another task' })])
+    const brief = createUserMessage({ content: 'a crewmate brief' })
+    const briefed = await turn([brief], { agentId: 'fixture-crewmate' })
+    await turn([brief, ...briefed, createUserMessage({ content: 'the fork goes on' })], { agentId: 'fork-of-crewmate', ownerKey: String(processOwnerForLane('fixture-crewmate')) })
+    await turn([brief], { agentId: 'unrelated-crewmate' })
+    const ids = sent.map(row => row.session)
+    const lineage = ids.map(id => String.fromCharCode(65 + [...new Set(ids)].indexOf(id))).join('')
+    check('X-HF-Session-Id names the conversation (huggingface.co/docs/inference-providers prompt caching, read 2026-12-08): a UUID per conversation, so [a main turn, its next turn, another main task, a crewmate, a fork of that crewmate, an unrelated crewmate on the same rows] reads A,A,B,C,C,D', sent.length === 6 && ids.every(id => /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id ?? '')) && lineage === 'AABCCD', `${lineage} from ${JSON.stringify(ids)} — huggingfaceLaneProfile.extraHeaders in src/models/roads/huggingface/huggingfaceCallModel.ts must make the UUID from the conversation key that streamOneCompatAttempt in src/models/roads/openaicompat/chat-call-model/attempt.ts hands it`)
+    check('X-HF-Bill-To still rides beside it on every turn', sent.length === 6 && sent.every(row => row.billTo === 'my-org'), JSON.stringify(sent))
   } finally {
     router.stop(true)
     process.env.MERCURY_HUGGINGFACE_API_BASE = routerBase
