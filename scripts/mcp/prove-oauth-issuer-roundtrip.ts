@@ -131,7 +131,7 @@ try {
         `release()`,
       ].join('\n'),
     ],
-    { stdout: 'pipe', stderr: 'pipe' },
+    { stdout: 'pipe', stderr: 'pipe', env: process.env },
   )
   const said = elsewhere.stdout.getReader()
   let heard = ''
