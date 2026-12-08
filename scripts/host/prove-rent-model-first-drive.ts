@@ -1,8 +1,9 @@
 import './loopbackOnly.ts'
 import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { readDistCliText } from '../lib/copyDistChunks.ts'
 import { KEY, mountOffscreen, waitFor, type Mounted } from '../lib/settingsPopupHarness.ts'
 import { llmhostFixture } from '../providers/lib/llmhostFixture.ts'
 import { runpodFixture, fakeSshRunner, liveCatalogue } from './runpodFixture.mjs'
@@ -353,7 +354,7 @@ try {
   rp.state.customGpus = null
 
   if (bundlePath) {
-    const bundleText = readFileSync(resolve(bundlePath), 'utf8')
+    const bundleText = readDistCliText(dirname(resolve(bundlePath)))
     check('built bundle carries rental consent and ambiguous-create actions', ['Watch for stock and rent at this price or less', 'Choose a GPU shape · live Runpod stock', ' may exist: ', ' gave no clear answer to the create'].every(part => bundleText.includes(part)))
   }
 
