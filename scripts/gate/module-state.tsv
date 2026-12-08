@@ -5419,7 +5419,6 @@ src/tools/document/schema.ts	block	process	module	Load-time definition shared by
 src/tools/document/schema.ts	cell	process	module	Load-time definition shared by all callers
 src/tools/document/schema.ts	documentSchema	process	module	Load-time definition shared by all callers
 src/tools/document/schema.ts	rows	process	module	Load-time definition shared by all callers
-src/tools/document/workbook.ts	Workbook	process	module	Load-time definition shared by all callers
 src/tools/edit/EditTool.ts	EditTool	process	module	Load-time definition shared by all callers
 src/tools/edit/call/editMatching.ts	CONTROL_SEQUENCES	process	module	Load-time table with no local writer
 src/tools/edit/call/editMatching.ts	DESANITIZATION_TABLE	process	module	Load-time list with no local writer

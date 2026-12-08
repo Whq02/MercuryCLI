@@ -13,3 +13,8 @@ declare module 'proper-lockfile' {
   export const check: any
   export const checkSync: any
 }
+
+declare module 'exceljs/lib/exceljs.bare.js' {
+  const excel: Pick<typeof import('exceljs'), 'Workbook'>
+  export default excel
+}

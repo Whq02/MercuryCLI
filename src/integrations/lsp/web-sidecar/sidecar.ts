@@ -3,9 +3,9 @@ import * as fsp from 'node:fs/promises'
 import * as path from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { getCSSLanguageService, getLESSLanguageService, getSCSSLanguageService } from 'vscode-css-languageservice/lib/esm/cssLanguageService.js'
-import { getLanguageService as getHtmlLanguageService } from 'vscode-html-languageservice/lib/esm/htmlLanguageService.js'
-import { getLanguageService as getJsonLanguageService } from 'vscode-json-languageservice/lib/esm/jsonLanguageService.js'
+import type { LanguageService as CssLanguageService } from 'vscode-css-languageservice/lib/esm/cssLanguageService.js'
+import type { LanguageService as HtmlLanguageService } from 'vscode-html-languageservice/lib/esm/htmlLanguageService.js'
+import type { LanguageService as JsonLanguageService } from 'vscode-json-languageservice/lib/esm/jsonLanguageService.js'
 import { TextDocument, type Position, type Range } from 'vscode-languageserver-textdocument'
 import {
   RPC_INTERNAL_ERROR,
@@ -17,7 +17,6 @@ import {
   type JsonRpcId,
 } from '../sidecarFraming.js'
 
-import { getLanguageService as getYamlLanguageService } from 'yaml-language-server/lib/esm/languageservice/yamlLanguageService.js'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
 
 type WebLanguage = 'html' | 'css' | 'scss' | 'less' | 'json' | 'jsonc' | 'yaml'
@@ -80,13 +79,19 @@ export async function runWebLspSidecar(
 ): Promise<number> {
   const log = opts.log ?? (() => {})
 
-  const htmlService = getHtmlLanguageService()
-  const cssService = getCSSLanguageService()
-  const scssService = getSCSSLanguageService()
-  const lessService = getLESSLanguageService()
-  const jsonService = getJsonLanguageService({ schemaRequestService: schemaRequest })
+  const [css, html, json, yaml] = await Promise.all([
+    import('vscode-css-languageservice/lib/esm/cssLanguageService.js'),
+    import('vscode-html-languageservice/lib/esm/htmlLanguageService.js'),
+    import('vscode-json-languageservice/lib/esm/jsonLanguageService.js'),
+    import('yaml-language-server/lib/esm/languageservice/yamlLanguageService.js'),
+  ])
+  const htmlService = html.getLanguageService()
+  const cssService = css.getCSSLanguageService()
+  const scssService = css.getSCSSLanguageService()
+  const lessService = css.getLESSLanguageService()
+  const jsonService = json.getLanguageService({ schemaRequestService: schemaRequest })
   const yamlService = (
-    getYamlLanguageService as unknown as (
+    yaml.getLanguageService as unknown as (
       schemaRequestService: (uri: string) => Promise<string>,
       workspaceContext: { resolveRelativePath(relative: string, resource: string): string },
     ) => YamlServiceShape
@@ -371,9 +376,9 @@ export async function runWebLspSidecar(
 type WebServices = {
   requireDoc: (uri: string) => TextDocument
   languageIdOf: (uri: string) => WebLanguage
-  htmlService: ReturnType<typeof getHtmlLanguageService>
-  cssServiceFor: (lang: WebLanguage) => ReturnType<typeof getCSSLanguageService>
-  jsonService: ReturnType<typeof getJsonLanguageService>
+  htmlService: HtmlLanguageService
+  cssServiceFor: (lang: WebLanguage) => CssLanguageService
+  jsonService: JsonLanguageService
   yamlService: YamlServiceShape
 }
 

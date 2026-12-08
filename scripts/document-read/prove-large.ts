@@ -32,8 +32,8 @@ try {
         writeSync(fd, `${xref}${at}\n%%EOF\n`)
         writeSync(fd, Buffer.alloc(size - statSync(path).size, 0x20))
       } else {
-        const ExcelJS = await import('../../src/tools/document/workbook.ts')
-        const book = new ExcelJS.Workbook(); book.addWorksheet('Data').addRow(['Large workbook'])
+        const { createWorkbook } = await import('../../src/tools/document/workbook.ts')
+        const book = await createWorkbook(); book.addWorksheet('Data').addRow(['Large workbook'])
         const base = Buffer.from(await book.xlsx.writeBuffer()), end = Buffer.from(base.subarray(base.length - 22))
         const originalOffset = end.readUInt32LE(16), originalCentral = base.subarray(originalOffset, base.length - 22)
         writeSync(fd, base.subarray(0, originalOffset))
@@ -78,8 +78,8 @@ try {
       await assert.rejects(read(path), (e: Error) => /large\.xlsx/.test(e.message) && /16 (?:MiB|MB)|16777216/.test(e.message))
       const { DocumentTool } = await import('../../src/tools/document/DocumentTool.ts')
       await assert.rejects(DocumentTool.call({ op: 'inspect', source: path }, context, undefined as any, { uuid: crypto.randomUUID() } as any), (e: Error) => /large\.xlsx/.test(e.message) && /16 (?:MiB|MB)|16777216/.test(e.message))
-      const { documentArchive } = await import('../../src/tools/document/archive.ts')
-      assert.throws(() => documentArchive(zip({ 'word/document.xml': 'x'.repeat(4 * 1024 * 1024 + 1) })), /entry.*(?:size|limit)|exceeds/i)
+      const { openDocumentArchive } = await import('../../src/tools/document/archive.ts')
+      await assert.rejects(openDocumentArchive(zip({ 'word/document.xml': 'x'.repeat(4 * 1024 * 1024 + 1) })), /entry.*(?:size|limit)|exceeds/i)
     }
     await healthy()
     const elapsed = performance.now() - start

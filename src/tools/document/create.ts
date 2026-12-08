@@ -1,8 +1,8 @@
 import { extname } from 'node:path'
-import { Document, Packer, Paragraph, TextRun, HeadingLevel, Table, TableRow, TableCell, ImageRun, Header, Footer, PageNumber, PageBreak, FootnoteReferenceRun, patchDocument, PatchType, type ParagraphChild } from 'docx'
-import { PDFDocument, StandardFonts, type PDFFont } from 'pdf-lib'
-import * as ExcelJS from './workbook.js'
-import PptxGenJS from 'pptxgenjs'
+import type { Paragraph, ParagraphChild, Table } from 'docx'
+import type { PDFFont } from 'pdf-lib'
+import { createWorkbook } from './workbook.js'
+import type PptxGenJS from 'pptxgenjs'
 import { marked, type Token } from 'marked'
 import { blocksMarkdown, contentBlocks, contentSheets, escapeXml, inlineHtml, plainInline, textOf } from './content.js'
 import { documentPath } from './files.js'
@@ -36,29 +36,30 @@ async function documentHtml(input: DocumentInput, blocks: Block[], io: DocumentI
   })
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><title>${escapeXml(input.metadata?.title ?? input.titlePage?.title ?? '')}</title><style>body{font:11pt/1.5 Georgia,serif;color:#202020}h1,h2,h3,h4,h5,h6{break-after:avoid}table{border-collapse:collapse;width:100%;break-inside:auto}th,td{border:1px solid #999;padding:6px;text-align:left}tr,figure{break-inside:avoid}.page-break{break-after:page}.footnote,footer{font-size:9pt}pre{white-space:pre-wrap}</style></head><body>${input.header ? `<header>${escapeXml(input.header)}</header>` : ''}${parts.join('\n')}${input.footer ? `<footer>${escapeXml(input.footer)}</footer>` : ''}</body></html>`
 }
-function docxRuns(text: string, notes: Map<string, number>): ParagraphChild[] {
-  const runs: ParagraphChild[] = []
-  const walk = (tokens: Token[], style: { bold?: boolean; italics?: boolean; strike?: boolean } = {}): void => {
-    for (const t of tokens) {
-      if (t.type === 'strong' || t.type === 'em' || t.type === 'del') walk(t.tokens ?? [], { ...style, ...(t.type === 'strong' ? { bold: true } : t.type === 'em' ? { italics: true } : { strike: true }) })
-      else if (t.type === 'link') walk(t.tokens ?? [], style)
-      else {
-        const value = t.type === 'br' ? '\n' : 'text' in t ? String(t.text) : t.raw
-        for (const part of value.split(/(\[\^[^\]]+\])/)) {
-          const note = /^\[\^([^\]]+)\]$/.exec(part)
-          const id = note ? notes.get(note[1]!) : undefined
-          if (id !== undefined) runs.push(new FootnoteReferenceRun(id))
-          else runs.push(new TextRun({ text: part, ...style, ...(t.type === 'codespan' ? { font: 'Courier New' } : {}) }))
+export async function buildDocxBody(blocks: Block[], io: DocumentIO) {
+  const images = await loadImages(blocks, io)
+  const { FootnoteReferenceRun, HeadingLevel, ImageRun, PageBreak, Paragraph, Table, TableCell, TableRow, TextRun } = await import('docx')
+  const notes = new Map<string, number>()
+  function docxRuns(text: string): ParagraphChild[] {
+    const runs: ParagraphChild[] = []
+    const walk = (tokens: Token[], style: { bold?: boolean; italics?: boolean; strike?: boolean } = {}): void => {
+      for (const t of tokens) {
+        if (t.type === 'strong' || t.type === 'em' || t.type === 'del') walk(t.tokens ?? [], { ...style, ...(t.type === 'strong' ? { bold: true } : t.type === 'em' ? { italics: true } : { strike: true }) })
+        else if (t.type === 'link') walk(t.tokens ?? [], style)
+        else {
+          const value = t.type === 'br' ? '\n' : 'text' in t ? String(t.text) : t.raw
+          for (const part of value.split(/(\[\^[^\]]+\])/)) {
+            const note = /^\[\^([^\]]+)\]$/.exec(part)
+            const id = note ? notes.get(note[1]!) : undefined
+            if (id !== undefined) runs.push(new FootnoteReferenceRun(id))
+            else runs.push(new TextRun({ text: part, ...style, ...(t.type === 'codespan' ? { font: 'Courier New' } : {}) }))
+          }
         }
       }
     }
+    walk(marked.Lexer.lexInline(text))
+    return runs
   }
-  walk(marked.Lexer.lexInline(text))
-  return runs
-}
-export async function buildDocxBody(blocks: Block[], io: DocumentIO) {
-  const images = await loadImages(blocks, io)
-  const notes = new Map<string, number>()
   const footnotes: Record<number, { children: Paragraph[] }> = {}
   for (const b of blocks) if (b.kind === 'footnote') {
     if (notes.has(b.id)) throw new Error(`Duplicate footnote: ${b.id}`)
@@ -68,16 +69,17 @@ export async function buildDocxBody(blocks: Block[], io: DocumentIO) {
   }
   const children: (Paragraph | Table)[] = []
   for (const b of blocks) {
-    if (b.kind === 'heading') children.push(new Paragraph({ children: docxRuns(b.text, notes), heading: HeadingLevel[`HEADING_${b.level ?? 1}` as keyof typeof HeadingLevel] }))
-    else if (b.kind === 'paragraph') children.push(new Paragraph({ children: docxRuns(b.text, notes) }))
-    else if (b.kind === 'list') b.items.forEach((text, i) => children.push(new Paragraph({ children: docxRuns(b.ordered ? `${i + 1}. ${text}` : text, notes), ...(b.ordered ? {} : { bullet: { level: 0 } }) })))
-    else if (b.kind === 'table') children.push(new Table({ rows: b.rows.map(row => new TableRow({ children: row.map(value => new TableCell({ children: [new Paragraph({ children: docxRuns(textOf(value), notes) })] })) })) }))
+    if (b.kind === 'heading') children.push(new Paragraph({ children: docxRuns(b.text), heading: HeadingLevel[`HEADING_${b.level ?? 1}` as keyof typeof HeadingLevel] }))
+    else if (b.kind === 'paragraph') children.push(new Paragraph({ children: docxRuns(b.text) }))
+    else if (b.kind === 'list') b.items.forEach((text, i) => children.push(new Paragraph({ children: docxRuns(b.ordered ? `${i + 1}. ${text}` : text), ...(b.ordered ? {} : { bullet: { level: 0 } }) })))
+    else if (b.kind === 'table') children.push(new Table({ rows: b.rows.map(row => new TableRow({ children: row.map(value => new TableCell({ children: [new Paragraph({ children: docxRuns(textOf(value)) })] })) })) }))
     else if (b.kind === 'image') { const image = images.get(b.path)!; children.push(new Paragraph({ children: [new ImageRun({ data: image.bytes, type: image.type, transformation: { width: b.width ?? 480, height: b.height ?? 320 }, altText: { title: b.alt ?? '', description: b.alt ?? '', name: b.alt ?? '' } })] })) }
     else if (b.kind === 'pageBreak') children.push(new Paragraph({ children: [new PageBreak()] }))
   }
   return { children, footnotes }
 }
 async function createDocx(input: DocumentInput, blocks: Block[], io: DocumentIO): Promise<Uint8Array> {
+  const { Document, Footer, Header, Packer, PageNumber, Paragraph, PatchType, TextRun, patchDocument } = await import('docx')
   if (input.template) {
     if (blocks.length || input.header || input.footer || input.titlePage) throw new Error('Template creation uses replacements; append a section in a separate call')
     const patches = Object.fromEntries(Object.entries(input.replacements ?? {}).map(([key, text]) => [key, { type: PatchType.PARAGRAPH, children: [new TextRun(text)] }]))
@@ -108,6 +110,7 @@ function wrap(text: string, font: PDFFont, size: number, width: number): string[
   return lines
 }
 async function plainPdf(input: DocumentInput, blocks: Block[], io: DocumentIO): Promise<Uint8Array> {
+  const { PDFDocument, StandardFonts } = await import('pdf-lib')
   const pdf = await PDFDocument.create()
   if (input.metadata?.title) pdf.setTitle(input.metadata.title)
   if (input.metadata?.author) pdf.setAuthor(input.metadata.author)
@@ -164,6 +167,7 @@ export async function createDocument(input: DocumentInput, io: DocumentIO): Prom
     const printed = await printDocument(await documentHtml(input, blocks, io), input, io.owner, io.signal)
     bytes = printed ?? await plainPdf(input, blocks, io)
     if (printed && input.metadata) {
+      const { PDFDocument } = await import('pdf-lib')
       const pdf = await PDFDocument.load(printed)
       if (input.metadata.title !== undefined) pdf.setTitle(input.metadata.title)
       if (input.metadata.author !== undefined) pdf.setAuthor(input.metadata.author)
@@ -173,7 +177,7 @@ export async function createDocument(input: DocumentInput, io: DocumentIO): Prom
     }
     road = printed ? 'browser print' : 'pdf-lib plain layout'
   } else if (format === '.xlsx') {
-    const book = new ExcelJS.Workbook()
+    const book = await createWorkbook()
     book.creator = input.metadata?.author ?? ''
     book.title = input.metadata?.title ?? ''
     for (const sheet of contentSheets(input, blocks)) {
@@ -206,7 +210,8 @@ export async function createDocument(input: DocumentInput, io: DocumentIO): Prom
     }
     bytes = new Uint8Array(await book.xlsx.writeBuffer()); road = 'exceljs'
   } else if (format === '.pptx') {
-    const deck = new PptxGenJS()
+    const { default: Presentation } = await import('pptxgenjs')
+    const deck = new Presentation()
     deck.layout = 'LAYOUT_WIDE'
     deck.author = input.metadata?.author ?? ''
     deck.title = input.metadata?.title ?? input.titlePage?.title ?? ''
