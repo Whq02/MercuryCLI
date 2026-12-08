@@ -47,6 +47,9 @@ try {
   const oneLine = await chatty(`process.stdout.write('x'.repeat(8 * 1048576) + 'END'); process.exitCode = 3`)
   const reasonBytes = oneLine.ran ? 0 : Buffer.byteLength(oneLine.reason)
   check('a failing task whose output is one 8 MiB line is reported by the end of that line, never all of it', !oneLine.ran && oneLine.reason.endsWith('xxEND') && reasonBytes < 131_072, { reasonBytes }, tailHint)
+  const justOver = await chatty(`process.stdout.write('x'.repeat(65_997) + 'END'); process.exitCode = 3`)
+  const keptBytes = justOver.ran ? 0 : Buffer.byteLength(justOver.reason.slice(justOver.reason.indexOf('\n') + 1))
+  check('a failing task that writes 66,000 bytes on one line is reported by its last 64 KiB exactly, however the output was chunked', !justOver.ran && justOver.reason.endsWith('xxEND') && keptBytes === 65_536, { keptBytes }, tailHint)
 } finally { rmSync(root, { recursive: true, force: true }) }
 if (failures) process.exit(1)
 console.log('prove-test-result-edges: GREEN')

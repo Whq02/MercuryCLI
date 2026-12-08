@@ -124,8 +124,12 @@ export async function runPreLaunchTask(task: PreLaunchTask, signal?: AbortSignal
   const append = (chunk: Buffer): void => {
     tailChunks.push(chunk)
     tailBytes += chunk.length
-    while (tailBytes - tailChunks[0]!.length >= TASK_TAIL_BYTES) {
-      tailBytes -= tailChunks.shift()!.length
+    while (tailBytes > TASK_TAIL_BYTES) {
+      const over = tailBytes - TASK_TAIL_BYTES
+      const oldest = tailChunks[0]!
+      if (oldest.length <= over) tailChunks.shift()
+      else tailChunks[0] = oldest.subarray(over)
+      tailBytes -= Math.min(oldest.length, over)
       cut = true
     }
   }
