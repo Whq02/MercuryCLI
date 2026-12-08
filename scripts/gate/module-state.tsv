@@ -519,7 +519,8 @@ src/daemon/control/ownerWatch.ts	WIN32_BATCH_TOKEN	process	module	Load-time tabl
 src/daemon/control/ownerWatch.ts	linuxBootSeconds	process	module	memoized host Linux kernel /proc/stat btime constant
 src/daemon/control/ownerWatch.ts	startTokenCache	process	module	TTL cache of host OS PID start tokens keyed by form:pid, invalidated on dead PID
 src/daemon/control/ownerWatch.ts	startTokenInflight	process	module	in-flight dedupe map for OS PID start-token probes keyed by form:pid, deleted on settle
-src/daemon/control/ownerWatch.ts	win32PsExeCached	process	module	memoized host Windows PowerShell executable path (pwsh.exe or powershell.exe)
+src/daemon/control/ownerWatch.ts	win32PsExeStarted	process	module	latch set once a Windows PowerShell on the list has been started; the list is not cut after it
+src/daemon/control/ownerWatch.ts	win32PsExes	process	module	memoized ordered host Windows PowerShell executables found, cut past each one that could not be started
 src/daemon/control/verbs.ts	DAEMON_USAGE	process	module	Load-time definition shared by all callers
 src/daemon/control/verbs.ts	HELP_WORDS	process	module	Load-time lookup with no local writer
 src/daemon/process-sweep/processSweep.ts	MERCURY_EXECUTABLES	process	module	Load-time lookup with no local writer
@@ -2061,6 +2062,7 @@ src/models/local-engine/server/identity.ts	CUDA_BUILDS	process	module	load-time 
 src/models/local-engine/server/identity.ts	LLAMACPP_RELEASE	process	module	load-time data; no local writer
 src/models/local-engine/server/identity.ts	LLAMACPP_RELEASE_ASSETS	process	module	load-time data; no local writer
 src/models/local-engine/server/identity.ts	LLAMACPP_RUNTIME_BIN	process	module	load-time data; no local writer
+src/models/local-engine/server/identity.ts	LLAMACPP_RUNTIME_BIN_WIN32	process	module	load-time data; no local writer
 src/models/local-engine/server/llama.ts	LLAMA_GPU_DEVICES	process	module	load-time data; no local writer
 src/models/local-engine/server/llama.ts	machineDrivers	process	module	process-wide one read of this machine's GPU drivers (nvidia-smi, vulkaninfo), kept so a second llama.cpp build pick does not run them again
 src/models/local-engine/server/llama.ts	machineGlibc	process	module	process-wide one read of this machine glibc version (getconf GNU_LIBC_VERSION), kept so a second llama.cpp build pick does not run it again
@@ -2216,6 +2218,7 @@ src/models/roads/busyRetry.ts	BUSY_RETRY_RUNGS_MS	process	module	Derived collect
 src/models/roads/busyRetry.ts	BUSY_STATUSES	process	module	Load-time lookup with no local writer
 src/models/roads/busyRetry.ts	ORDINALS	process	module	Load-time list with no local writer
 src/models/roads/cacheFieldRetry.ts	refusedFields	owner	module	session level (module): Set keyed by [getSessionId(), url, field, scope]
+src/models/roads/callModelRouter.ts	ROUTE_CALLS	process	module	load-time data; no local writer
 src/models/roads/capFailover.ts	answeredCapOffers	process	module	foreground UI Set of answered handoff/return offers per provider family, cleared on window recovery
 src/models/roads/capFailover.ts	capHandoff	process	module	foreground UI shared account cap-failover handoff state
 src/models/roads/capFailover.ts	capHandoffListeners	process	module	foreground UI subscriber Set for capHandoff
@@ -2228,17 +2231,17 @@ src/models/roads/catalogueEpoch.ts	epoch	process	module	process-wide monotonic p
 src/models/roads/catalogueEpoch.ts	listeners	process	module	process-wide subscriber set for provider catalogue revision bumps
 src/models/roads/catalogueGate.ts	FAMILY_NAMES	process	module	Load-time table with no local writer
 src/models/roads/catalogueOnDemand.ts	KEYED_CATALOGUE_FAMILIES	process	module	Load-time list with no local writer
-src/models/roads/cerebras/cerebrasAdapter.ts	cerebrasProviderAdapter	process	module	Load-time table with no local writer
+src/models/roads/cerebras/cerebrasAccounts.ts	road	process	module	load-time key and endpoint readers built once from the road's descriptor; holds no state
+src/models/roads/cerebras/cerebrasAdapter.ts	road	process	module	load-time provider adapter built once from the road's descriptor; holds no state
 src/models/roads/cerebras/cerebrasCallModel.ts	cerebrasLaneProfile	process	module	Load-time table with no local writer
-src/models/roads/cerebras/cerebrasCatalogue.ts	cache	process	module	process-wide TTL cache of provider live model catalogue keyed by credential/endpoint identity
-src/models/roads/cerebras/cerebrasCatalogue.ts	inFlight	process	module	in-flight provider catalogue fetch deduplication keyed by credential/endpoint identity
+src/models/roads/cerebras/cerebrasCatalogue.ts	road	process	module	process-wide TTL cache of provider live model catalogue keyed by credential/endpoint identity, with its in-flight fetch deduplication
+src/models/roads/cerebras/cerebrasLogin.ts	storeCerebrasApiKeyLogin	process	module	load-time key sign-in function built once from the road's descriptor; holds no state
 src/models/roads/cerebras/cerebrasUsageState.ts	readings	process	module	process-wide provider account usage/rate-limit observation state shared across single account sign-in
-src/models/roads/cohere/cohereAdapter.ts	cohereProviderAdapter	process	module	Load-time table with no local writer
+src/models/roads/cohere/cohereAccounts.ts	road	process	module	load-time key and endpoint readers built once from the road's descriptor; holds no state
+src/models/roads/cohere/cohereAdapter.ts	road	process	module	load-time provider adapter built once from the road's descriptor; holds no state
 src/models/roads/cohere/cohereCallModel.ts	cohereLaneProfile	process	module	Load-time table with no local writer
-src/models/roads/cohere/cohereCatalogue.ts	EMPTY_IDS	process	module	Load-time lookup with no local writer
-src/models/roads/cohere/cohereCatalogue.ts	cache	process	module	process-wide TTL cache of provider live model catalogue keyed by credential/endpoint identity
-src/models/roads/cohere/cohereCatalogue.ts	inFlight	process	module	in-flight provider catalogue fetch deduplication keyed by credential/endpoint identity
-src/models/roads/cohere/cohereCatalogue.ts	liveIdSets	process	module	WeakMap<CatalogueSnapshot, ReadonlySet<string>> memoizing live model ID lookup per snapshot
+src/models/roads/cohere/cohereCatalogue.ts	road	process	module	process-wide TTL cache of provider live model catalogue keyed by credential/endpoint identity, with its in-flight fetch deduplication
+src/models/roads/cohere/cohereLogin.ts	storeCohereApiKeyLogin	process	module	load-time key sign-in function built once from the road's descriptor; holds no state
 src/models/roads/credentialWall.ts	LOGINS_FAMILY_WORDS	process	module	Load-time lookup with no local writer
 src/models/roads/credentialWall.ts	WALL_STATUSES	process	module	Load-time lookup with no local writer
 src/models/roads/deepseek/deepseekAdapter.ts	DEEPSEEK_STATIC_CATALOGUE	process	module	Derived collection initialized at load
@@ -2272,10 +2275,11 @@ src/models/roads/devin/devinCodec.ts	DEVIN_IMAGE_BLIND_UIDS	process	module	load-
 src/models/roads/devin/devinLogin.ts	DEVIN_CONNECT_ROWS	process	module	load-time data; no local writer
 src/models/roads/disabledProviders.ts	KNOWN_PROVIDERS	process	module	Load-time lookup with no local writer
 src/models/roads/emptyStreamRetry.ts	EMPTY_STREAM_CODES	process	module	Load-time lookup with no local writer
-src/models/roads/fireworks/fireworksAdapter.ts	fireworksProviderAdapter	process	module	Load-time table with no local writer
+src/models/roads/fireworks/fireworksAccounts.ts	road	process	module	load-time key and endpoint readers built once from the road's descriptor; holds no state
+src/models/roads/fireworks/fireworksAdapter.ts	road	process	module	load-time provider adapter built once from the road's descriptor; holds no state
 src/models/roads/fireworks/fireworksCallModel.ts	fireworksLaneProfile	process	module	Load-time table with no local writer
-src/models/roads/fireworks/fireworksCatalogue.ts	cache	process	module	process-wide TTL cache of provider live model catalogue keyed by credential/endpoint identity
-src/models/roads/fireworks/fireworksCatalogue.ts	inFlight	process	module	in-flight provider catalogue fetch deduplication keyed by credential/endpoint identity
+src/models/roads/fireworks/fireworksCatalogue.ts	road	process	module	process-wide TTL cache of provider live model catalogue keyed by credential/endpoint identity, with its in-flight fetch deduplication
+src/models/roads/fireworks/fireworksLogin.ts	storeFireworksApiKeyLogin	process	module	load-time key sign-in function built once from the road's descriptor; holds no state
 src/models/roads/fireworks/fireworksUsageState.ts	readings	process	module	process-wide provider account usage/rate-limit observation state shared across single account sign-in
 src/models/roads/gemini/antigravityClientContract.ts	ANTIGRAVITY_OAUTH_SCOPE	process	module	Load-time definition shared by all callers
 src/models/roads/gemini/antigravityClientContract.ts	peekInFlight	process	module	single-flight deduplication promise for Google Code Assist contract peek
@@ -2312,10 +2316,11 @@ src/models/roads/gemini/geminiPlanAccess.ts	ANTIGRAVITY_CLIENT_METADATA	process	
 src/models/roads/gemini/geminiPlanAccess.ts	ANTIGRAVITY_CODE_ASSIST_BASES	process	module	Load-time list with no local writer
 src/models/roads/gemini/geminiUsageState.ts	clearGeminiUsageLimit	reset-export
 src/models/roads/gemini/geminiUsageState.ts	observed	process	module	process-wide provider account usage/rate-limit observation state shared across single account sign-in
-src/models/roads/groq/groqAdapter.ts	groqProviderAdapter	process	module	Load-time table with no local writer
+src/models/roads/groq/groqAccounts.ts	road	process	module	load-time key and endpoint readers built once from the road's descriptor; holds no state
+src/models/roads/groq/groqAdapter.ts	road	process	module	load-time provider adapter built once from the road's descriptor; holds no state
 src/models/roads/groq/groqCallModel.ts	groqLaneProfile	process	module	Load-time table with no local writer
-src/models/roads/groq/groqCatalogue.ts	cache	process	module	process-wide TTL cache of provider live model catalogue keyed by credential/endpoint identity
-src/models/roads/groq/groqCatalogue.ts	inFlight	process	module	in-flight provider catalogue fetch deduplication keyed by credential/endpoint identity
+src/models/roads/groq/groqCatalogue.ts	road	process	module	process-wide TTL cache of provider live model catalogue keyed by credential/endpoint identity, with its in-flight fetch deduplication
+src/models/roads/groq/groqLogin.ts	storeGroqApiKeyLogin	process	module	load-time key sign-in function built once from the road's descriptor; holds no state
 src/models/roads/groq/groqUsageState.ts	readings	process	module	process-wide provider account usage/rate-limit observation state shared across single account sign-in
 src/models/roads/huggingface/huggingfaceAccounts.ts	authFileUnreadSaid	process	module	one-time log dedupe string for unreadable provider auth file
 src/models/roads/huggingface/huggingfaceAccounts.ts	refreshHuggingfaceSignIn	process	module	the locked-refresh instance of the Hugging Face sign-in: the refresh calls joined per auth file, a new pair whose write failed, and the refresh tokens the server refused
@@ -2383,40 +2388,33 @@ src/models/roads/mediaLimits.ts	GENERIC_IMAGE_LIMITS	process	module	Load-time ta
 src/models/roads/mediaLimits.ts	IMAGE_LIMITS_BY_FAMILY	process	module	Load-time table with no local writer
 src/models/roads/mediaLimits.ts	OPENAI_IMAGE_LIMITS	process	module	Load-time table with no local writer
 src/models/roads/mediaLimits.ts	STRICTEST_IMAGE_MAX_BASE64_BYTES	process	module	Load-time definition shared by all callers
-src/models/roads/melious/meliousAdapter.ts	meliousProviderAdapter	process	module	Load-time table with no local writer
+src/models/roads/melious/meliousAccounts.ts	road	process	module	load-time key and endpoint readers built once from the road's descriptor; holds no state
+src/models/roads/melious/meliousAdapter.ts	road	process	module	load-time provider adapter built once from the road's descriptor; holds no state
 src/models/roads/melious/meliousCallModel.ts	meliousLaneProfile	process	module	Load-time table with no local writer
-src/models/roads/melious/meliousCatalogue.ts	cache	process	module	process-wide TTL cache of provider live model catalogue keyed by credential/endpoint identity
-src/models/roads/melious/meliousCatalogue.ts	inFlight	process	module	in-flight provider catalogue fetch deduplication keyed by credential/endpoint identity
+src/models/roads/melious/meliousCatalogue.ts	road	process	module	process-wide TTL cache of provider live model catalogue keyed by credential/endpoint identity, with its in-flight fetch deduplication
 src/models/roads/melious/meliousUsageState.ts	readings	process	module	process-wide provider account usage/rate-limit observation state shared across single account sign-in
 src/models/roads/meta/metaAccounts.ts	authFileUnreadSaid	process	module	one-time log dedupe string for unreadable provider auth file
-src/models/roads/meta/metaAdapter.ts	metaProviderAdapter	process	module	Load-time table with no local writer
+src/models/roads/meta/metaAdapter.ts	road	process	module	load-time provider adapter built once from the road's descriptor; holds no state
 src/models/roads/meta/metaCallModel.ts	metaLaneProfile	process	module	Load-time table with no local writer
-src/models/roads/meta/metaCatalogue.ts	EMPTY_IDS	process	module	Load-time lookup with no local writer
-src/models/roads/meta/metaCatalogue.ts	cache	process	module	process-wide TTL cache of provider live model catalogue keyed by credential/endpoint identity
-src/models/roads/meta/metaCatalogue.ts	inFlight	process	module	in-flight provider catalogue fetch deduplication keyed by credential/endpoint identity
-src/models/roads/meta/metaCatalogue.ts	liveIdSets	process	module	WeakMap<CatalogueSnapshot, ReadonlySet<string>> memoizing live model ID lookup per snapshot
+src/models/roads/meta/metaCatalogue.ts	road	process	module	process-wide TTL cache of provider live model catalogue keyed by credential/endpoint identity, with its in-flight fetch deduplication
 src/models/roads/meta/metaLogin.ts	META_CONNECT_ROWS	process	module	Load-time list with no local writer
 src/models/roads/meta/metaUsageState.ts	inFlight	process	module	process-wide provider account usage/rate-limit observation state shared across single account sign-in
 src/models/roads/meta/metaUsageState.ts	lastAttemptAtMs	process	module	process-wide provider account usage/rate-limit observation state shared across single account sign-in
 src/models/roads/meta/metaUsageState.ts	lastFailure	process	module	process-wide provider account usage/rate-limit observation state shared across single account sign-in
 src/models/roads/meta/metaUsageState.ts	lastFailureIdentity	process	module	process-wide provider account usage/rate-limit observation state shared across single account sign-in
-src/models/roads/minimax/minimaxAdapter.ts	minimaxProviderAdapter	process	module	Load-time table with no local writer
+src/models/roads/minimax/minimaxAccounts.ts	road	process	module	load-time key and endpoint readers built once from the road's descriptor; holds no state
+src/models/roads/minimax/minimaxAdapter.ts	road	process	module	load-time provider adapter built once from the road's descriptor; holds no state
 src/models/roads/minimax/minimaxCallModel.ts	minimaxLaneProfile	process	module	Load-time table with no local writer
-src/models/roads/minimax/minimaxCatalogue.ts	EMPTY_IDS	process	module	Load-time lookup with no local writer
 src/models/roads/minimax/minimaxCatalogue.ts	MINIMAX_AUTH_CODES	process	module	Load-time lookup with no local writer
-src/models/roads/minimax/minimaxCatalogue.ts	cache	process	module	process-wide TTL cache of provider live model catalogue keyed by credential/endpoint identity
-src/models/roads/minimax/minimaxCatalogue.ts	inFlight	process	module	in-flight provider catalogue fetch deduplication keyed by credential/endpoint identity
-src/models/roads/minimax/minimaxCatalogue.ts	liveIdSets	process	module	WeakMap<CatalogueSnapshot, ReadonlySet<string>> memoizing live model ID lookup per snapshot
+src/models/roads/minimax/minimaxCatalogue.ts	road	process	module	process-wide TTL cache of provider live model catalogue keyed by credential/endpoint identity, with its in-flight fetch deduplication
 src/models/roads/minimax/minimaxUsageState.ts	inFlight	process	module	process-wide provider account usage/rate-limit observation state shared across single account sign-in
 src/models/roads/minimax/minimaxUsageState.ts	lastAttemptAtMs	process	module	process-wide provider account usage/rate-limit observation state shared across single account sign-in
 src/models/roads/minimax/minimaxUsageState.ts	observation	process	module	process-wide provider account usage/rate-limit observation state shared across single account sign-in
 src/models/roads/minimax/minimaxUsageState.ts	observedIdentity	process	module	process-wide provider account usage/rate-limit observation state shared across single account sign-in
-src/models/roads/mistral/mistralAdapter.ts	mistralProviderAdapter	process	module	Load-time table with no local writer
+src/models/roads/mistral/mistralAccounts.ts	road	process	module	load-time key and endpoint readers built once from the road's descriptor; holds no state
+src/models/roads/mistral/mistralAdapter.ts	road	process	module	load-time provider adapter built once from the road's descriptor; holds no state
 src/models/roads/mistral/mistralCallModel.ts	mistralLaneProfile	process	module	Load-time table with no local writer
-src/models/roads/mistral/mistralCatalogue.ts	EMPTY_IDS	process	module	Load-time lookup with no local writer
-src/models/roads/mistral/mistralCatalogue.ts	cache	process	module	process-wide TTL cache of provider live model catalogue keyed by credential/endpoint identity
-src/models/roads/mistral/mistralCatalogue.ts	inFlight	process	module	in-flight provider catalogue fetch deduplication keyed by credential/endpoint identity
-src/models/roads/mistral/mistralCatalogue.ts	liveIdSets	process	module	WeakMap<CatalogueSnapshot, ReadonlySet<string>> memoizing live model ID lookup per snapshot
+src/models/roads/mistral/mistralCatalogue.ts	road	process	module	process-wide TTL cache of provider live model catalogue keyed by credential/endpoint identity, with its in-flight fetch deduplication
 src/models/roads/mistral/mistralUsageState.ts	failure	process	module	process-wide provider account usage/rate-limit observation state shared across single account sign-in
 src/models/roads/mistral/mistralUsageState.ts	generation	process	module	process-wide provider account usage/rate-limit observation state shared across single account sign-in
 src/models/roads/mistral/mistralUsageState.ts	identity	process	module	process-wide provider account usage/rate-limit observation state shared across single account sign-in
@@ -2523,6 +2521,7 @@ src/models/roads/openaicompat/compatRedirect.ts	CROSS_ORIGIN_HEADERS	process	mod
 src/models/roads/openaicompat/compatRedirect.ts	REDIRECT_STATUSES	process	module	load-time lookup; no local writer
 src/models/roads/openaicompat/compatRefusals.ts	ENGINE_NAMES	process	module	Load-time table with no local writer
 src/models/roads/openaicompat/compatRefusals.ts	REFUSALS	process	module	Load-time list with no local writer
+src/models/roads/openaicompat/compatRoadCatalogue.ts	NO_IDS	process	module	load-time lookup; no local writer
 src/models/roads/openaicompat/compatWire.ts	GEMINI_REASONING_EFFORTS	process	module	Load-time list with no local writer
 src/models/roads/openaicompat/compatWire.ts	LOCAL_SERVER_EFFORTS	process	module	Load-time table with no local writer
 src/models/roads/openaicompat/compatWire.ts	LOCAL_SERVER_STATES_THINKING	process	module	Load-time table with no local writer
@@ -2549,11 +2548,11 @@ src/models/roads/openrouter/openrouterUsageState.ts	lastErrorStatus	process	modu
 src/models/roads/openrouter/openrouterUsageState.ts	observedIdentity	process	module	process-wide provider account usage/rate-limit observation state shared across single account sign-in
 src/models/roads/openrouter/openrouterUsageState.ts	observedKeyUsage	process	module	process-wide provider account usage/rate-limit observation state shared across single account sign-in
 src/models/roads/openrouter/openrouterUsageState.ts	observedLimit	process	module	process-wide provider account usage/rate-limit observation state shared across single account sign-in
-src/models/roads/orcarouter/orcarouterAdapter.ts	orcarouterProviderAdapter	process	module	Load-time table with no local writer
+src/models/roads/orcarouter/orcarouterAccounts.ts	road	process	module	load-time key and endpoint readers built once from the road's descriptor; holds no state
+src/models/roads/orcarouter/orcarouterAdapter.ts	road	process	module	load-time provider adapter built once from the road's descriptor; holds no state
 src/models/roads/orcarouter/orcarouterCallModel.ts	orcarouterLaneProfile	process	module	Load-time table with no local writer
 src/models/roads/orcarouter/orcarouterCatalogue.ts	ORCAROUTER_DISPLAY_PINS	process	module	Load-time list with no local writer
-src/models/roads/orcarouter/orcarouterCatalogue.ts	cache	process	module	process-wide TTL cache of provider live model catalogue keyed by credential/endpoint identity
-src/models/roads/orcarouter/orcarouterCatalogue.ts	inFlight	process	module	in-flight provider catalogue fetch deduplication keyed by credential/endpoint identity
+src/models/roads/orcarouter/orcarouterCatalogue.ts	road	process	module	process-wide TTL cache of provider live model catalogue keyed by credential/endpoint identity, with its in-flight fetch deduplication
 src/models/roads/orcarouter/orcarouterLogin.ts	ORCAROUTER_CONNECT_ROWS	process	module	Load-time list with no local writer
 src/models/roads/orcarouter/orcarouterUsageState.ts	cache	process	module	process-wide provider account usage/rate-limit observation state shared across single account sign-in
 src/models/roads/orcarouter/orcarouterUsageState.ts	inFlight	process	module	process-wide provider account usage/rate-limit observation state shared across single account sign-in
@@ -2606,7 +2605,7 @@ src/models/roads/providerUsage.ts	unsubscribeShown	process	module	unsubscribe ha
 src/models/roads/qwen/qwenAccounts.ts	QWEN_SHARED_ENDPOINTS	process	module	Load-time list with no local writer
 src/models/roads/qwen/qwenAccounts.ts	WORKSPACE_REGIONS	process	module	Load-time list with no local writer
 src/models/roads/qwen/qwenAccounts.ts	boundBases	process	module	process-wide map of learned Qwen API base URL keyed by credential fingerprint
-src/models/roads/qwen/qwenAdapter.ts	qwenProviderAdapter	process	module	Load-time table with no local writer
+src/models/roads/qwen/qwenAdapter.ts	road	process	module	load-time provider adapter built once from the road's descriptor; holds no state
 src/models/roads/qwen/qwenCatalogue.ts	EMPTY_IDS	process	module	Load-time lookup with no local writer
 src/models/roads/qwen/qwenCatalogue.ts	authenticatedCodingKeys	process	module	process-wide set of verified Qwen coding-plan credential-fingerprint + baseUrl pairs
 src/models/roads/qwen/qwenCatalogue.ts	cache	process	module	process-wide TTL cache of provider live model catalogue keyed by credential/endpoint identity
@@ -2624,12 +2623,11 @@ src/models/roads/streamIdleBudget.ts	estimateFailureSaid	process	module	one-time
 src/models/roads/temporaryStreamError.ts	PERMANENT_CODES	process	module	Load-time lookup with no local writer
 src/models/roads/temporaryStreamError.ts	TEMPORARY_CODES	process	module	Load-time lookup with no local writer
 src/models/roads/temporaryStreamError.ts	TEMPORARY_WORDS	process	module	Load-time list with no local writer
-src/models/roads/together/togetherAdapter.ts	togetherProviderAdapter	process	module	Load-time table with no local writer
+src/models/roads/together/togetherAccounts.ts	road	process	module	load-time key and endpoint readers built once from the road's descriptor; holds no state
+src/models/roads/together/togetherAdapter.ts	road	process	module	load-time provider adapter built once from the road's descriptor; holds no state
 src/models/roads/together/togetherCallModel.ts	togetherLaneProfile	process	module	Load-time table with no local writer
-src/models/roads/together/togetherCatalogue.ts	EMPTY_IDS	process	module	Load-time lookup with no local writer
-src/models/roads/together/togetherCatalogue.ts	cache	process	module	process-wide TTL cache of provider live model catalogue keyed by credential/endpoint identity
-src/models/roads/together/togetherCatalogue.ts	inFlight	process	module	in-flight provider catalogue fetch deduplication keyed by credential/endpoint identity
-src/models/roads/together/togetherCatalogue.ts	liveIdSets	process	module	WeakMap<CatalogueSnapshot, ReadonlySet<string>> memoizing live model ID lookup per snapshot
+src/models/roads/together/togetherCatalogue.ts	road	process	module	process-wide TTL cache of provider live model catalogue keyed by credential/endpoint identity, with its in-flight fetch deduplication
+src/models/roads/together/togetherLogin.ts	storeTogetherApiKeyLogin	process	module	load-time key sign-in function built once from the road's descriptor; holds no state
 src/models/roads/toolCallGate.ts	ANSWERABLE_REFUSALS	process	module	Load-time lookup with no local writer
 src/models/roads/toolCallGate.ts	MEMORY_WRITE_LOST_LINES	process	module	Load-time table with no local writer
 src/models/roads/toolEconomy.ts	armedRosterRestores	owner	module	Agent state retained in this module
@@ -2653,8 +2651,7 @@ src/models/roads/toolSchemaCache.ts	conversationSchemas	owner	module	agent; Map<
 src/models/roads/toolSchemaCache.ts	resetConversationToolSchemas	reset-export
 src/models/roads/toolSchemaCache.ts	toolSchemaCache	process	module	shared API tool schema conversion cache cleared on schema change
 src/models/roads/validateModel.ts	validatedModels	process	module	process-wide memo set of model IDs validated against live provider API
-src/models/roads/xai/xaiAdapter.ts	XAI_STATIC_CATALOGUE	process	module	Load-time list with no local writer
-src/models/roads/xai/xaiAdapter.ts	xaiProviderAdapter	process	module	Load-time table with no local writer
+src/models/roads/xai/xaiAdapter.ts	road	process	module	load-time provider adapter built once from the road's descriptor; holds no state
 src/models/roads/xai/xaiCallModel.ts	xaiLaneProfile	process	module	Load-time table with no local writer
 src/models/roads/xai/xaiCatalogue.ts	EMPTY_LIVE_IDS	process	module	Load-time lookup with no local writer
 src/models/roads/xai/xaiCatalogue.ts	PROXY_CHAT_BACKENDS	process	module	Load-time lookup with no local writer
@@ -2680,7 +2677,6 @@ src/models/roads/zai/zaiAdapter.ts	GLM_STATIC_CATALOGUE	process	module	Derived c
 src/models/roads/zai/zaiAdapter.ts	zaiProviderAdapter	process	module	Load-time table with no local writer
 src/models/roads/zai/zaiCallModel.ts	FINISH_TO_STOP	process	module	Load-time table with no local writer
 src/models/roads/zai/zaiCallModel.ts	ZAI_FAULT_PROFILE	process	module	Load-time table with no local writer
-src/models/roads/zai/zaiCallModel.ts	zaiLiveProof	process	module	process-wide timestamp/model of most recent live Z.AI turn for diagnostics
 src/models/roads/zai/zaiCatalogue.ts	EMPTY_LIVE_IDS	process	module	Load-time lookup with no local writer
 src/models/roads/zai/zaiCatalogue.ts	catalogueCache	process	module	process-wide TTL cache of provider live model catalogue keyed by credential/endpoint identity
 src/models/roads/zai/zaiCatalogue.ts	catalogueInFlight	process	module	in-flight provider catalogue fetch deduplication keyed by credential/endpoint identity
@@ -2690,6 +2686,7 @@ src/models/roads/zai/zaiClient.ts	RETRYABLE_ZAI_CODES	process	module	Load-time l
 src/models/roads/zai/zaiCodec.ts	STOP_REASON_MAP	process	module	Load-time table with no local writer
 src/models/roads/zai/zaiKeyPlan.ts	PLAN_WORDS	process	module	Load-time lookup with no local writer
 src/models/roads/zai/zaiKeyPlan.ts	learnedPlans	process	module	process-wide map of learned Z.AI key plan (coding/general) keyed by credential fingerprint
+src/models/roads/zai/zaiLiveProof.ts	zaiLiveProof	process	module	process-wide timestamp/model of most recent live Z.AI turn for diagnostics
 src/models/roads/zai/zaiUsageState.ts	CREDIT_TYPES	process	module	Load-time lookup with no local writer
 src/models/roads/zai/zaiUsageState.ts	UNIT_MINUTES	process	module	Load-time table with no local writer
 src/models/roads/zai/zaiUsageState.ts	ZAI_AUTH_CODES	process	module	Load-time lookup with no local writer
@@ -2700,13 +2697,10 @@ src/models/roads/zai/zaiUsageState.ts	observed	process	module	process-wide provi
 src/models/roads/zai/zaiUsageState.ts	stateIdentity	process	module	process-wide provider account usage/rate-limit observation state shared across single account sign-in
 src/models/roads/zai/zaiUsageState.ts	statedWindow	process	module	process-wide provider account usage/rate-limit observation state shared across single account sign-in
 src/models/roads/zen/zenAccounts.ts	goneBases	process	module	process-wide record of the OpenCode Zen bases that answered 404 or 410 while their documented base served, kept for the session
-src/models/roads/zen/zenAdapter.ts	zenProviderAdapter	process	module	Load-time table with no local writer
+src/models/roads/zen/zenAdapter.ts	road	process	module	load-time provider adapter built once from the road's descriptor; holds no state
 src/models/roads/zen/zenCallModel.ts	zenLaneProfile	process	module	Load-time table with no local writer
-src/models/roads/zen/zenCatalogue.ts	EMPTY_IDS	process	module	Load-time lookup with no local writer
 src/models/roads/zen/zenCatalogue.ts	SHAPE_ORDER	process	module	Load-time table with no local writer
-src/models/roads/zen/zenCatalogue.ts	cache	process	module	process-wide TTL cache of provider live model catalogue keyed by credential/endpoint identity
-src/models/roads/zen/zenCatalogue.ts	inFlight	process	module	in-flight provider catalogue fetch deduplication keyed by credential/endpoint identity
-src/models/roads/zen/zenCatalogue.ts	liveIdSets	process	module	WeakMap<CatalogueSnapshot, ReadonlySet<string>> memoizing live model ID lookup per snapshot
+src/models/roads/zen/zenCatalogue.ts	road	process	module	process-wide TTL cache of provider live model catalogue keyed by credential/endpoint identity, with its in-flight fetch deduplication
 src/models/roads/zen/zenUsageState.ts	WINDOW_KEYS	process	module	Load-time list with no local writer
 src/models/roads/zen/zenUsageState.ts	inFlight	process	module	process-wide provider account usage/rate-limit observation state shared across single account sign-in
 src/models/roads/zen/zenUsageState.ts	lastAttemptAtMs	process	module	process-wide provider account usage/rate-limit observation state shared across single account sign-in
@@ -5144,6 +5138,7 @@ src/sessions/mneme/mnemeIndex.ts	resetEmbedIndexForTest	reset-export
 src/sessions/mneme/mnemeLibrary.ts	FRESH_META	process	module	Load-time table with no local writer
 src/sessions/mneme/mnemeLookup.ts	STOPWORDS	process	module	Load-time lookup with no local writer
 src/sessions/mneme/mnemeLookup.ts	automaticScores	process	module	WeakMap memo of semantic cosine scores keyed by immutable parsed EmbeddingIndexFile object and query string (GC-collected with index)
+src/sessions/mneme/mnemeLookup.ts	lexicalIndexes	process	module	per-pool lexical index memo keyed weakly by the facts array; freed with the pool
 src/sessions/mneme/mnemeMaintenance.ts	inflight	process	module	single-flight promise latch preventing overlapping background memory maintenance runs (cleared on finally)
 src/sessions/mneme/mnemePolarity.ts	POLARITY_PAIRS	process	module	Load-time list with no local writer
 src/sessions/mneme/mnemePolarity.ts	POLARITY_WORDS	process	module	Load-time lookup with no local writer
@@ -5614,9 +5609,6 @@ src/tools/kit/shellTools.ts	SHELL_TOOL_NAMES	process	module	Load-time list with 
 src/tools/kit/tool.ts	loggedClassifierThrows	process	module	dedupes error logging once per tool name when isSearchOrReadCommand throws (bounded by tool catalog)
 src/tools/kit/toolErrors.ts	PARAMETER_STAND_INS	process	module	Load-time table with no local writer
 src/tools/kit/toolErrors.ts	windowedErrors	process	module	WeakSet tagging already-windowed Error instances
-src/tools/kit/toolList.ts	MONITOR_TOOL	process	module	Load-time definition shared by all callers
-src/tools/kit/toolList.ts	RECORD_CONVENTION_TOOL	process	module	Load-time definition shared by all callers
-src/tools/kit/toolList.ts	SLEEP_TOOL	process	module	Load-time definition shared by all callers
 src/tools/kit/toolList.ts	SPECIAL_TOOL_NAMES	process	module	Load-time lookup with no local writer
 src/tools/kit/toolTable.ts	toolTable	process	module	one-time load/bootstrap registration breaking circular import with src/tools/kit/toolList.ts
 src/tools/launch/LaunchTool.ts	LaunchTool	process	module	Load-time definition shared by all callers
