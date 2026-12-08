@@ -2,6 +2,11 @@ use std::io::{self, Read};
 
 fn main() {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
+    if let Ok(log) = std::env::var("STUB_STARTS") {
+        use std::io::Write;
+        let mut starts = std::fs::OpenOptions::new().create(true).append(true).open(log).unwrap();
+        writeln!(starts, "{}", args.join("\t")).unwrap();
+    }
     if args.first().map(String::as_str) == Some("-p") {
         if let Ok(log) = std::env::var("STUB_PROBE_LOG") {
             let line = format!(

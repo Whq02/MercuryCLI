@@ -213,7 +213,8 @@ fi
 # ── the config home (three rungs — runtime + splash resolve identically) ────
 if [ -n "\${MERCURY_CONFIG_DIR:-}" ]; then MERCURY_SA_HOME="$MERCURY_CONFIG_DIR"
 elif [ -n "\${MERCURY_HOME:-}" ]; then MERCURY_SA_HOME="$MERCURY_HOME"
-else MERCURY_SA_HOME="$HOME/.mercury"
+elif [ -n "\${HOME:-}" ]; then MERCURY_SA_HOME="$HOME/.mercury"
+else MERCURY_SA_HOME=""
 fi
 # ── compile cache: V8 code cache for the bundle parse ───────────────
 # Must be in the ENVIRONMENT before node compiles the entry — an in-process
@@ -222,7 +223,7 @@ fi
 # on failure; an operator's own NODE_COMPILE_CACHE wins, and
 # NODE_DISABLE_COMPILE_CACHE opts out entirely. Covers the splash run too.
 if [ "\${1:-}" = "install" ]; then for _mercury_arg in "$@"; do case "$_mercury_arg" in --) break ;; --dry-run) NODE_DISABLE_COMPILE_CACHE=1; export NODE_DISABLE_COMPILE_CACHE; break ;; esac; done; fi
-if [ -z "\${NODE_COMPILE_CACHE:-}" ] && [ -z "\${NODE_DISABLE_COMPILE_CACHE:-}" ]; then
+if [ -n "$MERCURY_SA_HOME" ] && [ -z "\${NODE_COMPILE_CACHE:-}" ] && [ -z "\${NODE_DISABLE_COMPILE_CACHE:-}" ]; then
   NODE_COMPILE_CACHE="$MERCURY_SA_HOME/compile-cache"
   export NODE_COMPILE_CACHE
 fi

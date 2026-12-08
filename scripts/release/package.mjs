@@ -9,7 +9,7 @@ import { cmdLauncher, installingDoc, parseEnginesNode, posixLauncher, ps1Launche
 import { bundledVendorPacks, checkBundledVendorPacks, checkJsonQueryPack, cliChunksOf, readCompatFloor, releaseLayoutSection, topAllowlist, unsignedArchiveName } from './payloadContract.mjs'
 import { checkReleaseDocuments, LICENCE_DOCUMENTS } from './releaseDocuments.mjs'
 import { collectVerifyReceiptFacts, decideVerifyReceiptBind, readLedgerRows } from './verifyReceiptBind.mjs'
-import { preparedWindowsLauncher } from './windowsLauncher.mjs'
+import { preparedLauncher } from './windowsLauncher.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const fail = (msg) => {
@@ -192,7 +192,7 @@ if (!RELEASE_NOTES) fail(`docs/releases/${VERSION}.md carries no ## What changed
 
 const NOTICES = stageNotices(pkgDir)
 if (IS_WIN) {
-  cpSync(preparedWindowsLauncher(ROOT, TARGET), join(pkgDir, 'mercury.exe'))
+  cpSync(preparedLauncher(ROOT, TARGET), join(pkgDir, 'mercury.exe'))
   writeFileSync(join(pkgDir, 'mercury.cmd'), CMD_LAUNCHER)
   writeFileSync(join(pkgDir, 'mercury.ps1'), PS1_LAUNCHER)
   writeFileSync(join(pkgDir, 'install.ps1'), INSTALL_PS1)

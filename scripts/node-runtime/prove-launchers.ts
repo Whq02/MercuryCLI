@@ -11,6 +11,8 @@ import { NODE_SUPPORT } from '../../src/platform/node-runtime/nodePolicy.js'
 import { RUNTIME_PACK_PATH, runtimeBinaryFor } from '../../src/platform/update-channel/vendoredRuntime.js'
 import { resolveProofHome } from '../lib/proofHome.ts'
 import { vendoredNodeIn } from '../lib/vendoredNode.ts'
+import { hostLauncher } from '../lib/hostLauncher.ts'
+import { proveNativeAnswersAsTheShellLauncher } from './nativeLauncherDifferential.ts'
 
 let failures = 0
 const launcherFailHint =
@@ -534,6 +536,15 @@ section('(8) the skip-verb set DERIVES from the product\'s registered verb surfa
     check('operator launcher: godot skips the splash on a real terminal', !existsSync(splashMarker), output.slice(-400))
     check('operator launcher: the built Godot verb answers on a real terminal', output.includes('Usage: mercury godot <verb>'), output.slice(-400))
     check('operator launcher: Godot help preserves its usage exit code', driven.status === 2, `status=${driven.status}`)
+}
+
+section('(9) the native launcher answers every form as mercury.sh does')
+if (process.platform === 'win32') {
+  console.log('  [SKIP] mercury.sh is the POSIX script door; on Windows the native launcher is proven by cargo test and the private-release smoke')
+} else {
+  const native = hostLauncher()
+  if (native.state === 'no-cargo') console.log(`  [SKIP] ${native.skip}`)
+  else proveNativeAnswersAsTheShellLauncher({ check, base, policy, launcher: native.path, supported: NODE_SUPPORT.minimum })
 }
 
 rmSync(base, { recursive: true, force: true })
