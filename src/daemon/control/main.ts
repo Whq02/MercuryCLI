@@ -35,6 +35,7 @@ import {
 import { reviveConcourseWorker } from '../concourse-workers/concourseWorkers.js'
 import { readSessionWorkersSnapshot } from '../concourse-workers/concourseWorkers.js'
 import { makeConcourseDispatchHandler, reconcileWorkingDispatches } from '../concourse-workers/concourseDispatch.js'
+import { hostMemory } from '../concourse-workers/admitWarm.js'
 import type { TaskRoster } from '../roster/roster.js'
 import {
   parseOwnerPid,
@@ -324,6 +325,7 @@ async function daemonRun(args: string[]): Promise<void> {
         ensureWarm: (workspaceDir: string, kit?: Parameters<typeof ensureWarmRunner>[0]['kit'], bypassConsent?: boolean) => {
           void ensureWarmRunner({ workspaceDir, ...(kit !== undefined ? { kit } : {}), ...(bypassConsent === true ? { bypassConsent: true } : {}) }, warmDeps).catch(passedOver)
         },
+        memory: hostMemory,
       }
       const concourseDispatchHandler = makeConcourseDispatchHandler({
         admit: makeConcourseAdmitHandler({

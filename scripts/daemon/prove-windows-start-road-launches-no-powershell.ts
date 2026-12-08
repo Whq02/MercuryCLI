@@ -148,6 +148,7 @@ const { enableConfigs, saveGlobalConfig } = await import('../../src/platform/con
 enableConfigs()
 saveGlobalConfig(c => ({ ...c, switchboardCapacity: { askedAt: Date.now(), allowed: true, recommendedSeats: 8 } }))
 const sup = await import('../../src/daemon/concourse-workers/concourseWorkers.ts')
+const { hostMemory } = await import('../../src/daemon/concourse-workers/admitWarm.ts')
 const { TaskRoster } = await import('../../src/daemon/roster/roster.ts')
 const warm = await import('../../src/daemon/runner-link/warmRunner.ts')
 const { DaemonBreaker } = await import('../../src/daemon/control/daemonBreaker.ts')
@@ -221,6 +222,7 @@ const admit = sup.makeConcourseAdmitHandler({
   ensureWarm: (workspaceDir, kit, bypassConsent) => {
     void warm.ensureWarmRunner({ workspaceDir, ...(kit !== undefined ? { kit } : {}), ...(bypassConsent === true ? { bypassConsent: true } : {}) }, warmDeps).catch(() => {})
   },
+  memory: hostMemory,
 })
 
 console.log(`\n── ${scene}: a home with six old session records whose pids went to other processes, a daemon up, ${scene === 'cold' ? 'no warm runner' : 'a warm runner standing'} (the Windows seams: win32, every launch counted) ──`)
