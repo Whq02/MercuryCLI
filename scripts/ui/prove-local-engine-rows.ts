@@ -414,6 +414,36 @@ section('§8 an open picker follows the engine: once the engine it shows serving
   }
 }
 
+section('§9 an open picker follows an engine started outside Mercury: once its server stops answering, the same picker reads the row on disk')
+{
+  const { useModelEngineFacts } = await import('../../src/screen/local-engine/engineModelFacts.ts')
+  rmSync(join(home, 'local-engine', 'served.json'), { force: true })
+  const outer = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, PATH: process.env.PATH, HF_HUB_CACHE: process.env.HF_HUB_CACHE }
+  const answering = createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify(req.url === '/health' ? { status: 'ok', model: 'qwen3.5-2b', version: '1.1.5', backend: 'metal', served_by: 'mercury-llamacpp' } : { object: 'list', data: [{ id: 'qwen3.5-2b', object: 'model', created: 1, owned_by: 'mercury', served_by: 'mercury-llamacpp', context_length: 8_192 }] }))
+  })
+  await new Promise<void>(resolve => answering.listen(0, '127.0.0.1', resolve))
+  const port = (answering.address() as AddressInfo).port
+  Object.assign(process.env, { HOME: SOMEONE, USERPROFILE: SOMEONE, HF_HUB_CACHE: HUB, MERCURY_LOCAL_PROBE_TARGETS: `mercury=http://127.0.0.1:${port}`, ...(process.platform === 'win32' ? {} : { PATH: '/usr/bin:/bin' }) })
+  await discovery.refreshLocalDiscovery({ force: true })
+  const Live = (): unknown => pickerOf(useModelEngineFacts(() => undefined)?.picker, 'claude-opus-5-5', { acts: [], selected: [] })
+  const m = await mountOffscreen(shell(h(Live as never), 140, 44), 140, 44)
+  const serving = await waitFor(() => lineWith(m, 'Qwen3.5 2B').includes('serving'), 20_000)
+  check('with the engine started outside Mercury up, the open picker reads its row as serving', serving, flat(m))
+  answering.close()
+  answering.closeAllConnections()
+  const onDisk = await waitFor(() => lineWith(m, 'Qwen3.5 2B').includes('on disk'), 12_000)
+  check("its server stops with the picker still open: that picker reads the row on disk within 12 s, not when discovery's minute runs out, and no row says serving", onDisk && !flat(m).includes('serving'), lineWith(m, 'Qwen3.5 2B'))
+  m.unmount()
+  process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
+  for (const [name, value] of Object.entries(outer)) {
+    if (value === undefined) delete process.env[name]
+    else process.env[name] = value
+  }
+  await discovery.refreshLocalDiscovery({ force: true })
+}
+
 await releaseScratchHome(home)
 console.log(`\nprove-local-engine-rows: ${failures === 0 ? `ALL PASS (${checks} checks)` : `${failures} of ${checks} FAILED`}`)
 process.exit(failures === 0 ? 0 : 1)

@@ -1,5 +1,5 @@
 import { closeSync, fstatSync, openSync, readFileSync, readSync } from 'node:fs'
-import { createServer } from 'node:net'
+import { connect, createServer } from 'node:net'
 import { freemem } from 'node:os'
 import { dirname, join } from 'node:path'
 import { getSessionId } from '../../boot/process-state/processState.js'
@@ -179,6 +179,19 @@ async function portFree(port: number): Promise<boolean> {
     const probe = createServer()
     probe.once('error', () => resolve(false))
     probe.listen(port, '127.0.0.1', () => probe.close(() => resolve(true)))
+  })
+}
+
+export function enginePortHeld(port: number, waitMs: number): Promise<boolean> {
+  return new Promise(resolve => {
+    const socket = connect({ host: ENGINE_HOST, port })
+    const settle = (held: boolean): void => {
+      socket.destroy()
+      resolve(held)
+    }
+    socket.setTimeout(waitMs, () => settle(true))
+    socket.once('connect', () => settle(true))
+    socket.once('error', () => settle(false))
   })
 }
 
