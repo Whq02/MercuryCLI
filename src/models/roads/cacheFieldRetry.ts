@@ -5,7 +5,7 @@ const refusedFields = new Set<string>()
 const FIELD_REFUSAL_WORDS = /unsupported|unknown|unrecognized|not allowed|not permitted|extra inputs|unexpected|invalid|not supported/i
 
 async function fieldRefused(response: Response, field: string): Promise<boolean> {
-  if (response.status !== 400) return false
+  if (response.status !== 400 && response.status !== 422) return false
   const declared = Number(response.headers.get('content-length'))
   if (Number.isFinite(declared) && declared > 65_536) return false
   const reader = response.clone().body?.getReader()
