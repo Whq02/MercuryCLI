@@ -120,7 +120,6 @@ const admitDoor = sup.makeConcourseAdmitHandler({
   ensureWarm: workspaceDir => {
     rewarmed.push(workspaceDir)
   },
-  memory: () => ({ totalBytes: 32 * GIB, availableBytes: 8 * GIB }),
   onSpawned: (runnerId, _spec, pid) => {
     spawned.push({ runnerId, pid })
   },
