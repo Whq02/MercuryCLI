@@ -20,7 +20,7 @@ type Pinning = { kind: 'pinning'; pin: Promise<FilePin>; waiters: number; stop: 
 
 const filePins = new LRUCache<string, FilePin | Pinning>({ max: 256 })
 
-export interface GeminiFilesRoad {
+interface GeminiFilesRoad {
   interactionsUrl: string
   apiKey: string
   signal: AbortSignal
