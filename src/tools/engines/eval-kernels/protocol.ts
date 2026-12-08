@@ -70,37 +70,69 @@ export function encodeHostFrame(frame: HostFrame): string {
   return `${JSON.stringify(frame)}\n`
 }
 
+const MAX_RUNNER_FRAME_CHARS = 64 * 1024 * 1024
+
 export class RunnerFrameDecoder {
-  private buffer = ''
+  private pending: string[] = []
+  private pendingChars = 0
+  private overflowed = false
   constructor(private readonly token: string) {}
 
   push(chunk: string): RunnerFrame[] {
-    this.buffer += chunk
     const frames: RunnerFrame[] = []
+    let from = 0
     for (;;) {
-      const nl = this.buffer.indexOf('\n')
+      const nl = chunk.indexOf('\n', from)
       if (nl < 0) break
-      const line = this.buffer.slice(0, nl)
-      this.buffer = this.buffer.slice(nl + 1)
-      if (!line.trim()) continue
-      let raw: unknown
-      try {
-        raw = JSON.parse(line)
-      } catch {
-        logForDebugging(`eval protocol: dropped non-JSON line (${line.length} chars)`)
+      const piece = chunk.slice(from, nl)
+      from = nl + 1
+      const chars = this.pendingChars + piece.length
+      const overflowed = this.overflowed || chars > MAX_RUNNER_FRAME_CHARS
+      const line = overflowed || this.pending.length === 0 ? piece : this.pending.join('') + piece
+      this.pending = []
+      this.pendingChars = 0
+      this.overflowed = false
+      if (overflowed) {
+        logForDebugging(`eval protocol: dropped a ${chars}-char frame, over the ${MAX_RUNNER_FRAME_CHARS}-char frame cap`)
         continue
       }
-      const parsed = runnerFrameSchema.safeParse(raw)
-      if (!parsed.success) {
-        logForDebugging('eval protocol: dropped malformed frame')
-        continue
-      }
-      if (parsed.data.token !== this.token) {
-        logForDebugging('eval protocol: dropped frame with wrong token')
-        continue
-      }
-      frames.push(parsed.data)
+      const frame = this.frameOf(line)
+      if (frame !== null) frames.push(frame)
     }
+    this.hold(chunk.slice(from))
     return frames
+  }
+
+  private hold(rest: string): void {
+    if (rest === '') return
+    this.pendingChars += rest.length
+    if (this.overflowed) return
+    if (this.pendingChars > MAX_RUNNER_FRAME_CHARS) {
+      this.pending = []
+      this.overflowed = true
+      return
+    }
+    this.pending.push(rest)
+  }
+
+  private frameOf(line: string): RunnerFrame | null {
+    if (!line.trim()) return null
+    let raw: unknown
+    try {
+      raw = JSON.parse(line)
+    } catch {
+      logForDebugging(`eval protocol: dropped non-JSON line (${line.length} chars)`)
+      return null
+    }
+    const parsed = runnerFrameSchema.safeParse(raw)
+    if (!parsed.success) {
+      logForDebugging('eval protocol: dropped malformed frame')
+      return null
+    }
+    if (parsed.data.token !== this.token) {
+      logForDebugging('eval protocol: dropped frame with wrong token')
+      return null
+    }
+    return parsed.data
   }
 }
