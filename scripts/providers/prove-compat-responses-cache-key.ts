@@ -46,7 +46,7 @@ const server = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(req) {
     sse({ type: 'response.output_item.done', item: reasoning }) +
     sse({ type: 'response.output_text.delta', delta: 'complete' }) +
     sse({ type: 'response.output_item.done', item: message }) +
-    (mode === 'truncated' ? '' : sse({ type: 'response.completed', response: { output: [reasoning, message], usage: { input_tokens: 20, output_tokens: 3, input_tokens_details: { cached_tokens: 10 } } } })),
+    (mode === 'truncated' ? '' : sse({ type: 'response.completed', response: { output: [reasoning, message], usage: { input_tokens: 20, output_tokens: 3, input_tokens_details: { cached_tokens: 10, cache_write_tokens: 4 } } } })),
     { headers: { 'content-type': 'text/event-stream' } },
   )
 } })
@@ -97,7 +97,8 @@ try {
   })
   check('the answer and disjoint cached usage settle normally', () => {
     assert.ok(first.length > 0 && first.every(row => !row.isApiErrorMessage), `src/models/roads/callModelRouter.ts compat responses turn returned error or empty: len=${first.length}`)
-    assert.equal(first.at(-1)!.message.usage.input_tokens, 10)
+    assert.equal(first.at(-1)!.message.usage.input_tokens, 6)
+    assert.equal(first.at(-1)!.message.usage.cache_creation_input_tokens, 4)
     assert.equal(first.at(-1)!.message.usage.cache_read_input_tokens, 10)
     assert.equal(first.at(-1)!.message.usage.output_tokens, 3)
   })

@@ -199,6 +199,7 @@ function translate(event: OpenaiStreamEvent, state: TurnRecordState, slots: Map<
           inputTokens: event.usage.inputTokens,
           outputTokens: event.usage.outputTokens,
           ...(event.usage.cachedInputTokens !== undefined ? { cachedInputTokens: event.usage.cachedInputTokens } : {}),
+          ...(event.usage.cacheWriteInputTokens !== undefined ? { cacheWriteInputTokens: event.usage.cacheWriteInputTokens } : {}),
           ...(event.usage.reasoningOutputTokens !== undefined ? { reasoningTokens: event.usage.reasoningOutputTokens } : {}),
           ...(state.statedCostUSD !== undefined ? { statedCostUSD: state.statedCostUSD } : {}),
         },
