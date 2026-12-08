@@ -788,13 +788,13 @@ async function performInstallTransaction(roots: LayoutRoots, progress: Progress,
     if (refusal) return refusal
     const unsignedOverride = provenance.verdict.state === 'unsigned' && allowUnsigned
     sweepUpdaterResidue(roots)
+    const staged = smokeVersion(payloadDir, payload.version, payload.bundle)
+    if (staged.state !== 'ok') {
+      return { state: 'refused', reason: `staged smoke failed: ${staged.note}`, remedy: 're-extract the archive and rerun `mercury install`' }
+    }
     const installed = installPayload(roots, payloadDir, payload.version, () => progress('staging', payload.version))
     if (installed.state === 'failed') {
       return { state: 'refused', reason: installed.note, remedy: 'free disk space and rerun `mercury install`' }
-    }
-    const staged = smokeVersion(installed.versionDir, payload.version, payload.bundle)
-    if (staged.state !== 'ok') {
-      return { state: 'refused', reason: `installed copy fails its smoke: ${staged.note}`, remedy: 're-extract the archive and rerun `mercury install`' }
     }
     const before = readCurrentVersion(roots)
     const pointerMoves = before !== payload.version

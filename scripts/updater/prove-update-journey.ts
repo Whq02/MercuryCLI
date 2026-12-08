@@ -325,6 +325,16 @@ console.log('── §3c install uses the same signature gate and exception ─�
   }
 }
 
+console.log('── §3d install smokes the archive it runs from before it promotes a copy ──')
+{
+  seedInstalled(V_OLD)
+  const dir = join(scratch, 'install-smoke-fails')
+  makePayload(dir, '9.9.0-beta.7', { bundlePath: DIST })
+  const r = runCli(['install', '--allow-unsigned'], { fixtures: happyFixtures, dist: join(dir, 'mercury.mjs') })
+  const all = r.stdout + r.stderr
+  check('an archive that fails its smoke is refused with no version folder promoted', r.code === 1 && all.includes('smoke') && !existsSync(join(versionsDir, '9.9.0-beta.7')) && currentPointer() === V_OLD, all.slice(0, 300))
+}
+
 console.log('── §4 post-switch smoke failure ⇒ automatic restore ──')
 {
   seedInstalled(V_OLD)
