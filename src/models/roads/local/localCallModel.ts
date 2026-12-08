@@ -317,7 +317,7 @@ export async function* localCallModel(params: CallModelParams): CallModelStream 
 
 async function* localCall(params: CallModelParams, afterEngineDeath: boolean): CallModelStream {
   let record = localRecordFor(params.options.model)
-  if (!record) {
+  if (!record && !afterEngineDeath) {
     await refreshLocalDiscovery({ force: true }).catch(passedOverAs(undefined))
     record = localRecordFor(params.options.model)
   }
