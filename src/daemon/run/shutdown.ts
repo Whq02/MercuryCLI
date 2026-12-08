@@ -182,16 +182,16 @@ const WAY_OUT_THEN: readonly WayOutStep[] = [
     },
   },
   {
-    name: 'spawn the successor when the restart stands',
-    run: (state, needs) => {
-      if (state.restartAfterTeardown) needs.spawnSuccessorDaemon()
-    },
-  },
-  {
     name: 'release the daemon lock',
     run: async state => {
       await state.daemonLock?.release().catch(passedOver)
       state.daemonLock = null
+    },
+  },
+  {
+    name: 'spawn the successor when the restart stands',
+    run: (state, needs) => {
+      if (state.restartAfterTeardown) needs.spawnSuccessorDaemon()
     },
   },
   {
