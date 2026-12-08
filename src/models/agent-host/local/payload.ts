@@ -13,9 +13,9 @@ import { hostDirectory } from '../../hosting/store.js'
 
 type LinuxNode = 'linux-x64' | 'linux-arm64'
 
-export type RunnerPayload = { readonly node: string; readonly entry: string; readonly uploaded: readonly ('node' | 'build')[]; readonly uploadedBytes: number }
+type RunnerPayload = { readonly node: string; readonly entry: string; readonly uploaded: readonly ('node' | 'build')[]; readonly uploadedBytes: number }
 
-export type PayloadOptions = { readonly cacheRoot?: string; readonly fetchImpl?: typeof fetch }
+type PayloadOptions = { readonly cacheRoot?: string; readonly fetchImpl?: typeof fetch }
 
 const TAR_BLOCK = 512
 

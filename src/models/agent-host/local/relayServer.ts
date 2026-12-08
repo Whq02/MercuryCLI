@@ -24,9 +24,9 @@ export type RelayPolicy = {
   readonly maxInFlight: number
 }
 
-export type RelayLedger = { readonly calls: number; readonly spentUsd: number }
+type RelayLedger = { readonly calls: number; readonly spentUsd: number }
 
-export type ModelRelay = {
+type ModelRelay = {
   readonly port: number
   readonly bodyLimitBytes: number
   spentUsd(): number

@@ -5,9 +5,9 @@ import { shQuote as q } from '../../hosting/boxExecution.js'
 import { checked, remote } from '../../hosting/compute/transport.js'
 import type { SshTarget } from '../../hosting/ssh.js'
 
-export type PullBackSource = { readonly target: SshTarget; readonly worktree: string; readonly base: string }
+type PullBackSource = { readonly target: SshTarget; readonly worktree: string; readonly base: string }
 
-export type PulledBack = { readonly ref: string; readonly head: string; readonly commits: number }
+type PulledBack = { readonly ref: string; readonly head: string; readonly commits: number }
 
 export const pullBackRef = (lease: string): string => `refs/mercury/cloud/${lease}/head`
 

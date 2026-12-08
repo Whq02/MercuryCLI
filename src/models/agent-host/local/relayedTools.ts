@@ -2,7 +2,7 @@ import { z } from 'zod/v4'
 import { buildTool, type Tool, type ToolInputJSONSchema } from '../../../tools/kit/tool.js'
 import type { RelayToolRow } from '../relayWire.js'
 
-export class RelayedToolRan extends Error {
+class RelayedToolRan extends Error {
   constructor(name: string) {
     super(`${name} is a relayed description of a tool on the cloud runner; the relay host never runs it.`)
   }

@@ -6,7 +6,7 @@ const CAPABILITY_LINE_BYTES = 256
 
 let armed: RelayLink | undefined
 
-export class RelayArmRefusal extends Error {}
+class RelayArmRefusal extends Error {}
 
 function capabilityLine(fd: number): string {
   const line = Buffer.alloc(CAPABILITY_LINE_BYTES)

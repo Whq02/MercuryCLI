@@ -2,11 +2,12 @@ import { nextReconnect, openReconnectLadder, outageCauseWords, type ReconnectLad
 import { sleep } from '../../../platform/async/sleep.js'
 import { shQuote as q } from '../../hosting/boxExecution.js'
 import { execute, remote } from '../../hosting/compute/transport.js'
+import { publishRunnerPid } from '../../hosting/compute/workspace.js'
 import { sshArguments, type SshTarget } from '../../hosting/ssh.js'
 
 export type RunnerPlace = { readonly id: string; readonly target: SshTarget; readonly workdir: string; readonly worktree: string }
 
-export type RunnerLaunch = { readonly node: string; readonly entry: string; readonly model: string; readonly seconds: number; readonly capabilityFile: string; readonly promptFile: string }
+type RunnerLaunch = { readonly node: string; readonly entry: string; readonly model: string; readonly seconds: number; readonly capabilityFile: string; readonly promptFile: string }
 
 const STEADY_MS = 15_000
 const CAPABILITY_WAIT_SECONDS = 30
@@ -14,7 +15,7 @@ const FOLDER_GONE = 'runner-folder-gone'
 
 export class RunnerLost extends Error {}
 
-export const relaySocketOf = (workdir: string): string => `${workdir}/relay.sock`
+const relaySocketOf = (workdir: string): string => `${workdir}/relay.sock`
 
 function relaySshArgs(target: SshTarget, socket: string, port: number): string[] {
   return ['-T', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3', ...(target.key ? ['-o', 'IdentitiesOnly=yes'] : []), '-o', 'ForwardAgent=no', '-o', 'ForwardX11=no', '-o', 'ControlPath=none', '-o', 'PermitLocalCommand=no', '-o', 'ExitOnForwardFailure=yes', '-R', `${socket}:127.0.0.1:${port}`, ...sshArguments(target)]
@@ -23,7 +24,7 @@ function relaySshArgs(target: SshTarget, socket: string, port: number): string[]
 export async function launchRunner(place: RunnerPlace, launch: RunnerLaunch, signal: AbortSignal): Promise<void> {
   const d = place.workdir
   const inner = `unset MERCURY_RUNNER_ID; export MERCURY_CONFIG_DIR=${q(d + '/config')} MERCURY_CLOUD_RELAY_SOCKET=${q(relaySocketOf(d))} MERCURY_CLOUD_RELAY_FD=3; exec ${q(launch.node)} ${q(launch.entry)} run --format rows --mode sovereign --model ${q(launch.model)} --max-time ${Math.max(1, launch.seconds - 20)} - <${q(d + '/prompt')} >>${q(d + '/agent.rows')} 2>>${q(d + '/agent.err')} 3<${q(d + '/capability')}`
-  const leader = `echo $$ > ${q(d + '/group-agent')}; cd ${q(place.worktree)}; code=0; timeout -k 5 ${launch.seconds} sh -ec ${q(inner)} || code=$?; echo "$code" > ${q(d + '/agent.exit.part')}; mv ${q(d + '/agent.exit.part')} ${q(d + '/agent.exit')}`
+  const leader = `${publishRunnerPid(d, 'group-agent')}; cd ${q(place.worktree)}; code=0; timeout -k 5 ${launch.seconds} sh -ec ${q(inner)} || code=$?; echo "$code" > ${q(d + '/agent.exit.part')}; mv ${q(d + '/agent.exit.part')} ${q(d + '/agent.exit')}`
   await remote(place.target, `set -eu; umask 077; cat > ${q(d + '/prompt')}`, { signal, inputFile: launch.promptFile })
   await remote(place.target, `set -eu; umask 077; d=${q(d)}
 git -C ${q(place.worktree)} config user.name 'Mercury cloud runner'; git -C ${q(place.worktree)} config user.email ${q(place.id + '@cloud-runner.invalid')}
@@ -41,7 +42,7 @@ while [ ! -f agent.exit ]; do emit; sleep 1; done; emit
 echo "runner-exit $(cat agent.exit)" >&2`
 }
 
-export type FollowHooks = { offset(): number; rows(lines: string[], bytes: number): void; waiting(words: string, waitMs: number): void }
+type FollowHooks = { offset(): number; rows(lines: string[], bytes: number): void; waiting(words: string, waitMs: number): void }
 
 export async function followRunner(place: RunnerPlace, port: number, hooks: FollowHooks, signal: AbortSignal): Promise<number> {
   const socket = relaySocketOf(place.workdir)

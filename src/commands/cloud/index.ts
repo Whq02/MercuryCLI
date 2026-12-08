@@ -8,7 +8,7 @@ import { CLOUD_RUNNER_MODE_DEFAULT, type CloudRunnerMode } from '../../platform/
 import { getSettingsForSource } from '../../platform/settings/settings.js'
 import { askYesNo } from '../../platform/update-channel/installerUpgrade.js'
 
-export const CLOUD_HELP = `Usage: mercury cloud ci --target <box:NAME|modal:im-ID> [--cap-usd USD] [--shards N] [--parallel N] [--image IMAGE | --runtime bare-ssh] [--cache-volume NAME] [--max-seconds N] [--idle-seconds N] -- COMMAND [ARG …]
+const CLOUD_HELP = `Usage: mercury cloud ci --target <box:NAME|modal:im-ID> [--cap-usd USD] [--shards N] [--parallel N] [--image IMAGE | --runtime bare-ssh] [--cache-volume NAME] [--max-seconds N] [--idle-seconds N] -- COMMAND [ARG …]
        mercury cloud agent --target <box:NAME|modal:im-ID> --model-budget USD [--model MODEL] [--also-model MODEL,…] [--max-calls N] [--cap-usd USD] [--cache-volume NAME] [--max-seconds N] [--idle-seconds N] -- TASK
        mercury cloud ls
        mercury cloud logs <runner> [--from N]
@@ -26,7 +26,7 @@ Run a command or an agent on a Linux computer you rent or own, and bring the res
 box:NAME is a Linux computer saved with mercury host add. modal:im-ID rents a Modal sandbox from that image and needs --cap-usd.
 Starting ci or agent follows the setting cloudRunners.mode in your user settings: off (the default) refuses, ask needs your yes at this terminal, auto starts.`
 
-export type CloudOptions = { cwd?: string; signal?: AbortSignal; print?: (text: string) => void; write?: (line: string) => void; mode?: CloudRunnerMode; confirm?: (question: string) => Promise<boolean> }
+type CloudOptions = { cwd?: string; signal?: AbortSignal; print?: (text: string) => void; write?: (line: string) => void; mode?: CloudRunnerMode; confirm?: (question: string) => Promise<boolean> }
 
 type CiPlan = { target: string; vendor: 'box' | 'modal'; capUsd?: number; shards: number; command: string[] }
 
