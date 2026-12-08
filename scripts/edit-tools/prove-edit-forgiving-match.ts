@@ -55,6 +55,15 @@ const locate = (content: string, search: string): Outcome =>
 const found = (outcome: Outcome): outcome is Extract<Outcome, { kind: 'found' }> => outcome.kind === 'found'
 const show = (outcome: Outcome): string => JSON.stringify(outcome)
 
+const quotes = locate('\u201calpha\u201d\n\u201calpha"', '"alpha"')
+check('Distinct quote spellings are two candidate locations', quotes.kind === 'ambiguous' && quotes.count === 2, show(quotes))
+const began = performance.now()
+const miss = locate('x \n'.repeat(4096), 'x\n'.repeat(2047) + 'y')
+check('Long repeated canonical prefix without a match', miss.kind === 'none')
+console.log(`Repeated-line miss: ${(performance.now() - began).toFixed(2)} ms`)
+const { matchExactEdit } = await import('../../src/tools/edit/call/exactMatch.ts')
+check('Overlapping starts are not unique', !matchExactEdit('aaa', { old_string: 'aa', new_string: 'b' }).ok)
+
 const fixtures = mkdtempSync(join(tmpdir(), 'forgiving-match-fixture-'))
 type Ctx = { readFileState: Map<string, unknown> }
 function makeContext(): Ctx {

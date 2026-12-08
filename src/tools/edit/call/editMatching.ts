@@ -139,22 +139,41 @@ function foundAt(fileContent: string, actual: string, index: number, road: Forgi
   return { kind: 'found', actual, index, road, startLine, endLine, feedback: forgivenessFeedback(road, actual, search, startLine, endLine) }
 }
 
-function locateByCharacters(fileContent: string, searchString: string): ActualMatchOutcome | null {
-  const plainContent = plainTypography(fileContent)
-  const plainSearch = plainTypography(searchString)
+function locateByCharacters(fileContent: string, searchString: string, road: 'characters' | 'quotes'): ActualMatchOutcome | null {
+  const normalize = road === 'quotes' ? normalizeQuotes : plainTypography
+  const plainContent = normalize(fileContent)
+  const plainSearch = normalize(searchString)
   const first = plainContent.indexOf(plainSearch)
   if (first === -1) return null
   const actual = fileContent.slice(first, first + searchString.length)
   const positions = [first]
   let differing = false
-  for (let at = plainContent.indexOf(plainSearch, first + plainSearch.length); at !== -1; at = plainContent.indexOf(plainSearch, at + plainSearch.length)) {
+  for (let at = plainContent.indexOf(plainSearch, first + 1); at !== -1; at = plainContent.indexOf(plainSearch, at + 1)) {
     positions.push(at)
     if (fileContent.slice(at, at + searchString.length) !== actual) differing = true
   }
   if (differing) {
-    return { kind: 'ambiguous', road: 'characters', count: positions.length, matches: positions.map(at => linesAt(fileContent, at, searchString)) }
+    return { kind: 'ambiguous', road, count: positions.length, matches: positions.map(at => linesAt(fileContent, at, searchString)) }
   }
-  return foundAt(fileContent, actual, first, 'characters', searchString)
+  return foundAt(fileContent, actual, first, road, searchString)
+}
+
+function lineStarts(file: number[], query: number[], maxStart: number): number[] {
+  const failure = new Uint32Array(query.length)
+  for (let i = 1, k = 0; i < query.length; i++) {
+    while (k && query[i] !== query[k]) k = failure[k - 1]!
+    if (query[i] === query[k]) k++
+    failure[i] = k
+  }
+  const hits: number[] = []
+  for (let i = 0, k = 0; i < maxStart + query.length; i++) {
+    while (k && file[i] !== query[k]) k = failure[k - 1]!
+    if (file[i] === query[k]) k++
+    if (k !== query.length) continue
+    hits.push(i - k + 1)
+    k = failure[k - 1]!
+  }
+  return hits
 }
 
 function locateByLines(fileContent: string, searchString: string): ActualMatchOutcome {
@@ -168,10 +187,14 @@ function locateByLines(fileContent: string, searchString: string): ActualMatchOu
   if (maxStart < 0) return { kind: 'none' }
   const plainFileLines = plainTypography(fileContent).split('\n')
   const plainSearchLines = rawSearchLines.map(plainTypography)
-  const anchorIdx = Math.max(
-    0,
-    plainSearchLines.findIndex(line => line.trim() !== ''),
-  )
+  const ids = new Map<string, number>()
+  const idOf = (line: string): number => {
+    const known = ids.get(line)
+    if (known !== undefined) return known
+    const id = ids.size
+    ids.set(line, id)
+    return id
+  }
   const sliceOf = (start: number): string =>
     fileLines.slice(start, start + m).join('\n') + (trailingNewline ? '\n' : '')
 
@@ -184,30 +207,11 @@ function locateByLines(fileContent: string, searchString: string): ActualMatchOu
   ]
 
   for (const { road, normalize } of passes) {
-    const targets = plainSearchLines.map(normalize)
-    const anchorTarget = targets[anchorIdx]!
-    const starts: number[] = []
-    for (let i = 0; i <= maxStart; i++) {
-      if (normalize(plainFileLines[i + anchorIdx]!) !== anchorTarget) continue
-      let matched = true
-      for (let j = 0; j < m; j++) {
-        if (j === anchorIdx) continue
-        if (normalize(plainFileLines[i + j]!) !== targets[j]!) {
-          matched = false
-          break
-        }
-      }
-      if (matched) starts.push(i)
-    }
+    const starts = lineStarts(plainFileLines.map(line => idOf(normalize(line))), plainSearchLines.map(line => idOf(normalize(line))), maxStart)
     if (starts.length === 0) continue
     const firstSlice = sliceOf(starts[0]!)
-    let differing = false
-    for (let k = 1; k < starts.length; k++) {
-      if (sliceOf(starts[k]!) !== firstSlice) {
-        differing = true
-        break
-      }
-    }
+    const rawIds = starts.length > 1 ? fileLines.map(idOf) : []
+    const differing = starts.length > 1 && lineStarts(rawIds, rawIds.slice(starts[0]!, starts[0]! + m), maxStart).length !== starts.length
     if (differing) {
       return {
         kind: 'ambiguous',
@@ -239,9 +243,7 @@ function locateByEscapes(fileContent: string, searchString: string): ActualMatch
 export function locateActualString(fileContent: string, searchString: string): ActualMatchOutcome {
   const exact = fileContent.indexOf(searchString)
   if (exact !== -1) return foundAt(fileContent, searchString, exact, 'exact', searchString)
-  const quoted = normalizeQuotes(fileContent).indexOf(normalizeQuotes(searchString))
-  if (quoted !== -1) return foundAt(fileContent, fileContent.slice(quoted, quoted + searchString.length), quoted, 'quotes', searchString)
-  const located = locateByCharacters(fileContent, searchString) ?? locateByLines(fileContent, searchString)
+  const located = locateByCharacters(fileContent, searchString, 'quotes') ?? locateByCharacters(fileContent, searchString, 'characters') ?? locateByLines(fileContent, searchString)
   if (located.kind !== 'none') return located
   return locateByEscapes(fileContent, searchString) ?? located
 }

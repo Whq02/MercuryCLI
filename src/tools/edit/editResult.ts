@@ -342,8 +342,8 @@ export function matchRangesOf(content: string, actual: string): LineRange[] {
   for (let at = content.indexOf(actual); at !== -1; at = content.indexOf(actual, from)) {
     line += content.slice(from, at).split('\n').length - 1
     ranges.push({ start: line, end: line + height })
-    line += actual.split('\n').length - 1
-    from = at + actual.length
+    if (content[at] === '\n') line++
+    from = at + 1
   }
   return ranges
 }
@@ -471,8 +471,8 @@ function wholeMatchRanges(content: string, actual: string): LineRange[] {
       (WORD_CHARACTER.test(actual[0]!) && WORD_CHARACTER.test(before)) ||
       (WORD_CHARACTER.test(actual[actual.length - 1]!) && WORD_CHARACTER.test(after))
     if (!glued) ranges.push({ start: line, end: line + height })
-    line += actual.split('\n').length - 1
-    from = at + actual.length
+    if (content[at] === '\n') line++
+    from = at + 1
   }
   return ranges
 }
