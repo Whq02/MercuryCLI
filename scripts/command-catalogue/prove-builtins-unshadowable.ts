@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
+import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
 
 const HOME = realpathSync(mkdtempSync(join(tmpdir(), 'unshadow-home-')))
@@ -72,6 +73,36 @@ section('§3 CONTROL')
 {
   const custom = roster.find(c => c.name === 'field-probe-unique')
   check('a non-colliding custom command still loads', custom !== undefined && custom.source !== 'builtin', JSON.stringify({ source: custom?.source }), 'the skill field-probe-unique was not loaded as a custom command; dropBuiltinShadows in loadAllCommands (src/commands/catalogue/commands.ts) must only drop names that collide with a built-in')
+}
+
+section('§4 THE NAME LIST')
+{
+  const catalogue = new Set(builtinCommands().flatMap(command => [command.name, ...(command.aliases ?? [])]))
+  const listed = builtInCommandNames()
+  const missing = [...catalogue].filter(name => !listed.has(name))
+  const extra = [...listed].filter(name => !catalogue.has(name))
+  check(
+    `the built-in name list holds every name and alias of builtinCommands() and nothing else (${catalogue.size})`,
+    missing.length === 0 && extra.length === 0,
+    JSON.stringify({ missing, extra }),
+    'add each missing name to, and remove each extra one from, BUILT_IN_COMMAND_NAMES in src/commands/catalogue/builtInCommandNames.ts',
+  )
+  const ROOT = join(import.meta.dir, '..', '..')
+  const listModule = join(ROOT, 'src', 'commands', 'catalogue', 'builtInCommandNames.ts')
+  const probe = spawnSync(process.execPath, ['-e', `const before = new Set(Object.keys(require.cache)); const { builtInCommandNames } = await import(${JSON.stringify(listModule)}); console.log(JSON.stringify({ size: builtInCommandNames().size, loaded: Object.keys(require.cache).filter(p => !before.has(p)) }))`], { cwd: ROOT, encoding: 'utf8', timeout: 30_000 })
+  const read = (() => {
+    try {
+      return JSON.parse(probe.stdout.trim().split('\n').at(-1) ?? '') as { size: number; loaded: string[] }
+    } catch {
+      return null
+    }
+  })()
+  check(
+    'a process that reads the name list loads that one module and no command',
+    probe.status === 0 && read !== null && read.size === listed.size && read.loaded.length === 1 && read.loaded[0] === listModule,
+    `rc=${probe.status} ${read === null ? (probe.stderr || probe.stdout).trim().slice(0, 200) : JSON.stringify(read.loaded.map(p => relative(ROOT, p)).slice(0, 8))}`,
+    'src/commands/catalogue/builtInCommandNames.ts must import nothing, so daemon, host and acp take the names without the command catalogue',
+  )
 }
 
 rmSync(HOME, { recursive: true, force: true })

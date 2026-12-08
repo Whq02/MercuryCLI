@@ -107,6 +107,8 @@ export type {
 } from './command.js'
 export { getCommandName, runsPromptWithArgs } from './command.js'
 export { commandOffInPlainWorld, isCommandEnabled } from './enablement.js'
+export { builtInCommandNames } from './builtInCommandNames.js'
+import { builtInCommandNames } from './builtInCommandNames.js'
 import { tellSessionStorageTheBuiltInCommands } from '../../sessions/transcripts/builtInCommands.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 const require = createRequire(import.meta.url)
@@ -227,16 +229,6 @@ export function builtinCommands(): readonly Command[] {
   return COMMANDS()
 }
 
-export const builtInCommandNames = memoize((): Set<string> => {
-  const names = new Set<string>()
-  for (const command of COMMANDS()) {
-    names.add(command.name)
-    for (const alias of command.aliases ?? []) {
-      names.add(alias)
-    }
-  }
-  return names
-})
 tellSessionStorageTheBuiltInCommands(builtInCommandNames)
 
 export function meetsAvailabilityRequirement(cmd: Command): boolean {
