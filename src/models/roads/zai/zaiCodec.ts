@@ -1,5 +1,6 @@
-import { createHash, createHmac } from 'node:crypto'
+import { createHmac } from 'node:crypto'
 import type { AssistantMessage, Message } from '../../../engine/message-shapes/message.js'
+import { credentialFingerprint } from '../../sign-in/account-ledger/credentialIdentity.js'
 import { providerRefusedImage } from '../../../engine/request-parts/mediaRefusal.js'
 import { requestTurnOf } from '../../../engine/rows/request.js'
 import type { MessageParam } from '../../../engine/message-shapes/wire.js'
@@ -210,7 +211,7 @@ export function zaiReplayScope(model: string, endpoint: string, key: string, pla
   const [, major, minor] = version
   const preservesThinking = Number(major) > 5 || (Number(major) === 5 && Number(minor) >= 4)
   if (!preservesThinking && plan !== 'coding') return undefined
-  const accountFingerprint = createHash('sha256').update(key).digest('hex')
+  const accountFingerprint = credentialFingerprint(key)
   const projection = (id: string, content: unknown, assistant: unknown) => createHmac('sha256', key)
     .update(JSON.stringify(['zai', model, endpoint, id, content, assistant])).digest('hex')
   return {

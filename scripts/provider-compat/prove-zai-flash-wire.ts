@@ -2,7 +2,7 @@
 import '../lib/hermetic.ts'
 import { strict as assert } from 'node:assert'
 import { rmSync } from 'node:fs'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { proofHome } from '../lib/hermetic.ts'
 import { z } from 'zod/v4'
 import type { AssistantMessage, Message } from '../../src/engine/message-shapes/message.ts'
@@ -134,7 +134,7 @@ async function proveNativeReplay(): Promise<void> {
       await turn('glm-5.3', [opening, ...old, user('continue')])
       check(`5.3 ${plan}: only Coding Plan preserves thinking`, j(traces()) === j(plan === 'coding' ? [reasoning] : []))
     }
-    check('no credential survives in durable assistant rows', !j(first).includes(key))
+    check('neither the credential nor its full digest survives in durable assistant rows', !j(first).includes(key) && !j(first).includes(createHash('sha256').update(key).digest('hex')))
   } finally { server.stop(true) }
 }
 
