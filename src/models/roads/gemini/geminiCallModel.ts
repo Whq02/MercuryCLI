@@ -17,7 +17,7 @@ import { geminiPlanServesClaude, type GeminiTurnItem } from './geminiCodec.js'
 import { geminiAiPlanModel, GEMINI_AI_PLAN_OUTPUT_TOKENS } from './geminiAiPlanModels.js'
 import { noteGeminiAiPlanServed, GEMINI_AI_PLAN_PLANS_URL, geminiAiPlanModelNotServedWords, geminiAiPlanRefusalWords, recordGeminiAiPlanDailyLimit, type GeminiAiPlanRefusal } from './geminiAiPlanRefusals.js'
 import { geminiInteractionsUrl, geminiKeyInteractionsUrl, streamGeminiInteractions } from './geminiInteractionsClient.js'
-import { geminiAiPlanRoad, type GeminiInteractionsTurn } from './geminiInteractionsCodec.js'
+import { geminiAiPlanRoad, geminiSearchHints, type GeminiInteractionsTurn } from './geminiInteractionsCodec.js'
 import { qualifiedWireId } from '../routeLaw.js'
 import { unansweredRefusals } from '../toolCallGate.js'
 import { mapMessagesToZai } from '../zai/zaiCodec.js'
@@ -472,7 +472,7 @@ export async function* geminiCallModel(params: CallModelParams): CallModelStream
     streamTransport: (options, messages) => {
       let turn: GeminiTurnItem | GeminiInteractionsTurn | undefined
       const upstream = keyRoad !== undefined
-        ? streamGeminiInteractions({ ...options, messages, road: keyRoad, apiKeyHeader: true, onTurn: item => { turn = item } })
+        ? streamGeminiInteractions({ ...options, messages, road: { ...keyRoad, searchHints: geminiSearchHints(params.tools) }, apiKeyHeader: true, onTurn: item => { turn = item } })
         : streamGeminiContent({ ...options, messages, ...(kind === 'api-key' ? { apiKeyHeader: true } : {}), onTurn: item => { turn = item } })
       async function* observed(): AsyncGenerator<CompatStreamEvent> {
         for await (const event of upstream) {

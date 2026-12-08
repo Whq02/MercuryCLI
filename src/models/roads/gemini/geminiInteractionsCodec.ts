@@ -22,6 +22,7 @@ export interface GeminiInteractionsRoad {
   outputCeiling?: number
   responseMedia?: readonly string[]
   deferredNames?: ReadonlySet<string>
+  searchHints?: ReadonlyMap<string, string>
 }
 
 export function geminiKeyRoad(model: string): GeminiInteractionsRoad | undefined {
@@ -44,7 +45,16 @@ function geminiInteractionsThinkingLevel(effort: unknown, road: GeminiInteractio
 
 type GeminiInteractionsToolChoice = 'any' | 'none' | { allowed_tools: { mode: 'any'; tools: string[] } }
 
-type GeminiInteractionsTool = { type: 'tool_search' } | { type: 'function'; name: string; description?: string; parameters: unknown; defer_loading?: true }
+type GeminiInteractionsFunction = { type: 'function'; name: string; description?: string; parameters: unknown }
+
+type GeminiInteractionsTool = { type: 'tool_search' } | GeminiInteractionsFunction | GeminiInteractionsFunction & { defer_loading: true; short_description?: string }
+
+export function geminiSearchHints(tools: ReadonlyArray<{ name: string; searchHint?: string }>): ReadonlyMap<string, string> {
+  return new Map(tools.flatMap(tool => {
+    const hint = (tool.searchHint ?? '').replace(/\s+/g, ' ').trim()
+    return hint === '' ? [] : [[tool.name, hint] as const]
+  }))
+}
 
 export interface GeminiInteractionsRequest {
   model: string
@@ -94,17 +104,20 @@ function replayTurn(value: unknown, row: CompatMessage, road: GeminiInteractions
 
 function geminiInteractionsTools(tools: readonly CompatTool[] | undefined, road: GeminiInteractionsRoad): GeminiInteractionsTool[] | undefined {
   if (!tools?.length) return undefined
-  const declared = (tool: CompatTool, deferred: boolean): GeminiInteractionsTool => ({
+  const declared = (tool: CompatTool): GeminiInteractionsFunction => ({
     type: 'function',
     name: tool.function.name,
     ...(tool.function.description ? { description: tool.function.description } : {}),
     parameters: codeAssistSchema(tool.function.parameters, GEMINI_SCHEMA_GRAMMAR),
-    ...(deferred ? { defer_loading: true as const } : {}),
   })
   const deferredNames = road.deferredNames
-  if (deferredNames === undefined) return tools.map(tool => declared(tool, false))
+  if (deferredNames === undefined) return tools.map(declared)
   const deferred = tools.filter(tool => deferredNames.has(tool.function.name)).sort((a, b) => (a.function.name < b.function.name ? -1 : a.function.name > b.function.name ? 1 : 0))
-  return [{ type: 'tool_search' }, ...deferred.map(tool => declared(tool, true)), ...tools.filter(tool => !deferredNames.has(tool.function.name)).map(tool => declared(tool, false))]
+  const marked = (tool: CompatTool): GeminiInteractionsTool => {
+    const hint = road.searchHints?.get(tool.function.name)
+    return { ...declared(tool), defer_loading: true, ...(hint !== undefined ? { short_description: hint } : {}) }
+  }
+  return [{ type: 'tool_search' }, ...deferred.map(marked), ...tools.filter(tool => !deferredNames.has(tool.function.name)).map(declared)]
 }
 
 function interactionContents(content: CompatMessage['content']): GeminiInteractionsContent[] {
