@@ -1,11 +1,12 @@
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { loadavg } from 'node:os'
 import { join } from 'node:path'
 import { monitorEventLoopDelay } from 'node:perf_hooks'
 import { enableConfigs } from '../../src/platform/settings/config.js'
 import { loadNativePack } from '../../src/platform/native/loader.js'
-import { resolveTranscriber, transcribeWav } from '../../src/integrations/voice/transcribe.js'
+import { openLocalStream, resolveTranscriber, transcribeWav } from '../../src/integrations/voice/transcribe.js'
 import { setVoiceInputEnabled, startVoiceCapture, stopVoiceCapture, subscribeVoice, voiceSnapshot } from '../../src/integrations/voice/voiceSession.js'
-import { pcmDurationMs, readWav } from '../../src/integrations/voice/wav.js'
+import { encodeWav, pcmDurationMs, readWav } from '../../src/integrations/voice/wav.js'
 import * as pending from '../../src/screen/composer/input-core/pending-input.js'
 
 export interface TakePlan {
@@ -20,6 +21,7 @@ export interface CorpusPlan {
   mode: 'corpus'
   out: string
   dir: string
+  road: 'batch' | 'stream'
 }
 
 interface CallTimes {
@@ -30,6 +32,8 @@ interface CallTimes {
 
 export interface TakeRecord {
   kind: 'cold' | 'warm'
+  startedAt: string
+  loadAverage: number
   audioMs: number
   startMs: number
   stallMs: number
@@ -40,6 +44,7 @@ export interface TakeRecord {
   decodeMs: number
   decodeCalls: number
   phrasesBeforeRelease: number | null
+  tailReady: boolean | null
   releaseToTextMs: number
   text: string
   receipt: string
@@ -59,16 +64,20 @@ export interface TakesReport {
 interface CorpusRow {
   file: string
   audioMs: number
-  decodeMs: number
   wallMs: number
   words: number
   errors: number
   text: string
+  decodedSamples: number | null
+  sameSamplesText: string | null
+  wholeTakeText: string | null
 }
 
 export interface CorpusReport {
   runtime: string
   engine: string
+  startedAt: string
+  loadAverage: number
   loadMs: number
   maxRssMb: number
   rows: CorpusRow[]
@@ -169,10 +178,12 @@ async function runTakes(plan: TakePlan): Promise<TakesReport> {
   const decode: CallTimes = { calls: 0, wallMs: 0, syncMs: 0 }
   let engineMs = 0
   let phrases: number | null = null
+  let tailReady: boolean | null = null
   const answered = (answer: unknown): void => {
-    const got = answer as { ms?: number; phrases?: number }
+    const got = answer as { ms?: number; phrases?: number; tailReady?: boolean }
     engineMs += got.ms ?? 0
     if (typeof got.phrases === 'number') phrases = got.phrases
+    if (typeof got.tailReady === 'boolean') tailReady = got.tailReady
   }
   timed(addon, 'loadModel', loadModel)
   timed(addon, 'transcribe', decode, answered)
@@ -202,6 +213,9 @@ async function runTakes(plan: TakePlan): Promise<TakesReport> {
     decode.calls = decode.wallMs = decode.syncMs = 0
     engineMs = 0
     phrases = null
+    tailReady = null
+    const startedAt = new Date().toISOString()
+    const loadAverage = round1(loadavg()[0] as number)
     histogram.reset()
     sampler.reset()
     const began = performance.now()
@@ -218,6 +232,8 @@ async function runTakes(plan: TakePlan): Promise<TakesReport> {
     const scored = wordErrors(plan.reference, text)
     takes.push({
       kind: n === 0 ? 'cold' : 'warm',
+      startedAt,
+      loadAverage,
       audioMs,
       startMs: round1(startMs),
       stallMs: round1(worst.ms),
@@ -228,6 +244,7 @@ async function runTakes(plan: TakePlan): Promise<TakesReport> {
       decodeMs: engineMs,
       decodeCalls: decode.calls,
       phrasesBeforeRelease: phrases,
+      tailReady,
       releaseToTextMs: round1(landed - released),
       text,
       receipt: voiceSnapshot().receipt?.text ?? '',
@@ -248,6 +265,8 @@ async function runTakes(plan: TakePlan): Promise<TakesReport> {
   }
 }
 
+const STREAM_FEED_BYTES = 1024
+
 async function runCorpus(plan: CorpusPlan): Promise<CorpusReport> {
   enableConfigs()
   const addon = transcriberAddon()
@@ -255,20 +274,47 @@ async function runCorpus(plan: CorpusPlan): Promise<CorpusReport> {
   timed(addon, 'loadModel', loadModel)
   const transcriber = resolveTranscriber()
   if (transcriber.state !== 'ok') fail(transcriber.note)
+  const choice = transcriber.choice
+  const startedAt = new Date().toISOString()
+  const loadAverage = round1(loadavg()[0] as number)
+  let decodedSamples: number | null = null
+  timed(addon, 'finishStream', { calls: 0, wallMs: 0, syncMs: 0 }, answer => {
+    const samples = (answer as { samples?: number }).samples
+    decodedSamples = typeof samples === 'number' ? samples : null
+  })
+  const batch = async (bytes: Buffer): Promise<string> => (await transcribeWav(bytes, { choice })).text
   const rows: CorpusRow[] = []
   for (const name of readdirSync(plan.dir).filter(entry => entry.endsWith('.wav')).sort()) {
     const reference = readFileSync(join(plan.dir, name.replace(/\.wav$/, '.txt')), 'utf8')
     const bytes = readFileSync(join(plan.dir, name))
     const read = readWav(bytes)
     if (!read.ok) fail(`${name} is not a PCM WAV: ${read.reason}`)
+    const pcm = read.pcm
     const began = performance.now()
-    const transcript = await transcribeWav(bytes, { choice: transcriber.choice })
-    const scored = wordErrors(reference, transcript.text)
-    rows.push({ file: name, audioMs: pcmDurationMs(read.pcm), decodeMs: transcript.ms, wallMs: round1(performance.now() - began), words: scored.words, errors: scored.errors, text: transcript.text })
+    let text: string
+    let sameSamplesText: string | null = null
+    let wholeTakeText: string | null = null
+    if (plan.road === 'batch') {
+      text = await batch(bytes)
+    } else {
+      decodedSamples = null
+      const stream = openLocalStream({ choice })
+      for (let at = 0; at < pcm.byteLength; at += STREAM_FEED_BYTES) stream.feed(pcm.subarray(at, Math.min(pcm.byteLength, at + STREAM_FEED_BYTES)))
+      text = (await stream.finish(pcmDurationMs(pcm))).text
+    }
+    const wallMs = round1(performance.now() - began)
+    if (plan.road === 'stream') {
+      wholeTakeText = await batch(bytes)
+      if (decodedSamples !== null) sameSamplesText = await batch(encodeWav(pcm.subarray(0, decodedSamples * 2)))
+    }
+    const scored = wordErrors(reference, text)
+    rows.push({ file: name, audioMs: pcmDurationMs(pcm), wallMs, words: scored.words, errors: scored.errors, text, decodedSamples: plan.road === 'stream' ? decodedSamples : null, sameSamplesText, wholeTakeText })
   }
   return {
     runtime: runtimeWords(),
     engine: String((addon.engineVersion as () => string)()),
+    startedAt,
+    loadAverage,
     loadMs: round1(loadModel.wallMs),
     maxRssMb: Math.round(process.resourceUsage().maxRSS / 1024),
     rows,

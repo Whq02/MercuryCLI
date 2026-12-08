@@ -2,7 +2,8 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { cpus, tmpdir, totalmem } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
+import { encodeWav, readWav, VOICE_SAMPLE_RATE } from '../../src/integrations/voice/wav.ts'
 import { checkWhisperModel, WHISPER_MODELS, WHISPER_MODELS_LOCK_PATH, whisperDefaultModel, whisperModelByName, whisperModelsDir } from '../../src/integrations/voice/whisperModels.ts'
 import { nativeBuildCommandFor, nativePackDirFor, nativePlatform, readNativeManifest } from '../../src/platform/native/pack.ts'
 import { nodePackPlatform, runtimeBinaryFor } from '../../src/platform/update-channel/vendoredRuntime.ts'
@@ -14,6 +15,8 @@ const TAKE_ENTRY = join(ROOT, 'scripts', 'voice', 'bench-voice-take.ts')
 const MACRO_JSON = JSON.stringify({ VERSION: '1.0.0' })
 const RUNTIMES = ['node', 'bun'] as const
 type Runtime = (typeof RUNTIMES)[number]
+const ROADS = ['batch', 'stream'] as const
+type Road = (typeof ROADS)[number]
 
 interface SpeechIndex {
   source: string
@@ -32,7 +35,9 @@ interface Options {
   json: string | null
   label: string
   corpus: string | null
+  road: Road
   clips: string[]
+  releaseGapMs: number
 }
 
 function fail(message: string): never {
@@ -41,7 +46,7 @@ function fail(message: string): never {
 }
 
 function parseOptions(argv: string[]): Options {
-  const options: Options = { model: null, runs: 5, warm: 3, runtime: 'node', modelsDir: join(ROOT, 'vendor', 'whisper-models'), packDir: null, json: null, label: '', corpus: null, clips: [] }
+  const options: Options = { model: null, runs: 5, warm: 3, runtime: 'node', modelsDir: join(ROOT, 'vendor', 'whisper-models'), packDir: null, json: null, label: '', corpus: null, road: 'batch', clips: [], releaseGapMs: 0 }
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i] as string
     const value = (): string => {
@@ -62,11 +67,19 @@ function parseOptions(argv: string[]): Options {
     else if (flag === '--json') options.json = resolve(value())
     else if (flag === '--label') options.label = value()
     else if (flag === '--corpus') options.corpus = resolve(value())
+    else if (flag === '--road') {
+      const wanted = value()
+      const road = ROADS.find(known => known === wanted)
+      if (road === undefined) fail(`--road takes ${ROADS.join(' or ')}, not ${wanted}`)
+      options.road = road
+    }
     else if (flag === '--clip') options.clips.push(value())
-    else fail(`unknown flag ${flag} — flags: --model <row> --runs <n> --warm <n> --runtime node|bun --models-dir <dir> --pack-dir <dir> --json <file> --label <words> --corpus <dir of .wav + .txt> --clip <file>`)
+    else if (flag === '--release-gap') options.releaseGapMs = Number(value())
+    else fail(`unknown flag ${flag} — flags: --model <row> --runs <n> --warm <n> --runtime node|bun --models-dir <dir> --pack-dir <dir> --json <file> --label <words> --corpus <dir of .wav + .txt> --road batch|stream --clip <file> --release-gap <ms of silence recorded before the key is seen released>`)
   }
   if (!Number.isInteger(options.runs) || options.runs < 1) fail('--runs takes a whole number of at least 1')
   if (!Number.isInteger(options.warm) || options.warm < 0) fail('--warm takes a whole number of at least 0')
+  if (!Number.isInteger(options.releaseGapMs) || options.releaseGapMs < 0) fail('--release-gap takes a whole number of milliseconds, 0 or more')
   return options
 }
 
@@ -146,6 +159,14 @@ const stageHome = (): string => {
   linkOrCopy(join(options.modelsDir, row.file), join(dir, row.file))
   return home
 }
+const heldClip = (wav: string): string => {
+  if (options.releaseGapMs === 0) return wav
+  const read = readWav(readFileSync(wav))
+  if (!read.ok) fail(`${wav} is not a PCM WAV: ${read.reason}`)
+  const held = join(scratch, `held-${basename(wav)}`)
+  writeFileSync(held, encodeWav(Buffer.concat([read.pcm, Buffer.alloc(Math.round((options.releaseGapMs / 1000) * VOICE_SAMPLE_RATE) * 2)])))
+  return held
+}
 let results = 0
 const resultFile = (): string => join(scratch, `result-${++results}.json`)
 const takeEnv = (extra: Record<string, string>): NodeJS.ProcessEnv => {
@@ -169,14 +190,19 @@ const writeJson = (body: Record<string, unknown>): void => {
 
 try {
   if (options.corpus !== null) {
-    const { report, peakFootprintMb } = await runTake<CorpusReport>(command, { mode: 'corpus', out: resultFile(), dir: options.corpus }, takeEnv({}))
+    const { report, peakFootprintMb } = await runTake<CorpusReport>(command, { mode: 'corpus', out: resultFile(), dir: options.corpus, road: options.road }, takeEnv({}))
     const errors = report.rows.reduce((sum, r) => sum + r.errors, 0)
     const total = report.rows.reduce((sum, r) => sum + r.words, 0)
     const audioMs = report.rows.reduce((sum, r) => sum + r.audioMs, 0)
-    const decodeMs = report.rows.reduce((sum, r) => sum + r.decodeMs, 0)
-    const summary = { clips: report.rows.length, audioSeconds: round1(audioMs / 1000), words: total, errors, werPercent: round1((errors / total) * 100), decodeMs, timesRealTime: round1(audioMs / decodeMs), loadMs: report.loadMs, maxRssMb: report.maxRssMb, peakFootprintMb }
-    console.log(`voice corpus — ${host.platform} · ${host.cpu} · ${host.cores} cores · ${host.memoryGb} GB · ${report.runtime} · whisper.cpp ${report.engine} · ${row.name}${options.label ? ` · ${options.label}` : ''}`)
-    console.log(`${summary.clips} clips · ${summary.audioSeconds} s of speech · WER ${summary.werPercent} % (${errors} of ${total} words) · decode ${decodeMs} ms, ${summary.timesRealTime}× real time · load ${report.loadMs} ms · max RSS ${report.maxRssMb} MB${peakFootprintMb === null ? '' : ` · peak footprint ${peakFootprintMb} MB`}`)
+    const wallMs = Math.round(report.rows.reduce((sum, r) => sum + r.wallMs, 0))
+    const streamed = report.rows.filter(r => r.wholeTakeText !== null)
+    const unlikeSameSamples = streamed.filter(r => r.sameSamplesText === null || r.sameSamplesText !== r.text).map(r => r.file)
+    const unlikeWholeTake = streamed.filter(r => r.wholeTakeText !== r.text).map(r => r.file)
+    const summary = { road: options.road, clips: report.rows.length, audioSeconds: round1(audioMs / 1000), words: total, errors, werPercent: round1((errors / total) * 100), wallMs, timesRealTime: round1(audioMs / wallMs), loadMs: report.loadMs, maxRssMb: report.maxRssMb, peakFootprintMb, startedAt: report.startedAt, loadAverage: report.loadAverage,
+      ...(options.road === 'stream' ? { unlikeSameSamples, unlikeWholeTake } : {}) }
+    console.log(`voice corpus — ${host.platform} · ${host.cpu} · ${host.cores} cores · ${host.memoryGb} GB · ${report.runtime} · whisper.cpp ${report.engine} · ${row.name} · ${options.road} road${options.label ? ` · ${options.label}` : ''}`)
+    console.log(`${summary.clips} clips · ${summary.audioSeconds} s of speech · WER ${summary.werPercent} % (${errors} of ${total} words) · ${wallMs} ms from the first clip handed over to the last text, ${summary.timesRealTime}× real time · load ${report.loadMs} ms · max RSS ${report.maxRssMb} MB${peakFootprintMb === null ? '' : ` · peak footprint ${peakFootprintMb} MB`} · load average ${report.loadAverage} at ${report.startedAt}`)
+    if (options.road === 'stream') console.log(`streamed text against one decode of the same samples: ${unlikeSameSamples.length} of ${streamed.length} differ${unlikeSameSamples.length === 0 ? '' : ` (${unlikeSameSamples.join(' · ')})`} · against one decode of the whole take: ${unlikeWholeTake.length} of ${streamed.length} differ${unlikeWholeTake.length === 0 ? '' : ` (${unlikeWholeTake.join(' · ')})`}`)
     writeJson({ corpus: options.corpus, summary, rows: report.rows })
   } else {
     const index = JSON.parse(readFileSync(join(FIXTURES, 'speech.json'), 'utf8')) as SpeechIndex
@@ -184,7 +210,7 @@ try {
     if (clips.length === 0) fail(`--clip names none of ${index.clips.map(clip => clip.file).join(' · ')}`)
     const runs: Array<{ clip: string; run: number; peakFootprintMb: number | null; report: TakesReport }> = []
     for (const clip of clips) {
-      const wav = join(FIXTURES, clip.file)
+      const wav = heldClip(join(FIXTURES, clip.file))
       for (let run = 1; run <= options.runs; run++) {
         const got = await runTake<TakesReport>(command, { mode: 'takes', out: resultFile(), clip: wav, reference: clip.reference, warm: options.warm }, takeEnv({ MERCURY_VOICE_BACKEND: 'fixture', MERCURY_VOICE_FIXTURE_WAV: wav }))
         runs.push({ clip: clip.file, run, ...got })
@@ -193,7 +219,7 @@ try {
       }
     }
     const first = runs[0]?.report
-    console.log(`voice bench — ${host.platform} · ${host.cpu} · ${host.cores} cores · ${host.memoryGb} GB · ${first?.runtime ?? ''} · whisper.cpp ${first?.engine ?? ''} · ${row.name} · ${options.runs} cold + ${options.runs * options.warm} warm takes per clip${options.label ? ` · ${options.label}` : ''}`)
+    console.log(`voice bench — ${host.platform} · ${host.cpu} · ${host.cores} cores · ${host.memoryGb} GB · ${first?.runtime ?? ''} · whisper.cpp ${first?.engine ?? ''} · ${row.name} · ${options.runs} cold + ${options.runs * options.warm} warm takes per clip · the key seen released ${options.releaseGapMs} ms after the last sample${options.label ? ` · ${options.label}` : ''}`)
     console.log('every cell: median [min–max]; ms unless named')
     const summary: Record<string, unknown>[] = []
     for (const clip of clips) {
@@ -204,6 +230,7 @@ try {
         const streamed = takes.some(t => t.phrasesBeforeRelease !== null)
         summary.push({
           clip: clip.file, take: kind, n: takes.length, audioMs: takes[0]?.audioMs,
+          loadAverage: stat(takes.map(t => t.loadAverage)),
           stallMs: stat(takes.map(t => t.stallMs)),
           stallPhases: [...new Set(takes.map(t => t.stallPhase))].join('+'),
           loopDelayMaxMs: stat(takes.map(t => t.loopDelayMaxMs)),
@@ -212,15 +239,16 @@ try {
           decodeMs: stat(takes.map(t => t.decodeMs)),
           releaseToTextMs: stat(takes.map(t => t.releaseToTextMs)),
           phrasesBeforeRelease: streamed ? stat(takes.map(t => t.phrasesBeforeRelease ?? 0)) : null,
+          tailReadyTakes: streamed ? takes.filter(t => t.tailReady === true).length : null,
           werPercent: stat(takes.map(t => t.wer)),
         })
-        console.log(`${clip.file.padEnd(14)} ${kind}  n=${String(takes.length).padEnd(3)} longest loop block ${spread(takes.map(t => t.stallMs))} (while ${[...new Set(takes.map(t => t.stallPhase))].join('+')}) · loadModel ${spread(takes.map(t => t.loadModel.wallMs))}, on the JS thread ${spread(takes.map(t => t.loadModel.syncMs))} · decode ${spread(takes.map(t => t.decodeMs))} · release→text ${spread(takes.map(t => t.releaseToTextMs))}${streamed ? ` · phrases decoded before release ${spread(takes.map(t => t.phrasesBeforeRelease ?? 0))}` : ''} · WER ${spread(takes.map(t => t.wer))} %`)
+        console.log(`${clip.file.padEnd(14)} ${kind}  n=${String(takes.length).padEnd(3)} longest loop block ${spread(takes.map(t => t.stallMs))} (while ${[...new Set(takes.map(t => t.stallPhase))].join('+')}) · loadModel ${spread(takes.map(t => t.loadModel.wallMs))}, on the JS thread ${spread(takes.map(t => t.loadModel.syncMs))} · decode ${spread(takes.map(t => t.decodeMs))} · release→text ${spread(takes.map(t => t.releaseToTextMs))}${streamed ? ` · text ready at release in ${takes.filter(t => t.tailReady === true).length} of ${takes.length}` : ''} · WER ${spread(takes.map(t => t.wer))} %`)
       }
       const footprints = mine.map(run => run.peakFootprintMb).filter((mb): mb is number => mb !== null)
       summary.push({ clip: clip.file, rssFloorMb: stat(mine.map(run => run.report.rssFloorMb)), maxRssMb: stat(mine.map(run => run.report.maxRssMb)), peakFootprintMb: footprints.length === 0 ? null : stat(footprints) })
       console.log(`${clip.file.padEnd(14)} memory      RSS before the first take ${spread(mine.map(run => run.report.rssFloorMb))} MB · max RSS ${spread(mine.map(run => run.report.maxRssMb))} MB${footprints.length === 0 ? '' : ` · peak footprint ${spread(footprints)} MB`}`)
     }
-    writeJson({ speech: { source: index.source, license: index.license }, runsPerClip: options.runs, warmTakesPerRun: options.warm, summary, runs })
+    writeJson({ speech: { source: index.source, license: index.license }, runsPerClip: options.runs, warmTakesPerRun: options.warm, releaseGapMs: options.releaseGapMs, summary, runs })
   }
 } finally {
   rmSync(scratch, { recursive: true, force: true })
