@@ -29,6 +29,13 @@ function listenFor(listeners: Map<string, Set<() => void>>, short: string, liste
   }
 }
 
+function notifyListeners(byShort: Map<string, Set<() => void>>, short: string, once: boolean): void {
+  const listeners = byShort.get(short)
+  if (!listeners) return
+  if (once) byShort.delete(short)
+  for (const listener of once ? listeners : [...listeners]) listener()
+}
+
 function wireEntry(h: WorkerHandle, retarget: RetargetPart): WireRosterEntry {
   const e: WireRosterEntry = { ...h.entry }
   if (h.longLived) {
@@ -81,7 +88,7 @@ export class TaskRoster {
     this.endPart = new EndPart(this.opts)
     this.lifePart = new LifePart(this.opts, this.degradedSeats, {
       spawnLongLived: short => this.spawnPart.spawnLongLived(short),
-      notifyExit: short => this.notifyExit(short),
+      notifyExit: short => notifyListeners(this.exitListeners, short, false),
     })
     this.spawnPart = new SpawnPart(this.opts, this.handles, this.degradedSeats, {
       keepChildStderr: (short, child, ll) => this.lifePart.keepChildStderr(short, child, ll),
@@ -154,19 +161,6 @@ export class TaskRoster {
     return listenFor(this.firstLineListeners, short, listener)
   }
 
-  private notifyFirstLine(short: string): void {
-    const listeners = this.firstLineListeners.get(short)
-    if (!listeners) return
-    this.firstLineListeners.delete(short)
-    for (const listener of listeners) listener()
-  }
-
-  private notifyExit(short: string): void {
-    const listeners = this.exitListeners.get(short)
-    if (!listeners) return
-    for (const listener of [...listeners]) listener()
-  }
-
   expectExit(short: string, expected: boolean): boolean {
     const h = this.handles.get(short)
     if (!h || !h.longLived || h.entry.outcome) return false
@@ -194,7 +188,7 @@ export class TaskRoster {
         .catch(passedOver)
     }
     const finishDelivery = (accepted: boolean | null): void => {
-      if (accepted) this.notifyFirstLine(short)
+      if (accepted) notifyListeners(this.firstLineListeners, short, true)
       if (ll.connection !== door || ll.turnEdges !== edgesBefore) return
       if (accepted && !opensTurn && row.type === 'prompt') ll.lastDeliveredAt = Date.now()
       if (accepted || !opensTurn) return
@@ -250,7 +244,7 @@ export class TaskRoster {
     if (respawnPending) {
       h.entry.state = 'settled'
       h.entry.outcome = 'killed'
-      this.notifyExit(short)
+      notifyListeners(this.exitListeners, short, false)
       this.lifePart.completeIntentionalStop(short)
       return true
     }
