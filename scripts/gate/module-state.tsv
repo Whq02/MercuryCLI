@@ -21,7 +21,6 @@ src/boot/launchGraph.ts	inputLive	process	module	one-shot boot readiness latch f
 src/boot/launchGraph.ts	inputLivePromise	process	module	one-shot boot barrier promise resolved when terminal input goes live
 src/boot/launchGraph.ts	resolveInputLive	process	module	resolver callback for process-wide inputLivePromise boot barrier
 src/boot/main.tsx	mdmLoadFailureNoted	process	module	one-shot process boot warn-once latch for MDM managed policy load failure
-src/boot/main.tsx	require	process	module	Load-time definition shared by all callers
 src/boot/main/cli.ts	INTERACTIVE_BOOT_OPTIONS	process	module	Load-time lookup with no local writer
 src/boot/main/cli.ts	PRINT_ONLY_VERBS	process	module	Load-time lookup with no local writer
 src/boot/main/cli.ts	RUN_OUTPUT_OPTIONS	process	module	Load-time lookup with no local writer
@@ -3842,6 +3841,7 @@ src/platform/storage/projectHomeStores.ts	migrated	process	module	Process record
 src/platform/substrate/argvSpellings.ts	BANKED_FLAG_SPELLINGS	process	module	Derived collection initialized at load
 src/platform/substrate/bootBeacon.ts	clearBootAttempts	reset-export
 src/platform/substrate/bootNotes.ts	notes	process	module	process-boot diagnostic notes bounded at 16
+src/platform/substrate/directSplash.ts	PASSED_SIGNALS	process	module	load-time data; no local writer
 src/platform/substrate/directSplash.ts	SPLASH_EXIT	process	module	Load-time table with no local writer
 src/platform/substrate/durablePublish.ts	faultHitCounts	test	module	fault-injection counter map driven by MERCURY_FAULT_INJECT for proofs
 src/platform/substrate/durablePublish.ts	publishHealth	process	module	process-wide durable publish retry/exhaustion telemetry counters
@@ -4685,6 +4685,7 @@ src/screen/renderer/instance/resize.ts	clearResizeSettle	reset-export
 src/screen/renderer/instance/selection.ts	clearTextSelection	reset-export
 src/screen/renderer/instances.ts	instances	process	module	process registry mapping active WriteStream handles to Ink instances
 src/screen/renderer/launcherAltHold.ts	TRANSFERRED_MODES	process	module	Load-time list with no local writer
+src/screen/renderer/launcherAltHold.ts	heldAtBoot	process	module	one-shot process boot flag: the launcher splash held the alt screen when the session took it over
 src/screen/renderer/launcherAltHold.ts	heldPending	process	module	one-shot process boot flag tracking alt-screen handoff from launcher
 src/screen/renderer/layout/cell-layout/values.ts	AUTO	process	module	Load-time table with no local writer
 src/screen/renderer/layout/cellLayout.ts	_cacheHits	process	module	single-renderer layout cache-hit counter
