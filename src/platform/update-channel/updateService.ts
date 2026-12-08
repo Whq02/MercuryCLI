@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { prewarmInstalledBundle } from '../node-runtime/compileCachePrewarm.js'
 import { logForDebugging } from '../logs/debugLog.js'
 import { subprocessEnv } from '../processes/subprocessEnv.js'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -269,6 +270,7 @@ type UpdateStage =
 type UpdateOutcome =
   | {
       state: 'updated'
+      compileCache: Awaited<ReturnType<typeof prewarmInstalledBundle>>
       from: string
       to: string
       previousKept: boolean
@@ -416,8 +418,8 @@ function writeUpdateReceipt(roots: LayoutRoots, startedAt: string, outcome: Upda
           stage: 'stage' in outcome ? outcome.stage : outcome.state === 'updated' || outcome.state === 'installed' ? 'complete' : undefined,
           ...('road' in outcome && outcome.road !== undefined ? { road: outcome.road } : {}),
           ...('signature' in outcome && outcome.signature !== undefined ? { signature: outcome.signature, unsignedOverride: outcome.unsignedOverride === true } : {}),
-          ...(outcome.state === 'updated' ? { from: outcome.from, to: outcome.to } : {}),
-          ...(outcome.state === 'installed' ? { version: outcome.version, activated: outcome.activated } : {}),
+          ...(outcome.state === 'updated' ? { from: outcome.from, to: outcome.to, compileCache: outcome.compileCache } : {}),
+          ...(outcome.state === 'installed' ? { version: outcome.version, activated: outcome.activated, compileCache: outcome.compileCache } : {}),
           ...(outcome.state === 'refused' ? { reason: outcome.reason, retryable: 'retryable' in outcome && outcome.retryable === true } : {}),
           ...(outcome.state === 'restored' ? { reason: outcome.reason, activeVersion: outcome.activeVersion } : {}),
         },
@@ -602,6 +604,7 @@ async function acquireAndActivate(
       }
     }
 
+    const compileCache = await prewarmInstalledBundle(roots.versionsDir, payload.version, payload.bundle)
     progress('activating', check.version)
     const from = check.installed
     let previous: string | null
@@ -635,6 +638,7 @@ async function acquireAndActivate(
     progress('complete', check.version)
     return {
       state: 'updated',
+      compileCache,
       from,
       to: check.version,
       previousKept: previous !== null && versionDirIntact(roots, previous),
@@ -712,6 +716,7 @@ export async function performRollback(roots: LayoutRoots, progress: Progress): P
 type InstallVerbOutcome =
   | {
       state: 'installed'
+      compileCache: Awaited<ReturnType<typeof prewarmInstalledBundle>>
       version: string
       versionDir: string
       changed: boolean
@@ -795,6 +800,7 @@ async function performInstallTransaction(roots: LayoutRoots, progress: Progress,
     if (staged.state !== 'ok') {
       return { state: 'refused', reason: `installed copy fails its smoke: ${staged.note}`, remedy: 're-extract the archive and rerun `mercury install`' }
     }
+    const compileCache = await prewarmInstalledBundle(roots.versionsDir, payload.version, payload.bundle)
     const before = readCurrentVersion(roots)
     const pointerMoves = before !== payload.version
     if (pointerMoves) progress('activating', payload.version)
@@ -817,6 +823,7 @@ async function performInstallTransaction(roots: LayoutRoots, progress: Progress,
     progress('complete', installed.changed || pointerMoves ? payload.version : `${payload.version} (already present — no bytes changed)`)
     return {
       state: 'installed',
+      compileCache,
       version: payload.version,
       versionDir: installed.versionDir,
       changed: installed.changed,

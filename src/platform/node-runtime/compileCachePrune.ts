@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { lstat, mkdir, opendir, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { compileCacheDirUsable } from './compileCachePath.js'
+import { flagEnv } from '../substrate/flagRegistry.js'
+import { runningBundlePayloadDir } from '../update-channel/vendoredRuntime.js'
+import { compileCacheDirUsable, launchCacheDir } from './compileCachePath.js'
 import { passedOverAs } from '../errors/passedOver.js'
 import { hostEnv } from '../environment/hostEnv.js'
 import { samePathCase } from '../host-os/paths.js'
@@ -15,9 +17,13 @@ const RETIRED = /^\.prune-(v\d+\.\d+\.\d+-[A-Za-z0-9_]+-[0-9a-f]{8}(?:-\d+)?)-[0
 type PruneResult = { state: 'skipped' | 'fresh' | 'busy' | 'complete' | 'failed'; removed: string[] }
 
 export async function pruneCompileCache(home: string, env: NodeJS.ProcessEnv = hostEnv()): Promise<PruneResult> {
-  const root = join(home, 'compile-cache')
+  const root = launchCacheDir(home, flagEnv('MERCURY_VERSIONS_DIR', env) || join(home, 'versions'), runningBundlePayloadDir())
   const samePath = (a: string, b: string): boolean => samePathCase(resolve(a), resolve(b))
   if (env.NODE_DISABLE_COMPILE_CACHE !== undefined || (env.NODE_COMPILE_CACHE && !samePath(env.NODE_COMPILE_CACHE, root)) || !compileCacheDirUsable(root)) return { state: 'skipped', removed: [] }
+  return pruneCompileCacheAt(root)
+}
+
+export async function pruneCompileCacheAt(root: string, force = false): Promise<PruneResult> {
   const rootStat = await lstat(root).catch(passedOverAs(null))
   if (!rootStat?.isDirectory()) return { state: 'skipped', removed: [] }
   const stamp = join(root, '.last-prune')
@@ -26,14 +32,14 @@ export async function pruneCompileCache(home: string, env: NodeJS.ProcessEnv = h
     const age = info ? Date.now() - info.mtimeMs : Infinity
     return info?.isFile() === true && age >= 0 && age < COMPILE_CACHE_PRUNE_INTERVAL_MS
   }
-  if (await fresh()) return { state: 'fresh', removed: [] }
+  if (!force && await fresh()) return { state: 'fresh', removed: [] }
   const { acquirePidLock, releasePidLock } = await import('../substrate/pidLock.js')
   const lock = join(root, '.prune.lock')
   const owner = randomUUID()
   if (!(await acquirePidLock(lock, owner, { liveness: 'assume-alive' })).held) return { state: 'busy', removed: [] }
   const removed: string[] = []
   try {
-    if (await fresh()) return { state: 'fresh', removed }
+    if (!force && await fresh()) return { state: 'fresh', removed }
     const entries = await readdir(root, { withFileTypes: true })
     for (const entry of entries) {
       if (entry.isDirectory() && RETIRED.test(entry.name)) await rm(join(root, entry.name), { recursive: true, force: true })
