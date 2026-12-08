@@ -11,6 +11,7 @@
 !docs/*.md
 !docs/templates
 !scripts/build/bundleEntries.ts
+!scripts/build/cliChunks.ts
 !scripts/lib
 !scripts/vendor
 !vendor/*.lock.json
