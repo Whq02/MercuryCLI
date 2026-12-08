@@ -266,19 +266,31 @@ rem The native launcher beside this script takes the whole launch when it can\r
 rem start. This script makes a new empty folder for it and names the folder;\r
 rem the launcher's first act is to create the file \"started\" in it, and it\r
 rem goes no further when it cannot. A launcher that an application-control\r
-rem policy refuses leaves no such file, and the launch goes on below, as it\r
-rem did before there was one. A folder that already exists is never used.\r
+rem policy refuses leaves no such file: the launch goes on below, as it did\r
+rem before there was one, and an empty file in TEMP named for the launcher's\r
+rem size keeps later starts from trying it again. Delete that file to have\r
+rem it tried once more. %RANDOM% repeats across starts in the same second,\r
+rem so a folder name that is taken is tried again under the next number.\r
 if not exist "%DIR%mercury.exe" goto :script_road\r
 if not defined TEMP goto :script_road\r
-set "MERCURY_NATIVE_STARTED=%TEMP%\\mercury-native-%RANDOM%%RANDOM%%RANDOM%"\r
+for %%F in ("%DIR%mercury.exe") do if exist "%TEMP%\\mercury-exe-refused-%%~zF" goto :script_road\r
+set "NATIVE_TRY=0"\r
+:native_reserve\r
+set /a NATIVE_TRY+=1\r
+if %NATIVE_TRY% gtr 16 goto :native_unreserved\r
+set "MERCURY_NATIVE_STARTED=%TEMP%\\mercury-native-%RANDOM%%RANDOM%-%NATIVE_TRY%"\r
 mkdir "%MERCURY_NATIVE_STARTED%" 2>nul\r
-if errorlevel 1 goto :native_unreserved\r
+if errorlevel 1 goto :native_reserve\r
+set "NATIVE_TRY="\r
 "%DIR%mercury.exe" %*\r
 set "NATIVE_EXIT=%errorlevel%"\r
 if exist "%MERCURY_NATIVE_STARTED%\\started" goto :native_ran\r
 rmdir "%MERCURY_NATIVE_STARTED%" 2>nul\r
+for %%F in ("%DIR%mercury.exe") do copy /y nul "%TEMP%\\mercury-exe-refused-%%~zF" >nul 2>nul\r
 :native_unreserved\r
 set "MERCURY_NATIVE_STARTED="\r
+set "NATIVE_TRY="\r
+set "NATIVE_EXIT="\r
 goto :script_road\r
 :native_ran\r
 del "%MERCURY_NATIVE_STARTED%\\started" 2>nul\r
@@ -481,14 +493,19 @@ try {
 # start. This script makes a new empty folder for it and names the folder; the
 # launcher's first act is to create the file "started" in it, and it goes no
 # further when it cannot. A launcher that an application-control policy
-# refuses leaves no such file, and the launch goes on below, as it did before
-# there was one. A folder that already exists is never used.
+# refuses leaves no such file: the launch goes on below, as it did before
+# there was one, and an empty file in TEMP named for the launcher's size keeps
+# later starts from trying it again. Delete that file to have it tried once
+# more. The folder is named by a new GUID and is used only when nothing was
+# there; afterwards this script removes "started" and the folder if it is
+# empty, and nothing else.
 $nativeLauncher = Join-Path $dir 'mercury.exe'
-if (Test-Path -LiteralPath $nativeLauncher -PathType Leaf) {
-  $nativeRoom = Join-Path ([IO.Path]::GetTempPath()) ('mercury-native-' + [Guid]::NewGuid().ToString('N'))
+if ($env:TEMP -and (Test-Path -LiteralPath $nativeLauncher -PathType Leaf)) {
+  $nativeRefused = Join-Path $env:TEMP ('mercury-exe-refused-' + (Get-Item -LiteralPath $nativeLauncher).Length)
+  $nativeRoom = Join-Path $env:TEMP ('mercury-native-' + [Guid]::NewGuid().ToString('N'))
   $nativeReserved = $false
   try {
-    if (-not (Test-Path -LiteralPath $nativeRoom)) {
+    if (-not (Test-Path -LiteralPath $nativeRefused) -and -not (Test-Path -LiteralPath $nativeRoom)) {
       [void][IO.Directory]::CreateDirectory($nativeRoom)
       $nativeReserved = $true
     }
@@ -500,9 +517,12 @@ if (Test-Path -LiteralPath $nativeLauncher -PathType Leaf) {
     } catch { }
     $nativeExit = $LASTEXITCODE
     Remove-Item Env:MERCURY_NATIVE_STARTED -ErrorAction SilentlyContinue
-    $nativeRan = Test-Path -LiteralPath (Join-Path $nativeRoom 'started') -PathType Leaf
-    Remove-Item -LiteralPath $nativeRoom -Recurse -Force -ErrorAction SilentlyContinue
+    $nativeStarted = Join-Path $nativeRoom 'started'
+    $nativeRan = Test-Path -LiteralPath $nativeStarted -PathType Leaf
+    if ($nativeRan) { Remove-Item -LiteralPath $nativeStarted -ErrorAction SilentlyContinue }
+    try { [IO.Directory]::Delete($nativeRoom) } catch { }
     if ($nativeRan) { exit $nativeExit }
+    try { [IO.File]::WriteAllBytes($nativeRefused, [byte[]]@()) } catch { }
     $input.Reset()
   }
 }

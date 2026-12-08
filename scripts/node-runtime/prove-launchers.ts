@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 // @ts-ignore -- untyped .mjs module
@@ -215,19 +215,35 @@ if (pwsh.status === 0) {
   check('PS1: MERCURY_NODE naming a missing file refuses, naming all three rungs (pwsh available)', r4.status === 1 && r4.stderr.includes('MERCURY_NODE') && r4.stderr.includes('PATH'), `status=${r4.status} err=${r4.stderr.slice(0, 200)}`)
   rmSync(join(appDir, 'vendor'), { recursive: true, force: true })
   const nativeDoor = join(appDir, 'mercury.exe')
+  const nativeTemp = join(base, 'native temp')
+  const nativeTried = join(base, 'native-tried')
+  mkdirSync(nativeTemp, { recursive: true })
+  const nativeEnv = { ...shimEnv(NODE_SUPPORT.minimum), TEMP: nativeTemp }
   const standIn = (starts: boolean): void => {
-    writeFileSync(nativeDoor, `#!/bin/sh\n${starts ? ': > "$MERCURY_NATIVE_STARTED/started"\n' : ''}printf 'native %s|%s\\n' "$1" "\${MERCURY_LAUNCHER}"\nexit 7\n`)
+    writeFileSync(nativeDoor, `#!/bin/sh\nprintf x >> "${nativeTried}"\n${starts ? ': > "$MERCURY_NATIVE_STARTED/started"\n' : ''}printf 'native %s|%s\\n' "$1" "\${MERCURY_LAUNCHER}"\nexit 7\n`)
     chmodSync(nativeDoor, 0o755)
   }
+  const viaPs1 = () => spawnSync('pwsh', ['-NoProfile', '-File', ps1Path, 'ps native'], { encoding: 'utf8', env: nativeEnv, timeout: 30_000 })
+  const said = (r: ReturnType<typeof viaPs1>): string => `status=${r.status} out=${r.stdout.slice(0, 120)} err=${r.stderr.slice(0, 200)} TEMP holds ${JSON.stringify(readdirSync(nativeTemp))}`
   standIn(true)
-  const r5 = spawnSync('pwsh', ['-NoProfile', '-File', ps1Path, 'ps native'], { encoding: 'utf8', env: shimEnv(NODE_SUPPORT.minimum), timeout: 30_000 })
-  check('PS1 hands the whole launch to mercury.exe beside it, under the ps1 marker, and gives back its exit code (pwsh available)', r5.status === 7 && r5.stdout.includes('native ps native|ps1') && !r5.stdout.includes('["ps native"]'), `status=${r5.status} out=${r5.stdout.slice(0, 120)} err=${r5.stderr.slice(0, 200)}`)
+  const r5 = viaPs1()
+  check('PS1 hands the whole launch to mercury.exe beside it, under the ps1 marker, gives back its exit code and leaves nothing in TEMP (pwsh available)', r5.status === 7 && r5.stdout.includes('native ps native|ps1') && !r5.stdout.includes('["ps native"]') && readdirSync(nativeTemp).length === 0, said(r5))
   writeFileSync(nativeDoor, '#!/bin/sh\n: > "$MERCURY_NATIVE_STARTED/started"\nprintf \'native heard %s\\n\' "$(cat)"\n')
-  const r7 = spawnSync('pwsh', ['-NoProfile', '-Command', `'piped words' | & '${ps1Path}' run -`], { encoding: 'utf8', env: shimEnv(NODE_SUPPORT.minimum), timeout: 30_000 })
-  check('PS1 forwards its pipeline input to mercury.exe (pwsh available)', r7.status === 0 && r7.stdout.includes('native heard piped words'), `status=${r7.status} out=${r7.stdout.slice(0, 120)} err=${r7.stderr.slice(0, 200)}`)
+  const r7 = spawnSync('pwsh', ['-NoProfile', '-Command', `'piped words' | & '${ps1Path}' run -`], { encoding: 'utf8', env: nativeEnv, timeout: 30_000 })
+  check('PS1 forwards its pipeline input to mercury.exe (pwsh available)', r7.status === 0 && r7.stdout.includes('native heard piped words'), said(r7))
   standIn(false)
-  const r6 = spawnSync('pwsh', ['-NoProfile', '-File', ps1Path, 'ps native'], { encoding: 'utf8', env: shimEnv(NODE_SUPPORT.minimum), timeout: 30_000 })
-  check('PS1 goes on down its own road when mercury.exe never says it started (pwsh available)', r6.status === 0 && r6.stdout.includes('["ps native"]'), `status=${r6.status} out=${r6.stdout.slice(0, 120)} err=${r6.stderr.slice(0, 200)}`)
+  rmSync(nativeTried, { force: true })
+  const r6 = viaPs1()
+  check(
+    'PS1 goes on down its own road when mercury.exe never says it started, and leaves in TEMP only a file named for that launcher\'s size (pwsh available)',
+    r6.status === 0 && r6.stdout.includes('["ps native"]') && JSON.stringify(readdirSync(nativeTemp)) === JSON.stringify([`mercury-exe-refused-${statSync(nativeDoor).size}`]),
+    said(r6),
+  )
+  const r8 = viaPs1()
+  check('PS1 does not try that launcher again on the next start (pwsh available)', r8.status === 0 && r8.stdout.includes('["ps native"]') && readFileSync(nativeTried, 'utf8') === 'x', `${said(r8)} tried=${readFileSync(nativeTried, 'utf8').length}`)
+  standIn(true)
+  const r9 = viaPs1()
+  check('PS1 tries a launcher of another size (pwsh available)', r9.status === 7 && r9.stdout.includes('native ps native|ps1'), said(r9))
   rmSync(nativeDoor, { force: true })
 } else {
   console.log('  [SKIP] pwsh not on this machine — PS1/CMD execution rides the windows-x64 private-release smoke; structure asserted above')
