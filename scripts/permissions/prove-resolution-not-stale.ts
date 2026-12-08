@@ -18,6 +18,7 @@ writeFileSync(join(outside, 'other.txt'), 'outside\n')
 const previousCwd = process.cwd()
 process.chdir(run)
 process.env.MERCURY_CONFIG_DIR = join(scratch, 'home')
+process.env.MERCURY_TMPDIR = join(scratch, 'tmp')
 process.env.MERCURY_CREDENTIAL_STORE = 'file'
 process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
 process.env.NODE_ENV = 'test'
@@ -26,17 +27,19 @@ process.env.NODE_ENV = 'test'
 const { getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool.ts')
 const { decideToolPermissionWithModes } = await import('../../src/permissions/rules/decision/wrapper.ts')
 const { bashToolHasPermission } = await import('../../src/tools/shell/bashPermissions.ts')
-const { checkReadPermissionForTool, getResolvedWorkingDirPaths } = await import('../../src/permissions/rules/filesystem.ts')
+const { checkReadPermissionForTool, getBundledSkillsRoot, getResolvedWorkingDirPaths } = await import('../../src/permissions/rules/filesystem.ts')
 const { ReadTool } = await import('../../src/tools/read/ReadTool.ts')
 const { getPathsForPermissionCheck } = await import('../../src/platform/files/fsOperations.ts')
+const { getToolResultsDir } = await import('../../src/engine/tool-dispatch/toolResultStorage.ts')
+const { runWithCwdOverride } = await import('../../src/platform/files/cwd.ts')
 
 let failures = 0
 let checks = 0
 const staleResolutionHint = 'change getResolvedWorkingDirPaths (its per-burst cache and the clearCache sweep that runs on the next loop turn) and checkReadPermissionForTool in src/permissions/rules/filesystem.ts, so a path is resolved again after the folder becomes a link; the Bash side is bashToolHasPermission in src/tools/shell/bashPermissions.ts'
-const check = (label: string, ok: boolean, detail = ''): void => {
+const check = (label: string, ok: boolean, detail = '', hint = staleResolutionHint): void => {
   checks++
   if (!ok) failures++
-  console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${detail ? detail + ' — ' : ''}${staleResolutionHint}`}`)
+  console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${detail ? detail + ' — ' : ''}${hint}`}`)
 }
 const section = (title: string): void => console.log(`\n${title}`)
 
@@ -118,6 +121,27 @@ section('§4 sovereign asks nothing: the same reads before and after the swap ar
   check('sovereign: Read tool dir/secret.txt (linked out) → allow, not ask', later.behavior === 'allow', shown(later))
   const shell = await decide('cat dir/secret.txt', 'sovereign')
   check('sovereign: Bash cat dir/secret.txt (linked out) → allow, not ask', shell.behavior === 'allow', shown(shell))
+}
+
+section("§5 Mercury's own folders hold only what lies in them: a folder beside one whose name begins like it asks")
+{
+  const containmentHint = 'readableInternalCategory in src/permissions/rules/filesystem.ts must hold the bundled-skill extraction root and the tool-results folder by whole path segments (pathHasSegmentContainment), never by a name prefix'
+  const bundled = getBundledSkillsRoot()
+  const results = getToolResultsDir()
+  for (const dir of [join(bundled, 'skill'), `${bundled}-sibling`, results, `${results}-sibling`]) mkdirSync(dir, { recursive: true })
+  writeFileSync(join(bundled, 'skill', 'SKILL.md'), 'skill\n')
+  writeFileSync(join(`${bundled}-sibling`, 'secret.txt'), 'sibling\n')
+  writeFileSync(join(results, 'out.txt'), 'out\n')
+  writeFileSync(join(`${results}-sibling`, 'secret.txt'), 'sibling\n')
+  const skill = read(join(bundled, 'skill', 'SKILL.md'))
+  check('a skill file under the bundled-skill extraction root reads without a question', skill.behavior === 'allow', shown(skill), containmentHint)
+  const bundledSibling = read(join(`${bundled}-sibling`, 'secret.txt'))
+  check('a folder beside the extraction root whose name begins like it asks', bundledSibling.behavior === 'ask', shown(bundledSibling), containmentHint)
+  const elsewhere = (path: string): Decision => runWithCwdOverride(outside, () => read(path))
+  const out = elsewhere(join(results, 'out.txt'))
+  check('a saved tool result reads without a question after the session moved to another folder', out.behavior === 'allow', shown(out), containmentHint)
+  const resultsSibling = elsewhere(join(`${results}-sibling`, 'secret.txt'))
+  check('a folder beside the tool-results folder whose name begins like it asks', resultsSibling.behavior === 'ask', shown(resultsSibling), containmentHint)
 }
 
 process.chdir(previousCwd)

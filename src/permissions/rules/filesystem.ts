@@ -523,7 +523,7 @@ function readableInternalCategory(path: string): string | null {
   const tasksDir = normalizeCaseForComparison(joinWithSep(getMercuryHome(), 'tasks'))
   if (pathHasSegmentContainment(folded, tasksDir)) return 'tasks directory'
   const bundledRoot = normalizeCaseForComparison(getBundledSkillsRoot())
-  if (folded.startsWith(bundledRoot)) return 'bundled-skill extraction root'
+  if (pathHasSegmentContainment(folded, bundledRoot)) return 'bundled-skill extraction root'
   try {
     const projectStore = normalizeCaseForComparison(
       (require('../../sessions/transcripts/sessionStoragePortable.js') as { getProjectDir(p: string): string }).getProjectDir(getCwd()),
@@ -536,7 +536,7 @@ function readableInternalCategory(path: string): string | null {
   }
   try {
     const toolResults = normalizeCaseForComparison((require('../../engine/tool-dispatch/toolResultStorage.js') as { getToolResultsDir(): string }).getToolResultsDir())
-    if (folded.startsWith(toolResults)) return 'tool-results directory'
+    if (pathHasSegmentContainment(folded, toolResults)) return 'tool-results directory'
   } catch (error) {
     passedOver(error)
   }
