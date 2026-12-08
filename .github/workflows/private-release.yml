@@ -179,7 +179,6 @@ jobs:
           - os: ubuntu-latest
             target: linux-x64
             node_pack: linux-x64
-            rust_targets: x86_64-unknown-linux-musl
           - os: macos-15
             target: macos-arm64
             node_pack: darwin-arm64
@@ -194,7 +193,6 @@ jobs:
           - os: ubuntu-24.04-arm
             target: linux-arm64
             node_pack: linux-arm64
-            rust_targets: aarch64-unknown-linux-musl
           - os: windows-11-arm
             target: windows-arm64
             node_pack: win-arm64
@@ -265,6 +263,7 @@ jobs:
       - name: Build and test the native launcher (Linux)
         if: runner.os == 'Linux'
         run: |
+          rustup target add "$(uname -m)-unknown-linux-musl"
           cargo test --locked --manifest-path native/windows-launcher/Cargo.toml --target-dir release-out/launcher-tests
           node scripts/release/windowsLauncher.mjs --target ${{ matrix.target }}
       - name: ALSA headers for the voice pack (Linux)
