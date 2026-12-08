@@ -56,7 +56,7 @@ balance are outside it. The image needs `sshd` and `git`.
 Mercury rents a machine only where the provider enforces the stop. Today that
 is Modal: its limits are in [the Sandbox reference](https://modal.com/docs/reference/modal.Sandbox)
 and its rates on [the pricing page](https://modal.com/pricing). Hugging Face is
-not a target; it offers model endpoints and no shell.
+not a target; it has model endpoints and no shell.
 
 Every runner also has a time limit, `--max-seconds` (default 3600). A watchdog
 on the machine removes the runner's folder and processes when it passes.
@@ -96,7 +96,7 @@ makes them on your accounts and returns the reply. `--model` picks the model
 (your default otherwise) and `--also-model A,B` allows more.
 
 **Two limits, counted apart.** `--cap-usd` bounds Modal compute, as above.
-`--model-budget` is a stop, not a ceiling: once the agent's model calls have
+`--model-budget` stops new calls and is no ceiling: once the agent's model calls have
 cost that much, this computer takes no new one, and up to 4 calls already running
 can pass it. A model Mercury has no price for, such as a subscription
 sign-in, is stopped by `--max-calls` (default 1000) instead.

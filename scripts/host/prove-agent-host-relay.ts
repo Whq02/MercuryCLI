@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { request } from 'node:http'
 import { connect, createServer, type Server, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -341,10 +341,13 @@ try {
   check('ask mode refuses unreadable arguments before it asks anything', unparsed === 1 && questions.length === 0 && /--model-budget/.test(said.join(' ')), { unparsed, questions, said }, 'runCloudAgent() must parse before io.confirm is called (src/models/agent-host/local/cloudAgent.ts)')
   const declined = await cloudCommand(['agent', '--target', 'box:proof', '--model', model, '--model-budget', '5', '--', 'a task'], asking)
   check('the agent question is built from the parsed plan and calls the budget a stop, not a ceiling', declined === 0 && questions.length === 1 && questions[0]!.includes('box:proof') && questions[0]!.includes(model) && questions[0]!.includes(`until they have cost $5 or number 1000; up to ${CLOUD_AGENT_CALLS_IN_FLIGHT} calls already running can pass the cost`) && !/Modal bills|\$\?/.test(questions[0]!) && said.at(-1) === 'Nothing was started.', { declined, questions, said: said.slice(-2) }, 'agentQuestion() in src/commands/cloud/index.ts')
-  const pages = ['docs/CLOUD-RUNNERS.md', 'mercury-skills/cloud-runners/SKILL.md'].map(page => ({ page, text: readFileSync(new URL(`../../${page}`, import.meta.url), 'utf8') }))
-  check('the guide and the skill give the same number of calls in flight as the door', pages.every(({ text }) => text.includes(`up to ${CLOUD_AGENT_CALLS_IN_FLIGHT} calls already running`)), pages.filter(({ text }) => !text.includes(`up to ${CLOUD_AGENT_CALLS_IN_FLIGHT} calls already running`)).map(({ page }) => page), 'CLOUD_AGENT_CALLS_IN_FLIGHT in src/models/agent-host/local/cloudAgent.ts is the one number; write it in both pages')
+  const { mercuryDocPages } = await import('../../src/integrations/skills/bundled/mercuryDocs.ts')
+  const { SKILL_MD } = await import('../../src/integrations/skills/bundled/cloud-runnersContent.ts')
+  const shipped: Record<string, string> = { 'the shipped guide CLOUD-RUNNERS.md': mercuryDocPages()['docs/CLOUD-RUNNERS.md'] ?? '', 'the bundled cloud-runners skill': SKILL_MD }
+  const offNumber = Object.keys(shipped).filter(page => !shipped[page]!.includes(`up to ${CLOUD_AGENT_CALLS_IN_FLIGHT} calls already running`))
+  check('the shipped guide and the bundled skill give the same number of calls in flight as the door', offNumber.length === 0, offNumber, 'CLOUD_AGENT_CALLS_IN_FLIGHT in src/models/agent-host/local/cloudAgent.ts is the one number; write it in the guide and in mercury-skills/cloud-runners/SKILL.md, then run bun scripts/skills/gen-bundled.ts')
   const ciDeclined = await cloudCommand(['ci', '--target', 'box:proof', '--shards', '2', '--', 'true'], asking)
-  check('the ci question names the parsed plan and bills nobody for a box', ciDeclined === 0 && questions.length === 2 && questions[1]!.includes('box:proof') && questions[1]!.includes('2 parts') && !/bill/i.test(questions[1]!), { ciDeclined, question: questions[1] }, 'ciQuestion() in src/commands/cloud/index.ts; runCloudCi() calls io.confirm after its parse')
+  check('the ci question says how many times the command starts and bills nobody for a box', ciDeclined === 0 && questions.length === 2 && questions[1]!.startsWith('Start true 2 times on box:proof now?') && !/bill/i.test(questions[1]!), { ciDeclined, question: questions[1] }, 'ciQuestion() in src/commands/cloud/index.ts; runCloudCi() calls io.confirm after its parse')
   const rentedDeclined = await cloudCommand(['agent', '--target', 'modal:im-example', '--cap-usd', '0.25', '--model', model, '--model-budget', '5', '--', 'a task'], asking)
   const records = existsSync(join(home, 'host', 'runners')) ? readdirSync(join(home, 'host', 'runners')) : []
   check('the agent question for a rented sandbox says who bills it and names its compute cap, and a no rents nothing', rentedDeclined === 0 && questions.length === 3 && questions[2]!.includes('modal:im-example') && questions[2]!.endsWith('Modal bills your account for the sandbox, up to the compute cap of $0.25.') && said.at(-1) === 'Nothing was started.' && records.length === 0, { rentedDeclined, question: questions[2], said: said.slice(-2), records }, 'rented() in src/commands/cloud/index.ts; runCloudAgent() must ask before openRunnerLease()')

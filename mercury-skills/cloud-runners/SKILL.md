@@ -19,12 +19,12 @@ argument-hint: "[ci|agent|ls|logs|attach|down]"
 | `box:NAME` | The operator. Any Linux machine reachable by SSH: a Runpod pod, a Vast.ai, Lambda, DigitalOcean, Hyperstack or Verda instance, or a VM. Save it once with `mercury host add NAME --ssh HOST --os linux` (`--user`, `--port`, `--key` as needed). | The operator, at the provider. Mercury removes its own folder, processes and containers and never powers the machine off. |
 | `modal:im-ID` | Mercury rents a Modal sandbox (2 cores, 4 GiB) from that image. Needs `--cap-usd` and a Modal token connected in `/llmhost`. | Modal. Mercury turns the cap into a lifetime set when the sandbox is created; the `lease` row carries `pricePerHour` and `expiresAt`. |
 
-Hugging Face is not a target: it offers model endpoints, no shell. Mercury rents only where the provider enforces the stop, which today is Modal: the limits are in [the Sandbox reference](https://modal.com/docs/reference/modal.Sandbox) and the rates on [the pricing page](https://modal.com/pricing). Before you state any provider's limit or price, read its current page with WebFetch.
+Hugging Face is not a target: it has model endpoints, no shell. Mercury rents only where the provider enforces the stop, which today is Modal: the limits are in [the Sandbox reference](https://modal.com/docs/reference/modal.Sandbox) and the rates on [the pricing page](https://modal.com/pricing). Before you state any provider's limit or price, read its current page with WebFetch.
 
 ## Two money limits, never one
 
 - `--cap-usd` bounds compute on a new Modal sandbox. It does not cover volumes, network or the account balance.
-- `--model-budget` (agent only) is a stop, not a ceiling: once the runner's model calls have cost that much on the operator's accounts, this computer takes no new one, and up to 4 calls already running can pass it. A model with no price on file, such as a subscription sign-in, is stopped by `--max-calls` (default 1000) instead.
+- `--model-budget` (agent only) stops new calls and is no ceiling: once the runner's model calls have cost that much on the operator's accounts, this computer takes no new one, and up to 4 calls already running can pass it. A model with no price on file, such as a subscription sign-in, is stopped by `--max-calls` (default 1000) instead.
 
 ## `mercury cloud ci`
 
