@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { homedir, tmpdir } from 'node:os'
-import { isAbsolute, sep as platformSep, posix as posixPath } from 'node:path'
+import { isAbsolute, join, sep as platformSep, posix as posixPath } from 'node:path'
 import ignore from 'ignore'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { getOriginalCwd, getSessionId } from '../../boot/process-state/processState.js'
@@ -463,7 +463,7 @@ export function getSkillScope(filePath: string): { skillName: string; pattern: s
 
 
 export function checkEditableInternalPath(absolutePath: string, input?: Record<string, unknown>): PermissionResult {
-  const category = editableInternalCategory(expandPath(absolutePath))
+  const category = internalCategoryOfEveryForm(absolutePath, editableInternalCategory)
   if (category !== null) {
     return allow(input, { type: 'other', reason: category })
   }
@@ -471,11 +471,24 @@ export function checkEditableInternalPath(absolutePath: string, input?: Record<s
 }
 
 export function checkReadableInternalPath(absolutePath: string, input?: Record<string, unknown>): PermissionResult {
-  const category = readableInternalCategory(expandPath(absolutePath))
+  const category = internalCategoryOfEveryForm(absolutePath, readableInternalCategory)
   if (category !== null) {
     return allow(input, { type: 'other', reason: category })
   }
   return { behavior: 'passthrough', message: '' }
+}
+
+function internalCategoryOfEveryForm(absolutePath: string, categoryOf: (path: string) => string | null): string | null {
+  const category = categoryOf(expandPath(absolutePath))
+  if (category === null) return null
+  const internal = (form: string): boolean => form === absolutePath || homeSpellings(expandPath(form)).some(spelling => categoryOf(spelling) !== null)
+  return getResolvedWorkingDirPaths(absolutePath).every(internal) ? category : null
+}
+
+function homeSpellings(path: string): string[] {
+  const home = getMercuryHome()
+  const reals = getResolvedWorkingDirPaths(home).filter(real => real !== home && pathInWorkingPath(path, real))
+  return [path, ...reals.map(real => join(home, relativePath(real, path)))]
 }
 
 function isAgentMemory(path: string): boolean {

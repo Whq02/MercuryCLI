@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmdirSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod/v4'
+import { accountLinks } from '../lib/cloneRoad.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'resolution-not-stale-')))
@@ -27,7 +28,7 @@ process.env.NODE_ENV = 'test'
 const { getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool.ts')
 const { decideToolPermissionWithModes } = await import('../../src/permissions/rules/decision/wrapper.ts')
 const { bashToolHasPermission } = await import('../../src/tools/shell/bashPermissions.ts')
-const { checkReadPermissionForTool, getBundledSkillsRoot, getResolvedWorkingDirPaths } = await import('../../src/permissions/rules/filesystem.ts')
+const { checkReadPermissionForTool, checkWritePermissionForTool, getBundledSkillsRoot, getResolvedWorkingDirPaths, getScratchpadDir } = await import('../../src/permissions/rules/filesystem.ts')
 const { ReadTool } = await import('../../src/tools/read/ReadTool.ts')
 const { getPathsForPermissionCheck } = await import('../../src/platform/files/fsOperations.ts')
 const { getToolResultsDir } = await import('../../src/engine/tool-dispatch/toolResultStorage.ts')
@@ -47,6 +48,8 @@ type Decision = { behavior: string; message?: string }
 const permissionContext = (mode: string) => ({ ...getEmptyToolPermissionContext(), mode, isBypassPermissionsModeAvailable: mode === 'sovereign' })
 const readTool = { name: 'Read', getPath: (input: { file_path: string }) => input.file_path }
 const read = (path: string, mode = 'default'): Decision => checkReadPermissionForTool(readTool, { file_path: path }, permissionContext(mode) as never) as Decision
+const writeTool = { name: 'Write', getPath: (input: { file_path: string }) => input.file_path }
+const write = (path: string, mode: string): Decision => checkWritePermissionForTool(writeTool, { file_path: path }, permissionContext(mode) as never) as Decision
 const readThroughTool = async (path: string, mode = 'default'): Promise<Decision> => {
   const state = { toolPermissionContext: permissionContext(mode) }
   const context = { abortController: new AbortController(), getAppState: () => state, setAppState: () => {}, messages: [], options: {} } as never
@@ -142,6 +145,50 @@ section("§5 Mercury's own folders hold only what lies in them: a folder beside 
   check('a saved tool result reads without a question after the session moved to another folder', out.behavior === 'allow', shown(out), containmentHint)
   const resultsSibling = elsewhere(join(`${results}-sibling`, 'secret.txt'))
   check('a folder beside the tool-results folder whose name begins like it asks', resultsSibling.behavior === 'ask', shown(resultsSibling), containmentHint)
+}
+
+section("§6 a link inside Mercury's own folders is judged where it leads: out of them it asks; within them, or through a linked Mercury home, it reads")
+{
+  const internalHint = "checkReadableInternalPath and checkEditableInternalPath in src/permissions/rules/filesystem.ts must allow a path only when every form getResolvedWorkingDirPaths gives it lies in one of Mercury's own folders, a form under the real folder of the Mercury home read back under the home's own spelling"
+  const folderLink = process.platform === 'win32' ? 'junction' : 'dir'
+  const scratchpad = getScratchpadDir()
+  mkdirSync(scratchpad, { recursive: true })
+  writeFileSync(join(scratchpad, 'notes.txt'), 'notes\n')
+  symlinkSync(outside, join(scratchpad, 'door'), folderLink)
+  const notes = read(join(scratchpad, 'notes.txt'))
+  check('a file in the session scratchpad reads without a question', notes.behavior === 'allow', shown(notes), internalHint)
+  const through = read(join(scratchpad, 'door', 'secret.txt'))
+  check('a file reached through a folder link in the scratchpad that leads out asks', through.behavior === 'ask', shown(through), internalHint)
+  const shellThrough = await decide(`cat ${join(scratchpad, 'door', 'secret.txt')}`)
+  check('Bash: cat through that folder link asks too', shellThrough.behavior === 'ask', shown(shellThrough), internalHint)
+  if (accountLinks(scratch)) {
+    symlinkSync(join(scratchpad, 'notes.txt'), join(scratchpad, 'inner'))
+    symlinkSync(join(outside, 'secret.txt'), join(scratchpad, 'key'))
+    const inner = read(join(scratchpad, 'inner'))
+    check('a file link that stays in the scratchpad reads without a question', inner.behavior === 'allow', shown(inner), internalHint)
+    const key = read(join(scratchpad, 'key'))
+    check('a file link in the scratchpad that leads out asks', key.behavior === 'ask', shown(key), internalHint)
+    const memory = join(scratch, 'home', 'agent-memory')
+    mkdirSync(memory, { recursive: true })
+    symlinkSync(join(outside, 'secret.txt'), join(memory, 'key'))
+    const memoryKey = read(join(memory, 'key'))
+    check('a link in the agent-memory folder that leads out asks', memoryKey.behavior === 'ask', shown(memoryKey), internalHint)
+    mkdirSync(join(run, '.mercury'), { recursive: true })
+    symlinkSync(join(outside, 'other.txt'), join(run, '.mercury', 'launch.json'))
+    for (const mode of ['apollo', 'dontAsk']) {
+      const launch = write(join(run, '.mercury', 'launch.json'), mode)
+      check(`${mode}: a launch config that is a link out of the project is not written without a question`, launch.behavior !== 'allow', shown(launch), internalHint)
+    }
+  }
+  const linkedHome = join(scratch, 'home-link')
+  symlinkSync(join(scratch, 'home'), linkedHome, folderLink)
+  process.env.MERCURY_CONFIG_DIR = linkedHome
+  const linkedResults = getToolResultsDir()
+  mkdirSync(linkedResults, { recursive: true })
+  writeFileSync(join(linkedResults, 'out.txt'), 'out\n')
+  const linkedOut = read(join(linkedResults, 'out.txt'))
+  check('a saved tool result under a Mercury home reached through a link still reads without a question', linkedOut.behavior === 'allow', shown(linkedOut), internalHint)
+  process.env.MERCURY_CONFIG_DIR = join(scratch, 'home')
 }
 
 process.chdir(previousCwd)
