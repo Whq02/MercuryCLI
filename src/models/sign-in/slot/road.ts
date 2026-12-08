@@ -3,8 +3,8 @@ import type { AssistantMessage, Message } from '../../../engine/message-shapes/m
 import { errorMessage } from '../../../platform/errors/errors.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { isRankedWireEffort } from '../../facts/pins/gptPins.js'
-import { streamCompatChat, type CompatStreamEvent, type CompatStreamOptions } from '../../roads/openaicompat/compatChatClient.js'
-import { inspectCompatServer, type CompatServerReading } from '../../roads/openaicompat/compatProbe.js'
+import type { CompatStreamEvent, CompatStreamOptions } from '../../roads/openaicompat/compatChatClient.js'
+import type { CompatServerReading } from '../../roads/openaicompat/compatProbe.js'
 import { signInIo } from './io.js'
 import { keeper } from './keeper.js'
 import { signInOf } from './list.js'
@@ -65,6 +65,11 @@ async function* scrubbed(events: AsyncGenerator<CompatStreamEvent>, clean: (word
   }
 }
 
+function compatTransport(options: CompatStreamOptions): Transport {
+  const { streamCompatChat } = require('../../roads/openaicompat/compatChatClient.js') as typeof import('../../roads/openaicompat/compatChatClient.js')
+  return { events: streamCompatChat(options) }
+}
+
 function readingOf(models: readonly SignInModel[]): Required<Pick<CompatServerReading, 'models' | 'contextWindows' | 'efforts' | 'capabilities'>> {
   const contextWindows: Record<string, number> = {}
   const efforts: Record<string, string[]> = {}
@@ -107,6 +112,7 @@ export async function signInReading(signIn: Wired, opts: { signal?: AbortSignal;
   try {
     if (wire.list !== undefined) return withSeeds(wire, readingOf(await wire.list(signInIo(signIn, { fields, hold: secrets.hold, ...(opts.signal !== undefined ? { signal: opts.signal } : {}) }))))
     const guarded = signInFetch(signIn, fields, opts.fetchImpl)
+    const { inspectCompatServer } = require('../../roads/openaicompat/compatProbe.js') as typeof import('../../roads/openaicompat/compatProbe.js')
     const listed = await inspectCompatServer(
       { baseUrl: wire.baseUrl, dialect: wire.dialect, ...(wire.headers ? { headers: { ...wire.headers } } : {}) },
       { key: fresh.login.accessToken, fetchImpl: wire.sign === undefined ? guarded : signedFetch(wire.sign, guarded), ...(opts.signal !== undefined ? { signal: opts.signal } : {}) },
@@ -176,7 +182,7 @@ export function signInTurn(signIn: Wired, model: string, signal: AbortSignal): S
     },
     transport: (options, messages, standard) => {
       const own = wire()?.stream?.(options, messages, signInIo(signIn, { fields, hold: secrets.hold, signal, turn: true, kept: lasting().held }))
-      const carried: Transport = own !== undefined ? { events: own } : standard?.() ?? { events: streamCompatChat(options) }
+      const carried: Transport = own !== undefined ? { events: own } : standard?.() ?? compatTransport(options)
       return { ...carried, events: scrubbed(carried.events, secrets.clean) }
     },
   }
