@@ -7,7 +7,7 @@ import type { whisper } from '../../platform/native/bindings.js'
 import { cpuFloorRefusal, cpuFloorRoadWords } from '../../platform/native/cpuFloor.js'
 import { loadNativePack, NATIVE_PACK_DIR_FLAG, nativeCpuFloor, nativePackAbsentPrefix, resolveNativePack, type NativeAddon } from '../../platform/native/loader.js'
 import { nativeBuildCommandFor, nativeCheckoutRoot, nativePlatform } from '../../platform/native/pack.js'
-import { checkWhisperModel, downloadWhisperModel, resolveWhisperModelPin, whisperModelsDir, type WhisperModelLanguage, type WhisperModelRow } from './whisperModels.js'
+import { checkWhisperModel, downloadWhisperModel, resolveWhisperModelPin, whisperDownloadDeadlineMs, whisperModelsDir, type WhisperModelLanguage, type WhisperModelRow } from './whisperModels.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { withDeadline } from '../../platform/async/deadline.js'
 import { loadEngineModel, type EngineModel, type PhraseStream } from './transcriberEngine.js'
@@ -107,7 +107,7 @@ export async function prepareLocalTranscriber(): Promise<PreparedTranscriber> {
     let downloaded: PreparedTranscriber['downloaded']
     if (pin.kind === 'catalogue') {
       try {
-        const got = await downloadWhisperModel(pin.row, whisperModelsDir())
+        const got = await downloadWhisperModel(pin.row, whisperModelsDir(), { deadlineMs: whisperDownloadDeadlineMs(pin.row) })
         if (!got.reused) downloaded = { file: pin.row.file, bytes: got.bytes }
       } catch (error) {
         throw new Error(`download failed — ${error instanceof Error ? error.message : String(error)}`)

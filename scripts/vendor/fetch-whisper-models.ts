@@ -8,6 +8,7 @@ import {
   checkWhisperModel,
   downloadWhisperModel,
   mbWords,
+  whisperDownloadDeadlineMs,
   whisperModelByName,
   type WhisperModelRow,
 } from '../../src/integrations/voice/whisperModels.ts'
@@ -81,6 +82,7 @@ async function main(): Promise<void> {
     let lastMark = 0
     const result = await downloadWhisperModel(row, CACHE_DIR, {
       force,
+      deadlineMs: whisperDownloadDeadlineMs(row),
       onProgress: (received, total) => {
         const mark = Math.floor((received / total) * 10)
         if (mark > lastMark) {

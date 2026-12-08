@@ -91,6 +91,12 @@ export function mbWords(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1_000_000))} MB`
 }
 
+const DOWNLOAD_MINUTES_PER_DEFAULT_MODEL_SIZE = 15
+
+export function whisperDownloadDeadlineMs(row: WhisperModelRow): number {
+  return Math.ceil(row.bytes / whisperDefaultModel().bytes) * DOWNLOAD_MINUTES_PER_DEFAULT_MODEL_SIZE * 60_000
+}
+
 export function whisperModelsDir(home: string = getMercuryHome()): string {
   return join(home, ...WHISPER_MODELS_SEGMENTS)
 }
