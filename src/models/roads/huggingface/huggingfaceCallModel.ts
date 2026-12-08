@@ -20,7 +20,15 @@ import { refreshProviderUsage } from '../providerUsage.js'
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
+import { getSessionId } from '../../../boot/process-state/processState.js'
+import { createHash } from 'node:crypto'
 
+function huggingfaceConversationId(agentId: string | undefined): string {
+  const session = getSessionId()
+  if (agentId === undefined) return session
+  const hex = createHash('sha256').update(`${session}\u0000${agentId}`).digest('hex')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`
+}
 
 export const huggingfaceLaneProfile: CompatLaneProfile = {
   lane: 'huggingface',
@@ -71,5 +79,6 @@ export function huggingfaceLiveProofState(): { at: number; model: string } | nul
 
 export async function* huggingfaceCallModel(params: CallModelParams): CallModelStream {
   if (huggingfaceLimitWindow().state === 'limited') await refreshProviderUsage('huggingface', { force: true, reason: 'operator' })
-  yield* compatChatCallModel(huggingfaceLaneProfile, params)
+  const session = { 'X-HF-Session-Id': huggingfaceConversationId(params.options.agentId) }
+  yield* compatChatCallModel({ ...huggingfaceLaneProfile, extraHeaders: () => ({ ...huggingfaceLaneProfile.extraHeaders?.(), ...session }) }, params)
 }
