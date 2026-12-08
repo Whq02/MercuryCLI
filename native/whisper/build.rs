@@ -25,6 +25,18 @@ fn main() {
         println!("cargo:rerun-if-env-changed={name}");
         config.define(name, value);
     }
+    if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        let features = env::var("CARGO_CFG_TARGET_FEATURE").unwrap_or_default();
+        let crt = if features.split(',').any(|feature| feature == "crt-static") {
+            "/MT"
+        } else {
+            "/MD"
+        };
+        let release = format!("{crt} /O2 /Ob2 /DNDEBUG");
+        config
+            .define("CMAKE_C_FLAGS_RELEASE", &release)
+            .define("CMAKE_CXX_FLAGS_RELEASE", format!("{release} /EHsc"));
+    }
     let dst = config.build();
     println!("cargo:rustc-link-search=native={}/lib", dst.display());
     for lib in [

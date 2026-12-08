@@ -139,7 +139,7 @@ type NativeFacadeBuild = { ok: true; file: string; ids: Set<string>; outDirs: Ma
 const HANDED_TO_CMAKE = /^(GGML|CMAKE|WHISPER)_/
 const COMPILER_FLAGS = ['CMAKE_C_FLAGS', 'CMAKE_CXX_FLAGS']
 
-export function cmakeOffPlan(cmakeCache: string, plan: Record<string, string>, maps: readonly string[] = []): string[] {
+export function cmakeOffPlan(cmakeCache: string, plan: Record<string, string>, maps: readonly string[] = [], platform?: string): string[] {
   const held = new Map<string, string>()
   for (const line of cmakeCache.split(/\r?\n/)) {
     const entry = /^([A-Za-z0-9_]+):[A-Z]+=(.*)$/.exec(line)
@@ -155,7 +155,14 @@ export function cmakeOffPlan(cmakeCache: string, plan: Record<string, string>, m
     const given = (held.get(name) ?? '').split(/\s+/)
     return maps.filter(map => !given.includes(map)).map(map => `${name} without ${map}`)
   })
-  return [...variables, ...flags]
+  const release = platform === 'win32' ? COMPILER_FLAGS.flatMap(base => {
+    const name = `${base}_RELEASE`
+    const args = (held.get(name) ?? '').split(/\s+/).map(arg => arg.replace(/^-/, '/'))
+    const required = [[/^\/O[d12x]$/, '/O2'], [/^\/Ob[0-3]$/, '/Ob2'], [/^\/[DU]NDEBUG(?:=.*)?$/, '/DNDEBUG']] as const
+    const missing = required.filter(([option, expected]) => args.findLast(arg => option.test(arg)) !== expected).map(([, expected]) => expected)
+    return missing.length === 0 ? [] : [`${name} without effective ${missing.join(' ')} — set the MSVC Release flags in native/whisper/build.rs`]
+  }) : []
+  return [...variables, ...flags, ...release]
 }
 
 export function nativeFacadeArgs(request: NativeFacadeRequest): string[] {

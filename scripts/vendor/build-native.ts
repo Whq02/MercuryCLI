@@ -177,7 +177,7 @@ function cmakeReading(spec: NativeFileSpec, outDirs: Map<string, string>, maps: 
   if (outDir === undefined) return { unread: `cargo reported no build folder for ${WHISPER_BUILD_CRATE}` }
   const cache = join(outDir, 'build', 'CMakeCache.txt')
   if (!existsSync(cache)) return { unread: `${cache} is absent` }
-  return { off: cmakeOffPlan(readFileSync(cache, 'utf8'), planEnv(spec), maps) }
+  return { off: cmakeOffPlan(readFileSync(cache, 'utf8'), planEnv(spec), maps, SHIP.platform) }
 }
 
 function buildFile(spec: NativeFileSpec, cargo: string, cmake: string | null, standing: boolean): Outcome {
