@@ -166,7 +166,6 @@ function foldedReply(earlier: AssistantMessage, later: AssistantMessage): Assist
     ...earlier,
     ...(later.apexProviderTurn !== undefined ? { apexProviderTurn: later.apexProviderTurn } : {}),
     ...(later.geminiProviderTurn !== undefined ? { geminiProviderTurn: later.geminiProviderTurn } : {}),
-    ...(later.providerTurn !== undefined ? { providerTurn: later.providerTurn } : {}),
     ...(later.kimiProviderTurn !== undefined ? { kimiProviderTurn: later.kimiProviderTurn } : {}),
     ...(later.xaiProviderTurn !== undefined ? { xaiProviderTurn: later.xaiProviderTurn } : {}),
     ...(later.openrouterProviderTurn !== undefined ? { openrouterProviderTurn: later.openrouterProviderTurn } : {}),
@@ -176,6 +175,7 @@ function foldedReply(earlier: AssistantMessage, later: AssistantMessage): Assist
       stop_reason: later.message.stop_reason ?? earlier.message.stop_reason,
       usage: later.message.usage ?? earlier.message.usage,
     },
+    ...(later.providerTurn !== undefined ? { providerTurn: later.providerTurn } : {}),
   }
 }
 
