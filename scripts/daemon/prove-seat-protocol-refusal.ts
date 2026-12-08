@@ -29,7 +29,7 @@ const connectionHint = ' — change RunnerConnection (the onProtocolError hook a
 const tick = (ms = 20): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
 
 const { PassThrough } = await import('node:stream')
-const { EventEmitter } = await import('node:events')
+const { EventEmitter, getEventListeners } = await import('node:events')
 const { createPeer } = await import('../../src/daemon/runner-wire/peer.ts')
 const { RPC_REFUSED } = await import('../../src/daemon/runner-wire/errors.ts')
 const { mock } = await import('bun:test')
@@ -86,6 +86,21 @@ async function openSeat(short: string, sessionId: string, answerInitialize: () =
 }
 
 const seatRow = (rig: Rig) => rig.roster.list().find(e => e.short === rig.short)
+
+section('an RPC drops its abort listener on every way out')
+for (const way of ['answer', 'error', 'closed', 'deadline', 'cancel']) {
+  const input = new PassThrough()
+  const peer = createPeer({ input, output: new PassThrough(), side: 'host', log: () => {} })
+  const signal = new AbortController().signal
+  const { id, answer } = peer.send('queue/add', { type: 'prompt', content: 'hello' }, { signal, deadlineMs: 5 })
+  if (way === 'answer') input.write(JSON.stringify({ jsonrpc: '2.0', id, result: { accepted: true } }) + '\n')
+  if (way === 'error') input.write(JSON.stringify({ jsonrpc: '2.0', id, error: { code: -1, message: 'refused' } }) + '\n')
+  if (way === 'closed') peer.close()
+  if (way === 'cancel') peer.cancel(id)
+  await answer.catch(() => {})
+  check(`${way}: no abort listener retains the settled request`, getEventListeners(signal, 'abort').length === 0, 'remove the listener when the RPC settles in runner-wire/peer.ts')
+  peer.close()
+}
 
 section("§1 a seat whose runner answers a schema the daemon does not read: the open turn settles, the record with it, the child is ended")
 {
