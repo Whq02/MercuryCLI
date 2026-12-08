@@ -59,7 +59,9 @@ fn main() {
                 println!("cargo:rustc-link-lib=framework={lib}");
             }
         }
-    } else if os != "windows" {
+    } else if os == "windows" {
+        println!("cargo:rustc-link-lib=advapi32");
+    } else {
         println!("cargo:rustc-link-lib=stdc++");
     }
 }
