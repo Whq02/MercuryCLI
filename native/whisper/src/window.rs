@@ -30,7 +30,6 @@ struct Window {
     released: Arc<OnceLock<Instant>>,
     model: Arc<Model>,
     options: TranscribeOptions,
-    initial_prompt: Option<String>,
     pauses: VecDeque<usize>,
     speech_since_pause: bool,
     quiet_frames: usize,
@@ -101,29 +100,29 @@ impl Window {
             .decode(&self.pcm[..cut], &self.options, Some(&self.abort()))?;
         self.append(result, cut);
         complete.fetch_add(1, Ordering::Release);
-        if self.model.info.engine == "whisper" {
-            let tail = self
-                .output
-                .text
-                .split_whitespace()
-                .rev()
-                .take(96)
-                .collect::<Vec<_>>()
-                .into_iter()
-                .rev()
-                .collect::<Vec<_>>()
-                .join(" ");
-            self.options.prompt = Some(match &self.initial_prompt {
-                Some(prompt) => format!("{prompt} {tail}"),
-                None => tail,
-            });
-        }
         self.pcm.drain(..cut);
         self.scores.drain(..cut / FRAME);
         self.offset += cut;
         self.heard = self.scores.iter().any(|p| *p >= 0.5);
         self.quiet = self.quiet.min(self.pcm.len());
         Ok(())
+    }
+    fn accept(
+        &mut self,
+        frame: &[f32; FRAME],
+        len: usize,
+        vad: &mut Vad,
+        complete: &AtomicU32,
+    ) -> Result<()> {
+        if self.model.info.engine == "whisper" && self.pcm.len() + len > window_size(&self.model) {
+            if let Some(p) = self.pending.take() {
+                p.invalidate();
+                let _ = p.result();
+            }
+            self.pcm.extend_from_slice(&frame[..len]);
+            return Ok(());
+        }
+        self.step(&frame[..len], vad.probability(frame)?, complete)
     }
     fn step(&mut self, frame: &[f32], score: f32, complete: &AtomicU32) -> Result<()> {
         self.pcm.extend_from_slice(frame);
@@ -225,7 +224,7 @@ pub(super) fn batch(
     pcm: &[u8],
     options: &TranscribeOptions,
 ) -> Result<TranscriptAnswer> {
-    if pcm.len() / 2 <= window_size(model) {
+    if model.info.engine == "whisper" || pcm.len() / 2 <= window_size(model) {
         return model.decode(&samples(pcm), options, None);
     }
     let start = Instant::now();
@@ -259,7 +258,6 @@ pub(super) fn run<B: AsRef<[u8]>>(
     let mut window = Window {
         released,
         model,
-        initial_prompt: options.prompt.clone(),
         pauses: VecDeque::new(),
         speech_since_pause: false,
         quiet_frames: 0,
@@ -293,14 +291,14 @@ pub(super) fn run<B: AsRef<[u8]>>(
                 if window.cancel.load(Ordering::Acquire) {
                     return Err(Error::from_reason("ASR stream cancelled"));
                 }
-                window.step(&frame, vad.probability(&frame)?, &complete)?;
+                window.accept(&frame, FRAME, &mut vad, &complete)?;
                 filled = 0;
             }
         }
     }
     if filled > 0 {
         frame[filled..].fill(0.);
-        window.step(&frame[..filled], vad.probability(&frame)?, &complete)?;
+        window.accept(&frame, filled, &mut vad, &complete)?;
     }
     window.finish()
 }
