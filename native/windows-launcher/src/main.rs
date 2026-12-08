@@ -198,8 +198,8 @@ fn said_started_in(room: &Path) -> bool {
 
 fn main() {
     #[cfg(windows)]
-    if let Some(room) = nonempty_env("MERCURY_NATIVE_STARTED") {
-        env::remove_var("MERCURY_NATIVE_STARTED");
+    if let Some(room) = nonempty_env("MERCURY_SA_STARTED") {
+        env::remove_var("MERCURY_SA_STARTED");
         if !said_started_in(Path::new(&room)) {
             process::exit(1);
         }

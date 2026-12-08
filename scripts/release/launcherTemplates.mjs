@@ -190,11 +190,11 @@ done
 # decision above) — the enter screen never breaks scripted use.
 # MERCURY_NO_BANNER=1 / MERCURY_SPLASH=off skip it; MERCURY_SPLASH=static
 # keeps the one-line wordmark.
-MERCURY_ENTER=none
+MERCURY_SA_ENTER=none
 if [ "$MERCURY_TAKEOVER" = "1" ] && [ -t 0 ] && [ -t 1 ] \\
    && [ "\${MERCURY_NO_BANNER:-0}" != "1" ] && [ "\${MERCURY_SPLASH:-}" != "off" ]; then
-  if [ -f "$dir/splash.mjs" ] && [ -f "$dir/splash-core.mjs" ] && [ "\${MERCURY_SPLASH:-}" != "static" ]; then MERCURY_ENTER=screen
-  else MERCURY_ENTER=wordmark
+  if [ -f "$dir/splash.mjs" ] && [ -f "$dir/splash-core.mjs" ] && [ "\${MERCURY_SPLASH:-}" != "static" ]; then MERCURY_SA_ENTER=screen
+  else MERCURY_SA_ENTER=wordmark
   fi
 fi
 # ── artifact provenance (LANE LW: bare interactive boots; warn-only, never a gate)
@@ -207,7 +207,7 @@ fi
 # health\` carries the full record. The enter screen runs the same verifier
 # beside the launch and says its line as it leaves, so this launcher starts
 # no Node before the runtime on that boot.
-if [ "$MERCURY_TAKEOVER" = "1" ] && [ "$MERCURY_ENTER" != "screen" ] && [ -t 0 ] && [ -t 2 ] && [ -f "$dir/verify-artifact.mjs" ]; then
+if [ "$MERCURY_TAKEOVER" = "1" ] && [ "$MERCURY_SA_ENTER" != "screen" ] && [ -t 0 ] && [ -t 2 ] && [ -f "$dir/verify-artifact.mjs" ]; then
   "$node_bin" "$dir/verify-artifact.mjs" --launcher || true
 fi
 # ── the config home (three rungs — runtime + splash resolve identically) ────
@@ -227,7 +227,7 @@ if [ -n "$MERCURY_SA_HOME" ] && [ -z "\${NODE_COMPILE_CACHE:-}" ] && [ -z "\${NO
   NODE_COMPILE_CACHE="$MERCURY_SA_HOME/compile-cache"
   export NODE_COMPILE_CACHE
 fi
-if [ "$MERCURY_ENTER" = "screen" ]; then
+if [ "$MERCURY_SA_ENTER" = "screen" ]; then
   #mint THIS launch's opaque id — env-down only, never parsed back.
   # The splash embeds it in the receipt; the runtime consumes only its own,
   # so simultaneous launches sharing one home stay isolated.
@@ -240,7 +240,7 @@ if [ "$MERCURY_ENTER" = "screen" ]; then
   # abnormal), so this launcher parses nothing.
   MERCURY_SPLASH_DELEGATED=1
   export MERCURY_SPLASH_DELEGATED
-elif [ "$MERCURY_ENTER" = "wordmark" ]; then
+elif [ "$MERCURY_SA_ENTER" = "wordmark" ]; then
 ${staticWordmark()}
 fi
 # ONE PROCESS: exec replaces this shell with the runtime, so the pid a
@@ -278,23 +278,23 @@ set "NATIVE_TRY=0"\r
 :native_reserve\r
 set /a NATIVE_TRY+=1\r
 if %NATIVE_TRY% gtr 16 goto :native_unreserved\r
-set "MERCURY_NATIVE_STARTED=%TEMP%\\mercury-native-%RANDOM%%RANDOM%-%NATIVE_TRY%"\r
-mkdir "%MERCURY_NATIVE_STARTED%" 2>nul\r
+set "MERCURY_SA_STARTED=%TEMP%\\mercury-native-%RANDOM%%RANDOM%-%NATIVE_TRY%"\r
+mkdir "%MERCURY_SA_STARTED%" 2>nul\r
 if errorlevel 1 goto :native_reserve\r
 set "NATIVE_TRY="\r
 "%DIR%mercury.exe" %*\r
 set "NATIVE_EXIT=%errorlevel%"\r
-if exist "%MERCURY_NATIVE_STARTED%\\started" goto :native_ran\r
-rmdir "%MERCURY_NATIVE_STARTED%" 2>nul\r
+if exist "%MERCURY_SA_STARTED%\\started" goto :native_ran\r
+rmdir "%MERCURY_SA_STARTED%" 2>nul\r
 for %%F in ("%DIR%mercury.exe") do copy /y nul "%TEMP%\\mercury-exe-refused-%%~zF" >nul 2>nul\r
 :native_unreserved\r
-set "MERCURY_NATIVE_STARTED="\r
+set "MERCURY_SA_STARTED="\r
 set "NATIVE_TRY="\r
 set "NATIVE_EXIT="\r
 goto :script_road\r
 :native_ran\r
-del "%MERCURY_NATIVE_STARTED%\\started" 2>nul\r
-rmdir "%MERCURY_NATIVE_STARTED%" 2>nul\r
+del "%MERCURY_SA_STARTED%\\started" 2>nul\r
+rmdir "%MERCURY_SA_STARTED%" 2>nul\r
 exit /b %NATIVE_EXIT%\r
 :script_road\r
 rem Console UTF-8: Mercury's frame delivery writes raw UTF-8 to the console\r
@@ -469,7 +469,7 @@ $dir = $PSScriptRoot
 # the finally below on EVERY outcome (ready, cancel, refusal, child error).
 # Console encodings stay deliberately unrestored (the
 # rule: the runtime seam restores only what IT changes).
-$mercuryOwnedEnv = @('MERCURY_SPLASH_HANDOFF','MERCURY_ALT_HELD','MERCURY_LAUNCH_ID','MERCURY_WIN32_UTF8_PRESET','MERCURY_LAUNCHER','NODE_COMPILE_CACHE','NODE_DISABLE_COMPILE_CACHE','NoDefaultCurrentDirectoryInExePath','MERCURY_NATIVE_STARTED')
+$mercuryOwnedEnv = @('MERCURY_SPLASH_HANDOFF','MERCURY_ALT_HELD','MERCURY_LAUNCH_ID','MERCURY_WIN32_UTF8_PRESET','MERCURY_LAUNCHER','NODE_COMPILE_CACHE','NODE_DISABLE_COMPILE_CACHE','NoDefaultCurrentDirectoryInExePath','MERCURY_SA_STARTED')
 $mercuryEnvSnapshot = @{}
 foreach ($k in $mercuryOwnedEnv) { $mercuryEnvSnapshot[$k] = [Environment]::GetEnvironmentVariable($k) }
 try {
@@ -511,12 +511,12 @@ if ($env:TEMP -and (Test-Path -LiteralPath $nativeLauncher -PathType Leaf)) {
     }
   } catch { }
   if ($nativeReserved) {
-    $env:MERCURY_NATIVE_STARTED = $nativeRoom
+    $env:MERCURY_SA_STARTED = $nativeRoom
     try {
       if ($MyInvocation.ExpectingInput) { $input | & $nativeLauncher @args } else { & $nativeLauncher @args }
     } catch { }
     $nativeExit = $LASTEXITCODE
-    Remove-Item Env:MERCURY_NATIVE_STARTED -ErrorAction SilentlyContinue
+    Remove-Item Env:MERCURY_SA_STARTED -ErrorAction SilentlyContinue
     $nativeStarted = Join-Path $nativeRoom 'started'
     $nativeRan = Test-Path -LiteralPath $nativeStarted -PathType Leaf
     if ($nativeRan) { Remove-Item -LiteralPath $nativeStarted -ErrorAction SilentlyContinue }

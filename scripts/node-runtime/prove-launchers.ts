@@ -220,7 +220,7 @@ if (pwsh.status === 0) {
   mkdirSync(nativeTemp, { recursive: true })
   const nativeEnv = { ...shimEnv(NODE_SUPPORT.minimum), TEMP: nativeTemp }
   const standIn = (starts: boolean): void => {
-    writeFileSync(nativeDoor, `#!/bin/sh\nprintf x >> "${nativeTried}"\n${starts ? ': > "$MERCURY_NATIVE_STARTED/started"\n' : ''}printf 'native %s|%s\\n' "$1" "\${MERCURY_LAUNCHER}"\nexit 7\n`)
+    writeFileSync(nativeDoor, `#!/bin/sh\nprintf x >> "${nativeTried}"\n${starts ? ': > "$MERCURY_SA_STARTED/started"\n' : ''}printf 'native %s|%s\\n' "$1" "\${MERCURY_LAUNCHER}"\nexit 7\n`)
     chmodSync(nativeDoor, 0o755)
   }
   const viaPs1 = () => spawnSync('pwsh', ['-NoProfile', '-File', ps1Path, 'ps native'], { encoding: 'utf8', env: nativeEnv, timeout: 30_000 })
@@ -228,7 +228,7 @@ if (pwsh.status === 0) {
   standIn(true)
   const r5 = viaPs1()
   check('PS1 hands the whole launch to mercury.exe beside it, under the ps1 marker, gives back its exit code and leaves nothing in TEMP (pwsh available)', r5.status === 7 && r5.stdout.includes('native ps native|ps1') && !r5.stdout.includes('["ps native"]') && readdirSync(nativeTemp).length === 0, said(r5))
-  writeFileSync(nativeDoor, '#!/bin/sh\n: > "$MERCURY_NATIVE_STARTED/started"\nprintf \'native heard %s\\n\' "$(cat)"\n')
+  writeFileSync(nativeDoor, '#!/bin/sh\n: > "$MERCURY_SA_STARTED/started"\nprintf \'native heard %s\\n\' "$(cat)"\n')
   const r7 = spawnSync('pwsh', ['-NoProfile', '-Command', `'piped words' | & '${ps1Path}' run -`], { encoding: 'utf8', env: nativeEnv, timeout: 30_000 })
   check('PS1 forwards its pipeline input to mercury.exe (pwsh available)', r7.status === 0 && r7.stdout.includes('native heard piped words'), said(r7))
   standIn(false)
