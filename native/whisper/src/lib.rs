@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 mod engine;
 mod stream;
+mod window;
 use engine::Model;
 
 use mercury_boundary::{Guarded, export};
@@ -205,7 +206,7 @@ impl Task for TranscribeTask {
     type Output = TranscriptAnswer;
     type JsValue = TranscriptAnswer;
     fn compute(&mut self) -> Result<TranscriptAnswer> {
-        self.ctx.decode(&samples(&self.pcm), &self.options, None)
+        window::batch(&self.ctx, &self.pcm, &self.options)
     }
     fn resolve(&mut self, _: Env, answer: TranscriptAnswer) -> Result<TranscriptAnswer> {
         Ok(answer)
