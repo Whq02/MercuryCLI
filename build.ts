@@ -4,7 +4,6 @@ import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { promisify } from 'node:util';
-import { gzipSync } from 'node:zlib';
 import { BUNDLE_ENTRIES, BUNDLE_FILES, BUNDLE_SPLIT_POINTS } from './scripts/build/bundleEntries.ts';
 import { ENTRY_URL_BINDING, entryUrlBanner, inFileLazyImports, nameChunksByContent, staticallyLoadedWith, type CliFile } from './scripts/build/cliChunks.ts';
 import { packVendorTree } from './scripts/vendor/vendorPacks.ts';
@@ -110,12 +109,10 @@ async function readBuildTree(): Promise<string | null> {
   }
 }
 
-async function buildBundles() {
-  const { bundledDocPagesPacked } = await import('./src/integrations/skills/bundled/mercuryDocsPages.ts');
-  const DOC_PAGES_PACKED = bundledDocPagesPacked();
-  const { buildMercuryChangelog } = await import('./src/commands/update-notes/changelog.ts');
-  const CHANGELOG_PACKED = gzipSync(Buffer.from(buildMercuryChangelog(ROOT), 'utf8')).toString('base64');
+const { bundledTexts, vendorBundledAssets } = await import('./scripts/vendor/bundledAssets.ts');
+const BUNDLED_TEXTS = bundledTexts(ROOT);
 
+async function buildBundles() {
   const lazyImports = inFileLazyImports(ROOT, SRC, BUNDLE_SPLIT_POINTS);
   const { vendorDocumentLibraries } = await import('./scripts/vendor/documentLibraries.ts');
   const [boardResult, guardResult, engineResult, result, verifier, documentLibraries] = await Promise.all([
@@ -172,8 +169,8 @@ async function buildBundles() {
       },
       define: {
         MACRO: JSON.stringify(MACRO),
-        MERCURY_DOC_PAGES_PACKED: JSON.stringify(DOC_PAGES_PACKED),
-        MERCURY_CHANGELOG_PACKED: JSON.stringify(CHANGELOG_PACKED),
+        MERCURY_DOC_PAGES_ASSET: JSON.stringify(BUNDLED_TEXTS.docPages.name),
+        MERCURY_CHANGELOG_ASSET: JSON.stringify(BUNDLED_TEXTS.changelog.name),
         'process.env.NODE_ENV': JSON.stringify('production'),
         'import.meta.url': ENTRY_URL_BINDING,
       },
@@ -1264,6 +1261,8 @@ let grammarPackMissing: string[] = [];
 }
 
 const [{ cliFiles, cliLoadedAtStart, documentLibraries, warnings }, buildTree] = await pending;
+const bundledAssets = vendorBundledAssets(OUT, [BUNDLED_TEXTS.docPages, BUNDLED_TEXTS.changelog]);
+console.log(`VENDORED ${bundledAssets.files} bundled assets as zstd: ${(bundledAssets.rawBytes / 1048576).toFixed(2)} -> ${(bundledAssets.packedBytes / 1048576).toFixed(2)} MiB\n  -> ${bundledAssets.dir}`);
 
 const SPLASH_PAIR = [
   { src: resolve(ROOT, 'assets', 'splash', 'mercury-splash.mjs'), name: 'splash.mjs' },

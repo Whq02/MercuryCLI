@@ -1,10 +1,15 @@
 #!/usr/bin/env bun
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve, dirname } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
+import { zstdDecompressSync } from 'node:zlib'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { bundledMetadata } from '../../src/integrations/extensions/bundled/content.generated.ts'
+import { shippedFilesOf } from '../../src/integrations/extensions/bundled/index.ts'
+import { bundledAssetFile } from '../../src/platform/product/bundledAsset.ts'
+import { bundledTexts } from '../vendor/bundledAssets.ts'
 import { readDistCliText } from '../lib/copyDistChunks.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
@@ -154,6 +159,35 @@ console.log('[8] enable prints the description of the bundled extension that sen
   check("and prints paraphrase's manifest description on one line, word for word", on.stdout.split('\n').some(line => line.includes(about)), 'enableVerb in src/integrations/extensions/cli.ts prints the manifest description of the extension it switched on, after the switch line; stdout: ' + on.stdout.slice(0, 240))
   const off = run(['extensions', 'disable', 'paraphrase@mercury'])
   check('disable paraphrase@mercury puts it back off', off.code === 0, 'extensions disable must exit 0 for paraphrase@mercury (disableVerb in src/integrations/extensions/cli.ts); ' + off.stderr.slice(0, 160))
+}
+
+console.log('[9] each bundled extension ships its files beside the bundle, not inside it')
+{
+  const distDir = dirname(DIST)
+  const bundles = readdirSync(distDir).filter(name => name.endsWith('.mjs')).map(name => readFileSync(join(distDir, name), 'utf8'))
+  for (const [name, metadata] of Object.entries(bundledMetadata)) {
+    const asset = bundledAssetFile(distDir, `extensions/${name}-${metadata.digest}.json`)
+    const shipped = existsSync(asset) ? zstdDecompressSync(readFileSync(asset)).toString('utf8') : ''
+    check(`${name}: ${relative(ROOT, asset)} holds its files, with the digest the bundle records`, createHash('sha256').update(shipped).digest('hex').slice(0, 16) === metadata.digest, `${shipped === '' ? 'the file is missing' : 'the file holds other files'}; vendorBundledAssets in scripts/vendor/bundledAssets.ts writes it when bun run build.ts runs`)
+    const texts = Object.entries(shippedFilesOf(name) ?? {}).flatMap(([path, value]) => (typeof value === 'string' && path !== 'mercury-extension.json' && !/notice|licen[cs]e/i.test(path) ? [value] : []))
+    const run = texts.flatMap(text => text.split(/[^ !#%&(-[\]-_a-~]+/)).reduce((longest, part) => (part.length > longest.length ? part : longest), '')
+    check(`${name}: the bundle carries none of them`, run.length >= 64 && !bundles.some(bundle => bundle.includes(run)), `dist ${run.length < 64 ? 'cannot be searched for' : 'carries'} ${JSON.stringify(run.slice(0, 60))}; the files of ${name} are read through shippedFilesOf in src/integrations/extensions/bundled/index.ts, which no module may bypass by importing them`)
+  }
+}
+
+console.log('[10] the documentation pages and the changelog ship beside the bundle, not inside it')
+{
+  const distDir = dirname(DIST)
+  const bundles = readdirSync(distDir).filter(name => name.endsWith('.mjs')).map(name => readFileSync(join(distDir, name), 'utf8'))
+  const { docPages, changelog } = bundledTexts(ROOT)
+  for (const { name, text } of [docPages, changelog]) {
+    const asset = bundledAssetFile(distDir, name)
+    const shipped = existsSync(asset) ? zstdDecompressSync(readFileSync(asset)).toString('utf8') : ''
+    check(`${relative(ROOT, asset)} holds this tree's text, under the name the bundle reads`, shipped === text && bundles.some(bundle => bundle.includes(name)), `${shipped === '' ? 'the file is missing' : shipped === text ? 'no bundle names it' : 'the file holds other text'}; build.ts defines MERCURY_DOC_PAGES_ASSET and MERCURY_CHANGELOG_ASSET from bundledTexts in scripts/vendor/bundledAssets.ts, and vendorBundledAssets writes the files`)
+  }
+  const [, version = '', bullet = ''] = /^## (\S+)\n- (.+)$/m.exec(changelog.text) ?? []
+  const notes = run(['run', '/update-notes'])
+  check(`/update-notes in the built product prints ${version} from that file`, notes.code === 0 && version !== '' && notes.stdout.includes(`Version ${version}:`) && notes.stdout.includes(bullet), `getMercuryChangelog in src/commands/update-notes/changelog.ts reads MERCURY_CHANGELOG_ASSET through readBundledAsset; rc=${notes.code} ${notes.stderr.slice(0, 200)}`)
 }
 
 removeScratch(scratch)

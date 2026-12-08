@@ -82,8 +82,8 @@ src/commands/browser/index.ts	browser	process	module	Load-time table with no loc
 src/commands/caching/caching.tsx	TTL_ROW	process	module	Load-time definition shared by all callers
 src/commands/caching/index.ts	command	process	module	Load-time table with no local writer
 src/commands/capabilities/index.ts	command	process	module	Load-time table with no local writer
+src/commands/catalogue/builtInCommandNames.ts	BUILT_IN_COMMAND_NAMES	process	module	load-time lookup; no local writer
 src/commands/catalogue/commands.ts	COMMANDS	process	module	immutable lazy memo of built-in command definitions for process lifetime
-src/commands/catalogue/commands.ts	builtInCommandNames	process	module	immutable lazy memo of built-in command names and aliases for process lifetime
 src/commands/catalogue/commands.ts	clearCommandMemoizationCaches	reset-export
 src/commands/catalogue/commands.ts	clearCommandsCache	reset-export
 src/commands/catalogue/commands.ts	clearSkillIndexCache	process	module	Load-time definition shared by all callers
@@ -1278,7 +1278,6 @@ src/integrations/extensions/boot.ts	reloadedCommands	process	module	process-wide
 src/integrations/extensions/boot.ts	reloadedListeners	process	module	subscriber Set for finished extension reloads, bounded by caller unsubscribe
 src/integrations/extensions/boot.ts	subscribed	process	module	one-time guard for installing settingsChangeDetector subscription
 src/integrations/extensions/bundled/content.generated.ts	bundledMetadata	process	module	Load-time table with no local writer
-src/integrations/extensions/bundled/content.generated.ts	bundledPayloads	process	module	Load-time table with no local writer
 src/integrations/extensions/bundled/paraphrase/runtime/check.ts	HONORIFICS	process	module	load-time lookup; no local writer
 src/integrations/extensions/bundled/paraphrase/runtime/check.ts	OPENERS	process	module	load-time lookup; no local writer
 src/integrations/extensions/bundled/paraphrase/runtime/check.ts	SUBJECT_VERBS	process	module	load-time lookup; no local writer

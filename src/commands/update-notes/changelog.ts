@@ -1,8 +1,8 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { gunzipSync } from 'node:zlib'
 import { rcompare, valid } from 'semver'
+import { readBundledAsset } from '../../platform/product/bundledAsset.js'
 import { DOC_RELEASE_DELTAS, EARLY_DOC_RELEASES, PRE_DOC_RELEASES } from './changelogArchive.js'
 
 function parseHistoricalSections(text: string): Record<string, string[]> {
@@ -93,8 +93,8 @@ let changelogMemo: string | undefined
 
 export function getMercuryChangelog(): string {
   if (changelogMemo !== undefined) return changelogMemo
-  if (typeof MERCURY_CHANGELOG_PACKED === 'string') {
-    changelogMemo = gunzipSync(Buffer.from(MERCURY_CHANGELOG_PACKED, 'base64')).toString('utf8')
+  if (typeof MERCURY_CHANGELOG_ASSET === 'string') {
+    changelogMemo = readBundledAsset(MERCURY_CHANGELOG_ASSET)!
   } else {
     changelogMemo = buildMercuryChangelog()
   }

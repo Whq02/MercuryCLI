@@ -60,7 +60,7 @@ for (const root of ['src', 'assets']) {
       src.includes('export const SKILL_FILES: Record<string, string> = {')
     )
       continue
-    if (/^src\/integrations\/extensions\/bundled\/[^/]+\/server\//.test(file) || file === 'src/integrations/extensions/bundled/content.generated.ts') continue
+    if (/^src\/integrations\/extensions\/bundled\/[^/]+\/server\//.test(file)) continue
     const live = src.split('\n').some(l => PATTERN.test(l) && !isCommentLine(l))
     if (!live) continue
     if (file.startsWith('src/screen/renderer/') && !SANCTIONED[file]) inkHits.push(file)

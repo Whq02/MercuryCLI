@@ -11,8 +11,8 @@ import { computeRoster } from '../../src/integrations/extensions/roster.js'
 import { bootExtensions, reloadExtensions } from '../../src/integrations/extensions/reload.js'
 import { getExtensionMcpServers } from '../../src/integrations/extensions/load/servers.js'
 import { setSwitch } from '../../src/integrations/extensions/install.js'
-import { bundledMetadata, bundledPayloads } from '../../src/integrations/extensions/bundled/content.generated.js'
-import { bundledRoster } from '../../src/integrations/extensions/bundled/index.js'
+import { bundledMetadata } from '../../src/integrations/extensions/bundled/content.generated.js'
+import { bundledRoster, shippedFilesOf } from '../../src/integrations/extensions/bundled/index.js'
 import { contributionsHash } from '../../src/integrations/extensions/manifest.js'
 import { hashTree } from '../../src/integrations/extensions/tree.js'
 import { callMCPToolWithUrlElicitationRetry, clearServerCache, fetchToolsForClient, getServerCacheKey, prefetchAllMcpResources } from '../../src/integrations/mcp/client.js'
@@ -102,7 +102,7 @@ try {
     if (!def.metadata) continue
     assert.equal(hashTree(def.root), def.metadata.contentHash)
     assert.equal(contributionsHash(def.metadata.manifest, def.root), def.metadata.contributionsHash)
-    assert.equal(crypto.createHash('sha256').update(JSON.stringify(bundledPayloads[def.name])).digest('hex').slice(0, 16), bundledMetadata[def.name]!.digest)
+    assert.equal(crypto.createHash('sha256').update(JSON.stringify(shippedFilesOf(def.name))).digest('hex').slice(0, 16), bundledMetadata[def.name]!.digest)
   }
   console.log('media writes only on enable; build-time payload and approval digests match the delivered bytes')
   const file = join(film.config.type === 'stdio' ? film.config.env!.MERCURY_EXTENSION_ROOT! : '', 'server/bridge.mjs')

@@ -1,5 +1,5 @@
+import { readBundledAsset } from '../../../platform/product/bundledAsset.js'
 import { registerBundledSkill } from '../bundledSkills.js'
-import { gunzipSync } from 'node:zlib'
 import { bundledDocPages } from './mercuryDocsPages.js'
 
 export const MERCURY_DOCS_SKILL_NAME = 'mercury-docs'
@@ -25,7 +25,7 @@ function clip(text: string): string {
 let pages: Readonly<Record<string, string>> | undefined
 
 function loadDocPages(): Record<string, string> {
-  if (typeof MERCURY_DOC_PAGES_PACKED === 'string') return JSON.parse(gunzipSync(Buffer.from(MERCURY_DOC_PAGES_PACKED, 'base64')).toString('utf8')) as Record<string, string>
+  if (typeof MERCURY_DOC_PAGES_ASSET === 'string') return JSON.parse(readBundledAsset(MERCURY_DOC_PAGES_ASSET)!) as Record<string, string>
   return bundledDocPages()
 }
 

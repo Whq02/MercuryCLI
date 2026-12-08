@@ -95,9 +95,9 @@ if (existsSync(BUNDLE)) {
 
   const hasDeadChangelogArchive = bundleText.includes('Fixed the Anthropic sign-in showing the previous account')
   check(
-    'built dist/mercury.mjs omits dead changelogArchive text when MERCURY_CHANGELOG_PACKED is defined',
+    'built dist/mercury.mjs omits dead changelogArchive text when MERCURY_CHANGELOG_ASSET is defined',
     !hasDeadChangelogArchive,
-    'keep buildMercuryChangelog in the else branch of typeof MERCURY_CHANGELOG_PACKED === "string" and avoid top-level archive parsing in src/commands/update-notes/changelog.ts',
+    'keep buildMercuryChangelog in the else branch of typeof MERCURY_CHANGELOG_ASSET === "string" and avoid top-level archive parsing in src/commands/update-notes/changelog.ts',
   )
 }
 

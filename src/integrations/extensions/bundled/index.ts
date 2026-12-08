@@ -1,10 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import { getBundledDir } from '../paths.js'
 import { MERCURY_VERSION } from '../../../platform/product/product.js'
-import { bundledMetadata, bundledPayloads } from './content.generated.js'
+import { readBundledAsset } from '../../../platform/product/bundledAsset.js'
+import { bundledMetadata } from './content.generated.js'
+import { payloadFromSource, type BundledPayload } from './payload.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { vendorPlatformTag } from '../../../platform/host-os/programs.js'
 import type { ShippedFiles } from '../load/contributions.js'
@@ -18,7 +21,6 @@ type BundledExtensionDefinition = {
   materialize?: () => string
 }
 
-type BundledPayload = string | { base64: string; executable: boolean }
 const payloadBytes = (value: BundledPayload): Buffer => typeof value === 'string' ? Buffer.from(value) : Buffer.from(value.base64, 'base64')
 
 function materialize(name: string, files: Record<string, BundledPayload>): string {
@@ -40,8 +42,15 @@ function materialize(name: string, files: Record<string, BundledPayload>): strin
   } finally { rmSync(stage, { recursive: true, force: true }) }
 }
 
+function payloadOf(name: string): Record<string, BundledPayload> {
+  const metadata = bundledMetadata[name]!
+  const packed = readBundledAsset(`extensions/${name}-${metadata.digest}.json`)
+  if (packed !== null) return JSON.parse(packed) as Record<string, BundledPayload>
+  return payloadFromSource(dirname(fileURLToPath(import.meta.url)), name, metadata.bootstrap, (_file, key) => metadata.executables?.includes(key) === true)
+}
+
 export function shippedFilesOf(name: string): ShippedFiles | undefined {
-  return bundledPayloads[name]
+  return bundledMetadata[name] === undefined ? undefined : payloadOf(name)
 }
 
 function payloadRoot(name: string): string {
@@ -49,7 +58,7 @@ function payloadRoot(name: string): string {
 }
 
 function shipped(): BundledExtensionDefinition[] {
-  return Object.entries(bundledPayloads).map(([name, files]) => ({ name, root: payloadRoot(name), defaultOn: name !== 'mercury-media' && name !== 'paraphrase', metadata: bundledMetadata[name], materialize: () => materialize(name, files) }))
+  return Object.entries(bundledMetadata).map(([name, metadata]) => ({ name, root: payloadRoot(name), defaultOn: name !== 'mercury-media' && name !== 'paraphrase', metadata, materialize: () => materialize(name, payloadOf(name)) }))
 }
 
 function craftPlatform(): string {

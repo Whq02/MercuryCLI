@@ -31,7 +31,7 @@ const sources = await import('../../src/integrations/extensions/sources.ts')
 const install = await import('../../src/integrations/extensions/install.ts')
 const options = await import('../../src/integrations/extensions/options.ts')
 const reloadMod = await import('../../src/integrations/extensions/reload.ts')
-const { bundledPayloads } = await import('../../src/integrations/extensions/bundled/content.generated.ts')
+const { bundledMetadata } = await import('../../src/integrations/extensions/bundled/content.generated.ts')
 const bootstrapState = await import('../../src/boot/process-state/processState.ts')
 const { getSecureStorage } = await import('../../src/platform/secure-storage/index.ts')
 
@@ -149,13 +149,13 @@ await reloadMod.reloadExtensions({ cwd })
   const tolerated = diff.filter(d => {
     if (d === 'new: extensions/installed.json') {
       const parsed = JSON.parse(readFileSync(paths.getInstalledFile(), 'utf8')) as Record<string, { label?: string }>
-      return Object.entries(parsed).some(([id, row]) => row.label !== 'mercury' || id !== `${id.split('@')[0]}@mercury` || !Object.hasOwn(bundledPayloads, id.split('@')[0]!))
+      return Object.entries(parsed).some(([id, row]) => row.label !== 'mercury' || id !== `${id.split('@')[0]}@mercury` || !Object.hasOwn(bundledMetadata, id.split('@')[0]!))
     }
     if (d === 'new: schema/settings.schema.json') {
       return false
     }
     const shipped = /^new: extensions\/bundled\/([^/]+)\/[^/]+\//.exec(d)
-    if (shipped && Object.hasOwn(bundledPayloads, shipped[1]!)) return false
+    if (shipped && Object.hasOwn(bundledMetadata, shipped[1]!)) return false
     return true
   })
   check('the home is byte-identical except the source cache and the log', tolerated.length === 0, tolerated.slice(0, 6).join(' · ') + '; each listed path is residue that install, approve, saveOptionValues or uninstall (src/integrations/extensions/install.ts, options.ts) left in or removed from the home; make uninstall restore the home to its before-install bytes')

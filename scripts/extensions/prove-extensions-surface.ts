@@ -3,10 +3,10 @@ import { spawn } from 'node:child_process'
 import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
-import { bundledMetadata, bundledPayloads } from '../../src/integrations/extensions/bundled/content.generated.ts'
+import { bundledMetadata } from '../../src/integrations/extensions/bundled/content.generated.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
-const BUNDLED_NAMES = Object.keys(bundledPayloads).sort()
+const BUNDLED_NAMES = Object.keys(bundledMetadata).sort()
 const CRAFT_NAMES = BUNDLED_NAMES.filter(name => name !== 'mercury-media' && name !== 'paraphrase')
 const CRAFT_PINS: Record<string, string> = { filmcraft: '0.21.0', lightcraft: '0.22.0', photocraft: '0.23.1' }
 const INSTALLED = `installed (${8 + BUNDLED_NAMES.length})`
