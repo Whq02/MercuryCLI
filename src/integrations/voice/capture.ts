@@ -12,6 +12,7 @@ import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { killSignalForChild } from '../../platform/host-os/processes.js'
 import { executableSuffixes } from '../../platform/host-os/programs.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
+import { sleep } from '../../platform/async/sleep.js'
 import { isOneOf } from '../../platform/primitives/isOneOf.js'
 
 export const CAPTURE_BOUND_MS = 5 * 60_000
@@ -147,11 +148,14 @@ export interface CaptureHandle {
   streamErrors(): CaptureStreamErrors
 }
 
+type PcmSink = (pcm: Buffer) => void
+
 interface StartCaptureOptions {
   env?: NodeJS.ProcessEnv
   backend?: CaptureBackendResolution
   boundMs?: number
   onAutoStop?: () => void
+  onPcm?: PcmSink
   now?: () => number
 }
 
@@ -172,12 +176,12 @@ export function microphonePermissionHint(platform: string = process.platform): s
 }
 
 
-function startVendored(): RawCapture {
+async function startVendored(onPcm: PcmSink | undefined): Promise<RawCapture> {
   const load = loadNativePack('voice')
   if (load.state === 'unavailable') throw new CaptureError('vendored', load.note)
   let handle: number
   try {
-    handle = load.addon.startCapture()
+    handle = await load.addon.startCapture(onPcm)
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error)
     throw new CaptureError('vendored', `the microphone could not be opened (${reason}) — ${microphonePermissionHint()}`)
@@ -196,7 +200,7 @@ function startVendored(): RawCapture {
     stop: async () => {
       if (done) return Buffer.alloc(0)
       done = true
-      return Buffer.from(load.addon.stopCapture(handle))
+      return Buffer.from(await load.addon.stopCapture(handle))
     },
     cancel: () => {
       if (done) return
@@ -208,24 +212,48 @@ function startVendored(): RawCapture {
 }
 
 
-function startFixture(): RawCapture {
-  const path = fixtureWavPath()
+const FIXTURE_FRAME_MS = 32
+
+function readFixturePcm(path: string): Buffer {
+  let bytes: Buffer
+  try {
+    bytes = readFileSync(path)
+  } catch (error) {
+    throw new CaptureError('fixture', `the fixture WAV ${path} could not be read: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  const wav = readWav(bytes)
+  if (!wav.ok) throw new CaptureError('fixture', `the fixture WAV ${path} is not PCM WAV: ${wav.reason}`)
+  if (wav.header.sampleRate !== VOICE_SAMPLE_RATE || wav.header.channels !== 1 || wav.header.bitsPerSample !== 16) {
+    throw new CaptureError('fixture', `the fixture WAV ${path} is ${wav.header.sampleRate} Hz · ${wav.header.channels} ch · ${wav.header.bitsPerSample}-bit; the capture shape is 16000 Hz · 1 ch · 16-bit`)
+  }
+  return Buffer.from(wav.pcm.subarray(0, wav.pcm.byteLength - (wav.pcm.byteLength % 2)))
+}
+
+function startFixture(onPcm: PcmSink | undefined): RawCapture {
+  const pcm = readFixturePcm(fixtureWavPath())
+  if (onPcm === undefined) return { stop: async () => pcm, cancel: () => {} }
+  const spoken = new AbortController()
+  const began = performance.now()
+  let heard = 0
+  const hear = (bytes: number): void => {
+    const end = Math.min(pcm.byteLength, bytes)
+    if (end <= heard) return
+    onPcm(pcm.subarray(heard, end))
+    heard = end
+  }
+  void (async (): Promise<void> => {
+    while (!spoken.signal.aborted && heard < pcm.byteLength) {
+      await sleep(FIXTURE_FRAME_MS, spoken.signal, { unref: true })
+      if (!spoken.signal.aborted) hear(Math.floor(((performance.now() - began) / 1000) * VOICE_SAMPLE_RATE) * 2)
+    }
+  })()
   return {
     stop: async () => {
-      let bytes: Buffer
-      try {
-        bytes = readFileSync(path)
-      } catch (error) {
-        throw new CaptureError('fixture', `the fixture WAV ${path} could not be read: ${error instanceof Error ? error.message : String(error)}`)
-      }
-      const wav = readWav(bytes)
-      if (!wav.ok) throw new CaptureError('fixture', `the fixture WAV ${path} is not PCM WAV: ${wav.reason}`)
-      if (wav.header.sampleRate !== VOICE_SAMPLE_RATE || wav.header.channels !== 1 || wav.header.bitsPerSample !== 16) {
-        throw new CaptureError('fixture', `the fixture WAV ${path} is ${wav.header.sampleRate} Hz · ${wav.header.channels} ch · ${wav.header.bitsPerSample}-bit; the capture shape is 16000 Hz · 1 ch · 16-bit`)
-      }
-      return Buffer.from(wav.pcm)
+      spoken.abort()
+      hear(pcm.byteLength)
+      return pcm
     },
-    cancel: () => {},
+    cancel: () => spoken.abort(),
   }
 }
 
@@ -258,7 +286,7 @@ function recorderArgv(kind: 'sox' | 'arecord' | 'ffmpeg', exe: string, env: Node
   }
 }
 
-function startPathRecorder(kind: 'sox' | 'arecord' | 'ffmpeg', env: NodeJS.ProcessEnv): RawCapture {
+function startPathRecorder(kind: 'sox' | 'arecord' | 'ffmpeg', env: NodeJS.ProcessEnv, onPcm: PcmSink | undefined): RawCapture {
   const exe = findOnPath(kind, env)
   if (exe === null) throw new CaptureError(kind, `${kind} left PATH between the resolution and the capture`)
   const chunks: Buffer[] = []
@@ -269,8 +297,14 @@ function startPathRecorder(kind: 'sox' | 'arecord' | 'ffmpeg', env: NodeJS.Proce
   } catch (error) {
     throw new CaptureError(kind, `${kind} could not be started: ${error instanceof Error ? error.message : String(error)}`)
   }
+  let halfSample: Buffer | null = null
   child.stdout?.on('data', (chunk: Buffer) => {
     chunks.push(chunk)
+    if (onPcm === undefined) return
+    const bytes = halfSample === null ? chunk : Buffer.concat([halfSample, chunk])
+    const whole = bytes.byteLength - (bytes.byteLength % 2)
+    halfSample = whole === bytes.byteLength ? null : bytes.subarray(whole)
+    if (whole > 0) onPcm(bytes.subarray(0, whole))
   })
   child.stderr?.on('data', (chunk: Buffer) => {
     stderr = (stderr + chunk.toString()).slice(-2000)
@@ -329,7 +363,7 @@ export async function startCapture(opts: StartCaptureOptions = {}): Promise<Capt
   if (backend.state === 'none') throw new CaptureError('none', backend.note)
   const now = opts.now ?? Date.now
   const raw: RawCapture =
-    backend.kind === 'vendored' ? startVendored() : backend.kind === 'fixture' ? startFixture() : startPathRecorder(backend.kind, env)
+    backend.kind === 'vendored' ? await startVendored(opts.onPcm) : backend.kind === 'fixture' ? startFixture(opts.onPcm) : startPathRecorder(backend.kind, env, opts.onPcm)
   const startedAt = now()
   let settled = false
   let cancelled = false

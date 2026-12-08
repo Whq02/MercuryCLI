@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -124,7 +125,7 @@ console.log('\n[M] the model road — the lock, the three states, the pin, the d
   const target = join(SCRATCH, 'downloads')
   const small: import('../../src/integrations/voice/whisperModels.js').WhisperModelRow = { name: 'fixture', file: 'ggml-fixture.bin', url: 'https://127.0.0.1:9/ggml-fixture.bin', bytes: 4096, sha256: '', language: 'en', words: 'a fixture' }
   const good = Buffer.alloc(4096, 7)
-  small.sha256 = (await import('node:crypto')).createHash('sha256').update(good).digest('hex')
+  small.sha256 = createHash('sha256').update(good).digest('hex')
   let refusal = ''
   try {
     await models.downloadWhisperModel(small, target, { fetchImpl: fake(Buffer.alloc(4096, 8)) })
@@ -288,7 +289,7 @@ console.log('\n[F] the CPU floor — the helper-process probe, the decision per 
 console.log('\n[K] whisper.cpp is compiled at the floor the build plans, or the build knows it is not')
 {
   const plan = { GGML_NATIVE: 'OFF', GGML_OPENMP: 'OFF' }
-  const cmakeHint = 'cmakeOffPlan in scripts/vendor/nativeCargo.ts reads the transcriber\'s CMakeCache.txt against every variable of the plan that whisper-rs-sys hands to cmake; got: '
+  const cmakeHint = 'cmakeOffPlan in scripts/vendor/nativeCargo.ts reads the transcriber\'s CMakeCache.txt against every variable of the plan that native/whisper/build.rs hands to cmake; got: '
   let off = cmakeOffPlan('GGML_NATIVE:BOOL=OFF\nGGML_OPENMP:BOOL=OFF\n', plan)
   check('a cmake cache at the plan names nothing', off.length === 0, cmakeHint + off.join(' · '))
   off = cmakeOffPlan('GGML_NATIVE:BOOL=ON\nGGML_OPENMP:BOOL=OFF\n', plan)
@@ -310,21 +311,13 @@ console.log('\n[K] whisper.cpp is compiled at the floor the build plans, or the 
 console.log('\n[L] what stops the transcriber\'s build is said before cargo runs, with what to install')
 {
   const command = 'bun run scripts/vendor/build-native.ts --pack whisper'
-  const windows = { packs: ['whisper'], command, target: 'win32-x64', system: 'win32', host: 'win32', cross: false, triple: 'x86_64-pc-windows-msvc', cargo: true, cmake: true, libclang: true, targetInstalled: true }
+  const windows = { packs: ['whisper'], command, target: 'win32-x64', system: 'win32', host: 'win32', cross: false, triple: 'x86_64-pc-windows-msvc', cargo: true, cmake: true, targetInstalled: true }
   const hindranceHint = 'nativeHindrance in scripts/vendor/nativeCargo.ts; got: '
-  let stops = nativeHindrance({ ...windows, libclang: false })
-  check(
-    'a Windows target with cmake and no libclang is not built: the reason says its bundled bindings do not compile there, and the remedy names LLVM, the variable and the command',
-    stops !== null && stops.why.includes('no libclang') && stops.why.includes('do not compile for Windows') && stops.remedy.includes('winget install LLVM.LLVM') && stops.remedy.includes('LIBCLANG_PATH') && stops.remedy.endsWith(`re-run ${command}.`),
-    hindranceHint + JSON.stringify(stops),
-  )
-  stops = nativeHindrance({ ...windows, cmake: false, libclang: false })
-  check('with neither tool the cmake remedy speaks first', stops !== null && stops.why.startsWith('no cmake on PATH') && stops.remedy.includes('winget install Kitware.CMake') && !stops.remedy.includes('LLVM'), hindranceHint + JSON.stringify(stops))
-  check('with both it is built', nativeHindrance(windows) === null, hindranceHint + JSON.stringify(nativeHindrance(windows)))
-  stops = nativeHindrance({ ...windows, target: 'linux-x64', system: 'linux', host: 'linux', triple: 'x86_64-unknown-linux-gnu', libclang: false })
-  check('off Windows no libclang stops nothing: the bindings whisper-rs ships are used', stops === null, hindranceHint + JSON.stringify(stops))
-  stops = nativeHindrance({ ...windows, packs: ['desktop'], cmake: false, libclang: false })
-  check('a file that holds no transcriber needs neither tool', stops === null, hindranceHint + JSON.stringify(stops))
+  let stops = nativeHindrance({ ...windows, cmake: false })
+  check('a Windows target with no cmake is not built, and the remedy names the install and the command', stops !== null && stops.why.startsWith('no cmake on PATH') && stops.remedy.includes('winget install Kitware.CMake') && stops.remedy.endsWith(`re-run ${command}.`), hindranceHint + JSON.stringify(stops))
+  check('with cmake it is built: the engine binds through its own C shim, so no other tool is asked for on any target', nativeHindrance(windows) === null && nativeHindrance({ ...windows, target: 'linux-x64', system: 'linux', host: 'linux', triple: 'x86_64-unknown-linux-gnu' }) === null, hindranceHint + JSON.stringify(nativeHindrance(windows)))
+  stops = nativeHindrance({ ...windows, packs: ['desktop'], cmake: false })
+  check('a file that holds no transcriber does not need cmake', stops === null, hindranceHint + JSON.stringify(stops))
   stops = nativeHindrance({ ...windows, cargo: false })
   check('with no cargo nothing is built, and the remedy names the toolchain and cmake', stops !== null && stops.why === 'no cargo on PATH' && stops.remedy.includes('https://rustup.rs') && stops.remedy.includes('cmake'), hindranceHint + JSON.stringify(stops))
 }
@@ -367,10 +360,14 @@ const onDisk = pack.checkNativePackDir(PACK_DIR, { digest: true })
 check('every file\'s bytes match the manifest digest', onDisk.state === 'ok', onDisk.state === 'ok' ? '' : onDisk.note)
 check('the manifest records the Rust sources the addon was built from', manifest !== null && manifest.sourceTreeDigest === pack.nativeSourceTreeDigest(join(ROOT, pack.NATIVE_WORKSPACE_PATH)))
 const licenses = existsSync(join(PACK_DIR, 'licenses')) ? readdirSync(join(PACK_DIR, 'licenses')) : []
-check('the licence records ride beside the addon: whisper-rs, whisper-rs-sys, napi and whisper.cpp itself', licenses.some(l => l.startsWith('whisper-rs-0')) && licenses.some(l => l.startsWith('whisper-rs-sys-')) && licenses.some(l => l.startsWith('napi-')) && manifest !== null && existsSync(join(PACK_DIR, 'licenses', `whisper.cpp-${engineVersion}`, 'LICENSE')), licenses.join(','))
-const notices = existsSync(join(PACK_DIR, 'NOTICES.json')) ? (JSON.parse(readFileSync(join(PACK_DIR, 'NOTICES.json'), 'utf8')) as { crates?: Array<{ name: string; license: string }>; engines?: Array<{ name: string; version: string; license: string }> }) : null
+const ENGINE_SOURCE = join(ROOT, pack.NATIVE_WORKSPACE_PATH, 'whisper', 'engine')
+const sha256Of = (file: string): string => createHash('sha256').update(readFileSync(file)).digest('hex')
+const shippedPatch = join(PACK_DIR, 'licenses', `whisper.cpp-${engineVersion}`, 'mercury-engine.patch')
+check('the licence records ride beside the addon: napi, whisper.cpp itself with the patch the build applied to it, and the Silero voice-activity model', licenses.some(l => l.startsWith('napi-')) && manifest !== null && existsSync(join(PACK_DIR, 'licenses', `whisper.cpp-${engineVersion}`, 'LICENSE')) && existsSync(shippedPatch) && sha256Of(shippedPatch) === sha256Of(join(ENGINE_SOURCE, 'mercury-engine.patch')) && existsSync(join(PACK_DIR, 'licenses', 'Silero VAD-6.2.0', 'LICENSE')), licenses.join(','))
+const notices = existsSync(join(PACK_DIR, 'NOTICES.json')) ? (JSON.parse(readFileSync(join(PACK_DIR, 'NOTICES.json'), 'utf8')) as { crates?: Array<{ name: string; license: string }>; engines?: Array<{ name: string; version: string; license: string; modifications?: string[]; sha256?: string }> }) : null
 const engineNotice = notices?.engines?.find(engine => engine.name === 'whisper.cpp')
-check('NOTICES.json inventories every crate with its licence and the engine', notices !== null && (notices.crates ?? []).length === (manifest?.crates.length ?? -1) && (notices.crates ?? []).some(c => c.name === 'whisper-rs' && /Unlicense/.test(c.license)) && engineNotice?.version === engineVersion && engineNotice.license === 'MIT', JSON.stringify(notices?.engines))
+const sileroNotice = notices?.engines?.find(engine => engine.name === 'Silero VAD')
+check('NOTICES.json inventories every crate with its licence, the engine as modified by its patch, and the embedded Silero model by its digest', notices !== null && (notices.crates ?? []).length === (manifest?.crates.length ?? -1) && (notices.crates ?? []).some(c => c.name === 'napi' && /MIT/.test(c.license)) && engineNotice?.version === engineVersion && engineNotice.license === 'MIT' && (engineNotice.modifications ?? []).join() === 'mercury-engine.patch' && sileroNotice?.version === '6.2.0' && sileroNotice.license === 'MIT' && sileroNotice.sha256 === sha256Of(join(ENGINE_SOURCE, 'silero', 'ggml-silero-v6.2.0.bin')), JSON.stringify(notices?.engines))
 check('a pack of another platform reads as a mismatch, never ok', pack.checkNativePackDir(PACK_DIR, { platform: 'fixture-os-fixture-arch' }).state === 'mismatch')
 
 console.log('\n[3] the addon loads and answers')

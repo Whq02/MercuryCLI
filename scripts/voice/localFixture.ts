@@ -9,14 +9,21 @@ export function localFixture(dir: string, text = 'world', delayMs = 0): { env: R
   const model = join(dir, 'ggml-fixture.en.bin')
   writeFileSync(model, 'fixture model')
   const addon = `const fs = require('node:fs')
+const heard = new Map()
+let streams = 0
+const decode = async bytes => {
+  fs.appendFileSync(${JSON.stringify(ledger)}, 'decode ' + bytes + '\\n')
+  await new Promise(done => setTimeout(done, ${delayMs}))
+  return { text: ${JSON.stringify(text)}, ms: ${delayMs}, language: 'en', segments: 1, timedSegments: [{ text: ${JSON.stringify(text)}, startMs: 0, endMs: bytes / 32 }] }
+}
 module.exports = {
   packVersion: () => '0.0.0', engineVersion: () => 'fixture', systemInfo: () => 'fixture',
-  cpuFloor: () => ({ met: true, missing: [] }), loadModel: () => 1, modelInfo: () => ({ multilingual: false, kind: 'fixture' }), unloadModel: () => {},
-  transcribe: async (_handle, pcm) => {
-    fs.appendFileSync(${JSON.stringify(ledger)}, 'decode ' + pcm.length + '\\n')
-    await new Promise(done => setTimeout(done, ${delayMs}))
-    return { text: ${JSON.stringify(text)}, ms: ${delayMs}, language: 'en', segments: 1, timedSegments: [{ text: ${JSON.stringify(text)}, startMs: 0, endMs: pcm.length / 32 }] }
-  }
+  cpuFloor: () => ({ met: true, missing: [] }), loadModel: async () => 1, modelInfo: () => ({ multilingual: false, kind: 'fixture', engine: 'whisper', backend: 'cpu' }), unloadModel: () => {},
+  transcribe: (_handle, pcm) => decode(pcm.length),
+  openStream: async () => { heard.set(++streams, 0); return streams },
+  feedStream: (stream, pcm) => { heard.set(stream, heard.get(stream) + pcm.length) },
+  finishStream: async stream => { const bytes = heard.get(stream); heard.delete(stream); return { ...(await decode(bytes)), phrases: 0 } },
+  cancelStream: stream => { heard.delete(stream) },
 }
 `
   const pack = join(dir, 'pack')

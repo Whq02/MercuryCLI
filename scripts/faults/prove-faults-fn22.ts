@@ -179,7 +179,7 @@ console.log('\n3. voice/voiceSession.ts — cancelVoiceCapture keeps active hand
         local: { state: 'ok', label: 'stub', model: 'tiny', language: 'en', pack: { version: '1', platform: 'test', engine: 'whisper 1', gpu: 'none', where: 'override', floor: 'met' } },
       }),
       localDecodesInFlight: () => 0,
-      warmLocalTranscriber: () => {},
+      openLocalStream: () => ({ feed: () => {}, finish: async () => ({ text: '', kind: 'local', family: null, model: 'tiny', ms: 0 }), cancel: () => {} }),
     }))
     const session = await import(path.join(SRC, 'integrations/voice/voiceSession.ts'))
     session.setVoiceInputEnabled(true)

@@ -30,26 +30,25 @@ try {
     const path = `vendor/native/${platform}`
     const file = `mercury_native_whisper.${platform}.node`
     const addon = join(payload, path, file)
-    const whisper = { version: '0.1.0', engine: { name: 'whisper.cpp', version: '1.8.3' } }
-    const record = { name: 'mercury-native', stamp: VERSION, platform, files: [{ file, sha256: digest('fixture'), packs: ['whisper'] }], packs: { whisper }, crates: [{ name: 'mercury_whisper', version: '0.1.0', license: 'Mercury' }, { name: 'whisper-rs', version: '0.16.0', license: 'Unlicense' }] }
+    const whisper = { version: '0.1.0', engine: { name: 'whisper.cpp', version: '1.9.6' } }
+    const record = { name: 'mercury-native', stamp: VERSION, platform, files: [{ file, sha256: digest('fixture'), packs: ['whisper'] }], packs: { whisper }, crates: [{ name: 'mercury_whisper', version: '0.1.0', license: 'Mercury' }] }
     write(addon, 'fixture')
     write(join(payload, path, '.vendor-manifest.json'), JSON.stringify(record))
     write(join(payload, path, 'NOTICES.json'), JSON.stringify(record))
-    write(join(payload, path, 'licenses/whisper.cpp-1.8.3/LICENSE'), 'fixture licence')
-    write(join(payload, path, 'licenses/whisper-rs-0.16.0.txt'), 'fixture licence')
+    write(join(payload, path, 'licenses/whisper.cpp-1.9.6/LICENSE'), 'fixture licence')
     write(join(payload, 'manifest.json'), JSON.stringify({ version: VERSION, degraded: [], onDeviceTranscriber: { vendored: true, path, platform, version: whisper.version, engine: whisper.engine, addon: file, addonSha256: digest('fixture') } }))
     assert.equal(checkBundledVendorPacks(payload, target).ok, true, JSON.stringify(checkBundledVendorPacks(payload, target)))
     write(addon, 'corrupt')
     assert.equal(checkBundledVendorPacks(payload, target).ok, false, `${target}: changed addon bytes fail`)
     write(addon, 'fixture')
-    rmSync(join(payload, path, 'licenses/whisper.cpp-1.8.3/LICENSE'))
+    rmSync(join(payload, path, 'licenses/whisper.cpp-1.9.6/LICENSE'))
     assert.equal(checkBundledVendorPacks(payload, target).ok, false, `${target}: missing engine licence fails`)
     const plan = spawnSync(process.execPath, [join(root, 'scripts/vendor/build-native.ts'), '--pack', 'whisper', '--plan', '--verbose', '--target', target], { cwd: root, env: process.env, encoding: 'utf8' })
     assert.equal(plan.status, 0, plan.stderr)
     const decision = JSON.parse(plan.stdout)
     assert.equal(decision.platform, platform)
     assert.equal(decision.triple, nativeCargoTriple(platform))
-    assert.ok(decision.cargoArgs?.includes('--locked'), 'pack builds hold the bindgen lockfile')
+    assert.ok(decision.cargoArgs?.includes('--locked'), 'pack builds hold the lockfile')
     assert.ok(decision.cargoArgs?.includes('-vv'), 'the bench can retain full build-script output')
     assert.equal(decision.env.GGML_NATIVE, 'OFF')
     assert.equal(decision.env.GGML_OPENMP, 'OFF')
@@ -59,7 +58,6 @@ try {
       assert.equal(decision.env.CMAKE_CXX_COMPILER, 'clang-cl')
       assert.equal(decision.env.CMAKE_CXX_COMPILER_TARGET, 'aarch64-pc-windows-msvc')
       assert.ok(String(decision.env.CXXFLAGS ?? '').split(/\s+/).includes('/EHsc'), 'clang-cl compiles whisper.cpp with exceptions on (/EHsc): gguf.cpp uses try')
-      assert.equal(decision.env.WHISPER_DONT_GENERATE_BINDINGS, undefined, 'the bundled bindings were generated on Linux and their struct layouts fail on Windows: bindgen runs when libclang is present')
     }
     console.log(`${target}: absent, present, corrupt, missing licence and toolchain decision verified`)
   }

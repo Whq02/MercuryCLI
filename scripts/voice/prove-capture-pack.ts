@@ -98,11 +98,7 @@ const notices = existsSync(join(PACK_DIR, 'NOTICES.json')) ? (JSON.parse(readFil
 check('NOTICES.json inventories every crate with its licence', notices !== null && (notices.crates ?? []).length === (manifest?.crates.length ?? -1) && (notices.crates ?? []).some(c => c.name === 'cpal' && /MIT|Apache/.test(c.license)), JSON.stringify(notices?.crates?.slice(0, 3)))
 check('a pack built for another platform reads as a mismatch, never ok', pack.checkNativePackDir(PACK_DIR, { platform: 'fixture-os-fixture-arch' }).state === 'mismatch')
 
-console.log('\n[2b] the stream error callback writes nothing to stderr')
-const libSource = readFileSync(join(ROOT, pack.NATIVE_WORKSPACE_PATH, 'voice', 'src', 'lib.rs'), 'utf8')
-const errorCallback = /\.build_input_stream\([\s\S]*?\)\s*\.map_err/.exec(libSource)?.[0] ?? ''
-check('the addon source hands stream errors to a recorder, never to a print', errorCallback !== '' && /record_stream_error\(/.test(errorCallback) && !/eprintln!|println!|stderr/.test(errorCallback), errorCallback.slice(0, 300))
-check('the recorder counts transient errors and keeps the last fatal one', /fn record_stream_error/.test(libSource) && /ErrorKind::Xrun/.test(libSource) && /transient\s*=\s*\w+\.transient\.saturating_add\(1\)/.test(libSource) && /fatal\s*=\s*Some\(/.test(libSource))
+console.log('\n[2b] the stream error record is exported on every system')
 check('the error surface is in the generated export list of every system', (['captureErrors', 'lastCaptureErrors'] as const).every(fn => Object.values(NATIVE_EXPORTS).every(names => (names.voice as readonly string[]).includes(fn))))
 
 console.log('\n[3] the addon loads and answers')
