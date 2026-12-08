@@ -5,6 +5,7 @@ import { composeSystemPrompt } from '../../../src/engine/system-prompt/composer.
 import { appendSystemContext } from '../../../src/engine/messages/apiSystemAndToolSchema.ts'
 import { asSystemPrompt } from '../../../src/engine/system-prompt/systemPromptType.ts'
 import { getEmptyToolPermissionContext } from '../../../src/tools/kit/tool.ts'
+import { createAssistantMessage } from '../../../src/engine/message-shapes/factories.ts'
 import type { AssistantMessage, Message } from '../../../src/engine/message-shapes/message.ts'
 import type { AiPlanProof } from './proof.ts'
 
@@ -45,12 +46,12 @@ const MEMORY_AFTER = '# Memory\nThe library holds 4 records.'
 
 let base = ''
 const io: GeminiAiPlanIo = { resolveAuth: async () => ({ bearer: 'ya29.prefix-fixture', baseUrl: base }) }
-type Ask = { model?: string; tools?: boolean; system?: string[] }
+type Ask = { model?: string; tools?: boolean; toolList?: unknown[]; system?: string[] }
 async function drive(messages: Message[], ask: Ask = {}): Promise<{ minted: AssistantMessage[]; body: any }> {
   const before = sent.length
   const minted: AssistantMessage[] = []
   const params = {
-    messages, systemPrompt: asSystemPrompt(ask.system ?? systemOf(MEMORY_BEFORE)), thinkingConfig: { type: 'adaptive' }, tools: ask.tools ? [tool] : [], signal: new AbortController().signal,
+    messages, systemPrompt: asSystemPrompt(ask.system ?? systemOf(MEMORY_BEFORE)), thinkingConfig: { type: 'adaptive' }, tools: ask.toolList ?? (ask.tools ? [tool] : []), signal: new AbortController().signal,
     options: { model: ask.model ?? 'gemini-4-neon', effortValue: 'high', querySource: 'main_thread', isNonInteractiveSession: true, getToolPermissionContext: async () => getEmptyToolPermissionContext(), agents: [], hasAppendSystemPrompt: false, mcpTools: [] },
   }
   for await (const item of geminiAiPlanCallModel(params as never, io)) if (item.type === 'assistant') minted.push(item)
@@ -134,6 +135,40 @@ export async function rows(proof: AiPlanProof): Promise<void> {
       ['flash-lite', 'gemini-3.5-flash-lite', `${official}/interactions:createPerUserQuota`],
     ] as const).map(([name, model, url]) => [name, gate?.({ model, url }) !== undefined]))
     check('the gate opens only for an exact Gemini 4 id on Google\'s own interactions address', j(verdicts) === j({ 'public interactions': true, 'plan quota interactions': true, generateContent: false, 'openai compat': false, 'code assist plan': false, 'custom base': false, 'tiered id': false, 'sonar id': false, 'flash-lite': false }), j(verdicts))
+
+    console.log('── (p4) one schema or one argument object in any key order goes out as the same bytes ──')
+    proof.hint('to fix, sort the keys of the tool schemas a disciplined road builds (buildApiShapedTools in src/models/roads/openaicompat/chat-call-model/prepare.ts) and of unsigned replayed arguments (geminiInteractionsReplayArguments in src/models/roads/gemini/geminiPrefix.ts), never an array and never a signed step')
+    const schemaTool = (name: string, schema: Record<string, unknown>) => ({ name, prompt: async () => 'Look a record up.', inputSchema: z.object({ key: z.string() }), inputJSONSchema: schema })
+    const authorOrder = { type: 'object', properties: { key: { type: 'string', description: 'Record key.' }, depth: { type: 'integer', enum: [3, 1, 2] } }, required: ['key', 'depth'] }
+    const otherOrder = { required: ['key', 'depth'], properties: { depth: { enum: [3, 1, 2], type: 'integer' }, key: { description: 'Record key.', type: 'string' } }, type: 'object' }
+    const declaredBy = async (model: string, name: string, schema: Record<string, unknown>): Promise<string> => j((await drive([user('Look it up.')], { model, toolList: [schemaTool(name, schema)] })).body?.tools?.[0]?.parameters)
+    const neonAuthor = await declaredBy('gemini-4-neon', 'LookupAuthor', authorOrder)
+    const neonOther = await declaredBy('gemini-4-neon', 'LookupOther', otherOrder)
+    check('Gemini 4 declares one schema written in two key orders as the same bytes, every key sorted', neonAuthor === neonOther && neonAuthor === j({ properties: { depth: { enum: ['3', '1', '2'], type: 'integer' }, key: { description: 'Record key.', type: 'string' } }, required: ['key', 'depth'], type: 'object' }), `${neonAuthor} · ${neonOther}`)
+    const liteAuthor = await declaredBy('gemini-3.5-flash-lite', 'LiteAuthor', authorOrder)
+    const liteOther = await declaredBy('gemini-3.5-flash-lite', 'LiteOther', otherOrder)
+    check('Flash-Lite keeps each schema in the order it was written', liteAuthor !== liteOther && liteAuthor.startsWith('{"type":"object","properties":{"key"'), `${liteAuthor} · ${liteOther}`)
+    const replayedArguments = async (model: string, input: Record<string, unknown>): Promise<string> => {
+      const call = createAssistantMessage({ content: [{ type: 'tool_use', id: 'toolu_prefix', name: 'FixtureEcho', input }] as never })
+      const body = (await drive([user('Echo it.'), call, user([{ type: 'tool_result', tool_use_id: 'toolu_prefix', content: 'echoed' }])], { model, tools: true })).body
+      return j(body?.input?.find((step: { type?: string }) => step.type === 'function_call')?.arguments)
+    }
+    const argsOne = await replayedArguments('gemini-4-neon', { text: 'hi', count: 2 })
+    const argsTwo = await replayedArguments('gemini-4-neon', { count: 2, text: 'hi' })
+    check('an unsigned call from another engine replays its arguments with sorted keys, so either order is the same bytes', argsOne === argsTwo && argsOne === j({ count: 2, text: 'hi' }), `${argsOne} · ${argsTwo}`)
+    const liteArgs = await replayedArguments('gemini-3.5-flash-lite', { text: 'hi', count: 2 })
+    check('Flash-Lite replays the unsigned arguments in the order they were written', liteArgs === j({ text: 'hi', count: 2 }), liteArgs)
+    script.push(() => stream([
+      { event_type: 'step.start', index: 0, step: { type: 'function_call', id: 'call-signed', name: 'FixtureEcho', arguments: {}, signature: 'sig-signed-call' } },
+      { event_type: 'step.delta', index: 0, delta: { type: 'arguments_delta', arguments: '{"text":"hi","count":2}' } },
+      { event_type: 'step.stop', index: 0 },
+      completed({ total_input_tokens: 40, total_cached_tokens: 0, total_output_tokens: 4, total_thought_tokens: 0 }, 'requires_action'),
+    ]))
+    const signedAsk = user('Echo with a signature.')
+    const signed = await drive([signedAsk], { tools: true })
+    const signedNext = await drive([signedAsk, ...signed.minted, user([{ type: 'tool_result', tool_use_id: 'call-signed', content: 'echoed' }])], { tools: true })
+    const signedStep = signedNext.body?.input?.find((step: { type?: string }) => step.type === 'function_call')
+    check('a call Gemini signed replays exactly as Gemini sent it, its argument order and signature untouched', j(signedStep) === j({ type: 'function_call', id: 'call-signed', name: 'FixtureEcho', arguments: { text: 'hi', count: 2 }, signature: 'sig-signed-call' }), j(signedStep))
   } finally {
     server.stop(true)
     delete process.env.MERCURY_GEMINI_API_BASE

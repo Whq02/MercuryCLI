@@ -1,5 +1,6 @@
 import { processOwnerForLane } from '../../../../engine/run-owner/resolveOwner.js'
 import { createHash } from 'crypto'
+import { sortKeysDeep } from '../../../../platform/primitives/hash.js'
 import { compatToolSchemaRefusal } from '../compatToolSchemas.js'
 import { getCwd } from '../../../../platform/files/cwd.js'
 import { mintCacheDomainKey } from '../../../../platform/cache-clock/cacheDomain.js'
@@ -55,7 +56,7 @@ import { fitImagesToRequestCap, type RequestImageFit } from '../../../../platfor
 import { stripThinkingFromIndex } from '../../../../engine/messages/apiFilters.js'
 import { withToolReferenceTurnBoundary } from '../../../../engine/messages/apiView.js'
 import { fitToolResultImages } from '../../../../engine/message-shapes/imageRequestFit.js'
-import { imagesSupportedForCompatModel, laneExtrasWithOperatorEffort, type CompatCallModelParams, type CompatCredential, type CompatLaneProfile } from './lane.js'
+import { imagesSupportedForCompatModel, laneExtrasWithOperatorEffort, type CompatCallModelParams, type CompatCredential, type CompatLaneProfile, type CompatPrefixDiscipline } from './lane.js'
 import { apiErrorMessage } from './faults.js'
 import { settleToolChoice } from '../../toolRules.js'
 
@@ -79,6 +80,7 @@ async function buildApiShapedTools(
   model: string,
   conversationKey?: string,
   pool: Tools = tools,
+  schemaKeys?: CompatPrefixDiscipline['toolSchemaKeys'],
 ): Promise<ApiShapedTool[]> {
   const schemas = await Promise.all(
     tools.map(tool =>
@@ -99,7 +101,7 @@ async function buildApiShapedTools(
       const tool: ApiShapedTool = {
         name: record.name,
         ...(record.description ? { description: record.description } : {}),
-        input_schema: record.input_schema,
+        input_schema: schemaKeys === 'sorted' ? sortKeysDeep(record.input_schema) : record.input_schema,
       }
       out.push(tool)
     }
@@ -113,11 +115,12 @@ async function buildToolDeclarationRows(
   options: Options,
   model: string,
   build: ToolDeclarationRowBuilder,
+  schemaKeys?: CompatPrefixDiscipline['toolSchemaKeys'],
 ): Promise<{ rows: ReadonlyMap<string, ZaiWireMessage>; admitted: readonly ApiShapedTool[] }> {
   const rows = new Map<string, ZaiWireMessage>()
   const admitted: ApiShapedTool[] = []
   for (const declaration of plan.admissionDeclarations) {
-    const shaped = await buildApiShapedTools(declaration.tools, options, model, plan.conversationKey, pool)
+    const shaped = await buildApiShapedTools(declaration.tools, options, model, plan.conversationKey, pool, schemaKeys)
     if (shaped.length > 0) rows.set(declaration.toolUseId, build(mapToolsToZai(shaped)))
     admitted.push(...shaped)
   }
@@ -175,6 +178,8 @@ export async function prepareCompatTurn(
       `${API_ERROR_MESSAGE_PREFIX}: ${profile.credentialHint} Model '${modelId}' cannot run.`,
     ) }
   }
+  const wireModel = profile.wireModelId(modelId)
+  const discipline = profile.prefixDiscipline?.({ model: wireModel, url: credential.requestUrl ?? profile.requestUrl() })
 
   const plan = await planToolPayload({
     model: modelId,
@@ -186,8 +191,8 @@ export async function prepareCompatTurn(
     hasPendingMcpServers: options.hasPendingMcpServers,
     source: 'query',
   })
-  const apiTools = await buildApiShapedTools(plan.roster, options, modelId, plan.conversationKey, plan.roster)
-  const declared = await buildToolDeclarationRows(plan, tools, options, modelId, profile.toolDeclarationRow ?? toolDeclarationRowAsText)
+  const apiTools = await buildApiShapedTools(plan.roster, options, modelId, plan.conversationKey, plan.roster, discipline?.toolSchemaKeys)
+  const declared = await buildToolDeclarationRows(plan, tools, options, modelId, profile.toolDeclarationRow ?? toolDeclarationRowAsText, discipline?.toolSchemaKeys)
   const schemaRefusal = [...apiTools, ...declared.admitted].map(tool => compatToolSchemaRefusal(profile.dialect, tool)).find(refusal => refusal !== undefined)
   if (schemaRefusal !== undefined) {
     return { refusal: apiErrorMessage(`${API_ERROR_MESSAGE_PREFIX}: ${schemaRefusal}`, 'invalid_request') }
@@ -195,8 +200,6 @@ export async function prepareCompatTurn(
   const toolDeclarations = declared.rows
   const callableTools = [...apiTools, ...declared.admitted].filter(tool => !plan.isDeferredUnadmitted(tool.name))
   const contract = resolveBehaviourContract([...systemPrompt])
-  const wireModel = profile.wireModelId(modelId)
-  const discipline = profile.prefixDiscipline?.({ model: wireModel, url: credential.requestUrl ?? profile.requestUrl() })
   const system = discipline?.volatileSystem === 'latest-turn' ? renderGenericInstructionsByLifetime(contract) : { stable: renderGenericInstructions(contract), volatile: '' }
   const systemText = system.stable
   const volatileSystemText = system.volatile

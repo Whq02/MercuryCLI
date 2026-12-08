@@ -73,6 +73,7 @@ export function credentialNotes(credential: CompatCredential, messages: readonly
 
 export interface CompatPrefixDiscipline {
   volatileSystem: 'latest-turn'
+  toolSchemaKeys: 'sorted'
 }
 
 export interface CompatLaneProfile {
