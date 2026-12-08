@@ -212,6 +212,13 @@ function getHighlighter(): HLJSApi {
   common.registerLanguage('cmake', require('highlight.js/lib/languages/cmake'))
   common.registerLanguage('asciidoc', require('highlight.js/lib/languages/asciidoc'))
   common.registerLanguage('powershell', require('highlight.js/lib/languages/powershell'))
+  common.registerLanguage('elixir', require('highlight.js/lib/languages/elixir'))
+  common.registerLanguage('haskell', require('highlight.js/lib/languages/haskell'))
+  common.registerLanguage('ocaml', require('highlight.js/lib/languages/ocaml'))
+  common.registerLanguage('scala', require('highlight.js/lib/languages/scala'))
+  common.registerLanguage('nix', require('highlight.js/lib/languages/nix'))
+  common.registerLanguage('dart', require('highlight.js/lib/languages/dart'))
+  common.registerLanguage('clojure', require('highlight.js/lib/languages/clojure'))
   highlighter = common
   return common
 }

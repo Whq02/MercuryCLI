@@ -163,6 +163,12 @@ section('S. through the real tool: the file\'s language decides — prose keeps 
     check(`the diff classifier knows ${filename} as prose`, fileLanguageKind(filename) === 'prose')
   }
   check('S6 the classifier is the diff highlighter\'s own: code for the languages the incident named, prose for markdown and plain text, unknown for a bare name', ['a.ts', 'a.js', 'a.py', 'a.rs', 'a.go', 'a.c', 'a.sh', 'a.json', 'a.yaml', 'a.toml', 'a.css', 'a.html', 'Dockerfile'].every(name => fileLanguageKind(name) === 'code') && fileLanguageKind('a.md') === 'prose' && fileLanguageKind('a.txt') === 'prose' && fileLanguageKind('NOTES') === 'unknown' && fileLanguageKind('run', '#!/usr/bin/env bash') === 'code')
+  const { SERVER_CATALOGUE } = await import('../../src/integrations/lsp/serverCatalogue.ts')
+  const extensions = new Set(SERVER_CATALOGUE.flatMap(server => Object.keys(server.extensionToLanguage)))
+  const unrecognised = [...extensions].filter(ext => fileLanguageKind(`file${ext}`) === 'unknown')
+  const { default: full } = await import('highlight.js')
+  const lost = unrecognised.filter(ext => full.getLanguage(ext.slice(1)))
+  check('diff highlighting covers the catalogue extensions known to highlight.js', lost.length === 0, lost.join(', '))
 }
 
 console.log(`\n${failures === 0 ? 'EDIT QUOTE STYLE GREEN' : `${failures} EDIT QUOTE STYLE FAILURE(S)`}`)
