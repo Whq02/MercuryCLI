@@ -297,7 +297,7 @@ const ASKS: Record<string, string>[] = [
   { MERCURY_SPLASH_CHAT: '1' },
   { MERCURY_REDUCED_MOTION: '1' },
 ]
-const THEMES = [null, 'true-black', 'dark', 'light']
+const THEMES = [null, 'true-black', 'dark', 'mono']
 const MODELS = [null, 'proof-model', 'opus', 'a-model-name-long-enough-to-be-cut[1m]']
 const PROFILES = [null, 1, 2, 3, 7]
 const SESSIONS = ['none', 'here', 'elsewhere'] as const
