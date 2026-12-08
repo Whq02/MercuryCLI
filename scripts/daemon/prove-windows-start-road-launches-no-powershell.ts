@@ -10,7 +10,7 @@ import { PassThrough } from 'node:stream'
 import { mock } from 'bun:test'
 import type { ConcourseWorkerRecordV1 } from '../../src/daemon/concourse-workers/concourseWorkers.ts'
 
-const SCENES = ['warm', 'unlined', 'own', 'own-noisy', 'cold'] as const
+const SCENES = ['warm', 'small', 'pressure', 'unlined', 'own', 'own-noisy', 'cold'] as const
 type Scene = (typeof SCENES)[number]
 const scene = process.argv.find(arg => arg.startsWith('--scene='))?.slice(8)
 if (scene === undefined) {
@@ -25,6 +25,10 @@ if (scene === undefined) {
 const isScene = (name: string): name is Scene => SCENES.some(known => known === name)
 if (!isScene(scene)) throw new Error(`no such scene: ${scene}`)
 
+const constrained = scene === 'small' || scene === 'pressure'
+const os = await import('node:os')
+mock.module('node:os', () => ({ ...os, totalmem: () => (scene === 'small' ? 8 : 32) * 2 ** 30 }))
+Object.defineProperty(process, 'availableMemory', { configurable: true, value: () => (scene === 'pressure' ? 0.5 : 4) * 2 ** 30 })
 const HOST = process.platform
 const SCRATCH = mkdtempSync(join(tmpdir(), 'windows-start-road-'))
 const WORK = join(SCRATCH, 'work')
@@ -245,7 +249,7 @@ try {
   const enterAt = Date.now()
   const admitted = await admit({ by: 'operator', workspaceDir: WORK })
   check('the Enter is answered by the standing warm runner', admitted.ok === true && admitted.runnerId === stood.short, JSON.stringify(admitted).slice(0, 300))
-  if (scene === 'warm') {
+  if (scene === 'warm' || constrained) {
     await sleep(120)
     check('no next warm runner is started before the session’s first line is delivered', runners.length === 1, `${runners.length - 1} runner(s) started ${runners.length > 1 ? 'at the admission' : ''}`)
     const delivered = admitted.ok ? await roster.reply(admitted.runnerId, { type: 'prompt', content: 'hi' }) : false
@@ -253,6 +257,11 @@ try {
     const road = launches.slice(before).filter(launch => launch.at <= lineAt)
     check('the first line is delivered to the session’s runner', delivered === true && runners[0]!.lines === 1, JSON.stringify({ delivered, runners }))
     check('no PowerShell is launched by the daemon between the Enter and the first delivered line', road.length === 0, `${road.length} launch(es) in ${lineAt - enterAt} ms: ${told(road)}`)
+    if (constrained) {
+      await sleep(3200)
+      check('first-line and patience triggers leave the claimed runner alone without a second speculative process', runners.length === 1, `${runners.length} runners`)
+      throw new SceneEnd()
+    }
     check('the next warm runner is started once the line is delivered', await until(() => runners.length === 2, 2_000), `${runners.length - 1} runner(s) started within 2 s of the line`)
   } else {
     await sleep(1_500)

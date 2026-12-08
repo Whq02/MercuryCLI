@@ -1,3 +1,4 @@
+import { freemem, totalmem } from 'node:os'
 import { partiallySanitizeUnicode } from '../../platform/text/unicodeSanitization.js'
 import type { resolveEffectiveSettingsSnapshot } from '../../platform/substrate/startupMenu.js'
 import { inspectWorkspaceKind, workspaceGitCheckNote } from './concourseWorktrees.js'
@@ -16,6 +17,7 @@ export function rewarmAfterFirstLine(deps: ConcourseAdmitDeps, runnerId: string 
   const rewarm = (): void => {
     stopTimeout(patience)
     unheard?.()
+    if (totalmem() <= 8 * 2 ** 30 || (process.availableMemory?.() ?? freemem()) < 2 ** 30) return
     ensureWarm(workspaceId, kit, bypassConsent)
   }
   const patience = startTimeout(rewarm, FIRST_LINE_PATIENCE_MS)
