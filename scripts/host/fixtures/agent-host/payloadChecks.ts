@@ -3,11 +3,11 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import nodeLock from '../../vendor/node.lock.json' with { type: 'json' }
+import nodeLock from '../../../../vendor/node.lock.json' with { type: 'json' }
 
 const root = mkdtempSync(join(tmpdir(), 'agent-host-payload-'))
 process.env.MERCURY_CONFIG_DIR = join(root, 'config')
-const { runnerNodeArchive, stageRunnerPayload } = await import('../../src/models/agent-host/local/payload.ts')
+const { runnerNodeArchive, stageRunnerPayload } = await import('../../../../src/models/agent-host/local/payload.ts')
 
 let failures = 0
 let checks = 0
@@ -33,7 +33,7 @@ try {
   const refusedStatus = await said(runnerNodeArchive('linux-arm64', signal, serving(new Uint8Array(), 503)))
   check('a failed download is named with its status', /HTTP 503/.test(refusedStatus) && (!existsSync(held) || readdirSync(held).length === 0), refusedStatus)
 
-  const vendored = join(fileURLToPath(new URL('../..', import.meta.url)), 'vendor', 'node', 'archive', pin.archive)
+  const vendored = join(fileURLToPath(new URL('../../../..', import.meta.url)), 'vendor', 'node', 'archive', pin.archive)
   if (existsSync(vendored)) {
     const bytes = readFileSync(vendored)
     const before = asked.length

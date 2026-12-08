@@ -11,36 +11,36 @@ const home = mkdtempSync(join(tmpdir(), 'agent-host-relay-'))
 process.env.MERCURY_CONFIG_DIR = home
 process.env.MERCURY_CREDENTIAL_STORE = 'file'
 process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
-const { startOverflowFixture, OVERFLOW_LANES } = await import('../compact/overflowFixture.ts')
+const { startOverflowFixture, OVERFLOW_LANES } = await import('../../../compact/overflowFixture.ts')
 const fixture = await startOverflowFixture()
 Object.assign(process.env, fixture.env, { AWS_BEARER_TOKEN_BEDROCK: 'fixture-bedrock-key', MERCURY_BEDROCK_API_BASE: `${fixture.base}/bedrock/openai/v1` })
 const LANES = [...OVERFLOW_LANES, { lane: 'bedrock', model: 'bedrock/global.amazon.ergo-1.0' }]
-const { enableConfigs } = await import('../../src/platform/config/globalConfig.ts')
+const { enableConfigs } = await import('../../../../src/platform/config/globalConfig.ts')
 enableConfigs()
-const { setIsInteractive } = await import('../../src/boot/process-state/processState.ts')
+const { setIsInteractive } = await import('../../../../src/boot/process-state/processState.ts')
 setIsInteractive(false)
-const { createUserMessage, createAssistantMessage } = await import('../../src/engine/messages/messages.ts')
-const { asSystemPrompt } = await import('../../src/engine/system-prompt/systemPromptType.ts')
-const { toolToAPISchema } = await import('../../src/engine/messages/apiSystemAndToolSchema.ts')
-const { routedCallModel, callModelForRunner } = await import('../../src/models/roads/callModelRouter.ts')
-const { clearToolSchemaCache } = await import('../../src/models/roads/toolSchemaCache.ts')
-const { getAllBaseTools } = await import('../../src/tools/kit/toolList.ts')
-const { buildTool, getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool.ts')
-const { ReadTool } = await import('../../src/tools/read/ReadTool.ts')
-const { MCPTool } = await import('../../src/tools/mcp/MCPTool.ts')
-const { getTotalCostUSD } = await import('../../src/boot/process-state/processState.ts')
-const { addToTotalSessionCost } = await import('../../src/models/usage/sessionCost.ts')
-const { EMPTY_USAGE } = await import('../../src/engine/request-parts/emptyUsage.ts')
-const { STORED_IMAGE_SOURCE_TYPE, storeImage, storedImageRefBlock } = await import('../../src/platform/images/imageStore.ts')
-const { startModelRelay } = await import('../../src/models/agent-host/local/relayServer.ts')
-const { relayedTool } = await import('../../src/models/agent-host/local/relayedTools.ts')
-const { relayCallModel } = await import('../../src/models/agent-host/remote/relayClient.ts')
-const { relayToolRow } = await import('../../src/models/agent-host/remote/relayToolRows.ts')
-const { RELAY_CALL_PATH } = await import('../../src/models/agent-host/relayWire.ts')
-type CallModelParams = import('../../src/models/roads/callModelContract.ts').CallModelParams
-type CallModel = import('../../src/models/roads/callModelContract.ts').CallModel
-type Tool = import('../../src/tools/kit/tool.ts').Tool
-type RelayPolicy = import('../../src/models/agent-host/local/relayServer.ts').RelayPolicy
+const { createUserMessage, createAssistantMessage } = await import('../../../../src/engine/messages/messages.ts')
+const { asSystemPrompt } = await import('../../../../src/engine/system-prompt/systemPromptType.ts')
+const { toolToAPISchema } = await import('../../../../src/engine/messages/apiSystemAndToolSchema.ts')
+const { routedCallModel, callModelForRunner } = await import('../../../../src/models/roads/callModelRouter.ts')
+const { clearToolSchemaCache } = await import('../../../../src/models/roads/toolSchemaCache.ts')
+const { getAllBaseTools } = await import('../../../../src/tools/kit/toolList.ts')
+const { buildTool, getEmptyToolPermissionContext } = await import('../../../../src/tools/kit/tool.ts')
+const { ReadTool } = await import('../../../../src/tools/read/ReadTool.ts')
+const { MCPTool } = await import('../../../../src/tools/mcp/MCPTool.ts')
+const { getTotalCostUSD } = await import('../../../../src/boot/process-state/processState.ts')
+const { addToTotalSessionCost } = await import('../../../../src/models/usage/sessionCost.ts')
+const { EMPTY_USAGE } = await import('../../../../src/engine/request-parts/emptyUsage.ts')
+const { STORED_IMAGE_SOURCE_TYPE, storeImage, storedImageRefBlock } = await import('../../../../src/platform/images/imageStore.ts')
+const { startModelRelay } = await import('../../../../src/models/agent-host/local/relayServer.ts')
+const { relayedTool } = await import('../../../../src/models/agent-host/local/relayedTools.ts')
+const { relayCallModel } = await import('../../../../src/models/agent-host/remote/relayClient.ts')
+const { relayToolRow } = await import('../../../../src/models/agent-host/remote/relayToolRows.ts')
+const { RELAY_CALL_PATH } = await import('../../../../src/models/agent-host/relayWire.ts')
+type CallModelParams = import('../../../../src/models/roads/callModelContract.ts').CallModelParams
+type CallModel = import('../../../../src/models/roads/callModelContract.ts').CallModel
+type Tool = import('../../../../src/tools/kit/tool.ts').Tool
+type RelayPolicy = import('../../../../src/models/agent-host/local/relayServer.ts').RelayPolicy
 
 let failures = 0
 let checks = 0
@@ -329,8 +329,8 @@ try {
   const runnerBody = JSON.stringify(fixture.captured.slice(runner).map(row => row.body))
   check('the road a relayed call takes never reads this computer’s image store', stored !== null && ownBody.includes(png) && !runnerBody.includes(png), { stored: stored !== null, own: ownBody.includes(png), runner: runnerBody.includes(png) }, 'callModelForRunner in src/models/roads/callModelRouter.ts must dispatch without readStoredImageRefsForRequest')
 
-  const { cloudCommand } = await import('../../src/commands/cloud/index.ts')
-  const { CLOUD_AGENT_CALLS_IN_FLIGHT } = await import('../../src/models/agent-host/local/cloudAgent.ts')
+  const { cloudCommand } = await import('../../../../src/commands/cloud/index.ts')
+  const { CLOUD_AGENT_CALLS_IN_FLIGHT } = await import('../../../../src/models/agent-host/local/cloudAgent.ts')
   const repo = join(home, 'repo')
   execFileSync('git', ['init', '-q', repo])
   execFileSync('git', ['-C', repo, '-c', 'user.name=T', '-c', 'user.email=t@localhost', 'commit', '-q', '--allow-empty', '-m', 'base'])
@@ -341,8 +341,8 @@ try {
   check('ask mode refuses unreadable arguments before it asks anything', unparsed === 1 && questions.length === 0 && /--model-budget/.test(said.join(' ')), { unparsed, questions, said }, 'runCloudAgent() must parse before io.confirm is called (src/models/agent-host/local/cloudAgent.ts)')
   const declined = await cloudCommand(['agent', '--target', 'box:proof', '--model', model, '--model-budget', '5', '--', 'a task'], asking)
   check('the agent question is built from the parsed plan and calls the budget a stop, not a ceiling', declined === 0 && questions.length === 1 && questions[0]!.includes('box:proof') && questions[0]!.includes(model) && questions[0]!.includes(`until they have cost $5 or number 1000; up to ${CLOUD_AGENT_CALLS_IN_FLIGHT} calls already running can pass the cost`) && !/Modal bills|\$\?/.test(questions[0]!) && said.at(-1) === 'Nothing was started.', { declined, questions, said: said.slice(-2) }, 'agentQuestion() in src/commands/cloud/index.ts')
-  const { mercuryDocPages } = await import('../../src/integrations/skills/bundled/mercuryDocs.ts')
-  const { SKILL_MD } = await import('../../src/integrations/skills/bundled/cloud-runnersContent.ts')
+  const { mercuryDocPages } = await import('../../../../src/integrations/skills/bundled/mercuryDocs.ts')
+  const { SKILL_MD } = await import('../../../../src/integrations/skills/bundled/cloud-runnersContent.ts')
   const shipped: Record<string, string> = { 'the shipped guide CLOUD-RUNNERS.md': mercuryDocPages()['docs/CLOUD-RUNNERS.md'] ?? '', 'the bundled cloud-runners skill': SKILL_MD }
   const offNumber = Object.keys(shipped).filter(page => !shipped[page]!.includes(`up to ${CLOUD_AGENT_CALLS_IN_FLIGHT} calls already running`))
   check('the shipped guide and the bundled skill give the same number of calls in flight as the door', offNumber.length === 0, offNumber, 'CLOUD_AGENT_CALLS_IN_FLIGHT in src/models/agent-host/local/cloudAgent.ts is the one number; write it in the guide and in mercury-skills/cloud-runners/SKILL.md, then run bun scripts/skills/gen-bundled.ts')

@@ -4,15 +4,15 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFile
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import nodeLock from '../../vendor/node.lock.json' with { type: 'json' }
-import { OVERFLOW_LANES, startOverflowFixture } from '../compact/overflowFixture.ts'
-import { builtDist } from '../lib/builtProduct.ts'
-import { nodeBinPath } from '../lib/nodeBin.ts'
+import nodeLock from '../../../../vendor/node.lock.json' with { type: 'json' }
+import { OVERFLOW_LANES, startOverflowFixture } from '../../../compact/overflowFixture.ts'
+import { builtDist } from '../../../lib/builtProduct.ts'
+import { nodeBinPath } from '../../../lib/nodeBin.ts'
 
 const available = spawnSync('docker', ['info', '--format', '{{.ServerVersion}}'], { encoding: 'utf8', timeout: 15_000 })
 if (available.status !== 0) { console.log('[SKIP] cloud agent drive: docker info: ' + (available.error?.message ?? available.stderr.trim())); process.exit(0) }
 
-const repoRoot = fileURLToPath(new URL('../..', import.meta.url))
+const repoRoot = fileURLToPath(new URL('../../../..', import.meta.url))
 const dist = builtDist()
 const root = mkdtempSync(join(tmpdir(), 'agent-host-drive-'))
 const config = join(root, 'config')
@@ -20,7 +20,7 @@ const work = join(root, 'work')
 mkdirSync(config, { recursive: true })
 mkdirSync(work)
 process.env.MERCURY_CONFIG_DIR = config
-const { writeBox } = await import('../../src/models/hosting/boxes.js')
+const { writeBox } = await import('../../../../src/models/hosting/boxes.js')
 
 let failures = 0
 let checks = 0
@@ -60,7 +60,7 @@ function cloud(args: string[], settings: Record<string, unknown> | null = { clou
   const child = spawn(nodeBinPath(), [dist, 'cloud', ...args], {
     cwd: work,
     stdio: ['ignore', 'pipe', 'pipe'],
-    env: { PATH: process.env.PATH, HOME: root, TMPDIR: process.env.TMPDIR, MERCURY_CONFIG_DIR: config, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none', MERCURY_RECONNECT_SCALE: '0.02', MERCURY_FEATURE_TRACE: process.env.MERCURY_FEATURE_TRACE, MERCURY_FEATURE_TRACE_PROOF: process.env.MERCURY_FEATURE_TRACE_PROOF ?? fileURLToPath(import.meta.url), ...SECRETS, ...extra } as NodeJS.ProcessEnv,
+    env: { PATH: process.env.PATH, HOME: root, TMPDIR: process.env.TMPDIR, MERCURY_CONFIG_DIR: config, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none', MERCURY_RECONNECT_SCALE: '0.02', MERCURY_FEATURE_TRACE: process.env.MERCURY_FEATURE_TRACE, MERCURY_FEATURE_TRACE_PROOF: process.env.MERCURY_FEATURE_TRACE_PROOF, ...SECRETS, ...extra } as NodeJS.ProcessEnv,
   })
   const rows: Array<Record<string, any>> = []
   let out = '', err = ''

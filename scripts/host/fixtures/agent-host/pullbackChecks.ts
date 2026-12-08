@@ -5,7 +5,7 @@ import { join } from 'node:path'
 
 const root = mkdtempSync(join(tmpdir(), 'agent-host-pullback-'))
 process.env.MERCURY_CONFIG_DIR = join(root, 'config')
-const { fetchRunnerBundle, pullBackRef } = await import('../../src/models/agent-host/local/pullBack.ts')
+const { fetchRunnerBundle, pullBackRef } = await import('../../../../src/models/agent-host/local/pullBack.ts')
 
 let failures = 0
 let checks = 0
