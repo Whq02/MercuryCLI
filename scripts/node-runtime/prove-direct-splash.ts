@@ -1,14 +1,17 @@
 #!/usr/bin/env bun
-import { spawnSync } from 'node:child_process'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { delimiter, join, resolve } from 'node:path'
+// @ts-ignore -- untyped .mjs module
+import { parseEnginesNode, posixLauncher } from '../release/launcherTemplates.mjs'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 process.chdir(ROOT)
 
 const { resolveProofHome } = await import('../lib/proofHome.ts')
 const { vshotBudgetMs } = await import('../lib/captureDriver.ts')
+const { vendoredNodeIn } = await import('../lib/vendoredNode.ts')
 const {
   applySplashExit,
   decideDirectSplash,
@@ -41,9 +44,9 @@ sectionFailHint = 'change decideDirectSplash in src/platform/substrate/directSpl
 {
   const tty = { stdinTTY: true, stdoutTTY: true }
   const env = {}
-  check('bare + both TTYs ⇒ run', decideDirectSplash({ args: [], ...tty, env }).run === true)
-  const skip = (args: string[], e: Record<string, string>, t = tty): string => {
-    const d = decideDirectSplash({ args, ...t, env: e })
+  check('bare + both TTYs ⇒ run', decideDirectSplash({ args: [], delegated: false, ...tty, env }).run === true)
+  const skip = (args: string[], e: Record<string, string>, t = tty, delegated = false): string => {
+    const d = decideDirectSplash({ args, delegated, ...t, env: e })
     return d.run ? 'run' : d.reason
   }
   check('a positional prompt is a journey ⇒ argv', skip(['fix the tests'], {}) === 'argv')
@@ -61,6 +64,10 @@ sectionFailHint = 'change decideDirectSplash in src/platform/substrate/directSpl
   check('MERCURY_SPLASH=static ⇒ splash-static (the launchers never run the asset in that mode)', skip([], { MERCURY_SPLASH: 'static' }) === 'splash-static')
   check('MERCURY_NO_BANNER=1 ⇒ no-banner', skip([], { MERCURY_NO_BANNER: '1' }) === 'no-banner')
   check('an unrelated MERCURY_SPLASH value still runs', skip([], { MERCURY_SPLASH: 'full' }) === 'run')
+  check('a launcher delegation runs it even with a prompt argument (the launcher applied its own takeover law)', skip(['fix the tests'], {}, tty, true) === 'run')
+  check('a delegation still needs both TTYs', skip([], {}, { stdinTTY: true, stdoutTTY: false }, true) === 'not-a-tty')
+  check('a delegation never splashes twice (a handoff marker wins)', skip([], { MERCURY_SPLASH_HANDOFF: '1' }, tty, true) === 'launcher-handed-over')
+  check('a delegation honors MERCURY_SPLASH=off · static and MERCURY_NO_BANNER=1', skip([], { MERCURY_SPLASH: 'off' }, tty, true) === 'splash-off' && skip([], { MERCURY_SPLASH: 'static' }, tty, true) === 'splash-static' && skip([], { MERCURY_NO_BANNER: '1' }, tty, true) === 'no-banner')
 }
 
 section('§2 asset resolution — payload · home · source, a torn pair never answers')
@@ -491,6 +498,355 @@ if (!existsSync(BIN)) {
     cancelLeg('cancel-cinematic', childEnv(), { onRepaint: true, settleMs: 0 })
   }
   resetHome()
+  rmSync(scratch, { recursive: true, force: true })
+}
+
+section('§7 the splash beside the runtime — its exit code, signals and an early exit settle the handover')
+sectionFailHint = 'change runSplashBeside in src/platform/substrate/directSplash.ts so the splash child settles the handover this way'
+{
+  const arena = mkdtempSync(join(tmpdir(), 'direct-splash-beside-'))
+  const standIn = join(arena, 'stand-in.mjs')
+  writeFileSync(
+    standIn,
+    [
+      "import { appendFileSync, writeFileSync } from 'node:fs'",
+      'const log = process.env.STAND_IN_LOG',
+      "for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {",
+      '  process.on(signal, () => {',
+      "    appendFileSync(log, signal + '\\n')",
+      "    if (signal !== 'SIGHUP') process.exit(130)",
+      "    process.removeAllListeners('SIGHUP')",
+      "    process.kill(process.pid, 'SIGHUP')",
+      '  })',
+      '}',
+      'writeFileSync(process.env.STAND_IN_READY, String(process.pid))',
+      'const mode = process.env.STAND_IN_MODE',
+      "if (mode.startsWith('exit:')) setTimeout(() => process.exit(Number(mode.slice(5))), 100)",
+      'else setTimeout(() => process.exit(0), 20_000)',
+    ].join('\n'),
+  )
+  const driver = join(arena, 'driver.ts')
+  writeFileSync(
+    driver,
+    [
+      "import { existsSync } from 'node:fs'",
+      `const { runSplashBeside } = await import(${JSON.stringify(join(ROOT, 'src', 'platform', 'substrate', 'directSplash.ts'))})`,
+      "if (process.env.DRIVER_EXIT_EARLY === '1') setInterval(() => { if (existsSync(process.env.STAND_IN_READY)) process.exit(3) }, 10)",
+      'const settled = await runSplashBeside(process.argv[2])',
+      "process.stdout.write('\\n' + JSON.stringify({ settled, handoff: process.env.MERCURY_SPLASH_HANDOFF ?? '', held: process.env.MERCURY_ALT_HELD ?? '' }) + '\\n')",
+    ].join('\n'),
+  )
+  interface Leg {
+    code: number | null
+    out: string
+    result: { settled: { verdict: string; code?: number }; handoff: string; held: string } | null
+    received: string[]
+  }
+  const runLeg = async (tag: string, mode: string, opts: { signal?: NodeJS.Signals; exitEarly?: boolean; fullscreen?: string } = {}): Promise<Leg> => {
+    const log = join(arena, `${tag}.log`)
+    const ready = join(arena, `${tag}.ready`)
+    const env: NodeJS.ProcessEnv = { ...process.env, STAND_IN_LOG: log, STAND_IN_READY: ready, STAND_IN_MODE: mode }
+    for (const k of ['MERCURY_SPLASH_HANDOFF', 'MERCURY_ALT_HELD', 'MERCURY_FULLSCREEN', 'DRIVER_EXIT_EARLY']) delete env[k]
+    if (opts.exitEarly) env.DRIVER_EXIT_EARLY = '1'
+    if (opts.fullscreen !== undefined) env.MERCURY_FULLSCREEN = opts.fullscreen
+    const child = spawn(process.execPath, [driver, standIn], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+    let out = ''
+    child.stdout.on('data', (d: Buffer) => (out += d.toString('utf8')))
+    child.stderr.on('data', (d: Buffer) => (out += d.toString('utf8')))
+    const exited = new Promise<number | null>(res => child.once('exit', code => res(code)))
+    if (opts.signal) {
+      const t0 = Date.now()
+      while (!existsSync(ready) && Date.now() - t0 < 15_000) await Bun.sleep(10)
+      child.kill(opts.signal)
+    }
+    const code = await Promise.race([exited, Bun.sleep(30_000).then(() => (child.kill('SIGKILL'), null))])
+    const t1 = Date.now()
+    while (opts.exitEarly && !existsSync(log) && Date.now() - t1 < 5_000) await Bun.sleep(10)
+    const line = out.split('\n').find(l => l.startsWith('{"settled"'))
+    const received = existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(l => l !== '') : []
+    return { code, out, result: line ? (JSON.parse(line) as Leg['result']) : null, received }
+  }
+  const verdictOf = (leg: Leg): string => JSON.stringify(leg.result?.settled ?? null)
+  const detail = (leg: Leg): string => `exit ${leg.code} · ${leg.out.slice(-300)}`
+
+  const held = await runLeg('exit-0', 'exit:0')
+  check('exit 0 hands over held: the handoff and the hold marker armed, nothing healed', verdictOf(held) === '{"verdict":"boot"}' && held.result?.handoff === '1' && held.result.held === '1' && !held.out.includes(SPLASH_ABNORMAL_HEAL), detail(held))
+  const flat = await runLeg('exit-0-flat', 'exit:0', { fullscreen: '0' })
+  check('exit 0 with MERCURY_FULLSCREEN=0 hands over without the hold marker', verdictOf(flat) === '{"verdict":"boot"}' && flat.result?.handoff === '1' && flat.result.held === '', detail(flat))
+  const restored = await runLeg('exit-20', 'exit:20')
+  check('exit 20 hands over restored: the handoff armed, no hold marker', verdictOf(restored) === '{"verdict":"boot"}' && restored.result?.handoff === '1' && restored.result.held === '', detail(restored))
+  const cancel = await runLeg('exit-130', 'exit:130')
+  check('exit 130 is the cancel: the boot stands down with 0, no marker, no heal', verdictOf(cancel) === '{"verdict":"cancel","code":0}' && cancel.result?.handoff === '' && cancel.result.held === '' && !cancel.out.includes(SPLASH_ABNORMAL_HEAL), detail(cancel))
+  const died = await runLeg('exit-7', 'exit:7')
+  check('any other exit heals the terminal in one write and boots plain, no marker', verdictOf(died) === '{"verdict":"boot"}' && died.result?.handoff === '' && died.result.held === '' && died.out.includes(SPLASH_ABNORMAL_HEAL), detail(died))
+  const interrupted = await runLeg('sigint', 'wait', { signal: 'SIGINT' })
+  check('SIGINT to the runtime reaches the splash, whose cancel stands the boot down with 0', interrupted.received.join(',') === 'SIGINT' && verdictOf(interrupted) === '{"verdict":"cancel","code":0}' && interrupted.code === 0, `${interrupted.received.join(',')} · ${detail(interrupted)}`)
+  const terminated = await runLeg('sigterm', 'wait', { signal: 'SIGTERM' })
+  check('SIGTERM to the runtime reaches the splash, and the runtime stands down with 143 once it has exited', terminated.received.join(',') === 'SIGTERM' && verdictOf(terminated) === '{"verdict":"cancel","code":143}', `${terminated.received.join(',')} · ${detail(terminated)}`)
+  const hungUp = await runLeg('sighup', 'wait', { signal: 'SIGHUP' })
+  check('SIGHUP to the runtime reaches the splash, and the runtime stands down with 129 once it has exited', hungUp.received.join(',') === 'SIGHUP' && verdictOf(hungUp) === '{"verdict":"cancel","code":129}', `${hungUp.received.join(',')} · ${detail(hungUp)}`)
+  const early = await runLeg('early', 'wait', { exitEarly: true })
+  check('a runtime that exits while the splash plays takes the splash down with it (SIGTERM, its cancel restores the screen)', early.code === 3 && early.received.join(',') === 'SIGTERM', `${early.received.join(',')} · ${detail(early)}`)
+  rmSync(arena, { recursive: true, force: true })
+}
+
+section('§8 the launcher\'s enter screen plays beside the runtime\'s load (a real PTY)')
+sectionFailHint = 'the POSIX launcher (posixLauncher in scripts/release/launcherTemplates.mjs) leaves the splash to the runtime, which starts it in startDirectSplash (src/platform/substrate/directSplash.ts) and loads the session code from src/boot/entrypoints/cli.tsx while the splash holds the terminal'
+if (!existsSync(BIN)) {
+  console.log('  [SKIP] dist/mercury.mjs absent — the pooled gate prebuilds it')
+} else if (spawnSync(PY, ['-c', 'import pty, pyte'], { encoding: 'utf8', timeout: 15_000 }).status !== 0) {
+  console.log('  [SKIP] python3 pty + pyte unavailable — the PTY legs need the capture substrate')
+} else {
+  const COLS = 100
+  const ROWS = 30
+  const HOME = resolveProofHome([ROOT])
+  const scratch = mkdtempSync(join(tmpdir(), 'direct-splash-beside-pty-'))
+  const app = join(scratch, 'app')
+  mkdirSync(app)
+  for (const name of ['mercury.mjs', SPLASH_DRIVER, SPLASH_CORE, 'manifest.json', 'vendor']) {
+    if (existsSync(join(ROOT, 'dist', name))) symlinkSync(join(ROOT, 'dist', name), join(app, name))
+  }
+  const launcher = join(app, 'mercury')
+  const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { engines?: { node?: string } }
+  writeFileSync(launcher, posixLauncher(parseEnginesNode(pkg.engines?.node)))
+  chmodSync(launcher, 0o755)
+  const vendored = vendoredNodeIn(join(ROOT, 'dist'))
+  const pathNode = (process.env.PATH ?? '').split(delimiter).filter(dir => dir !== '').map(dir => join(dir, 'node')).find(candidate => existsSync(candidate))
+  const node = existsSync(vendored) ? vendored : pathNode
+  check('a node runs the launcher (the vendored runtime when the build carries one, else the PATH node)', node !== undefined)
+  const legEnv = (extra: Record<string, string> = {}): NodeJS.ProcessEnv => {
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      MERCURY_CONFIG_DIR: HOME,
+      MERCURY_HOME: HOME,
+      MERCURY_CREDENTIAL_STORE: 'file',
+      MERCURY_LOCAL_PROBE_TARGETS: 'none',
+      MERCURY_OPERATOR: 'sam',
+      TERM: 'xterm-256color',
+      COLORTERM: 'truecolor',
+      MERCURY_CRITTER_IDLE: '0',
+      MERCURY_CRITTER_GAZE: '0',
+      MERCURY_CRITTER_SLEEP: '0',
+      MERCURY_LIVE_CLOCK: '0',
+      MERCURY_LIVE_GLYPHS: '0',
+      ...(existsSync(vendored) || node === undefined ? {} : { MERCURY_NODE: node }),
+      ...extra,
+    }
+    for (const k of ['MERCURY_SPLASH', 'MERCURY_NO_BANNER', 'MERCURY_FULLSCREEN', 'MERCURY_ALT_HELD', 'MERCURY_SPLASH_HANDOFF', 'MERCURY_SPLASH_DELEGATED', 'MERCURY_LAUNCH_ID', 'MERCURY_SPLASH_CHAT', 'MERCURY_SPLASH_VIEW', 'MERCURY_SPLASH_ONESHOT', 'MERCURY_REDUCED_MOTION', 'MERCURY_LAUNCH_RIPPLE', 'MERCURY_PROFILE_STARTUP', 'NO_COLOR', 'MERCURY_TRUECOLOR', 'NODE_COMPILE_CACHE']) {
+      if (!(k in extra)) delete env[k]
+    }
+    return env
+  }
+  const driverPath = join(scratch, 'beside-driver.py')
+  writeFileSync(driverPath, String.raw`import json, os, pty, re, select, struct, subprocess, sys, termios, fcntl, time
+import pyte
+cfg = json.load(open(sys.argv[1]))
+cols, rows = cfg['cols'], cfg['rows']
+pid, fd = pty.fork()
+if pid == 0:
+    fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack('HHHH', rows, cols, 0, 0))
+    os.chdir(cfg['cwd'])
+    os.execvp(cfg['argv'][0], cfg['argv'])
+
+
+class Answering(pyte.Screen):
+    def write_process_input(self, data):
+        os.write(fd, data.encode())
+
+
+screen = Answering(cols, rows)
+stream = pyte.ByteStream(screen)
+raw = bytearray()
+state = {'alive': True, 'held': False, 'blank': 0}
+t0 = time.monotonic()
+
+
+def ms():
+    return round((time.monotonic() - t0) * 1000, 1)
+
+
+def ink():
+    return sum(len(line.strip()) for line in screen.display)
+
+
+def text():
+    return '\n'.join(screen.display)
+
+
+def pump(timeout):
+    r, _, _ = select.select([fd], [], [], timeout)
+    if fd not in r:
+        return
+    try:
+        data = os.read(fd, 65536)
+    except OSError:
+        data = b''
+    if not data:
+        state['alive'] = False
+        return
+    raw.extend(data)
+    stream.feed(data)
+    if state['held'] and ink() < 20:
+        state['blank'] += 1
+
+
+def wait(cond, limit):
+    end = time.monotonic() + limit
+    while time.monotonic() < end and state['alive']:
+        if cond():
+            return ms()
+        pump(0.01)
+    return ms() if cond() else None
+
+
+def idle(seconds):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end and state['alive']:
+        pump(0.01)
+
+
+def send(s):
+    os.write(fd, s.encode())
+
+
+def composer():
+    lines = [line for line in screen.display if line.lstrip().startswith('│❯')]
+    return lines[-1].lstrip()[2:].strip(' │') if lines else ''
+
+
+painted = lambda: b'\x1b[?1049h' in raw and ink() >= 20
+held = lambda: 'starting…' in text()
+face = lambda: 'New Session' in text() and re.search(r'>_\s*↵', text()) is not None
+ready = lambda: 'for shortcuts' in text()
+
+
+def leave():
+    send('\x15')
+    idle(0.2)
+    send('/exit')
+    wait(lambda: composer().startswith('/exit'), 5)
+    idle(0.2)
+    send('\r')
+
+
+case = cfg['case']
+out = {'case': case, 'paint': wait(painted, 60)}
+if case == 'beside':
+    idle(0.4)
+    table = {}
+    for line in subprocess.run(['ps', '-axo', 'pid=,ppid=,command='], capture_output=True, text=True).stdout.splitlines():
+        m = re.match(r'\s*(\d+)\s+(\d+)\s+(.*)', line)
+        if m:
+            table[int(m.group(1))] = (int(m.group(2)), m.group(3))
+    splash = [p for p, (pp, cmd) in table.items() if cfg['splashDriver'] in cmd]
+    out['splashParent'] = table.get(table[splash[0]][0], (0, ''))[1] if splash else None
+    out['held'] = wait(held, 60)
+    state['held'] = True
+    out['face'] = wait(face, 60)
+    out['faceAt'] = len(raw)
+    out['blankAfterHeld'] = state['blank']
+    send('\r')
+    out['ready'] = wait(ready, 60)
+    idle(0.5)
+    leave()
+elif case == 'skip':
+    idle(0.3)
+    send('abc')
+    idle(0.3)
+    enter = ms()
+    send('\r')
+    out['held'] = wait(held, 30)
+    out['heldAfterEnter'] = None if out['held'] is None else round(out['held'] - enter, 1)
+    out['face'] = wait(face, 60)
+    send('\r')
+    out['ready'] = wait(ready, 60)
+    idle(0.5)
+    out['composer'] = composer()
+    leave()
+elif case == 'cancel':
+    idle(0.5)
+    out['sentAt'] = len(raw)
+    send('\x03')
+elif case == 'typeahead':
+    out['held'] = wait(held, 60)
+    send('hello')
+    out['face'] = wait(face, 60)
+    send('\r')
+    out['ready'] = wait(ready, 60)
+    idle(0.5)
+    out['composer'] = composer()
+    leave()
+end = time.monotonic() + 30
+while state['alive'] and time.monotonic() < end:
+    pump(0.05)
+if state['alive']:
+    os.kill(pid, 9)
+_, status = os.waitpid(pid, 0)
+out['code'] = os.waitstatus_to_exitcode(status)
+open(cfg['rawOut'], 'wb').write(bytes(raw))
+json.dump(out, open(cfg['out'], 'w'))
+`)
+  interface PtyLeg {
+    out: { paint: number | null; held?: number | null; face?: number | null; faceAt?: number; ready?: number | null; splashParent?: string | null; blankAfterHeld?: number; heldAfterEnter?: number | null; composer?: string; sentAt?: number; code: number } | null
+    raw: Buffer
+    stderr: string
+  }
+  const runPty = (tag: string, argv: string[], env: NodeJS.ProcessEnv): PtyLeg => {
+    for (const f of ['splash-action.json', 'splash-action.txt', 'boot-attempts.json']) rmSync(join(HOME, f), { force: true })
+    const cfgPath = join(scratch, `${tag}-cfg.json`)
+    const outPath = join(scratch, `${tag}-out.json`)
+    const rawPath = join(scratch, `${tag}.raw`)
+    writeFileSync(cfgPath, JSON.stringify({ case: tag, argv, cwd: ROOT, cols: COLS, rows: ROWS, splashDriver: join(app, SPLASH_DRIVER), out: outPath, rawOut: rawPath }))
+    const r = spawnSync(PY, [driverPath, cfgPath], { encoding: 'utf8', env, timeout: vshotBudgetMs(180_000) })
+    const out = existsSync(outPath) ? (JSON.parse(readFileSync(outPath, 'utf8')) as PtyLeg['out']) : null
+    return { out, raw: existsSync(rawPath) ? readFileSync(rawPath) : Buffer.alloc(0), stderr: `status ${r.status} · ${(r.stderr ?? '').slice(-400)}` }
+  }
+  const ALT_ON = Buffer.from('\x1b[?1049h')
+  const SYNC_OFF = Buffer.from('\x1b[?2026l')
+  const HINT = Buffer.from('starting…', 'utf8')
+  const splashSegment = (raw: Buffer): Buffer | null => {
+    const from = raw.indexOf(ALT_ON)
+    const hint = raw.indexOf(HINT)
+    const to = hint === -1 ? -1 : raw.indexOf(SYNC_OFF, hint)
+    return from === -1 || to === -1 ? null : raw.subarray(from, to + SYNC_OFF.length)
+  }
+
+  const alone = runPty('alone', [node ?? 'node', join(app, SPLASH_DRIVER)], legEnv())
+  const aloneSegment = splashSegment(alone.raw)
+  check('alone: the splash played its ripple to the hold by itself', alone.out?.code === 0 && aloneSegment !== null, alone.stderr)
+
+  const perfDir = join(HOME, 'startup-perf')
+  rmSync(perfDir, { recursive: true, force: true })
+  const beside = runPty('beside', [launcher], legEnv({ MERCURY_PROFILE_STARTUP: '1' }))
+  const o = beside.out
+  check('beside: the launcher started Mercury and the session ended with exit 0', o !== null && o.code === 0 && o.face !== null && o.ready !== null, `${JSON.stringify(o)} · ${beside.stderr}`)
+  check('beside: while the ripple plays, the splash is the runtime\'s own child (the runtime is up, not waiting behind the launcher)', /mercury\.mjs/.test(o?.splashParent ?? ''), `parent: ${o?.splashParent ?? 'no splash process seen'}`)
+  const profiles = existsSync(perfDir) ? readdirSync(perfDir).map(f => readFileSync(join(perfDir, f), 'utf8')) : []
+  const uiProfile = profiles.find(text => text.includes('launch_chat_start')) ?? ''
+  const markAt = (name: string): number => {
+    const m = new RegExp(`\\[\\+([\\d.]+)ms\\] \\([^)]*\\) ${name}\\b`).exec(uiProfile)
+    return m ? Number(m[1]) : NaN
+  }
+  check('beside: the session code loaded while the splash played (main_tsx_entry before cli_entry in the runtime\'s own startup profile)', markAt('main_tsx_entry') < markAt('cli_entry'), `main_tsx_entry ${markAt('main_tsx_entry')} ms · cli_entry ${markAt('cli_entry')} ms · ${profiles.length} profile(s)`)
+  const besideSegment = splashSegment(beside.raw)
+  check('beside: every byte from the splash\'s alternate-screen entry to its hold frame is the splash\'s own — byte-identical to the splash alone (the runtime wrote nothing meanwhile; the ripple is intact)', aloneSegment !== null && besideSegment !== null && besideSegment.equals(aloneSegment), `alone ${aloneSegment?.length ?? 'none'} bytes · beside ${besideSegment?.length ?? 'none'} bytes`)
+  const holdEnd = besideSegment === null ? -1 : beside.raw.indexOf(besideSegment) + besideSegment.length
+  const reentry = holdEnd === -1 ? -1 : beside.raw.indexOf(ALT_ON, holdEnd)
+  check('beside: the face took the held screen over — no alternate-screen re-entry before it painted, no blank frame', holdEnd !== -1 && (reentry === -1 || reentry > (o?.faceAt ?? 0)) && o?.blankAfterHeld === 0, `re-entry at ${reentry} · face at ${o?.faceAt} · blank frames ${o?.blankAfterHeld}`)
+
+  const skip = runPty('skip', [launcher], legEnv())
+  check('skip: Enter during the ripple ends it at once (the hold frame within a second of the key)', skip.out?.heldAfterEnter !== null && skip.out?.heldAfterEnter !== undefined && skip.out.heldAfterEnter < 1000, `${JSON.stringify(skip.out)} · ${skip.stderr}`)
+  check('skip: the keys typed during the ripple went to the splash, never to the session (an empty composer), exit 0', skip.out?.ready !== null && !(skip.out?.composer ?? 'abc').includes('abc') && skip.out?.code === 0, JSON.stringify(skip.out))
+
+  const cancelled = runPty('cancel', [launcher], legEnv())
+  const tail = cancelled.out?.sentAt === undefined ? Buffer.alloc(0) : cancelled.raw.subarray(cancelled.out.sentAt)
+  check('cancel: Ctrl-C during the ripple stands the boot down with exit 0', cancelled.out?.code === 0, `${JSON.stringify(cancelled.out)} · ${cancelled.stderr}`)
+  check('cancel: the screen was restored (alternate screen left, cursor shown) and the session never painted', tail.includes(Buffer.from('\x1b[?1049l')) && tail.includes(Buffer.from('\x1b[?25h')) && !tail.includes(Buffer.from('New Session')))
+
+  const ahead = runPty('typeahead', [launcher], legEnv())
+  check('type-ahead: keys typed once the hold frame shows land in the composer', ahead.out?.composer === 'hello' && ahead.out.code === 0, `${JSON.stringify(ahead.out)} · ${ahead.stderr}`)
+  for (const f of ['splash-action.json', 'splash-action.txt', 'boot-attempts.json']) rmSync(join(HOME, f), { force: true })
+  rmSync(perfDir, { recursive: true, force: true })
   rmSync(scratch, { recursive: true, force: true })
 }
 

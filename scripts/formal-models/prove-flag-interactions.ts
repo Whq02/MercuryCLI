@@ -16,6 +16,7 @@ const { resolveSelectionBudget, resolveSelectionPolicy } = await import('../../s
 const { liveGlyphsEnabled } = await import('../../src/screen/cockpit/liveGlyphs.ts')
 const { fsyncEnabled } = await import('../../src/platform/substrate/durablePublish.ts')
 const { decideSplashReceipt } = await import('../../src/platform/substrate/splashHandover.ts')
+const { decideDirectSplash } = await import('../../src/platform/substrate/directSplash.ts')
 const { resolveConcoursePolicy } = await import('../../src/screen/routes/surfaceRoute.ts')
 const { bornSpawnSwitch } = await import('../../src/daemon/switchboard/spawnSwitches.ts')
 const { resolveComputerAccess } = await import('../../src/platform/substrate/startupMenu.ts')
@@ -78,6 +79,7 @@ const DOMAINS: Record<string, string[]> = {
   MERCURY_REDUCED_MOTION: ['', '1'],
   MERCURY_SPLASH_HANDOFF: ['', '1'],
   MERCURY_LAUNCH_ID: ['', 'sweep-launch-1'],
+  MERCURY_SPLASH_DELEGATED: ['', '1'],
   MERCURY_FAULT_INJECT: ['', 'flush-file@cairn-never-hit:throw'],
   MERCURY_CONCOURSE: ['', 'auto', 'always'],
   MERCURY_CONCOURSE_WORKER: ['', '1'],
@@ -119,7 +121,7 @@ const CLUSTERS: Record<string, string[]> = {
   continuum: ['MERCURY_CONTEXT_SELECTION', 'MERCURY_SELECTION_BUDGET', 'MERCURY_CAP_FAILOVER', 'MERCURY_MOCK_LIMITS', 'MERCURY_SCRIPTED_STREAM'],
   'terminal-appearance': ['MERCURY_THEME_PIN', 'MERCURY_OASIS_BG', 'MERCURY_LIVE_GLYPHS', 'MERCURY_CRITTER_GAZE'],
   'splash-motion': ['MERCURY_LAUNCH_RIPPLE', 'MERCURY_REDUCED_MOTION'],
-  'splash-handover': ['MERCURY_SPLASH_HANDOFF', 'MERCURY_LAUNCH_ID'],
+  'splash-handover': ['MERCURY_SPLASH_HANDOFF', 'MERCURY_LAUNCH_ID', 'MERCURY_SPLASH_DELEGATED'],
   concourse: ['MERCURY_CONCOURSE', 'MERCURY_CONCOURSE_WORKER'],
   'spawn-switches': ['MERCURY_SESSION_SUBAGENTS'],
 }
@@ -265,6 +267,12 @@ function probeVector(clusterName: string, cluster: string[], vec: string[]): voi
     if (matching.apply?.spliceArg !== '--continue') {
       assertionFailures++
       console.log(`     matching-id application diverged under ${JSON.stringify(vec)}`)
+    }
+    const prompted = decideDirectSplash({ args: ['fix the tests'], delegated: flagEnv('MERCURY_SPLASH_DELEGATED') === '1', stdinTTY: true, stdoutTTY: true, env: process.env })
+    const wantPrompted = !expectOn('MERCURY_SPLASH_DELEGATED') ? 'argv' : expectOn('MERCURY_SPLASH_HANDOFF') ? 'launcher-handed-over' : 'run'
+    if ((prompted.run ? 'run' : prompted.reason) !== wantPrompted) {
+      assertionFailures++
+      console.log(`     a delegated splash and the handoff marker diverged (${prompted.run ? 'run' : prompted.reason} ≠ ${wantPrompted}) under ${JSON.stringify(vec)}`)
     }
   }
 }

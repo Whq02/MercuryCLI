@@ -77,24 +77,29 @@ or a folder inside one) is treated as another tool's directory:
 Mercury never signs in or bills through its login and writes no identity
 into it; the accounts board shows it for information only.
 
-On an interactive boot the launcher paints the enter screen before the main
-bundle loads (release archives carry it as `splash.mjs` + `splash-core.mjs`);
-`run`, help and version runs and non-TTY invocations skip it, and
-`MERCURY_SPLASH=off` skips it always. A direct `node dist/mercury.mjs` start
-paints it too: the runtime runs the same asset itself (found beside the
-bundle first, where the build copies the pair, then in the config
-home, then in the source tree) and hands over by the launcher's own
-exit-code contract, so the boot that follows is the same on both roads. A
-start with any argument boots straight, and a launcher-started boot is never
+On an interactive boot the enter screen plays while Mercury loads (release
+archives carry it as `splash.mjs` + `splash-core.mjs`); `run`, help and
+version runs and non-TTY invocations skip it, and `MERCURY_SPLASH=off` skips
+it always. The POSIX launcher leaves it to the runtime with the one-shot
+marker `MERCURY_SPLASH_DELEGATED`: the runtime starts the splash as its own
+child, loads its session code while the splash holds the terminal, and
+touches the terminal only once the splash has exited. A signal the runtime
+receives meanwhile goes to the splash first, and a runtime that exits early
+takes the splash down with it. The Windows launchers run the splash before
+the runtime starts. A direct `node dist/mercury.mjs` start takes the POSIX
+road: the runtime runs the same asset itself (found beside the bundle first,
+where the build copies the pair, then in the config home, then in the source
+tree), so the boot that follows is the same on every road. A direct start with
+any argument boots straight, and a boot whose launcher ran the splash is never
 splashed twice.
 
 The handover is the splash's exit code, and nothing else: `0` hands over
 inside a held alternate screen (the runtime takes the buffer over without
 re-entering it), `20` hands over with the screen restored, `130` is a cancel
 (the boot stands down), and any other code indicates an abnormal exit, in which
-case the launcher restores the terminal in one bounded write (synchronized output closed,
+case the terminal is restored in one bounded write (synchronized output closed,
 alternate scroll off, the alternate screen left, the cursor shown, the
-background handed back) and boots plain. A handover arms the one-shot marker
+background handed back) and the boot goes on plain. A handover arms the one-shot marker
 `MERCURY_SPLASH_HANDOFF`; the runtime then reads the enter-screen choice
 (`splash-action.json` under the config home, matched to the launch's own id)
 and deletes both, so no child ever inherits them. The launchers parse nothing
@@ -265,7 +270,7 @@ disables the check, the cache and both notices.
 
 - **The boot beacon.** The splash records
   each interactive handoff in `<config-home>/boot-attempts.json` before
-  the runtime starts, and the runtime clears the file once interactive startup
+  the runtime takes the terminal, and the runtime clears the file once interactive startup
   completes. If Mercury fails to start three times in a row, `mercury health`
   and `mercury update` report the repeated startup failures and suggest
   `mercury update --rollback`. Reads are validated and fail-soft so the

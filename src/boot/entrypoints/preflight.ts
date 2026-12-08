@@ -48,18 +48,28 @@ export async function preflight(): Promise<void> {
   }
   await import('../../platform/environment/agyLaunchRoots.js')
 
-  const { flagEnv } = await import('../../platform/substrate/flagRegistry.js')
+  const { deleteFlagEnv, flagEnv } = await import('../../platform/substrate/flagRegistry.js')
   const env = hostEnv()
   const userHome = env.HOME || env.USERPROFILE
   const home = flagEnv('MERCURY_CONFIG_DIR', env) || flagEnv('MERCURY_HOME', env) || (userHome ? join(userHome, '.mercury') : null)
   const consoleWantsUtf8 = consoleNeedsUtf8Codepage() && flagEnv('MERCURY_WIN32_UTF8_PRESET', env) !== '1'
-  if (args.length === 0 && process.stdout.isTTY && !projectGiven) {
+  const splashDelegated = flagEnv('MERCURY_SPLASH_DELEGATED', env) === '1'
+  if (splashDelegated) deleteFlagEnv('MERCURY_SPLASH_DELEGATED')
+  if ((splashDelegated || args.length === 0) && process.stdout.isTTY && !projectGiven) {
     if (consoleWantsUtf8) {
       const { ensureWin32ConsoleUtf8 } = await import('../../platform/node-runtime/win32Console.js')
       ensureWin32ConsoleUtf8()
     }
-    const { runDirectSplash } = await import('../../platform/substrate/directSplash.js')
-    if (runDirectSplash({ home }).verdict === 'cancel') return
+    const { startDirectSplash } = await import('../../platform/substrate/directSplash.js')
+    const splash = startDirectSplash({ home, delegated: splashDelegated })
+    if (splash.verdict === 'started') {
+      void import('./app.js').then(({ loadDispatch }) => loadDispatch()).catch(passedOver)
+      void import('../main.js').catch(passedOver)
+      const settled = await splash.settled
+      if (settled.verdict === 'cancel') process.exit(settled.code)
+      const { adoptLauncherAltHold } = await import('../../screen/renderer/launcherAltHold.js')
+      adoptLauncherAltHold()
+    }
   }
   const splashTruecolor =
     flagEnv('MERCURY_SPLASH_HANDOFF', env) === '1'

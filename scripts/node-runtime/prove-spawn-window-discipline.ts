@@ -39,10 +39,10 @@ const ALLOWLIST: ReadonlyArray<{ path: string; callee: string; value: string; co
   },
   {
     path: 'src/platform/substrate/directSplash.ts',
-    callee: 'spawnSync',
+    callee: 'spawn',
     value: 'false',
     count: 1,
-    reason: 'the launch splash asset IS the screen on a direct start (stdio inherit); CREATE_NO_WINDOW would sever it from this console',
+    reason: 'the launch splash asset IS the screen while the runtime loads beside it (stdio inherit); CREATE_NO_WINDOW would sever it from this console',
   },
   {
     path: 'src/platform/git/worktree/worktree.ts',

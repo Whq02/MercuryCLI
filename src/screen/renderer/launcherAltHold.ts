@@ -2,14 +2,23 @@ import { deleteFlagEnv, flagEnv } from '../../platform/substrate/flagRegistry.js
 import { noteModesImported, noteModeReleased } from './root/terminalModeLedger.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-let heldPending = flagEnv('MERCURY_ALT_HELD') === '1'
-
-if (heldPending) deleteFlagEnv('MERCURY_ALT_HELD')
-
 const TRANSFERRED_MODES = ['alt-screen', 'alternate-scroll', 'cursor-hidden'] as const
-if (heldPending) noteModesImported('launcher-splash', TRANSFERRED_MODES)
 
-const heldAtBoot = heldPending
+let heldPending = false
+let heldAtBoot = false
+
+export function adoptLauncherAltHold(): void {
+  if (heldAtBoot || flagEnv('MERCURY_ALT_HELD') !== '1') return
+  deleteFlagEnv('MERCURY_ALT_HELD')
+  heldPending = true
+  heldAtBoot = true
+  noteModesImported('launcher-splash', TRANSFERRED_MODES)
+  process.on('exit', () => {
+    releaseLauncherAltHoldNow()
+  })
+}
+
+adoptLauncherAltHold()
 
 export function launcherHeldAtBoot(): boolean {
   return heldAtBoot
@@ -39,10 +48,4 @@ export function releaseLauncherAltHoldNow(): void {
     passedOver(error)
   }
   for (const mode of TRANSFERRED_MODES) noteModeReleased('launcher-splash', mode)
-}
-
-if (heldPending) {
-  process.on('exit', () => {
-    releaseLauncherAltHoldNow()
-  })
 }

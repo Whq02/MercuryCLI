@@ -231,22 +231,28 @@ section('(6) console UTF-8 + enter-screen chain — structural, all three')
 
   for (const [name, text] of [['POSIX', posix], ['CMD', cmdT], ['PS1', ps1T]] as const) {
     check(`${name} chains the packaged splash`, text.includes('splash.mjs'))
-    check(`${name} hands over via MERCURY_ALT_HELD`, text.includes('MERCURY_ALT_HELD'))
     check(`${name} honors MERCURY_NO_BANNER + MERCURY_SPLASH=off`, text.includes('MERCURY_NO_BANNER') && text.includes('MERCURY_SPLASH'))
     for (const verb of ['health', 'install', 'update', 'acp', 'mcp']) {
       check(`${name} boots straight for the '${verb}' verb`, text.includes(verb))
     }
     check(`${name} still boots mercury.mjs with forwarded args`, text.includes('mercury.mjs'))
-    check(`${name} post-child heal resets focus tracking after the alt-screen exit`, name === 'POSIX' || text.includes('?1049l\\x1b[?1004l\\x1b[?25h'))
+  }
+  for (const [name, text] of [['CMD', cmdT], ['PS1', ps1T]] as const) {
+    check(`${name} hands over via MERCURY_ALT_HELD`, text.includes('MERCURY_ALT_HELD'))
+    check(`${name} post-child heal resets focus tracking after the alt-screen exit`, text.includes('?1049l\\x1b[?1004l\\x1b[?25h'))
     const heals = text.split('\n').filter(l => l.includes('process.stdout.write(') && l.includes('?1049l'))
     check(`${name} every heal opens with ?2026l (${heals.length} heal${heals.length === 1 ? '' : 's'})`, heals.length >= 1 && heals.every(l => l.includes('\\x1b[?2026l\\x1b[0m')))
   }
+  check(
+    'POSIX leaves the splash run, its exit code, the hold marker and the heal to the runtime (MERCURY_SPLASH_DELEGATED) — no splash node run, no exit-code capture, no heal write of its own',
+    posix.includes('MERCURY_SPLASH_DELEGATED=1') && !posix.includes('"$node_bin" "$dir/splash.mjs"') && !posix.includes('MERCURY_SA_EXIT') && !posix.includes('MERCURY_ALT_HELD') && !posix.split('\n').some(l => l.includes('process.stdout.write(')),
+  )
   check('POSIX execs the runtime — one process, no wrapper pid (a signal to the started pid reaches the run; ctrl+z hands the terminal to the shell)', posix.includes('exec "$node_bin" "$dir/mercury.mjs" "$@"') && !/\nrt=\$\?/.test(posix))
   check('POSIX gates on BOTH stdin+stdout TTY', posix.includes('[ -t 0 ] && [ -t 1 ]'))
   check('POSIX carries no splash-action reader (BM-30 ratchet)', !posix.includes('IFS= read -r MERCURY_SA_ACT') && !posix.includes('rm -f "$MERCURY_SA_TXT"') && !posix.includes('SPLASH_ACTION_CONSUMER'))
   check('CMD carries no splash-action reader (BM-30 ratchet — the killer line)', !cmdT.includes('set /p "') && !cmdT.includes('<"%MERCURY_SA_HOME%') && !cmdT.includes('del /q "%MERCURY_SA_HOME%'))
   check('PS1 carries no splash-action reader (BM-30 ratchet)', !ps1T.includes('Get-Content -LiteralPath $saTxt') && !ps1T.includes("Join-Path $saHome 'splash-action.txt'"))
-  check('all THREE arm the runtime consumer on a handoff (MERCURY_SPLASH_HANDOFF=1 on exit 0 AND 20)', posix.includes('MERCURY_SPLASH_HANDOFF=1') && cmdT.includes('set "MERCURY_SPLASH_HANDOFF=1"') && ps1T.includes("$env:MERCURY_SPLASH_HANDOFF = '1'"))
+  check('CMD and PS1 arm the runtime consumer on a handoff (MERCURY_SPLASH_HANDOFF=1 on exit 0 AND 20); POSIX arms nothing, the runtime arms it from the exit code it reads', cmdT.includes('set "MERCURY_SPLASH_HANDOFF=1"') && ps1T.includes("$env:MERCURY_SPLASH_HANDOFF = '1'") && !posix.includes('MERCURY_SPLASH_HANDOFF'))
   check('all THREE mint MERCURY_LAUNCH_ID before the splash (LH-01)', posix.includes('MERCURY_LAUNCH_ID="posix-$$-') && cmdT.includes('set "MERCURY_LAUNCH_ID=cmd-%RANDOM%') && ps1T.includes('$env:MERCURY_LAUNCH_ID = "ps-$PID-'))
   check('PS1 snapshots + restores its owned env keys (PS-01 transaction), the launcher marker among them', ps1T.includes('$mercuryEnvSnapshot') && ps1T.includes('} finally {') && ps1T.includes("'MERCURY_SPLASH_HANDOFF','MERCURY_ALT_HELD','MERCURY_LAUNCH_ID','MERCURY_WIN32_UTF8_PRESET','MERCURY_LAUNCHER','NODE_COMPILE_CACHE'"))
   check('PS1 marks the road (MERCURY_LAUNCHER=ps1) inside the transaction, before any node start — PowerShell drops the first -- for a script, and the runtime hint says so under the marker', ps1T.indexOf("$env:MERCURY_LAUNCHER = 'ps1'") !== -1 && ps1T.indexOf('try {') !== -1 && ps1T.indexOf('& $nodeBin') !== -1 && ps1T.indexOf("$env:MERCURY_LAUNCHER = 'ps1'") > ps1T.indexOf('try {') && ps1T.indexOf("$env:MERCURY_LAUNCHER = 'ps1'") < ps1T.indexOf('& $nodeBin') && !cmdT.includes('MERCURY_LAUNCHER') && !posix.includes('MERCURY_LAUNCHER'))
@@ -273,8 +279,8 @@ section('(6) console UTF-8 + enter-screen chain — structural, all three')
     check('CMD honors a pre-set cache dir', cmdT.includes('if not defined NODE_COMPILE_CACHE'))
     check('PS1 honors a pre-set cache dir', ps1T.includes('-not $env:NODE_COMPILE_CACHE'))
     check(
-      'POSIX sets the cache env BEFORE the splash node run (splash parse caches too)',
-      posix.indexOf('NODE_COMPILE_CACHE') !== -1 && posix.indexOf('"$node_bin" "$dir/splash.mjs"') !== -1 && posix.indexOf('NODE_COMPILE_CACHE') < posix.indexOf('"$node_bin" "$dir/splash.mjs"'),
+      'POSIX sets the cache env BEFORE it execs the runtime (the splash the runtime starts inherits it, so the splash parse caches too)',
+      posix.indexOf('NODE_COMPILE_CACHE') !== -1 && posix.indexOf('exec "$node_bin" "$dir/mercury.mjs"') !== -1 && posix.indexOf('NODE_COMPILE_CACHE') < posix.indexOf('exec "$node_bin" "$dir/mercury.mjs"'),
     )
     check(
       'CMD sets the cache env BEFORE the splash node run',
@@ -299,8 +305,14 @@ section('(6) console UTF-8 + enter-screen chain — structural, all three')
       check('the substring gate arithmetic: <=200 passes, >200 trips', under.slice(WIN32_COMPILE_CACHE_DIR_MAX) === '' && over.slice(WIN32_COMPILE_CACHE_DIR_MAX) !== '')
     }
   }
-  check('POSIX captures the splash exit code (the ONE handover channel)', posix.includes('MERCURY_SA_EXIT=$?'))
-  check('POSIX honors the 130 cancel stand-down (via BM-30 exit codes)', posix.includes('[ "$MERCURY_SA_EXIT" = "130" ]'))
+  check(
+    'POSIX delegates on the enter-screen branch alone, right after minting the launch id (never on the static wordmark branch)',
+    posix.indexOf('[ -f "$dir/splash.mjs" ]') !== -1 &&
+      posix.indexOf('[ -f "$dir/splash.mjs" ]') < posix.indexOf('export MERCURY_LAUNCH_ID') &&
+      posix.indexOf('export MERCURY_LAUNCH_ID') < posix.indexOf('export MERCURY_SPLASH_DELEGATED') &&
+      posix.indexOf('export MERCURY_SPLASH_DELEGATED') < posix.indexOf('_mercury_banner_depth=1') &&
+      posix.split('MERCURY_SPLASH_DELEGATED=1').length === 2,
+  )
   check('POSIX keeps the static wordmark fallback', posix.includes('MERCURY') && posix.includes('printf'))
   {
     check('CMD probe reads stdin.isTTY only (stdout is the version channel)', SPLASH_VERSION_TTY_PROBE_JS.includes('process.stdin.isTTY') && !SPLASH_VERSION_TTY_PROBE_JS.includes('process.stdout.isTTY'))
@@ -340,41 +352,15 @@ section('(7) POSIX chain — skip laws both directions (pipes + a real PTY)')
 {
   const chainDir = join(base, 'chain app')
   const chainHome = join(base, 'chain home')
-  const projectDir = join(base, 'picked project')
   mkdirSync(chainDir, { recursive: true })
   mkdirSync(chainHome, { recursive: true })
-  mkdirSync(projectDir, { recursive: true })
   writeFileSync(
     join(chainDir, 'mercury.mjs'),
-    `console.log(JSON.stringify({ args: process.argv.slice(2), cwd: require('fs').realpathSync(process.cwd()), alt: process.env.MERCURY_ALT_HELD || '', handoff: process.env.MERCURY_SPLASH_HANDOFF || '', launchId: process.env.MERCURY_LAUNCH_ID || '' }))\n`,
+    `console.log(JSON.stringify({ args: process.argv.slice(2), cwd: require('fs').realpathSync(process.cwd()), alt: process.env.MERCURY_ALT_HELD || '', handoff: process.env.MERCURY_SPLASH_HANDOFF || '', delegated: process.env.MERCURY_SPLASH_DELEGATED || '', launchId: process.env.MERCURY_LAUNCH_ID || '' }))\n`,
   )
   writeFileSync(
     join(chainDir, 'splash.mjs'),
-    `const fs = require('fs')
-const home = process.env.MERCURY_HOME
-const mode = process.env.MERCURY_TEST_SPLASH_MODE || 'handoff'
-fs.writeFileSync(home + '/splash-ran.marker', JSON.stringify({ tty: Boolean(process.stdout.isTTY) }))
-// the launcher-facing handover is the EXIT CODE alone; the JSON
-// receipt is for the RUNTIME consumer (the launcher must neither read nor
-// delete it — these legs assert exactly that).
-if (mode === 'handoff') {
-  fs.writeFileSync(home + '/splash-action.json', JSON.stringify({ version: 1, ts: Date.now(), action: 'continue', dir: process.env.MERCURY_TEST_PROJECT, screen: 'held' }))
-  process.exit(0)
-} else if (mode === 'restored') {
-  fs.writeFileSync(home + '/splash-action.json', JSON.stringify({ version: 1, ts: Date.now(), screen: 'restored' }))
-  process.exit(20)
-} else if (mode === 'cancel') {
-  fs.writeFileSync(home + '/splash-action.json', JSON.stringify({ version: 1, ts: Date.now(), action: 'cancel', screen: 'restored' }))
-  process.exit(130)
-} else if (mode === 'die') {
-  process.exit(7)
-} else if (mode === 'garbage-receipt') {
-  // the 1.5.4 murder bytes: an LF-only multi-line receipt (+ a rogue twin) —
-  // the launcher must be IMMUNE to receipt content by construction
-  fs.writeFileSync(home + '/splash-action.json', '\\n\\nheld\\n')
-  fs.writeFileSync(home + '/splash-action.txt', '\\n\\nheld\\n')
-  process.exit(0)
-}\n`,
+    `require('fs').writeFileSync(process.env.MERCURY_HOME + '/splash-ran.marker', 'ran')\n`,
   )
   const chainLauncher = join(chainDir, 'mercury')
   writeFileSync(chainLauncher, posixLauncher(policy))
@@ -388,10 +374,9 @@ if (mode === 'handoff') {
       MERCURY_CONFIG_DIR: chainHome,
       MERCURY_HOME: chainHome,
       MERCURY_HOME: chainHome,
-      MERCURY_TEST_PROJECT: projectDir,
       ...extra,
     }
-    for (const k of ['MERCURY_NO_BANNER', 'MERCURY_SPLASH', 'MERCURY_FULLSCREEN', 'MERCURY_ALT_HELD']) {
+    for (const k of ['MERCURY_NO_BANNER', 'MERCURY_SPLASH', 'MERCURY_FULLSCREEN', 'MERCURY_ALT_HELD', 'MERCURY_SPLASH_DELEGATED']) {
       if (!(k in extra)) delete env[k]
     }
     return env
@@ -399,10 +384,8 @@ if (mode === 'handoff') {
   const splashRan = (): boolean => existsSync(join(chainHome, 'splash-ran.marker'))
   const resetChain = (): void => {
     rmSync(join(chainHome, 'splash-ran.marker'), { force: true })
-    rmSync(join(chainHome, 'splash-action.json'), { force: true })
-    rmSync(join(chainHome, 'splash-action.txt'), { force: true })
   }
-  const lastJson = (out: string): { args: string[]; cwd: string; alt: string; handoff: string; launchId: string } | null => {
+  const lastJson = (out: string): { args: string[]; cwd: string; alt: string; handoff: string; delegated: string; launchId: string } | null => {
     const lines = out
       .split(/\r?\n/)
       .map(l => {
@@ -412,7 +395,7 @@ if (mode === 'handoff') {
       .filter(l => l.startsWith('{'))
     if (lines.length === 0) return null
     try {
-      return JSON.parse(lines[lines.length - 1]!) as { args: string[]; cwd: string; alt: string; handoff: string; launchId: string }
+      return JSON.parse(lines[lines.length - 1]!) as { args: string[]; cwd: string; alt: string; handoff: string; delegated: string; launchId: string }
     } catch {
       return null
     }
@@ -437,7 +420,7 @@ if (mode === 'handoff') {
     const r = spawnSync('sh', [chainLauncher], { encoding: 'utf8', env: chainEnv(), timeout: 30_000 })
     const j = lastJson(r.stdout)
     check('pipes: splash skipped (non-TTY)', !splashRan())
-    check('pipes: mercury booted bare, no handover', j !== null && j.args.length === 0 && j.alt === '' && j.handoff === '', r.stdout.slice(0, 120))
+    check('pipes: mercury booted bare, no handover and nothing delegated', j !== null && j.args.length === 0 && j.alt === '' && j.handoff === '' && j.delegated === '', r.stdout.slice(0, 120))
   }
 
   const ptyProbe = runPty(['--version'], chainEnv())
@@ -446,57 +429,37 @@ if (mode === 'handoff') {
   } else {
     check('pty --version: splash skipped (flag law)', !splashRan())
     const jv = lastJson(ptyProbe.out)
-    check('pty --version: forwarded', jv !== null && jv.args.length === 1 && jv.args[0] === '--version', ptyProbe.out.slice(0, 120))
+    check('pty --version: forwarded, nothing delegated', jv !== null && jv.args.length === 1 && jv.args[0] === '--version' && jv.delegated === '', ptyProbe.out.slice(0, 120))
 
     resetChain()
     const rHealth = runPty(['health'], chainEnv())
     check('pty health: splash skipped (verb law)', !splashRan())
-    check('pty health: forwarded', (lastJson(rHealth.out)?.args ?? []).join(',') === 'health')
+    check('pty health: forwarded, nothing delegated', (lastJson(rHealth.out)?.args ?? []).join(',') === 'health' && lastJson(rHealth.out)?.delegated === '')
 
     resetChain()
     const rBare = runPty([], chainEnv())
     const jb = lastJson(rBare.out)
-    const marker = splashRan() ? JSON.parse(readFileSync(join(chainHome, 'splash-ran.marker'), 'utf8')) as { tty: boolean } : null
-    check('pty bare: the enter screen RAN', marker !== null, rBare.out.slice(0, 200))
-    check('pty bare: the splash saw a real TTY', marker?.tty === true)
+    check('pty bare: the launcher runs no splash itself (the runtime starts it beside its load)', !splashRan(), rBare.out.slice(0, 200))
+    check('pty bare: the enter screen is delegated to the runtime (MERCURY_SPLASH_DELEGATED=1)', jb?.delegated === '1', JSON.stringify(jb))
     check("pty bare: argv untouched (the --continue splice is the runtime consumer's)", jb !== null && jb.args.length === 0, JSON.stringify(jb))
     check("pty bare: cwd untouched (the chdir is the runtime consumer's)", jb !== null && jb.cwd === realpathSync(process.cwd()), `${jb?.cwd}`)
-    check('pty bare: alt-buffer handover marked (exit 0 = held)', jb?.alt === '1')
-    check('pty bare: the runtime consumer armed (MERCURY_SPLASH_HANDOFF=1)', jb?.handoff === '1')
+    check('pty bare: no hold marker and no handoff from the launcher (the runtime stamps both from the exit code it reads)', jb !== null && jb.alt === '' && jb.handoff === '', JSON.stringify(jb))
     check('pty bare: a launch id crossed env-down (LH-01)', jb !== null && jb.launchId.startsWith('posix-'), jb?.launchId)
-    check('pty bare: the receipt SURVIVES for the runtime (the launcher never touches it)', existsSync(join(chainHome, 'splash-action.json')))
 
     resetChain()
-    const rRest = runPty([], chainEnv({ MERCURY_TEST_SPLASH_MODE: 'restored' }))
-    const jr = lastJson(rRest.out)
-    check('pty restored(20): booted with the consumer armed and NO hold marker', jr !== null && jr.alt === '' && jr.handoff === '1', JSON.stringify(jr))
+    const rPrompt = runPty(['fix (this) thing'], chainEnv())
+    const jp = lastJson(rPrompt.out)
+    check('pty prompt: a positional prompt is a takeover — delegated too, the prompt forwarded whole', !splashRan() && jp !== null && jp.delegated === '1' && jp.args.join('|') === 'fix (this) thing', JSON.stringify(jp))
 
     resetChain()
-    const rCancel = runPty([], chainEnv({ MERCURY_TEST_SPLASH_MODE: 'cancel' }))
-    check('pty cancel(130): launcher exits 0', rCancel.status === 0, `status=${rCancel.status}`)
-    check('pty cancel(130): the app was NEVER booted', lastJson(rCancel.out) === null, rCancel.out.slice(0, 120))
-    check("pty cancel(130): the receipt is left for the next splash's sweep (launchers never delete)", existsSync(join(chainHome, 'splash-action.json')))
-
+    const rOff = runPty([], chainEnv({ MERCURY_SPLASH: 'off' }))
+    check('pty MERCURY_SPLASH=off: splash skipped, nothing delegated', !splashRan() && lastJson(rOff.out)?.delegated === '')
     resetChain()
-    const rDie = runPty([], chainEnv({ MERCURY_TEST_SPLASH_MODE: 'die' }))
-    const jd = lastJson(rDie.out)
-    check('pty die(7): the app STILL boots', jd !== null, rDie.out.slice(0, 160))
-    check('pty die(7): plain boot — no hold marker, no handoff', jd !== null && jd.alt === '' && jd.handoff === '', JSON.stringify(jd))
-
-    resetChain()
-    const rGarb = runPty([], chainEnv({ MERCURY_TEST_SPLASH_MODE: 'garbage-receipt' }))
-    const jg = lastJson(rGarb.out)
-    check('pty garbage-receipt: the boot is IMMUNE to receipt content', jg !== null && jg.handoff === '1', JSON.stringify(jg))
-
-    resetChain()
-    runPty([], chainEnv({ MERCURY_SPLASH: 'off' }))
-    check('pty MERCURY_SPLASH=off: splash skipped', !splashRan())
-    resetChain()
-    runPty([], chainEnv({ MERCURY_NO_BANNER: '1' }))
-    check('pty MERCURY_NO_BANNER=1: splash skipped', !splashRan())
+    const rNoBanner = runPty([], chainEnv({ MERCURY_NO_BANNER: '1' }))
+    check('pty MERCURY_NO_BANNER=1: splash skipped, nothing delegated', !splashRan() && lastJson(rNoBanner.out)?.delegated === '')
     resetChain()
     const rStatic = runPty([], chainEnv({ MERCURY_SPLASH: 'static' }))
-    check('pty MERCURY_SPLASH=static: splash skipped, wordmark shown', !splashRan() && rStatic.out.includes('MERCURY'))
+    check('pty MERCURY_SPLASH=static: splash skipped, wordmark shown, nothing delegated', !splashRan() && rStatic.out.includes('MERCURY') && lastJson(rStatic.out)?.delegated === '')
 
     const runProbePty = (shellCmd: string): { status: number | null; out: string } => {
       const py = [

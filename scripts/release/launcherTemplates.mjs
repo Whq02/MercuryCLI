@@ -172,37 +172,13 @@ if [ "$MERCURY_TAKEOVER" = "1" ] && [ -t 0 ] && [ -t 1 ] \\
     # so simultaneous launches sharing one home stay isolated.
     MERCURY_LAUNCH_ID="posix-$$-$(date +%s 2>/dev/null || echo 0)"
     export MERCURY_LAUNCH_ID
-    "$node_bin" "$dir/splash.mjs"
-    MERCURY_SA_EXIT=$?
-    # THE EXIT-CODE HANDOVER: this launcher parses NOTHING the splash
-    # writes — a launcher that reads the receipt file can die parsing it, so
-    # all three launchers read the exit code alone. Numeric branches only:
-    #   0 handoff+HELD · 20 handoff+RESTORED · 130 cancel · else abnormal.
-    # Action/dir ride splash-action.json to the RUNTIME consumer, armed by
-    # MERCURY_SPLASH_HANDOFF=1 (one-shot, consumed at cli entry).
-    if [ "$MERCURY_SA_EXIT" = "130" ]; then
-      # Ctrl-C / SIGTERM / the idle timeout on the enter screen cancels the
-      # BOOT: the splash restored the screen — stand down.
-      exit 0
-    fi
-    if [ "$MERCURY_SA_EXIT" = "0" ] || [ "$MERCURY_SA_EXIT" = "20" ]; then
-      MERCURY_SPLASH_HANDOFF=1
-      export MERCURY_SPLASH_HANDOFF
-    else
-      # abnormal splash death (nonzero, not the 130 cancel): a bounded,
-      # idempotent, owner-scoped heal — exactly the splash-ownable modes —
-      # and the runtime boots plain, WITHOUT a false hold marker. A splash
-      # failure may cost hold cosmetics, never the boot.
-      "$node_bin" -e 'process.stdout.write("\\x1b[?2026l\\x1b[0m\\x1b[?1007l\\x1b[?1049l\\x1b[?25h\\x1b]111\\x07")' 2>/dev/null || true
-    fi
-    # hand over inside the held alternate buffer (the boot black-beat fix) —
-    # exit 0 IS the settled held receipt (the splash exits 20 when it
-    # restored the screen instead). The app's root alt-screen mount
-    # consumes and deletes the marker.
-    if [ "$MERCURY_SA_EXIT" = "0" ] && [ "\${MERCURY_FULLSCREEN:-}" != "0" ]; then
-      MERCURY_ALT_HELD=1
-      export MERCURY_ALT_HELD
-    fi
+    # THE ENTER SCREEN RUNS BESIDE THE RUNTIME: the runtime starts the
+    # splash as its own child and loads while it plays, touching the
+    # terminal only after the splash has exited. It reads the exit code the
+    # way the cmd and ps1 launchers do (0 handoff+HELD · 20 handoff+RESTORED
+    # · 130 cancel · else abnormal), so this launcher parses nothing either.
+    MERCURY_SPLASH_DELEGATED=1
+    export MERCURY_SPLASH_DELEGATED
   else
     _mercury_banner_depth=1
     if [ "\${FORCE_COLOR+x}" = x ]; then

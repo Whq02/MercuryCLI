@@ -1,5 +1,5 @@
 
-import { spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { constants as osConstants } from 'node:os'
 import { join } from 'node:path'
@@ -30,6 +30,7 @@ export type DirectSplashSkip =
 
 export interface DirectSplashFacts {
   args: readonly string[]
+  delegated: boolean
   stdinTTY: boolean
   stdoutTTY: boolean
   env: Readonly<Record<string, string | undefined>>
@@ -38,7 +39,7 @@ export interface DirectSplashFacts {
 export type DirectSplashDecision = { run: true } | { run: false; reason: DirectSplashSkip }
 
 export function decideDirectSplash(f: DirectSplashFacts): DirectSplashDecision {
-  if (f.args.length > 0) return { run: false, reason: 'argv' }
+  if (f.args.length > 0 && !f.delegated) return { run: false, reason: 'argv' }
   if (!f.stdinTTY || !f.stdoutTTY) return { run: false, reason: 'not-a-tty' }
   if (flagEnv('MERCURY_SPLASH_HANDOFF', f.env) !== undefined || flagEnv('MERCURY_ALT_HELD', f.env) !== undefined) {
     return { run: false, reason: 'launcher-handed-over' }
@@ -113,13 +114,16 @@ export function shellExitCodeOf(r: { status: number | null; signal: NodeJS.Signa
   return 127
 }
 
-export type DirectSplashRun =
-  | { verdict: 'skipped'; reason: DirectSplashSkip }
-  | { verdict: SplashHandoverVerdict; asset: SplashAssetHit; exitCode: number }
+export type SplashSettled = { verdict: 'boot' } | { verdict: 'cancel'; code: number }
 
-export function runDirectSplash(opts: { home: string | null }): DirectSplashRun {
+export type DirectSplashStart =
+  | { verdict: 'skipped'; reason: DirectSplashSkip }
+  | { verdict: 'started'; asset: SplashAssetHit; settled: Promise<SplashSettled> }
+
+export function startDirectSplash(opts: { home: string | null; delegated: boolean }): DirectSplashStart {
   const decision = decideDirectSplash({
     args: process.argv.slice(2),
+    delegated: opts.delegated,
     stdinTTY: Boolean(process.stdin.isTTY),
     stdoutTTY: Boolean(process.stdout.isTTY),
     env: hostEnv(),
@@ -130,25 +134,48 @@ export function runDirectSplash(opts: { home: string | null }): DirectSplashRun 
   if (!flagEnv('MERCURY_LAUNCH_ID')) {
     setFlagEnv('MERCURY_LAUNCH_ID', `direct-${process.pid}-${Date.now()}`)
   }
-  const outlive = (): void => {}
-  process.on('SIGINT', outlive)
-  let exitCode: number
-  try {
-    const r = spawnSync(process.execPath, [asset.driver], {
-      stdio: 'inherit',
-      env: hostEnv(),
-      windowsHide: false,
-    })
-    exitCode = shellExitCodeOf(r)
-  } finally {
-    process.removeListener('SIGINT', outlive)
-  }
-  const verdict = applySplashExit(exitCode, hostEnv(), bytes => {
-    try {
-      process.stdout.write(bytes)
-    } catch (error) {
-      passedOver(error)
-    }
+  return { verdict: 'started', asset, settled: runSplashBeside(asset.driver) }
+}
+
+const PASSED_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
+
+export function runSplashBeside(driver: string): Promise<SplashSettled> {
+  const child = spawn(process.execPath, [driver], {
+    stdio: 'inherit',
+    env: hostEnv(),
+    windowsHide: false,
   })
-  return { verdict, asset, exitCode }
+  let received: NodeJS.Signals | null = null
+  const pass = (signal: NodeJS.Signals): void => {
+    received ??= signal
+    if (process.platform !== 'win32') child.kill(signal)
+  }
+  const leave = (): void => {
+    child.kill('SIGTERM')
+  }
+  for (const signal of PASSED_SIGNALS) process.on(signal, pass)
+  process.on('exit', leave)
+  return new Promise(resolve => {
+    let settled = false
+    const settle = (r: { status: number | null; signal: NodeJS.Signals | null; error?: Error }): void => {
+      if (settled) return
+      settled = true
+      for (const signal of PASSED_SIGNALS) process.removeListener(signal, pass)
+      process.removeListener('exit', leave)
+      if (received === 'SIGTERM' || received === 'SIGHUP') {
+        resolve({ verdict: 'cancel', code: shellExitCodeOf({ status: null, signal: received }) })
+        return
+      }
+      const verdict = applySplashExit(shellExitCodeOf(r), hostEnv(), bytes => {
+        try {
+          process.stdout.write(bytes)
+        } catch (error) {
+          passedOver(error)
+        }
+      })
+      resolve(verdict === 'cancel' ? { verdict, code: 0 } : { verdict })
+    }
+    child.once('error', error => settle({ status: null, signal: null, error }))
+    child.once('exit', (status, signal) => settle({ status, signal }))
+  })
 }
