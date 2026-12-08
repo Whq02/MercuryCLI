@@ -127,7 +127,7 @@ section('§8 the screen: the collapsed line shows the cause, and a failed result
   const React = (await import('react')).default
   const { renderToString } = await import(path.join(import.meta.dir, '../../src/screen/renderer/staticRender.tsx'))
   const { renderToolUseErrorMessage, renderToolResultMessage } = await import(path.join(import.meta.dir, '../../src/tools/lsp/rows.tsx'))
-  const tagged = '<tool_use_error>diagnostics requires paths (up to 50 files or directories) or filePath for one file; neither was given. Example: {"operation":"diagnostics","paths":["/absolute/path/a.ts","/absolute/path/src"]}. Nothing was sent to a language server.</tool_use_error>'
+  const tagged = '<tool_use_error>diagnostics requires paths (up to 500 files or directories) or filePath for one file; neither was given. Example: {"operation":"diagnostics","paths":["/absolute/path/a.ts","/absolute/path/src"]}. Nothing was sent to a language server.</tool_use_error>'
   const collapsed = await renderToString(React.createElement(React.Fragment, null, renderToolUseErrorMessage(tagged, { verbose: false })), 160)
   check('the collapsed error line names the cause', /LspRead: diagnostics requires paths/.test(collapsed), collapsed)
   check('…and no longer says the bare "LSP operation failed"', !/LSP operation failed/.test(collapsed), collapsed)
@@ -146,6 +146,22 @@ await withServer('fail-then-ok', { env: { FAILING_LSP_MODE: 'fail-then-ok', FAIL
   check('isError false', out.isError === false, out.text)
   check('both files checked, one error found', /^2 of 2 file\(s\) checked — 1 error\(s\)/.test(out.text), out.text)
   check('the fixture’s diagnostic is listed', /main\.ts:2:14 fixture-ts 2322/.test(out.text), out.text)
+})
+
+section('a large refactor checks each file once in bounded parallel pulls, reporting in path order')
+await withServer('slow-diagnostics', {}, async door => {
+  const names = Array.from({ length: 120 }, (_, i) => `${String(i).padStart(3, '0')}.ts`)
+  const bulk = writeProject(project, 'bulk', Object.fromEntries(names.map(name => [name, 'export {}\n'])))
+  const start = performance.now()
+  for (let i = 0; i < 100; i += 50) {
+    await door.drive({ operation: 'diagnostics', paths: names.slice(i, i + 50).map(name => path.join(bulk, name)) })
+  }
+  console.log(`  100 files (two 50-file batches): ${Math.round(performance.now() - start)} ms`)
+  const scan = await door.drive({ operation: 'diagnostics', paths: [bulk, path.join(bulk, names[0]!)] })
+  const rows = [...scan.text.matchAll(/bulk\/(\d+\.ts):2:14 fixture-ts 2322 pending (\d+)/g)]
+  const peak = Math.max(...rows.map(row => Number(row[2])))
+  check('120 exact findings despite overlapping paths', !scan.isError && scan.text.startsWith('120 of 120 file(s) checked — 120 error(s)') && JSON.stringify(rows.map(row => row[1])) === JSON.stringify(names), scan.text.slice(0, 350))
+  check('the server saw simultaneous but bounded pulls', peak > 1 && peak <= 8, `peak ${peak}`)
 })
 
 cleanup(scratch)

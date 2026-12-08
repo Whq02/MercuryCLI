@@ -29,6 +29,7 @@ const send = row => {
 const refuseInitialize = mode === 'refuse-initialize' || (mode === 'fail-then-ok' && spawnOrdinal <= failTimes)
 const diagnostic = { range: { start: { line: 1, character: 13 }, end: { line: 1, character: 18 } }, severity: 1, code: 2322, source: 'fixture-ts', message: "Type 'number' is not assignable to type 'string'." }
 
+let pendingDiagnostics = 0
 let buffer = Buffer.alloc(0)
 process.stdin.on('data', chunk => {
   buffer = Buffer.concat([buffer, chunk])
@@ -49,7 +50,14 @@ process.stdin.on('data', chunk => {
     } else if (row.method === 'textDocument/diagnostic') {
       if (mode === 'refuse-diagnostics') send({ id: row.id, error: { code: -32603, message: 'TypeScript diagnostic request failed: fixture compiler failure' } })
       else if (mode === 'never-answer-diagnostics') continue
-      else send({ id: row.id, result: { kind: 'full', items: row.params?.textDocument?.uri?.endsWith('main.ts') ? [diagnostic] : [] } })
+      else if (mode === 'slow-diagnostics') {
+        const pending = ++pendingDiagnostics
+        const index = Number(/(\d+)\.ts$/.exec(row.params.textDocument.uri)[1])
+        setTimeout(() => {
+          pendingDiagnostics--
+          send({ id: row.id, result: { kind: 'full', items: [{ ...diagnostic, message: `pending ${pending}` }] } })
+        }, 20 + index % 8)
+      } else send({ id: row.id, result: { kind: 'full', items: row.params?.textDocument?.uri?.endsWith('main.ts') ? [diagnostic] : [] } })
     } else if (row.method === 'shutdown') send({ id: row.id, result: null })
     else send({ id: row.id, result: null })
   }

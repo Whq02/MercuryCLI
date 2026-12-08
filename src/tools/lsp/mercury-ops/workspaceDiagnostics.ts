@@ -1,34 +1,40 @@
 import type { Dirent } from 'node:fs'
-import { readdir, stat } from 'node:fs/promises'
+import { readdir, realpath, stat } from 'node:fs/promises'
 import { basename, extname, resolve } from 'node:path'
 import { LSP_ONE_LINE_MAX } from '../../../integrations/lsp/failureWords.js'
 import { isLspStartFailure } from '../../../integrations/lsp/LSPServerInstance.js'
 import { collapseAndClip } from '../../../platform/text/strings.js'
+import { mapWithConcurrency } from '../../../platform/async/concurrency.js'
+import { foldCaseInsensitivePath } from '../../../platform/host-os/paths.js'
+import { WORKSPACE_DIAG_FILE_CAP } from '../schemas.js'
 import type { MercuryLspOpOutput, OpEnv } from './types.js'
-import { WORKSPACE_DIAG_FILE_CAP, IGNORED_WALK_DIRS, displayPathFor, sortDiagnostics, formatDiagnosticLine, countBySeverity, syncFileFromDisk } from './shared.js'
+import { IGNORED_WALK_DIRS, displayPathFor, sortDiagnostics, formatDiagnosticLine, countBySeverity, syncFileFromDisk } from './shared.js'
 import { remedyForUnclaimedExtension, pullFileDiagnostics, unavailableWords } from './pull.js'
 
 export async function opWorkspaceDiagnostics(env: OpEnv): Promise<MercuryLspOpOutput> {
   const paths = env.input.paths ?? []
+  const seen = new Set<string>()
   const included: string[] = []
   const skipped: string[] = []
   const unclaimed: string[] = []
   const unreadable: string[] = []
   let truncated = false
 
-  const includeFile = (abs: string): void => {
-    if (included.length >= WORKSPACE_DIAG_FILE_CAP) {
-      truncated = true
-      return
-    }
-    if (env.manager.getServerForFile(abs)) included.push(abs)
-    else {
+  const includeFile = (abs: string, physical: string): void => {
+    const key = foldCaseInsensitivePath(physical)
+    if (seen.has(key)) return
+    if (!env.manager.getServerForFile(abs)) {
       skipped.push(abs)
       unclaimed.push(abs)
+    } else if (included.length >= WORKSPACE_DIAG_FILE_CAP) {
+      truncated = true
+    } else {
+      seen.add(key)
+      included.push(abs)
     }
   }
 
-  const walkDirectory = async (dir: string): Promise<void> => {
+  const walkDirectory = async (dir: string, physical: string): Promise<void> => {
     if (truncated) return
     let entries: Dirent[]
     try {
@@ -52,27 +58,29 @@ export async function opWorkspaceDiagnostics(env: OpEnv): Promise<MercuryLspOpOu
     }
     for (const file of files) {
       if (truncated) return
-      includeFile(file)
+      includeFile(file, resolve(physical, basename(file)))
     }
     for (const subdirectory of subdirectories) {
       if (truncated) return
-      await walkDirectory(subdirectory)
+      await walkDirectory(subdirectory, resolve(physical, basename(subdirectory)))
     }
   }
 
   for (const raw of paths) {
     if (truncated) break
     const abs = resolve(env.cwd, raw)
+    let physical: string
     let stats
     try {
+      physical = await realpath(abs)
       stats = await stat(abs)
     } catch {
       skipped.push(abs)
       unreadable.push(abs)
       continue
     }
-    if (stats.isDirectory()) await walkDirectory(abs)
-    else includeFile(abs)
+    if (stats.isDirectory()) await walkDirectory(abs, physical)
+    else includeFile(abs, physical)
   }
 
   const listed = (items: string[]): string => {
@@ -121,47 +129,52 @@ export async function opWorkspaceDiagnostics(env: OpEnv): Promise<MercuryLspOpOu
     for (const failure of words.servers) failedServers.set(failure.server, failure.cause)
     if (words.remedy !== '') remedies.add(words.remedy)
   }
-  for (const abs of included) {
-    const display = displayPathFor(env.cwd, abs)
+  const reports = await mapWithConcurrency(included.sort(), 8, async abs => {
     try {
       await syncFileFromDisk(env.manager, abs, env.context)
-      const pulled = await pullFileDiagnostics(env.manager, abs)
-      if (pulled.kind === 'fresh' || pulled.kind === 'unchanged') {
-        answered++
-        if (pulled.items.length > 0) {
-          filesWithFindings++
-          const counts = countBySeverity(pulled.items)
-          errors += counts.errors
-          warnings += counts.warnings
-          totalDiagnostics += pulled.items.length
-          for (const item of sortDiagnostics(pulled.items)) {
-            lines.push(`  ${formatDiagnosticLine(display, item)}`)
-          }
-        }
-        if (pulled.failed && pulled.failed.length > 0) {
-          const words = unavailableWords(pulled.failed, abs, env.cwd)
-          lines.push(`  partly checked: ${display} — ${words.what}`)
-          for (const failure of words.servers) failedServers.set(failure.server, failure.cause)
-        }
-      } else if (pulled.kind === 'unavailable') {
-        notChecked(display, unavailableWords(pulled.failed, abs, env.cwd))
-      } else if (pulled.kind === 'unsupported') {
-        indeterminate++
-        lines.push(`  indeterminate: ${display} — ${pulled.pushOnly.join(', ')} publish${pulled.pushOnly.length === 1 ? 'es' : ''} diagnostics instead of answering requests, and no report arrived within 5 s`)
-      } else if (pulled.kind === 'no-claimant') {
-        indeterminate++
-        lines.push(`  indeterminate: ${display} — no language server claims this extension (nothing to pull)`)
-      } else {
-        indeterminate++
-        lines.push(`  indeterminate: ${display} — ${pulled.detail}`)
-      }
+      return { abs, pulled: await pullFileDiagnostics(env.manager, abs) }
     } catch (error) {
       const primary = env.manager.getServerForFile(abs)
-      if (isLspStartFailure(error) && primary !== undefined) {
-        notChecked(display, unavailableWords([{ server: primary, stage: 'start', cause: error.lspCause, startFailure: error }], abs, env.cwd))
-      } else {
-        notChecked(display, { what: error instanceof Error ? error.message : String(error), remedy: '', servers: [] })
+      const failure = isLspStartFailure(error) && primary !== undefined
+        ? unavailableWords([{ server: primary, stage: 'start', cause: error.lspCause, startFailure: error }], abs, env.cwd)
+        : { what: error instanceof Error ? error.message : String(error), remedy: '', servers: [] }
+      return { abs, failure }
+    }
+  })
+  for (const { abs, pulled, failure } of reports) {
+    const display = displayPathFor(env.cwd, abs)
+    if (!pulled) {
+      notChecked(display, failure)
+      continue
+    }
+    if (pulled.kind === 'fresh' || pulled.kind === 'unchanged') {
+      answered++
+      if (pulled.items.length > 0) {
+        filesWithFindings++
+        const counts = countBySeverity(pulled.items)
+        errors += counts.errors
+        warnings += counts.warnings
+        totalDiagnostics += pulled.items.length
+        for (const item of sortDiagnostics(pulled.items)) {
+          lines.push(`  ${formatDiagnosticLine(display, item)}`)
+        }
       }
+      if (pulled.failed && pulled.failed.length > 0) {
+        const words = unavailableWords(pulled.failed, abs, env.cwd)
+        lines.push(`  partly checked: ${display} — ${words.what}`)
+        for (const failure of words.servers) failedServers.set(failure.server, failure.cause)
+      }
+    } else if (pulled.kind === 'unavailable') {
+      notChecked(display, unavailableWords(pulled.failed, abs, env.cwd))
+    } else if (pulled.kind === 'unsupported') {
+      indeterminate++
+      lines.push(`  indeterminate: ${display} — ${pulled.pushOnly.join(', ')} publish${pulled.pushOnly.length === 1 ? 'es' : ''} diagnostics instead of answering requests, and no report arrived within 5 s`)
+    } else if (pulled.kind === 'no-claimant') {
+      indeterminate++
+      lines.push(`  indeterminate: ${display} — no language server claims this extension (nothing to pull)`)
+    } else {
+      indeterminate++
+      lines.push(`  indeterminate: ${display} — ${pulled.detail}`)
     }
   }
 

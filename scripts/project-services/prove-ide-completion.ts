@@ -315,13 +315,13 @@ section('WD. workspaceDiagnostics — bounded deterministic multi-file pull')
     `outcome=${wd.effect.outcome} result=${String(wd.result).slice(0, 400)}`)
   const bulk = join(dir, 'bulk')
   mkdirSync(bulk)
-  for (let i = 0; i < 60; i++) writeFileSync(join(bulk, `f${String(i).padStart(2, '0')}.ts`), 'export {}\n')
+  for (let i = 0; i < 501; i++) writeFileSync(join(bulk, `f${String(i).padStart(2, '0')}.ts`), 'export {}\n')
   const capped = await runMercuryLspOp(
     env({ operation: 'workspaceDiagnostics', paths: [bulk], line: 1, character: 1 }, bulk),
   )
-  check('WD2 the 50-file cap reports itself (never silent truncation)',
-    capped.result.includes('CAPPED') && capped.fileCount === 50,
-    `fileCount=${capped.fileCount} result=${String(capped.result).slice(0, 300)} — workspaceDiagnostics in src/tools/lsp/mercury-ops/workspaceDiagnostics.ts must stop at 50 files and say CAPPED`)
+  check('WD2 the 500-file cap reports itself (never silent truncation)',
+    capped.result.includes('CAPPED') && capped.fileCount === 500,
+    `fileCount=${capped.fileCount} result=${String(capped.result).slice(0, 300)} — workspaceDiagnostics in src/tools/lsp/mercury-ops/workspaceDiagnostics.ts must stop at 500 files and say CAPPED`)
 }
 
 section('SS. serverStatus — the typed roster')
