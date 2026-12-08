@@ -38,6 +38,7 @@ export function addCacheBreakpoints(
   messages: (UserMessage | AssistantMessage)[],
   enablePromptCaching: boolean,
   skipCacheWrite: boolean = false,
+  cacheControl = getCacheControl(),
 ): MessageParam[] {
   let markerIndex = messages.length - 1
   if (skipCacheWrite) {
@@ -53,8 +54,8 @@ export function addCacheBreakpoints(
   const result: MessageParam[] = messages.map((msg, index) => {
     const shouldMark = index === markerIndex
     return msg.type === 'user'
-      ? userMessageToMessageParam(msg, shouldMark, enablePromptCaching)
-      : assistantMessageToMessageParam(msg, shouldMark, enablePromptCaching)
+      ? userMessageToMessageParam(msg, shouldMark, enablePromptCaching, cacheControl)
+      : assistantMessageToMessageParam(msg, shouldMark, enablePromptCaching, cacheControl)
   })
 
   return normalizeAnthropicToolIds(result)

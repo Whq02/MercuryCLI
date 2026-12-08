@@ -1,3 +1,4 @@
+import { LRUCache } from 'lru-cache'
 
 import { mkdirSync, readdirSync, readFileSync, statSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
@@ -36,17 +37,24 @@ const ROLLUP_KEEP_FILES = 200
 const PRIOR_SCAN_LIMIT = 100
 const LEASE_FLUSH_MS = 60_000
 
-interface ClockState {
-  initialized: boolean
+interface OwnerClock {
   decision: Decision | null
   ineligible: string | null
+  escalatedAtIso: string | null
+  lastStart: number | null
+  lastEligibleStart: number | null
+  prefixKey: string | null
+  baseline: SimCacheState
+}
+
+interface ClockState {
   sessionsDir: string
   cls: CacheClockClass
   startedIso: string
-  escalatedAtIso: string | null
-  lastGapBasis: number | null
-  prefixKey: string | null
-  leaseConsulted: boolean
+  prior: CadencePrior
+  owners: LRUCache<string, OwnerClock>
+  recent: OwnerClock | null
+  priorLease: TierLease | null
   lease: TierLease | null
   leaseFlushedAt: number | null
   requests: number
@@ -55,24 +63,22 @@ interface ClockState {
   tokens: { read: number; w5m: number; w1h: number; uncached: number }
   costActual: number
   costBaseline: number
-  baseline: SimCacheState
   observesSinceFlush: number
 }
 
 let clock: ClockState | null = null
 
 function freshState(): ClockState {
+  const dir = sessionsDir()
+  reapOldRollups(dir)
   return {
-    initialized: false,
-    decision: null,
-    ineligible: null,
-    sessionsDir: '',
-    cls: 'interactive',
+    sessionsDir: dir,
+    cls: resolveClass(),
     startedIso: new Date().toISOString(),
-    escalatedAtIso: null,
-    lastGapBasis: null,
-    prefixKey: null,
-    leaseConsulted: false,
+    prior: readPrior(dir),
+    owners: new LRUCache({ max: 128 }),
+    recent: null,
+    priorLease: readOwnLease(dir),
     lease: null,
     leaseFlushedAt: null,
     requests: 0,
@@ -81,7 +87,6 @@ function freshState(): ClockState {
     tokens: { read: 0, w5m: 0, w1h: 0, uncached: 0 },
     costActual: 0,
     costBaseline: 0,
-    baseline: newSimCacheState('5m'),
     observesSinceFlush: 0,
   }
 }
@@ -193,11 +198,12 @@ export function getCacheClockFlushHealth(): {
 }
 
 export function flushCacheClockNow(): void {
-  if (clock !== null && clock.initialized) flushRollup(clock)
+  if (clock !== null) flushRollup(clock)
 }
 
 function flushRollup(state: ClockState): void {
-  if (state.decision === null) return
+  const owner = state.recent
+  if (!owner?.decision && state.requests === 0) return
   try {
     const dir = state.sessionsDir
     if (dir === '') return
@@ -207,9 +213,9 @@ function flushRollup(state: ClockState): void {
       sessionId: String(getSessionId()),
       cls: state.cls,
       startedIso: state.startedIso,
-      decidedTtl: state.escalatedAtIso !== null ? '5m' : state.decision.ttl,
-      ...(state.escalatedAtIso !== null && {
-        escalatedAtIso: state.escalatedAtIso,
+      decidedTtl: owner?.escalatedAtIso ? '5m' : owner?.decision?.ttl ?? '5m',
+      ...(owner?.escalatedAtIso && {
+        escalatedAtIso: owner.escalatedAtIso,
       }),
       ...(state.lease !== null && { tier: state.lease }),
       requests: state.requests,
@@ -241,116 +247,84 @@ function flushRollup(state: ClockState): void {
   }
 }
 
-function decide(state: ClockState, eligible: boolean, ineligible: string | null): Decision | null {
-  const decision = decideInitialTtl({
-    enabled: true,
-    pin: resolvePin(),
-    eligible,
-    cls: state.cls,
-    prior: readPrior(state.sessionsDir),
-  })
-  state.decision = decision
-  state.ineligible = decision === null ? (eligible ? null : ineligible ?? 'the session is not eligible for the 1h tier') : null
-  return decision
-}
-
-function coldBoundary(lastCompletionAt: number | null, now: number): boolean {
-  return lastCompletionAt === null || now - lastCompletionAt > TTL_MS['5m']
-}
-
-function ensureLatch(eligible: boolean, ineligible: string | null): ClockState {
-  if (clock === null) clock = freshState()
-  if (!clock.initialized) {
-    clock.initialized = true
-    clock.sessionsDir = sessionsDir()
-    clock.cls = resolveClass()
-    decide(clock, eligible, ineligible)
-    reapOldRollups(clock.sessionsDir)
-    if (!rollupTeardownRegistered) {
-      rollupTeardownRegistered = true
-      registerCleanup(async () => {
-        flushCacheClockNow()
-        if (rollupFailureStreak > 0) {
-          logForDebugging(
-            `[cache-clock] teardown: session rollup unflushed (streak ${rollupFailureStreak}): ${lastRollupFailure?.message ?? 'unknown'}`,
-            { level: 'error' },
-          )
-        }
-      })
-    }
-  }
-  return clock
-}
-
-function accountGap(
-  state: ClockState,
-  lastCompletionAt: number | null,
-  now: number,
-): void {
-  if (lastCompletionAt === null || lastCompletionAt === state.lastGapBasis)
-    return
-  state.lastGapBasis = lastCompletionAt
-  const gapMs = now - lastCompletionAt
-  const kind = classifyGap(gapMs)
-  if (kind === 'over5m') state.gapsOver5m++
-  if (kind === 'over1h') state.gapsOver1h++
-  if (state.decision !== null && shouldEscalate(state.decision, gapMs)) {
-    state.decision = { ttl: '1h', escalation: false }
-    state.escalatedAtIso = new Date(now).toISOString()
-    flushRollup(state)
-  }
-}
-
-function consultLease(state: ClockState, eligible: boolean, now: number): void {
-  if (state.leaseConsulted || state.prefixKey === null) return
-  state.leaseConsulted = true
-  if (!eligible || resolvePin() !== null || state.decision === null || !state.decision.escalation) return
-  const lease = readOwnLease(state.sessionsDir)
-  if (!tierLeaseWarm(lease, state.prefixKey, now)) return
-  state.decision = { ttl: '1h', escalation: false }
-  state.escalatedAtIso = lease!.sinceIso
-  state.lease = lease
-  logForDebugging(`[cache-clock] the 1h tier carries over the relaunch: the previous process last held it at ${lease!.heldAtIso} for this prefix, so this one keeps sending 1h until that hour is spent`)
-}
-
-export function noteCacheClockPrefix(prefixKey: string): void {
-  if (clock === null) clock = freshState()
-  if (clock.prefixKey === prefixKey) return
-  clock.prefixKey = prefixKey
-  clock.leaseConsulted = false
+function ownerAtStart(state: ClockState, key: string): OwnerClock {
+  const existing = state.owners.get(key)
+  if (existing) return existing
+  const owner: OwnerClock = { decision: null, ineligible: null, escalatedAtIso: null, lastStart: null, lastEligibleStart: null, prefixKey: null, baseline: newSimCacheState('5m') }
+  state.owners.set(key, owner)
+  return owner
 }
 
 export function cacheClockTtlDecision(args: {
   eligible: boolean
   ineligible?: string
-  lastCompletionAt: number | null
+  ownerKey?: string
+  prefixKey?: string
   now: number
 }): TtlChoice | null {
   try {
     if (!clockEnabled()) return null
-    const state = ensureLatch(args.eligible, args.ineligible ?? null)
-    if (state.decision === null && state.ineligible !== null) {
-      if (args.eligible && coldBoundary(args.lastCompletionAt, args.now)) {
-        const engaged = decide(state, true, null)
-        if (engaged !== null) logForDebugging(`[cache-clock] engaged at a cold boundary: the session became eligible for the 1h tier (ttl ${engaged.ttl}, ${state.cls})`)
-      } else if (!args.eligible && args.ineligible !== undefined) state.ineligible = args.ineligible
+    const state = clock ??= freshState()
+    if (!rollupTeardownRegistered) {
+      rollupTeardownRegistered = true
+      registerCleanup(async () => {
+        flushCacheClockNow()
+        if (rollupFailureStreak > 0) logForDebugging(`[cache-clock] teardown: session rollup unflushed (streak ${rollupFailureStreak}): ${lastRollupFailure?.message ?? 'unknown'}`, { level: 'error' })
+      })
     }
-    consultLease(state, args.eligible, args.now)
-    accountGap(state, args.lastCompletionAt, args.now)
-    return state.decision === null ? null : state.decision.ttl
+    const owner = ownerAtStart(state, args.ownerKey ?? '')
+    state.recent = owner
+    const pin = resolvePin()
+    const cold = owner.lastStart === null || args.now - owner.lastStart > TTL_MS['5m']
+    owner.lastStart = args.now
+    if (!args.eligible && pin === null) {
+      owner.decision = null
+      owner.ineligible = args.ineligible ?? 'the session is not eligible for the 1h tier'
+      owner.lastEligibleStart = null
+      owner.escalatedAtIso = null
+      owner.prefixKey = null
+      return null
+    }
+    if (owner.decision === null && (cold || pin !== null)) {
+      owner.decision = decideInitialTtl({ enabled: true, pin, eligible: args.eligible, cls: state.cls, prior: state.prior })
+      owner.ineligible = null
+    }
+    if (args.prefixKey !== undefined && owner.prefixKey !== args.prefixKey) {
+      owner.prefixKey = args.prefixKey
+      const lease = state.priorLease
+      if (owner.decision?.escalation && lease && tierLeaseWarm(lease, args.prefixKey, args.now)) {
+        owner.decision = { ttl: '1h', escalation: false }
+        owner.escalatedAtIso = lease.sinceIso
+        state.lease = lease
+      }
+    }
+    const previous = owner.lastEligibleStart
+    owner.lastEligibleStart = args.now
+    if (previous !== null) {
+      const gap = args.now - previous
+      const kind = classifyGap(gap)
+      if (kind === 'over5m') state.gapsOver5m++
+      if (kind === 'over1h') state.gapsOver1h++
+      if (owner.decision && shouldEscalate(owner.decision, gap)) {
+        owner.decision = { ttl: '1h', escalation: false }
+        owner.escalatedAtIso = new Date(args.now).toISOString()
+        flushRollup(state)
+      }
+    }
+    return owner.decision?.ttl ?? null
   } catch (e: unknown) {
     logError(e)
     return null
   }
 }
 
-function holdLease(state: ClockState, args: { prefixKey?: string | null; startedAt?: number; now: number; touched: boolean }): void {
-  if (state.decision?.ttl !== '1h' || !args.touched) return
-  if (typeof args.prefixKey !== 'string' || args.prefixKey !== state.prefixKey) return
+function holdLease(state: ClockState, owner: OwnerClock | undefined, ttl: TtlChoice, args: { prefixKey?: string | null; startedAt?: number; now: number; touched: boolean }): void {
+  if (ttl !== '1h' || !args.touched) return
+  if (typeof args.prefixKey !== 'string' || args.prefixKey !== owner?.prefixKey) return
   state.lease = {
     ttl: '1h',
     heldAtIso: new Date(args.startedAt ?? args.now).toISOString(),
-    sinceIso: state.lease?.sinceIso ?? state.escalatedAtIso ?? state.startedIso,
+    sinceIso: owner.escalatedAtIso ?? state.startedIso,
     prefixKey: args.prefixKey,
   }
   if (state.leaseFlushedAt === null || args.now - state.leaseFlushedAt >= LEASE_FLUSH_MS) {
@@ -361,6 +335,9 @@ function holdLease(state: ClockState, args: { prefixKey?: string | null; started
 }
 
 export function cacheClockObserve(args: {
+  ownerKey?: string
+  ttl?: TtlChoice | null
+  readMultiplier?: number
   cacheReadTokens: number
   cacheCreationTotal: number
   cacheCreation5m: number | null
@@ -372,11 +349,14 @@ export function cacheClockObserve(args: {
 }): void {
   try {
     if (!clockEnabled()) return
-    if (clock === null || !clock.initialized || clock.decision === null) return
+    if (clock === null) return
     const state = clock
-    const decidedTtl = clock.decision.ttl
+    const owner = state.owners.peek(args.ownerKey ?? '')
+    const decidedTtl = args.ttl === undefined ? owner?.decision?.ttl : args.ttl
+    if (!decidedTtl) return
+    const readMultiplier = args.readMultiplier ?? CACHE_COST.read
     state.requests++
-    holdLease(state, { ...args, touched: args.cacheReadTokens > 0 || args.cacheCreationTotal > 0 })
+    holdLease(state, owner, decidedTtl, { ...args, touched: args.cacheReadTokens > 0 || args.cacheCreationTotal > 0 })
 
     const w1h =
       args.cacheCreation1h ?? (decidedTtl === '1h' ? args.cacheCreationTotal : 0)
@@ -388,14 +368,14 @@ export function cacheClockObserve(args: {
     state.tokens.uncached += args.uncachedInputTokens
 
     state.costActual +=
-      args.cacheReadTokens * CACHE_COST.read +
+      args.cacheReadTokens * readMultiplier +
       w5m * CACHE_COST.write5m +
       w1h * CACHE_COST.write1h +
       args.uncachedInputTokens * CACHE_COST.uncached
 
     const promptTokens =
-      args.cacheReadTokens + args.cacheCreationTotal + args.uncachedInputTokens
-    const base = stepCache(state.baseline, args.now, promptTokens)
+      args.cacheReadTokens + args.cacheCreationTotal
+    const base = stepCache(owner?.baseline ?? newSimCacheState('5m'), args.startedAt ?? args.now, promptTokens, '5m', readMultiplier)
     state.costBaseline +=
       base.costUnits + args.uncachedInputTokens * CACHE_COST.uncached
 
@@ -417,15 +397,15 @@ export function cacheClockSnapshot(): {
   reason: string | null
 } {
   if (!clockEnabled()) return { engaged: false, ttl: null, cls: null, escalated: false, reason: 'the clock is off (MERCURY_CACHE_CLOCK=0)' }
-  if (clock === null || !clock.initialized) {
+  if (clock?.recent == null) {
     return { engaged: false, ttl: null, cls: null, escalated: false, reason: NO_REQUEST_YET }
   }
   return {
-    engaged: clock.decision !== null,
-    ttl: clock.decision?.ttl ?? null,
+    engaged: clock.recent.decision !== null,
+    ttl: clock.recent.decision?.ttl ?? null,
     cls: clock.cls,
-    escalated: clock.escalatedAtIso !== null,
-    reason: clock.decision !== null ? null : (clock.ineligible ?? 'the session is not eligible for the 1h tier'),
+    escalated: clock.recent.escalatedAtIso !== null,
+    reason: clock.recent.decision !== null ? null : (clock.recent.ineligible ?? 'the session is not eligible for the 1h tier'),
   }
 }
 

@@ -6,6 +6,7 @@ import type {
   ContentBlock as BetaContentBlock,
   ApiStreamEvent as BetaRawMessageStreamEvent,
 } from '../../../../engine/message-shapes/wire.js'
+import { resolveModelPricing } from '../../../usage/modelCost.js'
 import { cacheClockObserve } from 'src/platform/cache-clock/cacheClock.js'
 import { logForDebugging } from 'src/platform/logs/debugLog.js'
 import { noteRunPhase } from 'src/platform/logs/runPhases.js'
@@ -203,16 +204,20 @@ export function observeStreamEnd(call: CallState, pass: StreamPass, turnOwning: 
     )
   }
 
-  cacheClockObserve({
-    cacheReadTokens: call.usage.cache_read_input_tokens,
-    cacheCreationTotal: call.usage.cache_creation_input_tokens,
-    cacheCreation5m: call.usage.cache_creation?.ephemeral_5m_input_tokens ?? null,
-    cacheCreation1h: call.usage.cache_creation?.ephemeral_1h_input_tokens ?? null,
-    uncachedInputTokens: call.usage.input_tokens,
-    now: Date.now(),
-    prefixKey: turnOwning ? prefixKey : null,
-    startedAt: call.start,
-  })
+  if (call.cacheRequest?.ttl) {
+    const { costs } = resolveModelPricing(call.servedModel ?? call.cacheRequest.model)
+    cacheClockObserve({
+      ...call.cacheRequest,
+      readMultiplier: costs.inputTokens > 0 ? costs.promptCacheReadTokens / costs.inputTokens : undefined,
+      cacheReadTokens: call.usage.cache_read_input_tokens,
+      cacheCreationTotal: call.usage.cache_creation_input_tokens,
+      cacheCreation5m: call.usage.cache_creation?.ephemeral_5m_input_tokens ?? null,
+      cacheCreation1h: call.usage.cache_creation?.ephemeral_1h_input_tokens ?? null,
+      uncachedInputTokens: call.usage.input_tokens,
+      now: Date.now(),
+      prefixKey: turnOwning ? prefixKey : null,
+    })
+  }
 
   const resp = call.streamResponse
   if (resp) {

@@ -27,6 +27,8 @@ import { fitWireImages } from '../../../../engine/message-shapes/imageRequestFit
 import {
   configureEffortParams,
   getAPIMetadata,
+  getCacheControl,
+  startCacheRequest,
   getExtraBodyParams,
   getPromptCachingEnabled,
 } from '../requestParams.js'
@@ -143,10 +145,12 @@ export function wireParamsFor(call: CallState, wire: WireInputs): (context: Retr
       },
     })
 
+    call.cacheRequest = enablePromptCaching ? startCacheRequest(wire.rosterOwnerKey, wire.planned.turnOwning ? wire.planned.prefixKey : undefined, context.model) : undefined
+    const cacheControl = getCacheControl(call.cacheRequest?.ttl)
     let wirePrefix: WirePrefixParts = {
-      system,
+      system: cacheControl.ttl ? system.map(block => block.cache_control ? { ...block, cache_control: cacheControl } : block) : system,
       tools: withStrictTool(wire.planned.allTools as Array<{ name?: string }>, requestBetas, wire.options.model, wire.options.strictTool, plain) as typeof wire.planned.allTools,
-      messages: addCacheBreakpoints(wire.planned.messagesForAPI, enablePromptCaching, wire.options.skipCacheWrite),
+      messages: addCacheBreakpoints(wire.planned.messagesForAPI, enablePromptCaching, wire.options.skipCacheWrite, cacheControl),
     }
     const emitBetas = requestBetas.length > 0
     const inducedEdit = resolveInducedPrefixEdit()

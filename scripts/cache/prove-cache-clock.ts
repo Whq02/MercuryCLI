@@ -206,18 +206,40 @@ const {
 } = shell
 const NOW = 1_800_000_000_000
 
+section('§3 busy peers do not renew the idle Claude prefix')
+{
+  const { processOwnerForLane } = await import('../../src/engine/run-owner/resolveOwner.ts')
+  const request = (seat: string, minute: number, eligible = true) => cacheClockTtlDecision({
+    ownerKey: String(processOwnerForLane(seat)), eligible, now: NOW + minute * 60_000,
+  })
+  const idle = request('idle', 0)
+  const busy = Array.from({ length: 10 }, (_, minute) => request('busy', minute))
+  const woke = request('idle', 10)
+  check('only the owner whose own starts were ten minutes apart escalates', idle === '5m' && busy.every(ttl => ttl === '5m') && woke === '1h' && request('busy', 10) === '5m')
+  shell.flushCacheClockNow()
+  const { getProjectDir } = await import('../../src/sessions/transcripts/sessionStoragePortable.ts')
+  const { getSessionId } = await import('../../src/boot/process-state/processState.ts')
+  const rollup = JSON.parse(readFileSync(join(getProjectDir(process.cwd()), 'cache-clock', 'sessions', `${getSessionId()}.json`), 'utf8'))
+  check('exactly one owner gap reached the session rollup', rollup.gapsOver5m === 1 && rollup.gapsOver1h === 0)
+  check('a key-billed owner never borrows a premium tier', request('paid', 0, false) === null && request('paid', 10, false) === null)
+  for (let index = 0; index < 129; index++) request(`transient-${index}`, 11)
+  check('the evicted idle owner restarts cold without borrowing cadence', request('idle', 12) === '5m')
+  request('idle', 22)
+  check('losing subscription eligibility suppresses a previously bought tier', request('idle', 23, false) !== '1h')
+  resetCacheClockForTesting()
+}
 process.env.MERCURY_CACHE_CLOCK = '0'
 resetCacheClockForTesting()
 check(
   'OFF (=0) ⇒ null — the base should1hCacheTTL path decides',
-  cacheClockTtlDecision({ eligible: true, lastCompletionAt: null, now: NOW }) === null,
+  cacheClockTtlDecision({ eligible: true, now: NOW }) === null,
 )
 delete process.env.MERCURY_CACHE_CLOCK
 
 resetCacheClockForTesting()
 check(
   "ON, interactive, thin prior ⇒ '5m'",
-  cacheClockTtlDecision({ eligible: true, lastCompletionAt: null, now: NOW }) === '5m',
+  cacheClockTtlDecision({ eligible: true, now: NOW }) === '5m',
 )
 check(
   'snapshot reflects the latch (non-worker class under a headless proof run)',
@@ -228,25 +250,25 @@ check(
 )
 check(
   'latch is stable across calls (same decision, no drift)',
-  cacheClockTtlDecision({ eligible: true, lastCompletionAt: NOW - 1000, now: NOW }) === '5m',
+  cacheClockTtlDecision({ eligible: true, now: NOW }) === '5m',
 )
 check(
   "live escalation at a (5m,1h] cold boundary ⇒ '1h'",
-  cacheClockTtlDecision({ eligible: true, lastCompletionAt: NOW - 10 * 60_000, now: NOW }) === '1h',
+  cacheClockTtlDecision({ eligible: true, now: NOW + 10 * 60_000 }) === '1h',
 )
 check('snapshot records the escalation', cacheClockSnapshot().escalated)
 
 resetCacheClockForTesting()
 check(
   'ineligible without a pin ⇒ null (base path)',
-  cacheClockTtlDecision({ eligible: false, lastCompletionAt: null, now: NOW }) === null,
+  cacheClockTtlDecision({ eligible: false, now: NOW }) === null,
 )
 
 process.env.MERCURY_CACHE_TTL = '1h'
 resetCacheClockForTesting()
 check(
   "operator pin '1h' wins while ineligible",
-  cacheClockTtlDecision({ eligible: false, lastCompletionAt: null, now: NOW }) === '1h',
+  cacheClockTtlDecision({ eligible: false, now: NOW }) === '1h',
 )
 delete process.env.MERCURY_CACHE_TTL
 
@@ -254,7 +276,7 @@ process.env.MERCURY_DAEMON_PERMISSION_MODE = 'flow'
 resetCacheClockForTesting()
 check(
   "worker classing from daemon child env ⇒ upfront '1h'",
-  cacheClockTtlDecision({ eligible: true, lastCompletionAt: null, now: NOW }) === '1h' &&
+  cacheClockTtlDecision({ eligible: true, now: NOW }) === '1h' &&
     cacheClockSnapshot().cls === 'worker',
 )
 delete process.env.MERCURY_DAEMON_PERMISSION_MODE
@@ -262,8 +284,8 @@ delete process.env.MERCURY_DAEMON_PERMISSION_MODE
 section('§3 SHELL — rollup persistence (the cadence prior on disk)')
 {
   resetCacheClockForTesting()
-  cacheClockTtlDecision({ eligible: true, lastCompletionAt: null, now: NOW })
-  cacheClockTtlDecision({ eligible: true, lastCompletionAt: NOW - 10 * 60_000, now: NOW })
+  cacheClockTtlDecision({ eligible: true, now: NOW })
+  cacheClockTtlDecision({ eligible: true, now: NOW + 10 * 60_000 })
   for (let i = 0; i < 9; i++) {
     cacheClockObserve({
       cacheReadTokens: 10_000, cacheCreationTotal: 1_000,
@@ -311,6 +333,23 @@ section('§3 SHELL — rollup persistence (the cadence prior on disk)')
   )
 }
 
+section('§3 the meter charges Claude cache reads by served SKU and writes by tier')
+{
+  const { resolveModelPricing } = await import('../../src/models/usage/modelCost.ts')
+  const { getProjectDir } = await import('../../src/sessions/transcripts/sessionStoragePortable.ts')
+  const { getSessionId } = await import('../../src/boot/process-state/processState.ts')
+  for (const [model, readPrice] of [['claude-opus-5-5', 0.05], ['claude-sonnet-5-5', 0.05], ['claude-fable-5-1', 0.025], ['claude-fable-5-2', 0.025], ['claude-opus-4-6', 0.1]] as const) {
+    resetCacheClockForTesting()
+    cacheClockTtlDecision({ eligible: true, now: NOW })
+    const { costs } = resolveModelPricing(model)
+    const readMultiplier = costs.promptCacheReadTokens / costs.inputTokens
+    cacheClockObserve({ readMultiplier, cacheReadTokens: 4000, cacheCreation5m: 200, cacheCreation1h: 50, cacheCreationTotal: 250, uncachedInputTokens: 10, now: NOW })
+    shell.flushCacheClockNow()
+    const rollup = JSON.parse(readFileSync(join(getProjectDir(process.cwd()), 'cache-clock', 'sessions', `${getSessionId()}.json`), 'utf8'))
+    check(`${model}: reads ${readPrice}x, 5m writes 1.25x, 1h writes 2x`, rollup.costUnits.actual === 4000 * readPrice + 200 * 1.25 + 50 * 2 + 10)
+  }
+}
+
 section('§3b STORE KEYING — a worktree lane meters to its ORIGIN project (L24)')
 {
   const { restoreWorktreeSession } = await import('../../src/platform/git/worktree/worktree.ts')
@@ -325,7 +364,7 @@ section('§3b STORE KEYING — a worktree lane meters to its ORIGIN project (L24
     sessionId: 'proof-session',
   })
   resetCacheClockForTesting()
-  cacheClockTtlDecision({ eligible: true, lastCompletionAt: null, now: NOW })
+  cacheClockTtlDecision({ eligible: true, now: NOW })
   for (let i = 0; i < 3; i++) {
     cacheClockObserve({
       cacheReadTokens: 10, cacheCreationTotal: 1,
@@ -364,7 +403,6 @@ section('§3b STORE KEYING — a worktree lane meters to its ORIGIN project (L24
 
 section('§5 RELAUNCH — the 1h tier a process bought survives a restart of the same session while the hour lasts')
 {
-  const { noteCacheClockPrefix } = shell
   const { tierLeaseOf, tierLeaseWarm } = core
   const portable = await import('../../src/sessions/transcripts/sessionStoragePortable.ts')
   const { getSessionId } = await import('../../src/boot/process-state/processState.ts')
@@ -376,20 +414,19 @@ section('§5 RELAUNCH — the 1h tier a process bought survives a restart of the
     cacheClockObserve({ cacheReadTokens: 400_000, cacheCreationTotal: 2_000, cacheCreation5m: null, cacheCreation1h: null, uncachedInputTokens: 50, now: at + 4_000, prefixKey, startedAt: at })
 
   resetCacheClockForTesting()
-  noteCacheClockPrefix(PREFIX)
-  check('process 1 starts on the 5m tier (thin prior, headless proof run)', cacheClockTtlDecision({ eligible: true, lastCompletionAt: null, now: T0 }) === '5m')
+  check('process 1 starts on the 5m tier (thin prior, headless proof run)', cacheClockTtlDecision({ prefixKey: PREFIX, eligible: true, now: T0 }) === '5m')
   touch(T0)
   const escalatedAt = T0 + 12 * 60_000
-  check('process 1 escalates to 1h after a 12-minute gap', cacheClockTtlDecision({ eligible: true, lastCompletionAt: T0 + 4_000, now: escalatedAt }) === '1h')
+  check('process 1 escalates to 1h after a 12-minute gap', cacheClockTtlDecision({ eligible: true, now: escalatedAt }) === '1h')
   touch(escalatedAt)
   const lastHeld = escalatedAt + 3 * 60_000
-  cacheClockTtlDecision({ eligible: true, lastCompletionAt: escalatedAt + 4_000, now: lastHeld })
+  cacheClockTtlDecision({ eligible: true, now: lastHeld })
   touch(lastHeld)
   const rollup1 = JSON.parse(readFileSync(own, 'utf8')) as { tier?: unknown; decidedTtl?: string; escalatedAtIso?: string }
   const lease1 = tierLeaseOf(rollup1)
   check('the rollup beside the session records the tier lease: 1h, held at the start of the last 1h request, for this prefix, since the escalation', lease1 !== null && lease1.heldAtIso === new Date(lastHeld).toISOString() && lease1.prefixKey === PREFIX && lease1.sinceIso === new Date(escalatedAt).toISOString() && rollup1.decidedTtl === '5m', JSON.stringify(rollup1.tier))
   check('a touch within the minute does not rewrite the file; the file still names the earlier hold', (() => {
-    cacheClockTtlDecision({ eligible: true, lastCompletionAt: lastHeld + 4_000, now: lastHeld + 20_000 })
+    cacheClockTtlDecision({ eligible: true, now: lastHeld + 20_000 })
     touch(lastHeld + 20_000)
     const again = tierLeaseOf(JSON.parse(readFileSync(own, 'utf8')) as unknown)
     return again?.heldAtIso === new Date(lastHeld).toISOString()
@@ -397,47 +434,40 @@ section('§5 RELAUNCH — the 1h tier a process bought survives a restart of the
   check('the pure warmth rule: warm up to the hour, cold past it, cold for another prefix', tierLeaseWarm(lease1, PREFIX, lastHeld + TTL_MS['1h']) && !tierLeaseWarm(lease1, PREFIX, lastHeld + TTL_MS['1h'] + 1) && !tierLeaseWarm(lease1, 'owner|first-row|claude-opus-5-5', lastHeld + 60_000) && !tierLeaseWarm(null, PREFIX, lastHeld))
 
   resetCacheClockForTesting()
-  noteCacheClockPrefix(PREFIX)
   const relaunch20 = lastHeld + 20 * 60_000
-  check("process 2, relaunched 20 minutes after the last 1h request on the same prefix, sends '1h' from its first request (no fresh 5m decision, no new escalation wait)", cacheClockTtlDecision({ eligible: true, lastCompletionAt: lastHeld + 4_000, now: relaunch20 }) === '1h')
+  check("process 2, relaunched 20 minutes after the last 1h request on the same prefix, sends '1h' from its first request (no fresh 5m decision, no new escalation wait)", cacheClockTtlDecision({ prefixKey: PREFIX, eligible: true, now: relaunch20 }) === '1h')
   check('the snapshot shows the carried tier as an escalation already in force', cacheClockSnapshot().ttl === '1h' && cacheClockSnapshot().escalated)
   touch(relaunch20)
   const lease2 = tierLeaseOf(JSON.parse(readFileSync(own, 'utf8')) as unknown)
   check('process 2 refreshes the lease: held at its own request, since the original escalation', lease2?.heldAtIso === new Date(relaunch20).toISOString() && lease2.sinceIso === new Date(escalatedAt).toISOString(), JSON.stringify(lease2))
 
   resetCacheClockForTesting()
-  noteCacheClockPrefix(PREFIX)
   const relaunch70 = relaunch20 + 70 * 60_000
-  check("process 3, relaunched 70 minutes after the last 1h request, starts cold by the rule ('5m' with escalation)", cacheClockTtlDecision({ eligible: true, lastCompletionAt: relaunch20 + 4_000, now: relaunch70 }) === '5m' && !cacheClockSnapshot().escalated)
+  check("process 3, relaunched 70 minutes after the last 1h request, starts cold by the rule ('5m' with escalation)", cacheClockTtlDecision({ prefixKey: PREFIX, eligible: true, now: relaunch70 }) === '5m' && !cacheClockSnapshot().escalated)
   touch(relaunch70)
   touch(relaunch70 + 10_000)
   touch(relaunch70 + 20_000)
   check('a 5m process holds no tier lease: its third observation flushes the rollup and the stale 1h lease leaves it', tierLeaseOf(JSON.parse(readFileSync(own, 'utf8')) as unknown) === null)
 
   resetCacheClockForTesting()
-  noteCacheClockPrefix(PREFIX)
-  cacheClockTtlDecision({ eligible: true, lastCompletionAt: null, now: relaunch70 + 60_000 })
-  cacheClockTtlDecision({ eligible: true, lastCompletionAt: relaunch70 + 60_000, now: relaunch70 + 10 * 60_000 })
+  cacheClockTtlDecision({ prefixKey: PREFIX, eligible: true, now: relaunch70 + 60_000 })
+  cacheClockTtlDecision({ eligible: true, now: relaunch70 + 10 * 60_000 })
   touch(relaunch70 + 10 * 60_000)
   resetCacheClockForTesting()
-  noteCacheClockPrefix('owner|first-row|claude-opus-5-5')
-  check('a relaunch on another model (another prefix key) within the hour starts cold by the rule: the lease names the prefix it was bought for', cacheClockTtlDecision({ eligible: true, lastCompletionAt: relaunch70 + 10 * 60_000, now: relaunch70 + 15 * 60_000 }) === '5m')
+  check('a relaunch on another model (another prefix key) within the hour starts cold by the rule: the lease names the prefix it was bought for', cacheClockTtlDecision({ prefixKey: 'owner|first-row|claude-opus-5-5', eligible: true, now: relaunch70 + 15 * 60_000 }) === '5m')
 
   resetCacheClockForTesting()
-  noteCacheClockPrefix(PREFIX)
-  check('a warm lease never overrides an ineligible seat (no claude.ai sign-in, no pin)', cacheClockTtlDecision({ eligible: false, ineligible: 'console key', lastCompletionAt: relaunch70 + 10 * 60_000, now: relaunch70 + 15 * 60_000 }) === null)
+  check('a warm lease never overrides an ineligible seat (no claude.ai sign-in, no pin)', cacheClockTtlDecision({ prefixKey: PREFIX, eligible: false, ineligible: 'console key', now: relaunch70 + 15 * 60_000 }) === null)
 
   process.env.MERCURY_CACHE_TTL = '5m'
   resetCacheClockForTesting()
-  noteCacheClockPrefix(PREFIX)
-  check("an operator pin '5m' wins over a warm lease", cacheClockTtlDecision({ eligible: true, lastCompletionAt: relaunch70 + 10 * 60_000, now: relaunch70 + 15 * 60_000 }) === '5m')
+  check("an operator pin '5m' wins over a warm lease", cacheClockTtlDecision({ prefixKey: PREFIX, eligible: true, now: relaunch70 + 15 * 60_000 }) === '5m')
   delete process.env.MERCURY_CACHE_TTL
 
   resetCacheClockForTesting()
   check('a side query that decides before the main prefix is known does not spend the lease: the first main-prefix request still consults it', (() => {
-    const side = cacheClockTtlDecision({ eligible: true, lastCompletionAt: null, now: relaunch70 + 16 * 60_000 })
-    noteCacheClockPrefix(PREFIX)
-    const main = cacheClockTtlDecision({ eligible: true, lastCompletionAt: relaunch70 + 10 * 60_000, now: relaunch70 + 16 * 60_000 })
+    const side = cacheClockTtlDecision({ eligible: true, now: relaunch70 + 16 * 60_000 })
+    const main = cacheClockTtlDecision({ prefixKey: PREFIX, eligible: true, now: relaunch70 + 16 * 60_000 })
     return side === '5m' && main === '1h'
   })())
   check('junk in the tier field is read as no lease', tierLeaseOf({ tier: { ttl: '5m', heldAtIso: 'x', prefixKey: 'p' } }) === null && tierLeaseOf({ tier: 'nope' }) === null && tierLeaseOf(null) === null && tierLeaseOf({ tier: { ttl: '1h', heldAtIso: 'not-a-date', prefixKey: 'p' } }) === null)
