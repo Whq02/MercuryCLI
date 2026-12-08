@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { createHash, randomBytes } from 'node:crypto'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -263,6 +263,48 @@ console.log('── §4 staged install (fresh · idempotent · replace · never-
   check('incomplete payload never promoted', out.state === 'failed' && !existsSync(join(roots.versionsDir, '9.9.0-beta.3')))
 }
 
+console.log('── §4b a heavy member is held once, in ~/.mercury/store/blobs/sha256, by every version that carries it ──')
+{
+  const storeRoots: LayoutRoots = { ...roots, versionsDir: join(scratch, 'store-versions') }
+  const store = join(process.env.MERCURY_CONFIG_DIR!, 'store', 'blobs', 'sha256')
+  const shared = randomBytes(256 * 1024)
+  const sha = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex')
+  const blobOf = (bytes: Buffer): string => join(store, sha(bytes).slice(0, 2), sha(bytes))
+  const heavyPayload = (version: string, only?: Buffer): string => {
+    const dir = join(scratch, `payload-heavy-${version}`)
+    makePayload(dir, version)
+    mkdirSync(join(dir, 'vendor', 'heavy'), { recursive: true })
+    writeFileSync(join(dir, 'vendor', 'heavy', 'shared.bin'), shared, { mode: 0o755 })
+    if (only !== undefined) writeFileSync(join(dir, 'vendor', 'heavy', 'only.bin'), only)
+    return dir
+  }
+  const member = (version: string, name: string): string => join(storeRoots.versionsDir, version, 'vendor', 'heavy', name)
+  const firstOnly = randomBytes(128 * 1024)
+  process.env.MERCURY_UPDATE_FAULT = 'blob-clone'
+  const first = installPayload(storeRoots, heavyPayload('9.9.0-beta.6', firstOnly), '9.9.0-beta.6')
+  const second = installPayload(storeRoots, heavyPayload('9.9.0-beta.7'), '9.9.0-beta.7')
+  delete process.env.MERCURY_UPDATE_FAULT
+  const ino = (path: string): number | undefined => statSync(path, { throwIfNoEntry: false })?.ino
+  check('two installed versions hold one copy of an identical heavy member: both are the store blob named by its sha256 (stageThroughBlobStore in src/platform/update-channel/blobStore.ts)',
+    first.state === 'installed' && second.state === 'installed' && ino(member('9.9.0-beta.6', 'shared.bin')) === ino(blobOf(shared)) && ino(member('9.9.0-beta.7', 'shared.bin')) === ino(blobOf(shared)) && readFileSync(member('9.9.0-beta.7', 'shared.bin')).equals(shared),
+    JSON.stringify({ first: first.state, second: second.state, a: ino(member('9.9.0-beta.6', 'shared.bin')), b: ino(member('9.9.0-beta.7', 'shared.bin')), blob: ino(blobOf(shared)) }))
+  check('the shared blob is read-only and keeps the payload\'s execute bits, so no version can write the bytes another runs', existsSync(blobOf(shared)) && (statSync(blobOf(shared)).mode & 0o777) === 0o555, existsSync(blobOf(shared)) ? (statSync(blobOf(shared)).mode & 0o777).toString(8) : 'no blob')
+  check('a member below the 64 KiB floor stays a plain copy', statSync(join(storeRoots.versionsDir, '9.9.0-beta.7', 'mercury.mjs')).nlink === 1)
+  check('a blob only an earlier version holds leaves the store with the next install, and that version keeps its bytes', !existsSync(blobOf(firstOnly)) && readFileSync(member('9.9.0-beta.6', 'only.bin')).equals(firstOnly))
+  const blob = blobOf(shared)
+  rmSync(blob, { force: true })
+  writeFileSync(blob, randomBytes(shared.length), { mode: 0o555 })
+  const third = installPayload(storeRoots, heavyPayload('9.9.0-beta.8'), '9.9.0-beta.8')
+  check('a store blob whose bytes no longer match its name is never installed: the version gets the payload bytes and the bad blob is gone', third.state === 'installed' && readFileSync(member('9.9.0-beta.8', 'shared.bin')).equals(shared) && (!existsSync(blob) || createHash('sha256').update(readFileSync(blob)).digest('hex') === sha(shared)))
+  process.env.MERCURY_UPDATE_FAULT = 'blob-clone,blob-link'
+  const copied = installPayload(storeRoots, heavyPayload('9.9.0-beta.9'), '9.9.0-beta.9')
+  delete process.env.MERCURY_UPDATE_FAULT
+  check('where nothing can be shared the member is a plain copy with the payload\'s mode, and no blob is left behind', copied.state === 'installed' && statSync(member('9.9.0-beta.9', 'shared.bin')).nlink === 1 && (statSync(member('9.9.0-beta.9', 'shared.bin')).mode & 0o777) === 0o755 && readdirSync(store).length === 0, readdirSync(store).join())
+  const fourth = installPayload(storeRoots, heavyPayload('9.9.0-beta.10'), '9.9.0-beta.10')
+  const now = statSync(member('9.9.0-beta.10', 'shared.bin'))
+  check('on this host the member is shared by the first road that works (a clone with the payload\'s mode, else the read-only link) and the store holds its blob', fourth.state === 'installed' && existsSync(blobOf(shared)) && readFileSync(member('9.9.0-beta.10', 'shared.bin')).equals(shared) && (now.ino === ino(blobOf(shared)) ? (now.mode & 0o777) === 0o555 : (now.mode & 0o777) === 0o755), JSON.stringify({ ino: now.ino, blob: ino(blobOf(shared)), mode: (now.mode & 0o777).toString(8) }))
+}
+
 console.log('── §5 smoke honesty ──')
 check('good payload smokes', smokeVersion(join(roots.versionsDir, '9.9.0-beta.1'), '9.9.0-beta.1').state === 'ok')
 check('version mismatch fails the smoke', smokeVersion(join(roots.versionsDir, '9.9.0-beta.1'), '8.0.0-beta.1').state === 'failed')
@@ -374,8 +416,10 @@ console.log('── §7 uninstall preserves the config home ──')
   const configMarker = join(scratch, 'home', '.mercury', 'settings.json')
   mkdirSync(join(scratch, 'home', '.mercury'), { recursive: true })
   writeFileSync(configMarker, '{"user":"state"}\n')
+  const storeHeld = existsSync(join(process.env.MERCURY_CONFIG_DIR!, 'store', 'blobs', 'sha256'))
   const report = uninstallLayout(roots)
   check('versions dir removed', report.removedVersionsDir && !existsSync(roots.versionsDir))
+  check('the blob store goes with the versions it served; a version installed elsewhere keeps its bytes', storeHeld && !existsSync(join(process.env.MERCURY_CONFIG_DIR!, 'store', 'blobs')) && readFileSync(join(scratch, 'store-versions', '9.9.0-beta.10', 'vendor', 'heavy', 'shared.bin')).length === 256 * 1024)
   check('managed shim removed', report.removedShim && !existsSync(roots.shimPath))
   check('config home untouched', existsSync(configMarker))
   check('uninstall names the preserved home', report.preservedConfigHome === process.env.MERCURY_CONFIG_DIR)

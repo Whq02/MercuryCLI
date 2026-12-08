@@ -37,6 +37,7 @@ import {
 import { checkVendoredRuntime, payloadVendoredRuntime, readRuntimeRecord } from './vendoredRuntime.js'
 import { checkVendoredPython, payloadVendoredPython, readPythonRecord } from './vendoredPython.js'
 import { payloadDigestOf } from './payloadDigest.js'
+import { blobStoreDir, dropBlobStore, keepOnlyBlobs, stageThroughBlobStore } from './blobStore.js'
 import { nixInstallRoot } from './nixInstallRoot.js'
 import { provenanceNoticeVersion } from './provenanceNotice.js'
 import { passedOver } from '../errors/passedOver.js'
@@ -509,19 +510,20 @@ export function installPayload(roots: LayoutRoots, payloadDir: string, version: 
   let displaced: string | null = null
   try {
     onStage?.()
-    cpSync(payloadDir, staging, { recursive: true })
+    let shared: Set<string> | null = null
+    if (roots.isWindows) cpSync(payloadDir, staging, { recursive: true })
+    else shared = stageThroughBlobStore(payloadDir, staging, blobStoreDir(), (['clone', 'link'] as const).filter(road => !injectFault(`blob-${road}`)))
     const check = validatePayloadDir(staging)
     if (check.state !== 'ok') {
       rmSync(staging, { recursive: true, force: true })
       return { state: 'failed', note: `staged copy incomplete: ${check.note}` }
     }
     if (!roots.isWindows) {
-      chmodSync(join(staging, 'mercury'), 0o755)
-      if (existsSync(join(staging, 'install.sh'))) chmodSync(join(staging, 'install.sh'), 0o755)
-      const carried = payloadVendoredRuntime(staging)
-      if (carried !== null) chmodSync(carried.binaryPath, 0o755)
-      const python = payloadVendoredPython(staging)
-      if (python !== null) chmodSync(python.binaryPath, 0o755)
+      for (const launcher of [join(staging, 'mercury'), join(staging, 'install.sh'), payloadVendoredRuntime(staging)?.binaryPath, payloadVendoredPython(staging)?.binaryPath]) {
+        if (launcher === undefined) continue
+        const mode = statSync(launcher, { throwIfNoEntry: false })?.mode
+        if (mode !== undefined && (mode & 0o777) !== 0o755 && (mode & 0o777) !== 0o555) chmodSync(launcher, 0o755)
+      }
     }
     if (existsSync(versionDir)) {
       displaced = join(roots.versionsDir, `.replaced-${version}-${process.pid}`)
@@ -564,6 +566,7 @@ export function installPayload(roots: LayoutRoots, payloadDir: string, version: 
         if (!roots.isWindows) throw displacedErr
       }
     }
+    if (shared !== null) keepOnlyBlobs(blobStoreDir(), shared)
     return { state: 'installed', versionDir, changed: true }
   } catch (e) {
     rmSync(staging, { recursive: true, force: true })
@@ -1195,6 +1198,7 @@ export function uninstallLayout(roots: LayoutRoots, deps: UninstallDeps = {}): U
         leftVersionMembers.push(member)
       }
     }
+    if (ownMembers.length > 0) dropBlobStore()
     preservedVersionsDir = true
     try {
       if (dirMembers(roots.versionsDir).length === 0) {
