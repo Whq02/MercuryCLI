@@ -111,7 +111,7 @@ try {
   const first = await run()
   const body = captures[0]!.body
   check("the gateway's chat list is read once and the wire carries the org/model slug without the namespace", listReads === 1 && body.model === 'moonshotai/Kimi-K3' && captures[0]?.bearer)
-  check('the request streams with usage, function tools, auto choice and the session prompt_cache_key', body.stream === true && body.stream_options?.include_usage === true && body.tools[0].function.name === 'FixtureEcho' && body.tool_choice === 'auto' && typeof body.prompt_cache_key === 'string' && body.prompt_cache_key.length > 0)
+  check('the request streams with usage, function tools, auto choice and the conversation prompt_cache_key', body.stream === true && body.stream_options?.include_usage === true && body.tools[0].function.name === 'FixtureEcho' && body.tool_choice === 'auto' && typeof body.prompt_cache_key === 'string' && body.prompt_cache_key.length > 0)
   check('a hybrid row takes reasoning.enabled from the thinking switch and no reasoning_effort', body.reasoning?.enabled === true && !('reasoning_effort' in body) && !('thinking' in body))
   check('an explicit output override rides max_tokens; sampling stays at the provider defaults', body.max_tokens === 512 && !('max_completion_tokens' in body) && !('temperature' in body))
   check('reasoning_content deltas become one thinking block and the visible text keeps every byte', thinkingOf(first) === 'Weighing the fixture carefully.' && textOf(first) === 'TOGETHER-FIXTURE-SETTLED')
