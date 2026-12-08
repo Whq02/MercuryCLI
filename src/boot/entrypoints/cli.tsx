@@ -249,13 +249,12 @@ async function main(): Promise<void> {
     }
   }
   if (readSessionOption(args, '--lean').present) stampFlagEnv('MERCURY_BARE', '1')
-  const { startCapturingEarlyInput } = await import('../earlyInput.js')
-  const startsASession = invocation.command === undefined || /\s/.test(invocation.command)
-  const settleDepth = startCapturingEarlyInput(startsASession && !invocation.outputRequest, splashTruecolor)
+  const startsASession = (invocation.command === undefined || /\s/.test(invocation.command)) && !invocation.outputRequest
+  const settleDepth = startsASession ? (await import('../earlyInput.js')).startCapturingEarlyInput(true, splashTruecolor) : undefined
   profileCheckpoint('before_main_import')
   const session = await import('../main.js')
   profileCheckpoint('after_main_import')
-  await settleDepth()
+  await settleDepth?.()
   profileCheckpoint('terminal_depth_settled')
   await session.main()
 }
