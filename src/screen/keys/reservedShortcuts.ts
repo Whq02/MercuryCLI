@@ -12,7 +12,7 @@ export const NON_REBINDABLE: ReservedShortcut[] = [
   { key: 'ctrl+m', reason: 'identical to Enter in terminals (both send CR)', severity: 'error' },
 ]
 
-export const TERMINAL_RESERVED: ReservedShortcut[] = [
+const TERMINAL_RESERVED: ReservedShortcut[] = [
   { key: 'ctrl+z', reason: 'Unix process suspend', severity: 'warning' },
   { key: 'ctrl+\\', reason: 'terminal quit signal', severity: 'error' },
 ]
