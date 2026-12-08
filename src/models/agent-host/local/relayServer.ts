@@ -18,11 +18,13 @@ import { relayedTool } from './relayedTools.js'
 export type RelayPolicy = {
   readonly lease: string
   readonly capability: string
-  readonly models: readonly string[]
+  readonly models: readonly [string, ...string[]]
   readonly maxUsd: number
   readonly maxCalls: number
   readonly maxInFlight: number
 }
+
+export type RelayLedger = { readonly calls: number; readonly spentUsd: number }
 
 export type ModelRelay = {
   readonly port: number
@@ -135,15 +137,17 @@ function carriedOptions(options: RelayCallOptions): RelayCarriedOptions {
   return Object.fromEntries(Object.entries(named).filter(([, value]) => value !== undefined)) as RelayCarriedOptions
 }
 
-export async function startModelRelay(policy: RelayPolicy, callModel: CallModel): Promise<ModelRelay> {
+export async function startModelRelay(policy: RelayPolicy, callModel: CallModel, opening: RelayLedger = { calls: 0, spentUsd: 0 }, settled: (ledger: RelayLedger) => void = () => {}): Promise<ModelRelay> {
+  if (!Number.isInteger(policy.maxInFlight) || policy.maxInFlight < 1) throw new Error('A model relay needs room for one call in flight.')
   const wanted = digestOf(`Bearer ${policy.capability}`)
   const bodyLimitBytes = Math.max(...policy.models.map(model => imageLimitsForModel(model).maxRequestBytes))
   const waiting: (() => void)[] = []
   let inFlight = 0
-  let calls = 0
-  let spentUsd = 0
+  let calls = opening.calls
+  let spentUsd = opening.spentUsd
 
   const slot = async (signal: AbortSignal): Promise<void> => {
+    if (signal.aborted) throw new Refusal(499, 'The runner left before its call was admitted.')
     if (inFlight < policy.maxInFlight) {
       inFlight += 1
       return
@@ -154,7 +158,8 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel)
         resolve()
       }
       const left = (): void => {
-        waiting.splice(waiting.indexOf(granted), 1)
+        const at = waiting.indexOf(granted)
+        if (at >= 0) waiting.splice(at, 1)
         reject(new Refusal(499, 'The runner left before its call was admitted.'))
       }
       waiting.push(granted)
@@ -170,18 +175,24 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel)
   const admitted = async (request: IncomingMessage): Promise<RelayCall> => {
     if (calls >= policy.maxCalls) throw new Refusal(402, `This cloud runner has made its ${policy.maxCalls} model calls; start it again with a larger --max-calls to go on.`)
     if (spentUsd >= policy.maxUsd) throw new Refusal(402, `This cloud runner has spent $${spentUsd.toFixed(2)} of its $${policy.maxUsd.toFixed(2)} model budget; start it again with a larger --model-budget to go on.`)
-    const call = callOf(await bodyOf(request, bodyLimitBytes))
-    const build = runningBuildTree()
-    if (call.build !== build) throw new Refusal(409, `The cloud runner runs Mercury build ${call.build ?? 'from source'} and this computer runs ${build ?? 'from source'}; mercury cloud agent installs this computer’s build on the runner.`)
-    if (!policy.models.includes(call.options.model)) throw new Refusal(403, `${call.options.model} is outside this cloud runner’s models (${policy.models.join(', ')}); name it with --model or --also-model when starting the runner.`)
     calls += 1
-    return call
+    try {
+      const call = callOf(await bodyOf(request, bodyLimitBytes))
+      const build = runningBuildTree()
+      if (call.build !== build) throw new Refusal(409, `The cloud runner runs Mercury build ${call.build ?? 'from source'} and this computer runs ${build ?? 'from source'}; mercury cloud agent installs this computer’s build on the runner.`)
+      if (!policy.models.includes(call.options.model)) throw new Refusal(403, `${call.options.model} is outside this cloud runner’s models (${policy.models.join(', ')}); name it with --model or --also-model when starting the runner.`)
+      return call
+    } catch (error) {
+      calls -= 1
+      throw error
+    }
   }
 
   const serve = async (call: RelayCall, response: ServerResponse, signal: AbortSignal): Promise<void> => {
     let written: Promise<void> = Promise.resolve()
     const send = (line: string): Promise<void> => {
       written = written.then(async () => {
+        if (signal.aborted || response.writableEnded) return
         if (!response.write(line + '\n')) await once(response, 'drain', { signal })
       })
       return written
@@ -237,6 +248,7 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel)
       if (!signal.aborted) await write({ failed: errorMessage(error) }).catch(passedOver)
     } finally {
       spentUsd += spend.reduce((sum, row) => sum + row.costUSD, 0)
+      settled({ calls, spentUsd })
     }
     await written.catch(passedOver)
     response.end()

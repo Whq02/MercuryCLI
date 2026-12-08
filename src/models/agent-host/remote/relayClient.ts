@@ -144,62 +144,70 @@ function callBack(options: CallModelParams['options'], frame: Extract<RelayFrame
 export async function* relayCallModel(params: CallModelParams, link: RelayLink): CallModelStream {
   const body = JSON.stringify(await relayCallOf(params))
   let ladder: ReconnectLadder | undefined
-  let response: IncomingMessage | undefined
-  while (response === undefined) {
+  for (;;) {
+    let cause: OutageCause = { code: 'ECONNRESET', words: 'the model relay tunnel is down' }
+    let response: IncomingMessage | undefined
     try {
       response = await open(link, body, params.signal)
     } catch (error) {
       if (params.signal.aborted) return
-      const cause = tunnelDown(error)
-      if (cause === null) throw error
-      ladder ??= openReconnectLadder(Date.now(), cause)
-      const wait = nextReconnect(ladder, cause, Date.now())
-      if (wait.waitMs <= 0) {
+      const down = tunnelDown(error)
+      if (down === null) throw error
+      cause = down
+    }
+    if (response !== undefined) {
+      if (response.statusCode !== 200) {
+        const chunks: Buffer[] = []
+        for await (const chunk of response) chunks.push(chunk as Buffer)
+        yield refusalRow(refusalWords(response.statusCode, Buffer.concat(chunks).toString('utf8')))
+        return
+      }
+      let ended = false
+      let delivered = false
+      const held: RelayYield[] = []
+      try {
+        for await (const line of createInterface({ input: response, crlfDelay: Infinity })) {
+          if (line === '') continue
+          const frame = JSON.parse(line) as RelayFrame
+          if ('yield' in frame) {
+            delivered = true
+            if (relayHolds(frame.yield)) held.push(frame.yield)
+            yield frame.yield
+          } else if ('revised' in frame) {
+            const row = held[frame.revised]
+            settleInPlace(row, frame.row)
+            if (row !== undefined && row.type === 'assistant') void settleTranscriptMessage(row)
+          }
+          else if ('callback' in frame) callBack(params.options, frame)
+          else if ('failed' in frame) throw new Error(frame.failed)
+          else {
+            recordSpend(frame.spend)
+            ended = true
+          }
+        }
+      } catch (error) {
+        if (params.signal.aborted) return
+        if (tunnelDown(error) === null) throw error
+      }
+      if (ended || params.signal.aborted) return
+      if (delivered) {
         yield createAssistantAPIErrorMessage({
-          content: `${API_ERROR_MESSAGE_PREFIX}: ${outageSpentLine({ cause: outageCauseWords(cause), reconnects: ladder.reconnects, capMs: ladder.capMs, elapsedMs: Date.now() - ladder.startedAtMs }, 'turn')}`,
+          content: `${API_ERROR_MESSAGE_PREFIX}: the model relay tunnel dropped before the reply ended; the reply so far is kept, and the next request reconnects.`,
           error: 'unknown',
         })
         return
       }
-      await sleep(wait.waitMs, params.signal)
-      if (params.signal.aborted) return
     }
-  }
-  if (response.statusCode !== 200) {
-    const chunks: Buffer[] = []
-    for await (const chunk of response) chunks.push(chunk as Buffer)
-    yield refusalRow(refusalWords(response.statusCode, Buffer.concat(chunks).toString('utf8')))
-    return
-  }
-  let ended = false
-  const held: RelayYield[] = []
-  try {
-    for await (const line of createInterface({ input: response, crlfDelay: Infinity })) {
-      if (line === '') continue
-      const frame = JSON.parse(line) as RelayFrame
-      if ('yield' in frame) {
-        if (relayHolds(frame.yield)) held.push(frame.yield)
-        yield frame.yield
-      } else if ('revised' in frame) {
-        const row = held[frame.revised]
-        settleInPlace(row, frame.row)
-        if (row !== undefined && row.type === 'assistant') void settleTranscriptMessage(row)
-      }
-      else if ('callback' in frame) callBack(params.options, frame)
-      else if ('failed' in frame) throw new Error(frame.failed)
-      else {
-        recordSpend(frame.spend)
-        ended = true
-      }
+    ladder ??= openReconnectLadder(Date.now(), cause)
+    const wait = nextReconnect(ladder, cause, Date.now())
+    if (wait.waitMs <= 0) {
+      yield createAssistantAPIErrorMessage({
+        content: `${API_ERROR_MESSAGE_PREFIX}: ${outageSpentLine({ cause: outageCauseWords(cause), reconnects: ladder.reconnects, capMs: ladder.capMs, elapsedMs: Date.now() - ladder.startedAtMs }, 'turn')}`,
+        error: 'unknown',
+      })
+      return
     }
-  } catch (error) {
+    await sleep(wait.waitMs, params.signal)
     if (params.signal.aborted) return
-    if (tunnelDown(error) === null) throw error
-  }
-  if (!ended && !params.signal.aborted) {
-    yield createAssistantAPIErrorMessage({
-      content: `${API_ERROR_MESSAGE_PREFIX}: the model relay tunnel dropped before the reply ended; the reply so far is kept, and the next request reconnects.`,
-      error: 'unknown',
-    })
   }
 }

@@ -1,0 +1,80 @@
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+const root = mkdtempSync(join(tmpdir(), 'agent-host-pullback-'))
+process.env.MERCURY_CONFIG_DIR = join(root, 'config')
+const { fetchRunnerBundle, pullBackRef } = await import('../../src/models/agent-host/local/pullBack.ts')
+
+let failures = 0
+let checks = 0
+const check = (name: string, ok: boolean, details: unknown = '', hint = ''): void => {
+  checks++
+  if (!ok) failures++
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : ` — ${JSON.stringify(details)?.slice(0, 1200)}${hint ? ` — ${hint}` : ''}`}`)
+}
+
+const local = join(root, 'local'), runner = join(root, 'runner'), marker = join(root, 'ran')
+const env = { PATH: process.env.PATH, HOME: root, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@localhost', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@localhost' } as NodeJS.ProcessEnv
+const git = (cwd: string, args: string[], input?: string | Buffer): string => execFileSync('git', args, { cwd, env, input, encoding: 'utf8' }).trim()
+const signal = new AbortController().signal
+const state = (): string => [git(local, ['rev-parse', 'HEAD']), git(local, ['status', '--porcelain']), git(local, ['for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads', 'refs/tags']), git(local, ['write-tree'])].join('|')
+const refs = (): string => git(local, ['for-each-ref', '--format=%(refname)', 'refs/mercury'])
+let bundles = 0
+const bundleOf = (...revs: string[]): string => {
+  const path = join(root, `b${bundles++}.bundle`)
+  git(runner, ['bundle', 'create', '--quiet', path, ...revs])
+  return path
+}
+const refused = async (lease: string, bundle: string, base: string): Promise<string> => {
+  try {
+    await fetchRunnerBundle(local, bundle, lease, base, signal)
+    return ''
+  } catch (error) {
+    return String(error)
+  }
+}
+
+try {
+  mkdirSync(local)
+  git(local, ['init', '-q', '-b', 'main'])
+  writeFileSync(join(local, 'a.txt'), 'a\n')
+  git(local, ['add', '.']); git(local, ['commit', '-qm', 'base'])
+  const base = git(local, ['rev-parse', 'HEAD'])
+  for (const hook of ['post-checkout', 'post-merge', 'post-commit', 'pre-commit']) writeFileSync(join(local, '.git', 'hooks', hook), `#!/bin/sh\necho ${hook} >> ${JSON.stringify(marker)}\n`, { mode: 0o755 })
+  git(root, ['clone', '-q', local, runner])
+  const before = state()
+
+  writeFileSync(join(runner, 'made.txt'), 'made\n')
+  git(runner, ['add', '.']); git(runner, ['commit', '-qm', 'runner work']); git(runner, ['tag', 'runner-tag'])
+  const honest = await fetchRunnerBundle(local, bundleOf('HEAD', 'main', 'runner-tag', `^${base}`), 'run-honest', base, signal)
+  check('an honest bundle lands as one ref and counts its commits', honest.ref === pullBackRef('run-honest') && honest.commits === 1 && git(local, ['show', `${honest.ref}:made.txt`]) === 'made', honest)
+  check('nothing else moves: HEAD, branches, tags, index, working tree, FETCH_HEAD, hooks', state() === before && refs() === honest.ref && !existsSync(join(local, '.git', 'FETCH_HEAD')) && !existsSync(marker) && !existsSync(join(local, 'made.txt')), { state: state(), before, refs: refs() }, 'fetchRunnerBundle() in src/models/agent-host/local/pullBack.ts fetches +HEAD into refs/mercury/cloud/<runner>/head with --no-tags and --no-write-fetch-head, and never checks out')
+
+  git(runner, ['checkout', '-q', '--detach', base])
+  writeFileSync(join(runner, '.gitmodules'), `[submodule "x"]\n\tpath = x\n\turl = ext::sh -c touch% ${marker}\n`)
+  git(runner, ['add', '.gitmodules']); git(runner, ['update-index', '--add', '--cacheinfo', `160000,${base},x`]); git(runner, ['commit', '-qm', 'submodule'])
+  const module = await refused('run-module', bundleOf('HEAD', `^${base}`), base)
+  check('a bundle with an ext:: submodule runs nothing here', !existsSync(marker) && !existsSync(join(local, '.git', 'modules')) && state() === before, { module, ran: existsSync(marker) }, 'the fetch must pass --no-recurse-submodules and never check out')
+
+  const blob = git(runner, ['hash-object', '-w', '--stdin'], 'evil\n')
+  const entry = (name: string): Buffer => Buffer.concat([Buffer.from(`100644 ${name}\0`), Buffer.from(blob, 'hex')])
+  for (const [lease, name] of [['run-dotdot', '..'], ['run-dotgit', '.git']] as const) {
+    const tree = git(runner, ['hash-object', '-t', 'tree', '-w', '--stdin', '--literally'], entry(name))
+    const commit = git(runner, ['commit-tree', tree, '-p', base, '-m', 'hostile'])
+    git(runner, ['update-ref', '--no-deref', 'HEAD', commit])
+    const said = await refused(lease, bundleOf('HEAD', `^${base}`), base)
+    check(`a bundle whose tree names ${name} is refused whole`, /hasDot|fsck|bad object|invalid/i.test(said) && !refs().includes(lease) && state() === before, { said: said.slice(0, 300), refs: refs() }, 'the fetch must run with fetch.fsckObjects=true')
+  }
+
+  git(runner, ['checkout', '-q', '--orphan', 'elsewhere']); git(runner, ['commit', '-qm', 'other root', '--allow-empty'])
+  const parent = git(runner, ['rev-parse', 'HEAD'])
+  git(runner, ['commit', '-qm', 'needs a parent this computer lacks', '--allow-empty'])
+  const missing = await refused('run-missing', bundleOf('HEAD', `^${parent}`), base)
+  check('a bundle that needs a commit this computer lacks is refused with words', missing !== '' && !refs().includes('run-missing') && state() === before, missing.slice(0, 300))
+} finally {
+  rmSync(root, { recursive: true, force: true })
+}
+console.log(`${failures === 0 ? 'PASS' : 'FAIL'} agent-host pull-back: ${checks - failures}/${checks}`)
+process.exit(failures === 0 ? 0 : 1)

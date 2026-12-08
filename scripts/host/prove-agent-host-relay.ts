@@ -67,12 +67,14 @@ const firstDifference = (a: string, b: string): string => {
 }
 
 type Tunnel = { socketPath: string; sent: () => string; close: () => Promise<void> }
-function tunnelTo(port: number, name: string): Promise<Tunnel> {
+function tunnelTo(port: number, name: string, dropFirst = 0): Promise<Tunnel> {
   const socketPath = join(home, `${name}.sock`)
   const chunks: Buffer[] = []
   const open = new Set<Socket>()
+  let dropsLeft = dropFirst
   const server: Server = createServer(runner => {
     const host = connect(port, '127.0.0.1')
+    if (dropsLeft-- > 0) runner.once('data', () => setTimeout(() => { runner.destroy(); host.destroy() }, 20))
     for (const end of [runner, host]) {
       open.add(end)
       end.on('close', () => { open.delete(end); runner.destroy(); host.destroy() })
@@ -104,7 +106,21 @@ function post(socketPath: string, capability: string, body: string, method = 'PO
   })
 }
 
-const policyOf = (lease: string, models: readonly string[], over: Partial<RelayPolicy> = {}): RelayPolicy => ({ lease, capability: `capability-${lease}`, models, maxUsd: 5, maxCalls: 64, maxInFlight: 4, ...over })
+function postInHalves(socketPath: string, capability: string, body: string, gapMs: number): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const outgoing = request({ socketPath, path: RELAY_CALL_PATH, method: 'POST', agent: false, headers: { authorization: `Bearer ${capability}`, 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } }, response => {
+      const chunks: Buffer[] = []
+      response.on('data', chunk => chunks.push(chunk as Buffer))
+      response.on('end', () => resolve({ status: response.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') }))
+    })
+    outgoing.on('error', error => outgoing.writableEnded ? reject(error) : undefined)
+    const half = Math.floor(body.length / 2)
+    outgoing.write(body.slice(0, half))
+    setTimeout(() => outgoing.end(body.slice(half)), gapMs)
+  })
+}
+
+const policyOf = (lease: string, models: readonly [string, ...string[]], over: Partial<RelayPolicy> = {}): RelayPolicy => ({ lease, capability: `capability-${lease}`, models, maxUsd: 5, maxCalls: 64, maxInFlight: 4, ...over })
 
 async function turnsOf(call: (params: CallModelParams) => AsyncGenerator<unknown, void>, model: string, owner: string, tools: Tool[]): Promise<{ rows: any[][]; waits: number }> {
   let waits = 0
@@ -252,6 +268,21 @@ try {
   await pricedTunnel.close()
   await priced.close()
 
+  const dropped = await startModelRelay(policyOf('dropped', [model]), charging)
+  const droppedTunnel = await tunnelTo(dropped.port, 'dropped', 1)
+  process.env.MERCURY_RECONNECT_SCALE = '0.001'
+  const afterDrop: any[] = []
+  for await (const row of relayCallModel({ messages: [createUserMessage({ content: 'hello' })], systemPrompt: asSystemPrompt(['Synthetic.']), thinkingConfig: { type: 'disabled' } as never, tools: [], signal: new AbortController().signal, options: { model, querySource: 'main_thread' as never, isNonInteractiveSession: true, agents: [], hasAppendSystemPrompt: false, mcpTools: [], getToolPermissionContext: permission } }, { socketPath: droppedTunnel.socketPath, capability: 'capability-dropped' })) afterDrop.push(row)
+  delete process.env.MERCURY_RECONNECT_SCALE
+  check('a tunnel that drops before the reply starts is called again, and the turn goes on', afterDrop.length === 1 && afterDrop[0]!.type === 'assistant' && afterDrop[0]!.isApiErrorMessage !== true && dropped.calls() >= 1, { rows: afterDrop.map(row => row.message?.content), calls: dropped.calls() }, 'relayCallModel in remote/relayClient.ts must go back to its reconnect ladder when the stream ends with no row delivered')
+  await droppedTunnel.close()
+  await dropped.close()
+
+  let ranLate = 0
+  const slowless: CallModel = async function* () {
+    ranLate++
+    yield createAssistantMessage({ content: 'ran' })
+  }
   let release = (): void => {}
   const gate = new Promise<void>(resolve => { release = resolve })
   let started = 0
@@ -272,6 +303,15 @@ try {
   check('hostile box: parallel calls at the budget edge overshoot by at most the calls in flight', startedAtTheEdge === 2 && started === 2 && answers.filter(answer => answer.status === 200).length === 2 && answers.filter(answer => answer.status === 402).length === 4 && edge.spentUsd() === 1.5, { startedAtTheEdge, started, statuses: answers.map(answer => answer.status), spent: edge.spentUsd() }, 'answer() in local/relayServer.ts must take a slot before admitted() checks the budget, so at most maxInFlight calls run past it')
   await edgeTunnel.close()
   await edge.close()
+
+  const late = await startModelRelay(policyOf('late', [model], { maxCalls: 1, maxInFlight: 4 }), slowless)
+  const lateTunnel = await tunnelTo(late.port, 'late')
+  const lateAnswers = await Promise.all(Array.from({ length: 4 }, () => postInHalves(lateTunnel.socketPath, 'capability-late', JSON.stringify(good), 100)))
+  check('hostile box: parallel calls whose bodies arrive late cannot pass the call budget', ranLate === 1 && late.calls() === 1 && lateAnswers.filter(answer => answer.status === 200).length === 1 && lateAnswers.filter(answer => answer.status === 402).length === 3, { ran: ranLate, calls: late.calls(), statuses: lateAnswers.map(answer => answer.status) }, 'admitted() in local/relayServer.ts must count the call before it awaits the body, with no await between the test and the increment')
+  const refunded = await post(lateTunnel.socketPath, 'capability-late', '{"messages":')
+  check('hostile box: a refused body gives its place in the call budget back', refunded.status === 402 && late.calls() === 1, { status: refunded.status, calls: late.calls() })
+  await lateTunnel.close()
+  await late.close()
 
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
   const pasted = { id: 1, type: 'image' as const, content: png, mediaType: 'image/png' }
