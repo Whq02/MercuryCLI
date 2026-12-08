@@ -32,3 +32,8 @@ add_subdirectory("${source}" upstream)
 add_library(mercury_asr STATIC asr.cpp)
 target_link_libraries(mercury_asr PRIVATE whisper parakeet)
 install(TARGETS mercury_asr ARCHIVE DESTINATION lib)
+
+add_executable(mercury_vad_contract EXCLUDE_FROM_ALL ../tests/vad-reset.cpp)
+target_compile_definitions(mercury_vad_contract PRIVATE $<TARGET_PROPERTY:whisper,COMPILE_DEFINITIONS>)
+target_compile_options(mercury_vad_contract PRIVATE $<TARGET_PROPERTY:whisper,COMPILE_OPTIONS>)
+target_link_libraries(mercury_vad_contract PRIVATE mercury_asr whisper)

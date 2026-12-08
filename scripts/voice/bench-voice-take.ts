@@ -45,6 +45,10 @@ export interface TakeRecord {
   decodeCalls: number
   phrasesBeforeRelease: number | null
   tailReady: boolean | null
+  answerSamples: number | null
+  totalSamples: number
+  nativeText: string | null
+  nativeSegments: number | null
   releaseToTextMs: number
   text: string
   receipt: string
@@ -179,11 +183,17 @@ async function runTakes(plan: TakePlan): Promise<TakesReport> {
   let engineMs = 0
   let phrases: number | null = null
   let tailReady: boolean | null = null
+  let answerSamples: number | null = null
+  let nativeText: string | null = null
+  let nativeSegments: number | null = null
   const answered = (answer: unknown): void => {
-    const got = answer as { ms?: number; phrases?: number; tailReady?: boolean }
+    const got = answer as { ms?: number; phrases?: number; tailReady?: boolean; samples?: number; text?: string; segments?: number }
     engineMs += got.ms ?? 0
     if (typeof got.phrases === 'number') phrases = got.phrases
     if (typeof got.tailReady === 'boolean') tailReady = got.tailReady
+    if (typeof got.samples === 'number') answerSamples = got.samples
+    if (typeof got.text === 'string') nativeText = got.text
+    if (typeof got.segments === 'number') nativeSegments = got.segments
   }
   timed(addon, 'loadModel', loadModel)
   timed(addon, 'transcribe', decode, answered)
@@ -214,6 +224,9 @@ async function runTakes(plan: TakePlan): Promise<TakesReport> {
     engineMs = 0
     phrases = null
     tailReady = null
+    answerSamples = null
+    nativeText = null
+    nativeSegments = null
     const startedAt = new Date().toISOString()
     const loadAverage = round1(loadavg()[0] as number)
     histogram.reset()
@@ -245,6 +258,10 @@ async function runTakes(plan: TakePlan): Promise<TakesReport> {
       decodeCalls: decode.calls,
       phrasesBeforeRelease: phrases,
       tailReady,
+      answerSamples,
+      totalSamples: read.pcm.byteLength / 2,
+      nativeText,
+      nativeSegments,
       releaseToTextMs: round1(landed - released),
       text,
       receipt: voiceSnapshot().receipt?.text ?? '',
