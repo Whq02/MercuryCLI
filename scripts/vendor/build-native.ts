@@ -57,7 +57,7 @@ type Metadata = { packages: Map<string, Package>; members: Set<string>; targetDi
 type Tools = { cargo: string | null; cmake: string | null; targetInstalled: boolean }
 type Hindrance = { why: string; remedy: string }
 type Notice = { name: string; version: string; license: string; repository: string | null; licenseFiles: string[] }
-type EngineNotice = { pack: NativePack; name: string; version: string; license: string; repository?: string; licenseFiles?: string[] }
+type EngineNotice = { pack: NativePack; name: string; version: string; license: string; repository?: string; licenseFiles?: string[]; modifications?: string[]; sha256?: string }
 
 const WORDS: Record<NativePack, { what: string; without: string; failHint: string }> = {
   tty: { what: 'the terminal hand-back', without: 'the native terminal hand-back and /health says so', failHint: '' },
@@ -263,8 +263,8 @@ function packRecords(packs: ReadonlySet<NativePack>, versionOf: (crate: string) 
     }
     if (pack === 'whisper' && engine !== null) {
       record.engine = { name: engine.name, version: engine.version }
-      engines.push({ pack, ...record.engine, license: engine.license, ...(engine.repository ? { repository: engine.repository, licenseFiles: ['LICENSE'] } : {}) })
-      const vad = { pack, name: 'Silero VAD', version: '6.2.0', license: 'MIT', repository: 'https://github.com/snakers4/silero-vad', licenseFiles: ['LICENSE'] }
+      engines.push({ pack, ...record.engine, modifications: ['mercury-engine.patch'], license: engine.license, ...(engine.repository ? { repository: engine.repository, licenseFiles: ['LICENSE'] } : {}) })
+      const vad = { pack, name: 'Silero VAD', version: '6.2.0', sha256: '2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987', license: 'MIT', repository: 'https://github.com/snakers4/silero-vad', licenseFiles: ['LICENSE'] }
       engines.push(vad)
       const vadLicenses = join(licenses, `${vad.name}-${vad.version}`)
       mkdirSync(vadLicenses, { recursive: true })
@@ -272,6 +272,7 @@ function packRecords(packs: ReadonlySet<NativePack>, versionOf: (crate: string) 
       if (engine.licensePath) {
         mkdirSync(join(licenses, `${engine.name}-${engine.version}`), { recursive: true })
         copyFileSync(engine.licensePath, join(licenses, `${engine.name}-${engine.version}`, 'LICENSE'))
+        copyFileSync(join(dirname(engine.licensePath), 'mercury-engine.patch'), join(licenses, `${engine.name}-${engine.version}`, 'mercury-engine.patch'))
       }
     }
     if (pack === 'embed' || pack === 'whisper') {

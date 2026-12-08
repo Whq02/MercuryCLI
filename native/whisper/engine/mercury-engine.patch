@@ -1,0 +1,33 @@
+--- a/ggml/src/ggml-metal/ggml-metal-device.m
++++ b/ggml/src/ggml-metal/ggml-metal-device.m
+@@ -1265,7 +1265,7 @@
+ 
+                 dev->props.use_residency_sets = true;
+ #if defined(GGML_METAL_HAS_RESIDENCY_SETS)
+-                dev->props.use_residency_sets = getenv("GGML_METAL_NO_RESIDENCY") == nil;
++                dev->props.use_residency_sets = false;
+ #endif
+ 
+                 dev->props.use_shared_buffers = dev->props.has_unified_memory;
+--- a/src/whisper.cpp
++++ b/src/whisper.cpp
+@@ -9393,3 +9393,8 @@
+     fputs(text, stderr);
+     fflush(stderr);
+ }
++
++extern "C" const char * mercury_whisper_backend(whisper_state * state) {
++    const auto device = ggml_backend_get_device(state->backends.front());
++    return ggml_backend_reg_name(ggml_backend_dev_backend_reg(device));
++}
+--- a/src/parakeet.cpp
++++ b/src/parakeet.cpp
+@@ -3889,3 +3889,8 @@
+     fputs(text, stderr);
+     fflush(stderr);
+ }
++
++extern "C" const char * mercury_parakeet_backend(parakeet_state * state) {
++    const auto device = ggml_backend_get_device(state->backends.front());
++    return ggml_backend_reg_name(ggml_backend_dev_backend_reg(device));
++}
