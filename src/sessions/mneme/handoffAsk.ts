@@ -86,6 +86,7 @@ export async function askForHandoff(input: {
   cacheSafeParams: CacheSafeParams
   sessionId?: string
   signal?: AbortSignal
+  localExit?: boolean
   budgetMs?: number
   canUseTool?: CanUseToolFn
   run?: AskRunner
@@ -97,7 +98,8 @@ export async function askForHandoff(input: {
   const abortController = new AbortController()
   const budget = startTimeout(() => abortController.abort(new Error('the handoff ask ran past its budget')), input.budgetMs ?? HANDOFF_ASK_BUDGET_MS)
   const onParentAbort = (): void => abortController.abort(input.signal?.reason)
-  input.signal?.addEventListener('abort', onParentAbort, { once: true })
+  if (input.signal?.aborted) onParentAbort()
+  else input.signal?.addEventListener('abort', onParentAbort, { once: true })
   const ask = handoffAskText(sessionId)
   const denied: PermissionDecision = {
     behavior: 'deny',
@@ -110,7 +112,9 @@ export async function askForHandoff(input: {
     return input.canUseTool(tool, toolInput, toolUseContext, assistantMessage, toolUseID, forceDecision)
   }
   const onMessage = (message: Message): void => {
-    const outage = recoveryNoticeFacts(message)?.outage
+    const facts = recoveryNoticeFacts(message)
+    if (input.localExit && facts?.status === 503 && message.type === 'system' && message.subtype === 'api_error' && /\bstill loading\b|\bshutting down\b|\bdraining\b/i.test(message.error.message)) abortController.abort(message.error)
+    const outage = facts?.outage
     if (outage !== undefined && outageIsRefusal(outage.code)) abortController.abort(new Error("nothing listens at the model's address"))
   }
   try {
@@ -125,6 +129,7 @@ export async function askForHandoff(input: {
         forkLabel: 'handoff',
         onMessage,
         overrides: { abortController, alwaysCallCanUseTool: true },
+        ...(input.localExit ? { maxOutputTokens: 2048 } : {}),
         maxTurns: ask.tools.size > 0 ? 4 : 2,
         skipTranscript: true,
         skipCacheWrite: true,
@@ -147,7 +152,7 @@ export async function askForHandoff(input: {
     if (measure.reask && answer !== null) {
       reasked = true
       try {
-        const again = await run(params([askMessage, answer, createUserMessage({ content: handoffReask(measure), isMeta: true })]))
+        const again = await run(params([askMessage, answer, { ...createUserMessage({ content: handoffReask(measure), isMeta: true }), replyEffort: 'low' }]))
         usage = accumulateUsage(usage, again.totalUsage ?? EMPTY_USAGE)
         const second = again.terminal?.reason === 'completed' && !abortController.signal.aborted ? assistantText(again.messages) : ''
         if (second.trim() !== '') text = second
