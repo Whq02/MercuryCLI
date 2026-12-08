@@ -2,7 +2,7 @@
 
 import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 
@@ -35,6 +35,11 @@ function walkFiles(dir: string, base = dir): Array<{ rel: string; sha256: string
     }
   }
   return out
+}
+
+function mirrorEntry(target: string, path: string): void {
+  if (process.platform === 'win32' && !statSync(target).isDirectory()) copyFileSync(target, path)
+  else symlinkSync(target, path, 'junction')
 }
 
 console.log('============================================================')
@@ -162,20 +167,20 @@ if (existsSync(join(EXTRACT, '.vendor-manifest.json'))) {
   const mirror = mkdtempSync(join(tmpdir(), 'jsdebug-poison-root-'))
   try {
     for (const entry of ['src', 'scripts', 'assets', 'node_modules', 'package.json', 'tsconfig.json']) {
-      symlinkSync(join(ROOT, entry), join(mirror, entry))
+      mirrorEntry(join(ROOT, entry), join(mirror, entry))
     }
     copyFileSync(join(ROOT, 'build.ts'), join(mirror, 'build.ts'))
     mkdirSync(join(mirror, 'vendor'))
     for (const entry of readdirSync(join(ROOT, 'vendor'))) {
       if (entry === 'js-debug') continue
-      symlinkSync(join(ROOT, 'vendor', entry), join(mirror, 'vendor', entry))
+      mirrorEntry(join(ROOT, 'vendor', entry), join(mirror, 'vendor', entry))
     }
     const realExtract = realpathSync(EXTRACT)
     const mirrorExtract = join(mirror, 'vendor', 'js-debug', 'extracted')
     mkdirSync(mirrorExtract, { recursive: true })
     for (const entry of readdirSync(realExtract)) {
       if (entry === '.vendor-manifest.json') continue
-      symlinkSync(join(realExtract, entry), join(mirrorExtract, entry))
+      mirrorEntry(join(realExtract, entry), join(mirrorExtract, entry))
     }
     const poisoned = { ...(JSON.parse(original.toString('utf8')) as Record<string, unknown>), version: '0.0.0-poison' }
     writeFileSync(join(mirrorExtract, '.vendor-manifest.json'), JSON.stringify(poisoned, null, 2) + '\n')
