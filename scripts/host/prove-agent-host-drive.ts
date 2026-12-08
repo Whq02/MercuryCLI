@@ -191,6 +191,13 @@ try {
   const down = cloud(['down', 'run-00000000-0000-4000-8000-000000000000'])
   check('cloud down of an unknown runner fails with words', await down.done === 1 && down.rows.length > 0, down.rows)
 
+  inBox('touch /tmp/go /tmp/go2')
+  const sentBeforeTheCap = fixture.captured.length
+  const capped = cloud(['agent', '--target', 'box:proof', '--model', model, '--model-budget', '5', '--max-calls', '2', '--max-seconds', '240', '--', TASK])
+  const cappedCode = await capped.done
+  const cappedRows = capped.rows.filter(row => row.type === 'agent').map(row => row.row)
+  check('a model call past --max-calls is refused over the SSH tunnel in the relay’s words, and the commit made before it comes home', cappedCode === 1 && cappedRows.at(-1)?.type === 'outcome' && cappedRows.at(-1)?.status !== 'completed' && JSON.stringify(cappedRows).includes('This cloud runner has made its 2 model calls') && fixture.captured.length - sentBeforeTheCap === 2 && capped.rows.find(row => row.type === 'model')?.calls === 2 && capped.rows.find(row => row.type === 'returned')?.commits === 1 && capped.rows.at(-1)?.reason === 'failed' && noRunners(), { cappedCode, sent: fixture.captured.length - sentBeforeTheCap, outcome: cappedRows.at(-1), tail: capped.rows.filter(row => row.type !== 'agent').slice(-4), err: capped.err().slice(-300) }, 'admitted() in src/models/agent-host/local/relayServer.ts refuses the third call with 402 before any provider request, and relayCallModel in src/models/agent-host/remote/relayClient.ts yields the refusal’s words as an API error row')
+
   const waiting = (run: Run): boolean => run.rows.some(row => row.type === 'agent' && row.row?.type === 'tool_call') && Number(JSON.parse(readFileSync(join(config, 'host', 'runners', runnerOf(run) + '.relay'), 'utf8')).offset) > 0
   const killTunnel = (id: string): void => { for (const pid of execFileSync('pgrep', ['-f', `/tmp/mercury-${id}/relay.sock:127.0.0.1`], { encoding: 'utf8' }).trim().split('\n').filter(Boolean)) process.kill(Number(pid), 'SIGKILL') }
   const impatient = { MERCURY_RECONNECT_BUDGET_MINUTES: '0.05' }
