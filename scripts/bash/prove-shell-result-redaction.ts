@@ -181,6 +181,30 @@ try {
       check('the inline preview carries none either', !carries(out.stdout, PLANTED_OPENAI) && !carries(out.stdout, PLANTED_PASSWORD))
     }
   }
+
+  section('§10 the persisted copy of an 8 MiB line with no newline: each chunk is searched once, the copy is redacted whole')
+  {
+    const { redactedCopy } = await import('../../src/platform/shell/shellOutput.ts')
+    const redact = createShellResultRedactor()
+    const source = join(SCRATCH, 'one-line.output')
+    const copy = join(SCRATCH, 'copies', 'one-line.output')
+    const body = `${'x'.repeat(8 * 1024 * 1024)} ${PLANTED_TOKEN}\nPLANTED_DB_PASSWORD=${PLANTED_PASSWORD}\ntail without a newline ${PLANTED_TOKEN}`
+    writeFileSync(source, body)
+    const lastIndexOf = String.prototype.lastIndexOf
+    let scanned = 0
+    String.prototype.lastIndexOf = function (this: string, search: string, from?: number) {
+      scanned += from === undefined ? this.length : Math.min(this.length, from + 1)
+      return lastIndexOf.call(this, search, from)
+    }
+    try {
+      await redactedCopy(source, copy, redact)
+    } finally {
+      String.prototype.lastIndexOf = lastIndexOf
+    }
+    const copied = readFileSync(copy, 'utf8')
+    check('the copy is the redaction of the whole output, line by line', copied === body.split('\n').map(line => redact(line)).join('\n') && !carries(copied, PLANTED_TOKEN) && !carries(copied, PLANTED_PASSWORD), copied.slice(-160))
+    check('a newline is looked for once per chunk read, not again across the held line', scanned <= 2 * body.length, `${(scanned / body.length).toFixed(1)}× the output's characters scanned; change redactedCopy in src/platform/shell/shellOutput.ts to search only the new chunk`)
+  }
 } finally {
   removeScratch(SCRATCH)
 }
