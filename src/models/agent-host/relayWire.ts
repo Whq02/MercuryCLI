@@ -5,7 +5,6 @@ import type { Options } from '../roads/anthropic/streamCore.js'
 import type { CallModelStream } from '../roads/callModelContract.js'
 
 export const RELAY_CALL_PATH = '/v1/call'
-export const RELAY_BODY_LIMIT_BYTES = 256 * 1024 * 1024
 
 type IsFunction<T> = NonNullable<T> extends (...args: never[]) => unknown ? true : false
 
@@ -22,12 +21,27 @@ export type RelayCallOptions = RelayCarriedOptions & {
   listens: RelayCarriedCallback[]
 }
 
+export type RelayToolFacts = {
+  aliases?: string[]
+  isMcp?: boolean
+  isLsp?: boolean
+  mcpInfo?: { serverName: string; toolName: string }
+  strict?: boolean
+  shouldDefer?: boolean
+  alwaysLoad?: boolean
+  loadInFullOnCloud?: boolean
+  searchHint?: string
+  searchKeywords?: string[]
+  keepEmptyInputs?: string[]
+  straightQuoteInputs?: string[]
+}
+
 export type RelayToolRow = {
   name: string
   prompt: string
   wireDescription?: string
   schema: { zod: Record<string, unknown> } | { explicit: Record<string, unknown> }
-  facts: Record<string, unknown>
+  facts: RelayToolFacts
 }
 
 export type RelayCall = {

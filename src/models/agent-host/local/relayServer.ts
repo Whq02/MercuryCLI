@@ -2,14 +2,17 @@ import { createHash, timingSafeEqual } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { z } from 'zod/v4'
 import { withOwnerContext, type OwnerSpend } from '../../../engine/run-owner/ownerContext.js'
 import { asSystemPrompt } from '../../../engine/system-prompt/systemPromptType.js'
 import { errorMessage } from '../../../platform/errors/errors.js'
+import { passedOver } from '../../../platform/errors/passedOver.js'
+import { imageLimitsForModel } from '../../../platform/images/imageResizer.js'
 import { isStoredImageRef } from '../../../platform/images/imageStore.js'
 import { runningBuildTree } from '../../../platform/product/artifactIdentity.js'
 import { getEmptyToolPermissionContext } from '../../../tools/kit/tool.js'
 import type { CallModel } from '../../roads/callModelContract.js'
-import { RELAY_BODY_LIMIT_BYTES, RELAY_CALL_PATH, relayHolds, type RelayCall, type RelayCallOptions, type RelayCarriedCallback, type RelayCarriedOptions, type RelayFrame, type RelayRefusal } from '../relayWire.js'
+import { RELAY_CALL_PATH, relayHolds, type RelayCall, type RelayCallOptions, type RelayCarriedCallback, type RelayCarriedOptions, type RelayFrame, type RelayRefusal } from '../relayWire.js'
 import { relayedTool } from './relayedTools.js'
 
 export type RelayPolicy = {
@@ -18,11 +21,12 @@ export type RelayPolicy = {
   readonly models: readonly string[]
   readonly maxUsd: number
   readonly maxCalls: number
-  readonly bodyLimitBytes?: number
+  readonly maxInFlight: number
 }
 
 export type ModelRelay = {
   readonly port: number
+  readonly bodyLimitBytes: number
   spentUsd(): number
   calls(): number
   close(): Promise<void>
@@ -34,10 +38,13 @@ class Refusal extends Error {
   }
 }
 
+const IMAGE_SCAN_DEPTH = 64
+
 const digestOf = (value: string): Buffer => createHash('sha256').update(value).digest()
 
 function holdsStoredImageRef(value: unknown, depth = 0): boolean {
-  if (typeof value !== 'object' || value === null || depth > 64) return false
+  if (typeof value !== 'object' || value === null) return false
+  if (depth > IMAGE_SCAN_DEPTH) throw new Refusal(400, `The request nests deeper than ${IMAGE_SCAN_DEPTH} levels; this relay reads no deeper.`)
   if (isStoredImageRef(value)) return true
   for (const item of Array.isArray(value) ? value : Object.values(value)) if (holdsStoredImageRef(item, depth + 1)) return true
   return false
@@ -45,12 +52,12 @@ function holdsStoredImageRef(value: unknown, depth = 0): boolean {
 
 async function bodyOf(request: IncomingMessage, limit: number): Promise<string> {
   const declared = Number(request.headers['content-length'])
-  if (Number.isFinite(declared) && declared > limit) throw new Refusal(413, `The request is ${declared} bytes; this relay takes at most ${limit}.`)
+  if (Number.isFinite(declared) && declared > limit) throw new Refusal(413, `The request is ${declared} bytes; this relay takes at most ${limit}, the most a provider of this runner’s models accepts.`)
   const chunks: Buffer[] = []
   let size = 0
   for await (const chunk of request) {
     size += (chunk as Buffer).length
-    if (size > limit) throw new Refusal(413, `The request passed ${limit} bytes; this relay takes no more.`)
+    if (size > limit) throw new Refusal(413, `The request passed ${limit} bytes, the most a provider of this runner’s models accepts.`)
     chunks.push(chunk as Buffer)
   }
   return Buffer.concat(chunks).toString('utf8')
@@ -63,13 +70,41 @@ function callOf(text: string): RelayCall {
   } catch {
     throw new Refusal(400, 'The request is not JSON.')
   }
-  const call = parsed as Partial<RelayCall> | null
-  if (typeof call !== 'object' || call === null || !Array.isArray(call.messages) || !Array.isArray(call.systemPrompt) || !Array.isArray(call.tools) || typeof call.options !== 'object' || call.options === null || typeof call.options.model !== 'string' || !Array.isArray(call.options.mcpToolNames) || !Array.isArray(call.options.listens) || typeof call.thinkingConfig !== 'object' || call.thinkingConfig === null) {
-    throw new Refusal(400, 'The request is not a model call this relay knows.')
-  }
-  if (!call.systemPrompt.every(part => typeof part === 'string')) throw new Refusal(400, 'The system prompt must be text.')
-  if (holdsStoredImageRef(call.messages)) throw new Refusal(400, 'The request names an image in this computer’s image store; a cloud runner sends its images inline.')
-  return call as RelayCall
+  const schema = z.object({
+    build: z.string().nullable(),
+    messages: z.array(z.looseObject({ type: z.string() })),
+    systemPrompt: z.array(z.string()),
+    thinkingConfig: z.looseObject({ type: z.string() }),
+    tools: z.array(z.object({
+      name: z.string().min(1).max(256),
+      prompt: z.string(),
+      wireDescription: z.string().optional(),
+      schema: z.union([z.strictObject({ zod: z.record(z.string(), z.unknown()) }), z.strictObject({ explicit: z.record(z.string(), z.unknown()) })]),
+      facts: z.object({
+        aliases: z.array(z.string()).optional(),
+        isMcp: z.boolean().optional(),
+        isLsp: z.boolean().optional(),
+        mcpInfo: z.object({ serverName: z.string(), toolName: z.string() }).optional(),
+        strict: z.boolean().optional(),
+        shouldDefer: z.boolean().optional(),
+        alwaysLoad: z.boolean().optional(),
+        loadInFullOnCloud: z.boolean().optional(),
+        searchHint: z.string().optional(),
+        searchKeywords: z.array(z.string()).optional(),
+        keepEmptyInputs: z.array(z.string()).optional(),
+        straightQuoteInputs: z.array(z.string()).optional(),
+      }),
+    })),
+    options: z.looseObject({
+      model: z.string().min(1),
+      mcpToolNames: z.array(z.string()),
+      listens: z.array(z.enum(['onWait', 'onStreamActivity', 'onStreamingFallback', 'onToolChoiceSettled'])),
+    }),
+  })
+  const call = schema.safeParse(parsed)
+  if (!call.success) throw new Refusal(400, `The request is not a model call this relay knows (${call.error.issues[0]?.path.join('.') ?? 'body'}).`)
+  if (holdsStoredImageRef(call.data.messages)) throw new Refusal(400, 'The request names an image in this computer’s image store; a cloud runner sends its images inline.')
+  return { ...(parsed as RelayCall), tools: call.data.tools }
 }
 
 function carriedOptions(options: RelayCallOptions): RelayCarriedOptions {
@@ -102,28 +137,57 @@ function carriedOptions(options: RelayCallOptions): RelayCarriedOptions {
 
 export async function startModelRelay(policy: RelayPolicy, callModel: CallModel): Promise<ModelRelay> {
   const wanted = digestOf(`Bearer ${policy.capability}`)
-  const limit = policy.bodyLimitBytes ?? RELAY_BODY_LIMIT_BYTES
+  const bodyLimitBytes = Math.max(...policy.models.map(model => imageLimitsForModel(model).maxRequestBytes))
+  const waiting: (() => void)[] = []
+  let inFlight = 0
   let calls = 0
   let spentUsd = 0
 
+  const slot = async (signal: AbortSignal): Promise<void> => {
+    if (inFlight < policy.maxInFlight) {
+      inFlight += 1
+      return
+    }
+    await new Promise<void>((resolve, reject) => {
+      const granted = (): void => {
+        signal.removeEventListener('abort', left)
+        resolve()
+      }
+      const left = (): void => {
+        waiting.splice(waiting.indexOf(granted), 1)
+        reject(new Refusal(499, 'The runner left before its call was admitted.'))
+      }
+      waiting.push(granted)
+      signal.addEventListener('abort', left, { once: true })
+    })
+  }
+  const free = (): void => {
+    const next = waiting.shift()
+    if (next === undefined) inFlight -= 1
+    else next()
+  }
+
   const admitted = async (request: IncomingMessage): Promise<RelayCall> => {
-    if (!timingSafeEqual(digestOf(request.headers.authorization ?? ''), wanted)) throw new Refusal(401, 'This relay does not know the caller.')
-    if (request.method !== 'POST' || request.url !== RELAY_CALL_PATH) throw new Refusal(404, 'This relay answers model calls only.')
-    const call = callOf(await bodyOf(request, limit))
+    if (calls >= policy.maxCalls) throw new Refusal(402, `This cloud runner has made its ${policy.maxCalls} model calls; start it again with a larger --max-calls to go on.`)
+    if (spentUsd >= policy.maxUsd) throw new Refusal(402, `This cloud runner has spent $${spentUsd.toFixed(2)} of its $${policy.maxUsd.toFixed(2)} model budget; start it again with a larger --model-budget to go on.`)
+    const call = callOf(await bodyOf(request, bodyLimitBytes))
     const build = runningBuildTree()
     if (call.build !== build) throw new Refusal(409, `The cloud runner runs Mercury build ${call.build ?? 'from source'} and this computer runs ${build ?? 'from source'}; mercury cloud agent installs this computer’s build on the runner.`)
     if (!policy.models.includes(call.options.model)) throw new Refusal(403, `${call.options.model} is outside this cloud runner’s models (${policy.models.join(', ')}); name it with --model or --also-model when starting the runner.`)
-    if (calls >= policy.maxCalls) throw new Refusal(402, `This cloud runner has made its ${policy.maxCalls} model calls; start it again with a larger --max-calls to go on.`)
-    if (spentUsd >= policy.maxUsd) throw new Refusal(402, `This cloud runner has spent $${spentUsd.toFixed(2)} of its $${policy.maxUsd.toFixed(2)} model budget; start it again with a larger --model-budget to go on.`)
     calls += 1
     return call
   }
 
   const serve = async (call: RelayCall, response: ServerResponse, signal: AbortSignal): Promise<void> => {
-    const send = async (line: string): Promise<void> => {
-      if (!response.write(line + '\n')) await once(response, 'drain', { signal })
+    let written: Promise<void> = Promise.resolve()
+    const send = (line: string): Promise<void> => {
+      written = written.then(async () => {
+        if (!response.write(line + '\n')) await once(response, 'drain', { signal })
+      })
+      return written
     }
     const write = (frame: RelayFrame): Promise<void> => send(JSON.stringify(frame))
+    const tell = (frame: RelayFrame): void => { write(frame).catch(passedOver) }
     const tools = call.tools.map(relayedTool)
     const listens = new Set<RelayCarriedCallback>(call.options.listens)
     const spend: OwnerSpend[] = []
@@ -150,10 +214,10 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel)
             agents: [],
             mcpTools: tools.filter(tool => call.options.mcpToolNames.includes(tool.name)),
             getToolPermissionContext: async () => getEmptyToolPermissionContext(),
-            ...(listens.has('onWait') ? { onWait: (...args) => void write({ callback: 'onWait', args }) } : {}),
-            ...(listens.has('onStreamActivity') ? { onStreamActivity: (...args) => void write({ callback: 'onStreamActivity', args }) } : {}),
-            ...(listens.has('onStreamingFallback') ? { onStreamingFallback: (...args) => void write({ callback: 'onStreamingFallback', args }) } : {}),
-            ...(listens.has('onToolChoiceSettled') ? { onToolChoiceSettled: (...args) => void write({ callback: 'onToolChoiceSettled', args }) } : {}),
+            ...(listens.has('onWait') ? { onWait: (...args) => tell({ callback: 'onWait', args }) } : {}),
+            ...(listens.has('onStreamActivity') ? { onStreamActivity: (...args) => tell({ callback: 'onStreamActivity', args }) } : {}),
+            ...(listens.has('onStreamingFallback') ? { onStreamingFallback: (...args) => tell({ callback: 'onStreamingFallback', args }) } : {}),
+            ...(listens.has('onToolChoiceSettled') ? { onToolChoiceSettled: (...args) => tell({ callback: 'onToolChoiceSettled', args }) } : {}),
           },
         })
         for await (const row of stream) {
@@ -170,33 +234,47 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel)
       await revise()
       await write({ end: true, spend })
     } catch (error) {
-      if (!signal.aborted) await write({ failed: errorMessage(error) })
+      if (!signal.aborted) await write({ failed: errorMessage(error) }).catch(passedOver)
     } finally {
       spentUsd += spend.reduce((sum, row) => sum + row.costUSD, 0)
     }
+    await written.catch(passedOver)
     response.end()
+  }
+
+  const refuse = (response: ServerResponse, error: unknown): void => {
+    const refusal: RelayRefusal = { refused: error instanceof Refusal ? error.message : 'This relay could not read the request.' }
+    response.writeHead(error instanceof Refusal ? error.status : 400, { 'content-type': 'application/json', connection: 'close' })
+    response.end(JSON.stringify(refusal))
+  }
+
+  const answer = async (request: IncomingMessage, response: ServerResponse, signal: AbortSignal): Promise<void> => {
+    if (!timingSafeEqual(digestOf(request.headers.authorization ?? ''), wanted)) throw new Refusal(401, 'This relay does not know the caller.')
+    if (request.method !== 'POST' || request.url !== RELAY_CALL_PATH) throw new Refusal(404, 'This relay answers model calls only.')
+    await slot(signal)
+    try {
+      const call = await admitted(request)
+      response.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' })
+      response.socket?.setNoDelay(true)
+      await serve(call, response, signal)
+    } finally {
+      free()
+    }
   }
 
   const server = createServer((request, response) => {
     const stopped = new AbortController()
     response.on('close', () => { if (!response.writableEnded) stopped.abort() })
-    void admitted(request).then(
-      call => {
-        response.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' })
-        response.socket?.setNoDelay(true)
-        return serve(call, response, stopped.signal)
-      },
-      (error: unknown) => {
-        const refusal: RelayRefusal = { refused: error instanceof Refusal ? error.message : 'This relay could not read the request.' }
-        response.writeHead(error instanceof Refusal ? error.status : 400, { 'content-type': 'application/json', connection: 'close' })
-        response.end(JSON.stringify(refusal))
-      },
-    ).catch(() => { response.destroy() })
+    answer(request, response, stopped.signal).catch((error: unknown) => {
+      if (response.headersSent) response.destroy()
+      else refuse(response, error)
+    })
   })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   return {
     port: (server.address() as AddressInfo).port,
+    bodyLimitBytes,
     spentUsd: () => spentUsd,
     calls: () => calls,
     close: async () => {

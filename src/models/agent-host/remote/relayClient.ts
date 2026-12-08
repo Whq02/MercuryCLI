@@ -7,6 +7,7 @@ import { API_ERROR_MESSAGE_PREFIX } from '../../../engine/requests/apiErrorPrefi
 import { outageSpentLine } from '../../../engine/requests/recoveryBudget.js'
 import { nextReconnect, openReconnectLadder, outageCauseWords, type OutageCause, type ReconnectLadder } from '../../../engine/requests/reconnectLadder.js'
 import { sleep } from '../../../platform/async/sleep.js'
+import { passedOver } from '../../../platform/errors/passedOver.js'
 import { readStoredImageRefsForRequest } from '../../../platform/images/imageStore.js'
 import { runningBuildTree } from '../../../platform/product/artifactIdentity.js'
 import { resolveEffortTruth } from '../../effort/effort.js'
@@ -88,6 +89,16 @@ function tunnelDown(error: unknown): OutageCause | null {
   }
 }
 
+function refusalWords(status: number | undefined, body: string): string {
+  try {
+    const refusal = JSON.parse(body) as Partial<RelayRefusal> | null
+    if (typeof refusal?.refused === 'string') return refusal.refused
+  } catch (error) {
+    passedOver(error)
+  }
+  return `the model relay answered ${status ?? 'with no status'} without its words: ${body.slice(0, 200)}`
+}
+
 function refusalRow(words: string): RelayYield {
   return createAssistantAPIErrorMessage({ content: `${API_ERROR_MESSAGE_PREFIX}: ${words}`, error: 'invalid_request' })
 }
@@ -157,8 +168,7 @@ export async function* relayCallModel(params: CallModelParams, link: RelayLink):
   if (response.statusCode !== 200) {
     const chunks: Buffer[] = []
     for await (const chunk of response) chunks.push(chunk as Buffer)
-    const refusal = JSON.parse(Buffer.concat(chunks).toString('utf8')) as RelayRefusal
-    yield refusalRow(refusal.refused)
+    yield refusalRow(refusalWords(response.statusCode, Buffer.concat(chunks).toString('utf8')))
     return
   }
   let ended = false

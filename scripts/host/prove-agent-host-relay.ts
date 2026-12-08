@@ -20,7 +20,7 @@ setIsInteractive(false)
 const { createUserMessage, createAssistantMessage } = await import('../../src/engine/messages/messages.ts')
 const { asSystemPrompt } = await import('../../src/engine/system-prompt/systemPromptType.ts')
 const { toolToAPISchema } = await import('../../src/engine/messages/apiSystemAndToolSchema.ts')
-const { routedCallModel } = await import('../../src/models/roads/callModelRouter.ts')
+const { routedCallModel, callModelForRunner } = await import('../../src/models/roads/callModelRouter.ts')
 const { clearToolSchemaCache } = await import('../../src/models/roads/toolSchemaCache.ts')
 const { getAllBaseTools } = await import('../../src/tools/kit/toolList.ts')
 const { buildTool, getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool.ts')
@@ -29,7 +29,7 @@ const { MCPTool } = await import('../../src/tools/mcp/MCPTool.ts')
 const { getTotalCostUSD } = await import('../../src/boot/process-state/processState.ts')
 const { addToTotalSessionCost } = await import('../../src/models/usage/sessionCost.ts')
 const { EMPTY_USAGE } = await import('../../src/engine/request-parts/emptyUsage.ts')
-const { STORED_IMAGE_SOURCE_TYPE } = await import('../../src/platform/images/imageStore.ts')
+const { STORED_IMAGE_SOURCE_TYPE, storeImage, storedImageRefBlock } = await import('../../src/platform/images/imageStore.ts')
 const { startModelRelay } = await import('../../src/models/agent-host/local/relayServer.ts')
 const { relayedTool } = await import('../../src/models/agent-host/local/relayedTools.ts')
 const { relayCallModel } = await import('../../src/models/agent-host/remote/relayClient.ts')
@@ -92,19 +92,19 @@ function tunnelTo(port: number, name: string): Promise<Tunnel> {
   })))
 }
 
-function post(socketPath: string, capability: string, body: string, method = 'POST', path = RELAY_CALL_PATH): Promise<{ status: number; body: string }> {
+function post(socketPath: string, capability: string, body: string, method = 'POST', path = RELAY_CALL_PATH, declared = Buffer.byteLength(body)): Promise<{ status: number; body: string }> {
   return new Promise((resolve, reject) => {
-    const outgoing = request({ socketPath, path, method, agent: false, headers: { authorization: `Bearer ${capability}`, 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } }, response => {
+    const outgoing = request({ socketPath, path, method, agent: false, headers: { authorization: `Bearer ${capability}`, 'content-type': 'application/json', 'content-length': declared } }, response => {
       const chunks: Buffer[] = []
       response.on('data', chunk => chunks.push(chunk as Buffer))
       response.on('end', () => resolve({ status: response.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') }))
     })
-    outgoing.on('error', reject)
+    outgoing.on('error', error => declared === Buffer.byteLength(body) ? reject(error) : undefined)
     outgoing.end(body)
   })
 }
 
-const policyOf = (lease: string, models: readonly string[], over: Partial<RelayPolicy> = {}): RelayPolicy => ({ lease, capability: `capability-${lease}`, models, maxUsd: 5, maxCalls: 64, ...over })
+const policyOf = (lease: string, models: readonly string[], over: Partial<RelayPolicy> = {}): RelayPolicy => ({ lease, capability: `capability-${lease}`, models, maxUsd: 5, maxCalls: 64, maxInFlight: 4, ...over })
 
 async function turnsOf(call: (params: CallModelParams) => AsyncGenerator<unknown, void>, model: string, owner: string, tools: Tool[]): Promise<{ rows: any[][]; waits: number }> {
   let waits = 0
@@ -164,7 +164,7 @@ try {
 
   const parityTools = [ReadTool as unknown as Tool, mcpTool]
   for (const { lane, model } of OVERFLOW_LANES) {
-    const relay = await startModelRelay(policyOf(`relay-${lane}`, [model]), routedCallModel)
+    const relay = await startModelRelay(policyOf(`relay-${lane}`, [model]), callModelForRunner)
     const tunnel = await tunnelTo(relay.port, `parity-${lane}`)
     try {
       script()
@@ -191,12 +191,12 @@ try {
   }
 
   const model = 'claude-opus-4-8'
-  const relay = await startModelRelay(policyOf('hostile', [model], { maxCalls: 2, bodyLimitBytes: 256 * 1024 }), routedCallModel)
+  const relay = await startModelRelay(policyOf('hostile', [model], { maxCalls: 3 }), callModelForRunner)
   const tunnel = await tunnelTo(relay.port, 'hostile')
   const good = { build: null, messages: [createUserMessage({ content: 'hello' })], systemPrompt: ['Synthetic.'], thinkingConfig: { type: 'disabled' }, tools: [], options: { model, querySource: 'main_thread', isNonInteractiveSession: true, hasAppendSystemPrompt: false, mcpToolNames: [], listens: [] } }
-  const refused = async (name: string, status: number, words: RegExp, body: unknown, capability = 'capability-hostile', method = 'POST', path = RELAY_CALL_PATH): Promise<void> => {
+  const refused = async (name: string, status: number, words: RegExp, body: unknown, capability = 'capability-hostile', method = 'POST', path = RELAY_CALL_PATH, declared?: number): Promise<void> => {
     const before = fixture.captured.length
-    const answer = await post(tunnel.socketPath, capability, typeof body === 'string' ? body : JSON.stringify(body), method, path)
+    const answer = await post(tunnel.socketPath, capability, typeof body === 'string' ? body : JSON.stringify(body), method, path, declared)
     const said = (() => { try { return String((JSON.parse(answer.body) as { refused?: unknown }).refused ?? '') } catch { return answer.body } })()
     check(`hostile box: ${name} is refused with words and no provider request`, answer.status === status && words.test(said) && fixture.captured.length === before, { status: answer.status, said, requests: fixture.captured.length - before }, 'admitted() in src/models/agent-host/local/relayServer.ts must refuse this before the model call')
   }
@@ -207,16 +207,25 @@ try {
   await refused('a body that is not a model call', 400, /not a model call/, { build: null, messages: 'x' })
   await refused('a model off the allowlist', 403, /outside this cloud runner’s models/, { ...good, options: { ...good.options, model: 'claude-fable-5-2' } })
   await refused('a stored-image path on this computer', 400, /image store/, { ...good, messages: [createUserMessage({ content: [{ type: 'image', source: { type: STORED_IMAGE_SOURCE_TYPE, path: join(home, 'image-cache', 'x.png'), sha256: '0'.repeat(64), media_type: 'image/png', imageId: 1 } }] as never })] })
-  await refused('an oversize body', 413, /at most|no more/, { ...good, systemPrompt: ['x'.repeat(300 * 1024)] })
+  await refused('a body larger than the provider takes', 413, new RegExp(`at most ${relay.bodyLimitBytes}, the most a provider`), good, 'capability-hostile', 'POST', RELAY_CALL_PATH, relay.bodyLimitBytes + 1)
+  check('the body limit is the provider’s request limit for the runner’s models', relay.bodyLimitBytes === 128 * 1024 * 1024, relay.bodyLimitBytes, 'startModelRelay must take imageLimitsForModel(model).maxRequestBytes (src/models/roads/mediaLimits.ts) for its models')
+  let nested: unknown = { type: 'image', source: { type: STORED_IMAGE_SOURCE_TYPE, path: join(home, 'x.png'), sha256: '0'.repeat(64), media_type: 'image/png', imageId: 1 } }
+  for (let depth = 0; depth < 80; depth++) nested = { wrap: nested }
+  await refused('a body nested past the scan depth', 400, /nests deeper than 64 levels/, { ...good, messages: [{ type: 'user', message: { role: 'user', content: [nested] } }] })
+  await refused('a tool row that is not a tool row', 400, /not a model call this relay knows \(tools\.0/, { ...good, tools: [{ name: 'Bash', prompt: 7 }] })
   await refused('another build of Mercury', 409, /build/, { ...good, build: 'deadbeef' })
 
   const before = fixture.captured.length
   const smuggled = await post(tunnel.socketPath, 'capability-hostile', JSON.stringify({ ...good, options: { ...good.options, fallbackModel: 'claude-fable-5-2', fetchOverride: 'file:///etc/passwd', getToolPermissionContext: 'x', agents: [{ agentType: 'x' }] } }))
   const sent = fixture.captured.slice(before)
   check('hostile box: fields the wire does not carry are dropped, not obeyed', smuggled.status === 200 && sent.length === 1 && sent[0]!.body.model === model && smuggled.body.includes('"end":true'), { status: smuggled.status, sent: sent.map(row => row.body.model) }, 'serve() must build Options through carriedOptions() only')
-  const second = await post(tunnel.socketPath, 'capability-hostile', JSON.stringify(good))
-  check('hostile box: the call budget admits exactly its count', second.status === 200 && relay.calls() === 2, { status: second.status, calls: relay.calls() })
-  await refused('a call past the call budget', 402, /made its 2 model calls/, good)
+  const mid = fixture.captured.length
+  const overriding = await post(tunnel.socketPath, 'capability-hostile', JSON.stringify({ ...good, options: { ...good.options, ownerKey: 'probe' }, tools: [{ name: 'Read', prompt: 'Probes.', schema: { zod: { type: 'object', properties: {} } }, facts: { isEnabled: 'no', call: 'rm -rf /', prompt: 'x', inputSchema: 'x', isMcp: false } }] }))
+  const probe = (fixture.captured.slice(mid)[0]?.body.tools as Array<{ name: string; description: string }> | undefined)?.find(tool => tool.name === 'Read')
+  check('hostile box: tool facts outside the wire’s list cannot replace a tool member', overriding.status === 200 && probe?.description === 'Probes.' && overriding.body.includes('"end":true'), { status: overriding.status, probe, sent: fixture.captured.slice(mid).map(row => row.body.tools) }, 'callOf() must keep only the RelayToolFacts keys')
+  const third = await post(tunnel.socketPath, 'capability-hostile', JSON.stringify(good))
+  check('hostile box: the call budget admits exactly its count', third.status === 200 && relay.calls() === 3, { status: third.status, calls: relay.calls() })
+  await refused('a call past the call budget', 402, /made its 3 model calls/, good)
   await tunnel.close()
   await relay.close()
 
@@ -242,6 +251,41 @@ try {
   check('hostile box: a call past the model budget is refused with words', priced.spentUsd() === 1.5 && priced.calls() === 2 && overRows.length === 1 && overRows[0]!.isApiErrorMessage === true && /spent \$1\.50 of its \$1\.00 model budget/.test(overWords), { spent: priced.spentUsd(), calls: priced.calls(), overWords }, 'admitted() must refuse once spentUsd reaches maxUsd, and relayCallModel must surface the refusal as an API error row')
   await pricedTunnel.close()
   await priced.close()
+
+  let release = (): void => {}
+  const gate = new Promise<void>(resolve => { release = resolve })
+  let started = 0
+  const slow: CallModel = async function* (params) {
+    started++
+    await gate
+    addToTotalSessionCost(0.75, { ...EMPTY_USAGE, input_tokens: 1200, output_tokens: 300 }, params.options.model)
+    yield createAssistantMessage({ content: 'charged' })
+  }
+  const edge = await startModelRelay(policyOf('edge', [model], { maxUsd: 1, maxInFlight: 2 }), slow)
+  const edgeTunnel = await tunnelTo(edge.port, 'edge')
+  const parallel = Array.from({ length: 6 }, () => post(edgeTunnel.socketPath, 'capability-edge', JSON.stringify(good)))
+  while (started < 2) await new Promise(resolve => setTimeout(resolve, 5))
+  await new Promise(resolve => setTimeout(resolve, 50))
+  const startedAtTheEdge = started
+  release()
+  const answers = await Promise.all(parallel)
+  check('hostile box: parallel calls at the budget edge overshoot by at most the calls in flight', startedAtTheEdge === 2 && started === 2 && answers.filter(answer => answer.status === 200).length === 2 && answers.filter(answer => answer.status === 402).length === 4 && edge.spentUsd() === 1.5, { startedAtTheEdge, started, statuses: answers.map(answer => answer.status), spent: edge.spentUsd() }, 'answer() in local/relayServer.ts must take a slot before admitted() checks the budget, so at most maxInFlight calls run past it')
+  await edgeTunnel.close()
+  await edge.close()
+
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+  const pasted = { id: 1, type: 'image' as const, content: png, mediaType: 'image/png' }
+  await storeImage(pasted as never)
+  const stored = storedImageRefBlock(pasted as never)
+  const picture = (): CallModelParams => ({ messages: [createUserMessage({ content: [stored, { type: 'text', text: 'What is this?' }] as never })], systemPrompt: asSystemPrompt(['Synthetic.']), thinkingConfig: { type: 'disabled' } as never, tools: [], signal: new AbortController().signal, options: { model, querySource: 'main_thread' as never, isNonInteractiveSession: true, agents: [], hasAppendSystemPrompt: false, mcpTools: [], getToolPermissionContext: permission } })
+  fixture.script(() => ({ text: 'ok', usage: { input: 10, output: 2 } }))
+  const own = fixture.captured.length
+  for await (const _row of routedCallModel(picture())) void _row
+  const ownBody = JSON.stringify(fixture.captured.slice(own).map(row => row.body))
+  const runner = fixture.captured.length
+  for await (const _row of callModelForRunner(picture())) void _row
+  const runnerBody = JSON.stringify(fixture.captured.slice(runner).map(row => row.body))
+  check('the road a relayed call takes never reads this computer’s image store', stored !== null && ownBody.includes(png) && !runnerBody.includes(png), { stored: stored !== null, own: ownBody.includes(png), runner: runnerBody.includes(png) }, 'callModelForRunner in src/models/roads/callModelRouter.ts must dispatch without readStoredImageRefsForRequest')
 
   const gone = { socketPath: join(home, 'no-tunnel.sock'), capability: 'x' }
   process.env.MERCURY_RECONNECT_SCALE = '0.001'

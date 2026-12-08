@@ -1,24 +1,22 @@
 import { zodToJsonSchema } from '../../../platform/primitives/zodToJsonSchema.js'
 import type { Tool } from '../../../tools/kit/tool.js'
-import type { RelayToolRow } from '../relayWire.js'
+import type { RelayToolFacts, RelayToolRow } from '../relayWire.js'
 
-function isData(value: unknown, depth = 0): boolean {
-  if (value === null || typeof value === 'string' || typeof value === 'boolean') return true
-  if (typeof value === 'number') return Number.isFinite(value)
-  if (typeof value !== 'object' || depth > 16) return false
-  if (Array.isArray(value)) return value.every(item => isData(item, depth + 1))
-  const prototype: unknown = Object.getPrototypeOf(value)
-  return (prototype === Object.prototype || prototype === null) && Object.values(value).every(item => isData(item, depth + 1))
-}
-
-function toolFacts(tool: Tool): Record<string, unknown> {
-  const facts: Record<string, unknown> = {}
-  for (const key of Object.keys(tool)) {
-    if (key === 'name' || key === 'inputSchema' || key === 'inputJSONSchema' || key === 'outputSchema') continue
-    const value: unknown = Reflect.get(tool, key)
-    if (value !== undefined && isData(value)) facts[key] = value
+function toolFacts(tool: Tool): RelayToolFacts {
+  return {
+    aliases: tool.aliases,
+    isMcp: tool.isMcp,
+    isLsp: tool.isLsp,
+    mcpInfo: tool.mcpInfo === undefined ? undefined : { serverName: tool.mcpInfo.serverName, toolName: tool.mcpInfo.toolName },
+    strict: tool.strict,
+    shouldDefer: tool.shouldDefer,
+    alwaysLoad: tool.alwaysLoad,
+    loadInFullOnCloud: tool.loadInFullOnCloud,
+    searchHint: tool.searchHint,
+    searchKeywords: tool.searchKeywords === undefined ? undefined : [...tool.searchKeywords],
+    keepEmptyInputs: tool.keepEmptyInputs === undefined ? undefined : [...tool.keepEmptyInputs],
+    straightQuoteInputs: tool.straightQuoteInputs === undefined ? undefined : [...tool.straightQuoteInputs],
   }
-  return facts
 }
 
 export async function relayToolRow(tool: Tool, prompt: Parameters<Tool['prompt']>[0]): Promise<RelayToolRow> {
