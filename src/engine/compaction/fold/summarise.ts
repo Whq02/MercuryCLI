@@ -203,6 +203,7 @@ async function summarizeDirect(
         allowedAgentTypes: context.options.agentDefinitions?.allowedAgentTypes,
         mcpTools: [],
         effortValue: context.getAppState().effortValue,
+        strictTool: context.options.strictTool,
         ...(declaredRouteOf(model) === 'local' ? { maxOutputTokensOverride: getSummaryReserveTokens(model) } : {}),
         agentId: context.agentId,
         ownerKey,

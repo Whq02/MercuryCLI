@@ -42,6 +42,7 @@ import type {
 } from './toolProgress.js'
 import type { ToolResultBlockParam } from '../../engine/message-shapes/wire.js'
 import type { SystemPrompt } from '../../engine/system-prompt/systemPromptType.js'
+import type { StrictToolAsk } from '../../models/roads/toolRules.js'
 
 
 export type {
@@ -229,6 +230,7 @@ export type ToolSessionOptions = {
   customSystemPrompt?: string
   appendSystemPrompt?: string
   querySource?: QuerySource
+  strictTool?: StrictToolAsk
   [key: string]: any
 }
 

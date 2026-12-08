@@ -28,6 +28,7 @@ import { asSystemPrompt } from '../../../engine/system-prompt/systemPromptType.j
 import { isRestrictedToExtensionsOnly, isSourceAdminTrusted } from '../../../platform/settings/extensionOnlyPolicy.js'
 import type { MercuryCrewmateSeat } from '../../../engine/system-prompt/mercuryContract.js'
 import type { AgentDefinition } from '../../../crew/agents/agentDefinition.js'
+import type { StrictToolAsk } from '../../../models/roads/toolRules.js'
 import { REVIEW_BRIEF } from '../reviewerPolicy.js'
 import { crewmatePostureOf, crewmateToolsOf, childContextOf, runStartRecordOf } from './setup.js'
 import { type CrewmateRun, sdkStatusOf } from './watch.js'
@@ -59,9 +60,10 @@ type PrepareNeeds = Pick<RunCrewmateParams, 'lane' | 'name' | 'description' | 'o
   initialMessages: Message[]
   landAgentTranscriptRows: typeof landCrewmateTranscriptRows
   resolvedEffort: ReturnType<typeof resolveCrewmateEffort>
+  strictTool: StrictToolAsk | undefined
 }
 
-export async function prepareCrewmateRun({ agentId, name, description, abortController, override, agentDefinition, slimAgentGateOn, withoutInstructionBlob, instructionProfileOverride, readOnlyScout, toolUseContext, isAsync, canShowPermissionPrompts, allowedTools, effortOverride, useExactTools, resolveAgentEffort, hookScope, promptMessages, resolvedAgentModel, cwd, rootSetAppState, preloadSkills, connectAgentMcpServers, mcp, availableTools, structuredOutputSpec, reviewReceipt, worktreePath, buildAgentSystemPrompt, seat, thinkingConfigOverride, isFork, querySource, readFileState, contentReplacementState, childContextRef, agentKind, seatHolder, onWait, preserveToolUseResults, run, onTurnProgress, accountant, touchThrough, initialMessages, onCacheSafeParams, landAgentTranscriptRows, model, launchedAt, lane, resolvedEffort }: PrepareNeeds) {
+export async function prepareCrewmateRun({ agentId, name, description, abortController, override, agentDefinition, slimAgentGateOn, withoutInstructionBlob, instructionProfileOverride, readOnlyScout, toolUseContext, isAsync, canShowPermissionPrompts, allowedTools, effortOverride, useExactTools, resolveAgentEffort, hookScope, promptMessages, resolvedAgentModel, cwd, rootSetAppState, preloadSkills, connectAgentMcpServers, mcp, availableTools, structuredOutputSpec, reviewReceipt, worktreePath, buildAgentSystemPrompt, seat, thinkingConfigOverride, isFork, querySource, readFileState, contentReplacementState, childContextRef, agentKind, seatHolder, onWait, preserveToolUseResults, run, onTurnProgress, accountant, touchThrough, initialMessages, onCacheSafeParams, landAgentTranscriptRows, model, launchedAt, lane, resolvedEffort, strictTool }: PrepareNeeds) {
   let userContext = override?.userContext ?? (await getUserContext())
   const systemContext = { ...(override?.systemContext ?? (await getSystemContext())) }
 
@@ -180,7 +182,7 @@ export async function prepareCrewmateRun({ agentId, name, description, abortCont
   const swarmWords = swarmBrief(agentId, override?.swarmBrief, promptTierOf(resolvedAgentModel) === 'short')
   if (swarmWords !== null) systemPrompt.push(swarmWords)
 
-  const { childContext, thinkingOverride } = childContextOf({ toolUseContext, posture, thinkingConfigOverride, agentId, agentDefinition, abortController, agentGetAppState, isAsync, tools, resolvedAgentModel, mcp, isFork, querySource, readFileState, contentReplacementState, childContextRef, worktreePath, agentKind, seatHolder, description, onWait, preserveToolUseResults })
+  const { childContext, thinkingOverride } = childContextOf({ toolUseContext, posture, thinkingConfigOverride, agentId, agentDefinition, abortController, agentGetAppState, isAsync, tools, resolvedAgentModel, mcp, isFork, querySource, readFileState, contentReplacementState, childContextRef, worktreePath, agentKind, seatHolder, description, onWait, preserveToolUseResults, strictTool })
   childContext.setSDKStatus = sdkStatusOf(run, { onQueryProgress: onTurnProgress, accountant, touchThrough })
 
   const messages: Message[] = [

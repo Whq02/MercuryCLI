@@ -224,6 +224,58 @@ try {
       { rows: rows.length, folds: lanesAsked.length, firstAstray: astray.slice(0, 3), change: 'summarizeViaCacheSharingFork (src/engine/compaction/foldConversation.ts) hands a failure of its nested turn to the direct lane, and every comparison above then reads the direct lane\'s request: the context drive builds must let that turn start (startTurn) and carry what runForkedAgent reads' },
     )
   }
+  {
+    const { runCrewmate } = await import('../../src/tools/crewmate/runCrewmate.ts')
+    const { getDefaultAppState } = await import('../../src/screen/app-state/AppStateStore.ts')
+    const { createFileStateCacheWithSizeLimit } = await import('../../src/platform/files/fileStateCache.ts')
+    const { getAutoFoldThreshold } = await import('../../src/engine/compaction/autoFold.ts')
+    const { setOriginalCwd, setCwdState, switchSession } = await import('../../src/boot/process-state/processState.ts')
+    await import('../../src/engine/tasks/tasks.ts')
+    setOriginalCwd(home)
+    setCwdState(home)
+    switchSession('00000000-0000-4000-8000-000000000072' as never)
+    const model = roads.find(r => r.lane === 'anthropic-adaptive')!.model
+    const contract = { schema: { type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'], additionalProperties: false }, mode: 'strict' as const, source: 'dispatch' as const }
+    const foldAsk = 'Reply with prose only'
+    const turns = { seat: 0, fold: 0 }
+    fixture.script(request => {
+      if (JSON.stringify(request.body).includes(foldAsk)) {
+        turns.fold++
+        return turns.fold === 1 ? { error: { status: 400, body: { type: 'error', error: { type: 'invalid_request_error', message: 'Fixture: the fork fold is refused, so the direct fold answers.' } } } } : { text: summary }
+      }
+      turns.seat++
+      if (turns.seat === 1) return { calls: [{ id: 'toolu_seat_refused', name: 'StructuredOutput', args: JSON.stringify({ answer: 7 }) }], usage: { input: getAutoFoldThreshold(model) + 2_000, output: 12 } }
+      return turns.seat === 2 ? { calls: [{ id: 'toolu_seat_yield', name: 'StructuredOutput', args: JSON.stringify({ answer: 'settled' }) }] } : { text: 'Settled.' }
+    })
+    let state = getDefaultAppState()
+    const setState = (update: (previous: typeof state) => typeof state): void => { state = update(state) }
+    const seatContext = { abortController: new AbortController(), options: { commands: [], tools: [], engineModel: model, thinkingConfig: { type: 'adaptive' }, mcpClients: [], mcpResources: {}, isNonInteractiveSession: true, debug: false, verbose: false, agentDefinitions: { activeAgents: [], allAgents: [] } }, getAppState: () => state, setAppState: setState, setAppStateForTasks: setState, messages: [], startTurn, readFileState: createFileStateCacheWithSizeLimit(100), setInProgressToolUseIDs: () => {}, setResponseLength: () => {}, updateFileHistoryState: () => {} }
+    const before = fixture.captured.length
+    let seatError: unknown
+    try {
+      for await (const _ of runCrewmate({ agentDefinition: { agentType: 'mercury-crew', whenToUse: 'a seat that folds mid-run', source: 'projectSettings', getSystemPrompt: () => 'Return the required structured answer.' } as never, promptMessages: [createUserMessage({ content: [{ type: 'text', text: 'Read the parser notes and keep every finding. '.repeat(400) }] as never })], toolUseContext: seatContext as never, canUseTool: (async (_tool: unknown, input: unknown) => ({ behavior: 'allow', updatedInput: input })) as never, isAsync: true, canShowPermissionPrompts: false, querySource: 'agent:custom:fold-rides-seat' as never, availableTools: [] as never, model, override: { agentId: 'fold-rides-seat' as never }, description: 'a seat that folds mid-run', cwd: home, structuredOutputSpec: contract })) {}
+    } catch (caught) { seatError = String(caught) }
+    const sent = fixture.captured.slice(before).map(request => request.body as Body)
+    const isFold = (body: Body): boolean => JSON.stringify(body).includes(foldAsk)
+    const folds = sent.filter(isFold)
+    const seat = sent.find(body => !isFold(body))
+    const uncached = (value: unknown): string => JSON.stringify(value ?? null, (key, inner) => (key === 'cache_control' ? undefined : inner))
+    const strictOf = (body: Body | undefined): unknown => (body?.tools as Array<{ name?: string; strict?: unknown }> | undefined)?.find(tool => tool.name === 'StructuredOutput')?.strict
+    const seatRows = JSON.parse(uncached(seat?.messages)) as unknown[] | null
+    const ridesAhead = (body: Body | undefined): boolean => {
+      const rows = JSON.parse(uncached(body?.messages)) as unknown[] | null
+      return seatRows !== null && rows !== null && seatRows.length > 0 && seatRows.every((row, at) => JSON.stringify(row) === JSON.stringify(rows[at]))
+    }
+    const seatWhere = 'a seat\'s strict StructuredOutput ask rides its context, so every request built from that context sends the same tools: strictTool on toolUseContext.options (childContextOf in src/tools/crewmate/run/setup.ts), read by openCall (src/engine/loop/turn/callRequest.ts) for the seat\'s turns and its fork fold, and by summarizeDirect (src/engine/compaction/fold/summarise.ts) for the direct fold'
+    const label = `${model} seat bound to a strict contract, folding mid-run`
+    const order = sent.map(body => (isFold(body) ? 'fold' : 'seat'))
+    check(`${label}: its request, the fork fold, the direct fold the fork hands over to, then its own requests again, and the seat settles`, seatError === undefined && order[0] === 'seat' && order[1] === 'fold' && order[2] === 'fold' && folds.length === 2 && order.slice(3).length >= 1 && order.slice(3).every(kind => kind === 'seat'), { requests: order, error: seatError }, seatWhere)
+    check(`${label}: the seat's own request sends its StructuredOutput with the strict flag`, strictOf(seat) === true, { strict: strictOf(seat) }, seatWhere)
+    for (const [at, lane] of ['fork', 'direct'].entries()) {
+      check(`${label}: the ${lane} fold sends the seat's tools byte for byte, the strict flag included`, folds[at] !== undefined && uncached(folds[at]?.tools) === uncached(seat?.tools), { seat: strictOf(seat), fold: strictOf(folds[at]) }, seatWhere)
+      check(`${label}: the ${lane} fold sends the seat's system byte for byte and its rows ride ahead of the fold prompt`, folds[at] !== undefined && uncached(folds[at]?.system) === uncached(seat?.system) && ridesAhead(folds[at]), { system: uncached(folds[at]?.system) === uncached(seat?.system), rows: ridesAhead(folds[at]) }, foldRequestWhere)
+    }
+  }
 } finally {
   await fixture.close()
   rmSync(home, { recursive: true, force: true })

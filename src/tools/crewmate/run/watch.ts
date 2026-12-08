@@ -13,7 +13,7 @@ import { scoutRefusal } from '../scoutPolicy.js'
 import { FORCED_REFUSALS, refusedYieldsSinceAsk, yieldAskStands } from '../structuredResult.js'
 import type { crewmateStalledError, declaredRecoveryWaitMs, RecoveryAccountant, RunCrewmateParams } from '../runCrewmate.js'
 import { startInterval, startTimeout, stopInterval, stopTimeout } from '../../../platform/async/timers.js'
-import { noteNamedRefusal, routeOfModel, type StrictToolAsk, type ToolChoiceVerdict } from '../../../models/roads/toolRules.js'
+import { noteNamedRefusal, routeOfModel, type ToolChoiceVerdict } from '../../../models/roads/toolRules.js'
 
 type ForcedToolAsk = { name: string; settled: (verdict: ToolChoiceVerdict) => void }
 
@@ -137,22 +137,21 @@ function refusedRequestWords(message: { type: string }): string | null {
   return status !== undefined && status !== '401' && status !== '429' ? words : null
 }
 
-export function callModelOf(run: CrewmateRun, { deps, agentId, strictTool }: { deps: ReturnType<typeof productionDeps>; agentId: AgentId; strictTool?: StrictToolAsk }) {
+export function callModelOf(run: CrewmateRun, { deps, agentId }: { deps: ReturnType<typeof productionDeps>; agentId: AgentId }) {
   const callModel: typeof deps.callModel = async function* (called) {
-    const asked = strictTool === undefined ? called : { ...called, options: { ...called.options, strictTool } }
     const armed = run.forcedTool !== null && yieldAskStands(called.messages) ? run.forcedTool : null
     const givenUp = armed !== null && refusedYieldsSinceAsk(called.messages) >= FORCED_REFUSALS
-    if (givenUp) armed.settled({ forced: false, route: routeOfModel(asked.options.model), why: ASK_GIVEN_UP })
+    if (givenUp) armed.settled({ forced: false, route: routeOfModel(called.options.model), why: ASK_GIVEN_UP })
     const forced = givenUp ? null : armed
     if (forced === null) run.forcedTool = null
-    else if (asked.options.toolChoice !== undefined) forced.settled({ forced: false, route: routeOfModel(asked.options.model), why: CLOSING_REQUEST })
+    else if (called.options.toolChoice !== undefined) forced.settled({ forced: false, route: routeOfModel(called.options.model), why: CLOSING_REQUEST })
     const choice: { named: Extract<ToolChoiceVerdict, { forced: true }> | null; refused: { route: string; model: string; words: string } | null } = { named: null, refused: null }
-    let request: typeof asked =
-      forced !== null && asked.options.toolChoice === undefined
+    let request: typeof called =
+      forced !== null && called.options.toolChoice === undefined
         ? {
-            ...asked,
+            ...called,
             options: {
-              ...asked.options,
+              ...called.options,
               toolChoice: { type: 'tool' as const, name: forced.name },
               onToolChoiceSettled: (verdict: ToolChoiceVerdict) => {
                 choice.named = verdict.forced ? verdict : null
@@ -160,7 +159,7 @@ export function callModelOf(run: CrewmateRun, { deps, agentId, strictTool }: { d
               },
             },
           }
-        : asked
+        : called
     let retried = false
     for (;;) {
       const requestController = new AbortController()
@@ -214,7 +213,7 @@ export function callModelOf(run: CrewmateRun, { deps, agentId, strictTool }: { d
         choice.refused = { route: choice.named.route, model: choice.named.model, words: refusedAs }
         forced.settled({ forced: false, route: choice.named.route, why: `the provider refused the request with the named tool choice (${refusedAs}); the request sent once more without it was not answered` })
         choice.named = null
-        request = asked
+        request = called
         continue
       }
       if (!resend || request.signal.aborted) return

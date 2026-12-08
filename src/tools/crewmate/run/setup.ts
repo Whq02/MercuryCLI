@@ -17,6 +17,7 @@ import type { PermissionMode } from '../../../permissions/rules/permissionMode.j
 import { recordAtRunStart } from '../../../crew/crewmates/crewmateRecord.js'
 import { swarmBrief } from '../../../crew/board/seam.js'
 import { type ThinkingConfig, sessionThinkingConfig } from '../../../models/effort/thinking.js'
+import type { StrictToolAsk } from '../../../models/roads/toolRules.js'
 import { restrictReviewerTools } from '../reviewerPolicy.js'
 import { restrictScoutTools } from '../scoutPolicy.js'
 import { composeCrewmateAppState, definitionModeWithinConsent, resolveCrewmatePromptPosture } from '../crewmatePermissionPosture.js'
@@ -119,6 +120,7 @@ type ChildContextNeeds = Pick<RunCrewmateParams, 'toolUseContext' | 'thinkingCon
   readFileState: ReturnType<typeof createFileStateCacheWithSizeLimit>
   childContextRef: { current: ToolUseContext | undefined }
   agentKind: NonNullable<RunCrewmateParams['agentKind']>
+  strictTool: StrictToolAsk | undefined
 }
 
 export function childContextOf({
@@ -144,6 +146,7 @@ export function childContextOf({
   description,
   onWait,
   preserveToolUseResults,
+  strictTool,
 }: ChildContextNeeds): { childContext: ToolUseContext; thinkingOverride: { thinkingConfig: ThinkingConfig } } {
   const thinkingConfig: ThinkingConfig =
     thinkingConfigOverride ?? toolUseContext.options.thinkingConfig ?? sessionThinkingConfig()
@@ -173,6 +176,7 @@ export function childContextOf({
       thinkingConfig,
       mcpClients: [...(parentOptions.mcpClients ?? []), ...mcp.clients],
       ...(isFork ? { querySource } : {}),
+      ...(strictTool !== undefined ? { strictTool } : {}),
     },
     readFileState,
     ...(agentDefinition.standingRule ? { standingRule: agentDefinition.standingRule } : {}),
