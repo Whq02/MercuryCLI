@@ -1,6 +1,0 @@
-[
-  {"name":"installed", "home":"home", "versionsDir":null, "payloadDir":"home/versions/1.1.5", "existing":["home/versions/.compile-cache/1.1.5"], "expected":"home/versions/.compile-cache/1.1.5"},
-  {"name":"older install", "home":"home", "versionsDir":null, "payloadDir":"home/versions/1.1.4", "existing":["home/versions/.compile-cache/1.1.5"], "expected":"home/compile-cache"},
-  {"name":"archive with same basename", "home":"home", "versionsDir":null, "payloadDir":"downloads/1.1.5", "existing":["home/versions/.compile-cache/1.1.5"], "expected":"home/compile-cache"},
-  {"name":"versions override", "home":"my home", "versionsDir":"my versions", "payloadDir":"my versions/1.1.5", "existing":["my versions/.compile-cache/1.1.5"], "expected":"my versions/.compile-cache/1.1.5"}
-]

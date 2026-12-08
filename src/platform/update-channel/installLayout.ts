@@ -26,7 +26,6 @@ import { errorMessage } from '../errors/errors.js'
 import { logError } from '../logs/errorLog.js'
 import { hostOrWin32PathModule, stripExtendedLengthPrefixForPlatform } from '../host-os/paths.js'
 import { stripExtendedLengthPrefix } from '../files/windowsPaths.js'
-import { managedCacheDir, ownsVersionCaches, VERSION_CACHES, VERSION_CACHE_OWNER } from '../node-runtime/compileCachePath.js'
 import { NODE_SUPPORT } from '../node-runtime/nodePolicy.js'
 import { TEARDOWN_SUITE } from '../../screen/renderer/root/teardown.js'
 import {
@@ -38,6 +37,7 @@ import {
 } from './channelCore.js'
 import { checkVendoredRuntime, payloadVendoredRuntime, readRuntimeRecord } from './vendoredRuntime.js'
 import { checkVendoredPython, payloadVendoredPython, readPythonRecord } from './vendoredPython.js'
+import { removeInstalledBytecode } from './installedCompileCache.js'
 import { payloadDigestOf } from './payloadDigest.js'
 import { nixInstallRoot } from './nixInstallRoot.js'
 import { provenanceNoticeVersion } from './provenanceNotice.js'
@@ -596,7 +596,7 @@ export function pruneSupersededVersions(roots: LayoutRoots, live: string | reado
       continue
     }
     try {
-      if (ownsVersionCaches(roots.versionsDir)) removeWithRetry(managedCacheDir(roots.versionsDir, version), 'prune-rm', roots.isWindows)
+      removeInstalledBytecode(dir)
       removeWithRetry(dir, 'prune-rm', roots.isWindows)
       report.removed.push(version)
     } catch {
@@ -705,11 +705,14 @@ export function shimContent(isWindows: boolean): string {
 # asserts the chain): MERCURY_VERSIONS_DIR pins the versions root; else the
 # config home resolves MERCURY_CONFIG_DIR > MERCURY_HOME > ~/.mercury, and
 # the root is <home>/versions.
-if [ -n "\${MERCURY_CONFIG_DIR:-}" ]; then home="$MERCURY_CONFIG_DIR"
-elif [ -n "\${MERCURY_HOME:-}" ]; then home="$MERCURY_HOME"
-else home="$HOME/.mercury"
+if [ -n "\${MERCURY_VERSIONS_DIR:-}" ]; then root="$MERCURY_VERSIONS_DIR"
+else
+  if [ -n "\${MERCURY_CONFIG_DIR:-}" ]; then home="$MERCURY_CONFIG_DIR"
+  elif [ -n "\${MERCURY_HOME:-}" ]; then home="$MERCURY_HOME"
+  else home="$HOME/.mercury"
+  fi
+  root="$home/versions"
 fi
-root="\${MERCURY_VERSIONS_DIR:-$home/versions}"
 if [ ! -f "$root/current.txt" ]; then
   echo "mercury: no managed install at $root — run "'\`mercury install\`'" from an extracted release archive" >&2
   exit 1
@@ -801,9 +804,7 @@ if [ -f "$root/$ver/mercury.cmd" ] && [ -f "$root/$ver/mercury.mjs" ]; then
     [ "$nodemin" -ge ${NODE_SUPPORT.minimum.split('.')[1]} ] || node_unsupported
     chcp.com 65001 >/dev/null 2>&1 && export MERCURY_WIN32_UTF8_PRESET=1
     if [ -n "\${home:-}" ] && [ -z "\${NODE_COMPILE_CACHE:-}" ] && [ -z "\${NODE_DISABLE_COMPILE_CACHE:-}" ] && command -v cygpath >/dev/null 2>&1; then
-      cache_dir="$home/compile-cache"
-      if [ ! -L "$root/${VERSION_CACHES}" ] && [ ! -L "$root/${VERSION_CACHES}/${VERSION_CACHE_OWNER}" ] && [ -f "$root/${VERSION_CACHES}/${VERSION_CACHE_OWNER}" ] && [ ! -L "$root/${VERSION_CACHES}/$ver" ] && [ -d "$root/${VERSION_CACHES}/$ver" ]; then cache_dir="$root/${VERSION_CACHES}/$ver"; fi
-      cache="$(cygpath -w "$cache_dir" 2>/dev/null)"
+      cache="$(cygpath -w "$home/compile-cache" 2>/dev/null)"
       if [ -n "$cache" ] && [ "\${#cache}" -le 200 ]; then NODE_COMPILE_CACHE="$cache"; export NODE_COMPILE_CACHE; fi
     fi
     bundle="$dir/mercury.mjs"
@@ -1033,8 +1034,6 @@ function layoutMembers(versionsDir: string): { members: string[]; marked: boolea
     if (LAYOUT_FILES.has(entry)) {
       marked = true
       members.push(entry)
-    } else if (entry === VERSION_CACHES && ownsVersionCaches(versionsDir)) {
-      members.push(entry)
     } else if (LAYOUT_RESIDUE.test(entry) || isOwnProvenanceMarker(versionsDir, entry)) {
       members.push(entry)
     } else if (parsePrivateVersion(entry) !== null) {
@@ -1123,6 +1122,7 @@ export function uninstallLayout(roots: LayoutRoots, deps: UninstallDeps = {}): U
   const layout = existsSync(roots.versionsDir) ? layoutMembers(roots.versionsDir) : null
   const ownMembers = layout !== null && layout.marked ? layout.members : []
   const preservedConfigHome = getMercuryHome()
+  for (const version of ownMembers) if (parsePrivateVersion(version) !== null) removeInstalledBytecode(join(roots.versionsDir, version))
   const pending = [...ownSet, ...ownMembers.map(member => join(roots.versionsDir, member))]
   const inUse = roots.isWindows && liesInside(roots.versionsDir, deps.runningFrom ?? runningPayloadDir(), true)
   if (inUse && pending.length > 0 && (deps.removeAfterExit ?? removeAfterExitOnWindows)(pending, [roots.versionsDir, ...win32LayoutFolders(roots)])) {

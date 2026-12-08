@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { prewarmInstalledBundle } from '../node-runtime/compileCachePrewarm.js'
+import { prewarmInstalledBundle } from './installedCompileCache.js'
 import { logForDebugging } from '../logs/debugLog.js'
 import { subprocessEnv } from '../processes/subprocessEnv.js'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -604,7 +604,7 @@ async function acquireAndActivate(
       }
     }
 
-    const compileCache = await prewarmInstalledBundle(roots.versionsDir, payload.version, payload.bundle)
+    const compileCache = await prewarmInstalledBundle(installed.versionDir, payload.bundle)
     progress('activating', check.version)
     const from = check.installed
     let previous: string | null
@@ -800,9 +800,9 @@ async function performInstallTransaction(roots: LayoutRoots, progress: Progress,
     if (staged.state !== 'ok') {
       return { state: 'refused', reason: `installed copy fails its smoke: ${staged.note}`, remedy: 're-extract the archive and rerun `mercury install`' }
     }
-    const compileCache = await prewarmInstalledBundle(roots.versionsDir, payload.version, payload.bundle)
     const before = readCurrentVersion(roots)
     const pointerMoves = before !== payload.version
+    const compileCache = await prewarmInstalledBundle(installed.versionDir, payload.bundle)
     if (pointerMoves) progress('activating', payload.version)
     switchCurrent(roots, payload.version)
     const post = smokeVersion(join(roots.versionsDir, payload.version), payload.version, payload.bundle)

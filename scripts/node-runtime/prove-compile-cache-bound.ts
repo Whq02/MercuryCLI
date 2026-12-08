@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { launchCacheDir, managedCacheDir, VERSION_CACHE_OWNER } from '../../src/platform/node-runtime/compileCachePath.ts'
-import { prewarmInstalledBundle } from '../../src/platform/node-runtime/compileCachePrewarm.ts'
+import { join } from 'node:path'
+import { prewarmInstalledBundle } from '../../src/platform/update-channel/installedCompileCache.ts'
 import { pruneSupersededVersions, uninstallLayout, type LayoutRoots } from '../../src/platform/update-channel/installLayout.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { COMPILE_CACHE_MAX_BYTES, COMPILE_CACHE_MAX_FILES, COMPILE_CACHE_PRUNE_INTERVAL_MS, pruneCompileCache } from '../../src/platform/node-runtime/compileCachePrune.ts'
@@ -92,21 +91,6 @@ try {
   const repopulated = readdirSync(join(cache, nodeBucket))
   assert.ok(repopulated.length > 0, `Node did not repopulate evicted compile-cache bucket ${nodeBucket} (entries=0); check compileCachePrune.ts`)
   console.log('PASS Node runs and repopulates after eviction; boot schedules the pruner without awaiting it')
-  const fixtures = JSON.parse(readFileSync(new URL('./fixtures/managed-cache-dir.json', import.meta.url), 'utf8')) as Array<{
-    name: string; home: string; versionsDir: string | null; payloadDir: string; existing: string[]; expected: string
-  }>
-  for (const [i, row] of fixtures.entries()) {
-    const dir = join(scratch, `selection-${i}`)
-    for (const path of row.existing) {
-      mkdirSync(join(dir, path), { recursive: true })
-      writeFileSync(join(dir, dirname(path), VERSION_CACHE_OWNER), '')
-    }
-    mkdirSync(join(dir, row.payloadDir), { recursive: true })
-    const home = join(dir, row.home)
-    const versions = row.versionsDir ? join(dir, row.versionsDir) : join(home, 'versions')
-    assert.equal(launchCacheDir(home, versions, join(dir, row.payloadDir)), join(dir, row.expected), row.name)
-  }
-
   const versionsDir = join(scratch, 'versions')
   const version = '1.2.3'
   const payload = join(versionsDir, version)
@@ -119,23 +103,16 @@ try {
   process.env.MERCURY_NODE = node
   delete process.env.NODE_DISABLE_COMPILE_CACHE
   process.env.NODE_COMPILE_CACHE = join(scratch, 'external')
-  assert.equal((await prewarmInstalledBundle(versionsDir, version, 'mercury.mjs')).state, 'skipped')
+  assert.equal((await prewarmInstalledBundle(payload, 'mercury.mjs')).state, 'skipped')
   delete process.env.NODE_COMPILE_CACHE
   process.env.NODE_DISABLE_COMPILE_CACHE = '1'
-  assert.equal((await prewarmInstalledBundle(versionsDir, version, 'mercury.mjs')).state, 'skipped')
-  assert.ok(!existsSync(join(versionsDir, '.compile-cache')), 'operator override or opt-out created a managed cache')
+  assert.equal((await prewarmInstalledBundle(payload, 'mercury.mjs')).state, 'skipped')
+  assert.ok(!existsSync(join(process.env.MERCURY_CONFIG_DIR!, 'compile-cache')), 'operator override or opt-out created the managed cache')
   delete process.env.NODE_DISABLE_COMPILE_CACHE
-  const result = await prewarmInstalledBundle(versionsDir, version, 'mercury.mjs')
+  const result = await prewarmInstalledBundle(payload, 'mercury.mjs')
   assert.deepEqual(result, { state: 'warmed', modules: 2 })
   assert.ok(!existsSync(sideEffect), 'the installer evaluated a bundle body')
-  const compiled = managedCacheDir(versionsDir, version)
-  if (process.platform !== 'win32') {
-    const alias = join(scratch, 'alias')
-    symlinkSync(versionsDir, alias)
-    assert.equal(launchCacheDir(scratch, versionsDir, join(alias, version)), compiled)
-    symlinkSync(compiled, managedCacheDir(versionsDir, '1.2.4'))
-    assert.equal(launchCacheDir(scratch, versionsDir, join(versionsDir, '1.2.4')), join(scratch, 'compile-cache'))
-  }
+  const compiled = join(process.env.MERCURY_CONFIG_DIR!, 'compile-cache')
   const ordinary = spawnSync(node, [primary], { env: { ...process.env, NODE_COMPILE_CACHE: compiled, NODE_DEBUG_NATIVE: 'COMPILE_CACHE' }, encoding: 'utf8' })
   assert.equal(ordinary.status, 0, ordinary.stderr)
   assert.ok(existsSync(sideEffect), 'ordinary invocation did not evaluate the module')
@@ -143,11 +120,18 @@ try {
     assert.ok(ordinary.stderr.split('\n').some(line => line.includes(name) && line.includes('was accepted')), `V8 did not accept prewarmed ${name}: ${ordinary.stderr}`)
   }
   const binDir = join(scratch, 'bin')
+  const boundBucket = join(compiled, readdirSync(compiled).find(name => name.startsWith('v'))!)
+  const receipt = readdirSync(boundBucket).find(name => name.startsWith('.mercury-'))!
+  const ownedKeys = JSON.parse(readFileSync(join(boundBucket, receipt), 'utf8')) as string[]
+  writeFileSync(join(boundBucket, 'foreign-file'), 'keep')
   const roots: LayoutRoots = { versionsDir, binDir, shimPath: join(binDir, 'mercury'), isWindows: false }
   writeFileSync(join(versionsDir, 'current.txt'), '1.2.4')
   writeFileSync(join(payload, 'manifest.json'), '{}')
   assert.deepEqual(pruneSupersededVersions(roots, []).removed, [version])
-  assert.ok(!existsSync(compiled), 'pruning the payload left its bytecode')
+  assert.ok(ownedKeys.length >= 2 && !ownedKeys.some(key => existsSync(join(boundBucket, key))), 'version prune retained its Node cache keys')
+  assert.equal(readFileSync(join(boundBucket, 'foreign-file'), 'utf8'), 'keep')
+  const receiptNames = readdirSync(compiled).filter(name => name.startsWith('v')).flatMap(name => readdirSync(join(compiled, name)))
+  assert.ok(!receiptNames.some(name => name.startsWith('.mercury-')), 'pruning the payload left a compile-cache receipt')
   uninstallLayout(roots)
   assert.ok(!existsSync(versionsDir), 'uninstall left an owned cache namespace')
   mkdirSync(join(versionsDir, '.compile-cache'), { recursive: true })
