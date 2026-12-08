@@ -13,6 +13,7 @@ import { withBackupVote } from '../../engine/requests/backupEngines.js'
 import { CHOOSE_A_MODEL_DOOR, isChooseAModel } from '../catalogue/computedDefault.js'
 import { rosterRefusal } from '../catalogue/modelAllowlist.js'
 import { isAgyModel } from '../catalogue/agyModel.js'
+import { armedRelay, type RelayLink } from '../agent-host/remote/relayArm.js'
 
 const ROUTE_CALLS: Record<Exclude<CallModelRoute, 'anthropic'>, () => Promise<CallModel>> = {
   zai: async () => (await import('./zai/zaiCallModel.js')).zaiCallModel,
@@ -123,7 +124,12 @@ export async function modelRefusalBeforeAnyRequest(model: string): Promise<strin
 }
 
 export async function* routedCallModel(params: CallModelParams): CallModelStream {
-  yield* withBackupVote(dispatchRoute(params), params.options)
+  const relay = armedRelay()
+  yield* withBackupVote(relay === undefined ? dispatchRoute(params) : relayedRoute(params, relay), params.options)
+}
+
+async function* relayedRoute(params: CallModelParams, relay: RelayLink): CallModelStream {
+  yield* (await import('../agent-host/remote/relayClient.js')).relayCallModel(params, relay)
 }
 
 async function* dispatchRoute(params: CallModelParams): CallModelStream {
