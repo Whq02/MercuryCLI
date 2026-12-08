@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -62,7 +63,23 @@ console.log('\n[M] the model road — the lock, the three states, the pin, the d
 {
   const lockRaw = JSON.parse(readFileSync(join(ROOT, models.WHISPER_MODELS_LOCK_PATH), 'utf8')) as unknown
   const catalogue = models.decodeWhisperModelsLock(lockRaw)
-  check('the lock is well-formed: a licence, a source, a default that names a row, every row whole', catalogue.models.length >= 4 && catalogue.defaultName === 'base.en-q5_1' && catalogue.license === 'MIT' && catalogue.models.every(r => r.url.startsWith('https://huggingface.co/ggerganov/whisper.cpp/resolve/main/') && r.url.endsWith(r.file) && /^[0-9a-f]{64}$/.test(r.sha256) && r.bytes > 1_000_000), 'fix the rows or the default in the models lock file (models.WHISPER_MODELS_LOCK_PATH) read by decodeWhisperModelsLock in src/integrations/voice/whisperModels.ts; rows: ' + catalogue.models.map(r => r.name).join(','))
+  const WHISPER_SOURCE = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/'
+  const PARAKEET_SOURCE = /^https:\/\/huggingface\.co\/ggml-org\/parakeet-GGUF\/resolve\/[0-9a-f]{40}\//
+  const whisperRows = catalogue.models.filter(r => !r.name.startsWith('parakeet-'))
+  const parakeetRows = catalogue.models.filter(r => r.name.startsWith('parakeet-'))
+  check('the lock is well-formed: a licence, a source, a default that names a row, every row whole', whisperRows.length >= 4 && catalogue.defaultName === 'base.en-q5_1' && catalogue.license === 'MIT' && whisperRows.every(r => r.url.startsWith(WHISPER_SOURCE) && r.license === 'MIT') && catalogue.models.every(r => r.url.endsWith(r.file) && /^[0-9a-f]{64}$/.test(r.sha256) && r.bytes > 1_000_000), 'fix the rows or the default in the models lock file (models.WHISPER_MODELS_LOCK_PATH) read by decodeWhisperModelsLock in src/integrations/voice/whisperModels.ts; rows: ' + catalogue.models.map(r => r.name).join(','))
+  check('the Parakeet rows are the two quantizations, each under its own licence and pinned to one revision of its repository', parakeetRows.map(r => r.name).join(',') === 'parakeet-tdt-0.6b-v3-q4_0,parakeet-tdt-0.6b-v3-q8_0' && parakeetRows.every(r => r.license === 'CC-BY-4.0' && PARAKEET_SOURCE.test(r.url) && r.language === 'multilingual' && r.words.startsWith('NVIDIA Parakeet TDT 0.6B v3')), 'the parakeet- rows of the models lock file must name license CC-BY-4.0 and a ggml-org/parakeet-GGUF resolve URL that carries a 40-hex revision; rows: ' + JSON.stringify(parakeetRows))
+  const parakeetDoor = models.whisperDownloadDoor(parakeetRows[0])
+  check('a Parakeet row\'s download door names its size and its own licence, never the Whisper one', parakeetDoor.startsWith('on-device transcription needs a one-time 356 MB download — NVIDIA Parakeet TDT 0.6B v3') && parakeetDoor.includes('(CC-BY-4.0)') && !parakeetDoor.includes('(MIT)'), 'whisperDownloadDoor in src/integrations/voice/whisperModels.ts must print the row\'s license; got: ' + parakeetDoor)
+  const minutes = (name: string): number => models.whisperDownloadDeadlineMs(models.whisperModelByName(name) ?? models.whisperDefaultModel()) / 60_000
+  check('a download is bounded at the rate the default model is held to: 15 minutes for it, 90 and 180 for the Parakeet rows', minutes('base.en-q5_1') === 15 && minutes('tiny.en-q5_1') === 15 && minutes('parakeet-tdt-0.6b-v3-q4_0') === 90 && minutes('parakeet-tdt-0.6b-v3-q8_0') === 180, 'whisperDownloadDeadlineMs in src/integrations/voice/whisperModels.ts must scale the 15-minute bound by the row\'s size over the default row\'s, rounded up; got minutes: ' + ['base.en-q5_1', 'tiny.en-q5_1', 'parakeet-tdt-0.6b-v3-q4_0', 'parakeet-tdt-0.6b-v3-q8_0'].map(minutes).join(' · '))
+  let unlicensed = ''
+  try {
+    models.decodeWhisperModelsLock({ ...(lockRaw as object), models: [{ ...catalogue.models[0], license: 7 }] })
+  } catch (error) {
+    unlicensed = error instanceof Error ? error.message : String(error)
+  }
+  check('a row whose license is not a word is refused, naming the row', unlicensed.includes('names a license that is not a word') && unlicensed.includes('"base.en-q5_1"'), 'decodeWhisperModelsLock in src/integrations/voice/whisperModels.ts must refuse a row license that is not a non-empty string; got: ' + unlicensed)
   check('the compiled catalogue is the lock', models.WHISPER_DEFAULT_MODEL === catalogue.defaultName && models.WHISPER_MODELS.length === catalogue.models.length && models.WHISPER_MODELS.every((r, i) => r.sha256 === catalogue.models[i]?.sha256), 'WHISPER_MODELS and WHISPER_DEFAULT_MODEL in src/integrations/voice/whisperModels.ts must carry the same rows as the models lock file')
   check('the default is English-only and about 60 MB; a multilingual row exists for other speech', models.whisperDefaultModel().language === 'en' && models.mbWords(models.whisperDefaultModel().bytes) === '60 MB' && models.WHISPER_MODELS.some(r => r.language === 'multilingual'), 'check the default row (language en, about 60 MB) and the multilingual row in the models lock file read by src/integrations/voice/whisperModels.ts')
   let bad = ''
@@ -122,9 +139,9 @@ console.log('\n[M] the model road — the lock, the three states, the pin, the d
   const fake = (bytes: Buffer | null, status = 200): typeof fetch =>
     (async () => new Response(bytes === null ? null : new Blob([new Uint8Array(bytes)]), { status })) as unknown as typeof fetch
   const target = join(SCRATCH, 'downloads')
-  const small: import('../../src/integrations/voice/whisperModels.js').WhisperModelRow = { name: 'fixture', file: 'ggml-fixture.bin', url: 'https://127.0.0.1:9/ggml-fixture.bin', bytes: 4096, sha256: '', language: 'en', words: 'a fixture' }
+  const small: import('../../src/integrations/voice/whisperModels.js').WhisperModelRow = { name: 'fixture', file: 'ggml-fixture.bin', url: 'https://127.0.0.1:9/ggml-fixture.bin', bytes: 4096, sha256: '', language: 'en', license: 'MIT', words: 'a fixture' }
   const good = Buffer.alloc(4096, 7)
-  small.sha256 = (await import('node:crypto')).createHash('sha256').update(good).digest('hex')
+  small.sha256 = createHash('sha256').update(good).digest('hex')
   let refusal = ''
   try {
     await models.downloadWhisperModel(small, target, { fetchImpl: fake(Buffer.alloc(4096, 8)) })
@@ -288,7 +305,7 @@ console.log('\n[F] the CPU floor — the helper-process probe, the decision per 
 console.log('\n[K] whisper.cpp is compiled at the floor the build plans, or the build knows it is not')
 {
   const plan = { GGML_NATIVE: 'OFF', GGML_OPENMP: 'OFF' }
-  const cmakeHint = 'cmakeOffPlan in scripts/vendor/nativeCargo.ts reads the transcriber\'s CMakeCache.txt against every variable of the plan that whisper-rs-sys hands to cmake; got: '
+  const cmakeHint = 'cmakeOffPlan in scripts/vendor/nativeCargo.ts reads the transcriber\'s CMakeCache.txt against every variable of the plan that native/whisper/build.rs hands to cmake; got: '
   let off = cmakeOffPlan('GGML_NATIVE:BOOL=OFF\nGGML_OPENMP:BOOL=OFF\n', plan)
   check('a cmake cache at the plan names nothing', off.length === 0, cmakeHint + off.join(' · '))
   off = cmakeOffPlan('GGML_NATIVE:BOOL=ON\nGGML_OPENMP:BOOL=OFF\n', plan)
@@ -305,26 +322,30 @@ console.log('\n[K] whisper.cpp is compiled at the floor the build plans, or the 
   const maps = ['-ffile-prefix-map=/srv/checkout=.', '-ffile-prefix-map=/srv/target=target']
   off = cmakeOffPlan('GGML_NATIVE:BOOL=OFF\nGGML_OPENMP:BOOL=OFF\nCMAKE_C_FLAGS:STRING= -fPIC -ffile-prefix-map=/srv/checkout=. -ffile-prefix-map=/srv/target=target -w\nCMAKE_CXX_FLAGS:STRING= -fPIC -ffile-prefix-map=/srv/checkout=. -w\n', plan, maps)
   check('a cache whose compiler flags lack a planned path map names the flags and the map', off.join(' · ') === 'CMAKE_CXX_FLAGS without -ffile-prefix-map=/srv/target=target', cmakeHint + off.join(' · '))
+  const released = (c: string, cxx: string): string => `GGML_NATIVE:BOOL=OFF\nGGML_OPENMP:BOOL=OFF\nCMAKE_C_FLAGS_RELEASE:STRING=${c}\nCMAKE_CXX_FLAGS_RELEASE:STRING=${cxx}\n`
+  const releaseHint = 'cmakeOffPlan in scripts/vendor/nativeCargo.ts must hold a win32 cache to /O2 /Ob2 /DNDEBUG in both release-flag variables, the last such option deciding; got: '
+  off = cmakeOffPlan(released('/MD /O2 /Ob2 /DNDEBUG', '/MD /O2 /Ob2 /DNDEBUG /EHsc'), plan, [], 'win32')
+  check('a Windows cache whose release flags optimise names nothing, with the dynamic runtime…', off.length === 0, releaseHint + off.join(' · '))
+  off = cmakeOffPlan(released('/MT /O2 /Ob2 /DNDEBUG', '/MT /O2 /Ob2 /DNDEBUG /EHsc'), plan, [], 'win32')
+  check('…and with the static one', off.length === 0, releaseHint + off.join(' · '))
+  off = cmakeOffPlan(released(' -nologo -MD -Brepro', ' -nologo -MD -Brepro'), plan, [], 'win32')
+  check('the cache the cmake crate leaves on MSVC when no release flags are defined, the one 1.1.5 shipped from, names both variables and what they lack', off.length === 2 && (off[0] ?? '').startsWith('CMAKE_C_FLAGS_RELEASE without effective /O2 /Ob2 /DNDEBUG') && (off[1] ?? '').startsWith('CMAKE_CXX_FLAGS_RELEASE without effective /O2 /Ob2 /DNDEBUG'), releaseHint + off.join(' · '))
+  off = cmakeOffPlan(released('/MD /O2 /Ob2 /DNDEBUG /Od', '/MD /O2 /Ob2 /DNDEBUG /EHsc'), plan, [], 'win32')
+  check('a later /Od that undoes /O2 is named', off.length === 1 && (off[0] ?? '').startsWith('CMAKE_C_FLAGS_RELEASE without effective /O2'), releaseHint + off.join(' · '))
+  off = cmakeOffPlan(released(' -nologo -MD -Brepro', ''), plan, [], 'linux')
+  check('off Windows the release flags are not asked for', off.length === 0, releaseHint + off.join(' · '))
 }
 
 console.log('\n[L] what stops the transcriber\'s build is said before cargo runs, with what to install')
 {
   const command = 'bun run scripts/vendor/build-native.ts --pack whisper'
-  const windows = { packs: ['whisper'], command, target: 'win32-x64', system: 'win32', host: 'win32', cross: false, triple: 'x86_64-pc-windows-msvc', cargo: true, cmake: true, libclang: true, targetInstalled: true }
+  const windows = { packs: ['whisper'], command, target: 'win32-x64', system: 'win32', host: 'win32', cross: false, triple: 'x86_64-pc-windows-msvc', cargo: true, cmake: true, targetInstalled: true }
   const hindranceHint = 'nativeHindrance in scripts/vendor/nativeCargo.ts; got: '
-  let stops = nativeHindrance({ ...windows, libclang: false })
-  check(
-    'a Windows target with cmake and no libclang is not built: the reason says its bundled bindings do not compile there, and the remedy names LLVM, the variable and the command',
-    stops !== null && stops.why.includes('no libclang') && stops.why.includes('do not compile for Windows') && stops.remedy.includes('winget install LLVM.LLVM') && stops.remedy.includes('LIBCLANG_PATH') && stops.remedy.endsWith(`re-run ${command}.`),
-    hindranceHint + JSON.stringify(stops),
-  )
-  stops = nativeHindrance({ ...windows, cmake: false, libclang: false })
-  check('with neither tool the cmake remedy speaks first', stops !== null && stops.why.startsWith('no cmake on PATH') && stops.remedy.includes('winget install Kitware.CMake') && !stops.remedy.includes('LLVM'), hindranceHint + JSON.stringify(stops))
-  check('with both it is built', nativeHindrance(windows) === null, hindranceHint + JSON.stringify(nativeHindrance(windows)))
-  stops = nativeHindrance({ ...windows, target: 'linux-x64', system: 'linux', host: 'linux', triple: 'x86_64-unknown-linux-gnu', libclang: false })
-  check('off Windows no libclang stops nothing: the bindings whisper-rs ships are used', stops === null, hindranceHint + JSON.stringify(stops))
-  stops = nativeHindrance({ ...windows, packs: ['desktop'], cmake: false, libclang: false })
-  check('a file that holds no transcriber needs neither tool', stops === null, hindranceHint + JSON.stringify(stops))
+  let stops = nativeHindrance({ ...windows, cmake: false })
+  check('a Windows target with no cmake is not built, and the remedy names the install and the command', stops !== null && stops.why.startsWith('no cmake on PATH') && stops.remedy.includes('winget install Kitware.CMake') && stops.remedy.endsWith(`re-run ${command}.`), hindranceHint + JSON.stringify(stops))
+  check('with cmake it is built: the engine binds through its own C shim, so no other tool is asked for on any target', nativeHindrance(windows) === null && nativeHindrance({ ...windows, target: 'linux-x64', system: 'linux', host: 'linux', triple: 'x86_64-unknown-linux-gnu' }) === null, hindranceHint + JSON.stringify(nativeHindrance(windows)))
+  stops = nativeHindrance({ ...windows, packs: ['desktop'], cmake: false })
+  check('a file that holds no transcriber does not need cmake', stops === null, hindranceHint + JSON.stringify(stops))
   stops = nativeHindrance({ ...windows, cargo: false })
   check('with no cargo nothing is built, and the remedy names the toolchain and cmake', stops !== null && stops.why === 'no cargo on PATH' && stops.remedy.includes('https://rustup.rs') && stops.remedy.includes('cmake'), hindranceHint + JSON.stringify(stops))
 }
@@ -367,10 +388,14 @@ const onDisk = pack.checkNativePackDir(PACK_DIR, { digest: true })
 check('every file\'s bytes match the manifest digest', onDisk.state === 'ok', onDisk.state === 'ok' ? '' : onDisk.note)
 check('the manifest records the Rust sources the addon was built from', manifest !== null && manifest.sourceTreeDigest === pack.nativeSourceTreeDigest(join(ROOT, pack.NATIVE_WORKSPACE_PATH)))
 const licenses = existsSync(join(PACK_DIR, 'licenses')) ? readdirSync(join(PACK_DIR, 'licenses')) : []
-check('the licence records ride beside the addon: whisper-rs, whisper-rs-sys, napi and whisper.cpp itself', licenses.some(l => l.startsWith('whisper-rs-0')) && licenses.some(l => l.startsWith('whisper-rs-sys-')) && licenses.some(l => l.startsWith('napi-')) && manifest !== null && existsSync(join(PACK_DIR, 'licenses', `whisper.cpp-${engineVersion}`, 'LICENSE')), licenses.join(','))
-const notices = existsSync(join(PACK_DIR, 'NOTICES.json')) ? (JSON.parse(readFileSync(join(PACK_DIR, 'NOTICES.json'), 'utf8')) as { crates?: Array<{ name: string; license: string }>; engines?: Array<{ name: string; version: string; license: string }> }) : null
+const ENGINE_SOURCE = join(ROOT, pack.NATIVE_WORKSPACE_PATH, 'whisper', 'engine')
+const sha256Of = (file: string): string => createHash('sha256').update(readFileSync(file)).digest('hex')
+const shippedPatch = join(PACK_DIR, 'licenses', `whisper.cpp-${engineVersion}`, 'mercury-engine.patch')
+check('the licence records ride beside the addon: napi, whisper.cpp itself with the patch the build applied to it, and the Silero voice-activity model', licenses.some(l => l.startsWith('napi-')) && manifest !== null && existsSync(join(PACK_DIR, 'licenses', `whisper.cpp-${engineVersion}`, 'LICENSE')) && existsSync(shippedPatch) && sha256Of(shippedPatch) === sha256Of(join(ENGINE_SOURCE, 'mercury-engine.patch')) && existsSync(join(PACK_DIR, 'licenses', 'Silero VAD-6.2.0', 'LICENSE')), licenses.join(','))
+const notices = existsSync(join(PACK_DIR, 'NOTICES.json')) ? (JSON.parse(readFileSync(join(PACK_DIR, 'NOTICES.json'), 'utf8')) as { crates?: Array<{ name: string; license: string }>; engines?: Array<{ name: string; version: string; license: string; modifications?: string[]; sha256?: string }> }) : null
 const engineNotice = notices?.engines?.find(engine => engine.name === 'whisper.cpp')
-check('NOTICES.json inventories every crate with its licence and the engine', notices !== null && (notices.crates ?? []).length === (manifest?.crates.length ?? -1) && (notices.crates ?? []).some(c => c.name === 'whisper-rs' && /Unlicense/.test(c.license)) && engineNotice?.version === engineVersion && engineNotice.license === 'MIT', JSON.stringify(notices?.engines))
+const sileroNotice = notices?.engines?.find(engine => engine.name === 'Silero VAD')
+check('NOTICES.json inventories every crate with its licence, the engine as modified by its patch, and the embedded Silero model by its digest', notices !== null && (notices.crates ?? []).length === (manifest?.crates.length ?? -1) && (notices.crates ?? []).some(c => c.name === 'napi' && /MIT/.test(c.license)) && engineNotice?.version === engineVersion && engineNotice.license === 'MIT' && (engineNotice.modifications ?? []).join() === 'mercury-engine.patch' && sileroNotice?.version === '6.2.0' && sileroNotice.license === 'MIT' && sileroNotice.sha256 === sha256Of(join(ENGINE_SOURCE, 'silero', 'ggml-silero-v6.2.0.bin')), JSON.stringify(notices?.engines))
 check('a pack of another platform reads as a mismatch, never ok', pack.checkNativePackDir(PACK_DIR, { platform: 'fixture-os-fixture-arch' }).state === 'mismatch')
 
 console.log('\n[3] the addon loads and answers')
@@ -439,6 +464,17 @@ if (load.state === 'ok') {
     check('the first names its bound; the second names the wait behind the previous take', m1.includes('did not answer within') && m1.includes(tiny.name) && m2.includes('still decoding the previous take') && m2.includes(tiny.name), `${m1} · ${m2}`)
     const third = await transcribe.transcribeWav(fixture, { choice })
     check('a third take waits its turn and answers the words, and the engine is free after', ['lighthouse', 'seven', 'ships'].filter(w => third.text.toLowerCase().includes(w)).length >= 2 && transcribe.localDecodesInFlight() === 0, `${third.text} · held ${transcribe.localDecodesInFlight()}`)
+
+    const spoken = wav.readWav(fixture)
+    if (!spoken.ok) throw new Error(`the speech fixture is not a PCM WAV: ${spoken.reason}`)
+    const boundBytes = Math.ceil(((capture.CAPTURE_BOUND_MS + 1_000) / 1000) * wav.VOICE_SAMPLE_RATE) * 2
+    const boundTake = Buffer.concat(Array.from({ length: Math.ceil(boundBytes / spoken.pcm.byteLength) }, () => spoken.pcm)).subarray(0, boundBytes)
+    const boundStream = transcribe.openLocalStream({ choice })
+    for (let at = 0; at < boundTake.byteLength; at += 1024) boundStream.feed(boundTake.subarray(at, Math.min(boundTake.byteLength, at + 1024)))
+    const boundAnswer = await boundStream.finish(capture.CAPTURE_BOUND_MS).catch((e: unknown) => e)
+    const boundSaid = boundAnswer instanceof Error ? boundAnswer.message : `${boundAnswer.text.split(/\s+/).length} words, the last ending at ${Math.round(Math.max(0, ...(boundAnswer.segments ?? []).map(segment => segment.endMs)) / 1000)} s`
+    check('a take stopped at the capture bound, a second of slack included, is never refused for its length and is transcribed through its last ten seconds', !(boundAnswer instanceof Error) && boundAnswer.text.toLowerCase().includes('seven ships') && Math.max(0, ...(boundAnswer.segments ?? []).map(segment => segment.endMs)) >= capture.CAPTURE_BOUND_MS - 10_000, `openLocalStream (src/integrations/voice/transcribe.ts) and the stream of native/whisper must take ${capture.CAPTURE_BOUND_MS + 1_000} ms of audio and answer timed segments to its end; got: ${boundSaid}`)
+    console.log(`  · a ${Math.round(boundBytes / 32_000)} s take ⇒ ${boundSaid}`)
 
     process.env.MERCURY_VOICE_BACKEND = 'fixture'
     process.env.MERCURY_VOICE_FIXTURE_WAV = join(import.meta.dir, 'fixtures', 'on-device-take.wav')

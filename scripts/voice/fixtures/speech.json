@@ -1,0 +1,22 @@
+{
+  "source": "LibriSpeech ASR corpus, test-clean (https://www.openslr.org/12)",
+  "license": "CC BY 4.0",
+  "attribution": "V. Panayotov, G. Chen, D. Povey and S. Khudanpur, \"LibriSpeech: an ASR corpus based on public domain audio books\", ICASSP 2015; each clip is one whole utterance, FLAC decoded to 16 kHz mono 16-bit PCM, samples unchanged",
+  "clips": [
+    {
+      "file": "speech-3s.wav",
+      "utterance": "1580-141084-0037",
+      "reference": "when i approached your room i examined the window"
+    },
+    {
+      "file": "speech-6s.wav",
+      "utterance": "3575-170457-0029",
+      "reference": "your letter has given me great pleasure and i should not forgive myself if i did not tell you so"
+    },
+    {
+      "file": "speech-10s.wav",
+      "utterance": "5683-32866-0013",
+      "reference": "there was a bright moonlight broken by the shadows of overhanging boughs and withered leaves and the mottled lights and shadows glided oddly across his pale features"
+    }
+  ]
+}

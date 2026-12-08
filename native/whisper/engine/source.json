@@ -1,0 +1,6 @@
+{
+  "repository": "https://github.com/ggml-org/whisper.cpp",
+  "commit": "96ec4d9823e9d0211944172da35f9f29134af990",
+  "version": "1.9.6",
+  "archive": "git archive --format=tar.gz -o whisper-1.9.6.tgz v1.9.6 CMakeLists.txt cmake ggml include src LICENSE"
+}

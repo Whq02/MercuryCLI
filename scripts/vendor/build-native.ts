@@ -37,7 +37,7 @@ import {
   type NativeExportNames,
   type NativeSystem,
 } from './nativeBindings.ts'
-import { buildNativeFacade, cmakeOffPlan, libclangFound, NATIVE_FACADE_CRATE, NATIVE_WORKSPACE_MANIFEST, nativeFacadeArgs, nativeHindrance, nativeToolVersion, runInNativeWorkspace, sourcePathMaps, transcriberBuildEnv, transcriberPlanEnv } from './nativeCargo.ts'
+import { buildNativeFacade, cmakeOffPlan, NATIVE_FACADE_CRATE, NATIVE_WORKSPACE_MANIFEST, nativeFacadeArgs, nativeHindrance, nativeToolVersion, runInNativeWorkspace, sourcePathMaps, transcriberBuildEnv, transcriberPlanEnv } from './nativeCargo.ts'
 import { NATIVE_ENGINE_NAMES, NATIVE_FILES, NATIVE_PACK_CRATES, nativeFileName, nativeGpuFor, type NativeFileSpec } from './nativeFiles.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
@@ -46,7 +46,7 @@ const SELF = 'bun run scripts/vendor/build-native.ts'
 const OWN_LICENSE = 'Mercury (see LICENSE.md at the repository root)'
 const LICENSE_FILE = /^(LICENSE|LICENCE|COPYING|NOTICE)([-._].*)?$/i
 const FLAGS = new Set(['--check', '--check-bindings', '--force', '--plan', '--verbose', '--write-bindings'])
-const WHISPER_SYS_CRATE = 'whisper-rs-sys'
+const WHISPER_BUILD_CRATE = 'mercury_whisper'
 
 type Key = 'voice' | 'whisper' | 'desktop' | 'embed'
 type Engine = { name: string; version: string; licensePath: string | null; license: string; repository: string | null }
@@ -57,7 +57,7 @@ type Metadata = { packages: Map<string, Package>; members: Set<string>; targetDi
 type Tools = { cargo: string | null; cmake: string | null; targetInstalled: boolean }
 type Hindrance = { why: string; remedy: string }
 type Notice = { name: string; version: string; license: string; repository: string | null; licenseFiles: string[] }
-type EngineNotice = { pack: NativePack; name: string; version: string; license: string; repository?: string; licenseFiles?: string[] }
+type EngineNotice = { pack: NativePack; name: string; version: string; license: string; repository?: string; licenseFiles?: string[]; modifications?: string[]; sha256?: string }
 
 const WORDS: Record<NativePack, { what: string; without: string; failHint: string }> = {
   tty: { what: 'the terminal hand-back', without: 'the native terminal hand-back and /health says so', failHint: '' },
@@ -114,18 +114,15 @@ const planEnv = (spec: NativeFileSpec): Record<string, string> => (spec.packs.in
 function hindranceOf(spec: NativeFileSpec, tools: Tools): Hindrance | null {
   return nativeHindrance({
     packs: spec.packs, command: commandOf(spec), target: PLATFORM, system: SHIP.platform, host: process.platform, cross: CROSS, triple: TRIPLE,
-    cargo: tools.cargo !== null, cmake: tools.cmake !== null, libclang: libclangFound() !== null, targetInstalled: tools.targetInstalled,
+    cargo: tools.cargo !== null, cmake: tools.cmake !== null, targetInstalled: tools.targetInstalled,
   })
 }
 
 function whisperEngine(graph: Package[]): Engine {
-  const sys = graph.find(c => c.name === WHISPER_SYS_CRATE)
-  if (!sys) fail('whisper-rs-sys is not in the transcriber\'s build graph — native/whisper/Cargo.toml no longer links whisper.cpp')
-  const root = join(dirname(sys.manifest_path), 'whisper.cpp')
-  const cmake = join(root, 'CMakeLists.txt')
-  if (!existsSync(cmake)) fail(`${cmake} is absent — the sys crate carries no whisper.cpp sources`)
-  const version = /project\("whisper\.cpp" VERSION ([^)]+)\)/.exec(readFileSync(cmake, 'utf8'))?.[1]?.trim()
-  if (!version) fail(`${cmake} declares no whisper.cpp version`)
+  const crate = graph.find(c => c.name === WHISPER_BUILD_CRATE)
+  if (!crate) fail(`${WHISPER_BUILD_CRATE} is not in the transcriber's build graph`)
+  const root = join(dirname(crate.manifest_path), 'engine')
+  const { version } = JSON.parse(readFileSync(join(root, 'source.json'), 'utf8')) as { version: string }
   const licensePath = join(root, 'LICENSE')
   if (!existsSync(licensePath)) fail(`${licensePath} is absent — the engine's licence must ship beside the library`)
   return { name: NATIVE_ENGINE_NAMES.whisper, version, licensePath, license: 'MIT', repository: 'https://github.com/ggml-org/whisper.cpp' }
@@ -176,11 +173,11 @@ function workspaceMetadata(): Metadata {
 }
 
 function cmakeReading(spec: NativeFileSpec, outDirs: Map<string, string>, maps: readonly string[]): { unread: string } | { off: string[] } {
-  const outDir = [...outDirs].find(([id]) => id.includes(WHISPER_SYS_CRATE))?.[1]
-  if (outDir === undefined) return { unread: `cargo reported no build folder for ${WHISPER_SYS_CRATE}` }
+  const outDir = [...outDirs].find(([id]) => id.includes(WHISPER_BUILD_CRATE))?.[1]
+  if (outDir === undefined) return { unread: `cargo reported no build folder for ${WHISPER_BUILD_CRATE}` }
   const cache = join(outDir, 'build', 'CMakeCache.txt')
   if (!existsSync(cache)) return { unread: `${cache} is absent` }
-  return { off: cmakeOffPlan(readFileSync(cache, 'utf8'), planEnv(spec), maps) }
+  return { off: cmakeOffPlan(readFileSync(cache, 'utf8'), planEnv(spec), maps, SHIP.platform) }
 }
 
 function buildFile(spec: NativeFileSpec, cargo: string, cmake: string | null, standing: boolean): Outcome {
@@ -191,7 +188,6 @@ function buildFile(spec: NativeFileSpec, cargo: string, cmake: string | null, st
   mkdirSync(typedefs, { recursive: true })
   const maps = spec.packs.includes('whisper') ? sourcePathMaps(SHIP.platform, targetDirectory) : []
   const env = spec.packs.includes('whisper') ? transcriberBuildEnv(SHIP.platform, SHIP.arch, maps) : {}
-  if ('WHISPER_DONT_GENERATE_BINDINGS' in env) console.log('build-native whisper: no libclang found — whisper-rs uses its bundled bindings')
   const floor = Object.entries(planEnv(spec)).filter(([name]) => name.startsWith('GGML_')).map(([name, value]) => `${name}=${value}`).join(' ')
   console.log(`build-native ${label}: ${cargo}${cmake ? ` · ${cmake}` : ''} — cargo build --release -p ${NATIVE_FACADE_CRATE} --features ${spec.packs.join(',')} (${PLATFORM}${CROSS ? `, --target ${TRIPLE}` : ''}${floor ? `; ${floor}` : ''})`)
   const request = { ...requestOf(spec), env, typedefDir: typedefs }
@@ -204,7 +200,7 @@ function buildFile(spec: NativeFileSpec, cargo: string, cmake: string | null, st
     let reading = cmakeReading(spec, build.outDirs, maps)
     if ('off' in reading && reading.off.length > 0) {
       console.log(`build-native ${label}: whisper.cpp in this target was compiled with ${reading.off.join(', ')} — cleaning it and building it once more`)
-      clean([WHISPER_SYS_CRATE])
+      clean([WHISPER_BUILD_CRATE])
       build = buildNativeFacade(request)
       if (build.ok) reading = cmakeReading(spec, build.outDirs, maps)
     }
@@ -267,10 +263,16 @@ function packRecords(packs: ReadonlySet<NativePack>, versionOf: (crate: string) 
     }
     if (pack === 'whisper' && engine !== null) {
       record.engine = { name: engine.name, version: engine.version }
-      engines.push({ pack, ...record.engine, license: engine.license, ...(engine.repository ? { repository: engine.repository, licenseFiles: ['LICENSE'] } : {}) })
+      engines.push({ pack, ...record.engine, modifications: ['mercury-engine.patch'], license: engine.license, ...(engine.repository ? { repository: engine.repository, licenseFiles: ['LICENSE'] } : {}) })
+      const vad = { pack, name: 'Silero VAD', version: '6.2.0', sha256: '2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987', license: 'MIT', repository: 'https://github.com/snakers4/silero-vad', licenseFiles: ['LICENSE'] }
+      engines.push(vad)
+      const vadLicenses = join(licenses, `${vad.name}-${vad.version}`)
+      mkdirSync(vadLicenses, { recursive: true })
+      copyFileSync(join(WORKSPACE, 'whisper', 'engine', 'silero', 'LICENSE'), join(vadLicenses, 'LICENSE'))
       if (engine.licensePath) {
         mkdirSync(join(licenses, `${engine.name}-${engine.version}`), { recursive: true })
         copyFileSync(engine.licensePath, join(licenses, `${engine.name}-${engine.version}`, 'LICENSE'))
+        copyFileSync(join(dirname(engine.licensePath), 'mercury-engine.patch'), join(licenses, `${engine.name}-${engine.version}`, 'mercury-engine.patch'))
       }
     }
     if (pack === 'embed' || pack === 'whisper') {

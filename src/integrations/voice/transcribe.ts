@@ -7,9 +7,10 @@ import type { whisper } from '../../platform/native/bindings.js'
 import { cpuFloorRefusal, cpuFloorRoadWords } from '../../platform/native/cpuFloor.js'
 import { loadNativePack, NATIVE_PACK_DIR_FLAG, nativeCpuFloor, nativePackAbsentPrefix, resolveNativePack, type NativeAddon } from '../../platform/native/loader.js'
 import { nativeBuildCommandFor, nativeCheckoutRoot, nativePlatform } from '../../platform/native/pack.js'
-import { checkWhisperModel, downloadWhisperModel, resolveWhisperModelPin, whisperModelsDir, type WhisperModelLanguage, type WhisperModelRow } from './whisperModels.js'
+import { checkWhisperModel, downloadWhisperModel, resolveWhisperModelPin, whisperDownloadDeadlineMs, whisperModelsDir, type WhisperModelLanguage, type WhisperModelRow } from './whisperModels.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { withDeadline } from '../../platform/async/deadline.js'
+import { loadEngineModel, type EngineModel, type PhraseStream } from './transcriberEngine.js'
 
 export function localTranscribeDeadlineMs(audioMs: number): number {
   return 120_000 + Math.max(0, Math.round(audioMs))
@@ -106,7 +107,7 @@ export async function prepareLocalTranscriber(): Promise<PreparedTranscriber> {
     let downloaded: PreparedTranscriber['downloaded']
     if (pin.kind === 'catalogue') {
       try {
-        const got = await downloadWhisperModel(pin.row, whisperModelsDir())
+        const got = await downloadWhisperModel(pin.row, whisperModelsDir(), { deadlineMs: whisperDownloadDeadlineMs(pin.row) })
         if (!got.reused) downloaded = { file: pin.row.file, bytes: got.bytes }
       } catch (error) {
         throw new Error(`download failed — ${error instanceof Error ? error.message : String(error)}`)
@@ -134,6 +135,7 @@ interface Transcript {
   kind: 'local'
   family: null
   model: string
+  engine: whisper.ModelInfo['engine'] | null
   ms: number
   segments?: whisper.TranscriptSegment[]
 }
@@ -147,7 +149,12 @@ export class TranscribeError extends Error {
   }
 }
 
-const loadedModels = new Map<string, number>()
+interface ModelSlot {
+  loading: Promise<EngineModel>
+  loaded: EngineModel | null
+}
+
+const loadedModels = new Map<string, ModelSlot>()
 let decodeTail: Promise<unknown> = Promise.resolve()
 let decodesHeld = 0
 
@@ -155,14 +162,18 @@ export function localDecodesInFlight(): number {
   return decodesHeld
 }
 
-function modelHandle(addon: NativeAddon<'whisper'>, path: string, useGpu = true): number {
+function loadedModel(addon: NativeAddon<'whisper'>, path: string, useGpu = true): Promise<EngineModel> {
   const file = statSync(path)
   const key = JSON.stringify([path, file.size, file.mtimeMs, file.ctimeMs, useGpu])
   const cached = loadedModels.get(key)
-  if (cached !== undefined) return cached
-  const handle = addon.loadModel(path, useGpu)
-  loadedModels.set(key, handle)
-  return handle
+  if (cached !== undefined) return cached.loading
+  const slot: ModelSlot = { loading: loadEngineModel(addon, path, useGpu), loaded: null }
+  loadedModels.set(key, slot)
+  slot.loading.then(
+    model => { slot.loaded = model },
+    () => { if (loadedModels.get(key) === slot) loadedModels.delete(key) },
+  )
+  return slot.loading
 }
 
 export function stripNonSpeechMarkers(text: string): string {
@@ -171,16 +182,6 @@ export function stripNonSpeechMarkers(text: string): string {
     .replace(/\((?:silence|music|noise|inaudible)\)/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-}
-
-export function warmLocalTranscriber(): void {
-  try {
-    const load = loadNativePack('whisper')
-    if (load.state !== 'ok') return
-    const model = checkWhisperModel()
-    if (model.state !== 'present') return
-    modelHandle(load.addon, model.path)
-  } catch (error) { passedOver(error) }
 }
 
 const SHORTEST_TAKE_THE_ENGINE_READS_SAMPLES = 201
@@ -196,26 +197,21 @@ export async function transcribeWav(wav: Buffer, opts: TranscribeOptions): Promi
   if (load.state === 'unavailable') throw new TranscribeError('local', load.note)
   const model = checkWhisperModel()
   if (model.state !== 'present') throw new TranscribeError('local', model.note)
-  if (read.pcm.byteLength < SHORTEST_TAKE_THE_ENGINE_READS_SAMPLES * 2) return { text: '', kind: 'local', family: null, model: model.name, ms: 0, segments: [] }
-  let handle: number
-  try {
-    handle = modelHandle(load.addon, model.path, opts.useGpu)
-  } catch (error) {
-    throw new TranscribeError('local', error instanceof Error ? error.message : String(error))
-  }
+  if (read.pcm.byteLength < SHORTEST_TAKE_THE_ENGINE_READS_SAMPLES * 2) return { text: '', kind: 'local', family: null, model: model.name, engine: null, ms: 0, segments: [] }
   const deadlineMs = opts.deadlineMs ?? localTranscribeDeadlineMs(pcmDurationMs(read.pcm))
   const queued = decodesHeld > 0
   const pcm = Buffer.from(read.pcm)
   decodesHeld += 1
   const decode = decodeTail
-    .then(() => {
+    .then(async () => {
       opts.signal?.throwIfAborted()
-      return load.addon.transcribe(handle, pcm, { language: model.language === 'en' ? 'en' : 'auto' })
+      const loaded = await loadedModel(load.addon, model.path, opts.useGpu)
+      return { engine: loaded.info.engine, answer: await loaded.transcribe(pcm, { language: model.language === 'en' ? 'en' : 'auto' }) }
     })
     .finally(() => { decodesHeld -= 1 })
   decodeTail = decode.catch(passedOver)
   try {
-    const answer = await withDeadline(
+    const { engine, answer } = await withDeadline(
       decode,
       deadlineMs,
       () => {
@@ -231,7 +227,7 @@ export async function transcribeWav(wav: Buffer, opts: TranscribeOptions): Promi
         unref: true,
       },
     )
-    return { text: stripNonSpeechMarkers(answer.text), kind: 'local', family: null, model: model.name, ms: answer.ms,
+    return { text: stripNonSpeechMarkers(answer.text), kind: 'local', family: null, model: model.name, engine, ms: answer.ms,
       ...(answer.timedSegments ? { segments: answer.timedSegments.map(segment => ({ ...segment, text: stripNonSpeechMarkers(segment.text) })) } : {}) }
   } catch (error) {
     if (error instanceof TranscribeError) throw error
@@ -239,17 +235,99 @@ export async function transcribeWav(wav: Buffer, opts: TranscribeOptions): Promi
   }
 }
 
-export function unloadLocalModels(): void {
-  if (loadedModels.size === 0) return
-  try {
+export interface LocalStream {
+  feed(pcm: Buffer): void
+  finish(audioMs: number): Promise<Transcript>
+  cancel(): void
+}
+
+export function openLocalStream(opts: { choice: TranscriberChoice; useGpu?: boolean }): LocalStream {
+  const early: Buffer[] = []
+  let live: PhraseStream | null = null
+  let state = 'open' as 'open' | 'finishing' | 'cancelled'
+  let refused: unknown = null
+  let fedBytes = 0
+  let engine: whisper.ModelInfo['engine'] | null = null
+  const opening = (async (): Promise<PhraseStream> => {
     const load = loadNativePack('whisper')
-    if (load.state === 'ok') {
-      for (const handle of loadedModels.values()) {
-        try { load.addon.unloadModel(handle) } catch (error) { passedOver(error) }
-      }
+    if (load.state === 'unavailable') throw new TranscribeError('local', load.note)
+    const model = checkWhisperModel()
+    if (model.state !== 'present') throw new TranscribeError('local', model.note)
+    const loaded = await loadedModel(load.addon, model.path, opts.useGpu)
+    engine = loaded.info.engine
+    const stream = await loaded.openStream({ language: model.language === 'en' ? 'en' : 'auto' })
+    if (state === 'cancelled') {
+      stream.cancel()
+      throw new TranscribeError('local', 'Transcription cancelled.')
     }
-  } catch (error) { passedOver(error) }
+    try {
+      for (const pcm of early.splice(0)) stream.feed(pcm)
+    } catch (error) {
+      refused = error
+    }
+    live = stream
+    return stream
+  })()
+  opening.catch(passedOver)
+  return {
+    feed: pcm => {
+      if (state !== 'open' || refused !== null) return
+      fedBytes += pcm.byteLength
+      if (live === null) {
+        early.push(pcm)
+        return
+      }
+      try { live.feed(pcm) } catch (error) { refused = error }
+    },
+    finish: async audioMs => {
+      if (state !== 'open') throw new TranscribeError('local', state === 'cancelled' ? 'Transcription cancelled.' : 'the take was already handed to the on-device transcriber')
+      state = 'finishing'
+      const deadlineMs = localTranscribeDeadlineMs(audioMs)
+      decodesHeld += 1
+      const decode = opening
+        .then(stream => {
+          if (refused !== null) {
+            stream.cancel()
+            throw refused
+          }
+          if (fedBytes < SHORTEST_TAKE_THE_ENGINE_READS_SAMPLES * 2) {
+            stream.cancel()
+            return null
+          }
+          return stream.finish()
+        })
+        .finally(() => { decodesHeld -= 1 })
+      try {
+        const answer = await withDeadline(decode, deadlineMs, () => {
+          throw new TranscribeError('local', `the on-device transcriber did not answer within ${Math.round(deadlineMs / 1000)}s (${opts.choice.model})`)
+        }, { unref: true })
+        if (answer === null) return { text: '', kind: 'local', family: null, model: opts.choice.model, engine, ms: 0, segments: [] }
+        return { text: stripNonSpeechMarkers(answer.text), kind: 'local', family: null, model: opts.choice.model, engine, ms: answer.ms,
+          segments: answer.timedSegments.map(segment => ({ ...segment, text: stripNonSpeechMarkers(segment.text) })) }
+      } catch (error) {
+        if (error instanceof TranscribeError) throw error
+        throw new TranscribeError('local', error instanceof Error ? error.message : String(error))
+      }
+    },
+    cancel: () => {
+      if (state !== 'open') return
+      state = 'cancelled'
+      early.length = 0
+      live?.cancel()
+    },
+  }
+}
+
+export function unloadLocalModels(): void {
+  const slots = [...loadedModels.values()]
   loadedModels.clear()
+  for (const slot of slots) {
+    if (slot.loaded !== null) {
+      try { slot.loaded.unload() } catch (error) { passedOver(error) }
+    } else {
+      slot.loading.then(model => model.unload()).catch(passedOver)
+    }
+  }
 }
 
 registerCleanup(async () => {

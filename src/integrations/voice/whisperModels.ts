@@ -19,6 +19,7 @@ export interface WhisperModelRow {
   bytes: number
   sha256: string
   language: WhisperModelLanguage
+  license: string
   words: string
 }
 
@@ -62,8 +63,10 @@ export function decodeWhisperModelsLock(raw: unknown): WhisperModelCatalogue {
       throw new Error(`${WHISPER_MODELS_LOCK_PATH}: the row ${JSON.stringify(r.name ?? r.file ?? '?')} is not whole (name · file · https url · bytes · sha256 · language · words)`)
     }
     if (seen.has(r.name)) throw new Error(`${WHISPER_MODELS_LOCK_PATH}: the name ${r.name} appears twice`)
+    const license = r.license === undefined ? m.license : r.license
+    if (typeof license !== 'string' || license === '') throw new Error(`${WHISPER_MODELS_LOCK_PATH}: the row ${JSON.stringify(r.name)} names a license that is not a word`)
     seen.add(r.name)
-    models.push({ name: r.name, file: r.file, url: r.url, bytes: r.bytes, sha256: r.sha256, language: r.language, words: r.words })
+    models.push({ name: r.name, file: r.file, url: r.url, bytes: r.bytes, sha256: r.sha256, language: r.language, license, words: r.words })
   }
   if (!seen.has(m.default)) throw new Error(`${WHISPER_MODELS_LOCK_PATH}: the default ${m.default} names no row`)
   return { license: m.license, licenseNote: m.licenseNote, source: m.source, defaultName: m.default, models }
@@ -86,6 +89,12 @@ export function whisperDefaultModel(): WhisperModelRow {
 
 export function mbWords(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1_000_000))} MB`
+}
+
+const DOWNLOAD_MINUTES_PER_DEFAULT_MODEL_SIZE = 15
+
+export function whisperDownloadDeadlineMs(row: WhisperModelRow): number {
+  return Math.ceil(row.bytes / whisperDefaultModel().bytes) * DOWNLOAD_MINUTES_PER_DEFAULT_MODEL_SIZE * 60_000
 }
 
 export function whisperModelsDir(home: string = getMercuryHome()): string {
@@ -121,7 +130,7 @@ type WhisperModelCheck =
   | { state: 'broken'; note: string }
 
 export function whisperDownloadDoor(row: WhisperModelRow = whisperDefaultModel(), home: string = getMercuryHome()): string {
-  return `on-device transcription needs a one-time ${mbWords(row.bytes)} download — ${row.words} (${WHISPER_MODEL_CATALOGUE.license}) into ${whisperModelsDir(home)} — /voice on starts it`
+  return `on-device transcription needs a one-time ${mbWords(row.bytes)} download — ${row.words} (${row.license}) into ${whisperModelsDir(home)} — /voice on starts it`
 }
 
 export function checkWhisperModel(pin: WhisperModelPin = resolveWhisperModelPin(), opts: { home?: string; dir?: string; digest?: boolean } = {}): WhisperModelCheck {

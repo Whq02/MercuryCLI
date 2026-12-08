@@ -417,6 +417,13 @@ const HASH_CASES: HashCase[] = [
     stays: ['"http://x//y"', "&'a str"],
   },
   {
+    path: 'fixture.cpp',
+    lines: ['// a banner line', 'static const char *url = "http://x//y"; /* a block */', "static bool ends(char c) { return c == '/' || c == '\"'; }", ''],
+    kept: [],
+    gone: ['// a banner line', '/* a block */'],
+    stays: ['"http://x//y"', "c == '/'", "'\"'"],
+  },
+  {
     path: 'fixture.json',
     lines: ['{', '  // a comment line', '  "url": "http://example.com//x"', '}', ''],
     kept: [],

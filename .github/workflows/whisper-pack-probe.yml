@@ -98,10 +98,6 @@ jobs:
           rustc -vV | tee "$RUNNER_TEMP/whisper-probe/rust.txt"
           bun run scripts/vendor/build-native.ts --pack whisper --target "$PACK_TARGET" --force --verbose 2>&1 | tee "$RUNNER_TEMP/whisper-probe/build.log"
           bun run scripts/vendor/build-native.ts --pack whisper --check --target "$PACK_TARGET" 2>&1 | tee "$RUNNER_TEMP/whisper-probe/check.log"
-          if [[ "$PACK_TARGET" == windows-* ]] && grep -Eq 'Using bundled bindings.rs|no libclang found' "$RUNNER_TEMP/whisper-probe/build.log"; then
-            echo 'Windows requires bindings generated for its own target' >&2
-            exit 1
-          fi
       - name: Load the pack with host and vendored Node
         shell: bash
         env:
@@ -126,7 +122,9 @@ jobs:
           process.dlopen(library, path.toNamespacedPath(file))
           const addon = library.exports.whisper
           assert.deepEqual(library.exports.packs(), ['whisper'])
-          for (const fn of ['packVersion', 'engineVersion', 'systemInfo', 'cpuFloor', 'loadModel', 'modelInfo', 'transcribe', 'unloadModel']) assert.equal(typeof addon[fn], 'function', fn)
+          const surface = ['packVersion', 'engineVersion', 'systemInfo', 'cpuFloor', 'loadModel', 'modelInfo', 'transcribe', 'unloadModel', 'openStream', 'feedStream', 'finishStream', 'cancelStream']
+          assert.deepEqual(Object.keys(addon).sort(), [...surface].sort(), 'the host and vendored Node must expose exactly the recorded Whisper surface')
+          for (const fn of surface) assert.equal(typeof addon[fn], 'function', fn)
           assert.equal(addon.packVersion(), record.version)
           assert.equal(addon.engineVersion(), record.engine.version)
           assert.equal(addon.cpuFloor().met, true)
@@ -153,7 +151,6 @@ jobs:
           path: |
             vendor/native/
             ${{ runner.temp }}/whisper-probe/
-            native/target/**/build/whisper-rs-sys*/**/out/bindings.rs
-            native/target/**/build/whisper-rs-sys*/**/out/build/CMakeCache.txt
-            native/target/**/build/whisper-rs-sys*/**/out/build/CMakeFiles/CMakeConfigureLog.yaml
+            native/target/**/build/mercury_whisper*/**/out/build/CMakeCache.txt
+            native/target/**/build/mercury_whisper*/**/out/build/CMakeFiles/CMakeConfigureLog.yaml
           if-no-files-found: error

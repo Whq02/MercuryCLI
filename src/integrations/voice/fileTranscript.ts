@@ -141,17 +141,22 @@ function timestamp(ms: number): string {
   return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map(part => String(part).padStart(2, '0')).join(':')
 }
 
-type MediaTranscript = { durationMs: number; model: string; segments: whisper.TranscriptSegment[] }
+type SpeechEngine = whisper.ModelInfo['engine']
+type MediaTranscript = { durationMs: number; model: string; engine: SpeechEngine | null; segments: whisper.TranscriptSegment[] }
+
+function engineWords(engine: SpeechEngine): string {
+  return engine === 'parakeet' ? 'Parakeet' : 'Whisper'
+}
 
 function isTranscript(value: unknown): value is MediaTranscript {
   if (!value || typeof value !== 'object') return false
   const row = value as MediaTranscript
-  return Number.isFinite(row.durationMs) && row.durationMs >= 0 && typeof row.model === 'string' && Array.isArray(row.segments) && row.segments.every(segment => typeof segment?.text === 'string' && Number.isFinite(segment.startMs) && Number.isFinite(segment.endMs) && segment.startMs >= 0 && segment.endMs >= segment.startMs && segment.endMs <= row.durationMs)
+  return Number.isFinite(row.durationMs) && row.durationMs >= 0 && typeof row.model === 'string' && (row.engine === null || row.engine === 'whisper' || row.engine === 'parakeet') && Array.isArray(row.segments) && row.segments.every(segment => typeof segment?.text === 'string' && Number.isFinite(segment.startMs) && Number.isFinite(segment.endMs) && segment.startMs >= 0 && segment.endMs >= segment.startMs && segment.endMs <= row.durationMs)
 }
 
 function renderTranscript(result: MediaTranscript, downloaded?: { file: string; bytes: number }): string {
   const download = downloaded ? ` · downloaded ${downloaded.file} (${mbWords(downloaded.bytes)}) — one-time speech model download` : ''
-  return [`Transcript · ${timestamp(result.durationMs)} · Whisper ${result.model}${download}`, ...result.segments.map(segment => `[${timestamp(segment.startMs)}] ${segment.text}`), ...(result.segments.length ? [] : ['No speech found.'])].join('\n')
+  return [`Transcript · ${timestamp(result.durationMs)} · ${result.engine === null ? '' : `${engineWords(result.engine)} `}${result.model}${download}`, ...result.segments.map(segment => `[${timestamp(segment.startMs)}] ${segment.text}`), ...(result.segments.length ? [] : ['No speech found.'])].join('\n')
 }
 
 export async function extractMediaTranscript(path: string, format: string, signal: AbortSignal, decode: typeof transcribeWav = transcribeWav): Promise<string> {
@@ -163,7 +168,7 @@ export async function extractMediaTranscript(path: string, format: string, signa
   const modelDigest = pin.kind === 'catalogue' ? pin.row.sha256 : await digestFile(pin.path, signal)
   const sourceDigest = await digestFile(path, signal)
   const key = createHash('sha256').update(JSON.stringify([sourceDigest, modelDigest, pin.kind === 'catalogue' ? pin.row.name : pin.name])).digest('hex')
-  const cached = join(getToolResultsDir(), `media-transcript-v1-${key}.json`)
+  const cached = join(getToolResultsDir(), `media-transcript-v2-${key}.json`)
   const unchanged = async () => {
     const after = await stat(path)
     if (before.dev !== after.dev || before.ino !== after.ino || before.size !== after.size || before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs) throw new Error('The media file changed during transcription; Read it again.')
@@ -177,6 +182,7 @@ export async function extractMediaTranscript(path: string, format: string, signa
   }
   let prepared: Awaited<ReturnType<typeof prepareLocalTranscriber>> | undefined
   const segments: whisper.TranscriptSegment[] = []
+  let engine: SpeechEngine | null = null
   let bytes = 0
   for await (const pcm of pcmWindows(decodedPcm(path, format, signal))) {
     signal.throwIfAborted()
@@ -184,12 +190,13 @@ export async function extractMediaTranscript(path: string, format: string, signa
     signal.throwIfAborted()
     const answer = await decode(encodeWav(pcm), { choice: { kind: 'local', label: prepared.local.label, model: prepared.local.model }, signal })
     if (answer.model !== prepared.local.model) throw new Error('The speech model changed during transcription; Read the file again.')
+    engine ??= answer.engine
     if (!answer.segments) throw new Error('The Whisper driver has no segment timestamps; update Mercury or rebuild it with `bun run scripts/vendor/build-native.ts --pack whisper`.')
     const start = bytes / PCM_BYTES_PER_SECOND * 1000
     const duration = pcm.length / PCM_BYTES_PER_SECOND * 1000
     for (const segment of answer.segments) {
       const text = segment.text.replace(/[\s\x00-\x1f\x7f]+/g, ' ').trim()
-      if (!Number.isFinite(segment.startMs) || !Number.isFinite(segment.endMs) || segment.startMs < 0 || segment.endMs < segment.startMs) throw new Error('Whisper returned invalid segment times; Read the file again.')
+      if (!Number.isFinite(segment.startMs) || !Number.isFinite(segment.endMs) || segment.startMs < 0 || segment.endMs < segment.startMs) throw new Error(`${answer.engine === null ? 'The speech model' : engineWords(answer.engine)} returned invalid segment times; Read the file again.`)
       if (text && segment.startMs < duration) segments.push({ text, startMs: start + segment.startMs, endMs: start + Math.min(segment.endMs, duration) })
     }
     bytes += pcm.length
@@ -197,7 +204,7 @@ export async function extractMediaTranscript(path: string, format: string, signa
   signal.throwIfAborted()
   if (!prepared) throw new Error('This media file contains no audio samples to transcribe.')
   await unchanged()
-  const result: MediaTranscript = { durationMs: bytes / PCM_BYTES_PER_SECOND * 1000, model: prepared.local.model, segments }
+  const result: MediaTranscript = { durationMs: bytes / PCM_BYTES_PER_SECOND * 1000, model: prepared.local.model, engine, segments }
   await ensureToolResultsDir()
   const stage = `${cached}.${randomUUID()}`
   try {

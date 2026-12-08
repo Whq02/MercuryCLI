@@ -208,7 +208,7 @@ against their checked-in lock files before a byte is consumed.
   `desktop` or `embed` names a file whose failure fails the run, and with
   none named any file's failure does. A file whose tools are missing is
   skipped loudly and fails nothing: no cargo, or for the transcriber no
-  cmake (and on a Windows target no LLVM libclang). `--check` = no-cargo
+  cmake. `--check` = no-cargo
   validity. The build copies the files for the platform it builds to
   `dist/vendor/native/<platform>/`, stamps each with the release version,
   and records them as the manifest's `voiceInput`, `onDeviceTranscriber`,

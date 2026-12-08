@@ -13,7 +13,7 @@ const model = fileURLToPath(new URL('../../vendor/whisper-models/ggml-base.en-q5
 process.env.MERCURY_WHISPER_MODEL = model
 
 const { loadNativePack } = await import('../../src/platform/native/loader.ts')
-const { transcribeWav, unloadLocalModels } = await import('../../src/integrations/voice/transcribe.ts')
+const { openLocalStream, transcribeWav, unloadLocalModels } = await import('../../src/integrations/voice/transcribe.ts')
 const { encodeWav } = await import('../../src/integrations/voice/wav.ts')
 
 let failures = 0
@@ -46,6 +46,25 @@ if (!existsSync(model) || load.state !== 'ok') {
     const before = reached
     const shortest = await transcribeWav(encodeWav(new Int16Array(201)), options)
     check('a take of 201 samples, the shortest the engine reads, reaches it', reached === before + 1 && typeof shortest.text === 'string', `the engine was called ${reached - before} time(s); transcribeWav (src/integrations/voice/transcribe.ts) must pass a take of SHORTEST_TAKE_THE_ENGINE_READS_SAMPLES to the engine`)
+    const realFinish = engine.finishStream
+    let finished = 0
+    engine.finishStream = ((...args: Parameters<typeof realFinish>) => {
+      finished++
+      return realFinish.apply(engine, args)
+    }) as typeof realFinish
+    try {
+      const streamed = async (samples: number): Promise<string> => {
+        const stream = openLocalStream(options)
+        stream.feed(Buffer.from(new Int16Array(samples).buffer))
+        return (await stream.finish(samples / 16)).text
+      }
+      const shortStream = await streamed(200)
+      check('a streamed take of 200 samples is answered with no words, and the engine was never asked to finish it', shortStream === '' && finished === 0, `the engine finished ${finished} stream(s); the short-take return in openLocalStream (src/integrations/voice/transcribe.ts) must cancel the stream instead of finishing it`)
+      const shortestStream = await streamed(201)
+      check('a streamed take of 201 samples reaches it', finished === 1 && typeof shortestStream === 'string', `the engine finished ${finished} stream(s); openLocalStream (src/integrations/voice/transcribe.ts) must finish a take of 201 samples or more`)
+    } finally {
+      engine.finishStream = realFinish
+    }
   } finally {
     engine.transcribe = real
     unloadLocalModels()

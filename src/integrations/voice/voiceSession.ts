@@ -3,11 +3,10 @@ import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
 import { getGlobalConfig, saveGlobalConfig } from '../../platform/settings/config.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { captureBoundMs, microphonePermissionHint, resolveCaptureBackend, startCapture, voiceDebugWavDir, type CaptureBackendKind, type CaptureStreamErrors, type CaptureBackendResolution, type CaptureHandle } from './capture.js'
-import { localDecodesInFlight, resolveTranscriber, transcribeWav, warmLocalTranscriber, type TranscriberResolution } from './transcribe.js'
+import { localDecodesInFlight, openLocalStream, resolveTranscriber, type LocalStream, type TranscriberResolution } from './transcribe.js'
 import { mbWords, whisperDownloadDoor, whisperModelByName } from './whisperModels.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
-import { startImmediate } from '../../platform/async/timers.js'
 
 type VoicePhase = 'idle' | 'recording' | 'transcribing'
 interface VoiceReceipt { seq: number; text: string; tone: 'info' | 'error' }
@@ -33,7 +32,13 @@ export const ENGINE_BUSY_RECEIPT = 'the on-device transcriber is still decoding 
 const listeners = new Set<() => void>()
 let snapshot: VoiceSnapshot = { enabled: false, phase: 'idle', startedAt: null, backend: null, receipt: null }
 let receiptSeq = 0
-let active: CaptureHandle | null = null
+interface Take {
+  capture: CaptureHandle
+  stream: LocalStream
+  transcriber: string
+}
+
+let active: Take | null = null
 let lastStreamErrors: CaptureStreamErrors | null = null
 
 type StreamErrorNotice = { kind: 'fatal'; text: string } | { kind: 'transient'; debug: string } | null
@@ -54,7 +59,7 @@ export function lastTakeStreamWords(errors: CaptureStreamErrors | null = lastStr
 }
 
 function currentTakeStreamWords(): string | null {
-  if (active !== null && !active.settled) return lastTakeStreamWords(active.streamErrors(), 'this take')
+  if (active !== null && !active.capture.settled) return lastTakeStreamWords(active.capture.streamErrors(), 'this take')
   return lastTakeStreamWords()
 }
 
@@ -104,14 +109,15 @@ function landTranscript(text: string): void {
 }
 
 async function finishCapture(reason: 'key' | 'bound'): Promise<void> {
-  const handle = active
-  if (handle === null || handle.settled) return
+  const take = active
+  if (take === null || take.capture.settled) return
   active = null
   publish({ phase: 'transcribing' })
   if (reason === 'bound') receipt(`capture stopped at the ${boundLabel(captureBoundMs())} bound — transcribing`, 'info')
   try {
     let result
-    try { result = await handle.stop() } catch (error) {
+    try { result = await take.capture.stop() } catch (error) {
+      take.stream.cancel()
       receipt(error instanceof Error ? error.message : String(error), 'error')
       return
     }
@@ -119,19 +125,19 @@ async function finishCapture(reason: 'key' | 'bound'): Promise<void> {
     const streamNotice = streamErrorNotice(result.streamErrors)
     if (streamNotice?.kind === 'transient') logForDebugging(streamNotice.debug)
     if (streamNotice?.kind === 'fatal') {
+      take.stream.cancel()
       receipt(`${streamNotice.text} — ${microphonePermissionHint()}`, 'error')
       return
     }
     if (result.silent) {
+      take.stream.cancel()
       receipt(`only silence reached the microphone (${seconds(result.durationMs)}) — ${microphonePermissionHint()}`, 'error')
       return
     }
-    const transcriber = resolveTranscriber()
-    if (transcriber.state === 'none') { receipt(transcriber.note, 'error'); return }
     try {
-      const transcript = await transcribeWav(result.wav, { choice: transcriber.choice })
+      const transcript = await take.stream.finish(result.durationMs)
       if (transcript.text === '') {
-        receipt(`${transcriber.choice.label} heard no words in this take (${seconds(result.durationMs)})`, 'info')
+        receipt(`${take.transcriber} heard no words in this take (${seconds(result.durationMs)})`, 'info')
         return
       }
       landTranscript(transcript.text)
@@ -178,29 +184,31 @@ export async function startVoiceCapture(opts: { env?: NodeJS.ProcessEnv; road?: 
   const transcriber = resolveTranscriber()
   if (transcriber.state === 'none') return refuse(transcriber.note)
   if (localDecodesInFlight() > 0) return refuse(ENGINE_BUSY_RECEIPT)
-  let handle: CaptureHandle
+  const stream = openLocalStream({ choice: transcriber.choice })
+  let capture: CaptureHandle
   try {
-    handle = await startCapture({ env, backend, onAutoStop: () => { void finishCapture('bound') } })
+    capture = await startCapture({ env, backend, onAutoStop: () => { void finishCapture('bound') }, onPcm: stream.feed })
   } catch (error) {
+    stream.cancel()
     return refuse(error instanceof Error ? error.message : String(error))
   }
-  active = handle
-  publish({ phase: 'recording', startedAt: handle.startedAt, backend: handle.backend })
-  logForDebugging(`voice: capture started on ${handle.backend}; transcriber on-device (${transcriber.choice.label})`)
-  startImmediate(() => warmLocalTranscriber())
+  active = { capture, stream, transcriber: transcriber.choice.label }
+  publish({ phase: 'recording', startedAt: capture.startedAt, backend: capture.backend })
+  logForDebugging(`voice: capture started on ${capture.backend}; transcriber on-device (${transcriber.choice.label})`)
   const stop = opts.road === 'command' ? '/voice again stops it, esc cancels' : 'release space to stop, esc cancels'
   return { kind: 'started', text: `recording — ${stop} (${transcriber.choice.label} transcribes)` }
 }
 
 export function cancelVoiceCapture(): boolean {
-  const handle = active
-  if (handle === null) return false
+  const take = active
+  if (take === null) return false
   try {
-    handle.cancel()
+    take.capture.cancel()
   } catch (error) {
     receipt(error instanceof Error ? error.message : String(error), 'error')
     return false
   }
+  take.stream.cancel()
   active = null
   publish({ phase: 'idle', startedAt: null, backend: null })
   receipt(CANCELLED_RECEIPT, 'info')
@@ -208,10 +216,11 @@ export function cancelVoiceCapture(): boolean {
 }
 
 export function releaseVoiceCaptureOnExit(): boolean {
-  const handle = active
-  if (handle === null) return false
+  const take = active
+  if (take === null) return false
   active = null
-  try { handle.cancel() } catch (error) { passedOver(error) }
+  take.stream.cancel()
+  try { take.capture.cancel() } catch (error) { passedOver(error) }
   publish({ phase: 'idle', startedAt: null, backend: null })
   return true
 }
@@ -291,7 +300,8 @@ export function describeVoiceReadiness(env: NodeJS.ProcessEnv = hostEnv()): Voic
 
 export function resetVoiceForTest(): void {
   if (active !== null) {
-    try { active.cancel() } catch (error) { passedOver(error) }
+    active.stream.cancel()
+    try { active.capture.cancel() } catch (error) { passedOver(error) }
   }
   active = null
   receiptSeq = 0
