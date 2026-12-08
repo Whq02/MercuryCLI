@@ -66,6 +66,7 @@ import {
   mapToolsToZai,
   toolDeclarationRowAsText,
   zaiEffortWireFact,
+  zaiReplayScope,
   type ApiShapedTool,
 } from './zaiCodec.js'
 import { effortStampOf, type EffortStampV1 } from '../../effort/effortStamp.js'
@@ -250,10 +251,11 @@ export async function* zaiCallModel(params: CallModelParams): CallModelStream {
     shapes: { auto: undefined, none: undefined, named: () => undefined },
     report: options.onToolChoiceSettled,
   })
+  const history = healWalkableForWire(wireMessagesForBridge)
   const request = buildZaiChatRequest({
     model: modelId,
     system: systemText,
-    messages: toBridgeMessages(healWalkableForWire(wireMessagesForBridge)),
+    messages: toBridgeMessages(history),
     imagesSupported: imagesSupportedForCompatModel(modelId),
     tools: apiTools,
     ...(toolDeclarations.size > 0 ? { toolDeclarations } : {}),
@@ -292,10 +294,13 @@ export async function* zaiCallModel(params: CallModelParams): CallModelStream {
   while (retries.next()) {
     attemptStartedAtMs = Date.now()
     const signInRequest = captureSignInRequest('zai', apiKey)
+    const requestUrl = zaiChatCompletionsUrl(hostEnv(), dispatch.plan)
+    const replay = zaiReplayScope(modelId, requestUrl, apiKey, dispatch.plan)
     let outcome = yield* streamOneZaiAttempt({
-      request,
+      request: replay ? { ...request, messages: replay.history(request.messages, history) } : request,
+      replay,
       apiKey,
-      requestUrl: zaiChatCompletionsUrl(hostEnv(), dispatch.plan),
+      requestUrl,
       signal,
       tools,
       options,
@@ -403,6 +408,7 @@ export async function* zaiCallModel(params: CallModelParams): CallModelStream {
 
 async function* streamOneZaiAttempt(ctx: {
   request: ReturnType<typeof buildZaiChatRequest>
+  replay: ReturnType<typeof zaiReplayScope>
   effort?: EffortStampV1
   apiKey: string
   requestUrl: string
@@ -418,6 +424,8 @@ async function* streamOneZaiAttempt(ctx: {
 
   const w = openZaiAttemptBlocks(ctx)
   const { streamEvent, blocks, minted, mintBlock, ensureMessageStart, closeOpenBlock, openNewBlock, emitSettledBlock } = w
+  let reasoning = ''
+  let text = ''
   let firstEventSeen = false
   let usageSeen: ZaiUsage | undefined
   let fault: ZaiFault | undefined
@@ -429,6 +437,7 @@ async function* streamOneZaiAttempt(ctx: {
     }
     switch (event.type) {
       case 'reasoning-delta': {
+        if (ctx.replay) reasoning += event.text
         yield* ensureMessageStart()
         if (blocks.open?.kind !== 'thinking') yield* openNewBlock('thinking')
         blocks.open!.value += event.text
@@ -440,6 +449,7 @@ async function* streamOneZaiAttempt(ctx: {
         break
       }
       case 'text-delta': {
+        if (ctx.replay) text += event.text
         w.visibleTextStarted ||= event.text.trim().length > 0
         yield* ensureMessageStart()
         if (blocks.open?.kind !== 'text') yield* openNewBlock('text')
@@ -567,6 +577,9 @@ async function* streamOneZaiAttempt(ctx: {
     )
   }
 
+  if (!fault && w.finish?.stated && (w.finish.reason === 'stop' || w.finish.reason === 'tool_calls') && accepted.length === completed.length) {
+    ctx.replay?.settle(minted, reasoning, text, completed)
+  }
   const { stopReason, finalUsage } = settleZaiUsage(ctx, { finish: w.finish, accepted, answered, usageSeen, fault, typedEnd, minted, request, modelId, options })
   yield streamEvent({
     type: 'message_delta',

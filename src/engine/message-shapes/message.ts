@@ -149,6 +149,7 @@ export type AssistantMessage = {
     projection: string
     refused?: Array<{ id: string; reason: string }>
   }
+  providerTurn?: { model: string; endpoint: string; accountFingerprint: string; projection: string; assistant: unknown }
   kimiProviderTurn?: { model: string; endpoint: string; projection: string; assistant: unknown }
   xaiProviderTurn?: { model: string; items: unknown[]; responseId?: string }
   zenProviderTurn?: { model: string; items: unknown[]; responseId?: string }
