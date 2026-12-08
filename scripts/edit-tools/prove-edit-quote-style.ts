@@ -156,6 +156,12 @@ section('S. through the real tool: the file\'s language decides — prose keeps 
   const conf = await edit('rows.conf', `text = "she said ${LD}warm${RD}"\n`, 'text = "she said "warm""', 'text = "she said "warm""\non = "running"')
   check('S5b a suffix outside the registry with curly double quotes in the matched text lands the new double quotes straight', conf.after === `text = "she said ${LD}warm${RD}"\non = "running"\n`, JSON.stringify(conf.after))
   const { fileLanguageKind } = await import('../../src/platform/native/color-diff/index.ts')
+  for (const filename of ['Dockerfile', 'Makefile', 'Rakefile', 'Gemfile', 'CMakeLists.txt', 'a.ps1']) {
+    check(`the diff classifier knows ${filename} as code`, fileLanguageKind(filename) === 'code')
+  }
+  for (const filename of ['a.markdown', 'a.plaintext', 'a.asciidoc']) {
+    check(`the diff classifier knows ${filename} as prose`, fileLanguageKind(filename) === 'prose')
+  }
   check('S6 the classifier is the diff highlighter\'s own: code for the languages the incident named, prose for markdown and plain text, unknown for a bare name', ['a.ts', 'a.js', 'a.py', 'a.rs', 'a.go', 'a.c', 'a.sh', 'a.json', 'a.yaml', 'a.toml', 'a.css', 'a.html', 'Dockerfile'].every(name => fileLanguageKind(name) === 'code') && fileLanguageKind('a.md') === 'prose' && fileLanguageKind('a.txt') === 'prose' && fileLanguageKind('NOTES') === 'unknown' && fileLanguageKind('run', '#!/usr/bin/env bash') === 'code')
 }
 
