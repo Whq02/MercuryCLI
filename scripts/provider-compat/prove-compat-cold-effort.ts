@@ -35,6 +35,9 @@ try {
   assert.ok(second.every(row => !row.isApiErrorMessage), 'warm Ollama compat turn in src/models/roads/openaicompat/compatChatCallModel.ts must settle without API error')
   const controller = new AbortController()
   controller.abort()
+  const ask = { ...f.createUserMessage({ content: 'leave a short note', isMeta: true }), replyEffort: 'low' }
+  await f.run(model, [ask], AbortSignal.timeout(10000), 'max')
+  assert.equal(f.captures.at(-1)!.body.reasoning_effort, 'low', 'a per-ask effort takes precedence over the pinned session effort')
   const cancelBefore = f.state.requests
   await f.run(model, undefined, controller.signal, 'max')
   assert.equal(f.state.requests, cancelBefore, 'pre-cancel does not probe or generate')

@@ -292,5 +292,26 @@ section('(5) what arrives while the runner boots is held behind initialize and h
   )
 }
 
+{
+  const { PassThrough } = await import('node:stream')
+  const peers = await import('../../src/daemon/runner-wire/peer.ts')
+  const make = peers.createPeer
+  const input = new PassThrough()
+  const output = new PassThrough()
+  mock.module(at('src/daemon/runner-wire/peer.ts'), () => ({ ...peers, createPeer: (opts: Parameters<typeof make>[0]) => make({ ...opts, input, output }) }))
+  const { openWireDoor } = await import('../../src/daemon/runner/boot/openWireDoor.ts')
+  const live = { ...createRunnerState(), awaitingSessionClaim: true }
+  const door = await openWireDoor.run({ inputPrompt: '', options: { door: 'wire' }, live } as never)
+  if (door === BOOT_ENDS) throw new Error('the control door did not open')
+  const host = make({ input: output, output: input, side: 'host' })
+  const ack = host.request('initialize', { protocol: 1, host: { name: 'proof', version: '1' }, capabilities: { holds_asks: true, elicitation: false, partial_rows: false } })
+  const result = await Promise.race([ack, new Promise<undefined>(done => setTimeout(done, 100))])
+  check('an unclaimed runner answers control initialize before its remaining boot or any claim', result?.session_id === null, ['do not wait for session hydration in openWireDoor'])
+  door.bootSettled()
+  await ack
+  host.close()
+  door.peer?.close()
+}
+
 console.log(failures === 0 ? '\nprove-runner-boot-order: green' : `\nprove-runner-boot-order: ${failures} failed`)
 process.exit(failures === 0 ? 0 : 1)

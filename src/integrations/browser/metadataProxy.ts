@@ -80,6 +80,7 @@ export async function startMetadataProxy(onRefusal: (reason: string) => void, on
   })
   server.on('connection', track)
   server.on('connect', (incoming, downstream, head) => {
+    downstream.on('error', () => downstream.destroy())
     void (async () => {
       const target = new URL('https://' + incoming.url)
       onArrival(target.origin)
@@ -95,7 +96,6 @@ export async function startMetadataProxy(onRefusal: (reason: string) => void, on
         unreachable(target.origin, error)
         downstream.destroy()
       })
-      downstream.on('error', () => upstream.destroy())
       downstream.on('close', () => upstream.destroy())
     })().catch(error => {
       const reason = refusal(error)
@@ -103,6 +103,7 @@ export async function startMetadataProxy(onRefusal: (reason: string) => void, on
     })
   })
   server.on('upgrade', (incoming, downstream, head) => {
+    downstream.on('error', () => downstream.destroy())
     void (async () => {
       const target = new URL(incoming.url ?? '')
       onArrival(target.origin)
@@ -120,7 +121,6 @@ export async function startMetadataProxy(onRefusal: (reason: string) => void, on
         unreachable(target.href, error)
         downstream.destroy()
       })
-      downstream.on('error', () => upstream.destroy())
       downstream.on('close', () => upstream.destroy())
     })().catch(error => {
       refusal(error)

@@ -40,7 +40,7 @@ const { recoveryNoticeFacts } = await import('../../src/engine/requests/recovery
 const { createSystemAPIErrorMessage } = await import('../../src/engine/message-shapes/systemMessages.ts')
 const { sleep } = await import('../../src/platform/async/sleep.ts')
 
-type Params = { onMessage?: (message: unknown) => void; overrides?: { abortController?: AbortController } }
+type Params = { maxOutputTokens?: number; onMessage?: (message: unknown) => void; overrides?: { abortController?: AbortController } }
 type Answer = { messages: unknown[]; terminal: { reason: string } }
 const fakeParams = { systemPrompt: ['system'] as never, userContext: {}, systemContext: {}, toolUseContext: {} as never, forkContextMessages: [] }
 const NOTE = 'The work: the exit road.\nStill to do: nothing.'
@@ -73,6 +73,19 @@ function roadWithNothingListening(cause: { code: string; words: string }, seen: 
       if (signal.aborted) return { messages, terminal: { reason: 'aborted_streaming' } }
     }
   }
+}
+
+{
+  const { VerbsPart } = await import('../../src/engine/connector/daemon/verbs.ts')
+  const chain = Promise.withResolvers<void>()
+  const controller = new AbortController()
+  let sent = 0
+  const verbs = new VerbsPart({ verbChain: () => chain.promise, record: () => ({ sessionId: 'never-left' }), rpc: async () => { sent++; return { ok: true } } } as never)
+  const receipt = verbs.leave({ signal: controller.signal })
+  controller.abort()
+  const answer = await Promise.race([receipt, sleep(100).then(() => null)])
+  chain.resolve()
+  check('skipping behind an unfinished verb leaves immediately without sending an interrupt or a leave', answer?.detail === 'the handoff was skipped' && sent === 0)
 }
 
 section('1 · the road as it answers when nothing listens: a refused connection, then the reconnect ladder')
@@ -118,6 +131,21 @@ section('4 · an engine that is there and slow keeps the whole of its time')
   })
   const took = Date.now() - started
   check('a reply that takes 1.3 s is waited for and stored', outcome === 'stored' && took >= 1_250 && ledgerEntryOf(mnemeProjectKey(), String(state.getSessionId()))?.handoff?.text === NOTE, `${outcome} after ${took} ms · a slow reply that is not a refusal must be waited for: see askForHandoff in src/sessions/mneme/handoffAsk.ts and leaveNoteBeforeExit in src/sessions/mneme/exitHandoff.ts`)
+}
+
+section('an exit ask does not retry a local engine that is loading or draining')
+for (const words of ['fixture is still loading', 'the server is shutting down']) {
+  freshSession()
+  let aborted = false
+  let cap: number | undefined
+  await leaveNoteBeforeExit({ run: (async (params: Params) => {
+    cap = params.maxOutputTokens
+    params.onMessage?.(createSystemAPIErrorMessage(Object.assign(new Error(words), { status: 503 }) as never, 4000, 1, 5))
+    aborted = params.overrides!.abortController!.signal.aborted
+    return { messages: [], terminal: { reason: 'aborted_streaming' } }
+  }) as never })
+  check(`${words}: stop at the retry notice`, aborted)
+  check('the local exit ask has a finite note-sized output cap', cap !== undefined && cap > 0 && cap <= 2048, String(cap))
 }
 
 section('5 · a network that may come back keeps its reconnects; a busy provider keeps its retries')

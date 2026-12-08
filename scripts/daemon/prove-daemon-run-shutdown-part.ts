@@ -176,8 +176,8 @@ const THEN: Held[] = [
   { step: 'write the exit in the spawn ledger', leaves: ['ledger daemon exit daemon shutdown:SIGTERM'] },
   { step: 'mark the teardown complete', leaves: ['state.teardownComplete = true'] },
   { step: 'release the held reading', leaves: ['release the held reading'] },
-  { step: 'spawn the successor when the restart stands', leaves: ['spawn the successor'] },
   { step: 'release the daemon lock', leaves: ['release the daemon lock', 'state.daemonLock = null'] },
+  { step: 'spawn the successor when the restart stands', leaves: ['spawn the successor'] },
   { step: 'wait for the runners that were asked to end', leaves: ['the asked runners settled'] },
   { step: 'wait for the trees of the runners that were killed', leaves: ['the killed trees settled within 5000 ms'] },
   { step: 'let the event loop go', leaves: ['let the event loop go'] },
@@ -269,7 +269,7 @@ try {
     check('it waits for the runners it asked to end after it has struck them and before its own exit', at('kill job-2') < at('the asked runners settled') && at('the asked runners settled') < at('timer 250'))
     check('it waits for the trees of the runners it killed after the asked wait, with its bound of 5 s, and before it lets the event loop go', at('the asked runners settled') < at('the killed trees settled within 5000 ms') && at('the killed trees settled within 5000 ms') < at('let the event loop go'))
     check("it arms its own exit, 15 s out and unref'd, as it begins and outside the steps that can be held up", atOnce.includes('timer 15000') && !atOnce.includes('clear the control key') && timers.find(t => t.ms === 15000)?.unref === true, atOnce.slice(-3))
-    check('the successor is spawned after the record is cleared and before the daemon lock is released', at('clear the daemon record') < at('spawn the successor') && at('spawn the successor') < at('release the daemon lock'))
+    check('the successor is spawned after the record is cleared and the daemon lock is released', at('clear the daemon record') < at('spawn the successor') && at('state.daemonLock = null') < at('spawn the successor'))
     check('the daemon lock is released on the way out and the state lets go of it', at('release the daemon lock') >= 0 && state.daemonLock === null)
     check('the owner watch and pipe are let go, the teardown reads complete before the held reading is released, the run resolves before the exit timer', state.ownerWatch === undefined && state.ownerPipe === undefined && state.teardownComplete === true && at('state.teardownComplete = true') < at('release the held reading') && at('resolve the run') < at('timer 250'))
     timers.find(t => t.ms === 250)?.run()

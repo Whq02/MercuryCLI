@@ -159,6 +159,11 @@ type FittedCompatTurn = {
   fittedImages: RequestImageFit<Message>
 }
 
+function localReplyEffort(profile: CompatLaneProfile, messages: readonly Message[]) {
+  if (profile.lane !== 'local' && profile.lane !== 'openai-compat') return undefined
+  return messages.findLast(row => row.type === 'user')?.replyEffort
+}
+
 export async function prepareCompatTurn(
   profile: CompatLaneProfile,
   turnParams: Omit<CompatCallModelParams, 'signal'>,
@@ -224,8 +229,9 @@ export async function prepareCompatTurn(
   const effortView = effortVocabularyFor(modelId)
   const servedEfforts = effortView.kind === 'ladder' || effortView.kind === 'provider' ? effortView.vocabulary : []
   const floorWanted = options.effortPinned === true && options.effortValue === undefined && servedEfforts.length > 0
-  const askedEffort = floorWanted ? (floorEffort(servedEfforts) as EffortValue | undefined) : options.effortValue
-  const effortContext = { agentId: options.agentId, pinned: options.effortPinned === true }
+  const replyEffort = localReplyEffort(profile, messages)
+  const askedEffort = replyEffort ?? (floorWanted ? (floorEffort(servedEfforts) as EffortValue | undefined) : options.effortValue)
+  const effortContext = { agentId: options.agentId, pinned: replyEffort !== undefined || options.effortPinned === true }
   const effortValue = resolveWireRequestedEffort(modelId, askedEffort, effortContext)
   const effortTruth = resolveEffortTruth(modelId, askedEffort, effortContext)
   const thinkingEnabled = thinkingConfig.type !== 'disabled'
@@ -260,7 +266,7 @@ export function openCompatTurn(
   let preparedMessages = healWalkableForWire(wireMessagesForBridge)
   const statedMaxOut = operatorModelFacts(modelId)?.maxOutputTokens !== undefined ? getModelMaxOutputTokens(modelId).default : undefined
   const askedOut = options.maxOutputTokensOverride !== undefined
-    ? (statedMaxOut !== undefined ? Math.max(options.maxOutputTokensOverride, statedMaxOut) : options.maxOutputTokensOverride)
+    ? (statedMaxOut !== undefined && localReplyEffort(profile, messages) === undefined ? Math.max(options.maxOutputTokensOverride, statedMaxOut) : options.maxOutputTokensOverride)
     : statedMaxOut ?? profile.outputCeiling?.(modelId)
   const outputFit = askedOut === undefined
     ? undefined

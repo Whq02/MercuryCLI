@@ -30,7 +30,7 @@ function exitHandoffInput() {
   const entry = ledgerEntryOf(session.projectKey, session.sessionId)
   if (entry === null || entry.handoff !== null) return null
   const cacheSafeParams = getLastCacheSafeParams(session)
-  return cacheSafeParams === null ? null : { cacheSafeParams, sessionId: session.sessionId }
+  return cacheSafeParams === null ? null : { cacheSafeParams, sessionId: session.sessionId, localExit: session.engine.startsWith('local/') || session.engine.startsWith('compat/') }
 }
 
 export function exitNoteDue(): boolean {

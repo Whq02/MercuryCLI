@@ -1,6 +1,5 @@
 import { getSessionId, setHeadlessOneShot, setSessionPersistenceDisabled } from '../process-state/processState.js'
 import { sessionSeatCommandTable } from '../../commands/catalogue/commands.js'
-import { initializeLspServerManager, waitForInitialization } from '../../integrations/lsp/serverManagerLifecycle.js'
 import { mercuryLspEnabled } from '../../integrations/lsp/mercuryLsp.js'
 import { fetchAnthropicConnectorsIfEligible } from '../../integrations/mcp/anthropicConnectors.js'
 import {
@@ -23,7 +22,6 @@ import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { getTools } from '../../tools/kit/toolList.js'
 import type { AgentDefinition } from '../../crew/agents/agentDefinition.js'
 import { validateForceLoginOrg } from '../../models/sign-in/lifecycle/oauthLifecycle.js'
-import { startBackgroundHousekeeping } from '../../platform/housekeeping/backgroundHousekeeping.js'
 import { getGlobalConfig } from '../../platform/settings/config.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { logError } from '../../platform/logs/errorLog.js'
@@ -43,7 +41,6 @@ import type { AppState } from '../../screen/app-state/AppStateStore.js'
 import type { ScopedMcpServerConfig } from '../../integrations/mcp-shapes/mcpServerRecords.js'
 import type { Store } from '../../platform/primitives/store.js'
 import { applyMergedConfigEnv, typedString, writeErr, type RootOptions } from './cli.js'
-import { startDeferredPrefetches } from './deferredPrefetches.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { withDeadline } from '../../platform/async/deadline.js'
 
@@ -141,15 +138,28 @@ type RunLaunchArgs = {
   door: 'rows' | 'wire'
 }
 
+async function initializeRunLsp(): Promise<void> {
+  if (!mercuryLspEnabled()) return
+  const { initializeLspServerManager, waitForInitialization } = await import('../../integrations/lsp/serverManagerLifecycle.js')
+  initializeLspServerManager()
+  await waitForInitialization()
+}
+
+async function startRunBackground(): Promise<void> {
+  if (isBareMode()) return
+  const [{ startDeferredPrefetches }, { startBackgroundHousekeeping }] = await Promise.all([import('./deferredPrefetches.js'), import('../../platform/housekeeping/backgroundHousekeeping.js')])
+  startDeferredPrefetches()
+  startBackgroundHousekeeping()
+}
+
 export async function runLaunch(args: RunLaunchArgs): Promise<void> {
   const { opts } = args
 
   setHeadlessOneShot(args.inputFormat !== 'rows')
 
-  if (mercuryLspEnabled()) {
-    initializeLspServerManager()
-    await waitForInitialization()
-  }
+  const sessionRunner = flagEnv('MERCURY_CONCOURSE_WORKER') === '1'
+  const awaitingClaim = sessionRunner && !opts.continue && !opts.resume && !typedString(opts.sessionId)
+  if (!awaitingClaim) await initializeRunLsp()
 
   let tools = [...getTools(args.toolPermissionContext)]
   const jsonSchemaOpt = typedString(opts.schema)
@@ -171,11 +181,11 @@ export async function runLaunch(args: RunLaunchArgs): Promise<void> {
 
   applyMergedConfigEnv()
 
-  const sessionStartHooksPromise: Promise<HookResultMessage[]> =
-    !opts.continue && !opts.resume
+  const sessionStartHooksPromise: Promise<HookResultMessage[]> | undefined =
+    awaitingClaim ? undefined : !opts.continue && !opts.resume
       ? runSessionStartHooks('new')
       : Promise.resolve<HookResultMessage[]>([])
-  sessionStartHooksPromise.catch(passedOver)
+  sessionStartHooksPromise?.catch(passedOver)
 
   profileCheckpoint('before_validateForceLoginOrg')
   const orgValidation = await validateForceLoginOrg()
@@ -184,7 +194,6 @@ export async function runLaunch(args: RunLaunchArgs): Promise<void> {
     process.exit(1)
   }
 
-  const sessionRunner = flagEnv('MERCURY_CONCOURSE_WORKER') === '1'
   const headlessCommands = opts.commands === false
     ? []
     : sessionRunner
@@ -243,15 +252,12 @@ export async function runLaunch(args: RunLaunchArgs): Promise<void> {
     setSdkBetas(filterAllowedSdkBetas(opts.providerPreview.filter((beta): beta is string => typeof beta === 'string')))
   }
 
-  const initializeMcp = await armRunMcp(args, opts, sessionRunner, store)
+  const initializeMcp = await armRunMcp(args, opts, awaitingClaim, store)
 
   const { runHeadless } = await import('../../daemon/runner/runHeadless.js')
   const { seedDynamicMcpConfig } = await import('../../integrations/mcp/dynamicMcpSeed.js')
 
-  if (!isBareMode()) {
-    startDeferredPrefetches()
-    startBackgroundHousekeeping()
-  }
+  if (!awaitingClaim) await startRunBackground()
   seedDynamicMcpConfig(Object.fromEntries(Object.entries(await args.mcpConfigPromise).filter(([, config]) => config.scope === 'dynamic' && config.extensionSource === undefined)), Boolean(opts.onlyMcp) || isBareMode())
   try {
     await runHeadless(
@@ -288,6 +294,10 @@ export async function runLaunch(args: RunLaunchArgs): Promise<void> {
         bootSessionIdPinned: Boolean(typedString(opts.sessionId)),
         title: typedString(opts.title)?.trim() || undefined,
         initializeMcp,
+        ...(awaitingClaim ? { hydrateWorker: async () => {
+          await initializeRunLsp()
+          await startRunBackground()
+        } } : {}),
         door: args.door,
         subscribeAppState: store.subscribe,
         sessionStartHooksPromise,
@@ -301,7 +311,7 @@ export async function runLaunch(args: RunLaunchArgs): Promise<void> {
   }
 }
 
-async function armRunMcp(args: Pick<RunLaunchArgs, 'commands' | 'mcpConfigPromise'>, opts: RootOptions, sessionRunner: boolean, store: Store<AppState>): Promise<() => Promise<void>> {
+async function armRunMcp(args: Pick<RunLaunchArgs, 'commands' | 'mcpConfigPromise'>, opts: RootOptions, awaitingMcpClaim: boolean, store: Store<AppState>): Promise<() => Promise<void>> {
   profileCheckpoint('action_before_mcp_configs_await')
   const regularMcpConfigs = await args.mcpConfigPromise
   profileCheckpoint('action_mcp_configs_loaded')
@@ -323,7 +333,6 @@ async function armRunMcp(args: Pick<RunLaunchArgs, 'commands' | 'mcpConfigPromis
       )
     }
   }
-  const awaitingMcpClaim = sessionRunner && !opts.continue && !opts.resume && !typedString(opts.sessionId)
   let mcpFlight: Promise<void> | undefined
   const initializeMcp = (): Promise<void> => mcpFlight ??= (async () => {
     const dynamic = Object.fromEntries(Object.entries(regularMcpConfigs).filter(([, config]) => config.scope === 'dynamic' && config.extensionSource === undefined))

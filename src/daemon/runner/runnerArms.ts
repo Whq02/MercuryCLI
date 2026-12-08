@@ -24,8 +24,7 @@ import { CREWMATE_INTERRUPT_BY_OPERATOR, isCrewmateTask, queueOperatorMessage, C
 import { drainRows } from './sdkEventQueue.js'
 import { setRunInputClosed } from '../../boot/process-state/processState.js'
 import { gracefulShutdownSync } from '../../platform/processes/gracefulShutdown.js'
-import { leaveNoteBeforeExit, exitNoteCharsKept } from '../../sessions/mneme/exitHandoff.js'
-import { HANDOFF_ASK_BUDGET_MS } from '../../sessions/mneme/handoffAsk.js'
+import { leaveNoteBeforeExit, exitNoteCharsKept, HANDOFF_EXIT_BUDGET_MS } from '../../sessions/mneme/exitHandoff.js'
 import { noticeRow } from '../../engine/rows/project.js'
 import { closeLineageSession, lineageKept } from '../../sessions/mneme/lineageSession.js'
 import { getLastCacheSafeParams } from '../../crew/agents/forkedAgent.js'
@@ -220,7 +219,7 @@ export function runnerArmsOf(ports: RunnerPorts): RunnerArms {
       const onCancel = (): void => controller.abort(signal.reason)
       signal.addEventListener('abort', onCancel, { once: true })
       try {
-        const note = await leaveNoteBeforeExit({ budgetMs: HANDOFF_ASK_BUDGET_MS, signal: controller.signal, onNotice: text => io.outbound.enqueue(noticeRow(liveScope(), 'warning', text)) })
+        const note = await leaveNoteBeforeExit({ budgetMs: HANDOFF_EXIT_BUDGET_MS, signal: controller.signal, onNotice: text => io.outbound.enqueue(noticeRow(liveScope(), 'warning', text)) })
         const closed = await closeLineageSession('quit')
         const kept = note === 'stored' ? exitNoteCharsKept() : null
         return { note, ledger: closed !== null && lineageKept() ? 'closed' : 'absent', ...(kept === null ? {} : { noteChars: kept }) }

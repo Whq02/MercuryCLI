@@ -29,7 +29,7 @@ const connectionHint = ' — change RunnerConnection (the onProtocolError hook a
 const tick = (ms = 20): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
 
 const { PassThrough } = await import('node:stream')
-const { EventEmitter } = await import('node:events')
+const { EventEmitter, getEventListeners } = await import('node:events')
 const { createPeer } = await import('../../src/daemon/runner-wire/peer.ts')
 const { RPC_REFUSED } = await import('../../src/daemon/runner-wire/errors.ts')
 const { mock } = await import('bun:test')
@@ -86,6 +86,40 @@ async function openSeat(short: string, sessionId: string, answerInitialize: () =
 }
 
 const seatRow = (rig: Rig) => rig.roster.list().find(e => e.short === rig.short)
+
+section('an RPC drops its abort listener on every way out')
+for (const way of ['answer', 'error', 'closed', 'deadline', 'cancel']) {
+  const input = new PassThrough()
+  const peer = createPeer({ input, output: new PassThrough(), side: 'host', log: () => {} })
+  const signal = new AbortController().signal
+  const { id, answer } = peer.send('queue/add', { type: 'prompt', content: 'hello' }, { signal, deadlineMs: 5 })
+  if (way === 'answer') input.write(JSON.stringify({ jsonrpc: '2.0', id, result: { accepted: true } }) + '\n')
+  if (way === 'error') input.write(JSON.stringify({ jsonrpc: '2.0', id, error: { code: -1, message: 'refused' } }) + '\n')
+  if (way === 'closed') peer.close()
+  if (way === 'cancel') peer.cancel(id)
+  await answer.catch(() => {})
+  check(`${way}: no abort listener retains the settled request`, getEventListeners(signal, 'abort').length === 0, 'remove the listener when the RPC settles in runner-wire/peer.ts')
+  peer.close()
+}
+
+section('a release reaps only the child that it stopped')
+{
+  const { controlServerDeps } = await import('../../src/daemon/run/control.ts')
+  const short = 'concourse-w7'
+  const rig = await openSeat(short, '00000000-0000-4000-8000-000000000007', () => ({ protocol: 1, runner: { version: '1', pid: 7000 }, session_id: null }))
+  const release = controlServerDeps({ roster: rig.roster } as never, { roster: rig.roster } as never).concourseRelease!
+  await release(short)
+  rig.child.end()
+  check('the released handle leaves on child exit', !rig.roster.has(short).present)
+  if (rig.roster.has(short).present) rig.roster.kill(short)
+  rig.roster.registerLongLived(short, { cwd: home, model: 'm', effort: 'high', role: 'MERCURY_CONCOURSE_WORKER', agentId: short } as never)
+  rig.roster.kill(short)
+  children.at(-1)!.end()
+  await tick(2100)
+  check('the old release never reaps a later settled handle with the same short', rig.roster.has(short).present)
+  rig.roster.kill(short)
+  rig.runner.close()
+}
 
 section("§1 a seat whose runner answers a schema the daemon does not read: the open turn settles, the record with it, the child is ended")
 {
@@ -185,7 +219,7 @@ section('§4 the handshake and the delivery carry the table’s deadlines; a del
     settledEarly = true
   })
   await new Promise(resolve => setTimeout(resolve, 50))
-  check(`the table carries no deadline for initialize — a slow boot is waited on while the runner lives (${Date.now() - startedAt} ms in, still pending)`, deadlineOf('initialize') === null && !settledEarly && refusals.length === 0, j({ deadline: deadlineOf('initialize'), settledEarly, refusals }))
+  check(`a slow boot is still inside the handshake allowance (${Date.now() - startedAt} ms in, still pending)`, Number(deadlineOf('initialize')) > Date.now() - startedAt && !settledEarly && refusals.length === 0, j({ deadline: deadlineOf('initialize'), settledEarly, refusals }))
   const closedAt = Date.now()
   mute.close('the runner exited')
   silentOut.end()

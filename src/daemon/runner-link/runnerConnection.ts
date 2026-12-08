@@ -62,7 +62,7 @@ export class RunnerConnection implements RunnerDoor {
 
   constructor(ends: RunnerEnds, capabilities: Capabilities, hooks: RunnerConnectionHooks) {
     this.hooks = hooks
-    this.startedAt = Date.now()
+    this.startedAt = Math.floor(performance.now())
     this.peer = createPeer({ input: ends.input, output: ends.output, side: 'host', log: hooks.log, onProtocolError: error => hooks.onProtocolError(error) })
     this.peer.onNotification(SESSION_VERBS.row.runner.name, row => hooks.onRow(row as LooseRow))
     this.peer.onNotification(SESSION_VERBS.sessionApplied.runner.name, params => hooks.onApplied(params))
@@ -91,11 +91,11 @@ export class RunnerConnection implements RunnerDoor {
   }
 
   private armBootMark(marks: number, since: number = this.startedAt, wait: SlowMarkWait = 'answered initialize'): void {
-    const due = since + slowBootMarkMs(marks) - Date.now()
+    const due = since + slowBootMarkMs(marks) - Math.floor(performance.now())
     this.bootMark = startTimeout(() => {
       this.bootMark = null
       if (this.peer.closed) return
-      this.hooks.log(slowBootLine(Date.now() - since, wait))
+      this.hooks.log(slowBootLine(Math.floor(performance.now()) - since, wait))
       this.armBootMark(marks + 1, since, wait)
     }, Math.max(0, due))
     this.bootMark.unref?.()
@@ -107,20 +107,20 @@ export class RunnerConnection implements RunnerDoor {
   }
 
   get bootMs(): number {
-    return Date.now() - this.startedAt
+    return Math.floor(performance.now()) - this.startedAt
   }
 
   get loadMs(): number {
-    return this.loadStartedAt === null ? 0 : Date.now() - this.loadStartedAt
+    return this.loadStartedAt === null ? 0 : Math.floor(performance.now()) - this.loadStartedAt
   }
 
   sessionLoaded(): Promise<boolean> {
-    const since = Date.now()
+    const since = Math.floor(performance.now())
     this.loadStartedAt = since
     this.clearBootMark()
     this.armBootMark(0, since, 'loaded its claimed session')
     const loaded = this.peer
-      .request(SESSION_VERBS.sessionFacts.runner.name, {}, { deadlineMs: null })
+      .request(SESSION_VERBS.sessionFacts.runner.name, {}, { deadlineMs: 120_000 })
       .then(
         () => true,
         (error: unknown) => {

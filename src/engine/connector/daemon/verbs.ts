@@ -12,9 +12,10 @@ import type {
   SendReceiptV1,
 } from '../types.js'
 import { REFUSED_EMPTY } from './shared.js'
+import { withDeadline } from '../../../platform/async/deadline.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { controlFrame, sendControlReceipt, sendEmptyDetailControl } from './controlCarrier.js'
-const LEAVE_RPC_TIMEOUT_MS = 135_000
+const LEAVE_RPC_TIMEOUT_MS = 35_000
 
 interface VerbsNeeds {
   record(): { readonly sessionId: string }
@@ -130,6 +131,7 @@ export class VerbsPart {
 
   async leave(opts?: { signal?: AbortSignal }): Promise<LeaveReceiptV1> {
     let interruptFailure: string | null = null
+    const deadline = performance.now() + LEAVE_RPC_TIMEOUT_MS
     const skip = (): void => {
       void this.needs
         .rpc(controlFrame('interrupt', this.needs.record().sessionId, { clientOpId: randomUUID() }))
@@ -146,13 +148,15 @@ export class VerbsPart {
         )
     }
     if (opts?.signal?.aborted) return { note: 'none', detail: 'the handoff was skipped' }
-    opts?.signal?.addEventListener('abort', skip, { once: true })
     try {
-      await this.needs.verbChain()
-      const { daemonControlRpc } = await import('../../../daemon/control/controlSocket.js')
+      const ready = this.needs.verbChain().then(() => import('../../../daemon/control/controlSocket.js'))
+      const socket = await withDeadline(ready, LEAVE_RPC_TIMEOUT_MS, () => { throw new Error('earlier session requests did not settle before leave') }, { signal: opts?.signal, onAbort: () => null })
+      if (!socket || opts?.signal?.aborted) return { note: 'none', detail: 'the handoff was skipped' }
+      opts?.signal?.addEventListener('abort', skip, { once: true })
+      const { daemonControlRpc } = socket
       const reply = (await daemonControlRpc(
         controlFrame('leave', this.needs.record().sessionId) as Parameters<typeof daemonControlRpc>[0],
-        { timeoutMs: LEAVE_RPC_TIMEOUT_MS },
+        { timeoutMs: Math.max(1, Math.ceil(deadline - performance.now())) },
       )) as Record<string, unknown>
       const interruptDetail =
         interruptFailure !== null

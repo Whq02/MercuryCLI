@@ -154,6 +154,11 @@ export async function claimSession(params: ParamsOf<typeof SESSION_VERBS.claim.r
         setAppState(previous => ({ ...previous, toolPermissionContext: nextContext }))
         markSessionPermissionModeAtClaim(nextContext.mode)
       }
+      if (params.resume !== true) {
+        const { runSessionStartHooks } = await import('./sessionStart.js')
+        messages.push(...await (options.sessionStartHooksPromise ?? runSessionStartHooks('new', { sessionId: sid, model: live.activeModel })))
+      }
+      await options.hydrateWorker?.()
       await armSessionRunnerWiring(sid)
       if (params.resume === true) await hydrateResumedRun()
       void (options.initializeMcp?.() ?? Promise.resolve()).then(() => {

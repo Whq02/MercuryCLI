@@ -1,5 +1,4 @@
 import { readSignInRefusal, signInRefusalWords } from '../../models/roads/signInRefusal.js'
-import { presenceSignedIn, providerFamilyPresences } from '../../models/roads/providerUsage.js'
 import { readModelListFacts } from '../../models/roads/typedModelIds.js'
 import { dropCredentialMemos } from '../../models/sign-in/lifecycle/oauthLifecycle.js'
 import { getAuthConfigHomeDir } from '../../platform/environment/envUtils.js'
@@ -25,6 +24,7 @@ export function refreshSignInReads(force = false): boolean {
 }
 
 export function composeSignInView(opts?: { refresh?: boolean }): DaemonSignInViewV1 {
+  const { presenceSignedIn, providerFamilyPresences } = require('../../models/roads/providerUsage.js') as typeof import('../../models/roads/providerUsage.js')
   const refreshed = refreshSignInReads(opts?.refresh === true)
   const decision = computedDefault()
   const considered = new Map(decision.considered.map(c => [c.family, c] as const))

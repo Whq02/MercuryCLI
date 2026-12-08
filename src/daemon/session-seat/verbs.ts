@@ -221,7 +221,7 @@ export async function postSessionBoard(
   })
 }
 
-export const LEAVE_ANSWER_DEADLINE_MS = 130_000
+export const LEAVE_ANSWER_DEADLINE_MS = 30_000
 
 export async function leaveSession(
   sessionId: string,

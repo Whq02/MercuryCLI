@@ -82,7 +82,7 @@ function run(ports: RunnerPorts): BootMade<'io' | 'wire' | 'bootSettled' | 'boot
       checkProtocol(params)
       live.capabilities = params.capabilities
       if (params.file_checkpoints !== undefined) requestFileCheckpoints(params.file_checkpoints)
-      await bootReady
+      if (!live.awaitingSessionClaim || params.capabilities.models === true) await bootReady
       if (params.schema !== undefined) {
         const compiled = compileJsonSchema(params.schema)
         if (!compiled.ok) throw invalidParams(SESSION_VERBS.initialize.runner.name, [{ path: ['schema'], message: `not a JSON schema — ${compiled.error}` }])
@@ -94,7 +94,7 @@ function run(ports: RunnerPorts): BootMade<'io' | 'wire' | 'bootSettled' | 'boot
         params.capabilities.models === true ? { model: live.activeModel ?? getEngineModel(), models: runnableModels(ports.modelInfos) } : undefined,
       )
     })
-    bindRunnerMethods(peer, () => runnerArmsOf(ports))
+    bindRunnerMethods(peer, () => runnerArmsOf(ports), live.awaitingSessionClaim ? bootReady : undefined)
   }
   return { io, wire, bootSettled, bootReady, peer, asks }
 }

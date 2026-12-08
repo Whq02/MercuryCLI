@@ -350,7 +350,7 @@ export class Peer {
     if (opts.signal?.aborted) return { id: 0, answer: Promise.reject(cancelled('aborted')) }
     const id = ++this.nextId
     const deadlineMs = opts.deadlineMs === undefined ? deadlineOf(method) : opts.deadlineMs
-    const answer = new Promise<ResultOf<M>>((resolve, reject) => {
+    let answer = new Promise<ResultOf<M>>((resolve, reject) => {
       const timer =
         deadlineMs !== null
           ? startTimeout(() => {
@@ -373,7 +373,10 @@ export class Peer {
         this.cancel(id, typeof signal.reason === 'string' && signal.reason !== '' ? signal.reason : 'aborted')
       }
       if (signal.aborted) abort()
-      else signal.addEventListener('abort', abort, { once: true })
+      else {
+        signal.addEventListener('abort', abort, { once: true })
+        answer = answer.finally(() => signal.removeEventListener('abort', abort))
+      }
     }
     this.writer.write({ jsonrpc: '2.0', id, method, params })
     return { id, answer }

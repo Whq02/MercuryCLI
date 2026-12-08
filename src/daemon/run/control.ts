@@ -18,7 +18,6 @@ import { restartWhenIdle } from './restart.js'
 import { stopVerb } from './shutdown.js'
 import type { DaemonRunState } from './state.js'
 import { processSweep } from './sweep.js'
-import { startTimeout } from '../../platform/async/timers.js'
 
 const PREDECESSOR_RELAY_MS = 3_000
 
@@ -77,7 +76,7 @@ export function controlServerDeps(state: DaemonRunState, { roster, handover, han
       }))
     },
     concourseRelease: runnerId => {
-      const killed = state.roster ? state.roster.kill(runnerId) : false
+      const killed = state.roster ? state.roster.release(runnerId) : false
       if (!killed) {
         const rec = readSessionWorkers()[runnerId]
         if (rec?.endedAt === undefined && rec?.pid !== undefined && isProcessAlive(rec.pid)) {
@@ -85,17 +84,6 @@ export function controlServerDeps(state: DaemonRunState, { roster, handover, han
         }
       }
       const settled = settleConcourseWorker(runnerId)
-      const reap = (delayMs: number): void => {
-        const t = startTimeout(() => {
-          const r = state.roster
-          if (!r) return
-          const entry = r.list().find(j => j.short === runnerId)
-          if (entry?.outcome) r.kill(runnerId)
-          else if (entry) reap(10_000)
-        }, delayMs)
-        t.unref?.()
-      }
-      reap(2000)
       return { settled, killed }
     },
     sessionFileRestore: async req => {
