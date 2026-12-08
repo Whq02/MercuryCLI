@@ -662,22 +662,6 @@ type RollbackOutcome =
   | { state: 'refused'; reason: string; remedy: string }
 
 export async function performRollback(roots: LayoutRoots, progress: Progress): Promise<RollbackOutcome> {
-  const current = readCurrentVersion(roots)
-  const previous = readPreviousVersion(roots)
-  if (!previous) {
-    return {
-      state: 'refused',
-      reason: 'no previous installed version is recorded for this managed install',
-      remedy: 'nothing to roll back to — install an older release archive explicitly if you need one',
-    }
-  }
-  if (!versionDirIntact(roots, previous)) {
-    return {
-      state: 'refused',
-      reason: `the previous version ${previous} is no longer intact under ${roots.versionsDir}`,
-      remedy: 'download and install that release archive again if you need it',
-    }
-  }
   const lock = tryAcquireUpdateLock(roots)
   if (lock.state === 'error') {
     return {
@@ -694,6 +678,22 @@ export async function performRollback(roots: LayoutRoots, progress: Progress): P
     }
   }
   try {
+    const current = readCurrentVersion(roots)
+    const previous = readPreviousVersion(roots)
+    if (!previous) {
+      return {
+        state: 'refused',
+        reason: 'no previous installed version is recorded for this managed install',
+        remedy: 'nothing to roll back to — install an older release archive explicitly if you need one',
+      }
+    }
+    if (!versionDirIntact(roots, previous)) {
+      return {
+        state: 'refused',
+        reason: `the previous version ${previous} is no longer intact under ${roots.versionsDir}`,
+        remedy: 'download and install that release archive again if you need it',
+      }
+    }
     progress('activating', previous)
     const prevDir = join(roots.versionsDir, previous)
     const prevCheck = validatePayloadDir(prevDir)

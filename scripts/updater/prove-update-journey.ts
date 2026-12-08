@@ -360,6 +360,8 @@ console.log('── §5 access unavailable · concurrent lock · rollback refusa
   const all = r.stdout + r.stderr
   check('concurrent update refused (live lock)', r.code === 1 && all.includes('already running'))
   check('lock survives the refusal', existsSync(join(versionsDir, '.update.lock')))
+  const back = runCli(['update', '--rollback'], { fixtures: happyFixtures })
+  check('a rollback during a running update is refused by the lock before it judges the pointers', back.code === 1 && (back.stdout + back.stderr).includes('already running'), (back.stdout + back.stderr).slice(0, 300))
   rmSync(join(versionsDir, '.update.lock'), { recursive: true, force: true })
 }
 {
