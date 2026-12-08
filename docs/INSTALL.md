@@ -236,7 +236,10 @@ advertise it, or `MERCURY_TRUECOLOR=0` to force 256 colours.
 
 `setup` fetches the bundled capability packs: PDF.js, the JSON query engine,
 pyright, debugpy, js-debug, extra grammars, the platform's Node and Python
-runtimes, brush, and on Windows the bash pack. If a download fails, that pack is skipped and the build
+runtimes and brush. It also prepares the bash pack (GNU bash 5.3): fetched on
+Windows, built on macOS with the Xcode command line tools and `patch`, and
+built on Linux inside the pinned docker image. If a download fails, or a
+build's tools are missing, that pack is skipped and the build
 and affected tools report the missing component. Running `bun install` alone
 produces a build without those packs.
 
