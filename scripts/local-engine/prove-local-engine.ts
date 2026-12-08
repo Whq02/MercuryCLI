@@ -44,6 +44,7 @@ const engineRows = await import('../../src/screen/local-engine/engineRows.ts')
 const { probeMercuryEngine, refreshLocalDiscovery } = await import('../../src/models/roads/local/localDiscovery.ts')
 const { localServerKind } = await import('../../src/models/roads/localPromptProfile.ts')
 const { readRecord } = await import('../../src/tools/engines/project-services/serviceManager.ts')
+const { processStartProbeKind } = await import('../../src/platform/host-os/processes.ts')
 
 let failures = 0
 function check(label: string, cond: boolean, detail = ''): void {
@@ -334,11 +335,13 @@ section("serve against the fake llama-server: 503 while loading, the engine's ow
     const inner = /"--port","(\d+)"/.exec(existsSync(slow.llamaLog) ? readFileSync(slow.llamaLog, 'utf8') : '')?.[1]
     return inner !== undefined && (await status(`http://127.0.0.1:${inner}/health`)) === 200
   }, 15_000, 20)
-  const readyUnrecorded = await until(frontReady, 600, 20)
+  const tokenByPs = processStartProbeKind() === 'posix-ps'
+  const readyUnrecorded = tokenByPs && (await until(frontReady, 600, 20))
   writeFileSync(tokenRead, '')
   await until(frontReady, 15_000, 20)
   const atReady = serverServe.readChildPidFile(slowPort)
-  check("the front answers ready only once its llama-server is on the port's record: while the child's start token is still being read (a ps that has not answered) a healthy llama-server leaves /health at 503, and the first 200 finds the pid and its token on the record", childReady && !readyUnrecorded && atReady !== undefined && alive(atReady.pid) && atReady.token !== '', JSON.stringify({ childReady, readyUnrecorded, atReady }))
+  if (tokenByPs) check("where ps reads the start token, the front answers ready only once its llama-server is on the port's record: while the child's start token is still being read (a ps that has not answered) a healthy llama-server leaves /health at 503", childReady && !readyUnrecorded, JSON.stringify({ childReady, readyUnrecorded }))
+  check("the first 200 finds the llama-server's pid and its start token on the port's record", childReady && atReady !== undefined && alive(atReady.pid) && atReady.token !== '', JSON.stringify({ childReady, atReady }))
   const controller = new AbortController()
   const aborted = fetch(`http://127.0.0.1:${slowPort}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'qwen3.5-2b', stream: true, messages: [{ role: 'user', content: 'hi' }] }), signal: controller.signal }).then(async r => { await r.body?.getReader().read(); controller.abort() }).catch(() => undefined)
   await aborted
