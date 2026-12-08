@@ -87,6 +87,31 @@ section('Half-open success ⇒ closed (recovered); half-open failure ⇒ re-open
   check('re-opened breaker suppresses again', b2.shouldSuppressFire() === true)
 }
 
+{
+  const { mock } = await import('bun:test')
+  const headless = await import('../../src/daemon/runner-link/headlessRun.js')
+  const settles = new Map<string, (result: { code: number; stdout: string }) => void>()
+  mock.module('../../src/daemon/runner-link/headlessRun.js', () => ({ ...headless, runTaskHeadless: ({ id }: { id: string }) => new Promise(resolve => settles.set(id, resolve)) }))
+  const { DispatchPart } = await import('../../src/daemon/roster/dispatch.js')
+  const clock = clockFrom(0)
+  const breaker = new DaemonBreaker({ consecutiveFails: 1, cooldownMs: 100, now: clock.now })
+  const dispatch = new DispatchPart({ breaker, maxInflight: 32, dir: process.cwd() }, new Map(), { reapSettled: () => {} })
+  const fire = (short: string) => dispatch.dispatch({ short, prompt: 'fixture' })
+  await fire('prior')
+  await fire('failure')
+  settles.get('failure')!({ code: 1, stdout: '' })
+  await Promise.resolve()
+  clock.advance(101)
+  const probes = await Promise.all(Array.from({ length: 16 }, (_, i) => fire(`probe${i}`)))
+  check('exactly one of sixteen concurrent dispatches reserves the half-open probe', probes.filter(p => p.ok).length === 1, String(probes.filter(p => p.ok).length))
+  settles.get('prior')!({ code: 0, stdout: '' })
+  await Promise.resolve()
+  check('a completion from before the trip cannot settle the probe', breaker.getState() === 'half-open')
+  settles.get('probe0')!({ code: 0, stdout: '' })
+  await Promise.resolve()
+  check('the admitted probe can close the breaker', breaker.getState() === 'closed')
+}
+
 section('shouldSuppressFire is a PURE query (no admission mutation — caller caps probes)')
 {
   const clk = clockFrom(0)

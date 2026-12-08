@@ -29,14 +29,6 @@ export class DispatchPart {
       return { ok: false, short, code: 'EALIVE', error: 'a live worker already holds this id' }
     }
 
-    if (this.opts.breaker.shouldSuppressFire()) {
-      return {
-        ok: false,
-        short,
-        code: 'ENOCONN',
-        error: 'circuit-breaker OPEN — dispatch suppressed (cooling down)',
-      }
-    }
     if (this.inFlight >= this.opts.maxInflight) {
       return {
         ok: false,
@@ -58,17 +50,27 @@ export class DispatchPart {
       cliVersion: currentVersion(),
     }
 
-    const via = await this.resolveVia()
+    const via = 'headless'
     entry.via = via
 
-    this.inFlight++
     let settleChild: ChildProcess | undefined
     const headlessPrompt = buildHeadlessPrompt({
       prompt: d.prompt,
       workflow: d.workflow,
     })
+    const allowedTools = resolveWorkerReconAllow()
+    const settle = this.opts.breaker.reserveDispatch()
+    if (settle === null) {
+      return {
+        ok: false,
+        short,
+        code: 'ENOCONN',
+        error: 'circuit-breaker OPEN — dispatch suppressed (cooling down)',
+      }
+    }
+    this.inFlight++
     const run = runTaskHeadless(
-      { id: short, prompt: headlessPrompt, allowedTools: resolveWorkerReconAllow() },
+      { id: short, prompt: headlessPrompt, allowedTools },
       cwd,
       child => {
         settleChild = child
@@ -81,16 +83,16 @@ export class DispatchPart {
         entry.outcome = res.code === null ? 'killed' : failed ? 'failed' : 'ok'
         entry.state = failed ? (res.code === null ? 'retiring' : 'crashed') : 'settled'
         if (res.timedOut === true && !DaemonBreaker.timeoutIsFleetFailure()) {
-          this.opts.breaker.recordTimeout()
+          settle('timeout')
         } else {
-          this.opts.breaker.recordResult(!failed)
+          settle(failed ? 'failed' : 'ok')
         }
       })
       .catch(e => {
         logForDebugging(`[daemon] dispatch ${short} run error: ${e}`)
         entry.outcome = 'crashed'
         entry.state = 'crashed'
-        this.opts.breaker.recordResult(false)
+        settle('failed')
       })
       .finally(() => {
         this.inFlight = Math.max(0, this.inFlight - 1)
@@ -101,9 +103,5 @@ export class DispatchPart {
 
     logForDebugging(`[daemon] dispatched ${short} via ${via} (source=${source})`)
     return { ok: true, short, pid: entry.pid, via }
-  }
-
-  private async resolveVia(): Promise<string> {
-    return 'headless'
   }
 }
