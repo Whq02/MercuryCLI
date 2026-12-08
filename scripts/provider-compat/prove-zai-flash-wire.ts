@@ -97,7 +97,7 @@ async function proveNativeReplay(): Promise<void> {
   async function turn(model: string, messages: Message[]): Promise<AssistantMessage[]> {
     const rows: AssistantMessage[] = []
     for await (const event of zaiCallModel({ ...params(model, undefined, true), messages, tools: [tool] } as never)) if (event.type === 'assistant') rows.push(event)
-    assert.ok(rows.length && rows.every(row => !row.isApiErrorMessage))
+    assert.ok(rows.length && rows.every(row => !row.isApiErrorMessage), 'zaiCallModel must yield non-error assistant rows for the GLM-5.4 fixture; check src/models/roads/zai/zaiCallModel.ts')
     return JSON.parse(JSON.stringify(rows))
   }
   const result = (id: string): Message => ({ ...user(''), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'echo' }] } }) as Message
