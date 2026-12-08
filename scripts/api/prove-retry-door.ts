@@ -62,14 +62,14 @@ console.log('── a rate limit is said at once and retried up to MERCURY_MAX_R
   const named = door()
   named.retries.next()
   const first = await named.after(rateLimit(300), 'rate_limit')
-  check('a rate limit that names 300 ms is said at once on the main thread: one notice, attempt 1 of 10, in 300 ms, and it waits 300 ms', first.verdict === 'again' && first.tookMs >= 290 && first.notices.length === 1 && first.notices[0]?.retryInMs === 300 && first.notices[0]?.retryAttempt === 1 && first.notices[0]?.maxRetries === 10, JSON.stringify(first))
-  check('its row is a retry row that nothing holds back, and no busy ladder is opened', named.rows.length === 1 && named.rows[0]?.kind === 'retry' && named.rows[0]?.delayMs === 300 && named.rows[0]?.held === undefined && named.retries.busy === undefined, JSON.stringify(named.rows))
+  check('a rate limit that names 300 ms is said at once on the main thread: one notice, attempt 1 of 10, in 316 ms (the 300 named, 1 more and half its 30 ms spread), and it waits that long', first.verdict === 'again' && first.tookMs >= 306 && first.notices.length === 1 && first.notices[0]?.retryInMs === 316 && first.notices[0]?.retryAttempt === 1 && first.notices[0]?.maxRetries === 10, JSON.stringify(first))
+  check('its row is a retry row that nothing holds back, and no busy ladder is opened', named.rows.length === 1 && named.rows[0]?.kind === 'retry' && named.rows[0]?.delayMs === 316 && named.rows[0]?.held === undefined && named.retries.busy === undefined, JSON.stringify(named.rows))
   const second = (named.retries.next(), await named.after(rateLimit(300), 'rate_limit'))
   check("each retry is a counted attempt and requests stay open past the road's own cap of two: attempt 2 of 10, then attempt 3", second.verdict === 'again' && second.notices[0]?.retryAttempt === 2 && second.notices[0]?.maxRetries === 10 && !named.retries.left && named.retries.next() && named.retries.attempt === 3, JSON.stringify([second, named.retries.attempt]))
   const agent = door({ agent: true })
   agent.retries.next()
   const onAgent = await agent.after(rateLimit(300), 'rate_limit')
-  check("on an agent's call it is the same notice at once, not a held row", onAgent.verdict === 'again' && onAgent.notices.length === 1 && onAgent.notices[0]?.retryInMs === 300 && agent.rows.length === 1 && agent.rows[0]?.held === undefined, JSON.stringify([onAgent, agent.rows]))
+  check("on an agent's call it is the same notice at once, not a held row", onAgent.verdict === 'again' && onAgent.notices.length === 1 && onAgent.notices[0]?.retryInMs === 316 && agent.rows.length === 1 && agent.rows[0]?.held === undefined, JSON.stringify([onAgent, agent.rows]))
   const unnamed = await scaled('MERCURY_MAX_RETRIES', '2', async () => {
     const d = door({ backoffMs: 30_000 })
     const steps: Array<Awaited<ReturnType<typeof d.after>>> = []
