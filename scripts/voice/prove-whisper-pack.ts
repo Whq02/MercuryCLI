@@ -451,6 +451,17 @@ if (load.state === 'ok') {
     const third = await transcribe.transcribeWav(fixture, { choice })
     check('a third take waits its turn and answers the words, and the engine is free after', ['lighthouse', 'seven', 'ships'].filter(w => third.text.toLowerCase().includes(w)).length >= 2 && transcribe.localDecodesInFlight() === 0, `${third.text} · held ${transcribe.localDecodesInFlight()}`)
 
+    const spoken = wav.readWav(fixture)
+    if (!spoken.ok) throw new Error(`the speech fixture is not a PCM WAV: ${spoken.reason}`)
+    const boundBytes = Math.ceil(((capture.CAPTURE_BOUND_MS + 1_000) / 1000) * wav.VOICE_SAMPLE_RATE) * 2
+    const boundTake = Buffer.concat(Array.from({ length: Math.ceil(boundBytes / spoken.pcm.byteLength) }, () => spoken.pcm)).subarray(0, boundBytes)
+    const boundStream = transcribe.openLocalStream({ choice })
+    for (let at = 0; at < boundTake.byteLength; at += 1024) boundStream.feed(boundTake.subarray(at, Math.min(boundTake.byteLength, at + 1024)))
+    const boundAnswer = await boundStream.finish(capture.CAPTURE_BOUND_MS).catch((e: unknown) => e)
+    const boundSaid = boundAnswer instanceof Error ? boundAnswer.message : `${boundAnswer.text.split(/\s+/).length} words, the last ending at ${Math.round(Math.max(0, ...(boundAnswer.segments ?? []).map(segment => segment.endMs)) / 1000)} s`
+    check('a take stopped at the capture bound, a second of slack included, is never refused for its length and is transcribed through its last ten seconds', !(boundAnswer instanceof Error) && boundAnswer.text.toLowerCase().includes('seven ships') && Math.max(0, ...(boundAnswer.segments ?? []).map(segment => segment.endMs)) >= capture.CAPTURE_BOUND_MS - 10_000, `openLocalStream (src/integrations/voice/transcribe.ts) and the stream of native/whisper must take ${capture.CAPTURE_BOUND_MS + 1_000} ms of audio and answer timed segments to its end; got: ${boundSaid}`)
+    console.log(`  · a ${Math.round(boundBytes / 32_000)} s take ⇒ ${boundSaid}`)
+
     process.env.MERCURY_VOICE_BACKEND = 'fixture'
     process.env.MERCURY_VOICE_FIXTURE_WAV = join(import.meta.dir, 'fixtures', 'on-device-take.wav')
     voiceSession.setVoiceInputEnabled(true)
