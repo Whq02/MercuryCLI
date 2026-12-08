@@ -164,5 +164,34 @@ await withServer('slow-diagnostics', {}, async door => {
   check('the server saw simultaneous but bounded pulls', peak > 1 && peak <= 8, `peak ${peak}`)
 })
 
+section('command-backed actions send edits through the same transaction as literal edits')
+process.env.MERCURY_LSP_SERVERS = JSON.stringify(fixtureServer('command', FAILING_SERVER, { FAILING_LSP_MODE: 'command-action' }, '.ts', 'typescript'))
+{
+  const door = await openToolDoor(project, 'LspCodeAction')
+  try {
+    const initial = readFileSync(lib, 'utf8')
+    const select = { filePath: lib, line: 1, character: 1, actionIndex: 0 }
+    const preview = await door.drive(select)
+    if (process.platform === 'win32' || (process.platform === 'linux' && /write confinement unavailable/.test(preview.text))) {
+      check('unavailable write confinement fails closed', preview.isError && /write confinement unavailable/.test(preview.text), preview.text)
+    } else {
+      check('preview captures the reverse request and writes nothing', typeof preview.data?.plan === 'string' && readFileSync(lib, 'utf8') === initial, preview.text)
+      const unread = await door.drive({ ...select, apply: true })
+      check('an unread command target is refused without a write', /read-before-edit/.test(unread.text) && readFileSync(lib, 'utf8') === initial, unread.text)
+      const stale = await door.drive({ ...select, apply: true, plan: 'lsp-stale' })
+      check('a stale command plan writes nothing', /no longer matches/.test(stale.text) && readFileSync(lib, 'utf8') === initial, stale.text)
+      for (const apply of [false, true]) {
+        const double = await door.drive({ ...select, actionIndex: 2, apply, plan: preview.data?.plan })
+        check(`two reverse edits are refused before either write, apply=${apply}`, /multiple workspace edits/.test(double.text) && readFileSync(lib, 'utf8') === initial, double.text)
+      }
+      const applied = await door.drive({ ...select, apply: true, plan: preview.data?.plan })
+      check('the previewed command edit applies through the transaction', applied.data?.applied === true && readFileSync(lib, 'utf8') === '// fixed\n' + initial, applied.text)
+      const none = await door.drive({ ...select, actionIndex: 1 })
+      check('command with no reverse request is reported honestly', /emitted no workspace edit/.test(none.text), none.text)
+    }
+    check('the server cannot write an unreviewed neighbouring file', !existsSync(path.join(project, 'unreviewed.txt')))
+  } finally { await door.close() }
+}
+
 cleanup(scratch)
 finish('prove-lsp-failure-words')

@@ -1,0 +1,52 @@
+import { withDeadline } from '../../platform/async/deadline.js'
+import { startReadOnly } from './readOnlyLspLaunch.js'
+import { createLSPClient, type LSPClient } from './LSPClient.js'
+import { buildInitializeParams, type LSPServerInstance } from './LSPServerInstance.js'
+import { MERCURY_PYRIGHT_SERVER_NAME, pyrightWorkspaceConfiguration } from './pyrightLane.js'
+import type { WorkspaceEditLike } from './workspaceEditApply.js'
+
+type EditReply = { applied: boolean; failureReason?: string }
+type Command = { command: string; arguments?: unknown[] }
+
+export async function withConfinedCodeAction<T>(server: LSPServerInstance, cwd: string, signal: AbortSignal | undefined, run: (connection: {
+  capabilities: LSPClient['capabilities']
+  request<R>(method: string, params: unknown): Promise<R>
+  notify(method: string, params: unknown): Promise<void>
+  capture(command: Command): Promise<WorkspaceEditLike>
+}) => Promise<T>): Promise<T> {
+  const client = createLSPClient(`${server.name}:code-action`)
+  const root = server.config.workspaceFolder ?? cwd
+  const reason = 'Captured for transactional preview'
+  let capture: { count: number; edit?: WorkspaceEditLike } | undefined
+  client.onRequest<{ edit: WorkspaceEditLike }, EditReply>('workspace/applyEdit', params => {
+    if (!capture) return { applied: false, failureReason: 'No selected command is awaiting an edit' }
+    if (++capture.count === 1) capture.edit = params?.edit
+    return { applied: false, failureReason: reason }
+  })
+  client.onRequest<{ items: Array<{ section?: string }> }, unknown[]>('workspace/configuration', ({ items }) => items.map(item => server.name === MERCURY_PYRIGHT_SERVER_NAME ? pyrightWorkspaceConfiguration(item.section) : null))
+  const within = <R>(work: Promise<R>, method: string, ms: number) => withDeadline(work, ms, () => { throw new Error(`confined ${method} timed out after ${ms} ms`) }, { signal })
+  const request = <R>(method: string, params: unknown) => within(client.sendRequest<R>(method, params), method, server.config.requestTimeout ?? 30_000)
+  try {
+    signal?.throwIfAborted()
+    await startReadOnly(client, server, root)
+    const initialization = buildInitializeParams(root, server.config.initializationOptions)
+    initialization.capabilities.workspace = { ...initialization.capabilities.workspace, applyEdit: true }
+    await within(client.initialize(initialization), 'server initialization', server.config.startupTimeout ?? 10_000)
+    return await run({ capabilities: client.capabilities, request, notify: client.sendNotification.bind(client), capture: async command => {
+      if (!client.capabilities?.executeCommandProvider?.commands.includes(command.command)) throw new Error(`the confined server does not advertise command ${command.command}`)
+      const held: NonNullable<typeof capture> = { count: 0 }
+      capture = held
+      try {
+        await request('workspace/executeCommand', command)
+      } catch (error) {
+        if (!held.count || !(error instanceof Error && error.message.includes(reason))) throw error
+      } finally { capture = undefined }
+      if (held.count > 1) throw new Error(`command ${command.command} emitted multiple workspace edits; nothing was written`)
+      if (!held.edit) throw new Error(`command ${command.command} emitted no workspace edit`)
+      return held.edit
+    } })
+  } finally {
+    capture = undefined
+    await client.stop({ gracefulTimeoutMs: server.config.shutdownTimeout })
+  }
+}

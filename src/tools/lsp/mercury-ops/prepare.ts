@@ -4,7 +4,7 @@ import { normalizeWorkspaceEdit, type NormalizedFileEdits, type WorkspaceEditLik
 import type { OpEnv } from './types.js'
 import { PREPARE_ROUNDS, displayPathFor, uriToFilePath, foldFilesByPath, syncFileFromDisk } from './shared.js'
 
-type PreparedApply =
+export type PreparedApply =
   | {
       ok: true
       files: NormalizedFileEdits[]
@@ -14,14 +14,14 @@ type PreparedApply =
 
 export async function prepareApply(
   env: OpEnv,
-  requestEdit: () => Promise<WorkspaceEditLike | null | undefined>,
-  options: { allowCreate?: boolean } = {},
+  requestEdit: (snapshots: ReadonlyMap<string, string>) => Promise<WorkspaceEditLike | null | undefined>,
+  options: { allowCreate?: boolean; synced?: [string, string] } = {},
 ): Promise<PreparedApply> {
-  const snapshots = new Map<string, string>()
+  const snapshots = new Map<string, string>(options.synced ? [options.synced] : [])
   for (let round = 0; round < PREPARE_ROUNDS; round++) {
     let edit: WorkspaceEditLike | null | undefined
     try {
-      edit = await requestEdit()
+      edit = await requestEdit(snapshots)
     } catch (error) {
       return { ok: false, reason: error instanceof Error ? error.message : String(error) }
     }

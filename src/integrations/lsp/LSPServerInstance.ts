@@ -87,7 +87,7 @@ function projectState(name: string, state: LspServerState, error?: Error): void 
 }
 
 
-function buildInitializeParams(workspaceFolder: string, initializationOptions: unknown): InitializeParams {
+export function buildInitializeParams(workspaceFolder: string, initializationOptions: unknown): InitializeParams {
   const rootUri = pathToFileURL(workspaceFolder).href
   const bridge = mercuryLspEnabled()
   return {

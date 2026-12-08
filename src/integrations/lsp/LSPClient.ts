@@ -1,6 +1,6 @@
-import { type ChildProcess, type ChildProcessWithoutNullStreams, spawn } from 'node:child_process'
+import { type ChildProcess, spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
-import type { Writable } from 'node:stream'
+import type { Readable, Writable } from 'node:stream'
 
 import { type CancellationToken, type GenericNotificationHandler, type GenericRequestHandler, type Message, type MessageWriter } from 'vscode-jsonrpc'
 import {
@@ -32,7 +32,7 @@ export type LSPClient = {
   readonly capabilities: ServerCapabilities | undefined
   readonly isInitialized: boolean
   readonly pid: number | undefined
-  start(command: string, args: string[], options?: { env?: NodeJS.ProcessEnv; cwd?: string }): Promise<void>
+  start(command: string, args: string[], options?: { env?: NodeJS.ProcessEnv; cwd?: string; sandboxFds?: number[] }): Promise<void>
   initialize(params: InitializeParams): Promise<InitializeResult>
   sendRequest<T = unknown>(method: string, params: unknown, token?: CancellationToken): Promise<T>
   sendNotification(method: string, params: unknown): Promise<void>
@@ -60,8 +60,8 @@ export function createLspMessageWriter(output: Writable): MessageWriter {
   return writer
 }
 
-function tailStderr(proc: ChildProcessWithoutNullStreams, serverName: string, stderrTail: string[]): void {
-  const lines = createInterface({ input: proc.stderr })
+function tailStderr(stderr: Readable, serverName: string, stderrTail: string[]): void {
+  const lines = createInterface({ input: stderr })
   lines.on('line', line => {
     const trimmed = line.trim()
     if (trimmed !== '') {
@@ -127,7 +127,7 @@ async function startClient(
   state: LspClientState,
   command: string,
   args: string[],
-  options?: { env?: NodeJS.ProcessEnv; cwd?: string },
+  options?: { env?: NodeJS.ProcessEnv; cwd?: string; sandboxFds?: number[] },
 ): Promise<void> {
   const { serverName } = state
   state.startFailed = false
@@ -141,7 +141,7 @@ async function startClient(
 
   try {
     const proc = spawn(command, args, {
-      stdio: ['pipe', 'pipe', 'pipe'],
+      stdio: ['pipe', 'pipe', 'pipe', ...(options?.sandboxFds ?? [])],
       env: options?.env,
       cwd: options?.cwd,
       windowsHide: true,
@@ -149,7 +149,7 @@ async function startClient(
     })
     state.childProcess = proc
 
-    if (!proc.stdin || !proc.stdout) {
+    if (!proc.stdin || !proc.stdout || !proc.stderr) {
       throw new Error(`LSP server ${serverName}: stdio streams are not available`)
     }
 
@@ -166,7 +166,7 @@ async function startClient(
       proc.once('error', handleError)
     })
 
-    tailStderr(proc, serverName, state.stderrTail)
+    tailStderr(proc.stderr, serverName, state.stderrTail)
 
     state.onChildError = (error: Error): void => {
       if (state.childProcess !== proc || state.isStopping) return
