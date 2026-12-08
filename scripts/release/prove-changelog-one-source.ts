@@ -95,6 +95,7 @@ try {
   writeFileSync(join(fixture, 'src', 'boot', 'main', 'sessionDoors.ts'), '')
   writeFileSync(join(fixture, 'src', 'boot', 'main', 'subcommands.ts'), '')
   writeFileSync(join(fixture, 'src', 'boot', 'entrypoints', 'cli.tsx'), "if (args[0] === 'health') {}\n")
+  writeFileSync(join(fixture, 'src', 'boot', 'entrypoints', 'dispatch.ts'), '')
   mkdirSync(join(fixture, 'src', 'commands', 'update-notes'), { recursive: true })
   writeFileSync(join(fixture, 'src', 'commands', 'update-notes', 'changelog.ts'), 'export const MERCURY_CHANGELOG = `## 9.9.8\n- Duplicate only\n`\n')
 
