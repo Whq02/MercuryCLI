@@ -56,7 +56,7 @@ const lock = JSON.parse(readFileSync(LOCK, 'utf8')) as {
 
 section('(2) fetch --check honesty (no network)')
 {
-  const bun = process.env.BUN ?? join(process.env.HOME ?? '', '.bun', 'bin', 'bun')
+  const bun = process.env.BUN ?? process.execPath
   const r = spawnSync(bun, ['run', join(ROOT, 'scripts', 'vendor', 'fetch-debugpy.ts'), '--check'], {
     encoding: 'utf8',
     timeout: 60_000,
@@ -142,7 +142,7 @@ section('(5) degraded-build seam (MERCURY_BUILD_NO_VENDOR_DEBUGPY=1, scratch out
 {
   const scratch = mkdtempSync(join(tmpdir(), 'debugpy-degraded-build-'))
   try {
-    const bun = process.env.BUN ?? join(process.env.HOME ?? '', '.bun', 'bin', 'bun')
+    const bun = process.env.BUN ?? process.execPath
     const r = spawnSync(bun, ['run', join(ROOT, 'build.ts')], {
       encoding: 'utf8',
       timeout: 300_000,

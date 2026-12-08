@@ -54,7 +54,7 @@ const lock = JSON.parse(readFileSync(LOCK, 'utf8')) as {
 
 section('(2) fetch --check honesty (no network)')
 {
-  const bun = process.env.BUN ?? join(process.env.HOME ?? '', '.bun', 'bin', 'bun')
+  const bun = process.env.BUN ?? process.execPath
   const r = spawnSync(bun, ['run', join(ROOT, 'scripts', 'vendor', 'fetch-js-debug.ts'), '--check'], {
     encoding: 'utf8',
     timeout: 120_000,
@@ -129,7 +129,7 @@ section('(5) degraded-build seam (MERCURY_BUILD_NO_VENDOR_JSDEBUG=1, scratch out
 {
   const scratch = mkdtempSync(join(tmpdir(), 'jsdebug-degraded-build-'))
   try {
-    const bun = process.env.BUN ?? join(process.env.HOME ?? '', '.bun', 'bin', 'bun')
+    const bun = process.env.BUN ?? process.execPath
     const r = spawnSync(bun, ['run', join(ROOT, 'build.ts')], {
       encoding: 'utf8',
       timeout: 300_000,
@@ -179,7 +179,7 @@ if (existsSync(join(EXTRACT, '.vendor-manifest.json'))) {
     }
     const poisoned = { ...(JSON.parse(original.toString('utf8')) as Record<string, unknown>), version: '0.0.0-poison' }
     writeFileSync(join(mirrorExtract, '.vendor-manifest.json'), JSON.stringify(poisoned, null, 2) + '\n')
-    const bun = process.env.BUN ?? join(process.env.HOME ?? '', '.bun', 'bin', 'bun')
+    const bun = process.env.BUN ?? process.execPath
     const r = spawnSync(bun, ['run', join(mirror, 'build.ts')], {
       encoding: 'utf8',
       timeout: 300_000,
@@ -200,7 +200,7 @@ if (existsSync(join(EXTRACT, '.vendor-manifest.json'))) {
   }
   check('the shared cache manifest was never written (bytes unchanged)', readFileSync(vmanPath).equals(original), 'build.ts or fetch-js-debug.ts wrote vendor/js-debug/extracted/.vendor-manifest.json during the poisoned build; they must never write the shared cache')
   const recheck = spawnSync(
-    process.env.BUN ?? join(process.env.HOME ?? '', '.bun', 'bin', 'bun'),
+    process.env.BUN ?? process.execPath,
     ['run', join(ROOT, 'scripts', 'vendor', 'fetch-js-debug.ts'), '--check'],
     { encoding: 'utf8', timeout: 120_000, env: { ...process.env } },
   )

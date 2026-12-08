@@ -7,7 +7,7 @@ import { resolveProofHome } from '../lib/proofHome.ts'
 import { vshotBudgetMs } from '../lib/captureDriver.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
-const BUN = process.env.BUN || join(process.env.HOME!, '.bun', 'bin', 'bun')
+const BUN = process.env.BUN || process.execPath
 const CONFIG_HOME = resolveProofHome([process.cwd()])
 const VSHOT = fileURLToPath(new URL('./vshot.py', import.meta.url))
 const BIN = join(REPO, 'dist', 'mercury.mjs')

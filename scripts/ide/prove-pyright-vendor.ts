@@ -57,7 +57,7 @@ check('sha512 hex EQUALS the recorded npm integrity (base64)', Buffer.from(lock.
 
 section('(2) fetch --check honesty (no network)')
 {
-  const bun = process.env.BUN ?? join(process.env.HOME ?? '', '.bun', 'bin', 'bun')
+  const bun = process.env.BUN ?? process.execPath
   const r = spawnSync(bun, ['run', join(ROOT, 'scripts', 'vendor', 'fetch-pyright.ts'), '--check'], {
     encoding: 'utf8',
     timeout: 120_000,
@@ -117,7 +117,7 @@ section('(5) degraded-build seam (MERCURY_BUILD_NO_VENDOR_PYRIGHT=1, scratch out
 {
   const scratch = mkdtempSync(join(tmpdir(), 'pyright-degraded-build-'))
   try {
-    const bun = process.env.BUN ?? join(process.env.HOME ?? '', '.bun', 'bin', 'bun')
+    const bun = process.env.BUN ?? process.execPath
     const r = spawnSync(bun, ['run', join(ROOT, 'build.ts')], {
       encoding: 'utf8',
       timeout: 300_000,

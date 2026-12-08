@@ -7,7 +7,7 @@ import { vshotBudgetMs } from '../lib/captureDriver.ts'
 const ROOT = resolve(import.meta.dir, '..', '..')
 const DIST = join(ROOT, 'dist', 'mercury.mjs')
 const VSHOT = join(ROOT, 'scripts', 'ui', 'vshot.py')
-const BUN = process.env.BUN ?? join(process.env.HOME ?? '', '.bun', 'bin', 'bun')
+const BUN = process.env.BUN ?? process.execPath
 
 let failures = 0
 function check(name: string, ok: boolean, detail?: string): void {
