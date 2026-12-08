@@ -816,23 +816,28 @@ async function runGrepCall(
   const emptyNative: { answer: RipgrepAnswer; engine?: string } = {
     answer: { lines: [], complete: true },
   }
-  const native = directDocument
-    ? emptyNative
-    : await answerWithPcre2Fallback(input.pattern, nativeArgs, searchRoot, signal)
-  let engine = native.engine
-  const docs = await searchDocuments({
-    root: searchRoot,
-    args,
-    pattern: searchPattern,
-    mode,
-    permission,
-    signal,
-    search: async (docArgs, docPath) => {
-      const result = await answerWithPcre2Fallback(input.pattern, docArgs, docPath, signal)
-      if (engine === undefined && result.engine !== undefined) engine = result.engine
-      return result
-    },
-  })
+  let documentEngine: string | undefined
+  const [nativeRun, docsRun] = await Promise.allSettled([
+    directDocument ? emptyNative : answerWithPcre2Fallback(input.pattern, nativeArgs, searchRoot, signal),
+    searchDocuments({
+      root: searchRoot,
+      args,
+      pattern: searchPattern,
+      mode,
+      permission,
+      signal,
+      search: async (docArgs, docPath) => {
+        const result = await answerWithPcre2Fallback(input.pattern, docArgs, docPath, signal)
+        documentEngine ??= result.engine
+        return result
+      },
+    }),
+  ])
+  if (nativeRun.status === 'rejected') throw nativeRun.reason
+  if (docsRun.status === 'rejected') throw docsRun.reason
+  const native = nativeRun.value
+  const docs = docsRun.value
+  const engine = native.engine ?? documentEngine
   const incomplete = native.answer.complete ? undefined : (native.answer.reason ?? 'the search did not finish')
   const combined = [...native.answer.lines, ...docs.lines]
   const denied = readDenialFilter(permission, searchRoot)

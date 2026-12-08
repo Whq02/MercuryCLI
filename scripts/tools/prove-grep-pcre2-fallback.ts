@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url'
 let failures = 0
 const pcreFailureHint = 'Change the PCRE2 fallback in src/tools/grep/GrepTool.ts (pcreOnlyConstruct and the retry) or ripGrepAnswer and isRipgrepUsageDiagnostic in src/platform/shell/ripgrep.ts until this check holds'
 const discoveryFailureHint = 'Change searchDocuments in src/tools/grep/documentSearch.ts so it walks for documents only when the type, the globs or the one file can reach one'
+const besideFailureHint = 'Change runGrepCall in src/tools/grep/GrepTool.ts so the native search and searchDocuments start together instead of one after the other'
 const check = (label: string, cond: boolean, detail = '', hint = pcreFailureHint): void => {
   console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${!cond ? ' — ' + hint + (detail ? '. ' + detail : '') : ''}`)
   if (!cond) failures++
@@ -118,6 +119,11 @@ if (ROAD !== 'engine') {
     reset()
     const single = await search(fixture, { pattern: 'system', path: join(fixture, 'a.txt') })
     check('...nor does a search of one file that is not a document', single.error === null && single.data.numFiles === 1 && discoveries().length === 0, single.error ?? j(discoveries()), discoveryFailureHint)
+    reset()
+    writeFileSync(`${log}.hold`, '')
+    const beside = await search(fixture, { pattern: 'system' })
+    rmSync(`${log}.hold`)
+    check('the native search runs beside the document walk: the held native rg saw the rg --files walk begin', beside.error === null && beside.data.numFiles === 1 && existsSync(`${log}.beside`), beside.error ?? readFileSync(log, 'utf8'), besideFailureHint)
   } else {
     check("without PCRE2 the lookaround refusal is one line: rg's parse error beside the \\b rewrite", oneLine(lookaround.error) && /regex parse error/.test(lookaround.error ?? '') && (lookaround.error ?? '').includes('\\bsystem\\b'), lookaround.error ?? 'answered')
     check("...carrying rg's reason line (error: look-around ... is not supported)", (lookaround.error ?? '').includes('error: look-around'), lookaround.error ?? 'answered')
@@ -264,6 +270,16 @@ try {
         '      exit 2',
         '    fi',
         '  done',
+        'fi',
+        'if [ -f "$GREP_SHIM_LOG.hold" ]; then',
+        '  case "$line" in',
+        '    *--files*|*--version*) ;;',
+        '    *)',
+        '      i=0',
+        '      while [ "$i" -lt 100 ] && ! grep -q -e --files "$GREP_SHIM_LOG"; do sleep 0.1; i=$((i + 1)); done',
+        '      if grep -q -e --files "$GREP_SHIM_LOG"; then : > "$GREP_SHIM_LOG.beside"; fi',
+        '      ;;',
+        '  esac',
         'fi',
         'exec "$GREP_SHIM_REAL_RG" "$@"',
         '',
