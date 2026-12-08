@@ -79,6 +79,8 @@ try {
   assert.deepEqual([settled.message.usage.input_tokens, settled.message.usage.cache_read_input_tokens, settled.message.usage.cache_creation_input_tokens, settled.message.usage.output_tokens], [76, 1024, 100, 42])
   assert.deepEqual(decodeOpenaiTurnRecord(JSON.parse(JSON.stringify(settled.apexProviderTurn)))?.items, [reasoning, call])
   const result = createUserMessage({ content: [{ type: 'tool_result', tool_use_id: call.call_id, content: 'fixture' }] })
+  const { setCwdState } = await import('../../src/boot/process-state/processState.js')
+  setCwdState(home)
   const second = await turn([firstUser, ...first, result])
   assert.equal(second.at(-1)!.message.stop_reason, 'end_turn')
   assert.deepEqual(captures[1]!.input.slice(1), [reasoning, call, { type: 'function_call_output', call_id: call.call_id, output: 'fixture' }])

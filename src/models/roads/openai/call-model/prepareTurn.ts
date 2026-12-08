@@ -1,6 +1,6 @@
 import { processOwnerForLane } from '../../../../engine/run-owner/resolveOwner.js'
 import { createHash } from 'node:crypto'
-import { getCwd } from '../../../../platform/files/cwd.js'
+import { getStartingCwd } from '../../../../platform/files/cwd.js'
 import { mintCacheDomainKey } from '../../../../platform/cache-clock/cacheDomain.js'
 import type { Tools } from '../../../../tools/kit/tool.js'
 import type {
@@ -189,7 +189,7 @@ export function openOpenaiTurn(opening: TurnOpening, prepared: PreparedOpenaiTur
   const promptCacheKey = mintCacheDomainKey({
     providerScope: `openai:${auth.account.kind}`,
     servedModel: modelId,
-    projectPath: getCwd(),
+    projectPath: getStartingCwd(),
     behaviorContractDigest: stableBehaviourDigest(contract),
     toolSchemaDigest: createHash('sha256').update(JSON.stringify(apiTools)).digest('hex').slice(0, 16),
     ...(options.agentId ? { profileId: `agent:${options.agentId}` } : {}),
