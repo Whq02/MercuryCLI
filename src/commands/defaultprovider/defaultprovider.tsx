@@ -12,6 +12,7 @@ import {
   knownDefaultProviderFamilies,
   switchDefaultProvider,
 } from '../../models/facts/defaultProviderRung.js'
+import { familyOfWord } from '../../models/facts/familyWords.js'
 import {
   computedDefault,
   describeComputedDefault,
@@ -24,78 +25,10 @@ import type {
 
 
 export function parseDefaultProviderWord(token: string | undefined): string | undefined {
-  switch ((token ?? '').toLowerCase()) {
-    case 'anthropic':
-    case 'claude':
-    case 'claudeai':
-      return 'anthropic'
-    case 'openai':
-    case 'chatgpt':
-    case 'gpt':
-      return 'openai'
-    case 'openrouter':
-      return 'openrouter'
-    case 'gemini':
-    case 'google':
-      return 'gemini'
-    case 'huggingface':
-    case 'hf':
-      return 'huggingface'
-    case 'moonshot':
-    case 'kimi':
-      return 'moonshot'
-    case 'zai':
-    case 'z.ai':
-    case 'glm':
-      return 'zai'
-    case 'deepseek':
-      return 'deepseek'
-    case 'xai':
-    case 'x.ai':
-    case 'grok':
-      return 'xai'
-    case 'meta':
-    case 'muse':
-      return 'meta'
-    case 'mistral':
-      return 'mistral'
-    case 'nous':
-    case 'nous-portal':
-      return 'nous'
-    case 'zen':
-    case 'opencode':
-      return 'zen'
-    case 'minimax':
-      return 'minimax'
-    case 'together':
-      return 'together'
-    case 'cohere':
-      return 'cohere'
-    case 'groq':
-      return 'groq'
-    case 'melious':
-      return 'melious'
-    case 'orcarouter':
-      return 'orcarouter'
-    case 'cerebras':
-      return 'cerebras'
-    case 'fireworks':
-      return 'fireworks'
-    case 'qwen':
-      return 'qwen'
-    case 'devin':
-      return 'devin'
-    case 'bedrock':
-      return 'bedrock'
-    case 'local':
-      return 'local'
-    case 'compat':
-    case 'openai-compat':
-    case 'custom':
-      return 'openai-compat'
-    default:
-      return undefined
-  }
+  const word = (token ?? '').toLowerCase()
+  if (word === 'local') return 'local'
+  if (word === 'compat' || word === 'openai-compat' || word === 'custom') return 'openai-compat'
+  return familyOfWord(word)
 }
 
 export function defaultProviderRowWords(id: string, presence: ProviderFamilyPresence | undefined): string {
