@@ -19,6 +19,20 @@ fn main() {
         println!("{}", std::env::var("STUB_NODE_VERSION").unwrap());
         return;
     }
+    #[cfg(windows)]
+    if let Some(file) = std::env::var_os("STUB_CONSOLE_STATE") {
+        use std::io::IsTerminal;
+        if std::path::Path::new(&args[0]).ends_with("mercury.mjs") {
+            let delegated = std::env::var("MERCURY_SPLASH_DELEGATED").unwrap_or_default();
+            let report = format!("tty={}\ndelegated={delegated}\nlaunch_id={}\nhandoff={}\nalt={}\n",
+                io::stdin().is_terminal() && io::stdout().is_terminal(),
+                std::env::var_os("MERCURY_LAUNCH_ID").is_some(),
+                std::env::var_os("MERCURY_SPLASH_HANDOFF").is_some(),
+                std::env::var_os("MERCURY_ALT_HELD").is_some());
+            std::fs::write(file, report).unwrap();
+        }
+        return;
+    }
     assert_eq!(std::path::Path::new(&args[0]).file_name().unwrap(), "mercury.mjs");
     for arg in &args[1..] {
         println!("arg={}", arg.as_bytes().iter().map(|b| format!("{b:02x}")).collect::<String>());
