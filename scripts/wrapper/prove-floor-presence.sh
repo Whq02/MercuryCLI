@@ -3,6 +3,7 @@ set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$here/../.."
 dist="$root/dist/mercury.mjs"
+cli=("$dist" "$root"/dist/chunk-*.mjs)
 fail=0
 
 if [ ! -f "$dist" ]; then
@@ -11,7 +12,7 @@ if [ ! -f "$dist" ]; then
 fi
 
 eq() {
-  local n; n=$(grep -c -- "$2" "$dist" 2>/dev/null || true)
+  local n; n=$(grep -ch -- "$2" "${cli[@]}" 2>/dev/null | awk '{ s += $1 } END { print s + 0 }')
   if [ "$n" = "$3" ]; then echo "  ✓ dist x$3: $1"; else echo "  ✗ dist x$n (want $3): $1"; fail=1; fi
 }
 

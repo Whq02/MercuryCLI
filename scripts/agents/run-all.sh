@@ -11,6 +11,7 @@ cd "$(dirname "$0")/../.." || exit 1
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$here/../.."
 dist="$root/dist/mercury.mjs"
+cli=("$dist" "$root"/dist/chunk-*.mjs)
 bun="${BUN:-$HOME/.bun/bin/bun}"
 fail=0
 
@@ -19,9 +20,9 @@ echo "# Built-in roster: mercury-crew + mercury-scout; NEVER-Haiku"
 echo "############################################################"
 
 if [ -f "$dist" ]; then
-  n=$(grep -cF "Mercury's crew agent, the default for delegated work" "$dist" 2>/dev/null || true)
+  n=$(grep -chF "Mercury's crew agent, the default for delegated work" "${cli[@]}" 2>/dev/null | awk '{ s += $1 } END { print s + 0 }')
   if [ "$n" -ge 1 ]; then echo "  ✓ mercury-crew ships naming Mercury (dist x$n)"; else echo "  ✗ mercury-crew's cue missing from dist"; fail=1; fi
-  n=$(grep -cF "You are Mercury's repository scout" "$dist" 2>/dev/null || true)
+  n=$(grep -chF "You are Mercury's repository scout" "${cli[@]}" 2>/dev/null | awk '{ s += $1 } END { print s + 0 }')
   if [ "$n" -ge 1 ]; then echo "  ✓ mercury-scout ships naming Mercury (dist x$n)"; else echo "  ✗ mercury-scout's self-label missing from dist"; fail=1; fi
 else
   echo "  ✗ dist not built — run: bun run build.ts"; fail=1
@@ -44,8 +45,8 @@ esac
 verify_str="Use memory, documentation and crewmate reports as context. Verify their material claims when accuracy or currency matters."
 trust_str="The agent's outputs should generally be trusted"
 if [ -f "$dist" ]; then
-  if grep -qF "$verify_str" "$dist"; then echo "  ✓ verify-line ships (dist)"; else echo "  ✗ verify-line absent from dist"; fail=1; fi
-  if ! grep -qF "$trust_str" "$dist"; then echo "  ✓ no blanket-trust sentence in dist"; else echo "  ✗ a blanket-trust sentence ships in dist"; fail=1; fi
+  if grep -qF "$verify_str" "${cli[@]}"; then echo "  ✓ verify-line ships (dist)"; else echo "  ✗ verify-line absent from dist"; fail=1; fi
+  if ! grep -qF "$trust_str" "${cli[@]}"; then echo "  ✓ no blanket-trust sentence in dist"; else echo "  ✗ a blanket-trust sentence ships in dist"; fail=1; fi
 else
   echo "  ✗ dist not built — run: bun run build.ts"; fail=1
 fi

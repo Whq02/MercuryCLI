@@ -9,6 +9,7 @@ cd "$(dirname "$0")/../.." || exit 1
 here="scripts/subagent-doctrine"
 root="$(pwd)"
 dist="$root/dist/mercury.mjs"
+cli=("$dist" "$root"/dist/chunk-*.mjs)
 fail=0
 echo "############################################################"
 echo "# Subagent/agent doctrine — proof harness"
@@ -22,7 +23,7 @@ if [ ! -f "$dist" ]; then
   echo "  [WARN] $dist not built — run 'bun run build.ts' first; skipping dist-greps"
 else
   grep_ship() {
-    local n; n=$(grep -Fc -- "$2" "$dist" 2>/dev/null || true)
+    local n; n=$(grep -Fch -- "$2" "${cli[@]}" 2>/dev/null | awk '{ s += $1 } END { print s + 0 }')
     if [ "${n:-0}" -ge 1 ]; then echo "  [PASS] $1 (x$n)"; else echo "  [FAIL] $1 — not found in dist"; fail=1; fi
   }
   grep_ship "NORMAL subagent doctrine ships"            "one of Mercury's agents, "
