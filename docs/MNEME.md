@@ -257,7 +257,7 @@ sources (`Four of your seven sentences are already on record (rule 12, fact 19
 and the previous note).`) and asks once more for only what is new; the second
 answer is stored as written.
 
-Beside the facts, Mercury keeps a journal: the model's own account of each
+Beside the facts, Mercury can keep a journal: the model's own account of each
 session, in the first person (what happened, what you wanted, what it
 noticed about how you like to work, what it got wrong). The model writes the
 entry with the **Journal** tool, in plain words and kept short; a fault is
@@ -272,9 +272,10 @@ The journal lives in the Mercury config home beside the project's memory (see
 [On disk](#on-disk)), never under the project tree, and Mercury never pushes,
 syncs or shares it. Read it in `/memory`: the overview row counts the entries
 and dates the newest, `↵` lists them newest first, and `↵` on one opens it
-whole. `memory.journal` turns the writing off (the tool leaves the roster and
-nothing is written). `memory.journalOnEntryPage`, off by default, hands the last
-entry to the model at the start of the next session on its entry page (`#
+whole. `memory.journal: true` turns the writing on; it is off by default, and
+while it is off the tool is not offered and nothing is written.
+`memory.journalOnEntryPage`, off by default, hands the last entry to the model
+at the start of the next session on its entry page (`#
 Lineage`), where the session's model provider receives it as part of the prompt
 ("never uploaded" means Mercury itself never pushes, syncs or shares the
 journal file).
