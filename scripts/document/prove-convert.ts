@@ -2,7 +2,7 @@ import { proofHome } from '../lib/hermetic.ts'
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { unzipSync, strFromU8 } from 'fflate'
+import { unzipSync, strFromU8, zipSync, strToU8 } from 'fflate'
 import { PDFDocument } from 'pdf-lib'
 import mammoth from 'mammoth'
 import ExcelJS from 'exceljs'
@@ -11,7 +11,7 @@ import ExcelJS from 'exceljs'
 const { createDocument } = await import('../../src/tools/document/create.ts')
 const { convertDocument, handlePdf, selectedPages, htmlMarkdown } = await import('../../src/tools/document/convert.ts')
 const { parsePdfText } = await import('../../src/tools/document/pdfAdapter.ts')
-const { safeForOffice, parseXml } = await import('../../src/tools/document/archive.ts')
+const { openDocumentArchive } = await import('../../src/tools/document/archive.ts')
 const { whichSync } = await import('../../src/platform/processes/which.ts')
 const io = { read: async (path: string) => readFileSync(path), signal: new AbortController().signal }
 const save = (product: Awaited<ReturnType<typeof createDocument>>): void => { for (const file of product.files) writeFileSync(file.path, file.bytes) }
@@ -61,8 +61,9 @@ try {
   assert.match(strFromU8(zip['word/footnotes.xml']!), /Appendix source/)
   assert.match(strFromU8(zip['docProps/core.xml']!), /Appendix report/)
   assert.equal(strFromU8(zip['word/styles.xml']!), strFromU8(unzipSync(readFileSync(join(proofHome, 'source.docx')))['word/styles.xml']!))
-  assert.ok(safeForOffice(readFileSync(join(proofHome, 'source.docx'))), 'src/tools/document/archive.ts safeForOffice rejected freshly generated source.docx')
-  assert.throws(() => parseXml('<!DOCTYPE r [<!ENTITY x SYSTEM "file:///secret">]><r>&x;</r>'), /document type/)
+  assert.ok((await openDocumentArchive(readFileSync(join(proofHome, 'source.docx')))).safeForOffice(), 'src/tools/document/archive.ts safeForOffice rejected freshly generated source.docx')
+  const hostile = await openDocumentArchive(zipSync({ 'bad.xml': strToU8('<!DOCTYPE r [<!ENTITY x SYSTEM "file:///secret">]><r>&x;</r>') }))
+  assert.throws(() => hostile.xmlPart('bad.xml'), /document type/)
   for (const converter of ['soffice', 'pandoc']) {
     if (!whichSync(converter)) { console.log(`SKIP live ${converter}: not on PATH`); continue }
     const to = converter === 'soffice' ? 'pdf' : 'html'

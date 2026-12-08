@@ -1,7 +1,7 @@
 import { extname } from 'node:path'
 import { createWorkbook } from './workbook.js'
 import { digest, documentPath } from './files.js'
-import { documentArchive, xmlPart, elements, WORD_NS, DRAW_NS, SLIDE_NS, presentationSlides } from './archive.js'
+import { openDocumentArchive, elements, WORD_NS, DRAW_NS, SLIDE_NS } from './archive.js'
 import { markdownBlocks, parseCsv, plainInline } from './content.js'
 import { htmlMarkdown } from './convert.js'
 import { parsePdfText, pdfTextRoad } from './pdfAdapter.js'
@@ -10,9 +10,9 @@ import type { DocumentIO } from './DocumentTool.js'
 import type { Block, DocumentInput, DocumentProduct } from './schema.js'
 
 const words = (text: string): number => [...new Intl.Segmenter('en', { granularity: 'word' }).segment(text)].filter(s => s.isWordLike).length
-const metadataOf = (entries: Record<string, Uint8Array>): Record<string, string> => {
-  if (!entries['docProps/core.xml']) return {}
-  const core = xmlPart(entries, 'docProps/core.xml')
+const metadataOf = (archive: Awaited<ReturnType<typeof openDocumentArchive>>): Record<string, string> => {
+  if (!archive.entries['docProps/core.xml']) return {}
+  const core = archive.xmlPart('docProps/core.xml')
   return Object.fromEntries(Array.from(core.documentElement.childNodes).filter(node => node.nodeType === 1).map(node => [(node as Element).localName, node.textContent ?? '']))
 }
 function blockMap(blocks: Block[]) {
@@ -35,9 +35,10 @@ export async function inspectDocument(input: DocumentInput, io: DocumentIO): Pro
     structure = { pages: pdf.pageCount, pageMap: pdf.pages.map(page => ({ page: page.pageNumber, hasTextLayer: page.hasTextLayer, hasImages: page.hasImages, wordCount: page.hasTextLayer && !page.text.trim() ? null : words(page.text) })), wordCount: pdf.pages.some(p => p.hasTextLayer && !p.text.trim()) ? null : words(pdf.pages.map(p => p.text).join('\n')), ...(await pdfStructure(bytes)), tables: null, metadata: pdf.metadata }
     road = pdfTextRoad
   } else if (format === 'docx') {
-    const entries = documentArchive(bytes), doc = xmlPart(entries, 'word/document.xml')
+    const archive = await openDocumentArchive(bytes)
+    const doc = archive.xmlPart('word/document.xml')
     const paragraphs = elements(doc, WORD_NS, 'p')
-    const styles = entries['word/styles.xml'] ? xmlPart(entries, 'word/styles.xml') : null
+    const styles = archive.entries['word/styles.xml'] ? archive.xmlPart('word/styles.xml') : null
     const styleLevels = new Map<string, number>()
     if (styles) for (const style of elements(styles, WORD_NS, 'style')) {
       const level = elements(style, WORD_NS, 'outlineLvl')[0]?.getAttributeNS(WORD_NS, 'val')
@@ -56,17 +57,17 @@ export async function inspectDocument(input: DocumentInput, io: DocumentIO): Pro
       tables: elements(doc, WORD_NS, 'tbl').map(table => { const rows = elements(table, WORD_NS, 'tr'); return { rows: rows.length, columns: Math.max(0, ...rows.map(r => elements(r, WORD_NS, 'tc').length)) } }),
       images: elements(doc, DRAW_NS, 'blip').length,
       wordCount: words(paragraphs.map(p => elements(p, WORD_NS, 't').map(t => t.textContent ?? '').join('')).join('\n')),
-      metadata: metadataOf(entries),
+      metadata: metadataOf(archive),
       pagination: 'DOCX page count depends on layout; explicit page breaks are counted separately',
     }
   } else if (format === 'pptx') {
-    const entries = documentArchive(bytes)
-    const slides = presentationSlides(entries)
+    const archive = await openDocumentArchive(bytes)
+    const slides = archive.presentationSlides()
     const maps = slides.map((name, i) => {
-      const doc = xmlPart(entries, name)
+      const doc = archive.xmlPart(name)
       return { page: i + 1, title: elements(doc, SLIDE_NS, 'sp').filter(shape => elements(shape, SLIDE_NS, 'ph').some(ph => ['title', 'ctrTitle'].includes(ph.getAttribute('type') ?? ''))).flatMap(shape => elements(shape, DRAW_NS, 't').map(t => t.textContent ?? '')).join(' ') || null, tables: elements(doc, DRAW_NS, 'tbl').map(table => ({ rows: elements(table, DRAW_NS, 'tr').length, columns: elements(table, DRAW_NS, 'gridCol').length })), images: elements(doc, DRAW_NS, 'blip').length, wordCount: words(elements(doc, DRAW_NS, 'p').map(p => elements(p, DRAW_NS, 't').map(t => t.textContent ?? '').join('')).join('\n')) }
     })
-    structure = { pages: slides.length, outline: maps.filter(p => p.title !== null).map(p => ({ page: p.page, title: p.title })), tables: maps.flatMap(p => p.tables.map(t => ({ page: p.page, ...t }))), images: maps.reduce((n, p) => n + p.images, 0), wordCount: maps.reduce((n, p) => n + p.wordCount, 0), metadata: metadataOf(entries) }
+    structure = { pages: slides.length, outline: maps.filter(p => p.title !== null).map(p => ({ page: p.page, title: p.title })), tables: maps.flatMap(p => p.tables.map(t => ({ page: p.page, ...t }))), images: maps.reduce((n, p) => n + p.images, 0), wordCount: maps.reduce((n, p) => n + p.wordCount, 0), metadata: metadataOf(archive) }
   } else if (format === 'xlsx') {
     const book = await createWorkbook()
     await book.xlsx.load(bytes)

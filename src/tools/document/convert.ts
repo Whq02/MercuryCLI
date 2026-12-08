@@ -10,7 +10,7 @@ import { execFileNoThrowWithCwd } from '../../platform/processes/execFileNoThrow
 import { documentPath } from './files.js'
 import { contentBlocks, markdownBlocks, writeCsv } from './content.js'
 import { buildDocxBody, createDocument } from './create.js'
-import { documentArchive, elements, WORD_NS, DRAW_NS, xmlPart, setXmlPart, packDocument, safeForOffice, presentationSlides } from './archive.js'
+import { openDocumentArchive, elements, WORD_NS, DRAW_NS } from './archive.js'
 import { parsePdfText, pdfTextRoad } from './pdfAdapter.js'
 import type { Block, DocumentInput, DocumentProduct } from './schema.js'
 import type { DocumentIO } from './DocumentTool.js'
@@ -87,9 +87,9 @@ async function sourceBlocks(source: string, bytes: Buffer, io: DocumentIO): Prom
     return { road: pdfTextRoad, warnings: ['PDF page layout, fonts and images are not preserved in text conversion.'], blocks: document.pages.flatMap((p, i) => [...(i ? [{ kind: 'pageBreak' as const }] : []), { kind: 'paragraph' as const, text: p.text }]) }
   }
   if (ext === '.pptx') {
-    const entries = documentArchive(bytes)
-    const slideNames = presentationSlides(entries)
-    return { road: 'OOXML slide text', warnings: ['Slide text is reflowed; use LibreOffice to preserve slide layout'], blocks: slideNames.flatMap((name, i) => [...(i ? [{ kind: 'pageBreak' as const }] : []), ...elements(xmlPart(entries, name), DRAW_NS, 'p').map(p => ({ kind: 'paragraph' as const, text: elements(p, DRAW_NS, 't').map(t => t.textContent ?? '').join('') }))]) }
+    const archive = await openDocumentArchive(bytes)
+    const slideNames = archive.presentationSlides()
+    return { road: 'OOXML slide text', warnings: ['Slide text is reflowed; use LibreOffice to preserve slide layout'], blocks: slideNames.flatMap((name, i) => [...(i ? [{ kind: 'pageBreak' as const }] : []), ...elements(archive.xmlPart(name), DRAW_NS, 'p').map(p => ({ kind: 'paragraph' as const, text: elements(p, DRAW_NS, 't').map(t => t.textContent ?? '').join('') }))]) }
   }
   let markdown: string, road: string, warnings: string[] | undefined
   if (ext === '.docx') {
@@ -120,11 +120,12 @@ async function externalConvert(input: DocumentInput, bytes: Buffer, io: Document
     if (choice !== 'auto') throw new Error(`${choice} is unavailable for ${from} to ${to}`)
     return null
   }
-  if (!safeForOffice(bytes)) {
+  const archive = await openDocumentArchive(bytes)
+  if (!archive.safeForOffice()) {
     if (choice !== 'auto') throw new Error('External converters require documents without external relationships, embedded programs or linked fields')
     return null
   }
-  if (pandocRoute && to === 'md' && Object.keys(documentArchive(bytes)).some(name => name.startsWith('word/media/'))) return null
+  if (pandocRoute && to === 'md' && Object.keys(archive.entries).some(name => name.startsWith('word/media/'))) return null
   const scratch = getScratchpadDir()
   mkdirSync(scratch, { recursive: true })
   const dir = mkdtempSync(join(scratch, 'document-'))
@@ -141,7 +142,8 @@ async function externalConvert(input: DocumentInput, bytes: Buffer, io: Document
   } finally { rmSync(dir, { recursive: true, force: true }) }
 }
 async function appendDocx(input: DocumentInput, bytes: Buffer, io: DocumentIO): Promise<DocumentProduct> {
-  const entries = documentArchive(bytes), doc = xmlPart(entries, 'word/document.xml')
+  const archive = await openDocumentArchive(bytes)
+  const doc = archive.xmlPart('word/document.xml')
   const body = elements(doc, WORD_NS, 'body')[0]
   if (!body) throw new Error('DOCX has no document body')
   const key = `append_${randomUUID().replaceAll('-', '')}`
@@ -149,10 +151,10 @@ async function appendDocx(input: DocumentInput, bytes: Buffer, io: DocumentIO): 
   text.textContent = `{{${key}}}`; run.appendChild(text); paragraph.appendChild(run)
   const section = Array.from(body.childNodes).find(node => node.nodeType === 1 && (node as Element).localName === 'sectPr')
   body.insertBefore(paragraph, section ?? null)
-  setXmlPart(entries, 'word/document.xml', doc)
+  archive.setXmlPart('word/document.xml', doc)
   const { children, footnotes } = await buildDocxBody(contentBlocks(input), io)
   const { patchDocument, PatchType } = await import('docx')
-  const result = await patchDocument({ data: packDocument(entries), outputType: 'uint8array', patches: { [key]: { type: PatchType.DOCUMENT, children } }, footnotes, keepOriginalStyles: true, properties: { title: input.metadata?.title, creator: input.metadata?.author } })
+  const result = await patchDocument({ data: archive.pack(), outputType: 'uint8array', patches: { [key]: { type: PatchType.DOCUMENT, children } }, footnotes, keepOriginalStyles: true, properties: { title: input.metadata?.title, creator: input.metadata?.author } })
   return { road: 'docx append', files: [{ path: documentPath(input.output!), bytes: result }] }
 }
 export async function convertDocument(input: DocumentInput, io: DocumentIO): Promise<DocumentProduct> {
