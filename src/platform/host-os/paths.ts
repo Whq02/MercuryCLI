@@ -239,6 +239,10 @@ export function nativeCwdFromRecordedShell(
 const LOCAL_DEVICE_DRIVE = /^[\\/]{2}[?.][\\/]([A-Za-z]):(?:[\\/](.*))?$/
 const LOCAL_HOST_DRIVE = /^[\\/]{2}(?:localhost|127\.0\.0\.1|\[?::1\]?)[\\/]([A-Za-z])\$(?:[\\/](.*))?$/i
 
+export function deviceNameStem(name: string, platform: Platform = getPlatform()): string {
+  return platform === 'windows' ? (name.split('.')[0] ?? '').trimEnd() : name
+}
+
 export function normalizeLocalDevicePath(filePath: string, platform: Platform = getPlatform()): string {
   if (platform !== 'windows') return /^\/{2,}/.test(filePath) ? filePath.replace(/^\/+/, '/') : filePath
   const drive = LOCAL_DEVICE_DRIVE.exec(filePath) ?? LOCAL_HOST_DRIVE.exec(filePath)
