@@ -52,7 +52,7 @@ Hugging Face is not a target: it offers model endpoints, no shell. Mercury rents
 | Words | Do |
 |---|---|
 | `Cloud runners are off` or `no terminal here to ask at` | The setting above. Do not change it for the operator unasked. |
-| `Install git`, `setsid`, `timeout` or `nohup` `on the runner` | Install it there, or pick another machine. |
+| It asks for `git`, `setsid`, `timeout` or `nohup` on the runner | Install it there, or pick another machine. |
 | `refused the model relay’s socket forward` | Set `AllowStreamLocalForwarding yes` in that machine's sshd_config. |
 | `runs Mercury build … and this computer runs …` | Mercury here changed during the run. Start the runner again. |
 | `has made its … model calls` or `has spent $…` | The budget is used. Start again with a larger `--max-calls` or `--model-budget`. |

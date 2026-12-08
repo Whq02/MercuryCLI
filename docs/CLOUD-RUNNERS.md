@@ -10,7 +10,7 @@ key and no sign-in reaches the other machine. To serve a model from a GPU, see
 
 ```sh
 mercury cloud ci --target box:NAME --shards 4 -- bun test
-mercury cloud agent --target box:NAME --model-budget 5 -- "Fix the failing test in src/parse and commit."
+mercury cloud agent --target box:NAME --model-budget 5 -- "Fix the failing test and commit."
 mercury cloud ls
 mercury cloud logs <runner> --from 0
 mercury cloud attach <runner>
@@ -141,7 +141,7 @@ session that started it, and nothing is posted there for it.
 | It says | What to do |
 |---|---|
 | `Cloud runners are off` | Set `cloudRunners.mode` to `ask` or `auto` in your user settings. |
-| `Install git`, `setsid`, `timeout` or `nohup` `on the runner` | Install it there, or pick another machine. |
+| It asks you to install `git`, `setsid`, `timeout` or `nohup` on the runner | Install it there, or pick another machine. |
 | `refused the model relay’s socket forward` | Set `AllowStreamLocalForwarding yes` in that machine's `sshd_config`. |
 | `runs Mercury build … and this computer runs …` | Mercury here changed during the run. Start the runner again. |
 | `has made its … model calls`, `has spent $…` | Start again with a larger `--max-calls` or `--model-budget`. |
