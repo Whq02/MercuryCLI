@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { closeWorkspace, workspaceFor } from '../../../../src/models/hosting/compute/workspace.js'
 import { buildImage, detectRuntime, launchCommand } from '../../../../src/models/hosting/compute/runtime.js'
 
 export function exerciseContainers(image: string): void {
@@ -27,6 +28,13 @@ export function exerciseContainers(image: string): void {
     else { assert.equal(cli.status, 0, cli.stderr); assert.equal(shell(detectRuntime(repo)), 'devcontainer'); assert.match(shell(launchCommand('devcontainer', id, 0, 2, tag, cmd)), /Linux:Linux/) }
     assert.equal(shell(detectRuntime(repo, image)), 'image')
     assert.match(shell(launchCommand('image', id, 1, 2, image, ['sh', '-ec', 'test -z "${CI_RECIPE-}"; grep -Fx installed "$XDG_CACHE_HOME/marker"'])), /installed/)
+    const work = workspaceFor(id), close = closeWorkspace(id)
+    mkdirSync(work, { mode: 0o700 })
+    try {
+      writeFileSync(join(work, 'docker'), '')
+      execFileSync('sh', ['-ec', `peer=$1; docker() { if [ "$1 $2" = 'image rm' ]; then sh -ec "$peer"; fi; command docker "$@"; }; eval "$peer"`, 'sh', close])
+      assert.equal(docker('image', 'ls', '-q', '--filter', 'label=mercury.runner=' + id), '')
+    } finally { rmSync(work, { recursive: true, force: true }) }
     console.log('Real Dockerfile build, explicit image override, preserved argv and cache across containers: PASS')
   } finally {
     try {

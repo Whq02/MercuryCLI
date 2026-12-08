@@ -3,6 +3,7 @@ import { realpathSync } from 'node:fs'
 import { shQuote as q } from '../boxExecution.js'
 import { hostRunner } from '../ssh.js'
 import { openRunnerLease, runnerSpec } from './lease.js'
+import { publishRunnerPid } from './workspace.js'
 import { runnerEventWriter } from './events.js'
 import { syncCommit } from './sync.js'
 import { detectRuntime, buildImage, launchCommand } from './runtime.js'
@@ -64,7 +65,7 @@ export async function runCloudCi(args: string[], io: CiIo): Promise<number> {
       const cachedir = spec.vendor === 'modal' && spec.cacheVolume ? q('/mercury-cache/' + key) : '"$HOME"/.cache/mercury-ci/' + key
       const launch = launchCommand(mode, lease.id, shard, shards, selected, command)
       const expires = Math.max(1, Math.ceil((Date.parse(lease.expiresAt) - Date.now()) / 1000))
-      const child = `echo $$ > ${q(lease.workdir + '/group-' + shard)}; exec timeout -k 2 ${expires} sh -ec ${q('unset MERCURY_RUNNER_ID; ' + launch)}`
+      const child = `${publishRunnerPid(lease.workdir, 'group-' + shard)}; exec timeout -k 2 ${expires} sh -ec ${q('unset MERCURY_RUNNER_ID; ' + launch)}`
       const script = `set -eu; umask 077; cp -a ${q(worktree)} ${q(dir)}; cd ${q(dir)}; cache=${cachedir}; home=${q(lease.workdir)}/home-${shard}; mkdir -p "$cache" "$home"; export cache home; export MERCURY_RUNNER_ID=${lease.id}; exec setsid --wait sh -ec ${q(child)}`
       event({ type: 'start', shard })
       const { code } = await execute('ssh', [...runnerSshArgs(lease.target), script], { signal: lease.signal, log: (stream, text) => { event({ type: 'log', shard, stream, text }) } })
