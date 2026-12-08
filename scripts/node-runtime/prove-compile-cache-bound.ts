@@ -10,6 +10,7 @@ import { COMPILE_CACHE_MAX_BYTES, COMPILE_CACHE_MAX_FILES, COMPILE_CACHE_PRUNE_I
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 assert.ok(process.env.MERCURY_CONFIG_DIR, 'the proof needs a scratch config home')
 const scratch = mkdtempSync(join(process.env.MERCURY_CONFIG_DIR, 'compile-bound-'))
+process.env.MERCURY_CONFIG_DIR = scratch
 const bucketName = 'v24.22.1-arm64-1234abcd-501'
 const makeHome = (name: string): string => { const home = join(scratch, name); mkdirSync(join(home, 'compile-cache'), { recursive: true }); return home }
 const bucketOf = (home: string, name = bucketName): string => { const path = join(home, 'compile-cache', name); mkdirSync(path, { recursive: true }); return path }
