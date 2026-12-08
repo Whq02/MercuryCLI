@@ -17,6 +17,7 @@ export type NonNullableUsage = {
   iterations: unknown[] | null
   speed: 'standard' | 'fast' | null
   output_tokens_details: { thinking_tokens: number } | null
+  context_input_tokens?: number
 }
 
 export const EMPTY_USAGE: Readonly<NonNullableUsage> = Object.freeze({

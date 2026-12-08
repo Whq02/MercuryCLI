@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Message } from '../../../engine/message-shapes/message.js'
+import { geminiInteractionsUsage } from './geminiInteractionsUsage.js'
 import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
 import { outageCauseOfFetchFailure } from '../../../engine/requests/reconnectLadder.js'
 import {
@@ -12,7 +13,7 @@ import {
   describeTransportFailure, mapCompatHttpFailure,
   type CompatCompletedToolCall, type CompatFault, type CompatStreamEvent, type CompatStreamOptions,
 } from '../openaicompat/compatChatClient.js'
-import { buildGeminiInteractionsRequest, nestGeminiResultMedia, type GeminiInteractionsRequest, type GeminiInteractionsRoad, type GeminiInteractionsStep, type GeminiInteractionsTurn } from './geminiInteractionsCodec.js'
+import { buildGeminiInteractionsRequest, geminiSentRoad, nestGeminiResultMedia, type GeminiInteractionsRequest, type GeminiInteractionsRoad, type GeminiInteractionsStep, type GeminiInteractionsTurn } from './geminiInteractionsCodec.js'
 import { classifyGeminiAiPlanRefusal, GEMINI_AI_PLAN_LIMITED_WAIT_MS, googleErrorBody, googleErrorStatus, type GeminiAiPlanRefusal } from './geminiAiPlanRefusals.js'
 import { maskGeminiSecrets } from './geminiAccounts.js'
 import { getUserAgent } from '../requestHeaders.js'
@@ -260,11 +261,7 @@ export async function* streamGeminiInteractions(options: GeminiInteractionsStrea
         const interaction = record(event.interaction)
         status = typeof interaction?.status === 'string' ? interaction.status : 'unknown'
         const usage = record(interaction?.usage)
-        if (usage) {
-          const count = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? value : 0)
-          const reasoning = count(usage.total_thought_tokens)
-          yield { type: 'usage', usage: { inputTokens: count(usage.total_input_tokens), outputTokens: count(usage.total_output_tokens) + reasoning, reasoningTokens: reasoning, cachedInputTokens: count(usage.total_cached_tokens) } }
-        }
+        if (usage) yield { type: 'usage', usage: geminiInteractionsUsage(usage, { steps, request: options.request, promptTokens: options.firstByte?.promptTokens }) }
         if (status === 'failed' || status === 'cancelled') {
           failed = true
           const errors: unknown[] = Array.isArray(interaction?.errors) ? interaction.errors : []
@@ -291,7 +288,7 @@ export async function* streamGeminiInteractions(options: GeminiInteractionsStrea
     }
     let request: GeminiInteractionsRequest
     try {
-      request = buildGeminiInteractionsRequest(options.request, options.messages, options.deferral?.form === 'gemini-native' ? { ...options.road, deferredNames: options.deferral.deferredNames } : options.road)
+      request = buildGeminiInteractionsRequest(options.request, options.messages, geminiSentRoad(options.road, options.deferral))
     } catch (error) {
       yield { type: 'stream-fault', fault: { kind: 'api-error', code: 'gemini-request-codec', message: safe(error instanceof Error ? error.message : String(error)), retryable: false } }
       return

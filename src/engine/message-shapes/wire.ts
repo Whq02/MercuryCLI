@@ -169,6 +169,7 @@ export type ApiUsage = {
   service_tier: 'standard' | 'priority' | 'batch' | null
   speed: 'standard' | 'fast' | null
   request_started_at_ms?: number
+  context_input_tokens?: number
 }
 
 type StopReason =

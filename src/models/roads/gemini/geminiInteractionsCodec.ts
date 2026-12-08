@@ -1,5 +1,6 @@
+import { geminiInteractionsReplayArguments } from './geminiImplicitCache.js'
 import type { Message } from '../../../engine/message-shapes/message.js'
-import type { CompatChatRequest, CompatMessage, CompatTool } from '../openaicompat/compatChatClient.js'
+import type { CompatChatRequest, CompatDeferralFacts, CompatMessage, CompatTool } from '../openaicompat/compatChatClient.js'
 import { codeAssistSchema, GEMINI_SCHEMA_GRAMMAR, GEMINI_SKIP_SIGNATURE_VALIDATION, geminiContentParts, toolResultMedia } from './geminiCodec.js'
 import { geminiAiPlanModel, GEMINI_AI_PLAN_OUTPUT_TOKENS } from './geminiAiPlanModels.js'
 import { geminiRequestPin } from '../../facts/pins/geminiPins.js'
@@ -41,6 +42,10 @@ export function geminiKeyRoad(model: string): GeminiInteractionsRoad | undefined
 
 export function geminiAiPlanRoad(model: string): GeminiInteractionsRoad {
   return { levels: geminiAiPlanModel(model)?.levels ?? [], outputCeiling: GEMINI_AI_PLAN_OUTPUT_TOKENS }
+}
+
+export function geminiSentRoad(road: GeminiInteractionsRoad, deferral: CompatDeferralFacts | undefined): GeminiInteractionsRoad {
+  return deferral?.form === 'gemini-native' ? { ...road, deferredNames: deferral.deferredNames } : road
 }
 
 function geminiInteractionsThinkingLevel(effort: unknown, road: GeminiInteractionsRoad): string | undefined {
@@ -212,7 +217,7 @@ export function buildGeminiInteractionsRequest(request: CompatChatRequest, messa
       if (text !== '') input.push({ type: 'model_output', content: [{ type: 'text', text }] })
       for (const call of row.tool_calls ?? []) {
         names.set(call.id, call.function.name)
-        input.push({ type: 'function_call', id: call.id, name: call.function.name, arguments: JSON.parse(call.function.arguments), signature: GEMINI_SKIP_SIGNATURE_VALIDATION })
+        input.push({ type: 'function_call', id: call.id, name: call.function.name, arguments: geminiInteractionsReplayArguments(request.model, call.function.arguments), signature: GEMINI_SKIP_SIGNATURE_VALIDATION })
       }
       continue
     }

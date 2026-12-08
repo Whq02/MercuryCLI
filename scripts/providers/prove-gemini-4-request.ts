@@ -410,6 +410,7 @@ try {
 
   await (await import('./gemini-4-request/key-interactions-rows.ts')).rows(check)
   await (await import('./gemini-4-request/key-files-rows.ts')).rows(check)
+  await (await import('./gemini-4-request/key-prefix-rows.ts')).rows(check)
 } finally {
   globalThis.fetch = realFetch
 }

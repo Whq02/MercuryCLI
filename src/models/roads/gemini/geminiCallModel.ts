@@ -31,6 +31,7 @@ import { passedOverAs } from '../../../platform/errors/passedOver.js'
 import { GEMINI_IMAGE_LIMITS } from '../mediaLimits.js'
 import { conversationEditKey } from '../../../engine/message-shapes/wireEdits.js'
 import { processOwnerForLane } from '../../../engine/run-owner/resolveOwner.js'
+import { geminiPrefixDiscipline } from './geminiPrefix.js'
 
 function bearerFromAuthHeaders(headers: Record<string, string>): string | undefined {
   const auth = headers['authorization'] ?? headers['Authorization']
@@ -328,6 +329,7 @@ export async function* geminiAiPlanCallModel(params: CallModelParams, io: Gemini
   }
   let refusal: GeminiAiPlanRefusal | undefined
   let limitedTries = 0
+  const road = geminiAiPlanRoad(row.id)
   const credentialOf = async (forceRefresh: boolean) => {
     const auth = await io.resolveAuth({ ...(forceRefresh ? { forceRefresh: true } : {}), signal: params.signal })
     return auth ? { apiKey: auth.bearer, requestUrl: geminiInteractionsUrl(auth.baseUrl) } : undefined
@@ -340,6 +342,7 @@ export async function* geminiAiPlanCallModel(params: CallModelParams, io: Gemini
     billingRemedy: GEMINI_AI_PLAN_BILLING_REMEDY,
     requestUrl: () => geminiInteractionsUrl(geminiApiBase()),
     requestByteCeiling: GEMINI_IMAGE_LIMITS.maxRequestBytes,
+    prefixDiscipline: wire => geminiPrefixDiscipline(wire, road),
     wireModelId: () => row.id,
     buildExtras: args => ({
       ...buildGeminiExtras({ ...args, acceptsEffort: true, vocabulary: row.levels }),
@@ -363,7 +366,7 @@ export async function* geminiAiPlanCallModel(params: CallModelParams, io: Gemini
         ...options,
         request,
         messages,
-        road: geminiAiPlanRoad(row.id),
+        road,
         onTurn: item => { turn = item },
         onRefusal: seen => {
           refusal = seen
@@ -435,11 +438,13 @@ export async function* geminiCallModel(params: CallModelParams): CallModelStream
   let status: number | undefined
   let recovery: 'retried' | 'no-new-credential' | undefined
   let wireSaid: string | undefined
-  const keyRoad = geminiKeyInteractionsRoad(model)
+  const eligible = geminiKeyInteractionsRoad(model)
+  const keyRoad = eligible === undefined ? undefined : { ...eligible, searchHints: geminiSearchHints(params.tools) }
   const nativeUrl = (base: string): string => keyRoad !== undefined ? geminiKeyInteractionsUrl(base) : `${base}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`
   const profile: CompatLaneProfile = {
     ...geminiLaneProfile,
     ...(kind === 'oauth' ? { billingRemedy: GEMINI_ACCOUNT_BILLING_REMEDY } : {}),
+    ...(keyRoad !== undefined ? { prefixDiscipline: (wire: { model: string; url: string }) => geminiPrefixDiscipline(wire, keyRoad) } : {}),
     resolveCredential: async () => {
       const auth = await resolveGeminiRequestAuth({ sourceKind: kind, signal: params.signal })
       if (!auth) return undefined
@@ -472,7 +477,7 @@ export async function* geminiCallModel(params: CallModelParams): CallModelStream
     streamTransport: (options, messages) => {
       let turn: GeminiTurnItem | GeminiInteractionsTurn | undefined
       const upstream = keyRoad !== undefined
-        ? streamGeminiInteractions({ ...options, messages, road: { ...keyRoad, searchHints: geminiSearchHints(params.tools) }, apiKeyHeader: true, onTurn: item => { turn = item } })
+        ? streamGeminiInteractions({ ...options, messages, road: keyRoad, apiKeyHeader: true, onTurn: item => { turn = item } })
         : streamGeminiContent({ ...options, messages, ...(kind === 'api-key' ? { apiKeyHeader: true } : {}), onTurn: item => { turn = item } })
       async function* observed(): AsyncGenerator<CompatStreamEvent> {
         for await (const event of upstream) {
