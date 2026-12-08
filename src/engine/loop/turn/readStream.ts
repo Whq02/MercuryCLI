@@ -62,7 +62,7 @@ function rememberClassifiedResponse(id: string): void {
 
 type ReplySettling = {
   callId: string
-  projectedReplies: Map<string, AssistantMessage>
+  projectedReplies: Map<AssistantMessage, AssistantMessage>
   settleGauge: (message: AssistantMessage) => void
   fixedPrefix: PrefixVerdict['fixedPrefix']
 }
@@ -123,7 +123,7 @@ export function* classifyDroppedThinking(run: RunCtx, iter: IterationState, emit
 
 export async function* settleReply(run: RunCtx, iter: IterationState, emit: EventMint, settling: ReplySettling, message: AssistantMessage, yieldMessage: AssistantMessage): AsyncGenerator<RunEvent> {
   const { toolUseContext } = iter
-  settling.projectedReplies.set(message.uuid, yieldMessage)
+  if (message !== yieldMessage) settling.projectedReplies.set(message, yieldMessage)
   settling.settleGauge(message)
   const waited = message.busyRecovery
   if (waited !== undefined && !busyRecoveriesReceipted.has(message.uuid)) {
@@ -228,7 +228,7 @@ export async function* readStream(run: RunCtx, iter: IterationState, emit: Event
         const fixedPrefix = settling.fixedPrefix ?? pendingPrefixVerdict(ownerKey)?.fixedPrefix
         message.foldLanding = { boundaryId, usage: landed, ...(fixedPrefix !== undefined ? { fixedPrefix } : {}) }
       }
-      const shown = settling.projectedReplies.get(message.uuid)
+      const shown = settling.projectedReplies.get(message)
       if (shown !== undefined && shown !== message) {
         shown.contextGauge = message.contextGauge
         if (message.foldLanding !== undefined) shown.foldLanding = message.foldLanding
@@ -263,31 +263,39 @@ export async function* readStream(run: RunCtx, iter: IterationState, emit: Event
 
   const findTool = (name: string): ReturnType<typeof findToolByName> => findToolByName(options.tools, name)
   let chantWatch = new StreamChantWatch()
-  for await (const item of stream) {
-    if (item.type === 'stream_event' || (item.type === 'assistant' && item.isApiErrorMessage !== true)) reachedTheRoad()
-    if (restarted) {
-      restarted = false
-      for (const settled of iter.assistantMessages) {
-        if (settled.inReplyTo !== undefined && settled.inReplyTo.length > 0) iter.replyTo.unshift(...settled.inReplyTo)
-        yield emit({ kind: 'assistant_retracted', message: settled })
+  try {
+    for await (const item of stream) {
+      if (item.type === 'stream_event' || (item.type === 'assistant' && item.isApiErrorMessage !== true)) reachedTheRoad()
+      if (restarted) {
+        restarted = false
+        for (const settled of iter.assistantMessages) {
+          if (settled.inReplyTo !== undefined && settled.inReplyTo.length > 0) iter.replyTo.unshift(...settled.inReplyTo)
+          yield emit({ kind: 'assistant_retracted', message: settled })
+        }
+        iter.needsFollowUp = resetForRetry(iter).needsFollowUp
+        chantWatch = new StreamChantWatch()
       }
-      iter.needsFollowUp = resetForRetry(iter).needsFollowUp
-      chantWatch = new StreamChantWatch()
-    }
-    if (item.type === 'assistant') {
-      yield* settleReply(run, iter, emit, settling, item, backfillCloneForYield(item, findTool))
-      continue
-    }
-    if (item.type === 'stream_event') {
-      if (iter.streamChant !== undefined) continue
-      const chant = chantWatch.feed(item.event)
-      if (chant !== null) {
-        iter.streamChant = chant
-        streamController.abort('stream-chant')
+      if (item.type === 'assistant') {
+        yield* settleReply(run, iter, emit, settling, item, backfillCloneForYield(item, findTool))
         continue
       }
+      if (item.type === 'stream_event') {
+        if (iter.streamChant !== undefined) continue
+        const chant = chantWatch.feed(item.event)
+        if (chant !== null) {
+          iter.streamChant = chant
+          streamController.abort('stream-chant')
+          continue
+        }
+      }
+      yield emit({ kind: 'stream_delta', callId, raw: backfillCloneForYield(item, findTool) })
     }
-    yield emit({ kind: 'stream_delta', callId, raw: backfillCloneForYield(item, findTool) })
+  } finally {
+    for (const [source, shown] of settling.projectedReplies) {
+      const projected = shown.message
+      Object.assign(projected, source.message, { content: projected.content })
+      Object.assign(shown, source, { message: projected })
+    }
   }
 
   yield* steps.receipts(iter, emit, settling.settleGauge)
