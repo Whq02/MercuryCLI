@@ -6,37 +6,9 @@ import { modalComputeRate, runnerComputeSeconds } from '../costs.js'
 import { ensureHostKey, type HostRunner } from '../ssh.js'
 import { hostDirectory } from '../store.js'
 import { ModalClient } from '../vendors/modal.js'
+import modalSandboxAction from './modalSandbox.py' with { type: 'text' }
 import type { RunnerRecord } from './lease.js'
 
-export const modalSandboxAction = `import json,sys,modal
-op,*args=sys.argv[1:]
-if op == 'open':
-    name,image,key,seconds,idle,volume=args
-    setup='''set -eu
-umask 077
-install -d -m 700 /root/.ssh
-printf '%s\\n' "$1" > /root/.ssh/authorized_keys
-mkdir -p /run/sshd
-ssh-keygen -q -t ed25519 -N '' -f /run/mercury_host
-exec /usr/sbin/sshd -D -e -f /dev/null -h /run/mercury_host -o PermitRootLogin=prohibit-password -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -o PermitUserEnvironment=no -o GatewayPorts=no -o StreamLocalBindUnlink=yes -o StreamLocalBindMask=0177'''
-    box=modal.Sandbox.create('sh','-ec',setup,'sh',key,app=modal.App.lookup('mercury-cloud-runners',create_if_missing=True),name=name,image=modal.Image.from_id(image),cpu=(2,2),memory=(4096,4096),timeout=int(seconds),idle_timeout=int(idle),unencrypted_ports=[22],readiness_probe=modal.Probe.with_tcp(22),include_oidc_identity_token=False,volumes={'/mercury-cache':modal.Volume.from_name(volume,create_if_missing=False)} if volume else {})
-    try:
-        box.wait_until_ready(timeout=min(int(seconds),90))
-        host,port=box.tunnels()[22].tcp_socket
-        keyread=box.exec('cat','/run/mercury_host.pub')
-        pub=keyread.stdout.read().strip(); keyread.wait()
-        if keyread.returncode != 0: raise RuntimeError('Cannot pin sandbox host key')
-        print(json.dumps(dict(id=box.object_id,host=host,port=port,pub=pub)))
-    except BaseException:
-        box.terminate(wait=True)
-        raise
-elif op == 'end':
-    key,=args
-    box=modal.Sandbox.from_id(key) if key.startswith('sb-') else modal.Sandbox.from_name('mercury-cloud-runners',key,include_terminated=True)
-    if box.poll() is None: box.terminate(wait=True)
-    if box.poll() is None: raise RuntimeError('Modal did not confirm sandbox termination')
-else:
-    raise ValueError('Unknown sandbox operation')`
 const client = (runner: HostRunner) => {
   const token = readStoredModalToken()
   if (!token) throw new Error('Connect a Modal token in /llmhost before renting a sandbox.')
