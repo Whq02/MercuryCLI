@@ -1137,7 +1137,7 @@ export function checkReadPermissionForTool(
   }
   const internal = checkReadableInternalPath(expandPath(path), input)
   if (internal.behavior !== 'passthrough') return internal
-  const allowRule = matchingRuleForInput(path, context, 'read', 'allow')
+  const allowRule = allowRuleForEveryForm(resolutionSet, context, 'read')
   if (allowRule) return allow(input, { type: 'rule', rule: allowRule })
   return {
     behavior: 'ask',
@@ -1307,7 +1307,7 @@ function writeRuleDecision(
   if (context.mode === 'implement' && pathInAllowedWorkingPath(path, context, resolutionSet)) {
     return allow(input, { type: 'mode', mode: 'implement' })
   }
-  const allowRule = matchingRuleForInput(path, context, 'edit', 'allow')
+  const allowRule = allowRuleForEveryForm(resolutionSet, context, 'edit')
   if (allowRule) return allow(input, { type: 'rule', rule: allowRule })
   const outsideWorkingDir = !pathInAllowedWorkingPath(path, context, resolutionSet)
   return {
@@ -1343,6 +1343,12 @@ function toolsNarrowingDenial(
   const { narrowed, rules } = narrowing
   if (resolutionSet.length > 0 && resolutionSet.every(resolved => matchingRuleForInput(resolved, narrowed, toolType, 'allow') !== null)) return null
   return ruleDecision('deny', `${toolType === 'edit' ? 'Editing' : 'Reading'} ${path}`, context, rules[0]!, () => rules)
+}
+
+function allowRuleForEveryForm(resolutionSet: readonly string[], context: ToolPermissionContext, toolType: 'edit' | 'read'): PermissionRule | null {
+  const [spelled, ...realForms] = resolutionSet
+  const rules = (realForms.length === 0 ? [spelled] : realForms).map(form => form === undefined ? null : matchingRuleForInput(form, context, toolType, 'allow'))
+  return rules.every(rule => rule !== null) ? rules[0] ?? null : null
 }
 
 function sessionEstateAllow(

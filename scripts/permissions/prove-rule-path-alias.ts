@@ -9,13 +9,17 @@ const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'rule-path-alias-')))
 const run = join(scratch, 'run')
 const real = join(scratch, 'real')
 const alias = join(scratch, 'alias')
+const granted = join(scratch, 'granted')
 mkdirSync(run)
 mkdirSync(real)
+mkdirSync(granted)
 mkdirSync(join(scratch, 'home'))
 writeFileSync(join(real, 'secret.txt'), 'S\n')
 writeFileSync(join(real, 'other.txt'), 'O\n')
 writeFileSync(join(run, 'a.txt'), 'a\n')
+writeFileSync(join(granted, 'own.txt'), 'G\n')
 symlinkSync(real, alias, process.platform === 'win32' ? 'junction' : 'dir')
+symlinkSync(real, join(granted, 'escape'), process.platform === 'win32' ? 'junction' : 'dir')
 const previousCwd = process.cwd()
 process.chdir(run)
 process.env.MERCURY_CONFIG_DIR = join(scratch, 'home')
@@ -129,6 +133,30 @@ for (const [command, rules] of [
 ] as Array<[string, Rules]>) {
   const verdict = await decide(command, 'sovereign', rules)
   check(`sovereign: ${command.replace(R, '<real>').replace(A, '<alias>')} → ${verdict.behavior} (not ask)`, verdict.behavior !== 'ask', shown(verdict))
+}
+
+section('§8 an allow rule grants a path only where it really lies: a link inside the granted folder that leads out of it asks, a grant written through a link still covers where it leads')
+{
+  const grantHint = 'an allow rule must match every real form of the path (the spelled form only when it has none), as pathInAllowedWorkingPath does: allowRuleForEveryForm in src/permissions/rules/filesystem.ts for the Read and Write tools, isPathAllowed in src/permissions/rules/pathValidation.ts for Bash'
+  const G = slashed(granted)
+  const readGrant: Rules = { allow: [`Read(${ruleSpelling(granted)}/**)`] }
+  const editGrant: Rules = { allow: [`Edit(${ruleSpelling(granted)}/**)`] }
+  const aliasGrant: Rules = { allow: [`Read(${ruleSpelling(alias)}/**)`] }
+  check('Read tool: a file in the granted folder → allow', readVerdict(join(granted, 'own.txt'), readGrant) === 'allow', `${readVerdict(join(granted, 'own.txt'), readGrant)} — ${grantHint}`)
+  check('Read tool: a file through a link in the granted folder that leads out → ask', readVerdict(join(granted, 'escape', 'secret.txt'), readGrant) === 'ask', `${readVerdict(join(granted, 'escape', 'secret.txt'), readGrant)} — ${grantHint}`)
+  check('Write tool: a file in the granted folder → allow', writeVerdict(join(granted, 'own.txt'), editGrant) === 'allow', `${writeVerdict(join(granted, 'own.txt'), editGrant)} — ${grantHint}`)
+  check('Write tool: a file through a link in the granted folder that leads out → ask', writeVerdict(join(granted, 'escape', 'secret.txt'), editGrant) === 'ask', `${writeVerdict(join(granted, 'escape', 'secret.txt'), editGrant)} — ${grantHint}`)
+  const own = await decide(`cat ${G}/own.txt`, 'default', readGrant)
+  check('Bash: cat a file in the granted folder → allow', own.behavior === 'allow', `${shown(own)} — ${grantHint}`)
+  const escaped = await decide(`cat ${G}/escape/secret.txt`, 'default', readGrant)
+  check('Bash: cat through the link that leads out of the granted folder → ask', escaped.behavior === 'ask', `${shown(escaped)} — ${grantHint}`)
+  check('Read tool: a grant written through a link covers the file it leads to', readVerdict(join(alias, 'secret.txt'), aliasGrant) === 'allow' && readVerdict(join(real, 'secret.txt'), aliasGrant) === 'allow', `${readVerdict(join(alias, 'secret.txt'), aliasGrant)} / ${readVerdict(join(real, 'secret.txt'), aliasGrant)} — ${grantHint}`)
+  const throughAlias = await decide(`cat ${A}/secret.txt`, 'default', aliasGrant)
+  check('Bash: cat through the link the grant names → allow', throughAlias.behavior === 'allow', `${shown(throughAlias)} — ${grantHint}`)
+  if (process.platform === 'darwin') {
+    const hosts = await decide('cat /etc/hosts', 'default', { allow: ['Read(//private/etc/**)'] })
+    check('Bash: cat /etc/hosts under a grant written for /private/etc → allow', hosts.behavior === 'allow', `${shown(hosts)} — ${grantHint}`)
+  }
 }
 
 process.chdir(previousCwd)
