@@ -528,7 +528,8 @@ let debugpyMeta: { version: string; wheel: string; sha256: string } | null = nul
       const vman = JSON.parse(readFileSync(vendorManifestPath, 'utf8')) as { version: string; wheelSha256: string };
       if (vman.version === lock.version && vman.wheelSha256 === lock.sha256 && statSync(resolve(extractedDir, lock.adapterEntry, '__main__.py'), { throwIfNoEntry: false })?.isFile()) {
         const { cpSync } = await import('node:fs');
-        cpSync(extractedDir, debugpyDest, { recursive: true });
+        const { debugpyShips } = await import('./scripts/vendor/debugpyPack.ts');
+        cpSync(extractedDir, debugpyDest, { recursive: true, filter: debugpyShips(SHIP.platform) });
         debugpyVendored = true;
         debugpyMeta = { version: lock.version, wheel: lock.wheel, sha256: lock.sha256 };
         console.log(`VENDORED debugpy ${lock.version} (pinned wheel, sha256-verified cache)\n  -> ${debugpyDest}`);

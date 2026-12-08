@@ -114,6 +114,7 @@ section('(4) built-manifest truth (dist/manifest.json vs the real tree)')
 if (existsSync(DIST_MANIFEST)) {
   const m = JSON.parse(readFileSync(DIST_MANIFEST, 'utf8')) as {
     pythonDebugger?: { vendored: boolean; version?: string; sha256?: string; adapterEntry?: string; remedy?: string }
+    target: { platform: NodeJS.Platform }
     degraded: string[]
   }
   check('manifest carries the pythonDebugger record', m.pythonDebugger !== undefined, 'build.ts must write pythonDebugger into dist/manifest.json; rebuild with bun run build.ts')
@@ -125,6 +126,8 @@ if (existsSync(DIST_MANIFEST)) {
     const shippedVman = join(DIST_VENDOR, '.vendor-manifest.json')
     check('the shipped tree carries its vendor manifest', existsSync(shippedVman))
     check('the shipped tree carries no .pdb debug symbols', !walkFiles(DIST_VENDOR).some(f => debugpyDebugSymbols(f.rel)), 'dist/vendor/debugpy was built from a cache extracted before the symbols were left out: rerun bun run scripts/vendor/fetch-debugpy.ts, then bun run build.ts')
+    const shippedNative = walkFiles(DIST_VENDOR).filter(f => debugpyBinaryPlatform(f.rel) !== undefined)
+    check(`the shipped tree carries the native binaries of its target ${m.target.platform} alone (${shippedNative.length} files)`, shippedNative.length > 0 && shippedNative.every(f => debugpyBinaryPlatform(f.rel) === m.target.platform), `${shippedNative.filter(f => debugpyBinaryPlatform(f.rel) !== m.target.platform).map(f => f.rel).join(', ')}; build.ts must copy the debugpy cache through debugpyShips(SHIP.platform) from scripts/vendor/debugpyPack.ts`)
   } else {
     check("not-vendored claim ⇒ degraded[] carries 'python-debugger'", m.degraded.includes('python-debugger') === true, 'build.ts must add python-debugger to degraded when debugpy is not vendored')
     check('not-vendored claim ⇒ no tree ships', !existsSync(DIST_VENDOR), 'dist/vendor/debugpy exists though the manifest says not vendored: rebuild dist with bun run build.ts')
