@@ -479,10 +479,11 @@ export function checkReadableInternalPath(absolutePath: string, input?: Record<s
 }
 
 function internalCategoryOfEveryForm(absolutePath: string, categoryOf: (path: string) => string | null): string | null {
-  const category = categoryOf(expandPath(absolutePath))
+  const expanded = expandPath(absolutePath)
+  const category = categoryOf(expanded)
   if (category === null) return null
-  const internal = (form: string): boolean => form === absolutePath || homeSpellings(expandPath(form)).some(spelling => categoryOf(spelling) !== null)
-  return getResolvedWorkingDirPaths(absolutePath).every(internal) ? category : null
+  const internal = (form: string): boolean => form === expanded || homeSpellings(expandPath(form)).some(spelling => categoryOf(spelling) !== null)
+  return getResolvedWorkingDirPaths(expanded).every(internal) ? category : null
 }
 
 function homeSpellings(path: string): string[] {
