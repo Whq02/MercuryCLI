@@ -63,8 +63,7 @@ export async function preflight(): Promise<void> {
     const { startDirectSplash } = await import('../../platform/substrate/directSplash.js')
     const splash = startDirectSplash({ home, delegated: splashDelegated })
     if (splash.verdict === 'started') {
-      void import('./app.js').then(({ loadDispatch }) => loadDispatch()).catch(passedOver)
-      void import('../main.js').catch(passedOver)
+      void import('./app.js').then(({ loadDispatch, loadSession }) => Promise.all([loadDispatch(), loadSession()])).catch(passedOver)
       const settled = await splash.settled
       if (settled.verdict === 'cancel') process.exit(settled.code)
       const { adoptLauncherAltHold } = await import('../../screen/renderer/launcherAltHold.js')
