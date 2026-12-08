@@ -54,6 +54,8 @@ try {
   const asked = openBusyRetryLadder(0, 1)
   const step = nextBusyRetry(asked, 5000, 0)
   check('a provider wait is a minimum, not jittered shorter', step?.waitMs === 5000)
+  const whole = openBusyRetryLadder(0, 1)
+  check('a ninety-second floor cannot fit the sixty-one-second ladder', nextBusyRetry(whole, 90_000, 0) === null && whole.spentMs === 0)
   const bounded = openBusyRetryLadder(0, 1, 1200)
   check('a provider wait beyond the remaining budget is refused', nextBusyRetryWithinBudget(bounded, 1500, 0) === null)
 } finally {

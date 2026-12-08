@@ -69,7 +69,7 @@ export interface BusyRetryStep {
 
 export function nextBusyRetry(ladder: BusyRetryLadder, askedMs: number | undefined, nowMs: number): BusyRetryStep | null {
   const left = ladder.budgetMs - ladder.spentMs
-  if (ladder.rung >= ladder.rungsMs.length || left <= 0) return null
+  if (ladder.rung >= ladder.rungsMs.length || left <= 0 || (askedMs !== undefined && Number.isFinite(askedMs) && askedMs > left)) return null
   const rungMs = ladder.rungsMs[ladder.rung]!
   const floorMs = Math.max(1, Math.ceil(rungMs * 0.75))
   const reserveMs = ladder.rungsMs.slice(ladder.rung + 1).reduce((sum, ms) => sum + Math.max(1, Math.ceil(ms * 0.75)), 0)
@@ -94,10 +94,7 @@ export function busyRetryLeftMs(ladder: BusyRetryLadder): number {
   return Math.max(0, ladder.budgetMs - ladder.spentMs)
 }
 
-export function nextBusyRetryWithinBudget(ladder: BusyRetryLadder, askedMs: number | undefined, nowMs: number): BusyRetryStep | null {
-  if (askedMs !== undefined && Number.isFinite(askedMs) && askedMs > busyRetryLeftMs(ladder)) return null
-  return nextBusyRetry(ladder, askedMs, nowMs)
-}
+export { nextBusyRetry as nextBusyRetryWithinBudget }
 
 const ORDINALS = ['second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth']
 
