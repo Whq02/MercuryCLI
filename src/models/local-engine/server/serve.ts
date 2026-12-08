@@ -540,6 +540,7 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
         backend: fit.backend,
         ...(device !== undefined ? { device } : {}),
         served_by: ENGINE_SERVED_BY,
+        pid: process.pid,
         engine: { name: 'llama.cpp', words: llamaCppWords(llama), ...llama, binary: llamaBinary },
       })
     }

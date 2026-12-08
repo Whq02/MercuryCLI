@@ -48,6 +48,7 @@ export interface LocalModelRecord {
   quantization?: string
   servedReadAtMs?: number
   servedBytes?: number
+  enginePid?: number
   weightsBytes?: number
   geometry?: KvGeometry
   efforts?: readonly string[]
@@ -352,6 +353,7 @@ export async function probeMercuryEngine(root: string, io: LocalDiscoveryIo, pre
   const health = rec(await probeJson(`${root}/health`, io))
   const servedBytes = num(rec(health?.memory)?.active)
   const version = str(health?.version)
+  const enginePid = num(health?.pid)
   const models: LocalModelRecord[] = []
   for (const m of list) {
     const id = str(m.id)
@@ -367,6 +369,7 @@ export async function probeMercuryEngine(root: string, io: LocalDiscoveryIo, pre
       ...(reasoning !== undefined ? { efforts: strList(reasoning.supported_efforts) ?? [] } : {}),
       loaded: true,
       ...(servedBytes !== undefined ? { servedBytes } : {}),
+      ...(enginePid !== undefined ? { enginePid } : {}),
     })
   }
   return { kind: 'mercury', root, baseUrl, label: version ? `${ENGINE_WORDS} ${version}` : ENGINE_WORDS, ...(version ? { version } : {}), models }
@@ -668,13 +671,10 @@ export async function readServedWindow(record: LocalModelRecord, io: LocalDiscov
   return (await readServed(record, io, load))?.tokens
 }
 
-export function lastAnsweredAtMs(record: LocalModelRecord): number {
-  return Math.max(cached?.probedAtMs ?? 0, record.servedReadAtMs ?? 0)
-}
-
 export function servedWindowIsCurrent(record: LocalModelRecord, now: number = Date.now()): boolean {
   if (record.contextWindow?.source !== 'served') return false
-  return now - lastAnsweredAtMs(record) < LOCAL_DISCOVERY_TTL_MS
+  const readAt = Math.max(cached?.probedAtMs ?? 0, record.servedReadAtMs ?? 0)
+  return now - readAt < LOCAL_DISCOVERY_TTL_MS
 }
 
 function noteServedWindow(record: LocalModelRecord, served: OllamaServed, now: number): void {

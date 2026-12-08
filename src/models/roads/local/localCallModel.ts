@@ -28,7 +28,7 @@ import { qwenTemplateEffort, qwenTemplateEfforts, qwenTemplateSteps } from '../.
 import { LOCAL_PULL_RECOMMENDATION, resolveLocalApiKey } from './localAccounts.js'
 import { configuredProviderKeyCommand, recoverProviderKeyCommand } from '../providerKeyCommand.js'
 import { enginesOwnLocalModel, localContextSourceWords, localDiscoveredWords, localFitRefusalSentence, localRecordFor, localServerName, localSharedNameWords, localWireId } from './localCatalogue.js'
-import { confirmServedWindow, ensureServedWindow, getCachedLocalDiscovery, lastAnsweredAtMs, refreshLocalDiscovery, residentServedWindow, type LocalDiscoveryIo, type LocalModelRecord } from './localDiscovery.js'
+import { confirmServedWindow, ensureServedWindow, getCachedLocalDiscovery, refreshLocalDiscovery, residentServedWindow, type LocalDiscoveryIo, type LocalModelRecord } from './localDiscovery.js'
 import { adoptableLocalWindow, adoptLocalWindow, decideLocalWindow, ensureLocalWindowTruth, heldLocalKnobs, heldLocalWindow, localPlannedWindow, localWindowApplication, localWindowDecisionLine, localWindowFits, localWindowSettingOf, localWindowSourceWords, releaseOutgrownLocalWindow, type HeldLocalWindow } from './localWindow.js'
 import { ollamaChatTransport, ollamaChatUrl } from './ollamaChatTransport.js'
 import type { CompatCallModelParams as LocalCallParams } from '../openaicompat/compatChatCallModel.js'
@@ -312,6 +312,10 @@ function undiscoveredProfile(modelId: string): CompatLaneProfile {
 }
 
 export async function* localCallModel(params: CallModelParams): CallModelStream {
+  yield* localCall(params, false)
+}
+
+async function* localCall(params: CallModelParams, afterEngineDeath: boolean): CallModelStream {
   let record = localRecordFor(params.options.model)
   if (!record) {
     await refreshLocalDiscovery({ force: true }).catch(passedOverAs(undefined))
@@ -342,18 +346,30 @@ export async function* localCallModel(params: CallModelParams): CallModelStream 
   const profile = record ? localLaneProfileFor(record) : undiscoveredProfile(params.options.model)
   if (record?.server === 'mercury') {
     const engine = record
-    yield* llamaCppTurn(localServerRoot(engine.baseUrl), '/model', { ...profile, outageHandsTo: outage => diedEngineRoad(params.options.model, engine, outage) }, params)
+    let died = false
+    const watched: CompatLaneProfile = afterEngineDeath
+      ? profile
+      : {
+          ...profile,
+          takesOverOnOutage: async outage => {
+            died = await engineHasDied(engine, outage)
+            return died
+          },
+        }
+    yield* llamaCppTurn(localServerRoot(engine.baseUrl), '/model', watched, params)
+    if (died && !params.signal.aborted) {
+      await refreshLocalDiscovery({ force: true }).catch(passedOverAs(undefined))
+      yield* localCall(params, true)
+    }
   } else if (record?.server === 'llamacpp') yield* llamaCppTurn(localServerRoot(record.baseUrl), '/localsetup', profile, params)
   else yield* compatChatCallModel(profile, params)
   if (record && confirmAfter && !params.signal.aborted) await confirmServedWindow(record, { signal: params.signal })
 }
 
-async function diedEngineRoad(model: string, engine: LocalModelRecord, outage: OutageCause): Promise<CompatLaneProfile | undefined> {
-  if (!outageIsRefusal(outage.code)) return undefined
-  const { engineDiedSince } = await import('../../local-engine/serve.js')
-  if (!engineDiedSince(localServerRoot(engine.baseUrl), lastAnsweredAtMs(engine))) return undefined
-  await refreshLocalDiscovery({ force: true }).catch(passedOverAs(undefined))
-  return localRecordFor(model) === undefined ? undiscoveredProfile(model) : undefined
+async function engineHasDied(engine: LocalModelRecord, outage: OutageCause): Promise<boolean> {
+  if (engine.enginePid === undefined || !outageIsRefusal(outage.code)) return false
+  const { engineDied } = await import('../../local-engine/serve.js')
+  return engineDied(localServerRoot(engine.baseUrl), engine.enginePid)
 }
 
 async function* llamaCppTurn(root: string, windows: string, profile: CompatLaneProfile, params: CallModelParams): CallModelStream {

@@ -164,14 +164,7 @@ export async function* compatChatCallModel(
       }
       if (fresh !== null) recovery = 'no-new-credential'
     }
-    if (outcome.fault.outage !== undefined && profile.outageHandsTo !== undefined) {
-      const next = await profile.outageHandsTo(outcome.fault.outage)
-      if (signal.aborted) return
-      if (next !== undefined) {
-        yield* compatChatCallModel(next, params)
-        return
-      }
-    }
+    if (outcome.fault.outage !== undefined && profile.takesOverOnOutage !== undefined && (await profile.takesOverOnOutage(outcome.fault.outage))) return
     const verdict = yield* retries.afterFault(outcome.fault, { typed, retryEligible: outcome.retryEligible, invisibleOnly: outcome.invisibleOnly === true })
     if (verdict.kind === 'again') {
       if (outcome.afterPartial === true) options.onStreamingFallback?.()
