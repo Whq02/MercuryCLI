@@ -1,111 +1,86 @@
 ---
 name: code-review
-description: Use when reviewing local changes, a commit, a branch or a pull request with parallel finders and independent verification of each finding. Not for one Crewmate review_receipt check, or fixing code.
+description: Use when reviewing local changes, a commit, a branch, or a PR with mechanical checks, parallel defect and boundary finders, and cross-family verification. Not for one Crewmate review_receipt check, or fixing code.
 argument-hint: "[target]"
 ---
 # Code review
 
-When no target is given, review uncommitted local changes (staged, unstaged, and untracked files) if there are any; otherwise review the current branch against its base: the user or PR base, else a different `main` or `master` branch, else the last commit with `git show HEAD`. A tracking upstream may be the published copy of this feature, not its base. State the chosen scope. Leave repository files, git refs, and the index untouched unless explicitly authorized.
+Review uncommitted local changes (staged, unstaged, untracked) when present; otherwise review the current branch against its base (user or PR base, else a different `main`/`master`, else `git show HEAD` — never a feature's own tracking upstream). State the chosen scope. Leave repository files, git refs, and the index untouched unless authorized.
 
-Every finder and verifier runs in the foreground and reports straight to the lead; the procedure is identical whether the swarm is on or off.
+Prioritize deterministic checks and architectural boundaries first, real runtime verification second, and prose judgment last — skip linter-owned style and reject comment-justified hacks. Every finder and verifier runs in the foreground straight to the lead, identically whether the swarm is on or off.
 
-## 1. Parse effort, target, and conventions
+## 1. Scope, identity, and mechanical baseline
 
-Read any arguments appended after this skill:
+- Leading effort (`low`, `medium`, `high`, `xhigh`, `max`) sets `<effort>`. Read `mercury://seat` via `Inspect` (`ref: "mercury://seat"`) for unspecified model/effort, honoring operator choices; on every `Crewmate` launch pass `model: "<worker_model>"` and `effort: "<effort>"` (omission uses configured defaults, not parent; if unset, omit and disclose; if unsupported by schema, review directly rather than lowering).
+- Remaining text is `<target>`: PR (`#123`, `123`, URL), SHA, `A..B`/`A...B`, branch, paths, or focus/exclusions (carry user instructions verbatim into every brief).
+- Inspect repo state with `Git` (`op: "status"`, `op: "diff"`, `op: "show"`, `op: "mergebase"`, or `op: "reviewContext"`/`op: "prDiff"` for PRs), commit/PR intent, and nearby `MERCURY.md`, `AGENTS.md`, or `REVIEW.md`.
+- When reviewing the current checkout, run available deterministic checks first without mutating files: `LspRead` (`diagnostics`, `findReferences`, `incomingCalls`), repo typecheck/lint/boundary gates, and targeted `Test`, `Journey`, or `Browser` checks where runtime or UI behavior is in scope. When reviewing a past commit, different branch, or PR whose head differs from the working tree, defer checks to the frozen worktree so you never check the wrong tree. Record exact commands and outcomes; mechanical failures outrank prose debate.
 
-- If the leading token is an effort level (`low`, `medium`, `high`, `xhigh`, or `max`), keep it as `<effort>`. Read `mercury://seat` with `Inspect` (`ref: "mercury://seat"`) for unspecified model and effort, honoring any explicit worker choices by the operator; on every `Crewmate` launch pass `model: "<worker_model>"` and `effort: "<effort>"`. Omission takes the agent definition or configured crewmate defaults, not the parent's effort. If no effort is set, omit it and disclose that default; if a specified effort cannot be represented by the offered schema, review directly rather than lower it.
-- Treat the remaining text (or the whole argument when no effort token leads) as `<target>`: a pull request (`#123`, `123`, or PR URL), a commit SHA, a ref range (`A..B` or `A...B`), a branch name, file paths, or review instructions and exclusions. Carry any user focus or exclusion verbatim into every finder and verifier brief.
-- Inspect the repository with `Git` (`op: "status"`, `op: "diff"`, `op: "show"`, `op: "mergebase"`, or `op: "reviewContext"` and `op: "prDiff"` for a pull request) and read nearby project instruction files (`MERCURY.md` or `AGENTS.md`) plus commit or PR descriptions for author intent and house rules.
+## 2. Target capture and execution road
 
-## 2. Fix the review target and choose the execution road
+Note `<scratchpad>` from `<env>`, and load `Crewmate` via `ToolSearch` (`query: "select:Crewmate"`) if deferred. Omit `run_in_background`. With `output_schema`, pass `Crewmate` `schema_mode: "strict"` and require completed valid output.
 
-Note the session scratchpad directory `<scratchpad>` from `<env>`, and load `Crewmate` via `ToolSearch` (`query: "select:Crewmate"`) if deferred. For each finder or verifier call `Crewmate` with `description: "Review <lens or batch>"`, `name: "<seat>"`, `prompt` set to the filled brief below, the model/effort from section 1, and the road-specific arguments below. Omit `run_in_background`; with `output_schema`, pass `schema_mode: "strict"` and require a completed result with valid structured output before consuming it.
+- **Committed road** (commit, range, branch, PR):
+  - Resolve `<head_sha>` via `Bash` (`git rev-parse --verify <head>^{commit}`). Compare endpoints for `A..B`, or merge base to head for `A...B`/branch/PR. Record the diff command (`git diff <base_sha> <head_sha>` or `git show <head_sha>`, plus path filters) and read the full patch.
+  - For PRs, confirm exact OIDs via `Bash` (`gh pr view <target> --json url,baseRefName,baseRefOid,headRefName,headRefOid,title,body`). If `<head_sha>` is absent locally, fetch only with authorization; else run a patch-only review via `Git` (`op: "prDiff"`, `pr: <n>` to list files, then `file: "<path>"`, `page: 0` through all pages), `Write` the patch and remote OIDs, and use the scout road below — never freeze unrelated `HEAD`, mark missing context/checks unverified, and report blocked if remote evidence is unavailable.
+  - When `<head_sha>` is local, pre-create `<scratchpad>/<seat>.md` via `Write` (context header ending in `\n## Review\n`), then launch `Crewmate` with `description: "Review <lens or batch>"`, `name: "<seat>"`, `crewmate_type: "mercury-crew"`, `isolation: "worktree"`, `worktree_at: "<head_sha>"`, `review_receipt: "<scratchpad>/<seat>.md"` (omit `cwd`).
+- **Uncommitted road** (staged, unstaged, untracked):
+  - Never commit to mint a SHA or detach `HEAD` for dirty edits.
+  - Capture full patches via `Bash` (`git diff --no-ext-diff --no-textconv --cached --binary`, `git diff --no-ext-diff --no-textconv --binary`) and untracked files (`git ls-files --others --exclude-standard`), reading any persisted output through its end (`Git` diff returns summaries, not patch text). `Write` labeled patches and untracked files to `<scratchpad>/review-uncommitted.patch` (with path filters); recheck live files for drift before reporting.
+  - Launch `Crewmate` with `description: "Review <lens or batch>"`, `name: "<seat>"`, `crewmate_type: "mercury-scout"` (omit `isolation`, `worktree_at`, `review_receipt`), `schema_mode: "strict"`, and `output_schema`:
+    - Finders: `{"type":"object","required":["candidates"],"properties":{"candidates":{"type":"array","items":{"type":"object","required":["file","summary","failureScenario","proposedFix"],"properties":{"file":{"type":"string"},"line":{"type":"integer"},"summary":{"type":"string"},"failureScenario":{"type":"string"},"proposedFix":{"type":"string"}}}}}}`
+    - Verifiers: `{"type":"object","required":["rulings"],"properties":{"rulings":{"type":"array","items":{"type":"object","required":["id","file","verdict","evidence"],"properties":{"id":{"type":"integer"},"file":{"type":"string"},"line":{"type":"integer"},"verdict":{"enum":["CONFIRMED","REFUTED","UNPROVEN"]},"evidence":{"type":"string"},"proposedFix":{"type":"string"}}}}}}`
 
-Choose one of two roads from the target:
+Empty in-scope diff and untracked list → report nothing changed and stop. A refused launch, failed seat, missing/invalid output, or unwritten receipt is never clean: keep completed work, finish uncovered checks directly when possible, else report gaps. Never bypass refusals, lower model/effort, or restart operator-stopped seats. Use successive foreground rounds when capacity caps fan-out.
 
-1. **Committed target (a commit, a commit range, a branch, or a pull request)**:
-   - Resolve the reviewed head to a 40-character commit SHA `<head_sha>` with `Bash` (`git rev-parse --verify <head>^{commit}`). For `A..B`, compare the resolved endpoints; for `A...B`, a branch, or a PR, compare the merge base to the head. Record the exact diff command (`git diff <base_sha> <head_sha>`, or `git show <head_sha>` for a standalone commit), including any path filters. Read its full patch, not only the `Git` summary.
-   - For a PR, confirm its repository and exact base/head with `Bash` (`gh pr view <target> --json url,baseRefName,baseRefOid,headRefName,headRefOid,title,body`); `Git` review context supplies file/impact summaries, not these commit IDs. If the head is absent locally, fetch only with explicit authorization; otherwise use a patch-only review: `Git` (`op: "prDiff"`, `pr: <n>`) lists files, then `Git` (`op: "prDiff"`, `pr: <n>`, `file: "<path>"`, `page: 0`) reads each file's first page; continue every announced page. Save the patch and exact remote base/head IDs with `Write`. Use the scout road below against that patch, not a frozen unrelated `HEAD`; mark missing surrounding code, truncated patches, and unrun checks as unverified. If the remote evidence is unavailable too, report the blocked scope rather than a clean review.
-   - When the reviewed head exists locally, launch every finder and verifier in **review mode**: `Crewmate` with `crewmate_type: "mercury-crew"`, `isolation: "worktree"`, `worktree_at: "<head_sha>"`, and `review_receipt: "<scratchpad>/<seat>.md"`, omitting `cwd` (`review_receipt` refuses calls that set `cwd`, omit `isolation: "worktree"` or `worktree_at`, name a missing or non-`.md` file, or place the receipt inside the worktree).
-2. **Uncommitted local changes (staged, unstaged, or untracked edits in the working tree)**:
-   - Never commit onto the user's branch to mint a SHA, and never detach a worktree at `HEAD` to review dirty edits (a detached `HEAD` worktree holds pre-edit lines and checks the wrong tree).
-   - Capture full patches with `Bash`: `git diff --no-ext-diff --no-textconv --cached --binary` and `git diff --no-ext-diff --no-textconv --binary`; list untracked files with `git ls-files --others --exclude-standard` and read their contents. `Git` diff returns bounded file/hunk summaries, not patch text. Read any saved command-output artifact through its end, then use `Write` to save both labeled patches and untracked contents to `<scratchpad>/review-uncommitted.patch`. Apply user path filters throughout. Record the live files you read; before reporting, recheck them for drift and do not present stale line numbers as current.
-   - Launch every finder and verifier with `crewmate_type: "mercury-scout"` (omitting `isolation`, `worktree_at`, and `review_receipt`) and `output_schema` (`{ "type": "object", "required": ["candidates"], "properties": { "candidates": { "type": "array", "items": { "type": "object", "required": ["file", "summary", "failureScenario", "proposedFix"], "properties": { "file": { "type": "string" }, "line": { "type": "integer" }, "summary": { "type": "string" }, "failureScenario": { "type": "string" }, "proposedFix": { "type": "string" } } } } } }` for finders; `{ "type": "object", "required": ["rulings"], "properties": { "rulings": { "type": "array", "items": { "type": "object", "required": ["id", "file", "verdict", "evidence"], "properties": { "id": { "type": "integer" }, "file": { "type": "string" }, "line": { "type": "integer" }, "verdict": { "enum": ["CONFIRMED", "REFUTED", "UNPROVEN"] }, "evidence": { "type": "string" }, "proposedFix": { "type": "string" } } } } } }` for verifiers), so seats read the live working-tree files at their real post-edit line numbers while `mercury-scout` refuses every write, edit, or state-changing shell command.
+## 3. Parallel finders
 
-When the fully read diff and untracked file list in scope are empty, report that nothing changed and stop without launching crewmates. A refused launch, failed seat, missing/invalid output, or empty unwritten receipt is not a clean review. Keep completed work, inspect the reported failure, and finish uncovered checks directly when possible; otherwise name the missing coverage. Never bypass a refusal, lower the chosen model/effort, or restart an operator-stopped seat. If capacity blocks the full fan-out, use successive foreground rounds without duplicating completed assignments.
+Launch foreground finders concurrently in one message (**3** for ≤300 changed lines; **4–5** for >300 lines or `xhigh`/`max`, splitting file-heavy hunks by subsystem while keeping cross-cutting state and contract lenses whole):
 
-## 3. Launch parallel finders in one message
-
-Split review coverage across concurrent foreground finders (`run_in_background` omitted):
-
-- **Small or medium diff (up to ~300 changed lines)**: launch **3 finders** in **one message**, each covering the diff through a distinct lens:
-  1. `finder-logic` — hunk-by-hunk logic and boundaries: read each hunk and `Read` its whole enclosing function (defects on untouched lines of a touched function are in scope when exposed by the change); check inverted or misaimed conditions, off-by-one bounds, null/undefined/falsy-zero handling, type/coercion traps, unescaped regex/shell/SQL inputs, resource leaks, and dropped or swallowed error paths.
-  2. `finder-state` — state, ordering, concurrency, and races: trace shared mutable state, async interleavings across `await`, callbacks, timers, streams, or child processes, check-then-act gaps, shrunk or missing lock/lease/transaction scopes, stale reads or mutated collections across yields, retry/idempotency hazards, and partial-failure or cancellation cleanup.
-  3. `finder-contracts` — callers, callees, lost guards, and conventions: `Grep` callers of every changed function, method, or export and test them against new preconditions, return shapes, or throws; check every removed or rewritten line to verify where the guard or invariant it enforced now lives; check `MERCURY.md`/`AGENTS.md` conventions, duplicate helpers, and hot-path waste.
-- **Large diff (>300 changed lines, or `xhigh`/`max`)**: launch **4 or 5 finders** in **one message**, partitioning file-heavy hunks by directory or subsystem while keeping `finder-state` and `finder-contracts` across cross-file boundaries.
-
-On the committed road, before calling `Crewmate`, create one receipt file per finder with `Write` at `<scratchpad>/<seat>.md` containing the review context block and ending with `\n## Review\n`.
+1. `finder-logic` — **Logic, boundaries & runtime proof**: `Read` full enclosing functions (untouched lines exposed by the diff are in scope). Catch wrong conditions, off-by-one/falsy-zero/null/coercion traps, injection/escaping bugs, leaks, swallowed errors, weakened assertions, and compile-only or mock-only tests where real runtime behavior is unverified.
+2. `finder-state` — **State, concurrency & user-perceived quality**: trace shared mutable state, async interleavings across `await`/callbacks/timers/streams/processes, check-then-act gaps, lock/lease/transaction scopes, stale reads, retry/cancellation cleanup, and user-perceived regressions (startup latency, responsiveness, idle/peak memory, cache-hit loss, hot-path waste, broken user flows).
+3. `finder-contracts` — **Architecture, contracts & copied workarounds**: trace callers/callees via `LspRead`, `AstSearch`, or `Grep` against moved preconditions, return shapes, and throws; confirm where every removed guard now lives; enforce layer/process boundaries (no cross-boundary imports, even for types) and `MERCURY.md`/`AGENTS.md`/`REVIEW.md` rules. Flag copy-forward workarounds future agents replicate: expedient timers/retries/silent fallbacks, nuance-trap APIs leaking into product code, comment-justified hacks, stale duplicate copies nearby, and unrequested scope/UI drift. Ask if types/API/structure or a deterministic gate can make the bug class impossible.
 
 ### Finder brief
 
 ```text
-Review target: <target description>
-Diff source: <exact pinned diff/show command in your frozen worktree, or captured patch path and whether it covers live files or remote-only evidence>
-Changed files: <repo-relative file list>
-Author intent: <one-paragraph summary>
-Project conventions: <relevant MERCURY.md / AGENTS.md rules, or "none noted">
-User instructions / exclusions (override default lens breadth): <verbatim user instructions, or "none">
+Target: <target> · Diff: <pinned diff command or patch path + live/remote scope>
+Files: <repo-relative list> · Intent: <one sentence> · Rules: <MERCURY.md/AGENTS.md/REVIEW.md or "none">
+Checks run: <summary> · Focus/exclusions: <verbatim or "none"> · Lens: <lens>
 
-Your lens: <lens name and instructions>
-
-1. Read the diff first, then `Read` the complete enclosing functions and surrounding invariants of touched hunks, and `Grep` callers or callees where contracts move. On a frozen worktree (`review_receipt`), run confined verification (`bun run typecheck`, `bun scripts/<file>.ts`, or `bash scripts/<file>.sh`) when matching checks exist; note that review confinement refuses other non-read-only commands.
-2. Skip pure formatting, linter-owned style, naming taste, speculative hypotheticals untied to the diff, and anything excluded by user instructions.
-3. For each candidate defect, record:
-   - `file` and 1-based `line` (or `Lstart-Lend`)
-   - one-sentence defect claim
-   - concrete failure scenario (exact inputs, state, or step-by-step async/concurrent interleaving and observable bad result)
-   - minimal proposed fix
-4. Output:
-   - Frozen worktree road (`review_receipt` `<scratchpad>/<seat>.md`): write findings only via `Edit` (`file_path: "<scratchpad>/<seat>.md"`, `section: "## Review"`, `append: "<bullet list using - or ### headings only; never include # or ## headings>"`, or `- Clean — no defects found in this lens.`), then summarize and end your final message with `REVIEW: CLEAN` or `REVIEW: FINDINGS <count>` and nothing after it.
-   - Uncommitted `mercury-scout` road: return `{ "candidates": [{ "file": "...", "line": 1, "summary": "...", "failureScenario": "...", "proposedFix": "..." }] }` via `StructuredOutput`.
+1. Read the diff, `Read` enclosing functions/invariants, and trace callers via `LspRead`/`AstSearch`/`Grep`. On frozen worktrees (`review_receipt`), run relevant confined checks (`bun run typecheck`, `bun scripts/<file>.ts`, `bash scripts/<file>.sh`).
+2. Skip formatting, linter-owned style, naming taste, speculative hypotheticals, and user exclusions.
+3. Per candidate give `file`, 1-based `line`, one-sentence claim, concrete failure/race/workaround impact, and a minimal fix that prevents recurrence (prefer types/API/structure or a deterministic gate over ad-hoc patches or comments).
+4. Frozen worktree: append bullets/`###` only under `## Review` via `Edit` (`section: "## Review"`), end with `REVIEW: CLEAN` or `REVIEW: FINDINGS <count>`. Scout road: return via `StructuredOutput`.
 ```
 
-## 4. Test every candidate on another model family
+## 4. Cross-family verification
 
-1. Read every finder's output (and `Read` each `<scratchpad>/finder-*.md` receipt on the committed road). When all finders return zero candidates, inspect the diff yourself once to confirm nothing material was missed and report a clean review.
-2. Deduplicate candidates that share the same root cause and location, preserving the clearest failure scenario and noting how many finders flagged each candidate.
-3. Read `mercury://models` via `Inspect` (`ref: "mercury://models"`) or `Read` (`file_path: "mercury://models"`) and, unless the operator fixed the verifier's identity, pick a reachable model from **another model family** than the finders' model (`<verifier_model>`), keeping `<effort>`. Compare model families, not hosting providers. When no second family is reachable, keep `<worker_model>` and state single-family verification plainly in the report.
-4. Assign stable numeric IDs and cover every candidate exactly once in disjoint batches of up to 5 per verifier. Launch the batches together when capacity permits, otherwise in successive foreground rounds until every batch is covered. On the committed road, `Write` `<scratchpad>/verifier-<k>.md` ending with `\n## Review\n` before launching. Check returned IDs against assigned IDs; treat missing rulings as `UNPROVEN`, never as refutations.
-5. Launch each round's verifier seats concurrently in **one message** (foreground; `model: "<verifier_model>"` when signed in; same `isolation: "worktree"`, `worktree_at: "<head_sha>"`, `review_receipt: "<scratchpad>/verifier-<k>.md"` without `cwd` on the committed road, or `crewmate_type: "mercury-scout"` with `output_schema` on the uncommitted road).
+1. Read finder outputs (and `<scratchpad>/finder-*.md`). If zero candidates, spot-check the diff once and report clean.
+2. Deduplicate by root cause and location, keeping the sharpest scenario and finder count.
+3. Read `mercury://models` via `Inspect` (`ref: "mercury://models"`) or `Read` (`file_path: "mercury://models"`). Unless fixed by the operator, pick a reachable model from **another model family** (`<verifier_model>`), keeping `<effort>` (compare families, not hosts; if none, keep `<worker_model>` and state single-family verification plainly).
+4. Assign stable numeric IDs and cover every candidate exactly once in disjoint batches of ≤5 per verifier. Launch each round's `Crewmate` calls concurrently in one message (using successive foreground rounds when capacity caps fan-out) on the same road as finders with `model: "<verifier_model>"` (pre-creating `<scratchpad>/verifier-<k>.md` ending in `\n## Review\n` on the committed road). Treat missing rulings as `UNPROVEN`, never as refutations.
 
 ### Verifier brief
 
 ```text
-You are testing candidate review findings against the code. Try to knock each candidate down with repository evidence, while keeping every real defect — especially concurrency races and reachable edge paths.
+Try to refute each candidate with repo evidence while keeping real bugs, races, boundary breaches, and copy-forward workarounds.
+Context: <target, diff source, files, intent, rules, checks run, focus/exclusions>
+Candidates: <#1 file:line — claim — failure/workaround scenario — proposed fix>
 
-Review context: <same target, diff source, files, intent, conventions, and user instructions>
-Candidates to test:
-<#1 file:line — claim — predicted failure scenario — proposed fix>
-...
+Inspect the diff, `Read` involved code/types/locks/callers (`LspRead`/`AstSearch`/`Grep`), run relevant confined checks on frozen worktrees, and rule with quoted `file:line` evidence:
+- `CONFIRMED` — exact lines + concrete failure/interleaving, broken invariant, boundary breach, copy-forward workaround, or measurable regression. Rule `CONFIRMED` (or `UNPROVEN` if external wiring decides reachability) for unguarded interleavings across `await` or non-atomic gaps; never refute a realistic race, partial failure, falsy-zero, or rare error path merely because timing is nondeterministic. Prefer fixes that prevent recurrence (types/structure → deterministic check → minimal code; never comment-justified hacks or weakened checks).
+- `REFUTED` — code proof only (exact guard, lock, type constraint, synchronous non-yielding turn, or zero behavioral/maintenance cost).
+- `UNPROVEN` — real mechanism in changed code, but callers/runtime outside the repo settle reachability; name what settles it.
 
-For each candidate, inspect the diff, `Read` the full involved functions, types, locks, and callers, run confined `bun run typecheck` or `scripts/` checks when available on a frozen worktree, and assign one verdict with quoted file and line evidence:
-
-- `CONFIRMED` — quote the exact lines and trace the concrete inputs, state, or step-by-step async/concurrent interleaving that causes the crash, wrong output, lost update, or broken invariant. When two operations, turns, callbacks, timers, or I/O completions can interleave across an `await` or non-atomic gap without a lock, transaction, or guard holding them apart, rule `CONFIRMED` (or `UNPROVEN` when reachability depends on external wiring outside the repository). Never rule a realistic race, partial failure, falsy-zero, or rare error path `REFUTED` merely because timing is nondeterministic.
-- `REFUTED` — rule `REFUTED` only from code proof: quote the exact guard, lock, type constraint, synchronous turn without yields, or invariant that makes the scenario unreachable, or show that the candidate has no observable behavioral or maintenance cost.
-- `UNPROVEN` — the mechanism in the changed code is real, but repository files alone do not settle whether callers or runtime configuration can trigger it; state what check or fact settles it.
-
-Output:
-- Frozen worktree road (`review_receipt` `<scratchpad>/verifier-<k>.md`): record every ruling via `Edit` (`file_path: "<scratchpad>/verifier-<k>.md"`, `section: "## Review"`, `append: "<one ### or - entry per candidate with verdict, quoted evidence, and fix; never include # or ## headings>"`), then end your final message with `REVIEW: CLEAN` (when zero candidates are `CONFIRMED` or `UNPROVEN`) or `REVIEW: FINDINGS <confirmed_plus_unproven_count>` and nothing after it.
-- Uncommitted `mercury-scout` road: return `{ "rulings": [{ "id": 1, "file": "...", "line": 1, "verdict": "CONFIRMED", "evidence": "...", "proposedFix": "..." }] }` via `StructuredOutput` (`verdict` in `["CONFIRMED", "REFUTED", "UNPROVEN"]`).
+Frozen worktree: append rulings (`###`/bullets only) under `## Review` via `Edit` (`section: "## Review"`), end with `REVIEW: CLEAN` or `REVIEW: FINDINGS <confirmed_plus_unproven_count>`. Scout road: return via `StructuredOutput`.
 ```
 
-## 5. Report to the user
+## 5. Report
 
-Read every verifier's rulings (`<scratchpad>/verifier-*.md` on the committed road). Drop `REFUTED` candidates from findings. Order `CONFIRMED` findings worst-first (data loss, security, concurrency races, and crashes first; then functional bugs; then convention, reuse, or efficiency issues — correctness ahead of quality).
+Read all verifier rulings (`<scratchpad>/verifier-*.md` on the committed road), drop `REFUTED`, and order `CONFIRMED` worst-first (data loss/security/races/crashes → functional/contract bugs → architectural/workaround issues and user-perceived regressions):
 
-Structure the report:
-
-- **Scope and checks**: reviewed target/SHA/files, verification commands run, and finder vs verifier model families (noting plainly when only one model family was signed in).
-- **Confirmed findings** (numbered, worst-first): `file:line`, severity (`blocker`, `major`, `minor`), defect and concrete failure or race interleaving, verifier evidence, and proposed fix. State clearly when no findings survived.
-- **Unproven leads** (separate section when any remain): `file:line`, mechanism, and what settles it.
-- **Not reviewed**: untracked external callers, test suites not runnable under review-mode confinement, or excluded paths.
+- **Verdict, scope & checks**: clean vs finding count, target/SHA/files, deterministic/runtime checks run with outcomes, finder vs verifier model families.
+- **Confirmed findings** (numbered, worst-first): `file:line`, severity (`blocker`, `major`, `minor`), defect/race/workaround impact, verifier evidence, fix that prevents recurrence.
+- **Unproven leads** (when any): `file:line`, mechanism, what settles it.
+- **Not reviewed**: external callers, unrun suites/confinement limits, excluded paths.
