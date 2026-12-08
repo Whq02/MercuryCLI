@@ -1,6 +1,6 @@
 import type { CompatChatRequest, CompatMessage, CompatWireMessage } from '../openaicompat/compatChatClient.js'
 
-const QWEN_EXPLICIT = new Set(['qwen/qwen3-max', 'qwen/qwen-plus', 'qwen/qwen3.6-plus', 'qwen/qwen3-coder-plus', 'qwen/qwen3-coder-flash'])
+const ALIBABA_EXPLICIT = new Set(['deepseek/deepseek-v3.2', 'qwen/qwen3-max', 'qwen/qwen-plus', 'qwen/qwen3.6-plus', 'qwen/qwen3-coder-plus', 'qwen/qwen3-coder-flash'])
 const CONTROL = { type: 'ephemeral' as const }
 
 function hasCacheableText(content: CompatMessage['content']): boolean {
@@ -23,7 +23,7 @@ function cacheContent(content: CompatMessage['content'], both: boolean): CompatM
 
 export function openrouterChatCache(request: CompatChatRequest): CompatChatRequest {
   const anthropic = request.model.startsWith('anthropic/')
-  if (!anthropic && !QWEN_EXPLICIT.has(request.model)) return request
+  if (!anthropic && !ALIBABA_EXPLICIT.has(request.model)) return request
   const firstSystem = request.messages.findIndex(message => message.role === 'system' && 'content' in message && hasCacheableText(message.content))
   const tail = request.messages.findLastIndex(message => message.role !== 'system' && 'content' in message && hasCacheableText(message.content))
   const messages: CompatWireMessage[] = request.messages.map((message, i) => {

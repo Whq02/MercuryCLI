@@ -26,13 +26,13 @@ const server=Bun.serve({hostname:'127.0.0.1',port:0,async fetch(req){
 }})
 function options(model:string,responses:boolean):any{return {url:`http://127.0.0.1:${server.port}/chat/completions`,request:{model,messages:[{role:'system',content:[{type:'text',text:'first system'},{type:'text',text:'last system'}]},{role:'user',content:'tail'}],tools:[{type:'function',function:{name:'Fixture',parameters:{type:'object',properties:{}}}}]},...(responses?{deferral:{form:'openrouter-native',deferredNames:new Set(),imagesSupported:false,cacheDomainKey:'fixture-domain'}}:{})}}
 try{
-  for(const model of ['anthropic/claude-fable-5-1','qwen/qwen3-coder-plus','qwen/qwen3.5-plus-02-15','google/gemini-4-argon-high','openai/gpt-6-astra']){
+  for(const model of ['anthropic/claude-fable-5-1','qwen/qwen3-coder-plus','deepseek/deepseek-v3.2','qwen/qwen3.5-plus-02-15','google/gemini-4-argon-high','openai/gpt-6-astra']){
     const opt=options(model,false); const before=JSON.stringify(opt.request)
     const transport=openrouterLaneProfile.streamTransport(opt,[])
     if(transport!==undefined)for await(const _ of transport.events){}
     else {const {streamCompatChat}=await load('src/models/roads/openaicompat/compatChatClient.ts'); for await(const _ of streamCompatChat(opt)){} }
     const body=captured.at(-1); const count=(JSON.stringify(body).match(/cache_control/g)??[]).length
-    const allowed=model.startsWith('anthropic/')?4:model==='qwen/qwen3-coder-plus'?2:0
+    const allowed=model.startsWith('anthropic/')?4:model==='qwen/qwen3-coder-plus'||model==='deepseek/deepseek-v3.2'?2:0
     check(model+' chat receives exactly its documented breakpoints',count===allowed,'hint: the cache_control breakpoints per model family are placed in src/models/roads/openrouter/openrouterCache.ts; found '+count+', wanted '+allowed)
     check(model+' chat retains the source request without mutation',JSON.stringify(opt.request)===before,'hint: the cache placement in src/models/roads/openrouter/openrouterCache.ts must copy the request, never edit the caller object')
     const flatten=(c:any):string=>typeof c==='string'?c:c.map((p:any)=>p.text??'').join('')
@@ -55,7 +55,7 @@ try{
     check('empty text blocks never receive cache_control',sysParts[0]?.cache_control===undefined&&sysParts[1]?.cache_control?.type==='ephemeral','hint: the system-content marking in src/models/roads/openrouter/openrouterCache.ts must skip empty text parts and mark the last non-empty one')
     check('tail breakpoint skips a trailing empty-content message to mark the last cacheable message',userParts[0]?.cache_control?.type==='ephemeral','hint: the tail-breakpoint choice in src/models/roads/openrouter/openrouterCache.ts must step back over a message with empty content')
   }
-  for(const model of ['anthropic/claude-fable-5-1','qwen/qwen3-coder-plus','google/gemini-4-argon-high','openai/gpt-6-astra']){
+  for(const model of ['anthropic/claude-fable-5-1','qwen/qwen3-coder-plus','deepseek/deepseek-v3.2','google/gemini-4-argon-high','openai/gpt-6-astra']){
     const opt=options(model,true); opt.request.messages[0].content='stable instructions'
     const transport=openrouterResponsesTransport(opt,[createUserMessage({content:'tail'})])
     for await(const _ of transport.events){}
