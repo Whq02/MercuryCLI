@@ -11,6 +11,7 @@ use super::json::{self, Value};
 
 const SCHEMA: &str = "mercury-launch-frame 1";
 const LARGEST_MEMO: u64 = 4 * 1024 * 1024;
+const LARGEST_DOCUMENT: u64 = 1024 * 1024;
 const SIGHUP: c_int = 1;
 const SIGINT: c_int = 2;
 const SIGQUIT: c_int = 3;
@@ -111,8 +112,11 @@ impl Documents {
         let at = match self.0.iter().position(|(read, _)| read == path) {
             Some(at) => at,
             None => {
-                let document = fs::read_to_string(Path::new(OsStr::from_bytes(path)))
+                let file = Path::new(OsStr::from_bytes(path));
+                let document = fs::metadata(file)
                     .ok()
+                    .filter(|found| found.len() <= LARGEST_DOCUMENT)
+                    .and_then(|_| fs::read_to_string(file).ok())
                     .and_then(|text| json::parse(&text));
                 self.0.push((path.to_vec(), document));
                 self.0.len() - 1
@@ -442,6 +446,11 @@ mod tests {
             assert_eq!(field_held("/defaultCritter -"), Some(false), "{unread}");
         }
         fs::write(&file, [b'{', b'"', 0xff, b'"', b':', b'1', b'}']).unwrap();
+        assert_eq!(field_held("/defaultCritter -"), Some(false));
+        let padding = " ".repeat(LARGEST_DOCUMENT as usize);
+        fs::write(&file, format!("{{{}}}", &padding[2..])).unwrap();
+        assert_eq!(field_held("/defaultCritter -"), Some(true));
+        fs::write(&file, format!("{{{padding}}}")).unwrap();
         assert_eq!(field_held("/defaultCritter -"), Some(false));
         fs::remove_file(&file).unwrap();
         assert_eq!(field_held("/defaultCritter -"), Some(false));
