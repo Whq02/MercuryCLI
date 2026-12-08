@@ -20,7 +20,7 @@ let failures = 0
 const win32FailHint =
   'fix: the seam is decideWin32ConsoleUtf8, parseChcpCodepage, chcpSpawnShape, ensureWin32ConsoleUtf8 and restoreWin32ConsoleNow in src/platform/node-runtime/win32Console.ts (the MERCURY_WIN32_UTF8 entry is in FLAG_REGISTRY); change the function this check names, or rebuild dist with bun run build.ts for the bundle checks'
 const check = (name: string, cond: boolean, detail = ''): void => {
-  console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${name}${cond || !detail ? '' : ` — ${detail}`}${cond ? '' : ` — ${win32FailHint}`}`)
+  console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${name}${cond || !detail ? '' : ` — ${detail}`}${cond ? '' : ` — ${hint}`}`)
   if (!cond) failures++
 }
 const section = (s: string): void => console.log(`\n── ${s} ──`)
@@ -196,6 +196,7 @@ section('(5) a direct Windows boot sets the console before the splash without op
     import { registerHooks, syncBuiltinESMExports } from 'node:module'
     import { pathToFileURL } from 'node:url'
     const calls = []
+    let liveSet = false
     let bytes = 0
     const entry = pathToFileURL(process.argv[1])
     const dir = new URL('.', entry).href
@@ -206,10 +207,18 @@ section('(5) a direct Windows boot sets the console before the splash without op
     cp.spawnSync = (exe, args, opts) => {
       if (exe.endsWith('chcp.com')) {
         calls.push([args[0] || 'query', Object.keys(opts.env).sort()])
+        if (args.length === 0) {
+          const original = cp.spawnSync
+          cp.spawnSync = (file, argv, options) => {
+            if (file.endsWith('chcp.com') && argv[0] === '65001') liveSet = true
+            return original(file, argv, options)
+          }
+          syncBuiltinESMExports()
+        }
         return { status: 0, stdout: '65001' }
       }
       if (args[0]?.endsWith('splash.mjs')) {
-        console.log(JSON.stringify({ calls, bytes }))
+        console.log(JSON.stringify({ calls, bytes, liveSet }))
         return { status: 130 }
       }
       throw new Error('unexpected child before splash: ' + exe)
@@ -222,8 +231,9 @@ section('(5) a direct Windows boot sets the console before the splash without op
   `
   const node = vendoredNodeIn(dist)
   const boot = spawnSync(existsSync(node) ? node : 'node', ['--input-type=module', '-e', probe, entry], { encoding: 'utf8', timeout: 15_000 })
-  const saw = JSON.parse(boot.stdout.trim() || '{}') as { calls?: [string, string[]][]; bytes?: number }
+  const saw = JSON.parse(boot.stdout.trim() || '{}') as { calls?: [string, string[]][]; bytes?: number; liveSet?: boolean }
   check(`the built Windows path queries and sets chcp with only SystemRoot before splash (child status ${boot.status})`, boot.status === 0 && JSON.stringify(saw.calls) === JSON.stringify([['query', ['SystemRoot']], ['65001', ['SystemRoot']]]))
+  check('the code-page set uses the current Node spawnSync binding after syncBuiltinESMExports', saw.liveSet === true, 'preserve live Node imports in build.ts; a plain constant captures the first spawnSync even after Node updates the binding')
   check(`the splash did not load the app (${saw.bytes ?? 0} bundle bytes, ceiling 2 MiB)`, saw.bytes !== undefined && saw.bytes < 2 * 1024 * 1024)
 }
 
