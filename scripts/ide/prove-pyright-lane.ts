@@ -1,14 +1,62 @@
 #!/usr/bin/env bun
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
 import { fakeCommand } from '../dap/fakeCommand.ts'
+import { encodeVendorPack, packVendorTree } from '../vendor/vendorPacks.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const CACHE = join(ROOT, 'dist', 'vendor', 'pyright')
+const EXTRACT = join(ROOT, 'vendor', 'pyright', 'extracted')
 const PINNED = (JSON.parse(readFileSync(join(ROOT, 'vendor', 'pyright.lock.json'), 'utf8')) as { version: string }).version
+
+function walk(dir: string, base = ''): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
+    const rel = base === '' ? entry.name : `${base}/${entry.name}`
+    return entry.isDirectory() ? walk(join(dir, entry.name), rel) : [rel]
+  })
+}
+
+function runQuiet(command: string, args: string[]): Promise<string> {
+  return new Promise(done => {
+    const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'] })
+    let out = ''
+    child.stdout.on('data', (chunk: Buffer) => (out += chunk.toString()))
+    child.stderr.on('data', (chunk: Buffer) => (out += chunk.toString()))
+    child.on('error', error => done(String(error)))
+    child.on('close', () => done(out))
+  })
+}
+
+function initializeOver(command: string, args: string[]): Promise<string> {
+  return new Promise(done => {
+    const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'] })
+    let out = ''
+    let err = ''
+    const timer = setTimeout(() => {
+      child.kill()
+      done(`no answer to initialize within 60 s: ${err.slice(-300)}`)
+    }, 60_000)
+    child.stderr.on('data', (chunk: Buffer) => (err += chunk.toString()))
+    child.stdout.on('data', (chunk: Buffer) => {
+      out += chunk.toString()
+      if (!out.includes('"id":1') || !out.includes('"capabilities"')) return
+      clearTimeout(timer)
+      child.kill()
+      done('initialized')
+    })
+    child.on('close', code => {
+      clearTimeout(timer)
+      done(`exited ${code} before answering initialize: ${err.slice(-300)}`)
+    })
+    const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { processId: process.pid, rootUri: null, capabilities: {} } })
+    child.stdin.write(`Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`)
+  })
+}
 
 let failures = 0
 function check(label: string, cond: boolean, detail = ''): void {
@@ -85,6 +133,75 @@ if (existsSync(CACHE)) {
     rmSync(empty, { recursive: true, force: true })
     restore('MERCURY_PYRIGHT_VENDOR_DIR')
     pyright._resetPyrightProbeCacheForTesting()
+  }
+} else {
+  console.log('  [SKIP — LOUD] vendor/pyright/extracted absent — run: bun run scripts/vendor/fetch-pyright.ts')
+  failures++
+}
+
+section('(2b) a pyright shipped as one pack runs from ~/.mercury/store/unpacked, unpacked on its first start')
+if (existsSync(join(EXTRACT, 'langserver.index.js'))) {
+  const arena = mkdtempSync(join(tmpdir(), 'pyright-pack-'))
+  const node = existsSync(join(ROOT, 'dist', 'vendor', 'node', 'bin', 'node')) ? join(ROOT, 'dist', 'vendor', 'node', 'bin', 'node') : process.execPath
+  try {
+    const packed = join(arena, 'pyright')
+    cpSync(EXTRACT, packed, { recursive: true })
+    const made = await packVendorTree(packed, 'pyright', { launcher: true })
+    const shipped = walk(packed).sort()
+    check('the packed tree ships five files where the plain tree ships 5,424 (scripts/vendor/vendorPacks.ts packVendorTree)', shipped.join() === '.vendor-manifest.json,LICENSE.txt,dist/typeshed-fallback/LICENSE,launch.cjs,pyright.pack', `${JSON.stringify(made)}; ${shipped.length} files: ${shipped.slice(0, 6).join(', ')}`)
+    process.env.MERCURY_CONFIG_DIR = join(arena, 'home')
+    process.env.MERCURY_PYRIGHT_VENDOR_DIR = packed
+    pyright._resetPyrightProbeCacheForTesting()
+    const probe = pyright.probeBuiltinPyright()
+    const target = probe.entryArgs?.[1] ?? ''
+    check(`a packed pin probes as BUNDLED ${PINNED}, started through its launcher into the store (probeBuiltinPyright in src/integrations/lsp/pyrightLane.ts)`, probe.available && probe.source === 'bundled' && probe.version === PINNED && probe.entry === join(packed, 'launch.cjs') && target.startsWith(join(arena, 'home', 'store', 'unpacked', `pyright-${PINNED}-`)) && !existsSync(target), JSON.stringify(probe))
+    const config = pyright.builtinPyrightServer()['mercury-pyright']
+    const answered = config === undefined ? 'no config' : await initializeOver(node, config.args ?? [])
+    check('the language server answers initialize through the pack on its first start', answered === 'initialized', answered)
+    const unpacked = target !== '' && existsSync(target) ? walk(target) : []
+    const maps = unpacked.filter(name => name.endsWith('.js.map')).sort()
+    check("the unpacked tree keeps pyright's source maps", maps.join() === 'dist/pyright-internal.js.map,dist/pyright-langserver.js.map,dist/pyright.js.map,dist/vendor.js.map', maps.join())
+    const vman = JSON.parse(readFileSync(join(EXTRACT, '.vendor-manifest.json'), 'utf8')) as { treeDigest: string }
+    const tree = unpacked.filter(name => name !== '.vendor-manifest.json' && name !== '.vendor-pack').map(name => `${name} ${createHash('sha256').update(readFileSync(join(target, name))).digest('hex')}`).sort().join('\n')
+    check('the unpacked tree is byte for byte the pinned tree (its treeDigest recomputes)', createHash('sha256').update(tree).digest('hex') === vman.treeDigest)
+    const racers = await Promise.all(Array.from({ length: 4 }, () => runQuiet(node, [join(packed, 'launch.cjs'), join(packed, 'pyright.pack'), join(arena, 'race'), 'index.js', '--version'])))
+    check('four first starts racing for one folder all run, and one tree is left with no stage behind', racers.every(out => out.includes(`pyright ${PINNED}`)) && readdirSync(arena).filter(name => name.startsWith('race')).join() === 'race', `${racers.map(out => out.trim().slice(0, 40)).join(' | ')}; ${readdirSync(arena).join(', ')}`)
+    const { ensureUnpackedVendorPack } = await import('../../src/platform/archive/vendorPack.ts')
+    const hostile: Array<[string, Array<{ path: string; mode: number; bytes: Uint8Array }>]> = [
+      ['a name that climbs out', [{ path: '../escaped.txt', mode: 0o644, bytes: Buffer.from('x') }]],
+      ['an absolute name', [{ path: '/tmp/absolute.txt', mode: 0o644, bytes: Buffer.from('x') }]],
+      ['a backslash name', [{ path: 'a\\..\\..\\b.txt', mode: 0o644, bytes: Buffer.from('x') }]],
+      ['one name twice by case', [{ path: 'Same.txt', mode: 0o644, bytes: Buffer.from('x') }, { path: 'same.txt', mode: 0o644, bytes: Buffer.from('y') }]],
+    ]
+    for (const [label, entries] of hostile) {
+      const file = join(arena, 'hostile.pack')
+      writeFileSync(file, encodeVendorPack('0', entries))
+      const outcome = (() => {
+        try {
+          ensureUnpackedVendorPack(file, join(arena, 'hostile', 'tree'))
+          return 'unpacked'
+        } catch (error) {
+          return String(error)
+        }
+      })()
+      check(`a pack holding ${label} is refused before one file is written (readVendorPack in src/platform/archive/vendorPack.ts)`, outcome !== 'unpacked' && !existsSync(join(arena, 'hostile', 'tree')) && !existsSync(join(arena, 'escaped.txt')), outcome)
+    }
+    const good = readFileSync(join(packed, 'pyright.pack'))
+    good[good.length - 1] ^= 0xff
+    writeFileSync(join(arena, 'flipped.pack'), good)
+    const flipped = (() => {
+      try {
+        ensureUnpackedVendorPack(join(arena, 'flipped.pack'), join(arena, 'flipped'))
+        return 'unpacked'
+      } catch (error) {
+        return String(error)
+      }
+    })()
+    check('a pack whose bytes no longer match its header is refused', flipped.includes('does not match the sha256') && !existsSync(join(arena, 'flipped')), flipped)
+  } finally {
+    restore('MERCURY_CONFIG_DIR', 'MERCURY_PYRIGHT_VENDOR_DIR')
+    pyright._resetPyrightProbeCacheForTesting()
+    rmSync(arena, { recursive: true, force: true })
   }
 } else {
   console.log('  [SKIP — LOUD] vendor/pyright/extracted absent — run: bun run scripts/vendor/fetch-pyright.ts')
