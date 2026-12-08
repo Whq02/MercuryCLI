@@ -1,8 +1,10 @@
 import { writeSync } from 'node:fs'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { releaseLauncherFrame } from '../../platform/substrate/launcherFrame.js'
 import { answersInRows } from '../sessionArgs.js'
 
 export async function reportStartupFailure(error: unknown): Promise<void> {
+  releaseLauncherFrame()
   try {
     const { inspectRunArgs } = await import('../../daemon/runner/runArgs.js')
     if (answersInRows(inspectRunArgs(process.argv.slice(2)))) {

@@ -38,12 +38,6 @@ async function main(): Promise<void> {
 
 async function startupFailed(error: unknown): Promise<void> {
   try {
-    const { releaseLauncherFrame } = await import('../../platform/substrate/launcherFrame.js')
-    releaseLauncherFrame()
-  } catch (failure) {
-    passedOver(failure)
-  }
-  try {
     const { reportStartupFailure } = await import('./startupFailure.js')
     await reportStartupFailure(error)
   } catch (failure) {
