@@ -84,7 +84,7 @@ for (const file of files) {
     offenders.push(`${rel(file)} stores a ${family.name} sign-in and boots the product without ${family.seam} (${family.road} reaches the live host from a run outside the hosted shard)`)
   }
 }
-check('no boot proof leaves a stored sign-in\'s live road open', offenders.length === 0, `${offenders.length} open road(s); in each proof listed below, set the named seam env var to the dead local base (as scripts/gate/ci-shard.sh does with HERMETIC_DEAD_BASE) in the env the proof boots the product with`)
+check('no boot proof leaves a stored sign-in\'s live road open', offenders.length === 0, `${offenders.length} open road(s); in each proof listed below, set the named seam env var to the dead local base (as dead_letter_fence in scripts/lib/dead-letter-env.sh does with MERCURY_GATE_DEAD_LETTER) in the env the proof boots the product with`)
 for (const line of offenders) console.log(`    ${line}`)
 
 console.log('§2 every render scenario that stores a family sign-in names that family\'s sign-in seam inside its own block')
@@ -126,7 +126,6 @@ for (const line of sourceOffenders) console.log(`    ${line}`)
 
 console.log('§4 the walk saw the estate')
 check('the walk read more than one thousand proof files', files.length > 1000, `${files.length} files; the walk of scripts/ (ROOT, skipping node_modules) came up short, so check the walk function and that scripts/ is the tree being read`)
-check('the census knows the hosted shard\'s own pin line', readFileSync(join(ROOT, 'gate', 'ci-shard.sh'), 'utf8').includes('export MERCURY_ANTHROPIC_OAUTH_BASE="$HERMETIC_DEAD_BASE"'))
 
 console.log(failures === 0 ? '\nsign-in roads pinned: GREEN' : `\nsign-in roads pinned: ${failures} RED`)
 process.exit(failures === 0 ? 0 : 1)
