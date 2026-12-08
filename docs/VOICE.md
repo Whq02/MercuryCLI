@@ -27,13 +27,13 @@ it held back. With voice off, space is a space.
 A terminal reports a hold through key repeat. Keep other keys still while
 holding space. If key repeat is off, use `/voice` to start and stop without
 holding a key. The footer shows `recording` during a take and `transcribing…`
-while Whisper decodes it. A take stops automatically after five minutes.
+while the take is decoded. A take stops automatically after five minutes.
 
 ## Whisper and speech models
 
 The release archive carries the Whisper driver for its platform, including
-Windows ARM64. The speech model downloads separately on first use. Whisper runs
-on the CPU, or uses Metal on Apple silicon. The x86-64 driver requires AVX2, FMA
+Windows ARM64. The speech model downloads separately on first use. The driver
+runs on the CPU, or uses Metal on Apple silicon. The x86-64 driver requires AVX2, FMA
 and F16C. An unsupported CPU or a driver that cannot load is reported with its
 reason; voice does not switch to a remote service.
 
@@ -56,7 +56,7 @@ its size. The catalogue's sizes and digests are in
 ## Transcribing a file
 
 Ask Mercury to read a local audio or video file, for example “Transcribe
-this recording.wav”. Read returns the duration and Whisper model, then numbered
+this recording.wav”. Read returns the duration and the speech model, then numbered
 segments with start times such as `[00:01:23] words`. Use `offset`, `limit` or
 `ranges` to read part of a long transcript. Transcripts are cached by file content
 and model alongside other extracted text; reading the same file again reuses them.
