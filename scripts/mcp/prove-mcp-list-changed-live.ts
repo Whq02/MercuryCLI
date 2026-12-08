@@ -144,7 +144,46 @@ try {
   const result = await client.client.callTool({ name: 'image_generate', arguments: { prompt: 'a rune', model: 'qwen-image-21' } })
   check('a call with the new model name is accepted by the server', j(result.content).includes('with qwen-image-21'), 'the image_generate tool of scripts/mcp/_fixture-list-changed-server.mjs did not accept the installed model: ' + j(result.content))
 
-  section('§5 /mcp reconnect for a server that does not announce: the reconnected server starts with the installed model and its tools are read afresh')
+  section('§5 the runner hears resources/list_changed and prompts/list_changed: each re-reads its own list, and the tools and their rendered definitions stay as they are')
+  const { registerMcpListChanged } = await import('../../src/daemon/runner/boot/watchLiveMcp.ts')
+  const { untilAsync } = await import('../lib/untilAsync.ts')
+  const asked: string[] = []
+  const request = client.client.request
+  client.client.request = ((...args: Parameters<typeof request>) => {
+    asked.push(String((args[0] as { method?: string }).method))
+    return request.apply(client.client, args)
+  }) as typeof request
+  const toolsHeld = [...(await mcp.fetchToolsForClient(client)), ...mcp.supplementaryToolsForMcpClient(client)]
+  const opening = getDefaultAppState()
+  let state = { ...opening, mcp: { ...opening.mcp, clients: [client], tools: toolsHeld, commands: await mcp.fetchCommandsForClient(client), resources: { [NAME]: await mcp.fetchResourcesForClient(client) } } }
+  let changes = 0
+  let queue: Promise<unknown> = Promise.resolve()
+  registerMcpListChanged(client, {
+    getAppState: () => state,
+    setAppState: (update: (previous: typeof state) => typeof state) => {
+      state = update(state)
+    },
+    serializeMcpChange: (work: () => Promise<unknown>) => {
+      changes++
+      const run = queue.then(work)
+      queue = run.catch(() => {})
+      return run
+    },
+  } as never)
+  getToolSchemaCache().set('rendered-before-the-note', { name: 'rendered-before-the-note', input_schema: { type: 'object' } } as never)
+  asked.length = 0
+  const added = await client.client.callTool({ name: 'add_note', arguments: {} })
+  const heard = await untilAsync(() => changes >= 2, 10_000, 20)
+  await queue
+  client.client.request = request
+  const LISTS_FIX = 'registerMcpListChanged in src/daemon/runner/boot/watchLiveMcp.ts must re-read only the list a notification names; resources and prompts never refetch tools/list or call requestDeliberateToolChange'
+  check('the server added a note resource and a note prompt and announced both lists', j(added.content).includes('added a note') && heard, `${changes} list changes heard: ${j(added.content)}`)
+  check('the two notifications re-read resources/list and prompts/list, never tools/list', asked.includes('resources/list') && asked.includes('prompts/list') && !asked.includes('tools/list'), `${LISTS_FIX}: asked ${j(asked)}`)
+  check('the session keeps the very tool objects it held', state.mcp.tools.length === toolsHeld.length && state.mcp.tools.every((tool, at) => tool === toolsHeld[at]), `${LISTS_FIX}: ${state.mcp.tools.length} tools after, ${toolsHeld.length} before`)
+  check('the rendered tool definitions survive, so the next request renders nothing again', getToolSchemaCache().has('rendered-before-the-note'), LISTS_FIX)
+  check('the note resource and the note prompt reach the session', (state.mcp.resources[NAME] ?? []).some(resource => resource.uri === 'media://note') && state.mcp.commands.some(command => command.name.endsWith('__note')), `${LISTS_FIX}: ${j(Object.keys(state.mcp.resources))} ${j(state.mcp.commands.map(command => command.name))}`)
+
+  section('§6 /mcp reconnect for a server that does not announce: the reconnected server starts with the installed model and its tools are read afresh')
   await mcp.clearServerCache(NAME, scoped)
   const again = await mcp.reconnectMcpServerImpl(NAME, scoped)
   check('the reconnect landed with the three-model image_generate and media_models', again.client.type === 'connected' && again.tools.map(nameOf).includes(modelsName) && j((again.tools.find(tool => tool.name === generateName) as { inputJSONSchema?: unknown })?.inputJSONSchema).includes('qwen-image-21'), 'reconnectMcpServerImpl (src/integrations/mcp/client.ts) must read the tools afresh after clearServerCache: ' + j(again.tools.map(nameOf)))
