@@ -13,6 +13,8 @@ import {
 import { mercuryLspEnabled } from './mercuryLsp.js'
 import type { ScopedLspServerConfig } from './types.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { VENDOR_PACK_LAUNCHER, vendorPackFile } from '../../platform/archive/vendorPack.js'
+import { unpackedVendorDir } from '../../platform/archive/unpackedVendor.js'
 
 export const MERCURY_PYRIGHT_SERVER_NAME = 'mercury-pyright'
 
@@ -32,14 +34,24 @@ interface PyrightProbe {
   available: boolean
   source?: 'project-local' | 'bundled' | 'path'
   entry?: string
+  entryArgs?: string[]
   version?: string
   reason?: string
 }
 
-function pyrightVendorRoot(): string | null {
+function pyrightVendorServer(): { root: string; entry: string; entryArgs?: string[] } | null {
   const override = flagEnv('MERCURY_PYRIGHT_VENDOR_DIR')
   const root = override && override !== '' ? override : path.resolve(__dirname, 'vendor', 'pyright')
-  return existsSync(path.join(root, 'langserver.index.js')) ? root : null
+  if (existsSync(path.join(root, 'langserver.index.js'))) return { root, entry: path.join(root, 'langserver.index.js') }
+  const pack = path.join(root, vendorPackFile('pyright'))
+  const launcher = path.join(root, VENDOR_PACK_LAUNCHER)
+  if (!existsSync(pack) || !existsSync(launcher)) return null
+  try {
+    return { root, entry: launcher, entryArgs: [pack, unpackedVendorDir('pyright', pack), 'langserver.index.js'] }
+  } catch (error) {
+    passedOver(error)
+    return null
+  }
 }
 
 function resolveWorkspacePyright(root: string): { entry: string; version?: string } | null {
@@ -76,7 +88,7 @@ export function probeBuiltinPyright(): PyrightProbe {
   let result: PyrightProbe
   const pin = flagEnv('MERCURY_PYRIGHT_VENDOR_DIR')
   if (pin && pin !== '') {
-    const pinned = pyrightVendorRoot()
+    const pinned = pyrightVendorServer()
     if (!pinned) {
       result = {
         available: false,
@@ -87,7 +99,7 @@ export function probeBuiltinPyright(): PyrightProbe {
     }
     let version: string | undefined
     try {
-      const vman = JSON.parse(readFileSync(path.join(pinned, '.vendor-manifest.json'), 'utf8')) as { version?: string }
+      const vman = JSON.parse(readFileSync(path.join(pinned.root, '.vendor-manifest.json'), 'utf8')) as { version?: string }
       version = typeof vman.version === 'string' ? vman.version : undefined
     } catch (error) {
       passedOver(error)
@@ -95,14 +107,15 @@ export function probeBuiltinPyright(): PyrightProbe {
     result = {
       available: true,
       source: 'bundled',
-      entry: path.join(pinned, 'langserver.index.js'),
+      entry: pinned.entry,
+      ...(pinned.entryArgs ? { entryArgs: pinned.entryArgs } : {}),
       ...(version ? { version } : {}),
     }
     probeCache = { at: now, key, result }
     return result
   }
   const workspace = resolveWorkspacePyright(getCwd())
-  const vendorRoot = workspace ? null : pyrightVendorRoot()
+  const vendored = workspace ? null : pyrightVendorServer()
   if (workspace) {
     result = {
       available: true,
@@ -110,11 +123,11 @@ export function probeBuiltinPyright(): PyrightProbe {
       entry: workspace.entry,
       ...(workspace.version ? { version: workspace.version } : {}),
     }
-  } else if (vendorRoot) {
+  } else if (vendored) {
     let version: string | undefined
     try {
       const vman = JSON.parse(
-        readFileSync(path.join(vendorRoot, '.vendor-manifest.json'), 'utf8'),
+        readFileSync(path.join(vendored.root, '.vendor-manifest.json'), 'utf8'),
       ) as { version?: string }
       version = typeof vman.version === 'string' ? vman.version : undefined
     } catch (error) {
@@ -123,7 +136,8 @@ export function probeBuiltinPyright(): PyrightProbe {
     result = {
       available: true,
       source: 'bundled',
-      entry: path.join(vendorRoot, 'langserver.index.js'),
+      entry: vendored.entry,
+      ...(vendored.entryArgs ? { entryArgs: vendored.entryArgs } : {}),
       ...(version ? { version } : {}),
     }
   } else {
@@ -163,7 +177,7 @@ export function builtinPyrightServer(): Record<string, ScopedLspServerConfig> {
   return {
     [MERCURY_PYRIGHT_SERVER_NAME]: {
       command: probe.source === 'path' ? probe.entry : process.execPath,
-      args: probe.source === 'path' ? ['--stdio'] : [probe.entry, '--stdio'],
+      args: probe.source === 'path' ? ['--stdio'] : [probe.entry, ...(probe.entryArgs ?? []), '--stdio'],
       extensionToLanguage: { ...PY_EXTENSION_TO_LANGUAGE },
       transport: 'stdio',
       workspaceFolder,

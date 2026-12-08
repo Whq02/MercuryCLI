@@ -1,9 +1,10 @@
 
 import { spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { zstdDecompressSync } from 'node:zlib'
 import { flagEnabled, flagEnv } from '../substrate/flagRegistry.js'
 import { logForDebugging } from '../logs/debugLog.js'
 import { HELD_TIER_NODE_FLAGS, optimisingTierCanBeHeld, withOptimisingTierHeld } from './wasmTiering.js'
@@ -47,7 +48,7 @@ interface TreeSitterModule {
     new (): TSParser
     init(opts: { locateFile: (file: string) => string }): Promise<void>
   }
-  Language: { load(p: string): Promise<unknown> }
+  Language: { load(input: string | Uint8Array): Promise<unknown> }
 }
 
 
@@ -96,6 +97,19 @@ interface EngineResolution {
 interface EngineUnavailable {
   state: 'unavailable'
   note: string
+}
+
+export function grammarFileNames(wasm: string): [plain: string, packed: string] {
+  return [wasm, `${wasm}.zst`]
+}
+
+export function grammarWasmFile(dir: string, wasm: string): string | null {
+  const found = grammarFileNames(wasm).find(name => existsSync(path.join(dir, name)))
+  return found === undefined ? null : path.join(dir, found)
+}
+
+function grammarInput(file: string): string | Uint8Array {
+  return file.endsWith('.zst') ? zstdDecompressSync(readFileSync(file)) : file
 }
 
 function isEngineDir(dir: string): boolean {
@@ -218,8 +232,8 @@ export function loadGrammarEngine(): Promise<LoadedEngine | EngineUnavailable> {
       async loadLanguage(lang: PolyglotLanguage) {
         const cached = languageCache.get(lang.name)
         if (cached) return cached
-        const wasmPath = path.join(dir, lang.wasm)
-        if (!existsSync(wasmPath)) {
+        const wasmPath = grammarWasmFile(dir, lang.wasm)
+        if (wasmPath === null) {
           return { state: 'unavailable' as const, note: `grammar '${lang.name}' missing (${lang.wasm} not in ${dir})` }
         }
         if (lang.fragile) {
@@ -227,7 +241,7 @@ export function loadGrammarEngine(): Promise<LoadedEngine | EngineUnavailable> {
           if (verdict !== null) return verdict
         }
         try {
-          const loaded = await withLibraryChannelsRouted(() => mod.Language.load(wasmPath))
+          const loaded = await withLibraryChannelsRouted(() => mod.Language.load(grammarInput(wasmPath)))
           const declared = (loaded as { name?: unknown } | null)?.name
           if (typeof declared === 'string' && declared.length > 0) {
             const fold = (n: string): string => n.toLowerCase().replace(/[-_]/g, '')
@@ -263,7 +277,8 @@ const FRAGILE_PROBE_SOURCE = [
   '(async () => {',
   '  await mod.Parser.init({ locateFile: f => path.join(dir, f) });',
   '  const parser = new mod.Parser();',
-  '  parser.setLanguage(await mod.Language.load(wasm));',
+  "  const input = wasm.endsWith('.zst') ? require('node:zlib').zstdDecompressSync(require('node:fs').readFileSync(wasm)) : wasm;",
+  '  parser.setLanguage(await mod.Language.load(input));',
   "  const tree = parser.parse('print(1)');",
   '  if (!tree || !tree.rootNode) process.exit(8);',
   '  process.exit(0);',
@@ -383,7 +398,7 @@ const SHARED_RUNTIME_WARMUP = 'def warm(a):\n    return [a, "s", 1.5]\n\nwarm(\n
 
 async function warmSharedRuntime(engine: LoadedEngine): Promise<void> {
   engine.sharedRuntimeWarm = true
-  const free = POLYGLOT_LANGUAGES.find(l => !l.baseline && !l.fragile && existsSync(path.join(engine.dir, l.wasm)))
+  const free = POLYGLOT_LANGUAGES.find(l => !l.baseline && !l.fragile && grammarWasmFile(engine.dir, l.wasm) !== null)
   if (!free) return
   const language = await engine.loadLanguage(free)
   if (typeof language === 'object' && language !== null && (language as { state?: string }).state === 'unavailable') return

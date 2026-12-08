@@ -2,6 +2,7 @@
 
 import { createHash } from 'node:crypto'
 import { extractTarGz } from './tarExtract.ts'
+import { GRAMMAR_ZSTD_LEVEL, grammarWasmNames, prepackGrammars } from './grammarZstd.ts'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, join, relative, resolve } from 'node:path'
 
@@ -10,6 +11,8 @@ const LOCK_PATH = join(ROOT, 'vendor', 'grammars.lock.json')
 const CACHE_DIR = join(ROOT, 'vendor', 'grammars')
 const TARBALL_DIR = join(CACHE_DIR, 'tarball')
 const EXTRACT_DIR = join(CACHE_DIR, 'extracted')
+const PACKED_DIR = join(CACHE_DIR, 'packed')
+const VSCODE_WASM_DIR = join(ROOT, 'node_modules', '@vscode', 'tree-sitter-wasm', 'wasm')
 const VENDOR_MANIFEST = join(EXTRACT_DIR, '.vendor-manifest.json')
 
 interface LockGrammar {
@@ -271,6 +274,16 @@ function extractSelected(lock: Lock, tarballPath: string, overrides: Map<string,
   )
 }
 
+function prepackForTheBuild(lock: Lock): void {
+  const fetched = lock.grammars.map(g => readFileSync(join(EXTRACT_DIR, g.wasm)))
+  const vscode = existsSync(VSCODE_WASM_DIR) ? grammarWasmNames(VSCODE_WASM_DIR).map(name => readFileSync(join(VSCODE_WASM_DIR, name))) : []
+  const result = prepackGrammars(PACKED_DIR, [...fetched, ...vscode])
+  console.log(
+    `fetch-grammars: ${fetched.length + vscode.length} grammars prepacked as zstd ${GRAMMAR_ZSTD_LEVEL} for the build in vendor/grammars/packed ` +
+      `(${result.packed} packed now, ${result.kept} kept, ${result.dropped} dropped${vscode.length === 0 ? '; no node_modules/@vscode/tree-sitter-wasm, the build packs those grammars itself' : ''})`,
+  )
+}
+
 async function main(): Promise<void> {
   const lock = readLock()
   const invalid = cacheInvalidReason(lock)
@@ -286,7 +299,8 @@ async function main(): Promise<void> {
   }
 
   if (invalid === null && !force) {
-    console.log(`fetch-grammars: cache already valid for ${lock.name} ${lock.version} — nothing to do (--force re-fetches)`)
+    console.log(`fetch-grammars: cache already valid for ${lock.name} ${lock.version} (--force re-fetches)`)
+    prepackForTheBuild(lock)
     process.exit(0)
   }
 
@@ -321,6 +335,7 @@ async function main(): Promise<void> {
 
   const post = cacheInvalidReason(lock)
   if (post !== null) fail(`post-extraction validation failed: ${post}`)
+  prepackForTheBuild(lock)
   console.log(`fetch-grammars: DONE — ${lock.grammars.length} grammars ready for the build (bun run build.ts)`)
 }
 

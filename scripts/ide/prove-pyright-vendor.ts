@@ -99,7 +99,7 @@ if (existsSync(DIST_MANIFEST)) {
   }
   check('manifest carries the pyright record', m.pyright !== undefined, 'build.ts must write a pyright record into dist/manifest.json; rebuild with bun run build.ts')
   if (m.pyright?.vendored) {
-    check('vendored claim ⇒ the server entry ships', existsSync(join(DIST_VENDOR, 'langserver.index.js')), 'build.ts must copy vendor/pyright/extracted into dist/vendor/pyright when the manifest says vendored')
+    check('vendored claim ⇒ the server entry ships', existsSync(join(DIST_VENDOR, 'pyright.pack')) && existsSync(join(DIST_VENDOR, 'launch.cjs')), 'build.ts must copy vendor/pyright/extracted into dist/vendor/pyright when the manifest says vendored')
     check('vendored version matches the lock', m.pyright.version === lock.version, 'dist/manifest.json is stale against vendor/pyright.lock.json; rebuild with bun run build.ts')
     check('vendored sha512 matches the lock', m.pyright.sha512 === lock.sha512, 'dist/manifest.json is stale against vendor/pyright.lock.json; rebuild with bun run build.ts')
     check("degraded[] carries no 'python-intelligence'", !m.degraded.includes('python-intelligence'), 'build.ts must not list python-intelligence in degraded when the manifest says pyright is vendored')

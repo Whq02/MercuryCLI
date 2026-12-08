@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, statSync } from 'node:fs'
 import { dirname, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -73,6 +73,8 @@ export const launcherFor = target => (target.startsWith('windows-') ? 'mercury.c
 
 const sha256File = path => createHash('sha256').update(readFileSync(path)).digest('hex')
 
+const memberDigest = path => (lstatSync(path).isSymbolicLink() ? `symlink ${createHash('sha256').update(readlinkSync(path)).digest('hex')}` : sha256File(path))
+
 export function walkPayloadFiles(dir, base = '') {
   const out = []
   for (const name of readdirSync(dir)) {
@@ -81,8 +83,8 @@ export function walkPayloadFiles(dir, base = '') {
     if (/[\u0000-\u001f\u007f]/.test(name)) {
       throw new Error(`a name in the payload holds a control character, so the digest cannot tell its files apart: ${JSON.stringify(rel).slice(0, 120)}`)
     }
-    if (statSync(full).isDirectory()) out.push(...walkPayloadFiles(full, rel))
-    else out.push({ path: rel, bytes: statSync(full).size })
+    if (lstatSync(full).isDirectory()) out.push(...walkPayloadFiles(full, rel))
+    else out.push({ path: rel, bytes: lstatSync(full).size })
   }
   return out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
 }
@@ -91,7 +93,7 @@ export function payloadDigestOf(dir) {
   const h = createHash('sha256')
   for (const f of walkPayloadFiles(dir)) {
     if (f.path === 'manifest.json') continue
-    h.update(`${f.path}\n${sha256File(join(dir, f.path))}\n`)
+    h.update(`${f.path}\n${memberDigest(join(dir, f.path))}\n`)
   }
   return h.digest('hex')
 }

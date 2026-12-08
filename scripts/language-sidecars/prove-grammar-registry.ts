@@ -3,10 +3,11 @@
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { zstdDecompressSync } from 'node:zlib'
 
 const ROOT = join(import.meta.dir, '..', '..')
 const { GRAMMAR_REGISTRY, GRAMMAR_ENGINE_RUNTIME_FILES } = await import('../../src/platform/grammars/grammarRegistry.ts')
-const { languageForFile, languageByName, patternLanguageForFile } = await import('../../src/platform/grammars/grammarFacility.ts')
+const { grammarFileNames, grammarWasmFile, languageForFile, languageByName, patternLanguageForFile } = await import('../../src/platform/grammars/grammarFacility.ts')
 
 let failures = 0
 function check(label: string, ok: boolean, detail = ''): void {
@@ -79,12 +80,25 @@ function check(label: string, ok: boolean, detail = ''): void {
     const expected = packDegraded
       ? GRAMMAR_REGISTRY.filter(g => (g.source ?? 'vscode-pack') === 'vscode-pack')
       : GRAMMAR_REGISTRY
-    const missing = expected.filter(g => !existsSync(join(dist, g.wasm))).map(g => g.wasm)
+    const missing = expected.filter(g => grammarWasmFile(dist, g.wasm) === null).map(g => g.wasm)
     check(`dist ships every ${packDegraded ? 'vscode-pack (degraded honest)' : 'registry'} wasm`, missing.length === 0, missing.join(','))
     const registered = new Set(GRAMMAR_REGISTRY.map(g => g.wasm))
-    const shipped = readdirSync(dist).filter(f => f.startsWith('tree-sitter-') && f.endsWith('.wasm'))
+    const shipped = readdirSync(dist).filter(f => /^tree-sitter-.+\.wasm(?:\.zst)?$/.test(f)).map(f => f.replace(/\.zst$/, ''))
     const extra = shipped.filter(f => !registered.has(f))
     check('dist ships NO unregistered grammar wasm', extra.length === 0, extra.join(','))
+    const twice = GRAMMAR_REGISTRY.filter(g => grammarFileNames(g.wasm).every(name => existsSync(join(dist, name)))).map(g => g.wasm)
+    check('dist ships each grammar once: plain or packed, never both', twice.length === 0, twice.join(','))
+    const lockSha = new Map((JSON.parse(readFileSync(join(ROOT, 'vendor', 'grammars.lock.json'), 'utf8')) as { grammars: Array<{ wasm: string; sha256: string }> }).grammars.map(g => [g.wasm, g.sha256]))
+    const vscodeDir = join(ROOT, 'node_modules', '@vscode', 'tree-sitter-wasm', 'wasm')
+    const unfaithful = expected.filter(g => {
+      const file = grammarWasmFile(dist, g.wasm)
+      if (file === null) return false
+      const bytes = file.endsWith('.zst') ? zstdDecompressSync(readFileSync(file)) : readFileSync(file)
+      return (g.source ?? 'vscode-pack') === 'vscode-pack'
+        ? !bytes.equals(readFileSync(join(vscodeDir, g.wasm)))
+        : createHash('sha256').update(bytes).digest('hex') !== lockSha.get(g.wasm)
+    }).map(g => g.wasm)
+    check('every shipped grammar, decoded when packed, is byte for byte its source (the vscode package or the lock pin)', unfaithful.length === 0, unfaithful.join(','))
     for (const f of GRAMMAR_ENGINE_RUNTIME_FILES) check(`runtime file ${f} present`, existsSync(join(dist, f)))
     check('LICENSE present', existsSync(join(dist, 'LICENSE')))
     if (!packDegraded) {

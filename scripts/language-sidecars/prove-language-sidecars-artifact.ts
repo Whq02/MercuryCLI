@@ -74,18 +74,21 @@ const bundle = join(stage, 'dist', 'mercury.mjs')
   check('isolated: 57 grammar wasms shipped', vendor.grammars.length === 57, String(vendor.grammars.length), 'dist/vendor/treesitter/vendor.json, written by build.ts, must list exactly 57 grammar wasms; run bun run setup then bun run build.ts, or update the count here if the pack was changed on purpose')
   const probe = `
     const path = require('path');
+    const fs = require('fs');
+    const zlib = require('zlib');
     const dir = ${JSON.stringify(join(stage, 'dist', 'vendor', 'treesitter'))};
     const ts = require(path.join(dir, 'tree-sitter.js'));
     const mod = ts.Parser ? ts : (ts.default ?? ts);
     mod.Parser.init({ locateFile: f => path.join(dir, f) }).then(async () => {
-      const lang = await mod.Language.load(path.join(dir, 'tree-sitter-toml.wasm'));
+      const file = path.join(dir, 'tree-sitter-toml.wasm');
+      const lang = await mod.Language.load(fs.existsSync(file) ? file : zlib.zstdDecompressSync(fs.readFileSync(file + '.zst')));
       const p = new mod.Parser(); p.setLanguage(lang);
       const tree = p.parse('[a]\\nb = "c"\\n');
       console.log('PARSED', tree.rootNode.type, tree.rootNode.hasError);
     }).catch(e => { console.error('ENGINE FAIL', e.message); process.exit(1) });
   `
   const r = spawnSync('node', ['-e', probe], { encoding: 'utf8', timeout: 60_000 })
-  check('isolated: the S2 pack grammar PARSES under stock node', r.status === 0 && r.stdout.includes('PARSED') && r.stdout.includes('false'), (r.stderr || r.stdout).slice(0, 160), 'the vendored engine and tree-sitter-toml.wasm in dist/vendor/treesitter must load and parse under stock node with no parse error; rebuild the vendored grammar pack with bun run setup')
+  check('isolated: the S2 pack grammar PARSES under stock node', r.status === 0 && r.stdout.includes('PARSED') && r.stdout.includes('false'), (r.stderr || r.stdout).slice(0, 160), 'the vendored engine and tree-sitter-toml.wasm (or tree-sitter-toml.wasm.zst) in dist/vendor/treesitter must load and parse under stock node with no parse error; rebuild the vendored grammar pack with bun run setup')
 }
 
 {

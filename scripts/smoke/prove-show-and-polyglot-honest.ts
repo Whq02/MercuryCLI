@@ -1,8 +1,9 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { zstdCompressSync } from 'node:zlib'
 
 process.env.NODE_ENV = 'test'
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
@@ -63,13 +64,14 @@ section('§3 FC-049 — the measured polyglot count')
   const src = join(ROOT, 'node_modules', '@vscode', 'tree-sitter-wasm', 'wasm')
   copyFileSync(join(src, 'tree-sitter.js'), join(engineDir, 'tree-sitter.js'))
   copyFileSync(join(src, 'tree-sitter.wasm'), join(engineDir, 'tree-sitter.wasm'))
+  writeFileSync(join(engineDir, 'tree-sitter-python.wasm.zst'), zstdCompressSync(readFileSync(join(src, 'tree-sitter-python.wasm'))))
   const run = spawnSync('node', [DIST, 'health', '--json', '--only', 'anvil-workbench-fast'], {
     env: { ...process.env, MERCURY_CONFIG_DIR: home, MERCURY_TREESITTER_VENDOR_DIR: engineDir },
     encoding: 'utf8',
     timeout: 120_000,
   })
   const record = run.stdout ?? ''
-  check('the row reports a measured shortfall, never the constant', /0 of \d+ languages present/.test(record), record.match(/polyglot[^\\n"]{0,90}/)?.[0], 'the anvil-workbench-fast health row must print the measured count of present tree-sitter languages; fix the polyglot patterns line in src/platform/health/sections/coding-loop-fast.ts, and check that node_modules/@vscode/tree-sitter-wasm/wasm holds tree-sitter.js and tree-sitter.wasm')
+  check('the row reports a measured shortfall, never the constant, and counts a grammar shipped as .wasm.zst', /1 of \d+ languages present/.test(record), record.match(/polyglot[^\\n"]{0,90}/)?.[0], 'the anvil-workbench-fast health row must print the measured count of present tree-sitter languages, a <wasm>.zst counting as present; fix the polyglot patterns line in src/platform/health/sections/coding-loop-fast.ts, and check that node_modules/@vscode/tree-sitter-wasm/wasm holds tree-sitter.js, tree-sitter.wasm and tree-sitter-python.wasm')
   rmSync(home, { recursive: true, force: true })
   rmSync(engineDir, { recursive: true, force: true })
 }

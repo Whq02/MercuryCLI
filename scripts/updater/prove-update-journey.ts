@@ -325,14 +325,37 @@ console.log('── §3c install uses the same signature gate and exception ─�
   }
 }
 
+console.log('── §3d install smokes the archive it runs from before it promotes a copy ──')
+{
+  seedInstalled(V_OLD)
+  const dir = join(scratch, 'install-smoke-fails')
+  makePayload(dir, '9.9.0-beta.7', { bundlePath: DIST })
+  const r = runCli(['install', '--allow-unsigned'], { fixtures: happyFixtures, dist: join(dir, 'mercury.mjs') })
+  const all = r.stdout + r.stderr
+  check('an archive that fails its smoke is refused with no version folder promoted', r.code === 1 && all.includes('smoke') && !existsSync(join(versionsDir, '9.9.0-beta.7')) && currentPointer() === V_OLD, all.slice(0, 300))
+}
+
+console.log('── §3e a crashed update\'s download is swept before the next one downloads ──')
+{
+  seedInstalled(V_OLD)
+  const crashed = join(versionsDir, '.download-999999999')
+  mkdirSync(crashed, { recursive: true })
+  writeFileSync(join(crashed, 'partial'), 'bytes a crashed download left\n')
+  const f = makeFixtures('sweep-before-download', [{ version: V_OLD }, { version: V_NEW }])
+  const r = runCli(['update', '--allow-unsigned'], { fixtures: f, env: { GH_SHIM_SKIP_SUMS: '1' } })
+  check('the dead download is gone even though this update is refused at download', r.code === 1 && !existsSync(crashed), (r.stdout + r.stderr).slice(0, 300))
+}
+
 console.log('── §4 post-switch smoke failure ⇒ automatic restore ──')
 {
   seedInstalled(V_OLD)
+  writeFileSync(join(versionsDir, 'previous.txt'), '8.8.0-beta.1\n')
   const f = makeFixtures('post-switch-fail', [{ version: V_OLD }, { version: V_NEW, payload: { postSwitchFail: true } }])
   const r = runCli(['update', '--allow-unsigned'], { fixtures: f })
   const all = r.stdout + r.stderr
   check('post-switch failure exits 1 + says restored', r.code === 1 && all.includes('previous version was restored'), all.slice(0, 300))
   check('pointer automatically restored', currentPointer() === V_OLD)
+  check('the restore puts back the rollback target the install named before, not the restored version itself', previousPointer() === '8.8.0-beta.1', String(previousPointer()))
 }
 
 console.log('── §5 access unavailable · concurrent lock · rollback refusals ──')
@@ -358,6 +381,8 @@ console.log('── §5 access unavailable · concurrent lock · rollback refusa
   const all = r.stdout + r.stderr
   check('concurrent update refused (live lock)', r.code === 1 && all.includes('already running'))
   check('lock survives the refusal', existsSync(join(versionsDir, '.update.lock')))
+  const back = runCli(['update', '--rollback'], { fixtures: happyFixtures })
+  check('a rollback during a running update is refused by the lock before it judges the pointers', back.code === 1 && (back.stdout + back.stderr).includes('already running'), (back.stdout + back.stderr).slice(0, 300))
   rmSync(join(versionsDir, '.update.lock'), { recursive: true, force: true })
 }
 {
@@ -400,11 +425,13 @@ console.log('── §8 interruption matrix — recovery without hand-cleaning (
 }
 {
   seedInstalled(V_OLD)
+  writeFileSync(join(versionsDir, 'previous.txt'), '8.8.0-beta.1\n')
   const f = makeFixtures('interrupt-pointer', [{ version: V_OLD }, { version: V_NEW }])
   const r = runCli(['update', '--allow-unsigned'], { fixtures: f, env: { MERCURY_UPDATE_FAULT: 'pointer-write-current' } })
   const all = r.stdout + r.stderr
   check('injected pointer-write failure refuses at pointer', r.code === 1 && all.includes('refused at pointer'), all.slice(0, 300))
   check('current pointer UNCHANGED through the pointer-stage failure', currentPointer() === V_OLD)
+  check('previous pointer UNCHANGED through the pointer-stage failure', previousPointer() === '8.8.0-beta.1', String(previousPointer()))
   const r2 = runCli(['update', '--allow-unsigned'], { fixtures: f })
   check('rerun after the pointer failure completes', r2.code === 0 && currentPointer() === V_NEW)
 }

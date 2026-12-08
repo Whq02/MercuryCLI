@@ -238,7 +238,7 @@ let manifestOk = false
       const pyright = (m as unknown as { pyright?: { vendored: boolean; path: string } }).pyright
       check('manifest carries the pyright record', pyright !== undefined, '', 'build.ts must write a pyright record into dist/manifest.json')
       if (pyright) {
-        const onDisk = existsSync(join(root, 'dist', pyright.path, 'langserver.index.js'))
+        const onDisk = existsSync(join(root, 'dist', pyright.path, 'pyright.pack')) && existsSync(join(root, 'dist', pyright.path, 'launch.cjs'))
         check(
           'pyright claim matches disk',
           pyright.vendored === onDisk,

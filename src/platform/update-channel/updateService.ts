@@ -375,23 +375,25 @@ async function extractArchive(archivePath: string, destDir: string, isWindows: b
 
 function runUnpacker(archivePath: string, destDir: string, isWindows: boolean): ExtractOutcome {
   if (isWindows) {
+    const tar = join(hostEnv().SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe')
+    const unpackedByTar = existsSync(tar) ? runExtractor(tar, ['-xf', archivePath, '-C', destDir], { ...subprocessEnv() }) : null
+    if (unpackedByTar?.state === 'ok') return unpackedByTar
     const shell = resolveWindowsShell()
     if (!shell) {
-      return { state: 'tool-absent', note: 'no PowerShell found (pwsh or powershell) to expand the archive — install PowerShell 7' }
+      return unpackedByTar ?? { state: 'tool-absent', note: 'no PowerShell found (pwsh or powershell) to expand the archive — install PowerShell 7' }
     }
-    try {
-      execFileSync(
-        shell,
-        ['-NoProfile', '-NonInteractive', '-Command', 'Expand-Archive -LiteralPath $env:MERCURY_UPDATE_ARCHIVE -DestinationPath $env:MERCURY_UPDATE_DEST -Force'],
-        { windowsHide: true, stdio: 'pipe', timeout: 300_000, env: extractorEnv(shell, archivePath, destDir) },
-      )
-      return { state: 'ok' }
-    } catch (e) {
-      return { state: 'failed', note: e instanceof Error ? e.message.slice(0, 200) : String(e) }
-    }
+    return runExtractor(
+      shell,
+      ['-NoProfile', '-NonInteractive', '-Command', "$ProgressPreference = 'SilentlyContinue'; Expand-Archive -LiteralPath $env:MERCURY_UPDATE_ARCHIVE -DestinationPath $env:MERCURY_UPDATE_DEST -Force"],
+      extractorEnv(shell, archivePath, destDir),
+    )
   }
+  return runExtractor('tar', ['-xzf', archivePath, '-C', destDir], { ...subprocessEnv() })
+}
+
+function runExtractor(file: string, args: string[], env: NodeJS.ProcessEnv): ExtractOutcome {
   try {
-    execFileSync('tar', ['-xzf', archivePath, '-C', destDir], { windowsHide: true, stdio: 'pipe', timeout: 300_000, env: { ...subprocessEnv() } })
+    execFileSync(file, args, { windowsHide: true, stdio: 'pipe', timeout: 300_000, env })
     return { state: 'ok' }
   } catch (e) {
     return { state: 'failed', note: e instanceof Error ? e.message.slice(0, 200) : String(e) }
@@ -492,6 +494,7 @@ async function acquireAndActivate(
   }
   const staging = join(roots.versionsDir, `.download-${process.pid}`)
   try {
+    sweepUpdaterResidue(roots)
     rmSync(staging, { recursive: true, force: true })
     mkdirSync(staging, { recursive: true })
 
@@ -585,7 +588,6 @@ async function acquireAndActivate(
     if (refusal) return refusal
     const unsignedOverride = allowUnsigned && (provenance.verdict.state === 'unsigned' || check.archiveSignature.state === 'removed')
 
-    sweepUpdaterResidue(roots)
     progress('staging')
     const staged = smokeVersion(payloadDir, check.version, payload.bundle)
     if (staged.state !== 'ok') {
@@ -604,9 +606,9 @@ async function acquireAndActivate(
 
     progress('activating', check.version)
     const from = check.installed
-    let previous: string | null
+    let switched: ReturnType<typeof switchCurrent>
     try {
-      previous = switchCurrent(roots, check.version).previous
+      switched = switchCurrent(roots, check.version)
     } catch (e) {
       if (e instanceof PointerHeldError) {
         return { state: 'refused', stage: 'pointer', reason: `pointer selection failed: ${e.message}`, remedy: `the active installation is unchanged; ${e.remedy}`, retryable: true }
@@ -619,9 +621,10 @@ async function acquireAndActivate(
         retryable: true,
       }
     }
+    const previous = switched.previous
     const post = smokeVersion(join(roots.versionsDir, check.version), check.version, payload.bundle)
     if (post.state !== 'ok') {
-      if (previous) restoreCurrent(roots, previous)
+      restoreCurrent(roots, switched)
       progress('restored previous version', previous ?? '(none)')
       return {
         state: 'restored',
@@ -661,22 +664,6 @@ type RollbackOutcome =
   | { state: 'refused'; reason: string; remedy: string }
 
 export async function performRollback(roots: LayoutRoots, progress: Progress): Promise<RollbackOutcome> {
-  const current = readCurrentVersion(roots)
-  const previous = readPreviousVersion(roots)
-  if (!previous) {
-    return {
-      state: 'refused',
-      reason: 'no previous installed version is recorded for this managed install',
-      remedy: 'nothing to roll back to — install an older release archive explicitly if you need one',
-    }
-  }
-  if (!versionDirIntact(roots, previous)) {
-    return {
-      state: 'refused',
-      reason: `the previous version ${previous} is no longer intact under ${roots.versionsDir}`,
-      remedy: 'download and install that release archive again if you need it',
-    }
-  }
   const lock = tryAcquireUpdateLock(roots)
   if (lock.state === 'error') {
     return {
@@ -693,6 +680,22 @@ export async function performRollback(roots: LayoutRoots, progress: Progress): P
     }
   }
   try {
+    const current = readCurrentVersion(roots)
+    const previous = readPreviousVersion(roots)
+    if (!previous) {
+      return {
+        state: 'refused',
+        reason: 'no previous installed version is recorded for this managed install',
+        remedy: 'nothing to roll back to — install an older release archive explicitly if you need one',
+      }
+    }
+    if (!versionDirIntact(roots, previous)) {
+      return {
+        state: 'refused',
+        reason: `the previous version ${previous} is no longer intact under ${roots.versionsDir}`,
+        remedy: 'download and install that release archive again if you need it',
+      }
+    }
     progress('activating', previous)
     const prevDir = join(roots.versionsDir, previous)
     const prevCheck = validatePayloadDir(prevDir)
@@ -787,21 +790,21 @@ async function performInstallTransaction(roots: LayoutRoots, progress: Progress,
     if (refusal) return refusal
     const unsignedOverride = provenance.verdict.state === 'unsigned' && allowUnsigned
     sweepUpdaterResidue(roots)
+    const staged = smokeVersion(payloadDir, payload.version, payload.bundle)
+    if (staged.state !== 'ok') {
+      return { state: 'refused', reason: `staged smoke failed: ${staged.note}`, remedy: 're-extract the archive and rerun `mercury install`' }
+    }
     const installed = installPayload(roots, payloadDir, payload.version, () => progress('staging', payload.version))
     if (installed.state === 'failed') {
       return { state: 'refused', reason: installed.note, remedy: 'free disk space and rerun `mercury install`' }
     }
-    const staged = smokeVersion(installed.versionDir, payload.version, payload.bundle)
-    if (staged.state !== 'ok') {
-      return { state: 'refused', reason: `installed copy fails its smoke: ${staged.note}`, remedy: 're-extract the archive and rerun `mercury install`' }
-    }
     const before = readCurrentVersion(roots)
     const pointerMoves = before !== payload.version
     if (pointerMoves) progress('activating', payload.version)
-    switchCurrent(roots, payload.version)
+    const switched = switchCurrent(roots, payload.version)
     const post = smokeVersion(join(roots.versionsDir, payload.version), payload.version, payload.bundle)
     if (post.state !== 'ok') {
-      if (before) restoreCurrent(roots, before)
+      restoreCurrent(roots, switched)
       return { state: 'refused', reason: `post-activation smoke failed: ${post.note}`, remedy: 'the previous pointer was restored' }
     }
     const shim = writeShim(roots, { force: opts.force })

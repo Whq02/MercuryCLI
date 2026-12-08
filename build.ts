@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 import { gzipSync } from 'node:zlib';
 import { BUNDLE_ENTRIES, BUNDLE_FILES, BUNDLE_SPLIT_POINTS } from './scripts/build/bundleEntries.ts';
 import { ENTRY_URL_BINDING, entryUrlBanner, inFileLazyImports, nameChunksByContent, staticallyLoadedWith, type CliFile } from './scripts/build/cliChunks.ts';
+import { packVendorTree } from './scripts/vendor/vendorPacks.ts';
 
 const ROOT = import.meta.dir;
 const SRC = resolve(ROOT, 'src');
@@ -573,6 +574,7 @@ let pyrightMeta: { version: string; tarball: string; sha512: string } | null = n
       if (vman.version === lock.version && vman.tarballSha512 === lock.sha512 && statSync(resolve(extractedDir, lock.serverEntry), { throwIfNoEntry: false })?.isFile()) {
         const { cpSync } = await import('node:fs');
         cpSync(extractedDir, pyrightDest, { recursive: true });
+        await packVendorTree(pyrightDest, 'pyright', { launcher: true });
         pyrightVendored = true;
         pyrightMeta = { version: lock.version, tarball: lock.tarball, sha512: lock.sha512 };
         console.log(`VENDORED pyright ${lock.version} (pinned npm tarball, sha512-verified cache)\n  -> ${pyrightDest}`);
@@ -1242,6 +1244,9 @@ let grammarPackMissing: string[] = [];
         ) + '\n',
       );
       writeFileSync(resolve(tsitDest, 'package.json'), JSON.stringify({ type: 'commonjs' }, null, 2) + '\n');
+      const { zstdShippedGrammars } = await import('./scripts/vendor/grammarZstd.ts');
+      const zst = zstdShippedGrammars(tsitDest, resolve(ROOT, 'vendor', 'grammars', 'packed'));
+      console.log(`grammars shipped as .wasm.zst: ${zst.grammars} (${(zst.rawBytes / 1048576).toFixed(1)} -> ${(zst.packedBytes / 1048576).toFixed(1)} MiB)`);
       treesitterVendored = true;
       console.log(
         `VENDORED tree-sitter engine ${treesitterVersion} (${shippedWasms.length} grammar wasms` +

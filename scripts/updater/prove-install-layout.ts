@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
-import { execFileSync, spawnSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { createHash, randomBytes } from 'node:crypto'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -174,8 +174,17 @@ switchCurrent(roots, '9.9.0-beta.2')
 check('previous records the displaced version', readPreviousVersion(roots) === '9.9.0-beta.1' && readCurrentVersion(roots) === '9.9.0-beta.2')
 switchCurrent(roots, '9.9.0-beta.2')
 check('same-version switch does not clobber previous', readPreviousVersion(roots) === '9.9.0-beta.1')
-restoreCurrent(roots, '9.9.0-beta.1')
-check('restore rewrites current only', readCurrentVersion(roots) === '9.9.0-beta.1' && readPreviousVersion(roots) === '9.9.0-beta.1')
+restoreCurrent(roots, switchCurrent(roots, '9.9.0-beta.3'))
+check('restore puts both pointers back, so previous never names the restored version', readCurrentVersion(roots) === '9.9.0-beta.2' && readPreviousVersion(roots) === '9.9.0-beta.1')
+process.env.MERCURY_UPDATE_FAULT = 'pointer-write-current:1'
+let switchThrew = false
+try {
+  switchCurrent(roots, '9.9.0-beta.3')
+} catch {
+  switchThrew = true
+}
+delete process.env.MERCURY_UPDATE_FAULT
+check('a switch whose current pointer cannot be written leaves both pointers as they were', switchThrew && readCurrentVersion(roots) === '9.9.0-beta.2' && readPreviousVersion(roots) === '9.9.0-beta.1')
 check('no pointer temp files linger', !existsSync(join(roots.versionsDir, 'current.txt.tmp.' + process.pid)))
 
 console.log('── §3 single-update lock ──')
@@ -189,6 +198,40 @@ releaseUpdateLock(roots)
   writeFileSync(join(roots.versionsDir, '.update.lock', 'pid'), '999999999')
   check('dead-pid lock reclaimed', acquireUpdateLock(roots).state === 'acquired')
   releaseUpdateLock(roots)
+}
+{
+  const lockDir = join(roots.versionsDir, '.update.lock')
+  mkdirSync(lockDir)
+  const caught = acquireUpdateLock(roots)
+  check('a lock caught before its pid is written is held, not reaped', caught.state === 'held' && existsSync(lockDir), JSON.stringify(caught))
+  releaseUpdateLock(roots)
+  check('release leaves a lock that does not name this process', existsSync(lockDir))
+  mkdirSync(lockDir, { recursive: true })
+  const longAgo = new Date(Date.now() - 60_000)
+  utimesSync(lockDir, longAgo, longAgo)
+  check('a lock left without its pid for a minute is reclaimed', acquireUpdateLock(roots).state === 'acquired' && readFileSync(join(lockDir, 'pid'), 'utf8') === String(process.pid))
+  releaseUpdateLock(roots)
+  check('acquire and release leave nothing of the lock behind', !readdirSync(roots.versionsDir).some(name => name.includes('update.lock')), readdirSync(roots.versionsDir).join())
+}
+{
+  const racers = 6
+  const startAt = Date.now() + 3_000
+  const racer = `const { acquireUpdateLock } = await import(${JSON.stringify(fileURLToPath(new URL('../../src/platform/update-channel/installLayout.ts', import.meta.url)))})
+while (Date.now() < ${startAt}) {}
+console.log(acquireUpdateLock(${JSON.stringify(roots)}).state)
+process.stdin.on('end', () => process.exit(0)).resume()`
+  const children = Array.from({ length: racers }, () => spawn(process.execPath, ['-e', racer], { stdio: ['pipe', 'pipe', 'pipe'] }))
+  const states = await Promise.all(children.map(child => new Promise<string>(resolve => {
+    let out = ''
+    child.stdout.on('data', (chunk: Buffer) => {
+      out += chunk.toString()
+      if (out.includes('\n')) resolve(out.trim())
+    })
+    child.on('close', () => resolve(out.trim()))
+  })))
+  await Promise.all(children.map(child => new Promise(resolve => child.on('close', resolve).stdin.end())))
+  check(`of ${racers} updaters racing for the lock, exactly one holds it`, states.filter(s => s === 'acquired').length === 1 && states.filter(s => s === 'held').length === racers - 1, states.join())
+  rmSync(join(roots.versionsDir, '.update.lock'), { recursive: true, force: true })
 }
 
 console.log('── §4 staged install (fresh · idempotent · replace · never-partial) ──')
@@ -218,6 +261,48 @@ console.log('── §4 staged install (fresh · idempotent · replace · never-
   rmSync(join(broken, 'manifest.json'))
   const out = installPayload(roots, broken, '9.9.0-beta.3')
   check('incomplete payload never promoted', out.state === 'failed' && !existsSync(join(roots.versionsDir, '9.9.0-beta.3')))
+}
+
+console.log('── §4b a heavy member is held once, in ~/.mercury/store/blobs/sha256, by every version that carries it ──')
+{
+  const storeRoots: LayoutRoots = { ...roots, versionsDir: join(scratch, 'store-versions') }
+  const store = join(process.env.MERCURY_CONFIG_DIR!, 'store', 'blobs', 'sha256')
+  const shared = randomBytes(256 * 1024)
+  const sha = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex')
+  const blobOf = (bytes: Buffer): string => join(store, sha(bytes).slice(0, 2), sha(bytes))
+  const heavyPayload = (version: string, only?: Buffer): string => {
+    const dir = join(scratch, `payload-heavy-${version}`)
+    makePayload(dir, version)
+    mkdirSync(join(dir, 'vendor', 'heavy'), { recursive: true })
+    writeFileSync(join(dir, 'vendor', 'heavy', 'shared.bin'), shared, { mode: 0o755 })
+    if (only !== undefined) writeFileSync(join(dir, 'vendor', 'heavy', 'only.bin'), only)
+    return dir
+  }
+  const member = (version: string, name: string): string => join(storeRoots.versionsDir, version, 'vendor', 'heavy', name)
+  const firstOnly = randomBytes(128 * 1024)
+  process.env.MERCURY_UPDATE_FAULT = 'blob-clone'
+  const first = installPayload(storeRoots, heavyPayload('9.9.0-beta.6', firstOnly), '9.9.0-beta.6')
+  const second = installPayload(storeRoots, heavyPayload('9.9.0-beta.7'), '9.9.0-beta.7')
+  delete process.env.MERCURY_UPDATE_FAULT
+  const ino = (path: string): number | undefined => statSync(path, { throwIfNoEntry: false })?.ino
+  check('two installed versions hold one copy of an identical heavy member: both are the store blob named by its sha256 (stageThroughBlobStore in src/platform/update-channel/blobStore.ts)',
+    first.state === 'installed' && second.state === 'installed' && ino(member('9.9.0-beta.6', 'shared.bin')) === ino(blobOf(shared)) && ino(member('9.9.0-beta.7', 'shared.bin')) === ino(blobOf(shared)) && readFileSync(member('9.9.0-beta.7', 'shared.bin')).equals(shared),
+    JSON.stringify({ first: first.state, second: second.state, a: ino(member('9.9.0-beta.6', 'shared.bin')), b: ino(member('9.9.0-beta.7', 'shared.bin')), blob: ino(blobOf(shared)) }))
+  check('the shared blob is read-only and keeps the payload\'s execute bits, so no version can write the bytes another runs', existsSync(blobOf(shared)) && (statSync(blobOf(shared)).mode & 0o777) === 0o555, existsSync(blobOf(shared)) ? (statSync(blobOf(shared)).mode & 0o777).toString(8) : 'no blob')
+  check('a member below the 64 KiB floor stays a plain copy', statSync(join(storeRoots.versionsDir, '9.9.0-beta.7', 'mercury.mjs')).nlink === 1)
+  check('a blob only an earlier version holds leaves the store with the next install, and that version keeps its bytes', !existsSync(blobOf(firstOnly)) && readFileSync(member('9.9.0-beta.6', 'only.bin')).equals(firstOnly))
+  const blob = blobOf(shared)
+  rmSync(blob, { force: true })
+  writeFileSync(blob, randomBytes(shared.length), { mode: 0o555 })
+  const third = installPayload(storeRoots, heavyPayload('9.9.0-beta.8'), '9.9.0-beta.8')
+  check('a store blob whose bytes no longer match its name is never installed: the version gets the payload bytes and the bad blob is gone', third.state === 'installed' && readFileSync(member('9.9.0-beta.8', 'shared.bin')).equals(shared) && (!existsSync(blob) || createHash('sha256').update(readFileSync(blob)).digest('hex') === sha(shared)))
+  process.env.MERCURY_UPDATE_FAULT = 'blob-clone,blob-link'
+  const copied = installPayload(storeRoots, heavyPayload('9.9.0-beta.9'), '9.9.0-beta.9')
+  delete process.env.MERCURY_UPDATE_FAULT
+  check('where nothing can be shared the member is a plain copy with the payload\'s mode, and no blob is left behind', copied.state === 'installed' && statSync(member('9.9.0-beta.9', 'shared.bin')).nlink === 1 && (statSync(member('9.9.0-beta.9', 'shared.bin')).mode & 0o777) === 0o755 && readdirSync(store).length === 0, readdirSync(store).join())
+  const fourth = installPayload(storeRoots, heavyPayload('9.9.0-beta.10'), '9.9.0-beta.10')
+  const now = statSync(member('9.9.0-beta.10', 'shared.bin'))
+  check('on this host the member is shared by the first road that works (a clone with the payload\'s mode, else the read-only link) and the store holds its blob', fourth.state === 'installed' && existsSync(blobOf(shared)) && readFileSync(member('9.9.0-beta.10', 'shared.bin')).equals(shared) && (now.ino === ino(blobOf(shared)) ? (now.mode & 0o777) === 0o555 : (now.mode & 0o777) === 0o755), JSON.stringify({ ino: now.ino, blob: ino(blobOf(shared)), mode: (now.mode & 0o777).toString(8) }))
 }
 
 console.log('── §5 smoke honesty ──')
@@ -331,8 +416,11 @@ console.log('── §7 uninstall preserves the config home ──')
   const configMarker = join(scratch, 'home', '.mercury', 'settings.json')
   mkdirSync(join(scratch, 'home', '.mercury'), { recursive: true })
   writeFileSync(configMarker, '{"user":"state"}\n')
+  const storeHeld = existsSync(join(process.env.MERCURY_CONFIG_DIR!, 'store', 'blobs', 'sha256'))
+  mkdirSync(join(process.env.MERCURY_CONFIG_DIR!, 'store', 'unpacked', 'pyright-9.9.9-0123456789abcdef'), { recursive: true })
   const report = uninstallLayout(roots)
   check('versions dir removed', report.removedVersionsDir && !existsSync(roots.versionsDir))
+  check('the store, its blobs and its unpacked vendor trees, goes with the versions it served; a version installed elsewhere keeps its bytes', storeHeld && !existsSync(join(process.env.MERCURY_CONFIG_DIR!, 'store')) && readFileSync(join(scratch, 'store-versions', '9.9.0-beta.10', 'vendor', 'heavy', 'shared.bin')).length === 256 * 1024)
   check('managed shim removed', report.removedShim && !existsSync(roots.shimPath))
   check('config home untouched', existsSync(configMarker))
   check('uninstall names the preserved home', report.preservedConfigHome === process.env.MERCURY_CONFIG_DIR)
@@ -543,6 +631,34 @@ console.log('── §8 the whole-payload digest law (runtime twin ≡ payloadCo
   writeFileSync(join(twin, 'mercury'), '#!/bin/sh\n# a DIFFERENT launcher\n')
   check('any other member change moves the digest', payloadDigestOf(twin) !== before)
 }
+if (process.platform === 'win32') {
+  console.log('  [SKIP] links inside a payload — POSIX hosts only (a file link needs a privilege on Windows)')
+} else {
+  const linked = join(scratch, 'digest-linked')
+  makePayload(linked, '9.9.0-beta.5')
+  const before = payloadDigestOf(linked)
+  const outside = join(scratch, 'digest-outside-rg')
+  writeFileSync(outside, readFileSync(join(linked, 'vendor', 'ripgrep', 'stub', 'rg')))
+  rmSync(join(linked, 'vendor', 'ripgrep', 'stub', 'rg'))
+  symlinkSync(outside, join(linked, 'vendor', 'ripgrep', 'stub', 'rg'))
+  check('a member swapped for a link to the same bytes outside the payload moves the digest', payloadDigestOf(linked) !== before)
+  symlinkSync('..', join(linked, 'vendor', 'loop'))
+  let cycled: string
+  try {
+    cycled = payloadDigestOf(linked)
+  } catch (e) {
+    cycled = e instanceof Error ? e.message : String(e)
+  }
+  check('a link that loops back into the payload is digested as a link, never walked', /^[0-9a-f]{64}$/.test(cycled), cycled.slice(0, 160))
+  const contract = (await import('../release/payloadContract.mjs')) as { payloadDigestOf: (dir: string) => string }
+  let released: string
+  try {
+    released = contract.payloadDigestOf(linked)
+  } catch (e) {
+    released = e instanceof Error ? e.message : String(e)
+  }
+  check('the release side digests that tree as the runtime does, a link as a link', released === cycled, `release ${released.slice(0, 120)} · runtime ${cycled.slice(0, 16)} — payloadDigestOf in scripts/release/payloadContract.mjs must digest a member as memberDigest in src/platform/update-channel/payloadDigest.ts does`)
+}
 
 console.log('── §9 complete artifact identity (UPD-09 — bundle-sha alone is not equality) ──')
 {
@@ -675,6 +791,37 @@ console.log('── §13b f08: superseded versions are pruned — the current, t
   const faulted = pruneSupersededVersions(pRoots, join(pruneScratch, 'archive', 'mercury'))
   delete process.env.MERCURY_UPDATE_FAULT
   check('f08: a removal that fails is reported as left, never thrown — an update is never failed by its pruning', faulted.left.join() === '9.9.0-beta.1' && faulted.removed.length === 0 && existsSync(join(pRoots.versionsDir, '9.9.0-beta.1', 'mercury.mjs')))
+  rmSync(pruneScratch, { recursive: true, force: true })
+}
+
+console.log('── §13c a prune keeps the unpacked vendor trees the versions it keeps ship, and no others ──')
+{
+  const { encodeVendorPack } = await import('../vendor/vendorPacks.ts')
+  const { unpackedVendorDir } = await import('../../src/platform/archive/unpackedVendor.js')
+  const pruneScratch = mkdtempSync(join(tmpdir(), 'prune-unpacked-'))
+  const pRoots: LayoutRoots = { versionsDir: join(pruneScratch, 'versions'), binDir: join(pruneScratch, 'bin'), shimPath: join(pruneScratch, 'bin', 'mercury'), isWindows: false }
+  const store = join(process.env.MERCURY_CONFIG_DIR!, 'store', 'unpacked')
+  for (const v of ['9.9.0-beta.1', '9.9.0-beta.2', '9.9.0-beta.3']) makePayload(join(pRoots.versionsDir, v), v)
+  writeFileSync(join(pRoots.versionsDir, 'current.txt'), '9.9.0-beta.3\n')
+  writeFileSync(join(pRoots.versionsDir, 'previous.txt'), '9.9.0-beta.2\n')
+  const unpackedFor = (payload: string, name: string, bytes: string): string => {
+    const pack = join(payload, 'vendor', name, `${name}.pack`)
+    mkdirSync(join(payload, 'vendor', name), { recursive: true })
+    writeFileSync(pack, encodeVendorPack('1.0.0', [{ path: 'index.js', mode: 0o644, bytes: Buffer.from(bytes) }]))
+    const tree = unpackedVendorDir(name, pack)
+    mkdirSync(tree, { recursive: true })
+    writeFileSync(join(tree, '.vendor-pack'), 'ready\n')
+    return tree
+  }
+  const superseded = unpackedFor(join(pRoots.versionsDir, '9.9.0-beta.1'), 'pyright', 'one')
+  const kept = [unpackedFor(join(pRoots.versionsDir, '9.9.0-beta.2'), 'pyright', 'two'), unpackedFor(join(pRoots.versionsDir, '9.9.0-beta.3'), 'pyright', 'three'), unpackedFor(join(pRoots.versionsDir, '9.9.0-beta.3'), 'debugpy', 'three'), unpackedFor(join(pruneScratch, 'archive'), 'pyright', 'running')]
+  const deadStage = `${superseded}.stage-999999999-0a1b2c3d`
+  const liveStage = `${kept[1]}.stage-${process.pid}-0a1b2c3d`
+  for (const stage of [deadStage, liveStage]) mkdirSync(stage, { recursive: true })
+  const report = pruneSupersededVersions(pRoots, join(pruneScratch, 'archive'))
+  check("a prune removes the unpacked tree only the removed version shipped, and a dead unpack's stage", report.removed.join() === '9.9.0-beta.1' && !existsSync(superseded) && !existsSync(deadStage), `${JSON.stringify(report)}; store: ${readdirSync(store).join(', ')}`)
+  check('the trees the current, the rollback and the running copy ship stay, and so does the stage of a live unpack', kept.every(tree => existsSync(join(tree, '.vendor-pack'))) && existsSync(liveStage), `store: ${readdirSync(store).join(', ')}`)
+  rmSync(store, { recursive: true, force: true })
   rmSync(pruneScratch, { recursive: true, force: true })
 }
 

@@ -26,25 +26,28 @@ const manifest = JSON.parse(readFileSync(join(repoRoot, 'dist', 'manifest.json')
 check('manifest.treeSitter.vendored', manifest.treeSitter?.vendored === true, JSON.stringify(manifest.treeSitter))
 check('degraded list clean of structure-polyglot', !manifest.degraded.includes('structure-polyglot'))
 const vendorDir = join(repoRoot, 'dist', manifest.treeSitter?.path ?? 'vendor/treesitter')
-const REQUIRED = [
-  'tree-sitter.js',
-  'tree-sitter.wasm',
+const REQUIRED = ['tree-sitter.js', 'tree-sitter.wasm', 'vendor.json']
+const REQUIRED_GRAMMARS = [
   'tree-sitter-python.wasm',
   'tree-sitter-go.wasm',
   'tree-sitter-rust.wasm',
   'tree-sitter-javascript.wasm',
   'tree-sitter-typescript.wasm',
   'tree-sitter-tsx.wasm',
-  'vendor.json',
 ]
 for (const file of REQUIRED) {
   check(`vendored ${file}`, existsSync(join(vendorDir, file)))
+}
+for (const wasm of REQUIRED_GRAMMARS) {
+  check(`vendored ${wasm} (plain or as ${wasm}.zst)`, existsSync(join(vendorDir, wasm)) || existsSync(join(vendorDir, `${wasm}.zst`)))
 }
 
 console.log('\nE. stock-node parse through the dist assets')
 const cwd = mkdtempSync(join(tmpdir(), 'lathe-artifact-'))
 const script = `
 const path = require('path');
+const fs = require('fs');
+const zlib = require('zlib');
 const dir = ${JSON.stringify(vendorDir)};
 const TS = require(path.join(dir, 'tree-sitter.js'));
 (async () => {
@@ -57,7 +60,9 @@ const TS = require(path.join(dir, 'tree-sitter.js'));
     ['tree-sitter-typescript.wasm', 'const x: number = 1;\\n', 'program'],
   ];
   for (const [wasm, code, rootType] of cases) {
-    parser.setLanguage(await TS.Language.load(path.join(dir, wasm)));
+    const file = path.join(dir, wasm);
+    const input = fs.existsSync(file) ? file : zlib.zstdDecompressSync(fs.readFileSync(file + '.zst'));
+    parser.setLanguage(await TS.Language.load(input));
     const t = parser.parse(code);
     if (t.rootNode.type !== rootType || t.rootNode.hasError) throw new Error(wasm + ': ' + t.rootNode.type + ' err=' + t.rootNode.hasError);
     console.log('parsed', wasm);

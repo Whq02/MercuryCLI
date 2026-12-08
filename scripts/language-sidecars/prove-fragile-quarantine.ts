@@ -1,8 +1,9 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { constants, zstdCompressSync } from 'node:zlib'
 
 process.env.NODE_ENV = 'test'
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
@@ -148,6 +149,33 @@ section('§5 THE CURE: THE VENDORED SWIFT BLOB UNDER THE PRODUCT RUNTIME')
     const bare = auditionIn('bare', ['tree-sitter.js', 'tree-sitter.wasm'])
     check('without the stamp the same child dies there, as the Windows box read (node takes the loader for an ES module and require() answers a namespace with no Parser)', bare.status !== 0, `exit ${bare.status ?? 'null'}${bare.stderr ? ` — ${bare.stderr.split('\n')[0]}` : ''}`, 'this control expects node to fail on an engine folder with no commonjs stamp under a module-type parent package; if it now passes, the control no longer shows why the stamp is needed')
   }
+}
+
+section('§6 A GRAMMAR SHIPPED ZSTD-PACKED LOADS IN MEMORY')
+{
+  const packedDir = realpathSync(mkdtempSync(join(tmpdir(), 'packed-grammars-')))
+  for (const file of ['tree-sitter.js', 'tree-sitter.wasm', 'package.json']) copyFileSync(join(DIR, file), join(packedDir, file))
+  writeFileSync(join(packedDir, 'tree-sitter-json.wasm.zst'), zstdCompressSync(readFileSync(join(DIR, 'tree-sitter-json.wasm')), { params: { [constants.ZSTD_c_compressionLevel]: 19 } }))
+  writeFileSync(join(packedDir, 'tree-sitter-broken.wasm.zst'), 'these bytes are no zstd frame')
+  const before = readdirSync(packedDir).sort()
+  process.env.MERCURY_TREESITTER_VENDOR_DIR = packedDir
+  facility._resetGrammarEngineForTesting()
+  _resetFragileProbeForTesting()
+  const packed = await loadGrammarEngine()
+  check('the engine loads from a folder whose grammars are all .wasm.zst', packed.state === 'ok', packed.state === 'ok' ? '' : packed.note, 'loadGrammarEngine in src/platform/grammars/grammarFacility.ts must load tree-sitter.js and tree-sitter.wasm from MERCURY_TREESITTER_VENDOR_DIR')
+  if (packed.state === 'ok') {
+    const jsonRow = GRAMMAR_REGISTRY.find(g => g.name === 'json')!
+    const parsed = await facility.parsePolyglot(packed, jsonRow, '{"a": [1, 2]}')
+    check('a grammar shipped only as tree-sitter-json.wasm.zst loads and parses', !isUnavailable(parsed) && parsed.tree.rootNode.type === 'document' && parsed.parseErrors.length === 0, isUnavailable(parsed) ? parsed.note : parsed.tree.rootNode.type, 'loadLanguage in src/platform/grammars/grammarFacility.ts must take <wasm>.zst when <wasm> is absent, decompress it in memory and hand the bytes to Language.load')
+    const fragile = await packed.loadLanguage({ name: 'packed-fragile', wasm: 'tree-sitter-json.wasm', extensions: ['.packedjson'], fragile: { reason: 'synthetic fixture — a packed grammar through the probe child' } } as never)
+    check('the probe child reads a packed grammar too: a fragile row shipped as .wasm.zst is not quarantined', !isUnavailable(fragile), isUnavailable(fragile) ? fragile.note.slice(0, 200) : '', 'FRAGILE_PROBE_SOURCE in src/platform/grammars/grammarFacility.ts must decompress a .zst grammar before Language.load in the probe child')
+    const broken = await packed.loadLanguage({ name: 'broken-pack', wasm: 'tree-sitter-broken.wasm', extensions: ['.brokenpack'] } as never)
+    check('a .wasm.zst that is no zstd frame answers unavailable and the host survives', isUnavailable(broken) && /failed to load/.test(broken.note), isUnavailable(broken) ? broken.note.slice(0, 160) : 'loaded', 'loadLanguage in src/platform/grammars/grammarFacility.ts must decompress inside its try so a damaged pack answers unavailable')
+    const { availableAstLanguages } = await import('../../src/tools/engines/structure/ast-patterns/languages.ts')
+    check('AstSearch counts the packed grammar as carried', availableAstLanguages().some(l => l.name === 'json'), availableAstLanguages().map(l => l.name).join(','), 'availableAstLanguages in src/tools/engines/structure/ast-patterns/languages.ts must count a grammar present as <wasm>.zst (grammarWasmFile in src/platform/grammars/grammarFacility.ts)')
+    check('nothing was unpacked to disk: the folder holds the files it held before', JSON.stringify(readdirSync(packedDir).sort()) === JSON.stringify(before), readdirSync(packedDir).sort().join(','), 'a packed grammar must be decompressed in memory only; src/platform/grammars/grammarFacility.ts must write no file')
+  }
+  rmSync(packedDir, { recursive: true, force: true })
 }
 
 rmSync(DIR, { recursive: true, force: true })

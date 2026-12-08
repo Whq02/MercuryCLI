@@ -38,6 +38,8 @@ import {
 import { checkVendoredRuntime, payloadVendoredRuntime, readRuntimeRecord } from './vendoredRuntime.js'
 import { checkVendoredPython, payloadVendoredPython, readPythonRecord } from './vendoredPython.js'
 import { payloadDigestOf } from './payloadDigest.js'
+import { blobStoreDir, dropStore, keepOnlyBlobs, stageThroughBlobStore } from './blobStore.js'
+import { keepOnlyUnpackedVendors } from '../archive/unpackedVendor.js'
 import { nixInstallRoot } from './nixInstallRoot.js'
 import { provenanceNoticeVersion } from './provenanceNotice.js'
 import { passedOver } from '../errors/passedOver.js'
@@ -282,20 +284,77 @@ function writePointerFile(path: string, value: string, isWindows: boolean): void
   }
 }
 
-export function switchCurrent(roots: LayoutRoots, version: string): { previous: string | null } {
+type PointerSwitch = { previous: string | null; priorPrevious: string | null }
+
+export function switchCurrent(roots: LayoutRoots, version: string): PointerSwitch {
   mkdirSync(roots.versionsDir, { recursive: true })
   const previous = readCurrentVersion(roots)
-  if (previous && previous !== version) writePointerFile(join(roots.versionsDir, 'previous.txt'), previous, roots.isWindows)
-  writePointerFile(join(roots.versionsDir, 'current.txt'), version, roots.isWindows)
-  return { previous }
+  const priorPrevious = readPreviousVersion(roots)
+  const movesPrevious = previous !== null && previous !== version
+  if (movesPrevious) writePointerFile(join(roots.versionsDir, 'previous.txt'), previous, roots.isWindows)
+  try {
+    writePointerFile(join(roots.versionsDir, 'current.txt'), version, roots.isWindows)
+  } catch (error) {
+    if (movesPrevious) {
+      try {
+        writePreviousPointer(roots, priorPrevious)
+      } catch (undoError) {
+        passedOver(undoError)
+      }
+    }
+    throw error
+  }
+  return { previous, priorPrevious }
 }
 
-export function restoreCurrent(roots: LayoutRoots, version: string): void {
-  writePointerFile(join(roots.versionsDir, 'current.txt'), version, roots.isWindows)
+function writePreviousPointer(roots: LayoutRoots, version: string | null): void {
+  if (version === null) rmSync(join(roots.versionsDir, 'previous.txt'), { force: true })
+  else writePointerFile(join(roots.versionsDir, 'previous.txt'), version, roots.isWindows)
+}
+
+export function restoreCurrent(roots: LayoutRoots, switched: PointerSwitch): void {
+  if (switched.previous === null) return
+  writePointerFile(join(roots.versionsDir, 'current.txt'), switched.previous, roots.isWindows)
+  writePreviousPointer(roots, switched.priorPrevious)
 }
 
 
 export type LockResult = { state: 'acquired' } | { state: 'held'; byPid: number | null }
+
+const UNNAMED_LOCK_GRACE_MS = 10_000
+
+function lockHolder(lockDir: string): number | null {
+  const pid = Number(readPointerFile(join(lockDir, 'pid')))
+  return Number.isInteger(pid) && pid > 0 ? pid : null
+}
+
+function lockIsFresh(lockDir: string): boolean {
+  try {
+    return Date.now() - statSync(lockDir).mtimeMs < UNNAMED_LOCK_GRACE_MS
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
+    throw error
+  }
+}
+
+function reapStaleLock(lockDir: string, aside: string, holder: number | null): void {
+  rmSync(aside, { recursive: true, force: true })
+  try {
+    renameSync(lockDir, aside)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
+    throw error
+  }
+  if (lockHolder(aside) !== holder) {
+    try {
+      renameSync(aside, lockDir)
+      return
+    } catch (error) {
+      passedOver(error)
+    }
+  }
+  rmSync(aside, { recursive: true, force: true })
+}
 
 export function acquireUpdateLock(roots: LayoutRoots): LockResult {
   const lockDir = join(roots.versionsDir, '.update.lock')
@@ -305,10 +364,9 @@ export function acquireUpdateLock(roots: LayoutRoots): LockResult {
       mkdirSync(lockDir)
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
-      const pid = Number(readPointerFile(join(lockDir, 'pid')))
-      const alive = Number.isFinite(pid) && pid > 0 && pidAlive(pid)
-      if (alive) return { state: 'held', byPid: pid }
-      rmSync(lockDir, { recursive: true, force: true })
+      const holder = lockHolder(lockDir)
+      if (holder !== null ? pidAlive(holder) : lockIsFresh(lockDir)) return { state: 'held', byPid: holder }
+      reapStaleLock(lockDir, join(roots.versionsDir, `.staging-update.lock-${process.pid}`), holder)
       continue
     }
     try {
@@ -324,9 +382,7 @@ export function acquireUpdateLock(roots: LayoutRoots): LockResult {
 
 export function releaseUpdateLock(roots: LayoutRoots): void {
   const lockDir = join(roots.versionsDir, '.update.lock')
-  const pid = Number(readPointerFile(join(lockDir, 'pid')))
-  if (Number.isFinite(pid) && pid > 0 && pid !== process.pid) return
-  rmSync(lockDir, { recursive: true, force: true })
+  if (lockHolder(lockDir) === process.pid) rmSync(lockDir, { recursive: true, force: true })
 }
 
 
@@ -457,19 +513,20 @@ export function installPayload(roots: LayoutRoots, payloadDir: string, version: 
   let displaced: string | null = null
   try {
     onStage?.()
-    cpSync(payloadDir, staging, { recursive: true })
+    let shared: Set<string> | null = null
+    if (roots.isWindows) cpSync(payloadDir, staging, { recursive: true })
+    else shared = stageThroughBlobStore(payloadDir, staging, blobStoreDir(), (['clone', 'link'] as const).filter(road => !injectFault(`blob-${road}`)))
     const check = validatePayloadDir(staging)
     if (check.state !== 'ok') {
       rmSync(staging, { recursive: true, force: true })
       return { state: 'failed', note: `staged copy incomplete: ${check.note}` }
     }
     if (!roots.isWindows) {
-      chmodSync(join(staging, 'mercury'), 0o755)
-      if (existsSync(join(staging, 'install.sh'))) chmodSync(join(staging, 'install.sh'), 0o755)
-      const carried = payloadVendoredRuntime(staging)
-      if (carried !== null) chmodSync(carried.binaryPath, 0o755)
-      const python = payloadVendoredPython(staging)
-      if (python !== null) chmodSync(python.binaryPath, 0o755)
+      for (const launcher of [join(staging, 'mercury'), join(staging, 'install.sh'), payloadVendoredRuntime(staging)?.binaryPath, payloadVendoredPython(staging)?.binaryPath]) {
+        if (launcher === undefined) continue
+        const mode = statSync(launcher, { throwIfNoEntry: false })?.mode
+        if (mode !== undefined && (mode & 0o777) !== 0o755 && (mode & 0o777) !== 0o555) chmodSync(launcher, 0o755)
+      }
     }
     if (existsSync(versionDir)) {
       displaced = join(roots.versionsDir, `.replaced-${version}-${process.pid}`)
@@ -512,6 +569,7 @@ export function installPayload(roots: LayoutRoots, payloadDir: string, version: 
         if (!roots.isWindows) throw displacedErr
       }
     }
+    if (shared !== null) keepOnlyBlobs(blobStoreDir(), shared)
     return { state: 'installed', versionDir, changed: true }
   } catch (e) {
     rmSync(staging, { recursive: true, force: true })
@@ -601,6 +659,7 @@ export function pruneSupersededVersions(roots: LayoutRoots, live: string | reado
       report.left.push(version)
     }
   }
+  keepOnlyUnpackedVendors([...report.kept, ...report.left].map(version => join(roots.versionsDir, version)).concat(liveResolved))
   return report
 }
 
@@ -1148,6 +1207,7 @@ export function uninstallLayout(roots: LayoutRoots, deps: UninstallDeps = {}): U
         leftVersionMembers.push(member)
       }
     }
+    if (ownMembers.length > 0) dropStore()
     preservedVersionsDir = true
     try {
       if (dirMembers(roots.versionsDir).length === 0) {
