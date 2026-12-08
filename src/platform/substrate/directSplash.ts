@@ -7,6 +7,7 @@ import { runningBundlePayloadDir } from '../update-channel/vendoredRuntime.js'
 import { flagEnv, setFlagEnv, stampFlagOnEnv } from './flagRegistry.js'
 import { passedOver } from '../errors/passedOver.js'
 import { hostEnv } from '../environment/hostEnv.js'
+import { killSignalForChild } from '../host-os/processes.js'
 
 export const SPLASH_EXIT = {
   HANDOFF_HELD: 0,
@@ -148,7 +149,8 @@ export function runSplashBeside(driver: string): Promise<SplashSettled> {
   let received: NodeJS.Signals | null = null
   const pass = (signal: NodeJS.Signals): void => {
     received ??= signal
-    if (process.platform !== 'win32') child.kill(signal)
+    const forwarded = killSignalForChild(signal)
+    if (forwarded !== undefined) child.kill(forwarded)
   }
   const leave = (): void => {
     child.kill('SIGTERM')
