@@ -30,6 +30,7 @@ if (!given) {
   cpSync(join(dist, 'manifest.json'), join(payload, 'manifest.json'))
   cpSync(join(dist, 'vendor/node'), join(payload, 'vendor/node'), { recursive: true })
   cpSync(join(dist, 'vendor/json-query'), join(payload, 'vendor/json-query'), { recursive: true })
+  cpSync(join(dist, 'vendor/bundled-assets'), join(payload, 'vendor/bundled-assets'), { recursive: true })
   const source = join(project, 'records.jsonl')
   writeFileSync(source, '{"n":1}\n{"n":9007199254740993123456789}\n{"n":3}\n')
   const { startFixtureApi } = await import('../lib/fixtureApi.ts')
@@ -46,7 +47,7 @@ if (!given) {
   let passed = 0, failed = 0
   const check = (name: string, ok: boolean, detail = '') => { ok ? passed++ : failed++; console.log(`[${ok ? 'PASS' : 'FAIL'}] ${name}${ok ? '' : ` ${detail.slice(0, 1000)}`}`) }
   try {
-    check('the isolated payload has no repository or node_modules', !existsSync(join(payload, '.git')) && !existsSync(join(payload, 'node_modules')), 'The payload copy must carry only mercury.mjs with its chunks, manifest.json, vendor/node and vendor/json-query; look at the copy lines above in this proof')
+    check('the isolated payload has no repository or node_modules', !existsSync(join(payload, '.git')) && !existsSync(join(payload, 'node_modules')), 'The payload copy must carry only mercury.mjs with its chunks, manifest.json, vendor/node, vendor/json-query and vendor/bundled-assets; look at the copy lines above in this proof')
     const jq = spawnSync('jq', ['--version'], { env, encoding: 'utf8' })
     check('there is no jq on the product process PATH', (jq.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT', 'jq was found on the emptied PATH; the proof must run with PATH set to the empty-bin folder so the Read query uses only the shipped vendor/json-query engine')
     const child = spawn(node, [join(payload, 'mercury.mjs'), 'run', '--model', 'claude-opus-4-8', '--format', 'json', 'Query the JSONL records.'], { cwd: project, env, stdio: ['ignore', 'pipe', 'pipe'] })
