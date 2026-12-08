@@ -4,9 +4,9 @@ import { dirname, join, relative } from 'node:path'
 import { getMercuryHome } from '../environment/envUtils.js'
 import { passedOver } from '../errors/passedOver.js'
 
-export const BLOB_MIN_BYTES = 64 * 1024
+const BLOB_MIN_BYTES = 64 * 1024
 
-export type BlobRoad = 'clone' | 'link'
+type BlobRoad = 'clone' | 'link'
 
 export function blobStoreDir(): string {
   return join(getMercuryHome(), 'store', 'blobs', 'sha256')
