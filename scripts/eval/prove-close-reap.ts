@@ -94,6 +94,8 @@ try {
   section('the shutdown sweep leaves nothing behind')
   await disposeAllOwnersForShutdown()
   check('the manager is empty', evalKernelManager.kernelCount() === 0, String(evalKernelManager.kernelCount()), 'disposeAllOwnersForShutdown in src/engine/run-owner/ownerLifecycle.ts must dispose every registered store, including eval-kernels')
+  const queues = (evalKernelManager as unknown as { chains: Map<string, unknown> }).chains
+  check('no cell queue outlives the cells it ordered', queues.size === 0, [...queues.keys()].map(key => key.split('\u0000').slice(0, 2).join(' ')).join(', '), 'EvalKernelManager.enqueue in src/tools/engines/eval-kernels/kernelManager.ts must drop a queue key once its last queued cell settles; the keys printed here stayed behind')
   const allPids = [...pidsA, ...pidsB, ...(await journalPids('owner-close-A'))]
   const allDead = await until(4_000, () => allPids.every(pid => !alive(pid)))
   check('no kernel process survives shutdown', allDead, allPids.filter(alive).map(String).join(', '), 'the shutdown sweep in src/engine/run-owner/ownerLifecycle.ts must end every kernel process; the pids printed here are still alive')
