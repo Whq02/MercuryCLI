@@ -2228,7 +2228,7 @@ src/models/roads/capFailover.ts	offerAutoActions	process	module	foreground UI Se
 src/models/roads/capFailover.ts	offerDismissals	process	module	foreground UI Set of dismissed account/slot cap-failover offers, cleared on wall recovery
 src/models/roads/catalogueEpoch.ts	epoch	process	module	process-wide monotonic provider catalogue revision counter
 src/models/roads/catalogueEpoch.ts	listeners	process	module	process-wide subscriber set for provider catalogue revision bumps
-src/models/roads/catalogueGate.ts	FAMILY_NAMES	process	module	Load-time table with no local writer
+src/models/roads/catalogueGate.ts	FAMILIES	process	module	load-time data; no local writer
 src/models/roads/catalogueOnDemand.ts	KEYED_CATALOGUE_FAMILIES	process	module	Load-time list with no local writer
 src/models/roads/cerebras/cerebrasAccounts.ts	road	process	module	load-time key and endpoint readers built once from the road's descriptor; holds no state
 src/models/roads/cerebras/cerebrasAdapter.ts	road	process	module	load-time provider adapter built once from the road's descriptor; holds no state
