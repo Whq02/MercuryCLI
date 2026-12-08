@@ -21,6 +21,7 @@ import {
 } from '../../permissions/rules/sovereignKillswitch.js'
 import { resetUserCache } from '../../platform/environment/user.js'
 import { loginFamilyFocusFor } from '../../models/sign-in/flow-cards/loginFamilyRows.js'
+import { familyOfWord } from '../../models/facts/familyWords.js'
 
 export function Login({
   onDone,
@@ -80,73 +81,8 @@ function LoginReceipt({ receipt, onDone }: { receipt: string; onDone: () => void
 
 export function parseFamilyFocus(token: string | undefined): LoginFamilyFocus | undefined {
   if (token?.startsWith('compat/')) return loginFamilyFocusFor(token)
-  switch ((token ?? '').toLowerCase()) {
-    case 'anthropic':
-    case 'claude':
-    case 'claudeai':
-    case 'console':
-      return 'anthropic'
-    case 'openai':
-    case 'chatgpt':
-    case 'gpt':
-      return 'openai'
-    case 'openrouter':
-      return 'openrouter'
-    case 'gemini':
-    case 'google':
-      return 'gemini'
-    case 'huggingface':
-    case 'hf':
-      return 'huggingface'
-    case 'moonshot':
-    case 'kimi':
-      return 'moonshot'
-    case 'zai':
-    case 'z.ai':
-    case 'glm':
-      return 'zai'
-    case 'deepseek':
-      return 'deepseek'
-    case 'xai':
-    case 'x.ai':
-    case 'grok':
-      return 'xai'
-    case 'meta':
-    case 'muse':
-      return 'meta'
-    case 'mistral':
-      return 'mistral'
-    case 'nous':
-    case 'nous-portal':
-      return 'nous'
-    case 'zen':
-    case 'opencode':
-      return 'zen'
-    case 'minimax':
-      return 'minimax'
-    case 'together':
-      return 'together'
-    case 'cohere':
-      return 'cohere'
-    case 'groq':
-      return 'groq'
-    case 'melious':
-      return 'melious'
-    case 'orcarouter':
-      return 'orcarouter'
-    case 'cerebras':
-      return 'cerebras'
-    case 'fireworks':
-      return 'fireworks'
-    case 'qwen':
-      return 'qwen'
-    case 'devin':
-      return 'devin'
-    case 'bedrock':
-      return 'bedrock'
-    default:
-      return undefined
-  }
+  const word = (token ?? '').toLowerCase()
+  return word === 'console' ? 'anthropic' : familyOfWord(word)
 }
 
 export async function call(
