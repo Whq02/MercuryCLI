@@ -7,12 +7,11 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 
 use super::{
-    child, config_home, frame, json, mint_launch_id, nonempty_env, prepare_cache, probe,
-    supported_version, takeover, Rung, BANNER_TONES, BUNDLE_MISSING, NODE_MISSING,
+    child, config_home, frame, mint_launch_id, nonempty_env, prepare_cache, probe, read_payload,
+    supported_version, takeover, version_ask, Rung, BANNER_TONES, BUNDLE_MISSING, NODE_MISSING,
     NODE_UNSUPPORTED,
 };
 
-const VERSION_ASKS: &[&str] = &["--version", "-v", "-V", "version"];
 const RUNTIME_GONE: &str = "mercury: the runtime stopped before it took the screen\n         run MERCURY_SPLASH=off mercury to read what it said\n";
 const X_OK: c_int = 1;
 
@@ -58,31 +57,6 @@ fn node_unsupported(version: &str, node: &OsStr) -> String {
     NODE_UNSUPPORTED
         .replace("{found}", &found)
         .replace("{node}", &node.to_string_lossy())
-}
-
-struct Payload {
-    version: Option<String>,
-    runtime: Option<String>,
-    build_tree: Option<String>,
-}
-
-fn read_payload(dir: &Path) -> Payload {
-    let manifest = std::fs::read_to_string(dir.join("manifest.json"))
-        .ok()
-        .and_then(|text| json::parse(&text));
-    let text = |value: Option<&json::Value>| value.and_then(json::Value::text).map(String::from);
-    let runtime = manifest.as_ref().and_then(|m| m.get("runtime"));
-    Payload {
-        version: text(manifest.as_ref().and_then(|m| m.get("version"))),
-        runtime: runtime
-            .filter(|r| r.get("vendored") == Some(&json::Value::Bool(true)))
-            .and_then(|r| text(r.get("version"))),
-        build_tree: text(manifest.as_ref().and_then(|m| m.get("buildTree"))),
-    }
-}
-
-fn version_ask(args: &[OsString]) -> bool {
-    matches!(args, [only] if VERSION_ASKS.iter().any(|ask| only == OsStr::new(ask)))
 }
 
 enum EnterScreen {
@@ -241,20 +215,4 @@ pub fn boot(dir: &Path, rung: &Rung, args: &[OsString], dry_run: bool) -> Result
         "mercury: could not start Node: {}\n",
         child(node, &bundle, args).exec()
     ))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn version_ask_is_the_one_argument_form() {
-        for ask in VERSION_ASKS {
-            assert!(version_ask(&[ask.into()]));
-            assert!(!version_ask(&[ask.into(), "--json".into()]));
-            assert!(!version_ask(&["run".into(), ask.into()]));
-        }
-        assert!(!version_ask(&[]));
-        assert!(!version_ask(&["--Version".into()]));
-    }
 }

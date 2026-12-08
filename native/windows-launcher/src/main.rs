@@ -2,7 +2,6 @@
 
 #[cfg(unix)]
 mod frame;
-#[cfg(unix)]
 mod json;
 #[cfg_attr(unix, path = "unix.rs")]
 #[cfg_attr(windows, path = "windows.rs")]
@@ -16,6 +15,8 @@ use std::process::{self, Command, Output, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 include!(concat!(env!("OUT_DIR"), "/policy.rs"));
+
+const VERSION_ASKS: &[&str] = &["--version", "-v", "-V", "version"];
 
 fn nonempty_env(key: &str) -> Option<OsString> {
     env::var_os(key).filter(|v| !v.is_empty())
@@ -66,6 +67,33 @@ fn supported_version(version: &str) -> bool {
         Ok(v) => v[0] == NODE_MINIMUM.0 && (v[0], v[1], v[2]) >= NODE_MINIMUM,
         Err(_) => false,
     }
+}
+
+struct Payload {
+    version: Option<String>,
+    runtime: Option<String>,
+    #[cfg(unix)]
+    build_tree: Option<String>,
+}
+
+fn read_payload(dir: &Path) -> Payload {
+    let manifest = std::fs::read_to_string(dir.join("manifest.json"))
+        .ok()
+        .and_then(|text| json::parse(&text));
+    let text = |value: Option<&json::Value>| value.and_then(json::Value::text).map(String::from);
+    let runtime = manifest.as_ref().and_then(|m| m.get("runtime"));
+    Payload {
+        version: text(manifest.as_ref().and_then(|m| m.get("version"))),
+        runtime: runtime
+            .filter(|r| r.get("vendored") == Some(&json::Value::Bool(true)))
+            .and_then(|r| text(r.get("version"))),
+        #[cfg(unix)]
+        build_tree: text(manifest.as_ref().and_then(|m| m.get("buildTree"))),
+    }
+}
+
+fn version_ask(args: &[OsString]) -> bool {
+    matches!(args, [only] if VERSION_ASKS.iter().any(|ask| only == OsStr::new(ask)))
 }
 
 fn takeover(args: &[OsString]) -> bool {
@@ -180,6 +208,17 @@ mod tests {
         if minor > 0 {
             assert!(!supported_version(&format!("{major}.{}.999", minor - 1)));
         }
+    }
+
+    #[test]
+    fn version_ask_is_the_one_argument_form() {
+        for ask in VERSION_ASKS {
+            assert!(version_ask(&[ask.into()]));
+            assert!(!version_ask(&[ask.into(), "--json".into()]));
+            assert!(!version_ask(&["run".into(), ask.into()]));
+        }
+        assert!(!version_ask(&[]));
+        assert!(!version_ask(&["--Version".into()]));
     }
 
     #[test]
