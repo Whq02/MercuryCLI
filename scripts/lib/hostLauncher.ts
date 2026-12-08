@@ -7,7 +7,7 @@ const ROOT = resolve(import.meta.dir, '..', '..')
 const BUILDER = join(ROOT, 'scripts', 'release', 'windowsLauncher.mjs')
 const TARGET = `${{ darwin: 'macos', linux: 'linux', win32: 'windows' }[process.platform as 'darwin' | 'linux' | 'win32']}-${process.arch}`
 
-export type HostLauncher = { state: 'built'; path: string } | { state: 'no-cargo'; skip: string }
+type HostLauncher = { state: 'built'; path: string } | { state: 'no-cargo'; skip: string }
 
 export function hostLauncher(): HostLauncher {
   const prepared = launcherState(ROOT, TARGET) as { state: 'prepared'; binary: string } | { state: 'absent' | 'stale' }

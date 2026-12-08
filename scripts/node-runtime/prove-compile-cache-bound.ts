@@ -114,7 +114,7 @@ try {
   mkdirSync(firstBootCache, { recursive: true })
   const { acquirePidLock, releasePidLock } = await import('../../src/platform/substrate/pidLock.ts')
   const pruning = join(firstBootCache, '.prune.lock')
-  assert.ok((await acquirePidLock(pruning, 'first-boot', { liveness: 'assume-alive' })).held)
+  assert.ok((await acquirePidLock(pruning, 'first-boot', { liveness: 'assume-alive' })).held, 'the proof takes the prune lock of a fresh compile-cache folder before the prewarm starts: acquirePidLock in src/platform/substrate/pidLock.ts')
   const publishing = prewarmInstalledBundle(payload, 'mercury.mjs')
   await releasePidLock(pruning, 'first-boot')
   const result = await publishing
