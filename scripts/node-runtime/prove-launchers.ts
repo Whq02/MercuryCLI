@@ -48,8 +48,10 @@ const appDir = join(base, 'mercury app')
 const shimDir = join(base, 'shim')
 mkdirSync(appDir, { recursive: true })
 mkdirSync(shimDir, { recursive: true })
-const STUB = `const args = process.argv.slice(2)
+const STUB = `import { readFileSync } from 'node:fs'
+const args = process.argv.slice(2)
 console.log(JSON.stringify(args))
+if (process.env.PROOF_HEARS === '1') console.log('runtime heard ' + JSON.stringify(readFileSync(0, 'utf8')))
 const i = args.indexOf('--exit')
 process.exit(i === -1 ? 0 : Number(args[i + 1]))
 `
@@ -223,7 +225,7 @@ if (pwsh.status === 0) {
     writeFileSync(nativeDoor, `#!/bin/sh\nprintf x >> "${nativeTried}"\n${starts ? ': > "$MERCURY_SA_STARTED/started"\n' : ''}printf 'native %s|%s\\n' "$1" "\${MERCURY_LAUNCHER}"\nexit 7\n`)
     chmodSync(nativeDoor, 0o755)
   }
-  const viaPs1 = () => spawnSync('pwsh', ['-NoProfile', '-File', ps1Path, 'ps native'], { encoding: 'utf8', env: nativeEnv, timeout: 30_000 })
+  const viaPs1 = () => spawnSync('pwsh', ['-NoProfile', '-Command', `& '${ps1Path}' 'ps native'; exit $LASTEXITCODE`], { encoding: 'utf8', env: nativeEnv, timeout: 30_000 })
   const said = (r: ReturnType<typeof viaPs1>): string => `status=${r.status} out=${r.stdout.slice(0, 120)} err=${r.stderr.slice(0, 200)} TEMP holds ${JSON.stringify(readdirSync(nativeTemp))}`
   standIn(true)
   const r5 = viaPs1()
@@ -231,12 +233,19 @@ if (pwsh.status === 0) {
   writeFileSync(nativeDoor, '#!/bin/sh\n: > "$MERCURY_SA_STARTED/started"\nprintf \'native heard %s\\n\' "$(cat)"\n')
   const r7 = spawnSync('pwsh', ['-NoProfile', '-Command', `'piped words' | & '${ps1Path}' run -`], { encoding: 'utf8', env: nativeEnv, timeout: 30_000 })
   check('PS1 forwards its pipeline input to mercury.exe (pwsh available)', r7.status === 0 && r7.stdout.includes('native heard piped words'), said(r7))
-  standIn(false)
+  standIn(true)
   rmSync(nativeTried, { force: true })
+  const r10 = spawnSync('pwsh', ['-NoProfile', '-File', ps1Path, 'run', '-'], { encoding: 'utf8', input: 'line one\nline two\n', env: { ...nativeEnv, PROOF_HEARS: '1' }, timeout: 30_000 })
+  check(
+    'PS1 started with -File on a redirected stdin, which it can read once, leaves mercury.exe untried and the runtime hears every line (pwsh available)',
+    r10.status === 0 && /runtime heard "line one\r?\\nline two\r?\\n"/.test(r10.stdout.replace(/\\r/g, '')) && !existsSync(nativeTried),
+    said(r10),
+  )
+  standIn(false)
   const r6 = viaPs1()
   check(
-    'PS1 goes on down its own road when mercury.exe never says it started, and leaves in TEMP only a file named for that launcher\'s size (pwsh available)',
-    r6.status === 0 && r6.stdout.includes('["ps native"]') && JSON.stringify(readdirSync(nativeTemp)) === JSON.stringify([`mercury-exe-refused-${statSync(nativeDoor).size}`]),
+    'PS1 goes on down its own road when mercury.exe never says it started, and leaves in TEMP only a file named for that launcher\'s size and folder (pwsh available)',
+    r6.status === 0 && r6.stdout.includes('["ps native"]') && JSON.stringify(readdirSync(nativeTemp)) === JSON.stringify([`mercury-exe-refused-${statSync(nativeDoor).size}-${`${appDir}\\`.replace(/[\\/:]/g, '_')}`]),
     said(r6),
   )
   const r8 = viaPs1()

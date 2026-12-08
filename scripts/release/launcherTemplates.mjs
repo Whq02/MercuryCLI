@@ -268,12 +268,19 @@ rem the launcher's first act is to create the file \"started\" in it, and it\r
 rem goes no further when it cannot. A launcher that an application-control\r
 rem policy refuses leaves no such file: the launch goes on below, as it did\r
 rem before there was one, and an empty file in TEMP named for the launcher's\r
-rem size keeps later starts from trying it again. Delete that file to have\r
-rem it tried once more. %RANDOM% repeats across starts in the same second,\r
-rem so a folder name that is taken is tried again under the next number.\r
+rem size and folder keeps later starts from trying it again. Delete that\r
+rem file to have it tried once more. %RANDOM% repeats across starts in the\r
+rem same second, so a folder name that is taken is tried again under the\r
+rem next number.\r
 if not exist "%DIR%mercury.exe" goto :script_road\r
 if not defined TEMP goto :script_road\r
-for %%F in ("%DIR%mercury.exe") do if exist "%TEMP%\\mercury-exe-refused-%%~zF" goto :script_road\r
+set "NATIVE_AT=%DIR%"\r
+set "NATIVE_AT=%NATIVE_AT:\\=_%"\r
+set "NATIVE_AT=%NATIVE_AT:/=_%"\r
+set "NATIVE_AT=%NATIVE_AT::=_%"\r
+for %%F in ("%DIR%mercury.exe") do set "NATIVE_REFUSED=%TEMP%\\mercury-exe-refused-%%~zF-%NATIVE_AT%"\r
+set "NATIVE_AT="\r
+if exist "%NATIVE_REFUSED%" goto :native_unreserved\r
 set "NATIVE_TRY=0"\r
 :native_reserve\r
 set /a NATIVE_TRY+=1\r
@@ -286,9 +293,10 @@ set "NATIVE_TRY="\r
 set "NATIVE_EXIT=%errorlevel%"\r
 if exist "%MERCURY_SA_STARTED%\\started" goto :native_ran\r
 rmdir "%MERCURY_SA_STARTED%" 2>nul\r
-for %%F in ("%DIR%mercury.exe") do copy /y nul "%TEMP%\\mercury-exe-refused-%%~zF" >nul 2>nul\r
+copy /y nul "%NATIVE_REFUSED%" >nul 2>nul\r
 :native_unreserved\r
 set "MERCURY_SA_STARTED="\r
+set "NATIVE_REFUSED="\r
 set "NATIVE_TRY="\r
 set "NATIVE_EXIT="\r
 goto :script_road\r
@@ -494,16 +502,18 @@ try {
 # launcher's first act is to create the file "started" in it, and it goes no
 # further when it cannot. A launcher that an application-control policy
 # refuses leaves no such file: the launch goes on below, as it did before
-# there was one, and an empty file in TEMP named for the launcher's size keeps
-# later starts from trying it again. Delete that file to have it tried once
-# more. The folder is named by a new GUID and is used only when nothing was
-# there; afterwards this script removes "started" and the folder if it is
-# empty, and nothing else. Input piped inside a PowerShell session is rewound
-# for the road below; the process's own stdin cannot be, and a launcher that
-# never started has read none of it.
+# there was one, and an empty file in TEMP named for the launcher's size and
+# folder keeps later starts from trying it again. Delete that file to have it
+# tried once more. The folder is named by a new GUID and is used only when
+# nothing was there; afterwards this script removes "started" and the folder
+# if it is empty, and nothing else. Input piped inside a PowerShell session
+# can be read again for the road below. The redirected stdin of a script
+# started with -File can be read once, so with it this script goes straight
+# on below.
 $nativeLauncher = Join-Path $dir 'mercury.exe'
-if ($env:TEMP -and (Test-Path -LiteralPath $nativeLauncher -PathType Leaf)) {
-  $nativeRefused = Join-Path $env:TEMP ('mercury-exe-refused-' + (Get-Item -LiteralPath $nativeLauncher).Length)
+$nativeRereadable = -not $MyInvocation.ExpectingInput -or $input -is [ICloneable]
+if ($env:TEMP -and $nativeRereadable -and (Test-Path -LiteralPath $nativeLauncher -PathType Leaf)) {
+  $nativeRefused = Join-Path $env:TEMP ('mercury-exe-refused-' + (Get-Item -LiteralPath $nativeLauncher).Length + '-' + (($dir.TrimEnd('\\', '/') + '\\') -replace '[\\\\/:]', '_'))
   $nativeRoom = Join-Path $env:TEMP ('mercury-native-' + [Guid]::NewGuid().ToString('N'))
   $nativeReserved = $false
   try {
@@ -525,7 +535,7 @@ if ($env:TEMP -and (Test-Path -LiteralPath $nativeLauncher -PathType Leaf)) {
     try { [IO.Directory]::Delete($nativeRoom) } catch { }
     if ($nativeRan) { exit $nativeExit }
     try { [IO.File]::WriteAllBytes($nativeRefused, [byte[]]@()) } catch { }
-    try { $input.Reset() } catch { }
+    $input.Reset()
   }
 }
 # -- the runtime (three rungs, first hit wins): MERCURY_NODE (an explicit
