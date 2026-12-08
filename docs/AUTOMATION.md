@@ -619,6 +619,12 @@ and `/work` is its working directory. Colour and mouse follow the product's
 own terminal detection, and `--user 0` runs as root with the one sovereign
 notice above.
 
+Every container starts on an empty config home, so what a run keeps leaves
+with its container, and no trust grant is there: a run in `/work` reads none
+of the mounted tree's instruction files, project settings, hooks or skills
+until `.mercury.json` in that config home grants `/work`
+([Project instructions need a trust grant](#project-instructions-need-a-trust-grant)).
+
 A provider key arrives as an environment variable, the same spellings the
 product reads everywhere: `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`,
 `OPENAI_API_KEY`, `GEMINI_API_KEY` or `GOOGLE_API_KEY`, `XAI_API_KEY` (and
