@@ -9,6 +9,8 @@ import { isModelAlias } from '../facts/aliases.js'
 import { isModelAllowed } from '../catalogue/modelAllowlist.js'
 import { isModelFromDisabledProvider, isProviderDisabled } from './disabledProviders.js'
 import { routeOfFamilyWord } from '../catalogue/modelFamilies.js'
+import { canonicalWireModelId, declaredRouteOf } from './routeLaw.js'
+import { classifyModelRoute, LIVE_LIST_FAMILIES, recognizeModelId, unrecognisedModelIdReason, type CallModelRoute } from './idSpaces.js'
 import { validateHuggingfaceModel, validateLocalModel, validateNousModel, validateOpenrouterModel, validateMoonshotModel, validateOpenaiModel } from './validate-model/catalogues.js'
 import { validateGeminiModel, validateZaiModel, validateOrcarouterModel, validateDeepseekModel, validateCompatModel, validateBedrockModel } from './validate-model/credentials.js'
 import { validateXaiModel, validateMetaModel, validateMistralModel, validateZenModel, validateMinimaxModel, validateQwenModel, validateTogetherModel, validateCohereModel, validateGroqModel, validateMeliousModel, validateCerebrasModel, validateDevinModel, validateFireworksModel } from './validate-model/onDemandCatalogues.js'
@@ -16,65 +18,43 @@ import type { ValidateModelResult } from './validate-model/result.js'
 
 const validatedModels = new Set<string>()
 
+const ROUTE_VALIDATORS: Record<Exclude<CallModelRoute, 'anthropic'>, (trimmed: string) => Promise<ValidateModelResult & { skipCache?: boolean }>> = {
+  openai: validateOpenaiModel,
+  zai: validateZaiModel,
+  moonshot: validateMoonshotModel,
+  deepseek: validateDeepseekModel,
+  xai: validateXaiModel,
+  meta: validateMetaModel,
+  'openai-compat': validateCompatModel,
+  openrouter: validateOpenrouterModel,
+  gemini: validateGeminiModel,
+  huggingface: validateHuggingfaceModel,
+  local: validateLocalModel,
+  mistral: validateMistralModel,
+  nous: validateNousModel,
+  zen: validateZenModel,
+  minimax: validateMinimaxModel,
+  together: validateTogetherModel,
+  cohere: validateCohereModel,
+  groq: validateGroqModel,
+  melious: validateMeliousModel,
+  orcarouter: validateOrcarouterModel,
+  cerebras: validateCerebrasModel,
+  fireworks: validateFireworksModel,
+  qwen: validateQwenModel,
+  devin: validateDevinModel,
+  bedrock: validateBedrockModel,
+}
+
 async function validateNonAnthropicModel(
-  route:
-    | 'openai'
-    | 'zai'
-    | 'moonshot'
-    | 'deepseek'
-    | 'xai'
-    | 'meta'
-    | 'openai-compat'
-    | 'openrouter'
-    | 'gemini'
-    | 'huggingface'
-    | 'local'
-    | 'mistral'
-    | 'nous'
-    | 'zen'
-    | 'minimax'
-    | 'together'
-    | 'cohere'
-    | 'groq'
-    | 'melious'
-    | 'orcarouter'
-    | 'cerebras'
-    | 'fireworks'
-    | 'qwen'
-    | 'devin'
-    | 'bedrock',
+  route: Exclude<CallModelRoute, 'anthropic'>,
   trimmed: string,
 ): Promise<ValidateModelResult & { skipCache?: boolean }> {
   if (route !== 'openrouter') {
-    const { canonicalWireModelId } = await import('./routeLaw.js')
     const verdict = canonicalWireModelId(trimmed)
     if (!verdict.ok) return { valid: false, error: verdict.reason }
   }
-  if (route === 'huggingface') return validateHuggingfaceModel(trimmed)
-  if (route === 'local') return validateLocalModel(trimmed)
-  if (route === 'nous') return validateNousModel(trimmed)
-  if (route === 'openrouter') return validateOpenrouterModel(trimmed)
-  if (route === 'gemini') return validateGeminiModel()
-  if (route === 'zai') return validateZaiModel()
-  if (route === 'moonshot') return validateMoonshotModel(trimmed)
-  if (route === 'xai') return validateXaiModel(trimmed)
-  if (route === 'meta') return validateMetaModel(trimmed)
-  if (route === 'mistral') return validateMistralModel(trimmed)
-  if (route === 'zen') return validateZenModel(trimmed)
-  if (route === 'minimax') return validateMinimaxModel(trimmed)
-  if (route === 'qwen') return validateQwenModel(trimmed)
-  if (route === 'together') return validateTogetherModel(trimmed)
-  if (route === 'cohere') return validateCohereModel(trimmed)
-  if (route === 'orcarouter') return validateOrcarouterModel()
-  if (route === 'groq') return validateGroqModel(trimmed)
-  if (route === 'melious') return validateMeliousModel(trimmed)
-  if (route === 'cerebras') return validateCerebrasModel(trimmed)
-  if (route === 'fireworks') return validateFireworksModel(trimmed)
-  if (route === 'devin') return validateDevinModel(trimmed)
-  if (route === 'bedrock') return validateBedrockModel(trimmed)
-  if (route === 'deepseek') return validateDeepseekModel()
-  if (route === 'openai-compat') return validateCompatModel(trimmed)
-  return validateOpenaiModel(trimmed)
+  return ROUTE_VALIDATORS[route](trimmed)
 }
 
 export async function validateModel(model: string): Promise<ValidateModelResult> {
@@ -94,10 +74,6 @@ export async function validateModel(model: string): Promise<ValidateModelResult>
   if (trimmed === flagEnv('MERCURY_CUSTOM_MODEL_OPTION')) return { valid: true }
   if (validatedModels.has(trimmed)) return { valid: true }
 
-  const { declaredRouteOf } = await import(
-    './callModelRouter.js'
-  )
-  const { classifyModelRoute, LIVE_LIST_FAMILIES } = await import('./idSpaces.js')
   const early = classifyModelRoute(trimmed)
   if (early.kind === 'unrecognised' && !early.carrierShaped) {
     const { readCatalogueIfPending } = await import('./catalogueOnDemand.js')
@@ -115,9 +91,6 @@ export async function validateModel(model: string): Promise<ValidateModelResult>
   )
   const admissionRefusal = homeLaneAdmissionRefusal(trimmed)
   if (admissionRefusal !== null) return { valid: false, error: admissionRefusal }
-  const { recognizeModelId, unrecognisedModelIdReason } = await import(
-    './idSpaces.js'
-  )
   const recognition = recognizeModelId(trimmed)
 
   try {

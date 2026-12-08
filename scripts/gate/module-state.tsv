@@ -2588,6 +2588,7 @@ src/models/roads/provider-usage/shared.ts	CARRY_UNSTATED	process	module	Load-tim
 src/models/roads/provider-usage/shared.ts	CREDITS_UNREPORTED	process	module	Load-time table with no local writer
 src/models/roads/provider-usage/zen.ts	ZEN_GO_WINDOW_KEYS	process	module	Load-time table with no local writer
 src/models/roads/providerAdapter.ts	SPECIALIST_ROLES	process	module	Load-time list with no local writer
+src/models/roads/providerDiscovery.ts	PROBES	process	module	load-time data; no local writer
 src/models/roads/providerDiscovery.ts	cache	process	module	process-wide provider availability discovery cache keyed by ProviderFamilyId
 src/models/roads/providerDiscovery.ts	inFlight	process	module	in-flight provider discovery deduplication keyed by ProviderFamilyId
 src/models/roads/providerIdentityLine.ts	DOOR_WORDS	process	module	Load-time table with no local writer
@@ -2649,6 +2650,7 @@ src/models/roads/toolSchemaCache.ts	clearToolSchemaCache	reset-export
 src/models/roads/toolSchemaCache.ts	conversationSchemas	owner	module	agent; Map<boundKey, Map<toolName, json>> freezing per-conversation tool schemas; cleared via clearConversationToolSchemas(owner); leaks unless called at agent end
 src/models/roads/toolSchemaCache.ts	resetConversationToolSchemas	reset-export
 src/models/roads/toolSchemaCache.ts	toolSchemaCache	process	module	shared API tool schema conversion cache cleared on schema change
+src/models/roads/validateModel.ts	ROUTE_VALIDATORS	process	module	load-time data; no local writer
 src/models/roads/validateModel.ts	validatedModels	process	module	process-wide memo set of model IDs validated against live provider API
 src/models/roads/xai/xaiAdapter.ts	road	process	module	load-time provider adapter built once from the road's descriptor; holds no state
 src/models/roads/xai/xaiCallModel.ts	xaiLaneProfile	process	module	Load-time table with no local writer

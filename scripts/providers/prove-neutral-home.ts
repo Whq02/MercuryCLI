@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
+import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -238,6 +239,33 @@ const { homeLaneAdmissionRefusal } = await import('../../src/models/roads/homeLa
   check('on a gateway base URL the typing door probes the endpoint (one request at the spy)', probed.hits === 1, JSON.stringify(probed))
   check('…and the gateway\'s answer validates the id (the endpoint owns it)', typeof probed.result === 'object' && probed.result !== null && (probed.result as { valid: boolean }).valid === true, JSON.stringify(probed.result))
   delete process.env.ANTHROPIC_AUTH_TOKEN
+
+  const src = (path: string): string => join(import.meta.dir, '../../src', path)
+  const doorProbe = `globalThis.MACRO = { VERSION: '1.0.0' }
+for (const key of (await import(${JSON.stringify(src('models/sign-in/credentials/credentialEnvSpellings.ts'))})).ALL_PROVIDER_CREDENTIAL_ENV_VARS) delete process.env[key]
+globalThis.fetch = async () => { throw new Error('the typing door made a request') }
+const { PROVIDER_ID_SPACES } = await import(${JSON.stringify(src('models/roads/idSpaces.ts'))})
+const { declaredRouteOf } = await import(${JSON.stringify(src('models/roads/routeLaw.ts'))})
+const { validateModel } = await import(${JSON.stringify(src('models/roads/validateModel.ts'))})
+const answers = []
+for (const space of PROVIDER_ID_SPACES) {
+  const id = space.heldIds?.[0] ?? (space.qualifiedPrefix === undefined ? space.barePrefixes[0] + 'fixture' : space.qualifiedPrefix + (space.innerGrammar === 'segments-2' ? 'fixture/model' : 'fixture-model'))
+  answers.push({ route: space.route, id, declared: declaredRouteOf(id), answer: await validateModel(id) })
+}
+console.log('__DOOR__' + JSON.stringify({ answers, loaded: Object.keys(require.cache) }))
+process.exit(0)`
+  const door = spawnSync(process.execPath, ['-e', doorProbe], { env: { ...process.env, MERCURY_CONFIG_DIR: mkdtempSync(join(scratch, 'typing-door-')) }, encoding: 'utf8', timeout: 60_000 })
+  const doorLine = door.stdout.split('\n').find(line => line.startsWith('__DOOR__'))
+  const doorRead = doorLine === undefined ? undefined : (JSON.parse(doorLine.slice('__DOOR__'.length)) as { answers: Array<{ route: string; id: string; declared: string | null; answer: { valid: boolean; error?: string } }>; loaded: string[] })
+  check('a fresh typing door answers one declared id of every id space', doorRead !== undefined && doorRead.answers.length > 20, `rc=${door.status} ${(door.stderr || door.stdout).trim().slice(0, 300)}`)
+  const answers = doorRead?.answers ?? []
+  check('…each id is declared to its own id space\'s route', answers.every(row => row.declared === row.route), JSON.stringify(answers.filter(row => row.declared !== row.route)))
+  const spoken = answers.map(row => row.answer.error ?? 'valid')
+  const shared = answers.filter((row, at) => row.answer.valid || spoken.indexOf(spoken[at]!) !== spoken.lastIndexOf(spoken[at]!))
+  check('…and with no credential each route answers with its own lane\'s words — no two routes share a validator', answers.length > 0 && shared.length === 0, JSON.stringify(shared.map(row => `${row.route} (${row.id}): ${row.answer.error ?? 'valid'}`)))
+  const loaded = doorRead?.loaded ?? []
+  const callModules = loaded.filter(path => /\/src\/models\/roads\/[^/]+\/[a-z]+CallModel\.ts$/.test(path))
+  check('the typing door loads no dispatch router and at most one call module across every route', loaded.length > 0 && !loaded.includes(src('models/roads/callModelRouter.ts')) && callModules.length <= 1, `router loaded: ${loaded.includes(src('models/roads/callModelRouter.ts'))} · call modules: ${callModules.map(path => path.slice(path.indexOf('/src/') + 1)).join(', ')}`)
 }
 
 section('§5 a carrier-shaped id never reaches the first-party wire verbatim (w3-f07-01)')

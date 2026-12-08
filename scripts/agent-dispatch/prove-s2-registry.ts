@@ -269,6 +269,34 @@ section('3 · discovery — account presence, key sources, TTL/force')
 
   __resetProviderDiscoveryForTest()
   {
+    const { PROVIDER_CREDENTIAL_ENV_VARS } = await import('../../src/models/sign-in/credentials/credentialEnvSpellings.js')
+    type Family = keyof typeof PROVIDER_CREDENTIAL_ENV_VARS
+    const keyed = (Object.keys(PROVIDER_CREDENTIAL_ENV_VARS) as Family[]).filter(family => !['anthropic', 'openai', 'gemini', 'openai-compat', 'local'].includes(family))
+    const read = async (family: Family, env: Record<string, string>): Promise<string> => {
+      const rec = await refreshProviderDiscovery(family, { force: true, io: fakeIo(env).io })
+      return JSON.stringify(rec !== null && 'keyPresent' in rec ? { provider: rec.provider, keyPresent: rec.keyPresent, keySource: rec.keySource } : rec)
+    }
+    const bare = new Map<Family, string>()
+    for (const family of keyed) bare.set(family, await read(family, {}))
+    const wrong: string[] = []
+    for (const family of keyed) {
+      const variable = PROVIDER_CREDENTIAL_ENV_VARS[family][0]!
+      for (const other of keyed) {
+        const seen = await read(other, { [variable]: 'not-a-real-key' })
+        const expected = other === family ? JSON.stringify({ provider: family, keyPresent: true, keySource: 'env' }) : bare.get(other)
+        if (seen !== expected) wrong.push(`${variable} → ${other}: ${seen}`)
+      }
+    }
+    check(
+      `each keyed family's discovery answers on its own key variable and on no other (${keyed.length} families)`,
+      keyed.length > 15 && wrong.length === 0,
+      wrong.slice(0, 4).join('; '),
+      'the family\'s row of the probe table in src/models/roads/providerDiscovery.ts must name that family and call that family\'s own *Accounts resolver',
+    )
+  }
+
+  __resetProviderDiscoveryForTest()
+  {
     const { io, tick } = fakeIo({ OPENAI_API_KEY: 'sk-proof-fake-key' }, 5_000_000)
     const first = await refreshProviderDiscovery('openai', { io })
     tick(PROVIDER_DISCOVERY_TTL_MS - 1_000)
