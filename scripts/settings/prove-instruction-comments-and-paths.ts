@@ -24,6 +24,13 @@ check('patterns that all reduce to nothing mean unconditional', same(parseFrontm
 check('a "**" beside a real pattern keeps both', same(parseFrontmatterPaths('---\npaths: ["**", "src/**"]\n---\nbody\n').paths, ['**', 'src']))
 check('globs: scopes a rule the same way paths: does', same(parseFrontmatterPaths('---\nglobs: "src/**/*.tsx"\n---\nbody\n'), { content: 'body\n', paths: ['src/**/*.tsx'] }), JSON.stringify(parseFrontmatterPaths('---\nglobs: "src/**/*.tsx"\n---\nbody\n')))
 check('paths: wins when both keys are present', same(parseFrontmatterPaths('---\npaths: lib/**\nglobs: src/**\n---\nbody\n').paths, ['lib']))
+const nested = parseFrontmatterPaths('---\npaths: "src/{a,{b,c}}/*.ts, docs/*.{md,txt}"\n---\nbody\n').paths
+check('a nested brace group expands to each alternative, beside a plain one', same(nested, ['src/a/*.ts', 'src/b/*.ts', 'src/c/*.ts', 'docs/*.md', 'docs/*.txt']), JSON.stringify(nested))
+const doubling = '{a,b}'.repeat(20) + '/x'
+const doublingStarted = performance.now()
+const doubled = parseFrontmatterPaths(`---\npaths: "${doubling}"\n---\nbody\n`).paths
+const doublingMs = performance.now() - doublingStarted
+check('twenty doubling groups (2^20 spellings) stay one pattern, read at once', same(doubled, [doubling]) && doublingMs < 250, `${doubled?.length} patterns in ${doublingMs.toFixed(0)} ms`)
 
 console.log('html comments')
 const plain = parse('Keep this.\n\nAnd this.\n')

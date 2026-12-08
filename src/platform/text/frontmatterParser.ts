@@ -79,13 +79,57 @@ export function parseFrontmatter(markdown: string, sourcePath?: string): ParsedM
   return { frontmatter: isPlainObject(data) ? data : {}, content }
 }
 
+const BRACE_EXPANSION_CAP = 1024
+const BRACE_NESTING_CAP = 16
+
+function braceGroup(pattern: string, open: number): { alternatives: string[]; close: number } | null {
+  const alternatives: string[] = []
+  let depth = 0
+  let start = open + 1
+  for (let i = open; i < pattern.length; i++) {
+    const char = pattern[i]
+    if (char === '{') {
+      depth++
+    } else if (char === '}') {
+      depth--
+      if (depth === 0) {
+        alternatives.push(pattern.slice(start, i).trim())
+        return { alternatives, close: i }
+      }
+    } else if (char === ',' && depth === 1) {
+      alternatives.push(pattern.slice(start, i).trim())
+      start = i + 1
+    }
+  }
+  return null
+}
+
+function expandedWithin(pattern: string, nesting: number): string[] | null {
+  if (nesting > BRACE_NESTING_CAP) return null
+  let results = ['']
+  let at = 0
+  for (;;) {
+    const open = pattern.indexOf('{', at)
+    const group = open < 0 ? null : braceGroup(pattern, open)
+    if (group === null) {
+      const tail = pattern.slice(at)
+      return results.map(result => result + tail)
+    }
+    const literal = pattern.slice(at, open)
+    const pieces: string[] = []
+    for (const alternative of group.alternatives) {
+      const expanded = expandedWithin(alternative, nesting + 1)
+      if (expanded === null || pieces.length + expanded.length > BRACE_EXPANSION_CAP) return null
+      pieces.push(...expanded)
+    }
+    if (results.length * pieces.length > BRACE_EXPANSION_CAP) return null
+    results = results.flatMap(result => pieces.map(piece => result + literal + piece))
+    at = group.close + 1
+  }
+}
+
 function expandBraces(pattern: string): string[] {
-  const open = pattern.indexOf('{')
-  const close = pattern.indexOf('}', open + 1)
-  if (open < 0 || close < 0) return [pattern]
-  return pattern.slice(open + 1, close).split(',').flatMap(part =>
-    expandBraces(pattern.slice(0, open) + part.trim() + pattern.slice(close + 1)),
-  )
+  return expandedWithin(pattern, 0) ?? [pattern]
 }
 
 function splitOutsideBraces(input: string): string[] {
