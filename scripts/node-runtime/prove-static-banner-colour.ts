@@ -2,16 +2,14 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { parseEnginesNode, posixLauncher } from '../release/launcherTemplates.mjs'
+import { staticWordmark } from '../release/launcherTemplates.mjs'
 
 const root = resolve(import.meta.dir, '../..')
 const shellRoot = spawnSync('bash', ['-c', 'printf %s "$PWD"'], { cwd: root, encoding: 'utf8' }).stdout
-const policy = parseEnginesNode(JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')).engines.node)
 const ops = readFileSync(resolve(root, 'scripts/ops/launcher-mercury.sh'), 'utf8')
-const release = posixLauncher(policy)
 const bodies = [
   ops.match(/  elif \[ "\$\{MERCURY_SPLASH:-\}" != "off" \]; then\n([\s\S]*?)\n  fi\nfi/)?.[1],
-  release.match(/\n  else\n([^]*?)\n  fi\nfi\n# ONE PROCESS/)?.[1],
+  staticWordmark() as string,
 ]
 const cases: Array<[Record<string, string>, number]> = [
   [{ TERM: 'xterm-256color', COLORTERM: 'truecolor', NO_COLOR: '1' }, 0],

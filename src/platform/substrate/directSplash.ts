@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs'
 import { constants as osConstants } from 'node:os'
 import { join } from 'node:path'
 import { runningBundlePayloadDir } from '../update-channel/vendoredRuntime.js'
-import { flagEnv, setFlagEnv, stampFlagOnEnv } from './flagRegistry.js'
+import { flagEnv, flagPair, setFlagEnv, stampFlagOnEnv } from './flagRegistry.js'
 import { passedOver } from '../errors/passedOver.js'
 import { hostEnv } from '../environment/hostEnv.js'
 import { killSignalForChild } from '../host-os/processes.js'
@@ -135,15 +135,15 @@ export function startDirectSplash(opts: { home: string | null; delegated: boolea
   if (!flagEnv('MERCURY_LAUNCH_ID')) {
     setFlagEnv('MERCURY_LAUNCH_ID', `direct-${process.pid}-${Date.now()}`)
   }
-  return { verdict: 'started', asset, settled: runSplashBeside(asset.driver) }
+  return { verdict: 'started', asset, settled: runSplashBeside(asset.driver, opts.delegated) }
 }
 
 const PASSED_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
 
-export function runSplashBeside(driver: string): Promise<SplashSettled> {
+export function runSplashBeside(driver: string, delegated: boolean): Promise<SplashSettled> {
   const child = spawn(process.execPath, [driver], {
     stdio: 'inherit',
-    env: hostEnv(),
+    env: delegated ? { ...hostEnv(), ...flagPair('MERCURY_SPLASH_DELEGATED', '1') } : hostEnv(),
     windowsHide: false,
   })
   let received: NodeJS.Signals | null = null

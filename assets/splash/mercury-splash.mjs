@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import { adoptGroundFamily, createSplashCore, emitCells, HEADSTD, WORD, MENU, MODEL_NAMES, GROUND, assembleCardRows, withProfilesRow, fmtAge, ACCENT_FAMILIES, DEFAULT_CRITTER, accentFamilyKeyOf, glowPhaseAt, glowSettled, GLOW_TICK_MS, WORD_W, cpWidth, MARK_RE, truecolorFingerprintOf, TRUECOLOR_QUERY, truecolorEchoOf, truecolorAskableOf, splashTierOf, isSessionFileName, isHuskTranscript } from './splash-core.mjs'
 
@@ -1225,6 +1226,7 @@ out.write('\x1b[?1049h\x1b[?1007h\x1b[?25l')
 if (OSC11_GROUND)
   out.write('\x1b]11;#' + GROUND.map(v => v.toString(16).padStart(2, '0')).join('').toUpperCase() + '\x07')
 paintView()
+const provenance = ONESHOT ? null : startProvenance()
 if (CINEMATIC && !ONESHOT) {
   setImmediate(() => {
     if (leaving || exiting) return
@@ -1270,6 +1272,38 @@ function holdFrame(C, Rw) {
   buf += at2(hc, hy) + hint
   return buf
 }
+function startProvenance() {
+  const verifier = join(dirname(fileURLToPath(import.meta.url)), 'verify-artifact.mjs')
+  if (process.env.MERCURY_SPLASH_DELEGATED === undefined || !process.stderr.isTTY || !existsSync(verifier)) return null
+  const said = { words: '', settled: false, then: null, stop: null }
+  const settle = () => {
+    if (said.settled) return
+    said.settled = true
+    const next = said.then
+    said.then = null
+    if (next) next()
+  }
+  const child = spawn(process.execPath, [verifier, '--launcher'], { stdio: ['ignore', 'ignore', 'pipe'] })
+  child.stderr.setEncoding('utf8')
+  child.stderr.on('data', chunk => { said.words += chunk })
+  child.once('error', settle)
+  child.once('close', settle)
+  said.stop = () => {
+    child.kill()
+    said.settled = true
+  }
+  return said
+}
+function sayOnMainScreen(leave, after) {
+  const words = provenance === null ? '' : provenance.words
+  if (words === '') {
+    out.write(leave + after)
+    return
+  }
+  out.write(leave)
+  process.stderr.write(words)
+  out.write(after)
+}
 function restoreAndBrand() {
   if (HOLD_ALT_FOR_HANDOFF && !cancelled) {
     const C = Math.max(24, out.columns || 80)
@@ -1277,9 +1311,10 @@ function restoreAndBrand() {
     const parkInk = TRUECOLOR
       ? `\x1b[38;2;${VOID.join(';')}m\x1b[48;2;${VOID.join(';')}m`
       : '\x1b[30;40m\x1b[8m'
-    out.write(
+    sayOnMainScreen(
       '\x1b[?2026h' +
-      '\x1b[?1049l' + brandLine() + '\n' +
+      '\x1b[?1049l',
+      brandLine() + '\n' +
       '\x1b[?1049h\x1b[?1007h\x1b[?25l\x1b[2J' + holdFrame(C, Rw) +
       '\x1b[H' + parkInk + '\x1b[?25l' +
       '\x1b[?2026l',
@@ -1290,8 +1325,7 @@ function restoreAndBrand() {
   } else {
     if (OSC11_GROUND) out.write('\x1b]111\x07')
     out.write('\x1b[?1007l')
-    out.write('\x1b[?1049l')
-    out.write(brandLine() + '\n')
+    sayOnMainScreen('\x1b[?1049l', brandLine() + '\n')
     out.write('\x1b[?25h')
     screenAtExit = 'restored'
     writeScreenReceipt('restored')
@@ -1317,6 +1351,13 @@ function collapse(code, drainCapMs = 2000) {
     return
   }
   pendingExit = null
+  if (provenance !== null && !provenance.settled) {
+    if (!cancelled) {
+      provenance.then = () => collapse(code, drainCapMs)
+      return
+    }
+    provenance.stop()
+  }
   exiting = true
   restoreAndBrand()
   flushBootEnv()

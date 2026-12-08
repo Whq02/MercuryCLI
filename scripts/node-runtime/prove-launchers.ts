@@ -362,6 +362,7 @@ section('(7) POSIX chain — skip laws both directions (pipes + a real PTY)')
     join(chainDir, 'splash.mjs'),
     `require('fs').writeFileSync(process.env.MERCURY_HOME + '/splash-ran.marker', 'ran')\n`,
   )
+  writeFileSync(join(chainDir, 'splash-core.mjs'), '')
   const chainLauncher = join(chainDir, 'mercury')
   writeFileSync(chainLauncher, posixLauncher(policy))
   chmodSync(chainLauncher, 0o755)
