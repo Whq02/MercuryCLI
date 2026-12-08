@@ -76,6 +76,10 @@ export function hostRentalUsage(model: string, now = Date.now()): { id: string; 
   return { id, machine: hostMachineName(record.vendor ?? 'runpod', id), price: record.price, elapsedMs, spendUSD: hostSpendSoFar([{ status: record.status, cost: record.price, createdAt: record.startedAt }], now) }
 }
 
+const sandboxCoreSecondUsd20261208 = 0.00003942
+const sandboxGiBSecondUsd20261208 = 0.00000667
+export const modalComputeRate = 3600 * (2 * sandboxCoreSecondUsd20261208 + 4 * sandboxGiBSecondUsd20261208)
+
 export function runnerComputeSeconds(capUsd: number, pricePerHour: number, limitMs: number): number {
   if (!Number.isFinite(capUsd) || capUsd < 0 || !Number.isFinite(pricePerHour) || pricePerHour < 0) throw new Error('Give a finite, non-negative compute cap and hourly rate.')
   if (!Number.isSafeInteger(limitMs) || limitMs < 1000 || limitMs > 86_400_000) throw new Error('Runner duration must be between one second and one day.')

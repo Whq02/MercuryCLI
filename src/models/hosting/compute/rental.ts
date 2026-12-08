@@ -2,15 +2,12 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod/v4'
 import { readStoredModalToken } from '../../sign-in/account-ledger/providerSecrets.js'
-import { runnerComputeSeconds } from '../costs.js'
+import { modalComputeRate, runnerComputeSeconds } from '../costs.js'
 import { ensureHostKey, type HostRunner } from '../ssh.js'
 import { hostDirectory } from '../store.js'
 import { ModalClient } from '../vendors/modal.js'
 import type { RunnerRecord } from './lease.js'
 
-const sandboxCoreSecondUsd20261208 = 0.00003942
-const sandboxGiBSecondUsd20261208 = 0.00000667
-export const modalComputeRate = 3600 * (2 * sandboxCoreSecondUsd20261208 + 4 * sandboxGiBSecondUsd20261208)
 export const modalSandboxAction = `import json,sys,modal
 op,*args=sys.argv[1:]
 if op == 'open':

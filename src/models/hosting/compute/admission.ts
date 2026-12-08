@@ -1,5 +1,5 @@
 import { boxNameSchema } from '../boxes.js'
-import { runnerComputeSeconds } from '../costs.js'
+import { modalComputeRate, runnerComputeSeconds } from '../costs.js'
 
 interface TimeBounds { maxMs: number; idleMs: number }
 export type RunnerSpec = TimeBounds & ({ vendor: 'box'; name: string } | { vendor: 'modal'; image: string; capUsd: number; cacheVolume?: string })
@@ -13,6 +13,7 @@ export function runnerSpec(target: string, options: { idleMs?: number; maxMs?: n
   }
   if (!/^modal:im-[a-zA-Z0-9]+$/.test(target)) throw new Error('Choose box:NAME or modal:im-ID. No verified provider-side compute cutoff for this target. Register an already running Linux machine with mercury host add and use box:NAME. No machine was requested.')
   if (options.capUsd === undefined) throw new Error('Give --cap-usd for the Modal compute rental.')
+  runnerComputeSeconds(options.capUsd, modalComputeRate, limits.maxMs)
   if (options.cacheVolume && !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(options.cacheVolume)) throw new Error('Give an existing Modal cache volume name.')
   return { ...limits, vendor: 'modal', image: target.slice(6), capUsd: options.capUsd, cacheVolume: options.cacheVolume }
 }
