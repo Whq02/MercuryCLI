@@ -34,6 +34,22 @@ const scenarios: Record<string, () => Promise<void>> = {
     const failed = await foldFinishedLane({ agentId: 'aaaa1111', worktreePath: lane, completed: false, mergeBack: true })
     check('leases: no fold unless asked, and none for a run that did not complete', off === null && failed === null)
     rmSync(w.scratch, { recursive: true, force: true })
+
+    const { foldLaneAtSettle } = await import(join(TREE, 'src/tools/crewmate/laneSettle.ts'))
+    const { beginCrewmateProjectLeases, grantLaunchLeases } = await import(join(TREE, 'src/crew/leases/door.ts'))
+    const thrown = world('leases-thrown', BASE)
+    const held = thrown.lane('agent-bbbb2222')
+    await (await import(join(TREE, 'src/platform/git/worktree/baseline.ts'))).writeWorktreeTarget(held, 'working')
+    put(held, 'owned/in.txt', 'inside\n')
+    const endRun = beginCrewmateProjectLeases('bbbb2222', new AbortController().signal)
+    const granted = await grantLaunchLeases('bbbb2222', { root: held, leases: ['owned/'], untilSettled: true })
+    await endRun()
+    const heldAfterRun = (await listProjectLeases(thrown.root)).length
+    writeFileSync(join(thrown.root, '.git', 'mercury-fold'), 'not a folder\n')
+    const settleError = await foldLaneAtSettle({ agentId: 'bbbb2222', worktreePath: held, completed: true, ask: { mergeBack: true, leases: ['owned/'] } }, {}).then(() => '', (error: unknown) => String(error))
+    const heldAfterSettle = await listProjectLeases(thrown.root)
+    check('leases: a lane whose fold throws at settle still lets go of the launch leases it kept for the fold', granted.ok === true && heldAfterRun === 1 && settleError !== '' && heldAfterSettle.length === 0, `granted ${JSON.stringify(granted)}; held after the run ${heldAfterRun}; the fold ${settleError === '' ? 'did not throw' : `threw ${settleError.slice(0, 200)}`}; still held ${JSON.stringify(heldAfterSettle.map((lease: { path: string }) => lease.path))} — foldLaneAtSettle in src/tools/crewmate/laneSettle.ts must settle the lane's leases (settleLaneLeases) when foldFinishedLane throws, as it does when the fold returns no verdict`)
+    rmSync(thrown.scratch, { recursive: true, force: true })
   },
   async older() {
     const FILES = { ...BASE, 'rate.txt': 'rate 1\n', 'flag.txt': 'base\n' }
@@ -1078,7 +1094,7 @@ const scenarios: Record<string, () => Promise<void>> = {
 }
 
 const WHERE: Record<string, string> = {
-  leases: "leaseAnswer in src/crew/fold/queue.ts asks the lease door over what lands; laneLeaseDoor in src/crew/fold/leases.ts; foldFinishedLane in src/crew/fold/door.ts",
+  leases: "leaseAnswer in src/crew/fold/queue.ts asks the lease door over what lands; laneLeaseDoor in src/crew/fold/leases.ts; foldFinishedLane in src/crew/fold/door.ts; foldLaneAtSettle in src/tools/crewmate/laneSettle.ts settles a lane's leases when its fold gives no verdict or throws",
   older: "climb in src/crew/fold/ladder.ts leaves out older copies per path; carriedFrom in src/crew/fold/carried.ts and leaseAnswer in src/crew/fold/queue.ts make a carrying lane wait",
   leaseTurn: "leaseAnswer and admitted in src/crew/fold/queue.ts ask the leases at the lane's turn and for each lane chained into a batch",
   handover: "handOverBy in src/crew/fold/leases.ts releases the conflicted paths for the round and takes them back; blockedRoad in src/crew/fold/queue.ts calls it in a finally",
