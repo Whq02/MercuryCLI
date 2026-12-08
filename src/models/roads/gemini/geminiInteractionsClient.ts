@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Message } from '../../../engine/message-shapes/message.js'
+import { geminiInteractionsUsage } from './geminiInteractionsUsage.js'
 import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
 import { outageCauseOfFetchFailure } from '../../../engine/requests/reconnectLadder.js'
 import {
@@ -225,11 +226,7 @@ export async function* streamGeminiInteractions(options: GeminiInteractionsStrea
         const interaction = record(event.interaction)
         status = typeof interaction?.status === 'string' ? interaction.status : 'unknown'
         const usage = record(interaction?.usage)
-        if (usage) {
-          const count = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? value : 0)
-          const reasoning = count(usage.total_thought_tokens)
-          yield { type: 'usage', usage: { inputTokens: count(usage.total_input_tokens), outputTokens: count(usage.total_output_tokens) + reasoning, reasoningTokens: reasoning, cachedInputTokens: count(usage.total_cached_tokens) } }
-        }
+        if (usage) yield { type: 'usage', usage: geminiInteractionsUsage(usage, { steps, request: options.request, promptTokens: options.firstByte?.promptTokens }) }
         if (status === 'failed' || status === 'cancelled') {
           failed = true
           const errors: unknown[] = Array.isArray(interaction?.errors) ? interaction.errors : []

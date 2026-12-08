@@ -1,4 +1,7 @@
 import { randomUUID } from 'node:crypto'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { z } from 'zod'
 import { geminiAiPlanCallModel, type GeminiAiPlanIo } from '../../../src/models/roads/gemini/geminiCallModel.ts'
 import { composeSystemPrompt } from '../../../src/engine/system-prompt/composer.ts'
@@ -7,6 +10,14 @@ import { asSystemPrompt } from '../../../src/engine/system-prompt/systemPromptTy
 import { getEmptyToolPermissionContext } from '../../../src/tools/kit/tool.ts'
 import { createAssistantMessage } from '../../../src/engine/message-shapes/factories.ts'
 import type { AssistantMessage, Message } from '../../../src/engine/message-shapes/message.ts'
+import { streamGeminiInteractions } from '../../../src/models/roads/gemini/geminiInteractionsClient.ts'
+import { tokenCountWithEstimation } from '../../../src/engine/context-window/contextTokenCount.ts'
+import { calculateTokenWarningState, getAutoFoldThreshold } from '../../../src/engine/compaction-window/autoFoldWindow.ts'
+import { bindRequestGauge, readRequestGauge, requestGaugeFixed, settleRequestGauge } from '../../../src/engine/run/requestGauge.ts'
+import type { CompatStreamEvent } from '../../../src/models/roads/openaicompat/compatChatClient.ts'
+import { crewmateTranscriptFileIn, readCrewmateTranscript } from '../../../src/crew/crewmates/crewmateTranscriptReader.ts'
+import { entryToRecord } from '../../../src/sessions/fabric/entryCodec.ts'
+import { ordinalOf } from '../../../src/sessions/fabric/ordinal.ts'
 import type { AiPlanProof } from './proof.ts'
 
 type Sent = { path: string; body: any }
@@ -169,6 +180,58 @@ export async function rows(proof: AiPlanProof): Promise<void> {
     const signedNext = await drive([signedAsk, ...signed.minted, user([{ type: 'tool_result', tool_use_id: 'call-signed', content: 'echoed' }])], { tools: true })
     const signedStep = signedNext.body?.input?.find((step: { type?: string }) => step.type === 'function_call')
     check('a call Gemini signed replays exactly as Gemini sent it, its argument order and signature untouched', j(signedStep) === j({ type: 'function_call', id: 'call-signed', name: 'FixtureEcho', arguments: { text: 'hi', count: 2 }, signature: 'sig-signed-call' }), j(signedStep))
+
+    console.log('── (p5) a multi-hop interaction: context reads the first hop, billing keeps every hop ──')
+    proof.hint('to fix, read interaction.completed usage through geminiInteractionsUsage (src/models/roads/gemini/geminiInteractionsUsage.ts) and let the context readers take context_input_tokens (getContextInputFromUsage in src/engine/context-window/tokenUsage.ts, settleRequestGauge in src/engine/run/requestGauge.ts)')
+    const hops = { initial_input_tokens: 100_000, total_input_tokens: 300_000, total_cached_tokens: 250_000, total_output_tokens: 20_000, total_thought_tokens: 10_000 }
+    script.push(() => answer('long', hops))
+    const longAsk = user('Write the long answer.')
+    const long = await drive([longAsk])
+    const longUsage = long.minted.at(-1)?.message.usage
+    check('billing keeps the summed hops: 50,000 fresh input, 250,000 cached, 30,000 out', longUsage?.input_tokens === 50_000 && longUsage.cache_read_input_tokens === 250_000 && longUsage.output_tokens === 30_000, j(longUsage))
+    const longHistory = [longAsk, ...long.minted]
+    const filled = tokenCountWithEstimation(longHistory, 'gemini-4-neon')
+    check('the context holds the first hop\'s 100,000 plus the 30,000 written, not the summed input', filled === 130_000, String(filled))
+    const level = calculateTokenWarningState(filled, 'gemini-4-neon').level
+    const foldLine = getAutoFoldThreshold('gemini-4-neon')
+    check('that context asks for no fold, where the summed input would have crossed the fold line', level !== 'compact' && level !== 'blocked' && hops.total_input_tokens + 30_000 > foldLine, `${filled} tokens · ${level} · fold line ${foldLine}`)
+    const gaugeKey = 'prefix-proof:gemini-4-neon:c0'
+    const fixed = requestGaugeFixed(['prefix-proof'])
+    const view = bindRequestGauge([longAsk], gaugeKey, 1, fixed)
+    if (long.minted.at(-1) !== undefined) settleRequestGauge(view, long.minted.at(-1)!)
+    const nextGauge = readRequestGauge([...longHistory, user('And now?')], 'gemini-4-neon')
+    check('the request gauge anchors the next request on the same 130,000', nextGauge?.anchorTokens === 130_000, j({ anchor: nextGauge?.anchorTokens, tokens: nextGauge?.tokens, transition: nextGauge?.transition }))
+    const crewDir = mkdtempSync(join(tmpdir(), 'prefix-crewmate-'))
+    const crewFile = crewmateTranscriptFileIn(crewDir, 'prefix')
+    let ordinal = 0
+    writeFileSync(crewFile, `${longHistory.map(row => JSON.stringify(entryToRecord(row as never, { sessionId: 'prefix-proof', nextOrdinal: () => ordinalOf(++ordinal), observedAt: new Date().toISOString(), source: { channel: 'sdk' } } as never))).join('\n')}\n`)
+    const crewContext = (await readCrewmateTranscript(crewFile))?.usage?.contextTokens
+    rmSync(crewDir, { recursive: true, force: true })
+    check('a crewmate\'s transcript, written and read back, shows the same 130,000 context', crewContext === 130_000, String(crewContext))
+    script.push(() => answer('short', { total_input_tokens: 9_000, total_cached_tokens: 4_096, total_output_tokens: 100, total_thought_tokens: 0 }))
+    const shortAsk = user('A short one.')
+    const short = await drive([shortAsk])
+    const shortUsage = short.minted.at(-1)?.message.usage
+    check('one known foreground hop with no first-hop count reads its total as the context, as before', tokenCountWithEstimation([shortAsk, ...short.minted], 'gemini-4-neon') === 9_100 && shortUsage?.input_tokens === 4_904 && shortUsage.cache_read_input_tokens === 4_096 && shortUsage.context_input_tokens === undefined, j(shortUsage))
+    const usageOf = async (usage: Record<string, number>, maxTokens: number): Promise<Record<string, unknown> | undefined> => {
+      script.push(() => answer('streamed', usage))
+      let seen: Record<string, unknown> | undefined
+      for await (const event of streamGeminiInteractions({ url: `${base}/interactions:createPerUserQuota`, apiKey: 'ya29.prefix-fixture', request: { model: 'gemini-4-neon', messages: [{ role: 'user', content: 'hi' }], extra: { max_tokens: maxTokens } }, messages: [], firstByte: { cold: false, promptTokens: 5_000, model: 'gemini-4-neon' }, onTurn: () => {}, onRefusal: () => {} }) as AsyncGenerator<CompatStreamEvent>) if (event.type === 'usage') seen = { ...event.usage }
+      return seen
+    }
+    const unknownHops = await usageOf({ total_input_tokens: 15_000, total_cached_tokens: 0, total_output_tokens: 70_000, total_thought_tokens: 0 }, 131_072)
+    check('a budget past one foreground hop with no first-hop count takes the request\'s own estimate as the context, the total for billing', unknownHops?.contextInputTokens === 5_000 && unknownHops.inputTokens === 15_000, j(unknownHops))
+    const zero = await usageOf({ initial_input_tokens: 0, total_input_tokens: 15_000, total_cached_tokens: 0, total_output_tokens: 10, total_thought_tokens: 0 }, 8_192)
+    check('a first-hop count of zero is a count, not an absence', zero?.contextInputTokens === 0 && zero.inputTokens === 15_000, j(zero))
+    type UsageReader = (usage: Record<string, unknown>, turn: { steps: ReadonlyArray<{ type: string }>; request: { model: string; messages: never[] }; promptTokens: number | undefined }) => { contextInputTokens?: number }
+    let read: UsageReader | undefined
+    try {
+      read = (await import('../../../src/models/roads/gemini/geminiInteractionsUsage.ts')).geminiInteractionsUsage as UsageReader
+    } catch {
+      read = undefined
+    }
+    const retrieved = read?.({ total_input_tokens: 30_000, total_cached_tokens: 0, total_output_tokens: 10, total_thought_tokens: 0 }, { steps: [{ type: 'tool_search_call' }, { type: 'tool_search_result' }, { type: 'function_call' }], request: { model: 'gemini-4-neon', messages: [] }, promptTokens: 6_000 })
+    check('a stream that went through server retrieval is not one hop: its context is the request\'s estimate', retrieved?.contextInputTokens === 6_000, j(retrieved))
   } finally {
     server.stop(true)
     delete process.env.MERCURY_GEMINI_API_BASE

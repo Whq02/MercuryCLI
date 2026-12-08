@@ -309,6 +309,7 @@ export async function readCrewmateTranscript(
         output_tokens: n(u.output_tokens),
         cache_read_input_tokens: n(u.cache_read_input_tokens),
         cache_creation_input_tokens: n(u.cache_creation_input_tokens),
+        ...(typeof u.context_input_tokens === 'number' ? { context_input_tokens: u.context_input_tokens } : {}),
       } as ApiUsage)
     }
     if (!Array.isArray(content)) continue

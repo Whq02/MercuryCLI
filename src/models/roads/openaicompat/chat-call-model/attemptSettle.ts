@@ -29,6 +29,7 @@ export function mapCompatUsageToAnthropic(usage: CompatUsage | undefined): typeo
     output_tokens_details: usage?.reasoningTokens !== undefined
       ? { thinking_tokens: usageCount(usage.reasoningTokens) }
       : null,
+    ...(usage?.contextInputTokens !== undefined ? { context_input_tokens: usageCount(usage.contextInputTokens) } : {}),
   }
 }
 
