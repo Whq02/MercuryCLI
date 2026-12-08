@@ -1,9 +1,9 @@
 import { sortKeysDeep } from '../../../platform/primitives/hash.js'
 
-const GEMINI_IMPLICIT_CACHE_MODELS: ReadonlySet<string> = new Set(['gemini-4-neon', 'gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-4-argon'])
+const GEMINI_IMPLICIT_CACHE_MODEL = /^gemini-4-(?:neon|hydrogen|carbon|argon)$/
 
 export function geminiImplicitCacheModel(model: string): boolean {
-  return GEMINI_IMPLICIT_CACHE_MODELS.has(model)
+  return GEMINI_IMPLICIT_CACHE_MODEL.test(model)
 }
 
 export function geminiInteractionsReplayArguments(model: string, raw: string): unknown {

@@ -15,15 +15,9 @@ function interactionsWirePrompt(request: CompatChatRequest): CompatWirePrompt {
   }
 }
 
-const INTERACTIONS_DISCIPLINE: CompatPrefixDiscipline = {
-  volatileSystem: 'latest-turn',
-  toolSchemaKeys: 'sorted',
-  wirePrompt: interactionsWirePrompt,
-}
-
 export function geminiPrefixDiscipline(wire: { model: string; url: string }): CompatPrefixDiscipline | undefined {
   if (!geminiImplicitCacheModel(wire.model)) return undefined
   const path = INTERACTIONS_PATH.exec(wire.url)
   if (path === null || geminiAiPlanAddress('api', wire.url.slice(0, path.index)) === undefined) return undefined
-  return INTERACTIONS_DISCIPLINE
+  return { volatileSystem: 'latest-turn', toolSchemaKeys: 'sorted', wirePrompt: interactionsWirePrompt }
 }
