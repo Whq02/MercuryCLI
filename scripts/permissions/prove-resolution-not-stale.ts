@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -27,6 +28,7 @@ const { decideToolPermissionWithModes } = await import('../../src/permissions/ru
 const { bashToolHasPermission } = await import('../../src/tools/shell/bashPermissions.ts')
 const { checkReadPermissionForTool, getResolvedWorkingDirPaths } = await import('../../src/permissions/rules/filesystem.ts')
 const { ReadTool } = await import('../../src/tools/read/ReadTool.ts')
+const { getPathsForPermissionCheck } = await import('../../src/platform/files/fsOperations.ts')
 
 let failures = 0
 let checks = 0
@@ -81,6 +83,11 @@ section('§2 after the swap, on the next call: the same path is outside the star
   check('a path never seen before through the link asks too', never.behavior === 'ask', shown(never))
   const shell = await decide('cat dir/secret.txt')
   check('Bash: cat dir/secret.txt → ask, naming the outside file', shell.behavior === 'ask' && String(shell.message).includes(join(outside, 'secret.txt')), shown(shell))
+  if (process.platform !== 'win32' && spawnSync('mkfifo', [join(outside, 'pipe')]).status === 0) {
+    const forms = getPathsForPermissionCheck(join(run, 'dir', 'pipe'))
+    const pipe = read(join(run, 'dir', 'pipe'))
+    check('a named pipe through the link is judged where it lives: its outside form is checked and the read asks', forms.includes(join(outside, 'pipe')) && pipe.behavior === 'ask', `forms ${JSON.stringify(forms)}; ${shown(pipe)} — getPathsForPermissionCheck in src/platform/files/fsOperations.ts must add the real folder's form of a pipe, socket or device (realpath of its parent joined with its name) instead of stopping at the spelled path`)
+  }
 }
 
 section('§3 the cache still serves one burst of checks and clearCache() still empties it')
