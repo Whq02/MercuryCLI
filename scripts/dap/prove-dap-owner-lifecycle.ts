@@ -2,6 +2,8 @@
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 let failures = 0
@@ -9,6 +11,7 @@ let sectionHint = ''
 const SECTION_HINTS: Record<string, string> = {
   '1': 'look at the owner-keyed registry in src/integrations/debugger/dapClient.ts (createDapSession, getDapSession, listDapSessions, removeDapSession: a session is keyed by owner and alias) and disposeOwner in src/engine/run-owner/ownerLifecycle.ts',
   '2': 'look at DebugTool.call in src/tools/debug/DebugTool.ts: a missing session must yield outcome failed, and status with no sessions a no-change effect',
+  '3': 'look at killSync in src/integrations/debugger/client/life.ts: the adapter runs in a process group of its own, so it must strike that group (strikeProcessGroupNow) before it kills the adapter, as it does for terminal processes',
 }
 function check(label: string, cond: boolean, detail = ''): void {
   if (!cond) failures++
@@ -22,8 +25,12 @@ function section(t: string): void {
 
 async function main(): Promise<void> {
   const MOCK = join(import.meta.dir, 'mock-dap-adapter.mjs')
+  const scratch = mkdtempSync(join(tmpdir(), 'dap-owner-lifecycle-'))
+  const programPid = join(scratch, 'program.pid')
+  const startsProgram = `const program = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' }); require('node:fs').writeFileSync(${JSON.stringify(programPid)}, String(program.pid)); await import(${JSON.stringify(MOCK)})`
   process.env.MERCURY_DAP_ADAPTERS = JSON.stringify({
     mock: { command: process.execPath, args: [MOCK] },
+    mockStartsProgram: { command: process.execPath, args: ['-e', startsProgram] },
   })
   delete process.env.MERCURY_DAP
 
@@ -110,6 +117,35 @@ async function main(): Promise<void> {
     }
     check("status with no sessions is a 'no-change' observation", status.effect?.outcome === 'no-change')
   }
+
+  if (process.platform !== 'win32') {
+    section('3. a session killed at once takes the program its adapter started with it')
+    {
+      const alive = (pid: number): boolean => {
+        try {
+          process.kill(pid, 0)
+          return true
+        } catch {
+          return false
+        }
+      }
+      const until = async (cond: () => boolean, ms: number): Promise<boolean> => {
+        const deadline = Date.now() + ms
+        while (Date.now() < deadline && !cond()) await new Promise(resolve => setTimeout(resolve, 25))
+        return cond()
+      }
+      const C = ok.makeOwnerKey({ workspace: '/tmp/w', sessionId: 'conv-C', lane: 'main' })
+      const session = await dap.createDapSession({ owner: C, id: 'group', adapterKey: 'mockStartsProgram', program: '/tmp/c.py', cwd: process.cwd() })
+      const started = await until(() => existsSync(programPid) && readFileSync(programPid, 'utf8') !== '', 5_000)
+      const program = started ? Number(readFileSync(programPid, 'utf8')) : 0
+      check('precondition: the adapter started a program of its own', started && alive(program), `pid ${program}`)
+      session.killSync()
+      check('killSync ends that program with the adapter', await until(() => !alive(program), 3_000), `pid ${program}`)
+      if (alive(program)) process.kill(program, 'SIGKILL')
+      await dap.removeDapSession(C, 'group')
+    }
+  }
+  rmSync(scratch, { recursive: true, force: true })
 
 
   console.log(`\n${failures === 0 ? 'ALL GREEN' : `${failures} FAILURE(S)`}`)
