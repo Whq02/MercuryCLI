@@ -182,6 +182,14 @@ try {
     const added = split('split-added')
     writeFileSync(join(added, 'chunk-00000000000000cc.mjs'), 'export const c = 3\n')
     check('a chunk that was put beside the others is TAMPERED at FAST depth', fast(added).state === 'tampered', where)
+    const directory = split('split-directory')
+    const chunkPath = join(directory, 'chunk-00000000000000bb.mjs')
+    rmSync(chunkPath)
+    mkdirSync(chunkPath)
+    for (const depth of ['fast', 'deep'] as const) {
+      const verdict = verifyPayloadDir(directory, { depth, roster }).verdict
+      check(`a directory in place of a chunk is TAMPERED at ${depth} depth`, verdict.state === 'tampered' && verdict.note.includes('chunk-00000000000000bb.mjs'), where)
+    }
     const swapped = split('split-swapped')
     writeFileSync(join(swapped, 'chunk-00000000000000aa.mjs'), CHUNKS['chunk-00000000000000bb.mjs'])
     writeFileSync(join(swapped, 'chunk-00000000000000bb.mjs'), CHUNKS['chunk-00000000000000aa.mjs'])

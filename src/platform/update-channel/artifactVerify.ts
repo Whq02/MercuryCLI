@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { PayloadNameError, payloadDigestOf } from './payloadDigest.js'
@@ -38,10 +38,19 @@ export function withChunkSetLine(entry: string, digest: string): string {
 function chunkSetFault(dir: string, primary: string, primaryBytes: Buffer): string | null {
   const named = CHUNK_SET_LINE.exec(primaryBytes.subarray(-128).toString('latin1'))
   if (named === null) return null
-  const beside = readdirSync(dir).filter(name => CLI_CHUNK_NAME.test(name))
-  const actual = chunkSetDigest(beside.map(name => ({ name, sha256: createHash('sha256').update(readFileSync(join(dir, name))).digest('hex') })))
-  if (actual === named[1]) return null
-  return `the ${beside.length} chunk file(s) beside ${primary} are not the set it was built with (it names ${named[1]!.slice(0, 12)}…, they hash to ${actual.slice(0, 12)}…)`
+  try {
+    const chunks: { name: string; sha256: string }[] = []
+    for (const name of readdirSync(dir).filter(name => CLI_CHUNK_NAME.test(name))) {
+      const path = join(dir, name)
+      if (!lstatSync(path).isFile()) return `the chunk ${name} beside ${primary} is not a regular file`
+      chunks.push({ name, sha256: createHash('sha256').update(readFileSync(path)).digest('hex') })
+    }
+    const actual = chunkSetDigest(chunks)
+    if (actual === named[1]) return null
+    return `the ${chunks.length} chunk file(s) beside ${primary} are not the set it was built with (it names ${named[1]!.slice(0, 12)}…, they hash to ${actual.slice(0, 12)}…)`
+  } catch (error) {
+    return `the chunk files beside ${primary} could not be checked: ${error instanceof Error ? error.message : String(error)}`
+  }
 }
 
 function declaredPrimary(manifest: Record<string, unknown>): string | null {
