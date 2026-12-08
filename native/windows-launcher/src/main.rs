@@ -184,7 +184,20 @@ fn launch() -> Result<i32, String> {
     host::boot(dir, &rung, &args, dry_run)
 }
 
+#[cfg(windows)]
+fn told_the_script_it_started() -> bool {
+    let Some(marker) = nonempty_env("MERCURY_NATIVE_STARTED") else {
+        return true;
+    };
+    env::remove_var("MERCURY_NATIVE_STARTED");
+    std::fs::File::create(marker).is_ok()
+}
+
 fn main() {
+    #[cfg(windows)]
+    if !told_the_script_it_started() {
+        process::exit(1);
+    }
     match launch() {
         Ok(code) => process::exit(code),
         Err(refusal) => {

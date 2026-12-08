@@ -85,8 +85,10 @@ marker `MERCURY_SPLASH_DELEGATED`: the runtime starts the splash as its own
 child, loads its session code while the splash holds the terminal, and
 touches the terminal only once the splash has exited. A signal the runtime
 receives meanwhile goes to the splash first, and a runtime that exits early
-takes the splash down with it. The Windows launchers run the splash before
-the runtime starts.
+takes the splash down with it. On Windows `mercury.cmd` and `mercury.ps1`
+hand the launch to `mercury.exe` beside them, which leaves the splash to the
+runtime in the same way; a script whose `mercury.exe` cannot start runs the
+splash itself before the runtime.
 
 The native POSIX launcher can paint the first frame itself, before Node
 starts. The splash saves the rows of its first frame that are the same

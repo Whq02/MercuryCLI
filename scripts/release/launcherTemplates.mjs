@@ -262,6 +262,21 @@ export function cmdLauncher(p) {
 setlocal\r
 set "NoDefaultCurrentDirectoryInExePath=1"\r
 set "DIR=%~dp0"\r
+rem The native launcher beside this script takes the whole launch when it can\r
+rem start. It creates the file this script names before it does anything else,\r
+rem so a launcher that an application-control policy refuses leaves no file\r
+rem and the launch goes on below, as it did before there was one.\r
+if not exist "%DIR%mercury.exe" goto :script_road\r
+set "MERCURY_NATIVE_STARTED=%TEMP%\\mercury-started-%RANDOM%-%RANDOM%"\r
+"%DIR%mercury.exe" %*\r
+set "NATIVE_EXIT=%errorlevel%"\r
+if exist "%MERCURY_NATIVE_STARTED%" goto :native_ran\r
+set "MERCURY_NATIVE_STARTED="\r
+goto :script_road\r
+:native_ran\r
+del "%MERCURY_NATIVE_STARTED%" >nul 2>nul\r
+exit /b %NATIVE_EXIT%\r
+:script_road\r
 rem Console UTF-8: Mercury's frame delivery writes raw UTF-8 to the console\r
 rem fd, decoded under the console codepage — the CP437/850 legacy default\r
 rem garbles every box-drawing glyph (\`ΓöÇ\` mojibake). chcp 65001 sets BOTH\r
@@ -434,7 +449,7 @@ $dir = $PSScriptRoot
 # the finally below on EVERY outcome (ready, cancel, refusal, child error).
 # Console encodings stay deliberately unrestored (the
 # rule: the runtime seam restores only what IT changes).
-$mercuryOwnedEnv = @('MERCURY_SPLASH_HANDOFF','MERCURY_ALT_HELD','MERCURY_LAUNCH_ID','MERCURY_WIN32_UTF8_PRESET','MERCURY_LAUNCHER','NODE_COMPILE_CACHE','NODE_DISABLE_COMPILE_CACHE','NoDefaultCurrentDirectoryInExePath')
+$mercuryOwnedEnv = @('MERCURY_SPLASH_HANDOFF','MERCURY_ALT_HELD','MERCURY_LAUNCH_ID','MERCURY_WIN32_UTF8_PRESET','MERCURY_LAUNCHER','NODE_COMPILE_CACHE','NODE_DISABLE_COMPILE_CACHE','NoDefaultCurrentDirectoryInExePath','MERCURY_NATIVE_STARTED')
 $mercuryEnvSnapshot = @{}
 foreach ($k in $mercuryOwnedEnv) { $mercuryEnvSnapshot[$k] = [Environment]::GetEnvironmentVariable($k) }
 try {
@@ -454,6 +469,25 @@ try {
   $OutputEncoding = New-Object System.Text.UTF8Encoding $false
   $env:MERCURY_WIN32_UTF8_PRESET = '1'
 } catch { }
+# The native launcher beside this script takes the whole launch when it can
+# start. It creates the file this script names before it does anything else,
+# so a launcher that an application-control policy refuses leaves no file and
+# the launch goes on below, as it did before there was one.
+$nativeLauncher = Join-Path $dir 'mercury.exe'
+if (Test-Path -LiteralPath $nativeLauncher -PathType Leaf) {
+  $nativeStarted = Join-Path ([IO.Path]::GetTempPath()) ('mercury-started-' + [Guid]::NewGuid().ToString('N'))
+  $env:MERCURY_NATIVE_STARTED = $nativeStarted
+  try {
+    if ($MyInvocation.ExpectingInput) { $input | & $nativeLauncher @args } else { & $nativeLauncher @args }
+  } catch { }
+  $nativeExit = $LASTEXITCODE
+  Remove-Item Env:MERCURY_NATIVE_STARTED -ErrorAction SilentlyContinue
+  if (Test-Path -LiteralPath $nativeStarted -PathType Leaf) {
+    Remove-Item -LiteralPath $nativeStarted -ErrorAction SilentlyContinue
+    exit $nativeExit
+  }
+  $input.Reset()
+}
 # -- the runtime (three rungs, first hit wins): MERCURY_NODE (an explicit
 # binary) - the vendored runtime beside the bundle (${VENDORED_RUNTIME_WIN32}) -
 # a PATH node. No rung is silent: a pinned-but-missing MERCURY_NODE refuses,
