@@ -2532,8 +2532,8 @@ src/models/roads/openaicompat/compatWire.ts	OPENROUTER_REASONING_EFFORTS	process
 src/models/roads/openaicompat/kimiReplay.ts	assistantSchema	process	module	Load-time definition shared by all callers
 src/models/roads/openrouter/openrouterAccounts.ts	clearOpenrouterKeyRefusal	reset-export
 src/models/roads/openrouter/openrouterAdapter.ts	openrouterProviderAdapter	process	module	Load-time table with no local writer
+src/models/roads/openrouter/openrouterCache.ts	ALIBABA_EXPLICIT	process	module	load-time lookup; no local writer
 src/models/roads/openrouter/openrouterCache.ts	CONTROL	process	module	Load-time table with no local writer
-src/models/roads/openrouter/openrouterCache.ts	QWEN_EXPLICIT	process	module	Load-time lookup with no local writer
 src/models/roads/openrouter/openrouterCallModel.ts	openrouterLaneProfile	process	module	Load-time table with no local writer
 src/models/roads/openrouter/openrouterCatalogue.ts	catalogueCache	process	module	process-wide TTL cache of provider live model catalogue keyed by credential/endpoint identity
 src/models/roads/openrouter/openrouterCatalogue.ts	catalogueInFlight	process	module	in-flight provider catalogue fetch deduplication keyed by credential/endpoint identity
