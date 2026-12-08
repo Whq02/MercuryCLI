@@ -2,7 +2,6 @@ import { setHasUnknownModelCost } from '../../boot/process-state/processState.js
 import { usageCount } from '../../engine/request-parts/emptyUsage.js'
 import { operatorModelFacts } from '../catalogue/modelOverrides.js'
 import { deepseekDisplayPin, deepseekRatePeriod } from '../facts/pins/deepseekPins.js'
-import { xaiModelFacts } from '../roads/xai/xaiCatalogue.js'
 import { metaDisplayPin } from '../facts/pins/metaPins.js'
 import { mistralDisplayPin } from '../facts/pins/mistralPins.js'
 import { geminiPricePin, geminiPriceTierFor } from '../facts/pins/geminiPins.js'
@@ -20,7 +19,6 @@ import { groqDisplayPin } from '../facts/pins/groqPins.js'
 import { cerebrasDisplayPin } from '../facts/pins/cerebrasPins.js'
 import { fireworksDisplayPin } from '../facts/pins/fireworksPins.js'
 import { bedrockDisplayPin } from '../facts/pins/bedrockPins.js'
-import { qwenRegionalPrice, qwenResolvedPricing } from '../roads/qwen/qwenPricing.js'
 import { getCanonicalName, getDefaultEngineModelSetting, type ModelShortName } from '../catalogue/engineModel.js'
 import { ALL_MODEL_CONFIGS, familyHeadOf } from '../facts/builtInModelTable.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -265,6 +263,19 @@ function huggingfaceFloorPricing(model: string): ResolvedModelPricing | undefine
   return costs === undefined ? undefined : { costs, basis: 'floor' }
 }
 
+function deepseekPricing(model: string, startedAtMs: number | undefined): ResolvedModelPricing | undefined {
+  const resolved = recorded(engineTier(deepseekDisplayPin(model)))
+  if (resolved === undefined || startedAtMs === undefined) return resolved
+  const period = deepseekRatePeriod(startedAtMs)
+  if (period === 'holiday-unknown') return { ...resolved, basis: 'family-estimate' }
+  if (period !== 'off-peak') return resolved
+  return { basis: resolved.basis, costs: {
+    inputTokens: resolved.costs.inputTokens / 2, outputTokens: resolved.costs.outputTokens / 2,
+    promptCacheReadTokens: resolved.costs.promptCacheReadTokens / 2,
+    promptCacheWriteTokens: resolved.costs.promptCacheWriteTokens / 2, webSearchRequests: resolved.costs.webSearchRequests,
+  } }
+}
+
 function utcDayOf(startedAtMs: number | undefined): string | undefined {
   const date = new Date(startedAtMs ?? NaN)
   return Number.isFinite(date.getTime()) ? date.toISOString().slice(0, 10) : undefined
@@ -280,8 +291,9 @@ const PRICING_OWNERS: Record<CallModelRoute, PricingOwner> = {
   },
   zai: model => recorded(engineTier(glmPricePin(model))),
   moonshot: model => recorded(engineTier(kimiDisplayPin(model))),
-  deepseek: model => recorded(engineTier(deepseekDisplayPin(model))),
+  deepseek: (model, _promptTokens, startedAtMs) => deepseekPricing(model, startedAtMs),
   xai: (model, promptTokens) => {
+    const { xaiModelFacts } = require('../roads/xai/xaiCatalogue.js') as typeof import('../roads/xai/xaiCatalogue.js')
     const pin = xaiModelFacts(model)
     return recorded(engineTier(pin?.longContext && promptTokens !== undefined && promptTokens >= (pin.longContextThreshold ?? Infinity) ? pin.longContext : pin))
   },
@@ -323,7 +335,10 @@ const PRICING_OWNERS: Record<CallModelRoute, PricingOwner> = {
   },
   cerebras: model => recorded(engineTier(cerebrasDisplayPin(model))),
   fireworks: model => recorded(engineTier(fireworksDisplayPin(model))),
-  qwen: (model, promptTokens) => qwenResolvedPricing(model, promptTokens),
+  qwen: (model, promptTokens) => {
+    const { qwenResolvedPricing } = require('../roads/qwen/qwenPricing.js') as typeof import('../roads/qwen/qwenPricing.js')
+    return qwenResolvedPricing(model, promptTokens)
+  },
   devin: () => undefined,
   bedrock: model => recorded(engineTier(bedrockDisplayPin(model))),
 }
@@ -331,17 +346,7 @@ const PRICING_OWNERS: Record<CallModelRoute, PricingOwner> = {
 export function resolveModelPricing(model: string, opts?: { promptTokens?: number; startedAtMs?: number }): ResolvedModelPricing {
   const route = declaredRouteOf(model)
   const resolved = route === null ? undefined : PRICING_OWNERS[route](model, opts?.promptTokens, opts?.startedAtMs)
-  let base: ResolvedModelPricing = resolved ?? { costs: COST_UNPRICED, basis: 'unpriced' }
-  if (route === 'deepseek' && resolved !== undefined && opts?.startedAtMs !== undefined) {
-    const period = deepseekRatePeriod(opts.startedAtMs)
-    if (period === 'off-peak') {
-      base = { basis: resolved.basis, costs: {
-        inputTokens: resolved.costs.inputTokens / 2, outputTokens: resolved.costs.outputTokens / 2,
-        promptCacheReadTokens: resolved.costs.promptCacheReadTokens / 2,
-        promptCacheWriteTokens: resolved.costs.promptCacheWriteTokens / 2, webSearchRequests: resolved.costs.webSearchRequests,
-      } }
-    } else if (period === 'holiday-unknown') base = { ...resolved, basis: 'family-estimate' }
-  }
+  const base: ResolvedModelPricing = resolved ?? { costs: COST_UNPRICED, basis: 'unpriced' }
   const prices = operatorModelFacts(model)?.prices
   if (!prices) return base
   return { costs: { ...base.costs, inputTokens: prices.input ?? base.costs.inputTokens, outputTokens: prices.output ?? base.costs.outputTokens,
@@ -398,7 +403,10 @@ export function getModelPricingString(model: string): string | undefined {
     const { meliousPricingString } = require('../roads/melious/meliousCatalogue.js') as typeof import('../roads/melious/meliousCatalogue.js')
     return meliousPricingString(model)
   }
-  if (route === 'qwen' && qwenRegionalPrice(model)) return formatModelPricing(resolveModelPricing(model).costs)
+  if (route === 'qwen') {
+    const { qwenRegionalPrice } = require('../roads/qwen/qwenPricing.js') as typeof import('../roads/qwen/qwenPricing.js')
+    if (qwenRegionalPrice(model)) return formatModelPricing(resolveModelPricing(model).costs)
+  }
   const pricing = resolveModelPricing(model)
   return pricing.basis === 'recorded' || pricing.basis === 'floor' ? formatModelPricing(pricing.costs) : undefined
 }

@@ -3,7 +3,6 @@ import type { ActiveSourceUsage, ActiveUsageReads, ProviderSessionSpend, UsageFi
 import { GEMINI_AI_PLAN_USAGE_ABSENCE_NOTE, GEMINI_PLAN_USAGE_ABSENCE_NOTE, GEMINI_USAGE_ABSENCE_NOTE, geminiLimitWindow } from '../gemini/geminiUsageState.js'
 import { geminiPlanFacts, resolveGeminiAccount } from '../gemini/geminiAccounts.js'
 import { GEMINI_AI_PLAN_LABEL } from '../gemini/geminiAiPlan.js'
-import { geminiAiPlanDailyLimits } from '../gemini/geminiAiPlanRefusals.js'
 import { geminiAiPlanModel } from '../gemini/geminiAiPlanModels.js'
 import { geminiPlanQuotaReadNote } from '../gemini/geminiPlanQuota.js'
 import { geminiPlanTierWords } from '../gemini/geminiPlanAccess.js'
@@ -40,6 +39,7 @@ export function geminiUsageView(provider: 'gemini', spend: ProviderSessionSpend,
     return { provider, sourceKind: 'none', label: 'Gemini usage', shape: 'none', windows: [], pools: [], spend, whyNot: 'not connected — /logins adds Gemini' }
   }
   if (account.kind === 'ai-plan') {
+    const { geminiAiPlanDailyLimits } = require('../gemini/geminiAiPlanRefusals.js') as typeof import('../gemini/geminiAiPlanRefusals.js')
     const limits: UsageFigureView[] = geminiAiPlanDailyLimits().map(limit => ({
       key: `ai-plan-limit:${limit.model}`,
       label: geminiAiPlanModel(limit.model)?.name ?? limit.model,
