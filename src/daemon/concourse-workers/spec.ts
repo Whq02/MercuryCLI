@@ -17,6 +17,7 @@ import { isOneOf } from '../../platform/primitives/isOneOf.js'
 export function concourseWorkerStripEnv(): string[] {
   return [
     'MERCURY_SPLASH_DELEGATED',
+    'MERCURY_LAUNCH_FRAME',
     'MERCURY_SPLASH_HANDOFF',
     'MERCURY_ALT_HELD',
     'MERCURY_LAUNCH_ID',

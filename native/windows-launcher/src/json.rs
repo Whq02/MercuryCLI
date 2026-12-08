@@ -13,7 +13,7 @@ pub enum Value {
 impl Value {
     pub fn get(&self, key: &str) -> Option<&Value> {
         match self {
-            Value::Object(members) => members.iter().rev().find(|(k, _)| k == key).map(|(_, v)| v),
+            Value::Object(members) => members.iter().find(|(k, _)| k == key).map(|(_, v)| v),
             _ => None,
         }
     }
@@ -121,7 +121,12 @@ impl Reader<'_> {
                 b',' => self.at += 1,
                 b'}' => {
                     self.at += 1;
-                    return Some(Value::Object(members));
+                    let mut keys = members.iter().map(|(key, _)| key.as_str()).collect::<Vec<_>>();
+                    keys.sort_unstable();
+                    return keys
+                        .windows(2)
+                        .all(|pair| pair[0] != pair[1])
+                        .then_some(Value::Object(members));
                 }
                 _ => return None,
             }
@@ -157,8 +162,9 @@ impl Reader<'_> {
         }
         std::str::from_utf8(&self.bytes[start..self.at])
             .ok()?
-            .parse()
+            .parse::<f64>()
             .ok()
+            .filter(|number| number.is_finite() && !(*number == 0.0 && number.is_sign_negative()))
             .map(Value::Number)
     }
 
@@ -189,7 +195,7 @@ impl Reader<'_> {
             match self.peek()? {
                 b'"' => {
                     self.at += 1;
-                    return Some(String::from_utf16_lossy(&units));
+                    return String::from_utf16(&units).ok();
                 }
                 b'\\' => {
                     self.at += 1;
@@ -220,14 +226,33 @@ mod tests {
 
     #[test]
     fn reads_what_json_parse_reads() {
-        let v = parse(r#" {"a": [1, -2.5e3, true, null], "b": {"c": "x\n\u00e9\ud83d\ude00"}, "a": "last"} "#).unwrap();
-        assert_eq!(v.get("a").and_then(Value::text), Some("last"));
+        let v = parse(r#" {"a": [1, -2.5e3, true, null], "b": {"c": "x\n\u00e9\ud83d\ude00"}, "\u0064": "d"} "#).unwrap();
+        assert_eq!(v.get("a"), parse("[1,-2500,true,null]").as_ref());
         assert_eq!(
             v.get("b").and_then(|b| b.get("c")).and_then(Value::text),
             Some("x\né😀")
         );
+        assert_eq!(v.get("d").and_then(Value::text), Some("d"));
         assert_eq!(parse("[1,-2.5e3]"), Some(Value::List(vec![Value::Number(1.0), Value::Number(-2500.0)])));
-        assert_eq!(parse(r#""\ud83d""#), Some(Value::Text("\u{fffd}".into())));
+        assert_eq!(parse("1E+2"), parse("100"));
+        assert_eq!(parse("12345678901234567890"), parse("12345678901234567000"));
+    }
+
+    #[test]
+    fn refuses_what_it_would_not_hold_as_json_parse_does() {
+        for unheld in [
+            r#"{"a":1,"a":1}"#,
+            r#"{"a":1,"\u0061":2}"#,
+            r#"[{"b":{"c":null,"c":null}}]"#,
+            r#""\ud83d""#,
+            r#""\ude00\ud83d""#,
+            "-0",
+            "[-0.0e3]",
+            "1e999",
+            "-1e999",
+        ] {
+            assert_eq!(parse(unheld), None, "{unheld}");
+        }
     }
 
     #[test]

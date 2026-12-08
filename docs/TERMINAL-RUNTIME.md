@@ -86,7 +86,19 @@ child, loads its session code while the splash holds the terminal, and
 touches the terminal only once the splash has exited. A signal the runtime
 receives meanwhile goes to the splash first, and a runtime that exits early
 takes the splash down with it. The Windows launchers run the splash before
-the runtime starts. A direct `node dist/mercury.mjs` start takes the POSIX
+the runtime starts.
+
+The native POSIX launcher can paint the first frame itself, before Node
+starts. The splash saves the rows of its first frame that are the same
+whatever session there is to continue as `launch-frame` in the config home,
+with a record of what the frame was made from: the build beside it, the
+terminal size, the folder, and each environment variable, file and config
+field it read. On the next launch the launcher paints those rows when every
+recorded input still reads the same, and paints nothing otherwise; it says
+which in the one-shot marker `MERCURY_LAUNCH_FRAME`. A guard process puts
+the terminal back if the runtime stops before it answers. The splash then
+paints its own first frame over the launcher's rows, and replaces or removes
+a saved frame that does not match it. A direct `node dist/mercury.mjs` start takes the POSIX
 road: the runtime runs the same asset itself (found beside the bundle first,
 where the build copies the pair, then in the config home, then in the source
 tree), so the boot that follows is the same on every road. A direct start with

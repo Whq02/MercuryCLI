@@ -8,6 +8,7 @@ import { flagEnv, flagPair, setFlagEnv, stampFlagOnEnv } from './flagRegistry.js
 import { passedOver } from '../errors/passedOver.js'
 import { hostEnv } from '../environment/hostEnv.js'
 import { killSignalForChild } from '../host-os/processes.js'
+import { adoptLauncherFrame } from './launcherFrame.js'
 
 export const SPLASH_EXIT = {
   HANDOFF_HELD: 0,
@@ -121,6 +122,19 @@ export type DirectSplashStart =
   | { verdict: 'skipped'; reason: DirectSplashSkip }
   | { verdict: 'started'; asset: SplashAssetHit; settled: Promise<SplashSettled> }
 
+function writeToTerminal(bytes: string): void {
+  try {
+    process.stdout.write(bytes)
+  } catch (error) {
+    passedOver(error)
+  }
+}
+
+function skipped(reason: DirectSplashSkip): DirectSplashStart {
+  if (adoptLauncherFrame() === 'painted') writeToTerminal(SPLASH_ABNORMAL_HEAL)
+  return { verdict: 'skipped', reason }
+}
+
 export function startDirectSplash(opts: { home: string | null; delegated: boolean }): DirectSplashStart {
   const decision = decideDirectSplash({
     args: process.argv.slice(2),
@@ -129,9 +143,9 @@ export function startDirectSplash(opts: { home: string | null; delegated: boolea
     stdoutTTY: Boolean(process.stdout.isTTY),
     env: hostEnv(),
   })
-  if (!decision.run) return { verdict: 'skipped', reason: decision.reason }
+  if (!decision.run) return skipped(decision.reason)
   const asset = resolveSplashAsset({ bundleDir: runningBundlePayloadDir(), home: opts.home })
-  if (asset === null) return { verdict: 'skipped', reason: 'asset-absent' }
+  if (asset === null) return skipped('asset-absent')
   if (!flagEnv('MERCURY_LAUNCH_ID')) {
     setFlagEnv('MERCURY_LAUNCH_ID', `direct-${process.pid}-${Date.now()}`)
   }
@@ -141,9 +155,14 @@ export function startDirectSplash(opts: { home: string | null; delegated: boolea
 const PASSED_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
 
 export function runSplashBeside(driver: string, delegated: boolean): Promise<SplashSettled> {
+  const frame = adoptLauncherFrame()
   const child = spawn(process.execPath, [driver], {
     stdio: 'inherit',
-    env: delegated ? { ...hostEnv(), ...flagPair('MERCURY_SPLASH_DELEGATED', '1') } : hostEnv(),
+    env: {
+      ...hostEnv(),
+      ...(delegated ? flagPair('MERCURY_SPLASH_DELEGATED', '1') : {}),
+      ...(frame === null ? {} : flagPair('MERCURY_LAUNCH_FRAME', frame)),
+    },
     windowsHide: false,
   })
   let received: NodeJS.Signals | null = null
@@ -168,13 +187,7 @@ export function runSplashBeside(driver: string, delegated: boolean): Promise<Spl
         resolve({ verdict: 'cancel', code: shellExitCodeOf({ status: null, signal: received }) })
         return
       }
-      const verdict = applySplashExit(shellExitCodeOf(r), hostEnv(), bytes => {
-        try {
-          process.stdout.write(bytes)
-        } catch (error) {
-          passedOver(error)
-        }
-      })
+      const verdict = applySplashExit(shellExitCodeOf(r), hostEnv(), writeToTerminal)
       resolve(verdict === 'cancel' ? { verdict, code: 0 } : { verdict })
     }
     child.once('error', error => settle({ status: null, signal: null, error }))

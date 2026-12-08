@@ -13,6 +13,7 @@ import { resolveProofHome } from '../lib/proofHome.ts'
 import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 import { hostLauncher } from '../lib/hostLauncher.ts'
 import { proveNativeAnswersAsTheShellLauncher } from './nativeLauncherDifferential.ts'
+import { proveLauncherFrame } from './launcherFrameDrive.ts'
 
 let failures = 0
 const launcherFailHint =
@@ -545,6 +546,15 @@ if (process.platform === 'win32') {
   const native = hostLauncher()
   if (native.state === 'no-cargo') console.log(`  [SKIP] ${native.skip}`)
   else proveNativeAnswersAsTheShellLauncher({ check, base, policy, launcher: native.path, supported: NODE_SUPPORT.minimum })
+}
+
+section('(10) the native launcher paints the saved first frame, and only while it is the frame the splash paints')
+if (process.platform === 'win32') {
+  console.log('  [SKIP] the saved frame is the POSIX launcher\'s: on Windows the splash paints the first frame')
+} else {
+  const native = hostLauncher()
+  if (native.state === 'no-cargo') console.log(`  [SKIP] ${native.skip}`)
+  else proveLauncherFrame({ check, base, launcher: native.path, supported: NODE_SUPPORT.minimum })
 }
 
 rmSync(base, { recursive: true, force: true })

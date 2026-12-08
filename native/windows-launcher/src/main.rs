@@ -1,6 +1,8 @@
 #![cfg_attr(windows, windows_subsystem = "console")]
 
 #[cfg(unix)]
+mod frame;
+#[cfg(unix)]
 mod json;
 #[cfg_attr(unix, path = "unix.rs")]
 #[cfg_attr(windows, path = "windows.rs")]
@@ -74,6 +76,13 @@ fn takeover(args: &[OsString]) -> bool {
         .any(|a| SKIP_FLAGS.iter().any(|f| a == OsStr::new(f)))
 }
 
+fn config_home() -> Option<PathBuf> {
+    nonempty_env("MERCURY_CONFIG_DIR")
+        .or_else(|| nonempty_env("MERCURY_HOME"))
+        .map(PathBuf::from)
+        .or_else(host::default_home)
+}
+
 fn install_dry_run(args: &[OsString]) -> bool {
     args.first().is_some_and(|a| a == OsStr::new("install"))
         && args
@@ -95,11 +104,10 @@ fn prepare_cache(dry_run: bool, enable_default: bool) {
     {
         return;
     }
-    let home = nonempty_env("MERCURY_CONFIG_DIR")
-        .or_else(|| nonempty_env("MERCURY_HOME"))
-        .map(PathBuf::from)
-        .or_else(host::default_home);
-    if let Some(cache) = home.map(|h| h.join("compile-cache")).filter(|c| host::cache_usable(c)) {
+    if let Some(cache) = config_home()
+        .map(|h| h.join("compile-cache"))
+        .filter(|c| host::cache_usable(c))
+    {
         env::set_var("NODE_COMPILE_CACHE", cache);
     }
 }

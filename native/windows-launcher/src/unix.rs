@@ -7,11 +7,13 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 
 use super::{
-    child, json, mint_launch_id, nonempty_env, prepare_cache, probe, supported_version, takeover,
-    Rung, BANNER_TONES, BUNDLE_MISSING, NODE_MISSING, NODE_UNSUPPORTED,
+    child, config_home, frame, json, mint_launch_id, nonempty_env, prepare_cache, probe,
+    supported_version, takeover, Rung, BANNER_TONES, BUNDLE_MISSING, NODE_MISSING,
+    NODE_UNSUPPORTED,
 };
 
 const VERSION_ASKS: &[&str] = &["--version", "-v", "-V", "version"];
+const RUNTIME_GONE: &str = "mercury: the runtime stopped before it took the screen\n         run MERCURY_SPLASH=off mercury to read what it said\n";
 const X_OK: c_int = 1;
 
 extern "C" {
@@ -61,6 +63,7 @@ fn node_unsupported(version: &str, node: &OsStr) -> String {
 struct Payload {
     version: Option<String>,
     runtime: Option<String>,
+    build_tree: Option<String>,
 }
 
 fn read_payload(dir: &Path) -> Payload {
@@ -74,6 +77,7 @@ fn read_payload(dir: &Path) -> Payload {
         runtime: runtime
             .filter(|r| r.get("vendored") == Some(&json::Value::Bool(true)))
             .and_then(|r| text(r.get("version"))),
+        build_tree: text(manifest.as_ref().and_then(|m| m.get("buildTree"))),
     }
 }
 
@@ -221,6 +225,14 @@ pub fn boot(dir: &Path, rung: &Rung, args: &[OsString], dry_run: bool) -> Result
         EnterScreen::Delegated => {
             mint_launch_id();
             env::set_var("MERCURY_SPLASH_DELEGATED", "1");
+            let guard = config_home()
+                .zip(payload.build_tree)
+                .and_then(|(home, build)| frame::current_memo(&home, &build))
+                .and_then(|memo| frame::paint(&memo, RUNTIME_GONE));
+            env::set_var(
+                "MERCURY_LAUNCH_FRAME",
+                guard.map_or("ask".into(), |fd| fd.to_string()),
+            );
         }
         EnterScreen::Wordmark => wordmark(),
         EnterScreen::None => {}
