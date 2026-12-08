@@ -1,7 +1,7 @@
 import { refreshConsoleSize } from '../root/console-size.js'
 import { resizeReassertBytes } from '../root/screen-session.js'
 import { termWrite } from '../terminalOut.js'
-import { RESIZE_SETTLE_MS } from '../constants.js'
+import { RESIZE_PAINT_DEADLINE_MS, RESIZE_SETTLE_MS } from '../constants.js'
 import { syncOutputSupportedNow, syncOutputCapabilityNow } from '../terminal-session/capabilities.js'
 import { writeDiffToTerminal } from '../terminal-session/frameDelivery.js'
 import { ENTER_ALT_SCREEN } from '../termio/dec.js'
@@ -14,7 +14,7 @@ import { hostEnv } from '../../../platform/environment/hostEnv.js'
 type HandleResizeReads = Pick<
   ScreenInstance,
   | 'options' | 'isTTY' | 'frontFrame' | 'cachedColumns' | 'cachedRows' | 'writer' | 'scheduler' | 'isPaused' | 'isRendering' | 'altScreenActive'
-  | 'displayCursor' | 'wholeFrameDue' | 'resizeSettleTimer' | 'fittingConsoleBuffer' | 'applySettledResize'
+  | 'displayCursor' | 'wholeFrameDue' | 'resizeSettleTimer' | 'resizeSettleBy' | 'fittingConsoleBuffer' | 'applySettledResize'
 >
 
 export function handleResize(this: HandleResizeReads): void {
@@ -25,20 +25,23 @@ export function handleResize(this: HandleResizeReads): void {
 type SettleResizeReads = Pick<
   ScreenInstance,
   | 'options' | 'isTTY' | 'frontFrame' | 'cachedColumns' | 'cachedRows' | 'writer' | 'scheduler' | 'isPaused' | 'altScreenActive' | 'displayCursor'
-  | 'wholeFrameDue' | 'resizeSettleTimer' | 'applySettledResize'
+  | 'wholeFrameDue' | 'resizeSettleTimer' | 'resizeSettleBy' | 'applySettledResize'
 >
 
 export function settleResize(this: SettleResizeReads): void {
   const { columns, rows } = liveSize.call(this)
+  const now = performance.now()
   if (this.resizeSettleTimer === null) {
     if (columns === this.cachedColumns && rows === this.cachedRows) return
     paintResizeHold.call(this, columns, rows)
+    this.resizeSettleBy = now + RESIZE_PAINT_DEADLINE_MS
   } else {
     stopTimeout(this.resizeSettleTimer)
   }
-  if (settleHoldPaints.call(this)) this.scheduler.releaseSettleHold(true)
+  const flowing = settleHoldPaints.call(this)
+  if (flowing) this.scheduler.releaseSettleHold(true)
   else this.scheduler.holdForSettle()
-  this.resizeSettleTimer = startTimeout(this.applySettledResize, RESIZE_SETTLE_MS)
+  this.resizeSettleTimer = startTimeout(this.applySettledResize, flowing ? RESIZE_SETTLE_MS : Math.max(0, Math.min(RESIZE_SETTLE_MS, this.resizeSettleBy - now)))
 }
 
 export function settleHoldPaints(this: Pick<ScreenInstance, 'options' | 'isTTY' | 'cachedRows' | 'isPaused' | 'altScreenActive' | 'wholeFrameDue'>): boolean {
