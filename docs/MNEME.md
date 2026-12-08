@@ -246,7 +246,8 @@ the next session, stored verbatim up to 8,000 characters in the session lineage
 ledger (see [On disk](#on-disk); never written into your repository as
 `.mercury/handoff.md`, and a note over 8,000 characters is refused with its
 character count). A `mercury run` ends on the model's final answer and leaves
-no note; its ledger entry closes without one. On the next session's `# Lineage`
+no note; its ledger entry closes without one, and a `mercury run --ephemeral`
+opens no entry at all. On the next session's `# Lineage`
 entry page, a previous session that left no handoff note is shown as `"The last
 session (...) left no note."`, while `Recall` (`read: "ledger:<ordinal>"`)
 prints `"no note left"`.

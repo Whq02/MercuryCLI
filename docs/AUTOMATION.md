@@ -34,7 +34,8 @@ like `/usage`; `--json` includes their windows, resets and observation times.
 ## One-shot runs: `mercury run --format rows`
 
 The same build runs without the interactive interface.
-`node dist/mercury.mjs --help` lists every flag.
+`mercury run --help` lists the flags a run takes, and [Run flags](#run-flags)
+says what each one does.
 
 `mercury run "<prompt>"` runs a prompt without a terminal UI:
 
@@ -285,8 +286,10 @@ permission prompts, and `--allow-sovereign` makes that posture available for
 a later switch. Permission policy and deny rules still apply. A root user
 entering sovereign mode gets one notice on stderr; the run continues.
 
-Use `-c` to continue the most recent conversation, `-r` to resume by ID, title
-or picker, `-w` to run in a managed worktree, and `--lean` for a minimal session.
+Use `-c` to continue this folder's most recent saved conversation, `-r <id>`
+to resume one by its session id or its `.jsonl` transcript path (a run takes
+no title and opens no picker), `-w` to run in a managed worktree, and `--lean`
+for a minimal session.
 A `run` has no host to answer permission asks: its permission rules and mode
 decide what can run, and a call that still needs approval is denied.
 
@@ -347,6 +350,107 @@ for line in proc.stdout:
         proc.stdin.close()
 raise SystemExit(proc.wait())
 ```
+
+### Run flags
+
+`mercury run` takes the flags below; `mercury run --help` prints the same
+list. The switches of an interactive start (`--chat`, `--concourse-off`,
+`--concourse-on`, `--multiplex` and `--pr`) are not among them.
+
+| Flag | What it does |
+| --- | --- |
+| `--advise` | Turns the advisor on from the first turn; its switch in the run's config home must be on ([ADVISOR.md](ADVISOR.md)). |
+| `--agent <agent>` | Runs as that agent; a name no agent carries is refused. |
+| `--agent-defs <json>` | Adds agent definitions for this run. |
+| `--allow-sovereign` | Lets the session switch into sovereign mode later; it does not start there. |
+| `--allowed-tools <tools...>` | Rules that run without asking: `Read`, `Bash(git *)`, `Edit(docs/**)`, `mcp__server__tool`. |
+| `--backup-model <model>` | Heads the backup engines a turn moves to when its model cannot answer (`engine.backups` in [SETTINGS.md](SETTINGS.md)); it cannot equal `--model`. |
+| `--block-tools <tools...>` | Deny rules, in the shape of `--allowed-tools`. |
+| `--brief <prompt>` | Replaces the session's standing instructions, recorded with the session as described above. |
+| `--brief-add <prompt>` | Appends to them, recorded the same way. |
+| `--budget <usd>` | Ends the turn `budget_limit` once its spend reaches the amount. |
+| `-c`, `--continue` | Continues this folder's most recent saved conversation. |
+| `--config <file-or-json>` | Extra settings for this launch, as a path or inline JSON. |
+| `--config-layers <sources>` | Which settings files apply: `user`, `project`, `local`, comma-separated. |
+| `-d` | Writes debug output to `debug/<session id>.txt` under the config home. |
+| `--debug [filter]` | The same; `--debug=api,hooks` keeps those categories and `--debug=!api` drops one. |
+| `--default-brief` | Returns a continued session to the default brief. |
+| `--effort <level>` | `low`, `medium`, `high`, `xhigh` or `max`. |
+| `--ephemeral` | Keeps nothing of the run ([What a run keeps](#what-a-run-keeps)). |
+| `--extension <path>` | Approves an extension folder for this run only; repeatable. |
+| `--fork` | With `-c` or `-r`, continues the conversation under a new session id and leaves the original as it was. |
+| `--format <format>` | `text` (the default), `json` or `rows`. |
+| `--input <format>` | `rows`: JSON input rows on stdin; needs `--format rows`. |
+| `--lean` | No hooks, LSP, extensions, memory, configured MCP servers or automatic project instructions; without `--toolset` the tools are Bash, Read, Edit and Write. |
+| `--log-file <path>` | Writes debug output to that file. |
+| `--max-time <time>` | Ends the turn `time_limit` after `600` seconds, `90s`, `10m` or `1h30m`. |
+| `--mcp <configs...>` | MCP server configs, as JSON (`{"mcpServers": {…}}`) or file paths. |
+| `--mode <mode>` | `default`, `dontAsk`, `implement`, `sovereign` or `flow`; `apollo` needs a host and is refused. Without the flag, `guardrails.mode` from your settings (a saved `sovereign` needs `--sovereign`), else `default`. |
+| `--model <model>` | The model; a name that matches no model, or several, is refused. |
+| `--no-commands` | No slash commands. |
+| `--only-mcp` | Only the servers `--mcp` names; your user, project and extension servers stay out. |
+| `--partial` | Adds delta rows; needs `--format rows`. |
+| `--project <directory>` | Starts in that folder. It goes before the command word (`mercury --project <dir> run …`); after `run` it is refused. |
+| `--provider-preview <betas...>` | Provider beta headers; one Mercury does not allow is dropped with a warning. |
+| `-r`, `--resume <value>` | Continues a saved session by its id (a UUID) or its `.jsonl` transcript path. |
+| `--schema <schema>` | An inline JSON Schema object the answer must satisfy; the `outcome` row carries the answer in `structured`. |
+| `--session-id <uuid>` | The new session's id: refused when a session already has it, and beside `-c` or `-r` unless `--fork` is given. |
+| `--sovereign` | Starts in sovereign mode: nothing asks, and a deny rule still refuses. |
+| `--title <name>` | The session's title. |
+| `--toolset <tools...>` | Limits the built-in tools to those named; it grants no permission, and MCP tools stay. |
+| `-v`, `--version` | Prints the version. |
+| `-w`, `--worktree [name]` | Runs inside a managed worktree. |
+
+### What a run keeps
+
+A run without `--ephemeral` is kept like any other session:
+
+- its transcript, `<session id>.jsonl` in a folder under
+  `<config home>/projects/` named after the working directory, which
+  `mercury sessions list`, `-c` and `-r <id>` find;
+- a row in the project's lineage ledger
+  (`<config home>/projects/<project>/lineage/ledger.jsonl`), opened when the
+  run starts and closed when it ends, with no handoff note
+  ([MNEME.md](MNEME.md#the-journal)).
+
+Every later session of the project reads that ledger: the `# Lineage` page at
+its start counts the run among the sessions before it and names its model.
+That includes a later run given `--ephemeral`, and `--ephemeral -c` continues
+the kept run's conversation.
+
+`--ephemeral` keeps nothing of its own run: no transcript, no lineage row and
+no journal line, so no later session counts or continues it. With `-c` or `-r`
+it reads the stored conversation and appends nothing to it. It still reads
+what earlier sessions kept, and Mercury's own settings and counters in the
+config home are still updated; a run that must see no earlier session needs a
+config home of its own (`MERCURY_CONFIG_DIR`). An interactive session is
+always kept, so `--ephemeral` without `run` is refused.
+
+### Project instructions need a trust grant
+
+A run reads the folder's instruction files (`MERCURY.md`, or `AGENTS.md` and
+the other tools' files when no `MERCURY.md` stands in the chain;
+[COMPATIBILITY.md](COMPATIBILITY.md)), its `.mercury/settings.json` and
+`.mercury/settings.local.json` beyond their deny and ask rules, and its hooks,
+agents, skills and MCP servers only in a folder that holds a trust grant.
+Without one the run goes ahead without them, finishes as usual and says
+nothing about the instruction files; stderr names only the project MCP servers
+and hooks it left out. A fresh config home (an empty `MERCURY_CONFIG_DIR`, as
+in CI or a benchmark) holds no grant, and no flag or command records one.
+Start `mercury` in the folder once and accept the trust card, or add the grant
+to `.mercury.json` in the config home before the run:
+
+```json
+{ "projects": { "/home/me/repo": { "hasTrustDialogAccepted": true } } }
+```
+
+The key is the folder's absolute path as `pwd -P` prints it: symlinks
+resolved, no trailing slash, and on Windows with forward slashes
+(`C:/Users/me/repo`). A grant on a folder covers every folder under it. When
+the config home holds a `.config.json`, Mercury reads that file instead.
+`--lean` leaves project instructions out even with a grant, and `--brief-add`
+hands a run instructions without one. [TRUST.md](TRUST.md#non-interactive-sessions)
+lists what the grant opens.
 
 ## Interactive sessions: `mercury runner`
 

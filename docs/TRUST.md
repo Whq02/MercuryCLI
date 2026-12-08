@@ -10,8 +10,9 @@ the directory, nothing a workspace config file asked for gets to execute.
 
 ## What a grant is
 
-A trust grant is a per-directory record (`hasTrustDialogAccepted`) persisted in
-the project records of the global config, keyed by normalized path. A grant on a directory covers every descendant:
+A trust grant is a per-directory record (`hasTrustDialogAccepted: true`) under
+`projects` in `.mercury.json` in the config home, keyed by the directory's
+absolute path (`.config.json` instead when the config home holds one). A grant on a directory covers every descendant:
 the read side walks ancestors, so trusting a repository root covers its
 subfolders and worktrees without extra records.
 
@@ -256,8 +257,8 @@ answer is a plain file.
 ## Non-interactive sessions
 
 Headless sessions have no trust dialog. In a folder without a recorded trust
-grant, `mercury run` proceeds without the project's instructions, hooks, MCP
-servers or agent definitions, and the folder's two settings files
+grant, `mercury run` proceeds without the project's instructions, hooks,
+skills, MCP servers or agent definitions, and the folder's two settings files
 (`.mercury/settings.json` and `.mercury/settings.local.json`) do not rule the
 run: their allow rules, environment values, memory directory and every other
 key wait for the grant. Their deny and ask rules still apply, because a deny
@@ -266,6 +267,11 @@ gives such a rule are left unsaid. Project-scope API-key helpers do not
 execute there either. A trust grant on the folder or an ancestor enables
 those project sources, and `--config <file>` hands one launch a settings file
 without a grant. The user's own configuration and managed policy still apply.
+The run says nothing about the instruction files it left out, and no flag or
+command records a grant: accept the trust card in an interactive start in the
+folder once, or write the record before the run
+([AUTOMATION.md](AUTOMATION.md#project-instructions-need-a-trust-grant) shows
+it for a fresh config home).
 
 A project MCP server (one defined in `.mercury/mcp.json`) needs more than the
 trust grant: it starts in a headless run, and in `mercury mcp list` and
