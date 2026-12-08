@@ -18,6 +18,34 @@ import type { ValidateModelResult } from './validate-model/result.js'
 
 const validatedModels = new Set<string>()
 
+const ROUTE_VALIDATORS: Record<Exclude<CallModelRoute, 'anthropic'>, (trimmed: string) => Promise<ValidateModelResult & { skipCache?: boolean }>> = {
+  openai: validateOpenaiModel,
+  zai: validateZaiModel,
+  moonshot: validateMoonshotModel,
+  deepseek: validateDeepseekModel,
+  xai: validateXaiModel,
+  meta: validateMetaModel,
+  'openai-compat': validateCompatModel,
+  openrouter: validateOpenrouterModel,
+  gemini: validateGeminiModel,
+  huggingface: validateHuggingfaceModel,
+  local: validateLocalModel,
+  mistral: validateMistralModel,
+  nous: validateNousModel,
+  zen: validateZenModel,
+  minimax: validateMinimaxModel,
+  together: validateTogetherModel,
+  cohere: validateCohereModel,
+  groq: validateGroqModel,
+  melious: validateMeliousModel,
+  orcarouter: validateOrcarouterModel,
+  cerebras: validateCerebrasModel,
+  fireworks: validateFireworksModel,
+  qwen: validateQwenModel,
+  devin: validateDevinModel,
+  bedrock: validateBedrockModel,
+}
+
 async function validateNonAnthropicModel(
   route: Exclude<CallModelRoute, 'anthropic'>,
   trimmed: string,
@@ -26,33 +54,7 @@ async function validateNonAnthropicModel(
     const verdict = canonicalWireModelId(trimmed)
     if (!verdict.ok) return { valid: false, error: verdict.reason }
   }
-  switch (route) {
-    case 'openai': return validateOpenaiModel(trimmed)
-    case 'zai': return validateZaiModel()
-    case 'moonshot': return validateMoonshotModel(trimmed)
-    case 'deepseek': return validateDeepseekModel()
-    case 'xai': return validateXaiModel(trimmed)
-    case 'meta': return validateMetaModel(trimmed)
-    case 'openai-compat': return validateCompatModel(trimmed)
-    case 'openrouter': return validateOpenrouterModel(trimmed)
-    case 'gemini': return validateGeminiModel()
-    case 'huggingface': return validateHuggingfaceModel(trimmed)
-    case 'local': return validateLocalModel(trimmed)
-    case 'mistral': return validateMistralModel(trimmed)
-    case 'nous': return validateNousModel(trimmed)
-    case 'zen': return validateZenModel(trimmed)
-    case 'minimax': return validateMinimaxModel(trimmed)
-    case 'together': return validateTogetherModel(trimmed)
-    case 'cohere': return validateCohereModel(trimmed)
-    case 'groq': return validateGroqModel(trimmed)
-    case 'melious': return validateMeliousModel(trimmed)
-    case 'orcarouter': return validateOrcarouterModel()
-    case 'cerebras': return validateCerebrasModel(trimmed)
-    case 'fireworks': return validateFireworksModel(trimmed)
-    case 'qwen': return validateQwenModel(trimmed)
-    case 'devin': return validateDevinModel(trimmed)
-    case 'bedrock': return validateBedrockModel(trimmed)
-  }
+  return ROUTE_VALIDATORS[route](trimmed)
 }
 
 export async function validateModel(model: string): Promise<ValidateModelResult> {
