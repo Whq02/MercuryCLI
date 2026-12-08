@@ -1,3 +1,4 @@
+"""Measure a real Mercury launcher on a 100x30 POSIX PTY. No provider calls."""
 import argparse
 import errno
 import fcntl
@@ -113,7 +114,7 @@ def sample(binary, home, mode, i, idle, cache=None):
 
 
 def main():
-    p = argparse.ArgumentParser(description='Measure a real Mercury launcher on a 100x30 POSIX PTY. No provider calls.')
+    p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('launcher', type=Path)
     p.add_argument('--mode', choices=['version', 'bare', 'chat', 'all'], default='all')
     p.add_argument('-n', type=int)
