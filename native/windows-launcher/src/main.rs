@@ -184,19 +184,25 @@ fn launch() -> Result<i32, String> {
     host::boot(dir, &rung, &args, dry_run)
 }
 
-#[cfg(windows)]
-fn told_the_script_it_started() -> bool {
-    let Some(marker) = nonempty_env("MERCURY_NATIVE_STARTED") else {
-        return true;
-    };
-    env::remove_var("MERCURY_NATIVE_STARTED");
-    std::fs::File::create(marker).is_ok()
+#[cfg(any(windows, test))]
+fn said_started_in(room: &Path) -> bool {
+    room.file_name()
+        .is_some_and(|name| name.to_string_lossy().starts_with("mercury-native-"))
+        && room.is_dir()
+        && std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(room.join("started"))
+            .is_ok()
 }
 
 fn main() {
     #[cfg(windows)]
-    if !told_the_script_it_started() {
-        process::exit(1);
+    if let Some(room) = nonempty_env("MERCURY_NATIVE_STARTED") {
+        env::remove_var("MERCURY_NATIVE_STARTED");
+        if !said_started_in(Path::new(&room)) {
+            process::exit(1);
+        }
     }
     match launch() {
         Ok(code) => process::exit(code),
@@ -221,6 +227,30 @@ mod tests {
         if minor > 0 {
             assert!(!supported_version(&format!("{major}.{}.999", minor - 1)));
         }
+    }
+
+    #[test]
+    fn the_start_is_said_only_in_a_room_made_for_it() {
+        let base = env::temp_dir().join(format!("mercury launcher rooms {}", process::id()));
+        std::fs::create_dir_all(&base).unwrap();
+        let room = base.join("mercury-native-1");
+        assert!(!said_started_in(&room));
+        assert!(!room.exists());
+        std::fs::create_dir(&room).unwrap();
+        assert!(said_started_in(&room));
+        assert_eq!(std::fs::read(room.join("started")).unwrap(), b"");
+        std::fs::write(room.join("started"), "another launch's").unwrap();
+        assert!(!said_started_in(&room));
+        assert_eq!(std::fs::read(room.join("started")).unwrap(), b"another launch's");
+        let other = base.join("documents");
+        std::fs::create_dir(&other).unwrap();
+        assert!(!said_started_in(&other));
+        assert!(!other.join("started").exists());
+        let file = base.join("mercury-native-2");
+        std::fs::write(&file, "kept").unwrap();
+        assert!(!said_started_in(&file));
+        assert_eq!(std::fs::read(&file).unwrap(), b"kept");
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]

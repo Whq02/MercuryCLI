@@ -263,18 +263,26 @@ setlocal\r
 set "NoDefaultCurrentDirectoryInExePath=1"\r
 set "DIR=%~dp0"\r
 rem The native launcher beside this script takes the whole launch when it can\r
-rem start. It creates the file this script names before it does anything else,\r
-rem so a launcher that an application-control policy refuses leaves no file\r
-rem and the launch goes on below, as it did before there was one.\r
+rem start. This script makes a new empty folder for it and names the folder;\r
+rem the launcher's first act is to create the file \"started\" in it, and it\r
+rem goes no further when it cannot. A launcher that an application-control\r
+rem policy refuses leaves no such file, and the launch goes on below, as it\r
+rem did before there was one. A folder that already exists is never used.\r
 if not exist "%DIR%mercury.exe" goto :script_road\r
-set "MERCURY_NATIVE_STARTED=%TEMP%\\mercury-started-%RANDOM%-%RANDOM%"\r
+if not defined TEMP goto :script_road\r
+set "MERCURY_NATIVE_STARTED=%TEMP%\\mercury-native-%RANDOM%%RANDOM%%RANDOM%"\r
+mkdir "%MERCURY_NATIVE_STARTED%" 2>nul\r
+if errorlevel 1 goto :native_unreserved\r
 "%DIR%mercury.exe" %*\r
 set "NATIVE_EXIT=%errorlevel%"\r
-if exist "%MERCURY_NATIVE_STARTED%" goto :native_ran\r
+if exist "%MERCURY_NATIVE_STARTED%\\started" goto :native_ran\r
+rmdir "%MERCURY_NATIVE_STARTED%" 2>nul\r
+:native_unreserved\r
 set "MERCURY_NATIVE_STARTED="\r
 goto :script_road\r
 :native_ran\r
-del "%MERCURY_NATIVE_STARTED%" >nul 2>nul\r
+del "%MERCURY_NATIVE_STARTED%\\started" 2>nul\r
+rmdir "%MERCURY_NATIVE_STARTED%" 2>nul\r
 exit /b %NATIVE_EXIT%\r
 :script_road\r
 rem Console UTF-8: Mercury's frame delivery writes raw UTF-8 to the console\r
@@ -470,23 +478,33 @@ try {
   $env:MERCURY_WIN32_UTF8_PRESET = '1'
 } catch { }
 # The native launcher beside this script takes the whole launch when it can
-# start. It creates the file this script names before it does anything else,
-# so a launcher that an application-control policy refuses leaves no file and
-# the launch goes on below, as it did before there was one.
+# start. This script makes a new empty folder for it and names the folder; the
+# launcher's first act is to create the file "started" in it, and it goes no
+# further when it cannot. A launcher that an application-control policy
+# refuses leaves no such file, and the launch goes on below, as it did before
+# there was one. A folder that already exists is never used.
 $nativeLauncher = Join-Path $dir 'mercury.exe'
 if (Test-Path -LiteralPath $nativeLauncher -PathType Leaf) {
-  $nativeStarted = Join-Path ([IO.Path]::GetTempPath()) ('mercury-started-' + [Guid]::NewGuid().ToString('N'))
-  $env:MERCURY_NATIVE_STARTED = $nativeStarted
+  $nativeRoom = Join-Path ([IO.Path]::GetTempPath()) ('mercury-native-' + [Guid]::NewGuid().ToString('N'))
+  $nativeReserved = $false
   try {
-    if ($MyInvocation.ExpectingInput) { $input | & $nativeLauncher @args } else { & $nativeLauncher @args }
+    if (-not (Test-Path -LiteralPath $nativeRoom)) {
+      [void][IO.Directory]::CreateDirectory($nativeRoom)
+      $nativeReserved = $true
+    }
   } catch { }
-  $nativeExit = $LASTEXITCODE
-  Remove-Item Env:MERCURY_NATIVE_STARTED -ErrorAction SilentlyContinue
-  if (Test-Path -LiteralPath $nativeStarted -PathType Leaf) {
-    Remove-Item -LiteralPath $nativeStarted -ErrorAction SilentlyContinue
-    exit $nativeExit
+  if ($nativeReserved) {
+    $env:MERCURY_NATIVE_STARTED = $nativeRoom
+    try {
+      if ($MyInvocation.ExpectingInput) { $input | & $nativeLauncher @args } else { & $nativeLauncher @args }
+    } catch { }
+    $nativeExit = $LASTEXITCODE
+    Remove-Item Env:MERCURY_NATIVE_STARTED -ErrorAction SilentlyContinue
+    $nativeRan = Test-Path -LiteralPath (Join-Path $nativeRoom 'started') -PathType Leaf
+    Remove-Item -LiteralPath $nativeRoom -Recurse -Force -ErrorAction SilentlyContinue
+    if ($nativeRan) { exit $nativeExit }
+    $input.Reset()
   }
-  $input.Reset()
 }
 # -- the runtime (three rungs, first hit wins): MERCURY_NODE (an explicit
 # binary) - the vendored runtime beside the bundle (${VENDORED_RUNTIME_WIN32}) -
