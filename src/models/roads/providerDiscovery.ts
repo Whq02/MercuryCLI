@@ -50,112 +50,6 @@ export interface MoonshotDiscovery {
   account?: MoonshotAccountRef
 }
 
-export interface DeepseekDiscovery {
-  provider: 'deepseek'
-  probedAtMs: number
-  keyPresent: boolean
-  keySource?: 'env' | 'stored'
-}
-
-export interface XaiDiscovery {
-  provider: 'xai'
-  probedAtMs: number
-  keyPresent: boolean
-  keySource?: 'env' | 'stored' | 'oauth'
-}
-
-export interface MetaDiscovery {
-  provider: 'meta'
-  probedAtMs: number
-  keyPresent: boolean
-  keySource?: 'env' | 'stored' | 'muse-code'
-}
-export interface MistralDiscovery {
-  provider: 'mistral'
-  probedAtMs: number
-  keyPresent: boolean
-  keySource?: 'env' | 'stored'
-}
-
-export interface NousDiscovery {
-  provider: 'nous'
-  probedAtMs: number
-  keyPresent: boolean
-  keySource?: 'env' | 'stored' | 'signin'
-}
-export interface ZenDiscovery {
-  provider: 'zen'
-  probedAtMs: number
-  keyPresent: boolean
-  keySource?: 'env' | 'stored'
-}
-export interface MinimaxDiscovery {
-  provider: 'minimax'
-  probedAtMs: number
-  keyPresent: boolean
-  keySource?: 'env' | 'stored'
-}
-export interface TogetherDiscovery {
-  provider: 'together'
-  probedAtMs: number
-  keyPresent: boolean
-  keySource?: 'env' | 'stored'
-}
-export interface CohereDiscovery {
-  provider: 'cohere'
-  probedAtMs: number
-  keyPresent: boolean
-  keySource?: 'env' | 'stored'
-}
-export interface GroqDiscovery {
-  provider: 'groq'
-  probedAtMs: number
-  keyPresent: boolean
-  keySource?: 'env' | 'stored'
-}
-export interface MeliousDiscovery {
-  provider: 'melious'
-  probedAtMs: number
-  keyPresent: boolean
-  keySource?: 'env' | 'stored'
-}
-export interface OrcarouterDiscovery {
-  provider: 'orcarouter'
-  probedAtMs: number
-  keyPresent: boolean
-  keySource?: 'env' | 'stored'
-}
-export interface CerebrasDiscovery {
-  provider: 'cerebras'
-  probedAtMs: number
-  keyPresent: boolean
-  keySource?: 'env' | 'stored'
-}
-export interface BedrockDiscovery {
-  provider: 'bedrock'
-  probedAtMs: number
-  keyPresent: boolean
-  keySource?: 'env' | 'stored'
-}
-export interface FireworksDiscovery {
-  provider: 'fireworks'
-  probedAtMs: number
-  keyPresent: boolean
-  keySource?: 'env' | 'stored'
-}
-export interface QwenDiscovery {
-  provider: 'qwen'
-  probedAtMs: number
-  keyPresent: boolean
-  keySource?: 'env' | 'stored' | 'signin'
-}
-export interface DevinDiscovery {
-  provider: 'devin'
-  probedAtMs: number
-  keyPresent: boolean
-  keySource?: 'env' | 'sign-in' | 'stored'
-}
-
 export interface CompatDiscovery {
   provider: 'openai-compat'
   probedAtMs: number
@@ -185,32 +79,7 @@ export interface LocalDiscovery {
   label?: string
 }
 
-export type ProviderDiscovery =
-  | OpenaiDiscovery
-  | ZaiDiscovery
-  | OpenrouterDiscovery
-  | GeminiDiscovery
-  | MoonshotDiscovery
-  | DeepseekDiscovery
-  | XaiDiscovery
-  | MetaDiscovery
-  | CompatDiscovery
-  | HuggingfaceDiscovery
-  | LocalDiscovery
-  | MistralDiscovery
-  | NousDiscovery
-  | ZenDiscovery
-  | MinimaxDiscovery
-  | TogetherDiscovery
-  | CohereDiscovery
-  | GroqDiscovery
-  | MeliousDiscovery
-  | OrcarouterDiscovery
-  | CerebrasDiscovery
-  | DevinDiscovery
-  | BedrockDiscovery
-  | FireworksDiscovery
-  | QwenDiscovery
+export type ProviderDiscovery = ReturnType<(typeof PROBES)[keyof typeof PROBES]>
 
 export interface DiscoveryIo {
   env: Record<string, string | undefined>
@@ -297,28 +166,25 @@ export function getCachedProviderDiscovery(
   return cache.get(id) ?? null
 }
 
-export function primeZaiDiscovery(io?: DiscoveryIo): ZaiDiscovery | null {
-  const record = probeZai(io ?? defaultIo())
-  cache.set('zai', record)
+function remember<D extends ProviderDiscovery>(record: D): D {
+  cache.set(record.provider, record)
   return record
+}
+
+export function primeZaiDiscovery(io?: DiscoveryIo): ZaiDiscovery | null {
+  return remember(probeZai(io ?? defaultIo()))
 }
 
 export function primeOpenaiDiscovery(io?: DiscoveryIo): OpenaiDiscovery | null {
-  const record = probeOpenai(io ?? defaultIo())
-  cache.set('openai', record)
-  return record
+  return remember(probeOpenai(io ?? defaultIo()))
 }
 
 export function primeOpenrouterDiscovery(io?: DiscoveryIo): OpenrouterDiscovery | null {
-  const record = probeOpenrouter(io ?? defaultIo())
-  cache.set('openrouter', record)
-  return record
+  return remember(probeOpenrouter(io ?? defaultIo()))
 }
 
 export function primeGeminiDiscovery(io?: DiscoveryIo): GeminiDiscovery | null {
-  const record = probeGemini(io ?? defaultIo())
-  cache.set('gemini', record)
-  return record
+  return remember(probeGemini(io ?? defaultIo()))
 }
 
 
@@ -338,117 +204,12 @@ function probeMoonshot(io: DiscoveryIo): MoonshotDiscovery {
   }
 }
 
-function probeMeta(io: DiscoveryIo): MetaDiscovery {
-  const { resolveMetaApiKey } = require('./meta/metaAccounts.js') as typeof import('./meta/metaAccounts.js')
-  const key = resolveMetaApiKey(io.env)
-  return { provider: 'meta', probedAtMs: io.now(), keyPresent: key !== undefined, ...(key ? { keySource: key.source } : {}) }
-}
-
-function probeMistral(io: DiscoveryIo): MistralDiscovery {
-  const { resolveMistralApiKey } = require('./mistral/mistralAccounts.js') as typeof import('./mistral/mistralAccounts.js')
-  const key = resolveMistralApiKey(io.env)
-  return { provider: 'mistral', probedAtMs: io.now(), keyPresent: key !== undefined, ...(key ? { keySource: key.source } : {}) }
-}
-
-function probeNous(io: DiscoveryIo): NousDiscovery {
-  const { resolveNousCredentialSnapshot } = require('./nous/nousAccounts.js') as typeof import('./nous/nousAccounts.js')
-  const key = resolveNousCredentialSnapshot(io.env)
-  return { provider: 'nous', probedAtMs: io.now(), keyPresent: key !== undefined, ...(key ? { keySource: key.source } : {}) }
-}
-
-export function primeNousDiscovery(io?: DiscoveryIo): NousDiscovery | null {
-  const record = probeNous(io ?? defaultIo())
-  cache.set('nous', record)
-  return record
-}
-
-function probeMinimax(io: DiscoveryIo): MinimaxDiscovery {
-  const { resolveMinimaxApiKey } = require('./minimax/minimaxAccounts.js') as typeof import('./minimax/minimaxAccounts.js')
-  const key = resolveMinimaxApiKey(io.env as NodeJS.ProcessEnv)
-  return { provider: 'minimax', probedAtMs: io.now(), keyPresent: key !== undefined, ...(key ? { keySource: key.source } : {}) }
-}
-
-function probeTogether(io: DiscoveryIo): TogetherDiscovery {
-  const { resolveTogetherApiKey } = require('./together/togetherAccounts.js') as typeof import('./together/togetherAccounts.js')
-  const key = resolveTogetherApiKey(io.env as NodeJS.ProcessEnv)
-  return { provider: 'together', probedAtMs: io.now(), keyPresent: key !== undefined, ...(key ? { keySource: key.source } : {}) }
-}
-
-function probeCohere(io: DiscoveryIo): CohereDiscovery {
-  const { resolveCohereApiKey } = require('./cohere/cohereAccounts.js') as typeof import('./cohere/cohereAccounts.js')
-  const key = resolveCohereApiKey(io.env as NodeJS.ProcessEnv)
-  return { provider: 'cohere', probedAtMs: io.now(), keyPresent: key !== undefined, ...(key ? { keySource: key.source } : {}) }
-}
-
-function probeGroq(io: DiscoveryIo): GroqDiscovery {
-  const { resolveGroqApiKey } = require('./groq/groqAccounts.js') as typeof import('./groq/groqAccounts.js')
-  const key = resolveGroqApiKey(io.env as NodeJS.ProcessEnv)
-  return { provider: 'groq', probedAtMs: io.now(), keyPresent: key !== undefined, ...(key ? { keySource: key.source } : {}) }
-}
-function probeMelious(io: DiscoveryIo): MeliousDiscovery {
-  const { resolveMeliousApiKey } = require('./melious/meliousAccounts.js') as typeof import('./melious/meliousAccounts.js')
-  const key = resolveMeliousApiKey(io.env as NodeJS.ProcessEnv)
-  return { provider: 'melious', probedAtMs: io.now(), keyPresent: key !== undefined, ...(key ? { keySource: key.source } : {}) }
-}
-function probeOrcarouter(io: DiscoveryIo): OrcarouterDiscovery {
-  const { resolveOrcarouterApiKey } = require('./orcarouter/orcarouterAccounts.js') as typeof import('./orcarouter/orcarouterAccounts.js')
-  const key = resolveOrcarouterApiKey(io.env as NodeJS.ProcessEnv)
-  return { provider: 'orcarouter', probedAtMs: io.now(), keyPresent: key !== undefined, ...(key ? { keySource: key.source } : {}) }
-}
-function probeCerebras(io: DiscoveryIo): CerebrasDiscovery {
-  const { resolveCerebrasApiKey } = require('./cerebras/cerebrasAccounts.js') as typeof import('./cerebras/cerebrasAccounts.js')
-  const key = resolveCerebrasApiKey(io.env as NodeJS.ProcessEnv)
-  return { provider: 'cerebras', probedAtMs: io.now(), keyPresent: key !== undefined, ...(key ? { keySource: key.source } : {}) }
-}
-function probeFireworks(io: DiscoveryIo): FireworksDiscovery {
-  const { resolveFireworksApiKey } = require('./fireworks/fireworksAccounts.js') as typeof import('./fireworks/fireworksAccounts.js')
-  const key = resolveFireworksApiKey(io.env as NodeJS.ProcessEnv)
-  return { provider: 'fireworks', probedAtMs: io.now(), keyPresent: key !== undefined, ...(key ? { keySource: key.source } : {}) }
-}
-function probeQwen(io: DiscoveryIo): QwenDiscovery {
-  const { resolveQwenCredentialSnapshot } = require('./qwen/qwenAccounts.js') as typeof import('./qwen/qwenAccounts.js')
-  const key = resolveQwenCredentialSnapshot(io.env as NodeJS.ProcessEnv)
-  return { provider: 'qwen', probedAtMs: io.now(), keyPresent: key !== undefined, ...(key ? { keySource: key.source } : {}) }
-}
-function probeBedrock(io: DiscoveryIo): BedrockDiscovery {
-  const { resolveBedrockApiKey } = require('./bedrock/bedrockAccounts.js') as typeof import('./bedrock/bedrockAccounts.js')
-  const key = resolveBedrockApiKey(io.env as NodeJS.ProcessEnv)
-  return { provider: 'bedrock', probedAtMs: io.now(), keyPresent: key !== undefined, ...(key ? { keySource: key.source } : {}) }
-}
-function probeDevin(io: DiscoveryIo): DevinDiscovery {
-  const { resolveDevinCredential } = require('./devin/devinAccounts.js') as typeof import('./devin/devinAccounts.js')
-  const credential = resolveDevinCredential(io.env as NodeJS.ProcessEnv)
-  return { provider: 'devin', probedAtMs: io.now(), keyPresent: credential !== undefined, ...(credential ? { keySource: credential.source } : {}) }
-}
-
-function probeZen(io: DiscoveryIo): ZenDiscovery {
-  const { resolveZenApiKey } = require('./zen/zenAccounts.js') as typeof import('./zen/zenAccounts.js')
-  const key = resolveZenApiKey(io.env as NodeJS.ProcessEnv)
-  return { provider: 'zen', probedAtMs: io.now(), keyPresent: key !== undefined, ...(key ? { keySource: key.source } : {}) }
-}
-
-function probeDeepseek(io: DiscoveryIo): DeepseekDiscovery {
-  const { resolveDeepseekApiKey } =
-    require('./deepseek/deepseekAccounts.js') as typeof import('./deepseek/deepseekAccounts.js')
-  const key = resolveDeepseekApiKey(io.env)
-  return {
-    provider: 'deepseek',
-    probedAtMs: io.now(),
-    keyPresent: key !== undefined,
-    ...(key ? { keySource: key.source } : {}),
-  }
-}
-
-function probeXai(io: DiscoveryIo): XaiDiscovery {
-  const { resolveXaiCredentialSnapshot } = require('./xai/xaiAccounts.js') as typeof import('./xai/xaiAccounts.js')
-  const key = resolveXaiCredentialSnapshot(io.env)
-  return { provider: 'xai', probedAtMs: io.now(), keyPresent: key !== undefined, ...(key ? { keySource: key.source } : {}) }
-}
-
-export function primeXaiDiscovery(io?: DiscoveryIo): XaiDiscovery | null {
-  const record = probeXai(io ?? defaultIo())
-  cache.set('xai', record)
-  return record
+function keyProbe<P extends ProviderFamilyId, S extends string>(
+  provider: P,
+  key: { source: S } | undefined,
+  io: DiscoveryIo,
+): { provider: P; probedAtMs: number; keyPresent: boolean; keySource?: S } {
+  return { provider, probedAtMs: io.now(), keyPresent: key !== undefined, ...(key ? { keySource: key.source } : {}) }
 }
 
 function probeCompat(io: DiscoveryIo): CompatDiscovery {
@@ -473,21 +234,23 @@ function probeCompat(io: DiscoveryIo): CompatDiscovery {
 }
 
 export function primeMoonshotDiscovery(io?: DiscoveryIo): MoonshotDiscovery | null {
-  const record = probeMoonshot(io ?? defaultIo())
-  cache.set('moonshot', record)
-  return record
+  return remember(probeMoonshot(io ?? defaultIo()))
 }
 
-export function primeDeepseekDiscovery(io?: DiscoveryIo): DeepseekDiscovery | null {
-  const record = probeDeepseek(io ?? defaultIo())
-  cache.set('deepseek', record)
-  return record
+export function primeDeepseekDiscovery(io?: DiscoveryIo): ReturnType<typeof PROBES.deepseek> | null {
+  return remember(PROBES.deepseek(io ?? defaultIo()))
+}
+
+export function primeXaiDiscovery(io?: DiscoveryIo): ReturnType<typeof PROBES.xai> | null {
+  return remember(PROBES.xai(io ?? defaultIo()))
+}
+
+export function primeNousDiscovery(io?: DiscoveryIo): ReturnType<typeof PROBES.nous> | null {
+  return remember(PROBES.nous(io ?? defaultIo()))
 }
 
 export function primeCompatDiscovery(io?: DiscoveryIo): CompatDiscovery | null {
-  const record = probeCompat(io ?? defaultIo())
-  cache.set('openai-compat', record)
-  return record
+  return remember(probeCompat(io ?? defaultIo()))
 }
 
 function probeHuggingface(io: DiscoveryIo): HuggingfaceDiscovery {
@@ -524,16 +287,40 @@ function probeLocal(io: DiscoveryIo): LocalDiscovery {
 }
 
 export function primeHuggingfaceDiscovery(io?: DiscoveryIo): HuggingfaceDiscovery | null {
-  const record = probeHuggingface(io ?? defaultIo())
-  cache.set('huggingface', record)
-  return record
+  return remember(probeHuggingface(io ?? defaultIo()))
 }
 
 export function primeLocalDiscovery(io?: DiscoveryIo): LocalDiscovery | null {
-  const record = probeLocal(io ?? defaultIo())
-  cache.set('local', record)
-  return record
+  return remember(probeLocal(io ?? defaultIo()))
 }
+
+const PROBES = {
+  openai: probeOpenai,
+  zai: probeZai,
+  moonshot: probeMoonshot,
+  deepseek: io => keyProbe('deepseek', (require('./deepseek/deepseekAccounts.js') as typeof import('./deepseek/deepseekAccounts.js')).resolveDeepseekApiKey(io.env), io),
+  xai: io => keyProbe('xai', (require('./xai/xaiAccounts.js') as typeof import('./xai/xaiAccounts.js')).resolveXaiCredentialSnapshot(io.env), io),
+  meta: io => keyProbe('meta', (require('./meta/metaAccounts.js') as typeof import('./meta/metaAccounts.js')).resolveMetaApiKey(io.env), io),
+  'openai-compat': probeCompat,
+  openrouter: probeOpenrouter,
+  gemini: probeGemini,
+  huggingface: probeHuggingface,
+  local: probeLocal,
+  mistral: io => keyProbe('mistral', (require('./mistral/mistralAccounts.js') as typeof import('./mistral/mistralAccounts.js')).resolveMistralApiKey(io.env), io),
+  nous: io => keyProbe('nous', (require('./nous/nousAccounts.js') as typeof import('./nous/nousAccounts.js')).resolveNousCredentialSnapshot(io.env), io),
+  zen: io => keyProbe('zen', (require('./zen/zenAccounts.js') as typeof import('./zen/zenAccounts.js')).resolveZenApiKey(io.env), io),
+  minimax: io => keyProbe('minimax', (require('./minimax/minimaxAccounts.js') as typeof import('./minimax/minimaxAccounts.js')).resolveMinimaxApiKey(io.env), io),
+  together: io => keyProbe('together', (require('./together/togetherAccounts.js') as typeof import('./together/togetherAccounts.js')).resolveTogetherApiKey(io.env), io),
+  cohere: io => keyProbe('cohere', (require('./cohere/cohereAccounts.js') as typeof import('./cohere/cohereAccounts.js')).resolveCohereApiKey(io.env), io),
+  groq: io => keyProbe('groq', (require('./groq/groqAccounts.js') as typeof import('./groq/groqAccounts.js')).resolveGroqApiKey(io.env), io),
+  melious: io => keyProbe('melious', (require('./melious/meliousAccounts.js') as typeof import('./melious/meliousAccounts.js')).resolveMeliousApiKey(io.env), io),
+  orcarouter: io => keyProbe('orcarouter', (require('./orcarouter/orcarouterAccounts.js') as typeof import('./orcarouter/orcarouterAccounts.js')).resolveOrcarouterApiKey(io.env), io),
+  cerebras: io => keyProbe('cerebras', (require('./cerebras/cerebrasAccounts.js') as typeof import('./cerebras/cerebrasAccounts.js')).resolveCerebrasApiKey(io.env), io),
+  fireworks: io => keyProbe('fireworks', (require('./fireworks/fireworksAccounts.js') as typeof import('./fireworks/fireworksAccounts.js')).resolveFireworksApiKey(io.env), io),
+  qwen: io => keyProbe('qwen', (require('./qwen/qwenAccounts.js') as typeof import('./qwen/qwenAccounts.js')).resolveQwenCredentialSnapshot(io.env), io),
+  devin: io => keyProbe('devin', (require('./devin/devinAccounts.js') as typeof import('./devin/devinAccounts.js')).resolveDevinCredential(io.env), io),
+  bedrock: io => keyProbe('bedrock', (require('./bedrock/bedrockAccounts.js') as typeof import('./bedrock/bedrockAccounts.js')).resolveBedrockApiKey(io.env), io),
+} satisfies Record<Exclude<ProviderFamilyId, 'anthropic'>, (io: DiscoveryIo) => { provider: ProviderFamilyId; probedAtMs: number }>
 
 export function refreshProviderDiscovery(
   id: ProviderFamilyId,
@@ -555,56 +342,7 @@ export function refreshProviderDiscovery(
           require('./local/localDiscovery.js') as typeof import('./local/localDiscovery.js')
         await refreshLocalDiscovery({ ...(opts?.force ? { force: true } : {}), env: io.env as NodeJS.ProcessEnv }).catch(passedOverAs(undefined))
       }
-      const record =
-        id === 'openai'
-          ? probeOpenai(io)
-          : id === 'openrouter'
-            ? probeOpenrouter(io)
-            : id === 'gemini'
-              ? probeGemini(io)
-              : id === 'moonshot'
-                ? probeMoonshot(io)
-                : id === 'deepseek'
-                  ? probeDeepseek(io)
-                  : id === 'xai'
-                    ? probeXai(io)
-                    : id === 'meta'
-                      ? probeMeta(io)
-                      : id === 'openai-compat'
-                        ? probeCompat(io)
-                        : id === 'huggingface'
-                          ? probeHuggingface(io)
-                          : id === 'local'
-                            ? probeLocal(io)
-                            : id === 'mistral'
-                              ? probeMistral(io)
-                              : id === 'nous'
-                                ? probeNous(io)
-                                : id === 'zen'
-                                  ? probeZen(io)
-                                  : id === 'minimax'
-                                    ? probeMinimax(io)
-                                    : id === 'together'
-                                      ? probeTogether(io)
-                                      : id === 'cohere'
-                                        ? probeCohere(io)
-                                        : id === 'groq'
-                                          ? probeGroq(io)
-                                        : id === 'melious'
-                                          ? probeMelious(io)
-                                        : id === 'orcarouter'
-                                          ? probeOrcarouter(io)
-                                          : id === 'cerebras'
-                                            ? probeCerebras(io)
-                                            : id === 'fireworks'
-                                              ? probeFireworks(io)
-                                              : id === 'qwen'
-                                                ? probeQwen(io)
-                                                : id === 'devin'
-                                                  ? probeDevin(io)
-                                                  : id === 'bedrock'
-                                                    ? probeBedrock(io)
-                                                    : probeZai(io)
+      const record = PROBES[id](io)
       cache.set(id, record)
       return record
     } finally {
