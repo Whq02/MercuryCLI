@@ -245,6 +245,7 @@ export function openLocalStream(opts: { choice: TranscriberChoice; useGpu?: bool
   let live: PhraseStream | null = null
   let state = 'open' as 'open' | 'finishing' | 'cancelled'
   let refused: unknown = null
+  let fedBytes = 0
   const opening = (async (): Promise<PhraseStream> => {
     const load = loadNativePack('whisper')
     if (load.state === 'unavailable') throw new TranscribeError('local', load.note)
@@ -268,6 +269,7 @@ export function openLocalStream(opts: { choice: TranscriberChoice; useGpu?: bool
   return {
     feed: pcm => {
       if (state !== 'open' || refused !== null) return
+      fedBytes += pcm.byteLength
       if (live === null) {
         early.push(pcm)
         return
@@ -285,6 +287,10 @@ export function openLocalStream(opts: { choice: TranscriberChoice; useGpu?: bool
             stream.cancel()
             throw refused
           }
+          if (fedBytes < SHORTEST_TAKE_THE_ENGINE_READS_SAMPLES * 2) {
+            stream.cancel()
+            return null
+          }
           return stream.finish()
         })
         .finally(() => { decodesHeld -= 1 })
@@ -292,6 +298,7 @@ export function openLocalStream(opts: { choice: TranscriberChoice; useGpu?: bool
         const answer = await withDeadline(decode, deadlineMs, () => {
           throw new TranscribeError('local', `the on-device transcriber did not answer within ${Math.round(deadlineMs / 1000)}s (${opts.choice.model})`)
         }, { unref: true })
+        if (answer === null) return { text: '', kind: 'local', family: null, model: opts.choice.model, ms: 0, segments: [] }
         return { text: stripNonSpeechMarkers(answer.text), kind: 'local', family: null, model: opts.choice.model, ms: answer.ms,
           segments: answer.timedSegments.map(segment => ({ ...segment, text: stripNonSpeechMarkers(segment.text) })) }
       } catch (error) {
