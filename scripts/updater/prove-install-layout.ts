@@ -174,8 +174,17 @@ switchCurrent(roots, '9.9.0-beta.2')
 check('previous records the displaced version', readPreviousVersion(roots) === '9.9.0-beta.1' && readCurrentVersion(roots) === '9.9.0-beta.2')
 switchCurrent(roots, '9.9.0-beta.2')
 check('same-version switch does not clobber previous', readPreviousVersion(roots) === '9.9.0-beta.1')
-restoreCurrent(roots, '9.9.0-beta.1')
-check('restore rewrites current only', readCurrentVersion(roots) === '9.9.0-beta.1' && readPreviousVersion(roots) === '9.9.0-beta.1')
+restoreCurrent(roots, switchCurrent(roots, '9.9.0-beta.3'))
+check('restore puts both pointers back, so previous never names the restored version', readCurrentVersion(roots) === '9.9.0-beta.2' && readPreviousVersion(roots) === '9.9.0-beta.1')
+process.env.MERCURY_UPDATE_FAULT = 'pointer-write-current:1'
+let switchThrew = false
+try {
+  switchCurrent(roots, '9.9.0-beta.3')
+} catch {
+  switchThrew = true
+}
+delete process.env.MERCURY_UPDATE_FAULT
+check('a switch whose current pointer cannot be written leaves both pointers as they were', switchThrew && readCurrentVersion(roots) === '9.9.0-beta.2' && readPreviousVersion(roots) === '9.9.0-beta.1')
 check('no pointer temp files linger', !existsSync(join(roots.versionsDir, 'current.txt.tmp.' + process.pid)))
 
 console.log('── §3 single-update lock ──')

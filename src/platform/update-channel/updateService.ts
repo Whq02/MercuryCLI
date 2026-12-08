@@ -604,9 +604,9 @@ async function acquireAndActivate(
 
     progress('activating', check.version)
     const from = check.installed
-    let previous: string | null
+    let switched: ReturnType<typeof switchCurrent>
     try {
-      previous = switchCurrent(roots, check.version).previous
+      switched = switchCurrent(roots, check.version)
     } catch (e) {
       if (e instanceof PointerHeldError) {
         return { state: 'refused', stage: 'pointer', reason: `pointer selection failed: ${e.message}`, remedy: `the active installation is unchanged; ${e.remedy}`, retryable: true }
@@ -619,9 +619,10 @@ async function acquireAndActivate(
         retryable: true,
       }
     }
+    const previous = switched.previous
     const post = smokeVersion(join(roots.versionsDir, check.version), check.version, payload.bundle)
     if (post.state !== 'ok') {
-      if (previous) restoreCurrent(roots, previous)
+      restoreCurrent(roots, switched)
       progress('restored previous version', previous ?? '(none)')
       return {
         state: 'restored',
@@ -798,10 +799,10 @@ async function performInstallTransaction(roots: LayoutRoots, progress: Progress,
     const before = readCurrentVersion(roots)
     const pointerMoves = before !== payload.version
     if (pointerMoves) progress('activating', payload.version)
-    switchCurrent(roots, payload.version)
+    const switched = switchCurrent(roots, payload.version)
     const post = smokeVersion(join(roots.versionsDir, payload.version), payload.version, payload.bundle)
     if (post.state !== 'ok') {
-      if (before) restoreCurrent(roots, before)
+      restoreCurrent(roots, switched)
       return { state: 'refused', reason: `post-activation smoke failed: ${post.note}`, remedy: 'the previous pointer was restored' }
     }
     const shim = writeShim(roots, { force: opts.force })

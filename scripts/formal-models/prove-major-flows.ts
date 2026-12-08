@@ -930,14 +930,12 @@ function checkSaturnHoldFireModel(): void {
 
 function checkUpdatePointerModel(): void {
   t.section('§6 — bounded model #update-pointer-swap (atomic version pointer + rollback oracle)')
-  type Op = { kind: 'switch' | 'restore'; version: '1.0.0' | '1.0.1' | '1.0.2' }
+  type Op = { kind: 'switch'; version: '1.0.0' | '1.0.1' | '1.0.2' } | { kind: 'restore' }
   const alphabet: readonly Op[] = [
     { kind: 'switch', version: '1.0.0' },
     { kind: 'switch', version: '1.0.1' },
     { kind: 'switch', version: '1.0.2' },
-    { kind: 'restore', version: '1.0.0' },
-    { kind: 'restore', version: '1.0.1' },
-    { kind: 'restore', version: '1.0.2' },
+    { kind: 'restore' },
   ]
   let count = 0
   let firstErr: string | null = null
@@ -948,22 +946,27 @@ function checkUpdatePointerModel(): void {
     const binDir = join(root, 'updater', `b-${count}`)
     mkdirSync(versionsDir, { recursive: true })
     const roots: LayoutRoots = { versionsDir, binDir, shimPath: join(binDir, 'mercury'), isWindows: false }
-    installLayout.switchCurrent(roots, '1.0.0')
+    let switched = installLayout.switchCurrent(roots, '1.0.0')
     let cur = '1.0.0'
     let prev: string | null = null
+    let undo: { cur: string | null; prev: string | null } = { cur: null, prev: null }
     for (let i = 0; i < seq.length; i++) {
       const op = seq[i]!
       if (op.kind === 'switch') {
-        const res = installLayout.switchCurrent(roots, op.version)
-        if (res.previous !== cur) {
-          firstErr = `trace ${count} step ${i}: returned previous=${res.previous} expected ${cur}`
+        switched = installLayout.switchCurrent(roots, op.version)
+        if (switched.previous !== cur || switched.priorPrevious !== prev) {
+          firstErr = `trace ${count} step ${i}: returned previous=${switched.previous} priorPrevious=${switched.priorPrevious} expected ${cur} ${prev}`
           return
         }
+        undo = { cur, prev }
         if (cur !== op.version) prev = cur
         cur = op.version
       } else {
-        installLayout.restoreCurrent(roots, op.version)
-        cur = op.version
+        installLayout.restoreCurrent(roots, switched)
+        if (undo.cur !== null) {
+          cur = undo.cur
+          prev = undo.prev
+        }
       }
       const gotCur = installLayout.readCurrentVersion(roots)
       const gotPrev = installLayout.readPreviousVersion(roots)

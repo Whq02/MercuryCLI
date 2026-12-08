@@ -280,16 +280,38 @@ function writePointerFile(path: string, value: string, isWindows: boolean): void
   }
 }
 
-export function switchCurrent(roots: LayoutRoots, version: string): { previous: string | null } {
+type PointerSwitch = { previous: string | null; priorPrevious: string | null }
+
+export function switchCurrent(roots: LayoutRoots, version: string): PointerSwitch {
   mkdirSync(roots.versionsDir, { recursive: true })
   const previous = readCurrentVersion(roots)
-  if (previous && previous !== version) writePointerFile(join(roots.versionsDir, 'previous.txt'), previous, roots.isWindows)
-  writePointerFile(join(roots.versionsDir, 'current.txt'), version, roots.isWindows)
-  return { previous }
+  const priorPrevious = readPreviousVersion(roots)
+  const movesPrevious = previous !== null && previous !== version
+  if (movesPrevious) writePointerFile(join(roots.versionsDir, 'previous.txt'), previous, roots.isWindows)
+  try {
+    writePointerFile(join(roots.versionsDir, 'current.txt'), version, roots.isWindows)
+  } catch (error) {
+    if (movesPrevious) {
+      try {
+        writePreviousPointer(roots, priorPrevious)
+      } catch (undoError) {
+        passedOver(undoError)
+      }
+    }
+    throw error
+  }
+  return { previous, priorPrevious }
 }
 
-export function restoreCurrent(roots: LayoutRoots, version: string): void {
-  writePointerFile(join(roots.versionsDir, 'current.txt'), version, roots.isWindows)
+function writePreviousPointer(roots: LayoutRoots, version: string | null): void {
+  if (version === null) rmSync(join(roots.versionsDir, 'previous.txt'), { force: true })
+  else writePointerFile(join(roots.versionsDir, 'previous.txt'), version, roots.isWindows)
+}
+
+export function restoreCurrent(roots: LayoutRoots, switched: PointerSwitch): void {
+  if (switched.previous === null) return
+  writePointerFile(join(roots.versionsDir, 'current.txt'), switched.previous, roots.isWindows)
+  writePreviousPointer(roots, switched.priorPrevious)
 }
 
 

@@ -328,11 +328,13 @@ console.log('── §3c install uses the same signature gate and exception ─�
 console.log('── §4 post-switch smoke failure ⇒ automatic restore ──')
 {
   seedInstalled(V_OLD)
+  writeFileSync(join(versionsDir, 'previous.txt'), '8.8.0-beta.1\n')
   const f = makeFixtures('post-switch-fail', [{ version: V_OLD }, { version: V_NEW, payload: { postSwitchFail: true } }])
   const r = runCli(['update', '--allow-unsigned'], { fixtures: f })
   const all = r.stdout + r.stderr
   check('post-switch failure exits 1 + says restored', r.code === 1 && all.includes('previous version was restored'), all.slice(0, 300))
   check('pointer automatically restored', currentPointer() === V_OLD)
+  check('the restore puts back the rollback target the install named before, not the restored version itself', previousPointer() === '8.8.0-beta.1', String(previousPointer()))
 }
 
 console.log('── §5 access unavailable · concurrent lock · rollback refusals ──')
@@ -400,11 +402,13 @@ console.log('── §8 interruption matrix — recovery without hand-cleaning (
 }
 {
   seedInstalled(V_OLD)
+  writeFileSync(join(versionsDir, 'previous.txt'), '8.8.0-beta.1\n')
   const f = makeFixtures('interrupt-pointer', [{ version: V_OLD }, { version: V_NEW }])
   const r = runCli(['update', '--allow-unsigned'], { fixtures: f, env: { MERCURY_UPDATE_FAULT: 'pointer-write-current' } })
   const all = r.stdout + r.stderr
   check('injected pointer-write failure refuses at pointer', r.code === 1 && all.includes('refused at pointer'), all.slice(0, 300))
   check('current pointer UNCHANGED through the pointer-stage failure', currentPointer() === V_OLD)
+  check('previous pointer UNCHANGED through the pointer-stage failure', previousPointer() === '8.8.0-beta.1', String(previousPointer()))
   const r2 = runCli(['update', '--allow-unsigned'], { fixtures: f })
   check('rerun after the pointer failure completes', r2.code === 0 && currentPointer() === V_NEW)
 }
