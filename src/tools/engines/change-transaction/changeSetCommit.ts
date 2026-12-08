@@ -129,6 +129,10 @@ class ChangeSetCompensationIncomplete extends Error {
 
 const pathLocks = new Map<string, Promise<void>>()
 
+export function _heldPathLocksForProofs(): number {
+  return pathLocks.size
+}
+
 async function acquirePathLocks(paths: string[]): Promise<() => void> {
   const sorted = [...new Set(paths.map(canonicalPathKey))].sort()
   const releases: (() => void)[] = []
@@ -138,15 +142,16 @@ async function acquirePathLocks(paths: string[]): Promise<() => void> {
     const gate = new Promise<void>(r => {
       release = r
     })
-    pathLocks.set(
-      p,
-      prev.then(
-        () => gate,
-        () => gate,
-      ),
+    const held = prev.then(
+      () => gate,
+      () => gate,
     )
+    pathLocks.set(p, held)
     await prev.catch(passedOver)
-    releases.push(release)
+    releases.push(() => {
+      release()
+      if (pathLocks.get(p) === held) pathLocks.delete(p)
+    })
   }
   return () => {
     for (const r of releases) r()
