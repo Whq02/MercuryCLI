@@ -575,22 +575,28 @@ export class MercuryMcpAuthProvider implements OAuthClientProvider {
     return discoverMetadata(this.serverUrl(), this.config, this.fetchFn)
   }
 
-  async withRefreshLock<T>(work: () => Promise<T>): Promise<T> {
+  async withRefreshLock<T>(work: () => Promise<T>, whileHeld: () => T): Promise<T> {
     const home = getMercuryHome()
     if (!existsSync(home)) mkdirSync(home, { recursive: true })
     const lockPath = join(home, `mcp-refresh-${this.serverKey.replace(/[^a-zA-Z0-9]/g, '_')}.lock`)
     let release: (() => Promise<void>) | undefined
+    let held = false
     for (let attempt = 0; attempt < LOCK_ATTEMPTS && release === undefined; attempt++) {
       try {
         release = await lock(lockPath, { realpath: false })
       } catch (err) {
-        if ((err as { code?: string }).code === 'ELOCKED') {
+        held = (err as { code?: string }).code === 'ELOCKED'
+        if (held) {
           await sleep(1000 + Math.random() * 1000)
           continue
         }
         logForDebugging(`mcp auth [${this.serverName}]: refresh lock error, proceeding without lock: ${String(err)}`)
         break
       }
+    }
+    if (release === undefined && held) {
+      logForDebugging(`mcp auth [${this.serverName}]: another process held the refresh lock through ${LOCK_ATTEMPTS} attempts; the stored tokens are read, not refreshed`)
+      return whileHeld()
     }
     try {
       return await work()
@@ -686,7 +692,7 @@ async function refreshAuthorizationOf(this: MercuryMcpAuthProvider, refreshToken
     }
     emitRefreshEvent(lastRetryable ? 'transient_retries_exhausted' : 'request_failed')
     return undefined
-  })
+  }, () => this.freshStoredTokens())
 }
 
 

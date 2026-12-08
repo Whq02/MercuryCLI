@@ -1,4 +1,4 @@
-import { dirname, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
@@ -10,12 +10,15 @@ enableConfigs()
 const { MercuryMcpAuthProvider, getServerKey } = await import(`${root}/src/integrations/mcp/auth.ts`)
 const { auth } = await import(`${root}/src/integrations/mcp-shapes/sdk.ts`)
 const { getSecureStorage } = await import(`${root}/src/platform/secure-storage/index.ts`)
+const { lock } = await import(`${root}/src/platform/storage/lockfile.ts`)
+const { getMercuryHome } = await import(`${root}/src/platform/environment/envUtils.ts`)
 let checks = 0
 let failures = 0
-const check = (label: string, pass: boolean, detail = ''): void => {
+const ISSUER_FIX = 'change MercuryMcpAuthProvider (saveClientInformation, saveTokens, tokens, refreshAuthorization) in src/integrations/mcp/auth.ts so the client and token issuer stamps are stored, read back and bound as this check says'
+const check = (label: string, pass: boolean, detail = '', fix = ISSUER_FIX): void => {
   checks++
   if (!pass) failures++
-  console.log(`[${pass ? 'PASS' : 'FAIL'}] ${label}${!pass ? `: ${detail}${detail ? ' ' : ''}[change MercuryMcpAuthProvider (saveClientInformation, saveTokens, tokens, refreshAuthorization) in src/integrations/mcp/auth.ts so the client and token issuer stamps are stored, read back and bound as this check says]` : ''}`)
+  console.log(`[${pass ? 'PASS' : 'FAIL'}] ${label}${!pass ? `: ${detail}${detail ? ' ' : ''}[${fix}]` : ''}`)
 }
 let origin = ''
 let tokenRequests = 0
@@ -88,6 +91,25 @@ try {
   expiring.saveTokens({ ...tokens, expires_in: 0, issuer: origin })
   const refreshed = await expiring.tokens()
   check('the provider refresh road returns and stores the issuer', refreshed?.issuer === origin && (await provider('refresh').tokens())?.issuer === origin)
+
+  const due = (name: string) => {
+    const seeded = provider(name)
+    seeded.saveClientInformation({ ...client, issuer: origin })
+    seeded.saveDiscoveryState({ authorizationServerUrl: origin })
+    seeded.saveTokens({ ...tokens, expires_in: 0, issuer: origin })
+    return seeded
+  }
+  const holdRefreshLock = (name: string) => lock(join(getMercuryHome(), `mcp-refresh-${getServerKey(name, config).replace(/[^a-zA-Z0-9]/g, '_')}.lock`), { realpath: false })
+  const unanswered = due('held-unanswered')
+  const answered = due('held-answered')
+  provider('held-answered').saveTokens({ ...tokens, access_token: 'holder-access', refresh_token: 'holder-refresh', issuer: origin })
+  const held = await Promise.all([holdRefreshLock('held-unanswered'), holdRefreshLock('held-answered')])
+  const requestsBefore = tokenRequests
+  const [unansweredTokens, answeredTokens] = await Promise.all([unanswered.refreshAuthorization('fixture-refresh'), answered.refreshAuthorization('fixture-refresh')])
+  await Promise.all(held.map(release => release()))
+  const LOCK_FIX = 'withRefreshLock in src/integrations/mcp/auth.ts must not run the refresh once another process holds the lock through every attempt; it answers the stored tokens instead'
+  check('a refresh whose lock another process holds through every attempt sends no refresh token and answers no tokens', tokenRequests === requestsBefore && unansweredTokens === undefined, `${tokenRequests - requestsBefore} token requests, answered ${unansweredTokens?.access_token}`, LOCK_FIX)
+  check('…and answers the fresh tokens that process stored while it held the lock', answeredTokens?.access_token === 'holder-access', `answered ${answeredTokens?.access_token}`, LOCK_FIX)
 } finally {
   console.warn = warn
   server.stop(true)
