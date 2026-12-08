@@ -147,7 +147,7 @@ interface Drive {
   errors: string[]
   body: Body | undefined
 }
-async function drive(messages: Message[], opts: { model?: string; ownerKey: string; tools?: Tool[]; systemPrompt?: string[] }): Promise<Drive> {
+async function drive(messages: Message[], opts: { model?: string; ownerKey: string; agentId?: string; tools?: Tool[]; systemPrompt?: string[] }): Promise<Drive> {
   const before = captured.length
   const errors: string[] = []
   try {
@@ -167,6 +167,7 @@ async function drive(messages: Message[], opts: { model?: string; ownerKey: stri
         mcpTools: [],
         hasPendingMcpServers: false,
         ownerKey: opts.ownerKey,
+        ...(opts.agentId !== undefined ? { agentId: opts.agentId } : {}),
       } as never,
     } as never)
     for await (const item of stream) {
@@ -207,6 +208,63 @@ section('§2 A REAL COMPATIBILITY CHANGE MOVES THE KEY — another model, anothe
   clearToolRosterLatches()
   const otherPrompt = await drive([createUserMessage({ content: 'first process, first turn' }) as Message], { ownerKey: 'owner-p', systemPrompt: composed({ intro: 'You are a different fixture assistant. Reply briefly.' }) })
   check('another static section mints another key', otherPrompt.body !== undefined && keyOf(otherPrompt) !== keyOf(first), `${keyOf(otherPrompt)} — behaviorContractDigest (stableBehaviourDigest of the contract in src/models/roads/openai/call-model/prepareTurn.ts) must cover the static prompt sections`)
+}
+
+section("§3 A FORK RIDES ITS PARENT'S KEY — a real fork of the lead and of a crewmate, beside an independent crewmate")
+{
+  const { processOwnerForLane } = await import('../../src/engine/run-owner/resolveOwner.ts')
+  const { runForkedAgent } = await import('../../src/crew/agents/forkedAgent.ts')
+  const { asSystemPrompt } = await import('../../src/engine/system-prompt/systemPromptType.ts')
+  const { FileStateCache, READ_FILE_STATE_CACHE_SIZE } = await import('../../src/platform/files/fileStateCache.ts')
+  const { turnDoor } = await import('../../src/engine/turnDoor.ts')
+  const { runWithCwdOverride } = await import('../../src/platform/files/cwd.ts')
+  const rows = [createUserMessage({ content: 'a conversation its forks continue' }) as Message]
+  const contextOf = (agentId: string | undefined): unknown => {
+    const appState = { toolPermissionContext: permissionContext, sessionHooks: new Map(), tasks: {}, mcp: { clients: [], tools: [], commands: [], resources: {} }, effortValue: 'high' }
+    return {
+      abortController: new AbortController(),
+      getAppState: () => appState,
+      setAppState: () => {},
+      messages: [],
+      agentId,
+      startTurn: turnDoor,
+      readFileState: new FileStateCache(READ_FILE_STATE_CACHE_SIZE, 25 * 1024 * 1024),
+      options: { tools: POOL, mcpClients: [], engineModel: MODEL, maxThinkingTokens: 0, thinkingConfig: { type: 'disabled' }, isNonInteractiveSession: true, agentDefinitions: { activeAgents: [] } },
+    }
+  }
+  const fork = async (parentAgentId: string | undefined): Promise<Drive> => {
+    const before = captured.length
+    const errors: string[] = []
+    try {
+      await runForkedAgent({
+        promptMessages: [createUserMessage({ content: 'Suggest the next step in one line.' })],
+        cacheSafeParams: { systemPrompt: asSystemPrompt(composed()), userContext: {}, systemContext: {}, toolUseContext: contextOf(parentAgentId) as never, forkContextMessages: rows as never },
+        canUseTool: (async () => ({ behavior: 'deny', message: 'no tools in this rig' })) as never,
+        querySource: 'prompt_suggestion' as never,
+        forkLabel: 'prompt_suggestion',
+        maxTurns: 1,
+        skipCacheWrite: true,
+        skipTranscript: true,
+      })
+    } catch (error) {
+      errors.push(error instanceof Error ? error.message : String(error))
+    }
+    return { errors, body: captured.slice(before).at(-1) }
+  }
+  clearToolRosterLatches()
+  const lead = await drive(rows, { ownerKey: String(processOwnerForLane(null)) })
+  const leadFork = await fork(undefined)
+  const crewmate = await drive(rows, { ownerKey: String(processOwnerForLane('crew-a')), agentId: 'crew-a' })
+  const crewmateFork = await fork('crew-a')
+  const unrelated = await drive(rows, { ownerKey: String(processOwnerForLane('crew-b')), agentId: 'crew-b' })
+  const elsewhere = mkdtempSync(join(tmpdir(), 'openai-cache-key-project-'))
+  const otherProject = await runWithCwdOverride(elsewhere, () => drive(rows, { ownerKey: String(processOwnerForLane(null)) }))
+  const keys = { lead: keyOf(lead), leadFork: keyOf(leadFork), crewmate: keyOf(crewmate), crewmateFork: keyOf(crewmateFork), unrelated: keyOf(unrelated), otherProject: keyOf(otherProject) }
+  check('the lead, both real forks, the crewmates and the other project each rode /v1/responses with a key', [lead, leadFork, crewmate, crewmateFork, unrelated, otherProject].every(each => each.errors.length === 0 && typeof each.body?.prompt_cache_key === 'string'), JSON.stringify([lead, leadFork, crewmate, crewmateFork, unrelated, otherProject].map(each => each.errors)))
+  check("a real fork of the lead rides the lead's prompt_cache_key", keys.leadFork === keys.lead, `${JSON.stringify(keys)} — the profile in openOpenaiTurn (src/models/roads/openai/call-model/prepareTurn.ts) must follow the owner the request rides (options.ownerKey), not the fork's fresh agentId`)
+  check("a real fork of a crewmate rides that crewmate's key", keys.crewmateFork === keys.crewmate, `${JSON.stringify(keys)} — the profile in openOpenaiTurn (src/models/roads/openai/call-model/prepareTurn.ts) must follow the owner the request rides`)
+  check('an independent crewmate keeps its own key, apart from the lead', keys.crewmate !== keys.lead, JSON.stringify(keys))
+  check('an unrelated crewmate on the same rows names its own key, and another project another', keys.unrelated !== keys.crewmate && keys.unrelated !== keys.lead && keys.otherProject !== keys.lead, JSON.stringify(keys))
 }
 
 
