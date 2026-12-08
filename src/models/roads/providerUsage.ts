@@ -8,7 +8,7 @@ import {
 } from '../sign-in/credentials/auth.js'
 import { invalidateOnDiskChange } from '../sign-in/lifecycle/oauthLifecycle.js'
 import { getEngineModel } from '../catalogue/engineModel.js'
-import { buildProviderSnapshot, type ProviderSnapshot } from './modelRegistry.js'
+import type { ProviderSnapshot } from './modelRegistry.js'
 import type { ProviderFamilyId } from './providerAdapter.js'
 import { formatClock, formatCountdown, quotaWindows, type QuotaWindow } from '../../screen/cockpit-gauges/quota.js'
 import {
@@ -243,8 +243,13 @@ function readBearerTokenSource(): { source: string; hasToken: boolean } {
   }
 }
 
+function snapshotProviders(): ProviderSnapshot['providers'] {
+  const { buildProviderSnapshot } = require('./modelRegistry.js') as typeof import('./modelRegistry.js')
+  return buildProviderSnapshot().providers
+}
+
 export function providerFamilyPresences(
-  providers: ProviderSnapshot['providers'] = buildProviderSnapshot().providers,
+  providers: ProviderSnapshot['providers'] = snapshotProviders(),
   reads?: ProviderFamilyReads,
 ): ProviderFamilyPresence[] {
   return providers.map((provider): ProviderFamilyPresence => {
@@ -276,7 +281,7 @@ export function presenceSignedIn(presence: ProviderFamilyPresence, env: Record<s
   return !compatOnSharedVariable(env as NodeJS.ProcessEnv).alone || userWordStands(presence.id)
 }
 
-export function signedInPresences(providers: ProviderSnapshot['providers'] = buildProviderSnapshot().providers): ProviderFamilyPresence[] {
+export function signedInPresences(providers: ProviderSnapshot['providers'] = snapshotProviders()): ProviderFamilyPresence[] {
   const env = hostEnv()
   return providerFamilyPresences(providers).filter(presence => presenceSignedIn(presence, env))
 }
@@ -376,7 +381,7 @@ export function savedDefaultWithdrawn(setting: string): boolean {
   return counted !== undefined && signedOutSinceChoice(counted, defaultPickCount(counted.name), env)
 }
 
-export function namedOnlyFamilies(providers: ProviderSnapshot['providers'] = buildProviderSnapshot().providers): ReadonlySet<string> {
+export function namedOnlyFamilies(providers: ProviderSnapshot['providers'] = snapshotProviders()): ReadonlySet<string> {
   const env = hostEnv()
   return new Set(providerFamilyPresences(providers).filter(presence => presence.credentialed && !presenceSignedIn(presence, env)).map(presence => presence.id))
 }
