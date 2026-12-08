@@ -223,6 +223,17 @@ export class TaskRoster {
     return door === undefined || door.closed ? undefined : door
   }
 
+  release(short: string): boolean {
+    const handle = this.handles.get(short)
+    if (handle?.longLived && !handle.entry.outcome) {
+      const unsubscribe = this.onExit(short, () => {
+        unsubscribe()
+        if (this.handles.get(short) === handle && handle.entry.outcome) this.handles.delete(short)
+      })
+    }
+    return this.kill(short)
+  }
+
   kill(short: string, signal: NodeJS.Signals = 'SIGTERM'): boolean {
     const h = this.handles.get(short)
     if (!h) return false

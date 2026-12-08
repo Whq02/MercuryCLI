@@ -102,6 +102,25 @@ for (const way of ['answer', 'error', 'closed', 'deadline', 'cancel']) {
   peer.close()
 }
 
+section('a release reaps only the child that it stopped')
+{
+  const { controlServerDeps } = await import('../../src/daemon/run/control.ts')
+  const short = 'concourse-w7'
+  const rig = await openSeat(short, '00000000-0000-4000-8000-000000000007', () => ({ protocol: 1, runner: { version: '1', pid: 7000 }, session_id: null }))
+  const release = controlServerDeps({ roster: rig.roster } as never, { roster: rig.roster } as never).concourseRelease!
+  await release(short)
+  rig.child.end()
+  check('the released handle leaves on child exit', !rig.roster.has(short).present)
+  if (rig.roster.has(short).present) rig.roster.kill(short)
+  rig.roster.registerLongLived(short, { cwd: home, model: 'm', effort: 'high', role: 'MERCURY_CONCOURSE_WORKER', agentId: short } as never)
+  rig.roster.kill(short)
+  children.at(-1)!.end()
+  await tick(2100)
+  check('the old release never reaps a later settled handle with the same short', rig.roster.has(short).present)
+  rig.roster.kill(short)
+  rig.runner.close()
+}
+
 section("§1 a seat whose runner answers a schema the daemon does not read: the open turn settles, the record with it, the child is ended")
 {
   const rig = await openSeat('concourse-w7', 'session-7', () => ({ protocol: 1, runner: { version: '0', pid: 40_001 }, session_id: 'session-7' }))
