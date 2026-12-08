@@ -83,8 +83,9 @@ part did.
 
 **What the machine gets.** The committed work, so commit first: uncommitted
 and untracked files stay here. This build's JavaScript and the pinned Linux
-Node, about 90 MB on the first start and nothing after; they are kept in
-`~/.cache/mercury-runner`, or on `--cache-volume`. This is not a release
+Node, on the first start and nothing after; they are kept in
+`~/.cache/mercury-runner`, or on `--cache-volume`, and the `staged` row says
+how many bytes were sent. This is not a release
 install: the bundled search, shell, language and media packs are not sent, so
 the agent has Grep and Glob there only when the machine has `rg`.
 
@@ -95,8 +96,8 @@ makes them on your accounts and returns the reply. `--model` picks the model
 
 **Two limits, counted apart.** `--cap-usd` bounds Modal compute, as above.
 `--model-budget` is a stop, not a ceiling: once the agent's model calls have
-cost that much, this computer takes no new one, and up to four calls already
-running can pass it. A model Mercury has no price for, such as a subscription
+cost that much, this computer takes no new one, and up to 4 calls already running
+can pass it. A model Mercury has no price for, such as a subscription
 sign-in, is stopped by `--max-calls` (default 1000) instead.
 
 **Permissions.** The agent runs without permission prompts as the SSH user.
@@ -130,13 +131,14 @@ session that started it, and nothing is posted there for it.
 - `mercury cloud logs <runner> --from N` prints the saved log from event `N`.
   Its last row, `cursor`, gives the next `N`.
 - A dropped connection reconnects by itself and continues where it stopped.
-  After about ten minutes without the machine the command exits 1 and leaves
-  the runner running until its time limit.
-- After that, or if the command that started an agent died,
+  After about ten minutes without the machine the command exits 1 and tears
+  nothing down. A runner on a box goes on until its time limit. A Modal
+  sandbox nobody is connected to is stopped by Modal after `--idle-seconds`
+  (default 300), so by then it is usually gone and only the fetched commits
+  remain.
+- While the runner still runs, also after the command that started it died,
   `mercury cloud attach <runner>` follows it again, fetches its commits and
-  ends it. Ctrl-C during `attach`
-  leaves the agent running. On Modal, a runner nobody is connected to stops
-  after `--idle-seconds` (default 300).
+  ends it. Ctrl-C during `attach` leaves the agent running.
 - `mercury cloud down <runner>` stops a runner now. A state of `unconfirmed`
   means the teardown did not answer: check the provider before renting again.
 

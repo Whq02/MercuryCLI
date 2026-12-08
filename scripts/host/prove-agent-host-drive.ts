@@ -166,14 +166,15 @@ try {
     const logged = cloud(['logs', id])
     await logged.done
     check('cloud ls and cloud logs show the finished runner', listed.rows.some(row => String(row.text).startsWith(`${id} · box · released (completed)`)) && logged.rows.some(row => row.type === 'board') && logged.rows.at(-1)?.type === 'cursor', { listed: listed.rows, logged: kinds(logged) })
-    check('the first run uploaded Node and this build', JSON.stringify(first.rows.find(row => row.type === 'staged')?.uploaded) === '["node","build"]', first.rows.find(row => row.type === 'staged'))
+    const staged = first.rows.find(row => row.type === 'staged')
+    check(`the first run uploaded Node and this build (${Math.round(Number(staged?.uploadedBytes) / 1e6)} MB)`, JSON.stringify(staged?.uploaded) === '["node","build"]' && Number(staged?.uploadedBytes) > 1e7, staged)
   }
 
   inBox('rm -f /tmp/go /tmp/go2')
   const lost = cloud(agentArgs)
   if (await until('the second runner waits inside its tool', () => lost.rows.some(row => row.type === 'agent' && row.row?.type === 'tool_call') && Number(JSON.parse(readFileSync(join(config, 'host', 'runners', runnerOf(lost) + '.relay'), 'utf8')).offset) > 0 && inBox('pgrep -f "^sleep 0.2$" || true') !== '', lost)) {
     const id = runnerOf(lost)
-    check('a box that holds Node and this build is sent neither again', JSON.stringify(lost.rows.find(row => row.type === 'staged')?.uploaded) === '[]', lost.rows.find(row => row.type === 'staged'), 'stageRunnerPayload() must reuse the cache folder it filled')
+    check('a box that holds Node and this build is sent neither again', JSON.stringify(lost.rows.find(row => row.type === 'staged')?.uploaded) === '[]' && lost.rows.find(row => row.type === 'staged')?.uploadedBytes === 0, lost.rows.find(row => row.type === 'staged'), 'stageRunnerPayload() must reuse the cache folder it filled')
     for (const pid of execFileSync('pgrep', ['-f', `/tmp/mercury-${id}/relay.sock:127.0.0.1`], { encoding: 'utf8' }).trim().split('\n').filter(Boolean)) process.kill(Number(pid), 'SIGKILL')
     lost.child.kill('SIGKILL')
     await lost.done
@@ -203,7 +204,7 @@ try {
     const code = await cut.done
     const listed = cloud(['ls'])
     await listed.done
-    check('when the machine stays out of reach the door lets go and tears nothing down', code === 1 && cut.rows.at(-1)?.type === 'detached' && /mercury cloud attach/.test(String(cut.rows.at(-1)?.words)) && inBox(`test -d /tmp/mercury-${id} && pgrep -f mercury.mjs >/dev/null && echo alive`) === 'alive' && existsSync(join(config, 'host', 'runners', id + '.relay')) && listed.rows.some(row => String(row.text).startsWith(`${id} · box · running`)), { code, tail: cut.rows.slice(-3), listed: listed.rows.slice(-2), err: cut.err().slice(-300) }, 'runCloudAgent() in src/models/agent-host/local/cloudAgent.ts must detach the lease on RunnerLost and release it on every other end')
+    check('when the machine stays out of reach the door lets go and tears nothing down', code === 1 && cut.rows.at(-1)?.type === 'detached' && /goes on until its time limit; mercury cloud attach/.test(String(cut.rows.at(-1)?.words)) && String(cut.rows.at(-1)?.words).includes(`refs/mercury/cloud/${id}/head`) && inBox(`test -d /tmp/mercury-${id} && pgrep -f mercury.mjs >/dev/null && echo alive`) === 'alive' && existsSync(join(config, 'host', 'runners', id + '.relay')) && listed.rows.some(row => String(row.text).startsWith(`${id} · box · running`)), { code, tail: cut.rows.slice(-3), listed: listed.rows.slice(-2), err: cut.err().slice(-300) }, 'runCloudAgent() in src/models/agent-host/local/cloudAgent.ts must detach the lease on RunnerLost and release it on every other end')
     inBox('mv /home/ci/.ssh/away /home/ci/.ssh/authorized_keys')
     const back = cloud(['attach', id])
     await until('attach follows the detached runner', () => kinds(back).includes('attached'), back, 30_000)

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { request } from 'node:http'
 import { connect, createServer, type Server, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -330,6 +330,7 @@ try {
   check('the road a relayed call takes never reads this computer’s image store', stored !== null && ownBody.includes(png) && !runnerBody.includes(png), { stored: stored !== null, own: ownBody.includes(png), runner: runnerBody.includes(png) }, 'callModelForRunner in src/models/roads/callModelRouter.ts must dispatch without readStoredImageRefsForRequest')
 
   const { cloudCommand } = await import('../../src/commands/cloud/index.ts')
+  const { CLOUD_AGENT_CALLS_IN_FLIGHT } = await import('../../src/models/agent-host/local/cloudAgent.ts')
   const repo = join(home, 'repo')
   execFileSync('git', ['init', '-q', repo])
   execFileSync('git', ['-C', repo, '-c', 'user.name=T', '-c', 'user.email=t@localhost', 'commit', '-q', '--allow-empty', '-m', 'base'])
@@ -339,7 +340,9 @@ try {
   const unparsed = await cloudCommand(['agent', '--target', 'box:proof', '--model', model, '--', 'a task'], asking)
   check('ask mode refuses unreadable arguments before it asks anything', unparsed === 1 && questions.length === 0 && /--model-budget/.test(said.join(' ')), { unparsed, questions, said }, 'runCloudAgent() must parse before io.confirm is called (src/models/agent-host/local/cloudAgent.ts)')
   const declined = await cloudCommand(['agent', '--target', 'box:proof', '--model', model, '--model-budget', '5', '--', 'a task'], asking)
-  check('the agent question is built from the parsed plan and calls the budget a stop, not a ceiling', declined === 0 && questions.length === 1 && questions[0]!.includes('box:proof') && questions[0]!.includes(model) && /until they have cost \$5 or number 1000; up to four calls already running can pass the cost/.test(questions[0]!) && !/Modal bills|\$\?/.test(questions[0]!) && said.at(-1) === 'Nothing was started.', { declined, questions, said: said.slice(-2) }, 'agentQuestion() in src/commands/cloud/index.ts')
+  check('the agent question is built from the parsed plan and calls the budget a stop, not a ceiling', declined === 0 && questions.length === 1 && questions[0]!.includes('box:proof') && questions[0]!.includes(model) && questions[0]!.includes(`until they have cost $5 or number 1000; up to ${CLOUD_AGENT_CALLS_IN_FLIGHT} calls already running can pass the cost`) && !/Modal bills|\$\?/.test(questions[0]!) && said.at(-1) === 'Nothing was started.', { declined, questions, said: said.slice(-2) }, 'agentQuestion() in src/commands/cloud/index.ts')
+  const pages = ['docs/CLOUD-RUNNERS.md', 'mercury-skills/cloud-runners/SKILL.md'].map(page => ({ page, text: readFileSync(new URL(`../../${page}`, import.meta.url), 'utf8') }))
+  check('the guide and the skill give the same number of calls in flight as the door', pages.every(({ text }) => text.includes(`up to ${CLOUD_AGENT_CALLS_IN_FLIGHT} calls already running`)), pages.filter(({ text }) => !text.includes(`up to ${CLOUD_AGENT_CALLS_IN_FLIGHT} calls already running`)).map(({ page }) => page), 'CLOUD_AGENT_CALLS_IN_FLIGHT in src/models/agent-host/local/cloudAgent.ts is the one number; write it in both pages')
   const ciDeclined = await cloudCommand(['ci', '--target', 'box:proof', '--shards', '2', '--', 'true'], asking)
   check('the ci question names the parsed plan and bills nobody for a box', ciDeclined === 0 && questions.length === 2 && questions[1]!.includes('box:proof') && questions[1]!.includes('2 parts') && !/bill/i.test(questions[1]!), { ciDeclined, question: questions[1] }, 'ciQuestion() in src/commands/cloud/index.ts; runCloudCi() calls io.confirm after its parse')
   const offWords: string[] = []

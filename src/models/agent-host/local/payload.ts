@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
@@ -13,7 +13,7 @@ import { hostDirectory } from '../../hosting/store.js'
 
 type LinuxNode = 'linux-x64' | 'linux-arm64'
 
-export type RunnerPayload = { readonly node: string; readonly entry: string; readonly uploaded: readonly ('node' | 'build')[] }
+export type RunnerPayload = { readonly node: string; readonly entry: string; readonly uploaded: readonly ('node' | 'build')[]; readonly uploadedBytes: number }
 
 export type PayloadOptions = { readonly cacheRoot?: string; readonly fetchImpl?: typeof fetch }
 
@@ -103,6 +103,7 @@ export async function stageRunnerPayload(target: SshTarget, signal: AbortSignal,
   const node = pin.archive.replace(/\.tar\.gz$/, '')
   const stage = `set -eu; umask 077; root=${q(root)}; t=$(mktemp -d "$root/.stage.XXXXXX"); trap 'rm -rf "$t"' EXIT`
   const uploaded: ('node' | 'build')[] = []
+  let uploadedBytes = 0
   if (!held.includes(node)) {
     const archive = await runnerNodeArchive(platform, signal, options.fetchImpl)
     await remote(target, `${stage}
@@ -111,12 +112,15 @@ printf '%s  %s\\n' ${pin.sha256} "$t/node.tar.gz" | sha256sum -c - >/dev/null
 mkdir "$t/node"; tar -xzf "$t/node.tar.gz" -C "$t/node" --strip-components=1 ${q(node + '/bin/node')} ${q(node + '/LICENSE')}
 mv -T "$t/node" "$root/${node}" 2>/dev/null || test -x "$root/${node}/bin/node"`, { signal, inputFile: archive })
     uploaded.push('node')
+    uploadedBytes += statSync(archive).size
   }
   if (!held.includes(build)) {
     const scratch = mkdtempSync(join(tmpdir(), 'runner-payload-'))
     try {
       const tar = join(scratch, 'build.tar')
-      writeFileSync(tar, tarOf(files), { mode: 0o600 })
+      const bytes = tarOf(files)
+      writeFileSync(tar, bytes, { mode: 0o600 })
+      uploadedBytes += bytes.length
       await remote(target, `${stage}
 mkdir "$t/build"; tar -xf - -C "$t/build"; cd "$t/build"
 sha256sum -c - >/dev/null <<'SUMS'
@@ -129,5 +133,5 @@ mv -T "$t/build" "$root/${build}" 2>/dev/null || test -f "$root/${build}/mercury
     }
     uploaded.push('build')
   }
-  return { node: `${root}/${node}/bin/node`, entry: `${root}/${build}/mercury.mjs`, uploaded }
+  return { node: `${root}/${node}/bin/node`, entry: `${root}/${build}/mercury.mjs`, uploaded, uploadedBytes }
 }

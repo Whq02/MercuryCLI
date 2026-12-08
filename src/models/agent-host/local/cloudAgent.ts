@@ -18,7 +18,7 @@ import { pullBack, pullBackRef } from './pullBack.js'
 import { startModelRelay } from './relayServer.js'
 import { followRunner, launchRunner, RunnerLost, type RunnerPlace } from './runnerSession.js'
 
-export type AgentPlan = { target: string; vendor: 'box' | 'modal'; capUsd?: number; models: readonly string[]; modelBudgetUsd: number; maxCalls: number }
+export type AgentPlan = { target: string; vendor: 'box' | 'modal'; capUsd?: number; models: readonly string[]; modelBudgetUsd: number; maxCalls: number; callsInFlight: number }
 
 export interface AgentIo { cwd: string; signal: AbortSignal; write(line: string): void; fetchImpl?: typeof fetch; confirm?: (plan: AgentPlan) => Promise<boolean> }
 
@@ -36,7 +36,7 @@ type AgentRecord = {
   pulled: string
 }
 
-const CALLS_IN_FLIGHT = 4
+export const CLOUD_AGENT_CALLS_IN_FLIGHT = 4
 const DEFAULT_MAX_CALLS = 1000
 const USAGE = 'Use cloud agent --target TARGET --model-budget USD [--model MODEL] [--also-model MODEL,…] [--max-calls N] [--cap-usd USD] [--max-seconds N] [--idle-seconds N] [--cache-volume NAME] -- TASK.'
 
@@ -75,9 +75,16 @@ function parse(args: string[]) {
 
 type Followed = { code: number; ref?: string; head?: string; commits: number }
 
+function lostWords(vendor: 'box' | 'modal', id: string, lost: RunnerLost): string {
+  const kept = `Commits fetched so far are at ${pullBackRef(id)}.`
+  return vendor === 'modal'
+    ? `${lost.message}. If the sandbox still runs, mercury cloud attach ${id} follows it again; Modal stops a sandbox nobody is connected to after --idle-seconds, so it may already be gone. ${kept}`
+    : `${lost.message}. The runner goes on until its time limit; mercury cloud attach ${id} follows it again. ${kept}`
+}
+
 async function follow(place: RunnerPlace, record: AgentRecord, event: (row: object) => void, signal: AbortSignal): Promise<Followed> {
   const relay = await startModelRelay(
-    { lease: place.id, capability: record.capability, models: record.models, maxUsd: record.maxUsd, maxCalls: record.maxCalls, maxInFlight: CALLS_IN_FLIGHT },
+    { lease: place.id, capability: record.capability, models: record.models, maxUsd: record.maxUsd, maxCalls: record.maxCalls, maxInFlight: CLOUD_AGENT_CALLS_IN_FLIGHT },
     callModelForRunner,
     { calls: record.calls, spentUsd: record.spentUsd },
     ledger => {
@@ -160,7 +167,7 @@ export async function runCloudAgent(args: string[], io: AgentIo): Promise<number
     if (refusal) throw new Error(refusal)
   }
   const repo = await checked('git', ['rev-parse', '--show-toplevel'], { cwd: io.cwd, signal: io.signal })
-  if (io.confirm !== undefined && !await io.confirm({ target: plan.target, vendor: plan.spec.vendor, capUsd: plan.spec.vendor === 'modal' ? plan.spec.capUsd : undefined, models: plan.models, modelBudgetUsd: plan.maxUsd, maxCalls: plan.maxCalls })) return 0
+  if (io.confirm !== undefined && !await io.confirm({ target: plan.target, vendor: plan.spec.vendor, capUsd: plan.spec.vendor === 'modal' ? plan.spec.capUsd : undefined, models: plan.models, modelBudgetUsd: plan.maxUsd, maxCalls: plan.maxCalls, callsInFlight: CLOUD_AGENT_CALLS_IN_FLIGHT })) return 0
   const lease = await openRunnerLease(plan.spec, hostRunner, io.signal)
   const writer = runnerEventWriter(lease.id)
   const event = (row: object): void => {
@@ -176,7 +183,7 @@ export async function runCloudAgent(args: string[], io: AgentIo): Promise<number
       event({ type: 'lease', vendor: lease.vendor, pricePerHour: lease.vendor === 'modal' ? lease.pricePerHour : undefined, expiresAt: lease.expiresAt })
       const { worktree, commit } = await syncCommit(lease, { repo, commit: 'HEAD' }, lease.signal)
       const payload = await stageRunnerPayload(lease.target, lease.signal, { cacheRoot: plan.spec.vendor === 'modal' && plan.spec.cacheVolume ? '/mercury-cache/mercury-runner' : undefined, fetchImpl: io.fetchImpl })
-      event({ type: 'staged', commit, uploaded: payload.uploaded })
+      event({ type: 'staged', commit, uploaded: payload.uploaded, uploadedBytes: payload.uploadedBytes })
       const record: AgentRecord = { capability: randomBytes(32).toString('hex'), models: plan.models, maxUsd: plan.maxUsd, maxCalls: plan.maxCalls, calls: 0, spentUsd: 0, repo, base: commit, worktree, offset: 0, pulled: commit }
       save(lease.id, record)
       const place: RunnerPlace = { id: lease.id, target: lease.target, workdir: lease.workdir, worktree }
@@ -205,7 +212,7 @@ export async function runCloudAgent(args: string[], io: AgentIo): Promise<number
         event({ type: 'finished', reason: lease.signal.reason instanceof Error ? lease.signal.reason.message : reason, elapsedMs, estimatedComputeUsd: lease.vendor === 'box' ? 0 : lease.pricePerHour * Math.min(lease.providerSeconds, elapsedMs / 1000) / 3600 })
       } else {
         lease.detach()
-        event({ type: 'detached', words: lost.message, expiresAt: lease.expiresAt })
+        event({ type: 'detached', words: lostWords(lease.vendor, lease.id, lost), expiresAt: lease.expiresAt })
       }
     } finally {
       writer.close()
@@ -226,7 +233,9 @@ export async function attachCloudAgent(id: string, io: AgentIo): Promise<number>
   }
   try {
     event({ type: 'attached', offset: record.offset, calls: record.calls, spentUsd: record.spentUsd })
-    const followed = await follow({ id, target: lease.target, workdir: lease.workdir, worktree: record.worktree }, record, event, io.signal)
+    const followed = await follow({ id, target: lease.target, workdir: lease.workdir, worktree: record.worktree }, record, event, io.signal).catch((error: unknown) => {
+      throw error instanceof RunnerLost ? new Error(lostWords(lease.vendor, id, error)) : error
+    })
     event({ type: 'returned', code: followed.code, ref: followed.ref, head: followed.head, commits: followed.commits })
     await releaseRunnerRecord(id, followed.code === 0 ? 'completed' : 'failed')
     forgetCloudAgent(id)

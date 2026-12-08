@@ -34,7 +34,7 @@ const rented = (plan: { vendor: 'box' | 'modal'; capUsd?: number }): string => p
 
 const ciQuestion = (plan: CiPlan): string => `Run ${plan.command[0]} on ${plan.target} now, in ${plan.shards} part${plan.shards === 1 ? '' : 's'}? It gets your commit and your tracked changes.${rented(plan)}`
 
-const agentQuestion = (plan: AgentPlan): string => `Start an agent on ${plan.target} now? It gets your committed work and runs without permission prompts on that machine. This computer makes its model calls (${plan.models.join(', ')}) on your accounts until they have cost $${plan.modelBudgetUsd} or number ${plan.maxCalls}; up to four calls already running can pass the cost.${rented(plan)}`
+const agentQuestion = (plan: AgentPlan): string => `Start an agent on ${plan.target} now? It gets your committed work and runs without permission prompts on that machine. This computer makes its model calls (${plan.models.join(', ')}) on your accounts until they have cost $${plan.modelBudgetUsd} or number ${plan.maxCalls}; up to ${plan.callsInFlight} calls already running can pass the cost.${rented(plan)}`
 
 function mayStart(action: 'ci' | 'agent', options: CloudOptions): { refused: string } | { ask?: (question: string) => Promise<boolean> } {
   const mode = options.mode ?? getSettingsForSource('userSettings')?.cloudRunners?.mode ?? CLOUD_RUNNER_MODE_DEFAULT

@@ -24,7 +24,7 @@ Hugging Face is not a target: it offers model endpoints, no shell. Mercury rents
 ## Two money limits, never one
 
 - `--cap-usd` bounds compute on a new Modal sandbox. It does not cover volumes, network or the account balance.
-- `--model-budget` (agent only) is a stop, not a ceiling: once the runner's model calls have cost that much on the operator's accounts, this computer takes no new one, and up to four calls already running can pass it. A model with no price on file, such as a subscription sign-in, is stopped by `--max-calls` (default 1000) instead.
+- `--model-budget` (agent only) is a stop, not a ceiling: once the runner's model calls have cost that much on the operator's accounts, this computer takes no new one, and up to 4 calls already running can pass it. A model with no price on file, such as a subscription sign-in, is stopped by `--max-calls` (default 1000) instead.
 
 ## `mercury cloud ci`
 
@@ -35,7 +35,7 @@ Hugging Face is not a target: it offers model endpoints, no shell. Mercury rents
 `mercury cloud agent --target box:NAME --model-budget 5 -- TASK` starts a Mercury agent on the machine.
 
 - It gets the committed work only. Commit first; uncommitted and untracked files stay here.
-- It gets this build's JavaScript and the pinned Linux Node, about 90 MB on the first start and nothing after (kept in `~/.cache/mercury-runner`, or on `--cache-volume`). This is not a release install: the bundled search, shell, language and media packs are not sent, so Grep and Glob exist there only when the machine has `rg`.
+- It gets this build's JavaScript and the pinned Linux Node on the first start and nothing after (kept in `~/.cache/mercury-runner`, or on `--cache-volume`); the `staged` row says how many bytes went. This is not a release install: the bundled search, shell, language and media packs are not sent, so Grep and Glob exist there only when the machine has `rg`.
 - It gets no key and no sign-in. Its model calls travel through an SSH socket back to this computer, which makes them. `--model` picks the model; `--also-model A,B` allows more.
 - It runs without permission prompts as the SSH user. Use a machine where that is acceptable.
 - Its commits come back as `refs/mercury/cloud/<runner>/head`, fetched after each Bash or Git call and at the end. Nothing is merged or checked out: read `git log HEAD..refs/mercury/cloud/<runner>/head`, then merge or cherry-pick. If the machine is lost, the ref holds what was fetched before the loss and later work is gone with it.
@@ -44,7 +44,7 @@ Hugging Face is not a target: it offers model endpoints, no shell. Mercury rents
 ## Inspect, reattach, stop
 
 - `mercury cloud ls` lists runners and their state. `mercury cloud logs <runner> --from N` prints the saved log; its last row, `cursor`, gives the next `N`.
-- A dropped connection reconnects by itself (`reconnecting` rows). After about ten minutes without the machine the command exits 1 with a `detached` row and leaves the runner running. Then, or if the starting process died, `mercury cloud attach <runner>` follows the agent again from where the log stopped, fetches its commits and ends it; Ctrl-C there leaves it running. On Modal a runner nobody is connected to stops after `--idle-seconds` (default 300). Every runner stops at `--max-seconds` (default 3600).
+- A dropped connection reconnects by itself (`reconnecting` rows). After about ten minutes without the machine the command exits 1 with a `detached` row and tears nothing down. A box runner goes on until `--max-seconds` (default 3600). A Modal sandbox nobody is connected to is stopped by Modal after `--idle-seconds` (default 300), so by then it is usually gone and only the fetched commits remain. While the runner still runs, also after the starting process died, `mercury cloud attach <runner>` follows the agent again from where the log stopped, fetches its commits and ends it; Ctrl-C there leaves it running.
 - `mercury cloud down <runner>` stops it now. A state of `unconfirmed` means the teardown did not answer: check the provider before renting again.
 
 ## When it fails
