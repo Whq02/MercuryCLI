@@ -1,6 +1,6 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, posix } from 'node:path'
 import { runGit, type GitResult } from './git.ts'
 
 type DistProvenance =
@@ -73,7 +73,25 @@ export function distProvenanceLine(p: DistProvenance): string {
   }
 }
 
-const NOT_A_BUILD_INPUT = /^(docs\/|design-system\/|scripts\/(?!vendor\/|build\/bundleEntries\.ts$)|field\/|\.claude\/|\.mercury\/|\.github\/|[^/]+\.md$|(?:.+\/)?\.gitignore$)/
+const NOT_A_BUILD_INPUT = /^(docs\/|design-system\/|scripts\/(?!vendor\/)|field\/|\.claude\/|\.mercury\/|\.github\/|[^/]+\.md$|(?:.+\/)?\.gitignore$)/
+const RELATIVE_IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*)['"](\.\.?\/[^'"]+)['"]/g
+
+function scriptsTheBuildImports(root: string): Set<string> {
+  const found = new Set<string>()
+  const queue = ['build.ts']
+  while (queue.length > 0) {
+    const file = queue.pop()!
+    const path = join(root, file)
+    if (!existsSync(path)) continue
+    for (const [, specifier] of readFileSync(path, 'utf8').matchAll(RELATIVE_IMPORT)) {
+      const target = posix.normalize(posix.join(posix.dirname(file), specifier!))
+      if (!target.startsWith('scripts/') || found.has(target)) continue
+      found.add(target)
+      queue.push(target)
+    }
+  }
+  return found
+}
 
 export function distBuildInputs(root: string): { stale: boolean; line: string } {
   const p = distProvenance(root)
@@ -93,7 +111,8 @@ export function distBuildInputs(root: string): { stale: boolean; line: string } 
       const diff = runGit(['diff-tree', '-r', '--name-only', p.buildTree, p.contentTree], { cwd: root, timeoutMs: GIT_TIMEOUT_MS })
       if (diff.state !== 'ok') return { stale: true, line: `dist/mercury.mjs was built from a tree this repository cannot compare with the checkout (${trees}; ${gitMiss(diff)})` }
       const changed = diff.stdout.split('\n').filter(Boolean)
-      const inputs = changed.filter(path => !NOT_A_BUILD_INPUT.test(path))
+      const imported = scriptsTheBuildImports(root)
+      const inputs = changed.filter(path => !NOT_A_BUILD_INPUT.test(path) || imported.has(path))
       if (inputs.length === 0) return { stale: false, line: `dist/mercury.mjs was built from another tree (${trees}); the ${changed.length} changed path${changed.length === 1 ? ' is' : 's are'} none of the build's inputs (docs, proofs, stored frames, root notes, ignore rules)` }
       return { stale: true, line: `dist/mercury.mjs was built from another tree (${trees}); ${inputs.length} build input${inputs.length === 1 ? '' : 's'} changed since: ${inputs.slice(0, 5).join(', ')}${inputs.length > 5 ? ', …' : ''}` }
     }
