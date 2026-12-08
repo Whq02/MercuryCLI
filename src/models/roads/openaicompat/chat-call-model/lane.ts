@@ -16,6 +16,7 @@ import { effortVocabularyFor, modelReceivesImageBlocks } from '../../../facts/ca
 import { imageRefusalOf } from '../../../../integrations/desktop/desktopSession.js'
 import { compatModelImageReading } from '../compatProbe.js'
 import {
+  type CompatChatRequest,
   type CompatFault,
   type CompatLivenessReading,
   type CompatStreamEvent,
@@ -71,9 +72,16 @@ export function credentialNotes(credential: CompatCredential, messages: readonly
   return said ? [] : [note]
 }
 
+export type CompatWirePrompt = {
+  system: Array<{ text: string }>
+  toolSchemas: Array<{ name: string; description?: string; input_schema?: unknown }>
+  effortValue: string | null
+}
+
 export interface CompatPrefixDiscipline {
   volatileSystem: 'latest-turn'
   toolSchemaKeys: 'sorted'
+  wirePrompt(request: CompatChatRequest): CompatWirePrompt
 }
 
 export interface CompatLaneProfile {

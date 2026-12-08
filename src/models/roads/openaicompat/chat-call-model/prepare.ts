@@ -152,6 +152,7 @@ type FittedCompatTurn = {
   toolDeclarations: ReadonlyMap<string, ZaiWireMessage>
   systemText: string
   volatileSystemText: string
+  discipline: CompatPrefixDiscipline | undefined
   wireModel: string
   cacheDomainKey: string
   imagesSupported: boolean
@@ -251,7 +252,7 @@ export async function prepareCompatTurn(
       ? retiredScreenshots.messages
       : stripThinkingFromIndex(retiredScreenshots.messages, retiredScreenshots.firstEdited)
   const fittedImages = await fitImagesToRequestCap(retiredMessages, { model: modelId, owner: options.ownerKey ?? String(processOwnerForLane(options.agentId ?? null)) })
-  return { credential, plan, apiTools, callableTools, toolDeclarations, systemText, volatileSystemText, wireModel, cacheDomainKey, imagesSupported, leadingNotes, deferral, effortView, effortValue, effortTruth, thinkingEnabled, toolsInPrompt, fittedImages }
+  return { credential, plan, apiTools, callableTools, toolDeclarations, systemText, volatileSystemText, discipline, wireModel, cacheDomainKey, imagesSupported, leadingNotes, deferral, effortView, effortValue, effortTruth, thinkingEnabled, toolsInPrompt, fittedImages }
 }
 
 export function openCompatTurn(
@@ -261,7 +262,7 @@ export function openCompatTurn(
   fitted: FittedCompatTurn,
 ): PreparedCompatTurn | { refusal: AssistantMessage } {
   const { messages, options } = turnParams
-  const { credential, plan, apiTools, callableTools, toolDeclarations, systemText, volatileSystemText, wireModel, cacheDomainKey, imagesSupported, leadingNotes, deferral, effortView, effortValue, effortTruth, thinkingEnabled, toolsInPrompt, fittedImages } = fitted
+  const { credential, plan, apiTools, callableTools, toolDeclarations, systemText, volatileSystemText, discipline, wireModel, cacheDomainKey, imagesSupported, leadingNotes, deferral, effortView, effortValue, effortTruth, thinkingEnabled, toolsInPrompt, fittedImages } = fitted
   const latestTurnSystem: ZaiWireMessage[] = volatileSystemText === '' ? [] : [{ role: 'user', content: wrapInSystemReminder(volatileSystemText) }]
   const wireMessagesForBridge =
     fittedImages.firstEdited === -1 || profile.keepsReasoningThroughEdits?.(wireModel) === true
@@ -362,6 +363,7 @@ export function openCompatTurn(
     ...(effortValue ? { effortValue } : {}),
     lane: profile.lane satisfies CacheLane,
     callReference: options.callReference,
+    ...discipline?.wirePrompt(request),
   })
   return { credential, plan, callableTools, wireModel, imagesSupported, deferral, leadingNotes, toolsInPrompt, mappedMessages, preparedMessages, makeRequestExtra, request, effortOnWire, withEffort }
 }

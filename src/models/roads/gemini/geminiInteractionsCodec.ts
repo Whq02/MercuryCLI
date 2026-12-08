@@ -1,5 +1,5 @@
+import { geminiInteractionsReplayArguments } from './geminiImplicitCache.js'
 import type { Message } from '../../../engine/message-shapes/message.js'
-import { geminiInteractionsReplayArguments } from './geminiPrefix.js'
 import type { CompatChatRequest, CompatMessage } from '../openaicompat/compatChatClient.js'
 import { codeAssistSchema, GEMINI_SCHEMA_GRAMMAR, GEMINI_SKIP_SIGNATURE_VALIDATION, geminiContentParts } from './geminiCodec.js'
 import { geminiAiPlanModel, GEMINI_AI_PLAN_OUTPUT_TOKENS } from './geminiAiPlanModels.js'

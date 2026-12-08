@@ -30,7 +30,7 @@ import { openCompatTurn, prepareCompatTurn } from './chat-call-model/prepare.js'
 import { streamOneCompatAttempt } from './chat-call-model/attempt.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
 
-export { compatDispatchModelId, imagesSupportedForCompatModel, laneExtrasWithOperatorEffort, type CompatCallModelParams, type CompatLaneProfile, type CompatPrefixDiscipline } from './chat-call-model/lane.js'
+export { compatDispatchModelId, imagesSupportedForCompatModel, laneExtrasWithOperatorEffort, type CompatCallModelParams, type CompatLaneProfile, type CompatPrefixDiscipline, type CompatWirePrompt } from './chat-call-model/lane.js'
 export { compatFaultToTypedError, compatTerminalFaultText } from './chat-call-model/faults.js'
 export { mapCompatUsageToAnthropic } from './chat-call-model/attemptSettle.js'
 

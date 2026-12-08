@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
@@ -18,6 +18,15 @@ import type { CompatStreamEvent } from '../../../src/models/roads/openaicompat/c
 import { crewmateTranscriptFileIn, readCrewmateTranscript } from '../../../src/crew/crewmates/crewmateTranscriptReader.ts'
 import { entryToRecord } from '../../../src/sessions/fabric/entryCodec.ts'
 import { ordinalOf } from '../../../src/sessions/fabric/ordinal.ts'
+import { recentCacheBreakReceipts, resetPromptCacheBreakDetection } from '../../../src/engine/requests/promptCacheBreakDetection.ts'
+import { routedCallModel } from '../../../src/models/roads/callModelRouter.ts'
+import { foldConversation } from '../../../src/engine/compaction/foldConversation.ts'
+import { FileStateCache, READ_FILE_STATE_CACHE_SIZE } from '../../../src/platform/files/fileStateCache.ts'
+import { turnDoor } from '../../../src/engine/turnDoor.ts'
+import { recordSentRequest } from '../../../src/crew/agents/forkedAgent.ts'
+import { rosterOwnerFromToolUseContext } from '../../../src/engine/run-owner/resolveOwner.ts'
+import { getAuthConfigHomeDir } from '../../../src/platform/environment/envUtils.ts'
+import { GEMINI_AI_PLAN_SEED_ENV, seedGeminiAiPlanSignIn } from './seed.ts'
 import type { AiPlanProof } from './proof.ts'
 
 type Sent = { path: string; body: any }
@@ -43,27 +52,29 @@ const user = (content: unknown): Message => ({ type: 'user', uuid: randomUUID(),
 const tool = { name: 'FixtureEcho', prompt: async () => 'Echo the supplied text.', inputSchema: z.object({ text: z.string() }), inputJSONSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] } }
 const HEAD = 'Working directory: /work/prefix'
 const LAW = 'You are Mercury. Answer the operator plainly.'
-const systemOf = (memory: string): string[] => appendSystemContext(composeSystemPrompt({
-  staticSections: [HEAD, LAW],
+const SYSTEM_CONTEXT = { gitStatus: 'clean' }
+const composedOf = (memory: string, law = LAW): string[] => composeSystemPrompt({
+  staticSections: [HEAD, law],
   dynamicBoundary: [],
   dynamicSpecs: [{ name: 'memory', cacheBreak: false }],
   dynamicResolved: [memory],
   wrapperSections: [],
   modeSections: [],
   antiSycSections: [],
-}), { gitStatus: 'clean' })
+})
+const systemOf = (memory: string, law = LAW): string[] => appendSystemContext(composedOf(memory, law), SYSTEM_CONTEXT)
 const MEMORY_BEFORE = '# Memory\nThe library holds 3 records.'
 const MEMORY_AFTER = '# Memory\nThe library holds 4 records.'
 
 let base = ''
 const io: GeminiAiPlanIo = { resolveAuth: async () => ({ bearer: 'ya29.prefix-fixture', baseUrl: base }) }
-type Ask = { model?: string; tools?: boolean; toolList?: unknown[]; system?: string[] }
+type Ask = { model?: string; tools?: boolean; toolList?: unknown[]; system?: string[]; effort?: string }
 async function drive(messages: Message[], ask: Ask = {}): Promise<{ minted: AssistantMessage[]; body: any }> {
   const before = sent.length
   const minted: AssistantMessage[] = []
   const params = {
     messages, systemPrompt: asSystemPrompt(ask.system ?? systemOf(MEMORY_BEFORE)), thinkingConfig: { type: 'adaptive' }, tools: ask.toolList ?? (ask.tools ? [tool] : []), signal: new AbortController().signal,
-    options: { model: ask.model ?? 'gemini-4-neon', effortValue: 'high', querySource: 'main_thread', isNonInteractiveSession: true, getToolPermissionContext: async () => getEmptyToolPermissionContext(), agents: [], hasAppendSystemPrompt: false, mcpTools: [] },
+    options: { model: ask.model ?? 'gemini-4-neon', effortValue: ask.effort ?? 'high', querySource: 'main_thread', isNonInteractiveSession: true, getToolPermissionContext: async () => getEmptyToolPermissionContext(), agents: [], hasAppendSystemPrompt: false, mcpTools: [] },
   }
   for await (const item of geminiAiPlanCallModel(params as never, io)) if (item.type === 'assistant') minted.push(item)
   return { minted, body: sent.slice(before).at(-1)?.body }
@@ -148,7 +159,7 @@ export async function rows(proof: AiPlanProof): Promise<void> {
     check('the gate opens only for an exact Gemini 4 id on Google\'s own interactions address', j(verdicts) === j({ 'public interactions': true, 'plan quota interactions': true, generateContent: false, 'openai compat': false, 'code assist plan': false, 'custom base': false, 'tiered id': false, 'sonar id': false, 'flash-lite': false }), j(verdicts))
 
     console.log('── (p4) one schema or one argument object in any key order goes out as the same bytes ──')
-    proof.hint('to fix, sort the keys of the tool schemas a disciplined road builds (buildApiShapedTools in src/models/roads/openaicompat/chat-call-model/prepare.ts) and of unsigned replayed arguments (geminiInteractionsReplayArguments in src/models/roads/gemini/geminiPrefix.ts), never an array and never a signed step')
+    proof.hint('to fix, sort the keys of the tool schemas a disciplined road builds (buildApiShapedTools in src/models/roads/openaicompat/chat-call-model/prepare.ts) and of unsigned replayed arguments (geminiInteractionsReplayArguments in src/models/roads/gemini/geminiImplicitCache.ts), never an array and never a signed step')
     const schemaTool = (name: string, schema: Record<string, unknown>) => ({ name, prompt: async () => 'Look a record up.', inputSchema: z.object({ key: z.string() }), inputJSONSchema: schema })
     const authorOrder = { type: 'object', properties: { key: { type: 'string', description: 'Record key.' }, depth: { type: 'integer', enum: [3, 1, 2] } }, required: ['key', 'depth'] }
     const otherOrder = { required: ['key', 'depth'], properties: { depth: { enum: [3, 1, 2], type: 'integer' }, key: { description: 'Record key.', type: 'string' } }, type: 'object' }
@@ -232,8 +243,97 @@ export async function rows(proof: AiPlanProof): Promise<void> {
     }
     const retrieved = read?.({ total_input_tokens: 30_000, total_cached_tokens: 0, total_output_tokens: 10, total_thought_tokens: 0 }, { steps: [{ type: 'tool_search_call' }, { type: 'tool_search_result' }, { type: 'function_call' }], request: { model: 'gemini-4-neon', messages: [] }, promptTokens: 6_000 })
     check('a stream that went through server retrieval is not one hop: its context is the request\'s estimate', retrieved?.contextInputTokens === 6_000, j(retrieved))
+
+    console.log('── (p6) the cache-break detector holds what Gemini 4 was sent: thinking_level, tools, system_instruction ──')
+    proof.hint('to fix, record the prompt state from the request the wire carries (interactionsWirePrompt in src/models/roads/gemini/geminiPrefix.ts, spread into recordPromptState by openCompatTurn in src/models/roads/openaicompat/chat-call-model/prepare.ts)')
+    resetPromptCacheBreakDetection()
+    const warm = { total_input_tokens: 9_000, total_cached_tokens: 8_000, total_output_tokens: 2, total_thought_tokens: 0 }
+    const cold = { ...warm, total_cached_tokens: 0 }
+    const lookupTool = { name: 'FixtureLookup', prompt: async () => 'Look a record up.', inputSchema: z.object({ key: z.string() }), inputJSONSchema: { type: 'object', properties: { key: { type: 'string' } }, required: ['key'] } }
+    const noteTool = { name: 'FixtureNote', prompt: async () => 'Note the supplied text.', inputSchema: z.object({ text: z.string() }), inputJSONSchema: { type: 'object', properties: { text: { type: 'string' }, depth: { type: 'integer', enum: [1, 2] } }, required: ['text'] } }
+    const conversation = (opening: string): Message[] => [user(opening), createAssistantMessage({ content: [{ type: 'text', text: 'Kept.' }] as never }), user('Keep going.')]
+    const firstConversation = conversation('Start the work.')
+    const turnOf = async (ask: Ask, usage: Record<string, number>, messages = firstConversation): Promise<{ body: any; receipt: ReturnType<typeof recentCacheBreakReceipts>[number] | undefined; patch: string }> => {
+      const before = recentCacheBreakReceipts().length
+      script.push(() => answer('kept', usage))
+      const { body } = await drive(messages, ask)
+      for (let waited = 0; waited < 200 && usage.total_cached_tokens === 0 && recentCacheBreakReceipts().length === before; waited++) await Bun.sleep(5)
+      const receipt = recentCacheBreakReceipts()[before]
+      const patch = receipt?.diffPath !== undefined ? readFileSync(receipt.diffPath, 'utf8') : ''
+      if (receipt?.diffPath !== undefined) rmSync(receipt.diffPath, { force: true })
+      return { body, receipt, patch }
+    }
+    const levelOf = (body: any): unknown => body?.generation_config?.thinking_level
+    const blamed = (receipt: { classes?: Record<string, unknown> } | undefined): string[] => Object.entries(receipt?.classes ?? {}).flatMap(([name, value]) => (value === true ? [name] : []))
+    const UNCHANGED = 'likely server-side (prompt unchanged, <5min gap)'
+    const firstTools = [tool, lookupTool]
+    const opened = await turnOf({ toolList: firstTools, effort: 'high' }, warm)
+    const raised = await turnOf({ toolList: firstTools, effort: 'max' }, cold)
+    check('a thinking_level change is named by the levels the wire carried, and by nothing else', levelOf(opened.body) === 'high' && levelOf(raised.body) === 'xhigh' && raised.receipt?.reason === 'effort changed (high → xhigh)' && j(blamed(raised.receipt)) === j(['effortChanged']), j({ sent: [levelOf(opened.body), levelOf(raised.body)], receipt: raised.receipt }))
+    check('the receipt reads the cached count Gemini reported, on the gemini lane', raised.receipt?.lane === 'gemini' && raised.receipt.model === 'gemini-4-neon' && raised.receipt.cacheReadPrev === 8_000 && raised.receipt.cacheReadNow === 0, j(raised.receipt))
+    await turnOf({ toolList: firstTools, effort: 'max' }, warm)
+    const relabelled = await turnOf({ toolList: firstTools, effort: 'xhigh', system: systemOf(MEMORY_AFTER) }, cold)
+    check('an effort the wire carries as the same thinking_level, with a new memory in the latest turn, is not blamed', levelOf(relabelled.body) === 'xhigh' && relabelled.receipt?.reason === UNCHANGED && relabelled.receipt.classes === undefined, j(relabelled.receipt))
+    await turnOf({ toolList: firstTools, effort: 'xhigh', system: systemOf(MEMORY_AFTER) }, warm)
+    const nextConversation = conversation('Start the next piece of work.')
+    const widened = await turnOf({ toolList: [...firstTools, noteTool], effort: 'xhigh', system: systemOf(MEMORY_AFTER) }, cold, nextConversation)
+    check('a conversation that declares one more tool is named for that tool, and nothing else', j(widened.body?.tools?.map((declared: { name: string }) => declared.name)) === j(['FixtureEcho', 'FixtureLookup', 'FixtureNote']) && widened.receipt?.reason === 'tools changed (+1/-0 tools)' && j(blamed(widened.receipt)) === j(['toolSchemasChanged']) && j(widened.receipt?.classes?.addedTools) === j(['FixtureNote']), j({ tools: widened.body?.tools?.map((declared: { name: string }) => declared.name), receipt: widened.receipt }))
+    const added = widened.body?.tools?.find((declared: { name: string }) => declared.name === 'FixtureNote')
+    check('the receipt\'s diff shows the added tool as Gemini was sent it', added !== undefined && widened.patch.split('\n').includes(`+${j(added.parameters)}`) && widened.patch.split('\n').includes(`+${added.description}`), `${j(added)} · ${widened.patch}`)
+    await turnOf({ toolList: [...firstTools, noteTool], effort: 'xhigh', system: systemOf(MEMORY_AFTER) }, warm, nextConversation)
+    const drifted = await turnOf({ toolList: [...firstTools, noteTool], effort: 'xhigh', system: systemOf(MEMORY_AFTER, `${LAW} Cite the file you read.`) }, cold, nextConversation)
+    const grown = String(drifted.body?.system_instruction ?? '').length - String(widened.body?.system_instruction ?? '').length
+    check('a static system_instruction drift is named with the change in the instruction Gemini was sent, and nothing else', grown > 0 && drifted.receipt?.reason === `system prompt changed (+${grown} chars)` && j(blamed(drifted.receipt)) === j(['systemPromptChanged']), j({ grown, receipt: drifted.receipt }))
+
+    console.log('── (p7) a fold on Gemini 4 sends the session\'s thinking_level, tools and system_instruction byte for byte ──')
+    proof.hint('to fix, the fold\'s summary request is summarizeDirect in src/engine/compaction/fold/summarise.ts: it must carry the session\'s effort, tools and system prompt onto the same road and request')
+    Object.assign(process.env, GEMINI_AI_PLAN_SEED_ENV)
+    seedGeminiAiPlanSignIn(getAuthConfigHomeDir(), { accessToken: 'ya29.prefix-fold-access', expiresAtMs: Date.now() + 3_600_000, preferred: true })
+    resetPromptCacheBreakDetection()
+    const composed = composedOf(MEMORY_BEFORE)
+    const appState = { toolPermissionContext: getEmptyToolPermissionContext(), sessionHooks: new Map(), tasks: {}, crewmateNameRegistry: new Map(), mcp: { clients: [], tools: [], commands: [], resources: {} }, effortValue: 'high' }
+    const context: any = { abortController: new AbortController(), getAppState: () => appState, setAppState: () => {}, messages: [], startTurn: turnDoor, readFileState: new FileStateCache(READ_FILE_STATE_CACHE_SIZE, 25 * 1024 * 1024), options: { tools: [tool], commands: [], mcpClients: [], engineModel: 'gemini-4-neon', maxThinkingTokens: 0, thinkingConfig: { type: 'adaptive' }, isNonInteractiveSession: true, agentDefinitions: { activeAgents: [] } } }
+    const ownerKey = String(rosterOwnerFromToolUseContext(context))
+    const sessionTurn = async (messages: Message[]): Promise<{ minted: AssistantMessage[]; sent: Sent | undefined }> => {
+      const before = sent.length
+      const minted: AssistantMessage[] = []
+      for await (const item of routedCallModel({ messages, systemPrompt: asSystemPrompt(appendSystemContext(composed, SYSTEM_CONTEXT, 'gemini-4-neon')), thinkingConfig: { type: 'adaptive' }, tools: [tool] as never, signal: context.abortController.signal, options: { model: 'gemini-4-neon', querySource: 'main_thread', effortValue: 'high', ownerKey, isNonInteractiveSession: true, hasAppendSystemPrompt: false, agents: [], mcpTools: [], getToolPermissionContext: async () => appState.toolPermissionContext } as never })) if (item.type === 'assistant') minted.push(item as AssistantMessage)
+      return { minted, sent: sent.slice(before).at(-1) }
+    }
+    const foldAskOne = user('Check the parser.')
+    script.push(() => answer('The parser checks passed.', warm))
+    const sessionOne = await sessionTurn([foldAskOne])
+    const foldAskTwo = user('Run the CLI next.')
+    const sessionHistory = [foldAskOne, ...sessionOne.minted, foldAskTwo]
+    script.push(() => answer('The CLI run is next.', warm))
+    const sessionTwo = await sessionTurn(sessionHistory)
+    recordSentRequest(ownerKey, sessionHistory)
+    const foldSummary = 'Where Work Stands: The synthetic parser accepts quoted commas and its 14 checks passed. Preserve the test command and continue with CLI verification.'
+    script.push(() => answer(foldSummary, cold))
+    const foldFrom = sent.length
+    let foldError: unknown
+    let folded: Awaited<ReturnType<typeof foldConversation>> | undefined
+    try {
+      folded = await foldConversation([...sessionHistory, ...sessionTwo.minted], context, { systemPrompt: asSystemPrompt(composed), userContext: {}, systemContext: SYSTEM_CONTEXT, toolUseContext: context, forkContextMessages: [...sessionHistory, ...sessionTwo.minted] } as never, false)
+    } catch (caught) {
+      foldError = caught instanceof Error ? caught.message : String(caught)
+    }
+    const foldSent = sent.slice(foldFrom)
+    const session = sessionTwo.sent?.body
+    const fold = foldSent.at(-1)?.body
+    check('the session and the fold each made one request on the plan\'s method, and the fold settled on its summary', sessionTwo.sent?.path === '/v1beta/interactions:createPerUserQuota' && foldSent.length === 1 && foldSent[0]?.path === '/v1beta/interactions:createPerUserQuota' && foldError === undefined && j(folded?.summaryMessages ?? []).includes('quoted commas'), j({ session: sessionTwo.sent?.path, fold: foldSent.map(entry => entry.path), error: foldError }))
+    check('the fold\'s thinking_level is the session\'s', levelOf(session) === 'high' && levelOf(fold) === levelOf(session), j([levelOf(session), levelOf(fold)]))
+    check('the fold\'s tools are the session\'s, byte for byte', session?.tools !== undefined && j(fold?.tools) === j(session.tools), j({ session: session?.tools, fold: fold?.tools }))
+    check('the fold\'s system_instruction is the session\'s, byte for byte', typeof session?.system_instruction === 'string' && fold?.system_instruction === session.system_instruction, j({ session: session?.system_instruction, fold: fold?.system_instruction }))
+    const lastModelAt = (session?.input ?? []).findLastIndex((step: { type: string }) => step.type === 'model_output')
+    check('the session\'s steps through its last answer lead the fold\'s request unchanged', lastModelAt > 0 && j(fold?.input?.slice(0, lastModelAt + 1)) === j(session?.input?.slice(0, lastModelAt + 1)), j({ session: session?.input, fold: fold?.input }))
+    for (let waited = 0; waited < 200 && recentCacheBreakReceipts().length === 0; waited++) await Bun.sleep(5)
+    const foldReceipt = recentCacheBreakReceipts()[0]
+    if (foldReceipt?.diffPath !== undefined) rmSync(foldReceipt.diffPath, { force: true })
+    check('the detector holds the fold on the session\'s lane and finds nothing of the prefix changed', foldReceipt?.querySource === 'compact' && foldReceipt.lane === 'gemini' && foldReceipt.reason === UNCHANGED && foldReceipt.classes === undefined && foldReceipt.cacheReadPrev === 8_000, j(recentCacheBreakReceipts()))
   } finally {
     server.stop(true)
     delete process.env.MERCURY_GEMINI_API_BASE
+    for (const name of Object.keys(GEMINI_AI_PLAN_SEED_ENV)) delete process.env[name]
   }
 }
