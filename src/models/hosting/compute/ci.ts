@@ -8,7 +8,8 @@ import { syncCommit } from './sync.js'
 import { detectRuntime, buildImage, launchCommand } from './runtime.js'
 import { checked, execute, remote, runnerSshArgs } from './transport.js'
 
-interface CiIo { cwd: string; signal: AbortSignal; write(line: string): void }
+type CiConsent = { target: string; shards: number; command: string[] } & ({ vendor: 'box'; capUsd?: never } | { vendor: 'modal'; capUsd: number })
+interface CiIo { cwd: string; signal: AbortSignal; write(line: string): void; confirm?(plan: CiConsent): Promise<boolean> }
 function parse(args: string[]) {
   const split = args.indexOf('--'), command = args.slice(split + 1)
   if (split < 0 || command.length === 0 || !command[0]) throw new Error('Use cloud ci --target TARGET [--cap-usd USD] [--shards N] -- COMMAND [ARG …].')
@@ -29,10 +30,15 @@ function parse(args: string[]) {
   if (requested && flags.has('--image')) throw new Error('Choose an image or bare SSH, not both.')
   const image = flags.get('--image')
   if (image && !/^[a-z0-9][a-zA-Z0-9./:@_-]{0,254}$/.test(image)) throw new Error('Give a container image reference, not Docker arguments.')
-  return { command, shards, parallel, requested, image, spec: runnerSpec(target, { capUsd: cap === undefined ? undefined : Number(cap), idleMs: flags.has('--idle-seconds') ? Number(flags.get('--idle-seconds')) * 1000 : undefined, maxMs: flags.has('--max-seconds') ? Number(flags.get('--max-seconds')) * 1000 : undefined, cacheVolume: flags.get('--cache-volume') }) }
+  return { target, command, shards, parallel, requested, image, spec: runnerSpec(target, { capUsd: cap === undefined ? undefined : Number(cap), idleMs: flags.has('--idle-seconds') ? Number(flags.get('--idle-seconds')) * 1000 : undefined, maxMs: flags.has('--max-seconds') ? Number(flags.get('--max-seconds')) * 1000 : undefined, cacheVolume: flags.get('--cache-volume') }) }
 }
 export async function runCloudCi(args: string[], io: CiIo): Promise<number> {
-  const { command, shards, parallel, requested, image, spec } = parse(args)
+  const { target, command, shards, parallel, requested, image, spec } = parse(args)
+  io.signal.throwIfAborted()
+  if (io.confirm) {
+    const charge = spec.vendor === 'box' ? { vendor: spec.vendor } : { vendor: spec.vendor, capUsd: spec.capUsd }
+    if (!await io.confirm({ target, shards, command: [...command], ...charge })) return 0
+  }
   const cwd = await checked('git', ['rev-parse', '--show-toplevel'], { cwd: io.cwd, signal: io.signal })
   const key = createHash('sha256').update(realpathSync(cwd)).digest('hex').slice(0, 24)
   const lease = await openRunnerLease(spec, hostRunner, io.signal)

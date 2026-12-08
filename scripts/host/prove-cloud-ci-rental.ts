@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { runCloudCi } from '../../src/models/hosting/compute/ci.js'
 import { runnerSpec } from '../../src/models/hosting/compute/admission.js'
 import { withCommitSnapshot } from '../../src/models/hosting/compute/sync.js'
 import { appendRunnerEvent, readRunnerEvents } from '../../src/models/hosting/compute/events.js'
@@ -9,8 +10,8 @@ import { listRunnerRecords, type RunnerRecord } from '../../src/models/hosting/c
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { runnerComputeSeconds } from '../../src/models/hosting/costs.js'
-import { modalSandboxAction, modalComputeRate } from '../../src/models/hosting/compute/rental.js'
+import { modalComputeRate, runnerComputeSeconds } from '../../src/models/hosting/costs.js'
+import { modalSandboxAction } from '../../src/models/hosting/compute/rental.js'
 
 assert.throws(() => runnerComputeSeconds(0, modalComputeRate, 1000), /cannot buy/)
 assert.throws(() => runnerComputeSeconds(NaN, 0, 1000), /finite/)
@@ -20,6 +21,19 @@ assert.ok(seconds > 0 && modalComputeRate * seconds / 3600 <= 0.0002 && modalCom
 const dir = mkdtempSync(join(tmpdir(), 'modal-sandbox-contract-'))
 process.env.MERCURY_CONFIG_DIR = join(dir, 'config')
 try {
+  const seen: unknown[] = [], io = { cwd: join(dir, 'not-a-directory'), signal: AbortSignal.timeout(10_000), write: () => assert.fail('a declined plan produces no run events'), confirm: async (plan: unknown) => { seen.push(plan); return false } }
+  const command = ['sh', '-c', 'echo "$1"', 'sh', '--target']
+  assert.equal(await runCloudCi(['--target', 'box:proof', '--shards', '2', '--', ...command], io), 0)
+  assert.equal(await runCloudCi(['--cap-usd', '0.25', '--target', 'modal:im-example', '--', ...command], io), 0)
+  assert.deepEqual(seen, [{ target: 'box:proof', vendor: 'box', shards: 2, command }, { target: 'modal:im-example', vendor: 'modal', capUsd: 0.25, shards: 1, command }])
+  for (const [flags, words] of [
+    [['--target', 'box:proof', '--cap-usd', '1'], /omit --cap-usd/],
+    [['--target', 'modal:im-example'], /Give --cap-usd/],
+    [['--target', 'modal:im-example', '--cap-usd', 'NaN'], /finite/],
+    [['--target', 'modal:im-example', '--cap-usd', '0.00000001'], /cannot buy/],
+    [['--target', 'box:proof', '--shards', '0'], /1–64/],
+  ] as const) await assert.rejects(runCloudCi([...flags, '--', ...command], io), words)
+  assert.equal(seen.length, 2); assert.deepEqual(listRunnerRecords(), []); console.log('CI consent: one validated plan, original target and argv, no prompt for invalid plans, decline before Git or rental: PASS')
   assert.throws(() => runnerSpec('box:proof', { capUsd: 0 }), /omit --cap-usd/)
   assert.throws(() => runnerSpec('modal:im-fixture'), /Give --cap-usd/)
   for (const provider of ['lambda', 'digitalocean', 'runpod', 'vast', 'hyperstack', 'verda']) assert.throws(() => runnerSpec(provider), /mercury host add/)
