@@ -2,11 +2,12 @@
 import '../lib/hermetic.ts'
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
-import { createServer as createNetServer } from 'node:net'
-import { delimiter, join } from 'node:path'
-import { zipSync } from 'fflate'
+import { homedir } from 'node:os'
+import { connect as netConnect, createServer as createNetServer } from 'node:net'
+import { delimiter, dirname, join } from 'node:path'
+import { Zip, ZipDeflate, ZipPassThrough, zipSync } from 'fflate'
 import { ENGINE_ENTRY, FAKE_BIN, FAKE_LLAMA_SCRIPT, FIXTURES, GIB, MACHINE_16, METAL_DEVICES, fakeWorld, machineOf } from './fixtures/world.ts'
 import { FAKE_LLAMA_REPLY, FAKE_LLAMA_TIMINGS, fakeLlamaEnv } from './fixtures/fake-llama-server.ts'
 import { RETIRED_ENGINE_PROBE_KIND } from '../identity/forbidden-retired-engine.ts'
@@ -155,7 +156,7 @@ section('the verbs in-process: --version, models --json; llama.cpp pinned in the
   check('an unknown verb is a usage error (exit 2)', (await serverMain.runLocalEngine(['frobnicate'], io)) === 2 && err[0]!.startsWith('usage: mercury --local-engine '))
   const bare = worldWithLlama('engine-nollama', { pinned: false, env: { PATH: '/usr/bin:/bin' } })
   const bareEngine = await engine.findLocalEngine({ env: bare.env, home: bare.home, platform: 'win32' })
-  check('without llama.cpp anywhere the road finds none and names the runtime folder an install fills', !bareEngine.llamacpp.found && bareEngine.llamacpp.runtime === bare.runtimeBin && bareEngine.llamacpp.words === 'llama.cpp', JSON.stringify(bareEngine.llamacpp))
+  check('without llama.cpp anywhere the road finds none and names the runtime folder an install fills', !bareEngine.llamacpp.found && bareEngine.llamacpp.runtime === serverLlama.llamaRuntimeBin(bare.home, 'win32') && bareEngine.llamacpp.words === 'llama.cpp', JSON.stringify(bareEngine.llamacpp))
   const noDrivers = async (): Promise<Record<string, never>> => ({})
   const glibc239 = async (): Promise<string> => '2.39'
   const builds = identity.LLAMACPP_RELEASE_ASSETS
@@ -164,7 +165,7 @@ section('the verbs in-process: --version, models --json; llama.cpp pinned in the
   const linuxPlan = await install.llamaCppInstallPlan(bareEngine, { platform: 'linux', arch: 'x64', home: bare.home, drivers: noDrivers, glibc: glibc239 })
   const cudaPlan = await install.llamaCppInstallPlan(bareEngine, { platform: 'linux', arch: 'x64', home: bare.home, drivers: async () => ({ nvidia: { driver: '580.65.06', computeCap: 12 } }), glibc: glibc239 })
   const strangePlan = await install.llamaCppInstallPlan(bareEngine, { platform: 'freebsd', arch: 'x64', home: bare.home, drivers: noDrivers })
-  check('the install plan: Windows x64, Apple silicon and Linux x64 each fetch their pinned archive through the engine\'s own install verb; a platform llama.cpp publishes nothing for says what it needs; with llama.cpp found there is no plan', winPlan?.kind === 'fetch' && winPlan.commands[0] === 'mercury --local-engine install' && winPlan.archive === builds['win32-x64-cpu'].name && winPlan.commands[1]!.endsWith('into ~\\.local\\share\\mercury-host\\runtime\\llama.cpp\\build\\bin') && macPlan?.kind === 'fetch' && macPlan.archive === builds['darwin-arm64-metal'].name && macPlan.commands[1]!.endsWith('into ~/.local/share/mercury-host/runtime/llama.cpp/build/bin') && linuxPlan?.kind === 'fetch' && linuxPlan.archive === builds['linux-x64-cpu'].name && strangePlan?.kind === 'needs-llamacpp' && strangePlan.needs === `a llama-server on PATH, or in ${bare.runtimeBin} · then /model again` && (await install.llamaCppInstallPlan(found)) === null, JSON.stringify({ winPlan, macPlan, linuxPlan, strangePlan }))
+  check('the install plan: Windows x64, Apple silicon and Linux x64 each fetch their pinned archive through the engine\'s own install verb; a platform llama.cpp publishes nothing for says what it needs; with llama.cpp found there is no plan', winPlan?.kind === 'fetch' && winPlan.commands[0] === 'mercury --local-engine install' && winPlan.archive === builds['win32-x64-cpu'].name && winPlan.commands[1]!.endsWith('into %LOCALAPPDATA%\\Mercury\\host\\runtime\\llama.cpp\\build\\bin') && macPlan?.kind === 'fetch' && macPlan.archive === builds['darwin-arm64-metal'].name && macPlan.commands[1]!.endsWith('into ~/.local/share/mercury-host/runtime/llama.cpp/build/bin') && linuxPlan?.kind === 'fetch' && linuxPlan.archive === builds['linux-x64-cpu'].name && strangePlan?.kind === 'needs-llamacpp' && strangePlan.needs === `a llama-server on PATH, or in ${bare.runtimeBin} · then /model again` && (await install.llamaCppInstallPlan(found)) === null, JSON.stringify({ winPlan, macPlan, linuxPlan, strangePlan }))
   const cuda = builds['linux-x64-cuda-13.5']
   check('on Linux with an NVIDIA R580 driver the plan names the CUDA 13.5 build and the CUDA runtime that is unpacked beside it, both digests and their size together', cudaPlan?.kind === 'fetch' && cudaPlan.archive === cuda.name && cudaPlan.commands[1] === `fetches ${cuda.name} and ${cuda.runtime.name} (${((cuda.bytes + cuda.runtime.bytes) / 1e6).toFixed(0)} MB) from github.com/ggml-org/llama.cpp · sha256 ${cuda.sha256.slice(0, 12)}… and ${cuda.runtime.sha256.slice(0, 12)}… · into ~/.local/share/mercury-host/runtime/llama.cpp/build/bin`, JSON.stringify(cudaPlan))
   const pick = (platform: NodeJS.Platform, arch: string, drivers: { nvidia?: { driver: string; computeCap: number }; vulkanDevice?: string } = {}, glibc = '2.39'): string | undefined => identity.llamaReleasePick(platform, arch, { drivers, glibc }).asset?.name.replace(`llama-${identity.LLAMACPP_RELEASE.build}-bin-`, '')
@@ -319,11 +320,25 @@ section("serve against the fake llama-server: 503 while loading, the engine's ow
   check("the prompt profile sees the engine underneath: localServerKind is llamacpp for the engine's model (one call per message; declared tools only)", localServerKind('local/qwen3.5-2b') === 'llamacpp', String(localServerKind('local/qwen3.5-2b')))
   const retired = await refreshLocalDiscovery({ force: true, env: { ...process.env, MERCURY_LOCAL_PROBE_TARGETS: `${RETIRED_ENGINE_PROBE_KIND}=${root}` } })
   check('a probe target written for the retired engine kind is unknown input: it names no target and nothing is probed', retired.targetCount === 0 && retired.servers.length === 0, JSON.stringify(retired))
-  const slow = worldWithLlama('engine-slow', { env: { FAKE_LLAMA_SLOW_MS: '400' } })
+  const slow = worldWithLlama('engine-slow', { env: { FAKE_LLAMA_SLOW_MS: '400', FAKE_LLAMA_LOAD_MS: '0' } })
   const slowPort = await freePort()
   slow.env.FAKE_LLAMA_RESET = join(slow.root, 'reset')
+  const slowTools = join(slow.root, 'tools')
+  mkdirSync(slowTools)
+  const tokenRead = join(slow.root, 'token-read')
+  writeFileSync(join(slowTools, 'ps'), `#!/bin/sh\ncase "$*" in *"lstart= -p $PPID") ;; *lstart=*) while [ ! -e '${tokenRead}' ]; do sleep 0.05; done ;; esac\nexec /bin/ps "$@"\n`, { mode: 0o755 })
+  slow.env.PATH = `${slowTools}${delimiter}${slow.env.PATH}`
   const slowChild = engineProcess(['serve', QWEN_2B.repo, '--name', 'qwen3.5-2b', '--context', '4096', '--port', String(slowPort), '--drain-seconds', '1'], { ...slow.env, HOME: slow.home })
-  await until(async () => (await status(`http://127.0.0.1:${slowPort}/health`)) === 200, 15_000)
+  const frontReady = async (): Promise<boolean> => (await status(`http://127.0.0.1:${slowPort}/health`)) === 200
+  const childReady = await until(async () => {
+    const inner = /"--port","(\d+)"/.exec(existsSync(slow.llamaLog) ? readFileSync(slow.llamaLog, 'utf8') : '')?.[1]
+    return inner !== undefined && (await status(`http://127.0.0.1:${inner}/health`)) === 200
+  }, 15_000, 20)
+  const readyUnrecorded = await until(frontReady, 600, 20)
+  writeFileSync(tokenRead, '')
+  await until(frontReady, 15_000, 20)
+  const atReady = serverServe.readChildPidFile(slowPort)
+  check("the front answers ready only once its llama-server is on the port's record: while the child's start token is still being read (a ps that has not answered) a healthy llama-server leaves /health at 503, and the first 200 finds the pid and its token on the record", childReady && !readyUnrecorded && atReady !== undefined && alive(atReady.pid) && atReady.token !== '', JSON.stringify({ childReady, readyUnrecorded, atReady }))
   const controller = new AbortController()
   const aborted = fetch(`http://127.0.0.1:${slowPort}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'qwen3.5-2b', stream: true, messages: [{ role: 'user', content: 'hi' }] }), signal: controller.signal }).then(async r => { await r.body?.getReader().read(); controller.abort() }).catch(() => undefined)
   await aborted
@@ -333,6 +348,35 @@ section("serve against the fake llama-server: 503 while loading, the engine's ow
   writeFileSync(slow.env.FAKE_LLAMA_RESET, '')
   const resetReply = await fetch(`http://127.0.0.1:${slowPort}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'qwen3.5-2b', stream: true, messages: [{ role: 'user', content: 'hi' }] }) }).then(r => r.text(), () => '')
   const resetSeen = await until(async () => readFileSync(slow.llamaLog, 'utf8').includes('reset the stream'), 3_000)
+  const MIB = 1024 ** 2
+  const rawPost = (headers: string, send: (socket: ReturnType<typeof netConnect>) => void): Promise<string> =>
+    new Promise(resolve => {
+      let reply = ''
+      const socket = netConnect(slowPort, '127.0.0.1', () => {
+        socket.write(`POST /v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\n${headers}\r\n\r\n`)
+        send(socket)
+      })
+      socket.on('data', chunk => { reply += String(chunk) })
+      socket.on('error', () => undefined)
+      socket.on('close', () => resolve(reply))
+      setTimeout(() => socket.destroy(), 10_000).unref()
+    })
+  const overDeclared = await rawPost(`Content-Length: ${64 * MIB + 1}`, () => undefined)
+  let streamedMib = 0
+  const overStreamed = await rawPost('Transfer-Encoding: chunked', socket => {
+    const piece = Buffer.concat([Buffer.from(`${MIB.toString(16)}\r\n`), Buffer.alloc(MIB, 0x61), Buffer.from('\r\n')])
+    const more = (): void => {
+      if (socket.destroyed || streamedMib === 512) {
+        if (!socket.destroyed) socket.write('0\r\n\r\n')
+        return
+      }
+      streamedMib += 1
+      socket.write(piece, more)
+    }
+    more()
+  })
+  const afterTooLarge = await status(`http://127.0.0.1:${slowPort}/health`)
+  check('a request body past 64 MiB is refused with 413 and never held: one that declares 64 MiB + 1 byte is answered before a byte of it is read, one streamed without a length is cut at the cap, and the front still answers', overDeclared.startsWith('HTTP/1.1 413 ') && overDeclared.includes('"code":"request_too_large"') && overStreamed.startsWith('HTTP/1.1 413 ') && streamedMib >= 65 && streamedMib < 512 && afterTooLarge === 200, JSON.stringify({ declared: overDeclared.slice(0, 40), streamed: overStreamed.slice(0, 40), streamedMib, afterTooLarge }))
   await sleep(200)
   slowChild.kill('SIGTERM')
   await slowChild.exit
@@ -410,10 +454,19 @@ section('the stale-child reaper: a remembered pid is killed only when its start 
   await serverServe.rememberChild(reapPort, stray.pid!, async () => 'T1')
   const notLlama = await serverServe.reapStaleChild(reapPort, 'darwin', line => said.push(line), { startToken: async () => 'T1', isLlamaServer: async () => false })
   check('a matching token on a process that is not a llama-server is left alone', !notLlama && alive(stray.pid!))
-  await serverServe.rememberChild(reapPort, stray.pid!, async () => 'T1')
-  const reaped = await serverServe.reapStaleChild(reapPort, 'darwin', line => said.push(line), { startToken: async () => 'T1', isLlamaServer: async () => true })
+  const unread = await serverServe.reapStaleChild(reapPort, 'darwin', line => said.push(line), { startToken: async () => null, isLlamaServer: async () => true })
+  check("a pid whose start token cannot be read just now is left alone and stays on the port's record, as the one whose image could not be read did", !unread && alive(stray.pid!) && serverServe.readChildPidFile(reapPort)?.pid === stray.pid && said.length === 0, JSON.stringify(serverServe.readChildPidFile(reapPort)))
+  const next = spawn('sleep', ['60'], { stdio: 'ignore' })
+  await serverServe.rememberChild(reapPort, next.pid!, async () => 'T7')
+  const onRecord = (): string => (existsSync(identity.engineChildPidFile(reapPort)) ? readFileSync(identity.engineChildPidFile(reapPort), 'utf8') : '')
+  const both = onRecord()
+  check("the next serve's child goes on the record first and the stray it could not read stays under it", serverServe.readChildPidFile(reapPort)?.pid === next.pid && both === `${next.pid}\nT7\n${stray.pid}\nT1\n`, JSON.stringify(both))
+  const reaped = await serverServe.reapStaleChild(reapPort, 'darwin', line => said.push(line), { startToken: async pid => (pid === stray.pid ? 'T1' : null), isLlamaServer: async () => true })
   const signal = await strayExit
-  check('pid, token and image all matching: the stray is stopped and the engine says so', reaped && signal === 'SIGTERM' && said[0] === `[${SPEAKER}] stopped a llama-server left behind by an earlier serve on port ${reapPort} (pid ${stray.pid})`, JSON.stringify({ reaped, signal, said }))
+  const kept = onRecord()
+  check('pid, token and image all matching: the stray is stopped and the engine says so, once; the child beside it on the record stays there', reaped && signal === 'SIGTERM' && said.length === 1 && said[0] === `[${SPEAKER}] stopped a llama-server left behind by an earlier serve on port ${reapPort} (pid ${stray.pid})` && alive(next.pid!) && kept === `${next.pid}\nT7\n`, JSON.stringify({ reaped, signal, said, kept }))
+  next.kill('SIGKILL')
+  rmSync(identity.engineChildPidFile(reapPort), { force: true })
 }
 
 section('pull: the HF-hub layout under the GGUF repository, Range resume, the pinned sha256, a hard link into the snapshot')
@@ -569,10 +622,13 @@ section('install: the pinned archive fetched, its size and sha256 verified befor
   const fetchImpl = (async (url: string | URL | Request) => new Response(String(url) === asset.url ? zip : 'nope', { status: String(url) === asset.url ? 200 : 404 })) as typeof fetch
   const lines: string[] = []
   const found = await serverLlama.installLlamaServer({ platform: 'win32', arch: 'x64', home: world.home, env: world.env, fetchImpl, asset, onLine: line => lines.push(line), startCheck: async () => ({ code: 0 }), exists: path => existsSync(path) })
-  check('the install unpacks the zip flat into ~/.local/share/mercury-host/runtime/llama.cpp/build/bin (the folder ggufServer.ts checks first), names the download, its bytes, the digest and the count, and returns the binary', found.binary === join(world.runtimeBin, 'llama-server.exe') && readFileSync(found.binary).equals(exe) && existsSync(join(world.runtimeBin, 'ggml-cpu-haswell.dll')) && lines.join('\n') === [`downloading ${pinnedZip.name} (${(zip.length / 1e6).toFixed(1)} MB) from ${asset.url}`, `downloading ${(zip.length / 1e6).toFixed(1)} of ${(zip.length / 1e6).toFixed(1)} MB`, `sha256 verified · ${asset.sha256.slice(0, 12)}…`, `unpacked 3 files into ${world.runtimeBin}`].join('\n'), JSON.stringify({ found, lines }))
+  const winBin = serverLlama.llamaRuntimeBin(world.home, 'win32')
+  check("on Windows the install unpacks the zip flat into Mercury\\host\\runtime\\llama.cpp\\build\\bin under the home's AppData\\Local (the folder ggufServer.ts checks first), puts nothing in ~\\.local\\share, names the download, its bytes, the digest and the count, and returns the binary", winBin === join(world.home, 'AppData', 'Local', 'Mercury', 'host', 'runtime', 'llama.cpp', 'build', 'bin') && found.binary === join(winBin, 'llama-server.exe') && readFileSync(found.binary).equals(exe) && existsSync(join(winBin, 'ggml-cpu-haswell.dll')) && readdirSync(world.runtimeBin).length === 0 && lines.join('\n') === [`downloading ${pinnedZip.name} (${(zip.length / 1e6).toFixed(1)} MB) from ${asset.url}`, `downloading ${(zip.length / 1e6).toFixed(1)} of ${(zip.length / 1e6).toFixed(1)} MB`, `sha256 verified · ${asset.sha256.slice(0, 12)}…`, `unpacked 3 files into ${winBin}`].join('\n'), JSON.stringify({ found, lines }))
+  const ownLocal = join(homedir(), 'AppData', 'Elsewhere')
+  check("the engine's Windows folder is read from %LOCALAPPDATA%, where the launcher's own Mercury folder stands, for this user's home alone: a home that is another's is given its own AppData\\Local, and off Windows the folder stays ~/.local/share/mercury-host", serverLlama.llamaRuntimeBin(homedir(), 'win32', { LOCALAPPDATA: ownLocal }) === join(ownLocal, 'Mercury', 'host', 'runtime', 'llama.cpp', 'build', 'bin') && serverLlama.llamaRuntimeBin(homedir(), 'win32', {}) === join(homedir(), 'AppData', 'Local', 'Mercury', 'host', 'runtime', 'llama.cpp', 'build', 'bin') && serverLlama.llamaRuntimeBin(world.home, 'win32', { LOCALAPPDATA: ownLocal }) === winBin && serverLlama.llamaRuntimeBin(world.home, 'linux', { LOCALAPPDATA: ownLocal }) === world.runtimeBin, serverLlama.llamaRuntimeBin(homedir(), 'win32', { LOCALAPPDATA: ownLocal }))
   const badHome = fakeWorld('engine-install-bad').home
   const bad = await serverLlama.installLlamaServer({ platform: 'win32', arch: 'x64', home: badHome, fetchImpl, asset: { ...asset, sha256: 'a'.repeat(64) }, startCheck: async () => ({ code: 0 }) }).then(() => undefined, error => error as Error)
-  check('a zip whose sha256 is not the pinned one installs nothing, and says both digests', bad instanceof serverLlama.LlamaInstallError && bad.message === `${asset.name} does not match its published sha256 (${asset.sha256.slice(0, 12)}… for aaaaaaaaaaaa…); nothing was installed` && !existsSync(join(badHome, '.local', 'share', 'mercury-host', 'runtime', 'llama.cpp')), String(bad))
+  check('a zip whose sha256 is not the pinned one installs nothing, and says both digests', bad instanceof serverLlama.LlamaInstallError && bad.message === `${asset.name} does not match its published sha256 (${asset.sha256.slice(0, 12)}… for aaaaaaaaaaaa…); nothing was installed` && !existsSync(join(serverLlama.llamaRuntimeBin(badHome, 'win32'), '..', '..')) && !existsSync(join(badHome, '.local')), String(bad))
   const short = await serverLlama.installLlamaServer({ platform: 'win32', arch: 'x64', home: badHome, fetchImpl, asset: { ...asset, bytes: asset.bytes + 1 }, startCheck: async () => ({ code: 0 }) }).then(() => undefined, error => error as Error)
   check('a zip of another size than the release publishes installs nothing', short instanceof serverLlama.LlamaInstallError && short.message === `${asset.name} is ${asset.bytes} bytes, not the ${asset.bytes + 1} its release publishes; nothing was installed`, String(short))
   const escaping = Buffer.from(zipSync({ '../escape.exe': new Uint8Array(exe) }))
@@ -590,10 +646,42 @@ section('install: the pinned archive fetched, its size and sha256 verified befor
     }
     throw new Error(`the fixture zip holds no ${name}`)
   }
-  const cudaSized = declaredAs(Buffer.from(zipSync({ 'llama-server.exe': new Uint8Array(exe), 'pad.bin': new Uint8Array(randomBytes(16 * 1024 * 1024)), 'ggml-cuda.dll': new Uint8Array(Buffer.from('cuda')) }, { level: 0 })), 'ggml-cuda.dll', 600 * 1024 * 1024)
+  const MIB = 1024 ** 2
+  const { unzipFile } = await import('../../src/platform/archive/zip.ts')
+  const unzipped = (zipped: Buffer): Promise<string> => unzipFile(zipped).then(files => `unpacked ${Object.values(files).map(file => file.byteLength).join(' + ')} bytes`, error => (error as Error).message)
+  const letters = Buffer.alloc(64 * 1024, 0x61)
+  const noise = randomBytes(64 * 1024)
+  const zipOf = (bytes: Buffer, level: 0 | 6): Buffer => Buffer.from(zipSync({ 'a.bin': new Uint8Array(bytes) }, { level }))
+  const sizeLies = [await unzipped(declaredAs(zipOf(noise, 0), 'a.bin', 1)), await unzipped(declaredAs(zipOf(letters, 6), 'a.bin', 100)), await unzipped(declaredAs(zipOf(noise, 6), 'a.bin', 2 * noise.length))]
+  check('the zip reader holds an entry to the size its header gives: a stored entry said to unpack to 1 byte of the 65,536 it holds, a deflated one cut to 100 bytes of its 65,536 and one said to unpack to twice what it holds are each refused, none handed back', sizeLies.join('\n') === ['Zip entry a.bin is stored uncompressed, yet its header gives 65536 bytes in the archive and 1 unpacked', 'Zip entry a.bin does not match its CRC-32: the archive is damaged, or the entry holds more than its header gives', 'Zip entry a.bin unpacked to 65536 bytes, not the 131072 its header gives'].join('\n'), JSON.stringify(sizeLies))
+  const damaged = zipOf(letters, 0)
+  damaged[damaged.indexOf(letters.subarray(0, 64)) + 9]! ^= 1
+  check('an entry whose bytes are not the ones its CRC-32 was taken of is refused, and the archive it was made from still unpacks', (await unzipped(damaged)) === 'Zip entry a.bin does not match its CRC-32: the archive is damaged, or the entry holds more than its header gives' && (await unzipped(zipOf(letters, 0))) === 'unpacked 65536 bytes' && (await unzipped(zipOf(noise, 6))) === 'unpacked 65536 bytes', await unzipped(damaged))
+  const cudaSizedParts: Uint8Array[] = []
+  const cudaSizedZip = new Zip((_error, part) => cudaSizedParts.push(part))
+  const packed = (name: string, bytes: Uint8Array, times = 1): void => {
+    const entry = times === 1 ? new ZipPassThrough(name) : new ZipDeflate(name, { level: 1 })
+    cudaSizedZip.add(entry)
+    for (let pushed = 1; pushed <= times; pushed++) entry.push(bytes, pushed === times)
+  }
+  packed('llama-server.exe', new Uint8Array(exe))
+  packed('pad.bin', new Uint8Array(randomBytes(12 * MIB)))
+  packed('ggml-cuda.dll', new Uint8Array(MIB), 513)
+  cudaSizedZip.end()
+  const cudaSized = Buffer.concat(cudaSizedParts)
   const cudaSizedAsset = fileOf(asset.name, asset.url, cudaSized)
-  const largeEntry = await serverLlama.installLlamaServer({ platform: 'win32', arch: 'x64', home: fakeWorld('engine-install-large-entry').home, fetchImpl: (async () => new Response(cudaSized)) as typeof fetch, asset: cudaSizedAsset, startCheck: async () => ({ code: 0 }), exists: path => existsSync(path) }).then(installed => installed.binary, error => error as Error)
-  check('a pinned archive with an entry over 512 MiB is unpacked, as the Windows CUDA release must be (its ggml-cuda.dll is 772 MiB): the 512 MiB cap is for archives nobody pinned', typeof largeEntry === 'string', String(largeEntry))
+  const largeWorld = fakeWorld('engine-install-large-entry')
+  const largeEntry = await serverLlama.installLlamaServer({ platform: 'win32', arch: 'x64', home: largeWorld.home, fetchImpl: (async () => new Response(cudaSized)) as typeof fetch, asset: cudaSizedAsset, startCheck: async () => ({ code: 0 }), exists: path => existsSync(path) }).then(installed => statSync(join(dirname(installed.binary), 'ggml-cuda.dll')).size, error => error as Error)
+  rmSync(largeWorld.root, { recursive: true, force: true })
+  const unpinned = await unzipped(cudaSized)
+  check('a pinned archive with an entry over 512 MiB is unpacked whole, as the Windows CUDA release must be (its ggml-cuda.dll is 772 MiB): the entry here is 513 MiB of real bytes, and the 512 MiB cap refuses the same archive when nobody pinned it', largeEntry === 513 * MIB && unpinned === 'Zip entry ggml-cuda.dll is too large (513MB > 512MB)', JSON.stringify({ largeEntry: String(largeEntry), unpinned }))
+  const staged = (bin: string, name: string): string => join(`${join(bin, '..', '..')}.fetch-${process.pid}`, name)
+  const sha12 = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex').slice(0, 12)
+  const otherZip = Buffer.from(zipSync({ 'llama-server.exe': new Uint8Array(Buffer.from('MZ another llama-server.exe')) }))
+  const swapHome = fakeWorld('engine-install-swapped').home
+  const swapBin = serverLlama.llamaRuntimeBin(swapHome, 'win32')
+  const swapped = await serverLlama.installLlamaServer({ platform: 'win32', arch: 'x64', home: swapHome, fetchImpl, asset, onLine: line => { if (line.startsWith('sha256 verified')) writeFileSync(staged(swapBin, asset.name), otherZip) }, startCheck: async () => ({ code: 0 }), exists: path => existsSync(path) }).then(installed => readFileSync(installed.binary, 'utf8'), error => error as Error)
+  check('a zip that changes on disk between its sha256 check and the unpack is refused: the bytes unpacked are the bytes hashed as they are read back, and nothing of the other archive is placed', swapped instanceof serverLlama.LlamaInstallError && swapped.message === `${asset.name} changed on disk after its sha256 was verified (${sha12(otherZip)}… for ${asset.sha256.slice(0, 12)}…); nothing was installed` && !existsSync(join(swapBin, 'llama-server.exe')), String(swapped))
   const dll = await serverLlama.installLlamaServer({ platform: 'win32', arch: 'x64', home: fakeWorld('engine-install-dll').home, fetchImpl, asset, startCheck: async () => ({ code: 3221225781 }), exists: path => existsSync(path) }).then(() => undefined, error => error as Error)
   check('llama-server.exe dying with STATUS_DLL_NOT_FOUND after the unpack names the Visual C++ runtime as the fix', dll instanceof serverLlama.LlamaInstallError && dll.message === VC_RUNTIME_WORDS, String(dll))
   const tarballOf = (root: string, top: string, files: Record<string, string>): Buffer => {
@@ -614,6 +702,20 @@ section('install: the pinned archive fetched, its size and sha256 verified befor
   const macLines: string[] = []
   const mac = await serverLlama.installLlamaServer({ platform: 'darwin', arch: 'arm64', home: macWorld.home, env: macWorld.env, fetchImpl: (async () => new Response(tarBytes)) as typeof fetch, asset: tarAsset, onLine: line => macLines.push(line) })
   check('on Apple silicon the same verb unpacks the pinned tar.gz into the same folder, strips its top folder, leaves no archive behind, keeps the llama-server that stood there under its build and commit, runs llama-server --version and reads its build', mac.binary === join(macWorld.runtimeBin, 'llama-server') && mac.build === pinnedBuild && existsSync(join(macWorld.runtimeBin, 'libllama.dylib')) && !existsSync(join(macWorld.runtimeBin, pinnedTar.name)) && readFileSync(join(macWorld.runtimeBin, 'llama-server.b1-184f653'), 'utf8') === versionScript('1', '184f653') && macLines.at(-1) === `unpacked into ${macWorld.runtimeBin}`, JSON.stringify({ mac, macLines }))
+  const macSwapWorld = worldWithLlama('engine-install-mac-swapped', { pinned: false, gguf: false })
+  const otherTar = tarballOf(macSwapWorld.root, `llama-${identity.LLAMACPP_RELEASE.build}`, { 'llama-server': versionScript('2', 'fffffff') })
+  const macSwapped = await serverLlama.installLlamaServer({ platform: 'darwin', arch: 'arm64', home: macSwapWorld.home, env: macSwapWorld.env, fetchImpl: (async () => new Response(tarBytes)) as typeof fetch, asset: tarAsset, onLine: line => { if (line.startsWith('sha256 verified')) writeFileSync(staged(macSwapWorld.runtimeBin, tarAsset.name), otherTar) } }).then(installed => installed.binary, error => error as Error)
+  check('a tar.gz that changes on disk after its sha256 check is hashed again before tar reads it, and refused', macSwapped instanceof serverLlama.LlamaInstallError && macSwapped.message === `${tarAsset.name} changed on disk after its sha256 was verified (${sha12(otherTar)}… for ${tarAsset.sha256.slice(0, 12)}…); nothing was installed` && !existsSync(join(macSwapWorld.runtimeBin, 'llama-server')), String(macSwapped))
+  const legacyWorld = worldWithLlama('engine-install-legacy', { pinned: false, gguf: false, env: { PATH: '/usr/bin:/bin' } })
+  const legacyExe = join(legacyWorld.runtimeBin, 'llama-server.exe')
+  writeFileSync(legacyExe, pinnedScript, { mode: 0o755 })
+  const resolveOnWindows = (): ReturnType<typeof serverLlama.resolveLlamaServer> => serverLlama.resolveLlamaServer({ platform: 'win32', home: legacyWorld.home, env: legacyWorld.env, needs: [] })
+  const fromLegacy = await resolveOnWindows()
+  const landedExe = join(serverLlama.llamaRuntimeBin(legacyWorld.home, 'win32'), 'llama-server.exe')
+  mkdirSync(join(landedExe, '..'), { recursive: true })
+  writeFileSync(landedExe, pinnedScript, { mode: 0o755 })
+  const fromLanded = await resolveOnWindows()
+  check("on Windows a llama-server.exe an earlier Mercury left in ~\\.local\\share\\mercury-host is still found and read as Mercury's own pinned one; once one stands in the folder under %LOCALAPPDATA% that one is found first", fromLegacy.found && fromLegacy.binary === legacyExe && fromLegacy.pinned && fromLanded.found && fromLanded.binary === landedExe && fromLanded.pinned, JSON.stringify({ fromLegacy, fromLanded }))
   {
     const oldWorld = worldWithLlama('engine-install-old', { pinned: false, gguf: false, env: { PATH: '/usr/bin:/bin' } })
     const oldServer = join(oldWorld.runtimeBin, 'llama-server')
@@ -736,6 +838,14 @@ section("the road end to end: the inventory → startEngine (a mercury-engine pr
   check('too little free memory refuses before anything starts, with the bytes needed and free', tight instanceof serve.EngineStartError && tight.tight !== null && tight.message === '4.6 GiB needed · 1.0 GiB free' && readRecord(world.cwd, 'mercury-engine') === null, String(tight))
   const stranger = await startEngine({ repo: 'mlx-community/Qwen3.5-2B-MLX-4bit', window: 32_768, port }, io).then(() => undefined, error => error as Error)
   check('a repository that is no checkpoint of the engine starts nothing', stranger instanceof serve.EngineStartError && stranger.message === "Mercury's engine has no checkpoint named mlx-community/Qwen3.5-2B-MLX-4bit" && readRecord(world.cwd, 'mercury-engine') === null, String(stranger))
+  const tailWorld = worldWithLlama('engine-tail')
+  const tailIo = { ...io, cwd: tailWorld.cwd, env: { ...tailWorld.env, HOME: tailWorld.home }, serviceEnv: { ...tailWorld.serviceEnv, HOME: tailWorld.home }, servedFile: join(tailWorld.home, 'served.json') }
+  const unpulled = (): Promise<InstanceType<typeof serve.EngineStartError> | undefined> => startEngine({ repo: QWEN_4B.repo, window: 32_768, port }, tailIo).then(() => undefined, error => error as InstanceType<typeof serve.EngineStartError>)
+  const firstRefusal = await unpulled()
+  const earlier = '模型加载中：载入张量 …\n'.repeat(4096)
+  appendFileSync(readRecord(tailWorld.cwd, 'mercury-engine')!.logFile, earlier)
+  const laterRefusal = await unpulled()
+  check(`a refusal is read from the bytes this start wrote to the service's log: with ${Buffer.byteLength(earlier)} bytes of an earlier start's lines before it that are not ASCII (${earlier.length} characters), the second start reads the same not-pulled line as the first`, firstRefusal?.refusal?.kind === 'not-pulled' && laterRefusal?.refusal?.kind === 'not-pulled' && laterRefusal.message === firstRefusal.message, JSON.stringify([firstRefusal?.message, laterRefusal?.message]))
   const served = await startEngine({ repo: QWEN_2B.repo, window: 32_768, promptCacheGib: 1, port }, io)
   const record = readRecord(world.cwd, 'mercury-engine')
   check('the service record: named mercury-engine, the command is process.execPath, the args the entry, --local-engine, then the serve line with its drain; readiness on /health; the port and the window are remembered', record?.spec.command === process.execPath && record.spec.args.join(' ') === `${ENTRY} --local-engine serve ${QWEN_2B.repo} --name qwen3.5-2b --context 32768 --prompt-cache-gib 1 --port ${port} --drain-seconds 4` && record.spec.readiness[0]?.kind === 'http' && JSON.stringify(record.spec.env) === JSON.stringify({ ...world.serviceEnv, HOME: world.home }) && served.repo === QWEN_2B.repo && serve.servedByEngine({ servedFile })[0]?.port === port && remembered.join(',') === `port ${port},${QWEN_2B.repo} 32768`, JSON.stringify({ command: record?.spec.command, args: record?.spec.args, served, remembered }))
@@ -1195,6 +1305,14 @@ section('what the road remembers: a stopped model opens at the window it was las
   const whileServed = rowOf()
   await serve.stopEngine('qwen3.5-2b', { servedFile })
   const stopped = rowOf()
+  const wanted = await freePort()
+  const outbidPicks: number[] = []
+  let outbidder: ReturnType<typeof createNetServer> | undefined
+  const afterOutbid = await startEngine({ repo: QWEN_2B.repo, window: 65_536, port: wanted }, { ...io, onPort: pick => { outbidPicks.push(pick.port); outbidder ??= createNetServer().listen(pick.port, '127.0.0.1') } }).then(served => served, error => error as Error)
+  const outbidAnswers = afterOutbid instanceof Error ? 0 : await status(`http://127.0.0.1:${afterOutbid.port}/health`)
+  outbidder?.close()
+  check('a port another program binds after the engine found it free and before the engine bound it: the start moves to the next free port and serves there', !(afterOutbid instanceof Error) && outbidPicks.length === 2 && outbidPicks[0] === wanted && afterOutbid.port === outbidPicks[1] && afterOutbid.port > wanted && outbidAnswers === 200, afterOutbid instanceof Error ? afterOutbid.message : JSON.stringify({ wanted, outbidPicks, port: afterOutbid.port, outbidAnswers }))
+  if (!(afterOutbid instanceof Error)) await serve.stopEngine('qwen3.5-2b', { servedFile })
   check('before any start the 2B opens at the largest window that fits (256k); served at 64k it reads serving at 64k; stopped, its row is on disk again and opens at 64k, the window it was last served at', fresh.state === 'on-disk' && fresh.window === 262_144 && whileServed.state === 'serving' && whileServed.window === 65_536 && stopped.state === 'on-disk' && stopped.window === 65_536 && serve.servedByEngine({ servedFile }).length === 0, JSON.stringify({ fresh: [fresh.state, fresh.window], whileServed: [whileServed.state, whileServed.window], stopped: [stopped.state, stopped.window] }))
   const offLadder = inventory.readEngineInventory({ cacheRoot: world.cache, machine: MACHINE_16, served: [], env: world.env, home: world.home, lastWindow: () => 50_000 }).find(row => row.repo === QWEN_2B.repo)!
   check('a remembered window that is no rung of the ladder is passed over for the largest that fits', offLadder.window === 262_144, String(offLadder.window))

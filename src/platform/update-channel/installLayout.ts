@@ -14,12 +14,13 @@ import {
   readFileSync,
   realpathSync,
   renameSync,
+  rmdirSync,
   rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { getMercuryHome } from '../environment/envUtils.js'
 import { errorMessage } from '../errors/errors.js'
 import { logError } from '../logs/errorLog.js'
@@ -52,6 +53,7 @@ export interface LayoutRoots {
 }
 
 export const WIN32_POWERSHELL_ENTRY = 'mercury.ps1'
+const WIN32_LAYOUT_FOLDER = 'Mercury'
 
 export type WindowsScriptPolicy = {
   shell: string
@@ -97,7 +99,7 @@ export function resolveLayoutRoots(platform: string = process.platform): LayoutR
   const versionsDir = strip(flagEnv('MERCURY_VERSIONS_DIR') || join(getMercuryHome(), 'versions'))
   const binDir = strip(
     isWindows
-      ? join(hostEnv().LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'Mercury', 'bin')
+      ? join(hostEnv().LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), WIN32_LAYOUT_FOLDER, 'bin')
       : join(homedir(), '.local', 'bin'),
   )
   const shimPath = join(binDir, isWindows ? 'mercury.cmd' : 'mercury')
@@ -1011,7 +1013,7 @@ export interface UninstallReport {
 
 export interface UninstallDeps {
   runningFrom?: string
-  removeAfterExit?: (paths: string[], versionsDir: string) => boolean
+  removeAfterExit?: (paths: string[], onceEmpty: string[]) => boolean
   commands?: readonly string[]
 }
 
@@ -1069,8 +1071,7 @@ const UNINSTALL_AFTER_EXIT_SCRIPT = [
   '  foreach ($p in $paths) { if ($p -and (Test-Path -LiteralPath $p)) { Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue; if (Test-Path -LiteralPath $p) { $left++ } } }',
   '  if ($left -eq 0) { break }',
   '}',
-  '$d = $env:MERCURY_UNINSTALL_DIR',
-  'if ($d -and (Test-Path -LiteralPath $d) -and -not (Get-ChildItem -LiteralPath $d -Force | Select-Object -First 1)) { Remove-Item -LiteralPath $d -Force -ErrorAction SilentlyContinue }',
+  "foreach ($d in ($env:MERCURY_UNINSTALL_DIRS -split '\\|')) { if ($d -and (Test-Path -LiteralPath $d) -and -not (Get-ChildItem -LiteralPath $d -Force | Select-Object -First 1)) { Remove-Item -LiteralPath $d -Force -ErrorAction SilentlyContinue } }",
   'if ($env:MERCURY_UNINSTALL_READY) { Remove-Item -LiteralPath $env:MERCURY_UNINSTALL_READY -Force -ErrorAction SilentlyContinue }',
 ].join('\n')
 
@@ -1088,14 +1089,20 @@ export function startDetachedAndAwaitWord(file: string, args: string[], env: Nod
   }
 }
 
-function removeAfterExitOnWindows(paths: string[], versionsDir: string): boolean {
+function removeAfterExitOnWindows(paths: string[], onceEmpty: string[]): boolean {
   if (process.platform !== 'win32') return false
   return startDetachedAndAwaitWord(
     'conhost.exe',
     ['--headless', 'powershell.exe', '-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(UNINSTALL_AFTER_EXIT_SCRIPT, 'utf16le').toString('base64')],
-    { ...subprocessEnv(), MERCURY_UNINSTALL_PATHS: paths.join('|'), MERCURY_UNINSTALL_DIR: versionsDir, MERCURY_UNINSTALL_PID: String(process.pid) },
+    { ...subprocessEnv(), MERCURY_UNINSTALL_PATHS: paths.join('|'), MERCURY_UNINSTALL_DIRS: onceEmpty.join('|'), MERCURY_UNINSTALL_PID: String(process.pid) },
     join(tmpdir(), `mercury-uninstall-${randomBytes(8).toString('hex')}.ready`),
   )
+}
+
+function win32LayoutFolders(roots: LayoutRoots): string[] {
+  if (!roots.isWindows) return []
+  const above = dirname(roots.binDir)
+  return basename(above) === WIN32_LAYOUT_FOLDER ? [roots.binDir, above] : [roots.binDir]
 }
 
 export function uninstallLayout(roots: LayoutRoots, deps: UninstallDeps = {}): UninstallReport {
@@ -1115,7 +1122,7 @@ export function uninstallLayout(roots: LayoutRoots, deps: UninstallDeps = {}): U
   const preservedConfigHome = getMercuryHome()
   const pending = [...ownSet, ...ownMembers.map(member => join(roots.versionsDir, member))]
   const inUse = roots.isWindows && liesInside(roots.versionsDir, deps.runningFrom ?? runningPayloadDir(), true)
-  if (inUse && pending.length > 0 && (deps.removeAfterExit ?? removeAfterExitOnWindows)(pending, roots.versionsDir)) {
+  if (inUse && pending.length > 0 && (deps.removeAfterExit ?? removeAfterExitOnWindows)(pending, [roots.versionsDir, ...win32LayoutFolders(roots)])) {
     return { removedVersionsDir: false, removedVersionMembers: [], leftVersionMembers: [], preservedVersionsDir: layout !== null && dirMembers(roots.versionsDir).length > ownMembers.length, removedShim: false, removedSetMembers: [], leftSetMembers: [], afterExit: pending, preservedForeign, preservedConfigHome }
   }
   const removedSetMembers: string[] = []
@@ -1150,6 +1157,14 @@ export function uninstallLayout(roots: LayoutRoots, deps: UninstallDeps = {}): U
       }
     } catch (error) {
       passedOver(error)
+    }
+  }
+  for (const folder of win32LayoutFolders(roots)) {
+    try {
+      rmdirSync(folder)
+    } catch (error) {
+      passedOver(error)
+      break
     }
   }
   const removedShim = removedSetMembers.includes(roots.shimPath)

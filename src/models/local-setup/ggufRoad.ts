@@ -178,7 +178,7 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
       }
       try {
         if (answer.value === SETUP_FETCH_VALUE && asset !== undefined) {
-          yield line('engine', 'running', llamaFetchWords(asset, io.home))
+          yield line('engine', 'running', llamaFetchWords(asset, io))
           const fetched = yield* streamed<ChecklistEvent, LlamaFetched>(emit => fetchLlamaEngine(asset, { ...seam, signal, onLine: words => emit(line('engine', 'running', words)) }))
           engines = [fetched.engine, ...engines.filter(row => row.path !== fetched.engine.path)]
           keptAs = fetched.kept ?? ''

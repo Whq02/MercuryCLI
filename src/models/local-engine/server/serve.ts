@@ -247,11 +247,31 @@ function json(response: ServerResponse, status: number, body: unknown, headers: 
   response.end(text)
 }
 
+const REQUEST_BODY_MAX_BYTES = 64 * 1024 ** 2
+
+class RequestTooLarge extends Error {}
+
 function readBody(request: IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
-    const parts: Buffer[] = []
-    request.on('data', chunk => parts.push(chunk as Buffer))
-    request.on('end', () => resolve(Buffer.concat(parts).toString('utf8')))
+    if (Number(request.headers['content-length']) > REQUEST_BODY_MAX_BYTES) {
+      reject(new RequestTooLarge())
+      return
+    }
+    let parts: Buffer[] | undefined = []
+    let held = 0
+    request.on('data', (chunk: Buffer) => {
+      if (parts === undefined) return
+      held += chunk.length
+      if (held <= REQUEST_BODY_MAX_BYTES) {
+        parts.push(chunk)
+        return
+      }
+      parts = undefined
+      reject(new RequestTooLarge())
+    })
+    request.on('end', () => {
+      if (parts !== undefined) resolve(Buffer.concat(parts).toString('utf8'))
+    })
     request.on('error', reject)
   })
 }
@@ -334,39 +354,77 @@ function isLlamaServer(pid: number, platform: NodeJS.Platform): Promise<boolean>
   })
 }
 
-export function readChildPidFile(port: number): { pid: number; token: string } | undefined {
+type ChildRecord = { pid: number; token: string }
+
+function readChildRecords(port: number): ChildRecord[] {
+  let lines: string[]
   try {
-    const [first = '', ...rest] = readFileSync(engineChildPidFile(port), 'utf8').split('\n')
-    const pid = Number(first.trim())
-    return Number.isInteger(pid) && pid > 0 ? { pid, token: rest.join('\n').trim() } : undefined
+    lines = readFileSync(engineChildPidFile(port), 'utf8').split('\n')
   } catch (error) {
-    if (isENOENT(error)) return undefined
+    if (isENOENT(error)) return []
     throw error
   }
+  const records: ChildRecord[] = []
+  for (let at = 0; at < lines.length; at += 2) {
+    const pid = Number(lines[at]!.trim())
+    if (Number.isInteger(pid) && pid > 0) records.push({ pid, token: (lines[at + 1] ?? '').trim() })
+  }
+  return records
 }
 
-export async function reapStaleChild(port: number, platform: NodeJS.Platform, say: (line: string) => void, io: { startToken?: (pid: number, like?: string | null) => Promise<string | null>; isLlamaServer?: (pid: number) => Promise<boolean> } = {}): Promise<boolean> {
-  const stale = readChildPidFile(port)
-  rmSync(engineChildPidFile(port), { force: true })
-  if (stale === undefined || stale.pid === process.pid || stale.token === '') return false
+function writeChildRecords(port: number, records: readonly ChildRecord[]): void {
+  const file = engineChildPidFile(port)
+  if (records.length === 0) {
+    rmSync(file, { force: true })
+    return
+  }
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
+  writeFileSync(file, records.map(record => `${record.pid}\n${record.token}\n`).join(''), { mode: 0o600 })
+}
+
+export function readChildPidFile(port: number): ChildRecord | undefined {
+  return readChildRecords(port)[0]
+}
+
+function forgetChildren(port: number, gone: (record: ChildRecord) => boolean): void {
+  writeChildRecords(port, readChildRecords(port).filter(record => !gone(record)))
+}
+
+type StaleChildIo = { startToken?: (pid: number, like?: string | null) => Promise<string | null>; isLlamaServer?: (pid: number) => Promise<boolean> }
+
+async function settleStaleChild(stale: ChildRecord, platform: NodeJS.Platform, io: StaleChildIo): Promise<'gone' | 'stopped' | 'unread'> {
+  if (stale.pid === process.pid || stale.token === '') return 'gone'
   const live = await (io.startToken ?? getProcessStartTokenAsync)(stale.pid, stale.token)
-  if (live === null || live === '' || live !== stale.token) return false
-  if (!(await (io.isLlamaServer ?? (pid => isLlamaServer(pid, platform)))(stale.pid))) return false
+  if (live === null) return 'unread'
+  if (live !== stale.token) return 'gone'
+  if (!(await (io.isLlamaServer ?? (pid => isLlamaServer(pid, platform)))(stale.pid))) return 'unread'
   try {
     process.kill(stale.pid)
   } catch (error) {
     passedOver(error)
-    return false
+    return (error as NodeJS.ErrnoException).code === 'ESRCH' ? 'gone' : 'unread'
   }
-  say(`[${ENGINE_SPEAKER}] stopped a llama-server left behind by an earlier serve on port ${port} (pid ${stale.pid})`)
-  return true
+  return 'stopped'
+}
+
+export async function reapStaleChild(port: number, platform: NodeJS.Platform, say: (line: string) => void, io: StaleChildIo = {}): Promise<boolean> {
+  const left = readChildRecords(port)
+  if (left.length === 0) rmSync(engineChildPidFile(port), { force: true })
+  let stopped = false
+  for (const stale of left) {
+    const settled = await settleStaleChild(stale, platform, io)
+    if (settled === 'unread') continue
+    forgetChildren(port, record => record.pid === stale.pid && record.token === stale.token)
+    if (settled !== 'stopped') continue
+    say(`[${ENGINE_SPEAKER}] stopped a llama-server left behind by an earlier serve on port ${port} (pid ${stale.pid})`)
+    stopped = true
+  }
+  return stopped
 }
 
 export async function rememberChild(port: number, pid: number, startToken: (pid: number) => Promise<string | null> = getProcessStartTokenAsync): Promise<void> {
   const token = (await startToken(pid)) ?? ''
-  const file = engineChildPidFile(port)
-  mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
-  writeFileSync(file, `${pid}\n${token}\n`, { mode: 0o600 })
+  writeChildRecords(port, [{ pid, token }, ...readChildRecords(port).filter(record => record.pid !== pid)])
 }
 
 type FrontState = 'loading' | 'ready' | 'draining'
@@ -434,13 +492,26 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
   }
   process.on('SIGTERM', () => stop('SIGTERM'))
   process.on('SIGINT', () => stop('SIGINT'))
+  const started = new Set<number>()
+  let recorded: Promise<void> = Promise.resolve()
   process.on('exit', () => {
-    if (child !== undefined && child.exitCode === null && child.signalCode === null) child.kill()
-    if (holdsPort) rmSync(engineChildPidFile(args.port), { force: true })
+    const running = child !== undefined && child.exitCode === null && child.signalCode === null ? child : undefined
+    running?.kill()
+    if (holdsPort) forgetChildren(args.port, record => started.has(record.pid) && record.pid !== running?.pid)
   })
-  const remember = (pid: number): void => {
-    void rememberChild(args.port, pid).catch(error => {
-      logForDebugging(`${ENGINE_SPEAKER}: could not record llama-server pid on port ${args.port}: ${error instanceof Error ? error.message : String(error)}`, { level: 'warn' })
+  const remember = (pid: number): Promise<void> => {
+    started.add(pid)
+    recorded = recorded
+      .then(() => rememberChild(args.port, pid))
+      .catch(error => {
+        logForDebugging(`${ENGINE_SPEAKER}: could not record llama-server pid on port ${args.port}: ${error instanceof Error ? error.message : String(error)}`, { level: 'warn' })
+      })
+    return recorded
+  }
+  const forget = (pid: number): void => {
+    recorded = recorded.then(() => {
+      started.delete(pid)
+      forgetChildren(args.port, record => record.pid === pid)
     })
   }
   let refusedOnGpu: LlamaProjection | undefined
@@ -484,7 +555,10 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
       let body: Rec | undefined
       try {
         body = rec(JSON.parse(await readBody(request)))
-      } catch {
+      } catch (error) {
+        if (error instanceof RequestTooLarge) {
+          return json(response, 413, { error: { message: `the request body is larger than ${REQUEST_BODY_MAX_BYTES / 1024 ** 2} MiB`, type: 'invalid_request_error', param: null, code: 'request_too_large' } }, { connection: 'close' })
+        }
         body = undefined
       }
       if (body === undefined) return json(response, 400, { error: { message: 'the request body is not a JSON object', type: 'invalid_request_error', param: null, code: 'invalid_json' } })
@@ -568,8 +642,16 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
   const seated = async (): Promise<ReturnType<typeof admit>> => {
     let seat = admit()
     while (seat.line === undefined && seat.backend !== 'cpu' && projected(seat) === undefined) {
-      const projection = await askLlamaProjection(llamaBinary, verdicts.argsOf(point, line, seat), { env: childEnv(env), signal: asking.signal, onChild: remember })
-      rmSync(engineChildPidFile(args.port), { force: true })
+      const asked: number[] = []
+      const projection = await askLlamaProjection(llamaBinary, verdicts.argsOf(point, line, seat), {
+        env: childEnv(env),
+        signal: asking.signal,
+        onChild: pid => {
+          asked.push(pid)
+          void remember(pid)
+        },
+      })
+      asked.forEach(forget)
       if (projection === undefined) break
       verdicts.keep(point, line, seat, projection)
       if (projected(seat) === undefined) break
@@ -595,7 +677,7 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
 
   const launch = io.spawnImpl ?? spawn
   child = launch(llamaBinary, verdicts.argsOf(point, line, fit, innerPort), { env: childEnv(env), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
-  if (child.pid !== undefined) remember(child.pid)
+  const remembered = child.pid !== undefined ? remember(child.pid) : recorded
   const take = (chunk: Buffer | string): void => {
     for (const line of String(chunk).split(/\r?\n/)) {
       const trimmed = line.trim()
@@ -637,6 +719,7 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
   )
   if (exited !== null) return exited
   served = (await innerContext(innerPort)) ?? args.window
+  await remembered
   state = 'ready'
   say(`serving ${name} at http://${args.host}:${args.port}/v1 (Mercury's engine: ${llamaCppWords(llama)} on ${fit.backend === 'cpu' ? 'the CPU' : ENGINE_BACKEND_WORDS[fit.backend]}; context: ${served}; prompt cache: ${args.promptCacheGib} GiB; loaded in ${((Date.now() - begun) / 1000).toFixed(1)}s)`)
   return new Promise<number>(() => undefined)

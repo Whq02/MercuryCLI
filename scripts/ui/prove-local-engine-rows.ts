@@ -344,7 +344,7 @@ section('§5 llama.cpp absent: the install row stands first where Mercury instal
   check('while it installs the row says so with the last line of the fetch', lineWith(installing.m, 'install llama.cpp').includes('◐ installing') && flat(installing.m).includes('fetch     sha256 verified · 3eca6041c3a4…') && footer(installing.m).includes('esc closes, it keeps installing'), flat(installing.m))
   installing.m.unmount()
   const win = await factsFor({ llama: LLAMA_ABSENT, platform: 'win32', arch: 'x64' })
-  check('on Windows x64 the plan fetches the zip into the same folder, written the Windows way', win.install?.kind === 'fetch' && win.install.archive === 'llama-b13024-bin-win-cpu-x64.zip' && win.install.commands[1]!.endsWith('into ~\\.local\\share\\mercury-host\\runtime\\llama.cpp\\build\\bin'), JSON.stringify(win.install))
+  check("on Windows x64 the plan fetches the zip into Mercury's folder under %LOCALAPPDATA%, written the Windows way", win.install?.kind === 'fetch' && win.install.archive === 'llama-b13024-bin-win-cpu-x64.zip' && win.install.commands[1]!.endsWith('into %LOCALAPPDATA%\\Mercury\\host\\runtime\\llama.cpp\\build\\bin'), JSON.stringify(win.install))
   const linux = await factsFor({ llama: LLAMA_ABSENT, platform: 'linux', arch: 'x64' })
   const cuda = await open(await factsFor({ llama: LLAMA_ABSENT, platform: 'linux', arch: 'x64', card: { driver: '580.65.06', computeCap: 12 } }), 'claude-opus-5-5')
   await walkTo(cuda.m, 'install llama.cpp')

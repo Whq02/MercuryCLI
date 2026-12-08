@@ -6,6 +6,7 @@ import * as path from 'node:path'
 import { getCwd } from '../../platform/files/cwd.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import {
+  bundledPythonInterpreter,
   defaultInterpreterCandidates,
   resolvePythonDebugAdapter,
   type PythonAdapterResolution,
@@ -15,7 +16,7 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { venvPythonPath } from '../../platform/host-os/programs.js'
 
-export type PythonEnvKind = 'explicit' | 'active-venv' | 'conda' | 'project-venv' | 'system'
+export type PythonEnvKind = 'explicit' | 'active-venv' | 'conda' | 'project-venv' | 'system' | 'bundled'
 
 interface PythonInterpreterSelection {
   state: 'ok'
@@ -169,6 +170,7 @@ function selectionKey(root: string): string {
   return [
     root,
     flagEnv('MERCURY_PYTHON') ?? '',
+    flagEnv('MERCURY_PYTHON_VENDOR_DIR') ?? '',
     hostEnv().VIRTUAL_ENV ?? '',
     hostEnv().CONDA_PREFIX ?? '',
     hostEnv().PATH ?? '',
@@ -208,6 +210,8 @@ export function selectPythonInterpreter(from: string = getCwd()): PythonInterpre
     candidates.push(...pythonEnvironmentInterpreters(root))
     candidates.push({ command: 'python3', envKind: 'system', source: 'python3 on PATH' })
     candidates.push({ command: 'python', envKind: 'system', source: 'python on PATH' })
+    const bundled = bundledPythonInterpreter()
+    if (bundled !== null) candidates.push({ command: bundled, envKind: 'bundled', source: 'the Python Mercury ships' })
   }
 
   const failures: string[] = []

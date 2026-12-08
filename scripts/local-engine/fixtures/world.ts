@@ -96,13 +96,13 @@ export function fakeWorld(prefix: string, opts: { ggufSeeds?: readonly (GgufSour
     ...process.env,
     PATH: asPrograms ? [bin, '/usr/bin', '/bin'].join(delimiter) : `${FAKE_BIN}:/usr/bin:/bin`,
     HOME: home,
-    ...(asPrograms ? { USERPROFILE: home } : {}),
+    ...(asPrograms ? { USERPROFILE: home, LOCALAPPDATA: join(home, 'AppData', 'Local') } : {}),
     HF_HUB_CACHE: cache,
     FAKE_LLAMA_BUN: process.execPath,
     FAKE_LLAMA_SCRIPT,
     ...opts.env,
   }
   const serviceEnv: Record<string, string> = {}
-  for (const key of ['PATH', 'HOME', ...(asPrograms ? ['USERPROFILE'] : []), 'HF_HUB_CACHE', 'FAKE_LLAMA_BUN', 'FAKE_LLAMA_SCRIPT', ...Object.keys(opts.env ?? {})]) if (env[key] !== undefined) serviceEnv[key] = env[key]!
+  for (const key of ['PATH', 'HOME', ...(asPrograms ? ['USERPROFILE', 'LOCALAPPDATA'] : []), 'HF_HUB_CACHE', 'FAKE_LLAMA_BUN', 'FAKE_LLAMA_SCRIPT', ...Object.keys(opts.env ?? {})]) if (env[key] !== undefined) serviceEnv[key] = env[key]!
   return { root, cache, home, cwd, env, serviceEnv, bin }
 }

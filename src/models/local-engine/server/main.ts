@@ -26,7 +26,7 @@ export type EngineLlamaFacts = { found: boolean; binary?: string; pinned?: boole
 export async function readLlamaFacts(io: EngineServerIo = {}): Promise<EngineLlamaFacts> {
   const env = io.env ?? hostEnv()
   const home = io.home ?? homedir()
-  const runtime = llamaRuntimeBin(home)
+  const runtime = llamaRuntimeBin(home, io.platform ?? process.platform, env)
   if (io.llamaServer !== undefined) return { ...(await namedLlamaServer(io.llamaServer, env)), runtime, release: LLAMACPP_RELEASE }
   const resolved = await resolveLlamaServer({ env, home, needs: ENGINE_LINE_NEEDS, ...(io.platform !== undefined ? { platform: io.platform } : {}) })
   return { ...resolved, runtime, release: LLAMACPP_RELEASE }

@@ -3,9 +3,10 @@ import { createHash } from 'node:crypto'
 import { closeSync, constants, copyFileSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
-import { ENGINE_USER_AGENT, LLAMACPP_BUILD_FLOOR, LLAMACPP_RELEASE, LLAMACPP_RUNTIME_BIN, executable, llamaReleaseFiles, llamaReleasePick, llamaStanding, type GraphicsDrivers, type LlamaGlibcShort, type LlamaReleaseAsset, type LlamaReleaseFile, type LlamaReleasePick } from './identity.js'
+import { ENGINE_USER_AGENT, LLAMACPP_BUILD_FLOOR, LLAMACPP_RELEASE, LLAMACPP_RUNTIME_BIN, LLAMACPP_RUNTIME_BIN_WIN32, executable, llamaReleaseFiles, llamaReleasePick, llamaStanding, type GraphicsDrivers, type LlamaGlibcShort, type LlamaReleaseAsset, type LlamaReleaseFile, type LlamaReleasePick } from './identity.js'
 import type { EngineGpu } from './models.js'
 import { llamaCardKeptBytes } from './projection.js'
+import { sha256OfFile } from './pull.js'
 import { readGlibcVersion, readGraphicsDrivers } from '../../local-server/acceleratorTruth.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { envPathDirs, executableName } from '../../../platform/host-os/programs.js'
@@ -24,8 +25,14 @@ export type LlamaServerVersion = { version?: string; build?: string; commit?: st
 
 type LlamaServerFound = { binary: string } & LlamaServerVersion
 
-export function llamaRuntimeBin(home: string = homedir()): string {
-  return join(home, ...LLAMACPP_RUNTIME_BIN)
+export function llamaRuntimeBin(home: string = homedir(), platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = hostEnv()): string {
+  if (platform !== 'win32') return join(home, ...LLAMACPP_RUNTIME_BIN)
+  return join((home === homedir() && env.LOCALAPPDATA) || join(home, 'AppData', 'Local'), ...LLAMACPP_RUNTIME_BIN_WIN32)
+}
+
+export function llamaRuntimeBins(home: string = homedir(), platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = hostEnv()): string[] {
+  const bin = llamaRuntimeBin(home, platform, env)
+  return platform === 'win32' ? [bin, join(home, ...LLAMACPP_RUNTIME_BIN)] : [bin]
 }
 
 function llamaServerCandidates(io: LlamaIo = {}): string[] {
@@ -34,7 +41,7 @@ function llamaServerCandidates(io: LlamaIo = {}): string[] {
   const home = io.home ?? homedir()
   const name = executableName('llama-server', platform)
   const pathDirs = envPathDirs(env, platform)
-  const dirs = [llamaRuntimeBin(home), ...pathDirs]
+  const dirs = [...llamaRuntimeBins(home, platform, env), ...pathDirs]
   return [...new Set(dirs.map(dir => join(dir, name)))]
 }
 
@@ -88,7 +95,7 @@ export async function resolveLlamaServer(io: LlamaIo & { needs: readonly LlamaNe
   const env = io.env ?? hostEnv()
   const platform = io.platform ?? process.platform
   const askHelp = io.help ?? ((binary, childEnv) => runLlamaServer(binary, ['--help'], childEnv))
-  const runtime = llamaRuntimeBin(io.home ?? homedir())
+  const runtimes = llamaRuntimeBins(io.home ?? homedir(), platform, env)
   const refusals: LlamaRefusal[] = []
   for (const binary of llamaServerCandidates(io).filter(exists)) {
     const version = await readLlamaServerVersion(binary, env)
@@ -97,7 +104,7 @@ export async function resolveLlamaServer(io: LlamaIo & { needs: readonly LlamaNe
     const lacks = help === undefined ? [] : llamaLacks(help.said, io.needs)
     if (standing !== 'old' && lacks.length === 0) {
       const gpu = await readLlamaGpu(binary, env)
-      return { found: true, binary, pinned: binary.startsWith(runtime) && standing === 'pin', ...version, ...(gpu !== undefined ? { gpu } : {}) }
+      return { found: true, binary, pinned: runtimes.some(runtime => binary.startsWith(runtime)) && standing === 'pin', ...version, ...(gpu !== undefined ? { gpu } : {}) }
     }
     refusals.push({ binary, old: standing === 'old', words: standing === 'old' ? `${binary} is build ${version.build}` : help!.code !== 0 && lacks.length === io.needs.length ? notStartingWords(binary, help!, '--help', platform) : `${binary} does not take ${lacks.join(', ')}, which Mercury's engine passes` })
   }
@@ -207,7 +214,7 @@ const keptDay = (ms: number): string => {
 
 export async function keptLlamaServer(io: LlamaIo = {}): Promise<{ server: string; kept: string; already: boolean } | undefined> {
   const platform = io.platform ?? process.platform
-  const bin = llamaRuntimeBin(io.home ?? homedir())
+  const bin = llamaRuntimeBin(io.home ?? homedir(), platform, io.env ?? hostEnv())
   const server = join(bin, executableName('llama-server', platform))
   const stat = statSync(server, { throwIfNoEntry: false })
   if (stat === undefined || !stat.isFile()) return undefined
@@ -226,7 +233,7 @@ export async function fetchLlamaRelease(asset: LlamaReleaseAsset, io: LlamaFetch
   const env = io.env ?? hostEnv()
   const fetchImpl = io.fetchImpl ?? fetch
   const step = io.onStep ?? (() => undefined)
-  const bin = llamaRuntimeBin(io.home ?? homedir())
+  const bin = llamaRuntimeBin(io.home ?? homedir(), platform, env)
   const stage = `${join(bin, '..', '..')}.fetch-${process.pid}`
   const files = llamaReleaseFiles(asset)
   const of = files.reduce((sum, file) => sum + file.bytes, 0)
@@ -282,10 +289,13 @@ export async function fetchLlamaRelease(asset: LlamaReleaseAsset, io: LlamaFetch
     let placed: number | undefined
     for (const file of files) {
       const archive = join(stage, file.name)
-      if (file.name.endsWith('.zip')) {
+      const zipped = file.name.endsWith('.zip') ? readFileSync(archive) : undefined
+      const reread = zipped !== undefined ? createHash('sha256').update(zipped).digest('hex') : await sha256OfFile(archive)
+      if (reread !== file.sha256) throw new LlamaInstallError(`${file.name} changed on disk after its sha256 was verified (${reread.slice(0, 12)}… for ${file.sha256.slice(0, 12)}…)`)
+      if (zipped !== undefined) {
         const { unzipFile } = await import('../../../platform/archive/zip.js')
         placed ??= 0
-        for (const [name, data] of Object.entries(await unzipFile(readFileSync(archive), { maxEntryBytes: 2048 * MIB, maxTotalBytes: 4096 * MIB }))) {
+        for (const [name, data] of Object.entries(await unzipFile(zipped, { maxEntryBytes: 2048 * MIB, maxTotalBytes: 4096 * MIB }))) {
           if (name.endsWith('/') || basename(name) === '') continue
           writeFileSync(join(bin, basename(name)), data)
           placed += 1
@@ -314,7 +324,7 @@ export async function installLlamaServer(io: LlamaInstallIo = {}): Promise<Llama
     else if (step.step === 'bytes') say(`downloading ${megabytes(step.got)} of ${megabytes(step.of)} MB`)
     else say(`sha256 verified · ${step.file.sha256.slice(0, 12)}…`)
   }
-  const bin = llamaRuntimeBin(io.home ?? homedir())
+  const bin = llamaRuntimeBin(io.home ?? homedir(), platform, env)
   let fetched: Awaited<ReturnType<typeof fetchLlamaRelease>>
   try {
     fetched = await fetchLlamaRelease(asset, { ...io, onStep })

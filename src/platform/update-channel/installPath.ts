@@ -6,8 +6,9 @@ import { flagEnv } from '../substrate/flagRegistry.js'
 import { subprocessEnv } from '../processes/subprocessEnv.js'
 import { whichSync, resolveExecutable } from '../processes/which.js'
 import { stripExtendedLengthPrefix } from '../files/windowsPaths.js'
-import { pathEntryEquals, resolveLayoutRoots, type LayoutRoots } from './installLayout.js'
-import { isNpmWrapperCommand, resolveInstallProvenance } from './installProvenance.js'
+import { pathEntryEquals, readCurrentVersion, resolveLayoutRoots, type LayoutRoots } from './installLayout.js'
+import { isNpmWrapperCommand, isSourceCheckout, resolveInstallProvenance, type InstallProvenanceV1 } from './installProvenance.js'
+import { comparePrivateVersions, parsePrivateVersion } from './channelCore.js'
 import { passedOver } from '../errors/passedOver.js'
 import { hostEnv } from '../environment/hostEnv.js'
 import { stripExtendedLengthPrefixForPlatform } from '../host-os/paths.js'
@@ -45,7 +46,7 @@ export type PathRemovalOutcome =
   | { state: 'refused'; dir: string; reason: string }
 
 export type PathEntryOutcome =
-  | { state: 'on-path'; dir: string; line: string }
+  | { state: 'on-path'; dir: string; line: string; note?: string }
   | { state: 'reachable'; dir: string; resolved: string; line: string }
   | { state: 'present'; dir: string; targets: string[]; line: string; note?: string }
   | { state: 'would-write'; dir: string; targets: string[]; line: string; note?: string }
@@ -207,6 +208,17 @@ export function commandOnPathWarning(
   return [fact, fix]
 }
 
+export function staleStableCommandWarning(roots: LayoutRoots, found: CommandOnPath, own: Pick<InstallProvenanceV1, 'kind' | 'evidence' | 'version' | 'activeRoot'>): [fact: string, fix: string] | null {
+  if (found.state !== 'stable' || own.kind === 'managed' || isSourceCheckout(own)) return null
+  const managed = readCurrentVersion(roots)
+  const theirs = managed === null ? null : parsePrivateVersion(managed)
+  const ours = parsePrivateVersion(own.version)
+  if (theirs === null || ours === null || comparePrivateVersions(theirs, ours) >= 0) return null
+  return [
+    `the \`mercury\` your shell runs is ${found.resolved} — the stable command of the managed install (${managed}), older than this Mercury (${own.version}), which runs from ${own.activeRoot}`,
+    'run `mercury update` to bring that install up to date, or `mercury install --uninstall` to remove it',
+  ]
+}
 
 interface Decision {
   outcome: PathEntryOutcome
@@ -326,11 +338,21 @@ function decideWin32(roots: LayoutRoots, io: PathEntryIo): Decision {
   return { outcome: { state: 'would-write', dir, targets: [WIN32_USER_PATH_STORE], line }, apply }
 }
 
+function commandAheadOnPath(roots: LayoutRoots, io: PathEntryIo, ahead: readonly string[]): string | undefined {
+  const found = commandOnPath(roots, io.resolveCommand)
+  if (found.state !== 'other' || !ahead.some(entry => pathEntryEquals(entry, dirname(found.resolved), roots.isWindows))) return undefined
+  return commandOnPathWarning(roots, found, 'the stable command', io)?.join('\n')
+}
+
 function decide(roots: LayoutRoots, io: PathEntryIo): Decision {
   const dir = roots.binDir
   const line = manualPathLine(roots, io)
-  const onPath = (io.env.PATH ?? '').split(roots.isWindows ? ';' : ':').some(entry => pathEntryEquals(entry, dir, roots.isWindows))
-  if (onPath) return { outcome: { state: 'on-path', dir, line } }
+  const entries = (io.env.PATH ?? '').split(roots.isWindows ? ';' : ':')
+  const at = entries.findIndex(entry => pathEntryEquals(entry, dir, roots.isWindows))
+  if (at >= 0) {
+    const note = at > 0 ? commandAheadOnPath(roots, io, entries.slice(0, at)) : undefined
+    return { outcome: { state: 'on-path', dir, line, ...(note !== undefined ? { note } : {}) } }
+  }
   const resolved = io.resolveCommand('mercury')
   if (resolved !== null) {
     const members = [roots.shimPath, ...(roots.shimSetPaths ?? [])]

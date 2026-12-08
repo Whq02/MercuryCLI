@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { isAbsolute, join, relative, resolve } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { LayoutRoots } from '../../src/platform/update-channel/installLayout.js'
 import { removeScratch } from '../lib/removeScratch.ts'
@@ -429,8 +429,7 @@ console.log('── §7a uninstall removals route the win32 transient-lock law �
 
 console.log('── §7d a Windows uninstall run from the install it removes hands what is in use to a helper that runs after it ──')
 {
-  const mkInUse = (name: string, isWindows: boolean): LayoutRoots => {
-    const bin = join(scratch, `${name}-bin`)
+  const mkInUse = (name: string, isWindows: boolean, bin = join(scratch, `${name}-bin`)): LayoutRoots => {
     const versions = join(scratch, `${name}-versions`)
     mkdirSync(join(versions, '9.9.0-beta.1'), { recursive: true })
     writeFileSync(join(versions, '9.9.0-beta.1', 'mercury.mjs'), '// payload\n')
@@ -445,12 +444,12 @@ console.log('── §7d a Windows uninstall run from the install it removes han
   }
   const inUse = mkInUse('inuse', true)
   const home = join(inUse.versionsDir, '9.9.0-beta.1')
-  const handed: Array<{ paths: string[]; dir: string }> = []
-  const deferred = uninstallLayout(inUse, { runningFrom: home.toUpperCase().replace(/\//g, '\\'), removeAfterExit: (paths, dir) => { handed.push({ paths: [...paths], dir }); return true } })
+  const handed: Array<{ paths: string[]; onceEmpty: string[] }> = []
+  const deferred = uninstallLayout(inUse, { runningFrom: home.toUpperCase().replace(/\//g, '\\'), removeAfterExit: (paths, onceEmpty) => { handed.push({ paths: [...paths], onceEmpty: [...onceEmpty] }); return true } })
   check('in use: nothing is deleted while the command runs, so no folder is left half gone and no launcher vanishes under its own shell',
     existsSync(join(home, 'mercury.mjs')) && existsSync(inUse.shimPath) && existsSync(join(inUse.binDir, 'mercury')) && existsSync(join(inUse.versionsDir, 'current.txt')) && deferred.removedSetMembers.length === 0 && deferred.removedVersionMembers.length === 0 && deferred.leftVersionMembers.length === 0 && deferred.leftSetMembers.length === 0)
   check('in use: the helper is handed both launchers, the version and its pointer, and the versions folder (the running path is matched whatever its case and slashes)',
-    handed.length === 1 && handed[0]!.dir === inUse.versionsDir && [...handed[0]!.paths].sort().join() === [inUse.shimPath, join(inUse.binDir, 'mercury'), home, join(inUse.versionsDir, 'current.txt')].sort().join() && [...deferred.afterExit].sort().join() === [...handed[0]!.paths].sort().join(), JSON.stringify(handed))
+    handed.length === 1 && handed[0]!.onceEmpty.join() === [inUse.versionsDir, inUse.binDir].join() && [...handed[0]!.paths].sort().join() === [inUse.shimPath, join(inUse.binDir, 'mercury'), home, join(inUse.versionsDir, 'current.txt')].sort().join() && [...deferred.afterExit].sort().join() === [...handed[0]!.paths].sort().join(), JSON.stringify(handed))
   const deferredLines = formatUninstallReport(inUse, deferred).split('\n')
   check('in use: the report says each goes once the command has ended',
     deferredLines[0] === `removed once this command has ended (this Mercury runs from it until then): the Mercury versions in ${inUse.versionsDir}` && deferredLines[1] === `removed once this command has ended: ${inUse.shimPath}` && deferredLines[2] === `removed once this command has ended: ${join(inUse.binDir, 'mercury')}`, deferredLines.join(' | '))
@@ -471,6 +470,25 @@ console.log('── §7d a Windows uninstall run from the install it removes han
   const posixInside = mkInUse('inuse-posix', false)
   const unlinked = uninstallLayout(posixInside, { runningFrom: join(posixInside.versionsDir, '9.9.0-beta.1'), removeAfterExit: () => { asked++; return true } })
   check('off Windows a running file can be unlinked: the uninstall removes at once and asks no helper', asked === 0 && unlinked.afterExit.length === 0 && unlinked.removedVersionsDir && unlinked.removedShim)
+  check("off Windows the launcher's folder is the user's own (~/.local/bin): it stays, empty or not", existsSync(posixInside.binDir))
+  const ownBin = (name: string): string => join(scratch, name, 'Local', 'Mercury', 'bin')
+  const anotherBuild = { runningFrom: join(scratch, 'another-build') }
+  const own = mkInUse('own', true, ownBin('own'))
+  const ownGone = uninstallLayout(own, anotherBuild)
+  check('a Windows uninstall leaves no empty folder of its own: with both launchers gone, <LocalAppData>\\Mercury\\bin and the Mercury folder above it go too; the folder they stood in stays', ownGone.removedSetMembers.length === 2 && !existsSync(own.binDir) && !existsSync(dirname(own.binDir)) && existsSync(dirname(dirname(own.binDir))))
+  const ownShared = mkInUse('own-shared', true, ownBin('own-shared'))
+  const usersFile = join(dirname(ownShared.binDir), 'notes.md')
+  writeFileSync(usersFile, "a file of the user's\n")
+  uninstallLayout(ownShared, anotherBuild)
+  check("a file of the user's in the Mercury folder keeps that folder and the file: bin alone goes", !existsSync(ownShared.binDir) && readFileSync(usersFile, 'utf8') === "a file of the user's\n")
+  const ownForeign = mkInUse('own-foreign', true, ownBin('own-foreign'))
+  writeFileSync(join(ownForeign.binDir, 'mercury'), '#!/bin/sh\n# operator-owned launcher\n')
+  const foreignKept = uninstallLayout(ownForeign, anotherBuild)
+  check('a launcher that is not Mercury\'s keeps bin and Mercury standing around it', foreignKept.preservedForeign.length === 1 && existsSync(join(ownForeign.binDir, 'mercury')) && !existsSync(ownForeign.shimPath))
+  const ownInUse = mkInUse('own-in-use', true, ownBin('own-in-use'))
+  let onceEmptied: string[] = []
+  uninstallLayout(ownInUse, { runningFrom: join(ownInUse.versionsDir, '9.9.0-beta.1'), removeAfterExit: (_paths, onceEmpty) => { onceEmptied = [...onceEmpty]; return true } })
+  check('in use: the helper is handed the versions folder, then bin, then Mercury, each to remove once it is empty; nothing goes while the command runs', onceEmptied.join() === [ownInUse.versionsDir, ownInUse.binDir, dirname(ownInUse.binDir)].join() && existsSync(ownInUse.shimPath), onceEmptied.join())
   const wordOf = (name: string): string => join(scratch, `${name}.ready`)
   const said = startDetachedAndAwaitWord(process.execPath, ['-e', "setTimeout(() => require('node:fs').writeFileSync(process.env.MERCURY_UNINSTALL_READY, 'ready'), 300)"], process.env, wordOf('said'), 150)
   check('a helper that writes its word is known to run: the command may say the files go after it', said && existsSync(wordOf('said')))

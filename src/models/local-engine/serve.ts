@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from 'node:fs'
+import { closeSync, fstatSync, openSync, readFileSync, readSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { freemem } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -182,10 +182,9 @@ async function portFree(port: number): Promise<boolean> {
   })
 }
 
-export async function pickEnginePort(preferred: number, free: (port: number) => Promise<boolean> = portFree): Promise<EnginePortPick> {
-  if (await free(preferred)) return { port: preferred }
-  for (let port = preferred + 1; port < preferred + 50; port += 1) {
-    if (await free(port)) return { port, busy: { port: preferred } }
+export async function pickEnginePort(preferred: number, free: (port: number) => Promise<boolean> = portFree, lost: readonly number[] = []): Promise<EnginePortPick> {
+  for (let port = preferred; port < preferred + 50; port += 1) {
+    if (!lost.includes(port) && (await free(port))) return port === preferred ? { port } : { port, busy: { port: preferred } }
   }
   throw new EngineStartError(`no free port from ${preferred} on`, null)
 }
@@ -224,9 +223,15 @@ export function engineServiceSpec(entry: string, point: ServePoint, window: numb
 function logTail(record: ServiceRecord | null, bytes = 65_536): string {
   if (record === null) return ''
   try {
-    const size = statSync(record.logFile).size
-    const start = Math.max(record.logStartByte ?? 0, size - bytes)
-    return readFileSync(record.logFile, 'utf8').slice(start)
+    const log = openSync(record.logFile, 'r')
+    try {
+      const size = fstatSync(log).size
+      const start = Math.max(record.logStartByte ?? 0, size - bytes)
+      const tail = Buffer.alloc(Math.max(0, size - start))
+      return tail.toString('utf8', 0, readSync(log, tail, 0, tail.length, start))
+    } finally {
+      closeSync(log)
+    }
   } catch (error) {
     passedOver(error)
     return ''
@@ -288,48 +293,59 @@ export async function startEngine(request: EngineServeRequest, io: ServeIo = {})
     throw new EngineStartError(`${gibWords(needBytes)} needed · ${gibWords(freeBytes)} free${live !== null ? ` once ${live.name} stops` : ''}`, null, { needBytes, freeBytes, offers, ...(holds !== undefined ? { window: holds } : {}) })
   }
   if (live !== null) warnings.push(...(await stopEngine(live.name, scoped)).warnings)
-  const pick = await pickEnginePort(request.port ?? rememberedEnginePort(scoped) ?? ENGINE_DEFAULT_PORT)
-  io.onPort?.(pick)
+  const preferred = request.port ?? rememberedEnginePort(scoped) ?? ENGINE_DEFAULT_PORT
   const held = [...(alone.fits && alone.backend !== 'cpu' && !(placed.fits && placed.backend !== 'cpu') ? ['--backend', 'cpu'] : []), ...(placed.fits && placed.kv !== alone.kv ? ['--kv-cache', placed.kv] : [])]
-  const spec = engineServiceSpec(entry, point, request.window, pick.port, cwd, name, io.serviceEnv ?? {}, role, held)
-  const started = await startService({ spec, sessionId, ...(io.owner !== undefined ? { owner: io.owner } : {}) })
-  if ('error' in started) throw new EngineStartError(started.error, null)
-  const record: EngineServedRecord = {
-    repo: point.repo,
-    name,
-    port: pick.port,
-    window: request.window,
-    pid: started.record.pid ?? 0,
-    startedAt: new Date(started.record.startedAt ?? Date.now()).toISOString(),
-    project: cwd,
-    ...(pick.busy !== undefined ? { busy: pick.busy } : {}),
-    promptCacheGib: point.promptCacheGib,
-    ...(placed.fits ? { backend: placed.backend, kv: placed.kv } : {}),
-  }
-  writeServedRecord(record, scoped)
   const begun = Date.now()
   const deadline = begun + (io.startWaitMs ?? ENGINE_START_WAIT_MS)
+  const lost: number[] = []
+  let pick: EnginePortPick
+  let record: EngineServedRecord
   for (;;) {
-    if (io.signal?.aborted) {
-      await stopEngine(name, scoped)
-      throw new EngineStartError('the start was stopped', null)
+    pick = await pickEnginePort(preferred, portFree, lost)
+    io.onPort?.(pick)
+    const spec = engineServiceSpec(entry, point, request.window, pick.port, cwd, name, io.serviceEnv ?? {}, role, held)
+    const started = await startService({ spec, sessionId, ...(io.owner !== undefined ? { owner: io.owner } : {}) })
+    if ('error' in started) throw new EngineStartError(started.error, null)
+    record = {
+      repo: point.repo,
+      name,
+      port: pick.port,
+      window: request.window,
+      pid: started.record.pid ?? 0,
+      startedAt: new Date(started.record.startedAt ?? Date.now()).toISOString(),
+      project: cwd,
+      ...(pick.busy !== undefined ? { busy: pick.busy } : {}),
+      promptCacheGib: point.promptCacheGib,
+      ...(placed.fits ? { backend: placed.backend, kv: placed.kv } : {}),
     }
-    const ready = await waitForReady(cwd, service, 500)
-    if (ready.ready) break
-    const state = ready.record?.state
-    if (ready.record === null || state === 'failed' || state === 'stopped') {
-      const tail = logTail(ready.record)
-      if (role === 'session' || readServedRecord(scoped)?.port === pick.port) writeServedRecord(null, scoped)
-      const exit = { code: ready.record?.lastExitCode ?? null, signal: ready.record?.lastExitCode === -1 ? 'SIGKILL' : null }
-      const refusal = readEngineRefusal(tail, { window: request.window, ladder: engineLadder(point, machine), exit })
-      throw new EngineStartError(refusal.line, refusal)
+    writeServedRecord(record, scoped)
+    let outbid = false
+    for (;;) {
+      if (io.signal?.aborted) {
+        await stopEngine(name, scoped)
+        throw new EngineStartError('the start was stopped', null)
+      }
+      const ready = await waitForReady(cwd, service, 500)
+      if (ready.ready) break
+      const state = ready.record?.state
+      if (ready.record === null || state === 'failed' || state === 'stopped') {
+        const tail = logTail(ready.record)
+        if (role === 'session' || readServedRecord(scoped)?.port === pick.port) writeServedRecord(null, scoped)
+        const exit = { code: ready.record?.lastExitCode ?? null, signal: ready.record?.lastExitCode === -1 ? 'SIGKILL' : null }
+        const refusal = readEngineRefusal(tail, { window: request.window, ladder: engineLadder(point, machine), exit })
+        if (refusal.kind !== 'port' || refusal.port !== pick.port) throw new EngineStartError(refusal.line, refusal)
+        outbid = true
+        break
+      }
+      io.onLoading?.(Math.round((Date.now() - begun) / 1000))
+      if (Date.now() >= deadline) {
+        await stopEngine(name, scoped)
+        throw new EngineStartError('the model did not finish loading', null)
+      }
+      await pause(0)
     }
-    io.onLoading?.(Math.round((Date.now() - begun) / 1000))
-    if (Date.now() >= deadline) {
-      await stopEngine(name, scoped)
-      throw new EngineStartError('the model did not finish loading', null)
-    }
-    await pause(0)
+    if (!outbid) break
+    lost.push(pick.port)
   }
   try {
     ;(io.rememberPort ?? rememberEnginePort)(pick.port)
