@@ -20,7 +20,7 @@ let failures = 0
 const win32FailHint =
   'fix: the seam is decideWin32ConsoleUtf8, parseChcpCodepage, chcpSpawnShape, ensureWin32ConsoleUtf8 and restoreWin32ConsoleNow in src/platform/node-runtime/win32Console.ts (the MERCURY_WIN32_UTF8 entry is in FLAG_REGISTRY); change the function this check names, or rebuild dist with bun run build.ts for the bundle checks'
 const check = (name: string, cond: boolean, detail = ''): void => {
-  console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${name}${cond || !detail ? '' : ` — ${detail}`}${cond ? '' : ` — ${hint}`}`)
+  console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${name}${cond || !detail ? '' : ` — ${detail}`}${cond ? '' : ` — ${win32FailHint}`}`)
   if (!cond) failures++
 }
 const section = (s: string): void => console.log(`\n── ${s} ──`)
