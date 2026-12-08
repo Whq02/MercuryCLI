@@ -8,6 +8,7 @@ import type { Message } from '../message-shapes/message.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { logError } from '../../platform/logs/errorLog.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { isOwnerKey, MAIN_LANE, parseOwnerKey } from '../run-owner/ownerKey.js'
 import { jsonParse, jsonStringify } from '../../platform/logs/slowOperations.js'
 import {
   diffPrefixFingerprints,
@@ -54,6 +55,7 @@ type PromptStateSnapshot = {
   querySource: string
   model: string
   agentId?: string | null
+  ownerKey?: string
   globalCacheStrategy?: 'tool_based' | 'system_prompt' | 'none'
   betas?: readonly string[]
   flowActive?: boolean
@@ -180,10 +182,15 @@ const DIFF_ID_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789'
 const laneStates = new Map<string, LaneState>()
 const receipts: PromptCacheBreakReceipt[] = []
 
-function resolveStateKey(querySource: string, agentId?: string | null): string | null {
-  if (querySource === 'compact') return agentId !== undefined && agentId !== null && laneStates.has(agentId) ? agentId : 'main_thread'
+function resolveStateKey(querySource: string, agentId?: string | null, ownerKey?: string): string | null {
+  if (querySource === 'compact') return foldedLaneKey(ownerKey)
   if (!TRACKED_SOURCE_PREFIXES.some(prefix => querySource.startsWith(prefix))) return null
   return agentId !== undefined && agentId !== null ? agentId : querySource
+}
+
+function foldedLaneKey(ownerKey: string | undefined): string {
+  const lane = ownerKey !== undefined && isOwnerKey(ownerKey) ? parseOwnerKey(ownerKey).lane : MAIN_LANE
+  return lane === MAIN_LANE ? 'main_thread' : lane.replace(/^agent:/, '')
 }
 
 function safeStringify(value: unknown): string {
@@ -334,7 +341,7 @@ async function writeDiffPatch(
 
 export function recordPromptState(snapshot: PromptStateSnapshot): void {
   try {
-    const key = resolveStateKey(snapshot.querySource, snapshot.agentId)
+    const key = resolveStateKey(snapshot.querySource, snapshot.agentId, snapshot.ownerKey)
     if (key === null) return
 
     const lane: CacheLane = snapshot.lane ?? 'anthropic'
@@ -528,9 +535,10 @@ export async function checkResponseForCacheBreak(
   messages: Message[],
   agentId?: string | null,
   _requestId?: string | null,
+  ownerKey?: string,
 ): Promise<void> {
   try {
-    const key = resolveStateKey(querySource, agentId)
+    const key = resolveStateKey(querySource, agentId, ownerKey)
     if (key === null) return
     const state = laneStates.get(key)
     if (state === undefined) return

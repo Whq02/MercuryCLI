@@ -137,6 +137,7 @@ export function settleCompatUsage(ctx: CompatAttemptCtx, settleUsage: (faultCode
       ctx.messages,
       options.agentId,
       null,
+      options.ownerKey,
     )
   }
   const cutFinish = finish !== undefined && finish.reason !== 'stop' && finish.reason !== 'tool_calls' ? (finish.rawReason ?? finish.reason) : undefined

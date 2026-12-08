@@ -62,7 +62,7 @@ const oldHistory = [
 
 async function drive(snap: Snap, cacheRead: number, messages: never[] = []): Promise<number> {
   det.recordPromptState(snap)
-  await det.checkResponseForCacheBreak(snap.querySource, cacheRead, 1000, messages, snap.agentId)
+  await det.checkResponseForCacheBreak(snap.querySource, cacheRead, 1000, messages, snap.agentId, null, snap.ownerKey)
   return det.recentCacheBreakReceipts().length
 }
 
@@ -203,28 +203,46 @@ section('§D every change is seen, the diff is the whole prompt state, lanes sha
 
 section('§E a fold is diagnosed against the conversation it folds')
 {
+  const { processOwnerForLane } = await import('../../src/engine/run-owner/resolveOwner.ts')
   det.resetPromptCacheBreakDetection()
   const strict = (on: boolean): Array<Record<string, unknown>> => [...TOOLS('Alpha'), { name: 'StructuredOutput', description: 'the yield', input_schema: { type: 'object' }, ...(on ? { strict: true } : {}) }]
   const lead = baseSnap({ system: [{ text: 'the lead system prompt' }] })
-  const seat = baseSnap({ querySource: 'agent:custom', agentId: 'afoldseat0001', system: [{ text: 'the seat system prompt' }], toolSchemas: strict(true) as never })
-  const fold = (snap: Snap, over: Partial<Snap> = {}): Snap => ({ ...snap, querySource: 'compact', ...over }) as Snap
+  const seatOf = (agentId: string): Snap => baseSnap({ querySource: 'agent:custom', agentId, system: [{ text: `the system prompt of ${agentId}` }], toolSchemas: strict(true) as never })
+  const foldOf = (snap: Snap, over: Partial<Snap> = {}): Snap => ({ ...snap, querySource: 'compact', ownerKey: String(processOwnerForLane(snap.agentId)), ...over }) as Snap
+  const seat = seatOf('afoldseat0001')
   await drive(lead, 50_000)
   await drive(seat, 40_000)
   await drive(seat, 40_000)
-  let n = await drive(fold(seat), 40_500)
+  let n = await drive(foldOf(seat), 40_500)
   check('a seat\'s fold that sends the seat\'s own prompt and reads its cache mints no receipt', n === 0, `receipts=${n}: ${det.recentCacheBreakReceipts().at(-1)?.reason}`)
-  n = await drive(fold(seat, { toolSchemas: strict(false) as never }), 9_000)
+  n = await drive(foldOf(seat, { toolSchemas: strict(false) as never }), 9_000)
   const seatBreak = det.recentCacheBreakReceipts().at(-1)
   check('a seat\'s fold that drops the strict flag from its tools is read against the seat\'s prompt: tools changed, system unchanged, the seat named', n === 1 && seatBreak?.agentId === 'afoldseat0001' && seatBreak.classes?.toolSchemasChanged === true && seatBreak.classes.systemPromptChanged === false && seatBreak.cacheReadPrev === 40_500, JSON.stringify(seatBreak))
   n = await drive(lead, 9_000, oldHistory)
   const leadBreak = det.recentCacheBreakReceipts().at(-1)
   check('the lead\'s lane keeps the lead\'s own prompt through a seat\'s fold: the lead\'s next drop reads as unchanged, not as the seat\'s prompt', n === 2 && leadBreak !== undefined && leadBreak.agentId === undefined && leadBreak.classes === undefined && leadBreak.cacheReadPrev === 50_000, JSON.stringify(leadBreak))
   await drive(lead, 50_000)
-  n = await drive(fold(lead, { agentId: 'aforkminted0001' }), 50_500)
+  n = await drive(foldOf(lead, { agentId: 'aforkminted0001' }), 50_500)
   check('the lead\'s fork fold, whose fork-minted agentId names no lane, is read against the lead\'s lane', n === 2, `receipts=${n}: ${det.recentCacheBreakReceipts().at(-1)?.reason}`)
-  n = await drive(fold(lead, { agentId: 'aforkminted0002', toolSchemas: TOOLS('Alpha', 'Beta', 'Gamma') as never }), 5_000)
+  n = await drive(foldOf(lead, { agentId: 'aforkminted0002', toolSchemas: TOOLS('Alpha', 'Beta', 'Gamma') as never }), 5_000)
   const leadFoldBreak = det.recentCacheBreakReceipts().at(-1)
   check('and a lead fold that changed the lead\'s tools is diagnosed as that change', n === 3 && leadFoldBreak?.classes?.addedTools.join(',') === 'Gamma' && leadFoldBreak.classes.systemPromptChanged === false, JSON.stringify(leadFoldBreak?.classes))
+
+  det.resetPromptCacheBreakDetection()
+  const evicted = seatOf('aevictedseat01')
+  await drive(evicted, 50_000)
+  await drive(lead, 50_000)
+  for (let other = 0; other < 9; other++) await drive(seatOf(`aotherseat000${other}`), 50_000)
+  n = await drive(foldOf(evicted), 8_000)
+  check('a seat whose lane nine later seats evicted folds with its own prompt and is not read against the lead\'s: no receipt', n === 0, `receipts=${n}: ${det.recentCacheBreakReceipts().at(-1)?.reason}`)
+
+  det.resetPromptCacheBreakDetection()
+  await drive(lead, 50_000)
+  await drive(lead, 50_000)
+  const coldFold = await drive(foldOf(seatOf('aresumedseat01')), 8_000)
+  n = await drive(lead, 9_000, oldHistory)
+  const coldLead = det.recentCacheBreakReceipts().at(-1)
+  check('a resumed seat that has no lane yet folds without reading or writing the lead\'s: no receipt for its fold, and the lead\'s next drop reads as unchanged against the lead\'s own 50k', coldFold === 0 && n === 1 && coldLead !== undefined && coldLead.querySource === 'main_thread' && coldLead.classes === undefined && coldLead.cacheReadPrev === 50_000, JSON.stringify(det.recentCacheBreakReceipts()))
 }
 
 console.log(

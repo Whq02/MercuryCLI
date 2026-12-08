@@ -349,6 +349,7 @@ export function openCompatTurn(
     querySource: options.querySource,
     model: modelId,
     agentId: options.agentId,
+    ownerKey: options.ownerKey,
     ...(effortValue ? { effortValue } : {}),
     lane: profile.lane satisfies CacheLane,
     callReference: options.callReference,

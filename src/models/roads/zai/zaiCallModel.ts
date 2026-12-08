@@ -270,6 +270,7 @@ export async function* zaiCallModel(params: CallModelParams): CallModelStream {
     querySource: options.querySource,
     model: modelId,
     agentId: options.agentId,
+    ownerKey: options.ownerKey,
     ...(effortValue ? { effortValue } : {}),
     lane: 'zai',
     callReference: options.callReference,
@@ -831,6 +832,7 @@ function settleZaiUsage(
       ctx.messages,
       options.agentId,
       null,
+      options.ownerKey,
     )
   }
   const lastMessage = minted.at(-1)

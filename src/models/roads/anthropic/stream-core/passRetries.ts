@@ -91,6 +91,7 @@ export function streamPassRetries(
           querySource: options.querySource,
           model: options.model,
           agentId: options.agentId,
+          ownerKey: options.ownerKey,
           betas: params.betas ?? [],
           effortValue: params.output_config?.effort ?? undefined,
           lane: 'anthropic',
