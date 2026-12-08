@@ -295,6 +295,41 @@ export function restoreCurrent(roots: LayoutRoots, version: string): void {
 
 export type LockResult = { state: 'acquired' } | { state: 'held'; byPid: number | null }
 
+const UNNAMED_LOCK_GRACE_MS = 10_000
+
+function lockHolder(lockDir: string): number | null {
+  const pid = Number(readPointerFile(join(lockDir, 'pid')))
+  return Number.isInteger(pid) && pid > 0 ? pid : null
+}
+
+function lockIsFresh(lockDir: string): boolean {
+  try {
+    return Date.now() - statSync(lockDir).mtimeMs < UNNAMED_LOCK_GRACE_MS
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
+    throw error
+  }
+}
+
+function reapStaleLock(lockDir: string, aside: string, holder: number | null): void {
+  rmSync(aside, { recursive: true, force: true })
+  try {
+    renameSync(lockDir, aside)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
+    throw error
+  }
+  if (lockHolder(aside) !== holder) {
+    try {
+      renameSync(aside, lockDir)
+      return
+    } catch (error) {
+      passedOver(error)
+    }
+  }
+  rmSync(aside, { recursive: true, force: true })
+}
+
 export function acquireUpdateLock(roots: LayoutRoots): LockResult {
   const lockDir = join(roots.versionsDir, '.update.lock')
   mkdirSync(roots.versionsDir, { recursive: true })
@@ -303,10 +338,9 @@ export function acquireUpdateLock(roots: LayoutRoots): LockResult {
       mkdirSync(lockDir)
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
-      const pid = Number(readPointerFile(join(lockDir, 'pid')))
-      const alive = Number.isFinite(pid) && pid > 0 && pidAlive(pid)
-      if (alive) return { state: 'held', byPid: pid }
-      rmSync(lockDir, { recursive: true, force: true })
+      const holder = lockHolder(lockDir)
+      if (holder !== null ? pidAlive(holder) : lockIsFresh(lockDir)) return { state: 'held', byPid: holder }
+      reapStaleLock(lockDir, join(roots.versionsDir, `.staging-update.lock-${process.pid}`), holder)
       continue
     }
     try {
@@ -322,9 +356,7 @@ export function acquireUpdateLock(roots: LayoutRoots): LockResult {
 
 export function releaseUpdateLock(roots: LayoutRoots): void {
   const lockDir = join(roots.versionsDir, '.update.lock')
-  const pid = Number(readPointerFile(join(lockDir, 'pid')))
-  if (Number.isFinite(pid) && pid > 0 && pid !== process.pid) return
-  rmSync(lockDir, { recursive: true, force: true })
+  if (lockHolder(lockDir) === process.pid) rmSync(lockDir, { recursive: true, force: true })
 }
 
 

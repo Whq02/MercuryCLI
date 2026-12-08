@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -189,6 +189,40 @@ releaseUpdateLock(roots)
   writeFileSync(join(roots.versionsDir, '.update.lock', 'pid'), '999999999')
   check('dead-pid lock reclaimed', acquireUpdateLock(roots).state === 'acquired')
   releaseUpdateLock(roots)
+}
+{
+  const lockDir = join(roots.versionsDir, '.update.lock')
+  mkdirSync(lockDir)
+  const caught = acquireUpdateLock(roots)
+  check('a lock caught before its pid is written is held, not reaped', caught.state === 'held' && existsSync(lockDir), JSON.stringify(caught))
+  releaseUpdateLock(roots)
+  check('release leaves a lock that does not name this process', existsSync(lockDir))
+  mkdirSync(lockDir, { recursive: true })
+  const longAgo = new Date(Date.now() - 60_000)
+  utimesSync(lockDir, longAgo, longAgo)
+  check('a lock left without its pid for a minute is reclaimed', acquireUpdateLock(roots).state === 'acquired' && readFileSync(join(lockDir, 'pid'), 'utf8') === String(process.pid))
+  releaseUpdateLock(roots)
+  check('acquire and release leave nothing of the lock behind', !readdirSync(roots.versionsDir).some(name => name.includes('update.lock')), readdirSync(roots.versionsDir).join())
+}
+{
+  const racers = 6
+  const startAt = Date.now() + 3_000
+  const racer = `const { acquireUpdateLock } = await import(${JSON.stringify(fileURLToPath(new URL('../../src/platform/update-channel/installLayout.ts', import.meta.url)))})
+while (Date.now() < ${startAt}) {}
+console.log(acquireUpdateLock(${JSON.stringify(roots)}).state)
+process.stdin.on('end', () => process.exit(0)).resume()`
+  const children = Array.from({ length: racers }, () => spawn(process.execPath, ['-e', racer], { stdio: ['pipe', 'pipe', 'pipe'] }))
+  const states = await Promise.all(children.map(child => new Promise<string>(resolve => {
+    let out = ''
+    child.stdout.on('data', (chunk: Buffer) => {
+      out += chunk.toString()
+      if (out.includes('\n')) resolve(out.trim())
+    })
+    child.on('close', () => resolve(out.trim()))
+  })))
+  await Promise.all(children.map(child => new Promise(resolve => child.on('close', resolve).stdin.end())))
+  check(`of ${racers} updaters racing for the lock, exactly one holds it`, states.filter(s => s === 'acquired').length === 1 && states.filter(s => s === 'held').length === racers - 1, states.join())
+  rmSync(join(roots.versionsDir, '.update.lock'), { recursive: true, force: true })
 }
 
 console.log('── §4 staged install (fresh · idempotent · replace · never-partial) ──')
