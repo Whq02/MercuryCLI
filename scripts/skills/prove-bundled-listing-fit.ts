@@ -61,13 +61,13 @@ clearCommandsCache()
 const commands = await getSkillToolCommands(project)
 const byName = new Map(commands.map(cmd => [cmd.name, cmd]))
 
-const generatedEight = ['code-review', 'deep-research', 'extension-maker', 'image-generation', 'mcp-smithy', 'provider-apis', 'research', 'skill-forge']
+const generatedNine = ['cloud-runners', 'code-review', 'deep-research', 'extension-maker', 'image-generation', 'mcp-smithy', 'provider-apis', 'research', 'skill-forge']
 const codeModelFive = ['keybindings-help', 'loop', 'mercury-docs', 'schedule', 'update-config']
 const craftThree = ['filmcraft:filmcraft', 'lightcraft:lightcraft', 'photocraft:photocraft']
-const expectedNames = [...generatedEight, ...codeModelFive, ...craftThree].sort()
+const expectedNames = [...generatedNine, ...codeModelFive, ...craftThree].sort()
 
 check(
-  'the bundled Skill-tool roster carries all 16 model-invocable skills across the three families',
+  'the bundled Skill-tool roster carries all 17 model-invocable skills across the three families',
   JSON.stringify([...byName.keys()].sort()) === JSON.stringify(expectedNames),
   `${[...byName.keys()].sort().join(', ')} — a bundled skill was added, removed or hidden from the Skill tool; fix its registration in src/integrations/skills/bundled/index.ts (initBundledSkills) or its disableModelInvocation flag, or update the expected lists at the top of this file`,
 )
@@ -115,7 +115,7 @@ for (const name of expectedNames) {
 
 const { parseYaml } = await import('../../src/platform/storage/yaml.ts')
 const { FRONTMATTER_REGEX, parseFrontmatter } = await import('../../src/platform/text/frontmatterParser.ts')
-for (const name of generatedEight) {
+for (const name of generatedNine) {
   const { SKILL_MD } = (await import(`../../src/integrations/skills/bundled/${name}Content.ts`)) as { SKILL_MD: string }
   const read = String(byName.get(name)?.description ?? '')
   let strict: string

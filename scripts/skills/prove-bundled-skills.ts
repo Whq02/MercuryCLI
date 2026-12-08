@@ -107,17 +107,17 @@ async function buildRegistry(label: string, wrappers: string[]): Promise<BuiltRe
 }
 
 const EXPECTED = gen.discoverSkills().names
-const GENERATED = ['code-review', 'deep-research', 'extension-maker', 'image-generation', 'mcp-smithy', 'provider-apis', 'research', 'skill-forge']
+const GENERATED = ['cloud-runners', 'code-review', 'deep-research', 'extension-maker', 'image-generation', 'mcp-smithy', 'provider-apis', 'research', 'skill-forge']
 
 initBundledSkills()
 const skills = getBundledSkills()
 const byName = new Map(skills.map(s => [s.name, s]))
 
-section(`§1 REGISTERED — exactly the eight source skills; fifteen bundled, each with description + prompt`)
+section(`§1 REGISTERED — exactly the nine source skills; sixteen bundled, each with description + prompt`)
 {
-  check(same(EXPECTED, GENERATED), 'the source root carries exactly the eight generated skills', EXPECTED.join(' '))
+  check(same(EXPECTED, GENERATED), 'the source root carries exactly the nine generated skills', EXPECTED.join(' '))
   check(gen.discoverSkills().invalid.length === 0, 'every source dir name is a valid skill name')
-  check(skills.length === 15, 'fifteen bundled skills register (seven hand-written + eight generated)', skills.map(s => s.name).join(' '))
+  check(skills.length === 16, 'sixteen bundled skills register (seven hand-written + nine generated)', skills.map(s => s.name).join(' '))
   const handWritten = skills.filter(s => !GENERATED.includes(s.name)).map(s => s.name)
   check(handWritten.length === 7, 'the seven hand-written skills register beside the generated ones', handWritten.join(' '))
   for (const n of EXPECTED) {
@@ -157,7 +157,7 @@ section('§4 BUILT CONTENT — the eight wrappers under the text loader carry th
   const built = await buildRegistry('generated', EXPECTED.map(n => join(BUNDLED_DIR, `${n}.ts`)))
   built.registerAll()
   const registered = new Map(built.getBundledSkills().map(s => [s.name, s]))
-  check(same([...registered.keys()], EXPECTED), 'the eight generated wrappers register under their source names', [...registered.keys()].join(' '))
+  check(same([...registered.keys()], EXPECTED), 'the nine generated wrappers register under their source names', [...registered.keys()].join(' '))
   for (const n of EXPECTED) {
     const source = readFileSync(join(SOURCE_ROOT, n, 'SKILL.md'), 'utf8')
     const { frontmatter, content } = parseFrontmatter(source)

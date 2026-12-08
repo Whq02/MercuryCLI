@@ -266,6 +266,7 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
     await slot(signal)
     try {
       const call = await admitted(request)
+      settled({ calls, spentUsd })
       response.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' })
       response.socket?.setNoDelay(true)
       await serve(call, response, signal)

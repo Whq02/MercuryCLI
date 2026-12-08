@@ -49,17 +49,18 @@ fixture.script(request => {
   const results = body.split('"tool_result"').length - 1
   if (results === 0) return { calls: [{ id: 'call_commit', name: 'Bash', args: JSON.stringify({ command: GATED }) }], usage: { input: 900, output: 40 } }
   if (results === 1) return { calls: [{ id: 'call_board', name: 'CrewBoard', args: JSON.stringify({ op: 'post', kind: 'result', text: 'made.txt is committed on the runner', about: 'made.txt' }) }], usage: { input: 950, output: 30 } }
+  if (results === 2) return { calls: [{ id: 'call_wait', name: 'Bash', args: JSON.stringify({ command: 'while [ ! -f /tmp/go2 ]; do sleep 0.2; done; echo SECOND-DONE' }) }], usage: { input: 970, output: 20 } }
   return { text: 'The file is committed.', usage: { input: 990, output: 12 } }
 })
 
 type Run = { child: ChildProcess; rows: Array<Record<string, any>>; err: () => string; done: Promise<number> }
-function cloud(args: string[], settings: Record<string, unknown> | null = { cloudRunners: { mode: 'auto' } }): Run {
+function cloud(args: string[], settings: Record<string, unknown> | null = { cloudRunners: { mode: 'auto' } }, extra: Record<string, string> = {}): Run {
   if (settings === null) rmSync(join(config, 'settings.json'), { force: true })
   else writeFileSync(join(config, 'settings.json'), JSON.stringify(settings))
   const child = spawn(nodeBinPath(), [dist, 'cloud', ...args], {
     cwd: work,
     stdio: ['ignore', 'pipe', 'pipe'],
-    env: { PATH: process.env.PATH, HOME: root, TMPDIR: process.env.TMPDIR, MERCURY_CONFIG_DIR: config, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none', MERCURY_RECONNECT_SCALE: '0.02', MERCURY_FEATURE_TRACE: process.env.MERCURY_FEATURE_TRACE, MERCURY_FEATURE_TRACE_PROOF: process.env.MERCURY_FEATURE_TRACE_PROOF ?? fileURLToPath(import.meta.url), ...SECRETS } as NodeJS.ProcessEnv,
+    env: { PATH: process.env.PATH, HOME: root, TMPDIR: process.env.TMPDIR, MERCURY_CONFIG_DIR: config, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none', MERCURY_RECONNECT_SCALE: '0.02', MERCURY_FEATURE_TRACE: process.env.MERCURY_FEATURE_TRACE, MERCURY_FEATURE_TRACE_PROOF: process.env.MERCURY_FEATURE_TRACE_PROOF ?? fileURLToPath(import.meta.url), ...SECRETS, ...extra } as NodeJS.ProcessEnv,
   })
   const rows: Array<Record<string, any>> = []
   let out = '', err = ''
@@ -145,7 +146,7 @@ try {
     const tunnels = execFileSync('pgrep', ['-f', `${dir}/relay.sock:127.0.0.1`], { encoding: 'utf8' }).trim().split('\n').filter(Boolean)
     for (const pid of tunnels) process.kill(Number(pid), 'SIGKILL')
     await until('the door says it is reconnecting', () => kinds(first).includes('reconnecting'), first, 30_000)
-    inBox('touch /tmp/go')
+    inBox('touch /tmp/go /tmp/go2')
     const code = await first.done
     const returned = first.rows.find(row => row.type === 'returned')
     const ref = `refs/mercury/cloud/${id}/head`
@@ -168,7 +169,7 @@ try {
     check('the first run uploaded Node and this build', JSON.stringify(first.rows.find(row => row.type === 'staged')?.uploaded) === '["node","build"]', first.rows.find(row => row.type === 'staged'))
   }
 
-  inBox('rm -f /tmp/go')
+  inBox('rm -f /tmp/go /tmp/go2')
   const lost = cloud(agentArgs)
   if (await until('the second runner waits inside its tool', () => lost.rows.some(row => row.type === 'agent' && row.row?.type === 'tool_call') && Number(JSON.parse(readFileSync(join(config, 'host', 'runners', runnerOf(lost) + '.relay'), 'utf8')).offset) > 0 && inBox('pgrep -f "^sleep 0.2$" || true') !== '', lost)) {
     const id = runnerOf(lost)
@@ -179,7 +180,7 @@ try {
     check('the runner outlives the computer that started it', inBox(`test -d /tmp/mercury-${id} && pgrep -f mercury.mjs >/dev/null && echo alive`) === 'alive' && existsSync(join(config, 'host', 'runners', id + '.relay')), inBox('ls /tmp'))
     const back = cloud(['attach', id])
     await until('attach follows the runner again', () => kinds(back).includes('attached'), back, 30_000)
-    inBox('touch /tmp/go')
+    inBox('touch /tmp/go /tmp/go2')
     const code = await back.done
     const returned = back.rows.find(row => row.type === 'returned')
     check('attach brings the lost run home: its rows, its commit and its teardown', code === 0 && returned?.commits === 1 && git('show', `refs/mercury/cloud/${id}/head:made.txt`) === 'made on Linux' && back.rows.at(-1)?.reason === 'completed' && noRunners() && !existsSync(join(config, 'host', 'runners', id + '.relay')), { code, tail: back.rows.slice(-4), err: back.err().slice(-400) }, 'attachCloudAgent() restarts the relay with the saved capability and counts, then follows from the saved offset')
@@ -188,6 +189,42 @@ try {
   }
   const down = cloud(['down', 'run-00000000-0000-4000-8000-000000000000'])
   check('cloud down of an unknown runner fails with words', await down.done === 1 && down.rows.length > 0, down.rows)
+
+  const waiting = (run: Run): boolean => run.rows.some(row => row.type === 'agent' && row.row?.type === 'tool_call') && Number(JSON.parse(readFileSync(join(config, 'host', 'runners', runnerOf(run) + '.relay'), 'utf8')).offset) > 0
+  const killTunnel = (id: string): void => { for (const pid of execFileSync('pgrep', ['-f', `/tmp/mercury-${id}/relay.sock:127.0.0.1`], { encoding: 'utf8' }).trim().split('\n').filter(Boolean)) process.kill(Number(pid), 'SIGKILL') }
+  const impatient = { MERCURY_RECONNECT_BUDGET_MINUTES: '0.05' }
+
+  inBox('rm -f /tmp/go /tmp/go2')
+  const cut = cloud(agentArgs, undefined, impatient)
+  if (await until('the third runner waits inside its tool', () => waiting(cut), cut)) {
+    const id = runnerOf(cut)
+    inBox('mv /home/ci/.ssh/authorized_keys /home/ci/.ssh/away')
+    killTunnel(id)
+    const code = await cut.done
+    const listed = cloud(['ls'])
+    await listed.done
+    check('when the machine stays out of reach the door lets go and tears nothing down', code === 1 && cut.rows.at(-1)?.type === 'detached' && /mercury cloud attach/.test(String(cut.rows.at(-1)?.words)) && inBox(`test -d /tmp/mercury-${id} && pgrep -f mercury.mjs >/dev/null && echo alive`) === 'alive' && existsSync(join(config, 'host', 'runners', id + '.relay')) && listed.rows.some(row => String(row.text).startsWith(`${id} · box · running`)), { code, tail: cut.rows.slice(-3), listed: listed.rows.slice(-2), err: cut.err().slice(-300) }, 'runCloudAgent() in src/models/agent-host/local/cloudAgent.ts must detach the lease on RunnerLost and release it on every other end')
+    inBox('mv /home/ci/.ssh/away /home/ci/.ssh/authorized_keys')
+    const back = cloud(['attach', id])
+    await until('attach follows the detached runner', () => kinds(back).includes('attached'), back, 30_000)
+    inBox('touch /tmp/go /tmp/go2')
+    const backCode = await back.done
+    check('attach after the door let go brings the commit home and tears down', backCode === 0 && back.rows.find(row => row.type === 'returned')?.commits === 1 && git('show', `refs/mercury/cloud/${id}/head:made.txt`) === 'made on Linux' && noRunners(), { backCode, tail: back.rows.slice(-4), err: back.err().slice(-300) })
+  }
+
+  inBox('rm -f /tmp/go /tmp/go2')
+  const preempted = cloud(agentArgs, undefined, impatient)
+  if (await until('the fourth runner waits inside its tool', () => waiting(preempted), preempted)) {
+    const id = runnerOf(preempted)
+    inBox('touch /tmp/go')
+    if (await until('the commit made before the loss is fetched', () => kinds(preempted).includes('commits') && kinds(preempted).includes('board'), preempted, 60_000)) {
+      docker('kill', box)
+      const code = await preempted.done
+      check('a machine lost mid-run costs only the work after the last fetch', code === 1 && preempted.rows.at(-1)?.type === 'detached' && git('show', `refs/mercury/cloud/${id}/head:made.txt`) === 'made on Linux' && git('rev-parse', 'HEAD') === head && git('status', '--porcelain') === status, { code, tail: preempted.rows.slice(-3), err: preempted.err().slice(-300) }, 'follow() must fetch after each Bash or Git result, so the ref is ahead of the loss')
+      const gone = cloud(['down', id])
+      check('cloud down of a machine that is gone says the teardown is unconfirmed', await gone.done === 1 && /unconfirmed/.test(JSON.stringify(gone.rows)), gone.rows)
+    }
+  }
 } finally {
   await fixture.close()
   try { if (started) docker('rm', '-f', box) } finally { try { if (built) docker('image', 'rm', image) } finally { rmSync(root, { recursive: true, force: true }) } }

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { request } from 'node:http'
 import { connect, createServer, type Server, type Socket } from 'node:net'
@@ -5,14 +6,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
-for (const key of ['MERCURY_HOME', 'MERCURY_OAUTH_TOKEN', 'MERCURY_MODEL', 'MERCURY_EXTRA_BODY', 'MERCURY_EFFORT_LEVEL', 'MERCURY_SCRIPTED_STREAM', 'MERCURY_CLOUD_RELAY_SOCKET', 'MERCURY_CLOUD_RELAY_FD']) delete process.env[key]
+for (const key of ['MERCURY_HOME', 'AWS_REGION', 'AWS_DEFAULT_REGION', 'MERCURY_BEDROCK_REGION', 'MERCURY_OAUTH_TOKEN', 'MERCURY_MODEL', 'MERCURY_EXTRA_BODY', 'MERCURY_EFFORT_LEVEL', 'MERCURY_SCRIPTED_STREAM', 'MERCURY_CLOUD_RELAY_SOCKET', 'MERCURY_CLOUD_RELAY_FD']) delete process.env[key]
 const home = mkdtempSync(join(tmpdir(), 'agent-host-relay-'))
 process.env.MERCURY_CONFIG_DIR = home
 process.env.MERCURY_CREDENTIAL_STORE = 'file'
 process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
 const { startOverflowFixture, OVERFLOW_LANES } = await import('../compact/overflowFixture.ts')
 const fixture = await startOverflowFixture()
-Object.assign(process.env, fixture.env)
+Object.assign(process.env, fixture.env, { AWS_BEARER_TOKEN_BEDROCK: 'fixture-bedrock-key', MERCURY_BEDROCK_API_BASE: `${fixture.base}/bedrock/openai/v1` })
+const LANES = [...OVERFLOW_LANES, { lane: 'bedrock', model: 'bedrock/global.amazon.ergo-1.0' }]
 const { enableConfigs } = await import('../../src/platform/config/globalConfig.ts')
 enableConfigs()
 const { setIsInteractive } = await import('../../src/boot/process-state/processState.ts')
@@ -157,7 +159,7 @@ try {
   const base = getAllBaseTools().filter(tool => tool.isEnabled()) as Tool[]
   const pool = [...base, mcpTool]
   let stubs: Tool[] = []
-  for (const { lane, model } of OVERFLOW_LANES) {
+  for (const { lane, model } of LANES) {
     const rows = await Promise.all(pool.map(async tool => JSON.parse(JSON.stringify(await relayToolRow(tool, { getToolPermissionContext: permission, tools: pool, agents: [], model })))))
     stubs = rows.map(relayedTool)
     const different: string[] = []
@@ -179,7 +181,7 @@ try {
   check('a relayed tool refuses to run on the relay host', ran === 1, ran, 'relayedTool().call must throw RelayedToolRan')
 
   const parityTools = [ReadTool as unknown as Tool, mcpTool]
-  for (const { lane, model } of OVERFLOW_LANES) {
+  for (const { lane, model } of LANES) {
     const relay = await startModelRelay(policyOf(`relay-${lane}`, [model]), callModelForRunner)
     const tunnel = await tunnelTo(relay.port, `parity-${lane}`)
     try {
@@ -199,7 +201,7 @@ try {
       }
       check(`${lane}: the runner receives the reply the direct call receives`, shape(direct.rows) === shape(relayed.rows), firstDifference(shape(direct.rows), shape(relayed.rows)), 'relay frames must carry every row routedCallModel yields')
       check(`${lane}: the relay host metered the calls`, relay.calls() === relayedBodies.length || relay.calls() === 2, relay.calls())
-      check(`${lane}: no provider key crosses to the runner`, !Object.values(fixture.env).some(value => value.startsWith('fixture-') && tunnel.sent().includes(value)), '', 'the relay wrote a credential into a frame; frames carry rows and callbacks only')
+      check(`${lane}: no provider key crosses to the runner`, ![...Object.values(fixture.env), 'fixture-bedrock-key'].some(value => value.startsWith('fixture-') && tunnel.sent().includes(value)), '', 'the relay wrote a credential into a frame; frames carry rows and callbacks only')
     } finally {
       await tunnel.close()
       await relay.close()
@@ -326,6 +328,23 @@ try {
   for await (const _row of callModelForRunner(picture())) void _row
   const runnerBody = JSON.stringify(fixture.captured.slice(runner).map(row => row.body))
   check('the road a relayed call takes never reads this computer’s image store', stored !== null && ownBody.includes(png) && !runnerBody.includes(png), { stored: stored !== null, own: ownBody.includes(png), runner: runnerBody.includes(png) }, 'callModelForRunner in src/models/roads/callModelRouter.ts must dispatch without readStoredImageRefsForRequest')
+
+  const { cloudCommand } = await import('../../src/commands/cloud/index.ts')
+  const repo = join(home, 'repo')
+  execFileSync('git', ['init', '-q', repo])
+  execFileSync('git', ['-C', repo, '-c', 'user.name=T', '-c', 'user.email=t@localhost', 'commit', '-q', '--allow-empty', '-m', 'base'])
+  const said: string[] = []
+  const questions: string[] = []
+  const asking = { cwd: repo, mode: 'ask' as const, print: (text: string) => { said.push(text) }, write: () => {}, confirm: async (question: string) => { questions.push(question); return false } }
+  const unparsed = await cloudCommand(['agent', '--target', 'box:proof', '--model', model, '--', 'a task'], asking)
+  check('ask mode refuses unreadable arguments before it asks anything', unparsed === 1 && questions.length === 0 && /--model-budget/.test(said.join(' ')), { unparsed, questions, said }, 'runCloudAgent() must parse before io.confirm is called (src/models/agent-host/local/cloudAgent.ts)')
+  const declined = await cloudCommand(['agent', '--target', 'box:proof', '--model', model, '--model-budget', '5', '--', 'a task'], asking)
+  check('the agent question is built from the parsed plan and calls the budget a stop, not a ceiling', declined === 0 && questions.length === 1 && questions[0]!.includes('box:proof') && questions[0]!.includes(model) && /until they have cost \$5; up to four calls already running can pass that/.test(questions[0]!) && !/Modal bills|\$\?/.test(questions[0]!) && said.at(-1) === 'Nothing was started.', { declined, questions, said: said.slice(-2) }, 'agentQuestion() in src/commands/cloud/index.ts')
+  const ciDeclined = await cloudCommand(['ci', '--target', 'box:proof', '--shards', '2', '--', 'true'], asking)
+  check('the ci question names the parsed plan and bills nobody for a box', ciDeclined === 0 && questions.length === 2 && questions[1]!.includes('box:proof') && questions[1]!.includes('2 parts') && !/bill/i.test(questions[1]!), { ciDeclined, question: questions[1] }, 'ciQuestion() in src/commands/cloud/index.ts; runCloudCi() calls io.confirm after its parse')
+  const offWords: string[] = []
+  const offCode = await cloudCommand(['ci', '--target', 'box:proof', '--', 'true'], { cwd: repo, print: text => { offWords.push(text) }, write: () => {}, confirm: async () => true })
+  check('with no setting, cloud runners are off whatever would answer the question', offCode === 1 && /Cloud runners are off/.test(offWords.join(' ')), { offCode, offWords })
 
   const gone = { socketPath: join(home, 'no-tunnel.sock'), capability: 'x' }
   process.env.MERCURY_RECONNECT_SCALE = '0.001'

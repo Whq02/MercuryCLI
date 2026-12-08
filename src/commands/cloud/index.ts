@@ -1,4 +1,4 @@
-import { attachCloudAgent, forgetCloudAgent, runCloudAgent } from '../../models/agent-host/local/cloudAgent.js'
+import { attachCloudAgent, forgetCloudAgent, runCloudAgent, type AgentIo, type AgentPlan } from '../../models/agent-host/local/cloudAgent.js'
 import { runCloudCi } from '../../models/hosting/compute/ci.js'
 import { readRunnerEvents } from '../../models/hosting/compute/events.js'
 import { listRunnerRecords, releaseRunnerRecord } from '../../models/hosting/compute/lease.js'
@@ -17,39 +17,32 @@ export const CLOUD_HELP = `Usage: mercury cloud ci --target <box:NAME|modal:im-I
 
 Run a command or an agent on a Linux computer you rent or own, and bring the result back.
   ci       Sends your commit and tracked changes, runs COMMAND in parallel parts, prints each part's log and result.
-  agent    Sends your committed work and a task. The agent's model calls are made by this computer, so no key or sign-in reaches the other machine. Its commits come back as refs/mercury/cloud/<runner>/head; nothing is merged or checked out.
+  agent    Sends your committed work and a task. The agent's model calls are made by this computer, so no key or sign-in reaches the other machine; once they have cost --model-budget this computer takes no new one. Its commits come back as refs/mercury/cloud/<runner>/head; nothing is merged or checked out.
   ls       Lists the runners this computer started.
   logs     Prints a runner's saved log from an event number on.
-  attach   Follows an agent again after this computer lost it; Ctrl-C leaves it running.
+  attach   Follows an agent again after this computer lost it or gave up reaching it; Ctrl-C leaves it running.
   down     Stops a runner and removes its folder; a rented machine is ended.
 
 box:NAME is a Linux computer saved with mercury host add. modal:im-ID rents a Modal sandbox from that image and needs --cap-usd.
 Starting ci or agent follows the setting cloudRunners.mode in your user settings: off (the default) refuses, ask needs your yes at this terminal, auto starts.`
 
-const NOTHING_STARTED = 'Nothing was started.'
-
 export type CloudOptions = { cwd?: string; signal?: AbortSignal; print?: (text: string) => void; write?: (line: string) => void; mode?: CloudRunnerMode; confirm?: (question: string) => Promise<boolean> }
 
-const flagOf = (args: readonly string[], name: string): string | undefined => {
-  const end = args.indexOf('--')
-  const at = args.indexOf(name)
-  return at >= 0 && (end < 0 || at < end) ? args[at + 1] : undefined
-}
+type CiPlan = { target: string; vendor: 'box' | 'modal'; capUsd?: number; shards: number; command: string[] }
 
-function question(action: 'ci' | 'agent', args: readonly string[]): string {
-  const target = flagOf(args, '--target') ?? 'the target'
-  return action === 'ci'
-    ? `Run this on ${target} now? It gets your commit and your tracked changes, and a rented machine is billed to your account there.`
-    : `Start an agent on ${target} now? It gets your committed work, it runs without permission prompts on that machine, and this computer makes its model calls on your accounts, up to $${flagOf(args, '--model-budget') ?? '?'}.`
-}
+const rented = (plan: { vendor: 'box' | 'modal'; capUsd?: number }): string => plan.vendor === 'modal' ? ` Modal bills your account for the sandbox, up to the compute cap of $${plan.capUsd}.` : ''
 
-async function mayStart(action: 'ci' | 'agent', args: readonly string[], options: CloudOptions): Promise<string | null> {
+const ciQuestion = (plan: CiPlan): string => `Run ${plan.command[0]} on ${plan.target} now, in ${plan.shards} part${plan.shards === 1 ? '' : 's'}? It gets your commit and your tracked changes.${rented(plan)}`
+
+const agentQuestion = (plan: AgentPlan): string => `Start an agent on ${plan.target} now? It gets your committed work and runs without permission prompts on that machine. This computer makes its model calls (${plan.models.join(', ')}) on your accounts until they have cost $${plan.modelBudgetUsd}; up to four calls already running can pass that.${rented(plan)}`
+
+function mayStart(action: 'ci' | 'agent', options: CloudOptions): { refused: string } | { ask?: (question: string) => Promise<boolean> } {
   const mode = options.mode ?? getSettingsForSource('userSettings')?.cloudRunners?.mode ?? CLOUD_RUNNER_MODE_DEFAULT
-  if (mode === 'auto') return null
-  if (mode === 'off') return `Cloud runners are off, so mercury cloud ${action} started nothing. Set cloudRunners.mode to ask or auto in your user settings to use them.`
-  const confirm = options.confirm ?? (process.stdin.isTTY ? (words: string) => askYesNo(words) : undefined)
-  if (confirm === undefined) return `cloudRunners.mode is ask, and there is no terminal here to ask at, so mercury cloud ${action} started nothing. Run it from a terminal, or set cloudRunners.mode to auto.`
-  return await confirm(question(action, args)) ? null : NOTHING_STARTED
+  if (mode === 'auto') return {}
+  if (mode === 'off') return { refused: `Cloud runners are off, so mercury cloud ${action} started nothing. Set cloudRunners.mode to ask or auto in your user settings to use them.` }
+  const ask = options.confirm ?? (process.stdin.isTTY ? (words: string) => askYesNo(words) : undefined)
+  if (ask === undefined) return { refused: `cloudRunners.mode is ask, and there is no terminal here to ask at, so mercury cloud ${action} started nothing. Run it from a terminal, or set cloudRunners.mode to auto.` }
+  return { ask }
 }
 
 export async function cloudCommand(args: string[], options: CloudOptions = {}): Promise<number> {
@@ -64,12 +57,26 @@ export async function cloudCommand(args: string[], options: CloudOptions = {}): 
     await settled?.catch(passedOver)
   })
   const start = async (action: 'ci' | 'agent', rest: string[]): Promise<number> => {
-    const refusal = await mayStart(action, rest, options)
-    if (refusal !== null) {
-      print(refusal)
-      return refusal === NOTHING_STARTED ? 0 : 1
+    const may = mayStart(action, options)
+    if ('refused' in may) {
+      print(may.refused)
+      return 1
     }
-    settled = action === 'ci' ? runCloudCi(rest, { cwd, signal, write }) : runCloudAgent(rest, { cwd, signal, write })
+    const { ask } = may
+    const asked = ask === undefined ? undefined : async (question: string): Promise<boolean> => {
+      const yes = await ask(question)
+      if (!yes) print('Nothing was started.')
+      return yes
+    }
+    if (action === 'ci') {
+      const io: Parameters<typeof runCloudCi>[1] = { cwd, signal, write }
+      if (asked !== undefined) io.confirm = plan => asked(ciQuestion(plan))
+      settled = runCloudCi(rest, io)
+    } else {
+      const io: AgentIo = { cwd, signal, write }
+      if (asked !== undefined) io.confirm = plan => asked(agentQuestion(plan))
+      settled = runCloudAgent(rest, io)
+    }
     return settled
   }
   const one = (rest: string[], extra = 0): string => {

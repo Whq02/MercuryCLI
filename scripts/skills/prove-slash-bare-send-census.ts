@@ -108,9 +108,9 @@ section('§1 THE CENSUS — every slash name the roster can carry, by what a bar
 {
   const kinds = new Set(roster.map(command => command.type))
   check('the roster carries the three kinds and no other', [...kinds].every(kind => kind === 'local' || kind === 'local-jsx' || kind === 'prompt'), [...kinds].join(','))
-  check('the fifteen bundled skills register', bundled.length === 15, `bundled=${bundled.length}: ${bundled.map(command => command.name).join(' ')}`)
+  check('the sixteen bundled skills register', bundled.length === 16, `bundled=${bundled.length}: ${bundled.map(command => command.name).join(' ')}`)
   console.log(`  ${builtGenerated.size} generated wrappers were compiled with the build's text loader, so their description and hint are the ones the build ships: ${[...builtGenerated.keys()].join(' ')}`)
-  check('the eight generated skills are the ones with a SKILL.md source, every one built', generatedNames.length === 8 && builtGenerated.size === 8 && generatedNames.every(name => builtGenerated.has(name)), `${generatedNames.length} sources, ${builtGenerated.size} built`)
+  check('the nine generated skills are the ones with a SKILL.md source, every one built', generatedNames.length === 9 && builtGenerated.size === 9 && generatedNames.every(name => builtGenerated.has(name)), `${generatedNames.length} sources, ${builtGenerated.size} built`)
   check('every built wrapper registers the description and hint its SKILL.md declares (extension-maker alone declares no hint)', [...generatedFrontmatter.entries()].every(([name, fields]) => fields.description !== undefined && builtGenerated.get(name)?.description === fields.description && builtGenerated.get(name)?.argumentHint === fields.argumentHint && (fields.argumentHint !== undefined || name === 'extension-maker')), [...generatedFrontmatter.entries()].map(([name, fields]) => `${name}:${fields.argumentHint ?? 'none'}=${builtGenerated.get(name)?.argumentHint ?? 'none'}`).join(' '))
   const dist = join(ROOT, 'dist', 'mercury.mjs')
   if (existsSync(dist)) {
@@ -216,7 +216,7 @@ section('§3 THE DISPATCHER — a bare send of every user-invocable prompt comma
     }
   }
   console.log(`\n  ${prompts.length} user-invocable prompt commands: ${usage} answer bare, ${turns} run bare`)
-  check('the dispatcher was exercised over the whole prompt roster', prompts.length === 19 && usage === 8 && turns === 11, `prompts=${prompts.length} usage=${usage} turns=${turns}`)
+  check('the dispatcher was exercised over the whole prompt roster', prompts.length === 20 && usage === 8 && turns === 12, `prompts=${prompts.length} usage=${usage} turns=${turns}`)
 }
 
 console.log(`\n${failures === 0 ? `ALL GREEN (${checks} checks)` : `${failures} FAILURE(S) of ${checks}`}`)

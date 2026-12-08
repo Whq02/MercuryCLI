@@ -16,9 +16,11 @@ import { callModelForRunner, modelRefusalBeforeAnyRequest } from '../../roads/ca
 import { stageRunnerPayload } from './payload.js'
 import { pullBack, pullBackRef } from './pullBack.js'
 import { startModelRelay } from './relayServer.js'
-import { followRunner, launchRunner, type RunnerPlace } from './runnerSession.js'
+import { followRunner, launchRunner, RunnerLost, type RunnerPlace } from './runnerSession.js'
 
-export interface AgentIo { cwd: string; signal: AbortSignal; write(line: string): void; fetchImpl?: typeof fetch }
+export type AgentPlan = { target: string; vendor: 'box' | 'modal'; capUsd?: number; models: readonly string[]; modelBudgetUsd: number; maxCalls: number }
+
+export interface AgentIo { cwd: string; signal: AbortSignal; write(line: string): void; fetchImpl?: typeof fetch; confirm?: (plan: AgentPlan) => Promise<boolean> }
 
 type AgentRecord = {
   capability: string
@@ -59,7 +61,7 @@ function parse(args: string[]) {
   const target = flags.get('--target')
   if (!target) throw new Error('Choose a target with --target box:NAME or --target modal:im-ID.')
   const maxUsd = Number(flags.get('--model-budget'))
-  if (!Number.isFinite(maxUsd) || maxUsd <= 0) throw new Error('Give --model-budget USD: the most this runner’s model calls may cost on your accounts.')
+  if (!Number.isFinite(maxUsd) || maxUsd <= 0) throw new Error('Give --model-budget USD: once this runner’s model calls have cost that much on your accounts, this computer takes no new one.')
   const maxCalls = Number(flags.get('--max-calls') ?? DEFAULT_MAX_CALLS)
   if (!Number.isInteger(maxCalls) || maxCalls < 1) throw new Error('Give --max-calls a whole number of model calls, one or more.')
   const model = flags.has('--model') ? parseUserSpecifiedModel(flags.get('--model')!) : getEngineModel()
@@ -68,7 +70,7 @@ function parse(args: string[]) {
   const cap = flags.get('--cap-usd')
   const seconds = (name: string): number | undefined => flags.has(name) ? Number(flags.get(name)) * 1000 : undefined
   const models: [string, ...string[]] = [model, ...also.filter((name, at) => name !== model && also.indexOf(name) === at)]
-  return { task, maxUsd, maxCalls, models, spec: runnerSpec(target, { capUsd: cap === undefined ? undefined : Number(cap), idleMs: seconds('--idle-seconds'), maxMs: seconds('--max-seconds'), cacheVolume: flags.get('--cache-volume') }) }
+  return { target, task, maxUsd, maxCalls, models, spec: runnerSpec(target, { capUsd: cap === undefined ? undefined : Number(cap), idleMs: seconds('--idle-seconds'), maxMs: seconds('--max-seconds'), cacheVolume: flags.get('--cache-volume') }) }
 }
 
 type Followed = { code: number; ref?: string; head?: string; commits: number }
@@ -86,6 +88,7 @@ async function follow(place: RunnerPlace, record: AgentRecord, event: (row: obje
   )
   const source = { target: place.target, worktree: place.worktree, base: record.base }
   const committing = new Set<string>()
+  const posting = new Map<string, object>()
   const pulled: Followed = { code: 1, commits: 0 }
   const pullOnce = async (): Promise<void> => {
     const got = await pullBack(source, record.repo, place.id, record.pulled, signal)
@@ -128,7 +131,12 @@ async function follow(place: RunnerPlace, record: AgentRecord, event: (row: obje
           if (row.type === 'tool_call' && (row.tool === 'Bash' || row.tool === 'Git')) committing.add(call)
           if (row.type === 'tool_call' && row.tool === 'CrewBoard') {
             const post = row.input as { op?: unknown; kind?: unknown; text?: unknown; about?: unknown } | null
-            if (post?.op === 'post' && typeof post.text === 'string') event({ type: 'board', kind: post.kind, about: post.about, text: post.text })
+            if (post?.op === 'post' && typeof post.text === 'string') posting.set(call, { type: 'board', kind: post.kind, about: post.about, text: post.text })
+          }
+          if (row.type === 'tool_result') {
+            const posted = posting.get(call)
+            posting.delete(call)
+            if (posted !== undefined && row.status !== 'error') event(posted)
           }
           if ((row.type === 'tool_result' && committing.delete(call)) || row.type === 'outcome') pull()
         }
@@ -152,6 +160,7 @@ export async function runCloudAgent(args: string[], io: AgentIo): Promise<number
     if (refusal) throw new Error(refusal)
   }
   const repo = await checked('git', ['rev-parse', '--show-toplevel'], { cwd: io.cwd, signal: io.signal })
+  if (io.confirm !== undefined && !await io.confirm({ target: plan.target, vendor: plan.spec.vendor, capUsd: plan.spec.vendor === 'modal' ? plan.spec.capUsd : undefined, models: plan.models, modelBudgetUsd: plan.maxUsd, maxCalls: plan.maxCalls })) return 0
   const lease = await openRunnerLease(plan.spec, hostRunner, io.signal)
   const writer = runnerEventWriter(lease.id)
   const event = (row: object): void => {
@@ -160,6 +169,7 @@ export async function runCloudAgent(args: string[], io: AgentIo): Promise<number
     io.write(line + '\n')
   }
   let reason: 'completed' | 'failed' = 'failed'
+  let lost: RunnerLost | undefined
   const scratch = mkdtempSync(join(tmpdir(), 'runner-launch-'))
   try {
     return await lease.active(async () => {
@@ -181,13 +191,22 @@ export async function runCloudAgent(args: string[], io: AgentIo): Promise<number
       event({ type: 'returned', code: followed.code, ref: followed.ref, head: followed.head, commits: followed.commits })
       return followed.code
     })
+  } catch (error) {
+    if (!(error instanceof RunnerLost)) throw error
+    lost = error
+    return 1
   } finally {
     rmSync(scratch, { recursive: true, force: true })
     try {
-      await lease.release(reason)
-      forgetCloudAgent(lease.id)
-      const elapsedMs = Date.now() - Date.parse(lease.startedAt)
-      event({ type: 'finished', reason: lease.signal.reason instanceof Error ? lease.signal.reason.message : reason, elapsedMs, estimatedComputeUsd: lease.vendor === 'box' ? 0 : lease.pricePerHour * Math.min(lease.providerSeconds, elapsedMs / 1000) / 3600 })
+      if (lost === undefined) {
+        await lease.release(reason)
+        forgetCloudAgent(lease.id)
+        const elapsedMs = Date.now() - Date.parse(lease.startedAt)
+        event({ type: 'finished', reason: lease.signal.reason instanceof Error ? lease.signal.reason.message : reason, elapsedMs, estimatedComputeUsd: lease.vendor === 'box' ? 0 : lease.pricePerHour * Math.min(lease.providerSeconds, elapsedMs / 1000) / 3600 })
+      } else {
+        lease.detach()
+        event({ type: 'detached', words: lost.message, expiresAt: lease.expiresAt })
+      }
     } finally {
       writer.close()
     }

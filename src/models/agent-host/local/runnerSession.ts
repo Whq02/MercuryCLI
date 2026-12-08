@@ -12,6 +12,8 @@ const STEADY_MS = 15_000
 const CAPABILITY_WAIT_SECONDS = 30
 const FOLDER_GONE = 'runner-folder-gone'
 
+export class RunnerLost extends Error {}
+
 export const relaySocketOf = (workdir: string): string => `${workdir}/relay.sock`
 
 function relaySshArgs(target: SshTarget, socket: string, port: number): string[] {
@@ -79,7 +81,7 @@ export async function followRunner(place: RunnerPlace, port: number, hooks: Foll
     if (Date.now() - started > STEADY_MS) ladder = undefined
     ladder ??= openReconnectLadder(Date.now(), down)
     const wait = nextReconnect(ladder, down, Date.now())
-    if (wait.waitMs <= 0) throw new Error(`${outageCauseWords(down)} after ${ladder.reconnects} reconnects (${said.split('\n').at(-1) ?? 'no words from ssh'}). The runner keeps its work until its time limit; mercury cloud attach ${place.id} follows it again.`)
+    if (wait.waitMs <= 0) throw new RunnerLost(`${outageCauseWords(down)} after ${ladder.reconnects} reconnects (${said.split('\n').at(-1) ?? 'no words from ssh'}). The runner keeps its work until its time limit; mercury cloud attach ${place.id} follows it again.`)
     hooks.waiting(said.split('\n').at(-1) ?? '', wait.waitMs)
     await sleep(wait.waitMs, signal)
   }

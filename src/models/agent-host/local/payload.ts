@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -37,7 +37,7 @@ export async function runnerNodeArchive(platform: LinuxNode, signal: AbortSignal
   const path = join(dir, pin.archive)
   if (existsSync(path) && await sha256Of(path) === pin.sha256) return path
   mkdirSync(dir, { recursive: true, mode: 0o700 })
-  const part = `${path}.part`
+  const part = `${path}.${process.pid}.${randomBytes(6).toString('hex')}.part`
   try {
     const response = await fetchImpl(pin.url, { signal, redirect: 'follow' })
     if (!response.ok || response.body === null) throw new Error(`The download of ${pin.archive} failed: HTTP ${response.status}.`)
@@ -109,7 +109,7 @@ export async function stageRunnerPayload(target: SshTarget, signal: AbortSignal,
 cat > "$t/node.tar.gz"
 printf '%s  %s\\n' ${pin.sha256} "$t/node.tar.gz" | sha256sum -c - >/dev/null
 mkdir "$t/node"; tar -xzf "$t/node.tar.gz" -C "$t/node" --strip-components=1 ${q(node + '/bin/node')} ${q(node + '/LICENSE')}
-mv "$t/node" "$root/${node}" 2>/dev/null || test -x "$root/${node}/bin/node"`, { signal, inputFile: archive })
+mv -T "$t/node" "$root/${node}" 2>/dev/null || test -x "$root/${node}/bin/node"`, { signal, inputFile: archive })
     uploaded.push('node')
   }
   if (!held.includes(build)) {
@@ -123,7 +123,7 @@ sha256sum -c - >/dev/null <<'SUMS'
 ${sums}
 SUMS
 test "$(ls -A | wc -l)" -eq ${files.length}
-mv "$t/build" "$root/${build}" 2>/dev/null || test -f "$root/${build}/mercury.mjs"`, { signal, inputFile: tar })
+mv -T "$t/build" "$root/${build}" 2>/dev/null || test -f "$root/${build}/mercury.mjs"`, { signal, inputFile: tar })
     } finally {
       rmSync(scratch, { recursive: true, force: true })
     }
