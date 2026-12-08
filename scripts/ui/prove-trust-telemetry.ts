@@ -15,10 +15,16 @@ console.log(' trust telemetry + account identity — proof')
 console.log('============================================================')
 
 {
-  const { effortFamiliesLabel, getEffortLevelDescription, modelSupportsXHighEffort, modelSupportsMaxEffort } =
+  const { EFFORT_LEVELS, effortFamiliesLabel, getEffortLevelDescription, getEffortValueDescription, modelSupportsXHighEffort, modelSupportsMaxEffort } =
     await import('../../src/models/effort/effort.ts')
   const xhigh = getEffortLevelDescription('xhigh')
   const max = getEffortLevelDescription('max')
+  const sentences = EFFORT_LEVELS.map(level => `Effort is ${level} — ${getEffortValueDescription(level, 'claude-opus-5-5')}.`)
+  check(
+    'no level\'s copy ends in a full stop, so the picker rows read as one list and the sentence /effort builds ends in one',
+    EFFORT_LEVELS.every(level => !getEffortLevelDescription(level).endsWith('.')) && sentences.every(sentence => !sentence.endsWith('..')),
+    sentences.map(sentence => sentence.slice(-14)).join(' | '),
+  )
   check('Sonnet 5 appears in the xhigh copy (catalog: supportsXHigh)', xhigh.includes('Sonnet 5'), xhigh)
   check('Fable appears in the xhigh copy', xhigh.includes('Fable'), xhigh)
   check(
