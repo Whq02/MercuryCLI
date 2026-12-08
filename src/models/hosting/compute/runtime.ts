@@ -1,6 +1,6 @@
 import { shQuote as q } from '../boxExecution.js'
 
-export type Runtime = 'bare-ssh' | 'dockerfile' | 'devcontainer' | 'image'
+type Runtime = 'bare-ssh' | 'dockerfile' | 'devcontainer' | 'image'
 export function detectRuntime(path: string, image?: string): string {
   if (image) return "command -v docker >/dev/null || { echo 'Install Docker on the runner for --image' >&2; exit 1; }; echo image"
   return `set -eu; cd ${q(path)}

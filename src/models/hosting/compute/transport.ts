@@ -4,7 +4,7 @@ import { closeSync, openSync } from 'node:fs'
 import { sshArguments, type SshTarget } from '../ssh.js'
 
 export const runnerSshArgs = (target: SshTarget): string[] => ['-T', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3', ...(target.key ? ['-o', 'IdentitiesOnly=yes'] : []), '-o', 'ForwardAgent=no', '-o', 'ForwardX11=no', '-o', 'ClearAllForwardings=yes', '-o', 'ControlPath=none', '-o', 'PermitLocalCommand=no', ...sshArguments(target)]
-export type RunInput = { cwd?: string; signal: AbortSignal; inputFile?: string; outputFile?: string; log?: (stream: 'stdout' | 'stderr', text: string) => void }
+type RunInput = { cwd?: string; signal: AbortSignal; inputFile?: string; outputFile?: string; log?: (stream: 'stdout' | 'stderr', text: string) => void }
 export async function execute(bin: string, args: string[], options: RunInput): Promise<{ code: number; stdout: string; stderr: string }> {
   options.signal.throwIfAborted()
   const fds: number[] = []
