@@ -361,14 +361,18 @@ section("serve against the fake llama-server: 503 while loading, the engine's ow
       socket.on('close', () => resolve(reply))
       setTimeout(() => socket.destroy(), 30_000).unref()
     })
+  const piece = Buffer.concat([Buffer.from(`${MIB.toString(16)}\r\n`), Buffer.alloc(MIB, 0x61), Buffer.from('\r\n')])
+  const atCap = await rawPost('Transfer-Encoding: chunked\r\nConnection: close', socket => {
+    for (let sent = 0; sent < 64; sent++) socket.write(piece)
+    socket.write('0\r\n\r\n')
+  })
   const overDeclared = await rawPost(`Content-Length: ${64 * MIB + 1}`, () => undefined)
   const overStreamed = await rawPost('Transfer-Encoding: chunked', socket => {
-    const piece = Buffer.concat([Buffer.from(`${MIB.toString(16)}\r\n`), Buffer.alloc(MIB, 0x61), Buffer.from('\r\n')])
     for (let sent = 0; sent < 64; sent++) socket.write(piece)
     socket.write('1\r\na\r\n')
   })
   const afterTooLarge = await status(`http://127.0.0.1:${slowPort}/health`)
-  check('a request body past 64 MiB is refused with 413 and never held: one that declares 64 MiB + 1 byte is answered before a byte of it is read, one streamed without a length is answered at the byte that passes the cap with its body still open, and the front still answers', [overDeclared, overStreamed].every(reply => reply.startsWith('HTTP/1.1 413 ') && reply.includes('"code":"request_too_large"')) && afterTooLarge === 200, JSON.stringify({ declared: overDeclared.slice(0, 40), streamed: overStreamed.slice(0, 40), afterTooLarge }))
+  check('a request body past 64 MiB is refused with 413 and never held: a body of exactly 64 MiB is read (and refused only as not JSON); one that declares 64 MiB + 1 byte is answered before a byte of it is read; one streamed without a length is answered at the byte that passes the cap with its body still open; each 413 closes its connection, and the front still answers', atCap.startsWith('HTTP/1.1 400 ') && atCap.includes('"code":"invalid_json"') && [overDeclared, overStreamed].every(reply => reply.startsWith('HTTP/1.1 413 ') && /\r\nconnection: close\r\n/i.test(reply) && reply.includes('"code":"request_too_large"')) && afterTooLarge === 200, JSON.stringify({ atCap: atCap.slice(0, 40), declared: overDeclared.slice(0, 160), streamed: overStreamed.slice(0, 160), afterTooLarge }))
   await sleep(200)
   slowChild.kill('SIGTERM')
   await slowChild.exit
