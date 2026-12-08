@@ -120,7 +120,7 @@ function buildOpenrouterResponsesBody(options: CompatStreamOptions, facts: Compa
     ...(instructions !== undefined ? { instructions } : {}),
     input: openrouterResponsesInput(messages, request.model, facts.imagesSupported),
     tools: openrouterNativeTools(request.tools ?? [], facts.deferredNames),
-    ...responsesToolChoiceField(typeof request.tool_choice === 'object' ? { ...request.tool_choice, allowedTools: true } : request.tool_choice),
+    ...responsesToolChoiceField(request.tool_choice),
     ...(reasoning !== undefined ? { reasoning: { ...reasoning, ...(reasoning.summary === undefined ? { summary: 'auto' } : {}) } } : {}),
     ...(typeof extra.max_tokens === 'number' ? { max_output_tokens: extra.max_tokens } : {}),
     stream: true,

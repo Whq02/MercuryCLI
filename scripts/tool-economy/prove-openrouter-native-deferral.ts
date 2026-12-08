@@ -204,7 +204,7 @@ const EXPECTED_ORDER = POOL.filter(t => t.name !== TOOL_SEARCH_TOOL_NAME).map(t 
 const permissionContext = getEmptyToolPermissionContext()
 const SYSTEM_PROMPT = ['You are a fixture assistant working in a scratch workspace. Reply briefly.']
 
-async function drive(messages: Message[], model = MODEL, toolChoice?: { type: 'tool'; name: string }): Promise<{ assistant: AssistantMessage[]; errors: string[]; captures: Capture[] }> {
+async function drive(messages: Message[], model = MODEL): Promise<{ assistant: AssistantMessage[]; errors: string[]; captures: Capture[] }> {
   const before = captured.length
   const assistant: AssistantMessage[] = []
   const errors: string[] = []
@@ -224,7 +224,6 @@ async function drive(messages: Message[], model = MODEL, toolChoice?: { type: 't
         hasAppendSystemPrompt: false,
         mcpTools: [],
         hasPendingMcpServers: false,
-        ...(toolChoice !== undefined ? { toolChoice } : {}),
       } as never,
     })
     for await (const item of stream) {
@@ -338,14 +337,6 @@ section('§4 THE OFF ARM — a conversation whose latch does not defer keeps the
   clearToolRosterLatches()
 }
 
-section('§5 THE FORCED CALL — a named tool choice rides beside the server search in the one form the docs accept')
-{
-  const forced = await drive([createUserMessage({ content: 'Read notes.txt.' }) as Message], MODEL, { type: 'tool', name: 'Read' })
-  const body = forced.captures.find(c => c.path === '/api/v1/responses')?.body ?? {}
-  check('a forced Read is sent as allowed_tools in required mode (the docs: forcing one tool beside openrouter:tool_search is a 400)', JSON.stringify(body.tool_choice) === '{"type":"allowed_tools","mode":"required","tools":[{"type":"function","name":"Read"}]}', `${JSON.stringify(body.tool_choice ?? null)} ${forced.errors.join(' | ')} — buildOpenrouterResponsesBody in src/models/roads/openrouter/openrouterResponsesTransport.ts sends the named choice`)
-  check('the server search tool still leads the array on the forced request', toolsOf(body)[0]?.type === SEARCH_TYPE, JSON.stringify(toolsOf(body)[0] ?? null))
-  clearToolRosterLatches()
-}
 
 server.close()
 console.log(`\n${checks - failures}/${checks} checks passed`)
