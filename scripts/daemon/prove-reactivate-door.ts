@@ -108,6 +108,7 @@ const wsB = mkdtempSync(join(tmpdir(), 'reactivate-ws-b-'))
 const wsC = mkdtempSync(join(tmpdir(), 'reactivate-ws-c-'))
 const wsD = mkdtempSync(join(tmpdir(), 'reactivate-ws-d-'))
 const wsE = mkdtempSync(join(tmpdir(), 'reactivate-ws-e-'))
+const GIB = 2 ** 30
 const roster = new FakeRoster()
 const warmDeps = { roster: () => roster, dir }
 const rewarmed: string[] = []
@@ -119,6 +120,7 @@ const admitDoor = sup.makeConcourseAdmitHandler({
   ensureWarm: workspaceDir => {
     rewarmed.push(workspaceDir)
   },
+  memory: () => ({ totalBytes: 32 * GIB, availableBytes: 8 * GIB }),
   onSpawned: (runnerId, _spec, pid) => {
     spawned.push({ runnerId, pid })
   },
@@ -193,6 +195,17 @@ console.log('\n── R1: ↵ on a parked row rides the warm claim ──')
   await new Promise(r => setTimeout(r, 20))
   check('R1 the pool re-warms the workspace behind the answer', rewarmed.includes(wsId))
   check('R1 the seat hook fired for the claimed short', spawned.some(s => s.runnerId === warmShort))
+  const { rewarmAfterFirstLine } = await import('../../src/daemon/concourse-workers/admitWarm.ts')
+  const { materializedWholeConfigKit } = await import('../../src/daemon/session-seat/sessionKit.ts')
+  const keptBehind = (short: string, facts: { totalBytes: number; availableBytes: number }): number => {
+    const kept: string[] = []
+    rewarmAfterFirstLine({ roster: () => roster, ensureWarm: workspaceDir => void kept.push(workspaceDir), memory: () => facts }, short, wsId, materializedWholeConfigKit(), false)
+    roster.deliverFirstLine(short)
+    return kept.length
+  }
+  check('R1 a host of 32 GiB with 8 GiB available keeps one warm runner behind the answer', keptBehind('host-roomy', { totalBytes: 32 * GIB, availableBytes: 8 * GIB }) === 1)
+  check('R1 a host of 8 GiB keeps none, whatever is available', keptBehind('host-eight', { totalBytes: 8 * GIB, availableBytes: 6 * GIB }) === 0)
+  check('R1 a host with under 1 GiB available keeps none, whatever it holds', keptBehind('host-starved', { totalBytes: 32 * GIB, availableBytes: GIB - 1 }) === 0)
 }
 
 console.log('\n── R2: no warm runner ⇒ the same record respawns with --resume ──')
