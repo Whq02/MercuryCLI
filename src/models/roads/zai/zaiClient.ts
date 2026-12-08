@@ -92,6 +92,7 @@ export type ZaiFinishReason =
   | 'other'
 
 export interface ZaiUsage {
+  reasoningTokens?: number
   inputTokens: number
   outputTokens: number
   cachedInputTokens?: number
@@ -513,11 +514,13 @@ function decodeChunk(parsed: unknown, toolAcc: Map<number, ToolCallAccumulator>,
   const usage = asRecord(o?.usage)
   if (usage && (typeof usage.prompt_tokens === 'number' || typeof usage.completion_tokens === 'number')) {
     const details = asRecord(usage.prompt_tokens_details)
+    const output = asRecord(usage.completion_tokens_details)
     out.push({
       type: 'usage',
       usage: {
         inputTokens: typeof usage.prompt_tokens === 'number' ? usage.prompt_tokens : 0,
         outputTokens: typeof usage.completion_tokens === 'number' ? usage.completion_tokens : 0,
+        ...(typeof output?.reasoning_tokens === 'number' ? { reasoningTokens: output.reasoning_tokens } : {}),
         ...(typeof details?.cached_tokens === 'number' ? { cachedInputTokens: details.cached_tokens } : {}),
       },
     })

@@ -48,6 +48,16 @@ console.log('============================================================')
 console.log(' TEMPER T2 — zai stream transport returns to baseline')
 console.log('============================================================')
 
+{
+  const { mapZaiUsageToAnthropic } = await import('../../src/models/roads/zai/zaiCallModel.js')
+  const { fetchImpl } = fixtureFetch([sse({ choices: [], usage: { completion_tokens: 12, completion_tokens_details: { reasoning_tokens: 7 } } }), sse(finishChunk())], true)
+  let thinking: number | undefined
+  for await (const event of streamZaiChat({ apiKey: 'fixture-key', request: REQUEST, fetchImpl })) {
+    if (event.type === 'usage') thinking = mapZaiUsageToAnthropic(event.usage).output_tokens_details?.thinking_tokens
+  }
+  check('Zai reasoning usage survives decode and settlement', thinking === 7, String(thinking), 'map the reported completion token details')
+}
+
 section('1 · abandoned generator tears the transport down')
 {
   const { fetchImpl, wire } = fixtureFetch([sse(textChunk('hello '))], false)
