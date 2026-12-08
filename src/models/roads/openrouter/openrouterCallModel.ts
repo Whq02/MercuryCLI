@@ -30,6 +30,7 @@ import { openrouterProviderObject } from './openrouterRoutingPolicy.js'
 import { openrouterChatCache } from './openrouterCache.js'
 import { streamCompatChat } from '../openaicompat/compatChatClient.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
+import { mintConversationCacheKey } from '../../../platform/cache-clock/cacheDomain.js'
 
 export function openrouterWireModelId(modelId: string): string {
   const slug = qualifiedWireId(modelId)
@@ -77,12 +78,14 @@ export const openrouterLaneProfile: CompatLaneProfile = {
     'the OpenRouter account has insufficient credits — add credits, then retry; /model picks another model meanwhile.',
   requestUrl: () => `${openrouterApiBase()}/chat/completions`,
   wireModelId: modelId => openrouterWireModelId(modelId),
-  buildExtras: args =>
-    buildOpenrouterExtras({
+  buildExtras: args => ({
+    ...buildOpenrouterExtras({
       ...args,
       vocabulary: openrouterEffortVocabularyFor(`openrouter/${args.wireModel}`),
       providerPolicy: openrouterProviderObject(getInitialSettings().routing?.openrouter),
     }),
+    ...(args.conversationKey !== undefined ? { session_id: mintConversationCacheKey(args.conversationKey) } : {}),
+  }),
   extraHeaders: () => ({ 'user-agent': getProductUserAgent(), 'HTTP-Referer': 'https://mercury-cli.ai', 'X-Title': 'Mercury CLI' }),
   streamTransport: (options, messages) => openrouterResponsesTransport(options, messages) ?? { events: streamCompatChat({ ...options, request: openrouterChatCache(options.request) }) },
   policyFaultNote: (fault, extra) =>

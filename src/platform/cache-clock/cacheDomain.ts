@@ -29,3 +29,7 @@ export function mintCacheDomainKey(i: CacheDomainInputs): string {
     .slice(0, 24)
   return `mercury-domain:${digest}`
 }
+
+export function mintConversationCacheKey(conversation: string): string {
+  return `mercury-conversation:${createHash('sha256').update(`v${CACHE_DOMAIN_FORMAT_VERSION}\u0000${conversation}`).digest('hex').slice(0, 24)}`
+}

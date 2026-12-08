@@ -2,6 +2,7 @@ import type { AssistantMessage, Message } from '../../../engine/message-shapes/m
 import type { CompatStreamOptions } from '../openaicompat/compatChatClient.js'
 import { openrouterResponsesInput, replayableOpenrouterItems, streamOpenrouterResponses } from '../openrouter/openrouterResponsesTransport.js'
 import { responsesToolChoiceField } from '../toolRules.js'
+import { sendWithCacheField } from '../cacheFieldRetry.js'
 
 type Row = Record<string, unknown>
 const row = (value: unknown): Row | undefined => typeof value === 'object' && value !== null ? value as Row : undefined
@@ -40,6 +41,7 @@ function buildXaiResponsesBody(options: CompatStreamOptions, messages: readonly 
     ...responsesToolChoiceField(request.tool_choice),
     ...(typeof extra.reasoning_effort === 'string' ? { reasoning: { effort: extra.reasoning_effort } } : {}),
     ...(typeof extra.max_completion_tokens === 'number' ? { max_output_tokens: extra.max_completion_tokens } : {}),
+    ...(typeof extra.prompt_cache_key === 'string' ? { prompt_cache_key: extra.prompt_cache_key } : {}),
     include: ['reasoning.encrypted_content'],
     store: false,
     stream: true,
@@ -47,8 +49,13 @@ function buildXaiResponsesBody(options: CompatStreamOptions, messages: readonly 
 }
 export function xaiResponsesTransport(options: CompatStreamOptions, messages: readonly Message[]) {
   const state: { model: string; items: unknown[]; responseId?: string } = { model: options.request.model, items: [] }
+  const body = buildXaiResponsesBody(options, messages)
+  const wrapFetch = (send: typeof fetch): typeof fetch => {
+    const inner = options.wrapFetch?.(send) ?? send
+    return ((url: Parameters<typeof fetch>[0], init: RequestInit) => sendWithCacheField({ body, url: String(url), field: 'prompt_cache_key' }, sent => inner(url, sent === body ? init : { ...init, body: JSON.stringify(sent) }))) as typeof fetch
+  }
   return {
-    events: streamOpenrouterResponses(options, JSON.stringify(buildXaiResponsesBody(options, messages)), state, 'xai'),
+    events: streamOpenrouterResponses({ ...options, wrapFetch }, JSON.stringify(body), state, 'xai'),
     settle: (minted: readonly AssistantMessage[]): void => {
       const last = minted.at(-1)
       if (!last) return

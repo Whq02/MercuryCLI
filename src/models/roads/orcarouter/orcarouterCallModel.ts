@@ -7,6 +7,7 @@ import { orcarouterApiBase, resolveOrcarouterApiKey } from './orcarouterAccounts
 import { orcarouterListedModel, orcarouterQualifiedId, orcarouterWireId, refreshOrcarouterCatalogue } from './orcarouterCatalogue.js'
 import { refreshOrcarouterUsage } from './orcarouterUsageState.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
+import { mintConversationCacheKey } from '../../../platform/cache-clock/cacheDomain.js'
 
 function buildOrcarouterExtras(args: LaneExtrasArgs): Record<string, unknown> {
   const output = args.maxOutputTokensOverride ?? orcarouterListedModel(orcarouterQualifiedId(args.wireModel))?.outputMax
@@ -14,7 +15,7 @@ function buildOrcarouterExtras(args: LaneExtrasArgs): Record<string, unknown> {
     stream_options: { include_usage: true },
     ...(args.effortValue !== undefined ? { reasoning_effort: args.effortValue } : {}),
     ...(output !== undefined ? { max_completion_tokens: output } : {}),
-    ...(args.conversationKey ? { prompt_cache_key: args.conversationKey } : {}),
+    ...(args.conversationKey ? { prompt_cache_key: mintConversationCacheKey(args.conversationKey) } : {}),
   }
 }
 

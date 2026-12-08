@@ -56,6 +56,7 @@ try {
   const first = fixture.captures[0]!
   check('a chat-shaped id rides POST /zen/v1/chat/completions with the bare vendor id and the Bearer key', first.path === '/zen/v1/chat/completions' && first.body.model === 'glm-5.3' && first.headers.authorization === `Bearer ${KEY}`)
   check("every request carries Mercury's own user agent and the session id the vendor asks for", /^mercury\//i.test(first.headers['user-agent'] ?? '') && first.headers['x-opencode-session'] === getSessionId())
+  check("the chat body carries no xAI or OpenRouter routing key, though Zen builds its extras with the xAI builder", !('prompt_cache_key' in first.body) && !('session_id' in first.body))
   check('chat request carries streaming usage, function tools and the pinned effort vocabulary', first.body.stream && first.body.stream_options.include_usage && first.body.tools[0].function.name === 'FixtureEcho' && first.body.reasoning_effort === 'max' && first.body.max_completion_tokens === 512 && !('thinking' in first.body))
   check('visible text and the usage settle, and the trailing cost chunk after [DONE] disturbs nothing', text(chat).includes('ZEN-CHAT-SETTLED') && chat.at(-1)?.message.usage?.output_tokens === 103 && chat.at(-1)?.message.usage?.cache_read_input_tokens === 4 && !chat.some(row => row.isApiErrorMessage))
   check('a settled turn alone advances the readiness receipt', resolvePrimaryAgentBackend('zen/glm-5.3')?.readiness().state === 'ready')

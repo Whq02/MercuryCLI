@@ -63,6 +63,8 @@ Object.assign(process.env, {
   DEEPSEEK_API_KEY: 'fixture-deepseek',
   MOONSHOT_API_KEY: 'fixture-moonshot',
   MERCURY_COMPAT_API_KEY: 'fixture-compat',
+  NOUS_API_KEY: 'fixture-nous',
+  MERCURY_NOUS_API_BASE: `${base}/nous`,
   MERCURY_OPENROUTER_API_BASE: `${base}/openrouter`,
   MERCURY_OPENROUTER_AUTH_BASE: `${base}/auth`,
   MERCURY_DEEPSEEK_API_BASE: `${base}/deepseek`,
@@ -82,19 +84,23 @@ type Tool = import('../../src/tools/kit/tool.js').Tool
 type Routing = NonNullable<import('../../src/platform/settings/settingsSchema.js').SettingsJson['routing']>['openrouter']
 const deferred = { name: 'FixtureRead', shouldDefer: true, prompt: async () => 'Read a fixture', description: async () => 'Read a fixture', inputSchema: z.object({ path: z.string() }), isEnabled: () => true, isConcurrencySafe: () => true, isReadOnly: () => true, userFacingName: () => 'FixtureRead', call: async () => ({ data: 'fixture' }) } as unknown as Tool
 const messages = [createUserMessage({ content: 'Say OK' })]
-async function turn(model: string, responses = false, singleShot = false): Promise<{ captures: Capture[]; errors: string[]; settled: boolean }> {
+async function turn(model: string, responses = false, singleShot = false, rows: readonly unknown[] = messages, agentId?: string): Promise<{ captures: Capture[]; errors: string[]; settled: boolean; replies: unknown[] }> {
   clearToolRosterLatches()
   process.env.MERCURY_TOOL_DEFER = responses ? '1' : '0'
   const before = captured.length
   let settled = false
   const errors: string[] = []
-  for await (const item of routedCallModel({ messages: messages as never, systemPrompt: ['Fixture system'] as never, thinkingConfig: { type: 'disabled' }, tools: [ToolSearchTool, deferred] as never, signal: new AbortController().signal, options: { model, querySource: singleShot ? 'overload_probe' : 'main_thread', isNonInteractiveSession: true, getToolPermissionContext: async () => getEmptyToolPermissionContext(), agents: [], hasAppendSystemPrompt: false, mcpTools: [], hasPendingMcpServers: false } as never })) {
+  const replies: unknown[] = []
+  for await (const item of routedCallModel({ messages: rows as never, systemPrompt: ['Fixture system'] as never, thinkingConfig: { type: 'disabled' }, tools: [ToolSearchTool, deferred] as never, signal: new AbortController().signal, options: { model, ...(agentId !== undefined ? { agentId } : {}), querySource: singleShot ? 'overload_probe' : 'main_thread', isNonInteractiveSession: true, getToolPermissionContext: async () => getEmptyToolPermissionContext(), agents: [], hasAppendSystemPrompt: false, mcpTools: [], hasPendingMcpServers: false } as never })) {
     if (item.type === 'assistant') {
       if (item.isApiErrorMessage) errors.push(item.message.content.filter(b => b.type === 'text').map(b => (b as { text: string }).text).join(''))
-      else settled ||= item.message.stop_reason === 'end_turn'
+      else {
+        settled ||= item.message.stop_reason === 'end_turn'
+        replies.push(item)
+      }
     }
   }
-  return { captures: captured.slice(before), errors, settled }
+  return { captures: captured.slice(before), errors, settled, replies }
 }
 async function drive(model: string, responses = false): Promise<Capture | undefined> {
   const result = await turn(model, responses)
@@ -122,12 +128,13 @@ try {
   check('untouched responses sends exactly the deny and require policy bytes', JSON.stringify(absentResponses?.body.provider) === policyBytes && absentResponses?.raw.includes(`"provider":${policyBytes}`) === true, JSON.stringify(absentResponses?.body.provider), 'the default policy in src/models/roads/openrouter/openrouterRoutingPolicy.ts must also reach the responses body')
   receipts.chat = absentChat?.raw
   receipts.responses = absentResponses?.raw
-  for (const model of ['deepseek-v4-pro', 'kimi-k3', 'compat/fixture-model']) {
+  for (const model of ['deepseek-v4-pro', 'kimi-k3', 'compat/fixture-model', 'nous/fixture/model']) {
     setting(undefined)
     const before = await drive(model)
     setting({ zeroDataRetention: true, allowFallbacks: false })
     const after = await drive(model)
     check(`${model}: policy changes not one body byte`, before !== undefined && after?.raw === before.raw && !('provider' in after.body), JSON.stringify([before?.raw, after?.raw]), 'the routing policy in src/models/roads/openrouter/openrouterRoutingPolicy.ts must apply only to openrouter/ models')
+    check(`${model}: no OpenRouter session_id leaves the OpenRouter road`, before !== undefined && !('session_id' in before.body), before?.raw ?? '', 'session_id belongs to openrouterLaneProfile.buildExtras in src/models/roads/openrouter/openrouterCallModel.ts alone, never to the shared buildOpenrouterExtras in src/models/roads/openaicompat/compatWire.ts')
     receipts[model] = before?.raw
   }
   for (const responses of [false, true]) {
@@ -147,6 +154,27 @@ try {
       check(`${responses ? 'responses' : 'chat'}: exact policy ${JSON.stringify(expected)}`, same(result?.body.provider, Object.keys(expected).length > 0 ? expected : undefined), JSON.stringify(result?.body.provider), 'the mapping from routing.openrouter settings to provider fields in src/models/roads/openrouter/openrouterRoutingPolicy.ts')
       check('ZDR off is absent, never false', zeroDataRetention || !('zdr' in ((result?.body.provider ?? {}) as Body)), JSON.stringify(result?.body.provider), 'src/models/roads/openrouter/openrouterRoutingPolicy.ts must leave zdr out when zeroDataRetention is off')
     }
+  }
+  setting(undefined)
+  const { setCwd } = await import('../../src/platform/shell/shellExec.js')
+  const { getCwd } = await import('../../src/platform/files/cwd.js')
+  const launchCwd = getCwd()
+  for (const responses of [false, true]) {
+    const road = responses ? 'responses' : 'chat'
+    const opening = createUserMessage({ content: `one ${road} conversation` })
+    const first = await turn('openrouter/fixture/model', responses, false, [opening])
+    const second = [opening, ...first.replies, createUserMessage({ content: 'its second turn' })]
+    setCwd(home)
+    const next = await turn('openrouter/fixture/model', responses, false, second)
+    const third = await turn('openrouter/fixture/model', responses, false, [...second, ...next.replies, createUserMessage({ content: 'its third turn' })])
+    setCwd(launchCwd)
+    const unrelated = await turn('openrouter/fixture/model', responses, false, [createUserMessage({ content: 'an unrelated task' })])
+    const crewmate = await turn('openrouter/fixture/model', responses, false, second, 'crewmate-a')
+    const key = first.captures[0]?.body.session_id
+    const keys = [first, next, third].map(result => result.captures[0]?.body.session_id)
+    check(`${road}: every turn of one conversation names it in one opaque session_id, across a cwd change`, typeof key === 'string' && /^mercury-conversation:[0-9a-f]{24}$/.test(key) && keys.every(each => each === key) && [first, next, third].every(result => result.settled && result.captures.length === 1), JSON.stringify(keys), 'openrouterLaneProfile.buildExtras in src/models/roads/openrouter/openrouterCallModel.ts must send session_id minted from the conversation key, and buildOpenrouterResponsesBody in src/models/roads/openrouter/openrouterResponsesTransport.ts must carry it')
+    const others = [unrelated, crewmate].map(result => result.captures[0]?.body.session_id)
+    check(`${road}: an unrelated task and a crewmate on the same rows each name their own session_id`, others.every(each => typeof each === 'string' && each !== key) && others[0] !== others[1], JSON.stringify([key, ...others]), 'the session_id in src/models/roads/openrouter/openrouterCallModel.ts must come from the conversation key, never from the session or the account alone')
   }
   }
   const remedy = ' — no OpenRouter endpoint met your routing policy; /config → OpenRouter routing policy widens it'

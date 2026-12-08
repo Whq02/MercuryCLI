@@ -14,6 +14,7 @@ import { refreshXaiTokens, xaiStoredTokens } from './xaiOauth.js'
 import { errorMessage } from '../../../platform/errors/errors.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { xaiResponsesTransport } from './xaiResponsesTransport.js'
+import { mintConversationCacheKey } from '../../../platform/cache-clock/cacheDomain.js'
 
 export const xaiLaneProfile: CompatLaneProfile = {
   lane: 'xai',
@@ -37,7 +38,10 @@ export const xaiLaneProfile: CompatLaneProfile = {
   wireModelId: modelId => modelId,
   usageForSettlement: usage => ({ ...usage, outputTokens: Math.max(usage.outputTokens, (usage.totalTokens ?? 0) - usage.inputTokens) }),
   toolCapabilityRefusal: model => xaiModelFacts(model)?.tools === false ? `xAI model '${model}' does not support tool calls.` : undefined,
-  buildExtras: args => buildXaiExtras({ ...args, vocabulary: xaiModelFacts(args.wireModel)?.efforts ?? [] }),
+  buildExtras: args => ({
+    ...buildXaiExtras({ ...args, vocabulary: xaiModelFacts(args.wireModel)?.efforts ?? [] }),
+    ...(args.conversationKey !== undefined ? { prompt_cache_key: mintConversationCacheKey(args.conversationKey) } : {}),
+  }),
 }
 export async function* xaiCallModel(params: CallModelParams): CallModelStream {
   if (params.signal.aborted) return

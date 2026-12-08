@@ -59,6 +59,13 @@ import { sendOpenaiGatewayProbe } from './gatewayProbe.js'
 import { OPENAI_MAX_ATTEMPTS, apiErrorMessage, openaiRetryDelayMs } from './faults.js'
 import { qualifyRequestedModel } from './qualify.js'
 import type { OpenaiTurn } from './turnState.js'
+import { isOwnerKey, MAIN_LANE, parseOwnerKey } from '../../../../engine/run-owner/ownerKey.js'
+
+function cacheProfileOf(options: Options): { profileId?: string } {
+  const owner = options.ownerKey !== undefined && isOwnerKey(options.ownerKey) ? options.ownerKey : processOwnerForLane(options.agentId ?? null)
+  const lane = parseOwnerKey(owner).lane
+  return lane === MAIN_LANE ? {} : { profileId: lane }
+}
 
 async function buildApiShapedTools(
   tools: Tools,
@@ -192,7 +199,7 @@ export function openOpenaiTurn(opening: TurnOpening, prepared: PreparedOpenaiTur
     projectPath: getStartingCwd(),
     behaviorContractDigest: stableBehaviourDigest(contract),
     toolSchemaDigest: createHash('sha256').update(JSON.stringify(apiTools)).digest('hex').slice(0, 16),
-    ...(options.agentId ? { profileId: `agent:${options.agentId}` } : {}),
+    ...cacheProfileOf(options),
   })
   const statedMaxOut = auth.account.kind === 'api-key' && operatorModelFacts(modelId)?.maxOutputTokens !== undefined ? getModelMaxOutputTokens(modelId).default : undefined
   const cacheSourceKind = auth.account.kind

@@ -117,6 +117,7 @@ function buildOpenrouterResponsesBody(options: CompatStreamOptions, facts: Compa
     model: request.model,
     ...openrouterResponsesCache(request.model),
     ...(extra.provider !== undefined ? { provider: extra.provider } : {}),
+    ...(typeof extra.session_id === 'string' ? { session_id: extra.session_id } : {}),
     ...(instructions !== undefined ? { instructions } : {}),
     input: openrouterResponsesInput(messages, request.model, facts.imagesSupported),
     tools: openrouterNativeTools(request.tools ?? [], facts.deferredNames),

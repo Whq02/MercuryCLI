@@ -18,6 +18,7 @@ let listReads = 0
 const listPaths: Array<{ path: string; bearer: string | null }> = []
 let holdList: Promise<void> | undefined
 let listEntered: (() => void) | undefined
+let proxyRefusesCacheKey = false
 const sse = (body: unknown): string => `data: ${JSON.stringify(body)}\n\n`
 const server = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(req) {
   const path = new URL(req.url).pathname
@@ -30,6 +31,10 @@ const server = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(req) {
     assert.equal(req.headers.get('X-XAI-Token-Auth'), 'xai-grok-cli')
     assert.equal(req.headers.get('x-grok-model-override'), body.model)
     assert.ok(req.headers.get('x-grok-client-version'), 'xAI subscription request in src/models/roads/xai/ must send x-grok-client-version header')
+    if (proxyRefusesCacheKey && 'prompt_cache_key' in body) {
+      proxyRefusesCacheKey = false
+      return Response.json({ error: { message: 'Unrecognized request argument supplied: prompt_cache_key', param: 'prompt_cache_key' } }, { status: 400 })
+    }
     const item = mode === 'tools'
       ? { type: 'function_call', id: 'fc_sub', call_id: 'call_sub', name: 'FixtureEcho', arguments: '{"text":"subscription"}', status: 'completed' }
       : { type: 'message', id: 'msg_sub', role: 'assistant', content: [{ type: 'output_text', text: 'GROK-SUBSCRIPTION-SETTLED', annotations: [] }], status: 'completed' }
@@ -77,6 +82,9 @@ const { xaiLaneProfile } = await import('../../src/models/roads/xai/xaiCallModel
 const { buildXaiExtras } = await import('../../src/models/roads/openaicompat/compatWire.ts')
 const { resolveProviderUsability } = await import('../../src/models/roads/providerUsability.ts')
 const { laneBillingState } = await import('../../src/models/roads/laneBillingState.ts')
+const { getSessionId, regenerateSessionId } = await import('../../src/boot/process-state/processState.ts')
+const { processOwnerForLane } = await import('../../src/engine/run-owner/resolveOwner.ts')
+const seat = (p: CompatCallModelParams, extra: { agentId: string; ownerKey?: string }): CompatCallModelParams => ({ ...p, options: { ...p.options, ...extra } as never })
 const tool = { name: 'FixtureEcho', description: async () => 'Echo fixture', prompt: async () => 'Echo fixture', inputSchema: z.object({ text: z.string() }), userFacingName: () => 'FixtureEcho', isEnabled: () => true, isConcurrencySafe: () => true, isReadOnly: () => true, isMcp: false, needsPermissions: () => false } as never
 function params(model = 'grok', effortValue: string | undefined = 'max', thinking = true, messages: Message[] = [createUserMessage({ content: 'hello fixture' })]): CompatCallModelParams {
   return { messages, tools: [tool], systemPrompt: asSystemPrompt(['Fixture system']), thinkingConfig: thinking ? { type: 'enabled', budgetTokens: 4096 } : { type: 'disabled' }, signal: new AbortController().signal,
@@ -96,6 +104,8 @@ try {
   const body = captures[0]!.body
   check('first alias dispatch reads the live list and sends its newest id', listReads === 1 && body.model === 'grok-4.7' && captures[0]?.bearer)
   check('native chat request carries nested function tools and streaming usage', body.stream === true && body.stream_options.include_usage === true && body.tools[0].type === 'function' && body.tools[0].function.name === 'FixtureEcho')
+  const mainKey = body.prompt_cache_key
+  check('the API-key chat body names its conversation in an opaque prompt_cache_key, so xAI routes every turn to the server holding its cache', typeof mainKey === 'string' && /^mercury-conversation:[0-9a-f]{24}$/.test(mainKey) && !mainKey.includes(String(getSessionId())))
   check('the per-model effort clamps max to xhigh; no borrowed thinking object or Responses fields', body.reasoning_effort === 'xhigh' && !('thinking' in body) && !('input' in body) && !('reasoning' in body))
   check('explicit output override uses max_completion_tokens; unsupported penalty/stop parameters stay absent', body.max_completion_tokens === 512 && !('max_tokens' in body) && !('frequency_penalty' in body) && !('presence_penalty' in body) && !('stop' in body))
   check('text and reasoning settle through the shared stream', first.some(row => row.message.content.some(block => block.type === 'text' && block.text.includes('GROK-FIXTURE-SETTLED'))) && first.some(row => row.message.content.some(block => block.type === 'thinking')))
@@ -119,6 +129,27 @@ try {
   const history = captures.at(-1)!.body.messages
   check('tool result pairs to its assistant call on the next request', history.some((row: any) => row.role === 'assistant' && row.tool_calls?.[0]?.id === 'call_fixture') && history.some((row: any) => row.role === 'tool' && row.tool_call_id === 'call_fixture'))
   check('Chat Completions never replays Responses-only ciphertext or a borrowed reasoning-history contract', history.every((row: any) => !('reasoning_content' in row) && !('encrypted_content' in row)))
+  const opening = createUserMessage({ content: 'one conversation' })
+  const replyOne = await run(params('grok-4.7', 'high', true, [opening]))
+  const conversationKey = captures.at(-1)!.body.prompt_cache_key
+  const secondTurn = [opening, ...replyOne, createUserMessage({ content: 'its second turn' })]
+  await run(params('grok-4.7', 'high', true, secondTurn))
+  check('every turn of one conversation carries its one prompt_cache_key; another conversation names another', typeof conversationKey === 'string' && captures.at(-1)!.body.prompt_cache_key === conversationKey && conversationKey !== mainKey)
+  await run(seat(params('grok-4.7', 'high', true, secondTurn), { agentId: 'fork-of-main', ownerKey: String(processOwnerForLane(null)) }))
+  const mainForkKey = captures.at(-1)!.body.prompt_cache_key
+  const crewOpening = createUserMessage({ content: 'a crewmate brief' })
+  const crewReply = await run(seat(params('grok-4.7', 'high', true, [crewOpening]), { agentId: 'crewmate-a' }))
+  const crewmateKey = captures.at(-1)!.body.prompt_cache_key
+  const crewSecond = [crewOpening, ...crewReply, createUserMessage({ content: 'the crewmate continues' })]
+  await run(seat(params('grok-4.7', 'high', true, crewSecond), { agentId: 'crewmate-a' }))
+  const crewmateSecondKey = captures.at(-1)!.body.prompt_cache_key
+  await run(seat(params('grok-4.7', 'high', true, crewSecond), { agentId: 'fork-of-crewmate', ownerKey: String(processOwnerForLane('crewmate-a')) }))
+  const crewmateForkKey = captures.at(-1)!.body.prompt_cache_key
+  await run(seat(params('grok-4.7', 'high', true, secondTurn), { agentId: 'crewmate-b' }))
+  const unrelatedKey = captures.at(-1)!.body.prompt_cache_key
+  check('a crewmate keeps its own key across its turns, apart from the lead', typeof crewmateKey === 'string' && /^mercury-conversation:/.test(crewmateKey) && crewmateSecondKey === crewmateKey && crewmateKey !== conversationKey)
+  check('a fork rides its parent conversation key: a fork of the lead the lead key, a fork of a crewmate that crewmate key', mainForkKey === conversationKey && crewmateForkKey === crewmateKey)
+  check('an unrelated crewmate holding the same rows names its own key', typeof unrelatedKey === 'string' && unrelatedKey !== conversationKey && unrelatedKey !== crewmateKey)
   mode = 'malformed'
   const malformed = await run(params('grok-4.7'))
   check('malformed tool arguments keep their call identity and receive an error result without execution', await assertRefusedCallResult(malformed, { id: 'call_fixture', name: 'FixtureEcho', raw: '{broken' }))
@@ -181,6 +212,23 @@ try {
   check('subscription replay preserves encrypted reasoning and pairs tool output by call id as a string the proxy accepts', input.some((row: any) => row.type === 'reasoning' && row.encrypted_content === 'fixture-encrypted') && input.some((row: any) => row.type === 'function_call_output' && row.call_id === 'call_sub' && row.output === 'subscription result'))
   check('subscription Responses text and usage settle under xAI', subText.some(row => JSON.stringify(row.message.content).includes('GROK-SUBSCRIPTION-SETTLED')) && subText.at(-1)?.message.usage?.output_tokens === 10)
   check('the proxy reasoning subset reaches the same thinking field', subText.at(-1)?.message.usage?.output_tokens_details?.thinking_tokens === 7)
+  const proxyOpening = createUserMessage({ content: 'a conversation on the Grok proxy' })
+  const proxyReply = await run(params('grok-4.7', 'high', true, [proxyOpening]))
+  const proxyKey = captures.at(-1)!.body.prompt_cache_key
+  const proxySecond = params('grok-4.7', 'high', true, [proxyOpening, ...proxyReply, createUserMessage({ content: 'and its second turn' })])
+  await run(proxySecond)
+  check('both Grok-proxy Responses turns of one conversation carry its prompt_cache_key in the body', typeof proxyKey === 'string' && /^mercury-conversation:[0-9a-f]{24}$/.test(proxyKey) && captures.at(-1)!.path === '/proxy/v1/responses' && captures.at(-1)!.body.prompt_cache_key === proxyKey && typeof subscriptionBody.prompt_cache_key === 'string')
+  regenerateSessionId()
+  await run(proxySecond)
+  const otherSessionKey = captures.at(-1)!.body.prompt_cache_key
+  check('the same rows in another session name another key', typeof otherSessionKey === 'string' && /^mercury-conversation:/.test(otherSessionKey) && otherSessionKey !== proxyKey)
+  proxyRefusesCacheKey = true
+  const beforeRefusal = captures.length
+  const refusedOnce = await run(proxySecond)
+  const refusalBodies = captures.slice(beforeRefusal).map(row => row.body)
+  check('a proxy that refuses the cache key gets the same turn once more without it, and the turn settles', refusalBodies.length === 2 && refusalBodies[0]!.prompt_cache_key === otherSessionKey && !('prompt_cache_key' in refusalBodies[1]!) && JSON.stringify({ ...refusalBodies[0], prompt_cache_key: undefined }) === JSON.stringify(refusalBodies[1]) && refusedOnce.some(row => JSON.stringify(row.message.content).includes('GROK-SUBSCRIPTION-SETTLED')))
+  await run(proxySecond)
+  check('the refused key stays off that proxy for the rest of the session: one request per turn', captures.length === beforeRefusal + 3 && !('prompt_cache_key' in captures.at(-1)!.body))
   const { xaiProxyToolOutputs } = await import('../../src/models/roads/xai/xaiResponsesTransport.ts')
   const rehomed = xaiProxyToolOutputs([
     { type: 'function_call_output', call_id: 'call_a', output: [{ type: 'input_text', text: 'shot taken' }, { type: 'input_image', image_url: 'data:image/png;base64,AAAA' }] },
