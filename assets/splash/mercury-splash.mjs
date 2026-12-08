@@ -1490,7 +1490,7 @@ function handleKey(s) {
     const isEnter = s === '\r' || s === '\n' || s === '\r\n'
     if (!isEnter) return
     if (inRipple) { fireRippleInterrupt(); return }
-    if (!leaving) { leaving = true; launch() }
+    if (!leaving) { leaving = true; collapse(0) }
     return
   }
   if (leaving) return

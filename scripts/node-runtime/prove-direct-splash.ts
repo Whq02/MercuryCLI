@@ -732,6 +732,15 @@ def leave():
 
 
 case = cfg['case']
+if case == 'early':
+    asked = bytearray()
+    limit = time.monotonic() + 30
+    while b'$qm' not in asked and time.monotonic() < limit:
+        if fd in select.select([fd], [], [], 0.05)[0]:
+            asked.extend(os.read(fd, 65536))
+    os.write(fd, b'\r\x1bP1$r48;2;1;2;3m\x1b\\')
+    raw.extend(asked)
+    stream.feed(bytes(asked))
 out = {'case': case, 'paint': wait(painted, 60)}
 if case == 'beside':
     idle(0.4)
@@ -765,6 +774,14 @@ elif case == 'skip':
     idle(0.5)
     out['composer'] = composer()
     leave()
+elif case == 'early':
+    out['held'] = wait(held, 30)
+    out['heldAfterPaint'] = None if out['held'] is None or out['paint'] is None else round(out['held'] - out['paint'], 1)
+    out['face'] = wait(face, 60)
+    send('\r')
+    out['ready'] = wait(ready, 60)
+    idle(0.5)
+    leave()
 elif case == 'cancel':
     idle(0.5)
     out['sentAt'] = len(raw)
@@ -789,7 +806,7 @@ open(cfg['rawOut'], 'wb').write(bytes(raw))
 json.dump(out, open(cfg['out'], 'w'))
 `)
   interface PtyLeg {
-    out: { paint: number | null; held?: number | null; face?: number | null; faceAt?: number; ready?: number | null; splashParent?: string | null; blankAfterHeld?: number; heldAfterEnter?: number | null; composer?: string; sentAt?: number; code: number } | null
+    out: { paint: number | null; held?: number | null; face?: number | null; faceAt?: number; ready?: number | null; splashParent?: string | null; blankAfterHeld?: number; heldAfterEnter?: number | null; heldAfterPaint?: number | null; composer?: string; sentAt?: number; code: number } | null
     raw: Buffer
     stderr: string
   }
@@ -839,6 +856,15 @@ json.dump(out, open(cfg['out'], 'w'))
   const skip = runPty('skip', [launcher], legEnv())
   check('skip: Enter during the ripple ends it at once (the hold frame within a second of the key)', skip.out?.heldAfterEnter !== null && skip.out?.heldAfterEnter !== undefined && skip.out.heldAfterEnter < 1000, `${JSON.stringify(skip.out)} · ${skip.stderr}`)
   check('skip: the keys typed during the ripple went to the splash, never to the session (an empty composer), exit 0', skip.out?.ready !== null && !(skip.out?.composer ?? 'abc').includes('abc') && skip.out?.code === 0, JSON.stringify(skip.out))
+
+  const askingEnv = legEnv({ COLORTERM: '' })
+  for (const k of ['FORCE_COLOR', 'TMUX', 'STY', 'TERM_PROGRAM', 'WT_SESSION', 'KITTY_WINDOW_ID']) delete askingEnv[k]
+  const early = runPty('early', [launcher], askingEnv)
+  check(
+    'early: Enter typed before the first frame, while the splash asks the terminal for its colour depth, skips the ripple (the hold frame within a second of the first frame, in true colour)',
+    early.out?.heldAfterPaint !== null && early.out?.heldAfterPaint !== undefined && early.out.heldAfterPaint < 1000 && early.raw.includes(Buffer.from('\x1b[38;2;')) && early.out.code === 0,
+    `${JSON.stringify(early.out)} · ${early.stderr} · fix: handleKey in assets/splash/mercury-splash.mjs leaves at once on an Enter that arrives before the ripple starts`,
+  )
 
   const cancelled = runPty('cancel', [launcher], legEnv())
   const tail = cancelled.out?.sentAt === undefined ? Buffer.alloc(0) : cancelled.raw.subarray(cancelled.out.sentAt)
