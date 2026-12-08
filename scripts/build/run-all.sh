@@ -27,13 +27,19 @@ fi
 
 drive_members build 'scripts/build/$name' "$here/members.txt" || fail=1
 
-hits=$(grep -oE "(^|[^A-Za-z0-9_])feature\((['\"])" "$dist" | wc -l | tr -d ' ')
-if [[ "$hits" == "0" ]]; then ok "no surviving feature('…') macro call in dist"; else
-  bad "$hits surviving feature('…') macro call(s) in dist — the DCE transform missed a site"
-  grep -oE "(^|[^A-Za-z0-9_]).{0,20}feature\((['\"])[^)]{0,28}" "$dist" | sort -u | head
+cli=("$dist" "$root"/dist/chunk-*.mjs)
+if [[ -f "${cli[1]}" ]]; then ok "dist/mercury.mjs stands with $((${#cli[@]} - 1)) chunk file(s)"; else
+  bad "no dist/chunk-*.mjs beside dist/mercury.mjs — build.ts splits the CLI into an entry and its chunks; run: bun run build.ts"
+  echo "❌ build-integrity proofs FAILED"; exit 1
 fi
 
-if grep -q "shouldIncludeFirstPartyOnlyBetas" "$dist"; then
+hits=$(grep -hoE "(^|[^A-Za-z0-9_])feature\((['\"])" "${cli[@]}" | wc -l | tr -d ' ')
+if [[ "$hits" == "0" ]]; then ok "no surviving feature('…') macro call in dist"; else
+  bad "$hits surviving feature('…') macro call(s) in dist — the DCE transform missed a site"
+  grep -hoE "(^|[^A-Za-z0-9_]).{0,20}feature\((['\"])[^)]{0,28}" "${cli[@]}" | sort -u | head
+fi
+
+if grep -q "shouldIncludeFirstPartyOnlyBetas" "${cli[@]}"; then
   bad "experimental-betas fold symbol still in dist"
 else
   ok "no experimental-betas fold symbol in dist"

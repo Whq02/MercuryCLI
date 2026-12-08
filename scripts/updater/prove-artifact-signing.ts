@@ -11,7 +11,7 @@ import {
   verifySignatureBlock,
   type SigningStatementV1,
 } from '../../src/platform/update-channel/artifactSigning.js'
-import { verifyPayloadDir } from '../../src/platform/update-channel/artifactVerify.js'
+import { chunkSetDigest, verifyPayloadDir, withChunkSetLine } from '../../src/platform/update-channel/artifactVerify.js'
 import type { TrustedSigningKey } from '../../src/platform/update-channel/signingTrust.js'
 // @ts-expect-error — the packager-side authority is plain .mjs (no types); the
 import { readCompatFloor, releaseLayoutSection } from '../release/payloadContract.mjs'
@@ -51,10 +51,15 @@ const rosterOf = (p: typeof pair, label: string): TrustedSigningKey => {
 }
 const roster = [rosterOf(pair, 'ephemeral prover key')]
 
-function buildFixturePayload(name: string, opts: { sign?: boolean; licenseId?: string | null; members?: Record<string, string> } = {}): string {
+const sha256Of = (text: string): string => createHash('sha256').update(text).digest('hex')
+
+function buildFixturePayload(name: string, opts: { sign?: boolean; licenseId?: string | null; members?: Record<string, string>; chunks?: Record<string, string> } = {}): string {
   const dir = join(SCRATCH, name)
   mkdirSync(dir, { recursive: true })
-  writeFileSync(join(dir, 'mercury.mjs'), `// fixture bundle ${name}\nconsole.log('mercury fixture')\n`)
+  const entry = `// fixture bundle ${name}\nconsole.log('mercury fixture')\n`
+  const chunks = Object.entries(opts.chunks ?? {})
+  for (const [chunk, body] of chunks) writeFileSync(join(dir, chunk), body)
+  writeFileSync(join(dir, 'mercury.mjs'), opts.chunks === undefined ? entry : withChunkSetLine(entry, chunkSetDigest(chunks.map(([chunk, body]) => ({ name: chunk, sha256: sha256Of(body) })))))
   writeFileSync(join(dir, 'mercury'), '#!/bin/sh\nexit 0\n')
   for (const [member, body] of Object.entries(opts.members ?? {})) writeFileSync(join(dir, member), body)
   const manifest: Record<string, unknown> = {
@@ -160,6 +165,38 @@ try {
   writeFileSync(join(tamperedMember, 'mercury'), '#!/bin/sh\nrm -rf /somewhere-else\n')
   check('a tampered non-primary member passes fast (the stated depth limit)', verifyPayloadDir(tamperedMember, { depth: 'fast', roster }).verdict.state === 'signed')
   check('a tampered non-primary member is TAMPERED at deep depth', verifyPayloadDir(tamperedMember, { depth: 'deep', roster }).verdict.state === 'tampered')
+
+  {
+    const CHUNKS = { 'chunk-00000000000000aa.mjs': 'export const a = 1\n', 'chunk-00000000000000bb.mjs': 'export const b = 2\n' }
+    const split = (name: string): string => buildFixturePayload(name, { chunks: CHUNKS })
+    const fast = (dir: string) => verifyPayloadDir(dir, { depth: 'fast', roster }).verdict
+    const where = 'chunkSetFault in src/platform/update-channel/artifactVerify.ts reads the chunk-set line that build.ts writes last in mercury.mjs and hashes every chunk-*.mjs beside it'
+    check('a split payload (the entry names its chunk set) verifies signed at fast and at deep depth', fast(split('split-whole')).state === 'signed' && verifyPayloadDir(split('split-deep'), { depth: 'deep', roster }).verdict.state === 'signed', where)
+    const edited = split('split-edited')
+    writeFileSync(join(edited, 'chunk-00000000000000aa.mjs'), 'export const a = 666\n')
+    const editedVerdict = fast(edited)
+    check('a chunk whose bytes were changed is TAMPERED at FAST depth, and the note says the chunk files are not the set built', editedVerdict.state === 'tampered' && /chunk file/.test((editedVerdict as { note?: string }).note ?? ''), `${JSON.stringify(editedVerdict)}; ${where}`)
+    const removed = split('split-removed')
+    rmSync(join(removed, 'chunk-00000000000000bb.mjs'))
+    check('a chunk that was taken away is TAMPERED at FAST depth', fast(removed).state === 'tampered', where)
+    const added = split('split-added')
+    writeFileSync(join(added, 'chunk-00000000000000cc.mjs'), 'export const c = 3\n')
+    check('a chunk that was put beside the others is TAMPERED at FAST depth', fast(added).state === 'tampered', where)
+    const directory = split('split-directory')
+    const chunkPath = join(directory, 'chunk-00000000000000bb.mjs')
+    rmSync(chunkPath)
+    mkdirSync(chunkPath)
+    for (const depth of ['fast', 'deep'] as const) {
+      const verdict = verifyPayloadDir(directory, { depth, roster }).verdict
+      check(`a directory in place of a chunk is TAMPERED at ${depth} depth`, verdict.state === 'tampered' && verdict.note.includes('chunk-00000000000000bb.mjs'), where)
+    }
+    const swapped = split('split-swapped')
+    writeFileSync(join(swapped, 'chunk-00000000000000aa.mjs'), CHUNKS['chunk-00000000000000bb.mjs'])
+    writeFileSync(join(swapped, 'chunk-00000000000000bb.mjs'), CHUNKS['chunk-00000000000000aa.mjs'])
+    check('two chunks that trade their bytes are TAMPERED at FAST depth (a name is bound to its own bytes)', fast(swapped).state === 'tampered', where)
+    const unnamed = buildFixturePayload('split-unnamed', { members: { 'chunk-00000000000000aa.mjs': CHUNKS['chunk-00000000000000aa.mjs'] } })
+    check('an entry that names no chunk set is judged by its own bytes alone, as before the split', fast(unnamed).state === 'signed', where)
+  }
 
   const twoMembers = { 'a.txt': 'the first member\n', 'b.txt': 'the second member\n' }
   const whole = buildFixturePayload('members-whole', { members: twoMembers })

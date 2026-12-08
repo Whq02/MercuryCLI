@@ -66,6 +66,15 @@ export function inspectSessionArgs(args: readonly string[]): { command?: string;
   }
 }
 
+export function answersInRows(invocation: ReturnType<typeof inspectSessionArgs>): boolean {
+  return (
+    invocation.command === 'run' &&
+    (invocation.format === 'rows' || invocation.format === 'json') &&
+    invocation.input !== 'rows' &&
+    !invocation.outputRequest
+  )
+}
+
 export function isSessionRunArgv(argv: readonly string[] = process.argv): boolean {
   return inspectSessionArgs(argv.slice(2)).runner
 }

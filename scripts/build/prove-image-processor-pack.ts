@@ -3,6 +3,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statS
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { readDistCliChunks } from '../lib/copyDistChunks.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
@@ -86,7 +87,7 @@ const node = nodeBinPath()
   const iso = mkdtempSync(join(tmpdir(), 'mercury-image-pack-iso-'))
   const payload = join(iso, 'mercury')
   cpSync(join(DIST, 'mercury.mjs'), join(payload, 'mercury.mjs'))
-  for (const f of ['splash.mjs', 'splash-core.mjs', 'manifest.json']) {
+  for (const f of ['splash.mjs', 'splash-core.mjs', 'manifest.json', ...readDistCliChunks(DIST)]) {
     if (existsSync(join(DIST, f))) cpSync(join(DIST, f), join(payload, f))
   }
   const home = join(iso, 'home')

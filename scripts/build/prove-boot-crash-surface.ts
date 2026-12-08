@@ -3,6 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { readDistCliChunks } from '../lib/copyDistChunks.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 
@@ -122,6 +123,7 @@ section('§3 — the shipped artifact out of tree: the real boot path, unshimmed
     mkdirSync(iso, { recursive: true })
     mkdirSync(isoHome, { recursive: true })
     copyFileSync(dist, join(iso, 'mercury.mjs'))
+    for (const chunk of readDistCliChunks(dirname(dist))) copyFileSync(join(dirname(dist), chunk), join(iso, chunk))
     const bundle = join(iso, 'mercury.mjs')
 
     const plain = run([bundle, 'health', '--json'], cleanEnv({ CI: 'true' }), 90_000, iso)

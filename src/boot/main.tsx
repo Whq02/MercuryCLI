@@ -1,3 +1,7 @@
+import { createHash } from 'node:crypto'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { featureReached } from '../platform/substrate/featureReached.js'
 import { Command as CommanderCommand } from 'commander'
 import {
@@ -81,7 +85,6 @@ export async function main(): Promise<void> {
 
   const surfaceDumpPath = flagEnv('MERCURY_SURFACE_DUMP')
   if (surfaceDumpPath) {
-    const { writeFileSync } = await import('node:fs')
     writeFileSync(surfaceDumpPath, JSON.stringify(surfaceDumpDocument(), null, 2))
     process.exit(0)
   }
@@ -146,10 +149,6 @@ function eagerLoadSettings(): void {
           /[-]/g,
           ch => `\\u${ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`,
         )
-        const { createHash } = require('node:crypto') as typeof import('node:crypto')
-        const { tmpdir } = require('node:os') as typeof import('node:os')
-        const { join } = require('node:path') as typeof import('node:path')
-        const { writeFileSync } = require('node:fs') as typeof import('node:fs')
         const hash = createHash('sha256').update(serialized).digest('hex').slice(0, 16)
         const settingsPath = join(tmpdir(), `mercury-settings-${hash}.json`)
         writeFileSync(settingsPath, serialized)
@@ -158,8 +157,6 @@ function eagerLoadSettings(): void {
         resetSettingsCache()
       } else {
         try {
-          const { resolve } = require('node:path') as typeof import('node:path')
-          const { readFileSync, existsSync } = require('node:fs') as typeof import('node:fs')
           const resolved = resolve(value)
           if (!existsSync(resolved)) {
             failCli(`Settings file not found: ${resolved}`)
@@ -188,8 +185,6 @@ function eagerLoadSettings(): void {
   }
   profileCheckpoint('eagerLoadSettings_end')
 }
-
-const require = (await import('node:module')).createRequire(import.meta.url)
 
 let mdmLoadFailureNoted = false
 
@@ -292,8 +287,7 @@ async function run(): Promise<void> {
     profileCheckpoint('preAction_after_sinks')
     const extensionPaths = sessionOptions(actionCommand).extension as unknown
     if (Array.isArray(extensionPaths) && extensionPaths.length > 0 && extensionPaths.every(entry => typeof entry === 'string')) {
-      const { existsSync: extensionDirExists } = require('node:fs') as typeof import('node:fs')
-      const missing = (extensionPaths as string[]).filter(entry => !extensionDirExists(entry))
+      const missing = (extensionPaths as string[]).filter(entry => !existsSync(entry))
       if (missing.length > 0) {
         failCli(`--extension path${missing.length === 1 ? ' does' : 's do'} not exist: ${missing.join(', ')}`)
       }

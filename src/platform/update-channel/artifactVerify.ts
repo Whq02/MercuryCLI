@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { PayloadNameError, payloadDigestOf } from './payloadDigest.js'
@@ -19,6 +19,38 @@ export interface PayloadVerification {
   depth: VerifyDepth
   unevaluated: string[]
   manifestVersion: string | null
+}
+
+const CLI_CHUNK_NAME = /^chunk-[0-9a-f]{16}\.mjs$/
+
+const CHUNK_SET_LINE = /\n\/\/# mercury-chunks sha256:([0-9a-f]{64})\n$/
+
+export function chunkSetDigest(chunks: readonly { name: string; sha256: string }[]): string {
+  const h = createHash('sha256')
+  for (const chunk of [...chunks].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) h.update(`${chunk.name}\n${chunk.sha256}\n`)
+  return h.digest('hex')
+}
+
+export function withChunkSetLine(entry: string, digest: string): string {
+  return `${entry.endsWith('\n') ? entry : `${entry}\n`}//# mercury-chunks sha256:${digest}\n`
+}
+
+function chunkSetFault(dir: string, primary: string, primaryBytes: Buffer): string | null {
+  const named = CHUNK_SET_LINE.exec(primaryBytes.subarray(-128).toString('latin1'))
+  if (named === null) return null
+  try {
+    const chunks: { name: string; sha256: string }[] = []
+    for (const name of readdirSync(dir).filter(name => CLI_CHUNK_NAME.test(name))) {
+      const path = join(dir, name)
+      if (!lstatSync(path).isFile()) return `the chunk ${name} beside ${primary} is not a regular file`
+      chunks.push({ name, sha256: createHash('sha256').update(readFileSync(path)).digest('hex') })
+    }
+    const actual = chunkSetDigest(chunks)
+    if (actual === named[1]) return null
+    return `the ${chunks.length} chunk file(s) beside ${primary} are not the set it was built with (it names ${named[1]!.slice(0, 12)}…, they hash to ${actual.slice(0, 12)}…)`
+  } catch (error) {
+    return `the chunk files beside ${primary} could not be checked: ${error instanceof Error ? error.message : String(error)}`
+  }
 }
 
 function declaredPrimary(manifest: Record<string, unknown>): string | null {
@@ -93,7 +125,10 @@ export function verifyPayloadDir(
         manifestVersion,
       }
     }
-    primarySha256 = createHash('sha256').update(readFileSync(primaryPath)).digest('hex')
+    const primaryBytes = readFileSync(primaryPath)
+    primarySha256 = createHash('sha256').update(primaryBytes).digest('hex')
+    const fault = chunkSetFault(dir, primary, primaryBytes)
+    if (fault !== null) return { verdict: { state: 'tampered', note: fault }, depth, unevaluated, manifestVersion }
   }
 
   let payloadDigest: string | null = null

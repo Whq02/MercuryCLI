@@ -7,6 +7,7 @@ import { spawn, spawnSync } from 'child_process'
 import { builtinModules } from 'module'
 import { tmpdir } from 'os'
 import { dirname, join, resolve } from 'path'
+import { readDistCliChunks } from '../lib/copyDistChunks.ts'
 
 process.env.MERCURY_CONFIG_DIR = mkdtempSync(join(tmpdir(), 'iso-artifact-home-'))
 delete process.env.MERCURY_SESSION_ROOM
@@ -44,6 +45,8 @@ const iso = mkdtempSync(join(tmpdir(), 'iso-artifact-'))
 const isoHome = join(iso, 'home')
 mkdirSync(isoHome, { recursive: true })
 copyFileSync(dist, join(iso, 'mercury.mjs'))
+const chunks = existsSync(manifestPath) ? readDistCliChunks(dirname(dist)) : []
+for (const chunk of chunks) copyFileSync(join(dirname(dist), chunk), join(iso, chunk))
 
 const nodeBin = Bun.which('node')
 if (!nodeBin) {
@@ -121,12 +124,12 @@ const isoBundle = join(iso, 'mercury.mjs')
 
 section('(2) no bare STATIC package import survives in the bundle (AST scan)')
 {
-  const text = readFileSync(dist, 'utf8')
+  const parser = new Bun.Transpiler({ loader: 'js' })
   const builtin = new Set(builtinModules)
   const staticBare = [
     ...new Set(
-      new Bun.Transpiler({ loader: 'js' })
-        .scanImports(text)
+      ['mercury.mjs', ...chunks]
+        .flatMap(name => parser.scanImports(readFileSync(join(dirname(dist), name), 'utf8')))
         .filter(
           i =>
             i.kind === 'import-statement' &&
@@ -139,6 +142,18 @@ section('(2) no bare STATIC package import survives in the bundle (AST scan)')
     ),
   ]
   check('zero bare static imports', staticBare.length === 0, staticBare.join(', '), 'the packages listed must be bundled into dist/mercury.mjs by build.ts, not left as bare static imports')
+  const siblings = new Set(['mercury.mjs', ...chunks])
+  const unshipped = [
+    ...new Set(
+      [...siblings].flatMap(name =>
+        parser
+          .scanImports(readFileSync(join(dirname(dist), name), 'utf8'))
+          .filter(i => /^\.\/chunk-[^/]+\.mjs$/.test(i.path) && !siblings.has(i.path.slice(2)))
+          .map(i => `${name} → ${i.path}`),
+      ),
+    ),
+  ]
+  check(`every chunk the bundle imports is one dist/manifest.json names (${chunks.length} chunks)`, unshipped.length === 0, unshipped.slice(0, 6).join(', '), 'build.ts must record every chunk-*.mjs it writes beside mercury.mjs in the chunks list of dist/manifest.json')
 }
 
 section('(3) manifest truth (dist/manifest.json describes the real files)')
@@ -170,6 +185,24 @@ let manifestOk = false
         m.bundleBytes === statSync(dist).size,
         `manifest ${m.bundleBytes} vs real ${statSync(dist).size}`,
         'dist/manifest.json is stale against dist/mercury.mjs; rebuild with bun run build.ts',
+      )
+      const recorded = (m as unknown as { chunks?: { file: string; bytes: number; sha256: string; loadedAtStart: boolean }[] }).chunks ?? []
+      const stale = recorded.filter(chunk => {
+        const file = join(dirname(dist), chunk.file)
+        return !existsSync(file) || statSync(file).size !== chunk.bytes || createHash('sha256').update(readFileSync(file)).digest('hex') !== chunk.sha256
+      })
+      check(
+        `every chunk the manifest records is the file on disk, by size and sha256 (${recorded.length} chunks)`,
+        recorded.length > 0 && stale.length === 0,
+        stale.map(chunk => chunk.file).slice(0, 6).join(', '),
+        'dist/manifest.json is stale against the chunk-*.mjs files beside dist/mercury.mjs; rebuild with bun run build.ts',
+      )
+      const atStart = recorded.filter(chunk => chunk.loadedAtStart).reduce((sum, chunk) => sum + chunk.bytes, m.bundleBytes)
+      check(
+        `the entry and the chunks it loads at once stay under 64 KiB (${atStart} bytes)`,
+        atStart < 64 * 1024,
+        `${atStart} bytes`,
+        'a module was imported statically into src/boot/entrypoints/cli.tsx, so every start reads it, --version included; import it where it is used, or name its import a split point in BUNDLE_SPLIT_POINTS (scripts/build/bundleEntries.ts)',
       )
       check('selfContained claimed (and proven by leg 1)', m.selfContained === true, '', 'the manifest written by build.ts must claim selfContained true')
       const rgOnDisk = existsSync(join(root, 'dist', m.search.path))

@@ -1,7 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { flagEnv } from '../substrate/flagRegistry.js'
 import { flagReadsOff } from '../substrate/flagOff.js'
-import { subprocessEnv } from '../processes/subprocessEnv.js'
 import { join } from 'node:path'
 import { passedOver } from '../errors/passedOver.js'
 import { hostEnv } from '../environment/hostEnv.js'
@@ -41,9 +40,10 @@ export function chcpSpawnShape(env: Record<string, string | undefined> = hostEnv
   exe: string
   options: { encoding: 'utf8'; timeout: number; windowsHide: false; env: NodeJS.ProcessEnv }
 } {
+  const SystemRoot = env.SystemRoot || 'C:\\Windows'
   return {
-    exe: join(env.SystemRoot || 'C:\\Windows', 'System32', 'chcp.com'),
-    options: { encoding: 'utf8', timeout: 5_000, windowsHide: false, env: { ...subprocessEnv() } },
+    exe: join(SystemRoot, 'System32', 'chcp.com'),
+    options: { encoding: 'utf8', timeout: 5_000, windowsHide: false, env: { SystemRoot } },
   }
 }
 

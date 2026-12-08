@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { readDistCliChunks } from '../lib/copyDistChunks.ts'
 import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -84,7 +85,7 @@ if (existsSync(BUNDLE)) {
     rmSync(scratch, { recursive: true, force: true })
   }
 
-  const bundleText = readFileSync(BUNDLE, 'utf8')
+  const bundleText = ['mercury.mjs', ...readDistCliChunks(OUT)].map(name => readFileSync(resolve(OUT, name), 'utf8')).join('\n')
   const hasZodNamespaceExport = /\{\$ZodAny:\(\)=>/.test(bundleText) || /\{ar:\(\)=>[A-Za-z0-9_$]+,az:\(\)=>[A-Za-z0-9_$]+,be:\(\)=>/.test(bundleText)
   check(
     'built dist/mercury.mjs does not emit the full Zod namespace or all 64 Zod locales',

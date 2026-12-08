@@ -13,3 +13,15 @@ export const BUNDLE_FILES = {
   cli: 'mercury.mjs',
   verifier: 'verify-artifact.mjs',
 } as const satisfies Record<keyof typeof BUNDLE_ENTRIES, `${string}.mjs`>
+
+export const BUNDLE_SPLIT_POINTS: Readonly<Record<string, readonly string[]>> = {
+  'src/boot/entrypoints/cli.tsx': [
+    '../../platform/shell/parentGuard.js',
+    '../../platform/substrate/featureReached.js',
+    './preflight.js',
+    './startupFailure.js',
+    './app.js',
+  ],
+  'src/boot/entrypoints/preflight.ts': ['./app.js'],
+  'src/boot/entrypoints/startupFailure.ts': ['./app.js'],
+}

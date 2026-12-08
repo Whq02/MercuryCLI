@@ -1,0 +1,83 @@
+import { mkdirSync, writeSync } from 'node:fs'
+import { constants, enableCompileCache } from 'node:module'
+import { join } from 'node:path'
+import { hostEnv } from '../../platform/environment/hostEnv.js'
+import { passedOver } from '../../platform/errors/passedOver.js'
+import { consoleNeedsUtf8Codepage } from '../../platform/host-os/terminal.js'
+import { MISSING_CWD_LINE, cwdIsMissing } from '../../platform/node-runtime/nodePolicy.js'
+
+async function armCompileCache(home: string): Promise<void> {
+  if (hostEnv().NODE_COMPILE_CACHE !== undefined || hostEnv().NODE_DISABLE_COMPILE_CACHE !== undefined) return
+  try {
+    const { compileCacheDirUsable } = await import('../../platform/node-runtime/compileCachePath.js')
+    const dir = join(home, 'compile-cache')
+    if (!compileCacheDirUsable(dir)) return
+    mkdirSync(dir, { recursive: true })
+    const enabled = enableCompileCache(dir)
+    if (enabled.status === constants.compileCacheStatus.ENABLED) hostEnv().NODE_COMPILE_CACHE = enabled.directory ?? dir
+  } catch (error) {
+    passedOver(error)
+  }
+}
+
+export async function preflight(): Promise<void> {
+  let args = process.argv.slice(2)
+  const { inspectSessionArgs, isInstallDryRunArgv } = await import('../sessionArgs.js')
+  const invocation = inspectSessionArgs(args)
+  const projectGiven = args[0] === '--project' || args[0]?.startsWith('--project=') === true
+  if (projectGiven) {
+    try {
+      const { applyProjectRoot } = await import('./projectRoot.js')
+      applyProjectRoot(process.argv)
+    } catch (error) {
+      const message = `Project root: ${error instanceof Error ? error.message : String(error)}`
+      console.error(message)
+      if (invocation.command === 'run' && (invocation.format === 'rows' || invocation.format === 'json')) {
+        const { refusedOutcome } = await import('../../daemon/runner/refusalEnvelope.js')
+        writeSync(1, `${JSON.stringify(refusedOutcome([message], 'load'))}\n`)
+      }
+      process.exitCode = 1
+      return
+    }
+    args = process.argv.slice(2)
+  }
+  if (cwdIsMissing()) {
+    writeSync(2, `${MISSING_CWD_LINE}\n`)
+    process.exitCode = 1
+    return
+  }
+  await import('../../platform/environment/agyLaunchRoots.js')
+
+  const { flagEnv } = await import('../../platform/substrate/flagRegistry.js')
+  const env = hostEnv()
+  const userHome = env.HOME || env.USERPROFILE
+  const home = flagEnv('MERCURY_CONFIG_DIR', env) || flagEnv('MERCURY_HOME', env) || (userHome ? join(userHome, '.mercury') : null)
+  const consoleWantsUtf8 = consoleNeedsUtf8Codepage() && flagEnv('MERCURY_WIN32_UTF8_PRESET', env) !== '1'
+  if (args.length === 0 && process.stdout.isTTY && !projectGiven) {
+    if (consoleWantsUtf8) {
+      const { ensureWin32ConsoleUtf8 } = await import('../../platform/node-runtime/win32Console.js')
+      ensureWin32ConsoleUtf8()
+    }
+    const { runDirectSplash } = await import('../../platform/substrate/directSplash.js')
+    if (runDirectSplash({ home }).verdict === 'cancel') return
+  }
+  const splashTruecolor =
+    flagEnv('MERCURY_SPLASH_HANDOFF', env) === '1'
+      ? (await import('../../platform/substrate/splashHandover.js')).consumeSplashHandover()
+      : undefined
+
+  const { applyBankedFlagSpellings } = await import('../../platform/substrate/argvSpellings.js')
+  applyBankedFlagSpellings(process.argv)
+  const cacheArmed = process.versions.bun === undefined && home !== null && !isInstallDryRunArgv()
+  if (cacheArmed) {
+    await armCompileCache(home)
+  }
+  const { loadCompileCachePrune, loadDispatch } = await import('./app.js')
+  if (cacheArmed && env.NODE_DISABLE_COMPILE_CACHE === undefined) {
+    void loadCompileCachePrune()
+      .then(({ pruneCompileCache }) => pruneCompileCache(home))
+      .catch(passedOver)
+  }
+  const { dispatch } = await loadDispatch()
+  return dispatch(args, invocation, consoleWantsUtf8, splashTruecolor)
+}
