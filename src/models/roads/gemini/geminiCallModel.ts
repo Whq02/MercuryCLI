@@ -31,6 +31,7 @@ import { passedOverAs } from '../../../platform/errors/passedOver.js'
 import { GEMINI_IMAGE_LIMITS } from '../mediaLimits.js'
 import { conversationEditKey } from '../../../engine/message-shapes/wireEdits.js'
 import { processOwnerForLane } from '../../../engine/run-owner/resolveOwner.js'
+import { geminiPrefixDiscipline } from './geminiPrefix.js'
 
 function bearerFromAuthHeaders(headers: Record<string, string>): string | undefined {
   const auth = headers['authorization'] ?? headers['Authorization']
@@ -62,6 +63,7 @@ export const geminiLaneProfile: CompatLaneProfile = {
     'check the billing and quota of the Google Cloud project behind this key, then retry; /model picks another model meanwhile.',
   requestUrl: () => `${geminiApiBase()}/openai/chat/completions`,
   requestByteCeiling: GEMINI_IMAGE_LIMITS.maxRequestBytes,
+  prefixDiscipline: geminiPrefixDiscipline,
   wireModelId: modelId => modelId,
   buildExtras: args => {
     const vocabulary = geminiEffortVocabularyFor(args.wireModel)
@@ -340,6 +342,7 @@ export async function* geminiAiPlanCallModel(params: CallModelParams, io: Gemini
     billingRemedy: GEMINI_AI_PLAN_BILLING_REMEDY,
     requestUrl: () => geminiInteractionsUrl(geminiApiBase()),
     requestByteCeiling: GEMINI_IMAGE_LIMITS.maxRequestBytes,
+    prefixDiscipline: geminiPrefixDiscipline,
     wireModelId: () => row.id,
     buildExtras: args => ({
       ...buildGeminiExtras({ ...args, acceptsEffort: true, vocabulary: row.levels }),

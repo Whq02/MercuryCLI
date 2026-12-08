@@ -71,9 +71,14 @@ export function credentialNotes(credential: CompatCredential, messages: readonly
   return said ? [] : [note]
 }
 
+export interface CompatPrefixDiscipline {
+  volatileSystem: 'latest-turn'
+}
+
 export interface CompatLaneProfile {
   lane: CompatLaneId
   dialect?: string
+  prefixDiscipline?(wire: { model: string; url: string }): CompatPrefixDiscipline | undefined
   prefillTokensPerSecond?(): Promise<number | undefined>
   liveness?(pinnedSlot: number | undefined): Promise<CompatLivenessReading>
   streamTransport?(options: CompatStreamOptions, messages: readonly Message[]): {

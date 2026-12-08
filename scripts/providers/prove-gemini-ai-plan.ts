@@ -37,6 +37,7 @@ const parts: Array<[string, string, () => Promise<{ rows(proof: AiPlanProof): Pr
   ['the wire: request, stream, tools, images, thinking and its replay, each refusal, the usage row', 'scripts/providers/gemini-ai-plan/wire-rows.ts', () => import('./gemini-ai-plan/wire-rows.ts')],
   ['the source on the road: the roster, the dispatch, the picker rows, the levels, /usage, the indicator', 'scripts/providers/gemini-ai-plan/road-rows.ts', () => import('./gemini-ai-plan/road-rows.ts')],
   ['the sign-in, its storage and resolution, hidden and shown', 'scripts/providers/gemini-ai-plan/signin-rows.ts', () => import('./gemini-ai-plan/signin-rows.ts')],
+  ['the cache prefix: the static system first, the volatile sections in the latest turn', 'scripts/providers/gemini-ai-plan/prefix-rows.ts', () => import('./gemini-ai-plan/prefix-rows.ts')],
 ]
 try {
   for (const [name, file, load] of parts) {

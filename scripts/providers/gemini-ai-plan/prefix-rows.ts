@@ -1,0 +1,141 @@
+import { randomUUID } from 'node:crypto'
+import { z } from 'zod'
+import { geminiAiPlanCallModel, type GeminiAiPlanIo } from '../../../src/models/roads/gemini/geminiCallModel.ts'
+import { composeSystemPrompt } from '../../../src/engine/system-prompt/composer.ts'
+import { appendSystemContext } from '../../../src/engine/messages/apiSystemAndToolSchema.ts'
+import { asSystemPrompt } from '../../../src/engine/system-prompt/systemPromptType.ts'
+import { getEmptyToolPermissionContext } from '../../../src/tools/kit/tool.ts'
+import type { AssistantMessage, Message } from '../../../src/engine/message-shapes/message.ts'
+import type { AiPlanProof } from './proof.ts'
+
+type Sent = { path: string; body: any }
+const sent: Sent[] = []
+const script: Array<(body: any) => Response> = []
+const frame = (event: Record<string, unknown>): string => `event: ${String(event.event_type)}\ndata: ${JSON.stringify(event)}\n\n`
+const stream = (events: Array<Record<string, unknown>>): Response => new Response(`${events.map(frame).join('')}event: done\ndata: [DONE]\n\n`, { headers: { 'content-type': 'text/event-stream' } })
+const completed = (usage: Record<string, number>, status = 'completed') => ({ event_type: 'interaction.completed', interaction: { id: 'v1_prefix', status, usage } })
+const answer = (text: string, usage: Record<string, number> = { total_input_tokens: 40, total_cached_tokens: 0, total_output_tokens: 2, total_thought_tokens: 0 }): Response => stream([
+  { event_type: 'step.start', index: 0, step: { type: 'model_output' } },
+  { event_type: 'step.delta', index: 0, delta: { type: 'text', text } },
+  { event_type: 'step.stop', index: 0 },
+  completed(usage),
+])
+const echoCall = (): Response => stream([
+  { event_type: 'step.start', index: 0, step: { type: 'function_call', id: 'call-prefix', name: 'FixtureEcho', arguments: {} } },
+  { event_type: 'step.delta', index: 0, delta: { type: 'arguments_delta', arguments: '{"text":"hi"}' } },
+  { event_type: 'step.stop', index: 0 },
+  completed({ total_input_tokens: 40, total_cached_tokens: 0, total_output_tokens: 4, total_thought_tokens: 0 }, 'requires_action'),
+])
+const j = (value: unknown): string => JSON.stringify(value)
+const user = (content: unknown): Message => ({ type: 'user', uuid: randomUUID(), timestamp: new Date().toISOString(), message: { role: 'user', content } }) as Message
+const tool = { name: 'FixtureEcho', prompt: async () => 'Echo the supplied text.', inputSchema: z.object({ text: z.string() }), inputJSONSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] } }
+const HEAD = 'Working directory: /work/prefix'
+const LAW = 'You are Mercury. Answer the operator plainly.'
+const systemOf = (memory: string): string[] => appendSystemContext(composeSystemPrompt({
+  staticSections: [HEAD, LAW],
+  dynamicBoundary: [],
+  dynamicSpecs: [{ name: 'memory', cacheBreak: false }],
+  dynamicResolved: [memory],
+  wrapperSections: [],
+  modeSections: [],
+  antiSycSections: [],
+}), { gitStatus: 'clean' })
+const MEMORY_BEFORE = '# Memory\nThe library holds 3 records.'
+const MEMORY_AFTER = '# Memory\nThe library holds 4 records.'
+
+let base = ''
+const io: GeminiAiPlanIo = { resolveAuth: async () => ({ bearer: 'ya29.prefix-fixture', baseUrl: base }) }
+type Ask = { model?: string; tools?: boolean; system?: string[] }
+async function drive(messages: Message[], ask: Ask = {}): Promise<{ minted: AssistantMessage[]; body: any }> {
+  const before = sent.length
+  const minted: AssistantMessage[] = []
+  const params = {
+    messages, systemPrompt: asSystemPrompt(ask.system ?? systemOf(MEMORY_BEFORE)), thinkingConfig: { type: 'adaptive' }, tools: ask.tools ? [tool] : [], signal: new AbortController().signal,
+    options: { model: ask.model ?? 'gemini-4-neon', effortValue: 'high', querySource: 'main_thread', isNonInteractiveSession: true, getToolPermissionContext: async () => getEmptyToolPermissionContext(), agents: [], hasAppendSystemPrompt: false, mcpTools: [] },
+  }
+  for await (const item of geminiAiPlanCallModel(params as never, io)) if (item.type === 'assistant') minted.push(item)
+  return { minted, body: sent.slice(before).at(-1)?.body }
+}
+const textsOf = (step: any): string[] => (Array.isArray(step?.content) ? step.content.map((part: { text?: string }) => String(part.text ?? '')) : [])
+const reminderOf = (memory: string): string => `<system-reminder>\n${memory}\n\ngitStatus: clean\n</system-reminder>`
+const prefixBytes = (body: any): string => j([body?.generation_config?.thinking_level, body?.tools, body?.system_instruction, body?.input])
+const firstDivergence = (a: string, b: string): number => {
+  let at = 0
+  while (at < a.length && at < b.length && a[at] === b[at]) at++
+  return at
+}
+
+export async function rows(proof: AiPlanProof): Promise<void> {
+  const { check } = proof
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    async fetch(req: Request) {
+      const body = JSON.parse(await req.text())
+      sent.push({ path: new URL(req.url).pathname, body })
+      return (script.shift() ?? (() => answer('ok')))(body)
+    },
+  })
+  base = `http://127.0.0.1:${server.port}/v1beta`
+  process.env.MERCURY_GEMINI_API_BASE = base
+  try {
+    console.log('── (p1) a Retain between two turns leaves Gemini 4\'s system_instruction and every earlier turn byte for byte ──')
+    proof.hint('to fix, split the composed system prompt by lifetime before it is flattened (prepareCompatTurn in src/models/roads/openaicompat/chat-call-model/prepare.ts, renderGenericInstructionsByLifetime in src/engine/system-prompt/behaviourContract.ts) and keep the gate in src/models/roads/gemini/geminiPrefix.ts')
+    const askOne = user('First question.')
+    script.push(() => answer('one'))
+    const one = await drive([askOne])
+    const askTwo = user('Second question.')
+    script.push(() => answer('two'))
+    const two = await drive([askOne, ...one.minted, askTwo])
+    const askThree = user('Third question.')
+    script.push(() => answer('three'))
+    const three = await drive([askOne, ...one.minted, askTwo, ...two.minted, askThree], { system: systemOf(MEMORY_AFTER) })
+    check('the system_instruction is only the static head and law, the same before and after the Retain', two.body?.system_instruction === `${HEAD}\n\n${LAW}` && three.body?.system_instruction === two.body?.system_instruction, j([two.body?.system_instruction, three.body?.system_instruction]))
+    const earlier = two.body?.input?.length - 1
+    const latestTwo = two.body?.input?.at(-1)
+    check('every turn before the latest goes out the same after the Retain, and the latest turn\'s own words lead it unchanged', earlier > 0 && j(three.body?.input?.slice(0, earlier)) === j(two.body?.input?.slice(0, earlier)) && j(three.body?.input?.[earlier]?.content?.[0]) === j(latestTwo?.content?.[0]), j([two.body?.input, three.body?.input]))
+    const latestThree = three.body?.input?.at(-1)
+    check('the memory and context ride once, as a system reminder after the latest words, the new memory there and the old one gone', latestThree?.type === 'user_input' && j(textsOf(latestThree)) === j(['Third question.', reminderOf(MEMORY_AFTER)]) && j(three.body).split('The library holds').length === 2 && !j(three.body).includes('3 records'), j(latestThree))
+    const shared = firstDivergence(prefixBytes(two.body), prefixBytes(three.body))
+    const latestWordsEnd = prefixBytes(two.body).indexOf('Second question.') + 'Second question.'.length
+    check('the prefix the two requests share runs past the second turn\'s own words', shared >= latestWordsEnd, `shared ${shared} bytes of ${prefixBytes(two.body).length}; the second turn's words end at ${latestWordsEnd}`)
+
+    console.log('── (p2) a tool round: the reminder follows the result, the call and result stay paired in place ──')
+    script.push(() => echoCall())
+    const asked = user('Echo hi.')
+    const called = await drive([asked], { tools: true })
+    script.push(() => answer('echoed'))
+    const resulted = await drive([asked, ...called.minted, user([{ type: 'tool_result', tool_use_id: 'call-prefix', content: 'echo: hi' }])], { tools: true })
+    const steps = resulted.body?.input ?? []
+    check('the request ends call, result, then one user_input holding only the reminder', j(steps.map((step: { type: string }) => step.type)) === j(['user_input', 'function_call', 'function_result', 'user_input']) && j(textsOf(steps[0])) === j(['Echo hi.']) && steps[2]?.call_id === 'call-prefix' && j(textsOf(steps[3])) === j([reminderOf(MEMORY_BEFORE)]), j(steps))
+
+    console.log('── (p3) where the gate does not hold, the system goes whole as before ──')
+    proof.hint('to fix, keep the gate exact: only gemini-4-{neon,hydrogen,carbon,argon} on Google\'s own /interactions address (src/models/roads/gemini/geminiPrefix.ts)')
+    const lite = await drive([user('Lite question.')], { model: 'gemini-3.5-flash-lite' })
+    check('Flash-Lite on the same road keeps the whole composed prompt in system_instruction and no reminder', lite.body?.system_instruction === `${HEAD}\n\n${LAW}\n\n${MEMORY_BEFORE}\n\ngitStatus: clean` && j(lite.body?.input) === j([{ type: 'user_input', content: [{ type: 'text', text: 'Lite question.' }] }]), j(lite.body))
+    const bare = await drive([user('Bare question.')], { system: ['Only answer the request.'] })
+    check('a prompt with no static sections keeps it whole in system_instruction and adds no reminder', bare.body?.system_instruction === 'Only answer the request.' && j(bare.body?.input) === j([{ type: 'user_input', content: [{ type: 'text', text: 'Bare question.' }] }]), j(bare.body))
+    let gate: ((wire: { model: string; url: string }) => unknown) | undefined
+    try {
+      gate = (await import('../../../src/models/roads/gemini/geminiPrefix.ts')).geminiPrefixDiscipline
+    } catch {
+      gate = undefined
+    }
+    const official = 'https://generativelanguage.googleapis.com/v1beta'
+    const verdicts = Object.fromEntries(([
+      ['public interactions', 'gemini-4-neon', `${official}/interactions`],
+      ['plan quota interactions', 'gemini-4-carbon', `${official}/interactions:createPerUserQuota`],
+      ['generateContent', 'gemini-4-neon', `${official}/models/gemini-4-neon:streamGenerateContent?alt=sse`],
+      ['openai compat', 'gemini-4-neon', `${official}/openai/chat/completions`],
+      ['code assist plan', 'gemini-4-neon', 'https://cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse'],
+      ['custom base', 'gemini-4-neon', 'https://proxy.example.test/v1beta/interactions'],
+      ['tiered id', 'gemini-4-neon-high', `${official}/interactions`],
+      ['sonar id', 'gemini-4-hydrogen-sonar', `${official}/interactions`],
+      ['flash-lite', 'gemini-3.5-flash-lite', `${official}/interactions:createPerUserQuota`],
+    ] as const).map(([name, model, url]) => [name, gate?.({ model, url }) !== undefined]))
+    check('the gate opens only for an exact Gemini 4 id on Google\'s own interactions address', j(verdicts) === j({ 'public interactions': true, 'plan quota interactions': true, generateContent: false, 'openai compat': false, 'code assist plan': false, 'custom base': false, 'tiered id': false, 'sonar id': false, 'flash-lite': false }), j(verdicts))
+  } finally {
+    server.stop(true)
+    delete process.env.MERCURY_GEMINI_API_BASE
+  }
+}
