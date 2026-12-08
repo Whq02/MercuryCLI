@@ -1,12 +1,10 @@
 import { lstatSync, readlinkSync, unlinkSync, writeSync } from 'node:fs'
 import { unlink } from 'fs/promises'
 import { basename } from 'path'
-import { GLYPH } from '../../screen/theme/glyphs.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { localIpcDoorKind } from '../../platform/host-os/files.js'
 import { treeEndsSettled } from '../../platform/processes/processGroup.js'
 import { recordSpawnExit } from '../roster/spawnLedger.js'
-import { parkAllConcourseSessions } from '../concourse-workers/concourseWorkers.js'
 import { clearControlKey, clearDaemonState, controlKeyPath, controlSockPath, daemonDir, markDaemonStoppingSync } from '../control/controlSocket.js'
 import { armDaemonHomeWatch } from '../control/daemonHome.js'
 import { forwardFrame, predecessorSockPath } from '../control/handover.js'
@@ -274,6 +272,7 @@ export async function stopVerb(state: DaemonRunState, { requestShutdown }: StopN
   const { roster, handover } = state
   const workers: ReturnType<NonNullable<typeof roster>['liveWorkerFacts']> = []
   if (reapWorkers && roster) {
+    const { parkAllConcourseSessions } = await import('../concourse-workers/park.js')
     const live = roster.liveWorkerFacts()
     const parked = parkAllConcourseSessions('daemon:stop', roster, undefined, { reason: 'parked — the daemon was stopped', afterTurn: false })
     console.error(`[daemon] stop parks every active session: parked ${parked.parked.length}, released ${parked.released.length} newborn(s), skipped ${parked.skipped.length}${parked.refused.length > 0 ? `, refused ${parked.refused.join(', ')}` : ''}`)
@@ -334,7 +333,7 @@ function unpublishOwnPlane(): void {
 
 export async function giveHomeBack(state: DaemonRunState, { planeAnswer, planeHeldLine }: FailedBootNeeds, e: unknown): Promise<void> {
   const { bootBuildTree } = state
-  console.error(`[daemon] ${GLYPH.warn} control layer FAILED to start at "${state.bootStep}": ${e}`)
+  console.error(`[daemon] ▲ control layer FAILED to start at "${state.bootStep}": ${e}`)
   logForDebugging(`[daemon] control layer failed to start — giving the home back and exiting: ${e}`)
   state.controlServer = null
   const holder = await planeAnswer(bootBuildTree).catch(passedOverAs(null))

@@ -8,18 +8,12 @@ import { resolveEffectiveSettingsSnapshot } from '../../platform/substrate/start
 import { minutesKnobToMs } from '../../platform/async/deadline.js'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
 import { MERCURY_PROJECT_DIR, resolveProjectConfigPath } from '../../platform/settings/projectConfig.js'
-import { validateWorkerModelChoice } from '../../screen/concourse-model/workerModels.js'
 import { resolveOpenaiAccount } from '../../models/roads/openai/openaiAccounts.js'
 import { getCachedOpenaiCatalogue } from '../../models/roads/openai/openaiCatalogue.js'
 import { deriveSessionKitForWorkspace, type SessionKitV1 } from '../session-seat/sessionKit.js'
 import { openaiCatalogueToWire } from '../../engine/connector/seatWire.js'
-import {
-  buildConcourseWorkerSpec,
-  canonicalWorkspaceId,
-  CONCOURSE_SHORT_PREFIX,
-  effectiveSeatCeiling,
-  readSessionWorkers,
-} from '../concourse-workers/concourseWorkers.js'
+import { canonicalWorkspaceId, CONCOURSE_SHORT_PREFIX, effectiveSeatCeiling } from '../concourse-workers/admission.js'
+import { readSessionWorkers } from '../concourse-workers/store.js'
 import type { RunnerChildSpec, SeatPermissionMode } from './headlessRun.js'
 import { getProcessStartInstantAsync, isProcessAlive } from '../control/ownerWatch.js'
 import { PeerClosed, PeerDeadline } from '../runner-wire/peer.js'
@@ -284,6 +278,7 @@ async function ensureWarmRunnerFlight(
   const signIn = await import('../session-seat/signInView.js')
   await signIn.signInStoreOpened()
   signIn.refreshSignInReads(true)
+  const { validateWorkerModelChoice } = await import('../../screen/concourse-model/workerModels.js')
   const validated = await validateWorkerModelChoice(undefined, 'session')
   if (!validated.ok) {
     return { state: 'refused', detail: `registry default unavailable (${validated.reason}) — the next dispatch spawns cold` }
@@ -302,6 +297,7 @@ async function ensureWarmRunnerFlight(
   const short = mintWarmShort(deps.dir, roster)
   if (short === null) return { state: 'refused', detail: 'no free worker slot' }
   const snapshotId = currentSnapshotId(workspaceId)
+  const { buildConcourseWorkerSpec } = await import('../concourse-workers/spec.js')
   const spec = buildConcourseWorkerSpec({
     runnerId: short,
     workspaceId,

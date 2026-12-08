@@ -177,6 +177,11 @@ console.log(`  home ${home}\n  store file (${join(home, '.credentials.json')})\n
 
 let clientModel: string | undefined
 try {
+  for (const [entry, heavy] of [['session-seat/signInView', 'models/roads/providerUsage.ts'], ['runner-link/warmRunner', 'screen/concourse-model/workerModels.ts'], ['run/shutdown', 'screen/concourse-model/workerModels.ts']]) {
+    const root = join(import.meta.dir, '..', '..')
+    const result = Bun.spawnSync([process.execPath, '-e', `globalThis.MACRO = { VERSION: '1.0.0' }; await import(${JSON.stringify(join(root, 'src/daemon', entry + '.ts'))}); console.log(Object.keys(require.cache).includes(${JSON.stringify(join(root, 'src', heavy!))})); process.exit(0)`], { cwd: root })
+    check(`${entry} does not evaluate ${heavy} before its operation is requested`, result.exitCode === 0 && result.stdout.toString().trim() === 'false', result.stderr.toString() || 'defer the import at its daemon call site')
+  }
   section('§1 the sighting: OpenAI at boot, the Anthropic sign-in lands later, the admit must follow it')
   bootDaemon({})
   check('the daemon answers ping', await untilAsync(async () => (await daemonControlRpc({ op: 'ping' })).ok, 60_000), 'the daemon never answered ping in 60s; read the daemon.log tail below and the daemon boot in src/daemon/run/control.ts')
