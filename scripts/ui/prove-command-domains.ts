@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
-import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { readDistCliText } from '../lib/copyDistChunks.ts'
 import {
   COMMAND_DOMAINS,
   FALLBACK_DOMAIN_LABEL,
@@ -83,7 +83,7 @@ function domainHint(name: string): string {
 }
 
 {
-  const dist = readFileSync(join(import.meta.dir, '..', '..', 'dist', 'mercury.mjs'), 'utf8')
+  const dist = readDistCliText(join(import.meta.dir, '..', '..', 'dist'))
   check('domain labels ship in dist', dist.includes('crew & delegation') && dist.includes(FALLBACK_DOMAIN_LABEL))
 }
 

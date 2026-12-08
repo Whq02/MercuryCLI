@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { delimiter, join, resolve } from 'node:path'
+import { delimiter, join, resolve, dirname } from 'node:path'
 import { makeFixtures, spawnFixtureReleaseServer } from './journeyFixtures.js'
+import { copyDistCli } from '../lib/copyDistChunks.ts'
 
 const root = resolve(import.meta.dir, '../..')
 const distAt = process.argv.indexOf('--dist')
@@ -35,7 +36,7 @@ const env = {
 function bundleAt(dir: string): string {
   mkdirSync(dir, { recursive: true })
   const bundle = join(dir, 'mercury.mjs')
-  copyFileSync(dist, bundle)
+  copyDistCli(dirname(dist), dir)
   return bundle
 }
 function refused(bundle: string, args: string[], command: string, extra = {}, state?: string): void {

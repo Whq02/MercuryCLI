@@ -11,11 +11,12 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { delimiter, join, resolve } from 'node:path'
+import { delimiter, join, resolve, dirname } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
 
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { getProcessStartToken } from '../../src/daemon/control/ownerWatch.ts'
+import { readDistCliText } from '../lib/copyDistChunks.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const DIST = process.env.MERCURY_PROOF_DIST ?? join(ROOT, 'dist', 'mercury.mjs')
@@ -396,7 +397,7 @@ console.log('[4] a home with MCP servers CONFIGURED (http · sse · stdio at use
 
 console.log('[5] the built binary spells neither the registry host+path nor its versioned path')
 {
-  const dist = readFileSync(DIST, 'utf8')
+  const dist = readDistCliText(dirname(DIST))
   check(`dist: zero "${REGISTRY_HOSTPATH}"`, !dist.includes(REGISTRY_HOSTPATH), 'the built dist spells the registry host and path; remove that spelling from src and rebuild with bun run build.ts')
   check(`dist: zero "${REGISTRY_VERSIONED}"`, !dist.includes(REGISTRY_VERSIONED), 'the built dist spells the registry versioned path; remove that spelling from src and rebuild with bun run build.ts')
 }

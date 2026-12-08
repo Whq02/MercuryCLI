@@ -1,10 +1,11 @@
 #!/usr/bin/env bun
 
 import { spawn } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { distProvenance, distProvenanceLine } from '../lib/distProvenance.ts'
+import { readDistCliText } from '../lib/copyDistChunks.ts'
 
 const CONFIG_SCRATCH = mkdtempSync(join(tmpdir(), 'settle-home-'))
 process.env.MERCURY_CONFIG_DIR = CONFIG_SCRATCH
@@ -227,7 +228,7 @@ section('Kill settlement receipt — a stop request is not settlement')
   const provenance = distProvenance(ROOT)
   console.log(`  ${distProvenanceLine(provenance)}`)
   if (provenance.kind === 'own') {
-    const dist = readFileSync(join(ROOT, 'dist', 'mercury.mjs'), 'utf8')
+    const dist = readDistCliText(join(ROOT, 'dist'))
     const pins = [
       'absolute deadline elapsed',
       'and was moved to the background with ID',

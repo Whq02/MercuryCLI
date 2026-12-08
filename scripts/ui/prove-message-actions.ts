@@ -1,9 +1,9 @@
 #!/usr/bin/env bun
-import { execSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { formsMissing, rowsBinding, shippedKeyForms } from '../lib/shippedKeyForms.ts'
+import { readDistCliText } from '../lib/copyDistChunks.ts'
 
 let failures = 0
 function check(label: string, cond: boolean, detail = '', fixHint = ''): void {
@@ -58,8 +58,8 @@ const dist = join(root, 'dist', 'mercury.mjs')
 if (!existsSync(dist)) {
   check('dist present', false, '', 'build first with: bun run build.ts (writes dist/mercury.mjs)')
 } else {
-  const grep = (s: string) =>
-    execSync(`grep -c ${JSON.stringify(s)} ${JSON.stringify(dist)} || true`, { encoding: 'utf-8' }).trim() !== '0'
+  const text = readDistCliText(dirname(dist))
+  const grep = (s: string) => text.includes(s)
   check("dist carries 'chat:messageActions'", grep('chat:messageActions'), '', 'rebuild with bun run build.ts; if it is still missing, src/screen/keys/defaultBindings.ts no longer ships chat:messageActions')
   check("dist carries the MessageActions nav context", grep('messageActions:prevUser'), '', 'rebuild with bun run build.ts; if it is still missing, src/screen/keys/defaultBindings.ts no longer ships messageActions:prevUser')
 }

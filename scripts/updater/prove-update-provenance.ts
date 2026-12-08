@@ -1,9 +1,10 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { isAbsolute, join, relative, resolve } from 'node:path'
+import { isAbsolute, join, relative, resolve, dirname } from 'node:path'
 import { IS_WIN, makeFixtures as mintFixtures, makePayload, spawnFixtureReleaseServer } from './journeyFixtures.js'
+import { copyDistCli } from '../lib/copyDistChunks.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
 const DIST = process.env.MERCURY_JOURNEY_DIST ?? join(ROOT, 'dist', 'mercury.mjs')
@@ -192,7 +193,7 @@ seedInstalled(V_NEW)
 section('§2 THE NPM PACKAGE — the same question, naming npm')
 const pkg = join(scratch, 'npm', 'lib', 'node_modules', 'mercury-tech-cli')
 mkdirSync(pkg, { recursive: true })
-copyFileSync(DIST, join(pkg, 'mercury.mjs'))
+copyDistCli(dirname(DIST), pkg)
 {
   const requestsBefore = requests()
   const r = run(join(pkg, 'mercury.mjs'), ['update'], env(pathOf()))

@@ -4,6 +4,7 @@ import type http from 'node:http'
 import { join } from 'node:path'
 import type { Frame } from 'puppeteer-core'
 import { ROOT, check, finish, lead, pageOf, requireBrowser, run, section, serve } from './harness.ts'
+import { readDistCliText } from '../lib/copyDistChunks.ts'
 
 await requireBrowser()
 
@@ -203,7 +204,7 @@ section('S0 the driver this checkout runs carries the mend')
   if (!existsSync(BUNDLE)) {
     console.log(`  [SKIP] the built bundle carries the patch too — no built bundle at ${BUNDLE}`)
   } else {
-    const bundle = readFileSync(BUNDLE, 'utf8')
+    const bundle = readDistCliText(DIST)
     const handlers = [...bundle.matchAll(/this\.#[\w$]+\([\w$]+,([\w$]+)\.frame\.id,\1\.frame\.parentId\)/g)]
     check(
       'the built bundle carries the patch too, in the driver’s one handler of a frame tree',

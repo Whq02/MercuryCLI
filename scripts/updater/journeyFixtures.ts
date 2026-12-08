@@ -2,9 +2,10 @@ import { execFileSync, spawn } from 'node:child_process'
 import { createServer } from 'node:net'
 import { createHash, generateKeyPairSync } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, dirname } from 'node:path'
 import { assetNameFor } from '../../src/platform/update-channel/channelCore.js'
 import { signStatement, type SigningStatementV1 } from '../../src/platform/update-channel/artifactSigning.js'
+import { copyDistCli } from '../lib/copyDistChunks.ts'
 
 const { DOC_SET, readCompatFloor, releaseLayoutSection, topAllowlist } = (await import('../release/payloadContract.mjs')) as {
   DOC_SET: string[]
@@ -69,7 +70,8 @@ export function makePayload(dir: string, version: string, opts: PayloadOpts = {}
 ${opts.postSwitchFail ? `import { fileURLToPath } from 'node:url'\n` : ''}const m = JSON.parse(readFileSync(new URL('./manifest.json', import.meta.url), 'utf8'))
 ${opts.postSwitchFail ? `const dir = fileURLToPath(new URL('.', import.meta.url))\nif (/[\\/\\\\]${version.replace(/\./g, '\\.')}[\\/\\\\]$/.test(dir)) process.exit(1)\n` : ''}console.log('Mercury ' + m.version)
 `
-  writeFileSync(join(dir, 'mercury.mjs'), opts.bundlePath ? readFileSync(opts.bundlePath) : body)
+  if (opts.bundlePath) copyDistCli(dirname(opts.bundlePath), dir)
+  else writeFileSync(join(dir, 'mercury.mjs'), body)
   writeFileSync(join(dir, 'splash.mjs'), `// fixture splash ${version}\n`)
   writeFileSync(join(dir, 'crew-board.mjs'), `// fixture crew board ${version}\n`)
   writeFileSync(join(dir, 'shell-parent-guard.mjs'), `// fixture shell parent guard ${version}\n`)

@@ -1,8 +1,9 @@
 #!/usr/bin/env bun
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { copyDistCli } from '../lib/copyDistChunks.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
 const BUNDLE_DIR = process.env.E004_BUNDLE_DIR ?? join(ROOT, 'dist')
@@ -69,7 +70,7 @@ function writePayload(version: string, tree: string): string {
   const dir = join(versionsDir, version)
   mkdirSync(join(dir, 'vendor', 'node', 'bin'), { recursive: true })
   symlinkSync(REAL_NODE, join(dir, 'vendor', 'node', 'bin', 'node'))
-  copyFileSync(BUNDLE, join(dir, 'mercury.mjs'))
+  copyDistCli(BUNDLE_DIR, dir)
   writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ schema: 2, name: 'mercury', version, buildTree: tree, buildTime: '2026-10-01T00:00:00.000Z', bundle: 'mercury.mjs' }))
   writeFileSync(join(dir, 'mercury.cmd'), '@echo off\r\nrem release launcher\r\n')
   writeFileSync(join(dir, 'vendor', 'node', 'node.exe'), 'not a real node — the win32 vendored runtime seat')

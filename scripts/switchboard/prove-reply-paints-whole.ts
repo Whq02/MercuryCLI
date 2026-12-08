@@ -13,6 +13,7 @@ import { buildRefDist, distBuildTree } from '../lib/refDist.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { historyLines } from '../../src/sessions/transcripts/historyParts.ts'
 import { vendoredNodeIn } from '../lib/vendoredNode.ts'
+import { readDistCliText } from '../lib/copyDistChunks.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 const argAfter = (flag: string): string | undefined => {
@@ -48,7 +49,7 @@ const FRAMES = argAfter('--frames') ?? join(SCRATCH, 'frames')
 for (const dir of [home, work, FRAMES]) mkdirSync(dir, { recursive: true })
 writeFileSync(join(work, 'README.md'), '# the reply-paints-whole fixture\n')
 seedFirstRun(home, [work])
-const BUNDLE = readFileSync(DIST, 'utf8')
+const BUNDLE = readDistCliText(dirname(DIST))
 const BOARD_IN_BUILD = BUNDLE.includes('swarm.enabled')
 const BOARD_ROWS_IN_BUILD = BUNDLE.includes('[Crewboard]')
 writeFileSync(join(home, 'settings.json'), JSON.stringify({ guardrails: { sovereignConsentSeen: true }, activity: { tips: { enabled: false } }, ...(BOARD_IN_BUILD ? { swarm: { enabled: true } } : {}) }))

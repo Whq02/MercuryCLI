@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { join, relative } from 'node:path'
+import { join, relative, dirname } from 'node:path'
 import { EXECUTION_DOMAIN_CENSUS } from '../../src/engine/runtime-kernel/executionCensus.ts'
+import { readDistCliText } from '../lib/copyDistChunks.ts'
 
 let failures = 0
 function check(label: string, cond: boolean, detail = ''): void {
@@ -65,7 +66,7 @@ check(
 
 const dist = join(ROOT, 'dist', 'mercury.mjs')
 if (existsSync(dist)) {
-  const bundle = readFileSync(dist, 'utf8')
+  const bundle = readDistCliText(dirname(dist))
   check('dist carries no App Server sentinel residue', !bundle.includes('codex-app-server-default'), 'dist/mercury.mjs is stale or still built from a source that carries codex-app-server-default: remove that string from src and rebuild')
 } else {
   console.log('  [SKIP] dist/mercury.mjs absent — artifact residue rows run under the gate (prebuilt)')

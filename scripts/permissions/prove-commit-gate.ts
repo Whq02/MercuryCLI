@@ -8,10 +8,11 @@
   VERSION_TAG: 'x',
 }
 
-import { execFileSync, execSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, dirname } from 'node:path'
+import { readDistCliText } from '../lib/copyDistChunks.ts'
 
 const ISOLATED_HOME = mkdtempSync(join(tmpdir(), 'commit-gate-home-'))
 process.env.MERCURY_CONFIG_DIR = ISOLATED_HOME
@@ -141,8 +142,8 @@ section('dist: the wired standalone gate ships in dist/mercury.mjs')
   if (!existsSync(dist)) {
     console.log('  [SKIP] dist/mercury.mjs not built')
   } else {
-    const present = (needle: string): boolean =>
-      execSync(`grep -F -c ${JSON.stringify(needle)} ${JSON.stringify(dist)} || true`, { encoding: 'utf-8' }).trim() !== '0'
+    const text = readDistCliText(dirname(dist))
+    const present = (needle: string): boolean => text.includes(needle)
     check('the opt-in flag ships', present('MERCURY_COMMIT_GATE'), '', SHIP_HINT)
     check('the commit-gate engage log ships', present('[commit-gate] engaged for session'), '', SHIP_HINT)
     check('the commit-gate reprompt ships', present('Commit gate: this commit is not verified'), '', SHIP_HINT)

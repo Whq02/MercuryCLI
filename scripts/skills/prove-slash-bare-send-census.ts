@@ -1,8 +1,9 @@
 #!/usr/bin/env bun
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, dirname } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { readDistCliText } from '../lib/copyDistChunks.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
 const HOME = realpathSync(mkdtempSync(join(tmpdir(), 'bare-census-home-')))
@@ -113,7 +114,7 @@ section('§1 THE CENSUS — every slash name the roster can carry, by what a bar
   check('every built wrapper registers the description and hint its SKILL.md declares (extension-maker alone declares no hint)', [...generatedFrontmatter.entries()].every(([name, fields]) => fields.description !== undefined && builtGenerated.get(name)?.description === fields.description && builtGenerated.get(name)?.argumentHint === fields.argumentHint && (fields.argumentHint !== undefined || name === 'extension-maker')), [...generatedFrontmatter.entries()].map(([name, fields]) => `${name}:${fields.argumentHint ?? 'none'}=${builtGenerated.get(name)?.argumentHint ?? 'none'}`).join(' '))
   const dist = join(ROOT, 'dist', 'mercury.mjs')
   if (existsSync(dist)) {
-    const built = readFileSync(dist, 'utf8')
+    const built = readDistCliText(dirname(dist))
     const missing = [...generatedFrontmatter.entries()].filter(([, fields]) => fields.argumentHint !== undefined && !built.includes(fields.argumentHint)).map(([name]) => name)
     check('the built bundle carries every generated skill\'s argument hint verbatim', missing.length === 0, missing.join(' '))
   } else {

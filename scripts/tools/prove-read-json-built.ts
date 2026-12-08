@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { cannotStart, mustStart } from './readViewMcp.js'
+import { copyDistCli } from '../lib/copyDistChunks.ts'
 
 const script = fileURLToPath(import.meta.url)
 const given = process.env.READ_BUILT_PROOF_HOME
@@ -25,7 +26,7 @@ if (!given) {
   const config = join(given, '.mercury')
   const emptyPath = join(given, 'empty-bin')
   for (const folder of [payload, project, config, emptyPath, join(config, 'tmp')]) mkdirSync(folder, { recursive: true })
-  cpSync(join(dist, 'mercury.mjs'), join(payload, 'mercury.mjs'))
+  copyDistCli(dist, payload)
   cpSync(join(dist, 'manifest.json'), join(payload, 'manifest.json'))
   cpSync(join(dist, 'vendor/node'), join(payload, 'vendor/node'), { recursive: true })
   cpSync(join(dist, 'vendor/json-query'), join(payload, 'vendor/json-query'), { recursive: true })
@@ -45,7 +46,7 @@ if (!given) {
   let passed = 0, failed = 0
   const check = (name: string, ok: boolean, detail = '') => { ok ? passed++ : failed++; console.log(`[${ok ? 'PASS' : 'FAIL'}] ${name}${ok ? '' : ` ${detail.slice(0, 1000)}`}`) }
   try {
-    check('the isolated payload has no repository or node_modules', !existsSync(join(payload, '.git')) && !existsSync(join(payload, 'node_modules')), 'The payload copy must carry only mercury.mjs, manifest.json, vendor/node and vendor/json-query; look at the cpSync lines above in this proof')
+    check('the isolated payload has no repository or node_modules', !existsSync(join(payload, '.git')) && !existsSync(join(payload, 'node_modules')), 'The payload copy must carry only mercury.mjs with its chunks, manifest.json, vendor/node and vendor/json-query; look at the copy lines above in this proof')
     const jq = spawnSync('jq', ['--version'], { env, encoding: 'utf8' })
     check('there is no jq on the product process PATH', (jq.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT', 'jq was found on the emptied PATH; the proof must run with PATH set to the empty-bin folder so the Read query uses only the shipped vendor/json-query engine')
     const child = spawn(node, [join(payload, 'mercury.mjs'), 'run', '--model', 'claude-opus-4-8', '--format', 'json', 'Query the JSONL records.'], { cwd: project, env, stdio: ['ignore', 'pipe', 'pipe'] })

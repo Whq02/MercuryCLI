@@ -7,6 +7,14 @@ export function readDistCliChunks(distDir: string): string[] {
   return (manifest.chunks ?? []).map(chunk => chunk.file)
 }
 
+export function readDistCliText(distDir: string): string {
+  return ['mercury.mjs', ...readDistCliChunks(distDir)].map(name => readFileSync(join(distDir, name), 'utf8')).join('\n')
+}
+
+export function copyDistCli(distDir: string, target: string): void {
+  for (const name of ['mercury.mjs', ...readDistCliChunks(distDir)]) copyFileSync(join(distDir, name), join(target, name))
+}
+
 export function copyDistChunks(source: string, target: string): void {
   mkdirSync(target, { recursive: true })
   const chunks = readdirSync(source).filter(name => name.endsWith('.mjs'))

@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 import { execSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { join, resolve, dirname } from 'node:path'
+import { readDistCliText } from '../lib/copyDistChunks.ts'
 
 const REPO = resolve(import.meta.dir, '..', '..')
 const ROOT = resolve(process.env.MERCURY_SEAL_ROOT ?? REPO)
@@ -683,7 +684,7 @@ function main(): void {
   if (!existsSync(distPath)) {
     console.log('  [SKIP] dist/mercury.mjs not built — run `bun run build.ts` for the dist rule')
   } else {
-    const dist = readFileSync(distPath, 'utf8')
+    const dist = readDistCliText(dirname(distPath))
     check('dist: zero occurrences of the other Enter glyph (the bundle speaks the kit vocabulary)', !dist.includes(OTHER_ENTER_GLYPH), 'remove the other Enter glyph from the source under src/ and rebuild with bun run build.ts')
     check('dist needle control: a planted glyph trips', ('legend ' + OTHER_ENTER_GLYPH).includes(OTHER_ENTER_GLYPH), 'the glyph test in scripts/gate/prove-vocabulary-seal.ts is broken')
   }

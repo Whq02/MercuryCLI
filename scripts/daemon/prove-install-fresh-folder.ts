@@ -4,9 +4,10 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, dirname } from 'node:path'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { vendoredNodeIn } from '../lib/vendoredNode.ts'
+import { copyDistCli } from '../lib/copyDistChunks.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 const DIST = join(REPO, 'dist', 'mercury.mjs')
@@ -55,7 +56,7 @@ const oldDist = join(runtime, 'dist')
 for (const d of [home, daemonDir, work, join(oldDist, 'vendor', 'node', 'bin'), join(runtime, 'dist.prev')]) mkdirSync(d, { recursive: true })
 for (const k of ['MERCURY_HOME', 'MERCURY_DAEMON_OWNER_PID', 'MERCURY_DAEMON_OWNER_FD', 'MERCURY_DAEMON_PERSIST', 'MERCURY_DAEMON_SUCCESSOR_OF', 'MERCURY_DAEMON_HANDOVER_FROM', 'MERCURY_LAUNCHER', 'MERCURY_DIST', 'MERCURY_NODE']) delete process.env[k]
 spawnSync('git', ['-C', work, 'init', '-q'])
-copyFileSync(DIST, join(oldDist, 'mercury.mjs'))
+copyDistCli(dirname(DIST), oldDist)
 const repoManifest = JSON.parse(readFileSync(join(REPO, 'dist', 'manifest.json'), 'utf8')) as Record<string, unknown>
 writeFileSync(join(oldDist, 'manifest.json'), JSON.stringify({ ...repoManifest, buildTree: 'o'.repeat(40) }, null, 2))
 copyFileSync(NODE, join(oldDist, 'vendor', 'node', 'bin', 'node'))

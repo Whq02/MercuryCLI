@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { CONFIG_HOME, cleanupScenario, scenario } from './renderScenarios.ts'
 import { vshotBudgetMs } from '../lib/captureDriver.ts'
+import { readDistCliText } from '../lib/copyDistChunks.ts'
 
 let failures = 0
 function check(label: string, cond: boolean, detail = '', hint = ''): void {
@@ -67,7 +68,7 @@ if (g) {
 console.log('\n(B) generic install-promo tips removed (registry + dist)')
 {
   const P = ['plug', 'in'].join('')
-  const dist = readFileSync('dist/mercury.mjs', 'utf8')
+  const dist = readDistCliText('dist')
   check('dist ships no install upsell strings',
     !dist.includes(`Install the frontend-design ${P}`) &&
       !dist.includes(`Install the vercel ${P}`) &&

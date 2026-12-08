@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { firstPtyVisibility, nodeBinPath, runArtifactArena } from '../streaming/artifactArena.ts'
+import { copyDistCli } from '../lib/copyDistChunks.ts'
 
 const option = (name: string): string | undefined => process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : undefined
 const root = resolve(option('--source') ?? join(dirname(fileURLToPath(import.meta.url)), '../..'))
@@ -31,7 +32,7 @@ function snapshot(dir: string): string {
 try {
   mkdirSync(payload, { recursive: true })
   mkdirSync(dirname(marker), { recursive: true })
-  copyFileSync(dist, entry)
+  copyDistCli(dirname(dist), payload)
   copyFileSync(join(dirname(dist), 'manifest.json'), join(payload, 'manifest.json'))
   writeFileSync(join(payload, 'mercury'), '#!/bin/sh\nexit 0\n')
   writeFileSync(marker, 'libexec/mercury\n')
@@ -48,7 +49,7 @@ try {
   check('the evidence names the ownership marker', owned.evidence.some((line: string) => line.includes(marker)))
   const copied = join(scratch, 'copied/mercury.mjs')
   mkdirSync(dirname(copied), { recursive: true })
-  copyFileSync(entry, copied)
+  copyDistCli(payload, dirname(copied))
   copyFileSync(join(payload, 'manifest.json'), join(dirname(copied), 'manifest.json'))
   copyFileSync(join(payload, 'mercury'), join(dirname(copied), 'mercury'))
   check('a payload copied out of its Nix output is not owned by Nix', classifyInstallProvenance(facts(copied, 'linux')).kind === 'extracted-release')

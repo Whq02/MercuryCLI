@@ -1,6 +1,7 @@
-import { existsSync, readFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { existsSync } from 'node:fs'
+import { join, resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { readDistCliText } from '../lib/copyDistChunks.ts'
 
 const repoRoot = resolve(fileURLToPath(new URL('../..', import.meta.url)))
 
@@ -16,7 +17,7 @@ if (!existsSync(bundlePath)) {
   console.error('prove-package-residue: dist/mercury.mjs absent — build first (gate Phase-0 provides it)')
   process.exit(1)
 }
-const bundle = readFileSync(bundlePath, 'utf8')
+const bundle = readDistCliText(dirname(bundlePath))
 
 const FORBIDDEN = [
   ['glassbird', 'benchmark machinery name'],

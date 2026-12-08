@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, dirname } from 'node:path'
+import { readDistCliText } from '../lib/copyDistChunks.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
 let failures = 0
@@ -60,7 +61,7 @@ console.log('── mo5 census ratchet + artifact survival')
     console.log('  ⚠ §5 SKIPPED — dist/mercury.mjs absent (no build on this leg; the gate dist job + local builds carry the survival proof)')
   }
   if (existsSync(distPath)) {
-    const dist = readFileSync(distPath, 'utf8')
+    const dist = readDistCliText(dirname(distPath))
     ok(dist.includes(' persisted through '), '§5 the typed-failure accounting message is in the bundle')
     ok(
       dist.includes('exclude the folder from real-time scanning'),

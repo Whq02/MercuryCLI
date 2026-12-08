@@ -1,11 +1,11 @@
 #!/usr/bin/env bun
-import { execSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { fuzzySearch } from '../../src/platform/text/fuzzyMatch.ts'
 import { DEFAULT_BINDINGS } from '../../src/screen/keys/defaultBindings.ts'
 import { formsMissing, shippedKeyForms } from '../lib/shippedKeyForms.ts'
+import { readDistCliText } from '../lib/copyDistChunks.ts'
 
 let failures = 0
 function check(label: string, cond: boolean, detail = '', fix = ''): void {
@@ -43,8 +43,8 @@ const dist = join(root, 'dist', 'mercury.mjs')
 if (!existsSync(dist)) {
   check('dist/mercury.mjs present (run bun run build.ts first)', false, '', 'run bun run build.ts to write dist/mercury.mjs')
 } else {
-  const grep = (s: string) =>
-    execSync(`grep -c ${JSON.stringify(s)} ${JSON.stringify(dist)} || true`, { encoding: 'utf-8' }).trim() !== '0'
+  const text = readDistCliText(dirname(dist))
+  const grep = (s: string) => text.includes(s)
   check('dist carries the palette header literal ("— command palette" via view prop)', grep('command palette'), '', 'the header text lives in src/screen/composer/MercuryCommandPalette.tsx; check it is not dropped from the build')
   check('dist carries the empty-query placeholder', grep('fuzzy by name or what it does'), '', 'the placeholder lives in src/screen/composer/MercuryCommandPalette.tsx; check it is not dropped from the build')
   check("dist carries the 'app:commandPalette' action", grep('app:commandPalette'), '', 'the action is bound in src/screen/keys/defaultBindings.ts; check it is not dropped from the build')

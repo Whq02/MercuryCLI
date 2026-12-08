@@ -1,12 +1,13 @@
 import childProcess, { spawn, spawnSync } from 'node:child_process'
 import { mock } from 'bun:test'
 import { EventEmitter } from 'node:events'
-import fs, { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, watch, writeFileSync } from 'node:fs'
+import fs, { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, watch, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { nodeBinPath } from '../lib/nodeBin.ts'
+import { copyDistCli } from '../lib/copyDistChunks.ts'
 
 if (process.argv[2] === '--children') {
   const [source, invoked, link, upgraded] = process.argv.slice(3)
@@ -59,7 +60,7 @@ function makeOutput(name: string, tree: string): string {
   mkdirSync(join(payload, 'vendor/node/bin'), { recursive: true })
   mkdirSync(join(output, 'nix-support'), { recursive: true })
   writeFileSync(join(output, 'nix-support/mercury'), 'libexec/mercury\n')
-  copyFileSync(dist, join(payload, 'mercury.mjs'))
+  copyDistCli(dirname(dist), payload)
   writeFileSync(join(payload, 'manifest.json'), JSON.stringify({ schema: 2, name: 'mercury', version: '9.9.9', buildTree: tree, buildTime: '2026-01-01T00:00:00.000Z', bundle: 'mercury.mjs' }))
   writeFileSync(join(payload, 'mercury'), '#!/bin/sh\nexit 0\n')
   symlinkSync(node, join(payload, 'vendor/node/bin/node'))

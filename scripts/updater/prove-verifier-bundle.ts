@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
+import { readDistCliChunks } from '../lib/copyDistChunks.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const ENTRY = join(ROOT, 'src', 'platform', 'update-channel', 'verifyArtifactStandalone.ts')
@@ -86,7 +87,7 @@ else {
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'verifier-bundle-')))
   const payload = join(scratch, 'payload')
   mkdirSync(payload, { recursive: true })
-  for (const name of ['manifest.json', 'mercury.mjs', 'verify-artifact.mjs']) copyFileSync(join(ROOT, 'dist', name), join(payload, name))
+  for (const name of ['manifest.json', 'mercury.mjs', 'verify-artifact.mjs', ...readDistCliChunks(join(ROOT, 'dist'))]) copyFileSync(join(ROOT, 'dist', name), join(payload, name))
   const json = await runVerifier(['--json', '--deep', '--dir', payload])
   let state = ''
   try {

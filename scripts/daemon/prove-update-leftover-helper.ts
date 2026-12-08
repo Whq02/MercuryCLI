@@ -1,9 +1,10 @@
 #!/usr/bin/env bun
 import { spawn, type ChildProcess } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
+import { copyDistCli } from '../lib/copyDistChunks.ts'
 
 const root = resolve(import.meta.dir, '../..')
 const dist = resolve(process.env.HELPERS_DIST ?? join(root, 'dist'))
@@ -50,7 +51,7 @@ const deploy = (dir: string): void => {
 const payload = (name: string): string => {
   const dir = join(world, name)
   mkdirSync(dir)
-  copyFileSync(join(dist, 'mercury.mjs'), join(dir, 'mercury.mjs'))
+  copyDistCli(dist, dir)
   const manifest = JSON.parse(readFileSync(join(dist, 'manifest.json'), 'utf8'))
   writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ ...manifest, buildTree: name.repeat(12).slice(0, 40) }))
   return dir

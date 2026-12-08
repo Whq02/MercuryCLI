@@ -1,11 +1,12 @@
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash, generateKeyPairSync } from 'node:crypto'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, dirname } from 'node:path'
 import { keyIdOf, signStatement, type SigningStatementV1 } from '../../src/platform/update-channel/artifactSigning.js'
 import type { TrustedSigningKey } from '../../src/platform/update-channel/signingTrust.js'
 // @ts-expect-error — the packager-side authority is plain .mjs (no types)
 import { readCompatFloor, releaseLayoutSection } from '../release/payloadContract.mjs'
+import { copyDistCli } from './copyDistChunks.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
 
@@ -54,7 +55,7 @@ export function buildSignedPayloadWithLinkerSignedRg(dir: string, opts: { primar
   const sourceRg = builtRipgrep()
   if (sourceRg === null) throw new Error('no built or dev-dependency ripgrep to vendor into the fixture payload')
   mkdirSync(dir, { recursive: true })
-  if (opts.primary !== undefined) copyFileSync(opts.primary, join(dir, 'mercury.mjs'))
+  if (opts.primary !== undefined) copyDistCli(dirname(opts.primary), dir)
   else writeFileSync(join(dir, 'mercury.mjs'), `// fixture payload ${FIXTURE_VERSION}\n`)
   if (opts.launcher !== false) {
     writeFileSync(join(dir, 'mercury'), '#!/bin/sh\nexit 0\n')

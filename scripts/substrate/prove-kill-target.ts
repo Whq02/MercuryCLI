@@ -1,12 +1,13 @@
 #!/usr/bin/env bun
 
-import { readFileSync, existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync } from 'node:fs'
+import { join, dirname } from 'node:path'
 
 import { READ_TOOL_NAME } from '../../src/tools/kit/names/read.js'
 import { EDIT_TOOL_NAME } from '../../src/tools/kit/names/edit.js'
 import { WRITE_TOOL_NAME } from '../../src/tools/kit/names/write.js'
 import { NOTEBOOK_EDIT_TOOL_NAME } from '../../src/tools/notebook-edit/constants.js'
+import { readDistCliText } from '../lib/copyDistChunks.ts'
 
 let failures = 0
 function check(label: string, cond: boolean, detail = ''): void {
@@ -98,7 +99,7 @@ section('dist-grep: the kill-target branch anchors are present in dist/mercury.m
   if (!existsSync(dist)) {
     console.log('  [SKIP] dist/mercury.mjs not built — run `bun run build.ts` to include this check')
   } else {
-    const src = readFileSync(dist, 'utf8')
+    const src = readDistCliText(dirname(dist))
     check('the WebFetch host branch ships (specific anchor)', /new URL\([\w.]*\.url\)\.hostname/.test(src))
     check('file_path is referenced in the bundle (presence, not exclusivity)', src.includes('file_path'))
     check('notebook_path is referenced in the bundle (presence, not exclusivity)', src.includes('notebook_path'))

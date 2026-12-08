@@ -2,9 +2,10 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { delimiter, join, resolve } from 'node:path'
+import { delimiter, join, resolve, dirname } from 'node:path'
 // @ts-ignore -- untyped .mjs module
 import { parseEnginesNode, posixLauncher } from '../release/launcherTemplates.mjs'
+import { copyDistCli } from '../lib/copyDistChunks.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 process.chdir(ROOT)
@@ -405,7 +406,7 @@ if (!existsSync(BIN)) {
   {
     const moved = join(scratch, 'moved', 'dist')
     mkdirSync(moved, { recursive: true })
-    copyFileSync(BIN, join(moved, 'mercury.mjs'))
+    copyDistCli(dirname(BIN), moved)
     copyFileSync(join(ROOT, 'dist', 'manifest.json'), join(moved, 'manifest.json'))
     const c = capture('moved', ['node', join(moved, 'mercury.mjs')], childEnv(), [], FACE_ROW, 90)
     check('moved: the capture ran', c.ok, `status ${c.status} · ${c.endReason} · ${c.stderr}`)

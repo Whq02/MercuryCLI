@@ -1,9 +1,10 @@
 #!/usr/bin/env bun
 
 import { execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join, resolve, dirname } from 'node:path'
+import { readDistCliText } from '../lib/copyDistChunks.ts'
 
 let failures = 0
 function check(label: string, ok: boolean, detail = ''): void {
@@ -19,7 +20,7 @@ if (!existsSync(dist)) {
 }
 
 console.log('\nS. slice surfaces exist inside the artifact')
-const bundle = readFileSync(dist, 'utf8')
+const bundle = readDistCliText(dirname(dist))
 const MARKERS: Array<[string, string]> = [
   ['S1 front-door directory header', '(target: directory · owner: Read'],
   ['S1 url delegation header', '(target: url · owner: WebFetch'],

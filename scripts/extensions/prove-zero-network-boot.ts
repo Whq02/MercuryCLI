@@ -2,8 +2,9 @@
 import { execFileSync, spawnSync } from 'node:child_process'
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { delimiter, join, resolve } from 'node:path'
+import { delimiter, join, resolve, dirname } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
+import { readDistCliText } from '../lib/copyDistChunks.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const DIST = join(ROOT, 'dist', 'mercury.mjs')
@@ -189,7 +190,7 @@ globalThis.fetch = (input) => { const t = typeof input === 'string' ? input : St
   check('installed.json is byte-identical after the boot', readFileSync(paths.getInstalledFile(), 'utf8') === installedBefore, 'extensions list and boot must not rewrite installed.json; find the write reached at boot in src/integrations/extensions/records.ts or install.ts')
 
   console.log('[3] the built binary spells no vendor source')
-  const dist = readFileSync(DIST, 'utf8')
+  const dist = readDistCliText(dirname(DIST))
   for (const [label, needle] of [
     ['the vendor store id (official)', VENDOR_MKT],
     ['the vendor store id (directory)', VENDOR_DIR_MKT],

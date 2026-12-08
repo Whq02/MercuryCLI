@@ -5,7 +5,8 @@ import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, dirname } from 'node:path'
+import { readDistCliText } from '../lib/copyDistChunks.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
 
@@ -192,7 +193,7 @@ section('§4 the built bundle: manifest record, health row, prompt sentence')
     check('the manifest carries a shellEngine record', manifest.shellEngine !== undefined)
     check('with a pack present, the manifest is not degraded on shell-engine',
       manifest.shellEngine?.vendored !== true || !(manifest.degraded ?? []).includes('shell-engine'))
-    const bundle = readFileSync(dist, 'utf8')
+    const bundle = readDistCliText(dirname(dist))
     check('the bundle carries the shell-engine health row', bundle.includes('iface-shell-engine'))
     check('the bundle carries the engine-aware Bash prompt sentence', bundle.includes('One shell session serves the whole conversation'))
     check('the bundle carries the per-agent lifetime once (a shell session of its own, ending with the crewmate)', bundle.split('Each crewmate has a shell session of its own, which ends with the crewmate.').length === 2)

@@ -1,9 +1,10 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, dirname } from 'node:path'
 import { IS_WIN, makeFixtures, makePayload, spawnFixtureReleaseServer } from './journeyFixtures.js'
+import { copyDistCli } from '../lib/copyDistChunks.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
 const DIST = process.env.MERCURY_JOURNEY_DIST ?? join(ROOT, 'dist', 'mercury.mjs')
@@ -189,7 +190,7 @@ const kegBundle = join(libexec, 'mercury.mjs')
 section('§2 THE NPM PACKAGE SHAPE — the same road with npm\'s command')
 const pkg = join(scratch, 'npm', 'lib', 'node_modules', 'mercury-tech-cli')
 mkdirSync(pkg, { recursive: true })
-copyFileSync(DIST, join(pkg, 'mercury.mjs'))
+copyDistCli(dirname(DIST), pkg)
 {
   reset()
   const n = run(join(pkg, 'mercury.mjs'), ['update'], env(pathOf(stubs)), 'n\n')

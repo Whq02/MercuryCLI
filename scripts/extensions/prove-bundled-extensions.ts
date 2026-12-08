@@ -2,9 +2,10 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join, resolve, dirname } from 'node:path'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { bundledMetadata } from '../../src/integrations/extensions/bundled/content.generated.ts'
+import { readDistCliText } from '../lib/copyDistChunks.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const DIST = join(ROOT, 'dist', 'mercury.mjs')
@@ -127,7 +128,7 @@ console.log('[5] a bundled extension with an unmet need reads partial with the r
 
 console.log('[7] the built bundle carries the new literals and none of the retired ones')
 {
-  const dist = readFileSync(DIST, 'utf8')
+  const dist = readDistCliText(dirname(DIST))
   const J = (...parts: string[]): string => parts.join('')
   for (const literal of ['mercury-extension.json', 'mercury-extensions.json', 'MERCURY_EXTENSION_ROOT', 'MERCURY_EXTENSION_DATA'] as const) {
     check(`dist carries ${literal}`, dist.includes(literal), 'dist/mercury.mjs lacks ' + literal + '; rebuild with bun run build.ts, and if it is still missing restore the literal in src/integrations/extensions')

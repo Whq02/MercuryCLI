@@ -1,9 +1,10 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { nodeBinPath } from '../lib/nodeBin.ts'
+import { copyDistCli } from '../lib/copyDistChunks.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const DIST = join(ROOT, 'dist', 'mercury.mjs')
@@ -20,7 +21,7 @@ const work = join(SCRATCH, 'work')
 const build = join(home, 'runtime', 'builds', 'installed')
 for (const d of [home, daemonDir, work, build]) mkdirSync(d, { recursive: true })
 const TREE = '777766665555'.padEnd(40, '0')
-copyFileSync(DIST, join(build, 'mercury.mjs'))
+copyDistCli(dirname(DIST), build)
 const manifest = JSON.parse(readFileSync(join(dirname(DIST), 'manifest.json'), 'utf8')) as Record<string, unknown>
 manifest.buildTree = TREE
 writeFileSync(join(build, 'manifest.json'), JSON.stringify(manifest, null, 2))

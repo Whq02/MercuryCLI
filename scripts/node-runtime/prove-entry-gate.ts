@@ -1,9 +1,10 @@
 #!/usr/bin/env bun
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir, homedir } from 'node:os'
-import { join } from 'node:path'
+import { join, dirname } from 'node:path'
 import { NODE_SUPPORT } from '../../src/platform/node-runtime/nodePolicy.js'
+import { readDistCliText } from '../lib/copyDistChunks.ts'
 
 const REPO = join(import.meta.dir, '..', '..')
 let failures = 0
@@ -32,7 +33,7 @@ const dist = join(REPO, 'dist', 'mercury.mjs')
 if (!existsSync(dist)) {
   console.log('  [SKIP] dist/mercury.mjs absent — the pooled gate prebuilds it; build to run legs (2)-(4)')
 } else {
-  const bundle = readFileSync(dist, 'utf8')
+  const bundle = readDistCliText(dirname(dist))
   check('bundle carries the refusal copy (contiguous literal)', bundle.includes('Mercury currently supports '))
 
   const fakeDir = mkdtempSync(join(tmpdir(), 'uplift-fakever-'))

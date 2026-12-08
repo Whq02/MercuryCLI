@@ -5,6 +5,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { homedir, tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { readDistCliText } from '../lib/copyDistChunks.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
@@ -402,7 +403,7 @@ section('§6 SOURCE↔MIRROR SYNC + the discovery budget')
   const { retired } = gen.checkBundled()
   check(retired.length === 0, 'no retired generated output lingers under src/integrations/skills/bundled/', retired.join(' '))
 
-  const dist = existsSync(join(ROOT, 'dist', 'mercury.mjs')) ? readFileSync(join(ROOT, 'dist', 'mercury.mjs'), 'utf8') : null
+  const dist = existsSync(join(ROOT, 'dist', 'mercury.mjs')) ? readDistCliText(join(ROOT, 'dist')) : null
   const descriptions = new Map<string, string>()
   for (const n of EXPECTED) {
     const { frontmatter } = parseFrontmatter(readFileSync(join(SOURCE_ROOT, n, 'SKILL.md'), 'utf8'))

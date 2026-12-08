@@ -6,6 +6,7 @@ import { switchCurrent } from '../../src/platform/update-channel/installLayout.t
 import { removeScratch } from '../lib/removeScratch.ts'
 import { stageInstall } from '../lib/stagedInstall.ts'
 import { untilAsync } from '../lib/untilAsync.ts'
+import { readDistCliChunks } from '../lib/copyDistChunks.ts'
 
 const NEXT_TREE = 'c3c3c3c3c3c3'
 
@@ -32,11 +33,12 @@ export function stageRollbackScene(): RollbackScene {
   const next = was.replace(/(\d+)$/, patch => String(Number(patch) + 1))
   const project = join(scratch, 'p')
   for (const dir of [project, join(versionsDir, next)]) mkdirSync(dir)
+  const cli = new Set(['mercury.mjs', ...readDistCliChunks(join(versionsDir, was))])
   for (const name of readdirSync(join(versionsDir, was))) {
     const from = join(versionsDir, was, name)
     const to = join(versionsDir, next, name)
     if (lstatSync(from).isSymbolicLink()) symlinkSync(readlinkSync(from), to)
-    else if (name === 'mercury.mjs') writeFileSync(to, readFileSync(from, 'utf8').replaceAll(`VERSION:"${was}"`, `VERSION:"${next}"`))
+    else if (cli.has(name)) writeFileSync(to, readFileSync(from, 'utf8').replaceAll(`VERSION:"${was}"`, `VERSION:"${next}"`))
     else copyFileSync(from, to, constants.COPYFILE_FICLONE)
   }
   const manifest = JSON.parse(readFileSync(join(versionsDir, next, 'manifest.json'), 'utf8')) as { buildTree: string }

@@ -1,6 +1,5 @@
 #!/usr/bin/env bun
 ;(globalThis as Record<string, unknown>)['MACRO'] = { VERSION: '1.0.0' }
-import { readFileSync } from 'node:fs'
 import {
   ATTENTION_BUCKETS,
   ATTENTION_PERIOD,
@@ -22,6 +21,7 @@ import {
 } from '../../src/screen/cockpit/liveGlyphs.js'
 import { GLYPH, displayWidth } from '../../src/screen/theme/glyphs.js'
 import { getFlagSpec } from '../../src/platform/substrate/flagRegistry.js'
+import { readDistCliText } from '../lib/copyDistChunks.ts'
 
 let failures = 0
 function check(label: string, cond: boolean, detail = '', hint = ''): void {
@@ -199,7 +199,7 @@ section('dist — the built binary carries the rotation (host-vs-binary)')
 {
   let dist = ''
   try {
-    dist = readFileSync('dist/mercury.mjs', 'utf8')
+    dist = readDistCliText('dist')
   } catch {
   }
   if (dist) {

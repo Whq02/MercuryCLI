@@ -7,6 +7,7 @@ import type { PathEntryIo, PathEntryOutcome, UserPathRead } from '../../src/plat
 import { resolveLayoutRoots, type LayoutRoots } from '../../src/platform/update-channel/installLayout.js'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
+import { readDistCliChunks } from '../lib/copyDistChunks.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
 process.chdir(ROOT)
@@ -636,7 +637,7 @@ if (IS_WIN) {
   } else {
     const payload = join(scratch, 'payload', 'mercury')
     mkdirSync(payload, { recursive: true })
-    for (const member of ['mercury.mjs', 'manifest.json', 'splash.mjs', 'splash-core.mjs', 'verify-artifact.mjs']) cpSync(join(DIST, member), join(payload, member))
+    for (const member of ['mercury.mjs', 'manifest.json', 'splash.mjs', 'splash-core.mjs', 'verify-artifact.mjs', ...readDistCliChunks(DIST)]) cpSync(join(DIST, member), join(payload, member))
     cpSync(join(DIST, 'vendor', 'ripgrep'), join(payload, 'vendor', 'ripgrep'), { recursive: true })
     for (const pack of ['node', 'python']) {
       if (existsSync(join(DIST, 'vendor', pack))) symlinkSync(join(DIST, 'vendor', pack), join(payload, 'vendor', pack))

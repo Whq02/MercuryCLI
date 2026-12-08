@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
+import { copyDistCli } from '../lib/copyDistChunks.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const DIST_VENDOR = join(ROOT, 'dist', 'vendor', 'debugpy')
@@ -185,11 +186,11 @@ section('(3) readiness agreement — the production consumer reads the same prob
 
 section('(4) ISOLATED artifact — the bundled adapter and interpreter through the artifact\'s own probe, PATH pythons hidden')
 {
-  const { copyFileSync, cpSync } = await import('node:fs')
+  const { cpSync } = await import('node:fs')
   const arena = join(scratch, 'iso')
   const arenaHome = join(arena, 'home')
   mkdirSync(arenaHome, { recursive: true })
-  copyFileSync(join(ROOT, 'dist', 'mercury.mjs'), join(arena, 'mercury.mjs'))
+  copyDistCli(join(ROOT, 'dist'), arena)
   cpSync(DIST_VENDOR, join(arena, 'vendor', 'debugpy'), { recursive: true })
   cpSync(DIST_PYTHON, join(arena, 'vendor', 'python'), { recursive: true })
   if (process.platform !== 'win32') chmodSync(join(arena, 'vendor', 'python', 'bin', 'python3'), 0o755)

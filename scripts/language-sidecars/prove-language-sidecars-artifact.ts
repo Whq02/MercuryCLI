@@ -3,8 +3,9 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, dirname } from 'node:path'
 import { resolveExecutionProfile } from '../lib/executionProfile.ts'
+import { readDistCliText } from '../lib/copyDistChunks.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
 const ESC = String.fromCharCode(27)
@@ -88,7 +89,7 @@ const bundle = join(stage, 'dist', 'mercury.mjs')
 }
 
 {
-  const bundleText = readFileSync(bundle, 'utf8')
+  const bundleText = readDistCliText(dirname(bundle))
   check('isolated: the puppeteer driver is IN the bundle', bundleText.includes('puppeteer-core'), '', 'build.ts must bundle the puppeteer-core driver into dist/mercury.mjs')
   const manifest = JSON.parse(readFileSync(join(stage, 'dist', 'manifest.json'), 'utf8')) as Record<string, unknown>
   check('manifest: selfContained', manifest.selfContained === true, '', 'build.ts must write selfContained true into dist/manifest.json')

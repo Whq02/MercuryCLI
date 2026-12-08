@@ -1,9 +1,9 @@
 #!/usr/bin/env bun
 
 import { plugin } from 'bun'
-import { execSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, dirname } from 'node:path'
+import { readDistCliText } from '../lib/copyDistChunks.ts'
 
 plugin({
   name: 'stub-color-diff-napi',
@@ -79,8 +79,8 @@ section('dist ships the owned-file decision boundaries (cd+git gate, read-only r
   if (!existsSync(dist)) {
     console.log('  [SKIP] dist/mercury.mjs not built — run `bun run build.ts` to grep-verify the shipped branches')
   } else {
-    const present = (needle: string): boolean =>
-      execSync(`grep -F -c ${JSON.stringify(needle)} ${JSON.stringify(dist)} || true`, { encoding: 'utf-8' }).trim() !== '0'
+    const text = readDistCliText(dirname(dist))
+    const present = (needle: string): boolean => text.includes(needle)
     check('cd+git bare-repo ASK gate ships in dist', present('A compound command pairing cd with git needs approval — the cd could land the git call inside a hostile bare repository'))
     check('read-only bare-repo git guard ships in dist', present('This directory has bare-repository structure, so git commands here go through the permission gate'))
     check("read-only auto-allow reason ('Read-only command is allowed') ships in dist", present('Read-only command is allowed'))

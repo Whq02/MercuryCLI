@@ -8,6 +8,7 @@ import { dirname, join, resolve } from 'node:path'
 import { HANDOFF_ASK_MARK, bindingDropsFor, handoffTurn, isHandoffRequest, startFixtureApi, type CapturedRequest } from '../lib/fixtureApi.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { vendoredNodeIn } from '../lib/vendoredNode.ts'
+import { readDistCliText } from '../lib/copyDistChunks.ts'
 
 const root = resolve(import.meta.dir, '../..')
 const arg = (name: string): string | undefined => {
@@ -212,7 +213,7 @@ try {
   const oldManifest = manifestOf(oldDist)
   console.log(`  earlier: ${oldDist} (v${oldManifest.version ?? '?'}, tree ${oldManifest.buildTree ?? 'none'})`)
   console.log(`  redeployed: ${dist} (v${newManifest.version ?? '?'}, tree ${newManifest.buildTree ?? 'none'})`)
-  check(`the earlier build's Bash tool still declares ${RETIRED}; the redeployed build carries the word nowhere`, readFileSync(oldDist, 'utf8').includes(RETIRED) && !readFileSync(dist, 'utf8').includes(RETIRED), '', 'remove dangerouslyDisableSandbox from the Bash schema (buildModelSchema in src/tools/shell/BashTool.tsx) and rebuild dist; the earlier build is made from the current tree by buildOldDist in this script')
+  check(`the earlier build's Bash tool still declares ${RETIRED}; the redeployed build carries the word nowhere`, readDistCliText(dirname(oldDist)).includes(RETIRED) && !readDistCliText(dirname(dist)).includes(RETIRED), '', 'remove dangerouslyDisableSandbox from the Bash schema (buildModelSchema in src/tools/shell/BashTool.tsx) and rebuild dist; the earlier build is made from the current tree by buildOldDist in this script')
   check('both builds carry one version: the redeploy moved the source tree and left the version string as it was', typeof newManifest.version === 'string' && oldManifest.version === newManifest.version, `${oldManifest.version} → ${newManifest.version}`, 'rebuild dist with bun run build.ts from the same version as the earlier build, or pass --old-dist built at that version')
   check('the redeployed build names its own source tree, and it is not the earlier build\'s', typeof newManifest.buildTree === 'string' && newManifest.buildTree !== '' && newManifest.buildTree !== oldManifest.buildTree, `${oldManifest.buildTree} → ${newManifest.buildTree}`, 'rebuild dist (bun run build.ts) so dist/manifest.json carries a buildTree that differs from the earlier build')
   const newTree = String(newManifest.buildTree ?? '').slice(0, 12)
