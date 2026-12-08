@@ -45,25 +45,25 @@ Related settings: \`events.disabled\` (\`true\` disables non-managed hooks, or a
 
 const HOOK_CONSTRUCTION_FLOW = `## Building and proving a hook
 
-1. Read the target settings file first. If a hook already matches the same event and target, ask the user whether to replace it or add beside it.
-2. Inspect the repository's package manager and tooling rather than guessing. Extract stdin fields into quoted variables (\`f=$(jq -r .input.file_path)\`, then \`"$f"\`), never unquoted word-splitting. End \`run\` commands with \`; true\` unless non-blocking failures should surface as hook errors on every fire (any exit other than 0 or 2 is reported).
-3. Pipe-test before saving: pipe a sample event JSON payload to the command and verify both exit code and side effect (exit 2 blocks the event, so a formatter exiting 2 on unformatted code would block edits).
-4. Merge into existing JSON, extending hook arrays without dropping other hooks or keys. If creating .mercury/settings.local.json directly, add it to gitignore (Mercury gitignores it automatically only when its own writer creates it).
-5. Validate JSON syntax (\`jq . <file>\`) and check the shape against the generated schema. Unparseable files at startup drop out of the merge; mid-session parse errors keep the last valid settings and surface once.
-6. Prove live firing: add a temporary sentinel (\`echo x >> <scratch>/hook-proof\`) or observable transform, trigger the event once, verify, and remove the sentinel regardless of outcome.
-7. If pipe-test passed but live firing did not, check \`/hooks\`: project/local hooks stay off in untrusted workspaces, \`events.disabled\` or \`events.managedOnly\` may apply, or the file-watcher settle window has not elapsed.
+1. Read the target settings file first. If a hook already matches the same event and target, ask via \`AskUserQuestion\` whether to replace or add beside it.
+2. Inspect the repo's package manager and tooling instead of guessing. Extract stdin fields into quoted variables (\`f=$(jq -r .input.file_path)\`, then \`"$f"\`). End \`run\` commands with \`; true\` unless non-blocking failures should surface as hook errors on every fire (exits other than 0 or 2 report an error).
+3. Pipe-test before saving: feed a sample event JSON payload to the command and verify exit code and side effect (exit 2 blocks the event, so a formatter exiting 2 on unformatted code blocks edits).
+4. Merge into existing JSON, extending hook arrays without dropping other hooks or keys. If creating .mercury/settings.local.json directly, add it to \`.gitignore\` (Mercury auto-gitignores it only through its own writer).
+5. Validate JSON syntax (\`jq . <file>\`) and check keys against the schema below. Unparseable files drop out at startup; mid-session parse errors keep the last valid settings and warn once.
+6. Prove live firing: add a temporary sentinel (\`echo x >> <scratch>/hook-proof\`) or observable transform, trigger the event once, verify, and remove the sentinel.
+7. If pipe-test passed but live firing did not, check \`/hooks\`: project/local hooks stay off in untrusted workspaces, \`events.disabled\` or \`events.managedOnly\` may apply, or the watcher settle window has not elapsed.
 8. Report the target file and event name, noting \`/hooks\` lists active hooks and clean runs stay silent.`
 
 const FULL_PROMPT = `Configure Mercury through its settings files.
 
-Event-driven automation ("after every edit…", "when a session starts…", "before bash…") requires a hook in settings; memory and instruction files never execute commands. Map format-on-write to \`tool.after\`, command logging to \`tool.before\`, end-of-turn notices to \`turn.answer\` or \`turn.end\`, and session attention alerts to \`session.state\`.
+Rules with zero exceptions ("after every edit…", "when a session starts…", "before bash…", "never run X") belong in settings (\`events.hooks\` or \`guardrails\`), never prose memory or instruction files. Map format-on-write to \`tool.after\`, command checks/logging to \`tool.before\`, end-of-turn notices to \`turn.answer\` or \`turn.end\`, and session attention alerts to \`session.state\`.
 
 ## Settings layers (lowest to highest priority)
 - \`user\`: <config-home>/settings.json (~/.mercury, or \`MERCURY_CONFIG_DIR\`) — all projects.
 - \`project\`: .mercury/settings.json — committed, shared.
 - \`local\`: .mercury/settings.local.json — personal, gitignored.
-- \`flag\` / \`managed\`: CLI settings file and \`managed-settings.json\` + drop-ins — policy, do not edit here.
-Merge rule: objects deep-merge (later wins); arrays concatenate and de-duplicate (project \`allow\` adds to user \`allow\`, never subtracts). Edits hot-apply via file watcher.
+- \`flag\` / \`managed\`: \`--config\` file and \`managed-settings.json\` — policy, do not edit here.
+Merge rule: objects deep-merge (later wins); arrays concatenate and de-duplicate (project \`allow\` adds to user \`allow\`, never subtracts). Edits hot-apply via file watcher. Project/local command-executing settings require workspace trust; \`$schema\` points at <config-home>/schema/settings.schema.json.
 
 ## Editing rules
 - Read the target file first; merge into existing objects and extend arrays without dropping unrelated keys or \`guardrails.allow\` entries.
@@ -72,9 +72,10 @@ Merge rule: objects deep-merge (later wins); arrays concatenate and de-duplicate
 - Show the merged result and file path when done.
 
 ## Permission rules (\`guardrails.allow\` / \`deny\` / \`ask\`)
-- Forms: bare tool name (\`"Bash"\`), exact command (\`"Bash(npm run test)"\`), wildcard command (\`"Bash(npm run *)"\` — trailing space+star or \`*\` anywhere), file globs (\`"Read(src/**)"\`), \`"WebFetch(domain:example.com)"\`, \`"WebSearch(exact terms)"\`, \`"ProviderSearch(exact terms)"\`, and \`"mcp__<server>"\`, \`"mcp__<server>__*"\`, or \`"mcp__<server>__<tool>"\`.
-- \`guardrails.reasons\`: maps an exact rule string from \`allow\`/\`deny\`/\`ask\` to explanation text (\`{ "Read(secrets/**)": "production keys live there; use .example files" }\`), shown in denials and consent cards; most specific matching rule wins.
-- \`guardrails.mode\`: starting mode (\`default\`, \`dontAsk\`, \`implement\`, \`sovereign\`, \`flow\`, \`apollo\`). \`implement\` allows writes inside the starting folder and asks outside (shell \`cd\` does not move it); \`default\` asks in both; \`sovereign\` does not ask.
+- \`deny\` always wins over \`ask\` and \`allow\`.
+- Forms: bare tool name (\`"Bash"\`), exact command (\`"Bash(npm run test)"\`), wildcard command (\`"Bash(npm run *)"\`), file globs (\`"Read(src/**)"\`), \`"WebFetch(domain:example.com)"\`, exact-term search (\`"WebSearch(exact terms)"\`, \`"ProviderSearch(exact terms)"\` — no wildcards), and \`"mcp__<server>"\`, \`"mcp__<server>__*"\`, or \`"mcp__<server>__<tool>"\`.
+- \`guardrails.reasons\`: maps an exact rule string from \`allow\`/\`deny\`/\`ask\` to explanation text (\`{ "Read(secrets/**)": "production keys live there; use .example files" }\`), shown in denials and consent cards; most specific match wins.
+- \`guardrails.mode\`: starting posture (\`default\`, \`dontAsk\`, \`implement\`, \`sovereign\`, \`flow\`, \`apollo\`). \`implement\` allows writes inside the starting folder and asks outside (shell \`cd\` does not move it); \`default\` asks in both; \`sovereign\` does not ask.
 
 ${hooksDocumentation()}
 
@@ -87,7 +88,7 @@ ${HOOK_CONSTRUCTION_FLOW}
 
 function generatedSchemaSection(): string {
   const jsonSchema = z.toJSONSchema(SettingsSchema(), { io: 'input' })
-  return `## Generated settings JSON Schema\n\n\`\`\`json\n${JSON.stringify(jsonSchema, null, 2)}\n\`\`\``
+  return `## Generated settings JSON Schema\n\n\`\`\`json\n${JSON.stringify(jsonSchema)}\n\`\`\``
 }
 
 export function registerUpdateConfigSkill(): void {
