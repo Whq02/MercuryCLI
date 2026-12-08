@@ -534,7 +534,7 @@ sectionFailHint = 'change runSplashBeside in src/platform/substrate/directSplash
       "import { existsSync } from 'node:fs'",
       `const { runSplashBeside } = await import(${JSON.stringify(join(ROOT, 'src', 'platform', 'substrate', 'directSplash.ts'))})`,
       "if (process.env.DRIVER_EXIT_EARLY === '1') setInterval(() => { if (existsSync(process.env.STAND_IN_READY)) process.exit(3) }, 10)",
-      'const settled = await runSplashBeside(process.argv[2])',
+      'const settled = await runSplashBeside(process.argv[2], false)',
       "process.stdout.write('\\n' + JSON.stringify({ settled, handoff: process.env.MERCURY_SPLASH_HANDOFF ?? '', held: process.env.MERCURY_ALT_HELD ?? '' }) + '\\n')",
     ].join('\n'),
   )
@@ -832,7 +832,7 @@ json.dump(out, open(cfg['out'], 'w'))
     return from === -1 || to === -1 ? null : raw.subarray(from, to + SYNC_OFF.length)
   }
 
-  const alone = runPty('alone', [node ?? 'node', join(app, SPLASH_DRIVER)], legEnv())
+  const alone = runPty('alone', [node ?? 'node', join(app, SPLASH_DRIVER)], legEnv({ MERCURY_SPLASH_DELEGATED: '1' }))
   const aloneSegment = splashSegment(alone.raw)
   check('alone: the splash played its ripple to the hold by itself', alone.out?.code === 0 && aloneSegment !== null, alone.stderr)
 

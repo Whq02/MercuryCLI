@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 // @ts-ignore -- untyped .mjs module
@@ -11,6 +11,9 @@ import { NODE_SUPPORT } from '../../src/platform/node-runtime/nodePolicy.js'
 import { RUNTIME_PACK_PATH, runtimeBinaryFor } from '../../src/platform/update-channel/vendoredRuntime.js'
 import { resolveProofHome } from '../lib/proofHome.ts'
 import { vendoredNodeIn } from '../lib/vendoredNode.ts'
+import { hostLauncher } from '../lib/hostLauncher.ts'
+import { proveNativeAnswersAsTheShellLauncher } from './nativeLauncherDifferential.ts'
+import { proveLauncherFrame } from './launcherFrameDrive.ts'
 
 let failures = 0
 const launcherFailHint =
@@ -45,8 +48,10 @@ const appDir = join(base, 'mercury app')
 const shimDir = join(base, 'shim')
 mkdirSync(appDir, { recursive: true })
 mkdirSync(shimDir, { recursive: true })
-const STUB = `const args = process.argv.slice(2)
+const STUB = `import { readFileSync } from 'node:fs'
+const args = process.argv.slice(2)
 console.log(JSON.stringify(args))
+if (process.env.PROOF_HEARS === '1') console.log('runtime heard ' + JSON.stringify(readFileSync(0, 'utf8')))
 const i = args.indexOf('--exit')
 process.exit(i === -1 ? 0 : Number(args[i + 1]))
 `
@@ -186,7 +191,7 @@ const ps1 = ps1Launcher(policy)
 check('PS1 resolves the three rungs: MERCURY_NODE · the vendored node.exe · a PATH node, in order', ps1.indexOf('if ($env:MERCURY_NODE) {') !== -1 && ps1.indexOf('if ($env:MERCURY_NODE) {') < ps1.indexOf(`Join-Path $dir '${(templates as Record<string, unknown>).VENDORED_RUNTIME_WIN32 as string}'`) && ps1.indexOf(`Join-Path $dir '${(templates as Record<string, unknown>).VENDORED_RUNTIME_WIN32 as string}'`) < ps1.indexOf('Get-Command node -ErrorAction SilentlyContinue'))
 check('PS1: no rung at all names all three', ps1.includes('none of the three rungs answered') && ps1.includes('MERCURY_NODE is unset') && ps1.includes("no 'node' on PATH"))
 check('PS1 boots every node start through the resolved runtime', !/& node /.test(ps1) && ps1.includes("& $nodeBin (Join-Path $dir 'mercury.mjs') @args"))
-check("PS1 forwards the script's pipeline input to the runtime exactly when it is receiving one (a piped prompt reaches `mercury run -`), and calls plainly otherwise (a bare boot keeps the console; an OS-level redirected stdin is inherited as before)", ps1.includes("if ($MyInvocation.ExpectingInput) { $input | & $nodeBin (Join-Path $dir 'mercury.mjs') @args } else { & $nodeBin (Join-Path $dir 'mercury.mjs') @args }") && (ps1.match(/\$input \|/g) ?? []).length === 1)
+check("PS1 forwards the script's pipeline input to the runtime exactly when it is receiving one (a piped prompt reaches `mercury run -`), and calls plainly otherwise (a bare boot keeps the console; an OS-level redirected stdin is inherited as before)", ps1.includes("if ($MyInvocation.ExpectingInput) { $input | & $nodeBin (Join-Path $dir 'mercury.mjs') @args } else { & $nodeBin (Join-Path $dir 'mercury.mjs') @args }"))
 check('PS1 reads a piped boot as non-interactive (no splash, no provenance line before the piped run)', ps1.includes('(-not [Console]::IsOutputRedirected) -and (-not $MyInvocation.ExpectingInput) } catch { }'))
 check('PS1 writes the forwarded pipeline to the child as UTF-8 (Windows PowerShell defaults $OutputEncoding to ASCII)', ps1.includes('$OutputEncoding = New-Object System.Text.UTF8Encoding $false') && ps1.indexOf('$OutputEncoding = New-Object') !== -1 && ps1.indexOf('$OutputEncoding = New-Object') < ps1.indexOf('$input | & $nodeBin'))
 check('PS1 checks major equality + minor floor', ps1.includes(`-eq ${policy.major}`) && ps1.includes(`-ge ${policy.minorFloor}`))
@@ -211,6 +216,44 @@ if (pwsh.status === 0) {
   const r4 = spawnSync('pwsh', ['-NoProfile', '-File', ps1Path, 'ps rung'], { encoding: 'utf8', env: { ...shimEnv(NODE_SUPPORT.minimum), MERCURY_NODE: join(base, 'no-such-node.exe') }, timeout: 30_000 })
   check('PS1: MERCURY_NODE naming a missing file refuses, naming all three rungs (pwsh available)', r4.status === 1 && r4.stderr.includes('MERCURY_NODE') && r4.stderr.includes('PATH'), `status=${r4.status} err=${r4.stderr.slice(0, 200)}`)
   rmSync(join(appDir, 'vendor'), { recursive: true, force: true })
+  const nativeDoor = join(appDir, 'mercury.exe')
+  const nativeTemp = join(base, 'native temp')
+  const nativeTried = join(base, 'native-tried')
+  mkdirSync(nativeTemp, { recursive: true })
+  const nativeEnv = { ...shimEnv(NODE_SUPPORT.minimum), TEMP: nativeTemp }
+  const standIn = (starts: boolean): void => {
+    writeFileSync(nativeDoor, `#!/bin/sh\nprintf x >> "${nativeTried}"\n${starts ? ': > "$MERCURY_SA_STARTED/started"\n' : ''}printf 'native %s|%s\\n' "$1" "\${MERCURY_LAUNCHER}"\nexit 7\n`)
+    chmodSync(nativeDoor, 0o755)
+  }
+  const viaPs1 = () => spawnSync('pwsh', ['-NoProfile', '-Command', `& '${ps1Path}' 'ps native'; exit $LASTEXITCODE`], { encoding: 'utf8', env: nativeEnv, timeout: 30_000 })
+  const said = (r: ReturnType<typeof viaPs1>): string => `status=${r.status} out=${r.stdout.slice(0, 120)} err=${r.stderr.slice(0, 200)} TEMP holds ${JSON.stringify(readdirSync(nativeTemp))}`
+  standIn(true)
+  const r5 = viaPs1()
+  check('PS1 hands the whole launch to mercury.exe beside it, under the ps1 marker, gives back its exit code and leaves nothing in TEMP (pwsh available)', r5.status === 7 && r5.stdout.includes('native ps native|ps1') && !r5.stdout.includes('["ps native"]') && readdirSync(nativeTemp).length === 0, said(r5))
+  writeFileSync(nativeDoor, '#!/bin/sh\n: > "$MERCURY_SA_STARTED/started"\nprintf \'native heard %s\\n\' "$(cat)"\n')
+  const r7 = spawnSync('pwsh', ['-NoProfile', '-Command', `'piped words' | & '${ps1Path}' run -`], { encoding: 'utf8', env: nativeEnv, timeout: 30_000 })
+  check('PS1 forwards its pipeline input to mercury.exe (pwsh available)', r7.status === 0 && r7.stdout.includes('native heard piped words'), said(r7))
+  standIn(true)
+  rmSync(nativeTried, { force: true })
+  const r10 = spawnSync('pwsh', ['-NoProfile', '-File', ps1Path, 'run', '-'], { encoding: 'utf8', input: 'line one\nline two\n', env: { ...nativeEnv, PROOF_HEARS: '1' }, timeout: 30_000 })
+  check(
+    'PS1 started with -File on a redirected stdin, which it can read once, leaves mercury.exe untried and the runtime hears every line (pwsh available)',
+    r10.status === 0 && /runtime heard "line one\r?\\nline two\r?\\n"/.test(r10.stdout.replace(/\\r/g, '')) && !existsSync(nativeTried),
+    said(r10),
+  )
+  standIn(false)
+  const r6 = viaPs1()
+  check(
+    'PS1 goes on down its own road when mercury.exe never says it started, and leaves in TEMP only a file named for that launcher\'s size and folder (pwsh available)',
+    r6.status === 0 && r6.stdout.includes('["ps native"]') && JSON.stringify(readdirSync(nativeTemp)) === JSON.stringify([`mercury-exe-refused-${statSync(nativeDoor).size}-${`${appDir}\\`.replace(/[\\/:]/g, '_')}`]),
+    said(r6),
+  )
+  const r8 = viaPs1()
+  check('PS1 does not try that launcher again on the next start (pwsh available)', r8.status === 0 && r8.stdout.includes('["ps native"]') && readFileSync(nativeTried, 'utf8') === 'x', `${said(r8)} tried=${readFileSync(nativeTried, 'utf8').length}`)
+  standIn(true)
+  const r9 = viaPs1()
+  check('PS1 tries a launcher of another size (pwsh available)', r9.status === 7 && r9.stdout.includes('native ps native|ps1'), said(r9))
+  rmSync(nativeDoor, { force: true })
 } else {
   console.log('  [SKIP] pwsh not on this machine — PS1/CMD execution rides the windows-x64 private-release smoke; structure asserted above')
 }
@@ -362,6 +405,7 @@ section('(7) POSIX chain — skip laws both directions (pipes + a real PTY)')
     join(chainDir, 'splash.mjs'),
     `require('fs').writeFileSync(process.env.MERCURY_HOME + '/splash-ran.marker', 'ran')\n`,
   )
+  writeFileSync(join(chainDir, 'splash-core.mjs'), '')
   const chainLauncher = join(chainDir, 'mercury')
   writeFileSync(chainLauncher, posixLauncher(policy))
   chmodSync(chainLauncher, 0o755)
@@ -533,6 +577,24 @@ section('(8) the skip-verb set DERIVES from the product\'s registered verb surfa
     check('operator launcher: godot skips the splash on a real terminal', !existsSync(splashMarker), output.slice(-400))
     check('operator launcher: the built Godot verb answers on a real terminal', output.includes('Usage: mercury godot <verb>'), output.slice(-400))
     check('operator launcher: Godot help preserves its usage exit code', driven.status === 2, `status=${driven.status}`)
+}
+
+section('(9) the native launcher answers every form as mercury.sh does')
+if (process.platform === 'win32') {
+  console.log('  [SKIP] mercury.sh is the POSIX script door; on Windows the native launcher is proven by cargo test and the private-release smoke')
+} else {
+  const native = hostLauncher()
+  if (native.state === 'no-cargo') console.log(`  [SKIP] ${native.skip}`)
+  else proveNativeAnswersAsTheShellLauncher({ check, base, policy, launcher: native.path, supported: NODE_SUPPORT.minimum })
+}
+
+section('(10) the native launcher paints the saved first frame, and only while it is the frame the splash paints')
+if (process.platform === 'win32') {
+  console.log('  [SKIP] the saved frame is the POSIX launcher\'s: on Windows the splash paints the first frame')
+} else {
+  const native = hostLauncher()
+  if (native.state === 'no-cargo') console.log(`  [SKIP] ${native.skip}`)
+  else proveLauncherFrame({ check, base, launcher: native.path, supported: NODE_SUPPORT.minimum })
 }
 
 rmSync(base, { recursive: true, force: true })

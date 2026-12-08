@@ -260,6 +260,12 @@ jobs:
           cargo test --locked --manifest-path native/windows-launcher/Cargo.toml --target-dir release-out/launcher-tests
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/release/windowsLauncher.mjs --target ${{ matrix.target }}
+      - name: Build and test the native launcher (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          rustup target add "$(uname -m)-unknown-linux-musl"
+          cargo test --locked --manifest-path native/windows-launcher/Cargo.toml --target-dir release-out/launcher-tests
+          node scripts/release/windowsLauncher.mjs --target ${{ matrix.target }}
       - name: ALSA headers for the voice pack (Linux)
         if: runner.os == 'Linux'
         continue-on-error: true
@@ -367,7 +373,7 @@ jobs:
           import { basename, join } from 'node:path'
           import { pathToFileURL } from 'node:url'
           const [root, archive, dest, scratch] = process.argv.slice(2)
-          const { checkWindowsLauncher } = await import(pathToFileURL(join(root, 'scripts/release/windowsLauncher.mjs')).href)
+          const { checkLauncher } = await import(pathToFileURL(join(root, 'scripts/release/windowsLauncher.mjs')).href)
           const targets = ['windows-x64', 'windows-arm64']
           const target = targets.find(t => basename(archive).includes(t))
           if (!target) throw new Error(`archive name has no Windows target: ${archive}`)
@@ -377,7 +383,7 @@ jobs:
           const sha = value => createHash('sha256').update(value).digest('hex')
           const payload = join(dest, 'mercury')
           const binary = join(payload, 'mercury.exe')
-          const checked = checkWindowsLauncher(binary, target)
+          const checked = checkLauncher(binary, target)
           const manifest = JSON.parse(readFileSync(join(payload, 'manifest.json'), 'utf8'))
           const member = manifest.releaseLayout.members.find(m => m.path === 'mercury.exe')
           check(`${target}: the archive carries the native PE, CMD and PowerShell launchers`, checked.bytes > 512 && existsSync(join(payload, 'mercury.cmd')) && existsSync(join(payload, 'mercury.ps1')))

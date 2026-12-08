@@ -42,6 +42,8 @@ export async function preflight(): Promise<void> {
     args = process.argv.slice(2)
   }
   if (cwdIsMissing()) {
+    const { releaseLauncherFrame } = await import('../../platform/substrate/launcherFrame.js')
+    releaseLauncherFrame()
     writeSync(2, `${MISSING_CWD_LINE}\n`)
     process.exitCode = 1
     return

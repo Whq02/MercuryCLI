@@ -51,8 +51,8 @@ section("§3 the strip's own label law, run from the splash's source against the
   mkdirSync(home, { recursive: true })
   const label = (model: string): string => {
     writeFileSync(join(home, 'settings.json'), JSON.stringify({ engine: { model } }))
-    const factory = new Function('readFileSync', 'join', 'CONFIG_HOME', 'MODEL_NAMES', `${fn}\nreturn computeModelLabel()`) as (a: typeof readFileSync, b: typeof join, c: string, d: Record<string, string>) => string
-    return factory(readFileSync, join, home, MODEL_NAMES)
+    const factory = new Function('readJson', 'join', 'CONFIG_HOME', 'MODEL_NAMES', `${fn}\nreturn computeModelLabel()`) as (a: (path: string) => unknown, b: typeof join, c: string, d: Record<string, string>) => string
+    return factory((path: string) => JSON.parse(readFileSync(path, 'utf8')), join, home, MODEL_NAMES)
   }
   if (head !== undefined) {
     check(`a settings pin of ${head.id} paints "${head.displayName}"`, label(head.id) === head.displayName, label(head.id))

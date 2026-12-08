@@ -1,24 +1,99 @@
 #!/usr/bin/env node
 
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import * as fs from 'node:fs'
+import { closeSync, mkdirSync, readSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import { adoptGroundFamily, createSplashCore, emitCells, HEADSTD, WORD, MENU, MODEL_NAMES, GROUND, assembleCardRows, withProfilesRow, fmtAge, ACCENT_FAMILIES, DEFAULT_CRITTER, accentFamilyKeyOf, glowPhaseAt, glowSettled, GLOW_TICK_MS, WORD_W, cpWidth, MARK_RE, truecolorFingerprintOf, TRUECOLOR_QUERY, truecolorEchoOf, truecolorAskableOf, splashTierOf, isSessionFileName, isHuskTranscript } from './splash-core.mjs'
 
 process.env.NoDefaultCurrentDirectoryInExePath = '1'
+const LAUNCH_FRAME = process.env.MERCURY_LAUNCH_FRAME
+function fileKind(path) {
+  try {
+    const found = fs.statSync(path)
+    return found.isDirectory() ? 'd' : found.isFile() ? 'f' : 'o'
+  } catch {
+    return '-'
+  }
+}
+function fileSignature(path) {
+  try {
+    const found = fs.statSync(path, { bigint: true })
+    return `${found.isDirectory() ? 'd' : found.isFile() ? 'f' : 'o'}:${found.mtimeNs}:${found.size}`
+  } catch {
+    return '-'
+  }
+}
+const frameInputs = {
+  recording: LAUNCH_FRAME === 'ask' || LAUNCH_FRAME === 'painted',
+  open: false,
+  env: new Map([['HOME', process.env.HOME]]),
+  paths: new Map(),
+  files: new Map([fileURLToPath(import.meta.url), fileURLToPath(new URL('splash-core.mjs', import.meta.url))].map(file => [file, fileSignature(file)])),
+  fields: new Set(),
+}
+const envRead = (env, name) => {
+  if (frameInputs.recording && typeof name === 'string') frameInputs.env.set(name, env[name])
+}
+const ENV = frameInputs.recording
+  ? new Proxy(process.env, {
+      get: (env, name) => (envRead(env, name), env[name]),
+      has: (env, name) => (envRead(env, name), name in env),
+      ownKeys: env => ((frameInputs.open = true), Reflect.ownKeys(env)),
+    })
+  : process.env
+const existsSync = path => {
+  if (frameInputs.recording && !frameInputs.paths.has(path)) frameInputs.paths.set(path, fileKind(path))
+  return fs.existsSync(path)
+}
+const reading = read => (path, ...rest) => {
+  if (frameInputs.recording && !frameInputs.files.has(path)) frameInputs.files.set(path, fileSignature(path))
+  return read(path, ...rest)
+}
+const openSync = reading(fs.openSync)
+const readFileSync = reading(fs.readFileSync)
+const readdirSync = reading(fs.readdirSync)
+const realpathSync = reading(fs.realpathSync)
+const statSync = reading(fs.statSync)
+const escaped = (text, also = '') =>
+  Buffer.from(String(text), 'utf8').reduce((row, b) => row + (b <= 0x20 || b === 0x25 || b >= 0x7f || also.includes(String.fromCharCode(b)) ? '%' + b.toString(16).padStart(2, '0') : String.fromCharCode(b)), '')
+function readJson(path) {
+  if (!frameInputs.recording) return JSON.parse(fs.readFileSync(path, 'utf8'))
+  const signature = fileSignature(path)
+  const whole = () => frameInputs.files.set(path, signature)
+  const consumed = (value, keys) => {
+    const held = value !== null && typeof value === 'object'
+    const read = held ? (Array.isArray(value) ? '[]' : '{}') : value === undefined || typeof value === 'function' ? '-' : escaped(JSON.stringify(value))
+    frameInputs.fields.add(`json ${escaped(path)} ${keys.length === 0 ? '.' : keys.map(key => '/' + escaped(key, '/')).join('')} ${read}`)
+    if (!held) return value
+    return new Proxy(value, {
+      get: (object, key) => (typeof key === 'string' ? consumed(object[key], [...keys, key]) : object[key]),
+      has: (object, key) => (whole(), key in object),
+      ownKeys: object => (whole(), Reflect.ownKeys(object)),
+      getOwnPropertyDescriptor: (object, key) => (whole(), Reflect.getOwnPropertyDescriptor(object, key)),
+    })
+  }
+  try {
+    return consumed(JSON.parse(fs.readFileSync(path, 'utf8')), [])
+  } catch (error) {
+    whole()
+    throw error
+  }
+}
 const out = process.stdout
 
 const TRUECOLOR_QUERY_MS = 50
 const TRUECOLOR_SENTINEL = '\x1b[c'
 const SHOULD_ASK_TRUECOLOR =
-  process.env.MERCURY_SPLASH !== 'off' &&
-  process.env.MERCURY_SPLASH !== 'static' &&
+  ENV.MERCURY_SPLASH !== 'off' &&
+  ENV.MERCURY_SPLASH !== 'static' &&
   Boolean(out.isTTY) &&
   Boolean(process.stdin.isTTY) &&
-  truecolorAskableOf(process.env)
+  truecolorAskableOf(ENV)
 
 let queuedBeforePaint = ''
 let replyPending = ''
@@ -88,7 +163,7 @@ function askTruecolorOnce() {
 }
 
 let askedTruecolor = SHOULD_ASK_TRUECOLOR ? await askTruecolorOnce() : null
-const TIER = splashTierOf(process.env, process.platform, askedTruecolor === true)
+const TIER = splashTierOf(ENV, process.platform, askedTruecolor === true)
 const NOCOLOR = TIER === 'plain'
 const TRUECOLOR = TIER === 'truecolor'
 const ANSI16 = TIER === '16'
@@ -520,8 +595,8 @@ async function ripple() {
 
 const rippleEnabled = () =>
   TRUECOLOR &&
-  process.env.MERCURY_LAUNCH_RIPPLE !== '0' &&
-  process.env.MERCURY_REDUCED_MOTION !== '1'
+  ENV.MERCURY_LAUNCH_RIPPLE !== '0' &&
+  ENV.MERCURY_REDUCED_MOTION !== '1'
 
 function brandLine() {
   return (
@@ -531,9 +606,9 @@ function brandLine() {
 }
 
 const CONFIG_HOME = (() => {
-  const explicit = process.env.MERCURY_CONFIG_DIR
+  const explicit = ENV.MERCURY_CONFIG_DIR
   if (explicit) return explicit.normalize('NFC')
-  const homeEnv = process.env.MERCURY_HOME
+  const homeEnv = ENV.MERCURY_HOME
   if (homeEnv) return homeEnv.normalize('NFC')
   return join(homedir(), '.mercury').normalize('NFC')
 })()
@@ -563,7 +638,7 @@ function resolveConfigFile() {
 
 function readSavedBootEnv() {
   try {
-    const o = JSON.parse(readFileSync(BOOT_ENV_PATH, 'utf8'))
+    const o = readJson(BOOT_ENV_PATH)
     if (o && o.version === 1 && o.env && typeof o.env === 'object' && !Array.isArray(o.env)) return o.env
   } catch { }
   return {}
@@ -708,7 +783,10 @@ function scanRecentProjects() {
     return []
   }
 }
+const recordedBeforeScan = frameInputs.recording
+frameInputs.recording = false
 const recentSeen = scanRecentProjects()
+frameInputs.recording = recordedBeforeScan
 const recentLast = recentSeen[0] || null
 const cwdProject = recentSeen.find(s => s.dir === process.cwd()) || null
 
@@ -720,7 +798,7 @@ function modelLabel() {
 }
 function computeModelLabel() {
   try {
-    const s = JSON.parse(readFileSync(join(CONFIG_HOME, 'settings.json'), 'utf8'))
+    const s = readJson(join(CONFIG_HOME, 'settings.json'))
     const m = typeof s.engine?.model === 'string' ? s.engine.model.trim() : null
     if (!m) return 'default'
     const oneM = /\[1m\]$/i.test(m)
@@ -735,7 +813,7 @@ function computeModelLabel() {
 }
 function profileDefaultCritterKey() {
   try {
-    const p = JSON.parse(readFileSync(join(CONFIG_HOME, 'profile.json'), 'utf8'))
+    const p = readJson(join(CONFIG_HOME, 'profile.json'))
     if (p && typeof p.first === 'string' && p.first.length > 0 && Number.isInteger(p.id) && p.id >= 2) {
       const keys = Object.keys(ACCENT_FAMILIES)
       return keys[(p.id - 1) % keys.length] ?? DEFAULT_CRITTER
@@ -744,10 +822,10 @@ function profileDefaultCritterKey() {
   return DEFAULT_CRITTER
 }
 function computeCritterKey() {
-  let c = (process.env.MERCURY_CRITTER ?? '').trim()
+  let c = (ENV.MERCURY_CRITTER ?? '').trim()
   if (!c) {
     try {
-      const cfg = JSON.parse(readFileSync(resolveConfigFile(), 'utf8'))
+      const cfg = readJson(resolveConfigFile())
       if (typeof cfg.defaultCritter === 'string') c = cfg.defaultCritter.trim()
     } catch (err) { noteChipFailure('theme', err) }
   }
@@ -760,10 +838,10 @@ function critterLabel() {
 
 const DEFAULT_THEME_FAMILY = 'true-black'
 function persistedThemeName() {
-  const pin = process.env.MERCURY_THEME_PIN
+  const pin = ENV.MERCURY_THEME_PIN
   if (pin) return String(pin).toLowerCase().trim()
   try {
-    const stored = JSON.parse(readFileSync(resolveConfigFile(), 'utf8')).theme
+    const stored = readJson(resolveConfigFile()).theme
     return typeof stored === 'string' ? stored.toLowerCase().trim() : ''
   } catch {
     return ''
@@ -846,7 +924,7 @@ function projectHomeDir(root) {
 }
 function computeCertInfo() {
   try {
-    const o = JSON.parse(readFileSync(join(projectHomeDir(process.env.MERCURY_HEALTH_STATE_DIR || process.cwd()), 'health', 'last-cert.json'), 'utf8'))
+    const o = JSON.parse(readFileSync(join(projectHomeDir(ENV.MERCURY_HEALTH_STATE_DIR || process.cwd()), 'health', 'last-cert.json'), 'utf8'))
     if (o && typeof o.verdict === 'string') {
       const t = Date.parse(o.ranAt)
       return { verdict: o.verdict, age: Number.isFinite(t) ? fmtAge(Date.now() - t) : null }
@@ -862,7 +940,7 @@ const LAUNCH_ID = process.env.MERCURY_LAUNCH_ID || null
 function writeSplashAction(action, dir) {
   lastSplashAction = action
   lastSplashActionDir = dir || null
-  if (process.env.MERCURY_SPLASH_ONESHOT === '1') return
+  if (ENV.MERCURY_SPLASH_ONESHOT === '1') return
   try {
     mkdirSync(CONFIG_HOME, { recursive: true })
     writeFileSync(
@@ -880,7 +958,7 @@ function writeSplashAction(action, dir) {
 }
 
 function writeScreenReceipt(screen) {
-  if (process.env.MERCURY_SPLASH_ONESHOT === '1') return
+  if (ENV.MERCURY_SPLASH_ONESHOT === '1') return
   try {
     mkdirSync(CONFIG_HOME, { recursive: true })
     writeFileSync(
@@ -899,7 +977,7 @@ function writeScreenReceipt(screen) {
 }
 
 function stampBootAttempt() {
-  if (process.env.MERCURY_SPLASH_ONESHOT === '1') return
+  if (ENV.MERCURY_SPLASH_ONESHOT === '1') return
   try {
     const p = join(CONFIG_HOME, 'boot-attempts.json')
     let attempts = []
@@ -916,18 +994,21 @@ function stampBootAttempt() {
 }
 
 let cardSel = 0
+let continueTargetTried
 let lockupCardShown = false
 
 function cardRows(menuRows = menuAvailable) {
   return assembleCardRows({
     cwdBase: projectDisplayName(process.cwd()),
-    continueTarget: cwdProject
-      ? { base: cwdProject.base, ageMs: cwdProject.ageMs, cross: false }
-      : recentLast
-        ? { base: recentLast.base, ageMs: recentLast.ageMs, cross: true }
-        : null,
+    continueTarget: continueTargetTried !== undefined
+      ? continueTargetTried
+      : cwdProject
+        ? { base: cwdProject.base, ageMs: cwdProject.ageMs, cross: false }
+        : recentLast
+          ? { base: recentLast.base, ageMs: recentLast.ageMs, cross: true }
+          : null,
     menuAvailable: menuRows,
-    concourse: process.env.MERCURY_SPLASH_CHAT === '1' ? null : { ctx: 'the multi-session board, once' },
+    concourse: ENV.MERCURY_SPLASH_CHAT === '1' ? null : { ctx: 'the multi-session board, once' },
   })
 }
 
@@ -956,7 +1037,7 @@ function activateCardRow(r2) {
 }
 
 function menuData() {
-  const pinOf = r2 => process.env[r2.env]
+  const pinOf = r2 => ENV[r2.env]
   const effectiveOf = env => {
     const r2 = MENU.find(x => x.env === env)
     if (!r2) return null
@@ -986,7 +1067,7 @@ function menuData() {
   const changed = MENU.filter(r2 => choiceOf(r2).v !== null).length
   const harness = [
     val('MERCURY_PARTY') === '1' ? 'party' : null,
-    process.env.MERCURY_HELM_HOME === '0' ? null : 'helm',
+    ENV.MERCURY_HELM_HOME === '0' ? null : 'helm',
   ].filter(Boolean)
   return {
     entries,
@@ -1014,7 +1095,7 @@ function composeMenu(cols) {
 
 let gitProbe = null
 function gitEnvTail() {
-  if (process.env.MERCURY_SPLASH_ONESHOT === '1') return ''
+  if (ENV.MERCURY_SPLASH_ONESHOT === '1') return ''
   if (gitProbe === null) {
     try {
       const b = spawnSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], {
@@ -1038,22 +1119,22 @@ function gitEnvTail() {
 }
 
 
-if (process.env.MERCURY_SPLASH === 'off' || process.env.MERCURY_SPLASH === 'static' || !out.isTTY) process.exit(0)
+if (ENV.MERCURY_SPLASH === 'off' || ENV.MERCURY_SPLASH === 'static' || !out.isTTY) process.exit(0)
 
 let cols = Math.max(20, out.columns || 80)
 let rowsAvail = Math.max(8, out.rows || 24)
 const computeMenuAvailable = () => MENU.length > 0 && cols >= 64 && rowsAvail >= 13
 let menuAvailable = computeMenuAvailable()
 
-const ONESHOT = process.env.MERCURY_SPLASH_ONESHOT === '1'
-let view = process.env.MERCURY_SPLASH_VIEW === 'menu' && menuAvailable ? 'menu' : 'lockup'
+const ONESHOT = ENV.MERCURY_SPLASH_ONESHOT === '1'
+let view = ENV.MERCURY_SPLASH_VIEW === 'menu' && menuAvailable ? 'menu' : 'lockup'
 
-const _fsRaw = String(process.env.MERCURY_FULLSCREEN ?? '').toLowerCase().trim()
+const _fsRaw = String(ENV.MERCURY_FULLSCREEN ?? '').toLowerCase().trim()
 const HOLD_ALT_FOR_HANDOFF = _fsRaw === '' || !['0', 'false', 'no', 'off'].includes(_fsRaw)
-const CINEMATIC = HOLD_ALT_FOR_HANDOFF && !process.env.MERCURY_SPLASH_VIEW
+const CINEMATIC = HOLD_ALT_FOR_HANDOFF && !ENV.MERCURY_SPLASH_VIEW
 
 const OSC11_GROUND =
-  TRUECOLOR && process.env.MERCURY_OASIS_BG !== '0'
+  TRUECOLOR && ENV.MERCURY_OASIS_BG !== '0'
 function frame(block) {
   return block.join('\n')
 }
@@ -1139,7 +1220,7 @@ const glowEnabled = () =>
   TRUECOLOR &&
   !ONESHOT &&
   !CINEMATIC &&
-  process.env.MERCURY_REDUCED_MOTION !== '1'
+  ENV.MERCURY_REDUCED_MOTION !== '1'
 let glowTimer = null
 let glowWordStart = null
 let glowViewArmed = null
@@ -1197,7 +1278,7 @@ function repaintChangedLines() {
   if (buf) out.write('\x1b[?2026h' + buf + '\x1b[?2026l' )
 }
 
-function paintView() {
+function viewRows() {
   const snapCols = Math.max(20, out.columns || 80)
   const snapRows = Math.max(8, out.rows || 24)
   cols = snapCols
@@ -1218,13 +1299,88 @@ function paintView() {
     glowViewArmed = view
     if (view === 'lockup' || view === 'menu') armGlowWord()
   }
-  out.write('\x1b[?2026h\x1b[2J\x1b[H' + frame(placed) + '\x1b[?2026l')
+  return placed
+}
+const framed = rows => '\x1b[?2026h\x1b[2J\x1b[H' + frame(rows) + '\x1b[?2026l'
+function paintView() {
+  out.write(framed(viewRows()))
+}
+function rowsEveryContinueTargetKeeps(firstRows) {
+  if (!CINEMATIC || ONESHOT || view !== 'lockup' || askedTruecolor !== null) return null
+  const tried = [null, { base: 'a', ageMs: 0, cross: false }, { base: 'b', ageMs: 0, cross: true }, { base: 'b'.repeat(200), ageMs: 0, cross: true }].map(target => {
+    continueTargetTried = target
+    return viewRows()
+  })
+  continueTargetTried = undefined
+  viewRows()
+  if (tried.some(rows => rows.length !== firstRows.length)) return null
+  const kept = firstRows.map((row, at) => (tried.every(rows => rows[at] === row) ? row : ''))
+  const inked = rows => rows.filter(row => row.replace(SGR_STRIP_RE, '').trim() !== '').length
+  return inked(kept) * 2 > inked(firstRows) ? kept : null
+}
+function launchFrameMemo(shown) {
+  let build
+  try {
+    build = JSON.parse(fs.readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'manifest.json'), 'utf8')).buildTree
+  } catch {
+    return null
+  }
+  if (frameInputs.open || typeof build !== 'string' || !/^[0-9a-f]{40,64}$/.test(build)) return null
+  const counted = (word, text) => {
+    const body = Buffer.from(text, 'utf8')
+    return Buffer.concat([Buffer.from(`${word} ${body.length}\n`), body, Buffer.from('\n')])
+  }
+  return Buffer.concat([
+    Buffer.from(
+      [
+        'mercury-launch-frame 1',
+        `build ${build}`,
+        `size ${out.columns} ${out.rows}`,
+        `cwd ${escaped(process.cwd())}`,
+        ...[...frameInputs.env].map(([name, value]) => `env ${escaped(name, '=')}` + (value === undefined ? '' : `=${escaped(value)}`)),
+        ...[...frameInputs.paths].map(([file, kind]) => `path ${kind} ${escaped(file)}`),
+        ...[...frameInputs.files].map(([file, signature]) => `file ${signature} ${escaped(file)}`),
+        ...frameInputs.fields,
+      ].join('\n') + '\n',
+    ),
+    counted('restore', '\x1b[?2026l\x1b[0m\x1b[?1007l\x1b[?1049l\x1b[?25h' + (OSC11_GROUND ? '\x1b]111\x07' : '')),
+    counted('frame', shown),
+  ])
+}
+function settleLaunchFrame(firstRows) {
+  const saved = join(CONFIG_HOME, 'launch-frame')
+  const kept = rowsEveryContinueTargetKeeps(firstRows)
+  const memo = kept === null ? null : launchFrameMemo(ALT_SCREEN + SCREEN_ENTRY + framed(kept))
+  try {
+    if (memo === null) {
+      if (LAUNCH_FRAME === 'painted') fs.rmSync(saved, { force: true })
+    } else if (!(fs.existsSync(saved) && fs.readFileSync(saved).equals(memo))) {
+      mkdirSync(CONFIG_HOME, { recursive: true })
+      writeFileSync(`${saved}.${process.pid}`, memo)
+      renameSync(`${saved}.${process.pid}`, saved)
+    }
+  } catch { }
 }
 
-out.write('\x1b[?1049h\x1b[?1007h\x1b[?25l')
-if (OSC11_GROUND)
-  out.write('\x1b]11;#' + GROUND.map(v => v.toString(16).padStart(2, '0')).join('').toUpperCase() + '\x07')
-paintView()
+const ALT_SCREEN = '\x1b[?1049h'
+const SCREEN_ENTRY = '\x1b[?1007h\x1b[?25l' + (OSC11_GROUND ? '\x1b]11;#' + GROUND.map(v => v.toString(16).padStart(2, '0')).join('').toUpperCase() + '\x07' : '')
+const firstRows = viewRows()
+if (LAUNCH_FRAME === 'painted') {
+  out.write(
+    SCREEN_ENTRY +
+      '\x1b[?2026h\x1b[H' +
+      firstRows.map(row => '\x1b[2K' + row).join('\n') +
+      (firstRows.length < rowsAvail ? `\x1b[${firstRows.length + 1};1H\x1b[J` : '') +
+      '\x1b[?2026l',
+  )
+} else {
+  out.write(ALT_SCREEN + SCREEN_ENTRY + framed(firstRows))
+}
+if (frameInputs.recording) {
+  frameInputs.recording = false
+  settleLaunchFrame(firstRows)
+}
+const provenance = ONESHOT ? null : startProvenance()
 if (CINEMATIC && !ONESHOT) {
   setImmediate(() => {
     if (leaving || exiting) return
@@ -1270,6 +1426,38 @@ function holdFrame(C, Rw) {
   buf += at2(hc, hy) + hint
   return buf
 }
+function startProvenance() {
+  const verifier = join(dirname(fileURLToPath(import.meta.url)), 'verify-artifact.mjs')
+  if (ENV.MERCURY_SPLASH_DELEGATED === undefined || !process.stderr.isTTY || !existsSync(verifier)) return null
+  const said = { words: '', settled: false, then: null, stop: null }
+  const settle = () => {
+    if (said.settled) return
+    said.settled = true
+    const next = said.then
+    said.then = null
+    if (next) next()
+  }
+  const child = spawn(process.execPath, [verifier, '--launcher'], { stdio: ['ignore', 'ignore', 'pipe'] })
+  child.stderr.setEncoding('utf8')
+  child.stderr.on('data', chunk => { said.words += chunk })
+  child.once('error', settle)
+  child.once('close', settle)
+  said.stop = () => {
+    child.kill()
+    said.settled = true
+  }
+  return said
+}
+function sayOnMainScreen(leave, after) {
+  const words = provenance === null ? '' : provenance.words
+  if (words === '') {
+    out.write(leave + after)
+    return
+  }
+  out.write(leave)
+  process.stderr.write(words)
+  out.write(after)
+}
 function restoreAndBrand() {
   if (HOLD_ALT_FOR_HANDOFF && !cancelled) {
     const C = Math.max(24, out.columns || 80)
@@ -1277,9 +1465,10 @@ function restoreAndBrand() {
     const parkInk = TRUECOLOR
       ? `\x1b[38;2;${VOID.join(';')}m\x1b[48;2;${VOID.join(';')}m`
       : '\x1b[30;40m\x1b[8m'
-    out.write(
+    sayOnMainScreen(
       '\x1b[?2026h' +
-      '\x1b[?1049l' + brandLine() + '\n' +
+      '\x1b[?1049l',
+      brandLine() + '\n' +
       '\x1b[?1049h\x1b[?1007h\x1b[?25l\x1b[2J' + holdFrame(C, Rw) +
       '\x1b[H' + parkInk + '\x1b[?25l' +
       '\x1b[?2026l',
@@ -1290,8 +1479,7 @@ function restoreAndBrand() {
   } else {
     if (OSC11_GROUND) out.write('\x1b]111\x07')
     out.write('\x1b[?1007l')
-    out.write('\x1b[?1049l')
-    out.write(brandLine() + '\n')
+    sayOnMainScreen('\x1b[?1049l', brandLine() + '\n')
     out.write('\x1b[?25h')
     screenAtExit = 'restored'
     writeScreenReceipt('restored')
@@ -1317,6 +1505,13 @@ function collapse(code, drainCapMs = 2000) {
     return
   }
   pendingExit = null
+  if (provenance !== null && !provenance.settled) {
+    if (!cancelled) {
+      provenance.then = () => collapse(code, drainCapMs)
+      return
+    }
+    provenance.stop()
+  }
   exiting = true
   restoreAndBrand()
   flushBootEnv()
@@ -1487,6 +1682,6 @@ function handleKey(s) {
 }
 process.on('SIGINT', cancelExit)
 process.on('SIGTERM', cancelExit)
-const idleRaw = Number(process.env.MERCURY_SPLASH_IDLE_MS)
+const idleRaw = Number(ENV.MERCURY_SPLASH_IDLE_MS)
 const IDLE_MS = Number.isFinite(idleRaw) && idleRaw >= 500 ? idleRaw : 30 * 60 * 1000
 if (!CINEMATIC) setTimeout(cancelExit, IDLE_MS).unref?.()

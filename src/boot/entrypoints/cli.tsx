@@ -18,7 +18,8 @@ async function main(): Promise<void> {
     const { runShellParentGuard } = await import('../../platform/shell/parentGuard.js')
     return runShellParentGuard()
   }
-  if (args.length === 1 && (args[0] === '--version' || args[0] === '-v' || args[0] === '-V' || args[0] === 'version')) {
+  const runtimeVersion = args.length === 2 && args[0] === '--version' && args[1] === '--'
+  if (runtimeVersion || (args.length === 1 && (args[0] === '--version' || args[0] === '-v' || args[0] === '-V' || args[0] === 'version'))) {
     const { featureReached } = await import('../../platform/substrate/featureReached.js')
     featureReached('verb', args[0] === 'version' ? 'version' : '--version')
     console.log(`Mercury ${MACRO.VERSION}`)

@@ -47,6 +47,7 @@ export function verbSurfaceFromSource(mainSource, cliSource) {
 
 const VERB_SOURCES = ['src/boot/main.tsx', 'src/boot/main/sessionDoors.ts', 'src/boot/main/subcommands.ts']
 const FAST_PATH_SOURCES = ['src/boot/entrypoints/cli.tsx', 'src/boot/entrypoints/dispatch.ts']
+export const POLICY_SOURCES = [...VERB_SOURCES, ...FAST_PATH_SOURCES]
 
 export function splashSkipVerbsFrom(surface) {
   const verbs = new Set()
@@ -76,7 +77,64 @@ export const SPLASH_VERSION_TTY_PROBE_JS =
 export const VENDORED_RUNTIME_POSIX = 'vendor/node/bin/node'
 export const VENDORED_RUNTIME_WIN32 = 'vendor\\node\\node.exe'
 
+export function posixRefusals(p) {
+  return {
+    nodeMissing: [
+      'mercury: no usable Node runtime — none of the three rungs answered:',
+      `         1. MERCURY_NODE is unset, or names no executable file (point it at a Node ${p.major}.x binary to choose one explicitly)`,
+      `         2. no vendored runtime at {dir}/${VENDORED_RUNTIME_POSIX} (re-extract the release archive intact — it carries one)`,
+      `         3. no 'node' on PATH (install ${p.label}, ${p.range}, from https://nodejs.org)`,
+    ],
+    nodeUnsupported: [
+      `mercury: ${p.label} (${p.range}) is required (found {found} at {node})`,
+      `         install a current Node ${p.major}.x from https://nodejs.org, point MERCURY_NODE at one, or re-extract the release archive for its vendored runtime`,
+    ],
+    bundleMissing: [
+      'mercury: mercury.mjs is missing beside this launcher ({dir})',
+      '         re-extract the release archive intact',
+    ],
+  }
+}
+
+export const STATIC_BANNER_TONES = {
+  3: { red: '1;38;2;221;68;68', muted: '38;2;140;133;118' },
+  2: { red: '1;38;5;167', muted: '38;5;245' },
+  1: { red: '1;31', muted: '37' },
+}
+
+const shEcho = (lines, indent, words) =>
+  lines.map(line => `${indent}echo "${line.replace(/\{(\w+)\}/g, (_, name) => words[name])}" >&2`).join('\n')
+
+export function staticWordmark() {
+  return `  _mercury_banner_depth=1
+  if [ "\${FORCE_COLOR+x}" = x ]; then
+    case "$FORCE_COLOR" in
+      ''|1|true) _mercury_banner_depth=1 ;;
+      2|3) _mercury_banner_depth="$FORCE_COLOR" ;;
+      *) _mercury_banner_depth=0 ;;
+    esac
+  elif [ -n "\${NO_COLOR:-}" ]; then
+    _mercury_banner_depth=0
+  else
+    case "\${TERM:-}" in
+      ''|dumb) _mercury_banner_depth=0 ;;
+      linux) _mercury_banner_depth=1 ;;
+      *)
+        case "\${COLORTERM:-}:\${TERM_PROGRAM:-}:\${TERM:-}" in
+          truecolor:*|24bit:*|*:iTerm.app:*|*:WezTerm:*|*:vscode:*|*:ghostty:*|*:*:xterm-kitty|*:*:xterm-ghostty|*:*:wezterm) _mercury_banner_depth=3 ;;
+          *256color*) _mercury_banner_depth=2 ;;
+        esac ;;
+    esac
+  fi
+  case "$_mercury_banner_depth" in
+${[3, 2, 1].map(depth => `    ${depth}) _mercury_banner_red='\\033[${STATIC_BANNER_TONES[depth].red}m'; _mercury_banner_muted='\\033[${STATIC_BANNER_TONES[depth].muted}m'; _mercury_banner_reset='\\033[0m' ;;`).join('\n')}
+    *) _mercury_banner_red=''; _mercury_banner_muted=''; _mercury_banner_reset='' ;;
+  esac
+  printf '\\n  %b\\342\\234\\246 MERCURY%b %b\\302\\267 %s%b\\n\\n' "$_mercury_banner_red" "$_mercury_banner_reset" "$_mercury_banner_muted" "$PWD" "$_mercury_banner_reset"`
+}
+
 export function posixLauncher(p) {
+  const words = posixRefusals(p)
   return `#!/bin/sh
 # Mercury launcher — self-locating, argument-forwarding. Runs on the Node
 # runtime beside it (vendor/node — every release archive carries one), or on
@@ -87,10 +145,7 @@ dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 # silent: a pinned-but-missing MERCURY_NODE refuses here, and the rung picked
 # is checked against the FULL supported range below.
 node_missing() {
-  echo "mercury: no usable Node runtime — none of the three rungs answered:" >&2
-  echo "         1. MERCURY_NODE is unset, or names no executable file (point it at a Node ${p.major}.x binary to choose one explicitly)" >&2
-  echo "         2. no vendored runtime at $dir/${VENDORED_RUNTIME_POSIX} (re-extract the release archive intact — it carries one)" >&2
-  echo "         3. no 'node' on PATH (install ${p.label}, ${p.range}, from https://nodejs.org)" >&2
+${shEcho(words.nodeMissing, '  ', { dir: '$dir' })}
   exit 1
 }
 node_bin=""
@@ -104,8 +159,7 @@ else
   node_missing
 fi
 node_unsupported() {
-  echo "mercury: ${p.label} (${p.range}) is required (found $("$node_bin" -v 2>/dev/null || echo none) at $node_bin)" >&2
-  echo "         install a current Node ${p.major}.x from https://nodejs.org, point MERCURY_NODE at one, or re-extract the release archive for its vendored runtime" >&2
+${shEcho(words.nodeUnsupported, '  ', { found: '$("$node_bin" -v 2>/dev/null || echo none)', node: '$node_bin' })}
   exit 1
 }
 nodev=$("$node_bin" -p 'process.versions.node' 2>/dev/null)
@@ -115,8 +169,7 @@ nodemin=\${nodev#*.}; nodemin=\${nodemin%%.*}
 case "$nodemin" in ''|*[!0-9]*) node_unsupported ;; esac
 [ "$nodemin" -ge ${p.minorFloor} ] || node_unsupported
 if [ ! -f "$dir/mercury.mjs" ]; then
-  echo "mercury: mercury.mjs is missing beside this launcher ($dir)" >&2
-  echo "         re-extract the release archive intact" >&2
+${shEcho(words.bundleMissing, '  ', { dir: '$dir' })}
   exit 1
 fi
 # ── the bare-boot decision (computed once; the provenance line and the enter
@@ -132,6 +185,18 @@ for _mercury_arg in "$@"; do
     ${SPLASH_SKIP_FLAGS.join('|')}) MERCURY_TAKEOVER=0 ;;
   esac
 done
+# ── the enter screen (interactive TTY boots only) ───────────────────────────
+# Verbs, flags and piped/redirected stdio boot straight (the bare-boot
+# decision above) — the enter screen never breaks scripted use.
+# MERCURY_NO_BANNER=1 / MERCURY_SPLASH=off skip it; MERCURY_SPLASH=static
+# keeps the one-line wordmark.
+MERCURY_SA_ENTER=none
+if [ "$MERCURY_TAKEOVER" = "1" ] && [ -t 0 ] && [ -t 1 ] \\
+   && [ "\${MERCURY_NO_BANNER:-0}" != "1" ] && [ "\${MERCURY_SPLASH:-}" != "off" ]; then
+  if [ -f "$dir/splash.mjs" ] && [ -f "$dir/splash-core.mjs" ] && [ "\${MERCURY_SPLASH:-}" != "static" ]; then MERCURY_SA_ENTER=screen
+  else MERCURY_SA_ENTER=wordmark
+  fi
+fi
 # ── artifact provenance (LANE LW: bare interactive boots; warn-only, never a gate)
 # The shipped verifier prints ONE stderr line when the payload is unsigned,
 # tampered, or signed by a key outside the trusted roster — and nothing when
@@ -139,14 +204,17 @@ done
 # provenance verdict may never cost a boot. Verbs (install, update, health),
 # flags (--version, --help) and piped/scripted boots skip it — ONE line per
 # session, never one per launcher run inside an install — and \`mercury
-# health\` carries the full record.
-if [ "$MERCURY_TAKEOVER" = "1" ] && [ -t 0 ] && [ -t 2 ] && [ -f "$dir/verify-artifact.mjs" ]; then
+# health\` carries the full record. The enter screen runs the same verifier
+# beside the launch and says its line as it leaves, so this launcher starts
+# no Node before the runtime on that boot.
+if [ "$MERCURY_TAKEOVER" = "1" ] && [ "$MERCURY_SA_ENTER" != "screen" ] && [ -t 0 ] && [ -t 2 ] && [ -f "$dir/verify-artifact.mjs" ]; then
   "$node_bin" "$dir/verify-artifact.mjs" --launcher || true
 fi
 # ── the config home (three rungs — runtime + splash resolve identically) ────
 if [ -n "\${MERCURY_CONFIG_DIR:-}" ]; then MERCURY_SA_HOME="$MERCURY_CONFIG_DIR"
 elif [ -n "\${MERCURY_HOME:-}" ]; then MERCURY_SA_HOME="$MERCURY_HOME"
-else MERCURY_SA_HOME="$HOME/.mercury"
+elif [ -n "\${HOME:-}" ]; then MERCURY_SA_HOME="$HOME/.mercury"
+else MERCURY_SA_HOME=""
 fi
 # ── compile cache: V8 code cache for the bundle parse ───────────────
 # Must be in the ENVIRONMENT before node compiles the entry — an in-process
@@ -155,59 +223,25 @@ fi
 # on failure; an operator's own NODE_COMPILE_CACHE wins, and
 # NODE_DISABLE_COMPILE_CACHE opts out entirely. Covers the splash run too.
 if [ "\${1:-}" = "install" ]; then for _mercury_arg in "$@"; do case "$_mercury_arg" in --) break ;; --dry-run) NODE_DISABLE_COMPILE_CACHE=1; export NODE_DISABLE_COMPILE_CACHE; break ;; esac; done; fi
-if [ -z "\${NODE_COMPILE_CACHE:-}" ] && [ -z "\${NODE_DISABLE_COMPILE_CACHE:-}" ]; then
+if [ -n "$MERCURY_SA_HOME" ] && [ -z "\${NODE_COMPILE_CACHE:-}" ] && [ -z "\${NODE_DISABLE_COMPILE_CACHE:-}" ]; then
   NODE_COMPILE_CACHE="$MERCURY_SA_HOME/compile-cache"
   export NODE_COMPILE_CACHE
 fi
-# ── the enter screen (interactive TTY boots only) ───────────────────────────
-# Verbs, flags and piped/redirected stdio boot straight (the bare-boot
-# decision above) — the enter screen never breaks scripted use.
-# MERCURY_NO_BANNER=1 / MERCURY_SPLASH=off skip it; MERCURY_SPLASH=static
-# keeps the one-line wordmark.
-if [ "$MERCURY_TAKEOVER" = "1" ] && [ -t 0 ] && [ -t 1 ] \\
-   && [ "\${MERCURY_NO_BANNER:-0}" != "1" ] && [ "\${MERCURY_SPLASH:-}" != "off" ]; then
-  if [ -f "$dir/splash.mjs" ] && [ "\${MERCURY_SPLASH:-}" != "static" ]; then
-    #mint THIS launch's opaque id — env-down only, never parsed back.
-    # The splash embeds it in the receipt; the runtime consumes only its own,
-    # so simultaneous launches sharing one home stay isolated.
-    MERCURY_LAUNCH_ID="posix-$$-$(date +%s 2>/dev/null || echo 0)"
-    export MERCURY_LAUNCH_ID
-    # THE ENTER SCREEN RUNS BESIDE THE RUNTIME: the runtime starts the
-    # splash as its own child and loads while it plays, touching the
-    # terminal only after the splash has exited. It reads the exit code the
-    # way the cmd and ps1 launchers do (0 handoff+HELD · 20 handoff+RESTORED
-    # · 130 cancel · else abnormal), so this launcher parses nothing either.
-    MERCURY_SPLASH_DELEGATED=1
-    export MERCURY_SPLASH_DELEGATED
-  else
-    _mercury_banner_depth=1
-    if [ "\${FORCE_COLOR+x}" = x ]; then
-      case "$FORCE_COLOR" in
-        ''|1|true) _mercury_banner_depth=1 ;;
-        2|3) _mercury_banner_depth="$FORCE_COLOR" ;;
-        *) _mercury_banner_depth=0 ;;
-      esac
-    elif [ -n "\${NO_COLOR:-}" ]; then
-      _mercury_banner_depth=0
-    else
-      case "\${TERM:-}" in
-        ''|dumb) _mercury_banner_depth=0 ;;
-        linux) _mercury_banner_depth=1 ;;
-        *)
-          case "\${COLORTERM:-}:\${TERM_PROGRAM:-}:\${TERM:-}" in
-            truecolor:*|24bit:*|*:iTerm.app:*|*:WezTerm:*|*:vscode:*|*:ghostty:*|*:*:xterm-kitty|*:*:xterm-ghostty|*:*:wezterm) _mercury_banner_depth=3 ;;
-            *256color*) _mercury_banner_depth=2 ;;
-          esac ;;
-      esac
-    fi
-    case "$_mercury_banner_depth" in
-      3) _mercury_banner_red='\\033[1;38;2;221;68;68m'; _mercury_banner_muted='\\033[38;2;140;133;118m'; _mercury_banner_reset='\\033[0m' ;;
-      2) _mercury_banner_red='\\033[1;38;5;167m'; _mercury_banner_muted='\\033[38;5;245m'; _mercury_banner_reset='\\033[0m' ;;
-      1) _mercury_banner_red='\\033[1;31m'; _mercury_banner_muted='\\033[37m'; _mercury_banner_reset='\\033[0m' ;;
-      *) _mercury_banner_red=''; _mercury_banner_muted=''; _mercury_banner_reset='' ;;
-    esac
-    printf '\\n  %b\\342\\234\\246 MERCURY%b %b\\302\\267 %s%b\\n\\n' "$_mercury_banner_red" "$_mercury_banner_reset" "$_mercury_banner_muted" "$PWD" "$_mercury_banner_reset"
-  fi
+if [ "$MERCURY_SA_ENTER" = "screen" ]; then
+  #mint THIS launch's opaque id — env-down only, never parsed back.
+  # The splash embeds it in the receipt; the runtime consumes only its own,
+  # so simultaneous launches sharing one home stay isolated.
+  MERCURY_LAUNCH_ID="posix-$$-$(date +%s 2>/dev/null || echo 0)"
+  export MERCURY_LAUNCH_ID
+  # THE ENTER SCREEN RUNS BESIDE THE RUNTIME: the runtime starts the
+  # splash as its own child and loads while it plays, touching the
+  # terminal only after the splash has exited. It reads the exit code
+  # itself (0 handoff+HELD · 20 handoff+RESTORED · 130 cancel · else
+  # abnormal), so this launcher parses nothing.
+  MERCURY_SPLASH_DELEGATED=1
+  export MERCURY_SPLASH_DELEGATED
+elif [ "$MERCURY_SA_ENTER" = "wordmark" ]; then
+${staticWordmark()}
 fi
 # ONE PROCESS: exec replaces this shell with the runtime, so the pid a
 # script that started it holds IS the runtime's. A child instead meant
@@ -228,6 +262,49 @@ export function cmdLauncher(p) {
 setlocal\r
 set "NoDefaultCurrentDirectoryInExePath=1"\r
 set "DIR=%~dp0"\r
+rem The native launcher beside this script takes the whole launch when it can\r
+rem start. This script makes a new empty folder for it and names the folder;\r
+rem the launcher's first act is to create the file \"started\" in it, and it\r
+rem goes no further when it cannot. A launcher that an application-control\r
+rem policy refuses leaves no such file: the launch goes on below, as it did\r
+rem before there was one, and an empty file in TEMP named for the launcher's\r
+rem size and folder keeps later starts from trying it again. Delete that\r
+rem file to have it tried once more. %RANDOM% repeats across starts in the\r
+rem same second, so a folder name that is taken is tried again under the\r
+rem next number.\r
+if not exist "%DIR%mercury.exe" goto :script_road\r
+if not defined TEMP goto :script_road\r
+set "NATIVE_AT=%DIR%"\r
+set "NATIVE_AT=%NATIVE_AT:\\=_%"\r
+set "NATIVE_AT=%NATIVE_AT:/=_%"\r
+set "NATIVE_AT=%NATIVE_AT::=_%"\r
+for %%F in ("%DIR%mercury.exe") do set "NATIVE_REFUSED=%TEMP%\\mercury-exe-refused-%%~zF-%NATIVE_AT%"\r
+set "NATIVE_AT="\r
+if exist "%NATIVE_REFUSED%" goto :native_unreserved\r
+set "NATIVE_TRY=0"\r
+:native_reserve\r
+set /a NATIVE_TRY+=1\r
+if %NATIVE_TRY% gtr 16 goto :native_unreserved\r
+set "MERCURY_SA_STARTED=%TEMP%\\mercury-native-%RANDOM%%RANDOM%-%NATIVE_TRY%"\r
+mkdir "%MERCURY_SA_STARTED%" 2>nul\r
+if errorlevel 1 goto :native_reserve\r
+set "NATIVE_TRY="\r
+"%DIR%mercury.exe" %*\r
+set "NATIVE_EXIT=%errorlevel%"\r
+if exist "%MERCURY_SA_STARTED%\\started" goto :native_ran\r
+rmdir "%MERCURY_SA_STARTED%" 2>nul\r
+copy /y nul "%NATIVE_REFUSED%" >nul 2>nul\r
+:native_unreserved\r
+set "MERCURY_SA_STARTED="\r
+set "NATIVE_REFUSED="\r
+set "NATIVE_TRY="\r
+set "NATIVE_EXIT="\r
+goto :script_road\r
+:native_ran\r
+del "%MERCURY_SA_STARTED%\\started" 2>nul\r
+rmdir "%MERCURY_SA_STARTED%" 2>nul\r
+exit /b %NATIVE_EXIT%\r
+:script_road\r
 rem Console UTF-8: Mercury's frame delivery writes raw UTF-8 to the console\r
 rem fd, decoded under the console codepage — the CP437/850 legacy default\r
 rem garbles every box-drawing glyph (\`ΓöÇ\` mojibake). chcp 65001 sets BOTH\r
@@ -400,7 +477,7 @@ $dir = $PSScriptRoot
 # the finally below on EVERY outcome (ready, cancel, refusal, child error).
 # Console encodings stay deliberately unrestored (the
 # rule: the runtime seam restores only what IT changes).
-$mercuryOwnedEnv = @('MERCURY_SPLASH_HANDOFF','MERCURY_ALT_HELD','MERCURY_LAUNCH_ID','MERCURY_WIN32_UTF8_PRESET','MERCURY_LAUNCHER','NODE_COMPILE_CACHE','NODE_DISABLE_COMPILE_CACHE','NoDefaultCurrentDirectoryInExePath')
+$mercuryOwnedEnv = @('MERCURY_SPLASH_HANDOFF','MERCURY_ALT_HELD','MERCURY_LAUNCH_ID','MERCURY_WIN32_UTF8_PRESET','MERCURY_LAUNCHER','NODE_COMPILE_CACHE','NODE_DISABLE_COMPILE_CACHE','NoDefaultCurrentDirectoryInExePath','MERCURY_SA_STARTED')
 $mercuryEnvSnapshot = @{}
 foreach ($k in $mercuryOwnedEnv) { $mercuryEnvSnapshot[$k] = [Environment]::GetEnvironmentVariable($k) }
 try {
@@ -420,6 +497,47 @@ try {
   $OutputEncoding = New-Object System.Text.UTF8Encoding $false
   $env:MERCURY_WIN32_UTF8_PRESET = '1'
 } catch { }
+# The native launcher beside this script takes the whole launch when it can
+# start. This script makes a new empty folder for it and names the folder; the
+# launcher's first act is to create the file "started" in it, and it goes no
+# further when it cannot. A launcher that an application-control policy
+# refuses leaves no such file: the launch goes on below, as it did before
+# there was one, and an empty file in TEMP named for the launcher's size and
+# folder keeps later starts from trying it again. Delete that file to have it
+# tried once more. The folder is named by a new GUID and is used only when
+# nothing was there; afterwards this script removes "started" and the folder
+# if it is empty, and nothing else. Input piped inside a PowerShell session
+# can be read again for the road below. The redirected stdin of a script
+# started with -File can be read once, so with it this script goes straight
+# on below.
+$nativeLauncher = Join-Path $dir 'mercury.exe'
+$nativeRereadable = -not $MyInvocation.ExpectingInput -or $input -is [ICloneable]
+if ($env:TEMP -and $nativeRereadable -and (Test-Path -LiteralPath $nativeLauncher -PathType Leaf)) {
+  $nativeRefused = Join-Path $env:TEMP ('mercury-exe-refused-' + (Get-Item -LiteralPath $nativeLauncher).Length + '-' + (($dir.TrimEnd('\\', '/') + '\\') -replace '[\\\\/:]', '_'))
+  $nativeRoom = Join-Path $env:TEMP ('mercury-native-' + [Guid]::NewGuid().ToString('N'))
+  $nativeReserved = $false
+  try {
+    if (-not (Test-Path -LiteralPath $nativeRefused) -and -not (Test-Path -LiteralPath $nativeRoom)) {
+      [void][IO.Directory]::CreateDirectory($nativeRoom)
+      $nativeReserved = $true
+    }
+  } catch { }
+  if ($nativeReserved) {
+    $env:MERCURY_SA_STARTED = $nativeRoom
+    try {
+      if ($MyInvocation.ExpectingInput) { $input | & $nativeLauncher @args } else { & $nativeLauncher @args }
+    } catch { }
+    $nativeExit = $LASTEXITCODE
+    Remove-Item Env:MERCURY_SA_STARTED -ErrorAction SilentlyContinue
+    $nativeStarted = Join-Path $nativeRoom 'started'
+    $nativeRan = Test-Path -LiteralPath $nativeStarted -PathType Leaf
+    if ($nativeRan) { Remove-Item -LiteralPath $nativeStarted -ErrorAction SilentlyContinue }
+    try { [IO.Directory]::Delete($nativeRoom) } catch { }
+    if ($nativeRan) { exit $nativeExit }
+    try { [IO.File]::WriteAllBytes($nativeRefused, [byte[]]@()) } catch { }
+    $input.Reset()
+  }
+}
 # -- the runtime (three rungs, first hit wins): MERCURY_NODE (an explicit
 # binary) - the vendored runtime beside the bundle (${VENDORED_RUNTIME_WIN32}) -
 # a PATH node. No rung is silent: a pinned-but-missing MERCURY_NODE refuses,

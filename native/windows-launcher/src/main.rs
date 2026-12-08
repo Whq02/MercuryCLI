@@ -1,68 +1,53 @@
 #![cfg_attr(windows, windows_subsystem = "console")]
 
+#[cfg(unix)]
+mod frame;
+mod json;
+#[cfg_attr(unix, path = "unix.rs")]
+#[cfg_attr(windows, path = "windows.rs")]
+mod host;
+
 use std::env;
 use std::ffi::{OsStr, OsString};
-use std::io::{self, IsTerminal, Write};
+use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{self, Command, ExitStatus, Stdio};
+use std::process::{self, Command, Output, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 include!(concat!(env!("OUT_DIR"), "/policy.rs"));
 
-const RESET: &str = "\x1b[?2026l\x1b[0m\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[?1007l\x1b[?1049l\x1b[?1004l\x1b[?25h\x1b]111\x07";
-
-#[cfg(windows)]
-mod console {
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn SetConsoleCtrlHandler(
-            handler: Option<unsafe extern "system" fn(u32) -> i32>,
-            add: i32,
-        ) -> i32;
-        fn SetConsoleCP(code_page: u32) -> i32;
-        fn SetConsoleOutputCP(code_page: u32) -> i32;
-    }
-
-    unsafe extern "system" fn control(event: u32) -> i32 {
-        i32::from(event == 0 || event == 1)
-    }
-
-    pub fn prepare() -> std::io::Result<()> {
-        unsafe {
-            if SetConsoleCtrlHandler(Some(control), 1) == 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-            if SetConsoleCP(65001) != 0 && SetConsoleOutputCP(65001) != 0 {
-                std::env::set_var("MERCURY_WIN32_UTF8_PRESET", "1");
-            }
-        }
-        Ok(())
-    }
-}
+const VERSION_ASKS: &[&str] = &["--version", "-v", "-V", "version"];
 
 fn nonempty_env(key: &str) -> Option<OsString> {
     env::var_os(key).filter(|v| !v.is_empty())
 }
 
-fn node_binary(dir: &Path) -> io::Result<OsString> {
-    if let Some(node) = nonempty_env("MERCURY_NODE") {
-        if Path::new(&node).is_file() {
-            return Ok(node);
+enum Rung {
+    Named(OsString),
+    Vendored(PathBuf),
+    Path(OsString),
+}
+
+impl Rung {
+    fn binary(&self) -> &OsStr {
+        match self {
+            Rung::Named(node) | Rung::Path(node) => node,
+            Rung::Vendored(node) => node.as_os_str(),
         }
-        return Err(io::Error::new(
-            io::ErrorKind::NotFound,
-            "MERCURY_NODE names no file",
-        ));
     }
-    let vendored = dir.join("vendor").join("node").join("node.exe");
-    if vendored.is_file() {
-        return Ok(vendored.into_os_string());
+}
+
+fn node_rung(dir: &Path) -> Option<Rung> {
+    if let Some(node) = nonempty_env("MERCURY_NODE") {
+        return host::runnable(Path::new(&node)).then_some(Rung::Named(node));
     }
-    Ok(OsString::from(if cfg!(windows) {
-        "node.exe"
-    } else {
-        "node"
-    }))
+    let vendored = VENDORED_RUNTIME
+        .iter()
+        .fold(dir.to_path_buf(), |path, part| path.join(part));
+    if host::runnable(&vendored) {
+        return Some(Rung::Vendored(vendored));
+    }
+    host::node_on_path().map(Rung::Path)
 }
 
 fn supported_version(version: &str) -> bool {
@@ -84,20 +69,46 @@ fn supported_version(version: &str) -> bool {
     }
 }
 
-fn takeover(args: &[OsString], interactive: bool) -> bool {
-    interactive
-        && !args.first().is_some_and(|a| {
-            a.to_string_lossy().starts_with('-') || SKIP_VERBS.iter().any(|v| a == OsStr::new(v))
-        })
-        && !args
-            .iter()
-            .any(|a| SKIP_FLAGS.iter().any(|f| a == OsStr::new(f)))
+struct Payload {
+    version: Option<String>,
+    runtime: Option<String>,
+    #[cfg(unix)]
+    build_tree: Option<String>,
 }
 
-fn cache_path(home: &Path) -> Option<PathBuf> {
-    let cache = home.join("compile-cache");
-    let text = cache.to_string_lossy();
-    (text.encode_utf16().count() <= 200 || text.starts_with("\\\\?\\")).then_some(cache)
+fn read_payload(dir: &Path) -> Payload {
+    let manifest = std::fs::read_to_string(dir.join("manifest.json"))
+        .ok()
+        .and_then(|text| json::parse(&text));
+    let text = |value: Option<&json::Value>| value.and_then(json::Value::text).map(String::from);
+    let runtime = manifest.as_ref().and_then(|m| m.get("runtime"));
+    Payload {
+        version: text(manifest.as_ref().and_then(|m| m.get("version"))),
+        runtime: runtime
+            .filter(|r| r.get("vendored") == Some(&json::Value::Bool(true)))
+            .and_then(|r| text(r.get("version"))),
+        #[cfg(unix)]
+        build_tree: text(manifest.as_ref().and_then(|m| m.get("buildTree"))),
+    }
+}
+
+fn version_ask(args: &[OsString]) -> bool {
+    matches!(args, [only] if VERSION_ASKS.iter().any(|ask| only == OsStr::new(ask)))
+}
+
+fn takeover(args: &[OsString]) -> bool {
+    !args.first().is_some_and(|a| {
+        a.to_string_lossy().starts_with('-') || SKIP_VERBS.iter().any(|v| a == OsStr::new(v))
+    }) && !args
+        .iter()
+        .any(|a| SKIP_FLAGS.iter().any(|f| a == OsStr::new(f)))
+}
+
+fn config_home() -> Option<PathBuf> {
+    nonempty_env("MERCURY_CONFIG_DIR")
+        .or_else(|| nonempty_env("MERCURY_HOME"))
+        .map(PathBuf::from)
+        .or_else(host::default_home)
 }
 
 fn install_dry_run(args: &[OsString]) -> bool {
@@ -121,11 +132,10 @@ fn prepare_cache(dry_run: bool, enable_default: bool) {
     {
         return;
     }
-    let home = nonempty_env("MERCURY_CONFIG_DIR")
-        .or_else(|| nonempty_env("MERCURY_HOME"))
-        .map(PathBuf::from)
-        .or_else(|| nonempty_env("USERPROFILE").map(|p| PathBuf::from(p).join(".mercury")));
-    if let Some(cache) = home.as_deref().and_then(cache_path) {
+    if let Some(cache) = config_home()
+        .map(|h| h.join("compile-cache"))
+        .filter(|c| host::cache_usable(c))
+    {
         env::set_var("NODE_COMPILE_CACHE", cache);
     }
 }
@@ -140,97 +150,64 @@ fn child(node: &OsStr, script: &Path, args: &[OsString]) -> Command {
     command
 }
 
-fn exit_code(status: ExitStatus) -> i32 {
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::ExitStatusExt;
-        status
-            .code()
-            .unwrap_or_else(|| 128 + status.signal().unwrap_or(1))
-    }
-    #[cfg(not(unix))]
-    status.code().unwrap_or(1)
-}
-
-fn heal() {
-    let _ = io::stdout().write_all(RESET.as_bytes());
-    let _ = io::stdout().flush();
-}
-
-fn node_missing() -> String {
-    format!("no usable Node runtime — MERCURY_NODE must name an existing Node binary, or re-extract the archive for vendor/node/node.exe, or install Node {} ({NODE_RANGE}) on PATH", NODE_MINIMUM.0)
-}
-
-fn launch() -> Result<i32, String> {
-    env::set_var("NoDefaultCurrentDirectoryInExePath", "1");
-    let exe = env::current_exe()
-        .and_then(std::fs::canonicalize)
-        .map_err(|e| e.to_string())?;
-    let dir = exe.parent().ok_or("the launcher has no parent folder")?;
-    #[cfg(windows)]
-    console::prepare().map_err(|e| format!("could not listen for console events: {e}"))?;
-    let args = env::args_os().skip(1).collect::<Vec<_>>();
-    let dry_run = install_dry_run(&args);
-    let node = node_binary(dir).map_err(|_| node_missing())?;
-    prepare_cache(dry_run, false);
-    let probe = Command::new(&node)
+fn probe(node: &OsStr) -> io::Result<Output> {
+    Command::new(node)
         .args(["-p", "process.versions.node"])
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output()
-        .map_err(|_| node_missing())?;
-    let version = String::from_utf8_lossy(&probe.stdout);
-    if !probe.status.success() || !supported_version(version.trim()) {
-        return Err(format!("Node {} ({NODE_RANGE}) is required, found {}; point MERCURY_NODE at a supported binary or re-extract the release archive", NODE_MINIMUM.0, version.trim()));
-    }
-    let bundle = dir.join("mercury.mjs");
-    if !bundle.is_file() {
-        return Err("mercury.mjs is missing beside this launcher".into());
-    }
-    let interactive = io::stdin().is_terminal() && io::stdout().is_terminal();
-    let take = takeover(&args, interactive);
-    let verifier = dir.join("verify-artifact.mjs");
-    if take && verifier.is_file() {
-        let _ = child(&node, &verifier, &["--launcher".into()]).status();
-    }
-    prepare_cache(dry_run, true);
-    let splash = dir.join("splash.mjs");
-    if take
-        && splash.is_file()
-        && env::var("MERCURY_NO_BANNER").as_deref() != Ok("1")
-        && !matches!(env::var("MERCURY_SPLASH").as_deref(), Ok("off" | "static"))
-    {
-        let stamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos();
-        env::set_var(
-            "MERCURY_LAUNCH_ID",
-            format!("exe-{}-{stamp}", process::id()),
-        );
-        match child(&node, &splash, &[]).status().map(exit_code) {
-            Ok(130) => return Ok(0),
-            Ok(code @ (0 | 20)) => {
-                env::set_var("MERCURY_SPLASH_HANDOFF", "1");
-                if code == 0 && env::var("MERCURY_FULLSCREEN").as_deref() != Ok("0") {
-                    env::set_var("MERCURY_ALT_HELD", "1");
-                }
-            }
-            _ => heal(),
-        }
-    }
-    let result = child(&node, &bundle, &args).status().map(exit_code);
-    if io::stdout().is_terminal() && !matches!(result, Ok(0)) {
-        heal();
-    }
-    result.map_err(|e| format!("could not start Node: {e}"))
+}
+
+fn mint_launch_id() {
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    env::set_var(
+        "MERCURY_LAUNCH_ID",
+        format!("exe-{}-{stamp}", process::id()),
+    );
+}
+
+fn launch() -> Result<i32, String> {
+    let exe = env::current_exe()
+        .and_then(std::fs::canonicalize)
+        .map_err(|e| format!("mercury: {e}\n"))?;
+    let dir = exe
+        .parent()
+        .ok_or("mercury: the launcher has no parent folder\n")?;
+    host::prepare()?;
+    let args = env::args_os().skip(1).collect::<Vec<_>>();
+    let dry_run = install_dry_run(&args);
+    let rung = node_rung(dir).ok_or_else(|| host::node_missing(dir))?;
+    prepare_cache(dry_run, false);
+    host::boot(dir, &rung, &args, dry_run)
+}
+
+#[cfg(any(windows, test))]
+fn said_started_in(room: &Path) -> bool {
+    room.file_name()
+        .is_some_and(|name| name.to_string_lossy().starts_with("mercury-native-"))
+        && room.is_dir()
+        && std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(room.join("started"))
+            .is_ok()
 }
 
 fn main() {
+    #[cfg(windows)]
+    if let Some(room) = nonempty_env("MERCURY_SA_STARTED") {
+        env::remove_var("MERCURY_SA_STARTED");
+        if !said_started_in(Path::new(&room)) {
+            process::exit(1);
+        }
+    }
     match launch() {
         Ok(code) => process::exit(code),
-        Err(error) => {
-            eprintln!("mercury: {error}");
+        Err(refusal) => {
+            eprint!("{refusal}");
             process::exit(1);
         }
     }
@@ -253,24 +230,51 @@ mod tests {
     }
 
     #[test]
-    fn splash_skip_policy() {
-        assert!(takeover(&[], true));
-        assert!(!takeover(&[], false));
-        assert!(takeover(&["a prompt".into()], true));
-        for verb in SKIP_VERBS {
-            assert!(!takeover(&[verb.into()], true));
-        }
-        for flag in SKIP_FLAGS {
-            assert!(!takeover(&["a prompt".into(), flag.into()], true));
-        }
-        assert!(!takeover(&["--anything".into()], true));
+    fn the_start_is_said_only_in_a_room_made_for_it() {
+        let base = env::temp_dir().join(format!("mercury launcher rooms {}", process::id()));
+        std::fs::create_dir_all(&base).unwrap();
+        let room = base.join("mercury-native-1");
+        assert!(!said_started_in(&room));
+        assert!(!room.exists());
+        std::fs::create_dir(&room).unwrap();
+        assert!(said_started_in(&room));
+        assert_eq!(std::fs::read(room.join("started")).unwrap(), b"");
+        std::fs::write(room.join("started"), "another launch's").unwrap();
+        assert!(!said_started_in(&room));
+        assert_eq!(std::fs::read(room.join("started")).unwrap(), b"another launch's");
+        let other = base.join("documents");
+        std::fs::create_dir(&other).unwrap();
+        assert!(!said_started_in(&other));
+        assert!(!other.join("started").exists());
+        let file = base.join("mercury-native-2");
+        std::fs::write(&file, "kept").unwrap();
+        assert!(!said_started_in(&file));
+        assert_eq!(std::fs::read(&file).unwrap(), b"kept");
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]
-    fn long_cache_paths_do_not_arm_node() {
-        assert!(cache_path(Path::new("short")).is_some());
-        assert!(cache_path(Path::new(&"x".repeat(201))).is_none());
-        assert!(cache_path(Path::new(&format!("\\\\?\\{}", "x".repeat(201)))).is_some());
+    fn version_ask_is_the_one_argument_form() {
+        for ask in VERSION_ASKS {
+            assert!(version_ask(&[ask.into()]));
+            assert!(!version_ask(&[ask.into(), "--json".into()]));
+            assert!(!version_ask(&["run".into(), ask.into()]));
+        }
+        assert!(!version_ask(&[]));
+        assert!(!version_ask(&["--Version".into()]));
+    }
+
+    #[test]
+    fn splash_skip_policy() {
+        assert!(takeover(&[]));
+        assert!(takeover(&["a prompt".into()]));
+        for verb in SKIP_VERBS {
+            assert!(!takeover(&[verb.into()]));
+        }
+        for flag in SKIP_FLAGS {
+            assert!(!takeover(&["a prompt".into(), flag.into()]));
+        }
+        assert!(!takeover(&["--anything".into()]));
     }
 
     #[test]

@@ -2,6 +2,11 @@ use std::io::{self, Read};
 
 fn main() {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
+    if let Ok(log) = std::env::var("STUB_STARTS") {
+        use std::io::Write;
+        let mut starts = std::fs::OpenOptions::new().create(true).append(true).open(log).unwrap();
+        writeln!(starts, "{}", args.join("\t")).unwrap();
+    }
     if args.first().map(String::as_str) == Some("-p") {
         if let Ok(log) = std::env::var("STUB_PROBE_LOG") {
             let line = format!(
@@ -12,6 +17,20 @@ fn main() {
             std::fs::write(log, line).unwrap();
         }
         println!("{}", std::env::var("STUB_NODE_VERSION").unwrap());
+        return;
+    }
+    #[cfg(windows)]
+    if let Some(file) = std::env::var_os("STUB_CONSOLE_STATE") {
+        use std::io::IsTerminal;
+        if std::path::Path::new(&args[0]).ends_with("mercury.mjs") {
+            let delegated = std::env::var("MERCURY_SPLASH_DELEGATED").unwrap_or_default();
+            let report = format!("tty={}\ndelegated={delegated}\nlaunch_id={}\nhandoff={}\nalt={}\n",
+                io::stdin().is_terminal() && io::stdout().is_terminal(),
+                std::env::var_os("MERCURY_LAUNCH_ID").is_some(),
+                std::env::var_os("MERCURY_SPLASH_HANDOFF").is_some(),
+                std::env::var_os("MERCURY_ALT_HELD").is_some());
+            std::fs::write(file, report).unwrap();
+        }
         return;
     }
     assert_eq!(std::path::Path::new(&args[0]).file_name().unwrap(), "mercury.mjs");

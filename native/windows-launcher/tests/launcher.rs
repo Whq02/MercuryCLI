@@ -11,18 +11,24 @@ impl Drop for Fixture {
     }
 }
 
-#[test]
-fn native_launcher_forwards_arguments_stdio_and_exit_codes() {
-    let root =
-        Fixture(std::env::temp_dir().join(format!("mercury launcher 雪 {}", std::process::id())));
-    fs::create_dir_all(root.0.join("vendor/node")).unwrap();
+const VENDORED_NODE: &[&str] = if cfg!(windows) {
+    &["vendor", "node", "node.exe"]
+} else {
+    &["vendor", "node", "bin", "node"]
+};
+
+fn payload(name: &str) -> (Fixture, PathBuf, PathBuf) {
+    let root = Fixture(std::env::temp_dir().join(format!("{name} {}", std::process::id())));
+    let stub = VENDORED_NODE
+        .iter()
+        .fold(root.0.clone(), |path, part| path.join(part));
+    fs::create_dir_all(stub.parent().unwrap()).unwrap();
     let exe = root.0.join(if cfg!(windows) {
         "mercury.exe"
     } else {
         "mercury"
     });
     fs::copy(env!("CARGO_BIN_EXE_mercury"), &exe).unwrap();
-    let stub = root.0.join("vendor/node/node.exe");
     let built = Command::new("rustc")
         .arg(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/node.rs"))
         .arg("-o")
@@ -31,12 +37,167 @@ fn native_launcher_forwards_arguments_stdio_and_exit_codes() {
         .unwrap();
     assert!(built.success());
     fs::write(root.0.join("mercury.mjs"), "").unwrap();
+    (root, exe, stub)
+}
+
+fn supported_node_version() -> String {
     let policy = Command::new("node")
         .args(["-p", "process.versions.node"])
         .output()
         .unwrap();
     assert!(policy.status.success());
-    let version = String::from_utf8(policy.stdout).unwrap();
+    String::from_utf8(policy.stdout).unwrap().trim().to_string()
+}
+
+fn starts(log: &Path) -> Vec<String> {
+    fs::read_to_string(log)
+        .map(|text| text.lines().map(String::from).collect())
+        .unwrap_or_default()
+}
+
+#[test]
+fn the_recorded_runtime_boots_without_a_probe_and_answers_the_version_ask_natively() {
+    let (root, exe, stub) = payload("mercury recorded runtime");
+    let version = supported_node_version();
+    let log = root.0.join("starts.log");
+    let record = |runtime: &str| {
+        fs::write(
+            root.0.join("manifest.json"),
+            format!(r#"{{"version":"9.8.7-proof","runtime":{{"vendored":true,"version":"{runtime}"}}}}"#),
+        )
+        .unwrap();
+    };
+    let command = |args: &[&str]| {
+        let _ = fs::remove_file(&log);
+        let mut cmd = Command::new(&exe);
+        cmd.current_dir(&root.0)
+            .args(args)
+            .env_remove("MERCURY_NODE")
+            .env_remove("MERCURY_HOME")
+            .env_remove("MERCURY_FEATURE_TRACE")
+            .env_remove("NODE_COMPILE_CACHE")
+            .env_remove("NODE_DISABLE_COMPILE_CACHE")
+            .env("MERCURY_CONFIG_DIR", root.0.join("home"))
+            .env("STUB_STARTS", &log)
+            .env("STUB_NODE_VERSION", &version)
+            .env("STUB_NODE_EXIT", "0")
+            .stdin(Stdio::null());
+        cmd
+    };
+    record(&version);
+
+    let boot = command(&["run", "it"]).output().unwrap();
+    assert_eq!(boot.status.code(), Some(0));
+    let started = starts(&log);
+    assert_eq!(started.len(), 1, "{started:?}");
+    assert!(started[0].ends_with("mercury.mjs\trun\tit"), "{started:?}");
+
+    for ask in ["--version", "-v", "-V", "version"] {
+        let answer = command(&[ask]).output().unwrap();
+        assert_eq!(answer.status.code(), Some(0));
+        assert_eq!(String::from_utf8(answer.stdout).unwrap(), "Mercury 9.8.7-proof\n");
+        assert_eq!(String::from_utf8(answer.stderr).unwrap(), "");
+        assert_eq!(starts(&log), Vec::<String>::new());
+    }
+
+    let traced = command(&["--version"])
+        .env("MERCURY_FEATURE_TRACE", root.0.join("trace.tsv"))
+        .output()
+        .unwrap();
+    assert_eq!(traced.status.code(), Some(0));
+    assert_eq!(starts(&log).len(), 1);
+
+    let longer = command(&["--version", "--json"]).output().unwrap();
+    assert_eq!(longer.status.code(), Some(0));
+    assert_eq!(starts(&log).len(), 1);
+
+    #[cfg(windows)]
+    {
+        let reread = command(&["--version", "--"]).output().unwrap();
+        assert_eq!(reread.status.code(), Some(0));
+        assert_eq!(starts(&log).len(), 1, "the post-upgrade read must reach Node");
+    }
+
+    let named = command(&["--version"])
+        .env("MERCURY_NODE", &stub)
+        .output()
+        .unwrap();
+    assert_eq!(named.status.code(), Some(0));
+    let started = starts(&log);
+    assert_eq!(started.len(), 2, "{started:?}");
+    assert_eq!(started[0], "-p\tprocess.versions.node");
+
+    let pinned_missing = command(&["--version"])
+        .env("MERCURY_NODE", root.0.join("no-such-node"))
+        .output()
+        .unwrap();
+    assert_eq!(pinned_missing.status.code(), Some(1));
+    assert_eq!(String::from_utf8(pinned_missing.stdout).unwrap(), "");
+    let words = String::from_utf8(pinned_missing.stderr).unwrap();
+    assert!(words.contains("MERCURY_NODE") && words.contains("PATH") && words.contains("vendor"), "{words}");
+
+    record("18.0.0");
+    let old = command(&["--version"]).output().unwrap();
+    assert_eq!(old.status.code(), Some(1));
+    assert_eq!(String::from_utf8(old.stdout).unwrap(), "");
+    assert!(String::from_utf8(old.stderr).unwrap().contains("18.0.0"));
+    assert_eq!(starts(&log), Vec::<String>::new());
+
+    record(&version);
+    fs::remove_file(root.0.join("mercury.mjs")).unwrap();
+    let absent = command(&["--version"]).output().unwrap();
+    assert_eq!(absent.status.code(), Some(1));
+    assert_eq!(String::from_utf8(absent.stdout).unwrap(), "");
+    assert!(String::from_utf8(absent.stderr).unwrap().contains("mercury.mjs is missing"));
+}
+
+#[cfg(windows)]
+#[test]
+fn console_takeover_starts_the_runtime_first_and_static_keeps_the_verifier() {
+    let (root, exe, _) = payload("mercury console delegation");
+    let version = supported_node_version();
+    fs::write(root.0.join("manifest.json"), format!(r#"{{"version":"9.8.7-proof","runtime":{{"vendored":true,"version":"{version}"}}}}"#)).unwrap();
+    for asset in ["splash.mjs", "splash-core.mjs", "verify-artifact.mjs"] {
+        fs::write(root.0.join(asset), "").unwrap();
+    }
+    let log = root.0.join("starts.log");
+    let state = root.0.join("state.txt");
+    let enter = |mode: &str, held: bool| {
+        let _ = fs::remove_file(&log);
+        let _ = fs::remove_file(&state);
+        let mut cmd = Command::new("powershell.exe");
+        cmd.args(["-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference='Stop'; $p=Start-Process -FilePath $env:STUB_LAUNCHER -WindowStyle Hidden -PassThru; if (!$p.WaitForExit(30000)) { taskkill.exe /PID $p.Id /T /F; exit 124 }; exit $p.ExitCode"])
+            .current_dir(&root.0)
+            .env("STUB_LAUNCHER", &exe)
+            .env("STUB_STARTS", &log)
+            .env("STUB_CONSOLE_STATE", &state)
+            .env("STUB_NODE_VERSION", &version)
+            .env("MERCURY_CONFIG_DIR", root.0.join("home"))
+            .env("MERCURY_SPLASH", mode);
+        for name in ["MERCURY_NODE", "MERCURY_NO_BANNER", "MERCURY_SPLASH_ONESHOT", "MERCURY_LAUNCH_ID", "MERCURY_SPLASH_DELEGATED", "MERCURY_SPLASH_HANDOFF", "MERCURY_ALT_HELD"] {
+            cmd.env_remove(name);
+        }
+        if held { cmd.env("MERCURY_ALT_HELD", "1"); }
+        let got = cmd.output().unwrap();
+        assert!(got.status.success(), "{got:?}");
+        (starts(&log), fs::read_to_string(&state).unwrap())
+    };
+    let (animated, owner) = enter("on", false);
+    assert_eq!(animated.len(), 1, "windows.rs::boot must delegate the animated screen without a preparatory Node start: {animated:?}");
+    assert!(animated[0].ends_with("mercury.mjs"), "{animated:?}");
+    assert_eq!(owner, "tty=true\ndelegated=1\nlaunch_id=true\nhandoff=false\nalt=false\n");
+    for (mode, held) in [("static", false), ("on", true)] {
+        let (plain, owner) = enter(mode, held);
+        assert_eq!(plain.len(), 2, "{plain:?}");
+        assert!(plain[0].ends_with("verify-artifact.mjs\t--launcher") && plain[1].ends_with("mercury.mjs"), "{plain:?}");
+        assert_eq!(owner, format!("tty=true\ndelegated=\nlaunch_id=false\nhandoff=false\nalt={held}\n"));
+    }
+}
+
+#[test]
+fn native_launcher_forwards_arguments_stdio_and_exit_codes() {
+    let (root, exe, stub) = payload("mercury launcher 雪");
+    let version = supported_node_version();
     let args = [
         "run",
         "",
@@ -59,7 +220,7 @@ fn native_launcher_forwards_arguments_stdio_and_exit_codes() {
             .env_remove("NODE_DISABLE_COMPILE_CACHE")
             .env("MERCURY_CONFIG_DIR", root.0.join("home"))
             .env("MERCURY_SPLASH", "off")
-            .env("STUB_NODE_VERSION", version.trim())
+            .env("STUB_NODE_VERSION", &version)
             .env("STUB_NODE_EXIT", "0");
         cmd
     };

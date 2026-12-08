@@ -157,6 +157,23 @@ const kegBundle = join(libexec, 'mercury.mjs')
   const eof = run(kegBundle, ['update'], env(pathOf(stubs)))
   check('no answer at all (stdin closed): declined, exit 1, nothing run', eof.code === 1 && eof.stderr.includes(declined(BREW_COMMAND)) && calls().length === 0, eof.all.slice(0, 400))
 
+  const wrapperBin = join(scratch, 'post-upgrade', 'bin')
+  const wrapperPayload = join(scratch, 'post-upgrade', 'libexec')
+  mkdirSync(wrapperBin, { recursive: true })
+  mkdirSync(wrapperPayload)
+  stub(wrapperBin, 'mercury', 'exec "$UPGRADED_PAYLOAD/mercury" "$@"\n')
+  stub(wrapperPayload, 'mercury', 'if [ "$#" = 1 ] && [ "$1" = --version ]; then echo "Mercury $STUB_NEXT"; exit 0; fi\nexec node "$UPGRADED_PAYLOAD/mercury.mjs" "$@"\n')
+  writeFileSync(join(wrapperPayload, 'mercury.mjs'), 'throw new Error("updated bundle cannot boot")\n')
+  reset()
+  const broken = run(kegBundle, ['update', '--yes', '--json'], env(pathOf(wrapperBin, stubs), { UPGRADED_PAYLOAD: wrapperPayload }))
+  const afterBroken = parse(broken.stdout)
+  check('a launcher that knows the new version cannot vouch for a broken runtime behind the Homebrew wrapper',
+    broken.code === 1 && afterBroken?.state === 'installer-ran' && afterBroken.to === null && afterBroken.commandOnPath === join(wrapperBin, 'mercury'), broken.all.slice(-400))
+
+  const probeHome = join(scratch, 'version-read-home')
+  const read = run(DIST, ['--version', '--'], env(pathOf(stubs), { HOME: scratch, MERCURY_CONFIG_DIR: probeHome, NODE_DISABLE_COMPILE_CACHE: '1' }))
+  check('the runtime version re-read does not enter application setup', read.code === 0 && read.stdout.trim() === `Mercury ${RUNNING}` && !existsSync(probeHome), read.all.slice(-400))
+
   reset()
   const bad = run(kegBundle, ['update', '--yes'], env(pathOf(stubs), { STUB_EXIT: '2' }))
   check('a failing upgrade: exit 1 naming the command and its exit code', bad.code === 1 && bad.stderr.includes(`update not completed: \`${BREW_COMMAND}\` exited 2`), bad.all.slice(0, 400))

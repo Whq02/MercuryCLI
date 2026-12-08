@@ -6,10 +6,10 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { cmdLauncher, installingDoc, parseEnginesNode, posixLauncher, ps1Launcher, readmeFirst, updatingDoc } from './launcherTemplates.mjs'
-import { bundledVendorPacks, checkBundledVendorPacks, checkJsonQueryPack, cliChunksOf, readCompatFloor, releaseLayoutSection, topAllowlist, unsignedArchiveName } from './payloadContract.mjs'
+import { bundledVendorPacks, checkBundledVendorPacks, checkJsonQueryPack, cliChunksOf, nativeLauncherFor, readCompatFloor, releaseLayoutSection, topAllowlist, unsignedArchiveName } from './payloadContract.mjs'
 import { checkReleaseDocuments, LICENCE_DOCUMENTS } from './releaseDocuments.mjs'
 import { collectVerifyReceiptFacts, decideVerifyReceiptBind, readLedgerRows } from './verifyReceiptBind.mjs'
-import { preparedWindowsLauncher } from './windowsLauncher.mjs'
+import { preparedLauncher } from './windowsLauncher.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const fail = (msg) => {
@@ -191,13 +191,14 @@ const RELEASE_NOTES = releaseNotesFor(VERSION, ROOT)
 if (!RELEASE_NOTES) fail(`docs/releases/${VERSION}.md carries no ## What changed section — author the release notes there before packaging`)
 
 const NOTICES = stageNotices(pkgDir)
+const NATIVE_LAUNCHER = nativeLauncherFor(TARGET)
+if (NATIVE_LAUNCHER !== null) cpSync(preparedLauncher(ROOT, TARGET), join(pkgDir, NATIVE_LAUNCHER))
 if (IS_WIN) {
-  cpSync(preparedWindowsLauncher(ROOT, TARGET), join(pkgDir, 'mercury.exe'))
   writeFileSync(join(pkgDir, 'mercury.cmd'), CMD_LAUNCHER)
   writeFileSync(join(pkgDir, 'mercury.ps1'), PS1_LAUNCHER)
   writeFileSync(join(pkgDir, 'install.ps1'), INSTALL_PS1)
 } else {
-  writeFileSync(join(pkgDir, 'mercury'), POSIX_LAUNCHER)
+  if (NATIVE_LAUNCHER === null) writeFileSync(join(pkgDir, 'mercury'), POSIX_LAUNCHER)
   chmodSync(join(pkgDir, 'mercury'), 0o755)
   writeFileSync(join(pkgDir, 'install.sh'), INSTALL_SH)
   chmodSync(join(pkgDir, 'install.sh'), 0o755)
@@ -406,10 +407,20 @@ const smokeEnv = {
   ...(IS_WIN ? {} : { SHELL: '/bin/bash' }),
 }
 const run = args => execFileSync(launched, args, { encoding: 'utf8', env: smokeEnv, timeout: 120_000 })
+const runtimeTrace = join(smoke, 'runtime-reached.tsv')
+const throughRuntime = env => ({ ...env, MERCURY_FEATURE_TRACE: runtimeTrace })
+const runtimeAnswered = () => {
+  const rows = existsSync(runtimeTrace) ? readFileSync(runtimeTrace, 'utf8') : ''
+  rmSync(runtimeTrace, { force: true })
+  return rows.includes('verb\t--version\t')
+}
 
 const versionOut = run(['--version']).trim()
 if (!versionOut.includes(VERSION)) fail(`smoke: --version printed "${versionOut}" (expected to include ${VERSION})`)
 ok(`--version → ${versionOut} (from a spaced path, clean home, no repo)`)
+const bootedOut = execFileSync(launched, ['--version'], { encoding: 'utf8', env: throughRuntime(smokeEnv), timeout: 120_000 }).trim()
+if (!bootedOut.includes(VERSION) || !runtimeAnswered()) fail(`smoke: the runtime did not boot and answer --version itself (printed "${bootedOut}")`)
+ok(`the runtime boots and answers --version → ${bootedOut}`)
 
 const withPath = (env, value) => {
   const out = { ...env }
@@ -432,8 +443,8 @@ if (runtime) {
     chmodSync(join(trap, 'node'), 0o755)
     noNodePath = `${trap}:/usr/bin:/bin`
   }
-  const bare = runLauncher(['--version'], withPath(smokeEnv, noNodePath))
-  if (bare.status !== 0 || !(bare.stdout ?? '').includes(VERSION)) {
+  const bare = runLauncher(['--version'], withPath(throughRuntime(smokeEnv), noNodePath))
+  if (bare.status !== 0 || !(bare.stdout ?? '').includes(VERSION) || !runtimeAnswered()) {
     fail(`smoke: with no node on PATH the launcher did not boot on the vendored runtime (exit ${bare.status}): ${(bare.stderr ?? '').slice(0, 300)}`)
   }
   ok(`--version → ${(bare.stdout ?? '').trim()} with NO node on PATH (the vendored runtime alone)`)
@@ -516,10 +527,10 @@ if (!installOut.includes(`installed: ${VERSION}`)) fail(`smoke: install output u
 const shim = IS_WIN ? join(smokeLocalAppData, 'Mercury', 'bin', 'mercury.cmd') : join(smokeHome, '.local', 'bin', 'mercury')
 if (!existsSync(shim)) fail(`smoke: stable command missing at ${shim}`)
 const shimVersion = (IS_WIN
-  ? execSync(['"' + shim + '"', '--version'].join(' '), { encoding: 'utf8', env: smokeEnv, timeout: 120_000 })
-  : execFileSync(shim, ['--version'], { encoding: 'utf8', env: smokeEnv, timeout: 120_000 })
+  ? execSync(['"' + shim + '"', '--version'].join(' '), { encoding: 'utf8', env: throughRuntime(smokeEnv), timeout: 120_000 })
+  : execFileSync(shim, ['--version'], { encoding: 'utf8', env: throughRuntime(smokeEnv), timeout: 120_000 })
 ).trim()
-if (!shimVersion.includes(VERSION)) fail(`smoke: stable command printed "${shimVersion}" (expected ${VERSION})`)
+if (!shimVersion.includes(VERSION) || !runtimeAnswered()) fail(`smoke: the stable command did not boot the runtime (printed "${shimVersion}", expected ${VERSION})`)
 ok(`user-local install + stable command → ${shimVersion}`)
 
 const pathLineOf = (out) => out.split('\n').find(l => l.startsWith('PATH: ') || l.startsWith('note: ')) ?? ''
