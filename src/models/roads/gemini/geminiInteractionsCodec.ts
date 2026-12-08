@@ -1,5 +1,5 @@
 import type { Message } from '../../../engine/message-shapes/message.js'
-import type { CompatChatRequest, CompatMessage } from '../openaicompat/compatChatClient.js'
+import type { CompatChatRequest, CompatMessage, CompatTool } from '../openaicompat/compatChatClient.js'
 import { codeAssistSchema, GEMINI_SCHEMA_GRAMMAR, GEMINI_SKIP_SIGNATURE_VALIDATION, geminiContentParts, toolResultMedia } from './geminiCodec.js'
 import { geminiAiPlanModel, GEMINI_AI_PLAN_OUTPUT_TOKENS } from './geminiAiPlanModels.js'
 import { geminiRequestPin } from '../../facts/pins/geminiPins.js'
@@ -14,11 +14,14 @@ export type GeminiInteractionsStep =
   | { type: 'thought'; signature?: string; summary?: GeminiInteractionsText[] }
   | { type: 'function_call'; id: string; name: string; arguments: unknown; signature?: string }
   | { type: 'function_result'; call_id: string; name: string; result: string | GeminiInteractionsContent[]; is_error?: true }
+  | { type: 'tool_search_call'; id?: string; arguments?: { function_names: string[] }; signature?: string }
+  | { type: 'tool_search_result'; call_id?: string; result?: unknown[]; signature?: string }
 
 export interface GeminiInteractionsRoad {
   levels: readonly string[]
   outputCeiling?: number
   responseMedia?: readonly string[]
+  deferredNames?: ReadonlySet<string>
 }
 
 export function geminiKeyRoad(model: string): GeminiInteractionsRoad | undefined {
@@ -41,13 +44,15 @@ function geminiInteractionsThinkingLevel(effort: unknown, road: GeminiInteractio
 
 type GeminiInteractionsToolChoice = 'any' | 'none' | { allowed_tools: { mode: 'any'; tools: string[] } }
 
+type GeminiInteractionsTool = { type: 'tool_search' } | { type: 'function'; name: string; description?: string; parameters: unknown; defer_loading?: true }
+
 export interface GeminiInteractionsRequest {
   model: string
   input: GeminiInteractionsStep[]
   stream: true
   store: false
   system_instruction?: string
-  tools?: Array<{ type: 'function'; name: string; description?: string; parameters: unknown }>
+  tools?: GeminiInteractionsTool[]
   generation_config: {
     max_output_tokens?: number
     thinking_level?: string
@@ -65,13 +70,13 @@ export type GeminiInteractionsTurn = {
   refused?: Array<{ id: string; reason: string }>
 }
 
-const REPLAYED_STEPS: ReadonlySet<string> = new Set(['thought', 'model_output', 'function_call'])
+const REPLAYED_STEPS: ReadonlySet<string> = new Set(['thought', 'model_output', 'function_call', 'tool_search_call', 'tool_search_result'])
 
 function record(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
 }
 
-function replayTurn(value: unknown, row: CompatMessage): GeminiInteractionsTurn | undefined {
+function replayTurn(value: unknown, row: CompatMessage, road: GeminiInteractionsRoad): GeminiInteractionsTurn | undefined {
   const item = record(value)
   if (item?.wire !== 'interactions' || typeof item.model !== 'string' || !Array.isArray(item.parts) || !Array.isArray(item.calls) || item.projection !== JSON.stringify(row)) return undefined
   if (item.calls.some(call => typeof record(call)?.id !== 'string' || typeof record(call)?.name !== 'string')) return undefined
@@ -81,8 +86,25 @@ function replayTurn(value: unknown, row: CompatMessage): GeminiInteractionsTurn 
     if (typeof step?.type !== 'string' || !REPLAYED_STEPS.has(step.type)) return undefined
     if (step.signature !== undefined && typeof step.signature !== 'string') return undefined
     if (step.type === 'function_call' && (typeof step.id !== 'string' || typeof step.name !== 'string')) return undefined
+    if (step.type === 'tool_search_call' && (road.deferredNames === undefined || typeof step.id !== 'string')) return undefined
+    if (step.type === 'tool_search_result' && (road.deferredNames === undefined || typeof step.call_id !== 'string')) return undefined
   }
   return value as GeminiInteractionsTurn
+}
+
+function geminiInteractionsTools(tools: readonly CompatTool[] | undefined, road: GeminiInteractionsRoad): GeminiInteractionsTool[] | undefined {
+  if (!tools?.length) return undefined
+  const declared = (tool: CompatTool, deferred: boolean): GeminiInteractionsTool => ({
+    type: 'function',
+    name: tool.function.name,
+    ...(tool.function.description ? { description: tool.function.description } : {}),
+    parameters: codeAssistSchema(tool.function.parameters, GEMINI_SCHEMA_GRAMMAR),
+    ...(deferred ? { defer_loading: true as const } : {}),
+  })
+  const deferredNames = road.deferredNames
+  if (deferredNames === undefined) return tools.map(tool => declared(tool, false))
+  const deferred = tools.filter(tool => deferredNames.has(tool.function.name)).sort((a, b) => (a.function.name < b.function.name ? -1 : a.function.name > b.function.name ? 1 : 0))
+  return [{ type: 'tool_search' }, ...deferred.map(tool => declared(tool, true)), ...tools.filter(tool => !deferredNames.has(tool.function.name)).map(tool => declared(tool, false))]
 }
 
 function interactionContents(content: CompatMessage['content']): GeminiInteractionsContent[] {
@@ -157,7 +179,7 @@ export function buildGeminiInteractionsRequest(request: CompatChatRequest, messa
       continue
     }
     if (row.role === 'assistant') {
-      const saved = replayTurn(assistants[assistantIndex++]?.geminiProviderTurn, row)
+      const saved = replayTurn(assistants[assistantIndex++]?.geminiProviderTurn, row, road)
       if (saved) {
         input.push(...saved.parts)
         for (const call of saved.calls) names.set(call.id, call.name)
@@ -191,22 +213,14 @@ export function buildGeminiInteractionsRequest(request: CompatChatRequest, messa
   const thinkingLevel = geminiInteractionsThinkingLevel(request.extra?.reasoning_effort, road)
   const asked = request.extra?.max_tokens
   const toolChoice = request.tools?.length ? toolChoiceOf(request.tool_choice) : undefined
+  const tools = geminiInteractionsTools(request.tools, road)
   return {
     model: request.model,
     input,
     stream: true,
     store: false,
     ...(systems.length ? { system_instruction: systems.join('\n\n') } : {}),
-    ...(request.tools?.length
-      ? {
-          tools: request.tools.map(tool => ({
-            type: 'function' as const,
-            name: tool.function.name,
-            ...(tool.function.description ? { description: tool.function.description } : {}),
-            parameters: codeAssistSchema(tool.function.parameters, GEMINI_SCHEMA_GRAMMAR),
-          })),
-        }
-      : {}),
+    ...(tools !== undefined ? { tools } : {}),
     generation_config: {
       ...(typeof asked === 'number' ? { max_output_tokens: road.outputCeiling === undefined ? asked : Math.min(asked, road.outputCeiling) } : {}),
       ...(thinkingLevel !== undefined ? { thinking_level: thinkingLevel } : {}),

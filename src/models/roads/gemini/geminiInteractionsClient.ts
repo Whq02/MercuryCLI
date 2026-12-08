@@ -47,13 +47,26 @@ type OpenStep =
   | { kind: 'thought'; step: Extract<GeminiInteractionsStep, { type: 'thought' }> }
   | { kind: 'text'; step: Extract<GeminiInteractionsStep, { type: 'model_output' }> }
   | { kind: 'call'; step: Extract<GeminiInteractionsStep, { type: 'function_call' }>; raw: string }
+  | { kind: 'search'; step: Extract<GeminiInteractionsStep, { type: 'tool_search_call' | 'tool_search_result' }> }
 
 function record(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
 }
 
+function isSearchStep(type: unknown): type is 'tool_search_call' | 'tool_search_result' {
+  return type === 'tool_search_call' || type === 'tool_search_result'
+}
+
+function stepKindOf(type: unknown): OpenStep['kind'] | undefined {
+  return type === 'thought' ? 'thought' : type === 'model_output' ? 'text' : type === 'function_call' ? 'call' : isSearchStep(type) ? 'search' : undefined
+}
+
 function stepKindOfDelta(type: unknown): OpenStep['kind'] | undefined {
-  return type === 'text' ? 'text' : type === 'arguments_delta' ? 'call' : type === 'thought_summary' || type === 'thought_signature' ? 'thought' : undefined
+  return type === 'text' ? 'text' : type === 'arguments_delta' ? 'call' : type === 'thought_summary' || type === 'thought_signature' ? 'thought' : isSearchStep(type) ? 'search' : undefined
+}
+
+function withFields(step: Record<string, unknown>, fields: Record<string, unknown>): void {
+  for (const [name, value] of Object.entries(fields)) if (name !== 'type' && !(name === 'signature' && value === '')) step[name] = value
 }
 
 function refusalFault(options: GeminiInteractionsStreamOptions, safe: (value: string) => string, httpStatus: number, text: string, headers?: Headers): CompatFault {
@@ -123,6 +136,14 @@ export async function* streamGeminiInteractions(options: GeminiInteractionsStrea
     return options.apiKey ? masked.split(options.apiKey).join('«masked»') : masked
   }
   const startStep = (index: number, kind: OpenStep['kind'], raw: Record<string, unknown>): OpenStep => {
+    if (kind === 'search') {
+      const step = { type: raw.type } as Extract<OpenStep, { kind: 'search' }>['step']
+      withFields(step as Record<string, unknown>, raw)
+      const opened: OpenStep = { kind, step }
+      open.set(index, opened)
+      steps.push(step)
+      return opened
+    }
     const signature = typeof raw.signature === 'string' && raw.signature !== '' ? raw.signature : undefined
     if (signature !== undefined) firstSignature ??= signature
     let opened: OpenStep
@@ -191,7 +212,7 @@ export async function* streamGeminiInteractions(options: GeminiInteractionsStrea
     switch (event.event_type) {
       case 'step.start': {
         const step = record(event.step)
-        const kind = step?.type === 'thought' ? 'thought' : step?.type === 'model_output' ? 'text' : step?.type === 'function_call' ? 'call' : undefined
+        const kind = stepKindOf(step?.type)
         if (index === undefined || !step || kind === undefined) {
           failed = true
           yield { type: 'stream-fault', fault: { kind: 'provider-termination', code: 'unsupported-gemini-content', message: `Gemini returned a step this chat cannot display (${String(step?.type)})`, retryable: false } }
@@ -213,7 +234,11 @@ export async function* streamGeminiInteractions(options: GeminiInteractionsStrea
           yield { type: 'stream-fault', fault: { kind: 'provider-termination', code: 'unsupported-gemini-content', message: `Gemini returned content this chat cannot display (${String(delta.type)})`, retryable: false } }
           return
         }
-        const opened = open.get(index) ?? startStep(index, kind, {})
+        const opened = open.get(index) ?? startStep(index, kind, kind === 'search' ? { type: delta.type } : {})
+        if (opened.kind === 'search') {
+          if (opened.step.type === delta.type) withFields(opened.step as Record<string, unknown>, delta)
+          return
+        }
         if (delta.type === 'thought_signature') {
           const signature = typeof delta.signature === 'string' && delta.signature !== '' ? delta.signature : undefined
           if (signature === undefined || opened.kind === 'text') return
@@ -265,7 +290,7 @@ export async function* streamGeminiInteractions(options: GeminiInteractionsStrea
     }
     let request: GeminiInteractionsRequest
     try {
-      request = buildGeminiInteractionsRequest(options.request, options.messages, options.road)
+      request = buildGeminiInteractionsRequest(options.request, options.messages, options.deferral?.form === 'gemini-native' ? { ...options.road, deferredNames: options.deferral.deferredNames } : options.road)
     } catch (error) {
       yield { type: 'stream-fault', fault: { kind: 'api-error', code: 'gemini-request-codec', message: safe(error instanceof Error ? error.message : String(error)), retryable: false } }
       return

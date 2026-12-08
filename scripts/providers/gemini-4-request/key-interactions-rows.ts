@@ -5,7 +5,8 @@ import { z } from 'zod'
 import { proofHome } from '../../lib/hermetic.ts'
 import { geminiCallModel } from '../../../src/models/roads/gemini/geminiCallModel.ts'
 import { __resetGeminiCatalogueForTest, refreshGeminiCatalogue } from '../../../src/models/roads/gemini/geminiCatalogue.ts'
-import { geminiAiPlanRoad, geminiKeyRoad } from '../../../src/models/roads/gemini/geminiInteractionsCodec.ts'
+import { buildGeminiInteractionsRequest, geminiAiPlanRoad, geminiKeyRoad } from '../../../src/models/roads/gemini/geminiInteractionsCodec.ts'
+import { deferralWireFormFor } from '../../../src/models/roads/deferralWire.ts'
 import { getUserAgent } from '../../../src/models/roads/requestHeaders.ts'
 import { asSystemPrompt } from '../../../src/engine/system-prompt/systemPromptType.ts'
 import { getEmptyToolPermissionContext } from '../../../src/tools/kit/tool.ts'
@@ -55,17 +56,44 @@ const twoReads: Answer = () => stream([
   { event_type: 'step.stop', index: 2 },
   { event_type: 'interaction.completed', interaction: { id: 'v1_reads', status: 'requires_action', usage: usage(40, 12) } },
 ])
+const split = (events: Array<Record<string, unknown>>, size: number): Response => {
+  const bytes = Buffer.from(`${events.map(frame).join('')}event: done\ndata: [DONE]\n\n`)
+  let at = 0
+  return new Response(new ReadableStream({ pull(controller) { if (at >= bytes.length) controller.close(); else { controller.enqueue(bytes.subarray(at, at + size)); at += size } } }), { headers: { 'content-type': 'text/event-stream' } })
+}
+const LOOKUP = { type: 'function', name: 'mcp__fixture__lookup', description: 'mcp__fixture__lookup tool.', parameters: { type: 'object', properties: { key: { type: 'string' } }, required: ['key'] } }
+const searched: Answer = () => split([
+  { event_type: 'interaction.created', interaction: { id: 'v1_search', status: 'in_progress' } },
+  { event_type: 'step.start', index: 0, step: { type: 'tool_search_call', id: 'ts-1' } },
+  { event_type: 'step.delta', index: 0, delta: { type: 'tool_search_call', arguments: { function_names: ['mcp__fixture__lookup'] }, signature: 'sig-search-call' } },
+  { event_type: 'step.stop', index: 0 },
+  { event_type: 'step.start', index: 1, step: { type: 'tool_search_result', call_id: 'ts-1' } },
+  { event_type: 'step.delta', index: 1, delta: { type: 'tool_search_result', result: [LOOKUP], signature: 'sig-search-result' } },
+  { event_type: 'step.stop', index: 1 },
+  { event_type: 'step.start', index: 2, step: { type: 'function_call', id: 'fc-1', name: 'mcp__fixture__lookup', arguments: {}, signature: 'sig-function-call' } },
+  { event_type: 'step.delta', index: 2, delta: { type: 'arguments_delta', arguments: '{"key":' } },
+  { event_type: 'step.delta', index: 2, delta: { type: 'arguments_delta', arguments: '"x"}' } },
+  { event_type: 'step.stop', index: 2 },
+  { event_type: 'interaction.completed', interaction: { id: 'v1_search', status: 'requires_action', usage: usage(900, 20) } },
+], 7)
+const SEARCHED_STEPS = [
+  { type: 'tool_search_call', id: 'ts-1', arguments: { function_names: ['mcp__fixture__lookup'] }, signature: 'sig-search-call' },
+  { type: 'tool_search_result', call_id: 'ts-1', result: [LOOKUP], signature: 'sig-search-result' },
+  { type: 'function_call', id: 'fc-1', name: 'mcp__fixture__lookup', arguments: { key: 'x' }, signature: 'sig-function-call' },
+]
 const nativeAnswer = (): Response => new Response(`data: ${j({ candidates: [{ content: { role: 'model', parts: [{ text: 'ok' }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 20, candidatesTokenCount: 2 } })}\n\n`, { headers: { 'content-type': 'text/event-stream' } })
 const live = (id: string) => ({ name: `models/${id}`, displayName: id, inputTokenLimit: 1_048_576, outputTokenLimit: 65_536, supportedGenerationMethods: ['generateContent', 'countTokens'], thinking: true })
 
 const tool = (name: string, key: string) => ({ name, prompt: async () => `${name} tool.`, inputSchema: z.object({ [key]: z.string() }), inputJSONSchema: { type: 'object', properties: { [key]: { type: 'string' } }, required: [key] } })
 const tools = [tool('Bash', 'command'), tool('Read', 'file_path')]
+const mcpTool = (name: string, key: string) => ({ ...tool(`mcp__fixture__${name}`, key), isMcp: true, mcpInfo: { serverName: 'fixture', toolName: name } })
+const searchable = [tool('ToolSearch', 'query'), ...tools, mcpTool('lookup', 'key'), mcpTool('archive', 'path')]
 const user = (content: unknown): Message => ({ type: 'user', uuid: randomUUID(), timestamp: new Date().toISOString(), message: { role: 'user', content } }) as Message
 const picture = (mediaType: string, data: string) => ({ type: 'image', source: { type: 'base64', media_type: mediaType, data } })
 const seen = (id: string, words: string, ...media: unknown[]) => ({ type: 'tool_result', tool_use_id: id, content: [{ type: 'text', text: words }, ...media] })
 const inside = (id: string, words: string, ...media: Array<[string, string, string]>) => ({ type: 'function_result', call_id: id, name: 'Read', result: media.length ? [{ type: 'text', text: words }, ...media.map(([type, mime, data]) => ({ type, mime_type: mime, data }))] : words })
 const besideItem = (type: string, mime: string, data: string) => ({ type, mime_type: mime, data })
-type Ask = { effort?: string; thinking?: boolean; withTools?: boolean; maxOutput?: number }
+type Ask = { effort?: string; thinking?: boolean; withTools?: boolean; pool?: unknown[]; maxOutput?: number }
 
 export async function rows(check: Check): Promise<void> {
   const hits: Hit[] = []
@@ -95,7 +123,7 @@ export async function rows(check: Check): Promise<void> {
     await refreshGeminiCatalogue('api-key', { force: true })
   }
   const params = (model: string, messages: Message[], ask: Ask = {}): CompatCallModelParams => ({
-    messages, systemPrompt: asSystemPrompt(['Only answer the request.']), thinkingConfig: ask.thinking === false ? { type: 'disabled' } : { type: 'adaptive' }, tools: ask.withTools ? tools as never : [], signal: new AbortController().signal,
+    messages, systemPrompt: asSystemPrompt(['Only answer the request.']), thinkingConfig: ask.thinking === false ? { type: 'disabled' } : { type: 'adaptive' }, tools: (ask.pool ?? (ask.withTools ? tools : [])) as never, signal: new AbortController().signal,
     options: { model, querySource: 'main_thread', isNonInteractiveSession: true, getToolPermissionContext: async () => getEmptyToolPermissionContext(), agents: [], hasAppendSystemPrompt: false, mcpTools: [], ...(ask.effort !== undefined ? { effortValue: ask.effort } : {}), ...(ask.maxOutput !== undefined ? { maxOutputTokensOverride: ask.maxOutput } : {}) } as never,
   }) as CompatCallModelParams
   const sentLog: Hit[] = []
@@ -212,6 +240,35 @@ export async function rows(check: Check): Promise<void> {
       const priced = calculateUSDCost(model, counted as never)
       check(`API key ${model}: that turn is priced at $${fresh} a million fresh, $${cached} cached and $${out} out`, Math.abs(priced - (2_439 * fresh + 5_220 * cached + 39 * out) / 1e6) < 1e-12, String(priced))
     }
+
+    console.log('── tool search: deferred tools ride marked behind Google\'s own tool_search, and finding one changes no byte of the tools ──')
+    const opening = [user('Look up x in the archive.')]
+    script.push(searched, textAnswer('x is 42.'), textAnswer('Done.'))
+    const found = await send('gemini-4-hydrogen', opening, { effort: 'high', pool: searchable })
+    const declared = found.body.tools as Array<Record<string, unknown>> | undefined
+    const definition = (name: string, key: string, deferred: boolean) => ({ type: 'function', name, description: `${name} tool.`, parameters: { type: 'object', properties: { [key]: { type: 'string' } }, required: [key] }, ...(deferred ? { defer_loading: true } : {}) })
+    check('turn one declares one bare tool_search, then the deferred MCP tools by name with their full parameters and defer_loading, then the core tools in their own order, unmarked; Mercury\'s own ToolSearch is not declared', j(declared) === j([{ type: 'tool_search' }, definition('mcp__fixture__archive', 'path', true), definition('mcp__fixture__lookup', 'key', true), definition('Bash', 'command', false), definition('Read', 'file_path', false)]), brief(declared))
+    const uses = found.answer.flatMap(message => message.message.content).filter(block => block.type === 'tool_use')
+    check('the search Google ran inside the request becomes no tool call; only the function_call does, under Google\'s id with its streamed arguments whole', uses.length === 1 && uses[0]?.type === 'tool_use' && uses[0].id === 'fc-1' && uses[0].name === 'mcp__fixture__lookup' && j(uses[0].input) === j({ key: 'x' }) && found.answer.at(-1)?.message.stop_reason === 'tool_use', j(uses))
+    check('the turn is recorded as Google streamed it across split bytes: the search call and its result with their own signatures, then the signed function_call', j(found.answer.at(-1)?.geminiProviderTurn?.parts) === j(SEARCHED_STEPS), j(found.answer.at(-1)?.geminiProviderTurn?.parts))
+    const resulted = [...opening, ...found.answer, user([{ type: 'tool_result', tool_use_id: 'fc-1', content: '42' }])]
+    const answered = await send('gemini-4-hydrogen', resulted, { effort: 'high', pool: searchable })
+    check('turn two carries the tools byte for byte as turn one did, with the same system instruction and configuration', j(answered.body.tools) === j(found.body.tools) && answered.body.system_instruction === found.body.system_instruction && j(answered.body.generation_config) === j(found.body.generation_config), brief([answered.body.tools, found.body.tools]))
+    check('…and replays every step of turn one unchanged, each signature its own, then the function_result', j(answered.body.input) === j([...found.body.input, ...SEARCHED_STEPS, { type: 'function_result', call_id: 'fc-1', name: 'mcp__fixture__lookup', result: '42' }]), brief(answered.body.input))
+    const followed = await send('gemini-4-hydrogen', [...resulted, ...answered.answer, user('Thanks.')], { effort: 'high', pool: searchable })
+    check('turn three begins with turn two whole, and its tools, system instruction and configuration are still those of turn one', j(followed.body.input.slice(0, answered.body.input.length)) === j(answered.body.input) && j(followed.body.tools) === j(found.body.tools) && followed.body.system_instruction === found.body.system_instruction && textOf(followed.answer) === 'Done.', brief(followed.body.input.slice(answered.body.input.length)))
+    const unsearched = buildGeminiInteractionsRequest({ model: 'gemini-4-hydrogen', messages: [{ role: 'user', content: 'Look up x in the archive.' }, { role: 'assistant', content: '', tool_calls: [{ id: 'fc-1', type: 'function', function: { name: 'mcp__fixture__lookup', arguments: '{"key":"x"}' } }] }] }, found.answer, geminiKeyRoad('gemini-4-hydrogen')!)
+    check('a request that declares no tool_search never replays a search step: the recorded turn falls back to its plain call with the validator skip', !j(unsearched.input).includes('tool_search') && unsearched.input.some(step => step.type === 'function_call' && step.signature === 'skip_thought_signature_validator'), brief(unsearched.input))
+    check('the deferral wire is gemini-native only for the four on a key at Google\'s address', FOUR.every(model => deferralWireFormFor(model).form === 'gemini-native') && deferralWireFormFor('gemini-3.8-flash').form === 'text' && deferralWireFormFor('gemini-4-hydrogen-sonar').form === 'text', j([...FOUR, 'gemini-3.8-flash', 'gemini-4-hydrogen-sonar'].map(model => deferralWireFormFor(model))))
+    const older = await send('gemini-3.8-flash', [user('Look up x in the archive.')], { effort: 'high', pool: searchable })
+    const olderNames = ((older.body.tools?.[0]?.functionDeclarations ?? []) as Array<{ name: string }>).map(declaration => declaration.name)
+    check('gemini-3.8-flash with the same key keeps client-side discovery on generateContent: ToolSearch declared, the deferred MCP tools left out', j(olderNames) === j(['ToolSearch', 'Bash', 'Read']) && older.hits[0]?.path === '/v1beta/models/gemini-3.8-flash:streamGenerateContent', j(olderNames))
+    process.env.MERCURY_GEMINI_API_BASE = 'https://gemini.fixture.invalid/v1beta'
+    check('a configured base that is not Google\'s keeps the text form for gemini-4-hydrogen', deferralWireFormFor('gemini-4-hydrogen').form === 'text', j(deferralWireFormFor('gemini-4-hydrogen')))
+    process.env.MERCURY_GEMINI_API_BASE = base
+    writeFileSync(join(proofHome, '.gemini-auth.json'), JSON.stringify({ version: 1, preferredSource: 'plan', plan: { tokens: { accessToken: 'ya29.plan-fixture', refreshToken: '1//refresh-fixture', accessTokenExpiresAtMs: Date.now() + 3_600_000 }, projectId: 'project-fixture-123' } }))
+    check('the Google sign-in keeps the text form for gemini-4-hydrogen, though a key is also set', deferralWireFormFor('gemini-4-hydrogen').form === 'text', j(deferralWireFormFor('gemini-4-hydrogen')))
+    await useKey(base)
 
     console.log('── a refusal on the key road reads as the key road\'s, never the plan\'s ──')
     script.push(() => Response.json({ error: { code: 400, message: 'API key not valid. Please pass a valid API key.', status: 'INVALID_ARGUMENT', details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'API_KEY_INVALID', domain: 'googleapis.com' }] } }, { status: 400 }))
