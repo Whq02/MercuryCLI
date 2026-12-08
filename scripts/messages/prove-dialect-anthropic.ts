@@ -228,5 +228,11 @@ section('the stream side — fixture SSE frames fold into the lane\'s own conten
   }
 }
 
+const { AnthropicStream } = await import('../../src/models/roads/anthropic/anthropicStream.js')
+const ending = AnthropicStream.fromSSEResponse(new Response('event: message_stop\ndata: {"type":"message_stop"}'), new AbortController())
+const finalFrames = []
+for await (const event of ending) finalFrames.push(event.type)
+check('EOF dispatches the final complete Anthropic event without a blank line', finalFrames.join() === 'message_stop')
+
 console.log(failures === 0 ? '\n✅ ANTHROPIC DIALECT CONTRACT GREEN' : `\n❌ ${failures} ANTHROPIC DIALECT CHECK(S) FAILED`)
 process.exit(failures === 0 ? 0 : 1)

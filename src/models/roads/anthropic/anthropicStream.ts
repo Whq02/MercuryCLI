@@ -47,13 +47,14 @@ export class AnthropicStream implements AsyncIterable<ApiStreamEvent> {
     try {
       while (!this.controller.signal.aborted) {
         const chunk = await reader.read()
-        if (chunk.done) break
-        for (const frame of decoder.push(Buffer.from(chunk.value))) {
+        if (this.controller.signal.aborted) break
+        const frames = chunk.done ? decoder.flush(true) : decoder.push(Buffer.from(chunk.value))
+        for (const frame of frames) {
           const part = this.decode(frame)
           if (part) yield part
         }
+        if (chunk.done) break
       }
-      decoder.flush()
     } catch (error) {
       if (!(error instanceof Error && error.name === 'AbortError')) throw error
     } finally {

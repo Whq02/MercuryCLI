@@ -68,7 +68,7 @@ export class SseDecoder {
     else if (field === 'event') this.eventType = value
   }
 
-  flush(): SseDecodeResult[] {
+  flush(dispatchPending = false): SseDecodeResult[] {
     const finalText = this.decoder.end()
     const out: SseDecodeResult[] = []
     if (this.passingLine) {
@@ -81,6 +81,7 @@ export class SseDecoder {
       this.consumeLine(this.tail.replace(/\r$/, ''), out)
       this.tail = ''
     }
+    if (dispatchPending) this.consumeLine('', out)
     if (this.dataLines.length > 0) {
       out.push({
         kind: 'fault',
