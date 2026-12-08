@@ -28,7 +28,7 @@ import { qwenTemplateEffort, qwenTemplateEfforts, qwenTemplateSteps } from '../.
 import { LOCAL_PULL_RECOMMENDATION, resolveLocalApiKey } from './localAccounts.js'
 import { configuredProviderKeyCommand, recoverProviderKeyCommand } from '../providerKeyCommand.js'
 import { enginesOwnLocalModel, localContextSourceWords, localDiscoveredWords, localFitRefusalSentence, localRecordFor, localServerName, localSharedNameWords, localWireId } from './localCatalogue.js'
-import { confirmServedWindow, ensureServedWindow, getCachedLocalDiscovery, refreshLocalDiscovery, residentServedWindow, type LocalDiscoveryIo, type LocalModelRecord } from './localDiscovery.js'
+import { confirmServedWindow, ensureServedWindow, getCachedLocalDiscovery, lastAnsweredAtMs, refreshLocalDiscovery, residentServedWindow, type LocalDiscoveryIo, type LocalModelRecord } from './localDiscovery.js'
 import { adoptableLocalWindow, adoptLocalWindow, decideLocalWindow, ensureLocalWindowTruth, heldLocalKnobs, heldLocalWindow, localPlannedWindow, localWindowApplication, localWindowDecisionLine, localWindowFits, localWindowSettingOf, localWindowSourceWords, releaseOutgrownLocalWindow, type HeldLocalWindow } from './localWindow.js'
 import { ollamaChatTransport, ollamaChatUrl } from './ollamaChatTransport.js'
 import type { CompatCallModelParams as LocalCallParams } from '../openaicompat/compatChatCallModel.js'
@@ -41,6 +41,7 @@ import { GGUF_COMPUTE_ERROR_WORDS, GGUF_RECOVERY_PAUSES_MS, ggufForeignComputeEr
 import { createSystemAPIErrorMessage } from '../../../engine/message-shapes/systemMessages.js'
 import { getAssistantMessageText } from '../../../engine/message-shapes/text.js'
 import { ENGINE_WORDS } from '../../local-engine/server/identity.js'
+import { outageIsRefusal, type OutageCause } from '../../../engine/requests/reconnectLadder.js'
 
 export function localModelAcceptsEffort(record: LocalModelRecord): boolean {
   if (record.server === 'ollama' || record.server === 'lmstudio' || record.server === 'mercury') return record.thinkingDeclared === true
@@ -339,9 +340,20 @@ export async function* localCallModel(params: CallModelParams): CallModelStream 
   }
   localTurnTakesTheServer(record)
   const profile = record ? localLaneProfileFor(record) : undiscoveredProfile(params.options.model)
-  if (record?.server === 'llamacpp' || record?.server === 'mercury') yield* llamaCppTurn(localServerRoot(record.baseUrl), record.server === 'mercury' ? '/model' : '/localsetup', profile, params)
+  if (record?.server === 'mercury') {
+    const engine = record
+    yield* llamaCppTurn(localServerRoot(engine.baseUrl), '/model', { ...profile, outageEndsWith: outage => diedEngineHint(params.options.model, engine, outage) }, params)
+  } else if (record?.server === 'llamacpp') yield* llamaCppTurn(localServerRoot(record.baseUrl), '/localsetup', profile, params)
   else yield* compatChatCallModel(profile, params)
   if (record && confirmAfter && !params.signal.aborted) await confirmServedWindow(record, { signal: params.signal })
+}
+
+async function diedEngineHint(model: string, engine: LocalModelRecord, outage: OutageCause): Promise<string | undefined> {
+  if (!outageIsRefusal(outage.code)) return undefined
+  const { engineDiedSince } = await import('../../local-engine/serve.js')
+  if (!engineDiedSince(localServerRoot(engine.baseUrl), lastAnsweredAtMs(engine))) return undefined
+  await refreshLocalDiscovery({ force: true }).catch(passedOverAs(undefined))
+  return localRecordFor(model) === undefined ? undiscoveredLocalHint(model) : undefined
 }
 
 async function* llamaCppTurn(root: string, windows: string, profile: CompatLaneProfile, params: CallModelParams): CallModelStream {

@@ -144,6 +144,16 @@ export function engineServiceOf(root: string, io: Pick<RoleIo, 'servedFile' | 'h
   return undefined
 }
 
+export function engineDiedSince(root: string, answeredAtMs: number, io: Pick<RoleIo, 'servedFile' | 'helperFile'> = {}): boolean {
+  for (const role of ['session', 'helper'] as const) {
+    const record = servedEngineRecord({ ...io, role })
+    if (record === null || root !== `http://${ENGINE_HOST}:${record.port}`) continue
+    const { state, explicitStop, stoppedAt } = record.service
+    return !explicitStop && (state === 'failed' || state === 'stopped') && stoppedAt !== null && answeredAtMs <= stoppedAt
+  }
+  return false
+}
+
 export function rememberedEnginePort(io: RoleIo = {}): number | undefined {
   return readServedRecord(io)?.port
 }

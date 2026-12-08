@@ -25,7 +25,7 @@ function section(t: string): void {
 
 
 type Route = (req: IncomingMessage, body: string, res: ServerResponse) => boolean
-function serve(route: Route): Promise<{ server: Server; root: string }> {
+function serve(route: Route, port = 0): Promise<{ server: Server; root: string }> {
   return new Promise(resolve => {
     const server = createServer((req, res) => {
       let body = ''
@@ -39,10 +39,10 @@ function serve(route: Route): Promise<{ server: Server; root: string }> {
         }
       })
     })
-    server.listen(0, '127.0.0.1', () => {
+    server.listen(port, '127.0.0.1', () => {
       const address = server.address()
-      const port = typeof address === 'object' && address !== null ? address.port : 0
-      resolve({ server, root: `http://127.0.0.1:${port}` })
+      const bound = typeof address === 'object' && address !== null ? address.port : 0
+      resolve({ server, root: `http://127.0.0.1:${bound}` })
     })
   })
 }
@@ -574,6 +574,128 @@ section('12 · a llama.cpp server started without --alias lists its model by the
   for (const s of [win.server, posix.server, twin.server, many.server]) s.close()
 }
 
+section("13 · a refused loopback port: the engine Mercury started and that died ends the turn at once in a new session's words; a server that may return keeps the reconnect ladder")
+{
+  const { mkdirSync, rmSync, writeFileSync } = await import('node:fs')
+  const manager = await import('../../src/tools/engines/project-services/serviceManager.ts')
+  const engine = await import('../../src/models/local-engine/serve.ts')
+  const { QWEN_2B_GGUF } = await import('../../src/models/local-engine/server/models.ts')
+  const { routedCallModel } = await import('../../src/models/roads/callModelRouter.ts')
+  const { asSystemPrompt } = await import('../../src/engine/system-prompt/systemPromptType.ts')
+  const { createUserMessage } = await import('../../src/engine/messages/messages.ts')
+  const { getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool.ts')
+  const RULE = 'the rule is diedEngineHint in src/models/roads/local/localCallModel.ts, reading engineDiedSince in src/models/local-engine/serve.ts'
+  const ENGINE_MODEL = 'local/qwen3.5-2b'
+  const PLAIN = 'Plain-7B-Q4_K_M.gguf'
+  const NEW_SESSION = "API Error: no local server lists this model — /model serves it on Mercury's engine. Model 'local/qwen3.5-2b' cannot run."
+  const answer = (res: ServerResponse, id: string): true => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' })
+    res.end(sse({ id: 'chatcmpl-1', object: 'chat.completion.chunk', created: 1, model: id, choices: [{ index: 0, delta: { role: 'assistant', content: 'Hi there' }, finish_reason: 'stop' }] }) + sse({ id: 'chatcmpl-1', object: 'chat.completion.chunk', created: 1, model: id, choices: [], usage: { prompt_tokens: 9, completion_tokens: 3, total_tokens: 12 } }) + 'data: [DONE]\n\n')
+    return true
+  }
+  const engineRoute: Route = (req, _body, res) => {
+    if (req.url === '/v1/models') return json(res, 200, { object: 'list', data: [{ id: 'qwen3.5-2b', object: 'model', created: 1, owned_by: 'mercury', served_by: 'mercury-llamacpp', context_length: 8192 }] })
+    if (req.url === '/health') return json(res, 200, { status: 'ok', model: 'qwen3.5-2b', version: '1.1.5', backend: 'metal', served_by: 'mercury-llamacpp' })
+    return req.url === '/v1/chat/completions' && answer(res, 'qwen3.5-2b')
+  }
+  const plainRoute: Route = (req, _body, res) => {
+    if (req.url === '/v1/models') return json(res, 200, { object: 'list', data: [{ id: PLAIN, object: 'model', created: 1, owned_by: 'llamacpp', meta: { n_ctx_train: 32768 } }] })
+    if (req.url === '/props') return json(res, 200, { default_generation_settings: { n_ctx: 32768 }, total_slots: 1, model_path: PLAIN, modalities: { vision: false }, build_info: 'b13024-2ed8d0971' })
+    return req.url === '/v1/chat/completions' && answer(res, PLAIN)
+  }
+  const down = (server: Server): Promise<void> => new Promise(resolve => {
+    server.close(() => resolve())
+    server.closeAllConnections()
+  })
+  const until = async (done: () => boolean): Promise<boolean> => {
+    for (let tries = 0; tries < 200 && !done(); tries++) await new Promise(resolve => setTimeout(resolve, 25))
+    return done()
+  }
+  const discover = async (target: string): Promise<void> => {
+    __resetLocalDiscoveryForTest()
+    process.env.MERCURY_LOCAL_PROBE_TARGETS = target
+    await refreshLocalDiscovery({ force: true })
+  }
+  const turn = async (model: string, onFirstWait?: () => Promise<unknown>): Promise<{ said: string; waits: number }> => {
+    const said: string[] = []
+    let waits = 0
+    for await (const row of routedCallModel({ messages: [createUserMessage({ content: 'hi' })] as never, systemPrompt: asSystemPrompt(['proof']), thinkingConfig: { type: 'disabled' }, tools: [] as never, signal: new AbortController().signal, options: { model, querySource: 'sdk', agents: [], isNonInteractiveSession: true, hasAppendSystemPrompt: false, mcpTools: [], enablePromptCaching: false, getToolPermissionContext: async () => getEmptyToolPermissionContext() } as never })) {
+      const message = row as { type?: string; subtype?: string; message?: { content?: Array<{ text?: string }> } }
+      if (message.type === 'system' && message.subtype === 'api_error') {
+        if (waits++ === 0) await onFirstWait?.()
+      } else if (message.type === 'assistant') said.push((message.message?.content ?? []).map(block => block.text ?? '').join(''))
+    }
+    return { said: said.join(' '), waits }
+  }
+  const project = join(HOME, 'engine-project')
+  const servedFile = join(HOME, 'local-engine', 'served.json')
+  mkdirSync(project, { recursive: true })
+  mkdirSync(join(HOME, 'local-engine'), { recursive: true })
+  const startedByMercury = async (port: number): Promise<number> => {
+    const started = await manager.startService({ spec: { name: engine.ENGINE_SERVICES.session, command: process.execPath, args: ['-e', 'setInterval(() => {}, 1000)'], cwd: project, readiness: [], readinessMode: 'all', restart: 'never', lifecycle: 'project' }, sessionId: 'proof' })
+    const pid = 'record' in started ? (started.record.pid ?? 0) : 0
+    writeFileSync(servedFile, JSON.stringify({ repo: QWEN_2B_GGUF.repo, name: 'qwen3.5-2b', port, window: 8192, pid, startedAt: '2026-12-08T07:00:00.000Z', promptCacheGib: 1, project }))
+    return pid
+  }
+  const outer = { MERCURY_RECONNECT_SCALE: process.env.MERCURY_RECONNECT_SCALE, MERCURY_RECONNECT_BUDGET_MINUTES: process.env.MERCURY_RECONNECT_BUDGET_MINUTES }
+  Object.assign(process.env, { MERCURY_RECONNECT_SCALE: '0.01', MERCURY_RECONNECT_BUDGET_MINUTES: '0.02' })
+  let up = await serve(engineRoute)
+  let plain = await serve(plainRoute)
+  const root = up.root
+  const port = Number(new URL(root).port)
+  const plainPort = Number(new URL(plain.root).port)
+  const back = async (): Promise<void> => {
+    up = await serve(engineRoute, port)
+  }
+  try {
+    let pid = await startedByMercury(port)
+    await discover(`mercury=${root}`)
+    const served = await turn(ENGINE_MODEL)
+    check('the fixture is an engine Mercury started, and a turn on its model is answered with no wait', pid > 0 && engine.engineServiceOf(root) !== undefined && localRecordFor(ENGINE_MODEL)?.server === 'mercury' && served.said.includes('Hi there') && served.waits === 0, JSON.stringify(served))
+
+    process.kill(pid, 'SIGKILL')
+    await down(up.server)
+    await until(() => engine.engineServiceOf(root) === undefined)
+    const died = await turn(ENGINE_MODEL)
+    check('that engine is killed by its pid under the open session: the next turn ends at once in the words a new session reads, with no reconnect line', died.said === NEW_SESSION && died.waits === 0, `${JSON.stringify(died)} · ${RULE}`)
+    const after = await turn(ENGINE_MODEL)
+    check('the turn after it takes the new-session road and says the same sentence', after.said === NEW_SESSION && after.waits === 0, `${JSON.stringify(after)} · ${RULE}`)
+
+    await back()
+    await discover(`mercury=${root}`)
+    await down(up.server)
+    const byHand = await turn(ENGINE_MODEL, back)
+    check('an engine started by hand on that port, while the dead one\'s record remains, refuses and returns: the turn waits on the reconnect ladder and is answered, as at base', byHand.said.includes('Hi there') && byHand.waits >= 1, `${JSON.stringify(byHand)} · ${RULE}`)
+
+    pid = await startedByMercury(port)
+    await discover(`mercury=${root}`)
+    await down(up.server)
+    const starting = await turn(ENGINE_MODEL, back)
+    check('an engine Mercury started whose service is alive refuses and returns (a start in flight): the ladder waits and the turn is answered', pid > 0 && engine.engineServiceOf(root) !== undefined && starting.said.includes('Hi there') && starting.waits >= 1, `${JSON.stringify(starting)} · ${RULE}`)
+
+    await discover(`mercury=${root}`)
+    await manager.stopService(project, engine.ENGINE_SERVICES.session)
+    await down(up.server)
+    const restarting = await turn(ENGINE_MODEL, back)
+    check('an engine Mercury itself stopped, as it does to start it again, refuses and returns: the ladder waits and the turn is answered', engine.engineServiceOf(root) === undefined && restarting.said.includes('Hi there') && restarting.waits >= 1, `${JSON.stringify(restarting)} · ${RULE}`)
+
+    await discover(`llamacpp=${plain.root}`)
+    await down(plain.server)
+    const other = await turn('local/Plain-7B-Q4_K_M', async () => {
+      plain = await serve(plainRoute, plainPort)
+    })
+    check('a llama.cpp server Mercury did not start refuses and returns: the ladder waits and the turn is answered, as at base', other.said.includes('Hi there') && other.waits >= 1, `${JSON.stringify(other)} · ${RULE}`)
+  } finally {
+    await manager.stopService(project, engine.ENGINE_SERVICES.session)
+    await down(up.server)
+    await down(plain.server)
+    rmSync(servedFile, { force: true })
+    for (const [name, value] of Object.entries(outer)) {
+      if (value === undefined) delete process.env[name]
+      else process.env[name] = value
+    }
+  }
+}
 for (const s of [ollama.server, lmstudio.server, lmstudioOld.server, vllm.server, llamacpp.server]) s.close()
 console.log(`\n${failures === 0 ? 'ALL GREEN' : `${failures} FAILURE(S)`}`)
 process.exit(failures === 0 ? 0 : 1)

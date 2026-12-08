@@ -85,6 +85,7 @@ export interface CompatLaneProfile {
   policyFaultNote?(fault: CompatFault, extra: Record<string, unknown> | undefined): string | undefined
   classifyFault?(fault: CompatFault): NonNullable<AssistantMessage['error']> | undefined
   recordsSignInRefusal?(fault: CompatFault): boolean
+  outageEndsWith?(outage: NonNullable<CompatFault['outage']>): Promise<string | undefined>
   leadingNotes?: readonly string[]
   partialFaultPolicy?: 'stop'
   providerLabel: string

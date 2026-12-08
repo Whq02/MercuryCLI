@@ -36,6 +36,10 @@ export function apiErrorMessage(
   })
 }
 
+export function cannotRunRefusal(hint: string, modelId: string): AssistantMessage {
+  return apiErrorMessage(`${API_ERROR_MESSAGE_PREFIX}: ${hint} Model '${modelId}' cannot run.`)
+}
+
 export function overflowOf(
   profile: Pick<CompatLaneProfile, 'lane' | 'servedWindowTokens'>,
   fault: Pick<CompatFault, 'code' | 'message' | 'wireMessage'> & { status?: number },

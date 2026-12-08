@@ -54,7 +54,7 @@ import { stripThinkingFromIndex } from '../../../../engine/messages/apiFilters.j
 import { withToolReferenceTurnBoundary } from '../../../../engine/messages/apiView.js'
 import { fitToolResultImages } from '../../../../engine/message-shapes/imageRequestFit.js'
 import { imagesSupportedForCompatModel, laneExtrasWithOperatorEffort, type CompatCallModelParams, type CompatCredential, type CompatLaneProfile } from './lane.js'
-import { apiErrorMessage } from './faults.js'
+import { apiErrorMessage, cannotRunRefusal } from './faults.js'
 import { settleToolChoice } from '../../toolRules.js'
 
 export function toBridgeMessages(
@@ -168,9 +168,7 @@ export async function prepareCompatTurn(
   const { messages, systemPrompt, thinkingConfig, tools, options } = turnParams
   let credential = await profile.resolveCredential()
   if (credential === undefined) {
-    return { refusal: apiErrorMessage(
-      `${API_ERROR_MESSAGE_PREFIX}: ${profile.credentialHint} Model '${modelId}' cannot run.`,
-    ) }
+    return { refusal: cannotRunRefusal(profile.credentialHint, modelId) }
   }
 
   const plan = await planToolPayload({

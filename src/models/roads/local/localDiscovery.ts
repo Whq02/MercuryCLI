@@ -668,10 +668,13 @@ export async function readServedWindow(record: LocalModelRecord, io: LocalDiscov
   return (await readServed(record, io, load))?.tokens
 }
 
+export function lastAnsweredAtMs(record: LocalModelRecord): number {
+  return Math.max(cached?.probedAtMs ?? 0, record.servedReadAtMs ?? 0)
+}
+
 export function servedWindowIsCurrent(record: LocalModelRecord, now: number = Date.now()): boolean {
   if (record.contextWindow?.source !== 'served') return false
-  const readAt = Math.max(cached?.probedAtMs ?? 0, record.servedReadAtMs ?? 0)
-  return now - readAt < LOCAL_DISCOVERY_TTL_MS
+  return now - lastAnsweredAtMs(record) < LOCAL_DISCOVERY_TTL_MS
 }
 
 function noteServedWindow(record: LocalModelRecord, served: OllamaServed, now: number): void {

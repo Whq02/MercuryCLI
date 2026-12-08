@@ -25,7 +25,7 @@ import {
   type CompatFault,
 } from './compatChatClient.js'
 import { compatDispatchModelId, credentialNotes, type CompatCallModelParams, type CompatLaneId, type CompatLaneProfile } from './chat-call-model/lane.js'
-import { apiErrorMessage, compatFaultToTypedError, compatTerminalFaultText, overflowOf } from './chat-call-model/faults.js'
+import { apiErrorMessage, cannotRunRefusal, compatFaultToTypedError, compatTerminalFaultText, overflowOf } from './chat-call-model/faults.js'
 import { openCompatTurn, prepareCompatTurn } from './chat-call-model/prepare.js'
 import { streamOneCompatAttempt } from './chat-call-model/attempt.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
@@ -163,6 +163,14 @@ export async function* compatChatCallModel(
         continue
       }
       if (fresh !== null) recovery = 'no-new-credential'
+    }
+    if (outcome.fault.outage !== undefined && profile.outageEndsWith !== undefined) {
+      const hint = await profile.outageEndsWith(outcome.fault.outage)
+      if (signal.aborted) return
+      if (hint !== undefined) {
+        yield cannotRunRefusal(hint, modelId)
+        return
+      }
     }
     const verdict = yield* retries.afterFault(outcome.fault, { typed, retryEligible: outcome.retryEligible, invisibleOnly: outcome.invisibleOnly === true })
     if (verdict.kind === 'again') {
