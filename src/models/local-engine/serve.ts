@@ -191,9 +191,11 @@ async function portFree(port: number): Promise<boolean> {
   })
 }
 
-export function enginePortHeld(port: number, waitMs: number): Promise<boolean> {
+export type EngineAddress = { host: string; port: number }
+
+export function engineAddressHeld(at: EngineAddress, waitMs: number): Promise<boolean> {
   return new Promise(resolve => {
-    const socket = connect({ host: ENGINE_HOST, port })
+    const socket = connect(at)
     const settle = (held: boolean): void => {
       socket.destroy()
       resolve(held)

@@ -436,6 +436,38 @@ section('§9 an open picker follows an engine started outside Mercury: once its 
   const onDisk = await waitFor(() => lineWith(m, 'Qwen3.5 2B').includes('on disk'), 12_000)
   check("its server stops with the picker still open: that picker reads the row on disk within 12 s, not when discovery's minute runs out, and no row says serving", onDisk && !flat(m).includes('serving'), lineWith(m, 'Qwen3.5 2B'))
   m.unmount()
+
+  let lists = 0
+  const bound = (host: string, at: number): Promise<ReturnType<typeof createServer> | undefined> =>
+    new Promise(resolve => {
+      const server = createServer((req, res) => {
+        if (req.url === '/v1/models') lists++
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify(req.url === '/health' ? { status: 'ok', model: 'qwen3.5-2b', version: '1.1.5', backend: 'metal', served_by: 'mercury-llamacpp' } : { object: 'list', data: [{ id: 'qwen3.5-2b', object: 'model', created: 1, owned_by: 'mercury', served_by: 'mercury-llamacpp', context_length: 8_192 }] }))
+      })
+      server.once('error', () => resolve(undefined))
+      server.listen(at, host, () => resolve(server))
+    })
+  const away = (await bound('::1', 0)) ?? (await bound('127.0.0.2', 0))
+  if (away === undefined) console.log('  [SKIP] this box binds neither ::1 nor 127.0.0.2: an engine away from 127.0.0.1 is not driven here')
+  else {
+    const at = away.address() as AddressInfo
+    process.env.MERCURY_LOCAL_PROBE_TARGETS = `mercury=http://${at.family === 'IPv6' ? `[${at.address}]` : at.address}:${at.port}`
+    await discovery.refreshLocalDiscovery({ force: true })
+    const other = await mountOffscreen(shell(h(Live as never), 140, 44), 140, 44)
+    const up = await waitFor(() => lineWith(other, 'Qwen3.5 2B').includes('serving'), 20_000)
+    const before = lists
+    await settle(3_500)
+    check(`an engine that listens on ${at.address} only: the open picker reads its row as serving and asks discovery nothing more while it answers`, up && lists === before, `${lists - before} more model lists in 3.5 s — the liveness check in src/screen/local-engine/engineModelFacts.ts dials the address EngineFacts.outsideAt holds (src/commands/model/engine/facts.ts) · ${lineWith(other, 'Qwen3.5 2B')}`)
+    const squatter = await bound('127.0.0.1', at.port)
+    away.close()
+    away.closeAllConnections()
+    const gone = await waitFor(() => lineWith(other, 'Qwen3.5 2B').includes('on disk'), 12_000)
+    check('it stops while another server holds 127.0.0.1 on the same port: the picker still reads the row on disk within 12 s', squatter !== undefined && gone && !flat(other).includes('serving'), `${lineWith(other, 'Qwen3.5 2B')} — the liveness check must dial the engine's own address, not 127.0.0.1`)
+    other.unmount()
+    squatter?.close()
+    squatter?.closeAllConnections()
+  }
   process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
   for (const [name, value] of Object.entries(outer)) {
     if (value === undefined) delete process.env[name]

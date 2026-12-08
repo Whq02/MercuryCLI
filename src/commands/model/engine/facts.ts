@@ -13,7 +13,7 @@ import { llamaCppInstallPlan, type LlamaCppInstallPlan } from '../../../models/l
 import { bestEngineFit, hfCacheWords, readEngineInventory, type EngineServedRow, type InventoryIo } from '../../../models/local-engine/inventory.js'
 import { pullPercent, type PullPace } from '../../../models/local-engine/pull.js'
 import type { EngineRefusal } from '../../../models/local-engine/refusal.js'
-import { ENGINE_DEFAULT_PORT, ENGINE_HOST, defaultFreeMemory, engineHeldBytes, rememberedEnginePort, servedByEngine, type ServeIo } from '../../../models/local-engine/serve.js'
+import { ENGINE_DEFAULT_PORT, ENGINE_HOST, defaultFreeMemory, engineHeldBytes, rememberedEnginePort, servedByEngine, type EngineAddress, type ServeIo } from '../../../models/local-engine/serve.js'
 import { ENGINE_WORDS, type GraphicsDrivers } from '../../../models/local-engine/server/identity.js'
 import { engineCheckpointOf } from '../../../models/local-engine/server/models.js'
 import type { EnginePickerFacts, EngineRowAct } from '../../../screen/local-engine/engineRows.js'
@@ -35,6 +35,7 @@ export type EngineFacts = {
   rows: readonly EngineModelRow[]
   served: readonly EngineServed[]
   ownPorts: readonly number[]
+  outsideAt: readonly EngineAddress[]
   acts: Readonly<Record<string, EngineRoadAct>>
   port: { next: number; busy?: { port: number; answersAs: string } }
   disk?: { freeBytes: number; cacheWords: string }
@@ -60,14 +61,19 @@ function defaultDiskFree(path: string): number | undefined {
   }
 }
 
-export function loopbackPortOf(baseUrl: string): number | undefined {
+function loopbackAddressOf(baseUrl: string): EngineAddress | undefined {
   if (!isLoopbackUrl(baseUrl)) return undefined
   try {
-    return Number(new URL(baseUrl).port || 80)
+    const url = new URL(baseUrl)
+    return { host: url.hostname.replace(/^\[|\]$/g, ''), port: Number(url.port || 80) }
   } catch (error) {
     passedOver(error)
     return undefined
   }
+}
+
+export function loopbackPortOf(baseUrl: string): number | undefined {
+  return loopbackAddressOf(baseUrl)?.port
 }
 
 function helperServed(io: FactsIo): readonly EngineServed[] {
@@ -79,13 +85,13 @@ function helperServed(io: FactsIo): readonly EngineServed[] {
   }
 }
 
-function servedOutside(records: readonly LocalModelRecord[], served: readonly EngineServed[], own: readonly number[]): EngineServedRow[] {
+function servedOutside(records: readonly LocalModelRecord[], served: readonly EngineServed[], own: readonly number[]): Array<EngineServedRow & EngineAddress> {
   return records.flatMap(record => {
-    const port = record.server === 'mercury' ? loopbackPortOf(record.baseUrl) : undefined
+    const at = record.server === 'mercury' ? loopbackAddressOf(record.baseUrl) : undefined
     const point = engineCheckpointOf(record.id)
     const window = record.contextWindow?.tokens
-    if (port === undefined || window === undefined || point === undefined || point.shortName !== record.id.toLowerCase() || own.includes(port) || served.some(row => row.repo === point.repo)) return []
-    return [{ repo: point.repo, port, window, promptCacheGib: point.promptCacheGib }]
+    if (at === undefined || window === undefined || point === undefined || point.shortName !== record.id.toLowerCase() || own.includes(at.port) || served.some(row => row.repo === point.repo)) return []
+    return [{ repo: point.repo, ...at, window, promptCacheGib: point.promptCacheGib }]
   })
 }
 
@@ -111,6 +117,7 @@ export async function readEngineFacts(io: FactsIo = {}, acts: Readonly<Record<st
     rows,
     served,
     ownPorts: [...own, ...outside.map(row => row.port)],
+    outsideAt: outside.map(({ host, port }) => ({ host, port })),
     acts,
     port: taken === undefined ? { next: preferred } : { next: preferred + 1, busy: { port: preferred, answersAs: localServerName(taken) } },
     ...(freeBytes !== undefined ? { disk: { freeBytes, cacheWords: hfCacheWords(root, io.home ?? homedir()) } } : {}),

@@ -4,7 +4,7 @@ import { enginePickerFactsOf, readEngineFacts, type EngineFacts } from '../../co
 import { engineRoadActs, engineRoadNotice, engineRoadVersion, subscribeEngineRoad } from '../../commands/model/engine/road.js'
 import type { EngineServed } from '../../models/local-engine/contracts.js'
 import type { LocalEngine } from '../../models/local-engine/engine.js'
-import { enginePortHeld, servedByEngine } from '../../models/local-engine/serve.js'
+import { engineAddressHeld, servedByEngine } from '../../models/local-engine/serve.js'
 import { localServerProbingOff } from '../../models/local-server/localServerTruth.js'
 import { getCachedLocalDiscovery, refreshLocalDiscovery } from '../../models/roads/local/localDiscovery.js'
 import { subscribeUiClock } from '../cockpit/uiClock.js'
@@ -22,8 +22,6 @@ const ENGINE_LIVENESS_MS = 1000
 let factsSnapshot: EngineFacts | undefined
 
 const servedWords = (served: readonly EngineServed[]): string => served.map(row => `${row.port} ${row.pid}`).join(',')
-
-const outsidePorts = (facts: EngineFacts): number[] => facts.rows.flatMap(row => (row.outside === true && row.port !== undefined ? [row.port] : []))
 
 function servedNow(): string | undefined {
   try {
@@ -67,7 +65,7 @@ export function useModelEngineFacts(onNotice: (words: string) => void): ModelEng
   useTimer(() => {
     if (off || facts === undefined) return
     let asked = servedWords(facts.served)
-    const outside = outsidePorts(facts)
+    const outside = facts.outsideAt
     let knocking = false
     let closed = false
     const reread = (): void => {
@@ -85,7 +83,7 @@ export function useModelEngineFacts(onNotice: (words: string) => void): ModelEng
       }
       if (outside.length === 0 || knocking) return
       knocking = true
-      void Promise.all(outside.map(port => enginePortHeld(port, ENGINE_LIVENESS_MS))).then(held => {
+      void Promise.all(outside.map(at => engineAddressHeld(at, ENGINE_LIVENESS_MS))).then(held => {
         knocking = false
         if (!closed && held.includes(false)) reread()
       })
