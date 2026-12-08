@@ -338,6 +338,13 @@ section('§3 the meter charges Claude cache reads by served SKU and writes by ti
   const { resolveModelPricing } = await import('../../src/models/usage/modelCost.ts')
   const { getProjectDir } = await import('../../src/sessions/transcripts/sessionStoragePortable.ts')
   const { getSessionId } = await import('../../src/boot/process-state/processState.ts')
+  resetCacheClockForTesting()
+  cacheClockTtlDecision({ eligible: true, now: NOW })
+  cacheClockObserve({ cacheReadTokens: 0, cacheCreationTotal: 480, cacheCreation5m: 480, cacheCreation1h: 0, uncachedInputTokens: 100, now: NOW })
+  shell.flushCacheClockNow()
+  const rollupPath = join(getProjectDir(process.cwd()), 'cache-clock', 'sessions', `${getSessionId()}.json`)
+  const baseline = JSON.parse(readFileSync(rollupPath, 'utf8')).costUnits.baseline5m
+  check('the all-5m counterfactual writes only the cacheable prefix and charges fresh input once', baseline === 480 * 1.25 + 100, String(baseline))
   for (const [model, readPrice] of [['claude-opus-5-5', 0.05], ['claude-sonnet-5-5', 0.05], ['claude-fable-5-1', 0.025], ['claude-fable-5-2', 0.025], ['claude-opus-4-6', 0.1]] as const) {
     resetCacheClockForTesting()
     cacheClockTtlDecision({ eligible: true, now: NOW })
@@ -345,7 +352,7 @@ section('§3 the meter charges Claude cache reads by served SKU and writes by ti
     const readMultiplier = costs.promptCacheReadTokens / costs.inputTokens
     cacheClockObserve({ readMultiplier, cacheReadTokens: 4000, cacheCreation5m: 200, cacheCreation1h: 50, cacheCreationTotal: 250, uncachedInputTokens: 10, now: NOW })
     shell.flushCacheClockNow()
-    const rollup = JSON.parse(readFileSync(join(getProjectDir(process.cwd()), 'cache-clock', 'sessions', `${getSessionId()}.json`), 'utf8'))
+    const rollup = JSON.parse(readFileSync(rollupPath, 'utf8'))
     check(`${model}: reads ${readPrice}x, 5m writes 1.25x, 1h writes 2x`, rollup.costUnits.actual === 4000 * readPrice + 200 * 1.25 + 50 * 2 + 10)
   }
 }
