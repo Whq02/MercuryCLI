@@ -9,9 +9,8 @@ const FRAME: usize = 512;
 const PAUSE: usize = 7 * FRAME;
 
 struct Pending {
-    samples: usize,
     stop: Arc<Abort>,
-    job: JoinHandle<Result<(TranscriptAnswer, Instant)>>,
+    job: JoinHandle<Result<Preview>>,
 }
 impl Pending {
     fn current(&self) -> bool {
@@ -20,10 +19,70 @@ impl Pending {
     fn invalidate(&self) {
         self.stop.superseded.store(true, Ordering::Release);
     }
-    fn result(self) -> Result<(TranscriptAnswer, Instant)> {
+    fn result(self) -> Result<Preview> {
         self.job
             .join()
             .map_err(|_| Error::from_reason("the speculative decoder panicked"))?
+    }
+}
+fn marker_only(mut text: &str) -> bool {
+    loop {
+        text = text.trim_start();
+        if text.is_empty() {
+            return true;
+        }
+        if let Some((name, rest)) = text.strip_prefix('[').and_then(|s| s.split_once(']')) {
+            let special = name
+                .strip_prefix('_')
+                .and_then(|s| s.strip_suffix('_'))
+                .is_some_and(|s| {
+                    !s.is_empty() && s.bytes().all(|b| b == b'_' || b.is_ascii_uppercase())
+                });
+            if special
+                || matches!(
+                    name,
+                    "BLANK_AUDIO" | "MUSIC" | "NOISE" | "SILENCE" | "INAUDIBLE"
+                )
+            {
+                text = rest;
+                continue;
+            }
+        } else if let Some((name, rest)) = text.strip_prefix('(').and_then(|s| s.split_once(')')) {
+            if ["silence", "music", "noise", "inaudible"]
+                .iter()
+                .any(|s| name.eq_ignore_ascii_case(s))
+            {
+                text = rest;
+                continue;
+            }
+        }
+        return false;
+    }
+}
+
+struct Preview {
+    samples: usize,
+    answer: TranscriptAnswer,
+    completed: Instant,
+}
+impl Preview {
+    fn resolve<E>(
+        self,
+        pcm: &[f32],
+        released: Option<Instant>,
+        decode: impl FnOnce(&[f32]) -> std::result::Result<TranscriptAnswer, E>,
+    ) -> std::result::Result<(TranscriptAnswer, usize, bool), E> {
+        if self.samples < pcm.len() && marker_only(&self.answer.text) {
+            return Ok((decode(pcm)?, pcm.len(), false));
+        }
+        let release = released.unwrap_or(self.completed);
+        let ready = self.completed <= release;
+        let mut result = self.answer;
+        result.ms = self
+            .completed
+            .saturating_duration_since(release)
+            .as_millis() as u32;
+        Ok((result, self.samples, ready))
     }
 }
 struct Window {
@@ -67,10 +126,14 @@ impl Window {
             .spawn(move || {
                 model
                     .decode(&pcm, &opts, Some(&flag))
-                    .map(|r| (r, Instant::now()))
+                    .map(|answer| Preview {
+                        answer,
+                        samples,
+                        completed: Instant::now(),
+                    })
             })
             .map_err(|e| Error::from_reason(e.to_string()))?;
-        self.pending = Some(Pending { stop, job, samples });
+        self.pending = Some(Pending { stop, job });
         Ok(())
     }
     fn append(&mut self, result: TranscriptAnswer, used: usize) {
@@ -184,16 +247,10 @@ impl Window {
             other => other,
         };
         let (result, n, ready) = if let Some(p) = pending {
-            let n = p.samples;
-            let (mut result, completed) = p.result()?;
-            let release = self.released.get().copied().unwrap_or(completed);
-            let ready = completed <= release;
-            result.ms = if ready {
-                0
-            } else {
-                completed.duration_since(release).as_millis() as u32
-            };
-            (result, n, ready)
+            p.result()?
+                .resolve(&self.pcm, self.released.get().copied(), |pcm| {
+                    self.model.decode(pcm, &self.options, Some(&self.abort()))
+                })?
         } else if self.pcm.is_empty() || (self.offset > 0 && !self.heard) {
             self.output.samples = Some((self.offset + self.pcm.len()) as u32);
             self.output.tail_ready = Some(false);
@@ -301,4 +358,67 @@ pub(super) fn run<B: AsRef<[u8]>>(
         window.accept(&frame, filled, &mut vad, &complete)?;
     }
     window.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn answer(text: &str) -> TranscriptAnswer {
+        TranscriptAnswer {
+            text: text.into(),
+            ms: 17,
+            segments: u32::from(!text.is_empty()),
+            language: "en".into(),
+            timed_segments: vec![],
+            phrases: None,
+            samples: None,
+            tail_ready: None,
+        }
+    }
+    fn preview(n: usize, text: &str) -> Preview {
+        Preview {
+            samples: n,
+            answer: answer(text),
+            completed: Instant::now(),
+        }
+    }
+    #[test]
+    fn empty_prefix_never_answers_for_unexamined_speech() {
+        let full = [0., 0., 0.5, -0.5];
+        for preview in [
+            "",
+            " [BLANK_AUDIO] ",
+            "[MUSIC](Silence)[_NO_SPEECH_]",
+            "(inaudible)",
+        ] {
+            let (r, n, ready) = self::preview(2, preview)
+                .resolve::<std::convert::Infallible>(&full, Some(Instant::now()), |pcm| {
+                    assert_eq!(pcm, &full);
+                    Ok(answer("examined the window"))
+                })
+                .unwrap();
+            assert_eq!(
+                (r.text.as_str(), n, ready, r.ms),
+                ("examined the window", 4, false, 17)
+            );
+        }
+    }
+    #[test]
+    fn usable_preview_and_complete_silence_do_not_decode_twice() {
+        for (n, text) in [
+            (2, "a word"),
+            (2, "[MUSIC] a word"),
+            (2, "(a word)"),
+            (2, "[word]"),
+            (4, ""),
+            (4, "[SILENCE]"),
+        ] {
+            let (r, used, ready) = preview(n, text)
+                .resolve::<std::convert::Infallible>(&[0.; 4], Some(Instant::now()), |_| {
+                    panic!("unexpected full decode")
+                })
+                .unwrap();
+            assert_eq!((r.text.as_str(), used, ready, r.ms), (text, n, true, 0));
+        }
+    }
 }

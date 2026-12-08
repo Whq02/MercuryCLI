@@ -105,7 +105,9 @@ whisper_vad_context *asr_vad_load(const uint8_t *bytes, size_t len) {
     auto p = whisper_vad_default_context_params();
     p.n_threads = 1;
     p.use_gpu = false;
-    return whisper_vad_init_with_params(&loader, p);
+    auto *v = whisper_vad_init_with_params(&loader, p);
+    if (v) whisper_vad_reset_state(v);
+    return v;
 }
 float asr_vad_frame(whisper_vad_context *v, const float *frame) {
     if (!whisper_vad_detect_speech_no_reset(v, frame, 512) || whisper_vad_n_probs(v) != 1) return -1;
