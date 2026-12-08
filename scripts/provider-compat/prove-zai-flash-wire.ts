@@ -134,6 +134,10 @@ async function proveNativeReplay(): Promise<void> {
       await turn('glm-5.3', [opening, ...old, user('continue')])
       check(`5.3 ${plan}: only Coding Plan preserves thinking`, j(traces()) === j(plan === 'coding' ? [reasoning] : []))
     }
+    writeStoredZaiApiKey(key, 'coding')
+    const vision = await turn('glm-4.6v', [opening])
+    await turn('glm-4.6v', [opening, ...vision, user('continue')])
+    check('the earlier GLM vision model preserves its signed turn on Coding Plan', j(traces()) === j([reasoning]))
     check('neither the credential nor its full digest survives in durable assistant rows', !j(first).includes(key) && !j(first).includes(createHash('sha256').update(key).digest('hex')))
   } finally { server.stop(true) }
 }

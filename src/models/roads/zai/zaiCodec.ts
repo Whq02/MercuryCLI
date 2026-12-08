@@ -206,7 +206,7 @@ export function mapMessagesToZai(
 }
 
 export function zaiReplayScope(model: string, endpoint: string, key: string, plan: 'general' | 'coding') {
-  const version = /^glm-(\d+)(?:\.(\d+))?(?:-|$)/i.exec(model)
+  const version = /^glm-(\d+)(?:\.(\d+))?v?(?:-|$)/i.exec(model)
   if (!version) return undefined
   const [, major, minor] = version
   const preservesThinking = Number(major) > 5 || (Number(major) === 5 && Number(minor) >= 4)
