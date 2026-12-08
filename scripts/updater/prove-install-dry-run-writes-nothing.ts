@@ -98,7 +98,7 @@ try {
   ] as const).map(([args, want]) => ({ args, want, got: dry([...args]) }))
   check('the probe says 1 for install with --dry-run before --, and 0 for every other argv', probe !== '' && verdicts.every(row => row.got === row.want), verdicts.filter(row => row.got !== row.want).map(row => `${JSON.stringify(row.args)} → ${row.got}`).join(' · '))
   const carriers = cmd.filter(line => line.includes('%*') && !line.startsWith('rem '))
-  check('%* stands on the probe line and the boot line alone, outside every parenthesis', carriers.length === 2 && carriers.every(line => !/[()]/.test(line.replace(/"[^"]*"/g, ''))), carriers.map(line => line.slice(0, 80)).join(' · '))
+  check("%* stands on the native launcher's line, the probe line and the boot line alone, outside every parenthesis", carriers.length === 3 && carriers.every(line => !/[()]/.test(line.replace(/"[^"]*"/g, ''))), carriers.map(line => line.slice(0, 80)).join(' · '))
   check('the cache is turned off by the probe\'s word alone', cmd.includes('if "%NODEDRY%"=="1" set "NODE_DISABLE_COMPILE_CACHE=1"') && !cmd.some(line => /for %%\w in \(%\*\)/.test(line)))
 } finally {
   removeScratch(SCRATCH)
