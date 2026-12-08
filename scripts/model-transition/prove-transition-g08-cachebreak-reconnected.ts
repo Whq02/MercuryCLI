@@ -201,6 +201,32 @@ section('§D every change is seen, the diff is the whole prompt state, lanes sha
   check(`ten lanes that record the same ${Math.round(serialized / 1024)} KiB of tool schemas hold them once (${Math.round(held / 1024)} KiB held)`, held < serialized * 3, 'a lane state holds digests and references to prompt parts shared by every lane (heldParts), not its own serialization of each schema')
 }
 
+section('§E a fold is diagnosed against the conversation it folds')
+{
+  det.resetPromptCacheBreakDetection()
+  const strict = (on: boolean): Array<Record<string, unknown>> => [...TOOLS('Alpha'), { name: 'StructuredOutput', description: 'the yield', input_schema: { type: 'object' }, ...(on ? { strict: true } : {}) }]
+  const lead = baseSnap({ system: [{ text: 'the lead system prompt' }] })
+  const seat = baseSnap({ querySource: 'agent:custom', agentId: 'afoldseat0001', system: [{ text: 'the seat system prompt' }], toolSchemas: strict(true) as never })
+  const fold = (snap: Snap, over: Partial<Snap> = {}): Snap => ({ ...snap, querySource: 'compact', ...over }) as Snap
+  await drive(lead, 50_000)
+  await drive(seat, 40_000)
+  await drive(seat, 40_000)
+  let n = await drive(fold(seat), 40_500)
+  check('a seat\'s fold that sends the seat\'s own prompt and reads its cache mints no receipt', n === 0, `receipts=${n}: ${det.recentCacheBreakReceipts().at(-1)?.reason}`)
+  n = await drive(fold(seat, { toolSchemas: strict(false) as never }), 9_000)
+  const seatBreak = det.recentCacheBreakReceipts().at(-1)
+  check('a seat\'s fold that drops the strict flag from its tools is read against the seat\'s prompt: tools changed, system unchanged, the seat named', n === 1 && seatBreak?.agentId === 'afoldseat0001' && seatBreak.classes?.toolSchemasChanged === true && seatBreak.classes.systemPromptChanged === false && seatBreak.cacheReadPrev === 40_500, JSON.stringify(seatBreak))
+  n = await drive(lead, 9_000, oldHistory)
+  const leadBreak = det.recentCacheBreakReceipts().at(-1)
+  check('the lead\'s lane keeps the lead\'s own prompt through a seat\'s fold: the lead\'s next drop reads as unchanged, not as the seat\'s prompt', n === 2 && leadBreak !== undefined && leadBreak.agentId === undefined && leadBreak.classes === undefined && leadBreak.cacheReadPrev === 50_000, JSON.stringify(leadBreak))
+  await drive(lead, 50_000)
+  n = await drive(fold(lead, { agentId: 'aforkminted0001' }), 50_500)
+  check('the lead\'s fork fold, whose fork-minted agentId names no lane, is read against the lead\'s lane', n === 2, `receipts=${n}: ${det.recentCacheBreakReceipts().at(-1)?.reason}`)
+  n = await drive(fold(lead, { agentId: 'aforkminted0002', toolSchemas: TOOLS('Alpha', 'Beta', 'Gamma') as never }), 5_000)
+  const leadFoldBreak = det.recentCacheBreakReceipts().at(-1)
+  check('and a lead fold that changed the lead\'s tools is diagnosed as that change', n === 3 && leadFoldBreak?.classes?.addedTools.join(',') === 'Gamma' && leadFoldBreak.classes.systemPromptChanged === false, JSON.stringify(leadFoldBreak?.classes))
+}
+
 console.log(
   failures === 0
     ? '\n ✅ CACHE-BREAK DETECTOR RECONNECTED (three lanes, Mercury-native receipts)'

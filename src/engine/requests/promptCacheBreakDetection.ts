@@ -181,7 +181,7 @@ const laneStates = new Map<string, LaneState>()
 const receipts: PromptCacheBreakReceipt[] = []
 
 function resolveStateKey(querySource: string, agentId?: string | null): string | null {
-  if (querySource === 'compact') return 'main_thread'
+  if (querySource === 'compact') return agentId !== undefined && agentId !== null && laneStates.has(agentId) ? agentId : 'main_thread'
   if (!TRACKED_SOURCE_PREFIXES.some(prefix => querySource.startsWith(prefix))) return null
   return agentId !== undefined && agentId !== null ? agentId : querySource
 }
