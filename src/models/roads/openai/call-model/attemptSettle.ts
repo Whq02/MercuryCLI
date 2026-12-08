@@ -29,6 +29,7 @@ export function mapOpenaiUsageToAnthropic(usage: OpenaiUsage | undefined, webSea
     ...EMPTY_USAGE,
     input_tokens: Math.max(0, total - cached - written),
     output_tokens: usage?.outputTokens ?? 0,
+    output_tokens_details: usage?.reasoningOutputTokens === undefined ? null : { thinking_tokens: usage.reasoningOutputTokens },
     cache_read_input_tokens: cached,
     cache_creation_input_tokens: written,
     server_tool_use: { ...EMPTY_USAGE.server_tool_use, web_search_requests: webSearchRequests },
