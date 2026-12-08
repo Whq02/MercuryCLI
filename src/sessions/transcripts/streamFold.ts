@@ -5,26 +5,19 @@ import type { Entry } from './transcriptEntries.js'
 import { classifyLoadLine, SKIP_BEFORE_FOLD_BOUNDARY_THRESHOLD } from './sessionStoragePortable.js'
 import { applyTranscriptEntry, type TranscriptFoldState } from './fold.js'
 import { indexLine, selectBranchIds, type IndexedLine } from './branchSelection.js'
-import { rangeFromFd, transcriptLineBytes, transcriptReaderCensus } from './transcriptBytes.js'
+import { bufferedRangesFromFd, transcriptLineBytes } from './transcriptBytes.js'
 
-const METADATA_TYPE_MARKERS = [
-  '"metaKind":"summary"',
-  '"metaKind":"custom-title"',
-  '"metaKind":"tag"',
-  '"metaKind":"agent-name"',
-  '"metaKind":"agent-color"',
-  '"metaKind":"agent-setting"',
-  '"metaKind":"session-brief"',
-  '"metaKind":"session-brief-add"',
-  '"metaKind":"mode"',
-  '"metaKind":"advisor-switch"',
-  '"metaKind":"swarm-switch"',
-  '"metaKind":"model"',
-  '"metaKind":"worktree-state"',
-  '"metaKind":"pr-link"',
-]
-const METADATA_MARKER_BUFS = METADATA_TYPE_MARKERS.map(m => Buffer.from(m))
-const previousPartMetadata = new Set(METADATA_TYPE_MARKERS.map(marker => /"metaKind":"([^"]+)"/.exec(marker)![1]!))
+const META_KIND = Buffer.from('"metaKind":"')
+const previousPartMetadata = new Set(['summary', 'custom-title', 'tag', 'agent-name', 'agent-color', 'agent-setting', 'session-brief', 'session-brief-add', 'mode', 'advisor-switch', 'swarm-switch', 'model', 'worktree-state', 'pr-link'])
+
+function hasPreviousPartMetadata(bytes: Buffer): boolean {
+  for (let at = bytes.indexOf(META_KIND); at !== -1; at = bytes.indexOf(META_KIND, at + META_KIND.length)) {
+    const from = at + META_KIND.length
+    const end = bytes.subarray(from, from + 32).indexOf(34)
+    if (end >= 0 && previousPartMetadata.has(bytes.toString('latin1', from, from + end))) return true
+  }
+  return false
+}
 
 export async function streamFold(path: string, fold: TranscriptFoldState, start: number, end: number, ino: number, plan: boolean, prune: boolean, committedOnly = false, accepts?: (e: Entry) => boolean) {
   const accounting = { malformed: 0, invalid: 0, totalLines: 0 }
@@ -53,12 +46,7 @@ export async function streamFold(path: string, fold: TranscriptFoldState, start:
     let rows: IndexedLine[] = []
     const meta: IndexedLine[] = []
     let snapshot: IndexedLine | null = null
-    const read = (r: IndexedLine): Buffer => {
-      const bytes = rangeFromFd(fd, r.from, r.to)
-      if (bytes.length !== r.to - r.from) throw new Error(`History changed during the read: ${path}`)
-      transcriptReaderCensus.bytesRead += bytes.length
-      return bytes
-    }
+    const read = bufferedRangesFromFd(fd, end, path)
     for (const bytes of transcriptLineBytes(path, { start, end, opened: fd })) {
       const at = physical
       physical += bytes.length
@@ -77,7 +65,7 @@ export async function streamFold(path: string, fold: TranscriptFoldState, start:
         if (disposition.preserved) preserved = true
         else { rows = []; boundary = at; preserved = false; snapshot = null }
       }
-      if (METADATA_MARKER_BUFS.some(marker => bytes.includes(marker))) meta.push(row)
+      if (hasPreviousPartMetadata(bytes)) meta.push(row)
       rows.push(row)
     }
     if (plan) {
