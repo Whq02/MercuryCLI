@@ -60,11 +60,16 @@ process.stdin.on('data', chunk => {
       }
     } else if (row.method === 'textDocument/codeAction' && mode === 'command-action') {
       const uri = row.params.textDocument.uri
-      send({ id: row.id, result: ['fix', 'noEdit', 'double'].map(id => ({ title: id, kind: 'quickfix', command: { title: id, command: `fixture.${id}`, arguments: [uri] } })) })
+      send({ id: row.id, result: ['fix', 'noEdit', 'double', 'resolve'].map(id => ({ title: id, kind: 'quickfix', command: { title: id, command: `fixture.${id}`, arguments: [uri] } })) })
+    } else if (row.method === 'codeAction/resolve' && mode === 'command-action') {
+      const action = row.params
+      const uri = action.command.arguments[0]
+      const edit = { changes: { [uri]: [{ range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } }, newText: '// resolved\n' }] } }
+      send({ id: row.id, result: action.title === 'resolve' ? { ...action, edit } : action })
     } else if (row.method === 'initialize') {
       if (mode === 'never-initialize') continue
       if (refuseInitialize) send({ id: row.id, error: { code: -32603, message: "no resolvable 'typescript' package from workspace root /fixture-project" } })
-      else send({ id: row.id, result: { capabilities: { textDocumentSync: 1, ...(mode === 'command-action' ? { codeActionProvider: true, executeCommandProvider: { commands: ['fixture.fix', 'fixture.noEdit', 'fixture.double'] } } : {}), diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: false } } } })
+      else send({ id: row.id, result: { capabilities: { textDocumentSync: 1, ...(mode === 'command-action' ? { codeActionProvider: { resolveProvider: true }, executeCommandProvider: { commands: ['fixture.fix', 'fixture.noEdit', 'fixture.double'] } } : {}), diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: false } } } })
     } else if (row.method === 'textDocument/diagnostic') {
       if (mode === 'refuse-diagnostics') send({ id: row.id, error: { code: -32603, message: 'TypeScript diagnostic request failed: fixture compiler failure' } })
       else if (mode === 'never-answer-diagnostics') continue

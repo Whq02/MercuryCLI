@@ -78,7 +78,7 @@ async function resolveActionEdit(
     (capabilities?.codeActionProvider as { resolveProvider?: boolean } | undefined)
       ?.resolveProvider,
   )
-  if (!resolveProvider || typeof action.command === 'string' || (action.command && action.data === undefined)) return { command: commandOf(action) }
+  if (!resolveProvider || typeof action.command === 'string') return { command: commandOf(action) }
   try {
     const resolved = await request<WireCodeAction | null>(
       'codeAction/resolve',
@@ -90,7 +90,8 @@ async function resolveActionEdit(
     logForDebugging(
       `lsp ops: codeAction/resolve failed for "${action.title}": ${failure}`,
     )
-    return { resolveFailure: failure }
+    const command = commandOf(action)
+    return command ? { command } : { resolveFailure: failure }
   }
 }
 

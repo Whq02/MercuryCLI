@@ -171,6 +171,8 @@ process.env.MERCURY_LSP_SERVERS = JSON.stringify(fixtureServer('command', FAILIN
   try {
     const initial = readFileSync(lib, 'utf8')
     const select = { filePath: lib, line: 1, character: 1, actionIndex: 0 }
+    const resolved = await door.drive({ ...select, actionIndex: 3 })
+    check('command-bearing literals resolve to edits without data or an executable command', typeof resolved.data?.plan === 'string' && resolved.text.includes('// resolved') && readFileSync(lib, 'utf8') === initial, resolved.text)
     const preview = await door.drive(select)
     if (process.platform === 'win32' || (process.platform === 'linux' && /write confinement unavailable/.test(preview.text))) {
       check('unavailable write confinement fails closed', preview.isError && /write confinement unavailable/.test(preview.text), preview.text)
