@@ -1,3 +1,4 @@
+import type { AssistantMessage } from '../message-shapes/message.js'
 import type { ContentBlock, ContentBlockParam } from '../message-shapes/wire.js'
 import type { ReasoningRow, TextRow, ToolCallRow, ToolResultRow } from './vocabulary.js'
 
@@ -74,4 +75,15 @@ export function hasTextContent(content: unknown): boolean {
     const block = value as { type?: unknown; text?: unknown } | null
     return block?.type === 'text' && typeof block.text === 'string' && block.text !== ''
   })
+}
+export function providerTurnsOf(later: AssistantMessage) {
+  return {
+    ...(later.apexProviderTurn !== undefined ? { apexProviderTurn: later.apexProviderTurn } : {}),
+    ...(later.geminiProviderTurn !== undefined ? { geminiProviderTurn: later.geminiProviderTurn } : {}),
+    ...(later.kimiProviderTurn !== undefined ? { kimiProviderTurn: later.kimiProviderTurn } : {}),
+    ...(later.xaiProviderTurn !== undefined ? { xaiProviderTurn: later.xaiProviderTurn } : {}),
+    ...(later.openrouterProviderTurn !== undefined ? { openrouterProviderTurn: later.openrouterProviderTurn } : {}),
+    ...(later.zenProviderTurn !== undefined ? { zenProviderTurn: later.zenProviderTurn } : {}),
+    ...(later.compatProviderTurn !== undefined ? { compatProviderTurn: later.compatProviderTurn } : {}),
+  }
 }

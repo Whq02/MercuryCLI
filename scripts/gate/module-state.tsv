@@ -5223,8 +5223,7 @@ src/sessions/transcripts/sessionStoragePortable.ts	storeSpellingRules	process	mo
 src/sessions/transcripts/sessionWriter.ts	exitHook	process	module	one-shot guard registering process exit handler for held writer locks
 src/sessions/transcripts/sessionWriter.ts	held	process	module	process-wide Set of acquired .writer.lock file paths unlinked on process exit
 src/sessions/transcripts/sessionWriter.ts	owner	process	module	Load-time definition shared by all callers
-src/sessions/transcripts/streamFold.ts	METADATA_MARKER_BUFS	process	module	Read-only byte forms of the transcript metadata markers
-src/sessions/transcripts/streamFold.ts	METADATA_TYPE_MARKERS	process	module	Fixed text markers for transcript metadata records
+src/sessions/transcripts/streamFold.ts	META_KIND	process	module	Load-time buffer pattern with no local writer
 src/sessions/transcripts/streamFold.ts	previousPartMetadata	process	module	Fixed metadata kinds read from earlier transcript parts
 src/sessions/transcripts/transcriptBytes.ts	nodeTranscriptReaderIo	process	module	Load-time table with no local writer
 src/sessions/transcripts/transcriptBytes.ts	transcriptIo	test	module	test-only IO hook mutated solely by setTranscriptReaderIoForTesting

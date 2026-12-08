@@ -1,5 +1,5 @@
 import type { ContentBlock, ContentBlockParam, ToolResultBlockParam } from './wire.js'
-import { clientCallItemsOf, contentItemOf, contentItemsOf, resultItemsOf, storedBlocksOf } from '../rows/content.js'
+import { clientCallItemsOf, contentItemOf, contentItemsOf, resultItemsOf, providerTurnsOf, storedBlocksOf } from '../rows/content.js'
 import { getStrictToolResultPairing } from '../../boot/process-state/processState.js'
 import { NO_CONTENT_MESSAGE } from './noContentMessage.js'
 import type { AssistantMessage, UserMessage } from './message.js'
@@ -164,11 +164,7 @@ function sameReply(earlier: AssistantMessage, later: AssistantMessage): boolean 
 function foldedReply(earlier: AssistantMessage, later: AssistantMessage): AssistantMessage {
   return {
     ...earlier,
-    ...(later.apexProviderTurn !== undefined ? { apexProviderTurn: later.apexProviderTurn } : {}),
-    ...(later.geminiProviderTurn !== undefined ? { geminiProviderTurn: later.geminiProviderTurn } : {}),
-    ...(later.kimiProviderTurn !== undefined ? { kimiProviderTurn: later.kimiProviderTurn } : {}),
-    ...(later.xaiProviderTurn !== undefined ? { xaiProviderTurn: later.xaiProviderTurn } : {}),
-    ...(later.openrouterProviderTurn !== undefined ? { openrouterProviderTurn: later.openrouterProviderTurn } : {}),
+    ...providerTurnsOf(later),
     message: {
       ...earlier.message,
       content: [...storedBlocksOf(earlier.message.content), ...storedBlocksOf(later.message.content)] as ContentBlock[],

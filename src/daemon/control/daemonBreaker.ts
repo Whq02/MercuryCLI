@@ -46,6 +46,8 @@ export class DaemonBreaker {
   private consecutiveFailures = 0
   private window: boolean[] = []
   private openedAt = 0
+  private generation = 0
+  private probe = false
 
   constructor(config: DaemonBreakerConfig = {}) {
     this.consecutiveFails =
@@ -70,6 +72,8 @@ export class DaemonBreaker {
   }
 
   private trip(): void {
+    this.generation++
+    this.probe = false
     this.state = 'open'
     this.openedAt = this.now()
   }
@@ -139,7 +143,21 @@ export class DaemonBreaker {
 
   shouldSuppressFire(): boolean {
     this.settleCooldown()
-    return this.state === 'open'
+    return this.state === 'open' || this.probe
+  }
+
+  reserveDispatch(): ((outcome: 'ok' | 'failed' | 'timeout') => void) | null {
+    if (this.shouldSuppressFire()) return null
+    this.probe = this.state === 'half-open'
+    const generation = this.generation
+    let settled = false
+    return outcome => {
+      if (settled || this.generation !== generation) return
+      settled = true
+      this.probe = false
+      if (outcome === 'timeout') this.recordTimeout()
+      else this.recordResult(outcome === 'ok')
+    }
   }
 
   getState(): BreakerState {

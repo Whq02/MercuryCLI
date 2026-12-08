@@ -150,7 +150,7 @@ export function applyBlockDelta(contentBlocks: (BetaContentBlock | ConnectorText
       break
     case 'signature_delta':
       if (block.type !== 'thinking') throw new Error('Content block is not a thinking block')
-      block.signature = delta.signature
+      block.signature += delta.signature
       break
     case 'thinking_delta':
       if (block.type !== 'thinking') throw new Error('Content block is not a thinking block')

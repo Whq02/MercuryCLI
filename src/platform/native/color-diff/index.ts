@@ -364,7 +364,21 @@ type CharRange = { start: number; end: number }
 const WORD_DIFF_THRESHOLD = 0.4
 
 function wordDiff(oldText: string, newText: string): { removed: CharRange[]; added: CharRange[] } {
-  const parts = diffArrays(tokenize(oldText), tokenize(newText))
+  const length = oldText.length + newText.length
+  if (5 * Math.abs(oldText.length - newText.length) > 2 * length) return { removed: [], added: [] }
+  const oldTokens = tokenize(oldText)
+  const newTokens = tokenize(newText)
+  const counts = new Map<string, number>()
+  for (const token of oldTokens) counts.set(token, (counts.get(token) ?? 0) + 1)
+  let common = 0
+  for (const token of newTokens) {
+    const count = counts.get(token) ?? 0
+    if (count === 0) continue
+    common += token.length
+    counts.set(token, count - 1)
+  }
+  if (10 * common < 3 * length) return { removed: [], added: [] }
+  const parts = diffArrays(oldTokens, newTokens)
   const removed: CharRange[] = []
   const added: CharRange[] = []
   let oldOffset = 0

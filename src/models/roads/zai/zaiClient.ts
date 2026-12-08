@@ -92,6 +92,7 @@ export type ZaiFinishReason =
   | 'other'
 
 export interface ZaiUsage {
+  reasoningTokens?: number
   inputTokens: number
   outputTokens: number
   cachedInputTokens?: number
@@ -245,6 +246,8 @@ export async function* streamZaiChat(options: ZaiStreamOptions): AsyncGenerator<
   options.signal?.addEventListener('abort', onOuterAbort, { once: true })
   const totalTimer = startTimeout(() => controller.abort(), TOTAL_TIMEOUT_MS)
   totalTimer.unref?.()
+  let firstByteTimer: ReturnType<typeof startTimeout> | undefined
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
   let idleWatchdog: StreamIdleWatchdog | null = null
 
   const toolAcc = new Map<number, ToolCallAccumulator>()
@@ -270,7 +273,7 @@ export async function* streamZaiChat(options: ZaiStreamOptions): AsyncGenerator<
     }
     options.firstByte?.onWait?.(wait)
     let firstByteFired = false
-    const firstByteTimer = startTimeout(() => {
+    firstByteTimer = startTimeout(() => {
       firstByteFired = true
       controller.abort()
     }, firstByteBudget)
@@ -337,7 +340,7 @@ export async function* streamZaiChat(options: ZaiStreamOptions): AsyncGenerator<
       return
     }
 
-    const reader = response.body.getReader()
+    reader = response.body.getReader()
     const decoder = new SseDecoder()
     const watchdog = createStreamIdleWatchdog({ timeoutMs: idleMs, silentAfterHeadersMs: options.silentAfterHeadersMs ?? null })
     idleWatchdog = watchdog
@@ -450,6 +453,9 @@ export async function* streamZaiChat(options: ZaiStreamOptions): AsyncGenerator<
       }
     }
   } finally {
+    if (firstByteTimer !== undefined) stopTimeout(firstByteTimer)
+    void reader?.cancel().catch(passedOver)
+    reader?.releaseLock()
     stopTimeout(totalTimer)
     idleWatchdog?.stop()
     options.signal?.removeEventListener('abort', onOuterAbort)
@@ -513,11 +519,13 @@ function decodeChunk(parsed: unknown, toolAcc: Map<number, ToolCallAccumulator>,
   const usage = asRecord(o?.usage)
   if (usage && (typeof usage.prompt_tokens === 'number' || typeof usage.completion_tokens === 'number')) {
     const details = asRecord(usage.prompt_tokens_details)
+    const output = asRecord(usage.completion_tokens_details)
     out.push({
       type: 'usage',
       usage: {
         inputTokens: typeof usage.prompt_tokens === 'number' ? usage.prompt_tokens : 0,
         outputTokens: typeof usage.completion_tokens === 'number' ? usage.completion_tokens : 0,
+        ...(typeof output?.reasoning_tokens === 'number' ? { reasoningTokens: output.reasoning_tokens } : {}),
         ...(typeof details?.cached_tokens === 'number' ? { cachedInputTokens: details.cached_tokens } : {}),
       },
     })

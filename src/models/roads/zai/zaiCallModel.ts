@@ -143,6 +143,7 @@ export function mapZaiUsageToAnthropic(usage: ZaiUsage | undefined): typeof EMPT
     ...EMPTY_USAGE,
     input_tokens: Math.max(0, total - cached),
     output_tokens: usage?.outputTokens ?? 0,
+    output_tokens_details: usage?.reasoningTokens === undefined ? null : { thinking_tokens: usage.reasoningTokens },
     cache_read_input_tokens: cached,
   }
 }

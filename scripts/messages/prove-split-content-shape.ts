@@ -34,3 +34,9 @@ try {
   console.log('FAIL: merging a resumed string-shaped assistant turn emits character strings instead of content blocks; fix mergeAssistantMessages in src/engine/messages/merge.ts so string content becomes whole text blocks and the left uuid, message id and content stay untouched')
   throw error
 }
+for (const field of ['apexProviderTurn', 'xaiProviderTurn', 'geminiProviderTurn', 'kimiProviderTurn', 'openrouterProviderTurn', 'zenProviderTurn', 'compatProviderTurn']) {
+  const record = { model: 'fixture', items: [], responseId: field }
+  const later = { ...right, [field]: record }
+  assert.equal(foldSplitTurnsForWire([left, later])[0][field], record, `fold lost ${field}`)
+  assert.equal(mergeAssistantMessages(left, later)[field], record, `merge lost ${field}`)
+}

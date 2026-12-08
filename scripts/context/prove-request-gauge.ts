@@ -82,3 +82,16 @@ const oldHistory = [...history, oldResponse]
 assert.equal(gauge.bindRequestGauge(oldHistory, requestKey, 0, fixed).tokens, 150100)
 assert.equal(gauge.bindRequestGauge(oldHistory, requestKey, 1, fixed, true).source, 'estimate')
 console.log('PASS an unstamped settled input survives restart until an explicit projection rebases it')
+for (const ratio of [0.9, 2]) {
+  const prior = { ...second, contextGauge: { ...second.contextGauge!, density: { ratio, samples: 1, residuals: [] } } }
+  for (const raw of [999, 1000]) {
+    const content = [{ type: 'text', text: 'abcd'.repeat(raw) }]
+    const forecast = (blocks: unknown[]) => gauge.bindRequestGauge([...next, prior, user('tail', blocks)], requestKey, 0, fixed)
+    const text = forecast(content)
+    assert.equal(text.tokens - text.anchorTokens, Math.round(raw * ratio), `request gauge at ${raw} with density ${ratio}`)
+    assert.equal(text.tailCalibratable, raw >= 1000)
+    const mixed = forecast([...content, { type: 'input_image', image_url: 'fixture' }])
+    assert.equal(mixed.tokens - mixed.anchorTokens, Math.round(raw * ratio) + 2000)
+    assert.equal(mixed.tailCalibratable, false)
+  }
+}

@@ -174,7 +174,8 @@ section('the stream side — fixture SSE frames fold into the lane\'s own conten
     sse('message_start', { type: 'message_start', message: { id: 'msg_fixture_stream', type: 'message', role: 'assistant', model, content: [], stop_reason: null, stop_sequence: null, usage } }),
     sse('content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } }),
     sse('content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'fixture thought' } }),
-    sse('content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: 'sig-stream-1' } }),
+    sse('content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: 'sig-stream-' } }),
+    sse('content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: '1' } }),
     sse('content_block_stop', { type: 'content_block_stop', index: 0 }),
     sse('content_block_start', { type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } }),
     sse('content_block_delta', { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: 'Nine words, four of them unique.' } }),
@@ -212,6 +213,7 @@ section('the stream side — fixture SSE frames fold into the lane\'s own conten
     if ((ev as { type: string }).type === 'assistant') rows.push(ev as AssistantMessage)
   }
   clearTimeout(deadline)
+  check('signature fragments concatenate on the thinking row', rows.some(row => row.message.content.some(block => block.type === 'thinking' && block.signature === 'sig-stream-1')))
   const settled = rows.at(-1)
   check('the lane settled one assistant message', settled !== undefined, anthropicWireHint + ' so a finished stream yields an assistant message')
   if (settled) {
@@ -225,6 +227,12 @@ section('the stream side — fixture SSE frames fold into the lane\'s own conten
     check('the settled row carries the stream\'s model and id', settled.message.model === 'claude-sonnet-5' && settled.message.id === 'msg_fixture_stream', anthropicWireHint + ' so the settled row keeps the stream model and message id')
   }
 }
+
+const { AnthropicStream } = await import('../../src/models/roads/anthropic/anthropicStream.js')
+const ending = AnthropicStream.fromSSEResponse(new Response('event: message_stop\ndata: {"type":"message_stop"}'), new AbortController())
+const finalFrames = []
+for await (const event of ending) finalFrames.push(event.type)
+check('EOF dispatches the final complete Anthropic event without a blank line', finalFrames.join() === 'message_stop')
 
 console.log(failures === 0 ? '\n✅ ANTHROPIC DIALECT CONTRACT GREEN' : `\n❌ ${failures} ANTHROPIC DIALECT CHECK(S) FAILED`)
 process.exit(failures === 0 ? 0 : 1)

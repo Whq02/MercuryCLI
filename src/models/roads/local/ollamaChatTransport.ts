@@ -352,6 +352,8 @@ export async function* streamOllamaChat(options: CompatStreamOptions, knobs: Oll
   unrefTimer(totalTimer)
   let idleWatchdog: StreamIdleWatchdog | null = null
   let silenceWatch: ReturnType<typeof startLocalSilenceWatch> | null = null
+  let firstByteTimer: TimerHandle | null = null
+  let ingestWatch: ReturnType<typeof startLocalIngestWatch> | null = null
   let reader: ReadableStreamDefaultReader<Uint8Array> | null = null
   let ingestMs: number | null = null
   const calls: CompatCompletedToolCall[] = []
@@ -379,7 +381,6 @@ export async function* streamOllamaChat(options: CompatStreamOptions, knobs: Oll
     const publish = (next: RequestWaitV1 | null): void => options.firstByte?.onWait?.(next)
     publish(wait)
     let firstByteFired = false
-    let firstByteTimer: TimerHandle | null = null
     const ingest = { ingestStartedAt: timers.now() }
     const armFirstByte = (): void => {
       firstByteTimer = timers.setTimeout(() => {
@@ -388,7 +389,7 @@ export async function* streamOllamaChat(options: CompatStreamOptions, knobs: Oll
       }, wait.budgetMs)
       unrefTimer(firstByteTimer)
     }
-    const ingestWatch = local === undefined ? null : startLocalIngestWatch(ingest, local, { timers, publish, wait, cut, controller, askLoadedAtSend: false })
+    ingestWatch = local === undefined ? null : startLocalIngestWatch(ingest, local, { timers, publish, wait, cut, controller, askLoadedAtSend: false })
     if (local === undefined) armFirstByte()
     hop.onLeave = () => {
       if (local === undefined) return
@@ -469,6 +470,7 @@ export async function* streamOllamaChat(options: CompatStreamOptions, knobs: Oll
       return
     }
     reader = response.body.getReader()
+    const decoder = new TextDecoder()
     const splitter = new LineSplitter()
     const watchdog = local === undefined ? createStreamIdleWatchdog({ timeoutMs: idleMs }) : null
     idleWatchdog = watchdog
@@ -511,10 +513,11 @@ export async function* streamOllamaChat(options: CompatStreamOptions, knobs: Oll
         )
         return
       }
-      const text = chunk.done ? '' : Buffer.from(chunk.value!).toString('utf8')
+      const text = chunk.done ? decoder.decode() : decoder.decode(chunk.value, { stream: true })
       totalChars += text.length
       if (head.length < OLLAMA_WIRE_DUMP_CHARS) head += text.slice(0, OLLAMA_WIRE_DUMP_CHARS - head.length)
-      const lines = chunk.done ? splitter.flush() : splitter.push(text)
+      const lines = splitter.push(text)
+      if (chunk.done) lines.push(...splitter.flush())
       if (lines.length > 0) relay.noteEvent()
       else relay.noteChunk()
       for (const line of lines) {
@@ -548,12 +551,15 @@ export async function* streamOllamaChat(options: CompatStreamOptions, knobs: Oll
       yield fault({ kind: 'truncated-stream', code: 'no-finish', message: 'stream ended without a done row', retryable: true })
     }
   } finally {
+    if (firstByteTimer !== null) timers.clearTimeout(firstByteTimer)
+    ingestWatch?.stop()
     timers.clearTimeout(totalTimer)
     idleWatchdog?.stop()
     silenceWatch?.stop()
     options.signal?.removeEventListener('abort', onOuterAbort)
-    controller.abort()
     void reader?.cancel().catch(passedOver)
+    reader?.releaseLock()
+    controller.abort()
     if (shape.ended === 'open') shape.ended = options.signal?.aborted === true ? 'cancelled' : 'abandoned'
     logForDebugging(ollamaWireDumpLine(options.request.model, shape, head, totalChars))
   }

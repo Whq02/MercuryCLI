@@ -23,6 +23,10 @@ mock.module('../../src/screen/settings/useSettings.js', () => ({
   useSettings: () => ({ view: { syntaxOff: false } }),
   useSettingsMaybe: () => undefined,
 }))
+const diff = await import('diff')
+const { diffArrays } = diff
+let wordDiffs = 0
+mock.module('diff', () => ({ ...diff, diffArrays: (...args: Parameters<typeof diffArrays>) => { wordDiffs++; return diffArrays(...args) } }))
 const { render, Box, flushPendingSyncWork } = await import('../../src/screen/themedRenderer.js')
 const { default: instances } = await import('../../src/screen/renderer/instances.js')
 const { StructuredDiff } = await import('../../src/screen/structured-diff/StructuredDiff.js')
@@ -62,6 +66,11 @@ async function paint(patch: StructuredPatchHunk, plain: boolean): Promise<{ line
   }
 }
 
+for (const [old, next, expected] of [['xyz', 'x'.repeat(30), 0], ['aaa!!', 'bbb??', 0], ['abc!!', 'abc??', 1]] as const) {
+  const before = wordDiffs
+  new ColorDiff({ oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, lines: [`-${old}`, `+${next}`] }, undefined, 'x.txt').render('dark', 60, false)
+  check('Word Myers runs only when highlights cannot be excluded', wordDiffs - before === expected, `${old} to ${next}: ${wordDiffs - before} calls, expected ${expected}`)
+}
 const fixtures: [string, StructuredPatchHunk, number[]][] = [
   ['distinct starts', { oldStart: 8, oldLines: 3, newStart: 20, newLines: 3, lines: [' context', '-old', '+new', ' tail'] }, [20, 9, 21, 22]],
   ['multiple removal runs', { oldStart: 8, oldLines: 4, newStart: 20, newLines: 2, lines: ['-one', ' two', '-three', ' four'] }, [8, 20, 10, 21]],

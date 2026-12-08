@@ -16,6 +16,23 @@ export function rangeFromFd(fd: number, start: number, end: number): Buffer {
   return buf.subarray(0, read)
 }
 
+export function bufferedRangesFromFd(fd: number, end: number, path: string): (range: { from: number; to: number }) => Buffer {
+  let offset = 0
+  let previousEnd = -1
+  let buffer: Buffer = Buffer.alloc(0)
+  return ({ from, to }) => {
+    if (from < offset || to > offset + buffer.length) {
+      offset = from
+      const limit = from === previousEnd ? Math.min(end, Math.max(to, from + 256 * 1024)) : to
+      buffer = rangeFromFd(fd, from, limit)
+      if (buffer.length !== limit - from) throw new Error(`History changed during the read: ${path}`)
+      transcriptReaderCensus.bytesRead += buffer.length
+    }
+    previousEnd = to
+    return buffer.subarray(from - offset, to - offset)
+  }
+}
+
 export const nodeTranscriptReaderIo: TranscriptReaderIo = {
   statSync(path) {
     try {

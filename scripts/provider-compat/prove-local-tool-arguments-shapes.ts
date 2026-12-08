@@ -54,6 +54,16 @@ async function settle(events: AsyncGenerator<CompatStreamEvent>): Promise<{ call
   return { calls, reason, faults }
 }
 
+{
+  const text = 'a\u{1f600}b'
+  const bytes = Buffer.from(ndjson([{ message: { role: 'assistant', content: text }, done: false }, { done: true, done_reason: 'stop' }]).trimEnd())
+  const cut = bytes.indexOf(0xf0) + 2
+  const fetchImpl = (async () => new Response(new ReadableStream({ start(c) { c.enqueue(bytes.subarray(0, cut)); c.enqueue(bytes.subarray(cut)); c.close() } }))) as typeof fetch
+  let answer = ''
+  for await (const event of streamOllamaChat({ url: 'http://fixture.invalid/api/chat', request, fetchImpl }, {})) if (event.type === 'text-delta') answer += event.text
+  check('Ollama split UTF-8 scalar survives NDJSON decode', answer === text, answer)
+}
+
 async function ollama(args: unknown): Promise<Awaited<ReturnType<typeof settle>>> {
   const body = ndjson([
     { model: 'qwen3.5:9b', message: { role: 'assistant', content: '', tool_calls: [{ function: { name: 'Read', arguments: args } }] }, done: false },

@@ -185,7 +185,7 @@ export function getRetryDelay(
   maxDelayMs: number = MAX_DELAY_MS,
 ): number {
   const asked = retryAfterHeaderMs(retryAfterHeader)
-  if (asked !== undefined) return Math.min(asked, MAX_RETRY_AFTER_MS)
+  if (asked !== undefined) return Math.min(asked + 1 + Math.floor(Math.random() * Math.min(250, asked * 0.1)), MAX_RETRY_AFTER_MS)
   const base = Math.min(BASE_DELAY_MS * 2 ** (attempt - 1), maxDelayMs)
   return jitterRetryDelay(base)
 }

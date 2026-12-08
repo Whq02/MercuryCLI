@@ -1,3 +1,4 @@
+import { diffArrays } from 'diff'
 import {
   chmodSync,
   closeSync,
@@ -95,14 +96,54 @@ export async function getFileModificationTimeAsync(path: string): Promise<number
 
 const ALIGNMENT_CELL_BUDGET = 4_000_000
 
+function pairAlignedGaps(owner: number[], oldLength: number): number[] {
+  let rawStart = 0
+  let newStart = 0
+  for (let next = 0; next <= owner.length; next++) {
+    const old = next === owner.length ? oldLength : owner[next]!
+    if (old === -1) continue
+    if (old - rawStart === next - newStart) {
+      for (let i = newStart; i < next; i++) owner[i] = rawStart + i - newStart
+    }
+    rawStart = old + 1
+    newStart = next + 1
+  }
+  return owner
+}
+
 function alignReplacedLines(rawNormalized: string[], updated: string[]): number[] {
   const owner = new Array<number>(updated.length).fill(-1)
   const n = rawNormalized.length
   const m = updated.length
   if (n === 0 || m === 0) return owner
   if (n * m > ALIGNMENT_CELL_BUDGET) {
-    if (n === m) for (let i = 0; i < m; i++) owner[i] = i
-    return owner
+    const spans = diffArrays(rawNormalized, updated, { maxEditLength: 512 })
+    let old = 0
+    let next = 0
+    if (spans) {
+      for (const span of spans) {
+        if (!span.added && !span.removed) {
+          for (let i = 0; i < span.count; i++) owner[next + i] = old + i
+        }
+        if (!span.added) old += span.count
+        if (!span.removed) next += span.count
+      }
+    } else {
+      const positions = new Map<string, number[]>()
+      for (let i = n - 1; i >= 0; i--) {
+        const line = rawNormalized[i]!
+        const indices = positions.get(line)
+        if (indices) indices.push(i)
+        else positions.set(line, [i])
+      }
+      for (; next < m; next++) {
+        const indices = positions.get(updated[next]!)
+        while (indices?.length && indices.at(-1)! < old) indices.pop()
+        const at = indices?.pop()
+        if (at !== undefined) { owner[next] = at; old = at + 1 }
+      }
+    }
+    return pairAlignedGaps(owner, n)
   }
   const width = m + 1
   const table = new Uint32Array((n + 1) * width)
@@ -116,29 +157,18 @@ function alignReplacedLines(rawNormalized: string[], updated: string[]): number[
   }
   let i = 0
   let j = 0
-  let rawGapStart = 0
-  let updatedGapStart = 0
-  const pairGap = (rawEnd: number, updatedEnd: number): void => {
-    if (rawEnd - rawGapStart === updatedEnd - updatedGapStart) {
-      for (let k = 0; k < updatedEnd - updatedGapStart; k++) owner[updatedGapStart + k] = rawGapStart + k
-    }
-  }
   while (i < n && j < m) {
     if (rawNormalized[i] === updated[j]) {
-      pairGap(i, j)
       owner[j] = i
       i++
       j++
-      rawGapStart = i
-      updatedGapStart = j
     } else if ((table[(i + 1) * width + j] as number) >= (table[i * width + j + 1] as number)) {
       i++
     } else {
       j++
     }
   }
-  pairGap(n, m)
-  return owner
+  return pairAlignedGaps(owner, n)
 }
 
 function linesWithEndings(text: string): string[] {

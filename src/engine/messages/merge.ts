@@ -1,6 +1,6 @@
 import type { ContentBlockParam, TextBlockParam, ToolResultBlockParam } from '../message-shapes/wire.js'
 import type { AssistantMessage, Message, UserMessage } from '../message-shapes/message.js'
-import { contentItemsOf, joinContentAtTextSeam, resultsFirst, storedBlocksOf } from '../rows/content.js'
+import { contentItemsOf, joinContentAtTextSeam, resultsFirst, providerTurnsOf, storedBlocksOf } from '../rows/content.js'
 import { isToolReferenceBlock } from './toolSearch.js'
 
 type ContentJoin = (left: ContentBlockParam[], right: ContentBlockParam[]) => ContentBlockParam[]
@@ -26,7 +26,7 @@ export function mergeUserMessagesAndToolResults(left: UserMessage, right: UserMe
 
 export function mergeAssistantMessages(left: AssistantMessage, right: AssistantMessage): AssistantMessage {
   const content = [...storedBlocksOf(left.message.content), ...storedBlocksOf(right.message.content)]
-  return { ...left, message: { ...left.message, content: content as AssistantMessage['message']['content'] } }
+  return { ...left, ...providerTurnsOf(right), message: { ...left.message, content: content as AssistantMessage['message']['content'] } }
 }
 
 export function mergeUserContentBlocks(left: ContentBlockParam[], right: ContentBlockParam[]): ContentBlockParam[] {

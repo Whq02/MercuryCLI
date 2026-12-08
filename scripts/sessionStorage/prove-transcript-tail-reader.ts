@@ -12,6 +12,11 @@ delete process.env.NODE_ENV
 delete process.env.MERCURY_TRANSCRIPT_READER
 delete process.env.MERCURY_RESUME_SNAPSHOT
 
+const { mock } = await import('bun:test')
+const fs = await import('node:fs')
+const { readSync } = fs
+let positionalReads = 0
+mock.module('node:fs', () => ({ ...fs, readSync(...args: Parameters<typeof readSync>) { positionalReads++; return readSync(...args) } }))
 const reader = await import('../../src/sessions/transcripts/transcriptReader.ts')
 const loading = await import('../../src/sessions/transcripts/loading.ts')
 const vnext = await import('../../src/sessions/transcripts/vnext.ts')
@@ -484,5 +489,26 @@ section('§I the daemon connector: one cold read at attach, one growth read per 
 }
 
 reader.setTranscriptReaderIoForTesting(null)
+{
+  const { streamFold } = await import('../../src/sessions/transcripts/streamFold.ts')
+  const { emptyFoldState } = await import('../../src/sessions/transcripts/fold.ts')
+  const file = join(SCRATCH, 'ten-thousand.jsonl')
+  const rows = []
+  let parent: string | null = null
+  for (let i = 0; i < 10_000; i++) {
+    const id = uid()
+    const encoded = userLine(file, id, parent, i, 'a'.repeat(3500))
+    rows.push(i === 0 ? encoded.trimEnd().split('\n').at(-1)! + '\n' : encoded)
+    parent = id
+  }
+  writeFileSync(file, rows.join(''))
+  const { size, ino } = statSync(file)
+  positionalReads = 0
+  const before = performance.now()
+  const fold = emptyFoldState()
+  const result = await streamFold(file, fold, 0, size, ino, true, true)
+  console.log(`10,000 rows, ${size} bytes: ${(performance.now() - before).toFixed(2)} ms, ${positionalReads} positional reads`)
+  check('Planned load preserves all 10,000 messages with chunk-sized reads', result.accounting.totalLines === 10_000 && fold.messages.size === 10_000 && positionalReads > 0 && positionalReads <= 6 * Math.ceil(size / 262144), JSON.stringify(result.accounting))
+}
 console.log(failures === 0 ? '\n✅ ALL TRANSCRIPT-TAIL-READER PROOFS PASS' : `\n❌ ${failures} TRANSCRIPT-TAIL-READER PROOF(S) FAILED`)
 process.exit(failures === 0 ? 0 : 1)

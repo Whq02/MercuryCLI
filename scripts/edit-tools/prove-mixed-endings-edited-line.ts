@@ -186,6 +186,13 @@ section('F. a CRLF file whose first line is longer than the ending sniff window'
 }
 
 rmSync(SCRATCH, { recursive: true, force: true })
+const middle = Array.from({ length: 1999 }, (_, i) => `line${i}${i === 900 ? '\r' : ''}\n`).join('')
+const old = `first\n${middle}last\n`
+const wanted = `new first\ninserted\n${middle}new last\n`
+check('Large edit preserves the interior CRLF', preserveUntouchedLineEndings(old, wanted.replaceAll('\r\n', '\n'), 'LF') === wanted)
+const rewritten = Array.from({ length: 2001 }, (_, i) => `rewrite${i}${i === 900 ? '\r' : ''}\n`).join('')
+const replaced = rewritten.replaceAll('rewrite', 'previous')
+check('Large aligned replacements keep their previous line endings', preserveUntouchedLineEndings(replaced, rewritten.replaceAll('\r\n', '\n'), 'LF') === rewritten)
 console.log('\n' + '─'.repeat(76))
 console.log(failures === 0 ? '  ALL PASS' : `  ${failures} FAILURE(S)`)
 process.exit(failures === 0 ? 0 : 1)

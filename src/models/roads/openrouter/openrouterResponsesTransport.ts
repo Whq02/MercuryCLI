@@ -199,6 +199,7 @@ function translate(event: OpenaiStreamEvent, state: TurnRecordState, slots: Map<
           inputTokens: event.usage.inputTokens,
           outputTokens: event.usage.outputTokens,
           ...(event.usage.cachedInputTokens !== undefined ? { cachedInputTokens: event.usage.cachedInputTokens } : {}),
+          ...(event.usage.cacheWriteInputTokens !== undefined ? { cacheWriteInputTokens: event.usage.cacheWriteInputTokens } : {}),
           ...(event.usage.reasoningOutputTokens !== undefined ? { reasoningTokens: event.usage.reasoningOutputTokens } : {}),
           ...(state.statedCostUSD !== undefined ? { statedCostUSD: state.statedCostUSD } : {}),
         },
@@ -254,6 +255,8 @@ export async function* streamOpenrouterResponses(options: CompatStreamOptions, b
   options.signal?.addEventListener('abort', onOuterAbort, { once: true })
   const totalTimer = startTimeout(() => controller.abort(), TOTAL_TIMEOUT_MS)
   totalTimer.unref?.()
+  let firstByteTimer: ReturnType<typeof startTimeout> | undefined
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
   let idleWatchdog: StreamIdleWatchdog | null = null
   const fold = new ResponsesStreamFold()
   const slots = new Map<string, number>()
@@ -275,7 +278,7 @@ export async function* streamOpenrouterResponses(options: CompatStreamOptions, b
     }
     options.firstByte?.onWait?.(wait)
     let firstByteFired = false
-    const firstByteTimer = startTimeout(() => {
+    firstByteTimer = startTimeout(() => {
       firstByteFired = true
       controller.abort()
     }, firstByteBudget)
@@ -348,7 +351,7 @@ export async function* streamOpenrouterResponses(options: CompatStreamOptions, b
       yield { type: 'stream-fault', fault: { kind: 'transport-error', code: 'no-body', message: 'response had no body', retryable: true } }
       return
     }
-    const reader = response.body.getReader()
+    reader = response.body.getReader()
     const decoder = new SseDecoder()
     const watchdog = createStreamIdleWatchdog({ timeoutMs: idleMs, silentAfterHeadersMs: options.silentAfterHeadersMs ?? null })
     idleWatchdog = watchdog
@@ -415,6 +418,9 @@ export async function* streamOpenrouterResponses(options: CompatStreamOptions, b
       }
     }
   } finally {
+    if (firstByteTimer !== undefined) stopTimeout(firstByteTimer)
+    void reader?.cancel().catch(passedOver)
+    reader?.releaseLock()
     stopTimeout(totalTimer)
     options.firstByte?.onWait?.(null)
     idleWatchdog?.stop()

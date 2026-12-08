@@ -481,10 +481,14 @@ section('L3 BACKFILL — adds-only clones the yield; the ORIGINAL flows to the A
   const r = record(
     await run({
       tools: [adds],
-      script: [[y(original)], [y(asstText('done'))]],
+      script: [[y(original), { kind: 'do', fn: () => {
+        Object.assign(original, { apexProviderTurn: { model: 'settled', items: [] } })
+        Object.assign(original.message, { usage: { input_tokens: 12345 }, stop_reason: 'tool_use' })
+      } }], [y(asstText('done'))]],
     }),
   )
   const yieldedAsst = r.yields.find(m => (m as AnyMsg).type === 'assistant') as AnyMsg
+  check('yielded backfill retains post-yield provider continuation and usage', yieldedAsst.apexProviderTurn === original.apexProviderTurn && (yieldedAsst.message as typeof original.message).usage.input_tokens === 12345)
   check('assistant yielded', yieldedAsst !== undefined)
   check('adds-only: the yielded assistant is a CLONE', yieldedAsst !== original)
   const yieldedInput = (
