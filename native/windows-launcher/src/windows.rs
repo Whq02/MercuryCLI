@@ -4,8 +4,8 @@ use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
 use super::{
-    child, mint_launch_id, nonempty_env, prepare_cache, probe, supported_version, takeover, Rung,
-    NODE_MINIMUM, NODE_RANGE,
+    child, mint_launch_id, nonempty_env, prepare_cache, probe, read_payload, supported_version,
+    takeover, version_ask, Rung, NODE_MINIMUM, NODE_RANGE,
 };
 
 const RESET: &str = "\x1b[?2026l\x1b[0m\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[?1007l\x1b[?1049l\x1b[?1004l\x1b[?25h\x1b]111\x07";
@@ -66,41 +66,64 @@ fn heal() {
 
 pub fn boot(dir: &Path, rung: &Rung, args: &[OsString], dry_run: bool) -> Result<i32, String> {
     let node = rung.binary();
-    let said = probe(node).map_err(|_| node_missing(dir))?;
-    let version = String::from_utf8_lossy(&said.stdout);
-    if !said.status.success() || !supported_version(version.trim()) {
-        return Err(format!("mercury: Node {} ({NODE_RANGE}) is required, found {}; point MERCURY_NODE at a supported binary or re-extract the release archive\n", NODE_MINIMUM.0, version.trim()));
+    let payload = read_payload(dir);
+    let recorded = match rung {
+        Rung::Vendored(_) => payload.runtime.as_deref(),
+        _ => None,
+    };
+    let unsupported = |version: &str| {
+        format!("mercury: Node {} ({NODE_RANGE}) is required, found {}; point MERCURY_NODE at a supported binary or re-extract the release archive\n", NODE_MINIMUM.0, version)
+    };
+    let probed;
+    let version = match recorded {
+        Some(version) => version,
+        None => {
+            let said = probe(node).map_err(|_| node_missing(dir))?;
+            probed = String::from_utf8_lossy(&said.stdout).trim().to_owned();
+            if !said.status.success() {
+                return Err(unsupported(&probed));
+            }
+            &probed
+        }
+    };
+    if !supported_version(version) {
+        return Err(unsupported(version));
     }
     let bundle = dir.join("mercury.mjs");
     if !bundle.is_file() {
         return Err("mercury: mercury.mjs is missing beside this launcher\n".into());
     }
-    let take = io::stdin().is_terminal() && io::stdout().is_terminal() && takeover(args);
-    let verifier = dir.join("verify-artifact.mjs");
-    if take && verifier.is_file() {
-        let _ = child(node, &verifier, &["--launcher".into()]).status();
-    }
-    prepare_cache(dry_run, true);
-    let splash = dir.join("splash.mjs");
-    let exit_code = |status: std::process::ExitStatus| status.code().unwrap_or(1);
-    if take
-        && splash.is_file()
-        && env::var("MERCURY_NO_BANNER").as_deref() != Ok("1")
-        && !matches!(env::var("MERCURY_SPLASH").as_deref(), Ok("off" | "static"))
-    {
-        mint_launch_id();
-        match child(node, &splash, &[]).status().map(exit_code) {
-            Ok(130) => return Ok(0),
-            Ok(code @ (0 | 20)) => {
-                env::set_var("MERCURY_SPLASH_HANDOFF", "1");
-                if code == 0 && env::var("MERCURY_FULLSCREEN").as_deref() != Ok("0") {
-                    env::set_var("MERCURY_ALT_HELD", "1");
-                }
-            }
-            _ => heal(),
+    if let (Some(_), Some(product)) = (recorded, &payload.version) {
+        if version_ask(args) && nonempty_env("MERCURY_FEATURE_TRACE").is_none() {
+            println!("Mercury {product}");
+            return Ok(0);
         }
     }
-    let result = child(node, &bundle, args).status().map(exit_code);
+    let take = io::stdin().is_terminal() && io::stdout().is_terminal() && takeover(args);
+    let delegate = take
+        && env::var_os("MERCURY_SPLASH_HANDOFF").is_none()
+        && env::var_os("MERCURY_ALT_HELD").is_none()
+        && env::var("MERCURY_NO_BANNER").as_deref() != Ok("1")
+        && !matches!(env::var("MERCURY_SPLASH").as_deref(), Ok("off" | "static"))
+        && dir.join("splash.mjs").is_file()
+        && dir.join("splash-core.mjs").is_file();
+    let splash_verifies = delegate
+        && io::stderr().is_terminal()
+        && env::var("MERCURY_SPLASH_ONESHOT").as_deref() != Ok("1");
+    if take && !splash_verifies {
+        let verifier = dir.join("verify-artifact.mjs");
+        if verifier.is_file() {
+            let _ = child(node, &verifier, &["--launcher".into()]).status();
+        }
+    }
+    if delegate {
+        mint_launch_id();
+        env::set_var("MERCURY_SPLASH_DELEGATED", "1");
+    }
+    prepare_cache(dry_run, true);
+    let result = child(node, &bundle, args)
+        .status()
+        .map(|s| s.code().unwrap_or(1));
     if io::stdout().is_terminal() && !matches!(result, Ok(0)) {
         heal();
     }

@@ -55,7 +55,6 @@ fn starts(log: &Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
-#[cfg(unix)]
 #[test]
 fn the_recorded_runtime_boots_without_a_probe_and_answers_the_version_ask_natively() {
     let (root, exe, stub) = payload("mercury recorded runtime");
@@ -112,6 +111,13 @@ fn the_recorded_runtime_boots_without_a_probe_and_answers_the_version_ask_native
     assert_eq!(longer.status.code(), Some(0));
     assert_eq!(starts(&log).len(), 1);
 
+    #[cfg(windows)]
+    {
+        let reread = command(&["--version", "--"]).output().unwrap();
+        assert_eq!(reread.status.code(), Some(0));
+        assert_eq!(starts(&log).len(), 1, "the post-upgrade read must reach Node");
+    }
+
     let named = command(&["--version"])
         .env("MERCURY_NODE", &stub)
         .output()
@@ -143,6 +149,49 @@ fn the_recorded_runtime_boots_without_a_probe_and_answers_the_version_ask_native
     assert_eq!(absent.status.code(), Some(1));
     assert_eq!(String::from_utf8(absent.stdout).unwrap(), "");
     assert!(String::from_utf8(absent.stderr).unwrap().contains("mercury.mjs is missing"));
+}
+
+#[cfg(windows)]
+#[test]
+fn console_takeover_starts_the_runtime_first_and_static_keeps_the_verifier() {
+    let (root, exe, _) = payload("mercury console delegation");
+    let version = supported_node_version();
+    fs::write(root.0.join("manifest.json"), format!(r#"{{"version":"9.8.7-proof","runtime":{{"vendored":true,"version":"{version}"}}}}"#)).unwrap();
+    for asset in ["splash.mjs", "splash-core.mjs", "verify-artifact.mjs"] {
+        fs::write(root.0.join(asset), "").unwrap();
+    }
+    let log = root.0.join("starts.log");
+    let state = root.0.join("state.txt");
+    let enter = |mode: &str, held: bool| {
+        let _ = fs::remove_file(&log);
+        let _ = fs::remove_file(&state);
+        let mut cmd = Command::new("powershell.exe");
+        cmd.args(["-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference='Stop'; $p=Start-Process -FilePath $env:STUB_LAUNCHER -WindowStyle Hidden -PassThru; if (!$p.WaitForExit(30000)) { taskkill.exe /PID $p.Id /T /F; exit 124 }; exit $p.ExitCode"])
+            .current_dir(&root.0)
+            .env("STUB_LAUNCHER", &exe)
+            .env("STUB_STARTS", &log)
+            .env("STUB_CONSOLE_STATE", &state)
+            .env("STUB_NODE_VERSION", &version)
+            .env("MERCURY_CONFIG_DIR", root.0.join("home"))
+            .env("MERCURY_SPLASH", mode);
+        for name in ["MERCURY_NODE", "MERCURY_NO_BANNER", "MERCURY_SPLASH_ONESHOT", "MERCURY_LAUNCH_ID", "MERCURY_SPLASH_DELEGATED", "MERCURY_SPLASH_HANDOFF", "MERCURY_ALT_HELD"] {
+            cmd.env_remove(name);
+        }
+        if held { cmd.env("MERCURY_ALT_HELD", "1"); }
+        let got = cmd.output().unwrap();
+        assert!(got.status.success(), "{got:?}");
+        (starts(&log), fs::read_to_string(&state).unwrap())
+    };
+    let (animated, owner) = enter("on", false);
+    assert_eq!(animated.len(), 1, "windows.rs::boot must delegate the animated screen without a preparatory Node start: {animated:?}");
+    assert!(animated[0].ends_with("mercury.mjs"), "{animated:?}");
+    assert_eq!(owner, "tty=true\ndelegated=1\nlaunch_id=true\nhandoff=false\nalt=false\n");
+    for (mode, held) in [("static", false), ("on", true)] {
+        let (plain, owner) = enter(mode, held);
+        assert_eq!(plain.len(), 2, "{plain:?}");
+        assert!(plain[0].ends_with("verify-artifact.mjs\t--launcher") && plain[1].ends_with("mercury.mjs"), "{plain:?}");
+        assert_eq!(owner, format!("tty=true\ndelegated=\nlaunch_id=false\nhandoff=false\nalt={held}\n"));
+    }
 }
 
 #[test]
