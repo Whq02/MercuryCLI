@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { bundledDocPagesPacked } from '../../src/integrations/skills/bundled/mercuryDocsPages.ts'
+import { bundledTexts, vendorBundledAssets } from '../vendor/bundledAssets.ts'
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -33,10 +33,11 @@ const files = Object.fromEntries(Object.entries(pages).map(([name, text]) => [na
 writeHeapSnapshot(join(process.env.MERCURY_CONFIG_DIR!, 'after.heapsnapshot'))
 writeFileSync(join(process.env.MERCURY_CONFIG_DIR!, 'result.json'), JSON.stringify({before, after:{ name:command.name, description:command.description, argumentHint:command.argumentHint, allowedTools:command.allowedTools }, files, frozen:Object.isFrozen(pages), memoized:pages===mercuryDocPages(), prompt:mercuryDocsPrompt('how do I schedule a prompt'), concurrent:JSON.stringify(results[0])===JSON.stringify(results[1]), result:results[0]}))
 `)
+  const { docPages } = bundledTexts(root)
   const built = await Bun.build({
     entrypoints: [entry], outdir: scratch, naming: 'fixture.mjs', target: 'node', format: 'esm', minify: true,
     loader: { '.md': 'text', '.txt': 'text', '.sh': 'text', '.py': 'text', '.html': 'text', '.xml': 'text', '.dot': 'text' },
-    define: { MACRO: JSON.stringify({ VERSION: '1.0.0' }), MERCURY_DOC_PAGES_PACKED: JSON.stringify(bundledDocPagesPacked()), 'process.env.NODE_ENV': JSON.stringify('test') },
+    define: { MACRO: JSON.stringify({ VERSION: '1.0.0' }), MERCURY_DOC_PAGES_ASSET: JSON.stringify(docPages.name), 'process.env.NODE_ENV': JSON.stringify('test') },
     plugins: [{ name: 'source-imports', setup(build: { onResolve: (options: { filter: RegExp }, resolve: (args: { path: string }) => { path: string; external?: boolean } | undefined) => void }) {
       build.onResolve({ filter: /^src\// }, args => {
         const base = resolve(root, args.path.replace(/\.(js|jsx)$/, ''))
@@ -49,10 +50,14 @@ writeFileSync(join(process.env.MERCURY_CONFIG_DIR!, 'result.json'), JSON.stringi
     } }],
   })
   assert.ok(built.success, built.logs.join('\n'))
-  const child = spawnSync('node', [join(scratch, 'fixture.mjs')], {
+  const runFixture = () => spawnSync('node', [join(scratch, 'fixture.mjs')], {
     cwd: scratch, encoding: 'utf8', timeout: 120_000,
     env: { PATH: process.env.PATH, HOME: scratch, TMPDIR: scratch, MERCURY_CONFIG_DIR: scratch, MERCURY_TMPDIR: join(scratch, 'tmp'), MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none' },
   })
+  const bare = runFixture()
+  assert.ok(bare.status !== 0 && bare.stderr.includes(`${docPages.name}.zst is missing: this Mercury install is incomplete; reinstall Mercury`), `a build must read its pages from vendor/bundled-assets/${docPages.name}.zst beside the bundle, carry no copy of its own, and refuse without the file: loadDocPages in src/integrations/skills/bundled/mercuryDocs.ts reads MERCURY_DOC_PAGES_ASSET through readBundledAsset. rc=${bare.status}\n${bare.stderr.slice(-400)}`)
+  vendorBundledAssets(scratch, [docPages])
+  const child = runFixture()
   assert.equal(child.status, 0, `${child.error ?? ''}\n${child.stdout}\n${child.stderr}`)
   const retainedPages = (file: string) => {
     const heap = JSON.parse(readFileSync(file, 'utf8'))

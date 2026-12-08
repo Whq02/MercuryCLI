@@ -9,6 +9,7 @@ import { removeScratch } from '../lib/removeScratch.ts'
 import { bundledMetadata } from '../../src/integrations/extensions/bundled/content.generated.ts'
 import { shippedFilesOf } from '../../src/integrations/extensions/bundled/index.ts'
 import { bundledAssetFile } from '../../src/platform/product/bundledAsset.ts'
+import { bundledTexts } from '../vendor/bundledAssets.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const DIST = join(ROOT, 'dist', 'mercury.mjs')
@@ -171,6 +172,21 @@ console.log('[9] each bundled extension ships its files beside the bundle, not i
     const run = texts.flatMap(text => text.split(/[^ !#%&(-[\]-_a-~]+/)).reduce((longest, part) => (part.length > longest.length ? part : longest), '')
     check(`${name}: the bundle carries none of them`, run.length >= 64 && !bundles.some(bundle => bundle.includes(run)), `dist ${run.length < 64 ? 'cannot be searched for' : 'carries'} ${JSON.stringify(run.slice(0, 60))}; the files of ${name} are read through shippedFilesOf in src/integrations/extensions/bundled/index.ts, which no module may bypass by importing them`)
   }
+}
+
+console.log('[10] the documentation pages and the changelog ship beside the bundle, not inside it')
+{
+  const distDir = dirname(DIST)
+  const bundles = readdirSync(distDir).filter(name => name.endsWith('.mjs')).map(name => readFileSync(join(distDir, name), 'utf8'))
+  const { docPages, changelog } = bundledTexts(ROOT)
+  for (const { name, text } of [docPages, changelog]) {
+    const asset = bundledAssetFile(distDir, name)
+    const shipped = existsSync(asset) ? zstdDecompressSync(readFileSync(asset)).toString('utf8') : ''
+    check(`${relative(ROOT, asset)} holds this tree's text, under the name the bundle reads`, shipped === text && bundles.some(bundle => bundle.includes(name)), `${shipped === '' ? 'the file is missing' : shipped === text ? 'no bundle names it' : 'the file holds other text'}; build.ts defines MERCURY_DOC_PAGES_ASSET and MERCURY_CHANGELOG_ASSET from bundledTexts in scripts/vendor/bundledAssets.ts, and vendorBundledAssets writes the files`)
+  }
+  const [, version = '', bullet = ''] = /^## (\S+)\n- (.+)$/m.exec(changelog.text) ?? []
+  const notes = run(['run', '/update-notes'])
+  check(`/update-notes in the built product prints ${version} from that file`, notes.code === 0 && version !== '' && notes.stdout.includes(`Version ${version}:`) && notes.stdout.includes(bullet), `getMercuryChangelog in src/commands/update-notes/changelog.ts reads MERCURY_CHANGELOG_ASSET through readBundledAsset; rc=${notes.code} ${notes.stderr.slice(0, 200)}`)
 }
 
 removeScratch(scratch)
