@@ -77,7 +77,7 @@ type VersionAfterUpgrade =
 
 function versionOutput(command: string): string {
   const env = subprocessEnv()
-  const spec = shellBinarySpec(command, ['--version'], hostEnv().ComSpec)
+  const spec = shellBinarySpec(command, ['--version', '--'], hostEnv().ComSpec)
   if (spec.windowsVerbatimArguments) {
     const r = spawnSync(spec.file, spec.args, {
       encoding: 'utf8',
