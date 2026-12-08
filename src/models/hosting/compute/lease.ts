@@ -17,7 +17,7 @@ type Reason = 'completed' | 'failed' | 'cancelled' | 'idle' | 'deadline' | 'oper
 interface Times { id: string; workdir: string; startedAt: string; expiresAt: string }
 type Resource = { vendor: 'box'; target: SshTarget } | { vendor: 'modal'; target: SshTarget; pricePerHour: number; resourceId: string; providerSeconds: number }
 export type RunnerRecord = Times & ({ vendor: 'box'; target: SshTarget } | { vendor: 'modal'; target?: SshTarget; pricePerHour: number; resourceId?: string; providerSeconds: number }) & { status: 'opening' | 'running' | 'released' | 'unconfirmed'; reason?: string }
-export type RunnerLease = Times & Resource & { signal: AbortSignal; active<T>(run: () => Promise<T>): Promise<T>; release(reason: Reason): Promise<void> }
+export type RunnerLease = Times & Resource & { signal: AbortSignal; active<T>(run: () => Promise<T>): Promise<T>; detach(): void; release(reason: Reason): Promise<void> }
 const directory = () => { const dir = join(hostDirectory(), 'runners'); mkdirSync(dir, { mode: 0o700, recursive: true }); return dir }
 const pathOf = (id: string) => {
   if (!/^run-[0-9a-f-]{36}$/.test(id)) throw new Error('Give the runner id from cloud ls.')
@@ -67,9 +67,16 @@ export async function openRunnerLease(spec: RunnerSpec, runner: HostRunner, sign
   const record: RunnerRecord = { ...lease, status: 'opening' }
   const controller = new AbortController()
   let ending: Promise<void> | undefined, idleTimer: NodeJS.Timeout | undefined, deadline: NodeJS.Timeout | undefined
+  let attached = true
+  const detach = (): void => {
+    if (!attached) return
+    attached = false
+    stopTimeout(idleTimer); stopTimeout(deadline); signal.removeEventListener('abort', cancel)
+  }
   const release = (reason: Reason): Promise<void> => {
     if (ending) return ending
-    stopTimeout(idleTimer); stopTimeout(deadline); signal.removeEventListener('abort', cancel)
+    if (!attached) return Promise.resolve()
+    detach()
     controller.abort(new Error(reason))
     ending = releaseRunnerRecord(id, reason, runner)
     return ending
@@ -77,9 +84,11 @@ export async function openRunnerLease(spec: RunnerSpec, runner: HostRunner, sign
   const stop = (reason: Reason) => { void release(reason).catch(passedOver) }
   const cancel = () => stop('cancelled')
   let scopes = 0
-  const armIdle = () => { if (!controller.signal.aborted && scopes === 0) idleTimer = startTimeout(() => stop('idle'), idleMs) }
+  const armIdle = () => { if (attached && scopes === 0) idleTimer = startTimeout(() => stop('idle'), idleMs) }
   async function active<T>(run: () => Promise<T>): Promise<T> {
-    controller.signal.throwIfAborted(); stopTimeout(idleTimer); scopes++
+    controller.signal.throwIfAborted()
+    if (!attached) throw new Error('The runner was detached; attach to it before starting more work.')
+    stopTimeout(idleTimer); scopes++
     try { return await run() } finally { scopes--; armIdle() }
   }
   try {
@@ -88,6 +97,6 @@ export async function openRunnerLease(spec: RunnerSpec, runner: HostRunner, sign
     deadline = startTimeout(() => stop('deadline'), Math.max(0, expires - Date.now()))
     await remote(resource.target, openWorkspace(id, Math.max(1, Math.ceil((expires - Date.now()) / 1000))), { signal: controller.signal })
     controller.signal.throwIfAborted(); record.status = 'running'; save(record)
-    armIdle(); return { ...lease, signal: controller.signal, active, release }
+    armIdle(); return { ...lease, signal: controller.signal, active, detach, release }
   } catch (error) { await release('failed'); throw error }
 }
