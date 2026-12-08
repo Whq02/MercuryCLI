@@ -16,7 +16,7 @@ try {
   check('the standalone label function is present', fn !== undefined)
   const label = (model: string): string => {
     writeFileSync(join(proofHome, 'settings.json'), JSON.stringify({ engine: { model } }))
-    return new Function('readFileSync', 'join', 'CONFIG_HOME', 'MODEL_NAMES', `${fn}\nreturn computeModelLabel()`)(readFileSync, join, proofHome, MODEL_NAMES) as string
+    return new Function('readJson', 'join', 'CONFIG_HOME', 'MODEL_NAMES', `${fn}\nreturn computeModelLabel()`)((path: string) => JSON.parse(readFileSync(path, 'utf8')), join, proofHome, MODEL_NAMES) as string
   }
   check('a saved exact Meta model paints its own display name', label('muse-spark-1.3') === 'Muse Spark 1.3')
   check('a saved family alias does not claim an account catalogue before boot', label('muse') === 'Muse')
