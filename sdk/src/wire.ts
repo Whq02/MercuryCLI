@@ -1332,7 +1332,7 @@ export const METHODS: Record<MethodName, MethodSchema> = {
     "from": "host",
     "kind": "request",
     "scope": "none",
-    "deadlineMs": null,
+    "deadlineMs": 90000,
     "params": {
       "type": "object",
       "properties": {
