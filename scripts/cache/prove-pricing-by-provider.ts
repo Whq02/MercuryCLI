@@ -159,6 +159,8 @@ section('§1 one owner per route — each family prices at its own recorded rate
   check('zai: glm-5.3 prices at the GLM pin, basis recorded (the base flagged it at the first-party tier)', glmPricing.basis === 'recorded' && glmPricing.costs.inputTokens === 1.4 && glmPricing.costs.outputTokens === 4.4 && glmPricing.costs.promptCacheReadTokens === 0.26)
   check('zai: cache write at the input rate (cache storage is stated free)', glmPricing.costs.promptCacheWriteTokens === 1.4)
   check('zai: a turn prices at the pin arithmetic', near(cost.calculateUSDCost('glm-5.3', usage(100_000, 10_000, 20_000)), perM(100_000, 1.4) + perM(10_000, 4.4) + perM(20_000, 0.26)))
+  const glm54 = cost.resolveModelPricing('glm-5.4')
+  check('zai: glm-5.4 uses the December rate card for fresh, cached and output tokens', glm54.basis === 'recorded' && glm54.costs.inputTokens === 1.4 && glm54.costs.promptCacheReadTokens === 0.26 && glm54.costs.outputTokens === 4.4)
   const freeGlm = cost.resolveModelPricing('glm-4.5-flash')
   check('zai: a FREE row is a recorded zero, not an unpriced one', freeGlm.basis === 'recorded' && zeroTier(freeGlm.costs))
   check('zai: an id the page does not state is unpriced', cost.resolveModelPricing('glm-9.9-nonesuch').basis === 'unpriced')

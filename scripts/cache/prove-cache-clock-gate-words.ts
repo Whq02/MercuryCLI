@@ -32,13 +32,12 @@ const j = (v: unknown): string => JSON.stringify(v)
 const minutes = (n: number): number => n * 60_000
 type Snapshot = ReturnType<typeof clock.cacheClockSnapshot> & { reason?: string | null }
 const snapshot = (): Snapshot => clock.cacheClockSnapshot() as Snapshot
-const control = (): { type: string; ttl?: string } => params.getCacheControl()
+const control = (): { type: string; ttl?: string } => params.getCacheControl(params.startCacheRequest('main', undefined, 'claude-opus-5-5').ttl)
 state.setIsInteractive(true)
 
 section('§1 a key-billed seat: the clock stays off and the reading says which gate held (the field row M39-03, 1B-02)', 'change cacheClockSnapshot and cacheClockTtlDecision in src/platform/cache-clock/cacheClock.ts, or promptCache1hEligibility and getCacheControl in src/models/roads/anthropic/requestParams.ts')
 {
   clock.resetCacheClockForTesting()
-  state.setPromptCache1hEligible(null)
   state.setLastApiCompletionTimestamp(null)
   const first = control()
   const before = snapshot()
@@ -54,16 +53,16 @@ section('§1 a key-billed seat: the clock stays off and the reading says which g
 section('§2 a seat that becomes eligible: the clock engages at a cold boundary, never on a warm prefix', 'change cacheClockTtlDecision in src/platform/cache-clock/cacheClock.ts so the clock engages only at a cold boundary and stays latched')
 {
   clock.resetCacheClockForTesting()
-  state.setPromptCache1hEligible(null)
   state.setLastApiCompletionTimestamp(null)
-  const latchedOff = clock.cacheClockTtlDecision({ eligible: false, ineligible: 'the claude.ai account is on extra usage (fixture)', lastCompletionAt: null, now: Date.now() })
+  const start = Date.now()
+  const latchedOff = clock.cacheClockTtlDecision({ eligible: false, ineligible: 'the claude.ai account is on extra usage (fixture)', now: start })
   check('the first request latches the clock off with the gate words', latchedOff === null && snapshot().engaged === false && snapshot().reason === 'the claude.ai account is on extra usage (fixture)', j(snapshot()))
-  const warm = clock.cacheClockTtlDecision({ eligible: true, lastCompletionAt: Date.now() - 5_000, now: Date.now() })
-  check('eligibility restored 5 s after the last completion: the prefix is warm, so nothing flips', warm === null && snapshot().engaged === false, j({ warm, snap: snapshot() }))
-  const cold = clock.cacheClockTtlDecision({ eligible: true, lastCompletionAt: Date.now() - minutes(10), now: Date.now() })
+  const warm = clock.cacheClockTtlDecision({ eligible: true, now: start + 5_000 })
+  check('eligibility restored 5 s after the last start: the prefix is warm, so nothing flips', warm === null && snapshot().engaged === false, j({ warm, snap: snapshot() }))
+  const cold = clock.cacheClockTtlDecision({ eligible: true, now: start + minutes(10) + 5_000 })
   check('eligibility restored at a cold boundary (10 min): the clock engages and the same gap escalates to the 1h tier', cold === '1h' && snapshot().engaged === true && snapshot().ttl === '1h' && snapshot().reason === null, j({ cold, snap: snapshot() }))
-  const next = clock.cacheClockTtlDecision({ eligible: false, ineligible: 'the claude.ai account is on extra usage (fixture)', lastCompletionAt: Date.now() - 5_000, now: Date.now() })
-  check('once engaged, a later eligibility move never un-engages the clock (the latch holds)', next === '1h' && snapshot().engaged === true, j({ next, snap: snapshot() }))
+  const next = clock.cacheClockTtlDecision({ eligible: false, ineligible: 'the claude.ai account is on extra usage (fixture)', now: start + minutes(10) + 10_000 })
+  check('a switch onto paid overage withdraws the premium tier before the next request', next === null && snapshot().engaged === false, j({ next, snap: snapshot() }))
 }
 
 section('§3 the reading when no request has gone out: the gate of this home is readable in any process (the field rows 2B-06, 2B-07)', 'change cacheClockSnapshot and cacheClockGateWords in src/platform/cache-clock/cacheClock.ts, promptCache1hEligibility in src/models/roads/anthropic/requestParams.ts, or the cache-clock row in src/platform/health/sections/crew/appends.ts')

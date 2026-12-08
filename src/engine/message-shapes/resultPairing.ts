@@ -171,6 +171,7 @@ function foldedReply(earlier: AssistantMessage, later: AssistantMessage): Assist
       stop_reason: later.message.stop_reason ?? earlier.message.stop_reason,
       usage: later.message.usage ?? earlier.message.usage,
     },
+    ...(later.providerTurn !== undefined ? { providerTurn: later.providerTurn } : {}),
   }
 }
 

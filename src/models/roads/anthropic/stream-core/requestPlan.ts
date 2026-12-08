@@ -1,6 +1,5 @@
 import type { ApiToolUnion as BetaToolUnion, TextBlockParam } from '../../../../engine/message-shapes/wire.js'
 import { getMergedBetas, getToolSearchBetaHeader } from 'src/models/roads/betas.js'
-import { noteCacheClockPrefix } from 'src/platform/cache-clock/cacheClock.js'
 import { logForDebugging } from 'src/platform/logs/debugLog.js'
 import type { ThinkingConfig } from 'src/models/effort/thinking.js'
 import { getAttributionHeader } from '../../attributionHeader.js'
@@ -202,9 +201,6 @@ export function wireRequestOf(
   const fingerprint = computeFingerprintFromMessages(messages)
   const prefixKey = conversationRosterKey(rosterOwnerKey, messages, options.model)
   const turnOwning = isTurnOwningQuerySource(options.querySource)
-  if (turnOwning) {
-    noteCacheClockPrefix(prefixKey)
-  }
   const attributionLine = getAttributionHeader(fingerprint)
 
   const enablePromptCaching = options.enablePromptCaching ?? getPromptCachingEnabled(options.model)

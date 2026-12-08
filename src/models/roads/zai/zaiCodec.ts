@@ -1,3 +1,6 @@
+import { createHmac } from 'node:crypto'
+import type { AssistantMessage, Message } from '../../../engine/message-shapes/message.js'
+import { credentialFingerprint } from '../../sign-in/account-ledger/credentialIdentity.js'
 import { providerRefusedImage } from '../../../engine/request-parts/mediaRefusal.js'
 import { requestTurnOf } from '../../../engine/rows/request.js'
 import type { MessageParam } from '../../../engine/message-shapes/wire.js'
@@ -200,6 +203,40 @@ export function mapMessagesToZai(
     }
   }
   return out
+}
+
+export function zaiReplayScope(model: string, endpoint: string, key: string, plan: 'general' | 'coding') {
+  const version = /^glm-(\d+)(?:\.(\d+))?v?(?:-|$)/i.exec(model)
+  if (!version) return undefined
+  const [, major, minor] = version
+  const preservesThinking = Number(major) > 5 || (Number(major) === 5 && Number(minor) >= 4)
+  if (!preservesThinking && plan !== 'coding') return undefined
+  const accountFingerprint = credentialFingerprint(key)
+  const projection = (id: string, content: unknown, assistant: unknown) => createHmac('sha256', key)
+    .update(JSON.stringify(['zai', model, endpoint, id, content, assistant])).digest('hex')
+  return {
+    settle(rows: AssistantMessage[], thinking: string, text: string, calls: readonly ZaiCompletedToolCall[]) {
+      const last = rows.at(-1)
+      if (!last || !thinking) return
+      const assistant = {
+        role: 'assistant', content: text || (calls.length ? null : ''), reasoning_content: thinking,
+        ...(calls.length ? { tool_calls: calls.map(call => ({ id: call.id, type: 'function', function: { name: call.name, arguments: call.argumentsRaw } })) } : {}),
+      } satisfies ZaiMessage
+      const content = rows.flatMap(row => row.message.content)
+      last.providerTurn = { model, endpoint, accountFingerprint, projection: projection(last.message.id, content, assistant), assistant }
+    },
+    history(mapped: ZaiWireMessage[], rows: readonly Message[]): ZaiWireMessage[] {
+      const assistants = rows.filter(row => row.type === 'assistant')
+      let index = 0
+      return mapped.map(wire => {
+        if (wire.role !== 'assistant') return wire
+        const row = assistants[index++]
+        const turn = row?.providerTurn
+        if (!row || !turn || row.message.model !== model || turn.model !== model || turn.endpoint !== endpoint || turn.accountFingerprint !== accountFingerprint) return wire
+        return turn.projection === projection(row.message.id, row.message.content, turn.assistant) ? turn.assistant as ZaiMessage : wire
+      })
+    },
+  }
 }
 
 interface BuildZaiRequestInput {

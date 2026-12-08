@@ -1,12 +1,7 @@
 import { flagEnabled, flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import type { MessageParam } from '../../../engine/message-shapes/wire.js'
 import type { AnthropicOutputConfig as BetaOutputConfig } from './anthropicWire.js'
-import {
-  getLastApiCompletionTimestamp,
-  getPromptCache1hEligible,
-  getSessionId,
-  setPromptCache1hEligible,
-} from 'src/boot/process-state/processState.js'
+import { getSessionId } from 'src/boot/process-state/processState.js'
 import { getOauthAccountInfo, hasStoredOAuthToken, isAnthropicAuthEnabled, isClaudeAISubscriber, readAnthropicPreferredSource } from '../../sign-in/credentials/auth.js'
 import {
   getModelBetas,
@@ -74,23 +69,17 @@ export function getPromptCachingEnabled(model: string): boolean {
   return true
 }
 
-export function getCacheControl(): {
+export function getCacheControl(ttl?: '5m' | '1h' | null): {
   type: 'ephemeral'
   ttl?: '1h'
 } {
   return {
     type: 'ephemeral',
-    ...(should1hCacheTTL() ? { ttl: '1h' as const } : {}),
+    ...(ttl === '1h' ? { ttl: '1h' as const } : {}),
   }
 }
 
 export function promptCache1hEligibility(): { eligible: boolean; reason: string | null } {
-  const reading = eligibilityReading()
-  setPromptCache1hEligible(reading.eligible)
-  return reading
-}
-
-function eligibilityReading(): { eligible: boolean; reason: string | null } {
   if (isClaudeAISubscriber()) {
     if (currentLimits.isUsingOverage) return { eligible: false, reason: 'the claude.ai account is on extra usage, billed per token — the 1h tier costs 2x on writes; MERCURY_CACHE_TTL=1h pins it as billing consent' }
     return { eligible: true, reason: null }
@@ -100,15 +89,11 @@ function eligibilityReading(): { eligible: boolean; reason: string | null } {
   return { eligible: false, reason: 'no claude.ai sign-in is stored for this home — the 1h tier rides a claude.ai subscription; MERCURY_CACHE_TTL=1h pins it as billing consent' }
 }
 
-function should1hCacheTTL(): boolean {
-  const eligibility = getPromptCache1hEligible() === true ? { eligible: true, reason: null } : promptCache1hEligibility()
-  const clockTtl = cacheClockTtlDecision({
-    eligible: eligibility.eligible,
-    ...(eligibility.reason !== null ? { ineligible: eligibility.reason } : {}),
-    lastCompletionAt: getLastApiCompletionTimestamp(),
-    now: Date.now(),
-  })
-  return clockTtl === '1h'
+export function startCacheRequest(ownerKey: string, prefixKey: string | undefined, model: string) {
+  const startedAt = Date.now()
+  const eligibility = promptCache1hEligibility()
+  const ttl = cacheClockTtlDecision({ eligible: eligibility.eligible, ineligible: eligibility.reason ?? undefined, ownerKey, prefixKey, now: startedAt })
+  return { ownerKey, startedAt, ttl, model }
 }
 
 const FIRST_PARTY_WIRE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const satisfies readonly NonNullable<BetaOutputConfig['effort']>[]

@@ -88,6 +88,7 @@ export function stepCache(
   atMs: number,
   promptTokens: number,
   writeTtl?: TtlChoice,
+  readMultiplier: number = CACHE_COST.read,
 ): SimStepResult {
   const hadPrefix = state.lastUseAtMs !== null && state.prefixTokens > 0
   const withinTtl =
@@ -109,7 +110,7 @@ export function stepCache(
   return {
     readTokens,
     writtenTokens,
-    costUnits: readTokens * CACHE_COST.read + writtenTokens * writeMult,
+    costUnits: readTokens * readMultiplier + writtenTokens * writeMult,
     coldRewrite,
   }
 }

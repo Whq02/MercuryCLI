@@ -33,6 +33,7 @@ export type CallYield = StreamEvent | AssistantMessage | SystemAPIErrorMessage |
 export type PlannedRequest = ReturnType<typeof wireRequestOf>
 
 export type CallState = {
+  cacheRequest?: ReturnType<typeof import('../requestParams.js').startCacheRequest>
   signInRequest: ReturnType<SignInRefusal['captureSignInRequest']>
   effortOnWire: EffortStampV1
   start: number

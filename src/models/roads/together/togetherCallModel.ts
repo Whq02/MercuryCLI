@@ -1,5 +1,5 @@
 import type { CallModelParams, CallModelStream } from '../callModelContract.js'
-import { getSessionId } from '../../../boot/process-state/processState.js'
+import { mintConversationCacheKey } from '../../../platform/cache-clock/cacheDomain.js'
 import { createAssistantAPIErrorMessage } from '../../../engine/messages/messages.js'
 import { API_ERROR_MESSAGE_PREFIX } from '../../../engine/requests/apiErrorRows.js'
 import { readCatalogueIfPending } from '../catalogueOnDemand.js'
@@ -12,7 +12,7 @@ import { TOGETHER_ENV_KEY, resolveTogetherAccount, resolveTogetherApiKey, togeth
 import { cachedLiveIds, getCachedTogetherCatalogue, togetherListedModel } from './togetherCatalogue.js'
 import { TOGETHER_DISPLAY_PINS, togetherDisplayPin, togetherEffortVocabulary, togetherThinkingDial, togetherWireId } from '../../facts/pins/togetherPins.js'
 
-export function buildTogetherExtras(args: LaneExtrasArgs & { promptCacheKey?: string }): Record<string, unknown> {
+export function buildTogetherExtras(args: LaneExtrasArgs): Record<string, unknown> {
   const dial = togetherThinkingDial(args.wireModel)
   const vocabulary = togetherEffortVocabulary(args.wireModel)
   const effort = vocabulary.length === 0 ? undefined
@@ -20,7 +20,7 @@ export function buildTogetherExtras(args: LaneExtrasArgs & { promptCacheKey?: st
       : args.effortValue !== undefined ? nearestSupportedWireEffort(args.effortValue, vocabulary) : undefined
   return {
     stream_options: { include_usage: true },
-    ...(args.promptCacheKey !== undefined ? { prompt_cache_key: args.promptCacheKey } : {}),
+    ...(args.conversationKey !== undefined ? { prompt_cache_key: mintConversationCacheKey(args.conversationKey) } : {}),
     ...(dial === 'toggle' ? { reasoning: { enabled: args.thinkingEnabled } } : {}),
     ...(effort !== undefined && (dial === 'effort' || args.thinkingEnabled) ? { reasoning_effort: effort } : {}),
     ...(args.maxOutputTokensOverride !== undefined ? { max_tokens: args.maxOutputTokensOverride } : {}),
@@ -47,7 +47,7 @@ const togetherLaneProfile: CompatLaneProfile = {
   billingRemedy: 'the Together AI prepaid balance is spent — add credit at api.together.ai/settings/billing, then retry; /model picks another model meanwhile.',
   requestUrl: () => togetherChatCompletionsUrl(),
   wireModelId: model => togetherWireId(model),
-  buildExtras: args => buildTogetherExtras({ ...args, promptCacheKey: getSessionId() }),
+  buildExtras: buildTogetherExtras,
 }
 
 export async function* togetherCallModel(params: CallModelParams): CallModelStream {

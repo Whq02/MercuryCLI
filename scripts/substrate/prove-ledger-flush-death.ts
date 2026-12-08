@@ -95,7 +95,7 @@ section('§3 invocation trace — bounded buffer drops oldest, counted')
 section('§4 cache-clock rollups — counted streak + recovery')
 {
   clock.resetCacheClockForTesting()
-  const decision = clock.cacheClockTtlDecision({ eligible: true, lastCompletionAt: null, now: Date.now() })
+  const decision = clock.cacheClockTtlDecision({ eligible: true, now: Date.now() })
   check('clock latched in the scratch home', decision !== null, String(decision), 'cacheClockTtlDecision in src/platform/cache-clock/cacheClock.ts returned null in the scratch config home; check what makes it latch')
   const snap = clock.cacheClockSnapshot()
   check('snapshot reports engaged', snap.engaged === true, '', 'cacheClockSnapshot in src/platform/cache-clock/cacheClock.ts must report engaged once cacheClockTtlDecision has latched')

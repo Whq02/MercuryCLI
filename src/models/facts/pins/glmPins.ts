@@ -101,6 +101,7 @@ interface GlmPricePin {
 }
 
 export const GLM_PRICE_PINS: readonly GlmPricePin[] = [
+  { id: 'glm-5.4', observedAt: '2026-12-08', source: GLM_PRICING_PAGE, costInPerMtok: 1.4, costOutPerMtok: 4.4, cachedInPerMtok: 0.26 },
   { id: 'glm-5.3', observedAt: '2026-10-05', source: GLM_PRICING_PAGE, costInPerMtok: 1.4, costOutPerMtok: 4.4, cachedInPerMtok: 0.26 },
   { id: 'glm-5.3-flash', observedAt: '2026-10-05', source: GLM_PRICING_PAGE, costInPerMtok: 0.15, costOutPerMtok: 0.5, cachedInPerMtok: 0.03 },
   { id: 'glm-5.3-flashx', observedAt: '2026-10-05', source: GLM_PRICING_PAGE, costInPerMtok: 0.37, costOutPerMtok: 1.25, cachedInPerMtok: 0.075 },

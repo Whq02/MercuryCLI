@@ -25,7 +25,7 @@ export async function proveExistingCompatKnobs(): Promise<void> {
     ['Mistral', buildMistralExtras({ ...args, wireModel: 'mistral-large-4' }), '{"reasoning_effort":"high","max_tokens":256}'],
     ['OpenCode Zen', buildZenExtras({ ...args, wireModel: 'glm-5.3' }), '{"stream_options":{"include_usage":true},"reasoning_effort":"high","max_completion_tokens":256}'],
     ['MiniMax', buildMinimaxExtras({ ...args, wireModel: 'MiniMax-M3.1-Flash-Preview' }), '{"reasoning_split":true,"stream_options":{"include_usage":true},"reasoning_effort":"high","max_completion_tokens":256}'],
-    ['Together AI', buildTogetherExtras({ ...args, wireModel: 'openai/gpt-oss-120b', promptCacheKey: 'sess-1' }), '{"stream_options":{"include_usage":true},"prompt_cache_key":"sess-1","reasoning_effort":"high","max_tokens":256}'],
+    ['Together AI', buildTogetherExtras({ ...args, wireModel: 'openai/gpt-oss-120b', conversationKey: 'sess-1' }), '{"stream_options":{"include_usage":true},"prompt_cache_key":"mercury-conversation:084a91b15af0de56671195ff","reasoning_effort":"high","max_tokens":256}'],
     ['Cohere', buildCohereExtras({ ...args, wireModel: 'command-a-plus-05-2026' }), '{"reasoning_effort":"high","max_tokens":256}'],
     ['Moonshot', buildMoonshotExtras({ ...args, wireModel: 'kimi-k3' }), '{"stream_options":{"include_usage":true},"reasoning_effort":"high","max_completion_tokens":256}'],
     ['DeepSeek', buildDeepseekExtras({ ...args, wireModel: 'deepseek-v4-pro' }), '{"thinking":{"type":"enabled"},"reasoning_effort":"high","stream_options":{"include_usage":true},"max_tokens":256}'],

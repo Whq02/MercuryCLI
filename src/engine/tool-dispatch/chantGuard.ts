@@ -168,6 +168,7 @@ export function trimChantedReplyMessages(replyMessages: readonly AssistantMessag
     }
     const replacement = { ...original, uuid: randomUUID(), message: { ...original.message, content } }
     delete replacement.geminiProviderTurn
+    delete replacement.providerTurn
     delete replacement.kimiProviderTurn
     delete replacement.apexProviderTurn
     delete replacement.openrouterProviderTurn
