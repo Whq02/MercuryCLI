@@ -41,7 +41,10 @@ function kernelFloorEnv(arch: string): Record<string, string> {
   return base
 }
 
+const MSVC_RELEASE_FLAGS = '/MD /O2 /Ob2 /DNDEBUG /Brepro'
+
 function toolchainEnv(platform: string, arch: string): Record<string, string> {
+  if (platform === 'win32' && arch === 'x64') return { CMAKE_C_FLAGS_RELEASE: MSVC_RELEASE_FLAGS, CMAKE_CXX_FLAGS_RELEASE: `${MSVC_RELEASE_FLAGS} /utf-8` }
   if (platform !== 'win32' || arch !== 'arm64') return {}
   return {
     CMAKE_GENERATOR: 'Ninja',

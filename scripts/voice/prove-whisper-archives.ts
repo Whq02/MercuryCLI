@@ -61,6 +61,12 @@ try {
       assert.ok(String(decision.env.CXXFLAGS ?? '').split(/\s+/).includes('/EHsc'), 'clang-cl compiles whisper.cpp with exceptions on (/EHsc): gguf.cpp uses try')
       assert.equal(decision.env.WHISPER_DONT_GENERATE_BINDINGS, undefined, 'the bundled bindings were generated on Linux and their struct layouts fail on Windows: bindgen runs when libclang is present')
     }
+    if (target === 'windows-x64') {
+      for (const name of ['CMAKE_C_FLAGS_RELEASE', 'CMAKE_CXX_FLAGS_RELEASE']) {
+        const flags = String(decision.env[name] ?? '').split(/\s+/)
+        assert.ok(['/MD', '/O2', '/Ob2', '/DNDEBUG'].every(flag => flags.includes(flag)), `${name} holds CMake's Release flags (/MD /O2 /Ob2 /DNDEBUG): under the Visual Studio generator the cmake crate sets it to cc's flags at opt-level 0 unless the plan hands it one, and whisper.cpp compiles unoptimized — toolchainEnv in scripts/vendor/nativeCargo.ts; got ${decision.env[name] ?? 'unset'}`)
+      }
+    }
     console.log(`${target}: absent, present, corrupt, missing licence and toolchain decision verified`)
   }
   const builtManifest = JSON.parse(readFileSync(join(root, 'dist/manifest.json'), 'utf8'))
