@@ -260,6 +260,7 @@ function paintRows(
       if (gapStart >= 0) {
         const gap = x - gapStart
         if (gap <= BRIDGED_GAP && (lastStyleOnLine === -1 || (lastStyleOnLine & 1) === 0) && cursor.sitsAt(gapStart, y)) {
+          attrs.toLink(out, undefined)
           appendText(out, ' '.repeat(gap))
           cursor.wrote(gap, true)
         }

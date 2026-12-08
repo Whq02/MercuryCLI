@@ -99,13 +99,11 @@ function checkFrameState(
           sameVisibleStyle(cell.char, emu.styleAt(x, wy), exp),
           `expected ${JSON.stringify(exp)} got ${JSON.stringify(emu.styleAt(x, wy))}`,
         )
-        if (cell.char !== ' ') {
-          check(
-            `${label}: link (${x},${y})`,
-            (emu.linkAt(x, wy) ?? undefined) === cell.hyperlink,
-            `expected ${JSON.stringify(cell.hyperlink)} got ${JSON.stringify(emu.linkAt(x, wy))}`,
-          )
-        }
+        check(
+          `${label}: link (${x},${y}) ${JSON.stringify(cell.char)}`,
+          (emu.linkAt(x, wy) ?? undefined) === cell.hyperlink,
+          `expected ${JSON.stringify(cell.hyperlink)} got ${JSON.stringify(emu.linkAt(x, wy))}`,
+        )
       } else if (cell === undefined) {
         check(`${label}: blank (${x},${y})`, emuChar === ' ' || emuChar === '', `terminal ${JSON.stringify(emuChar)}`)
         void modelChar
@@ -151,6 +149,7 @@ function linkScene(ctx: ComposeContext): Frame {
   link.attributes['href'] = 'https://mercury.example/doc'
   appendChildNode(link, createTextNode('linked words') as never)
   appendChildNode(text, link as never)
+  appendChildNode(text, createTextNode(' then plain') as never)
   const plain = createNode('ink-text')
   appendChildNode(plain, createTextNode('plain after') as never)
   appendChildNode(box, text)
@@ -249,6 +248,9 @@ console.log('native-core T1 — writer contract (style-aware replay laws)')
   emu2.feed(CURSOR_HOME)
   emu2.feed(serialize(optimize(log2.render(empty2, linked, true, true))))
   checkFrameState('link scene', emu2, linked, ctx2, 0)
+  const emu3 = new AnsiEmulator(ALT_COLS, ALT_ROWS, true)
+  emu3.feed(serialize(optimize(log2.render({ ...empty2, viewport: { width: ALT_COLS, height: ALT_ROWS - 1 } }, linked, true, true))))
+  checkFrameState('link scene painted whole', emu3, linked, ctx2, 0)
 }
 
 {
