@@ -135,6 +135,7 @@ interface Transcript {
   kind: 'local'
   family: null
   model: string
+  engine: whisper.ModelInfo['engine'] | null
   ms: number
   segments?: whisper.TranscriptSegment[]
 }
@@ -196,7 +197,7 @@ export async function transcribeWav(wav: Buffer, opts: TranscribeOptions): Promi
   if (load.state === 'unavailable') throw new TranscribeError('local', load.note)
   const model = checkWhisperModel()
   if (model.state !== 'present') throw new TranscribeError('local', model.note)
-  if (read.pcm.byteLength < SHORTEST_TAKE_THE_ENGINE_READS_SAMPLES * 2) return { text: '', kind: 'local', family: null, model: model.name, ms: 0, segments: [] }
+  if (read.pcm.byteLength < SHORTEST_TAKE_THE_ENGINE_READS_SAMPLES * 2) return { text: '', kind: 'local', family: null, model: model.name, engine: null, ms: 0, segments: [] }
   const deadlineMs = opts.deadlineMs ?? localTranscribeDeadlineMs(pcmDurationMs(read.pcm))
   const queued = decodesHeld > 0
   const pcm = Buffer.from(read.pcm)
@@ -205,12 +206,12 @@ export async function transcribeWav(wav: Buffer, opts: TranscribeOptions): Promi
     .then(async () => {
       opts.signal?.throwIfAborted()
       const loaded = await loadedModel(load.addon, model.path, opts.useGpu)
-      return loaded.transcribe(pcm, { language: model.language === 'en' ? 'en' : 'auto' })
+      return { engine: loaded.info.engine, answer: await loaded.transcribe(pcm, { language: model.language === 'en' ? 'en' : 'auto' }) }
     })
     .finally(() => { decodesHeld -= 1 })
   decodeTail = decode.catch(passedOver)
   try {
-    const answer = await withDeadline(
+    const { engine, answer } = await withDeadline(
       decode,
       deadlineMs,
       () => {
@@ -226,7 +227,7 @@ export async function transcribeWav(wav: Buffer, opts: TranscribeOptions): Promi
         unref: true,
       },
     )
-    return { text: stripNonSpeechMarkers(answer.text), kind: 'local', family: null, model: model.name, ms: answer.ms,
+    return { text: stripNonSpeechMarkers(answer.text), kind: 'local', family: null, model: model.name, engine, ms: answer.ms,
       ...(answer.timedSegments ? { segments: answer.timedSegments.map(segment => ({ ...segment, text: stripNonSpeechMarkers(segment.text) })) } : {}) }
   } catch (error) {
     if (error instanceof TranscribeError) throw error
@@ -246,12 +247,14 @@ export function openLocalStream(opts: { choice: TranscriberChoice; useGpu?: bool
   let state = 'open' as 'open' | 'finishing' | 'cancelled'
   let refused: unknown = null
   let fedBytes = 0
+  let engine: whisper.ModelInfo['engine'] | null = null
   const opening = (async (): Promise<PhraseStream> => {
     const load = loadNativePack('whisper')
     if (load.state === 'unavailable') throw new TranscribeError('local', load.note)
     const model = checkWhisperModel()
     if (model.state !== 'present') throw new TranscribeError('local', model.note)
     const loaded = await loadedModel(load.addon, model.path, opts.useGpu)
+    engine = loaded.info.engine
     const stream = await loaded.openStream({ language: model.language === 'en' ? 'en' : 'auto' })
     if (state === 'cancelled') {
       stream.cancel()
@@ -298,8 +301,8 @@ export function openLocalStream(opts: { choice: TranscriberChoice; useGpu?: bool
         const answer = await withDeadline(decode, deadlineMs, () => {
           throw new TranscribeError('local', `the on-device transcriber did not answer within ${Math.round(deadlineMs / 1000)}s (${opts.choice.model})`)
         }, { unref: true })
-        if (answer === null) return { text: '', kind: 'local', family: null, model: opts.choice.model, ms: 0, segments: [] }
-        return { text: stripNonSpeechMarkers(answer.text), kind: 'local', family: null, model: opts.choice.model, ms: answer.ms,
+        if (answer === null) return { text: '', kind: 'local', family: null, model: opts.choice.model, engine, ms: 0, segments: [] }
+        return { text: stripNonSpeechMarkers(answer.text), kind: 'local', family: null, model: opts.choice.model, engine, ms: answer.ms,
           segments: answer.timedSegments.map(segment => ({ ...segment, text: stripNonSpeechMarkers(segment.text) })) }
       } catch (error) {
         if (error instanceof TranscribeError) throw error

@@ -80,6 +80,11 @@ try {
   process.env.MERCURY_WHISPER_MODEL = otherModel
   assert.match((await read({ file_path: long })).text, /Whisper other.en/)
   assert.equal(fixture.calls(), 6)
+  const parakeetModel = join(root, 'ggml-parakeet-fixture.bin')
+  writeFileSync(parakeetModel, 'a fixture model of the other engine')
+  process.env.MERCURY_WHISPER_MODEL = parakeetModel
+  assert.match((await read({ file_path: long })).text, /^1\tTranscript · 00:00:31 · Parakeet parakeet-fixture\n/, 'a transcript names the engine family the loaded model reports (renderTranscript in src/integrations/voice/fileTranscript.ts), never Whisper for a Parakeet model')
+  assert.equal(fixture.calls(), 8)
   process.env.MERCURY_WHISPER_MODEL = fixture.env.MERCURY_WHISPER_MODEL
   for (const ext of ['mp3', 'm4a', 'aac', 'flac', 'ogg', 'opus', 'webm', 'mp4', 'mov', 'mkv']) {
     const media = join(root, `decoder.${ext}`)
@@ -128,7 +133,7 @@ try {
   await assert.rejects(extractMediaTranscript(abortPath, 'wav', controller.signal, async () => {
     decodes++
     controller.abort()
-    return { text: 'first', model: 'fixture.en', ms: 0, kind: 'local', family: null, segments: [{ text: 'first', startMs: 0, endMs: 1000 }] }
+    return { text: 'first', model: 'fixture.en', engine: 'whisper', ms: 0, kind: 'local', family: null, segments: [{ text: 'first', startMs: 0, endMs: 1000 }] }
   }))
   assert.equal(decodes, 1)
   assert.equal(readdirSync(getToolResultsDir()).length, cacheCount)

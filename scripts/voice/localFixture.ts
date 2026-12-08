@@ -10,6 +10,8 @@ export function localFixture(dir: string, text = 'world', delayMs = 0): { env: R
   writeFileSync(model, 'fixture model')
   const addon = `const fs = require('node:fs')
 const heard = new Map()
+const engines = new Map()
+let models = 0
 let streams = 0
 const decode = async bytes => {
   fs.appendFileSync(${JSON.stringify(ledger)}, 'decode ' + bytes + '\\n')
@@ -18,7 +20,7 @@ const decode = async bytes => {
 }
 module.exports = {
   packVersion: () => '0.0.0', engineVersion: () => 'fixture', systemInfo: () => 'fixture',
-  cpuFloor: () => ({ met: true, missing: [] }), loadModel: async () => 1, modelInfo: () => ({ multilingual: false, kind: 'fixture', engine: 'whisper', backend: 'cpu' }), unloadModel: () => {},
+  cpuFloor: () => ({ met: true, missing: [] }), loadModel: async path => { engines.set(++models, /parakeet/.test(path) ? 'parakeet' : 'whisper'); return models }, modelInfo: model => ({ multilingual: false, kind: 'fixture', engine: engines.get(model), backend: 'cpu' }), unloadModel: model => { engines.delete(model) },
   transcribe: (_handle, pcm) => decode(pcm.length),
   openStream: async () => { heard.set(++streams, 0); return streams },
   feedStream: (stream, pcm) => { heard.set(stream, heard.get(stream) + pcm.length) },
