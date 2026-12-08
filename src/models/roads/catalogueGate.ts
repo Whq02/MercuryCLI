@@ -1,24 +1,4 @@
 import { getEssentialTrafficOnlyReason } from './privacyLevel.js'
-import { resolveMoonshotAccount } from './moonshot/moonshotAccounts.js'
-import { resolveDeepseekApiKey } from './deepseek/deepseekAccounts.js'
-import { resolveXaiCredentialSnapshot } from './xai/xaiAccounts.js'
-import { resolveMetaApiKey } from './meta/metaAccounts.js'
-import { resolveMistralApiKey } from './mistral/mistralAccounts.js'
-import { resolveZenApiKey } from './zen/zenAccounts.js'
-import { resolveMinimaxApiKey } from './minimax/minimaxAccounts.js'
-import { resolveTogetherApiKey } from './together/togetherAccounts.js'
-import { resolveCohereApiKey } from './cohere/cohereAccounts.js'
-import { resolveGroqApiKey } from './groq/groqAccounts.js'
-import { resolveMeliousApiKey } from './melious/meliousAccounts.js'
-import { resolveOrcarouterApiKey } from './orcarouter/orcarouterAccounts.js'
-import { resolveCerebrasApiKey } from './cerebras/cerebrasAccounts.js'
-import { resolveDevinCredential } from './devin/devinAccounts.js'
-import { resolveFireworksApiKey } from './fireworks/fireworksAccounts.js'
-import { resolveQwenCredentialSnapshot } from './qwen/qwenAccounts.js'
-import { resolveGeminiAccount } from './gemini/geminiAccounts.js'
-import { resolveHuggingfaceApiKey } from './huggingface/huggingfaceAccounts.js'
-import { resolveOpenaiAccount } from './openai/openaiAccounts.js'
-import { resolveOpenrouterRequestAuth } from './openrouter/openrouterAccounts.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 
 export type CatalogueFamily = 'anthropic' | 'huggingface' | 'openrouter' | 'gemini' | 'openai' | 'deepseek' | 'xai' | 'meta' | 'moonshot' | 'zai' | 'local' | 'mistral' | 'nous' | 'zen' | 'minimax' | 'together' | 'cohere' | 'groq' | 'orcarouter' | 'melious' | 'cerebras' | 'fireworks' | 'qwen' | 'devin' | 'openai-compat'
@@ -73,55 +53,95 @@ function credentialPresent(family: Exclude<CatalogueFamily, 'local'>, env: NodeJ
         require('./providerUsage.js') as typeof import('./providerUsage.js')
       return anthropicCredentialPresence().credentialed
     }
-    case 'huggingface':
+    case 'huggingface': {
+      const { resolveHuggingfaceApiKey } = require('./huggingface/huggingfaceAccounts.js') as typeof import('./huggingface/huggingfaceAccounts.js')
       return resolveHuggingfaceApiKey(env) !== undefined
-    case 'openrouter':
+    }
+    case 'openrouter': {
+      const { resolveOpenrouterRequestAuth } = require('./openrouter/openrouterAccounts.js') as typeof import('./openrouter/openrouterAccounts.js')
       return resolveOpenrouterRequestAuth(env) !== undefined
-    case 'gemini':
+    }
+    case 'gemini': {
+      const { resolveGeminiAccount } = require('./gemini/geminiAccounts.js') as typeof import('./gemini/geminiAccounts.js')
       return resolveGeminiAccount(env) !== undefined
-    case 'openai':
+    }
+    case 'openai': {
+      const { resolveOpenaiAccount } = require('./openai/openaiAccounts.js') as typeof import('./openai/openaiAccounts.js')
       return resolveOpenaiAccount(env) !== undefined
-    case 'deepseek':
+    }
+    case 'deepseek': {
+      const { resolveDeepseekApiKey } = require('./deepseek/deepseekAccounts.js') as typeof import('./deepseek/deepseekAccounts.js')
       return resolveDeepseekApiKey(env) !== undefined
-    case 'xai':
+    }
+    case 'xai': {
+      const { resolveXaiCredentialSnapshot } = require('./xai/xaiAccounts.js') as typeof import('./xai/xaiAccounts.js')
       return resolveXaiCredentialSnapshot(env) !== undefined
-    case 'meta':
+    }
+    case 'meta': {
+      const { resolveMetaApiKey } = require('./meta/metaAccounts.js') as typeof import('./meta/metaAccounts.js')
       return resolveMetaApiKey(env) !== undefined
-    case 'moonshot':
+    }
+    case 'moonshot': {
+      const { resolveMoonshotAccount } = require('./moonshot/moonshotAccounts.js') as typeof import('./moonshot/moonshotAccounts.js')
       return resolveMoonshotAccount(env) !== undefined
+    }
     case 'zai': {
       const { resolveZaiDispatch } =
         require('./providerDiscovery.js') as typeof import('./providerDiscovery.js')
       return resolveZaiDispatch(env) !== undefined
     }
-    case 'mistral':
+    case 'mistral': {
+      const { resolveMistralApiKey } = require('./mistral/mistralAccounts.js') as typeof import('./mistral/mistralAccounts.js')
       return resolveMistralApiKey(env) !== undefined
+    }
     case 'nous': {
       const { resolveNousCredentialSnapshot } = require('./nous/nousAccounts.js') as typeof import('./nous/nousAccounts.js')
       return resolveNousCredentialSnapshot(env) !== undefined
     }
-    case 'zen':
+    case 'zen': {
+      const { resolveZenApiKey } = require('./zen/zenAccounts.js') as typeof import('./zen/zenAccounts.js')
       return resolveZenApiKey(env) !== undefined
-    case 'minimax':
+    }
+    case 'minimax': {
+      const { resolveMinimaxApiKey } = require('./minimax/minimaxAccounts.js') as typeof import('./minimax/minimaxAccounts.js')
       return resolveMinimaxApiKey(env) !== undefined
-    case 'together':
+    }
+    case 'together': {
+      const { resolveTogetherApiKey } = require('./together/togetherAccounts.js') as typeof import('./together/togetherAccounts.js')
       return resolveTogetherApiKey(env) !== undefined
-    case 'cohere':
+    }
+    case 'cohere': {
+      const { resolveCohereApiKey } = require('./cohere/cohereAccounts.js') as typeof import('./cohere/cohereAccounts.js')
       return resolveCohereApiKey(env) !== undefined
-    case 'groq':
+    }
+    case 'groq': {
+      const { resolveGroqApiKey } = require('./groq/groqAccounts.js') as typeof import('./groq/groqAccounts.js')
       return resolveGroqApiKey(env) !== undefined
-    case 'melious':
+    }
+    case 'melious': {
+      const { resolveMeliousApiKey } = require('./melious/meliousAccounts.js') as typeof import('./melious/meliousAccounts.js')
       return resolveMeliousApiKey(env) !== undefined
-    case 'orcarouter':
+    }
+    case 'orcarouter': {
+      const { resolveOrcarouterApiKey } = require('./orcarouter/orcarouterAccounts.js') as typeof import('./orcarouter/orcarouterAccounts.js')
       return resolveOrcarouterApiKey(env) !== undefined
-    case 'cerebras':
+    }
+    case 'cerebras': {
+      const { resolveCerebrasApiKey } = require('./cerebras/cerebrasAccounts.js') as typeof import('./cerebras/cerebrasAccounts.js')
       return resolveCerebrasApiKey(env) !== undefined
-    case 'fireworks':
+    }
+    case 'fireworks': {
+      const { resolveFireworksApiKey } = require('./fireworks/fireworksAccounts.js') as typeof import('./fireworks/fireworksAccounts.js')
       return resolveFireworksApiKey(env) !== undefined
-    case 'qwen':
+    }
+    case 'qwen': {
+      const { resolveQwenCredentialSnapshot } = require('./qwen/qwenAccounts.js') as typeof import('./qwen/qwenAccounts.js')
       return resolveQwenCredentialSnapshot(env) !== undefined
-    case 'devin':
+    }
+    case 'devin': {
+      const { resolveDevinCredential } = require('./devin/devinAccounts.js') as typeof import('./devin/devinAccounts.js')
       return resolveDevinCredential(env) !== undefined
+    }
   }
 }
 
