@@ -25,6 +25,8 @@ unsafe extern "C" {
         threads: i32,
         lang: *const c_char,
         prompt: *const c_char,
+        abort: Option<unsafe extern "C" fn(*mut c_void) -> bool>,
+        abort_data: *mut c_void,
     ) -> i32;
     fn asr_segments(model: *mut c_void) -> i32;
     fn asr_text(model: *mut c_void, i: i32) -> *const c_char;
@@ -86,6 +88,19 @@ impl State {
     }
 }
 
+pub struct Abort {
+    pub take: Arc<std::sync::atomic::AtomicBool>,
+    pub superseded: std::sync::atomic::AtomicBool,
+}
+impl Abort {
+    pub fn requested(&self) -> bool {
+        use std::sync::atomic::Ordering;
+        self.take.load(Ordering::Acquire) || self.superseded.load(Ordering::Acquire)
+    }
+}
+unsafe extern "C" fn abort_decode(data: *mut c_void) -> bool {
+    unsafe { (&*data.cast::<Abort>()).requested() }
+}
 pub struct Model {
     idle: Mutex<Option<State>>,
     weights: Context,
@@ -141,7 +156,12 @@ impl Model {
             streaming: AtomicUsize::new(0),
         }))
     }
-    pub fn decode(&self, samples: &[f32], options: &TranscribeOptions) -> Result<TranscriptAnswer> {
+    pub fn decode(
+        &self,
+        samples: &[f32],
+        options: &TranscribeOptions,
+        abort: Option<&Abort>,
+    ) -> Result<TranscriptAnswer> {
         let len = i32::try_from(samples.len())
             .map_err(|_| Error::from_reason("the take exceeds the engine's sample limit"))?;
         if len == 0 {
@@ -182,6 +202,8 @@ impl Model {
                 threads,
                 ptr(&lang),
                 ptr(&prompt),
+                abort.map(|_| abort_decode as unsafe extern "C" fn(*mut c_void) -> bool),
+                abort.map_or(ptr::null_mut(), |a| std::ptr::from_ref(a).cast_mut().cast()),
             )
         };
         if code != 0 {
@@ -222,6 +244,8 @@ impl Model {
             segments: segments as u32,
             timed_segments,
             phrases: None,
+            samples: None,
+            tail_ready: None,
         })
     }
 }
@@ -236,12 +260,12 @@ impl Vad {
             .map(Self)
             .ok_or_else(|| Error::from_reason("the embedded Silero VAD could not be loaded"))
     }
-    pub fn speech(&mut self, frame: &[f32; 512]) -> Result<bool> {
+    pub fn probability(&mut self, frame: &[f32; 512]) -> Result<f32> {
         let p = unsafe { asr_vad_frame(self.0.as_ptr(), frame.as_ptr()) };
         if !(0.0..=1.0).contains(&p) {
             return Err(Error::from_reason("Silero failed to classify a PCM frame"));
         }
-        Ok(p >= 0.5)
+        Ok(p)
     }
 }
 impl Drop for Vad {

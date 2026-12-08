@@ -243,8 +243,8 @@ fn drain<S>(
     let mut pcm = Vec::new();
     let (ack, done) = mpsc::channel();
     let mut emit = |bytes: Vec<u8>| -> std::result::Result<(), String> {
-        if pcm.len() + bytes.len() > 16000 * 2 * 300 {
-            return Err("the capture exceeds five minutes".into());
+        if pcm.len() + bytes.len() > 16000 * 2 * 330 {
+            return Err("the capture exceeded its native transport limit".into());
         }
         if let Some(cb) = output.as_ref() {
             for status in done.try_iter() {

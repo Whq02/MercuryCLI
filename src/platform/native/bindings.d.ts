@@ -245,6 +245,8 @@ export declare namespace whisper {
   }
   export interface TranscriptAnswer {
     phrases?: number
+    samples?: number
+    tailReady?: boolean
     text: string
     ms: number
     language: string

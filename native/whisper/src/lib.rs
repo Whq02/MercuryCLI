@@ -163,7 +163,7 @@ pub fn unload_model(handle: u32) -> Result<()> {
 }
 
 #[export(object)]
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct TranscribeOptions {
     pub language: Option<String>,
     pub threads: Option<u32>,
@@ -180,6 +180,8 @@ pub struct TranscriptSegment {
 #[export(object)]
 pub struct TranscriptAnswer {
     pub phrases: Option<u32>,
+    pub samples: Option<u32>,
+    pub tail_ready: Option<bool>,
     pub text: String,
     pub ms: u32,
     pub language: String,
@@ -203,7 +205,7 @@ impl Task for TranscribeTask {
     type Output = TranscriptAnswer;
     type JsValue = TranscriptAnswer;
     fn compute(&mut self) -> Result<TranscriptAnswer> {
-        self.ctx.decode(&samples(&self.pcm), &self.options)
+        self.ctx.decode(&samples(&self.pcm), &self.options, None)
     }
     fn resolve(&mut self, _: Env, answer: TranscriptAnswer) -> Result<TranscriptAnswer> {
         Ok(answer)

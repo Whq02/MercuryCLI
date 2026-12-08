@@ -60,14 +60,18 @@ void asr_state_free(Decoder *s) { delete s; }
 const char *asr_kind(Model *m) { return m->p ? "parakeet-tdt" : whisper_model_type_readable(m->w); }
 bool asr_multilingual(Model *m) { return m->p || whisper_is_multilingual(m->w); }
 const char *asr_backend(Decoder *s) { return s->p ? mercury_parakeet_backend(s->p) : mercury_whisper_backend(s->w); }
-int asr_decode(Decoder *s, const float *samples, int len, int threads, const char *language, const char *prompt) {
+int asr_decode(Decoder *s, const float *samples, int len, int threads, const char *language, const char *prompt, ggml_abort_callback abort, void *data) {
     if (s->p) {
         auto p = parakeet_full_default_params(PARAKEET_SAMPLING_GREEDY);
+        p.abort_callback = abort;
+        p.abort_callback_user_data = data;
         p.n_threads = threads;
         p.no_context = true;
         return parakeet_full_with_state(s->model->p, s->p, p, samples, len);
     }
     auto p = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
+    p.abort_callback = abort;
+    p.abort_callback_user_data = data;
     p.greedy.best_of = 1;
     p.n_threads = threads;
     p.no_context = true;
