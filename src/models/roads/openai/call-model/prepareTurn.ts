@@ -227,6 +227,7 @@ export function openOpenaiTurn(opening: TurnOpening, prepared: PreparedOpenaiTur
     querySource: options.querySource,
     model: modelId,
     agentId: options.agentId,
+    ownerKey: options.ownerKey,
     effortValue: profile.wireEffort,
     lane: 'openai',
     callReference: options.callReference,

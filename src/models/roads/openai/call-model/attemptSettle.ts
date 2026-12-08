@@ -133,6 +133,7 @@ export function settleAttemptUsage(
       ctx.messages,
       options.agentId,
       responseId ?? null,
+      options.ownerKey,
     )
   }
   const lastMessage = minted.at(-1)

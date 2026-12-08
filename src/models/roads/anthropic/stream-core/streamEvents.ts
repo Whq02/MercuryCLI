@@ -181,6 +181,7 @@ export function settleMessageDelta(call: CallState, part: Extract<BetaRawMessage
     messages,
     options.agentId,
     call.clientRequestId ?? null,
+    options.ownerKey,
   )
 }
 

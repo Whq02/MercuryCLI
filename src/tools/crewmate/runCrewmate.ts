@@ -600,6 +600,7 @@ type RunMade = Pick<
   | 'initialMessages'
   | 'landAgentTranscriptRows'
   | 'resolvedEffort'
+  | 'strictTool'
 >
 
 function prepareRecordOf(params: RunCrewmateParams, made: RunMade): PrepareRecord {
@@ -656,6 +657,7 @@ function prepareRecordOf(params: RunCrewmateParams, made: RunMade): PrepareRecor
     launchedAt: params.launchedAt,
     lane: params.lane,
     resolvedEffort: made.resolvedEffort,
+    strictTool: made.strictTool,
   }
 }
 
@@ -775,6 +777,7 @@ export async function* runCrewmate(
 
     latchSwarmCrewmate(agentId, name ?? description ?? agentDefinition.agentType, team, abortController.signal)
 
+    Object.assign(strict, await strictToolField(agentId, resolvedAgentModel, params.structuredOutputSpec))
     const prepared = await prepareCrewmateRun(
       prepareRecordOf(params, {
         agentId,
@@ -802,6 +805,7 @@ export async function* runCrewmate(
         initialMessages,
         landAgentTranscriptRows: landCrewmateTranscriptRows,
         resolvedEffort,
+        strictTool: strict.strictTool,
       }),
     )
 
@@ -811,10 +815,9 @@ export async function* runCrewmate(
     let lastRecordedUuid: UUID | undefined = writtenChainTail(currentMessages)
     const effectiveMaxTurns = maxTurns ?? agentDefinition.maxTurns
     const baseDeps = productionDeps()
-    Object.assign(strict, await strictToolField(agentId, resolvedAgentModel, params.structuredOutputSpec))
     const wrappedDeps = {
       ...baseDeps,
-      callModel: callModelOf(run, { deps: baseDeps, agentId, ...strict }),
+      callModel: callModelOf(run, { deps: baseDeps, agentId }),
     }
     const observeProgress = observeProgressOf(run, {
       recovery,
