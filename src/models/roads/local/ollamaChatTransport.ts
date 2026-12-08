@@ -469,6 +469,7 @@ export async function* streamOllamaChat(options: CompatStreamOptions, knobs: Oll
       return
     }
     reader = response.body.getReader()
+    const decoder = new TextDecoder()
     const splitter = new LineSplitter()
     const watchdog = local === undefined ? createStreamIdleWatchdog({ timeoutMs: idleMs }) : null
     idleWatchdog = watchdog
@@ -511,10 +512,11 @@ export async function* streamOllamaChat(options: CompatStreamOptions, knobs: Oll
         )
         return
       }
-      const text = chunk.done ? '' : Buffer.from(chunk.value!).toString('utf8')
+      const text = chunk.done ? decoder.decode() : decoder.decode(chunk.value, { stream: true })
       totalChars += text.length
       if (head.length < OLLAMA_WIRE_DUMP_CHARS) head += text.slice(0, OLLAMA_WIRE_DUMP_CHARS - head.length)
-      const lines = chunk.done ? splitter.flush() : splitter.push(text)
+      const lines = splitter.push(text)
+      if (chunk.done) lines.push(...splitter.flush())
       if (lines.length > 0) relay.noteEvent()
       else relay.noteChunk()
       for (const line of lines) {
