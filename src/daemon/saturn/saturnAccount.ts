@@ -1,6 +1,5 @@
 import { declaredRouteOf } from '../../models/roads/routeLaw.js'
 import { anthropicCredentialPresence } from '../../models/roads/providerUsage.js'
-import { buildProviderSnapshot } from '../../models/roads/modelRegistry.js'
 import { compatModelEndpoint, resolveCompatAccount } from '../../models/roads/openaicompat/compatAccounts.js'
 import { getClaudeAIOAuthTokens, isAnthropicOAuthSignInExpired, isClaudeAISubscriber } from '../../models/sign-in/credentials/auth.js'
 import { credentialStoreUnread } from '../../platform/secure-storage/index.js'
@@ -60,6 +59,7 @@ function productionPresenceOf(family: string, modelKey?: string): FamilyCredenti
     }
   }
   try {
+    const { buildProviderSnapshot } = require('../../models/roads/modelRegistry.js') as typeof import('../../models/roads/modelRegistry.js')
     const provider = buildProviderSnapshot().providers.find(p => p.id === family)
     const account = (provider?.description as { account?: { kind?: string } } | undefined)?.account
     if (!account || account.kind === 'none' || account.kind === undefined) {
