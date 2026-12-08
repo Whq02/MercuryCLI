@@ -1,7 +1,6 @@
 import type { CallModelParams, CallModelStream } from '../callModelContract.js'
 import {
   compatChatCallModel,
-  compatLaneLiveProofState,
   type CompatLaneProfile,
 } from '../openaicompat/compatChatCallModel.js'
 import { buildDeepseekExtras } from '../openaicompat/compatWire.js'
@@ -33,10 +32,6 @@ export const deepseekLaneProfile: CompatLaneProfile = {
   wireModelId: modelId => deepseekCurrentModelId(modelId),
   buildExtras: buildDeepseekExtras,
   keepsReasoningHistory: (_wireModel, thinkingEnabled) => thinkingEnabled === true,
-}
-
-export function deepseekLiveProofState(): { at: number; model: string } | null {
-  return compatLaneLiveProofState('deepseek')
 }
 
 export async function* deepseekCallModel(params: CallModelParams): CallModelStream {

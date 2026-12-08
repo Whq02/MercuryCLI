@@ -3,7 +3,7 @@ import { createAssistantAPIErrorMessage } from '../../../engine/messages/message
 import { API_ERROR_MESSAGE_PREFIX } from '../../../engine/requests/apiErrorRows.js'
 import { readCatalogueIfPending } from '../catalogueOnDemand.js'
 import { canonicalWireModelId } from '../routeLaw.js'
-import { compatChatCallModel, compatLaneLiveProofState, type CompatLaneProfile } from '../openaicompat/compatChatCallModel.js'
+import { compatChatCallModel, type CompatLaneProfile } from '../openaicompat/compatChatCallModel.js'
 import { streamCompatChat, type CompatStreamOptions, type CompatStreamEvent, type CompatFault } from '../openaicompat/compatChatClient.js'
 import type { LaneExtrasArgs } from '../openaicompat/compatWire.js'
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
@@ -84,8 +84,6 @@ const meliousLaneProfile: CompatLaneProfile = {
   buildExtras: buildMeliousExtras,
   streamTransport: options => ({ events: streamMeliousChat(options) }),
 }
-
-export function meliousLiveProofState(): { at: number; model: string } | null { return compatLaneLiveProofState('melious') }
 
 export async function* meliousCallModel(params: CallModelParams): CallModelStream {
   if (params.signal.aborted) return

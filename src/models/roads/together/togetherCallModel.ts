@@ -4,7 +4,7 @@ import { createAssistantAPIErrorMessage } from '../../../engine/messages/message
 import { API_ERROR_MESSAGE_PREFIX } from '../../../engine/requests/apiErrorRows.js'
 import { readCatalogueIfPending } from '../catalogueOnDemand.js'
 import { modelNotOfferedByCatalogue } from '../catalogueAdmission.js'
-import { compatChatCallModel, compatLaneLiveProofState, type CompatLaneProfile } from '../openaicompat/compatChatCallModel.js'
+import { compatChatCallModel, type CompatLaneProfile } from '../openaicompat/compatChatCallModel.js'
 import { thinkingOffWireEffort, type LaneExtrasArgs } from '../openaicompat/compatWire.js'
 import { nearestSupportedWireEffort } from '../../facts/pins/gptPins.js'
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
@@ -48,10 +48,6 @@ const togetherLaneProfile: CompatLaneProfile = {
   requestUrl: () => togetherChatCompletionsUrl(),
   wireModelId: model => togetherWireId(model),
   buildExtras: args => buildTogetherExtras({ ...args, promptCacheKey: getSessionId() }),
-}
-
-export function togetherLiveProofState(): { at: number; model: string } | null {
-  return compatLaneLiveProofState('together')
 }
 
 export async function* togetherCallModel(params: CallModelParams): CallModelStream {

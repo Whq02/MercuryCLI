@@ -20,7 +20,7 @@ function section(t: string): void {
   console.log('\n' + '─'.repeat(76) + '\n' + t + '\n' + '─'.repeat(76))
 }
 
-const { mergeSimilar, shingleSimilarity, protectedWords, properNames, polarityKeepsApart, CONSOLIDATE_SIMILARITY_THRESHOLD } = await import('../../src/sessions/mneme/mnemeSimilarity.ts')
+const { mergeSimilar, mergeProfile, profilesMerge, shingleSimilarity, protectedWords, properNames, polarityKeepsApart, CONSOLIDATE_SIMILARITY_THRESHOLD } = await import('../../src/sessions/mneme/mnemeSimilarity.ts')
 const { POLARITY_PAIRS } = await import('../../src/sessions/mneme/mnemePolarity.ts')
 const guard = await import('../../src/sessions/mneme/mnemeContradiction.ts')
 const { currentBufferPath } = await import('../../src/sessions/mneme/mnemeBuffer.ts')
@@ -93,6 +93,43 @@ try {
   check('negations and numbers are protected as before', !mergeSimilar(OLD, OLD.replace('stores', 'never stores')) && !mergeSimilar(OLD, OLD.replace('every checksum', 'every checksum 2')))
   const edge = throughConsolidation('amber birch cedar dogwood elm fir', 'amber birch cedar dogwood elm fir ginkgo')
   check('the inclusive edge at four shared shingles of five still merges through consolidation', edge.live === 1 && edge.history === 1, JSON.stringify(edge))
+
+  section('§5 a row is read once: the pair rule is the three rules above, put to what each row was read into')
+  {
+    let state = 20261207
+    const rand = (): number => (state = (state * 1664525 + 1013904223) >>> 0) / 0x100000000
+    const pick = <T,>(list: readonly T[]): T => list[Math.floor(rand() * list.length)]!
+    const SUBJECTS = ['the memory advisor for every new session of this project', 'the release build for the tag day beside the ledger', 'the fold of every wave after the gate', 'the review seat of the licence lane']
+    const STATES = ['is on', 'is off', 'stays enabled', 'stays disabled', 'runs before the census', 'runs after the census', 'is always signed', 'is never signed', 'is allowed', 'is forbidden']
+    const TAILS = ['', ' today', ' with Dr. Evans', ' with Dr. Owen', ' on working-35', ' on working-34', ' at 3 seats', ' and not the mirror']
+    const HEADS = ['', '', 'today ', 'here ']
+    const texts = [...new Set(Array.from({ length: 120 }, () => `${pick(HEADS)}${pick(SUBJECTS)} ${pick(STATES)}${pick(TAILS)}`))]
+    const read = texts.map(mergeProfile)
+    const tally = { merged: 0, polarity: 0, protected: 0, apart: 0 }
+    let unlike = ''
+    texts.forEach((left, a) => texts.forEach((right, b) => {
+      const sameProtected = protectedWords(left).join('\u0000') === protectedWords(right).join('\u0000')
+      const flipped = polarityKeepsApart(left, right)
+      const byRules = sameProtected && !flipped && shingleSimilarity(left, right) >= CONSOLIDATE_SIMILARITY_THRESHOLD
+      tally[byRules ? 'merged' : !sameProtected ? 'protected' : flipped ? 'polarity' : 'apart']++
+      if (unlike === '' && (profilesMerge(read[a]!, read[b]!) !== byRules || mergeSimilar(left, right) !== byRules)) unlike = `${JSON.stringify(left)} / ${JSON.stringify(right)}: the rules say ${byRules}, the rows as read ${profilesMerge(read[a]!, read[b]!)}, the two texts ${mergeSimilar(left, right)}`
+    }))
+    check(`every ordered pair of ${texts.length} seeded rows merges exactly when the protected words agree, no polarity keeps them apart and the shingles reach the threshold`, unlike === '', unlike)
+    check('the seeded rows reach every verdict', tally.merged > texts.length && tally.polarity > 0 && tally.protected > 0 && tally.apart > 0, JSON.stringify(tally))
+
+    const WORDS = 'amber birch cedar dogwood elm fir ginkgo hazel iris juniper kelp larch maple nettle oak pine quince rowan sage teak umber violet willow yarrow zinnia'.split(' ')
+    const distinct = Array.from({ length: 260 }, (_, at) => `Row ${WORDS[at % 25]} ${WORDS[Math.floor(at / 25)]} keeps ${Array.from({ length: 14 }, () => pick(WORDS)).join(' ')} in the ledger.`)
+    const dir = join(home, `lane-${lanes++}`)
+    distinct.forEach((text, at) => seed(dir, text, at))
+    const consolidating = performance.now()
+    const done = maybeConsolidate({ dir, now, force: true }).consolidated
+    const consolidated = performance.now() - consolidating
+    const pairing = performance.now()
+    let merges = 0
+    for (let a = 0; a < distinct.length; a++) for (let b = 0; b < a; b++) if (mergeSimilar(distinct[b]!, distinct[a]!)) merges++
+    const paired = performance.now() - pairing
+    check(`consolidating ${distinct.length} distinct rows takes less than half of putting each pair to the rule as two texts (${consolidated.toFixed(0)} ms against ${paired.toFixed(0)} ms for ${(distinct.length * (distinct.length - 1)) / 2} pairs)`, done && merges === 0 && rows(dir).length === distinct.length && consolidated * 2 < paired, `consolidated=${done} live=${rows(dir).length} merges=${merges}; mergeRestatements in src/sessions/mneme/mnemeConsolidate.ts reads each row once with mergeProfile and puts pairs to profilesMerge`)
+  }
 } finally {
   rmSync(home, { recursive: true, force: true })
 }

@@ -1,10 +1,4 @@
-import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
-import { getUserAgent } from '../requestHeaders.js'
-import { credentialFingerprint } from '../../sign-in/account-ledger/credentialIdentity.js'
-import { fetchWithProviderDeadline } from '../fetchDeadline.js'
-import { bumpCatalogueEpoch } from '../catalogueEpoch.js'
-import { catalogueTrafficVerdict } from '../catalogueGate.js'
-import { catalogueBodyJson, modelsEndpointUnreachable } from '../catalogueBody.js'
+import { compatRoadCatalogue, fetchRoadModelsBody, type CompatRoadSnapshot } from '../openaicompat/compatRoadCatalogue.js'
 import { cerebrasApiBase, resolveCerebrasApiKey } from './cerebrasAccounts.js'
 import { CEREBRAS_DISPLAY_PINS, CEREBRAS_OBSERVED_AT, isCerebrasTextModelId, cerebrasDisplayName, cerebrasDisplayPin, cerebrasWireId, cerebrasQualifiedId } from '../../facts/pins/cerebrasPins.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
@@ -32,17 +26,7 @@ export class CerebrasCatalogueHttpError extends Error {
 }
 
 export async function fetchCerebrasLiveModels(opts: { baseUrl: string; key: string; fetchImpl?: typeof fetch }): Promise<{ models: CerebrasLiveModel[]; otherLines: number; fetchedAtMs: number }> {
-  let response: Response
-  try {
-    response = await fetchWithProviderDeadline(opts.fetchImpl ?? getApiFetch(), 'cerebras', 15_000, `${opts.baseUrl.replace(/\/+$/, '')}/models`, {
-      method: 'GET', headers: { accept: 'application/json', authorization: `Bearer ${opts.key}`, 'user-agent': getUserAgent() },
-      ...(opts.fetchImpl ? {} : getProxyFetchOptions()),
-    } as RequestInit)
-  } catch (error) {
-    throw modelsEndpointUnreachable(error) ?? error
-  }
-  if (!response.ok) throw new CerebrasCatalogueHttpError(response.status)
-  const parsed = await catalogueBodyJson(response) as Record<string, unknown>
+  const parsed = await fetchRoadModelsBody('cerebras', CerebrasCatalogueHttpError, opts) as Record<string, unknown>
   if (!Array.isArray(parsed?.data)) throw new Error('Cerebras models endpoint returned no data array')
   const seen = new Set<string>()
   const models: CerebrasLiveModel[] = []
@@ -62,63 +46,19 @@ export async function fetchCerebrasLiveModels(opts: { baseUrl: string; key: stri
   return { models, otherLines, fetchedAtMs: Date.now() }
 }
 
-export interface CerebrasCatalogueSnapshot {
-  keySource: 'env' | 'stored'
-  models: CerebrasLiveModel[]
-  otherLines: number
-  fetchedAtMs: number
-  lastAttemptAtMs?: number
-  lastError?: string
-}
+export type CerebrasCatalogueSnapshot = CompatRoadSnapshot<CerebrasLiveModel, 'otherLines'>
 
-const cache = new Map<string, CerebrasCatalogueSnapshot>()
-const inFlight = new Map<string, Promise<CerebrasCatalogueSnapshot | null>>()
-function identityOf(env: NodeJS.ProcessEnv): string {
-  const key = resolveCerebrasApiKey(env)
-  return key ? `${key.source}:${credentialFingerprint(key.key)}:${cerebrasApiBase(env)}` : 'none'
-}
+const road = compatRoadCatalogue({
+  lane: 'cerebras', apiBase: cerebrasApiBase, resolveApiKey: resolveCerebrasApiKey, fetchLive: fetchCerebrasLiveModels, refusal: CerebrasCatalogueHttpError, tally: 'otherLines',
+})
 
-export function getCachedCerebrasCatalogue(env: NodeJS.ProcessEnv = hostEnv()): CerebrasCatalogueSnapshot | null {
-  return resolveCerebrasApiKey(env) ? cache.get(identityOf(env)) ?? null : null
-}
+export const getCachedCerebrasCatalogue = road.getCached
+export const refreshCerebrasCatalogue = road.refresh
+export const __resetCerebrasCatalogueForTest = road.reset
 
 export function cerebrasListedModel(snapshot: CerebrasCatalogueSnapshot | null, id: string): CerebrasLiveModel | undefined {
   const wanted = cerebrasWireId(id).toLowerCase()
   return snapshot?.models.find(row => row.id.toLowerCase() === wanted)
-}
-
-export function refreshCerebrasCatalogue(opts?: { force?: boolean; fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; now?: () => number }): Promise<CerebrasCatalogueSnapshot | null> {
-  const env = opts?.env ?? hostEnv()
-  const now = opts?.now ?? Date.now
-  const key = resolveCerebrasApiKey(env)
-  const identity = identityOf(env)
-  const cached = key ? cache.get(identity) ?? null : null
-  if (!key || !catalogueTrafficVerdict('cerebras', env).allowed) return Promise.resolve(cached)
-  const anchor = cached?.lastAttemptAtMs ?? cached?.fetchedAtMs ?? 0
-  if (!opts?.force && cached && now() - anchor < 300_000) return Promise.resolve(cached)
-  const running = inFlight.get(identity)
-  if (running) return running
-  const work = (async (): Promise<CerebrasCatalogueSnapshot | null> => {
-    try {
-      const result = await fetchCerebrasLiveModels({ baseUrl: cerebrasApiBase(env), key: key.key, ...(opts?.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}) })
-      const snapshot: CerebrasCatalogueSnapshot = { keySource: key.source, models: result.models, otherLines: result.otherLines, fetchedAtMs: now() }
-      cache.set(identity, snapshot)
-      return snapshot
-    } catch (error) {
-      const refused = error instanceof CerebrasCatalogueHttpError && (error.status === 401 || error.status === 403)
-      const snapshot: CerebrasCatalogueSnapshot = {
-        keySource: key.source, models: refused ? [] : cached?.models ?? [], otherLines: cached?.otherLines ?? 0, fetchedAtMs: refused ? 0 : cached?.fetchedAtMs ?? 0,
-        lastAttemptAtMs: now(), lastError: (error instanceof Error ? error.message : String(error)).split(key.key).join('[redacted]'),
-      }
-      cache.set(identity, snapshot)
-      return snapshot
-    } finally {
-      inFlight.delete(identity)
-      bumpCatalogueEpoch()
-    }
-  })()
-  inFlight.set(identity, work)
-  return work
 }
 
 interface CerebrasCatalogueRow {
@@ -160,9 +100,4 @@ export function cerebrasContextWindowFor(model: string): number | undefined {
 
 export function cerebrasOutputMaxFor(model: string): number | undefined {
   return cerebrasListedModel(getCachedCerebrasCatalogue(), model)?.outputMax ?? cerebrasDisplayPin(model)?.outputMax
-}
-
-export function __resetCerebrasCatalogueForTest(): void {
-  cache.clear()
-  inFlight.clear()
 }

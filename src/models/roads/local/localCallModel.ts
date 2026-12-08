@@ -13,7 +13,6 @@ import { processOwnerForLane } from '../../../engine/run-owner/resolveOwner.js'
 import {
   compatChatCallModel,
   compatDispatchModelId,
-  compatLaneLiveProofState,
   laneExtrasWithOperatorEffort,
   type CompatCallModelParams,
   type CompatLaneProfile,
@@ -309,10 +308,6 @@ function undiscoveredProfile(modelId: string): CompatLaneProfile {
     wireModelId: id => localWireId(id),
     buildExtras: () => ({}),
   }
-}
-
-export function localLiveProofState(): { at: number; model: string } | null {
-  return compatLaneLiveProofState('local')
 }
 
 export async function* localCallModel(params: CallModelParams): CallModelStream {

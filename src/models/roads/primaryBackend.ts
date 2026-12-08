@@ -1,62 +1,35 @@
-import { anthropicCallModel } from './anthropic/index.js'
-import type { CallModel } from './callModelContract.js'
 import { normalizeModelStringForAPI } from '../catalogue/engineModel.js'
 import { resolveZaiApiKey } from './providerDiscovery.js'
 import { parseGptModelId } from '../facts/pins/gptPins.js'
 import { resolveOpenaiAccount } from './openai/openaiAccounts.js'
 import { classifyModelRoute, type CallModelRoute } from './callModelRouter.js'
 import { activeWalletEntry } from '../wallet/wallet.js'
-import { openrouterCallModel, openrouterLiveProofState } from './openrouter/openrouterCallModel.js'
 import { resolveOpenrouterApiKey } from './openrouter/openrouterAccounts.js'
-import { geminiCallModel, geminiLiveProofState } from './gemini/geminiCallModel.js'
 import { resolveGeminiAccount } from './gemini/geminiAccounts.js'
-import { openaiCallModel, openaiLiveProofState } from './openai/openaiCallModel.js'
-import { zaiCallModel, zaiLiveProofState } from './zai/zaiCallModel.js'
-import { moonshotCallModel, moonshotLiveProofState } from './moonshot/moonshotCallModel.js'
+import { openaiLiveProofState } from './openai/call-model/turnSettled.js'
+import { zaiLiveProofState } from './zai/zaiLiveProof.js'
 import { moonshotDispatchSource } from './moonshot/moonshotAccounts.js'
-import { deepseekCallModel, deepseekLiveProofState } from './deepseek/deepseekCallModel.js'
 import { resolveDeepseekApiKey } from './deepseek/deepseekAccounts.js'
-import { xaiCallModel, xaiLiveProofState } from './xai/xaiCallModel.js'
 import { resolveXaiCredentialSnapshot } from './xai/xaiAccounts.js'
-import { metaCallModel, metaLiveProofState } from './meta/metaCallModel.js'
 import { resolveMetaApiKey } from './meta/metaAccounts.js'
-import { mistralCallModel, mistralLiveProofState } from './mistral/mistralCallModel.js'
 import { resolveMistralApiKey } from './mistral/mistralAccounts.js'
-import { nousCallModel, nousLiveProofState } from './nous/nousCallModel.js'
 import { resolveNousAccount } from './nous/nousAccounts.js'
 import { NOUS_SIGNIN_EXPIRED_LINE } from './nous/nousOauth.js'
-import { zenCallModel, zenLiveProofState } from './zen/zenCallModel.js'
 import { resolveZenApiKey } from './zen/zenAccounts.js'
-import { minimaxCallModel, minimaxLiveProofState } from './minimax/minimaxCallModel.js'
 import { resolveMinimaxApiKey } from './minimax/minimaxAccounts.js'
-import { togetherCallModel, togetherLiveProofState } from './together/togetherCallModel.js'
 import { resolveTogetherApiKey } from './together/togetherAccounts.js'
-import { cohereCallModel, cohereLiveProofState } from './cohere/cohereCallModel.js'
 import { resolveCohereApiKey } from './cohere/cohereAccounts.js'
-import { groqCallModel, groqLiveProofState } from './groq/groqCallModel.js'
-import { meliousCallModel, meliousLiveProofState } from './melious/meliousCallModel.js'
 import { resolveGroqApiKey } from './groq/groqAccounts.js'
 import { resolveMeliousApiKey } from './melious/meliousAccounts.js'
-import { orcarouterCallModel, orcarouterLiveProofState } from './orcarouter/orcarouterCallModel.js'
 import { resolveOrcarouterApiKey } from './orcarouter/orcarouterAccounts.js'
-import { cerebrasCallModel, cerebrasLiveProofState } from './cerebras/cerebrasCallModel.js'
 import { resolveCerebrasApiKey } from './cerebras/cerebrasAccounts.js'
-import { fireworksCallModel, fireworksLiveProofState } from './fireworks/fireworksCallModel.js'
 import { resolveFireworksApiKey } from './fireworks/fireworksAccounts.js'
-import { qwenCallModel, qwenLiveProofState } from './qwen/qwenCallModel.js'
 import { resolveQwenCredentialSnapshot } from './qwen/qwenAccounts.js'
-import { devinCallModel, devinLiveProofState } from './devin/devinCallModel.js'
-import { bedrockCallModel, bedrockLiveProofState } from './bedrock/bedrockCallModel.js'
 import { resolveBedrockApiKey } from './bedrock/bedrockAccounts.js'
 import { resolveDevinAccount } from './devin/devinAccounts.js'
-import { compatCallModel, compatSlotLiveProofState } from './openaicompat/compatCallModel.js'
+import { compatLaneLiveProofState } from './openaicompat/compatChatCallModel.js'
 import { configuredCompatEndpoints } from './openaicompat/compatAccounts.js'
-import {
-  huggingfaceCallModel,
-  huggingfaceLiveProofState,
-} from './huggingface/huggingfaceCallModel.js'
 import { resolveHuggingfaceApiKey } from './huggingface/huggingfaceAccounts.js'
-import { localCallModel, localLiveProofState } from './local/localCallModel.js'
 import { resolveLocalAccount } from './local/localAccounts.js'
 
 export const APEX_BACKEND_CONTRACT_VERSION = 1
@@ -161,7 +134,6 @@ interface PrimaryAgentBackend {
   id: PrimaryBackendId
   provider: AgentRuntimeRef['provider']
   label: string
-  callModel: CallModel
   readiness(): BackendReadiness
 }
 
@@ -173,7 +145,6 @@ const anthropicBackend: PrimaryAgentBackend = {
   id: 'anthropic-messages',
   provider: 'anthropic',
   label: 'Anthropic Messages (main loop)',
-  callModel: anthropicCallModel,
   readiness: anthropicReadiness,
 }
 
@@ -181,7 +152,6 @@ const openaiBackend: PrimaryAgentBackend = {
   id: 'openai-responses',
   provider: 'openai',
   label: 'OpenAI Responses (native, in-process)',
-  callModel: openaiCallModel,
   readiness: (): BackendReadiness => {
     const account = resolveOpenaiAccount()
     if (!account) return { state: 'unavailable', reason: 'no OpenAI account source connected' }
@@ -199,7 +169,6 @@ const zaiBackend: PrimaryAgentBackend = {
   id: 'zai-glm',
   provider: 'zai',
   label: 'Z.AI GLM (native, in-process)',
-  callModel: zaiCallModel,
   readiness: (): BackendReadiness => {
     if (!resolveZaiApiKey()) return { state: 'unavailable', reason: 'no API key (/logins zai, or ZAI_API_KEY)' }
     const proof = zaiLiveProofState()
@@ -216,13 +185,12 @@ const moonshotBackend: PrimaryAgentBackend = {
   id: 'moonshot-chat',
   provider: 'moonshot',
   label: 'Moonshot Kimi (native, in-process)',
-  callModel: moonshotCallModel,
   readiness: (): BackendReadiness => {
     const source = moonshotDispatchSource()
     if (source === undefined) {
       return { state: 'unavailable', reason: 'no Kimi sign-in or Moonshot API key (/logins moonshot, or MOONSHOT_API_KEY)' }
     }
-    const proof = moonshotLiveProofState()
+    const proof = compatLaneLiveProofState('moonshot')
     return proof
       ? { state: 'ready', detail: `live turn settled this session (${proof.model})` }
       : {
@@ -236,12 +204,11 @@ const deepseekBackend: PrimaryAgentBackend = {
   id: 'deepseek-chat',
   provider: 'deepseek',
   label: 'DeepSeek (native, in-process)',
-  callModel: deepseekCallModel,
   readiness: (): BackendReadiness => {
     if (!resolveDeepseekApiKey()) {
       return { state: 'unavailable', reason: 'no API key (/logins deepseek, or DEEPSEEK_API_KEY)' }
     }
-    const proof = deepseekLiveProofState()
+    const proof = compatLaneLiveProofState('deepseek')
     return proof
       ? { state: 'ready', detail: `live turn settled this session (${proof.model})` }
       : { state: 'configured', detail: 'key present · shared compat runtime landed · no live turn proven this session' }
@@ -250,10 +217,9 @@ const deepseekBackend: PrimaryAgentBackend = {
 
 const xaiBackend: PrimaryAgentBackend = {
   id: 'xai-chat', provider: 'xai', label: 'xAI (native, in-process)',
-  callModel: xaiCallModel,
   readiness: (): BackendReadiness => {
     if (!resolveXaiCredentialSnapshot()) return { state: 'unavailable', reason: 'no usable Grok sign-in or API key (/logins xai, or XAI_API_KEY)' }
-    const proof = xaiLiveProofState()
+    const proof = compatLaneLiveProofState('xai')
     return proof
       ? { state: 'ready', detail: `live turn settled this session (${proof.model})` }
       : { state: 'configured', detail: 'credential present · no live turn proven this session' }
@@ -262,10 +228,9 @@ const xaiBackend: PrimaryAgentBackend = {
 
 const metaBackend: PrimaryAgentBackend = {
   id: 'meta-chat', provider: 'meta', label: 'Meta (native, in-process)',
-  callModel: metaCallModel,
   readiness: (): BackendReadiness => {
     if (!resolveMetaApiKey()) return { state: 'unavailable', reason: 'no API key (/logins meta, or MODEL_API_KEY)' }
-    const proof = metaLiveProofState()
+    const proof = compatLaneLiveProofState('meta')
     return proof
       ? { state: 'ready', detail: `live turn settled this session (${proof.model})` }
       : { state: 'configured', detail: 'key present · no live turn proven this session' }
@@ -273,10 +238,9 @@ const metaBackend: PrimaryAgentBackend = {
 }
 const mistralBackend: PrimaryAgentBackend = {
   id: 'mistral-chat', provider: 'mistral', label: 'Mistral (native, in-process)',
-  callModel: mistralCallModel,
   readiness: (): BackendReadiness => {
     if (!resolveMistralApiKey()) return { state: 'unavailable', reason: 'no API key (/logins mistral, or MISTRAL_API_KEY)' }
-    const proof = mistralLiveProofState()
+    const proof = compatLaneLiveProofState('mistral')
     return proof
       ? { state: 'ready', detail: `live turn settled this session (${proof.model})` }
       : { state: 'configured', detail: 'key present · no live turn proven this session' }
@@ -284,10 +248,9 @@ const mistralBackend: PrimaryAgentBackend = {
 }
 const zenBackend: PrimaryAgentBackend = {
   id: 'zen-gateway', provider: 'zen', label: 'OpenCode Zen (gateway, in-process)',
-  callModel: zenCallModel,
   readiness: (): BackendReadiness => {
     if (!resolveZenApiKey()) return { state: 'unavailable', reason: 'no API key (/logins zen, or OPENCODE_API_KEY)' }
-    const proof = zenLiveProofState()
+    const proof = compatLaneLiveProofState('zen')
     return proof
       ? { state: 'ready', detail: `live turn settled this session (${proof.model})` }
       : { state: 'configured', detail: 'key present · no live turn proven this session' }
@@ -295,10 +258,9 @@ const zenBackend: PrimaryAgentBackend = {
 }
 const minimaxBackend: PrimaryAgentBackend = {
   id: 'minimax-chat', provider: 'minimax', label: 'MiniMax (native, in-process)',
-  callModel: minimaxCallModel,
   readiness: (): BackendReadiness => {
     if (!resolveMinimaxApiKey()) return { state: 'unavailable', reason: 'no API key (/logins minimax, or MINIMAX_API_KEY)' }
-    const proof = minimaxLiveProofState()
+    const proof = compatLaneLiveProofState('minimax')
     return proof
       ? { state: 'ready', detail: `live turn settled this session (${proof.model})` }
       : { state: 'configured', detail: 'key present · no live turn proven this session' }
@@ -306,10 +268,9 @@ const minimaxBackend: PrimaryAgentBackend = {
 }
 const togetherBackend: PrimaryAgentBackend = {
   id: 'together-chat', provider: 'together', label: 'Together AI (gateway, in-process)',
-  callModel: togetherCallModel,
   readiness: (): BackendReadiness => {
     if (!resolveTogetherApiKey()) return { state: 'unavailable', reason: 'no API key (/logins together, or TOGETHER_API_KEY)' }
-    const proof = togetherLiveProofState()
+    const proof = compatLaneLiveProofState('together')
     return proof
       ? { state: 'ready', detail: `live turn settled this session (${proof.model})` }
       : { state: 'configured', detail: 'key present · no live turn proven this session' }
@@ -317,10 +278,9 @@ const togetherBackend: PrimaryAgentBackend = {
 }
 const cohereBackend: PrimaryAgentBackend = {
   id: 'cohere-chat', provider: 'cohere', label: 'Cohere (native, in-process)',
-  callModel: cohereCallModel,
   readiness: (): BackendReadiness => {
     if (!resolveCohereApiKey()) return { state: 'unavailable', reason: 'no API key (/logins cohere, or COHERE_API_KEY)' }
-    const proof = cohereLiveProofState()
+    const proof = compatLaneLiveProofState('cohere')
     return proof
       ? { state: 'ready', detail: `live turn settled this session (${proof.model})` }
       : { state: 'configured', detail: 'key present · no live turn proven this session' }
@@ -328,10 +288,9 @@ const cohereBackend: PrimaryAgentBackend = {
 }
 const groqBackend: PrimaryAgentBackend = {
   id: 'groq-chat', provider: 'groq', label: 'Groq (gateway, in-process)',
-  callModel: groqCallModel,
   readiness: (): BackendReadiness => {
     if (!resolveGroqApiKey()) return { state: 'unavailable', reason: 'no API key (/logins groq, or GROQ_API_KEY)' }
-    const proof = groqLiveProofState()
+    const proof = compatLaneLiveProofState('groq')
     return proof
       ? { state: 'ready', detail: `live turn settled this session (${proof.model})` }
       : { state: 'configured', detail: 'key present · no live turn proven this session' }
@@ -339,10 +298,9 @@ const groqBackend: PrimaryAgentBackend = {
 }
 const meliousBackend: PrimaryAgentBackend = {
   id: 'melious-chat', provider: 'melious', label: 'Melious AI (gateway, in-process)',
-  callModel: meliousCallModel,
   readiness: (): BackendReadiness => {
     if (!resolveMeliousApiKey()) return { state: 'unavailable', reason: 'no API key (/logins melious, or MELIOUS_API_KEY)' }
-    const proof = meliousLiveProofState()
+    const proof = compatLaneLiveProofState('melious')
     return proof
       ? { state: 'ready', detail: `live turn settled this session (${proof.model})` }
       : { state: 'configured', detail: 'key present · no live turn proven this session' }
@@ -350,10 +308,9 @@ const meliousBackend: PrimaryAgentBackend = {
 }
 const orcarouterBackend: PrimaryAgentBackend = {
   id: 'orcarouter-chat', provider: 'orcarouter', label: 'OrcaRouter',
-  callModel: orcarouterCallModel,
   readiness: (): BackendReadiness => {
     if (!resolveOrcarouterApiKey()) return { state: 'unavailable', reason: 'no API key (/logins orcarouter, or ORCAROUTER_API_KEY)' }
-    const proof = orcarouterLiveProofState()
+    const proof = compatLaneLiveProofState('orcarouter')
     return proof
       ? { state: 'ready', detail: `${proof.model}` }
       : { state: 'configured', detail: 'API key present' }
@@ -361,10 +318,9 @@ const orcarouterBackend: PrimaryAgentBackend = {
 }
 const cerebrasBackend: PrimaryAgentBackend = {
   id: 'cerebras-chat', provider: 'cerebras', label: 'Cerebras (gateway, in-process)',
-  callModel: cerebrasCallModel,
   readiness: (): BackendReadiness => {
     if (!resolveCerebrasApiKey()) return { state: 'unavailable', reason: 'no API key (/logins cerebras, or CEREBRAS_API_KEY)' }
-    const proof = cerebrasLiveProofState()
+    const proof = compatLaneLiveProofState('cerebras')
     return proof
       ? { state: 'ready', detail: `live turn settled this session (${proof.model})` }
       : { state: 'configured', detail: 'key present · no live turn proven this session' }
@@ -372,10 +328,9 @@ const cerebrasBackend: PrimaryAgentBackend = {
 }
 const fireworksBackend: PrimaryAgentBackend = {
   id: 'fireworks-chat', provider: 'fireworks', label: 'Fireworks (gateway, in-process)',
-  callModel: fireworksCallModel,
   readiness: (): BackendReadiness => {
     if (!resolveFireworksApiKey()) return { state: 'unavailable', reason: 'no API key (/logins fireworks, or FIREWORKS_API_KEY)' }
-    const proof = fireworksLiveProofState()
+    const proof = compatLaneLiveProofState('fireworks')
     return proof
       ? { state: 'ready', detail: `live turn settled this session (${proof.model})` }
       : { state: 'configured', detail: 'key present · no live turn proven this session' }
@@ -383,10 +338,9 @@ const fireworksBackend: PrimaryAgentBackend = {
 }
 const qwenBackend: PrimaryAgentBackend = {
   id: 'qwen-chat', provider: 'qwen', label: 'Qwen (QwenCloud or Model Studio, in-process)',
-  callModel: qwenCallModel,
   readiness: (): BackendReadiness => {
     if (!resolveQwenCredentialSnapshot()) return { state: 'unavailable', reason: 'no sign-in or API key (/logins qwen, or DASHSCOPE_API_KEY)' }
-    const proof = qwenLiveProofState()
+    const proof = compatLaneLiveProofState('qwen')
     return proof
       ? { state: 'ready', detail: `live turn settled this session (${proof.model})` }
       : { state: 'configured', detail: 'key present · no live turn proven this session' }
@@ -394,11 +348,10 @@ const qwenBackend: PrimaryAgentBackend = {
 }
 const devinBackend: PrimaryAgentBackend = {
   id: 'devin-connect', provider: 'devin', label: 'Devin (Connect stream, in-process)',
-  callModel: devinCallModel,
   readiness: (): BackendReadiness => {
     const account = resolveDevinAccount()
     if (!account) return { state: 'unavailable', reason: 'no Devin sign-in or API key (/logins devin, or WINDSURF_API_KEY)' }
-    const proof = devinLiveProofState()
+    const proof = compatLaneLiveProofState('devin')
     return proof
       ? { state: 'ready', detail: `live turn settled this session (${proof.model}) · ${account.label}` }
       : { state: 'configured', detail: `${account.label} · no live turn proven this session` }
@@ -406,10 +359,9 @@ const devinBackend: PrimaryAgentBackend = {
 }
 const bedrockBackend: PrimaryAgentBackend = {
   id: 'bedrock-chat', provider: 'bedrock', label: 'Amazon Bedrock (bedrock-runtime, in-process)',
-  callModel: bedrockCallModel,
   readiness: (): BackendReadiness => {
     if (!resolveBedrockApiKey()) return { state: 'unavailable', reason: 'no API key (/logins bedrock, or AWS_BEARER_TOKEN_BEDROCK)' }
-    const proof = bedrockLiveProofState()
+    const proof = compatLaneLiveProofState('bedrock')
     return proof
       ? { state: 'ready', detail: `live turn settled this session (${proof.model})` }
       : { state: 'configured', detail: 'key present · no live turn proven this session' }
@@ -419,12 +371,11 @@ const compatBackend: PrimaryAgentBackend = {
   id: 'openai-compat-chat',
   provider: 'openai-compat',
   label: 'OpenAI-compatible endpoint (operator-named)',
-  callModel: compatCallModel,
   readiness: (): BackendReadiness => {
     if (configuredCompatEndpoints().length === 0) {
       return { state: 'unavailable', reason: 'no endpoint configured (MERCURY_COMPAT_BASE_URL)' }
     }
-    const proof = compatSlotLiveProofState()
+    const proof = compatLaneLiveProofState('openai-compat')
     return proof
       ? { state: 'ready', detail: `live turn settled this session (${proof.model})` }
       : { state: 'configured', detail: 'endpoint configured · shared compat runtime landed · no live turn proven this session' }
@@ -435,11 +386,10 @@ const huggingfaceBackend: PrimaryAgentBackend = {
   id: 'huggingface-chat',
   provider: 'huggingface',
   label: 'Hugging Face Inference Providers (router, in-process)',
-  callModel: huggingfaceCallModel,
   readiness: (): BackendReadiness => {
     const key = resolveHuggingfaceApiKey()
     if (!key) return { state: 'unavailable', reason: 'no credential (/logins, or HF_TOKEN)' }
-    const proof = huggingfaceLiveProofState()
+    const proof = compatLaneLiveProofState('huggingface')
     return proof
       ? { state: 'ready', detail: `live turn settled this session (${proof.model}) · ${key.source}` }
       : {
@@ -453,11 +403,10 @@ const localBackend: PrimaryAgentBackend = {
   id: 'local-chat',
   provider: 'local',
   label: 'Local models (Ollama · LM Studio · vLLM · llama.cpp, in-process)',
-  callModel: localCallModel,
   readiness: (): BackendReadiness => {
     const account = resolveLocalAccount()
     if (!account) return { state: 'unavailable', reason: 'no local server discovered (Ollama :11434 · LM Studio :1234 · vLLM :8000 · llama.cpp :8080 · MERCURY_LOCAL_BASE_URL)' }
-    const proof = localLiveProofState()
+    const proof = compatLaneLiveProofState('local')
     return proof
       ? { state: 'ready', detail: `live turn settled this session (${proof.model}) · ${account.label}` }
       : {
@@ -471,13 +420,12 @@ const openrouterBackend: PrimaryAgentBackend = {
   id: 'openrouter-chat',
   provider: 'openrouter',
   label: 'OpenRouter (multi-vendor catalogue, shared compat runtime)',
-  callModel: openrouterCallModel,
   readiness: (): BackendReadiness => {
     const key = resolveOpenrouterApiKey()
     if (!key) {
       return { state: 'unavailable', reason: 'no OpenRouter credential (/logins, or OPENROUTER_API_KEY)' }
     }
-    const proof = openrouterLiveProofState()
+    const proof = compatLaneLiveProofState('openrouter')
     const source =
       key.source === 'oauth' ? 'OAuth-minted key' : key.source === 'env' ? 'OPENROUTER_API_KEY' : 'stored key'
     return proof
@@ -493,7 +441,6 @@ const geminiBackend: PrimaryAgentBackend = {
   id: 'gemini-generate',
   provider: 'gemini',
   label: 'Gemini (OpenAI-compatibility surface, shared compat runtime)',
-  callModel: geminiCallModel,
   readiness: (): BackendReadiness => {
     const account = resolveGeminiAccount()
     if (!account) {
@@ -502,7 +449,7 @@ const geminiBackend: PrimaryAgentBackend = {
         reason: 'no Gemini credential (/logins, or GOOGLE_API_KEY / GEMINI_API_KEY)',
       }
     }
-    const proof = geminiLiveProofState()
+    const proof = compatLaneLiveProofState('gemini')
     return proof
       ? { state: 'ready', detail: `live turn settled this session (${proof.model}) · ${account.label}` }
       : {
@@ -516,12 +463,11 @@ const nousBackend: PrimaryAgentBackend = {
   id: 'nous-chat',
   provider: 'nous',
   label: 'Nous Portal (multi-vendor gateway, shared compat runtime)',
-  callModel: nousCallModel,
   readiness: (): BackendReadiness => {
     const account = resolveNousAccount()
     if (!account) return { state: 'unavailable', reason: 'no Nous Portal API key (/logins nous, or NOUS_API_KEY)' }
     if (account.expired) return { state: 'unavailable', reason: NOUS_SIGNIN_EXPIRED_LINE }
-    const proof = nousLiveProofState()
+    const proof = compatLaneLiveProofState('nous')
     return proof
       ? { state: 'ready', detail: `live turn settled this session (${proof.model}) · ${account.label}` }
       : { state: 'configured', detail: `${account.label} · shared compat runtime · no live turn proven this session` }

@@ -4,7 +4,7 @@ import { API_ERROR_MESSAGE_PREFIX } from '../../../engine/requests/apiErrorRows.
 import { readCatalogueIfPending } from '../catalogueOnDemand.js'
 import { modelNotOfferedByCatalogue } from '../catalogueAdmission.js'
 import { signInExpiredOnKeyLine } from '../credentialWall.js'
-import { compatChatCallModel, compatLaneLiveProofState, type CompatLaneProfile } from '../openaicompat/compatChatCallModel.js'
+import { compatChatCallModel, type CompatLaneProfile } from '../openaicompat/compatChatCallModel.js'
 import type { LaneExtrasArgs } from '../openaicompat/compatWire.js'
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
 import { getSessionId } from '../../../boot/process-state/processState.js'
@@ -53,10 +53,6 @@ const devinLaneProfile: CompatLaneProfile = {
     const credential = resolveDevinCredential()
     if (credential?.source === 'sign-in' && devinRefusesCredential(fault.code)) markDevinSignInExpired(credential.token, `Devin refused the sign-in (${fault.message})`)
   },
-}
-
-export function devinLiveProofState(): { at: number; model: string } | null {
-  return compatLaneLiveProofState('devin')
 }
 
 export async function* devinCallModel(params: CallModelParams): CallModelStream {

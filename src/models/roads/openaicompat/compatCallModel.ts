@@ -28,7 +28,6 @@ import { apiErrorDetailOf } from '../../../engine/message-shapes/systemMessages.
 import { hostEngineDeadChatWords } from '../../../commands/llmhost/words.js'
 import {
   compatChatCallModel,
-  compatLaneLiveProofState,
   type CompatLaneProfile,
 } from './compatChatCallModel.js'
 import {
@@ -73,10 +72,6 @@ export const compatSlotLaneProfile: CompatLaneProfile = {
   },
   wireModelId: modelId => stripCompatModelPrefix(modelId),
   buildExtras: buildCompatSlotExtras,
-}
-
-export function compatSlotLiveProofState(): { at: number; model: string } | null {
-  return compatLaneLiveProofState('openai-compat')
 }
 
 export async function* compatCallModel(params: CallModelParams): CallModelStream {

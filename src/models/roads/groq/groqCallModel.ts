@@ -3,7 +3,7 @@ import { createAssistantAPIErrorMessage } from '../../../engine/messages/message
 import { API_ERROR_MESSAGE_PREFIX } from '../../../engine/requests/apiErrorRows.js'
 import { readCatalogueIfPending } from '../catalogueOnDemand.js'
 import { canonicalWireModelId } from '../routeLaw.js'
-import { compatChatCallModel, compatLaneLiveProofState, type CompatLaneProfile } from '../openaicompat/compatChatCallModel.js'
+import { compatChatCallModel, type CompatLaneProfile } from '../openaicompat/compatChatCallModel.js'
 import { streamCompatChat, type CompatStreamOptions, type CompatStreamEvent } from '../openaicompat/compatChatClient.js'
 import { thinkingOffWireEffort, type LaneExtrasArgs } from '../openaicompat/compatWire.js'
 import { nearestSupportedWireEffort } from '../../facts/pins/gptPins.js'
@@ -68,10 +68,6 @@ const groqLaneProfile: CompatLaneProfile = {
   buildExtras: buildGroqExtras,
   streamTransport: options => ({ events: groqEvents(options) }),
   policyFaultNote: fault => fault.status === 429 ? ' Groq Free-tier token limits can be too small for tool-bearing turns; the Developer tier offers higher limits.' : undefined,
-}
-
-export function groqLiveProofState(): { at: number; model: string } | null {
-  return compatLaneLiveProofState('groq')
 }
 
 export async function* groqCallModel(params: CallModelParams): CallModelStream {

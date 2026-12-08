@@ -9,7 +9,7 @@ delete process.env.MERCURY_HOME
 process.env.MERCURY_EMBED_ENGINE = 'off'
 const { mnemeLibraryDir } = await import('../../src/sessions/mneme/mnemeGates.ts')
 const { emptyDoc, serializeTopicDoc } = await import('../../src/sessions/mneme/mnemeTopicDocs.ts')
-const { lookupFacts, automaticMemoryCandidates } = await import('../../src/sessions/mneme/mnemeLookup.ts')
+const { lookupFacts, automaticMemoryCandidates, lookupTerms, lookupTokens } = await import('../../src/sessions/mneme/mnemeLookup.ts')
 const dir = mnemeLibraryDir()
 mkdirSync(dir, { recursive: true })
 const now = new Date().toISOString()
@@ -72,7 +72,36 @@ try {
   const plan = stale.find(row => row.id === 'seq:31')
   assert.ok(plan?.historical?.names === 32 && plan.historical.latest === 36, 'a prior-cycle plan is marked historical against the library\'s latest cycle')
   assert.ok(stale.findIndex(row => row.id === 'seq:31') > stale.findIndex(row => row.id === 'seq:32'), 'the historical plan ranks after the current fact')
-  console.log('PASS relevance gate; generic 0; no backfill; file constraint with its companion; captions constraint on the task and its paraphrase; historical plan marked and last')
+  {
+    let seed = 20261207
+    const rand = (): number => (seed = (seed * 1664525 + 1013904223) >>> 0) / 0x100000000
+    const STEMS = 'quartz harbour ledger render queue cache fold stream decode provider route crew board memory recall topic archive merge draft token budget window prompt schema permit guard daemon worker socket lease branch commit caption voice census proof suite member gate bundle chunk import boot screen frame cursor scroll paint glyph width wrap theme model effort reason catalog price usage limit header retry fault remedy account engine tensor batch sample index vector score rank stem shingle sentence history transcript writer flush drain marble cobalt pier dock vault badge'.split(' ')
+    const words = (count: number): string => Array.from({ length: count }, () => `${STEMS[Math.floor(STEMS.length * rand())]}${['', '', 's', 'ing'][Math.floor(rand() * 4)]}`).join(' ')
+    const pool = Array.from({ length: 240 }, (_, at) => {
+      const text = at % 20 === 7 ? `Release notes must keep the ${words(7)} out of public copy.` : `The ${words(5 + Math.floor(rand() * 14))}.`
+      return { id: `seq:${500 + at}`, seq: 500 + at, text, signature: '', slug: 'harbour', pagePath: join(dir, 'topic-harbour.md'), pending: false, time: now, pinned: false, kind: 'fact' as const, useCount: 0 }
+    })
+    const admitted = automaticMemoryCandidates('draft the release notes', { dir, pool, limit: Infinity, semantic: false })
+    const rules = admitted.filter(row => row.admission === 'constraint')
+    const others = new Set(admitted.filter(row => row.admission !== 'companion').map(row => row.id))
+    const terms = pool.map(candidate => new Set(lookupTerms(candidate.text)))
+    const rare = (token: string): boolean => {
+      const n = terms.filter(set => set.has(token)).length
+      return !/\d/.test(token) && Math.log(1 + (pool.length - n + 0.5) / (n + 0.5)) >= 2.2
+    }
+    const byDefinition = new Set<string>()
+    for (const rule of rules) {
+      const shared = lookupTokens(rule.text).filter(rare)
+      pool.forEach((candidate, at) => {
+        if (candidate.id !== rule.id && !others.has(candidate.id) && shared.filter(token => terms[at]!.has(token)).length >= 2) byDefinition.add(candidate.id)
+      })
+    }
+    const companions = admitted.filter(row => row.admission === 'companion').map(row => row.id)
+    assert.ok(rules.length === 12 && byDefinition.size > 0, `the seeded pool holds 12 release-notes rules with companions (${rules.length} rules, ${byDefinition.size} companions by definition)`)
+    assert.deepEqual([...companions].sort(), [...byDefinition].sort(), 'companionsOf in src/sessions/mneme/mnemeLookup.ts must bring exactly the rows that share two rare stems with an admitted rule')
+    assert.equal(new Set(companions).size, companions.length, 'a companion of two rules rides once')
+  }
+  console.log('PASS relevance gate; generic 0; no backfill; file constraint with its companion; captions constraint on the task and its paraphrase; historical plan marked and last; companions by definition')
 } finally {
   rmSync(home, { recursive: true, force: true })
 }

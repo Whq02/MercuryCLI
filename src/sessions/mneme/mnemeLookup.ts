@@ -130,37 +130,56 @@ export function fuseRankings(rankings: Array<Array<string>>, k = 60): string[] {
   return [...scores.keys()].sort((a, b) => scores.get(b)! - scores.get(a)!)
 }
 
-export function scoreCandidates(query: string, pool: readonly LookupCandidate[], now: number = Date.now()): ScoredCandidate[] {
-  const tokens = lookupTokens(query)
-  const documents = pool.map(candidate => {
+interface LexicalIndex {
+  texts: readonly string[]
+  lengths: readonly number[]
+  holders: ReadonlyMap<string, ReadonlyArray<readonly [document: number, frequency: number]>>
+  averageLength: number
+}
+
+const lexicalIndexes = new WeakMap<readonly LookupCandidate[], LexicalIndex>()
+
+function lexicalIndexOf(pool: readonly LookupCandidate[]): LexicalIndex {
+  const held = lexicalIndexes.get(pool)
+  if (held !== undefined && held.texts.length === pool.length && pool.every((candidate, at) => candidate.text === held.texts[at])) return held
+  const holders = new Map<string, Array<[number, number]>>()
+  const lengths = pool.map((candidate, at) => {
     const terms = lookupTerms(candidate.text)
     const frequencies = new Map<string, number>()
     for (const term of terms) frequencies.set(term, (frequencies.get(term) ?? 0) + 1)
-    return { length: terms.length, frequencies }
-  })
-  const df = new Map(tokens.map(token => [token, documents.filter(doc => doc.frequencies.has(token)).length]))
-  const total = pool.length
-  const averageLength = documents.reduce((n, doc) => n + doc.length, 0) / total || 1
-  return pool.map((candidate, i) => {
-    const doc = documents[i]!
-    let bm25 = 0
-    const matched: string[] = []
-    let discriminating = false
-    let discriminatingStems = 0
-    let rareStems = 0
-    let maxIdf = 0
-    for (const token of tokens) {
-      const frequency = doc.frequencies.get(token) ?? 0
-      if (frequency === 0) continue
-      const n = df.get(token)!
-      matched.push(token)
-      const idf = Math.log(1 + (total - n + 0.5) / (n + 0.5))
-      if (idf >= 1.5 || n === 1) discriminatingStems++
-      if (idf >= RARE_STEM_IDF || n === 1) rareStems++
-      maxIdf = Math.max(maxIdf, idf)
-      bm25 += idf * frequency * (BM25_K1 + 1) / (frequency + BM25_K1 * (1 - BM25_B + BM25_B * doc.length / averageLength))
-      if (n < total || total === 1) discriminating = true
+    for (const [term, frequency] of frequencies) {
+      const list = holders.get(term)
+      if (list === undefined) holders.set(term, [[at, frequency]])
+      else list.push([at, frequency])
     }
+    return terms.length
+  })
+  const index: LexicalIndex = { texts: pool.map(candidate => candidate.text), lengths, holders, averageLength: lengths.reduce((n, length) => n + length, 0) / pool.length || 1 }
+  lexicalIndexes.set(pool, index)
+  return index
+}
+
+export function scoreCandidates(query: string, pool: readonly LookupCandidate[], now: number = Date.now()): ScoredCandidate[] {
+  const index = lexicalIndexOf(pool)
+  const total = pool.length
+  const rows = pool.map(() => ({ bm25: 0, matched: [] as string[], discriminating: false, discriminatingStems: 0, rareStems: 0, maxIdf: 0 }))
+  for (const token of lookupTokens(query)) {
+    const holding = index.holders.get(token)
+    if (holding === undefined) continue
+    const n = holding.length
+    const idf = Math.log(1 + (total - n + 0.5) / (n + 0.5))
+    for (const [at, frequency] of holding) {
+      const row = rows[at]!
+      row.matched.push(token)
+      if (idf >= 1.5 || n === 1) row.discriminatingStems++
+      if (idf >= RARE_STEM_IDF || n === 1) row.rareStems++
+      row.maxIdf = Math.max(row.maxIdf, idf)
+      row.bm25 += idf * frequency * (BM25_K1 + 1) / (frequency + BM25_K1 * (1 - BM25_B + BM25_B * index.lengths[at]! / index.averageLength))
+      if (n < total || total === 1) row.discriminating = true
+    }
+  }
+  return pool.map((candidate, at) => {
+    const { bm25, matched, discriminating, discriminatingStems, rareStems, maxIdf } = rows[at]!
     const pinned = candidate.pinned === true || candidate.kind === 'ruling'
     const recency = recencyOf(candidate, now)
     const kind = candidate.kind ?? (pinned ? 'ruling' : candidate.pending ? 'pending' : 'fact')
@@ -355,20 +374,23 @@ function cycleNamed(text: string): number {
 
 const PLAN_WORDS = /\b(?:next steps?|backlog|queue|what follows|after\b.{0,40}\bships?|this cycle|then the (?:work|owner|lead))\b/i
 
-function companionsOf(constraint: LookupCandidate, pool: readonly LookupCandidate[], taken: ReadonlySet<string>, now: number | undefined): LookupCandidate[] {
-  const terms = pool.map(candidate => new Set(lookupTerms(candidate.text)))
+function companionsOf(constraint: LookupCandidate, pool: readonly LookupCandidate[], taken: ReadonlySet<string>): LookupCandidate[] {
+  const { holders } = lexicalIndexOf(pool)
   const total = pool.length
-  const rareTerm = (token: string): boolean => {
-    if (/\d/.test(token)) return false
-    const n = terms.filter(set => set.has(token)).length
-    return Math.log(1 + (total - n + 0.5) / (n + 0.5)) >= COMPANION_IDF
+  const rareShared = new Map<number, number>()
+  for (const token of lookupTokens(constraint.text)) {
+    if (/\d/.test(token)) continue
+    const holding = holders.get(token) ?? []
+    const n = holding.length
+    if (Math.log(1 + (total - n + 0.5) / (n + 0.5)) < COMPANION_IDF) continue
+    for (const [at] of holding) rareShared.set(at, (rareShared.get(at) ?? 0) + 1)
   }
-  const out: LookupCandidate[] = []
-  for (const hit of scoreCandidates(constraint.text, pool, now)) {
-    if (hit.id === constraint.id || taken.has(hit.id) || /^retired: /.test(hit.text) || (!hit.pinned && logNote(hit.text))) continue
-    if (hit.matched.filter(rareTerm).length >= 2) out.push(hit)
-  }
-  return out
+  return [...rareShared]
+    .filter(([, count]) => count >= 2)
+    .map(([at]) => at)
+    .sort((a, b) => a - b)
+    .map(at => pool[at]!)
+    .filter(hit => hit.id !== constraint.id && !taken.has(hit.id) && !/^retired: /.test(hit.text) && (hit.pinned || !logNote(hit.text)))
 }
 
 export function automaticMemoryCandidates(query: string, opts: { dir?: string; pool?: readonly LookupCandidate[]; files?: readonly string[]; now?: number; limit?: number; semantic?: boolean; rareTier?: boolean } = {}): AutomaticMemoryHit[] {
@@ -396,10 +418,12 @@ export function automaticMemoryCandidates(query: string, opts: { dir?: string; p
     admitted.push({ ...row, score: Math.max(cosine ?? 0, Math.min(1, features.bm25 / 10)) + STEM_BONUS * Math.min(features.discriminatingStems, 4), witness: witnessOf(hit.id, hit.text), admission, bm25: features.bm25, cosine, discriminatingStems: features.discriminatingStems, maxIdf: features.maxIdf, ...(historical ? { historical } : {}) })
   }
   const taken = new Set(admitted.map(row => row.id))
+  const firstScored = new Map<string, ScoredCandidate>()
+  for (const row of scored) if (!firstScored.has(row.id)) firstScored.set(row.id, row)
   for (const constraint of admitted.filter(row => row.admission === 'constraint')) {
-    for (const companion of companionsOf(constraint, pool, taken, opts.now)) {
+    for (const companion of companionsOf(constraint, pool, taken)) {
       taken.add(companion.id)
-      const base = scored.find(row => row.id === companion.id)!
+      const base = firstScored.get(companion.id)!
       const { features, time, pinned, kind, useCount, ...row } = base
       const historical = historicalOf(base)
       admitted.push({ ...row, score: Math.min(1, features.bm25 / 10), witness: witnessOf(base.id, base.text), admission: 'companion', bm25: features.bm25, cosine: semantic.get(base.id) ?? null, discriminatingStems: features.discriminatingStems, maxIdf: features.maxIdf, ...(historical ? { historical } : {}) })

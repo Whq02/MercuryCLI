@@ -4,7 +4,7 @@ import { createAssistantAPIErrorMessage } from '../../../engine/messages/message
 import { API_ERROR_MESSAGE_PREFIX } from '../../../engine/requests/apiErrorRows.js'
 import { readCatalogueIfPending } from '../catalogueOnDemand.js'
 import { modelNotOfferedByCatalogue } from '../catalogueAdmission.js'
-import { compatChatCallModel, compatLaneLiveProofState, type CompatLaneProfile } from '../openaicompat/compatChatCallModel.js'
+import { compatChatCallModel, type CompatLaneProfile } from '../openaicompat/compatChatCallModel.js'
 import type { LaneExtrasArgs } from '../openaicompat/compatWire.js'
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
 import { COHERE_ENV_KEY, cohereChatCompletionsUrl, resolveCohereAccount, resolveCohereApiKey } from './cohereAccounts.js'
@@ -41,10 +41,6 @@ const cohereLaneProfile: CompatLaneProfile = {
   wireModelId: model => model,
   toolCapabilityRefusal: model => cohereModelFacts(model).tools === false ? `Cohere model '${model}' does not support tool calls.` : undefined,
   buildExtras: buildCohereExtras,
-}
-
-export function cohereLiveProofState(): { at: number; model: string } | null {
-  return compatLaneLiveProofState('cohere')
 }
 
 export async function* cohereCallModel(params: CallModelParams): CallModelStream {

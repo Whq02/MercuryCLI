@@ -73,13 +73,20 @@ export function writeLibraryMeta(meta: LibraryMeta, dir: string): void {
   publishLibraryFile(libraryMetaPath(dir), JSON.stringify(meta, null, 1))
 }
 
-function listDocs(dir: string, pattern: RegExp): MnemeTopicDoc[] {
+export interface LibraryPage {
+  name: string
+  raw: string
+  doc: MnemeTopicDoc
+}
+
+function listPages(dir: string, pattern: RegExp): LibraryPage[] {
   if (!existsSync(dir)) return []
-  const out: MnemeTopicDoc[] = []
+  const out: LibraryPage[] = []
   for (const name of readdirSync(dir).filter(n => pattern.test(n)).sort()) {
     try {
-      const doc = parseTopicDoc(readFileSync(join(dir, name), 'utf8'))
-      if (doc) out.push(doc)
+      const raw = readFileSync(join(dir, name), 'utf8')
+      const doc = parseTopicDoc(raw)
+      if (doc) out.push({ name, raw, doc })
     } catch {
       logForDebugging(`memory: unreadable page ${name}`)
     }
@@ -87,12 +94,20 @@ function listDocs(dir: string, pattern: RegExp): MnemeTopicDoc[] {
   return out
 }
 
+export function listTopicPages(dir: string = mnemeLibraryDir()): LibraryPage[] {
+  return listPages(dir, /^topic-.*\.md$/)
+}
+
+export function listArchivePages(dir: string = mnemeLibraryDir()): LibraryPage[] {
+  return listPages(dir, /^archive-.*\.md$/)
+}
+
 export function listTopicDocs(dir: string = mnemeLibraryDir()): MnemeTopicDoc[] {
-  return listDocs(dir, /^topic-.*\.md$/)
+  return listTopicPages(dir).map(page => page.doc)
 }
 
 export function listArchiveDocs(dir: string = mnemeLibraryDir()): MnemeTopicDoc[] {
-  return listDocs(dir, /^archive-.*\.md$/)
+  return listArchivePages(dir).map(page => page.doc)
 }
 
 export function writeDoc(doc: MnemeTopicDoc, dir: string): void {

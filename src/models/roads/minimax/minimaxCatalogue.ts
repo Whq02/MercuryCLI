@@ -1,10 +1,4 @@
-import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
-import { getUserAgent } from '../requestHeaders.js'
-import { credentialFingerprint } from '../../sign-in/account-ledger/credentialIdentity.js'
-import { fetchWithProviderDeadline } from '../fetchDeadline.js'
-import { bumpCatalogueEpoch } from '../catalogueEpoch.js'
-import { catalogueTrafficVerdict } from '../catalogueGate.js'
-import { catalogueBodyJson, modelsEndpointUnreachable } from '../catalogueBody.js'
+import { compatRoadCatalogue, fetchRoadModelsBody, type CompatRoadSnapshot } from '../openaicompat/compatRoadCatalogue.js'
 import { minimaxApiBase, resolveMinimaxApiKey } from './minimaxAccounts.js'
 import { MINIMAX_DISPLAY_PINS, isMinimaxTextModelId, minimaxDisplayName, minimaxDisplayPin, type MinimaxThinkingDial } from '../../facts/pins/minimaxPins.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
@@ -48,17 +42,7 @@ export function minimaxPlanAnswerVerdict(vendor: { code: number; message: string
 }
 
 export async function fetchMinimaxLiveModels(opts: { baseUrl: string; key: string; fetchImpl?: typeof fetch }): Promise<{ models: MinimaxLiveModel[]; otherLines: number; fetchedAtMs: number }> {
-  let response: Response
-  try {
-    response = await fetchWithProviderDeadline(opts.fetchImpl ?? getApiFetch(), 'minimax', 15_000, `${opts.baseUrl.replace(/\/+$/, '')}/models`, {
-      method: 'GET', headers: { accept: 'application/json', authorization: `Bearer ${opts.key}`, 'user-agent': getUserAgent() },
-      ...(opts.fetchImpl ? {} : getProxyFetchOptions()),
-    } as RequestInit)
-  } catch (error) {
-    throw modelsEndpointUnreachable(error) ?? error
-  }
-  if (!response.ok) throw new MinimaxCatalogueHttpError(response.status)
-  const parsed = await catalogueBodyJson(response) as Record<string, unknown>
+  const parsed = await fetchRoadModelsBody('minimax', MinimaxCatalogueHttpError, opts) as Record<string, unknown>
   const refused = minimaxBaseRespFailure(parsed)
   if (refused) throw new MinimaxCatalogueHttpError(MINIMAX_AUTH_CODES.has(refused.code) ? 401 : 502)
   if (!Array.isArray(parsed?.data)) throw new Error('MiniMax models endpoint returned no data array')
@@ -80,77 +64,20 @@ export async function fetchMinimaxLiveModels(opts: { baseUrl: string; key: strin
   return { models, otherLines, fetchedAtMs: Date.now() }
 }
 
-export interface MinimaxCatalogueSnapshot {
-  keySource: 'env' | 'stored'
-  models: MinimaxLiveModel[]
-  otherLines: number
-  fetchedAtMs: number
-  lastAttemptAtMs?: number
-  lastError?: string
-}
+export type MinimaxCatalogueSnapshot = CompatRoadSnapshot<MinimaxLiveModel, 'otherLines'>
 
-const cache = new Map<string, MinimaxCatalogueSnapshot>()
-const inFlight = new Map<string, Promise<MinimaxCatalogueSnapshot | null>>()
-function identityOf(env: NodeJS.ProcessEnv): string {
-  const key = resolveMinimaxApiKey(env)
-  return key ? `${key.source}:${credentialFingerprint(key.key)}:${minimaxApiBase(env)}` : 'none'
-}
+const road = compatRoadCatalogue({
+  lane: 'minimax', apiBase: minimaxApiBase, resolveApiKey: resolveMinimaxApiKey, fetchLive: fetchMinimaxLiveModels, refusal: MinimaxCatalogueHttpError, tally: 'otherLines',
+})
 
-export function getCachedMinimaxCatalogue(env: NodeJS.ProcessEnv = hostEnv()): MinimaxCatalogueSnapshot | null {
-  return resolveMinimaxApiKey(env) ? cache.get(identityOf(env)) ?? null : null
-}
-
-const EMPTY_IDS: ReadonlySet<string> = new Set()
-const liveIdSets = new WeakMap<MinimaxCatalogueSnapshot, ReadonlySet<string>>()
-export function cachedLiveIds(env: NodeJS.ProcessEnv = hostEnv()): ReadonlySet<string> {
-  if (cache.size === 0) return EMPTY_IDS
-  const snapshot = getCachedMinimaxCatalogue(env)
-  if (!snapshot?.fetchedAtMs) return EMPTY_IDS
-  let ids = liveIdSets.get(snapshot)
-  if (!ids) {
-    ids = new Set(snapshot.models.map(row => row.id.toLowerCase()))
-    liveIdSets.set(snapshot, ids)
-  }
-  return ids
-}
+export const getCachedMinimaxCatalogue = road.getCached
+export const refreshMinimaxCatalogue = road.refresh
+export const cachedLiveIds = road.liveIds
+export const __resetMinimaxCatalogueForTest = road.reset
 
 export function minimaxListedModel(snapshot: MinimaxCatalogueSnapshot | null, id: string): MinimaxLiveModel | undefined {
   const wanted = id.trim().toLowerCase()
   return snapshot?.models.find(row => row.id.toLowerCase() === wanted)
-}
-
-export function refreshMinimaxCatalogue(opts?: { force?: boolean; fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; now?: () => number }): Promise<MinimaxCatalogueSnapshot | null> {
-  const env = opts?.env ?? hostEnv()
-  const now = opts?.now ?? Date.now
-  const key = resolveMinimaxApiKey(env)
-  const identity = identityOf(env)
-  const cached = key ? cache.get(identity) ?? null : null
-  if (!key || !catalogueTrafficVerdict('minimax', env).allowed) return Promise.resolve(cached)
-  const anchor = cached?.lastAttemptAtMs ?? cached?.fetchedAtMs ?? 0
-  if (!opts?.force && cached && now() - anchor < 300_000) return Promise.resolve(cached)
-  const running = inFlight.get(identity)
-  if (running) return running
-  const work = (async (): Promise<MinimaxCatalogueSnapshot | null> => {
-    try {
-      const result = await fetchMinimaxLiveModels({ baseUrl: minimaxApiBase(env), key: key.key, ...(opts?.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}) })
-      const snapshot: MinimaxCatalogueSnapshot = { keySource: key.source, models: result.models, otherLines: result.otherLines, fetchedAtMs: now() }
-      cache.set(identity, snapshot)
-      return snapshot
-    } catch (error) {
-      const refused = error instanceof MinimaxCatalogueHttpError && (error.status === 401 || error.status === 403)
-      const snapshot: MinimaxCatalogueSnapshot = {
-        keySource: key.source, models: refused ? [] : cached?.models ?? [], otherLines: cached?.otherLines ?? 0, fetchedAtMs: refused ? 0 : cached?.fetchedAtMs ?? 0,
-        lastAttemptAtMs: now(), lastError: (error instanceof Error ? error.message : String(error)).split(key.key).join('[redacted]'),
-      }
-      cache.set(identity, snapshot)
-      return snapshot
-    } finally {
-      inFlight.delete(identity)
-      bumpCatalogueEpoch()
-    }
-  })()
-  inFlight.set(identity, work)
-  return work
 }
 
 export interface MinimaxCatalogueRow {
@@ -194,9 +121,4 @@ export function minimaxModelFacts(id: string): { contextWindow?: number; outputM
     thinking: pin?.thinking,
     efforts: pin?.efforts ?? [],
   }
-}
-
-export function __resetMinimaxCatalogueForTest(): void {
-  cache.clear()
-  inFlight.clear()
 }

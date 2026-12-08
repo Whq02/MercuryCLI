@@ -4,7 +4,7 @@ import { createAssistantAPIErrorMessage } from '../../../engine/messages/message
 import { API_ERROR_MESSAGE_PREFIX } from '../../../engine/requests/apiErrorRows.js'
 import { readCatalogueIfPending } from '../catalogueOnDemand.js'
 import { modelNotOfferedByCatalogue } from '../catalogueAdmission.js'
-import { compatChatCallModel, compatLaneLiveProofState, type CompatCallModelParams, type CompatLaneProfile } from '../openaicompat/compatChatCallModel.js'
+import { compatChatCallModel, type CompatCallModelParams, type CompatLaneProfile } from '../openaicompat/compatChatCallModel.js'
 import { nearestSupportedWireEffort } from '../../facts/pins/gptPins.js'
 import type { LaneExtrasArgs } from '../openaicompat/compatWire.js'
 import { metaChatCompletionsUrl, resolveMetaApiKey, resolveMetaAccount } from './metaAccounts.js'
@@ -53,10 +53,6 @@ export const metaLaneProfile: CompatLaneProfile = {
   requestUrl: () => metaChatCompletionsUrl(),
   wireModelId: model => model,
   buildExtras: buildMetaExtras,
-}
-
-export function metaLiveProofState(): { at: number; model: string } | null {
-  return compatLaneLiveProofState('meta')
 }
 
 export async function* metaCallModel(params: CallModelParams): CallModelStream {

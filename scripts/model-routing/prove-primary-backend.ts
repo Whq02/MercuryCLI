@@ -4,7 +4,8 @@ process.env.NODE_ENV = 'test'
 
 import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join as joinPath } from 'node:path'
+import { join as joinPath, relative as relativePath } from 'node:path'
+import { extractSpecs, readStubMap, resolveSpec } from '../orphans/graph.ts'
 
 let failures = 0
 let proofWhereToLook = ''
@@ -229,6 +230,42 @@ proofWhereToLook = 'fix mapOpenaiHttpFailure (429 kind, retryAfterMs, message) i
   check("429 keeps its kind and names the explicit wait, in the house wait words, before the provider answer", fault.kind === 'usage-limit' && fault.retryAfterMs === 3600000 && fault.message === `rate limited — the provider asks for ${providerWaitWords(3600000)} — window reached` && providerWaitWords(3600000) === '1 h 0 min')
   const bare = mapOpenaiHttpFailure(429, {})
   check('429 without headers stays typed (no invented reset)', bare.kind === 'usage-limit' && !bare.message.includes('retry-after'))
+}
+
+section('6 · the boot graph loads no provider call module before a dispatch')
+{
+  const root = joinPath(import.meta.dir, '..', '..')
+  const stubMap = readStubMap()
+  const eager = new Set(['static-import', 'export-from', 'import-equals'])
+  const isCallModule = (file: string): boolean => /\/src\/models\/roads\/[^/]+\/[a-z]+CallModel\.ts$/.test(file) && !file.endsWith('compatChatCallModel.ts')
+  const closureOf = (entry: string): Map<string, string> => {
+    const from = new Map<string, string>([[entry, '']])
+    const queue = [entry]
+    while (queue.length > 0) {
+      const file = queue.pop()!
+      let text: string
+      try { text = readFileSync(file, 'utf8') } catch { continue }
+      for (const { spec, kind, typeOnly } of extractSpecs(file, text)) {
+        if (typeOnly || !eager.has(kind)) continue
+        const to = resolveSpec(file, spec, stubMap)
+        if (to === null || from.has(to)) continue
+        from.set(to, file)
+        queue.push(to)
+      }
+    }
+    return from
+  }
+  const chainOf = (from: Map<string, string>, file: string): string => {
+    const chain: string[] = []
+    for (let at = file; at !== ''; at = from.get(at) ?? '') chain.push(relativePath(root, at))
+    return chain.slice(0, 4).join(' ← ')
+  }
+  for (const entry of ['src/boot/main.tsx', 'src/models/roads/callModelRouter.ts', 'src/models/roads/primaryBackend.ts']) {
+    const from = closureOf(joinPath(root, entry))
+    const held = [...from.keys()].filter(isCallModule)
+    check(`${entry} reaches no provider call module through static imports (${from.size} modules walked)`, from.size > 50 && held.length === 0,
+      `${held.length} held, first: ${held.slice(0, 3).map(file => chainOf(from, file)).join('; ')} — load it where it is called: await import('…') in the router's table, or read the lane's proof latch from a module that is not the call module`)
+  }
 }
 
 for (const [key, value] of Object.entries(savedEnv)) {

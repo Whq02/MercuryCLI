@@ -1,37 +1,11 @@
-import { anthropicCallModel } from './anthropic/index.js'
-import type { CallModelParams, CallModelStream } from './callModelContract.js'
+import type { CallModel, CallModelParams, CallModelStream } from './callModelContract.js'
 import { API_ERROR_MESSAGE_PREFIX } from '../../engine/requests/apiErrorRows.js'
 import { APIUserAbortError } from '../../engine/request-parts/sdkErrors.js'
 import type { AssistantMessage } from '../../engine/message-shapes/message.js'
 import { createAssistantAPIErrorMessage } from '../../engine/messages/messages.js'
-import { openaiCallModel } from './openai/openaiCallModel.js'
-import { zaiCallModel } from './zai/zaiCallModel.js'
-import { moonshotCallModel } from './moonshot/moonshotCallModel.js'
-import { deepseekCallModel } from './deepseek/deepseekCallModel.js'
-import { xaiCallModel } from './xai/xaiCallModel.js'
-import { metaCallModel } from './meta/metaCallModel.js'
-import { compatCallModel } from './openaicompat/compatCallModel.js'
-import { classifyModelRoute } from './routeLaw.js'
+import { classifyModelRoute, type CallModelRoute } from './routeLaw.js'
 import { LIVE_LIST_FAMILIES, type ModelRouteVerdict } from './idSpaces.js'
 import { readCatalogueIfPending } from './catalogueOnDemand.js'
-import { openrouterCallModel } from './openrouter/openrouterCallModel.js'
-import { geminiCallModel } from './gemini/geminiCallModel.js'
-import { huggingfaceCallModel } from './huggingface/huggingfaceCallModel.js'
-import { localCallModel } from './local/localCallModel.js'
-import { mistralCallModel } from './mistral/mistralCallModel.js'
-import { nousCallModel } from './nous/nousCallModel.js'
-import { zenCallModel } from './zen/zenCallModel.js'
-import { minimaxCallModel } from './minimax/minimaxCallModel.js'
-import { togetherCallModel } from './together/togetherCallModel.js'
-import { cohereCallModel } from './cohere/cohereCallModel.js'
-import { groqCallModel } from './groq/groqCallModel.js'
-import { meliousCallModel } from './melious/meliousCallModel.js'
-import { orcarouterCallModel } from './orcarouter/orcarouterCallModel.js'
-import { cerebrasCallModel } from './cerebras/cerebrasCallModel.js'
-import { fireworksCallModel } from './fireworks/fireworksCallModel.js'
-import { qwenCallModel } from './qwen/qwenCallModel.js'
-import { devinCallModel } from './devin/devinCallModel.js'
-import { bedrockCallModel } from './bedrock/bedrockCallModel.js'
 import { homeLaneAdmissionRefusal } from './homeLaneAdmission.js'
 import { anthropicCatalogueRefusal } from './catalogueAdmission.js'
 import { readStoredImageRefsForRequest } from '../../platform/images/imageStore.js'
@@ -39,6 +13,34 @@ import { withBackupVote } from '../../engine/requests/backupEngines.js'
 import { CHOOSE_A_MODEL_DOOR, isChooseAModel } from '../catalogue/computedDefault.js'
 import { rosterRefusal } from '../catalogue/modelAllowlist.js'
 import { isAgyModel } from '../catalogue/agyModel.js'
+
+const ROUTE_CALLS: Record<Exclude<CallModelRoute, 'anthropic'>, () => Promise<CallModel>> = {
+  zai: async () => (await import('./zai/zaiCallModel.js')).zaiCallModel,
+  openai: async () => (await import('./openai/openaiCallModel.js')).openaiCallModel,
+  moonshot: async () => (await import('./moonshot/moonshotCallModel.js')).moonshotCallModel,
+  deepseek: async () => (await import('./deepseek/deepseekCallModel.js')).deepseekCallModel,
+  xai: async () => (await import('./xai/xaiCallModel.js')).xaiCallModel,
+  meta: async () => (await import('./meta/metaCallModel.js')).metaCallModel,
+  'openai-compat': async () => (await import('./openaicompat/compatCallModel.js')).compatCallModel,
+  openrouter: async () => (await import('./openrouter/openrouterCallModel.js')).openrouterCallModel,
+  gemini: async () => (await import('./gemini/geminiCallModel.js')).geminiCallModel,
+  huggingface: async () => (await import('./huggingface/huggingfaceCallModel.js')).huggingfaceCallModel,
+  local: async () => (await import('./local/localCallModel.js')).localCallModel,
+  mistral: async () => (await import('./mistral/mistralCallModel.js')).mistralCallModel,
+  nous: async () => (await import('./nous/nousCallModel.js')).nousCallModel,
+  zen: async () => (await import('./zen/zenCallModel.js')).zenCallModel,
+  minimax: async () => (await import('./minimax/minimaxCallModel.js')).minimaxCallModel,
+  together: async () => (await import('./together/togetherCallModel.js')).togetherCallModel,
+  cohere: async () => (await import('./cohere/cohereCallModel.js')).cohereCallModel,
+  groq: async () => (await import('./groq/groqCallModel.js')).groqCallModel,
+  melious: async () => (await import('./melious/meliousCallModel.js')).meliousCallModel,
+  orcarouter: async () => (await import('./orcarouter/orcarouterCallModel.js')).orcarouterCallModel,
+  cerebras: async () => (await import('./cerebras/cerebrasCallModel.js')).cerebrasCallModel,
+  fireworks: async () => (await import('./fireworks/fireworksCallModel.js')).fireworksCallModel,
+  qwen: async () => (await import('./qwen/qwenCallModel.js')).qwenCallModel,
+  devin: async () => (await import('./devin/devinCallModel.js')).devinCallModel,
+  bedrock: async () => (await import('./bedrock/bedrockCallModel.js')).bedrockCallModel,
+}
 
 export {
   classifyModelRoute,
@@ -96,7 +98,7 @@ async function* homeLaneCall(params: CallModelParams): CallModelStream {
     })
     return
   }
-  yield* anthropicCallModel(params)
+  yield* (await import('./anthropic/index.js')).anthropicCallModel(params)
 }
 
 async function classifyAfterLiveLists(model: string): Promise<ModelRouteVerdict> {
@@ -147,88 +149,9 @@ async function* dispatchRoute(params: CallModelParams): CallModelStream {
     return
   }
   const request = { ...params, messages: await readStoredImageRefsForRequest(params.messages) }
-  if (verdict.kind === 'unrecognised') {
+  if (verdict.kind === 'unrecognised' || verdict.route === 'anthropic') {
     yield* homeLaneCall(request)
     return
   }
-  switch (verdict.route) {
-    case 'zai':
-      yield* zaiCallModel(request)
-      return
-    case 'openai':
-      yield* openaiCallModel(request)
-      return
-    case 'moonshot':
-      yield* moonshotCallModel(request)
-      return
-    case 'deepseek':
-      yield* deepseekCallModel(request)
-      return
-    case 'xai':
-      yield* xaiCallModel(request)
-      return
-    case 'meta':
-      yield* metaCallModel(request)
-      return
-    case 'openai-compat':
-      yield* compatCallModel(request)
-      return
-    case 'openrouter':
-      yield* openrouterCallModel(request)
-      return
-    case 'gemini':
-      yield* geminiCallModel(request)
-      return
-    case 'huggingface':
-      yield* huggingfaceCallModel(request)
-      return
-    case 'local':
-      yield* localCallModel(request)
-      return
-    case 'anthropic':
-      yield* homeLaneCall(request)
-      return
-    case 'mistral':
-      yield* mistralCallModel(request)
-      return
-    case 'nous':
-      yield* nousCallModel(request)
-      return
-    case 'zen':
-      yield* zenCallModel(request)
-      return
-    case 'minimax':
-      yield* minimaxCallModel(request)
-      return
-    case 'together':
-      yield* togetherCallModel(request)
-      return
-    case 'cohere':
-      yield* cohereCallModel(request)
-      return
-    case 'groq':
-      yield* groqCallModel(request)
-      return
-    case 'melious':
-      yield* meliousCallModel(request)
-      return
-    case 'orcarouter':
-      yield* orcarouterCallModel(request)
-      return
-    case 'cerebras':
-      yield* cerebrasCallModel(request)
-      return
-    case 'fireworks':
-      yield* fireworksCallModel(request)
-      return
-    case 'qwen':
-      yield* qwenCallModel(request)
-      return
-    case 'devin':
-      yield* devinCallModel(request)
-      return
-    case 'bedrock':
-      yield* bedrockCallModel(request)
-      return
-  }
+  yield* (await ROUTE_CALLS[verdict.route]())(request)
 }

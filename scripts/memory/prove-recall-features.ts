@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { candidates, rankCandidates, scoreCandidates, RECENCY_TAU_MS, type LookupCandidate } from '../../src/sessions/mneme/mnemeLookup.js'
+import { candidates, lookupTerms, lookupTokens, rankCandidates, scoreCandidates, RECENCY_TAU_MS, type LookupCandidate } from '../../src/sessions/mneme/mnemeLookup.js'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -91,4 +91,73 @@ try {
 } finally {
   rmSync(dir, { recursive: true, force: true })
 }
-console.log('PASS: all candidate features are pure, complete, repeatable and absent from lookup output')
+{
+  const SCORER = 'scoreCandidates and lexicalIndexOf in src/sessions/mneme/mnemeLookup.ts'
+  const byDefinition = (query: string, candidates: readonly LookupCandidate[]): unknown[] => {
+    const tokens = lookupTokens(query)
+    const documents = candidates.map(candidate => {
+      const terms = lookupTerms(candidate.text)
+      const frequencies = new Map<string, number>()
+      for (const term of terms) frequencies.set(term, (frequencies.get(term) ?? 0) + 1)
+      return { length: terms.length, frequencies }
+    })
+    const total = candidates.length
+    const averageLength = documents.reduce((n, doc) => n + doc.length, 0) / total || 1
+    return candidates.map((candidate, at) => {
+      const doc = documents[at]!
+      const features = { bm25: 0, matched: [] as string[], discriminating: false, discriminatingStems: 0, rareStems: 0, maxIdf: 0 }
+      for (const token of tokens) {
+        const frequency = doc.frequencies.get(token) ?? 0
+        if (frequency === 0) continue
+        const n = documents.filter(other => other.frequencies.has(token)).length
+        const idf = Math.log(1 + (total - n + 0.5) / (n + 0.5))
+        features.matched.push(token)
+        if (idf >= 1.5 || n === 1) features.discriminatingStems++
+        if (idf >= 2.2 || n === 1) features.rareStems++
+        features.maxIdf = Math.max(features.maxIdf, idf)
+        features.bm25 += idf * frequency * 2.2 / (frequency + 1.2 * (0.25 + 0.75 * doc.length / averageLength))
+        if (n < total || total === 1) features.discriminating = true
+      }
+      return { id: candidate.id, ...features }
+    })
+  }
+  const lexical = (query: string, candidates: readonly LookupCandidate[]): unknown[] =>
+    scoreCandidates(query, candidates, now).map(hit => ({ id: hit.id, bm25: hit.features.bm25, matched: hit.matched, discriminating: hit.features.discriminating, discriminatingStems: hit.features.discriminatingStems, rareStems: hit.features.rareStems, maxIdf: hit.features.maxIdf }))
+
+  let seed = 20261207
+  const rand = (): number => (seed = (seed * 1664525 + 1013904223) >>> 0) / 0x100000000
+  const STEMS = 'quartz harbour ledger deploy render queue cache fold stream decode provider route launch crew board memory recall topic archive merge draft token budget window prompt schema permit guard daemon worker socket lease branch commit release changelog caption voice census proof suite member gate bundle chunk import boot screen frame cursor scroll paint glyph width wrap theme model effort reason catalog price usage limit header retry fault remedy account engine tensor batch sample index vector score rank stem shingle sentence history transcript writer flush drain'.split(' ')
+  const words = (count: number): string => Array.from({ length: count }, () => `${STEMS[Math.floor(STEMS.length * rand() ** 2)]}${['', '', 's', 'ed', 'ing', 'ment'][Math.floor(rand() * 6)]}`).join(' ')
+  const seeded = (count: number): LookupCandidate[] => Array.from({ length: count }, (_, at) => row(1000 + at, { text: `${words(4 + Math.floor(rand() * 30))}.` }))
+
+  const library = seeded(300)
+  for (let at = 0; at < 60; at++) {
+    const query = words(1 + Math.floor(rand() * 20))
+    assert.deepStrictEqual(lexical(query, library), byDefinition(query, library), `${SCORER} must score ${JSON.stringify(query)} exactly as BM25 over the pool's own term counts does`)
+  }
+  for (const small of [[], seeded(1), seeded(2)]) assert.deepStrictEqual(lexical('quartz harbour ledger', small), byDefinition('quartz harbour ledger', small), `${SCORER} must hold on a pool of ${small.length}`)
+
+  const edited = seeded(40)
+  lexical('quartz harbour ledger', edited)
+  edited[3] = { ...edited[3]!, text: 'A quartz ledger nobody else names.' }
+  edited.push(row(2000, { text: 'The harbour ledger gained a quartz row.' }))
+  assert.deepStrictEqual(lexical('quartz harbour ledger', edited), byDefinition('quartz harbour ledger', edited), `${SCORER} must score the pool as it stands now: a candidate replaced or added after an earlier call is read again`)
+
+  const wide = seeded(1500)
+  const queries = Array.from({ length: 12 }, () => words(12))
+  const fastest = (pools: () => readonly LookupCandidate[]): number => {
+    let best = Infinity
+    for (let round = 0; round < 5; round++) {
+      const started = performance.now()
+      const held = pools()
+      for (const query of queries) scoreCandidates(query, held === wide ? wide : wide.slice(), now)
+      best = Math.min(best, performance.now() - started)
+    }
+    return best
+  }
+  scoreCandidates(queries[0]!, wide, now)
+  const onePool = fastest(() => wide)
+  const copies = fastest(() => [])
+  assert.ok(onePool * 2 < copies, `${SCORER} must read a pool's terms once for every query put to it: 12 queries on one pool of 1500 took ${onePool.toFixed(1)} ms, the same 12 on 12 copies of it ${copies.toFixed(1)} ms`)
+}
+console.log('PASS: all candidate features are pure, complete, repeatable and absent from lookup output; scores match BM25 by definition; a pool is read once')

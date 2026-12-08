@@ -1,9 +1,7 @@
+import { compatRoadCatalogue } from '../openaicompat/compatRoadCatalogue.js'
 import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
 import { getProductUserAgent } from '../requestHeaders.js'
-import { credentialFingerprint } from '../../sign-in/account-ledger/credentialIdentity.js'
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
-import { bumpCatalogueEpoch } from '../catalogueEpoch.js'
-import { catalogueTrafficVerdict } from '../catalogueGate.js'
 import { catalogueBodyJson, modelsEndpointUnreachable } from '../catalogueBody.js'
 import { canonicalWireModelId } from '../routeLaw.js'
 import { orcarouterApiBase, resolveOrcarouterApiKey } from './orcarouterAccounts.js'
@@ -109,58 +107,15 @@ export async function fetchOrcarouterLiveModels(opts: { baseUrl: string; key: st
   return { models, otherLines }
 }
 
-interface OrcarouterCatalogueSnapshot {
-  models: OrcarouterLiveModel[]
-  otherLines: number
-  fetchedAtMs: number
-  lastAttemptAtMs?: number
-  lastError?: string
-}
+const road = compatRoadCatalogue({
+  lane: 'orcarouter', apiBase: orcarouterApiBase, resolveApiKey: resolveOrcarouterApiKey, fetchLive: fetchOrcarouterLiveModels, refusal: OrcarouterCatalogueHttpError, tally: 'otherLines',
+})
 
-const cache = new Map<string, OrcarouterCatalogueSnapshot>()
-const inFlight = new Map<string, Promise<OrcarouterCatalogueSnapshot | null>>()
-function identityOf(env: NodeJS.ProcessEnv): string {
-  const key = resolveOrcarouterApiKey(env)
-  return key ? `${key.source}:${credentialFingerprint(key.key)}:${orcarouterApiBase(env)}` : 'none'
-}
-
-export function getCachedOrcarouterCatalogue(env: NodeJS.ProcessEnv = hostEnv()): OrcarouterCatalogueSnapshot | null {
-  return resolveOrcarouterApiKey(env) ? cache.get(identityOf(env)) ?? null : null
-}
+export const getCachedOrcarouterCatalogue = road.getCached
+export const refreshOrcarouterCatalogue = road.refresh
 
 export function orcarouterListedModel(model: string, env: NodeJS.ProcessEnv = hostEnv()): OrcarouterLiveModel | undefined {
   return getCachedOrcarouterCatalogue(env)?.models.find(row => row.id.toLowerCase() === orcarouterWireId(model).toLowerCase())
-}
-
-export function refreshOrcarouterCatalogue(opts?: { force?: boolean; fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; now?: () => number }): Promise<OrcarouterCatalogueSnapshot | null> {
-  const env = opts?.env ?? hostEnv()
-  const now = opts?.now ?? Date.now
-  const key = resolveOrcarouterApiKey(env)
-  const identity = identityOf(env)
-  const cached = key ? cache.get(identity) ?? null : null
-  if (!key || !catalogueTrafficVerdict('orcarouter', env).allowed) return Promise.resolve(cached)
-  const anchor = cached?.lastAttemptAtMs ?? cached?.fetchedAtMs ?? 0
-  if (!opts?.force && cached && now() - anchor < 300_000) return Promise.resolve(cached)
-  const running = inFlight.get(identity)
-  if (running) return running
-  const work = (async (): Promise<OrcarouterCatalogueSnapshot | null> => {
-    try {
-      const result = await fetchOrcarouterLiveModels({ baseUrl: orcarouterApiBase(env), key: key.key, fetchImpl: opts?.fetchImpl })
-      const snapshot = { ...result, fetchedAtMs: now() }
-      cache.set(identity, snapshot)
-      return snapshot
-    } catch (error) {
-      const refused = error instanceof OrcarouterCatalogueHttpError && (error.status === 401 || error.status === 403)
-      const snapshot: OrcarouterCatalogueSnapshot = {
-        models: refused ? [] : cached?.models ?? [], otherLines: cached?.otherLines ?? 0, fetchedAtMs: refused ? 0 : cached?.fetchedAtMs ?? 0,
-        lastAttemptAtMs: now(), lastError: (error instanceof Error ? error.message : String(error)).split(key.key).join('[redacted]'),
-      }
-      cache.set(identity, snapshot)
-      return snapshot
-    } finally { inFlight.delete(identity); bumpCatalogueEpoch() }
-  })()
-  inFlight.set(identity, work)
-  return work
 }
 
 type CatalogueSource = { kind: 'live'; count: number; otherLines: number; fetchedAtMs: number } | { kind: 'pins' } | { kind: 'unread' }

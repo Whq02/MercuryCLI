@@ -1,10 +1,5 @@
-import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
-import { getUserAgent } from '../requestHeaders.js'
-import { credentialFingerprint } from '../../sign-in/account-ledger/credentialIdentity.js'
-import { fetchWithProviderDeadline } from '../fetchDeadline.js'
-import { bumpCatalogueEpoch } from '../catalogueEpoch.js'
+import { compatRoadCatalogue, fetchRoadModelsBody, type CompatRoadSnapshot } from '../openaicompat/compatRoadCatalogue.js'
 import { catalogueTrafficVerdict } from '../catalogueGate.js'
-import { catalogueBodyJson, modelsEndpointUnreachable } from '../catalogueBody.js'
 import { metaApiBase, resolveMetaApiKey } from './metaAccounts.js'
 import { isMetaChatModelId, isMetaContributorModel, metaDisplayName, metaDisplayPin } from '../../facts/pins/metaPins.js'
 import { passedOverAs } from '../../../platform/errors/passedOver.js'
@@ -31,17 +26,7 @@ export class MetaCatalogueHttpError extends Error {
 }
 
 export async function fetchMetaLiveModels(opts: { baseUrl: string; key: string; fetchImpl?: typeof fetch }): Promise<{ models: MetaLiveModel[]; fetchedAtMs: number }> {
-  let response: Response
-  try {
-    response = await fetchWithProviderDeadline(opts.fetchImpl ?? getApiFetch(), 'meta', 15_000, `${opts.baseUrl.replace(/\/+$/, '')}/models`, {
-      method: 'GET', headers: { accept: 'application/json', authorization: `Bearer ${opts.key}`, 'user-agent': getUserAgent() },
-      ...(opts.fetchImpl ? {} : getProxyFetchOptions()),
-    } as RequestInit)
-  } catch (error) {
-    throw modelsEndpointUnreachable(error) ?? error
-  }
-  if (!response.ok) throw new MetaCatalogueHttpError(response.status)
-  const parsed = await catalogueBodyJson(response) as Record<string, unknown>
+  const parsed = await fetchRoadModelsBody('meta', MetaCatalogueHttpError, opts) as Record<string, unknown>
   if (!Array.isArray(parsed?.data)) throw new Error('Meta models endpoint returned no data array')
   const seen = new Set<string>()
   const models: MetaLiveModel[] = []
@@ -55,72 +40,16 @@ export async function fetchMetaLiveModels(opts: { baseUrl: string; key: string; 
   return { models, fetchedAtMs: Date.now() }
 }
 
-export interface MetaCatalogueSnapshot {
-  keySource: 'env' | 'stored' | 'muse-code'
-  models: MetaLiveModel[]
-  fetchedAtMs: number
-  lastAttemptAtMs?: number
-  lastError?: string
-}
+export type MetaCatalogueSnapshot = CompatRoadSnapshot<MetaLiveModel, never, 'env' | 'stored' | 'muse-code'>
 
-const cache = new Map<string, MetaCatalogueSnapshot>()
-const inFlight = new Map<string, Promise<MetaCatalogueSnapshot | null>>()
-function identityOf(env: NodeJS.ProcessEnv): string {
-  const key = resolveMetaApiKey(env)
-  return key ? `${key.source}:${credentialFingerprint(key.key)}:${metaApiBase(env)}` : 'none'
-}
+const road = compatRoadCatalogue({
+  lane: 'meta', apiBase: metaApiBase, resolveApiKey: resolveMetaApiKey, fetchLive: fetchMetaLiveModels, refusal: MetaCatalogueHttpError,
+})
 
-export function getCachedMetaCatalogue(env: NodeJS.ProcessEnv = hostEnv()): MetaCatalogueSnapshot | null {
-  return resolveMetaApiKey(env) ? cache.get(identityOf(env)) ?? null : null
-}
-
-const EMPTY_IDS: ReadonlySet<string> = new Set()
-const liveIdSets = new WeakMap<MetaCatalogueSnapshot, ReadonlySet<string>>()
-export function cachedLiveIds(env: NodeJS.ProcessEnv = hostEnv()): ReadonlySet<string> {
-  if (cache.size === 0) return EMPTY_IDS
-  const snapshot = getCachedMetaCatalogue(env)
-  if (!snapshot?.fetchedAtMs) return EMPTY_IDS
-  let ids = liveIdSets.get(snapshot)
-  if (!ids) {
-    ids = new Set(snapshot.models.map(row => row.id.toLowerCase()))
-    liveIdSets.set(snapshot, ids)
-  }
-  return ids
-}
-
-export function refreshMetaCatalogue(opts?: { force?: boolean; fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; now?: () => number }): Promise<MetaCatalogueSnapshot | null> {
-  const env = opts?.env ?? hostEnv()
-  const now = opts?.now ?? Date.now
-  const key = resolveMetaApiKey(env)
-  const identity = identityOf(env)
-  const cached = key ? cache.get(identity) ?? null : null
-  if (!key || !catalogueTrafficVerdict('meta', env).allowed) return Promise.resolve(cached)
-  const anchor = cached?.lastAttemptAtMs ?? cached?.fetchedAtMs ?? 0
-  if (!opts?.force && cached && now() - anchor < 300_000) return Promise.resolve(cached)
-  const running = inFlight.get(identity)
-  if (running) return running
-  const work = (async (): Promise<MetaCatalogueSnapshot | null> => {
-    try {
-      const result = await fetchMetaLiveModels({ baseUrl: metaApiBase(env), key: key.key, ...(opts?.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}) })
-      const snapshot: MetaCatalogueSnapshot = { keySource: key.source, models: result.models, fetchedAtMs: now() }
-      cache.set(identity, snapshot)
-      return snapshot
-    } catch (error) {
-      const refused = error instanceof MetaCatalogueHttpError && (error.status === 401 || error.status === 403)
-      const snapshot: MetaCatalogueSnapshot = {
-        keySource: key.source, models: refused ? [] : cached?.models ?? [], fetchedAtMs: refused ? 0 : cached?.fetchedAtMs ?? 0,
-        lastAttemptAtMs: now(), lastError: (error instanceof Error ? error.message : String(error)).split(key.key).join('[redacted]'),
-      }
-      cache.set(identity, snapshot)
-      return snapshot
-    } finally {
-      inFlight.delete(identity)
-      bumpCatalogueEpoch()
-    }
-  })()
-  inFlight.set(identity, work)
-  return work
-}
+export const getCachedMetaCatalogue = road.getCached
+export const refreshMetaCatalogue = road.refresh
+export const cachedLiveIds = road.liveIds
+export const __resetMetaCatalogueForTest = road.reset
 
 export function kickMetaCatalogue(opts?: { env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch }): boolean {
   const env = opts?.env ?? hostEnv()
@@ -154,9 +83,4 @@ export function metaCatalogueRows(env: NodeJS.ProcessEnv = hostEnv()): { rows: M
 
 export function newestMetaModel(env: NodeJS.ProcessEnv = hostEnv()): string | undefined {
   return metaCatalogueRows(env).rows.find(row => !isMetaContributorModel(row.id))?.id
-}
-
-export function __resetMetaCatalogueForTest(): void {
-  cache.clear()
-  inFlight.clear()
 }

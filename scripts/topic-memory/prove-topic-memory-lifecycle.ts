@@ -1,7 +1,9 @@
 #!/usr/bin/env bun
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { nodeBinPath } from '../lib/nodeBin.ts'
 
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
 
@@ -96,6 +98,63 @@ section('§4 retrieval: catalog → grep → heading-expanded read (+ recent fol
   appendObservation({ text: 'fresh unconsolidated fact', source: 'proof', topicHint: 'build system' }, dir)
   const read2 = readDocLines('build-system', { dir })!
   check('just-observed fact visible via recent (no retrievability gap)', read2.recent.some(x => x.text === 'fresh unconsolidated fact'))
+
+  const byLine = (pattern: string, limit: number): Array<[string, number, string]> => {
+    let re: RegExp
+    try {
+      re = new RegExp(pattern, 'i')
+    } catch {
+      re = new RegExp(pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i')
+    }
+    const hits: Array<[string, number, string]> = []
+    for (const name of readdirSync(dir).filter(file => /^topic-.*\.md$/.test(file)).sort()) {
+      readFileSync(join(dir, name), 'utf8').split('\n').forEach((line, at) => {
+        if (hits.length < limit && re.test(line)) hits.push([name.slice('topic-'.length, -'.md'.length), at + 1, line.slice(0, 240)])
+      })
+    }
+    return hits
+  }
+  for (const [pattern, limit] of [['bun', Infinity], ['B[uU]N|warn', Infinity], ['^- .*<seq=\\d+', Infinity], ['(unclosed', Infinity], ['seq=', 2], ['nothing here matches', Infinity]] as const) {
+    const live = grepLibrary(pattern, { dir, maxHits: limit })
+    const want = byLine(pattern, limit)
+    const same = JSON.stringify(live.map(hit => [hit.slug, hit.line, hit.text])) === JSON.stringify(want) && live.every(hit => !/<seq=/.test(hit.text) || hit.entry !== undefined)
+    check(`library grep for ${JSON.stringify(pattern)} is every line the pattern matches, page by page, up to the limit (${want.length} lines)`, same, same ? '' : JSON.stringify(live).slice(0, 300))
+  }
+
+  const hostile = mkdtempSync(join(tmpdir(), 'mneme-grep-'))
+  const stamp = '2026-11-02T00:00:00.000Z'
+  writeFileSync(join(hostile, 'topic-patterns.md'), serializeTopicDoc({ id: 'topic-patterns', slug: 'patterns', summary: 'patterns', tokenCount: 0, created: stamp, updated: stamp, updateLog: [], history: [], sections: [{ heading: 'notes', entries: [
+    { seq: 1, time: stamp, source: 'proof', text: 'the pattern (a+)+$ hangs an engine that backtracks' },
+    { seq: 2, time: stamp, source: 'proof', text: `${'a'.repeat(40)}!` },
+    { seq: 3, time: stamp, source: 'proof', text: 'an ordinary row about a banana' },
+  ] }] }))
+  const built = await Bun.build({
+    entrypoints: [join(process.cwd(), 'src/sessions/mneme/mnemeRetrieval.ts')],
+    target: 'node',
+    format: 'esm',
+    outdir: hostile,
+    naming: 'retrieval.node.mjs',
+    plugins: [{ name: 'jsonc-parser-esm-as-dist', setup(b) { b.onResolve({ filter: /^jsonc-parser$/ }, () => ({ path: join(process.cwd(), 'node_modules', 'jsonc-parser', 'lib', 'esm', 'main.js') })) } }],
+  })
+  check('the retrieval module bundles for node, the runtime the product ships on', built.success, built.logs.map(String).join('\n').slice(0, 400))
+  const lane = join(hostile, 'lane.mjs')
+  writeFileSync(lane, [
+    "const { grepLibrary } = await import(process.argv[2])",
+    "const started = performance.now()",
+    "const hung = grepLibrary('(a+)+$', { dir: process.argv[3], maxHits: Infinity }).map(hit => hit.entry?.seq)",
+    "const ms = Math.round(performance.now() - started)",
+    "const after = grepLibrary('banana|(a+)!', { dir: process.argv[3], maxHits: Infinity }).map(hit => hit.entry?.seq)",
+    "console.log(JSON.stringify({ ms, hung, after }))",
+  ].join('\n'))
+  const ran = built.success ? spawnSync(nodeBinPath(), [lane, join(hostile, 'retrieval.node.mjs'), hostile], { encoding: 'utf8', timeout: 45_000, env: { ...process.env, MERCURY_CONFIG_DIR: hostile } }) : null
+  const said = (ran?.stdout ?? '').trim().split('\n').at(-1) ?? ''
+  const answer = said.startsWith('{') ? JSON.parse(said) as { ms: number; hung: unknown[]; after: unknown[] } : null
+  check(
+    `a pattern that backtracks without end is cut at the grep budget and read as the text it spells (${answer === null ? `no answer: status ${String(ran?.status)} signal ${String(ran?.signal)}` : `${answer.ms} ms`})`,
+    answer !== null && answer.ms < 20_000 && JSON.stringify(answer.hung) === '[1]',
+    answer !== null && answer.ms < 20_000 && JSON.stringify(answer.hung) === '[1]' ? '' : `${said.slice(0, 200)} ${(ran?.stderr ?? '').trim().split('\n').at(-1) ?? ''}; matchingLines in src/sessions/mneme/mnemeRetrieval.ts runs the scan under GREP_BUDGET_MS and falls back to the literal`,
+  )
+  check('and the next pattern in the same process is still read as a pattern', answer !== null && JSON.stringify(answer.after) === '[2,3]', answer !== null && JSON.stringify(answer.after) === '[2,3]' ? '' : said.slice(0, 200))
 }
 
 section('§5 memory off ⇒ zero writes (runtime probe)', 'in src/sessions/mneme/mnemeBuffer.ts appendObservation and src/sessions/mneme/mnemeConsolidate.ts maybeConsolidate must write nothing and return "memory off" while MERCURY_BARE is set')
