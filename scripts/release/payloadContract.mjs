@@ -30,6 +30,17 @@ export function cliChunksOf(manifest) {
   return chunks
 }
 
+const NATIVE_LAUNCHERS = {
+  'windows-x64': 'mercury.exe',
+  'windows-arm64': 'mercury.exe',
+  'linux-x64': 'mercury',
+  'linux-arm64': 'mercury',
+}
+
+export function nativeLauncherFor(target) {
+  return NATIVE_LAUNCHERS[target] ?? null
+}
+
 export function topAllowlist(target, floor, chunks = []) {
   const isWin = target.startsWith('windows-')
   const members = [

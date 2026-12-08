@@ -98,9 +98,11 @@ try {
   mkdirSync(trap, { recursive: true })
   writeFileSync(join(trap, 'node'), '#!/bin/sh\necho "rosetta trap: the PATH node must not be used" >&2\nexit 86\n')
   chmodSync(join(trap, 'node'), 0o755)
-  const noNode = { ...env, PATH: `${trap}:/usr/bin:/bin` }
+  const trace = join(scratch, 'runtime-reached.tsv')
+  const noNode = { ...env, PATH: `${trap}:/usr/bin:/bin`, MERCURY_FEATURE_TRACE: trace }
   const version = spawnSync('arch', ['-x86_64', launcher, '--version'], { encoding: 'utf8', env: noNode, cwd: home, timeout: 180_000 })
-  check(`arch -x86_64 mercury --version prints ${VERSION} on the vendored runtime alone`, version.status === 0 && version.stdout.includes(VERSION), (version.stdout + version.stderr).trim().slice(0, 200))
+  const reached = existsSync(trace) && readFileSync(trace, 'utf8').includes('verb\t--version\t')
+  check(`arch -x86_64 mercury --version boots the vendored runtime alone and prints ${VERSION}`, version.status === 0 && version.stdout.includes(VERSION) && reached, `${(version.stdout + version.stderr).trim().slice(0, 200)} · runtime reached: ${reached}`)
 
   const health = x64(launcher, ['health', '--json'], 300_000)
   let rows: Array<{ label?: string; status?: string; evidence?: string }> = []

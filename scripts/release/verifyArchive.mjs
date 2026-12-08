@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { checkBundledVendorPacks, checkJsonQueryPack, unsignedArchiveName } from './payloadContract.mjs'
+import { checkBundledVendorPacks, checkJsonQueryPack, nativeLauncherFor, unsignedArchiveName } from './payloadContract.mjs'
 import { checkReleaseDocuments } from './releaseDocuments.mjs'
 import { checkLauncher } from './windowsLauncher.mjs'
 
@@ -97,11 +97,12 @@ try {
 
   const shipped = JSON.parse(readFileSync(join(payload, 'manifest.json'), 'utf8'))
   const shippedTarget = shipped.target && typeof shipped.target === 'object' && typeof shipped.target.release === 'string' ? shipped.target.release : target
-  if (shippedTarget?.startsWith('windows-')) {
-    const exe = checkLauncher(join(payload, 'mercury.exe'), shippedTarget)
-    const member = shipped.releaseLayout?.members?.find(m => m.path === 'mercury.exe')
-    if (!member || member.role !== 'launcher' || member.bytes !== exe.bytes || member.sha256 !== exe.sha256) fail('mercury.exe does not match its releaseLayout member')
-    console.log(`${basename(archive)}: mercury.exe is a ${shippedTarget} console PE image (${exe.bytes} bytes)`)
+  const native = nativeLauncherFor(shippedTarget)
+  if (native !== null) {
+    const image = checkLauncher(join(payload, native), shippedTarget)
+    const member = shipped.releaseLayout?.members?.find(m => m.path === native)
+    if (!member || member.role !== 'launcher' || member.bytes !== image.bytes || member.sha256 !== image.sha256) fail(`${native} does not match its releaseLayout member`)
+    console.log(`${basename(archive)}: ${native} is a ${shippedTarget} native launcher image (${image.bytes} bytes)`)
   }
   const query = checkJsonQueryPack(payload)
   if (!query.ok) fail(`the archive's JSON query engine: ${query.findings.join('; ')}`)
