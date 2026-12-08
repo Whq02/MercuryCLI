@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { modalComputeRate, runnerComputeSeconds } from '../../src/models/hosting/costs.js'
-import { modalSandboxAction } from '../../src/models/hosting/compute/rental.js'
+import modalSandboxAction from '../../src/models/hosting/compute/modalSandbox.py' with { type: 'text' }
 
 assert.throws(() => runnerComputeSeconds(0, modalComputeRate, 1000), /cannot buy/)
 assert.throws(() => runnerComputeSeconds(NaN, 0, 1000), /finite/)

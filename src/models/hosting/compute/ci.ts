@@ -29,7 +29,7 @@ function parse(args: string[]) {
   if (requested !== undefined && requested !== 'bare-ssh') throw new Error('Omit --runtime for container-first or choose --runtime bare-ssh.')
   if (requested && flags.has('--image')) throw new Error('Choose an image or bare SSH, not both.')
   const image = flags.get('--image')
-  if (image && !/^[a-z0-9][a-zA-Z0-9./:@_-]{0,254}$/.test(image)) throw new Error('Give a container image reference, not Docker arguments.')
+  if (image && !/^[a-z0-9][a-zA-Z0-9./:@_-]{0,254}$/.test(image)) throw new Error('Give a container image name, not Docker arguments.')
   return { target, command, shards, parallel, requested, image, spec: runnerSpec(target, { capUsd: cap === undefined ? undefined : Number(cap), idleMs: flags.has('--idle-seconds') ? Number(flags.get('--idle-seconds')) * 1000 : undefined, maxMs: flags.has('--max-seconds') ? Number(flags.get('--max-seconds')) * 1000 : undefined, cacheVolume: flags.get('--cache-volume') }) }
 }
 export async function runCloudCi(args: string[], io: CiIo): Promise<number> {
