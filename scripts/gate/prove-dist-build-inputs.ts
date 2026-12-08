@@ -59,7 +59,11 @@ try {
   write('src/a.ts', 'export const a = 1\n')
   write('build.ts', "import { BUNDLE_ENTRIES } from './scripts/build/bundleEntries.ts'\nimport { nameChunks } from './scripts/build/cliChunks.ts'\nexport { BUNDLE_ENTRIES, nameChunks }\n")
   write('docs/GUIDE.md', 'guide\n')
+  write('docs/releases/1.0.0.md', '# 1.0.0\n')
+  write('docs/templates/source-README.md', 'template\n')
+  write('docs/translations/README.de.md', 'liesmich\n')
   write('README.md', 'readme\n')
+  write('NOTES.md', 'notes\n')
   write('scripts/ui/prove-screen.ts', 'export {}\n')
   write('scripts/ui/fixtures/screen/frame.txt', 'frame\n')
   write('scripts/vendor/pdfjs.ts', 'export {}\n')
@@ -75,12 +79,12 @@ try {
   const own = distBuildInputs(SCRATCH)
   check('not stale, and the line names the tree', !own.stale && own.line.includes(built.slice(0, 12)) && own.line.includes("this checkout's build"), own.line)
 
-  section('§2 a proof, a stored frame, a doc and a root note changed after the build move no build input')
+  section('§2 a proof, a stored frame, a translation and a root note changed after the build move no build input')
   write('scripts/ui/prove-screen.ts', 'export const moved = 1\n')
   write('scripts/ui/fixtures/screen/frame.txt', 'frame re-recorded\n')
   write('design-system/live/grids/frame.grid.json', '{"moved":1}\n')
-  write('docs/GUIDE.md', 'guide, corrected\n')
-  write('README.md', 'readme, corrected\n')
+  write('docs/translations/README.de.md', 'liesmich, korrigiert\n')
+  write('NOTES.md', 'notes, corrected\n')
   const outside = distBuildInputs(SCRATCH)
   check('not stale: the bundle still paints this tree', !outside.stale, outside.line)
   check('the line counts the five changed paths and says they are no inputs', outside.line.includes('the 5 changed paths') && outside.line.includes("none of the build's inputs"), outside.line)
@@ -96,6 +100,14 @@ try {
   check('stale again when a source file moves beside them, and only the source is named', withSource.stale && withSource.line.includes('1 build input changed since: src/a.ts') && !withSource.line.includes('.gitignore'), withSource.line)
   g(['checkout', '-q', '--', '.'])
   rmSync(join(SCRATCH, 'src/.gitignore'), { force: true })
+
+  section('§2c a doc the bundle is built from is an input: a top-level page, the README, a release note, a template')
+  for (const doc of ['docs/GUIDE.md', 'README.md', 'docs/releases/1.0.0.md', 'docs/templates/source-README.md']) {
+    write(doc, 'corrected\n')
+    const moved = distBuildInputs(SCRATCH)
+    check(`stale on ${doc}, and the line names it`, moved.stale && moved.line.includes(`1 build input changed since: ${doc}`), `${moved.line} — NOT_A_BUILD_INPUT in scripts/lib/distProvenance.ts may exempt only what the build never reads; the pages are isPackedDocPage in src/integrations/skills/bundled/mercuryDocsPages.ts`)
+    restore()
+  }
 
   section('§3 a source file edited after the build makes the bundle another build')
   write('src/a.ts', 'export const a = 2\n')
@@ -137,8 +149,8 @@ try {
 
   section('§6 a commit after the build is judged like an edit')
   write('src/a.ts', 'export const a = 3\n')
-  write('docs/GUIDE.md', 'guide, again\n')
-  commitAll('a source change and a doc')
+  write('docs/translations/README.de.md', 'liesmich, wieder\n')
+  commitAll('a source change and a translation')
   const committed = distBuildInputs(SCRATCH)
   check('stale: one input among the two changed paths', committed.stale && committed.line.includes('1 build input changed since: src/a.ts') && !committed.line.includes('uncommitted'), committed.line)
 
