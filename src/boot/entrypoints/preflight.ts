@@ -55,8 +55,7 @@ export async function preflight(): Promise<void> {
   const consoleWantsUtf8 = consoleNeedsUtf8Codepage() && flagEnv('MERCURY_WIN32_UTF8_PRESET', env) !== '1'
   if (args.length === 0 && process.stdout.isTTY && !projectGiven) {
     if (consoleWantsUtf8) {
-      const { loadWin32Console } = await import('./app.js')
-      const { ensureWin32ConsoleUtf8 } = await loadWin32Console()
+      const { ensureWin32ConsoleUtf8 } = await import('../../platform/node-runtime/win32Console.js')
       ensureWin32ConsoleUtf8()
     }
     const { runDirectSplash } = await import('../../platform/substrate/directSplash.js')

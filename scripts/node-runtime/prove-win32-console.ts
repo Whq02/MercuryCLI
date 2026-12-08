@@ -1,5 +1,7 @@
 #!/usr/bin/env bun
-import { readFileSync, existsSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 import { join } from 'node:path'
 import {
   chcpSpawnShape,
@@ -184,18 +186,46 @@ for (const word of ['false', 'no', 'off', 'OFF']) {
 }
 
 
-section('(5) the built bundle carries the seam')
+section('(5) a direct Windows boot sets the console before the splash without opening the app')
 {
-  const dist = join(ROOT, 'dist', 'mercury.mjs')
-  if (existsSync(dist)) {
-    const bundle = readFileSync(dist, 'utf8')
-    check('dist carries the MERCURY_WIN32_UTF8 gate', bundle.includes('MERCURY_WIN32_UTF8'))
-    check('dist carries the chcp.com performer', bundle.includes('chcp.com'))
-  } else {
-    console.log('  [SKIP] dist/mercury.mjs absent — the pooled gate prebuilds it')
-  }
+  const dist = join(ROOT, 'dist')
+  const entry = join(dist, 'mercury.mjs')
+  const probe = `
+    import cp from 'node:child_process'
+    import { statSync } from 'node:fs'
+    import { registerHooks, syncBuiltinESMExports } from 'node:module'
+    import { pathToFileURL } from 'node:url'
+    const calls = []
+    let bytes = 0
+    const entry = pathToFileURL(process.argv[1])
+    const dir = new URL('.', entry).href
+    registerHooks({ load(url, context, next) {
+      if (url.startsWith(dir) && url.endsWith('.mjs')) bytes += statSync(new URL(url)).size
+      return next(url, context)
+    } })
+    cp.spawnSync = (exe, args, opts) => {
+      if (exe.endsWith('chcp.com')) {
+        calls.push([args[0] || 'query', Object.keys(opts.env).sort()])
+        return { status: 0, stdout: '65001' }
+      }
+      if (args[0]?.endsWith('splash.mjs')) {
+        console.log(JSON.stringify({ calls, bytes }))
+        return { status: 130 }
+      }
+      throw new Error('unexpected child before splash: ' + exe)
+    }
+    syncBuiltinESMExports()
+    for (const stream of [process.stdin, process.stdout]) Object.defineProperty(stream, 'isTTY', { value: true })
+    Object.defineProperty(process, 'platform', { value: 'win32' })
+    for (const name of ['MERCURY_SPLASH_HANDOFF', 'MERCURY_ALT_HELD', 'MERCURY_NO_BANNER', 'MERCURY_SPLASH', 'MERCURY_WIN32_UTF8_PRESET', 'MERCURY_WIN32_UTF8']) delete process.env[name]
+    await import(entry.href)
+  `
+  const node = vendoredNodeIn(dist)
+  const boot = spawnSync(existsSync(node) ? node : 'node', ['--input-type=module', '-e', probe, entry], { encoding: 'utf8', timeout: 15_000 })
+  const saw = JSON.parse(boot.stdout.trim() || '{}') as { calls?: [string, string[]][]; bytes?: number }
+  check(`the built Windows path queries and sets chcp with only SystemRoot before splash (child status ${boot.status})`, boot.status === 0 && JSON.stringify(saw.calls) === JSON.stringify([['query', ['SystemRoot']], ['65001', ['SystemRoot']]]))
+  check(`the splash did not load the app (${saw.bytes ?? 0} bundle bytes, ceiling 2 MiB)`, saw.bytes !== undefined && saw.bytes < 2 * 1024 * 1024)
 }
-
 
 section('(7) the chcp spawn shape — the console must be OURS')
 {
