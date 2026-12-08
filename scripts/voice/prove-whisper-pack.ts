@@ -336,6 +336,31 @@ console.log('\n[K] whisper.cpp is compiled at the floor the build plans, or the 
   check('off Windows the release flags are not asked for', off.length === 0, releaseHint + off.join(' · '))
 }
 
+console.log('\n[E] a checkout that turns line ends writes every file under native/ as committed')
+{
+  const git = (args: string[]): Buffer | null => {
+    const res = spawnSync('git', args, { cwd: ROOT, env: process.env, maxBuffer: 64 * 1024 * 1024 })
+    return res.status === 0 ? res.stdout : null
+  }
+  const tree = (autocrlf: boolean): Buffer | null => git(['-c', `core.autocrlf=${autocrlf}`, 'archive', '--format=tar', 'HEAD', 'native'])
+  const committed = tree(false)
+  const written = tree(true)
+  const same = committed !== null && written !== null && committed.equals(written)
+  const turned = same
+    ? []
+    : (git(['ls-tree', '-r', '-z', '--name-only', 'HEAD', 'native'])?.toString('utf8') ?? '').split('\0').filter(file => {
+        if (file === '') return false
+        const held = git(['cat-file', 'blob', `HEAD:${file}`])
+        const out = git(['-c', 'core.autocrlf=true', 'cat-file', '--filters', `HEAD:${file}`])
+        return held === null || out === null || !held.equals(out)
+      })
+  check(
+    'with core.autocrlf on, as Git for Windows sets it, no committed file under native/ changes a byte',
+    same,
+    `give native/ a line-ending rule in .gitattributes (native/** text=auto eol=lf): a patch that git applies to LF sources is refused when it arrives with CRLF; ${turned.length} change: ${turned.join(' ')}`,
+  )
+}
+
 console.log('\n[L] what stops the transcriber\'s build is said before cargo runs, with what to install')
 {
   const command = 'bun run scripts/vendor/build-native.ts --pack whisper'

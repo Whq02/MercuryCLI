@@ -1,7 +1,8 @@
 cmake_minimum_required(VERSION 3.20)
 project(mercury_voice_engine LANGUAGES C CXX)
 set(archive "${CMAKE_CURRENT_SOURCE_DIR}/whisper-1.9.6.tgz")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${archive}")
+set(patch "${CMAKE_CURRENT_SOURCE_DIR}/mercury-engine.patch")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${archive}" "${patch}")
 file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/silero/ggml-silero-v6.2.0.bin" silero_sha)
 if(NOT silero_sha STREQUAL "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987")
     message(FATAL_ERROR "Replace the embedded Silero model with ggml-org/whisper-vad@9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin")
@@ -17,9 +18,14 @@ set(WHISPER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(WHISPER_BUILD_SERVER OFF CACHE BOOL "" FORCE)
 set(source "${CMAKE_CURRENT_BINARY_DIR}/engine")
+set(patch_lf "${CMAKE_CURRENT_BINARY_DIR}/mercury-engine.lf.patch")
+file(READ "${patch}" patch_text)
+string(REPLACE "\r\n" "\n" patch_text "${patch_text}")
+string(REGEX REPLACE "\n$" "" patch_text "${patch_text}")
+file(CONFIGURE OUTPUT "${patch_lf}" CONTENT [[@patch_text@]] @ONLY NEWLINE_STYLE LF)
 find_package(Git REQUIRED)
 execute_process(
-    COMMAND "${CMAKE_COMMAND}" -E env "GIT_CEILING_DIRECTORIES=${CMAKE_CURRENT_BINARY_DIR}" "${GIT_EXECUTABLE}" apply --no-index "${CMAKE_CURRENT_SOURCE_DIR}/mercury-engine.patch"
+    COMMAND "${CMAKE_COMMAND}" -E env "GIT_CEILING_DIRECTORIES=${CMAKE_CURRENT_BINARY_DIR}" "${GIT_EXECUTABLE}" apply --no-index "${patch_lf}"
     WORKING_DIRECTORY "${source}"
     COMMAND_ERROR_IS_FATAL ANY)
 add_subdirectory("${source}" upstream)
