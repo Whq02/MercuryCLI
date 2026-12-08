@@ -655,30 +655,7 @@ async function* streamCompatChatRaw(
           }
         }
         pendingRead = null
-        const noBytes = isIdle && error.noBytes
-        const cancelled = options.signal?.aborted === true
-        const slotNote = reading !== null && reading.words !== '' ? ` — ${reading.words}` : ''
-        yield {
-          type: 'stream-fault',
-          fault: cancelled
-            ? { kind: 'cancelled', code: 'cancelled', message: 'cancelled mid-stream', retryable: false }
-            : s.livenessCut !== null
-              ? { kind: 'timeout', code: SILENT_AFTER_HEADERS_CODE, silentMs: Date.now() - s.quietSinceMs, message: `${silentAfterHeadersFaultWords(wait.model, Date.now() - s.quietSinceMs, wait.promptTokens)} — ${s.livenessCut}`, retryable: true }
-            : local !== undefined && cut.dead !== null
-              ? { kind: 'timeout', code: LOCAL_DEAD_SERVER_CODE, message: localDeadServerLine(local.serverWords, cut.dead.unansweredMs, 'writing'), retryable: false }
-              : local !== undefined && cut.cap
-                ? { kind: 'timeout', code: LOCAL_CAP_CODE, message: localCapLine(wait.model, timers.now() - requestStartedAt, 'writing'), retryable: false }
-                : noBytes
-                  ? { kind: 'timeout', code: SILENT_AFTER_HEADERS_CODE, silentMs: error.silentMs, message: `${silentAfterHeadersFaultWords(wait.model, error.silentMs, wait.promptTokens)}${slotNote}`, retryable: true }
-                  : isIdle
-                    ? { kind: 'timeout', code: 'idle-timeout', silentMs: error.silentMs, message: `${streamIdleFaultWords(quietExtended ? Math.max(idleMs, Date.now() - s.quietSinceMs) : idleMs)}${slotNote}`, retryable: true }
-                    : {
-                      kind: 'transport-error',
-                      code: 'read-failed',
-                      message: error instanceof Error ? error.message : String(error),
-                      retryable: true,
-                    },
-        }
+        yield readFailureEvent(s, { options, local, cut, wait, timers, requestStartedAt, idleMs, error, reading, quietExtended })
         void reader.cancel().catch(passedOver)
         return
       }
@@ -981,6 +958,35 @@ function fetchFailureEvent(s: CompatStreamState, needs: Pick<CompatStreamNeeds, 
           retryable: true,
           ...(outage !== null ? { outage } : {}),
         },
+  }
+}
+
+function readFailureEvent(s: CompatStreamState, needs: Pick<CompatStreamNeeds, 'options' | 'local' | 'cut' | 'wait' | 'timers' | 'requestStartedAt' | 'idleMs' | 'error'> & { reading: CompatLivenessReading | null; quietExtended: boolean }): CompatStreamEvent {
+  const { options, local, cut, wait, timers, requestStartedAt, idleMs, error, reading, quietExtended } = needs
+  const isIdle = error instanceof StreamIdleTimeoutError
+  const noBytes = isIdle && error.noBytes
+  const cancelled = options.signal?.aborted === true
+  const slotNote = reading !== null && reading.words !== '' ? ` — ${reading.words}` : ''
+  return {
+    type: 'stream-fault',
+    fault: cancelled
+      ? { kind: 'cancelled', code: 'cancelled', message: 'cancelled mid-stream', retryable: false }
+      : s.livenessCut !== null
+        ? { kind: 'timeout', code: SILENT_AFTER_HEADERS_CODE, silentMs: Date.now() - s.quietSinceMs, message: `${silentAfterHeadersFaultWords(wait.model, Date.now() - s.quietSinceMs, wait.promptTokens)} — ${s.livenessCut}`, retryable: true }
+      : local !== undefined && cut.dead !== null
+        ? { kind: 'timeout', code: LOCAL_DEAD_SERVER_CODE, message: localDeadServerLine(local.serverWords, cut.dead.unansweredMs, 'writing'), retryable: false }
+        : local !== undefined && cut.cap
+          ? { kind: 'timeout', code: LOCAL_CAP_CODE, message: localCapLine(wait.model, timers.now() - requestStartedAt, 'writing'), retryable: false }
+          : noBytes
+            ? { kind: 'timeout', code: SILENT_AFTER_HEADERS_CODE, silentMs: error.silentMs, message: `${silentAfterHeadersFaultWords(wait.model, error.silentMs, wait.promptTokens)}${slotNote}`, retryable: true }
+            : isIdle
+              ? { kind: 'timeout', code: 'idle-timeout', silentMs: error.silentMs, message: `${streamIdleFaultWords(quietExtended ? Math.max(idleMs, Date.now() - s.quietSinceMs) : idleMs)}${slotNote}`, retryable: true }
+              : {
+                kind: 'transport-error',
+                code: 'read-failed',
+                message: error instanceof Error ? error.message : String(error),
+                retryable: true,
+              },
   }
 }
 
