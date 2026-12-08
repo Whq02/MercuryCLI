@@ -1,3 +1,4 @@
+import { diffArrays } from 'diff'
 import {
   chmodSync,
   closeSync,
@@ -101,7 +102,37 @@ function alignReplacedLines(rawNormalized: string[], updated: string[]): number[
   const m = updated.length
   if (n === 0 || m === 0) return owner
   if (n * m > ALIGNMENT_CELL_BUDGET) {
-    if (n === m) for (let i = 0; i < m; i++) owner[i] = i
+    const spans = diffArrays(rawNormalized, updated, { maxEditLength: 512 })
+    let old = 0
+    let next = 0
+    if (spans) {
+      let gapOld = 0
+      let gapNext = 0
+      for (const span of spans) {
+        if (!span.added && !span.removed) {
+          if (old - gapOld === next - gapNext) for (; gapNext < next; gapNext++) owner[gapNext] = gapOld++
+          for (let i = 0; i < span.count; i++) owner[next + i] = old + i
+        }
+        if (!span.added) old += span.count
+        if (!span.removed) next += span.count
+        if (!span.added && !span.removed) { gapOld = old; gapNext = next }
+      }
+      if (old - gapOld === next - gapNext) for (; gapNext < next; gapNext++) owner[gapNext] = gapOld++
+    } else {
+      const positions = new Map<string, number[]>()
+      for (let i = n - 1; i >= 0; i--) {
+        const line = rawNormalized[i]!
+        const indices = positions.get(line)
+        if (indices) indices.push(i)
+        else positions.set(line, [i])
+      }
+      for (; next < m; next++) {
+        const indices = positions.get(updated[next]!)
+        while (indices?.length && indices.at(-1)! < old) indices.pop()
+        const at = indices?.pop()
+        if (at !== undefined) { owner[next] = at; old = at + 1 }
+      }
+    }
     return owner
   }
   const width = m + 1
