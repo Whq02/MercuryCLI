@@ -110,7 +110,7 @@ try {
   const upload = job.steps.find((s: { uses?: string }) => s.uses?.startsWith('actions/upload-artifact@'))
   assert.equal(upload.if, 'always()')
   assert.equal(upload.with['include-hidden-files'], true)
-  assert.match(upload.with.path, /bindings\.rs/)
+  assert.match(upload.with.path, /mercury_whisper\*.*CMakeCache\.txt/)
   assert.match(upload.with.path, /whisper-probe/)
   console.log('prove-whisper-archives: green — every release target requires a verified Whisper pack; isolated bench builds and loads it')
 } finally {

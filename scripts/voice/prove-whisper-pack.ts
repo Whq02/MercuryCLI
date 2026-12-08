@@ -320,6 +320,18 @@ console.log('\n[K] whisper.cpp is compiled at the floor the build plans, or the 
   const maps = ['-ffile-prefix-map=/srv/checkout=.', '-ffile-prefix-map=/srv/target=target']
   off = cmakeOffPlan('GGML_NATIVE:BOOL=OFF\nGGML_OPENMP:BOOL=OFF\nCMAKE_C_FLAGS:STRING= -fPIC -ffile-prefix-map=/srv/checkout=. -ffile-prefix-map=/srv/target=target -w\nCMAKE_CXX_FLAGS:STRING= -fPIC -ffile-prefix-map=/srv/checkout=. -w\n', plan, maps)
   check('a cache whose compiler flags lack a planned path map names the flags and the map', off.join(' · ') === 'CMAKE_CXX_FLAGS without -ffile-prefix-map=/srv/target=target', cmakeHint + off.join(' · '))
+  const released = (c: string, cxx: string): string => `GGML_NATIVE:BOOL=OFF\nGGML_OPENMP:BOOL=OFF\nCMAKE_C_FLAGS_RELEASE:STRING=${c}\nCMAKE_CXX_FLAGS_RELEASE:STRING=${cxx}\n`
+  const releaseHint = 'cmakeOffPlan in scripts/vendor/nativeCargo.ts must hold a win32 cache to /O2 /Ob2 /DNDEBUG in both release-flag variables, the last such option deciding; got: '
+  off = cmakeOffPlan(released('/MD /O2 /Ob2 /DNDEBUG', '/MD /O2 /Ob2 /DNDEBUG /EHsc'), plan, [], 'win32')
+  check('a Windows cache whose release flags optimise names nothing, with the dynamic runtime…', off.length === 0, releaseHint + off.join(' · '))
+  off = cmakeOffPlan(released('/MT /O2 /Ob2 /DNDEBUG', '/MT /O2 /Ob2 /DNDEBUG /EHsc'), plan, [], 'win32')
+  check('…and with the static one', off.length === 0, releaseHint + off.join(' · '))
+  off = cmakeOffPlan(released(' -nologo -MD -Brepro', ' -nologo -MD -Brepro'), plan, [], 'win32')
+  check('the cache the cmake crate leaves on MSVC when no release flags are defined, the one 1.1.5 shipped from, names both variables and what they lack', off.length === 2 && (off[0] ?? '').startsWith('CMAKE_C_FLAGS_RELEASE without effective /O2 /Ob2 /DNDEBUG') && (off[1] ?? '').startsWith('CMAKE_CXX_FLAGS_RELEASE without effective /O2 /Ob2 /DNDEBUG'), releaseHint + off.join(' · '))
+  off = cmakeOffPlan(released('/MD /O2 /Ob2 /DNDEBUG /Od', '/MD /O2 /Ob2 /DNDEBUG /EHsc'), plan, [], 'win32')
+  check('a later /Od that undoes /O2 is named', off.length === 1 && (off[0] ?? '').startsWith('CMAKE_C_FLAGS_RELEASE without effective /O2'), releaseHint + off.join(' · '))
+  off = cmakeOffPlan(released(' -nologo -MD -Brepro', ''), plan, [], 'linux')
+  check('off Windows the release flags are not asked for', off.length === 0, releaseHint + off.join(' · '))
 }
 
 console.log('\n[L] what stops the transcriber\'s build is said before cargo runs, with what to install')
