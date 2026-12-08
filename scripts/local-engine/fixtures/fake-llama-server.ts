@@ -179,6 +179,7 @@ if (!import.meta.main) {
       .join('\n') + '\n',
   )
 } else if (args[0] === '--list-devices') {
+  await new Promise(resolve => setTimeout(resolve, Number(env.FAKE_LLAMA_DEVICES_MS ?? 0)))
   process.stdout.write(`Available devices:\n${(env.FAKE_LLAMA_DEVICES ?? FAKE_LLAMA_CPU_DEVICES).split('|').map(device => `  ${device}`).join('\n')}\n`)
 } else if (args.includes('-lv')) {
   for (const stream of [process.stdout, process.stderr]) stream.on('error', () => undefined)

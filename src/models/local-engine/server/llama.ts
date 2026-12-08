@@ -159,7 +159,7 @@ export function llamaGpuOf(listing: string): EngineGpu | undefined {
 function readLlamaGpu(binary: string, env: NodeJS.ProcessEnv = hostEnv()): Promise<EngineGpu | undefined> {
   return new Promise(resolve => {
     try {
-      execFile(binary, ['--list-devices'], { encoding: 'utf8', timeout: 15_000, maxBuffer: 1 << 20, windowsHide: true, env }, (_error, stdout, stderr) => resolve(llamaGpuOf(`${String(stdout)}\n${String(stderr)}`)))
+      execFile(binary, ['--list-devices'], { encoding: 'utf8', timeout: 60_000, maxBuffer: 1 << 20, windowsHide: true, env }, (_error, stdout, stderr) => resolve(llamaGpuOf(`${String(stdout)}\n${String(stderr)}`)))
     } catch {
       resolve(undefined)
     }
