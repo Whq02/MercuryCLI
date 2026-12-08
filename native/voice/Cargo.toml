@@ -12,3 +12,6 @@ cpal = "0.18"
 
 rtrb = "0.4.1"
 rubato = { version = "0.16.2", default-features = false }
+
+[features]
+fixture = []

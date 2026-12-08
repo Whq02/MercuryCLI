@@ -132,6 +132,7 @@ mod tests {
     #[test]
     fn rejects_aliases_and_preserves_voice_band_and_duration() {
         let rms = |v: Vec<f32>| (v[512..15488].iter().map(|v| v * v).sum::<f32>() / 14976.).sqrt();
+        assert!(rms(tone(8_000, 1_000.)) > 0.69);
         for hz in [44100, 48000, 96000] {
             assert!(rms(tone(hz, 1000.)) > 0.69);
             assert!(rms(tone(hz, 12000.)) < 0.001);

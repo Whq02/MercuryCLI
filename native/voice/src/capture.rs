@@ -56,7 +56,7 @@ impl Input {
         mut self,
         device: &cpal::Device,
         config: &cpal::StreamConfig,
-        errors: Arc<Mutex<StreamErrors>>,
+        mut faults: Faults,
     ) -> std::result::Result<cpal::Stream, String>
     where
         f32: cpal::FromSample<T>,
@@ -65,14 +65,35 @@ impl Input {
             .build_input_stream(
                 config.clone(),
                 move |data: &[T], _| self.push(data),
-                move |error| record_stream_error(&errors, &error),
+                move |error| faults.push(error),
                 None,
             )
             .map_err(|e| e.to_string())
     }
 }
 
-pub fn open(output: Option<Output>) -> Result<Take> {
+#[cfg(feature = "fixture")]
+struct FixtureThread(Option<JoinHandle<()>>);
+#[cfg(feature = "fixture")]
+impl Drop for FixtureThread {
+    fn drop(&mut self) {
+        if let Some(t) = self.0.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+pub enum Source {
+    Microphone,
+    #[cfg(feature = "fixture")]
+    Fixture {
+        pcm: Vec<i16>,
+        rate: u32,
+        channels: usize,
+    },
+}
+
+pub fn open(output: Option<Output>, source: Source) -> Result<Take> {
     let control = Arc::new(AtomicU8::new(0));
     let flag = control.clone();
     let errors = Arc::new(Mutex::new(StreamErrors::default()));
@@ -80,7 +101,7 @@ pub fn open(output: Option<Output>) -> Result<Take> {
     let (ready, wait) = mpsc::channel();
     let thread = thread::Builder::new()
         .name("mercury-capture".into())
-        .spawn(move || run(output, flag, sink, ready))
+        .spawn(move || run(output, flag, sink, ready, source))
         .map_err(|e| Error::from_reason(e.to_string()))?;
     let take = Take {
         control,
@@ -100,7 +121,39 @@ fn run(
     control: Arc<AtomicU8>,
     errors: Arc<Mutex<StreamErrors>>,
     ready: Sender<()>,
+    source: Source,
 ) -> std::result::Result<Vec<u8>, String> {
+    #[cfg(feature = "fixture")]
+    if let Source::Fixture {
+        pcm,
+        rate,
+        channels,
+    } = source
+    {
+        let stop = control.clone();
+        return drain(
+            output,
+            control,
+            errors,
+            ready,
+            rate,
+            channels,
+            move |mut input, _| {
+                Ok(FixtureThread(Some(thread::spawn(move || {
+                    for chunk in pcm.chunks(rate as usize / 100 * channels) {
+                        if stop.load(Ordering::Acquire) != 0 {
+                            break;
+                        }
+                        input.push(chunk);
+                        thread::sleep(std::time::Duration::from_millis(10));
+                    }
+                    let _ = stop.compare_exchange(0, 1, Ordering::AcqRel, Ordering::Relaxed);
+                    input.worker.unpark();
+                }))))
+            },
+        );
+    }
+    let _ = source;
     let device = cpal::default_host()
         .default_input_device()
         .ok_or("no default input device")?;
@@ -112,6 +165,61 @@ fn run(
     if channels == 0 || rate == 0 {
         return Err("the input device has no audio channels or rate".into());
     }
+    drain(
+        output,
+        control,
+        errors,
+        ready,
+        rate,
+        channels,
+        move |input, faults| {
+            let format = supported.sample_format();
+            let config = supported.into();
+            let stream = match format {
+                cpal::SampleFormat::F32 => input.stream::<f32>(&device, &config, faults),
+                cpal::SampleFormat::I16 => input.stream::<i16>(&device, &config, faults),
+                cpal::SampleFormat::U16 => input.stream::<u16>(&device, &config, faults),
+                cpal::SampleFormat::I32 => input.stream::<i32>(&device, &config, faults),
+                cpal::SampleFormat::U8 => input.stream::<u8>(&device, &config, faults),
+                other => Err(format!("unsupported input sample format {other:?}")),
+            }?;
+            stream
+                .play()
+                .map_err(|e| format!("the input stream would not start: {e}"))?;
+            Ok(stream)
+        },
+    )
+}
+
+struct Faults {
+    queue: Producer<cpal::Error>,
+    xruns: Arc<AtomicU32>,
+    fatal_lost: Arc<AtomicBool>,
+    worker: thread::Thread,
+}
+impl Faults {
+    fn push(&mut self, error: cpal::Error) {
+        if let Err(rtrb::PushError::Full(error)) = self.queue.push(error) {
+            if error.kind() == cpal::ErrorKind::Xrun {
+                self.xruns.fetch_add(1, Ordering::Release);
+            } else {
+                self.fatal_lost.store(true, Ordering::Release);
+            }
+        }
+        self.worker.unpark();
+    }
+}
+
+fn drain<S>(
+    output: Option<Output>,
+    control: Arc<AtomicU8>,
+    errors: Arc<Mutex<StreamErrors>>,
+    ready: Sender<()>,
+    rate: u32,
+    channels: usize,
+    start: impl FnOnce(Input, Faults) -> std::result::Result<S, String>,
+) -> std::result::Result<Vec<u8>, String> {
+    let (queue, mut pending) = RingBuffer::new(32);
     let mut resampler = crate::rate::Rate::new(rate)?;
     let (sink, mut source) = RingBuffer::new(rate as usize * 2);
     let overflow = Arc::new(AtomicBool::new(false));
@@ -121,19 +229,15 @@ fn run(
         channels,
         overflow: overflow.clone(),
     };
-    let format = supported.sample_format();
-    let config = supported.into();
-    let stream = match format {
-        cpal::SampleFormat::F32 => input.stream::<f32>(&device, &config, errors),
-        cpal::SampleFormat::I16 => input.stream::<i16>(&device, &config, errors),
-        cpal::SampleFormat::U16 => input.stream::<u16>(&device, &config, errors),
-        cpal::SampleFormat::I32 => input.stream::<i32>(&device, &config, errors),
-        cpal::SampleFormat::U8 => input.stream::<u8>(&device, &config, errors),
-        other => Err(format!("unsupported input sample format {other:?}")),
-    }?;
-    stream
-        .play()
-        .map_err(|e| format!("the input stream would not start: {e}"))?;
+    let xruns = Arc::new(AtomicU32::new(0));
+    let fatal_lost = Arc::new(AtomicBool::new(false));
+    let faults = Faults {
+        queue,
+        xruns: xruns.clone(),
+        fatal_lost: fatal_lost.clone(),
+        worker: thread::current(),
+    };
+    let stream = start(input, faults)?;
     ready.send(()).map_err(|e| e.to_string())?;
     let mut stream = Some(stream);
     let mut pcm = Vec::new();
@@ -171,6 +275,17 @@ fn run(
                 stream.take();
             }
             _ => {}
+        }
+        while let Ok(error) = pending.pop() {
+            record_stream_error(&errors, &error);
+        }
+        let extra = xruns.swap(0, Ordering::AcqRel);
+        if extra > 0 {
+            let mut guard = errors.lock().unwrap_or_else(|e| e.into_inner());
+            guard.transient = guard.transient.saturating_add(extra);
+        }
+        if fatal_lost.load(Ordering::Acquire) {
+            return Err("the input device failed while its error queue was full".into());
         }
         if overflow.load(Ordering::Acquire) {
             return Err(

@@ -4,7 +4,7 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex, OnceLock};
 mod capture;
 mod rate;
-use capture::{Output, Take};
+use capture::{Output, Source, Take};
 
 use cpal::Sample;
 use cpal::traits::{DeviceTrait, HostTrait};
@@ -96,13 +96,17 @@ fn device_name(device: &cpal::Device) -> Option<String> {
         .map(|description| description.name().to_string())
 }
 
-pub struct StartTask(Option<Output>);
+pub struct StartTask(Option<(Option<Output>, Source)>);
 
 impl Task for StartTask {
     type Output = u32;
     type JsValue = u32;
     fn compute(&mut self) -> Result<u32> {
-        open_take(self.0.take())
+        let (output, source) = self
+            .0
+            .take()
+            .ok_or_else(|| Error::from_reason("capture already started"))?;
+        open_take(output, source)
     }
     fn resolve(&mut self, _: Env, handle: u32) -> Result<u32> {
         Ok(handle)
@@ -113,11 +117,40 @@ impl Task for StartTask {
 pub fn start_capture(
     #[napi(ts_arg_type = "(pcm: Buffer) => void")] on_pcm: Option<Output>,
 ) -> AsyncTask<Guarded<StartTask>> {
-    AsyncTask::new(Guarded(StartTask(on_pcm)))
+    AsyncTask::new(Guarded(StartTask(Some((on_pcm, Source::Microphone)))))
 }
 
-fn open_take(output: Option<Output>) -> Result<u32> {
-    let take = capture::open(output)?;
+#[cfg(feature = "fixture")]
+#[export(ts_return_type = "Promise<number>")]
+pub fn start_fixture_capture(
+    pcm: Buffer,
+    rate: u32,
+    channels: u32,
+    #[napi(ts_arg_type = "(pcm: Buffer) => void")] on_pcm: Option<Output>,
+) -> Result<AsyncTask<Guarded<StartTask>>> {
+    if !(8000..=192000).contains(&rate)
+        || !(1..=8).contains(&channels)
+        || pcm.len() % (2 * channels as usize) != 0
+    {
+        return Err(Error::from_reason(
+            "fixture requires complete interleaved s16le frames",
+        ));
+    }
+    Ok(AsyncTask::new(Guarded(StartTask(Some((
+        on_pcm,
+        Source::Fixture {
+            pcm: pcm
+                .chunks_exact(2)
+                .map(|p| i16::from_le_bytes([p[0], p[1]]))
+                .collect(),
+            rate,
+            channels: channels as usize,
+        },
+    ))))))
+}
+
+fn open_take(output: Option<Output>, source: Source) -> Result<u32> {
+    let take = capture::open(output, source)?;
     let handle = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
     takes()
         .lock()
