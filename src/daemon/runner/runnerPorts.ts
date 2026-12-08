@@ -54,6 +54,7 @@ export type HeadlessOptions = {
   advise?: boolean
   bootSessionIdPinned?: boolean
   title?: string
+  hydrateWorker?: () => Promise<void>
   initializeMcp?: () => Promise<void>
   door?: 'rows' | 'wire'
   subscribeAppState?: (listener: () => void) => () => void

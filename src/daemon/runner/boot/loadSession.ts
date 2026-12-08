@@ -19,7 +19,7 @@ async function run(ports: RunnerPorts): Promise<BootMade<'loaded' | 'messages'>>
     resumeSessionAt: options.resumeSessionAt,
     forkSession: options.forkSession,
     outputFormat: wire ? 'text' : options.outputFormat,
-    sessionStartHooksPromise: options.sessionStartHooksPromise,
+    sessionStartHooksPromise: live.awaitingSessionClaim ? Promise.resolve([]) : options.sessionStartHooksPromise,
   })
   const messages: Message[] = loaded.messages
   live.resumeOf = loaded.resumedSessionId

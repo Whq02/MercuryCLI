@@ -23,17 +23,23 @@ export const RUNNER_NOTIFICATION_METHODS = methodsFrom('host', 'notification')
   .map(spec => spec.name)
   .filter(name => name !== SESSION_VERBS.cancelRequest.runner.name) as Exclude<HostNotificationName, CancelRequestName>[]
 
-function bindRequest<M extends Exclude<HostRequestName, InitializeName>>(peer: Peer, armsOf: () => RequestArms, name: M): void {
-  peer.onRequest(name, (params, ctx) => armsOf()[name](params, { id: ctx.id }, ctx.signal))
+function bindRequest<M extends Exclude<HostRequestName, InitializeName>>(peer: Peer, armsOf: () => RequestArms, name: M, ready?: Promise<void>): void {
+  peer.onRequest(name, (params, ctx) => {
+    const run = () => {
+      ctx.signal.throwIfAborted()
+      return armsOf()[name](params, { id: ctx.id }, ctx.signal)
+    }
+    return ready ? ready.then(run) : run()
+  })
 }
 
-function bindNotification<M extends Exclude<HostNotificationName, CancelRequestName>>(peer: Peer, armsOf: () => NotificationArms, name: M): void {
-  peer.onNotification(name, params => armsOf()[name](params))
+function bindNotification<M extends Exclude<HostNotificationName, CancelRequestName>>(peer: Peer, armsOf: () => NotificationArms, name: M, ready?: Promise<void>): void {
+  peer.onNotification(name, params => ready ? ready.then(() => armsOf()[name](params)) : armsOf()[name](params))
 }
 
-export function bindRunnerMethods(peer: Peer, armsOf: () => RunnerArms): void {
-  for (const name of RUNNER_REQUEST_METHODS) bindRequest(peer, armsOf, name)
-  for (const name of RUNNER_NOTIFICATION_METHODS) bindNotification(peer, armsOf, name)
+export function bindRunnerMethods(peer: Peer, armsOf: () => RunnerArms, ready?: Promise<void>): void {
+  for (const name of RUNNER_REQUEST_METHODS) bindRequest(peer, armsOf, name, ready)
+  for (const name of RUNNER_NOTIFICATION_METHODS) bindNotification(peer, armsOf, name, ready)
 }
 
 export const DEFAULT_CAPABILITIES: Capabilities = { holds_asks: false, elicitation: false, partial_rows: false }

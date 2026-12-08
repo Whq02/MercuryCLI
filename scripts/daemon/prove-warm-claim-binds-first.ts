@@ -270,7 +270,17 @@ section('§3 source pins: the readiness road')
 {
   const { refusalOf, withLiveRunner } = await import('../lib/builtProduct.ts')
   const UNSEEN = '11111111-2222-4333-8444-555555555555'
-  const unbound = await withLiveRunner(async runner => ({ resume: await refusalOf(runner.request('session/claim', { session_id: UNSEEN, resume: true })), fresh: await refusalOf(runner.request('session/claim', { session_id: UNSEEN })) }), { env: { MERCURY_CONCOURSE_WORKER: '1' } })
+  const logPath = join(scratch, 'claim-services.log')
+  const lspStarts = () => existsSync(logPath) ? (readFileSync(logPath, 'utf8').match(/LSP manager initialised/g) ?? []).length : 0
+  const unbound = await withLiveRunner(async runner => {
+    await runner.request('session/facts', {})
+    check('the initialized unclaimed worker has not initialized LSP', lspStarts() === 0)
+    const resume = await refusalOf(runner.request('session/claim', { session_id: UNSEEN, resume: true }))
+    const fresh = await refusalOf(runner.request('session/claim', { session_id: UNSEEN }))
+    await runner.request('session/facts', {})
+    check('claimed-session readiness includes exactly one LSP initialization', await until(() => lspStarts() === 1, 2000), logPath)
+    return { resume, fresh }
+  }, { argv: ['--log-file', logPath], env: { MERCURY_CONCOURSE_WORKER: '1', MERCURY_LSP: '1' } })
   check('the claim checks the transcript stands before it binds a resume', unbound.resume?.message === `claim refused — no conversation found for session ${UNSEEN}` && unbound.fresh === null, j(unbound))
 }
 
