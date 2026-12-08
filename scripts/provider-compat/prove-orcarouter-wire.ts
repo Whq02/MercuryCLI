@@ -101,7 +101,7 @@ try {
   const request = captures.at(-1)!
   check('shared transport sends bearer auth, the native slug and cost opt-in', request.bearer && request.body.model === 'orcarouter/auto' && request.cost === 'true')
   check('the full function tool shape, usage stream and max effort reach the wire', request.body.tools[0].function.name === 'FixtureEcho' && request.body.tool_choice === 'auto' && request.body.stream_options.include_usage && request.body.stream && request.body.reasoning_effort === 'max')
-  check('session affinity has a stable opaque cache key', typeof request.body.prompt_cache_key === 'string' && request.body.prompt_cache_key.length > 0)
+  check('session affinity has a stable opaque cache key: no workspace path or session id leaves for the router', typeof request.body.prompt_cache_key === 'string' && /^mercury-conversation:[0-9a-f]{24}$/.test(request.body.prompt_cache_key))
   check('text, reasoning and disjoint cached usage settle', textOf(first) === 'ORCAROUTER-FIXTURE-SETTLED' && first.some(row => row.message.content.some(block => block.type === 'thinking')) && first.at(-1)?.message.usage.input_tokens === 1000 && first.at(-1)?.message.usage.cache_read_input_tokens === 100 && first.at(-1)?.message.usage.output_tokens === 420)
   check('inline USD overrides catalogue estimates at settlement', Math.abs(usageForProvider('orcarouter').spend.costUSD - fixture.usage.cost_usd) < 1e-10)
   check('readiness advances after a served turn', resolvePrimaryAgentBackend('orcarouter/orcarouter/auto')?.readiness().state === 'ready')
