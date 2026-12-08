@@ -37,7 +37,8 @@ import {
 import { checkVendoredRuntime, payloadVendoredRuntime, readRuntimeRecord } from './vendoredRuntime.js'
 import { checkVendoredPython, payloadVendoredPython, readPythonRecord } from './vendoredPython.js'
 import { payloadDigestOf } from './payloadDigest.js'
-import { blobStoreDir, dropBlobStore, keepOnlyBlobs, stageThroughBlobStore } from './blobStore.js'
+import { blobStoreDir, dropStore, keepOnlyBlobs, stageThroughBlobStore } from './blobStore.js'
+import { keepOnlyUnpackedVendors } from '../archive/unpackedVendor.js'
 import { nixInstallRoot } from './nixInstallRoot.js'
 import { provenanceNoticeVersion } from './provenanceNotice.js'
 import { passedOver } from '../errors/passedOver.js'
@@ -656,6 +657,7 @@ export function pruneSupersededVersions(roots: LayoutRoots, live: string | reado
       report.left.push(version)
     }
   }
+  keepOnlyUnpackedVendors([...report.kept, ...report.left].map(version => join(roots.versionsDir, version)).concat(liveResolved))
   return report
 }
 
@@ -1198,7 +1200,7 @@ export function uninstallLayout(roots: LayoutRoots, deps: UninstallDeps = {}): U
         leftVersionMembers.push(member)
       }
     }
-    if (ownMembers.length > 0) dropBlobStore()
+    if (ownMembers.length > 0) dropStore()
     preservedVersionsDir = true
     try {
       if (dirMembers(roots.versionsDir).length === 0) {

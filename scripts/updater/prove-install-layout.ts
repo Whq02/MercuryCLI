@@ -417,9 +417,10 @@ console.log('── §7 uninstall preserves the config home ──')
   mkdirSync(join(scratch, 'home', '.mercury'), { recursive: true })
   writeFileSync(configMarker, '{"user":"state"}\n')
   const storeHeld = existsSync(join(process.env.MERCURY_CONFIG_DIR!, 'store', 'blobs', 'sha256'))
+  mkdirSync(join(process.env.MERCURY_CONFIG_DIR!, 'store', 'unpacked', 'pyright-9.9.9-0123456789abcdef'), { recursive: true })
   const report = uninstallLayout(roots)
   check('versions dir removed', report.removedVersionsDir && !existsSync(roots.versionsDir))
-  check('the blob store goes with the versions it served; a version installed elsewhere keeps its bytes', storeHeld && !existsSync(join(process.env.MERCURY_CONFIG_DIR!, 'store', 'blobs')) && readFileSync(join(scratch, 'store-versions', '9.9.0-beta.10', 'vendor', 'heavy', 'shared.bin')).length === 256 * 1024)
+  check('the store, its blobs and its unpacked vendor trees, goes with the versions it served; a version installed elsewhere keeps its bytes', storeHeld && !existsSync(join(process.env.MERCURY_CONFIG_DIR!, 'store')) && readFileSync(join(scratch, 'store-versions', '9.9.0-beta.10', 'vendor', 'heavy', 'shared.bin')).length === 256 * 1024)
   check('managed shim removed', report.removedShim && !existsSync(roots.shimPath))
   check('config home untouched', existsSync(configMarker))
   check('uninstall names the preserved home', report.preservedConfigHome === process.env.MERCURY_CONFIG_DIR)
@@ -764,6 +765,37 @@ console.log('── §13b f08: superseded versions are pruned — the current, t
   const faulted = pruneSupersededVersions(pRoots, join(pruneScratch, 'archive', 'mercury'))
   delete process.env.MERCURY_UPDATE_FAULT
   check('f08: a removal that fails is reported as left, never thrown — an update is never failed by its pruning', faulted.left.join() === '9.9.0-beta.1' && faulted.removed.length === 0 && existsSync(join(pRoots.versionsDir, '9.9.0-beta.1', 'mercury.mjs')))
+  rmSync(pruneScratch, { recursive: true, force: true })
+}
+
+console.log('── §13c a prune keeps the unpacked vendor trees the versions it keeps ship, and no others ──')
+{
+  const { encodeVendorPack } = await import('../vendor/vendorPacks.ts')
+  const { unpackedVendorDir } = await import('../../src/platform/archive/unpackedVendor.js')
+  const pruneScratch = mkdtempSync(join(tmpdir(), 'prune-unpacked-'))
+  const pRoots: LayoutRoots = { versionsDir: join(pruneScratch, 'versions'), binDir: join(pruneScratch, 'bin'), shimPath: join(pruneScratch, 'bin', 'mercury'), isWindows: false }
+  const store = join(process.env.MERCURY_CONFIG_DIR!, 'store', 'unpacked')
+  for (const v of ['9.9.0-beta.1', '9.9.0-beta.2', '9.9.0-beta.3']) makePayload(join(pRoots.versionsDir, v), v)
+  writeFileSync(join(pRoots.versionsDir, 'current.txt'), '9.9.0-beta.3\n')
+  writeFileSync(join(pRoots.versionsDir, 'previous.txt'), '9.9.0-beta.2\n')
+  const unpackedFor = (payload: string, name: string, bytes: string): string => {
+    const pack = join(payload, 'vendor', name, `${name}.pack`)
+    mkdirSync(join(payload, 'vendor', name), { recursive: true })
+    writeFileSync(pack, encodeVendorPack('1.0.0', [{ path: 'index.js', mode: 0o644, bytes: Buffer.from(bytes) }]))
+    const tree = unpackedVendorDir(name, pack)
+    mkdirSync(tree, { recursive: true })
+    writeFileSync(join(tree, '.vendor-pack'), 'ready\n')
+    return tree
+  }
+  const superseded = unpackedFor(join(pRoots.versionsDir, '9.9.0-beta.1'), 'pyright', 'one')
+  const kept = [unpackedFor(join(pRoots.versionsDir, '9.9.0-beta.2'), 'pyright', 'two'), unpackedFor(join(pRoots.versionsDir, '9.9.0-beta.3'), 'pyright', 'three'), unpackedFor(join(pRoots.versionsDir, '9.9.0-beta.3'), 'debugpy', 'three'), unpackedFor(join(pruneScratch, 'archive'), 'pyright', 'running')]
+  const deadStage = `${superseded}.stage-999999999-0a1b2c3d`
+  const liveStage = `${kept[1]}.stage-${process.pid}-0a1b2c3d`
+  for (const stage of [deadStage, liveStage]) mkdirSync(stage, { recursive: true })
+  const report = pruneSupersededVersions(pRoots, join(pruneScratch, 'archive'))
+  check("a prune removes the unpacked tree only the removed version shipped, and a dead unpack's stage", report.removed.join() === '9.9.0-beta.1' && !existsSync(superseded) && !existsSync(deadStage), `${JSON.stringify(report)}; store: ${readdirSync(store).join(', ')}`)
+  check('the trees the current, the rollback and the running copy ship stay, and so does the stage of a live unpack', kept.every(tree => existsSync(join(tree, '.vendor-pack'))) && existsSync(liveStage), `store: ${readdirSync(store).join(', ')}`)
+  rmSync(store, { recursive: true, force: true })
   rmSync(pruneScratch, { recursive: true, force: true })
 }
 

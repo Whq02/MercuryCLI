@@ -83,9 +83,9 @@ export function stageThroughBlobStore(payloadDir: string, staging: string, store
   return shared
 }
 
-export function dropBlobStore(): void {
+export function dropStore(): void {
   try {
-    rmSync(dirname(blobStoreDir()), { recursive: true, force: true })
+    rmSync(join(getMercuryHome(), 'store'), { recursive: true, force: true })
   } catch (error) {
     passedOver(error)
   }
