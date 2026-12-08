@@ -24,6 +24,7 @@ export interface VendorPackEntry {
 }
 
 const CONTROL = /[\u0000-\u001f\u007f\\]/
+const LEAVES_FOLDER = /(?:^|\/)\.{0,2}(?:\/|$)/
 
 function parseHeader(head: Buffer, packPath: string): VendorPackHeader {
   if (head.length < 8 || head.toString('latin1', 0, 4) !== VENDOR_PACK_MAGIC) throw new Error(`${packPath} is not a Mercury vendor pack`)
@@ -57,7 +58,7 @@ function entryPathRefusal(path: unknown): string | null {
   if (typeof path !== 'string' || path === '') return 'an empty name'
   if (CONTROL.test(path)) return `a name with a control character or a backslash: ${JSON.stringify(path)}`
   if (path.startsWith('/') || /^[A-Za-z]:/.test(path)) return `an absolute name: ${JSON.stringify(path)}`
-  if (path.split('/').some(part => part === '' || part === '.' || part === '..')) return `a name that leaves its folder: ${JSON.stringify(path)}`
+  if (LEAVES_FOLDER.test(path)) return `a name that leaves its folder: ${JSON.stringify(path)}`
   return null
 }
 
@@ -111,7 +112,7 @@ export function ensureUnpackedVendorPack(packPath: string, target: string): stri
     mkdirSync(stage, { recursive: true })
     const made = new Set<string>([stage])
     for (const entry of entries) {
-      const file = join(stage, ...entry.path.split('/'))
+      const file = join(stage, entry.path)
       const folder = dirname(file)
       if (!made.has(folder)) {
         mkdirSync(folder, { recursive: true })
