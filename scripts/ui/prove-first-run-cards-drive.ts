@@ -409,7 +409,7 @@ try {
       const text = gridText(windowed)
       check(`${tag}: the card fills the ${rows - 1} usable rows`, box.height === rows - 1, `height ${box.height}`)
       check(`${tag}: the sign-in card keeps its outline (its bottom edge is on screen)`, text.split('\n').filter(row => row.includes('╰')).length === 2)
-      check(`${tag}: the roster shows ${want.roster} rows and names the ${hidden} below it`, text.includes(MORE_BELOW_ROW(hidden)) && !text.includes(SIGN_IN_LATER_ROW.label), text.split('\n').find(row => row.includes('more below')) ?? 'no tail row')
+      check(`${tag}: the roster shows ${want.roster} rows, the last of them the later row, and names the ${hidden} below it`, text.includes(MORE_BELOW_ROW(hidden)) && text.includes(SIGN_IN_LATER_ROW.label), text.split('\n').find(row => row.includes('more below')) ?? 'no tail row')
       check(`${tag}: the card holds the sign-in rows alone, with no readiness block`, !text.includes('Provider readiness'))
       const left = state === 'centred' ? Math.round((cols - box.width) / 2) : 0
       check(`${tag}: ${state === 'centred' ? 'centred' : 'top-left as shipped'} at row 0, column ${left}`, box.top === 0 && box.left === left, `row ${box.top}, column ${box.left}`)

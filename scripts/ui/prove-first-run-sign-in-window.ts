@@ -62,7 +62,7 @@ for (const [cols, rows] of [[80, 24], [64, 20]]) {
     if (frames) writeFileSync(join(frames, `pty-${cols}x${rows}.txt`), grid)
   } catch (error) { check(`PTY ${cols}x${rows}: live resize then End shows the later row`, false, String(error).slice(0, 200)) }
 }
-for (const [cols, rows, shrink] of [[177, 49, false], [100, 30, false], [80, 24, false], [64, 20, false], [80, 24, true], [64, 20, true]] as const) {
+for (const [cols, rows, shrink] of [[177, 49, false], [120, 40, false], [100, 30, false], [80, 24, false], [64, 20, false], [80, 24, true], [64, 20, true]] as const) {
   const tag = `${cols}x${rows}${shrink ? '-resized' : '-fresh'}`
   const element = h(AppStateProvider as never, {} as never, h(KeybindingSetup as never, {} as never, h(Journey)))
   const scene = await mountOffscreen(element, shrink ? 177 : cols, shrink ? 49 : rows)
@@ -86,7 +86,17 @@ for (const [cols, rows, shrink] of [[177, 49, false], [100, 30, false], [80, 24,
     if (shrink) resize(cols, rows)
     await focused(0, 'opening')
     save('opening')
-    for (let i = 1; i < options.length; i++) { scene.push(KEY.down); await focused(i, 'down') }
+    const positions = (text: string) => options.map(option => text.indexOf(option.label.slice(0, 18)))
+    const opening = positions(scene.screen())
+    const shown = opening.flatMap((at, index) => at < 0 ? [] : [index])
+    const pinWhere = 'keep the later row in view below the provider window (idleCard in src/models/sign-in/flow-cards/flowCards.tsx, pinLastOption in src/screen/select/Select.tsx)'
+    check(`${tag}: the opening frame shows the later row`, opening[options.length - 1]! >= 0, pinWhere)
+    check(`${tag}: the opening frame lists the leading providers in order, then the later row`, shown.every((index, at) => index === at || (index === options.length - 1 && at === shown.length - 1)) && shown.every((index, at) => at === 0 || opening[index]! > opening[shown[at - 1]!]!), shown.map(index => options[index]!.value).join(' '))
+    const below = /…and (\d+) more below/.exec(scene.screen())
+    check(`${tag}: the opening frame's count below names every row out of view`, below ? Number(below[1]) === options.length - shown.length : shown.length === options.length, `${below?.[0] ?? 'no count'} with ${shown.length} of ${options.length} rows in view`)
+    let laterKept = true
+    for (let i = 1; i < options.length; i++) { scene.push(KEY.down); await focused(i, 'down'); laterKept &&= positions(scene.screen())[options.length - 1]! >= 0 }
+    check(`${tag}: the later row stays in view while the cursor walks down the list`, laterKept, pinWhere)
     save('later')
     resize(177, 49)
     await focused(options.length - 1, 'grow with selection held')

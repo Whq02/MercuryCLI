@@ -10,7 +10,7 @@ import { mostRecentSignInFamily } from '../../catalogue/computedDefault.js'
 import { type useAnthropicLoginModel, waitingHeadline, type AnthropicFlowState } from '../../../screen/widgets/faces/anthropicLoginModel.js'
 import type { LoginFamilyRow } from './loginFamilyRows.js'
 import { SignInCopyLine } from './SignInCopyLine.js'
-import { loginFamilyFocusFor, loginFamilyInitialFocus, loginRowMatches, signInLaterRow, type LoginFamilyValue } from './loginFamilyRows.js'
+import { loginFamilyFocusFor, loginFamilyInitialFocus, loginRowMatches, SIGN_IN_LATER_ROW, signInLaterRow, type LoginFamilyValue } from './loginFamilyRows.js'
 import type { LoginsSearch } from './loginsSearch.js'
 import { MenuFilterLine } from '../../../screen/widgets/menuFold.js'
 import type { localDiscoverySummary } from '../../roads/local/localCatalogue.js'
@@ -107,7 +107,9 @@ export function idleCard({
   const refusalRows = refusalText ? wrapText(refusalText, Math.max(1, popupFrame ? popupFrame.width - 4 : columns), 'wrap').split('\n').length : 0
   const singleLineRows = !rosterCompact && setupBody !== null && fit.roster < rowHeight
   const rosterWindow = rosterCompact ? Math.max(1, Math.min(rows - refusalRows - (searchLine ? 1 : 0), idleRows.length)) : Math.max(1, Math.floor(fit.roster / (singleLineRows ? 1 : rowHeight)))
-  const rosterHidden = Math.max(0, idleRows.length - (rosterVisibleTo ?? Math.min(idleRows.length, rosterWindow)))
+  const pinLater = rosterWindow > 1 && rosterWindow < idleRows.length && idleRows.at(-1)?.value === SIGN_IN_LATER_ROW.value
+  const pinned = pinLater ? 1 : 0
+  const rosterHidden = Math.max(0, idleRows.length - pinned - (rosterVisibleTo ?? Math.min(idleRows.length, rosterWindow) - pinned))
   const renderMenu = refusalLayout ? (children: React.ReactNode) => children : frame
   return renderMenu(
     <Box flexDirection="column" gap={rosterCompact ? 0 : 1}>
@@ -122,6 +124,7 @@ export function idleCard({
         hideIndexes
         disableSelection="numeric"
         visibleOptionCount={rosterWindow}
+        pinLastOption={pinLater}
         defaultFocusValue={landing}
         layout={popup ? 'compact-vertical' : 'compact'}
         options={idleRows.map(row => {

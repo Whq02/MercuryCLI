@@ -13,7 +13,8 @@ import { PopupListViewport } from './popup-list.js'
 
 export function selectViewOf<T>({
   state,
-  optionCount,
+  above,
+  below,
   visible,
   inputRow,
   rowFlags,
@@ -31,7 +32,8 @@ export function selectViewOf<T>({
   renderLabel,
 }: {
   state: SelectState<T>
-  optionCount: number
+  above: number
+  below: number
   visible: Array<OptionWithDescription<T> & { index: number }>
   inputRow: (option: InputOption<T> & { index: number }, position: number) => React.ReactNode
   rowFlags: (
@@ -52,7 +54,7 @@ export function selectViewOf<T>({
   renderLabel: (label: React.ReactNode, highlightText: string | undefined) => React.ReactNode
 }): React.ReactNode {
   return (
-    <PopupListViewport above={state.visibleFromIndex} below={optionCount - state.visibleToIndex} rows={visible.length}>
+    <PopupListViewport above={above} below={below} rows={visible.length}>
       {visible.map((option, position) => {
         if (isInputOption(option)) {
           return inputRow(option as InputOption<T> & { index: number }, position)

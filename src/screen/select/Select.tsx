@@ -28,6 +28,7 @@ type SelectProps<T = string> = {
   disableSelection?: boolean | 'numeric'
   hideIndexes?: boolean
   visibleOptionCount?: number
+  pinLastOption?: boolean
   highlightText?: string
   options: OptionWithDescription<T>[]
   defaultValue?: T
@@ -128,16 +129,16 @@ function stateColorOf(
 function renderTwoColumnList<T>({
   options,
   visible,
-  visibleFromIndex,
-  visibleToIndex,
+  above,
+  below,
   hideIndexes,
   selectedValue,
   rowFlags,
 }: {
   options: readonly OptionWithDescription<T>[]
   visible: readonly (OptionWithDescription<T> & { index: number })[]
-  visibleFromIndex: number
-  visibleToIndex: number
+  above: number
+  below: number
   hideIndexes: boolean
   selectedValue: T | undefined
   rowFlags: (option: OptionWithDescription<T> & { index: number }) => {
@@ -156,11 +157,7 @@ function renderTwoColumnList<T>({
   }
 
   return (
-    <PopupListViewport
-      above={visibleFromIndex}
-      below={options.length - visibleToIndex}
-      rows={visible.length}
-    >
+    <PopupListViewport above={above} below={below} rows={visible.length}>
       {visible.map(option => {
         const { isFocused, isSelected } = rowFlags(option)
         const disabled = Boolean(option.disabled)
@@ -195,6 +192,7 @@ export function Select<T = string>({
   disableSelection = false,
   hideIndexes = false,
   visibleOptionCount = 5,
+  pinLastOption = false,
   highlightText,
   options,
   defaultValue,
@@ -218,8 +216,12 @@ export function Select<T = string>({
   const fit = useContext(PopupFormContext)
   const { compact: singleLine } = usePopupCompact()
 
+  const pinsLast =
+    pinLastOption && visibleOptionCount > 1 && options.length > visibleOptionCount
+  const listed = pinsLast ? options.length - 1 : options.length
+
   const state = useSelectState({
-    visibleOptionCount,
+    visibleOptionCount: pinsLast ? visibleOptionCount - 1 : visibleOptionCount,
     options,
     defaultValue,
     onChange,
@@ -228,9 +230,16 @@ export function Select<T = string>({
     focusValue: defaultFocusValue,
   })
 
+  const visibleFromIndex = pinsLast
+    ? Math.min(state.visibleFromIndex, listed - visibleOptionCount + 1)
+    : state.visibleFromIndex
+  const visibleToIndex = pinsLast
+    ? visibleFromIndex + visibleOptionCount - 1
+    : state.visibleToIndex
+
   usePublish(() => {
-    onVisibleWindowChange?.(state.visibleFromIndex, state.visibleToIndex)
-  }, [onVisibleWindowChange, state.visibleFromIndex, state.visibleToIndex])
+    onVisibleWindowChange?.(visibleFromIndex, visibleToIndex)
+  }, [onVisibleWindowChange, visibleFromIndex, visibleToIndex])
 
   const [inputValues, setInputValues] = useState<Map<T, string>>(() => {
     const initial = new Map<T, string>()
@@ -353,7 +362,29 @@ export function Select<T = string>({
   })
 
   const visible: Array<OptionWithDescription<T> & { index: number }> =
-    state.visibleOptions
+    pinsLast
+      ? [
+          ...options
+            .slice(visibleFromIndex, visibleToIndex)
+            .map((option, i) => ({ ...option, index: visibleFromIndex + i })),
+          { ...options[listed]!, index: listed },
+        ]
+      : state.visibleOptions
+  const withPinnedLast = (
+    list: (
+      rows: typeof visible,
+      above: number,
+      below: number,
+    ) => React.ReactNode,
+  ): React.ReactNode =>
+    pinsLast ? (
+      <Box flexDirection="column">
+        {list(visible.slice(0, -1), visibleFromIndex, listed - visibleToIndex)}
+        {list(visible.slice(-1), 0, 0)}
+      </Box>
+    ) : (
+      list(visible, visibleFromIndex, listed - visibleToIndex)
+    )
   const useTwoColumn =
     layout === 'compact' &&
     !inlineDescriptions &&
@@ -361,15 +392,17 @@ export function Select<T = string>({
     visible.some(o => o.description !== undefined && o.description !== '')
 
   if (useTwoColumn) {
-    return renderTwoColumnList({
-      options,
-      visible,
-      visibleFromIndex: state.visibleFromIndex,
-      visibleToIndex: state.visibleToIndex,
-      hideIndexes,
-      selectedValue: state.value,
-      rowFlags,
-    })
+    return withPinnedLast((rows, above, below) =>
+      renderTwoColumnList({
+        options,
+        visible: rows,
+        above,
+        below,
+        hideIndexes,
+        selectedValue: state.value,
+        rowFlags,
+      }),
+    )
   }
 
   const inputRow = (
@@ -425,23 +458,26 @@ export function Select<T = string>({
     )
   }
 
-  return selectViewOf({
-    state,
-    optionCount: options.length,
-    visible,
-    inputRow,
-    rowFlags,
-    stateColorOf,
-    ordinalsHidden,
-    textRowReserved,
-    layout,
-    disableSelection,
-    isDisabled,
-    fit,
-    singleLine,
-    highlightText,
-    hideIndexes,
-    inlineDescriptions,
-    renderLabel,
-  })
+  return withPinnedLast((rows, above, below) =>
+    selectViewOf({
+      state,
+      above,
+      below,
+      visible: rows,
+      inputRow,
+      rowFlags,
+      stateColorOf,
+      ordinalsHidden,
+      textRowReserved,
+      layout,
+      disableSelection,
+      isDisabled,
+      fit,
+      singleLine,
+      highlightText,
+      hideIndexes,
+      inlineDescriptions,
+      renderLabel,
+    }),
+  )
 }
