@@ -5,7 +5,7 @@ import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
 import { ENGINE_COMMAND_WORDS, engineCommand, type LocalEngine } from './engine.js'
 import { LLAMACPP_RELEASE, LLAMACPP_RUNTIME_BIN, LLAMACPP_RUNTIME_BIN_WIN32, llamaReleaseFiles, type GraphicsDrivers } from './server/identity.js'
 import { keptLlamaServer, llamaGlibcWords, llamaRefusalWords, llamaRuntimeBin, pickLlamaRelease } from './server/llama.js'
-import { homeDisplayPath } from '../../platform/host-os/paths.js'
+import { localAppDataDisplayPath } from '../../platform/host-os/paths.js'
 
 export type LlamaCppInstallPlan =
   | { kind: 'fetch'; entry: string; archive: string; commands: string[]; replaces?: string }
@@ -30,7 +30,7 @@ export async function llamaCppInstallPlan(engine: Pick<LocalEngine, 'entry' | 'l
     kind: 'fetch',
     entry: engine.entry,
     archive: asset.name,
-    commands: [`${ENGINE_COMMAND_WORDS} install`, `fetches ${files.map(file => file.name).join(' and ')} (${megabytes} MB) from github.com/ggml-org/llama.cpp · sha256 ${files.map(file => `${file.sha256.slice(0, 12)}…`).join(' and ')} · into ${platform === 'win32' ? ['%LOCALAPPDATA%', ...LLAMACPP_RUNTIME_BIN_WIN32].join('\\') : homeDisplayPath(LLAMACPP_RUNTIME_BIN, platform)}`],
+    commands: [`${ENGINE_COMMAND_WORDS} install`, `fetches ${files.map(file => file.name).join(' and ')} (${megabytes} MB) from github.com/ggml-org/llama.cpp · sha256 ${files.map(file => `${file.sha256.slice(0, 12)}…`).join(' and ')} · into ${localAppDataDisplayPath(LLAMACPP_RUNTIME_BIN, LLAMACPP_RUNTIME_BIN_WIN32, platform)}`],
     ...(there !== undefined && keep !== undefined ? { replaces: `${llamaRefusalWords([there])} · ↵ replaces it · its llama-server alone is kept, as ${basename(keep.kept)}` } : {}),
   }
 }

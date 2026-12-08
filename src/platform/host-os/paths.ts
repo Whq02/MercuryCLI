@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs'
+import { homedir } from 'node:os'
 import * as hostPath from 'node:path'
 import { posix as pathPosix, win32 as pathWin32 } from 'node:path'
 import { passedOver } from '../errors/passedOver.js'
@@ -246,4 +247,14 @@ export function normalizeLocalDevicePath(filePath: string, platform: Platform = 
 
 export function homeDisplayPath(segments: readonly string[], platform: NodeJS.Platform = process.platform): string {
   return platform === 'win32' ? `~\\${segments.join('\\')}` : `~/${segments.join('/')}`
+}
+
+export function localAppDataFolders(home: string, segments: readonly string[], win32Segments: readonly string[], env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): string[] {
+  const homeFolder = hostPath.join(home, ...segments)
+  if (platform !== 'win32') return [homeFolder]
+  return [hostPath.join((home === homedir() && env.LOCALAPPDATA) || hostPath.join(home, 'AppData', 'Local'), ...win32Segments), homeFolder]
+}
+
+export function localAppDataDisplayPath(segments: readonly string[], win32Segments: readonly string[], platform: NodeJS.Platform = process.platform): string {
+  return platform === 'win32' ? ['%LOCALAPPDATA%', ...win32Segments].join('\\') : homeDisplayPath(segments, platform)
 }

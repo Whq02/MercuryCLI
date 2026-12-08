@@ -9,6 +9,7 @@ import { llamaCardKeptBytes } from './projection.js'
 import { sha256OfFile } from './pull.js'
 import { readGlibcVersion, readGraphicsDrivers } from '../../local-server/acceleratorTruth.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
+import { localAppDataFolders } from '../../../platform/host-os/paths.js'
 import { envPathDirs, executableName } from '../../../platform/host-os/programs.js'
 
 type LlamaIo = {
@@ -26,13 +27,11 @@ export type LlamaServerVersion = { version?: string; build?: string; commit?: st
 type LlamaServerFound = { binary: string } & LlamaServerVersion
 
 export function llamaRuntimeBin(home: string = homedir(), platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = hostEnv()): string {
-  if (platform !== 'win32') return join(home, ...LLAMACPP_RUNTIME_BIN)
-  return join((home === homedir() && env.LOCALAPPDATA) || join(home, 'AppData', 'Local'), ...LLAMACPP_RUNTIME_BIN_WIN32)
+  return llamaRuntimeBins(home, platform, env)[0]!
 }
 
 export function llamaRuntimeBins(home: string = homedir(), platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = hostEnv()): string[] {
-  const bin = llamaRuntimeBin(home, platform, env)
-  return platform === 'win32' ? [bin, join(home, ...LLAMACPP_RUNTIME_BIN)] : [bin]
+  return localAppDataFolders(home, LLAMACPP_RUNTIME_BIN, LLAMACPP_RUNTIME_BIN_WIN32, env, platform)
 }
 
 function llamaServerCandidates(io: LlamaIo = {}): string[] {
