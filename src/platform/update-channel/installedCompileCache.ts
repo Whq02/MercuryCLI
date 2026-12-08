@@ -75,6 +75,7 @@ export async function prewarmInstalledBundle(payload: string, primary: string): 
   const root = join(home, 'compile-cache')
   if (env.NODE_DISABLE_COMPILE_CACHE !== undefined || !compileCacheDirUsable(root) || !primary.endsWith('.mjs')) return { state: 'skipped' }
   const tmp = join(env.NODE_COMPILE_CACHE_PORTABLE === '1' ? home : root, `.prewarm-${randomUUID()}-${process.pid}`)
+  if (!compileCacheDirUsable(tmp)) return { state: 'skipped' }
   try {
     if (env.NODE_COMPILE_CACHE !== undefined && !samePathCase(canonical(env.NODE_COMPILE_CACHE), canonical(root))) return { state: 'skipped' }
     mkdirSync(root, { recursive: true, mode: 0o700 })
@@ -101,7 +102,7 @@ export async function prewarmInstalledBundle(payload: string, primary: string): 
       publish(join(tmp, 'receipt'), receipt)
       for (const key of keys) publish(join(tmp, bucket, key), join(dest, key))
       const bounded = await pruneCompileCache(home, { NODE_COMPILE_CACHE: root }, true)
-      if (bounded.state !== 'complete' || bounded.removed.includes(bucket)) throw new Error(`compile cache could not be retained within its budget: ${dest}`)
+      if (bounded.state !== 'complete' || bounded.removed.includes(bucket)) throw new Error(`compile cache budget check was ${bounded.state} (${bounded.removed.join(', ')}): ${dest}`)
       return { state: 'warmed', modules: modules.length }
     } finally {
       rmSync(tmp, { recursive: true, force: true })

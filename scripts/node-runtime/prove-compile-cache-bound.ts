@@ -109,7 +109,14 @@ try {
   assert.equal((await prewarmInstalledBundle(payload, 'mercury.mjs')).state, 'skipped')
   assert.ok(!existsSync(join(process.env.MERCURY_CONFIG_DIR!, 'compile-cache')), 'operator override or opt-out created the managed cache')
   delete process.env.NODE_DISABLE_COMPILE_CACHE
-  const result = await prewarmInstalledBundle(payload, 'mercury.mjs')
+  const firstBootCache = join(process.env.MERCURY_CONFIG_DIR!, 'compile-cache')
+  mkdirSync(firstBootCache, { recursive: true })
+  const { acquirePidLock, releasePidLock } = await import('../../src/platform/substrate/pidLock.ts')
+  const pruning = join(firstBootCache, '.prune.lock')
+  assert.ok((await acquirePidLock(pruning, 'first-boot', { liveness: 'assume-alive' })).held)
+  const publishing = prewarmInstalledBundle(payload, 'mercury.mjs')
+  await releasePidLock(pruning, 'first-boot')
+  const result = await publishing
   assert.deepEqual(result, { state: 'warmed', modules: 2 })
   assert.ok(!existsSync(sideEffect), 'the installer evaluated a bundle body')
   const compiled = join(process.env.MERCURY_CONFIG_DIR!, 'compile-cache')

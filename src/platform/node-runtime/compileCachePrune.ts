@@ -29,10 +29,12 @@ export async function pruneCompileCache(home: string, env: NodeJS.ProcessEnv = h
     return info?.isFile() === true && age >= 0 && age < COMPILE_CACHE_PRUNE_INTERVAL_MS
   }
   if (!force && await fresh()) return { state: 'fresh', removed: [] }
-  const { acquirePidLock, releasePidLock } = await import('../substrate/pidLock.js')
+  const { acquirePidLock, acquirePidLockWithRetry, releasePidLock } = await import('../substrate/pidLock.js')
   const lock = join(root, '.prune.lock')
   const owner = randomUUID()
-  if (!(await acquirePidLock(lock, owner, { liveness: 'assume-alive' })).held) return { state: 'busy', removed: [] }
+  if (force) {
+    await acquirePidLockWithRetry(lock, owner, { liveness: 'assume-alive' })
+  } else if (!(await acquirePidLock(lock, owner, { liveness: 'assume-alive' })).held) return { state: 'busy', removed: [] }
   const removed: string[] = []
   try {
     if (!force && await fresh()) return { state: 'fresh', removed }
