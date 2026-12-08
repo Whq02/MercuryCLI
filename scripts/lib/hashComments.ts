@@ -14,6 +14,7 @@ type HashKind =
   | 'javascript'
   | 'csharp'
   | 'rust'
+  | 'cpp'
   | 'shader'
   | 'json'
   | 'nix'
@@ -39,13 +40,14 @@ const HASH_KINDS: [kind: HashKind, extensions: string[]][] = [
   ['sed', ['sed']],
   ['csharp', ['cs']],
   ['rust', ['rs']],
+  ['cpp', ['cpp', 'h']],
   ['shader', ['gdshader']],
   ['json', ['json', 'jsonc', 'asmdef']],
   ['nix', ['nix']],
   ['ini', ['cfg', 'godot', 'tscn', 'tres', 'import']],
 ]
 export const PLAIN_EXTENSIONS = [
-  'md', 'txt', 'patch', 'tsv', 'html', 'xml', 'svg', 'lock', 'sse', 'png', 'jsonl', 'sig', 'sha256', 'zip', 'xlsx', 'wav', 'typed', 'tgz', 'tar', 'tap', 'sqlite', 'rtf', 'pptx', 'pdf', 'odt', 'license', 'gif', 'epub', 'docx',
+  'md', 'txt', 'patch', 'tsv', 'html', 'xml', 'svg', 'lock', 'sse', 'png', 'jsonl', 'sig', 'sha256', 'zip', 'xlsx', 'wav', 'typed', 'tgz', 'bin', 'tar', 'tap', 'sqlite', 'rtf', 'pptx', 'pdf', 'odt', 'license', 'gif', 'epub', 'docx',
 ]
 export const PLAIN_NAMES = ['LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES', '.node-version', 'media-memory']
 const IGNORE_NAMES = ['.gitignore', '.gitattributes', '.dockerignore', '.npmignore']
@@ -932,7 +934,7 @@ function runBlockFound(text: string): Found[] {
 const TOML_QUOTES: QuoteRules = { backslash: quote => quote[0] === '"', multiline: false }
 const CSHARP: SlashRules = { verbatim: true, raw: false, nested: false, lifetimes: false }
 const RUST: SlashRules = { verbatim: false, raw: true, nested: true, lifetimes: true }
-const SHADER: SlashRules = { verbatim: false, raw: false, nested: false, lifetimes: false }
+const C_STYLE: SlashRules = { verbatim: false, raw: false, nested: false, lifetimes: false }
 
 function found(path: string, text: string, kind: HashKind): Found[] {
   switch (kind) {
@@ -958,8 +960,9 @@ function found(path: string, text: string, kind: HashKind): Found[] {
       return slashFound(text, kind, CSHARP)
     case 'rust':
       return slashFound(text, kind, RUST)
+    case 'cpp':
     case 'shader':
-      return slashFound(text, kind, SHADER)
+      return slashFound(text, kind, C_STYLE)
     case 'json':
       return jsonFound(text)
     case 'nix':
