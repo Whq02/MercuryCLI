@@ -498,7 +498,9 @@ try {
 # later starts from trying it again. Delete that file to have it tried once
 # more. The folder is named by a new GUID and is used only when nothing was
 # there; afterwards this script removes "started" and the folder if it is
-# empty, and nothing else.
+# empty, and nothing else. Input piped inside a PowerShell session is rewound
+# for the road below; the process's own stdin cannot be, and a launcher that
+# never started has read none of it.
 $nativeLauncher = Join-Path $dir 'mercury.exe'
 if ($env:TEMP -and (Test-Path -LiteralPath $nativeLauncher -PathType Leaf)) {
   $nativeRefused = Join-Path $env:TEMP ('mercury-exe-refused-' + (Get-Item -LiteralPath $nativeLauncher).Length)
@@ -523,7 +525,7 @@ if ($env:TEMP -and (Test-Path -LiteralPath $nativeLauncher -PathType Leaf)) {
     try { [IO.Directory]::Delete($nativeRoom) } catch { }
     if ($nativeRan) { exit $nativeExit }
     try { [IO.File]::WriteAllBytes($nativeRefused, [byte[]]@()) } catch { }
-    $input.Reset()
+    try { $input.Reset() } catch { }
   }
 }
 # -- the runtime (three rungs, first hit wins): MERCURY_NODE (an explicit
