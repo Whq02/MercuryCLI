@@ -11,9 +11,9 @@ import { flushPendingSyncWork } from '../../src/screen/renderer/reconciler.js'
 import ScreenInstance from '../../src/screen/renderer/screenInstance.js'
 import { useVirtualScroll } from '../../src/screen/virtual-message-list/useVirtualScroll.js'
 
-export type StreamingScene = { name: string; columns: number; rows: number; history: number; frames: number; commitsPerFrame: number; runs?: number; styles?: number }
+type StreamingScene = { name: string; columns: number; rows: number; history: number; frames: number; commitsPerFrame: number; runs?: number; styles?: number }
 
-export const STREAMING_SCENES: StreamingScene[] = [
+const STREAMING_SCENES: StreamingScene[] = [
   { name: 'stream-120x40', columns: 120, rows: 40, history: 2400, frames: 240, commitsPerFrame: 3 },
   { name: 'stream-80x24', columns: 80, rows: 24, history: 600, frames: 160, commitsPerFrame: 1 },
   { name: 'stream-200x60', columns: 200, rows: 60, history: 6000, frames: 160, commitsPerFrame: 4 },
@@ -258,7 +258,7 @@ function cellsDigest(ink: ScreenInstance, into: ReturnType<typeof createHash>): 
   into.update(text)
 }
 
-export function playScene(scene: StreamingScene, gc: (() => void) | undefined): SceneReading {
+function playScene(scene: StreamingScene, gc: (() => void) | undefined): SceneReading {
   const stdout = new Out(scene.columns, scene.rows)
   const ink = new ScreenInstance({ stdout: stdout as never, stdin: new In() as never, stderr: new Out(scene.columns, scene.rows) as never, exitOnCtrlC: false, patchConsole: false })
   ink.setAltScreenActive(true, false)
