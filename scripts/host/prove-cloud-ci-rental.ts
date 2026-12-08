@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { runnerSpec } from '../../src/models/hosting/compute/admission.js'
+import { withCommitSnapshot } from '../../src/models/hosting/compute/sync.js'
+import { appendRunnerEvent, readRunnerEvents } from '../../src/models/hosting/compute/events.js'
+import { hostDirectory } from '../../src/models/hosting/store.js'
+import { listRunnerRecords, type RunnerRecord } from '../../src/models/hosting/compute/lease.js'
+import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { runnerComputeSeconds } from '../../src/models/hosting/costs.js'
@@ -12,7 +18,23 @@ assert.equal(runnerComputeSeconds(1, modalComputeRate, 86_400_000), 9476)
 const seconds = runnerComputeSeconds(0.0002, modalComputeRate, 90_000)
 assert.ok(seconds > 0 && modalComputeRate * seconds / 3600 <= 0.0002 && modalComputeRate * (seconds + 1) / 3600 > 0.0002)
 const dir = mkdtempSync(join(tmpdir(), 'modal-sandbox-contract-'))
+process.env.MERCURY_CONFIG_DIR = join(dir, 'config')
 try {
+  assert.throws(() => runnerSpec('box:proof', { capUsd: 0 }), /omit --cap-usd/)
+  assert.throws(() => runnerSpec('modal:im-fixture'), /Give --cap-usd/)
+  for (const provider of ['lambda', 'digitalocean', 'runpod', 'vast', 'hyperstack', 'verda']) assert.throws(() => runnerSpec(provider), /mercury host add/)
+  const record: RunnerRecord = { id: 'run-' + randomUUID(), vendor: 'box', workdir: '/tmp/fixture', target: { host: 'fixture' }, startedAt: new Date().toISOString(), expiresAt: new Date().toISOString(), status: 'released' }
+  const runs = join(hostDirectory(), 'runners'); mkdirSync(runs, { recursive: true }); writeFileSync(join(runs, record.id + '.json'), JSON.stringify(record))
+  assert.deepEqual(listRunnerRecords().find(row => row.id === record.id), record)
+  appendRunnerEvent(record.id, 'first'); const tail = readRunnerEvents(record.id); appendRunnerEvent(record.id, 'second'); assert.deepEqual(readRunnerEvents(record.id, tail.next).lines, ['second'])
+  const repo = join(dir, 'repo'), dest = join(dir, 'dest'); mkdirSync(repo); mkdirSync(dest)
+  const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
+  git(repo, 'init', '-q'); git(repo, 'config', 'user.name', 'test'); git(repo, 'config', 'user.email', 'test@example.invalid'); writeFileSync(join(repo, 'tracked'), 'parent'); git(repo, 'add', '.'); git(repo, 'commit', '-qm', 'parent')
+  const parent = git(repo, 'rev-parse', 'HEAD'); writeFileSync(join(repo, 'tracked'), 'clean'); git(repo, 'commit', '-qam', 'head'); writeFileSync(join(repo, 'tracked'), Buffer.from([0, 255, 17])); writeFileSync(join(repo, 'MERCURY.local.md'), 'canary')
+  await withCommitSnapshot({ repo, commit: 'HEAD', trackedPatch: true }, AbortSignal.timeout(10_000), async ({ commit, pack, patch }) => {
+    git(dest, 'init', '-q'); writeFileSync(join(dest, '.git/shallow'), commit + '\n'); execFileSync('git', ['index-pack', '--stdin'], { cwd: dest, input: readFileSync(pack) }); git(dest, 'checkout', '-q', '--detach', commit)
+    assert.notEqual(spawnSync('git', ['cat-file', '-e', parent], { cwd: dest }).status, 0); assert.equal(git(dest, 'ls-files'), 'tracked'); assert.equal(git(dest, 'remote'), ''); git(dest, 'apply', '--binary', patch!); assert.deepEqual(readFileSync(join(dest, 'tracked')), Buffer.from([0, 255, 17]))
+  })
   writeFileSync(join(dir, 'modal.py'), `import json,os
 class App:
  @staticmethod

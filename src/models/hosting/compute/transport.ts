@@ -11,11 +11,12 @@ export async function execute(bin: string, args: string[], options: RunInput): P
   const file = (path: string, flags: string) => { const fd = openSync(path, flags, 0o600); fds.push(fd); return fd }
   try {
     const child = spawn(bin, args, { cwd: options.cwd, env: { PATH: hostEnv().PATH, HOME: hostEnv().HOME, USERPROFILE: hostEnv().USERPROFILE, SystemRoot: hostEnv().SystemRoot, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' }, windowsHide: true, stdio: [options.inputFile ? file(options.inputFile, 'r') : 'ignore', options.outputFile ? file(options.outputFile, 'wx') : 'pipe', 'pipe'], signal: options.signal, killSignal: 'SIGKILL' })
-    let stdout = '', stderr = ''
+    let stdout = '', stderr = '', deliveryError: { error: unknown } | undefined
+    const deliver = (stream: 'stdout' | 'stderr', text: string) => { if (!deliveryError) try { options.log?.(stream, text) } catch (error) { deliveryError = { error }; child.kill('SIGKILL') } }
     child.stdout?.setEncoding('utf8'); child.stderr?.setEncoding('utf8')
-    child.stdout?.on('data', (text: string) => { stdout = (stdout + text).slice(-8192); options.log?.('stdout', text) })
-    child.stderr?.on('data', (text: string) => { stderr = (stderr + text).slice(-8192); options.log?.('stderr', text) })
-    return await new Promise((resolve, reject) => { child.once('error', reject); child.once('close', (code, signal) => code === null ? reject(new Error(bin + ' ended by ' + signal)) : resolve({ code, stdout, stderr })) })
+    child.stdout?.on('data', (text: string) => { stdout = (stdout + text).slice(-8192); deliver('stdout', text) })
+    child.stderr?.on('data', (text: string) => { stderr = (stderr + text).slice(-8192); deliver('stderr', text) })
+    return await new Promise((resolve, reject) => { child.once('error', reject); child.once('close', (code, signal) => deliveryError ? reject(deliveryError.error) : code === null ? reject(new Error(bin + ' ended by ' + signal)) : resolve({ code, stdout, stderr })) })
   } finally { for (const fd of fds) closeSync(fd) }
 }
 export async function checked(bin: string, args: string[], options: RunInput): Promise<string> {

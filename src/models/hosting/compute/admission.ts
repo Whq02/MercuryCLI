@@ -11,7 +11,7 @@ export function runnerSpec(target: string, options: { idleMs?: number; maxMs?: n
     if (options.capUsd !== undefined || options.cacheVolume !== undefined) throw new Error('A registered box has no new rental; omit --cap-usd and --cache-volume.')
     return { ...limits, vendor: 'box', name: boxNameSchema.parse(target.slice(4)) }
   }
-  if (!/^modal:im-[a-zA-Z0-9]+$/.test(target)) throw new Error('Choose box:NAME or modal:im-ID. Other rental APIs do not have a verified provider-side compute cutoff here; no machine was requested.')
+  if (!/^modal:im-[a-zA-Z0-9]+$/.test(target)) throw new Error('Choose box:NAME or modal:im-ID. No verified provider-side compute cutoff for this target. Register an already running Linux machine with mercury host add and use box:NAME. No machine was requested.')
   if (options.capUsd === undefined) throw new Error('Give --cap-usd for the Modal compute rental.')
   if (options.cacheVolume && !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(options.cacheVolume)) throw new Error('Give an existing Modal cache volume name.')
   return { ...limits, vendor: 'modal', image: target.slice(6), capUsd: options.capUsd, cacheVolume: options.cacheVolume }
