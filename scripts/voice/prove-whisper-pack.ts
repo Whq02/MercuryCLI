@@ -63,7 +63,21 @@ console.log('\n[M] the model road — the lock, the three states, the pin, the d
 {
   const lockRaw = JSON.parse(readFileSync(join(ROOT, models.WHISPER_MODELS_LOCK_PATH), 'utf8')) as unknown
   const catalogue = models.decodeWhisperModelsLock(lockRaw)
-  check('the lock is well-formed: a licence, a source, a default that names a row, every row whole', catalogue.models.length >= 4 && catalogue.defaultName === 'base.en-q5_1' && catalogue.license === 'MIT' && catalogue.models.every(r => r.url.startsWith('https://huggingface.co/ggerganov/whisper.cpp/resolve/main/') && r.url.endsWith(r.file) && /^[0-9a-f]{64}$/.test(r.sha256) && r.bytes > 1_000_000), 'fix the rows or the default in the models lock file (models.WHISPER_MODELS_LOCK_PATH) read by decodeWhisperModelsLock in src/integrations/voice/whisperModels.ts; rows: ' + catalogue.models.map(r => r.name).join(','))
+  const WHISPER_SOURCE = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/'
+  const PARAKEET_SOURCE = /^https:\/\/huggingface\.co\/ggml-org\/parakeet-GGUF\/resolve\/[0-9a-f]{40}\//
+  const whisperRows = catalogue.models.filter(r => !r.name.startsWith('parakeet-'))
+  const parakeetRows = catalogue.models.filter(r => r.name.startsWith('parakeet-'))
+  check('the lock is well-formed: a licence, a source, a default that names a row, every row whole', whisperRows.length >= 4 && catalogue.defaultName === 'base.en-q5_1' && catalogue.license === 'MIT' && whisperRows.every(r => r.url.startsWith(WHISPER_SOURCE) && r.license === 'MIT') && catalogue.models.every(r => r.url.endsWith(r.file) && /^[0-9a-f]{64}$/.test(r.sha256) && r.bytes > 1_000_000), 'fix the rows or the default in the models lock file (models.WHISPER_MODELS_LOCK_PATH) read by decodeWhisperModelsLock in src/integrations/voice/whisperModels.ts; rows: ' + catalogue.models.map(r => r.name).join(','))
+  check('the Parakeet rows are the two quantizations, each under its own licence and pinned to one revision of its repository', parakeetRows.map(r => r.name).join(',') === 'parakeet-tdt-0.6b-v3-q4_0,parakeet-tdt-0.6b-v3-q8_0' && parakeetRows.every(r => r.license === 'CC-BY-4.0' && PARAKEET_SOURCE.test(r.url) && r.language === 'multilingual' && r.words.startsWith('NVIDIA Parakeet TDT 0.6B v3')), 'the parakeet- rows of the models lock file must name license CC-BY-4.0 and a ggml-org/parakeet-GGUF resolve URL that carries a 40-hex revision; rows: ' + JSON.stringify(parakeetRows))
+  const parakeetDoor = models.whisperDownloadDoor(parakeetRows[0])
+  check('a Parakeet row\'s download door names its size and its own licence, never the Whisper one', parakeetDoor.startsWith('on-device transcription needs a one-time 356 MB download — NVIDIA Parakeet TDT 0.6B v3') && parakeetDoor.includes('(CC-BY-4.0)') && !parakeetDoor.includes('(MIT)'), 'whisperDownloadDoor in src/integrations/voice/whisperModels.ts must print the row\'s license; got: ' + parakeetDoor)
+  let unlicensed = ''
+  try {
+    models.decodeWhisperModelsLock({ ...(lockRaw as object), models: [{ ...catalogue.models[0], license: 7 }] })
+  } catch (error) {
+    unlicensed = error instanceof Error ? error.message : String(error)
+  }
+  check('a row whose license is not a word is refused, naming the row', unlicensed.includes('names a license that is not a word') && unlicensed.includes('"base.en-q5_1"'), 'decodeWhisperModelsLock in src/integrations/voice/whisperModels.ts must refuse a row license that is not a non-empty string; got: ' + unlicensed)
   check('the compiled catalogue is the lock', models.WHISPER_DEFAULT_MODEL === catalogue.defaultName && models.WHISPER_MODELS.length === catalogue.models.length && models.WHISPER_MODELS.every((r, i) => r.sha256 === catalogue.models[i]?.sha256), 'WHISPER_MODELS and WHISPER_DEFAULT_MODEL in src/integrations/voice/whisperModels.ts must carry the same rows as the models lock file')
   check('the default is English-only and about 60 MB; a multilingual row exists for other speech', models.whisperDefaultModel().language === 'en' && models.mbWords(models.whisperDefaultModel().bytes) === '60 MB' && models.WHISPER_MODELS.some(r => r.language === 'multilingual'), 'check the default row (language en, about 60 MB) and the multilingual row in the models lock file read by src/integrations/voice/whisperModels.ts')
   let bad = ''
@@ -123,7 +137,7 @@ console.log('\n[M] the model road — the lock, the three states, the pin, the d
   const fake = (bytes: Buffer | null, status = 200): typeof fetch =>
     (async () => new Response(bytes === null ? null : new Blob([new Uint8Array(bytes)]), { status })) as unknown as typeof fetch
   const target = join(SCRATCH, 'downloads')
-  const small: import('../../src/integrations/voice/whisperModels.js').WhisperModelRow = { name: 'fixture', file: 'ggml-fixture.bin', url: 'https://127.0.0.1:9/ggml-fixture.bin', bytes: 4096, sha256: '', language: 'en', words: 'a fixture' }
+  const small: import('../../src/integrations/voice/whisperModels.js').WhisperModelRow = { name: 'fixture', file: 'ggml-fixture.bin', url: 'https://127.0.0.1:9/ggml-fixture.bin', bytes: 4096, sha256: '', language: 'en', license: 'MIT', words: 'a fixture' }
   const good = Buffer.alloc(4096, 7)
   small.sha256 = createHash('sha256').update(good).digest('hex')
   let refusal = ''

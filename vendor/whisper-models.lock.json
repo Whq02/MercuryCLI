@@ -2,7 +2,7 @@
   "name": "whisper-models",
   "source": "https://huggingface.co/ggerganov/whisper.cpp",
   "license": "MIT",
-  "licenseNote": "OpenAI Whisper weights (Copyright (c) 2022 OpenAI, MIT, https://github.com/openai/whisper), converted to the ggml format by the whisper.cpp authors (MIT, https://huggingface.co/ggerganov/whisper.cpp). The weights never ride a release archive: the product downloads one model on first use into <config-home>/models/whisper, verified against the sha256 below before the rename into place.",
+  "licenseNote": "OpenAI Whisper weights (Copyright (c) 2022 OpenAI, MIT, https://github.com/openai/whisper), converted to the ggml format by the whisper.cpp authors (MIT, https://huggingface.co/ggerganov/whisper.cpp). A row that names its own license carries other weights: NVIDIA Parakeet TDT 0.6B v3 (NVIDIA, CC BY 4.0, https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), converted to the ggml format and quantized by ggml-org (https://huggingface.co/ggml-org/parakeet-GGUF). The weights never ride a release archive: the product downloads one model on first use into <config-home>/models/whisper, verified against the sha256 below before the rename into place.",
   "default": "base.en-q5_1",
   "models": [
     {
@@ -40,7 +40,27 @@
       "sha256": "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898",
       "language": "multilingual",
       "words": "Whisper base, multilingual, 5-bit weights — for speech that is not English"
+    },
+    {
+      "name": "parakeet-tdt-0.6b-v3-q4_0",
+      "file": "ggml-parakeet-tdt-0.6b-v3-q4_0.bin",
+      "url": "https://huggingface.co/ggml-org/parakeet-GGUF/resolve/35156454d1a39de06863303dd209fd2bed6ee079/ggml-parakeet-tdt-0.6b-v3-q4_0.bin",
+      "bytes": 355615679,
+      "sha256": "aa7fe2f5fb47d863ca23e8b1d490632d63a2599f515268b6d6bd656158dad45e",
+      "language": "multilingual",
+      "license": "CC-BY-4.0",
+      "words": "NVIDIA Parakeet TDT 0.6B v3, 25 European languages, 4-bit weights — more accurate, six times the size"
+    },
+    {
+      "name": "parakeet-tdt-0.6b-v3-q8_0",
+      "file": "ggml-parakeet-tdt-0.6b-v3-q8_0.bin",
+      "url": "https://huggingface.co/ggml-org/parakeet-GGUF/resolve/35156454d1a39de06863303dd209fd2bed6ee079/ggml-parakeet-tdt-0.6b-v3-q8_0.bin",
+      "bytes": 668757119,
+      "sha256": "4d64e9e96c2792186d072fde0034df0ad670cf680a2f53069052ead827fd600e",
+      "language": "multilingual",
+      "license": "CC-BY-4.0",
+      "words": "NVIDIA Parakeet TDT 0.6B v3, 25 European languages, 8-bit weights — more accurate, eleven times the size"
     }
   ],
-  "notes": "Pinned 2026-09-06 from the whisper.cpp model repository's resolve URLs; the upstream README publishes SHA-1 digests only, so every sha256 was taken once from the downloaded bytes and is re-verified on every later fetch (a moved or changed file fails the digest loudly, never silently). The default is base.en-q5_1 (English only — the English-only models are more accurate than the multilingual ones at this size); the multilingual row is for speech in another language, chosen through MERCURY_WHISPER_MODEL. The catalogue in the product is compiled from this file (src/services/voice/whisperModels.ts); `bun run scripts/vendor/fetch-whisper-models.ts` fetches the provers' copies into vendor/whisper-models/ (untracked). Update procedure: change a row's file and url, download it, record its byte count and sha256 here, run the fetch, and re-run `bash scripts/voice/run-all.sh`."
+  "notes": "Pinned 2026-09-06 from the whisper.cpp model repository's resolve URLs; the upstream README publishes SHA-1 digests only, so every sha256 was taken once from the downloaded bytes and is re-verified on every later fetch (a moved or changed file fails the digest loudly, never silently). The Parakeet rows were pinned 2026-12-08 at revision 35156454d1a39de06863303dd209fd2bed6ee079 of ggml-org/parakeet-GGUF, whose resolve URLs name that revision, and their sha256 equals the digest the repository publishes for each file. The default is base.en-q5_1 (English only — the English-only models are more accurate than the multilingual ones at this size); the multilingual row is for speech in another language, chosen through MERCURY_WHISPER_MODEL. The catalogue in the product is compiled from this file (src/integrations/voice/whisperModels.ts); `bun run scripts/vendor/fetch-whisper-models.ts` fetches the provers' copies into vendor/whisper-models/ (untracked). Update procedure: change a row's file and url, download it, record its byte count and sha256 here, run the fetch, and re-run `bash scripts/voice/run-all.sh`."
 }
