@@ -112,29 +112,13 @@ import { tellTheToolTable } from './toolTable.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { logError } from '../../platform/logs/errorLog.js'
 
-
-function cycleTolerant<T>(get: () => T): T | undefined {
-  try {
-    return get()
-  } catch (error) {
-    if (!(error instanceof ReferenceError)) logError(error)
-    passedOver(error)
-    return undefined
-  }
-}
-
-
 const SCHEDULING_ENABLED_AT_LOAD = !isEnvTruthy(flagEnv('MERCURY_SATURN_DISABLE'))
 
 function checkpointRewindEnabled(): boolean {
   return flagEnabled('MERCURY_CHECKPOINT_REWIND')
 }
 
-const SLEEP_TOOL = cycleTolerant(() => SleepTool)
-const MONITOR_TOOL = cycleTolerant(() => MonitorTool)
-const RECORD_CONVENTION_TOOL = cycleTolerant(() => RecordConventionTool)
-
-type BaseToolRow = readonly [on: unknown, tools: () => Array<Tool | undefined>]
+type BaseToolRow = readonly [on: unknown, tools: () => Tool[]]
 
 function baseToolRows(): BaseToolRow[] {
   const search = searchToolsAvailability()
@@ -169,12 +153,12 @@ function baseToolRows(): BaseToolRow[] {
     [advisorEnabled(), () => [AskAdvisorTool]],
     [isWorktreeModeEnabled(), () => [EnterWorktreeTool, ExitWorktreeTool]],
     [checkpointRewindEnabled(), () => [CheckpointTool, RewindTool]],
-    [true, () => [...swarmTools(), cycleTolerant(() => ResumeCrewmateTool), SLEEP_TOOL]],
+    [true, () => [...swarmTools(), ResumeCrewmateTool, SleepTool]],
     [SCHEDULING_ENABLED_AT_LOAD, () => [CronCreateTool, CronDeleteTool, CronListTool, ScheduleWakeupTool]],
-    [true, () => [MONITOR_TOOL, ContextLeftTool, RECORD_CONVENTION_TOOL]],
+    [true, () => [MonitorTool, ContextLeftTool, RecordConventionTool]],
     [memoryVerbsEnabled(), () => [RetainTool, RecallTool, ReflectTool, CorrectTool]],
     [journalEnabled(), () => [JournalTool]],
-    [isPowerShellToolEnabled(), () => [cycleTolerant(() => PowerShellTool)]],
+    [isPowerShellToolEnabled(), () => [PowerShellTool]],
     [process.env.NODE_ENV === 'test', () => [TestingPermissionTool]],
     [true, () => [ListMcpResourcesTool, ReadMcpResourceTool]],
     [isToolSearchEnabledOptimistic(), () => [ToolSearchTool]],
@@ -183,12 +167,12 @@ function baseToolRows(): BaseToolRow[] {
 }
 
 export function getAllBaseTools(): Tools {
-  return baseToolRows().flatMap(([on, tools]) => (on ? tools() : [])).filter((tool): tool is Tool => tool !== undefined)
+  return baseToolRows().flatMap(([on, tools]) => (on ? tools() : []))
 }
 
 export function offeredToolNames(): Set<string> {
-  const every = baseToolRows().flatMap(([, tools]) => cycleTolerant(tools) ?? [])
-  return new Set([StructuredOutputTool.name, ...every.flatMap(tool => (tool === undefined ? [] : [tool.name, ...(tool.aliases ?? [])]))])
+  const every = baseToolRows().flatMap(([, tools]) => tools())
+  return new Set([StructuredOutputTool.name, ...every.flatMap(tool => [tool.name, ...(tool.aliases ?? [])])])
 }
 
 export function filterToolsByDenyRules<T extends Pick<Tool, 'name' | 'mcpInfo'>>(

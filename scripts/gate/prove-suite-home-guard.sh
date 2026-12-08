@@ -14,15 +14,16 @@ esac
 temp="${TMPDIR:-/tmp}"
 scratch="$(mktemp -d "${temp%/}/suite-home-guard.XXXXXX")"
 trap 'rm -rf "$scratch"' EXIT
-mkdir -p "$scratch/home/.mercury" "$scratch/tmp" "$scratch/pinned" "$scratch/lib"
+mkdir -p "$scratch/home/.mercury" "$scratch/tmp" "$scratch/pinned" "$scratch/lib" "$scratch/gate"
 bun="${BUN:-$HOME/.bun/bin/bun}"
 guard="$root/scripts/lib/suite-env.sh"
 if [ "${MERCURY_PROOF_POISON_GUARD:-}" = "1" ]; then
   grep -v '^  suite_home_guard "\$runner"$' "$guard" >"$scratch/lib/suite-env.sh"
   guard="$scratch/lib/suite-env.sh"
-  for f in process-ledger.sh proofScratch.cjs proofBrowser.cjs; do cp "$root/scripts/lib/$f" "$scratch/lib/$f"; done
+  for f in process-ledger.sh proofScratch.cjs proofBrowser.cjs python3.sh dead-letter-env.sh; do cp "$root/scripts/lib/$f" "$scratch/lib/$f"; done
+  cp "$root/scripts/gate/dead-letter.py" "$scratch/gate/dead-letter.py"
 fi
-clean() { env -i PATH="$PATH" HOME="$scratch/home" TMPDIR="$scratch/tmp" TEMP="$scratch/tmp" TMP="$scratch/tmp" "$@"; }
+clean() { env -i PATH="$PATH" HOME="$scratch/home" TMPDIR="$scratch/tmp" TEMP="$scratch/tmp" TMP="$scratch/tmp" ${MERCURY_GATE_DEAD_LETTER:+MERCURY_GATE_DEAD_LETTER="$MERCURY_GATE_DEAD_LETTER"} "$@"; }
 clean_profile() { clean USERPROFILE="$(native "$scratch/home")" "$@"; }
 probe='. "$1" || exit 78; suite_env_guard "$2"; printf "%s\n" "${MERCURY_CONFIG_DIR:-}"; [ -d "${MERCURY_CONFIG_DIR:-/nonexistent}" ] && echo present; [ -f "${MERCURY_CONFIG_DIR:-/nonexistent}/.mercury.json" ] && echo seeded; grep -qF "\"$3\"" "${MERCURY_CONFIG_DIR:-/nonexistent}/.mercury.json" 2>/dev/null && echo trusts-root; printf "store=%s\n" "${MERCURY_CREDENTIAL_STORE:-}"'
 probe_runner() {

@@ -1,4 +1,4 @@
-import { createScreen, CharPool, HyperlinkPool, migrateScreenPools } from '../cell-grid.js'
+import { createScreen, CharPool, HyperlinkPool, migrateScreenPools, screenStyles } from '../cell-grid.js'
 import { type Frame, emptyFrame, type Patch } from '../frame.js'
 import { cursorPosition } from '../termio/csi.js'
 import type ScreenInstance from '../screenInstance.js'
@@ -93,10 +93,11 @@ export function resetLineCount(this: ResetLineCountReads): void {
   this.displayCursor = null
 }
 
-export function resetPools(this: Pick<ScreenInstance, 'charPool' | 'hyperlinkPool' | 'frontFrame' | 'backFrame' | 'lastPoolReset'>): void {
+export function resetPools(this: Pick<ScreenInstance, 'stylePool' | 'charPool' | 'hyperlinkPool' | 'frontFrame' | 'backFrame' | 'glassOverlay' | 'lastPoolReset'>): void {
   this.charPool = new CharPool()
   this.hyperlinkPool = new HyperlinkPool()
   migrateScreenPools(this.frontFrame.screen, this.charPool, this.hyperlinkPool)
+  this.stylePool.reclaim(this.glassOverlay ? [screenStyles(this.frontFrame.screen), this.glassOverlay] : [screenStyles(this.frontFrame.screen)])
   this.backFrame.screen.charPool = this.charPool
   this.backFrame.screen.hyperlinkPool = this.hyperlinkPool
   this.lastPoolReset = Date.now()

@@ -796,6 +796,23 @@ const scenes: [name: string, run: (lines: string[]) => Promise<void>][] = [
     }))
     await s.close()
   }],
+  ['the last row of a long list grows', async lines => {
+    const s = await atTheTail(lines, listOf(2000), mixed)
+    const heights = s.peek('heightCache') as Map<string, number>
+    const heightOf = heights.get.bind(heights)
+    let reads = 0
+    heights.get = key => {
+      reads++
+      return heightOf(key)
+    }
+    for (const rows of [5, 6, 7]) {
+      reads = 0
+      await s.step(`the last row grows to ${rows} rows`, () => s.grow('k1999', rows))
+      s.say(`  heights read while it grew: ${reads < 2000 ? 'fewer than the 2000 rows of the list' : `${reads}, one or more for every row of the list`}`)
+    }
+    s.ask('the offsets of the last row and of the end', result => [result.offsets[1999], result.offsets[2000]])
+    await s.close()
+  }],
 ]
 
 async function record(): Promise<Map<string, string[]>> {

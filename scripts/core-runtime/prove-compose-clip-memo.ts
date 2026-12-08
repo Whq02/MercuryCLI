@@ -74,6 +74,33 @@ const oracleWhole = composeWith(fresh(), clipWhole, 0)
 const reusedWhole = composeWith(reused, clipWhole, 0)
 check('a clip wider than the line keeps every cell', reusedWhole === oracleWhole && reusedWhole.includes('r#'), `${reusedWhole}\n  ${MEMO_HINT}`)
 
+console.log('─'.repeat(76))
+console.log('· the memos stay bounded: a long session of distinct lines does not grow them without end')
+console.log('─'.repeat(76))
+
+const BOUND_HINT = 'the memos are clusterCache and sliceCache of ComposeBuffer in src/screen/renderer/compose-buffer.ts; each is a RecentCache (src/screen/renderer/recent-cache.ts) of two generations, bounded by CLUSTERED_LINES and SLICED_LINES entries and by their unit bounds'
+const long = fresh()
+const memos = long as unknown as { clusterCache: { size: number }; sliceCache: { size: number } }
+const before = composeWith(long, clipA, 0)
+const DISTINCT = 6000
+const BOUND = 2048
+const screen = createScreen(W, H, ctx.stylePool, ctx.charPool, ctx.hyperlinkPool)
+let mostClustered = 0
+let mostSliced = 0
+for (let n = 0; n < DISTINCT; n++) {
+  long.reset(W, H, screen)
+  long.clip(clipA)
+  long.write(0, 0, `\x1b[3${n % 8}mline ${n} of a long session\x1b[39m`)
+  long.unclip()
+  long.get()
+  mostClustered = Math.max(mostClustered, memos.clusterCache.size)
+  mostSliced = Math.max(mostSliced, memos.sliceCache.size)
+}
+check(`${DISTINCT} distinct lines never leave more than ${BOUND} clustered lines remembered (most: ${mostClustered})`, mostClustered > 0 && mostClustered <= BOUND, BOUND_HINT)
+check(`…nor more than ${BOUND} sliced lines (most: ${mostSliced})`, mostSliced > 0 && mostSliced <= BOUND, BOUND_HINT)
+const after = composeWith(long, clipA, 0)
+check('a line the memos have let go composes the cells it composed before, the cells of a fresh buffer', after === before && after === firstA, `after=${after}\n   before=${before}\n  ${BOUND_HINT}`)
+
 if (failures > 0) {
   console.log(`\ncompose clip memo: RED (${failures}/${checks} checks failed)`)
   process.exit(1)

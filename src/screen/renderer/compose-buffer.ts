@@ -25,6 +25,7 @@ import {
   shiftRows,
 } from './cell-grid.js'
 import { lineWidth } from './line-width-cache.js'
+import { RecentCache } from './recent-cache.js'
 import { terminalTextCells } from './terminal-session/terminalTextCells.js'
 import { stringWidth } from './stringWidth.js'
 import { widestLine } from './widest-line.js'
@@ -100,9 +101,13 @@ type Options = {
   screen: Screen
 }
 
-const CLUSTER_CACHE_LIMIT = 16384
-const SLICE_CACHE_LIMIT = 16384
+const CLUSTERED_LINES = 1024
+const CLUSTERED_UNITS = 1 << 20
+const UNITS_PER_CLUSTER = 8
+const SLICED_LINES = 1024
+const SLICED_UNITS = 1 << 20
 const FILL_STYLE_CACHE_LIMIT = 1024
+const PRINTABLE_ASCII_RUN = /^[\x20-\x7e]*$/
 
 function intersectBound(
   a: number | undefined,
@@ -130,7 +135,7 @@ function addDamage(screen: Screen, rect: Rectangle): void {
 function writeLineToScreen(
   screen: Screen,
   stylePool: StylePool,
-  clusterCache: Map<string, ClusteredChar[]>,
+  clusterCache: RecentCache<ClusteredChar[]>,
   bufWidth: number,
   line: string,
   startX: number,
@@ -201,14 +206,16 @@ export default class ComposeBuffer {
   private readonly stylePool: StylePool
   private screen: Screen
   private readonly operations: Operation[] = []
-  private clusterCache: Map<string, ClusteredChar[]> = new Map()
-  private sliceCache: Map<string, string> = new Map()
+  private clusterCache = new RecentCache<ClusteredChar[]>(CLUSTERED_LINES, CLUSTERED_UNITS, (line, clusters) => line.length + clusters.length * UNITS_PER_CLUSTER)
+  private sliceCache = new RecentCache<string>(SLICED_LINES, SLICED_UNITS, (key, sliced) => key.length + sliced.length)
   private fillStyleCache: Map<string, number> = new Map()
+  private stylesEpoch: number
 
   constructor(options: Options) {
     this.width = options.width
     this.height = options.height
     this.stylePool = options.stylePool
+    this.stylesEpoch = options.stylePool.epoch
     this.screen = options.screen
     resetScreen(this.screen, this.width, this.height)
   }
@@ -218,8 +225,11 @@ export default class ComposeBuffer {
     this.height = height
     this.screen = screen
     this.operations.length = 0
-    if (this.clusterCache.size > CLUSTER_CACHE_LIMIT) this.clusterCache.clear()
-    if (this.sliceCache.size > SLICE_CACHE_LIMIT) this.sliceCache.clear()
+    if (this.stylesEpoch !== this.stylePool.epoch) {
+      this.clusterCache.clear()
+      this.fillStyleCache.clear()
+      this.stylesEpoch = this.stylePool.epoch
+    }
     if (this.fillStyleCache.size > FILL_STYLE_CACHE_LIMIT) this.fillStyleCache.clear()
     resetScreen(this.screen, width, height)
   }
@@ -480,6 +490,11 @@ function clusterStyledLine(line: string, pool: StylePool): ClusteredChar[] {
       hyperlink !== undefined ||
       runStyles.some(s => s.code.length >= OSC8_PREFIX.length && s.code.startsWith(OSC8_PREFIX))
     const styleId = pool.intern(hasOsc8 ? filterOutHyperlinkStyles(runStyles) : runStyles)
+    if (PRINTABLE_ASCII_RUN.test(buffer)) {
+      for (let at = 0; at < buffer.length; at++) out.push({ value: buffer[at]!, width: 1, styleId, hyperlink })
+      runChars = []
+      return
+    }
     for (const { segment } of getGraphemeSegmenter().segment(buffer)) {
       const width = stringWidth(segment)
       const parts = width > 2 && /[\u200C\u200D]/.test(segment) && terminalTextCells().joinerCells > 0

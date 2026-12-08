@@ -87,28 +87,31 @@ type Run = { m: Mounted; acts: EngineAct[]; selected: string[] }
 const shell = (element: unknown, columns: number, rowsCount: number): unknown =>
   h(AppStateProvider as never, {} as never, h(ThemeProvider as never, {} as never, h(KeybindingSetup as never, null as never, h(Box, { flexDirection: 'column', width: columns, height: rowsCount, justifyContent: 'center' }, element as never))))
 
+const pickerOf = (engine: import('../../src/screen/local-engine/engineRows.ts').EnginePickerFacts | undefined, current: string, run: Pick<Run, 'acts' | 'selected'>, local = false): unknown =>
+  h(MercuryModelPicker as never, {
+    models: [...CLOUD, ...(local ? [GGUF_SERVED] : [])],
+    current,
+    ctxPct: 4,
+    efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+    effort: 'high',
+    headings: { [ANTHROPIC_MODEL_GROUP]: { name: 'ANTHROPIC', doors: [{ door: 'Claude Max login', active: true }] }, [LOCAL_MODEL_GROUP]: local ? ONE_SERVER : NO_SERVER },
+    topGroup: ANTHROPIC_MODEL_GROUP,
+    ...(engine !== undefined ? { engine } : {}),
+    onEngine: (act: EngineAct) => {
+      run.acts.push(act)
+    },
+    onSelect: (id: string) => {
+      run.selected.push(id)
+    },
+    onClose: () => undefined,
+  } as never)
+
 async function open(engineFacts: EngineFacts | undefined, current: string, opts: { local?: boolean; columns?: number; rows?: number } = {}): Promise<Run> {
   const acts: EngineAct[] = []
   const selected: string[] = []
   const columns = opts.columns ?? 140
   const rowsCount = opts.rows ?? 44
-  const picker = h(MercuryModelPicker as never, {
-    models: [...CLOUD, ...(opts.local === true ? [GGUF_SERVED] : [])],
-    current,
-    ctxPct: 4,
-    efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
-    effort: 'high',
-    headings: { [ANTHROPIC_MODEL_GROUP]: { name: 'ANTHROPIC', doors: [{ door: 'Claude Max login', active: true }] }, [LOCAL_MODEL_GROUP]: opts.local === true ? ONE_SERVER : NO_SERVER },
-    topGroup: ANTHROPIC_MODEL_GROUP,
-    ...(engineFacts !== undefined ? { engine: facts.enginePickerFactsOf(engineFacts) } : {}),
-    onEngine: (act: EngineAct) => {
-      acts.push(act)
-    },
-    onSelect: (id: string) => {
-      selected.push(id)
-    },
-    onClose: () => undefined,
-  } as never)
+  const picker = pickerOf(engineFacts !== undefined ? facts.enginePickerFactsOf(engineFacts) : undefined, current, { acts, selected }, opts.local === true)
   const m = await mountOffscreen(shell(picker, columns, rowsCount), columns, rowsCount)
   await waitFor(() => m.screen().includes('Mercury · model'), 8000)
   await settle(250)
@@ -377,6 +380,38 @@ section('§7 without engine facts (probing off) the picker is as it was')
   const run = await open(undefined, 'claude-opus-5-5')
   check('no engine row, and the one line that offers /localsetup stands under the list', !flat(run.m).includes('Qwen3.5') && flat(run.m).includes('LOCAL MODELS · no local server · /localsetup sets one up'), flat(run.m))
   run.m.unmount()
+}
+
+section('§8 an open picker follows the engine: once the engine it shows serving is gone, the same picker reads the row on disk')
+{
+  const manager = await import('../../src/tools/engines/project-services/serviceManager.ts')
+  const serve = await import('../../src/models/local-engine/serve.ts')
+  const { useModelEngineFacts } = await import('../../src/screen/local-engine/engineModelFacts.ts')
+  const project = join(home, 'project')
+  mkdirSync(project, { recursive: true })
+  mkdirSync(join(home, 'local-engine'), { recursive: true })
+  const outer = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, PATH: process.env.PATH, HF_HUB_CACHE: process.env.HF_HUB_CACHE }
+  Object.assign(process.env, { HOME: SOMEONE, USERPROFILE: SOMEONE, HF_HUB_CACHE: HUB, MERCURY_LOCAL_PROBE_TARGETS: 'mercury=http://127.0.0.1:1', ...(process.platform === 'win32' ? {} : { PATH: '/usr/bin:/bin' }) })
+  const started = await manager.startService({ spec: { name: serve.ENGINE_SERVICES.session, command: process.execPath, args: ['-e', 'setInterval(() => {}, 1000)'], cwd: project, readiness: [], readinessMode: 'all', restart: 'never', lifecycle: 'project' }, sessionId: 'proof' })
+  const pid = 'record' in started ? (started.record.pid ?? 0) : 0
+  writeFileSync(join(home, 'local-engine', 'served.json'), JSON.stringify({ repo: QWEN_2B.repo, name: 'qwen3.5-2b', port: 8123, window: 65_536, pid, startedAt: '2026-12-06T10:00:00.000Z', promptCacheGib: 1, project }))
+  const fixtureServes = pid > 0 && serve.servedByEngine().some(row => row.port === 8123 && row.pid === pid)
+  check('the fixture engine is one the product reads as served', fixtureServes, JSON.stringify(started).slice(0, 400))
+  if (fixtureServes) {
+    const Live = (): unknown => pickerOf(useModelEngineFacts(() => undefined)?.picker, 'claude-opus-5-5', { acts: [], selected: [] })
+    const m = await mountOffscreen(shell(h(Live as never), 140, 44), 140, 44)
+    const serving = await waitFor(() => lineWith(m, 'Qwen3.5 2B').includes('serving'), 20_000)
+    check('with the engine up, the open picker reads its row as serving', serving, flat(m))
+    process.kill(pid, 'SIGKILL')
+    const onDisk = await waitFor(() => lineWith(m, 'Qwen3.5 2B').includes('on disk'), 12_000)
+    check('the engine is killed with the picker still open: that picker reads the row on disk, and no row says serving', onDisk && !flat(m).includes('serving'), flat(m))
+    m.unmount()
+  } else if (pid > 0) process.kill(pid, 'SIGKILL')
+  process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
+  for (const [name, value] of Object.entries(outer)) {
+    if (value === undefined) delete process.env[name]
+    else process.env[name] = value
+  }
 }
 
 await releaseScratchHome(home)

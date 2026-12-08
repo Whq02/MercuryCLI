@@ -61,12 +61,17 @@ function clampNumber(value: number, min: number, max: number): number {
 }
 
 type ContentPin = { key: string; inner: number }
+
+class MeasuredHeights extends Map<string, number> {
+  builtFrom = 0
+  paintedFrom = 0
+}
 type PaintedGeometry = { offsets: Float64Array; keys: readonly string[] | null; count: number; version: number; origin: number }
 type VirtualScrollView = {
   scrollRef: { current: ScrollBoxHandle | null }
   itemKeys: readonly string[]
   forceResolve: () => void
-  heightCacheRef: { current: Map<string, number> }
+  heightCacheRef: { current: MeasuredHeights }
   elementsRef: { current: Map<string, DOMElement> }
   refCallbacksRef: { current: Map<string, (el: DOMElement | null) => void> }
   offsetsVersionRef: { current: number }
@@ -94,10 +99,14 @@ type VirtualScrollView = {
 type VirtualScrollTools = ReturnType<typeof virtualScrollTools>
 type VirtualScrollPane = { box: ScrollBoxHandle | null; viewportHeight: number; pendingDelta: number; sticky: boolean; itemCount: number }
 
-function offsetsOf(keys: readonly string[], heights: ReadonlyMap<string, number>, into: Float64Array): Float64Array {
-  const buffer = into.length < keys.length + 1 ? new Float64Array(keys.length + 1) : into
-  let accumulated = 0
-  for (let i = 0; i < keys.length; i++) {
+function offsetsOf(keys: readonly string[], heights: ReadonlyMap<string, number>, into: Float64Array, from: number): Float64Array {
+  let buffer = into
+  if (into.length < keys.length + 1) {
+    buffer = new Float64Array(keys.length + 1)
+    buffer.set(into.subarray(0, from + 1))
+  }
+  let accumulated = from === 0 ? 0 : buffer[from]!
+  for (let i = from; i < keys.length; i++) {
     buffer[i] = accumulated
     accumulated += heights.get(keys[i]!) ?? UNMEASURED_ESTIMATE_ROWS
   }
@@ -122,37 +131,54 @@ function indexByKeyIn(
   return ki.map.get(key)
 }
 
-function recordDetachedHeight(
-  view: Pick<
-    VirtualScrollView,
-    'elementsRef' | 'measurementSkipRef' | 'heightCacheRef' | 'offsetsVersionRef' | 'keyIndexRef' | 'prevItemKeysRef' | 'minChangedIndexRef'
-  >,
-  key: string,
-): void {
+type HeightRecord = Pick<
+  VirtualScrollView,
+  'heightCacheRef' | 'offsetsVersionRef' | 'offsetsBuiltKeysRef' | 'keyIndexRef' | 'prevItemKeysRef' | 'minChangedIndexRef' | 'paintedRef'
+>
+
+function recordHeight(view: HeightRecord, key: string, element: DOMElement): void {
+  const layout = element.layoutNode
+  if (!layout) return
+  const height = layout.getComputedHeight()
+  const rows = height > 0 ? height : layout.getComputedWidth() > 0 ? 0 : undefined
+  const heights = view.heightCacheRef.current
+  if (rows === undefined || heights.get(key) === rows) return
+  heights.set(key, rows)
+  view.offsetsVersionRef.current += 1
+  const keys = view.prevItemKeysRef.current
+  const index = indexByKeyIn(view.keyIndexRef.current, keys, key) ?? 0
+  view.minChangedIndexRef.current = Math.min(view.minChangedIndexRef.current, index)
+  heights.builtFrom = view.offsetsBuiltKeysRef.current === keys ? Math.min(heights.builtFrom, index) : 0
+  heights.paintedFrom = view.paintedRef.current.keys === keys ? Math.min(heights.paintedFrom, index) : 0
+}
+
+function recordDetachedHeight(view: HeightRecord & Pick<VirtualScrollView, 'elementsRef' | 'measurementSkipRef'>, key: string): void {
   const prev = view.elementsRef.current.get(key)
-  if (prev && !view.measurementSkipRef.current) {
-    const layout = prev.layoutNode
-    if (layout) {
-      const height = layout.getComputedHeight()
-      const width = layout.getComputedWidth()
-      if (height > 0) {
-        if (view.heightCacheRef.current.get(key) !== height) {
-          view.heightCacheRef.current.set(key, height)
-          view.offsetsVersionRef.current += 1
-          const idx = indexByKeyIn(view.keyIndexRef.current, view.prevItemKeysRef.current, key)
-          view.minChangedIndexRef.current = Math.min(view.minChangedIndexRef.current, idx ?? 0)
-        }
-      } else if (width > 0) {
-        if (view.heightCacheRef.current.get(key) !== 0) {
-          view.heightCacheRef.current.set(key, 0)
-          view.offsetsVersionRef.current += 1
-          const idx = indexByKeyIn(view.keyIndexRef.current, view.prevItemKeysRef.current, key)
-          view.minChangedIndexRef.current = Math.min(view.minChangedIndexRef.current, idx ?? 0)
-        }
-      }
-    }
-  }
+  if (prev && !view.measurementSkipRef.current) recordHeight(view, key, prev)
   view.elementsRef.current.delete(key)
+}
+
+function builtOffsets(
+  view: Pick<VirtualScrollView, 'heightCacheRef' | 'offsetsVersionRef' | 'offsetsBufferRef' | 'offsetsBuiltVersionRef' | 'offsetsBuiltCountRef' | 'offsetsBuiltKeysRef'>,
+  keys: readonly string[],
+): Float64Array {
+  const count = keys.length
+  if (
+    view.offsetsBuiltVersionRef.current === view.offsetsVersionRef.current &&
+    view.offsetsBuiltCountRef.current === count &&
+    view.offsetsBuiltKeysRef.current === keys
+  ) {
+    return view.offsetsBufferRef.current
+  }
+  const heights = view.heightCacheRef.current
+  const from = view.offsetsBuiltKeysRef.current === keys ? Math.min(heights.builtFrom, view.offsetsBuiltCountRef.current, count) : 0
+  const buffer = offsetsOf(keys, heights, view.offsetsBufferRef.current, from)
+  heights.builtFrom = Number.POSITIVE_INFINITY
+  view.offsetsBufferRef.current = buffer
+  view.offsetsBuiltVersionRef.current = view.offsetsVersionRef.current
+  view.offsetsBuiltCountRef.current = count
+  view.offsetsBuiltKeysRef.current = keys
+  return buffer
 }
 
 function applyDimensionAndKeyChanges(
@@ -166,6 +192,8 @@ function applyDimensionAndKeyChanges(
       view.heightCacheRef.current.set(key, scaleHeightForWidth(height, ratio))
     }
     view.offsetsVersionRef.current += 1
+    view.heightCacheRef.current.builtFrom = 0
+    view.heightCacheRef.current.paintedFrom = 0
     view.prevColumnsRef.current = columns
     view.measurementSkipRef.current = true
     view.freezeRendersRef.current = 2
@@ -183,7 +211,11 @@ function applyDimensionAndKeyChanges(
     for (const key of view.refCallbacksRef.current.keys()) {
       if (!liveKeys.has(key)) view.refCallbacksRef.current.delete(key)
     }
-    if (droppedHeight) view.offsetsVersionRef.current += 1
+    if (droppedHeight) {
+      view.offsetsVersionRef.current += 1
+      view.heightCacheRef.current.builtFrom = 0
+      view.heightCacheRef.current.paintedFrom = 0
+    }
     view.prevItemKeysRef.current = itemKeys
   }
 }
@@ -258,7 +290,7 @@ export function useVirtualScroll(
   itemKeys: readonly string[],
   columns: number,
 ): VirtualScrollResult {
-  const heightCacheRef = useRef<Map<string, number>>(new Map())
+  const heightCacheRef = useRef(new MeasuredHeights())
   const elementsRef = useRef<Map<string, DOMElement>>(new Map())
   const refCallbacksRef = useRef<Map<string, (el: DOMElement | null) => void>>(new Map())
   const offsetsVersionRef = useRef(0)
@@ -396,7 +428,7 @@ export function useVirtualScroll(
     if (!cb) {
       cb = (el: DOMElement | null) => {
         if (el) elementsRef.current.set(key, el)
-        else recordDetachedHeight({ elementsRef, measurementSkipRef, heightCacheRef, offsetsVersionRef, keyIndexRef, prevItemKeysRef, minChangedIndexRef }, key)
+        else recordDetachedHeight({ elementsRef, measurementSkipRef, heightCacheRef, offsetsVersionRef, offsetsBuiltKeysRef, keyIndexRef, prevItemKeysRef, minChangedIndexRef, paintedRef }, key)
       }
       refCallbacksRef.current.set(key, cb)
     }
@@ -439,19 +471,8 @@ export function useVirtualScroll(
       const handle = scrollRef.current
       const keys = prevItemKeysRef.current
       if (!handle || index < 0 || index >= keys.length) return
-      let buf = offsetsBufferRef.current
-      if (
-        offsetsBuiltVersionRef.current !== offsetsVersionRef.current ||
-        offsetsBuiltCountRef.current !== keys.length ||
-        offsetsBuiltKeysRef.current !== keys
-      ) {
-        buf = offsetsOf(keys, heightCacheRef.current, offsetsBufferRef.current)
-        offsetsBufferRef.current = buf
-        offsetsBuiltVersionRef.current = offsetsVersionRef.current
-        offsetsBuiltCountRef.current = keys.length
-        offsetsBuiltKeysRef.current = keys
-      }
-      handle.scrollTo((buf[index] ?? 0) + listOriginRef.current)
+      const built = builtOffsets({ heightCacheRef, offsetsVersionRef, offsetsBufferRef, offsetsBuiltVersionRef, offsetsBuiltCountRef, offsetsBuiltKeysRef }, keys)
+      handle.scrollTo((built[index] ?? 0) + listOriginRef.current)
     },
     [scrollRef],
   )
@@ -470,11 +491,11 @@ export function useVirtualScroll(
   }
 }
 
-function virtualScrollTools({
-  scrollRef, itemKeys, forceResolve, heightCacheRef, elementsRef, offsetsVersionRef, offsetsBufferRef, offsetsBuiltVersionRef,
-  offsetsBuiltCountRef, offsetsBuiltKeysRef, listOriginRef, prevItemKeysRef, contentPinRef, lastWrittenTopRef, keyIndexRef,
-  minChangedIndexRef, reflowHoldRef, paintedRef,
-}: VirtualScrollView) {
+function virtualScrollTools(view: VirtualScrollView) {
+  const {
+    scrollRef, itemKeys, forceResolve, heightCacheRef, elementsRef, offsetsVersionRef, offsetsBuiltVersionRef, listOriginRef, prevItemKeysRef,
+    contentPinRef, lastWrittenTopRef, keyIndexRef, minChangedIndexRef, reflowHoldRef, paintedRef,
+  } = view
   function indexByKey(keys: readonly string[], key: string): number | undefined {
     const ki = keyIndexRef.current
     if (ki.keys !== keys) {
@@ -516,27 +537,17 @@ function virtualScrollTools({
     const painted = paintedRef.current
     painted.origin = listOriginRef.current
     if (painted.version === offsetsVersionRef.current && painted.keys === itemKeys && painted.count === itemKeys.length) return
-    painted.offsets = offsetsOf(itemKeys, heightCacheRef.current, painted.offsets)
+    const heights = heightCacheRef.current
+    const from = painted.keys === itemKeys ? Math.min(heights.paintedFrom, painted.count, itemKeys.length) : 0
+    painted.offsets = offsetsOf(itemKeys, heights, painted.offsets, from)
+    heights.paintedFrom = Number.POSITIVE_INFINITY
     painted.keys = itemKeys
     painted.count = itemKeys.length
     painted.version = offsetsVersionRef.current
   }
 
-  function ensureOffsets(keys: readonly string[] = itemKeys): Float64Array {
-    const count = keys.length
-    if (
-      offsetsBuiltVersionRef.current === offsetsVersionRef.current &&
-      offsetsBuiltCountRef.current === count &&
-      offsetsBuiltKeysRef.current === keys
-    ) {
-      return offsetsBufferRef.current
-    }
-    const buffer = offsetsOf(keys, heightCacheRef.current, offsetsBufferRef.current)
-    offsetsBufferRef.current = buffer
-    offsetsBuiltVersionRef.current = offsetsVersionRef.current
-    offsetsBuiltCountRef.current = count
-    offsetsBuiltKeysRef.current = keys
-    return buffer
+  function ensureOffsets(): Float64Array {
+    return builtOffsets(view, itemKeys)
   }
 
   function bestKnownHeight(index: number): number {
@@ -571,28 +582,7 @@ function virtualScrollTools({
 
   function recordMountedHeights(): void {
     pinWhereTheViewStands()
-    const cache = heightCacheRef.current
-    for (const [key, element] of elementsRef.current) {
-      const layout = element.layoutNode
-      if (!layout) continue
-      const height = layout.getComputedHeight()
-      const width = layout.getComputedWidth()
-      if (height > 0) {
-        if (cache.get(key) !== height) {
-          cache.set(key, height)
-          offsetsVersionRef.current += 1
-          const idx = indexByKey(prevItemKeysRef.current, key)
-          minChangedIndexRef.current = Math.min(minChangedIndexRef.current, idx ?? 0)
-        }
-      } else if (width > 0) {
-        if (cache.get(key) !== 0) {
-          cache.set(key, 0)
-          offsetsVersionRef.current += 1
-          const idx = indexByKey(prevItemKeysRef.current, key)
-          minChangedIndexRef.current = Math.min(minChangedIndexRef.current, idx ?? 0)
-        }
-      }
-    }
+    for (const [key, element] of elementsRef.current) recordHeight(view, key, element)
     keepPaintedGeometry()
   }
 

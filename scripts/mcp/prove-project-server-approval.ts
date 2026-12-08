@@ -12,6 +12,8 @@ import { parseFrame, type Frame } from '../lib/rows.ts'
 const SCRATCH = realpathSync(mkdtempSync(join(SCRATCH_ROOT, 'project-server-approval-')))
 const SERVER = join(SCRATCH, 'server.cjs')
 const LINE = 'MCP server probe (project) skipped: not approved · open Mercury in this folder to approve it'
+const DECLINED_LINE = "MCP server probe (project) skipped: declined · run mercury mcp trust-reset (it resets every choice for this folder's servers), then open Mercury in this folder to approve it"
+const DECLINED_IN_USER_LINE = 'MCP server probe (project) skipped: declined in your user settings · remove it from kit.projectOff there, then open Mercury in this folder to approve it'
 const TRUST_LINE = 'mcp: this folder is not trusted, so its project MCP server probe was not loaded from .mercury/mcp.json'
 const tally = makeTally('prove-project-server-approval')
 
@@ -211,6 +213,25 @@ try {
     tally.check('the server did not start', marker(w) === 'ABSENT', marker(w))
     const listed = mcp(w, 'list')
     tally.check('mcp list prints the counted trust sentence only', listed.out.includes('its 1 project MCP server was not loaded') && !listed.out.includes(LINE), listed.out.slice(0, 400))
+  }
+
+  tally.section('§5b a declined server says it was declined and names the way back to the approval card')
+  {
+    const w = world('declined', { trusted: true, localSettings: { kit: { projectOff: ['probe'] } } })
+    const got = mcp(w, 'get', 'probe')
+    tally.check('mcp get says the server was declined and names mercury mcp trust-reset', got.rc === 0 && got.out.includes(DECLINED_LINE) && !got.out.includes(LINE) && !got.out.includes('Status:'), got.out.slice(0, 400))
+    const listed = mcp(w, 'list')
+    tally.check('mcp list says the same and starts nothing', listed.out.includes(DECLINED_LINE) && !listed.out.includes(LINE) && marker(w) === 'ABSENT', listed.out.slice(0, 400))
+    const reset = mcp(w, 'trust-reset')
+    const after = mcp(w, 'list')
+    tally.check('after mercury mcp trust-reset the server waits for approval again, which opening Mercury here asks for', reset.rc === 0 && after.out.includes(LINE) && !after.out.includes(DECLINED_LINE) && marker(w) === 'ABSENT', `${reset.out.slice(0, 200)} | ${after.out.slice(0, 400)}`)
+
+    const user = world('declined-user', { trusted: true, homeSettings: { kit: { projectOff: ['probe'] } } })
+    const before = mcp(user, 'list')
+    tally.check('a server declined in the user settings is sent to kit.projectOff there, not to a reset that leaves it declined', before.out.includes(DECLINED_IN_USER_LINE) && !before.out.includes('trust-reset'), before.out.slice(0, 400))
+    mcp(user, 'trust-reset')
+    const still = mcp(user, 'list')
+    tally.check('mercury mcp trust-reset leaves that user choice standing, and the line still says where it lives', still.out.includes(DECLINED_IN_USER_LINE) && marker(user) === 'ABSENT', still.out.slice(0, 400))
   }
 
   tally.section('§6 in process: the status reader and the one writer')

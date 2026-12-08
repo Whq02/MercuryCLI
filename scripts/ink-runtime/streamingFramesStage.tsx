@@ -11,13 +11,14 @@ import { flushPendingSyncWork } from '../../src/screen/renderer/reconciler.js'
 import ScreenInstance from '../../src/screen/renderer/screenInstance.js'
 import { useVirtualScroll } from '../../src/screen/virtual-message-list/useVirtualScroll.js'
 
-export type StreamingScene = { name: string; columns: number; rows: number; history: number; frames: number; commitsPerFrame: number; runs?: number }
+export type StreamingScene = { name: string; columns: number; rows: number; history: number; frames: number; commitsPerFrame: number; runs?: number; styles?: number }
 
 export const STREAMING_SCENES: StreamingScene[] = [
   { name: 'stream-120x40', columns: 120, rows: 40, history: 2400, frames: 240, commitsPerFrame: 3 },
   { name: 'stream-80x24', columns: 80, rows: 24, history: 600, frames: 160, commitsPerFrame: 1 },
   { name: 'stream-200x60', columns: 200, rows: 60, history: 6000, frames: 160, commitsPerFrame: 4 },
   { name: 'runs-100x30', columns: 100, rows: 30, history: 0, frames: 24, commitsPerFrame: 1, runs: 1536 },
+  { name: 'styles-100x30', columns: 100, rows: 30, history: 0, frames: 64, commitsPerFrame: 1, styles: 160 },
 ]
 
 export type SceneReading = {
@@ -148,6 +149,24 @@ function runsTree(scene: StreamingScene, count: Store<number>): React.ReactNode 
   return h(Box, { flexDirection: 'column', width: scene.columns, height: scene.rows }, h(Runs))
 }
 
+function stylesTree(scene: StreamingScene, tick: Store<number>): React.ReactNode {
+  const perFrame = scene.styles!
+  function Styles(): React.ReactNode {
+    const now = useSyncExternalStore(tick.subscribe, tick.get)
+    const spans: React.ReactNode[] = []
+    for (let at = 0; at < perFrame; at++) {
+      const shade = now * perFrame + at
+      spans.push(h(Text, { key: at, color: `rgb(${shade & 255},${(shade >> 8) & 255},${(shade * 7) & 255})`, underline: at % 5 === 0 }, 'ab '))
+    }
+    return h(Text, { wrap: 'wrap' }, ...spans)
+  }
+  return h(Box, { flexDirection: 'column', width: scene.columns, height: scene.rows },
+    h(Text, { color: TINTS[1], inverse: true }, ' a heading that every frame keeps '),
+    h(Styles),
+    h(Text, { color: TINTS[2], backgroundColor: 'rgb(40,40,48)' }, 'a footer that every frame keeps'),
+  )
+}
+
 type Store<T> = { get: () => T; set: (next: T) => void; subscribe: (listener: () => void) => () => void }
 
 function store<T>(initial: T): Store<T> {
@@ -244,7 +263,7 @@ export function playScene(scene: StreamingScene, gc: (() => void) | undefined): 
   const ink = new ScreenInstance({ stdout: stdout as never, stdin: new In() as never, stderr: new Out(scene.columns, scene.rows) as never, exitOnCtrlC: false, patchConsole: false })
   ink.setAltScreenActive(true, false)
   const runs = store(scene.runs ?? 0)
-  const { tree, streamed, spinner, status } = scene.runs === undefined ? world(scene) : { ...world(scene), tree: runsTree(scene, runs) }
+  const { tree, streamed, spinner, status } = scene.runs !== undefined ? { ...world(scene), tree: runsTree(scene, runs) } : scene.styles !== undefined ? { ...world(scene), tree: stylesTree(scene, runs) } : world(scene)
   ink.render(tree)
   ink.onRender()
 
@@ -261,7 +280,7 @@ export function playScene(scene: StreamingScene, gc: (() => void) | undefined): 
     const started = performance.now()
     for (let commit = 0; commit < scene.commitsPerFrame; commit++) {
       const turn = commit % 4
-      if (scene.runs !== undefined) {
+      if (scene.runs !== undefined || scene.styles !== undefined) {
         runs.set(runs.get() + 1)
       } else if (turn === 0) {
         if (frame % 40 === 39) {

@@ -2,6 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
 . scripts/lib/python3.sh
+. scripts/lib/dead-letter-env.sh
 py=$(python3_door /usr/bin/python3) || { echo "ci-shard: no Python 3 runs on this host"; exit 78; }
 
 IDX=${1:?shard index or 'darwin'}
@@ -205,9 +206,7 @@ ambient_home="${MERCURY_CONFIG_DIR:-$(new_home)}"
 export MERCURY_CONFIG_DIR="$ambient_home"
 seed_home "$ambient_home"
 
-dead_letter_dir=$(mktemp -d "$shard_temp/mercury-dead-letter.XXXXXX")
-"$py" scripts/gate/dead-letter.py "$dead_letter_dir/port" &
-dead_letter_pid=$!
+dead_letter_fence "$shard_temp" "$py" || { echo "❌ the dead-letter box did not start (scripts/gate/dead-letter.py) — refusing to run a shard that could phone a real host"; exit 1; }
 shard_compile_cache=""
 retry_home=""
 end_suite_in_flight() {
@@ -220,25 +219,6 @@ end_suite_in_flight() {
   done
 }
 trap 'end_suite_in_flight; kill "$dead_letter_pid" 2>/dev/null; rm -rf "$dead_letter_dir" ${shard_compile_cache:+"$shard_compile_cache"} ${retry_home:+"$retry_home"}' EXIT
-for _tick in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-  [ -s "$dead_letter_dir/port" ] && break
-  sleep 0.5
-done
-[ -s "$dead_letter_dir/port" ] || { echo "❌ the dead-letter box did not start (scripts/gate/dead-letter.py) — refusing to run a shard that could phone a real host"; exit 1; }
-HERMETIC_DEAD_BASE="http://127.0.0.1:$(cat "$dead_letter_dir/port")"
-export ANTHROPIC_BASE_URL="$HERMETIC_DEAD_BASE"
-export MERCURY_ANTHROPIC_OAUTH_BASE="$HERMETIC_DEAD_BASE"
-for _base in MERCURY_OPENAI_API_BASE MERCURY_OPENAI_AUTH_BASE MERCURY_OPENAI_CHATGPT_BASE \
-  MERCURY_OPENROUTER_API_BASE MERCURY_OPENROUTER_AUTH_BASE \
-  MERCURY_GEMINI_API_BASE MERCURY_GEMINI_OAUTH_AUTH_BASE MERCURY_GEMINI_OAUTH_TOKEN_BASE MERCURY_GEMINI_OAUTH_REVOKE_BASE \
-  MERCURY_ANTIGRAVITY_CODE_ASSIST_BASE MERCURY_GOOGLE_USERINFO_BASE MERCURY_ANTIGRAVITY_MANIFEST_BASE \
-  MERCURY_MOONSHOT_API_BASE MERCURY_MOONSHOT_OAUTH_BASE MERCURY_MOONSHOT_CODING_BASE \
-  MERCURY_ZAI_API_BASE MERCURY_DEEPSEEK_API_BASE MERCURY_XAI_API_BASE MERCURY_XAI_GROK_PROXY_BASE MERCURY_XAI_AUTH_BASE MERCURY_XAI_MANAGEMENT_API_BASE MERCURY_META_API_BASE MERCURY_MISTRAL_API_BASE MERCURY_JEV_BASE MERCURY_ZEN_API_BASE MERCURY_ZEN_GO_API_BASE MERCURY_MINIMAX_API_BASE MERCURY_TOGETHER_API_BASE MERCURY_COHERE_API_BASE MERCURY_GROQ_API_BASE MERCURY_MELIOUS_API_BASE MERCURY_ORCAROUTER_API_BASE MERCURY_CEREBRAS_API_BASE MERCURY_FIREWORKS_API_BASE MERCURY_QWEN_API_BASE MERCURY_DEVIN_API_BASE MERCURY_DEVIN_AUTH_BASE MERCURY_DEVIN_SERVER_BASE MERCURY_BEDROCK_API_BASE \
-  MERCURY_HUGGINGFACE_API_BASE MERCURY_HUGGINGFACE_HUB_BASE MERCURY_HOST_HF_API_BASE MERCURY_NPM_REGISTRY_BASE \
-  MERCURY_NOUS_API_BASE MERCURY_NOUS_PORTAL_BASE MERCURY_NOUS_CLIENT_SOURCE_BASE; do
-  export "$_base=$HERMETIC_DEAD_BASE"
-done
-export MERCURY_UPDATE_API_BASE_URL="$HERMETIC_DEAD_BASE"
 
 suite_class() {
   local c

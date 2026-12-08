@@ -2507,3 +2507,36 @@ step: the keys are a new list of the same rows
   ask the callbacks that hold the keys are new, the others are the first ones: {"measureRef":true,"spacerRef":true,"scrollToIndex":true,"getItemTop":false,"getItemElement":false,"getItemHeight":false,"oneRowsCallback":true}
     handle.subscribe ended
     handle.subscribeLayout ended
+
+## the last row of a long list grows
+  render 1: keys=keys#1(2000) columns=80 top=0 pending=0 viewport=20 sticky=true
+    hooks useRef×27 · useReducer -> 0 · useCallback[scrollRef] -> fn#1 · useCallback[scrollRef] -> fn#2 · useSyncExternalStore -> -1 · useMemo[1900,2000] -> range#1[1900,2000] · useDeferredValue -> range#1[1900,2000] · useRef · useLayoutEffect×4 · useEffect[scrollRef] · useCallback[] -> fn#3 · useCallback[] -> fn#4 · useCallback[keys#1(2000)] -> fn#5 · useCallback[keys#1(2000)] -> fn#6 · useCallback[keys#1(2000)] -> fn#7 · useCallback[scrollRef] -> fn#8
+    answers range=[1900,2000] topSpacer=5700 bottomSpacer=0 offsets=2001:6000@5a9bb585fc measureRef=fn#3 spacerRef=fn#4 getItemTop=fn#6 getItemElement=fn#5 getItemHeight=fn#7 scrollToIndex=fn#8
+    refs after the render: heightCache=map{} elements=map{} refCallbacks=map{} offsetsVersion=0 offsetsBuffer=f64[2001]@5a9bb585fc offsetsBuiltVersion=0 offsetsBuiltCount=2000 offsetsBuiltKeys=keys#1(2000) listOrigin=0 spacerElement=null prevRange=range#1[1900,2000] prevColumns=80 prevItemKeys=keys#1(2000) measurementSkip=false freezeRenders=0 prevScrollAtCommit=0 msPerItemEma=0.320000 contentPin=null lastWrittenTop=null keyIndex={keys:null map:map{} indexed:0} minChangedIndex=Infinity reflowHold=false outOfLayout=false laidOut=false listCommitting=false painted={offsets:f64[0]@e3b0c44298 keys:null count:0 version:-1 origin:0} afterLayout=fn#9 prevCommittedRange=null
+    handle.setClampBounds(5700, MAX)
+  commit 1: heightCache=map[100]@fa94a21399 elements=map[100]@e84410c492 refCallbacks=map[100]@a778e69428 offsetsVersion=100 offsetsBuffer=f64[2001]@ed4b9fbb67 offsetsBuiltVersion=100 spacerElement=element#1 msPerItemEma=0.260000 keyIndex={keys:keys#1(2000) map:map[2000]@a6e4231aa7 indexed:2000} laidOut=true painted={offsets:f64[2001]@ed4b9fbb67 keys:keys#1(2000) count:2000 version:100 origin:0} afterLayout=fn#10 prevCommittedRange=[1900,2000]
+    handle.subscribe
+    handle.subscribeLayout
+step: a frame follows the tail, and the list renders
+  render 2: keys=keys#1(2000) columns=80 top=5930 pending=0 viewport=20 sticky=true
+    hooks 31:useSyncExternalStore -> -149 · 32:useMemo[1960,2000] -> range#2[1960,2000]
+    answers range=[1960,2000] topSpacer=5850 bottomSpacer=0 offsets=2001:5950@ed4b9fbb67
+    refs after the render: prevRange=range#2[1960,2000] prevScrollAtCommit=5930
+    handle.setClampBounds(5850, MAX)
+  commit 2: elements=map[40]@a2e5b43b70 afterLayout=fn#11 prevCommittedRange=[1960,2000]
+  render 3: keys=keys#1(2000) columns=80 top=5930 pending=0 viewport=20 sticky=true
+    hooks 33:useDeferredValue -> range#2[1960,2000]
+    answers range=[1960,2000] topSpacer=5850 bottomSpacer=0 offsets=2001:5950@ed4b9fbb67
+  commit 3: afterLayout=fn#12
+step: the last row grows to 5 rows
+    after the layout listener: heightCache=map[100]@8be0d24949 offsetsVersion=101 offsetsBuffer=f64[2001]@5b4be45489 offsetsBuiltVersion=101 painted={offsets:f64[2001]@5b4be45489 keys:keys#1(2000) count:2000 version:101 origin:0}
+  heights read while it grew: fewer than the 2000 rows of the list
+step: the last row grows to 6 rows
+    after the layout listener: heightCache=map[100]@b1ccf78ed0 offsetsVersion=102 offsetsBuffer=f64[2001]@7bb9061a98 offsetsBuiltVersion=102 painted={offsets:f64[2001]@7bb9061a98 keys:keys#1(2000) count:2000 version:102 origin:0}
+  heights read while it grew: fewer than the 2000 rows of the list
+step: the last row grows to 7 rows
+    after the layout listener: heightCache=map[100]@953f2392dd offsetsVersion=103 offsetsBuffer=f64[2001]@1cb0a09d60 offsetsBuiltVersion=103 painted={offsets:f64[2001]@1cb0a09d60 keys:keys#1(2000) count:2000 version:103 origin:0}
+  heights read while it grew: fewer than the 2000 rows of the list
+  ask the offsets of the last row and of the end: [5946,5953]
+    handle.subscribe ended
+    handle.subscribeLayout ended

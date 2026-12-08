@@ -1,9 +1,9 @@
-import type { Screen, StylePool } from '../cell-grid.js'
+import type { Screen, StyleHolder, StylePool } from '../cell-grid.js'
 import { cellAtIndex, CellWidth, setCellStyleId } from '../cell-grid.js'
 import type { Rectangle } from '../layout/geometry.js'
 import { selectionBounds, type SelectionState } from './selection-model.js'
 
-export class OverlayRecord {
+export class OverlayRecord implements StyleHolder {
   private readonly cells: number[] = []
 
   constructor(readonly width: number) {}
@@ -37,6 +37,22 @@ export class OverlayRecord {
     for (let i = 0; i < c.length; i += 3) {
       const index = c[i]!
       setCellStyleId(screen, index % this.width, Math.floor(index / this.width), c[i + 2]!)
+    }
+  }
+
+  eachStyle(seen: (styleId: number) => void): void {
+    const c = this.cells
+    for (let i = 0; i < c.length; i += 3) {
+      seen(c[i + 1]!)
+      seen(c[i + 2]!)
+    }
+  }
+
+  moveStyles(moved: (styleId: number) => number): void {
+    const c = this.cells
+    for (let i = 0; i < c.length; i += 3) {
+      c[i + 1] = moved(c[i + 1]!)
+      c[i + 2] = moved(c[i + 2]!)
     }
   }
 
