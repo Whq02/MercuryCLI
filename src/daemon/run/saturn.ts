@@ -11,7 +11,7 @@ import { atBootStep, type DaemonRunState } from './state.js'
 
 interface SaturnNeeds {
   concourseDispatchHandler: ReturnType<typeof makeConcourseDispatchHandler>
-  warmAdmitDoors: Pick<Parameters<typeof makeConcourseAdmitHandler>[0], 'claimWarm' | 'ensureWarm'>
+  warmAdmitDoors: Required<Pick<Parameters<typeof makeConcourseAdmitHandler>[0], 'claimWarm' | 'ensureWarm' | 'memory'>>
 }
 
 export function armSaturn(state: DaemonRunState, { concourseDispatchHandler, warmAdmitDoors }: SaturnNeeds): void {

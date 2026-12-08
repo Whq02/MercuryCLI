@@ -11,7 +11,7 @@ import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
 const FIRST_LINE_PATIENCE_MS = 3_000
 
-function hostMemory(): { totalBytes: number; availableBytes: number } {
+export function hostMemory(): { totalBytes: number; availableBytes: number } {
   return { totalBytes: totalmem(), availableBytes: process.availableMemory?.() ?? freemem() }
 }
 
@@ -21,8 +21,8 @@ export function rewarmAfterFirstLine(deps: ConcourseAdmitDeps, runnerId: string 
   const rewarm = (): void => {
     stopTimeout(patience)
     unheard?.()
-    const { totalBytes, availableBytes } = (deps.memory ?? hostMemory)()
-    if (totalBytes <= 8 * 2 ** 30 || availableBytes < 2 ** 30) return
+    const memory = deps.memory?.()
+    if (memory !== undefined && (memory.totalBytes <= 8 * 2 ** 30 || memory.availableBytes < 2 ** 30)) return
     ensureWarm(workspaceId, kit, bypassConsent)
   }
   const patience = startTimeout(rewarm, FIRST_LINE_PATIENCE_MS)
