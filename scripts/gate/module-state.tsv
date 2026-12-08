@@ -5109,6 +5109,7 @@ src/sessions/mneme/handoffAsk.ts	asked	owner	module	session (module, keyed by se
 src/sessions/mneme/journal.ts	askInstalled	process	module	process-level registration handle for journalAsk in sessionClose
 src/sessions/mneme/journal.ts	closerInstalled	process	module	process-level registration handle for journalCloser in sessionClose
 src/sessions/mneme/journal.ts	staged	owner	module	session (module, keyed by sessionId, deleted on session close in journalCloser)
+src/sessions/mneme/ledger.ts	ledgerReads	process	module	file stat-stamped memo of the lineage ledger keyed by full file path; LRU of 4 ledgers; this process's own appends update it in place
 src/sessions/mneme/lineageSession.ts	open	owner	module	session (module, cleared in closeLineageSession)
 src/sessions/mneme/lineageSession.ts	seen	owner	module	session (module, cleared in closeLineageSession)
 src/sessions/mneme/memoryEvidence.ts	HANDOFF_AGE_UNITS	process	module	load-time data; no local writer

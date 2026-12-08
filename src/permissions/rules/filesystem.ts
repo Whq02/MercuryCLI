@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { homedir, tmpdir } from 'node:os'
-import { isAbsolute, sep as platformSep, posix as posixPath } from 'node:path'
+import { isAbsolute, join, sep as platformSep, posix as posixPath } from 'node:path'
 import ignore from 'ignore'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { getOriginalCwd, getSessionId } from '../../boot/process-state/processState.js'
@@ -463,7 +463,7 @@ export function getSkillScope(filePath: string): { skillName: string; pattern: s
 
 
 export function checkEditableInternalPath(absolutePath: string, input?: Record<string, unknown>): PermissionResult {
-  const category = editableInternalCategory(expandPath(absolutePath))
+  const category = internalCategoryOfEveryForm(absolutePath, editableInternalCategory)
   if (category !== null) {
     return allow(input, { type: 'other', reason: category })
   }
@@ -471,11 +471,25 @@ export function checkEditableInternalPath(absolutePath: string, input?: Record<s
 }
 
 export function checkReadableInternalPath(absolutePath: string, input?: Record<string, unknown>): PermissionResult {
-  const category = readableInternalCategory(expandPath(absolutePath))
+  const category = internalCategoryOfEveryForm(absolutePath, readableInternalCategory)
   if (category !== null) {
     return allow(input, { type: 'other', reason: category })
   }
   return { behavior: 'passthrough', message: '' }
+}
+
+function internalCategoryOfEveryForm(absolutePath: string, categoryOf: (path: string) => string | null): string | null {
+  const expanded = expandPath(absolutePath)
+  const category = categoryOf(expanded)
+  if (category === null) return null
+  const internal = (form: string): boolean => form === expanded || homeSpellings(expandPath(form)).some(spelling => categoryOf(spelling) !== null)
+  return getResolvedWorkingDirPaths(expanded).every(internal) ? category : null
+}
+
+function homeSpellings(path: string): string[] {
+  const home = getMercuryHome()
+  const reals = getResolvedWorkingDirPaths(home).filter(real => real !== home && pathInWorkingPath(path, real))
+  return [path, ...reals.map(real => join(home, relativePath(real, path)))]
 }
 
 function isAgentMemory(path: string): boolean {
@@ -523,7 +537,7 @@ function readableInternalCategory(path: string): string | null {
   const tasksDir = normalizeCaseForComparison(joinWithSep(getMercuryHome(), 'tasks'))
   if (pathHasSegmentContainment(folded, tasksDir)) return 'tasks directory'
   const bundledRoot = normalizeCaseForComparison(getBundledSkillsRoot())
-  if (folded.startsWith(bundledRoot)) return 'bundled-skill extraction root'
+  if (pathHasSegmentContainment(folded, bundledRoot)) return 'bundled-skill extraction root'
   try {
     const projectStore = normalizeCaseForComparison(
       (require('../../sessions/transcripts/sessionStoragePortable.js') as { getProjectDir(p: string): string }).getProjectDir(getCwd()),
@@ -536,7 +550,7 @@ function readableInternalCategory(path: string): string | null {
   }
   try {
     const toolResults = normalizeCaseForComparison((require('../../engine/tool-dispatch/toolResultStorage.js') as { getToolResultsDir(): string }).getToolResultsDir())
-    if (folded.startsWith(toolResults)) return 'tool-results directory'
+    if (pathHasSegmentContainment(folded, toolResults)) return 'tool-results directory'
   } catch (error) {
     passedOver(error)
   }
@@ -1123,7 +1137,7 @@ export function checkReadPermissionForTool(
   }
   const internal = checkReadableInternalPath(expandPath(path), input)
   if (internal.behavior !== 'passthrough') return internal
-  const allowRule = matchingRuleForInput(path, context, 'read', 'allow')
+  const allowRule = allowRuleForEveryForm(resolutionSet, context, 'read')
   if (allowRule) return allow(input, { type: 'rule', rule: allowRule })
   return {
     behavior: 'ask',
@@ -1293,7 +1307,7 @@ function writeRuleDecision(
   if (context.mode === 'implement' && pathInAllowedWorkingPath(path, context, resolutionSet)) {
     return allow(input, { type: 'mode', mode: 'implement' })
   }
-  const allowRule = matchingRuleForInput(path, context, 'edit', 'allow')
+  const allowRule = allowRuleForEveryForm(resolutionSet, context, 'edit')
   if (allowRule) return allow(input, { type: 'rule', rule: allowRule })
   const outsideWorkingDir = !pathInAllowedWorkingPath(path, context, resolutionSet)
   return {
@@ -1329,6 +1343,12 @@ function toolsNarrowingDenial(
   const { narrowed, rules } = narrowing
   if (resolutionSet.length > 0 && resolutionSet.every(resolved => matchingRuleForInput(resolved, narrowed, toolType, 'allow') !== null)) return null
   return ruleDecision('deny', `${toolType === 'edit' ? 'Editing' : 'Reading'} ${path}`, context, rules[0]!, () => rules)
+}
+
+function allowRuleForEveryForm(resolutionSet: readonly string[], context: ToolPermissionContext, toolType: 'edit' | 'read'): PermissionRule | null {
+  const [spelled, ...realForms] = resolutionSet
+  const rules = (realForms.length === 0 ? [spelled] : realForms).map(form => form === undefined ? null : matchingRuleForInput(form, context, toolType, 'allow'))
+  return rules.every(rule => rule !== null) ? rules[0] ?? null : null
 }
 
 function sessionEstateAllow(

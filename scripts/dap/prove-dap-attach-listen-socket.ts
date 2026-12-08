@@ -25,7 +25,9 @@ const section = (title: string): void => {
     ? 'change: listenerAttachTarget in src/integrations/debugger/client/listener.ts'
     : title.startsWith('§4')
       ? 'change: the python attach road through the vendored debugpy (src/integrations/debugger/debugpyResolver.ts, src/integrations/debugger/client/listener.ts, start.ts)'
-      : 'change: the listener dial in src/integrations/debugger/client/start.ts and the refusal line in listenerRefusedLine, src/integrations/debugger/client/listener.ts'
+      : title.startsWith('§5')
+        ? 'change: connectTcp in src/integrations/debugger/client/wire.ts: a dial that lands after its session ended must be hung up, never adopted'
+        : 'change: the listener dial in src/integrations/debugger/client/start.ts and the refusal line in listenerRefusedLine, src/integrations/debugger/client/listener.ts'
   console.log(`\n${title}`)
 }
 
@@ -297,6 +299,39 @@ section('§4 the live leg — a real debugpy --listen program through the vendor
     }
     debuggee = null
   }
+}
+
+section('§5 a session ended while its dial is still in flight leaves no connection open at the listening program')
+{
+  const accepted: Socket[] = []
+  let left = 0
+  const listening = createServer((socket: Socket) => {
+    accepted.push(socket)
+    socket.resume()
+    socket.on('error', () => undefined)
+    socket.on('close', () => { left++ })
+  })
+  const port = await new Promise<number>(resolve =>
+    listening.listen(0, '127.0.0.1', () => {
+      const address = listening.address()
+      resolve(typeof address === 'object' && address ? address.port : 0)
+    }),
+  )
+  const spec = dapClient.resolveAdapter('listenstub')
+  check('precondition: the listener row resolves', spec !== null)
+  if (spec !== null) {
+    const session = new dapClient.DapSession('listenstub', spec, `port:${port}`, scratch, port, 'dial', { parent: null, label: 'dial-ended' }, { host: '127.0.0.1', port })
+    const attaching = session.launch({ program: `port:${port}`, mode: 'attach', port, host: '127.0.0.1' }).then(() => null, (error: Error) => error.message)
+    session.killSync()
+    const outcome = await attaching
+    const until = Date.now() + 3_000
+    while ((accepted.length === 0 || left < accepted.length) && Date.now() < until) await new Promise(r => setTimeout(r, 25))
+    check('the attach of the ended session fails', outcome !== null, outcome ?? 'attached')
+    check('precondition: the dial in flight reached the listening program', accepted.length === 1, String(accepted.length))
+    check(`the listening program sees that dial hang up (${accepted.length} accepted, ${left} gone)`, accepted.length === 1 && left === 1)
+  }
+  for (const socket of accepted) if (!socket.destroyed) socket.destroy()
+  await new Promise<void>(done => listening.close(() => done()))
 }
 
 for (const folder of [scratch, home]) {

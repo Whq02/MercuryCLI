@@ -71,6 +71,7 @@ export const LEASE_DETAIL_LIMIT = 100
 const STORE_BUSY_MS = 5000
 const STORE_WRITE_WAIT_MS = 30_000
 const STORE_WRITE_STEP_MS = 24
+const ENDED_LIFETIMES_KEPT = 256
 const owned = new Map<string, { route: StoreRoute; holder: LeaseHolder; since: number; heard: Set<string> }>()
 const ended = new Map<string, string>()
 const crewmateLifetimes = new Map<string, LaneLifetime>()
@@ -117,6 +118,17 @@ function releaseEverywhere(holder: LeaseHolder, what: string): Promise<void> {
     }))).then(() => undefined)
 }
 
+function forgetEndedLifetimes(): void {
+  let endedCount = 0
+  for (const lifetime of crewmateLifetimes.values()) if (lifetime.ended) endedCount++
+  for (const [key, lifetime] of crewmateLifetimes) {
+    if (endedCount <= ENDED_LIFETIMES_KEPT) return
+    if (!lifetime.ended || [...owned.values()].some(entry => crewmateKey(entry.holder) === key)) continue
+    crewmateLifetimes.delete(key)
+    endedCount--
+  }
+}
+
 export function beginCrewmateProjectLeases(agentId: string, signal: AbortSignal): () => Promise<void> {
   const holder = projectLeaseHolder(agentId)
   const key = crewmateKey(holder)
@@ -133,7 +145,7 @@ export function beginCrewmateProjectLeases(agentId: string, signal: AbortSignal)
     lifetime.running = false
     if (lifetime.untilSettled && !cut && !lifetime.ended) return Promise.resolve()
     lifetime.ended = true
-    ending ??= releaseEverywhere(holder, `agent ${agentId}`)
+    ending ??= releaseEverywhere(holder, `agent ${agentId}`).then(forgetEndedLifetimes)
     return ending
   }
   const onAbort = (): void => { void finish(true) }
@@ -461,4 +473,5 @@ export async function settleLaneLeases(root: string, agentId: string): Promise<v
   }
   await releaseEverywhere(holder, `lane ${agentId}`)
   await releaseHeldBy(primaryStoreRoute(root), holder)
+  forgetEndedLifetimes()
 }

@@ -1,5 +1,5 @@
 import type * as TS from 'typescript'
-import { type TsModule, type LspLocation, type LspTextEdit, type LspDocumentSymbol, type LspCallHierarchyItem, spanToRange, toUri, symbolKindOf } from './lsp.js'
+import { type TsModule, type LspLocation, type LspTextEdit, type LspDocumentSymbol, type LspCallHierarchyItem, type TextLines, linesOf, spanToRange, toUri, symbolKindOf } from './lsp.js'
 import type { SidecarState } from './state.js'
 
 export function spansToLocations(
@@ -23,12 +23,19 @@ export function navTreeToSymbols(
   text: string,
   items: TS.NavigationTree[] | undefined,
 ): LspDocumentSymbol[] {
+  return items ? symbolsOf(linesOf(text), items) : []
+}
+
+function symbolsOf(
+  lines: TextLines,
+  items: TS.NavigationTree[] | undefined,
+): LspDocumentSymbol[] {
   if (!items) return []
   const out: LspDocumentSymbol[] = []
   for (const item of items) {
     const spans = item.spans
     if (!spans || spans.length === 0) {
-      out.push(...navTreeToSymbols(text, item.childItems))
+      out.push(...symbolsOf(lines, item.childItems))
       continue
     }
     const first = spans[0]!
@@ -39,12 +46,12 @@ export function navTreeToSymbols(
       maxEnd = Math.max(maxEnd, s.start + s.length)
     }
     const selection = item.nameSpan ?? first
-    const children = navTreeToSymbols(text, item.childItems)
+    const children = symbolsOf(lines, item.childItems)
     const symbol: LspDocumentSymbol = {
       name: item.text,
       kind: symbolKindOf(item.kind),
-      range: spanToRange(text, minStart, maxEnd - minStart),
-      selectionRange: spanToRange(text, selection.start, selection.length),
+      range: lines.spanToRange(minStart, maxEnd - minStart),
+      selectionRange: lines.spanToRange(selection.start, selection.length),
     }
     if (children.length > 0) symbol.children = children
     out.push(symbol)

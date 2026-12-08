@@ -268,6 +268,8 @@ console.log('── A5 concurrency: overlapping serializes, disjoint independent
     runTextChangeSetCommit({ ownerKey: 'conc-2', source: 'changeset', planDigest: commitPlanDigest([t2]), targets: [t2] }),
   ])
   check('disjoint commits both land independently', r1.kind === 'committed' && r2.kind === 'committed' && readFileSync(solo1, 'utf8') === 'K1\n' && readFileSync(solo2, 'utf8') === 'L1\n')
+  const { _heldPathLocksForProofs } = await import('../../src/tools/engines/change-transaction/changeSetCommit.ts')
+  check('settled commits hold no path lock: the lock of a path goes when its last holder lets go', _heldPathLocksForProofs() === 0, `${_heldPathLocksForProofs()} path locks held after every commit settled — acquirePathLocks in src/tools/engines/change-transaction/changeSetCommit.ts must delete a path's entry from pathLocks when the holder that set it releases and no later commit queued behind it`)
 }
 
 console.log('── A6 the read evidence Edit accepts, through the real Read tool ──')

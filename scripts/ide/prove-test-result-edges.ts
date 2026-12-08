@@ -32,6 +32,24 @@ try {
   check('a Python test file still offers unittest', py.some(p => p.test?.framework === 'unittest'), py.map(p => p.label), 'change discoverLaunchProfiles in src/integrations/ide/launchProfiles.ts so a directory with a Python test file offers a unittest profile')
   const task = await runPreLaunchTask({ label: 'chain', refused: "task 'chain' has dependsOn — Mercury runs one plain task, not a chain" })
   check('a chain refusal does not advise retrying the same refused launch', !task.ran && task.reason.includes('dependsOn') && !task.reason.includes('then launch again'), task, 'change runPreLaunchTask in src/integrations/ide/launchTasks.ts so a refused dependsOn task returns ran false with the dependsOn reason and no advice to launch again')
+  const tailHint = 'change runPreLaunchTask in src/integrations/ide/launchTasks.ts so it keeps only the last TASK_TAIL_BYTES of the task output, dropping the oldest chunks as new ones arrive, and reads the last 8 lines from that tail'
+  const chatty = (script: string) => runPreLaunchTask({ label: 'chatty', type: 'process', argv: [process.execPath, '-e', script], cwd: root })
+  Bun.gc(true)
+  const before = process.memoryUsage().rss
+  let peak = before
+  const sampler = setInterval(() => { Bun.gc(true); peak = Math.max(peak, process.memoryUsage().rss) }, 5)
+  const flooded = await chatty(`const block = ('x'.repeat(1023) + '\\n').repeat(64); let left = 1024; const go = () => { while (left > 0) { left--; if (!process.stdout.write(block)) return void process.stdout.once('drain', go) } for (let i = 1; i <= 12; i++) process.stdout.write('tail line ' + i + '\\n'); process.exitCode = 3 }; go()`)
+  clearInterval(sampler)
+  peak = Math.max(peak, process.memoryUsage().rss)
+  const grewMiB = Math.round((peak - before) / 1048576)
+  const lastLines = flooded.ran ? '' : flooded.reason.split('\n').slice(1).join('\n')
+  check('a task that writes 64 MiB before it fails is reported by its last 8 lines while Mercury holds less than the task wrote', !flooded.ran && lastLines === Array.from({ length: 8 }, (_, i) => `tail line ${i + 5}`).join('\n') && grewMiB < 64, { grewMiB, lastLines }, tailHint)
+  const oneLine = await chatty(`process.stdout.write('x'.repeat(8 * 1048576) + 'END'); process.exitCode = 3`)
+  const reasonBytes = oneLine.ran ? 0 : Buffer.byteLength(oneLine.reason)
+  check('a failing task whose output is one 8 MiB line is reported by the end of that line, never all of it', !oneLine.ran && oneLine.reason.endsWith('xxEND') && reasonBytes < 131_072, { reasonBytes }, tailHint)
+  const justOver = await chatty(`process.stdout.write('x'.repeat(65_997) + 'END'); process.exitCode = 3`)
+  const keptBytes = justOver.ran ? 0 : Buffer.byteLength(justOver.reason.slice(justOver.reason.indexOf('\n') + 1))
+  check('a failing task that writes 66,000 bytes on one line is reported by its last 64 KiB exactly, however the output was chunked', !justOver.ran && justOver.reason.endsWith('xxEND') && keptBytes === 65_536, { keptBytes }, tailHint)
 } finally { rmSync(root, { recursive: true, force: true }) }
 if (failures) process.exit(1)
 console.log('prove-test-result-edges: GREEN')

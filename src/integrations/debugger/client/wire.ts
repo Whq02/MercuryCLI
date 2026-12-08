@@ -32,9 +32,10 @@ export class WirePart {
   }
 
   async connectTcp(port: number, host = '127.0.0.1', deadlineMs = 6_000): Promise<void> {
+    const ended = (): Error => new Error(this.needs.exitDetail() || 'adapter exited before the tcp port opened')
     const socket = await pollUntil(
       async () => {
-        if (this.needs.terminated()) throw new Error(this.needs.exitDetail() || 'adapter exited before the tcp port opened')
+        if (this.needs.terminated()) throw ended()
         const connected = await new Promise<Socket | null>(resolve => {
           const s = netConnect({ host, port }, () => resolve(s))
           s.on('error', () => resolve(null))
@@ -47,6 +48,10 @@ export class WirePart {
         throw new Error(`adapter never opened ${host}:${port} within ${deadlineMs}ms`)
       },
     )
+    if (this.needs.terminated()) {
+      socket.destroy()
+      throw ended()
+    }
     await this.adoptSocket(socket, 'adapter socket closed')
   }
 

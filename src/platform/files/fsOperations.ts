@@ -255,7 +255,11 @@ export function getPathsForPermissionCheck(inputPath: string, baseDir?: string):
         current = ancestor
       } else {
         const stats = fsImpl.lstatSync(current)
-        if (isSpecialFile(stats) || !stats.isSymbolicLink()) break
+        if (isSpecialFile(stats)) {
+          paths.add(join(fsImpl.realpathSync(dirname(current)), basename(current)))
+          break
+        }
+        if (!stats.isSymbolicLink()) break
         const target = fsImpl.readlinkSync(current)
         current = isAbsolute(target) ? target : resolve(dirname(current), target)
       }

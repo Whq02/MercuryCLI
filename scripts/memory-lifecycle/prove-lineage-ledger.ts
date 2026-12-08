@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 ;(globalThis as Record<string, unknown>).MACRO = { VERSION: '1.0.0' }
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -203,6 +203,44 @@ try {
       return e.rulings.join(',') === 'pending:1' && e.retained.join(',') === 'pending:1' && e.corrected.join(',') === 'seq:4'
     })())
     check('a record for a session the ledger does not hold is refused as null, never an invented entry', ledger.recordFile(key, 'ghost', 'x') === null && ledger.closeEntry(key, 'ghost', { outcome: 'closed' }) === null)
+  }
+
+  section('§8 a record reads the ledger once and then only what changed: its cost does not grow with the ledger, and another writer\'s line is still read')
+  {
+    const big = 'lineage-proof-big'
+    const small = 'lineage-proof-small'
+    const files = Array.from({ length: 200 }, (_, i) => `src/area-${i}/file-${i}.ts`)
+    const history = Array.from({ length: 5000 }, (_, i) => JSON.stringify({ ordinal: Math.floor(i / 10) + 1, sessionId: `past-${Math.floor(i / 10)}`, startedAt: frozenIso(), endedAt: null, engines: [{ model: 'm', at: frozenIso() }], rulings: [], retained: [], corrected: [], files: files.slice(0, (i % 10) * 20 + 20), outcome: null, handoff: null }))
+    mkdirSync(join(lineagePath(big), '..'), { recursive: true })
+    writeFileSync(lineagePath(big), `${history.join('\n')}\n`)
+    for (const key of [big, small]) {
+      ledger.openEntry(key, { sessionId: 'me', model: 'm' })
+      ledger.recordFile(key, 'me', 'src/a.ts')
+    }
+    const medianMs = (key: string): number => {
+      const runs: number[] = []
+      for (let i = 0; i < 11; i++) {
+        const t0 = performance.now()
+        ledger.recordFile(key, 'me', 'src/a.ts')
+        runs.push(performance.now() - t0)
+      }
+      return runs.sort((a, b) => a - b)[5]!
+    }
+    const smallMs = medianMs(small)
+    const bigMs = medianMs(big)
+    const megabytes = (readFileSync(lineagePath(big)).length / 1048576).toFixed(1)
+    check(`recording a file already recorded costs about as much on a ${megabytes} MB ledger as on a one-session one`, bigMs < smallMs * 10 + 1, `median ${bigMs.toFixed(3)} ms on the big ledger, ${smallMs.toFixed(3)} ms on the small one: update in src/sessions/mneme/ledger.ts must keep the ledger it read and re-read it only when the file's size, modification time or inode moved`)
+    const own = ledger.ledgerEntryOf(big, 'me')!
+    appendFileSync(lineagePath(big), `${JSON.stringify({ ...own, files: [...own.files, 'from/another/process.ts'] })}\n`)
+    check('a line another process appends is read at the next look', ledger.ledgerEntryOf(big, 'me')?.files.includes('from/another/process.ts') === true, j(ledger.ledgerEntryOf(big, 'me')?.files))
+    const next = ledger.recordFile(big, 'me', 'src/b.ts')
+    check('the next record builds on that line, never on the entry read before it', next?.files.join(',') === 'src/a.ts,from/another/process.ts,src/b.ts', j(next?.files))
+    check('the ledger read back from the file agrees with the records', j(ledger.readLedger(big).find(entry => entry.sessionId === 'me')) === j(next) && ledger.readLedger(big).length === 501, `${ledger.readLedger(big).length} sessions`)
+    writeFileSync(`${lineagePath(big)}.next`, `${JSON.stringify({ ...own, ordinal: 1, files: ['only.ts'] })}\n`)
+    renameSync(`${lineagePath(big)}.next`, lineagePath(big))
+    check('a ledger replaced under its name is read anew', ledger.readLedger(big).length === 1 && ledger.ledgerEntryOf(big, 'me')?.files.join(',') === 'only.ts', j(ledger.readLedger(big)))
+    rmSync(lineagePath(big))
+    check('a ledger removed reads as empty', ledger.readLedger(big).length === 0 && ledger.ledgerEntryOf(big, 'me') === null)
   }
 } finally {
   Date.now = realNow

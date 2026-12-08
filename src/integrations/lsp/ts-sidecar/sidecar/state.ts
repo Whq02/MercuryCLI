@@ -1,6 +1,7 @@
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
+import { getHeapStatistics } from 'node:v8'
 import type * as TS from 'typescript'
 import type { TsModule } from './lsp.js'
 import { passedOver } from '../../../../platform/errors/passedOver.js'
@@ -83,6 +84,12 @@ function isHomeOrAbove(dir: string): boolean {
   return isWithin(dir, home)
 }
 
+function heapCrowded(): boolean {
+  if (process.versions.bun !== undefined) return false
+  const heap = getHeapStatistics()
+  return heap.used_heap_size > heap.heap_size_limit / 2
+}
+
 export class SidecarState {
   readonly ts: TsModule
   readonly workspaceRoot: string
@@ -96,9 +103,26 @@ export class SidecarState {
   private docVersionCounter = 0
   settled: ((file: string) => void) | undefined
 
-  constructor(ts: TsModule, workspaceRoot: string) {
+  constructor(ts: TsModule, workspaceRoot: string, private readonly crowded: () => boolean = heapCrowded) {
     this.ts = ts
     this.workspaceRoot = workspaceRoot
+  }
+
+  private held(key: string): Project | undefined {
+    const project = this.projects.get(key)
+    if (project === undefined) return undefined
+    this.projects.delete(key)
+    this.projects.set(key, project)
+    return project
+  }
+
+  private hold(project: Project): Project {
+    if (this.crowded()) {
+      const oldest = this.projects.keys().next()
+      if (!oldest.done) this.projects.delete(oldest.value)
+    }
+    this.projects.set(project.key, project)
+    return project
   }
 
   normalize(file: string): string {
@@ -196,7 +220,7 @@ export class SidecarState {
   }
 
   loadConfiguredProject(configPath: string): Project | undefined {
-    const existing = this.projects.get(configPath)
+    const existing = this.held(configPath)
     if (existing) return existing
     const begun = Date.now()
     const parsed = this.parseConfig(configPath)
@@ -233,8 +257,7 @@ export class SidecarState {
         ),
       ),
     }
-    this.projects.set(configPath, project)
-    return project
+    return this.hold(project)
   }
 
   implicitRootFor(file: string): string {
@@ -253,7 +276,7 @@ export class SidecarState {
 
   implicitProject(root: string): Project {
     const key = `${IMPLICIT_PROJECT_KEY_PREFIX}${root}`
-    const existing = this.projects.get(key)
+    const existing = this.held(key)
     if (existing) return existing
     const ts = this.ts
     const options: TS.CompilerOptions = {
@@ -291,8 +314,7 @@ export class SidecarState {
         ts.createDocumentRegistry(ts.sys.useCaseSensitiveFileNames, root),
       ),
     }
-    this.projects.set(key, project)
-    return project
+    return this.hold(project)
   }
 
   private configPathFor(dir: string): string | undefined {

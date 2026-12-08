@@ -11,6 +11,7 @@ export interface LspServerRecord {
   crashRecoveries: number
   generation: number
   inFlightStart: Promise<void> | null
+  stops: number
   initFailures: number
   lastInitFailureAt: number
   missingComponentCall: object | undefined

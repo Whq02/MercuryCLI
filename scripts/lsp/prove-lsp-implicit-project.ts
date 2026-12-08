@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { armScratch, check, cleanup, finish, openToolDoor, TS_SIDECAR_ENTRY, writeProject } from './lspProofDoor.ts'
+import { createRequire } from 'node:module'
+import { basename, join } from 'node:path'
+import { armScratch, check, cleanup, finish, openToolDoor, REPO, TS_SIDECAR_ENTRY, writeProject } from './lspProofDoor.ts'
 
 const scratch = armScratch('lsp-implicit-project')
 process.env.MERCURY_LSP_SIDECAR_ENTRY = TS_SIDECAR_ENTRY
@@ -157,6 +158,33 @@ try {
   check('the rename from other/c.js covers other/ only — never the package.json folder that encloses the starting folder', !sibling.isError && JSON.stringify(files(sibling.data)) === JSON.stringify([join(ws, 'other/c.js'), join(ws, 'other/d.js')]), sibling.text)
 } finally {
   await door.close()
-  cleanup(scratch)
 }
+
+console.log('§7 with the heap crowded, the sidecar lets go of the project it used longest ago before it builds another, and a file of that project is answered again')
+{
+  const { SidecarState } = await import('../../src/integrations/lsp/ts-sidecar/sidecar/state.ts')
+  const typescript = join(REPO, 'node_modules', 'typescript', 'lib', 'typescript.js')
+  const held = join(scratch, 'held')
+  const roots = ['one', 'two', 'three'].map(name => writeProject(held, name, { 'package.json': JSON.stringify({ name, private: true, type: 'module' }), 'main.ts': `export const ${name}: number = 'not a number'\n` }))
+  let crowded = false
+  const state = new SidecarState(createRequire(typescript)(typescript), held, () => crowded)
+  const kept = (): string => state.allProjects().map(project => basename(project.rootDir)).join(',')
+  const errorsIn = (root: string): string => {
+    const file = join(root, 'main.ts')
+    return JSON.stringify(state.projectFor(file).service.getSemanticDiagnostics(file).map(diagnostic => diagnostic.code))
+  }
+  const hint = 'src/integrations/lsp/ts-sidecar/sidecar/state.ts must keep its projects in the order they were last used (held) and, when the heap is crowded, let go of the oldest before it holds a new one (hold)'
+  errorsIn(roots[0]!)
+  errorsIn(roots[1]!)
+  errorsIn(roots[0]!)
+  check('with room to spare every project is kept, the one used last at the end', kept() === 'two,one', `${kept()}; ${hint}`)
+  crowded = true
+  const third = errorsIn(roots[2]!)
+  check('crowded, a new project lets go of the one used longest ago (two), never the one used last (one)', kept() === 'one,three', `${kept()}; ${hint}`)
+  check('the new project answers its file', third === '[2322]', third)
+  crowded = false
+  const again = errorsIn(roots[1]!)
+  check('a file of the project let go is answered again, as before', again === '[2322]' && kept() === 'one,three,two', `${again} ${kept()}; ${hint}`)
+}
+cleanup(scratch)
 finish('prove-lsp-implicit-project')

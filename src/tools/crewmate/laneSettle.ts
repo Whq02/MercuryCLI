@@ -47,7 +47,10 @@ export async function foldLaneAtSettle(lane: { agentId: AgentId; worktreePath: s
       ...(lane.name !== undefined ? { name: lane.name } : {}),
     },
     ports,
-  )
+  ).catch(async (error: unknown) => {
+    await settleLaneLeases(lane.worktreePath, lane.agentId)
+    throw error
+  })
   if (verdict === null) {
     if (ask.leases !== undefined && ask.leases.length > 0) await settleLaneLeases(lane.worktreePath, lane.agentId)
     return false

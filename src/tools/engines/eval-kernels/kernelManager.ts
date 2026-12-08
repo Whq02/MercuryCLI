@@ -225,10 +225,11 @@ export class EvalKernelManager {
   private enqueue<T>(key: string, work: () => Promise<T>): Promise<T> {
     const prev = this.chains.get(key) ?? Promise.resolve()
     const next = prev.then(work, work)
-    this.chains.set(
-      key,
-      next.catch(passedOverAs(undefined)),
-    )
+    const tail = next.catch(passedOverAs(undefined))
+    this.chains.set(key, tail)
+    void tail.then(() => {
+      if (this.chains.get(key) === tail) this.chains.delete(key)
+    })
     return next
   }
 

@@ -124,6 +124,60 @@ section('§3 control: a running server is stopped as before')
   check('the running child is gone after shutdown', await until(() => !alive(pid), 5_000), `pid ${pid} still alive; shutdown in src/integrations/lsp/LSPServerManager.ts must stop every server that is not stopped`)
 }
 
+section('§4 a stop while a start is under way wins: no child outlives it, and the start it cut short is not counted as a failed start')
+{
+  const { createLSPServerInstance } = await import(path.join(SRC, 'integrations/lsp/LSPServerInstance.ts'))
+  type Instance = { state: string; lastError: Error | undefined; start(): Promise<void>; stop(): Promise<unknown>; restart(): Promise<unknown> }
+  const instance = (name: string): Instance =>
+    createLSPServerInstance(name, {
+      command: process.execPath,
+      args: [FAKE],
+      extensionToLanguage: { '.fake': 'fake' },
+      transport: 'stdio',
+      env: { FAKE_LSP_MODE: 'slow-init', FAKE_LSP_INIT_DELAY_MS: '1500', FAKE_LSP_PID_FILE: PID_FILE },
+      workspaceFolder: PROJECT,
+      startupTimeout: 8000,
+      shutdownTimeout: 1500,
+      scope: 'dynamic',
+      source: 'shutdown-starting-proof',
+    })
+  const stopHint = 'start in src/integrations/lsp/LSPServerInstance.ts must notice a stop that ran while it awaited (a stop count on the server record, read after every await), end the child it spawned and leave state, initFailures and lastError to stop; stop must wait for that start to unwind'
+  const spawnedSince = (count: number): number[] => pids().slice(count)
+  const shown = (server: Instance, children: number[]): string => `state ${server.state}, lastError ${server.lastError?.message ?? 'none'}, children ${children.map(pid => `${pid}:${alive(pid) ? 'alive' : 'gone'}`).join(',') || 'none'}`
+
+  const early = instance('early-stop')
+  const earlyCount = pids().length
+  const earlyStart = early.start()
+  earlyStart.catch(() => {})
+  await early.stop()
+  const earlySettled = await settle(earlyStart, 12_000)
+  check('a stop before the child is spawned leaves no child and no running server', earlySettled === 'settled' && early.state === 'stopped' && spawnedSince(earlyCount).every(pid => !alive(pid)), `${shown(early, spawnedSince(earlyCount))}; ${stopHint}`)
+  await early.stop()
+
+  const mid = instance('handshake-stop')
+  const midCount = pids().length
+  const midStart = mid.start()
+  midStart.catch(() => {})
+  check('precondition: the child is spawned and in its handshake', await until(() => spawnedSince(midCount).length > 0, 3_000) && mid.state === 'starting', shown(mid, spawnedSince(midCount)))
+  await mid.stop()
+  const midSettled = await settle(midStart, 6_000)
+  check('a stop during the handshake ends stopped with its child gone, not in error', midSettled === 'settled' && mid.state === 'stopped' && mid.lastError === undefined && spawnedSince(midCount).every(pid => !alive(pid)), `${shown(mid, spawnedSince(midCount))}; ${stopHint}`)
+  const again = await mid.start().then(() => 'started', (error: Error) => error.message)
+  check('the server starts again at once: the stop was not counted as a failed start', again === 'started' && mid.state === 'running', `${again}; ${shown(mid, spawnedSince(midCount))}; ${stopHint}`)
+  await mid.stop()
+
+  const turned = instance('restart-starting')
+  const turnedCount = pids().length
+  const turnedStart = turned.start()
+  turnedStart.catch(() => {})
+  await until(() => spawnedSince(turnedCount).length > 0, 3_000)
+  const restarted = await turned.restart().then(() => 'restarted', (error: Error) => error.message)
+  const children = spawnedSince(turnedCount)
+  check('a restart while the server is starting brings it up running on one live child', restarted === 'restarted' && turned.state === 'running' && children.filter(alive).length === 1, `${restarted}; ${shown(turned, children)}; ${stopHint}`)
+  await turned.stop()
+  check('no child of this section outlives its stop', await until(() => spawnedSince(earlyCount).every(pid => !alive(pid)), 5_000), shown(turned, spawnedSince(earlyCount)))
+}
+
 rmSync(SCRATCH, { recursive: true, force: true })
 console.log(failures === 0 ? '\nprove-lsp-shutdown-starting: ALL PASS' : `\nprove-lsp-shutdown-starting: ${failures} FAIL`)
 process.exit(failures === 0 ? 0 : 1)

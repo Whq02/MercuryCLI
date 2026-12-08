@@ -63,6 +63,10 @@ export function isLspStartFailure(err: unknown): err is LspStartFailure {
   return err instanceof Error && err.name === 'LspStartFailure'
 }
 
+function stoppedWhileStarting(server: string): Error {
+  return new Error(`LSP server ${server} was stopped before it finished starting`)
+}
+
 const INIT_BACKOFF_BASE_MS = 15_000
 const INIT_BACKOFF_MAX_MS = 5 * 60_000
 
@@ -229,6 +233,7 @@ export function createLSPServerInstance(name: string, config: ScopedLspServerCon
     crashRecoveries: 0,
     generation: 0,
     inFlightStart: null,
+    stops: 0,
     initFailures: 0,
     lastInitFailureAt: 0,
     missingComponentCall: undefined,
@@ -312,15 +317,19 @@ export function createLSPServerInstance(name: string, config: ScopedLspServerCon
     let settled = false
     let flight: Promise<void> | undefined
     flight = (async () => {
+      const stops = server.stops
+      const cut = (): boolean => server.stops !== stops
       setState('starting')
       try {
         const client = await ensureClient()
+        if (cut()) throw stoppedWhileStarting(name)
         let spawned = false
         try {
           const workspaceFolder = config.workspaceFolder ?? getCwd()
           const env = { ...languageServerEnv(), ...(config.env ?? {}) }
           await client.start(config.command, config.args ?? [], { env, cwd: workspaceFolder })
           spawned = true
+          if (cut()) throw stoppedWhileStarting(name)
           const initParams = buildInitializeParams(workspaceFolder, config.initializationOptions)
           const initPromise = client.initialize(initParams)
           if (config.startupTimeout !== undefined && config.startupTimeout > 0) {
@@ -330,6 +339,7 @@ export function createLSPServerInstance(name: string, config: ScopedLspServerCon
           } else {
             await initPromise
           }
+          if (cut()) throw stoppedWhileStarting(name)
           server.startTime = Date.now()
           server.lastActivityAt = server.startTime
           server.initFailures = 0
@@ -340,6 +350,7 @@ export function createLSPServerInstance(name: string, config: ScopedLspServerCon
           setState('running')
           armIdleTimer()
         } catch (err) {
+          const cutShort = cut()
           if (spawned) {
             try {
               await client.stop()
@@ -347,6 +358,7 @@ export function createLSPServerInstance(name: string, config: ScopedLspServerCon
               passedOver(stopErr)
             }
           }
+          if (cutShort) throw stoppedWhileStarting(name)
           server.initFailures++
           server.lastInitFailureAt = lspLedgerNow()
           const wrapped = startFailure(name, server.initFailures, err)
@@ -375,6 +387,7 @@ export function createLSPServerInstance(name: string, config: ScopedLspServerCon
   function stop(): Promise<LSPStopResult | undefined> {
     if (server.state === 'stopped') return Promise.resolve(undefined)
     if (server.inFlightStop !== null) return server.inFlightStop
+    server.stops++
     clearIdleTimer()
     setState('stopping')
     let settled = false
@@ -383,7 +396,9 @@ export function createLSPServerInstance(name: string, config: ScopedLspServerCon
       try {
         const stopOpts =
           config.shutdownTimeout !== undefined ? { gracefulTimeoutMs: config.shutdownTimeout } : undefined
+        const starting = server.inFlightStart
         const result = server.client !== null ? await server.client.stop(stopOpts) : undefined
+        if (starting !== null) await Promise.allSettled([starting])
         setState('stopped')
         return result
       } catch (err) {

@@ -23,6 +23,7 @@ interface TasksJsonTask {
 }
 
 const TASK_TIMEOUT_MS = 300_000
+const TASK_TAIL_BYTES = 65_536
 const SHELL_OPERATORS = /[|&;<>()$`\\"'*?~\n]/
 
 function readTasksJson(root: string): { tasks: TasksJsonTask[] } | { missing: true } | { error: string } {
@@ -117,11 +118,26 @@ export async function runPreLaunchTask(task: PreLaunchTask, signal?: AbortSignal
     stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...subprocessEnv(), NO_COLOR: '1', ...(task.env ?? {}) },
   })
-  const chunks: Buffer[] = []
-  child.stdout?.on('data', (chunk: Buffer) => chunks.push(chunk))
-  child.stderr?.on('data', (chunk: Buffer) => chunks.push(chunk))
+  const tailChunks: Buffer[] = []
+  let tailBytes = 0
+  let cut = false
+  const append = (chunk: Buffer): void => {
+    tailChunks.push(chunk)
+    tailBytes += chunk.length
+    while (tailBytes > TASK_TAIL_BYTES) {
+      const over = tailBytes - TASK_TAIL_BYTES
+      const oldest = tailChunks[0]!
+      if (oldest.length <= over) tailChunks.shift()
+      else tailChunks[0] = oldest.subarray(over)
+      tailBytes -= Math.min(oldest.length, over)
+      cut = true
+    }
+  }
+  child.stdout?.on('data', append)
+  child.stderr?.on('data', append)
   const settlement = await settleChildRun(child, { timeoutMs: TASK_TIMEOUT_MS, ...(signal ? { signal } : {}) })
-  const tail = Buffer.concat(chunks).toString('utf8').trim().split('\n').slice(-8).join('\n')
+  const kept = Buffer.concat(tailChunks).toString('utf8')
+  const tail = (cut ? kept.slice(kept.indexOf('\n') + 1) : kept).trim().split('\n').slice(-8).join('\n')
   if (settlement.spawnError) {
     return { ran: false, label: task.label, reason: `preLaunchTask '${task.label}' could not start: ${settlement.spawnError}` }
   }

@@ -174,7 +174,10 @@ export class LifePart {
       passedOver(error)
     }
     const adapter = this.needs.child()
-    if (adapter && adapter.exitCode === null) adapter.kill('SIGKILL')
+    if (adapter && adapter.exitCode === null) {
+      strikeProcessGroupNow(adapter, 'SIGKILL')
+      adapter.kill('SIGKILL')
+    }
     this.session.terminated = true
     for (const [, p] of this.needs.wire().pending()) {
       p.cancelDeadline()

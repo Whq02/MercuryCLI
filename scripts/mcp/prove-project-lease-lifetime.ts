@@ -141,6 +141,22 @@ try {
   check('ending a lifetime releases every project it touched', !(await paths()).includes('pending-new.ts') && (await paths(secondRoot)).length === 0)
   const late = await takeProjectLeases(root, ['late.ts'], holder).then(() => '', error => String(error))
   check('a late take after the agent ended is refused', late.includes('agent has ended') && !(await paths()).includes('late.ts'), late)
+
+  const heapNow = (): number => {
+    Bun.gc(true)
+    return process.memoryUsage().heapUsed
+  }
+  const churn = async (from: number, count: number): Promise<void> => {
+    for (let at = from; at < from + count; at++) await beginCrewmateProjectLeases(`a${String(at).padStart(16, '0')}`, new AbortController().signal)()
+  }
+  await churn(0, 2_000)
+  const heapBefore = heapNow()
+  await churn(2_000, 20_000)
+  const keptMB = (heapNow() - heapBefore) / 1e6
+  check('20,000 more finished lease lifetimes keep under 1 MB: the record of ended agents is bounded', keptMB < 1, `${keptMB.toFixed(2)} MB kept`)
+  const churnHolder = projectLeaseHolder(`a${String(21_999).padStart(16, '0')}`)
+  const lateAfterChurn = await takeProjectLeases(root, ['late-churn.ts'], churnHolder).then(() => '', error => String(error))
+  check('the agent that ended last is still refused a late take', lateAfterChurn.includes('agent has ended') && !(await paths()).includes('late-churn.ts'), lateAfterChurn)
 } finally {
   await releaseProjectLeases(root, foreign)
   const { runCleanupFunctions } = await import('../../src/platform/processes/cleanupRegistry.ts')
