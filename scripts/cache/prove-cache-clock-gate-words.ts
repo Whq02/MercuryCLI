@@ -38,7 +38,6 @@ state.setIsInteractive(true)
 section('§1 a key-billed seat: the clock stays off and the reading says which gate held (the field row M39-03, 1B-02)', 'change cacheClockSnapshot and cacheClockTtlDecision in src/platform/cache-clock/cacheClock.ts, or promptCache1hEligibility and getCacheControl in src/models/roads/anthropic/requestParams.ts')
 {
   clock.resetCacheClockForTesting()
-  state.setPromptCache1hEligible(null)
   state.setLastApiCompletionTimestamp(null)
   const first = control()
   const before = snapshot()
@@ -54,7 +53,6 @@ section('§1 a key-billed seat: the clock stays off and the reading says which g
 section('§2 a seat that becomes eligible: the clock engages at a cold boundary, never on a warm prefix', 'change cacheClockTtlDecision in src/platform/cache-clock/cacheClock.ts so the clock engages only at a cold boundary and stays latched')
 {
   clock.resetCacheClockForTesting()
-  state.setPromptCache1hEligible(null)
   state.setLastApiCompletionTimestamp(null)
   const start = Date.now()
   const latchedOff = clock.cacheClockTtlDecision({ eligible: false, ineligible: 'the claude.ai account is on extra usage (fixture)', now: start })

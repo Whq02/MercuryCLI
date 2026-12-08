@@ -11,8 +11,9 @@ for (const key of ['MERCURY_MODEL', 'ANTHROPIC_AUTH_TOKEN', 'MERCURY_OAUTH_TOKEN
 }
 process.env.MERCURY_CONFIG_DIR = mkdtempSync(join(tmpdir(), 'fork-ttl-'))
 process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
-process.env.ANTHROPIC_API_KEY = 'fixture-key'
-process.env.MERCURY_CACHE_CLOCK = '0'
+delete process.env.ANTHROPIC_API_KEY
+process.env.MERCURY_OAUTH_TOKEN = 'fixture-subscriber-token'
+process.env.MERCURY_CACHE_CLOCK = '1'
 
 let failures = 0
 let checks = 0
@@ -40,7 +41,7 @@ process.env.ANTHROPIC_BASE_URL = api.url
 
 const { enableConfigs } = await import('../../src/platform/settings/config.ts')
 enableConfigs()
-const bootstrap = await import('../../src/boot/process-state/processState.ts')
+const clock = await import('../../src/platform/cache-clock/cacheClock.ts')
 const { routedCallModel } = await import('../../src/models/roads/callModelRouter.ts')
 const { runForkedAgent } = await import('../../src/crew/agents/forkedAgent.ts')
 const { createUserMessage } = await import('../../src/engine/messages/messages.ts')
@@ -177,9 +178,9 @@ const allWord = (system: Array<string | null>, word: string | null): boolean => 
 
 section('§1 default lifetimes match across query sources')
 {
-  bootstrap.setPromptCache1hEligible(true)
-
   const parent = markersOf(await parentRequest())
+  const snapshot = clock.cacheClockSnapshot()
+  check('the parent has an engaged 5m clock, not missing consent or a disabled clock', snapshot.engaged && snapshot.ttl === '5m', j(snapshot), ttlWhere)
   check('parent markers use the default lifetime', allWord(parent.system, null) && parent.message === null, j(parent), ttlWhere)
 
   const fork = markersOf(await forkRequest('compact'))
@@ -192,7 +193,9 @@ section('§1 default lifetimes match across query sources')
 
 section('§2 an explicit one-hour lifetime applies to every request')
 {
-  process.env.MERCURY_CACHE_CLOCK = '1'
+  clock.resetCacheClockForTesting()
+  delete process.env.MERCURY_OAUTH_TOKEN
+  process.env.ANTHROPIC_API_KEY = 'fixture-key'
   process.env.MERCURY_CACHE_TTL = '1h'
 
   const parent = markersOf(await parentRequest())

@@ -551,15 +551,6 @@ export function clearSystemPromptSectionState(): void {
   cacheLatches.systemPromptSectionCache.clear()
 }
 
-export function getPromptCache1hEligible(): boolean | null {
-  return cacheLatches.promptCache1hEligible
-}
-
-export function setPromptCache1hEligible(eligible: boolean | null): void {
-  cacheLatches.promptCache1hEligible = eligible
-}
-
-
 export function addInvokedSkill(
   skillName: string,
   skillPath: string,

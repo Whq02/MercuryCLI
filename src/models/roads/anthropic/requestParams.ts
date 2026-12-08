@@ -1,10 +1,7 @@
 import { flagEnabled, flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import type { MessageParam } from '../../../engine/message-shapes/wire.js'
 import type { AnthropicOutputConfig as BetaOutputConfig } from './anthropicWire.js'
-import {
-  getSessionId,
-  setPromptCache1hEligible,
-} from 'src/boot/process-state/processState.js'
+import { getSessionId } from 'src/boot/process-state/processState.js'
 import { getOauthAccountInfo, hasStoredOAuthToken, isAnthropicAuthEnabled, isClaudeAISubscriber, readAnthropicPreferredSource } from '../../sign-in/credentials/auth.js'
 import {
   getModelBetas,
@@ -83,12 +80,6 @@ export function getCacheControl(ttl?: '5m' | '1h' | null): {
 }
 
 export function promptCache1hEligibility(): { eligible: boolean; reason: string | null } {
-  const reading = eligibilityReading()
-  setPromptCache1hEligible(reading.eligible)
-  return reading
-}
-
-function eligibilityReading(): { eligible: boolean; reason: string | null } {
   if (isClaudeAISubscriber()) {
     if (currentLimits.isUsingOverage) return { eligible: false, reason: 'the claude.ai account is on extra usage, billed per token — the 1h tier costs 2x on writes; MERCURY_CACHE_TTL=1h pins it as billing consent' }
     return { eligible: true, reason: null }

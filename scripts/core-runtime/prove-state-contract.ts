@@ -109,7 +109,6 @@ const OBSERVABLES: Array<{
   { key: 'promptId', family: 'apiCapture', scope: 'conversation', read: () => state.getPromptId() },
   { key: 'lastMainRequestId', family: 'apiCapture', scope: 'conversation', read: () => state.getLastMainRequestId() },
   { key: 'lastApiCompletionTimestamp', family: 'apiCapture', scope: 'conversation', read: () => state.getLastApiCompletionTimestamp() },
-  { key: 'promptCache1hEligible', family: 'latches', scope: 'session', read: () => state.getPromptCache1hEligible() },
   { key: 'systemPromptSectionCache', family: 'caches', scope: 'session', read: () => state.getSystemPromptSectionCache() },
   { key: 'isInteractive', family: 'posture', scope: 'session', read: () => state.getIsInteractive() },
   { key: 'isNonInteractive', family: 'posture', scope: 'derived', read: () => state.getIsNonInteractiveSession() },
@@ -239,7 +238,7 @@ section('LAW EXPORT-SURFACE — the frozen facade lock')
     'getLastApiCompletionTimestamp',
     'getLastInteractionTime', 'getLastMainRequestId', 'getEngineModelOverride', 'getMainThreadAgentType', 'getModelChoice', 'getModelStrings', 'getModelUsage', 'getOriginalCwd',
     'getPlanSlugCache', 'getProjectRoot',
-    'getPromptCache1hEligible', 'getPromptId',
+    'getPromptId',
     'getQuestionPreviewFormat', 'getRegisteredHooks',
     'getSdkBetas', 'getSessionSovereign',
     'getSessionId',
@@ -272,7 +271,7 @@ section('LAW EXPORT-SURFACE — the frozen facade lock')
     'setLastMainRequestId',
     'setEngineModelOverride', 'setMainThreadAgentType', 'setModelChoice', 'setModelStrings',
     'setOriginalCwd', 'setProjectRoot',
-    'setPromptCache1hEligible', 'setQuestionPreviewFormat',
+    'setQuestionPreviewFormat',
     'setSdkBetas',
     'setSessionSovereign', 'setSessionPermissionModeResolution',
     'setSessionPersistenceDisabled', 'setSessionTrustAccepted',
@@ -763,7 +762,6 @@ section('LAW SCOPE-DELTA — every reset entry point, exact field-by-field')
     state.setLastMainRequestId('req-populate')
     state.setLastApiCompletionTimestamp(123456)
     state.setLastAPIRequest({ model: 'pop' } as never)
-    state.setPromptCache1hEligible(true)
     state.setSystemPromptSectionCacheEntry('section-a', 'value-a')
     state.setIsInteractive(true)
     state.setAssistantSessionActive(true)
