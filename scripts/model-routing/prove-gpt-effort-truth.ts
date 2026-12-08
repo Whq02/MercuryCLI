@@ -144,8 +144,6 @@ const liveModel = (efforts: string[], def?: string) =>
 
   check('effort ceiling on Sol is max', effort.getMaxSupportedEffortLevel('gpt-5.6-sol') === 'max')
   check('effort ceiling on Terra is xhigh', effort.getMaxSupportedEffortLevel('gpt-5.6-terra') === 'xhigh')
-
-  check("the 'max' description names the GPT family when a live vocabulary serves it", effort.getEffortLevelDescription('max').includes('GPT'), effort.getEffortLevelDescription('max'))
 }
 
 {

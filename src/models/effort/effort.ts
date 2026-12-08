@@ -494,7 +494,7 @@ export function getEffortLevelDescription(level: EffortLevel): string {
     case 'medium': return "The middle road — a normal implementation plus the tests that go with it."
     case 'high': return "Thorough — implementation with substantial test coverage and written documentation."
     case 'xhigh': return `Extra depth of reasoning — the right pick for difficult coding and long agentic runs · ${effortFamiliesLabel(modelSupportsXHighEffort)}`
-    case 'max': return `The model's fullest capability and deepest reasoning · ${effortFamiliesLabel(modelSupportsMaxEffort)}`
+    case 'max': return "The model's fullest capability and deepest reasoning."
   }
 }
 

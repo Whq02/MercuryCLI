@@ -15,13 +15,17 @@ console.log(' trust telemetry + account identity — proof')
 console.log('============================================================')
 
 {
-  const { getEffortLevelDescription, modelSupportsXHighEffort, modelSupportsMaxEffort } =
+  const { effortFamiliesLabel, getEffortLevelDescription, modelSupportsXHighEffort, modelSupportsMaxEffort } =
     await import('../../src/models/effort/effort.ts')
   const xhigh = getEffortLevelDescription('xhigh')
   const max = getEffortLevelDescription('max')
   check('Sonnet 5 appears in the xhigh copy (catalog: supportsXHigh)', xhigh.includes('Sonnet 5'), xhigh)
-  check('the max copy covers the Sonnet tier honestly', /Sonnet 4\.6\+|Sonnet 5/.test(max), max)
-  check('Fable appears in both', xhigh.includes('Fable') && max.includes('Fable'))
+  check('Fable appears in the xhigh copy', xhigh.includes('Fable'), xhigh)
+  check(
+    'the max copy says what the level is and names no model family',
+    effortFamiliesLabel(() => true).split(', ').every(family => !max.includes(family)),
+    max,
+  )
   check(
     'copy agrees with the predicates for Sonnet 5',
     modelSupportsXHighEffort('claude-sonnet-5') === xhigh.includes('Sonnet 5') &&
