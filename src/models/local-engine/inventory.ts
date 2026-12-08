@@ -8,7 +8,7 @@ import { servedByEngine } from './serve.js'
 import { ENGINE_CHECKPOINTS, QWEN_2B_GGUF, type EngineCheckpoint } from './server/models.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 
-export type EngineServedRow = Pick<EngineServed, 'repo' | 'window' | 'port' | 'promptCacheGib'>
+export type EngineServedRow = Pick<EngineServed, 'repo' | 'window' | 'port' | 'promptCacheGib'> & { host?: string }
 
 export type InventoryIo = EngineIo & {
   cacheRoot?: string
@@ -34,7 +34,7 @@ function rowOfCheckpoint(point: EngineCheckpoint, machine: EngineMachine, disk: 
     window,
     qualified: point.qualified,
     promptCacheGib: served?.promptCacheGib ?? point.promptCacheGib,
-    ...(served !== undefined ? { port: served.port } : {}),
+    ...(served !== undefined ? { port: served.port, ...(served.host !== undefined ? { host: served.host } : {}) } : {}),
     bytesOnDisk: disk.bytes,
     ...(disk.complete ? {} : { downloadBytes: point.downloadBytes }),
     ladder,

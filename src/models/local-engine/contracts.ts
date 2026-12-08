@@ -34,6 +34,7 @@ export type EngineModelRow = {
   qualified: boolean
   promptCacheGib: number
   port?: number
+  host?: string
   bytesOnDisk: number
   downloadBytes?: number
   ladder: readonly EngineLadderRung[]

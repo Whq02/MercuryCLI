@@ -71,6 +71,10 @@ const pad = (key: string): string => key.padEnd(KEY)
 const tok = (window: number): string => tokensWords(window)
 const gib = (value: number): string => gibWords(value * GIB)
 const one = (value: number): string => value.toFixed(1).replace(/\.0$/, '')
+const servingAt = (row: EngineModelRow): string => {
+  const host = row.host === undefined ? '127.0.0.1' : row.host.includes(':') ? `[${row.host}]` : row.host
+  return row.port === undefined ? host : `${host}:${row.port}`
+}
 
 function wrapCells(text: string, width: number): string[] {
   const out: string[] = []
@@ -227,7 +231,7 @@ function modelChoice(facts: EnginePickerFacts, ui: EnginePickerUi, row: EngineMo
       engine: {
         state: { text: current ? 'current' : 'serving', tone: 'teal' },
         memory: projected(),
-        card: width => [...kv('serving', `on 127.0.0.1${row.port !== undefined ? `:${row.port}` : ''}`, width, 'secondary'), ...kv('service', `${ENGINE_WORDS} · started outside Mercury`, width), ...engineLines(row, undefined, width)],
+        card: width => [...kv('serving', `on ${servingAt(row)}`, width, 'secondary'), ...kv('service', `${ENGINE_WORDS} · started outside Mercury`, width), ...engineLines(row, undefined, width)],
         keys: current ? {} : { enter: { words: '↵ switch', act: { kind: 'switch', id } } },
       },
     }
@@ -241,7 +245,7 @@ function modelChoice(facts: EnginePickerFacts, ui: EnginePickerUi, row: EngineMo
         state: { text: current ? 'current' : 'serving', tone: 'teal' },
         memory: projected(),
         card: width => [
-          ...kv('serving', `on 127.0.0.1${row.port !== undefined ? `:${row.port}` : ''}`, width, 'secondary'),
+          ...kv('serving', `on ${servingAt(row)}`, width, 'secondary'),
           ...(restart
             ? [strip(row, at, `↵ restarts it at ${tok(at)}`), ...memoryLine(fit, width), ...willRun(willRunOf(facts, row, at), width)]
             : [strip(row, at, '←→ restarts it at another window'), ...kv('service', `${ENGINE_WORDS} · ${facts.engineWords} · started by Mercury · prompt cache ${one(row.promptCacheGib)} GiB`, width)]),

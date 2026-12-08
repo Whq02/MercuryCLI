@@ -333,6 +333,36 @@ section("§4b an engine started outside Mercury (from the command line: no recor
   await discovery.refreshLocalDiscovery({ force: true })
 }
 
+section('§4c an engine started outside Mercury that listens away from 127.0.0.1: its card names the address discovery found it on')
+{
+  const away = createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify(req.url === '/health' ? { status: 'ok', model: 'qwen3.5-2b', version: '1.1.5', backend: 'metal', served_by: 'mercury-llamacpp' } : { object: 'list', data: [{ id: 'qwen3.5-2b', object: 'model', created: 1, owned_by: 'mercury', served_by: 'mercury-llamacpp', context_length: 32_768 }] }))
+  })
+  const bound = (host: string): Promise<boolean> =>
+    new Promise(resolve => {
+      away.once('error', () => resolve(false))
+      away.listen(0, host, () => resolve(true))
+    })
+  const host = (await bound('::1')) ? '::1' : (await bound('127.0.0.2')) ? '127.0.0.2' : undefined
+  if (host === undefined) console.log('  [SKIP] this box binds neither ::1 nor 127.0.0.2: an engine away from 127.0.0.1 is not drawn here')
+  else {
+    const port = (away.address() as AddressInfo).port
+    const shown = host.includes(':') ? `[${host}]:${port}` : `${host}:${port}`
+    process.env.MERCURY_LOCAL_PROBE_TARGETS = `mercury=http://${shown}`
+    await discovery.refreshLocalDiscovery({ force: true })
+    const read = await factsFor({ ramGib: 8, served: [], discovered: discovery.cachedLocalModels() })
+    const run = await open(read, 'claude-opus-5-5')
+    await walkTo(run.m, 'Qwen3.5 2B')
+    const card = flat(run.m)
+    check(`its card says it serves on ${shown}, where discovery found it, not on 127.0.0.1`, card.includes(`serving   on ${shown}`) && !card.includes(`127.0.0.1:${port}`), `${card.split('\n').find(line => line.startsWith('serving')) ?? card} — the serving line is written in src/screen/local-engine/engineRows.ts`)
+    run.m.unmount()
+    process.env.MERCURY_LOCAL_PROBE_TARGETS = 'none'
+    await discovery.refreshLocalDiscovery({ force: true })
+  }
+  away.close()
+}
+
 section('§5 llama.cpp absent: the install row stands first where Mercury installs it in place, and says what the machine needs where it does not')
 {
   const mac = await open(await factsFor({ llama: LLAMA_ABSENT }), 'claude-opus-5-5')
