@@ -1,21 +1,28 @@
 import { getSessionId } from '../../boot/process-state/processState.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { escapeRegExp } from '../../platform/text/strings.js'
 
 const refusedFields = new Set<string>()
-const FIELD_REFUSAL_WORDS = /unsupported|unknown|unrecognized|not allowed|not permitted|extra inputs|unexpected|invalid|not supported/i
-const ACCEPTED_FIELDS = /\b(?:expected|one of|supported|allowed|valid|accepted|available)\b/i
+const QUALIFIERS = /\b(?:(not\s+(?:an?\s+)?(?:expected|one\s+of|supported|allowed|permitted|valid|accepted|available)|unsupported|unknown|unrecognized|unexpected|invalid|extra\s+inputs)|expected|one\s+of|supported|allowed|permitted|valid|accepted|available)\b/gi
 
 const recordOf = (value: unknown): Record<string, unknown> | undefined => typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : undefined
 
+function wordsRefuseField(words: unknown, field: string): boolean {
+  if (typeof words !== 'string') return false
+  const qualifiers = [...words.matchAll(QUALIFIERS)].map(match => ({ start: match.index, end: match.index + match[0].length, refusing: match[1] !== undefined }))
+  const named = new RegExp(String.raw`(?<![\w-])${escapeRegExp(field)}(?![\w-])`, 'g')
+  return [...words.matchAll(named)].some(({ index }) => (qualifiers.findLast(q => q.end <= index) ?? qualifiers.find(q => q.start >= index + field.length))?.refusing === true)
+}
+
 function refusalNamesField(text: string, field: string): boolean {
-  const offends = (words: unknown): boolean => typeof words === 'string' && words.split(ACCEPTED_FIELDS)[0]?.includes(field) === true && FIELD_REFUSAL_WORDS.test(text)
   let parsed: unknown
-  try { parsed = JSON.parse(text) } catch { return offends(text) }
+  try { parsed = JSON.parse(text) } catch { return wordsRefuseField(text, field) }
   const body = recordOf(parsed)
   const error = recordOf(body?.error)
-  if (error?.param === field || body?.param === field) return true
-  if (Array.isArray(body?.detail) && body.detail.some(item => { const loc = recordOf(item)?.loc; return Array.isArray(loc) && loc.at(-1) === field })) return true
-  return [error?.message, body?.error, body?.message, body?.detail].some(offends)
+  const param = [error?.param, body?.param].find(value => typeof value === 'string' && value !== '')
+  if (param !== undefined) return param === field
+  if (Array.isArray(body?.detail)) return body.detail.some(item => { const loc = recordOf(item)?.loc; return Array.isArray(loc) && loc.at(-1) === field })
+  return [error?.message, body?.error, body?.message, body?.detail].some(words => wordsRefuseField(words, field))
 }
 
 async function fieldRefused(response: Response, field: string): Promise<boolean> {
