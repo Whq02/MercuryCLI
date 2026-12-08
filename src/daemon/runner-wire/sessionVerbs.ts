@@ -228,7 +228,7 @@ const terminalOutputResultShape = (k: RunnerSchemaKit) =>
 
 export const SESSION_VERBS = {
   initialize: {
-    runner: { name: 'initialize', from: 'host', kind: 'request', scope: 'none', deadlineMs: null, params: initializeParamsShape, result: initializeResultShape },
+    runner: { name: 'initialize', from: 'host', kind: 'request', scope: 'none', deadlineMs: 90_000, params: initializeParamsShape, result: initializeResultShape },
   },
   claim: {
     runner: { name: 'session/claim', from: 'host', kind: 'request', scope: 'session', deadlineMs: 45_000, params: claimParamsShape, result: k => k.z.object({ session_id: k.z.string() }) },

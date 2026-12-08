@@ -48,6 +48,7 @@ function stand(answerAfterMs: number | null): Stand {
       ? new Promise(() => {})
       : new Promise(resolve => setTimeout(() => resolve({ protocol: 1, runner: { version: '0.0.0-slow', pid: process.pid }, session_id: null }), answerAfterMs)),
   )
+  runner.onRequest('session/facts', () => new Promise(() => {}))
   runner.onRequest('queue/add', () => ({ accepted: true }))
   const connection = new RunnerConnection({ input: toHost, output: toRunner }, capabilities, {
     onRow: () => {},
@@ -68,8 +69,8 @@ function stand(answerAfterMs: number | null): Stand {
   }
 }
 
-section('§0 the table: the handshake carries no fixed deadline (the owner: a slow box is the box, never a fault of the session)')
-check('initialize has no table deadline', wire.deadlineOf('initialize') === null, String(wire.deadlineOf('initialize')))
+section('§0 the table: the handshake tolerates a slow box but a silent runner cannot hold a caller forever')
+check('initialize has a finite slow-boot allowance', Number(wire.deadlineOf('initialize')) >= 30_000 && Number(wire.deadlineOf('initialize')) <= 120_000, String(wire.deadlineOf('initialize')))
 check('the other host requests keep theirs (queue/add, session/claim)', wire.deadlineOf('queue/add') !== null && wire.deadlineOf('session/claim') !== null)
 check('the slow-boot marks double from 10 s', connectionModule.slowBootMarkMs?.(0) === 10_000 && connectionModule.slowBootMarkMs?.(1) === 20_000 && connectionModule.slowBootMarkMs?.(2) === 40_000)
 
@@ -100,6 +101,24 @@ section('§2 a runner that leaves before answering is settled by its exit, at on
   check('no protocol refusal — a dead runner is a crash for the roster, not a wire fault', dead.refusals.length === 0, j(dead.refusals))
   check('the log says the runner did not answer and why', dead.logs.some(line => /did not answer initialize/.test(line)), j(dead.logs))
   dead.connection.close('done')
+}
+
+section('live but mute control and hydration both settle without a turn')
+{
+  const real = globalThis.setTimeout
+  globalThis.setTimeout = ((callback, ms, ...args) => real(callback, ms !== undefined && ms >= 30_000 ? 25 : ms, ...args)) as typeof setTimeout
+  const mute = stand(null)
+  const claimed = stand(0)
+  try {
+    await claimed.connection.initialized
+    const waits = Promise.all([mute.connection.initialized, claimed.connection.sessionLoaded(), claimed.connection.deliver({ type: 'prompt', content: 'held' })])
+    const result = await Promise.race([waits, sleep(500).then(() => 'stuck')])
+    check('initialization expires; facts expire; held words are not sent', j(result) === '[null,false,false]', j(result))
+  } finally {
+    globalThis.setTimeout = real
+    mute.closeRunner()
+    claimed.closeRunner()
+  }
 }
 
 rmSync(home, { recursive: true, force: true })

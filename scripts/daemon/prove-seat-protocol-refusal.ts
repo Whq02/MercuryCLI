@@ -219,7 +219,7 @@ section('§4 the handshake and the delivery carry the table’s deadlines; a del
     settledEarly = true
   })
   await new Promise(resolve => setTimeout(resolve, 50))
-  check(`the table carries no deadline for initialize — a slow boot is waited on while the runner lives (${Date.now() - startedAt} ms in, still pending)`, deadlineOf('initialize') === null && !settledEarly && refusals.length === 0, j({ deadline: deadlineOf('initialize'), settledEarly, refusals }))
+  check(`a slow boot is still inside the handshake allowance (${Date.now() - startedAt} ms in, still pending)`, Number(deadlineOf('initialize')) > Date.now() - startedAt && !settledEarly && refusals.length === 0, j({ deadline: deadlineOf('initialize'), settledEarly, refusals }))
   const closedAt = Date.now()
   mute.close('the runner exited')
   silentOut.end()
