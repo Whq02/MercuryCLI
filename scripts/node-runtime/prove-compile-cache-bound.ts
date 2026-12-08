@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { prewarmInstalledBundle } from '../../src/platform/update-channel/installedCompileCache.ts'
+import { pruneSupersededVersions, uninstallLayout, type LayoutRoots } from '../../src/platform/update-channel/installLayout.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { COMPILE_CACHE_MAX_BYTES, COMPILE_CACHE_MAX_FILES, COMPILE_CACHE_PRUNE_INTERVAL_MS, pruneCompileCache } from '../../src/platform/node-runtime/compileCachePrune.ts'
 
@@ -89,6 +91,62 @@ try {
   const repopulated = readdirSync(join(cache, nodeBucket))
   assert.ok(repopulated.length > 0, `Node did not repopulate evicted compile-cache bucket ${nodeBucket} (entries=0); check compileCachePrune.ts`)
   console.log('PASS Node runs and repopulates after eviction; boot schedules the pruner without awaiting it')
+  const versionsDir = join(scratch, 'versions')
+  const version = '1.2.3'
+  const payload = join(versionsDir, version)
+  mkdirSync(payload, { recursive: true })
+  const primary = join(payload, 'mercury.mjs')
+  const chunk = join(payload, 'chunk-0123456789abcdef.mjs')
+  const sideEffect = join(scratch, 'evaluated')
+  writeFileSync(primary, "import './chunk-0123456789abcdef.mjs'\n")
+  writeFileSync(chunk, `import { writeFileSync } from 'node:fs'; await Promise.resolve(); writeFileSync(${JSON.stringify(sideEffect)}, 'yes')`)
+  process.env.MERCURY_NODE = node
+  delete process.env.NODE_DISABLE_COMPILE_CACHE
+  process.env.NODE_COMPILE_CACHE = join(scratch, 'external')
+  assert.equal((await prewarmInstalledBundle(payload, 'mercury.mjs')).state, 'skipped')
+  delete process.env.NODE_COMPILE_CACHE
+  process.env.NODE_DISABLE_COMPILE_CACHE = '1'
+  assert.equal((await prewarmInstalledBundle(payload, 'mercury.mjs')).state, 'skipped')
+  assert.ok(!existsSync(join(process.env.MERCURY_CONFIG_DIR!, 'compile-cache')), 'operator override or opt-out created the managed cache')
+  delete process.env.NODE_DISABLE_COMPILE_CACHE
+  const firstBootCache = join(process.env.MERCURY_CONFIG_DIR!, 'compile-cache')
+  mkdirSync(firstBootCache, { recursive: true })
+  const { acquirePidLock, releasePidLock } = await import('../../src/platform/substrate/pidLock.ts')
+  const pruning = join(firstBootCache, '.prune.lock')
+  assert.ok((await acquirePidLock(pruning, 'first-boot', { liveness: 'assume-alive' })).held)
+  const publishing = prewarmInstalledBundle(payload, 'mercury.mjs')
+  await releasePidLock(pruning, 'first-boot')
+  const result = await publishing
+  assert.deepEqual(result, { state: 'warmed', modules: 2 })
+  assert.ok(!existsSync(sideEffect), 'the installer evaluated a bundle body')
+  const compiled = join(process.env.MERCURY_CONFIG_DIR!, 'compile-cache')
+  const ordinary = spawnSync(node, [primary], { env: { ...process.env, NODE_COMPILE_CACHE: compiled, NODE_DEBUG_NATIVE: 'COMPILE_CACHE' }, encoding: 'utf8' })
+  assert.equal(ordinary.status, 0, ordinary.stderr)
+  assert.ok(existsSync(sideEffect), 'ordinary invocation did not evaluate the module')
+  for (const name of ['mercury.mjs', 'chunk-0123456789abcdef.mjs']) {
+    assert.ok(ordinary.stderr.split('\n').some(line => line.includes(name) && line.includes('was accepted')), `V8 did not accept prewarmed ${name}: ${ordinary.stderr}`)
+  }
+  const binDir = join(scratch, 'bin')
+  const boundBucket = join(compiled, readdirSync(compiled).find(name => name.startsWith('v'))!)
+  const receipt = readdirSync(boundBucket).find(name => name.startsWith('.mercury-'))!
+  const ownedKeys = JSON.parse(readFileSync(join(boundBucket, receipt), 'utf8')) as string[]
+  writeFileSync(join(boundBucket, 'foreign-file'), 'keep')
+  const roots: LayoutRoots = { versionsDir, binDir, shimPath: join(binDir, 'mercury'), isWindows: false }
+  writeFileSync(join(versionsDir, 'current.txt'), '1.2.4')
+  writeFileSync(join(payload, 'manifest.json'), '{}')
+  assert.deepEqual(pruneSupersededVersions(roots, []).removed, [version])
+  assert.ok(ownedKeys.length >= 2 && !ownedKeys.some(key => existsSync(join(boundBucket, key))), 'version prune retained its Node cache keys')
+  assert.equal(readFileSync(join(boundBucket, 'foreign-file'), 'utf8'), 'keep')
+  const receiptNames = readdirSync(compiled).filter(name => name.startsWith('v')).flatMap(name => readdirSync(join(compiled, name)))
+  assert.ok(!receiptNames.some(name => name.startsWith('.mercury-')), 'pruning the payload left a compile-cache receipt')
+  uninstallLayout(roots)
+  assert.ok(!existsSync(versionsDir), 'uninstall left an owned cache namespace')
+  mkdirSync(join(versionsDir, '.compile-cache'), { recursive: true })
+  writeFileSync(join(versionsDir, '.compile-cache', 'foreign'), 'keep')
+  writeFileSync(join(versionsDir, 'current.txt'), version)
+  uninstallLayout(roots)
+  assert.equal(readFileSync(join(versionsDir, '.compile-cache', 'foreign'), 'utf8'), 'keep')
+  console.log('PASS install links without evaluation, both V8 records hit on first use, and prune/uninstall preserve foreign data')
 } finally {
   rmSync(scratch, { recursive: true, force: true })
 }

@@ -37,6 +37,7 @@ import {
 } from './channelCore.js'
 import { checkVendoredRuntime, payloadVendoredRuntime, readRuntimeRecord } from './vendoredRuntime.js'
 import { checkVendoredPython, payloadVendoredPython, readPythonRecord } from './vendoredPython.js'
+import { removeInstalledBytecode } from './installedCompileCache.js'
 import { payloadDigestOf } from './payloadDigest.js'
 import { nixInstallRoot } from './nixInstallRoot.js'
 import { provenanceNoticeVersion } from './provenanceNotice.js'
@@ -595,6 +596,7 @@ export function pruneSupersededVersions(roots: LayoutRoots, live: string | reado
       continue
     }
     try {
+      removeInstalledBytecode(dir)
       removeWithRetry(dir, 'prune-rm', roots.isWindows)
       report.removed.push(version)
     } catch {
@@ -1120,6 +1122,7 @@ export function uninstallLayout(roots: LayoutRoots, deps: UninstallDeps = {}): U
   const layout = existsSync(roots.versionsDir) ? layoutMembers(roots.versionsDir) : null
   const ownMembers = layout !== null && layout.marked ? layout.members : []
   const preservedConfigHome = getMercuryHome()
+  for (const version of ownMembers) if (parsePrivateVersion(version) !== null) removeInstalledBytecode(join(roots.versionsDir, version))
   const pending = [...ownSet, ...ownMembers.map(member => join(roots.versionsDir, member))]
   const inUse = roots.isWindows && liesInside(roots.versionsDir, deps.runningFrom ?? runningPayloadDir(), true)
   if (inUse && pending.length > 0 && (deps.removeAfterExit ?? removeAfterExitOnWindows)(pending, [roots.versionsDir, ...win32LayoutFolders(roots)])) {
