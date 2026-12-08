@@ -25,32 +25,69 @@ export function createFrameWriter(output: Writable): (msg: JsonRpcMessage) => vo
   }
 }
 
+const MAX_HEADER_BYTES = 16 * 1024
+const MAX_BODY_BYTES = 64 * 1024 * 1024
+const HEADER_END = '\r\n\r\n'
+
 export function createFrameReader(
   onMessage: (msg: JsonRpcMessage) => void,
   onProtocolError: (err: Error) => void,
 ): (chunk: Buffer) => void {
-  let buffer = Buffer.alloc(0)
+  let queue: Buffer[] = []
+  let queued = 0
   let expected: number | null = null
 
+  const take = (count: number): Buffer => {
+    const parts: Buffer[] = []
+    let need = count
+    while (need > 0) {
+      const head = queue[0]!
+      if (head.length <= need) {
+        parts.push(head)
+        queue.shift()
+        need -= head.length
+      } else {
+        parts.push(head.subarray(0, need))
+        queue[0] = head.subarray(need)
+        need = 0
+      }
+    }
+    queued -= count
+    return parts.length === 1 ? parts[0]! : Buffer.concat(parts, count)
+  }
+  const refuse = (message: string): void => {
+    onProtocolError(new Error(message))
+    queue = []
+    queued = 0
+  }
+
   return chunk => {
-    buffer = Buffer.concat([buffer, chunk])
+    queue.push(chunk)
+    queued += chunk.length
     for (;;) {
       if (expected === null) {
-        const headerEnd = buffer.indexOf('\r\n\r\n')
-        if (headerEnd === -1) return
-        const header = buffer.subarray(0, headerEnd).toString('ascii')
-        const match = /content-length:\s*(\d+)/i.exec(header)
-        if (!match || !match[1]) {
-          onProtocolError(new Error('missing Content-Length header'))
-          buffer = Buffer.alloc(0)
+        const head = queue.length === 1 ? queue[0]! : Buffer.concat(queue, Math.min(queued, MAX_HEADER_BYTES + HEADER_END.length))
+        const headerEnd = head.indexOf(HEADER_END)
+        if (headerEnd === -1 || headerEnd > MAX_HEADER_BYTES) {
+          if (queued >= MAX_HEADER_BYTES + HEADER_END.length) refuse(`no end of header within ${MAX_HEADER_BYTES} bytes`)
           return
         }
-        expected = Number(match[1])
-        buffer = buffer.subarray(headerEnd + 4)
+        const header = head.subarray(0, headerEnd).toString('ascii')
+        const match = /content-length:\s*(\d+)/i.exec(header)
+        if (!match || !match[1]) {
+          refuse('missing Content-Length header')
+          return
+        }
+        const length = Number(match[1])
+        if (length > MAX_BODY_BYTES) {
+          refuse(`Content-Length ${match[1]} is over the ${MAX_BODY_BYTES}-byte cap`)
+          return
+        }
+        take(headerEnd + HEADER_END.length)
+        expected = length
       }
-      if (buffer.length < expected) return
-      const body = buffer.subarray(0, expected).toString('utf8')
-      buffer = buffer.subarray(expected)
+      if (queued < expected) return
+      const body = take(expected).toString('utf8')
       expected = null
       let parsed: JsonRpcMessage
       try {
