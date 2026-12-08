@@ -492,6 +492,7 @@ async function acquireAndActivate(
   }
   const staging = join(roots.versionsDir, `.download-${process.pid}`)
   try {
+    sweepUpdaterResidue(roots)
     rmSync(staging, { recursive: true, force: true })
     mkdirSync(staging, { recursive: true })
 
@@ -585,7 +586,6 @@ async function acquireAndActivate(
     if (refusal) return refusal
     const unsignedOverride = allowUnsigned && (provenance.verdict.state === 'unsigned' || check.archiveSignature.state === 'removed')
 
-    sweepUpdaterResidue(roots)
     progress('staging')
     const staged = smokeVersion(payloadDir, check.version, payload.bundle)
     if (staged.state !== 'ok') {

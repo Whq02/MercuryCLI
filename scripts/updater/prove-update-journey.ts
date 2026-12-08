@@ -335,6 +335,17 @@ console.log('── §3d install smokes the archive it runs from before it promo
   check('an archive that fails its smoke is refused with no version folder promoted', r.code === 1 && all.includes('smoke') && !existsSync(join(versionsDir, '9.9.0-beta.7')) && currentPointer() === V_OLD, all.slice(0, 300))
 }
 
+console.log('── §3e a crashed update\'s download is swept before the next one downloads ──')
+{
+  seedInstalled(V_OLD)
+  const crashed = join(versionsDir, '.download-999999999')
+  mkdirSync(crashed, { recursive: true })
+  writeFileSync(join(crashed, 'partial'), 'bytes a crashed download left\n')
+  const f = makeFixtures('sweep-before-download', [{ version: V_OLD }, { version: V_NEW }])
+  const r = runCli(['update', '--allow-unsigned'], { fixtures: f, env: { GH_SHIM_SKIP_SUMS: '1' } })
+  check('the dead download is gone even though this update is refused at download', r.code === 1 && !existsSync(crashed), (r.stdout + r.stderr).slice(0, 300))
+}
+
 console.log('── §4 post-switch smoke failure ⇒ automatic restore ──')
 {
   seedInstalled(V_OLD)
