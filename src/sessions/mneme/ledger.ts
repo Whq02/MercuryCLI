@@ -1,6 +1,7 @@
-import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readFileSync, readSync } from 'node:fs'
+import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, statSync, type Stats } from 'node:fs'
 import { uptime } from 'node:os'
 import { dirname, join } from 'node:path'
+import { LRUCache } from 'lru-cache'
 import { daemonDir } from '../../daemon/control/controlSocket.js'
 import { getProcessStartToken, isProcessAlive } from '../../daemon/control/ownerWatch.js'
 import { parseProcessStartToken } from '../../daemon/process-sweep/processSweep.js'
@@ -80,25 +81,22 @@ export interface LedgerFile {
   skipped: number
 }
 
-export function readLedgerFile(projectKey: string): LedgerFile {
-  const path = lineagePath(projectKey)
-  let raw: string
-  try {
-    raw = readFileSync(path, 'utf8')
-  } catch (error) {
-    if (isENOENT(error)) {
-      clearMnemeUnread(path)
-    } else {
-      recordMnemeUnread(path, error)
-      logForDebugging(`lineage ledger unreadable at ${path}: ${error instanceof Error ? error.message : String(error)}`)
-    }
-    passedOver(error)
-    return { entries: [], skipped: 0 }
-  }
-  clearMnemeUnread(path)
+interface LedgerRead {
+  stamp: string
+  bySession: Map<string, LedgerEntry>
+  skipped: number
+}
+
+const ledgerReads = new LRUCache<string, LedgerRead>({ max: 4 })
+
+const stampOf = (stat: Stats): string => `${stat.ino}:${stat.mtimeMs}:${stat.size}`
+
+function parseLedger(fd: number): LedgerRead {
+  const raw = readFileSync(fd)
+  const stat = fstatSync(fd)
   const bySession = new Map<string, LedgerEntry>()
   let skipped = 0
-  for (const line of raw.split('\n')) {
+  for (const line of raw.toString('utf8').split('\n')) {
     if (line.trim() === '') continue
     let entry: LedgerEntry | null = null
     try {
@@ -113,10 +111,47 @@ export function readLedgerFile(projectKey: string): LedgerFile {
     bySession.delete(entry.sessionId)
     bySession.set(entry.sessionId, entry)
   }
-  const entries = [...bySession.values()]
+  return { stamp: stat.size === raw.length ? stampOf(stat) : '', bySession, skipped }
+}
+
+function ledgerOf(projectKey: string): LedgerRead | null {
+  const path = lineagePath(projectKey)
+  let read: LedgerRead
+  try {
+    const known = ledgerReads.get(path)
+    if (known !== undefined && known.stamp === stampOf(statSync(path))) {
+      read = known
+    } else {
+      const fd = openSync(path, 'r')
+      try {
+        read = parseLedger(fd)
+      } finally {
+        closeSync(fd)
+      }
+      ledgerReads.set(path, read)
+    }
+  } catch (error) {
+    ledgerReads.delete(path)
+    if (isENOENT(error)) {
+      clearMnemeUnread(path)
+    } else {
+      recordMnemeUnread(path, error)
+      logForDebugging(`lineage ledger unreadable at ${path}: ${error instanceof Error ? error.message : String(error)}`)
+    }
+    passedOver(error)
+    return null
+  }
+  clearMnemeUnread(path)
+  if (read.skipped > 0) logForDebugging(`lineage ledger for ${projectKey}: ${read.skipped} unreadable line(s) skipped`)
+  return read
+}
+
+export function readLedgerFile(projectKey: string): LedgerFile {
+  const read = ledgerOf(projectKey)
+  if (read === null) return { entries: [], skipped: 0 }
+  const entries = [...read.bySession.values()]
   entries.sort((a, b) => a.ordinal - b.ordinal)
-  if (skipped > 0) logForDebugging(`lineage ledger for ${projectKey}: ${skipped} unreadable line(s) skipped`)
-  return { entries, skipped }
+  return { entries, skipped: read.skipped }
 }
 
 export function readLedger(projectKey: string): LedgerEntry[] {
@@ -124,7 +159,7 @@ export function readLedger(projectKey: string): LedgerEntry[] {
 }
 
 export function ledgerEntryOf(projectKey: string, sessionId: string): LedgerEntry | null {
-  return readLedger(projectKey).find(entry => entry.sessionId === sessionId) ?? null
+  return ledgerOf(projectKey)?.bySession.get(sessionId) ?? null
 }
 
 function appendLine(projectKey: string, entry: LedgerEntry): void {
@@ -132,10 +167,19 @@ function appendLine(projectKey: string, entry: LedgerEntry): void {
   mkdirSync(dirname(path), { recursive: true })
   const fd = openSync(path, 'a+')
   try {
-    const size = fstatSync(fd).size
+    const before = fstatSync(fd)
+    const size = before.size
     const last = Buffer.alloc(1)
     const separator = size > 0 && readSync(fd, last, 0, 1, size - 1) === 1 && last[0] !== 10 ? '\n' : ''
-    appendFileSync(fd, `${separator}${JSON.stringify(entry)}\n`, 'utf8')
+    const line = `${separator}${JSON.stringify(entry)}\n`
+    appendFileSync(fd, line, 'utf8')
+    const known = ledgerReads.get(path)
+    if (known === undefined || known.stamp !== stampOf(before)) return
+    const after = fstatSync(fd)
+    if (after.size !== size + Buffer.byteLength(line)) return
+    known.bySession.delete(entry.sessionId)
+    known.bySession.set(entry.sessionId, entry)
+    known.stamp = stampOf(after)
   } finally {
     closeSync(fd)
   }
