@@ -11,7 +11,6 @@ const forms = [
   ['//./relative', 'long-path or device prefix'],
   ['file.', 'trailing dot or whitespace'],
   ['file ', 'trailing dot or whitespace'],
-  ['file.NUL', 'DOS device name'],
   ['CON', 'DOS device name'],
   ['PRN', 'DOS device name'],
   ['AUX', 'DOS device name'],
@@ -30,8 +29,14 @@ for (const platform of ['windows', 'wsl', 'macos', 'linux'] as const) {
       failed++
     }
   }
-  for (const path of ['C:/project/file.txt', '/usr/local/file', 'a..b', 'normal', '.', '..', './x', '../x', 'a/.', 'a/..']) if (suspiciousWindowsPattern(path) !== null) {
+  for (const path of ['C:/project/file.txt', '/usr/local/file', 'a..b', 'normal', '.', '..', './x', '../x', 'a/.', 'a/..', 'file.NUL', 'paper.aux', 'C:/work/notes.con']) if (suspiciousWindowsPattern(path) !== null) {
     console.log(`FAIL ${platform} ordinary path ${JSON.stringify(path)} was flagged as ${JSON.stringify(suspiciousWindowsPattern(path))}; suspiciousWindowsPattern in src/permissions/rules/windowsPath.ts must return null for it`)
+    failed++
+  }
+  for (const path of [String.raw`C:\work\CON.txt`, 'NUL.tar.gz', 'src/aux .c', 'COM1.log', 'lpt9.json']) {
+    const label = platform === 'windows' ? 'DOS device name' : null
+    if (suspiciousWindowsPattern(path) === label) continue
+    console.log(`FAIL ${platform} ${JSON.stringify(path)} was flagged as ${JSON.stringify(suspiciousWindowsPattern(path))}, expected ${JSON.stringify(label)}: on Windows the name before the first dot of the last segment opens the device, elsewhere it is an ordinary file; change suspiciousWindowsPattern in src/permissions/rules/windowsPath.ts`)
     failed++
   }
   for (const path of [String.raw`cat '\\?\C:\project\file'`, String.raw`Get-Content '\\.\C:\project\file'`, String.raw`dir \\.`, String.raw`\\??\share`]) if (containsWindowsDevicePath(path) !== (platform === 'windows')) {

@@ -12,7 +12,8 @@ export function suspiciousWindowsPattern(path: string): string | null {
   if (/^(?:\\\\\?\\|\\\\\.\\|\/\/\?\/|\/\/\.\/)/.test(path)) return 'long-path or device prefix'
   const last = path.split(/[/\\]/).pop() ?? ''
   if (last !== '.' && last !== '..' && /[.\s]$/.test(path)) return 'trailing dot or whitespace'
-  if (DOS_DEVICE_NAMES.has(path.split(/[./\\]/).pop()?.toLowerCase() ?? '')) return 'DOS device name'
+  const stem = platform === 'windows' ? (last.split('.')[0] ?? '').trimEnd() : last
+  if (DOS_DEVICE_NAMES.has(stem.toLowerCase())) return 'DOS device name'
   if (/(?:^|[/\\])\.{3,}(?:[/\\]|$)/.test(path)) return 'consecutive dots as a path component'
   return null
 }
