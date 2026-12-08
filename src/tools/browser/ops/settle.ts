@@ -52,7 +52,7 @@ export async function unlessNavigating<T>(s: LiveSession, until: number, reading
   return (await withDeadline(read, Math.max(0, until - Date.now()), () => null, { unref: true })) ?? (s.navWatch.pendingUrl === null ? read : null)
 }
 
-export async function settleAfterAct(s: LiveSession, deadline: number, marks: ActMarks): Promise<void> {
+export async function settleAfterAct(s: LiveSession, deadline: number, marks: ActMarks, signal: AbortSignal): Promise<void> {
   if (s.popups.count === marks.popups && !popupInFlight(s)) {
     await withDeadline(
       new Promise<void>(wake => {
@@ -61,16 +61,16 @@ export async function settleAfterAct(s: LiveSession, deadline: number, marks: Ac
       }),
       1000,
       () => {},
-      { unref: true },
+      { signal, unref: true },
     )
   }
   await popupsSettled(s)
-  await navigationQuiet(s, Date.now() + deadline, () => s.navWatch.pendingUrl !== null || s.navWatch.frames > 0)
+  await navigationQuiet(s, Date.now() + deadline, () => s.navWatch.pendingUrl !== null || s.navWatch.frames > 0, signal)
   if (s.navWatch.abortedAt >= marks.at && s.downloads.count === marks.downloads) {
-    await withDeadline(new Promise<void>(wake => s.downloads.waiters.push(wake)), 1000, () => {}, { unref: true })
+    await withDeadline(new Promise<void>(wake => s.downloads.waiters.push(wake)), 1000, () => {}, { signal, unref: true })
   }
   const download = s.downloads.last
-  if (download !== null && s.downloads.count > marks.downloads) await withDeadline(download.transfer?.done ?? download.done, 1000, () => {}, { unref: true })
+  if (download !== null && s.downloads.count > marks.downloads) await withDeadline(download.transfer?.done ?? download.done, 1000, () => {}, { signal, unref: true })
 }
 
 export async function errorPageSettled(s: LiveSession): Promise<void> {

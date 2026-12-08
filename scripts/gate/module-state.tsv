@@ -1332,6 +1332,7 @@ src/integrations/extensions/records.ts	InstalledRecordSchema	process	module	lazy
 src/integrations/extensions/records.ts	SourceRecordSchema	process	module	lazy one-time Zod schema memo
 src/integrations/extensions/records.ts	SwitchesSchema	process	module	lazy one-time Zod schema memo
 src/integrations/extensions/reload.ts	reloading	process	module	single-flight in-flight reloadExtensions() promise, cleared in finally
+src/integrations/extensions/reload.ts	trailing	process	module	The one queued reloadExtensions pass behind a reload in flight, with the options of every caller waiting on it
 src/integrations/extensions/roster.ts	HOME_RANK	process	module	Load-time table with no local writer
 src/integrations/extensions/roster.ts	STATE_RANK	process	module	Load-time table with no local writer
 src/integrations/extensions/roster.ts	activeSnapshot	process	module	process snapshot of active extension versions/hashes recorded after reloadExtensions()

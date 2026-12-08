@@ -1,4 +1,5 @@
-import type { ConnectedMCPServer, ScopedMcpServerConfig, MCPServerConnection } from '../../../integrations/mcp-shapes/mcpServerRecords.js'
+import type { ConnectedMCPServer, ScopedMcpServerConfig, MCPServerConnection, ServerResource } from '../../../integrations/mcp-shapes/mcpServerRecords.js'
+import type { Command } from '../../../commands/catalogue/command.js'
 import { getMcpConfigByName, getMercuryMcpConfigs, filterMcpServersByPolicy } from '../../../integrations/mcp/serverConfigs.js'
 import { fetchToolsForClient, fetchCommandsForClient, fetchResourcesForClient, onMcpListChanged, reconnectMcpServerImpl, clearServerCache, supplementaryToolsForMcpClient, pruneStaleMcpResourceTools } from '../../../integrations/mcp/client.js'
 import { getMcpPrefix } from '../../../integrations/mcp-shapes/mcpToolNames.js'
@@ -14,6 +15,17 @@ import type { BootMade, BootStep, RunnerPorts } from '../runnerPorts.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 
 const LIST_CHANGED_KINDS = ['tools', 'prompts', 'resources'] as const
+
+function serverCommandsIn(commands: Command[], prefix: string, fresh: Command[]): Command[] {
+  return [...commands.filter(existing => !existing.name.startsWith(prefix)), ...fresh]
+}
+
+function serverResourcesIn(resources: Record<string, ServerResource[]> | undefined, serverName: string, fresh: ServerResource[]): Record<string, ServerResource[]> {
+  return {
+    ...Object.fromEntries(Object.entries(resources ?? {}).filter(([key]) => key !== serverName)),
+    ...(fresh.length > 0 ? { [serverName]: fresh } : {}),
+  }
+}
 
 async function applyMcpClientLists(
   serverName: string,
@@ -59,16 +71,8 @@ async function applyMcpClientLists(
         ...previous.mcp,
         clients: nextClients,
         tools: nextTools,
-        commands: [
-          ...previous.mcp.commands.filter(existing => !existing.name.startsWith(prefix)),
-          ...commandsForServer,
-        ],
-        resources: {
-          ...Object.fromEntries(
-            Object.entries(previous.mcp.resources ?? {}).filter(([key]) => key !== serverName),
-          ),
-          ...(resources.length > 0 ? { [serverName]: resources } : {}),
-        },
+        commands: serverCommandsIn(previous.mcp.commands, prefix, commandsForServer),
+        resources: serverResourcesIn(previous.mcp.resources, serverName, resources),
       },
     }
   })
@@ -78,18 +82,26 @@ export function registerMcpListChanged(
   client: ConnectedMCPServer,
   ports: Pick<RunnerPorts, 'getAppState' | 'setAppState' | 'serializeMcpChange'>,
 ): void {
-  const refresh = (): void => {
+  const refresh = (kind: (typeof LIST_CHANGED_KINDS)[number]) => (): void => {
     void ports.serializeMcpChange(async () => {
       const current = ports.getAppState().mcp.clients.find(row => row.name === client.name)
       if (current?.type !== 'connected' || current.client !== client.client) return
-      fetchToolsForClient.cache.delete(client.name)
-      fetchCommandsForClient.cache.delete(client.name)
-      fetchResourcesForClient.cache.delete(client.name)
-      await applyMcpClientLists(client.name, client, ports.setAppState, `the MCP server ${client.name} changed its tools`)
+      if (kind === 'tools') {
+        fetchToolsForClient.cache.delete(client.name)
+        await applyMcpClientLists(client.name, client, ports.setAppState, `the MCP server ${client.name} changed its tools`)
+      } else if (kind === 'prompts') {
+        fetchCommandsForClient.cache.delete(client.name)
+        const commands = await fetchCommandsForClient(client)
+        ports.setAppState(previous => ({ ...previous, mcp: { ...previous.mcp, commands: serverCommandsIn(previous.mcp.commands, getMcpPrefix(client.name), commands) } }))
+      } else {
+        fetchResourcesForClient.cache.delete(client.name)
+        const resources = await fetchResourcesForClient(client)
+        ports.setAppState(previous => ({ ...previous, mcp: { ...previous.mcp, resources: serverResourcesIn(previous.mcp.resources, client.name, resources) } }))
+      }
     }).catch(passedOver)
   }
   for (const kind of LIST_CHANGED_KINDS) {
-    onMcpListChanged(client.client, kind, refresh)
+    onMcpListChanged(client.client, kind, refresh(kind))
   }
 }
 

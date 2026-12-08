@@ -455,6 +455,26 @@ console.log('\n2. Turned ON: tools, permissions, and /paraphrase appear with req
     )
   }
   setSwitch('paraphrase@mercury', true)
+  let told = 0
+  const switchingOn = reloadExtensions({ cwd })
+  setSwitch('paraphrase@mercury', false)
+  const switchingOff = reloadExtensions({ cwd, onServersChanged: () => told++ })
+  const joining = reloadExtensions({ cwd })
+  const [, offAgain] = await Promise.all([switchingOn, switchingOff, joining])
+  clearCommandsCache()
+  check(
+    'a switch turned off while the reload that turned it on still runs is read by a reload after it: paraphrase ends off',
+    !getAllBaseTools().some(tool => tool.name === 'Paraphrase') && !offAgain.set.active.some(ext => ext.entry.id === 'paraphrase@mercury'),
+    offAgain.line,
+    'reloadExtensions in src/integrations/extensions/reload.ts must run one more reload, after the one in flight, for a call that arrives while it runs',
+  )
+  check(
+    'a call that waits on that later reload is told its servers changed, though a later call joined the same reload',
+    told === 1,
+    `told ${told} times`,
+    'reloadAfter in src/integrations/extensions/reload.ts must call the onServersChanged of every call that joined the reload after the one in flight',
+  )
+  setSwitch('paraphrase@mercury', true)
   await reloadExtensions({ cwd })
   clearCommandsCache()
 }

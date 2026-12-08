@@ -42,14 +42,37 @@ function reloadLine(counts: ReloadCounts): string {
   return `extensions: ${parts.join(' · ')}`
 }
 
+type ReloadOptions = { cwd?: string; set?: ActiveSet; onServersChanged?: () => void }
+
 let reloading: Promise<ReloadResult> | null = null
+let trailing: { result: Promise<ReloadResult>; asked: ReloadOptions[] } | null = null
 
 function languageServerEntries(): string[] {
   return Object.entries(getExtensionLspServers()).map(entry => JSON.stringify(entry))
 }
 
-export async function reloadExtensions(options: { cwd?: string; set?: ActiveSet; onServersChanged?: () => void } = {}): Promise<ReloadResult> {
-  if (reloading) return reloading
+function reloadAfter(running: Promise<ReloadResult>, options: ReloadOptions): Promise<ReloadResult> {
+  if (trailing === null) {
+    const asked: ReloadOptions[] = []
+    const run = (): Promise<ReloadResult> => {
+      trailing = null
+      const latest = asked[asked.length - 1]!
+      return reloadExtensions({
+        cwd: latest.cwd,
+        set: latest.set,
+        onServersChanged: () => {
+          for (const each of asked) each.onServersChanged?.()
+        },
+      })
+    }
+    trailing = { result: running.then(run, run), asked }
+  }
+  trailing.asked.push(options)
+  return trailing.result
+}
+
+export async function reloadExtensions(options: ReloadOptions = {}): Promise<ReloadResult> {
+  if (reloading) return reloadAfter(reloading, options)
   reloading = (async () => {
     const set = options.set ?? computeActiveSet({ cwd: options.cwd })
     const languageBefore = hasActiveSet() ? languageServerEntries() : null

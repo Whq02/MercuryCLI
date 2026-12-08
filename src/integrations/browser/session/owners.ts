@@ -93,6 +93,13 @@ function removeTempProfile(browser: DriverBrowser): boolean {
   return true
 }
 
+function removeTempProfileOnceExited(browser: DriverBrowser): void {
+  const child = browser.process()
+  if (child === null || tempProfileDirOf(browser) === null) return
+  if (child.exitCode !== null || child.signalCode !== null) removeTempProfile(browser)
+  else child.once('exit', () => removeTempProfile(browser))
+}
+
 function endTempTree(browser: DriverBrowser): void {
   const child = browser.process()
   const pid = child?.pid
@@ -372,6 +379,7 @@ export function holdGone(state: OwnerBrowserState, hold: Hold, reason: string): 
   hold.tabs.clear()
   if (state.tabs.size === 0) sessionOver(state, hold.attached === null || reason === EXITED)
   void sweepDownloads(state, hold)
+  if (reason === EXITED) removeTempProfileOnceExited(hold.browser)
 }
 
 export function reapDeadHolds(state: OwnerBrowserState): void {

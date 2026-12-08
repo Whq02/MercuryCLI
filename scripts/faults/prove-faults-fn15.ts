@@ -62,6 +62,40 @@ console.log('\nsidecarFraming.ts — createFrameReader reports onMessage error v
     badErrors.length === 1 && badErrors[0] === 'unparseable JSON-RPC body',
     `badErrors=${JSON.stringify(badErrors)}`,
   )
+
+  const bigText = 'x'.repeat(4 * 1024 * 1024)
+  const bigFrame = frameOf({ jsonrpc: '2.0', id: 3, method: 'big', params: { text: bigText } })
+  const bigSeen: string[] = []
+  const bigReader = createFrameReader(msg => bigSeen.push((msg.params as { text: string }).text), () => {})
+  const concat = Buffer.concat
+  let copied = 0
+  Buffer.concat = ((list: readonly Uint8Array[], totalLength?: number) => {
+    const joined = concat(list, totalLength)
+    copied += joined.length
+    return joined
+  }) as typeof Buffer.concat
+  try {
+    for (let at = 0; at < bigFrame.length; at += 64 * 1024) bigReader(bigFrame.subarray(at, at + 64 * 1024))
+  } finally {
+    Buffer.concat = concat
+  }
+  check(
+    'a 4 MiB frame read in 64 KiB chunks arrives whole and its bytes are copied about once, not once per chunk',
+    bigSeen.length === 1 && bigSeen[0] === bigText && copied <= 2 * bigFrame.length,
+    `seen=${bigSeen.length} copied=${(copied / bigFrame.length).toFixed(1)}× the frame; createFrameReader in src/integrations/lsp/sidecarFraming.ts must hold chunks and join a body once`,
+  )
+
+  const capErrors: string[] = []
+  const capSeen: string[] = []
+  const capReader = createFrameReader(msg => capSeen.push(String(msg.method)), err => capErrors.push(err.message))
+  for (let i = 0; i < 32; i++) capReader(Buffer.from('x'.repeat(1024), 'ascii'))
+  capReader(Buffer.from('Content-Length: 999999999999\r\n\r\n{', 'ascii'))
+  capReader(frameOf({ jsonrpc: '2.0', id: 4, method: 'after-refusals' }))
+  check(
+    'a header with no end within 16 KiB and a Content-Length over 64 MiB are refused, and the next frame is read',
+    capErrors.length === 2 && /16384 bytes/.test(capErrors[0] ?? '') && /over the 67108864-byte cap/.test(capErrors[1] ?? '') && capSeen.length === 1 && capSeen[0] === 'after-refusals',
+    `errors=${JSON.stringify(capErrors)} seen=${JSON.stringify(capSeen)}; createFrameReader in src/integrations/lsp/sidecarFraming.ts must cap the header and Content-Length`,
+  )
 }
 
 const { judgeGoal, JUDGE_UNREACHABLE } = await import('../../src/sessions/mission/goalJudge.js')

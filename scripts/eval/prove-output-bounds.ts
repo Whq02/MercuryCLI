@@ -27,6 +27,37 @@ section('the pure sink: byte-exact head+tail accounting')
 }
 checkWithHint('per-line cap annotates its cut', capLines('a'.repeat(50), 10).includes('[line truncated: 50 chars]'), '', 'capLines in src/tools/engines/eval-kernels/outputSink.ts must end a cut line with [line truncated: N chars]')
 
+section('the protocol decoder: a frame read in pieces, each character scanned once, an over-cap frame dropped')
+{
+  const { RunnerFrameDecoder } = await import('../../src/tools/engines/eval-kernels/protocol.js')
+  const decoderHint = 'RunnerFrameDecoder.push in src/tools/engines/eval-kernels/protocol.ts'
+  const frameLine = (t: 'display' | 'done', data: string): string =>
+    JSON.stringify(t === 'display' ? { t, token: 'tok', id: 'c1', mime: 'image/png', data, b64: true } : { t, token: 'tok', id: 'c1', status: 'ok' }) + '\n'
+  const pushAll = (decoder: InstanceType<typeof RunnerFrameDecoder>, text: string, size: number) => {
+    const frames: { t: string; data?: string }[] = []
+    for (let at = 0; at < text.length; at += size) frames.push(...decoder.push(text.slice(at, at + size)))
+    return frames
+  }
+  const split = pushAll(new RunnerFrameDecoder('tok'), frameLine('display', 'iVBORw0KGgo') + frameLine('done', ''), 7)
+  checkWithHint('two frames cut into 7-char pieces arrive whole and in order', split.length === 2 && split[0]?.t === 'display' && split[0]?.data === 'iVBORw0KGgo' && split[1]?.t === 'done', JSON.stringify(split.map(f => f.t)), `${decoderHint} must keep the text before a newline across pushes`)
+  const long = frameLine('display', 'A'.repeat(8 * 1024 * 1024))
+  const indexOf = String.prototype.indexOf
+  let scanned = 0
+  String.prototype.indexOf = function (this: string, search: string, from?: number) {
+    scanned += this.length - (from ?? 0)
+    return indexOf.call(this, search, from)
+  }
+  let longFrames: { t: string; data?: string }[]
+  try {
+    longFrames = pushAll(new RunnerFrameDecoder('tok'), long, 64 * 1024)
+  } finally {
+    String.prototype.indexOf = indexOf
+  }
+  checkWithHint('an 8 MiB frame in 64 KiB pushes is scanned for its newline once, not once per push', longFrames.length === 1 && longFrames[0]?.data?.length === 8 * 1024 * 1024 && scanned <= 2 * long.length, `${(scanned / long.length).toFixed(1)}× the frame's characters scanned`, `${decoderHint} must search only the new chunk for a newline, never the whole held text again`)
+  const overCap = pushAll(new RunnerFrameDecoder('tok'), frameLine('display', 'A'.repeat(64 * 1024 * 1024 + 1024)) + frameLine('done', ''), 4 * 1024 * 1024)
+  checkWithHint('a frame past the 64 MiB cap is dropped and the next frame still arrives', overCap.length === 1 && overCap[0]?.t === 'done', JSON.stringify(overCap.map(f => f.t)), `${decoderHint} must stop holding a frame past MAX_RUNNER_FRAME_CHARS and resume at the next newline`)
+}
+
 const bridge = refusingBridge()
 const run = (code: string) =>
   within(

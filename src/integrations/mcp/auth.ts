@@ -28,14 +28,15 @@ import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { logError } from '../../platform/logs/errorLog.js'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
-import { lock } from '../../platform/storage/lockfile.js'
+import { lock, lockSync } from '../../platform/storage/lockfile.js'
 import { clearKeychainCache, credentialsPath, credentialStoreUnread, getSecureStorage } from '../../platform/secure-storage/index.js'
+import type { SecureStorageData } from '../../platform/secure-storage/types.js'
 import { getMcpServerHeaders } from './serverHeaders.js'
 import { buildRedirectUri, findAvailablePort } from './oauthPort.js'
 import type { McpServerConfig } from '../mcp-shapes/mcpServerRecords.js'
 import { sleep } from '../../platform/async/sleep.js'
 import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
-import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
+import { sleepSync, startTimeout, stopTimeout } from '../../platform/async/timers.js'
 import { portListenerLookupCommand } from '../../platform/host-os/words.js'
 import { createSignInResultSlot, type SignInResultSlot, type SignInVerdict } from '../../platform/network/signInResultSlot.js'
 import { signInPageLook } from '../../screen/widgets/signInPageLook.js'
@@ -90,6 +91,7 @@ const DEFAULT_TOKEN_LIFETIME_S = 3600
 const REFRESH_LEAD_S = 300
 const REFRESH_ATTEMPTS = 3
 const LOCK_ATTEMPTS = 5
+const STORE_LOCK_ATTEMPTS = 12
 const EXPIRING_SOON_MS = 30 * 60 * 1000
 const CALLBACK_PATH = '/callback'
 const REDACTED_QUERY_KEYS = ['state', 'nonce', 'code_challenge', 'code_verifier', 'code']
@@ -134,13 +136,43 @@ async function readEntryAsync(serverKey: string): Promise<StoredOAuthEntry | und
   return (data?.mcpOAuth as Record<string, StoredOAuthEntry> | undefined)?.[serverKey]
 }
 
+function updateStore(change: (data: SecureStorageData) => SecureStorageData | undefined): { success: boolean; warning?: string; code?: string } {
+  const home = getMercuryHome()
+  if (!existsSync(home)) mkdirSync(home, { recursive: true })
+  let release: (() => void) | undefined
+  for (let attempt = 0; release === undefined; attempt++) {
+    try {
+      release = lockSync(join(home, 'mcp-oauth-store'), { realpath: false })
+    } catch (err) {
+      if ((err as { code?: string }).code !== 'ELOCKED') {
+        logForDebugging(`mcp auth: credential store lock error, writing without it: ${String(err)}`)
+        break
+      }
+      if (attempt === STORE_LOCK_ATTEMPTS - 1) return { success: false, code: 'ELOCKED' }
+      sleepSync(Math.min(1000, 15 * 2 ** attempt))
+    }
+  }
+  try {
+    clearKeychainCache()
+    const storage = getSecureStorage()
+    const next = change(storage.read() ?? {})
+    return next === undefined ? { success: true } : storage.update(next)
+  } finally {
+    try {
+      release?.()
+    } catch (error) {
+      passedOver(error)
+    }
+  }
+}
+
 function writeEntry(serverKey: string, entry: StoredOAuthEntry | undefined): { success: boolean; warning?: string; code?: string } {
-  const storage = getSecureStorage()
-  const data = storage.read() ?? {}
-  const map = { ...((data.mcpOAuth as Record<string, StoredOAuthEntry> | undefined) ?? {}) }
-  if (entry === undefined) delete map[serverKey]
-  else map[serverKey] = entry
-  return storage.update({ ...data, mcpOAuth: map })
+  return updateStore(data => {
+    const map = { ...((data.mcpOAuth as Record<string, StoredOAuthEntry> | undefined) ?? {}) }
+    if (entry === undefined) delete map[serverKey]
+    else map[serverKey] = entry
+    return { ...data, mcpOAuth: map }
+  })
 }
 
 function refuseUnwrittenClear(serverName: string, written: { success: boolean; code?: string }): void {
@@ -575,35 +607,43 @@ export class MercuryMcpAuthProvider implements OAuthClientProvider {
     return discoverMetadata(this.serverUrl(), this.config, this.fetchFn)
   }
 
-  async withRefreshLock<T>(work: () => Promise<T>): Promise<T> {
-    const home = getMercuryHome()
-    if (!existsSync(home)) mkdirSync(home, { recursive: true })
-    const lockPath = join(home, `mcp-refresh-${this.serverKey.replace(/[^a-zA-Z0-9]/g, '_')}.lock`)
-    let release: (() => Promise<void>) | undefined
-    for (let attempt = 0; attempt < LOCK_ATTEMPTS && release === undefined; attempt++) {
-      try {
-        release = await lock(lockPath, { realpath: false })
-      } catch (err) {
-        if ((err as { code?: string }).code === 'ELOCKED') {
-          await sleep(1000 + Math.random() * 1000)
-          continue
-        }
-        logForDebugging(`mcp auth [${this.serverName}]: refresh lock error, proceeding without lock: ${String(err)}`)
-        break
-      }
-    }
-    try {
-      return await work()
-    } finally {
-      if (release !== undefined) {
-        await release().catch(err => logForDebugging(`mcp auth [${this.serverName}]: lock release failed: ${String(err)}`))
-      }
-    }
-  }
+  withRefreshLock<T>(work: () => Promise<T>, whileHeld: () => T): Promise<T> { return withRefreshLockOf(this.serverKey, this.serverName, work, whileHeld) }
 
   freshStoredTokens(): OAuthTokens | undefined { return freshStoredTokensOf.call(this) }
 
   refreshAuthorization(refreshToken: string): Promise<OAuthTokens | undefined> { return refreshAuthorizationOf.call(this, refreshToken) }
+}
+
+async function withRefreshLockOf<T>(serverKey: string, serverName: string, work: () => Promise<T>, whileHeld: () => T): Promise<T> {
+  const home = getMercuryHome()
+  if (!existsSync(home)) mkdirSync(home, { recursive: true })
+  const lockPath = join(home, `mcp-refresh-${serverKey.replace(/[^a-zA-Z0-9]/g, '_')}.lock`)
+  let release: (() => Promise<void>) | undefined
+  let held = false
+  for (let attempt = 0; attempt < LOCK_ATTEMPTS && release === undefined; attempt++) {
+    try {
+      release = await lock(lockPath, { realpath: false })
+    } catch (err) {
+      held = (err as { code?: string }).code === 'ELOCKED'
+      if (held) {
+        await sleep(1000 + Math.random() * 1000)
+        continue
+      }
+      logForDebugging(`mcp auth [${serverName}]: refresh lock error, proceeding without lock: ${String(err)}`)
+      break
+    }
+  }
+  if (release === undefined && held) {
+    logForDebugging(`mcp auth [${serverName}]: another process held the refresh lock through ${LOCK_ATTEMPTS} attempts; the stored tokens are read, not refreshed`)
+    return whileHeld()
+  }
+  try {
+    return await work()
+  } finally {
+    if (release !== undefined) {
+      await release().catch(err => logForDebugging(`mcp auth [${serverName}]: lock release failed: ${String(err)}`))
+    }
+  }
 }
 
 function stepUpPendingOf(this: MercuryMcpAuthProvider, entry: StoredOAuthEntry): boolean {
@@ -686,7 +726,7 @@ async function refreshAuthorizationOf(this: MercuryMcpAuthProvider, refreshToken
     }
     emitRefreshEvent(lastRetryable ? 'transient_retries_exhausted' : 'request_failed')
     return undefined
-  })
+  }, () => this.freshStoredTokens())
 }
 
 
@@ -1099,21 +1139,24 @@ export async function readClientSecret(): Promise<string> {
 }
 
 export function saveMcpClientSecret(serverName: string, serverConfig: McpServerConfig, clientSecret: string): void {
-  const storage = getSecureStorage()
-  const data = storage.read() ?? {}
-  const map = { ...((data.mcpOAuthClientConfig as Record<string, { clientSecret?: string }> | undefined) ?? {}) }
-  map[getServerKey(serverName, serverConfig)] = { clientSecret }
-  storage.update({ ...data, mcpOAuthClientConfig: map })
+  updateStore(data => {
+    const map = { ...((data.mcpOAuthClientConfig as Record<string, { clientSecret?: string }> | undefined) ?? {}) }
+    map[getServerKey(serverName, serverConfig)] = { clientSecret }
+    return { ...data, mcpOAuthClientConfig: map }
+  })
 }
 
 export function clearMcpClientConfig(serverName: string, serverConfig: McpServerConfig): void {
-  const storage = getSecureStorage()
-  const data = storage.read() ?? {}
-  const map = { ...((data.mcpOAuthClientConfig as Record<string, unknown> | undefined) ?? {}) }
   const key = getServerKey(serverName, serverConfig)
-  if (!(key in map)) return
-  delete map[key]
-  refuseUnwrittenClear(serverName, storage.update({ ...data, mcpOAuthClientConfig: map }))
+  refuseUnwrittenClear(
+    serverName,
+    updateStore(data => {
+      const map = { ...((data.mcpOAuthClientConfig as Record<string, unknown> | undefined) ?? {}) }
+      if (!(key in map)) return undefined
+      delete map[key]
+      return { ...data, mcpOAuthClientConfig: map }
+    }),
+  )
 }
 
 export function getMcpClientConfig(serverName: string, serverConfig: McpServerConfig): { clientSecret?: string } | undefined {

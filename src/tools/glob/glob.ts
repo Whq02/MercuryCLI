@@ -72,6 +72,26 @@ function sampleAcrossTopLevel(files: string[], root: string, limit: number, offs
   return files.filter(file => selected.has(file))
 }
 
+function modifiedNs(file: string): bigint | null {
+  try {
+    return statSync(file, { bigint: true }).mtimeNs
+  } catch (error) {
+    passedOver(error)
+    return null
+  }
+}
+
+function newestFirst(files: string[]): string[] {
+  const stamped = files.map(file => ({ file, modified: modifiedNs(file) }))
+  stamped.sort((a, b) => {
+    if (a.modified === b.modified) return a.file < b.file ? -1 : a.file > b.file ? 1 : 0
+    if (a.modified === null) return 1
+    if (b.modified === null) return -1
+    return a.modified > b.modified ? -1 : 1
+  })
+  return stamped.map(entry => entry.file)
+}
+
 export async function glob(
   filePattern: string,
   cwd: string,
@@ -147,7 +167,6 @@ export async function glob(
   }
 
   const matchArgs = [
-    '--sortr=modified',
     '--no-ignore',
     ...sharedPrefix,
     ...resolvedGlobs.flatMap(resolvedGlob => ['--glob', resolvedGlob]),
@@ -178,7 +197,7 @@ export async function glob(
   const isDenied = readDenialFilter(toolPermissionContext, searchDir)
   const readableMatches = matchAnswer.lines.map(restoreSpelling).filter(file => !isDenied(file))
   const readableUniverse = new Set(universeAnswer.lines.map(restoreSpelling).filter(file => !isDenied(file)))
-  const visible = readableMatches.filter(file => readableUniverse.has(file))
+  const visible = newestFirst(readableMatches.filter(file => readableUniverse.has(file)))
 
   const complete = matchAnswer.complete && universeAnswer.complete
   const ignored = complete ? readableMatches.length - visible.length : 0

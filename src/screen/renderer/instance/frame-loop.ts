@@ -41,7 +41,7 @@ type OnRenderReads = Pick<
   | 'options' | 'isTTY' | 'stylePool' | 'charPool' | 'hyperlinkPool' | 'frontFrame' | 'backFrame' | 'cachedColumns' | 'cachedRows' | 'parkPatch'
   | 'pendingAltEntry' | 'lastPoolReset' | 'rootNode' | 'renderer' | 'writer' | 'scheduler' | 'ledger' | 'layoutCounters' | 'currentTree' | 'isUnmounted'
   | 'isPaused' | 'isRendering' | 'lastRenderTime' | 'altScreenActive' | 'mouseTracking' | 'displayCursor' | 'wholeFrameDue' | 'resizeEraseDue' | 'wholeFrameAt'
-  | 'resizeSettleTimer' | 'watchdogCommitsRemaining' | 'zeroByteRenderStreak' | 'selection' | 'selectionListeners' | 'glassOverlay' | 'searchQuery'
+  | 'resizeSettleTimer' | 'resizeSettleBy' | 'watchdogCommitsRemaining' | 'zeroByteRenderStreak' | 'selection' | 'selectionListeners' | 'glassOverlay' | 'searchQuery'
   | 'searchPositions' | 'cursorDeclaration' | 'frameListeners' | 'treeDumpBudget' | 'resetPools' | 'applySettledResize' | 'calculateLayout'
   | 'scheduleRender' | 'renderFaultStreak' | 'firstFrameStamped' | 'onRender' | 'stampFirstFrame' | 'reassertScreenState' | 'render'
 >

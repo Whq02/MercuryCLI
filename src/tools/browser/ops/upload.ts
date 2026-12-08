@@ -61,7 +61,7 @@ export async function sendUpload(
   const marks = markAct(s)
   const deadline = actDeadline(input)
   const after = async (words: string): Promise<{ words: string; outcome: ToolEffectOutcome }> => {
-    await settleAfterAct(s, deadline, marks)
+    await settleAfterAct(s, deadline, marks, signal)
     const moved = s.page.url() === marks.url ? '' : `\n  note: the page then navigated to ${pageWhere(s)} (from ${marks.url})`
     return { words: `${words}${moved}${actConsequences(s, marks)}`, outcome: 'succeeded' }
   }

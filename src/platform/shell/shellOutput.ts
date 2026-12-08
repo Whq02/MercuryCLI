@@ -151,21 +151,23 @@ export async function applyShellOutputFilter(out: string, raw: { taskId: string;
 
 export async function redactedCopy(source: string, destination: string, redact: (text: string) => string): Promise<void> {
   await mkdir(dirname(destination), { recursive: true })
-  let carry = ''
+  let carry: string[] = []
   const redacting = new Transform({
     transform(chunk: Buffer, _encoding, callback) {
-      const text = carry + chunk.toString('utf8')
+      const text = chunk.toString('utf8')
       const cut = text.lastIndexOf('\n')
       if (cut === -1) {
-        carry = text
+        carry.push(text)
         callback()
         return
       }
-      carry = text.slice(cut + 1)
-      callback(null, redact(text.slice(0, cut + 1)))
+      const lines = carry.join('') + text.slice(0, cut + 1)
+      carry = [text.slice(cut + 1)]
+      callback(null, redact(lines))
     },
     flush(callback) {
-      callback(null, carry === '' ? undefined : redact(carry))
+      const rest = carry.join('')
+      callback(null, rest === '' ? undefined : redact(rest))
     },
   })
   await pipeline(createReadStream(source, { encoding: 'utf8' }), redacting, createWriteStream(destination))

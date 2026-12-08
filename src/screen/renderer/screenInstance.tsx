@@ -105,6 +105,7 @@ export default class ScreenInstance {
   wholeFrameAt = Number.NEGATIVE_INFINITY
   overwriteTimer: ReturnType<typeof setTimeout> | null = null
   resizeSettleTimer: ReturnType<typeof setTimeout> | null = null
+  resizeSettleBy = 0
   watchdogCommitsRemaining: number = 0
   zeroByteRenderStreak: number = 0
   readonly selection: SelectionState = createSelectionState()

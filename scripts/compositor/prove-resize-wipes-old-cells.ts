@@ -12,8 +12,10 @@ class Output extends EventEmitter {
   columns = 269
   rows = 68
   writes: string[] = []
+  times: number[] = []
   write(bytes: string): boolean {
     this.writes.push(bytes)
+    this.times.push(performance.now())
     return true
   }
 }
@@ -40,6 +42,30 @@ async function shrink(program: string): Promise<string> {
   }
 }
 
+async function dragTaller(): Promise<{ dragMs: number; wholeAtMs: number | undefined }> {
+  process.env.TERM_PROGRAM = 'iTerm.app'
+  const out = new Output()
+  const ink = new ScreenInstance({ stdout: out as never, stderr: out as never, stdin: new PassThrough() as never, patchConsole: false, exitOnCtrlC: false })
+  try {
+    ink.setAltScreenActive(true, false)
+    ink.render(createElement(Text, null, 'right edge '.repeat(24)))
+    await settle(250)
+    out.writes.length = 0
+    out.times.length = 0
+    const start = performance.now()
+    for (let rows = 24; rows < 64; rows++) {
+      out.rows = rows
+      out.emit('resize')
+      await settle(RESIZE_SETTLE_MS / 4)
+    }
+    const at = out.writes.findIndex(bytes => bytes.includes('\x1b[H\x1b[0m'))
+    return { dragMs: performance.now() - start, wholeAtMs: at === -1 ? undefined : out.times[at]! - start }
+  } finally {
+    ink.unmount()
+    await ink.waitUntilExit()
+  }
+}
+
 process.env.MERCURY_NO_SYNC_OUTPUT = '1'
 for (const program of ['Apple_Terminal', 'iTerm.app']) {
   const bytes = await shrink(program)
@@ -52,3 +78,9 @@ for (const program of ['Apple_Terminal', 'iTerm.app']) {
     process.exitCode = 1
   } else console.log(`${program}: settled shrink repainted with ${count} display erases`)
 }
+
+const drag = await dragTaller()
+if (drag.wholeAtMs === undefined || drag.wholeAtMs >= drag.dragMs) {
+  console.error(`a window dragged taller for ${Math.round(drag.dragMs)} ms painted ${drag.wholeAtMs === undefined ? 'no whole frame' : `its first whole frame at ${Math.round(drag.wholeAtMs)} ms`} while it moved; in src/screen/renderer/instance/resize.ts settleResize must keep its latest-paint deadline while resizes keep coming`)
+  process.exitCode = 1
+} else console.log(`a window dragged taller for ${Math.round(drag.dragMs)} ms painted a whole frame at ${Math.round(drag.wholeAtMs)} ms, while it was still moving`)
