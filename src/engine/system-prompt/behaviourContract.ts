@@ -178,6 +178,13 @@ export function renderGenericInstructions(contract: BehaviourContract): string {
   return renderContractSections(contract, 'generic').join('\n\n')
 }
 
+export function renderGenericInstructionsByLifetime(contract: BehaviourContract): { stable: string; volatile: string } {
+  const sections = sectionsFor(contract, 'generic')
+  if (!sections.some(section => section.cacheClass === 'stable')) return { stable: renderGenericInstructions(contract), volatile: '' }
+  const render = (stable: boolean): string => sections.filter(section => (section.cacheClass === 'stable') === stable).map(section => section.text).join('\n\n')
+  return { stable: render(true), volatile: render(false) }
+}
+
 
 const REGISTRY_MAX = 8
 const registry = new Map<string, BehaviourContract>()

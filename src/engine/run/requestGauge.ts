@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import type { AssistantMessage, Message } from '../message-shapes/message.js'
 import { roughTokenCountEstimationForMessages } from '../context-window/roughTokenEstimation.js'
 import { messageContextFill } from '../context-window/messageContextFill.js'
+import { getContextInputFromUsage, getTokenCountFromUsage } from '../context-window/tokenUsage.js'
 import { getMessagesAfterFoldBoundary } from '../message-shapes/systemMessages.js'
 
 export type RequestGaugeFixed = { digest: string; tokens: number }
@@ -121,7 +122,7 @@ function requestGaugeView(messages: readonly Message[], key: string, epoch: numb
   const tailWeights = gaugeWeights(tail, density.ratio, model)
   const tailTokens = tailWeights.raw
   const usage = previous.row.message.usage
-  const anchorTokens = (usage.input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) + (usage.output_tokens ?? 0)
+  const anchorTokens = getTokenCountFromUsage(usage)
   const fixedMatched = previous.anchor.fixed.digest === fixed.digest
   const tailCalibratable = fixedMatched && tailTokens >= 1000 && !tailWeights.hasMedia
   const fixedDelta = fixed.tokens - previous.anchor.fixed.tokens
@@ -151,7 +152,7 @@ function learnRequestGauge(density: RequestGaugeDensity, denominator: number, me
 export function settleRequestGauge(view: RequestGaugeView, response: AssistantMessage): RequestGaugeAnchor | null {
   if (!response.message.stop_reason || response.isApiErrorMessage) return null
   const usage = response.message.usage
-  const measured = (usage.input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0)
+  const measured = getContextInputFromUsage(usage)
   if (!(measured > 0)) return null
   const residual = measured - view.anchorTokens
   const eligible = view.transition === 'continued' && view.tailCalibratable && residual > 0

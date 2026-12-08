@@ -121,6 +121,7 @@ export interface CompatUsage {
   reasoningTokens?: number
   totalTokens?: number
   statedCostUSD?: number
+  contextInputTokens?: number
 }
 
 export interface CompatCompletedToolCall {

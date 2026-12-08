@@ -10,7 +10,7 @@ import { asSystemPrompt } from '../../../src/engine/system-prompt/systemPromptTy
 import { getEmptyToolPermissionContext } from '../../../src/tools/kit/tool.ts'
 import { entryToRecord, recordToEntry } from '../../../src/sessions/fabric/entryCodec.ts'
 import type { AssistantMessage, Message } from '../../../src/engine/message-shapes/message.ts'
-import { buildGeminiInteractionsRequest } from '../../../src/models/roads/gemini/geminiInteractionsCodec.ts'
+import { buildGeminiInteractionsRequest, geminiAiPlanRoad } from '../../../src/models/roads/gemini/geminiInteractionsCodec.ts'
 import type { CompatStreamEvent } from '../../../src/models/roads/openaicompat/compatChatClient.ts'
 import type { AiPlanProof } from './proof.ts'
 
@@ -161,7 +161,7 @@ export async function rows(proof: AiPlanProof): Promise<void> {
     const levelsSent: Record<string, Record<string, string>> = {}
     for (const model of ['gemini-4-neon', 'gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-3.5-flash-lite']) {
       levelsSent[model] = {}
-      for (const level of ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']) levelsSent[model]![level] = String(buildGeminiInteractionsRequest({ model, messages: [{ role: 'user', content: 'hi' }], extra: { reasoning_effort: level } }, []).generation_config.thinking_level)
+      for (const level of ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']) levelsSent[model]![level] = String(buildGeminiInteractionsRequest({ model, messages: [{ role: 'user', content: 'hi' }], extra: { reasoning_effort: level } }, [], geminiAiPlanRoad(model)).generation_config.thinking_level)
     }
     check('a level a model does not take is never sent: the request carries the level only where the model takes it', j(levelsSent) === j({
       'gemini-4-neon': { none: 'undefined', minimal: 'undefined', low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'undefined' },
@@ -245,7 +245,7 @@ export async function rows(proof: AiPlanProof): Promise<void> {
     reset()
     script.push(googleError(429, { message: 'Quota exceeded for requests per minute.', status: 'RESOURCE_EXHAUSTED' }))
     const unstated: CompatStreamEvent[] = []
-    for await (const event of streamGeminiInteractions({ url: `${base}/interactions:createPerUserQuota`, apiKey: access, request: { model: 'gemini-4-neon', messages: [{ role: 'user', content: 'Busy?' }] }, messages: [], onTurn: () => {}, onRefusal: () => {} })) unstated.push(event)
+    for await (const event of streamGeminiInteractions({ url: `${base}/interactions:createPerUserQuota`, apiKey: access, request: { model: 'gemini-4-neon', messages: [{ role: 'user', content: 'Busy?' }] }, messages: [], road: geminiAiPlanRoad('gemini-4-neon'), onTurn: () => {}, onRefusal: () => {} })) unstated.push(event)
     const unstatedFault = unstated.find(event => event.type === 'stream-fault')
     check('with no Retry-After, the wait asked is Google\'s fifteen seconds', unstatedFault?.type === 'stream-fault' && unstatedFault.fault.retryAfterMs === 15_000 && unstatedFault.fault.retryable && unstatedFault.fault.classification === 'rate_limit', j(unstatedFault))
     const noPlanWords = (link: string) => `API Error: this Google account has no eligible Google AI Ultra plan · plans are at ${link}; /logins adds a Gemini API key meanwhile.`
@@ -328,12 +328,12 @@ export async function rows(proof: AiPlanProof): Promise<void> {
       script.length = 0
     }
     const before = seen.length
-    for await (const _event of streamGeminiInteractions({ url: `${base}/interactions:createPerUserQuota`, apiKey: access, extraHeaders: { 'user-agent': 'GeminiCLI/0.1.0', 'x-goog-api-key': apiKey, 'x-goog-api-client': 'other/1.0.0' }, request: { model: 'gemini-4-neon', messages: [{ role: 'user', content: 'hi' }] }, messages: [], onTurn: () => {}, onRefusal: () => {} })) { void _event }
+    for await (const _event of streamGeminiInteractions({ url: `${base}/interactions:createPerUserQuota`, apiKey: access, extraHeaders: { 'user-agent': 'GeminiCLI/0.1.0', 'x-goog-api-key': apiKey, 'x-goog-api-client': 'other/1.0.0' }, request: { model: 'gemini-4-neon', messages: [{ role: 'user', content: 'hi' }] }, messages: [], road: geminiAiPlanRoad('gemini-4-neon'), onTurn: () => {}, onRefusal: () => {} })) { void _event }
     const headers = seen[before]?.headers ?? {}
     check('headers a caller hands the transport never ride: the User-Agent stays mercury/1.0.0 and no key or client header goes', headers['user-agent'] === 'mercury/1.0.0' && headers['x-goog-api-key'] === undefined && headers['x-goog-api-client'] === undefined, j(headers))
     check('the User-Agent takes Mercury\'s version as major.minor.patch and nothing more', geminiAiPlanUserAgent('1.1.5-rc.2+abc') === 'mercury/1.1.5' && geminiAiPlanUserAgent('1.1.4') === 'mercury/1.1.4', geminiAiPlanUserAgent('1.1.5-rc.2+abc'))
     let budget: number | undefined
-    for await (const _event of streamGeminiInteractions({ url: `${base}/interactions:createPerUserQuota`, apiKey: access, request: { model: 'gemini-4-neon', messages: [{ role: 'user', content: 'hi' }] }, messages: [], firstByte: { cold: false, promptTokens: 1, model: 'gemini-4-neon', onWait: wait => { if (wait?.kind === 'first-byte' && budget === undefined) budget = wait.budgetMs } }, onTurn: () => {}, onRefusal: () => {} })) { void _event }
+    for await (const _event of streamGeminiInteractions({ url: `${base}/interactions:createPerUserQuota`, apiKey: access, request: { model: 'gemini-4-neon', messages: [{ role: 'user', content: 'hi' }] }, messages: [], road: geminiAiPlanRoad('gemini-4-neon'), firstByte: { cold: false, promptTokens: 1, model: 'gemini-4-neon', onWait: wait => { if (wait?.kind === 'first-byte' && budget === undefined) budget = wait.budgetMs } }, onTurn: () => {}, onRefusal: () => {} })) { void _event }
     check('a plan reply is allowed its hour before the first byte', budget === GEMINI_AI_PLAN_ANSWER_MS && GEMINI_AI_PLAN_ANSWER_MS === 3_600_000, String(budget))
     const planned = seen.filter(entry => entry.path === '/v1beta/interactions:createPerUserQuota')
     check('every request of the run went to the plan\'s method on the stand-in, each with the bearer and none with a key, on every refusal above', planned.length === seen.length && seen.length > 30 && seen.every(entry => entry.headers.authorization?.startsWith('Bearer ya29.ai-plan-fixture-') === true && entry.headers['x-goog-api-key'] === undefined && entry.body?.store === false), `${seen.length} requests · ${j(seen.filter(entry => entry.path !== '/v1beta/interactions:createPerUserQuota').map(entry => entry.path))}`)

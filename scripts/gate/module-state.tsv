@@ -2310,6 +2310,7 @@ src/models/roads/gemini/geminiCodec.ts	CODE_ASSIST_SUBSET_GRAMMAR	process	module
 src/models/roads/gemini/geminiCodec.ts	GEMINI_SCHEMA_GRAMMAR	process	module	Load-time lookup with no local writer
 src/models/roads/gemini/geminiCodec.ts	GEMINI_SCHEMA_SUBSCHEMA_KEYS	process	module	Load-time lookup with no local writer
 src/models/roads/gemini/geminiCodec.ts	GEMINI_SCHEMA_SUBSCHEMA_LIST_KEYS	process	module	Load-time lookup with no local writer
+src/models/roads/gemini/geminiFiles.ts	filePins	process	module	Credential-, origin- and content-keyed Gemini Files pins and their shared in-flight uploads, with an entry and time limit
 src/models/roads/gemini/geminiInteractionsCodec.ts	REPLAYED_STEPS	process	module	load-time lookup; no local writer
 src/models/roads/gemini/geminiPlanAccess.ts	ANTIGRAVITY_CLIENT_METADATA	process	module	Derived collection initialized at load
 src/models/roads/gemini/geminiPlanAccess.ts	ANTIGRAVITY_CODE_ASSIST_BASES	process	module	Load-time list with no local writer

@@ -1,5 +1,6 @@
 import { processOwnerForLane } from '../../../../engine/run-owner/resolveOwner.js'
 import { createHash } from 'crypto'
+import { sortKeysDeep } from '../../../../platform/primitives/hash.js'
 import { compatToolSchemaRefusal } from '../compatToolSchemas.js'
 import { getStartingCwd } from '../../../../platform/files/cwd.js'
 import { mintCacheDomainKey } from '../../../../platform/cache-clock/cacheDomain.js'
@@ -35,9 +36,11 @@ import { operatorModelFacts } from '../../../catalogue/modelOverrides.js'
 import { logForDebugging } from '../../../../platform/logs/debugLog.js'
 import {
   renderGenericInstructions,
+  renderGenericInstructionsByLifetime,
   resolveBehaviourContract,
   stableBehaviourDigest,
 } from '../../../../engine/system-prompt/behaviourContract.js'
+import { wrapInSystemReminder } from '../../../../engine/message-shapes/text.js'
 import { mapMessagesToZai, mapToolsToZai, toolDeclarationRowAsText, type ApiShapedTool, type ToolDeclarationRowBuilder } from '../../zai/zaiCodec.js'
 import type { ZaiWireMessage } from '../../zai/zaiClient.js'
 import { effortVocabularyFor, getModelMaxOutputTokens, modelSupportsPDF } from '../../../facts/capabilities.js'
@@ -53,7 +56,7 @@ import { fitImagesToRequestCap, type RequestImageFit } from '../../../../platfor
 import { stripThinkingFromIndex } from '../../../../engine/messages/apiFilters.js'
 import { withToolReferenceTurnBoundary } from '../../../../engine/messages/apiView.js'
 import { fitToolResultImages } from '../../../../engine/message-shapes/imageRequestFit.js'
-import { imagesSupportedForCompatModel, laneExtrasWithOperatorEffort, type CompatCallModelParams, type CompatCredential, type CompatLaneProfile } from './lane.js'
+import { imagesSupportedForCompatModel, laneExtrasWithOperatorEffort, type CompatCallModelParams, type CompatCredential, type CompatLaneProfile, type CompatPrefixDiscipline } from './lane.js'
 import { apiErrorMessage } from './faults.js'
 import { settleToolChoice } from '../../toolRules.js'
 
@@ -77,6 +80,7 @@ async function buildApiShapedTools(
   model: string,
   conversationKey?: string,
   pool: Tools = tools,
+  schemaKeys?: CompatPrefixDiscipline['toolSchemaKeys'],
 ): Promise<ApiShapedTool[]> {
   const schemas = await Promise.all(
     tools.map(tool =>
@@ -97,7 +101,7 @@ async function buildApiShapedTools(
       const tool: ApiShapedTool = {
         name: record.name,
         ...(record.description ? { description: record.description } : {}),
-        input_schema: record.input_schema,
+        input_schema: schemaKeys === 'sorted' ? sortKeysDeep(record.input_schema) : record.input_schema,
       }
       out.push(tool)
     }
@@ -111,11 +115,12 @@ async function buildToolDeclarationRows(
   options: Options,
   model: string,
   build: ToolDeclarationRowBuilder,
+  schemaKeys?: CompatPrefixDiscipline['toolSchemaKeys'],
 ): Promise<{ rows: ReadonlyMap<string, ZaiWireMessage>; admitted: readonly ApiShapedTool[] }> {
   const rows = new Map<string, ZaiWireMessage>()
   const admitted: ApiShapedTool[] = []
   for (const declaration of plan.admissionDeclarations) {
-    const shaped = await buildApiShapedTools(declaration.tools, options, model, plan.conversationKey, pool)
+    const shaped = await buildApiShapedTools(declaration.tools, options, model, plan.conversationKey, pool, schemaKeys)
     if (shaped.length > 0) rows.set(declaration.toolUseId, build(mapToolsToZai(shaped)))
     admitted.push(...shaped)
   }
@@ -146,6 +151,8 @@ type FittedCompatTurn = {
   callableTools: ApiShapedTool[]
   toolDeclarations: ReadonlyMap<string, ZaiWireMessage>
   systemText: string
+  volatileSystemText: string
+  discipline: CompatPrefixDiscipline | undefined
   wireModel: string
   cacheDomainKey: string
   imagesSupported: boolean
@@ -177,6 +184,8 @@ export async function prepareCompatTurn(
       `${API_ERROR_MESSAGE_PREFIX}: ${profile.credentialHint} Model '${modelId}' cannot run.`,
     ) }
   }
+  const wireModel = profile.wireModelId(modelId)
+  const discipline = profile.prefixDiscipline?.({ model: wireModel, url: credential.requestUrl ?? profile.requestUrl() })
 
   const plan = await planToolPayload({
     model: modelId,
@@ -188,8 +197,8 @@ export async function prepareCompatTurn(
     hasPendingMcpServers: options.hasPendingMcpServers,
     source: 'query',
   })
-  const apiTools = await buildApiShapedTools(plan.roster, options, modelId, plan.conversationKey, plan.roster)
-  const declared = await buildToolDeclarationRows(plan, tools, options, modelId, profile.toolDeclarationRow ?? toolDeclarationRowAsText)
+  const apiTools = await buildApiShapedTools(plan.roster, options, modelId, plan.conversationKey, plan.roster, discipline?.toolSchemaKeys)
+  const declared = await buildToolDeclarationRows(plan, tools, options, modelId, profile.toolDeclarationRow ?? toolDeclarationRowAsText, discipline?.toolSchemaKeys)
   const schemaRefusal = [...apiTools, ...declared.admitted].map(tool => compatToolSchemaRefusal(profile.dialect, tool)).find(refusal => refusal !== undefined)
   if (schemaRefusal !== undefined) {
     return { refusal: apiErrorMessage(`${API_ERROR_MESSAGE_PREFIX}: ${schemaRefusal}`, 'invalid_request') }
@@ -197,8 +206,9 @@ export async function prepareCompatTurn(
   const toolDeclarations = declared.rows
   const callableTools = [...apiTools, ...declared.admitted].filter(tool => !plan.isDeferredUnadmitted(tool.name))
   const contract = resolveBehaviourContract([...systemPrompt])
-  const systemText = renderGenericInstructions(contract)
-  const wireModel = profile.wireModelId(modelId)
+  const system = discipline?.volatileSystem === 'latest-turn' ? renderGenericInstructionsByLifetime(contract) : { stable: renderGenericInstructions(contract), volatile: '' }
+  const systemText = system.stable
+  const volatileSystemText = system.volatile
   const cacheDomainKey = mintCacheDomainKey({
     providerScope: profile.lane,
     servedModel: wireModel,
@@ -248,7 +258,7 @@ export async function prepareCompatTurn(
       ? retiredScreenshots.messages
       : stripThinkingFromIndex(retiredScreenshots.messages, retiredScreenshots.firstEdited)
   const fittedImages = await fitImagesToRequestCap(retiredMessages, { model: modelId, owner: options.ownerKey ?? String(processOwnerForLane(options.agentId ?? null)) })
-  return { credential, plan, apiTools, callableTools, toolDeclarations, systemText, wireModel, cacheDomainKey, imagesSupported, leadingNotes, deferral, effortView, effortValue, effortTruth, thinkingEnabled, toolsInPrompt, fittedImages }
+  return { credential, plan, apiTools, callableTools, toolDeclarations, systemText, volatileSystemText, discipline, wireModel, cacheDomainKey, imagesSupported, leadingNotes, deferral, effortView, effortValue, effortTruth, thinkingEnabled, toolsInPrompt, fittedImages }
 }
 
 export function openCompatTurn(
@@ -258,7 +268,8 @@ export function openCompatTurn(
   fitted: FittedCompatTurn,
 ): PreparedCompatTurn | { refusal: AssistantMessage } {
   const { messages, options } = turnParams
-  const { credential, plan, apiTools, callableTools, toolDeclarations, systemText, wireModel, cacheDomainKey, imagesSupported, leadingNotes, deferral, effortView, effortValue, effortTruth, thinkingEnabled, toolsInPrompt, fittedImages } = fitted
+  const { credential, plan, apiTools, callableTools, toolDeclarations, systemText, volatileSystemText, discipline, wireModel, cacheDomainKey, imagesSupported, leadingNotes, deferral, effortView, effortValue, effortTruth, thinkingEnabled, toolsInPrompt, fittedImages } = fitted
+  const latestTurnSystem: ZaiWireMessage[] = volatileSystemText === '' ? [] : [{ role: 'user', content: wrapInSystemReminder(volatileSystemText) }]
   const wireMessagesForBridge =
     fittedImages.firstEdited === -1 || profile.keepsReasoningThroughEdits?.(wireModel) === true
       ? fittedImages.messages
@@ -270,18 +281,18 @@ export function openCompatTurn(
     : statedMaxOut ?? profile.outputCeiling?.(modelId)
   const outputFit = askedOut === undefined
     ? undefined
-    : fitOutputTokensForRequest({ asked: askedOut, messages, model: modelId, fixed: [systemText, apiTools] })
+    : fitOutputTokensForRequest({ asked: askedOut, messages, model: modelId, fixed: [systemText, ...latestTurnSystem, apiTools] })
   if (outputFit?.clamped === true) logForDebugging(outputFitWords(outputFit, modelId))
   const fittedOutputOverride = outputFit?.tokens
   const wireTools = mapToolsToZai(apiTools)
-  const mapForRequest = (rows: Message[]) => mapMessagesToZai(toolsInPrompt ? toolDialectSystemText(systemText, wireTools) : systemText, toBridgeMessages(rows), {
+  const mapForRequest = (rows: Message[]) => [...mapMessagesToZai(toolsInPrompt ? toolDialectSystemText(systemText, wireTools) : systemText, toBridgeMessages(rows), {
     keepReasoningHistory: profile.keepsReasoningHistory?.(wireModel, thinkingEnabled) ?? false,
     keepReasoningAfterLastUser: profile.keepsReasoningOnContinuations?.(wireModel) ?? false,
     imagesSupported,
     pdfSupported: (profile.lane === 'gemini' || profile.lane === 'mistral') && modelSupportsPDF(modelId),
     pdfFormat: profile.lane === 'mistral' ? 'document_url' : 'file',
     ...(toolDeclarations.size > 0 ? { toolDeclarations } : {}),
-  })
+  }), ...latestTurnSystem]
   const servedWindow = profile.servedWindowTokens?.()
   if (servedWindow !== undefined) {
     preparedMessages = fitToolResultImages(preparedMessages, rows => {
@@ -359,6 +370,7 @@ export function openCompatTurn(
     ...(effortValue ? { effortValue } : {}),
     lane: profile.lane satisfies CacheLane,
     callReference: options.callReference,
+    ...discipline?.wirePrompt(request, deferral),
   })
   return { credential, plan, callableTools, wireModel, imagesSupported, deferral, leadingNotes, toolsInPrompt, mappedMessages, preparedMessages, makeRequestExtra, request, effortOnWire, withEffort }
 }

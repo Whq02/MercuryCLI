@@ -8,6 +8,7 @@ import { deepseekCurrentModelId } from '../facts/pins/deepseekPins.js'
 import { localServerKind } from './localPromptProfile.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
+import { geminiKeyInteractionsRoad } from './gemini/geminiAccounts.js'
 
 export type DeferralWireForm =
   | 'block'
@@ -15,6 +16,7 @@ export type DeferralWireForm =
   | 'openai-native'
   | 'text-append'
   | 'openrouter-native'
+  | 'gemini-native'
 
 export type DeferralWireCapability = DeferralWireForm | 'gateway-evidence'
 
@@ -103,6 +105,7 @@ export function deferralWireFormFor(model: string, reads: DeferralWireReads = {}
   const capability = DEFERRAL_WIRE_CAPABILITY[verdict.route]
   if (capability === 'gateway-evidence') return homeLaneWireForm(reads)
   if (capability === 'openai-native') return openaiLaneWireForm(model, reads)
+  if (verdict.route === 'gemini' && geminiKeyInteractionsRoad(model, reads.env) !== undefined) return { form: 'gemini-native', why: 'first-party-contract' }
   if (capability === 'text-append' && !textAppendAccepted(verdict.route, model)) {
     return { form: 'text', why: 'model-without-dynamic-tools' }
   }
@@ -184,7 +187,7 @@ export function toolReferenceWireAccepted(reads: DeferralWireReads = {}): boolea
   return homeLaneWireForm(reads).form === 'block'
 }
 
-const SERVER_SEARCH_FORMS: ReadonlySet<DeferralWireForm> = new Set<DeferralWireForm>(['openai-native', 'openrouter-native'])
+const SERVER_SEARCH_FORMS: ReadonlySet<DeferralWireForm> = new Set<DeferralWireForm>(['openai-native', 'openrouter-native', 'gemini-native'])
 
 export function deferralSearchIsServerSide(form: DeferralWireForm): boolean {
   return SERVER_SEARCH_FORMS.has(form)

@@ -185,7 +185,7 @@ function geminiThinkingConfig(model: string, effort: string | undefined): { thin
   return model.startsWith('gemini-2.5') ? { thinkingBudget: budget } : { thinkingLevel: String(effort).toUpperCase() }
 }
 
-function toolResultMedia(messages: readonly Message[]): Map<string, string[]> {
+export function toolResultMedia(messages: readonly Message[]): Map<string, string[]> {
   const media = new Map<string, string[]>()
   for (const message of messages) {
     const content = message.type === 'user' ? message.message.content : undefined
