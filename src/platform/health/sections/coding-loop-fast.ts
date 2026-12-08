@@ -124,7 +124,7 @@ export function codingLoopFastChecks(): CheckSpec[] {
           ? `repo host: ${ghOnPath ? 'gh on PATH (mercury://repo live)' : 'gh ABSENT — context unavailable (remedy: install gh + gh auth login)'}`
           : `repo host: OFF (${flagAsSet('MERCURY_REPO_HOST')})`
         const { structureEnabled, structurePolyglotEnabled } = await import('../../../tools/engines/structure/contracts.js')
-        const { resolveGrammarEngineDir, POLYGLOT_LANGUAGES } = await import('../../grammars/grammarFacility.js')
+        const { grammarFileNames, resolveGrammarEngineDir, POLYGLOT_LANGUAGES } = await import('../../grammars/grammarFacility.js')
         let engineLine: string
         if (!structurePolyglotEnabled()) {
           engineLine = `AstSearch and AstEdit: OFF (${flagAsSet(structureEnabled() ? 'MERCURY_STRUCTURE_POLYGLOT' : 'MERCURY_STRUCTURE')})`
@@ -136,7 +136,7 @@ export function codingLoopFastChecks(): CheckSpec[] {
             try {
               const { readdirSync } = await import('node:fs')
               const shipped = new Set(readdirSync(engine.dir))
-              present = POLYGLOT_LANGUAGES.filter(lang => shipped.has(lang.wasm)).length
+              present = POLYGLOT_LANGUAGES.filter(lang => grammarFileNames(lang.wasm).some(name => shipped.has(name))).length
             } catch (error) {
               if (isENOENT(error)) present = 0
               else {

@@ -1,6 +1,4 @@
-import { existsSync } from 'node:fs'
-import { languageByName, POLYGLOT_LANGUAGES, resolveGrammarEngineDir, type PolyglotLanguage } from '../../../../platform/grammars/grammarFacility.js'
-import * as path from 'node:path'
+import { grammarWasmFile, languageByName, POLYGLOT_LANGUAGES, resolveGrammarEngineDir, type PolyglotLanguage } from '../../../../platform/grammars/grammarFacility.js'
 
 export const AST_BOUNDS = {
   defaultLimit: 50,
@@ -21,7 +19,7 @@ export function availableAstLanguages(): PolyglotLanguage[] {
   if (engine.state !== 'ok') return []
   let names = availabilityByEngineDir.get(engine.dir)
   if (!names) {
-    names = new Set(POLYGLOT_LANGUAGES.filter(l => existsSync(path.join(engine.dir, l.wasm))).map(l => l.name))
+    names = new Set(POLYGLOT_LANGUAGES.filter(l => grammarWasmFile(engine.dir, l.wasm) !== null).map(l => l.name))
     availabilityByEngineDir.set(engine.dir, names)
   }
   const carried = names
