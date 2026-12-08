@@ -189,6 +189,7 @@ const pdfjs = vendorLock('pdfjs.lock.json')
 const documents = JSON.parse(readFileSync(join(ROOT, 'vendor/document-libs.lock.json'), 'utf8')) as { packages: Array<{ name: string; version: string; license: string }> }
 lines.push(`- **pdfjs** ${pdfjs.version} — Mozilla PDF.js, ${pdfjs.license}. Receipt: vendor/pdfjs.lock.json; licence text ships at dist/vendor/pdfjs/LICENSE.`)
 lines.push(`- **document-libs** — ${documents.packages.map(row => `${row.name} ${row.version} (${row.license})`).join('; ')}. Receipt: vendor/document-libs.lock.json; the package and transitive licence texts ship under dist/vendor/document-libs/, with their hashes in licences.json.`)
+lines.push('- **bundled extensions** (`dist/vendor/bundled-assets/extensions/`) — the files of the extensions that ship with Mercury, one zstd-compressed JSON file per extension; the licence and notice files of the code they carry (mercury-media\'s server/LICENSE, server/NOTICE and server/THIRD_PARTY_NOTICES, the Craft servers\' notices.json) ship inside them.')
 lines.push(
   `- **ripgrep** (via ${ripgrepMeta.name} ${ripgrepMeta.version}, ${ripgrepMeta.license}) — the platform search binary, © the ripgrep contributors, dual-licensed MIT / UNLICENSE (https://github.com/BurntSushi/ripgrep). Redistributed unmodified; the wrapper package's licence text lives at node_modules/@vscode/ripgrep/LICENSE.`,
 )

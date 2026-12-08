@@ -4,6 +4,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import ts from 'typescript'
 import { GRAPH_ROOT, readBuildEntrypoints, readStubMap, resolveSpec } from './graph.ts'
+import { payloadFromSource } from '../../src/integrations/extensions/bundled/payload.ts'
 
 type ExportForm =
   | 'declaration'
@@ -1232,14 +1233,15 @@ export function treeOptions(root = GRAPH_ROOT): CensusOptions {
   if (existsSync(bundledPath)) {
     const text = readFileSync(bundledPath, 'utf8')
     const source = parseFile(bundledPath, text)
-    const declaration = source.statements.flatMap(statement => ts.isVariableStatement(statement) ? [...statement.declarationList.declarations] : []).find(declaration => ts.isIdentifier(declaration.name) && declaration.name.text === 'bundledPayloads')
-    if (!declaration?.initializer) throw new Error('Bundled extension payload declaration missing')
-    const payloads = JSON.parse(declaration.initializer.getText(source)) as Record<string, Record<string, string>>
+    const declaration = source.statements.flatMap(statement => ts.isVariableStatement(statement) ? [...statement.declarationList.declarations] : []).find(declaration => ts.isIdentifier(declaration.name) && declaration.name.text === 'bundledMetadata')
+    if (!declaration?.initializer) throw new Error('Bundled extension metadata declaration missing')
+    const metadata = JSON.parse(declaration.initializer.getText(source)) as Record<string, { bootstrap?: object }>
     for (const manifest of tracked.filter(f => /^src\/integrations\/extensions\/bundled\/[^/]+\/mercury-extension\.json$/.test(f))) {
       const name = manifest.split('/')[4]!
+      const payload = payloadFromSource(dirname(bundledPath), name, metadata[name]?.bootstrap, () => false)
       for (const source of tracked.filter(f => f.startsWith('src/integrations/extensions/bundled/shared/') && CODE_FILE.test(f))) {
         const delivered = source.slice('src/integrations/extensions/bundled/'.length)
-        if (payloads[name]?.[delivered] === readFileSync(join(root, source), 'utf8')) stubMap[join(root, dirname(manifest), delivered)] = join(root, source)
+        if (payload[delivered] === readFileSync(join(root, source), 'utf8')) stubMap[join(root, dirname(manifest), delivered)] = join(root, source)
       }
     }
   }
