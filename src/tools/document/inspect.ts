@@ -1,5 +1,5 @@
 import { extname } from 'node:path'
-import * as ExcelJS from './workbook.js'
+import { createWorkbook } from './workbook.js'
 import { digest, documentPath } from './files.js'
 import { documentArchive, xmlPart, elements, WORD_NS, DRAW_NS, SLIDE_NS, presentationSlides } from './archive.js'
 import { markdownBlocks, parseCsv, plainInline } from './content.js'
@@ -68,7 +68,7 @@ export async function inspectDocument(input: DocumentInput, io: DocumentIO): Pro
     })
     structure = { pages: slides.length, outline: maps.filter(p => p.title !== null).map(p => ({ page: p.page, title: p.title })), tables: maps.flatMap(p => p.tables.map(t => ({ page: p.page, ...t }))), images: maps.reduce((n, p) => n + p.images, 0), wordCount: maps.reduce((n, p) => n + p.wordCount, 0), metadata: metadataOf(entries) }
   } else if (format === 'xlsx') {
-    const book = new ExcelJS.Workbook()
+    const book = await createWorkbook()
     await book.xlsx.load(bytes)
     let wordCount = 0
     const tables = book.worksheets.map(sheet => {
@@ -81,7 +81,7 @@ export async function inspectDocument(input: DocumentInput, io: DocumentIO): Pro
     structure = { pages: null, outline: [], tables: [{ rows: table.length, columns: Math.max(0, ...table.map(r => r.length)) }], images: 0, wordCount: words(table.flat().join(' ')), metadata: {} }
   } else if (['md', 'markdown', 'html', 'htm'].includes(format)) {
     const text = bytes.toString('utf8')
-    structure = { pages: null, ...blockMap(markdownBlocks(format === 'html' || format === 'htm' ? htmlMarkdown(text) : text)), metadata: {} }
+    structure = { pages: null, ...blockMap(markdownBlocks(format === 'html' || format === 'htm' ? await htmlMarkdown(text) : text)), metadata: {} }
   } else throw new Error(`Unsupported inspect format: ${format}`)
   return { files: [], road, detail: { ...base, ...structure } }
 }

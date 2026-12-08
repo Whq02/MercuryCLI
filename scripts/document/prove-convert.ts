@@ -28,7 +28,7 @@ try {
   }
   const slides = await convertDocument({ op: 'convert', source: join(proofHome, 'source.pptx'), output: join(proofHome, 'slides.pdf'), renderer: 'plain' }, io)
   assert.match((await parsePdfText(slides.files[0]!.bytes)).pages[0]!.text, /Evidence paragraph/)
-  assert.match(htmlMarkdown('<table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table>'), /\| 1 \| 2 \|/)
+  assert.match(await htmlMarkdown('<table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table>'), /\| 1 \| 2 \|/)
   const first = join(proofHome, 'source.pdf')
   const second = join(proofHome, 'second.pdf')
   save(await createDocument({ op: 'create', output: second, markdown: '# Second', blocks: [{ kind: 'pageBreak' }, { kind: 'paragraph', text: 'Third' }], renderer: 'plain' }, io))

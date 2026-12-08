@@ -1,6 +1,7 @@
-import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, PDFString } from 'pdf-lib'
+import type { PDFDict, PDFRawStream } from 'pdf-lib'
 
 export async function pdfStructure(bytes: Uint8Array) {
+  const { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, PDFString } = await import('pdf-lib')
   const pdf = await PDFDocument.load(bytes)
   const outline: { level: number; title: string; page: number | null }[] = []
   const visited = new Set<PDFDict>()

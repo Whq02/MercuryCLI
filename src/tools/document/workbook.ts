@@ -13,5 +13,7 @@ type WorkbookInstance = Omit<ExcelJS.Workbook, 'xlsx' | 'addImage'> & {
   addImage(img: WorkbookImage): number
 }
 
-export const { Workbook } = require('exceljs/lib/exceljs.bare.js') as { Workbook: new () => WorkbookInstance }
-export type Buffer = ExcelJS.Buffer
+export async function createWorkbook(): Promise<WorkbookInstance> {
+  const { default: excel } = await import('exceljs/lib/exceljs.bare.js')
+  return new excel.Workbook()
+}

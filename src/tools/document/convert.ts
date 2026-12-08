@@ -2,11 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, extname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { PDFDocument, degrees } from 'pdf-lib'
-import * as ExcelJS from './workbook.js'
-import mammoth from 'mammoth'
-import TurndownService from 'turndown'
-import { patchDocument, PatchType } from 'docx'
+import type { PDFDocument } from 'pdf-lib'
+import { createWorkbook } from './workbook.js'
 import { getScratchpadDir } from '../../permissions/rules/filesystem.js'
 import { whichSync } from '../../platform/processes/which.js'
 import { execFileNoThrowWithCwd } from '../../platform/processes/execFileNoThrow.js'
@@ -37,6 +34,7 @@ function pdfMetadata(pdf: PDFDocument, input: DocumentInput): void {
   if (input.metadata?.keywords !== undefined) pdf.setKeywords(input.metadata.keywords)
 }
 export async function handlePdf(input: DocumentInput, io: DocumentIO): Promise<DocumentProduct> {
+  const { PDFDocument, degrees } = await import('pdf-lib')
   if (input.op === 'merge') {
     if (!input.sources?.length || !input.output) throw new Error('merge requires sources and output')
     const merged = await PDFDocument.create()
@@ -67,7 +65,8 @@ export async function handlePdf(input: DocumentInput, io: DocumentIO): Promise<D
   }
   return { road: 'pdf-lib pages', files }
 }
-export function htmlMarkdown(html: string): string {
+export async function htmlMarkdown(html: string): Promise<string> {
+  const { default: TurndownService } = await import('turndown')
   const turndown = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced' })
   turndown.remove(['script', 'style', 'iframe', 'object', 'embed', 'link', 'meta'])
   turndown.addRule('table', {
@@ -94,9 +93,10 @@ async function sourceBlocks(source: string, bytes: Buffer, io: DocumentIO): Prom
   }
   let markdown: string, road: string, warnings: string[] | undefined
   if (ext === '.docx') {
+    const { default: mammoth } = await import('mammoth')
     const converted = await mammoth.convertToHtml({ buffer: bytes }, { externalFileAccess: false })
-    markdown = htmlMarkdown(converted.value); road = 'mammoth'; warnings = ['DOCX page layout and document styles are not preserved.', ...converted.messages.map(m => m.message)]
-  } else if (ext === '.html' || ext === '.htm') { markdown = htmlMarkdown(bytes.toString('utf8')); road = 'turndown' }
+    markdown = await htmlMarkdown(converted.value); road = 'mammoth'; warnings = ['DOCX page layout and document styles are not preserved.', ...converted.messages.map(m => m.message)]
+  } else if (ext === '.html' || ext === '.htm') { markdown = await htmlMarkdown(bytes.toString('utf8')); road = 'turndown' }
   else if (ext === '.md' || ext === '.markdown') { markdown = bytes.toString('utf8'); road = 'marked' }
   else throw new Error(`Unsupported source format: ${ext}`)
   const blocks = markdownBlocks(markdown).map(b => {
@@ -151,6 +151,7 @@ async function appendDocx(input: DocumentInput, bytes: Buffer, io: DocumentIO): 
   body.insertBefore(paragraph, section ?? null)
   setXmlPart(entries, 'word/document.xml', doc)
   const { children, footnotes } = await buildDocxBody(contentBlocks(input), io)
+  const { patchDocument, PatchType } = await import('docx')
   const result = await patchDocument({ data: packDocument(entries), outputType: 'uint8array', patches: { [key]: { type: PatchType.DOCUMENT, children } }, footnotes, keepOriginalStyles: true, properties: { title: input.metadata?.title, creator: input.metadata?.author } })
   return { road: 'docx append', files: [{ path: documentPath(input.output!), bytes: result }] }
 }
@@ -164,7 +165,7 @@ export async function convertDocument(input: DocumentInput, io: DocumentIO): Pro
     return appendDocx(input, bytes, io)
   }
   if (from === '.xlsx' && to === '.csv') {
-    const book = new ExcelJS.Workbook()
+    const book = await createWorkbook()
     await book.xlsx.load(bytes)
     if (book.worksheets.length > 1 && !input.sheet) throw new Error(`Choose sheet: ${book.worksheets.map(s => s.name).join(', ')}`)
     const sheet = input.sheet ? book.getWorksheet(input.sheet) : book.worksheets[0]
