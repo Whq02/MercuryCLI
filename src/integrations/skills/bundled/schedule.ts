@@ -51,21 +51,19 @@ ${daemonLine}
 Project root: ${cwd}
 User time zone: ${timeZone}
 
-Tools: ${CRON_CREATE_TOOL_NAME} (\`cron\` + \`recurring\` for repeating, or \`at\` / \`delayMinutes\` for one-shot, plus optional \`title\` and \`onParked\`); ${CRON_LIST_TOOL_NAME}; ${CRON_DELETE_TOOL_NAME} (by id). Each schedule is a SESSION FACT on the durable session record, persisting across restarts.
+Tools: ${CRON_CREATE_TOOL_NAME} (pass exactly one of \`cron\` with optional \`recurring\`, \`at\`, or \`delayMinutes\`, plus \`prompt\` and optional \`title\` / \`onParked\`); ${CRON_LIST_TOOL_NAME}; ${CRON_DELETE_TOOL_NAME} (by id). Each schedule lives on this session's durable record and persists across restarts.
 
-Cron format: 5-field expressions in local time (${timeZone}), never UTC-converted:
+Cron format: 5-field expressions in local time (${timeZone}), never UTC-converted; numbers, \`*\`, ranges (\`1-5\`), lists, and steps (\`*/15\`), no day/month names:
 - \`"0 9 * * 1-5"\` — 09:00 weekdays
 - \`"*/15 * * * *"\` — every 15 minutes
-- \`"30 18 * * 5"\` — 18:30 Fridays
-- \`"0 0 1 * *"\` — midnight on the 1st
 - \`"45 7 * * *"\` — 07:45 daily
-When the requested time is approximate, pick an off-minute rather than \`:00\` or \`:30\`; use \`:00\`/\`:30\` only when explicitly requested. Always display cron expressions alongside a human-readable cadence.
+Pick an off-minute when the requested time is approximate; use \`:00\`/\`:30\` only when explicitly requested. Always pair cron expressions with a human-readable cadence.
 
 Workflows:
-- CREATE: write a self-contained \`prompt\` (each fire runs unattended in ${cwd} without memory of why it was scheduled: state the task, target files/areas, actions, and success criteria). Confirm the cadence, then call ${CRON_CREATE_TOOL_NAME}. Report the returned id, expression, human-readable cadence, next fire time, and cancel path (${CRON_DELETE_TOOL_NAME} with that id). Never claim a job is scheduled if ${CRON_CREATE_TOOL_NAME} returns an error or "Queued, not confirmed"; on "NOT confirmed", check ${CRON_LIST_TOOL_NAME} before retrying. If no daemon is running, note that background fires wait until one starts (foreground-only until then).
-- LIST: call ${CRON_LIST_TOOL_NAME}; show id (and title if set), human-readable cadence, kind (\`fire\` or \`birth\`), and next fire or paused state.
+- CREATE: write a self-contained \`prompt\` (1–20,000 chars, no secrets; each fire runs unattended in ${cwd} without memory of why it was set — state the goal, target area, verification check, and stopping rule) and an optional one-line \`title\` (<= 200 chars). Confirm the cadence, call ${CRON_CREATE_TOOL_NAME}, and report the id, expression, cadence, next fire time, and cancel path (${CRON_DELETE_TOOL_NAME}). Never claim a job is scheduled on an error or "Queued, not confirmed"; on "NOT confirmed", check ${CRON_LIST_TOOL_NAME} before retrying. If no daemon is running, note that background fires wait until one starts.
+- LIST: call ${CRON_LIST_TOOL_NAME}; show id (and title if set), cadence, kind (\`fire\` or \`birth\`), and next fire or paused state.
 - UPDATE: no in-place update exists — list, confirm the change, delete the old id, create the replacement, and report the new id.
-- RUN NOW: identify the job (listing first if unspecified) and execute its prompt immediately in this session (via ${SKILL_TOOL_NAME} when it is a slash command), or schedule a one-shot with \`delayMinutes: 1\` if the user explicitly wants a scheduler fire.
+- RUN NOW: identify the job (listing first if unspecified) and run its prompt immediately in this session (via ${SKILL_TOOL_NAME} for a slash command), or schedule a one-shot with \`delayMinutes: 1\` if the user explicitly wants a scheduler fire.
 
 Limits & board: \`/schedule\` shows next fires, kinds, and held fires. \`MERCURY_DAEMON_MAX_INFLIGHT\` (default 4), the loop-stop brake, and the circuit breaker bound concurrent fires.`
       const text =

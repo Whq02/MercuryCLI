@@ -27,6 +27,9 @@ const DEFAULT_INTERVAL = '10m'
 const INTERVAL_TOKEN_RE = /^\d+\s*[smhd]$/i
 const EVERY_CLAUSE_RE =
   /^every\s+\d+\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)$/i
+const LEADING_INTERVAL_RE = /^\d+\s*[smhd]\s+\S/i
+const TRAILING_EVERY_RE =
+  /\s+every\s+\d+\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)\s*$/i
 
 const UNIT_OF: Record<string, 's' | 'm' | 'h' | 'd'> = {
   s: 's', sec: 's', secs: 's', second: 's', seconds: 's',
@@ -117,20 +120,22 @@ ${CRON_TABLE}
 Call ${CRON_CREATE_TOOL_NAME} with \`cron\`, verbatim \`prompt\`, and \`recurring: true\`. Report the cadence, cron expression, ${SATURN_BOARD_COMMAND} board, and early cancel via ${CRON_DELETE_TOOL_NAME} with the returned id. Do not claim it is scheduled if ${CRON_CREATE_TOOL_NAME} returns an error or "Queued, not confirmed"; on "NOT confirmed", check ${CRON_LIST_TOOL_NAME} before retrying. Run tick one immediately (via ${SKILL_TOOL_NAME} if the prompt is a /slash-command).`
 }
 
+function selfPacedInstructions(wakePrompt: string): string {
+  return `Self-paced loop:
+1. Run tick one now (via ${SKILL_TOOL_NAME} for a /slash-command).
+2. If an event gates the next tick (build, log line, process exit), arm ONE watch via ${MONITOR_TOOL_NAME} (\`persistent: true\`) or a \`run_in_background\` shell task. Events arrive as \`<task-notification>\` and wake the loop early. Keep the \`taskId\` from launch (or read \`mercury://execution\`); never re-arm an active watch.
+3. Report to the user in text BEFORE calling ${SCHEDULE_WAKEUP_TOOL_NAME} (it ends the turn): state that the loop self-paces, any active watch, and the fallback delay.
+4. Call ${SCHEDULE_WAKEUP_TOOL_NAME} last: \`prompt\` = ${wakePrompt}, \`delaySeconds\` matched to the work (1200–1800s when a watch is armed), \`reason\` = one continuity line.
+5. On a \`<task-notification>\` wake, handle the event first, then re-arm ${SCHEDULE_WAKEUP_TOOL_NAME}.
+6. To end the loop: schedule no wake, call ${TASK_STOP_TOOL_NAME} on any armed watch (\`taskId\` from launch or \`mercury://execution\`), and end your reply with a one-line outcome (skipped when the user just asked to stop).`
+}
+
 function dynamicPrompt(input: string): string {
   return `Invoked /loop with: ${input}
 
-${PARSING_RULES}
-3. No interval: the whole input is the prompt, self-paced.
-If the parsed prompt is empty, show usage and schedule nothing.
+No fixed interval was parsed, so treat the whole input as a self-paced prompt. If the user phrased an explicit recurring interval in other words, schedule it with ${CRON_CREATE_TOOL_NAME} (5-field local-time cron, \`recurring: true\`) instead of self-pacing.
 
-Self-paced loop:
-1. Run tick one now (via ${SKILL_TOOL_NAME} for a /slash-command).
-2. When the next tick waits on an event (build, log line, process exit), arm ONE watch via ${MONITOR_TOOL_NAME} (\`persistent: true\`) or a \`run_in_background\` shell task. Events arrive as \`<task-notification>\` and wake the loop early. Keep the \`taskId\` from launch (or read \`mercury://execution\`); never re-arm an active watch.
-3. Report to the user in text BEFORE calling ${SCHEDULE_WAKEUP_TOOL_NAME} (it ends the turn): state that the loop self-paces, any active watch, and the fallback delay.
-4. Call ${SCHEDULE_WAKEUP_TOOL_NAME} last: \`prompt\` = the full original invocation prefixed with \`/loop\`, \`delaySeconds\` matched to the work (1200–1800s when a watch is armed), \`reason\` = one continuity line.
-5. On a \`<task-notification>\` wake, handle that event first, then re-arm ${SCHEDULE_WAKEUP_TOOL_NAME}.
-6. To end the loop: schedule no wake, call ${TASK_STOP_TOOL_NAME} on any armed watch (\`taskId\` from launch or \`mercury://execution\`), and a one-line outcome as the last line of your reply — skip it when the user themselves just said stop.`
+${selfPacedInstructions('the full original invocation prefixed with `/loop`')}`
 }
 
 function defaultPromptBody(dynamic: boolean, cadence: LoopCadence): string {
@@ -156,7 +161,7 @@ ${body}
 
 ${sentinelRules}
 
-Run tick one now. Arm one watch if an event gates the next tick (${MONITOR_TOOL_NAME} with \`persistent: true\` or \`run_in_background\`), report to the user before waking, and end the turn with ${SCHEDULE_WAKEUP_TOOL_NAME} (\`delaySeconds\`, \`reason\`, \`prompt\` = "${sentinel}"). On a \`<task-notification>\` wake, handle the event then re-arm the wake. Ending the loop: no new wake, ${TASK_STOP_TOOL_NAME} on any watch, and a one-line outcome as the last line of your reply (skipped when the user just asked for the stop).`
+${selfPacedInstructions(`"${sentinel}"`)}`
   }
   return `${heading}
 
@@ -165,6 +170,10 @@ ${body}
 ${sentinelRules}
 
 Call ${CRON_CREATE_TOOL_NAME} with ${clockLine(cadence)}, \`prompt\` = "${sentinel}", and \`recurring: true\`. Report the cadence${loopFile ? '' : ' (noting this is the autonomous default loop)'} and ${SATURN_BOARD_COMMAND}, then run tick one now.`
+}
+
+function hasExplicitInterval(input: string): boolean {
+  return LEADING_INTERVAL_RE.test(input) || TRAILING_EVERY_RE.test(input)
 }
 
 export function loopPromptForInput(args: string): string {
@@ -176,8 +185,9 @@ export function loopPromptForInput(args: string): string {
     const cadence = cadenceForInterval(isEmpty ? DEFAULT_INTERVAL : input)!
     return defaultPromptBody(isEmpty && dynamic, cadence)
   }
-  if (dynamic) return isEmpty ? usageText(true) : dynamicPrompt(input)
-  return isEmpty ? usageText(false) : fixedIntervalPrompt(input)
+  if (isEmpty) return usageText(dynamic)
+  if (!dynamic || hasExplicitInterval(input)) return fixedIntervalPrompt(input)
+  return dynamicPrompt(input)
 }
 
 export function registerLoopSkill(): void {

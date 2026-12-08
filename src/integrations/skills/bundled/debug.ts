@@ -49,10 +49,13 @@ export function registerDebugSkill(): void {
       const wasActive = enableDebugLogging()
       const logPath = getDebugLogPath()
       const tail = await readLogTail(logPath)
-      const lines: string[] = ['Diagnose an issue in the current Mercury session.', '']
+      const lines: string[] = [
+        'Diagnose an issue in the current Mercury session (not user application code, which uses the `Debug` tool).',
+        '',
+      ]
       if (!wasActive) {
         lines.push(
-          `Debug logging was off until now, so earlier events were not captured. Active log: ${logPath}. Ask the user to reproduce the issue, then re-read it (for startup issues, restart with \`--debug\`).`,
+          `Debug logging was off until now, so earlier events were not captured. Active log: ${logPath}. Ask the user to reproduce the issue, then re-read it (for startup issues, restart with \`--debug [filter]\` or \`--log-file <path>\`; with \`mercury run\`, put the prompt before \`--debug\` or use \`-d\`).`,
           '',
         )
       }
@@ -84,11 +87,13 @@ export function registerDebugSkill(): void {
         `- project: ${projectSettings}`,
         `- local: ${localSettings}`,
         '',
+        'Live diagnostic resources (readable with `Read`): `mercury://health/cert`, `mercury://health/gate`, `mercury://health/box`, `mercury://run/current`, `mercury://execution`, `mercury://seat`.',
+        '',
         'Steps:',
-        `1. Read the ${TAIL_LINES}-line tail above, then Grep the full log file for \`[ERROR]\` and \`[WARN]\`.`,
-        '2. Correlate hits with user actions and inspect relevant settings files.',
-        `3. Invoke \`${MERCURY_DOCS_SKILL_NAME}\` when checking harness behavior.`,
-        '4. Report plain-language findings and concrete next steps.',
+        `1. Inspect the ${TAIL_LINES}-line tail above, then Grep the full log for \`[ERROR]\` and \`[WARN]\`.`,
+        '2. Correlate timestamps with failing tool, provider, MCP, or daemon events; inspect relevant settings files and live `mercury://` resources above.',
+        `3. Invoke \`${MERCURY_DOCS_SKILL_NAME}\` when verifying expected Mercury behavior.`,
+        '4. Report root cause, evidence, and concrete next steps in plain language.',
       )
       return [{ type: 'text', text: lines.join('\n') }]
     },
