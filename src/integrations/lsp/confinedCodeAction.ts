@@ -1,7 +1,8 @@
 import { withDeadline } from '../../platform/async/deadline.js'
 import { startReadOnly } from './readOnlyLspLaunch.js'
 import { createLSPClient, type LSPClient } from './LSPClient.js'
-import { buildInitializeParams, type LSPServerInstance } from './LSPServerInstance.js'
+import type { LSPServerInstance } from './LSPServerInstance.js'
+import { buildInitializeParams } from './server-instance/initializeParams.js'
 import { MERCURY_PYRIGHT_SERVER_NAME, pyrightWorkspaceConfiguration } from './pyrightLane.js'
 import type { WorkspaceEditLike } from './workspaceEditApply.js'
 
