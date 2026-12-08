@@ -11,7 +11,7 @@ const JOIN_ALLOWLIST: Record<string, string> = {
   'src/platform/git/worktree/delta.ts':
     'classifier vocabulary — MERCURY_EPHEMERAL_PREFIXES names the cache-clock debris path; a classifier row, never a write path',
   'src/platform/environment/envUtils.ts': 'THE config-home resolver + label derivation',
-  'src/boot/entrypoints/cli.tsx':
+  'src/boot/entrypoints/preflight.ts':
     'pre-import compile-cache arm — mirrors the LAUNCHER config-home rungs with builtin-only imports before any src module can load; the seam is unreachable here by construction',
   'src/permissions/rules/filesystem.ts': 'guard vocabulary — DANGEROUS_DIRECTORIES + scope tuples NAME the home',
   'src/models/roads/proofHomeGuard.ts': 'guard vocabulary — the account home is the forbidden proof-write boundary, never a write destination or the configurable scratch home',

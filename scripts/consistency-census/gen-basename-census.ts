@@ -73,7 +73,7 @@ const RULES: Array<{ test: (f: string, needle: string, excerpt: string) => boole
     why: "Mercury's home held as protection vocabulary (the scan's walk-skips, the tree digest's exclusions) — never a read or a write path",
   },
   {
-    test: f => f === 'src/boot/entrypoints/cli.tsx',
+    test: f => f === 'src/boot/entrypoints/preflight.ts',
     cls: 'owner-internal',
     why: 'the env-less compile-cache fallback mirrors the three-rung home ladder (projectdirs prover pins it)',
   },

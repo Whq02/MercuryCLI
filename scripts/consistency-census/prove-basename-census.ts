@@ -30,7 +30,7 @@ const OWNER_FILES = new Set([
   'src/platform/environment/env.ts',
   'src/platform/environment/envUtils.ts',
   'src/platform/settings/projectConfig.ts',
-  'src/boot/entrypoints/cli.tsx',
+  'src/boot/entrypoints/preflight.ts',
 ])
 const strayOwners = census.sites.filter(
   s => s.cls === 'owner-internal' && !OWNER_FILES.has(s.file) && !/getMercuryHome|configHome|homeDir/.test(''),
