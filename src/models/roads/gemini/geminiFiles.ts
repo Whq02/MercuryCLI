@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { LRUCache } from 'lru-cache'
 import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
 import { sleep } from '../../../platform/async/sleep.js'
+import { withDeadline } from '../../../platform/async/deadline.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { credentialFingerprint } from '../../sign-in/account-ledger/credentialIdentity.js'
 import { getUserAgent } from '../requestHeaders.js'
@@ -15,7 +16,9 @@ const PROCESSING_POLL_MS = 1_000
 
 type FilePin = { kind: 'pinned'; uri: string } | { kind: 'inline'; why: string }
 
-const filePins = new LRUCache<string, FilePin>({ max: 256 })
+type Pinning = { kind: 'pinning'; pin: Promise<FilePin>; waiters: number; stop: AbortController }
+
+const filePins = new LRUCache<string, FilePin | Pinning>({ max: 256 })
 
 export interface GeminiFilesRoad {
   interactionsUrl: string
@@ -80,39 +83,62 @@ async function upload(bytes: Uint8Array<ArrayBuffer>, mime: string, sha: string,
   return file?.state === 'ACTIVE' && typeof file.uri === 'string' && file.uri !== '' ? { kind: 'pinned', uri: file.uri } : { kind: 'inline', why: `the file is ${String(file?.state)}` }
 }
 
-async function pinOf(item: GeminiInteractionsInline, at: FilesAt, road: GeminiFilesRoad, signal: AbortSignal): Promise<FilePin> {
-  const bytes = Buffer.from(item.data, 'base64')
-  const sha = createHash('sha256').update(bytes).digest('hex')
-  const key = `${credentialFingerprint(road.apiKey)} ${at.origin} ${item.mime_type} ${sha}`
-  const known = filePins.get(key)
-  if (known !== undefined) return known
-  let pin: FilePin
-  try {
-    pin = await upload(bytes, item.mime_type, sha, at, road, signal)
-  } catch (error) {
-    if (road.signal.aborted) throw error
-    pin = { kind: 'inline', why: signal.aborted ? `the Files API did not finish within ${PIN_BUDGET_MS / 1000}s` : `the Files API could not be reached (${error instanceof Error ? error.name : typeof error})` }
+function startPinning(key: string, bytes: Uint8Array<ArrayBuffer>, mime: string, sha: string, at: FilesAt, road: GeminiFilesRoad): Pinning {
+  const stop = new AbortController()
+  const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(PIN_BUDGET_MS)])
+  const settle = (pin: FilePin): FilePin => {
+    if (stop.signal.aborted) {
+      if (filePins.get(key) === pinning) filePins.delete(key)
+      return pin
+    }
+    if (pin.kind === 'inline') logForDebugging(`[gemini files] ${mime} of ${bytes.length} bytes rides inline: ${pin.why}`)
+    filePins.set(key, pin, { ttl: pin.kind === 'pinned' ? PINNED_MS : REFUSED_MS })
+    return pin
   }
-  if (pin.kind === 'inline') logForDebugging(`[gemini files] ${item.mime_type} of ${bytes.length} bytes rides inline: ${pin.why}`)
-  filePins.set(key, pin, { ttl: pin.kind === 'pinned' ? PINNED_MS : REFUSED_MS })
-  return pin
+  const pin = upload(bytes, mime, sha, at, road, signal).catch((error: unknown): FilePin => ({
+    kind: 'inline',
+    why: signal.aborted ? `the Files API did not finish within ${PIN_BUDGET_MS / 1000}s` : `the Files API could not be reached (${error instanceof Error ? error.name : typeof error})`,
+  })).then(settle)
+  const pinning: Pinning = { kind: 'pinning', pin, waiters: 0, stop }
+  filePins.set(key, pinning)
+  return pinning
+}
+
+async function pinOf(key: string, bytes: Uint8Array<ArrayBuffer>, mime: string, sha: string, at: FilesAt, road: GeminiFilesRoad): Promise<FilePin> {
+  const known = filePins.get(key)
+  if (known !== undefined && known.kind !== 'pinning') return known
+  const pinning = known !== undefined && !known.stop.signal.aborted ? known : startPinning(key, bytes, mime, sha, at, road)
+  pinning.waiters++
+  try {
+    return await withDeadline(pinning.pin, Number.POSITIVE_INFINITY, () => pinning.pin, { signal: road.signal })
+  } finally {
+    pinning.waiters--
+    if (pinning.waiters === 0 && road.signal.aborted) pinning.stop.abort()
+  }
 }
 
 export async function pinGeminiFiles(request: GeminiInteractionsRequest, road: GeminiFilesRoad): Promise<{ request: GeminiInteractionsRequest; pinnedSources: ReadonlyMap<string, string> }> {
   const at = filesAt(road.interactionsUrl)
   const candidates = request.input.flatMap(step => (step.type === 'user_input' ? step.content.filter(pinnable) : []))
   if (at === undefined || candidates.length === 0) return { request, pinnedSources: new Map() }
-  const signal = AbortSignal.any([road.signal, AbortSignal.timeout(PIN_BUDGET_MS)])
+  const fingerprint = credentialFingerprint(road.apiKey)
+  const keyed = candidates.map(item => {
+    const bytes = Buffer.from(item.data, 'base64')
+    const sha = createHash('sha256').update(bytes).digest('hex')
+    return { item, bytes, sha, key: `${fingerprint} ${at.origin} ${item.mime_type} ${sha}` }
+  })
   const pins = new Map<string, Promise<FilePin>>()
-  for (const item of candidates) if (!pins.has(item.data)) pins.set(item.data, pinOf(item, at, road, signal))
-  const settled = new Map(await Promise.all([...pins].map(async ([data, pin]) => [data, await pin] as const)))
+  for (const { item, bytes, sha, key } of keyed) if (!pins.has(key)) pins.set(key, pinOf(key, bytes, item.mime_type, sha, at, road))
+  const settled = new Map(await Promise.all([...pins].map(async ([key, pin]) => [key, await pin] as const)))
+  const keyOf = new Map<GeminiInteractionsContent, string>(keyed.map(({ item, key }) => [item, key]))
   const pinnedSources = new Map<string, string>()
   const input = request.input.map(step => {
     if (step.type !== 'user_input') return step
     const linked: GeminiInteractionsContent[] = []
     const rest: GeminiInteractionsContent[] = []
     for (const item of step.content) {
-      const pin = 'data' in item ? settled.get(item.data) : undefined
+      const key = keyOf.get(item)
+      const pin = key === undefined ? undefined : settled.get(key)
       if (pin?.kind !== 'pinned' || !('data' in item)) {
         rest.push(item)
         continue

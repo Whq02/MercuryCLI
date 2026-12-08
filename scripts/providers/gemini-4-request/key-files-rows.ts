@@ -14,7 +14,7 @@ import type { CompatCallModelParams } from '../../../src/models/roads/openaicomp
 
 type Check = (label: string, ok: boolean, detail?: string) => void
 type Hit = { method: string; path: string; search: string; headers: Record<string, string>; bytes: Buffer; body: any }
-type FilesMode = 'absent' | 'active' | 'processing' | 'failed' | 'elsewhere' | 'redirect' | 'cancel'
+type FilesMode = 'absent' | 'active' | 'processing' | 'failed' | 'elsewhere' | 'redirect' | 'cancel' | 'held'
 
 const PIN_BYTES = 1024 * 1024
 const KEY = 'AIzaFilesFixtureKeyOne00000000000000000'
@@ -30,7 +30,10 @@ const FAILING = pdf('e', PIN_BYTES + 8192)
 const ASTRAY = pdf('f', PIN_BYTES + 12_288)
 const MOVED = pdf('g', PIN_BYTES + 16_384)
 const STOPPED = pdf('h', PIN_BYTES + 20_480)
-const BLOBS: Array<[string, string]> = Object.entries({ LARGE, NEAR, EDGE, REFUSED, FAILING, ASTRAY, MOVED, STOPPED }).map(([name, bytes]) => [bytes.toString('base64'), `<${name.toLowerCase()} pdf>`])
+const SHARED = pdf('i', PIN_BYTES + 24_576)
+const LEFT = pdf('k', PIN_BYTES + 28_672)
+const TWOFOLD = pdf('m', PIN_BYTES + 32_768)
+const BLOBS: Array<[string, string]> = Object.entries({ LARGE, NEAR, EDGE, REFUSED, FAILING, ASTRAY, MOVED, STOPPED, SHARED, LEFT, TWOFOLD }).map(([name, bytes]) => [bytes.toString('base64'), `<${name.toLowerCase()} pdf>`])
 const j = (value: unknown): string => JSON.stringify(value) ?? String(value)
 const brief = (value: unknown): string => [...BLOBS, [PNG, '<png>'], [JPEG, '<jpeg>']].reduce((words, [data, name]) => words.replaceAll(data!, name!), j(value)).slice(0, 1200)
 const frame = (event: Record<string, unknown>): string => `event: ${String(event.event_type)}\ndata: ${JSON.stringify(event)}\n\n`
@@ -61,6 +64,7 @@ export async function rows(check: Check): Promise<void> {
   let mode: FilesMode = 'active'
   let uploads = 0
   let stop: (() => void) | undefined
+  let gate: Promise<void> = Promise.resolve()
   const script: Array<() => Response> = []
   const server = Bun.serve({
     hostname: '127.0.0.1',
@@ -80,6 +84,7 @@ export async function rows(check: Check): Promise<void> {
       if (url.search === '') {
         if (mode === 'redirect') return new Response(null, { status: 307, headers: { location: `${origin}/elsewhere/upload` } })
         if (mode === 'cancel') stop?.()
+        if (mode === 'held') await gate
         const id = `pin${++uploads}`
         return new Response(null, { headers: { 'x-goog-upload-url': mode === 'elsewhere' ? `https://files.fixture.invalid/upload/v1beta/files?upload_id=${id}` : `${origin}/upload/v1beta/files?upload_id=${id}&upload_protocol=resumable` } })
       }
@@ -173,6 +178,47 @@ export async function rows(check: Check): Promise<void> {
       const again = await send('gemini-4-hydrogen', [...first, ...fell.answer, user('And the second page?')])
       check(`when the Files API ${what}, the PDF rides inline in its place, the answer arrives, nothing was sent to another host, and turn two sends the same bytes again without asking Files`, fell.files.length === tries && fell.files.every(hit => hit.path === '/upload/v1beta/files') && strays.length === 0 && !hits.some(hit => hit.path.startsWith('/elsewhere')) && j(fell.body.input[0].content) === j([{ type: 'text', text: 'What does it say?' }, picture, inline(bytes)]) && textOf(fell.answer) === 'ok' && again.files.length === 0 && j(again.body.input.slice(0, fell.body.input.length)) === j(fell.body.input), brief([fell.files.map(hit => [hit.method, hit.path, hit.search]), strays, fell.body.input[0].content, again.files.length]))
     }
+
+    console.log('── Files: turns that run at once share one upload, and one leaving does not cancel it for the other ──')
+    const opened = (): (() => void) => {
+      let release = (): void => {}
+      gate = new Promise<void>(resolve => { release = resolve })
+      return release
+    }
+    const startsSince = async (from: number, count: number): Promise<void> => {
+      for (let waited = 0; waited < 400 && starts(hits.slice(from)).length < count; waited++) await Bun.sleep(5)
+    }
+    const filesSince = (from: number) => hits.slice(from).filter(hit => hit.path.startsWith('/upload/') || hit.path.startsWith('/v1beta/files/'))
+    const finalized = (from: number) => filesSince(from).filter(hit => hit.search.startsWith('?upload_id='))
+    const interactionsSince = (from: number) => hits.slice(from).filter(hit => hit.path === '/v1beta/interactions')
+    mode = 'held'
+    let release = opened()
+    let from = hits.length
+    const parent = send('gemini-4-hydrogen', [asking('What does it say?', SHARED)])
+    await startsSince(from, 1)
+    const fork = send('gemini-4-carbon', [asking('Summarize it.', SHARED)])
+    await Bun.sleep(50)
+    release()
+    const [held, joined] = await Promise.all([parent, fork])
+    check('two turns that send the same bytes under one key at once make one start and one finalize, and both name the same uri before their words', starts(filesSince(from)).length === 1 && finalized(from).length === 1 && finalized(from)[0]!.bytes.equals(SHARED) && held.body.input?.[0]?.content?.[0]?.uri !== undefined && j(held.body.input[0].content[0]) === j(joined.body.input?.[0]?.content?.[0]) && textOf(held.answer) === 'ok' && textOf(joined.answer) === 'ok', brief([filesSince(from).map(hit => [hit.method, hit.path, hit.search]), held.body.input?.[0]?.content?.[0], joined.body.input?.[0]?.content?.[0]]))
+    release = opened()
+    from = hits.length
+    const leaving = new AbortController()
+    const goes = send('gemini-4-hydrogen', [asking('What does it say?', LEFT)], { controller: leaving })
+    await startsSince(from, 1)
+    const stays = send('gemini-4-carbon', [asking('Summarize it.', LEFT)])
+    await Bun.sleep(50)
+    leaving.abort()
+    await goes
+    release()
+    const stayed = await stays
+    check('when one of two turns waiting on the same upload is cancelled, the other still gets the file from the one upload, and the cancelled turn sends nothing to the Interactions API', starts(filesSince(from)).length === 1 && finalized(from).length === 1 && interactionsSince(from).length === 1 && stayed.body.input?.[0]?.content?.[0]?.uri !== undefined && textOf(stayed.answer) === 'ok', brief([filesSince(from).map(hit => [hit.method, hit.path, hit.search]), interactionsSince(from).length, stayed.body.input?.[0]?.content?.[0]]))
+    mode = 'active'
+    from = hits.length
+    const twofold = await send('gemini-4-hydrogen', [user([{ type: 'text', text: 'Compare them.' }, document(TWOFOLD), { type: 'image', source: { type: 'base64', media_type: 'image/png', data: TWOFOLD.toString('base64') } }])])
+    const kinds = starts(filesSince(from)).map(hit => hit.headers['x-goog-upload-header-content-type']).sort()
+    const named = (twofold.body.input?.[0]?.content ?? []).filter((item: { uri?: string }) => item.uri !== undefined)
+    check('the same bytes sent as two types are two files: one upload each, under its own type, and two different uris', j(kinds) === j(['application/pdf', 'image/png']) && named.length === 2 && named[0].uri !== named[1].uri, brief([kinds, named]))
 
     console.log('── Files: a cancelled upload sends nothing more, and leaves no verdict behind ──')
     mode = 'cancel'
