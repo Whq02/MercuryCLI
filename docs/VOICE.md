@@ -40,16 +40,18 @@ reason; voice does not switch to a remote service.
 If a build has no Whisper driver, `/voice on` refuses and prints the platform
 and the manifest remedy. In a source checkout, run
 `bun run scripts/vendor/build-native.ts --pack whisper` (requires Rust and
-cmake, and on Windows also LLVM's libclang: `winget install LLVM.LLVM`, or a
-`libclang.dll` named in `LIBCLANG_PATH`) and rebuild Mercury.
+cmake) and rebuild Mercury.
 A failed model download does not enable voice and removes the partial file; retry
 `/voice on` after resolving the reported error.
 
 `MERCURY_WHISPER_MODEL` selects another model from the catalogue or a ggml file
-already on disk. The catalogue includes `tiny.en-q5_1`, `small.en-q5_1`, and the
-multilingual `base-q5_1`. With a catalogue model selected, `/voice on` downloads
-that model if needed and names its size. The catalogue's sizes and digests are
-in `vendor/whisper-models.lock.json`.
+already on disk. The catalogue includes `tiny.en-q5_1`, `small.en-q5_1`, the
+multilingual `base-q5_1`, and NVIDIA Parakeet TDT 0.6B v3 in 25 European
+languages as `parakeet-tdt-0.6b-v3-q4_0` (356 MB) and
+`parakeet-tdt-0.6b-v3-q8_0` (669 MB), whose weights are licensed CC BY 4.0. With
+a catalogue model selected, `/voice on` downloads that model if needed and names
+its size. The catalogue's sizes and digests are in
+`vendor/whisper-models.lock.json`.
 
 ## Transcribing a file
 

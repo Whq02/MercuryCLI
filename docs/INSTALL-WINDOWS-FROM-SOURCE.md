@@ -221,8 +221,7 @@ bun run setup
 fetched packs in step 7, and builds the native addons (`native/voice`, `native/whisper`,
 `native/desktop` and `native/embed`) plus the default embedding model whenever
 Rust (`cargo`, and `cmake` for `native/whisper`) is installed, skipping any
-pack whose toolchain is absent. `native/whisper` also needs LLVM's libclang;
-without it the transcriber is skipped with a line that names LLVM, and
+pack whose toolchain is absent; a skipped pack names what it lacks, and
 `bun run setup` goes on to fetch the embedding model. On Windows, compile
 the `brush` shell engine separately with
 `bun run scripts/vendor/build-brush.ts` when Rust is installed.
@@ -292,10 +291,8 @@ Four more packs are built from source, each with a Rust toolchain
 installed (https://rustup.rs, the MSVC toolchain): the voice capture addon
 (`bun run scripts/vendor/build-native.ts --pack voice`), the on-device
 transcriber addon (`bun run scripts/vendor/build-native.ts --pack whisper`,
-which also needs cmake and LLVM's libclang beside cargo:
-`winget install Kitware.CMake` and `winget install LLVM.LLVM`; the build looks
-for `C:\Program Files\LLVM\bin\libclang.dll`, where LLVM's installer puts it,
-or for the file `LIBCLANG_PATH` names), the shell engine
+which also needs cmake beside cargo: `winget install Kitware.CMake`), the
+shell engine
 (`bun run scripts/vendor/build-brush.ts`; upstream publishes no Windows
 binary, so the engine is compiled from its published crate and the first build
 takes several minutes), and the local semantic memory embedding addon and
@@ -304,7 +301,7 @@ takes several minutes), and the local semantic memory embedding addon and
 `bun run scripts/vendor/fetch-embed-models.ts --default`; without them, Mneme
 memory lookup runs word match only). Each `build-native.ts` run builds every
 native file it can, and its `--pack` names the file whose failure fails the
-run. Without cargo, or without cmake or libclang for the transcriber, each says
+run. Without cargo, or without cmake for the transcriber, each says
 so and skips: Mercury runs without voice input, memory runs word match only,
 and the Bash tool keeps Git for Windows' bash (the health check names each
 remedy). A release
