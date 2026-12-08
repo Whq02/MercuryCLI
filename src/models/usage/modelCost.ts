@@ -263,6 +263,19 @@ function huggingfaceFloorPricing(model: string): ResolvedModelPricing | undefine
   return costs === undefined ? undefined : { costs, basis: 'floor' }
 }
 
+function deepseekPricing(model: string, startedAtMs: number | undefined): ResolvedModelPricing | undefined {
+  const resolved = recorded(engineTier(deepseekDisplayPin(model)))
+  if (resolved === undefined || startedAtMs === undefined) return resolved
+  const period = deepseekRatePeriod(startedAtMs)
+  if (period === 'holiday-unknown') return { ...resolved, basis: 'family-estimate' }
+  if (period !== 'off-peak') return resolved
+  return { basis: resolved.basis, costs: {
+    inputTokens: resolved.costs.inputTokens / 2, outputTokens: resolved.costs.outputTokens / 2,
+    promptCacheReadTokens: resolved.costs.promptCacheReadTokens / 2,
+    promptCacheWriteTokens: resolved.costs.promptCacheWriteTokens / 2, webSearchRequests: resolved.costs.webSearchRequests,
+  } }
+}
+
 function utcDayOf(startedAtMs: number | undefined): string | undefined {
   const date = new Date(startedAtMs ?? NaN)
   return Number.isFinite(date.getTime()) ? date.toISOString().slice(0, 10) : undefined
@@ -278,7 +291,7 @@ const PRICING_OWNERS: Record<CallModelRoute, PricingOwner> = {
   },
   zai: model => recorded(engineTier(glmPricePin(model))),
   moonshot: model => recorded(engineTier(kimiDisplayPin(model))),
-  deepseek: model => recorded(engineTier(deepseekDisplayPin(model))),
+  deepseek: (model, _promptTokens, startedAtMs) => deepseekPricing(model, startedAtMs),
   xai: (model, promptTokens) => {
     const { xaiModelFacts } = require('../roads/xai/xaiCatalogue.js') as typeof import('../roads/xai/xaiCatalogue.js')
     const pin = xaiModelFacts(model)
@@ -333,17 +346,7 @@ const PRICING_OWNERS: Record<CallModelRoute, PricingOwner> = {
 export function resolveModelPricing(model: string, opts?: { promptTokens?: number; startedAtMs?: number }): ResolvedModelPricing {
   const route = declaredRouteOf(model)
   const resolved = route === null ? undefined : PRICING_OWNERS[route](model, opts?.promptTokens, opts?.startedAtMs)
-  let base: ResolvedModelPricing = resolved ?? { costs: COST_UNPRICED, basis: 'unpriced' }
-  if (route === 'deepseek' && resolved !== undefined && opts?.startedAtMs !== undefined) {
-    const period = deepseekRatePeriod(opts.startedAtMs)
-    if (period === 'off-peak') {
-      base = { basis: resolved.basis, costs: {
-        inputTokens: resolved.costs.inputTokens / 2, outputTokens: resolved.costs.outputTokens / 2,
-        promptCacheReadTokens: resolved.costs.promptCacheReadTokens / 2,
-        promptCacheWriteTokens: resolved.costs.promptCacheWriteTokens / 2, webSearchRequests: resolved.costs.webSearchRequests,
-      } }
-    } else if (period === 'holiday-unknown') base = { ...resolved, basis: 'family-estimate' }
-  }
+  const base: ResolvedModelPricing = resolved ?? { costs: COST_UNPRICED, basis: 'unpriced' }
   const prices = operatorModelFacts(model)?.prices
   if (!prices) return base
   return { costs: { ...base.costs, inputTokens: prices.input ?? base.costs.inputTokens, outputTokens: prices.output ?? base.costs.outputTokens,
