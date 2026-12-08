@@ -9,8 +9,9 @@ import { fileURLToPath } from 'node:url'
 
 let failures = 0
 const pcreFailureHint = 'Change the PCRE2 fallback in src/tools/grep/GrepTool.ts (pcreOnlyConstruct and the retry) or ripGrepAnswer and isRipgrepUsageDiagnostic in src/platform/shell/ripgrep.ts until this check holds'
-const check = (label: string, cond: boolean, detail = ''): void => {
-  console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${!cond ? ' — ' + pcreFailureHint + (detail ? '. ' + detail : '') : ''}`)
+const discoveryFailureHint = 'Change searchDocuments in src/tools/grep/documentSearch.ts so it walks for documents only when the type, the globs or the one file can reach one'
+const check = (label: string, cond: boolean, detail = '', hint = pcreFailureHint): void => {
+  console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${!cond ? ' — ' + hint + (detail ? '. ' + detail : '') : ''}`)
   if (!cond) failures++
 }
 const j = (v: unknown): string => JSON.stringify(v)
@@ -107,6 +108,16 @@ if (ROAD !== 'engine') {
     reset()
     const backreference = await search(fixture, { pattern: BACKREFERENCE })
     check('the backreference pattern retries once with --pcre2 and answers its file', spawns().length === 2 && spawns()[1]!.includes('--pcre2') && backreference.error === null && backreference.data.numFiles === 1, backreference.error ?? j({ spawns: spawns(), data: backreference.data }))
+    const discoveries = (): string[] => readFileSync(log, 'utf8').split('\n').filter(isDocumentDiscovery)
+    reset()
+    const whole = await search(fixture, { pattern: 'system' })
+    check('a search of the whole tree lists its documents once (one rg --files walk)', whole.error === null && whole.data.numFiles === 1 && discoveries().length === 1, whole.error ?? j(discoveries()), discoveryFailureHint)
+    reset()
+    const typed = await search(fixture, { pattern: 'system', type: 'txt' })
+    check('a search narrowed to a type that holds no document walks for none', typed.error === null && typed.data.numFiles === 1 && discoveries().length === 0, typed.error ?? j(discoveries()), discoveryFailureHint)
+    reset()
+    const single = await search(fixture, { pattern: 'system', path: join(fixture, 'a.txt') })
+    check('...nor does a search of one file that is not a document', single.error === null && single.data.numFiles === 1 && discoveries().length === 0, single.error ?? j(discoveries()), discoveryFailureHint)
   } else {
     check("without PCRE2 the lookaround refusal is one line: rg's parse error beside the \\b rewrite", oneLine(lookaround.error) && /regex parse error/.test(lookaround.error ?? '') && (lookaround.error ?? '').includes('\\bsystem\\b'), lookaround.error ?? 'answered')
     check("...carrying rg's reason line (error: look-around ... is not supported)", (lookaround.error ?? '').includes('error: look-around'), lookaround.error ?? 'answered')
@@ -273,7 +284,7 @@ try {
           PATH: `${shimDir}:${process.env.PATH ?? ''}`,
         },
       })
-      check(`the ${road} road passed`, child.status === 0, `exit ${String(child.status)}`)
+      check(`the ${road} road passed`, child.status === 0, `exit ${String(child.status)}`, `The ${road} road's FAIL lines above name the file to change`)
     }
   } else {
     console.log('\n  (the shim roads need a POSIX shell; skipped on win32)')

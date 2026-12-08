@@ -7,6 +7,7 @@ import { checkReadPermissionForTool } from '../../permissions/rules/filesystem.j
 import { controlCharacterPathRefusal } from '../../platform/files/path.js'
 import { extractDocumentText, isSearchableDocument, SEARCHABLE_DOCUMENT_EXTENSIONS } from '../kit/documentText.js'
 import { ensureScratchpadDir } from '../../platform/files/scratchpad.js'
+import { isOneOf } from '../../platform/primitives/isOneOf.js'
 import { normaliseForMatch } from '../../platform/text/normaliseForMatch.js'
 import { ripGrepAnswer, RipgrepUsageError, type RipgrepAnswer } from '../../platform/shell/ripgrep.js'
 
@@ -25,6 +26,20 @@ export function discoveryArgs(args: string[], pattern: string): string[] {
     else if (['--max-columns', '-B', '-A', '-C'].includes(arg)) i++
   }
   return result
+}
+function listsDocuments(discovery: string[]): boolean {
+  let typed = false
+  for (let i = 0; i < discovery.length; i++) {
+    const arg = discovery[i]!
+    if (arg === '--type') {
+      const type = discovery[++i]!
+      if (type === 'all' || isOneOf(SEARCHABLE_DOCUMENT_EXTENSIONS, type)) return true
+      typed = true
+    } else if (arg === '--glob' || arg === '--iglob') {
+      if (!discovery[++i]!.startsWith('!')) return true
+    } else if (arg === '--type-add' || arg === '--max-depth') i++
+  }
+  return !typed
 }
 function textArgs(args: string[], pattern: string): string[] {
   const result: string[] = []
@@ -46,7 +61,9 @@ export async function searchDocuments(options: {
 }): Promise<{ lines: string[]; paths: Set<string>; note?: string }> {
   const { root, args, pattern, mode, permission, signal } = options
   const directory = (await stat(root)).isDirectory()
-  const listed = await ripGrepAnswer(discoveryArgs(args, pattern), root, signal, { cwd: directory ? root : dirname(root) })
+  const discovery = discoveryArgs(args, pattern)
+  if (directory ? !listsDocuments(discovery) : !isSearchableDocument(root)) return { lines: [], paths: new Set() }
+  const listed = await ripGrepAnswer(discovery, root, signal, { cwd: directory ? root : dirname(root) })
   const candidates = listed.lines.map(path => isAbsolute(path) ? path : join(directory ? root : dirname(root), path)).filter(isSearchableDocument).sort()
   const paths = new Set(candidates)
   const lines: string[] = []
