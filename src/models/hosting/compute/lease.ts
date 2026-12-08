@@ -1,0 +1,93 @@
+import { passedOver } from '../../../platform/errors/passedOver.js'
+import { randomUUID } from 'node:crypto'
+import { mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { publishAtomicSync } from '../../../platform/substrate/fileStore.js'
+import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
+import { runnerComputeSeconds } from '../costs.js'
+import { readBox } from '../boxes.js'
+import { closeWorkspace, openWorkspace, workspaceFor } from './workspace.js'
+import type { RunnerSpec } from './admission.js'
+export { runnerSpec } from './admission.js'
+import { hostDirectory } from '../store.js'
+import { hostRunner, type HostRunner, type SshTarget } from '../ssh.js'
+import { remote } from './transport.js'
+
+type Reason = 'completed' | 'failed' | 'cancelled' | 'idle' | 'deadline' | 'operator'
+interface Times { id: string; workdir: string; startedAt: string; expiresAt: string }
+type Resource = { vendor: 'box'; target: SshTarget } | { vendor: 'modal'; target: SshTarget; pricePerHour: number; resourceId: string; providerSeconds: number }
+export type RunnerRecord = Times & ({ vendor: 'box'; target: SshTarget } | { vendor: 'modal'; target?: SshTarget; pricePerHour: number; resourceId?: string; providerSeconds: number }) & { status: 'opening' | 'running' | 'released' | 'unconfirmed'; reason?: string }
+export type RunnerLease = Times & Resource & { signal: AbortSignal; active<T>(run: () => Promise<T>): Promise<T>; release(reason: Reason): Promise<void> }
+const directory = () => { const dir = join(hostDirectory(), 'runners'); mkdirSync(dir, { mode: 0o700, recursive: true }); return dir }
+const pathOf = (id: string) => {
+  if (!/^run-[0-9a-f-]{36}$/.test(id)) throw new Error('Give the runner id from cloud ls.')
+  return join(directory(), id + '.json')
+}
+const save = (record: RunnerRecord) => publishAtomicSync(pathOf(record.id), JSON.stringify(record) + '\n', { mode: 0o600 })
+export const readRunnerRecord = (id: string): RunnerRecord => JSON.parse(readFileSync(pathOf(id), 'utf8'))
+export const listRunnerRecords = (): RunnerRecord[] => readdirSync(directory()).filter(file => file.endsWith('.json')).map(file => readRunnerRecord(file.slice(0, -5)))
+export async function releaseRunnerRecord(id: string, reason: Reason, runner: HostRunner = hostRunner): Promise<void> {
+  const record = readRunnerRecord(id)
+  if (record.status === 'released') return
+  try {
+    if (record.vendor === 'box') {
+      await remote(record.target, closeWorkspace(id), { signal: AbortSignal.timeout(30_000) })
+    } else {
+      const { endRental } = await import('./rental.js')
+      await endRental(record, runner)
+      if (record.target?.pinnedHostsFile) rmSync(join(hostDirectory(), 'runner-keys', record.id), { force: true })
+    }
+    save({ ...record, status: 'released', reason })
+  } catch (error) { save({ ...record, status: 'unconfirmed', reason: String(error) }); throw new Error(`Runner ${id} teardown is unconfirmed. Check ${record.vendor} ${record.vendor === 'modal' ? record.resourceId ?? record.id : record.target.host} before renting again: ${error}`) }
+}
+export async function openRunnerLease(spec: RunnerSpec, runner: HostRunner, signal: AbortSignal): Promise<RunnerLease> {
+  signal.throwIfAborted()
+  const { idleMs, maxMs } = spec
+  const startedAt = new Date().toISOString(), id = 'run-' + randomUUID(), workdir = workspaceFor(id)
+  let resource: Resource, seconds: number
+  if (spec.vendor === 'box') {
+    const box = readBox(spec.name)
+    if (!box?.target || box.os !== 'linux') throw new Error('Choose a registered Linux SSH computer with box:NAME.')
+    resource = { target: box.target, vendor: 'box' }; seconds = runnerComputeSeconds(0, 0, maxMs)
+  } else {
+    const { rent } = await import('./rental.js')
+    let requested = false
+    try {
+      const rental = await rent(spec, id, runner, signal, (pricePerHour, providerSeconds) => {
+        save({ id, vendor: 'modal', workdir, startedAt, pricePerHour, providerSeconds, expiresAt: new Date(Date.parse(startedAt) + 1000 * providerSeconds).toISOString(), status: 'opening' }); requested = true
+      })
+      seconds = rental.seconds; resource = { ...rental, providerSeconds: seconds }
+    } catch (error) {
+      if (requested) try { await releaseRunnerRecord(id, 'failed', runner) } catch (cleanup) { throw new AggregateError([error, cleanup], `${error}; ${cleanup}`) }
+      throw error
+    }
+  }
+  const expires = Date.parse(startedAt) + 1000 * seconds
+  const lease = { id, ...resource, workdir, startedAt, expiresAt: new Date(expires).toISOString() }
+  const record: RunnerRecord = { ...lease, status: 'opening' }
+  const controller = new AbortController()
+  let ending: Promise<void> | undefined, idleTimer: NodeJS.Timeout | undefined, deadline: NodeJS.Timeout | undefined
+  const release = (reason: Reason): Promise<void> => {
+    if (ending) return ending
+    stopTimeout(idleTimer); stopTimeout(deadline); signal.removeEventListener('abort', cancel)
+    controller.abort(new Error(reason))
+    ending = releaseRunnerRecord(id, reason, runner)
+    return ending
+  }
+  const stop = (reason: Reason) => { void release(reason).catch(passedOver) }
+  const cancel = () => stop('cancelled')
+  let scopes = 0
+  const armIdle = () => { if (!controller.signal.aborted && scopes === 0) idleTimer = startTimeout(() => stop('idle'), idleMs) }
+  async function active<T>(run: () => Promise<T>): Promise<T> {
+    controller.signal.throwIfAborted(); stopTimeout(idleTimer); scopes++
+    try { return await run() } finally { scopes--; armIdle() }
+  }
+  try {
+    save(record)
+    signal.addEventListener('abort', cancel, { once: true }); signal.throwIfAborted()
+    deadline = startTimeout(() => stop('deadline'), Math.max(0, expires - Date.now()))
+    await remote(resource.target, openWorkspace(id, Math.max(1, Math.ceil((expires - Date.now()) / 1000))), { signal: controller.signal })
+    controller.signal.throwIfAborted(); record.status = 'running'; save(record)
+    armIdle(); return { ...lease, signal: controller.signal, active, release }
+  } catch (error) { await release('failed'); throw error }
+}

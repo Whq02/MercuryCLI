@@ -6,9 +6,11 @@ import { runnerComputeSeconds } from '../costs.js'
 import { ensureHostKey, type HostRunner } from '../ssh.js'
 import { hostDirectory } from '../store.js'
 import { ModalClient } from '../vendors/modal.js'
-import type { RunnerRecord, RunnerSpec } from './lease.js'
+import type { RunnerRecord } from './lease.js'
 
-export const modalComputeRate = 3600 * (2 * 0.0000131 + 4 * 0.00000222)
+const sandboxCoreSecondUsd20261208 = 0.00003942
+const sandboxGiBSecondUsd20261208 = 0.00000667
+export const modalComputeRate = 3600 * (2 * sandboxCoreSecondUsd20261208 + 4 * sandboxGiBSecondUsd20261208)
 export const modalSandboxAction = `import json,sys,modal
 op,*args=sys.argv[1:]
 if op == 'open':
@@ -19,7 +21,7 @@ install -d -m 700 /root/.ssh
 printf '%s\\n' "$1" > /root/.ssh/authorized_keys
 mkdir -p /run/sshd
 ssh-keygen -q -t ed25519 -N '' -f /run/mercury_host
-exec /usr/sbin/sshd -D -e -f /dev/null -h /run/mercury_host -o PermitRootLogin=prohibit-password -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -o PermitUserEnvironment=no -o GatewayPorts=no'''
+exec /usr/sbin/sshd -D -e -f /dev/null -h /run/mercury_host -o PermitRootLogin=prohibit-password -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -o PermitUserEnvironment=no -o GatewayPorts=no -o StreamLocalBindUnlink=yes -o StreamLocalBindMask=0177'''
     box=modal.Sandbox.create('sh','-ec',setup,'sh',key,app=modal.App.lookup('mercury-cloud-runners',create_if_missing=True),name=name,image=modal.Image.from_id(image),cpu=(2,2),memory=(4096,4096),timeout=int(seconds),idle_timeout=int(idle),unencrypted_ports=[22],readiness_probe=modal.Probe.with_tcp(22),include_oidc_identity_token=False,volumes={'/mercury-cache':modal.Volume.from_name(volume,create_if_missing=False)} if volume else {})
     try:
         box.wait_until_ready(timeout=min(int(seconds),90))
@@ -43,19 +45,18 @@ const client = (runner: HostRunner) => {
   if (!token) throw new Error('Connect a Modal token in /llmhost before renting a sandbox.')
   return new ModalClient(token, {}, runner)
 }
-const reply = z.object({ id: z.string().regex(/^sb-[a-zA-Z0-9]+$/), host: z.string().regex(/^[A-Za-z0-9][a-zA-Z0-9.-]*$/), port: z.number().int().min(1).max(65535), pub: z.string().regex(/^ssh-ed25519 [A-Za-z0-9+/=]+(?: [^\r\n]+)?$/) })
-export async function rent(spec: RunnerSpec, id: string, runner: HostRunner, signal: AbortSignal, beforeCreate: (price: number, seconds: number) => void) {
-  if (!/^modal:im-[a-zA-Z0-9]+$/.test(spec.target)) throw new Error('Choose box:NAME or modal:im-ID (a prepared Linux image with git and sshd). Other rental APIs do not have a verified provider-side compute cutoff here; no machine was requested.')
-  if (spec.cacheVolume && !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(spec.cacheVolume)) throw new Error('Give an existing Modal cache volume name.')
-  const seconds = runnerComputeSeconds(spec.capUsd, modalComputeRate, spec.maxMs ?? 3600_000)
+
+export async function rent(spec: Extract<import('./admission.js').RunnerSpec, { vendor: 'modal' }>, id: string, runner: HostRunner, signal: AbortSignal, beforeCreate: (price: number, seconds: number) => void) {
+  const seconds = runnerComputeSeconds(spec.capUsd, modalComputeRate, spec.maxMs)
   const api = client(runner), key = await ensureHostKey(runner, signal)
   beforeCreate(modalComputeRate, seconds)
-  const text = await api.sandboxControl(modalSandboxAction, ['open', id, spec.target.slice(6), key.publicKey, String(seconds), String(Math.min(seconds, Math.ceil((spec.idleMs ?? 300_000) / 1000))), spec.cacheVolume ?? ''], signal)
+  const text = await api.sandboxControl(modalSandboxAction, ['open', id, spec.image, key.publicKey, String(seconds), String(Math.min(seconds, Math.ceil(spec.idleMs / 1000))), spec.cacheVolume ?? ''], signal)
+  const reply = z.object({ id: z.string().regex(/^sb-[a-zA-Z0-9]+$/), host: z.string().regex(/^[A-Za-z0-9][a-zA-Z0-9.-]*$/), port: z.number().int().min(1).max(65535), pub: z.string().regex(/^ssh-ed25519 [A-Za-z0-9+/=]+(?: [^\r\n]+)?$/) })
   const row = reply.parse(JSON.parse(text.trim()))
   const dir = join(hostDirectory(), 'runner-keys'); mkdirSync(dir, { recursive: true, mode: 0o700 })
   const pinnedHostsFile = join(dir, id)
   writeFileSync(pinnedHostsFile, `${row.port === 22 ? row.host : '[' + row.host + ']:' + row.port} ${row.pub}\n`, { flag: 'wx', mode: 0o600 })
-  return { vendor: 'modal', resourceId: row.id, target: { host: row.host, user: 'root', key: key.path, port: row.port, pinnedHostsFile }, pricePerHour: modalComputeRate, seconds }
+  return { vendor: 'modal' as const, resourceId: row.id, target: { host: row.host, user: 'root', key: key.path, port: row.port, pinnedHostsFile }, pricePerHour: modalComputeRate, seconds }
 }
 export async function endRental(record: RunnerRecord, runner: HostRunner): Promise<void> {
   if (record.vendor !== 'modal') throw new Error('Unknown rental provider: ' + record.vendor)

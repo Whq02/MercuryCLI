@@ -4,10 +4,11 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { runnerComputeSeconds } from '../../src/models/hosting/costs.js'
-import { modalSandboxAction, modalComputeRate } from '../../src/models/hosting/runner/rental.js'
+import { modalSandboxAction, modalComputeRate } from '../../src/models/hosting/compute/rental.js'
 
 assert.throws(() => runnerComputeSeconds(0, modalComputeRate, 1000), /cannot buy/)
 assert.throws(() => runnerComputeSeconds(NaN, 0, 1000), /finite/)
+assert.equal(runnerComputeSeconds(1, modalComputeRate, 86_400_000), 9476)
 const seconds = runnerComputeSeconds(0.0002, modalComputeRate, 90_000)
 assert.ok(seconds > 0 && modalComputeRate * seconds / 3600 <= 0.0002 && modalComputeRate * (seconds + 1) / 3600 > 0.0002)
 const dir = mkdtempSync(join(tmpdir(), 'modal-sandbox-contract-'))
