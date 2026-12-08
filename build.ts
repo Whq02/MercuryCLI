@@ -3,7 +3,8 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSy
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
-import { BUNDLE_ENTRIES, BUNDLE_FILES } from './scripts/build/bundleEntries.ts';
+import { BUNDLE_ENTRIES, BUNDLE_FILES, BUNDLE_SPLIT_POINTS } from './scripts/build/bundleEntries.ts';
+import { ENTRY_URL_BINDING, entryUrlBanner, inFileLazyImports, nameChunksByContent, staticallyLoadedWith, type CliFile } from './scripts/build/cliChunks.ts';
 
 const ROOT = import.meta.dir;
 const SRC = resolve(ROOT, 'src');
@@ -161,10 +162,11 @@ const engineResult = await Bun.build({
 });
 if (!engineResult.success) throw new Error(`Local engine build failed: ${engineResult.logs.join('\n')}`);
 
+const lazyImports = inFileLazyImports(ROOT, SRC, BUNDLE_SPLIT_POINTS);
 const result = await Bun.build({
   entrypoints: [resolve(ROOT, BUNDLE_ENTRIES.cli)],
-  outdir: OUT,
-  naming: BUNDLE_FILES.cli,
+  naming: { entry: BUNDLE_FILES.cli, chunk: 'chunk-[hash].mjs' },
+  splitting: true,
   target: 'node',
   format: 'esm',
   sourcemap: 'none',
@@ -172,7 +174,8 @@ const result = await Bun.build({
     process.env.MERCURY_BUILD_MINIFY === 'oracle'
       ? { whitespace: true, syntax: true, identifiers: false }
       : true,
-  plugins: [mercuryPlugin],
+  plugins: [mercuryPlugin, lazyImports.rewriter],
+  banner: entryUrlBanner(BUNDLE_FILES.cli),
   loader: {
     '.md': 'text',
     '.txt': 'text',
@@ -187,6 +190,7 @@ const result = await Bun.build({
     MERCURY_DOC_PAGES_PACKED: JSON.stringify(DOC_PAGES_PACKED),
     MERCURY_CHANGELOG_PACKED: JSON.stringify(CHANGELOG_PACKED),
     'process.env.NODE_ENV': JSON.stringify('production'),
+    'import.meta.url': ENTRY_URL_BINDING,
   },
 });
 
@@ -195,14 +199,26 @@ if (!result.success) {
   for (const log of result.logs) console.error(log);
   process.exit(1);
 }
+{
+  const unmet = lazyImports.unmetSplitPoints();
+  if (unmet.length > 0) {
+    console.error(`BUILD FAILED: a split point names no dynamic import: ${unmet.join(', ')}. Take it out of BUNDLE_SPLIT_POINTS in scripts/build/bundleEntries.ts, or write the import('…') it names.`);
+    process.exit(1);
+  }
+  const stray = result.outputs.filter((output) => output.kind !== 'entry-point' && output.kind !== 'chunk');
+  if (stray.length > 0) {
+    console.error(`BUILD FAILED: the CLI build wrote ${stray.map((output) => `${output.path} (${output.kind})`).join(', ')}; build.ts places only the entry and its chunks.`);
+    process.exit(1);
+  }
+}
 
 rmSync(resolve(OUT, 'manifest.json'), { force: true });
 rmSync(resolve(OUT, 'verify-artifact.mjs'), { force: true });
 rmSync(resolve(OUT, '.build-tree'), { force: true });
 
+const cliFiles: { name: string; bytes: number; sha256: string }[] = [];
+let cliLoadedAtStart: string[] = [];
 {
-  const bundlePath = resolve(OUT, 'mercury.mjs');
-  const raw = readFileSync(bundlePath, 'utf8');
   const NEUTRAL_VENDOR = '/mercury/vendor/';
   const rootsToErase = [ROOT, realpathSync(ROOT)].filter((r, i, a) => a.indexOf(r) === i);
   const modulesDir = resolve(ROOT, 'node_modules');
@@ -216,29 +232,33 @@ rmSync(resolve(OUT, '.build-tree'), { force: true });
     const driveCases = (p: string): string[] => (/^[A-Za-z]:/.test(p) ? [p[0]!.toUpperCase() + p.slice(1), p[0]!.toLowerCase() + p.slice(1)] : [p]);
     return [forward, backward, escaped].flatMap(driveCases).filter((p, i, a) => a.indexOf(p) === i);
   };
-  let neutral = raw;
-  for (const dir of vendorDirsToErase) {
-    for (const spelling of spellingsOf(`${dir}/`)) neutral = neutral.split(spelling).join(NEUTRAL_VENDOR);
-  }
-  for (const root of rootsToErase) {
-    if (neutral.includes(root)) {
-      const at = neutral.indexOf(root);
-      throw new Error(
-        `build root leaked into dist/mercury.mjs beyond the vendored-module __filename seam: …${neutral.slice(Math.max(0, at - 80), at + root.length + 40)}…`,
-      );
+  const neutralOf = (name: string, raw: string): string => {
+    let neutral = raw;
+    for (const dir of vendorDirsToErase) {
+      for (const spelling of spellingsOf(`${dir}/`)) neutral = neutral.split(spelling).join(NEUTRAL_VENDOR);
     }
-  }
-  for (const seam of neutral.matchAll(/__(filename|dirname)\s*=\s*"((?:[^"\\]|\\.)*)"/g)) {
-    if (!seam[2]!.startsWith(NEUTRAL_VENDOR)) {
-      throw new Error(
-        `a bundled CommonJS module keeps its build-host path in dist/mercury.mjs: __${seam[1]}="${seam[2]}" — the vendored-module seam erases ${vendorDirsToErase.map((dir) => `${dir}/`).join(', ')}; add the prefix this literal carries to the erased set`,
-      );
+    for (const root of rootsToErase) {
+      if (neutral.includes(root)) {
+        const at = neutral.indexOf(root);
+        throw new Error(
+          `build root leaked into dist/${name} beyond the vendored-module __filename seam: …${neutral.slice(Math.max(0, at - 80), at + root.length + 40)}…`,
+        );
+      }
     }
+    for (const seam of neutral.matchAll(/__(filename|dirname)\s*=\s*"((?:[^"\\]|\\.)*)"/g)) {
+      if (!seam[2]!.startsWith(NEUTRAL_VENDOR)) {
+        throw new Error(
+          `a bundled CommonJS module keeps its build-host path in dist/${name}: __${seam[1]}="${seam[2]}" — the vendored-module seam erases ${vendorDirsToErase.map((dir) => `${dir}/`).join(', ')}; add the prefix this literal carries to the erased set`,
+        );
+      }
+    }
+    return neutral;
+  };
+  const built: CliFile[] = [];
+  for (const output of result.outputs) {
+    const name = output.path.replace(/^.*[\\/]/, '');
+    built.push({ name, text: neutralOf(name, await output.text()) });
   }
-  if (neutral !== raw) writeFileSync(bundlePath, neutral);
-}
-{
-  const bundleText = readFileSync(resolve(OUT, 'mercury.mjs'), 'utf8');
   const { builtinModules } = await import('node:module');
   const builtin = new Set(builtinModules);
   const isBare = (p: string): boolean =>
@@ -251,14 +271,15 @@ rmSync(resolve(OUT, '.build-tree'), { force: true });
     'proxy-agent',
     'yauzl',
   ]);
-  const scanned = new Bun.Transpiler({ loader: 'js' }).scanImports(bundleText);
+  const parser = new Bun.Transpiler({ loader: 'js' });
+  const scanned = built.flatMap((file) => parser.scanImports(file.text));
   const staticBare = [...new Set(scanned.filter((i) => i.kind === 'import-statement' && isBare(i.path)).map((i) => i.path))];
   const newLazyBare = [
     ...new Set(scanned.filter((i) => i.kind === 'dynamic-import' && isBare(i.path) && !ALLOWED_LAZY_BARE.has(i.path)).map((i) => i.path)),
   ];
   if (staticBare.length > 0 || newLazyBare.length > 0) {
     console.error(
-      'BUILD FAILED: dist/mercury.mjs is not self-contained.\n' +
+      'BUILD FAILED: dist/mercury.mjs and its chunks are not self-contained.\n' +
         (staticBare.length > 0
           ? `  Bare STATIC imports (boot-fatal outside a node_modules tree): ${staticBare.join(', ')}\n` +
             '    → remove the `external` entry / bundle the package (see BUILD-NOTES.md §zod).\n'
@@ -271,6 +292,25 @@ rmSync(resolve(OUT, '.build-tree'), { force: true });
     );
     process.exit(1);
   }
+
+  const { stampNoticeOnSource, hasCurrentNoticeStamp } = await import('./src/platform/product/legalNotice.ts');
+  const { chunkSetDigest, withChunkSetLine } = await import('./src/platform/update-channel/artifactVerify.ts');
+  const settled = nameChunksByContent(built, BUNDLE_FILES.cli);
+  cliLoadedAtStart = staticallyLoadedWith(settled, BUNDLE_FILES.cli);
+  mkdirSync(OUT, { recursive: true });
+  const land = (name: string, text: string): void => {
+    const stamped = stampNoticeOnSource(text, MACRO_VERSION);
+    if (!hasCurrentNoticeStamp(stamped, MACRO_VERSION)) {
+      console.error(`BUILD FAILED: ${name} does not carry the current NOTICE stamp after stamping`);
+      process.exit(1);
+    }
+    const bytes = Buffer.from(stamped, 'utf8');
+    writeFileSync(resolve(OUT, name), bytes);
+    cliFiles.push({ name, bytes: bytes.byteLength, sha256: createHash('sha256').update(bytes).digest('hex') });
+  };
+  for (const file of settled) if (file.name !== BUNDLE_FILES.cli) land(file.name, file.text);
+  land(BUNDLE_FILES.cli, withChunkSetLine(settled.find((file) => file.name === BUNDLE_FILES.cli)!.text, chunkSetDigest(cliFiles)));
+  cliFiles.sort((a, b) => (a.name < b.name ? -1 : 1));
 }
 
 {
@@ -1209,7 +1249,7 @@ for (const member of SPLASH_PAIR) {
 }
 
 {
-  const written = new Set<string>([...Object.values(BUNDLE_FILES), ...SPLASH_PAIR.map((member) => member.name)]);
+  const written = new Set<string>([...Object.values(BUNDLE_FILES), ...cliFiles.map((file) => file.name), ...SPLASH_PAIR.map((member) => member.name)]);
   for (const entry of readdirSync(OUT, { withFileTypes: true })) {
     if (entry.isFile() && entry.name.endsWith('.mjs') && !written.has(entry.name)) rmSync(resolve(OUT, entry.name), { force: true });
   }
@@ -1217,20 +1257,20 @@ for (const member of SPLASH_PAIR) {
 
 {
   const { stampNoticeOnSource, hasCurrentNoticeStamp } = await import('./src/platform/product/legalNotice.ts');
-  for (const artifact of ['mercury.mjs', 'verify-artifact.mjs']) {
-    const path = resolve(OUT, artifact);
-    writeFileSync(path, stampNoticeOnSource(readFileSync(path, 'utf8'), MACRO_VERSION));
-    if (!hasCurrentNoticeStamp(readFileSync(path, 'utf8'), MACRO_VERSION)) {
-      console.error(`BUILD FAILED: ${artifact} does not carry the current NOTICE stamp after stamping`);
-      process.exit(1);
-    }
+  const path = resolve(OUT, BUNDLE_FILES.verifier);
+  const stamped = stampNoticeOnSource(readFileSync(path, 'utf8'), MACRO_VERSION);
+  if (!hasCurrentNoticeStamp(stamped, MACRO_VERSION)) {
+    console.error(`BUILD FAILED: ${BUNDLE_FILES.verifier} does not carry the current NOTICE stamp after stamping`);
+    process.exit(1);
   }
+  writeFileSync(path, stamped);
 }
 
 if (buildTree) {
   writeFileSync(resolve(OUT, '.build-tree'), buildTree + '\n');
 }
 
+const cliEntry = cliFiles.find((file) => file.name === BUNDLE_FILES.cli)!;
 const manifest = {
   schema: 2,
   jsonQuery: jsonQueryMeta
@@ -1240,9 +1280,10 @@ const manifest = {
   version: MACRO_VERSION,
   buildTime: MACRO.BUILD_TIME,
   buildTree,
-  bundle: 'mercury.mjs',
-  bundleBytes: statSync(resolve(OUT, 'mercury.mjs')).size,
-  bundleSha256: createHash('sha256').update(readFileSync(resolve(OUT, 'mercury.mjs'))).digest('hex'),
+  bundle: cliEntry.name,
+  bundleBytes: cliEntry.bytes,
+  bundleSha256: cliEntry.sha256,
+  chunks: cliFiles.filter((file) => file !== cliEntry).map((file) => ({ file: file.name, bytes: file.bytes, sha256: file.sha256, loadedAtStart: cliLoadedAtStart.includes(file.name) })),
   localEngine: {
     bundle: 'local-engine.mjs',
     bundleBytes: statSync(resolve(OUT, 'local-engine.mjs')).size,
@@ -1519,8 +1560,11 @@ const manifest = {
 writeFileSync(resolve(OUT, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
 
 console.log('BUILD OK');
-for (const out of result.outputs) {
-  console.log(`  ${out.path}  (${(out.size / 1024 / 1024).toFixed(2)} MiB)`);
+{
+  const mib = (bytes: number): string => (bytes / 1024 / 1024).toFixed(2);
+  const chunks = cliFiles.filter((file) => file !== cliEntry);
+  console.log(`  ${resolve(OUT, cliEntry.name)}  (${mib(cliEntry.bytes)} MiB)`);
+  console.log(`  ${resolve(OUT, 'chunk-*.mjs')}  (${chunks.length} files, ${mib(chunks.reduce((sum, file) => sum + file.bytes, 0))} MiB; ${cliLoadedAtStart.length - 1} loaded with the entry)`);
 }
 console.log(`  ${resolve(OUT, 'manifest.json')}${rgVendored ? '' : '  (DEGRADED: search unavailable)'}`);
 if (result.logs.length) {

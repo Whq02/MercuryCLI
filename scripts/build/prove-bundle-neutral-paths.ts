@@ -3,6 +3,7 @@
 
 import { existsSync, readFileSync } from 'fs'
 import { resolve } from 'path'
+import { readDistCliChunks } from '../lib/copyDistChunks.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const OUT = resolve(ROOT, process.env.MERCURY_BUILD_OUTDIR ?? 'dist')
@@ -22,7 +23,7 @@ console.log(`  bundle: ${BUNDLE}`)
 check('dist/mercury.mjs present', existsSync(BUNDLE), 'run: bun run build.ts')
 if (!existsSync(BUNDLE)) process.exit(1)
 
-const text = readFileSync(BUNDLE, 'utf8')
+const text = ['mercury.mjs', ...readDistCliChunks(OUT)].map((name) => readFileSync(resolve(OUT, name), 'utf8')).join('\n')
 const seams = [...text.matchAll(SEAM)].map((m) => ({ name: `__${m[1]}`, value: m[2] ?? '' }))
 const describe = (s: { name: string; value: string }): string => `${s.name}="${s.value}"`
 

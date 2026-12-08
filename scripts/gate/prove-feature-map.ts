@@ -148,7 +148,7 @@ function catalogue(): Set<string> {
   const entry = syntax('src/boot/entrypoints/cli.tsx')
   const version = nodes(entry, ts.isIfStatement).find(n => nodes(n.expression, ts.isStringLiteral).some(l => l.text === '--version'))
   if (version) add('verb', ['--version'])
-  const acp = nodes(entry, ts.isIfStatement).find(n => nodes(n.thenStatement, ts.isReturnStatement).some(r => r.expression && ts.isCallExpression(r.expression) && calleeName(r.expression) === 'runAcpLoginScreen'))
+  const acp = nodes(syntax('src/boot/entrypoints/dispatch.ts'), ts.isIfStatement).find(n => nodes(n.thenStatement, ts.isReturnStatement).some(r => r.expression && ts.isCallExpression(r.expression) && calleeName(r.expression) === 'runAcpLoginScreen'))
   if (acp) add('verb', ['acp --login'])
   const surface = nodes(syntax('src/screen/routes/surfaceRoute.ts'), ts.isTypeAliasDeclaration).find(t => t.name.text === 'SurfaceKind')
   if (!surface) throw Error('find the surface kinds for the feature census')
@@ -183,7 +183,8 @@ const sites: [string, string, string, number][] = [
   ['tool', 'src/tools/mcp-auth/McpAuthTool.ts', 'createMcpAuthTool', 1],
   ['tool', 'src/engine/tool-dispatch/toolExecution.ts', 'runAdmittedCall', 1],
   ['verb', 'src/boot/main.tsx', 'run', 1],
-  ['verb', 'src/boot/entrypoints/cli.tsx', 'main', 5],
+  ['verb', 'src/boot/entrypoints/cli.tsx', 'main', 1],
+  ['verb', 'src/boot/entrypoints/dispatch.ts', 'dispatch', 4],
 ]
 function checkSites(): void {
   const want = new Map(sites.map(([k, file, f, count]) => [`${k} ${file} ${f}`, count]))
@@ -199,10 +200,10 @@ function checkSites(): void {
     }
     if (file !== DOOR && !pre.importedFiles.some(i => i.fileName.includes('featureReached'))) continue
     const sf = syntax(file)
-    const imports = sf.statements.filter(ts.isImportDeclaration).filter(d => ts.isStringLiteral(d.moduleSpecifier) && d.moduleSpecifier.text.includes('featureReached'))
-    const names = new Set(imports.flatMap(i => i.importClause?.namedBindings && ts.isNamedImports(i.importClause.namedBindings) ? i.importClause.namedBindings.elements.map(b => b.name.text) : []))
-    if (file !== DOOR && (imports.length !== 1 || names.size !== 1)) throw Error(`${file}: import the handoff directly from ${DOOR}; do not re-export or wrap it`)
-    for (const ref of nodes(sf, ts.isIdentifier)) if (names.has(ref.text) && !ts.isImportSpecifier(ref.parent) && !(ts.isCallExpression(ref.parent) && ref.parent.expression === ref)) fail(ref, 'call the handoff directly at the dispatch')
+    const handoffs = [...nodes(sf, ts.isImportSpecifier), ...nodes(sf, ts.isBindingElement)].filter(b => importOf(b)?.module.includes('featureReached'))
+    const names = new Set(handoffs.flatMap(b => ts.isIdentifier(b.name) ? [b.name.text] : []))
+    if (file !== DOOR && (handoffs.length !== 1 || names.size !== 1)) throw Error(`${file}: import the handoff directly from ${DOOR}, by an import statement or by const { featureReached } = await import(…); do not re-export or wrap it`)
+    for (const ref of nodes(sf, ts.isIdentifier)) if (names.has(ref.text) && !ts.isImportSpecifier(ref.parent) && !ts.isBindingElement(ref.parent) && !(ts.isCallExpression(ref.parent) && ref.parent.expression === ref)) fail(ref, 'call the handoff directly at the dispatch')
     for (const call of nodes(sf, ts.isCallExpression)) {
       if (!names.has(calleeName(call) ?? '') && calleeName(call) !== 'featureReached') continue
       let fn: ts.Node | undefined = call.parent

@@ -29,7 +29,7 @@ const DEAD_BASE = `http://127.0.0.1:${await closedLoopbackPort()}`
 
 let failures = 0
 const PLAIN_FIX_HINT = 'to fix, change refuseTerminalMismatch in src/boot/main/bootFlags.ts (it prints the note about a terminal) so the update verbs and --help skip it, and build dist/mercury.mjs again with bun run build.ts before rerunning'
-const TYPED_FIX_HINT = 'to fix, start startCapturingEarlyInput in src/boot/entrypoints/cli.tsx only when the arguments start a session (startsASession): the capture puts the console in raw mode and reads it dry, and only the composer hands the keys back; then build dist/mercury.mjs again with bun run build.ts before rerunning'
+const TYPED_FIX_HINT = 'to fix, start startCapturingEarlyInput in src/boot/entrypoints/dispatch.ts only when the arguments start a session (startsASession): the capture puts the console in raw mode and reads it dry, and only the composer hands the keys back; then build dist/mercury.mjs again with bun run build.ts before rerunning'
 function check(label: string, cond: boolean, detail = '', hint = PLAIN_FIX_HINT): void {
   if (!cond) failures++
   console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${cond ? '' : ` — ${hint}${detail ? ` — ${detail.slice(0, 400)}` : ''}`}`)

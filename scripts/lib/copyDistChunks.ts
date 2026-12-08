@@ -2,6 +2,11 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from '
 import { join } from 'node:path'
 import ts from 'typescript'
 
+export function readDistCliChunks(distDir: string): string[] {
+  const manifest = JSON.parse(readFileSync(join(distDir, 'manifest.json'), 'utf8')) as { chunks?: { file: string }[] }
+  return (manifest.chunks ?? []).map(chunk => chunk.file)
+}
+
 export function copyDistChunks(source: string, target: string): void {
   mkdirSync(target, { recursive: true })
   const chunks = readdirSync(source).filter(name => name.endsWith('.mjs'))

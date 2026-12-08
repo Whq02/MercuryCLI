@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { cmdLauncher, installingDoc, parseEnginesNode, posixLauncher, ps1Launcher, readmeFirst, updatingDoc } from './launcherTemplates.mjs'
-import { bundledVendorPacks, checkBundledVendorPacks, checkJsonQueryPack, readCompatFloor, releaseLayoutSection, topAllowlist, unsignedArchiveName } from './payloadContract.mjs'
+import { bundledVendorPacks, checkBundledVendorPacks, checkJsonQueryPack, cliChunksOf, readCompatFloor, releaseLayoutSection, topAllowlist, unsignedArchiveName } from './payloadContract.mjs'
 import { checkReleaseDocuments, LICENCE_DOCUMENTS } from './releaseDocuments.mjs'
 import { collectVerifyReceiptFacts, decideVerifyReceiptBind, readLedgerRows } from './verifyReceiptBind.mjs'
 import { preparedWindowsLauncher } from './windowsLauncher.mjs'
@@ -117,6 +117,13 @@ const stage = mkdtempSync(join(tmpdir(), 'mercury-pkg-'))
 const pkgDir = join(stage, 'mercury')
 mkdirSync(pkgDir, { recursive: true })
 cpSync(join(dist, 'mercury.mjs'), join(pkgDir, 'mercury.mjs'))
+const CLI_CHUNKS = cliChunksOf(manifest)
+for (const chunk of CLI_CHUNKS) {
+  const built = join(dist, chunk.file)
+  if (!existsSync(built)) fail(`dist/${chunk.file} missing — dist/manifest.json names it as a chunk of mercury.mjs; run bun run build.ts first`)
+  if (createHash('sha256').update(readFileSync(built)).digest('hex') !== chunk.sha256) fail(`dist/${chunk.file} is not the file dist/manifest.json records — run bun run build.ts first`)
+  cpSync(built, join(pkgDir, chunk.file))
+}
 for (const sibling of ['crew-board.mjs', 'shell-parent-guard.mjs', 'local-engine.mjs']) {
   if (!existsSync(join(dist, sibling))) fail(`dist/${sibling} missing — run bun run build.ts first`)
   cpSync(join(dist, sibling), join(pkgDir, sibling))
@@ -286,7 +293,7 @@ const signingLib = await import(pathToFileURL(join(pkgDir, 'verify-artifact.mjs'
 const SIGNED_ARCHIVE_NAME = signingLib.archiveNameFor(VERSION, TARGET)
 const ARCHIVE_NAME = UNSIGNED_BY_DECISION ? unsignedArchiveName(SIGNED_ARCHIVE_NAME) : SIGNED_ARCHIVE_NAME
 
-const TOP_ALLOWLIST = new Set(topAllowlist(TARGET, FLOOR))
+const TOP_ALLOWLIST = new Set(topAllowlist(TARGET, FLOOR, CLI_CHUNKS.map(chunk => chunk.file)))
 for (const entry of readdirSync(pkgDir)) {
   if (!TOP_ALLOWLIST.has(entry)) fail(`archive member outside the allowlist: ${entry}`)
 }

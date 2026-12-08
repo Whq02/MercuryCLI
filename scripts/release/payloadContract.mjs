@@ -18,10 +18,23 @@ export function readCompatFloor() {
   return JSON.parse(readFileSync(join(here, 'compat-floor.json'), 'utf8'))
 }
 
-export function topAllowlist(target, floor) {
+export const CLI_CHUNK_NAME = /^chunk-[0-9a-f]{16}\.mjs$/
+
+export function cliChunksOf(manifest) {
+  const chunks = Array.isArray(manifest.chunks) ? manifest.chunks : []
+  for (const chunk of chunks) {
+    if (typeof chunk?.file !== 'string' || !CLI_CHUNK_NAME.test(chunk.file) || typeof chunk.sha256 !== 'string') {
+      throw new Error(`manifest.json names a chunk that is not one the build writes: ${JSON.stringify(chunk).slice(0, 120)} — run bun run build.ts again`)
+    }
+  }
+  return chunks
+}
+
+export function topAllowlist(target, floor, chunks = []) {
   const isWin = target.startsWith('windows-')
   const members = [
     'mercury.mjs',
+    ...chunks,
     'crew-board.mjs',
     'shell-parent-guard.mjs',
     'local-engine.mjs',
@@ -39,6 +52,7 @@ export function topAllowlist(target, floor) {
 
 export function memberRole(name) {
   if (name === 'mercury.mjs') return 'primary'
+  if (CLI_CHUNK_NAME.test(name)) return 'chunk'
   if (name === 'crew-board.mjs') return 'board'
   if (name === 'shell-parent-guard.mjs') return 'shell-guard'
   if (name === 'local-engine.mjs') return 'local-engine'
