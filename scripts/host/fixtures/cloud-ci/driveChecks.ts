@@ -4,13 +4,13 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { writeBox } from '../../src/models/hosting/boxes.js'
-import { openRunnerLease, runnerSpec, readRunnerRecord, listRunnerRecords, releaseRunnerRecord } from '../../src/models/hosting/compute/lease.js'
-import { appendRunnerEvent, readRunnerEvents } from '../../src/models/hosting/compute/events.js'
-import { hostRunner } from '../../src/models/hosting/ssh.js'
-import { exerciseContainers } from './fixtures/cloud-ci/containers.js'
-import { closeWorkspace, publishRunnerPid, workspaceFor } from '../../src/models/hosting/compute/workspace.js'
-import { runCloudCi } from '../../src/models/hosting/compute/ci.js'
+import { writeBox } from '../../../../src/models/hosting/boxes.js'
+import { openRunnerLease, runnerSpec, readRunnerRecord, listRunnerRecords, releaseRunnerRecord } from '../../../../src/models/hosting/compute/lease.js'
+import { appendRunnerEvent, readRunnerEvents } from '../../../../src/models/hosting/compute/events.js'
+import { hostRunner } from '../../../../src/models/hosting/ssh.js'
+import { exerciseContainers } from './containers.js'
+import { closeWorkspace, publishRunnerPid, workspaceFor } from '../../../../src/models/hosting/compute/workspace.js'
+import { runCloudCi } from '../../../../src/models/hosting/compute/ci.js'
 
 if (process.argv[2] === '--drop-client') {
   const lease = await openRunnerLease(runnerSpec('box:proof', { maxMs: Number(process.argv[3]), idleMs: 60_000 }), hostRunner, new AbortController().signal)
@@ -34,7 +34,7 @@ const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encodi
 const docker = (...args: string[]) => execFileSync('docker', args, { encoding: 'utf8' }).trim()
 let started = false, built = false
 try {
-  docker('build', '-q', '-t', image, join(import.meta.dirname, 'fixtures', 'cloud-ci')); built = true
+  docker('build', '-q', '-t', image, import.meta.dirname); built = true
   exerciseContainers(image)
   git('init', '-q'); git('config', 'user.name', 'CI'); git('config', 'user.email', 'ci@localhost')
   writeFileSync(join(root, 'removed'), 'not in the selected commit'); git('add', '.'); git('commit', '-qm', 'parent')
@@ -71,7 +71,7 @@ try {
   const expired = await invoke('cd /; exec sleep 37', '--max-seconds', '3').then(r => r.code, e => { assert.match(String(e), /deadline/i); return 1 }); assert.notEqual(expired, 0)
   const idle = await openRunnerLease(runnerSpec('box:proof', { idleMs: 1000 }), hostRunner, AbortSignal.timeout(15_000)); await new Promise<void>(resolve => idle.signal.addEventListener('abort', () => resolve())); await idle.release('operator'); assert.equal(readRunnerRecord(idle.id).reason, 'idle')
   assert.equal(docker('exec', box, 'sh', '-c', "ps -eo comm,args | grep '^sleep *sleep 37$' || true"), '')
-  const detached = execFileSync(process.execPath, [join(import.meta.dirname, 'fixtures', 'cloud-ci', 'detachClient.ts')], { encoding: 'utf8', timeout: 10_000 }).trim()
+  const detached = execFileSync(process.execPath, [join(import.meta.dirname, 'detachClient.ts')], { encoding: 'utf8', timeout: 10_000 }).trim()
   assert.equal(readRunnerRecord(detached).status, 'running'); docker('exec', box, 'test', '-d', `/tmp/mercury-${detached}`)
   await releaseRunnerRecord(detached, 'operator'); assert.equal(readRunnerRecord(detached).status, 'released')
   console.log('Detached controller exits with no local timers, cancellation or finally teardown; the stored lease can still be released: PASS')

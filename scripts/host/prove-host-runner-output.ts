@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as pause } from 'node:timers/promises'
+import { childChecks } from './fixtures/childChecks.js'
 import { proofHome } from '../lib/hermetic.ts'
 
 const windows = process.platform === 'win32'
@@ -67,3 +68,5 @@ try {
   process.stderr.write = stderrWrite
   for (const gate of gates) writeFileSync(gate, '')
 }
+
+assert.ok(childChecks('cloud-ci/rentalChecks.ts'), 'cloud CI rental and Git synchronization checks failed')
