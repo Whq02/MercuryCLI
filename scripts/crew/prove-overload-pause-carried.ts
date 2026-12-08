@@ -79,13 +79,13 @@ const overloaded = (): Message => createAssistantAPIErrorMessage({ content: OVER
 const contextOf = (store: ReturnType<typeof makeStore>, toolUseId: string): never => ({ getAppState: store.get, setAppState: store.set, setAppStateForTasks: store.set, options: { tools: [] }, abortController: new AbortController(), messages: [], toolUseId }) as never
 type Row = { status?: string; paused?: { why?: string; words?: string; resumesAtMs?: number }; description?: string; agentType?: string }
 
-async function pauseOnOverload(store: ReturnType<typeof makeStore>, taskId: string, description: string, toolUseId: string): Promise<void> {
+async function pauseOnOverload(store: ReturnType<typeof makeStore>, taskId: string, description: string, toolUseId: string, getWorktreeResult: () => Promise<Record<string, never>> = async () => ({})): Promise<void> {
   const task = registerAsyncCrewmate({ agentId: taskId, description, prompt: 'work', setAppState: store.set })
   async function* stream() {
     yield createAssistantMessage({ content: 'Working on the launcher.' })
     yield overloaded()
   }
-  await runAsyncCrewmateLifecycle({ taskId, abortController: task.abortController!, makeStream: stream, metadata: { prompt: 'work', resolvedAgentModel: MODEL, isBuiltInAgent: false, startTime: Date.now(), agentType: 'mercury-crew', isAsync: true }, description, toolUseContext: contextOf(store, toolUseId), rootSetAppState: store.set, agentIdForCleanup: taskId, getWorktreeResult: async () => ({}) } as never)
+  await runAsyncCrewmateLifecycle({ taskId, abortController: task.abortController!, makeStream: stream, metadata: { prompt: 'work', resolvedAgentModel: MODEL, isBuiltInAgent: false, startTime: Date.now(), agentType: 'mercury-crew', isAsync: true }, description, toolUseContext: contextOf(store, toolUseId), rootSetAppState: store.set, agentIdForCleanup: taskId, getWorktreeResult } as never)
 }
 
 console.log('── §A a crewmate whose turn ends on an overloaded provider pauses, and the pause is recorded beside its transcript ──')
@@ -157,6 +157,24 @@ console.log('── §C the roads that end the wait leave no record behind ─�
   const lifted = await until(() => (spent.get().tasks[late] as Row | undefined)?.paused === undefined, 15_000)
   check('an episode that runs out with no answer lifts the pause, resumes nothing and clears the record', lifted && !resumes.some(r => r.agentId === late) && (await until(async () => (await readCrewmatePauseRecord(late)) === null, 2_000)) && !automaticResumePending(late), `${JSON.stringify({ lifted, resumes })} — when the overload episode runs out, the probe in ${life.replace('runAsyncAgentLifecycle', 'agentToolUtils.ts')} must lift the pause, resume nothing, clear the record and disarm`)
   closeOverloadEpisode(late)
+}
+
+console.log('── §C2 a second overload death in one episode still settles the lane: its worktree and its leases are let go ──')
+{
+  const store = makeStore()
+  const id = 'aovl0twice'
+  let settled = 0
+  const settleLane = async (): Promise<Record<string, never>> => {
+    settled++
+    return {}
+  }
+  resetCommandQueue()
+  await pauseOnOverload(store, id, 'twice overloaded', 'toolu_twice_1', settleLane)
+  const afterFirst = settled
+  await pauseOnOverload(store, id, 'twice overloaded', 'toolu_twice_2', settleLane)
+  check('the first death settles the lane once, and the second death, whose notice the episode holds back, settles it again', afterFirst === 1 && settled === 2, `${JSON.stringify({ afterFirst, settled })} — settleFinishedRun in ${life.replace('runAsyncAgentLifecycle in ', '')} must call getWorktreeResult (the worktree unlock, the fold and the lane's lease settle) on every finished run, also when the overload episode suppresses the notice; it settles a lane only inside the notice branch`)
+  await TaskStopTool.call({ task_id: id }, { getAppState: store.get, setAppState: store.set } as never)
+  closeOverloadEpisode(id)
 }
 
 console.log('── §D the reader 1.0.8 shipped skips the new record and still reads its own ──')

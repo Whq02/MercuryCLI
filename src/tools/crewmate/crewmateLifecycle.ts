@@ -1156,13 +1156,13 @@ async function settleFinishedRun(args: AsyncCrewmateLifecycleArgs, result: Crewm
     await tryQueuedGuidance(args)
   }
 
+  const worktreeResult = await getWorktreeResult()
   if (!overloadSuppressesNotice) {
     const joinedContent = result.content.map(block => block.text).join('\n')
     const finalMessage =
       result.outcome?.status === 'completed' && result.outcome.promotedNarration && joinedContent !== ''
         ? `${PROMOTED_NARRATION_NOTE}\n\n${joinedContent}`
         : joinedContent
-    const worktreeResult = await getWorktreeResult()
     const envelopeStatus: 'paused' | 'failed' | 'completed' = windowPause !== null || overload !== null ? 'paused' : declined ? 'failed' : 'completed'
     let envelopeBlock: string | undefined
     try {
