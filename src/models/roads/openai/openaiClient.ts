@@ -73,6 +73,8 @@ export async function* streamOpenaiResponses(
   options.signal?.addEventListener('abort', onOuterAbort, { once: true })
   const totalTimer = startTimeout(() => controller.abort(), TOTAL_TIMEOUT_MS)
   totalTimer.unref?.()
+  let firstByteTimer: ReturnType<typeof startTimeout> | undefined
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
   let idleWatchdog: StreamIdleWatchdog | null = null
 
   const fold = new ResponsesStreamFold()
@@ -95,7 +97,7 @@ export async function* streamOpenaiResponses(
     }
     options.firstByte?.onWait?.(wait)
     let firstByteFired = false
-    const firstByteTimer = startTimeout(() => {
+    firstByteTimer = startTimeout(() => {
       firstByteFired = true
       controller.abort()
     }, firstByteBudget)
@@ -188,7 +190,7 @@ export async function* streamOpenaiResponses(
       return
     }
 
-    const reader = response.body.getReader()
+    reader = response.body.getReader()
     const decoder = new SseDecoder()
     const watchdog = createStreamIdleWatchdog({ timeoutMs: idleMs, silentAfterHeadersMs: options.silentAfterHeadersMs ?? null })
     idleWatchdog = watchdog
@@ -318,6 +320,9 @@ export async function* streamOpenaiResponses(
       }
     }
   } finally {
+    if (firstByteTimer !== undefined) stopTimeout(firstByteTimer)
+    void reader?.cancel().catch(passedOver)
+    reader?.releaseLock()
     stopTimeout(totalTimer)
     idleWatchdog?.stop()
     options.signal?.removeEventListener('abort', onOuterAbort)

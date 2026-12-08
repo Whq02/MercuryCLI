@@ -58,6 +58,22 @@ console.log('============================================================')
   check('Zai reasoning usage survives decode and settlement', thinking === 7, String(thinking), 'map the reported completion token details')
 }
 
+{
+  const { streamOpenaiResponses } = await import('../../src/models/roads/openai/openaiClient.js')
+  const { streamOpenrouterResponses } = await import('../../src/models/roads/openrouter/openrouterResponsesTransport.js')
+  for (const road of ['openai', 'openrouter', 'zai']) {
+    let cancels = 0
+    const body = new ReadableStream<Uint8Array>({ start(c) { c.enqueue(sse(road === 'zai' ? textChunk('abc') : { type: 'response.output_text.delta', delta: 'abc' })) }, cancel() { cancels++ } })
+    const fetchImpl = (async () => new Response(body)) as typeof fetch
+    const gen = road === 'zai' ? streamZaiChat({ apiKey: 'fixture', request: REQUEST, fetchImpl })
+      : road === 'openai' ? streamOpenaiResponses({ baseUrl: 'http://fixture.invalid', headers: {}, request: { model: 'fixture', input: [] } as never, fetchImpl })
+      : streamOpenrouterResponses({ url: 'http://fixture.invalid/v1/chat/completions', request: REQUEST, fetchImpl }, '{}', { model: 'fixture', items: [] })
+    await gen.next()
+    await gen.return(undefined)
+    check(`${road}: closing the iterator cancels and unlocks its response body`, cancels === 1 && !body.locked, `${cancels} cancellations, locked ${body.locked}`)
+  }
+}
+
 section('1 · abandoned generator tears the transport down')
 {
   const { fetchImpl, wire } = fixtureFetch([sse(textChunk('hello '))], false)
