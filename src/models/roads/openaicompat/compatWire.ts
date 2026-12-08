@@ -105,7 +105,6 @@ export function buildOpenrouterExtras(
     ...(wireEffort !== undefined ? { reasoning: { effort: wireEffort } } : {}),
     ...(args.maxOutputTokensOverride !== undefined ? { max_tokens: args.maxOutputTokensOverride } : {}),
     ...(args.providerPolicy !== undefined ? { provider: args.providerPolicy } : {}),
-    ...(args.conversationKey !== undefined ? { session_id: mintConversationCacheKey(args.conversationKey) } : {}),
   }
 }
 

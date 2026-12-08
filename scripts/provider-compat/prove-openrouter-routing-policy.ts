@@ -63,6 +63,8 @@ Object.assign(process.env, {
   DEEPSEEK_API_KEY: 'fixture-deepseek',
   MOONSHOT_API_KEY: 'fixture-moonshot',
   MERCURY_COMPAT_API_KEY: 'fixture-compat',
+  NOUS_API_KEY: 'fixture-nous',
+  MERCURY_NOUS_API_BASE: `${base}/nous`,
   MERCURY_OPENROUTER_API_BASE: `${base}/openrouter`,
   MERCURY_OPENROUTER_AUTH_BASE: `${base}/auth`,
   MERCURY_DEEPSEEK_API_BASE: `${base}/deepseek`,
@@ -126,13 +128,13 @@ try {
   check('untouched responses sends exactly the deny and require policy bytes', JSON.stringify(absentResponses?.body.provider) === policyBytes && absentResponses?.raw.includes(`"provider":${policyBytes}`) === true, JSON.stringify(absentResponses?.body.provider), 'the default policy in src/models/roads/openrouter/openrouterRoutingPolicy.ts must also reach the responses body')
   receipts.chat = absentChat?.raw
   receipts.responses = absentResponses?.raw
-  for (const model of ['deepseek-v4-pro', 'kimi-k3', 'compat/fixture-model']) {
+  for (const model of ['deepseek-v4-pro', 'kimi-k3', 'compat/fixture-model', 'nous/fixture/model']) {
     setting(undefined)
     const before = await drive(model)
     setting({ zeroDataRetention: true, allowFallbacks: false })
     const after = await drive(model)
     check(`${model}: policy changes not one body byte`, before !== undefined && after?.raw === before.raw && !('provider' in after.body), JSON.stringify([before?.raw, after?.raw]), 'the routing policy in src/models/roads/openrouter/openrouterRoutingPolicy.ts must apply only to openrouter/ models')
-    check(`${model}: no OpenRouter session_id leaves the OpenRouter road`, before !== undefined && !('session_id' in before.body), before?.raw ?? '', 'session_id belongs to buildOpenrouterExtras in src/models/roads/openaicompat/compatWire.ts alone')
+    check(`${model}: no OpenRouter session_id leaves the OpenRouter road`, before !== undefined && !('session_id' in before.body), before?.raw ?? '', 'session_id belongs to openrouterLaneProfile.buildExtras in src/models/roads/openrouter/openrouterCallModel.ts alone, never to the shared buildOpenrouterExtras in src/models/roads/openaicompat/compatWire.ts')
     receipts[model] = before?.raw
   }
   for (const responses of [false, true]) {
@@ -170,9 +172,9 @@ try {
     const crewmate = await turn('openrouter/fixture/model', responses, false, second, 'crewmate-a')
     const key = first.captures[0]?.body.session_id
     const keys = [first, next, third].map(result => result.captures[0]?.body.session_id)
-    check(`${road}: every turn of one conversation names it in one opaque session_id, across a cwd change`, typeof key === 'string' && /^mercury-conversation:[0-9a-f]{24}$/.test(key) && keys.every(each => each === key) && [first, next, third].every(result => result.settled && result.captures.length === 1), JSON.stringify(keys), 'buildOpenrouterExtras in src/models/roads/openaicompat/compatWire.ts must send session_id minted from the conversation key, and buildOpenrouterResponsesBody in src/models/roads/openrouter/openrouterResponsesTransport.ts must carry it')
+    check(`${road}: every turn of one conversation names it in one opaque session_id, across a cwd change`, typeof key === 'string' && /^mercury-conversation:[0-9a-f]{24}$/.test(key) && keys.every(each => each === key) && [first, next, third].every(result => result.settled && result.captures.length === 1), JSON.stringify(keys), 'openrouterLaneProfile.buildExtras in src/models/roads/openrouter/openrouterCallModel.ts must send session_id minted from the conversation key, and buildOpenrouterResponsesBody in src/models/roads/openrouter/openrouterResponsesTransport.ts must carry it')
     const others = [unrelated, crewmate].map(result => result.captures[0]?.body.session_id)
-    check(`${road}: an unrelated task and a crewmate on the same rows each name their own session_id`, others.every(each => typeof each === 'string' && each !== key) && others[0] !== others[1], JSON.stringify([key, ...others]), 'the session_id in src/models/roads/openaicompat/compatWire.ts must come from the conversation key, never from the session or the account alone')
+    check(`${road}: an unrelated task and a crewmate on the same rows each name their own session_id`, others.every(each => typeof each === 'string' && each !== key) && others[0] !== others[1], JSON.stringify([key, ...others]), 'the session_id in src/models/roads/openrouter/openrouterCallModel.ts must come from the conversation key, never from the session or the account alone')
   }
   }
   const remedy = ' — no OpenRouter endpoint met your routing policy; /config → OpenRouter routing policy widens it'
