@@ -5,7 +5,6 @@ import {
   DEEPSEEK_EFFORTS,
 } from '../../facts/pins/deepseekPins.js'
 import { EFFORT_STAMP_THINKING_OFF, type EffortWireFact } from '../../effort/effortStamp.js'
-import { mintConversationCacheKey } from '../../../platform/cache-clock/cacheDomain.js'
 
 export function thinkingOffWireEffort(vocabulary: readonly string[]): string | undefined {
   if (vocabulary.length === 0) return undefined
@@ -254,7 +253,6 @@ export function buildXaiExtras(args: LaneExtrasArgs & { vocabulary: readonly str
       : args.effortValue !== undefined ? nearestSupportedWireEffort(args.effortValue, args.vocabulary) : undefined
   return {
     stream_options: { include_usage: true },
-    ...(args.conversationKey !== undefined ? { prompt_cache_key: mintConversationCacheKey(args.conversationKey) } : {}),
     ...(effort !== undefined ? { reasoning_effort: effort } : {}),
     ...(args.maxOutputTokensOverride !== undefined ? { max_completion_tokens: args.maxOutputTokensOverride } : {}),
   }
