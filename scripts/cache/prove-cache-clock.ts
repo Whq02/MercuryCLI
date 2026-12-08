@@ -225,7 +225,7 @@ section('§3 busy peers do not renew the idle Claude prefix')
   for (let index = 0; index < 129; index++) request(`transient-${index}`, 11)
   check('the evicted idle owner restarts cold without borrowing cadence', request('idle', 12) === '5m')
   request('idle', 22)
-  check('losing subscription eligibility suppresses a previously bought tier', request('idle', 23, false) !== '1h')
+  check('losing subscription eligibility disengages the previously bought tier', request('idle', 23, false) === null)
   resetCacheClockForTesting()
 }
 process.env.MERCURY_CACHE_CLOCK = '0'
