@@ -568,6 +568,26 @@ console.log('── §8 the whole-payload digest law (runtime twin ≡ payloadCo
   writeFileSync(join(twin, 'mercury'), '#!/bin/sh\n# a DIFFERENT launcher\n')
   check('any other member change moves the digest', payloadDigestOf(twin) !== before)
 }
+if (process.platform === 'win32') {
+  console.log('  [SKIP] links inside a payload — POSIX hosts only (a file link needs a privilege on Windows)')
+} else {
+  const linked = join(scratch, 'digest-linked')
+  makePayload(linked, '9.9.0-beta.5')
+  const before = payloadDigestOf(linked)
+  const outside = join(scratch, 'digest-outside-rg')
+  writeFileSync(outside, readFileSync(join(linked, 'vendor', 'ripgrep', 'stub', 'rg')))
+  rmSync(join(linked, 'vendor', 'ripgrep', 'stub', 'rg'))
+  symlinkSync(outside, join(linked, 'vendor', 'ripgrep', 'stub', 'rg'))
+  check('a member swapped for a link to the same bytes outside the payload moves the digest', payloadDigestOf(linked) !== before)
+  symlinkSync('..', join(linked, 'vendor', 'loop'))
+  let cycled: string
+  try {
+    cycled = payloadDigestOf(linked)
+  } catch (e) {
+    cycled = e instanceof Error ? e.message : String(e)
+  }
+  check('a link that loops back into the payload is digested as a link, never walked', /^[0-9a-f]{64}$/.test(cycled), cycled.slice(0, 160))
+}
 
 console.log('── §9 complete artifact identity (UPD-09 — bundle-sha alone is not equality) ──')
 {
