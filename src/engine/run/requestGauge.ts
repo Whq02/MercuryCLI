@@ -38,16 +38,14 @@ export type RequestGaugeView = {
 const bindings = new WeakMap<readonly Message[], { key: string; epoch: number; fixed: RequestGaugeFixed; rebase: boolean }>()
 const freshDensity = (): RequestGaugeDensity => ({ ratio: 1, samples: 0, residuals: [] })
 
-function hasMedia(value: unknown): boolean {
-  if (!value || typeof value !== 'object') return false
-  if (Array.isArray(value)) return value.some(hasMedia)
-  const record = value as Record<string, unknown>
-  return record.type === 'image' || record.type === 'document' || Object.values(record).some(hasMedia)
+function gaugeWeights(messages: readonly Message[], ratio: number, model?: string) {
+  const media = { tokens: 0, present: false }
+  const raw = roughTokenCountEstimationForMessages(messages, model, media)
+  return { raw, estimate: (raw - media.tokens) * ratio + media.tokens, hasMedia: media.present }
 }
 
 export function estimateRequestGauge(messages: readonly Message[], fixed: RequestGaugeFixed, density: RequestGaugeDensity, model?: string): number {
-  const raw = roughTokenCountEstimationForMessages(messages, model)
-  return Math.ceil(fixed.tokens + raw * (hasMedia(messages) ? 1 : density.ratio))
+  return Math.ceil(fixed.tokens + gaugeWeights(messages, density.ratio, model).estimate)
 }
 
 export function requestGaugeFixed(material: unknown): RequestGaugeFixed {
@@ -96,11 +94,12 @@ function requestGaugeView(messages: readonly Message[], key: string, epoch: numb
   const seed = foldSeed(messages)
   const density = previous?.anchor.density ?? (seed?.key === key ? seed.density : freshDensity())
   const model = key.slice(key.indexOf(':') + 1, key.lastIndexOf(':c'))
-  const rawTokens = roughTokenCountEstimationForMessages(messages, model)
+  const weights = gaugeWeights(messages, density.ratio, model)
+  const rawTokens = weights.raw
   const digest = requestGaugeDigest(messages)
   const base: RequestGaugeView = {
     key, epoch, fixed, rawTokens, digest, density, rebase,
-    tokens: Math.ceil(fixed.tokens + rawTokens * (hasMedia(messages) ? 1 : density.ratio)), source: 'estimate',
+    tokens: Math.ceil(fixed.tokens + weights.estimate), source: 'estimate',
     transition: previous ? 'rebased' : 'cold', tailTokens: 0, tailCalibratable: false, anchorTokens: 0,
   }
   if (rebase) return { ...base, transition: 'rebased' }
@@ -119,13 +118,14 @@ function requestGaugeView(messages: readonly Message[], key: string, epoch: numb
   const prefixDigest = requestGaugeDigest(prefix)
   if (previous.anchor.epoch !== epoch || (prefixDigest !== previous.anchor.digest && prefixDigest !== previous.anchor.sourceDigest)) return base
   const tail = messages.slice(first).filter(row => row.type !== 'assistant' || row.message.id !== previous.row.message.id)
-  const tailTokens = roughTokenCountEstimationForMessages(tail, model)
+  const tailWeights = gaugeWeights(tail, density.ratio, model)
+  const tailTokens = tailWeights.raw
   const usage = previous.row.message.usage
   const anchorTokens = (usage.input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) + (usage.output_tokens ?? 0)
   const fixedMatched = previous.anchor.fixed.digest === fixed.digest
-  const tailCalibratable = fixedMatched && tailTokens >= 1000 && !hasMedia(tail)
+  const tailCalibratable = fixedMatched && tailTokens >= 1000 && !tailWeights.hasMedia
   const fixedDelta = fixed.tokens - previous.anchor.fixed.tokens
-  return { ...base, tokens: Math.max(0, anchorTokens + fixedDelta + Math.round(tailTokens * (tailCalibratable ? density.ratio : 1))), source: 'usage', transition: 'continued', tailTokens, tailCalibratable, anchorTokens }
+  return { ...base, tokens: Math.max(0, anchorTokens + fixedDelta + Math.round(tailWeights.estimate)), source: 'usage', transition: 'continued', tailTokens, tailCalibratable, anchorTokens }
 }
 
 export function readRequestGauge(messages: readonly Message[], model?: string): RequestGaugeView | null {

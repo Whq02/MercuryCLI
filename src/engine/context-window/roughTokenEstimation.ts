@@ -77,9 +77,9 @@ export function roughTokenCountEstimationForFileType(content: string, ext: strin
   return roughTokenCountEstimation(content, bytesPerTokenForFileType(ext))
 }
 
-function contentTokenWeight(content: unknown, model?: string, writer?: string): number {
+function contentTokenWeight(content: unknown, model?: string, writer?: string, media?: { tokens: number; present: boolean }): number {
   if (typeof content === 'string') return textTokenWeight(content)
-  if (Array.isArray(content)) return content.reduce((sum, part) => sum + contentTokenWeight(part, model, writer), 0)
+  if (Array.isArray(content)) return content.reduce((sum, part) => sum + contentTokenWeight(part, model, writer, media), 0)
   if (typeof content !== 'object' || content === null) return 0
   const record = content as LooseBlock
   switch (record.type) {
@@ -88,14 +88,16 @@ function contentTokenWeight(content: unknown, model?: string, writer?: string): 
     case 'output_text':
       return contentTokenWeight(String(record.text ?? ''), model)
     case 'image':
-      return modelReceivesImageBlocks(model ?? getEngineModel()) ? MEDIA_BLOCK_TOKENS : contentTokenWeight('[image]', model)
     case 'image_url':
     case 'input_image':
-      return MEDIA_BLOCK_TOKENS
-    case 'document':
-      return pdfDocumentTokenWeight(record.source)
+    case 'document': {
+      const tokens = record.type === 'document' ? pdfDocumentTokenWeight(record.source)
+        : record.type === 'image' && !modelReceivesImageBlocks(model ?? getEngineModel()) ? textTokenWeight('[image]') : MEDIA_BLOCK_TOKENS
+      if (media) { media.present = true; media.tokens += tokens }
+      return tokens
+    }
     case 'tool_result':
-      return contentTokenWeight(record.content, model)
+      return contentTokenWeight(record.content, model, undefined, media)
     case 'tool_use':
       return contentTokenWeight(`${String(record.name ?? '')}${jsonStringify(record.input ?? {})}`, model)
     case 'thinking':
@@ -105,11 +107,11 @@ function contentTokenWeight(content: unknown, model?: string, writer?: string): 
     case 'function_call':
       return contentTokenWeight(`${String(record.name ?? '')}${String(record.arguments ?? '')}`, model)
     case 'function_call_output':
-      return contentTokenWeight(record.output, model)
+      return contentTokenWeight(record.output, model, undefined, media)
     default:
       if (typeof record.role === 'string') {
         const calls = Array.isArray(record.tool_calls) ? record.tool_calls as Array<{ function?: { name?: string; arguments?: string } }> : []
-        return contentTokenWeight(record.content, model) + contentTokenWeight(record.reasoning_content, model) + calls.reduce((sum, call) => sum + contentTokenWeight(`${call.function?.name ?? ''}${call.function?.arguments ?? ''}`, model), 0)
+        return contentTokenWeight(record.content, model, undefined, media) + contentTokenWeight(record.reasoning_content, model) + calls.reduce((sum, call) => sum + contentTokenWeight(`${call.function?.name ?? ''}${call.function?.arguments ?? ''}`, model), 0)
       }
       return contentTokenWeight(jsonStringify(record) ?? '', model)
   }
@@ -119,19 +121,19 @@ export function estimateContentTokens(content: unknown, model?: string): number 
   return Math.ceil(contentTokenWeight(content, model))
 }
 
-function messageTokenWeight(message: Message, model?: string): number {
-  if (message.type === 'assistant') return contentTokenWeight(message.message.content, model, message.message.model)
-  if (message.type === 'user') return contentTokenWeight(message.message.content, model)
+function messageTokenWeight(message: Message, model?: string, media?: { tokens: number; present: boolean }): number {
+  if (message.type === 'assistant') return contentTokenWeight(message.message.content, model, message.message.model, media)
+  if (message.type === 'user') return contentTokenWeight(message.message.content, model, undefined, media)
   if (message.type === 'attachment') {
     const normalized = normalizeAttachmentForAPI(message.attachment)
-    return normalized.reduce((sum, entry) => sum + messageTokenWeight(entry as Message, model), 0)
+    return normalized.reduce((sum, entry) => sum + messageTokenWeight(entry as Message, model, media), 0)
   }
-  if (message.type === 'system') return contentTokenWeight('content' in message ? message.content : '', model)
+  if (message.type === 'system') return contentTokenWeight('content' in message ? message.content : '', model, undefined, media)
   return 0
 }
 
-export function roughTokenCountEstimationForMessages(messages: readonly Message[], model?: string): number {
-  return Math.ceil(messages.reduce((sum, message) => sum + messageTokenWeight(message, model), 0))
+export function roughTokenCountEstimationForMessages(messages: readonly Message[], model?: string, media?: { tokens: number; present: boolean }): number {
+  return Math.ceil(messages.reduce((sum, message) => sum + messageTokenWeight(message, model, media), 0))
 }
 
 export function estimateRequestTokens(body: unknown, model?: string): number {
