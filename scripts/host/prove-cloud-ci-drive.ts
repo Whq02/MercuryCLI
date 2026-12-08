@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict'
-import { execFileSync, spawn } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { writeBox } from '../../src/models/hosting/boxes.js'
 import { openRunnerLease, runnerSpec, readRunnerRecord, listRunnerRecords, releaseRunnerRecord } from '../../src/models/hosting/compute/lease.js'
+import { appendRunnerEvent, readRunnerEvents } from '../../src/models/hosting/compute/events.js'
 import { hostRunner } from '../../src/models/hosting/ssh.js'
+import { exerciseContainers } from './fixtures/cloud-ci/containers.js'
 import { runCloudCi } from '../../src/models/hosting/compute/ci.js'
 
 if (process.argv[2] === '--drop-client') {
@@ -21,30 +23,43 @@ async function dropClient(maxMs: number): Promise<string> {
   child.stdout.setEncoding('utf8').on('data', text => { id += text; if (id.includes('\n')) child.kill('SIGKILL') })
   await stopped; return id.trim()
 }
+const available = spawnSync('docker', ['info', '--format', '{{.ServerVersion}}'], { encoding: 'utf8', timeout: 15_000 })
+if (available.status !== 0) { console.log('[SKIP] cloud Linux drive: docker info: ' + (available.error?.message ?? available.stderr.trim())); process.exit(0) }
 const root = mkdtempSync(join(tmpdir(), 'cloud-ci-proof-'))
+process.env.MERCURY_CONFIG_DIR = join(root, 'config')
 const box = 'cloud-ci-' + randomUUID().slice(0, 12)
-const image = process.env.MERCURY_CI_PROOF_IMAGE ?? 'mercury-w2-linux-native:arm64'
+const image = 'mercury-ci-proof:' + box
 const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
 const docker = (...args: string[]) => execFileSync('docker', args, { encoding: 'utf8' }).trim()
+let started = false, built = false
 try {
+  docker('build', '-q', '-t', image, join(import.meta.dirname, 'fixtures', 'cloud-ci')); built = true
+  exerciseContainers(image)
   git('init', '-q'); git('config', 'user.name', 'CI'); git('config', 'user.email', 'ci@localhost')
   writeFileSync(join(root, 'removed'), 'not in the selected commit'); git('add', '.'); git('commit', '-qm', 'parent')
   const parent = git('rev-parse', 'HEAD'); git('rm', '-q', 'removed'); writeFileSync(join(root, 'tracked'), 'clean'); git('add', '.'); git('commit', '-qm', 'base')
-  const head = git('rev-parse', 'HEAD'); writeFileSync(join(root, 'tracked'), 'patch'); writeFileSync(join(root, '.env'), 'untracked')
+  const head = git('rev-parse', 'HEAD'); writeFileSync(join(root, 'tracked'), 'patch'); writeFileSync(join(root, '.env'), 'untracked'); writeFileSync(join(root, 'MERCURY.local.md'), 'local only'); mkdirSync(join(root, '.mercury')); writeFileSync(join(root, '.mercury', 'settings.json'), '{}')
   git('remote', 'add', 'origin', 'https://not-a-credential.invalid/fixture')
-  mkdirSync(join(root, 'bin')); const ssh = join(root, 'bin', 'ssh')
-  writeFileSync(ssh, `#!/bin/sh\ntest -z "\${CI_LOCAL_ONLY_SENTINEL-}" || exit 32\nfor arg do cmd=$arg; done\nexec docker exec -i ${box} sh -c "$cmd"\n`); chmodSync(ssh, 0o755)
-  process.env.PATH = join(root, 'bin') + ':' + process.env.PATH
-  process.env.CI_LOCAL_ONLY_SENTINEL = 'never-remote'
-  writeBox({ name: 'proof', kind: 'ssh', target: { host: box }, os: 'linux', arch: 'aarch64', home: '/home/gate', memoryGb: 4, unifiedMemory: false, gpus: [], engines: [], bankPaths: [], discoveredAt: new Date().toISOString() })
-  docker('run', '-d', '--name', box, '--entrypoint', 'sleep', image, '300')
+  const key = join(root, 'ssh-identity')
+  execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', key]); process.env.CI_LOCAL_ONLY_SENTINEL = 'never-remote'
+  docker('run', '-d', '--name', box, '-p', '127.0.0.1::22', '-v', key + '.pub:/proof.pub:ro', image); started = true
+  docker('exec', box, 'timeout', '20', 'sh', '-ec', 'until ssh-keyscan -T 1 -t ed25519 localhost >/dev/null 2>&1; do sleep 0.1; done')
+  const port = Number(docker('port', box, '22/tcp').split(':').pop())
+  writeBox({ name: 'proof', kind: 'ssh', target: { host: '127.0.0.1', port, user: 'ci', key }, os: 'linux', arch: 'linux', home: '/home/ci', memoryGb: 4, unifiedMemory: false, gpus: [], engines: [], bankPaths: [], discoveredAt: new Date().toISOString() })
   const invoke = async (command: string, ...flags: string[]) => {
     const rows: Array<Record<string, unknown>> = []
     const code = await runCloudCi(['--target', 'box:proof', '--shards', '2', ...flags, '--', '/bin/sh', '-ec', command], { cwd: root, signal: AbortSignal.timeout(60_000), write: line => { rows.push(JSON.parse(line)) } })
     return { code, rows }
   }
-  const first = await invoke(`test "$(git rev-parse HEAD)" = ${head}; if git cat-file -e ${parent} 2>/dev/null; then exit 31; fi; test -z "$(git remote)"; test ! -f .env; test -z "\${CI_LOCAL_ONLY_SENTINEL-}"; test "$(cat tracked)" = patch; test ! -f exclusive; touch exclusive; mkdir -p "$XDG_CACHE_HOME"; touch "$XDG_CACHE_HOME/kept-$CI_SHARD_INDEX"; echo real-linux-"$(uname -s)"`)
+  const first = await invoke(`test "$(git rev-parse HEAD)" = ${head}; if git cat-file -e ${parent} 2>/dev/null; then exit 31; fi; test -z "$(git remote)"; test ! -f .env; test ! -e MERCURY.local.md; test ! -e .mercury; test -z "\${CI_LOCAL_ONLY_SENTINEL-}"; test "$(cat tracked)" = patch; test ! -f exclusive; touch exclusive; mkdir -p "$XDG_CACHE_HOME"; touch "$XDG_CACHE_HOME/kept-$CI_SHARD_INDEX"; echo real-linux-"$(uname -s)"`)
   assert.equal(first.code, 0, JSON.stringify(first.rows)); assert.equal(first.rows.filter(row => row.type === 'verdict' && row.code === 0).length, 2); assert.match(JSON.stringify(first.rows), /real-linux-Linux/)
+  const id = String(first.rows[0]!.runner), tail = readRunnerEvents(id)
+  assert.deepEqual(tail.lines.map(line => JSON.parse(line)), first.rows)
+  assert.equal(first.rows.at(-1)?.estimatedComputeUsd, 0)
+  appendRunnerEvent(id, 'board receipt'); assert.deepEqual(readRunnerEvents(id, tail.next).lines, ['board receipt'])
+  appendRunnerEvent(id, 'x'.repeat(80 * 1024)); assert.equal(JSON.parse(readRunnerEvents(id, tail.next + 1).lines[0]!).type, 'omitted')
+  for (let i = 0; i < 24; i++) appendRunnerEvent(id, String(i) + 'x'.repeat(57 * 1024))
+  assert.equal(JSON.parse(readRunnerEvents(id).lines[0]!).reason, 'before the retained log tail')
   const next = await invoke('test -f "$XDG_CACHE_HOME/kept-$CI_SHARD_INDEX"; test "$CI_SHARD_INDEX" = 0 || exit 17')
   assert.notEqual(next.code, 0); assert.equal(next.rows.filter(row => row.type === 'verdict' && row.code === 17).length, 1)
   const expired = await invoke('cd /; exec sleep 37', '--max-seconds', '3').then(r => r.code, e => { assert.match(String(e), /deadline/i); return 1 }); assert.notEqual(expired, 0)
@@ -59,5 +74,5 @@ try {
   assert.equal(docker('exec', box, 'sh', '-c', 'find /tmp -maxdepth 1 -name "mercury-run-*"'), '')
   console.log('Git tip + tracked patch only, isolated Linux shards, cache reuse, nonzero verdict, idle teardown: PASS')
 } finally {
-  try { docker('rm', '-f', box) } finally { rmSync(root, { recursive: true, force: true }) }
+  try { if (started) docker('rm', '-f', box) } finally { try { if (built) docker('image', 'rm', image) } finally { rmSync(root, { recursive: true, force: true }) } }
 }
