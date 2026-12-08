@@ -584,7 +584,7 @@ section("13 · a refused loopback port: the engine Mercury started and that died
   const { asSystemPrompt } = await import('../../src/engine/system-prompt/systemPromptType.ts')
   const { createUserMessage } = await import('../../src/engine/messages/messages.ts')
   const { getEmptyToolPermissionContext } = await import('../../src/tools/kit/tool.ts')
-  const RULE = 'the rule is diedEngineHint in src/models/roads/local/localCallModel.ts, reading engineDiedSince in src/models/local-engine/serve.ts'
+  const RULE = 'the rule is diedEngineRoad in src/models/roads/local/localCallModel.ts, reading engineDiedSince in src/models/local-engine/serve.ts'
   const ENGINE_MODEL = 'local/qwen3.5-2b'
   const PLAIN = 'Plain-7B-Q4_K_M.gguf'
   const NEW_SESSION = "API Error: no local server lists this model — /model serves it on Mercury's engine. Model 'local/qwen3.5-2b' cannot run."
