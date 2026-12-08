@@ -1,6 +1,8 @@
 #!/usr/bin/env bun
 import { type ChildProcess, spawn } from 'node:child_process'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Browser as DriverBrowser, LaunchOptions } from 'puppeteer-core'
 
@@ -23,6 +25,7 @@ const HINTS: Record<string, string> = {
   G6: ENDED_HINT,
   G7: 'the operator-interrupt words come from the catch in src/tools/browser/BrowserTool.ts and must not be replaced by the gone words',
   G8: 'settleAfterAct in src/tools/browser/ops/settle.ts must wait on the op\'s abort signal (signalFor in src/tools/browser/BrowserTool.ts, passed by each act op), so an interrupt or a dead browser ends the settle at once',
+  G9: 'holdGone in src/integrations/browser/session/owners.ts must let go of the temporary profile (removeTempProfile) of a launched browser that leaves because it is gone (EXITED), once its process has exited',
   R1: GONE_HINT,
   R2: `${GONE_HINT}; the act's locator wait (resolveActTarget in src/tools/browser/ops/targets.ts) must stop on that op's abort signal`,
   R3: GONE_AFTER_HINT,
@@ -46,6 +49,7 @@ watchdog.unref?.()
 const session = await import('../../src/integrations/browser/browserSession.ts')
 const { BrowserTool } = await import('../../src/tools/browser/BrowserTool.ts')
 const { processOwnerForLane } = await import('../../src/engine/run-owner/resolveOwner.ts')
+const { tempProfiles } = await import('../../src/integrations/browser/session/owners.ts')
 type ToolInput = Parameters<typeof BrowserTool.call>[0]
 type ToolCtx = Parameters<typeof BrowserTool.call>[1]
 
@@ -168,12 +172,13 @@ class FixtureChild {
 
 const spawned: FixtureChild[] = []
 const launches: LaunchOptions[] = []
-session.setBrowserLaunchDriverForProof(async options => {
+const launchFixture = async (options: LaunchOptions): Promise<DriverBrowser> => {
   launches.push(options)
   const child = new FixtureChild(spawned.length + 1)
   spawned.push(child)
   return child as unknown as DriverBrowser
-})
+}
+session.setBrowserLaunchDriverForProof(launchFixture)
 const ctxFor = (lane: string, controller = new AbortController()): ToolCtx =>
   ({ agentId: lane, abortController: controller }) as unknown as ToolCtx
 async function op(lane: string, input: ToolInput, controller?: AbortController): Promise<{ result: string; outcome: string; ms: number }> {
@@ -187,7 +192,7 @@ function boxed(work: Promise<{ result: string; outcome: string; ms: number }>) {
 
 console.log('============================================================')
 console.log(' browser gone — a browser that dies mid-op settles every pending op at once with the gone word, and a close that kills really ends the process')
-console.log(' red on the base: G1/G2/G4 (the words are the driver\'s wrappers), G3 (the act wait never settles), G6 (the process outlives "was ended"), G8 (the settle after an act runs to its deadline); R1/R2/R4 the same on a real browser')
+console.log(' red on the base: G1/G2/G4 (the words are the driver\'s wrappers), G3 (the act wait never settles), G6 (the process outlives "was ended"), G8 (the settle after an act runs to its deadline), G9 (a dead browser keeps its temporary profile until Mercury exits); R1/R2/R4 the same on a real browser')
 console.log('============================================================')
 
 console.log('G1 a pending waitFor selector settles at once with the gone word when the browser dies')
@@ -338,6 +343,34 @@ console.log('G8 a press whose page is still navigating: the settle after it ends
   const settled = await dying
   check('G8 the death of the browser ends the settle at once with the gone word', settled.result === GONE_MID_OP('press') && Date.now() - diedAt < 1_000, `${settled.result} after ${Date.now() - diedAt}ms`)
   await session.disposeBrowserOwner(OWNER)
+}
+
+console.log('G9 a launched browser whose process dies under it lets go of its temporary profile once the process has exited, whether its death is heard before or after the exit')
+{
+  const lane = 'fixture-gone-profile'
+  const OWNER = processOwnerForLane(lane)
+  for (const heard of ['before', 'after'] as const) {
+    const folder = mkdtempSync(join(tmpdir(), 'puppeteer_dev_chrome_profile-'))
+    writeFileSync(join(folder, 'Local State'), '{}')
+    const stand = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', '--', `--user-data-dir=${folder}`], { stdio: 'ignore' })
+    session.setBrowserLaunchDriverForProof(async options => {
+      const browser = await launchFixture(options)
+      spawned[spawned.length - 1]!.realChild = stand
+      return browser
+    })
+    await session.ensureBrowserSession(OWNER)
+    session.setBrowserLaunchDriverForProof(launchFixture)
+    check(`G9 the launch holds its temporary profile (death heard ${heard} the exit)`, tempProfiles.has(folder), [...tempProfiles.keys()].join(', '))
+    const exited = new Promise(resolve => stand.once('exit', resolve))
+    stand.kill('SIGKILL')
+    if (heard === 'after') await exited
+    spawned[spawned.length - 1]!.die()
+    await exited
+    check(`G9 the dead browser is no longer held (death heard ${heard} the exit)`, !tempProfiles.has(folder), `${folder} is still held`)
+    check(`G9 its temporary profile folder is removed (death heard ${heard} the exit)`, !existsSync(folder), `${folder} still stands`)
+    rmSync(folder, { recursive: true, force: true })
+    await session.disposeBrowserOwner(OWNER)
+  }
 }
 
 console.log('R the real browser, killed and frozen from outside (skips by name when no managed browser resolves)')
