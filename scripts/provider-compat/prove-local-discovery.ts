@@ -26,7 +26,7 @@ function section(t: string): void {
 
 type Route = (req: IncomingMessage, body: string, res: ServerResponse) => boolean
 function serve(route: Route, port = 0): Promise<{ server: Server; root: string }> {
-  return new Promise(resolve => {
+  return new Promise((resolve, reject) => {
     const server = createServer((req, res) => {
       let body = ''
       req.on('data', chunk => {
@@ -39,6 +39,7 @@ function serve(route: Route, port = 0): Promise<{ server: Server; root: string }
         }
       })
     })
+    server.once('error', reject)
     server.listen(port, '127.0.0.1', () => {
       const address = server.address()
       const bound = typeof address === 'object' && address !== null ? address.port : 0
