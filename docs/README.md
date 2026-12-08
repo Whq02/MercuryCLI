@@ -14,7 +14,7 @@ the guides by task; each page describes the installed product.
 - [SESSIONS.md](SESSIONS.md): a session owns its conversation, model, permission mode, workspace and running work, hosted by the background daemon across the home screen, chat and Session Manager.
 - [SETTINGS.md](SETTINGS.md): Mercury stores settings in JSON files, edited in `/config` or through `/model`, `/effort`, `/permissions`, `/memory` and the MCPs & Skills menu.
 - [TRUST.md](TRUST.md): workspace trust gates project hooks, credential helpers and project MCP servers until you trust the folder, alongside permission modes, built-in command safety rules and the safety floors.
-- [AUTOMATION.md](AUTOMATION.md): drive Mercury from a program through the `mercury run --format rows` one-shot stream or the `mercury runner` JSON-RPC session protocol over standard input and output.
+- [AUTOMATION.md](AUTOMATION.md): drive Mercury from a program through the `mercury run --format rows` one-shot stream or the `mercury runner` JSON-RPC session protocol over standard input and output; every flag `mercury run` takes, what a run keeps on disk (`--ephemeral` keeps nothing) and the trust grant a headless run needs to read project instructions.
 - [MCP-SERVER.md](MCP-SERVER.md): receive outside reports from scoped MCP clients, read session rows and search project memory over stdio or authenticated HTTP.
 
 Keyboard interaction lives in the product: `/keys` shows the effective key
