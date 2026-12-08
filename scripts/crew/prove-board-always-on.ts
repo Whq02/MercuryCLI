@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
+import { readDistCliChunks } from '../lib/copyDistChunks.ts'
 import type { ScriptedTurn } from '../lib/fixtureApi.ts'
 import { captureRoad, systemTextOf, type ChatRequest } from '../prompt/_localProfileCapture.ts'
 import { bootLead, closeWorld, DIST, LEAD_MODEL, makeTally, makeWorld, record, toolResultOf, userTextsOf } from './crew-world.ts'
@@ -242,10 +243,11 @@ tally.section('§6 crew-board.mjs missing beside the bundle: a launch says so in
   ])
   const bundle = join(world.dir, 'bundle')
   mkdirSync(bundle)
+  const cli = [basename(DIST), ...readDistCliChunks(dirname(DIST))]
   for (const entry of readdirSync(dirname(DIST), { withFileTypes: true })) {
     if (entry.name === 'crew-board.mjs') continue
     const from = join(dirname(DIST), entry.name)
-    if (entry.name === basename(DIST) || (process.platform === 'win32' && !entry.isDirectory())) copyFileSync(from, join(bundle, entry.name))
+    if (cli.includes(entry.name) || (process.platform === 'win32' && !entry.isDirectory())) copyFileSync(from, join(bundle, entry.name))
     else symlinkSync(from, join(bundle, entry.name), 'junction')
   }
   const session = bootLead(world, ['--sovereign'], TOOLS, join(bundle, basename(DIST)))
