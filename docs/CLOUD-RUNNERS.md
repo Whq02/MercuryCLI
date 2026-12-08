@@ -9,7 +9,7 @@ key and no sign-in reaches the other machine. To serve a model from a GPU, see
 [LLM-HOST.md](LLM-HOST.md); that is a different feature with its own commands.
 
 ```sh
-mercury cloud ci --target box:NAME --shards 4 -- bun test
+mercury cloud ci --target box:NAME -- bun test
 mercury cloud agent --target box:NAME --model-budget 5 -- "Fix the failing test and commit."
 mercury cloud ls
 mercury cloud logs <runner> --from 0
@@ -53,7 +53,9 @@ and `expiresAt`. The cap covers compute only: volumes, network and your account
 balance are outside it. The image needs `sshd` and `git`.
 
 Mercury rents a machine only where the provider enforces the stop. Today that
-is Modal. Hugging Face is not a target; it offers model endpoints and no shell.
+is Modal: its limits are in [the Sandbox reference](https://modal.com/docs/reference/modal.Sandbox)
+and its rates on [the pricing page](https://modal.com/pricing). Hugging Face is
+not a target; it offers model endpoints and no shell.
 
 Every runner also has a time limit, `--max-seconds` (default 3600). A watchdog
 on the machine removes the runner's folder and processes when it passes.
@@ -61,8 +63,10 @@ on the machine removes the runner's folder and processes when it passes.
 ## `mercury cloud ci`
 
 `ci` sends the current commit and your tracked changes, never an untracked
-file, and runs the command after `--` in `--shards` parts, `--parallel` at a
-time. Each part sees `CI_SHARD_INDEX` and `CI_SHARD_TOTAL`.
+file, and runs the command after `--`. With `--shards N` it starts the same
+command N times, `--parallel` at a time, each with `CI_SHARD_INDEX` and
+`CI_SHARD_TOTAL` set. The command itself must use those two to take its part;
+a command that ignores them runs everything N times.
 
 It runs inside the repository's devcontainer or Dockerfile when the machine has
 the tool, inside `--image IMAGE` when you name one, and on the machine itself

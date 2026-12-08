@@ -19,7 +19,7 @@ argument-hint: "[ci|agent|ls|logs|attach|down]"
 | `box:NAME` | The operator. Any Linux machine reachable by SSH: a Runpod pod, a Vast.ai, Lambda, DigitalOcean, Hyperstack or Verda instance, or a VM. Save it once with `mercury host add NAME --ssh HOST --os linux` (`--user`, `--port`, `--key` as needed). | The operator, at the provider. Mercury removes its own folder, processes and containers and never powers the machine off. |
 | `modal:im-ID` | Mercury rents a Modal sandbox (2 cores, 4 GiB) from that image. Needs `--cap-usd` and a Modal token connected in `/llmhost`. | Modal. Mercury turns the cap into a lifetime set when the sandbox is created; the `lease` row carries `pricePerHour` and `expiresAt`. |
 
-Hugging Face is not a target: it offers model endpoints, no shell. Mercury rents only where the provider enforces the stop, which today is Modal. Before you state another provider's limit or price, read its current page with WebFetch.
+Hugging Face is not a target: it offers model endpoints, no shell. Mercury rents only where the provider enforces the stop, which today is Modal: the limits are in [the Sandbox reference](https://modal.com/docs/reference/modal.Sandbox) and the rates on [the pricing page](https://modal.com/pricing). Before you state any provider's limit or price, read its current page with WebFetch.
 
 ## Two money limits, never one
 
@@ -28,7 +28,7 @@ Hugging Face is not a target: it offers model endpoints, no shell. Mercury rents
 
 ## `mercury cloud ci`
 
-`mercury cloud ci --target box:NAME --shards 4 -- bun test` sends the current commit plus tracked changes, runs the command in parts (`CI_SHARD_INDEX`, `CI_SHARD_TOTAL`), and prints `log` and `verdict` rows per part. It uses the repo's devcontainer or Dockerfile when the machine has the tool, `--image IMAGE` when named, and `--runtime bare-ssh` to run on the machine itself. Untracked files are never sent. `--cache-volume NAME` keeps dependency caches on an existing Modal volume.
+`mercury cloud ci --target box:NAME -- bun test` sends the current commit plus tracked changes, runs the command, and prints `log` and `verdict` rows. `--shards N` starts the same command N times, each with `CI_SHARD_INDEX` and `CI_SHARD_TOTAL`: the command itself must use them to take its part, or every part runs everything. It uses the repo's devcontainer or Dockerfile when the machine has the tool, `--image IMAGE` when named, and `--runtime bare-ssh` to run on the machine itself. Untracked files are never sent. `--cache-volume NAME` keeps dependency caches on an existing Modal volume.
 
 ## `mercury cloud agent`
 
