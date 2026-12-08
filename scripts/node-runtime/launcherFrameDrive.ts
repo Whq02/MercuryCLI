@@ -1,6 +1,9 @@
 import { spawnSync } from 'node:child_process'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { MISSING_CWD_LINE, evaluateNodeRuntime, nodeRefusalMessage } from '../../src/platform/node-runtime/nodePolicy.js'
+import { copyDistCli } from '../lib/copyDistChunks.ts'
+import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
 type Check = (name: string, cond: boolean, detail?: string) => void
 
@@ -15,6 +18,19 @@ const IN_PLACE = Buffer.from('\x1b[?2026h\x1b[H')
 const DRAWN = Buffer.from('\x1b[?2026l')
 const GONE = Buffer.from('the runtime stopped before it took the screen')
 const SKIPPED = 'proof: the runtime went on without the splash'
+const REFUSED = 'proof: the runtime refused to start'
+const TOO_OLD = '18.0.0'
+
+const BOOT_FAULTS = `const fault = process.env.PROOF_BOOT
+if (process.argv[1] !== undefined && process.argv[1].endsWith('mercury.mjs')) {
+  if (fault === 'old-node') Object.defineProperty(process.versions, 'node', { value: '${TOO_OLD}' })
+  if (fault === 'no-folder') process.cwd = () => { throw Object.assign(new Error('ENOENT: no such file or directory, uv_cwd'), { code: 'ENOENT', syscall: 'uv_cwd' }) }
+  if (fault === 'throws') {
+    require('node:os').homedir = () => { throw new Error('proof: the boot threw') }
+    require('node:module').syncBuiltinESMExports()
+  }
+}
+`
 
 const DRIVER = String.raw`import fcntl, json, os, pty, re, select, signal, struct, sys, termios, time
 cfg = json.load(open(sys.argv[1]))
@@ -143,6 +159,12 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
 if (mode === 'stall') await pause(60_000)
 if (mode === 'slow') await pause(1_500)
 const { runSplashBeside, startDirectSplash } = await import(${JSON.stringify(join(ROOT, 'src', 'platform', 'substrate', 'directSplash.ts'))})
+if (mode === 'refuse') {
+  const { releaseLauncherFrame } = await import(${JSON.stringify(join(ROOT, 'src', 'platform', 'substrate', 'launcherFrame.ts'))})
+  releaseLauncherFrame()
+  process.stderr.write(${JSON.stringify(`${REFUSED}\n`)})
+  process.exit(1)
+}
 if (mode === 'skip') {
   process.env.MERCURY_ALT_HELD = '1'
   startDirectSplash({ home: null, delegated: true })
@@ -321,7 +343,7 @@ export function proveLauncherFrame(o: { check: Check; base: string; launcher: st
   writeFileSync(driver, DRIVER)
   const memoPath = join(home, 'launch-frame')
   let turn = 0
-  const run = (leg: Launch): Leg => {
+  const run = (leg: Launch, door = join(app, 'mercury')): Leg => {
     turn += 1
     const cfg = join(o.base, `frame-${turn}.json`)
     const out = join(o.base, `frame-${turn}.out`)
@@ -329,7 +351,7 @@ export function proveLauncherFrame(o: { check: Check; base: string; launcher: st
     writeFileSync(
       cfg,
       JSON.stringify({
-        argv: [join(app, 'mercury')],
+        argv: [door],
         cwd: leg.cwd ?? here,
         cols: leg.cols ?? 120,
         rows: leg.rows ?? 40,
@@ -506,6 +528,39 @@ export function proveLauncherFrame(o: { check: Check; base: string; launcher: st
     startsWith(skipped, frame) && afterFrame(skipped).includes(restore) && afterFrame(skipped).indexOf(SKIPPED) > afterFrame(skipped).indexOf(restore) && !skipped.raw.includes(GONE) && skipped.ended === 'exit 0',
     `ended ${skipped.ended} · after the frame ${JSON.stringify(afterFrame(skipped).toString('latin1').slice(0, 220))} · ${FIX}`,
   )
+
+  const wordsAfterTheRestore = (leg: Leg, said: string): boolean =>
+    startsWith(leg, frame) && afterFrame(leg).includes(restore) && afterFrame(leg).indexOf(said) > afterFrame(leg).indexOf(restore) && !leg.raw.includes(GONE) && leg.ended === 'exit 1'
+  const shown = (leg: Leg): string => `ended ${leg.ended} · after the frame ${JSON.stringify(afterFrame(leg).toString('latin1').slice(0, 320))} · ${FIX}`
+  writeFileSync(memoPath, good)
+  const refused = run({ env: { PROOF_RUNTIME: 'refuse' } })
+  o.check('a runtime that refuses to start puts the terminal back before it says why, and what it said stays on the main screen', wordsAfterTheRestore(refused, REFUSED), shown(refused))
+
+  const dist = join(ROOT, 'dist')
+  const built = existsSync(join(dist, 'mercury.mjs')) && existsSync(join(dist, 'manifest.json')) ? (JSON.parse(readFileSync(join(dist, 'manifest.json'), 'utf8')) as { buildTree?: unknown }).buildTree : undefined
+  const node = existsSync(vendoredNodeIn(dist)) ? vendoredNodeIn(dist) : Bun.which('node')
+  if (typeof built !== 'string' || node === null) {
+    console.log(`  [SKIP] ${node === null ? 'no Node on PATH and none vendored in dist' : 'dist/ holds no built runtime (bun run build.ts)'}: the three legs where the built runtime fails at boot need both`)
+  } else {
+    const builtApp = join(o.base, 'frame built app')
+    mkdirSync(builtApp, { recursive: true })
+    copyDistCli(dist, builtApp)
+    for (const name of ['manifest.json', 'splash.mjs', 'splash-core.mjs']) copyFileSync(join(dist, name), join(builtApp, name))
+    copyFileSync(o.launcher, join(builtApp, 'mercury'))
+    chmodSync(join(builtApp, 'mercury'), 0o755)
+    const faults = join(o.base, 'frame-boot-faults.cjs')
+    writeFileSync(faults, BOOT_FAULTS)
+    const savedForBuilt = Buffer.from(good.toString('latin1').replace(`\nbuild ${BUILD}\n`, `\nbuild ${built}\n`), 'latin1')
+    for (const [fault, name, said] of [
+      ['old-node', 'that finds its Node too old', nodeRefusalMessage(evaluateNodeRuntime(TOO_OLD)).split('\n')[0]!],
+      ['no-folder', 'that finds its folder gone', MISSING_CWD_LINE],
+      ['throws', 'whose boot throws', 'MERCURY COULD NOT START'],
+    ] as const) {
+      writeFileSync(memoPath, savedForBuilt)
+      const failed = run({ env: { MERCURY_NODE: node, NODE_OPTIONS: `--require="${faults}"`, PROOF_BOOT: fault } }, join(builtApp, 'mercury'))
+      o.check(`the built runtime ${name} puts the terminal back before it says so, and what it said stays on the main screen`, wordsAfterTheRestore(failed, said), shown(failed))
+    }
+  }
 
   const seed = Number(process.env.LAUNCH_FRAME_SEED ?? Date.now() % 2 ** 31)
   const random = seeded(seed)

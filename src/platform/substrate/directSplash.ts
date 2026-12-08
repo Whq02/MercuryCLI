@@ -8,7 +8,7 @@ import { flagEnv, flagPair, setFlagEnv, stampFlagOnEnv } from './flagRegistry.js
 import { passedOver } from '../errors/passedOver.js'
 import { hostEnv } from '../environment/hostEnv.js'
 import { killSignalForChild } from '../host-os/processes.js'
-import { adoptLauncherFrame } from './launcherFrame.js'
+import { adoptLauncherFrame, releaseLauncherFrame, SCREEN_RESTORE } from './launcherFrame.js'
 
 export const SPLASH_EXIT = {
   HANDOFF_HELD: 0,
@@ -16,7 +16,7 @@ export const SPLASH_EXIT = {
   CANCEL: 130,
 } as const
 
-export const SPLASH_ABNORMAL_HEAL = '\x1b[?2026l\x1b[0m\x1b[?1007l\x1b[?1049l\x1b[?25h\x1b]111\x07'
+export const SPLASH_ABNORMAL_HEAL = SCREEN_RESTORE
 
 export const SPLASH_DRIVER = 'splash.mjs'
 export const SPLASH_CORE = 'splash-core.mjs'
@@ -131,7 +131,7 @@ function writeToTerminal(bytes: string): void {
 }
 
 function skipped(reason: DirectSplashSkip): DirectSplashStart {
-  if (adoptLauncherFrame() === 'painted') writeToTerminal(SPLASH_ABNORMAL_HEAL)
+  releaseLauncherFrame()
   return { verdict: 'skipped', reason }
 }
 

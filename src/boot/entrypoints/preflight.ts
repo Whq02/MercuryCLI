@@ -5,6 +5,7 @@ import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { consoleNeedsUtf8Codepage } from '../../platform/host-os/terminal.js'
 import { MISSING_CWD_LINE, cwdIsMissing } from '../../platform/node-runtime/nodePolicy.js'
+import { releaseLauncherFrame } from '../../platform/substrate/launcherFrame.js'
 
 async function armCompileCache(home: string): Promise<void> {
   if (hostEnv().NODE_COMPILE_CACHE !== undefined || hostEnv().NODE_DISABLE_COMPILE_CACHE !== undefined) return
@@ -42,6 +43,7 @@ export async function preflight(): Promise<void> {
     args = process.argv.slice(2)
   }
   if (cwdIsMissing()) {
+    releaseLauncherFrame()
     writeSync(2, `${MISSING_CWD_LINE}\n`)
     process.exitCode = 1
     return
