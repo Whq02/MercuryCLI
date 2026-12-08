@@ -192,7 +192,7 @@ section('(5) a direct Windows boot sets the console before the splash without op
   const entry = join(dist, 'mercury.mjs')
   const probe = `
     import cp from 'node:child_process'
-    import { statSync } from 'node:fs'
+    import { statSync, writeSync } from 'node:fs'
     import { registerHooks, syncBuiltinESMExports } from 'node:module'
     import { pathToFileURL } from 'node:url'
     const calls = []
@@ -217,9 +217,12 @@ section('(5) a direct Windows boot sets the console before the splash without op
         }
         return { status: 0, stdout: '65001' }
       }
+      throw new Error('unexpected child before splash: ' + exe)
+    }
+    cp.spawn = (exe, args) => {
       if (args[0]?.endsWith('splash.mjs')) {
-        console.log(JSON.stringify({ calls, bytes, liveSet }))
-        return { status: 130 }
+        writeSync(1, JSON.stringify({ calls, bytes, liveSet }) + '\\n')
+        process.exit(0)
       }
       throw new Error('unexpected child before splash: ' + exe)
     }
