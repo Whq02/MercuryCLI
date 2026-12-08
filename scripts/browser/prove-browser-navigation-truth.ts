@@ -21,6 +21,25 @@ function check(label: string, ok: boolean, detail = ''): void {
   console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${!ok && said ? ` — ${said}` : ''}`)
 }
 
+{
+  const { spyOn } = await import('bun:test')
+  const { PassThrough } = await import('node:stream')
+  const { startMetadataProxy } = await import('../../src/integrations/browser/metadataProxy.ts')
+  const listen = spyOn(http.Server.prototype, 'listen')
+  const proxy = await startMetadataProxy(() => {})
+  const server = listen.mock.contexts.at(-1) as http.Server
+  listen.mockRestore()
+  try {
+    for (const event of ['connect', 'upgrade']) {
+      const downstream = new PassThrough()
+      server.emit(event, { url: event === 'connect' ? '127.0.0.1:443' : 'ws://127.0.0.1/' }, downstream, Buffer.alloc(0))
+      check(`${event}: downstream errors are owned before destination lookup settles`, downstream.listenerCount('error') > 0, 'bind downstream errors at the start of the browser proxy handler')
+      downstream.destroy()
+    }
+  } finally { proxy.close() }
+  if (failures) process.exit(1)
+}
+
 const leakWarnings: string[] = []
 process.on('warning', warning => {
   if (warning.name === 'MaxListenersExceededWarning') leakWarnings.push(warning.message)
