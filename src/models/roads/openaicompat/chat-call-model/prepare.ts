@@ -1,7 +1,7 @@
 import { processOwnerForLane } from '../../../../engine/run-owner/resolveOwner.js'
 import { createHash } from 'crypto'
 import { compatToolSchemaRefusal } from '../compatToolSchemas.js'
-import { getCwd } from '../../../../platform/files/cwd.js'
+import { getStartingCwd } from '../../../../platform/files/cwd.js'
 import { mintCacheDomainKey } from '../../../../platform/cache-clock/cacheDomain.js'
 import type {
   MessageParam,
@@ -202,7 +202,7 @@ export async function prepareCompatTurn(
   const cacheDomainKey = mintCacheDomainKey({
     providerScope: profile.lane,
     servedModel: wireModel,
-    projectPath: getCwd(),
+    projectPath: getStartingCwd(),
     behaviorContractDigest: stableBehaviourDigest(contract),
     toolSchemaDigest: createHash('sha256')
       .update(JSON.stringify(apiTools.filter(tool => !plan.deferredNames.has(tool.name))))

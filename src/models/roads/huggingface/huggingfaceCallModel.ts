@@ -19,7 +19,12 @@ import { refreshProviderUsage } from '../providerUsage.js'
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
+import { createHash } from 'node:crypto'
 
+function huggingfaceSessionId(conversationKey: string): string {
+  const hex = createHash('sha256').update(conversationKey).digest('hex')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`
+}
 
 export const huggingfaceLaneProfile: CompatLaneProfile = {
   lane: 'huggingface',
@@ -46,9 +51,10 @@ export const huggingfaceLaneProfile: CompatLaneProfile = {
   requestUrl: () => huggingfaceChatCompletionsUrl(),
   wireModelId: modelId => qualifiedWireId(modelId),
   buildExtras: buildHuggingfaceExtras,
-  extraHeaders: () => {
+  extraHeaders: conversationKey => {
     const billTo = huggingfaceBillTo()
-    return billTo ? { 'X-HF-Bill-To': billTo } : undefined
+    if (!billTo && conversationKey === undefined) return undefined
+    return { ...(billTo ? { 'X-HF-Bill-To': billTo } : {}), ...(conversationKey !== undefined ? { 'X-HF-Session-Id': huggingfaceSessionId(conversationKey) } : {}) }
   },
   toolCapabilityRefusal: wireModel => {
     if (huggingfaceLiveSupportsTools(wireModel) === false) {

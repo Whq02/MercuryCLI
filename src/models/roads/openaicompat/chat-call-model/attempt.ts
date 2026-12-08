@@ -52,6 +52,7 @@ export type CompatAttemptCtx = {
   deferredUnadmitted?: (name: string) => boolean
   callableTools?: readonly ApiShapedTool[]
   effort?: EffortStampV1
+  conversationKey?: string
   imagesSupported: boolean
   deferral?: CompatDeferralFacts
   leadingNotes?: readonly string[]
@@ -72,7 +73,7 @@ export async function* streamOneCompatAttempt(ctx: CompatAttemptCtx): AsyncGener
   let served: string | undefined
   let fault: CompatFault | undefined
 
-  const extraHeaders = profile.extraHeaders?.()
+  const extraHeaders = profile.extraHeaders?.(ctx.conversationKey)
   const idleTimeoutMs = streamIdleTimeoutMsForRoute(profile.lane, profile.dialect)
   const cold = coldPrefixOf(ctx.messages, modelId)
   const promptTokens = estimateRequestTokens(request)
