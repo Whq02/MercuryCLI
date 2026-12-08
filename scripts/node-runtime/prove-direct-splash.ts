@@ -6,6 +6,7 @@ import { delimiter, join, resolve, dirname } from 'node:path'
 // @ts-ignore -- untyped .mjs module
 import { parseEnginesNode, posixLauncher } from '../release/launcherTemplates.mjs'
 import { copyDistCli } from '../lib/copyDistChunks.ts'
+import { untilAsync } from '../lib/untilAsync.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 process.chdir(ROOT)
@@ -556,13 +557,13 @@ sectionFailHint = 'change runSplashBeside in src/platform/substrate/directSplash
     child.stderr.on('data', (d: Buffer) => (out += d.toString('utf8')))
     const exited = new Promise<number | null>(res => child.once('exit', code => res(code)))
     if (opts.signal) {
-      const t0 = Date.now()
-      while (!existsSync(ready) && Date.now() - t0 < 15_000) await Bun.sleep(10)
+      await untilAsync(() => existsSync(ready), vshotBudgetMs(15_000), 10)
       child.kill(opts.signal)
     }
-    const code = await Promise.race([exited, Bun.sleep(30_000).then(() => (child.kill('SIGKILL'), null))])
-    const t1 = Date.now()
-    while (opts.exitEarly && !existsSync(log) && Date.now() - t1 < 5_000) await Bun.sleep(10)
+    const watchdog = setTimeout(() => child.kill('SIGKILL'), vshotBudgetMs(30_000))
+    const code = await exited
+    clearTimeout(watchdog)
+    if (opts.exitEarly) await untilAsync(() => existsSync(log), vshotBudgetMs(5_000), 10)
     const line = out.split('\n').find(l => l.startsWith('{"settled"'))
     const received = existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(l => l !== '') : []
     return { code, out, result: line ? (JSON.parse(line) as Leg['result']) : null, received }
