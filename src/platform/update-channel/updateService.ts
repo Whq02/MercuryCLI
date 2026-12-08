@@ -375,23 +375,25 @@ async function extractArchive(archivePath: string, destDir: string, isWindows: b
 
 function runUnpacker(archivePath: string, destDir: string, isWindows: boolean): ExtractOutcome {
   if (isWindows) {
+    const tar = join(hostEnv().SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe')
+    const unpackedByTar = existsSync(tar) ? runExtractor(tar, ['-xf', archivePath, '-C', destDir], { ...subprocessEnv() }) : null
+    if (unpackedByTar?.state === 'ok') return unpackedByTar
     const shell = resolveWindowsShell()
     if (!shell) {
-      return { state: 'tool-absent', note: 'no PowerShell found (pwsh or powershell) to expand the archive — install PowerShell 7' }
+      return unpackedByTar ?? { state: 'tool-absent', note: 'no PowerShell found (pwsh or powershell) to expand the archive — install PowerShell 7' }
     }
-    try {
-      execFileSync(
-        shell,
-        ['-NoProfile', '-NonInteractive', '-Command', 'Expand-Archive -LiteralPath $env:MERCURY_UPDATE_ARCHIVE -DestinationPath $env:MERCURY_UPDATE_DEST -Force'],
-        { windowsHide: true, stdio: 'pipe', timeout: 300_000, env: extractorEnv(shell, archivePath, destDir) },
-      )
-      return { state: 'ok' }
-    } catch (e) {
-      return { state: 'failed', note: e instanceof Error ? e.message.slice(0, 200) : String(e) }
-    }
+    return runExtractor(
+      shell,
+      ['-NoProfile', '-NonInteractive', '-Command', "$ProgressPreference = 'SilentlyContinue'; Expand-Archive -LiteralPath $env:MERCURY_UPDATE_ARCHIVE -DestinationPath $env:MERCURY_UPDATE_DEST -Force"],
+      extractorEnv(shell, archivePath, destDir),
+    )
   }
+  return runExtractor('tar', ['-xzf', archivePath, '-C', destDir], { ...subprocessEnv() })
+}
+
+function runExtractor(file: string, args: string[], env: NodeJS.ProcessEnv): ExtractOutcome {
   try {
-    execFileSync('tar', ['-xzf', archivePath, '-C', destDir], { windowsHide: true, stdio: 'pipe', timeout: 300_000, env: { ...subprocessEnv() } })
+    execFileSync(file, args, { windowsHide: true, stdio: 'pipe', timeout: 300_000, env })
     return { state: 'ok' }
   } catch (e) {
     return { state: 'failed', note: e instanceof Error ? e.message.slice(0, 200) : String(e) }

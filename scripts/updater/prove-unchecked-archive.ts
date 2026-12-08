@@ -147,6 +147,12 @@ const host = {
     execFileSync('mkfifo', [join(probe, 'made-fifo')], { stdio: 'pipe' })
     return lstatSync(join(probe, 'made-fifo')).isFIFO()
   }),
+  tarReadsZip: hostCan(() => {
+    mkdirSync(join(probe, 'zipped'))
+    writeFileSync(join(probe, 'plain.zip'), zip({ 'mercury/a.txt': 'x' }))
+    execFileSync('tar', ['-xf', join(probe, 'plain.zip'), '-C', join(probe, 'zipped')], { stdio: 'pipe' })
+    return existsSync(join(probe, 'zipped', 'mercury', 'a.txt'))
+  }),
 }
 const TAR_CANNOT = "this host's tar does not unpack an archive at the fixture's path"
 const LINKS_CANNOT = 'this host does not let this account make a symbolic link'
@@ -177,6 +183,16 @@ try {
   check('a zip whose entry holds more bytes than it states is refused before PowerShell is looked for', liar.outcome.state === 'refused' && liar.outcome.stage === 'extract' && (liar.outcome.reason ?? '').startsWith('archive extraction failed: '), shown(liar.outcome))
   const plainZip = await update(zip({ 'mercury/manifest.json': '{}' }), { windows: true })
   check('a zip within the ceilings passes the listing and goes on to the unpacker', plainZip.outcome.state === 'refused' && (plainZip.outcome.stage === 'extract-tool-absent' || plainZip.outcome.stage === 'payload'), shown(plainZip.outcome))
+  const heldSystemRoot = process.env.SystemRoot
+  if (process.platform !== 'win32') {
+    mkdirSync(join(scratch, 'SystemRoot', 'System32'), { recursive: true })
+    writeFileSync(join(scratch, 'SystemRoot', 'System32', 'tar.exe'), '#!/bin/sh\nexec tar "$@"\n', { mode: 0o755 })
+    process.env.SystemRoot = join(scratch, 'SystemRoot')
+  }
+  const viaTar = await update(zip({ 'mercury/manifest.json': '{}' }), { windows: true })
+  if (heldSystemRoot === undefined) delete process.env.SystemRoot
+  else process.env.SystemRoot = heldSystemRoot
+  checkWhere(host.tarReadsZip, "this host's tar does not read a zip, as System32\\tar.exe does", 'a release zip is unpacked by System32\\tar.exe, with no PowerShell looked for (runUnpacker in src/platform/update-channel/updateService.ts)', viaTar.outcome.state === 'refused' && viaTar.outcome.stage === 'payload', shown(viaTar.outcome))
 
   console.log('── the entries ──')
   const LEAVES = 'the archive holds an entry that leaves the folder it is unpacked into: '
