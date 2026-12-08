@@ -2,7 +2,6 @@ import './noStartFolderLookup.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { evaluateNodeRuntime, nodeRefusalMessage } from '../../platform/node-runtime/nodePolicy.js'
-import { releaseLauncherFrame } from '../../platform/substrate/launcherFrame.js'
 
 hostEnv().COREPACK_ENABLE_AUTO_PIN = '0'
 
@@ -10,7 +9,6 @@ async function main(): Promise<void> {
   if (process.versions.bun === undefined) {
     const decision = evaluateNodeRuntime(process.versions.node)
     if (decision.verdict !== 'supported') {
-      releaseLauncherFrame()
       console.error(nodeRefusalMessage(decision))
       process.exit(1)
     }
@@ -39,7 +37,12 @@ async function main(): Promise<void> {
 }
 
 async function startupFailed(error: unknown): Promise<void> {
-  releaseLauncherFrame()
+  try {
+    const { releaseLauncherFrame } = await import('../../platform/substrate/launcherFrame.js')
+    releaseLauncherFrame()
+  } catch (failure) {
+    passedOver(failure)
+  }
   try {
     const { reportStartupFailure } = await import('./startupFailure.js')
     await reportStartupFailure(error)

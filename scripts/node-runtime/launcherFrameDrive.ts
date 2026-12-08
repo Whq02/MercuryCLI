@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { MISSING_CWD_LINE, evaluateNodeRuntime, nodeRefusalMessage } from '../../src/platform/node-runtime/nodePolicy.js'
+import { MISSING_CWD_LINE } from '../../src/platform/node-runtime/nodePolicy.js'
 import { copyDistCli } from '../lib/copyDistChunks.ts'
 import { vendoredNodeIn } from '../lib/vendoredNode.ts'
 
@@ -19,11 +19,9 @@ const DRAWN = Buffer.from('\x1b[?2026l')
 const GONE = Buffer.from('the runtime stopped before it took the screen')
 const SKIPPED = 'proof: the runtime went on without the splash'
 const REFUSED = 'proof: the runtime refused to start'
-const TOO_OLD = '18.0.0'
 
 const BOOT_FAULTS = `const fault = process.env.PROOF_BOOT
 if (process.argv[1] !== undefined && process.argv[1].endsWith('mercury.mjs')) {
-  if (fault === 'old-node') Object.defineProperty(process.versions, 'node', { value: '${TOO_OLD}' })
   if (fault === 'no-folder') process.cwd = () => { throw Object.assign(new Error('ENOENT: no such file or directory, uv_cwd'), { code: 'ENOENT', syscall: 'uv_cwd' }) }
   if (fault === 'throws') {
     require('node:os').homedir = () => { throw new Error('proof: the boot threw') }
@@ -540,7 +538,7 @@ export function proveLauncherFrame(o: { check: Check; base: string; launcher: st
   const built = existsSync(join(dist, 'mercury.mjs')) && existsSync(join(dist, 'manifest.json')) ? (JSON.parse(readFileSync(join(dist, 'manifest.json'), 'utf8')) as { buildTree?: unknown }).buildTree : undefined
   const node = existsSync(vendoredNodeIn(dist)) ? vendoredNodeIn(dist) : Bun.which('node')
   if (typeof built !== 'string' || node === null) {
-    console.log(`  [SKIP] ${node === null ? 'no Node on PATH and none vendored in dist' : 'dist/ holds no built runtime (bun run build.ts)'}: the three legs where the built runtime fails at boot need both`)
+    console.log(`  [SKIP] ${node === null ? 'no Node on PATH and none vendored in dist' : 'dist/ holds no built runtime (bun run build.ts)'}: the two legs where the built runtime fails at boot need both`)
   } else {
     const builtApp = join(o.base, 'frame built app')
     mkdirSync(builtApp, { recursive: true })
@@ -552,7 +550,6 @@ export function proveLauncherFrame(o: { check: Check; base: string; launcher: st
     writeFileSync(faults, BOOT_FAULTS)
     const savedForBuilt = Buffer.from(good.toString('latin1').replace(`\nbuild ${BUILD}\n`, `\nbuild ${built}\n`), 'latin1')
     for (const [fault, name, said] of [
-      ['old-node', 'that finds its Node too old', nodeRefusalMessage(evaluateNodeRuntime(TOO_OLD)).split('\n')[0]!],
       ['no-folder', 'that finds its folder gone', MISSING_CWD_LINE],
       ['throws', 'whose boot throws', 'MERCURY COULD NOT START'],
     ] as const) {

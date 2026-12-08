@@ -1,6 +1,6 @@
 import { closeSync, fstatSync, writeSync } from 'node:fs'
-import { hostEnv } from '../environment/hostEnv.js'
 import { passedOver } from '../errors/passedOver.js'
+import { deleteFlagEnv, flagEnv } from './flagRegistry.js'
 
 export const SCREEN_RESTORE = '\x1b[?2026l\x1b[0m\x1b[?1007l\x1b[?1049l\x1b[?25h\x1b]111\x07'
 
@@ -29,9 +29,9 @@ function guardStoodDown(fd: number): boolean {
 }
 
 export function adoptLauncherFrame(): LauncherFrame | null {
-  const said = hostEnv().MERCURY_LAUNCH_FRAME
+  const said = flagEnv('MERCURY_LAUNCH_FRAME')
   if (said === undefined) return null
-  delete hostEnv().MERCURY_LAUNCH_FRAME
+  deleteFlagEnv('MERCURY_LAUNCH_FRAME')
   if (said === 'ask') return 'ask'
   if (!/^\d{1,9}$/.test(said) || Number(said) <= 2) return null
   return guardStoodDown(Number(said)) ? 'painted' : 'ask'
