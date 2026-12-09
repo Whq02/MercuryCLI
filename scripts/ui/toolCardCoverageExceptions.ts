@@ -3562,20 +3562,8 @@ export const TOOL_CARD_COVERAGE_EXCEPTIONS: Readonly<Record<string, readonly Cov
       "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
     {
-      "start": 809,
-      "end": 809,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
-    {
       "start": 813,
       "end": 815,
-      "kind": "unmigrated",
-      "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
-    },
-    {
-      "start": 817,
-      "end": 817,
       "kind": "unmigrated",
       "reason": "Unmigrated Stage-1 tool rows branch; cleared when this family batch opens"
     },
