@@ -147,7 +147,6 @@ const { enableConfigs, saveGlobalConfig } = await import('../../src/platform/con
 enableConfigs()
 saveGlobalConfig(c => ({ ...c, switchboardCapacity: { askedAt: Date.now(), allowed: true, recommendedSeats: 8 } }))
 const sup = await import('../../src/daemon/concourse-workers/concourseWorkers.ts')
-const { hostMemory } = await import('../../src/daemon/concourse-workers/admitWarm.ts')
 const { TaskRoster } = await import('../../src/daemon/roster/roster.ts')
 const warm = await import('../../src/daemon/runner-link/warmRunner.ts')
 const { DaemonBreaker } = await import('../../src/daemon/control/daemonBreaker.ts')
@@ -213,7 +212,7 @@ sup.updateConcourseWorkers(workers => {
 }, dir)
 
 const roster = new TaskRoster({ dir: SCRATCH, breaker: new DaemonBreaker(), maxInflight: 4 })
-const warmDeps = { roster: () => roster, dir }
+const warmDeps = { roster: () => roster, dir, availableMemory: warm.availableHostMemory }
 const admit = sup.makeConcourseAdmitHandler({
   roster: () => roster,
   dir,
@@ -221,7 +220,6 @@ const admit = sup.makeConcourseAdmitHandler({
   ensureWarm: (workspaceDir, kit, bypassConsent) => {
     void warm.ensureWarmRunner({ workspaceDir, ...(kit !== undefined ? { kit } : {}), ...(bypassConsent === true ? { bypassConsent: true } : {}) }, warmDeps).catch(() => {})
   },
-  memory: hostMemory,
 })
 
 console.log(`\n── ${scene}: a home with six old session records whose pids went to other processes, a daemon up, ${scene === 'cold' ? 'no warm runner' : 'a warm runner standing'} (the Windows seams: win32, every launch counted) ──`)
@@ -248,7 +246,7 @@ try {
   check('the warm runner stands and its runner answered', stood.state === 'warmed' && runners.length === 1 && roster.has(stood.short ?? '').ready, JSON.stringify({ stood, runners }))
   const before = launches.length
   const enterAt = Date.now()
-  const admitted = await admit({ by: 'operator', workspaceDir: WORK })
+  const admitted = await admit({ by: 'operator', workspaceDir: WORK, isolation: 'shared' })
   check('the Enter is answered by the standing warm runner', admitted.ok === true && admitted.runnerId === stood.short, JSON.stringify(admitted).slice(0, 300))
   if (scene === 'warm' || scene === 'small' || scene === 'pressure') {
     await sleep(120)
@@ -261,6 +259,10 @@ try {
     if (scene === 'pressure') {
       await sleep(3200)
       check('first-line and patience triggers leave the claimed runner alone without a second speculative process', runners.length === 1, `${runners.length} runners`)
+      const manager = await warm.ensureWarmRunner({ workspaceDir: WORK }, warmDeps)
+      check('entering the manager under pressure still leaves no extra runner', manager.state === 'refused' && runners.length === 1, JSON.stringify(manager))
+      const next = await admit({ by: 'operator', workspaceDir: WORK, isolation: 'shared' })
+      check('the second session starts on demand and receives its first line', next.ok && admitted.ok && next.runnerId !== admitted.runnerId && await roster.reply(next.runnerId, { type: 'prompt', content: 'next' }) && runners[1]?.lines === 1, JSON.stringify(next))
       throw new SceneEnd()
     }
     check('the next warm runner is started once the line is delivered', await until(() => runners.length === 2, 2_000), `${runners.length - 1} runner(s) started within 2 s of the line`)
