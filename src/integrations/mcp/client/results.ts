@@ -281,7 +281,12 @@ export async function processMCPResult(result: unknown, tool: string, name: stri
   if (transformed.content === undefined) return transformed.content
   if (!(await mcpContentNeedsTruncation(transformed.content))) return transformed.content
   if (transformed.isImage && Array.isArray(transformed.content)) return fitMcpMediaContent(transformed.content)
-  const serialized = typeof transformed.content === 'string' ? transformed.content : JSON.stringify(transformed.content, null, 2)
+  const serialized =
+    typeof transformed.content === 'string'
+      ? transformed.content
+      : transformed.content.every(block => block.type === 'text')
+        ? transformed.content.map(block => (block.type === 'text' ? block.text : '')).join('\n')
+        : JSON.stringify(transformed.content, null, 2)
   const persisted = await persistToolResult(serialized, persistId(name, tool))
   if ('error' in persisted) {
     return `MCP tool result exceeded the maximum allowed tokens (${serialized.length} characters), and saving it to disk failed: ${persisted.error}. If the server offers pagination or filtering tools, use them.`
