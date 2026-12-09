@@ -14,6 +14,7 @@ process.env.ANTHROPIC_API_KEY = 'sk-ant-fixture-not-a-real-key'
 delete process.env.ANTHROPIC_BASE_URL
 
 import { startFixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
+import { searchPath } from '../lib/platformPath.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const DIST = join(ROOT, 'dist', 'mercury.mjs')
@@ -65,7 +66,7 @@ if (!existsSync(DIST)) {
     mkdirSync(join(home, '.mercury'), { recursive: true })
     const env = (extra: Record<string, string>): Record<string, string> => ({
       HOME: home,
-      PATH: `/usr/bin:/bin:${dirname(nodeBin)}`,
+      PATH: searchPath('/usr/bin', '/bin', dirname(nodeBin)),
       TERM: 'dumb',
       MERCURY_CONFIG_DIR: join(home, '.mercury'),
       MERCURY_CREDENTIAL_STORE: 'file',

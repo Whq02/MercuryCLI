@@ -10,6 +10,7 @@ import { nodeBinPath } from '../lib/nodeBin.ts'
 import { recordPty } from '../lib/ptyRecorder.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { untilAsync } from '../lib/untilAsync.ts'
+import { searchPath } from '../lib/platformPath.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const DIST = process.env.MERCURY_PROOF_DIST ?? join(ROOT, 'dist', 'mercury.mjs')
@@ -56,7 +57,7 @@ const pty = recordPty({
   env: {
     HOME: root,
     TMPDIR: tmpdir(),
-    PATH: `/usr/bin:/bin:${dirname(node)}`,
+    PATH: searchPath('/usr/bin', '/bin', dirname(node)),
     TERM: 'xterm-256color',
     MERCURY_CONFIG_DIR: home,
     MERCURY_DAEMON_DIR: daemon,

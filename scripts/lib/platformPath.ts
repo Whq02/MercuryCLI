@@ -1,10 +1,10 @@
 import { spawnSync } from 'node:child_process'
-import { dirname, posix, win32 } from 'node:path'
+import { delimiter, posix, win32 } from 'node:path'
 
 export type PlatformPath = typeof posix | typeof win32
 
-export function arenaPath(nodeBin: string, platform: string = process.platform, env: NodeJS.ProcessEnv = process.env): string {
-  return platform === 'win32' ? (env.PATH ?? env.Path ?? '') : `/usr/bin:/bin:${dirname(nodeBin)}`
+export function searchPath(...dirs: string[]): string {
+  return dirs.filter(dir => dir !== '').join(delimiter)
 }
 
 export function pathModuleFor(platform: string = process.platform): PlatformPath {

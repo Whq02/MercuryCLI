@@ -4,6 +4,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileS
 import { dirname, join } from 'node:path'
 import { posixPtyDriverOrSkip } from '../lib/captureDriver.ts'
 import { grabScreens, nodeBinPath, requireDist, runArtifactArena, type ArenaRun } from '../streaming/artifactArena.ts'
+import { searchPath } from '../lib/platformPath.ts'
 
 posixPtyDriverOrSkip('keybindings-editor-safe')
 requireDist()
@@ -105,13 +106,13 @@ section('§2 EDITOR names an executable that is nowhere — refused in words bef
 await leg('missing', { EDITOR: 'nosuch-editor-9000' }, 'EDITOR=nosuch-edito… is not on PATH — set EDITOR to an editor')
 
 section('§3 EDITOR and VISUAL empty, no editor on PATH — read as unset; the by-hand road is named, nothing is spawned')
-await leg('empty', { EDITOR: '', VISUAL: '', PATH: `${emptyBin}:${dirname(nodeBinPath())}` }, 'EDITOR is unset — edit ~/.mercury/keybindings.json by hand')
+await leg('empty', { EDITOR: '', VISUAL: '', PATH: searchPath(emptyBin, dirname(nodeBinPath())) }, 'EDITOR is unset — edit ~/.mercury/keybindings.json by hand')
 
 section('§4 a script that exits at once (the Windows shape of a lent console: the child returns and the stdin reader dies with a read error) — the receipt names it; the session survives the fault and a fresh reader takes the next keys')
-await leg('quick-read-fault', { EDITOR: 'qedit', PATH: `/usr/bin:/bin:${dirname(nodeBinPath())}:${scratchBin}`, MERCURY_EDITOR_HANDOVER_FAULT: 'read' }, 'EDITOR=qedit returned at once; set an editor that waits')
+await leg('quick-read-fault', { EDITOR: 'qedit', PATH: searchPath('/usr/bin', '/bin', dirname(nodeBinPath()), scratchBin), MERCURY_EDITOR_HANDOVER_FAULT: 'read' }, 'EDITOR=qedit returned at once; set an editor that waits')
 
 section('§5 the same script, the other fault shape (the raw-mode re-arm fails on the console after the hand-back) — the session survives and re-arms')
-await leg('quick-mode-fault', { EDITOR: 'qedit', PATH: `/usr/bin:/bin:${dirname(nodeBinPath())}:${scratchBin}`, MERCURY_EDITOR_HANDOVER_FAULT: 'mode' }, 'EDITOR=qedit returned at once; set an editor that waits')
+await leg('quick-mode-fault', { EDITOR: 'qedit', PATH: searchPath('/usr/bin', '/bin', dirname(nodeBinPath()), scratchBin), MERCURY_EDITOR_HANDOVER_FAULT: 'mode' }, 'EDITOR=qedit returned at once; set an editor that waits')
 
 console.log(`\n${failures === 0 ? '✅ keybindings-editor-safe PROVEN' : `❌ ${failures} FAILURE(S)`}`)
 process.exit(failures === 0 ? 0 : 1)
