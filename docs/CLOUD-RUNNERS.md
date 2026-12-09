@@ -83,7 +83,8 @@ and one with free network is on offer, the card names that one's price and
 its `vast:ID`. It needs a Vast.ai key. Vast.ai has no
 stop of its own, so `--cap-usd` is refused there: the card before the start
 shows the hourly price with its disk and what the time limit costs at it, an
-estimate and not a cap. If this computer is gone mid-run, the machine bills
+estimate and not a cap. A rented machine can take several minutes to start,
+and that wait is billed. If this computer is gone mid-run, the machine bills
 until Mercury next runs here and destroys it, or until your Vast.ai balance
 runs out.
 
