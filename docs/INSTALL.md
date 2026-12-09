@@ -1,6 +1,6 @@
 # Installation, requirements and building from source
 
-Release archives install Mercury on macOS, Linux and Windows with Node 24 LTS and ripgrep bundled alongside the CLI; `git` is the only separate requirement.
+Release archives install Mercury on macOS, Linux and Windows with Node 26 LTS and ripgrep bundled alongside the CLI; `git` is the only separate requirement.
 
 ## Install
 
@@ -133,21 +133,20 @@ Intel Mac release archives are available.
 
 ## Requirements
 
-Release archives include Node 24 LTS. The launcher, `mercury install` and
+Release archives include Node 26 LTS. The launcher, `mercury install` and
 `mercury update` use that bundled runtime; `git` is the only separate
 requirement for the release itself.
 
 To build from source, you need:
 
-- **Node 24 LTS**, in the supported range `>=24.20.0 <25`. `.node-version`
+- **Node 26 LTS**, in the supported range `>=26.14.0 <27`. `.node-version`
   pins the patch used for builds and included in release archives.
 - **bun 1.4.4** for the build. It is not bundled with releases.
 - **git**. On Windows, run PowerShell 7 inside Windows Terminal or the
   VS Code terminal. See
   [INSTALL-WINDOWS-FROM-SOURCE.md](INSTALL-WINDOWS-FROM-SOURCE.md).
 
-The Node minimum includes the fix for nodejs/node#56645. Below 24.20.0,
-headless `run` commands that call a tool abort on exit on Windows.
+Builds and proofs run the exact `.node-version` from PATH. Check `node --version` before building; setting `MERCURY_NODE` alone selects the launcher runtime, not the proof runner.
 
 Launchers select Node in this order: the explicit `MERCURY_NODE` binary, the
 bundled runtime, then a compatible Node installation on PATH. If the runtime
@@ -196,7 +195,7 @@ still starts, but the Bash tool is unavailable. The PowerShell tool remains avai
 
 ## Build from source
 
-Mercury builds with bun and runs on Node 24 LTS. Install [the source-build requirements](#requirements), including bun 1.4.4:
+Mercury builds with bun and runs on Node 26 LTS. Install [the source-build requirements](#requirements), including bun 1.4.4:
 
 ```sh
 curl -fsSL https://bun.com/install | bash -s -- bun-v1.4.4           # macOS and Linux

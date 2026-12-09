@@ -95,21 +95,19 @@ Release-Archive für Intel-Macs sind verfügbar.
 
 ## Voraussetzungen
 
-Release-Archive enthalten Node 24 LTS. Die Launcher, `mercury install` und `mercury update` verwenden die mitgelieferte Laufzeitumgebung; `git` ist die einzige separate Voraussetzung für das Release selbst.
+Release-Archive enthalten Node 26 LTS. Die Launcher, `mercury install` und `mercury update` verwenden die mitgelieferte Laufzeitumgebung; `git` ist die einzige separate Voraussetzung für das Release selbst.
 
 Um aus dem Quellcode zu bauen, benötigen Sie:
 
-- **Node 24 LTS**, im unterstützten Bereich `>=24.20.0 <25`. `.node-version` legt die für Builds verwendete und in Release-Archiven enthaltene Patch-Version fest.
+- **Node 26 LTS**, im unterstützten Bereich `>=26.14.0 <27`. `.node-version` legt die für Builds verwendete und in Release-Archiven enthaltene Patch-Version fest.
 - **bun 1.4.4** für den Build. Bun wird nicht mit Releases mitgeliefert.
 - **git**. Unter Windows führen Sie PowerShell 7 im Windows Terminal oder im Terminal von VS Code aus. Siehe [docs/INSTALL-WINDOWS-FROM-SOURCE.md](../INSTALL-WINDOWS-FROM-SOURCE.md).
-
-Die Node-Mindestversion enthält die Korrektur für nodejs/node#56645. Unterhalb von 24.20.0 brechen headless `run`-Befehle, die ein Werkzeug aufrufen, beim Beenden unter Windows ab.
 
 Die Launcher wählen Node in dieser Reihenfolge aus: die über `MERCURY_NODE` festgelegte Binärdatei, die mitgelieferte Laufzeitumgebung, dann eine kompatible Node-Installation im PATH. Fehlt die Laufzeitumgebung, meldet der Launcher einen Fehler.
 
 ## Aus dem Quellcode bauen
 
-Mercury wird mit bun gebaut und läuft auf Node 24 LTS. Installieren Sie [die Voraussetzungen für den Build aus dem Quellcode](#voraussetzungen), einschließlich bun 1.4.4:
+Mercury wird mit bun gebaut und läuft auf Node 26 LTS. Installieren Sie [die Voraussetzungen für den Build aus dem Quellcode](#voraussetzungen), einschließlich bun 1.4.4:
 
 ```sh
 curl -fsSL https://bun.com/install | bash -s -- bun-v1.4.4           # macOS und Linux

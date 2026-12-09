@@ -125,13 +125,9 @@ program which does not answer as a bash is passed over: the first Bash call
 of the session tells you once why and which shell serves instead.
 ---
 
-## 3. Install Node 24
+## 3. Install Node 26
 
-Mercury runs on Node **24.x** (at least **24.20.0** and below 25). The floor matters on Windows specifically: 24.20.0 is the first
-Node 24 that carries the fix for nodejs/node#56645, and below it a headless
-`run` command that dispatched any tool aborts at exit with 0xC0000409. The exact
-patch the project builds with is written in the repository file
-`.node-version` (currently `24.22.1`); any 24.20.0 or newer 24.x works.
+Mercury runs on Node **26.x** (`>=26.14.0 <27`). The floor is the first Node 26 LTS patch measured for this release. To build or run proofs, put the exact patch in `.node-version` first on PATH (currently `26.14.0`).
 
 Check:
 
@@ -139,29 +135,18 @@ Check:
 node --version
 ```
 
-Expect `v24.20.0` or a newer 24. If Node is missing, the major version is
-not 24, or the patch is below 24.20.0:
+Expect `v26.14.0` (the pin in `.node-version`). If Node is missing, install the pinned patch:
 
 ```powershell
-winget install --id OpenJS.NodeJS.LTS --source winget
+winget install --id OpenJS.NodeJS.LTS --version 26.14.0 --source winget
 ```
 
-(The `.LTS` id matters: the plain `OpenJS.NodeJS` id installs the current
-major, which the project's `engines` field refuses.) Close the terminal, open
-a new one, run the check again. If winget installed
-a version other than 24, install the LTS-24 build from
-<https://nodejs.org/en/download> instead (pick "Windows Installer (.msi)",
-64-bit, version 24).
+Close the terminal, open a new one, and run the check again. If winget does not offer the pinned patch, use the Windows installer for your architecture from [Node v26.14.0](https://nodejs.org/dist/v26.14.0/).
 
 The `health` report you will meet in step 9 reads this same policy:
 its **Node & ripgrep** row (check id `runtime`) shows which Node it runs on
 (the vendored runtime beside the build, an explicit `MERCURY_NODE`, or the
-PATH Node it found) against the supported range, and when its fix line says to install Node
-24.20.0 or newer it means this floor: the nodejs/node#56645 exit abort is
-what it is protecting you from. On a Node below the floor you rarely get
-that far: every `node dist\mercury.mjs` route, `health` included, refuses at
-boot with the same sentence and exits non-zero, so an "unsupported Node"
-message anywhere is always this step's fix.
+PATH Node it found) against the supported range. If the bundle refuses it, use the Node from `.node-version`.
 
 ---
 
@@ -515,7 +500,7 @@ Common cases:
 | You see | It means | Do |
 |---|---|---|
 | `'bun' is not recognized` | terminal opened before bun was installed | close the terminal, open a new one |
-| `The engine "node" is incompatible` or a Node version error | wrong Node major | step 3 (must be 24.x) |
+| `The engine "node" is incompatible` or a Node version error | wrong Node major | step 3 (use `.node-version`) |
 | `bun run build.ts` stops with `ENOENT` naming `vendor\pdfjs\extracted\.vendor-manifest.json` | the PDF library was not fetched | run `bun run scripts/vendor/fetch-pdfjs.ts` (step 6), then build again |
 | `dist\manifest.json` lists names under `degraded` | a vendor fetch was skipped or failed (the build itself still succeeds and prints `BUILD OK`) | re-run `bun run setup` or the fetch it names (step 7), then build again |
 | compact controls or clipped detail | the window has little space | enlarge it to show more; the input and exit keys remain available |

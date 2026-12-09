@@ -95,21 +95,19 @@ Intel Mac için sürüm arşivleri mevcuttur.
 
 ## Gereksinimler
 
-Sürüm arşivleri Node 24 LTS içerir. Başlatıcı, `mercury install` ve `mercury update` bu paketlenmiş çalışma zamanını kullanır; sürümün kendisi için ayrıca yalnızca `git` gerekir.
+Sürüm arşivleri Node 26 LTS içerir. Başlatıcı, `mercury install` ve `mercury update` bu paketlenmiş çalışma zamanını kullanır; sürümün kendisi için ayrıca yalnızca `git` gerekir.
 
 Kaynaktan derlemek için şunlara ihtiyacınız vardır:
 
-- **Node 24 LTS**, desteklenen `>=24.20.0 <25` aralığında. `.node-version` dosyası, derlemelerde kullanılan ve sürüm arşivlerine de dahil edilen yama sürümünü sabitler.
+- **Node 26 LTS**, desteklenen `>=26.14.0 <27` aralığında. `.node-version` dosyası, derlemelerde kullanılan ve sürüm arşivlerine de dahil edilen yama sürümünü sabitler.
 - **bun 1.4.4**, derleme için. Sürümlerle birlikte paketlenmez.
 - **git**. Windows'ta PowerShell 7'yi Windows Terminal veya VS Code terminali içinde çalıştırın. Bkz. [docs/INSTALL-WINDOWS-FROM-SOURCE.md](../INSTALL-WINDOWS-FROM-SOURCE.md).
-
-Node'un asgari sürümü nodejs/node#56645 düzeltmesini içerir. 24.20.0'ın altında, Windows'ta bir araç çağıran headless `run` komutları çıkış sırasında iptal edilir.
 
 Başlatıcılar Node'u şu sırayla seçer: açıkça belirtilen `MERCURY_NODE` ikilisi, paketlenmiş çalışma zamanı, ardından PATH üzerindeki uyumlu bir Node kurulumu. Çalışma zamanı yoksa başlatıcı bir hata bildirir.
 
 ## Kaynaktan derleme
 
-Mercury, bun ile derlenir ve Node 24 LTS üzerinde çalışır. bun 1.4.4 dahil [kaynaktan derleme gereksinimlerini](#gereksinimler) kurun:
+Mercury, bun ile derlenir ve Node 26 LTS üzerinde çalışır. bun 1.4.4 dahil [kaynaktan derleme gereksinimlerini](#gereksinimler) kurun:
 
 ```sh
 curl -fsSL https://bun.com/install | bash -s -- bun-v1.4.4           # macOS ve Linux
@@ -315,7 +313,7 @@ docker run --rm -e ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY" -v "$PWD":/work mercur
 docker run --rm mercury --version
 ```
 
-İmaj; paketi, Node 24 çalışma zamanını (`PATH` üzerinde), paketlenmiş arama, shell, hata ayıklayıcı, dil ve görsel araçlarını, `git`'i ve sertifika deposunu taşır; giriş ekranı ve oturum açma akışı yoktur. Root olmayan `mercury` kullanıcısı olarak çalışır ve yapılandırma dizini konteyner içindedir (`MERCURY_CONFIG_DIR`); `/work` ise çalışma dizinidir. Renk ve fare, ürünün kendi terminal algılamasını izler; `--user 0` ise yukarıda belirtilen tek sovereign bildirimiyle root olarak çalışır.
+İmaj; paketi, Node 26 çalışma zamanını (`PATH` üzerinde), paketlenmiş arama, shell, hata ayıklayıcı, dil ve görsel araçlarını, `git`'i ve sertifika deposunu taşır; giriş ekranı ve oturum açma akışı yoktur. Root olmayan `mercury` kullanıcısı olarak çalışır ve yapılandırma dizini konteyner içindedir (`MERCURY_CONFIG_DIR`); `/work` ise çalışma dizinidir. Renk ve fare, ürünün kendi terminal algılamasını izler; `--user 0` ise yukarıda belirtilen tek sovereign bildirimiyle root olarak çalışır.
 
 Bir sağlayıcı anahtarı, ortam değişkeni olarak iletilir; ürünün her yerde okuduğu yazımlarla: `ANTHROPIC_API_KEY` veya `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY`, `GEMINI_API_KEY` veya `GOOGLE_API_KEY`, `XAI_API_KEY` (kullanım göstergesi için `XAI_MANAGEMENT_API_KEY` ile), `DEEPSEEK_API_KEY`, `MOONSHOT_API_KEY`, `ZAI_API_KEY`, `OPENROUTER_API_KEY`, `HF_TOKEN`, `MISTRAL_API_KEY` (kuruluş göstergesi için `MISTRAL_ADMIN_API_KEY` ile), `NOUS_API_KEY`, `OPENCODE_API_KEY`, `MINIMAX_API_KEY`, `TOGETHER_API_KEY` veya `TOGETHER_AI_API_KEY`, `COHERE_API_KEY` veya `CO_API_KEY`, `GROQ_API_KEY`, `MELIOUS_API_KEY`, `ORCAROUTER_API_KEY`, `CEREBRAS_API_KEY`, `FIREWORKS_API_KEY`, `DASHSCOPE_API_KEY`, `WINDSURF_API_KEY`, `AWS_BEARER_TOKEN_BEDROCK`, `MODEL_API_KEY` veya `META_API_KEY`, özel bir OpenAI uyumlu uç nokta için `MERCURY_COMPAT_API_KEY` ve yerel bir sunucu için `MERCURY_LOCAL_API_KEY`. Hiçbir anahtar yoksa çalıştırma tek satırda reddeder ve 1 koduyla çıkar. `docker run -i … mercury run -` komutu, prompt'u stdin'den okur.
 

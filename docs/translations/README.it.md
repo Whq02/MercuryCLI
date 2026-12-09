@@ -95,21 +95,19 @@ Sono disponibili archivi di release per Mac Intel.
 
 ## Requisiti
 
-Gli archivi di release includono Node 24 LTS. Il launcher, `mercury install` e `mercury update` usano quel runtime incluso; `git` è l'unico requisito separato per la release stessa.
+Gli archivi di release includono Node 26 LTS. Il launcher, `mercury install` e `mercury update` usano quel runtime incluso; `git` è l'unico requisito separato per la release stessa.
 
 Per compilare dal codice sorgente ti servono:
 
-- **Node 24 LTS**, nell'intervallo supportato `>=24.20.0 <25`. `.node-version` fissa la patch usata per le build ed è inclusa negli archivi di release.
+- **Node 26 LTS**, nell'intervallo supportato `>=26.14.0 <27`. `.node-version` fissa la patch usata per le build ed è inclusa negli archivi di release.
 - **bun 1.4.4** per la build. Non è incluso nelle release.
 - **git**. Su Windows, esegui PowerShell 7 dentro Windows Terminal o nel terminale di VS Code. Vedi [docs/INSTALL-WINDOWS-FROM-SOURCE.md](../INSTALL-WINDOWS-FROM-SOURCE.md).
-
-Il minimo di Node include la correzione per nodejs/node#56645. Sotto la 24.20.0, i comandi `run` headless che chiamano uno strumento vengono interrotti in uscita su Windows.
 
 I launcher scelgono Node in quest'ordine: il binario esplicito `MERCURY_NODE`, il runtime incluso, poi un'installazione compatibile di Node nel PATH. Se il runtime manca, il launcher segnala un errore.
 
 ## Compilazione dal codice sorgente
 
-Mercury si compila con bun e funziona su Node 24 LTS. Installa [i requisiti per la compilazione dal codice sorgente](#requisiti), incluso bun 1.4.4:
+Mercury si compila con bun e funziona su Node 26 LTS. Installa [i requisiti per la compilazione dal codice sorgente](#requisiti), incluso bun 1.4.4:
 
 ```sh
 curl -fsSL https://bun.com/install | bash -s -- bun-v1.4.4           # macOS e Linux
@@ -315,7 +313,7 @@ docker run --rm -e ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY" -v "$PWD":/work mercur
 docker run --rm mercury --version
 ```
 
-L'immagine contiene il bundle, il suo runtime Node 24 (in `PATH`), gli strumenti inclusi di ricerca, shell, debugger, linguaggi e immagini, `git` e l'archivio dei certificati; non ci sono schermata di avvio né flusso di accesso. Viene eseguita come utente non root `mercury`, con la propria directory di configurazione dentro il container (`MERCURY_CONFIG_DIR`), e `/work` è la sua directory di lavoro. Colori e mouse seguono il rilevamento del terminale del prodotto, e `--user 0` esegue come root con l'unico avviso sovereign descritto sopra.
+L'immagine contiene il bundle, il suo runtime Node 26 (in `PATH`), gli strumenti inclusi di ricerca, shell, debugger, linguaggi e immagini, `git` e l'archivio dei certificati; non ci sono schermata di avvio né flusso di accesso. Viene eseguita come utente non root `mercury`, con la propria directory di configurazione dentro il container (`MERCURY_CONFIG_DIR`), e `/work` è la sua directory di lavoro. Colori e mouse seguono il rilevamento del terminale del prodotto, e `--user 0` esegue come root con l'unico avviso sovereign descritto sopra.
 
 Una chiave di provider arriva come variabile d'ambiente, con gli stessi nomi che il prodotto legge ovunque: `ANTHROPIC_API_KEY` o `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY`, `GEMINI_API_KEY` o `GOOGLE_API_KEY`, `XAI_API_KEY` (e `XAI_MANAGEMENT_API_KEY` per il suo misuratore d'uso), `DEEPSEEK_API_KEY`, `MOONSHOT_API_KEY`, `ZAI_API_KEY`, `OPENROUTER_API_KEY`, `HF_TOKEN`, `MISTRAL_API_KEY` (e `MISTRAL_ADMIN_API_KEY` per il suo misuratore dell'organizzazione), `NOUS_API_KEY`, `OPENCODE_API_KEY`, `MINIMAX_API_KEY`, `TOGETHER_API_KEY` o `TOGETHER_AI_API_KEY`, `COHERE_API_KEY` o `CO_API_KEY`, `GROQ_API_KEY`, `MELIOUS_API_KEY`, `ORCAROUTER_API_KEY`, `CEREBRAS_API_KEY`, `FIREWORKS_API_KEY`, `DASHSCOPE_API_KEY`, `WINDSURF_API_KEY`, `AWS_BEARER_TOKEN_BEDROCK`, `MODEL_API_KEY` o `META_API_KEY`, `MERCURY_COMPAT_API_KEY` per un endpoint personalizzato compatibile con OpenAI e `MERCURY_LOCAL_API_KEY` per un server locale. Senza chiave l'esecuzione viene rifiutata in una riga ed esce con codice 1. `docker run -i … mercury run -` legge il prompt da stdin.
 

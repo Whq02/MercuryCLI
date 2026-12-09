@@ -49,7 +49,7 @@
           },
           {
             "group": ["ink", "yoga-layout", "node-fetch", "cross-fetch", "isomorphic-fetch"],
-            "message": "Retired npm package: use Mercury's native renderer or Node 24 built-in fetch."
+            "message": "Retired npm package: use Mercury's native renderer or Node 26 built-in fetch."
           },
           {
             "group": ["timers/promises", "node:timers/promises"],

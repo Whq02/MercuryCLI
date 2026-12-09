@@ -4,13 +4,13 @@ Ten small end-to-end tasks measure completion, not whether a model says it follo
 
 ## Run on a tree in one command
 
-From the checkout containing this eval, with Bun, Node 24, git, dependencies, and the project's vendor packs installed:
+From the checkout containing this eval, with Bun, Node 26, git, dependencies, and the project's vendor packs installed:
 
 ```sh
 H=$(mktemp -d) && env -u MERCURY_HOME -u MERCURY_CRITTER TMPDIR=/private/tmp/mw MERCURY_CONFIG_DIR="$H" node scripts/golden-set/drive-golden-set.ts --home "$H" --tree "$PWD" --model local/qwen3.5:9b --runs 2 --output "$PWD/scripts/golden-set/results/before"
 ```
 
-`--tree` selects the Mercury checkout to build and run; it may differ from the checkout holding this eval. Omit it to test this checkout. The default model is `local/qwen3.5:9b`; repeat `--model` to name another model explicitly. Read `mercury://models` before choosing live model IDs. Node 24 hosts the drive and its headless children; Bun builds the artifact and runs the fixture test. The build and every child run have scratch homes. `MERCURY_HOME` is removed from each child environment and `TMPDIR` is `/private/tmp/mw`. This driver never reads, copies, or seeds credential files.
+`--tree` selects the Mercury checkout to build and run; it may differ from the checkout holding this eval. Omit it to test this checkout. The default model is `local/qwen3.5:9b`; repeat `--model` to name another model explicitly. Read `mercury://models` before choosing live model IDs. Node 26 hosts the drive and its headless children; Bun builds the artifact and runs the fixture test. The build and every child run have scratch homes. `MERCURY_HOME` is removed from each child environment and `TMPDIR` is `/private/tmp/mw`. This driver never reads, copies, or seeds credential files.
 
 Each row gets a fresh fixture and a distinct config directory under `--home`. The driver rejects homes under the owner's home or checkout. It creates only onboarding settings, not credentials. A local run needs no account state. For a credentialed road, the lead must arrange the account through Mercury's sign-in surfaces in the row's config directory; this seat does not provision it. Row directory names are `<task>-<sanitized-model>-run<N>-config`. Supplied existing config directories are preserved; newly created config directories and fixture copies are deleted after the final state is judged.
 
