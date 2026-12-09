@@ -393,8 +393,8 @@ macos-x64` (the npm platform packages, each verified against the integrity
 `bun.lock` pins, into `vendor/platform-packages/`), and the four native packs
 from `build-native.ts --target macos-x64` (cargo `--target
 x86_64-apple-darwin`, a loud skip without that rustup target). A cross build
-never takes the host's system `rg`. The packaged Intel archive is booted under
-`arch -x86_64` on a Mac with Rosetta 2 before it publishes.
+never takes the host's system `rg`. The packager's own smoke boots the Intel
+archive on that Mac under Rosetta 2 before it publishes.
 
 Launcher templates live in `scripts/release/launcherTemplates.mjs`; every
 launcher resolves its Node in one order — `MERCURY_NODE`, the vendored
@@ -406,9 +406,13 @@ release-manifest tuple, self-verified at full depth after signing); without
 it the packager refuses unless `--unsigned` was passed deliberately, and then
 the archive name ends in `-unsigned`. `scripts/release/verifyArchive.mjs`
 reads a packaged archive back and requires the expected verdict. The hosted
-release workflow holds the key as the repository secret `MERCURY_SIGNING_KEY`
+release workflow first runs the typecheck, the lint, the build and both test
+tiers; it holds the key as the repository secret `MERCURY_SIGNING_KEY`
 for the packaging step alone, fails without it (the dispatch input `unsigned`
-is the one road round), and verifies every archive before publishing.
+is the one road round), verifies every archive, and has the previous release,
+installed, update into each new archive (`scripts/release/bridge.ts`) before
+publishing. `scripts/release/release-local.sh` runs the same package and bridge
+steps for one target on a machine of our own.
 Release publication (tag ≡ version, `SHA256SUMS.txt`, the release
 notes extracted from the bundled changelog's `## <version>` section —
 `src/commands/update-notes/changelog.ts`, by `scripts/release/notesFromChangelog.mjs`) is
