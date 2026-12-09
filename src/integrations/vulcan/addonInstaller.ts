@@ -1,11 +1,13 @@
 
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { renameWithWin32RetrySync } from '../../platform/substrate/durablePublish.js'
 import * as path from 'node:path'
 import { sleep } from '../../platform/async/sleep.js'
 import { vulcanEnabled, vulcanLiteMode } from './vulcanGates.js'
 import { listVulcanInstances, selectVulcanInstance } from './instances.js'
-import { VULCAN_ADDON_DIGEST, VULCAN_ADDON_FILES } from './addonFiles.generated.js'
+import type { VulcanAddonFile } from './addonFiles.generated.js'
+import { readBundledAsset } from '../../platform/product/bundledAsset.js'
 import { classCacheReport } from './classCache.js'
 import {
   describePresenceProcesses,
@@ -39,12 +41,43 @@ export interface VulcanInstallStatus {
   bundledFiles: number
 }
 
+let vulcanAddonFilesMemo: readonly VulcanAddonFile[] | undefined
+let vulcanAddonDigestMemo: string | undefined
+
+function loadSourceAddonGenerated(): { digest: string; files: readonly VulcanAddonFile[] } {
+  const source = readFileSync(fileURLToPath(new URL('./addonFiles.generated.ts', import.meta.url)), 'utf8')
+  const digestMatch = /VULCAN_ADDON_DIGEST\s*=\s*'([^']*)'/.exec(source)
+  const filesStart = source.indexOf('VULCAN_ADDON_FILES:')
+  const arrayStart = filesStart >= 0 ? source.indexOf('[', filesStart) : -1
+  const arrayEnd = arrayStart >= 0 ? source.lastIndexOf(']') : -1
+  return {
+    digest: digestMatch?.[1] ?? '',
+    files: arrayStart >= 0 && arrayEnd > arrayStart ? (JSON.parse(source.slice(arrayStart, arrayEnd + 1)) as VulcanAddonFile[]) : [],
+  }
+}
+
+export function vulcanAddonDigest(): string {
+  if (typeof MERCURY_VULCAN_ADDON_DIGEST === 'string') return MERCURY_VULCAN_ADDON_DIGEST
+  if (vulcanAddonDigestMemo === undefined) vulcanAddonDigestMemo = loadSourceAddonGenerated().digest
+  return vulcanAddonDigestMemo
+}
+
+function vulcanAddonFiles(): readonly VulcanAddonFile[] {
+  if (vulcanAddonFilesMemo !== undefined) return vulcanAddonFilesMemo
+  if (typeof MERCURY_VULCAN_ADDON_ASSET === 'string') {
+    vulcanAddonFilesMemo = JSON.parse(readBundledAsset(MERCURY_VULCAN_ADDON_ASSET)!) as VulcanAddonFile[]
+    return vulcanAddonFilesMemo
+  }
+  vulcanAddonFilesMemo = loadSourceAddonGenerated().files
+  return vulcanAddonFilesMemo
+}
 export function vulcanInstallStatus(projectRoot: string): VulcanInstallStatus {
+  const files = vulcanAddonFiles()
   const addonRoot = path.join(projectRoot, ADDON_DIR)
   const installed = existsSync(path.join(addonRoot, 'plugin.cfg'))
-  let digestMatch = installed && VULCAN_ADDON_FILES.length > 0
+  let digestMatch = installed && files.length > 0
   if (digestMatch) {
-    for (const f of VULCAN_ADDON_FILES) {
+    for (const f of files) {
       const target = path.join(addonRoot, f.path)
       try {
         if (readFileSync(target, 'utf8') !== f.content) {
@@ -63,7 +96,7 @@ export function vulcanInstallStatus(projectRoot: string): VulcanInstallStatus {
     digestMatch,
     enabled: enabledRead.plugins.includes(PLUGIN_CFG_RES),
     ...(enabledRead.error !== undefined ? { projectReadError: enabledRead.error } : {}),
-    bundledFiles: VULCAN_ADDON_FILES.length,
+    bundledFiles: files.length,
   }
 }
 
@@ -313,7 +346,8 @@ export async function applyVulcanInstall(
   road: ChangeRecordRoad = {},
   opts: { census?: { ok: boolean; processes: GodotProcess[] }; instance?: unknown } = {},
 ): Promise<string> {
-  if (VULCAN_ADDON_FILES.length === 0) {
+  const files = vulcanAddonFiles()
+  if (files.length === 0) {
     return 'the addon bundle is empty (a dev build before regen-addon ran) — run: node scripts/vulcan/regen-addon.mjs and rebuild'
   }
   assertLeaseAllowsWrite(projectRoot, vulcanInstallerWrites(projectRoot, false))
@@ -321,7 +355,7 @@ export async function applyVulcanInstall(
   const addonRoot = path.join(projectRoot, ADDON_DIR)
   const written = writeUnderLease([`${addonRoot}${path.sep}`], () => {
     let count = 0
-    for (const f of VULCAN_ADDON_FILES) {
+    for (const f of files) {
       const target = path.join(addonRoot, f.path)
       let current: string | undefined
       try {
@@ -373,7 +407,7 @@ export async function applyVulcanInstall(
   }
   const presence = await vulcanEditorPresence(projectRoot, opts.instance, opts.census)
   const lines = [
-    `installed ${VULCAN_ADDON_FILES.length} addon files under ${ADDON_DIR}/ (bundle ${VULCAN_ADDON_DIGEST.slice(0, 12)}…; ${written} written, ${VULCAN_ADDON_FILES.length - written} already current)${
+    `installed ${files.length} addon files under ${ADDON_DIR}/ (bundle ${vulcanAddonDigest().slice(0, 12)}…; ${written} written, ${files.length - written} already current)${
       before.installed ? (before.digestMatch ? ' — already up to date' : ' — refreshed an out-of-date copy') : ''
     }`,
     ...(mutated.receipts.length > 0
@@ -527,13 +561,14 @@ function preflightVulcanWorkerFiles(projectRoot: string, files: string[]): strin
 }
 
 export async function installVulcanWorkerAddon(projectRoot: string): Promise<void> {
-  if (VULCAN_ADDON_FILES.length === 0) throw new Error('the bundled Godot addon is empty')
+  const files = vulcanAddonFiles()
+  if (files.length === 0) throw new Error('the bundled Godot addon is empty')
   const targets = preflightVulcanWorkerFiles(projectRoot, [
-    ...VULCAN_ADDON_FILES.map(file => path.join(ADDON_DIR, file.path)),
+    ...files.map(file => path.join(ADDON_DIR, file.path)),
     'project.godot',
     ...Array.from({ length: GODOT_MUTATION_ATTEMPTS }, (_, attempt) => `project.godot.mercury-tmp-${process.pid}-${attempt}`),
   ])
-  for (const [index, file] of VULCAN_ADDON_FILES.entries()) {
+  for (const [index, file] of files.entries()) {
     const target = targets[index]!
     mkdirSync(path.dirname(target), { recursive: true })
     writeFileSync(target, file.content)

@@ -8,18 +8,23 @@ import { shippedFilesOf } from '../../src/integrations/extensions/bundled/index.
 import { bundledDocPages } from '../../src/integrations/skills/bundled/mercuryDocsPages.ts'
 import { bundledAssetFile } from '../../src/platform/product/bundledAsset.ts'
 
+import { VULCAN_ADDON_DIGEST, VULCAN_ADDON_FILES } from '../../src/integrations/vulcan/addonFiles.generated.ts'
+
 type BundledText = { name: string; text: string }
 
 const digestOf = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 16)
 
-export function bundledTexts(root: string): { docPages: BundledText; changelog: BundledText; hostWeights: BundledText } {
+export function bundledTexts(root: string): { docPages: BundledText; changelog: BundledText; hostWeights: BundledText; vulcanAddon: BundledText; vulcanAddonDigest: string } {
   const docPages = JSON.stringify(bundledDocPages())
   const changelog = buildMercuryChangelog(root)
   const hostWeights = readFileSync(join(root, 'assets', 'host', 'weights.json'), 'utf8')
+  const vulcanAddon = JSON.stringify(VULCAN_ADDON_FILES)
   return {
     docPages: { name: `mercury-docs-${digestOf(docPages)}.json`, text: docPages },
     changelog: { name: `changelog-${digestOf(changelog)}.md`, text: changelog },
     hostWeights: { name: `host-weights-${digestOf(hostWeights)}.json`, text: hostWeights },
+    vulcanAddon: { name: `vulcan-addon-${digestOf(vulcanAddon)}.json`, text: vulcanAddon },
+    vulcanAddonDigest: VULCAN_ADDON_DIGEST,
   }
 }
 

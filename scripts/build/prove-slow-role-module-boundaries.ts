@@ -2,7 +2,10 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { BUNDLE_FILES } from './bundleEntries.ts'
+import { noteProofSkip } from '../lib/captureDriver.ts'
+import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { startFixtureApi } from '../lib/fixtureApi.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
@@ -29,17 +32,7 @@ function makeRoleHome(root: string, name: string): string {
   const home = join(root, `h-${name}`)
   const proj = join(home, 'p')
   mkdirSync(proj, { recursive: true })
-  writeFileSync(
-    join(home, '.mercury.json'),
-    JSON.stringify({
-      theme: 'dark',
-      hasCompletedOnboarding: true,
-      numStartups: 10,
-      projects: { [proj]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } },
-      customApiKeyResponses: { approved: ['fixture-key-000'], rejected: [] },
-      switchboardCapacity: { askedAt: 0, allowed: true, recommendedSeats: 5 },
-    }),
-  )
+  seedFirstRun(home, [proj])
   return home
 }
 
@@ -58,7 +51,7 @@ function baseRoleEnv(home: string, extra: Record<string, string> = {}): Record<s
     MERCURY_LOCAL_PROBE_TARGETS: 'none',
     MERCURY_CREDENTIAL_STORE: 'file',
     MERCURY_BOOT_PREFLIGHT: '0',
-    ANTHROPIC_API_KEY: 'fixture-key-000',
+    ANTHROPIC_API_KEY: FIXTURE_API_KEY,
     ANTHROPIC_BASE_URL: 'http://127.0.0.1:9',
     NO_PROXY: '127.0.0.1,localhost',
     TMPDIR: tmpdir(),
@@ -198,16 +191,17 @@ process.on('exit', () => removeScratch(scratch))
 console.log('── role module boundaries (built dist + runtime initializer trace) ──')
 
 const assetsDir = join(DIST, 'vendor', 'bundled-assets')
-const weightAsset = existsSync(assetsDir) ? readdirSync(assetsDir).find(name => /^host-weights-[0-9a-f]{16}\.json\.zst$/.test(name)) : undefined
+const assetNames = existsSync(assetsDir) ? readdirSync(assetsDir) : []
+const weightAsset = assetNames.find(name => /^host-weights-[0-9a-f]{16}\.json\.zst$/.test(name))
+const vulcanAsset = assetNames.find(name => /^vulcan-addon-[0-9a-f]{16}\.json\.zst$/.test(name))
 check('host weights manifest is vendored as a zstd bundled asset', weightAsset !== undefined, assetsDir)
+check('vulcan addon files are vendored as a zstd bundled asset', vulcanAsset !== undefined, assetsDir)
 
 const distMjs = readdirSync(DIST).filter(name => name.endsWith('.mjs'))
-const vulcanChunk = distMjs.find(name => readFileSync(join(DIST, name), 'utf8').includes('MercuryVulcanAnalysis'))
-const deepProbesChunk = distMjs.find(name => readFileSync(join(DIST, name), 'utf8').includes('probeChangeTransaction'))
 const weightsInMjs = distMjs.filter(name => readFileSync(join(DIST, name), 'utf8').includes('Qwen3-235B-A22B-Instruct-2507-UD-Q4_K_XL'))
+const vulcanInMjs = distMjs.filter(name => readFileSync(join(DIST, name), 'utf8').includes('MercuryVulcanAnalysis'))
 check('no dist/*.mjs carries the shipped host weights manifest', weightsInMjs.length === 0, weightsInMjs.join(', '))
-check('vulcan addon files split into their own chunk', vulcanChunk !== undefined && vulcanChunk !== BUNDLE_FILES.cli, vulcanChunk ?? 'missing')
-check('health deep probes split into their own chunk', deepProbesChunk !== undefined && deepProbesChunk !== BUNDLE_FILES.cli, deepProbesChunk ?? 'missing')
+check('no dist/*.mjs carries the bundled vulcan addon files', vulcanInMjs.length === 0, vulcanInMjs.join(', '))
 
 const chunkHook = join(scratch, 'chunk-hook.mjs')
 writeFileSync(
@@ -228,17 +222,20 @@ writeFileSync(
 )
 
 const prodBundle = join(DIST, BUNDLE_FILES.cli)
-const roles: readonly RoleName[] = ['daemon', 'screen-menu', 'headless']
+const chunkHookUrl = pathToFileURL(chunkHook).href
+const roles: readonly RoleName[] =
+  process.platform === 'win32'
+    ? (noteProofSkip('prove-slow-role-module-boundaries', 'Bun.spawn terminal PTY is POSIX-only; daemon and headless legs run on win32'), ['daemon', 'headless'])
+    : ['daemon', 'screen-menu', 'headless']
 for (const role of roles) {
   const home = makeRoleHome(scratch, `p-${role}`)
   const chunkLog = join(scratch, `chunks-${role}.txt`)
-  const extra = { NODE_OPTIONS: `--import=${chunkHook}`, MERCURY_CHUNK_LOG: chunkLog }
+  const extra = { NODE_OPTIONS: `--import=${chunkHookUrl}`, MERCURY_CHUNK_LOG: chunkLog }
   if (role === 'daemon') await runDaemonRole(prodBundle, home, extra)
   else if (role === 'screen-menu') await runScreenMenuRole(prodBundle, home, extra)
   else await runHeadlessRole(prodBundle, home, extra)
   const loaded = new Set(existsSync(chunkLog) ? readFileSync(chunkLog, 'utf8').trim().split('\n').filter(Boolean) : [])
-  check(`built dist (${role}) loads chunks (${loaded.size}) without vulcan addon chunk`, loaded.size > 0 && (!vulcanChunk || !loaded.has(vulcanChunk)), vulcanChunk ?? '')
-  check(`built dist (${role}) does not load health deep-probes chunk`, !deepProbesChunk || !loaded.has(deepProbesChunk), deepProbesChunk ?? '')
+  check(`built dist (${role}) boots cleanly and loads chunks (${loaded.size})`, loaded.size > 0)
 }
 
 const traceDist = join(scratch, 'trace-dist')

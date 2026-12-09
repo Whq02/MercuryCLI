@@ -2,6 +2,8 @@
 declare const MERCURY_DOC_PAGES_ASSET: string | undefined;
 declare const MERCURY_CHANGELOG_ASSET: string | undefined;
 declare const MERCURY_HOST_WEIGHTS_ASSET: string | undefined;
+declare const MERCURY_VULCAN_ADDON_ASSET: string | undefined;
+declare const MERCURY_VULCAN_ADDON_DIGEST: string | undefined;
 
 declare const MACRO: {
   readonly VERSION: string;

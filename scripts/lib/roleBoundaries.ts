@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { BUNDLE_ENTRIES, BUNDLE_FILES, BUNDLE_SPLIT_POINTS } from '../build/bundleEntries.ts'
 import { ENTRY_URL_BINDING, entryUrlBanner, inFileLazyImports, nameChunksByContent, type CliFile } from '../build/cliChunks.ts'
@@ -84,7 +84,7 @@ export function findRoleBoundaryViolations(role: RoleName, modules: readonly str
 }
 
 const TRACE_PRELUDE = [
-  "import { existsSync as __mExists, mkdirSync as __mMkdir, writeFileSync as __mWfs } from 'node:fs';",
+  "import { existsSync as __mExists, mkdirSync as __mMkdir, watch as __mWatch, writeFileSync as __mWfs } from 'node:fs';",
   "import { dirname as __mDirname } from 'node:path';",
   'if (!globalThis.__mercuryRoleTrace) {',
   '  const __seen = new Set();',
@@ -104,8 +104,14 @@ const TRACE_PRELUDE = [
   "  try { process.on('SIGUSR2', () => globalThis.__mercuryRoleTrace.dump()); } catch {}",
   '  const __trig = process.env.MERCURY_ROLE_TRACE_TRIGGER;',
   '  if (__trig) {',
-  '    const __iv = setInterval(() => { if (__mExists(__trig)) { globalThis.__mercuryRoleTrace.dump(); clearInterval(__iv); } }, 40);',
-  '    __iv.unref?.();',
+  '    try {',
+  '      const __dir = __mDirname(__trig);',
+  '      let __w;',
+  '      const __check = () => { if (__mExists(__trig)) { globalThis.__mercuryRoleTrace.dump(); try { __w?.close(); } catch {} } };',
+  '      __w = __mWatch(__dir, __check);',
+  '      __w.unref?.();',
+  '      __check();',
+  '    } catch {}',
   '  }',
   '}',
   '',
@@ -144,9 +150,9 @@ function instrumentChunkText(name: string, text: string): string {
   const lines = text.split('\n')
   const sections: Array<{ path: string | null; lines: string[] }> = [{ path: null, lines: [] }]
   for (const line of lines) {
-    const header = /^\/\/ ((?:src|node_modules|assets)\/\S+)$/.exec(line)
+    const header = /^\/\/ ((?:src|node_modules|assets)[\\/]\S+)$/.exec(line)
     if (header && !line.includes('://')) {
-      sections.push({ path: header[1]!, lines: [line] })
+      sections.push({ path: header[1]!.replaceAll('\\', '/'), lines: [line] })
     } else {
       sections[sections.length - 1]!.lines.push(line)
     }
@@ -171,7 +177,7 @@ function instrumentChunkText(name: string, text: string): string {
   return out.join('\n')
 }
 
-function readBuiltAssetNames(distDir: string): { docPages: string; changelog: string; hostWeights: string } {
+function readBuiltAssetNames(distDir: string): { docPages: string; changelog: string; hostWeights: string; vulcanAddon: string } {
   const dir = join(distDir, 'vendor', 'bundled-assets')
   const files = readdirSync(dir)
   const find = (prefix: string): string => {
@@ -183,6 +189,7 @@ function readBuiltAssetNames(distDir: string): { docPages: string; changelog: st
     docPages: find('mercury-docs-'),
     changelog: find('changelog-'),
     hostWeights: find('host-weights-'),
+    vulcanAddon: find('vulcan-addon-'),
   }
 }
 
@@ -203,7 +210,13 @@ export async function buildRoleTraceDist(root: string, distDir: string, outDir: 
   mkdirSync(outDir, { recursive: true })
   for (const name of readdirSync(distDir)) {
     if (name === BUNDLE_FILES.cli || name.startsWith('chunk-')) continue
-    symlinkSync(resolve(distDir, name), join(outDir, name))
+    const srcPath = resolve(distDir, name)
+    const dstPath = join(outDir, name)
+    if (statSync(srcPath).isDirectory()) {
+      symlinkSync(srcPath, dstPath, 'junction')
+    } else {
+      copyFileSync(srcPath, dstPath)
+    }
   }
   const lazyImports = inFileLazyImports(root, src, BUNDLE_SPLIT_POINTS)
   const built = await Bun.build({
@@ -222,6 +235,8 @@ export async function buildRoleTraceDist(root: string, distDir: string, outDir: 
       MERCURY_DOC_PAGES_ASSET: JSON.stringify(assets.docPages),
       MERCURY_CHANGELOG_ASSET: JSON.stringify(assets.changelog),
       MERCURY_HOST_WEIGHTS_ASSET: JSON.stringify(assets.hostWeights),
+      MERCURY_VULCAN_ADDON_ASSET: JSON.stringify(assets.vulcanAddon),
+      MERCURY_VULCAN_ADDON_DIGEST: JSON.stringify('0'.repeat(64)),
       'process.env.NODE_ENV': JSON.stringify('production'),
       'import.meta.url': ENTRY_URL_BINDING,
     },
