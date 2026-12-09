@@ -61,16 +61,18 @@ Until trust is granted in an interactive session:
 
 ## What a trusted folder runs, after a change
 
-A grant trusts the folder; your approval covers what its settings say.
-Mercury records the content of `.mercury/settings.json`,
-`.mercury/settings.local.json` and `.mercury/mcp.json` you approved, per
-repository and per path in it, in `project-consent/` under the config home
-(folder mode 700, files 600). A worktree and a subfolder belong to their
-repository, so their own settings files are held like any other. The first
-start that finds no record for a repository seals what is there then without
-asking: a folder trusted before, a fresh home in CI, the moment you accept the
-trust card. A `settings.local.json` that git tracks came with a commit, and is
-held like `settings.json`.
+A grant trusts the folder; your approval covers what its settings say. Mercury
+records the content of `.mercury/settings.json`, `.mercury/settings.local.json`
+and `.mercury/mcp.json` you approved, per repository and per path in it, in
+`project-consent/` under the config home (folder mode 700, files 600). A
+worktree and a subfolder belong to their repository, so their own settings
+files are held like any other. The first start that finds no record for a
+repository seals the settings files from the folder it starts in up to the top
+of the repository without asking: a folder trusted before, a fresh home in CI,
+the moment you accept the trust card. Settings files elsewhere in the
+repository wait for your approval the first time a start reads them. A
+`settings.local.json` that git tracks came with a commit, and is held like
+`settings.json`.
 
 When a file changes in what it can run or where it sends a request (hooks,
 environment values such as a provider's address or `MERCURY_PROVIDER_HEADERS`,
