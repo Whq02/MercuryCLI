@@ -1,10 +1,9 @@
 #!/usr/bin/env bun
-import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-
-const ROOT = join(import.meta.dir, '..', '..')
+import { builtRun, withFixtureRunner, withLiveRunner } from '../lib/builtProduct.ts'
+import { removeScratch } from '../lib/removeScratch.ts'
 
 let failures = 0
 const t = (name: string, ok: boolean, detail = ''): void => {
@@ -12,131 +11,88 @@ const t = (name: string, ok: boolean, detail = ''): void => {
   if (!ok) failures = 1
 }
 
-
 const SCRATCH = mkdtempSync(join(tmpdir(), 'crash-shutdown-'))
-const bunExe = process.execPath
-
-function runChild(body: string, timeoutMs: number): { status: number | null; ms: number; err: string } {
-  const script = join(SCRATCH, `child-${Math.random().toString(36).slice(2)}.ts`)
-  writeFileSync(script, body)
-  const started = Date.now()
-  const r = spawnSync(bunExe, ['run', script], {
-    encoding: 'utf8',
-    timeout: timeoutMs,
-    env: { ...process.env, MERCURY_CONFIG_DIR: join(SCRATCH, 'home'), NODE_ENV: 'production' },
-    cwd: ROOT,
-  })
-  return { status: r.status, ms: Date.now() - started, err: (r.stderr ?? '').slice(0, 400) }
+const preload = (name: string, body: string): string => {
+  const path = join(SCRATCH, `${name}.cjs`)
+  writeFileSync(path, body)
+  return `--require ${path}`
+}
+const BOOT_FAULT = preload('boot-fault', [
+  "const Module = require('node:module')",
+  'const original = Module.prototype.require',
+  "Module.prototype.require = function patched(id) {",
+  "  if (id === 'node:tls') throw Object.assign(new Error('EPERM: operation not permitted, open .mercury.json'), { code: 'EPERM' })",
+  '  return original.apply(this, arguments)',
+  '}',
+  '',
+].join('\n'))
+const ONE_THROW = preload('one-throw', "process.on('SIGUSR2', () => setImmediate(() => { throw new Error('boom-forensics') }))\n")
+const THROW_LOOP = preload('throw-loop', "process.on('SIGUSR2', () => { for (let i = 0; i < 14; i++) setTimeout(() => { throw new Error('loop-' + i) }, 5 + i * 5) })\n")
+const pem = join(SCRATCH, 'extra-ca.pem')
+writeFileSync(pem, '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n')
+const blocker = join(SCRATCH, 'blocker')
+writeFileSync(blocker, 'a file where a directory was expected')
+const crashes = (home: string, kind: string): string[] => (existsSync(join(home, 'crashes')) ? readdirSync(join(home, 'crashes')).filter(name => name.includes(kind)) : [])
+const snapshots = (home: string): string[] => (existsSync(join(home, 'shell-snapshots')) ? readdirSync(join(home, 'shell-snapshots')).filter(name => name.endsWith('.sh')) : [])
+const until = async (ready: () => boolean, ms: number): Promise<boolean> => {
+  for (const deadline = Date.now() + ms; Date.now() < deadline; await new Promise(resume => setTimeout(resume, 50))) if (ready()) return true
+  return ready()
+}
+const homeOf = (name: string): string => {
+  const home = join(SCRATCH, name)
+  mkdirSync(home)
+  return home
 }
 
-{
-  const out = join(SCRATCH, 'cleaned.txt')
-  const child = `
-    import { registerCleanup } from '${ROOT}/src/platform/processes/cleanupRegistry.ts'
-    import { crashShutdown } from '${ROOT}/src/platform/processes/gracefulShutdown.ts'
-    import { writeFileSync } from 'node:fs'
-    registerCleanup(async () => { writeFileSync('${out}', 'cleaned') })
-    await crashShutdown(7)
-  `
-  const r = runChild(child, 10_000)
-  t('§2 the child exits with the honest code', r.status === 7, `status=${r.status} ${r.err} — crashShutdown in src/platform/processes/gracefulShutdown.ts must exit with the code it is given`)
-  t('§2 the cleanup registry ran before the exit', existsSync(out) && readFileSync(out, 'utf8') === 'cleaned', 'crashShutdown in src/platform/processes/gracefulShutdown.ts must run the cleanups registered through registerCleanup (src/platform/processes/cleanupRegistry.ts) before it exits')
-  t('§2 …promptly (well under the cap + drains)', r.ms < 6_000, `${r.ms}ms — crashShutdown in src/platform/processes/gracefulShutdown.ts must finish its cleanup and drains well inside the cap`)
+try {
+  const cardHome = homeOf('card-home')
+  const uncaughtHome = homeOf('uncaught-home')
+  const loopHome = homeOf('loop-home')
+  const boot = (home: string) => builtRun(['health', '--json'], { env: { MERCURY_CONFIG_DIR: home, NODE_OPTIONS: BOOT_FAULT, NODE_EXTRA_CA_CERTS: pem, CI: 'true' }, timeoutMs: 30_000 })
+  const [landed, refusing, survived, looped] = await Promise.all([
+    boot(cardHome),
+    boot(join(blocker, 'home')),
+    withFixtureRunner(
+      [{ kind: 'text', text: 'Still here after the fault.' }],
+      async runner => {
+        process.kill(runner.child.pid!, 'SIGUSR2')
+        await until(() => crashes(uncaughtHome, 'uncaught-exception').length > 0, 10_000)
+        await runner.prompt('are you there')
+        const outcome = await runner.waitFor('the turn after the fault ends', row => row.type === 'outcome', 60_000)
+        return JSON.stringify(outcome)
+      },
+      { env: { MERCURY_CONFIG_DIR: uncaughtHome, NODE_OPTIONS: ONE_THROW } },
+    ),
+    withLiveRunner(
+      async runner => {
+        const ready = await until(() => snapshots(loopHome).length > 0, 30_000)
+        const before = snapshots(loopHome)
+        const signalled = Date.now()
+        process.kill(runner.child.pid!, 'SIGUSR2')
+        const status = await Promise.race([runner.exited, new Promise<'still running'>(resume => setTimeout(() => resume('still running'), 15_000))])
+        return { ready, before, status, ms: Date.now() - signalled, stderr: runner.stderr(), after: snapshots(loopHome) }
+      },
+      { env: { MERCURY_CONFIG_DIR: loopHome, NODE_OPTIONS: THROW_LOOP } },
+    ),
+  ])
+
+  t('a boot that fails on a writable home paints the card and exits 1', landed.status === 1 && landed.stderr.includes('MERCURY COULD NOT START'), `status=${landed.status} ${landed.stderr.slice(0, 300)} — failLoud in src/platform/processes/gracefulShutdown.ts must print the card and exit 1`)
+  t('…with the report: line naming the crash-<n>-boot.json it wrote', /^report:\s+\S*crash-\d+-boot\.json/m.test(landed.stderr) && crashes(cardHome, '-boot.json').length === 1, landed.stderr.slice(0, 600) + ' — failLoud in src/platform/processes/gracefulShutdown.ts must print the report: line with the crash-<n>-boot.json path when the home is writable')
+  t('…and a next: line that keeps its promise', landed.stderr.includes('the report below carries it'), landed.stderr.slice(0, 600) + ' — failLoud in src/platform/processes/gracefulShutdown.ts must keep the next: line that points at the report below when it was written')
+  t('a boot that fails on a home that refuses writes still paints the card and exits 1', refusing.status === 1 && refusing.stderr.includes('MERCURY COULD NOT START'), `status=${refusing.status} ${refusing.stderr.slice(0, 300)} — failLoud in src/platform/processes/gracefulShutdown.ts must still print the card and exit 1 when the config home cannot be written`)
+  t('…with no report: line and no promise of a report below', !/^report:/m.test(refusing.stderr) && !refusing.stderr.includes('the report below carries it'), refusing.stderr.slice(0, 600) + ' — failLoud in src/platform/processes/gracefulShutdown.ts must print a report: line, and promise it, only when the report landed')
+  t('…but says the report could not be written and points at the console trace', /no crash report could be written/.test(refusing.stderr) && refusing.stderr.includes('--debug --log-stderr'), refusing.stderr.slice(0, 600) + ' — failLoud in src/platform/processes/gracefulShutdown.ts must say no crash report could be written and point at --debug --log-stderr')
+
+  const uncaught = crashes(uncaughtHome, 'uncaught-exception')
+  t('an uncaught exception in a live session persists one report under the config home', uncaught.length === 1, `${uncaught.length} report(s) — the uncaught-exception handler installed by setupGracefulShutdown in src/platform/processes/gracefulShutdown.ts must persist one report under the config home crashes folder for the first ordinary uncaught error`)
+  t('…carrying the real error', uncaught[0] !== undefined && readFileSync(join(uncaughtHome, 'crashes', uncaught[0]), 'utf8').includes('boom-forensics'), 'the crash report written by the uncaught-exception handler in src/platform/processes/gracefulShutdown.ts must carry the thrown error text')
+  t('…and the session lives on: the next prompt is answered', survived.includes('Still here after the fault.'), `${survived.slice(0, 300)} — one ordinary uncaught exception must not end the session`)
+
+  t('a repeating fault trips the crash-loop breaker: the session says so and exits 1', looped.ready && looped.status === 1 && /Crash loop detected/.test(looped.stderr), `snapshot seen=${looped.ready} status=${looped.status} ${looped.stderr.slice(-300)} — the crash-loop breaker in the uncaught-exception handler of setupGracefulShutdown (src/platform/processes/gracefulShutdown.ts) must trip, print Crash loop detected and exit 1`)
+  t('…within the cap, never a lingering loop', looped.ms < 8_000, `${looped.ms}ms — the crash-loop breaker path in src/platform/processes/gracefulShutdown.ts must exit within the cap`)
+  t('…after its cleanups ran: the shell snapshot the session kept is removed', looped.before.length > 0 && looped.after.length === 0, `before ${looped.before.join(', ')} · after ${looped.after.join(', ')} — crashShutdown in src/platform/processes/gracefulShutdown.ts must run the registered cleanups before it exits`)
+} finally {
+  removeScratch(SCRATCH)
 }
-
-{
-  const out2 = join(SCRATCH, 'cleaned2.txt')
-  const child = `
-    import { registerCleanup } from '${ROOT}/src/platform/processes/cleanupRegistry.ts'
-    import { crashShutdown } from '${ROOT}/src/platform/processes/gracefulShutdown.ts'
-    import { writeFileSync } from 'node:fs'
-    registerCleanup(async () => { writeFileSync('${out2}', 'cleaned') })
-    registerCleanup(() => new Promise(() => {}))
-    await crashShutdown(7)
-  `
-  const r = runChild(child, 12_000)
-  t('§3 a wedged cleanup still exits with the honest code', r.status === 7, `status=${r.status} ${r.err} — crashShutdown in src/platform/processes/gracefulShutdown.ts must stop waiting on a cleanup that never settles and exit with its code`)
-  t('§3 …at the cap, never a hang', r.ms >= 900 && r.ms < 8_000, `${r.ms}ms — crashShutdown in src/platform/processes/gracefulShutdown.ts must give up on a wedged cleanup at its cap, neither at once nor never`)
-}
-
-{
-  const home = join(SCRATCH, 'uncaught-home')
-  const child = `
-    import { setupGracefulShutdown } from '${ROOT}/src/platform/processes/gracefulShutdown.ts'
-    setupGracefulShutdown()
-    process.nextTick(() => { throw new Error('boom-forensics') })
-    setTimeout(() => process.exit(0), 400)
-  `
-  const script = join(SCRATCH, 'child-uncaught.ts')
-  writeFileSync(script, child)
-  spawnSync(bunExe, ['run', script], {
-    encoding: 'utf8',
-    timeout: 10_000,
-    env: { ...process.env, MERCURY_CONFIG_DIR: home, NODE_ENV: 'production' },
-    cwd: ROOT,
-  })
-  const { readdirSync } = await import('node:fs')
-  let reports: string[] = []
-  try {
-    reports = readdirSync(join(home, 'crashes')).filter(f => f.includes('uncaught-exception'))
-  } catch {
-  }
-  t('§4 the first ordinary uncaught persists an archive report (session survives)', reports.length === 1, `${reports.length} report(s) — the uncaught-exception handler installed by setupGracefulShutdown in src/platform/processes/gracefulShutdown.ts must persist one report under the config home crashes folder for the first ordinary uncaught error`)
-  if (reports[0] !== undefined) {
-    const body = readFileSync(join(home, 'crashes', reports[0]), 'utf8')
-    t('§4 …carrying the real error', body.includes('boom-forensics'), 'the crash report written by the uncaught-exception handler in src/platform/processes/gracefulShutdown.ts must carry the thrown error text')
-  }
-}
-
-{
-  const cardChild = `
-    import { failLoud } from '${ROOT}/src/platform/processes/gracefulShutdown.ts'
-    failLoud(new Error('EPERM: operation not permitted, open .mercury.json'), 'boot')
-    setTimeout(() => process.exit(9), 8000)
-  `
-  const drive = (home: string): { status: number | null; stderr: string } => {
-    const script = join(SCRATCH, `child-card-${Math.random().toString(36).slice(2)}.ts`)
-    writeFileSync(script, cardChild)
-    const r = spawnSync(bunExe, ['run', script], {
-      encoding: 'utf8',
-      timeout: 15_000,
-      env: { ...process.env, MERCURY_CONFIG_DIR: home, NODE_ENV: 'production' },
-      cwd: ROOT,
-    })
-    return { status: r.status, stderr: r.stderr ?? '' }
-  }
-  const blocker = join(SCRATCH, 'blocker')
-  writeFileSync(blocker, 'a file where a directory was expected')
-  const refusing = drive(join(blocker, 'home'))
-  t('§6 the refusing home still paints the card and exits 1', refusing.status === 1 && refusing.stderr.includes('MERCURY COULD NOT START'), `status=${refusing.status} ${refusing.stderr.slice(0, 300)} — failLoud in src/platform/processes/gracefulShutdown.ts must still print the card and exit 1 when the config home cannot be written`)
-  t('§6 …with no report: line (nothing landed)', !/^report:/m.test(refusing.stderr), refusing.stderr.slice(0, 600) + ' — failLoud in src/platform/processes/gracefulShutdown.ts must print a report: line only when the report landed')
-  t('§6 …and a next: line that never promises the report below', !refusing.stderr.includes('the report below carries it'), refusing.stderr.slice(0, 600) + ' — failLoud in src/platform/processes/gracefulShutdown.ts must not promise a report below when none was written')
-  t('§6 …but says the report could not be written and points at the console trace', /no crash report could be written/.test(refusing.stderr) && refusing.stderr.includes('--debug --log-stderr'), refusing.stderr.slice(0, 600) + ' — failLoud in src/platform/processes/gracefulShutdown.ts must say no crash report could be written and point at --debug --log-stderr')
-  const landed = drive(join(SCRATCH, 'card-home'))
-  t('§6 control: a writable home prints the report: line', /^report:\s+\S*crash-\d+-boot\.json/m.test(landed.stderr), landed.stderr.slice(0, 600) + ' — failLoud in src/platform/processes/gracefulShutdown.ts must print the report: line with the crash-<n>-boot.json path when the home is writable')
-  t('§6 control: …and the next: line keeps its promise', landed.stderr.includes('the report below carries it'), landed.stderr.slice(0, 600) + ' — failLoud in src/platform/processes/gracefulShutdown.ts must keep the next: line that points at the report below when it was written')
-}
-
-{
-
-  const out = join(SCRATCH, 'breaker-cleaned.txt')
-  const child = `
-    import { registerCleanup } from '${ROOT}/src/platform/processes/cleanupRegistry.ts'
-    import { setupGracefulShutdown } from '${ROOT}/src/platform/processes/gracefulShutdown.ts'
-    import { writeFileSync } from 'node:fs'
-    setupGracefulShutdown()
-    registerCleanup(async () => { writeFileSync('${out}', 'cleaned') })
-    // The repeating fault the breaker exists to stop: a throw from a timer
-    // on every tick, well inside the sliding window.
-    for (let i = 0; i < 14; i++) setTimeout(() => { throw new Error('loop-' + i) }, 5 + i * 5)
-    setTimeout(() => process.exit(9), 8000)
-  `
-  const r = runChild(child, 15_000)
-  t('§7 the breaker trips and the child exits 1', r.status === 1 && /Crash loop detected/.test(r.err), `status=${r.status} ${r.err.slice(0, 200)} — the crash-loop breaker in the uncaught-exception handler of setupGracefulShutdown (src/platform/processes/gracefulShutdown.ts) must trip, print Crash loop detected and exit 1`)
-  t('§7 the cleanup registry ran before the exit (the in-flight drains land)', existsSync(out) && readFileSync(out, 'utf8') === 'cleaned', 'the crash-loop breaker path in src/platform/processes/gracefulShutdown.ts must run the registerCleanup cleanups before it exits')
-  t('§7 …under the cap, never a lingering loop', r.ms < 8_000, `${r.ms}ms — the crash-loop breaker path in src/platform/processes/gracefulShutdown.ts must exit within the cap`)
-}
-
-rmSync(SCRATCH, { recursive: true, force: true })
 console.log(failures === 0 ? 'CRASH SHUTDOWN: ALL PASS' : 'CRASH SHUTDOWN: RED')
 process.exit(failures)

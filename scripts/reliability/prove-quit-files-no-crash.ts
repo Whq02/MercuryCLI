@@ -1,14 +1,12 @@
 #!/usr/bin/env bun
-import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
-import { vendoredNodeIn } from '../lib/vendoredNode.ts'
+import { join } from 'node:path'
+import { fixtureCli, withLiveRunner } from '../lib/builtProduct.ts'
+import { nodeBinPath } from '../lib/nodeBin.ts'
+import { removeScratch } from '../lib/removeScratch.ts'
 
-const ROOT = resolve(import.meta.dir, '..', '..')
-const IMPORT_ROOT = ROOT.replaceAll('\\', '/')
 const SCRATCH = mkdtempSync(join(tmpdir(), 'quit-no-crash-'))
-const bunExe = process.execPath
 
 let failures = 0
 const check = (name: string, ok: boolean, detail = ''): void => {
@@ -24,136 +22,106 @@ function crashRecords(home: string): string[] {
     return []
   }
 }
-
-function runBunChild(name: string, body: string): { status: number | null; home: string; err: string } {
+const homeOf = (name: string): string => {
   const home = join(SCRATCH, `${name}-home`)
   mkdirSync(home, { recursive: true })
-  const script = join(SCRATCH, `${name}.ts`)
-  writeFileSync(script, body)
-  const r = spawnSync(bunExe, ['run', script], {
-    encoding: 'utf8',
-    timeout: 20_000,
-    env: { ...process.env, MERCURY_CONFIG_DIR: home, NODE_ENV: 'production' },
-    cwd: ROOT,
-  })
-  return { status: r.status, home, err: (r.stderr ?? '').slice(0, 600) }
+  return home
+}
+const preload = (name: string, body: string): string => {
+  const path = join(SCRATCH, `${name}.cjs`)
+  writeFileSync(path, body)
+  return `--require ${path}`
 }
 
 const PEER_GONE = `Object.assign(new Error('write EPIPE'), { code: 'EPIPE', errno: -32, syscall: 'write' })`
-const SHUTDOWN_CHILD = (rejection: string): string => `
-  import { registerCleanup } from '${IMPORT_ROOT}/src/platform/processes/cleanupRegistry.ts'
-  import { gracefulShutdown, setupGracefulShutdown } from '${IMPORT_ROOT}/src/platform/processes/gracefulShutdown.ts'
-  setupGracefulShutdown()
-  registerCleanup(async () => {
-    void Promise.reject(${rejection})
-    await new Promise(resolve => setTimeout(resolve, 150))
-  })
-  await gracefulShutdown(0)
-`
+const ORDINARY = `new Error('boom-in-cleanup')`
+const atQuit = (name: string, rejection: string): string => preload(name, `process.on('SIGTERM', () => { void Promise.reject(${rejection}) })\n`)
+const LIVE_EPIPE = preload('live-epipe', `process.on('SIGUSR2', () => { void Promise.reject(${PEER_GONE}) })\n`)
 
-section('§1 a peer that closed its pipe during a requested shutdown is not a crash')
-{
-  const quit = runBunChild('quit-epipe', SHUTDOWN_CHILD(PEER_GONE))
-  check('the child exits 0 through the shutdown road', quit.status === 0, `status=${String(quit.status)} ${quit.err} — gracefulShutdown in src/platform/processes/gracefulShutdown.ts must finish and exit 0 when a cleanup leaves a broken-pipe rejection behind`)
-  const records = crashRecords(quit.home)
-  check('a broken-pipe rejection raised inside gracefulShutdown files NO crash record', records.length === 0, records.join(', ') + ' — the unhandled-rejection handler in setupGracefulShutdown (src/platform/processes/gracefulShutdown.ts, the isShuttingDown and isPeerGoneWriteError branch) must skip the crash report for a peer-gone write error during shutdown')
-}
-{
-  const fault = runBunChild('quit-fault', SHUTDOWN_CHILD(`new Error('boom-in-cleanup')`))
-  check('control: the child exits 0', fault.status === 0, `status=${String(fault.status)} ${fault.err} — gracefulShutdown in src/platform/processes/gracefulShutdown.ts must exit 0 even when a cleanup leaves an ordinary rejection`)
-  const records = crashRecords(fault.home)
-  check('control: an ordinary rejection during shutdown still files its record (forensics kept)', records.length === 1 && records[0]!.includes('unhandled-rejection'), records.join(', ') + ' — the unhandled-rejection handler in setupGracefulShutdown (src/platform/processes/gracefulShutdown.ts) must still persist one crash report for a rejection that is not a peer-gone write error, even during shutdown')
-  if (records[0] !== undefined) {
-    const body = readFileSync(join(fault.home, 'crashes', records[0]), 'utf8')
-    check('control: …carrying the real error', body.includes('boom-in-cleanup'), 'the crash report persisted by the unhandled-rejection handler in src/platform/processes/gracefulShutdown.ts must carry the rejected error text')
-  }
-}
-{
-  const live = runBunChild('live-epipe', `
-    import { setupGracefulShutdown } from '${IMPORT_ROOT}/src/platform/processes/gracefulShutdown.ts'
-    setupGracefulShutdown()
-    void Promise.reject(${PEER_GONE})
-    setTimeout(() => process.exit(0), 400)
-  `)
-  check('control: the child exits 0', live.status === 0, `status=${String(live.status)} ${live.err} — setupGracefulShutdown in src/platform/processes/gracefulShutdown.ts must let the process carry on and exit 0 after one ordinary unhandled rejection`)
-  const records = crashRecords(live.home)
-  check('control: the same broken pipe OUTSIDE a shutdown still files its record', records.length === 1 && records[0]!.includes('unhandled-rejection'), records.join(', ') + ' — the peer-gone skip in the unhandled-rejection handler of src/platform/processes/gracefulShutdown.ts must apply only while isShuttingDown() is true')
+async function quitWith(home: string, nodeOptions: string): Promise<number | null> {
+  return withLiveRunner(
+    async runner => {
+      process.kill(runner.child.pid!, 'SIGTERM')
+      return Promise.race([runner.exited, new Promise<null>(resume => setTimeout(() => resume(null), 20_000))])
+    },
+    { env: { MERCURY_CONFIG_DIR: home, NODE_OPTIONS: nodeOptions } },
+  )
 }
 
-section("§2 the field's shape under the product's runtime (node): the quit stops a language server whose pipe is already closed")
-{
-  const nodeCandidates = [
-    process.env.MERCURY_NODE_BIN,
-    vendoredNodeIn(join(ROOT, 'dist')),
-    join(ROOT, 'vendor', 'node', 'extracted', `${process.platform}-${process.arch}`, 'bin', 'node'),
-  ].filter((p): p is string => p !== undefined && p !== '' && existsSync(p))
-  const nodeBin = nodeCandidates[0] ?? 'node'
-  const probe = spawnSync(nodeBin, ['--version'], { encoding: 'utf8', timeout: 10_000 })
-  check(`a node binary answers (${nodeBin})`, probe.status === 0 && /^v\d+/.test(probe.stdout.trim()), `${String(probe.status)} ${probe.stderr} — install Node or set MERCURY_NODE_BIN to a working node binary`)
+const SERVER = join(SCRATCH, 'closes-its-stdin.cjs')
+writeFileSync(SERVER, [
+  "const fs = require('fs')",
+  'const marker = process.argv[2]',
+  'let buf = Buffer.alloc(0)',
+  "const send = msg => { const body = Buffer.from(JSON.stringify(msg)); fs.writeSync(1, 'Content-Length: ' + body.length + '\\r\\n\\r\\n'); fs.writeSync(1, body) }",
+  "process.stdin.on('data', chunk => {",
+  '  buf = Buffer.concat([buf, chunk])',
+  '  for (;;) {',
+  "    const head = buf.indexOf('\\r\\n\\r\\n')",
+  '    if (head < 0) return',
+  '    const len = Number(/Content-Length: (\\d+)/i.exec(buf.slice(0, head).toString())[1])',
+  '    if (buf.length < head + 4 + len) return',
+  '    const msg = JSON.parse(buf.slice(head + 4, head + 4 + len).toString())',
+  '    buf = buf.slice(head + 4 + len)',
+  '    if (msg.id === undefined) continue',
+  "    if (msg.method === 'initialize') { send({ jsonrpc: '2.0', id: msg.id, result: { capabilities: { textDocumentSync: 1, documentSymbolProvider: true } } }); continue }",
+  "    send({ jsonrpc: '2.0', id: msg.id, result: msg.method === 'textDocument/documentSymbol' ? [] : null })",
+  "    if (msg.method === 'textDocument/documentSymbol') { process.stdin.destroy(); fs.closeSync(0); fs.writeFileSync(marker, 'closed') }",
+  '  }',
+  '})',
+  'setInterval(() => {}, 1000)',
+  '',
+].join('\n'))
 
-  const outDir = join(SCRATCH, 'node-bundle')
-  mkdirSync(outDir, { recursive: true })
-  const entry = join(outDir, 'entry.ts')
+try {
+  const quitEpipeHome = homeOf('quit-epipe')
+  const quitFaultHome = homeOf('quit-fault')
+  const liveHome = homeOf('live-epipe')
+  const fieldHome = homeOf('field')
+  const work = join(SCRATCH, 'work')
+  mkdirSync(work)
+  const source = join(work, 'notes.zz')
+  writeFileSync(source, 'a file only the stand-in language server reads\n')
   const marker = join(SCRATCH, 'server-closed-its-stdin')
-  const serverBody = `require('fs').closeSync(0); require('fs').writeFileSync(process.argv[1], 'closed'); setInterval(() => {}, 1000)`
-  writeFileSync(entry, `
-    import { existsSync } from 'node:fs'
-    import { registerCleanup } from '${IMPORT_ROOT}/src/platform/processes/cleanupRegistry.ts'
-    import { gracefulShutdown, setupGracefulShutdown } from '${IMPORT_ROOT}/src/platform/processes/gracefulShutdown.ts'
-    import { createLSPClient } from '${IMPORT_ROOT}/src/integrations/lsp/LSPClient.ts'
-    setupGracefulShutdown()
-    const client = createLSPClient('field-r29a-08')
-    await client.start(${JSON.stringify(nodeBin)}, ['-e', ${JSON.stringify(serverBody)}, ${JSON.stringify(marker)}])
-    const started = Date.now()
-    while (!existsSync(${JSON.stringify(marker)}) && Date.now() - started < 5000) await new Promise(resolve => setTimeout(resolve, 20))
-    registerCleanup(() => client.stop({ gracefulTimeoutMs: 1500 }))
-    await gracefulShutdown(0)
-  `)
-  const exts = ['.ts', '.tsx', '.js', '.mjs', '.cjs', '.json']
-  const built = await Bun.build({
-    entrypoints: [entry],
-    outdir: outDir,
-    naming: 'quit.node.mjs',
-    target: 'node',
-    format: 'esm',
-    sourcemap: 'none',
-    plugins: [
-      {
-        name: 'product-resolution',
-        setup(build) {
-          build.onResolve({ filter: /^src\// }, args => {
-            const base = resolve(ROOT, args.path)
-            const stripped = base.replace(/\.(js|jsx|mjs|cjs)$/, '')
-            for (const candidate of [base, ...exts.map(e => stripped + e), ...exts.map(e => stripped + '/index' + e)]) {
-              if (existsSync(candidate)) return { path: candidate }
-            }
-            return undefined
-          })
-          build.onResolve({ filter: /\.node$/ }, args => ({ path: args.path, external: true }))
-          build.onResolve({ filter: /^jsonc-parser$/ }, () => ({ path: join(ROOT, 'node_modules', 'jsonc-parser', 'lib', 'esm', 'main.js') }))
-        },
+  const servers = { 'closes-its-stdin': { command: nodeBinPath(), args: [SERVER, marker], extensionToLanguage: { '.zz': 'zz' } } }
+
+  const [quitEpipe, quitFault, live, field] = await Promise.all([
+    quitWith(quitEpipeHome, atQuit('quit-epipe', PEER_GONE)),
+    quitWith(quitFaultHome, atQuit('quit-fault', ORDINARY)),
+    withLiveRunner(
+      async runner => {
+        process.kill(runner.child.pid!, 'SIGUSR2')
+        for (const deadline = Date.now() + 10_000; crashRecords(liveHome).length === 0 && Date.now() < deadline; ) await new Promise(resume => setTimeout(resume, 50))
+        return runner.child.exitCode
       },
-    ],
-    loader: { '.md': 'text', '.txt': 'text', '.sh': 'text', '.py': 'text', '.html': 'text', '.xml': 'text', '.dot': 'text' },
-  })
-  check('the shutdown road and the LSP client bundle for node', built.success, built.logs.map(String).join('\n').slice(0, 800) + '\nfix the bundle error above; the entry imports src/platform/processes/gracefulShutdown.ts, src/platform/processes/cleanupRegistry.ts and src/integrations/lsp/LSPClient.ts, and the resolver in this script may need a rule for a new import')
-  const bundle = built.outputs[0]?.path
-  if (built.success && bundle !== undefined) {
-    const home = join(SCRATCH, 'node-home')
-    mkdirSync(home, { recursive: true })
-    const r = spawnSync(nodeBin, [bundle], {
-      encoding: 'utf8',
-      timeout: 30_000,
-      env: { ...process.env, MERCURY_CONFIG_DIR: home, NODE_ENV: 'production' },
-      cwd: ROOT,
-    })
-    check('the server closed its stdin before the quit (the race the field met, made certain)', existsSync(marker), 'the fake language server never closed its stdin; check the node binary this script chose and that client.start in src/integrations/lsp/LSPClient.ts launched it')
-    check('the quit exits 0', r.status === 0, `status=${String(r.status)} signal=${String(r.signal)} ${(r.stderr ?? '').slice(0, 600)} — gracefulShutdown in src/platform/processes/gracefulShutdown.ts must exit 0 when client.stop (src/integrations/lsp/LSPClient.ts) meets an already closed server pipe`)
-    const records = crashRecords(home)
-    check('no crash record: the write EPIPE to the gone language server is not a crash', records.length === 0, records.map(f => `${f}: ${readFileSync(join(home, 'crashes', f), 'utf8').slice(0, 200)}`).join(' | ') + ' — the write EPIPE to the gone server must be skipped by the shutdown branch of the unhandled-rejection handler in src/platform/processes/gracefulShutdown.ts (isPeerGoneWriteError), or LSPClient.ts must not let it escape')
-  }
+      { env: { MERCURY_CONFIG_DIR: liveHome, NODE_OPTIONS: LIVE_EPIPE } },
+    ),
+    fixtureCli(
+      [{ kind: 'tool_use', id: 'toolu_symbols', name: 'LspRead', input: { operation: 'documentSymbol', filePath: source } }, { kind: 'text', text: 'The symbols were read.' }],
+      ['run', '--sovereign', 'list the symbols of notes.zz'],
+      { env: { MERCURY_CONFIG_DIR: fieldHome, MERCURY_LSP_SERVERS: JSON.stringify(servers) } },
+    ),
+  ])
+
+  section('§1 a peer that closed its pipe during a requested shutdown is not a crash')
+  check('a session told to quit ends through the shutdown road', quitEpipe === 143, `status=${String(quitEpipe)} — gracefulShutdown in src/platform/processes/gracefulShutdown.ts must finish and exit 143 on SIGTERM when a broken-pipe rejection lands during it`)
+  const epipeRecords = crashRecords(quitEpipeHome)
+  check('a broken-pipe rejection raised during that shutdown files NO crash record', epipeRecords.length === 0, epipeRecords.join(', ') + ' — the unhandled-rejection handler in setupGracefulShutdown (src/platform/processes/gracefulShutdown.ts, the isShuttingDown and isPeerGoneWriteError branch) must skip the crash report for a peer-gone write error during shutdown')
+  check('control: a session told to quit with an ordinary rejection in flight also ends through the shutdown road', quitFault === 143, `status=${String(quitFault)} — gracefulShutdown in src/platform/processes/gracefulShutdown.ts must exit 143 on SIGTERM even when an ordinary rejection lands during it`)
+  const faultRecords = crashRecords(quitFaultHome)
+  check('control: an ordinary rejection during shutdown still files its record (forensics kept)', faultRecords.length === 1 && faultRecords[0]!.includes('unhandled-rejection'), faultRecords.join(', ') + ' — the unhandled-rejection handler in setupGracefulShutdown (src/platform/processes/gracefulShutdown.ts) must still persist one crash report for a rejection that is not a peer-gone write error, even during shutdown')
+  check('control: …carrying the real error', faultRecords[0] !== undefined && readFileSync(join(quitFaultHome, 'crashes', faultRecords[0]), 'utf8').includes('boom-in-cleanup'), 'the crash report persisted by the unhandled-rejection handler in src/platform/processes/gracefulShutdown.ts must carry the rejected error text')
+  const liveRecords = crashRecords(liveHome)
+  check('control: the same broken pipe OUTSIDE a shutdown still files its record, and the session lives on', live === null && liveRecords.length === 1 && liveRecords[0]!.includes('unhandled-rejection'), `exit ${String(live)} · ${liveRecords.join(', ')} — the peer-gone skip in the unhandled-rejection handler of src/platform/processes/gracefulShutdown.ts must apply only while isShuttingDown() is true`)
+
+  section("§2 the field's shape: a run that used a language server quits after that server closed its stdin")
+  check('the language server answered and then closed its stdin before the quit', existsSync(marker), `the stand-in server never closed its stdin: the run did not start it for notes.zz through MERCURY_LSP_SERVERS · exit ${field.status} ${field.stderr.slice(-300)}`)
+  check('the run answers and exits 0', field.status === 0 && field.stdout.includes('The symbols were read.'), `status=${String(field.status)} ${field.stderr.slice(-600)} — gracefulShutdown in src/platform/processes/gracefulShutdown.ts must exit 0 when client.stop (src/integrations/lsp/LSPClient.ts) meets an already closed server pipe`)
+  const fieldRecords = crashRecords(fieldHome)
+  check('no crash record: the write EPIPE to the gone language server is not a crash', fieldRecords.length === 0, fieldRecords.map(f => `${f}: ${readFileSync(join(fieldHome, 'crashes', f), 'utf8').slice(0, 200)}`).join(' | ') + ' — the write EPIPE to the gone server must be skipped by the shutdown branch of the unhandled-rejection handler in src/platform/processes/gracefulShutdown.ts (isPeerGoneWriteError), or LSPClient.ts must not let it escape')
+} finally {
+  removeScratch(SCRATCH)
 }
 
-rmSync(SCRATCH, { recursive: true, force: true })
 console.log(failures === 0 ? '\nprove-quit-files-no-crash: all green' : `\nprove-quit-files-no-crash: ${failures} FAILURE(S)`)
 process.exit(failures === 0 ? 0 : 1)
