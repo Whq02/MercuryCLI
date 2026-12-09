@@ -1,88 +1,137 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
+import { createServer, type IncomingMessage } from 'node:http'
+import { createSecureServer, type Http2ServerRequest, type Http2ServerResponse } from 'node:http2'
+import { connect, type AddressInfo, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
+import { builtRun } from '../lib/builtProduct.ts'
+import { renderTurn } from '../lib/fixtureApi.ts'
+import { removeScratch } from '../lib/removeScratch.ts'
 
-const repo = resolve(import.meta.dir, '..', '..')
-const outDir = join(repo, 'node_modules', '.cache', 'mercury-node-transport-lane')
-mkdirSync(outDir, { recursive: true })
-
-const entry = join(outDir, 'entry.ts')
-writeFileSync(
-  entry,
-  [
-    `export * from ${JSON.stringify(join(repo, 'src/platform/network/proxy.ts'))}`,
-    `export { getMTLSAgent, clearMTLSCache } from ${JSON.stringify(join(repo, 'src/platform/network/mtls.ts'))}`,
-    `export { localFetchOptions } from ${JSON.stringify(join(repo, 'src/models/roads/local/localFetch.ts'))}`,
-    `export { deepestErrorDetail, isStaleSocketCode, transportCutOf } from ${JSON.stringify(join(repo, 'src/engine/request-parts/transportEvidence.ts'))}`,
-    '',
-  ].join('\n'),
-)
-
-const build = await Bun.build({
-  entrypoints: [entry],
-  target: 'node',
-  format: 'esm',
-  outdir: outDir,
-  naming: 'proxy.node.mjs',
-  external: ['undici', 'axios', 'https-proxy-agent'],
-  plugins: [
-    {
-      name: 'jsonc-parser-esm-as-dist',
-      setup(b) {
-        b.onResolve({ filter: /^jsonc-parser$/ }, () => ({ path: join(repo, 'node_modules', 'jsonc-parser', 'lib', 'esm', 'main.js') }))
-      },
-    },
-  ],
-})
-if (!build.success) {
-  console.error('❌ NODE TRANSPORT LANE — bundle failed — the bundle is built from src/platform/network/proxy.ts and src/platform/network/mtls.ts; fix the import or syntax error in the log below, or the external and resolver lists in the Bun.build options of this script if a new dependency needs marking external')
-  for (const log of build.logs) console.error(String(log))
-  process.exit(1)
+let failures = 0
+const check = (label: string, cond: boolean, detail = ''): void => {
+  if (!cond) failures++
+  console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${!cond && detail ? ` — ${detail}` : ''}`)
 }
-const bundle = build.outputs[0]?.path
-if (!bundle) {
-  console.error('❌ NODE TRANSPORT LANE — no bundle output — Bun.build in this script returned no file; check outdir and naming in its options')
-  process.exit(1)
-}
+const section = (title: string): void => console.log(`\n${title}`)
 
-const pinned = readFileSync(join(repo, '.node-version'), 'utf8').trim()
-const nodeBin = process.env.MERCURY_NODE_BIN ?? 'node'
-const version = spawnSync(nodeBin, ['--version'], { encoding: 'utf8' })
-console.log(`node lane: ${nodeBin} ${version.stdout?.trim() ?? '(unknown)'} (pinned ${pinned}) · bundle ${bundle}`)
-
-const result = spawnSync(nodeBin, [join(repo, 'scripts/api/node-transport-lane.mjs'), bundle], {
-  cwd: repo,
-  stdio: 'inherit',
-  env: { ...process.env },
-})
-if (result.status !== 0) console.error(`❌ NODE TRANSPORT LANE — scripts/api/node-transport-lane.mjs exited ${result.status ?? 'without a status'} on ${nodeBin}; read its failed checks above, they exercise src/platform/network/proxy.ts and src/platform/network/mtls.ts under real Node`)
-
-const tlsDir = mkdtempSync(join(tmpdir(), 'http2-lane-'))
+const tlsDir = mkdtempSync(join(tmpdir(), 'transport-lane-'))
 const minted = spawnSync(
   'openssl',
-  ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', join(tlsDir, 'key.pem'), '-out', join(tlsDir, 'cert.pem'), '-days', '2', '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1'],
+  ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', join(tlsDir, 'key.pem'), '-out', join(tlsDir, 'cert.pem'), '-days', '2', '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1,DNS:edge.invalid'],
   { encoding: 'utf8' },
 )
 if (minted.status !== 0 || !existsSync(join(tlsDir, 'cert.pem'))) {
-  console.error(`❌ HTTP2 LANE — openssl minted no certificate: ${(minted.error?.message ?? minted.stderr ?? '').trim().slice(0, 200)}`)
+  console.error(`❌ TRANSPORT LANE — openssl minted no certificate: ${(minted.error?.message ?? minted.stderr ?? '').trim().slice(0, 200)}`)
   process.exit(1)
 }
-console.log(`http2 lane: ${nodeBin} · the same bundle`)
-const http2Result = spawnSync(nodeBin, [join(repo, 'scripts/api/http2-lane.mjs'), bundle, tlsDir], {
-  cwd: repo,
-  stdio: 'inherit',
-  env: { ...process.env },
-})
-rmSync(tlsDir, { recursive: true, force: true })
-if (http2Result.status !== 0) console.error('❌ HTTP2 LANE — scripts/api/http2-lane.mjs exited non-zero: read its failing lines above; the code it exercises is bundled from src/platform/network/proxy.ts and src/engine/request-parts/transportEvidence.ts, and the node binary printed on the first line must be the pinned version')
 
-console.log(`transport storm lane: ${nodeBin} · the same bundle`)
-const stormResult = spawnSync(nodeBin, [join(repo, 'scripts/api/transport-storm-lane.mjs'), bundle], {
-  cwd: repo,
-  stdio: 'inherit',
-  env: { ...process.env },
+type EdgeRow = { leg: string; path: string; protocol: string; connection: number }
+const edgeRows: EdgeRow[] = []
+let connections = 0
+const connectionOf = new WeakMap<object, number>()
+const ANSWER = 'The edge answered.'
+let answered = 0
+const edge = createSecureServer({ key: readFileSync(join(tlsDir, 'key.pem')), cert: readFileSync(join(tlsDir, 'cert.pem')), allowHTTP1: true }, (req: Http2ServerRequest, res: Http2ServerResponse) => {
+  const socket = req.socket as object
+  if (!connectionOf.has(socket)) connectionOf.set(socket, ++connections)
+  const path = req.url ?? ''
+  edgeRows.push({ leg: path.split('/')[1] ?? '', path, protocol: req.httpVersion === '2.0' ? 'h2' : 'http/1.1', connection: connectionOf.get(socket)! })
+  req.resume()
+  req.on('end', () => {
+    if (path.includes('/v1/messages/count_tokens')) {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ input_tokens: 10 }))
+    } else if (path.includes('/v1/messages')) {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.end(renderTurn({ kind: 'text', text: ANSWER }, ++answered))
+    } else {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end('{}')
+    }
+  })
 })
-if (stormResult.status !== 0) console.error(`❌ TRANSPORT STORM — scripts/api/transport-storm-lane.mjs exited ${stormResult.status ?? 'without a status'}; read its failed checks above, they exercise src/platform/network/proxy.ts and src/engine/request-parts/transportEvidence.ts under real Node`)
-process.exit([result, http2Result, stormResult].every(lane => lane.status === 0) ? 0 : 1)
+await new Promise<void>(resolve => edge.listen(0, '127.0.0.1', resolve))
+const EDGE = (edge.address() as AddressInfo).port
+
+type Proxy = { url: string; tunnels: string[]; close: () => void }
+async function startProxy(): Promise<Proxy> {
+  const tunnels: string[] = []
+  const open = new Set<Socket>()
+  const server = createServer((_req, res) => {
+    res.writeHead(502)
+    res.end()
+  })
+  server.on('connect', (req: IncomingMessage, client: Socket, head: Buffer) => {
+    const target = req.url ?? ''
+    tunnels.push(target)
+    const port = Number(target.split(':').pop())
+    const upstream = connect(port, '127.0.0.1', () => {
+      client.write('HTTP/1.1 200 Connection Established\r\n\r\n')
+      if (head.length > 0) upstream.write(head)
+      upstream.pipe(client)
+      client.pipe(upstream)
+    })
+    for (const socket of [client, upstream]) {
+      open.add(socket)
+      socket.on('error', () => socket.destroy())
+      socket.on('close', () => open.delete(socket))
+    }
+  })
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+  return {
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    tunnels,
+    close: () => {
+      for (const socket of open) socket.destroy()
+      server.close()
+    },
+  }
+}
+
+async function run(leg: string, env: Record<string, string>): Promise<{ status: number | null; answered: boolean; rows: EdgeRow[]; detail: string }> {
+  const ran = await builtRun(['run', 'say it'], { env: { ANTHROPIC_API_KEY: 'fixture-key-000', ANTHROPIC_BASE_URL: `https://127.0.0.1:${EDGE}/${leg}`, NODE_EXTRA_CA_CERTS: join(tlsDir, 'cert.pem'), ...env }, timeoutMs: 120_000 })
+  return { status: ran.status, answered: ran.status === 0 && ran.stdout.includes(ANSWER), rows: edgeRows.filter(row => row.leg === leg), detail: `exit ${ran.status} · ${ran.stderr.trim().slice(-300)}` }
+}
+
+const throughProxy = await startProxy()
+const bypassed = await startProxy()
+const upperWins = await startProxy()
+const resolving = await startProxy()
+try {
+  const [direct, proxied, noProxy, upper, verbatim] = await Promise.all([
+    run('direct', {}),
+    run('proxied', { HTTPS_PROXY: throughProxy.url }),
+    run('no-proxy', { HTTPS_PROXY: bypassed.url, NO_PROXY: '127.0.0.1' }),
+    run('upper', { HTTPS_PROXY: upperWins.url, NO_PROXY: '127.0.0.1', no_proxy: 'elsewhere.invalid' }),
+    run('verbatim', { HTTPS_PROXY: resolving.url, MERCURY_PROXY_RESOLVES_HOSTS: '1', ANTHROPIC_BASE_URL: `https://edge.invalid:${EDGE}/verbatim` }),
+  ])
+  const messages = (rows: EdgeRow[]): EdgeRow[] => rows.filter(row => row.path.includes('/v1/messages'))
+  const onlyHttp1 = (rows: EdgeRow[]): boolean => rows.length > 0 && rows.every(row => row.protocol === 'http/1.1')
+
+  section('§1 the direct road: an edge that offers HTTP/2 is spoken to in HTTP/1.1')
+  check('a turn against a TLS edge on loopback is answered', direct.answered && messages(direct.rows).length > 0, direct.detail)
+  check('every request of the turn negotiated HTTP/1.1, never h2 (no session to share, so no ERR_HTTP2_STREAM_ERROR)', onlyHttp1(direct.rows), JSON.stringify(direct.rows))
+
+  section('§2 HTTPS_PROXY set: the model traffic traverses the proxy, and the tunnel keeps HTTP/1.1')
+  check('the turn is answered through the proxy', proxied.answered && messages(proxied.rows).length > 0, proxied.detail)
+  check('the proxy saw a CONNECT tunnel to the edge', throughProxy.tunnels.includes(`127.0.0.1:${EDGE}`), JSON.stringify(throughProxy.tunnels))
+  check('tunnelled requests negotiate HTTP/1.1 with the edge', onlyHttp1(proxied.rows), JSON.stringify(proxied.rows))
+
+  section('§3 NO_PROXY: a bypassed host goes direct')
+  check('NO_PROXY naming the host: the turn is answered and the proxy saw nothing', noProxy.answered && bypassed.tunnels.length === 0, `${noProxy.detail} · tunnels ${JSON.stringify(bypassed.tunnels)}`)
+  check('NO_PROXY (uppercase) wins over no_proxy: the turn is answered and the proxy saw nothing', upper.answered && upperWins.tunnels.length === 0, `${upper.detail} · tunnels ${JSON.stringify(upperWins.tunnels)}`)
+
+  section('§4 MERCURY_PROXY_RESOLVES_HOSTS: a hostname this machine cannot resolve reaches the proxy verbatim')
+  check('the proxy saw CONNECT edge.invalid, not an address resolved here', resolving.tunnels.includes(`edge.invalid:${EDGE}`), JSON.stringify(resolving.tunnels))
+  check('and the turn is answered through it', verbatim.answered && messages(verbatim.rows).length > 0, verbatim.detail)
+} finally {
+  for (const proxy of [throughProxy, bypassed, upperWins, resolving]) proxy.close()
+  edge.close()
+  removeScratch(tlsDir)
+}
+
+console.log(failures === 0 ? '\n✅ NODE TRANSPORT LANE GREEN' : `\n❌ NODE TRANSPORT LANE RED — ${failures} failing check(s); the road is set up in src/platform/network/proxy.ts`)
+process.exit(failures === 0 ? 0 : 1)
