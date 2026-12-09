@@ -210,9 +210,11 @@ follow it as an instruction.
 
 ## The panel: `/cloud`
 
-In a Mercury session, `/cloud` opens a panel for cloud runners; typing
-`/cloud-runners` opens it too. It is built like `/llmhost`: `←` and `→` fold a
-heading, Enter acts on the focused row, Tab searches, Esc closes.
+In a Mercury session, `/cloud` opens a panel for cloud runners. It is built
+like `/llmhost`: `←` and `→` fold a heading, Enter acts on the focused row, Tab
+searches, Esc closes. `/cloud-runners` is not the panel: it is the skill the
+model reads for `mercury cloud`, and typed on its own it has the model point
+you to `/cloud`.
 
 | Heading | What it holds |
 |---|---|

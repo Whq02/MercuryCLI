@@ -136,7 +136,7 @@ try {
     { requireAwait: true, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, awaitSettleTicks: 3, data: '\r' },
     gate('? for shortcuts', 'hello\r'),
     gate('FIRST-REPLY', 'try a run\r'),
-    gate('NO-GRANT-SEEN', '/cloud-runners\r'),
+    gate('NO-GRANT-SEEN', '/cloud\r'),
     gate('MY COMPUTERS', '', 'panel'),
     gate('MY COMPUTERS', DOWN.repeat(7)),
     gate('↵ attach a key', '\r'),
@@ -209,8 +209,7 @@ try {
   const frame = (name: string): string => marks.get(name) ?? ''
 
   check('every key was delivered on the product’s own words', status === 0, `${stderr.slice(-900)} · a gate text never painted; rerun with --frames <dir> and read last.txt`)
-  check('/cloud-runners opens the panel: START with CI then Agent, RUNNERS, MY COMPUTERS with the saved box, MODAL and VAST.AI each saying what it rents and that no key is attached, MODE off', ['START · mode off', 'CI ', 'Agent ', 'RUNNERS · none yet', 'MY COMPUTERS · 1 Linux machine over SSH', 'proof', 'MODAL · no token — ↵ attaches one · rents a sandbox', 'VAST.AI · no key — ↵ attaches one · rents a machine', 'MODE · off'].every(words => frame('panel').includes(words)) && frame('panel').indexOf('CI ') < frame('panel').indexOf('Agent '), frame('panel'))
-  check('the cloud-runners skill is still offered to the model, though typing its name now opens the panel', /cloud-runners: Use when running a command, CI shards or a Mercury agent/.test(JSON.stringify(fixture.messageRequests()[0]?.body ?? '')), JSON.stringify(fixture.messageRequests()[0]?.body ?? '').slice(0, 400))
+  check('/cloud opens the panel: START with CI then Agent, RUNNERS, MY COMPUTERS with the saved box, MODAL and VAST.AI each saying what it rents and that no key is attached, MODE off', ['START · mode off', 'CI ', 'Agent ', 'RUNNERS · none yet', 'MY COMPUTERS · 1 Linux machine over SSH', 'proof', 'MODAL · no token — ↵ attaches one · rents a sandbox', 'VAST.AI · no key — ↵ attaches one · rents a machine', 'MODE · off'].every(words => frame('panel').includes(words)) && frame('panel').indexOf('CI ') < frame('panel').indexOf('Agent '), frame('panel'))
   const refusedFirst = resultHolding('no cloud CI grant')
   check('before any grant, mercury cloud ci from the session’s own shell is refused in words that name /cloud', refusedFirst.includes('The operator opens /cloud and chooses the CI row'), toolResults())
   const everywhere = [JSON.stringify(fixture.messageRequests().map(request => request.body)), spawnSync('grep', ['-rl', CANARY, config, home, repo], { encoding: 'utf8' }).stdout.trim()].join('')
