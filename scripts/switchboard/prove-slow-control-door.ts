@@ -380,7 +380,9 @@ async function world(name: string, opts: { persisted: boolean; outsideAnswersFir
         sends: opts.reports ? [
           { requireAwait: true, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, minTick: 3, awaitSettleTicks: 2, data: '\r' },
           { requireAwait: true, awaitText: '? for shortcuts', awaitSettleTicks: 3, data: 'PLANT the reports\r' },
-          { requireAwait: true, awaitText: 'REPORTS-SENT', awaitSettleTicks: 50, data: 'FINAL words\r' },
+          { requireAwait: true, awaitText: 'REPORTS-SENT', awaitSettleTicks: 5, data: '' },
+          ...(ADOPTS_ORPHANS ? [{ requireAwait: true, awaitText: 'Outside report from forged-operator', awaitSettleTicks: 5, data: '' }] : []),
+          { requireAwait: true, awaitText: 'Outside report from bot', awaitSettleTicks: 5, data: 'FINAL words\r' },
         ] : [
           { requireAwait: true, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, minTick: 3, awaitSettleTicks: 2, data: '\r' },
           { requireAwait: true, awaitText: '? for shortcuts', awaitSettleTicks: 3, data: 'PLANT the helper and write twice\r' },
