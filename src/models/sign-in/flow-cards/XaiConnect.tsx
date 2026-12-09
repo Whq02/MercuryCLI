@@ -119,5 +119,3 @@ export function XaiConnect({
     </Box>
   )
 }
-
-export default XaiConnect

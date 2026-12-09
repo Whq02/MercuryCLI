@@ -73,5 +73,3 @@ export function DeepseekConnect({
     </Box>
   )
 }
-
-export default DeepseekConnect

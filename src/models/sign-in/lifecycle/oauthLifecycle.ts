@@ -39,10 +39,7 @@ import { clearToolSchemaCache } from '../../roads/toolSchemaCache.js'
 import {
   isInvalidGrantError,
   refreshOAuthToken,
-  storeOAuthAccountInfo,
 } from '../oauth/refresh.js'
-
-export { storeOAuthAccountInfo }
 
 export function clearOAuthTokenCache(): void {
   clearOAuthTokenMemos()

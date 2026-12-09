@@ -52,5 +52,3 @@ export function CohereConnect({ onResult, onBack }: {
     </Box>
   )
 }
-
-export default CohereConnect

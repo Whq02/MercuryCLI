@@ -550,15 +550,9 @@ export function writeStoredLocalApiKey(key: string | null): void {
 export function readStoredBraveSearchApiKey(): string | undefined {
   return readStoredKey('braveSearchApiKey')
 }
-export function writeStoredBraveSearchApiKey(key: string | null): void {
-  writeStoredKey('braveSearchApiKey', key)
-}
 
 export function readStoredTavilyApiKey(): string | undefined {
   return readStoredKey('tavilyApiKey')
-}
-export function writeStoredTavilyApiKey(key: string | null): void {
-  writeStoredKey('tavilyApiKey', key)
 }
 
 export function readStoredTypesafeApiKey(): string | undefined {
@@ -588,10 +582,6 @@ export function readHostCredential(home: string, id: string): string | undefined
 
 export function removeHostCredential(home: string, id: string): void {
   try { unlinkSync(hostCredentialPath(home, id)) } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
-}
-
-export function providerSecretsPathForDisplay(): string {
-  return secretsPath()
 }
 
 export function signInLedgerPath(fileName: string): string {

@@ -232,5 +232,3 @@ function HuggingfaceTokenLeg({
     </Box>
   )
 }
-
-export default HuggingfaceConnect
