@@ -83,7 +83,7 @@ export function anthropicReply(response: ServerResponse, streamed: boolean, repl
   response.write(sse(opening), () => response.destroy())
 }
 
-export function openCloudBox(label: string, providers: Record<string, string>): CloudBox {
+export function openCloudBox(label: string, providers: Record<string, string>, settings: Row = {}): CloudBox {
   const available = spawnSync('docker', ['info', '--format', '{{.ServerVersion}}'], { encoding: 'utf8', timeout: 30_000 })
   if (available.status !== 0) {
     console.log(`  [SKIP] ${label}: Docker is not reachable on this machine (docker info: ${(available.error ? String(available.error) : available.stderr || available.stdout).trim().split('\n')[0] ?? 'no answer'})`)
@@ -141,7 +141,7 @@ export function openCloudBox(label: string, providers: Record<string, string>): 
     seedFirstRun(config, [repo])
     const added = spawnSync(node, [dist, 'host', 'add', HOST, '--ssh', '127.0.0.1', '--port', port, '--user', 'ci', '--key', key, '--os', 'linux'], { cwd: work, env, encoding: 'utf8' })
     if (added.status !== 0) throw new Error(`mercury host add failed: ${added.stdout}${added.stderr}`)
-    writeFileSync(join(config, 'settings.json'), JSON.stringify({ cloudRunners: { mode: 'auto' } }))
+    writeFileSync(join(config, 'settings.json'), JSON.stringify({ cloudRunners: { mode: 'auto' }, ...settings }))
   } catch (error) {
     close()
     throw error
