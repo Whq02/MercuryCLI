@@ -42,6 +42,8 @@ import { createSystemAPIErrorMessage } from '../../../engine/message-shapes/syst
 import { getAssistantMessageText } from '../../../engine/message-shapes/text.js'
 import { ENGINE_WORDS } from '../../local-engine/server/identity.js'
 import { outageIsRefusal, type OutageCause } from '../../../engine/requests/reconnectLadder.js'
+import { createAssistantAPIErrorMessage } from '../../../engine/messages/messages.js'
+import { engineLoading } from './engineLoading.js'
 
 export function localModelAcceptsEffort(record: LocalModelRecord): boolean {
   if (record.server === 'ollama' || record.server === 'lmstudio' || record.server === 'mercury') return record.thinkingDeclared === true
@@ -318,6 +320,19 @@ export async function* localCallModel(params: CallModelParams): CallModelStream 
 async function* localCall(params: CallModelParams, afterEngineDeath: boolean): CallModelStream {
   let record = localRecordFor(params.options.model)
   if (!record && !afterEngineDeath) {
+    await refreshLocalDiscovery({ force: true }).catch(passedOverAs(undefined))
+    record = localRecordFor(params.options.model)
+  }
+  const loading = record || afterEngineDeath ? undefined : await engineLoading(localWireId(params.options.model))
+  if (loading !== undefined) {
+    params.options.onWait?.(loading.wait)
+    const refused = await loading.loaded(params.signal)
+    params.options.onWait?.(null)
+    if (params.signal.aborted) return
+    if (refused !== null) {
+      yield createAssistantAPIErrorMessage({ content: refused, error: 'server_error', errorDetails: 'engine-loading' })
+      return
+    }
     await refreshLocalDiscovery({ force: true }).catch(passedOverAs(undefined))
     record = localRecordFor(params.options.model)
   }

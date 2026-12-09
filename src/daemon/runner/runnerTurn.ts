@@ -135,7 +135,7 @@ export function assembleTurnTools(state: AppState, turnSchema: Record<string, un
 
 export async function runTurn(command: QueuedCommand, batch: QueuedCommand[], onMessage: (message: RowDraft) => void, given: QueuedCommand[] | undefined, ports: RunnerPorts): Promise<void> {
   let initialNotices = given ?? []
-  const { advisorRoad, answerSchemaOf, applySeatEffort, applySeatModel, asks, assembleTools, canUseTool, checkBuildBehind, emitCommandNotifications, enqueueRow, getAppState, getReadFileCache, injectModelSwitchBreadcrumbs, inputPrompt, io, landAdvisorQuiet, landSpawnSwitch, live, liveScope, localCommandInput, maxTime, messages, options, party, peer, promisedWaitOf, recordHostNoticeRows, recordNoticeRows, registerPerTurnHandlers, setAppState, setReadFileCache, statusIsProgress, statusRowOf, swarmLead, swarmResumes, tellFailedMcpServers, tellSkippedProjectMcpServers } = ports
+  const { advisorRoad, answerSchemaOf, applySeatEffort, applySeatModel, asks, assembleTools, canUseTool, checkBuildBehind, emitCommandNotifications, enqueueRow, getAppState, getReadFileCache, injectModelSwitchBreadcrumbs, inputPrompt, io, landAdvisorQuiet, landSpawnSwitch, live, liveScope, loadingLineOf, localCommandInput, maxTime, messages, options, party, peer, promisedWaitOf, recordHostNoticeRows, recordNoticeRows, registerPerTurnHandlers, setAppState, setReadFileCache, statusIsProgress, statusRowOf, swarmLead, swarmResumes, tellFailedMcpServers, tellSkippedProjectMcpServers } = ports
   const { applyLiveBootMenuEnv } = await import('../../platform/substrate/startupMenu.js')
   applyLiveBootMenuEnv()
   resetSettingsCache()
@@ -307,6 +307,8 @@ export async function runTurn(command: QueuedCommand, batch: QueuedCommand[], on
           else if (typeof status === 'object' && status !== null && 'streamActivity' in status) holdPromise(null)
           const row = statusRowOf(status)
           if (row !== null) enqueueRow(row)
+          const loading = options.door === 'wire' ? null : loadingLineOf(status)
+          if (loading !== null) process.stderr.write(`${loading}\n`)
         },
       })) {
         turnWatchdog.touch()

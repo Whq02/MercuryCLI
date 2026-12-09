@@ -1197,7 +1197,13 @@ for 7m 30s — <model>'s server is asked at 15m`), the server is asked at the
 idle number, and the turn holds while it answers (`no bytes for 15m —
 <model>'s server still answers`; `Esc` interrupts). While the server is still
 loading the model the row says `loading <model> (<size> GB)`, and the
-ingestion clock starts once the server lists it. The hard cap on a local
+ingestion clock starts once the server lists it. Mercury's engine answers
+`/health` from the moment `mercury --local-engine serve` runs, and until its
+model is served it answers `503` with `{"status":"loading","model":<name>}`; a
+turn on that model waits for it, up to 15 minutes, on `loading <name> on
+Mercury's engine at 127.0.0.1:<port>`, which `mercury run` prints on stderr
+with `— gives up after 15m`. The turn is refused, unsent, if the engine stops
+first or is still loading at the limit. The hard cap on a local
 request is two hours. Ollama's native `/api/chat` road works as the `/v1` road
 does, and hands its fetch a dispatcher whose HTTP headers and body budgets are
 raised to that cap. On that road a turn whose every

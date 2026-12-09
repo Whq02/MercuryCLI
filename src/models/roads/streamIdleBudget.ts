@@ -249,6 +249,10 @@ export function requestWaitLine(wait: RequestWaitV1, compact = false, quietMs = 
     : `waiting for the first byte from ${wait.model}${giveUp}${again}`
 }
 
+export function loadingDeadlineLine(wait: RequestWaitV1 | null): string | null {
+  return wait?.kind === 'first-byte' && wait.phase === 'loading' && wait.promise !== true ? `${requestWaitLine(wait)} — gives up after ${seconds(wait.budgetMs)}` : null
+}
+
 const WAIT_ELAPSED_SUFFIX = / · \d+[sm] so far$/
 const COLD_WAIT_HEAD = /^(still )?ingesting (a \S+-token )prompt(?: on .+?)?( \(attempt \d+\))?$/
 const COLD_COMPACT_HEAD = /^(still )?ingesting prompt( \(attempt \d+\))?$/

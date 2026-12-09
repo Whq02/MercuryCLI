@@ -269,7 +269,7 @@ export interface LocalProbeIo {
   env?: NodeJS.ProcessEnv
 }
 
-async function probeAnswer(url: string, io: LocalProbeIo): Promise<{ status: number; body: unknown } | null> {
+export async function probeAnswer(url: string, io: LocalProbeIo): Promise<{ status: number; body: unknown } | null> {
   const fetchImpl = io.fetchImpl ?? localFetch
   const key = resolveLocalApiKey(io.env ?? hostEnv())
   try {
