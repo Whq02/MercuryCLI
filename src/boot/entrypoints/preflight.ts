@@ -56,6 +56,10 @@ export async function preflight(): Promise<void> {
   const home = flagEnv('MERCURY_CONFIG_DIR', env) || flagEnv('MERCURY_HOME', env) || (userHome ? join(userHome, '.mercury') : null)
   const consoleWantsUtf8 = consoleNeedsUtf8Codepage() && flagEnv('MERCURY_WIN32_UTF8_PRESET', env) !== '1'
   const splashDelegated = flagEnv('MERCURY_SPLASH_DELEGATED', env) === '1'
+  const cacheArmed = process.versions.bun === undefined && home !== null && !isInstallDryRunArgv()
+  if (cacheArmed) {
+    await armCompileCache(home)
+  }
   if (splashDelegated) deleteFlagEnv('MERCURY_SPLASH_DELEGATED')
   if ((splashDelegated || args.length === 0) && process.stdout.isTTY && !projectGiven) {
     if (consoleWantsUtf8) {
@@ -65,7 +69,7 @@ export async function preflight(): Promise<void> {
     const { startDirectSplash } = await import('../../platform/substrate/directSplash.js')
     const splash = startDirectSplash({ delegated: splashDelegated })
     if (splash.verdict === 'started') {
-      void import('./app.js').then(({ loadDispatch, loadSession }) => Promise.all([loadDispatch(), loadSession()])).catch(passedOver)
+      void import('./app.js').then(({ loadDispatch, loadSession }) => Promise.all([loadDispatch(), loadSession()])).catch(passedOver).finally(splash.ready)
       const settled = await splash.settled
       if (settled.verdict === 'cancel') process.exit(settled.code)
       const { adoptLauncherAltHold } = await import('../../screen/renderer/launcherAltHold.js')
@@ -79,10 +83,6 @@ export async function preflight(): Promise<void> {
 
   const { applyBankedFlagSpellings } = await import('../../platform/substrate/argvSpellings.js')
   applyBankedFlagSpellings(process.argv)
-  const cacheArmed = process.versions.bun === undefined && home !== null && !isInstallDryRunArgv()
-  if (cacheArmed) {
-    await armCompileCache(home)
-  }
   const { loadCompileCachePrune, loadDispatch } = await import('./app.js')
   if (cacheArmed && env.NODE_DISABLE_COMPILE_CACHE === undefined) {
     void loadCompileCachePrune()
