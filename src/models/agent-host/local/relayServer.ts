@@ -3,6 +3,10 @@ import { once } from 'node:events'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { z } from 'zod/v4'
+import type { AssistantMessage } from '../../../engine/message-shapes/message.js'
+import { estimateFaultedRequestUsage } from '../../roads/faultUsageEstimate.js'
+import { calculateUSDCost } from '../../usage/modelCost.js'
+import { addToTotalSessionCost } from '../../usage/sessionCost.js'
 import { withOwnerContext, type OwnerSpend } from '../../../engine/run-owner/ownerContext.js'
 import { asSystemPrompt } from '../../../engine/system-prompt/systemPromptType.js'
 import { errorMessage } from '../../../platform/errors/errors.js'
@@ -202,6 +206,8 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
     const tools = call.tools.map(relayedTool)
     const listens = new Set<RelayCarriedCallback>(call.options.listens)
     const spend: OwnerSpend[] = []
+    const minted: AssistantMessage[] = []
+    let streamedChars = 0
     const held: { row: unknown; sent: string }[] = []
     const revise = async (): Promise<void> => {
       for (const [index, entry] of held.entries()) {
@@ -231,15 +237,31 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
             ...(listens.has('onToolChoiceSettled') ? { onToolChoiceSettled: (...args) => tell({ callback: 'onToolChoiceSettled', args }) } : {}),
           },
         })
-        for await (const row of stream) {
-          if (!relayHolds(row)) {
-            await write({ yield: row })
-            continue
+        try {
+          for await (const row of stream) {
+            if (row.type === 'assistant') minted.push(row)
+            if (row.type === 'stream_event' && row.event.type === 'content_block_delta') {
+              const delta = row.event.delta
+              if (delta.type === 'text_delta') streamedChars += delta.text.length
+              if (delta.type === 'thinking_delta') streamedChars += delta.thinking.length
+              if (delta.type === 'input_json_delta') streamedChars += delta.partial_json.length
+            }
+            if (!relayHolds(row)) {
+              await write({ yield: row })
+              continue
+            }
+            await revise()
+            const sent = JSON.stringify(row)
+            held.push({ row, sent })
+            await send(`{"yield":${sent}}`)
           }
-          await revise()
-          const sent = JSON.stringify(row)
-          held.push({ row, sent })
-          await send(`{"yield":${sent}}`)
+        } finally {
+          if (!spend.length) {
+            const model = call.options.model
+            const usage = estimateFaultedRequestUsage({ lane: 'cloud relay', model, request: call, minted, faultCode: 'no usage' })
+            usage.output_tokens = Math.max(usage.output_tokens, Math.ceil(streamedChars / 4))
+            addToTotalSessionCost(calculateUSDCost(model, usage), usage, model)
+          }
         }
       })
       await revise()

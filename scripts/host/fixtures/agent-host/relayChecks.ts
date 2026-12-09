@@ -247,6 +247,17 @@ try {
   await tunnel.close()
   await relay.close()
 
+  const unmetered: CallModel = async function* () { yield createAssistantMessage({ content: 'synthetic reply without usage' }) }
+  const estimated = await startModelRelay(policyOf('estimate', [model]), unmetered)
+  const estimateTunnel = await tunnelTo(estimated.port, 'estimate')
+  try {
+    const result = await post(estimateTunnel.socketPath, 'capability-estimate', JSON.stringify(good))
+    const frame = result.body.trim().split('\n').map(line => JSON.parse(line)).find(row => row.end)
+    check('a normal provider reply without usage is settled once from its request and reply', result.status === 200 && estimated.spentUsd() > 0 && frame?.spend.length === 1 && frame.spend[0].costUSD === estimated.spentUsd() && frame.spend[0].outputTokens > 0, { spent: estimated.spentUsd(), frame })
+  } finally {
+    await estimateTunnel.close(); await estimated.close()
+  }
+
   const charging: CallModel = async function* (params) {
     addToTotalSessionCost(0.75, { ...EMPTY_USAGE, input_tokens: 1200, output_tokens: 300 }, params.options.model)
     yield createAssistantMessage({ content: 'charged' })
