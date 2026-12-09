@@ -134,6 +134,26 @@ try {
   const unreadOperator = await ask(bare.sock, frameOf(bare, 'sessionControl', 'answer-permission'))
   const unreadRead = await ask(bare.sock, frameOf(bare, 'status'))
   check('with no native pack the daemon refuses operator verbs, naming the pack and its remedy, and still answers keyholder reads', unreadOperator.code === 'EOPERATOR' && /native pack could not be loaded/.test(unreadOperator.error ?? '') && /cannot be told apart from a Mercury session/.test(unreadOperator.error ?? '') && passedTheGate(unreadRead) && unreadRead.ok === true, JSON.stringify({ unreadOperator, unreadRead }))
+  const doorRow = (daemon: Daemon): Record<string, unknown> | undefined => {
+    const ran = spawnSync(NODE, [DIST, 'health', '--json'], { cwd: daemon.cwd, env: daemon.env, encoding: 'utf8', timeout: 120_000 })
+    const rows: Array<Record<string, unknown>> = []
+    const walk = (value: unknown): void => {
+      if (Array.isArray(value)) value.forEach(walk)
+      else if (value !== null && typeof value === 'object') {
+        if ((value as { id?: unknown }).id === 'daemon-control-door') rows.push(value as Record<string, unknown>)
+        Object.values(value).forEach(walk)
+      }
+    }
+    try {
+      walk(JSON.parse(ran.stdout))
+    } catch {
+      return { unreadable: ran.stdout.slice(0, 300), stderr: ran.stderr.slice(-300) }
+    }
+    return rows[0]
+  }
+  const healthy = doorRow(plain)
+  const unhealthy = doorRow(bare)
+  check('mercury health says who may act for the operator through the daemon: ok with the native pack, a failure naming its remedy without it', healthy?.status === 'ok' && unhealthy?.status === 'fail' && /build-native/.test(String(unhealthy?.fix ?? '')), JSON.stringify({ healthy, unhealthy }))
 } finally {
   for (const daemon of daemons) stopDaemon(daemon)
   removeScratch(scratch)

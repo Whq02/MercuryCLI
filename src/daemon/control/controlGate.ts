@@ -66,6 +66,12 @@ function peerReader(): PeerReader | string {
   return (reader = read)
 }
 
+export function peerReadingFault(): { status: 'ok' | 'warn' | 'fail'; words: string } {
+  if (peerRoad() === 'key-only') return { status: 'warn', words: WINDOWS_PEER_WORDS }
+  const read = peerReader()
+  return typeof read === 'string' ? { status: 'fail', words: `${read}, so the daemon takes no verb that acts for the operator from any process` } : { status: 'ok', words: 'the daemon reads the process on the other end of each control connection from the system and refuses a verb that acts for the operator to a process inside a Mercury session' }
+}
+
 export function readControlPeer(sock: net.Socket): ControlPeer {
   if (peerRoad() === 'key-only') return { unread: WINDOWS_PEER_WORDS }
   const read = peerReader()
