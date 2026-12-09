@@ -76,8 +76,11 @@ balance are outside it. The image needs `sshd` and `git`.
 **`modal`** alone is the same from an image Mercury builds once on your Modal
 account, in about a minute.
 
-**`vast`** rents a Vast.ai machine and destroys it when the run ends;
-`vast:ID` rents the offer you name. It needs a Vast.ai key. Vast.ai has no
+**`vast`** rents the Vast.ai machine with the lowest hourly price among the
+ones Mercury will rent, and destroys it when the run ends; `vast:ID` rents
+the offer you name. When the cheapest machine bills its network by the GB
+and one with free network is on offer, the card names that one's price and
+its `vast:ID`. It needs a Vast.ai key. Vast.ai has no
 stop of its own, so `--cap-usd` is refused there: the card before the start
 shows the hourly price with its disk and what the time limit costs at it, an
 estimate and not a cap. If this computer is gone mid-run, the machine bills
@@ -103,7 +106,9 @@ a command that ignores them runs everything N times.
 
 It runs inside the repository's devcontainer or Dockerfile when the machine has
 the tool, inside `--image IMAGE` when you name one, and on the machine itself
-with `--runtime bare-ssh`. A Dockerfile is built by a Buildx builder Mercury
+with `--runtime bare-ssh`. On a `vast` target it always runs on the machine
+itself: a Vast.ai machine is a container with no Docker, so a Dockerfile or
+devcontainer is not used and `--image` is refused before anything is rented. A Dockerfile is built by a Buildx builder Mercury
 makes for the runner and removes with it, so when the runner ends, or after
 `mercury cloud down`, the machine's Docker keeps no image, build step or copy
 of the files that build read. A devcontainer is built by the devcontainer
@@ -303,6 +308,9 @@ A session that never opens `/cloud` carries nothing for it.
   the SSH session begins is tried again every two seconds for twenty seconds;
   a rented machine can drop one in its first seconds. A session that had
   begun is never sent twice.
+- Mercury's own SSH sessions leave a machine's login banner and SSH's
+  warnings out of a runner's log and out of what it tells you. When SSH ends
+  a connection without a word, the log says the connection was lost.
 - A dropped connection reconnects by itself and continues where it stopped.
   After about ten minutes without the machine the command exits 1 and tears
   nothing down. A runner on a box goes on until its time limit. A Modal

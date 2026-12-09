@@ -53,11 +53,16 @@ try {
   check('a machine that closes the first connection of a start after its SSH banner, and closes the first connection of the next step at once, is connected to again each time: the run goes through as on a calm machine, two connections more', calm.code === 0 && calm.verdict === 0 && flaky.code === 0 && flaky.verdict === 0 && JSON.stringify(flaky.dropped) === JSON.stringify(['after its banner', 'at once']) && flaky.connections === calm.connections + 2 && runners().every(runner => runner.status === 'released' && runner.reason === 'completed'), { calm, flaky, runners: runners() })
 
   const never = await ci(() => 'after its banner')
-  check('a machine that closes every connection is tried for about twenty seconds and then told as not answering, with nothing started and no runner kept', never.code === 1 && never.seconds >= 18 && never.seconds <= 40 && never.connections >= 5 && never.connections <= 12 && never.said.startsWith(`box:flaky · no answer from 127.0.0.1 port ${port} · Connection closed by 127.0.0.1 port ${port} · nothing was started`) && runners().length === 2, { never, runners: runners().length })
+  check('a machine that closes every connection is tried for about twenty seconds and then told as not answering, with nothing started and no runner kept', never.code === 1 && never.seconds >= 18 && never.seconds <= 40 && never.connections >= 5 && never.connections <= 12 && never.said.startsWith(`box:flaky · no answer from 127.0.0.1 port ${port} · the connection to the machine was lost, and ssh gave no reason · nothing was started`) && runners().length === 2, { never, runners: runners().length })
 
   await box.sh(`set -eu; touch "$HOME/cut-the-session"; printf '%s\\n' 'case "$BASH_EXECUTION_STRING" in *"mkdir '"'"'/tmp/mercury-run-"*) if [ -e "$HOME/cut-the-session" ]; then rm "$HOME/cut-the-session"; kill -9 "$PPID"; exit 1; fi ;; esac' > "$HOME/.bashrc"`)
   const cut = await ci(() => undefined)
   check('a session that had started and was then lost is not run again: the step that makes the runner\'s folder is sent once, the start fails in ssh\'s words, and the machine holds no folder of it', cut.code === 1 && cut.connections === 3 && cut.said.includes('Connection to 127.0.0.1 closed by remote host') && await left() === '' && !(await box.sh('ls -A "$HOME"')).includes('cut-the-session'), { cut, left: await left() })
+
+  drops = () => undefined
+  const own = await box.mercury('cloud', 'ci', '--target', 'box:flaky', '--runtime', 'bare-ssh', '--', 'sh', '-c', 'echo ran >> "$HOME/ran"; exit 255')
+  const ranTimes = (await box.sh('wc -l < "$HOME/ran"')).trim()
+  check('a command of the person\'s own that exits 255 and says nothing is run once: only the two steps that open a runner are tried again, and there the folder step refuses a second run', own.status === 1 && ranTimes === '1' && own.stdout.includes('"type":"verdict","shard":0,"code":255'), { code: own.status, ranTimes, out: own.stdout.slice(-600) })
 
   await box.sh('mv "$HOME/.ssh/authorized_keys" "$HOME/.ssh/held"')
   const refused = await ci(() => undefined)

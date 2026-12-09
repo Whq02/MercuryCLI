@@ -55,7 +55,7 @@ export interface VastRentalCardFacts {
   readonly rateIncludesDisk: true
   readonly diskGb: number
   readonly networkFree: boolean
-  readonly fellBackToPricedNetwork: boolean
+  readonly freeNetworkOffer?: { readonly listed: false } | { readonly listed: true; readonly id: number; readonly ratePerHourUsd: number }
   readonly networkExtra: boolean
   readonly inetUpCostPerGb: number
   readonly inetDownCostPerGb: number
@@ -308,6 +308,11 @@ const openReplySchema = z.object({
 
 const ensureImageReplySchema = z.object({ id: imageIdSchema })
 
+function freeNetworkOfferAmong(offers: readonly VastComputeOffer[]): NonNullable<VastRentalCardFacts['freeNetworkOffer']> {
+  const free = offers.find(offer => offer.networkFree)
+  return free === undefined ? { listed: false } : { listed: true, id: free.id, ratePerHourUsd: free.dphTotal }
+}
+
 export async function prepareVastRental(
   spec: VastRentSpec,
   signal: AbortSignal,
@@ -333,7 +338,7 @@ export async function prepareVastRental(
     rateIncludesDisk: true,
     diskGb: offer.diskGb,
     networkFree: offer.networkFree,
-    fellBackToPricedNetwork: !offer.networkFree,
+    ...(offer.networkFree || spec.askId !== undefined ? {} : { freeNetworkOffer: freeNetworkOfferAmong(offers) }),
     networkExtra: !offer.networkFree,
     inetUpCostPerGb: offer.inetUpCostPerGb,
     inetDownCostPerGb: offer.inetDownCostPerGb,

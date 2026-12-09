@@ -2,7 +2,7 @@ import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { spawn } from 'node:child_process'
 import { closeSync, openSync } from 'node:fs'
 import { sleep } from '../../../platform/async/sleep.js'
-import { sshArguments, type SshTarget } from '../ssh.js'
+import { SSH_SAID_NOTHING, sshArguments, sshSaidNothing, type SshTarget } from '../ssh.js'
 
 export const stripTerminalControls = (text: string): string =>
   text
@@ -34,7 +34,7 @@ export async function execute(bin: string, args: string[], options: RunInput): P
   } finally { for (const fd of fds) closeSync(fd) }
 }
 function answerOf(bin: string, ran: Ran): string {
-  if (ran.code !== 0) throw new Error(`${bin} exited ${ran.code}: ${stripTerminalControls(ran.stderr || ran.stdout)}`)
+  if (ran.code !== 0) throw new Error(`${bin} exited ${ran.code}: ${sshSaidNothing(bin, ran.code, ran.stderr + ran.stdout) ? SSH_SAID_NOTHING : stripTerminalControls(ran.stderr || ran.stdout)}`)
   return ran.stdout.trim()
 }
 export async function checked(bin: string, args: string[], options: RunInput): Promise<string> {
@@ -50,7 +50,7 @@ export async function reach(target: SshTarget, script: string, signal: AbortSign
   const giveUpAt = Date.now() + CONNECT_AGAIN_FOR_MS
   for (;;) {
     const ran = await execute('ssh', [...runnerSshArgs(target), script], { signal })
-    if (ran.code !== 255 || ran.stdout !== '' || !NEVER_CONNECTED.test(ran.stderr) || Date.now() >= giveUpAt) return ran
+    if (ran.code !== 255 || ran.stdout !== '' || !(ran.stderr.trim() === '' || NEVER_CONNECTED.test(ran.stderr)) || Date.now() >= giveUpAt) return ran
     await sleep(CONNECT_AGAIN_EVERY_MS, signal)
   }
 }

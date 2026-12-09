@@ -39,6 +39,7 @@ function parse(args: string[]) {
   if (requested && flags.has('--image')) throw new Error('Choose an image or bare SSH, not both.')
   const image = flags.get('--image')
   if (image && !/^[a-z0-9][a-zA-Z0-9./:@_-]{0,254}$/.test(image)) throw new Error('Give a container image name, not Docker arguments.')
+  if (image && /^vast(?::|$)/.test(target)) throw new Error('A Vast.ai machine is itself a container and runs no Docker, so --image cannot be used with --target vast: the command runs on the machine itself. Leave --image off. Nothing was rented.')
   return { target, command, shards, parallel, requested, image, spec: runnerSpec(target, { capUsd: cap === undefined ? undefined : Number(cap), idleMs: flags.has('--idle-seconds') ? Number(flags.get('--idle-seconds')) * 1000 : undefined, maxMs: flags.has('--max-seconds') ? Number(flags.get('--max-seconds')) * 1000 : undefined, cacheVolume: flags.get('--cache-volume') }) }
 }
 function repositoryCacheId(commonDir: string): string {
@@ -117,7 +118,7 @@ export async function runCloudCi(args: string[], io: CiIo): Promise<number> {
       ...(lease.hostKeySaved === undefined ? {} : { hostKeySaved: lease.hostKeySaved }),
     })
     const { worktree, commit } = await syncCommit(lease, { repo: cwd, commit: 'HEAD', trackedPatch: true }, lease.signal)
-    const mode = requested === 'bare-ssh' ? requested : await remote(lease.target, detectRuntime(worktree, image), { signal: lease.signal })
+    const mode = requested === 'bare-ssh' || lease.vendor === 'vast' ? 'bare-ssh' : await remote(lease.target, detectRuntime(worktree, image), { signal: lease.signal })
     if (mode !== 'bare-ssh' && mode !== 'dockerfile' && mode !== 'devcontainer' && mode !== 'image') throw new Error('Unknown runner runtime: ' + mode)
     event({ type: 'runtime', mode, commit, shards, parallel })
     let selected = image ?? 'debian:bookworm-slim'
@@ -136,6 +137,7 @@ export async function runCloudCi(args: string[], io: CiIo): Promise<number> {
       const script = `set -eu; umask 077; cp -a ${q(worktree)} ${q(dir)}; cd ${q(dir)}; cache=${cachedir}; home=${q(lease.workdir)}/home-${shard}; mkdir -p "$cache" "$home"; export cache home; export MERCURY_RUNNER_ID=${lease.id}; rc=0; (exec 3>&2; setsid sh -ec ${q(child)} 2>/dev/null) || rc=$?; exit "$rc"`
       event({ type: 'start', shard })
       const { code } = await execute('ssh', [...runnerSshArgs(lease.target), script], { signal: lease.signal, log: (stream, text) => { event({ type: 'log', shard, stream, text }) } })
+      if (code === 255) event({ type: 'log', shard, stream: 'stderr', text: 'exit 255: ssh lost its connection to the machine, or the command itself exited 255\n' })
       if (stoppedByDown(lease.id)) throw new Error('operator')
       event({ type: 'verdict', shard, code, wallMs: Math.round(performance.now() - start) }); return code
     }
