@@ -55,7 +55,7 @@ reply to the clipboard (`/copy`).
 - [ENGINES.md](ENGINES.md): Mercury runs models across its sign-in provider families plus local servers and custom endpoints, with per-family credentials, model lists, usage meters and web tools.
 - [LOCAL-SETUP.md](LOCAL-SETUP.md): `/localsetup` pulls a GGUF from Hugging Face into the Bank or starts one from the Bank on `llama-server`, or finds or installs Ollama, picks a model that fits your memory, sets its context window and checks a reply; the page also covers Mercury's engine in `/model`, the helper model and the local prompt profile.
 - [LLM-HOST.md](LLM-HOST.md): `/llmhost` and `mercury host` search Hugging Face or pick a shipped recipe, open the Bank to store weights locally and mirror Runpod fast-load volumes, rent a GPU (Runpod, Vast.ai, Lambda, Hugging Face, Hyperstack, Verda or DigitalOcean), run a model on your own computer, or connect an existing server and add it to `/model`.
-- [CLOUD-RUNNERS.md](CLOUD-RUNNERS.md): `mercury cloud` runs a command, CI shards or a Mercury agent on a Linux machine you rent or own, keeps model keys on this computer, caps the spend and brings commits back.
+- [CLOUD-RUNNERS.md](CLOUD-RUNNERS.md): `mercury cloud` runs a command, CI shards or a Mercury agent on a Linux machine you rent or own, keeps model keys on this computer, caps the spend and brings commits back; `/cloud` is its panel, where you attach a key and grant a session runs of the project's CI.
 - [ADVISOR.md](ADVISOR.md): a second model's notes for the working chat, the per-chat switch, model choice, interval and spend.
 
 ## Health and the runtime

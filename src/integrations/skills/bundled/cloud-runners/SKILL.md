@@ -10,6 +10,7 @@ argument-hint: "[ci|agent|ls|logs|attach|down]"
 ## Before starting one
 
 - The setting `cloudRunners.mode` in the operator's user settings decides. `off` (the default) refuses. `ask` needs the operator's yes at a terminal, so a command you run yourself is refused: give the operator the exact command to run. `auto` starts.
+- In a session the operator set up in `/cloud` (they chose the CI row there), run `mercury cloud ci` with no arguments and `run_in_background`: it runs the project's saved CI on the machine they granted and prints each shard's verdict, the failing tests and the path of the full log. You add no flags; the machine, the command and the bounds are theirs.
 - `ci` and `agent` follow the runner until it ends. Start them with `run_in_background` and read the JSON rows from the task output.
 
 ## Targets
@@ -52,6 +53,7 @@ Hugging Face is not a target: it has model endpoints, no shell. Mercury rents on
 | Words | Do |
 |---|---|
 | `Cloud runners are off` or `no terminal here to ask at` | The setting above. Do not change it for the operator unasked. |
+| `no cloud CI grant`, `grant is used up` or `changed after the operator granted` | Only the operator can grant runs: they open `/cloud` and choose the CI row. Tell them which of the three it said. |
 | It asks for `git`, `setsid`, `timeout` or `nohup` on the runner | Install it there, or pick another machine. |
 | `refused the model relay’s socket forward` | Set `AllowStreamLocalForwarding yes` in that machine's sshd_config. |
 | `runs Mercury build … and this computer runs …` | Mercury here changed during the run. Start the runner again. |

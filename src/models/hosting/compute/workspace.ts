@@ -28,8 +28,11 @@ if [ -f "$d/docker" ]; then
 fi
 rm -rf -- "$d"`
 }
+export function runnerNeeds(): string {
+  return `test "$(uname -s)" = Linux || { echo 'That machine is not Linux, and a runner needs Linux. Nothing was started.' >&2; exit 1; }; for t in git setsid timeout nohup kill sha256sum tar find sed cut tr grep; do command -v "$t" >/dev/null || { echo "Install $t on the machine before starting again. Nothing was started." >&2; exit 1; }; done`
+}
 export function openWorkspace(id: string, seconds: number): string {
   const d = q(workspaceFor(id))
   const watch = `${publishRunnerPid(workspaceFor(id), 'watch')}; sleep ${seconds}; ${closeWorkspace(id)}`
-  return `set -eu; test "$(uname -s)" = Linux || { echo 'That machine is not Linux, and a runner needs Linux. Nothing was started.' >&2; exit 1; }; for t in git setsid timeout nohup kill sha256sum tar find sed cut tr grep; do command -v "$t" >/dev/null || { echo "Install $t on the machine before starting again. Nothing was started." >&2; exit 1; }; done; umask 077; mkdir ${d}; MERCURY_RUNNER_ID=${id} nohup setsid sh -ec ${q(watch)} </dev/null >/dev/null 2>&1 &`
+  return `set -eu; ${runnerNeeds()}; umask 077; mkdir ${d}; MERCURY_RUNNER_ID=${id} nohup setsid sh -ec ${q(watch)} </dev/null >/dev/null 2>&1 &`
 }
