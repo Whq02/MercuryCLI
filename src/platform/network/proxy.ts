@@ -291,6 +291,7 @@ function proxyRouteInterceptor(
 }
 
 let globalInterceptorId: number | null = null
+let directFetchDispatcher: Dispatcher | undefined
 
 export function configureGlobalAgents(): void {
   if (globalInterceptorId !== null) {
@@ -312,7 +313,9 @@ export function configureGlobalAgents(): void {
     axios.defaults.httpsAgent = agent
     const { dispatcher } = getTLSFetchOptions()
     if (dispatcher) setGlobalDispatcher(dispatcher)
+    return
   }
+  if (!isBunRuntime()) setGlobalDispatcher(directFetchDispatcher ??= new Agent({ allowH2: false }))
 }
 
 export function clearProxyCache(): void {

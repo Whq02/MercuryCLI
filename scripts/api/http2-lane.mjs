@@ -2,6 +2,7 @@
 import http from 'node:http'
 import http2 from 'node:http2'
 import net from 'node:net'
+import { setDefaultCACertificates } from 'node:tls'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -128,6 +129,19 @@ server.on('stream', (stream, headers) => {
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
 const origin = `https://127.0.0.1:${server.address().port}`
 
+section('bare platform fetch keeps separate HTTP/1.1 connections for fresh vendor requests')
+{
+  delete process.env.NODE_EXTRA_CA_CERTS
+  setDefaultCACertificates([readFileSync(join(tlsDir, 'cert.pem'), 'utf8')])
+  mod.configureGlobalAgents()
+  for (const method of ['PUT', 'DELETE']) {
+    const response = await fetch(`${origin}/fresh`, { method, headers: { Connection: 'close' } })
+    await response.text()
+  }
+  const rows = seen.filter(r => r.path === '/fresh')
+  check('bare fetch negotiates HTTP/1.1 and the next fresh request uses another connection', rows.length === 2 && rows.every(r => r.protocol === 'http/1.1') && rows[0].connection !== rows[1].connection, JSON.stringify(rows))
+  process.env.NODE_EXTRA_CA_CERTS = join(tlsDir, 'cert.pem')
+}
 async function streamOnce(id, fetchOptions, path = '/sse') {
   const result = { id, bytes: 0, error: null, phase: 'request' }
   try {
