@@ -134,5 +134,5 @@ try {
   rmSync(home, { recursive: true, force: true })
 }
 
-console.log(failures === 0 ? 'PASS prove-retired-coordinator-record' : `FAIL prove-retired-coordinator-record (${failures} failed)`)
+console.log(failures === 0 ? 'PASS prove-legacy-origin-record' : `FAIL prove-legacy-origin-record (${failures} failed)`)
 process.exit(failures === 0 ? 0 : 1)
