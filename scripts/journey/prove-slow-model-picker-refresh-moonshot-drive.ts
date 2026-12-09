@@ -49,18 +49,19 @@ const nowS = Math.floor(Date.now() / 1000)
 const TOKEN = `${encode({ alg: 'none', typ: 'JWT' })}.${encode({ sub: 'fixture-subject-plan', iat: nowS, exp: nowS + 86_400 })}.fixture-signature`
 const ALIAS = 'kimi-for-coding'
 const FAST = 'kimi-for-coding-highspeed'
-const ALIAS_NAME = 'Kimi for Coding'
+const ALIAS_NAME = 'K2.8 Preview'
+const WIRE_ALIAS_NAME = 'Kimi for Coding'
 const K3_NAME = 'K3'
 const K3_256K_NAME = 'K3 256K'
 const MOONSHOT_TITLE = ' MOONSHOT · '
 const NOTICE = 'Moonshot — the live list changed; rows updated'
 const OLD_LIST = { object: 'list', data: [
   { id: FAST, object: 'model', created: 200, owned_by: 'moonshot', context_length: 262_144 },
-  { id: ALIAS, object: 'model', created: 100, owned_by: 'moonshot', context_length: 262_144, display_name: ALIAS_NAME },
+  { id: ALIAS, object: 'model', created: 100, owned_by: 'moonshot', context_length: 262_144, display_name: WIRE_ALIAS_NAME },
 ] }
 const PLAN_LIST = { object: 'list', data: [
   { id: FAST, object: 'model', created: 400, owned_by: 'moonshot', context_length: 262_144 },
-  { id: ALIAS, object: 'model', created: 300, owned_by: 'moonshot', context_length: 262_144, display_name: ALIAS_NAME },
+  { id: ALIAS, object: 'model', created: 300, owned_by: 'moonshot', context_length: 262_144, display_name: WIRE_ALIAS_NAME },
   { id: 'k3-256k', object: 'model', created: 200, owned_by: 'moonshot' },
   { id: 'k3', object: 'model', created: 100, owned_by: 'moonshot' },
 ] }
@@ -199,7 +200,7 @@ for (const [cols, rows] of SIZES) {
     check(`${tag}: nothing polls the list after the reply paints and before the open`, Number.isFinite(chatAt) && chatAt < openAt && between.length === 0, `reads ${between.length}`)
     check(`${tag}: the open makes exactly one list request before any keypress`, afterOpen.length === 1 && afterOpen[0]!.phase === 'after' && afterOpen[0]!.at <= liveAt, `reads after open ${afterOpen.length} (${afterOpen.map(event => event.phase).join(',')}); liveAt ${liveAt}`)
     check(`${tag}: the picker opened on the session's own row`, opened.includes('Mercury · model') && (!wide || current(opened, ALIAS_NAME)), opened.split('\n').filter(line => line.includes(ALIAS_NAME)).join(' | '))
-    check(`${tag}: the Moonshot block is live on open: the plan's K3 rows paint around the current row`, planRows.length >= (wide ? 2 : 1) && current(liveFrame, ALIAS_NAME), liveFrame.split('\n').filter(line => /K3|Kimi/.test(line)).join(' | '))
+    check(`${tag}: the Moonshot block is live on open: the plan's K3 rows paint around the current row`, planRows.length >= (wide ? 2 : 1) && current(liveFrame, ALIAS_NAME), liveFrame.split('\n').filter(line => /K3|K2\.8|Kimi/.test(line)).join(' | '))
     check(`${tag}: the heading reads the sign-in door with the live count`, /^[▾❯] MOONSHOT · Kimi login(?: · \S+)? · 4 live$/.test(headingLine), headingLine)
     check(`${tag}: the changed list paints the family's notice`, liveFrame.includes(NOTICE), liveFrame.split('\n').filter(line => line.includes('Moonshot')).join(' | '))
     check(`${tag}: the current row keeps the session's model beside its raw id`, new RegExp(`${escapeRe(ALIAS_NAME)} {2,}${escapeRe(ALIAS)} {2,}current`).test(liveFrame) || !wide, liveFrame.split('\n').filter(line => line.includes(ALIAS)).join(' | '))
