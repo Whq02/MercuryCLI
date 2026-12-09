@@ -65,7 +65,7 @@ try {
   const risky = await fetchRunnerBundle(local, bundleOf('HEAD', `^${base}`), 'run-risky', base, signal)
   check('F1/F2 rows name case-blind steers, links with targets, case collisions, control-character files and clean log subjects', risky.steers?.includes('.MERCURY/SETTINGS.JSON') === true && risky.steers?.includes('AGENTS.md') === true && risky.steers?.includes('MERCURY.md') === true && risky.links?.some(l => l.path === 'MERCURY.md' && l.kind === 'symlink' && l.target === '../../home/.aws/credentials') === true && risky.collides?.some(([a, b]) => (a === 'a.TXT' && b === 'a.txt') || (a === 'a.txt' && b === 'a.TXT')) === true && risky.controlChars?.includes('AGENTS.md') === true && risky.log.length === 1 && !/[\x00-\x1f\x7f-\x9f]/.test(risky.log[0]!.subject) && risky.log[0]!.subject.includes('Fix test.'), risky)
 
-  git(runner, ['checkout', '-q', '--detach', base])
+  git(runner, ['checkout', '-q', '-f', '--detach', base])
   writeFileSync(join(runner, '.gitmodules'), `[submodule "x"]\n\tpath = x\n\turl = ext::sh -c touch% ${marker}\n`)
   git(runner, ['add', '.gitmodules']); git(runner, ['update-index', '--add', '--cacheinfo', `160000,${base},x`]); git(runner, ['commit', '-qm', 'submodule'])
   const module = await refused('run-module', bundleOf('HEAD', `^${base}`), base)
