@@ -31,7 +31,7 @@ export function SedEditPermissionRequest({
   useLoad(signal => {
     setLoaded(null)
     setReadError(null)
-    fs.readFile(sedEditInfo.filePath)
+    return fs.readFile(sedEditInfo.filePath)
       .then(raw => {
         if (signal.aborted) return
         const encoding = detectEncodingForResolvedPath(sedEditInfo.filePath)

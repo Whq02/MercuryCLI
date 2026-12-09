@@ -222,7 +222,7 @@ function RejectedWritePreview({
       return
     }
     setState({ kind: 'loading' })
-    void readFileInRange(filePath, 0, undefined, MAX_REJECTED_DIFF_BYTES, signal).then(
+    return readFileInRange(filePath, 0, undefined, MAX_REJECTED_DIFF_BYTES, signal).then(
       result => {
         if (signal.aborted) return
         const originalContent = result.content

@@ -8,7 +8,7 @@ import type { ToolResultBlockParam } from '../../engine/message-shapes/wire.js'
 import { FILE_NOT_FOUND_CWD_NOTE } from '../../platform/files/file.js'
 import { truncate } from '../../platform/text/format.js'
 import { extractTag } from '../../engine/messages/messages.js'
-import { SearchResultSummary } from '../grep/rows.js'
+import { SearchResultSummary } from '../../screen/tool-views/kit/SearchResultSummary.js'
 
 
 type RenderOutput = {

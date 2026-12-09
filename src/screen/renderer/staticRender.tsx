@@ -1,8 +1,8 @@
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 
-import React from 'react'
-import { useLayoutTimer } from '../effects/effects.js'
+import React, { useEffect, useState } from 'react'
+import { onLoadsIdle, pendingLoadCount, useLayoutTimer } from '../effects/effects.js'
 import stripAnsi from 'strip-ansi'
 
 import { render, useApp } from '../themedRenderer.js'
@@ -72,11 +72,54 @@ function StaticRenderHost({ children }: { children: React.ReactNode }): React.Re
   return <>{children}</>
 }
 
+function StaticSettledHost({ children }: { children: React.ReactNode }): React.ReactNode {
+  const { exit } = useApp()
+  const [, setPass] = useState(0)
+
+  useEffect(() => {
+    let cancelled = false
+    if (pendingLoadCount() > 0) {
+      return onLoadsIdle(() => {
+        if (!cancelled) setPass(pass => pass + 1)
+      })
+    }
+    queueMicrotask(() => {
+      if (!cancelled && pendingLoadCount() === 0) {
+        exit()
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  })
+
+  return <>{children}</>
+}
+
 export async function renderToAnsiString(node: React.ReactNode, columns?: number): Promise<string> {
   const stdout = createOffscreenStdout(columns)
   const stderr = createOffscreenStdout(columns)
   const stdin = createOffscreenStdin()
   const instance = await render(<StaticRenderHost>{node}</StaticRenderHost>, {
+    stdout,
+    stderr,
+    stdin,
+    patchConsole: false,
+    exitOnCtrlC: false,
+  })
+  try {
+    await instance.waitUntilExit()
+    return instance.lastFrame()
+  } finally {
+    instance.cleanup()
+  }
+}
+
+export async function renderToAnsiStringSettled(node: React.ReactNode, columns?: number): Promise<string> {
+  const stdout = createOffscreenStdout(columns)
+  const stderr = createOffscreenStdout(columns)
+  const stdin = createOffscreenStdin()
+  const instance = await render(<StaticSettledHost>{node}</StaticSettledHost>, {
     stdout,
     stderr,
     stdin,

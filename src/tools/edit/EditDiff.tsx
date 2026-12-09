@@ -162,7 +162,7 @@ export function EditDiff({
   const [loaded, setLoaded] = useState<LoadedDiff | null>(null)
 
   useLoad(signal => {
-    void loadDiff(file_path, edits).then(result => {
+    return loadDiff(file_path, edits).then(result => {
       if (!signal.aborted) setLoaded(result)
     })
   }, [file_path, edits])
