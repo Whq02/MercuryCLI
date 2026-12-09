@@ -1,29 +1,40 @@
-# Bundled skills
+# Mercury skills
 
-The eight skills in this directory compile into the Mercury build. Each directory holds a `SKILL.md` (`description` with trigger first and sibling boundary, optional `argument-hint` and `user-invocable`, plus the body loaded on invocation). Three also carry on-demand `references/` (`extension-maker`, `image-generation`, `provider-apis`). None ships helper scripts; each works through Mercury's own tools (`Read`, `Document`, `Eval`, `Browser`, `Service`, `Crewmate`, `CrewBoard`, `mercury mcp add`, `mercury extensions …`) and project dependencies verified before use.
+This folder holds the source of nine of the skills Mercury bundles. Each skill is a directory with a `SKILL.md`: front matter (`description`, and optionally `argument-hint` and `user-invocable`) and the body Mercury loads when the skill runs. Three skills also carry a `references/` folder of pages the skill reads when it needs them: `extension-maker`, `image-generation` and `provider-apis`.
 
-| Skill | What it does |
+| Skill | Use |
 |---|---|
-| `code-review` | reviews local changes, a commit, a branch or a pull request with parallel finders and cross-family verification |
-| `deep-research` | runs multi-source research with a team captain on `CrewBoard`, adversarial claim refutation and a final spot-check |
-| `extension-maker` | scaffolds, repairs and validates a Mercury extension or source catalogue (`mercury extensions inspect`) |
-| `image-generation` | generates and edits images or video via `mercury-media`, reading live tool schemas and installed model rows |
-| `mcp-smithy` | builds an MCP server around a focused tool contract, proves it with the SDK client, and registers it with `mercury mcp add` when asked |
-| `provider-apis` | maps Mercury's provider roads (Anthropic Messages, OpenAI Responses, chat-completions and native codecs) with replay, caching, usage and proof invariants |
-| `research` | researches paper/document corpora with page-level evidence, `Document` creation/inspection, adaptive search and cited deliverables |
-| `skill-forge` | writes or repairs a Mercury `SKILL.md`, checking discovery, hint behavior and expansion through the real loader |
+| `cloud-runners` | running a command, CI shards or a Mercury agent on a rented or owned Linux machine with `mercury cloud` |
+| `code-review` | reviewing local changes, a commit, a branch or a pull request with mechanical checks, parallel finders and cross-family verification |
+| `deep-research` | multi-source research with angle fan-out, source extraction, independent verification and cited synthesis |
+| `extension-maker` | building or repairing a Mercury extension or catalogue |
+| `image-generation` | making or editing images and video with Mercury image generation: prompts, reference images, pixel art, pipelines, workflows and upscaling |
+| `mcp-smithy` | building an MCP server for a Mercury session and proving its tool contract |
+| `provider-apis` | building or changing a model-provider road: request shapes, streaming, tools, caching and usage |
+| `research` | researching papers or a document corpus and producing a cited report with document deliverables |
+| `skill-forge` | writing or fixing a Mercury `SKILL.md` and its discovery rules |
 
-## Editing and regenerating
+The reference pages of `provider-apis` cover:
+- Anthropic Messages;
+- the Responses roads of OpenAI, OpenRouter, xAI, OpenCode Zen and compatible endpoints;
+- the shared chat-completions transport;
+- the native chat roads of Moonshot/Kimi, DeepSeek, xAI, Meta, Z.AI, Gemini, Mistral, Qwen, MiniMax and Cohere;
+- the hosted chat roads of OpenRouter, Hugging Face, Nous, OpenCode Zen, Together, Groq, Cerebras, Fireworks, Melious and OrcaRouter;
+- local engines and custom endpoints: Mercury's engine, vLLM, SGLang, llama.cpp, Ollama, LM Studio and rented GPU hosts;
+- model ids, vendor source URLs, and loopback proof fixtures.
 
-Edit sources here, then regenerate `src/integrations/skills/bundled/`:
+## Generating the bundled copies
+
+`scripts/skills/gen-bundled.ts` turns each skill here into modules under `src/integrations/skills/bundled/`, which the build compiles in.
 
 ```bash
-bun run scripts/skills/gen-bundled.ts            # regenerate all; prune retired output
+bun run scripts/skills/gen-bundled.ts             # regenerate every skill
 bun run scripts/skills/gen-bundled.ts mcp-smithy  # regenerate one skill
-bun run scripts/skills/gen-bundled.ts --check    # check drift without writing
-bash scripts/skills/run-all.sh                   # run the bundled-skills suite
+bun run scripts/skills/gen-bundled.ts --check     # report drift without writing
 ```
 
-`mercury-skills/` is the source of truth (`[a-z0-9][a-z0-9_-]*` names). Full runs regenerate every skill and prune retired modules marked with `export const GENERATED_BY = 'scripts/skills/gen-bundled.ts'` (leaving hand-written modules untouched); targeted runs touch only the named skills. Register any newly added skill in `src/integrations/skills/bundled/index.ts` using the import and call lines `gen-bundled.ts` prints.
+A full run also removes the generated modules of a skill whose folder is gone; modules without the generator's `GENERATED_BY` marker stay. Skill names match `[a-z0-9][a-z0-9_-]*`. A new skill is registered in `src/integrations/skills/bundled/index.ts` with the import and call lines the generator prints.
 
-At runtime, skills with `references/` extract them once into a per-process temporary directory (never the user's config home) and prepend that base directory; reference-free skills load their body alone.
+The other bundled skills, such as `loop`, `schedule` and `keybindings`, are written directly in `src/integrations/skills/bundled/` and have no source here.
+
+When a skill with references runs, Mercury writes its references to a folder under its temporary directory (`bundled-skills/<version>-<nonce>`) and names that folder as the skill's base directory.
