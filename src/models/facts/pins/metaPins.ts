@@ -1,6 +1,6 @@
 import { deriveLiveModelName } from '../liveModelName.js'
 
-export const META_OBSERVED_AT = '2026-10-31'
+export const META_OBSERVED_AT = '2026-12-09'
 export const META_PRICING_PAGE = 'https://dev.meta.ai/docs/pricing-rate-limits'
 export const META_EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh'] as const
 
@@ -46,6 +46,7 @@ export const META_DISPLAY_PINS: readonly MetaDisplayPin[] = [
   { ...facts, id: 'muse-wonder-1.0', displayName: 'Muse Wonder 1.0', costInPerMtok: 4, cachedInPerMtok: 0.2, costOutPerMtok: 20, efforts: [...META_EFFORTS, 'max'] },
   { ...facts, id: 'muse-spark-1.2', displayName: 'Muse Spark 1.2' },
   { ...facts, id: 'muse-spark-1.1', displayName: 'Muse Spark 1.1' },
+  { ...facts, id: 'muse-ember-1.1', displayName: 'Muse Ember 1.1', outputMax: 524_288, costInPerMtok: 0.07, cachedInPerMtok: 0.002, costOutPerMtok: 0.35, efforts: [...META_EFFORTS, 'max'] },
   { ...facts, id: 'muse-ember-1.0', displayName: 'Muse Ember 1.0', observedAt: '2026-11-22', outputMax: 524_288, costInPerMtok: 0.1, cachedInPerMtok: 0.004, costOutPerMtok: 0.5, longContextThreshold: 200_000, longContext: { costInPerMtok: 0.3, cachedInPerMtok: 0.012, costOutPerMtok: 1.5 }, efforts: [...META_EFFORTS, 'max'] },
   { ...facts, ...contributor, id: 'muse-spark-1.3-contributor', displayName: 'Muse Spark 1.3 Contributor (training permitted)' },
   { ...facts, ...contributor, id: 'muse-spark-1.2-contributor', displayName: 'Muse Spark 1.2 Contributor (training permitted)' },
