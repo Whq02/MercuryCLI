@@ -59,7 +59,7 @@ export function makeConcourseControl(state: DaemonRunState, { concourseDispatchH
       if (requestId === undefined || requestId === '') {
         return { outcome: 'refused' as const, detail: `${SESSION_VERBS.answerCloudSeatAsk.daemon.action} requires requestId` }
       }
-      return settle(answerCloudSeatAsk(requestId, allow === true, by))
+      return settle(answerCloudSeatAsk(requestId, allow === true, by, sessionId))
     }
     if (action === SESSION_VERBS.answerAsk.daemon.action) {
       if (requestId === undefined || requestId === '') {

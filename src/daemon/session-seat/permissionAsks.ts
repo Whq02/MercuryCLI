@@ -603,11 +603,15 @@ export function answerCloudSeatAsk(
   requestId: string,
   allow: boolean,
   by: string,
+  sessionId?: string,
   dir?: string,
 ): { outcome: 'applied' | 'noop' | 'refused'; detail?: string } {
   const ask = pendingCloudSeat.get(requestId)
   if (ask === undefined) {
     return { outcome: 'noop', detail: `cloud-seat ask ${requestId} is no longer pending` }
+  }
+  if (sessionId !== undefined && ask.sessionId !== sessionId) {
+    return { outcome: 'refused', detail: `cloud-seat ask ${requestId} belongs to another session` }
   }
   pendingCloudSeat.delete(requestId)
   ask.cleanup()
