@@ -54,7 +54,7 @@ function validTerminalAuthFamilies(): string[] {
 function normalizeTerminalAuthFamily(raw: string): string | undefined {
   const lowered = raw.trim().toLowerCase()
   if (!lowered) return undefined
-  if (lowered === 'claude' || lowered === 'claudeai' || lowered === 'console') return 'anthropic'
+  if (lowered === 'claude' || lowered === 'claudeai') return 'anthropic'
   if (lowered === 'kimi') return 'moonshot'
   if (lowered === 'glm') return 'zai'
   if (lowered === 'grok') return 'xai'
@@ -114,7 +114,7 @@ function defaultWriteErr(text: string): void {
 
 export async function providerAuthLogin(
   familyRaw?: string,
-  opts: { email?: string; sso?: boolean; console?: boolean; key?: string; device?: boolean; coding?: boolean; region?: 'global' | 'mainland-cn' } = {},
+  opts: { email?: string; sso?: boolean; key?: string; device?: boolean; coding?: boolean; region?: 'global' | 'mainland-cn' } = {},
   io: ProviderAuthIo = {},
 ): Promise<{ ok: boolean; code: number; receipt: string }> {
   const out = io.writeOut ?? defaultWriteOut

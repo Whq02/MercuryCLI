@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { useRef, useState } from 'react'
 import { Box, Text, useInput } from '../../screen/themedRenderer.js'
-import { ConsoleOAuthFlow, type LoginFamilyFocus } from '../../models/sign-in/flow-cards/SignInFlow.js'
+import { SignInFlow, type LoginFamilyFocus } from '../../models/sign-in/flow-cards/SignInFlow.js'
 import { PopupForm } from '../../screen/overlays/PopupForm.js'
 import { usePopupCompact } from '../../screen/overlays/popupFormContext.js'
 import type { ScrollBoxHandle } from '../../screen/renderer/elements/ScrollBox.js'
@@ -59,7 +59,7 @@ export function Login({
     <PopupForm width={geometry.inner} rows={geometry.rowBudget} scrollRef={scrollRef}>
       <Box flexDirection="column">
         {receipt ? <LoginReceipt receipt={receipt.receipt} onDone={() => settleOpenai(receipt)} /> : (
-          <ConsoleOAuthFlow
+          <SignInFlow
             onDone={() => settle(true)}
             onCancel={() => settle(false)}
             onAccountChange={message => { accountReceipt.current = message }}
@@ -81,8 +81,7 @@ function LoginReceipt({ receipt, onDone }: { receipt: string; onDone: () => void
 
 export function parseFamilyFocus(token: string | undefined): LoginFamilyFocus | undefined {
   if (token?.startsWith('compat/')) return loginFamilyFocusFor(token)
-  const word = (token ?? '').toLowerCase()
-  return word === 'console' ? 'anthropic' : familyOfWord(word)
+  return familyOfWord((token ?? '').toLowerCase())
 }
 
 export async function call(

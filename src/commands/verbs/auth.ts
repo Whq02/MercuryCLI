@@ -20,7 +20,6 @@ import { logError } from '../../platform/logs/errorLog.js'
 import { recordSignIn } from '../../models/sign-in/account-ledger/signInLedger.js'
 import { OAuthService } from '../../models/sign-in/oauth/index.js'
 import {
-  createAndStoreApiKey,
   fetchAndStoreUserRoles,
   fetchProfileInfo,
   refreshSignInGrant,
@@ -57,8 +56,12 @@ function logoutPreservingOnboarding(): void {
 }
 
 export async function installOAuthTokens(tokens: OAuthTokens): Promise<{ stored: boolean }> {
+  if (!shouldUseClaudeAIAuth(tokens.scopes)) {
+    throw new Error(
+      'This token does not include the Claude subscription scope (user:inference). Sign in with a Claude subscription, or store an Anthropic API key in /logins.',
+    )
+  }
   logoutPreservingOnboarding()
-
   const rawProfile = tokens.profile
   const fetched =
     rawProfile === undefined ? await fetchProfileInfo(tokens.accessToken) : null
@@ -97,21 +100,11 @@ export async function installOAuthTokens(tokens: OAuthTokens): Promise<{ stored:
     throw new Error(saved.warning ?? 'the credential could not be saved to secure storage')
   }
   clearOAuthTokenCache()
-
-  if (!shouldUseClaudeAIAuth(tokens.scopes)) {
-    const apiKey = await createAndStoreApiKey(tokens.accessToken)
-    if (!apiKey) {
-      throw new Error(
-        'The server accepted the API key request but returned no key',
-      )
-    }
-  }
-
-  recordSignIn('anthropic', shouldUseClaudeAIAuth(tokens.scopes) ? 'oauth' : 'api-key')
+  recordSignIn('anthropic', 'oauth')
 
   clearOAuthTokenCache()
   clearApiKeyHelperCache()
-  return { stored: saved.stored || !shouldUseClaudeAIAuth(tokens.scopes) }
+  return { stored: saved.stored }
 }
 
 export async function finishOAuthInstall(tokens: OAuthTokens): Promise<string | null> {
@@ -134,12 +127,7 @@ function sslHintFor(error: unknown): string | undefined {
 export async function authLogin(opts: {
   email?: string
   sso?: boolean
-  console?: boolean
 }): Promise<void> {
-  const forcedMethod = getInitialSettings().credentials?.signInRoute
-  const loginWithClaudeAi = forcedMethod
-    ? forcedMethod === 'claudeai'
-    : !opts.console
   const forcedOrgUUID = getInitialSettings().credentials?.organisation
 
   const envRefreshToken = flagEnv('MERCURY_OAUTH_REFRESH_TOKEN')
@@ -147,7 +135,7 @@ export async function authLogin(opts: {
     const scopesRaw = flagEnv('MERCURY_OAUTH_SCOPES')
     if (!scopesRaw) {
       console.error(
-        'MERCURY_OAUTH_SCOPES must be set to the space-separated scope list the refresh token was issued with (for example "org:create_api_key user:profile user:inference").',
+        'MERCURY_OAUTH_SCOPES must be set to the space-separated scope list the refresh token was issued with (for example "user:profile user:inference").',
       )
       process.exit(1)
     }
@@ -193,7 +181,6 @@ export async function authLogin(opts: {
         process.stdout.write(`If it did not open, visit: ${manualUrl ?? autoUrl}\n`)
       },
       {
-        loginWithClaudeAi,
         ...(opts.sso ? { loginMethod: 'sso' as const } : {}),
         ...(opts.email ? { loginHint: opts.email } : {}),
         ...(forcedOrgUUID ? { orgUUID: forcedOrgUUID } : {}),

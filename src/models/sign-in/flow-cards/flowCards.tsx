@@ -198,9 +198,6 @@ export function waitingCard({
       ) : (
         <Text color={headline.warns ? tokens.warning : undefined} wrap="wrap">
           {headline.words}
-          {state.forcedMethod
-            ? ` (login method pre-selected: ${state.forcedMethod})`
-            : ''}
         </Text>
       )}
       {pastePromptUp ? (

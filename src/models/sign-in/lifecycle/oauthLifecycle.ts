@@ -166,13 +166,11 @@ async function doRefresh(retryCount: number, force: boolean): Promise<boolean> {
     if (!underLock?.refreshToken) return false
     if (!force && !isOAuthTokenExpired(underLock.expiresAt)) return false
     if (isOAuthRefreshKnownDead()) return false
+    if (!shouldUseClaudeAIAuth(underLock.scopes)) return false
 
     const usedRefreshToken = underLock.refreshToken
     try {
-      const refreshed = await refreshOAuthToken(
-        usedRefreshToken,
-        shouldUseClaudeAIAuth(underLock.scopes) ? {} : { scopes: underLock.scopes },
-      )
+      const refreshed = await refreshOAuthToken(usedRefreshToken)
       const saved = saveOAuthTokensIfNeeded(refreshed)
       if (!saved.success) holdUnsavedRefresh(refreshed, underLock, saved)
       clearOAuthTokenCache()

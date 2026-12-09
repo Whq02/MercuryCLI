@@ -11,7 +11,6 @@ import { generateCodeChallenge, generateCodeVerifier, generateState } from './cr
 import type { OAuthTokens } from '../oauth-shapes/types.js'
 
 type OAuthFlowOptions = {
-  loginWithClaudeAi?: boolean
   inferenceOnly?: boolean
   expiresIn?: number
   orgUUID?: string
@@ -41,9 +40,7 @@ export class OAuthService {
     const state = generateState()
     const port = await this.listener.start()
 
-    const loginWithClaudeAi = options?.loginWithClaudeAi === true
     const common = {
-      loginWithClaudeAi,
       port,
       codeChallenge,
       state,

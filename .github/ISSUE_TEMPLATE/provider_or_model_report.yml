@@ -12,7 +12,7 @@ body:
     attributes:
       label: Provider family
       options:
-        - Anthropic (Claude subscription, Console sign-in or API key)
+        - Anthropic (Claude subscription or API key)
         - OpenAI (ChatGPT subscription or API key)
         - OpenRouter
         - Google Gemini

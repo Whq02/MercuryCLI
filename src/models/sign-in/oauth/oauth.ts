@@ -4,11 +4,9 @@ import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
 type OauthConfig = {
   BASE_API_URL: string
-  CONSOLE_AUTHORIZE_URL: string
   SUBSCRIPTION_AUTHORIZE_URL: string
   SUBSCRIPTION_ORIGIN: string
   TOKEN_URL: string
-  API_KEY_URL: string
   ROLES_URL: string
   MANUAL_REDIRECT_URL: string
   CLIENT_ID: string
@@ -18,11 +16,9 @@ type OauthConfig = {
 
 const PRODUCTION_CONFIG: OauthConfig = {
   BASE_API_URL: 'https://api.anthropic.com',
-  CONSOLE_AUTHORIZE_URL: 'https://platform.claude.com/oauth/authorize',
   SUBSCRIPTION_AUTHORIZE_URL: 'https://claude.com/cai/oauth/authorize',
   SUBSCRIPTION_ORIGIN: 'https://claude.ai',
   TOKEN_URL: 'https://platform.claude.com/v1/oauth/token',
-  API_KEY_URL: 'https://api.anthropic.com/api/oauth/claude_cli/create_api_key',
   ROLES_URL: 'https://api.anthropic.com/api/oauth/claude_cli/roles',
   MANUAL_REDIRECT_URL: 'https://platform.claude.com/oauth/code/callback',
   CLIENT_ID: '9d1c250a-e61b-44d9-88ed-5944d1962f5e',
@@ -63,7 +59,6 @@ export function getAnthropicClientContractVersion(): string {
 
 export const MCP_CLIENT_METADATA_URL = 'https://claude.ai/oauth/claude-code-client-metadata'
 
-const CONSOLE_OAUTH_SCOPES = ['org:create_api_key', 'user:profile'] as const
 export const SUBSCRIPTION_OAUTH_SCOPES = [
   'user:profile',
   'user:inference',
@@ -71,10 +66,6 @@ export const SUBSCRIPTION_OAUTH_SCOPES = [
   'user:mcp_servers',
   'user:file_upload',
 ] as const
-
-export const ALL_OAUTH_SCOPES: string[] = [
-  ...new Set<string>([...CONSOLE_OAUTH_SCOPES, ...SUBSCRIPTION_OAUTH_SCOPES]),
-]
 
 export const INFERENCE_SCOPE = 'user:inference'
 export const PROFILE_SCOPE = 'user:profile'
@@ -104,11 +95,9 @@ export function getOauthConfig(): OauthConfig {
   const base = pinnedOauthBase()
   if (base !== undefined) {
     config.BASE_API_URL = base
-    config.CONSOLE_AUTHORIZE_URL = `${base}/oauth/authorize`
     config.SUBSCRIPTION_AUTHORIZE_URL = `${base}/oauth/authorize`
     config.SUBSCRIPTION_ORIGIN = base
     config.TOKEN_URL = `${base}/v1/oauth/token`
-    config.API_KEY_URL = `${base}/api/oauth/claude_cli/create_api_key`
     config.ROLES_URL = `${base}/api/oauth/claude_cli/roles`
     config.MANUAL_REDIRECT_URL = `${base}/oauth/code/callback`
   }

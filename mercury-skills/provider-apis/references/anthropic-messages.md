@@ -3,7 +3,7 @@
 ## Owners and account identity
 
 - `src/models/roads/anthropic/streamCore.ts` builds and consumes Messages; `src/models/roads/anthropic/anthropicClientFactory.ts` constructs `src/models/roads/anthropic/anthropicClient.ts`.
-- `src/models/roads/anthropic/anthropicLogin.ts` and `src/models/sign-in/credentials/auth.ts` separate subscription OAuth, Console OAuth key minting and pasted API keys. Organization-scoped keys carry workspace identity via `src/models/roads/anthropic/anthropicWorkspace.ts` across Messages, token counting, catalogue and auth headers (exact account-admission and subscription betas remain **UNRESOLVED** publicly).
+- `src/models/roads/anthropic/anthropicLogin.ts` and `src/models/sign-in/credentials/auth.ts` separate subscription OAuth and pasted API keys. Organization-scoped keys carry workspace identity via `src/models/roads/anthropic/anthropicWorkspace.ts` across Messages, token counting, catalogue and auth headers (exact account-admission and subscription betas remain **UNRESOLVED** publicly).
 - `src/models/roads/slotSwitch.ts` retargets subsequent requests only; constructed clients snapshot subscription auth, and `src/engine/requests/withRetry.ts` re-resolves after a racing 401. Never retarget an in-flight request.
 - `src/models/roads/anthropic/requestParams.ts` owns extras, effort, model betas and cache TTL; `src/models/roads/anthropic/cacheAndUsage.ts` owns cache breakpoints and usage folds.
 
