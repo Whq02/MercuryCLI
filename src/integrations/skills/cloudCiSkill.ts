@@ -71,6 +71,7 @@ export type CloudCiProfile = {
 export type CloudCiGrant = {
   target: string
   capUsd?: number
+  maxNetworkUsd?: number
   maxSeconds: number
   maxShards: number
 }
@@ -1369,6 +1370,12 @@ export function composeCloudCiArgs(profile: CloudCiProfile, grant: CloudCiGrant)
   } else if (grant.capUsd !== undefined) {
     throw new Error(`${vendor === 'vast' ? 'Vast.ai' : 'A saved box'} target does not accept capUsd.`)
   }
+  if (grant.maxNetworkUsd !== undefined) {
+    if (vendor !== 'vast') throw new Error('--max-network-usd applies only to --target vast.')
+    if (!Number.isFinite(grant.maxNetworkUsd) || grant.maxNetworkUsd <= 0 || grant.maxNetworkUsd > 10_000) {
+      throw new Error('Grant maxNetworkUsd must be a positive dollar amount up to $10,000.')
+    }
+  }
 
   if (!Number.isInteger(grant.maxShards) || grant.maxShards < 1 || grant.maxShards > MAX_SHARDS) {
     throw new Error(`Grant maxShards must be an integer between 1 and ${MAX_SHARDS}.`)
@@ -1413,8 +1420,10 @@ export function composeCloudCiArgs(profile: CloudCiProfile, grant: CloudCiGrant)
   if (vendor === 'modal' && grant.capUsd !== undefined) {
     args.push('--cap-usd', String(grant.capUsd))
   }
+  if (vendor === 'vast' && grant.maxNetworkUsd !== undefined) {
+    args.push('--max-network-usd', String(grant.maxNetworkUsd))
+  }
   args.push('--shards', String(shards), '--parallel', String(parallel), '--max-seconds', String(maxSeconds))
-
   if (profile.runtime?.kind === 'image') {
     if (!IMAGE_NAME_RE.test(profile.runtime.image)) {
       throw new Error(`Invalid container image "${profile.runtime.image}" in ${CLOUD_CI_PROFILE_REL}.`)

@@ -2,13 +2,19 @@ import { createHash, randomUUID } from 'node:crypto'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { BOOT_FACE_READY } from '../lib/bootFace.ts'
 import { builtDist } from '../lib/builtProduct.ts'
+import { captureEngineEntry, resolveCaptureDriver, vshotBudgetMs } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
+import { startFixtureApi } from '../lib/fixtureApi.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 
+const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
+const { reapDaemonFoldersSync } = createRequire(import.meta.url)('../lib/proofScratch.cjs') as { reapDaemonFoldersSync: (folders: string[], graceMs?: number) => void }
 let failures = 0
 const check = (label: string, ok: boolean, detail: unknown): void => {
   if (!ok) failures++
@@ -219,6 +225,75 @@ try {
 
   const runnersDir = join(config, 'host', 'runners')
   check('every started runner record exists and ended released', existsSync(runnersDir) && readdirSync(runnersDir).filter(name => name.endsWith('.json')).length === 4, { files: existsSync(runnersDir) ? readdirSync(runnersDir) : [] })
+
+  const driver = process.platform === 'win32' ? undefined : resolveCaptureDriver()
+  if (driver && driver.kind !== 'unavailable') {
+    mkdirSync(join(repo, '.github', 'workflows'), { recursive: true })
+    writeFileSync(join(repo, 'Dockerfile'), 'FROM debian:12\n')
+    writeFileSync(join(repo, '.github', 'workflows', 'ci.yml'), 'on: [push]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: sleep 60\n')
+    git('add', '.'); git('commit', '-qm', 'ci')
+    const PANEL_KEY = 'proof-key-cloud-vast-panel-not-a-real-key-0001'
+    const seeded = JSON.parse(readFileSync(join(config, '.mercury.json'), 'utf8')) as { primaryApiKey?: string; customApiKeyResponses?: { approved?: string[] } }
+    seeded.primaryApiKey = PANEL_KEY
+    seeded.customApiKeyResponses = { approved: [...(seeded.customApiKeyResponses?.approved ?? []), PANEL_KEY.slice(-20)] }
+    writeFileSync(join(config, '.mercury.json'), JSON.stringify(seeded))
+    writeFileSync(join(config, 'settings.json'), JSON.stringify({ cloudRunners: { mode: 'ask' }, guardrails: { allow: ['Bash'] }, view: { reducedMotion: true }, activity: { tips: { enabled: false } } }))
+    const BARE_CI = `'${node}' '${dist}' cloud ci`
+    const api = await startFixtureApi([
+      { kind: 'text', text: 'FIRST-REPLY' },
+      { kind: 'text', text: 'VAST-READY' },
+      { kind: 'tool_use', name: 'Bash', input: { command: BARE_CI, description: 'cloud CI' } },
+      { kind: 'text', text: 'LIMIT-SEEN' },
+      { kind: 'text', text: 'ok', whenBody: '{"role":"user","content":"test"}' },
+    ], { jsonForNonStream: true })
+    try {
+      chargeMode = 'bound'; chargeCalls = 0
+      const ESC = '\x1b', DOWN = `${ESC}[B`, BS = '\x7f'
+      const gate = (awaitText: string, data: string, mark?: string) => ({ requireAwait: true, awaitText, awaitSettleTicks: 3, data, ...(mark ? { mark } : {}) })
+      const sends = [
+        { requireAwait: true, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, awaitSettleTicks: 3, data: '\r' },
+        gate('? for shortcuts', 'hello\r'),
+        gate('FIRST-REPLY', '/cloud\r'),
+        gate('↵ set it up', '\r'),
+        gate('This project’s CI', DOWN),
+        gate('› Save it and go on', '\r'),
+        gate('Which machine?', DOWN + DOWN),
+        gate('› Vast.ai', '\r'),
+        gate('Vast.ai offer id', '\r'),
+        gate('Hourly price ceiling, in USD', BS.repeat(8) + '0.30\r'),
+        gate('Network charge limit, in USD', BS.repeat(8) + '0.01\r'),
+        gate('How many runs may this session start?', BS + '1\r'),
+        gate('Grant this session CI runs', DOWN, 'panel-grant'),
+        gate('› Grant 1 run on vast', '\r'),
+        gate('CI is set up for this session on vast', ESC),
+        gate('VAST-READY', 'run it\r'),
+        gate('LIMIT-SEEN', '', 'panel-done'),
+      ]
+      const out = join(work, 'panel.json'), cfg = join(work, 'panel.cfg.json')
+      writeFileSync(cfg, JSON.stringify({ argv: [node, dist], cwd: repo, cols: 150, rows: 50, total: 1200, sends, readyText: 'LIMIT-SEEN', readySettleTicks: 3, stableTicks: 3, out }))
+      const panelEnv: NodeJS.ProcessEnv = { ...env, LANG: 'en_US.UTF-8', ANTHROPIC_BASE_URL: api.url, MERCURY_BOOT_PREFLIGHT: '0', MERCURY_LIVE_GLYPHS: '0', MERCURY_LIVE_CLOCK: '0', NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE }
+      delete panelEnv.TERM
+      const engine = spawn(driver.python, [captureEngineEntry(driver, REPO_ROOT), cfg], { env: panelEnv, stdio: ['ignore', 'ignore', 'pipe'] })
+      let stderr = ''
+      engine.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString('utf8') })
+      const wall = setTimeout(() => { stderr += '\nthe capture wall was reached'; engine.kill('SIGKILL') }, vshotBudgetMs(180_000))
+      const status = await new Promise<number | null>(done => engine.on('exit', code => { clearTimeout(wall); done(code) }))
+      reapDaemonFoldersSync([config])
+      type Grid = Array<Array<{ c: string }>>
+      const captured = existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')) as { marks?: Array<{ label: string; grid: Grid }> } : null
+      const grantGrid = captured?.marks?.find(mark => mark.label === 'panel-grant')?.grid ?? []
+      const grantText = grantGrid.map(row => row.map(cell => cell.c).join('').trimEnd()).flatMap(line => { const m = /^.{24}│ │ (.*?)\s*│ │/.exec(line); return m ? [m[1]!] : [] }).join(' ').replace(/\s+/g, ' ')
+      const bodies = api.messageRequests().map(request => JSON.stringify(request.body))
+      const readyBody = bodies.find(body => body.includes('Reply with one line saying CI is ready')) ?? ''
+      const readyNote = /Action: run [^"]*?start nothing now\./.exec(readyBody.replaceAll('\\n', '\n'))?.[0] ?? ''
+      type Block = { type?: string; text?: string; content?: unknown }
+      const toolResults = api.messageRequests().flatMap(request => ((request.body as { messages?: Array<{ content?: unknown }> }).messages ?? []).flatMap(message => Array.isArray(message.content) ? (message.content as Block[]).filter(block => block.type === 'tool_result').map(block => typeof block.content === 'string' ? block.content : (block.content as Block[]).map(part => part.text ?? '').join('')) : []))
+      const limitResult = toolResults.find(text => text.includes('network charges')) ?? toolResults.join(' || ')
+      check('the /cloud CI grant carries --max-network-usd onto the card and the granted run, reports bare-ssh in the ready note, and stops and destroys the machine at the chosen bound', status === 0 && grantText.includes('destroys the machine at $0.01 or after 5 min unable to read them') && readyNote.includes('bare-ssh') && !readyNote.includes('Dockerfile') && live.size === 0 && destroyed.includes(80005) && limitResult.includes('network charges reached $0.012 (limit $0.01: $0.004 out, $0.008 in)') && limitResult.split('network charges reached').length === 2, { status, grantText: grantText.slice(0, 1200), readyNote, limitResult, destroyed, stderr: stderr.slice(-400) })
+    } finally {
+      await api.close()
+    }
+  }
 } finally {
   vast.closeAllConnections()
   vast.close()

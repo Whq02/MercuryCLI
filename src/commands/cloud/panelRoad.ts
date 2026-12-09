@@ -6,6 +6,7 @@ import { hostKeySavedWords, reachBox } from '../../models/hosting/compute/firstC
 import { listRunnerRecords, readRunnerRecord, type RunnerRecord } from '../../models/hosting/compute/lease.js'
 import { prepareVastRental } from '../../models/hosting/compute/rental.js'
 import { checked, remote } from '../../models/hosting/compute/transport.js'
+import { VAST_DEFAULT_MAX_NETWORK_USD } from '../../models/hosting/compute/vastNetworkWatch.js'
 import { runnerNeeds } from '../../models/hosting/compute/workspace.js'
 import { modalComputeRate } from '../../models/hosting/costs.js'
 import { hostRunner, localKeyPath } from '../../models/hosting/ssh.js'
@@ -28,7 +29,7 @@ import { CLOUD_WORDS as words } from './words.js'
 type Ask = Parameters<LlmHostRoad>[0]
 type Emit = Parameters<LlmHostRoad>[1]
 type Rented = 'modal' | 'vast'
-type Machine = { target: string; capUsd?: number; vast?: { askId?: number; maxHourlyUsd?: number } }
+type Machine = { target: string; capUsd?: number; vast?: { askId?: number; maxHourlyUsd?: number; maxNetworkUsd?: number } }
 type Standing = 'running' | 'clear' | 'ended'
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -179,7 +180,7 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
     } catch (error) { return errorMessage(error) }
   }
 
-  const ready = async (machine: Machine, maxSeconds: number): Promise<{ ok: true; words: string; hourly?: number } | { ok: false; words: string }> => {
+  const ready = async (machine: Machine, maxSeconds: number): Promise<{ ok: true; words: string; hourly?: number; networkFree?: boolean } | { ok: false; words: string }> => {
     const bounded = AbortSignal.any([signal, AbortSignal.timeout(45_000)])
     try {
       if (machine.target.startsWith('box:')) {
@@ -194,11 +195,18 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
         return typeof checkedKey === 'string' ? { ok: false, words: checkedKey + ' · replace the token under MODAL' } : { ok: true, words: 'Modal accepted the token · nothing is rented until a run starts' }
       }
       const askId = machine.vast?.askId
-      const { offer } = await prepareVastRental(vastOffer(maxSeconds, askId), bounded)
-      return { ok: true, hourly: offer.dphTotal, words: `Vast.ai accepted the key · ${askId === undefined ? 'the machine Mercury picks' : 'offer ' + askId} is ${money(offer.dphTotal)}/hr with its disk now · nothing is rented until a run starts` }
+      const { offer, facts } = await prepareVastRental(vastOffer(maxSeconds, askId), bounded)
+      return { ok: true, hourly: offer.dphTotal, networkFree: facts.inetUpCostPerGb === 0 && facts.inetDownCostPerGb === 0, words: `Vast.ai accepted the key · ${askId === undefined ? 'the machine Mercury picks' : 'offer ' + askId} is ${money(offer.dphTotal)}/hr with its disk now · nothing is rented until a run starts` }
     } catch (error) {
       return { ok: false, words: (bounded.aborted && !signal.aborted ? `${machine.target} did not answer in 45 s` : errorMessage(error)) }
     }
+  }
+
+  const askNetworkLimit = async (failed: string): Promise<number | null | string> => {
+    const bound = usd(await typed('cloud-network-limit', 'Network charge limit, in USD', 'Mercury checks Vast.ai’s per-instance network charges every 15 s and destroys the machine at this limit (or after 5 min unable to read them).', String(VAST_DEFAULT_MAX_NETWORK_USD)) ?? '')
+    if (bound === undefined) return signal.aborted ? null : `Give a positive dollar amount for the network charge limit · ${failed}`
+    if (bound > 10_000) return `Give a network charge limit up to $10,000 · ${failed}`
+    return bound
   }
 
   const chooseMachine = async (initial: string | undefined): Promise<Machine | undefined> => {
@@ -271,13 +279,20 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
     if (check.hourly !== undefined) {
       const ceiling = usd(await typed('cloud-ceiling', 'Hourly price ceiling, in USD', `That machine is ${money(check.hourly)}/hr with its disk now. Prices move: a run rents only when the price then is at or under this.`, (Math.ceil(check.hourly * 120) / 100).toFixed(2)) ?? '')
       if (ceiling === undefined) return ''
-      machine = { ...chosen, vast: { ...chosen.vast, maxHourlyUsd: ceiling } }
+      let maxNetworkUsd: number | undefined
+      if (!check.networkFree) {
+        const bound = await askNetworkLimit('nothing was granted')
+        if (bound === null) return ''
+        if (typeof bound === 'string') return bound
+        maxNetworkUsd = bound
+      }
+      machine = { ...chosen, vast: { ...chosen.vast, maxHourlyUsd: ceiling, ...(maxNetworkUsd === undefined ? {} : { maxNetworkUsd }) } }
     }
     const runs = Number((await typed('cloud-runs', 'How many runs may this session start?', `Each run starts the saved command on ${machine.target}. The grant ends with this session, or when you take it back here.`, '5') ?? '').trim())
     if (!Number.isInteger(runs) || runs < 1 || runs > 100) return signal.aborted ? '' : 'Give a whole number of runs from 1 to 100 · nothing was granted'
     let composed: ReturnType<typeof composeCloudCiArgs>
     try {
-      composed = composeCloudCiArgs(saved.profile, { target: machine.target, ...(machine.capUsd === undefined ? {} : { capUsd: machine.capUsd }), maxSeconds: saved.profile.limits.maxSeconds, maxShards: saved.profile.shards?.total ?? 1 })
+      composed = composeCloudCiArgs(saved.profile, { target: machine.target, ...(machine.capUsd === undefined ? {} : { capUsd: machine.capUsd }), ...(machine.vast?.maxNetworkUsd === undefined ? {} : { maxNetworkUsd: machine.vast.maxNetworkUsd }), maxSeconds: saved.profile.limits.maxSeconds, maxShards: saved.profile.shards?.total ?? 1 })
     } catch (error) { return `${errorMessage(error)} · nothing was granted` }
     const start = await startCard(repo, composed.args)
     if ('refused' in start) return `${start.refused} · nothing was granted`
@@ -289,7 +304,7 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
       'STOP · a run under RUNNERS here, or with mercury cloud down <runner> · the grant ends with this session, or when you take it back here',
     ], willRun: 'Nothing is rented now. A run starts when you ask for one in the chat.', rows: [{ value: 'grant', label: `Grant ${plural(runs, 'run')} on ${machine.target}` }, { value: 'cancel', label: 'Cancel' }] })
     if (granted !== 'grant') return ''
-    const grant: CiGrant = { session, repo, logDir: scratchpadDirFor(workspace.originalCwd, session), digest: saved.digest, target: machine.target, ...(machine.capUsd === undefined ? {} : { capUsd: machine.capUsd }), ...(machine.vast?.maxHourlyUsd === undefined ? {} : { vast: { ...(machine.vast.askId === undefined ? {} : { askId: machine.vast.askId }), maxHourlyUsd: machine.vast.maxHourlyUsd } }), maxSeconds: composed.maxSeconds, maxShards: composed.shards, runs, runsLeft: runs }
+    const grant: CiGrant = { session, repo, logDir: scratchpadDirFor(workspace.originalCwd, session), digest: saved.digest, target: machine.target, ...(machine.capUsd === undefined ? {} : { capUsd: machine.capUsd }), ...(machine.vast?.maxHourlyUsd === undefined ? {} : { vast: { ...(machine.vast.askId === undefined ? {} : { askId: machine.vast.askId }), maxHourlyUsd: machine.vast.maxHourlyUsd, ...(machine.vast.maxNetworkUsd === undefined ? {} : { maxNetworkUsd: machine.vast.maxNetworkUsd }) } }), maxSeconds: composed.maxSeconds, maxShards: composed.shards, runs, runsLeft: runs }
     await grantCi(grant, (args, io) => cloudCommand(args, { ...io, mode: 'auto' }))
     const receipt = await connector.sendWords(`${renderCloudCiSkill(saved.profile, { target: machine.target })}\n${words.ready(machine.target, runs)}`, { metaFrom: { command: 'cloud' } })
     return { ok: true, words: `CI is set up for this session on ${machine.target} · ${plural(runs, 'run')} · ${receipt.state === 'refused' ? 'the session did not take the note (' + receipt.detail + '): tell it to run mercury cloud ci' : 'ask for a run in the chat'}` }
@@ -304,6 +319,13 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
     if (repo === undefined) return words.notARepo
     const machine = await chooseMachine(undefined)
     if (!machine) return ''
+    let maxNetworkUsd: number | undefined
+    if (machine.vast !== undefined) {
+      const bound = await askNetworkLimit('nothing was started')
+      if (bound === null) return ''
+      if (typeof bound === 'string') return bound
+      maxNetworkUsd = bound
+    }
     const task = (await typed('cloud-task', 'What should the agent do?', 'It gets your committed work only, so commit first. It runs without permission prompts as the SSH user on that machine.', '') ?? '').trim()
     if (task === '') return ''
     const model = await typed('cloud-model', 'Model for the agent', 'This computer makes the agent’s model calls on your accounts. Blank uses your default model.', connector.modelFacts().effective)
@@ -318,7 +340,7 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
       if (!Number.isInteger(count) || count < 1) return signal.aborted ? '' : 'Give a whole number of model calls, one or more · nothing was started'
       maxCalls = count
     }
-    const args = ['agent', '--target', machine.target, ...(machine.capUsd === undefined ? [] : ['--cap-usd', String(machine.capUsd)]), '--model-budget', String(budget), ...(maxCalls === undefined ? [] : ['--max-calls', String(maxCalls)]), ...(chosenModel ? ['--model', chosenModel] : []), '--', task]
+    const args = ['agent', '--target', machine.target, ...(machine.capUsd === undefined ? [] : ['--cap-usd', String(machine.capUsd)]), ...(maxNetworkUsd === undefined ? [] : ['--max-network-usd', String(maxNetworkUsd)]), '--model-budget', String(budget), ...(maxCalls === undefined ? [] : ['--max-calls', String(maxCalls)]), ...(chosenModel ? ['--model', chosenModel] : []), '--', task]
     const stop = new AbortController()
     const sink = lineSink()
     let card: string[] = []

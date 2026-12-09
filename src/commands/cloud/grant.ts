@@ -23,7 +23,7 @@ export type CiGrant = {
   readonly digest: string
   readonly target: string
   readonly capUsd?: number
-  readonly vast?: { readonly askId?: number; readonly maxHourlyUsd: number }
+  readonly vast?: { readonly askId?: number; readonly maxHourlyUsd: number; readonly maxNetworkUsd?: number }
   readonly maxSeconds: number
   readonly maxShards: number
   readonly runs: number
@@ -41,8 +41,9 @@ const BARE_CI = /(?:^|\s)cloud\s+ci(?:\s+--json)?\s*$/
 const held = new Map<string, Held>()
 let swept = false
 
-export const vastOffer = (maxSeconds: number, askId: number | undefined): VastRentSpec => ({ vendor: 'vast', maxMs: maxSeconds * 1000, idleMs: 300_000, ...(askId === undefined ? {} : { askId }) })
-
+export const vastOffer = (maxSeconds: number, askId: number | undefined, maxNetworkUsd?: number): VastRentSpec => ({
+  vendor: 'vast', maxMs: maxSeconds * 1000, idleMs: 300_000, ...(askId === undefined ? {} : { askId }), ...(maxNetworkUsd === undefined ? {} : { maxNetworkUsd }),
+})
 function addressFile(session: string): string {
   if (!/^[0-9a-f-]{36}$/.test(session)) throw new Error('A cloud grant is named by a session id.')
   return join(hostDirectory(), 'grants', session)
@@ -95,13 +96,13 @@ async function composed(grant: CiGrant, signal: AbortSignal): Promise<string[] |
   let target = grant.target
   if (grant.vast !== undefined) {
     try {
-      const { offer } = await prepareVastRental(vastOffer(grant.maxSeconds, grant.vast.askId), signal)
+      const { offer } = await prepareVastRental(vastOffer(grant.maxSeconds, grant.vast.askId, grant.vast.maxNetworkUsd), signal)
       if (offer.dphTotal > grant.vast.maxHourlyUsd) return { refused: words.vastDearer(offer.dphTotal, grant.vast.maxHourlyUsd) }
       target = `vast:${offer.id}`
     } catch (error) { return { refused: errorMessage(error) } }
   }
   try {
-    return composeCloudCiArgs(saved.profile, { target, ...(grant.capUsd === undefined ? {} : { capUsd: grant.capUsd }), maxSeconds: grant.maxSeconds, maxShards: grant.maxShards }).args
+    return composeCloudCiArgs(saved.profile, { target, ...(grant.capUsd === undefined ? {} : { capUsd: grant.capUsd }), ...(grant.vast?.maxNetworkUsd === undefined ? {} : { maxNetworkUsd: grant.vast.maxNetworkUsd }), maxSeconds: grant.maxSeconds, maxShards: grant.maxShards }).args
   } catch (error) { return unfit(error) }
 }
 

@@ -269,7 +269,9 @@ their machines, add it under `MY COMPUTERS`.
    none: set `"command"` in it and choose CI again. `mercury cloud profile`
    prints the same reading outside a session, and `--save` writes it.
 3. Choose the machine: a saved computer, Modal with the compute cap for one
-   run, or Vast.ai with a ceiling on the hourly price. For Vast.ai you can
+   run, or Vast.ai with a ceiling on the hourly price and, when the machine's
+   network is priced, a network charge limit (default `$1.00`, watched every
+   15 s as for `mercury cloud ci --max-network-usd`). For Vast.ai you can
    name an offer id from its site to get a larger machine; blank lets
    Mercury pick one, and the card shows its price.
 4. Mercury checks the machine. A saved computer is reached over SSH and must
