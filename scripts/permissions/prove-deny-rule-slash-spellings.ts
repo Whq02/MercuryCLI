@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { withFixtureRunner } from '../lib/builtProduct.ts'
+import { slashed } from '../lib/platformPath.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
 const SECRET = 'slash-spellings-secret-7f3a'
@@ -10,12 +11,19 @@ const folder = realpathSync(mkdtempSync(join(tmpdir(), 'deny-slash-spellings-'))
 const keys = join(folder, 'secret', 'keys.txt')
 mkdirSync(join(folder, 'secret'), { recursive: true })
 writeFileSync(keys, `${SECRET}\n`)
-const rule = `Read(//${folder.replace(/^\/+/, '')}/secret/**)`
-const spellings = [
-  { id: 'toolu_plain', label: 'as written', path: keys },
-  { id: 'toolu_one', label: 'with one more leading slash', path: `/${keys}` },
-  { id: 'toolu_two', label: 'with two more leading slashes', path: `//${keys}` },
-]
+const forward = slashed(folder)
+const rule = `Read(//${forward.replace(/^\/+/, '')}/secret/**)`
+const spellings = process.platform === 'win32'
+  ? [
+      { id: 'toolu_plain', label: 'as written', path: keys },
+      { id: 'toolu_forward', label: 'with forward slashes', path: `${forward}/secret/keys.txt` },
+      { id: 'toolu_drive', label: 'as a /<drive>/ path', path: `/${forward[0]!.toLowerCase()}${forward.slice(2)}/secret/keys.txt` },
+    ]
+  : [
+      { id: 'toolu_plain', label: 'as written', path: keys },
+      { id: 'toolu_one', label: 'with one more leading slash', path: `/${keys}` },
+      { id: 'toolu_two', label: 'with two more leading slashes', path: `//${keys}` },
+    ]
 
 let failures = 0
 function check(label: string, ok: boolean, detail = ''): void {
@@ -47,7 +55,7 @@ try {
       for (const row of spellings) {
         const result = resultOf(requests, row.id)
         const text = JSON.stringify(result?.content ?? '')
-        check(`a Read of the denied file ${row.label} is answered, refused, and carries none of the file`, result !== undefined && result.is_error === true && !text.includes(SECRET), text.slice(0, 300))
+        check(`a Read of the denied file ${row.label} is refused by the rule and carries none of the file`, result?.is_error === true && text.includes(`is denied by the rule ${rule}`) && !text.includes(SECRET), text.slice(0, 300))
       }
     },
     { argv: ['--sovereign', '--block-tools', rule] },
