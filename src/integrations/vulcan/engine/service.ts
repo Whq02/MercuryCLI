@@ -1,6 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { VULCAN_ADDON_DIGEST } from '../addonFiles.generated.js'
-import { injectVulcanWorkerScript, installVulcanWorkerAddon } from '../addonInstaller.js'
+import { injectVulcanWorkerScript, installVulcanWorkerAddon, vulcanAddonDigest } from '../addonInstaller.js'
 import { listVulcanInstances, prepareVulcanInstance, vulcanInstanceDir, vulcanInstancesDir, type VulcanInstance } from '../instances.js'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import * as path from 'node:path'
@@ -622,7 +621,7 @@ async function runJobOf(this: EngineJobService, job: EngineJob, worker: number):
     const bridged = !job.request.media
     if (bridged) await installVulcanWorkerAddon(job.treePath)
     const hashes = engineTreeHashes(job.tree)
-    if (bridged) hashes.key = createHash('sha256').update(hashes.key).update(VULCAN_ADDON_DIGEST).digest('hex')
+    if (bridged) hashes.key = createHash('sha256').update(hashes.key).update(vulcanAddonDigest()).digest('hex')
     const seed = seedEngineTree(this.projectRoot, job.treePath, hashes.key)
     rmSync(vulcanInstancesDir(job.treePath), { recursive: true, force: true })
     record.importCache = { key: hashes.key, hit: seed.hit, ran: false, seededFrom: seed.seededFrom, stored: false }
