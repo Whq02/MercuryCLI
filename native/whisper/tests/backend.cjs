@@ -11,7 +11,7 @@ async function main() {
   const handle = await addon.loadModel(resolve(model), true)
   try {
     const info = addon.modelInfo(handle)
-    assert.equal(info.backend, expected)
+    if (expected !== undefined) assert.equal(info.backend, expected)
     const pcm = wav.subarray(data + 8, data + 8 + wav.readUInt32LE(data + 4))
     const first = await addon.transcribe(handle, pcm, { language: 'en' })
     assert.ok(first.text.trim(), 'the speech fixture produced no transcript')

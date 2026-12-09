@@ -103,6 +103,9 @@ jobs:
           rustc -vV | tee "$RUNNER_TEMP/whisper-probe/rust.txt"
           bun run scripts/vendor/build-native.ts "${flags[@]}" --pack whisper --target "$PACK_TARGET" --force --verbose 2>&1 | tee "$RUNNER_TEMP/whisper-probe/build.log"
           bun run scripts/vendor/build-native.ts "${flags[@]}" --pack whisper --check --target "$PACK_TARGET" 2>&1 | tee "$RUNNER_TEMP/whisper-probe/check.log"
+      - name: The Vulkan loader is only a delay-load import of the pack
+        if: matrix.target == 'windows-x64'
+        run: node native/whisper/tests/delay-imports.cjs vendor/native/win32-x64/mercury_native_whisper.win32-x64.node vulkan-1.dll
       - name: Load the pack with host and vendored Node
         shell: bash
         env:
@@ -186,8 +189,26 @@ jobs:
           path: probe
       - run: bun install --frozen-lockfile
       - run: bun scripts/vendor/fetch-whisper-models.ts --model tiny.en-q5_1
-      - name: Transcribe using the GPU-enabled binary with no Vulkan loader
+      - name: Transcribe on the CPU with the Vulkan loader moved aside
         shell: pwsh
         run: |
-          if (Test-Path "$env:SystemRoot/System32/vulkan-1.dll") { throw 'The no-runtime proof needs a clean runner without the Vulkan loader' }
-          node native/whisper/tests/backend.cjs probe/mercury_native_whisper.win32-x64.node vendor/whisper-models/ggml-tiny.en-q5_1.bin cpu
+          $loader = Join-Path $env:SystemRoot 'System32\vulkan-1.dll'
+          $aside = "$loader.aside"
+          Add-Type -Namespace Probe -Name Loader -MemberDefinition '[DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr LoadLibraryExW(string name, IntPtr file, uint flags);'
+          if (Test-Path $loader) {
+            takeown /f $loader | Out-Null
+            icacls $loader /grant '*S-1-5-32-544:F' | Out-Null
+            Move-Item $loader $aside
+          }
+          try {
+            if ([Probe.Loader]::LoadLibraryExW('vulkan-1.dll', [IntPtr]::Zero, 0x800) -ne [IntPtr]::Zero) { throw 'A Vulkan loader is still reachable from System32' }
+            node native/whisper/tests/backend.cjs probe/mercury_native_whisper.win32-x64.node vendor/whisper-models/ggml-tiny.en-q5_1.bin cpu
+            if ($LASTEXITCODE -ne 0) { throw "backend.cjs exited $LASTEXITCODE" }
+          } finally {
+            if (Test-Path $aside) { Move-Item $aside $loader }
+          }
+      - name: Transcribe on this runner's own Vulkan loader, which has no GPU behind it
+        shell: pwsh
+        run: |
+          (Get-Item (Join-Path $env:SystemRoot 'System32\vulkan-1.dll')).VersionInfo | Format-List FileDescription, FileVersion
+          node native/whisper/tests/backend.cjs probe/mercury_native_whisper.win32-x64.node vendor/whisper-models/ggml-tiny.en-q5_1.bin
