@@ -20,7 +20,7 @@ The operator's own screen for this is `/cloud`: the mode, the keys and machines,
 | Target | Who rents it | Who stops the billing |
 |---|---|---|
 | `box:NAME` | The operator. Any Linux machine reachable by SSH: a Runpod pod, a Vast.ai, Lambda, DigitalOcean, Hyperstack or Verda instance, or a VM. Save it once with `mercury host add NAME --ssh HOST --os linux` (`--user`, `--port`, `--key` as needed). | The operator, at the provider. Mercury removes its own folder, processes and containers and never powers the machine off. |
-| `modal:im-ID` | Mercury rents a Modal sandbox (2 cores, 4 GiB) from that image. Needs `--cap-usd` and a Modal token connected in `/llmhost`. | Modal. Mercury turns the cap into a lifetime set when the sandbox is created; the `lease` row carries `pricePerHour` and `expiresAt`. |
+| `modal:im-ID` | Mercury rents a Modal sandbox (2 cores, 4 GiB) from that image. Needs `--cap-usd` and a Modal token attached in `/cloud`. | Modal. Mercury turns the cap into a lifetime set when the sandbox is created; the `lease` row carries `pricePerHour` and `expiresAt`. |
 
 Hugging Face is not a target: it has model endpoints, no shell. Mercury rents only where the provider enforces the stop, which today is Modal: the limits are in [the Sandbox reference](https://modal.com/docs/reference/modal.Sandbox) and the rates on [the pricing page](https://modal.com/pricing). Before you state any provider's limit or price, read its current page with WebFetch.
 
@@ -63,4 +63,4 @@ Hugging Face is not a target: it has model endpoints, no shell. Mercury rents on
 | `is outside this cloud runner’s models` | Start again with `--also-model`. |
 | `folder … is gone` | The time limit passed or it was taken down. The fetched ref holds what came back. |
 | `this process runs from source` | Run an installed Mercury, or `dist/mercury.mjs` after a build. |
-| `Connect a Modal token` | The operator connects it in `/llmhost`. |
+| `Connect a Modal token` | The operator attaches it in `/cloud`, under MODAL. |

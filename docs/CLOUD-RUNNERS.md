@@ -67,7 +67,7 @@ later stops the start before anything is sent: the message names the key the
 machine now sends and the `ssh-keygen -R` command that forgets the old one.
 
 **`modal:im-ID`** rents a Modal sandbox with 2 cores and 4 GiB from that image.
-It needs `--cap-usd` and a Modal token connected in `/llmhost`. Mercury turns
+It needs `--cap-usd` and a Modal token attached in `/cloud`. Mercury turns
 the cap into a lifetime that is set when the sandbox is created, so Modal stops
 it even if this computer is gone. The first row, `lease`, shows `pricePerHour`
 and `expiresAt`. The cap covers compute only: volumes, network and your account
@@ -234,7 +234,9 @@ their machines, add it under `MY COMPUTERS`.
 
 1. Turn runners on, if the mode is `off`.
 2. Choose the machine: a saved computer, Modal with the compute cap for one
-   run, or Vast.ai with a ceiling on the hourly price.
+   run, or Vast.ai with a ceiling on the hourly price. For Vast.ai you can
+   name an offer id from its site to get a larger machine; blank takes the
+   cheapest Mercury will rent.
 3. Read the project's CI. Mercury reads it from the repository's workflow
    files, package scripts, devcontainer or Dockerfile: the command, its setup
    steps, its shards (a workflow's shard flag is mapped onto `CI_SHARD_INDEX`
@@ -328,4 +330,4 @@ A session that never opens `/cloud` carries nothing for it.
 | `is outside this cloud runner’s models` | Start again with `--also-model`. |
 | `folder … is gone` | The time limit passed or it was taken down. The fetched ref holds what came back. |
 | `this process runs from source` | Run an installed Mercury, or `dist/mercury.mjs` after a build. |
-| `Connect a Modal token` | Connect it in `/llmhost`. |
+| `Connect a Modal token` | Attach it in `/cloud`, under `MODAL`. |

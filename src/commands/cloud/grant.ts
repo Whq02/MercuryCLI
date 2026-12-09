@@ -4,7 +4,7 @@ import { connect, createServer, type Server, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { composeCloudCiArgs, loadSavedCiProfile, summarizeCloudCiRun } from '../../integrations/skills/cloudCiSkill.js'
-import { prepareVastRental } from '../../models/hosting/compute/rental.js'
+import { prepareVastRental, type VastRentSpec } from '../../models/hosting/compute/rental.js'
 import { hostDirectory } from '../../models/hosting/store.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
@@ -23,7 +23,7 @@ export type CiGrant = {
   readonly digest: string
   readonly target: string
   readonly capUsd?: number
-  readonly maxHourlyUsd?: number
+  readonly vast?: { readonly askId?: number; readonly maxHourlyUsd: number }
   readonly maxSeconds: number
   readonly maxShards: number
   readonly runs: number
@@ -39,6 +39,8 @@ const SAID_MAX = 1500
 const BARE_CI = /(?:^|\s)cloud\s+ci(?:\s+--json)?\s*$/
 const held = new Map<string, Held>()
 let swept = false
+
+export const vastOffer = (maxSeconds: number, askId: number | undefined): VastRentSpec => ({ vendor: 'vast', maxMs: maxSeconds * 1000, idleMs: 300_000, ...(askId === undefined ? {} : { askId }) })
 
 function addressFile(session: string): string {
   if (!/^[0-9a-f-]{36}$/.test(session)) throw new Error('A cloud grant is named by a session id.')
@@ -92,10 +94,10 @@ async function composed(grant: CiGrant, signal: AbortSignal): Promise<string[] |
   if (saved === undefined) return { refused: words.profileGone }
   if (saved.digest !== grant.digest) return { refused: words.profileChanged }
   let target = grant.target
-  if (grant.maxHourlyUsd !== undefined) {
+  if (grant.vast !== undefined) {
     try {
-      const { offer } = await prepareVastRental({ vendor: 'vast', maxMs: grant.maxSeconds * 1000, idleMs: 300_000 }, signal)
-      if (offer.dphTotal > grant.maxHourlyUsd) return { refused: words.vastDearer(offer.dphTotal, grant.maxHourlyUsd) }
+      const { offer } = await prepareVastRental(vastOffer(grant.maxSeconds, grant.vast.askId), signal)
+      if (offer.dphTotal > grant.vast.maxHourlyUsd) return { refused: words.vastDearer(offer.dphTotal, grant.vast.maxHourlyUsd) }
       target = `vast:${offer.id}`
     } catch (error) { return { refused: errorMessage(error) } }
   }

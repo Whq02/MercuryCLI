@@ -3,7 +3,7 @@ import { CLOUD_CI_PROFILE_REL, composeCloudCiArgs, loadSavedCiProfile, preparePr
 import { boxTargetSummary, discoverBox, listBoxes, readBox, removeBox, type HostBox } from '../../models/hosting/boxes.js'
 import { hostKeySavedWords, reachBox } from '../../models/hosting/compute/firstContact.js'
 import { listRunnerRecords, readRunnerRecord, type RunnerRecord } from '../../models/hosting/compute/lease.js'
-import { prepareVastRental } from '../../models/hosting/compute/rental.js'
+import { modalDefaultImageFacts, prepareVastRental } from '../../models/hosting/compute/rental.js'
 import { checked, remote } from '../../models/hosting/compute/transport.js'
 import { runnerNeeds } from '../../models/hosting/compute/workspace.js'
 import { modalComputeRate, runnerComputeSeconds } from '../../models/hosting/costs.js'
@@ -18,7 +18,7 @@ import { callerInsideMercury } from '../../platform/processes/operatorCaller.js'
 import { CLOUD_RUNNER_MODE_DEFAULT, type CloudRunnerMode } from '../../platform/settings/cloudRunnerModes.js'
 import { getSettingsForSource } from '../../platform/settings/settings.js'
 import { formatDuration } from '../../platform/text/format.js'
-import { ciGrantOf, grantCi, withdrawCiGrant, type CiGrant } from './grant.js'
+import { ciGrantOf, grantCi, vastOffer, withdrawCiGrant, type CiGrant } from './grant.js'
 import { cloudCommand } from './index.js'
 import { cloudLogLines, inferRunnerKind, readRelayLedger, reasonWords, resolveTarget, shortCause, type CloudStream } from './presentation.js'
 import { CLOUD_WORDS as words } from './words.js'
@@ -26,7 +26,7 @@ import { CLOUD_WORDS as words } from './words.js'
 type Ask = Parameters<LlmHostRoad>[0]
 type Emit = Parameters<LlmHostRoad>[1]
 type Rented = 'modal' | 'vast'
-type Machine = { target: string; capUsd?: number; maxHourlyUsd?: number }
+type Machine = { target: string; capUsd?: number; vast?: { askId?: number; maxHourlyUsd?: number } }
 type Standing = 'running' | 'clear' | 'ended'
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -40,7 +40,7 @@ const usd = (text: string): number | undefined => { const value = Number(text.tr
 const userMode = (): CloudRunnerMode => getSettingsForSource('userSettings')?.cloudRunners?.mode ?? CLOUD_RUNNER_MODE_DEFAULT
 const linuxBoxes = (): HostBox[] => listBoxes().filter(box => box.kind === 'ssh' && box.os === 'linux')
 const row = (value: string, name: string, line: string, enter: string, cells: Partial<Pick<LlmHostListRow, 'needs' | 'weights' | 'price' | 'dim'>> = {}): LlmHostListRow => ({ value, name, needs: cells.needs ?? '', weights: cells.weights ?? '', ctx: '', price: cells.price ?? '', line, enter, ...(cells.dim ? { dim: true } : {}) })
-const seenBy = (target: string): string => target === 'modal' ? 'SEEN BY · Modal runs the sandbox and can read what is sent and everything that runs there' : target === 'vast' ? 'SEEN BY · whoever hosts that Vast.ai machine can read what is sent and everything that runs there' : `SEEN BY · whoever runs ${target} can read what is sent and everything that runs there`
+const seenBy = (target: string): string => target === 'modal' ? 'SEEN BY · Modal runs the sandbox and can read what is sent and everything that runs there' : target.startsWith('vast') ? 'SEEN BY · whoever hosts that Vast.ai machine can read what is sent and everything that runs there' : `SEEN BY · whoever runs ${target} can read what is sent and everything that runs there`
 
 function lineSink(): { lines: string[]; out: CloudStream } {
   const lines: string[] = []
@@ -85,7 +85,7 @@ function cloudList(session: string, now: number, landing: string | undefined): L
   const mode = userMode()
   const grant = ciGrantOf(session)
   const boxes = linuxBoxes()
-  const bound = grant === undefined ? '' : grant.capUsd !== undefined ? `≤ ${money(grant.capUsd)}/run` : grant.maxHourlyUsd !== undefined ? `≤ ${money(grant.maxHourlyUsd)}/hr` : '$0 new'
+  const bound = grant === undefined ? '' : grant.capUsd !== undefined ? `≤ ${money(grant.capUsd)}/run` : grant.vast !== undefined ? `≤ ${money(grant.vast.maxHourlyUsd)}/hr` : '$0 new'
   const start: LlmHostListGroup = {
     id: 'cloud:start', name: 'START',
     status: mode === 'off' ? 'mode off · choosing a row turns runners on' : mode === 'ask' ? 'mode ask · a row you choose here is your yes' : 'mode auto · starts are not asked',
@@ -193,8 +193,9 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
         const checkedKey = await checkVendorKey('modal', vendorKey('modal') ?? '', undefined, bounded)
         return typeof checkedKey === 'string' ? { ok: false, words: checkedKey + ' · replace the token under MODAL' } : { ok: true, words: 'Modal accepted the token · nothing is rented until a run starts' }
       }
-      const { offer } = await prepareVastRental({ vendor: 'vast', maxMs: maxSeconds * 1000, idleMs: 300_000 }, bounded)
-      return { ok: true, hourly: offer.dphTotal, words: `Vast.ai accepted the key · the cheapest machine Mercury will rent is ${money(offer.dphTotal)}/hr with its disk now · nothing is rented until a run starts` }
+      const askId = machine.vast?.askId
+      const { offer } = await prepareVastRental(vastOffer(maxSeconds, askId), bounded)
+      return { ok: true, hourly: offer.dphTotal, words: `Vast.ai accepted the key · ${askId === undefined ? 'the cheapest machine Mercury will rent' : 'offer ' + askId} is ${money(offer.dphTotal)}/hr with its disk now · nothing is rented until a run starts` }
     } catch (error) {
       return { ok: false, words: (bounded.aborted && !signal.aborted ? `${machine.target} did not answer in 45 s` : errorMessage(error)) }
     }
@@ -213,7 +214,13 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
       if (choice.startsWith('box:')) return { target: choice }
       const id = choice as Rented
       if (!await connect(id)) { if (signal.aborted) return undefined; continue }
-      if (id === 'vast') return { target: 'vast' }
+      if (id === 'vast') {
+        const offer = await typed('cloud-offer', 'Vast.ai offer id (blank takes the cheapest)', 'Blank rents the cheapest machine Mercury will rent, a small one. For more cores, find an offer at cloud.vast.ai and type its id.', '')
+        if (offer === null) return undefined
+        if (/^(?:[1-9][0-9]*)?$/.test(offer.trim())) return offer.trim() === '' ? { target: 'vast', vast: {} } : { target: 'vast:' + offer.trim(), vast: { askId: Number(offer) } }
+        say('Vast.ai', 'An offer id is a whole number.')
+        continue
+      }
       const cap = usd(await typed('cloud-cap', 'Compute cap for one run, in USD', `Modal bills ${money(modalComputeRate)}/hr for the sandbox. Mercury turns the cap into a lifetime set when the sandbox is made, so Modal stops it even with this computer off. A volume and network are outside it.`, '1') ?? '')
       if (cap !== undefined) return { target: 'modal', capUsd: cap }
       if (signal.aborted) return undefined
@@ -225,10 +232,15 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
   const billLines = (machine: Machine, maxSeconds: number, runs: number, hourly: number | undefined): string[] => {
     if (machine.capUsd !== undefined) {
       const life = runnerComputeSeconds(machine.capUsd, modalComputeRate, maxSeconds * 1000)
-      return [`BILLS · Modal bills your account for a sandbox · ${money(modalComputeRate)}/hr · at most ${money(machine.capUsd)} of compute a run, ${money(machine.capUsd * runs)} for all ${runs}: Modal stops each after ${minutes(life)} · a volume and network are extra`]
+      const image = modalDefaultImageFacts()
+      return [
+        ...(image.buildsDefaultImage ? [`FIRST TIME · the first run builds Mercury’s image on Modal, about ${minutes(image.defaultImageBuildEstimateSeconds)}, once · its time counts in the same limit`] : []),
+        `BILLS · Modal bills your account for a sandbox · ${money(modalComputeRate)}/hr · at most ${money(machine.capUsd)} of compute a run, ${money(machine.capUsd * runs)} for all ${runs}: Modal stops each after ${minutes(life)} · a volume and network are extra`,
+      ]
     }
-    if (machine.maxHourlyUsd !== undefined) return [
-      `BILLS · Vast.ai bills your account for the machine · ${money(hourly ?? machine.maxHourlyUsd)}/hr with its disk now · a run rents only at ${money(machine.maxHourlyUsd)}/hr or less · at most ~${money(machine.maxHourlyUsd * maxSeconds / 3600)} a run of ${minutes(maxSeconds)} · network may be extra, at the host’s price`,
+    const ceiling = machine.vast?.maxHourlyUsd
+    if (ceiling !== undefined) return [
+      `BILLS · Vast.ai bills your account for the machine · ${money(hourly ?? ceiling)}/hr with its disk now · a run rents only at ${money(ceiling)}/hr or less · at most ~${money(ceiling * maxSeconds / 3600)} a run of ${minutes(maxSeconds)} · network may be extra, at the host’s price`,
       'IF THIS COMPUTER IS GONE · billing goes on until you next run Mercury, or until your Vast.ai balance runs out · a saved card removes that last limit',
       `KEY · ${vendorKeyNotice('vast')}`,
     ]
@@ -268,9 +280,9 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
     say(chosen.target, check.words)
     let machine = chosen
     if (check.hourly !== undefined) {
-      const ceiling = usd(await typed('cloud-ceiling', 'Hourly price ceiling, in USD', `Vast.ai’s cheapest machine Mercury will rent is ${money(check.hourly)}/hr with its disk now. Prices move: a run rents only when the price then is at or under this.`, (Math.ceil(check.hourly * 120) / 100).toFixed(2)) ?? '')
+      const ceiling = usd(await typed('cloud-ceiling', 'Hourly price ceiling, in USD', `That machine is ${money(check.hourly)}/hr with its disk now. Prices move: a run rents only when the price then is at or under this.`, (Math.ceil(check.hourly * 120) / 100).toFixed(2)) ?? '')
       if (ceiling === undefined) return ''
-      machine = { ...chosen, maxHourlyUsd: ceiling }
+      machine = { ...chosen, vast: { ...chosen.vast, maxHourlyUsd: ceiling } }
     }
     const runs = Number((await typed('cloud-runs', 'How many runs may this session start?', `Each run starts the saved command on ${machine.target}. The grant ends with this session, or when you take it back here.`, '5') ?? '').trim())
     if (!Number.isInteger(runs) || runs < 1 || runs > 100) return signal.aborted ? '' : 'Give a whole number of runs from 1 to 100 · nothing was granted'
@@ -286,7 +298,7 @@ export const runCloudPanel: LlmHostRoad = async (ask, emit, signal) => {
       `ENDS · each run when its command ends or after ${minutes(composed.maxSeconds)} · the grant with this session · stop a run under RUNNERS, or with mercury cloud down <runner>`,
     ], willRun: 'Nothing is rented now. A run starts when you ask for one in the chat.', rows: [{ value: 'grant', label: `Grant ${plural(runs, 'run')} on ${machine.target}` }, { value: 'cancel', label: 'Cancel' }] })
     if (granted !== 'grant') return ''
-    const grant: CiGrant = { session, repo, logDir: scratchpadDirFor(workspace.originalCwd, session), digest: saved.digest, target: machine.target, ...(machine.capUsd === undefined ? {} : { capUsd: machine.capUsd }), ...(machine.maxHourlyUsd === undefined ? {} : { maxHourlyUsd: machine.maxHourlyUsd }), maxSeconds: composed.maxSeconds, maxShards: composed.shards, runs, runsLeft: runs }
+    const grant: CiGrant = { session, repo, logDir: scratchpadDirFor(workspace.originalCwd, session), digest: saved.digest, target: machine.target, ...(machine.capUsd === undefined ? {} : { capUsd: machine.capUsd }), ...(machine.vast?.maxHourlyUsd === undefined ? {} : { vast: { ...(machine.vast.askId === undefined ? {} : { askId: machine.vast.askId }), maxHourlyUsd: machine.vast.maxHourlyUsd } }), maxSeconds: composed.maxSeconds, maxShards: composed.shards, runs, runsLeft: runs }
     await grantCi(grant, (args, io) => cloudCommand(args, { ...io, mode: 'auto' }))
     const receipt = await connector.sendWords(`${renderCloudCiSkill(saved.profile)}\n${words.ready(machine.target, runs)}`, { metaFrom: { command: 'cloud' } })
     return { ok: true, words: `CI is set up for this session on ${machine.target} · ${plural(runs, 'run')} · ${receipt.state === 'refused' ? 'the session did not take the note (' + receipt.detail + '): tell it to run mercury cloud ci' : 'ask for a run in the chat'}` }

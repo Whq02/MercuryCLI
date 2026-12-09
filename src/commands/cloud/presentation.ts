@@ -49,7 +49,7 @@ Targets
                nothing, and the machine stays on when a runner ends.
   modal        Rents a Modal sandbox from Mercury's own image, built once
                (about a minute). Needs --cap-usd USD and a Modal token:
-               /llmhost, MORE, Vendor keys, Connect Modal.
+               /cloud, MODAL.
   modal:im-ID  The same, from an image of yours.
   vast         Rents a Vast.ai machine and destroys it when the run ends.
                Vast.ai has no stop of its own, so --cap-usd is refused and
