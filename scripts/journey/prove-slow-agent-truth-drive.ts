@@ -13,14 +13,10 @@ if (!existsSync(BIN)) {
   process.exit(1)
 }
 const { seedFirstRun } = await import('../lib/firstRunSeed.ts')
-const { vshotBudgetMs, resolveCaptureDriver } = await import('../lib/captureDriver.ts')
+const { vshotBudgetMs, posixCaptureDriverOrSkip } = await import('../lib/captureDriver.ts')
 const { BOOT_FACE_READY } = await import('../lib/bootFace.ts')
 const { reachesTool } = await import('../lib/toolReach.ts')
-const driver = resolveCaptureDriver()
-if (driver.kind !== 'posix-pty') {
-  console.error(`prove-slow-agent-truth-drive: capture driver unavailable — ${driver.kind === 'unavailable' ? `${driver.reason}; ${driver.remedy}` : driver.kind}`)
-  process.exit(1)
-}
+const driver = posixCaptureDriverOrSkip('agent-truth-drive')
 
 let failures = 0
 const TRUTH_HINT = 'where to look: the seat agents and the messages sent to them come from the agent tools under src/tools/crewmate and src/tools/resume-crewmate; this drive checks what the screen and the transcript say about each seat, so compare the detail above with the seat named in the label; rebuild dist with bun run build.ts after a source change'

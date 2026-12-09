@@ -3,7 +3,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { resolveCaptureDriver, vshotBudgetMs } from '../lib/captureDriver.js'
+import { posixCaptureOrNoteSkip, resolveCaptureDriver, vshotBudgetMs } from '../lib/captureDriver.js'
 import { seedFirstRun } from '../lib/firstRunSeed.js'
 import { parseFrame } from '../lib/rows.js'
 import { BOOT_FACE_READY } from '../lib/bootFace.ts'
@@ -239,11 +239,7 @@ section('H2 — headless · no --only-mcp · a user-scope server connects; no ph
   check(`first output arrived fast (< 15s: ${r.ms}ms)`, r.line !== null && r.ms < 15_000, `${r.ms}ms`)
 }
 
-if (driver.kind !== 'posix-pty') {
-  const why = driver.kind === 'unavailable' ? `${driver.reason} — ${driver.remedy}` : `driver '${driver.kind}' (POSIX PTY engine required)`
-  section('I1–I3 — interactive legs')
-  check('a POSIX capture driver (python3 + pyte) is available for the interactive legs', false, why)
-} else {
+if (posixCaptureOrNoteSkip('boot-mcp-independence (interactive legs I1-I4)', driver) !== null) {
   const FACE_READY = ['>_', '↵', '↑↓']
   const FACE_ENTER = { atTick: 40, awaitText: '↑↓', awaitPattern: BOOT_FACE_READY, minTick: 3, awaitSettleTicks: 2, data: '\r' }
   const FIRST_MESSAGE = [

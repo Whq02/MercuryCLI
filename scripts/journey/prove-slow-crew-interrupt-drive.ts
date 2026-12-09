@@ -13,14 +13,10 @@ if (!existsSync(BIN)) {
   process.exit(1)
 }
 const { seedFirstRun } = await import('../lib/firstRunSeed.ts')
-const { vshotBudgetMs, resolveCaptureDriver } = await import('../lib/captureDriver.ts')
+const { vshotBudgetMs, posixCaptureDriverOrSkip } = await import('../lib/captureDriver.ts')
 const { BOOT_FACE_READY } = await import('../lib/bootFace.ts')
 const { reachesTool } = await import('../lib/toolReach.ts')
-const driver = resolveCaptureDriver()
-if (driver.kind !== 'posix-pty') {
-  console.error(`prove-slow-crew-interrupt-drive: capture driver unavailable — ${driver.kind === 'unavailable' ? `${driver.reason}; ${driver.remedy}` : driver.kind}`)
-  process.exit(1)
-}
+const driver = posixCaptureDriverOrSkip('crew-interrupt-drive')
 
 let failures = 0
 function check(label: string, cond: boolean, detail = ''): void {
