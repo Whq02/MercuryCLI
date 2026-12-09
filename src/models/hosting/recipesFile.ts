@@ -14,9 +14,9 @@ import { keysOf } from '../../platform/primitives/entriesOf.js'
 
 const packagedSlug = typeof MACRO !== 'undefined' && typeof MACRO.PACKAGE_URL === 'string' ? repoSlugFromUrl(MACRO.PACKAGE_URL) : null
 
-export const SHIPPED_HOST_RECIPES_PATH = 'assets/host/recipes.json'
-export const HOST_RECIPES_URL = `https://raw.githubusercontent.com/${packagedSlug ?? PUBLIC_HOME_SLUG}/main/${SHIPPED_HOST_RECIPES_PATH}`
-export const HOST_RECIPES_FILE_VERSION = 3
+const SHIPPED_HOST_RECIPES_PATH = 'assets/host/recipes.json'
+const HOST_RECIPES_URL = `https://raw.githubusercontent.com/${packagedSlug ?? PUBLIC_HOME_SLUG}/main/${SHIPPED_HOST_RECIPES_PATH}`
+const HOST_RECIPES_FILE_VERSION = 3
 const HOST_RECIPES_PUBLISHED_AT = '2026-12-06'
 const HOST_RECIPES_FETCH_TTL_MS = 6 * 60 * 60 * 1000
 const HOST_RECIPES_FETCH_TIMEOUT_MS = 5_000
@@ -83,12 +83,6 @@ interface HostRecipesFile {
   recipes: HostRecipe[]
 }
 
-export const hostRecipesFileSchema: z.ZodType<HostRecipesFile> = z.object({
-  version: z.number().int().nonnegative(),
-  publishedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}/),
-  recipes: z.array(hostRecipeSchema),
-})
-
 const hostRecipesEnvelopeSchema = z.object({
   version: z.number().int().nonnegative(),
   publishedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}/),
@@ -107,17 +101,8 @@ const sortUnverifiedLast = (recipes: readonly HostRecipe[]): HostRecipe[] =>
 const canonical = (value: unknown): string | undefined => JSON.stringify(value, (_key, item: unknown) =>
   item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : item)
 
-export function hostRecipesCachePath(): string {
+function hostRecipesCachePath(): string {
   return join(hostDirectory(), 'recipes.json')
-}
-
-export function exportHostRecipesJson(
-  recipes: readonly HostRecipe[] = HOST_RECIPES,
-  version = HOST_RECIPES_FILE_VERSION,
-  publishedAt = HOST_RECIPES_PUBLISHED_AT,
-): string {
-  const file = hostRecipesFileSchema.parse({ version, publishedAt, recipes: [...recipes].sort((a, b) => a.id.localeCompare(b.id)) })
-  return JSON.stringify(file, null, 2) + '\n'
 }
 
 function fetchedRowRefusal(row: HostRecipe, shipped: ReadonlyMap<string, HostRecipe>, seen: ReadonlySet<string>): string | undefined {
@@ -197,12 +182,8 @@ export function rememberSessionHostRecipe(recipe: HostRecipe): HostRecipe {
   return row
 }
 
-export function sessionHostRecipes(): HostRecipe[] {
+function sessionHostRecipes(): HostRecipe[] {
   return [...sessionRecipes.values()]
-}
-
-export function forgetSessionHostRecipes(): void {
-  sessionRecipes.clear()
 }
 
 export function currentHostRecipes(options: HostRecipesOptions = {}): HostRecipe[] {
@@ -211,7 +192,7 @@ export function currentHostRecipes(options: HostRecipesOptions = {}): HostRecipe
   return session.length ? [...loaded, ...session] : loaded
 }
 
-export function privateHostRecipesPath(): string {
+function privateHostRecipesPath(): string {
   return join(hostDirectory(), 'private-recipes.json')
 }
 
@@ -219,7 +200,7 @@ const privateRecipesChoicePath = (): string => join(hostDirectory(), 'recipes-fi
 const privateRecipesChoiceSchema = z.object({ path: z.string().refine(isAbsolute).regex(printable) })
 export interface PrivateHostRecipes { path?: string; recipes: HostRecipe[]; errors: string[] }
 
-export function chosenPrivateHostRecipesPath(): string | undefined {
+function chosenPrivateHostRecipesPath(): string | undefined {
   try { return privateRecipesChoiceSchema.parse(JSON.parse(readFileSync(privateRecipesChoicePath(), 'utf8'))).path }
   catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') logForDebugging('Private recipes choice could not be read: ' + String(error)); return }
 }
@@ -230,7 +211,7 @@ export function privateHostRecipesCandidates(): string[] {
   return [...new Set([privateHostRecipesPath(), ...(env ? [resolve(env)] : []), ...(chosen ? [chosen] : [])])]
 }
 
-export function inspectPrivateHostRecipes(path: string, onDrop?: HostRecipesOptions['onDrop']): PrivateHostRecipes {
+function inspectPrivateHostRecipes(path: string, onDrop?: HostRecipesOptions['onDrop']): PrivateHostRecipes {
   const result: PrivateHostRecipes = { path, recipes: [], errors: [] }
   let text: string
   try { text = readFileSync(path, 'utf8') }
@@ -311,10 +292,6 @@ function catalogueHostRecipes(options: HostRecipesOptions): HostRecipe[] {
 
 const refreshing = new Map<string, Promise<void>>()
 
-export function resetHostRecipesFetchState(): void {
-  refreshing.clear()
-}
-
 async function fetchHostRecipes(url: string, cachePath: string, previous: unknown, now: number, options: HostRecipesOptions): Promise<void> {
   const timeout = AbortSignal.timeout(options.timeoutMs ?? HOST_RECIPES_FETCH_TIMEOUT_MS)
   const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout
@@ -353,11 +330,6 @@ export async function refreshHostRecipes(options: HostRecipesOptions = {}): Prom
   } catch (error) {
     logForDebugging('Host recipes refresh failed: ' + String(error))
   }
-}
-
-export async function loadHostRecipes(options: HostRecipesOptions = {}): Promise<HostRecipe[]> {
-  await refreshHostRecipes(options)
-  return currentHostRecipes(options)
 }
 
 export function hostRecipeOfRecord(record: { recipe: string; recipeRow?: unknown }): HostRecipe | undefined {

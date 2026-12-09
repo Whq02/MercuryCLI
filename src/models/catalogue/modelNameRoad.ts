@@ -6,7 +6,7 @@ import { getModelOptions, isProviderActionRow } from './modelOptions.js'
 
 const CLASS_WORDS = new Set(['default', 'gpt', 'glm', 'kimi', 'deepseek', 'grok', 'compat', 'huggingface', 'local', 'gemini', 'openrouter', 'mistral', 'nous', 'zen', 'minimax', 'together', 'cohere', 'groq', 'orcarouter', 'melious', 'cerebras', 'fireworks', 'qwen', 'devin', 'bedrock', 'meta', 'inherit'])
 
-export function reachableModelEntries(): ModelNameEntry[] {
+function reachableModelEntries(): ModelNameEntry[] {
   return getModelOptions()
     .filter(option => !isProviderActionRow(option.value))
     .map(option => ({ id: option.value, name: option.label }))

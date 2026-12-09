@@ -8,7 +8,7 @@ import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
 const readings = new Map<string, { at: number; speed: number | undefined }>()
 const positive = (value: number): number | undefined => Number.isFinite(value) && value > 0 ? value : undefined
 
-export function prefillSpeedFromMetrics(dialect: string, text: string, model: string): number | undefined {
+function prefillSpeedFromMetrics(dialect: string, text: string, model: string): number | undefined {
   const values = new Map<string, Map<string, number>>()
   for (const line of text.split('\n')) {
     const row = /^([a-zA-Z_:][\w:]*)(\{[^}]*\})?\s+([^\s]+)(?:\s+\S+)?\s*$/.exec(line)

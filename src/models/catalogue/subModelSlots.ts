@@ -41,18 +41,18 @@ export function subModelEnvVar(_container: SubModelContainer): string {
   return 'MERCURY_ADVISOR_MODEL'
 }
 
-export function canonicalSubModelId(value: string): string {
+function canonicalSubModelId(value: string): string {
   return stripContext1m(parseUserSpecifiedModel(stripContext1m(value.trim())))
 }
 
-export interface SubModelPin {
+interface SubModelPin {
   origin: 'env' | 'saved'
   model: string
   route: CallModelRoute | 'unrecognised'
   envVar?: string
 }
 
-export interface SubModelUnset {
+interface SubModelUnset {
   origin: 'unset'
   hint: string
 }
@@ -79,7 +79,7 @@ export function resolveSubModel(container: SubModelContainer): SubModelResolutio
 }
 
 
-export type SubModelRowState = 'selectable' | 'signed-out' | 'refused'
+type SubModelRowState = 'selectable' | 'signed-out' | 'refused'
 
 export interface SubModelEntry {
   kind: 'model' | 'connect'
@@ -338,11 +338,11 @@ function containerLabel(_container: SubModelContainer): string {
   return 'Advisor'
 }
 
-export function subModelEffortContext(_container: SubModelContainer): EffortTruthContext {
+function subModelEffortContext(_container: SubModelContainer): EffortTruthContext {
   return { thinkingEnabled: false }
 }
 
-export function resolveSubModelEffort(container: SubModelContainer): EffortLevel | undefined {
+function resolveSubModelEffort(container: SubModelContainer): EffortLevel | undefined {
   const stored = savedSubModels()?.effort?.[container]
   return stored === undefined ? undefined : normalizeEffortLevelString(stored)
 }

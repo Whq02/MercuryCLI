@@ -31,18 +31,6 @@ export function consumeLawfulPrefixChange(owner: string): string | null {
   return null
 }
 
-export function pendingLawfulPrefixChange(owner: string): string | null {
-  const own = pending.get(owner)
-  if (own !== undefined) return own
-  const shared = pending.get(PROCESS_WIDE)
-  return shared !== undefined && !processWideConsumedBy.has(owner) ? shared : null
-}
-
-export function resetLawfulPrefixChanges(): void {
-  pending.clear()
-  processWideConsumedBy.clear()
-}
-
 export function requestDeliberateToolChange(scope: string, tools: Tools, reason: string): void {
   requestToolSchemaChange(scope, tools, reason)
 }

@@ -61,7 +61,7 @@ export async function planStart(found: OllamaInstallFound, seam: SetupIo = {}): 
   }
 }
 
-export async function waitForOllama(root: string, seam: SetupIo = {}, onWait?: (line: string) => void): Promise<StartResult> {
+async function waitForOllama(root: string, seam: SetupIo = {}, onWait?: (line: string) => void): Promise<StartResult> {
   const io = resolveSetupIo(seam)
   const started = io.now()
   for (;;) {

@@ -24,7 +24,7 @@ export { roughTokenCountEstimation, bytesPerTokenForFileType, roughTokenCountEst
 
 const THINKING_BUDGET_TOKENS = 1024
 const PLACEHOLDER_MESSAGES: MessageParam[] = [{ role: 'user', content: 'hi' }]
-export const COUNT_RETRY_BUDGET_MS = 15_000
+const COUNT_RETRY_BUDGET_MS = 15_000
 const COUNT_SOURCE = 'count_tokens'
 
 function firstPartyCountApplies(): boolean {

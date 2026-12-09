@@ -69,7 +69,7 @@ async function forgetEndedPods(live: readonly HostPod[]): Promise<string[]> {
   return lines
 }
 
-export function createHostRoad(options: HostOptions = {}): LlmHostRoad {
+function createHostRoad(options: HostOptions = {}): LlmHostRoad {
   return async (ask, emit, lifetimeSignal) => {
     const signal = lifetimeSignal
     const sessionId = options.sessionId ?? (getFocusedSessionConnector().sessionId() || getSessionId())

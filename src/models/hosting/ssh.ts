@@ -150,7 +150,7 @@ function engineCause(text: string): { cause?: string; tail: string; unused?: { c
   const tail = lines.filter(line => line && !line.startsWith('MERCURY_') && line !== 'launch.log:' && !stackFramePattern.test(line) && !/unused tensor/.test(line) && !engineWarningPattern.test(line)).slice(-8).join(' · ')
   return { cause, tail, unused, oom: Boolean(cause && oomPattern.test(cause)) }
 }
-export function engineDeathWords(text: string, recipe: Pick<HostRecipe, 'engine'>): string {
+function engineDeathWords(text: string, recipe: Pick<HostRecipe, 'engine'>): string {
   const { cause, tail, unused, oom } = engineCause(text)
   return 'the engine died loading the weights: ' + (cause || tail || 'the engine process exited')
     + (unused ? ' · the engine set aside ' + unused.count + ' tensor' + (unused.count === 1 ? '' : 's') + ' it does not use' + (unused.example ? ' (e.g. ' + unused.example + ')' : '') : '')
@@ -158,7 +158,7 @@ export function engineDeathWords(text: string, recipe: Pick<HostRecipe, 'engine'
     + (oom ? ' · the shape was too small for this quality; choose a larger GPU shape' : '')
 }
 const gbWords = (bytes: number): string => (bytes / 1e9).toFixed(1) + ' GB'
-export function shortEngineLine(line: string): string {
+function shortEngineLine(line: string): string {
   return line.trim()
     .replace(/^(?:\[rank\d+\]:)?(?:\[[A-Z]\d{4} [\d:.]+ [^\]]*\])?\s*/, '')
     .replace(/^\[\d{4}-\d{2}-\d{2} [\d:.]+(?: [^\]]*)?\]\s*/, '')
@@ -181,7 +181,7 @@ export class HostEngineDeath extends Error {
   readonly facts: HostEngineDeathFacts
   constructor(message: string, facts: HostEngineDeathFacts) { super(message); this.name = 'HostEngineDeath'; this.facts = facts }
 }
-export function engineDeathAfterReadyWords(text: string): HostEngineDeath {
+function engineDeathAfterReadyWords(text: string): HostEngineDeath {
   const { cause, tail, oom } = engineCause(text)
   const facts: HostEngineDeathFacts = { at: Date.now(), line: shortEngineLine(cause || tail || 'the engine process exited'), oom, ...engineTokenFacts(text) }
   return new HostEngineDeath('the engine died after setup: ' + facts.line + (oom ? ' · ' + hostEngineOomWords(facts) : ''), facts)
@@ -191,7 +191,7 @@ function engineFailure(text: string, recipe: HostRecipe, exited = false): Error 
   if (!exited && !engineCause(text).cause) return
   return new Error(engineDeathWords(text, recipe))
 }
-export const engineCacheExports = (cache: string): string => 'mkdir -p ' + quote(cache) + '\n' + [['SGLANG_CACHE_DIR', cache + '/sglang'], ['SGLANG_DG_CACHE_DIR', cache + '/sglang/deep_gemm'], ['SGL_DG_CACHE_DIR', cache + '/sglang/deep_gemm'], ['DG_JIT_CACHE_DIR', cache + '/deep_gemm'], ['FLASHINFER_WORKSPACE_BASE', cache], ['TORCHINDUCTOR_CACHE_DIR', cache + '/inductor'], ['TRITON_CACHE_DIR', cache + '/triton'], ['CUDA_CACHE_PATH', cache + '/nv'], ['TILELANG_CACHE_DIR', cache + '/tilelang'], ['VLLM_CACHE_ROOT', cache + '/vllm']].map(([name, value]) => 'export ' + name + '=' + quote(value!) + '\n').join('') + "echo 'MERCURY_STEP engine cache on the kept volume · compiled kernels can be reused on later boots; graph capture still runs'\n"
+const engineCacheExports = (cache: string): string => 'mkdir -p ' + quote(cache) + '\n' + [['SGLANG_CACHE_DIR', cache + '/sglang'], ['SGLANG_DG_CACHE_DIR', cache + '/sglang/deep_gemm'], ['SGL_DG_CACHE_DIR', cache + '/sglang/deep_gemm'], ['DG_JIT_CACHE_DIR', cache + '/deep_gemm'], ['FLASHINFER_WORKSPACE_BASE', cache], ['TORCHINDUCTOR_CACHE_DIR', cache + '/inductor'], ['TRITON_CACHE_DIR', cache + '/triton'], ['CUDA_CACHE_PATH', cache + '/nv'], ['TILELANG_CACHE_DIR', cache + '/tilelang'], ['VLLM_CACHE_ROOT', cache + '/vllm']].map(([name, value]) => 'export ' + name + '=' + quote(value!) + '\n').join('') + "echo 'MERCURY_STEP engine cache on the kept volume · compiled kernels can be reused on later boots; graph capture still runs'\n"
 export async function startHostEngine(target: SshTarget, recipe: HostRecipe, runner: HostRunner, signal: AbortSignal, docker: boolean, pod: boolean, bank?: string, keptWeights?: string, cluster?: { nodes: number; rank: number; head: string; address: string }, engineCache?: string): Promise<void> {
   if (!pod && !docker && !recipe.pythonInstall) throw new Error('This recipe requires its preview Docker image. Install Docker with NVIDIA GPU access, or choose another recipe.')
   const dir = '/workspace/mercury-host/' + recipe.id
@@ -314,7 +314,7 @@ export async function openHostTunnel(id: string, target: SshTarget, runner: Host
 }
 export function closeHostTunnel(id: string): void { tunnels.get(id)?.stop(); tunnels.delete(id) }
 
-export const boxInspectionScript = `set -eu
+const boxInspectionScript = `set -eu
 export PATH=$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$HOME/.lmstudio/bin:/Applications/Ollama.app/Contents/Resources
 printf 'OS '; uname -s
 printf 'ARCH '; uname -m
@@ -335,7 +335,7 @@ for bank in "$HOME/mercury-model-bank" "$HOME/models" /Volumes/*/mercury-model-b
 if test -d "$bank"; then printf 'BANK %s\\n' "$bank"; fi
 done`
 
-export const windowsBoxInspectionScript = `$ErrorActionPreference = 'Stop'
+const windowsBoxInspectionScript = `$ErrorActionPreference = 'Stop'
 'OS windows'
 'ARCH ' + $env:PROCESSOR_ARCHITECTURE
 'HOME ' + $HOME

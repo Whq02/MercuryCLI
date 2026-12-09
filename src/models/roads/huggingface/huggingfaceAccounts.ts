@@ -26,7 +26,7 @@ const HF_WHOAMI_PATH = '/api/whoami-v2'
 const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code'
 const LOGIN_EXCHANGE_TIMEOUT_MS = 15_000
 
-export const HF_OAUTH_SCOPE = 'openid profile inference-api write-endpoints'
+const HF_OAUTH_SCOPE = 'openid profile inference-api write-endpoints'
 const HF_CLIENT_NAME = 'Mercury'
 const DEVICE_DEFAULT_INTERVAL_SEC = 5
 const REFRESH_MARGIN_MS = 15 * 60 * 1000
@@ -159,7 +159,7 @@ export function disconnectHuggingfaceOauth(): void {
   writeHuggingfaceTokens(null)
 }
 
-export function huggingfaceKeyTail(key: string | undefined): string {
+function huggingfaceKeyTail(key: string | undefined): string {
   const trimmed = key?.trim() ?? ''
   return trimmed.length >= 10 ? trimmed.slice(-4) : ''
 }
@@ -218,13 +218,13 @@ async function postForm(
   return { status: response.status, body }
 }
 
-export function huggingfaceRegisteredClientId(env: NodeJS.ProcessEnv = hostEnv()): string | undefined {
+function huggingfaceRegisteredClientId(env: NodeJS.ProcessEnv = hostEnv()): string | undefined {
   const stored = readAuthFile()?.registeredClient
   if (!stored || typeof stored.clientId !== 'string' || !stored.clientId) return undefined
   return stored.hubBase === huggingfaceHubBase(env) ? stored.clientId : undefined
 }
 
-export async function registerHuggingfaceOauthClient(io?: HuggingfaceOauthIo): Promise<string> {
+async function registerHuggingfaceOauthClient(io?: HuggingfaceOauthIo): Promise<string> {
   const env = io?.env ?? hostEnv()
   const url = `${huggingfaceHubBase(env)}${HF_OAUTH_REGISTER_PATH}`
   const fetchImpl = oauthFetch(io)
@@ -276,7 +276,7 @@ export async function registerHuggingfaceOauthClient(io?: HuggingfaceOauthIo): P
   return clientId
 }
 
-export async function resolveHuggingfaceOauthClientId(io?: HuggingfaceOauthIo): Promise<string> {
+async function resolveHuggingfaceOauthClientId(io?: HuggingfaceOauthIo): Promise<string> {
   const env = io?.env ?? hostEnv()
   const pinned = huggingfaceOauthClientIdPin(env)
   if (pinned) return pinned

@@ -19,7 +19,7 @@ import { HostCreateError, HostVendorHttpError, HostVendorNetworkError, HostVendo
 import { HOST_VENDOR_INFO, type HostKeptVolume, type HostOffer, type HostPod, type HostSpend, type HostVendor, type HostVendorSetup } from './vendor.js'
 
 const MODAL_CLI_VERSION = '1.7.0'
-export const MODAL_CLI_PINS: readonly string[] = ['aiohappyeyeballs==2.7.1', 'aiohttp==3.14.5', 'aiosignal==1.4.0', 'anyio==4.16.0', 'attrs==26.1.0', 'cbor2==6.3.0', 'certifi==2026.11.20', 'click==8.5.1', 'frozenlist==1.8.0', 'grpclib==0.4.9', 'h2==4.4.1', 'hpack==4.2.0', 'hyperframe==6.1.0', 'idna==3.21', 'markdown-it-py==4.3.0', 'mdurl==0.1.2', 'modal==1.7.0', 'multidict==7.2.1', 'propcache==0.5.4', 'protobuf==7.36.2', 'pygments==2.21.0', 'rich==15.0.0', 'synchronicity==0.12.7', 'toml==0.10.2', 'types-certifi==2021.10.8.3', 'types-toml==0.10.8.20260518', 'typing_extensions==4.16.0', 'watchfiles==1.3.0', 'yarl==1.25.1']
+const MODAL_CLI_PINS: readonly string[] = ['aiohappyeyeballs==2.7.1', 'aiohttp==3.14.5', 'aiosignal==1.4.0', 'anyio==4.16.0', 'attrs==26.1.0', 'cbor2==6.3.0', 'certifi==2026.11.20', 'click==8.5.1', 'frozenlist==1.8.0', 'grpclib==0.4.9', 'h2==4.4.1', 'hpack==4.2.0', 'hyperframe==6.1.0', 'idna==3.21', 'markdown-it-py==4.3.0', 'mdurl==0.1.2', 'modal==1.7.0', 'multidict==7.2.1', 'propcache==0.5.4', 'protobuf==7.36.2', 'pygments==2.21.0', 'rich==15.0.0', 'synchronicity==0.12.7', 'toml==0.10.2', 'types-certifi==2021.10.8.3', 'types-toml==0.10.8.20260518', 'typing_extensions==4.16.0', 'watchfiles==1.3.0', 'yarl==1.25.1']
 const IDLE_MINUTES = HOST_VENDOR_INFO.modal.sleepsAfterMinutes!
 const IDLE_SECONDS = IDLE_MINUTES * 60
 const GPUS: Readonly<Record<string, { modal: string; perSecond: number; memoryGb: number }>> = {

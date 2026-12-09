@@ -5,7 +5,7 @@ import { currentPatience, PATIENCE_NORMAL } from './patience.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout, type TimerHandle } from '../../platform/async/timers.js'
 
-export const STREAM_IDLE_DEFAULT_MS = 2 * 60_000
+const STREAM_IDLE_DEFAULT_MS = 2 * 60_000
 
 const STREAM_IDLE_FLOOR_MS = 1_000
 
@@ -19,7 +19,7 @@ export function streamIdleTimeoutMs(): number {
   return pinnedStreamIdleTimeoutMs() ?? STREAM_IDLE_DEFAULT_MS
 }
 
-export const STREAM_IDLE_WARNING_FLOOR_MS = 5 * 60_000
+const STREAM_IDLE_WARNING_FLOOR_MS = 5 * 60_000
 
 export function streamIdleWarningMsOf(timeoutMs: number): number {
   return Math.min(timeoutMs, Math.max(STREAM_IDLE_WARNING_FLOOR_MS, timeoutMs / 2))
@@ -91,8 +91,8 @@ export const REAL_STREAM_TIMERS: StreamTimers = {
 
 
 export const COLD_INGEST_MS_PER_1K_TOKENS = 1_200
-export const FIRST_BYTE_BUDGET_CEILING_MS = 300_000
-export const FIRST_BYTE_BUDGET_CEILING_FACTOR = 2
+const FIRST_BYTE_BUDGET_CEILING_MS = 300_000
+const FIRST_BYTE_BUDGET_CEILING_FACTOR = 2
 
 export function firstByteBudgetMs(args: { cold: boolean; promptTokens: number; idleMs?: number; prefillMs?: number }): number {
   const idle = args.idleMs ?? streamIdleTimeoutMs()
@@ -134,7 +134,7 @@ export function coldPrefixOf(messages: ReadonlyArray<unknown>, model: string): b
   return true
 }
 
-export const SILENT_AFTER_HEADERS_DEFAULT_MS = 30_000
+const SILENT_AFTER_HEADERS_DEFAULT_MS = 30_000
 const SILENT_AFTER_HEADERS_FLOOR_MS = 100
 export const SILENT_AFTER_HEADERS_CODE = 'silent-after-headers'
 
@@ -144,7 +144,7 @@ function pinnedSilentAfterHeadersMs(): number | null {
   return Number.isFinite(parsed) && parsed >= SILENT_AFTER_HEADERS_FLOOR_MS ? parsed : null
 }
 
-export function silentAfterHeadersMsForRoute(route: string | null, dialect?: string | null): number | null {
+function silentAfterHeadersMsForRoute(route: string | null, dialect?: string | null): number | null {
   if (isSelfHostedCompatDialect(dialect) || isSelfHostedCompatDialect(route)) return null
   const setting = streamIdleSettingForRoute(route)
   if (setting === null || route === 'local') return null
@@ -365,35 +365,6 @@ export function decodeRequestWait(raw: unknown): RequestWaitV1 | null {
   return null
 }
 
-const WAIT_WIRE_KEYS: Readonly<Record<string, string>> = {
-  promptTokens: 'prompt_tokens',
-  budgetMs: 'budget_ms',
-  sinceMs: 'since_ms',
-  delayMs: 'delay_ms',
-  sizeGb: 'size_gb',
-  checkedMs: 'checked_ms',
-  silentMs: 'silent_ms',
-  askAtMs: 'ask_at_ms',
-  prefillMs: 'prefill_ms',
-}
-const WAIT_RECORD_KEYS: Readonly<Record<string, string>> = Object.fromEntries(
-  Object.entries(WAIT_WIRE_KEYS).map(([record, wire]) => [wire, record]),
-)
-function renamedKeys(value: unknown, table: Readonly<Record<string, string>>): unknown {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
-  const out: Record<string, unknown> = {}
-  for (const [key, inner] of Object.entries(value as Record<string, unknown>)) out[table[key] ?? key] = inner
-  return out
-}
-
-export function requestWaitToWire(wait: RequestWaitV1): Record<string, unknown> {
-  return renamedKeys(wait, WAIT_WIRE_KEYS) as Record<string, unknown>
-}
-
-export function requestWaitFromWire(raw: unknown): unknown {
-  return renamedKeys(raw, WAIT_RECORD_KEYS)
-}
-
 export function retryReasonWords(status: number | null | undefined, message?: string): string {
   if (typeof status === 'number' && status > 0) return `a ${status}`
   if (message === undefined) return 'a connection error'
@@ -405,7 +376,7 @@ export function retryReasonWords(status: number | null | undefined, message?: st
   return 'a connection error'
 }
 
-export function streamSilenceDuration(ms: number): string {
+function streamSilenceDuration(ms: number): string {
   const s = Math.max(1, Math.round(ms / 1000))
   return s < 60 ? `${s} s` : `${Math.round(s / 60)} min`
 }
@@ -587,7 +558,7 @@ export function typedStreamEndOf(args: {
 }
 
 
-export const STREAM_ACTIVITY_OPTION = 'mercuryStreamActivity'
+const STREAM_ACTIVITY_OPTION = 'mercuryStreamActivity'
 
 export type StreamActivityNote = () => void
 
@@ -619,7 +590,7 @@ export function observeStreamActivity(response: Response, note: StreamActivityNo
   return observed
 }
 
-export const STREAM_ACTIVITY_RELAY_GAP_MS = 1_000
+const STREAM_ACTIVITY_RELAY_GAP_MS = 1_000
 
 export interface StreamActivityRelay {
   noteEvent(): void

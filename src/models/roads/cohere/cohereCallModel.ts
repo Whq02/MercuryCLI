@@ -11,7 +11,7 @@ import { COHERE_ENV_KEY, cohereChatCompletionsUrl, resolveCohereAccount, resolve
 import { cohereListedModel, cohereModelFacts, getCachedCohereCatalogue, newestCohereModel } from './cohereCatalogue.js'
 import { COHERE_DISPLAY_PINS, cohereDisplayPin, isCohereChatModelId } from '../../facts/pins/coherePins.js'
 
-export function buildCohereExtras(args: LaneExtrasArgs, outputFormat?: CallModelParams['options']['outputFormat']): Record<string, unknown> {
+function buildCohereExtras(args: LaneExtrasArgs, outputFormat?: CallModelParams['options']['outputFormat']): Record<string, unknown> {
   const facts = cohereModelFacts(args.wireModel)
   return {
     ...(outputFormat ? { response_format: { type: 'json_object', schema: outputFormat.schema } } : {}),

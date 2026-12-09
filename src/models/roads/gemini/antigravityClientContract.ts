@@ -22,15 +22,15 @@ export const ANTIGRAVITY_OAUTH_SCOPE = [
   'https://www.googleapis.com/auth/cclog',
   'https://www.googleapis.com/auth/experimentsandconfigs',
 ].join(' ')
-export const ANTIGRAVITY_CLIENT_CONTRACT_VERSION = '2.38.0'
-export const ANTIGRAVITY_CLIENT_CONTRACT_CHANGELIST = '1035709027'
-export const ANTIGRAVITY_CLIENT_CONTRACT_AS_OF = '2026-12-07'
-export const ANTIGRAVITY_CLIENT_OS = 'darwin'
+const ANTIGRAVITY_CLIENT_CONTRACT_VERSION = '2.38.0'
+const ANTIGRAVITY_CLIENT_CONTRACT_CHANGELIST = '1035709027'
+const ANTIGRAVITY_CLIENT_CONTRACT_AS_OF = '2026-12-07'
+const ANTIGRAVITY_CLIENT_OS = 'darwin'
 const ANTIGRAVITY_CLIENT_ARCH = 'arm64'
-export const ANTIGRAVITY_MANIFEST_DEFAULT_BASE = 'https://antigravity-hub-auto-updater-974169037036.us-central1.run.app'
+const ANTIGRAVITY_MANIFEST_DEFAULT_BASE = 'https://antigravity-hub-auto-updater-974169037036.us-central1.run.app'
 const ANTIGRAVITY_MANIFEST_PATH = '/manifest/latest-arm64-mac.yml'
-export const ANTIGRAVITY_CLIENT_CONTRACT_FILE = '.antigravity-client-contract.json'
-export const ANTIGRAVITY_MANIFEST_DEADLINE_MS = 5_000
+const ANTIGRAVITY_CLIENT_CONTRACT_FILE = '.antigravity-client-contract.json'
+const ANTIGRAVITY_MANIFEST_DEADLINE_MS = 5_000
 const ANTIGRAVITY_CLIENT_PEEK_EVERY_MS = 24 * 60 * 60 * 1000
 
 const RECORD_MAX_BYTES = 8_192
@@ -68,7 +68,7 @@ function antigravityIsoDay(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10)
 }
 
-export function antigravityClientContractPath(): string {
+function antigravityClientContractPath(): string {
   return join(getAuthConfigHomeDir(), ANTIGRAVITY_CLIENT_CONTRACT_FILE)
 }
 
@@ -103,7 +103,7 @@ function decodeAntigravityClientRecord(value: unknown): AntigravityClientRecord 
   return record
 }
 
-export function readAntigravityClientRecord(): AntigravityClientRecord {
+function readAntigravityClientRecord(): AntigravityClientRecord {
   const path = antigravityClientContractPath()
   try {
     if (statSync(path).size > RECORD_MAX_BYTES) return {}
@@ -143,7 +143,7 @@ function learnedAntigravityClient(): LearnedAntigravityClient | null {
   return readAntigravityClientRecord().learned ?? null
 }
 
-export function presentedAntigravityClient(): AntigravityClientPresented {
+function presentedAntigravityClient(): AntigravityClientPresented {
   const learned = learnedAntigravityClient()
   if (learned !== null && compareClientContractVersions(learned.version, ANTIGRAVITY_CLIENT_CONTRACT_VERSION) > 0) {
     return { version: learned.version, changelist: ANTIGRAVITY_CLIENT_CONTRACT_CHANGELIST, source: 'learned', asOf: antigravityIsoDay(learned.learnedAtMs) }
@@ -160,11 +160,11 @@ function antigravityManifestBase(env: NodeJS.ProcessEnv = hostEnv()): string {
   return pinned && /^https?:\/\//i.test(pinned) ? pinned.replace(/\/+$/, '') : ANTIGRAVITY_MANIFEST_DEFAULT_BASE
 }
 
-export function antigravityManifestUrl(env: NodeJS.ProcessEnv = hostEnv()): string {
+function antigravityManifestUrl(env: NodeJS.ProcessEnv = hostEnv()): string {
   return `${antigravityManifestBase(env)}${ANTIGRAVITY_MANIFEST_PATH}`
 }
 
-export function decodeAntigravityManifestVersion(text: string): string | undefined {
+function decodeAntigravityManifestVersion(text: string): string | undefined {
   for (const line of text.split(/\r?\n/)) {
     const match = VERSION_LINE.exec(line)
     if (!match) continue
@@ -174,7 +174,7 @@ export function decodeAntigravityManifestVersion(text: string): string | undefin
   return undefined
 }
 
-export async function readAntigravityVersionFromManifest(io?: AntigravityClientIo): Promise<AntigravityManifestAnswer> {
+async function readAntigravityVersionFromManifest(io?: AntigravityClientIo): Promise<AntigravityManifestAnswer> {
   const env = io?.env ?? hostEnv()
   const url = antigravityManifestUrl(env)
   if (isProofShapeRun() && !isLoopbackUrl(url)) return { ok: false, words: proofShapeReason() }

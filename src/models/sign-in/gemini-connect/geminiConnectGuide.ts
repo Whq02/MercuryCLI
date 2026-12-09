@@ -36,7 +36,7 @@ export const GEMINI_API_KEY_PAGE: GeminiGuidePage = {
   source: AI_STUDIO_OWN_PAGE,
 }
 
-export const GEMINI_GOOGLE_ACCOUNT_STEPS: readonly GeminiGuideStep[] = [
+const GEMINI_GOOGLE_ACCOUNT_STEPS: readonly GeminiGuideStep[] = [
   {
     number: 1,
     title: 'Create a Google Cloud project',
@@ -130,12 +130,12 @@ export const GEMINI_CONNECT_INTRO =
   "Sign in with Google runs Gemini on your plan's quota through Google's own Antigravity client (free, AI Pro or AI Ultra). An API key or your own OAuth client bills a Cloud project instead."
 export const GEMINI_CONNECT_COMPACT_INTRO = "Google sign-in: your plan's quota; a key: a Cloud project."
 export const GEMINI_KEY_BILLING_NOTE = 'Cloud project: free Flash ~20/day, Pro 0; pay for more.'
-export const GEMINI_KEY_ROW = 'API key — the easiest: create one in AI Studio, paste it here'
-export const GEMINI_PLAN_ROW = "Sign in with Google — your plan's quota: AI Pro, AI Ultra or a free account"
-export const GEMINI_AI_PLAN_ROW = "Sign in with Google (AI Ultra) — Gemini on your Google AI Ultra plan's daily quota"
-export const GEMINI_AI_PLAN_OFF_ROW = `Disconnect the ${GEMINI_AI_PLAN_LABEL} — Google revokes Mercury's access`
+const GEMINI_KEY_ROW = 'API key — the easiest: create one in AI Studio, paste it here'
+const GEMINI_PLAN_ROW = "Sign in with Google — your plan's quota: AI Pro, AI Ultra or a free account"
+const GEMINI_AI_PLAN_ROW = "Sign in with Google (AI Ultra) — Gemini on your Google AI Ultra plan's daily quota"
+const GEMINI_AI_PLAN_OFF_ROW = `Disconnect the ${GEMINI_AI_PLAN_LABEL} — Google revokes Mercury's access`
 
-export function geminiAiPlanRowLabel(facts: GeminiConnectFacts): string {
+function geminiAiPlanRowLabel(facts: GeminiConnectFacts): string {
   if (facts.aiPlanEnded && !facts.aiPlanConnected) return `${GEMINI_AI_PLAN_LABEL} — the sign-in has ended · ↵ signs in again`
   if (!facts.aiPlanConnected) return GEMINI_AI_PLAN_ROW
   const who = facts.aiPlanEmail ? ` (${facts.aiPlanEmail})` : ''
@@ -149,7 +149,7 @@ function geminiPlanTierWordsWithAge(facts: Pick<GeminiConnectFacts, 'planTier' |
   return facts.planTierReadAtMs !== undefined ? `${tier}, read ${formatAge(now - facts.planTierReadAtMs)}` : tier
 }
 
-export function geminiPlanRowLabel(facts: GeminiConnectFacts, now: number = Date.now()): string {
+function geminiPlanRowLabel(facts: GeminiConnectFacts, now: number = Date.now()): string {
   if (!facts.planConnected) return GEMINI_PLAN_ROW
   const tier = geminiPlanTierWordsWithAge(facts, now)
   const quota = facts.planActiveQuota !== undefined && geminiConnectRowAction(facts, 'plan') !== 'activate' ? ` · ${facts.planActiveQuota}` : ''
@@ -221,7 +221,7 @@ function geminiGuideStepLines(current: GeminiGuideStepNumber, compact: boolean):
   return lines
 }
 
-export function geminiGuideOpenWords(opened: GeminiGuideOpenState): string {
+function geminiGuideOpenWords(opened: GeminiGuideOpenState): string {
   return opened === 'opened'
     ? 'opened in your browser'
     : opened === 'opening'
@@ -296,10 +296,6 @@ const GEMINI_PLAN_GATE_CLOCK: GeminiPlanGateClock = {
 }
 
 let geminiPlanGateClock = GEMINI_PLAN_GATE_CLOCK
-
-export function _setGeminiPlanGateClockForProofs(clock?: GeminiPlanGateClock): void {
-  geminiPlanGateClock = clock ?? GEMINI_PLAN_GATE_CLOCK
-}
 
 export function pressGeminiPlanGate(gate: GeminiPlanGate | undefined, onLapse: (lapsed: GeminiPlanGate) => void): GeminiPlanGate | 'go' {
   const now = geminiPlanGateClock.now()

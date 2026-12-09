@@ -15,14 +15,6 @@ export type GeminiLimitWindow =
 
 let observed: { resetsAtMs: number; observedAtMs: number } | null = null
 
-export function recordGeminiUsageLimit(
-  resetsAtMs: number | undefined,
-  now: () => number = Date.now,
-): void {
-  if (resetsAtMs === undefined || !Number.isFinite(resetsAtMs)) return
-  observed = { resetsAtMs, observedAtMs: now() }
-}
-
 export function recordGeminiRateHeaders(
   headers: Headers | undefined,
   now: () => number = Date.now,
@@ -48,10 +40,6 @@ export function geminiObservedWall(): { resetsAtMs: number; observedAtMs: number
 }
 
 export function forgetGeminiObservedLimit(): void {
-  observed = null
-}
-
-export function __resetGeminiUsageStateForTest(): void {
   observed = null
 }
 

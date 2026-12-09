@@ -2,7 +2,7 @@ import type { ProviderSessionSpend } from './providerUsage.js'
 
 const DEFAULT_COST_DECIMAL_PLACES = 4
 
-export function formatCost(
+function formatCost(
   cost: number,
   maxDecimalPlaces: number = DEFAULT_COST_DECIMAL_PLACES,
 ): string {

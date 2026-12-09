@@ -11,7 +11,7 @@ import { classifyAnthropicRefusal } from '../anthropicRefusal.js'
 import { classifyCredentialWall } from '../credentialWall.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 
-export type ModelRefusalKind = 'contract-floor' | 'tier' | 'not-served'
+type ModelRefusalKind = 'contract-floor' | 'tier' | 'not-served'
 
 export interface ModelRefusal {
   id: string
@@ -21,7 +21,7 @@ export interface ModelRefusal {
   seenAtMs: number
 }
 
-export interface ModelRefusalFacts {
+interface ModelRefusalFacts {
   status?: number | undefined
   errorType?: string | undefined
   wireText: string
@@ -43,21 +43,19 @@ interface ClassifiedModelRefusal extends ModelRefusal {
   contractStory?: string
 }
 
-export function modelRefusalId(id: string): string {
+function modelRefusalId(id: string): string {
   const { normalizeModelStringForAPI } =
     require('../../catalogue/engineModel.js') as typeof import('../../catalogue/engineModel.js')
   return normalizeModelStringForAPI(id).trim().toLowerCase()
 }
 
-export { clientContractGateText }
-
-export function modelRefusalErrorType(error: unknown): string | undefined {
+function modelRefusalErrorType(error: unknown): string | undefined {
   const body = (error as { error?: { type?: unknown; error?: { type?: unknown } } } | null)?.error
   const type = body?.error?.type ?? body?.type
   return typeof type === 'string' ? type : undefined
 }
 
-export function activeModelRefusalDoor(): string | undefined {
+function activeModelRefusalDoor(): string | undefined {
   try {
     const { anthropicCredentialPresence } =
       require('../providerUsage.js') as typeof import('../providerUsage.js')
@@ -76,7 +74,7 @@ export function modelRefusalFix(refusal: Pick<ClassifiedModelRefusal, 'kind' | '
   return 'pick a listed model with /model'
 }
 
-export function modelRefusalSentence(refusal: ClassifiedModelRefusal): string {
+function modelRefusalSentence(refusal: ClassifiedModelRefusal): string {
   const { renderModelName } =
     require('../../catalogue/engineModel.js') as typeof import('../../catalogue/engineModel.js')
   const name = renderModelName(refusal.id)
@@ -133,7 +131,7 @@ export function modelRefusalFromError(error: unknown, model: string, request = c
   })
 }
 
-export function classifyModelRefusal(facts: ModelRefusalFacts): ClassifiedModelRefusal | null {
+function classifyModelRefusal(facts: ModelRefusalFacts): ClassifiedModelRefusal | null {
   const { status, wireText, errorType } = facts
   if (status !== 400 && status !== 403 && status !== 404) return null
   if (classifyAnthropicRefusal({ status, wireText }) !== 'other') return null
@@ -275,7 +273,7 @@ export function standingModelRefusals(): readonly ModelRefusal[] {
     .map(file => ({ ...file.row }))
 }
 
-export const MODEL_REFUSAL_NOTICE_MS = 60 * 60 * 1000
+const MODEL_REFUSAL_NOTICE_MS = 60 * 60 * 1000
 
 export function modelRefusalHealthStatus(refusal: Pick<ModelRefusal, 'kind' | 'seenAtMs'>, nowMs: number): 'warn' | 'info' {
   if (refusal.kind !== 'not-served') return 'warn'

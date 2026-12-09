@@ -32,7 +32,7 @@ import { configuredCompatEndpoints } from './openaicompat/compatAccounts.js'
 import { resolveHuggingfaceApiKey } from './huggingface/huggingfaceAccounts.js'
 import { resolveLocalAccount } from './local/localAccounts.js'
 
-export const APEX_BACKEND_CONTRACT_VERSION = 1
+const APEX_BACKEND_CONTRACT_VERSION = 1
 
 type PrimaryBackendId =
   | 'anthropic-messages'

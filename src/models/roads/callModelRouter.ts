@@ -46,15 +46,7 @@ const ROUTE_CALLS: Record<Exclude<CallModelRoute, 'anthropic'>, () => Promise<Ca
 export {
   classifyModelRoute,
   declaredRouteOf,
-  laneLabelForVerdict,
-  qualifiedWireId,
-  COMPAT_MODEL_PREFIX,
-  isCompatModelId,
-  stripCompatModelPrefix,
-  PROVIDER_ID_SPACES,
   type CallModelRoute,
-  type ModelRouteVerdict,
-  type ProviderIdSpace,
 } from './routeLaw.js'
 
 export function settleAssistantTurn(

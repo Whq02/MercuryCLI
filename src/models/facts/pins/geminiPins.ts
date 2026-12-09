@@ -108,7 +108,7 @@ interface GeminiRequestPin {
   responseMedia?: readonly string[]
 }
 
-export const GEMINI_REQUEST_PINS: readonly GeminiRequestPin[] = [
+const GEMINI_REQUEST_PINS: readonly GeminiRequestPin[] = [
   { id: 'gemini-4-neon', observedAt: '2026-11-20', source: `${GEMINI_MODEL_GUIDES}/gemini-4-neon`, thinkingLevels: ['low', 'medium', 'high', 'xhigh'], segmentOutputTokens: 65_536, responseMedia: ['image/png', 'image/jpeg', 'image/webp', 'application/pdf'] },
   { id: 'gemini-4-hydrogen', observedAt: '2026-11-15', source: `${GEMINI_MODEL_GUIDES}/gemini-4-hydrogen`, thinkingLevels: ['low', 'medium', 'high', 'xhigh'], segmentOutputTokens: 65_536, responseMedia: ['image/png', 'image/jpeg', 'image/webp', 'application/pdf'] },
   { id: 'gemini-4-hydrogen-sonar', observedAt: '2026-12-02', source: 'https://github.com/router-for-me/CLIProxyAPI/issues/7669', thinkingLevels: ['low'], segmentOutputTokens: 65_536 },

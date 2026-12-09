@@ -22,7 +22,7 @@ export async function fetchDevinModels(opts: { base: string; token: string; fetc
   return decodeDevinModelConfigs(await devinUnaryCall({ ...opts, path: MODEL_CONFIGS_PATH, identity: 'catalogue' }))
 }
 
-export async function fetchDevinUserStatus(opts: { base: string; token: string; fetchImpl?: typeof fetch }): Promise<DevinUserStatus> {
+async function fetchDevinUserStatus(opts: { base: string; token: string; fetchImpl?: typeof fetch }): Promise<DevinUserStatus> {
   return decodeDevinUserStatus(await devinUnaryCall({ ...opts, path: USER_STATUS_PATH, identity: 'cli' }))
 }
 

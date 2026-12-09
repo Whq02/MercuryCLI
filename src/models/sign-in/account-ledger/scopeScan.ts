@@ -57,7 +57,7 @@ export function scopeIdentityFile(dir: string): string {
   return globalConfigFileIn(dir)
 }
 
-export function probeScopeAuth(
+function probeScopeAuth(
   dir: string,
   reads: ScopeAuthReads = {},
 ): { authed: boolean; unreadError?: string; email?: string; uuid?: string } {

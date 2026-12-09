@@ -12,7 +12,7 @@ type GgufHeaderRead = { ok: true; header: GgufHeader; bytes: number; raw: Uint8A
 export type GgufEngineCheck = { state: 'known' | 'unknown' | 'unread'; words: string }
 interface GgufReadOptions { token?: string; signal?: AbortSignal; timeoutMs?: number; fetch?: typeof fetch; firstChunk?: number; headerCap?: number }
 
-export const LLAMACPP_ENGINE_TABLE: EngineTable = engineTable
+const LLAMACPP_ENGINE_TABLE: EngineTable = engineTable
 const GGUF_HEADER_CAP = 64 * 1024 * 1024
 const GGML_MAX_DIMS = 4
 const FIRST_CHUNK = 256 * 1024
@@ -117,7 +117,7 @@ export function parseGgufHeader(bytes: Uint8Array): GgufParse {
   }
 }
 
-export const tensorFamily = (name: string): string => name.replace(/\.(?:weight|bias)$/, '').split('.').map(segment => /^\d+$/.test(segment) ? 'N' : segment).join('.')
+const tensorFamily = (name: string): string => name.replace(/\.(?:weight|bias)$/, '').split('.').map(segment => /^\d+$/.test(segment) ? 'N' : segment).join('.')
 
 type EngineName = { kind: 'architecture' | 'pre-tokenizer'; name: string; known: readonly string[]; first?: number }
 

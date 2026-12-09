@@ -152,7 +152,7 @@ export function providerKeyCommandFailure(family: string): { message: string; at
   return command !== undefined && existing.command === command ? existing.failure : null
 }
 
-export function invalidateProviderKeyCommand(family?: string): void {
+function invalidateProviderKeyCommand(family?: string): void {
   if (family === undefined) {
     cache.clear()
     return

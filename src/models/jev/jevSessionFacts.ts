@@ -8,10 +8,10 @@ import { JEV_STATUS_HEADWORDS, jevSharedStatus } from './jevStatus.js'
 
 export type JevSessionFacts = { state: 'reported'; facts: JevFactsV1 } | { state: 'unknown' } | { state: 'no-session' }
 
-export const JEV_SPEND_UNREPORTED_WORDS = 'session spend not reported'
-export const JEV_NO_SESSION_WORDS = 'no chat open'
-export const JEV_SPEND_UNREPORTED_SHORT_WORDS = 'spend not reported'
-export const JEV_NO_SESSION_SHORT_WORDS = 'no chat'
+const JEV_SPEND_UNREPORTED_WORDS = 'session spend not reported'
+const JEV_NO_SESSION_WORDS = 'no chat open'
+const JEV_SPEND_UNREPORTED_SHORT_WORDS = 'spend not reported'
+const JEV_NO_SESSION_SHORT_WORDS = 'no chat'
 
 export function jevFactsOf(ledger: JevLedgerSnapshot, status: JevStatus): JevFactsV1 {
   return {
@@ -37,7 +37,7 @@ const isRow = (value: unknown): value is Row => typeof value === 'object' && val
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
 const pick = (row: Row, internal: string, wire: string): unknown => (internal in row ? row[internal] : row[wire])
 
-export function jevFactsOfRow(value: unknown): JevFactsV1 | undefined {
+function jevFactsOfRow(value: unknown): JevFactsV1 | undefined {
   if (!isRow(value)) return undefined
   const spendUsd = pick(value, 'spendUsd', 'spend_usd')
   const inputTokens = pick(value, 'inputTokens', 'input_tokens')

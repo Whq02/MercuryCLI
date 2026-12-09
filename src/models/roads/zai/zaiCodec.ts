@@ -10,12 +10,9 @@ import type {
   ZaiChatRequest,
   ZaiCompletedToolCall,
   ZaiContentPart,
-  ZaiFault,
   ZaiMessage,
-  ZaiStreamEvent,
   ZaiTool,
   ZaiToolDeclarationMessage,
-  ZaiUsage,
   ZaiWireMessage,
 } from './zaiClient.js'
 
@@ -111,11 +108,9 @@ function userRowContent(texts: readonly string[], images: readonly string[], fil
   return parts
 }
 
-export function requestCarriesImage(messages: readonly ZaiWireMessage[]): boolean {
+function requestCarriesImage(messages: readonly ZaiWireMessage[]): boolean {
   return messages.some(message => 'content' in message && Array.isArray(message.content) && message.content.some(part => part.type === 'image_url'))
 }
-
-export { providerRefusedImage }
 
 export function imageRefusalWords(
   request: { messages: readonly ZaiWireMessage[] },
@@ -126,7 +121,7 @@ export function imageRefusalWords(
   return fault.message ? `${fault.code}: ${fault.message}` : fault.code
 }
 
-export const ASSISTANT_THINKING_ONLY_ROW = '(thinking)'
+const ASSISTANT_THINKING_ONLY_ROW = '(thinking)'
 
 function lastUserQueryIndex(messages: readonly MessageParam[]): number {
   for (let index = messages.length - 1; index >= 0; index--) {
@@ -271,88 +266,5 @@ export function buildZaiChatRequest(i: BuildZaiRequestInput): ZaiChatRequest {
       ? { thinking: { type: i.thinkingEnabled ? ('enabled' as const) : ('disabled' as const) } }
       : {}),
     ...(i.requestId !== undefined ? { request_id: i.requestId } : {}),
-  }
-}
-
-
-type ZaiStopReason = 'end_turn' | 'tool_use' | 'max_tokens'
-
-interface ZaiAssembledToolUse {
-  id: string
-  name: string
-  input: unknown
-}
-
-interface ZaiAssembledTurn {
-  thinking: string
-  text: string
-  toolUses: ZaiAssembledToolUse[]
-  malformedToolCalls: ZaiCompletedToolCall[]
-  stopReason: ZaiStopReason
-  usage?: ZaiUsage
-  fault?: ZaiFault
-}
-
-const STOP_REASON_MAP: Record<string, ZaiStopReason> = {
-  stop: 'end_turn',
-  tool_calls: 'tool_use',
-  length: 'max_tokens',
-}
-
-export async function assembleZaiTurn(
-  events: AsyncIterable<ZaiStreamEvent>,
-  taps?: {
-    onReasoningDelta?: (text: string) => void
-    onTextDelta?: (text: string) => void
-  },
-): Promise<ZaiAssembledTurn> {
-  let thinking = ''
-  let text = ''
-  let usage: ZaiUsage | undefined
-  let fault: ZaiFault | undefined
-  let stopReason: ZaiStopReason = 'end_turn'
-  let completed: ZaiCompletedToolCall[] = []
-
-  for await (const event of events) {
-    switch (event.type) {
-      case 'reasoning-delta':
-        thinking += event.text
-        taps?.onReasoningDelta?.(event.text)
-        break
-      case 'text-delta':
-        text += event.text
-        taps?.onTextDelta?.(event.text)
-        break
-      case 'usage':
-        usage = event.usage
-        break
-      case 'finish':
-        completed = event.toolCalls
-        stopReason = STOP_REASON_MAP[event.reason] ?? 'end_turn'
-        break
-      case 'stream-fault':
-        fault = fault ?? event.fault
-        break
-      case 'tool-call-fragment':
-        break
-    }
-  }
-
-  const toolUses: ZaiAssembledToolUse[] = []
-  const malformed: ZaiCompletedToolCall[] = []
-  for (const call of completed) {
-    if (call.malformed) malformed.push(call)
-    else toolUses.push({ id: call.id, name: call.name, input: call.arguments })
-  }
-  if (toolUses.length > 0 && stopReason === 'end_turn') stopReason = 'tool_use'
-
-  return {
-    thinking,
-    text,
-    toolUses,
-    malformedToolCalls: malformed,
-    stopReason,
-    ...(usage ? { usage } : {}),
-    ...(fault ? { fault } : {}),
   }
 }

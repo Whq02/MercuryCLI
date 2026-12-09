@@ -57,7 +57,7 @@ const MESSAGE_LIMIT = 80
 const UNIT_MINUTES: Record<number, number> = { 3: 60, 5: 30 * 24 * 60, 6: 7 * 24 * 60 }
 const CREDIT_TYPES = new Set(['CREDIT_LIMIT', 'TOKENS_LIMIT'])
 
-export function zaiQuotaLimitUrl(env: NodeJS.ProcessEnv = hostEnv()): string {
+function zaiQuotaLimitUrl(env: NodeJS.ProcessEnv = hostEnv()): string {
   return `${new URL(zaiApiBase(env, 'coding')).origin}${QUOTA_PATH}`
 }
 
@@ -84,7 +84,7 @@ function wireText(value: unknown): string | undefined {
   return text.length > MESSAGE_LIMIT ? `${text.slice(0, MESSAGE_LIMIT - 1)}…` : text
 }
 
-export function zaiQuotaVerdict(body: unknown): ZaiQuotaVerdict {
+function zaiQuotaVerdict(body: unknown): ZaiQuotaVerdict {
   if (typeof body !== 'object' || body === null) return { ok: false }
   const o = body as Record<string, unknown>
   const code = wireNumber(o.code)
@@ -96,7 +96,7 @@ export function zaiQuotaVerdict(body: unknown): ZaiQuotaVerdict {
 
 const ZAI_AUTH_CODES: ReadonlySet<number> = new Set([401, 1000, 1001, 1002, 1003, 1005])
 
-export function isZaiAuthCode(code: number | undefined): boolean {
+function isZaiAuthCode(code: number | undefined): boolean {
   return code !== undefined && ZAI_AUTH_CODES.has(code)
 }
 
@@ -153,7 +153,7 @@ function decodeRow(raw: unknown): ZaiQuotaWindow | undefined {
   }
 }
 
-export function decodeZaiQuota(body: unknown, nowMs: number): ZaiObservedQuota | undefined {
+function decodeZaiQuota(body: unknown, nowMs: number): ZaiObservedQuota | undefined {
   if (!zaiQuotaVerdict(body).ok) return undefined
   const o = body as Record<string, unknown>
   const data = typeof o.data === 'object' && o.data !== null ? (o.data as Record<string, unknown>) : undefined
@@ -206,11 +206,6 @@ export function zaiObservedQuota(env: NodeJS.ProcessEnv = hostEnv()): ZaiObserve
 export function zaiLastQuotaFailure(env: NodeJS.ProcessEnv = hostEnv()): ZaiQuotaFailure | null {
   dropStale(env)
   return lastFailure
-}
-
-export function zaiQuotaAuthForm(env: NodeJS.ProcessEnv = hostEnv()): ZaiAuthForm {
-  dropStale(env)
-  return authForm
 }
 
 function authorizationHeader(key: string, form: ZaiAuthForm): string {
@@ -322,13 +317,4 @@ export function refreshZaiQuota(io?: ZaiUsageIo): Promise<ZaiObservedQuota | nul
   })()
   inFlight = work
   return work
-}
-
-export function __resetZaiUsageForTest(): void {
-  observed = null
-  lastFailure = null
-  authForm = 'raw'
-  stateIdentity = 'none'
-  inFlight = null
-  statedWindow = null
 }

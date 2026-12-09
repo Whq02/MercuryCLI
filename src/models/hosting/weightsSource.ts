@@ -161,14 +161,14 @@ with gate:
 print('MERCURY_PRIVATE_WEIGHTS ' + json.dumps({'repo': ${JSON.stringify(source.repo)}}), flush=True)
 `
 }
-export function privateRepoDownloadCommand(source: WeightsSource & { kind: 'private-repo' }, recipe: HostRecipe, directory: string, tokenPath: string, execution: { docker: boolean; pod: boolean }): string {
+function privateRepoDownloadCommand(source: WeightsSource & { kind: 'private-repo' }, recipe: HostRecipe, directory: string, tokenPath: string, execution: { docker: boolean; pod: boolean }): string {
   const venv = '/workspace/mercury-weights-hf'
   const python = 'if python3 -c ' + shQuote('import huggingface_hub') + ' >/dev/null 2>&1; then py=python3; else py=' + shQuote(venv + '/bin/python') + '; if ! test -x "$py"; then if ! python3 -m venv ' + shQuote(venv) + '; then apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y python3 python3-venv && python3 -m venv ' + shQuote(venv) + '; fi; fi; ' + shQuote(venv + '/bin/pip') + ' install --upgrade huggingface_hub; fi\n'
   const script = 'set -e\n' + (execution.pod ? imagePath : '') + python + '"$py" -c ' + shQuote(privateRepoDownloadScript(source, recipe, directory, tokenPath)) + '\n'
   return execution.docker && !execution.pod ? 'docker run --rm -v /workspace:/workspace -e HF_HOME=/workspace/huggingface --entrypoint bash ' + shQuote(recipe.image) + ' -c ' + shQuote(script) : script
 }
 const TOKEN_CLEANUP_MS = 60_000
-export const TOKEN_REVOKE_WORDS = 'revoke the token at https://huggingface.co/settings/tokens if the machine is kept'
+const TOKEN_REVOKE_WORDS = 'revoke the token at https://huggingface.co/settings/tokens if the machine is kept'
 export async function downloadPrivateRepoForRental(source: WeightsSource & { kind: 'private-repo' }, recipe: HostRecipe, token: string, target: SshTarget, runner: HostRunner, signal: AbortSignal, mark: (step: string) => void, execution: { docker: boolean; pod: boolean }): Promise<string> {
   const base = '/workspace/mercury-host/' + recipe.id
   const directory = base + '/private-weights'

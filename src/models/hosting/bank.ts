@@ -341,10 +341,6 @@ export function folderBytes(path: string): number {
   return total
 }
 export const bootMinutes = (recipe: HostRecipe, volume?: KeptVolume): string => /~(\d+) min total/.exec(volume?.state === 'kept' ? fastLoadEstimate(recipe, volume) : hostSetupEstimate(recipe))?.[1] ?? '?'
-export const bootsFromVolume = (recipe: HostRecipe, dataCenter?: string): boolean => {
-  const volume = keptVolumes().find(row => row.kind !== 'vast' && matchesVolume(row, recipe) && row.state !== 'gone')
-  return volume?.state === 'kept' && (volume.kind === 'global' || !dataCenter || volume.dataCenter === dataCenter)
-}
 function bankedWords(state: BankState): string {
   if (!state.banked) return 'not banked'
   return 'banked on ' + shortFolder(state.folder!) + (state.error ? ' · check failed · v to retry' : '')

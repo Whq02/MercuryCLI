@@ -24,7 +24,7 @@ import { forgetEnginePort, rememberEnginePort, rememberEngineWindow } from './re
 import { cardRoomBytes, engineCheckpointOf, engineDeviceBytes, engineMemoryBytes, onCard, placeEngine, type EngineCheckpoint } from './server/models.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-export const ENGINE_SERVICES: Readonly<Record<EngineServeRole, string>> = { session: 'mercury-engine', helper: 'mercury-engine-helper' }
+const ENGINE_SERVICES: Readonly<Record<EngineServeRole, string>> = { session: 'mercury-engine', helper: 'mercury-engine-helper' }
 const ENGINE_RECORD_FILES: Readonly<Record<EngineServeRole, string>> = { session: 'served.json', helper: 'helper.json' }
 export const ENGINE_DEFAULT_PORT = 8080
 export const ENGINE_HOST = '127.0.0.1'
@@ -206,7 +206,7 @@ export function engineAddressHeld(at: EngineAddress, waitMs: number): Promise<bo
   })
 }
 
-export async function pickEnginePort(preferred: number, free: (port: number) => Promise<boolean> = portFree, lost: readonly number[] = []): Promise<EnginePortPick> {
+async function pickEnginePort(preferred: number, free: (port: number) => Promise<boolean> = portFree, lost: readonly number[] = []): Promise<EnginePortPick> {
   for (let port = preferred; port < preferred + 50; port += 1) {
     if (!lost.includes(port) && (await free(port))) return port === preferred ? { port } : { port, busy: { port: preferred } }
   }
@@ -229,7 +229,7 @@ function memoryOffers(records: readonly { name: string }[], ollamaRunning: boole
   return offers
 }
 
-export function engineServiceSpec(entry: string, point: ServePoint, window: number, port: number, cwd: string, name?: string, extraEnv: Record<string, string> = {}, role: EngineServeRole = 'session', held: readonly string[] = []): ServiceSpec {
+function engineServiceSpec(entry: string, point: ServePoint, window: number, port: number, cwd: string, name?: string, extraEnv: Record<string, string> = {}, role: EngineServeRole = 'session', held: readonly string[] = []): ServiceSpec {
   const { command, args } = engineCommand(entry)
   return {
     name: ENGINE_SERVICES[role],

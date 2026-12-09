@@ -21,7 +21,7 @@ import type { StreamEndV1 } from '../../streamIdleBudget.js'
 import type { OpenaiSettledFinish } from './attemptEvents.js'
 import type { OpenaiAttemptCtx } from './attempt.js'
 
-export function mapOpenaiUsageToAnthropic(usage: OpenaiUsage | undefined, webSearchRequests = 0): typeof EMPTY_USAGE {
+function mapOpenaiUsageToAnthropic(usage: OpenaiUsage | undefined, webSearchRequests = 0): typeof EMPTY_USAGE {
   const total = usage?.inputTokens ?? 0
   const cached = usage?.cachedInputTokens ?? 0
   const written = usage?.cacheWriteInputTokens ?? 0
@@ -36,7 +36,7 @@ export function mapOpenaiUsageToAnthropic(usage: OpenaiUsage | undefined, webSea
   }
 }
 
-export function buildProviderUsageReceipt(usage: OpenaiUsage): NonNullable<
+function buildProviderUsageReceipt(usage: OpenaiUsage): NonNullable<
   NonNullable<AssistantMessage['apexProviderTurn']>['providerUsage']
 > {
   const total = usage.inputTokens ?? 0
@@ -55,7 +55,7 @@ export function buildProviderUsageReceipt(usage: OpenaiUsage): NonNullable<
   }
 }
 
-export function replayableItems(
+function replayableItems(
   orderedItems: readonly OpenaiInputItem[],
   refused: readonly (Pick<RefusedToolCall, 'id'> & { code?: RefusedToolCall['code'] })[],
 ): OpenaiInputItem[] {

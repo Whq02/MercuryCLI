@@ -24,7 +24,3 @@ export function laneBillingState(lane: CallModelRoute): LaneBillingState {
     ? { state: 'clear' }
     : { state: 'credit-exhausted', observedAtMs: record.observedAtMs, detail: record.detail, remedy: record.remedy }
 }
-
-export function __resetLaneBillingStateForTest(): void {
-  observed.clear()
-}

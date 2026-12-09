@@ -5,7 +5,7 @@ import {
 } from './modelOptions.js'
 import { normalizeModelStringForAPI, parseUserSpecifiedModelRaw } from './engineModel.js'
 
-export function foldModelSpelling(value: string): string {
+function foldModelSpelling(value: string): string {
   return value.toLowerCase().replace(/[\s.-]+/g, '')
 }
 

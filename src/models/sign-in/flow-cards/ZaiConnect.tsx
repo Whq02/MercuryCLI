@@ -116,5 +116,3 @@ function ZaiKeyLeg({
     </Box>
   )
 }
-
-export default ZaiConnect

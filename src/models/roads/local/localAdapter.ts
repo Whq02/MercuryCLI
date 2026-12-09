@@ -27,7 +27,7 @@ export function localLiveCatalogue(): ProviderCatalogueEntry[] {
   }))
 }
 
-export function describeLocalProvider(): ProviderDescription {
+function describeLocalProvider(): ProviderDescription {
   const discovery = getCachedProviderDiscovery('local') ?? primeLocalDiscovery()
   const record = discovery?.provider === 'local' ? discovery : undefined
   const snapshot = getCachedLocalDiscovery()
@@ -55,7 +55,7 @@ export function describeLocalProvider(): ProviderDescription {
   }
 }
 
-export function localStatus(): ProviderStatus {
+function localStatus(): ProviderStatus {
   const discovery = primeLocalDiscovery()
   if (discovery?.serverPresent) return { available: true }
   if (discovery !== null && !discovery.probed) {

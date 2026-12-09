@@ -54,7 +54,6 @@ const road = compatRoadCatalogue({
 
 export const getCachedCerebrasCatalogue = road.getCached
 export const refreshCerebrasCatalogue = road.refresh
-export const __resetCerebrasCatalogueForTest = road.reset
 
 export function cerebrasListedModel(snapshot: CerebrasCatalogueSnapshot | null, id: string): CerebrasLiveModel | undefined {
   const wanted = cerebrasWireId(id).toLowerCase()

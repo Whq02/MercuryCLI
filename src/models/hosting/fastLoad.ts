@@ -34,7 +34,7 @@ export const fastLoadRecipes = (): HostRecipe[] => {
   for (const recipe of saved) if (!current.some(row => row.id === recipe.id)) rememberSessionHostRecipe(recipe)
   return [...new Map(currentHostRecipes().map(row => [volumeModel(row), row])).values()]
 }
-export function fastLoadState(recipe: HostRecipe): string {
+function fastLoadState(recipe: HostRecipe): string {
   const row = runpodKeptVolumes().find(row => matchesVolume(row, recipe) && row.state !== 'gone') ?? runpodKeptVolumes().find(row => matchesVolume(row, recipe))
   const vast = vastKeptVolumes().some(row => matchesVolume(row, recipe)) ? ' · ' + vastVolumeState(recipe) : ''
   if (!row) return 'not kept' + vast
@@ -96,7 +96,7 @@ async function prepareVolume(api: RunpodClient, volume: KeptVolume, offer: HostO
     throw new Error(detail + 'The weights disk still bills ' + volumePrice(volume) + '. ' + String(error))
   }
 }
-export async function mirrorToVolume(api: RunpodClient | undefined, recipe: HostRecipe, ask: Ask, emit: Emit, signal: AbortSignal, options: FastLoadOptions): Promise<LlmHostResult | undefined> {
+async function mirrorToVolume(api: RunpodClient | undefined, recipe: HostRecipe, ask: Ask, emit: Emit, signal: AbortSignal, options: FastLoadOptions): Promise<LlmHostResult | undefined> {
   const manifest = pinnedWeightManifest(recipe)
   if (!manifest) {
     emit({ title: modelTitle(recipe), words: 'This recipe cannot be mirrored without a trusted file manifest: ' + weightManifestWords(recipe) + '. No volume or pod was created.' })

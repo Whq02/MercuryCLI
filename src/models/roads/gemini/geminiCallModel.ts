@@ -1,7 +1,6 @@
 import type { CallModelParams, CallModelStream } from '../callModelContract.js'
 import {
   compatChatCallModel,
-  compatLaneLiveProofState,
   type CompatLaneProfile,
 } from '../openaicompat/compatChatCallModel.js'
 import { buildGeminiExtras } from '../openaicompat/compatWire.js'
@@ -39,7 +38,7 @@ function bearerFromAuthHeaders(headers: Record<string, string>): string | undefi
   return headers['x-goog-api-key']
 }
 
-export const geminiLaneProfile: CompatLaneProfile = {
+const geminiLaneProfile: CompatLaneProfile = {
   lane: 'gemini',
   providerLabel: 'Gemini',
   resolveCredential: async () => {
@@ -74,12 +73,8 @@ export const geminiLaneProfile: CompatLaneProfile = {
   },
 }
 
-export const GEMINI_ACCOUNT_BILLING_REMEDY =
+const GEMINI_ACCOUNT_BILLING_REMEDY =
   "the Google sign-in's quota and billing cannot be changed from here · /logins adds a Gemini API key on a project of your own; /model picks another model meanwhile."
-
-export function geminiLiveProofState(): { at: number; model: string } | null {
-  return compatLaneLiveProofState('gemini')
-}
 
 const GEMINI_PLAN_AUTH_REMEDY =
   "the Google sign-in's token was refused · /logins → Sign in with Google signs in again; /model picks another model meanwhile."
@@ -108,7 +103,7 @@ function geminiPlanInvalidArgumentWords(facts: GeminiPlanRefusalFacts): string {
   return `${API_ERROR_MESSAGE_PREFIX}: Google refused the request on '${facts.model}' — ${geminiPlanRefusalPlaceWords(facts)} (INVALID_ARGUMENT, no detail); ${attempts}. Send again, or /model picks another roster row meanwhile.${facts.wireSaid === undefined ? '' : ` The wire said: ${facts.wireSaid}`}`
 }
 
-export function geminiPlanModelMissingWords(model: string, status: number | undefined, wireSaid: string | undefined, kin: GeminiPlanRosterKin = geminiPlanRosterKin(model)): string {
+function geminiPlanModelMissingWords(model: string, status: number | undefined, wireSaid: string | undefined, kin: GeminiPlanRosterKin = geminiPlanRosterKin(model)): string {
   return `${API_ERROR_MESSAGE_PREFIX}: Google serves no model '${model}' to this Google sign-in${status === undefined ? '' : ` (HTTP ${status})`}${geminiPlanRosterKinWords(kin)} · /model lists the roster Google serves it; /logins → Sign in with Google reads the roster again if the plan changed.${wireSaid === undefined ? '' : ` The wire said: ${wireSaid}`}`
 }
 
@@ -118,7 +113,7 @@ function planUuid(hex: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`
 }
 
-export function geminiPlanEnvelope(projectId: string, wireModel: string, conversation: string, step: number): Omit<GeminiPlanWire, 'bases' | 'userAgent' | 'onServedBy'> {
+function geminiPlanEnvelope(projectId: string, wireModel: string, conversation: string, step: number): Omit<GeminiPlanWire, 'bases' | 'userAgent' | 'onServedBy'> {
   const digest = createHash('sha256').update(conversation).digest('hex')
   const trajectoryId = planUuid(digest.slice(32))
   const claude = String(geminiPlanServesClaude(wireModel))
@@ -130,13 +125,9 @@ export function geminiPlanEnvelope(projectId: string, wireModel: string, convers
   }
 }
 
-export function orderedGeminiPlanBases(projectId: string, bases: readonly string[]): string[] {
+function orderedGeminiPlanBases(projectId: string, bases: readonly string[]): string[] {
   const lastGood = planLastGoodBase.get(projectId)
   return lastGood !== undefined && bases.includes(lastGood) ? [lastGood, ...bases.filter(base => base !== lastGood)] : [...bases]
-}
-
-export function __resetGeminiPlanWireForTest(): void {
-  planLastGoodBase.clear()
 }
 
 async function* geminiPlanCallModel(params: CallModelParams): CallModelStream {
@@ -302,7 +293,7 @@ async function* geminiPlanCallModel(params: CallModelParams): CallModelStream {
   }
 }
 
-export interface GeminiAiPlanIo {
+interface GeminiAiPlanIo {
   resolveAuth(opts: { forceRefresh?: boolean; signal?: AbortSignal }): Promise<{ bearer: string; baseUrl: string } | undefined>
 }
 
@@ -320,7 +311,7 @@ const GEMINI_AI_PLAN_AUTH_REMEDY =
 const GEMINI_AI_PLAN_BILLING_REMEDY =
   `the plan is Google's and cannot be changed from here · plans are at ${GEMINI_AI_PLAN_PLANS_URL}; /logins adds a Gemini API key meanwhile.`
 
-export async function* geminiAiPlanCallModel(params: CallModelParams, io: GeminiAiPlanIo): CallModelStream {
+async function* geminiAiPlanCallModel(params: CallModelParams, io: GeminiAiPlanIo): CallModelStream {
   const model = qualifiedWireId(compatDispatchModelId(params.options.model))
   const row = geminiAiPlanModel(model)
   if (row === undefined) {

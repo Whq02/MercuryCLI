@@ -12,7 +12,7 @@ import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProvide
 import { getCachedMistralCatalogue, mistralListedModel, mistralModelFacts, newestMistralModel } from './mistralCatalogue.js'
 import { isMistralChatModelId } from '../../facts/pins/mistralPins.js'
 
-export function buildMistralExtras(args: LaneExtrasArgs, outputFormat?: CallModelParams['options']['outputFormat']): Record<string, unknown> {
+function buildMistralExtras(args: LaneExtrasArgs, outputFormat?: CallModelParams['options']['outputFormat']): Record<string, unknown> {
   const facts = mistralModelFacts(args.wireModel)
   const effort = args.thinkingEnabled
     ? args.effortValue ?? 'high'
@@ -25,7 +25,7 @@ export function buildMistralExtras(args: LaneExtrasArgs, outputFormat?: CallMode
   }
 }
 
-export const mistralLaneProfile: CompatLaneProfile = {
+const mistralLaneProfile: CompatLaneProfile = {
   lane: 'mistral', providerLabel: 'Mistral',
   resolveCredential: () => {
     const key = resolveMistralApiKey()

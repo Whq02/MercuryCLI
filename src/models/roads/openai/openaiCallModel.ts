@@ -29,12 +29,8 @@ import { refuseUsageLimit } from './call-model/faultRefusal.js'
 import { busyPrefix, effortOnWire, withEffort, type AttemptFault } from './call-model/turnState.js'
 import { passedOverAs } from '../../../platform/errors/passedOver.js'
 
-export { openaiLiveProofState } from './call-model/turnSettled.js'
-export { effortVocabularyRefusalOf, openaiFaultToTypedError, openaiRetryDelayMs } from './call-model/faults.js'
 export { toBridgeMessages } from './call-model/bridgeMessages.js'
-export { buildProviderUsageReceipt, mapOpenaiUsageToAnthropic, replayableItems } from './call-model/attemptSettle.js'
-export { imagesSupportedForLiveModel, imagesSupportedForModel, type ImagesSupportedSubject } from './call-model/images.js'
-export { streamOneOpenaiAttempt } from './call-model/attempt.js'
+export { imagesSupportedForModel } from './call-model/images.js'
 
 export async function* openaiCallModel(params: CallModelParams): CallModelStream {
   yield* openaiTurn(params)

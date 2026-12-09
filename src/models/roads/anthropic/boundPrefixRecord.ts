@@ -45,11 +45,7 @@ const boundPrefixAttachmentOf = (message: Message): BoundPrefixAttachment | null
     ? (message.attachment as BoundPrefixAttachment)
     : null
 
-export function boundPrefixRecordExists(messages: readonly Message[], boundKey: string): boolean {
-  return messages.some(m => boundPrefixAttachmentOf(m)?.boundKey === boundKey)
-}
-
-export async function buildBoundPrefixRecordData(
+async function buildBoundPrefixRecordData(
   rosterOwnerKey: string,
   messages: readonly Message[],
   model: string,
@@ -82,10 +78,6 @@ export async function buildBoundPrefixRecordData(
 }
 
 const emittedKeys = new Map<string, string>()
-
-export function resetBoundPrefixEmitted(): void {
-  emittedKeys.clear()
-}
 
 export async function boundPrefixRecordToEmit(
   rosterOwnerKey: string,

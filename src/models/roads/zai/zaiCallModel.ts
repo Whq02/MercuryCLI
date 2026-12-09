@@ -137,7 +137,7 @@ async function buildApiShapedTools(
   return out
 }
 
-export function mapZaiUsageToAnthropic(usage: ZaiUsage | undefined): typeof EMPTY_USAGE {
+function mapZaiUsageToAnthropic(usage: ZaiUsage | undefined): typeof EMPTY_USAGE {
   const total = usage?.inputTokens ?? 0
   const cached = usage?.cachedInputTokens ?? 0
   return {

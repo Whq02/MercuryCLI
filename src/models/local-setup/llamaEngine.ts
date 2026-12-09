@@ -1,4 +1,4 @@
-import { readFileSync, rmSync, statSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
@@ -26,7 +26,7 @@ const LLAMA_DEVICES_FLAG = '--list-devices'
 
 const named = (): string => join(getMercuryHome(), 'local-setup', 'llama-server.json')
 
-export function namedLlamaServer(): string | undefined {
+function namedLlamaServer(): string | undefined {
   let raw: string
   try {
     raw = readFileSync(named(), 'utf8')
@@ -93,10 +93,6 @@ export async function nameLlamaServer(path: string, seam: SetupIo = {}): Promise
   if (engine === undefined) throw new Error(`${file} did not answer --version as llama.cpp's llama-server does: name the llama-server of a llama.cpp build.`)
   publishAtomicSync(named(), JSON.stringify({ path: file }) + '\n', { mode: 0o600 })
   return engine
-}
-
-export function forgetLlamaServer(): void {
-  rmSync(named(), { force: true })
 }
 
 export async function llamaServerPaths(seam: SetupIo & { serverCommand?: string } = {}): Promise<{ path: string; where: LlamaEngine['where'] }[]> {

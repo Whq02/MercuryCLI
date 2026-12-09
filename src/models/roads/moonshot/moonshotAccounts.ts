@@ -25,7 +25,7 @@ const MOONSHOT_TOKEN_PATH = '/api/oauth/token'
 const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code'
 const LOGIN_EXCHANGE_TIMEOUT_MS = 15_000
 
-export const KIMI_OAUTH_CLIENT_ID = '17e5f671-d194-4dfb-9706-5516cb48c098'
+const KIMI_OAUTH_CLIENT_ID = '17e5f671-d194-4dfb-9706-5516cb48c098'
 const DEVICE_DEFAULT_INTERVAL_SEC = 5
 const REFRESH_MARGIN_MS = 15 * 60 * 1000
 const MIN_REFRESH_MARGIN_MS = 60 * 1000
@@ -49,7 +49,7 @@ const KIMI_REGION_PROFILES: Record<
   },
 }
 
-export function isKimiRegion(value: unknown): value is KimiRegion {
+function isKimiRegion(value: unknown): value is KimiRegion {
   return value === 'global' || value === 'mainland-cn'
 }
 
@@ -78,7 +78,7 @@ export function kimiCodingBase(region: KimiRegion, env: NodeJS.ProcessEnv = host
     '',
   )
 }
-export function kimiCodingChatCompletionsUrl(region: KimiRegion, env: NodeJS.ProcessEnv = hostEnv()): string {
+function kimiCodingChatCompletionsUrl(region: KimiRegion, env: NodeJS.ProcessEnv = hostEnv()): string {
   return `${kimiCodingBase(region, env)}/chat/completions`
 }
 export function kimiUsagesUrl(region: KimiRegion, env: NodeJS.ProcessEnv = hostEnv()): string {
@@ -204,7 +204,7 @@ export function kimiAccountKey(tokens: MoonshotStoredTokens): string {
   return typeof subject === 'string' && subject.trim() !== '' ? credentialFingerprint(`kimi-subject:${subject.trim()}`) : tokenIdentity(tokens)
 }
 
-export function accessTokenRefreshMarginMs(tokens: MoonshotStoredTokens): number {
+function accessTokenRefreshMarginMs(tokens: MoonshotStoredTokens): number {
   const claims = accessTokenClaims(tokens.accessToken)
   const issuedAt = typeof claims?.iat === 'number' ? claims.iat * 1000 : undefined
   const expiresAt = typeof claims?.exp === 'number' ? claims.exp * 1000 : tokens.accessTokenExpiresAtMs
@@ -212,7 +212,7 @@ export function accessTokenRefreshMarginMs(tokens: MoonshotStoredTokens): number
   return Math.min(REFRESH_MARGIN_MS, Math.max(MIN_REFRESH_MARGIN_MS, Math.floor((expiresAt - issuedAt) / 3)))
 }
 
-export function moonshotAccountIdentity(env: NodeJS.ProcessEnv = hostEnv()): string | undefined {
+function moonshotAccountIdentity(env: NodeJS.ProcessEnv = hostEnv()): string | undefined {
   const envKey = env.MOONSHOT_API_KEY?.trim()
   if (envKey) return credentialFingerprint(envKey)
   const tokens = moonshotStoredTokens()
@@ -242,11 +242,6 @@ export function moonshotServedModels(env: NodeJS.ProcessEnv = hostEnv()): Moonsh
   const identity = moonshotAccountIdentity(env)
   if (identity === undefined) return []
   return servedModelTableOf(readAuthFile())[identity] ?? []
-}
-
-export function moonshotServedModelFor(requested: string, env: NodeJS.ProcessEnv = hostEnv()): string | undefined {
-  const wanted = requested.trim().toLowerCase()
-  return moonshotServedModels(env).find(record => record.requested === wanted)?.served
 }
 
 export function moonshotAliasesServing(served: string, env: NodeJS.ProcessEnv = hostEnv()): string[] {

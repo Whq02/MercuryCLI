@@ -56,7 +56,6 @@ const road = compatRoadCatalogue({
 
 export const getCachedGroqCatalogue = road.getCached
 export const refreshGroqCatalogue = road.refresh
-export const __resetGroqCatalogueForTest = road.reset
 
 export function groqListedModel(snapshot: GroqCatalogueSnapshot | null, id: string): GroqLiveModel | undefined {
   const wanted = groqWireId(id).toLowerCase()

@@ -8,7 +8,7 @@ export interface KvGeometry {
   sliding?: SlidingKvGeometry
 }
 
-export interface SlidingKvGeometry {
+interface SlidingKvGeometry {
   kvHeads: number
   keyLength: number
   valueLength: number
@@ -16,7 +16,7 @@ export interface SlidingKvGeometry {
   window: number
 }
 
-export const KV_CACHE_BYTES_PER_ELEMENT: Record<string, number> = {
+const KV_CACHE_BYTES_PER_ELEMENT: Record<string, number> = {
   f32: 4,
   f16: 2,
   bf16: 2,
@@ -37,9 +37,9 @@ function numberOf(v: unknown): number | undefined {
   return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : undefined
 }
 
-export const SLIDING_WINDOW_PERIOD_BY_ARCHITECTURE: Readonly<Record<string, number>> = { gemma2: 2, gemma3: 6, 'gpt-oss': 2, gemma3n: 5 }
+const SLIDING_WINDOW_PERIOD_BY_ARCHITECTURE: Readonly<Record<string, number>> = { gemma2: 2, gemma3: 6, 'gpt-oss': 2, gemma3n: 5 }
 
-export function slidingLayerMask(info: Record<string, unknown>, arch: string, layers: number): boolean[] | undefined {
+function slidingLayerMask(info: Record<string, unknown>, arch: string, layers: number): boolean[] | undefined {
   if (numberOf(info[`${arch}.attention.sliding_window`]) === undefined) return undefined
   const patternRaw = info[`${arch}.attention.sliding_window_pattern`]
   if (Array.isArray(patternRaw)) {
@@ -92,15 +92,15 @@ export function kvGeometryOf(info: Record<string, unknown>): KvGeometry | undefi
   return { kvHeads, keyLength, valueLength, attentionLayers, blockCount, ...(interval !== undefined ? { interval } : {}), ...(sliding !== undefined ? { sliding } : {}) }
 }
 
-export function kvBytesPerElement(cacheType: string | undefined): number {
+function kvBytesPerElement(cacheType: string | undefined): number {
   return KV_CACHE_BYTES_PER_ELEMENT[(cacheType ?? KV_CACHE_DEFAULT_TYPE).toLowerCase()] ?? KV_CACHE_BYTES_PER_ELEMENT[KV_CACHE_DEFAULT_TYPE]!
 }
 
-export function kvBytesPerToken(geometry: KvGeometry, cacheType?: string): number {
+function kvBytesPerToken(geometry: KvGeometry, cacheType?: string): number {
   return geometry.kvHeads * (geometry.keyLength + geometry.valueLength) * kvBytesPerElement(cacheType)
 }
 
-export function slidingKvBytesPerToken(sliding: SlidingKvGeometry, cacheType?: string): number {
+function slidingKvBytesPerToken(sliding: SlidingKvGeometry, cacheType?: string): number {
   return sliding.kvHeads * (sliding.keyLength + sliding.valueLength) * kvBytesPerElement(cacheType)
 }
 
@@ -108,10 +108,6 @@ export function kvCacheBytes(geometry: KvGeometry, window: number, slots: number
   const global = kvBytesPerToken(geometry, cacheType) * window
   const local = geometry.sliding === undefined ? 0 : slidingKvBytesPerToken(geometry.sliding, cacheType) * Math.min(window, geometry.sliding.window)
   return Math.round((global + local) * Math.max(1, slots))
-}
-
-export function loadEstimateBytes(weightsBytes: number, geometry: KvGeometry, window: number, slots: number, cacheType?: string): number {
-  return weightsBytes + kvCacheBytes(geometry, window, slots, cacheType)
 }
 
 export function gibWords(bytes: number): string {

@@ -18,12 +18,12 @@ export type { LocalServerKind }
 
 export type LaunchFormKind = 'launch-agent' | 'homebrew' | 'app' | 'systemd' | 'windows' | 'unknown'
 
-export const LOCAL_SERVER_READ_TIMEOUT_MS = 900
-export const LOCAL_SERVER_EXEC_TIMEOUT_MS = 4_000
-export const LOCAL_SERVER_SHOW_BOUND = 8
-export const HOMEBREW_OLLAMA_PLIST = 'homebrew.mxcl.ollama.plist'
-export const SYSTEMD_OLLAMA_OVERRIDE = '/etc/systemd/system/ollama.service.d/override.conf'
-export const SYSTEMD_OLLAMA_UNITS = ['/etc/systemd/system/ollama.service', '/lib/systemd/system/ollama.service', '/usr/lib/systemd/system/ollama.service']
+const LOCAL_SERVER_READ_TIMEOUT_MS = 900
+const LOCAL_SERVER_EXEC_TIMEOUT_MS = 4_000
+const LOCAL_SERVER_SHOW_BOUND = 8
+const HOMEBREW_OLLAMA_PLIST = 'homebrew.mxcl.ollama.plist'
+const SYSTEMD_OLLAMA_OVERRIDE = '/etc/systemd/system/ollama.service.d/override.conf'
+const SYSTEMD_OLLAMA_UNITS = ['/etc/systemd/system/ollama.service', '/lib/systemd/system/ollama.service', '/usr/lib/systemd/system/ollama.service']
 
 export interface LocalServerIo {
   env?: NodeJS.ProcessEnv
@@ -43,7 +43,7 @@ export interface LocalServerIo {
   run?: (file: string, args: string[]) => Promise<string | undefined>
 }
 
-export interface LoadedModelTruth {
+interface LoadedModelTruth {
   name: string
   sizeBytes?: number
   sizeVramBytes?: number
@@ -63,7 +63,7 @@ export interface ListedModelTruth {
   geometry?: KvGeometry
 }
 
-export interface RunnerTruth {
+interface RunnerTruth {
   pid?: number
   command: string
   slots?: number
@@ -75,14 +75,14 @@ export interface RunnerTruth {
   maxSequences?: number
 }
 
-export interface ServerProcessTruth {
+interface ServerProcessTruth {
   pid: number
   command: string
   env: Record<string, string>
   envReadable: boolean
 }
 
-export interface LaunchFormTruth {
+interface LaunchFormTruth {
   kind: LaunchFormKind
   path?: string
   label?: string
@@ -113,11 +113,11 @@ export interface LocalServerTruth {
   readAtMs: number
 }
 
-export const APP_KNOB_NAMES = ['OLLAMA_MAX_LOADED_MODELS', 'OLLAMA_NUM_PARALLEL', 'OLLAMA_KEEP_ALIVE', 'OLLAMA_CONTEXT_LENGTH'] as const
-export const APP_SERVER_LOG = '.ollama/logs/server.log'
-export const HOMEBREW_SERVER_LOG = '/opt/homebrew/var/log/ollama.log'
-export const LOG_TAIL_BYTES = 65536
-export const METAL_DEFAULT_WORKING_SET = 0.75
+const APP_KNOB_NAMES = ['OLLAMA_MAX_LOADED_MODELS', 'OLLAMA_NUM_PARALLEL', 'OLLAMA_KEEP_ALIVE', 'OLLAMA_CONTEXT_LENGTH'] as const
+const APP_SERVER_LOG = '.ollama/logs/server.log'
+const HOMEBREW_SERVER_LOG = '/opt/homebrew/var/log/ollama.log'
+const LOG_TAIL_BYTES = 65536
+const METAL_DEFAULT_WORKING_SET = 0.75
 
 const OLLAMA_ENV_NAME = /^OLLAMA_[A-Z0-9_]+$/
 const ENV_TOKEN = /(OLLAMA_[A-Z0-9_]+)=(.*?)(?= [A-Za-z_][A-Za-z0-9_]*=|$)/g
@@ -234,7 +234,7 @@ async function readJson(io: Io, url: string, body?: unknown): Promise<unknown | 
   }
 }
 
-export function parseOllamaPs(body: unknown): LoadedModelTruth[] {
+function parseOllamaPs(body: unknown): LoadedModelTruth[] {
   const out: LoadedModelTruth[] = []
   for (const m of list(rec(body)?.models)) {
     const name = str(m.model) ?? str(m.name)
@@ -289,7 +289,7 @@ function flagNumber(argv: string[], names: string[]): number | undefined {
   return Number.isFinite(n) && n > 0 ? n : undefined
 }
 
-export function parseRunnerCommand(command: string, pid?: number): RunnerTruth | undefined {
+function parseRunnerCommand(command: string, pid?: number): RunnerTruth | undefined {
   const argv = command.trim().split(/\s+/)
   const program = argv[0] ?? ''
   const isRunner = /llama-server|ollama_llama_server|ollama_runners/.test(program) || (/(^|[\\/])ollama(\.exe)?$/.test(program) && argv[1] === 'runner')
@@ -314,7 +314,7 @@ export function parseRunnerCommand(command: string, pid?: number): RunnerTruth |
   }
 }
 
-export function parseOllamaEnvLine(text: string): Record<string, string> {
+function parseOllamaEnvLine(text: string): Record<string, string> {
   const env: Record<string, string> = {}
   for (const match of text.trim().matchAll(ENV_TOKEN)) {
     const name = match[1] ?? ''
@@ -323,7 +323,7 @@ export function parseOllamaEnvLine(text: string): Record<string, string> {
   return env
 }
 
-export function parseEnvironBlock(text: string): Record<string, string> {
+function parseEnvironBlock(text: string): Record<string, string> {
   const env: Record<string, string> = {}
   for (const entry of text.split('\0')) {
     const eq = entry.indexOf('=')
@@ -334,13 +334,13 @@ export function parseEnvironBlock(text: string): Record<string, string> {
   return env
 }
 
-export interface ProcessRow {
+interface ProcessRow {
   pid: number
   ppid: number
   command: string
 }
 
-export function parseProcessTable(text: string): ProcessRow[] {
+function parseProcessTable(text: string): ProcessRow[] {
   const rows: ProcessRow[] = []
   for (const line of text.split('\n')) {
     const match = /^\s*(\d+)\s+(\d+)\s+(.+?)\s*$/.exec(line)
@@ -350,7 +350,7 @@ export function parseProcessTable(text: string): ProcessRow[] {
   return rows
 }
 
-export function isServerCommand(command: string, kind: LocalServerKind | undefined): boolean {
+function isServerCommand(command: string, kind: LocalServerKind | undefined): boolean {
   if (kind === 'ollama' || kind === undefined) {
     if (/(^|[\\/\s])ollama(\.exe)?(\s+|$).*\bserve\b/i.test(command) || /Ollama\.app\/Contents\/Resources\/ollama\b/.test(command)) return true
   }
@@ -366,7 +366,7 @@ export function isServerCommand(command: string, kind: LocalServerKind | undefin
   return false
 }
 
-export function findServerProcess(rows: ProcessRow[], kind: LocalServerKind | undefined): { server?: ProcessRow; runners: ProcessRow[] } {
+function findServerProcess(rows: ProcessRow[], kind: LocalServerKind | undefined): { server?: ProcessRow; runners: ProcessRow[] } {
   const server = rows.find(row => isServerCommand(row.command, kind))
   if (!server) return { runners: rows.filter(row => parseRunnerCommand(row.command) !== undefined) }
   if (kind === 'llamacpp' || (kind === undefined && /llama-server/.test(server.command) && !/ollama/i.test(server.command))) return { server, runners: [server] }
@@ -399,14 +399,14 @@ async function readProcessTruth(io: Io, kind: LocalServerKind | undefined): Prom
   return { process: { pid: found.server.pid, command: found.server.command, env, envReadable }, runners }
 }
 
-export interface PlistFacts {
+interface PlistFacts {
   label?: string
   programArguments: string[]
   env: Record<string, string>
   stdoutPath?: string
 }
 
-export function parsePlist(text: string): PlistFacts {
+function parsePlist(text: string): PlistFacts {
   const facts: PlistFacts = { programArguments: [], env: {} }
   const label = /<key>Label<\/key>\s*<string>([^<]*)<\/string>/.exec(text)
   if (label?.[1]) facts.label = label[1].trim()
@@ -423,13 +423,13 @@ export function parsePlist(text: string): PlistFacts {
 
 const MEMORY_UNITS: Record<string, number> = { B: 1, KiB: 1024, MiB: 1024 ** 2, GiB: 1024 ** 3, TiB: 1024 ** 4 }
 
-export function parseMemoryWords(text: string | undefined): number | undefined {
+function parseMemoryWords(text: string | undefined): number | undefined {
   const match = /^\s*(\d+(?:\.\d+)?)\s*(B|KiB|MiB|GiB|TiB)\s*$/.exec(text ?? '')
   if (!match) return undefined
   return Math.round(Number(match[1]) * (MEMORY_UNITS[match[2] ?? 'B'] ?? 1))
 }
 
-export function parseServerLogMemory(text: string): { availableBytes?: number; totalBytes?: number; library?: string } {
+function parseServerLogMemory(text: string): { availableBytes?: number; totalBytes?: number; library?: string } {
   const out: { availableBytes?: number; totalBytes?: number; library?: string } = {}
   for (const line of text.split('\n')) {
     if (line.includes('msg="gpu memory"')) {
@@ -447,7 +447,7 @@ export function parseServerLogMemory(text: string): { availableBytes?: number; t
   return out
 }
 
-export function parseSystemdOverride(text: string): Record<string, string> {
+function parseSystemdOverride(text: string): Record<string, string> {
   const env: Record<string, string> = {}
   for (const line of text.split('\n')) {
     const match = /^\s*Environment\s*=\s*(.*?)\s*$/.exec(line)
@@ -468,7 +468,7 @@ function plistMentionsOllama(facts: PlistFacts, text: string): boolean {
   return /ollama serve/i.test(text)
 }
 
-export const APP_FORM_NOTE = 'the Ollama app: each variable is set with launchctl setenv, then the app is quit and opened again (its FAQ road)'
+const APP_FORM_NOTE = 'the Ollama app: each variable is set with launchctl setenv, then the app is quit and opened again (its FAQ road)'
 
 async function readAppForm(io: Io): Promise<LaunchFormTruth> {
   const env: Record<string, string> = {}
@@ -544,7 +544,7 @@ async function readLaunchForm(io: Io, kind: LocalServerKind | undefined, serverP
   return { kind: 'unknown', note: 'set the variables where ollama serve is started' }
 }
 
-export function windowsServerLog(io: Pick<Io, 'env' | 'home'>): string {
+function windowsServerLog(io: Pick<Io, 'env' | 'home'>): string {
   const local = str(io.env.LOCALAPPDATA) ?? join(io.home, 'AppData', 'Local')
   return join(local, 'Ollama', 'server.log')
 }
@@ -622,7 +622,7 @@ export async function readLocalMachineTruth(seam: LocalServerIo = {}, kind?: Loc
   return { loaded: [], listed: [], ...(await readMachineSide(io, kind)), readAtMs: io.now() }
 }
 
-export async function readLocalServerTruth(seam: LocalServerIo = {}): Promise<LocalServerTruth> {
+async function readLocalServerTruth(seam: LocalServerIo = {}): Promise<LocalServerTruth> {
   const io = resolveLocalServerIo(seam)
   const targets = localProbeTargets(io.env)
   if (targets.length === 0) return probingOffTruth(io)
@@ -679,14 +679,14 @@ export function defaultMachineTruth(platform: NodeJS.Platform, totalMemoryBytes:
   return { ...base, usableMemoryBytes: totalMemoryBytes, usableSource: 'total memory (no GPU reading)' }
 }
 
-export function parseLinuxMemAvailable(text: string | undefined): number | undefined {
+function parseLinuxMemAvailable(text: string | undefined): number | undefined {
   const match = /^MemAvailable:\s+(\d+)\s*kB\s*$/m.exec(text ?? '')
   if (!match) return undefined
   const kib = Number(match[1])
   return Number.isFinite(kib) && kib >= 0 ? kib * 1024 : undefined
 }
 
-export function parseNvidiaSmiMemory(text: string): number | undefined {
+function parseNvidiaSmiMemory(text: string): number | undefined {
   let total = 0
   let cards = 0
   for (const line of text.split('\n')) {
@@ -698,7 +698,7 @@ export function parseNvidiaSmiMemory(text: string): number | undefined {
   return cards > 0 ? total : undefined
 }
 
-export function parseRocmSmiMemory(text: string): number | undefined {
+function parseRocmSmiMemory(text: string): number | undefined {
   let parsed: unknown
   try {
     parsed = JSON.parse(text)
@@ -728,7 +728,7 @@ async function readDiscreteGpuMemory(io: Io): Promise<{ bytes: number; source: s
   return undefined
 }
 
-export async function readMachineTruth(io: Io, launchForm: LaunchFormTruth): Promise<MachineTruth> {
+async function readMachineTruth(io: Io, launchForm: LaunchFormTruth): Promise<MachineTruth> {
   const total = io.totalMemoryBytes
   const gpu = io.platform === 'darwin' ? undefined : await readDiscreteGpuMemory(io)
   const base = { platform: io.platform, totalMemoryBytes: total, ...(gpu ? { gpu: gpu.vendor } : {}) }
@@ -750,7 +750,7 @@ export async function readMachineTruth(io: Io, launchForm: LaunchFormTruth): Pro
   return defaultMachineTruth(io.platform, total, io.availableMemoryBytes)
 }
 
-export const LOCAL_SERVER_TRUTH_TTL_MS = 15_000
+const LOCAL_SERVER_TRUTH_TTL_MS = 15_000
 
 let cached: LocalServerTruth | null = null
 let inFlight: Promise<LocalServerTruth> | null = null
@@ -770,13 +770,6 @@ export function subscribeLocalServerTruth(listener: () => void): () => void {
 }
 
 let pinned: LocalServerTruth | null = null
-
-export function __pinLocalServerTruthForTest(truth: LocalServerTruth | null): void {
-  pinned = truth
-  cached = truth
-  stamp++
-  listeners.emit()
-}
 
 export function refreshLocalServerTruth(opts?: LocalServerIo & { force?: boolean }): Promise<LocalServerTruth> {
   const now = opts?.now ?? Date.now
@@ -824,12 +817,4 @@ export function refreshLocalMachineTruth(kind?: LocalServerKind, opts?: LocalSer
     }
   })()
   return machineInFlight
-}
-
-export function __resetLocalServerTruthForTest(): void {
-  cached = null
-  inFlight = null
-  pinned = null
-  machineCached = null
-  machineInFlight = null
 }

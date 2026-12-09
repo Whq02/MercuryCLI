@@ -6,10 +6,6 @@ const GLM_MODEL_EFFORTS: Readonly<Record<string, ReadonlySet<string>>> = {
   'glm-5.3-flashx': new Set(['low', 'high', 'max']),
 }
 
-export const GLM_EFFORTS: ReadonlySet<string> = new Set(
-  Object.values(GLM_MODEL_EFFORTS).flatMap(s => [...s]),
-)
-
 export function glmEffortsFor(model: string): ReadonlySet<string> | undefined {
   return GLM_MODEL_EFFORTS[model.trim().toLowerCase()]
 }
@@ -89,7 +85,7 @@ export function glmDisplayName(id: string): string {
 }
 
 
-export const GLM_PRICING_PAGE = 'https://docs.z.ai/guides/overview/pricing'
+const GLM_PRICING_PAGE = 'https://docs.z.ai/guides/overview/pricing'
 
 interface GlmPricePin {
   id: string

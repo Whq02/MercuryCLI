@@ -34,7 +34,7 @@ export function proveRequestOf(record: Pick<LocalModelRecord, 'id'> & Partial<Pi
   return { model: record.id, messages: [{ role: 'user', content: SETUP_PROVE_PROMPT }], tools: [SETUP_PROVE_TOOL], extra: { max_tokens: SETUP_PROVE_MAX_TOKENS, ...quiet } }
 }
 
-export function proveKnobsOf(record: LocalModelRecord): OllamaChatKnobs & { window?: number } {
+function proveKnobsOf(record: LocalModelRecord): OllamaChatKnobs & { window?: number } {
   const held = decideLocalWindow(record, 64, localWindowSettingOf(record))
   const window = held.window
   return {
@@ -122,9 +122,9 @@ export function proveTimingWords(t: ProveTimings): string {
   return parts.join(' · ')
 }
 
-export type SessionSwitch = Pick<ProveResult, 'settled' | 'settledBy' | 'settledDetail'>
+type SessionSwitch = Pick<ProveResult, 'settled' | 'settledBy' | 'settledDetail'>
 
-export async function switchSessionModel(model: string, io: Pick<ResolvedSetupIo, 'focusedConnector' | 'setAppState'>): Promise<SessionSwitch> {
+async function switchSessionModel(model: string, io: Pick<ResolvedSetupIo, 'focusedConnector' | 'setAppState'>): Promise<SessionSwitch> {
   let focused: SessionModelDoor | undefined
   try {
     focused = io.focusedConnector()

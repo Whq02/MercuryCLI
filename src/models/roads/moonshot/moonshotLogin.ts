@@ -23,7 +23,7 @@ import {
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
-export type KimiDeviceLoginEvent =
+type KimiDeviceLoginEvent =
   | { phase: 'starting' }
   | { phase: 'waiting'; start: MoonshotDeviceAuthStart; polls: number; note?: string }
   | { phase: 'finishing' }
@@ -53,12 +53,12 @@ export type KimiDeviceLoginOutcome =
 export const KIMI_CONNECT_STOPPED_RECEIPT =
   'Kimi sign-in cancelled — if the approval was already in flight it still lands; /accounts shows and removes it.'
 
-export const KIMI_SETTLED_AFTER_CANCEL_RECEIPT =
+const KIMI_SETTLED_AFTER_CANCEL_RECEIPT =
   'Kimi sign-in completed after cancel — the approval landed while this flow was being cancelled, so the account IS signed in (an unstored copy would orphan the live grant). ⌫ on its /accounts row signs it out.'
 
 const RFC_SLOW_DOWN_STEP_SEC = 5
 
-export function kimiUsageReceiptLine(usage: KimiManagedUsage): string {
+function kimiUsageReceiptLine(usage: KimiManagedUsage): string {
   const window = usage.quota ?? usage.windows[0]
   if (!window) return 'usage endpoint answered (no windows stated)'
   const reset = window.resetsAtMs !== undefined ? ` · resets ${new Date(window.resetsAtMs).toLocaleString()}` : ''

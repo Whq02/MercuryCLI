@@ -18,7 +18,7 @@ export const PATIENCE_NORMAL: Readonly<PatienceNumbers> = Object.freeze({
   recoveryBudgetMinutes: 20,
 })
 
-export const PATIENCE_PATIENT: Readonly<PatienceNumbers> = Object.freeze({
+const PATIENCE_PATIENT: Readonly<PatienceNumbers> = Object.freeze({
   streamIdleMs: PATIENCE_NORMAL.streamIdleMs * 2,
   quietStreamIdleMs: PATIENCE_NORMAL.quietStreamIdleMs * 2,
   fallbackCeilingMs: PATIENCE_NORMAL.fallbackCeilingMs * 2,

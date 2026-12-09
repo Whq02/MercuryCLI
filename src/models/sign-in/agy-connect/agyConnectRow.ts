@@ -67,7 +67,7 @@ export function agyConnectRow(facts: AgyRowFacts | null): { label: string; value
   return { label: `Google's agy ${facts.found.version} · ↵ starts a session with it`, value: AGY_ROW_VALUE }
 }
 
-export function agyRowAction(facts: AgyRowFacts | null): AgyRowAction {
+function agyRowAction(facts: AgyRowFacts | null): AgyRowAction {
   if (facts === null) return { kind: 'lines', lines: [AGY_LOOKING_ROW] }
   if (facts.suspension !== null) return { kind: 'lines', lines: [facts.suspension.text] }
   if (facts.found === null) return { kind: 'lines', lines: ["Install Google's agy in a terminal, then open this row again:", agyInstallCommand()] }

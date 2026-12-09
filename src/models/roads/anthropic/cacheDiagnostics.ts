@@ -38,7 +38,7 @@ function cacheDiagnosticsEnabled(querySource: string | undefined, firstParty: ()
   return setting === '1' || firstParty()
 }
 
-export function previousProviderMessageId(wireMessageIds: ReadonlyArray<string | null>): string | null {
+function previousProviderMessageId(wireMessageIds: ReadonlyArray<string | null>): string | null {
   for (let index = wireMessageIds.length - 1; index >= 0; index--) {
     const id = wireMessageIds[index]
     if (typeof id === 'string' && PROVIDER_MESSAGE_ID.test(id)) return id
@@ -51,7 +51,7 @@ export function cacheDiagnosticsParam(wireMessageIds: ReadonlyArray<string | nul
   return { previous_message_id: previousProviderMessageId(wireMessageIds) }
 }
 
-export function cacheMissReasonOf(message: unknown): CacheMissReason | null | undefined {
+function cacheMissReasonOf(message: unknown): CacheMissReason | null | undefined {
   const diagnostics = (message as { diagnostics?: unknown } | null | undefined)?.diagnostics
   if (diagnostics === undefined || diagnostics === null) return diagnostics
   const reason = (diagnostics as { cache_miss_reason?: unknown }).cache_miss_reason
@@ -65,7 +65,7 @@ interface LedgerFirstDifference {
   path: string
 }
 
-export function describeCacheDiagnostics(
+function describeCacheDiagnostics(
   message: unknown,
   usage: { cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null } | undefined,
   firstDifference?: LedgerFirstDifference | null,

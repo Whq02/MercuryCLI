@@ -20,7 +20,7 @@ import {
   normalizeModelStringForAPI,
 } from '../facts/modelNames.js'
 
-export const FRONTIER_MAX_20X_TIER = 'default_claude_max_20x'
+const FRONTIER_MAX_20X_TIER = 'default_claude_max_20x'
 
 type FrontierEligibilityCode =
   | 'eligible-env-pin'
@@ -48,7 +48,7 @@ type FrontierOperatorDecision = {
   code: FrontierEligibilityCode | 'no-registered-candidate'
 }
 
-export type FrontierFacts = {
+type FrontierFacts = {
   fableEnvPin: boolean
   fableId: string
   fableNatively1M?: boolean
@@ -103,7 +103,7 @@ function settingForWinner(
   return f.oneMDisabled || f.fableNatively1M === true ? winner.id : winner.id + '[1m]'
 }
 
-export function evaluateFrontierDecision(
+function evaluateFrontierDecision(
   facts: FrontierFacts,
 ): FrontierOperatorDecision {
   const candidates: FrontierCandidateVerdict[] = [evaluateFableCandidate(facts)]

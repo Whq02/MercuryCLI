@@ -24,7 +24,7 @@ const queuedNotices = new Map<string, string>()
 const damagedNotices = new Set<string>()
 let observingConsumption = false
 
-export function deliverHostNotices(sessionId: string): void {
+function deliverHostNotices(sessionId: string): void {
   if (!observingConsumption) {
     subscribeQueueConsumption(event => {
       for (const command of event.commands) {

@@ -7,12 +7,12 @@ import { LOCAL_MODEL_PREFIX, localContextSourceWords, localRecordFor } from './l
 
 export type LocalWindowSetting = 'server' | 'max' | number
 
-export const LOCAL_WINDOW_FLOOR = 65_536
-export const LOCAL_WINDOW_STEP = 16_384
+const LOCAL_WINDOW_FLOOR = 65_536
+const LOCAL_WINDOW_STEP = 16_384
 export const LOCAL_WINDOW_CHOICES: readonly LocalWindowSetting[] = ['server', 32_768, 65_536, 131_072, 'max']
-export const LOCAL_WINDOW_AUTO_CEILING = 131_072
+const LOCAL_WINDOW_AUTO_CEILING = 131_072
 
-export function localWindowSettingKey(record: Pick<LocalModelRecord, 'id'>): string {
+function localWindowSettingKey(record: Pick<LocalModelRecord, 'id'>): string {
   return `${LOCAL_MODEL_PREFIX}${record.id}`
 }
 
@@ -33,7 +33,7 @@ export function localWindowSettingOf(record: Pick<LocalModelRecord, 'id'>, confi
   return parseLocalWindowSetting(config.localModelWindows?.[localWindowSettingKey(record)])
 }
 
-export const LOCAL_BATCH_DEFAULT = 2048
+const LOCAL_BATCH_DEFAULT = 2048
 
 export function localBatchSettingOf(record: Pick<LocalModelRecord, 'id'>, config: { localModelBatch?: Record<string, unknown> } = getGlobalConfig()): number | undefined {
   const raw = config.localModelBatch?.[localWindowSettingKey(record)]
@@ -45,7 +45,7 @@ export function chooseLocalBatch(setting: number | undefined, numCtx: number | u
   return numCtx !== undefined ? Math.min(asked, numCtx) : asked
 }
 
-export const LOCAL_OUTPUT_FLOOR = 1024
+const LOCAL_OUTPUT_FLOOR = 1024
 
 export interface LocalRunnerKnobs {
   numCtx?: number
@@ -72,7 +72,7 @@ export function writeLocalWindowSetting(record: Pick<LocalModelRecord, 'id'>, se
   bumpCatalogueEpoch()
 }
 
-export function doubledRequestWindow(estTokens: number, modelMax?: number): number {
+function doubledRequestWindow(estTokens: number, modelMax?: number): number {
   const doubled = Math.max(0, Math.ceil(estTokens)) * 2
   const rounded = Math.ceil(doubled / LOCAL_WINDOW_STEP) * LOCAL_WINDOW_STEP
   const floored = Math.max(LOCAL_WINDOW_FLOOR, rounded)
@@ -90,16 +90,16 @@ export interface LocalWindowDecision {
 
 export type LocalWindowFitRecord = Pick<LocalModelRecord, 'id' | 'modelMaxContext' | 'modelfileContext' | 'weightsBytes' | 'geometry' | 'contextWindow' | 'servedBytes'>
 
-export function localWindowTruth(): LocalServerTruth | null {
+function localWindowTruth(): LocalServerTruth | null {
   return cachedLocalMachineTruth()
 }
 
-export function localWindowMeasuredOf(record: Pick<LocalModelRecord, 'contextWindow' | 'servedBytes'>): LocalWindowMeasured | undefined {
+function localWindowMeasuredOf(record: Pick<LocalModelRecord, 'contextWindow' | 'servedBytes'>): LocalWindowMeasured | undefined {
   if (record.contextWindow?.source !== 'served' || record.servedBytes === undefined || !(record.servedBytes > 0)) return undefined
   return { bytes: record.servedBytes, window: record.contextWindow.tokens }
 }
 
-export function localWindowFitOf(record: LocalWindowFitRecord, truth: LocalServerTruth | null = localWindowTruth()): LocalWindowFit | undefined {
+function localWindowFitOf(record: LocalWindowFitRecord, truth: LocalServerTruth | null = localWindowTruth()): LocalWindowFit | undefined {
   if (truth === null || record.geometry === undefined || record.weightsBytes === undefined) return undefined
   const measured = localWindowMeasuredOf(record)
   return fitLocalWindowOn(truth, { name: record.id, weightsBytes: record.weightsBytes, geometry: record.geometry, ...(record.modelMaxContext !== undefined ? { trainedMax: record.modelMaxContext } : {}), ...(measured !== undefined ? { measured } : {}) })
@@ -126,7 +126,7 @@ export function cappedLocalWindowFit(fit: LocalWindowFit): LocalWindowFit {
 
 export type LocalWindowUnreadRecord = LocalWindowFitRecord & Partial<Pick<LocalModelRecord, 'contextWindow'>>
 
-export function unreadMachineDecision(record: LocalWindowUnreadRecord, estTokens: number, why: string): LocalWindowDecision {
+function unreadMachineDecision(record: LocalWindowUnreadRecord, estTokens: number, why: string): LocalWindowDecision {
   const max = record.modelMaxContext
   if (max !== undefined && max > 0) {
     if (max > LOCAL_WINDOW_AUTO_CEILING) return { window: LOCAL_WINDOW_AUTO_CEILING, reason: 'cap', words: `${fmt(LOCAL_WINDOW_AUTO_CEILING)} · the automatic ceiling (${fmt(max)} trained) — ${why}; ${UNREAD_MACHINE}; ${AUTO_CEILING_RULE}` }
@@ -164,14 +164,14 @@ export function chooseLocalWindow(record: LocalWindowUnreadRecord, estTokens: nu
   return unreadMachineDecision(record, estTokens, 'no memory truth read')
 }
 
-export interface LocalWindowAuto {
+interface LocalWindowAuto {
   window: number
   reason: LocalWindowReason
   words: string
   rung: LocalWindowFitRung
 }
 
-export function autoWindowOfFit(fit: LocalWindowFit): LocalWindowAuto {
+function autoWindowOfFit(fit: LocalWindowFit): LocalWindowAuto {
   const chosen = fit.ladder.find(rung => rung.window === fit.window) ?? fit.ladder[0]!
   const capped = fit.ladder.filter(rung => rung.fits && rung.window <= LOCAL_WINDOW_AUTO_CEILING).at(-1)
   if (fit.window > LOCAL_WINDOW_AUTO_CEILING && capped !== undefined) return { window: capped.window, reason: 'cap', words: `${fmt(capped.window)} · the automatic ceiling (${fmt(fit.window)} fits: ${fit.words.slice(fit.words.indexOf('· ') + 2)}) · ${AUTO_CEILING_RULE}`, rung: capped }
@@ -267,8 +267,8 @@ export function decideLocalWindow(record: LocalWindowDecisionRecord, estTokens: 
   return decided
 }
 
-export const LOCAL_WINDOW_HELD_WORDS = 'chosen by Mercury for this session (auto) — /config → Local model window'
-export const LOCAL_WINDOW_SETTING_WORDS = 'your setting — /config → Local model window'
+const LOCAL_WINDOW_HELD_WORDS = 'chosen by Mercury for this session (auto) — /config → Local model window'
+const LOCAL_WINDOW_SETTING_WORDS = 'your setting — /config → Local model window'
 
 export function localWindowSourceWords(decision: Pick<HeldLocalWindow, 'reason' | 'setting'>): string {
   if (decision.setting !== undefined) return LOCAL_WINDOW_SETTING_WORDS
@@ -315,10 +315,6 @@ export async function ensureLocalWindowTruth(record: LocalWindowDecisionRecord, 
   }
 }
 
-export function __resetLocalWindowsForTest(): void {
-  held.clear()
-}
-
 export function localWindowDecisionLine(record: Pick<LocalModelRecord, 'id'>, decision: LocalWindowDecision): string {
   return `[local-window] ${record.id}: ${decision.window !== undefined ? String(decision.window) : 'server default'} · ${decision.reason} — ${decision.words}`
 }
@@ -330,7 +326,7 @@ export function localWindowSettingWords(setting: LocalWindowSetting | undefined)
   return fmt(setting)
 }
 
-export const LOCAL_WINDOW_REASON_WORDS: Readonly<Record<LocalWindowReason, string>> = {
+const LOCAL_WINDOW_REASON_WORDS: Readonly<Record<LocalWindowReason, string>> = {
   max: 'the trained max',
   fit: 'the biggest rung that fits',
   cap: 'the automatic ceiling',
@@ -405,9 +401,9 @@ export function nextLocalWindowSetting(current: LocalWindowSetting | undefined, 
   return ladder[(base + direction + ladder.length) % ladder.length]
 }
 
-export type LocalWindowRung = LocalWindowSetting | 'number' | undefined
+type LocalWindowRung = LocalWindowSetting | 'number' | undefined
 
-export function localWindowRungOf(setting: LocalWindowSetting | undefined): LocalWindowRung {
+function localWindowRungOf(setting: LocalWindowSetting | undefined): LocalWindowRung {
   if (typeof setting === 'number' && !LOCAL_WINDOW_CHOICES.includes(setting)) return 'number'
   return setting
 }

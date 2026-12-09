@@ -17,11 +17,11 @@ function runningScriptName(): string | undefined {
   return typeof path === 'string' && path !== '' ? basename(path) : undefined
 }
 
-export function accountStoreHome(): string {
+function accountStoreHome(): string {
   return resolve(join(homedir(), '.mercury'))
 }
 
-export function homeIsAccountStore(home: string): boolean {
+function homeIsAccountStore(home: string): boolean {
   const store = accountStoreHome()
   const inside = relative(canonicalPath(store), canonicalPath(home))
   if (inside === '' || (inside !== '..' && !inside.startsWith(`..${sep}`) && !isAbsolute(inside))) return true

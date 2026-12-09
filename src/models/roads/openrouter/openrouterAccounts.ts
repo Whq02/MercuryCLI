@@ -141,7 +141,7 @@ function refusalOf(file: OpenrouterAuthFile | null): OpenrouterKeyRefusal | unde
   return { fingerprint: r.fingerprint, source, status: r.status, message: r.message, observedAtMs: typeof r.observedAtMs === 'number' ? r.observedAtMs : 0 }
 }
 
-export function openrouterKeySourceWords(source: OpenrouterKeySource): string {
+function openrouterKeySourceWords(source: OpenrouterKeySource): string {
   return source === 'env' ? 'the OPENROUTER_API_KEY key' : source === 'oauth' ? 'the OAuth-minted key' : 'the stored key'
 }
 

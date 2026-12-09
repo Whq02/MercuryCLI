@@ -6,10 +6,10 @@ import { readSignInLedger, signInLedgerEpoch, type SignInKind } from '../sign-in
 import { passedOver } from '../../platform/errors/passedOver.js'
 import type { ProviderSnapshot } from '../roads/modelRegistry.js'
 
-export type ComputedDefaultSource = 'sign-in' | 'fallthrough' | 'keyless'
+type ComputedDefaultSource = 'sign-in' | 'fallthrough' | 'keyless'
 
 export const NO_SIGN_IN_ROW = 'no sign-in yet'
-export const NO_SIGN_IN_REASON = 'no sign-in yet — /logins signs a provider in'
+const NO_SIGN_IN_REASON = 'no sign-in yet — /logins signs a provider in'
 export const NO_USABLE_ROW = 'no usable row yet'
 
 export {
@@ -31,12 +31,12 @@ export type LaneRowVerdict =
   | { usable: true; setting: string; row: string; why: string }
   | { usable: false; why: string; unfetched?: boolean }
 
-export interface KeylessFact {
+interface KeylessFact {
   setting: string
   why: string
 }
 
-export interface ComputedDefaultFacts {
+interface ComputedDefaultFacts {
   credentials: CredentialFact[]
   recordedDefaultProvider?: string
   registryOrder: readonly string[]
@@ -46,7 +46,7 @@ export interface ComputedDefaultFacts {
   formatTime?: (ms: number) => string
 }
 
-export interface ConsideredCredential extends CredentialFact {
+interface ConsideredCredential extends CredentialFact {
   timed: boolean
   recency: string
   verdict: LaneRowVerdict
@@ -64,7 +64,7 @@ export interface ComputedDefault {
 
 const pad = (n: number): string => String(n).padStart(2, '0')
 
-export function formatSignInTime(ms: number): string {
+function formatSignInTime(ms: number): string {
   const d = new Date(ms)
   return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} UTC`
 }
@@ -76,7 +76,7 @@ const KIND_WORDS: Record<SignInKind, string> = {
   'operator-switch': '/defaultprovider switch',
 }
 
-export function orderCredentials(
+function orderCredentials(
   facts: Pick<ComputedDefaultFacts, 'credentials' | 'recordedDefaultProvider' | 'registryOrder'>,
 ): CredentialFact[] {
   const rank = (family: string): number => {
@@ -105,7 +105,7 @@ function recencyWords(credential: CredentialFact, index: number, facts: Computed
   return `${recorded}sign-in time not recorded${label}`
 }
 
-export function evaluateComputedDefault(facts: ComputedDefaultFacts): ComputedDefault {
+function evaluateComputedDefault(facts: ComputedDefaultFacts): ComputedDefault {
   const name = facts.providerName ?? ((family: string): string => family)
   const considered: ConsideredCredential[] = orderCredentials(facts).map((credential, index) => ({
     ...credential,
@@ -385,7 +385,7 @@ export function mostRecentSignInFamily(): string | undefined {
   }
 }
 
-export function gatherComputedDefaultFacts(): ComputedDefaultFacts & { degraded: boolean } {
+function gatherComputedDefaultFacts(): ComputedDefaultFacts & { degraded: boolean } {
   const { buildProviderSnapshot } =
     require('../roads/modelRegistry.js') as typeof import('../roads/modelRegistry.js')
   const { configuredDefaultProvider } =

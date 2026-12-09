@@ -8,18 +8,18 @@ import { getMercuryHome } from '../../../platform/environment/envUtils.js'
 import { isProcessRunning } from '../../../platform/processes/processLiveness.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 
-export const PREFIX_LEDGER_FILE = 'prefix-ledger.json'
-export const PREFIX_RECORD_RETENTION_DAYS_DEFAULT = 30
+const PREFIX_LEDGER_FILE = 'prefix-ledger.json'
+const PREFIX_RECORD_RETENTION_DAYS_DEFAULT = 30
 const DAY_MS = 24 * 60 * 60 * 1000
 const RECORD_HEAD_BYTES = 4096
 const STAGING_FILE = /^prefix-ledger\.json\.(\d+)\.tmp$/
 const REGISTRY_FILE = /^(\d+)\.json$/
 
-export function sessionSegment(sessionId: string): string {
+function sessionSegment(sessionId: string): string {
   return sessionId.replace(/[^A-Za-z0-9_.:-]+/g, '-') || 'session'
 }
 
-export function sessionRecordsRoot(home: string = getMercuryHome()): string {
+function sessionRecordsRoot(home: string = getMercuryHome()): string {
   return join(home, 'sessions')
 }
 

@@ -15,7 +15,7 @@ import { getCachedCerebrasCatalogue, cerebrasListedModel } from './cerebrasCatal
 import { cerebrasDisplayPin, cerebrasEffortVocabulary, cerebrasWireId, isCerebrasModelId, isCerebrasTextModelId } from '../../facts/pins/cerebrasPins.js'
 import { cerebrasRecordHeaders } from './cerebrasUsageState.js'
 
-export function buildCerebrasExtras(args: LaneExtrasArgs, cacheKey: string = getSessionId()): Record<string, unknown> {
+function buildCerebrasExtras(args: LaneExtrasArgs, cacheKey: string = getSessionId()): Record<string, unknown> {
   const vocabulary = cerebrasEffortVocabulary(args.wireModel)
   const effort = !args.thinkingEnabled ? thinkingOffWireEffort(vocabulary)
     : args.effortValue !== undefined && vocabulary.length > 0 ? nearestSupportedWireEffort(args.effortValue, vocabulary) : undefined

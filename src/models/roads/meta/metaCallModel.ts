@@ -12,7 +12,7 @@ import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProvide
 import { getCachedMetaCatalogue, newestMetaModel } from './metaCatalogue.js'
 import { isMetaChatModelId, metaDisplayPin } from '../../facts/pins/metaPins.js'
 
-export function buildMetaExtras(args: LaneExtrasArgs, outputFormat?: CompatCallModelParams['options']['outputFormat']): Record<string, unknown> {
+function buildMetaExtras(args: LaneExtrasArgs, outputFormat?: CompatCallModelParams['options']['outputFormat']): Record<string, unknown> {
   const vocabulary = metaDisplayPin(args.wireModel)?.efforts ?? []
   const effort = vocabulary.length && args.effortValue !== undefined
     ? nearestSupportedWireEffort(args.effortValue, vocabulary)
@@ -25,7 +25,7 @@ export function buildMetaExtras(args: LaneExtrasArgs, outputFormat?: CompatCallM
   }
 }
 
-export const metaLaneProfile: CompatLaneProfile = {
+const metaLaneProfile: CompatLaneProfile = {
   lane: 'meta', providerLabel: 'Meta',
   resolveCredential: () => {
     const key = resolveMetaApiKey()

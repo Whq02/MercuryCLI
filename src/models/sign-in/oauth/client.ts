@@ -24,7 +24,7 @@ import type {
 } from '../oauth-shapes/types.js'
 import { EXCHANGE_TIMEOUT_MS, honestDeadlineBreach, normalizeProfile, readStoredCredential, refreshOAuthToken, storeOAuthAccountInfo } from './refresh.js'
 
-export { honestDeadlineBreach, isInvalidGrantError, isOAuthTokenExpired, OAuthRefreshHttpError, parseScopes, refreshOAuthToken, shouldUseClaudeAIAuth, storeOAuthAccountInfo } from './refresh.js'
+export { isOAuthTokenExpired, parseScopes, shouldUseClaudeAIAuth, storeOAuthAccountInfo } from './refresh.js'
 
 const REVOKE_TIMEOUT_MS = 5_000
 const PROFILE_TIMEOUT_MS = 10_000
