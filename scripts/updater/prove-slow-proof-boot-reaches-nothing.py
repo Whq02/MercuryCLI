@@ -40,7 +40,7 @@ work = os.path.join(scratch, "work")
 os.makedirs(home); os.makedirs(work)
 seed_env = dict(os.environ)
 seed_env["ANTHROPIC_API_KEY"] = PROOF_KEY
-seed = subprocess.run([os.environ.get("BUN", os.path.expanduser("~/.bun/bin/bun")), "run", os.path.join(REPO, "scripts", "lib", "firstRunSeed.ts"), home, work], cwd=REPO, capture_output=True, text=True, env=seed_env)
+seed = subprocess.run([os.environ.get("BUN") or shutil.which("bun") or "bun", "run", os.path.join(REPO, "scripts", "lib", "firstRunSeed.ts"), home, work], cwd=REPO, capture_output=True, text=True, env=seed_env)
 if seed.returncode != 0:
     print("FAIL  seeding the onboarded home failed — " + (seed.stderr or seed.stdout)[-400:])
     shutil.rmtree(scratch, ignore_errors=True)

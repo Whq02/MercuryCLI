@@ -13,7 +13,7 @@ const driver = posixCaptureDriverOrSkip('switch-pickup-live')
 const REPO = path.resolve(import.meta.dir, '../..')
 const DIST = path.join(REPO, 'dist/mercury.mjs')
 const VSHOT = path.join(REPO, 'scripts/ui/vshot.py')
-const BUN = process.env.BUN ?? path.join(process.env.HOME ?? '', '.bun/bin/bun')
+const BUN = process.env.BUN || Bun.which('bun') || process.execPath
 
 let failures = 0
 let checks = 0
