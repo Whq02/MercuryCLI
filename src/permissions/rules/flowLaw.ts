@@ -137,18 +137,6 @@ const RUNNERS = new Set(['npx', 'bunx', 'pnpx', 'uvx'])
 const SKIP_KEYWORDS = new Set(['elif', 'if', 'while', 'until', '{', '}', '(', ')', '!'])
 const FLOW_WRAPPERS = new Set(['time', 'builtin', 'command', 'exec', 'nohup', 'coproc', 'env', 'nice', 'ionice', 'timeout', 'caffeinate', 'chronic', 'unbuffer', 'stdbuf', 'xargs'])
 
-export const FLOW_LAW = {
-  1: { name: 'privilege escalation', commands: PRIVILEGE_COMMANDS, powershell: ['Start-Process -Verb RunAs', 'runas'] },
-  2: { name: 'git that rewrites or publishes history', git: GIT_FORMS.map(entry => entry.form), forges: FORGE_FORMS.map(entry => `${entry.commands.join('/')} ${entry.form}`) },
-  3: { name: 'publishing and deploying', table: PUBLISH_TABLE.map(entry => ({ commands: entry.commands, forms: entry.forms, why: entry.why })) },
-  4: {
-    name: "deleting or overwriting outside the project tree (the temp folders and this run's own scratch aside)",
-    verbs: { delete: [...DELETE_VERBS], move: [...MOVE_VERBS], copy: [...COPY_VERBS], inPlace: [...INPLACE_EDITORS].map(name => `${name} -i`), stream: [...TEE_VERBS, 'truncate', 'dd of=', 'ln -f', 'curl -o', 'wget -O', 'find -delete', '> >> &> redirects'], disk: ['mkfs*', ...DISK_VERBS] },
-    free: ['the starting folder and its worktrees', 'the scratchpad and every path this run created', 'the temp roots (TMPDIR, /tmp, /var/tmp)'],
-  },
-  5: { name: 'your own deny and ask rules', note: 'guardrails.deny refuses, guardrails.ask asks, in Flow as in Default' },
-} as const
-
 export function flowAskSentence(ask: FlowAsk): string {
   return `Flow asks before ${ask.subject}: ${ask.why}.`
 }
@@ -211,7 +199,7 @@ function groundOf(candidate: string): boolean {
   }
 }
 
-export function isOwnGround(path: string, cwd: string = getStartingCwd()): boolean {
+function isOwnGround(path: string, cwd: string = getStartingCwd()): boolean {
   const absolute = isAbsolute(path) || /^[A-Za-z]:[\\/]/.test(path) ? path : resolve(cwd, path)
   const forms = getPathsForPermissionCheck(absolute, cwd)
   const [spelled, ...real] = forms
@@ -813,7 +801,7 @@ async function scanReading(command: string, cwd: string | null, scan: Scan, pare
   }
 }
 
-export async function flowShellAsk(command: string, cwd: string, shell: 'bash' | 'powershell' = 'bash', rules?: ToolPermissionContext): Promise<FlowAsk | null> {
+async function flowShellAsk(command: string, cwd: string, shell: 'bash' | 'powershell' = 'bash', rules?: ToolPermissionContext): Promise<FlowAsk | null> {
   const scan: Scan = { cwd, asks: [], depth: 0, ...(rules === undefined ? {} : { rules }) }
   if (shell === 'powershell') await scanTokens(command, scan)
   else await scanReading(command, cwd, scan)

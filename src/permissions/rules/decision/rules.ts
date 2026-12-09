@@ -227,18 +227,6 @@ export function filterDeniedAgents<T extends { agentType: string }>(
   return agents.filter(agent => !denied.has(agent.agentType))
 }
 
-export function getRuleByContentsForTool(
-  context: ToolPermissionContext,
-  tool: Tool,
-  behavior: PermissionBehavior,
-): Map<string, PermissionRule> {
-  return getRuleByContentsForToolName(
-    context,
-    getToolNameForPermissionCheck(tool),
-    behavior,
-  )
-}
-
 export function getRuleByContentsForToolName(
   context: ToolPermissionContext,
   toolName: string,

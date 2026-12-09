@@ -1,6 +1,6 @@
 import { pauseClockWords, pauseCountdownWords } from '../../engine/tasks/local-agent/crewmatePause.js'
 
-export function askToRunWords(toolName: string): string {
+function askToRunWords(toolName: string): string {
   return `asks to run ${toolName} — allow?`
 }
 
@@ -8,7 +8,7 @@ export function askBoardQuestion(subject: string, toolName: string): string {
   return `"${subject}" ${askToRunWords(toolName)}`
 }
 
-export function askClockWords(askedAt: number, limitMs: number | undefined, nowMs: number): string | null {
+function askClockWords(askedAt: number, limitMs: number | undefined, nowMs: number): string | null {
   if (limitMs === undefined || !Number.isFinite(limitMs) || limitMs <= 0) return null
   const dueAt = askedAt + limitMs
   const left = dueAt - nowMs

@@ -22,7 +22,7 @@ import type { PermissionRequestProps } from '../PermissionRequest.js'
 
 type ComputerAskChoice = 'yes' | 'no' | 'hour' | 'day' | 'sovereign'
 
-export const COMPUTER_ASK_CHOICES: ReadonlyArray<{ value: ComputerAskChoice; label: string }> = [
+const COMPUTER_ASK_CHOICES: ReadonlyArray<{ value: ComputerAskChoice; label: string }> = [
   { value: 'yes', label: 'Yes, for this session — every application' },
   { value: 'no', label: 'No, and tell Mercury what to do differently (esc)' },
   { value: 'hour', label: 'Yes, for 1 hour — every application' },
@@ -30,48 +30,48 @@ export const COMPUTER_ASK_CHOICES: ReadonlyArray<{ value: ComputerAskChoice; lab
   { value: 'sovereign', label: 'Enable sovereign mode to avoid further permissions by default' },
 ]
 
-export function computerAskChoicesFor(sovereignOn: boolean): ReadonlyArray<{ value: ComputerAskChoice; label: string }> {
+function computerAskChoicesFor(sovereignOn: boolean): ReadonlyArray<{ value: ComputerAskChoice; label: string }> {
   return sovereignOn ? COMPUTER_ASK_CHOICES.filter(choice => choice.value !== 'sovereign') : COMPUTER_ASK_CHOICES
 }
 
-export const COMPUTER_CHALLENGE_CHOICES: ReadonlyArray<{ value: ComputerAskChoice; label: string }> = [
+const COMPUTER_CHALLENGE_CHOICES: ReadonlyArray<{ value: ComputerAskChoice; label: string }> = [
   { value: 'yes', label: 'Yes — let Mercury try it in this window until the challenge is gone, at most an hour' },
   { value: 'no', label: 'No — I will complete it myself; Mercury waits and re-issues (esc)' },
 ]
 
-export const COMPUTER_CLIPBOARD_CHOICES: ReadonlyArray<{ value: ComputerAskChoice; label: string }> = [
+const COMPUTER_CLIPBOARD_CHOICES: ReadonlyArray<{ value: ComputerAskChoice; label: string }> = [
   { value: 'yes', label: 'Yes' },
   COMPUTER_ASK_CHOICES[1]!,
   COMPUTER_ASK_CHOICES[4]!,
 ]
 
-export function computerClipboardChoicesFor(sovereignOn: boolean): ReadonlyArray<{ value: ComputerAskChoice; label: string }> {
+function computerClipboardChoicesFor(sovereignOn: boolean): ReadonlyArray<{ value: ComputerAskChoice; label: string }> {
   return sovereignOn ? COMPUTER_CLIPBOARD_CHOICES.filter(choice => choice.value !== 'sovereign') : COMPUTER_CLIPBOARD_CHOICES
 }
 
 const COMPUTER_ASK_FIRST_ACT = 'the first act this session'
 const COMPUTER_ASK_QUESTION = 'Do you want to allow Mercury to drive your mouse and keyboard, and for how long?'
-export const COMPUTER_CHALLENGE_QUESTION = 'A human-verification challenge is on screen. Complete it yourself and Mercury carries on, or let Mercury try it?'
-export const COMPUTER_ASK_NOTE = 'A timed grant covers every application and asks again when it runs out; sovereign mode is saved in the Boot Menu and no permission is asked after it, computer use included.'
-export const COMPUTER_CHALLENGE_NOTE = 'A Computer(captcha) allow rule in your settings answers yes without asking; a deny rule answers no.'
+const COMPUTER_CHALLENGE_QUESTION = 'A human-verification challenge is on screen. Complete it yourself and Mercury carries on, or let Mercury try it?'
+const COMPUTER_ASK_NOTE = 'A timed grant covers every application and asks again when it runs out; sovereign mode is saved in the Boot Menu and no permission is asked after it, computer use included.'
+const COMPUTER_CHALLENGE_NOTE = 'A Computer(captcha) allow rule in your settings answers yes without asking; a deny rule answers no.'
 
-export function computerAskAppLine(app: DesktopJudgedApp | null): string {
+function computerAskAppLine(app: DesktopJudgedApp | null): string {
   const where = app === null ? 'the application in front' : `${app.name} (${app.identity})`
   return `in ${where} — ${COMPUTER_ASK_FIRST_ACT}`
 }
 
-export function computerChallengeAppLine(app: DesktopJudgedApp | null): string {
+function computerChallengeAppLine(app: DesktopJudgedApp | null): string {
   const where = app === null ? 'the application in front' : `${app.name} (${app.identity})`
   return `${where} shows a human-verification challenge`
 }
 
 type AskSuggestion = { type?: string; rules?: Array<{ toolName?: string; ruleContent?: string }> }
 
-export function challengeAsk(suggestions: ReadonlyArray<AskSuggestion> | undefined): boolean {
+function challengeAsk(suggestions: ReadonlyArray<AskSuggestion> | undefined): boolean {
   return (suggestions ?? []).some(suggestion => (suggestion.rules ?? []).some(rule => rule.toolName === COMPUTER_TOOL_NAME && rule.ruleContent === 'captcha'))
 }
 
-export function judgedAppFromAsk(message: string, suggestions: ReadonlyArray<AskSuggestion> | undefined, reason = ''): DesktopJudgedApp | null {
+function judgedAppFromAsk(message: string, suggestions: ReadonlyArray<AskSuggestion> | undefined, reason = ''): DesktopJudgedApp | null {
   let identity: string | null = null
   for (const suggestion of suggestions ?? []) {
     for (const rule of suggestion.rules ?? []) {

@@ -29,9 +29,7 @@ import {
   workspaceVerifiable,
 } from '../../platform/verification/verificationState.js'
 
-export { turnBoundaryIndex }
-
-export function turnBoundaryUserText(messages: readonly Message[]): string {
+function turnBoundaryUserText(messages: readonly Message[]): string {
   const idx = turnBoundaryIndex(messages)
   if (idx === -1) return ''
   const m = messages[idx] as { message?: { content?: unknown } } | undefined
@@ -181,7 +179,7 @@ export async function evaluateStopAttempt(
 
 const deliveredRuns = new Set<string>()
 
-export function headlessMintAllowed(flag: string | undefined): boolean {
+function headlessMintAllowed(flag: string | undefined): boolean {
   return getIsInteractive() || isEnvTruthy(flag)
 }
 
@@ -235,8 +233,4 @@ function noteWalkthroughUnwritten(owner: OwnerKey, reason: string): void {
     at: Date.now(),
     action: 'the delivered walkthrough could not be saved — review the changes in /diff',
   })
-}
-
-export function _resetDeliveryLatchForTesting(): void {
-  deliveredRuns.clear()
 }

@@ -36,7 +36,7 @@ type CommandAnalysisProvider = typeof bashLane & typeof powershellLane
 
 export const pinnedCommandAnalysis: CommandAnalysisProvider = { ...bashLane, ...powershellLane }
 
-export { PARSE_ABORTED, preparedCommandRoot, withBashParseScope, type Node } from '../../../platform/shell/bash/parser.js'
+export { PARSE_ABORTED, withBashParseScope } from '../../../platform/shell/bash/parser.js'
 export { extractHeredocs } from '../../../platform/shell/bash/heredoc.js'
 
 export {
@@ -111,11 +111,11 @@ export function shellCCommands(commands: SimpleCommand[], depth = 0): SimpleComm
 export { stateStatements } from './command-analysis/stateStatements.js'
 export { retainPreparedCommand } from './command-analysis/sequence.js'
 export { absolutePath, layersOf, moveOf, programOf, wordKnown } from './command-analysis/layers.js'
-export { oldFolderReturn, type OldFolderReturn } from './command-analysis/oldFolder.js'
+export { oldFolderReturn } from './command-analysis/oldFolder.js'
 export { printedBy, scriptSentToProgram, stdinProgram } from './command-analysis/scripts.js'
-export { failShellReadingForTesting, readShellCommands, readShellCommandsFromText } from './command-analysis/total.js'
+export { readShellCommands, readShellCommandsFromText } from './command-analysis/total.js'
 export { wordsAsWritten } from './command-analysis/written.js'
-export { closingStatement, commandSpans, preparedCommandSpans, quotedArguments, watchesItsShell, type ClosingStatement, type CommandSpan } from './command-analysis/commandSpans.js'
+export { closingStatement, commandSpans, preparedCommandSpans, quotedArguments, watchesItsShell, type ClosingStatement } from './command-analysis/commandSpans.js'
 export { commandViews, placedPath } from './command-analysis/commandViews.js'
 export { commandSubstitutionTexts, commandViewTexts } from './command-analysis/shellViews.js'
 export { foldContinuations, readShellCommand, shellTextOutsideFileHeredocs } from './command-analysis/textReader.js'

@@ -71,7 +71,7 @@ const DANGEROUS_FILES: string[] = [
   '.mercury.json',
 ]
 
-export const DANGEROUS_DIRECTORIES: string[] = [
+const DANGEROUS_DIRECTORIES: string[] = [
   '.git',
   '.husky',
   '.vscode',
@@ -121,7 +121,7 @@ function toPosixPath(path: string, platform: ReturnType<typeof getPlatform> = ge
   return nativePathToShell(path, platform)
 }
 
-export function relativePath(from: string, to: string, platform: ReturnType<typeof getPlatform> = getPlatform()): string {
+function relativePath(from: string, to: string, platform: ReturnType<typeof getPlatform> = getPlatform()): string {
   const a = toPosixPath(from, platform)
   const b = toPosixPath(to, platform)
   const aParts = a.split(posixPath.sep).filter(Boolean)
@@ -134,7 +134,7 @@ export function relativePath(from: string, to: string, platform: ReturnType<type
   return [...up, ...down].join('/')
 }
 
-export function relativePathEscapes(relative: string, platform: ReturnType<typeof getPlatform> = getPlatform()): boolean {
+function relativePathEscapes(relative: string, platform: ReturnType<typeof getPlatform> = getPlatform()): boolean {
   return isEscapingRelativePath(relative, platform)
 }
 
@@ -242,7 +242,7 @@ function isDangerousFileOrDirectory(expandedPath: string): boolean {
 }
 
 
-export function getMercuryTempDirName(): string {
+function getMercuryTempDirName(): string {
   return mercuryTempDirName()
 }
 
@@ -264,7 +264,7 @@ export function getMercuryTempDir(): string {
 
 const PROJECT_TEMP_NAME_BOUND = 48
 
-export function projectTempName(cwd: string, platform: Platform = getPlatform()): string {
+function projectTempName(cwd: string, platform: Platform = getPlatform()): string {
   return boundedProjectTempName(sanitizePath(cwd), shortProjectHash(cwd), PROJECT_TEMP_NAME_BOUND, platform)
 }
 
@@ -432,7 +432,7 @@ export function checkPathSafetyForAutoEdit(
 }
 
 
-export function getSkillScope(filePath: string): { skillName: string; pattern: string } | null {
+function getSkillScope(filePath: string): { skillName: string; pattern: string } | null {
   const expanded = expandPath(filePath)
   const folded = normalizeCaseForComparison(expanded)
   const bases: ReadonlyArray<readonly [string, string]> = [
@@ -604,7 +604,7 @@ function rulesForToolAndBehavior(
   return map
 }
 
-export function rootForPattern(
+function rootForPattern(
   pattern: string,
   source: PermissionRule['source'],
   platform: ReturnType<typeof getPlatform> = getPlatform(),
@@ -1437,7 +1437,7 @@ export function generateSuggestions(
   return suggestions
 }
 
-export function apolloWriteRefusal(path: string): string {
+function apolloWriteRefusal(path: string): string {
   return `Apollo Mode refused writing ${path}: during the pre-flight interview the only files that may be written are the spec files under ${apolloSpecDirectory(getOriginalCwd())}/ — the build begins only after the user approves the closing review (${APOLLO_REVIEW_TOOL_NAME}). Write the spec there, then present the review.`
 }
 

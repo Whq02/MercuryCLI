@@ -13,7 +13,7 @@ export function isMemoryRuleCard(toolUseConfirm: Pick<ToolUseConfirm, 'permissio
   return toolUseConfirm.permissionResult.decisionReason?.type === 'safetyCheck'
 }
 
-export function memoryRuleCardText(toolUseConfirm: Pick<ToolUseConfirm, 'permissionResult' | 'description'>): string {
+function memoryRuleCardText(toolUseConfirm: Pick<ToolUseConfirm, 'permissionResult' | 'description'>): string {
   const reason = toolUseConfirm.permissionResult.decisionReason
   return reason?.type === 'safetyCheck' ? reason.reason : toolUseConfirm.description
 }
