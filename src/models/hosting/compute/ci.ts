@@ -10,7 +10,7 @@ import { modalDefaultImageFacts, prepareVastRental, type CloudRentalProgress, ty
 import { publishRunnerPid } from './workspace.js'
 import { failedRow, runnerEventWriter } from './events.js'
 import { syncCommit } from './sync.js'
-import { detectRuntime, buildImage, launchCommand } from './runtime.js'
+import { detectRuntime, buildImage, launchCommand, launchSetup } from './runtime.js'
 import { checked, execute, remote, runnerSshArgs } from './transport.js'
 import { NetworkLimitError } from './vastNetworkWatch.js'
 
@@ -24,7 +24,7 @@ function parse(args: string[]) {
   const split = args.indexOf('--'), command = args.slice(split + 1)
   if (split < 0 || command.length === 0 || !command[0]) throw new Error('Use cloud ci --target TARGET [--cap-usd USD] [--shards N] -- COMMAND [ARG …].')
   const flags = new Map<string, string>()
-  const allowed = ['--target', '--cap-usd', '--max-network-usd', '--shards', '--image', '--idle-seconds', '--max-seconds', '--cache-volume', '--runtime', '--parallel']
+  const allowed = ['--target', '--cap-usd', '--max-network-usd', '--shards', '--image', '--idle-seconds', '--max-seconds', '--cache-volume', '--runtime', '--parallel', '--setup']
   for (let i = 0; i < split; i += 2) {
     const name = args[i]!, value = args[i + 1]
     if (!allowed.includes(name) || flags.has(name) || !value || i + 1 >= split) throw new Error('Unknown, repeated or incomplete cloud ci option: ' + name)
@@ -41,7 +41,8 @@ function parse(args: string[]) {
   const image = flags.get('--image')
   if (image && !/^[a-z0-9][a-zA-Z0-9./:@_-]{0,254}$/.test(image)) throw new Error('Give a container image name, not Docker arguments.')
   if (image && /^vast(?::|$)/.test(target)) throw new Error('A Vast.ai machine is itself a container and runs no Docker, so --image cannot be used with --target vast: the command runs on the machine itself. Leave --image off. Nothing was rented.')
-  return { target, command, shards, parallel, requested, image, spec: runnerSpec(target, { capUsd: cap === undefined ? undefined : Number(cap), maxNetworkUsd: flags.has('--max-network-usd') ? Number(flags.get('--max-network-usd')) : undefined, idleMs: flags.has('--idle-seconds') ? Number(flags.get('--idle-seconds')) * 1000 : undefined, maxMs: flags.has('--max-seconds') ? Number(flags.get('--max-seconds')) * 1000 : undefined, cacheVolume: flags.get('--cache-volume') }) }
+  const setup = flags.get('--setup')
+  return { target, command, setup, shards, parallel, requested, image, spec: runnerSpec(target, { capUsd: cap === undefined ? undefined : Number(cap), maxNetworkUsd: flags.has('--max-network-usd') ? Number(flags.get('--max-network-usd')) : undefined, idleMs: flags.has('--idle-seconds') ? Number(flags.get('--idle-seconds')) * 1000 : undefined, maxMs: flags.has('--max-seconds') ? Number(flags.get('--max-seconds')) * 1000 : undefined, cacheVolume: flags.get('--cache-volume') }) }
 }
 function repositoryCacheId(commonDir: string): string {
   const dir = join(hostDirectory(), 'ci-caches')
@@ -64,7 +65,7 @@ function repositoryCacheId(commonDir: string): string {
 }
 
 async function openCi(args: string[], io: CiIo) {
-  const { target, command, shards, parallel, requested, image, spec } = parse(args)
+  const { target, command, setup, shards, parallel, requested, image, spec } = parse(args)
   io.signal.throwIfAborted()
   const [cwd, commonDir] = (await checked('git', ['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir'], { cwd: io.cwd, signal: io.signal })).split('\n')
   if (cwd === undefined || commonDir === undefined) throw new Error('Git did not name this repository’s folders. Nothing was started.')
@@ -94,13 +95,13 @@ async function openCi(args: string[], io: CiIo) {
   const pendingWarnings: string[] = []
   let warnSink: ((words: string) => void) | undefined
   const lease = await openRunnerLease(spec, hostRunner, io.signal, { onProgress: io.onProgress ?? (event => { io.write(JSON.stringify(event) + '\n') }), onWarning: words => { if (warnSink) warnSink(words); else pendingWarnings.push(words) }, prepared: preparedVast, targetLabel: target, kind: 'ci' })
-  return { lease, spec, cwd, key, command, shards, parallel, requested, image, bindWarnings: (sink: (words: string) => void) => { warnSink = sink; for (const words of pendingWarnings.splice(0)) sink(words) } }
+  return { lease, spec, cwd, key, command, setup, shards, parallel, requested, image, bindWarnings: (sink: (words: string) => void) => { warnSink = sink; for (const words of pendingWarnings.splice(0)) sink(words) } }
 }
 
 export async function runCloudCi(args: string[], io: CiIo): Promise<number> {
   const opened = await openCi(args, io).catch((error: unknown) => { io.write(JSON.stringify(failedRow(error)) + '\n'); throw error })
   if (opened === undefined) return 0
-  const { lease, spec, cwd, key, command, shards, parallel, requested, image, bindWarnings } = opened
+  const { lease, spec, cwd, key, command, setup, shards, parallel, requested, image, bindWarnings } = opened
   let writer: ReturnType<typeof runnerEventWriter> | undefined
   const event = (row: object) => { const line = JSON.stringify({ runner: lease.id, ...row }); writer?.append(line); io.write(line + '\n') }
   let reason: 'completed' | 'failed' = 'failed'
@@ -131,10 +132,24 @@ export async function runCloudCi(args: string[], io: CiIo): Promise<number> {
       selected = 'mercury-ci:' + lease.id
       await remote(lease.target, buildImage(worktree, lease.id, selected), { signal: lease.signal, log: (stream, text) => { event({ type: 'build', stream, text }) } })
     }
+    const cachedir = spec.vendor === 'modal' && spec.cacheVolume ? q('/mercury-cache/' + key) : '"$HOME"/.cache/mercury-ci/' + key
+    if (setup !== undefined) {
+      const start = performance.now()
+      const launch = launchSetup(mode, lease.id, selected, setup)
+      const expires = Math.max(1, Math.ceil((Date.parse(lease.expiresAt) - Date.now()) / 1000))
+      const child = `exec 2>&3 3>&-; ${publishRunnerPid(lease.workdir, 'group-setup')}; exec timeout -k 2 ${expires} sh -ec ${q('unset MERCURY_RUNNER_ID; ' + launch)}`
+      const script = `set -eu; login=$(umask); umask 077; cd ${q(worktree)}; cache=${cachedir}; home=${q(lease.workdir)}/home-setup; mkdir -p "$cache" "$home"; export cache home; export MERCURY_RUNNER_ID=${lease.id}; umask "$login"; rc=0; (exec 3>&2; setsid sh -ec ${q(child)} 2>/dev/null) || rc=$?; exit "$rc"`
+      if (stoppedByOperator(lease.id)) throw new Error('operator')
+      event({ type: 'setup-start' })
+      const { code } = await execute('ssh', [...runnerSshArgs(lease.target), script], { signal: lease.signal, log: (stream, text) => { event({ type: 'setup', stream, text }) } })
+      if (stoppedByOperator(lease.id)) throw new Error('operator')
+      if (code === 255) event({ type: 'setup', stream: 'stderr', text: 'exit 255: ssh lost its connection to the machine, or the command itself exited 255\n' })
+      event({ type: 'setup-verdict', code, wallMs: Math.round(performance.now() - start) })
+      if (code !== 0) { reason = 'failed'; return 1 }
+    }
     const runShard = async (shard: number) => {
       const start = performance.now()
       const dir = lease.workdir + '/shard-' + shard
-      const cachedir = spec.vendor === 'modal' && spec.cacheVolume ? q('/mercury-cache/' + key) : '"$HOME"/.cache/mercury-ci/' + key
       const launch = launchCommand(mode, lease.id, shard, shards, selected, command)
       const expires = Math.max(1, Math.ceil((Date.parse(lease.expiresAt) - Date.now()) / 1000))
       const child = `exec 2>&3 3>&-; ${publishRunnerPid(lease.workdir, 'group-' + shard)}; exec timeout -k 2 ${expires} sh -ec ${q('unset MERCURY_RUNNER_ID; ' + launch)}`

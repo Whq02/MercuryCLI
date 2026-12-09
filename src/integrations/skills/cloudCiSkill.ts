@@ -1433,14 +1433,17 @@ export function composeCloudCiArgs(profile: CloudCiProfile, grant: CloudCiGrant)
     args.push('--runtime', 'bare-ssh')
   }
 
-  const scriptLines: string[] = []
+  const staticEnvLines: string[] = []
+  const allEnvLines: string[] = []
   for (const [key, value] of Object.entries(profile.env)) {
     if (/\$\{\{/.test(value)) {
       throw new Error(
         `Untranslated GitHub Actions expression in env.${key} ("${value}"). Edit ${CLOUD_CI_PROFILE_REL} before starting cloud CI.`,
       )
     }
-    scriptLines.push(formatEnvExport(key, value))
+    const line = formatEnvExport(key, value)
+    allEnvLines.push(line)
+    if (!/\bCI_SHARD_(?:INDEX|TOTAL)\b/.test(value)) staticEnvLines.push(line)
   }
   const checkUntranslated = (field: string, line: string): void => {
     if (/\$\{\{/.test(line)) {
@@ -1449,22 +1452,24 @@ export function composeCloudCiArgs(profile: CloudCiProfile, grant: CloudCiGrant)
       )
     }
   }
+  const setupLines: string[] = []
   for (const line of profile.setup) {
     if (line.trim() !== '') {
       checkUntranslated('setup', line)
-      scriptLines.push(line)
+      setupLines.push(line)
     }
   }
   for (const line of profile.build) {
     if (line.trim() !== '') {
       checkUntranslated('build', line)
-      scriptLines.push(line)
+      setupLines.push(line)
     }
   }
   checkUntranslated('command', profile.command)
-  scriptLines.push(profile.command)
-
-  args.push('--', 'sh', '-ec', scriptLines.join('\n'))
+  if (setupLines.length > 0) {
+    args.push('--setup', [...staticEnvLines, ...setupLines].join('\n'))
+  }
+  args.push('--', 'sh', '-ec', [...allEnvLines, profile.command].join('\n'))
   return { args, shards, parallel, maxSeconds }
 }
 
@@ -1523,7 +1528,9 @@ export function summarizeCloudCiRun(rows: readonly Record<string, unknown>[], lo
   }
   const shards = new Map<number, ShardAcc>()
   const buildTail: string[] = []
-
+  const setupTail: string[] = []
+  let setupCode: number | null = null
+  let setupWallMs = 0
   const shardOf = (index: number): ShardAcc => {
     let acc = shards.get(index)
     if (!acc) {
@@ -1566,6 +1573,11 @@ export function summarizeCloudCiRun(rows: readonly Record<string, unknown>[], lo
       }
     } else if (type === 'build') {
       if (typeof row['text'] === 'string') pushTail(buildTail, row['text'])
+    } else if (type === 'setup') {
+      if (typeof row['text'] === 'string') pushTail(setupTail, row['text'])
+    } else if (type === 'setup-verdict') {
+      setupCode = typeof row['code'] === 'number' ? row['code'] : 1
+      setupWallMs = typeof row['wallMs'] === 'number' ? row['wallMs'] : 0
     } else if (type === 'log') {
       if (typeof row['shard'] === 'number' && Number.isInteger(row['shard']) && typeof row['text'] === 'string') {
         const acc = shardOf(row['shard'])
@@ -1633,7 +1645,11 @@ export function summarizeCloudCiRun(rows: readonly Record<string, unknown>[], lo
     }
   }
 
-  if (orderedIndices.length === 0 && !stoppedByOperator && buildTail.length > 0) {
+  if (orderedIndices.length === 0 && !stoppedByOperator && setupCode !== null && setupCode !== 0) {
+    const slots = Math.max(1, MAX_SUMMARY_LINES - lines.length - 1)
+    lines.push(`setup failed (exit ${setupCode}, ${formatSeconds(setupWallMs)}):`)
+    for (const t of setupTail.slice(-slots)) lines.push(`  ${t}`)
+  } else if (orderedIndices.length === 0 && !stoppedByOperator && buildTail.length > 0) {
     const slots = Math.max(1, MAX_SUMMARY_LINES - lines.length - 1)
     lines.push(`build failed (${finishedReason}):`)
     for (const t of buildTail.slice(-slots)) lines.push(`  ${t}`)

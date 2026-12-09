@@ -69,24 +69,8 @@ jobs:
             vendor
           key: setup-${{ runner.os }}-${{ hashFiles('bun.lock', 'vendor/*.lock.json', 'scripts/vendor/**') }}
       - name: Install
-        run: |
-          bun install --frozen-lockfile
-          sudo apt-get update -q && sudo apt-get install -y -q ripgrep gdb
-          rustup target add "$(uname -m)-unknown-linux-musl"
-          /usr/bin/python3 -m pip install --break-system-packages -q pyte pillow
-          bun run scripts/vendor/fetch-pyright.ts
-          bun run scripts/vendor/fetch-debugpy.ts
-          bun run scripts/vendor/fetch-grammars.ts
-          bun run scripts/vendor/fetch-js-debug.ts
-          bun run scripts/vendor/fetch-brush.ts
-          bun run scripts/vendor/build-bash.ts
-          bun run scripts/vendor/fetch-python.ts
-          bun run scripts/vendor/fetch-pdfjs.ts
-          bun run scripts/vendor/fetch-json-query.ts
-          bun run scripts/vendor/fetch-node.ts
+        run: bash scripts/ci/linux-verify-setup.sh
       - name: Build
         run: bun run build
       - name: Test
-        run: |
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          bash scripts/test.sh -j 2 --limit 30 --shard ${{ matrix.shard }}/4
+        run: bash scripts/test.sh -j 2 --limit 30 --shard ${{ matrix.shard }}/4

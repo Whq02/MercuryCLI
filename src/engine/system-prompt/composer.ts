@@ -5,15 +5,23 @@ import {
   renderAnthropicSections,
 } from './behaviourContract.js'
 import type { NamedSection } from './mercuryContract.js'
+import type { PromptSectionClass } from './systemPromptSections.js'
 
+
+export interface ComposerStaticSection {
+  name: string
+  cacheClass: PromptSectionClass
+  text: string | null
+}
 
 interface ComposerDynamicSpec {
   name: string
+  cacheClass: PromptSectionClass | 'turn'
   cacheBreak: boolean
 }
 
 export interface PromptParts {
-  staticSections: ReadonlyArray<string | null>
+  staticSections: ReadonlyArray<ComposerStaticSection>
   dynamicBoundary: ReadonlyArray<string>
   dynamicSpecs: ReadonlyArray<ComposerDynamicSpec>
   dynamicResolved: ReadonlyArray<string | null>
