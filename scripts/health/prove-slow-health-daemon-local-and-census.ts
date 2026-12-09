@@ -1,9 +1,11 @@
 #!/usr/bin/env bun
 import { spawn } from 'node:child_process'
+import { createHash, randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
-import { mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs'
+import { createServer as createNetServer } from 'node:net'
+import { mkdirSync, mkdtempSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { builtDist } from '../lib/builtProduct.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
@@ -201,6 +203,173 @@ try {
     afterStopRow?.status === 'ok',
     `status=${afterStopRow?.status} evidence=${afterStopRow?.evidence}`,
   )
+
+  console.log('\n── §5 older daemon reply shape (9a1b180c3e / 1.1.5: no processPresence, no unprobed) ──')
+  const oldDaemonDir = join(scratch, 'old-daemon')
+  mkdirSync(oldDaemonDir, { recursive: true })
+  const oldKey = randomBytes(16).toString('hex')
+  writeFileSync(join(oldDaemonDir, 'control.key'), oldKey)
+  const oldSockHash = createHash('sha1').update(oldDaemonDir).digest('hex').slice(0, 12)
+  const oldSockPath = process.platform === 'win32'
+    ? `\\\\.\\pipe\\hermes-daemon-${oldSockHash}`
+    : join(tmpdir(), `hr-old-${oldSockHash}.sock`)
+  const oldStartedAt = Date.now() - 29_000_000
+  writeFileSync(
+    join(oldDaemonDir, 'daemon.json'),
+    JSON.stringify({
+      pid: process.pid,
+      version: '1.1.5',
+      proto: 20,
+      startedAt: oldStartedAt,
+      controlSock: oldSockPath,
+    }),
+  )
+  const UNCREDENTIALED_FAMILIES = [
+    'zai', 'openrouter', 'gemini', 'moonshot', 'deepseek', 'xai', 'meta',
+    'openai-compat', 'huggingface', 'mistral', 'nous', 'zen', 'minimax',
+    'together', 'cohere', 'groq', 'melious', 'orcarouter', 'cerebras',
+    'fireworks', 'qwen', 'devin', 'bedrock',
+  ]
+  type OldFamily = {
+    family: string
+    credentialed: boolean
+    label?: string
+    usable: boolean
+    row?: string
+    why: string
+    unfetched?: boolean
+    signedInAt?: number | null
+  }
+  const makeOldView = (localEntry: OldFamily, storeName = 'plaintext', homeDir = home) => ({
+    home: homeDir,
+    store: storeName,
+    defaultFamily: 'anthropic',
+    readAt: Date.now(),
+    refreshed: true,
+    families: [
+      { family: 'anthropic', credentialed: true, label: 'Anthropic API key', usable: true, row: 'Opus 5.5', why: 'the newest row this sign-in can use', signedInAt: null },
+      { family: 'openai', credentialed: true, label: 'OpenAI API key', usable: false, unfetched: true, why: 'GPT-6.2 Sol: live catalogue not fetched yet — retry shortly', signedInAt: null },
+      localEntry,
+      ...UNCREDENTIALED_FAMILIES.map(family => ({ family, credentialed: false, usable: false, why: 'no credential' })),
+    ],
+  })
+  let activeOldView = makeOldView({
+    family: 'local',
+    credentialed: true,
+    label: 'Ollama 0.34.4 (0) · no model pulled yet — /localsetup pulls one',
+    usable: false,
+    unfetched: true,
+    why: 'no selectable row in the catalogue yet',
+    signedInAt: null,
+  })
+  const oldServer = createNetServer(socket => {
+    let buf = ''
+    socket.on('data', chunk => {
+      buf += chunk.toString('utf8')
+      let nl = buf.indexOf('\n')
+      while (nl >= 0) {
+        const line = buf.slice(0, nl).trim()
+        buf = buf.slice(nl + 1)
+        nl = buf.indexOf('\n')
+        if (!line) continue
+        let req: { op?: string } = {}
+        try { req = JSON.parse(line) as { op?: string } } catch {}
+        if (req.op === 'ping') {
+          socket.write(JSON.stringify({ ok: true, op: 'ping' }) + '\n')
+        } else if (req.op === 'hello') {
+          socket.write(JSON.stringify({
+            ok: true,
+            op: 'hello',
+            proto: 20,
+            minProto: 7,
+            ready: true,
+            version: '1.1.5',
+            buildTree: '4ae1f28832eb',
+            pid: process.pid,
+            startedAt: oldStartedAt,
+            ownerPid: null,
+            foreground: false,
+            live: 0,
+            liveSessions: 0,
+            warm: 0,
+            restartArmed: false,
+          }) + '\n')
+        } else if (req.op === 'signIns') {
+          socket.write(JSON.stringify({ ok: true, op: 'signIns', view: activeOldView }) + '\n')
+        } else {
+          socket.write(JSON.stringify({ ok: false, code: 'EUNSUPPORTED', error: 'unsupported' }) + '\n')
+        }
+      }
+    })
+  })
+  await new Promise<void>(resolve => oldServer.listen(oldSockPath, resolve))
+  try {
+    const oldUnfetchedLocal = await runHealth({ MERCURY_DAEMON_DIR: oldDaemonDir, MERCURY_LOCAL_PROBE_TARGETS: 'none' })
+    const oldUnfetchedRow = oldUnfetchedLocal.cert ? findCheck(oldUnfetchedLocal.cert, 'daemon-sign-ins') : undefined
+    check(
+      'older daemon reply (seen local engine, no processPresence/unprobed) reads ok against cold client without throwing',
+      oldUnfetchedLocal.cert !== null && oldUnfetchedRow?.status === 'ok' && oldUnfetchedLocal.cert.verdict !== 'fault',
+      `verdict=${oldUnfetchedLocal.cert?.verdict} status=${oldUnfetchedRow?.status} evidence=${oldUnfetchedRow?.evidence}`,
+    )
+
+    activeOldView = makeOldView({
+      family: 'local',
+      credentialed: true,
+      label: 'Ollama 0.34.4 (1)',
+      usable: true,
+      row: 'qwen3.5:9b',
+      why: 'the first row this sign-in can use',
+      signedInAt: null,
+    })
+    const oldUsableLocal = await runHealth({ MERCURY_DAEMON_DIR: oldDaemonDir, MERCURY_LOCAL_PROBE_TARGETS: 'none' })
+    const oldUsableRow = oldUsableLocal.cert ? findCheck(oldUsableLocal.cert, 'daemon-sign-ins') : undefined
+    check(
+      'older daemon reply with usable local model still reads ok against cold client',
+      oldUsableLocal.cert !== null && oldUsableRow?.status === 'ok' && oldUsableLocal.cert.verdict !== 'fault',
+      `verdict=${oldUsableLocal.cert?.verdict} status=${oldUsableRow?.status} evidence=${oldUsableRow?.evidence}`,
+    )
+
+    const oldExtraFamily = await runHealth({
+      MERCURY_DAEMON_DIR: oldDaemonDir,
+      MERCURY_LOCAL_PROBE_TARGETS: 'none',
+      DEEPSEEK_API_KEY: 'fixture-only-in-client',
+    })
+    const oldExtraRow = oldExtraFamily.cert ? findCheck(oldExtraFamily.cert, 'daemon-sign-ins') : undefined
+    check(
+      'older daemon reply still fails daemon-sign-ins when another family is keyed only in the client',
+      oldExtraRow?.status === 'fail' && Boolean(oldExtraRow.evidence.includes('deepseek')),
+      `status=${oldExtraRow?.status} evidence=${oldExtraRow?.evidence}`,
+    )
+
+    const oldDifferentHome = await runHealth({
+      MERCURY_DAEMON_DIR: oldDaemonDir,
+      MERCURY_CONFIG_DIR: otherHome,
+      MERCURY_LOCAL_PROBE_TARGETS: 'none',
+    })
+    const oldHomeRow = oldDifferentHome.cert ? findCheck(oldDifferentHome.cert, 'daemon-sign-ins') : undefined
+    check(
+      'older daemon reply still fails daemon-sign-ins when client and daemon read different homes',
+      oldHomeRow?.status === 'fail' && Boolean(oldHomeRow.evidence.includes('different home or store')),
+      `status=${oldHomeRow?.status} evidence=${oldHomeRow?.evidence}`,
+    )
+
+    activeOldView = makeOldView(
+      { family: 'local', credentialed: false, usable: false, why: 'no credential' },
+      'keychain-with-plaintext-fallback',
+    )
+    const oldDifferentStore = await runHealth({ MERCURY_DAEMON_DIR: oldDaemonDir, MERCURY_LOCAL_PROBE_TARGETS: 'none' })
+    const oldStoreRow = oldDifferentStore.cert ? findCheck(oldDifferentStore.cert, 'daemon-sign-ins') : undefined
+    check(
+      'older daemon reply still fails daemon-sign-ins when client and daemon read different stores',
+      oldStoreRow?.status === 'fail' && Boolean(oldStoreRow.evidence.includes('different home or store')),
+      `status=${oldStoreRow?.status} evidence=${oldStoreRow?.evidence}`,
+    )
+  } finally {
+    await new Promise<void>(resolve => oldServer.close(() => resolve()))
+    if (process.platform !== 'win32') {
+      try { unlinkSync(oldSockPath) } catch {}
+    }
+  }
 } finally {
   await runAsync(['daemon', 'stop'])
   try { daemon.kill('SIGKILL') } catch {}
