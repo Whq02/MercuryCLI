@@ -115,7 +115,7 @@ export function extractPatternDriveRoot(
   platform: Platform = getPlatform(),
 ): { root: string; relative: string } | null {
   if (platform !== 'windows') return null
-  const drive = pattern.replace(/\\/g, '/').match(/^\/?([A-Za-z]):\/(.*)$/)
+  const drive = pattern.replace(/\\/g, '/').match(/^\/{0,2}([A-Za-z]):\/(.*)$/)
   if (!drive) return null
   return { root: `${drive[1]!.toUpperCase()}:${sep}`, relative: drive[2]! }
 }
