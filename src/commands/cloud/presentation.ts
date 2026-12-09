@@ -112,6 +112,7 @@ type CiRow =
   | { type: 'build' | 'log'; text: string; shard?: number }
   | { type: 'start'; shard: number }
   | { type: 'verdict'; shard: number; wallMs: number; code: number }
+  | { type: 'failed'; words: string }
   | { type: 'finished'; reason: string; elapsedMs: number; estimatedComputeUsd: number }
   | CloudRentalProgress
 
@@ -128,6 +129,7 @@ type AgentRow =
   | { type: 'model-wait'; waiting: number; spentUsd: number; heldUsd: number; budgetUsd: number }
   | { type: 'returned'; code: number; ref?: string; head?: string; commits: number }
   | { type: 'detached'; words: string; expiresAt: string }
+  | { type: 'failed'; words: string }
   | { type: 'finished'; reason: string; elapsedMs?: number; estimatedComputeUsd?: number }
   | CloudRentalProgress
 
@@ -423,8 +425,10 @@ class CloudCiPresentation implements CloudSessionPresentation {
   private vastNet = 'network extra'
   private fragments = new Map<number, string>()
   private finish?: Extract<CiRow, { type: 'finished' }>
+  private readonly replayed: boolean
   constructor(rest: string[], out: CloudStream = process.stdout, private readonly tell: (words: string) => void = words => process.stderr.write(words + '\n'), private readonly now: () => number = Date.now, replay?: ReplaySeed) {
-    this.terminal = new CloudTerminal(out, replay === undefined)
+    this.replayed = replay !== undefined
+    this.terminal = new CloudTerminal(out, !this.replayed)
     const split = rest.indexOf('--')
     this.flags = split < 0 ? rest : rest.slice(0, split)
     if (replay) {
@@ -592,6 +596,9 @@ class CloudCiPresentation implements CloudSessionPresentation {
         if (this.ended === this.parts) this.phase(this.vendor === 'modal' ? 'ending the sandbox…' : this.vendor === 'vast' ? 'destroying the machine…' : 'removing Mercury’s folder…', '')
         else { this.step = `running ${this.active} of ${this.parts} parts`; this.terminal.refresh(this.status) }
         break
+      case 'failed':
+        if (this.replayed) for (const words of presentSharedError('ci', this.target, this.id, this.vendor, this.rate, this.expires, r.words) ?? [`${this.target} · ${inline(r.words)}`]) this.terminal.line(words)
+        break
       case 'finished': this.finish = r; this.terminal.stop(); break
     }
   }
@@ -696,8 +703,10 @@ class CloudAgentPresentation implements CloudSessionPresentation {
   private readonly callTools = new Map<string, string>()
   private readonly seenCommits = new Set<string>()
   private finish?: Extract<AgentRow, { type: 'finished' }>
+  private readonly replayed: boolean
   constructor(rest: string[], out: CloudStream = process.stdout, private readonly tell: (words: string) => void = words => process.stderr.write(words + '\n'), private readonly now: () => number = Date.now, replay?: ReplaySeed, private readonly attachMode = false) {
-    this.terminal = new CloudTerminal(out, replay === undefined)
+    this.replayed = replay !== undefined
+    this.terminal = new CloudTerminal(out, !this.replayed)
     const split = rest.indexOf('--')
     this.flags = split < 0 ? rest : rest.slice(0, split)
     this.task = split < 0 ? '' : truncateToWidth(inline(rest.slice(split + 1).join(' ')), 60)
@@ -1058,6 +1067,9 @@ class CloudAgentPresentation implements CloudSessionPresentation {
         this.emitDetached(r.words, r.expiresAt)
         break
       }
+      case 'failed':
+        if (this.replayed) for (const words of presentSharedError('agent', this.target, this.id, this.vendor, this.rate, this.expires, r.words) ?? [`${this.target} · ${inline(r.words)}`]) this.terminal.line(words)
+        break
       case 'finished':
         this.finish = r; this.terminal.stop(); break
     }

@@ -24,7 +24,8 @@ try {
   const records = (): Kept[] => existsSync(join(config, 'host', 'runners')) ? readdirSync(join(config, 'host', 'runners')).filter(name => name.endsWith('.json')).map(name => JSON.parse(readFileSync(join(config, 'host', 'runners', name), 'utf8')) as Kept) : []
   const saved = (JSON.parse(readFileSync(join(config, 'host', 'boxes', 'proof.json'), 'utf8')) as { target: { port: number; key: string } }).target
   const ci = ['cloud', 'ci', '--json', '--runtime', 'bare-ssh']
-  const lines = (said: string): string[] => said.split(/\r?\n/).filter(line => line.trim() !== '')
+  const lines = (said: string): string[] => said.split(/\r?\n/).filter(line => line.trim() !== '' && !line.startsWith('{'))
+  const onlyFailed = (said: string): boolean => JSON.stringify(said.split('\n').filter(line => line.startsWith('{')).map(line => Object.keys(JSON.parse(line) as object))) === '[["type","words"]]'
 
   mode('ask')
   const noRepository = await box.atTerminal(outside, 'n\n', ...ci, '--target', 'box:proof', '--', 'true')
@@ -40,7 +41,7 @@ try {
   const refused = await box.mercury(...ci, '--target', 'box:proof', '--', 'true')
   await box.sh('mv "$HOME/.ssh/held" "$HOME/.ssh/authorized_keys"')
   const listedAfterRefusal = await box.mercury('cloud', 'ls')
-  check('a machine that refuses the saved key is told as that, with the command to test it, and no runner is kept or listed', refused.status === 1 && JSON.stringify(lines(refused.stdout)) === JSON.stringify(['box:proof · could not sign in · Permission denied (publickey) · nothing was started', `The machine refused the key saved for box:proof. Test it: ssh -i '${saved.key}' -p ${saved.port} ci@127.0.0.1 true`]) && records().length === 0 && listedAfterRefusal.stdout.trim() === '', { code: refused.status, said: refused.stdout, err: refused.stderr.slice(-300), records: records(), listed: listedAfterRefusal.stdout })
+  check('a machine that refuses the saved key is told as that, with the command to test it, in one failed row that names no runner, and no runner is kept or listed', refused.status === 1 && onlyFailed(refused.stdout) && JSON.stringify(lines(refused.stdout)) === JSON.stringify(['box:proof · could not sign in · Permission denied (publickey) · nothing was started', `The machine refused the key saved for box:proof. Test it: ssh -i '${saved.key}' -p ${saved.port} ci@127.0.0.1 true`]) && records().length === 0 && listedAfterRefusal.stdout.trim() === '', { code: refused.status, said: refused.stdout, err: refused.stderr.slice(-300), records: records(), listed: listedAfterRefusal.stdout })
 
   const done = await box.mercury(...ci, '--target', 'box:proof', '--', 'true')
   const [kept] = records()
@@ -49,7 +50,7 @@ try {
   spawnSync('docker', ['stop', '-t', '1', box.container], { stdio: 'ignore' })
   const gone = await box.mercury(...ci, '--target', 'box:proof', '--', 'true')
   const listedAfterGone = await box.mercury('cloud', 'ls')
-  check('a machine that does not answer is told as that, with nothing started, no row written and no second runner kept or listed', gone.status === 1 && JSON.stringify(lines(gone.stdout)) === JSON.stringify([`box:proof · no answer from 127.0.0.1 port ${saved.port} · Connection refused · nothing was started`, `Is the machine on, and is that still its address? A rented machine can change both when it restarts. Test it: ssh -i '${saved.key}' -p ${saved.port} ci@127.0.0.1 true`]) && records().length === 1 && lines(listedAfterGone.stdout).length === 1 && listedAfterGone.stdout.includes('released'), { code: gone.status, said: gone.stdout, err: gone.stderr.slice(-300), records: records(), listed: listedAfterGone.stdout })
+  check('a machine that does not answer is told as that, with nothing started, one failed row that names no runner, and no second runner kept or listed', gone.status === 1 && onlyFailed(gone.stdout) && JSON.stringify(lines(gone.stdout)) === JSON.stringify([`box:proof · no answer from 127.0.0.1 port ${saved.port} · Connection refused · nothing was started`, `Is the machine on, and is that still its address? A rented machine can change both when it restarts. Test it: ssh -i '${saved.key}' -p ${saved.port} ci@127.0.0.1 true`]) && records().length === 1 && lines(listedAfterGone.stdout).length === 1 && listedAfterGone.stdout.includes('released'), { code: gone.status, said: gone.stdout, err: gone.stderr.slice(-300), records: records(), listed: listedAfterGone.stdout })
 } finally {
   provider.close()
   box.close()

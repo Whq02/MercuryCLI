@@ -13,7 +13,7 @@ const box = openCloudBox('cloud host key', {})
 try {
   const repo = join(box.work, 'repo'), config = join(box.work, 'config'), known = join(config, 'host', 'known_hosts')
   const { port, key } = (JSON.parse(readFileSync(join(config, 'host', 'boxes', 'proof.json'), 'utf8')) as { target: { port: number; key: string } }).target
-  const lines = (said: string): string[] => said.split(/\r?\n/).filter(line => line.trim() !== '')
+  const lines = (said: string): string[] => said.split(/\r?\n/).filter(line => line.trim() !== '' && !line.startsWith('{'))
   const sent = async (): Promise<string> => `ED25519 ${/SHA256:\S+/.exec(await box.sh('ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub'))![0]}`
   const add = (name: string) => box.mercuryIn(box.work, 'host', 'add', name, '--ssh', '127.0.0.1', '--port', String(port), '--user', 'ci', '--key', key, '--os', 'linux')
   const ci = () => box.mercury('cloud', 'ci', '--target', 'box:proof', '--runtime', 'bare-ssh', '--', 'true')

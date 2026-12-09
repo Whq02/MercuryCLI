@@ -8,7 +8,7 @@ import { sealProjectSettings } from '../../../platform/settings/projectConsent.j
 import { openRunnerLease, readRunnerRecord, runnerSpec, savedRunnerBox } from './lease.js'
 import { modalDefaultImageFacts, prepareVastRental, type CloudRentalProgress, type VastRentalCardFacts, type VastRentOptions } from './rental.js'
 import { publishRunnerPid } from './workspace.js'
-import { runnerEventWriter } from './events.js'
+import { failedRow, runnerEventWriter } from './events.js'
 import { syncCommit } from './sync.js'
 import { detectRuntime, buildImage, launchCommand } from './runtime.js'
 import { checked, execute, remote, runnerSshArgs } from './transport.js'
@@ -68,7 +68,7 @@ function stoppedByDown(id: string): boolean {
   }
 }
 
-export async function runCloudCi(args: string[], io: CiIo): Promise<number> {
+async function openCi(args: string[], io: CiIo) {
   const { target, command, shards, parallel, requested, image, spec } = parse(args)
   io.signal.throwIfAborted()
   const [cwd, commonDir] = (await checked('git', ['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir'], { cwd: io.cwd, signal: io.signal })).split('\n')
@@ -91,11 +91,18 @@ export async function runCloudCi(args: string[], io: CiIo): Promise<number> {
           inetDownCostPerGb: preparedVast!.facts.inetDownCostPerGb,
           unconfirmedNotices: preparedVast!.facts.unconfirmedNotices,
         }
-    if (!await io.confirm({ target, shards, command: [...command], ...charge })) return 0
+    if (!await io.confirm({ target, shards, command: [...command], ...charge })) return undefined
   }
   const key = repositoryCacheId(commonDir)
   sealProjectSettings(cwd)
   const lease = await openRunnerLease(spec, hostRunner, io.signal, { onProgress: io.onProgress, prepared: preparedVast, targetLabel: target })
+  return { lease, spec, cwd, key, command, shards, parallel, requested, image }
+}
+
+export async function runCloudCi(args: string[], io: CiIo): Promise<number> {
+  const opened = await openCi(args, io).catch((error: unknown) => { io.write(JSON.stringify(failedRow(error)) + '\n'); throw error })
+  if (opened === undefined) return 0
+  const { lease, spec, cwd, key, command, shards, parallel, requested, image } = opened
   let writer: ReturnType<typeof runnerEventWriter> | undefined
   const event = (row: object) => { const line = JSON.stringify({ runner: lease.id, ...row }); writer?.append(line); io.write(line + '\n') }
   let reason: 'completed' | 'failed' = 'failed'
@@ -144,6 +151,7 @@ export async function runCloudCi(args: string[], io: CiIo): Promise<number> {
     reason = ok ? 'completed' : 'failed'; return ok ? 0 : 1
   }) } catch (error) {
     if (lease.signal.aborted || stoppedByDown(lease.id)) return 1
+    event(failedRow(error))
     throw error
   } finally {
     try {
