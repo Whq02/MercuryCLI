@@ -113,7 +113,7 @@ try {
 
   const off = cloud(agentArgs, null)
   const offCode = await off.done
-  check('cloudRunners.mode off (the default) starts nothing and says how to turn it on', offCode === 1 && /Cloud runners are off/.test(JSON.stringify(off.rows)) && /cloudRunners\.mode/.test(JSON.stringify(off.rows)) && noRunners() && fixture.captured.length === 0, { offCode, rows: off.rows }, 'mayStart() in src/commands/cloud/index.ts must refuse before any machine is contacted')
+  check('cloudRunners.mode off (the default) starts nothing and says how to turn it on', offCode === 1 && /Cloud runners are off/.test(JSON.stringify(off.rows)) && /mercury cloud mode ask/.test(JSON.stringify(off.rows)) && noRunners() && fixture.captured.length === 0, { offCode, rows: off.rows }, 'mayStart() in src/commands/cloud/index.ts must refuse before any machine is contacted')
   const ask = cloud(agentArgs, { cloudRunners: { mode: 'ask' } })
   const askCode = await ask.done
   check('cloudRunners.mode ask with no terminal starts nothing', askCode === 1 && /no terminal here to ask at/.test(JSON.stringify(ask.rows)) && noRunners(), { askCode, rows: ask.rows }, 'mayStart() must never take a yes it could not ask for')

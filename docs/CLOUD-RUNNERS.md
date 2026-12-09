@@ -20,8 +20,10 @@ mercury cloud down <runner>
 
 ## Turn it on
 
-Cloud runners are off until you turn them on. Set `cloudRunners.mode` in your
-user settings; a project's settings file cannot set it.
+Run `mercury cloud mode ask` in your terminal and confirm to turn runners on.
+`mercury cloud mode` shows the current mode; `mercury cloud mode off` stops new
+starts without ending an existing run. Use `mercury cloud mode auto` only if
+you want starts without a prompt. Only your user settings decide the mode.
 
 | `cloudRunners.mode` | `mercury cloud ci` and `mercury cloud agent` |
 |---|---|

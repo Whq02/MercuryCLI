@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { connect, createServer, type Server, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -354,6 +354,21 @@ try {
   const offWords: string[] = []
   const offCode = await cloudCommand(['ci', '--target', 'box:proof', '--', 'true'], { cwd: repo, print: text => { offWords.push(text) }, write: () => {}, confirm: async () => true })
   check('with no setting, cloud runners are off whatever would answer the question', offCode === 1 && /Cloud runners are off/.test(offWords.join(' ')), { offCode, offWords })
+
+  const settings = join(home, 'settings.json')
+  const unrelated = { keepThisValue: 'operator data' }
+  writeFileSync(settings, JSON.stringify(unrelated))
+  const pick = (rest: string[], confirm?: (question: string) => Promise<boolean>) => cloudCommand(['mode', ...rest], { cwd: repo, print: text => { said.push(text) }, confirm })
+  check('mode shows the default without writing', await pick([]) === 0 && said.at(-1) === 'off' && readFileSync(settings, 'utf8') === JSON.stringify(unrelated))
+  check('mode rejects unknown arguments without writing', await pick(['all']) === 1 && await pick(['off', 'auto']) === 1 && readFileSync(settings, 'utf8') === JSON.stringify(unrelated))
+  check('declined enable leaves the settings unchanged', await pick(['auto'], async () => false) === 0 && readFileSync(settings, 'utf8') === JSON.stringify(unrelated))
+  for (const choice of ['ask', 'auto']) {
+    let consent = ''
+    const rc = await pick([choice], async question => { consent = question; return true })
+    const stored = JSON.parse(readFileSync(settings, 'utf8'))
+    check(`confirmed mode ${choice} survives a reread and preserves other user settings`, rc === 0 && consent.includes('bill') && stored.cloudRunners?.mode === choice && stored.keepThisValue === unrelated.keepThisValue && await pick([]) === 0 && said.at(-1) === choice)
+  }
+  check('mode off works without asking and never creates project settings', await pick(['off'], async () => { throw new Error('unexpected question') }) === 0 && said.at(-1) === 'off' && !existsSync(join(repo, '.mercury', 'settings.json')))
 
   const gone = { socketPath: join(home, 'no-tunnel.sock'), capability: 'x' }
   process.env.MERCURY_RECONNECT_SCALE = '0.001'
