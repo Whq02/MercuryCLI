@@ -1,49 +1,32 @@
-import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { seatCeilingFacts, stampedSeats, type SeatCeilingSource } from '../../daemon/switchboard-capacity/capacityCheck.js'
 import { governorCeilings, setGovernorCeilings, type CeilingProvenance, type GovernorCeilings } from './governor.js'
 import type { EffortValue } from '../../models/effort/effort.js'
 import type { SeatNarrowing } from './seatWords.js'
-import { hostEnv } from '../../platform/environment/hostEnv.js'
 
 interface CeilingFacts {
   seats: number
   seatSource: SeatCeilingSource | 'inherited'
   delegationBand: 1 | 2 | 3 | null
   profileId: string | null
-  operatorLanes: number | null
 }
 
 export function composeGovernorCeilings(facts: CeilingFacts): GovernorCeilings {
   const seats = Math.max(1, Math.floor(facts.seats))
-  const operator = facts.operatorLanes !== null && facts.operatorLanes >= 1 ? Math.floor(facts.operatorLanes) : Infinity
-  const cap = (n: number): number => Math.max(1, Math.min(n, operator))
   const delegation = facts.delegationBand === 1 ? 1 : facts.delegationBand === 2 ? 2 : seats
-  return { modelLanes: cap(seats), delegationLanes: cap(Math.min(delegation, seats)) }
+  return { modelLanes: seats, delegationLanes: Math.min(delegation, seats) }
 }
 
 export function composeProvenance(facts: CeilingFacts, composed: GovernorCeilings): CeilingProvenance {
   const seats = Math.max(1, Math.floor(facts.seats))
   let narrowing: SeatNarrowing = null
-  if (composed.delegationLanes < seats) {
-    if ((facts.delegationBand === 1 || facts.delegationBand === 2) && facts.delegationBand <= composed.delegationLanes) {
-      narrowing = { by: 'profile', band: facts.delegationBand, profileId: facts.profileId ?? 'the active profile' }
-    } else if (facts.operatorLanes !== null && facts.operatorLanes >= 1) {
-      narrowing = { by: 'operator', lanes: Math.floor(facts.operatorLanes) }
-    } else if (facts.delegationBand === 1 || facts.delegationBand === 2) {
-      narrowing = { by: 'profile', band: facts.delegationBand, profileId: facts.profileId ?? 'the active profile' }
-    }
+  if (composed.delegationLanes < seats && (facts.delegationBand === 1 || facts.delegationBand === 2)) {
+    narrowing = { by: 'profile', band: facts.delegationBand, profileId: facts.profileId ?? 'the active profile' }
   }
   return { seats, seatSource: facts.seatSource, narrowing }
 }
 
 function liveDelegationBand(): { band: 1 | 2 | 3 | null; profileId: string | null } {
   return { band: null, profileId: null }
-}
-
-export function operatorLanesFromEnv(env: NodeJS.ProcessEnv = hostEnv()): number | null {
-  const raw = flagEnv('MERCURY_MODEL_LANES', env) ?? ''
-  const n = Number.parseInt(raw, 10)
-  return Number.isFinite(n) && n >= 1 ? n : null
 }
 
 function seatsForProcess(): { seats: number; source: SeatCeilingSource | 'inherited' } {
@@ -66,7 +49,6 @@ export function liveCeilingFacts(model: string | null | undefined, sessionEffort
     seatSource: seats.source,
     delegationBand: band.band,
     profileId: band.profileId,
-    operatorLanes: operatorLanesFromEnv(),
   }
 }
 
