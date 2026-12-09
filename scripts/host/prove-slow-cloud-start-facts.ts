@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
-import { openCloudBox } from './cloudBox.ts'
+import { anthropicReply, openCloudBox, until } from './cloudBox.ts'
 
 const MODEL = 'claude-opus-4-8'
 
@@ -12,7 +12,15 @@ const check = (label: string, ok: boolean, detail: unknown): void => {
   console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${ok ? '' : ` — ${JSON.stringify(detail).slice(0, 1500)}`}`)
 }
 
-const provider = createServer((request, response) => { request.resume(); response.writeHead(200, { 'content-type': 'application/json' }).end('{}') })
+const provider = createServer((request, response) => {
+  const chunks: Buffer[] = []
+  request.on('data', chunk => chunks.push(chunk))
+  request.on('end', () => {
+    if (!(request.url ?? '').startsWith('/v1/messages')) return void response.writeHead(200, { 'content-type': 'application/json' }).end('{}')
+    const asked = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { model: string; stream?: boolean }
+    anthropicReply(response, asked.stream === true, { model: asked.model, usage: { input_tokens: 1200, output_tokens: 30 } })
+  })
+})
 await new Promise<void>(listening => provider.listen(0, '127.0.0.1', listening))
 
 const box = openCloudBox('cloud start facts', { ANTHROPIC_API_KEY: 'proof-key', ANTHROPIC_BASE_URL: `http://127.0.0.1:${(provider.address() as { port: number }).port}` })
@@ -20,7 +28,7 @@ try {
   const repo = join(box.work, 'repo'), outside = join(box.work, 'outside'), config = join(box.work, 'config')
   mkdirSync(outside)
   const mode = (to: 'ask' | 'auto'): void => writeFileSync(join(config, 'settings.json'), JSON.stringify({ cloudRunners: { mode: to } }))
-  type Kept = { status: string; reason?: string; targetLabel?: string; startedAt: string; endedAt?: string }
+  type Kept = { id: string; kind?: string; status: string; reason?: string; targetLabel?: string; startedAt: string; endedAt?: string }
   const records = (): Kept[] => existsSync(join(config, 'host', 'runners')) ? readdirSync(join(config, 'host', 'runners')).filter(name => name.endsWith('.json')).map(name => JSON.parse(readFileSync(join(config, 'host', 'runners', name), 'utf8')) as Kept) : []
   const saved = (JSON.parse(readFileSync(join(config, 'host', 'boxes', 'proof.json'), 'utf8')) as { target: { port: number; key: string } }).target
   const ci = ['cloud', 'ci', '--json', '--runtime', 'bare-ssh']
@@ -45,13 +53,26 @@ try {
 
   const done = await box.mercury(...ci, '--target', 'box:proof', '--', 'true')
   const [kept] = records()
-  check('a run that ends keeps the target as it was typed and the time it ended', done.status === 0 && records().length === 1 && kept?.status === 'released' && kept.reason === 'completed' && kept.targetLabel === 'box:proof' && kept.endedAt !== undefined && Date.parse(kept.endedAt) >= Date.parse(kept.startedAt) && Date.parse(kept.endedAt) <= Date.now(), { code: done.status, kept, out: (done.stdout + done.stderr).slice(-400) })
+  check('a run that ends keeps its kind, the target as it was typed and the time it ended', done.status === 0 && records().length === 1 && kept?.kind === 'ci' && kept.status === 'released' && kept.reason === 'completed' && kept.targetLabel === 'box:proof' && kept.endedAt !== undefined && Date.parse(kept.endedAt) >= Date.parse(kept.startedAt) && Date.parse(kept.endedAt) <= Date.now(), { code: done.status, kept, out: (done.stdout + done.stderr).slice(-400) })
+
+  const agentEnded = await box.agent(['--model-budget', '5', '--model', MODEL], 'Say the word.').ended
+  const agentKept = records().find(record => record.id === String(agentEnded.rows[0]?.runner))
+  check('an agent runner record keeps kind agent', agentEnded.code === 0 && agentKept?.kind === 'agent', { code: agentEnded.code, agentKept })
+
+  const stopping = box.mercury(...ci, '--target', 'box:proof', '--shards', '2', '--parallel', '1', '--', 'sh', '-c', 'trap "exit 255" TERM; touch /tmp/proof-s0-up; sleep 30')
+  await until('shard 0 to start', () => spawnSync('docker', ['exec', box.container, 'test', '-e', '/tmp/proof-s0-up']).status === 0, 60_000)
+  const live = records().find(record => record.status === 'running')
+  const downed = live === undefined ? { status: -1, stdout: '', stderr: '' } : await box.mercury('cloud', 'down', live.id)
+  const stopped = await stopping
+  const stopRows = stopped.stdout.split('\n').filter(line => line.startsWith('{')).map(line => JSON.parse(line) as { type: string; shard?: number; text?: string; reason?: string })
+  check('a ci run stopped by cloud down emits neither the exit-255 log line nor a second shard nor a failed row, and finishes as operator', downed.status === 0 && stopped.status === 1 && !stopRows.some(row => row.type === 'log' && (row.text ?? '').includes('exit 255')) && !stopRows.some(row => row.type === 'start' && row.shard === 1) && !stopRows.some(row => row.type === 'failed') && stopRows.some(row => row.type === 'finished' && row.reason === 'operator'), { downed: downed.stdout + downed.stderr, stopRows })
 
   spawnSync('docker', ['stop', '-t', '1', box.container], { stdio: 'ignore' })
   const gone = await box.mercury(...ci, '--target', 'box:proof', '--', 'true')
   const listedAfterGone = await box.mercury('cloud', 'ls')
-  check('a machine that does not answer is told as that, with nothing started, one failed row that names no runner, and no second runner kept or listed', gone.status === 1 && onlyFailed(gone.stdout) && JSON.stringify(lines(gone.stdout)) === JSON.stringify([`box:proof · no answer from 127.0.0.1 port ${saved.port} · Connection refused · nothing was started`, `Is the machine on, and is that still its address? A rented machine can change both when it restarts. Test it: ssh -i '${saved.key}' -p ${saved.port} ci@127.0.0.1 true`]) && records().length === 1 && lines(listedAfterGone.stdout).length === 1 && listedAfterGone.stdout.includes('released'), { code: gone.status, said: gone.stdout, err: gone.stderr.slice(-300), records: records(), listed: listedAfterGone.stdout })
+  check('a machine that does not answer is told as that, with nothing started, one failed row that names no runner, and no second runner kept or listed', gone.status === 1 && onlyFailed(gone.stdout) && JSON.stringify(lines(gone.stdout)) === JSON.stringify([`box:proof · no answer from 127.0.0.1 port ${saved.port} · Connection refused · nothing was started`, `Is the machine on, and is that still its address? A rented machine can change both when it restarts. Test it: ssh -i '${saved.key}' -p ${saved.port} ci@127.0.0.1 true`]) && records().length === 3 && lines(listedAfterGone.stdout).length === 3 && listedAfterGone.stdout.includes('released'), { code: gone.status, said: gone.stdout, err: gone.stderr.slice(-300), records: records(), listed: listedAfterGone.stdout })
 } finally {
+  provider.closeAllConnections()
   provider.close()
   box.close()
 }

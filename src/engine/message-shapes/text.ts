@@ -207,7 +207,7 @@ function taskNoticeHead(raw: string): string {
   if (isAgentMessageNotice(raw)) return agentMessageLine(raw)
   const header = raw.replace(COMMAND_BLOCK, '')
   const summary = extractTag(header, 'summary') ?? ''
-  if (summary.startsWith(BACKGROUND_COMMAND_SUMMARY)) return 'A background command finished; its command line and output file follow:'
+  if (summary.startsWith(BACKGROUND_COMMAND_SUMMARY)) return 'A background command finished; its status, output and output file follow:'
   if (summary.startsWith(MISSION_COMPLETED_SUMMARY)) return 'A mission completed:'
   if (extractTag(header, 'task-id')?.startsWith('host-') === true) return RUNTIME_NOTICE_HEAD
   return CREWMATE_NOTICE_HEADS[extractTag(header, 'status') ?? ''] ?? RUNTIME_NOTICE_HEAD

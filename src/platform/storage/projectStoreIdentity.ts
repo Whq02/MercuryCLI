@@ -20,14 +20,15 @@ export type StoreSpellingRules = {
   fold: (dir: string) => string
   slugMatches: (name: string, spelling: string) => boolean
   spellingBody?: (name: string) => string | null
+  foldCanMergeDistinctDirs?: (identityCanonical: string, spelling: string) => boolean
 }
 
 const SLUG_TAIL = /-[0-9a-f]{8}$/
 const TRANSCRIPT_NAME = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jsonl$/i
 const CWD_FIELD = /"cwd"\s*:\s*"((?:[^"\\]|\\.)*)"/
+const CWD_HEAD_FAST_BYTES = 4096
 const CWD_HEAD_BYTES = 65536
 const CARD_FILE = 'project.json'
-
 export function resolveDirectoryIdentity(dir: string): StoreDirectoryIdentity {
   try {
     return directoryIdentity(dir)
@@ -104,8 +105,13 @@ function newestTranscriptCwd(store: string, onFailure?: ReadFailureSink): string
     }
   }
   if (newest === null) return null
-  const head = readHead(newest.file, CWD_HEAD_BYTES, onFailure)
-  const match = head === null ? null : CWD_FIELD.exec(head)
+  const fastHead = readHead(newest.file, CWD_HEAD_FAST_BYTES, onFailure)
+  if (fastHead === null) return null
+  let match = CWD_FIELD.exec(fastHead)
+  if (match === null && fastHead.length >= CWD_HEAD_FAST_BYTES) {
+    const fullHead = readHead(newest.file, CWD_HEAD_BYTES, onFailure)
+    match = fullHead === null ? null : CWD_FIELD.exec(fullHead)
+  }
   if (match === null) return null
   try {
     return JSON.parse(`"${match[1]}"`) as string
@@ -148,11 +154,37 @@ function keyedBySpelling(name: string, spelling: string, rules: StoreSpellingRul
   }
 }
 
-function storeOwnsIdentity(store: string, name: string, identity: StoreDirectoryIdentity, rules: StoreSpellingRules, onFailure?: ReadFailureSink): boolean {
+function sameIdentityFast(
+  spelling: string,
+  identity: StoreDirectoryIdentity,
+  rules: StoreSpellingRules,
+): boolean {
+  const nfc = spelling.normalize('NFC')
+  if (nfc === identity.canonical) return true
+  const mayMergeDistinct = rules.foldCanMergeDistinctDirs !== undefined ? rules.foldCanMergeDistinctDirs(identity.canonical, nfc) : true
+  if (identity.exists && identity.key.startsWith('file:') && !mayMergeDistinct) {
+    try {
+      const st = statSync(nfc, { bigint: true })
+      return st.isDirectory() && directoryIdentityKey(nfc, st) === identity.key
+    } catch (error) {
+      if (isAbsenceError(error)) return false
+      passedOver(error)
+    }
+  }
+  return projectDirectoryIdentity(nfc, rules.fold).key === identity.key
+}
+
+function storeOwnsIdentity(
+  store: string,
+  name: string,
+  identity: StoreDirectoryIdentity,
+  rules: StoreSpellingRules,
+  onFailure?: ReadFailureSink,
+): boolean {
   const recorded = cardDir(store)
-  if (recorded !== null) return projectDirectoryIdentity(recorded.normalize('NFC'), rules.fold).key === identity.key
+  if (recorded !== null) return sameIdentityFast(recorded, identity, rules)
   const claims = (spelling: string): boolean =>
-    keyedBySpelling(name, spelling, rules) && projectDirectoryIdentity(spelling.normalize('NFC'), rules.fold).key === identity.key
+    keyedBySpelling(name, spelling, rules) && sameIdentityFast(spelling, identity, rules)
   const variant = caseVariantSpelling(name, identity.canonical, rules)
   if (variant !== null && claims(variant)) return true
   const cwd = newestTranscriptCwd(store, onFailure)
@@ -160,28 +192,39 @@ function storeOwnsIdentity(store: string, name: string, identity: StoreDirectory
 }
 
 function olderSpellingStore(projects: string, identity: StoreDirectoryIdentity, candidate: string, rules: StoreSpellingRules, onFailure?: ReadFailureSink): string | null {
-  let names: string[]
+  let entries: import('node:fs').Dirent[]
   try {
-    names = readdirSync(projects)
+    entries = readdirSync(projects, { withFileTypes: true })
   } catch (error) {
     passedOver(error)
     if (!isAbsenceError(error)) onFailure?.(projects, error)
     return null
   }
   let chosen: { name: string; mtime: number } | null = null
-  for (const name of names) {
+  for (const entry of entries) {
+    const name = entry.name
     if (name === candidate || spellingBody(name, rules) === null) continue
+    if (!entry.isDirectory() && !entry.isSymbolicLink()) continue
     const store = join(projects, name)
-    let facts: ReturnType<typeof statSync>
+    if (entry.isSymbolicLink()) {
+      try {
+        if (!statSync(store).isDirectory()) continue
+      } catch (error) {
+        passedOver(error)
+        if (!isAbsenceError(error)) onFailure?.(store, error)
+        continue
+      }
+    }
+    if (!storeOwnsIdentity(store, name, identity, rules, onFailure)) continue
+    let mtime = 0
     try {
-      facts = statSync(store)
+      mtime = statSync(store).mtimeMs
     } catch (error) {
       passedOver(error)
       if (!isAbsenceError(error)) onFailure?.(store, error)
       continue
     }
-    if (!facts.isDirectory() || !storeOwnsIdentity(store, name, identity, rules, onFailure)) continue
-    if (chosen === null || facts.mtimeMs > chosen.mtime || (facts.mtimeMs === chosen.mtime && name < chosen.name)) chosen = { name, mtime: facts.mtimeMs }
+    if (chosen === null || mtime > chosen.mtime || (mtime === chosen.mtime && name < chosen.name)) chosen = { name, mtime }
   }
   return chosen === null ? null : join(projects, chosen.name)
 }

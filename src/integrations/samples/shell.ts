@@ -282,7 +282,7 @@ const SCRIPT = String.raw`
     var cls = (el.getAttribute('class') || '').trim().split(/\s+/).filter(Boolean).slice(0, 2);
     if (cls.length) s += '.' + cls.join('.');
     var words = fold(el.value || el.placeholder || el.getAttribute('aria-label') || el.getAttribute('alt') || el.textContent, 400).split(' ').slice(0, 6).join(' ');
-    if (words.length > 48) words = words.slice(0, 48) + '…';
+    if (words.length > 48) words = words.slice(0, 48) + '\u2026';
     if (words) s += ' "' + words + '"';
     return s.slice(0, 160);
   }
@@ -344,7 +344,7 @@ const SCRIPT = String.raw`
     try { active.contentWindow.scrollBy(e.deltaX, e.deltaY); e.preventDefault(); } catch (err) {}
   }, { passive: false });
 
-  function whoText(pin) { return 'pin ' + (pins().indexOf(pin) + 1) + ' · ' + pin.target; }
+  function whoText(pin) { return 'pin ' + (pins().indexOf(pin) + 1) + ' \u00b7 ' + pin.target; }
   function openBox(pin, fresh) {
     if (box && box.pin === pin) { box.input.focus(); return; }
     settleBox();
@@ -354,7 +354,7 @@ const SCRIPT = String.raw`
     input.rows = 2; input.value = pin.text; input.placeholder = 'what should change here';
     input.setAttribute('aria-label', 'comment for ' + whoText(pin));
     var keys = document.createElement('div'); keys.className = 'keys';
-    var hint = document.createElement('span'); hint.textContent = fresh ? '↵ keep · esc remove' : '↵ keep · esc close';
+    var hint = document.createElement('span'); hint.textContent = fresh ? '\u21b5 keep \u00b7 esc remove' : '\u21b5 keep \u00b7 esc close';
     var remove = document.createElement('button');
     remove.type = 'button'; remove.className = 'remove'; remove.textContent = 'remove pin';
     remove.setAttribute('aria-label', 'remove ' + whoText(pin));
@@ -402,7 +402,7 @@ const SCRIPT = String.raw`
     marking = on;
     document.body.classList.toggle('marking', on);
     setPressed(marksBtn, on);
-    marksBtn.textContent = on ? 'Edit with Mercury · on' : 'Edit with Mercury';
+    marksBtn.textContent = on ? 'Edit with Mercury \u00b7 on' : 'Edit with Mercury';
     if (!on) settleBox();
   }
   marksBtn.addEventListener('click', function () { setMarking(!marking); });
@@ -424,7 +424,7 @@ const SCRIPT = String.raw`
   }
   function messageOf(m) {
     var k = m.pins.length;
-    var lines = ['Marks on ' + data.title + ' v' + m.version + ': ' + k + ' ' + (k === 1 ? 'pin' : 'pins') + ' · ' + (m.note ? '1 note' : 'no note') + ' · ' + verdictWord(m.verdict)];
+    var lines = ['Marks on ' + data.title + ' v' + m.version + ': ' + k + ' ' + (k === 1 ? 'pin' : 'pins') + ' \u00b7 ' + (m.note ? '1 note' : 'no note') + ' \u00b7 ' + verdictWord(m.verdict)];
     m.pins.forEach(function (p) { lines.push('- at ' + p.target + ': ' + p.text); });
     if (m.note) { if (k > 0) lines.push(''); lines.push(m.note); }
     return lines.join('\n');
@@ -448,7 +448,7 @@ const SCRIPT = String.raw`
       );
       return;
     }
-    sendBtn.disabled = true; setStatus('sending…', true);
+    sendBtn.disabled = true; setStatus('sending\u2026', true);
     fetch(data.base + '/marks?t=' + data.token, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(m) })
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json().catch(function () { return {}; }); })
       .then(
@@ -478,9 +478,9 @@ const SCRIPT = String.raw`
   function fileName(n) { return data.slug + '-v' + n + '.html'; }
   function fillCode() {
     var n = current;
-    codeName.textContent = fileName(n); codeText.textContent = 'reading…';
+    codeName.textContent = fileName(n); codeText.textContent = 'reading\u2026';
     sourceText(n).then(
-      function (t) { if (n !== current) return; codeText.textContent = t; codeName.textContent = fileName(n) + ' · ' + new Blob([t]).size + ' bytes'; },
+      function (t) { if (n !== current) return; codeText.textContent = t; codeName.textContent = fileName(n) + ' \u00b7 ' + new Blob([t]).size + ' bytes'; },
       function (e) { codeText.textContent = 'could not read the version: ' + e.message; }
     );
   }

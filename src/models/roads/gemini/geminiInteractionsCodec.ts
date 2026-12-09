@@ -27,6 +27,7 @@ export interface GeminiInteractionsRoad {
   outputCeiling?: number
   responseMedia?: readonly string[]
   deferredNames?: ReadonlySet<string>
+  foldReloadNames?: readonly string[]
   searchHints?: ReadonlyMap<string, string>
 }
 
@@ -45,7 +46,9 @@ export function geminiAiPlanRoad(model: string): GeminiInteractionsRoad {
 }
 
 export function geminiSentRoad(road: GeminiInteractionsRoad, deferral: CompatDeferralFacts | undefined): GeminiInteractionsRoad {
-  return deferral?.form === 'gemini-native' ? { ...road, deferredNames: deferral.deferredNames } : road
+  return deferral?.form === 'gemini-native'
+    ? { ...road, deferredNames: deferral.deferredNames, ...(deferral.foldReloadNames?.length ? { foldReloadNames: deferral.foldReloadNames } : {}) }
+    : road
 }
 
 function geminiInteractionsThinkingLevel(effort: unknown, road: GeminiInteractionsRoad): string | undefined {
@@ -189,8 +192,17 @@ function toolChoiceOf(choice: CompatChatRequest['tool_choice']): GeminiInteracti
   return choice === 'none' ? 'none' : choice === 'required' ? 'any' : undefined
 }
 
+function geminiFoldReloadNote(road: GeminiInteractionsRoad): string | null {
+  if (road.deferredNames === undefined || road.deferredNames.size === 0 || !road.foldReloadNames?.length) return null
+  const names = [...new Set(road.foldReloadNames.filter(name => road.deferredNames!.has(name)))].sort()
+  if (names.length === 0) return null
+  return `Tools loaded before the fold (${names.join(', ')}) are deferred again after compaction; search for each before calling it.`
+}
+
 export function buildGeminiInteractionsRequest(request: CompatChatRequest, messages: readonly Message[], road: GeminiInteractionsRoad): GeminiInteractionsRequest {
   const input: GeminiInteractionsStep[] = []
+  const reloadNote = geminiFoldReloadNote(road)
+  if (reloadNote !== null) input.push({ type: 'user_input', content: [{ type: 'text', text: reloadNote }] })
   const systems: string[] = []
   const assistants = messages.filter(message => message.type === 'assistant')
   const errored = erroredResults(messages)

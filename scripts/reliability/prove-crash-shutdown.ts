@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFil
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { builtRun, withFixtureRunner, withLiveRunner } from '../lib/builtProduct.ts'
+import { cueListener, fireCue } from '../lib/faultCue.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
 let failures = 0
@@ -26,8 +27,8 @@ const BOOT_FAULT = preload('boot-fault', [
   '}',
   '',
 ].join('\n'))
-const ONE_THROW = preload('one-throw', "process.on('SIGUSR2', () => setImmediate(() => { throw new Error('boom-forensics') }))\n")
-const THROW_LOOP = preload('throw-loop', "process.on('SIGUSR2', () => { for (let i = 0; i < 14; i++) setTimeout(() => { throw new Error('loop-' + i) }, 5 + i * 5) })\n")
+const ONE_THROW = preload('one-throw', cueListener(SCRATCH, "() => setImmediate(() => { throw new Error('boom-forensics') })"))
+const THROW_LOOP = preload('throw-loop', cueListener(SCRATCH, "() => { for (let i = 0; i < 14; i++) setTimeout(() => { throw new Error('loop-' + i) }, 5 + i * 5) }"))
 const pem = join(SCRATCH, 'extra-ca.pem')
 writeFileSync(pem, '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n')
 const blocker = join(SCRATCH, 'blocker')
@@ -55,7 +56,7 @@ try {
     withFixtureRunner(
       [{ kind: 'text', text: 'Still here after the fault.' }],
       async runner => {
-        process.kill(runner.child.pid!, 'SIGUSR2')
+        fireCue(SCRATCH, runner.child.pid!)
         await until(() => crashes(uncaughtHome, 'uncaught-exception').length > 0, 10_000)
         await runner.prompt('are you there')
         const outcome = await runner.waitFor('the turn after the fault ends', row => row.type === 'outcome', 60_000)
@@ -68,7 +69,7 @@ try {
         const ready = await until(() => snapshots(loopHome).length > 0, 30_000)
         const before = snapshots(loopHome)
         const signalled = Date.now()
-        process.kill(runner.child.pid!, 'SIGUSR2')
+        fireCue(SCRATCH, runner.child.pid!)
         const status = await Promise.race([runner.exited, new Promise<'still running'>(resume => setTimeout(() => resume('still running'), 15_000))])
         return { ready, before, status, ms: Date.now() - signalled, stderr: runner.stderr(), after: snapshots(loopHome) }
       },

@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { SOURCE_LICENCES, sourceAttributionLines } from './sourceAttributions.ts'
+import { INLINED_CODE, SOURCE_LICENCES, sourceAttributionLines } from './sourceAttributions.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
 let failures = 0
@@ -88,6 +88,13 @@ for (const vendor of ['ripgrep', 'debugpy', 'pyright', 'js-debug', 'TypeScript c
     check(`the ${licence.project} attribution carries each copyright line of its ${licence.file} at ${licence.version}, letter for letter`, lacking.length === 0, `lacking: ${lacking.join(' | ')}; change sourceAttributionLines in scripts/distribution/sourceAttributions.ts`)
     check(`the ${licence.project} licence text, its permission notice, is composed under Source attributions letter for letter`, licence.copyright.every(c => licence.text.split('\n').includes(c)) && composed.includes(licence.text), 'change sourceAttributionLines in scripts/distribution/sourceAttributions.ts')
   }
+}
+for (const code of INLINED_CODE) {
+  const carrier = join(ROOT, 'node_modules', code.carrier, code.file)
+  check(`${code.carrier}'s ${code.file} still carries ${code.project}'s code under its own credit, ${code.mark}`, existsSync(carrier) && readFileSync(carrier, 'utf8').includes(code.mark), `the package no longer carries it: drop ${code.project} from INLINED_CODE in scripts/distribution/sourceAttributions.ts`)
+  check(`${code.carrier} is a bundled runtime package, so ${code.project}'s code ships in the bundle`, listed.has(code.carrier))
+  const line = section.split('\n').find(l => l.startsWith(`- **${code.carrier}** `)) ?? ''
+  check(`the notices name ${code.project} (${code.licence}, ${code.copyright}) on ${code.carrier}'s line and carry its licence text`, line.includes(`**${code.project}**`) && line.includes(code.copyright) && notices.includes(code.text))
 }
 check('bundled-skills section present', notices.includes('src/integrations/skills/bundled'))
 

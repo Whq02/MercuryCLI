@@ -91,7 +91,7 @@ function run(ports: RunnerPorts): BootMade<'io' | 'wire' | 'bootSettled' | 'boot
       return initializeResultOf(
         live.awaitingSessionClaim ? null : String(getSessionId()),
         fileCheckpointsFact(),
-        params.capabilities.models === true ? { model: live.activeModel ?? getEngineModel(), models: runnableModels(ports.modelInfos) } : undefined,
+        params.capabilities.models === true ? { model: live.activeModel ?? getEngineModel(), models: runnableModels(ports.modelInfos()) } : undefined,
       )
     })
     bindRunnerMethods(peer, () => runnerArmsOf(ports), live.awaitingSessionClaim ? bootReady : undefined)

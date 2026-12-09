@@ -21,6 +21,7 @@ try {
   const home = join(SCRATCH, 'home')
   mkdirSync(home)
   writeFileSync(join(home, '.bashrc'), 'printf "%s\\n" "$$" >> "$HOME/bashrc-reads"\n')
+  writeFileSync(join(home, '.bash_profile'), '')
   const turns = Array.from({ length: COMMANDS }, (_, index) => ({ kind: 'tool_use' as const, id: `toolu_${index}`, name: 'Bash', input: { command: 'echo "shell $$"' } }))
   const stdinCall = { kind: 'tool_use' as const, id: 'toolu_stdin', name: 'Bash', input: { command: '{ [ -S /dev/stdin ] && echo "stdin is a socket" || echo "stdin is not a socket"; } <&0' } }
   const turn = await fixtureCli([...turns, stdinCall, { kind: 'text', text: 'All ran.' }], ['run', '--sovereign', 'run the commands'], { env: { HOME: home, USERPROFILE: home }, timeoutMs: 120_000 })
@@ -31,7 +32,7 @@ try {
   const stdin = textOf(parts.find(part => part.type === 'tool_result' && part.tool_use_id === 'toolu_stdin')?.content)
   check("a command's shell starts with no socket for stdin, the one stdin that makes bash read ~/.bashrc unasked", stdin.includes('stdin is not a socket'), JSON.stringify(stdin))
   const readByACommand = reads.filter(pid => shells.includes(pid))
-  check("with SHLVL unset, no command's shell reads ~/.bashrc: the login run read it once for the snapshot", readByACommand.length === 0 && reads.length === 1, `reads by pid ${JSON.stringify(reads)}, command shells ${JSON.stringify(shells)}`)
+  check("with SHLVL unset, no command's shell reads ~/.bashrc: the login run, whose ~/.bash_profile does not load it, read it once for the snapshot", readByACommand.length === 0 && reads.length === 1, `reads by pid ${JSON.stringify(reads)}, command shells ${JSON.stringify(shells)}`)
 } finally {
   removeScratch(SCRATCH)
 }

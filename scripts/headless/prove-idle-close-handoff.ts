@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { handoffTurn, isHandoffRequest, startFixtureApi } from '../lib/fixtureApi.ts'
 import { hostRunner } from '../lib/runnerHost.ts'
+import { searchPath } from '../lib/platformPath.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const DIST = join(ROOT, 'dist', 'mercury.mjs')
@@ -43,7 +44,7 @@ function world(prefix: string): { home: string; cwd: string; configDir: string; 
     home, cwd, configDir,
     env: url => ({
       HOME: home,
-      PATH: `/usr/bin:/bin:/usr/sbin:/sbin:${dirname(NODE)}`,
+      PATH: searchPath('/usr/bin', '/bin', '/usr/sbin', '/sbin', dirname(NODE)),
       TERM: 'dumb',
       MERCURY_CONFIG_DIR: configDir,
       MERCURY_CREDENTIAL_STORE: 'file',

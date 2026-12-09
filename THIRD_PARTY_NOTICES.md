@@ -76,7 +76,7 @@ The built artifact (`dist/mercury.mjs`) is a self-contained bundle that inlines 
 - **strip-ansi** 7.2.0 — chalk/strip-ansi
 - **supports-hyperlinks** 4.5.0 — chalk/supports-hyperlinks
 - **turndown** 7.2.4 — https://github.com/mixmark-io/turndown.git
-- **undici** 8.12.4 — https://undici.nodejs.org
+- **undici** 8.12.4 — https://undici.nodejs.org; it carries code from **formdata-polyfill** (MIT, Copyright (c) 2016 Jimmy Karl Roland Wärting) in `lib/web/fetch/body.js`, whose licence follows under Source attributions
 - **usehooks-ts** 3.1.1 — https://usehooks-ts.com
 - **vscode-css-languageservice** 6.3.10 — https://github.com/Microsoft/vscode-css-languageservice
 - **vscode-html-languageservice** 5.6.2 — https://github.com/Microsoft/vscode-html-languageservice
@@ -1014,6 +1014,8 @@ SOFTWARE.
 
 - The extensions estate: archive sources are decompressed with **fflate** (MIT; a direct dependency) through the hardened reader at `src/platform/archive/zip.ts`; the extensions estate reads no bundle files — an extension declares its servers in its own manifest.
 
+- Code inlined by a bundled package: **undici** carries code from **formdata-polyfill**, Copyright (c) 2016 Jimmy Karl Roland Wärting, MIT (https://github.com/jimmywarting/FormData), in `lib/web/fetch/body.js`, credited there by `/*! formdata-polyfill. MIT License. Jimmy Wärting <https://jimmy.warting.se/opensource> */`; it ships in the bundle with undici.
+
 ### Pi v1.6.0 — LICENSE
 
 ```text
@@ -1053,6 +1055,32 @@ Permission is hereby granted, free of charge, to any person obtaining a copy of 
 The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+### formdata-polyfill — LICENSE
+
+```text
+MIT License
+
+Copyright (c) 2016 Jimmy Karl Roland Wärting
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ```
 
 ## Bundled skills

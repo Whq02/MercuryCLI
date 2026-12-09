@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
+import { searchPath } from '../lib/platformPath.ts'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const at = process.argv.indexOf('--dist')
@@ -209,7 +210,7 @@ const waitRowsOf = (answer: string): Array<{ state?: string; promise?: boolean }
 
 type More = { id?: string; env?: NodeJS.ProcessEnv; heldAfterMs?: number; ceilingMs?: number }
 async function turn(model: Model, proxy: Recording | string, more: More = {}): Promise<{ answer: string; proxied: string[]; direct: number }> {
-  const env: NodeJS.ProcessEnv = { HOME: scratch, PATH: `/usr/bin:/bin:${dirname(node)}`, MERCURY_CONFIG_DIR: home, MERCURY_LOCAL_PROBE_TARGETS: `${model.kind}=${model.root}`, MERCURY_DISABLE_NONESSENTIAL_TRAFFIC: '1', MERCURY_CREDENTIAL_STORE: 'file', ANTHROPIC_BASE_URL: 'http://127.0.0.1:1', ...more.env }
+  const env: NodeJS.ProcessEnv = { HOME: scratch, PATH: searchPath('/usr/bin', '/bin', dirname(node)), MERCURY_CONFIG_DIR: home, MERCURY_LOCAL_PROBE_TARGETS: `${model.kind}=${model.root}`, MERCURY_DISABLE_NONESSENTIAL_TRAFFIC: '1', MERCURY_CREDENTIAL_STORE: 'file', ANTHROPIC_BASE_URL: 'http://127.0.0.1:1', ...more.env }
   for (const name of ['HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy']) env[name] = typeof proxy === 'string' ? proxy : proxy.url
   const before = typeof proxy === 'string' ? 0 : proxy.seen.length
   const chatsBefore = model.chats()

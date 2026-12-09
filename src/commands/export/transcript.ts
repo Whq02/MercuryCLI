@@ -1,4 +1,5 @@
 import type { Message } from '../../engine/message-shapes/message.js'
+import { cutForModel } from '../../platform/text/cutOutput.js'
 
 const TOOL_RESULT_CHARACTER_LIMIT = 2000
 
@@ -78,12 +79,8 @@ export function transcriptExport(messages: Message[], session: { id: string; cwd
 }
 
 export function truncateExportResults(document: TranscriptExport): TranscriptExport {
-  const truncate = (text: string): string => {
-    const characters = Array.from(text)
-    return characters.length <= TOOL_RESULT_CHARACTER_LIMIT
-      ? text
-      : characters.slice(0, TOOL_RESULT_CHARACTER_LIMIT).join('') + `… [truncated ${characters.length - TOOL_RESULT_CHARACTER_LIMIT} characters]`
-  }
+  const truncate = (text: string): string =>
+    cutForModel(text, { maxChars: TOOL_RESULT_CHARACTER_LIMIT, headShare: 1 }).text
   return {
     session: document.session,
     messages: document.messages.map(message => ({

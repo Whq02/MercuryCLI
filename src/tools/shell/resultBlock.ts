@@ -3,7 +3,7 @@ import type { ToolResultBlockParam } from '../../engine/message-shapes/wire.js'
 import { formatDuration } from '../../platform/text/format.js'
 import { HARD_CAP_MULTIPLIER } from '../../platform/shell/shellProcess.js'
 import { getTaskOutputPath } from '../../engine/task-framework/diskOutput.js'
-import { buildLargeToolResultMessage, generatePreview, PREVIEW_SIZE_CHARS } from '../../engine/tool-dispatch/toolResultStorage.js'
+import { buildLargeToolResultMessage, buildPersistedPreview, PREVIEW_SIZE_CHARS } from '../../engine/tool-dispatch/toolResultStorage.js'
 import type { Out } from './BashTool.js'
 import { buildImageToolResult } from '../../platform/shell/shellOutput.js'
 
@@ -17,7 +17,7 @@ export function mapResultToBlock(output: Out, toolUseID: string): ToolResultBloc
   }
   let stdout = stripAnsi(output.stdout).replace(/^\s*\n/g, '').trimEnd()
   if (output.persistedOutputPath) {
-    const { preview, hasMore } = generatePreview(stdout, PREVIEW_SIZE_CHARS, output.persistedOutputSize)
+    const { preview, hasMore } = buildPersistedPreview(stdout, output.persistedOutputPath, PREVIEW_SIZE_CHARS, output.persistedOutputSize)
     stdout = buildLargeToolResultMessage({
       filepath: output.persistedOutputPath,
       originalSize: output.persistedOutputSize ?? 0,

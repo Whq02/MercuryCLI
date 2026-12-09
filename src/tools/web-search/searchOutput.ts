@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { SEARCH_BACKEND_IDS, SEARCH_SOURCE_TYPES, searchBackendLabel, viaLine } from '../engines/web-search/searchContract.js'
 import { searchPayload } from '../engines/web-search/searchPayload.js'
+import { cutForModel } from '../../platform/text/cutOutput.js'
 
 const searchHitSchema = z.strictObject({
   title: z.string().describe('Title of the search hit'),
@@ -30,9 +31,9 @@ function providerAnswerNote(output: Output): string | null {
   if (output.tier !== 'native') return null
   const answer = output.results.filter((entry): entry is string => typeof entry === 'string').map(entry => entry.trim()).filter(entry => entry !== '').join('\n')
   if (answer === '') return null
-  const shown = answer.length > PROVIDER_ANSWER_MAX_CHARS ? `${answer.slice(0, PROVIDER_ANSWER_MAX_CHARS - 1)}…` : answer
+  const cut = cutForModel(answer, { mode: 'line', maxChars: PROVIDER_ANSWER_MAX_CHARS })
   const label = output.via !== undefined ? searchBackendLabel(output.via) : undefined
-  return `${label} answer, the provider's own words, unverified${answer.length > PROVIDER_ANSWER_MAX_CHARS ? ` (cut at ${PROVIDER_ANSWER_MAX_CHARS.toLocaleString('en-US')} characters)` : ''}: ${shown}`
+  return `${label} answer, the provider's own words, unverified: ${cut.text}`
 }
 
 export function mapSearchResult(output: Output, toolUseID: string) {

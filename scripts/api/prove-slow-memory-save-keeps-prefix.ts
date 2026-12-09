@@ -15,6 +15,7 @@ delete process.env.ANTHROPIC_BASE_URL
 delete process.env.MERCURY_HOME
 
 import { bindingDropsFor, handoffTurn, isHandoffRequest, startFixtureApi as startScriptedApi, type FixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
+import { searchPath } from '../lib/platformPath.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const DIST = join(ROOT, 'dist', 'mercury.mjs')
@@ -158,7 +159,7 @@ if (!existsSync(DIST)) {
         cwd,
         env: {
           HOME: home,
-          PATH: `/usr/bin:/bin:${dirname(nodeBin!)}`,
+          PATH: searchPath('/usr/bin', '/bin', dirname(nodeBin!)),
           MERCURY_GODOT_EXECUTABLE: godotBin,
           TERM: 'dumb',
           MERCURY_CONFIG_DIR: join(home, '.mercury'),

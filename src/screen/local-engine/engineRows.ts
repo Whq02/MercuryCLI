@@ -264,9 +264,11 @@ function modelChoice(facts: EnginePickerFacts, ui: EnginePickerUi, row: EngineMo
   const pulled = row.state === 'on-disk'
   const state: EngineCell = fit?.verdict === 'too-big'
     ? { text: 'does not fit', tone: 'amber' }
-    : pulled
-      ? { text: 'on disk', tone: 'faint' }
-      : { text: row.downloadBytes !== undefined ? `↓ ${bytesWords(row.downloadBytes)}` : '', tone: 'faint' }
+    : fit?.cpuFallback === true
+      ? { text: 'CPU · slow', tone: 'amber' }
+      : pulled
+        ? { text: 'on disk', tone: 'faint' }
+        : { text: row.downloadBytes !== undefined ? `↓ ${bytesWords(row.downloadBytes)}` : '', tone: 'faint' }
   if (fit?.verdict === 'too-big') {
     const room = [...rungsOf(row)].reverse().find(rung => rung < at && fitAt(row, rung)?.verdict === 'fits')
     return {
@@ -287,6 +289,8 @@ function modelChoice(facts: EnginePickerFacts, ui: EnginePickerUi, row: EngineMo
     pulled || facts.disk === undefined ? [] : kv('pull', `into ${facts.disk.into}${facts.disk.freeBytes !== undefined ? ` · ${bytesWords(facts.disk.freeBytes)} free on this disk` : ''}`, width)
   const tightLines = (width: number): CardLine[] =>
     fit?.tight === true && facts.free !== undefined ? kv('now', `${gib(fit.memoryGib)} needed · ${gibWords(facts.free.bytes)} free on ${facts.free.on} · the start is refused until that much is free`, width, 'amber') : []
+  const cpuFallbackLines = (width: number): CardLine[] =>
+    fit?.cpuFallback === true ? kv('device', 'overflows the GPU · runs on the CPU (slow)', width, 'amber') : []
   const blocked = facts.install?.state === 'unavailable'
   const enter = installNeeded(facts) ? (pulled ? '↵ install, serve and switch' : '↵ install, pull, serve and switch') : pulled ? '↵ serve and switch' : '↵ pull, serve and switch'
   return {
@@ -294,7 +298,7 @@ function modelChoice(facts: EnginePickerFacts, ui: EnginePickerUi, row: EngineMo
     engine: {
       state,
       memory: projected(),
-      card: width => [...note(width), strip(row, at, '←→ changes it'), ...memoryLine(fit, width), ...tightLines(width), ...engineLines(row, fit?.backend, width), ...pullLines(width), ...willRun(willRunOf(facts, row, at), width), ...portLines(width)],
+      card: width => [...note(width), strip(row, at, '←→ changes it'), ...memoryLine(fit, width), ...cpuFallbackLines(width), ...tightLines(width), ...engineLines(row, fit?.backend, width), ...pullLines(width), ...willRun(willRunOf(facts, row, at), width), ...portLines(width)],
       keys: { ...(blocked ? {} : { enter: { words: enter, act: { kind: 'serve', row, window: at } } }), window },
     },
   }

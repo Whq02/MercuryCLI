@@ -11,7 +11,7 @@ import {
 } from '../../deferralProbe.js'
 import { gatewayHost } from '../../deferralWire.js'
 import { deadlineBreachLine, isDeadlineBreach } from '../../fetchDeadline.js'
-import { conversationRosterKey, planToolPayload, renderAdmissionRecordsAsText } from '../../toolEconomy.js'
+import { conversationRosterKey, planToolPayload, readmitAcrossFold, renderAdmissionRecordsAsText } from '../../toolEconomy.js'
 import { declareLawfulPrefixChange } from '../../lawfulPrefixChange.js'
 import type { AssistantMessage, Message, UserMessage } from '../../../../engine/message-shapes/message.js'
 import { toolToAPISchema } from '../../../../engine/messages/apiSystemAndToolSchema.js'
@@ -145,11 +145,12 @@ export function toolRosterOf(
 export function messagesBeforeImages(
   messages: Message[],
   filteredTools: Tools,
+  deferredNames: ReadonlySet<string>,
   useToolSearch: boolean,
   blockForm: boolean,
   rosterOwnerKey: string,
 ) {
-  let messagesForAPI = normalizeMessagesForAPI(messages, filteredTools)
+  let messagesForAPI = normalizeMessagesForAPI(useToolSearch && blockForm ? readmitAcrossFold(messages, deferredNames) : messages, filteredTools)
 
   if (!useToolSearch) {
     messagesForAPI = messagesForAPI.map(withoutToolSearchFields)

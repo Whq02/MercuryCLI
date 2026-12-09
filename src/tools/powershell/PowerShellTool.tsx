@@ -21,7 +21,7 @@ import {
 import { ShellError, errorMessage } from '../../platform/errors/errors.js'
 import { EndTruncatingAccumulator } from '../../platform/text/strings.js'
 import { detectGitOperation, trackGitOperations } from '../kit/gitOperationTracking.js'
-import { buildLargeToolResultMessage, generatePreview, PREVIEW_SIZE_CHARS } from '../../engine/tool-dispatch/toolResultStorage.js'
+import { buildLargeToolResultMessage, buildPersistedPreview, PREVIEW_SIZE_CHARS } from '../../engine/tool-dispatch/toolResultStorage.js'
 import { interpretCommandResult } from './commandSemantics.js'
 import { describeTimeout, getPrompt, getDefaultTimeoutMs, getMaxTimeoutMs } from './prompt.js'
 import { describeCommandDescription, describeMaxOutputChars, describeRunInBackground } from '../shell/prompt.js'
@@ -58,11 +58,19 @@ import {
 import type { PowerShellProgress } from '../kit/toolProgress.js'
 import type { ToolResultBlockParam } from '../../engine/message-shapes/wire.js'
 import { existsSync } from 'node:fs'
-import { stat, truncate } from 'node:fs/promises'
+import { mkdir, stat, truncate, writeFile } from 'node:fs/promises'
 import { createShellResultRedactor } from '../../platform/secrets/redactSecrets.js'
 import { controlCharacterPathRefusal } from '../../platform/files/path.js'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { getScratchpadDir } from '../../permissions/rules/filesystem.js'
+import {
+  cutForModel,
+  ERROR_SPILL_THRESHOLD_CHARS,
+  PERSISTED_PREVIEW_CHARS,
+  PERSISTED_PREVIEW_HEAD_SHARE,
+  PERSISTED_PREVIEW_LINE_CAP_CHARS,
+  readFileCall,
+} from '../../platform/text/cutOutput.js'
 import { isOutputLineTruncated } from '../kit/truncatedOutput.js'
 import { pinnedGitBash } from '../../platform/files/windowsPaths.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -209,28 +217,6 @@ async function postProcessPowerShell(
 
   const interpretation = interpretCommandResult(input.command, result.code, trimmedStdout, trimmedStderr)
   const interruptedByUser = result.interrupted && context.abortController.signal.reason === 'interrupt'
-  if (interpretation.isError && !interruptedByUser) {
-    const thrown =
-      budget.requested === undefined
-        ? out
-        : windowed
-          ? formatOutput(out, { maxLength: budget.effective }).truncatedContent
-          : formatExcerpt(out, budget.effective)
-    const notice = sessionEnvNoticeForResult({
-      scrubbed: shellCommand?.scrubbedSessionEnv,
-      commandText: input.command,
-    })
-    const error = new ShellError(
-      '',
-      [thrown, clause].filter(Boolean).join('\n'),
-      result.code,
-      result.interrupted,
-      true,
-      notice,
-    )
-    throw budget.requested === undefined ? error : windowedError(error)
-  }
-
   let persistedOutputPath: string | undefined
   let persistedOutputSize: number | undefined
   let outputCopyNotice: string | undefined
@@ -245,6 +231,53 @@ async function postProcessPowerShell(
     } catch (error) {
       outputCopyNotice = `[the full output could not be kept for reading (${errorMessage(error)}); only the excerpt above is shown — send the output to a file to read all of it]`
     }
+  } else if (interpretation.isError && !interruptedByUser && out.length > ERROR_SPILL_THRESHOLD_CHARS && shellCommand !== undefined) {
+    try {
+      const destination = join(getScratchpadDir(), `${shellCommand.taskOutput.taskId}.output`)
+      await mkdir(dirname(destination), { recursive: true })
+      await writeFile(destination, out, 'utf8')
+      persistedOutputPath = destination
+      persistedOutputSize = Buffer.byteLength(out, 'utf8')
+    } catch (error) {
+      outputCopyNotice = `[the full error output could not be kept for reading (${errorMessage(error)})]`
+    }
+  }
+
+  if (interpretation.isError && !interruptedByUser) {
+    let thrown: string
+    if (budget.requested !== undefined) {
+      thrown = windowed
+        ? formatOutput(out, { maxLength: budget.effective }).truncatedContent
+        : formatExcerpt(out, budget.effective)
+    } else if (persistedOutputPath !== undefined && (result.outputFilePath !== undefined || out.length > ERROR_SPILL_THRESHOLD_CHARS)) {
+      const savedPath = persistedOutputPath
+      const savedBytes = persistedOutputSize
+      const road = readFileCall(savedPath, { bytes: savedBytes })
+      const preview = cutForModel(out, {
+        maxChars: PERSISTED_PREVIEW_CHARS,
+        headShare: PERSISTED_PREVIEW_HEAD_SHARE,
+        maxLineChars: PERSISTED_PREVIEW_LINE_CAP_CHARS,
+        totalBytes: savedBytes,
+        noun: 'error output',
+        road: info => readFileCall(savedPath, { bytes: savedBytes, offset: info.headLines + 1 }),
+      }).text
+      thrown = `Full output saved to: ${savedPath} (${road})\n\n${preview}`
+    } else {
+      thrown = out
+    }
+    const notice = sessionEnvNoticeForResult({
+      scrubbed: shellCommand?.scrubbedSessionEnv,
+      commandText: input.command,
+    })
+    const error = new ShellError(
+      '',
+      [thrown, clause, outputCopyNotice].filter(Boolean).join('\n'),
+      result.code,
+      result.interrupted,
+      true,
+      notice,
+    )
+    throw budget.requested !== undefined || persistedOutputPath !== undefined ? windowedError(error) : error
   }
 
   out = stripEmptyLines(out)
@@ -684,7 +717,7 @@ export const PowerShellTool: Tool<PowerShellToolInput, Out, PowerShellProgress> 
     }
     let stdout = output.stdout.replace(/^\s*\n/g, '').trimEnd()
     if (output.persistedOutputPath) {
-      const { preview, hasMore } = generatePreview(stdout, PREVIEW_SIZE_CHARS, output.persistedOutputSize)
+      const { preview, hasMore } = buildPersistedPreview(stdout, output.persistedOutputPath, PREVIEW_SIZE_CHARS, output.persistedOutputSize)
       stdout = buildLargeToolResultMessage({
         filepath: output.persistedOutputPath,
         originalSize: output.persistedOutputSize ?? 0,

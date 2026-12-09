@@ -55,6 +55,13 @@ function prefixDifference(before: Body, after: Body): Diff | null {
   }
   return null
 }
+function deferredOn(body: Body, name: string): boolean {
+  return (body.tools ?? []).some(tool => (tool as { name?: string }).name === name && (tool as { defer_loading?: boolean }).defer_loading === true)
+}
+function referencedOn(body: Body): string[] {
+  return (body.messages ?? []).flatMap(row => Array.isArray(row.content) ? (row.content as Array<{ type?: string; content?: unknown }>) : []).flatMap(block =>
+    block.type === 'tool_result' && Array.isArray(block.content) ? (block.content as Array<{ type?: string; tool_name?: string }>).filter(item => item.type === 'tool_reference').map(item => String(item.tool_name)) : [])
+}
 function reportPair(label: string, before: Body, after: Body, holds: boolean): void {
   const diff = prefixDifference(before, after)
   check(label, holds ? diff === null : diff !== null, diff ? json(diff) : 'prefix held')
@@ -171,7 +178,9 @@ async function compactReplay(): Promise<void> {
     if (main.length === 5 && summary === 2) {
       reportPair('ToolSearch is stable before the boundary', main[0]!, main[1]!, true)
       reportPair('compaction changes the prefix at its boundary', main[1]!, main[2]!, false)
-      check('the discovered deferred tool changes only at compaction', prefixDifference(main[1]!, main[2]!)?.path.startsWith('tools[') === true && toolResultOf(world, 'discover-fetch')?.isError === false)
+      const moved = prefixDifference(main[1]!, main[2]!)
+      check('the compaction keeps the tools and the system: its first change is the summary at messages[0]', moved?.path.startsWith('messages[0]') === true && toolResultOf(world, 'discover-fetch')?.isError === false, json(moved))
+      check('the discovered deferred tool crosses the compaction still deferred and named by a tool_reference', deferredOn(main[2]!, 'WebFetch') && referencedOn(main[2]!).includes('WebFetch'), `deferred=${deferredOn(main[2]!, 'WebFetch')} tool_reference=${referencedOn(main[2]!).join(',') || 'none'}`)
       reportPair('first post-fold tool round is stable', main[2]!, main[3]!, true)
       reportPair('next post-fold turn is stable', main[3]!, main[4]!, true)
     }

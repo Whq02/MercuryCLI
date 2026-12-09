@@ -1,6 +1,7 @@
 import { deleteFlagEnv, flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { noteModesImported, noteModeReleased } from './root/terminalModeLedger.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { stopSplashBeside } from '../../platform/substrate/splashBeside.js'
 
 const TRANSFERRED_MODES = ['alt-screen', 'alternate-scroll', 'cursor-hidden'] as const
 
@@ -20,6 +21,16 @@ export function adoptLauncherAltHold(): void {
 
 adoptLauncherAltHold()
 
+let terminalOurs: Promise<void> = Promise.resolve()
+
+export function holdTerminalUntil(splashHasLeft: Promise<void>): void {
+  terminalOurs = splashHasLeft
+}
+
+export function terminalIsOurs(): Promise<void> {
+  return terminalOurs
+}
+
 export function launcherHeldAtBoot(): boolean {
   return heldAtBoot
 }
@@ -38,6 +49,7 @@ export function consumeLauncherAltHold(): boolean {
 }
 
 export function releaseLauncherAltHoldNow(): void {
+  stopSplashBeside()
   if (!heldPending) return
   heldPending = false
   const RESTORE = '\x1b[0m\x1b[?1007l\x1b[?1049l\x1b[?25h'

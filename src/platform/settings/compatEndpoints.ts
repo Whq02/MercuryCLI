@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { flagEnv } from '../substrate/flagRegistry.js'
 import { getGlobalConfig } from './config.js'
 import { getSettingsForSource } from './settings.js'
@@ -14,10 +15,11 @@ export interface CompatEndpoint extends CompatEndpointSettings {
   builtIn?: true
 }
 
-let heldGlobalBlock: { block: unknown } | undefined
+const frozenGlobalBlock = new AsyncLocalStorage<{ block: unknown }>()
 
 function globalConfigBlock(): unknown {
-  if (heldGlobalBlock !== undefined) return heldGlobalBlock.block
+  const held = frozenGlobalBlock.getStore()
+  if (held !== undefined) return held.block
   try {
     return getGlobalConfig().compatProvider
   } catch (error) {
@@ -26,8 +28,8 @@ function globalConfigBlock(): unknown {
   }
 }
 
-export function holdGlobalConfigEndpoints(): void {
-  heldGlobalBlock = { block: globalConfigBlock() }
+export function withFrozenGlobalConfigEndpoints<T>(fn: () => T): T {
+  return frozenGlobalBlock.run({ block: globalConfigBlock() }, fn)
 }
 
 function configBlock(): unknown {

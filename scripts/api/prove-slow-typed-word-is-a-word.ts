@@ -16,6 +16,7 @@ delete process.env.ANTHROPIC_BASE_URL
 delete process.env.MERCURY_EFFORT_LEVEL
 
 import { startFixtureApi, type ScriptedTurn, handoffTurn } from '../lib/fixtureApi.ts'
+import { searchPath } from '../lib/platformPath.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const DIST = process.env.MERCURY_PROOF_BUNDLE ?? join(ROOT, 'dist', 'mercury.mjs')
@@ -86,7 +87,7 @@ if (!existsSync(DIST)) {
     mkdirSync(join(home, 'config'), { recursive: true })
     const env: Record<string, string> = {
       HOME: home,
-      PATH: `/usr/bin:/bin:${dirname(nodeBin)}`,
+      PATH: searchPath('/usr/bin', '/bin', dirname(nodeBin)),
       TERM: 'dumb',
       MERCURY_CONFIG_DIR: join(home, 'config'),
       MERCURY_CREDENTIAL_STORE: 'file',

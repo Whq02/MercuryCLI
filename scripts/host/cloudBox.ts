@@ -90,12 +90,29 @@ export function anthropicReply(response: ServerResponse, streamed: boolean, repl
 type Machine = { fixture: string; runs: string[] }
 
 export const WITH_DOCKER: Machine = { fixture: 'cloud-dockerd', runs: ['--privileged'] }
+export const WITH_FETCH_TOOLS: Machine = { fixture: 'cloud-fetchd', runs: ['--add-host', 'nodejs.org:127.0.0.1'] }
+
+type RemoteMachine = { user: string; host: string; port: string; key: string }
+
+function remoteMachine(): RemoteMachine | null {
+  const named = process.env.MERCURY_CLOUD_PROOF_MACHINE
+  if (named === undefined || named === '') return null
+  const parts = /^([a-z_][a-z0-9_-]*)@([a-zA-Z0-9.-]+):(\d+)$/.exec(named)
+  const key = process.env.MERCURY_CLOUD_PROOF_KEY ?? ''
+  if (parts === null || key === '') throw new Error('MERCURY_CLOUD_PROOF_MACHINE names a Linux machine as user@host:port, and MERCURY_CLOUD_PROOF_KEY the private key that signs in to it')
+  return { user: parts[1]!, host: parts[2]!, port: parts[3]!, key }
+}
+
+const shellWord = (word: string): string => `'${word.replaceAll("'", `'\\''`)}'`
 
 export function openCloudBox(label: string, providers: Record<string, string>, settings: Row = {}, machine: Machine = { fixture: 'cloud-sshd', runs: [] }): CloudBox {
-  const available = spawnSync('docker', ['info', '--format', '{{.ServerVersion}}'], { encoding: 'utf8', timeout: 30_000 })
-  if (available.status !== 0) {
-    console.log(`  [SKIP] ${label}: Docker is not reachable on this machine (docker info: ${(available.error ? String(available.error) : available.stderr || available.stdout).trim().split('\n')[0] ?? 'no answer'})`)
-    process.exit(0)
+  const remote = remoteMachine()
+  if (remote === null) {
+    const available = spawnSync('docker', ['info', '--format', '{{.ServerVersion}}'], { encoding: 'utf8', timeout: 30_000 })
+    if (available.status !== 0) {
+      console.log(`  [SKIP] ${label}: Docker is not reachable on this machine (docker info: ${(available.error ? String(available.error) : available.stderr || available.stdout).trim().split('\n')[0] ?? 'no answer'}), and MERCURY_CLOUD_PROOF_MACHINE names no Linux machine to use instead`)
+      process.exit(0)
+    }
   }
   const docker = (...args: string[]): string => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
   const dist = builtDist()
@@ -106,7 +123,7 @@ export function openCloudBox(label: string, providers: Record<string, string>, s
   const fixture = join(FIXTURES, machine.fixture)
   const image = `mercury-${machine.fixture}:${createHash('sha256').update(readFileSync(join(fixture, 'Dockerfile'))).update(readFileSync(join(fixture, 'serve.sh'))).digest('hex').slice(0, 12)}`
   const box = `mercury-cloud-proof-${randomUUID().slice(0, 8)}`
-  const env = { PATH: process.env.PATH, HOME: home, TMPDIR: tmpdir(), MERCURY_CONFIG_DIR: config, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none', BROWSER: '/usr/bin/true', TERM: 'dumb', ...providers }
+  const env = { PATH: process.env.PATH, HOME: home, USERPROFILE: home, TMPDIR: tmpdir(), MERCURY_CONFIG_DIR: config, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none', BROWSER: '/usr/bin/true', TERM: 'dumb', ...providers }
   const build = (JSON.parse(readFileSync(join(dirname(dist), 'manifest.json'), 'utf8')) as { buildTree: string }).buildTree.slice(0, 12)
   const record = <Kept>(runner: string, kind: 'json' | 'relay'): Kept => JSON.parse(readFileSync(join(config, 'host', 'runners', `${runner}.${kind}`), 'utf8')) as Kept
   let started = false
@@ -127,28 +144,33 @@ export function openCloudBox(label: string, providers: Record<string, string>, s
     child.stdin.end(input)
   })
   const onBox = async (script: string, args: string[], input: string): Promise<string> => {
-    const { status, stdout, stderr } = await ran('docker', ['exec', '-i', '-u', 'ci', box, 'sh', '-c', script, ...args], { cwd: work, env: process.env }, input)
+    const { status, stdout, stderr } = remote === null
+      ? await ran('docker', ['exec', '-i', '-u', 'ci', box, 'sh', '-c', script, ...args], { cwd: work, env: process.env }, input)
+      : await ran('ssh', ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', `UserKnownHostsFile=${join(config, 'host', 'known_hosts')}`, '-i', remote.key, '-p', remote.port, `${remote.user}@${remote.host}`, ['sh', '-c', script, 'sh', ...args].map(shellWord).join(' ')], { cwd: work, env: process.env }, input)
     if (status !== 0) throw new Error(`on the box, exit ${status}: ${stderr.slice(-600)}`)
     return stdout
   }
   try {
-    docker('build', '-q', '-t', image, fixture)
-    execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', key])
-    docker('run', '-d', '--name', box, ...machine.runs, '-p', '127.0.0.1::22', '-v', `${key}.pub:/proof.pub:ro`, image)
-    started = true
-    docker('exec', box, 'timeout', '20', 'sh', '-c', 'until ssh-keyscan -T 1 -t ed25519 localhost >/dev/null 2>&1; do sleep 0.1; done')
-    const port = docker('port', box, '22/tcp').split(':').pop()!
-    const platform = docker('exec', box, 'uname', '-m') === 'x86_64' ? 'linux-x64' : 'linux-arm64'
-    const lock = JSON.parse(readFileSync(join(ROOT, 'vendor', 'node.lock.json'), 'utf8')) as { platforms: Record<string, { archive: string }>; libraries: Record<string, { name: string; platforms: Record<string, { sha256: string }> }> }
-    const runtime = join(config, 'host', 'runner-runtime')
-    mkdirSync(runtime, { recursive: true })
-    copyFileSync(join(ROOT, 'vendor', 'node', 'archive', lock.platforms[platform]!.archive), join(runtime, lock.platforms[platform]!.archive))
-    for (const [path, library] of Object.entries(lock.libraries)) copyFileSync(join(ROOT, 'vendor', 'node', 'extracted', platform, ...path.split('/')), join(runtime, `${library.name}-${platform}-${library.platforms[platform]!.sha256.slice(0, 16)}`))
+    const signIn = remote ?? { user: 'ci', host: '127.0.0.1', port: '', key }
+    if (remote === null) {
+      docker('build', '-q', '-t', image, fixture)
+      execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', key])
+      docker('run', '-d', '--name', box, ...machine.runs, '-p', '127.0.0.1::22', '-v', `${key}.pub:/proof.pub:ro`, image)
+      started = true
+      docker('exec', box, 'timeout', '20', 'sh', '-c', 'until ssh-keyscan -T 1 -t ed25519 localhost >/dev/null 2>&1; do sleep 0.1; done')
+      signIn.port = docker('port', box, '22/tcp').split(':').pop()!
+      const platform = docker('exec', box, 'uname', '-m') === 'x86_64' ? 'linux-x64' : 'linux-arm64'
+      const lock = JSON.parse(readFileSync(join(ROOT, 'vendor', 'node.lock.json'), 'utf8')) as { platforms: Record<string, { archive: string }>; libraries: Record<string, { name: string; platforms: Record<string, { sha256: string }> }> }
+      const runtime = join(config, 'host', 'runner-runtime')
+      mkdirSync(runtime, { recursive: true })
+      copyFileSync(join(ROOT, 'vendor', 'node', 'archive', lock.platforms[platform]!.archive), join(runtime, lock.platforms[platform]!.archive))
+      for (const [path, library] of Object.entries(lock.libraries)) copyFileSync(join(ROOT, 'vendor', 'node', 'extracted', platform, ...path.split('/')), join(runtime, `${library.name}-${platform}-${library.platforms[platform]!.sha256.slice(0, 16)}`))
+    }
     const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' })
     git('init', '-q'); git('config', 'user.name', 'Proof'); git('config', 'user.email', 'proof@localhost')
     writeFileSync(join(repo, 'README.md'), '# proof\n'); git('add', '.'); git('commit', '-qm', 'base')
     seedFirstRun(config, [repo])
-    const added = spawnSync(node, [dist, 'host', 'add', HOST, '--ssh', '127.0.0.1', '--port', port, '--user', 'ci', '--key', key, '--os', 'linux'], { cwd: work, env, encoding: 'utf8' })
+    const added = spawnSync(node, [dist, 'host', 'add', HOST, '--ssh', signIn.host, '--port', signIn.port, '--user', signIn.user, '--key', signIn.key, '--os', 'linux'], { cwd: work, env, encoding: 'utf8' })
     if (added.status !== 0) throw new Error(`mercury host add failed: ${added.stdout}${added.stderr}`)
     writeFileSync(join(config, 'settings.json'), JSON.stringify({ cloudRunners: { mode: 'auto' }, ...settings }))
   } catch (error) {
@@ -157,7 +179,7 @@ export function openCloudBox(label: string, providers: Record<string, string>, s
   }
   return {
     work,
-    container: box,
+    container: remote === null ? box : '',
     close,
     mercury: (...args) => ran(node, [dist, ...args], { cwd: repo, env }, ''),
     mercuryIn: (cwd, ...args) => ran(node, [dist, ...args], { cwd, env }, ''),

@@ -26,6 +26,7 @@ export interface CopyeditEngineRow {
   bytes: number
   sha256: string
   kvBytesPerToken: number
+  onGpu?: { weightsBytes: number; computeBytes: number; hostBytes: number }
   needsBuild?: number
   recipe: CopyeditRecipe
 }

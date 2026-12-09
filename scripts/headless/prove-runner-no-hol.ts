@@ -6,6 +6,7 @@ import { existsSync, rmSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { startFixtureApi } from '../lib/fixtureApi.ts'
 import { hostRunner, scratchHome } from '../lib/runnerHost.ts'
+import { searchPath } from '../lib/platformPath.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const argAfter = (flag: string): string | undefined => {
@@ -42,7 +43,7 @@ guard.unref?.()
 
 const api = await startFixtureApi([{ kind: 'hang', deltas: ['hanging…'] }])
 const scratch = scratchHome('runner-no-hol-')
-const env = { ...scratch.env, PATH: `/usr/bin:/bin:${dirname(node)}`, MERCURY_SESSION_FACTS_HOLD_MS: String(HOLD_MS), ANTHROPIC_BASE_URL: api.url, ANTHROPIC_API_KEY: 'fixture-key-000' }
+const env = { ...scratch.env, PATH: searchPath('/usr/bin', '/bin', dirname(node)), MERCURY_SESSION_FACTS_HOLD_MS: String(HOLD_MS), ANTHROPIC_BASE_URL: api.url, ANTHROPIC_API_KEY: 'fixture-key-000' }
 
 const host = hostRunner({ dist: DIST, node, cwd: scratch.cwd, home: scratch.home, env, argv: ['--model', 'claude-opus-4-8'] })
 const exitedEarly = host.exited.then(code => {

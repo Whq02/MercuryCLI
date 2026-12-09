@@ -4,7 +4,9 @@ import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { withLiveRunner } from '../lib/builtProduct.ts'
+import { cueListener, fireCue } from '../lib/faultCue.ts'
 import { readDistCliChunks } from '../lib/copyDistChunks.ts'
+import { searchPath } from '../lib/platformPath.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 
@@ -32,7 +34,7 @@ const work = mkdtempSync(join(tmpdir(), 'boot-crash-surface-'))
 const isoHome = join(work, 'home')
 const cleanEnv = (extra: Record<string, string> = {}): Record<string, string> => ({
   HOME: isoHome,
-  PATH: `/usr/bin:/bin:${dirname(nodeBin)}`,
+  PATH: searchPath('/usr/bin', '/bin', dirname(nodeBin)),
   TERM: 'dumb',
   MERCURY_CONFIG_DIR: join(isoHome, '.mercury'),
   ...extra,
@@ -52,20 +54,21 @@ section('§2 — faults in a live session of the built product: a module the run
     faults,
     [
       `const moduleErr = () => Object.assign(new Error("Cannot find module 'undici'\\nRequire stack:\\n- /x/runtime/dist/mercury.mjs"), { code: 'MODULE_NOT_FOUND' })`,
-      "process.on('SIGUSR2', () => {",
-      '  const mode = process.env.PROOF_MODE',
-      "  if (mode === 'reject-module') void Promise.reject(moduleErr())",
-      "  else if (mode === 'reject-plain') void Promise.reject(new Error('background warm-up hiccup'))",
-      "  else if (mode === 'throw-module') setImmediate(() => { throw moduleErr() })",
-      '})',
-      '',
+      cueListener(work, [
+        '() => {',
+        '  const mode = process.env.PROOF_MODE',
+        "  if (mode === 'reject-module') void Promise.reject(moduleErr())",
+        "  else if (mode === 'reject-plain') void Promise.reject(new Error('background warm-up hiccup'))",
+        "  else if (mode === 'throw-module') setImmediate(() => { throw moduleErr() })",
+        '}',
+      ].join('\n')),
     ].join('\n'),
   )
   const fault = (mode: string, waitMs: number) =>
     withLiveRunner(
       async runner => {
         const signalled = Date.now()
-        process.kill(runner.child.pid!, 'SIGUSR2')
+        fireCue(work, runner.child.pid!)
         const status = await Promise.race([runner.exited, new Promise<'alive'>(resume => setTimeout(() => resume('alive'), waitMs))])
         return { status, ms: Date.now() - signalled, stderr: runner.stderr() }
       },

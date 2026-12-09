@@ -984,7 +984,7 @@ function verbScope(verb: string): VerificationScope {
 const GENERIC_VERBS = 'test|build|typecheck|lint|check|validate|verify|ci'
 
 const NPM_VERB_RE = new RegExp(
-  `\\b(npm|yarn|pnpm)\\s+(?:(?:--prefix|-w|--workspace|-C|--dir|--cwd|cwd|--filter|-F)(?:[=\\s]\\S+)?\\s+)?(?:workspace\\s+\\S+\\s+)?(?:run\\s+)?(${GENERIC_VERBS})(?::\\S+)?\\b`,
+  `\\b(npm|yarn|pnpm|bun)\\s+(?:(?:--prefix|-w|--workspace|-C|--dir|--cwd|cwd|--filter|-F)(?:[=\\s]\\S+)?\\s+)?(?:workspace\\s+\\S+\\s+)?(?:run\\s+)?(${GENERIC_VERBS})(?::\\S+)?\\b`,
   'i',
 )
 const MAKE_VERB_RE = new RegExp(`\\bmake\\s+(${GENERIC_VERBS})\\b`, 'i')
@@ -1075,6 +1075,11 @@ function classifyVerifySegment(
 
 export function isVerifySegment(segment: string, cwd?: string): boolean {
   return classifyVerifySegment(stripQuotedShellArgs(segment), cwd) !== null
+}
+
+export function classifyDeclaredCheck(command: string): { scope: VerificationScope; coverage: string } | null {
+  const cls = classifyVerifySegment(stripQuotedShellArgs(command))
+  return cls === null ? null : { scope: cls.scope, coverage: cls.coverage }
 }
 
 const SAFE_TAIL_HEADS = new Set(['git', 'echo', 'printf', 'true', ':'])

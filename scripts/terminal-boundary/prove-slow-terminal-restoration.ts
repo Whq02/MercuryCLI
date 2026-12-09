@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { posixPtyDriverOrSkip } from '../lib/captureDriver.ts'
+import { searchPath } from '../lib/platformPath.ts'
 
 const driver = posixPtyDriverOrSkip('terminal-restoration')
 
@@ -43,7 +44,7 @@ async function drivePty(argv: string[], seconds: number, extraEnv: Record<string
       env: {
         ...(process.env.MERCURY_VSHOT_BUDGET_SCALE ? { MERCURY_VSHOT_BUDGET_SCALE: process.env.MERCURY_VSHOT_BUDGET_SCALE } : {}),
         HOME: home,
-        PATH: `/usr/bin:/bin:${dirname(nodeBin)}`,
+        PATH: searchPath('/usr/bin', '/bin', dirname(nodeBin)),
         TERM: 'xterm-256color',
         MERCURY_CONFIG_DIR: join(home, '.mercury'),
         ANTHROPIC_API_KEY: 'fixture-key-000',

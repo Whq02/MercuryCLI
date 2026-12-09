@@ -190,7 +190,7 @@ kitty_filter = _KittyFilter()
 
 child_env = dict(os.environ)
 child_env["COLUMNS"], child_env["LINES"] = str(cols), str(rows)
-profile = cfg.get("hostProfile")
+profile = cfg.get("hostProfile", "wt")
 if profile == "wt":
     child_env["WT_SESSION"] = "b1c2d3e4-vshot-win-capture"
     child_env.setdefault("TERM_PROGRAM", "")
@@ -208,10 +208,7 @@ def _q(a):
 def _to_bytes(data):
     if isinstance(data, bytes):
         return data
-    try:
-        return data.encode("cp437", "strict")
-    except UnicodeEncodeError:
-        return data.encode("utf-8", "surrogateescape")
+    return data.encode("utf-8", "surrogateescape")
 
 
 def _alive(p):
@@ -285,7 +282,7 @@ while True:
         last_resize_s = now_s
     got = False
     try:
-        data = pty.read(65536, blocking=False)
+        data = pty.read(blocking=False)
     except Exception:
         data = None
         alive = _alive(pty)
@@ -426,7 +423,7 @@ drain_hard_deadline = time.monotonic() + 2.0
 quiet_deadline = time.monotonic() + 0.3
 while time.monotonic() < min(quiet_deadline, drain_hard_deadline):
     try:
-        data = pty.read(65536, blocking=False)
+        data = pty.read(blocking=False)
     except Exception:
         break
     if data:

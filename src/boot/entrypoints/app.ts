@@ -3,4 +3,5 @@ export const loadLocalEngine = () => import('../../models/local-engine/server/ma
 export const loadInstallLayout = () => import('../../platform/update-channel/installLayout.js')
 export const loadCompileCachePrune = () => import('../../platform/node-runtime/compileCachePrune.js')
 export const loadGracefulShutdown = () => import('../../platform/processes/gracefulShutdown.js')
-export const loadSession = () => Promise.all([import('../main.js'), import('../main/defaultAction.js')])
+export const loadSessionDoors = () => import('../main.js')
+export const loadSession = () => Promise.all([loadSessionDoors(), import('../main/defaultAction.js')])

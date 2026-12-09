@@ -77,6 +77,9 @@ type VitalsModel = {
   rows: HelmRow[]
 }
 
+const SPEND_ROW_LEAD = '  spend '.length
+const SESSION_WORD = ' session'
+
 export function buildVitalsModel(input: VitalsInput): VitalsModel {
   const { tok, usage, otherUsages, readNow, now } = input
   const rowW = railPanelInnerWidth(input.width)
@@ -134,10 +137,11 @@ export function buildVitalsModel(input: VitalsInput): VitalsModel {
   const liveWindows = usage.windows.filter(w => w.state === 'live')
   const usageEmpty = usage.shape !== 'api-spend' && liveWindows.length === 0
   const geminiWindows = usage.provider === 'gemini' ? geminiPlanSessionWindows(usage.figures ?? [], { model: input.sessionModel, effort: input.sessionEffort, usedModels: geminiLaneModelsByLastUse() }) : []
+  const spendFigure = usage.spend.models > 0 ? formatLaneSpend(usage.spend) : usage.spend.apart !== undefined ? '$0.00' : undefined
   const spendRow: VitalsRowSpec = {
     kind: 'spend',
     key: 'usage:spend',
-    value: usage.spend.models > 0 ? `${formatLaneSpend(usage.spend)} session` : 'none yet',
+    value: spendFigure === undefined ? 'none yet' : SPEND_ROW_LEAD + spendFigure.length + SESSION_WORD.length <= rowW ? `${spendFigure}${SESSION_WORD}` : spendFigure,
     row: { kind: 'command', command: '/usage', label: 'usage:spend' },
   }
   muted('usage:source', usage.label)
