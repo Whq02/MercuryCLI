@@ -126,6 +126,7 @@ async function follow(place: RunnerPlace, record: AgentRecord, event: (row: obje
   try {
     pulled.code = await followRunner(place, relay.port, {
       offset: () => record.offset,
+      active: () => { try { return readRunnerRecord(place.id).status === 'running' } catch { return false } },
       waiting: (words, waitMs) => event({ type: 'reconnecting', words, waitMs }),
       rows: (lines, bytes) => {
         for (const line of lines) {

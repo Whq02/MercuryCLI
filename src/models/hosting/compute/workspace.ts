@@ -12,7 +12,11 @@ for f in "$d"/group-* "$d/watch"; do
   [ -f "$f" ] || continue
   if ! p=$(cat "$f" 2>/dev/null); then [ -e "$f" ] || continue; echo "Could not read runner process file: $f" >&2; exit 1; fi
   case $p in ''|*[!0-9]*|0|1) exit 1;; esac
-  if [ "$p" != "$$" ] && [ -r "/proc/$p/environ" ] && tr '\\0' '\\n' < "/proc/$p/environ" | grep -Fxq MERCURY_RUNNER_ID=${id}; then /bin/kill -KILL -- -"$p" || [ ! -e "/proc/$p" ]; fi
+  if [ "$p" != "$$" ] && [ -r "/proc/$p/environ" ] && tr '\\0' '\\n' < "/proc/$p/environ" | grep -Fxq MERCURY_RUNNER_ID=${id}; then
+    /bin/kill -TERM -- -"$p" 2>/dev/null || [ ! -e "/proc/$p" ]
+    i=0; while [ $i -lt 5 ] && /bin/kill -0 -- -"$p" 2>/dev/null; do sleep 0.2; i=$((i + 1)); done
+    if /bin/kill -0 -- -"$p" 2>/dev/null; then /bin/kill -KILL -- -"$p" 2>/dev/null || ! /bin/kill -0 -- -"$p" 2>/dev/null; fi
+  fi
 done
 if [ -f "$d/docker" ]; then
   containers() { docker ps -aq --filter label=mercury.runner=${id}; }
