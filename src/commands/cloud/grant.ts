@@ -4,7 +4,7 @@ import { connect, createServer, type Server, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { composeCloudCiArgs, loadSavedCiProfile, summarizeCloudCiRun } from '../../integrations/skills/cloudCiSkill.js'
-import { prepareVastRental } from '../../models/hosting/compute/rental.js'
+import { prepareVastRental, type VastRentSpec } from '../../models/hosting/compute/rental.js'
 import { hostDirectory } from '../../models/hosting/store.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
@@ -23,7 +23,7 @@ export type CiGrant = {
   readonly digest: string
   readonly target: string
   readonly capUsd?: number
-  readonly maxHourlyUsd?: number
+  readonly vast?: { readonly askId?: number; readonly maxHourlyUsd: number }
   readonly maxSeconds: number
   readonly maxShards: number
   readonly runs: number
@@ -35,10 +35,13 @@ type Held = { grant: CiGrant; server: Server; folder?: string }
 type Frame = { say: string } | { exit: number }
 
 const ASKER_WAIT_MS = 5000
+const ASKER_LINE_MAX = 64
 const SAID_MAX = 1500
 const BARE_CI = /(?:^|\s)cloud\s+ci(?:\s+--json)?\s*$/
 const held = new Map<string, Held>()
 let swept = false
+
+export const vastOffer = (maxSeconds: number, askId: number | undefined): VastRentSpec => ({ vendor: 'vast', maxMs: maxSeconds * 1000, idleMs: 300_000, ...(askId === undefined ? {} : { askId }) })
 
 function addressFile(session: string): string {
   if (!/^[0-9a-f-]{36}$/.test(session)) throw new Error('A cloud grant is named by a session id.')
@@ -84,18 +87,16 @@ function refusal(grant: CiGrant): string | undefined {
 }
 
 async function composed(grant: CiGrant, signal: AbortSignal): Promise<string[] | { refused: string }> {
-  const refused = refusal(grant)
-  if (refused !== undefined) return { refused }
   const unfit = (error: unknown): { refused: string } => ({ refused: `${errorMessage(error)} ${words.profileFix}` })
   let saved: ReturnType<typeof loadSavedCiProfile>
   try { saved = loadSavedCiProfile(grant.repo) } catch (error) { return unfit(error) }
   if (saved === undefined) return { refused: words.profileGone }
   if (saved.digest !== grant.digest) return { refused: words.profileChanged }
   let target = grant.target
-  if (grant.maxHourlyUsd !== undefined) {
+  if (grant.vast !== undefined) {
     try {
-      const { offer } = await prepareVastRental({ vendor: 'vast', maxMs: grant.maxSeconds * 1000, idleMs: 300_000 }, signal)
-      if (offer.dphTotal > grant.maxHourlyUsd) return { refused: words.vastDearer(offer.dphTotal, grant.maxHourlyUsd) }
+      const { offer } = await prepareVastRental(vastOffer(grant.maxSeconds, grant.vast.askId), signal)
+      if (offer.dphTotal > grant.vast.maxHourlyUsd) return { refused: words.vastDearer(offer.dphTotal, grant.vast.maxHourlyUsd) }
       target = `vast:${offer.id}`
     } catch (error) { return { refused: errorMessage(error) } }
   }
@@ -108,17 +109,17 @@ function askerOf(socket: Socket): Promise<number | null> {
   return new Promise(resolve => {
     let text = ''
     const timer = startTimeout(() => resolve(null), ASKER_WAIT_MS)
-    socket.setEncoding('utf8')
-    socket.on('data', (chunk: string) => {
+    const heard = (chunk: string): void => {
       text += chunk
       const end = text.indexOf('\n')
-      if (end < 0) return
+      if (end < 0 && text.length <= ASKER_LINE_MAX) return
+      socket.off('data', heard)
       stopTimeout(timer)
-      try {
-        const { pid } = JSON.parse(text.slice(0, end)) as { pid?: unknown }
-        resolve(typeof pid === 'number' && Number.isInteger(pid) ? pid : null)
-      } catch { resolve(null) }
-    })
+      const pid = /^\{"pid":([1-9][0-9]*)\}$/.exec(text.slice(0, Math.max(0, end)))?.[1]
+      resolve(pid === undefined ? null : Number(pid))
+    }
+    socket.setEncoding('utf8')
+    socket.on('data', heard)
     socket.on('close', () => { stopTimeout(timer); resolve(null) })
   })
 }
@@ -132,9 +133,11 @@ async function answer(grant: CiGrant, start: StartCi, socket: Socket): Promise<v
   try {
     const asker = await askerOf(socket)
     if (asker === null || !await sessionRuns(asker, grant.session, BARE_CI)) { send({ say: words.notThisSession }); return }
-    const args = await composed(grant, stop.signal)
-    if (!Array.isArray(args)) { send({ say: args.refused }); return }
+    const refused = refusal(grant)
+    if (refused !== undefined) { send({ say: refused }); return }
     grant.runsLeft -= 1
+    const args = await composed(grant, stop.signal)
+    if (!Array.isArray(args)) { grant.runsLeft += 1; send({ say: args.refused }); return }
     const rows: Record<string, unknown>[] = []
     const said: string[] = []
     let log = ''
