@@ -1,14 +1,16 @@
 import { EMPTY_USAGE, type NonNullableUsage } from '../../../engine/request-parts/emptyUsage.js'
 import { MAX_SEARCH_USES } from '../../../tools/engines/web-search/nativeSearchRequest.js'
-import { getModelMaxOutputTokens } from '../../facts/capabilities.js'
+import { getModelMaxOutputTokens, resolveContextWindow } from '../../facts/capabilities.js'
 import { declaredRouteOf, type CallModelRoute } from '../../roads/routeLaw.js'
-import { calculateUSDCost } from '../../usage/modelCost.js'
+import { calculateUSDCost, modelPricingBasis } from '../../usage/modelCost.js'
 
 const ALLOWANCE_FLOOR_TOKENS = 4_096
 const OPEN_GRACE_MS = 5_000
 const OUTPUT_TOKENS_PER_SECOND_CEILING: Partial<Record<CallModelRoute, number>> = { cerebras: 6_000 }
 
 export type CallQuote = {
+  readonly inputTokens: number
+  readonly documentTokens: number
   readonly inputUsd: number
   readonly unreportedInputUsd: number
   readonly searchUsd: number
@@ -31,16 +33,24 @@ function dearestInputUsd(model: string, tokens: number): number {
   )
 }
 
-export function quoteCall(model: string, bodyBytes: number, askedOutput: unknown, searching: boolean): CallQuote {
-  const estimated = Math.ceil(bodyBytes / 3)
+export function mostInputTokens(model: string): number | undefined {
+  const window = resolveContextWindow(model)
+  if (window.source === 'fallback' && modelPricingBasis(model) !== 'unpriced') return undefined
+  return Math.max(window.effectiveWindow, window.staticDefault ?? 0, window.catalogueMaximum ?? 0)
+}
+
+export function quoteCall(model: string, bodyBytes: number, documentTokens: number, askedOutput: unknown, searching: boolean): CallQuote {
+  const estimated = Math.max(Math.ceil(bodyBytes / 3), documentTokens)
   const most = getModelMaxOutputTokens(model).upperLimit
   const asked = typeof askedOutput === 'number' && Number.isFinite(askedOutput) && askedOutput >= 1 ? Math.min(Math.floor(askedOutput), most) : most
   const prompt = calculateUSDCost(model, usage({ input_tokens: estimated }))
   const searches = searching ? MAX_SEARCH_USES : 0
   const route = declaredRouteOf(model)
   return {
+    inputTokens: estimated,
+    documentTokens,
     inputUsd: dearestInputUsd(model, estimated),
-    unreportedInputUsd: dearestInputUsd(model, bodyBytes),
+    unreportedInputUsd: dearestInputUsd(model, Math.max(bodyBytes, documentTokens)),
     searchUsd: calculateUSDCost(model, usage({ server_tool_use: { ...EMPTY_USAGE.server_tool_use, web_search_requests: searches } })),
     searches,
     outputUsdPerToken: (calculateUSDCost(model, usage({ input_tokens: estimated, output_tokens: 1_000_000 })) - prompt) / 1_000_000,

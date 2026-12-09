@@ -19,7 +19,7 @@ import { MAX_SEARCH_USES, type NativeWebSearchRequest } from '../../../tools/eng
 import type { CallModel } from '../../roads/callModelContract.js'
 import type { RequestFate, RequestGate } from '../../roads/requestGate.js'
 import { RELAY_CALL_PATH, relayHolds, type RelayCall, type RelayCallOptions, type RelayCarriedCallback, type RelayCarriedOptions, type RelayFrame, type RelayRefusal } from '../relayWire.js'
-import { holdWithin, leastUsd, promptReadUsd, quoteCall, unreportedUsd, type CallQuote, type Hold } from './relayMoney.js'
+import { holdWithin, leastUsd, mostInputTokens, promptReadUsd, quoteCall, unreportedUsd, type CallQuote, type Hold } from './relayMoney.js'
 import { relayedTool } from './relayedTools.js'
 
 export type RelayPolicy = {
@@ -55,17 +55,19 @@ class Refusal extends Error {
   }
 }
 
-const IMAGE_SCAN_DEPTH = 64
+const SCAN_DEPTH = 64
 
 const digestOf = (value: string): Buffer => createHash('sha256').update(value).digest()
 
-function holdsStoredImageRef(value: unknown, depth = 0): boolean {
+function carries(value: unknown, wanted: (item: object) => boolean, depth = 0): boolean {
   if (typeof value !== 'object' || value === null) return false
-  if (depth > IMAGE_SCAN_DEPTH) throw new Refusal(400, `The request nests deeper than ${IMAGE_SCAN_DEPTH} levels; this relay reads no deeper.`)
-  if (isStoredImageRef(value)) return true
-  for (const item of Array.isArray(value) ? value : Object.values(value)) if (holdsStoredImageRef(item, depth + 1)) return true
+  if (depth > SCAN_DEPTH) throw new Refusal(400, `The request nests deeper than ${SCAN_DEPTH} levels; this relay reads no deeper.`)
+  if (wanted(value)) return true
+  for (const item of Array.isArray(value) ? value : Object.values(value)) if (carries(item, wanted, depth + 1)) return true
   return false
 }
+
+const isDocument = (item: object): boolean => (item as { type?: unknown }).type === 'document'
 
 async function bodyOf(request: IncomingMessage, limit: number): Promise<string> {
   const declared = Number(request.headers['content-length'])
@@ -120,7 +122,7 @@ function callOf(text: string): RelayCall {
   })
   const call = schema.safeParse(parsed)
   if (!call.success) throw new Refusal(400, `The request is not a model call this relay knows (${call.error.issues[0]?.path.join('.') ?? 'body'}).`)
-  if (holdsStoredImageRef(call.data.messages)) throw new Refusal(400, 'The request names an image in this computer’s image store; a cloud runner sends its images inline.')
+  if (carries(call.data.messages, isStoredImageRef)) throw new Refusal(400, 'The request names an image in this computer’s image store; a cloud runner sends its images inline.')
   return { ...(parsed as RelayCall), tools: call.data.tools }
 }
 
@@ -230,7 +232,7 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
           return hold
         }
         const least = leastUsd(quote)
-        if (least > policy.maxUsd - spentUsd || holds.size === 0) throw new Refusal(402, `This input${quote.searches > 0 ? ` with its ${quote.searches} web searches` : ''} and at least ${quote.floorTokens} tokens of reply are estimated at $${least.toFixed(4)}; $${spentUsd.toFixed(4)} is spent and $${heldUsd().toFixed(4)} is held for other calls, against a $${policy.maxUsd.toFixed(2)} model budget. No model call was started. Start it again with a larger --model-budget.`)
+        if (least > policy.maxUsd - spentUsd || holds.size === 0) throw new Refusal(402, `This input${quote.documentTokens > 0 ? `, held as the model’s whole ${quote.documentTokens}-token window because it carries a document and a provider bills a document by the page,` : ''}${quote.searches > 0 ? ` with its ${quote.searches} web searches` : ''} and at least ${quote.floorTokens} tokens of reply are estimated at $${least.toFixed(4)}; $${spentUsd.toFixed(4)} is spent and $${heldUsd().toFixed(4)} is held for other calls, against a $${policy.maxUsd.toFixed(2)} model budget. No model call was started. Start it again with a larger --model-budget.`)
         if (!waited) {
           waited = true
           callsWaiting += 1
@@ -257,15 +259,17 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
       const build = runningBuildTree()
       if (call.build !== build) throw new Refusal(409, `The cloud runner runs Mercury build ${call.build ?? 'from source'} and this computer runs ${build ?? 'from source'}; mercury cloud agent installs this computer’s build on the runner.`)
       if (!policy.models.includes(call.options.model)) throw new Refusal(403, `${call.options.model} is outside this cloud runner’s models (${policy.models.join(', ')}); name it with --model or --also-model when starting the runner.`)
-      const quote = quoteCall(call.options.model, Buffer.byteLength(body), call.options.maxOutputTokensOverride, searchOf(call.options.nativeWebSearch) !== undefined)
-      return { call, quote, hold: await place(call, quote, signal), inputTokens: Math.ceil(Buffer.byteLength(body) / 3) }
+      const documentTokens = carries(call.messages, isDocument) ? mostInputTokens(call.options.model) : 0
+      if (documentTokens === undefined) throw new Refusal(402, `This input carries a document, which a provider bills by the page, and Mercury has no context window on record for ${call.options.model} to hold it against. No model call was started.`)
+      const quote = quoteCall(call.options.model, Buffer.byteLength(body), documentTokens, call.options.maxOutputTokensOverride, searchOf(call.options.nativeWebSearch) !== undefined)
+      return { call, quote, hold: await place(call, quote, signal) }
     } catch (error) {
       calls -= 1
       throw error
     }
   }
 
-  const serve = async (call: RelayCall, quote: CallQuote, first: Hold, inputTokens: number, response: ServerResponse, signal: AbortSignal): Promise<void> => {
+  const serve = async (call: RelayCall, quote: CallQuote, first: Hold, response: ServerResponse, signal: AbortSignal): Promise<void> => {
     let written: Promise<void> = Promise.resolve()
     const send = (line: string): Promise<void> => {
       written = written.then(async () => {
@@ -292,7 +296,7 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
       if (usd <= 0) return
       charged += usd
       const messageBytes = minted.reduce((sum, row) => sum + Buffer.byteLength(JSON.stringify(row.message.content)), 0)
-      const usage = { ...EMPTY_USAGE, usage_source: 'estimated' as const, input_tokens: inputTokens, output_tokens: Math.ceil(Math.max(streamedBytes, messageBytes) / 3) }
+      const usage = { ...EMPTY_USAGE, usage_source: 'estimated' as const, input_tokens: quote.inputTokens, output_tokens: Math.ceil(Math.max(streamedBytes, messageBytes) / 3) }
       charging = true
       try {
         addToTotalSessionCost(usd, usage, call.options.model)
@@ -430,12 +434,12 @@ export async function startModelRelay(policy: RelayPolicy, callModel: CallModel,
     if (request.method !== 'POST' || request.url !== RELAY_CALL_PATH) throw new Refusal(404, 'This relay answers model calls only.')
     await slot(signal)
     try {
-      const { call, quote, hold, inputTokens } = await admitted(request, signal)
+      const { call, quote, hold } = await admitted(request, signal)
       try {
         checkpoint()
         response.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' })
         response.socket?.setNoDelay(true)
-        await serve(call, quote, hold, inputTokens, response, signal)
+        await serve(call, quote, hold, response, signal)
       } finally {
         release(call)
       }
